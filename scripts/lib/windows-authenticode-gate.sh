@@ -1,26 +1,28 @@
 #!/usr/bin/env bash
 # windows-authenticode-gate.sh — the release Mac's check of a signed Windows installer
 # (prd-windows-authenticode-and-omarchy-listing-v1 §4.6). Sourced by
-# scripts/windows-nsis-build.sh; the tests source it too. bash 3.2-safe. Sets no shell
-# options.
+# scripts/windows-nsis-build.sh and release.sh; the tests source it too. bash 3.2-safe.
+# Sets no shell options.
 #
-#   k2_ac_publisher                       print the publisher (scripts/k2sign/policy)
-#   k2_ac_gate <setup.exe> <roots.pem>    check the installer and every PE inside it
+#   k2_ac_publisher                                  print the publisher (scripts/k2sign/policy)
+#   k2_ac_7zz                                        print the path of the pinned 7-Zip
+#   k2_ac_gate <setup.exe> <roots.pem> <status.json> check the installer and all of it
 #
-# Each must be signed, its signature whole, by exactly the policy's publisher, with a
-# timestamp, chained to <roots.pem>. Any other result prints why, naming the file, and
-# returns 1, and the installer never reaches a release. Reads the file through
-# scripts/k2sign/authenticode.py, the same reader the signer uses.
+# <status.json> is `k2sign status <version>`. What's checked, and the alarm for a
+# signature that didn't ship, are in windows-authenticode-gate.py. Any failure prints why,
+# naming the file, and returns 1, and the installer never reaches a release.
 #
 # This is an alarm, not a control: it runs as the release user, who could change it.
 # The control is the signer's own check of each file it signs.
 #
-# Needs 7zz on PATH (brew install sevenzip) to read inside the installer. Missing is a
-# failure, not a skip.
+# 7-Zip comes from ip7z's release, pinned by sha256, into ~/.k2-release-tools. Not from
+# PATH: what it extracts decides what gets checked.
 
 _K2_AC_GATE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 _K2_AC_POLICY="$_K2_AC_GATE_DIR/../k2sign/policy"
 _K2_AC_READER="$_K2_AC_GATE_DIR/../k2sign/authenticode.py"
+_K2_AC_7Z_URL="https://github.com/ip7z/7zip/releases/download/26.05/7z2605-mac.tar.xz"
+_K2_AC_7Z_TAR_SHA256="12ef6830317743cfd3f0ab1724bde43fcc270d8b6d8564f8c12c2a2b7f993570"
 
 # The one line in scripts/k2sign/policy that names the publisher.
 k2_ac_publisher() {
@@ -30,63 +32,48 @@ k2_ac_publisher() {
     printf '%s\n' "$v"
 }
 
-# One file's problem, or nothing. Exit 0 means it holds.
-_k2_ac_check_one() { # <file> <label> <publisher> <roots>
-    python3 -I - "$_K2_AC_READER" "$1" "$2" "$3" "$4" <<'PY'
-import json, subprocess, sys
-reader, path, label, publisher, roots = sys.argv[1:6]
-p = subprocess.run([sys.executable, "-I", reader, "facts", path, "--roots", roots], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-if p.returncode == 3:
-    sys.exit("%s is not a Windows executable" % label)
-if p.returncode != 0:
-    sys.exit("%s: could not read its signature (%s)" % (label, p.stderr.decode(errors="replace").strip()))
-f = json.loads(p.stdout)
-if not f["signed"]:
-    sys.exit("%s is not Authenticode-signed" % label)
-if f["problems"]:
-    sys.exit("%s: %s" % (label, f["problems"][0]))
-if f["subject_o"] != publisher:
-    sys.exit("%s is signed by O=%s, expected O=%s" % (label, f["subject_o"], publisher))
-if not f["timestamp"]:
-    sys.exit("%s has no timestamp countersignature" % label)
-PY
+_k2_ac_sha256() { /usr/bin/shasum -a 256 "$1" | /usr/bin/awk '{print $1}'; }
+
+# Prints the path. Fetches the pinned release the first time; the tarball stays next
+# to the binary and is re-checked on every use, as is the binary against it.
+k2_ac_7zz() {
+    if [ -n "${K2_AC_7ZZ:-}" ]; then
+        printf '%s\n' "$K2_AC_7ZZ"
+        return 0
+    fi
+    local d="$HOME/.k2-release-tools/7z2605" tar work
+    tar="$d/7z.tar.xz"
+    mkdir -p "$d" || return 1
+    if [ ! -s "$tar" ] || [ "$(_k2_ac_sha256 "$tar")" != "$_K2_AC_7Z_TAR_SHA256" ]; then
+        /usr/bin/curl -fsSL --proto '=https' --tlsv1.2 -o "$tar" "$_K2_AC_7Z_URL" \
+            || { echo "could not download $_K2_AC_7Z_URL" >&2; return 1; }
+    fi
+    if [ "$(_k2_ac_sha256 "$tar")" != "$_K2_AC_7Z_TAR_SHA256" ]; then
+        echo "pin mismatch: 7z.tar.xz is not the pinned $_K2_AC_7Z_TAR_SHA256" >&2
+        rm -f "$tar"
+        return 1
+    fi
+    # Always from the checked tarball, so a changed binary can't survive.
+    work="$(mktemp -d "$d/x.XXXXXX")" || return 1
+    /usr/bin/tar -xJf "$tar" -C "$work" 7zz || { rm -rf "$work"; echo "could not unpack 7zz" >&2; return 1; }
+    mv -f "$work/7zz" "$d/7zz" && chmod 0755 "$d/7zz"
+    rm -rf "$work"
+    printf '%s\n' "$d/7zz"
 }
 
 k2_ac_gate() {
-    local setup="$1" roots="$2" publisher name work list f rel n=0 bad=0
+    local setup="$1" roots="$2" status="$3" publisher zz work rc=0 name
+    [ -s "$status" ] || { echo "no signer status at $status: can't tell what this session signed" >&2; return 1; }
     publisher="$(k2_ac_publisher)" || return 1
+    zz="$(k2_ac_7zz)" || return 1
     name="$(basename "$setup")"
-    if ! _k2_ac_check_one "$setup" "$name" "$publisher" "$roots"; then
-        return 1
-    fi
-    if ! command -v 7zz >/dev/null; then
-        echo "7zz is not installed (brew install sevenzip): can't check the files inside $name" >&2
-        return 1
-    fi
     work="$(mktemp -d "${TMPDIR:-/tmp}/k2-ac-gate.XXXXXX")" || return 1
-    if ! 7zz x -y -bso0 -bsp0 -o"$work" "$setup" >/dev/null 2>"$work.err"; then
-        echo "7zz could not read $name: $(tail -1 "$work.err")" >&2
-        rm -rf "$work" "$work.err"
+    if ! "$zz" x -y -bso0 -bsp0 -o"$work/unpacked" "$setup" >/dev/null 2>"$work/7z.err"; then
+        echo "7zz could not read $name: $(tail -1 "$work/7z.err")" >&2
+        rm -rf "$work"
         return 1
     fi
-    rm -f "$work.err"
-    list="$work.list"
-    find "$work" -type f \( -iname '*.exe' -o -iname '*.dll' \) | LC_ALL=C sort > "$list"
-    while IFS= read -r f; do
-        rel="${f#"$work"/}"
-        n=$((n + 1))
-        if ! _k2_ac_check_one "$f" "$rel inside the installer" "$publisher" "$roots"; then
-            bad=$((bad + 1))
-        fi
-    done < "$list"
-    rm -rf "$work" "$list"
-    if [ "$bad" -ne 0 ]; then
-        return 1
-    fi
-    # An installer with no programs in it means 7zz read something else.
-    if [ "$n" -lt "${K2_AC_GATE_MIN_FILES:-3}" ]; then
-        echo "only $n programs found inside $name: expected at least ${K2_AC_GATE_MIN_FILES:-3} (k2.exe, k2-daemon.exe, frpc.exe)" >&2
-        return 1
-    fi
-    echo "  $name and the $n programs inside it are signed by O=$publisher, timestamped, chained."
+    python3 -I "$_K2_AC_GATE_DIR/windows-authenticode-gate.py" "$_K2_AC_READER" "$setup" "$work/unpacked" "$publisher" "$roots" "$status" || rc=$?
+    rm -rf "$work"
+    return "$rc"
 }

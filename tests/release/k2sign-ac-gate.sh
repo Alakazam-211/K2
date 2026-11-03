@@ -22,6 +22,7 @@ SVC_PID=""
 # Keep the exit status: bash 3.2 can lose it through an EXIT trap, and a test that
 # died must never read as a pass.
 trap 'rc=$?; [ -z "$SVC_PID" ] || kill "$SVC_PID" 2>/dev/null; rm -rf "$tmp"; exit $rc' EXIT
+unset K2_WIN_ACK_UNSHIPPED || true
 
 ac_tools_fetch "$tmp"
 PKI="$tmp/pki"
@@ -40,97 +41,163 @@ TSA="http://127.0.0.1:$(cat "$tmp/svc/port")/tsa"
 sign() {
     local args=()
     [ "${4:-}" = notsa ] || args=(--tsaurl "$TSA" --tsmode RFC3161)
-    cp "$1" "$2"
-    # jsign needs an .exe or .dll name; these fixtures are always one of the two.
+    mkdir -p "$tmp/sgn"
+    cp "$1" "$tmp/sgn/f.exe"
+    # jsign goes by the extension, and the fixtures have odd names.
     "$JAVA" -jar "$JSIGN_JAR" --storetype PKCS12 --keystore "$PKI/${3:-good}.p12" --storepass "file:$PKI/store.pass" \
-        --alias fixture --alg SHA-256 ${args[@]+"${args[@]}"} "$2" >/dev/null 2>"$tmp/jsign.err" \
+        --alias fixture --alg SHA-256 ${args[@]+"${args[@]}"} "$tmp/sgn/f.exe" >/dev/null 2>"$tmp/jsign.err" \
         || { echo "FAIL: fixture signing failed: $(cat "$tmp/jsign.err")" >&2; exit 1; }
+    cp "$tmp/sgn/f.exe" "$2"
 }
 mk() { python3 -I "$FX/mkpe.py" "$@"; }
+sha() { shasum -a 256 "$1" | awk '{print $1}'; }
 
 V=0.46.7
 NAME="K2_${V}_x64-setup.exe"
 mk "$tmp/setup-unsigned.exe" x86 --nsis
-mkdir -p "$tmp/in" "$tmp/cases"
+mkdir -p "$tmp/in" "$tmp/inner/\$PLUGINSDIR" "$tmp/inner/_up_/cli" "$tmp/good"
 mk "$tmp/in/k2.exe" x64 --salt gui
 mk "$tmp/in/k2-daemon.exe" x64 --salt daemon
 mk "$tmp/in/frpc.exe" x64 --salt frpc
-mk "$tmp/in/System.dll" x86 --salt sys
+mk "$tmp/in/uninstall.exe" x86 --nsis --salt uninst
+for p in System nsDialogs StartMenu NSISdl nsis_tauri_utils; do mk "$tmp/in/$p.dll" x86 --salt "$p"; done
+for f in k2.exe k2-daemon.exe frpc.exe uninstall.exe; do sign "$tmp/in/$f" "$tmp/inner/$f"; done
+for p in System nsDialogs StartMenu NSISdl nsis_tauri_utils; do sign "$tmp/in/$p.dll" "$tmp/inner/\$PLUGINSDIR/$p.dll"; done
+printf '#!/bin/bash\n' > "$tmp/inner/_up_/cli/k2"
+sign "$tmp/setup-unsigned.exe" "$tmp/good/$NAME"
+C="$tmp/good/$NAME"
+INNER="$tmp/inner"
 
-make_case() { # <case> <installer store> [<inner file signed with another store> <store>] ...
-    local c="$tmp/cases/$1" store="$2" f
-    shift 2
-    mkdir -p "$c/inner/\$PLUGINSDIR"
-    for f in k2.exe k2-daemon.exe frpc.exe; do sign "$tmp/in/$f" "$c/inner/$f"; done
-    sign "$tmp/in/System.dll" "$c/inner/\$PLUGINSDIR/System.dll"
-    sign "$tmp/setup-unsigned.exe" "$c/$NAME" "$store"
+# status_of <inner dir> <setup> [<role>=<extra output sha>]...: what `k2sign status`
+# says this session signed: exactly the files given, plus any extras.
+status_of() {
+    python3 -I - "$@" <<'PY'
+import hashlib, json, os, sys
+inner, setup = sys.argv[1:3]
+sha = lambda p: hashlib.sha256(open(p, "rb").read()).hexdigest()
+m = {"k2.exe": "gui", "k2-daemon.exe": "daemon", "frpc.exe": "frpc", "uninstall.exe": "uninstaller"}
+for p in ("System", "nsDialogs", "StartMenu", "NSISdl", "nsis_tauri_utils"):
+    m["$PLUGINSDIR/%s.dll" % p] = "nsis-plugin:%s.dll" % p
+s = {"installer": [{"in": "i", "out": [sha(setup)]}]}
+for rel, key in m.items():
+    if os.path.exists(os.path.join(inner, rel)):
+        s[key] = [{"in": "i", "out": [sha(os.path.join(inner, rel))]}]
+for extra in sys.argv[3:]:
+    key, o = extra.split("=")
+    s.setdefault(key, []).append({"in": "other", "out": [o]})
+print(json.dumps({"ac_enabled": True, "session": {"ac_signed": s}}))
+PY
 }
+status_of "$INNER" "$C" > "$tmp/status.json"
+
 # A stub 7zz: copies the folder named by $K2_TEST_INNER to the -o folder.
 cat > "$tmp/bin/7zz" <<'EOF'
 #!/bin/bash
 set -euo pipefail
 [ -z "${K2_TEST_7ZZ_FAIL:-}" ] || { echo "ERROR: cannot open the file as archive" >&2; exit 2; }
 for a in "$@"; do case "$a" in -o*) out="${a#-o}" ;; esac; done
+mkdir -p "$out"
 cp -R "$K2_TEST_INNER"/. "$out"/
 EOF
 chmod +x "$tmp/bin/7zz"
-export PATH="$tmp/bin:$PATH"
+export K2_AC_7ZZ="$tmp/bin/7zz"
 
-# gate <what> <want rc> <text> <setup> <inner> [roots]
+# gate <what> <want rc> <text> <setup> <inner> [status] [roots]
 gate() {
-    local what="$1" want="$2" text="$3" setup="$4" inner="$5" roots="${6:-$PKI/ca-root.pem}" rc=0
-    K2_TEST_INNER="$inner" k2_ac_gate "$setup" "$roots" > "$tmp/out" 2>&1 || rc=$?
+    local what="$1" want="$2" text="$3" setup="$4" inner="$5" st="${6:-$tmp/status.json}" roots="${7:-$PKI/ca-root.pem}" rc=0
+    K2_TEST_INNER="$inner" k2_ac_gate "$setup" "$roots" "$st" > "$tmp/out" 2>&1 || rc=$?
     if [ "$rc" != "$want" ]; then fail "$what" "exit $rc, wanted $want: $(cat "$tmp/out")"; return; fi
     if ! grep -qF -- "$text" "$tmp/out"; then fail "$what" "no '$text' in: $(cat "$tmp/out")"; return; fi
     pass "$what"
 }
+# inner_copy <name>: a copy of the good tree to change.
+inner_copy() { rm -rf "$tmp/$1"; cp -R "$INNER" "$tmp/$1"; }
+setup_case() { # <name> <store> [notsa]: a differently signed installer
+    mkdir -p "$tmp/cases/$1"
+    sign "$tmp/setup-unsigned.exe" "$tmp/cases/$1/$NAME" "$2" "${3:-}"
+    status_of "$INNER" "$tmp/cases/$1/$NAME" > "$tmp/cases/$1/status.json"
+}
 
 echo "== the installer itself =="
-cp "$tmp/setup-unsigned.exe" "$tmp/$NAME"
-gate "an unsigned installer" 1 "$NAME is not Authenticode-signed" "$tmp/$NAME" "$tmp/in"
-make_case good good
-C="$tmp/cases/good"
-gate "a fully signed installer passes" 0 "$NAME and the 4 programs inside it are signed by O=LZTEK, LLC" "$C/$NAME" "$C/inner"
-make_case wrong wrong
-gate "an installer signed by someone else" 1 "$NAME is signed by O=Wrong Co, expected O=LZTEK, LLC" "$tmp/cases/wrong/$NAME" "$C/inner"
-make_case longer longer
-gate "a name that only starts like ours" 1 "$NAME is signed by O=LZTEK, LLC Evil, expected O=LZTEK, LLC" "$tmp/cases/longer/$NAME" "$C/inner"
-mkdir -p "$tmp/notsa"
-sign "$tmp/setup-unsigned.exe" "$tmp/notsa/$NAME" good notsa
-gate "an installer with no timestamp" 1 "$NAME has no timestamp countersignature" "$tmp/notsa/$NAME" "$C/inner"
-make_case other otherchain
-gate "the right name from a root nobody pinned" 1 "does not chain to the pinned roots" "$tmp/cases/other/$NAME" "$C/inner"
-gate "a chain against the wrong roots file" 1 "does not chain to the pinned roots" "$C/$NAME" "$C/inner" "$PKI/other-root.pem"
-python3 -I - "$C/$NAME" "$tmp/tampered.exe" <<'PY'
+mkdir -p "$tmp/unsigned"; cp "$tmp/setup-unsigned.exe" "$tmp/unsigned/$NAME"
+gate "an unsigned installer" 1 "$NAME is not Authenticode-signed" "$tmp/unsigned/$NAME" "$INNER"
+gate "a fully signed installer passes" 0 "$NAME and the 9 programs inside it are signed by O=LZTEK, LLC" "$C" "$INNER"
+setup_case wrong wrong
+gate "an installer signed by someone else" 1 "$NAME is signed by O=Wrong Co, expected O=LZTEK, LLC" "$tmp/cases/wrong/$NAME" "$INNER" "$tmp/cases/wrong/status.json"
+setup_case longer longer
+gate "a name that only starts like ours" 1 "$NAME is signed by O=LZTEK, LLC Evil, expected O=LZTEK, LLC" "$tmp/cases/longer/$NAME" "$INNER" "$tmp/cases/longer/status.json"
+setup_case notsa good notsa
+gate "an installer with no timestamp" 1 "$NAME has no timestamp countersignature" "$tmp/cases/notsa/$NAME" "$INNER" "$tmp/cases/notsa/status.json"
+setup_case other otherchain
+gate "the right name from a root nobody pinned" 1 "does not chain to the pinned roots" "$tmp/cases/other/$NAME" "$INNER" "$tmp/cases/other/status.json"
+gate "a chain against the wrong roots file" 1 "does not chain to the pinned roots" "$C" "$INNER" "$tmp/status.json" "$PKI/other-root.pem"
+python3 -I - "$C" "$tmp/tampered.exe" <<'PY'
 import sys
 b = bytearray(open(sys.argv[1], "rb").read())
 b[0x210] ^= 1
 open(sys.argv[2], "wb").write(bytes(b))
 PY
 mkdir -p "$tmp/t"; mv "$tmp/tampered.exe" "$tmp/t/$NAME"
-gate "one changed byte" 1 "hash mismatch" "$tmp/t/$NAME" "$C/inner"
+gate "one changed byte" 1 "hash mismatch" "$tmp/t/$NAME" "$INNER"
 
 echo "== the programs inside =="
-cp -R "$C/inner" "$tmp/inner-unsigned"
-cp "$tmp/in/k2-daemon.exe" "$tmp/inner-unsigned/k2-daemon.exe"
-gate "one PE inside unsigned" 1 "k2-daemon.exe inside the installer is not Authenticode-signed" "$C/$NAME" "$tmp/inner-unsigned"
-cp -R "$C/inner" "$tmp/inner-wrong"
-sign "$tmp/in/frpc.exe" "$tmp/inner-wrong/frpc.exe" wrong
-gate "one PE inside signed by someone else" 1 "frpc.exe inside the installer is signed by O=Wrong Co, expected O=LZTEK, LLC" "$C/$NAME" "$tmp/inner-wrong"
-cp -R "$C/inner" "$tmp/inner-plugin"
-cp "$tmp/in/System.dll" "$tmp/inner-plugin/\$PLUGINSDIR/System.dll"
-gate "an unsigned plugin DLL, however deep" 1 "System.dll inside the installer is not Authenticode-signed" "$C/$NAME" "$tmp/inner-plugin"
-mkdir -p "$tmp/inner-few"
-cp "$C/inner/k2.exe" "$tmp/inner-few/"
-gate "too few programs: 7zz read something else" 1 "only 1 programs found inside $NAME" "$C/$NAME" "$tmp/inner-few"
+inner_copy i1; cp "$tmp/in/k2-daemon.exe" "$tmp/i1/k2-daemon.exe"
+gate "one PE inside unsigned" 1 "k2-daemon.exe inside the installer is not Authenticode-signed" "$C" "$tmp/i1"
+inner_copy i2; sign "$tmp/in/frpc.exe" "$tmp/i2/frpc.exe" wrong
+gate "one PE inside signed by someone else" 1 "frpc.exe inside the installer is signed by O=Wrong Co, expected O=LZTEK, LLC" "$C" "$tmp/i2"
+inner_copy i3; cp "$tmp/in/System.dll" "$tmp/i3/\$PLUGINSDIR/System.dll"
+gate "an unsigned plugin DLL, however deep" 1 "System.dll inside the installer is not Authenticode-signed" "$C" "$tmp/i3"
+inner_copy i4; rm "$tmp/i4/uninstall.exe"
+gate "the uninstaller missing" 1 "uninstall.exe is missing from the installer" "$C" "$tmp/i4"
+inner_copy i5; rm "$tmp/i5/\$PLUGINSDIR/NSISdl.dll"
+gate "a plugin missing" 1 "NSISdl.dll is missing from the installer" "$C" "$tmp/i5"
+inner_copy i6; sign "$tmp/in/k2.exe" "$tmp/i6/\$PLUGINSDIR/nsExec.dll"
+gate "a program K2 doesn't ship, signed and all" 1 "nsExec.dll inside the installer is not a program K2 ships" "$C" "$tmp/i6"
+inner_copy i7; cp "$tmp/in/k2.exe" "$tmp/i7/_up_/cli/readme.txt"
+gate "an unsigned program with a .txt name is found by its content" 1 "_up_/cli/readme.txt inside the installer" "$C" "$tmp/i7"
 rc=0
-K2_TEST_7ZZ_FAIL=1 K2_TEST_INNER="$C/inner" k2_ac_gate "$C/$NAME" "$PKI/ca-root.pem" > "$tmp/out" 2>&1 || rc=$?
+K2_TEST_7ZZ_FAIL=1 K2_TEST_INNER="$INNER" k2_ac_gate "$C" "$PKI/ca-root.pem" "$tmp/status.json" > "$tmp/out" 2>&1 || rc=$?
 [ "$rc" = 1 ] && grep -qF "7zz could not read $NAME" "$tmp/out" && pass "7zz can't read it: fails, not skipped" || fail "7zz failure" "exit $rc: $(cat "$tmp/out")"
-rm -f "$tmp/bin/7zz"
-hash -r
+
+echo "== every program is from THIS session, and every signature shipped =="
+inner_copy o1
+mk "$tmp/older-k2.exe" x64 --salt older-build
+sign "$tmp/older-k2.exe" "$tmp/o1/k2.exe"
+gate "a k2.exe properly signed, but by an earlier session" 1 "gui ($(sha "$tmp/o1/k2.exe")) is signed, but this release's signing session never signed those bytes" "$C" "$tmp/o1"
+EVIL="$(printf 'e%.0s' $(seq 64))"
+status_of "$INNER" "$C" "daemon=$EVIL" > "$tmp/st-evil.json"
+gate "ALARM: a daemon signature that didn't ship" 1 "ALARM: a daemon signature that did not ship: output $EVIL" "$C" "$INNER" "$tmp/st-evil.json"
+status_of "$INNER" "$C" "uninstaller=$EVIL" > "$tmp/st-evil2.json"
+gate "ALARM: an uninstaller signature that didn't ship" 1 "ALARM: a uninstaller signature that did not ship" "$C" "$INNER" "$tmp/st-evil2.json"
+status_of "$INNER" "$C" "installer=$EVIL" > "$tmp/st-evil3.json"
+gate "ALARM: an installer signature that didn't ship" 1 "ALARM: a installer signature that did not ship" "$C" "$INNER" "$tmp/st-evil3.json"
+status_of "$INNER" "$C" "gui=$EVIL" > "$tmp/st-evil4.json"
 rc=0
-PATH="$tmp/bin:/usr/bin:/bin" K2_TEST_INNER="$C/inner" k2_ac_gate "$C/$NAME" "$PKI/ca-root.pem" > "$tmp/out" 2>&1 || rc=$?
-[ "$rc" = 1 ] && grep -qF '7zz is not installed' "$tmp/out" && pass "no 7zz: fails, not skipped" || fail "no 7zz" "exit $rc: $(cat "$tmp/out")"
+K2_WIN_ACK_UNSHIPPED="$EVIL" K2_TEST_INNER="$INNER" k2_ac_gate "$C" "$PKI/ca-root.pem" "$tmp/st-evil4.json" > "$tmp/out" 2>&1 || rc=$?
+[ "$rc" = 0 ] && pass "a re-run's signature passes only when named by its exact hash" || fail "ack" "exit $rc: $(cat "$tmp/out")"
+rc=0
+K2_WIN_ACK_UNSHIPPED="$(printf 'f%.0s' $(seq 64))" K2_TEST_INNER="$INNER" k2_ac_gate "$C" "$PKI/ca-root.pem" "$tmp/st-evil4.json" > "$tmp/out" 2>&1 || rc=$?
+[ "$rc" = 1 ] && grep -qF 'ALARM' "$tmp/out" && pass "naming another hash doesn't pass" || fail "wrong ack" "exit $rc: $(cat "$tmp/out")"
+status_of "$INNER" "$C" "frpc=$EVIL" "nsis-plugin:System.dll=$EVIL" > "$tmp/st-pinned.json"
+gate "a re-signed frpc or plugin is no alarm: their input is pinned" 0 "every signature in this session shipped" "$C" "$INNER" "$tmp/st-pinned.json"
+status_of "$INNER" "$C" "mystery=$EVIL" > "$tmp/st-mystery.json"
+gate "a role the gate doesn't know" 1 "ALARM: this session signed an unknown role mystery" "$C" "$INNER" "$tmp/st-mystery.json"
+printf '{"ac_enabled": true, "session": null}\n' > "$tmp/st-none.json"
+gate "no session in the status" 1 "this release's signing session never signed those bytes" "$C" "$INNER" "$tmp/st-none.json"
+rc=0
+K2_TEST_INNER="$INNER" k2_ac_gate "$C" "$PKI/ca-root.pem" "$tmp/no-such.json" > "$tmp/out" 2>&1 || rc=$?
+[ "$rc" = 1 ] && grep -qF 'no signer status at' "$tmp/out" && pass "no status file: fails" || fail "no status" "exit $rc: $(cat "$tmp/out")"
+
+echo "== the pinned 7-Zip =="
+unset K2_AC_7ZZ
+export HOME="$tmp/home"
+mkdir -p "$HOME"
+Z="$(k2_ac_7zz)"
+[ "$Z" = "$HOME/.k2-release-tools/7z2605/7zz" ] && "$Z" 2>&1 | grep -q '7-Zip' && pass "it downloads ip7z's release, checks the pin, and it runs" || fail "7zz fetch" "$Z"
+printf 'tampered' >> "$HOME/.k2-release-tools/7z2605/7zz"
+Z="$(k2_ac_7zz)"
+"$Z" 2>&1 | grep -q '7-Zip' && pass "a changed 7zz doesn't survive: it's unpacked from the checked tarball each time" || fail "7zz tamper" "$(tail -c 100 "$Z" | od -c | tail -2)"
+grep -q 'command -v 7zz\|brew install sevenzip' "$REPO/scripts/lib/windows-authenticode-gate.sh" "$REPO/scripts/windows-nsis-build.sh" && fail "something still takes 7zz from PATH" || pass "nothing takes 7zz from PATH"
 
 echo "== the publisher comes from the policy =="
 printf 'ac.subject_o = Wrong Co\n' > "$tmp/pol"

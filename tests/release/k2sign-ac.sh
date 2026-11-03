@@ -324,7 +324,9 @@ open(sys.argv[2], "wb").write(bytes(b))
 PY
 facts_says "a non-zero byte in the table's padding" "$tmp/h-pad.exe" "non-zero bytes in the certificate table's padding" 5
 # Input files: refused from the headers alone, before any DER or openssl.
-V_H=0.46.70
+V_H=0.46.73
+read -r WH1 WH2 < <(WIN_NAMES "$V_H")
+if r="$(open_session "$V_H" "${MAC_ASSETS[@]}" "$WH1" "$WH2" --windows)"; then pass "a session"; else fail "session" "$r"; fi
 : > "$tmp/ossl.log"
 refuses "a hostile signed input is refused from its headers" "$tmp/h-oid.exe" "already has an Authenticode signature" gui "$V_H"
 python3 -I "$REPO/scripts/k2sign/authenticode.py" header "$tmp/h-oid.exe" > "$tmp/h.json"

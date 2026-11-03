@@ -143,3 +143,32 @@ compute_dual_names = k2-root-helper-linux-x86_64 k2-node-linux-x86_64 k2-app-eng
 compute_dual_names_aarch64 = k2-root-helper-linux-aarch64 k2-node-linux-aarch64 k2-app-engine-linux-aarch64 k5-cli-linux-aarch64 k2-daemon-linux-aarch64
 # A receipt older than this is refused, even with the approval off.
 compute_receipt_max_hours = 24
+
+# ── Windows Authenticode (prd-windows-authenticode-and-omarchy-listing-v1) ──
+# Off until Azure Artifact Signing is validated and a real signed build is proven.
+# With it off the `ac` verb refuses and Windows releases stay the unsigned Alpha.
+ac.enabled = off
+# THE publisher: the one place this name lives. It must be exactly the validated
+# legal name on the certificate (CN and O are set by Microsoft). The signer, the
+# release gate, the box smoke and the release notes all read this line. Confirm the
+# exact form when Azure's validation completes, then change only this line.
+ac.subject_o = LZTEK, LLC
+# The certificate's issuer must start with this (Microsoft's Public Trust chain).
+ac.issuer_prefix = Microsoft ID Verified
+# Not secret; filled in when the Azure account exists: the endpoint and account from
+# the Artifact Signing account, the profile from its certificate profile, the tenant
+# and client from the k2-release-signer app registration.
+ac.endpoint =
+ac.account =
+ac.profile =
+ac.tenant =
+ac.client =
+ac.tsa = http://timestamp.acs.microsoft.com
+# Per file and version: one set of bytes, plus one retry with new bytes.
+ac.max_per_role = 2
+# frpc is someone else's program signed with our name, so only its exact release:
+# <frp version>:<sha256 of frpc.exe in frp's Windows zip>. A frp bump repins this.
+ac.pinned.frpc = 0.61.1:d9a8cf8bc61bd5c8d57a2a4801316a18291f76d45dc5fd8aaf425bd91b57159d
+# NSIS's stock plugins and Tauri's helper, as Tauri 2.12's bundler hands them over.
+# <file>:<sha256>. An NSIS or Tauri CLI bump that changes one repins it.
+ac.pinned.nsis_plugins = System.dll:8b4c47c4cf5e76ec57dd5a050d5acd832a0d532ee875d7b44f6cdaf68f90d37c nsDialogs.dll:b1350f487692057c8ffde75dcc55287a52a3272240d4d4912f24464b27551fc0 StartMenu.dll:fe330320459637d8dd2b5d84d07925c38ec264152ffd3b1760a4d44d76536caa NSISdl.dll:ddf40229dd9d6b268902d8dea88c8a04aacf1af218dd29f6dcd35babc54ac08d nsis_tauri_utils.dll:5ba143b5db4a87d32d6e7802e033330aae56cbceabe0d1e3ba41948385ad4709

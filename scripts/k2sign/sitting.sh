@@ -11,6 +11,7 @@
 #   bash scripts/k2sign/sitting.sh 2 --key U2|U2b --commit <sha> [--run]     the keys (agents stopped)        ~30 min (U2b ~15)
 #   bash scripts/k2sign/sitting.sh 3 --key U2|U2b --commit <sha> [--run]     after the public keys land       ~15 min
 #   bash scripts/k2sign/sitting.sh reenrol --key U2|U2b --commit <sha> [--run]  replace the approver key        ~10 min
+#   bash scripts/k2sign/sitting.sh ac --key U2|U2b --commit <sha> [--run]    Windows code signing, after Azure  ~15 min
 #   bash scripts/k2sign/sitting.sh agents [--allow-agent <pid>]              read-only: which agents would block sitting 2
 # Sitting 2 and `agents` take --allow-agent <pid>: ONE claude session of yours
 # that keeps running (Rosson 2026-10-28: K2's coordinator drives the terminal);
@@ -54,7 +55,7 @@ fi
 case "$WHICH:$KEY" in
     check:|0:|agents:) KEY="${KEY:-U2}" ;;
     *:U2|*:U2b) ;;
-    1:*|2:*|3:*|reenrol:*) echo "sitting.sh $WHICH: add --key U2 (on z3mbpZ) or --key U2b (on z3mbp)" >&2; exit 2 ;;
+    1:*|2:*|3:*|reenrol:*|ac:*) echo "sitting.sh $WHICH: add --key U2 (on z3mbpZ) or --key U2b (on z3mbp)" >&2; exit 2 ;;
 esac
 case "$KEY" in U2) HOST=z3mbpZ ;; U2b) HOST=z3mbp ;; *) HOST="" ;; esac
 ok() { printf '  \033[32mok\033[0m  %s\n' "$*"; }
@@ -409,6 +410,29 @@ agents) agents_check ;;
     note "Done. A release run on this Mac asks for its own approval at Step 1.55 and signs with $KEY."
     [ "$RUN" = 1 ] || how_to_run
     ;;
+ac)
+    echo "Windows code signing on $HOST (key $KEY): install the tools, make this Mac's Azure credential, prove it signs."
+    echo "Only after sitting 3 on this Mac, and once Microsoft's validation says Completed, the Public Trust certificate profile"
+    echo "and the Entra app registration k2-release-signer (with the Certificate Profile Signer role) exist, and K2 has put their"
+    echo "ids in scripts/k2sign/policy with ac.enabled = on (K2 names the commit). ~15 min per Mac; the order of the Macs doesn't matter."
+    echo "First: cd $(show "$TREE") && git fetch origin && git checkout --detach <the commit K2 names>"
+    need_host
+    need_commit
+    grep -Eq '^ac\.enabled = on$' "$HERE/policy" || { echo "  This commit's policy has ac.enabled = off. Ask K2 for the commit that turns it on."; [ "$RUN" = 0 ] || exit 1; }
+    step "Install the signer from this commit, with the Windows signing tools (Password: = Mac admin password; downloads ~50 MB)" sudo bash "$HERE/install.sh" --with-authenticode
+    note "Before you go on: send K2 the 'Hashes' lines and wait for 'they match'. If K2 says they don't, stop here."
+    step "Rebuild K2 Release Approve from this commit, so the approval names the Windows signatures (keeps your approver key)" bash "$HERE/approve/build.sh"
+    step "Make this Mac's Azure key inside _k2sign, and save its PUBLIC certificate to ~/k2-azure-credential-$KEY.cer (Password: = Mac admin password)" /bin/sh -c \
+        'sudo "$1/k2sign-admin" azure-keygen > "$2.tmp" && /bin/mv "$2.tmp" "$2"' sh "$LIBEXEC" "$HOME/k2-azure-credential-$KEY.cer"
+    note "Before you go on, in the Entra admin center: App registrations > k2-release-signer > Certificates & secrets > Certificates > Upload certificate."
+    note "Choose ~/k2-azure-credential-$KEY.cer. Each Mac uploads its own; a lost Mac is removed by deleting its certificate there."
+    step "Forget the cached admin password" sudo -k
+    note "An upload can take a few minutes to start working. If the proof below says AADSTS700027, wait five minutes, re-run this sitting with --run,"
+    note "and press s at every step until this one. Any other error: send it to K2."
+    step "Prove it: a token, then one real signature of a harmless test file, thrown away (must print a line starting 'k2sign: ac-selfcheck ok')" sudo -n -u _k2sign "$LIBEXEC/k2sign" ac-selfcheck
+    note "Done. Tell K2 the line starting 'k2sign: ac-selfcheck ok'. Delete ~/k2-azure-credential-$KEY.cer if you like: it holds no secret."
+    [ "$RUN" = 1 ] || how_to_run
+    ;;
 reenrol)
     echo "Re-enrol on $HOST (key $KEY): replace the approver key, e.g. to accept your Mac login password as well as"
     echo "Touch ID. The old key is renamed, not deleted, until the new one is installed. Admin password: once."
@@ -436,5 +460,5 @@ reenrol)
     note "Done. Tell K2 the three results. The renamed old key files in ~/.k2-release-approve can be deleted."
     [ "$RUN" = 1 ] || how_to_run
     ;;
-*) sed -n '2,23p' "$0"; exit 2 ;;
+*) sed -n '2,24p' "$0"; exit 2 ;;
 esac

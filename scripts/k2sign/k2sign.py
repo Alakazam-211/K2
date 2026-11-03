@@ -25,6 +25,8 @@ Signer verbs (the whole surface; anything else exits 2):
   sign <u1|u2> <asset> <version> raw|b64   (file bytes on stdin)           -> signature
               (asset web-bundle-manifest-<brand>.json: the relays' web-client manifest,
                u2 only, its content checked and its serial above the brand's last)
+  ac <role> <version> [<name>]             (file bytes on stdin)           -> the file, Authenticode-signed
+  ac-selfcheck                             a token and one test signature of a fixed stub
   status <version>                                                         -> JSON
   compute-evidence <version>   (L1+V1 signed receipts + commit object on stdin, S3b)
   compute-pins                 (the pinned controller and compute nodes)    -> JSON
@@ -39,6 +41,7 @@ Admin verbs (root):
   add-approver <name> <pem> --person P --check C --view V [--words "..."]
   add-approver <name> --attest <phone enrolment bundle> --person P [--words "..."]   enrol-challenge
   remove-approver <name>    list-approvers
+  azure-keygen          azure-secret [--stdin]
 
 Exit codes: 0 ok; 2 usage; 3 refused (one red line saying why); 4 internal.
 
@@ -85,8 +88,11 @@ ASSET_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 BASE_RE = re.compile(r"^[0-9a-f]{40}$")
 NONCE_RE = re.compile(r"^[0-9a-f]{32}$")
 # The files whose hashes pins.sha256 must hold (approver.pem once enrolled).
-PINNED_LIBEXEC = ("k2sign", "k2sign-admin", "k2sign.py", "minisign", "gh", "gh-release.zip", "check-daemon-asset.py")
-PINNED_ETC = ("policy", "pubkeys")
+PINNED_LIBEXEC = ("k2sign", "k2sign-admin", "k2sign.py", "minisign", "gh", "gh-release.zip", "check-daemon-asset.py",
+                  "authenticode.py")
+PINNED_ETC = ("policy", "pubkeys", "ac-roots.pem")
+# Installed only when Authenticode is set up; pinned whenever they exist.
+PINNED_AC_TOOLS = ("jsign.jar", "jre.manifest")
 POLICY_KEYS = {
     "approval", "session_hours", "challenge_minutes", "max_stdin_mb",
     "assets.u1", "assets.u2", "windows_assets", "repo", "repo_names",
@@ -97,6 +103,8 @@ POLICY_KEYS = {
     "compute_aarch64_zig_sha256", "compute_aarch64_zigbuild_sha256", "require", "require_attest",
     "mac_apps", "k5_assets.u1", "k5_assets.u2", "k5_windows_assets", "mac_apps_x64", "mac_apps_handover",
     "successor_app",
+    "ac.enabled", "ac.subject_o", "ac.issuer_prefix", "ac.endpoint", "ac.account", "ac.profile", "ac.tenant",
+    "ac.client", "ac.tsa", "ac.max_per_role", "ac.pinned.frpc", "ac.pinned.nsis_plugins",
 }
 # Policy keys a policy file older than them may leave out: the strictest value.
 # require: the check and view a release approval needs (prd-signed-approvals-v1
@@ -276,6 +284,23 @@ class Ctx:
 
     def test_notarized(self):
         return self.test and os.environ.get("K2SIGN_TEST_NOTARIZED") == "1"
+
+    def ac_token_url(self, pol):
+        """Production: Entra's token endpoint. Test mode may point at a local fake."""
+        if self.test and os.environ.get("K2SIGN_TEST_AC_TOKEN_URL"):
+            url = os.environ["K2SIGN_TEST_AC_TOKEN_URL"]
+            if not re.match(r"^http://127\.0\.0\.1:[0-9]{2,5}/", url):
+                raise Refused("K2SIGN_TEST_AC_TOKEN_URL must be http://127.0.0.1:<port>/...")
+            return url
+        return "https://login.microsoftonline.com/%s/oauth2/v2.0/token" % pol["ac.tenant"]
+
+    def ac_test_store(self):
+        """Test mode: a PKCS12 file stands in for Azure's signing service."""
+        return os.environ.get("K2SIGN_TEST_AC_STORE", "") if self.test else ""
+
+    def ac_test_tsa(self):
+        """Test mode: a local timestamp server, or `none` for no timestamp."""
+        return os.environ.get("K2SIGN_TEST_AC_TSA", "") if self.test else ""
 
     def own(self, path):
         """Admin writes under /var/k2sign belong to the signing user. Never
@@ -532,6 +557,13 @@ def pinned_files(ctx):
     if os.path.isdir(ad):
         for n in sorted(os.listdir(ad)):
             files.append(("etc/%s/%s" % (APPROVERS, n), os.path.join(ad, n)))
+    approver = os.path.join(ctx.etc, "approver.pem")
+    if os.path.exists(approver):
+        files.append(("etc/approver.pem", approver))
+    for n in PINNED_AC_TOOLS:
+        path = os.path.join(ctx.libexec, n)
+        if os.path.exists(path):
+            files.append(("libexec/" + n, path))
     return files
 
 
@@ -691,7 +723,30 @@ def load_policy(ctx):
         if a not in pol[dual_key].split():
             raise Refused("policy: compute asset %s is not in %s: a compute-built file is signed only "
                           "when %s reproduced %s's build byte for byte" % (a, dual_key, verify, build))
+    if pol["ac.enabled"] not in ("on", "off"):
+        raise Refused("policy: ac.enabled must be on or off")
+    if pol["ac.enabled"] == "on":
+        check_ac_policy(pol)
     return pol
+
+
+GUID_RE = r"^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$"
+
+
+def check_ac_policy(pol):
+    """Authenticode is on: every value it needs must be there and well formed."""
+    rules = (
+        ("ac.subject_o", r"^\S.*\S$"), ("ac.issuer_prefix", r"^\S.*\S$"),
+        ("ac.endpoint", r"^[a-z0-9-]+\.codesigning\.azure\.net$"),
+        ("ac.account", r"^[A-Za-z0-9-]{3,64}$"), ("ac.profile", r"^[A-Za-z0-9-]{3,64}$"),
+        ("ac.tenant", GUID_RE), ("ac.client", GUID_RE), ("ac.tsa", r"^https?://[A-Za-z0-9./-]+$"),
+        ("ac.max_per_role", r"^[1-9]$"),
+    )
+    for k, rx in rules:
+        if not re.match(rx, pol[k]):
+            raise Refused("policy: %s is not set right (%r)" % (k, pol[k]))
+    ac_pinned_frpc(pol)
+    ac_pinned_plugins(pol)
 
 
 def allowed_assets(pol, slot, version):
@@ -2904,8 +2959,10 @@ class Scratch:
 
 
 def verb_preflight(ctx, args):
+    windows = "--windows" in args
+    args = [a for a in args if a != "--windows"]
     if len(args) != 1:
-        raise Usage("preflight <version>")
+        raise Usage("preflight <version> [--windows]")
     version = check_version(args[0])
     check_pins(ctx)
     pol = load_policy(ctx)
@@ -2929,6 +2986,8 @@ def verb_preflight(ctx, args):
             audit(ctx, version, "SIGNED", slot, SELF_TEST_ASSET, sha256_file(p), key_id, tc, "preflight")
     out = {"ok": True, "version": version, "minisign": mv, "approval": pol["approval"],
            "u1": ids["u1"], "u2": ids["u2"], "u3": b64_key_id(keys["u3"]) if "u3" in keys else None, "gh": gh_v}
+    if windows and ac_on(pol):
+        out["ac"] = ac_selfcheck(ctx, pol)
     print(json.dumps(out, sort_keys=True))
     say("preflight ok: U1 %s and U2 %s sign and verify with the pinned keys; approval %s"
         % (ids["u1"], ids["u2"], pol["approval"]))
@@ -3922,6 +3981,7 @@ def verb_challenge(ctx, args):
             # session it replaces is still this one.
             challenge["replacement"] = True
             challenge["replaces_base"] = old_base
+        add_ac_to_challenge(pol, challenge)
         text = json.dumps(challenge, sort_keys=True, separators=(",", ":"))
         rec = {"challenge": text, "issued": now, "used": False}
         write_file(ctx, os.path.join(ctx.state, "challenges", nonce + ".json"), json.dumps(rec))
@@ -3964,8 +4024,12 @@ def write_session(ctx, pol, challenge, by, expires=None):
         "approved": now, "opened": opened,
         "expires": expires if expires is not None else now + int(pol["session_hours"]) * 3600,
         "nonce": challenge["nonce"], "reapproval": challenge["reapproval"], "by": by,
-        "count": 0, "signed": [],
+        "count": 0, "signed": [], "slots": challenge.get("slots", ["u1", "u2"]), "ac_signed": {},
     }
+    # A re-approval keeps what this session's signer already Authenticode-signed:
+    # it is what the setup's update signatures are checked against.
+    if again:
+        sess["ac_signed"] = prev.get("ac_signed", {})
     # "prev_last_version": state/last_version before this version's FIRST
     # approval (null: there was none), so cancel-session can put it back. A
     # re-approval carries it over; a session written before this field
@@ -4121,7 +4185,8 @@ def verb_status(ctx, args):
     check_pins(ctx)
     pol = load_policy(ctx)
     sess = load_session(ctx, version)
-    out = {"version": version, "approval": pol["approval"], "last_version": last_version(ctx), "session": None}
+    out = {"version": version, "approval": pol["approval"], "last_version": last_version(ctx), "session": None,
+           "ac_enabled": ac_on(pol)}
     if sess is not None:
         out["session"] = {
             "base_commit": sess["base_commit"], "assets": sess["assets"], "windows": sess["windows"],
@@ -4206,6 +4271,7 @@ def verb_sign(ctx, args):
         if sess is not None and not again and sess["count"] >= sess["max_signatures"]:
             raise Refused("the session for %s reached its %d signatures" % (version, sess["max_signatures"]))
         try:
+            check_setup_is_ours(ctx, pol, asset, version, sha, sess)
             web = check_evidence(ctx, pol, slot, asset, version, path, sess, d)
         except Refused as e:
             audit(ctx, version, "REFUSED-EVIDENCE", slot, asset, sha, detail=str(e))
@@ -4228,6 +4294,436 @@ def verb_sign(ctx, args):
         sys.stdout.write(base64.b64encode(text.encode()).decode())
     else:
         sys.stdout.write(text)
+
+
+# ── Authenticode (prd-windows-authenticode-and-omarchy-listing-v1 §4.5) ────
+#
+# Windows signatures go through Azure Artifact Signing, called by the pinned jsign
+# on a pinned JRE. The Azure credential lives under /var/k2sign/keys and never
+# reaches argv, the environment or a log: the signer mints its own token and hands
+# jsign a 0600 file. Off until the policy says on (ac.enabled), so the unsigned
+# Alpha path keeps working exactly as before.
+
+AC_ROLES = ("frpc", "daemon", "nsis-plugin", "gui", "uninstaller", "installer")
+# frpc, daemon, the five NSIS plugins, k2.exe, the uninstaller, the installer.
+AC_FILES = 10
+AC_SCOPE = "https://codesigning.azure.net/.default"
+ASSERTION_TYPE = "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"
+SHA_RE = r"^[0-9a-f]{64}$"
+
+
+def ac_on(pol):
+    return pol["ac.enabled"] == "on"
+
+
+def add_ac_to_challenge(pol, challenge):
+    """One approval covers both kinds of Windows signature. Each file may be signed
+    ac.max_per_role times, so the cap grows by that much; the approval sheet names
+    the publisher."""
+    if ac_on(pol) and challenge["windows"]:
+        challenge["slots"] = ["u1", "u2", "ac"]
+        challenge["max_signatures"] += AC_FILES * int(pol["ac.max_per_role"])
+        challenge["ac_subject"] = pol["ac.subject_o"]
+
+
+def ac_pinned_frpc(pol):
+    m = re.match(r"^([0-9.]+):([0-9a-f]{64})$", pol["ac.pinned.frpc"])
+    if not m:
+        raise Refused("policy: ac.pinned.frpc must be <frp version>:<sha256>")
+    return m.group(1), m.group(2)
+
+
+def ac_pinned_plugins(pol):
+    out = {}
+    for item in pol["ac.pinned.nsis_plugins"].split():
+        m = re.match(r"^([A-Za-z0-9_.-]+\.dll):([0-9a-f]{64})$", item)
+        if not m:
+            raise Refused("policy: ac.pinned.nsis_plugins has a bad entry %r" % item)
+        out[m.group(1)] = m.group(2)
+    if not out:
+        raise Refused("policy: ac.pinned.nsis_plugins is empty")
+    return out
+
+
+def jre_manifest(root):
+    """A line per file of the JRE tree: sha256 and path, or `L target path` for a link."""
+    lines = []
+    for dirpath, dirs, files in os.walk(root):
+        dirs.sort()
+        for n in sorted(files + [d for d in dirs if os.path.islink(os.path.join(dirpath, d))]):
+            full = os.path.join(dirpath, n)
+            rel = os.path.relpath(full, root)
+            if os.path.islink(full):
+                lines.append("L %s %s" % (os.readlink(full), rel))
+            else:
+                lines.append("%s %s" % (sha256_file(full), rel))
+    return "\n".join(lines) + "\n"
+
+
+def check_ac_tools(ctx):
+    """jsign.jar and the manifest are pinned; the JRE must match the manifest, and in
+    production every file of it must be root's alone."""
+    jar, man, jre = (os.path.join(ctx.libexec, n) for n in ("jsign.jar", "jre.manifest", "jre"))
+    for p in (jar, man, jre):
+        if not os.path.exists(p):
+            raise Refused("Authenticode tools are not installed: %s is missing (sudo bash scripts/k2sign/install.sh --with-authenticode)" % p)
+    if not ctx.test:
+        for dirpath, dirs, files in os.walk(jre):
+            check_root_owned(ctx, dirpath)
+            for n in files:
+                st = os.lstat(os.path.join(dirpath, n))
+                if st.st_uid != 0 or (not stat.S_ISLNK(st.st_mode) and st.st_mode & 0o022):
+                    raise Refused("%s must be owned by root and writable only by root" % os.path.join(dirpath, n))
+    if jre_manifest(jre) != open(man).read():
+        raise Refused("pins mismatch: jre (its files differ from jre.manifest). Stop and find out why before re-running install.sh --with-authenticode")
+    return os.path.join(jre, "Contents", "Home", "bin", "java"), jar
+
+
+# ── the token ──────────────────────────────────────────────────────────────
+
+def b64u(b):
+    return base64.urlsafe_b64encode(b).decode().rstrip("=")
+
+
+def pem_der(path):
+    m = re.search(r"-----BEGIN CERTIFICATE-----(.*?)-----END CERTIFICATE-----", open(path).read(), re.S)
+    if not m:
+        raise Refused("%s is not a PEM certificate" % path)
+    return base64.b64decode("".join(m.group(1).split()))
+
+
+def azure_paths(ctx):
+    return (os.path.join(ctx.keys, n) for n in ("azure.key", "azure.crt", "azure.secret"))
+
+
+def client_assertion(ctx, pol, url, key, crt):
+    """A JWT signed with the key born in this user (PS256, x5t#S256: what Microsoft's
+    certificate-credentials page asks for). The key reaches openssl as an open file,
+    so even its path stays off argv."""
+    now = ctx.now()
+    head = {"alg": "PS256", "typ": "JWT", "x5t#S256": b64u(hashlib.sha256(pem_der(crt)).digest())}
+    claims = {"aud": url, "iss": pol["ac.client"], "sub": pol["ac.client"], "jti": secrets.token_hex(16),
+              "iat": now, "nbf": now, "exp": now + 300}
+    enc = lambda o: b64u(json.dumps(o, sort_keys=True, separators=(",", ":")).encode())
+    signing = enc(head) + "." + enc(claims)
+    fd = os.open(key, os.O_RDONLY)
+    try:
+        p = subprocess.run([OPENSSL, "dgst", "-sha256", "-binary", "-sign", "/dev/fd/%d" % fd,
+                            "-sigopt", "rsa_padding_mode:pss", "-sigopt", "rsa_pss_saltlen:-1"],
+                           input=signing.encode(), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                           env={"PATH": SYS_PATH, "LANG": "C"}, cwd="/", pass_fds=(fd,))
+    finally:
+        os.close(fd)
+    if p.returncode != 0 or not p.stdout:
+        raise Refused("could not sign the Azure client assertion (%s)" % first_line(p.stderr))
+    return signing + "." + b64u(p.stdout)
+
+
+def form_encode(fields):
+    from urllib.parse import quote
+    return "&".join("%s=%s" % (k, quote(v, safe="")) for k, v in fields)
+
+
+def ac_token(ctx, pol, d):
+    """Mint an access token and leave it in a 0600 file in the scratch dir <d>, which
+    is removed after the call. The request body is a 0600 file too."""
+    key, crt, secret = azure_paths(ctx)
+    url = ctx.ac_token_url(pol)
+    fields = [("grant_type", "client_credentials"), ("client_id", pol["ac.client"]), ("scope", AC_SCOPE)]
+    if os.path.isfile(key) and os.path.isfile(crt):
+        if mode_of(key) != 0o600:
+            raise Refused("%s must be mode 600" % key)
+        fields += [("client_assertion_type", ASSERTION_TYPE), ("client_assertion", client_assertion(ctx, pol, url, key, crt))]
+    elif os.path.isfile(secret):
+        if mode_of(secret) != 0o600:
+            raise Refused("%s must be mode 600" % secret)
+        fields += [("client_secret", open(secret).read().strip())]
+    else:
+        raise Refused("no Azure credential on this Mac (bash scripts/k2sign/sitting.sh ac --key U2|U2b --commit <sha>)")
+    body = os.path.join(d, "token-request")
+    write_file(ctx, body, form_encode(fields))
+    proto = "=http" if url.startswith("http://") else "=https"
+    rc, out, err = run(["/usr/bin/curl", "-sS", "--fail-with-body", "--proto", proto, "--max-time", "60",
+                        "--max-filesize", "1000000", "-H", "Content-Type: application/x-www-form-urlencoded",
+                        "--data-binary", "@" + body, url])
+    os.unlink(body)
+    try:
+        answer = json.loads(out)
+    except ValueError:
+        answer = {}
+    if rc != 0 or not isinstance(answer.get("access_token"), str) or not answer["access_token"]:
+        # Entra's error text names the app, never a secret.
+        why = answer.get("error_description") or answer.get("error") or first_line(err or out)
+        raise Refused("could not get an Azure signing token: %s" % first_line(str(why)))
+    path = os.path.join(d, "token-" + secrets.token_hex(8))
+    write_file(ctx, path, answer["access_token"])
+    return path
+
+
+# ── signing and checking ───────────────────────────────────────────────────
+
+def ac_jsign(ctx, pol, java, jar, token_file, target, d):
+    argv = [java, "-XX:-UsePerfData", "-Djava.io.tmpdir=" + d, "-Duser.home=" + ctx.var, "-jar", jar]
+    store = ctx.ac_test_store()
+    tsa = ctx.ac_test_tsa() or pol["ac.tsa"]
+    if store:
+        argv += ["--storetype", "PKCS12", "--keystore", store, "--alias", "fixture"]
+    else:
+        argv += ["--storetype", "TRUSTEDSIGNING", "--keystore", pol["ac.endpoint"],
+                 "--alias", "%s/%s" % (pol["ac.account"], pol["ac.profile"])]
+    argv += ["--storepass", "file:" + token_file, "--alg", "SHA-256", "--name", "K2", "--url", "https://k2.dev"]
+    if tsa != "none":
+        argv += ["--tsaurl", tsa, "--tsmode", "RFC3161", "--tsretries", "3", "--tsretrywait", "5"]
+    rc, out, err = run_env(argv + [target], {"PATH": SYS_PATH, "LANG": "C", "HOME": ctx.var})
+    if rc != 0:
+        text = (err + out).decode(errors="replace").strip().splitlines()
+        raise Refused("jsign could not sign (%s)" % (text[-1][:300] if text else "exit %d" % rc))
+
+
+def ac_facts(ctx, path, d, roots=True):
+    argv = [sys.executable, "-I", os.path.join(ctx.libexec, "authenticode.py"), "facts", path, "--openssl", OPENSSL, "--tmp", d]
+    if roots:
+        argv += ["--roots", os.path.join(ctx.etc, "ac-roots.pem")]
+    rc, out, err = run(argv)
+    if rc == 3:
+        raise Refused("%s" % first_line(err))
+    if rc != 0:
+        raise Refused("could not read the signature (%s)" % first_line(err or out))
+    return json.loads(out)
+
+
+def ac_check_output(ctx, pol, inp, signed, d):
+    """Every signature is checked here before anyone sees it."""
+    f = ac_facts(ctx, signed, d)
+    if not f["signed"]:
+        raise Refused("jsign left the file unsigned")
+    if f["problems"]:
+        raise Refused(f["problems"][0])
+    want = pol["ac.subject_o"]
+    if f["subject_o"] != want:
+        raise Refused("signature subject is O=%s, expected O=%s (Azure's certificate profile and ac.subject_o in the policy disagree; nothing was returned)" % (f["subject_o"], want))
+    if not str(f["issuer_cn"] or "").startswith(pol["ac.issuer_prefix"]):
+        raise Refused("signature issuer is %s, expected a %s certificate" % (f["issuer_cn"], pol["ac.issuer_prefix"]))
+    if not f["code_signing"]:
+        raise Refused("the signing certificate does not allow code signing")
+    if not f["timestamp"]:
+        raise Refused("no timestamp countersignature")
+    rc, out, err = run([sys.executable, "-I", os.path.join(ctx.libexec, "authenticode.py"), "same-but-signature", inp, signed])
+    if rc != 0:
+        raise Refused("the signed file is not the input plus a signature: %s" % first_line(err))
+    return f
+
+
+def product_version(path):
+    """The ProductVersion string in the file's version resource."""
+    b = open(path, "rb").read()
+    key = "ProductVersion".encode("utf-16-le") + b"\0\0"
+    out = []
+    i = b.find(key)
+    while i >= 0:
+        j = i + len(key)
+        while j < len(b) - 1 and b[j:j + 2] == b"\0\0":
+            j += 2
+        k = j
+        while k < len(b) - 1 and b[k:k + 2] != b"\0\0":
+            k += 2
+        out.append(b[j:k].decode("utf-16-le", "replace"))
+        i = b.find(key, i + 1)
+    return out
+
+
+def ac_evidence(ctx, pol, role, name, version, path, machine):
+    """What the signer knows about these bytes by itself. frpc and the NSIS plugins are
+    pinned (strong); k2.exe, the uninstaller and the installer get header checks only
+    (weak), which is why each role's count is capped."""
+    if role == "frpc":
+        ver, sha = ac_pinned_frpc(pol)
+        got = sha256_file(path)
+        if got != sha:
+            raise Refused("frpc.exe is not the pinned frp %s build (%s)" % (ver, got))
+    elif role == "nsis-plugin":
+        pins = ac_pinned_plugins(pol)
+        if name not in pins or sha256_file(path) != pins[name]:
+            raise Refused("%s does not match a pinned NSIS plugin" % name)
+    elif role == "daemon":
+        if machine != "x64":
+            raise Refused("k2-daemon.exe is a %s PE, not x64" % machine)
+        markers = MARKER_RE.findall(open(path, "rb").read())
+        want = (version.encode(), b"windows", b"x86_64")
+        if markers != [want]:
+            raise Refused("expected exactly one K2_DAEMON_BUILD marker for %s os=windows, found %d"
+                          % (version, markers.count(want)))
+    elif role == "gui":
+        if machine != "x64":
+            raise Refused("k2.exe is a %s PE, not x64" % machine)
+        # The bytes after that key elsewhere in a real k2.exe aren't versions, so only
+        # what reads as a version counts.
+        got = [v for v in product_version(path) if re.match(r"^[0-9]+(\.[0-9]+){1,3}$", v)]
+        if not got or any(v not in (version, version + ".0") for v in got):
+            raise Refused("k2.exe's ProductVersion is %s, the session is %s" % (", ".join(got) or "missing", version))
+    elif role in ("uninstaller", "installer"):
+        if machine != "x86":
+            raise Refused("the %s is a %s PE, not the x86 NSIS stub" % (role, machine))
+        if role == "installer" and name != "K2_%s_x64-setup.exe" % version:
+            raise Refused("the installer is named %s, the session is %s" % (name, version))
+        pe_evidence(name, path)
+
+
+def ac_key(role, name):
+    return "nsis-plugin:%s" % name if role == "nsis-plugin" else role
+
+
+def verb_ac(ctx, args):
+    """The file on stdin comes back on stdout, signed. Nothing is written to stdout
+    until every check has passed."""
+    if len(args) not in (2, 3):
+        raise Usage("ac <role> <version> [<file name>]   (file bytes on stdin; roles: %s)" % " ".join(AC_ROLES))
+    role, version = args[0], check_version(args[1])
+    if role not in AC_ROLES:
+        raise Usage("role must be one of: %s" % " ".join(AC_ROLES))
+    defaults = {"frpc": "frpc.exe", "daemon": "k2-daemon.exe", "gui": "k2.exe", "uninstaller": "uninstall.exe",
+                "installer": "K2_%s_x64-setup.exe" % version}
+    if len(args) == 3:
+        name = check_asset_name(args[2])
+    elif role == "nsis-plugin":
+        raise Usage("ac nsis-plugin <version> <file name>")
+    else:
+        name = defaults[role]
+    check_pins(ctx)
+    pol = load_policy(ctx)
+    if not ac_on(pol):
+        raise Refused("Authenticode is off in the signer's policy (ac.enabled)")
+    check_var(ctx)
+    java, jar = check_ac_tools(ctx)
+    with Locked(ctx), Scratch(ctx) as d:
+        state_dirs(ctx)
+        sess = load_session(ctx, version)
+        if sess is None:
+            raise Refused("no approved signing session for %s (release.sh opens one at Step 0.46, with Windows on)" % version)
+        if ctx.now() > sess["expires"]:
+            raise Refused("the signing session for %s expired at %s; re-approve (release.sh asks)"
+                          % (version, hhmm(sess["expires"])))
+        if not sess["windows"] or "ac" not in sess.get("slots", []):
+            raise Refused("Windows not approved for %s (this session's approval doesn't cover Windows code signing; it needs a new approval, with Windows on)" % version)
+        if sess["count"] >= sess["max_signatures"]:
+            raise Refused("the session for %s reached its %d signatures" % (version, sess["max_signatures"]))
+        # jsign goes by the file's extension, whatever name makensis gave its temp file.
+        inp = os.path.join(d, "in.exe")
+        read_stdin_to(ctx, inp, int(pol["max_stdin_mb"]) << 20)
+        sha = sha256_file(inp)
+        akey = ac_key(role, name)
+        done = sess.setdefault("ac_signed", {}).setdefault(akey, [])
+        new_bytes = not any(e["in"] == sha for e in done)
+        limit = int(pol["ac.max_per_role"])
+        if new_bytes and len(done) >= limit:
+            audit(ctx, version, "REFUSED-SWAP", "ac", akey, sha, detail="already signed %d sets of bytes" % len(done))
+            raise Refused(("REFUSED-SWAP: %s already signed twice for %s" % (akey, version) if limit == 2 else
+                           "REFUSED-SWAP: %s already signed %d times for %s" % (akey, limit, version))
+                          + " (that many different builds of it: send one of those again, or make a new version)")
+        try:
+            f = ac_facts(ctx, inp, d, roots=False)
+            if f["signed"]:
+                raise Refused("%s already has an Authenticode signature; this signer signs only unsigned files" % name)
+            ac_evidence(ctx, pol, role, name, version, inp, f["machine"])
+        except Refused as e:
+            audit(ctx, version, "REFUSED-EVIDENCE", "ac", akey, sha, detail=str(e))
+            raise
+        if new_bytes and done:
+            audit(ctx, version, "AC-RESIGN-NEW-BYTES", "ac", akey, sha, detail="was %s" % done[0]["in"])
+        out = os.path.join(d, "signed.exe")
+        shutil.copyfile(inp, out)
+        token = ac_token(ctx, pol, d)
+        try:
+            ac_jsign(ctx, pol, java, jar, token, out, d)
+        finally:
+            os.unlink(token)
+        try:
+            facts = ac_check_output(ctx, pol, inp, out, d)
+        except Refused as e:
+            audit(ctx, version, "REFUSED-OUTPUT", "ac", akey, sha, detail=str(e))
+            raise
+        out_sha = sha256_file(out)
+        if new_bytes:
+            done.append({"in": sha, "out": [out_sha]})
+        else:
+            next(e for e in done if e["in"] == sha)["out"].append(out_sha)
+        sess["count"] += 1
+        write_file(ctx, session_path(ctx, version), json.dumps(sess, sort_keys=True))
+        audit(ctx, version, "SIGNED", "ac", akey, sha, tc=facts["subject_o"],
+              detail=("out %s" % out_sha) + ("" if new_bytes else "; re-sign, same bytes"))
+        with open(out, "rb") as f_out:
+            shutil.copyfileobj(f_out, sys.stdout.buffer)
+        sys.stdout.buffer.flush()
+
+
+def check_setup_is_ours(ctx, pol, asset, version, sha, sess):
+    """With Authenticode on, the update signatures of the setup must cover exactly the
+    bytes this signer just Authenticode-signed: what users download. Stronger than the
+    header check alone."""
+    if not ac_on(pol) or asset not in windows_assets(pol, version):
+        return
+    outs = []
+    if sess is not None:
+        for e in sess.get("ac_signed", {}).get("installer", []):
+            outs += e["out"]
+    if sha not in outs:
+        raise Refused("setup is not the installer this signer Authenticode-signed")
+
+
+def stub_pe():
+    """A fixed, harmless x64 PE that does nothing: all ac-selfcheck ever signs."""
+    dos = bytearray(64)
+    dos[0:2] = b"MZ"
+    struct.pack_into("<I", dos, 0x3C, 64)
+    coff = b"PE\0\0" + struct.pack("<HHIIIHH", 0x8664, 1, 0, 0, 0, 240, 0x0022)
+    opt = bytearray(240)
+    struct.pack_into("<H", opt, 0, 0x20B)
+    struct.pack_into("<I", opt, 16, 0x1000)     # AddressOfEntryPoint
+    struct.pack_into("<I", opt, 20, 0x1000)     # BaseOfCode
+    struct.pack_into("<Q", opt, 24, 0x140000000)
+    struct.pack_into("<II", opt, 32, 0x1000, 0x200)  # section and file alignment
+    struct.pack_into("<HH", opt, 48, 6, 0)      # subsystem version
+    struct.pack_into("<II", opt, 56, 0x2000, 0x200)  # image and header size
+    struct.pack_into("<H", opt, 68, 3)          # console subsystem
+    struct.pack_into("<I", opt, 108, 16)        # data directories
+    sect = bytearray(40)
+    sect[0:5] = b".text"
+    struct.pack_into("<IIII", sect, 8, 1, 0x1000, 0x200, 0x200)
+    struct.pack_into("<I", sect, 36, 0x60000020)
+    head = bytes(dos) + coff + bytes(opt) + bytes(sect)
+    return head + b"\0" * (0x200 - len(head)) + b"\xc3" + b"\0" * 0x1FF
+
+
+def ac_selfcheck(ctx, pol):
+    """Mint a token and sign the stub: proves the credential, the tools, the service
+    and every output check, before a build depends on them. Costs one signature; the
+    result is thrown away."""
+    if not ac_on(pol):
+        raise Refused("Authenticode is off in the signer's policy (ac.enabled)")
+    java, jar = check_ac_tools(ctx)
+    with Scratch(ctx) as d:
+        inp = os.path.join(d, "stub.exe")
+        write_file(ctx, inp, stub_pe())
+        out = os.path.join(d, "signed.exe")
+        shutil.copyfile(inp, out)
+        token = ac_token(ctx, pol, d)
+        try:
+            ac_jsign(ctx, pol, java, jar, token, out, d)
+        finally:
+            os.unlink(token)
+        f = ac_check_output(ctx, pol, inp, out, d)
+    return {"ok": True, "subject_o": f["subject_o"], "issuer_cn": f["issuer_cn"], "tsa_cn": f["timestamp"]["tsa_cn"]}
+
+
+def verb_ac_selfcheck(ctx, args):
+    if args:
+        raise Usage("ac-selfcheck")
+    check_pins(ctx)
+    pol = load_policy(ctx)
+    check_var(ctx)
+    r = ac_selfcheck(ctx, pol)
+    print(json.dumps(r, sort_keys=True))
+    say("ac-selfcheck ok: a test file signed as O=%s, issued by %s, timestamped by %s" % (r["subject_o"], r["issuer_cn"], r["tsa_cn"]))
 
 
 # ── admin verbs (root) ─────────────────────────────────────────────────────
@@ -4452,8 +4948,9 @@ def admin_approve(ctx, args):
         state_dirs(ctx)
         check_new_session(ctx, pol, version, base, assets, windows, reapprove)
         challenge = {"version": version, "base_commit": base, "assets": assets, "windows": windows,
-                     "reapproval": reapprove, "max_signatures": len(assets) * 2 + 4,
+                     "reapproval": reapprove, "max_signatures": len(assets) * 2 + 4, "slots": ["u1", "u2"],
                      "nonce": secrets.token_hex(16)}
+        add_ac_to_challenge(pol, challenge)
         sess = write_session(ctx, pol, challenge, "admin")
     print(sess["nonce"])
     say("break-glass session for %s approved by an admin until %s (logged as APPROVED-BY-ADMIN)"
@@ -4560,7 +5057,8 @@ def admin_import(ctx, args):
 SIGNER_VERBS = {"preflight": verb_preflight, "challenge": verb_challenge, "approve": verb_approve,
                 "sign": verb_sign, "status": verb_status, "gh-selfcheck": verb_gh_selfcheck, "keys": verb_keys,
                 "compute-evidence": verb_compute_evidence, "compute-pins": verb_compute_pins,
-                "compute-rehearse": verb_compute_rehearse}
+                "compute-rehearse": verb_compute_rehearse,
+                "ac": verb_ac, "ac-selfcheck": verb_ac_selfcheck}
 def admin_set_gh_token(ctx, args):
     if args not in ([], ["--stdin"]):
         raise Usage("set-gh-token [--stdin]   (a fine-grained, read-only token for the repo)")
@@ -4922,16 +5420,68 @@ def admin_cancel_session(ctx, args):
         say("state/last_version stays %s" % last)
 
 
+def admin_azure_keygen(ctx, args):
+    """This Mac's Azure credential: an RSA key made here and never shown, plus a
+    self-signed certificate holding only its public half, printed for the upload."""
+    if args:
+        raise Usage("azure-keygen")
+    check_pins(ctx)
+    mkdirs(ctx, ctx.keys)
+    key, crt, secret = azure_paths(ctx)
+    if os.path.exists(key) or os.path.exists(crt):
+        raise Refused("this Mac already has an Azure credential in %s. To replace it, delete its certificate in Entra first, then: sudo rm %s %s" % (ctx.keys, key, crt))
+    host = re.sub(r"[^A-Za-z0-9.-]", "", os.uname().nodename) or "mac"
+    with Scratch(ctx) as d:
+        k = os.path.join(d, "k")
+        c = os.path.join(d, "c")
+        days = "730"
+        rc, out, err = run([OPENSSL, "req", "-x509", "-newkey", "rsa:3072", "-nodes", "-sha256", "-days", days,
+                            "-keyout", k, "-out", c, "-subj", "/CN=k2-release-signer %s" % host])
+        if rc != 0:
+            raise Refused("openssl could not make the key (%s)" % first_line(err))
+        os.chmod(k, 0o600)
+        key_data, crt_data = open(k, "rb").read(), open(c, "rb").read()
+    write_file(ctx, key, key_data)
+    write_file(ctx, crt, crt_data, 0o644)
+    sys.stdout.write(crt_data.decode())
+    say("Azure credential made in %s; the private key stays there. The certificate on stdout is public." % ctx.keys)
+    say("Upload it: Entra > App registrations > k2-release-signer > Certificates & secrets > Upload certificate. It lasts %s days." % days)
+
+
+def admin_azure_secret(ctx, args):
+    """The fallback when Entra won't take a certificate credential: a client secret,
+    read without echo (or from stdin), kept 0600."""
+    if args not in ([], ["--stdin"]):
+        raise Usage("azure-secret [--stdin]")
+    check_pins(ctx)
+    mkdirs(ctx, ctx.keys)
+    if args:
+        value = sys.stdin.readline().strip()
+    else:
+        import getpass
+        value = getpass.getpass("Azure client secret (not shown): ").strip()
+    if not value or any(c.isspace() for c in value):
+        raise Refused("that doesn't look like a client secret")
+    write_file(ctx, list(azure_paths(ctx))[2], value + "\n")
+    say("Azure client secret saved in %s. A certificate credential (azure-keygen), if present, is used first." % ctx.keys)
+
+
 ADMIN_VERBS = {"set-approver": admin_set_approver, "repin": admin_repin, "approve": admin_approve,
                "generate-u2": admin_generate_u2, "import": admin_import, "set-gh-token": admin_set_gh_token,
                "pin-compute-controller": admin_pin_compute_controller, "pin-compute-node": admin_pin_compute_node,
                "unpin-compute-node": admin_unpin_compute_node, "clear-compute-evidence": admin_clear_compute_evidence,
                "cancel-session": admin_cancel_session, "add-approver": admin_add_approver,
                "remove-approver": admin_remove_approver, "list-approvers": admin_list_approvers,
-               "enrol-challenge": admin_enrol_challenge}
+               "enrol-challenge": admin_enrol_challenge,
+               "azure-keygen": admin_azure_keygen, "azure-secret": admin_azure_secret}
 
 
 def main(argv):
+    # install.sh's way to write jre.manifest. Reads a folder, touches nothing; the
+    # wrappers always pass signer or admin, so sudo can't reach it.
+    if len(argv) == 3 and argv[1] == "jre-manifest":
+        sys.stdout.write(jre_manifest(argv[2]))
+        return EXIT_OK
     if len(argv) < 2 or argv[1] not in ("signer", "admin"):
         say("usage: run through /usr/local/libexec/k2sign/k2sign or k2sign-admin")
         return EXIT_USAGE

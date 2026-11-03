@@ -23,6 +23,8 @@
 #        challenge --replace`, which release.sh asks for itself. The session is
 #        kept aside, last_version goes back; refused once anything was signed
 #        under the version)
+#   sudo /usr/local/libexec/k2sign/k2sign-admin azure-keygen
+#   sudo /usr/local/libexec/k2sign/k2sign-admin azure-secret
 #
 # Same fixed environment as k2sign; k2sign.py refuses its test mode as root.
 set -u

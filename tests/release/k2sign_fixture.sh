@@ -37,7 +37,9 @@ MINISIGN="$(command -v minisign)" || { echo "FAIL: minisign is not installed (br
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/k2sign-test.XXXXXX")"
 tmp="$(cd "$tmp" && pwd -P)"
 GH_PID=""
-trap '[ -z "$GH_PID" ] || kill "$GH_PID" 2>/dev/null; rm -rf "$tmp"' EXIT
+# Keep the exit status: bash 3.2 (this is Mac tooling) can lose it through an EXIT
+# trap, so a test that died partway would have read as a pass in gates.sh.
+trap 'rc=$?; [ -z "$GH_PID" ] || kill "$GH_PID" 2>/dev/null; rm -rf "$tmp"; exit $rc' EXIT
 TREE="$tmp/tree"
 TROOT="$tmp/root"
 mkdir -p "$TREE/scripts" "$TREE/crates/k2-release-keys/src" "$TROOT" "$tmp/keys" "$tmp/home"

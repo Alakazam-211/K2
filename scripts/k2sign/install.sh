@@ -4,6 +4,7 @@
 #
 #   bash scripts/k2sign/install.sh --dry-run        # anyone: checks + the plan, changes nothing
 #   sudo bash scripts/k2sign/install.sh             # Rosson, from a REVIEWED commit
+#   sudo bash scripts/k2sign/install.sh --with-authenticode   # also the Windows signing tools (~50 MB)
 #   K2SIGN_TEST_ROOT=<dir> bash scripts/k2sign/install.sh --test --minisign <path>   # tests only
 #
 # What it does (idempotent; a re-run upgrades the signer and re-pins):
@@ -28,6 +29,8 @@
 #        <release user> ALL=(_k2sign) NOPASSWD: /usr/local/libexec/k2sign/k2sign
 #   7. pins.sha256 over all of it, then prints every hash (K2 compares them
 #      with the branch).
+# With --with-authenticode, or when the policy has ac.enabled = on, step 4 also
+# installs a Temurin JRE and jsign, each checked against the sha256 pinned below.
 # Nothing here reads, makes or moves a key: generate-u2 and import u1 are
 # separate k2sign-admin steps (sitting 2).
 set -euo pipefail
@@ -43,6 +46,12 @@ JEDISCT1_MINISIGN_PUB="RWQf6LRCGA9i53mlYecO4IzT51TGPpvWucNSCh1CBM0QTaLn73Y7GFO3"
 GH_ZIP_URL="https://github.com/cli/cli/releases/download/v2.83.1/gh_2.83.1_macOS_arm64.zip"
 GH_ZIP_SHA256="4461a4f07cfdbeb83f96dce8d3789d5115b22185fb1a6fd3ec7f7befb755db0c"
 GH_BIN_SHA256="36a67e2862458ccb817544a8bfd22a399f370d5860b4ae4e7f9d99a980fb4375"
+# Windows Authenticode: jsign on its own JRE, both pinned. Never from /opt/homebrew.
+JRE_TGZ_URL="https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13%2B9/OpenJDK21U-jre_aarch64_mac_hotspot_21.0.13_9.tar.gz"
+JRE_TGZ_SHA256="225bab0a09491ef06835488cd942f5d2befa9a0410a2484f0c8bbcf7506ec09a"
+JRE_TOP="jdk-21.0.13+9-jre"
+JSIGN_URL="https://github.com/ebourg/jsign/releases/download/7.6/jsign-7.6.jar"
+JSIGN_SHA256="6cf58aa080e7ff82656f320cff8d4a3bff30408df8766806dcba3740dd839fa5"
 # Only the Command Line Tools python qualifies: /Applications is root:admin
 # 0775, so any admin user (z3thon is one) can move Xcode.app aside and put
 # another python at Xcode's path. Every folder above the CLT python is
@@ -51,15 +60,18 @@ PYTHON_CANDIDATES=(
     /Library/Developer/CommandLineTools/usr/bin/python3
 )
 
-MODE=install DRY=0 RELEASE_USER="" LOCAL_MINISIGN="" LOCAL_GH=""
+MODE=install DRY=0 RELEASE_USER="" LOCAL_MINISIGN="" LOCAL_GH="" WANT_AC=0 LOCAL_JRE="" LOCAL_JSIGN=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --dry-run) DRY=1; shift ;;
         --test) MODE=test; shift ;;
         --minisign) LOCAL_MINISIGN="${2:?--minisign <path>}"; shift 2 ;;
         --gh) LOCAL_GH="${2:?--gh <path>}"; shift 2 ;;
+        --with-authenticode) WANT_AC=1; shift ;;
+        --jre-tarball) LOCAL_JRE="${2:?--jre-tarball <path>}"; shift 2 ;;
+        --jsign) LOCAL_JSIGN="${2:?--jsign <path>}"; shift 2 ;;
         --release-user) RELEASE_USER="${2:?--release-user <name>}"; shift 2 ;;
-        -h|--help) sed -n '2,32p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,35p' "$0"; exit 0 ;;
         *) echo "install.sh: unknown argument $1" >&2; exit 2 ;;
     esac
 done
@@ -81,7 +93,7 @@ if [ "$MODE" = test ]; then
     [ -n "$LOCAL_GH" ] || die "--test needs --gh <path> (a stub)"
 else
     [ -z "${K2SIGN_TEST_ROOT:-}" ] || die "K2SIGN_TEST_ROOT is set: that is for --test only"
-    [ -z "$LOCAL_MINISIGN$LOCAL_GH" ] || die "--minisign and --gh are for --test only (production downloads and checks the pinned releases)"
+    [ -z "$LOCAL_MINISIGN$LOCAL_GH$LOCAL_JRE$LOCAL_JSIGN" ] || die "--minisign, --gh, --jre-tarball and --jsign are for --test only (production downloads and checks the pinned releases)"
     if [ "$DRY" = 0 ] && [ "$(id -u)" != 0 ]; then
         die "run with sudo (or --dry-run to see the plan first)"
     fi
@@ -301,6 +313,25 @@ else
 fi
 chmod 0755 "$WORK/gh"
 "$WORK/gh" --version 2>&1 | grep -q '^gh version ' || die "gh does not run"
+# The Windows signing tools, when they're wanted.
+if grep -Eq '^[[:space:]]*ac\.enabled[[:space:]]*=[[:space:]]*on[[:space:]]*$' "$HERE/policy"; then WANT_AC=1; fi
+if [ "$WANT_AC" = 1 ]; then
+    if [ "$MODE" = test ]; then
+        [ -n "$LOCAL_JRE" ] && [ -n "$LOCAL_JSIGN" ] || die "--test with Authenticode needs --jre-tarball and --jsign"
+        cp "$LOCAL_JRE" "$WORK/jre.tgz"
+        cp "$LOCAL_JSIGN" "$WORK/jsign.jar"
+    else
+        say "Temurin JRE and jsign 7.6..."
+        /usr/bin/curl -fsSL --proto '=https' --tlsv1.2 -o "$WORK/jre.tgz" "$JRE_TGZ_URL" || die "download failed: $JRE_TGZ_URL"
+        /usr/bin/curl -fsSL --proto '=https' --tlsv1.2 -o "$WORK/jsign.jar" "$JSIGN_URL" || die "download failed: $JSIGN_URL"
+    fi
+    [ "$(sha256 "$WORK/jsign.jar")" = "$JSIGN_SHA256" ] || die "pin mismatch: jsign.jar (not the pinned $JSIGN_SHA256)"
+    [ "$(sha256 "$WORK/jre.tgz")" = "$JRE_TGZ_SHA256" ] || die "pin mismatch: jre (not the pinned $JRE_TGZ_SHA256)"
+    /usr/bin/tar -xzf "$WORK/jre.tgz" -C "$WORK"
+    [ -x "$WORK/$JRE_TOP/Contents/Home/bin/java" ] || die "the JRE tarball has no $JRE_TOP/Contents/Home/bin/java"
+    "$WORK/$JRE_TOP/Contents/Home/bin/java" -jar "$WORK/jsign.jar" --help 2>&1 | grep -q 'TRUSTEDSIGNING' || die "jsign does not run on the pinned JRE"
+    say "  JRE and jsign match the pinned sha256, and jsign runs"
+fi
 
 # ── 5. signer, policy, pubkeys ─────────────────────────────────────────────
 say "signer files..."
@@ -329,6 +360,21 @@ act /usr/bin/install ${OWN_ROOT[@]+"${OWN_ROOT[@]}"} -m 0755 "$WORK/gh" "$LIBEXE
 # The release zip stays too: k2sign gh-selfcheck verifies cli/cli's attestation of it.
 act /usr/bin/install ${OWN_ROOT[@]+"${OWN_ROOT[@]}"} -m 0644 "$WORK/gh.zip" "$LIBEXEC/gh-release.zip"
 act /usr/bin/install ${OWN_ROOT[@]+"${OWN_ROOT[@]}"} -m 0644 "$TREE/scripts/lib/check-daemon-asset.py" "$LIBEXEC/check-daemon-asset.py"
+act /usr/bin/install ${OWN_ROOT[@]+"${OWN_ROOT[@]}"} -m 0644 "$HERE/authenticode.py" "$LIBEXEC/authenticode.py"
+act /usr/bin/install ${OWN_ROOT[@]+"${OWN_ROOT[@]}"} -m 0644 "$HERE/ac-roots.pem" "$ETC/ac-roots.pem"
+if [ "$WANT_AC" = 1 ]; then
+    act /bin/rm -rf "$LIBEXEC/jre"
+    act /bin/cp -RP "$WORK/$JRE_TOP" "$LIBEXEC/jre"
+    if [ "$MODE" != test ]; then
+        act /usr/sbin/chown -R root:wheel "$LIBEXEC/jre"
+        act /bin/chmod -R go-w "$LIBEXEC/jre"
+    fi
+    act /usr/bin/install ${OWN_ROOT[@]+"${OWN_ROOT[@]}"} -m 0644 "$WORK/jsign.jar" "$LIBEXEC/jsign.jar"
+    if [ "$DRY" = 0 ]; then
+        "$PY" -I "$HERE/k2sign.py" jre-manifest "$LIBEXEC/jre" > "$WORK/jre.manifest"
+        /usr/bin/install ${OWN_ROOT[@]+"${OWN_ROOT[@]}"} -m 0644 "$WORK/jre.manifest" "$LIBEXEC/jre.manifest"
+    fi
+fi
 if [ -f "$ETC/policy" ] && ! cmp -s "$HERE/policy" "$ETC/policy"; then
     say "  NOTE: replacing a changed $ETC/policy with the reviewed copy (a soft rollback edit is undone)"
 fi
@@ -355,8 +401,11 @@ if [ "$DRY" = 1 ]; then
     exit 0
 fi
 {
-    for f in k2sign k2sign-admin k2sign.py minisign gh gh-release.zip check-daemon-asset.py; do printf '%s  libexec/%s\n' "$(sha256 "$LIBEXEC/$f")" "$f"; done
-    for f in policy pubkeys approver.pem compute-pins; do
+    for f in k2sign k2sign-admin k2sign.py minisign gh gh-release.zip check-daemon-asset.py authenticode.py; do printf '%s  libexec/%s\n' "$(sha256 "$LIBEXEC/$f")" "$f"; done
+    for f in jsign.jar jre.manifest; do
+        [ -f "$LIBEXEC/$f" ] && printf '%s  libexec/%s\n' "$(sha256 "$LIBEXEC/$f")" "$f"
+    done
+    for f in policy pubkeys ac-roots.pem approver.pem compute-pins; do
         [ -f "$ETC/$f" ] && printf '%s  etc/%s\n' "$(sha256 "$ETC/$f")" "$f"
     done
     # Signed-approval keys (k2sign-admin add-approver), every file, sorted

@@ -178,6 +178,11 @@ func challengeReason(_ data: Data) -> String? {
     let names = assets.map { a in a.filter { $0.isASCII && !$0.isNewline && $0 != "\u{1b}" } }.joined(separator: ", ")
     var reason = "\(lead)approve \(what) \(version) at base commit \(base): sign \(names) until \(until)"
     if windows { reason += ", including the Windows setup (no independent check)" }
+    // With Authenticode on, this approval also lets K2 sign Windows programs in the
+    // publisher's name, so the sheet says so and names it.
+    if let slots = obj["slots"] as? [String], slots.contains("ac"), let subject = obj["ac_subject"] as? String {
+        reason += ", and about 10 Windows code signatures as \(subject) (k2.exe, the uninstaller and the installer have no independent check)"
+    }
     return reason
 }
 
@@ -236,8 +241,9 @@ func softSelftest(dir: String) {
 }
 
 // Bump when a release depends on a new behaviour (release.sh Step 1.55 checks
-// "timeout"; a replacement approval also needs "replace-session").
-let capabilities = "k2-release-approve 2 timeout replace key-dir describe replace-session"
+// "timeout"; a replacement approval also needs "replace-session"; a release
+// with Windows Authenticode on needs "authenticode").
+let capabilities = "k2-release-approve 3 timeout replace key-dir describe replace-session authenticode"
 
 let args = CommandLine.arguments
 if args.contains("--capabilities") {

@@ -1,0 +1,325 @@
+#!/usr/bin/env bash
+# k2sign-ac.sh — the signer's Windows Authenticode slot
+# (prd-windows-authenticode-and-omarchy-listing-v1 W1, tests 1-9), in test mode:
+# macOS, throwaway keys, the pinned JRE and jsign signing with a fixture PKCS12 store
+# (standing in for Azure's service), a fake Entra token endpoint and a local RFC 3161
+# server. No Azure call. Every exit code and message is exact.
+#   bash tests/release/k2sign-ac.sh
+source "$(dirname "$0")/k2sign_fixture.sh"
+source "$(dirname "$0")/fixtures/ac-tools.sh"
+unset K2SIGN_TEST_AC_STORE K2SIGN_TEST_AC_TOKEN_URL K2SIGN_TEST_AC_TSA || true
+ready
+ac_tools_fetch "$tmp"
+V=0.46.70
+OS="$REPO/tests/release/fixtures"
+TENANT=11111111-2222-3333-4444-555555555555
+CLIENT=66666666-7777-8888-9999-aaaaaaaaaaaa
+PKI="$tmp/pki"
+mkdir -p "$PKI"
+ac_make_pki "$PKI"
+STORE_PASS="$(cat "$PKI/store.pass")"
+MAC_ASSETS=(K2.app.tar.gz k2-daemon-linux-aarch64 k2-daemon-linux-x86_64 k2-daemon-macos-aarch64)
+WIN_NAMES() { echo setup.exe "K2_$1_x64-setup.exe"; }
+
+# ── the PE files ──
+mk() { python3 -I "$OS/mkpe.py" "$@"; }
+mk "$tmp/gui.exe" x64 --version "$V"
+mk "$tmp/gui-unaligned.exe" x64 --version 0.46.75 --unaligned --salt a
+mk "$tmp/gui2.exe" x64 --version "$V" --salt second
+mk "$tmp/gui3.exe" x64 --version "$V" --salt third
+mk "$tmp/gui-wrongver.exe" x64 --version 0.46.1
+mk "$tmp/gui-x86.exe" x86 --version "$V"
+mk "$tmp/daemon.exe" x64 --marker "K2_DAEMON_BUILD v=$V os=windows arch=x86_64;"
+mk "$tmp/daemon-none.exe" x64
+mk "$tmp/daemon-other.exe" x64 --marker "K2_DAEMON_BUILD v=0.46.1 os=windows arch=x86_64;"
+mk "$tmp/daemon-two.exe" x64 --marker "K2_DAEMON_BUILD v=$V os=windows arch=x86_64;" --marker "K2_DAEMON_BUILD v=$V os=windows arch=x86_64;"
+mk "$tmp/frpc.exe" x64 --salt frpc
+mk "$tmp/frpc-other.exe" x64 --salt not-frpc
+mk "$tmp/plugin.dll" x86 --salt System
+mk "$tmp/plugin-other.dll" x86 --salt not-System
+mk "$tmp/setup.exe" x86 --nsis
+mk "$tmp/setup-other.exe" x86 --nsis --salt other
+mk "$tmp/setup-x64.exe" x64 --nsis
+mk "$tmp/setup-plain.exe" x86
+mk "$tmp/uninstall.tmp" x86 --nsis --salt uninst
+sum() { shasum -a 256 "$1" | awk '{print $1}'; }
+
+echo "== Authenticode off (the shipped policy) =="
+grep -q '^ac.enabled = off$' "$REPO/scripts/k2sign/policy" && pass "the reviewed policy ships with Authenticode off" || fail "ac.enabled in scripts/k2sign/policy" "$(grep '^ac.enabled' "$REPO/scripts/k2sign/policy")"
+check_in "the ac verb refuses while it's off" "$tmp/gui.exe" 3 "Authenticode is off in the signer's policy (ac.enabled)" "$K" ac gui "$V"
+check "ac-selfcheck refuses while it's off" 3 "Authenticode is off in the signer's policy (ac.enabled)" "$K" ac-selfcheck
+"$K" challenge 0.46.60 "$B1" "${MAC_ASSETS[@]}" setup.exe K2_0.46.60_x64-setup.exe --windows > "$tmp/off.json"
+python3 -I - "$tmp/off.json" <<'PY' && pass "off: a Windows challenge is as before (no ac slot, no publisher, 6*2+4 signatures)" || fail "off challenge" "$(cat "$tmp/off.json")"
+import json, sys
+c = json.load(open(sys.argv[1]))
+assert c["slots"] == ["u1", "u2"], c["slots"]
+assert "ac_subject" not in c, c
+assert c["max_signatures"] == 16, c["max_signatures"]
+PY
+"$K" status 0.46.60 > "$tmp/st.json"
+grep -q '"ac_enabled": false' "$tmp/st.json" && pass "status says Authenticode is off" || fail "status" "$(cat "$tmp/st.json")"
+
+echo "== test 9: install.sh pins the tools =="
+python3 -I - "$tmp/bad-jsign.jar" "$JSIGN_JAR" <<'PY'
+import sys
+b = open(sys.argv[2], "rb").read()
+open(sys.argv[1], "wb").write(b + b"tampered")
+PY
+head -c 1000 "$JRE_TGZ" > "$tmp/bad-jre.tgz"
+install_ac() { # <jar> <tgz>
+    K2SIGN_TEST_ROOT="$TROOT" bash "$TREE/scripts/k2sign/install.sh" --test --minisign "$MINISIGN" \
+        --gh "$REPO/tests/release/fixtures/gh-stub.sh" --with-authenticode --jre-tarball "$2" --jsign "$1"
+}
+check "a jsign.jar with the wrong sha256 is refused" 1 "pin mismatch: jsign.jar" install_ac "$tmp/bad-jsign.jar" "$JRE_TGZ"
+check "a JRE with the wrong sha256 is refused" 1 "pin mismatch: jre" install_ac "$JSIGN_JAR" "$tmp/bad-jre.tgz"
+if [ ! -e "$TROOT/usr/local/libexec/k2sign/jsign.jar" ]; then pass "nothing was installed after a pin mismatch"; else fail "jsign.jar installed despite the mismatch"; fi
+
+echo "== turning it on: the fixture's policy, roots, tools =="
+python3 -I - "$TREE/scripts/k2sign/policy" "$TENANT" "$CLIENT" "$(sum "$tmp/frpc.exe")" "$(sum "$tmp/plugin.dll")" <<'PY'
+import re, sys
+p, tenant, client, frpc, plugin = sys.argv[1:6]
+s = open(p).read()
+def setk(k, v):
+    global s
+    s, n = re.subn(r"(?m)^%s =.*$" % re.escape(k), "%s = %s" % (k, v), s)
+    assert n == 1, k
+setk("ac.enabled", "on")
+setk("ac.issuer_prefix", "K2 Test Issuer")
+setk("ac.endpoint", "wus2.codesigning.azure.net")
+setk("ac.account", "k2-test-account")
+setk("ac.profile", "k2-test-profile")
+setk("ac.tenant", tenant)
+setk("ac.client", client)
+setk("ac.pinned.frpc", "0.61.1:" + frpc)
+setk("ac.pinned.nsis_plugins", "System.dll:%s nsDialogs.dll:%s" % (plugin, "0" * 64))
+open(p, "w").write(s)
+PY
+grep -qF 'ac.subject_o = LZTEK, LLC' "$TREE/scripts/k2sign/policy" && pass "the publisher in the policy is LZTEK, LLC" || fail "publisher line" "$(grep ac.subject_o "$TREE/scripts/k2sign/policy")"
+cp "$PKI/ca-root.pem" "$TREE/scripts/k2sign/ac-roots.pem"
+if install_ac "$JSIGN_JAR" "$JRE_TGZ" > "$tmp/install-ac.out" 2>&1; then pass "install.sh installs the tools from pinned bytes"; else fail "install with Authenticode" "$(tail -5 "$tmp/install-ac.out")"; exit 1; fi
+grep -q 'libexec/jsign.jar' "$TROOT/usr/local/etc/k2sign/pins.sha256" && grep -q 'libexec/jre.manifest' "$TROOT/usr/local/etc/k2sign/pins.sha256" && pass "jsign.jar and jre.manifest are in pins.sha256" || fail "pins" "$(cat "$TROOT/usr/local/etc/k2sign/pins.sha256")"
+
+# ── fake services ──
+SVC="$tmp/svc"
+mkdir -p "$SVC"
+cp "$PKI/tsa.pem" "$PKI/tsa.key" "$PKI/chain.pem" "$SVC/"
+python3 -I "$OS/fake_ac_services.py" "$SVC" "$TENANT" "$CLIENT" "$PKI/store.pass" &
+SVC_PID=$!
+disown "$SVC_PID" 2>/dev/null || true
+trap 'rc=$?; [ -z "$GH_PID" ] || kill "$GH_PID" 2>/dev/null; kill "$SVC_PID" 2>/dev/null; rm -rf "$tmp"; exit $rc' EXIT
+for _ in $(seq 50); do [ -s "$SVC/port" ] && break; sleep 0.1; done
+[ -s "$SVC/port" ] || { echo "FAIL: the fake services did not start" >&2; exit 1; }
+PORT="$(cat "$SVC/port")"
+export K2SIGN_TEST_AC_TOKEN_URL="http://127.0.0.1:$PORT/$TENANT/oauth2/v2.0/token"
+export K2SIGN_TEST_AC_TSA="http://127.0.0.1:$PORT/tsa"
+export K2SIGN_TEST_AC_STORE="$PKI/good.p12"
+FACTS=("python3" -I "$REPO/scripts/k2sign/authenticode.py" facts)
+
+open_session() { # <version> [--windows] assets…
+    local v="$1"; shift
+    "$K" challenge "$v" "$B1" "$@" > "$tmp/c.json" 2>"$tmp/c.err" || { echo "challenge: $(cat "$tmp/c.err")"; return 1; }
+    approve_with "$tmp/keys/approver.key" "$tmp/c.json" "$tmp/c.der"
+    "$K" approve "$(nonce_of "$tmp/c.json")" < "$tmp/c.der" > "$tmp/a.out" 2>&1 || { echo "approve: $(cat "$tmp/a.out")"; return 1; }
+}
+# ac_ok <name> <in> <out> <role> <version> [<name>]: signed, exit 0.
+ac_ok() {
+    local what="$1" in="$2" out="$3" rc=0
+    shift 3
+    "$K" ac "$@" < "$in" > "$out" 2> "$tmp/ac.err" || rc=$?
+    if [ "$rc" = 0 ] && [ -s "$out" ]; then pass "$what"; else fail "$what" "exit $rc: $(cat "$tmp/ac.err")"; fi
+}
+# refuses <name> <in> <text> <role> <version> [<name>]: exit 3, the text, nothing on stdout.
+refuses() {
+    local what="$1" in="$2" text="$3" rc=0
+    shift 3
+    "$K" ac "$@" < "$in" > "$tmp/ref.out" 2> "$tmp/ref.err" || rc=$?
+    if [ "$rc" != 3 ]; then fail "$what" "exit $rc, wanted 3: $(cat "$tmp/ref.err")"; return; fi
+    if ! grep -qF -- "$text" "$tmp/ref.err"; then fail "$what" "no '$text' in: $(cat "$tmp/ref.err")"; return; fi
+    if [ -s "$tmp/ref.out" ]; then fail "$what" "a refusal wrote $(wc -c < "$tmp/ref.out") bytes to stdout"; return; fi
+    pass "$what"
+}
+audit_has() { grep -q "$1" "$AUDIT/$V/signatures.tsv"; }
+
+echo "== the Azure credential =="
+check "no credential yet: refused, saying what to do" 3 "no Azure credential on this Mac" "$K" ac-selfcheck
+check "azure-keygen makes the key and prints only a certificate" 0 "BEGIN CERTIFICATE" "$ADM" azure-keygen
+if grep -q 'PRIVATE KEY' "$tmp/out"; then fail "azure-keygen printed a private key"; else pass "azure-keygen never prints the key"; fi
+[ "$(stat -f %Lp "$TROOT/var/k2sign/keys/azure.key")" = 600 ] && pass "the key is mode 600" || fail "azure.key mode" "$(stat -f %Lp "$TROOT/var/k2sign/keys/azure.key")"
+check "azure-keygen runs once" 3 "already has an Azure credential" "$ADM" azure-keygen
+cp "$TROOT/var/k2sign/keys/azure.crt" "$SVC/azure.crt"
+
+echo "== ac-selfcheck: token, tools, one signature, every output check =="
+check "ac-selfcheck signs the stub through the whole path" 0 "ac-selfcheck ok: a test file signed as O=LZTEK, LLC" "$K" ac-selfcheck
+grep -q "/$TENANT/oauth2/v2.0/token" "$SVC/requests.log" && grep -q '^/tsa' "$SVC/requests.log" && pass "it minted a token (PS256 assertion checked) and got a timestamp" || fail "services not called" "$(cat "$SVC/requests.log")"
+
+echo "== test 1: the session gate =="
+refuses "no session" "$tmp/gui.exe" "no approved signing session for $V" gui "$V"
+if r="$(open_session 0.46.61 "${MAC_ASSETS[@]}")"; then pass "a session without Windows"; else fail "session without Windows" "$r"; fi
+refuses "a session without Windows" "$tmp/gui.exe" "Windows not approved for 0.46.61" gui 0.46.61
+check "an unknown role is a usage error" 2 "role must be one of" "$K" ac evil "$V"
+check "nsis-plugin needs its file name" 2 "ac nsis-plugin <version> <file name>" "$K" ac nsis-plugin "$V"
+
+echo "== a session with Windows: one approval opens the ac slot =="
+read -r W1 W2 < <(WIN_NAMES "$V")
+if r="$(open_session "$V" "${MAC_ASSETS[@]}" "$W1" "$W2" --windows)"; then pass "a session with Windows"; else fail "session with Windows" "$r"; fi
+python3 -I - "$tmp/c.json" <<'PY' && pass "the challenge adds the ac slot, the publisher and room for each of the 10 files twice" || fail "on challenge" "$(cat "$tmp/c.json")"
+import json, sys
+c = json.load(open(sys.argv[1]))
+assert c["slots"] == ["u1", "u2", "ac"], c["slots"]
+assert c["ac_subject"] == "LZTEK, LLC", c["ac_subject"]
+assert c["max_signatures"] == 6 * 2 + 4 + 10 * 2, c["max_signatures"]
+PY
+
+echo "== tests 2-4: each role's evidence =="
+refuses "2: frpc bytes that aren't the pinned build" "$tmp/frpc-other.exe" "frpc.exe is not the pinned frp 0.61.1 build ($(sum "$tmp/frpc-other.exe"))" frpc "$V"
+ac_ok "the pinned frpc signs" "$tmp/frpc.exe" "$tmp/frpc.signed" frpc "$V" frpc-x86_64-pc-windows-msvc.exe
+refuses "3: a plugin with unknown bytes" "$tmp/plugin-other.dll" "System.dll does not match a pinned NSIS plugin" nsis-plugin "$V" System.dll
+refuses "3: a plugin name not in the pins" "$tmp/plugin.dll" "evil.dll does not match a pinned NSIS plugin" nsis-plugin "$V" evil.dll
+ac_ok "a pinned plugin signs" "$tmp/plugin.dll" "$tmp/plugin.signed" nsis-plugin "$V" System.dll
+refuses "4: a daemon with no marker" "$tmp/daemon-none.exe" "expected exactly one K2_DAEMON_BUILD marker for $V os=windows, found 0" daemon "$V"
+refuses "4: a daemon for another version" "$tmp/daemon-other.exe" "expected exactly one K2_DAEMON_BUILD marker for $V os=windows, found 0" daemon "$V"
+refuses "4: a daemon with two markers" "$tmp/daemon-two.exe" "expected exactly one K2_DAEMON_BUILD marker for $V os=windows, found 2" daemon "$V"
+ac_ok "the daemon signs" "$tmp/daemon.exe" "$tmp/daemon.signed" daemon "$V" k2-daemon-x86_64-pc-windows-msvc.exe
+refuses "k2.exe with the wrong ProductVersion" "$tmp/gui-wrongver.exe" "k2.exe's ProductVersion is 0.46.1, the session is $V" gui "$V"
+refuses "k2.exe that is not x64" "$tmp/gui-x86.exe" "k2.exe is a x86 PE, not x64" gui "$V"
+refuses "the installer under another version's name" "$tmp/setup.exe" "the installer is named K2_0.46.1_x64-setup.exe, the session is $V" installer "$V" K2_0.46.1_x64-setup.exe
+refuses "an installer that isn't the x86 NSIS stub" "$tmp/setup-x64.exe" "the installer is a x64 PE, not the x86 NSIS stub" installer "$V"
+refuses "an installer with no NSIS header" "$tmp/setup-plain.exe" "is not an NSIS installer" installer "$V"
+refuses "an uninstaller that isn't NSIS" "$tmp/gui-x86.exe" "is not an NSIS installer" uninstaller "$V" nst1.tmp
+ac_ok "the uninstaller signs, under makensis's temp name" "$tmp/uninstall.tmp" "$tmp/uninstall.signed" uninstaller "$V" nst1.tmp
+refuses "something that isn't a PE" "$REPO/README.md" "not a Windows executable" gui "$V"
+refuses "a file that already has a signature" "$tmp/frpc.signed" "already has an Authenticode signature" gui "$V"
+audit_has REFUSED-EVIDENCE && pass "refusals are in the audit log" || fail "no REFUSED-EVIDENCE"
+
+echo "== the output, checked by a reader that isn't jsign =="
+"${FACTS[@]}" "$tmp/plugin.signed" --roots "$PKI/ca-root.pem" > "$tmp/f.json"
+python3 -I - "$tmp/f.json" <<'PY' && pass "a signed x86 DLL: subject, issuer, EKU, RFC 3161 timestamp, chain all hold" || fail "facts" "$(cat "$tmp/f.json")"
+import json, sys
+f = json.load(open(sys.argv[1]))
+assert f["signed"] and not f["problems"], f
+assert f["machine"] == "x86", f
+assert f["subject_o"] == "LZTEK, LLC", f
+assert f["issuer_cn"] == "K2 Test Issuer CS", f
+assert f["code_signing"] is True, f
+assert f["timestamp"] and f["timestamp"]["tsa_cn"] == "K2 Test TSA", f
+PY
+"${FACTS[@]}" "$tmp/frpc.signed" --roots "$PKI/other-root.pem" > "$tmp/f.json"
+grep -q 'does not chain to the pinned roots' "$tmp/f.json" && pass "the same file against another root: the chain problem is named" || fail "other root" "$(cat "$tmp/f.json")"
+python3 -I - "$tmp/frpc.signed" "$tmp/tamper.exe" <<'PY'
+import sys
+b = bytearray(open(sys.argv[1], "rb").read())
+b[0x210] ^= 0xFF
+open(sys.argv[2], "wb").write(bytes(b))
+PY
+"${FACTS[@]}" "$tmp/tamper.exe" --roots "$PKI/ca-root.pem" > "$tmp/f.json"
+grep -q 'hash mismatch' "$tmp/f.json" && pass "one flipped byte in the body: hash mismatch" || fail "tamper" "$(cat "$tmp/f.json")"
+python3 -I "$REPO/scripts/k2sign/authenticode.py" same-but-signature "$tmp/frpc.exe" "$tmp/frpc.signed" && pass "signed = input + signature" || fail "same-but-signature on real output"
+rc=0; python3 -I "$REPO/scripts/k2sign/authenticode.py" same-but-signature "$tmp/gui.exe" "$tmp/frpc.signed" 2>"$tmp/e" || rc=$?
+[ "$rc" = 1 ] && pass "another file's signed copy is told apart" || fail "same-but-signature on a different file" "exit $rc: $(cat "$tmp/e")"
+
+echo "== test 7: the output checks refuse =="
+V7=0.46.71
+read -r W71 W72 < <(WIN_NAMES "$V7")
+mk "$tmp/gui7.exe" x64 --version "$V7"
+if r="$(open_session "$V7" "${MAC_ASSETS[@]}" "$W71" "$W72" --windows)"; then pass "a session for the output checks"; else fail "session" "$r"; fi
+K2SIGN_TEST_AC_STORE="$PKI/wrong.p12" refuses "another publisher's certificate" "$tmp/gui7.exe" "signature subject is O=Wrong Co, expected O=LZTEK, LLC" gui "$V7"
+K2SIGN_TEST_AC_STORE="$PKI/longer.p12" refuses "a name that only starts like ours" "$tmp/gui7.exe" "signature subject is O=LZTEK, LLC Evil, expected O=LZTEK, LLC" gui "$V7"
+K2SIGN_TEST_AC_TSA=none refuses "no timestamp" "$tmp/gui7.exe" "no timestamp countersignature" gui "$V7"
+K2SIGN_TEST_AC_STORE="$PKI/noeku.p12" refuses "a certificate not for code signing" "$tmp/gui7.exe" "does not allow code signing" gui "$V7"
+K2SIGN_TEST_AC_STORE="$PKI/otherchain.p12" refuses "the right name from a root nobody pinned" "$tmp/gui7.exe" "does not chain to the pinned roots" gui "$V7"
+grep -q 'REFUSED-OUTPUT' "$AUDIT/$V7/signatures.tsv" && pass "a refused output is audited" || fail "no REFUSED-OUTPUT"
+
+echo "== test 5: at most two sets of bytes per role =="
+ac_ok "k2.exe, first bytes" "$tmp/gui.exe" "$tmp/gui.signed" gui "$V"
+"$K" ac gui "$V" < "$tmp/gui.exe" > "$tmp/gui.again" 2>"$tmp/e" && pass "the same bytes again are not a new set" || fail "same bytes" "$(cat "$tmp/e")"
+if audit_has AC-RESIGN-NEW-BYTES; then fail "AC-RESIGN-NEW-BYTES before any new bytes"; else pass "no AC-RESIGN-NEW-BYTES yet"; fi
+ac_ok "k2.exe, new bytes (a rebuild's new PE timestamp)" "$tmp/gui2.exe" "$tmp/gui2.signed" gui "$V"
+audit_has AC-RESIGN-NEW-BYTES && pass "the retry is in the audit log as AC-RESIGN-NEW-BYTES" || fail "no AC-RESIGN-NEW-BYTES"
+refuses "a third set of bytes" "$tmp/gui3.exe" "REFUSED-SWAP: gui already signed twice for $V" gui "$V"
+audit_has REFUSED-SWAP && pass "the swap attempt is audited" || fail "no REFUSED-SWAP"
+
+echo "== test 6: the setup's update signatures cover only what this signer signed =="
+check_in "u2 of an installer this signer never signed" "$tmp/setup.exe" 3 "setup is not the installer this signer Authenticode-signed" "$K" sign u2 "$W2" "$V" raw
+check_in "u1 of an installer this signer never signed" "$tmp/setup.exe" 3 "setup is not the installer this signer Authenticode-signed" "$K" sign u1 "$W1" "$V" b64
+ac_ok "the installer signs" "$tmp/setup.exe" "$tmp/setup.signed" installer "$V"
+check_in "the unsigned installer's bytes still don't count" "$tmp/setup.exe" 3 "setup is not the installer this signer Authenticode-signed" "$K" sign u2 "$W2" "$V" raw
+check_in "u2 of exactly the signed bytes" "$tmp/setup.signed" 0 "" "$K" sign u2 "$W2" "$V" raw
+check_in "u1 of exactly the signed bytes" "$tmp/setup.signed" 0 "" "$K" sign u1 "$W1" "$V" b64
+ac_ok "a retry with new bytes (a rebuild)" "$tmp/setup-other.exe" "$tmp/setup-other.signed" installer "$V"
+check_in "the rebuild's setup is refused: the first bytes are already update-signed" "$tmp/setup-other.signed" 3 "REFUSED-SWAP" "$K" sign u2 "$W2" "$V" raw
+
+echo "== a re-approval keeps what was signed =="
+V8=0.46.72
+read -r W81 W82 < <(WIN_NAMES "$V8")
+if r="$(open_session "$V8" "${MAC_ASSETS[@]}" "$W81" "$W82" --windows)"; then pass "a session"; else fail "session" "$r"; fi
+mk "$tmp/gui8.exe" x64 --version "$V8"
+ac_ok "the installer signs" "$tmp/setup.exe" "$tmp/setup8.signed" installer "$V8"
+if r="$(open_session "$V8" "${MAC_ASSETS[@]}" "$W81" "$W82" --windows --reapprove)"; then pass "a re-approval"; else fail "re-approval" "$r"; fi
+check_in "the setup signed before the re-approval still counts" "$tmp/setup8.signed" 0 "" "$K" sign u2 "$W82" "$V8" raw
+
+echo "== the token path =="
+mv "$SVC/azure.crt" "$SVC/azure.crt.real"
+cp "$PKI/tsa.pem" "$SVC/azure.crt"
+check "a certificate Entra doesn't hold: Entra's refusal comes through" 3 "could not get an Azure signing token: x5t#S256" "$K" ac-selfcheck
+mv "$SVC/azure.crt.real" "$SVC/azure.crt"
+mv "$TROOT/var/k2sign/keys/azure.key" "$tmp/azure.key.saved"
+mv "$TROOT/var/k2sign/keys/azure.crt" "$tmp/azure.crt.saved"
+printf 'not-the-secret\n' > "$tmp/sec"
+check_in "azure-secret (the fallback) stores a secret" "$tmp/sec" 0 "Azure client secret saved" "$ADM" azure-secret --stdin
+check "a wrong secret is refused by Entra" 3 "could not get an Azure signing token: AADSTS7000215" "$K" ac-selfcheck
+printf 'the-real-secret-value\n' > "$tmp/sec"
+printf 'the-real-secret-value\n' > "$SVC/secret"
+check_in "the right secret" "$tmp/sec" 0 "Azure client secret saved" "$ADM" azure-secret --stdin
+check "ac-selfcheck works with the secret" 0 "ac-selfcheck ok" "$K" ac-selfcheck
+rm -f "$TROOT/var/k2sign/keys/azure.secret"
+mv "$tmp/azure.key.saved" "$TROOT/var/k2sign/keys/azure.key"
+mv "$tmp/azure.crt.saved" "$TROOT/var/k2sign/keys/azure.crt"
+
+echo "== test 8: no secret on argv, and the token file is gone =="
+V9=0.46.73
+read -r W91 W92 < <(WIN_NAMES "$V9")
+if r="$(open_session "$V9" "${MAC_ASSETS[@]}" "$W91" "$W92" --windows)"; then pass "a session"; else fail "session" "$r"; fi
+mk "$tmp/gui9.exe" x64 --version "$V9"
+: > "$tmp/ps.log"
+( while :; do /usr/bin/pgrep -lf . >> "$tmp/ps.log" 2>/dev/null || true; sleep 0.02; done ) &
+PS_PID=$!
+rc=0
+"$K" ac gui "$V9" < "$tmp/gui9.exe" > "$tmp/gui9.signed" 2>"$tmp/e" || rc=$?
+kill "$PS_PID" 2>/dev/null; wait "$PS_PID" 2>/dev/null || true
+[ "$rc" = 0 ] && pass "signed while sampling every process's argv" || fail "sign under sampling" "exit $rc: $(cat "$tmp/e")"
+grep -q 'jsign.jar' "$tmp/ps.log" && pass "the sampler saw jsign run ($(grep -c 'jsign.jar' "$tmp/ps.log") samples)" || fail "the sampler never saw jsign" "$(wc -l < "$tmp/ps.log") lines"
+grep -q 'storepass file:' "$tmp/ps.log" && pass "jsign got the token as file:<path>" || fail "no file: storepass on argv"
+grep -q '/dev/fd/' "$tmp/ps.log" || echo "  (the openssl assertion step was too quick to sample)"
+if grep -qF -- "$STORE_PASS" "$tmp/ps.log"; then fail "THE TOKEN IS ON ARGV" "$(grep -F -- "$STORE_PASS" "$tmp/ps.log" | head -2)"; else pass "the token is on no process's argv"; fi
+if grep -F -- "$TROOT/var/k2sign/keys/" "$tmp/ps.log" | grep -q .; then fail "a key path is on argv" "$(grep -F -- "$TROOT/var/k2sign/keys/" "$tmp/ps.log" | head -2)"; else pass "no key path on any argv"; fi
+if grep -qE '[0-9a-f-]{36}\|[0-9a-f-]{36}\|' "$tmp/ps.log"; then fail "a tenant|client|secret triple is on argv"; else pass "no tenant|client|secret triple on argv"; fi
+left="$(find "$TROOT/var/k2sign/tmp" -mindepth 1 2>/dev/null | head -3)"
+[ -z "$left" ] && pass "the signer's tmp is empty after the call (the token file is gone)" || fail "tmp not empty" "$left"
+if grep -rqF -- "$STORE_PASS" "$AUDIT"; then fail "the token is in the audit log"; else pass "the token is not in the audit log"; fi
+
+echo "== the session's signature cap =="
+V10=0.46.74
+read -r WA1 WA2 < <(WIN_NAMES "$V10")
+if r="$(open_session "$V10" "$WA1" "$WA2" --windows)"; then pass "a small session (2 assets: 8 + 20 = 28 signatures)"; else fail "session" "$r"; fi
+mk "$tmp/guiA.exe" x64 --version "$V10"
+n=0
+while "$K" ac gui "$V10" < "$tmp/guiA.exe" > /dev/null 2>"$tmp/e"; do
+    n=$((n + 1))
+    [ "$n" -le 40 ] || break
+done
+[ "$n" = 28 ] && grep -qF "the session for $V10 reached its 28 signatures" "$tmp/e" && pass "the session stops at its cap, after 28" || fail "cap" "signed $n times: $(cat "$tmp/e")"
+
+echo "== a file of odd length: the padding before the signature is allowed for =="
+read -r WU1 WU2 < <(WIN_NAMES 0.46.75)
+if r="$(open_session 0.46.75 "${MAC_ASSETS[@]}" "$WU1" "$WU2" --windows)"; then pass "a session"; else fail "session" "$r"; fi
+ac_ok "an unaligned PE signs and passes the output checks" "$tmp/gui-unaligned.exe" "$tmp/gui-unaligned.signed" gui 0.46.75
+
+echo "== ProductVersion in a real k2.exe's shape: the key also appears before non-version bytes =="
+mk "$tmp/gui-noise.exe" x64 --version 0.46.75 --pv-noise
+ac_ok "the version resource counts, the noise doesn't" "$tmp/gui-noise.exe" "$tmp/gui-noise.signed" gui 0.46.75
+read -r WN1 WN2 < <(WIN_NAMES 0.46.76)
+if r="$(open_session 0.46.76 "${MAC_ASSETS[@]}" "$WN1" "$WN2" --windows)"; then pass "a session"; else fail "session" "$r"; fi
+mk "$tmp/gui-noise-only.exe" x64 --pv-noise
+refuses "noise and no version" "$tmp/gui-noise-only.exe" "k2.exe's ProductVersion is missing, the session is 0.46.76" gui 0.46.76
+
+finish

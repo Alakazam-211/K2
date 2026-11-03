@@ -64,12 +64,17 @@ static BUILD_MARKER: &str = concat!("K2_DAEMON_BUILD v=", env!("CARGO_PKG_VERSIO
 #[cfg(all(target_os = "macos", target_arch = "x86_64"))]
 #[used]
 static BUILD_MARKER: &str = concat!("K2_DAEMON_BUILD v=", env!("CARGO_PKG_VERSION"), " os=macos arch=x86_64;");
+// The Windows daemon too: the signing user checks it before Authenticode-signing.
+#[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+#[used]
+static BUILD_MARKER: &str = concat!("K2_DAEMON_BUILD v=", env!("CARGO_PKG_VERSION"), " os=windows arch=x86_64;");
 
 fn main() {
     // Referenced so no linker drops it.
     #[cfg(any(
         all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")),
-        all(target_os = "macos", any(target_arch = "x86_64", target_arch = "aarch64"))
+        all(target_os = "macos", any(target_arch = "x86_64", target_arch = "aarch64")),
+        all(target_os = "windows", target_arch = "x86_64")
     ))]
     std::hint::black_box(BUILD_MARKER);
     // A test build carries K2's test-build flag (k2-core `test-util`, which

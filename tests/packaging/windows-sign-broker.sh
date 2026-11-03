@@ -1,0 +1,178 @@
+#!/usr/bin/env bash
+# The Windows signing broker (prd-windows-authenticode-and-omarchy-listing-v1 §4.4,
+# test 11), with the box replaced by a local folder and a stub signer. What the real
+# box does was checked on K2-WIN-AX41; this pins the rules: what is refused, that a
+# refusal reaches the box and stops the loop, and the release wiring around it.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+tmp="$(mktemp -d)"
+trap 'rc=$?; rm -rf "$tmp"; exit $rc' EXIT
+npass=0 nfail=0
+pass() { echo "  ok: $1"; npass=$((npass + 1)); }
+fail() { echo "  FAIL: $1" >&2; [ -z "${2:-}" ] || echo "        $2" >&2; nfail=$((nfail + 1)); }
+
+# shellcheck source=../../scripts/lib/windows-sign-broker.sh
+source "$ROOT/scripts/lib/windows-sign-broker.sh"
+
+BOX="$tmp/box"
+mkdir -p "$BOX/outbox" "$BOX/inbox"
+# The box, as a folder.
+k2wsb_box_list() { [ ! -e "$tmp/box-down" ] || return 1; (cd "$BOX/outbox" && ls -1 | grep '\.req$' || true); }
+k2wsb_box_fetch() { [ ! -e "$tmp/fetch-fails" ] || return 1; cp "$BOX/outbox/$1" "$2"; }
+k2wsb_box_put() { [ ! -e "$tmp/put-fails" ] || return 1; cp "$1" "$BOX/inbox/$2"; }
+k2wsb_box_rm() { rm -f "$BOX/outbox/$1"; }
+
+cat > "$tmp/signer" <<'EOF'
+#!/usr/bin/env bash
+# role version name < in > out; appends what it was asked, refuses when told to.
+printf '%s %s %s\n' "$1" "$2" "$3" >> "$SIGNER_LOG"
+if [ -n "${SIGNER_REFUSES:-}" ]; then
+    printf '\033[1;31mk2sign: refused: %s\033[0m\n' "$SIGNER_REFUSES" >&2
+    exit 3
+fi
+cat
+printf 'SIGNED'
+EOF
+chmod +x "$tmp/signer"
+export K2_WIN_SIGN_CMD="$tmp/signer" SIGNER_LOG="$tmp/signer.log" K2_WIN_SIGN_MAX_MB=1 K2_WIN_SIGN_POLL_SECS=0
+: > "$SIGNER_LOG"
+
+echo "== the role table =="
+role_is() {
+    local got
+    if got="$(k2wsb_role "$1")" && [ "$got" = "$2" ]; then pass "$1 is $2"; else fail "$1" "got '${got:-refused}', wanted $2"; fi
+}
+role_is k2.exe gui
+role_is k2-daemon-x86_64-pc-windows-msvc.exe daemon
+role_is frpc-x86_64-pc-windows-msvc.exe frpc
+for p in System.dll nsDialogs.dll StartMenu.dll NSISdl.dll nsis_tauri_utils.dll; do role_is "$p" nsis-plugin; done
+role_is K2_0.46.7_x64-setup.exe installer
+role_is nst17CC.tmp uninstaller
+for bad in evil.exe k2-gui.exe frpc.exe kernel32.dll 'K2_0.46.7_x64-setup.exe.bak' K2_x64-setup.dll evil.tmp nsExec.dll; do
+    if k2wsb_role "$bad" >/dev/null; then fail "$bad has a role" "$(k2wsb_role "$bad")"; else pass "$bad has no role"; fi
+done
+
+# one <request name> <contents>: run the one-request step. Prints nothing; sets RC.
+WORK="$tmp/work"
+mkdir -p "$WORK"
+one() {
+    printf '%s' "$2" > "$BOX/outbox/$1"
+    rm -f "$tmp/fail"
+    RC=0
+    k2wsb_one 0.46.7 "$tmp/fail" "$WORK" "$1" 2> "$tmp/one.err" || RC=$?
+}
+ID=638000000000000000-1234
+
+echo "== a good request =="
+one "${ID}__k2.exe.req" 'PEBYTES'
+[ "$RC" = 0 ] && pass "k2.exe is signed" || fail "signed" "rc $RC: $(cat "$tmp/one.err")"
+[ "$(cat "$BOX/inbox/$ID.signed")" = 'PEBYTESSIGNED' ] && pass "the signed bytes go back as <id>.signed" || fail "signed bytes" "$(cat "$BOX/inbox/$ID.signed")"
+[ ! -e "$BOX/outbox/${ID}__k2.exe.req" ] && pass "the request is cleared" || fail "request left"
+grep -qx 'gui 0.46.7 k2.exe' "$SIGNER_LOG" && pass "the signer was asked for role gui, this version, this name" || fail "signer args" "$(cat "$SIGNER_LOG")"
+rm -f "$BOX/inbox/$ID.signed"
+
+echo "== test 11: refusals reach the box and stop the build =="
+refused() { # <what> <request name> <text>
+    one "$2" 'PEBYTES'
+    if [ "$RC" != 1 ]; then fail "$1" "rc $RC, wanted 1"; return; fi
+    if ! grep -qF -- "$3" "$tmp/fail"; then fail "$1" "no '$3' in fail file: $(cat "$tmp/fail" 2>/dev/null)"; return; fi
+    if [ ! -f "$BOX/inbox/$ID.refused" ] || ! grep -qF -- "$3" "$BOX/inbox/$ID.refused"; then fail "$1" "the box did not get the reason: $(cat "$BOX/inbox/$ID.refused" 2>/dev/null)"; return; fi
+    if [ -e "$BOX/inbox/$ID.signed" ]; then fail "$1" "a signed file went back"; return; fi
+    pass "$1"
+    rm -f "$BOX/inbox/$ID.refused" "$BOX/outbox/$2"
+}
+: > "$SIGNER_LOG"
+refused "evil.exe" "${ID}__evil.exe.req" "refusing evil.exe: not a K2 Windows file"
+[ ! -s "$SIGNER_LOG" ] && pass "the signer is never asked about a name outside the table" || fail "signer asked" "$(cat "$SIGNER_LOG")"
+SIGNER_REFUSES="frpc.exe is not the pinned frp 0.61.1 build (abc)" refused "the signer's refusal, as the signer said it, no colour codes" "${ID}__frpc-x86_64-pc-windows-msvc.exe.req" "frpc-x86_64-pc-windows-msvc.exe (frpc): k2sign: refused: frpc.exe is not the pinned frp 0.61.1 build (abc)"
+if grep -q $'\033' "$tmp/fail"; then fail "colour codes in the reason"; else pass "no colour codes in the reason"; fi
+touch "$tmp/fetch-fails"
+refused "a fetch that fails" "${ID}__k2.exe.req" "could not fetch k2.exe from the box"
+rm -f "$tmp/fetch-fails"
+head -c 1048577 /dev/zero > "$tmp/big"
+cp "$tmp/big" "$BOX/outbox/${ID}__k2.exe.req"
+rm -f "$tmp/fail"; RC=0
+k2wsb_one 0.46.7 "$tmp/fail" "$WORK" "${ID}__k2.exe.req" 2>/dev/null || RC=$?
+[ "$RC" = 1 ] && grep -qF 'refusing k2.exe: 1048577 bytes is over the 1 MB limit' "$tmp/fail" && pass "a file over the size limit" || fail "size limit" "rc $RC: $(cat "$tmp/fail")"
+rm -f "$BOX/inbox/$ID.refused"
+
+echo "== names from the box are never trusted =="
+for bad in '../../evil.exe.req' 'nounderscores.req' "${ID}__a b.exe.req" "${ID}__\$(touch pwned).exe.req" "${ID}__..%2f.exe.req"; do
+    rm -f "$tmp/fail"; RC=0
+    k2wsb_one 0.46.7 "$tmp/fail" "$WORK" "$bad" 2>/dev/null || RC=$?
+    if [ "$RC" = 1 ] && grep -qF 'refusing a request with a bad name' "$tmp/fail"; then pass "bad name refused: $bad"; else fail "bad name: $bad" "rc $RC: $(cat "$tmp/fail" 2>/dev/null)"; fi
+done
+[ ! -e pwned ] && pass "nothing in a name ran" || fail "a name ran"
+
+echo "== the loop =="
+loop_with() { # sets LRC; runs until the stop file appears or it returns
+    rm -f "$tmp/stop" "$tmp/fail"
+    LRC=0
+    k2wsb_loop 0.46.7 "$tmp/stop" "$tmp/fail" 2>"$tmp/loop.err" || LRC=$?
+}
+rm -rf "$BOX/outbox" "$BOX/inbox"; mkdir -p "$BOX/outbox" "$BOX/inbox"
+printf 'A' > "$BOX/outbox/${ID}__k2.exe.req"
+printf 'B' > "$BOX/outbox/638000000000000001-1__System.dll.req"
+( sleep 2; touch "$tmp/stop" ) &
+loop_with
+wait
+[ "$LRC" = 0 ] && pass "it signs what's waiting and stops at the stop file" || fail "loop" "rc $LRC: $(cat "$tmp/loop.err")"
+[ -s "$BOX/inbox/$ID.signed" ] && [ -s "$BOX/inbox/638000000000000001-1.signed" ] && pass "both requests were answered" || fail "answers" "$(ls "$BOX/inbox")"
+rm -rf "$BOX/inbox"; mkdir -p "$BOX/inbox"
+printf 'A' > "$BOX/outbox/${ID}__evil.exe.req"
+loop_with
+[ "$LRC" = 1 ] && grep -qF 'not a K2 Windows file' "$tmp/fail" && pass "a refusal ends the loop with exit 1 and the reason on file" || fail "loop refusal" "rc $LRC: $(cat "$tmp/fail" 2>/dev/null)"
+rm -rf "$BOX/outbox"; mkdir -p "$BOX/outbox"
+touch "$tmp/box-down"
+( sleep 2; touch "$tmp/stop" ) &
+loop_with
+wait
+rm -f "$tmp/box-down"
+[ "$LRC" = 0 ] && grep -q "can't list the box's outbox" "$tmp/loop.err" && pass "a box that can't be reached is reported and not fatal: the build's own ssh decides" || fail "box down" "rc $LRC: $(cat "$tmp/loop.err")"
+
+echo "== the release wiring =="
+NB="$ROOT/scripts/windows-nsis-build.sh"
+PS="$ROOT/scripts/windows/build-nsis-release.ps1"
+RS="$ROOT/scripts/release.sh"
+has() { if grep -qF -- "$3" "$2"; then pass "$1"; else fail "$1" "no: $3"; fi; }
+has "the build passes -Sign only with K2_WINDOWS_AUTHENTICODE=1" "$NB" 'if [ "${K2_WINDOWS_AUTHENTICODE:-0}" = 1 ]; then'
+has "dev and test builds get no sign command: only -Sign adds it" "$PS" 'if ($Sign) {'
+if grep -q 'signCommand' "$ROOT/src-tauri/tauri.conf.json" "$ROOT/src-tauri/tauri.windows.conf.json"; then fail "a sign command is in the checked-in Tauri config"; else pass "no sign command in the checked-in Tauri config"; fi
+has "the broker is stopped and its refusal fails the build" "$NB" 'ERROR: the signing broker refused the build:'
+has "the gate runs and a failure removes the installer" "$NB" 'the Windows installer failed the signature check'
+has "the box smoke runs and a failure removes the installer" "$NB" 'the install check on ${HOST} failed'
+has "release.sh takes signing from the signer's policy" "$RS" 'k2u_k2sign status "$VERSION" | k2sa_status_field ac_enabled'
+has "release.sh proves the Azure path before any build" "$RS" 'k2u_k2sign ac-selfcheck'
+has "the signed release note names the publisher from the policy" "$RS" 'WIN_SIGN_NOTE="Signed by $(k2_ac_publisher).'
+has "the unsigned note is still there for the Alpha path" "$RS" 'It is not code-signed yet, so Windows SmartScreen will ask before it runs.'
+has "release.sh refuses the broker's test seam" "$RS" 'K2_WIN_SIGN_CMD'
+# A plugin outside Tauri's five never gets signed and the release gate stops it.
+HOOKS="$ROOT/src-tauri/windows/hooks.nsh"
+if grep -Eq '^[[:space:]]*[A-Za-z_]+::[A-Za-z]' "$HOOKS"; then fail "the NSIS hooks call a plugin" "$(grep -E '^[[:space:]]*[A-Za-z_]+::[A-Za-z]' "$HOOKS")"; else pass "the NSIS hooks call no plugin"; fi
+[ "$(grep -c 'ExecShellWait "open" "taskkill.exe"' "$HOOKS")" = 6 ] && pass "both hooks still stop k2, the daemon and frpc" || fail "hook taskkills" "$(grep -c taskkill "$HOOKS")"
+# Every pinned plugin is one the role table knows, and the other way round.
+PINS="$(sed -n 's/^ac\.pinned\.nsis_plugins = //p' "$ROOT/scripts/k2sign/policy" | tr ' ' '\n' | cut -d: -f1 | LC_ALL=C sort | tr '\n' ' ')"
+[ "$PINS" = "NSISdl.dll StartMenu.dll System.dll nsDialogs.dll nsis_tauri_utils.dll " ] && pass "the policy pins exactly Tauri's five plugins" || fail "plugin pins" "$PINS"
+sed -n 's/^ac\.pinned\.nsis_plugins = //p' "$ROOT/scripts/k2sign/policy" | tr ' ' '\n' | grep -Eqv '^[A-Za-z_.]+:[0-9a-f]{64}$' && fail "a plugin pin isn't name:sha256" || pass "each plugin pin is name:sha256"
+sed -n 's/^ac\.pinned\.frpc = //p' "$ROOT/scripts/k2sign/policy" | grep -Eq '^0\.61\.1:[0-9a-f]{64}$' && pass "frpc is pinned to the frp version fetch-frpc.sh uses" || fail "frpc pin"
+grep -q '^FRP_VERSION="0.61.1"$' "$ROOT/scripts/fetch-frpc.sh" && pass "fetch-frpc.sh is on that version: a bump has to repin" || fail "frp version moved: repin ac.pinned.frpc" "$(grep '^FRP_VERSION' "$ROOT/scripts/fetch-frpc.sh")"
+# Windows stays off by default: landing this changes nothing for a release.
+has "K2_SKIP_WINDOWS_NSIS still defaults to 1" "$RS" 'export K2_SKIP_WINDOWS_NSIS="${K2_SKIP_WINDOWS_NSIS:-1}"'
+grep -q '^ac.enabled = off$' "$ROOT/scripts/k2sign/policy" && pass "Authenticode ships off" || fail "ac.enabled"
+
+echo "== the publisher is one line =="
+# shellcheck source=../../scripts/lib/windows-authenticode-gate.sh
+source "$ROOT/scripts/lib/windows-authenticode-gate.sh"
+PUB="$(k2_ac_publisher)"
+[ "$PUB" = "LZTEK, LLC" ] && pass "k2_ac_publisher reads the policy: $PUB" || fail "publisher" "$PUB"
+printf 'ac.subject_o = Someone Else, Inc.  \n' > "$tmp/pol"
+[ "$(K2_AC_POLICY_FILE="$tmp/pol" k2_ac_publisher)" = "Someone Else, Inc." ] && pass "changing that line changes the name everywhere that reads it" || fail "other policy"
+# Apple's Developer ID is a separate certificate that happens to name the same company.
+hits="$(grep -rF 'LZTEK' "$ROOT/scripts" | grep -v 'Developer ID' | sed "s|^$ROOT/||" | cut -d: -f1 | sort -u | tr '\n' ' ')"
+[ "$hits" = "scripts/k2sign/policy " ] && pass "no other script names the Windows publisher" || fail "publisher named elsewhere" "$hits"
+if grep -rlF 'Alakazam Labs' "$ROOT/scripts/lib/windows-sign-broker.sh" "$ROOT/scripts/lib/windows-authenticode-gate.sh" "$ROOT/scripts/windows/k2-sign-remote.ps1" "$ROOT/scripts/windows/install-smoke.ps1" >/dev/null; then fail "the old publisher name is in the Windows flow"; else pass "the old publisher name isn't in the Windows flow"; fi
+
+echo
+echo "windows-sign-broker: $npass passed, $nfail failed"
+[ "$nfail" -eq 0 ]

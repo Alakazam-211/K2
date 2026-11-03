@@ -1098,7 +1098,7 @@ for want in \
     '[ -s "$SIG_FILE" ] || { echo "FATAL: $SIG_FILE missing or empty' \
     'k2u_verify_u1 "target/release/bundle/macos/${K2RN_APP_TARBALL}" "$d/app.sig" "$K2RN_APP_TARBALL" \' \
     'k2u_verify_u1 "$DIST_DIR/$MAC_ASSET" "$d/mac.sig" "$MAC_ASSET" \' \
-    'for _k2_seam in K2_UPDATER_SRC_ROOT K2_SIGN_SOURCE_DIR K2SIGN_TEST_ROOT K2_SIGN_APPROVE_CMD K2SA_HELPER K2SA_OPEN K2SA_NOTIFY K2SA_PHONE_CMD K2_SIGNER_CMD K2_SIGNER_TEST_ROOT; do'; do
+    'for _k2_seam in K2_UPDATER_SRC_ROOT K2_SIGN_SOURCE_DIR K2SIGN_TEST_ROOT K2_SIGN_APPROVE_CMD K2SA_HELPER K2SA_OPEN K2SA_NOTIFY K2SA_PHONE_CMD K2_SIGNER_CMD K2_SIGNER_TEST_ROOT K2_WIN_SIGN_CMD K2_AC_GATE_ROOTS; do'; do
     grep -qF -- "$want" "$R" && pass "release.sh (dual-sign): $want" || fail "release.sh dual-sign" "missing: $want"
 done
 grep -qF 'k2u_sign u2 "$ASSETS/$A" "$A" "$VERSION" "$ASSETS/$A.sig2" raw' "$ROOT/scripts/sign-daemon.sh" \
@@ -1124,7 +1124,7 @@ if env -u K2_UPDATER_SRC_ROOT K2_SIGN_SOURCE_DIR=/tmp/y bash -c "$seam_snip" >"$
 else
     pass "release.sh refuses K2_SIGN_SOURCE_DIR (a test seam)"
 fi
-for _seam in K2SIGN_TEST_ROOT K2_SIGN_APPROVE_CMD K2SA_HELPER K2SA_OPEN K2SA_NOTIFY K2SA_PHONE_CMD K2_SIGNER_CMD K2_SIGNER_TEST_ROOT; do
+for _seam in K2SIGN_TEST_ROOT K2_SIGN_APPROVE_CMD K2SA_HELPER K2SA_OPEN K2SA_NOTIFY K2SA_PHONE_CMD K2_SIGNER_CMD K2_SIGNER_TEST_ROOT K2_WIN_SIGN_CMD K2_AC_GATE_ROOTS; do
     if env -u K2_UPDATER_SRC_ROOT -u K2_SIGN_SOURCE_DIR "$_seam=/tmp/z" bash -c "$seam_snip" >"$tmp/seam.out" 2>&1; then
         fail "seam guard $_seam" "passed with $_seam set"
     else

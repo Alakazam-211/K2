@@ -109,6 +109,11 @@ WIN_NAMES=(setup.exe "$WIN_ASSET")
 names_sorted="$(printf '%s\n' "${WIN_NAMES[@]}" | LC_ALL=C sort | tr '\n' ' ' | sed 's/ $//')"
 st="$(k2u_k2sign status "$VERSION")" || die "k2sign status failed (above)"
 [ "$(printf '%s' "$st" | k2sa_status_field approval)" = on ] || die "the signer's approval policy is off; use release.sh's rules, not this script"
+# With Authenticode on, the setup's update signatures must cover what the signer itself
+# Authenticode-signed, inside a session open during the build. This script comes after
+# the build, so it can't do that; the signer would refuse. Say so up front.
+[ "$(printf '%s' "$st" | k2sa_status_field ac_enabled)" != true ] \
+    || die "Windows code signing is on (ac.enabled), so a setup can't be added after the release this way: it has to be built inside a signing session. Use release.sh with K2_SKIP_WINDOWS_NSIS=0."
 sbase="$(printf '%s' "$st" | k2sa_status_field session.base_commit)"
 [ -n "$sbase" ] || die "${VERSION} has no signing session; it wasn't released through k2sign"
 [ "$sbase" = "$BASE" ] || die "${VERSION}'s session is for base ${sbase:0:12}, ${TAG}^ is ${BASE:0:12}"

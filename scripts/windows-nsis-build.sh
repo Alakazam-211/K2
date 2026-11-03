@@ -12,6 +12,12 @@
 # signing keys live on a build machine. release.sh then minisigns the
 # installer here for latest.json (scripts/windows-patch-latest-json.sh).
 #
+# With K2_WINDOWS_AUTHENTICODE=1 the box's sign command hands each file to this
+# Mac during the build (scripts/lib/windows-sign-broker.sh). Afterwards this script
+# checks the installer and every program in it (windows-authenticode-gate.sh), then
+# has the box install it, check it with Windows' own verifier and uninstall it
+# (windows/install-smoke.ps1). Any failure exits 1: nothing is left in dist-windows/.
+#
 # Called by scripts/release.sh Step 9.5 after the tag exists (or
 # standalone). Produces:
 #   dist-windows/K2_<ver>_x64-setup.exe   (the brand's name: K2RN_SETUP_EXE)
@@ -24,6 +30,9 @@
 #   K2_WINDOWS_TARGET_DIR   default: D:\target
 #   K2_WINDOWS_REF          default: v<version>  (the release tag)
 #   K2_SKIP_WINDOWS_NSIS=1  skip with a loud warning (exit 0)
+#   K2_WINDOWS_AUTHENTICODE=1  sign during the build, through this Mac
+#                           (scripts/lib/windows-sign-broker.sh); default off,
+#                           which gives the unsigned Alpha installer
 #
 # Prerequisites on the box: Git, VS 2022 Build Tools, Rust (MSVC) under
 # D:\cargo + D:\rustup, bun, Node, CMake, Ninja, LLVM, OpenSSH. See wiki
@@ -167,17 +176,62 @@ require_served_zones_build_env
 "${SCP[@]}" "$STAGE/served-zones.txt" "${HOST}:D:/tmp/k2-served-zones.txt"
 rm -f "$STAGE/served-zones.txt"
 
+# ── Signing broker (Authenticode only) ──
+# Start it before the build: Tauri's first sign request waits for an answer.
+SIGN_ARGS=""
+BROKER_PID=""
+if [ "${K2_WINDOWS_AUTHENTICODE:-0}" = 1 ]; then
+    # shellcheck source=lib/sign-updater.sh
+    source "$PROJECT_DIR/scripts/lib/sign-updater.sh"
+    # shellcheck source=lib/windows-sign-broker.sh
+    source "$PROJECT_DIR/scripts/lib/windows-sign-broker.sh"
+    # shellcheck source=lib/windows-authenticode-gate.sh
+    source "$PROJECT_DIR/scripts/lib/windows-authenticode-gate.sh"
+    # Fail before a long build, not after it.
+    command -v 7zz >/dev/null || { echo "ERROR: 7zz is not installed (brew install sevenzip): the signed installer can't be checked." >&2; exit 1; }
+    k2_ac_publisher >/dev/null || exit 1
+    K2_WINDOWS_SIGN_ROOT="${K2_WINDOWS_SIGN_ROOT:-D:\\k2sign}"
+    K2_WINDOWS_SSH_HOST="$HOST"
+    # In /tmp, not $STAGE: ssh refuses a control path of 104 bytes or more, and
+    # macOS's TMPDIR alone is 49.
+    K2WSB_CONTROL_DIR="$(mktemp -d /tmp/k2wsb.XXXXXX)"
+    K2WSB_CONTROL="$K2WSB_CONTROL_DIR/%C"
+    SIGN_ARGS=" -Sign -SignRoot ${K2_WINDOWS_SIGN_ROOT}"
+    # The folders must exist before the first poll; the build empties them.
+    "${SSH[@]}" "$HOST" "cmd /c if not exist ${K2_WINDOWS_SIGN_ROOT}\\outbox mkdir ${K2_WINDOWS_SIGN_ROOT}\\outbox ${K2_WINDOWS_SIGN_ROOT}\\inbox"
+    k2wsb_loop "$VERSION" "$STAGE/broker.stop" "$STAGE/broker.fail" &
+    BROKER_PID=$!
+    cleanup() {
+        [ -z "$BROKER_PID" ] || kill "$BROKER_PID" 2>/dev/null || true
+        for s in "$K2WSB_CONTROL_DIR"/*; do
+            [ -S "$s" ] && ssh -O exit -o ControlPath="$s" "$HOST" 2>/dev/null
+        done
+        rm -rf "$STAGE" "$K2WSB_CONTROL_DIR"
+    }
+    echo "  Signing broker running (pid ${BROKER_PID}); files are signed on this Mac as the box asks."
+fi
+
 # ── Build ──
 echo "  Building on ${HOST} (several minutes)..."
 set +e
 "${SSH[@]}" "$HOST" \
-    "powershell -NoProfile -ExecutionPolicy Bypass -File ${REMOTE_DIR}\\scripts\\windows\\build-nsis-release.ps1 -Version ${VERSION} -Tree ${REMOTE_DIR} -Target ${TARGET_DIR} -ServedZonesFile D:\\tmp\\k2-served-zones.txt${SETUP_EXE_ARG}" \
+    "powershell -NoProfile -ExecutionPolicy Bypass -File ${REMOTE_DIR}\\scripts\\windows\\build-nsis-release.ps1 -Version ${VERSION} -Tree ${REMOTE_DIR} -Target ${TARGET_DIR} -ServedZonesFile D:\\tmp\\k2-served-zones.txt${SETUP_EXE_ARG}${SIGN_ARGS}" \
     2>&1 | tee "$STAGE/build.log"
 BUILD_RC=${PIPESTATUS[0]}
 set -e
 # The build deletes the zone list file when it reads it; if it stopped
 # before that, it goes now.
 "${SSH[@]}" "$HOST" "cmd /c \"del /Q D:\\tmp\\k2-served-zones.txt 2>nul & exit /b 0\"" || true
+if [ -n "$BROKER_PID" ]; then
+    touch "$STAGE/broker.stop"
+    wait "$BROKER_PID" || true
+    BROKER_PID=""
+    if [ -s "$STAGE/broker.fail" ]; then
+        echo "ERROR: the signing broker refused the build:" >&2
+        sed 's/^/  /' "$STAGE/broker.fail" >&2
+        exit 1
+    fi
+fi
 if [ "$BUILD_RC" -ne 0 ] || ! grep -q "ALL_OK" "$STAGE/build.log"; then
     echo "ERROR: Windows NSIS build failed (rc=${BUILD_RC}). Tail of log:" >&2
     tail -40 "$STAGE/build.log" >&2 || true
@@ -190,8 +244,33 @@ rm -f "${OUT_DIR}/${INSTALLER_NAME}"
 TARGET_DIR_SCP="$(printf '%s' "$TARGET_DIR" | tr '\\' '/')"
 "${SCP[@]}" "${HOST}:${TARGET_DIR_SCP}/release/bundle/nsis/${INSTALLER_NAME}" "${OUT_DIR}/${INSTALLER_NAME}"
 [ -s "${OUT_DIR}/${INSTALLER_NAME}" ] || { echo "ERROR: installer missing after scp: ${OUT_DIR}/${INSTALLER_NAME}" >&2; exit 1; }
+if [ "${K2_WINDOWS_AUTHENTICODE:-0}" = 1 ]; then
+    echo "  Checking the signatures here..."
+    if ! k2_ac_gate "${OUT_DIR}/${INSTALLER_NAME}" "${K2_AC_GATE_ROOTS:-$PROJECT_DIR/scripts/k2sign/ac-roots.pem}"; then
+        rm -f "${OUT_DIR}/${INSTALLER_NAME}"
+        echo "ERROR: the Windows installer failed the signature check; it won't be uploaded." >&2
+        exit 1
+    fi
+    echo "  Installing it on ${HOST}, checking every program with Windows' verifier, uninstalling..."
+    PUBLISHER_B64="$(k2_ac_publisher | tr -d '\n' | base64 | tr -d '\n')"
+    set +e
+    "${SSH[@]}" "$HOST" \
+        "powershell -NoProfile -ExecutionPolicy Bypass -File ${REMOTE_DIR}\\scripts\\windows\\install-smoke.ps1 -Setup ${TARGET_DIR}\\release\\bundle\\nsis\\${INSTALLER_NAME} -PublisherB64 ${PUBLISHER_B64}${K2_WIN_SMOKE_ARGS:-}" \
+        2>&1 | tee "$STAGE/smoke.log"
+    SMOKE_RC=${PIPESTATUS[0]}
+    set -e
+    if [ "$SMOKE_RC" -ne 0 ] || ! grep -q SMOKE_OK "$STAGE/smoke.log"; then
+        rm -f "${OUT_DIR}/${INSTALLER_NAME}"
+        echo "ERROR: the install check on ${HOST} failed (rc=${SMOKE_RC}); the installer won't be uploaded." >&2
+        exit 1
+    fi
+fi
 (
     cd "$OUT_DIR"
     shasum -a 256 "$INSTALLER_NAME" | tee SHA256SUMS-windows-x86_64.txt
 )
-echo "  Windows NSIS ready (Alpha, unsigned): ${OUT_DIR}/${INSTALLER_NAME}"
+if [ "${K2_WINDOWS_AUTHENTICODE:-0}" = 1 ]; then
+    echo "  Windows NSIS ready (Alpha, Authenticode-signed): ${OUT_DIR}/${INSTALLER_NAME}"
+else
+    echo "  Windows NSIS ready (Alpha, unsigned): ${OUT_DIR}/${INSTALLER_NAME}"
+fi

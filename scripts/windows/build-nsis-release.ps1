@@ -2,9 +2,14 @@
 # Windows build box. Run by scripts/windows-nsis-build.sh over ssh, from the
 # release tag's checkout; never by hand on a box with signing keys.
 #
-# The installer is NOT signed here: no signing keys live on a build box.
-# The Mac that runs release.sh minisigns it for the updater
-# (scripts/windows-patch-latest-json.sh). Authenticode is not done (Alpha).
+# No signing keys live on a build box. The Mac that runs release.sh minisigns
+# the installer for the updater (scripts/windows-patch-latest-json.sh).
+#
+# Without -Sign the files are not Authenticode-signed (Alpha). With -Sign, Tauri
+# calls k2-sign-remote.ps1 for every file it signs, which hands the file to the
+# release Mac and waits (scripts/lib/windows-sign-broker.sh). -Sign is only
+# ever passed by windows-nsis-build.sh, which runs that broker; a dev or test
+# build never sets a sign command and never waits for one.
 #
 # Mirrors macOS release.sh Step 2 / 2.5: the web UI, a release k2-daemon
 # staged as a Tauri externalBin next to frpc, then `tauri build --bundles
@@ -21,7 +26,9 @@ param(
     # Cross-brand sign-in (0.46.20): a file holding the partner zone list,
     # copied here by windows-nsis-build.sh from the release Mac's .env. Read
     # into VITE_K2_SERVED_ZONES for vite:build, deleted at once, never printed.
-    [string]$ServedZonesFile = ''
+    [string]$ServedZonesFile = '',
+    [switch]$Sign,
+    [string]$SignRoot = 'D:\k2sign'
 )
 $ErrorActionPreference = 'Stop'
 $Triple = 'x86_64-pc-windows-msvc'
@@ -56,6 +63,20 @@ $env:Path = "$CargoHome\bin;C:\Program Files\Git\cmd;C:\Program Files\LLVM\bin;C
 
 Set-Location $Tree
 Write-Output "tree=$Tree target=$Target version=$Version"
+
+# A dropped ssh doesn't stop a build on Windows. Without this, an earlier run keeps
+# compiling, holds cargo's lock, and later empties the signing folders under this one.
+$pidFile = Join-Path $Temp 'k2-nsis-build.pid'
+if (Test-Path -LiteralPath $pidFile) {
+    $old = (Get-Content -LiteralPath $pidFile -Raw).Trim()
+    $proc = Get-Process -Id $old -ErrorAction SilentlyContinue
+    if ($proc -and $proc.ProcessName -eq 'powershell' -and $old -ne "$PID") {
+        Write-Output "stopping an earlier build still running here (pid $old)"
+        & taskkill.exe /F /T /PID $old | Out-Null
+        $LASTEXITCODE = 0
+    }
+}
+[IO.File]::WriteAllText($pidFile, "$PID")
 
 # The checkout must be the version we were asked for (Tauri names the
 # installer from it).
@@ -108,7 +129,31 @@ foreach ($side in 'k2-daemon', 'k2-export', 'k2-deckrender', 'k2-scenerender') {
 # beforeBuildCommand emptied: vite already ran above. A config file, not an
 # inline JSON argument (PowerShell 5.1 mangles quotes in native arguments).
 $override = Join-Path $Temp 'k2-nsis-build-override.json'
-[IO.File]::WriteAllText($override, '{"build":{"beforeBuildCommand":""}}')
+# Tauri signs k2.exe in place, and cargo doesn't relink a file it thinks is fresh. So
+# a re-run could hand an already-signed k2.exe to the signer (refused), or put an
+# earlier run's signature in an unsigned build. Always start from a fresh link.
+$mainExe = Join-Path $Target 'release\k2.exe'
+if (Test-Path -LiteralPath $mainExe) { Remove-Item -LiteralPath $mainExe -Force }
+
+$config = @{ build = @{ beforeBuildCommand = '' } }
+if ($Sign) {
+    # Fresh folders: a request left from an earlier run must never be answered.
+    foreach ($d in 'outbox', 'inbox') {
+        $p = Join-Path $SignRoot $d
+        if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Recurse -Force }
+        New-Item -ItemType Directory -Force -Path $p | Out-Null
+    }
+    # Only this run's log: it is the record of what Tauri asked to have signed.
+    $signLog = Join-Path $SignRoot 'sign.log'
+    if (Test-Path -LiteralPath $signLog) { Remove-Item -LiteralPath $signLog -Force }
+    # The object form: Tauri passes each argument as it is, and puts the file at %1.
+    $config.bundle = @{ windows = @{ signCommand = @{
+        cmd = 'powershell'
+        args = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $Tree 'scripts\windows\k2-sign-remote.ps1'), '%1')
+    } } }
+    Write-Output "signing through the release Mac: every signed file goes via $SignRoot"
+}
+[IO.File]::WriteAllText($override, ($config | ConvertTo-Json -Depth 6))
 Run 'tauri build nsis' { bunx tauri build --bundles nsis --config $override }
 
 foreach ($peer in 'k2.exe', 'k2-daemon.exe', 'frpc.exe', 'k2-export.exe', 'k2-deckrender.exe', 'k2-scenerender.exe') {

@@ -59,7 +59,9 @@
 #
 # Windows NSIS (Step 9.5), Alpha — built on K2-WIN-AX41 (ssh alias
 #   k2-win-ax41; code goes there as a git bundle of the tag), copied back
-#   here and minisigned here for latest.json. Never signed on the box.
+#   here and minisigned here for latest.json. Never signed on the box. When the
+#   signer's policy has ac.enabled = on, its files are Authenticode-signed during
+#   the build, through this Mac (scripts/lib/windows-sign-broker.sh).
 #   ON by default from 0.46.15: K2_SKIP_WINDOWS_NSIS defaults to 0; run with
 #   K2_SKIP_WINDOWS_NSIS=1 to leave Windows out. A failed build soft-fails
 #   (the release goes out without it, loudly) unless K2_REQUIRE_WINDOWS_NSIS=1.
@@ -483,7 +485,7 @@ k2u_env_guard
 # checkout's public keys and takes the Linux release commit from THIS
 # checkout's tag; a leftover override (a test shell, .env) would move either
 # somewhere else without a word.
-for _k2_seam in K2_UPDATER_SRC_ROOT K2_SIGN_SOURCE_DIR K2SIGN_TEST_ROOT K2_SIGN_APPROVE_CMD K2SA_HELPER K2SA_OPEN K2SA_NOTIFY K2SA_PHONE_CMD K2_SIGNER_CMD K2_SIGNER_TEST_ROOT; do
+for _k2_seam in K2_UPDATER_SRC_ROOT K2_SIGN_SOURCE_DIR K2SIGN_TEST_ROOT K2_SIGN_APPROVE_CMD K2SA_HELPER K2SA_OPEN K2SA_NOTIFY K2SA_PHONE_CMD K2_SIGNER_CMD K2_SIGNER_TEST_ROOT K2_WIN_SIGN_CMD K2_AC_GATE_ROOTS; do
     if [ -n "${!_k2_seam:-}" ]; then
         echo "ERROR: $_k2_seam is set (${!_k2_seam}). It is a test seam: a release checks signatures and the release tag against this checkout only. Unset it and run again." >&2
         exit 1
@@ -1495,6 +1497,16 @@ if [ "$K2_SIGNER" = k2sign ]; then
     if [ -n "${K5_DMG_ASSET:-}" ] && [ "${K2RN_MAC_X64:-0}" = 1 ]; then K2_SIGN_ASSETS+=("$K2RN_DMG_X64"); fi
     if [ "${K2_SKIP_WINDOWS_NSIS}" != "1" ]; then
         K2_SIGN_ASSETS+=(--windows setup.exe "$K2RN_SETUP_EXE")
+        # Windows code signing follows the signer's policy (ac.enabled), never an env
+        # var, so a release can't quietly ship unsigned once it's on. Prove the Azure
+        # path now, before the approval and before any build; it costs one signature.
+        K2_WINDOWS_AUTHENTICODE=0
+        if [ "$(k2u_k2sign status "$VERSION" | k2sa_status_field ac_enabled)" = true ]; then
+            K2_WINDOWS_AUTHENTICODE=1
+            echo "  Windows code signing is on: checking the Azure path (one test signature)..."
+            k2u_k2sign ac-selfcheck >/dev/null || { echo "ERROR: k2sign ac-selfcheck failed (above). Nothing was built." >&2; exit 1; }
+        fi
+        export K2_WINDOWS_AUTHENTICODE
     fi
     _rt_start 1.55:approval "Waiting for a person to approve the signing (Touch ID, password or phone)" waiting
     k2sa_open_session "$VERSION" "$K2_SIGN_BASE" "${K2_SIGN_ASSETS[@]}" || exit 1
@@ -2479,7 +2491,9 @@ k2dry_step 9.5 "Windows NSIS (Alpha) on K2-WIN-AX41"
 _rt_step 9.5 "Windows NSIS (Alpha)"
 #
 # scripts/windows-nsis-build.sh sends the tag to the box as a git bundle,
-# builds there, and copies the unsigned installer back to dist-windows/.
+# builds there, and copies the installer back to dist-windows/. With
+# K2_WINDOWS_AUTHENTICODE=1 (Step 1.55, from the signer's policy) it is signed
+# during the build, and any file that isn't stops it before anything is uploaded.
 # It is minisigned HERE for the updater (windows-patch-latest-json.sh);
 # no signing key ever goes to the box.
 #
@@ -2514,12 +2528,19 @@ if [ "$WIN_NSIS_RC" -eq 0 ] && [ "${K2_SKIP_WINDOWS_NSIS}" != "1" ]; then
             --repo "$RELEASE_REPO" --clobber
         _rt_end 9.5:upload
         echo "  Uploaded Windows NSIS (Alpha) to ${TAG}."
-        # Say it in the notes too: Windows is Alpha and the installer is
-        # not Authenticode-signed, so SmartScreen will warn.
+        # Say it in the notes too: Windows is Alpha, and SmartScreen may warn
+        # whether or not the installer is Authenticode-signed.
         WIN_NOTES="$(mktemp -t k2-relnotes-win)"
+        if [ "${K2_WINDOWS_AUTHENTICODE:-0}" = 1 ]; then
+            # shellcheck source=scripts/lib/windows-authenticode-gate.sh
+            source "$PROJECT_DIR/scripts/lib/windows-authenticode-gate.sh"
+            WIN_SIGN_NOTE="Signed by $(k2_ac_publisher). New versions can still show a SmartScreen prompt for a few weeks while reputation builds."
+        else
+            WIN_SIGN_NOTE="It is not code-signed yet, so Windows SmartScreen will ask before it runs."
+        fi
         if gh release view "$TAG" --repo "$RELEASE_REPO" --json body --jq .body > "$WIN_NOTES"; then
             if ! grep -q "Windows (Alpha)" "$WIN_NOTES"; then
-                printf '\n\n### Windows (Alpha)\n\n`K2_%s_x64-setup.exe` is an Alpha build for Windows 10/11 (x64). It is not code-signed yet, so Windows SmartScreen will ask before it runs.\n' "$VERSION" >> "$WIN_NOTES"
+                printf '\n\n### Windows (Alpha)\n\n`K2_%s_x64-setup.exe` is an Alpha build for Windows 10/11 (x64). %s\n' "$VERSION" "$WIN_SIGN_NOTE" >> "$WIN_NOTES"
                 gh release edit "$TAG" --repo "$RELEASE_REPO" --notes-file "$WIN_NOTES" ${GH_LATEST_FLAG[@]+"${GH_LATEST_FLAG[@]}"} \
                     || echo "  WARNING: could not add the Windows (Alpha) note to ${TAG}'s release notes." >&2
             fi

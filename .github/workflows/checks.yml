@@ -82,6 +82,10 @@ jobs:
       - name: Release k2-ptyd checks (dry)
         run: bash tests/packaging/release-ptyd-checks.sh
 
+      # The Windows signing broker's rules, with a stub box and signer.
+      - name: Windows signing broker (stubbed)
+        run: bash tests/packaging/windows-sign-broker.sh
+
       # release.sh K2_LINUX_BUILDS=shadow: submit, receipt checks, fetch,
       # byte checks and the shadow report, with stub k2/gh (no nodes).
       - name: Linux builds on K2 Compute (stubbed)

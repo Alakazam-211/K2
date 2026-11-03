@@ -6,6 +6,9 @@
 #   install-smoke.ps1 -Setup <setup.exe> -PublisherB64 <base64 of the UTF-8 name> [-Dir <dir>]
 #   install-smoke.ps1 -CheckOnly <dir> -PublisherB64 <...>      checks only (the test uses this)
 #
+# The hooks it runs stop every k2.exe, k2-daemon.exe and frpc.exe on the box, not only
+# the ones it installed. Nothing else on the box can rely on those during a release.
+#
 # Prints SMOKE_OK at the end. Any file that isn't Valid and signed by the publisher is
 # named, and it exits 1. -AllowUntrustedRoot accepts a chain that ends in a root this
 # machine doesn't trust (the throwaway certificate in the W0 spike and the fixtures).

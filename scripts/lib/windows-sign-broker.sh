@@ -10,7 +10,8 @@
 #
 #   box:  scripts/windows/k2-sign-remote.ps1 writes outbox\<id>__<name>.req, waits
 #   here: fetch it, sign it (k2wsb_sign), put back inbox\<id>.signed
-#         or, on any refusal, inbox\<id>.refused with the reason, and stop
+#         or, on any refusal, inbox\<id>.refused, and stop. The reason stays on this
+#         Mac: it can name hashes and checks, and the box is what's being checked.
 #
 # The box is untrusted. It chooses only the file's name, and the name only picks
 # which role to ask for. A name outside the table is refused here, and the signer
@@ -82,6 +83,10 @@ k2wsb_box_put() {
         && _k2wsb_ssh "cmd /c move /y $(printf '%s' "$root" | tr '/' '\\')\\inbox\\$2.part $(printf '%s' "$root" | tr '/' '\\')\\inbox\\$2" >/dev/null
 }
 k2wsb_box_rm() { _k2wsb_ssh "cmd /c del /q $(_k2wsb_root_fwd | tr '/' '\\')\\outbox\\$1"; }
+# A request's size in bytes, asked before fetching it.
+k2wsb_box_size() {
+    _k2wsb_ssh "powershell -NoProfile -Command \"(Get-Item -LiteralPath '$(_k2wsb_root_fwd | tr '/' '\\')\\outbox\\$1').Length\"" | tr -d '\r '
+}
 
 # ── The work ────────────────────────────────────────────────────────────
 _k2wsb_size() { wc -c < "$1" | tr -d ' '; }
@@ -91,7 +96,7 @@ _k2wsb_refuse() {
     local fail_file="$1" id="$2" req="$3" msg="$4" work="$5"
     _k2wsb_log "REFUSED: $msg"
     printf '%s\n' "$msg" >> "$fail_file"
-    printf '%s\n' "$msg" > "$work/refused"
+    printf 'refused; the reason is on the release Mac\n' > "$work/refused"
     k2wsb_box_put "$work/refused" "$id.refused" || _k2wsb_log "could not tell the box about the refusal (its sign command times out instead)"
     [ -z "$req" ] || k2wsb_box_rm "$req" || _k2wsb_log "could not remove $req from the outbox"
 }
@@ -118,10 +123,22 @@ k2wsb_one() {
         _k2wsb_refuse "$fail_file" "$id" "$req" "refusing $name: not a K2 Windows file" "$work"
         return 1
     fi
+    size="$(k2wsb_box_size "$req")" || size=""
+    case "$size" in
+        ''|*[!0-9]*)
+            _k2wsb_refuse "$fail_file" "$id" "$req" "could not read the size of $name on the box" "$work"
+            return 1
+            ;;
+    esac
+    if [ "$size" -gt $((max_mb * 1024 * 1024)) ]; then
+        _k2wsb_refuse "$fail_file" "$id" "$req" "refusing $name: $size bytes is over the ${max_mb} MB limit" "$work"
+        return 1
+    fi
     if ! k2wsb_box_fetch "$req" "$work/in"; then
         _k2wsb_refuse "$fail_file" "$id" "$req" "could not fetch $name from the box" "$work"
         return 1
     fi
+    # The box told us the size; what counts is what arrived.
     size="$(_k2wsb_size "$work/in")"
     if [ "$size" -gt $((max_mb * 1024 * 1024)) ]; then
         _k2wsb_refuse "$fail_file" "$id" "$req" "refusing $name: $size bytes is over the ${max_mb} MB limit" "$work"

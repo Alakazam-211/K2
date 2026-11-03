@@ -485,7 +485,7 @@ k2u_env_guard
 # checkout's public keys and takes the Linux release commit from THIS
 # checkout's tag; a leftover override (a test shell, .env) would move either
 # somewhere else without a word.
-for _k2_seam in K2_UPDATER_SRC_ROOT K2_SIGN_SOURCE_DIR K2SIGN_TEST_ROOT K2_SIGN_APPROVE_CMD K2SA_HELPER K2SA_OPEN K2SA_NOTIFY K2SA_PHONE_CMD K2_SIGNER_CMD K2_SIGNER_TEST_ROOT K2_WIN_SIGN_CMD K2_AC_GATE_ROOTS; do
+for _k2_seam in K2_UPDATER_SRC_ROOT K2_SIGN_SOURCE_DIR K2SIGN_TEST_ROOT K2_SIGN_APPROVE_CMD K2SA_HELPER K2SA_OPEN K2SA_NOTIFY K2SA_PHONE_CMD K2_SIGNER_CMD K2_SIGNER_TEST_ROOT K2_WIN_SIGN_CMD K2_AC_GATE_ROOTS K2_WIN_SMOKE_ARGS K2_AC_POLICY_FILE K2_AC_7ZZ; do
     if [ -n "${!_k2_seam:-}" ]; then
         echo "ERROR: $_k2_seam is set (${!_k2_seam}). It is a test seam: a release checks signatures and the release tag against this checkout only. Unset it and run again." >&2
         exit 1
@@ -1500,13 +1500,18 @@ if [ "$K2_SIGNER" = k2sign ]; then
         # Windows code signing follows the signer's policy (ac.enabled), never an env
         # var, so a release can't quietly ship unsigned once it's on. Prove the Azure
         # path now, before the approval and before any build; it costs one signature.
-        K2_WINDOWS_AUTHENTICODE=0
-        if [ "$(k2u_k2sign status "$VERSION" | k2sa_status_field ac_enabled)" = true ]; then
-            K2_WINDOWS_AUTHENTICODE=1
-            echo "  Windows code signing is on: checking the Azure path (one test signature)..."
-            k2u_k2sign ac-selfcheck >/dev/null || { echo "ERROR: k2sign ac-selfcheck failed (above). Nothing was built." >&2; exit 1; }
-        fi
-        export K2_WINDOWS_AUTHENTICODE
+        # A signer that can't answer stops here: failing to ask is not the same as off.
+        K2_AC_STATUS="$(k2u_k2sign status "$VERSION")" || { echo "ERROR: k2sign status failed (above), so this release can't tell whether Windows code signing is on. Nothing was built." >&2; exit 1; }
+        K2_AC_ON=0
+        case "$(printf '%s' "$K2_AC_STATUS" | k2sa_status_field ac_enabled)" in
+            true)
+                K2_AC_ON=1
+                echo "  Windows code signing is on: checking the Azure path (one test signature)..."
+                k2u_k2sign ac-selfcheck >/dev/null || { echo "ERROR: k2sign ac-selfcheck failed (above). Nothing was built." >&2; exit 1; }
+                ;;
+            false) ;;
+            *) echo "ERROR: k2sign status doesn't say whether Windows code signing is on. Nothing was built." >&2; exit 1 ;;
+        esac
     fi
     _rt_start 1.55:approval "Waiting for a person to approve the signing (Touch ID, password or phone)" waiting
     k2sa_open_session "$VERSION" "$K2_SIGN_BASE" "${K2_SIGN_ASSETS[@]}" || exit 1
@@ -2492,8 +2497,10 @@ _rt_step 9.5 "Windows NSIS (Alpha)"
 #
 # scripts/windows-nsis-build.sh sends the tag to the box as a git bundle,
 # builds there, and copies the installer back to dist-windows/. With
-# K2_WINDOWS_AUTHENTICODE=1 (Step 1.55, from the signer's policy) it is signed
-# during the build, and any file that isn't stops it before anything is uploaded.
+# the signer's policy on (ac.enabled; the build script asks it) it is signed during
+# the build, and any file that isn't stops it before anything is uploaded. The update
+# signatures come before the upload: if the signer refuses these bytes, nothing is on
+# the release to clean up.
 # It is minisigned HERE for the updater (windows-patch-latest-json.sh);
 # no signing key ever goes to the box.
 #
@@ -2516,10 +2523,17 @@ if [ "$WIN_NSIS_RC" -eq 0 ] && [ "${K2_SKIP_WINDOWS_NSIS}" != "1" ]; then
     WIN_SUMS="$PROJECT_DIR/dist-windows/SHA256SUMS-windows-x86_64.txt"
     if [ -f "$WIN_SETUP" ] && k2dry_on; then
         echo "  [dry] Windows installer built: $WIN_SETUP"
+        k2dry_would "bash scripts/windows-patch-latest-json.sh $VERSION $WIN_SETUP --sign-only (signs the setup U1+U2 before anything is uploaded)"
         k2dry_would "gh release upload $TAG $(basename "$WIN_SETUP")#Windows installer (Alpha, x64) $(basename "$WIN_SUMS") --repo $RELEASE_REPO --clobber"
         k2dry_would "gh release edit $TAG --notes-file <the notes + a Windows (Alpha) paragraph>${GH_LATEST_FLAG[*]+ ${GH_LATEST_FLAG[*]}}"
-        k2dry_would "bash scripts/windows-patch-latest-json.sh $VERSION $WIN_SETUP (signs the setup U1+U2, adds windows-x86_64 to the published latest.json, re-uploads it)"
-    elif [ -f "$WIN_SETUP" ]; then
+        k2dry_would "bash scripts/windows-patch-latest-json.sh $VERSION $WIN_SETUP --from-signed (adds windows-x86_64 to the published latest.json, re-uploads it)"
+    elif [ ! -f "$WIN_SETUP" ]; then
+        echo "  WARNING: windows-nsis-build reported OK but ${WIN_SETUP} missing." >&2
+        WIN_NSIS_RC=1
+    elif ! bash "$PROJECT_DIR/scripts/windows-patch-latest-json.sh" "$VERSION" "$WIN_SETUP" --sign-only; then
+        echo "  WARNING: the signer refused the Windows setup's update signatures (above); it was not uploaded." >&2
+        WIN_NSIS_RC=1
+    else
         # `file#label`: the release page shows the label, the download
         # keeps the file name.
         _rt_start 9.5:upload "Upload the Windows installer to the GitHub release"
@@ -2531,7 +2545,7 @@ if [ "$WIN_NSIS_RC" -eq 0 ] && [ "${K2_SKIP_WINDOWS_NSIS}" != "1" ]; then
         # Say it in the notes too: Windows is Alpha, and SmartScreen may warn
         # whether or not the installer is Authenticode-signed.
         WIN_NOTES="$(mktemp -t k2-relnotes-win)"
-        if [ "${K2_WINDOWS_AUTHENTICODE:-0}" = 1 ]; then
+        if [ "${K2_AC_ON:-0}" = 1 ]; then
             # shellcheck source=scripts/lib/windows-authenticode-gate.sh
             source "$PROJECT_DIR/scripts/lib/windows-authenticode-gate.sh"
             WIN_SIGN_NOTE="Signed by $(k2_ac_publisher). New versions can still show a SmartScreen prompt for a few weeks while reputation builds."
@@ -2548,12 +2562,11 @@ if [ "$WIN_NSIS_RC" -eq 0 ] && [ "${K2_SKIP_WINDOWS_NSIS}" != "1" ]; then
             echo "  WARNING: could not read ${TAG}'s release notes to add the Windows (Alpha) note." >&2
         fi
         rm -f "$WIN_NOTES"
-        # Sign setup for Tauri auto-updater and merge windows-x86_64 into
-        # latest.json (otherwise Windows Check for Updates fails: no
-        # platforms.windows-x86_64 — 0.40.95). The script signs through
-        # scripts/lib/sign-updater.sh, like every other signing step.
-        _rt_start 9.5:patch-latest-json "Sign the setup and add windows-x86_64 to latest.json"
-        if bash "$PROJECT_DIR/scripts/windows-patch-latest-json.sh" "$VERSION" "$WIN_SETUP"; then
+        # Merge windows-x86_64, with the signatures made above, into latest.json
+        # (otherwise Windows Check for Updates fails: no platforms.windows-x86_64 —
+        # 0.40.95).
+        _rt_start 9.5:patch-latest-json "Add windows-x86_64 to latest.json"
+        if bash "$PROJECT_DIR/scripts/windows-patch-latest-json.sh" "$VERSION" "$WIN_SETUP" --from-signed; then
             _rt_end 9.5:patch-latest-json
             echo "  Patched + re-uploaded latest.json with windows-x86_64."
         else
@@ -2565,9 +2578,6 @@ if [ "$WIN_NSIS_RC" -eq 0 ] && [ "${K2_SKIP_WINDOWS_NSIS}" != "1" ]; then
             printf '\033[1;31m  ✗ FATAL: the setup is on %s but latest.json has no signed windows-x86_64 entry: Windows installs cannot update.\033[0m\n' "$TAG" >&2
             printf '\033[1;31m  ✗ Re-run: bash scripts/windows-patch-latest-json.sh %s %s\033[0m\n' "$VERSION" "$WIN_SETUP" >&2
         fi
-    else
-        echo "  WARNING: windows-nsis-build reported OK but ${WIN_SETUP} missing." >&2
-        WIN_NSIS_RC=1
     fi
 fi
 if [ "$WIN_NSIS_RC" -ne 0 ] && [ "${K2_SKIP_WINDOWS_NSIS}" != "1" ]; then
@@ -2577,7 +2587,9 @@ if [ "$WIN_NSIS_RC" -ne 0 ] && [ "${K2_SKIP_WINDOWS_NSIS}" != "1" ]; then
         exit 1
     fi
     echo "  WARNING: Windows NSIS failed or skipped upload (rc=$WIN_NSIS_RC) — macOS/Linux release still live." >&2
-    echo "  WARNING: re-run: bash scripts/windows-nsis-build.sh ${VERSION} && gh release upload ${TAG} dist-windows/* --clobber" >&2
+    # The build asks the signer whether to sign, and the second script minisigns before
+    # it uploads, checks what it published, and never replaces a published setup.
+    echo "  WARNING: re-run: bash scripts/windows-nsis-build.sh ${VERSION} && bash scripts/windows-sign-after-release.sh ${VERSION}" >&2
     echo "  WARNING: set K2_REQUIRE_WINDOWS_NSIS=1 to make this a hard gate." >&2
 fi
 

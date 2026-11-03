@@ -10,6 +10,9 @@
 #
 # Usage (after setup.exe is on the release or local):
 #   scripts/windows-patch-latest-json.sh <version> [path-to-setup.exe]
+#   ... <version> <setup.exe> --sign-only     make the update signatures, stop
+#   ... <version> <setup.exe> --from-signed   patch latest.json with those signatures
+# release.sh signs first, so that a signer's refusal leaves nothing on the release.
 #
 # Signs through scripts/lib/sign-updater.sh (key file + keychain password,
 # read only for the signature; never exported, never on argv). Optional env:
@@ -18,6 +21,11 @@ set -euo pipefail
 
 VERSION="${1:-}"
 SETUP="${2:-}"
+STAGE_MODE="${3:-}"
+case "$STAGE_MODE" in
+    ""|--sign-only|--from-signed) ;;
+    *) echo "Usage: $0 <version> [setup.exe] [--sign-only|--from-signed]" >&2; exit 2 ;;
+esac
 TAG="v${VERSION}"
 PROJECT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck source=lib/release-repo.sh
@@ -46,14 +54,29 @@ cleanup() { rm -rf "$STAGE"; }
 trap cleanup EXIT
 
 cp "$SETUP" "$STAGE/setup.exe"
+WIN_ASSET="K2_${VERSION}_x64-setup.exe"
+SIGNED_DIR="$PROJECT_DIR/dist-windows/.signed-$VERSION"
+if [ "$STAGE_MODE" = --from-signed ]; then
+    # The signatures --sign-only made, for exactly these bytes.
+    [ "$(cat "$SIGNED_DIR/setup.sha256" 2>/dev/null)" = "$(shasum -a 256 "$SETUP" | awk '{print $1}')" ] \
+        || { echo "ERROR: $SIGNED_DIR has no signatures for these setup bytes; run --sign-only first" >&2; exit 1; }
+    cp "$SIGNED_DIR/setup.exe.sig" "$SIGNED_DIR/setup.exe.sig2" "$STAGE/"
+else
 echo "Signing $(basename "$SETUP") for updater..."
 # Base64-wrapped minisig (b64), as the tauri signer wrote it and the Tauri
 # updater reads it; trusted comment file:setup.exe as before.
 k2u_sign u1 "$STAGE/setup.exe" setup.exe "$VERSION" "$STAGE/setup.exe.sig" b64
 # U2 (SS4/SS5): `k2_signatures`, the only signature 0.46.6+ apps read. The
 # asset name is the URL's file name (what the app checks).
-WIN_ASSET="K2_${VERSION}_x64-setup.exe"
 k2u_sign u2 "$STAGE/setup.exe" "$WIN_ASSET" "$VERSION" "$STAGE/setup.exe.sig2" raw
+fi
+if [ "$STAGE_MODE" = --sign-only ]; then
+    mkdir -p "$SIGNED_DIR"
+    cp "$STAGE/setup.exe.sig" "$STAGE/setup.exe.sig2" "$SIGNED_DIR/"
+    shasum -a 256 "$SETUP" | awk '{print $1}' > "$SIGNED_DIR/setup.sha256"
+    echo "OK: update signatures made for $(basename "$SETUP"); nothing published yet."
+    exit 0
+fi
 U2_KEY_ID="$(k2u_slot_key_id u2)"
 SIG2_B64="$(k2u_b64 "$STAGE/setup.exe.sig2")"
 if [ ! -f "$STAGE/setup.exe.sig" ]; then

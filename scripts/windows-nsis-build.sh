@@ -12,11 +12,15 @@
 # signing keys live on a build machine. release.sh then minisigns the
 # installer here for latest.json (scripts/windows-patch-latest-json.sh).
 #
-# With K2_WINDOWS_AUTHENTICODE=1 the box's sign command hands each file to this
-# Mac during the build (scripts/lib/windows-sign-broker.sh). Afterwards this script
-# checks the installer and every program in it (windows-authenticode-gate.sh), then
-# has the box install it, check it with Windows' own verifier and uninstall it
+# Whether to Authenticode-sign is the signer's policy (ac.enabled), asked here on every
+# run, so a by-hand re-run can't build unsigned once signing is on. If the signer can't
+# answer, nothing is built. When it's on, the box's sign command hands each file to this
+# Mac during the build (scripts/lib/windows-sign-broker.sh). Afterwards this script checks
+# the installer and every program in it (windows-authenticode-gate.sh), then has the box
+# install it, check it with Windows' own verifier and uninstall it
 # (windows/install-smoke.ps1). Any failure exits 1: nothing is left in dist-windows/.
+# The install and uninstall stop every k2.exe, k2-daemon.exe and frpc.exe on the box
+# (hooks.nsh), not only this build's: don't run them while something there needs those.
 #
 # Called by scripts/release.sh Step 9.5 after the tag exists (or
 # standalone). Produces:
@@ -30,9 +34,7 @@
 #   K2_WINDOWS_TARGET_DIR   default: D:\target
 #   K2_WINDOWS_REF          default: v<version>  (the release tag)
 #   K2_SKIP_WINDOWS_NSIS=1  skip with a loud warning (exit 0)
-#   K2_WINDOWS_AUTHENTICODE=1  sign during the build, through this Mac
-#                           (scripts/lib/windows-sign-broker.sh); default off,
-#                           which gives the unsigned Alpha installer
+#   K2_SIGNER=keychain      the rollback path with no signer: unsigned Alpha
 #
 # Prerequisites on the box: Git, VS 2022 Build Tools, Rust (MSVC) under
 # D:\cargo + D:\rustup, bun, Node, CMake, Ninja, LLVM, OpenSSH. See wiki
@@ -86,14 +88,32 @@ if [ "$REF_VER" != "$VERSION" ]; then
     echo "ERROR: ${REF} has package.json version ${REF_VER:-?}, expected ${VERSION}." >&2
     exit 1
 fi
-echo "Windows NSIS build on ${HOST}: ${REF} (${COMMIT:0:9}), tree ${REMOTE_DIR}, target ${TARGET_DIR}"
+# shellcheck source=lib/sign-updater.sh
+source "$PROJECT_DIR/scripts/lib/sign-updater.sh"
+# Sign or not: the signer's policy decides. A signer that can't answer stops the build.
+AC_ON=0
+if [ "${K2_SIGNER:-k2sign}" = keychain ]; then
+    echo "  K2_SIGNER=keychain (rollback): no signer to ask; this is the unsigned Alpha installer."
+else
+    if ! SIGNER_STATUS="$(k2u_k2sign status "$VERSION")"; then
+        echo "ERROR: can't ask the signer whether Windows code signing is on (k2sign status failed, above). Nothing was built." >&2
+        exit 1
+    fi
+    AC_ANSWER="$(printf '%s' "$SIGNER_STATUS" | python3 -I -c 'import json,sys; v=json.load(sys.stdin).get("ac_enabled"); print({True:"on",False:"off"}.get(v,"?"))')" || AC_ANSWER="?"
+    case "$AC_ANSWER" in
+        on) AC_ON=1 ;;
+        off) ;;
+        *) echo "ERROR: the signer's status doesn't say whether Windows code signing is on. Nothing was built." >&2; exit 1 ;;
+    esac
+fi
+echo "Windows NSIS build on ${HOST}: ${REF} (${COMMIT:0:9}), tree ${REMOTE_DIR}, target ${TARGET_DIR}, code signing $([ "$AC_ON" = 1 ] && echo on || echo off)"
 
 if ! "${SSH[@]}" "$HOST" "echo ok" >/dev/null; then
     echo "ERROR: cannot ssh to ${HOST}. Is K2-WIN-AX41 up, and is the alias in ~/.ssh/config?" >&2
     exit 1
 fi
 
-STAGE="$(mktemp -d -t k2-win-nsis)"
+STAGE="$(mktemp -d "${TMPDIR:-/tmp}/k2-win-nsis.XXXXXX")"
 cleanup() { rm -rf "$STAGE"; }
 trap cleanup EXIT
 
@@ -180,25 +200,27 @@ rm -f "$STAGE/served-zones.txt"
 # Start it before the build: Tauri's first sign request waits for an answer.
 SIGN_ARGS=""
 BROKER_PID=""
-if [ "${K2_WINDOWS_AUTHENTICODE:-0}" = 1 ]; then
-    # shellcheck source=lib/sign-updater.sh
-    source "$PROJECT_DIR/scripts/lib/sign-updater.sh"
+K2_WINDOWS_SIGN_ROOT="${K2_WINDOWS_SIGN_ROOT:-D:\\k2sign}"
+# Stop any earlier build still running there (a dropped ssh doesn't stop one), and empty
+# the signing folders, before the broker's first look: a request left from an earlier
+# run must never be answered.
+"${SSH[@]}" "$HOST" \
+    "powershell -NoProfile -ExecutionPolicy Bypass -File ${REMOTE_DIR}\\scripts\\windows\\build-nsis-release.ps1 -Version ${VERSION} -Tree ${REMOTE_DIR} -Target ${TARGET_DIR} -SignRoot ${K2_WINDOWS_SIGN_ROOT} -Prepare" \
+    || { echo "ERROR: could not prepare ${HOST} for the build." >&2; exit 1; }
+if [ "$AC_ON" = 1 ]; then
     # shellcheck source=lib/windows-sign-broker.sh
     source "$PROJECT_DIR/scripts/lib/windows-sign-broker.sh"
     # shellcheck source=lib/windows-authenticode-gate.sh
     source "$PROJECT_DIR/scripts/lib/windows-authenticode-gate.sh"
     # Fail before a long build, not after it.
-    command -v 7zz >/dev/null || { echo "ERROR: 7zz is not installed (brew install sevenzip): the signed installer can't be checked." >&2; exit 1; }
+    k2_ac_7zz >/dev/null || { echo "ERROR: can't get the pinned 7-Zip: the signed installer couldn't be checked." >&2; exit 1; }
     k2_ac_publisher >/dev/null || exit 1
-    K2_WINDOWS_SIGN_ROOT="${K2_WINDOWS_SIGN_ROOT:-D:\\k2sign}"
     K2_WINDOWS_SSH_HOST="$HOST"
     # In /tmp, not $STAGE: ssh refuses a control path of 104 bytes or more, and
     # macOS's TMPDIR alone is 49.
     K2WSB_CONTROL_DIR="$(mktemp -d /tmp/k2wsb.XXXXXX)"
     K2WSB_CONTROL="$K2WSB_CONTROL_DIR/%C"
     SIGN_ARGS=" -Sign -SignRoot ${K2_WINDOWS_SIGN_ROOT}"
-    # The folders must exist before the first poll; the build empties them.
-    "${SSH[@]}" "$HOST" "cmd /c if not exist ${K2_WINDOWS_SIGN_ROOT}\\outbox mkdir ${K2_WINDOWS_SIGN_ROOT}\\outbox ${K2_WINDOWS_SIGN_ROOT}\\inbox"
     k2wsb_loop "$VERSION" "$STAGE/broker.stop" "$STAGE/broker.fail" &
     BROKER_PID=$!
     cleanup() {
@@ -244,9 +266,11 @@ rm -f "${OUT_DIR}/${INSTALLER_NAME}"
 TARGET_DIR_SCP="$(printf '%s' "$TARGET_DIR" | tr '\\' '/')"
 "${SCP[@]}" "${HOST}:${TARGET_DIR_SCP}/release/bundle/nsis/${INSTALLER_NAME}" "${OUT_DIR}/${INSTALLER_NAME}"
 [ -s "${OUT_DIR}/${INSTALLER_NAME}" ] || { echo "ERROR: installer missing after scp: ${OUT_DIR}/${INSTALLER_NAME}" >&2; exit 1; }
-if [ "${K2_WINDOWS_AUTHENTICODE:-0}" = 1 ]; then
+if [ "$AC_ON" = 1 ]; then
     echo "  Checking the signatures here..."
-    if ! k2_ac_gate "${OUT_DIR}/${INSTALLER_NAME}" "${K2_AC_GATE_ROOTS:-$PROJECT_DIR/scripts/k2sign/ac-roots.pem}"; then
+    k2u_k2sign status "$VERSION" > "$STAGE/status.json" \
+        || { rm -f "${OUT_DIR}/${INSTALLER_NAME}"; echo "ERROR: can't read what this session signed (k2sign status failed, above); the installer won't be uploaded." >&2; exit 1; }
+    if ! k2_ac_gate "${OUT_DIR}/${INSTALLER_NAME}" "${K2_AC_GATE_ROOTS:-$PROJECT_DIR/scripts/k2sign/ac-roots.pem}" "$STAGE/status.json"; then
         rm -f "${OUT_DIR}/${INSTALLER_NAME}"
         echo "ERROR: the Windows installer failed the signature check; it won't be uploaded." >&2
         exit 1
@@ -269,7 +293,7 @@ fi
     cd "$OUT_DIR"
     shasum -a 256 "$INSTALLER_NAME" | tee SHA256SUMS-windows-x86_64.txt
 )
-if [ "${K2_WINDOWS_AUTHENTICODE:-0}" = 1 ]; then
+if [ "$AC_ON" = 1 ]; then
     echo "  Windows NSIS ready (Alpha, Authenticode-signed): ${OUT_DIR}/${INSTALLER_NAME}"
 else
     echo "  Windows NSIS ready (Alpha, unsigned): ${OUT_DIR}/${INSTALLER_NAME}"

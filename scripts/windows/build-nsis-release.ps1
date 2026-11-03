@@ -28,14 +28,51 @@ param(
     # into VITE_K2_SERVED_ZONES for vite:build, deleted at once, never printed.
     [string]$ServedZonesFile = '',
     [switch]$Sign,
-    [string]$SignRoot = 'D:\k2sign'
+    [string]$SignRoot = 'D:\k2sign',
+    # Run first, on its own, before the Mac's signing broker starts: stop an earlier
+    # build, empty the signing folders, and exit.
+    [switch]$Prepare
 )
 $ErrorActionPreference = 'Stop'
 $Triple = 'x86_64-pc-windows-msvc'
 
+$pidFile = Join-Path $Temp 'k2-nsis-build.pid'
+
 function Fail([string]$msg) {
     Write-Output "FATAL: $msg"
+    if (Test-Path -LiteralPath $pidFile) { Remove-Item -LiteralPath $pidFile -Force }
     exit 1
+}
+
+# A dropped ssh doesn't stop a build on Windows. Without this, an earlier run keeps
+# compiling, holds cargo's lock, and can still send sign requests. The pid file holds the
+# pid and the process's start time, and the command line must be this script: a pid
+# Windows has reused for something else is left alone.
+function Stop-EarlierBuild {
+    if (-not (Test-Path -LiteralPath $pidFile)) { return }
+    $saved = (Get-Content -LiteralPath $pidFile -Raw).Trim() -split ' '
+    Remove-Item -LiteralPath $pidFile -Force
+    if ($saved.Count -ne 2 -or $saved[0] -eq "$PID") { return }
+    $proc = Get-CimInstance Win32_Process -Filter "ProcessId = $([int]$saved[0])" -ErrorAction SilentlyContinue
+    if ($proc -and $proc.CreationDate.ToUniversalTime().Ticks -eq [int64]$saved[1] -and $proc.CommandLine -like '*build-nsis-release.ps1*') {
+        Write-Output "stopping an earlier build still running here (pid $($saved[0]))"
+        & taskkill.exe /F /T /PID $saved[0] | Out-Null
+        $global:LASTEXITCODE = 0
+    }
+}
+
+if ($Prepare) {
+    Stop-EarlierBuild
+    foreach ($d in 'outbox', 'inbox') {
+        $p = Join-Path $SignRoot $d
+        if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Recurse -Force }
+        New-Item -ItemType Directory -Force -Path $p | Out-Null
+    }
+    # Only this run's log: it is the record of what Tauri asked to have signed.
+    $signLog = Join-Path $SignRoot 'sign.log'
+    if (Test-Path -LiteralPath $signLog) { Remove-Item -LiteralPath $signLog -Force }
+    Write-Output 'PREPARED'
+    exit 0
 }
 
 function Run([string]$name, [scriptblock]$cmd) {
@@ -64,19 +101,9 @@ $env:Path = "$CargoHome\bin;C:\Program Files\Git\cmd;C:\Program Files\LLVM\bin;C
 Set-Location $Tree
 Write-Output "tree=$Tree target=$Target version=$Version"
 
-# A dropped ssh doesn't stop a build on Windows. Without this, an earlier run keeps
-# compiling, holds cargo's lock, and later empties the signing folders under this one.
-$pidFile = Join-Path $Temp 'k2-nsis-build.pid'
-if (Test-Path -LiteralPath $pidFile) {
-    $old = (Get-Content -LiteralPath $pidFile -Raw).Trim()
-    $proc = Get-Process -Id $old -ErrorAction SilentlyContinue
-    if ($proc -and $proc.ProcessName -eq 'powershell' -and $old -ne "$PID") {
-        Write-Output "stopping an earlier build still running here (pid $old)"
-        & taskkill.exe /F /T /PID $old | Out-Null
-        $LASTEXITCODE = 0
-    }
-}
-[IO.File]::WriteAllText($pidFile, "$PID")
+Stop-EarlierBuild
+$self = Get-CimInstance Win32_Process -Filter "ProcessId = $PID"
+[IO.File]::WriteAllText($pidFile, "$PID $($self.CreationDate.ToUniversalTime().Ticks)")
 
 # The checkout must be the version we were asked for (Tauri names the
 # installer from it).
@@ -137,15 +164,8 @@ if (Test-Path -LiteralPath $mainExe) { Remove-Item -LiteralPath $mainExe -Force 
 
 $config = @{ build = @{ beforeBuildCommand = '' } }
 if ($Sign) {
-    # Fresh folders: a request left from an earlier run must never be answered.
-    foreach ($d in 'outbox', 'inbox') {
-        $p = Join-Path $SignRoot $d
-        if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Recurse -Force }
-        New-Item -ItemType Directory -Force -Path $p | Out-Null
-    }
-    # Only this run's log: it is the record of what Tauri asked to have signed.
-    $signLog = Join-Path $SignRoot 'sign.log'
-    if (Test-Path -LiteralPath $signLog) { Remove-Item -LiteralPath $signLog -Force }
+    # The folders were emptied by -Prepare, before the broker started. Emptying them
+    # here could lose a request.
     # The object form: Tauri passes each argument as it is, and puts the file at %1.
     $config.bundle = @{ windows = @{ signCommand = @{
         cmd = 'powershell'
@@ -165,5 +185,6 @@ if (-not (Test-Path $setup)) {
 }
 $len = (Get-Item $setup).Length
 Write-Output "INSTALLER=$setup ($len bytes)"
+Remove-Item -LiteralPath $pidFile -Force
 Write-Output 'ALL_OK'
 exit 0

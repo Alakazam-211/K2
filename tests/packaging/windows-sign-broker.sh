@@ -19,7 +19,8 @@ BOX="$tmp/box"
 mkdir -p "$BOX/outbox" "$BOX/inbox"
 # The box, as a folder.
 k2wsb_box_list() { [ ! -e "$tmp/box-down" ] || return 1; (cd "$BOX/outbox" && ls -1 | grep '\.req$' || true); }
-k2wsb_box_fetch() { [ ! -e "$tmp/fetch-fails" ] || return 1; cp "$BOX/outbox/$1" "$2"; }
+k2wsb_box_fetch() { [ ! -e "$tmp/fetch-fails" ] || return 1; echo "$1" >> "$tmp/fetched"; cp "$BOX/outbox/$1" "$2"; }
+k2wsb_box_size() { [ ! -e "$tmp/size-fails" ] || return 1; wc -c < "$BOX/outbox/$1" | tr -d ' '; }
 k2wsb_box_put() { [ ! -e "$tmp/put-fails" ] || return 1; cp "$1" "$BOX/inbox/$2"; }
 k2wsb_box_rm() { rm -f "$BOX/outbox/$1"; }
 
@@ -77,7 +78,8 @@ refused() { # <what> <request name> <text>
     one "$2" 'PEBYTES'
     if [ "$RC" != 1 ]; then fail "$1" "rc $RC, wanted 1"; return; fi
     if ! grep -qF -- "$3" "$tmp/fail"; then fail "$1" "no '$3' in fail file: $(cat "$tmp/fail" 2>/dev/null)"; return; fi
-    if [ ! -f "$BOX/inbox/$ID.refused" ] || ! grep -qF -- "$3" "$BOX/inbox/$ID.refused"; then fail "$1" "the box did not get the reason: $(cat "$BOX/inbox/$ID.refused" 2>/dev/null)"; return; fi
+    if [ ! -f "$BOX/inbox/$ID.refused" ]; then fail "$1" "the box wasn't told"; return; fi
+    if [ "$(cat "$BOX/inbox/$ID.refused")" != "refused; the reason is on the release Mac" ]; then fail "$1" "the box got more than the fact: $(cat "$BOX/inbox/$ID.refused")"; return; fi
     if [ -e "$BOX/inbox/$ID.signed" ]; then fail "$1" "a signed file went back"; return; fi
     pass "$1"
     rm -f "$BOX/inbox/$ID.refused" "$BOX/outbox/$2"
@@ -90,12 +92,24 @@ if grep -q $'\033' "$tmp/fail"; then fail "colour codes in the reason"; else pas
 touch "$tmp/fetch-fails"
 refused "a fetch that fails" "${ID}__k2.exe.req" "could not fetch k2.exe from the box"
 rm -f "$tmp/fetch-fails"
+touch "$tmp/size-fails"
+refused "a size the box won't give" "${ID}__k2.exe.req" "could not read the size of k2.exe on the box"
+rm -f "$tmp/size-fails"
 head -c 1048577 /dev/zero > "$tmp/big"
+cp "$tmp/big" "$BOX/outbox/${ID}__k2.exe.req"
+rm -f "$tmp/fail" "$tmp/fetched"; RC=0
+k2wsb_one 0.46.7 "$tmp/fail" "$WORK" "${ID}__k2.exe.req" 2>/dev/null || RC=$?
+[ "$RC" = 1 ] && grep -qF 'refusing k2.exe: 1048577 bytes is over the 1 MB limit' "$tmp/fail" && pass "a file over the size limit" || fail "size limit" "rc $RC: $(cat "$tmp/fail")"
+[ ! -e "$tmp/fetched" ] && pass "and it was never fetched" || fail "fetched a file over the limit" "$(cat "$tmp/fetched")"
+rm -f "$BOX/inbox/$ID.refused" "$BOX/outbox/${ID}__k2.exe.req"
+# A box that lies about the size is caught by what arrives.
+k2wsb_box_size() { echo 5; }
 cp "$tmp/big" "$BOX/outbox/${ID}__k2.exe.req"
 rm -f "$tmp/fail"; RC=0
 k2wsb_one 0.46.7 "$tmp/fail" "$WORK" "${ID}__k2.exe.req" 2>/dev/null || RC=$?
-[ "$RC" = 1 ] && grep -qF 'refusing k2.exe: 1048577 bytes is over the 1 MB limit' "$tmp/fail" && pass "a file over the size limit" || fail "size limit" "rc $RC: $(cat "$tmp/fail")"
-rm -f "$BOX/inbox/$ID.refused"
+[ "$RC" = 1 ] && grep -qF 'refusing k2.exe: 1048577 bytes is over the 1 MB limit' "$tmp/fail" && pass "a box that lies about the size" || fail "lying size" "rc $RC: $(cat "$tmp/fail")"
+k2wsb_box_size() { [ ! -e "$tmp/size-fails" ] || return 1; wc -c < "$BOX/outbox/$1" | tr -d ' '; }
+rm -f "$BOX/inbox/$ID.refused" "$BOX/outbox/${ID}__k2.exe.req"
 
 echo "== names from the box are never trusted =="
 for bad in '../../evil.exe.req' 'nounderscores.req' "${ID}__a b.exe.req" "${ID}__\$(touch pwned).exe.req" "${ID}__..%2f.exe.req"; do
@@ -136,13 +150,21 @@ NB="$ROOT/scripts/windows-nsis-build.sh"
 PS="$ROOT/scripts/windows/build-nsis-release.ps1"
 RS="$ROOT/scripts/release.sh"
 has() { if grep -qF -- "$3" "$2"; then pass "$1"; else fail "$1" "no: $3"; fi; }
-has "the build passes -Sign only with K2_WINDOWS_AUTHENTICODE=1" "$NB" 'if [ "${K2_WINDOWS_AUTHENTICODE:-0}" = 1 ]; then'
+# What the build script does with each answer is tests/packaging/windows-nsis-build-flow.sh.
 has "dev and test builds get no sign command: only -Sign adds it" "$PS" 'if ($Sign) {'
 if grep -q 'signCommand' "$ROOT/src-tauri/tauri.conf.json" "$ROOT/src-tauri/tauri.windows.conf.json"; then fail "a sign command is in the checked-in Tauri config"; else pass "no sign command in the checked-in Tauri config"; fi
-has "the broker is stopped and its refusal fails the build" "$NB" 'ERROR: the signing broker refused the build:'
-has "the gate runs and a failure removes the installer" "$NB" 'the Windows installer failed the signature check'
-has "the box smoke runs and a failure removes the installer" "$NB" 'the install check on ${HOST} failed'
-has "release.sh takes signing from the signer's policy" "$RS" 'k2u_k2sign status "$VERSION" | k2sa_status_field ac_enabled'
+has "release.sh takes signing from the signer's policy" "$RS" 'K2_AC_STATUS="$(k2u_k2sign status "$VERSION")" || {'
+has "release.sh minisigns before it uploads" "$RS" 'windows-patch-latest-json.sh" "$VERSION" "$WIN_SETUP" --sign-only'
+has "release.sh's re-run line signs and never clobbers" "$RS" 'bash scripts/windows-nsis-build.sh ${VERSION} && bash scripts/windows-sign-after-release.sh ${VERSION}"'
+if grep -q 'dist-windows/\* --clobber' "$RS"; then fail "a re-run line still clobbers the asset"; else pass "no re-run line clobbers the asset"; fi
+python3 -I - "$RS" <<'PY' && pass "in release.sh's Step 9.5, the update signatures come before the upload" || fail "sign before upload"
+import sys
+s = open(sys.argv[1]).read()
+a = s.index('--sign-only; then')
+b = s.index('gh release upload "$TAG" "${WIN_SETUP}#Windows installer')
+c = s.index('"$WIN_SETUP" --from-signed; then')
+assert a < b < c, (a, b, c)
+PY
 has "release.sh proves the Azure path before any build" "$RS" 'k2u_k2sign ac-selfcheck'
 has "the signed release note names the publisher from the policy" "$RS" 'WIN_SIGN_NOTE="Signed by $(k2_ac_publisher).'
 has "the unsigned note is still there for the Alpha path" "$RS" 'It is not code-signed yet, so Windows SmartScreen will ask before it runs.'

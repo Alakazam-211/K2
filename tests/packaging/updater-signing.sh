@@ -769,6 +769,33 @@ else
     fail "windows patch" "$(tail -10 "$tmp/w.out")"
 fi
 
+echo "== windows-patch-latest-json.sh: sign first, publish later =="
+rm -f "$STUB_REL/v$V/latest.json"
+if bash "$wroot/scripts/windows-patch-latest-json.sh" "$V" "$tmp/K2_${V}_x64-setup.exe" --sign-only >"$tmp/w.out" 2>&1; then
+    pass "--sign-only signs"
+else
+    fail "--sign-only" "$(tail -5 "$tmp/w.out")"
+fi
+[ ! -e "$STUB_REL/v$V/latest.json" ] && pass "--sign-only publishes nothing" || fail "--sign-only published latest.json"
+if bash "$wroot/scripts/windows-patch-latest-json.sh" "$V" "$tmp/K2_${V}_x64-setup.exe" --from-signed >"$tmp/w.out" 2>&1; then
+    python3 -I - "$STUB_REL/v$V/latest.json" "$U2_ID" > "$tmp/w.sig2" <<'PY'
+import base64, json, sys
+print(base64.b64decode(json.load(open(sys.argv[1]))["platforms"]["windows-x86_64"]["k2_signatures"][sys.argv[2]]).decode(), end="")
+PY
+    lib k2u_verify_u2 "$tmp/setup.exe" "$tmp/w.sig2" "K2_${V}_x64-setup.exe" "$V" 2>/dev/null \
+        && pass "--from-signed publishes the signatures --sign-only made, and they verify" || fail "--from-signed signature" "$(cat "$tmp/w.sig2")"
+else
+    fail "--from-signed" "$(tail -5 "$tmp/w.out")"
+fi
+printf 'other setup bytes' > "$tmp/other-setup.exe"
+if bash "$wroot/scripts/windows-patch-latest-json.sh" "$V" "$tmp/other-setup.exe" --from-signed >"$tmp/w.out" 2>&1; then
+    fail "--from-signed with other bytes" "went on"
+else
+    grep -q "has no signatures for these setup bytes" "$tmp/w.out" && pass "--from-signed refuses bytes it has no signatures for" || fail "--from-signed other bytes" "$(tail -3 "$tmp/w.out")"
+fi
+rc=0; bash "$wroot/scripts/windows-patch-latest-json.sh" "$V" "$tmp/K2_${V}_x64-setup.exe" --nonsense >"$tmp/w.out" 2>&1 || rc=$?
+[ "$rc" = 2 ] && pass "an unknown mode: exit 2" || fail "unknown mode" "exit $rc"
+
 # The fallback to releases/latest and the version overwrite are gone.
 printf '{"version":"0.46.98","platforms":{"darwin-aarch64":{"signature":"x","url":"u"}}}' > "$tmp/latest-old.json"
 if STUB_CURL_FILE="$tmp/latest-old.json" bash "$wroot/scripts/windows-patch-latest-json.sh" "$V" "$tmp/K2_${V}_x64-setup.exe" >"$tmp/w.out" 2>&1; then
@@ -1098,7 +1125,7 @@ for want in \
     '[ -s "$SIG_FILE" ] || { echo "FATAL: $SIG_FILE missing or empty' \
     'k2u_verify_u1 "target/release/bundle/macos/${K2RN_APP_TARBALL}" "$d/app.sig" "$K2RN_APP_TARBALL" \' \
     'k2u_verify_u1 "$DIST_DIR/$MAC_ASSET" "$d/mac.sig" "$MAC_ASSET" \' \
-    'for _k2_seam in K2_UPDATER_SRC_ROOT K2_SIGN_SOURCE_DIR K2SIGN_TEST_ROOT K2_SIGN_APPROVE_CMD K2SA_HELPER K2SA_OPEN K2SA_NOTIFY K2SA_PHONE_CMD K2_SIGNER_CMD K2_SIGNER_TEST_ROOT K2_WIN_SIGN_CMD K2_AC_GATE_ROOTS; do'; do
+    'for _k2_seam in K2_UPDATER_SRC_ROOT K2_SIGN_SOURCE_DIR K2SIGN_TEST_ROOT K2_SIGN_APPROVE_CMD K2SA_HELPER K2SA_OPEN K2SA_NOTIFY K2SA_PHONE_CMD K2_SIGNER_CMD K2_SIGNER_TEST_ROOT K2_WIN_SIGN_CMD K2_AC_GATE_ROOTS K2_WIN_SMOKE_ARGS K2_AC_POLICY_FILE K2_AC_7ZZ; do'; do
     grep -qF -- "$want" "$R" && pass "release.sh (dual-sign): $want" || fail "release.sh dual-sign" "missing: $want"
 done
 grep -qF 'k2u_sign u2 "$ASSETS/$A" "$A" "$VERSION" "$ASSETS/$A.sig2" raw' "$ROOT/scripts/sign-daemon.sh" \
@@ -1124,7 +1151,7 @@ if env -u K2_UPDATER_SRC_ROOT K2_SIGN_SOURCE_DIR=/tmp/y bash -c "$seam_snip" >"$
 else
     pass "release.sh refuses K2_SIGN_SOURCE_DIR (a test seam)"
 fi
-for _seam in K2SIGN_TEST_ROOT K2_SIGN_APPROVE_CMD K2SA_HELPER K2SA_OPEN K2SA_NOTIFY K2SA_PHONE_CMD K2_SIGNER_CMD K2_SIGNER_TEST_ROOT K2_WIN_SIGN_CMD K2_AC_GATE_ROOTS; do
+for _seam in K2SIGN_TEST_ROOT K2_SIGN_APPROVE_CMD K2SA_HELPER K2SA_OPEN K2SA_NOTIFY K2SA_PHONE_CMD K2_SIGNER_CMD K2_SIGNER_TEST_ROOT K2_WIN_SIGN_CMD K2_AC_GATE_ROOTS K2_WIN_SMOKE_ARGS K2_AC_POLICY_FILE K2_AC_7ZZ; do
     if env -u K2_UPDATER_SRC_ROOT -u K2_SIGN_SOURCE_DIR "$_seam=/tmp/z" bash -c "$seam_snip" >"$tmp/seam.out" 2>&1; then
         fail "seam guard $_seam" "passed with $_seam set"
     else

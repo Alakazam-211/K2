@@ -110,10 +110,18 @@ names_sorted="$(printf '%s\n' "${WIN_NAMES[@]}" | LC_ALL=C sort | tr '\n' ' ' | 
 st="$(k2u_k2sign status "$VERSION")" || die "k2sign status failed (above)"
 [ "$(printf '%s' "$st" | k2sa_status_field approval)" = on ] || die "the signer's approval policy is off; use release.sh's rules, not this script"
 # With Authenticode on, the setup's update signatures must cover what the signer itself
-# Authenticode-signed, inside a session open during the build. This script comes after
-# the build, so it can't do that; the signer would refuse. Say so up front.
-[ "$(printf '%s' "$st" | k2sa_status_field ac_enabled)" != true ] \
-    || die "Windows code signing is on (ac.enabled), so a setup can't be added after the release this way: it has to be built inside a signing session. Use release.sh with K2_SKIP_WINDOWS_NSIS=0."
+# Authenticode-signed. A re-run of windows-nsis-build.sh inside this version's signing
+# session does that; anything else the signer would refuse, so say so up front.
+AC_ON=""
+if [ "$(printf '%s' "$st" | k2sa_status_field ac_enabled)" = true ]; then
+    AC_ON=1
+    printf '%s' "$st" | python3 -I -c '
+import json, sys
+d = json.load(sys.stdin)
+outs = [o for e in ((d.get("session") or {}).get("ac_signed") or {}).get("installer", []) for o in e["out"]]
+sys.exit(0 if sys.argv[1] in outs else 1)' "$HAVE" \
+        || die "Windows code signing is on, and this signing session never signed these setup bytes. Build it inside the session: scripts/windows-nsis-build.sh ${VERSION}"
+fi
 sbase="$(printf '%s' "$st" | k2sa_status_field session.base_commit)"
 [ -n "$sbase" ] || die "${VERSION} has no signing session; it wasn't released through k2sign"
 [ "$sbase" = "$BASE" ] || die "${VERSION}'s session is for base ${sbase:0:12}, ${TAG}^ is ${BASE:0:12}"
@@ -148,22 +156,32 @@ printf '\nThis uploads %s to the LIVE release %s and adds windows-x86_64 to its 
 read -r answer
 [ "$answer" = "$VERSION" ] || die "not confirmed; nothing uploaded (the approval stays valid for the session's hours)"
 
-# Setup first, so latest.json never points at a missing file.
+# The update signatures first: if the signer refuses these bytes, nothing is on the
+# release to clean up.
+bash "$PROJECT_DIR/scripts/windows-patch-latest-json.sh" "$VERSION" "$SETUP" --sign-only
+
+# Then the setup, so latest.json never points at a missing file.
 if [ "$UPLOADED" = 0 ]; then
     gh release upload "$TAG" "${SETUP}#Windows installer (Alpha, x64)" "$SUMS" --repo "$RELEASE_REPO"
     say "uploaded $WIN_ASSET and $(basename "$SUMS")"
 fi
 
-# Signs U1 (setup.exe, b64) and U2 (the URL name, k2_signatures) through
-# k2sign, verifies both, and re-uploads latest.json with windows-x86_64.
-bash "$PROJECT_DIR/scripts/windows-patch-latest-json.sh" "$VERSION" "$SETUP"
+# Re-uploads latest.json with windows-x86_64 and the signatures made above.
+bash "$PROJECT_DIR/scripts/windows-patch-latest-json.sh" "$VERSION" "$SETUP" --from-signed
 
 # The notes line release.sh adds when Windows ships with a release.
 notes="$(mktemp "${TMPDIR:-/tmp}/k2-win-notes.XXXXXX")"
 if gh release view "$TAG" --repo "$RELEASE_REPO" --json body --jq .body > "$notes"; then
     if ! grep -q "Windows (Alpha)" "$notes"; then
         {
-            printf '\n\n### Windows (Alpha)\n\n`K2_%s_x64-setup.exe` is an Alpha build for Windows 10/11 (x64). It is not code-signed yet, so Windows SmartScreen will ask before it runs.\n' "$VERSION"
+            if [ -n "$AC_ON" ]; then
+                # shellcheck source=lib/windows-authenticode-gate.sh
+                source "$PROJECT_DIR/scripts/lib/windows-authenticode-gate.sh"
+                SIGN_NOTE="Signed by $(k2_ac_publisher). New versions can still show a SmartScreen prompt for a few weeks while reputation builds."
+            else
+                SIGN_NOTE="It is not code-signed yet, so Windows SmartScreen will ask before it runs."
+            fi
+            printf '\n\n### Windows (Alpha)\n\n`K2_%s_x64-setup.exe` is an Alpha build for Windows 10/11 (x64). %s\n' "$VERSION" "$SIGN_NOTE"
             if [ "${#KNOWN_ISSUES[@]}" -gt 0 ]; then
                 printf '\n**Known issues**\n\n'
                 printf -- '- %s\n' "${KNOWN_ISSUES[@]}"

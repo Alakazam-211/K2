@@ -163,17 +163,17 @@ app_check() {
     fi
 }
 # The installed signer must be this checkout's (install.sh from this commit):
-# k2sign.py, check-daemon-asset.py, the policy and both wrappers (with the
-# python path install.sh wrote into them). pubkeys is not compared: it names
+# k2sign.py, check-daemon-asset.py, authenticode.py, the policy, ac-roots.pem and both
+# wrappers (with the python path install.sh wrote into them). pubkeys is not compared: it names
 # its commit and changes when the public keys land (sitting 3 re-installs).
 signer_current() { # [ETC_ROOT] (tests only)
     local r="${1:-}" lib etc py bad="" f want got
     lib="$r/usr/local/libexec/k2sign" etc="$r/usr/local/etc/k2sign"
     [ -f "$lib/k2sign" ] || { echo "no signer installed at $lib"; return 1; }
     py="$(sed -n "s/^K2SIGN_PYTHON='\(.*\)'$/\1/p" "$lib/k2sign")"
-    for f in k2sign.py:"$HERE/k2sign.py" check-daemon-asset.py:"$TREE/scripts/lib/check-daemon-asset.py" policy:"$HERE/policy"; do
+    for f in k2sign.py:"$HERE/k2sign.py" check-daemon-asset.py:"$TREE/scripts/lib/check-daemon-asset.py" authenticode.py:"$HERE/authenticode.py" policy:"$HERE/policy" ac-roots.pem:"$HERE/ac-roots.pem"; do
         want="$(/usr/bin/shasum -a 256 "${f#*:}" | awk '{print $1}')"
-        case "${f%%:*}" in policy) got="$etc/policy" ;; *) got="$lib/${f%%:*}" ;; esac
+        case "${f%%:*}" in policy|ac-roots.pem) got="$etc/${f%%:*}" ;; *) got="$lib/${f%%:*}" ;; esac
         [ "$(/usr/bin/shasum -a 256 "$got" 2>/dev/null | awk '{print $1}')" = "$want" ] || bad="$bad ${f%%:*}"
     done
     for w in k2sign k2sign-admin; do

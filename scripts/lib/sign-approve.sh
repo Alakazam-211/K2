@@ -311,7 +311,7 @@ k2sa_open_session() {
     # the publisher's name; without it the line is what it always was.
     local ac_subject ac_text=""
     ac_subject="$(k2sa_challenge_ac_subject "$cf")"
-    [ -z "$ac_subject" ] || ac_text=", and about 10 Windows code signatures as ${ac_subject} (k2.exe, the uninstaller and the installer have no independent check)"
+    [ -z "$ac_subject" ] || ac_text=", and up to 10 Windows programs signed as ${ac_subject}, each at most twice (k2.exe, k2-daemon.exe, the uninstaller and the installer have no independent check)"
     printf '\n\033[1;33m══ Approval needed on %s (Touch ID or your login password): %s, %s update files%s%s ══\033[0m\n' \
         "$(scutil --get LocalHostName 2>/dev/null || hostname -s)" "$what" "${#assets[@]}" "$([ "$windows" = 1 ] && echo ', INCLUDING the Windows setup (no independent check)')" "$ac_text" >&2
     k2sa_notify "Touch ID or password: ${replace:+RE-}${reapprove:+RE-}approve K2 $version signing"

@@ -21,7 +21,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs
 
 D, TENANT, CLIENT = sys.argv[1:4]
@@ -196,6 +196,9 @@ class H(BaseHTTPRequestHandler):
         with open(os.path.join(D, "requests.log"), "a") as f:
             f.write("%s %d\n" % (self.path, len(body)))
         if self.path == "/tsa":
+            # <dir>/tsa-hang: a timestamp server that never answers.
+            while os.path.exists(os.path.join(D, "tsa-hang")):
+                time.sleep(0.2)
             try:
                 reply = timestamp_reply(body)
             except Exception as e:
@@ -215,7 +218,7 @@ class H(BaseHTTPRequestHandler):
         self.answer(200, "application/json", json.dumps({"access_token": TOKEN, "token_type": "Bearer", "expires_in": 3600}).encode())
 
 
-s = HTTPServer(("127.0.0.1", 0), H)
+s = ThreadingHTTPServer(("127.0.0.1", 0), H)
 open(os.path.join(D, "port.tmp"), "w").write(str(s.server_port))
 os.rename(os.path.join(D, "port.tmp"), os.path.join(D, "port"))
 s.serve_forever()

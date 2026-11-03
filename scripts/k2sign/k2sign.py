@@ -71,6 +71,7 @@ import pwd
 import re
 import secrets
 import shutil
+import signal
 import stat
 import struct
 import subprocess
@@ -187,7 +188,10 @@ SUCCESSOR_SEMVER_RE = re.compile(
 MAC_APP_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$")
 BUNDLE_ID_RE = re.compile(r"^[a-z][a-z0-9-]*(\.[a-z0-9][a-z0-9-]*)+$")
 K5_CLI_EXE = "k5-cli"
-MARKER_RE = re.compile(rb"K2_DAEMON_BUILD v=([0-9.]+) os=([a-z]+) arch=([a-z0-9_]+);")
+MARKER_RE = re.compile(rb"K2_DAEMON_BUILD v=([0-9.]{1,32}) os=([a-z]{1,16}) arch=([a-z0-9_]{1,16});")
+# No tool may hold the signer's one lock forever: every other signature, in a live
+# release, waits behind it.
+TOOL_TIMEOUT = 600
 TOKEN_RE = re.compile(r"^(github_pat_[A-Za-z0-9_]{20,255}|gh[pousr]_[A-Za-z0-9]{20,255})$")
 # owner/name, as GitHub API paths and attestation identities carry it.
 REPO_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}$")
@@ -523,12 +527,15 @@ def mode_of(path):
     return stat.S_IMODE(os.lstat(path).st_mode)
 
 
-def run(argv, stdin=None, input_bytes=None):
+def run(argv, stdin=None, input_bytes=None, timeout=TOOL_TIMEOUT):
     """Run a root-owned tool by absolute path in a fixed environment."""
     if not os.path.isabs(argv[0]):
         raise Refused("internal: refusing to run a tool by a relative name: %s" % argv[0])
-    p = subprocess.run(argv, stdin=stdin, input=input_bytes, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                       env={"PATH": SYS_PATH, "LANG": "C"}, cwd="/")
+    try:
+        p = subprocess.run(argv, stdin=stdin, input=input_bytes, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                           env={"PATH": SYS_PATH, "LANG": "C"}, cwd="/", timeout=timeout)
+    except subprocess.TimeoutExpired:
+        raise Refused("%s took longer than %d s" % (os.path.basename(argv[0]), timeout))
     return p.returncode, p.stdout, p.stderr
 
 
@@ -1009,11 +1016,14 @@ def sign_and_check(ctx, slot, path, asset, version):
 
 # ── evidence (S3 is not built yet) ─────────────────────────────────────────
 
-def run_env(argv, env, stdin=None):
+def run_env(argv, env, stdin=None, timeout=TOOL_TIMEOUT):
     """run() with a given (fixed) environment."""
     if not os.path.isabs(argv[0]):
         raise Refused("internal: refusing to run a tool by a relative name: %s" % argv[0])
-    p = subprocess.run(argv, stdin=stdin, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, cwd="/")
+    try:
+        p = subprocess.run(argv, stdin=stdin, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, cwd="/", timeout=timeout)
+    except subprocess.TimeoutExpired:
+        raise Refused("%s took longer than %d s" % (os.path.basename(argv[0]), timeout))
     return p.returncode, p.stdout, p.stderr
 
 
@@ -4193,6 +4203,9 @@ def verb_status(ctx, args):
             "approved": iso(sess["approved"]), "expires": iso(sess["expires"]),
             "valid": ctx.now() <= sess["expires"], "by": sess["by"], "count": sess["count"],
             "max_signatures": sess["max_signatures"], "reapproval": sess["reapproval"],
+            # What this session Authenticode-signed: the release gate checks that every
+            # output is in the installer it ships.
+            "ac_signed": sess.get("ac_signed", {}),
         }
     apath = os.path.join(ctx.state, "assets", version + ".tsv")
     out["signed"] = open(apath).read().split("\n")[:-1] if os.path.exists(apath) else []
@@ -4308,6 +4321,13 @@ AC_ROLES = ("frpc", "daemon", "nsis-plugin", "gui", "uninstaller", "installer")
 # frpc, daemon, the five NSIS plugins, k2.exe, the uninstaller, the installer.
 AC_FILES = 10
 AC_SCOPE = "https://codesigning.azure.net/.default"
+# jsign's whole run, retries to Azure and the timestamp server included.
+JSIGN_TIMEOUT = 300
+# The output check hashes up to 200 MB and runs openssl a few times.
+FACTS_TIMEOUT = 120
+OPENSSL_SIGN_TIMEOUT = 30
+# One `ac` call, start to finish, whatever it's stuck in: the lock is released after this.
+AC_DEADLINE = 600
 ASSERTION_TYPE = "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"
 SHA_RE = r"^[0-9a-f]{64}$"
 
@@ -4411,7 +4431,9 @@ def client_assertion(ctx, pol, url, key, crt):
         p = subprocess.run([OPENSSL, "dgst", "-sha256", "-binary", "-sign", "/dev/fd/%d" % fd,
                             "-sigopt", "rsa_padding_mode:pss", "-sigopt", "rsa_pss_saltlen:-1"],
                            input=signing.encode(), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                           env={"PATH": SYS_PATH, "LANG": "C"}, cwd="/", pass_fds=(fd,))
+                           env={"PATH": SYS_PATH, "LANG": "C"}, cwd="/", pass_fds=(fd,), timeout=OPENSSL_SIGN_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        raise Refused("openssl could not sign the Azure client assertion in %d s" % OPENSSL_SIGN_TIMEOUT)
     finally:
         os.close(fd)
     if p.returncode != 0 or not p.stdout:
@@ -4474,17 +4496,28 @@ def ac_jsign(ctx, pol, java, jar, token_file, target, d):
     argv += ["--storepass", "file:" + token_file, "--alg", "SHA-256", "--name", "K2", "--url", "https://k2.dev"]
     if tsa != "none":
         argv += ["--tsaurl", tsa, "--tsmode", "RFC3161", "--tsretries", "3", "--tsretrywait", "5"]
-    rc, out, err = run_env(argv + [target], {"PATH": SYS_PATH, "LANG": "C", "HOME": ctx.var})
+    rc, out, err = run_env(argv + [target], {"PATH": SYS_PATH, "LANG": "C", "HOME": ctx.var}, timeout=JSIGN_TIMEOUT)
     if rc != 0:
         text = (err + out).decode(errors="replace").strip().splitlines()
         raise Refused("jsign could not sign (%s)" % (text[-1][:300] if text else "exit %d" % rc))
 
 
-def ac_facts(ctx, path, d, roots=True):
-    argv = [sys.executable, "-I", os.path.join(ctx.libexec, "authenticode.py"), "facts", path, "--openssl", OPENSSL, "--tmp", d]
-    if roots:
-        argv += ["--roots", os.path.join(ctx.etc, "ac-roots.pem")]
-    rc, out, err = run(argv)
+def ac_header(ctx, path):
+    """Machine type and whether it's signed, from the PE headers only. An input file is
+    the box's to choose, so it never reaches the DER parser or openssl."""
+    rc, out, err = run([sys.executable, "-I", os.path.join(ctx.libexec, "authenticode.py"), "header", path], timeout=FACTS_TIMEOUT)
+    if rc == 3:
+        raise Refused("%s" % first_line(err))
+    if rc != 0:
+        raise Refused("could not read the PE headers (%s)" % first_line(err or out))
+    return json.loads(out)
+
+
+def ac_facts(ctx, path, d):
+    """The signature on a file jsign just wrote: its certificate table is jsign's."""
+    argv = [sys.executable, "-I", os.path.join(ctx.libexec, "authenticode.py"), "facts", path, "--openssl", OPENSSL,
+            "--tmp", d, "--roots", os.path.join(ctx.etc, "ac-roots.pem")]
+    rc, out, err = run(argv, timeout=FACTS_TIMEOUT)
     if rc == 3:
         raise Refused("%s" % first_line(err))
     if rc != 0:
@@ -4508,7 +4541,8 @@ def ac_check_output(ctx, pol, inp, signed, d):
         raise Refused("the signing certificate does not allow code signing")
     if not f["timestamp"]:
         raise Refused("no timestamp countersignature")
-    rc, out, err = run([sys.executable, "-I", os.path.join(ctx.libexec, "authenticode.py"), "same-but-signature", inp, signed])
+    rc, out, err = run([sys.executable, "-I", os.path.join(ctx.libexec, "authenticode.py"), "same-but-signature", inp, signed],
+                       timeout=FACTS_TIMEOUT)
     if rc != 0:
         raise Refused("the signed file is not the input plus a signature: %s" % first_line(err))
     return f
@@ -4520,22 +4554,25 @@ def product_version(path):
     key = "ProductVersion".encode("utf-16-le") + b"\0\0"
     out = []
     i = b.find(key)
-    while i >= 0:
+    # A version is short: don't walk far after each hit, or a file full of the key
+    # could keep this busy for hours.
+    while i >= 0 and len(out) < 64:
         j = i + len(key)
-        while j < len(b) - 1 and b[j:j + 2] == b"\0\0":
+        limit = min(len(b) - 1, j + 16)
+        while j < limit and b[j:j + 2] == b"\0\0":
             j += 2
         k = j
-        while k < len(b) - 1 and b[k:k + 2] != b"\0\0":
+        limit = min(len(b) - 1, j + 64)
+        while k < limit and b[k:k + 2] != b"\0\0":
             k += 2
         out.append(b[j:k].decode("utf-16-le", "replace"))
         i = b.find(key, i + 1)
     return out
 
 
-def ac_evidence(ctx, pol, role, name, version, path, machine):
-    """What the signer knows about these bytes by itself. frpc and the NSIS plugins are
-    pinned (strong); k2.exe, the uninstaller and the installer get header checks only
-    (weak), which is why each role's count is capped."""
+def ac_check_pin(pol, role, name, path):
+    """frpc and the NSIS plugins are exact known bytes (strong evidence). Checked before
+    anything else reads the file: bytes that match have nothing hostile in them."""
     if role == "frpc":
         ver, sha = ac_pinned_frpc(pol)
         got = sha256_file(path)
@@ -4545,7 +4582,16 @@ def ac_evidence(ctx, pol, role, name, version, path, machine):
         pins = ac_pinned_plugins(pol)
         if name not in pins or sha256_file(path) != pins[name]:
             raise Refused("%s does not match a pinned NSIS plugin" % name)
-    elif role == "daemon":
+
+
+def ac_evidence(ctx, pol, role, name, version, path, machine):
+    """What the signer can say about the unpinned files by itself. All of it is weak: a
+    compromised build box can write a marker, a version resource or an NSIS header into
+    any program. That leaves 4 roles at 2 sets of bytes each: up to 8 arbitrary programs
+    per release can be signed in the publisher's name, during an approved session. The
+    cap bounds that, the audit log records it, and the release gate's check that every
+    signature ended up in the shipped installer is what raises the alarm."""
+    if role == "daemon":
         if machine != "x64":
             raise Refused("k2-daemon.exe is a %s PE, not x64" % machine)
         markers = MARKER_RE.findall(open(path, "rb").read())
@@ -4573,6 +4619,28 @@ def ac_key(role, name):
     return "nsis-plugin:%s" % name if role == "nsis-plugin" else role
 
 
+class Deadline:
+    """One `ac` call can't outlast this, whatever it's stuck in: the exception unwinds
+    through the lock and kills any tool still running."""
+
+    def __init__(self, ctx, what):
+        self.seconds = AC_DEADLINE
+        if ctx.test and os.environ.get("K2SIGN_TEST_AC_DEADLINE"):
+            self.seconds = int(os.environ["K2SIGN_TEST_AC_DEADLINE"])
+        self.what = what
+
+    def _fire(self, *a):
+        raise Refused("%s took longer than %d s; nothing was returned" % (self.what, self.seconds))
+
+    def __enter__(self):
+        signal.signal(signal.SIGALRM, self._fire)
+        signal.alarm(self.seconds)
+        return self
+
+    def __exit__(self, *a):
+        signal.alarm(0)
+
+
 def verb_ac(ctx, args):
     """The file on stdin comes back on stdout, signed. Nothing is written to stdout
     until every check has passed."""
@@ -4595,7 +4663,7 @@ def verb_ac(ctx, args):
         raise Refused("Authenticode is off in the signer's policy (ac.enabled)")
     check_var(ctx)
     java, jar = check_ac_tools(ctx)
-    with Locked(ctx), Scratch(ctx) as d:
+    with Deadline(ctx, "signing %s" % name), Locked(ctx), Scratch(ctx) as d:
         state_dirs(ctx)
         sess = load_session(ctx, version)
         if sess is None:
@@ -4621,10 +4689,11 @@ def verb_ac(ctx, args):
                            "REFUSED-SWAP: %s already signed %d times for %s" % (akey, limit, version))
                           + " (that many different builds of it: send one of those again, or make a new version)")
         try:
-            f = ac_facts(ctx, inp, d, roots=False)
-            if f["signed"]:
+            ac_check_pin(pol, role, name, inp)
+            head = ac_header(ctx, inp)
+            if head["signed"]:
                 raise Refused("%s already has an Authenticode signature; this signer signs only unsigned files" % name)
-            ac_evidence(ctx, pol, role, name, version, inp, f["machine"])
+            ac_evidence(ctx, pol, role, name, version, inp, head["machine"])
         except Refused as e:
             audit(ctx, version, "REFUSED-EVIDENCE", "ac", akey, sha, detail=str(e))
             raise
@@ -4701,17 +4770,24 @@ def ac_selfcheck(ctx, pol):
     if not ac_on(pol):
         raise Refused("Authenticode is off in the signer's policy (ac.enabled)")
     java, jar = check_ac_tools(ctx)
-    with Scratch(ctx) as d:
-        inp = os.path.join(d, "stub.exe")
-        write_file(ctx, inp, stub_pe())
-        out = os.path.join(d, "signed.exe")
-        shutil.copyfile(inp, out)
-        token = ac_token(ctx, pol, d)
-        try:
-            ac_jsign(ctx, pol, java, jar, token, out, d)
-        finally:
-            os.unlink(token)
-        f = ac_check_output(ctx, pol, inp, out, d)
+    try:
+        with Deadline(ctx, "ac-selfcheck"), Scratch(ctx) as d:
+            inp = os.path.join(d, "stub.exe")
+            write_file(ctx, inp, stub_pe())
+            out = os.path.join(d, "signed.exe")
+            shutil.copyfile(inp, out)
+            token = ac_token(ctx, pol, d)
+            try:
+                ac_jsign(ctx, pol, java, jar, token, out, d)
+            finally:
+                os.unlink(token)
+            f = ac_check_output(ctx, pol, inp, out, d)
+            sha = sha256_file(out)
+    except Refused as e:
+        audit(ctx, "selfcheck", "REFUSED-OUTPUT", "ac", "stub", detail=str(e))
+        raise
+    # It spends a real signature in the publisher's name, so it's on the record too.
+    audit(ctx, "selfcheck", "SIGNED", "ac", "stub", sha, tc=f["subject_o"], detail="ac-selfcheck; output discarded")
     return {"ok": True, "subject_o": f["subject_o"], "issuer_cn": f["issuer_cn"], "tsa_cn": f["timestamp"]["tsa_cn"]}
 
 

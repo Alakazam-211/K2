@@ -1,11 +1,13 @@
 """mkpe.py: write a small, valid, unsigned PE for the Authenticode tests.
 
   mkpe.py <out> x64|x86 [--marker TEXT]... [--version X] [--pv-noise] [--nsis] [--salt TEXT] [--unaligned]
+          [--cert-file F]
 
 --marker puts raw text in the file (K2_DAEMON_BUILD markers), --version a
 ProductVersion resource string, --nsis the NSIS first header on a 512-byte
 boundary (what pe_evidence looks for). --salt changes the bytes, --unaligned ends
-the file on an odd length (signers pad before the certificate table).
+the file on an odd length (signers pad before the certificate table). --cert-file adds
+a certificate table holding that file's bytes, for hand-made hostile signatures.
 """
 import struct
 import sys
@@ -14,6 +16,7 @@ args = sys.argv[1:]
 out, machine = args[0], args[1]
 markers, version, nsis, salt, unaligned = [], None, False, "", False
 markers_raw = b""
+cert_file = None
 i = 2
 while i < len(args):
     a = args[i]
@@ -27,6 +30,8 @@ while i < len(args):
         # What a real k2.exe has elsewhere: the key, then bytes that aren't a version.
         markers_raw = "ProductVersion".encode("utf-16-le") + b"\0\0" + "㥌ຢ雦".encode("utf-16-le") + b"\0\0"
         i += 1
+    elif a == "--cert-file":
+        cert_file = args[i + 1]; i += 2
     elif a == "--nsis":
         nsis = True; i += 1
     elif a == "--unaligned":
@@ -74,4 +79,13 @@ if nsis:
     data += b"\0\0\0\0" + b"\xef\xbe\xad\xdeNullsoftInst" + b"\0" * (0x200 - 20)
 if unaligned:
     data += b"\x01\x02\x03"
+if cert_file:
+    blob = open(cert_file, "rb").read()
+    length = 8 + len(blob)
+    table = struct.pack("<IHH", length, 0x200, 2) + blob
+    table += b"\0" * (-len(table) % 8)
+    sec = 64 + 24 + (112 if x64 else 96) + 4 * 8
+    data = bytearray(data)
+    struct.pack_into("<II", data, sec, len(data), len(table))
+    data = bytes(data) + table
 open(out, "wb").write(data)

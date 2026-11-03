@@ -21,6 +21,11 @@ osslsigncode, whose macOS build links Homebrew's OpenSSL. The release Mac's gate
                        countersignature whose imprint and signature checked out
       Exit 2 on bad usage, 3 when the file is not a PE.
 
+  authenticode.py header <file>
+      {"machine": ..., "signed": ...} from the PE headers alone. No DER is parsed and
+      nothing is run, so a hostile file gets no further than this. Exit 3 when the file
+      is not a PE.
+
   authenticode.py same-but-signature <input> <signed>
       Exit 0 when <signed> is <input> plus a signature: the same bytes apart from
       the checksum, the security directory entry, padding up to 8 bytes, and the
@@ -61,6 +66,11 @@ DIGESTS = {
 # The weak ones get a name in the message, never a pass.
 WEAK_DIGESTS = {"1.3.14.3.2.26": "sha1", "1.2.840.113549.2.5": "md5"}
 MACHINES = {0x014C: "x86", 0x8664: "x64"}
+# Limits on what a file can make this reader do. A real signature, chain and timestamp
+# come to about 30 KB; a real OID to about 12 bytes.
+MAX_CERT_TABLE = 1 << 20
+MAX_OID_BYTES = 64
+OPENSSL_TIMEOUT = 60
 
 
 class Bad(Exception):
@@ -107,14 +117,20 @@ class Der:
         return out
 
 
-def der(b):
+def der(b, padding=0):
+    """One DER value that is all of <b>, apart from up to <padding> zero bytes after it."""
     d = Der(b, 0, len(b))
+    rest = b[d.next:]
+    if len(rest) > padding or rest.strip(b"\0"):
+        raise Bad("%d unexpected bytes after the signature data" % len(rest))
     return d
 
 
 def oid_str(d):
     if d.tag != 0x06 or not d.value:
         raise Bad("expected an OID")
+    if len(d.value) > MAX_OID_BYTES:
+        raise Bad("an OID of %d bytes" % len(d.value))
     v = d.value
     first = v[0]
     parts = [min(first // 40, 2), first - 40 * min(first // 40, 2)]
@@ -188,6 +204,8 @@ class Pe:
             raise Bad("the security directory points outside the file")
         if end != self.size:
             raise Bad("data follows the certificate table")
+        if self.cert_size > MAX_CERT_TABLE:
+            raise Bad("the certificate table is %d bytes, over the %d limit" % (self.cert_size, MAX_CERT_TABLE))
         with open(self.path, "rb") as f:
             f.seek(self.cert_off)
             t = f.read(self.cert_size)
@@ -201,6 +219,8 @@ class Pe:
         padded = (length + 7) & ~7
         if padded != len(t) and length != len(t):
             raise Bad("more than one entry in the certificate table")
+        if t[length:].strip(b"\0"):
+            raise Bad("non-zero bytes in the certificate table's padding")
         return t[8:length]
 
     def digest(self, name):
@@ -269,7 +289,8 @@ def pem_of(raw):
 
 class SignedData:
     def __init__(self, blob):
-        ci = der(blob).kids()
+        # Some signers count their padding in the entry's length.
+        ci = der(blob, padding=7).kids()
         if oid_str(ci[0]) != OID_SIGNED_DATA or ci[1].tag != 0xA0:
             raise Bad("not PKCS#7 SignedData")
         kids = ci[1].kids()[0].kids()
@@ -362,8 +383,11 @@ class Tool:
         return p
 
     def run(self, *args):
-        p = subprocess.run([self.openssl] + list(args), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                           env={"PATH": "/usr/bin:/bin", "LANG": "C"}, cwd="/")
+        try:
+            p = subprocess.run([self.openssl] + list(args), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                               env={"PATH": "/usr/bin:/bin", "LANG": "C"}, cwd="/", timeout=OPENSSL_TIMEOUT)
+        except subprocess.TimeoutExpired:
+            raise Bad("openssl %s took longer than %d s" % (args[0], OPENSSL_TIMEOUT))
         return p.returncode, p.stdout, p.stderr
 
     def check_signature(self, cert, signer, data, what):
@@ -483,6 +507,11 @@ def facts(path, roots, openssl, tmp):
     return out
 
 
+def header(path):
+    pe = Pe(path)
+    return {"machine": pe.machine, "signed": pe.signed()}
+
+
 def same_but_signature(inp, signed):
     a, b = Pe(inp), Pe(signed)
     if a.signed():
@@ -533,6 +562,13 @@ def main(argv):
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
         return 0
+    if len(argv) == 3 and argv[1] == "header":
+        try:
+            print(json.dumps(header(argv[2]), sort_keys=True))
+        except NotPE as e:
+            print("%s: %s" % (os.path.basename(argv[2]), e), file=sys.stderr)
+            return 3
+        return 0
     if len(argv) == 4 and argv[1] == "same-but-signature":
         try:
             same_but_signature(argv[2], argv[3])
@@ -541,6 +577,7 @@ def main(argv):
             return 1
         return 0
     print("usage: authenticode.py facts <file> [--roots <pem>] [--openssl <path>] [--tmp <dir>]\n"
+          "       authenticode.py header <file>\n"
           "       authenticode.py same-but-signature <input> <signed>", file=sys.stderr)
     return 2
 

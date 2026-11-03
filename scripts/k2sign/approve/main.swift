@@ -181,7 +181,7 @@ func challengeReason(_ data: Data) -> String? {
     // With Authenticode on, this approval also lets K2 sign Windows programs in the
     // publisher's name, so the sheet says so and names it.
     if let slots = obj["slots"] as? [String], slots.contains("ac"), let subject = obj["ac_subject"] as? String {
-        reason += ", and about 10 Windows code signatures as \(subject) (k2.exe, the uninstaller and the installer have no independent check)"
+        reason += ", and up to 10 Windows programs signed as \(subject), each at most twice (k2.exe, k2-daemon.exe, the uninstaller and the installer have no independent check)"
     }
     return reason
 }

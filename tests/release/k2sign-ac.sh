@@ -24,7 +24,7 @@ WIN_NAMES() { echo setup.exe "K2_$1_x64-setup.exe"; }
 # ── the PE files ──
 mk() { python3 -I "$OS/mkpe.py" "$@"; }
 mk "$tmp/gui.exe" x64 --version "$V"
-mk "$tmp/gui-unaligned.exe" x64 --version 0.46.75 --unaligned --salt a
+mk "$tmp/gui-unaligned.exe" x64 --version 0.46.78 --unaligned --salt a
 mk "$tmp/gui2.exe" x64 --version "$V" --salt second
 mk "$tmp/gui3.exe" x64 --version "$V" --salt third
 mk "$tmp/gui-wrongver.exe" x64 --version 0.46.1
@@ -275,8 +275,104 @@ rm -f "$TROOT/var/k2sign/keys/azure.secret"
 mv "$tmp/azure.key.saved" "$TROOT/var/k2sign/keys/azure.key"
 mv "$tmp/azure.crt.saved" "$TROOT/var/k2sign/keys/azure.crt"
 
+echo "== hostile files =="
+python3 -I - "$tmp" <<'PY'
+import os, sys
+t = sys.argv[1]
+def tlv(tag, v):
+    n = len(v)
+    if n < 0x80:
+        return bytes([tag, n]) + v
+    b = n.to_bytes((n.bit_length() + 7) // 8, "big")
+    return bytes([tag, 0x80 | len(b)]) + b + v
+open(os.path.join(t, "oid.der"), "wb").write(tlv(0x30, tlv(0x06, b"\x2a" + b"\xff" * 200000 + b"\x01")))
+open(os.path.join(t, "huge.der"), "wb").write(tlv(0x30, b"\0" * (2 << 20)))
+open(os.path.join(t, "trail.der"), "wb").write(tlv(0x30, tlv(0x02, b"\x01")) + b"\x41" * 16)
+PY
+mk "$tmp/h-oid.exe" x64 --version "$V" --cert-file "$tmp/oid.der"
+mk "$tmp/h-huge.exe" x64 --version "$V" --cert-file "$tmp/huge.der"
+mk "$tmp/h-trail.exe" x64 --version "$V" --cert-file "$tmp/trail.der"
+# facts_says <what> <file> <text> <max seconds>: the reader names it, in good time.
+facts_says() {
+    local t0 t1 out
+    t0="$(date +%s)"
+    out="$("${FACTS[@]}" "$2" --roots "$PKI/ca-root.pem")"
+    t1="$(date +%s)"
+    if ! grep -qF -- "$3" <<<"$out"; then fail "$1" "no '$3' in: $out"; return; fi
+    if [ $((t1 - t0)) -gt "$4" ]; then fail "$1" "took $((t1 - t0)) s"; return; fi
+    pass "$1"
+}
+facts_says "a 200 KB OID: refused, in under 5 s" "$tmp/h-oid.exe" "an OID of 200002 bytes" 5
+facts_says "a 2 MB certificate table: refused, unread" "$tmp/h-huge.exe" "over the 1048576 limit" 5
+facts_says "bytes after the signature data" "$tmp/h-trail.exe" "unexpected bytes after the signature data" 5
+python3 -I - "$tmp/gui.signed" "$tmp/h-pad.exe" <<'PY'
+import struct, sys
+b = bytearray(open(sys.argv[1], "rb").read())
+pe = struct.unpack_from("<I", b, 0x3C)[0]
+sec = pe + 24 + 112 + 32
+off, size = struct.unpack_from("<II", b, sec)
+length = struct.unpack_from("<I", b, off)[0]
+assert (length + 7) & ~7 == size, (length, size)
+if length == size:
+    # jsign counted its padding: make room for a byte that shouldn't be there.
+    b += b"\x41" * 8
+    struct.pack_into("<I", b, sec + 4, size + 8)
+    struct.pack_into("<I", b, off, size + 1)
+else:
+    b[off + size - 1] = 0x41
+open(sys.argv[2], "wb").write(bytes(b))
+PY
+facts_says "a non-zero byte in the table's padding" "$tmp/h-pad.exe" "non-zero bytes in the certificate table's padding" 5
+# Input files: refused from the headers alone, before any DER or openssl.
+V_H=0.46.70
+: > "$tmp/ossl.log"
+refuses "a hostile signed input is refused from its headers" "$tmp/h-oid.exe" "already has an Authenticode signature" gui "$V_H"
+python3 -I "$REPO/scripts/k2sign/authenticode.py" header "$tmp/h-oid.exe" > "$tmp/h.json"
+grep -q '"signed": true' "$tmp/h.json" && grep -q '"machine": "x64"' "$tmp/h.json" && pass "header: machine and signed, from the headers alone" || fail "header" "$(cat "$tmp/h.json")"
+rc=0; python3 -I "$REPO/scripts/k2sign/authenticode.py" header "$REPO/README.md" 2>/dev/null >/dev/null || rc=$?
+[ "$rc" = 3 ] && pass "header: not a PE is exit 3" || fail "header on a non-PE" "exit $rc"
+grep -q 'ac_facts(ctx, inp' "$REPO/scripts/k2sign/k2sign.py" && fail "the signer still parses an input's signature" || pass "the signer never parses an input's signature"
+refuses "frpc bytes are checked against the pin before anything reads them" "$REPO/README.md" "frpc.exe is not the pinned frp" frpc "$V_H"
+# A file full of the version key must not keep the evidence check busy.
+python3 -I - "$tmp/h-pv.exe" "$OS/mkpe.py" <<'PY'
+import subprocess, sys
+out, mk = sys.argv[1:3]
+subprocess.run([sys.executable, "-I", mk, out, "x64"], check=True)
+key = "ProductVersion".encode("utf-16-le") + b"\0\0"
+open(out, "ab").write((key + b"A\x00" * 200) * 40000)
+PY
+t0="$(date +%s)"
+refuses "a file full of the version key: refused, quickly" "$tmp/h-pv.exe" "k2.exe's ProductVersion is missing" gui "$V_H"
+[ $(($(date +%s) - t0)) -le 20 ] && pass "in under 20 s" || fail "the evidence check took $(($(date +%s) - t0)) s"
+
+echo "== nothing can hold the signer's lock for long =="
+VD=0.46.74
+read -r WD1 WD2 < <(WIN_NAMES "$VD")
+if r="$(open_session "$VD" "${MAC_ASSETS[@]}" "$WD1" "$WD2" --windows)"; then pass "a session"; else fail "session" "$r"; fi
+mk "$tmp/guiD.exe" x64 --version "$VD"
+touch "$SVC/tsa-hang"
+K2SIGN_TEST_AC_DEADLINE=3 refuses "a timestamp server that never answers: the call ends" "$tmp/guiD.exe" "took longer than 3 s; nothing was returned" gui "$VD"
+rm -f "$SVC/tsa-hang"
+t0="$(date +%s)"
+ac_ok "the next call runs: the lock was released" "$tmp/guiD.exe" "$tmp/guiD.signed" gui "$VD"
+[ -z "$(find "$TROOT/var/k2sign/tmp" -mindepth 1 2>/dev/null | head -1)" ] && pass "and the stuck call's scratch is gone" || fail "scratch left" "$(find "$TROOT/var/k2sign/tmp" -mindepth 1 | head -3)"
+
+echo "== status shows what the session signed; the self-check is on the record =="
+"$K" status "$VD" > "$tmp/st.json"
+python3 -I - "$tmp/st.json" "$(sum "$tmp/guiD.exe")" "$(sum "$tmp/guiD.signed")" <<'PY' && pass "status lists each role's input and output hashes" || fail "status ac_signed" "$(cat "$tmp/st.json")"
+import json, sys
+s = json.load(open(sys.argv[1]))["session"]["ac_signed"]
+assert s["gui"] == [{"in": sys.argv[2], "out": [sys.argv[3]]}], s
+PY
+grep -q 'SIGNED.*ac.*stub.*ac-selfcheck' "$AUDIT/selfcheck/signatures.tsv" && pass "ac-selfcheck writes an audit line" || fail "no self-check audit line" "$(cat "$AUDIT/selfcheck/signatures.tsv" 2>/dev/null)"
+for f in "$REPO/scripts/k2sign/approve/main.swift" "$REPO/scripts/lib/sign-approve.sh"; do
+    grep -qF 'up to 10 Windows programs signed as' "$f" && grep -qF 'k2.exe, k2-daemon.exe, the uninstaller and the installer have no independent check' "$f" \
+        && pass "$(basename "$f") says what the approval really allows" || fail "sheet text in $f"
+done
+if grep -q 'about 10' "$REPO/scripts/k2sign/approve/main.swift" "$REPO/scripts/lib/sign-approve.sh"; then fail "'about 10' is still on the sheet"; else pass "'about 10' is gone"; fi
+
 echo "== test 8: no secret on argv, and the token file is gone =="
-V9=0.46.73
+V9=0.46.75
 read -r W91 W92 < <(WIN_NAMES "$V9")
 if r="$(open_session "$V9" "${MAC_ASSETS[@]}" "$W91" "$W92" --windows)"; then pass "a session"; else fail "session" "$r"; fi
 mk "$tmp/gui9.exe" x64 --version "$V9"
@@ -298,7 +394,7 @@ left="$(find "$TROOT/var/k2sign/tmp" -mindepth 1 2>/dev/null | head -3)"
 if grep -rqF -- "$STORE_PASS" "$AUDIT"; then fail "the token is in the audit log"; else pass "the token is not in the audit log"; fi
 
 echo "== the session's signature cap =="
-V10=0.46.74
+V10=0.46.77
 read -r WA1 WA2 < <(WIN_NAMES "$V10")
 if r="$(open_session "$V10" "$WA1" "$WA2" --windows)"; then pass "a small session (2 assets: 8 + 20 = 28 signatures)"; else fail "session" "$r"; fi
 mk "$tmp/guiA.exe" x64 --version "$V10"
@@ -310,16 +406,16 @@ done
 [ "$n" = 28 ] && grep -qF "the session for $V10 reached its 28 signatures" "$tmp/e" && pass "the session stops at its cap, after 28" || fail "cap" "signed $n times: $(cat "$tmp/e")"
 
 echo "== a file of odd length: the padding before the signature is allowed for =="
-read -r WU1 WU2 < <(WIN_NAMES 0.46.75)
-if r="$(open_session 0.46.75 "${MAC_ASSETS[@]}" "$WU1" "$WU2" --windows)"; then pass "a session"; else fail "session" "$r"; fi
-ac_ok "an unaligned PE signs and passes the output checks" "$tmp/gui-unaligned.exe" "$tmp/gui-unaligned.signed" gui 0.46.75
+read -r WU1 WU2 < <(WIN_NAMES 0.46.78)
+if r="$(open_session 0.46.78 "${MAC_ASSETS[@]}" "$WU1" "$WU2" --windows)"; then pass "a session"; else fail "session" "$r"; fi
+ac_ok "an unaligned PE signs and passes the output checks" "$tmp/gui-unaligned.exe" "$tmp/gui-unaligned.signed" gui 0.46.78
 
 echo "== ProductVersion in a real k2.exe's shape: the key also appears before non-version bytes =="
-mk "$tmp/gui-noise.exe" x64 --version 0.46.75 --pv-noise
-ac_ok "the version resource counts, the noise doesn't" "$tmp/gui-noise.exe" "$tmp/gui-noise.signed" gui 0.46.75
-read -r WN1 WN2 < <(WIN_NAMES 0.46.76)
-if r="$(open_session 0.46.76 "${MAC_ASSETS[@]}" "$WN1" "$WN2" --windows)"; then pass "a session"; else fail "session" "$r"; fi
+mk "$tmp/gui-noise.exe" x64 --version 0.46.78 --pv-noise
+ac_ok "the version resource counts, the noise doesn't" "$tmp/gui-noise.exe" "$tmp/gui-noise.signed" gui 0.46.78
+read -r WN1 WN2 < <(WIN_NAMES 0.46.79)
+if r="$(open_session 0.46.79 "${MAC_ASSETS[@]}" "$WN1" "$WN2" --windows)"; then pass "a session"; else fail "session" "$r"; fi
 mk "$tmp/gui-noise-only.exe" x64 --pv-noise
-refuses "noise and no version" "$tmp/gui-noise-only.exe" "k2.exe's ProductVersion is missing, the session is 0.46.76" gui 0.46.76
+refuses "noise and no version" "$tmp/gui-noise-only.exe" "k2.exe's ProductVersion is missing, the session is 0.46.79" gui 0.46.79
 
 finish

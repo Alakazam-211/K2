@@ -18,7 +18,7 @@ fail() { echo "  FAIL: $1" >&2; [ -z "${2:-}" ] || echo "        $2" >&2; nfail=
 TREE="$tmp/tree"
 mkdir -p "$TREE/scripts/lib" "$TREE/scripts/k2sign" "$TREE/src-tauri/binaries"
 cp "$ROOT/scripts/windows-nsis-build.sh" "$TREE/scripts/"
-cp "$ROOT/scripts/lib/sign-updater.sh" "$ROOT/scripts/lib/windows-sign-broker.sh" "$TREE/scripts/lib/"
+cp "$ROOT/scripts/lib/sign-updater.sh" "$ROOT/scripts/lib/k2-signer.sh" "$ROOT/scripts/lib/windows-sign-broker.sh" "$TREE/scripts/lib/"
 printf '{"version": "9.9.9"}\n' > "$TREE/package.json"
 printf 'roots\n' > "$TREE/scripts/k2sign/ac-roots.pem"
 cat > "$TREE/scripts/fetch-frpc.sh" <<'EOF'

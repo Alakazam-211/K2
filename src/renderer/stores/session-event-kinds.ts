@@ -263,6 +263,10 @@ export const SESSION_EVENT_ROUTES = {
     class: 'app',
     ignored: 'The phone app re-reads its access on it; the desktop reads whoami on open.',
   },
+  // The successor signal (K5 ships as a new app): `GET /cli/successor`
+  // changed (`onSuccessorChanged`). Every socket when a manifest changed
+  // it; that person's when they hid or showed it. Not carried.
+  successor_changed: { class: 'app', app: true },
   // inbox-stream-v1 (0.46.7): the phone inbox stream. Sent only to a
   // socket that subscribed with {"t":"inbox",…}; this client never does.
   inbox_subscribed: { class: 'inbox', ignored: INBOX_ONLY },

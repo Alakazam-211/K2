@@ -1261,6 +1261,17 @@ pub enum SessionEvent {
         #[serde(skip)]
         login: String,
     },
+    /// The successor signal (K5 ships as a new app): what
+    /// `GET /cli/successor` answers changed. `None` reaches every socket (a
+    /// manifest brought, changed or dropped a verified block); a person
+    /// only that person's sockets (they hid or showed it). Refetch signal,
+    /// carries nothing else.
+    ///
+    /// Wire: `{ "kind": "successor_changed" }`.
+    SuccessorChanged {
+        #[serde(skip)]
+        person: Option<String>,
+    },
 }
 
 /// The body of a `thread_read` / `project_read` frame (thread-read-v1).
@@ -1319,7 +1330,7 @@ impl SessionEvent {
             | SessionEvent::HomesDeviceRemoved { person, .. }
             | SessionEvent::StashChanged { person, .. }
             | SessionEvent::PairCodeChanged { person, .. } => Some(person.as_str()),
-            SessionEvent::FirstRunChanged { person } => person.as_deref(),
+            SessionEvent::FirstRunChanged { person } | SessionEvent::SuccessorChanged { person } => person.as_deref(),
             _ => None,
         }
     }
@@ -1419,6 +1430,7 @@ impl SessionEvent {
             SessionEvent::VoiceRoomsChanged { .. } => "voice_rooms_changed",
             SessionEvent::FirstRunChanged { .. } => "first_run_changed",
             SessionEvent::AccessChanged { .. } => "access_changed",
+            SessionEvent::SuccessorChanged { .. } => "successor_changed",
         }
     }
 }

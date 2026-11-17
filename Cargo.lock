@@ -5609,6 +5609,7 @@ dependencies = [
  "k2-client",
  "k2-core",
  "k2-release-keys",
+ "k2-root-proto",
  "keyring",
  "libc",
  "log",

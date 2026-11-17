@@ -106,6 +106,8 @@ beforeEach(() => {
         return answer()
       case 'app_update_download':
         return 'U2'
+      case 'app_successor_check':
+        return null
       default:
         throw new Error(`unexpected invoke ${cmd}`)
     }

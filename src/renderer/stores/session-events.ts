@@ -440,6 +440,14 @@ export interface AccessChangedEvent {
   kind: 'access_changed'
 }
 
+/** APP-LEVEL (the successor signal) — what `GET /cli/successor` answers
+ *  changed: a manifest brought, changed or dropped a verified successor
+ *  block (every socket), or a person hid or showed it (that person's
+ *  sockets). No payload: re-read the route. */
+export interface SuccessorChangedEvent {
+  kind: 'successor_changed'
+}
+
 /** APP-LEVEL — a remote drive attempt was refused (owner audit). Ignored:
  *  no client surface shows it yet. Fields are snake_case on the wire. */
 export interface RemoteSessionAccessDeniedEvent {
@@ -1149,6 +1157,7 @@ export type SessionEventMessage =
   | PairCodeChangedEvent
   | FirstRunChangedEvent
   | AccessChangedEvent
+  | SuccessorChangedEvent
   | RemoteSessionAccessDeniedEvent
   | SewChangedEvent
   | VoiceRoomsChangedEvent
@@ -1675,6 +1684,8 @@ type StashChangedHandler = (cursor: number) => void
 type PairCodeChangedHandler = (e: PairCodeChangedEvent) => void
 // Setup checklist — `first_run_changed` (a refetch signal).
 type FirstRunChangedHandler = () => void
+// The successor signal — `successor_changed` (a refetch signal).
+type SuccessorChangedHandler = () => void
 
 type SessionActivityHandler = (e: SessionActivityChangedEvent) => void
 
@@ -1742,6 +1753,7 @@ interface AppBusHandlers {
   stashChanged: Set<StashChangedHandler>
   pairCodeChanged: Set<PairCodeChangedHandler>
   firstRunChanged: Set<FirstRunChangedHandler>
+  successorChanged: Set<SuccessorChangedHandler>
   activeChanged: Set<ActiveChangedHandler>
   zenChanged: Set<ZenChangedHandler>
   zenAgentsOrderChanged: Set<ZenAgentsOrderChangedHandler>
@@ -1815,6 +1827,7 @@ function createBusState(scopeId: string): BusState {
       stashChanged: new Set(),
       pairCodeChanged: new Set(),
       firstRunChanged: new Set(),
+      successorChanged: new Set(),
       activeChanged: new Set(),
       zenChanged: new Set(),
       zenAgentsOrderChanged: new Set(),
@@ -2285,6 +2298,12 @@ export function onFirstRunChanged(scope: ServerScope, fn: FirstRunChangedHandler
   return addHandler(busFor(scope).handlers.firstRunChanged, fn)
 }
 
+/** The successor signal — subscribe to `successor_changed` on `scope`'s
+ *  server. Re-read `GET /cli/successor`. */
+export function onSuccessorChanged(scope: ServerScope, fn: SuccessorChangedHandler): UnsubscribeFn {
+  return addHandler(busFor(scope).handlers.successorChanged, fn)
+}
+
 /** Home M4: the server's whole Active set changed (`active_changed`).
  *  Fed by a pinned room's carrier socket; the window's own Active set
  *  stays on `subscribeToActiveState` → `useActiveStore`. */
@@ -2524,6 +2543,9 @@ const APP_SOCKET_DISPATCH: DispatchTable<'app', AppBusHandlers> = {
   },
   first_run_changed: (h) => {
     for (const fn of h.firstRunChanged) fn()
+  },
+  successor_changed: (h) => {
+    for (const fn of h.successorChanged) fn()
   },
   zen_changed: (h) => {
     for (const fn of h.zenChanged) fn()

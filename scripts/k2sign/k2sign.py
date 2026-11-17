@@ -126,6 +126,13 @@ SCREEN_FORBIDDEN = (
     "com.apple.security.cs.allow-unsigned-executable-memory",
 )
 APP_TARBALL = "K2.app.tar.gz"
+# The successor block (crates/k2-release-keys/src/successor.rs): K5 ships as
+# a new app; a release may carry a signed block saying so. U2 only (old
+# installs don't read it). successor_evidence checks it before signing.
+SUCCESSOR_ASSET = "k2-successor.json"
+# Keep equal to SUCCESSOR_URL_ALLOW in crates/k2-release-keys (a test reads
+# both): exact hosts, or host/path-prefix.
+SUCCESSOR_URL_ALLOW = ("github.com/Alakazam-211/", "k2.dev", "k5.dev")
 MARKER_RE = re.compile(rb"K2_DAEMON_BUILD v=([0-9.]+) os=([a-z]+) arch=([a-z0-9_]+);")
 TOKEN_RE = re.compile(r"^(github_pat_[A-Za-z0-9_]{20,255}|gh[pousr]_[A-Za-z0-9]{20,255})$")
 # owner/name, as GitHub API paths and attestation identities carry it.
@@ -1221,6 +1228,72 @@ NSIS_FIRSTHEADER_SIG = b"\xef\xbe\xad\xdeNullsoftInst"
 PE_MACHINES = {0x014C: "x86", 0x8664: "x64"}
 
 
+def successor_url_ok(url):
+    """https on an allow-listed host (crates/k2-release-keys successor_url_allowed)."""
+    if not isinstance(url, str) or not url.startswith("https://"):
+        return False
+    if any(c.isspace() or ord(c) < 0x20 or 0x7F <= ord(c) <= 0x9F or c == "\\" for c in url):
+        return False
+    rest = url[len("https://"):]
+    ends = [i for i in (rest.find("/"), rest.find("?"), rest.find("#")) if i >= 0]
+    end = min(ends) if ends else len(rest)
+    host, path = rest[:end], rest[end:].split("?")[0].split("#")[0]
+    if not host or not all(("a" <= c <= "z") or ("0" <= c <= "9") or c in ".-" for c in host):
+        return False
+    low = path.lower()
+    if "%2e" in low or "%2f" in low or "%5c" in low or any(s in (".", "..") for s in path.split("/")):
+        return False
+    for entry in SUCCESSOR_URL_ALLOW:
+        h, _, p = entry.partition("/")
+        if host == h and path.startswith("/" + p if p else ""):
+            return True
+    return False
+
+
+def successor_evidence(slot, path):
+    """k2-successor.json: the exact canonical bytes of a well-formed successor
+    block (sorted keys, compact, ASCII, integers only, no k2_signatures), its
+    URLs https on the allow-list. U2 only. Approved by name like every asset."""
+    if slot != "u2":
+        raise Refused("%s is signed with U2 only" % SUCCESSOR_ASSET)
+    raw = open(path, "rb").read()
+    if len(raw) > 32 * 1024:
+        raise Refused("%s is larger than 32 KiB" % SUCCESSOR_ASSET)
+    try:
+        b = json.loads(raw.decode("ascii"))
+    except (UnicodeDecodeError, ValueError):
+        raise Refused("%s is not ASCII JSON" % SUCCESSOR_ASSET)
+
+    def no_floats(v):
+        if isinstance(v, float):
+            return False
+        if isinstance(v, list):
+            return all(no_floats(x) for x in v)
+        if isinstance(v, dict):
+            return all(no_floats(x) for x in v.values())
+        return True
+
+    if not isinstance(b, dict) or "k2_signatures" in b or not no_floats(b):
+        raise Refused("%s is not a successor block (an object, integers only, no k2_signatures)" % SUCCESSOR_ASSET)
+    if json.dumps(b, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode() != raw:
+        raise Refused("%s is not in canonical form (scripts/successor-block.py canonical)" % SUCCESSOR_ASSET)
+    for k in ("name", "version", "bundleId", "whyUrl"):
+        if not isinstance(b.get(k), str) or not b[k].strip():
+            raise Refused("%s has no %s" % (SUCCESSOR_ASSET, k))
+    if not VERSION_RE.match(b["version"].strip()):
+        raise Refused("%s version %r is not x.y.z" % (SUCCESSOR_ASSET, b["version"]))
+    if not successor_url_ok(b["whyUrl"].strip()):
+        raise Refused("%s whyUrl is not https on %s" % (SUCCESSOR_ASSET, ", ".join(SUCCESSOR_URL_ALLOW)))
+    plats = b.get("platforms")
+    if not isinstance(plats, dict):
+        raise Refused("%s has no platforms object" % SUCCESSOR_ASSET)
+    for target, e in plats.items():
+        if not isinstance(e, dict) or not successor_url_ok((e.get("url") or "").strip()):
+            raise Refused("%s platforms.%s url is not https on %s" % (SUCCESSOR_ASSET, target, ", ".join(SUCCESSOR_URL_ALLOW)))
+        if not isinstance(e.get("signature"), str) or not e["signature"].strip():
+            raise Refused("%s platforms.%s has no signature" % (SUCCESSOR_ASSET, target))
+
+
 def pe_evidence(asset, path):
     """The Windows setup: an NSIS installer (what Tauri's bundler makes for
     x64 apps: the NSIS stub itself is a 32-bit PE, so the machine type alone
@@ -2135,6 +2208,8 @@ def check_evidence(ctx, pol, slot, asset, version, path, session, d):
         mac_daemon_evidence(ctx, pol, version, path, d)
     elif asset in windows_assets(pol, version):
         pe_evidence(asset, path)
+    elif asset == SUCCESSOR_ASSET:
+        successor_evidence(slot, path)
     else:
         raise Refused("%s: no evidence rule for this asset" % asset)
 

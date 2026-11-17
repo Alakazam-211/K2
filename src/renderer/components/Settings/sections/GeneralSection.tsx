@@ -361,6 +361,8 @@ function AppVersionRow({ isRemote }: { isRemote: boolean }): React.JSX.Element {
   const linuxCanInstall = useUpdateStore((s) => s.linuxCanInstall)
   const linuxInstalling = useUpdateStore((s) => s.linuxInstalling)
   const linuxManualCommand = useUpdateStore((s) => s.linuxManualCommand)
+  const successor = useUpdateStore((s) => s.successor)
+  const successorDismissed = useUpdateStore((s) => s.successorDismissed)
   const [copied, setCopied] = useState(false)
 
   useEffect(() => {
@@ -510,6 +512,38 @@ function AppVersionRow({ isRemote }: { isRemote: boolean }): React.JSX.Element {
         </Callout>
       )
     }
+  }
+
+  // The successor signal: a new app that replaces this one, signed and
+  // checked in Rust, offered on this computer. Its own notice, above any
+  // update (never instead of it: nothing here installs anything). The
+  // download goes through the bridge (K2 Onboarding), which checks it
+  // first; this notice only links "What's changing". Placeholder words.
+  if (webFeatures.appUpdater && successor && !successorDismissed) {
+    const notice = (
+      <Callout tone="info" data-testid="successor-notice" className="space-y-2">
+        <CalloutLines
+          title={`${successor.name} is now a separate app`}
+          detail={`${successor.name} ${successor.version} is a new download, not an update to this app. Nothing changes until you choose.`}
+        />
+        <div className="flex items-center gap-2">
+          <Button variant="accent" onClick={() => void useUpdateStore.getState().openSuccessorWhy()}>
+            What&apos;s changing
+          </Button>
+          <Button variant="quiet" onClick={() => useUpdateStore.getState().dismissSuccessor()}>
+            Not now
+          </Button>
+        </div>
+      </Callout>
+    )
+    below = below ? (
+      <div className="space-y-2">
+        {notice}
+        {below}
+      </div>
+    ) : (
+      notice
+    )
   }
 
   return (

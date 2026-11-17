@@ -1620,6 +1620,8 @@ pub fn run() {
             commands::updater::app_update_check,
             commands::updater::app_update_download,
             commands::updater::app_update_install,
+            // The successor signal: a new app that replaces this one.
+            commands::updater::app_successor_check,
             commands::updater::broadcast_sync,
             commands::linux_pkg_update::install_linux_package_update,
             commands::linux_pkg_update::relaunch_after_linux_package_update,

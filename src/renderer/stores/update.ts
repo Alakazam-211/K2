@@ -19,6 +19,42 @@ interface AppUpdateAvailable {
   notes: string | null
 }
 
+/** `app_successor_check` result (Rust, src-tauri/src/commands/updater.rs):
+ *  a new app that replaces this one (K5 ships as a new app, not an
+ *  in-place update), from latest.json's signed `successor` block, offered
+ *  on this computer. No free text: the words here name `name`. */
+export interface AppSuccessor {
+  name: string
+  version: string
+  whyUrl: string
+  bundleId: string
+  target: string
+}
+
+/** sessionStorage: the successor this window's person put away ("Not
+ *  now"), as `name@version`. Per session: it comes back after a relaunch. */
+export const SS_SUCCESSOR_DISMISSED = 'k2.successorDismissed'
+
+function successorKey(s: AppSuccessor): string {
+  return `${s.name}@${s.version}`
+}
+
+function readSuccessorDismissed(): string | null {
+  try {
+    return typeof sessionStorage === 'undefined' ? null : sessionStorage.getItem(SS_SUCCESSOR_DISMISSED)
+  } catch {
+    return null
+  }
+}
+
+function writeSuccessorDismissed(key: string): void {
+  try {
+    if (typeof sessionStorage !== 'undefined') sessionStorage.setItem(SS_SUCCESSOR_DISMISSED, key)
+  } catch {
+    /* private mode: dismissed for this page only */
+  }
+}
+
 /** `app-update-progress` event payload while `app_update_download` runs. */
 interface AppUpdateProgress {
   downloaded: number
@@ -77,6 +113,18 @@ interface UpdateState {
   installLinuxPackage: () => Promise<void>
   startDownload: () => Promise<void>
   installAndRelaunch: () => Promise<void>
+  /** A new app that replaces this one, offered on this computer (signed
+   *  and checked in Rust). Shown beside any update, never instead of it:
+   *  nothing is downloaded or installed for it here. */
+  successor: AppSuccessor | null
+  /** The person put it away for this session ("Not now"). */
+  successorDismissed: boolean
+  /** Ask Rust (`app_successor_check`). Never throws; a failure keeps what
+   *  was there. Returns the successor on show, or null. */
+  checkSuccessor: () => Promise<AppSuccessor | null>
+  dismissSuccessor: () => void
+  /** Open the successor's "What's changing" page in the browser. */
+  openSuccessorWhy: () => Promise<void>
 }
 
 /** Asked before an install restarts the app; false stops it. Set from outside so
@@ -111,6 +159,44 @@ export const useUpdateStore = create<UpdateState>((set, get) => ({
   linuxCanInstall: false,
   linuxInstalling: false,
   linuxManualCommand: null,
+  successor: null,
+  successorDismissed: false,
+
+  checkSuccessor: async () => {
+    if (isAirgap()) return null
+    let found: AppSuccessor | null
+    try {
+      found = await invoke<AppSuccessor | null>('app_successor_check')
+    } catch (err) {
+      console.warn('[updater] successor check failed:', err)
+      const s = get().successor
+      return s && !get().successorDismissed ? s : null
+    }
+    if (!found) {
+      set({ successor: null, successorDismissed: false })
+      return null
+    }
+    const dismissed = readSuccessorDismissed() === successorKey(found)
+    set({ successor: found, successorDismissed: dismissed })
+    return dismissed ? null : found
+  },
+
+  dismissSuccessor: () => {
+    const s = get().successor
+    if (!s) return
+    writeSuccessorDismissed(successorKey(s))
+    set({ successorDismissed: true })
+  },
+
+  openSuccessorWhy: async () => {
+    const url = get().successor?.whyUrl
+    if (!url) return
+    try {
+      await invoke('plugin:opener|open_url', { url })
+    } catch {
+      window.open(url)
+    }
+  },
 
   checkForUpdate: async () => {
     if (isAirgap()) {

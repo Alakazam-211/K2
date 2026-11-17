@@ -7,6 +7,8 @@
 //!       app <latest.json> <K2.app.tar.gz> <platform url> <version>
 //!   cargo run -q -p k2-release-keys --example verify-update -- \
 //!       daemon <file> <file.sig2> <asset name> <version>
+//!   cargo run -q -p k2-release-keys --example verify-update -- \
+//!       successor <latest.json or daemon-latest.json>
 //!
 //! Exit 0 and one `ok` line, or exit 1 with the verifier's refusal.
 
@@ -25,7 +27,25 @@ fn main() {
             let sig = String::from_utf8(read(sig2)).unwrap_or_else(|e| fail(&format!("{sig2}: {e}")));
             k2_release_keys::verify_updater_sig(&read(file), &sig, asset, version)
         }
-        _ => fail("usage: verify-update app <latest.json> <bundle> <url> <version> | daemon <file> <file.sig2> <asset> <version>"),
+        ["successor", manifest] => {
+            let raw: serde_json::Value =
+                serde_json::from_slice(&read(manifest)).unwrap_or_else(|e| fail(&format!("{manifest}: {e}")));
+            match k2_release_keys::check_successor(&raw) {
+                k2_release_keys::SuccessorCheck::Verified(s) => {
+                    println!(
+                        "ok: successor {} {} signed by {}, platforms {:?}",
+                        s.name,
+                        s.version,
+                        s.key_id,
+                        s.platforms.keys().collect::<Vec<_>>()
+                    );
+                    return;
+                }
+                k2_release_keys::SuccessorCheck::Absent => fail(&format!("{manifest} has no successor block")),
+                k2_release_keys::SuccessorCheck::Refused(e) => fail(&e),
+            }
+        }
+        _ => fail("usage: verify-update successor <manifest> | app <latest.json> <bundle> <url> <version> | daemon <file> <file.sig2> <asset> <version>"),
     };
     match r {
         Ok(v) => println!("ok: signed by {} ({}), trusted comment {:?}", v.key_id, v.role, v.trusted_comment),

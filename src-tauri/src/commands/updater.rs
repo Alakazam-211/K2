@@ -549,6 +549,83 @@ pub async fn app_update_install() -> Result<(), String> {
     }
 }
 
+// ── The successor signal (K5 ships as a new app) ─────────────────────
+//
+// Rosson 2026-11-17: K5 is a NEW app (a new bundle id, a separate
+// download), not an in-place update of K2. latest.json may carry a signed
+// `successor` block (k2_release_keys::successor). This app reads it from
+// its own feed (it is about THIS computer's app, whichever server the
+// window talks to), checks it with the update keys, and tells the renderer
+// when it is offered here. It never downloads or installs anything: the
+// K2 update offer, if any, stays as it is (the move is never forced), and
+// the download is the bridge's (K2 Onboarding), which checks the
+// platform signature (`verify_successor_download`) before opening it.
+
+/// What the renderer shows for an offered successor. No free text: the
+/// words live in the renderer and name `name`.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct AppSuccessor {
+    pub name: String,
+    pub version: String,
+    pub why_url: String,
+    pub bundle_id: String,
+    /// This build's target (the `platforms` key that offered it).
+    pub target: String,
+}
+
+/// The offered successor in a latest.json body, if any: signed by one of
+/// `keys`, every URL https on the allow-list, a `platforms` entry for
+/// `target`, past `notBefore`, `running` at or above `minFrom`. A refused
+/// block is logged and shows nothing.
+fn decide_successor(
+    keys: &[k2_release_keys::TrustedKey],
+    body: &str,
+    running: &str,
+    target: &str,
+    now: i64,
+) -> Option<AppSuccessor> {
+    let raw: serde_json::Value = serde_json::from_str(body).ok()?;
+    match k2_release_keys::check_successor_with(keys, &raw, k2_release_keys::SUCCESSOR_URL_ALLOW) {
+        k2_release_keys::SuccessorCheck::Absent => None,
+        k2_release_keys::SuccessorCheck::Refused(why) => {
+            log_debug!("[updater] REFUSED latest.json's successor block (nothing is shown): {why}");
+            None
+        }
+        k2_release_keys::SuccessorCheck::Verified(s) => {
+            let offer = s.offer(target, running, now);
+            if !offer.offered() {
+                log_debug!("[updater] successor {} {} not offered here: {}", s.name, s.version, offer.code());
+                return None;
+            }
+            Some(AppSuccessor {
+                name: s.name,
+                version: s.version,
+                why_url: s.why_url,
+                bundle_id: s.bundle_id,
+                target: target.to_string(),
+            })
+        }
+    }
+}
+
+/// Is a new app that replaces this one offered here? (latest.json's
+/// signed `successor` block.) Downloads nothing but the manifest.
+#[tauri::command]
+pub async fn app_successor_check() -> Result<Option<AppSuccessor>, String> {
+    if k2_client::airgap::enabled_for_client() {
+        return Ok(None);
+    }
+    let body = tokio::task::spawn_blocking(fetch_latest_manifest).await.map_err(|e| e.to_string())??;
+    Ok(decide_successor(
+        k2_release_keys::UPDATER_KEYS,
+        &body,
+        CURRENT_VERSION,
+        &k2_release_keys::this_target(),
+        chrono::Utc::now().timestamp(),
+    ))
+}
+
 /// Broadcast an event from one window to all windows (used for tab sync etc.)
 #[tauri::command]
 pub fn broadcast_sync(
@@ -736,6 +813,130 @@ mod tests {
         assert!(!os_release_is_arch(text));
         assert_eq!(classify_install_kind(false, false, text), "linux-package");
         assert!(!os_release_is_arch("ID=archlinux\n"));
+    }
+
+    // ── The successor signal ──────────────────────────────────────────
+
+    struct SuccessorKey {
+        seed: [u8; 32],
+        id: [u8; 8],
+        line: String,
+    }
+
+    fn successor_key(n: u8) -> SuccessorKey {
+        let seed = [n; 32];
+        let id = [n ^ 0x5a; 8];
+        let line = k2_root_proto::testsign::public_key_b64(&seed, id);
+        SuccessorKey { seed, id, line }
+    }
+
+    impl SuccessorKey {
+        fn trusted(&self) -> k2_release_keys::TrustedKey {
+            k2_release_keys::TrustedKey {
+                role: "primary",
+                key_id: Box::leak(k2_release_keys::key_id_of(&self.line).expect("id").into_boxed_str()),
+                public_key_b64: Box::leak(self.line.clone().into_boxed_str()),
+            }
+        }
+        fn sign(&self, data: &[u8], file: &str, version: &str) -> String {
+            let tc = format!("timestamp:1795000000\tfile:{file}\tversion:{version}");
+            k2_root_proto::testsign::sign(&self.seed, self.id, data, &tc)
+        }
+    }
+
+    /// latest.json as release.sh writes it with K2_SUCCESSOR_JSON.
+    fn latest_with_successor(k: &SuccessorKey, edit: impl FnOnce(&mut serde_json::Value)) -> String {
+        use base64::Engine as _;
+        let b64 = |s: &str| base64::engine::general_purpose::STANDARD.encode(s);
+        let mut block = serde_json::json!({
+            "name": "K5",
+            "version": "0.47.0",
+            "bundleId": "dev.k5.app",
+            "whyUrl": "https://k5.dev/k2-to-k5",
+            "platforms": { "darwin-aarch64": {
+                "url": "https://github.com/Alakazam-211/K5/releases/download/v0.47.0/K5.dmg",
+                "signature": b64(&k.sign(b"dmg", "K5.dmg", "0.47.0")),
+            } },
+        });
+        let bytes = k2_release_keys::successor_canonical_bytes(&block).expect("canonical");
+        let id = k2_release_keys::key_id_of(&k.line).expect("id");
+        block["k2_signatures"] =
+            serde_json::json!({ id: b64(&k.sign(&bytes, k2_release_keys::SUCCESSOR_ASSET, "0.46.16")) });
+        edit(&mut block);
+        serde_json::json!({
+            "version": "0.46.16",
+            "notes": "K2 v0.46.16",
+            "pub_date": "2026-11-17T00:00:00Z",
+            "platforms": { "darwin-aarch64": {
+                "signature": "c2ln",
+                "url": "https://github.com/Alakazam-211/K2/releases/download/v0.46.16/K2.app.tar.gz",
+                "k2_signatures": { "0123456789ABCDEF": "c2ln" },
+            } },
+            "successor": block,
+        })
+        .to_string()
+    }
+
+    #[test]
+    fn successor_a_signed_block_is_offered_and_nothing_is_staged() {
+        let k = successor_key(7);
+        let body = latest_with_successor(&k, |_| {});
+        let s = decide_successor(&[k.trusted()], &body, "0.46.16", "darwin-aarch64", 0).expect("offered");
+        assert_eq!(
+            s,
+            AppSuccessor {
+                name: "K5".into(),
+                version: "0.47.0".into(),
+                why_url: "https://k5.dev/k2-to-k5".into(),
+                bundle_id: "dev.k5.app".into(),
+                target: "darwin-aarch64".into(),
+            }
+        );
+        let wire = serde_json::to_value(&s).expect("json");
+        assert_eq!(wire["whyUrl"], "https://k5.dev/k2-to-k5", "camelCase on the wire: {wire}");
+        // Checking for a successor stages no update: nothing to install.
+        assert!(staged_app_update().lock().expect("lock").is_none());
+        // Another OS (no entry) and an older build below minFrom: not offered.
+        assert!(decide_successor(&[k.trusted()], &body, "0.46.16", "windows-x86_64", 0).is_none());
+        let body = latest_with_successor(&k, |b| {
+            b["minFrom"] = serde_json::json!("0.46.17");
+        });
+        assert!(
+            decide_successor(&[k.trusted()], &body, "0.46.16", "darwin-aarch64", 0).is_none(),
+            "minFrom added after signing is a tampered block"
+        );
+    }
+
+    #[test]
+    fn successor_tampered_untrusted_http_or_absent_shows_nothing() {
+        let (k, other) = (successor_key(7), successor_key(9));
+        let tampered = latest_with_successor(&k, |b| b["whyUrl"] = serde_json::json!("https://k5.dev/phish"));
+        assert!(decide_successor(&[k.trusted()], &tampered, "0.46.16", "darwin-aarch64", 0).is_none());
+        let body = latest_with_successor(&k, |_| {});
+        assert!(decide_successor(&[other.trusted()], &body, "0.46.16", "darwin-aarch64", 0).is_none(), "untrusted key");
+        assert!(decide_successor(k2_release_keys::UPDATER_KEYS, &body, "0.46.16", "darwin-aarch64", 0).is_none(), "throwaway key vs the real list");
+        assert!(decide_successor(&[k.trusted()], DARWIN_ONLY, "0.41.1", "darwin-aarch64", 0).is_none(), "absent");
+        assert!(decide_successor(&[k.trusted()], "not json", "0.41.1", "darwin-aarch64", 0).is_none());
+    }
+
+    /// An app on 0.46.15 or older finds updates with the Tauri plugin's own
+    /// parse of latest.json (`RemoteRelease`): the new top-level field is
+    /// ignored and the update reads exactly as before. The Arch/deb probe
+    /// (version only) too.
+    #[test]
+    fn successor_an_old_app_still_parses_latest_json_with_the_block() {
+        let k = successor_key(7);
+        let body = latest_with_successor(&k, |_| {});
+        let rel: tauri_plugin_updater::RemoteRelease =
+            serde_json::from_str(&body).expect("the plugin's parser ignores the successor field");
+        assert_eq!(rel.version.to_string(), "0.46.16");
+        assert_eq!(
+            rel.download_url("darwin-aarch64").expect("platform").as_str(),
+            "https://github.com/Alakazam-211/K2/releases/download/v0.46.16/K2.app.tar.gz"
+        );
+        let probe = decide_install_update("arch", "0.46.15", &body).expect("probe");
+        assert!(probe.has_update);
+        assert_eq!(probe.version.as_deref(), Some("0.46.16"));
     }
 
     #[test]

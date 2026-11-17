@@ -40,6 +40,13 @@
 
 use base64::Engine as _;
 
+mod successor;
+pub use successor::{
+    canonical_json, check_successor, check_successor_with, successor_canonical_bytes, successor_url_allowed,
+    this_target, verify_successor_block_with, verify_successor_download, verify_successor_download_with, Successor,
+    SuccessorCheck, SuccessorOffer, SuccessorPlatform, SUCCESSOR_ASSET, SUCCESSOR_URL_ALLOW,
+};
+
 /// One trusted minisign public key (the same shape as
 /// `k2_root_proto::keys::TrustedKey`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -282,3 +289,5 @@ pub fn version_older_than(a: &str, b: &str) -> bool {
 mod brand_keys;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod successor_tests;

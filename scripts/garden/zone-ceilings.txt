@@ -3,7 +3,9 @@
 # ceiling and a file that is not here may have none. Never raise one by
 # hand: call k2_core::hosts (crates/k2-client/src/hosts.rs).
 # Some rows stay for good: an id inside a signed statement (provenance.rs,
-# kessel-attest) or a crate that may not link k2-core (k2-node, k2-vault).
+# kessel-attest) or a crate that may not link k2-core (k2-node, k2-vault,
+# k2-release-keys: the successor block's URL allow-list, kept equal to the
+# release script's and the signer's copies).
 
 4 crates/k2-core/src/skin/names.rs
 4 crates/k2-daemon/src/apps/custom_domain_flow.rs
@@ -44,5 +46,6 @@
 1 crates/k2-daemon/src/push_routes.rs
 1 crates/k2-daemon/src/sew/pro_gate.rs
 1 crates/k2-daemon/src/sql/supervisor.rs
+1 crates/k2-release-keys/src/successor.rs
 1 crates/k2-root-proto/src/podman.rs
 1 crates/k2-vault/src/hosts.rs

@@ -922,6 +922,9 @@ pub(crate) fn event_scope_path(event: &SessionEvent) -> Option<&str> {
         // A login's own access: path-wise app-level; the socket loop sends
         // it only to that login's sockets (`SessionEvent::login`).
         SessionEvent::AccessChanged { .. } => None,
+        // The successor signal: app-level like the setup checklist,
+        // person-scoped on hide and show.
+        SessionEvent::SuccessorChanged { .. } => None,
 
         // 0.39.39 WORKSPACE-SCOPED events — each carries a project path
         // in `workspace_path`; the cwd-prefix filter routes them to the
@@ -1383,6 +1386,7 @@ mod tests {
             SessionEvent::VoiceRoomsChanged { rev: 1 },
             SessionEvent::FirstRunChanged { person: Some("owner".into()) },
             SessionEvent::AccessChanged { login: "gina".into() },
+            SessionEvent::SuccessorChanged { person: None },
         ]
     }
 

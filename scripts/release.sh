@@ -87,6 +87,12 @@
 #   soon as it fails and not waited for; the rest is still checked, and the
 #   script still ends with exit 1. Escape: K2_SKIP_LINUX_SUMS_CHECK=1.
 #
+# The successor block (optional, default absent): K2_SUCCESSOR_JSON=<file>
+#   adds a signed `successor` block to latest.json and daemon-latest.json
+#   (K5 ships as a new app). Checked at Step 1.52, approved as
+#   k2-successor.json at Step 1.55, signed (U2) and added at Step 8.6. The
+#   file's shape: scripts/successor-block.py.
+#
 # Linux builds on K2 Compute (plan-ci-release-on-k2-compute-v1), switch
 #   K2_LINUX_BUILDS:
 #     compute (default) the compute-built Linux files ARE the release, and no
@@ -1382,6 +1388,21 @@ else
     _rt_skip 0.55 0.6 1 1.5
 fi # SKIP_BUILD (the checks before the approval)
 
+# ── Step 1.52: the successor block, checked before the approval (optional) ──
+# K2_SUCCESSOR_JSON=<file>: this release's latest.json and daemon-latest.json
+# carry a signed `successor` block (K5 ships as a new app; the shape is in
+# scripts/successor-block.py and crates/k2-release-keys/src/successor.rs).
+# Unset (the default): no block, nothing changes.
+if [ -n "${K2_SUCCESSOR_JSON:-}" ]; then
+    echo ""
+    echo "Step 1.52: Successor block ${K2_SUCCESSOR_JSON}..."
+    [ -f "$K2_SUCCESSOR_JSON" ] || { echo "FATAL: K2_SUCCESSOR_JSON=$K2_SUCCESSOR_JSON is not a file" >&2; exit 1; }
+    K2_SUCCESSOR_JSON="$(cd "$(dirname "$K2_SUCCESSOR_JSON")" && pwd)/$(basename "$K2_SUCCESSOR_JSON")"
+    python3 -I "$PROJECT_DIR/scripts/successor-block.py" canonical "$K2_SUCCESSOR_JSON" >/dev/null \
+        || { echo "FATAL: K2_SUCCESSOR_JSON is not a successor block K2 would show (above)" >&2; exit 1; }
+    echo "  The block is well formed; Step 8.6 signs it (U2) into both manifests."
+fi
+
 # ── Step 1.55: Signing approval, once: Touch ID or the login password (prd-signing-user-v1 S2) ──
 k2dry_step 1.55 "Signing approval (skipped in a rehearsal)"
 _rt_step 1.55 "Signing approval"
@@ -1411,6 +1432,10 @@ if [ "$K2_SIGNER" = k2sign ]; then
     if [ "${K2_WEB_MANIFEST_K5:-0}" = 1 ]; then
         # Step 8.65's manifest: named here, so the approval covers it.
         K2_SIGN_ASSETS+=(web-bundle-manifest-k5.json)
+    fi
+    # The successor block (Step 8.6), approved by name like every asset.
+    if [ -n "${K2_SUCCESSOR_JSON:-}" ]; then
+        K2_SIGN_ASSETS+=(k2-successor.json)
     fi
     if [ "${K2_SKIP_WINDOWS_NSIS}" != "1" ]; then
         K2_SIGN_ASSETS+=(--windows setup.exe "K2_${VERSION}_x64-setup.exe")
@@ -1945,6 +1970,27 @@ grep -q '"notes"' "$DIST_DIR/daemon-latest.json" \
     || { echo "ERROR: daemon-latest.json has no notes (WHATS_NEW.md '## ${VERSION}' section?)" >&2; exit 1; }
 echo "  daemon-latest.json generated at $DIST_DIR/daemon-latest.json (with notes)"
 if k2dry_on; then cp "$DIST_DIR/daemon-latest.json" "$K2_RELEASE_DRY_RUN_DIR/daemon-latest.json"; fi
+
+# ── Step 8.6: the successor block (only with K2_SUCCESSOR_JSON) ──
+# The update keys sign only the payloads, not the manifests around them, so
+# the block gets its own U2 signature over its canonical bytes
+# (file:k2-successor.json, version:<this release>), checked here the way
+# installs check it, then goes into both manifests. Steps 9.5 and 10.5
+# rewrite the manifests and keep it.
+if [ -n "${K2_SUCCESSOR_JSON:-}" ]; then
+    echo ""
+    echo "Step 8.6: Signing the successor block into both manifests..."
+    python3 -I "$PROJECT_DIR/scripts/successor-block.py" canonical "$K2_SUCCESSOR_JSON" > "$DIST_DIR/k2-successor.json" \
+        || { echo "FATAL: the successor block was refused (above)" >&2; exit 1; }
+    k2u_sign u2 "$DIST_DIR/k2-successor.json" k2-successor.json "$VERSION" "$DIST_DIR/k2-successor.json.sig2" raw \
+        || { echo "FATAL: the successor block could not be signed (above)" >&2; exit 1; }
+    for _m in /tmp/latest.json "$DIST_DIR/daemon-latest.json"; do
+        python3 -I "$PROJECT_DIR/scripts/successor-block.py" embed "$_m" "$K2_SUCCESSOR_JSON" "$U2_KEY_ID" \
+            "$DIST_DIR/k2-successor.json.sig2" \
+            || { echo "FATAL: could not add the successor block to $_m" >&2; exit 1; }
+    done
+    echo "  successor block signed (U2 $U2_KEY_ID) and added to latest.json and daemon-latest.json."
+fi
 
 # ── Step 8.55: Standalone k2-node for macOS (prd-k2-node-admin-v1 §8.2) ──
 k2dry_step 8.55 "Standalone macOS k2-node (notarization collected)"

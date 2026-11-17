@@ -280,6 +280,10 @@ rusqlite = { version = "0.41", features = ["bundled"] }
 # Sandbox dirs for the worktree command's path-safety unit tests.
 tempfile = "3"
 
+# Throwaway minisign keys for the successor-signal tests in
+# commands/updater.rs (the same test signer k2-release-keys uses).
+k2-root-proto = { path = "../crates/k2-root-proto", features = ["test-signer"] }
+
 # benches/perf.rs only (grid-hash and file-walk baselines). Were normal
 # deps until 0.46.4; no src-tauri source uses them.
 ahash = "0.8"

@@ -53,6 +53,7 @@ function mockProbe(result: Probe | string): void {
       return result
     }
     if (cmd === 'app_update_check') return check()
+    if (cmd === 'app_successor_check') return null
     if (cmd === 'plugin:opener|open_url') return null
     throw new Error(`unexpected invoke ${cmd}`)
   })

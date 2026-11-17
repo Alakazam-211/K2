@@ -46,6 +46,8 @@ const KNOWN_NOOPS = new Set([
   'open_app_devtools',
   // No in-browser app updates: null = no update.
   'app_update_check',
+  // Nor a successor app: null = none offered.
+  'app_successor_check',
 ])
 
 function storageRemove(key: string): void {

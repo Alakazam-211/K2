@@ -1283,6 +1283,11 @@ pub(super) const ROWS: &[Route] = &[
     post("/cli/store/put", Member),
     get("/cli/store/query", Member),
     post("/cli/store/rm", Member),
+    // The successor signal (K5 ships as a new app): what the last manifest
+    // said, verified, and this person's hide. Reads never fetch.
+    get("/cli/successor", Member),
+    post("/cli/successor/hide", Member),
+    post("/cli/successor/show", Member),
     get("/cli/terminal/active-count", Member),
     get("/cli/terminal/classify", Member),
     get("/cli/terminal/compose-history", Member),

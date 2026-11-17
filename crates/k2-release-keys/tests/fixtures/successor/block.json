@@ -1,0 +1,13 @@
+{
+  "whyUrl": "https://k5.dev/k2-to-k5?from=k2#why",
+  "name": "K5",
+  "version": "0.47.0",
+  "bundleId": "dev.k5.app",
+  "notBefore": 1795000000,
+  "minFrom": "0.46.16",
+  "platforms": {
+    "windows-x86_64": {"url": "https://github.com/Alakazam-211/K5/releases/download/v0.47.0/K5_0.47.0_x64-setup.exe", "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHBsYWNlaG9sZGVyCg=="},
+    "darwin-aarch64": {"url": "https://github.com/Alakazam-211/K5/releases/download/v0.47.0/K5.dmg", "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHBsYWNlaG9sZGVyCg=="}
+  },
+  "laterField": {"z": [1, -2, 18446744073709551615, true, false, null], "a": "quote \" backslash \\ slash / nl \n tab \t ctl \u0001 del \u007f bs \b ff \f é ✓ 😀 \u0085", "Ä": "key order by code point", "B": "upper before lower"}
+}

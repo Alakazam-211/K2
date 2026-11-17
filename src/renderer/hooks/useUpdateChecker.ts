@@ -44,6 +44,25 @@ function notifyUpdateAvailable(version: string, label: string): void {
   )
 }
 
+// The successor this page already toasted (once per page per successor).
+let lastNotifiedSuccessor: string | null = null
+
+/** The successor signal: when a new app that replaces this one is offered
+ *  here (and not put away this session), one toast that opens Settings,
+ *  where the notice has "What's changing" and "Not now". Placeholder words:
+ *  K2 Onboarding owns them. */
+async function notifySuccessor(): Promise<void> {
+  const s = await useUpdateStore.getState().checkSuccessor()
+  if (!s) return
+  const key = `${s.name}@${s.version}`
+  if (key === lastNotifiedSuccessor) return
+  lastNotifiedSuccessor = key
+  useToastStore.getState().addToast(`${s.name} is now a separate app`, 'info', 10000, {
+    label: 'Details',
+    onClick: () => useSettingsStore.getState().openSettings('general'),
+  })
+}
+
 async function checkForUpdate(showToastIfNone = false): Promise<void> {
   if (isAirgap()) {
     if (showToastIfNone) {
@@ -66,6 +85,10 @@ async function checkForUpdate(showToastIfNone = false): Promise<void> {
     }
     return
   }
+
+  // A new app that replaces this one (the successor signal): its own
+  // notice, beside the update check, never instead of it.
+  void notifySuccessor()
 
   const updateStore = useUpdateStore.getState()
 

@@ -72,6 +72,7 @@
   "stash_changed": "app",
   "pair_code_changed": "app",
   "first_run_changed": "app",
+  "successor_changed": "app",
   "voice_rooms_changed": "app",
   "access_changed": "app",
   "inbox_subscribed": "inbox",

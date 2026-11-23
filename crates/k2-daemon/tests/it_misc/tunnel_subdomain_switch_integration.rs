@@ -468,3 +468,114 @@ fn switch_input_errors_change_nothing() {
         );
     });
 }
+
+// ── Step A2b: a box managed by its provider refuses the move ──────────
+
+/// Writes the names store for `token` as the relay refresh saves it, with
+/// `primary` as the primary zone. The daemon reads it at the next move.
+fn hold_names(primary: &str, token: &str) {
+    let k2 = k2_core::hosts::PRIMARY_ZONE;
+    let body = serde_json::json!({
+        "v": 1,
+        "owner": k2_core::tunnel::unpair::token_fingerprint(token),
+        "names": [
+            { "zone": k2, "fqdn": format!("acme.{k2}"), "features": ["e2e"] },
+            { "zone": "partner.example", "fqdn": "acme.partner.example", "features": ["e2e"] },
+        ],
+        "primaryZone": primary,
+        "namesVersion": 1,
+        "namesStatus": "ok",
+    });
+    std::fs::write(k2_core::tunnel::names::store_path(), body.to_string())
+        .expect("write the names store");
+}
+
+/// [`seed`] with E2E off: a move needs no certificate broker.
+fn seed_plain(subdomain: &str, token: &str) {
+    k2_core::tunnel::config::save(&k2_core::tunnel::TunnelConfig {
+        token: token.to_string(),
+        subdomain: subdomain.to_string(),
+        device_id: Some("dev-app".to_string()),
+        e2e: false,
+        ..Default::default()
+    })
+    .expect("seed tunnel.json");
+}
+
+#[test]
+fn a_partner_box_refuses_the_move_routes_and_a_k2_dev_box_moves() {
+    let _g = k2_core::test_env::serial(&TEST_LOCK);
+    let _home = k2_core::test_env::TempHome::new();
+    let _e2e = k2_core::test_env::EnvVar::remove("K2_E2E");
+    let _air = k2_core::test_env::EnvVar::remove("K2_AIRGAP");
+    let _lease = k2_core::test_env::EnvVar::set("K2_TUNNEL_LEASE", "off");
+    let cp = k2_core::test_env::ErrorHttpServer::start(503);
+    let _cp = k2_core::test_env::EnvVar::set(
+        k2_core::tunnel::subdomains::CONTROL_PLANE_BASE_ENV,
+        cp.url(),
+    );
+    // Stored before the daemon starts, as on a box that restarts.
+    hold_names("partner.example", "tok-acme");
+    seed_plain("acme", "tok-acme");
+    rt().block_on(async {
+        let d = test_harness::start(OWNER_TOKEN).await;
+        let path = k2_core::tunnel::config::config_path();
+        let before = std::fs::read(&path).expect("cfg");
+        let refusal = serde_json::json!({
+            "ok": false,
+            "error": {
+                "code": "names_managed_by_provider",
+                "hint": "This server's address is managed by its provider. Ask your provider to change it.",
+            },
+        });
+        for (route, body) in [
+            ("switch", r#"{"subdomain":"globex","token":"tok-globex","start":false}"#),
+            ("switch", r#"{"subdomain":"acme"}"#),
+            ("config", r#"{"subdomain":"globex"}"#),
+            ("config", r#"{"token":"tok-globex"}"#),
+            ("config", r#"{"subdomain":"globex","token":"tok-globex","deviceId":"dev-app"}"#),
+        ] {
+            let r = http(d.port, "POST", &format!("/cli/tunnel/{route}?token={OWNER_TOKEN}"), Some(body));
+            assert_eq!(r.status, 409, "{route} {body}: {}", r.body);
+            assert_eq!(json(&r.body), refusal, "{route} {body}");
+            assert_eq!(std::fs::read(&path).expect("cfg"), before, "{route} {body}: tunnel.json unchanged");
+        }
+
+        // The same label and token with other fields is not a move.
+        let r = http(
+            d.port,
+            "POST",
+            &format!("/cli/tunnel/config?token={OWNER_TOKEN}"),
+            Some(r#"{"subdomain":"acme","token":"tok-acme","autoStart":true}"#),
+        );
+        assert_eq!(r.status, 200, "other fields: {}", r.body);
+        assert!(json(&r.body).get("identityChange").is_none(), "{}", r.body);
+        let cfg = k2_core::tunnel::config::load().expect("cfg");
+        assert!(cfg.auto_start, "autoStart applied on a partner box");
+        assert_eq!((cfg.subdomain.as_str(), cfg.token.as_str()), ("acme", "tok-acme"));
+
+        // A k2.dev primary: both routes move as before.
+        seed_plain("acme", "tok-k2");
+        hold_names(k2_core::hosts::PRIMARY_ZONE, "tok-k2");
+        let r = http(
+            d.port,
+            "POST",
+            &format!("/cli/tunnel/switch?token={OWNER_TOKEN}"),
+            Some(r#"{"subdomain":"globex","token":"tok-k2","start":false}"#),
+        );
+        assert_eq!(r.status, 200, "switch on a k2.dev box: {}", r.body);
+        let v = json(&r.body);
+        assert_eq!(v["ok"], serde_json::json!(true), "{v}");
+        assert_eq!(v["subdomain"], serde_json::json!("globex"), "{v}");
+        let r = http(
+            d.port,
+            "POST",
+            &format!("/cli/tunnel/config?token={OWNER_TOKEN}"),
+            Some(r#"{"subdomain":"initech"}"#),
+        );
+        assert_eq!(r.status, 200, "config on a k2.dev box: {}", r.body);
+        let v = json(&r.body);
+        assert_eq!(v["subdomain"], serde_json::json!("initech"), "{v}");
+        assert_eq!(v["identityChange"]["ok"], serde_json::json!(true), "{v}");
+    });
+}

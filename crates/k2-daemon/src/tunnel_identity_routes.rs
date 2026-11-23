@@ -42,6 +42,25 @@ pub fn emit_identity_events(report: &IdentityChangeReport) {
     }
 }
 
+/// 409 with the named code when the move was refused because this box's
+/// names come only from the control plane (step A2b, nothing written);
+/// any other error is the route's 400, as before. 409 is a refusal to
+/// both CLIs (exit 3), never a usage error.
+fn refused(e: String) -> CliResponse {
+    if e != identity::MANAGED_BY_PROVIDER {
+        return CliResponse::bad_request(e);
+    }
+    CliResponse {
+        status: "409 Conflict",
+        content_type: "application/json",
+        body: serde_json::json!({
+            "ok": false,
+            "error": { "code": e, "hint": identity::MANAGED_BY_PROVIDER_HINT },
+        })
+        .to_string(),
+    }
+}
+
 fn to_json<T: serde::Serialize>(v: &T) -> String {
     serde_json::to_string(v).unwrap_or_else(|e| format!("{{\"error\":\"{e}\"}}"))
 }
@@ -71,14 +90,15 @@ pub async fn handle_config_post(upd: TunnelConfigUpdate, daemon_port: u16) -> Cl
             }
             CliResponse::ok_json(v.to_string())
         }
-        Err(e) => CliResponse::bad_request(e),
+        Err(e) => refused(e),
     }
 }
 
 /// `POST /cli/tunnel/switch` (JSON [`SwitchRequest`]): bind another
 /// subdomain and move everything to it; a failed step rolls back to the
 /// old name. 200 with the step report either way (`ok`, `rolledBack`,
-/// `error`); 400 only for bad input (nothing changed).
+/// `error`); 400 only for bad input, 409 `names_managed_by_provider` on a
+/// box managed by its provider (nothing changed either way).
 pub async fn handle_switch(body: &[u8], daemon_port: u16) -> CliResponse {
     let req: SwitchRequest = match serde_json::from_slice(body) {
         Ok(r) => r,
@@ -102,7 +122,7 @@ pub async fn handle_switch(body: &[u8], daemon_port: u16) -> CliResponse {
             emit_identity_events(&report);
             CliResponse::ok_json(to_json(&report))
         }
-        Err(e) => CliResponse::bad_request(e),
+        Err(e) => refused(e),
     }
 }
 

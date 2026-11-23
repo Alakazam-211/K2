@@ -430,6 +430,24 @@ fn the_small_readers() {
         "Switch failed: busy\nRolled back: the previous subdomain is still in place.\n"
     );
     assert_eq!(sw.exit, Exit::Error);
+    // Step A2b: a box managed by its provider is a refusal, exit 3, with
+    // the code and the hint; any other named code keeps exit 1.
+    assert_eq!(
+        switch_reader(br#"{"ok":false,"error":{"code":"names_managed_by_provider","hint":"This server's address is managed by its provider. Ask your provider to change it."}}"#),
+        shown(
+            "",
+            "Switch refused: names_managed_by_provider: This server's address is managed by its provider. Ask your provider to change it.\n",
+            Exit::Refused
+        )
+    );
+    assert_eq!(
+        switch_reader(br#"{"error":{"code":"x","hint":"h"}}"#),
+        shown(
+            "",
+            "Switch refused: {'code': 'x', 'hint': 'h'}\n",
+            Exit::Error
+        )
+    );
     let raised = switch_reader(br#"{"steps":"ab"}"#);
     assert!(raised
         .stderr

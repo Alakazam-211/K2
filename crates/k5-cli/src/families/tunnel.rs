@@ -946,7 +946,12 @@ pub fn switch_reader(raw: &[u8]) -> Shown {
             unreachable!("d.get passed")
         };
         if truthy(err) && get(pairs, "steps").is_none() {
-            o.err(&format!("Switch refused: {}", py::str_of(err.unwrap())));
+            let err = err.unwrap();
+            if let Some(hint) = managed_by_provider(err) {
+                o.err(&format!("Switch refused: {MANAGED_BY_PROVIDER}: {hint}"));
+                return Ok(Exit::Refused);
+            }
+            o.err(&format!("Switch refused: {}", py::str_of(err)));
             return Ok(Exit::Error);
         }
         let steps = or(get(pairs, "steps"), "");
@@ -978,6 +983,23 @@ pub fn switch_reader(raw: &[u8]) -> Shown {
         Ok(Exit::Error)
     })();
     o.done(r)
+}
+
+/// The daemon's refusal of a move on a box whose names come only from its
+/// provider (step A2b): exit 3, with the code and the hint.
+pub const MANAGED_BY_PROVIDER: &str = "names_managed_by_provider";
+
+/// The hint as the shell's Python prints `err.get("hint")`, when `err` is
+/// an object whose `code` is [`MANAGED_BY_PROVIDER`].
+pub fn managed_by_provider(err: &Value) -> Option<String> {
+    let Value::Object(e) = err else { return None };
+    match get(e, "code") {
+        Some(Value::Str(c)) if c.as_str() == Some(MANAGED_BY_PROVIDER) => {
+            let hint = get(e, "hint");
+            Some(hint.map_or_else(|| "None".to_string(), py::str_of))
+        }
+        _ => None,
+    }
 }
 
 /// `_k2_tunnel_release_print`'s reader (release and forget).

@@ -45,6 +45,9 @@ const ACCESS: &str = "jwt-acc-7272";
 const TUNNEL: &str = "tun-sec-9191";
 const DEVICE: &str = r#"{"subdomain":"","token":"","device_id":" dev-5151 "}"#;
 const CONFIG_OK: &str = r#"{"subdomain":"acme","tokenSet":true}"#;
+/// The daemon's refusal of a re-bind on a box whose names come only from
+/// its provider (step A2b).
+const MANAGED: &str = r#"{"ok":false,"error":{"code":"names_managed_by_provider","hint":"This server's address is managed by its provider. Ask your provider to change it."}}"#;
 
 fn zone() -> &'static str {
     k2_client::brand::INFRA_ZONE
@@ -600,6 +603,18 @@ fn connect_login_with_a_token_answers_as_the_shell_does() {
                 )],
                 ready,
                 1,
+                1,
+            ),
+            vec![ok_json(&one_row()), ok_json("[]")],
+        ),
+        row(
+            case(
+                "the config's refusal on a box managed by its provider: exit 3",
+                &["login", "--token", ACCESS],
+                &env(&[]),
+                vec![Reply::Answer(409, MANAGED.into())],
+                ready,
+                3,
                 1,
             ),
             vec![ok_json(&one_row()), ok_json("[]")],

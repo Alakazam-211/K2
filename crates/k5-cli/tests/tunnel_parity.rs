@@ -36,6 +36,10 @@ const FAILING: &str = r#"{"running":true,"frpc_healthy":false,"frpc_consecutive_
 const SUBDOMAINS: &str = r#"{"primary":"acme","targets":{"shop":{"target":"127.0.0.1:3000","projectId":"p1"},"docs":"127.0.0.1:4000","api":{"projectId":"p2"},"z":{"target":"http://[::1]:9","projectId":"p3"}}}"#;
 const PROJECTS: &str = r#"[{"id":"p1","name":"Shop é"},{"id":"p2"},"x",{"id":"p3","name":""}]"#;
 
+/// The daemon's refusal of a move on a box whose names come only from its
+/// provider (step A2b).
+const MANAGED: &str = r#"{"ok":false,"error":{"code":"names_managed_by_provider","hint":"This server's address is managed by its provider. Ask your provider to change it."}}"#;
+
 fn reply(body: &str) -> Reply {
     ok(body)
 }
@@ -576,6 +580,38 @@ fn tunnel_answers_as_the_shell_does() {
     for c in v {
         rig.check(&c);
     }
+}
+
+/// A switch the daemon refuses with [`MANAGED`].
+fn managed_switch(name: &'static str) -> Case {
+    case(
+        name,
+        &["switch", "globex", "--token", "tk-1", "--no-start"],
+        &[],
+        vec![Reply::Answer(409, MANAGED.into())],
+        owner_and_port,
+        3,
+        1,
+    )
+}
+
+/// Step A2b: a switch on a box managed by its provider is a 409 with a
+/// named code. Both CLIs print the code and the hint and exit 3.
+#[test]
+fn tunnel_switch_on_a_box_managed_by_its_provider_is_a_refusal() {
+    let rig = Rig::new(VERB, "provider");
+    rig.check(&managed_switch("switch: managed by its provider"));
+    let c = managed_switch("switch: managed by its provider, the words");
+    rig.prepare(Side::Bash, &c);
+    let b = rig.run(true, &c);
+    assert_eq!(rig.stub().left(), 0, "bash left the answer unused: {b:?}");
+    assert_eq!(b.code, Some(3), "bash: {b:?}");
+    assert_eq!(b.stdout, "", "bash: {b:?}");
+    assert_eq!(
+        b.stderr,
+        "Switch refused: names_managed_by_provider: This server's address is managed by its provider. Ask your provider to change it.\n",
+        "bash: {b:?}"
+    );
 }
 
 /// Answers a reader can't read, and shapes its Python doesn't expect.

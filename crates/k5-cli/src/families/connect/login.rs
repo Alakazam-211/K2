@@ -64,7 +64,7 @@ use super::logout::{self, ANON_KEY, ENV_URL};
 use super::{account_email, load, ACCOUNT_FILE, CONFIG, TUNNEL_FILE};
 use crate::daemon::Settings;
 use crate::exit::Exit;
-use crate::families::{get, py_get, py_space, Raise};
+use crate::families::{get, py_get, py_space, tunnel, Raise};
 use crate::out::json::{self, Options, Text, Value};
 use crate::out::pylib::json::decode_utf8;
 use crate::out::{self, py};
@@ -886,35 +886,55 @@ fn read_fd0(buf: &mut [u8]) -> usize {
     std::io::stdin().lock().read(buf).unwrap_or(0)
 }
 
-/// The `/cli/tunnel/config` reader: `Err` with its line.
-fn config_reader(raw: &str) -> Result<(), String> {
+/// The `/cli/tunnel/config` reader: `Err` with its line and its exit (3
+/// for a box managed by its provider, else 1).
+fn config_reader(raw: &str) -> Result<(), (String, Exit)> {
     let d = if strip(raw).is_empty() {
         Value::Object(Vec::new())
     } else {
         match json::parse(raw) {
             Ok(v) => v,
             Err(_) => {
-                return Err(format!(
-                    "Error: tunnel/config returned unparseable response: {}",
-                    repr_text(&first_200(raw))
+                return Err((
+                    format!(
+                        "Error: tunnel/config returned unparseable response: {}",
+                        repr_text(&first_200(raw))
+                    ),
+                    Exit::Error,
                 ))
             }
         }
     };
     let Value::Object(pairs) = &d else {
         let shown = Some(first_200(raw)).filter(|t| !t.is_empty());
-        return Err(format!(
-            "Error: tunnel/config failed: {}",
-            shown.unwrap_or_else(|| "empty".into())
+        return Err((
+            format!(
+                "Error: tunnel/config failed: {}",
+                shown.unwrap_or_else(|| "empty".into())
+            ),
+            Exit::Error,
         ));
     };
     if let Some(err) = get(pairs, "error").filter(|v| **v != Value::Null) {
-        return Err(format!("Error binding tunnel config: {}", hint(err)));
+        if let Some(said) = tunnel::managed_by_provider(err) {
+            let code = tunnel::MANAGED_BY_PROVIDER;
+            return Err((
+                format!("Error binding tunnel config: {code}: {said}"),
+                Exit::Refused,
+            ));
+        }
+        return Err((
+            format!("Error binding tunnel config: {}", hint(err)),
+            Exit::Error,
+        ));
     }
     if get(pairs, "tokenSet") == Some(&Value::Bool(false))
         && !get(pairs, "subdomain").is_some_and(py::truthy)
     {
-        return Err("Error: tunnel/config did not accept the token.".into());
+        return Err((
+            "Error: tunnel/config did not accept the token.".into(),
+            Exit::Error,
+        ));
     }
     Ok(())
 }
@@ -1156,10 +1176,10 @@ fn login(
         }
         Err(_) => String::new(),
     };
-    if let Err(line) = config_reader(&cfg_raw) {
+    if let Err((line, exit)) = config_reader(&cfg_raw) {
         out::stderr_line(&line);
-        closing.flush(&mut c1, Exit::Error);
-        return Err(Exit::Error);
+        closing.flush(&mut c1, exit);
+        return Err(exit);
     }
     let mut c2 = s2.client_on(port, would_refuse);
     let passport = c2.passport().is_some();
@@ -1258,23 +1278,39 @@ mod tests {
         );
         assert_eq!(
             config_reader(r#"{"tokenSet":false}"#),
-            Err("Error: tunnel/config did not accept the token.".into())
+            Err((
+                "Error: tunnel/config did not accept the token.".into(),
+                Exit::Error
+            ))
         );
         assert_eq!(
             config_reader(r#"{"error":{"hint":"no"}}"#),
-            Err("Error binding tunnel config: no".into())
+            Err(("Error binding tunnel config: no".into(), Exit::Error))
         );
         assert_eq!(
             config_reader(r#"{"error":{"code":"x"}}"#),
-            Err("Error binding tunnel config: None".into())
+            Err(("Error binding tunnel config: None".into(), Exit::Error))
+        );
+        // A box managed by its provider (step A2b): the code too, exit 3.
+        assert_eq!(
+            config_reader(
+                r#"{"ok":false,"error":{"code":"names_managed_by_provider","hint":"This server's address is managed by its provider. Ask your provider to change it."}}"#
+            ),
+            Err((
+                "Error binding tunnel config: names_managed_by_provider: This server's address is managed by its provider. Ask your provider to change it.".into(),
+                Exit::Refused
+            ))
         );
         assert_eq!(
             config_reader("[1]"),
-            Err("Error: tunnel/config failed: [1]".into())
+            Err(("Error: tunnel/config failed: [1]".into(), Exit::Error))
         );
         assert_eq!(
             config_reader("nope"),
-            Err("Error: tunnel/config returned unparseable response: 'nope'".into())
+            Err((
+                "Error: tunnel/config returned unparseable response: 'nope'".into(),
+                Exit::Error
+            ))
         );
         let no_answer = format!(
             "Error starting tunnel: no answer from the {PRODUCT} daemon on {START}; check with: {CLI} connect status"

@@ -581,6 +581,10 @@ except Exception:
 err = d.get("error") if isinstance(d, dict) else None
 if err is not None:
     hint = err.get("hint") if isinstance(err, dict) else err
+    # A box managed by its provider: the named code too, and exit 3.
+    if isinstance(err, dict) and err.get("code") == "names_managed_by_provider":
+        sys.stderr.write("Error binding tunnel config: %s: %s\n" % (err["code"], hint))
+        sys.exit(3)
     sys.stderr.write("Error binding tunnel config: %s\n" % hint)
     sys.exit(1)
 if not isinstance(d, dict):
@@ -590,7 +594,7 @@ if not isinstance(d, dict):
 if d.get("tokenSet") is False and not d.get("subdomain"):
     sys.stderr.write("Error: tunnel/config did not accept the token.\n")
     sys.exit(1)
-' || return 1
+' || return $?
 
     local start_resp
     # The tunnel is live only when the daemon says so: no answer (curl

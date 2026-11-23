@@ -876,8 +876,8 @@ try:
 except Exception as e:
     print(f"Failed to parse daemon response: {e}", file=sys.stderr); sys.exit(1)
 if d.get("error") and "steps" not in d:
-    err = d["error"]
-    print(f"Switch refused: {err}", file=sys.stderr); sys.exit(1)
+    err = d["error"]; named = isinstance(err, dict) and err.get("code") == "names_managed_by_provider"
+    print("Switch refused: %s: %s" % (err.get("code"), err.get("hint")) if named else f"Switch refused: {err}", file=sys.stderr); sys.exit(3 if named else 1)
 for s in d.get("steps") or []:
     mark = "ok " if s.get("ok") else "ERR"
     step = s.get("step", "")

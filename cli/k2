@@ -49363,8 +49363,8 @@ try:
 except Exception as e:
     print(f"Failed to parse daemon response: {e}", file=sys.stderr); sys.exit(1)
 if d.get("error") and "steps" not in d:
-    err = d["error"]
-    print(f"Switch refused: {err}", file=sys.stderr); sys.exit(1)
+    err = d["error"]; named = isinstance(err, dict) and err.get("code") == "names_managed_by_provider"
+    print("Switch refused: %s: %s" % (err.get("code"), err.get("hint")) if named else f"Switch refused: {err}", file=sys.stderr); sys.exit(3 if named else 1)
 for s in d.get("steps") or []:
     mark = "ok " if s.get("ok") else "ERR"
     step = s.get("step", "")
@@ -55425,6 +55425,10 @@ except Exception:
 err = d.get("error") if isinstance(d, dict) else None
 if err is not None:
     hint = err.get("hint") if isinstance(err, dict) else err
+    # A box managed by its provider: the named code too, and exit 3.
+    if isinstance(err, dict) and err.get("code") == "names_managed_by_provider":
+        sys.stderr.write("Error binding tunnel config: %s: %s\n" % (err["code"], hint))
+        sys.exit(3)
     sys.stderr.write("Error binding tunnel config: %s\n" % hint)
     sys.exit(1)
 if not isinstance(d, dict):
@@ -55434,7 +55438,7 @@ if not isinstance(d, dict):
 if d.get("tokenSet") is False and not d.get("subdomain"):
     sys.stderr.write("Error: tunnel/config did not accept the token.\n")
     sys.exit(1)
-' || return 1
+' || return $?
 
     local start_resp
     # The tunnel is live only when the daemon says so: no answer (curl

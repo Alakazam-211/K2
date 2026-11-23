@@ -497,7 +497,7 @@ pub fn mint_open_code(conn: &Connection, label: &str, path: &str, user: &str) ->
 pub fn open_url(label: &str, code: &str) -> Option<String> {
     let primary = crate::tunnel::subdomains::current().primary.clone();
     (!primary.is_empty()).then(|| {
-        format!("https://{label}.{primary}.{}{RESERVED_PATH}open?code={code}", crate::tunnel::config::SUBDOMAIN_HOST)
+        format!("https://{label}.{}{RESERVED_PATH}open?code={code}", crate::tunnel::names::this_primary_host(&primary))
     })
 }
 

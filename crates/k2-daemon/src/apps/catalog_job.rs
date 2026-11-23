@@ -1043,7 +1043,7 @@ pub(crate) fn error_command(j: &JobRow) -> Option<String> {
 
 pub(crate) fn job_view(j: &JobRow) -> J {
     let sub = super::origins::box_subdomain();
-    let url = (!sub.is_empty()).then(|| format!("https://{}.{sub}.{}", j.address, k2_core::tunnel::config::SUBDOMAIN_HOST));
+    let url = (!sub.is_empty()).then(|| format!("https://{}.{}", j.address, k2_core::tunnel::names::this_primary_host(&sub)));
     let steps: Vec<J> = jobs::STEPS
         .iter()
         .map(|s| {

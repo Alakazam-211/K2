@@ -35,9 +35,9 @@ fn parse(v: &Value) -> Option<(String, Option<String>)> {
     Some((app, v.get("url").and_then(Value::as_str).map(str::to_string)))
 }
 
-/// `https://meet.<label>.k2.dev`.
+/// `https://meet.<label>.k2.dev`: `meet.` under this box's primary name.
 pub fn meet_url(label: &str) -> String {
-    format!("https://{MEET_LABEL}.{label}.{}", k2_core::tunnel::config::SUBDOMAIN_HOST)
+    format!("https://{MEET_LABEL}.{}", k2_core::tunnel::names::this_primary_host(label))
 }
 
 /// The App bound to `meet` on this box right now, read from the live

@@ -246,6 +246,8 @@ pub fn decide(offer: &Offer, local_status: &serde_json::Value, now: i64) -> Deci
     if !crate::compute::enroll::valid_name(&t.node_name) {
         return Decision::Skip { ok: false, code: "bad_offer" };
     }
+    // The controller's name (another box, from the signed ticket), so
+    // built, never from this box's names seam (A10/A13).
     let host = crate::hosts::box_host(&sub);
     let state = node["state"].as_str().unwrap_or("unenrolled");
     if enrolled_state(state) {

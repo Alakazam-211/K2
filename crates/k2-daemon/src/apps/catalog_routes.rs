@@ -163,7 +163,7 @@ pub(crate) fn reasons(e: &Entry, f: &Facts) -> Vec<Why> {
 
 fn url_of(label: &str) -> Option<String> {
     let sub = super::origins::box_subdomain();
-    (!sub.is_empty()).then(|| format!("https://{label}.{sub}.{}", k2_core::tunnel::config::SUBDOMAIN_HOST))
+    (!sub.is_empty()).then(|| format!("https://{label}.{}", k2_core::tunnel::names::this_primary_host(&sub)))
 }
 
 fn lineage_of(entry: &str) -> R<Vec<jobs::Lineage>> {

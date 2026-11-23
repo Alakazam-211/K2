@@ -400,6 +400,8 @@ pub fn peer_host_key(subdomain: &str, base_url: &str) -> Option<String> {
         if sub.contains(':') || sub.contains('.') {
             return Some(sub);
         }
+        // A peer's name, not this box's: built until stored names are full
+        // names (A10/A13), never from this box's names seam.
         return Some(format!("{sub}.{}", k2_core::tunnel::config::SUBDOMAIN_HOST));
     }
     let base = base_url.trim().to_ascii_lowercase();

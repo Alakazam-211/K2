@@ -1083,7 +1083,7 @@ pub(crate) fn hold_without_switch(path: &str, who: &Who, body: &[u8]) -> Option<
             } else {
                 let sub = super::origins::box_subdomain();
                 let sub = if sub.is_empty() { "<this box>".to_string() } else { sub };
-                lines.push(format!("hostname: {h}.{sub}.{}", k2_core::tunnel::config::SUBDOMAIN_HOST));
+                lines.push(format!("hostname: {h}.{}", k2_core::tunnel::names::this_primary_host(&sub)));
             }
         }
         let r = file(&Filing {

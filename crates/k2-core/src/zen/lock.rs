@@ -453,11 +453,12 @@ impl ZenFiles {
     }
 }
 
-/// This computer's Connect name (`<sub>.k2.dev`), when it has one.
+/// This computer's Connect name (`<sub>.k2.dev`, or the names list's
+/// primary when the switch is on), when it has one.
 pub fn this_host() -> Option<String> {
     let cfg = crate::tunnel::config::load().ok()?;
     let sub = cfg.subdomain.trim().to_ascii_lowercase();
-    (!sub.is_empty()).then(|| format!("{sub}.{}", crate::tunnel::config::SUBDOMAIN_HOST))
+    (!sub.is_empty()).then(|| crate::tunnel::names::primary_host(&cfg, &sub))
 }
 
 /// Garden v3 data sources (contract-sources-v1 §4.1 step 8, GV16): the

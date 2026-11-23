@@ -271,9 +271,10 @@ impl ExportOptions {
 /// (`rosson.k2.dev`), else the machine's host name, else "this computer".
 pub fn default_source_host() -> String {
     let sub = crate::federation::address_notice::local_address().subdomain;
+    // The zone strip waits for stored full names (A10); the name is the seam's.
     let sub = sub.trim().trim_end_matches(crate::hosts::ZONE_SUFFIX);
     if !sub.is_empty() {
-        return crate::hosts::box_host(&sub);
+        return crate::tunnel::names::this_primary_host(sub);
     }
     machine_host_name().unwrap_or_else(|| "this computer".to_string())
 }

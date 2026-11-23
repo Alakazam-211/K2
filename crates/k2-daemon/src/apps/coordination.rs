@@ -39,7 +39,7 @@ pub fn this_host() -> Option<String> {
     } else if sub.contains('.') {
         Some(sub)
     } else {
-        Some(format!("{sub}.{}", k2_core::tunnel::config::SUBDOMAIN_HOST))
+        Some(k2_core::tunnel::names::this_primary_host(&sub))
     }
 }
 

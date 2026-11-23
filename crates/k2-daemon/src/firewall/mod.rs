@@ -321,16 +321,22 @@ pub fn status_json(daemon_port: u16) -> Result<Value, String> {
 
 /// The text `k2 firewall` prints (`?format=text`).
 pub fn status_text(s: &Value) -> String {
-    status_text_in(s, k2_core::hosts::ZONE_SUFFIX)
+    status_text_with(s, &|l| k2_core::tunnel::names::this_primary_host(l))
 }
 
 /// [`status_text`] with the box's name built under `zone_suffix`.
+#[cfg(test)]
 fn status_text_in(s: &Value, zone_suffix: &str) -> String {
+    status_text_with(s, &|l| format!("{l}{zone_suffix}"))
+}
+
+/// [`status_text`] with the box's name made from its label by `host`.
+fn status_text_with(s: &Value, host: &dyn Fn(&str) -> String) -> String {
     let v = &s["view"];
     let mut out = String::new();
     out.push_str(&format!("firewall view  {} (v{}, {})\n", v["hash"].as_str().unwrap_or("?"), v["version"], v["daemon"].as_str().unwrap_or("?")));
     if let Some(l) = v["box"]["label"].as_str() {
-        out.push_str(&format!("box            {l}{zone_suffix}"));
+        out.push_str(&format!("box            {}", host(l)));
         if let Some(ips) = v["box"]["publicIps"].as_array().filter(|a| !a.is_empty()) {
             out.push_str(&format!("  ({})", ips.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", ")));
         }

@@ -287,7 +287,7 @@ pub fn this_host() -> String {
     } else if p.contains('.') {
         p.to_string()
     } else {
-        k2_core::hosts::box_host(&p)
+        k2_core::tunnel::names::this_primary_host(p)
     }
 }
 

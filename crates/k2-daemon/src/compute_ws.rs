@@ -367,7 +367,7 @@ pub fn controller_label() -> String {
             if s.contains('.') {
                 s.to_string()
             } else {
-                k2_core::hosts::box_host(&s)
+                k2_core::tunnel::names::primary_host(&cfg, s)
             }
         }
         _ => hostname(),

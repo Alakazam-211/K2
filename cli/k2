@@ -49759,7 +49759,8 @@ OUTPUT CONTRACT
   ERRORS on stderr (human text today for most tunnel verbs)
 
 EXIT CODES
-  0 ok · 1 error
+  0 ok · 1 error · 3 refused (names_managed_by_provider: this server's
+  address is managed by its provider)
 EOF
             exit 0
             ;;
@@ -54920,7 +54921,8 @@ ACCOUNT SERVER
   There is no automatic switch between servers.
 
 EXIT CODES
-  0 ok · 1 error · 2 bad usage
+  0 ok · 1 error · 2 bad usage · 3 refused (names_managed_by_provider: this
+  server's address is managed by its provider)
 EOF
 }
 

@@ -33,4 +33,5 @@ ACCOUNT SERVER
   There is no automatic switch between servers.
 
 EXIT CODES
-  0 ok · 1 error · 2 bad usage
+  0 ok · 1 error · 2 bad usage · 3 refused (names_managed_by_provider: this
+  server's address is managed by its provider)

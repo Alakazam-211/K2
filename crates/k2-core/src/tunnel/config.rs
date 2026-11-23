@@ -219,6 +219,16 @@ pub struct TunnelConfig {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub relay_default: Option<String>,
 
+    /// Multi-zone step A2: where the box's names come from (`off`,
+    /// `shadow`, `on`; see [`super::names::Mode`] and
+    /// [`super::names::mode_for`]). Absent = `off`, the built
+    /// `<label>.k2.dev`, unless the names list's primary zone is not k2.dev.
+    /// A loose string like `failover`: an unknown value never makes
+    /// `tunnel.json` unreadable. Set by hand or by the operator, never by a
+    /// route: [`super::TunnelConfigUpdate`] does not carry it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub names_mode: Option<String>,
+
     /// 0.45.7: set by [`load`] when the token lives in the K2 vault and
     /// the vault could NOT be read (locked, unavailable, a transient
     /// keychain error). `token` is then empty, but that empty means
@@ -345,6 +355,7 @@ impl Default for TunnelConfig {
             relays_fetched_at: None,
             failover: None,
             relay_default: None,
+            names_mode: None,
             token_home: None,
             token_read_error: None,
             confirmed_label: None,
@@ -916,6 +927,7 @@ mod tests {
                 relays_fetched_at: Some(1_792_060_000),
                 failover: Some("legacy".to_string()),
                 relay_default: Some("legacy".to_string()),
+                names_mode: Some("shadow".to_string()),
                 token_home: None,
                 token_read_error: None,
                 confirmed_label: None,

@@ -2,11 +2,13 @@
 //!
 //! The relay-list answer ([`super::relay_list`]) may carry the names the
 //! box has in each zone. This module parses them, keeps the last good set
-//! in memory and on disk, and exposes it read-only. NOTHING uses the names
-//! yet: the first consumer is step A2 (sending the primary name in
-//! `X-K2-Subdomain`), and every later use comes with its own sign-off. So
-//! with the fields absent, which is every answer today, behaviour is the
-//! same as before this module existed.
+//! in memory and on disk, and exposes it read-only. Step A2 adds the only
+//! way the rest of the daemon reads them: the switch ([`Mode`]) and the
+//! seam ([`primary_host`], [`hosts`]). With the switch off, the seam
+//! builds `<label>.k2.dev` exactly as before. Sending the primary name in
+//! `X-K2-Subdomain` is step A7, and every later use comes with its own
+//! sign-off. So with the fields absent, which is every answer today,
+//! behaviour is the same as before this module existed.
 //!
 //! **Wire** (additive under the relay list's `v:1`; unknown fields stay
 //! ignored):
@@ -373,12 +375,16 @@ struct State {
     held: Option<BoxNames>,
     /// The last problem logged (log-once).
     logged: Option<String>,
+    /// The shadow disagreements already logged (each once, see
+    /// [`Mode::Shadow`]).
+    shadow_logged: Vec<String>,
 }
 
 static STATE: Mutex<State> = Mutex::new(State {
     loaded_for: None,
     held: None,
     logged: None,
+    shadow_logged: Vec::new(),
 });
 
 fn lock() -> MutexGuard<'static, State> {
@@ -551,8 +557,8 @@ pub(crate) fn apply(answer: &NamesAnswer, cfg: &TunnelConfig) -> ApplyOutcome {
 // ── Read-only accessors ───────────────────────────────────────────────
 
 /// This box's active names, or `None` (none learned, or revoked). Memory
-/// only, never I/O. Nothing calls it yet: step A2 (the primary name in
-/// `X-K2-Subdomain`) is the first consumer.
+/// only, never I/O. Code that needs a name reads it through the seam
+/// ([`primary_host`], [`hosts`]), which honours the switch.
 pub fn current() -> Option<Names> {
     match &lock().held {
         Some(BoxNames::Active(n)) => Some(n.clone()),
@@ -575,6 +581,163 @@ pub fn version() -> Option<u64> {
 #[cfg(test)]
 #[path = "names_vectors_tests.rs"]
 mod vectors_tests;
+
+// ── The switch and the seam (step A2) ─────────────────────────────────
+
+/// Env var that overrides the switch, for tests only (`off`, `shadow`,
+/// `on`): a release build never reads it ([`MODE_ENV_HONOURED`]). The
+/// switch itself is `tunnel.json` `names_mode`. No route, CLI verb or agent
+/// writes it: `/cli/tunnel/config` takes only its own fields.
+pub const MODE_ENV: &str = "K5_TUNNEL_NAMES";
+
+/// Whether this build reads [`MODE_ENV`]: debug builds (tests and dev
+/// daemons) only. A release daemon takes the switch from `tunnel.json`.
+pub const MODE_ENV_HONOURED: bool = cfg!(debug_assertions);
+
+fn env_override() -> Option<String> {
+    env_override_in(MODE_ENV_HONOURED, || std::env::var(MODE_ENV).ok())
+}
+
+fn env_override_in(honoured: bool, read: impl FnOnce() -> Option<String>) -> Option<String> {
+    if honoured {
+        read()
+    } else {
+        None
+    }
+}
+
+/// Whether the box takes its names from the list ([`current`]) or builds
+/// them from its label, as before.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Mode {
+    /// Today's path: every name is `<label>.k2.dev`, built. The default for
+    /// a box whose primary zone is k2.dev.
+    #[default]
+    Off,
+    /// Works out both answers, uses the built one, and logs each
+    /// disagreement once.
+    Shadow,
+    /// Uses the list. With no list (an older control plane) it falls back
+    /// to the built name.
+    On,
+}
+
+impl Mode {
+    /// The `tunnel.json` value or the env var. `None` = not recognised.
+    pub fn parse(raw: &str) -> Option<Mode> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "off" => Some(Mode::Off),
+            "shadow" => Some(Mode::Shadow),
+            "on" => Some(Mode::On),
+            _ => None,
+        }
+    }
+
+    /// The status and log name.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Mode::Off => "off",
+            Mode::Shadow => "shadow",
+            Mode::On => "on",
+        }
+    }
+}
+
+/// The switch in force for `cfg`, in this order:
+/// 1. a recognised [`MODE_ENV`] (the test override, debug builds only);
+/// 2. `on` when the list's primary zone is not k2.dev: such a box has no
+///    built name that works, so it never waits for the rollout;
+/// 3. a recognised `tunnel.json` `names_mode`;
+/// 4. `off`.
+///
+/// An unknown value is ignored, never fatal.
+pub fn mode_for(cfg: &TunnelConfig) -> Mode {
+    let env = env_override();
+    mode_from(env.as_deref(), cfg.names_mode.as_deref(), current().as_ref())
+}
+
+/// [`mode_for`] the `tunnel.json` on disk, read without the token (never
+/// the vault). A missing or unreadable file counts as no setting.
+pub fn mode() -> Mode {
+    mode_for(&super::config::load_without_token().unwrap_or_default())
+}
+
+fn mode_from(env: Option<&str>, stored: Option<&str>, names: Option<&Names>) -> Mode {
+    if let Some(m) = env.and_then(Mode::parse) {
+        return m;
+    }
+    if names.is_some_and(|n| n.primary_zone != crate::hosts::PRIMARY_ZONE) {
+        return Mode::On;
+    }
+    stored.and_then(Mode::parse).unwrap_or_default()
+}
+
+/// This box's primary name. `label` is the label the caller has always
+/// built from; with the switch off, or no list held, the answer is
+/// `<label>.k2.dev` byte for byte, as `hosts::box_host` builds it.
+pub fn primary_host(cfg: &TunnelConfig, label: &str) -> String {
+    let mode = mode_for(cfg);
+    primary_host_in(mode, current().as_ref(), label)
+}
+
+/// [`primary_host`] for a caller that has no config at hand: the switch
+/// comes from the `tunnel.json` on disk ([`mode`]).
+pub fn this_primary_host(label: &str) -> String {
+    let mode = mode();
+    primary_host_in(mode, current().as_ref(), label)
+}
+
+/// Every name of this box, primary first. With the switch off, or no list
+/// held, that is the one built name, `<label>.k2.dev`.
+pub fn hosts(cfg: &TunnelConfig, label: &str) -> Vec<String> {
+    let mode = mode_for(cfg);
+    hosts_in(mode, current().as_ref(), label)
+}
+
+fn primary_host_in(mode: Mode, names: Option<&Names>, label: &str) -> String {
+    let built = crate::hosts::box_host(label);
+    let listed = names.map(|n| n.primary().fqdn.clone());
+    pick(mode, built, listed)
+}
+
+fn hosts_in(mode: Mode, names: Option<&Names>, label: &str) -> Vec<String> {
+    let built = vec![crate::hosts::box_host(label)];
+    let listed = names.map(|n| {
+        let primary = n.primary();
+        std::iter::once(primary.fqdn.clone())
+            .chain(n.entries.iter().filter(|e| e.zone != primary.zone).map(|e| e.fqdn.clone()))
+            .collect::<Vec<_>>()
+    });
+    pick(mode, built, listed)
+}
+
+/// The answer for `mode`: the list's when on and a list is held, else the
+/// built one. In shadow, a list that disagrees is logged once.
+fn pick<T: PartialEq + std::fmt::Debug>(mode: Mode, built: T, listed: Option<T>) -> T {
+    match (mode, listed) {
+        (Mode::On, Some(l)) => l,
+        (Mode::Shadow, Some(l)) if l != built => {
+            shadow_log(format!("built {built:?}, the list says {l:?}"));
+            built
+        }
+        _ => built,
+    }
+}
+
+/// Most shadow disagreements remembered for log-once.
+const SHADOW_LOG_MAX: usize = 32;
+
+fn shadow_log(line: String) {
+    let mut st = lock();
+    if st.shadow_logged.iter().any(|l| *l == line) {
+        return;
+    }
+    crate::log_debug!("[tunnel/names] shadow: {line}");
+    if st.shadow_logged.len() >= SHADOW_LOG_MAX {
+        st.shadow_logged.remove(0);
+    }
+    st.shadow_logged.push(line);
+}
 
 /// Forget the in-memory state, as at a daemon start (tests).
 #[cfg(test)]
@@ -1068,6 +1231,187 @@ mod tests {
             assert_eq!(version(), Some(5), "today's form reads back");
             assert_eq!(current().expect("held").entries[0].features, vec!["e2e"]);
             reset_for_test();
+        });
+    }
+
+    // ── The switch and the seam (A2) ──
+
+    fn names_of(primary: &str, list: &[(&str, &str)]) -> Names {
+        Names {
+            version: 1,
+            primary_zone: primary.to_string(),
+            entries: list
+                .iter()
+                .map(|(zone, fqdn)| NameEntry {
+                    zone: zone.to_string(),
+                    fqdn: fqdn.to_string(),
+                    features: vec!["e2e".to_string()],
+                    turn: None,
+                })
+                .collect(),
+        }
+    }
+
+    fn k2_box() -> Names {
+        names_of("k2.dev", &[("k2.dev", "acme.k2.dev"), ("partner.example", "acme.partner.example")])
+    }
+
+    fn partner_box() -> Names {
+        names_of("partner.example", &[("k2.dev", "acme.k2.dev"), ("partner.example", "acme.partner.example")])
+    }
+
+    #[test]
+    fn the_switch_reads_off_shadow_and_on_and_nothing_else() {
+        assert_eq!(Mode::parse("off"), Some(Mode::Off));
+        assert_eq!(Mode::parse(" Shadow "), Some(Mode::Shadow));
+        assert_eq!(Mode::parse("ON"), Some(Mode::On));
+        assert_eq!(Mode::parse("yes"), None);
+        assert_eq!(Mode::parse(""), None);
+        for m in [Mode::Off, Mode::Shadow, Mode::On] {
+            assert_eq!(Mode::parse(m.as_str()), Some(m));
+        }
+        assert_eq!(Mode::default(), Mode::Off);
+    }
+
+    /// A k2.dev box is off unless tunnel.json says otherwise; a box whose
+    /// primary zone is not k2.dev is on by itself; the env var overrides
+    /// both (tests only); unknown values are ignored.
+    #[test]
+    fn the_switch_defaults_off_for_k2_dev_and_on_for_a_partner_primary() {
+        assert_eq!(mode_from(None, None, None), Mode::Off, "no list, no setting");
+        assert_eq!(mode_from(None, None, Some(&k2_box())), Mode::Off, "a k2.dev primary");
+        assert_eq!(mode_from(None, Some("shadow"), Some(&k2_box())), Mode::Shadow);
+        assert_eq!(mode_from(None, Some("on"), None), Mode::On);
+        assert_eq!(mode_from(None, Some("bogus"), Some(&k2_box())), Mode::Off);
+        assert_eq!(mode_from(None, None, Some(&partner_box())), Mode::On, "partner primary");
+        assert_eq!(
+            mode_from(None, Some("off"), Some(&partner_box())),
+            Mode::On,
+            "tunnel.json cannot turn a partner box off: it has no built name that works"
+        );
+        let k5 = names_of("k5.dev", &[("k5.dev", "acme.k5.dev")]);
+        assert_eq!(mode_from(None, None, Some(&k5)), Mode::On, "only k2.dev builds");
+        assert_eq!(mode_from(Some("off"), Some("on"), Some(&partner_box())), Mode::Off, "env wins");
+        assert_eq!(mode_from(Some("shadow"), None, None), Mode::Shadow);
+        assert_eq!(mode_from(Some("nope"), Some("on"), None), Mode::On, "bad env: tunnel.json");
+    }
+
+    /// The env override is never even read when the build does not honour
+    /// it, and only debug builds do.
+    #[test]
+    fn the_env_override_is_read_only_when_the_build_honours_it() {
+        assert_eq!(
+            env_override_in(false, || panic!("a build that does not honour {MODE_ENV} read it")),
+            None
+        );
+        assert_eq!(env_override_in(true, || Some("on".to_string())).as_deref(), Some("on"));
+        assert_eq!(MODE_ENV_HONOURED, cfg!(debug_assertions));
+    }
+
+    /// Run in a release-profile test build (`cargo test --release`): the
+    /// override is off there, so a release daemon ignores the env var.
+    #[cfg(not(debug_assertions))]
+    #[test]
+    fn a_release_build_ignores_the_env_override() {
+        assert!(!MODE_ENV_HONOURED);
+        assert_eq!(env_override(), None);
+    }
+
+    #[test]
+    fn the_seam_builds_the_old_name_when_off_or_without_a_list() {
+        for mode in [Mode::Off, Mode::Shadow, Mode::On] {
+            assert_eq!(primary_host_in(mode, None, "acme"), "acme.k2.dev", "{mode:?}");
+            assert_eq!(hosts_in(mode, None, "acme"), vec!["acme.k2.dev"], "{mode:?}");
+        }
+        let p = partner_box();
+        assert_eq!(primary_host_in(Mode::Off, Some(&p), "acme"), "acme.k2.dev");
+        assert_eq!(hosts_in(Mode::Off, Some(&p), "acme"), vec!["acme.k2.dev"]);
+        // Byte for byte what box_host builds, odd labels included.
+        for label in ["", "Acme", " acme ", "acme.k2.dev"] {
+            assert_eq!(primary_host_in(Mode::Off, None, label), crate::hosts::box_host(label));
+        }
+    }
+
+    #[test]
+    fn the_seam_reads_the_list_when_on_primary_first() {
+        let p = partner_box();
+        assert_eq!(primary_host_in(Mode::On, Some(&p), "acme"), "acme.partner.example");
+        assert_eq!(
+            hosts_in(Mode::On, Some(&p), "acme"),
+            vec!["acme.partner.example", "acme.k2.dev"],
+            "primary first, then the rest in list order"
+        );
+        let k = k2_box();
+        assert_eq!(primary_host_in(Mode::On, Some(&k), "acme"), "acme.k2.dev");
+        assert_eq!(hosts_in(Mode::On, Some(&k), "acme"), vec!["acme.k2.dev", "acme.partner.example"]);
+    }
+
+    #[test]
+    fn shadow_uses_the_built_name_even_when_the_list_disagrees() {
+        let p = partner_box();
+        assert_eq!(primary_host_in(Mode::Shadow, Some(&p), "acme"), "acme.k2.dev");
+        assert_eq!(hosts_in(Mode::Shadow, Some(&p), "acme"), vec!["acme.k2.dev"]);
+        let k = k2_box();
+        assert_eq!(primary_host_in(Mode::Shadow, Some(&k), "acme"), "acme.k2.dev");
+    }
+
+    /// The seam reads what the relay list stored, and the switch in
+    /// tunnel.json, end to end.
+    #[test]
+    fn the_seam_follows_the_stored_list_and_the_tunnel_json_switch() {
+        if env_override().is_some() {
+            panic!("{MODE_ENV} is set in the test environment; unset it to run this test");
+        }
+        with_temp_home(|| {
+            reset_for_test();
+            let mut c = cfg("k2c_seam");
+            let body = ok_body(
+                4,
+                ZONE,
+                &[entry(ZONE, &format!("acme.{ZONE}")), entry("k2.dev", "acme.k2.dev")],
+            );
+            assert_eq!(apply(&parse(&wire(&body)), &c), ApplyOutcome::Replaced);
+            assert_eq!(mode_for(&c), Mode::On, "a non-k2.dev primary is on by itself");
+            assert_eq!(primary_host(&c, "acme"), format!("acme.{ZONE}"));
+            assert_eq!(hosts(&c, "acme"), vec![format!("acme.{ZONE}"), "acme.k2.dev".to_string()]);
+
+            reset_for_test();
+            let body = ok_body(5, "k2.dev", &[entry("k2.dev", "renamed.k2.dev")]);
+            assert_eq!(apply(&parse(&wire(&body)), &c), ApplyOutcome::Replaced);
+            assert_eq!(mode_for(&c), Mode::Off);
+            assert_eq!(primary_host(&c, "acme"), "acme.k2.dev", "off: built from the label");
+            c.names_mode = Some("shadow".to_string());
+            assert_eq!(primary_host(&c, "acme"), "acme.k2.dev", "shadow: built, disagreement logged");
+            c.names_mode = Some("on".to_string());
+            assert_eq!(primary_host(&c, "acme"), "renamed.k2.dev", "on: the list");
+
+            // this_primary_host reads the switch from tunnel.json on disk.
+            crate::tunnel::config::save(&c).expect("save");
+            assert_eq!(mode(), Mode::On);
+            assert_eq!(this_primary_host("acme"), "renamed.k2.dev");
+            c.names_mode = None;
+            crate::tunnel::config::save(&c).expect("save");
+            assert_eq!(mode(), Mode::Off);
+            assert_eq!(this_primary_host("acme"), "acme.k2.dev");
+        });
+    }
+
+    /// No route writes the switch: the /cli/tunnel/config update has no
+    /// such field, so a body that names it changes nothing.
+    #[test]
+    fn the_config_route_cannot_set_the_switch() {
+        with_temp_home(|| {
+            let mut c = cfg("k2c_route");
+            c.names_mode = Some("off".to_string());
+            crate::tunnel::config::save(&c).expect("save");
+            let upd: crate::tunnel::TunnelConfigUpdate = serde_json::from_str(
+                r#"{"namesMode":"on","names_mode":"on","subdomain":"acme"}"#,
+            )
+            .expect("an update body");
+            crate::tunnel::set_config(upd).expect("set_config");
+            let back = crate::tunnel::config::load_without_token().expect("load");
+            assert_eq!(back.subdomain, "acme", "the update itself applied");
+            assert_eq!(back.names_mode.as_deref(), Some("off"), "the switch did not move");
         });
     }
 }

@@ -127,6 +127,27 @@ pub struct IdentityChangeReport {
     pub status: TunnelStatus,
 }
 
+/// The refusal for a move on a box whose names come only from the control
+/// plane ([`super::names::managed_by_provider`], step A2b): the `Err` of
+/// [`switch_subdomain`] and [`apply_config`], with nothing written. The
+/// route sends it as a named code with [`MANAGED_BY_PROVIDER_HINT`].
+pub const MANAGED_BY_PROVIDER: &str = "names_managed_by_provider";
+/// The hint that goes with [`MANAGED_BY_PROVIDER`].
+pub const MANAGED_BY_PROVIDER_HINT: &str = "This server's address is managed by its provider. Ask your provider to change it.";
+
+/// Whether `upd` binds another label or token than `cfg` holds: a
+/// subdomain whose trimmed value differs, or a token that is not blank
+/// (`set_config` ignores a blank one) and differs.
+fn rebinds(upd: &super::TunnelConfigUpdate, cfg: &TunnelConfig) -> bool {
+    let sub = upd.subdomain.as_deref().is_some_and(|s| s.trim() != cfg.subdomain.trim());
+    let token = upd
+        .token
+        .as_deref()
+        .map(str::trim)
+        .is_some_and(|t| !t.is_empty() && t != cfg.token.trim());
+    sub || token
+}
+
 fn non_empty(s: &str) -> Option<String> {
     let s = s.trim();
     (!s.is_empty()).then(|| s.to_string())
@@ -325,7 +346,9 @@ fn reconcile_locked(
 /// (the config is what runs; a config write no longer leaves the old name
 /// half-alive). An explicit owner token write is a re-pair: see
 /// [`super::unpair::note_repair`]. Returns the redacted view and, when
-/// the identity changed, the report.
+/// the identity changed, the report. On a box managed by its provider, an
+/// update that binds another label or token is [`MANAGED_BY_PROVIDER`]
+/// and writes nothing; other fields still apply.
 pub fn apply_config(
     upd: super::TunnelConfigUpdate,
     daemon_port: u16,
@@ -333,6 +356,9 @@ pub fn apply_config(
 ) -> Result<(super::TunnelConfigView, Option<IdentityChangeReport>), String> {
     let _g = identity_lock().lock().unwrap_or_else(|p| p.into_inner());
     let before = config::load()?;
+    if rebinds(&upd, &before) && super::names::managed_by_provider(&before) {
+        return Err(MANAGED_BY_PROVIDER.to_string());
+    }
     let previous = TunnelIdentity::of(&before);
     let was_running = connector::running_config().is_some();
     let new_token = upd.token.clone();
@@ -482,7 +508,9 @@ impl DiskSnapshot {
 /// old identity (the old tunnel is restarted when it was running), so a
 /// failed switch leaves the old name working. The report says which step failed and `rolledBack`.
 ///
-/// Input errors (bad label, missing token) are `Err` and change nothing.
+/// Input errors (bad label, missing token) are `Err` and change nothing,
+/// and so is any switch on a box managed by its provider
+/// ([`MANAGED_BY_PROVIDER`]).
 pub fn switch_subdomain(
     req: SwitchRequest,
     daemon_port: u16,
@@ -499,6 +527,9 @@ pub fn switch_subdomain(
     let _g = identity_lock().lock().unwrap_or_else(|p| p.into_inner());
 
     let before = config::load()?;
+    if super::names::managed_by_provider(&before) {
+        return Err(MANAGED_BY_PROVIDER.to_string());
+    }
     let token = match req.token.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
         Some(t) => t.to_string(),
         None if before.subdomain.trim().eq_ignore_ascii_case(&label)
@@ -1258,6 +1289,121 @@ mod tests {
             assert!(no_token.contains("needs its tunnel token"), "{no_token}");
             assert_eq!(std::fs::read(config::config_path()).expect("cfg"), before);
             assert!(valid_label("rig1-mac") && valid_label("a") && !valid_label("A") && !valid_label(""));
+        });
+    }
+
+    // ── Step A2b: a box managed by its provider refuses the move ──
+
+    /// Holds a names list for `token` with both zones and `primary` as the
+    /// primary zone, as a relay-list answer would.
+    fn hold_names(primary: &str, token: &str) {
+        use crate::tunnel::names;
+        let k2 = crate::hosts::PRIMARY_ZONE;
+        let body = format!(
+            r#"{{"names":[{{"zone":"{k2}","fqdn":"acme.{k2}","features":["e2e"]}},{{"zone":"partner.example","fqdn":"acme.partner.example","features":["e2e"]}}],"primaryZone":"{primary}","namesVersion":1,"namesStatus":"ok"}}"#
+        );
+        let wire: names::WireNames = serde_json::from_str(&body).expect("a names block");
+        let cfg = TunnelConfig { token: token.to_string(), ..Default::default() };
+        assert_eq!(names::apply(&names::parse(&wire), &cfg), names::ApplyOutcome::Replaced);
+        assert_eq!(names::current().expect("held").primary_zone, primary);
+    }
+
+    fn update(sub: Option<&str>, token: Option<&str>) -> super::super::TunnelConfigUpdate {
+        super::super::TunnelConfigUpdate {
+            subdomain: sub.map(str::to_string),
+            token: token.map(str::to_string),
+            ..Default::default()
+        }
+    }
+
+    /// A partner primary: every switch, and a config update that binds
+    /// another label or token, is refused with the named code and leaves
+    /// tunnel.json as it was. An update of other fields still applies.
+    #[test]
+    fn a_partner_box_refuses_the_move_and_writes_nothing() {
+        with_temp_home(|| {
+            let _env = env();
+            crate::tunnel::names::reset_for_test();
+            seed("acme", "tok-acme");
+            hold_names("partner.example", "tok-acme");
+            let before = std::fs::read(config::config_path()).expect("cfg");
+
+            let switches = [
+                SwitchRequest {
+                    subdomain: "globex".into(),
+                    token: Some("tok-globex".into()),
+                    start: Some(false),
+                    ..Default::default()
+                },
+                SwitchRequest { subdomain: "acme".into(), ..Default::default() },
+            ];
+            for req in switches {
+                let e = switch_subdomain(req.clone(), 57839, &true_bin())
+                    .expect_err("a switch on a partner box is refused");
+                assert_eq!(e, MANAGED_BY_PROVIDER, "{req:?}");
+            }
+            for upd in [
+                update(Some("globex"), None),
+                update(None, Some("tok-globex")),
+                update(Some("globex"), Some("tok-globex")),
+            ] {
+                let e = apply_config(upd.clone(), 57839, &true_bin())
+                    .expect_err("a re-bind on a partner box is refused");
+                assert_eq!(e, MANAGED_BY_PROVIDER, "{upd:?}");
+            }
+            assert_eq!(
+                std::fs::read(config::config_path()).expect("cfg"),
+                before,
+                "nothing written to tunnel.json"
+            );
+            assert_eq!(running_sub(), None, "no tunnel started");
+
+            // The same label and token (padded, or a blank token) with other
+            // fields is not a move.
+            let (view, report) = apply_config(
+                super::super::TunnelConfigUpdate {
+                    subdomain: Some(" acme ".into()),
+                    token: Some("  ".into()),
+                    auto_start: Some(true),
+                    ..Default::default()
+                },
+                57839,
+                &true_bin(),
+            )
+            .expect("other fields still apply on a partner box");
+            assert!(report.is_none(), "{report:?}");
+            assert!(view.auto_start);
+            let after = config::load().expect("cfg");
+            assert!(after.auto_start);
+            assert_eq!((after.subdomain.as_str(), after.token.as_str()), ("acme", "tok-acme"));
+            crate::tunnel::names::reset_for_test();
+            reset_routing();
+        });
+    }
+
+    /// A k2.dev primary held: the switch and the config re-bind go through
+    /// as before.
+    #[test]
+    fn a_k2_dev_primary_still_moves() {
+        with_temp_home(|| {
+            let _env = env();
+            crate::tunnel::names::reset_for_test();
+            seed("acme", "tok-acme");
+            hold_names(crate::hosts::PRIMARY_ZONE, "tok-acme");
+            let (view, report) = apply_config(update(Some("globex"), None), 57839, &true_bin())
+                .expect("a config re-bind on a k2.dev box");
+            assert_eq!(view.subdomain, "globex");
+            assert!(report.expect("identity changed").ok);
+            let report = switch_to("initech", "tok-acme", false);
+            assert!(report.ok, "{report:?}");
+            assert_eq!(config::load().expect("cfg").subdomain, "initech");
+            assert_eq!(
+                crate::tunnel::names::current().expect("still held").primary_zone,
+                crate::hosts::PRIMARY_ZONE,
+                "both moves ran with the k2.dev list held"
+            );
+            crate::tunnel::names::reset_for_test();
+            reset_routing();
         });
     }
 }

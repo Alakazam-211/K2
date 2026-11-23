@@ -577,6 +577,17 @@ pub fn version() -> Option<u64> {
     lock().held.as_ref().map(BoxNames::version)
 }
 
+/// Whether this box's names come only from the control plane: the list
+/// held for `cfg`'s token is active and its primary zone is not k2.dev (a
+/// partner box). The owner never binds another label or token there
+/// (step A2b). The stored list is loaded first, as the relay refresh does,
+/// so the answer holds from the daemon's start. No list, a revoked one, or
+/// a k2.dev primary: false.
+pub fn managed_by_provider(cfg: &TunnelConfig) -> bool {
+    sync(cfg);
+    current().is_some_and(|n| n.primary_zone != crate::hosts::PRIMARY_ZONE)
+}
+
 // The shared names vectors (K2 Web's block), run through the parser.
 #[cfg(test)]
 #[path = "names_vectors_tests.rs"]
@@ -1412,6 +1423,38 @@ mod tests {
             let back = crate::tunnel::config::load_without_token().expect("load");
             assert_eq!(back.subdomain, "acme", "the update itself applied");
             assert_eq!(back.names_mode.as_deref(), Some("off"), "the switch did not move");
+        });
+    }
+
+    /// Step A2b: a box is managed by its provider only while it holds an
+    /// active list for its token whose primary zone is not k2.dev. After a
+    /// restart the answer comes from the store.
+    #[test]
+    fn managed_by_provider_only_with_a_held_partner_primary() {
+        with_temp_home(|| {
+            reset_for_test();
+            let k2 = crate::hosts::PRIMARY_ZONE;
+            let ours = entry(k2, &format!("acme.{k2}"));
+            let theirs = entry("partner.example", "acme.partner.example");
+            let c = cfg("k2c_partner");
+            assert!(!managed_by_provider(&c), "no list");
+            let k2_primary = parse(&wire(&ok_body(1, k2, &[ours.clone(), theirs.clone()])));
+            assert_eq!(apply(&k2_primary, &c), ApplyOutcome::Replaced);
+            assert!(!managed_by_provider(&c), "a k2.dev primary");
+            let partner = parse(&wire(&ok_body(2, "partner.example", &[ours, theirs])));
+            assert_eq!(apply(&partner, &c), ApplyOutcome::Replaced);
+            assert!(managed_by_provider(&c), "a partner primary");
+            reset_for_test(); // a daemon restart
+            assert!(managed_by_provider(&c), "the stored list, read at once");
+            assert!(
+                !managed_by_provider(&cfg("k2c_other")),
+                "another token's list is not this box's"
+            );
+            assert!(managed_by_provider(&c), "back on the partner token");
+            let none = parse(&wire(r#"{"names":[],"namesVersion":3,"namesStatus":"none"}"#));
+            assert_eq!(apply(&none, &c), ApplyOutcome::Replaced);
+            assert!(!managed_by_provider(&c), "a revoked list");
+            reset_for_test();
         });
     }
 }

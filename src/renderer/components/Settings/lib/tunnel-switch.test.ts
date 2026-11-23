@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  addressManagedByProvider,
   runTunnelSwitch,
   type TunnelSwitchDeps,
   type TunnelSwitchProgress,
@@ -186,5 +187,16 @@ describe('runTunnelSwitch', () => {
     const out = await runTunnelSwitch({ ...request, from: 'rig1-mac' }, deps(rec, {}), () => {})
     expect(out.ok).toBe(true)
     expect(rec.calls).toEqual(['claim:rig1-mac', 'switch'])
+  })
+})
+
+describe('addressManagedByProvider (multi-zone A2b)', () => {
+  it('is true only for a primary zone that is not ours', () => {
+    expect(addressManagedByProvider({ primary_zone: 'partner.example' })).toBe(true)
+    expect(addressManagedByProvider({ primary_zone: 'k2.dev' })).toBe(false)
+    expect(addressManagedByProvider({ primary_zone: null })).toBe(false)
+    expect(addressManagedByProvider({})).toBe(false)
+    expect(addressManagedByProvider(null)).toBe(false)
+    expect(addressManagedByProvider(undefined)).toBe(false)
   })
 })

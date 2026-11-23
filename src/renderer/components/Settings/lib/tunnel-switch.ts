@@ -12,7 +12,7 @@
 // and the daemon's E2E listener kept serving the OLD certificate after a
 // switch (`CertificateUnknown` for every direct client until a restart).
 
-import { boxHost } from '@/lib/hosts'
+import { boxHost, ZONE } from '@/lib/hosts'
 
 /** One step the daemon reports (`config`, `listener`, `routing`,
  *  `certificate`, `tunnel`, `rollback`). */
@@ -179,4 +179,16 @@ export async function runTunnelSwitch(
     steps,
   })
   return { ok: true, error: null, rolledBack: false, unchanged: false, report }
+}
+
+/** The hint the daemon sends with `names_managed_by_provider` (step A2b). */
+export const MANAGED_BY_PROVIDER_HINT = "This server's address is managed by its provider. Ask your provider to change it."
+
+/** Whether this box's address is managed by its provider (multi-zone A2b):
+ *  `/cli/tunnel/status` reports a names list whose primary zone is not ours.
+ *  The daemon refuses a switch or a re-bind there, so Settings offers none.
+ *  An older daemon sends no `primary_zone`: false, as before. */
+export function addressManagedByProvider(status: { primary_zone?: string | null } | null | undefined): boolean {
+  const zone = status?.primary_zone
+  return !!zone && zone !== ZONE
 }

@@ -66,7 +66,7 @@ import { useConfirmDialogStore } from '@/stores/confirm-dialog'
 import { useConnectHostStore } from '@/stores/connect-host'
 import { primaryScope } from '@/kessel/server-scope'
 import { onTunnelIdentityChanged } from '@/stores/session-events'
-import { runTunnelSwitch, type TunnelSwitchProgress } from '../lib/tunnel-switch'
+import { addressManagedByProvider, MANAGED_BY_PROVIDER_HINT, runTunnelSwitch, type TunnelSwitchProgress } from '../lib/tunnel-switch'
 import { isAirgap } from '@/lib/airgap'
 import { boxHost } from '@/lib/hosts'
 import { PRODUCT_NAME } from '@/lib/brand'
@@ -200,6 +200,9 @@ interface TunnelStatus {
   /** 0.45.2 — the name the daemon's encrypted listener serves (null = no
    *  listener). Must equal `subdomain` while running. */
   e2eListener?: { subdomain: string; port: number } | null
+  /** Multi-zone A9a: the primary zone of the names list the control plane
+   *  sent; another zone than ours means the provider manages the address. */
+  primary_zone?: string | null
 }
 
 // K2 #629 — connect-user permission tier. There is no Viewer tier any
@@ -929,6 +932,9 @@ export function K2ConnectSection({
   const tunnelReleased = status?.released === true
   const publicUrl = status?.public_url ?? (subdomain.trim() ? `https://${boxHost(subdomain.trim())}` : null)
   const frpcMissing = status ? !status.frpc_installed : false
+  // Multi-zone A2b: the provider manages this box's address, so there is
+  // no address to pick (the daemon refuses a switch or a re-bind).
+  const managedByProvider = addressManagedByProvider(status)
   // 0.45.2: a running tunnel whose encrypted listener serves another name
   // (the 0.45.0 switch bug) — the daemon reports both since 0.45.2.
   const listenerMismatch =
@@ -1328,7 +1334,9 @@ export function K2ConnectSection({
                 settingId="k2-connect.subdomain-list"
                 label="Address"
                 hint={
-                  subdomains.length === 0 ? (
+                  managedByProvider ? (
+                    MANAGED_BY_PROVIDER_HINT
+                  ) : subdomains.length === 0 ? (
                     <>
                       Your account has no addresses yet. Buy one at{' '}
                       <a href="https://k2.dev" target="_blank" rel="noreferrer" data-k2-focus="" className="relative px-0.5 -mx-0.5 text-[var(--color-accent-text)] hover:underline no-drag">
@@ -1342,10 +1350,10 @@ export function K2ConnectSection({
                     'The address this server uses on the internet.'
                   )
                 }
-                field={subdomains.length > 0}
+                field={subdomains.length > 0 && !managedByProvider}
                 below={addressBelow}
               >
-                {subdomains.length > 0 ? (
+                {subdomains.length > 0 && !managedByProvider ? (
                   <SettingDropdown
                     value={selectedLabel ?? subdomain ?? ''}
                     options={subdomainOptions}

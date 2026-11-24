@@ -82,6 +82,8 @@ pub struct VCase {
     /// Files the verb writes: each is removed before every side runs, and
     /// what each side left there (its bytes and mode, or none) must match.
     pub files: Vec<PathBuf>,
+    /// The folder each side runs in: the project when `None`.
+    pub cwd: Option<PathBuf>,
 }
 
 impl VCase {
@@ -103,6 +105,7 @@ impl VCase {
             secrets: Vec::new(),
             handed: false,
             files: Vec::new(),
+            cwd: None,
         }
     }
 }
@@ -266,7 +269,7 @@ impl VRig {
         };
         cmd.env("HOME", &self.home)
             .env("TMPDIR", self.dir.join("t"))
-            .current_dir(&self.proj)
+            .current_dir(c.cwd.as_deref().unwrap_or(&self.proj))
             .envs(env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
             .arg(c.noun)
             .args(&c.args)

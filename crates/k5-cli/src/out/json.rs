@@ -62,6 +62,21 @@ impl Text {
         }
     }
 
+    /// `b.decode("utf-8", "surrogateescape")`: bytes that are UTF-8 as
+    /// their characters, each other byte as its lone surrogate (U+DC80
+    /// plus the byte), which `json.dumps` writes as `\udcXX`.
+    pub fn from_escaped_bytes(b: &[u8]) -> Text {
+        if let Ok(s) = std::str::from_utf8(b) {
+            return Text(Repr::Utf8(s.to_owned()));
+        }
+        let mut points = Vec::with_capacity(b.len());
+        for chunk in b.utf8_chunks() {
+            points.extend(chunk.valid().chars().map(u32::from));
+            points.extend(chunk.invalid().iter().map(|&x| 0xdc00 + u32::from(x)));
+        }
+        Text(Repr::Loose(points))
+    }
+
     /// The code points, lone surrogates included.
     pub fn code_points(&self) -> Vec<u32> {
         match &self.0 {

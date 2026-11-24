@@ -53,6 +53,9 @@ pub struct Settings {
     /// owner token was not read.
     pub no_owner_fallback: bool,
     pub project: String,
+    /// The project's own bytes when they are not UTF-8 (`project` is
+    /// their lossy reading): a folder named so on Unix. `None` otherwise.
+    pub project_bytes: Option<Vec<u8>>,
     pub auth: Auth,
     /// The owner token was read from the K2 home's files.
     pub owner_from_disk: bool,
@@ -208,20 +211,26 @@ pub fn settings_with(
             .map(PathBuf::from)
             .find(|p| p.is_absolute())
     };
-    let project = match text(env_names::PROJECT_PATH) {
-        Some(p) => p,
+    let project: OsString = match env_names::first_nonempty_os_in(env_names::PROJECT_PATH, &lookup)
+    {
+        Some((_, p)) => p,
         None => project_root(cwd, user_home.as_deref())
             .or_else(|| main_root(cwd).filter(|root| marked(root)))
             .unwrap_or_else(|| cwd.to_path_buf())
-            .to_string_lossy()
-            .into_owned(),
+            .into_os_string(),
     };
+    let project_bytes = project
+        .to_str()
+        .is_none()
+        .then(|| crate::bytes::os_bytes(&project).to_vec());
+    let project = project.to_string_lossy().into_owned();
     Settings {
         host,
         port,
         port_text,
         no_owner_fallback,
         project,
+        project_bytes,
         auth,
         owner_from_disk,
         session,
@@ -463,6 +472,7 @@ impl Settings {
             self.project.clone(),
             self.auth.clone(),
         );
+        c.project_bytes = self.project_bytes.clone();
         c.would_refuse = would_refuse;
         c.owner_from_disk = self.owner_from_disk;
         c.session = self.session;

@@ -645,6 +645,7 @@ mod tests {
             port_text: port.map(str::to_string),
             no_owner_fallback,
             project: "/p".into(),
+            project_bytes: None,
             auth,
             owner_from_disk: false,
             session: false,

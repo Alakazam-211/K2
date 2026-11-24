@@ -9,6 +9,7 @@
 #![allow(dead_code)]
 
 pub mod cards;
+pub mod odd_folders;
 pub mod parity;
 pub mod stub;
 pub mod tunnel;

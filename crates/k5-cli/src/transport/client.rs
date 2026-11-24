@@ -752,6 +752,10 @@ pub struct Client {
     pub port: u16,
     /// `PROJECT`, sent escaped as `project=`.
     pub project: String,
+    /// `PROJECT`'s own bytes when they are not UTF-8 and `project` is still
+    /// their lossy reading: `project=` escapes these, as the shell's
+    /// `urlencode` does.
+    pub project_bytes: Option<Vec<u8>>,
     pub auth: Auth,
     /// The passport rule would refuse the call: `X-K5-Would-Refuse: 1`.
     pub would_refuse: bool,
@@ -874,6 +878,7 @@ impl Client {
             host: host.into(),
             port,
             project: project.into(),
+            project_bytes: None,
             auth,
             would_refuse: false,
             owner_from_disk: false,
@@ -1681,7 +1686,16 @@ impl Client {
         }
 
         let tcp = channel == Channel::Tcp;
-        let with_project = || format!("project={}", quote(&self.project));
+        let with_project = || {
+            let raw = self
+                .project_bytes
+                .as_deref()
+                .filter(|b| String::from_utf8_lossy(b) == self.project.as_str());
+            format!(
+                "project={}",
+                raw.map_or_else(|| quote(&self.project), super::encode::quote_bytes)
+            )
+        };
         let joined = args.join("&");
         let json = |headers: &mut Vec<(String, String)>| {
             headers.push(("Content-Type".into(), "application/json".into()));

@@ -313,7 +313,8 @@ pub struct Case {
     pub args: &'static [&'static str],
     /// `{sock}` is the stub's socket, `{deadsock}` a socket file nothing
     /// listens on, `{nosock}` a path with nothing there, `{secrets}` the
-    /// secrets folder.
+    /// secrets folder, and `{xNN}` the one byte NN in hex (a value that
+    /// is not UTF-8, [`os_value`]).
     pub env: Vec<(&'static str, String)>,
     pub replies: Vec<Reply>,
     /// Run before each side (files the case needs).
@@ -542,7 +543,7 @@ impl Rig {
             if v == UNSET {
                 cmd.env_remove(k);
             } else {
-                cmd.env(k, v);
+                cmd.env(k, os_value(v));
             }
         }
         if bash {
@@ -1881,6 +1882,31 @@ pub fn run_within(
         stdout: out.join().expect("its stdout"),
         stderr: err.join().expect("its stderr"),
     }
+}
+
+/// A case's setting as the bytes it names: each `{xNN}` (two hex digits)
+/// the one byte NN, so a value need not be UTF-8.
+pub fn os_value(v: &str) -> OsString {
+    use std::os::unix::ffi::OsStringExt;
+    let b = v.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        let hex = b
+            .get(i..i + 5)
+            .filter(|w| w[0] == b'{' && w[1] == b'x' && w[4] == b'}');
+        match hex.and_then(|w| u8::from_str_radix(std::str::from_utf8(&w[2..4]).ok()?, 16).ok()) {
+            Some(byte) => {
+                out.push(byte);
+                i += 5;
+            }
+            None => {
+                out.push(b[i]);
+                i += 1;
+            }
+        }
+    }
+    OsString::from_vec(out)
 }
 
 /// A port nothing listens on, and no stub can be given

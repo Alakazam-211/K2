@@ -81,6 +81,7 @@
 
 pub mod airgap;
 pub mod brand_check;
+pub mod bytes;
 pub mod called_as;
 pub mod cards;
 pub mod check;

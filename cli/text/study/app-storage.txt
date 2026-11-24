@@ -41,7 +41,9 @@ THE CALLS (all under /storage/v1)
                                            search}: one folder level
   POST object/move | object/copy           {bucketId, sourceKey,
                                            destinationKey, destinationBucket?}
-  POST object/sign/<bucket>/<path>         {expiresIn} → {signedURL}
+  POST object/sign/<bucket>/<path>         {expiresIn, transform?} →
+                                           {signedURL}; with a transform the
+                                           link is a render/image/sign one
   POST object/sign/<bucket>                {expiresIn, paths} → per path
   POST object/upload/sign/<bucket>/<path>  → {url, token}; PUT that url with
                                            the bytes, no credential
@@ -68,6 +70,31 @@ SIGNED URLS
   ExpiredToken). k2 app storage key rotate <app> --yes makes a new key:
   every link made before stops at once.
 
+IMAGE TRANSFORMS (thumbnails)
+  GET render/image/authenticated/<bucket>/<path>?width=&height=   as the
+                                           caller: the object's own policy
+  GET render/image/public/<bucket>/<path>?…   a public bucket only
+  GET render/image/sign/<bucket>/<path>?token=   the transform the link was
+                                           signed with; its query can't
+                                           change it
+  supabase-js: download(path, {transform}), getPublicUrl(path,
+  {transform}), createSignedUrl(path, n, {transform}).
+  Options, as Supabase's: width and height (1 to 2500; a larger one is
+  clamped), resize cover (default: fill the box, crop the middle), contain
+  (fit inside) or fill (stretch), quality 20 to 100 (default 80, JPEG),
+  format origin or webp, gravity for the crop. Nothing is made bigger than
+  the source; a photo's EXIF rotation is applied first. The answer is the
+  source's format (JPEG, PNG, WebP or GIF's first frame; BMP and TIFF come
+  out as PNG), or WebP with format=webp (lossless here).
+  Not rendered, each a refusal, never the full image: format=avif and
+  gravity=sm (NotSupported); a source that isn't JPEG, PNG, WebP, GIF, BMP,
+  TIFF or ICO, HEIC included ("The source image is invalid or unsupported
+  for rendering"); over 25 MB or 50 megapixels ("… too large to process").
+  A few run at once; the rest wait, then get "Too many requests".
+  Each rendering is kept beside the object's version (storage/renders/)
+  and served from there next time; a new upload is a new version, and the
+  old renderings go with the old bytes. At most 24 are kept per version.
+
 PUBLIC BUCKETS
   k2 app storage bucket create <app> logos --public: every object in it is
   readable by anyone with its URL, with no sign-in. K2 warns when you make
@@ -89,8 +116,9 @@ WHERE THE BYTES LIVE (backups and restore)
   write, never by its name. A row's version names its file. The folder is
   the daemon's, outside the App's wall: the App's own code can't reach the
   bytes except through the door.
-  Also under storage/: tmp/ (uploads in flight) and import/ (the import's
-  ledger and partial downloads); neither needs a backup.
+  Also under storage/: tmp/ (uploads in flight), import/ (the import's
+  ledger and partial downloads) and renders/ (kept image renderings, made
+  again on demand); none needs a backup.
   Every file is written once: in tmp/, synced, renamed into place before
   its row commits, never rewritten. Bytes a row stops naming (an upsert's
   old version, a removed object) are retired, not deleted: listed in
@@ -119,9 +147,8 @@ MOVING FROM SUPABASE
      object and lists anything missing; exit 1 when it isn't clean.
 
 NOT IN V1
-  Image transforms (/render/image), resumable TUS uploads
-  (/upload/resumable), the S3 protocol (/s3): each is a 400 naming the part,
-  never a wrong answer.
+  Resumable TUS uploads (/upload/resumable) and the S3 protocol (/s3):
+  each is a 400 naming the part, never a wrong answer.
 
 SEE ALSO
   k2 app storage --help · k2 study app-databases · k2 study vault

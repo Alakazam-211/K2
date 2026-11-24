@@ -349,6 +349,15 @@ fn a_reader_during_a_rewrite_sees_one_whole_version() {
 }
 
 #[test]
+fn the_package_version_floor_is_one_number() {
+    let file = include_str!("../../../packaging/k5-version-floor");
+    assert_eq!(file.trim(), PACKAGE_VERSION_FLOOR, "packaging/k5-version-floor");
+    assert_eq!(file, format!("{PACKAGE_VERSION_FLOOR}\n"), "one line, nothing else");
+    assert!(newer_than(PACKAGE_VERSION_FLOOR, "0.46.18"), "the floor is the bridge, after 0.46.18");
+    assert!(!newer_than(PACKAGE_VERSION_FLOOR, "0.47.0"), "and before 0.47");
+}
+
+#[test]
 fn the_exit_code_is_its_own() {
     assert_eq!(EXIT_K5_OWNS_HOME, 77);
 }

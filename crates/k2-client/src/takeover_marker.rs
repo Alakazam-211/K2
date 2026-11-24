@@ -43,6 +43,15 @@ pub const MAX_BYTES: u64 = 4096;
 /// ends its loop on it.
 pub const EXIT_K5_OWNS_HOME: i32 = 77;
 
+/// The package version floor (row I6): the oldest K2 that reads the marker
+/// and refuses a floor migration, the bridge. K5's Linux packages declare
+/// it (`Conflicts`/`Breaks: k2 (<< floor)`, Arch `conflicts=('k2<floor')`),
+/// so a package manager never puts a pre-bridge K2 beside, or back over, a
+/// home K5 moved: such a build can read neither guard. The packaging
+/// scripts read the same number from `packaging/k5-version-floor` (a test
+/// keeps the two equal). Change both if the bridge is not 0.46.19.
+pub const PACKAGE_VERSION_FLOOR: &str = "0.46.19";
+
 /// A marker that counts: the three decision keys, and what the words and
 /// the "open K5" button use.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -451,8 +451,18 @@ async fn async_main() {
     match k2_core::home_rewrite::at_boot(
         &k2_core::home_move::BrandHomeNames,
         &format!("{} {}", k2_core::brand::PRODUCT_NAME, env!("CARGO_PKG_VERSION")),
-        &[&crate::docs::home_move::DocsStore],
-        &k2_core::home_move::NoMarker,
+        &k2_core::home_rewrite::Boot {
+            extra: &[&crate::docs::home_move::DocsStore],
+            // The marker is lane L3's (row I2); none on this branch yet.
+            marker: &k2_core::home_move::NoMarker,
+            // The workspace move (row I5, lane L5:
+            // `run_move_workspaces_to_k5`) belongs here, between the home
+            // move and the rewrite, so its workspaces are rewritten in the
+            // same pass. Until then the rewrite finds workspaces moved
+            // later at the next boot (it re-runs while the home link lives).
+            before_rewrite: &|_home: &std::path::Path| {},
+            cp: &k2_core::home_rewrite::NoCrash,
+        },
     ) {
         Ok(k2_core::home_rewrite::BootMove::NotThisBuild) => {}
         Ok(outcome) => k2_core::log_debug!("[daemon/boot] K5 home move: {outcome:?}"),

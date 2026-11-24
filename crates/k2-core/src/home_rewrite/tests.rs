@@ -203,7 +203,6 @@ fn fixture(user: &Path) -> Vec<Row> {
         format!(r#"{{"folderPath":"{h}/.k2/apps/a1","x":1}}"#),
         format!(r#"{{"folderPath":"{h}/.k5/apps/a1","x":1}}"#),
     );
-    drop(add);
     let (mirror, ship) = (format!("{h}/.k2/sew/mirror"), format!("{h}/.k2/sew/ship"));
     let sew = insert(&conn, "sew_server", &[("mirror_path", t(&mirror)), ("ship_path", t(&ship))]);
     for (column, old) in [("mirror_path", mirror), ("ship_path", ship)] {
@@ -310,7 +309,7 @@ fn assert_values(home: &Path, rows: &[Row], want: &[String], why: &str) {
 }
 
 fn boot(user: &Path, cp: &dyn Checkpoint) -> Result<BootMove, String> {
-    at_boot_in(user, &k5(), &Env, "K5 test", &[], &NoMarker, cp)
+    at_boot_in(user, &k5(), &Env, "K5 test", &Boot { extra: &[], marker: &NoMarker, before_rewrite: &|_| {}, cp })
 }
 
 /// Every column of the main list is a real column of today's schema (a
@@ -446,7 +445,8 @@ fn with_brand_k2_nothing_moves_or_changes() {
     let user = tmp("k2");
     let rows = fixture(&user);
     let k2 = FixedHomeNames { moves: false, new: ".k5".into(), old: ".k2".into() };
-    let r = at_boot_in(&user, &k2, &Env, "K2 test", &[], &NoMarker, &NoCrash).unwrap();
+    let r = at_boot_in(&user, &k2, &Env, "K2 test", &Boot { extra: &[], marker: &NoMarker, before_rewrite: &|_| panic!("never under k2"), cp: &NoCrash })
+        .unwrap();
     assert!(matches!(r, BootMove::NotThisBuild), "{r:?}");
     assert!(std::fs::symlink_metadata(user.join(".k5")).is_err());
     assert!(std::fs::symlink_metadata(user.join(".k2")).unwrap().is_dir());
@@ -514,4 +514,60 @@ fn a_torn_last_journal_line_is_dropped_and_a_bad_middle_line_is_an_error() {
     std::fs::write(&p, &text).unwrap();
     assert!(journal::read_all(&home).is_err());
     std::fs::remove_dir_all(&home).unwrap();
+}
+
+/// A workspace the workspace move (row I5) moved is found by its link, or
+/// by its journal (`.k5/moved-from-k2.json`) once the link is gone; one
+/// that never moved is not.
+#[test]
+fn moved_workspaces_come_from_the_link_or_the_move_journal() {
+    let user = tmp("ws-journal");
+    let db = user.join("k2.db");
+    let conn = Connection::open(&db).unwrap();
+    conn.execute_batch("CREATE TABLE projects (id TEXT PRIMARY KEY, path TEXT NOT NULL);").unwrap();
+    let mk = |name: &str| {
+        let root = user.join(name);
+        std::fs::create_dir_all(&root).unwrap();
+        conn.execute("INSERT INTO projects (id, path) VALUES (?1, ?2)", rusqlite::params![name, root.to_string_lossy()]).unwrap();
+        root
+    };
+    let linked = mk("linked");
+    std::fs::create_dir_all(linked.join(".k5")).unwrap();
+    std::os::unix::fs::symlink(linked.join(".k5"), linked.join(".k2")).unwrap();
+    let unlinked = mk("unlinked");
+    std::fs::create_dir_all(unlinked.join(".k5")).unwrap();
+    std::fs::write(unlinked.join(".k5/moved-from-k2.json"), br#"{"marker":"k5-workspace-move","v":1,"movedFrom":".k2","movedTo":".k5"}"#).unwrap();
+    let still = mk("still");
+    std::fs::create_dir_all(still.join(".k2")).unwrap();
+    drop(conn);
+    let mut got: Vec<(String, Vec<String>)> =
+        moved_workspaces(&db, ".k5").unwrap().into_iter().map(|w| (w.project_id, w.old_names)).collect();
+    got.sort();
+    assert_eq!(got, vec![("linked".to_string(), vec![".k2".to_string()]), ("unlinked".to_string(), vec![".k2".to_string()])]);
+    std::fs::remove_dir_all(&user).unwrap();
+}
+
+/// The step between the move and the rewrite (the workspace move) runs
+/// once the home has moved, and a workspace it moves is rewritten in the
+/// same pass.
+#[test]
+fn the_workspace_move_hook_runs_between_the_move_and_the_rewrite() {
+    let user = tmp("hook");
+    let rows = fixture(&user);
+    // Undo the fixture's workspace move: the hook does it.
+    let ws = user.join("ws");
+    std::fs::remove_file(ws.join(".k2")).unwrap();
+    std::fs::rename(ws.join(".k5"), ws.join(".k2")).unwrap();
+    let ran = std::cell::Cell::new(0);
+    let hook = |home: &Path| {
+        assert!(home.ends_with(".k5") && home.join("k2.db").is_file(), "the home has moved first");
+        std::fs::rename(ws.join(".k2"), ws.join(".k5")).unwrap();
+        std::os::unix::fs::symlink(ws.join(".k5"), ws.join(".k2")).unwrap();
+        ran.set(ran.get() + 1);
+    };
+    let r = at_boot_in(&user, &k5(), &Env, "K5 test", &Boot { extra: &[], marker: &NoMarker, before_rewrite: &hook, cp: &NoCrash }).unwrap();
+    let BootMove::Moved { home, .. } = r else { panic!("{r:?}") };
+    assert_eq!(ran.get(), 1);
+    assert_values(&home, &rows, &news(&rows), "the workspace moved by the hook is rewritten");
+    std::fs::remove_dir_all(&user).unwrap();
 }

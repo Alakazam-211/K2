@@ -103,8 +103,8 @@ impl Rule {
     }
 
     pub fn new(mut home: Vec<(String, String)>, mut workspaces: Vec<MovedWorkspace>) -> Rule {
-        home.sort_by(|a, b| b.0.len().cmp(&a.0.len()));
-        workspaces.sort_by(|a, b| b.root.len().cmp(&a.root.len()));
+        home.sort_by_key(|h| std::cmp::Reverse(h.0.len()));
+        workspaces.sort_by_key(|w| std::cmp::Reverse(w.root.len()));
         Rule { home, workspaces }
     }
 
@@ -375,11 +375,40 @@ pub fn moved_workspaces(main_db: &Path, new_name: &str) -> Result<Vec<MovedWorks
             })
             .map(|o| o.to_string())
             .collect();
+        let mut old_names = old_names;
+        // The workspace move's own journal (row I5, `.k5/moved-from-k2.json`)
+        // names the old folder even once its link was removed.
+        if let Some(from) = moved_from(&new) {
+            if from != new_name && !old_names.contains(&from) {
+                old_names.push(from);
+            }
+        }
         if !old_names.is_empty() {
             out.push(MovedWorkspace { project_id: id, root, old_names, new_name: new_name.to_string() });
         }
     }
     Ok(out)
+}
+
+/// The old folder name a workspace move's journal names
+/// (`<root>/.k5/moved-from-k2.json`, `movedFrom`), if there is one.
+fn moved_from(new_dir: &Path) -> Option<String> {
+    let bytes = std::fs::read(new_dir.join("moved-from-k2.json")).ok()?;
+    let v: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
+    let from = v.get("movedFrom")?.as_str()?;
+    (from.starts_with('.') && !from.contains('/') && !from.contains('\\')).then(|| from.to_string())
+}
+
+/// What the boot step runs besides the move: the stores the daemon owns,
+/// the marker, and a step between the move and the rewrite.
+pub struct Boot<'a> {
+    pub extra: &'a [&'a dyn ExtraStore],
+    pub marker: &'a dyn HomeMarker,
+    /// Runs after the home move and before the rewrite plans (given the
+    /// home): the workspace move (row I5) goes here, so the workspaces it
+    /// moves are rewritten in the same pass.
+    pub before_rewrite: &'a dyn Fn(&Path),
+    pub cp: &'a dyn Checkpoint,
 }
 
 /// What the boot step did.
@@ -402,12 +431,12 @@ pub enum BootMove {
 /// move the home, rewrite stored paths under the move's lock, write the
 /// marker, and let the lock go. Every later boot, while the old name is
 /// still a link, re-runs the rewrite for rows written meanwhile.
-pub fn at_boot(names: &dyn HomeNames, by: &str, extra: &[&dyn ExtraStore], marker: &dyn HomeMarker) -> Result<BootMove, String> {
+pub fn at_boot(names: &dyn HomeNames, by: &str, boot: &Boot<'_>) -> Result<BootMove, String> {
     if !names.moves_home() || crate::paths::home_override().is_some() {
         return Ok(BootMove::NotThisBuild);
     }
     let user_home = crate::paths::home_dir().ok_or("no home directory")?;
-    at_boot_in(&user_home, names, &home_move::SystemEnv, by, extra, marker, &NoCrash)
+    at_boot_in(&user_home, names, &home_move::SystemEnv, by, boot)
 }
 
 /// [`at_boot`] over an explicit user home and machine.
@@ -416,18 +445,17 @@ pub fn at_boot_in(
     names: &dyn HomeNames,
     env: &dyn MoveEnv,
     by: &str,
-    extra: &[&dyn ExtraStore],
-    marker: &dyn HomeMarker,
-    cp: &dyn Checkpoint,
+    boot: &Boot<'_>,
 ) -> Result<BootMove, String> {
     let moved = home_move::run_move_at(user_home, names, env, by).map_err(|e| e.to_string())?;
     let rewrite = |home: &Path| -> Result<Report, String> {
+        (boot.before_rewrite)(home);
         let workspaces = match main_dbs(home).first() {
             Some((_, p)) => moved_workspaces(p, names.new_name())?,
             None => Vec::new(),
         };
         let rule = Rule::for_home(user_home, names.old_name(), names.new_name(), workspaces);
-        run(home, &rule, extra, cp).map_err(|e| e.to_string())
+        run(home, &rule, boot.extra, boot.cp).map_err(|e| e.to_string())
     };
     match moved.outcome {
         MoveOutcome::NotThisBuild => Ok(BootMove::NotThisBuild),
@@ -437,7 +465,7 @@ pub fn at_boot_in(
             let home = rec.to.clone();
             let report = rewrite(&home)?;
             home_move::set_phase(&home, home_move::Phase::Rewritten).map_err(|e| e.to_string())?;
-            home_move::finish(&home, marker).map_err(|e| e.to_string())?;
+            home_move::finish(&home, boot.marker).map_err(|e| e.to_string())?;
             drop(moved.lock);
             Ok(BootMove::Moved { home, report })
         }

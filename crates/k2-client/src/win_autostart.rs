@@ -20,8 +20,9 @@ use windows_sys::Win32::System::Registry::{
 
 /// The per-user Run key (relative to HKCU).
 pub const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
-/// The value K2 owns there.
-pub const RUN_VALUE: &str = "K2 Daemon";
+/// The value this brand owns there: "K2 Daemon" under k2, the brand's
+/// product name and " Daemon" under another (K5's installer removes K2's).
+pub const RUN_VALUE: &str = "K2 Daemon"; // TODO(L1 k5-l1-app-identity): crate::brand::ids::WIN_RUN_VALUE
 
 fn wide(s: &OsStr) -> Vec<u16> {
     s.encode_wide().chain(std::iter::once(0)).collect()

@@ -1,0 +1,17 @@
+{
+  "bundle": {
+    "externalBin": [
+      "binaries/frpc",
+      "binaries/k2-daemon",
+      "binaries/k2-export",
+      "binaries/k2-deckrender",
+      "binaries/k2-scenerender",
+      "binaries/k5-cli"
+    ],
+    "windows": {
+      "nsis": {
+        "installerHooks": "windows/k5/hooks.nsh"
+      }
+    }
+  }
+}

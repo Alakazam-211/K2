@@ -26,8 +26,14 @@
 # 3. A shipping file stops shipping it: each line in SHIPS below must still
 #    be in its file.
 # 4. A Windows file names it at all: Windows keeps the script (Authenticode
-#    for new programs isn't in place).
+#    for new programs isn't in place). The one exception is rule 7's.
 # 5. A Tauri bundle config names it (it is not a Tauri sidecar).
+# 7. The k5 brand's Windows installer, src-tauri/windows/k5/ (K2's ruling,
+#    2026-11-24: k5-brand Windows files only, the k2-brand installer
+#    untouched until Authenticode): its files may name the binary and must
+#    all be there; no k2-brand Tauri config or hooks file points at the
+#    folder; and scripts/windows/build-nsis-release.ps1 names the folder
+#    only on its `if ($Brand -eq 'k5')` line.
 # 6. A package fetches it: the daemon .deb and the Arch package build it
 #    from this tree in the same build as the daemon they ship (a line that
 #    names the release asset k5-cli-linux-<arch>, or a download tool or URL
@@ -77,6 +83,9 @@ scripts/windows-*.sh
 crates/k2-client/src/win_cli.rs
 crates/k2-client/src/win_autostart.rs"
 TAURI="src-tauri/tauri*.json"
+# The k5 brand's Windows installer (rule 7): may name the binary.
+K5_WINDOWS_DIR="src-tauri/windows/k5"
+K5_WINDOWS_FILES="hooks.nsh tauri.conf.json stage.ps1"
 
 # file<TAB>a line it must still carry (fixed text, leading spaces trimmed).
 SHIPS="scripts/lib/build-binaries.sh	K2_MAC_K5_CLI_TARGETS=(aarch64-apple-darwin x86_64-apple-darwin)
@@ -272,17 +281,44 @@ scan() {
             bad=1
         fi
     done
-    # 4 and 5. Windows files and the Tauri configs never name it.
+    # 4 and 5. Windows files and the Tauri configs never name it, but for
+    # the k5 installer's folder (rule 7).
     out="$(files_of "$root" "$WINDOWS
 $TAURI")"
     grep '^MISSING: ' <<<"$out" && bad=1
     while IFS= read -r f; do
+        case "$f" in "$K5_WINDOWS_DIR"/*) continue ;; esac
         if out="$(grep -n -F -- "k5-cli" "$root/$f")"; then
             while IFS= read -r line; do echo "NAMES k5-cli: $f:$line"; done <<<"$out"
             bad=1
         fi
     done < <(files_of "$root" "$WINDOWS
 $TAURI" | sed -n 's/^FILE: //p' | LC_ALL=C sort -u)
+    # 7. The k5 brand's Windows installer (K2's ruling 11-24: k5-brand
+    # files only; the k2-brand installer is untouched until Authenticode).
+    # Its files are all there; no k2-brand config or hook points at them;
+    # and the NSIS build names the folder on one kind of line only, the one
+    # that sets it for the k5 brand.
+    for f in $K5_WINDOWS_FILES; do
+        [ -f "$root/$K5_WINDOWS_DIR/$f" ] || { echo "MISSING: $K5_WINDOWS_DIR/$f (the k5 installer's)"; bad=1; }
+    done
+    while IFS= read -r f; do
+        case "$f" in "$K5_WINDOWS_DIR"/*) continue ;; esac
+        if out="$(grep -n -F -- "windows/k5" "$root/$f")"; then
+            while IFS= read -r line; do echo "POINTS AT K5: $f:$line"; done <<<"$out"
+            bad=1
+        fi
+    done < <(files_of "$root" "$TAURI
+src-tauri/windows/hooks.nsh" | sed -n 's/^FILE: //p')
+    local ps="scripts/windows/build-nsis-release.ps1" n=0
+    while IFS= read -r line; do
+        n=$((n + 1))
+        case "$line" in
+            *"if (\$Brand -eq 'k5')"*) ;;
+            *) echo "K5 OUTSIDE THE BRAND: $ps:$line"; bad=1 ;;
+        esac
+    done < <(grep -n -F -- 'windows\k5' "$root/$ps")
+    [ "$n" -ge 1 ] || { echo "MISSING: $ps never sets the k5 installer's folder"; bad=1; }
     return "$bad"
 }
 
@@ -385,6 +421,23 @@ fresh scripts/windows/build-nsis-release.ps1
 printf '{"bundle": {"externalBin": ["binaries/k5-cli"]}}\n' >"$T/src-tauri/tauri.conf.json"
 expect_fail "a Tauri config that bundles k5-cli" "NAMES k5-cli: src-tauri/tauri.conf.json:1:"
 fresh src-tauri/tauri.conf.json
+
+# Rule 7: the k5 installer's folder may name it (the copy passed with its
+# overlay's externalBin); the k2 brand's files never point at the folder,
+# the NSIS build sets it only for the k5 brand, and its files stay.
+grep -qF 'binaries/k5-cli' "$T/src-tauri/windows/k5/tauri.conf.json" || die "the k5 overlay no longer bundles k5-cli"
+printf '{"bundle": {"windows": {"nsis": {"installerHooks": "windows/k5/hooks.nsh"}}}}\n' >"$T/src-tauri/tauri.windows.conf.json"
+expect_fail "the k2 brand's Windows config using the k5 hooks" "POINTS AT K5: src-tauri/tauri.windows.conf.json:1:"
+fresh src-tauri/tauri.windows.conf.json
+echo '!include "windows/k5/hooks.nsh"' >>"$T/src-tauri/windows/hooks.nsh"
+expect_fail "the k2 brand's hooks including the k5 hooks" "POINTS AT K5: src-tauri/windows/hooks.nsh:"
+fresh src-tauri/windows/hooks.nsh
+echo "\$k5Dir = Join-Path \$Tree 'src-tauri\\windows\\k5'" >>"$T/scripts/windows/build-nsis-release.ps1"
+expect_fail "the NSIS build using the k5 folder for every brand" "K5 OUTSIDE THE BRAND: scripts/windows/build-nsis-release.ps1:"
+fresh scripts/windows/build-nsis-release.ps1
+rm "$T/src-tauri/windows/k5/stage.ps1"
+expect_fail "a k5 installer without its stage step" "MISSING: src-tauri/windows/k5/stage.ps1"
+fresh src-tauri/windows/k5/stage.ps1
 
 # Rule 1: the guard (slice 10c). The real cli_install.rs has one, and the
 # copy passed above with it.

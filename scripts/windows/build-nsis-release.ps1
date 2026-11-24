@@ -31,7 +31,15 @@ param(
     [string]$SignRoot = 'D:\k2sign',
     # Run first, on its own, before the Mac's signing broker starts: stop an earlier
     # build, empty the signing folders, and exit.
-    [switch]$Prepare
+    [switch]$Prepare,
+    # The brand (brand/<id>/brand.toml). k2, the default, builds exactly
+    # what it always did. k5 also builds the k5 command's program and uses
+    # the k5 installer (src-tauri/windows/k5/: its hooks and Tauri
+    # overlay). No other brand has a Windows build.
+    [string]$Brand = 'k2',
+    # More Tauri config files merged last (the brand's app identity overlay
+    # until the build makes one from the brand file).
+    [string[]]$ExtraConfig = @()
 )
 $ErrorActionPreference = 'Stop'
 $Triple = 'x86_64-pc-windows-msvc'
@@ -99,7 +107,22 @@ $user = [Environment]::GetEnvironmentVariable('Path', 'User')
 $env:Path = "$CargoHome\bin;C:\Program Files\Git\cmd;C:\Program Files\LLVM\bin;C:\Program Files\CMake\bin;$machine;$user"
 
 Set-Location $Tree
-Write-Output "tree=$Tree target=$Target version=$Version"
+Write-Output "tree=$Tree target=$Target version=$Version brand=$Brand"
+
+# The brand. k2: nothing set, the default build. k5: K2_BRAND_DIR for every
+# cargo and Tauri step below (set after the clean-up above), the product
+# name the installer is named by, and the k5 installer's folder.
+$Product = 'K2'
+$k5Dir = $null
+if ($Brand -eq 'k5') { $k5Dir = Join-Path $Tree 'src-tauri\windows\k5' }
+if ($Brand -ne 'k2') {
+    if (-not $k5Dir) { Fail "no Windows build of brand '$Brand' (only k2 and k5 carry the shell CLI there)" }
+    $brandFile = Join-Path $Tree "brand\$Brand\brand.toml"
+    if (-not (Test-Path $brandFile)) { Fail "no brand file at $brandFile" }
+    $env:K2_BRAND_DIR = Split-Path $brandFile
+    $Product = (Select-String -Path $brandFile -Pattern '^product = "([^"]+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
+    if (-not $Product) { Fail "$brandFile has no [names] product" }
+}
 
 Stop-EarlierBuild
 $self = Get-CimInstance Win32_Process -Filter "ProcessId = $PID"
@@ -123,9 +146,9 @@ foreach ($f in 'dfn3_ll.nnef.tar', 'NOTICE', 'LICENSE-MIT', 'LICENSE-APACHE') {
 }
 
 $nsisDir = Join-Path $Target 'release\bundle\nsis'
-$setup = Join-Path $nsisDir "K2_${Version}_x64-setup.exe"
+$setup = Join-Path $nsisDir "${Product}_${Version}_x64-setup.exe"
 # A stale installer of any version must never pass for this one.
-if (Test-Path $nsisDir) { Get-ChildItem $nsisDir -Filter 'K2_*_x64-setup.exe' | Remove-Item -Force }
+if (Test-Path $nsisDir) { Get-ChildItem $nsisDir -Filter "${Product}_*_x64-setup.exe" | Remove-Item -Force }
 
 Run 'bun install' { bun install --frozen-lockfile }
 if ($ServedZonesFile -ne '') {
@@ -152,6 +175,13 @@ foreach ($side in 'k2-daemon', 'k2-export', 'k2-deckrender', 'k2-scenerender') {
     # Tauri externalBin: binaries/<name>-<triple>.exe, installed as <name>.exe.
     Copy-Item -Force $exe (Join-Path $bin "$side-$Triple.exe")
 }
+# k5: the k5 command's program too, and the k5 installer's Tauri overlay.
+$configs = @()
+if ($k5Dir) {
+    Run 'k5 stage' { & (Join-Path $k5Dir 'stage.ps1') -Target $Target -Bin $bin -Triple $Triple -Version $Version }
+    $configs += @('--config', (Join-Path $k5Dir 'tauri.conf.json'))
+}
+foreach ($c in $ExtraConfig) { $configs += @('--config', $c) }
 
 # beforeBuildCommand emptied: vite already ran above. A config file, not an
 # inline JSON argument (PowerShell 5.1 mangles quotes in native arguments).
@@ -174,7 +204,8 @@ if ($Sign) {
     Write-Output "signing through the release Mac: every signed file goes via $SignRoot"
 }
 [IO.File]::WriteAllText($override, ($config | ConvertTo-Json -Depth 6))
-Run 'tauri build nsis' { bunx tauri build --bundles nsis --config $override }
+# The release override goes last, so no brand overlay can drop the sign command.
+Run 'tauri build nsis' { bunx tauri build --bundles nsis @configs --config $override }
 
 foreach ($peer in 'k2.exe', 'k2-daemon.exe', 'frpc.exe', 'k2-export.exe', 'k2-deckrender.exe', 'k2-scenerender.exe') {
     if (-not (Test-Path (Join-Path $Target "release\$peer"))) { Fail "$peer missing from $Target\release after tauri build" }

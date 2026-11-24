@@ -143,6 +143,10 @@ k2rn_release_check() {
         echo "FATAL: a release under brand $K2RN_BRAND_ID is dark until the K5 debut lanes land: rehearse it (--dry-run), or set K2_RELEASE_ALLOW_BRAND=$K2RN_BRAND_ID to publish one on purpose" >&2
         return 1
     fi
+    # Removed at the merge with k5-l7-windows: its build-nsis-release.ps1
+    # names the setup from the brand (-SetupExe, which windows-nsis-build.sh
+    # passes for any brand but k2). windows-patch-latest-json.sh and
+    # windows-sign-after-release.sh must take K2RN_SETUP_EXE too by then.
     if [ "${K2_SKIP_WINDOWS_NSIS:-0}" != 1 ]; then
         echo "FATAL: brand $K2RN_BRAND_ID: the Windows build still names K2_<v>_x64-setup.exe (lane L7 / C6); set K2_SKIP_WINDOWS_NSIS=1" >&2
         return 1

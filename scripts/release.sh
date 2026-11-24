@@ -2338,7 +2338,7 @@ WIN_NSIS_RC=$?
 set -e
 _rt_end 9.5:build "$WIN_NSIS_RC"
 if [ "$WIN_NSIS_RC" -eq 0 ] && [ "${K2_SKIP_WINDOWS_NSIS}" != "1" ]; then
-    WIN_SETUP="$PROJECT_DIR/dist-windows/K2_${VERSION}_x64-setup.exe"
+    WIN_SETUP="$PROJECT_DIR/dist-windows/${K2RN_SETUP_EXE}"
     WIN_SUMS="$PROJECT_DIR/dist-windows/SHA256SUMS-windows-x86_64.txt"
     if [ -f "$WIN_SETUP" ] && k2dry_on; then
         echo "  [dry] Windows installer built: $WIN_SETUP"

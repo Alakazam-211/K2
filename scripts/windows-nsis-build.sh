@@ -14,7 +14,7 @@
 #
 # Called by scripts/release.sh Step 9.5 after the tag exists (or
 # standalone). Produces:
-#   dist-windows/K2_<ver>_x64-setup.exe
+#   dist-windows/K2_<ver>_x64-setup.exe   (the brand's name: K2RN_SETUP_EXE)
 #   dist-windows/SHA256SUMS-windows-x86_64.txt
 #
 # Env:
@@ -50,7 +50,19 @@ if [ -z "$VERSION" ]; then
     exit 1
 fi
 REF="${K2_WINDOWS_REF:-v${VERSION}}"
-INSTALLER_NAME="K2_${VERSION}_x64-setup.exe"
+# The setup's name comes from the brand (scripts/lib/release-names.sh, K5
+# readiness C8): K2_<ver>_x64-setup.exe for brand k2. For any other brand
+# the box's build-nsis-release.ps1 is told it (-SetupExe, lane L7's
+# k5-l7-windows); for brand k2 the command stays exactly what it was, so a
+# tag whose .ps1 predates -SetupExe still builds.
+# shellcheck source=scripts/lib/release-names.sh
+source "$PROJECT_DIR/scripts/lib/release-names.sh"
+k2rn_load "$PROJECT_DIR" "$VERSION" || exit 1
+INSTALLER_NAME="$K2RN_SETUP_EXE"
+SETUP_EXE_ARG=""
+if [ "$K2RN_BRAND_ID" != k2 ]; then
+    SETUP_EXE_ARG=" -SetupExe ${K2RN_SETUP_EXE}"
+fi
 SSH=(ssh -o BatchMode=yes -o ConnectTimeout=20 -o ServerAliveInterval=30 -o ServerAliveCountMax=240)
 SCP=(scp -q -o BatchMode=yes -o ConnectTimeout=60)
 
@@ -159,7 +171,7 @@ rm -f "$STAGE/served-zones.txt"
 echo "  Building on ${HOST} (several minutes)..."
 set +e
 "${SSH[@]}" "$HOST" \
-    "powershell -NoProfile -ExecutionPolicy Bypass -File ${REMOTE_DIR}\\scripts\\windows\\build-nsis-release.ps1 -Version ${VERSION} -Tree ${REMOTE_DIR} -Target ${TARGET_DIR} -ServedZonesFile D:\\tmp\\k2-served-zones.txt" \
+    "powershell -NoProfile -ExecutionPolicy Bypass -File ${REMOTE_DIR}\\scripts\\windows\\build-nsis-release.ps1 -Version ${VERSION} -Tree ${REMOTE_DIR} -Target ${TARGET_DIR} -ServedZonesFile D:\\tmp\\k2-served-zones.txt${SETUP_EXE_ARG}" \
     2>&1 | tee "$STAGE/build.log"
 BUILD_RC=${PIPESTATUS[0]}
 set -e

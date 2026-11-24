@@ -1184,7 +1184,17 @@ fn a_password_under_a_latin1_setting() {
                 ),
             ),
         ] {
-            rig.check(&under(&env, latin1_reader(c.name.starts_with("pair-phone"), c)));
+            // Bash's Python reads its `-c` code as Latin-1 under a Latin-1
+            // locale on Linux, so the QR's blocks are bytes it can write
+            // there; elsewhere it fails on them.
+            let fails = c.name.starts_with("pair-phone")
+                && !(what.contains("locale") && !cfg!(target_os = "macos"));
+            let c = if c.name.starts_with("pair-phone") && !fails {
+                Case { code: 0, ..c }
+            } else {
+                c
+            };
+            rig.check(&under(&env, latin1_reader(fails, c)));
         }
         for (c, before, bash) in [
             (

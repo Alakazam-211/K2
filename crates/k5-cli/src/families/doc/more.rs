@@ -651,12 +651,11 @@ pub fn history(ctx: &mut Ctx, verb: &str, words: &[String]) -> Step {
                     }
                 } else {
                     pr.eline(&format!(
-                        "restored version {} as a new change (+{} -{}) · v{}; {CLI_NAME} doc undo reverses it",
+                        "restored version {} as a new change (+{} -{}) {dot} v{}; {CLI_NAME} doc undo reverses it",
                         sg(v, "restored", 12)?,
                         gt(&r, "linesAdded", 12)?.map_or_else(|| "0".into(), st),
                         gt(&r, "linesRemoved", 12)?.map_or_else(|| "0".into(), st),
-                        sg(&r, "version", 12)?
-                    ));
+                        sg(&r, "version", 12)?, dot = py::lit("·")));
                 }
                 Ok(Exit::Ok)
             }))
@@ -1477,7 +1476,10 @@ fn watch_text(ctx: &mut Ctx, path: &str) -> Step {
             const MARK: &str = "contributors since you last read:";
             for line in ops::splitlines(&begin) {
                 if let Some((_, rest)) = line.split_once(MARK) {
-                    who = rest.trim_matches(|c| c == ' ' || c == '┄').to_string();
+                    // `.strip(" ┄")`: the characters of the literal as
+                    // Python holds it ([`py::lit`]).
+                    let strip: Vec<char> = py::lit(" ┄").chars().collect();
+                    who = rest.trim_matches(|c| strip.contains(&c)).to_string();
                 }
             }
             let (av, bv) = (sg(a, "version", 13)?, sg(b, "version", 13)?);

@@ -27,6 +27,7 @@
 //! the reader there with its traceback; on stderr it is written `\uXXXX`.
 
 use crate::cards::{Decode, Unread};
+use crate::pylocale::Resolved;
 use crate::exit::Exit;
 use crate::families::{py_d, py_get, py_iter, py_left, Raise};
 use crate::out::json::{self, Options, Text, Value};
@@ -59,23 +60,47 @@ fn unescaped(c: char) -> Option<u8> {
 
 /// How the shell's `python3` reads and writes here ([`crate::pylocale`]),
 /// read once.
-fn here() -> &'static Result<Decode, Unread> {
-    static HERE: OnceLock<Result<Decode, Unread>> = OnceLock::new();
-    HERE.get_or_init(|| crate::pylocale::decode(&crate::offline::Env::current()))
+fn resolved() -> &'static Result<Resolved, Unread> {
+    static HERE: OnceLock<Result<Resolved, Unread>> = OnceLock::new();
+    HERE.get_or_init(|| crate::pylocale::resolve(&crate::offline::Env::current()))
+}
+
+fn here() -> Result<Decode, &'static Unread> {
+    resolved().as_ref().map(|r| r.stdio)
+}
+
+/// Whether the readers' Python reads its `-c` code as Latin-1 here
+/// ([`Resolved::argv_latin1`]): then each byte of a literal's UTF-8 is a
+/// character of its own ([`lit`]).
+pub fn argv_latin1_here() -> bool {
+    resolved().as_ref().is_ok_and(|r| r.argv_latin1)
+}
+
+/// A reader's own literal as its Python holds it. Every reader is
+/// `python3 -c '...'`, whose code Python reads from its arguments: under
+/// a Latin-1 locale on Linux ([`argv_latin1_here`]) a `·` in it is the
+/// two characters of its UTF-8 bytes (and goes out as those bytes); else
+/// the character it is.
+pub fn lit(s: &str) -> Cow<'_, str> {
+    if argv_latin1_here() && !s.is_ascii() {
+        Cow::Owned(crate::pylocale::latin1(s.as_bytes()))
+    } else {
+        Cow::Borrowed(s)
+    }
 }
 
 /// How the shell's `python3` decodes its stdin here: `None` when the
 /// binary doesn't follow it ([`decide_here`] says how the command ends
 /// then).
 pub fn decode_here() -> Option<Decode> {
-    here().as_ref().ok().copied()
+    here().ok()
 }
 
 /// [`crate::pylocale::decide`] here: the way to read, or the end before
 /// anything is sent (`Some` the refusal, `None` the shell's).
 pub fn decide_here() -> Result<Decode, Option<Exit>> {
     match here() {
-        Ok(d) => Ok(*d),
+        Ok(d) => Ok(d),
         Err(Unread::Codec(name)) => Err(Some(crate::pylocale::refusal(name))),
         Err(Unread::Python) => Err(None),
     }
@@ -184,6 +209,10 @@ pub struct Pr {
     /// The `UnicodeEncodeError` a write raised: nothing after it is
     /// written, and it is the reader's end.
     pub failed: Option<Raise>,
+    /// [`argv_latin1_here`]: a character past U+00FF can only be one of
+    /// the readers' own literals, which Python holds as the characters of
+    /// its UTF-8 bytes: it goes out as those bytes, on either stream.
+    pub argv_latin1: bool,
 }
 
 /// `_DOC_PY_PLAIN`'s lines where a reader raises: `_doc_die`'s two, code
@@ -214,6 +243,7 @@ impl Default for Pr {
             codec: decode_here().unwrap_or(Decode::Strict),
             at: 0,
             failed: None,
+            argv_latin1: argv_latin1_here(),
         }
     }
 }
@@ -262,6 +292,24 @@ fn latin1_backslashed(s: &str) -> Vec<u8> {
     out
 }
 
+/// A literal's characters past U+00FF as the Latin-1 characters of their
+/// UTF-8 bytes ([`Pr::argv_latin1`]).
+fn literal_bytes(s: &str) -> Cow<'_, str> {
+    if s.chars().all(|c| u32::from(c) <= 0xff) {
+        return Cow::Borrowed(s);
+    }
+    let mut out = String::with_capacity(s.len() * 2);
+    for c in s.chars() {
+        if u32::from(c) <= 0xff {
+            out.push(c);
+        } else {
+            let mut buf = [0u8; 4];
+            out.extend(c.encode_utf8(&mut buf).bytes().map(char::from));
+        }
+    }
+    Cow::Owned(out)
+}
+
 impl Pr {
     /// `sys.stdout.write(s)` under Latin-1: all of it, or nothing and
     /// the exception.
@@ -269,7 +317,8 @@ impl Pr {
         if self.failed.is_some() {
             return false;
         }
-        match latin1_encode(s) {
+        let s = if self.argv_latin1 { literal_bytes(s) } else { Cow::Borrowed(s) };
+        match latin1_encode(&s) {
             Ok(b) => {
                 self.out.extend_from_slice(&b);
                 true
@@ -313,7 +362,8 @@ impl Pr {
             return;
         }
         if self.codec == Decode::Latin1 {
-            let b = latin1_backslashed(s);
+            let s = if self.argv_latin1 { literal_bytes(s) } else { Cow::Borrowed(s) };
+            let b = latin1_backslashed(&s);
             self.err.extend_from_slice(&b);
             return;
         }

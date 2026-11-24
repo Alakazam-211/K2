@@ -345,9 +345,8 @@ pub fn claim(ctx: &mut Ctx, words: &[String]) -> Step {
         };
         let waiting = match gt_or(c, "waiters", 13)? {
             Some(_) => format!(
-                " · {} waiting",
-                crate::families::py_len(ix(c, "waiters", 13)?, 13)?
-            ),
+                " {dot} {} waiting",
+                crate::families::py_len(ix(c, "waiters", 13)?, 13)?, dot = py::lit("·")),
             None => String::new(),
         };
         let verb = if is_str(a.as_ref(), "take") {
@@ -674,12 +673,11 @@ fn undo_lines(pr: &mut Pr, verb: &str, v: &Value) -> R<Exit> {
     } else {
         let r = dict_or(v, "result", 12)?;
         pr.eline(&format!(
-            "{verb} {} step(s) (+{} -{}) · v{}",
+            "{verb} {} step(s) (+{} -{}) {dot} v{}",
             sg_def(v, "steps", "1", 13)?,
             sg_def(&r, "linesAdded", "0", 13)?,
             sg_def(&r, "linesRemoved", "0", 13)?,
-            sg(&r, "version", 13)?
-        ));
+            sg(&r, "version", 13)?, dot = py::lit("·")));
         for c in rows(v, "skipped", 14)? {
             let ln = gt_or(&c, "lines", 15)?
                 .cloned()
@@ -935,15 +933,14 @@ pub fn status(ctx: &mut Ctx, words: &[String]) -> Step {
             state = py::s(&format!("{} ({})", st(&state), st(ix(&dk, "reason", 8)?)));
         }
         let tier0 = is_zero(gt(v, "tier", 9)?);
-        let kind = if tier0 { " · any file (tier 0)" } else { "" };
+        let kind = if tier0 { py::lit(" · any file (tier 0)") } else { "".into() };
         pr.line(&format!(
-            "{}{kind} · v{} · {} here ({} connections) · disk {}",
+            "{}{kind} {dot} v{} {dot} {} here ({} connections) {dot} disk {}",
             doc_path(v, 10)?,
             sg(v, "version", 10)?,
             sg(v, "participants", 10)?,
             sg(v, "connections", 10)?,
-            st(&state)
-        ));
+            st(&state), dot = py::lit("·")));
         if tier0 {
             let c = dict_or(v, "current", 13)?;
             let at_ms = gt_or(&c, "atMs", 15)?
@@ -1002,23 +999,21 @@ fn pool_lines(pr: &mut Pr, v: &Value) -> R<Exit> {
         return Ok(Exit::Ok);
     }
     pr.line(&format!(
-        "live docs: {} loaded · {} of {} · {} unloaded since start · disk sync {}",
+        "live docs: {} loaded {dot} {} of {} {dot} {} unloaded since start {dot} disk sync {}",
         sg(&p, "loaded", 9)?,
         mib(gt(&p, "estimatedBytes", 9)?, 9)?,
         mib(gt(&p, "budgetBytes", 9)?, 9)?,
         sg(&p, "unloadedTotal", 9)?,
-        if tr(&p, "diskSync", 10)? { "on" } else { "off" }
-    ));
+        if tr(&p, "diskSync", 10)? { "on" } else { "off" }, dot = py::lit("·")));
     let a = dict_or(&p, "anyFile", 11)?;
     if tr(&a, "on", 12)? {
         pr.line(&format!(
-            "any-file docs: {} loaded · {} blobs, {} ({} unreferenced) · files up to {}",
+            "any-file docs: {} loaded {dot} {} blobs, {} ({} unreferenced) {dot} files up to {}",
             sg(&a, "loaded", 13)?,
             sg(&a, "blobs", 13)?,
             mib(gt(&a, "bytes", 13)?, 13)?,
             mib(gt(&a, "unreferencedBytes", 13)?, 13)?,
-            mib(gt(&a, "maxFileBytes", 13)?, 13)?
-        ));
+            mib(gt(&a, "maxFileBytes", 13)?, 13)?, dot = py::lit("·")));
     } else if opy::truthy(&a) {
         pr.line("any-file docs: off (see the daemon log)");
     }
@@ -1034,15 +1029,14 @@ fn pool_lines(pr: &mut Pr, v: &Value) -> R<Exit> {
             "every change at once".to_string()
         };
         let restart = if tr(&sv, "restartNeeded", 20)? {
-            format!(" · restart {PRODUCT_NAME} for Save every change immediately to take effect")
+            format!(" {dot} restart {PRODUCT_NAME} for Save every change immediately to take effect", dot = py::lit("·"))
         } else {
             String::new()
         };
         pr.line(&format!(
-            "saves: {how} · {} of {} on disk{restart}",
+            "saves: {how} {dot} {} of {} on disk{restart}",
             sg(&sv, "commitsOnDisk", 19)?,
-            sg(&sv, "commitsMade", 19)?
-        ));
+            sg(&sv, "commitsMade", 19)?, dot = py::lit("·")));
     }
     Ok(Exit::Ok)
 }
@@ -1064,15 +1058,13 @@ pub fn flush_open_leave(ctx: &mut Ctx, verb: &str, words: &[String]) -> Step {
                     ""
                 };
                 pr.line(&format!(
-                    "{p} · disk {}{written}",
-                    sg_def(&dk, "state", "-", 6)?
-                ));
+                    "{p} {dot} disk {}{written}",
+                    sg_def(&dk, "state", "-", 6)?, dot = py::lit("·")));
             }
             "open" => pr.line(&format!(
-                "in {} · v{} (stay present until {CLI_NAME} doc leave)",
+                "in {} {dot} v{} (stay present until {CLI_NAME} doc leave)",
                 doc_path(v, 8)?,
-                sg(v, "version", 8)?
-            )),
+                sg(v, "version", 8)?, dot = py::lit("·"))),
             _ => pr.line(&format!("left {}", doc_path(v, 10)?)),
         }
         Ok(Exit::Ok)
@@ -1234,9 +1226,8 @@ pub fn share(ctx: &mut Ctx, verb: &str, words: &[String]) -> Step {
         };
         let what = if shared { "shared" } else { "unshared" };
         pr.line(&format!(
-            "{what} {path} ({kind}) · {}",
-            if shared { g.as_str() } else { "" }
-        ));
+            "{what} {path} ({kind}) {dot} {}",
+            if shared { g.as_str() } else { "" }, dot = py::lit("·")));
         Ok(Exit::Ok)
     }))
 }

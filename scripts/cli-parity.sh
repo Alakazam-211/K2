@@ -2171,26 +2171,30 @@ _latin1_env() {
 }
 
 # check_python_utf8_default: `study errors --json` in a Latin-1 locale.
-# The binary reads the page byte by byte (its dash â\u0080\u0094);
-# a python3 before 3.15 does too, from 3.15 Python reads UTF-8 (—).
+# The binary reads the page byte by byte (its dash written as the three
+# escapes LATIN_DASH below); a python3 before 3.15 does too, from 3.15
+# Python reads UTF-8 (one escape, UTF8_DASH).
 check_python_utf8_default() {
     local d="$WORK/locale-pep686" envw ver minor out
+    local LATIN_DASH='\u00e2\u0080\u0094' UTF8_DASH='\u2014'
     _locale_home "$d"
     envw="$(_latin1_env)" || return 1
     # shellcheck disable=SC2086 # envw is NAME=value words with no blanks
     out="$(cd "$d/ws" && env -i PATH="$PATH" HOME="$d/home" $envw "$WORK/bin/k5" study errors --json </dev/null)" \
         || { echo "the binary failed: $out"; return 1; }
-    case "$out" in *'â\u0080\u0094'*) ;; *) echo "the binary's page has no Latin-1 dash: $(printf '%s' "$out" | head -c 200)"; return 1 ;; esac
+    printf '%s' "$out" | grep -qF "$LATIN_DASH" \
+        || { echo "the binary's page has no Latin-1 dash: $(printf '%s' "$out" | head -c 200)"; return 1; }
     ver="$(python3 -I -c 'import sys; print("%d.%d" % sys.version_info[:2])')" || return 1
     minor="${ver#*.}"
     # shellcheck disable=SC2086
     out="$(cd "$d/ws" && env -i PATH="$PATH" HOME="$d/home" $envw bash "$ROOT/cli/k2" study errors --json </dev/null)" \
         || { echo "bash failed: $out"; return 1; }
     if [ "$minor" -ge 15 ]; then
-        case "$out" in *'—'*) return 0 ;; esac
+        printf '%s' "$out" | grep -qF "$UTF8_DASH" && return 0
         echo "python3 $ver read the page as Latin-1: the difference is gone"; return 1
     fi
-    case "$out" in *'â\u0080\u0094'*) ;; *) echo "python3 $ver read the page otherwise: $(printf '%s' "$out" | head -c 200)"; return 1 ;; esac
+    printf '%s' "$out" | grep -qF "$LATIN_DASH" \
+        || { echo "python3 $ver read the page otherwise: $(printf '%s' "$out" | head -c 200)"; return 1; }
     echo "python3 here is $ver, which reads Latin-1 as the binary does; proven where python3 is 3.15 or later"
     return 3
 }

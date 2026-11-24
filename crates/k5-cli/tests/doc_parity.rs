@@ -1559,12 +1559,27 @@ fn locale_rows() -> Vec<Case> {
 fn a_latin1_setting_reads_and_writes_each_byte() {
     let rig = Rig::new(VERB, "latin1");
     for (what, env) in latin1_settings() {
+        // The readers are `python3 -c`: under a Latin-1 locale on Linux
+        // Python reads that code as Latin-1 too, so its own `\u{b7}` is
+        // its two UTF-8 bytes; else the one byte.
+        let dot: &[u8] = if what.contains("locale") && !cfg!(target_os = "macos") {
+            b"\xc2\xb7"
+        } else {
+            b"\xb7"
+        };
+        let status: Vec<u8> = [
+            &b"/w/caf\xc3\xa9 \xe2\x80\x94 x.md "[..],
+            dot,
+            b" v3 ",
+            dot,
+            b" 2 here (3 connections) ",
+            dot,
+            b" disk dirty (saving)\nyour rights: \n",
+        ]
+        .concat();
         for c in locale_rows() {
             let want: Option<(&[u8], &[u8])> = match c.name {
-                n if n.starts_with("status: a path") => Some((
-                    &b"/w/caf\xc3\xa9 \xe2\x80\x94 x.md \xb7 v3 \xb7 2 here (3 connections) \xb7 disk dirty (saving)\nyour rights: \n"[..],
-                    &b""[..],
-                )),
+                n if n.starts_with("status: a path") => Some((&status[..], &b""[..])),
                 n if n.starts_with("a refusal") => Some((
                     &b""[..],
                     &b"Error: caf\xc3\xa9 \xe2\x80\x94 ok\n{\"error\": {\"code\": \"x\", \"hint\": \"caf\\u00c3\\u00a9 \\u00e2\\u0080\\u0094 ok\", \"status\": 500}}\n"[..],

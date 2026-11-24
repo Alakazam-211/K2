@@ -122,7 +122,8 @@ unit_prefix = "k2"
 # Icons and colours. icons: a folder from the brand folder; left out, the
 # app's own (src-tauri/icons). accent: #RRGGBB; left out, the style's own.
 # The K5 set mirrors src-tauri/icons' names; icons/build.py makes it from
-# the SVGs there. Nothing reads it until the packaging step does.
+# the sources there (the square artwork and the SVGs). Nothing reads it
+# until the packaging step does.
 [look]
 icons = "icons"
 

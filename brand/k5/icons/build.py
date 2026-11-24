@@ -1,21 +1,32 @@
 #!/usr/bin/env python3
-"""Build the K5 icon set from the SVGs in this folder.
+"""Build the K5 icon set from the sources in this folder.
 
 Run on a Mac: python3 brand/k5/icons/build.py
-Needs rsvg-convert, iconutil and Pillow. Every PNG is drawn from the
-vector at its own size; nothing is scaled down from a bitmap.
+Needs rsvg-convert, iconutil and Pillow. Every output is made here from
+the sources below; nothing in the set is edited by hand.
 
 Sources:
-  k5.svg                 rounded square: macOS, Windows, Linux, favicons
-  k5-square.svg          square: iOS, Android adaptive, PWA maskable
+  k5-master.jpg          the square artwork as delivered: the macOS app
+                         icon (masked to Apple's shape) and the iOS app
+                         icon (as it is; iOS rounds it)
+  k5.svg                 rounded square: Tauri PNGs, Windows icon.ico,
+                         Linux, favicons
+  k5-square.svg          square: Windows tiles, Android adaptive, PWA
   k5-template.svg        the mark alone, one colour: menu bar and tray
-  k5-template-blocks.svg the mark's solid blocks only, for small sizes
+                         at 32 px and up, Android themed icon
+  k5-template-blocks.svg the mark's solid blocks only: menu bar and tray
+                         below 32 px, Android notification icon
+
+The master's pixel values are used as they are (sRGB, like the SVGs'
+colours), not converted from the profile tagged in the file.
 """
-import io, os, re, shutil, struct, subprocess, sys, tempfile
+import io, math, os, re, shutil, struct, subprocess, sys, tempfile
 from PIL import Image
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CREAM = "#F7F4EA"
+# Below this many pixels the menu bar and tray use the blocks-only mark.
+BLOCKS_BELOW = 32
 
 
 def read(name):
@@ -34,6 +45,17 @@ BOX_FULL = (216.95, 368.93, 1283.06, 1131.07)
 BOX_BLOCKS = (216.95, 368.93, 1235.53, 1078.69)
 
 
+def master():
+    """The square artwork, squared off (centre crop) if it isn't."""
+    img = Image.open(os.path.join(HERE, "k5-master.jpg"))
+    img.load()
+    img = img.convert("RGB")
+    w, h = img.size
+    side = min(w, h)
+    left, top = (w - side) // 2, (h - side) // 2
+    return img.crop((left, top, left + side, top + side))
+
+
 def svg(view, body):
     return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{view}">'
             f"{body}</svg>")
@@ -43,13 +65,6 @@ def padded(side):
     """A viewBox of the given side, centred on the 1500 canvas."""
     o = (1500 - side) / 2
     return o, f"{o:g} {o:g} {side:g} {side:g}"
-
-
-def macos():
-    # Apple's grid: the 824 body centred in the 1024 canvas.
-    _, view = padded(1500 * 1024 / 824)
-    body = re.sub(r"^<svg[^>]*>|</svg>\s*$", "", ROUNDED.strip())
-    return svg(view, body)
 
 
 def on_cream(side, shape):
@@ -65,21 +80,85 @@ def mark_only(side):
     return svg(padded(side)[1], DEFS + MARK)
 
 
-def template(blocks, colour):
+def mono(side, blocks, colour):
+    """The one-colour mark on a square canvas of the given side (1500 units
+    is the artwork's own canvas), centred on the mark's own box."""
     x0, y0, x1, y1 = BOX_BLOCKS if blocks else BOX_FULL
-    side = (x1 - x0) / 0.88
     cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
     view = f"{cx - side / 2:g} {cy - side / 2:g} {side:g} {side:g}"
     path = (T_BLOCKS if blocks else T_FULL).replace('fill="#000"', f'fill="{colour}"')
     return svg(view, path)
 
 
+def template(blocks, colour, fill=0.88):
+    """The one-colour mark, its width the given share of the canvas."""
+    x0, _, x1, _ = BOX_BLOCKS if blocks else BOX_FULL
+    return mono((x1 - x0) / fill, blocks, colour)
+
+
+def small(colour):
+    """Menu bar and tray: the blocks-only mark below BLOCKS_BELOW px."""
+    return lambda size: template(size < BLOCKS_BELOW, colour)
+
+
+def squircle(canvas, body, radius, smoothing):
+    """Apple's app icon shape: a rounded square with continuous corners
+    (corner smoothing as Figma and Sketch draw it), as an SVG path."""
+    o = (canvas - body) / 2
+    r = radius
+    p = min((1 + smoothing) * r, body / 2)
+    arc = 90 * (1 - smoothing)
+    arc_len = math.sin(math.radians(arc / 2)) * r * math.sqrt(2)
+    alpha = (90 - arc) / 2
+    p34 = r * math.tan(math.radians(alpha / 2))
+    beta = 45 * smoothing
+    c = p34 * math.cos(math.radians(beta))
+    d = c * math.tan(math.radians(beta))
+    b = (p - arc_len - c - d) / 3
+    a = 2 * b
+    f = lambda v: f"{v:.4f}"
+    s = body - 2 * p
+    path = (
+        f"M{f(o + p)} {f(o)}h{f(s)}"
+        f"c{f(a)} 0 {f(a + b)} 0 {f(a + b + c)} {f(d)}"
+        f"a{f(r)} {f(r)} 0 0 1 {f(arc_len)} {f(arc_len)}"
+        f"c{f(d)} {f(c)} {f(d)} {f(b + c)} {f(d)} {f(a + b + c)}"
+        f"v{f(s)}"
+        f"c0 {f(a)} 0 {f(a + b)} {f(-d)} {f(a + b + c)}"
+        f"a{f(r)} {f(r)} 0 0 1 {f(-arc_len)} {f(arc_len)}"
+        f"c{f(-c)} {f(d)} {f(-b - c)} {f(d)} {f(-a - b - c)} {f(d)}"
+        f"h{f(-s)}"
+        f"c{f(-a)} 0 {f(-a - b)} 0 {f(-a - b - c)} {f(-d)}"
+        f"a{f(r)} {f(r)} 0 0 1 {f(-arc_len)} {f(-arc_len)}"
+        f"c{f(-d)} {f(-c)} {f(-d)} {f(-b - c)} {f(-d)} {f(-a - b - c)}"
+        f"v{f(-s)}"
+        f"c0 {f(-a)} 0 {f(-a - b)} {f(d)} {f(-a - b - c)}"
+        f"a{f(r)} {f(r)} 0 0 1 {f(arc_len)} {f(-arc_len)}"
+        f"c{f(c)} {f(-d)} {f(b + c)} {f(-d)} {f(a + b + c)} {f(-d)}Z")
+    return svg(f"0 0 {canvas} {canvas}", f'<path fill="#000" d="{path}"/>')
+
+
+def macos_app():
+    """The macOS app icon at 1024: the master, unchanged, scaled into
+    Apple's 824 px body (100 px margin) and cut to its shape (corner
+    radius 185.4, continuous corners)."""
+    body = master().resize((824, 824), Image.LANCZOS)
+    img = Image.new("RGBA", (1024, 1024), (0, 0, 0, 0))
+    img.paste(body, (100, 100))
+    img.putalpha(render(squircle(1024, 824, 185.4, 0.6), 1024).getchannel("A"))
+    return img
+
+
+def scaled(img, size):
+    return img if img.size == (size, size) else img.resize((size, size), Image.LANCZOS)
+
+
 # PWA maskable: the mark inside the 80% safe circle. Android adaptive
-# foreground: the mark inside the 66 of 108 safe circle.
+# foreground and themed layer: the mark inside the 66 of 108 safe circle.
 MASKABLE = on_cream(1700, "rect")
 ROUND = on_cream(1700, "circle")
 FOREGROUND = mark_only(2200)
-MACOS = macos()
+MONOCHROME = mono(2200, False, "#FFF")
 
 
 def render(src, size):
@@ -96,7 +175,7 @@ def render(src, size):
 def save(img, rel, opaque=False):
     path = os.path.join(HERE, rel)
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    if opaque:
+    if opaque and img.mode != "RGB":
         flat = Image.new("RGB", img.size, CREAM)
         flat.paste(img, mask=img.getchannel("A"))
         img = flat
@@ -117,8 +196,10 @@ def png_bytes(img):
 
 
 def ico(src, sizes, rel):
-    """An ICO with one PNG entry per size."""
-    blobs = [png_bytes(render(src, s)) for s in sizes]
+    """An ICO with one PNG entry per size. src is an SVG, or a function
+    from the size to the SVG for that size."""
+    pick = src if callable(src) else (lambda _: src)
+    blobs = [png_bytes(render(pick(s), s)) for s in sizes]
     head = struct.pack("<HHH", 0, 1, len(sizes))
     off = 6 + 16 * len(sizes)
     table = b""
@@ -132,14 +213,14 @@ def ico(src, sizes, rel):
         f.write(head + table + b"".join(blobs))
 
 
-def icns(rel):
+def icns(app, rel):
     tmp = tempfile.mkdtemp()
     try:
         iconset = os.path.join(tmp, "icon.iconset")
         os.mkdir(iconset)
         for s in (16, 32, 128, 256, 512):
-            render(MACOS, s).save(os.path.join(iconset, f"icon_{s}x{s}.png"))
-            render(MACOS, 2 * s).save(os.path.join(iconset, f"icon_{s}x{s}@2x.png"))
+            scaled(app, s).save(os.path.join(iconset, f"icon_{s}x{s}.png"))
+            scaled(app, 2 * s).save(os.path.join(iconset, f"icon_{s}x{s}@2x.png"))
         subprocess.run(["iconutil", "-c", "icns", "-o", os.path.join(HERE, rel), iconset], check=True)
     finally:
         shutil.rmtree(tmp)
@@ -151,27 +232,37 @@ def main():
         save(render(ROUNDED, s), f"{s}x{s}.png")
     save(render(ROUNDED, 256), "128x128@2x.png")
     save(render(ROUNDED, 512), "icon.png")
-    for s in (30, 44, 71, 89, 107, 142, 150, 284, 310):
-        save(render(ROUNDED, s), f"Square{s}x{s}Logo.png")
-    save(render(ROUNDED, 50), "StoreLogo.png")
     ico(ROUNDED, (16, 24, 32, 48, 64, 128, 256), "icon.ico")
-    icns("icon.icns")
 
-    # iOS masks the icon itself: square, no transparency.
+    # macOS: the master in Apple's shape, every size in the icns.
+    icns(macos_app(), "icon.icns")
+
+    # Windows tiles: the mark on a full cream tile.
+    for s in (30, 44, 71, 89, 107, 142, 150, 284, 310):
+        save(render(SQUARE, s), f"Square{s}x{s}Logo.png", opaque=True)
+    save(render(SQUARE, 50), "StoreLogo.png", opaque=True)
+
+    # iOS masks the icon itself: the master as it is, square, opaque.
+    art = master()
     ios = {"20x20@1x": 20, "20x20@2x": 40, "20x20@2x-1": 40, "20x20@3x": 60,
            "29x29@1x": 29, "29x29@2x": 58, "29x29@2x-1": 58, "29x29@3x": 87,
            "40x40@1x": 40, "40x40@2x": 80, "40x40@2x-1": 80, "40x40@3x": 120,
            "60x60@2x": 120, "60x60@3x": 180, "76x76@1x": 76, "76x76@2x": 152,
            "83.5x83.5@2x": 167, "512@2x": 1024}
     for name, s in ios.items():
-        save(render(SQUARE, s), f"ios/AppIcon-{name}.png", opaque=True)
+        save(art.resize((s, s), Image.LANCZOS), f"ios/AppIcon-{name}.png")
 
-    # Android: adaptive foreground on the cream background colour; the
-    # legacy icons for launchers before adaptive icons.
+    # Android: adaptive foreground on the cream background colour, a
+    # themed (monochrome) layer, the legacy icons for launchers before
+    # adaptive icons, and the notification icon (white on transparent,
+    # the blocks-only mark in the 22 of 24 dp live area).
     for d, s in (("mdpi", 48), ("hdpi", 72), ("xhdpi", 96), ("xxhdpi", 144), ("xxxhdpi", 192)):
         save(render(ROUNDED, s), f"android/mipmap-{d}/ic_launcher.png")
         save(render(ROUND, s), f"android/mipmap-{d}/ic_launcher_round.png")
         save(render(FOREGROUND, s * 108 // 48), f"android/mipmap-{d}/ic_launcher_foreground.png")
+        save(render(MONOCHROME, s * 108 // 48), f"android/mipmap-{d}/ic_launcher_monochrome.png")
+        save(render(template(True, "#FFF", 22 / 24), s // 2),
+             f"android/drawable-{d}/ic_notification.png")
     text("android/values/ic_launcher_background.xml",
          '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n'
          f'  <color name="ic_launcher_background">{CREAM}</color>\n</resources>\n')
@@ -180,6 +271,7 @@ def main():
          '<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n'
          '  <foreground android:drawable="@mipmap/ic_launcher_foreground"/>\n'
          '  <background android:drawable="@color/ic_launcher_background"/>\n'
+         '  <monochrome android:drawable="@mipmap/ic_launcher_monochrome"/>\n'
          '</adaptive-icon>\n')
 
     # Linux hicolor sizes. Rounded, full canvas.
@@ -195,18 +287,22 @@ def main():
     save(render(MASKABLE, 512), "web/icon-maskable-512.png", opaque=True)
 
     # macOS menu bar: template images (black on transparent), 16, 18 and
-    # 22 pt at @1x and @2x; the full mark and the blocks-only mark.
+    # 22 pt at @1x and @2x. k5-template-* is the one to ship: the
+    # blocks-only mark below 32 px, the full mark from 32 px. The
+    # k5-template-blocks-* files are the blocks-only mark at every size.
     for pt in (16, 18, 22):
         for scale, tag in ((1, ""), (2, "@2x")):
-            save(render(template(False, "#000"), pt * scale), f"menubar/k5-template-{pt}{tag}.png")
-            save(render(template(True, "#000"), pt * scale), f"menubar/k5-template-blocks-{pt}{tag}.png")
+            px = pt * scale
+            save(render(small("#000")(px), px), f"menubar/k5-template-{pt}{tag}.png")
+            save(render(template(True, "#000"), px), f"menubar/k5-template-blocks-{pt}{tag}.png")
 
     # Tray on Windows (ico) and Linux (PNGs). Neither recolours a tray
-    # icon, so a white one is here for dark panels too.
+    # icon: the white one is for the dark Windows taskbar and dark panels.
+    # The blocks-only mark below 32 px, as in the menu bar.
     for colour, tag in (("#000", "black"), ("#FFF", "white")):
-        ico(template(False, colour), (16, 20, 24, 32, 40, 48), f"tray/k5-tray-{tag}.ico")
+        ico(small(colour), (16, 20, 24, 32, 40, 48), f"tray/k5-tray-{tag}.ico")
         for s in (16, 22, 24, 32, 48):
-            save(render(template(False, colour), s), f"tray/k5-tray-{tag}-{s}.png")
+            save(render(small(colour)(s), s), f"tray/k5-tray-{tag}-{s}.png")
 
 
 if __name__ == "__main__":

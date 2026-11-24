@@ -250,6 +250,34 @@ EXPECTED_DIFFS=(
     "locale-codec-refused|the native locale step|a locale or PYTHONIOENCODING whose encoding is neither UTF-8 nor Latin-1 (the check: \`study errors --json\` with PYTHONIOENCODING=koi8-r, python3 on PATH): bash's Python reads and writes that encoding; the binary sends nothing and prints one line on stderr, exit 2: \"Error: <cli> can't read this locale's encoding (<name>); use a UTF-8 locale\""
     "secret-non-ascii-locale|the native locale step|a password or token read from stdin that is not ASCII under a locale that is not UTF-8 (the check: \`users set-password bo --password-stdin\` with PYTHONIOENCODING=latin-1 and a password with an a-umlaut): bash's Python reads each byte as a Latin-1 character and sends other characters than the ones typed; the binary sends nothing and prints one line on stderr, exit 2, that never shows the secret: \"Error: this password has non-ASCII characters and this terminal's locale isn't UTF-8, so <product> can't be sure which characters you typed. Use a UTF-8 locale (for example LANG=C.UTF-8) and try again.\" (\"token\" for a token). ASCII is the same on both"
     "latin1-reader-output|the native locale step|under a Latin-1 setting (PYTHONIOENCODING=latin-1, or a Latin-1 locale the machine has), outside doc, which follows Latin-1 byte for byte: bash's Python writes its reader's own literals as Latin-1 (a middle dot as one byte, a dash as \\u2014 on stderr) and fails with UnicodeEncodeError on stdout for one past U+00FF; the binary writes them as under a UTF-8 locale. The requests, the daemon's text and the exit are the same, but where bash's Python fails on a literal (the check: \`users pair-phone\` under PYTHONIOENCODING=latin-1, whose QR blocks bash can't write: exit 1 and its traceback, where the binary prints the QR, exit 0)"
+    # NOTE (text, not a check here; each is proven by name in the Rust
+    # parity rows, K2's rulings for the no-bash partner build, step 2 of
+    # the run-time hand-offs lane):
+    # tool-not-found-prefix: a program bash can't run, which bash names
+    # with its own script and line ("<path>: line <n>: shasum: command not
+    # found"; "...: exec: <editor>: not found", "cannot execute: Permission
+    # denied"): `fed pubkey` with no shasum or no awk on PATH prints
+    # "<tool>: command not found", exit 127 (fed_parity.rs,
+    # fed_pubkey_without_shasum_or_awk); `heartbeat wakeup <name> --edit`
+    # with an editor that can't run prints "Error: can't run the editor
+    # <editor> (EDITOR): not found" (127) or "...: permission denied" (126)
+    # (heartbeat_parity.rs, wakeup_edit_with_an_editor_that_cant_run). The
+    # exit, stdout and the requests are the same.
+    # ci-wait-secs-refused: `ci run --wait` or `ci release --wait` with
+    # a K2_CI_WAIT_SECS that GNU sleep doesn't take: the binary refuses
+    # before anything is sent ("Error: K2_CI_WAIT_SECS=<v> is not a time
+    # sleep takes (a number, then s, m, h or d), so nothing was sent.",
+    # exit 2); bash starts the run and fails at its first sleep
+    # (ci_parity.rs, ci_wait_secs_as_sleep_reads_it).
+    # sleep-units-gnu: a settle or wait time with a unit (K2_TALK_NAV_SETTLE,
+    # K2_TALK_ANSWER_SETTLE, K2_CI_WAIT_SECS, e.g. "1m") is slept as GNU
+    # sleep does; macOS's sleep reads units its own way, so the rows that
+    # sleep on one run on Linux only (talk_parity.rs, ci_parity.rs).
+    # python-version-error-text also covers `mail reader` with a
+    # K2_MAIL_HTTP_TIMEOUT a socket can't take (0, inf, past 64-bit
+    # nanoseconds): the binary words urllib's error as Python 3.12 on Linux
+    # does and sends nothing (mail_reader_parity.rs,
+    # mail_reader_timeouts_a_socket_cant_take).
 )
 
 # check_version_offline: both CLIs run `--version` with a temp HOME and no

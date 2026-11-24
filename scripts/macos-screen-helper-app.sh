@@ -26,9 +26,9 @@
 # Sourced by scripts/macos-daemon-helper-app.sh (so every caller of that
 # file has these too). Requires PROJECT_DIR. Never hand-edit versions.
 
-K2_SCREEN_HELPER_APP="K2 Screen.app"
-K2_SCREEN_HELPER_BUNDLE_ID="dev.k2.app.screen"
-K2_SCREEN_HELPER_NAME="K2 Screen"
+K2_SCREEN_HELPER_APP="${K2RN_SCREEN_APP:-K2 Screen.app}"
+K2_SCREEN_HELPER_BUNDLE_ID="${K2RN_ID_SCREEN:-dev.k2.app.screen}"
+K2_SCREEN_HELPER_NAME="${K2_SCREEN_HELPER_APP%.app}"
 K2_SCREEN_HELPER_EXE="k2-deskd"
 K2_SCREEN_HELPER_ICON="K2.icns"
 # A debug k2-deskd also serves dev-signed daemons; it must never ship.

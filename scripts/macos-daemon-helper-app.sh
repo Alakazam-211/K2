@@ -38,9 +38,18 @@ source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/macos-screen-helper-app.sh
 # shellcheck source=scripts/lib/build-paths.sh
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/build-paths.sh"
 
-K2_DAEMON_HELPER_APP="K2 Daemon.app"
-K2_DAEMON_HELPER_BUNDLE_ID="dev.k2.app.daemon"
-K2_DAEMON_HELPER_NAME="K2 Daemon"
+K2_DAEMON_HELPER_APP="${K2RN_DAEMON_APP:-K2 Daemon.app}"
+# The helper app's name and the helpers' code identifiers come from the brand
+# through scripts/lib/release-names.sh (k2rn_load sets K2RN_DAEMON_APP and
+# K2RN_ID_*, from [package] bundle_id and [names] product; lane L8);
+# left unset, they are brand/k2's, today's ids byte for byte
+# (src/renderer/lib/brand-values.test.ts checks these defaults).
+K2_DAEMON_HELPER_BUNDLE_ID="${K2RN_ID_DAEMON:-dev.k2.app.daemon}"
+K2_PTYD_IDENTIFIER="${K2RN_ID_PTYD:-dev.k2.app.ptyd}"
+K2_EXPORT_IDENTIFIER="${K2RN_ID_EXPORT:-dev.k2.app.export}"
+K2_DECKRENDER_IDENTIFIER="${K2RN_ID_DECKRENDER:-dev.k2.app.deckrender}"
+K2_SCENERENDER_IDENTIFIER="${K2RN_ID_SCENERENDER:-dev.k2.app.scenerender}"
+K2_DAEMON_HELPER_NAME="${K2_DAEMON_HELPER_APP%.app}"
 K2_DAEMON_HELPER_EXE="k2-daemon"
 K2_DAEMON_HELPER_ICON="K2.icns"
 K2_DAEMON_HELPER_PTYD="k2-ptyd"
@@ -317,25 +326,25 @@ k2_daemon_helper_sign() {
     [ -x "$dr" ] || { echo "FATAL: k2-deckrender missing at $dr (assemble first)" >&2; return 1; }
     [ -x "$sr" ] || { echo "FATAL: k2-scenerender missing at $sr (assemble first)" >&2; return 1; }
     codesign --force --options runtime --timestamp \
-        --identifier "dev.k2.app.ptyd" \
+        --identifier "$K2_PTYD_IDENTIFIER" \
         --sign "$identity" \
         "$ptyd" || { echo "FATAL: codesign of $ptyd failed" >&2; return 1; }
     codesign --verify --strict "$ptyd" \
         || { echo "FATAL: $ptyd signature does not verify" >&2; return 1; }
     codesign --force --options runtime --timestamp \
-        --identifier "dev.k2.app.export" \
+        --identifier "$K2_EXPORT_IDENTIFIER" \
         --sign "$identity" \
         "$exp" || { echo "FATAL: codesign of $exp failed" >&2; return 1; }
     codesign --verify --strict "$exp" \
         || { echo "FATAL: $exp signature does not verify" >&2; return 1; }
     codesign --force --options runtime --timestamp \
-        --identifier "dev.k2.app.deckrender" \
+        --identifier "$K2_DECKRENDER_IDENTIFIER" \
         --sign "$identity" \
         "$dr" || { echo "FATAL: codesign of $dr failed" >&2; return 1; }
     codesign --verify --strict "$dr" \
         || { echo "FATAL: $dr signature does not verify" >&2; return 1; }
     codesign --force --options runtime --timestamp \
-        --identifier "dev.k2.app.scenerender" \
+        --identifier "$K2_SCENERENDER_IDENTIFIER" \
         --sign "$identity" \
         "$sr" || { echo "FATAL: codesign of $sr failed" >&2; return 1; }
     codesign --verify --strict "$sr" \
@@ -392,16 +401,16 @@ _k2_standalone_embeds_signed() {
         || { echo "FATAL: $ptyd is not validly signed; refusing to embed it" >&2; return 1; }
     pinfo="$(codesign -dv "$ptyd" 2>&1)" \
         || { echo "FATAL: codesign -dv $ptyd failed: $pinfo" >&2; return 1; }
-    grep -q "^Identifier=dev.k2.app.ptyd\$" <<<"$pinfo" \
-        || { echo "FATAL: $ptyd is not dev.k2.app.ptyd; refusing to embed it" >&2; return 1; }
+    grep -q "^Identifier=${K2_PTYD_IDENTIFIER}\$" <<<"$pinfo" \
+        || { echo "FATAL: $ptyd is not ${K2_PTYD_IDENTIFIER}; refusing to embed it" >&2; return 1; }
     # The export worker rides inside it the same way (vs-live §3.1).
     [ -x "$exp" ] || { echo "FATAL: no signed k2-export at $exp (sign the app first)" >&2; return 1; }
     codesign --verify --strict "$exp" \
         || { echo "FATAL: $exp is not validly signed; refusing to embed it" >&2; return 1; }
     einfo="$(codesign -dv "$exp" 2>&1)" \
         || { echo "FATAL: codesign -dv $exp failed: $einfo" >&2; return 1; }
-    grep -q "^Identifier=dev.k2.app.export\$" <<<"$einfo" \
-        || { echo "FATAL: $exp is not dev.k2.app.export; refusing to embed it" >&2; return 1; }
+    grep -q "^Identifier=${K2_EXPORT_IDENTIFIER}\$" <<<"$einfo" \
+        || { echo "FATAL: $exp is not ${K2_EXPORT_IDENTIFIER}; refusing to embed it" >&2; return 1; }
 }
 
 # _k2_standalone_cargo PTYD EXPORT OUT PROJECT: the embed build itself.
@@ -568,8 +577,8 @@ k2_daemon_helper_verify_shipped_ptyd() {
         || { echo "FATAL: k2-ptyd in the notarized app does not verify" >&2; return 1; }
     pinfo="$(codesign -dv "$ptyd" 2>&1)" \
         || { echo "FATAL: codesign -dv $ptyd failed: $pinfo" >&2; return 1; }
-    grep -q "^Identifier=dev.k2.app.ptyd\$" <<<"$pinfo" \
-        || { echo "FATAL: k2-ptyd in the notarized app is not dev.k2.app.ptyd" >&2; return 1; }
+    grep -q "^Identifier=${K2_PTYD_IDENTIFIER}\$" <<<"$pinfo" \
+        || { echo "FATAL: k2-ptyd in the notarized app is not ${K2_PTYD_IDENTIFIER}" >&2; return 1; }
     spctl --assess --type execute "$app" \
         || { echo "FATAL: Gatekeeper rejects the notarized app (with its k2-ptyd)" >&2; return 1; }
     echo "  ✓ Notarized app ships a signed k2-ptyd (Gatekeeper accepts it)."
@@ -587,8 +596,8 @@ k2_daemon_helper_verify_shipped_export() {
         || { echo "FATAL: k2-export in the notarized app does not verify" >&2; return 1; }
     einfo="$(codesign -dv "$exp" 2>&1)" \
         || { echo "FATAL: codesign -dv $exp failed: $einfo" >&2; return 1; }
-    grep -q "^Identifier=dev.k2.app.export\$" <<<"$einfo" \
-        || { echo "FATAL: k2-export in the notarized app is not dev.k2.app.export" >&2; return 1; }
+    grep -q "^Identifier=${K2_EXPORT_IDENTIFIER}\$" <<<"$einfo" \
+        || { echo "FATAL: k2-export in the notarized app is not ${K2_EXPORT_IDENTIFIER}" >&2; return 1; }
     spctl --assess --type execute "$app" \
         || { echo "FATAL: Gatekeeper rejects the notarized app (with its k2-export)" >&2; return 1; }
     echo "  ✓ Notarized app ships a signed k2-export (Gatekeeper accepts it)."
@@ -606,8 +615,8 @@ k2_daemon_helper_verify_shipped_deckrender() {
         || { echo "FATAL: k2-deckrender in the notarized app does not verify" >&2; return 1; }
     dinfo="$(codesign -dv "$dr" 2>&1)" \
         || { echo "FATAL: codesign -dv $dr failed: $dinfo" >&2; return 1; }
-    grep -q "^Identifier=dev.k2.app.deckrender\$" <<<"$dinfo" \
-        || { echo "FATAL: k2-deckrender in the notarized app is not dev.k2.app.deckrender" >&2; return 1; }
+    grep -q "^Identifier=${K2_DECKRENDER_IDENTIFIER}\$" <<<"$dinfo" \
+        || { echo "FATAL: k2-deckrender in the notarized app is not ${K2_DECKRENDER_IDENTIFIER}" >&2; return 1; }
     spctl --assess --type execute "$app" \
         || { echo "FATAL: Gatekeeper rejects the notarized app (with its k2-deckrender)" >&2; return 1; }
     echo "  ✓ Notarized app ships a signed k2-deckrender (Gatekeeper accepts it)."
@@ -625,8 +634,8 @@ k2_daemon_helper_verify_shipped_scenerender() {
         || { echo "FATAL: k2-scenerender in the notarized app does not verify" >&2; return 1; }
     sinfo="$(codesign -dv "$sr" 2>&1)" \
         || { echo "FATAL: codesign -dv $sr failed: $sinfo" >&2; return 1; }
-    grep -q "^Identifier=dev.k2.app.scenerender\$" <<<"$sinfo" \
-        || { echo "FATAL: k2-scenerender in the notarized app is not dev.k2.app.scenerender" >&2; return 1; }
+    grep -q "^Identifier=${K2_SCENERENDER_IDENTIFIER}\$" <<<"$sinfo" \
+        || { echo "FATAL: k2-scenerender in the notarized app is not ${K2_SCENERENDER_IDENTIFIER}" >&2; return 1; }
     spctl --assess --type execute "$app" \
         || { echo "FATAL: Gatekeeper rejects the notarized app (with its k2-scenerender)" >&2; return 1; }
     echo "  ✓ Notarized app ships a signed k2-scenerender (Gatekeeper accepts it)."
@@ -726,8 +735,8 @@ k2_daemon_helper_verify_signed() {
     ptyd="$(k2_daemon_helper_ptyd "$app")"
     pinfo="$(codesign -dv "$ptyd" 2>&1)" \
         || { echo "FATAL: codesign -dv $ptyd failed: $pinfo" >&2; return 1; }
-    grep -q "^Identifier=dev.k2.app.ptyd\$" <<<"$pinfo" \
-        || { echo "FATAL: k2-ptyd code identifier is not dev.k2.app.ptyd" >&2; return 1; }
+    grep -q "^Identifier=${K2_PTYD_IDENTIFIER}\$" <<<"$pinfo" \
+        || { echo "FATAL: k2-ptyd code identifier is not ${K2_PTYD_IDENTIFIER}" >&2; return 1; }
     grep -q "flags=.*runtime" <<<"$pinfo" \
         || { echo "FATAL: k2-ptyd is not signed with the hardened runtime" >&2; return 1; }
     team="$(sed -n 's/^TeamIdentifier=//p' <<<"$info")"
@@ -754,8 +763,8 @@ k2_daemon_helper_verify_signed() {
     exp="$(k2_daemon_helper_export "$app")"
     einfo="$(codesign -dv "$exp" 2>&1)" \
         || { echo "FATAL: codesign -dv $exp failed: $einfo" >&2; return 1; }
-    grep -q "^Identifier=dev.k2.app.export\$" <<<"$einfo" \
-        || { echo "FATAL: k2-export code identifier is not dev.k2.app.export" >&2; return 1; }
+    grep -q "^Identifier=${K2_EXPORT_IDENTIFIER}\$" <<<"$einfo" \
+        || { echo "FATAL: k2-export code identifier is not ${K2_EXPORT_IDENTIFIER}" >&2; return 1; }
     grep -q "flags=.*runtime" <<<"$einfo" \
         || { echo "FATAL: k2-export is not signed with the hardened runtime" >&2; return 1; }
     eteam="$(sed -n 's/^TeamIdentifier=//p' <<<"$einfo")"
@@ -781,8 +790,8 @@ k2_daemon_helper_verify_signed() {
     dr="$(k2_daemon_helper_deckrender "$app")"
     dinfo="$(codesign -dv "$dr" 2>&1)" \
         || { echo "FATAL: codesign -dv $dr failed: $dinfo" >&2; return 1; }
-    grep -q "^Identifier=dev.k2.app.deckrender\$" <<<"$dinfo" \
-        || { echo "FATAL: k2-deckrender code identifier is not dev.k2.app.deckrender" >&2; return 1; }
+    grep -q "^Identifier=${K2_DECKRENDER_IDENTIFIER}\$" <<<"$dinfo" \
+        || { echo "FATAL: k2-deckrender code identifier is not ${K2_DECKRENDER_IDENTIFIER}" >&2; return 1; }
     grep -q "flags=.*runtime" <<<"$dinfo" \
         || { echo "FATAL: k2-deckrender is not signed with the hardened runtime" >&2; return 1; }
     dteam="$(sed -n 's/^TeamIdentifier=//p' <<<"$dinfo")"
@@ -808,8 +817,8 @@ k2_daemon_helper_verify_signed() {
     sr="$(k2_daemon_helper_scenerender "$app")"
     sinfo="$(codesign -dv "$sr" 2>&1)" \
         || { echo "FATAL: codesign -dv $sr failed: $sinfo" >&2; return 1; }
-    grep -q "^Identifier=dev.k2.app.scenerender\$" <<<"$sinfo" \
-        || { echo "FATAL: k2-scenerender code identifier is not dev.k2.app.scenerender" >&2; return 1; }
+    grep -q "^Identifier=${K2_SCENERENDER_IDENTIFIER}\$" <<<"$sinfo" \
+        || { echo "FATAL: k2-scenerender code identifier is not ${K2_SCENERENDER_IDENTIFIER}" >&2; return 1; }
     grep -q "flags=.*runtime" <<<"$sinfo" \
         || { echo "FATAL: k2-scenerender is not signed with the hardened runtime" >&2; return 1; }
     steam="$(sed -n 's/^TeamIdentifier=//p' <<<"$sinfo")"

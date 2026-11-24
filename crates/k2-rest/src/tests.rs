@@ -149,6 +149,26 @@ fn full_text_search_renders_as_postgrest_does() {
     assert!(sql_of(&p).contains(&format!(r#"{a}."doc" @@ websearch_to_tsquery('rats')"#)), "{}", sql_of(&p));
 }
 
+/// `and()`/`or()` nested inside each other (PostgREST's logic trees), each
+/// maybe `not.`.
+#[test]
+fn logic_trees_nest() {
+    let c = cache();
+    let p = plan(&req("GET", "/projects", &[("or", "(id.eq.1,and(org_id.eq.2,not.or(title.eq.x,title.like.G*)),not.and(id.gt.3,id.lt.5))")], &[], ""), &c, &opts()).unwrap();
+    let s = sql_of(&p);
+    let t = r#""public"."projects""#;
+    let want = format!(
+        r#"({t}."id" = '1' OR ({t}."org_id" = '2' AND NOT ({t}."title" = 'x' OR {t}."title" LIKE 'G%')) OR NOT ({t}."id" > '3' AND {t}."id" < '5'))"#
+    );
+    assert!(s.contains(&want), "want {want}\nin   {s}");
+    // and=( … or( … ) … ) too, and full-text search inside.
+    let p = plan(&req("GET", "/articles", &[("and", "(id.gt.0,or(body.fts(english).cat,doc.fts.rats))")], &[], ""), &c, &opts()).unwrap();
+    assert!(sql_of(&p).contains(r#" AND (to_tsvector('english', "public"."articles"."body") @@ to_tsquery('english', 'cat') OR "public"."articles"."doc" @@ to_tsquery('rats')))"#), "{}", sql_of(&p));
+    // A column may still be called and or or.
+    let p = plan(&req("GET", "/projects", &[("or", "(and.eq.1,or.is.null)")], &[], ""), &c, &opts()).unwrap();
+    assert!(sql_of(&p).contains(&format!(r#"({t}."and" = '1' OR {t}."or" IS NULL)"#)), "{}", sql_of(&p));
+}
+
 #[test]
 fn full_text_search_refuses_what_postgrest_refuses() {
     let c = cache();
@@ -497,6 +517,7 @@ pub(crate) mod real {
             (vec![("tags_doc", "fts(simple).pets")], vec![1, 2]),
             (vec![("body", "not.fts(english).cat")], vec![3, 4]),
             (vec![("or", "(body.fts(english).rats,doc.fts.fast)")], vec![3, 4]),
+            (vec![("or", "(id.eq.1,and(doc.fts.dog,not.body.fts(english).fast))")], vec![1, 2]),
             (vec![("doc", "fts.cat:*")], vec![1, 2]),
             (vec![("doc", "fts.!mat")], vec![2, 3, 4]),
             // `simple` keeps "cats" as is: only the text column searched

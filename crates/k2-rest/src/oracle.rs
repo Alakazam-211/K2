@@ -65,6 +65,14 @@ pub const FTS_BOTH: &[&str] = &[
     "/profiles?select=name,articles(id)&articles.doc=fts.dog&order=name",
 ];
 
+/// Logic trees nested inside each other (and() inside or(), not. on either).
+pub const NESTED_LOGIC: &[&str] = &[
+    "/projects?select=id&or=(id.eq.1,and(org_id.eq.2,status.eq.open))&order=id",
+    "/projects?select=id&or=(and(status.eq.open,org_id.eq.1),not.and(status.neq.archived,id.lt.5))&order=id",
+    "/projects?select=id&and=(org_id.eq.1,or(title.ilike.*a*,not.or(due.is.null,id.gt.2)))&order=id",
+    "/projects?select=id&not.or=(id.eq.2,and(org_id.eq.2,or(id.eq.3,id.eq.5)))&order=id",
+];
+
 /// Searches PostgREST answers this way only from 13.0 (it applies
 /// `to_tsvector(config, column)` to a column that isn't a tsvector: its
 /// #2255): a configuration other than the default on a text column, and
@@ -187,7 +195,7 @@ pub fn corpus() -> Vec<Case> {
         ] {
             v.push(case(who, "GET", t, &[], ""));
         }
-        for t in FTS_BOTH {
+        for t in FTS_BOTH.iter().chain(NESTED_LOGIC) {
             v.push(case(who, "GET", t, &[], ""));
         }
         v.push(case(who, "GET", "/projects?select=id&order=id&limit=2", count, ""));

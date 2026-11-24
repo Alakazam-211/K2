@@ -148,7 +148,7 @@ pub enum Operand {
 pub enum Cond {
     /// `field=[not.]op.value`
     Op { field: Field, negated: bool, op: Op, value: Operand },
-    /// `or=(…)` / `and=(…)` (one level), maybe `not.`.
+    /// `or=(…)` / `and=(…)`, maybe `not.`, nesting `and(…)`/`or(…)`.
     Logic { negated: bool, and: bool, children: Vec<Cond> },
 }
 
@@ -449,8 +449,21 @@ fn operand(op: Op, value: &str, whole: &str) -> Result<Operand, ApiError> {
     })
 }
 
-/// `(a.eq.1,b.in.(1,2),c.not.is.null)`, one level.
+/// How deep `and()`/`or()` may nest inside each other (PostgREST sets no
+/// bound; a query string is at most a few KiB, and this keeps a crafted one
+/// from recursing far).
+pub const MAX_LOGIC_DEPTH: usize = 16;
+
+/// `(a.eq.1,b.in.(1,2),c.not.is.null,and(d.gt.1,not.or(e.eq.2,f.is.null)))`:
+/// pieces are filters or nested `and(…)`/`or(…)`, each maybe `not.`.
 fn parse_logic(v: &str, negated: bool, and: bool) -> Result<Cond, ApiError> {
+    parse_logic_at(v, negated, and, 1)
+}
+
+fn parse_logic_at(v: &str, negated: bool, and: bool, depth: usize) -> Result<Cond, ApiError> {
+    if depth > MAX_LOGIC_DEPTH {
+        return Err(ApiError::parse(format!("\"failed to parse logic tree ({v})\""), format!("and()/or() nest at most {MAX_LOGIC_DEPTH} deep")));
+    }
     let inner = v
         .trim()
         .strip_prefix('(')
@@ -459,9 +472,21 @@ fn parse_logic(v: &str, negated: bool, and: bool) -> Result<Cond, ApiError> {
     let mut children = Vec::new();
     for piece in split_top(inner)? {
         let piece = piece.trim();
-        let bare = piece.strip_prefix("not.").unwrap_or(piece);
-        if bare.starts_with("and(") || bare.starts_with("or(") {
-            return Err(ApiError::unsupported("a nested and()/or() inside or()"));
+        let (neg, bare) = match piece.strip_prefix("not.") {
+            Some(b) => (true, b),
+            None => (false, piece),
+        };
+        if let Some(rest) = bare.strip_prefix("and") {
+            if rest.starts_with('(') {
+                children.push(parse_logic_at(rest, neg, true, depth + 1)?);
+                continue;
+            }
+        }
+        if let Some(rest) = bare.strip_prefix("or") {
+            if rest.starts_with('(') {
+                children.push(parse_logic_at(rest, neg, false, depth + 1)?);
+                continue;
+            }
         }
         let (f, rest) = piece.split_once('.').ok_or_else(|| ApiError::parse(format!("\"failed to parse logic tree ({v})\""), format!("bad piece {piece}")))?;
         children.push(parse_filter(parse_field(f)?, rest)?);
@@ -705,7 +730,11 @@ mod tests {
             let mut q = parse_query(&pairs(&[(k, v)])).unwrap();
             assert_eq!(q.take_filters().unwrap_err().code, "K2REST001", "{k}={v}");
         }
-        assert_eq!(parse_query(&pairs(&[("or", "(a.eq.1,and(b.eq.1,c.eq.2))")])).unwrap_err().code, "K2REST001");
+        // Nesting has a bound: 15 inside the top level parse, 16 don't.
+        let nest = |n: usize| format!("({}a.eq.1{})", "and(".repeat(n), ")".repeat(n));
+        let mut q = parse_query(&pairs(&[("or", nest(MAX_LOGIC_DEPTH - 1).as_str())])).unwrap();
+        q.take_filters().unwrap();
+        assert_eq!(parse_query(&pairs(&[("or", nest(MAX_LOGIC_DEPTH).as_str())])).unwrap_err().code, "PGRST100");
         let mut q = parse_query(&pairs(&[("a", "nope.1")])).unwrap();
         assert_eq!(q.take_filters().unwrap_err().code, "PGRST100");
         assert_eq!(parse_query(&pairs(&[("order", "author(name).asc")])).unwrap_err().code, "K2REST001");

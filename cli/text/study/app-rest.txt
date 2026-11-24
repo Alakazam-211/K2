@@ -37,7 +37,8 @@ WHO A REQUEST IS
   verbs     GET HEAD POST PATCH DELETE on tables and views;
             GET HEAD POST on rpc/<fn> (named arguments)
   filters   eq neq gt gte lt lte like ilike match imatch in is cs cd,
-            not.<op>, or=(…) and and=(…) one level, filters on embeds
+            not.<op>, or=(…) and and=(…) with and(…)/or(…) nested inside
+            (16 deep), filters on embeds
   search    textSearch: fts plfts phfts wfts, each with an optional
             (config): body=wfts(english).cat -dog. A tsvector column (or a
             domain over one) is matched as it is; any other column gets
@@ -58,8 +59,8 @@ WHO A REQUEST IS
             violation is 409 23505; an RLS refusal 403 (401 for anon)
   limits    1,000 rows an answer; 8 s a statement (3 s anon, none for the
             service role); 10 MiB bodies
-  NOT YET   overlaps and range operators, csv(), nested and()
-            inside or(), spread embeds, aggregates, many-to-many embeds,
+  NOT YET   overlaps and range operators, csv(), spread embeds,
+            aggregates, many-to-many embeds,
             embeds through views, explain(), PUT, the OpenAPI root: a 400
             K2REST001 naming the part, never a wrong answer. The schema
             cache reloads by itself after a migration (on the first request

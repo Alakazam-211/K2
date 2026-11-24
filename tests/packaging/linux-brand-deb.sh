@@ -154,5 +154,14 @@ grep -qx "systemctl --root=$R --global disable k2-daemon.service" "$WORK/systemc
 [ "$(cat "$R/home/u/.k2/data")" = "agents and workspaces" ] || fail "~/.k2 changed on remove"
 ok "dpkg -r k5-daemon: files and the global enable gone, ~/.k2 kept"
 
+echo "== bite: without Replaces, the same dpkg -i can't take k2-daemon's place =="
+dpkg-deb -R "$K5DEB" "$WORK/k5-norepl"
+sed -i '/^Replaces: /d' "$WORK/k5-norepl/DEBIAN/control"
+fakeroot dpkg-deb --build "$WORK/k5-norepl" "$WORK/k5-norepl.deb" >/dev/null
+dp -i "$K2DEB" || { cat "$WORK/dpkg.out" >&2; fail "bite: dpkg -i k2-daemon"; }
+if dp -i "$WORK/k5-norepl.deb"; then fail "bite: k5-daemon without Replaces still went in over k2-daemon: $(cat "$WORK/dpkg.out")"; fi
+state | grep -qx "k2-daemon ii " || fail "bite: k2-daemon was disturbed: $(state)"
+ok "bite: k5-daemon without Replaces is refused over k2-daemon (so Replaces is what moves it)"
+
 echo ""
 echo "linux-brand-deb: $pass passed"

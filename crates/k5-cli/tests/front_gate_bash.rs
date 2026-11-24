@@ -1,7 +1,7 @@
 //! The shell's two gates on a page line ([`k5_cli::front_gate`]) against
 //! the shell's own text, run by bash:
 //!
-//! - [`the_port_decides_every_case_as_bash_does`]: one table of command
+//! - `the_port_decides_every_case_as_bash_does`: one table of command
 //!   lines, each with and without a port and a token, the guard on and
 //!   off, and air-gap on for the lines that check it, run through the
 //!   shell's text (`cli/src/cli-tools-policy.sh`, from `_skip_conn_gate=0`
@@ -9,10 +9,10 @@
 //!   exit (3 the guard, 1 `Cannot connect`, 4 the air-gap refusal, 0 both
 //!   pass) and the same lines, on every case. Then, on its own, every
 //!   case bash refuses (exit 3) is refused by the port too.
-//! - [`the_guard_reads_the_setting_as_bash_does`]: `NO_OWNER_FALLBACK`'s
+//! - `the_guard_reads_the_setting_as_bash_does`: `NO_OWNER_FALLBACK`'s
 //!   values and names, through the prelude's own `_envn` and through
 //!   [`front_gate::no_owner`].
-//! - [`a_refused_page_reads_no_token_and_sends_nothing`]: the binary and
+//! - `a_refused_page_reads_no_token_and_sends_nothing`: the binary and
 //!   `cli/k2` themselves, for every line of the table the guard refuses
 //!   and the front answers as a page, with the owner token files as
 //!   FIFOs (a read of one blocks, and the run is killed and fails) and a

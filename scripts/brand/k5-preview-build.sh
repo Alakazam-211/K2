@@ -63,6 +63,10 @@ eval "$(node scripts/brand-values.mjs shell)"
 # The names the helper scripts take (scripts/lib/release-names.sh's, lane
 # L8). Its k2rn_load refuses a brand with no update feed, so the preview
 # sets them here from the same reader.
+# TODO(L8): once lane L8's k2rn_load accepts an empty update feed (asked
+# 2026-11-24, with its no-digits check on brand-values names kept), replace
+# this block with: source scripts/lib/release-names.sh; k2rn_load "$WT" <version>
+# and drop the K2RN_* lines below (one loader for the brand's names).
 export K2RN_DAEMON_APP="$BRAND_PRODUCT Daemon.app" K2RN_SCREEN_APP="$BRAND_PRODUCT Screen.app" \
     K2RN_ID_DAEMON="$BRAND_HELPER_ID_DAEMON" K2RN_ID_SCREEN="$BRAND_HELPER_ID_SCREEN" \
     K2RN_ID_PTYD="$BRAND_HELPER_ID_PTYD" K2RN_ID_EXPORT="$BRAND_HELPER_ID_EXPORT" \

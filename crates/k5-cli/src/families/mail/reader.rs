@@ -368,14 +368,11 @@ fn timeout() -> Result<Result<Duration, String>, ()> {
             libc::EINPROGRESS
         )));
     }
-    // Python 3.12 reads the seconds as a `time_t` first (infinity, or
-    // past 64 bits, overflows there), then as nanoseconds: `d * 1e9` must
-    // be below 2**63.
-    if f >= 9_223_372_036_854_775_808.0 {
-        return Ok(Err("timestamp out of range for platform time_t".into()));
-    }
+    // Python 3.12's seconds to nanoseconds: `d * 1e9` must be below
+    // 2**63 (infinity is past it), and its overflow is worded as
+    // `time_t`'s.
     if f * 1e9 >= 9_223_372_036_854_775_808.0 {
-        return Ok(Err("timestamp too large to convert to C _PyTime_t".into()));
+        return Ok(Err("timestamp out of range for platform time_t".into()));
     }
     Ok(Ok(Duration::from_secs_f64(f)))
 }

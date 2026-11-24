@@ -870,11 +870,36 @@ pub fn handle_check() -> CliResponse {
     handle_check_body(b"")
 }
 
+/// What a build that never updates itself answers to `check` and `start`
+/// (its brand's `[package] update_feed` is `""`: a side-by-side build,
+/// brand/k5-preview, rebuilt and handed over each release). `None` when
+/// it updates itself, as brand/k2 does.
+pub fn updates_off_refusal() -> Option<CliResponse> {
+    updates_off_refusal_for(k2_core::brand::package::AUTO_UPDATE)
+}
+
+fn updates_off_refusal_for(auto_update: bool) -> Option<CliResponse> {
+    (!auto_update).then(|| CliResponse {
+        status: "409 Conflict",
+        content_type: "application/json",
+        body: serde_json::json!({
+            "error": {
+                "code": "updates_off",
+                "hint": "this build never updates itself (its brand has no update feed); install a newer build by hand",
+            }
+        })
+        .to_string(),
+    })
+}
+
 /// `check` with its (optional) body. 0.46.3: the manifest is cached
 /// ([`check_cache_ttl`], default 10 min) so a phone or a page that checks
 /// often does not hit GitHub every time; `{"fresh":true}` skips the cache.
 /// Any other body (or none) is ignored, as before.
 pub fn handle_check_body(body: &[u8]) -> CliResponse {
+    if let Some(r) = updates_off_refusal() {
+        return r;
+    }
     if k2_core::airgap::enabled() {
         return CliResponse {
             status: "403 Forbidden",
@@ -967,6 +992,9 @@ pub fn handle_start(
     event_tx: Option<std::sync::Arc<tokio::sync::broadcast::Sender<crate::events::WireEvent>>>,
     caller_is_owner: bool,
 ) -> CliResponse {
+    if let Some(r) = updates_off_refusal() {
+        return r;
+    }
     if k2_core::airgap::enabled() {
         return CliResponse {
             status: "403 Forbidden",
@@ -2216,6 +2244,10 @@ fn latest_known_wait(last: Option<&LatestKnown>, now: u64) -> Duration {
 /// fetches only when the last `latestKnown` is a day old, so restarts don't
 /// add fetches. Skips air-gap. Call once.
 pub fn spawn_latest_known_refresher() {
+    if !k2_core::brand::package::AUTO_UPDATE {
+        k2_core::log_debug!("[daemon/update] no latest-known refresher: this build never updates itself");
+        return;
+    }
     let spawned = std::thread::Builder::new()
         .name("k2-update-latest".to_string())
         .spawn(|| {
@@ -2273,6 +2305,21 @@ pub fn swap_shape_a_followup() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A build with no update feed refuses check and start with
+    /// `updates_off`; one with a feed (brand/k2) answers as before.
+    #[test]
+    fn a_build_with_no_feed_never_updates_itself() {
+        let r = updates_off_refusal_for(false).expect("refused");
+        assert_eq!(r.status, "409 Conflict");
+        let v: serde_json::Value = serde_json::from_str(&r.body).expect("json");
+        assert_eq!(v["error"]["code"], "updates_off");
+        assert!(updates_off_refusal_for(true).is_none());
+        assert_eq!(updates_off_refusal().is_none(), k2_core::brand::package::AUTO_UPDATE);
+        if k2_core::brand::BRAND_ID == "k2" {
+            assert!(k2_core::brand::package::AUTO_UPDATE, "brand/k2 updates itself, as today");
+        }
+    }
 
     /// The host name in the "app isn't running" message is read as
     /// `K5_HOSTNAME` first and `K2SO_HOSTNAME` after it.

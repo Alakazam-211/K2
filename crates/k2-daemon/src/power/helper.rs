@@ -42,14 +42,14 @@
 use k2_core::brand::PRODUCT_NAME;
 
 pub const PROTOCOL_VERSION: u32 = 1;
-pub const HELPER_PATH: &str = "/Library/PrivilegedHelperTools/dev.k2.power-helper";
-pub const SUDOERS_PATH: &str = "/etc/sudoers.d/dev-k2-power";
+pub const HELPER_PATH: &str = k2_core::brand::ids::POWER_HELPER_PATH;
+pub const SUDOERS_PATH: &str = k2_core::brand::ids::POWER_SUDOERS_PATH;
 pub const SUDO_PATH: &str = "/usr/bin/sudo";
 pub const PMSET_PATH: &str = "/usr/bin/pmset";
 /// Owner string on our powerd wake events (`pmset -g sched` shows it).
-pub const WAKE_OWNER: &str = "dev.k2.heartbeat";
+pub const WAKE_OWNER: &str = k2_core::brand::ids::LAUNCHD_HEARTBEAT;
 /// Root-owned generation file for the S6 lid-closed hold.
-pub const HOLD_STATE_PATH: &str = "/var/run/dev.k2.power-helper.hold";
+pub const HOLD_STATE_PATH: &str = k2_core::brand::ids::POWER_HOLD_STATE_PATH;
 /// Name of the helper binary next to `k2-daemon` in the app bundle.
 pub const BUNDLED_HELPER_NAME: &str = "k2-power-helper";
 
@@ -123,6 +123,9 @@ pub fn valid_username(user: &str) -> bool {
 /// The shell script the one admin dialog runs (D11). Pure, so the exact
 /// text is tested. `src` is the bundled helper next to `k2-daemon`.
 pub fn install_script(user: &str, src: &str) -> Result<String, String> {
+    if !SYSTEM_HELPERS {
+        return Err(SYSTEM_HELPERS_OFF.to_string());
+    }
     if !valid_username(user) {
         return Err(format!("refusing to write sudoers for username {user:?}"));
     }
@@ -150,14 +153,28 @@ pub fn install_applescript(script: &str) -> String {
     )
 }
 
-/// Is the helper installed (binary and sudoers rule both present)?
+/// The brand's `install.system_helpers`: false in a side-by-side build
+/// (brand/k5-preview), which never installs the helper, never counts
+/// another build's as its own and never runs it (it would cancel that
+/// build's wake events and holds).
+pub const SYSTEM_HELPERS: bool = k2_core::brand::install::SYSTEM_HELPERS;
+
+/// What a build with [`SYSTEM_HELPERS`] off answers.
+pub const SYSTEM_HELPERS_OFF: &str =
+    "this build installs and runs no power helper (install.system_helpers is off in its brand)";
+
+/// Is the helper installed (binary and sudoers rule both present)? Never,
+/// for a build with [`SYSTEM_HELPERS`] off.
 pub fn installed() -> bool {
-    std::path::Path::new(HELPER_PATH).exists() && std::path::Path::new(SUDOERS_PATH).exists()
+    SYSTEM_HELPERS && std::path::Path::new(HELPER_PATH).exists() && std::path::Path::new(SUDOERS_PATH).exists()
 }
 
 /// Run one helper verb with `sudo -n` (fails fast when the rule is
 /// missing). Returns stdout.
 pub fn call(args: &[&str]) -> Result<String, String> {
+    if !SYSTEM_HELPERS {
+        return Err(SYSTEM_HELPERS_OFF.to_string());
+    }
     let mut full = vec!["-n", HELPER_PATH];
     full.extend_from_slice(args);
     let out = k2_core::bg_proc::command(SUDO_PATH)

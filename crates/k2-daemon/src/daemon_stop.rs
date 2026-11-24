@@ -55,9 +55,9 @@ static STOP_FLAG: AtomicBool = AtomicBool::new(false);
 static QUIT_FLAG: AtomicBool = AtomicBool::new(false);
 
 /// The launchd label of this Mac's daemon.
-pub const DAEMON_LAUNCHD_LABEL: &str = "dev.k2.daemon";
+pub const DAEMON_LAUNCHD_LABEL: &str = k2_core::brand::ids::LAUNCHD_DAEMON;
 /// The menu-bar helper's LaunchAgent label (written by the desktop app).
-pub const MENU_BAR_HELPER_LABEL: &str = "dev.k2.menubar";
+pub const MENU_BAR_HELPER_LABEL: &str = k2_core::brand::ids::LAUNCHD_MENUBAR;
 
 /// Windows: the shutdown decision said quit.
 #[cfg(windows)]

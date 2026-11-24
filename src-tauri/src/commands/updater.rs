@@ -11,6 +11,9 @@ const GITHUB_RELEASES_URL: &str = k2_client::brand::RELEASES_LATEST_API;
 // GitHub 302s this to release-assets.githubusercontent.com, which the
 // webview CSP does not allow, so the app process fetches it.
 const LATEST_JSON_URL: &str = k2_client::brand::APP_FEED_URL;
+/// What the update commands answer in a build whose brand has no update
+/// feed (`[package] update_feed = ""`, brand/k5-preview). brand/k2 has one.
+const NO_UPDATE_FEED: &str = "This build doesn't update itself. Install a newer build by hand.";
 
 #[derive(Serialize)]
 pub struct UpdateInfo {
@@ -229,6 +232,11 @@ fn fetch_latest_manifest() -> Result<String, String> {
 
 #[tauri::command]
 pub async fn check_for_update() -> Result<UpdateInfo, String> {
+    // A build whose brand has no update feed (brand/k5-preview) never
+    // looks for updates: a newer one is built and handed over by hand.
+    if !k2_client::brand::package::AUTO_UPDATE {
+        return Err(NO_UPDATE_FEED.to_string());
+    }
     if k2_client::airgap::enabled_for_client() {
         return Err(k2_client::airgap::TEACHING.to_string());
     }
@@ -438,6 +446,9 @@ fn download_app_update(app: &tauri::AppHandle, url: &str) -> Result<Vec<u8>, Str
 #[tauri::command]
 pub async fn app_update_check(app: tauri::AppHandle) -> Result<Option<AppUpdateAvailable>, String> {
     use tauri_plugin_updater::UpdaterExt as _;
+    if !k2_client::brand::package::AUTO_UPDATE {
+        return Err(NO_UPDATE_FEED.to_string());
+    }
     if k2_client::airgap::enabled_for_client() {
         return Err(k2_client::airgap::TEACHING.to_string());
     }

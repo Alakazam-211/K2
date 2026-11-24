@@ -5917,6 +5917,7 @@ name = "k2-deskd"
 version = "0.1.0"
 dependencies = [
  "image",
+ "k2-brand",
  "k2-deskd-proto",
  "kessel-video",
  "libc",
@@ -5933,6 +5934,7 @@ dependencies = [
 name = "k2-deskd-proto"
 version = "0.1.0"
 dependencies = [
+ "k2-brand",
  "k2-simvideo",
  "libc",
  "serde",
@@ -5963,6 +5965,7 @@ name = "k2-menubar"
 version = "0.46.18"
 dependencies = [
  "image",
+ "k2-brand",
  "libc",
  "objc2",
  "objc2-app-kit",

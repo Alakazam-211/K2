@@ -32,6 +32,24 @@ const LABEL_MIGRATIONS: &[(&str, &str)] = &[
     ("com.k2so.claude-auth-refresh", "dev.k2.claude-auth"),
 ];
 
+/// The pairs this build sweeps: all of them when this brand owns the
+/// K2SO-era names (brand/k2, `ids::K2SO_LEGACY`), none for any other. An
+/// old label is swept only by the brand whose label succeeds it, so a
+/// side-by-side brand (brand/k5-preview) never boots out K2's jobs.
+#[cfg(any(target_os = "macos", test))]
+fn sweeps() -> &'static [(&'static str, &'static str)] {
+    owned_sweeps(crate::brand::ids::K2SO_LEGACY)
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn owned_sweeps(owns_k2so: bool) -> &'static [(&'static str, &'static str)] {
+    if owns_k2so {
+        LABEL_MIGRATIONS
+    } else {
+        &[]
+    }
+}
+
 /// Sweep old-labeled LaunchAgents. Returns the OLD labels that were
 /// actually present (so callers can eagerly re-ensure their successors
 /// instead of waiting for the next natural re-install).
@@ -49,7 +67,7 @@ pub fn migrate_launchd_labels() -> Vec<&'static str> {
         let uid = unsafe { libc::getuid() };
         let mut migrated = Vec::new();
 
-        for (old_label, new_label) in LABEL_MIGRATIONS {
+        for (old_label, new_label) in sweeps() {
             let plist: PathBuf = agents_dir.join(format!("{old_label}.plist"));
             if !plist.exists() {
                 continue;
@@ -95,6 +113,21 @@ mod tests {
                 ("com.k2so.claude-auth-refresh", "dev.k2.claude-auth"),
             ]
         );
+    }
+
+    /// Only the brand that owns the K2SO-era labels sweeps them, and every
+    /// successor it names is one of its own labels.
+    #[test]
+    fn only_the_owning_brand_sweeps() {
+        assert_eq!(owned_sweeps(true), LABEL_MIGRATIONS);
+        assert!(owned_sweeps(false).is_empty());
+        if crate::brand::ids::K2SO_LEGACY {
+            for (_, new) in sweeps() {
+                assert!(crate::brand::ids::LAUNCHD_LABELS.contains(new), "{new} is not this brand's label");
+            }
+        } else {
+            assert!(sweeps().is_empty());
+        }
     }
 
     /// New labels must match what the installers actually use.

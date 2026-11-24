@@ -120,6 +120,9 @@ pub fn handle(
                     "the root helper exists on Linux daemons only",
                 );
             }
+            if let Some(why) = root_helper::system_helpers_off() {
+                return refuse("409 Conflict", "system_helpers_off", why);
+            }
             if path == ROLLBACK {
                 root_helper::invalidate();
                 let r = root_helper::call_text(&["helper".into(), "self-rollback".into()], None);

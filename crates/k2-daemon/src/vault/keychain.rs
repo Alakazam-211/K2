@@ -15,7 +15,9 @@ use security_framework::passwords::{delete_generic_password, get_generic_passwor
 use zeroize::Zeroize;
 use k2_core::brand::CLI_NAME;
 
-pub const SERVICE: &str = "dev.k2.vault";
+/// The brand's vault service (`dev.k2.vault` in brand/k2): a side-by-side
+/// brand keeps its box key in its own item.
+pub const SERVICE: &str = k2_core::brand::ids::KEYCHAIN_VAULT;
 const KEK: &str = "kek";
 const NEXT: &str = "kek.next";
 const ANCHOR: &str = "anchor";

@@ -355,9 +355,10 @@ fn acquire_daemon_singleton(
                 "another k2-daemon is already running ({who}; lock {}). \
                  Refusing to boot a second instance — dual daemons double-resume \
                  agent sessions and corrupt git trees. \
-                 Use `systemctl status k2-daemon` / `launchctl print gui/$UID/dev.k2.daemon`. \
+                 Use `systemctl status k2-daemon` / `launchctl print gui/$UID/{label}`. \
                  Override only with K2_ALLOW_MULTI_DAEMON=1 (unsafe).",
-                lock_path.display()
+                lock_path.display(),
+                label = k2_core::brand::ids::LAUNCHD_DAEMON,
             ));
         }
 
@@ -593,13 +594,13 @@ async fn async_main() {
     let swept = k2_core::migration_launchd::migrate_launchd_labels();
     if swept.contains(&"com.k2so.agent-heartbeat") {
         match k2_core::heartbeats::install::apply_wake_scheduler() {
-            Ok(msg) => k2_core::log_debug!("[daemon/boot] wake scheduler re-ensured under dev.k2.heartbeat: {msg}"),
+            Ok(msg) => k2_core::log_debug!("[daemon/boot] wake scheduler re-ensured under {}: {msg}", k2_core::brand::ids::LAUNCHD_HEARTBEAT),
             Err(e) => eprintln!("[daemon/boot] wake scheduler re-ensure failed: {e}"),
         }
     }
     if swept.contains(&"com.k2so.claude-auth-refresh") {
         let r = crate::claude_auth_host::handle_install_scheduler();
-        k2_core::log_debug!("[daemon/boot] claude-auth scheduler re-ensured under dev.k2.claude-auth: {}", r.status);
+        k2_core::log_debug!("[daemon/boot] claude-auth scheduler re-ensured under {}: {}", k2_core::brand::ids::LAUNCHD_CLAUDE_AUTH, r.status);
     }
     // 0.40.2 — proactively migrate a pre-rename K2 Connect session
     // (com.k2so.connect.account → dev.k2.connect.account) at boot, so a
@@ -607,7 +608,7 @@ async fn async_main() {
     // settings page (which used to be the only thing that triggered the
     // lazy copy-on-read). Idempotent + best-effort.
     if k2_core::tunnel::lease::migrate_account_keychain() {
-        k2_core::log_debug!("[daemon/boot] K2 Connect account session migrated forward to dev.k2.connect.account");
+        k2_core::log_debug!("[daemon/boot] K2 Connect account session migrated forward to {}", k2_core::brand::ids::KEYCHAIN_CONNECT_ACCOUNT);
     }
 
     // 0.37.9 — raise RLIMIT_NOFILE so the daemon can hold enough fds

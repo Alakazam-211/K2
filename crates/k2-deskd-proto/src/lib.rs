@@ -49,17 +49,21 @@ pub const ROLE: &str = "desktop";
 /// The executable name, in `K2 Screen.app/Contents/MacOS` and on Linux.
 pub const BINARY_NAME: &str = "k2-deskd";
 /// The nested macOS bundle (`K2.app/Contents/Helpers/K2 Screen.app`).
-pub const APP_NAME: &str = "K2 Screen.app";
-/// Its bundle id and code identifier (what TCC lists as "K2 Screen").
-pub const BUNDLE_ID: &str = "dev.k2.app.screen";
+pub const APP_NAME: &str = k2_brand::ids::SCREEN_APP;
+/// Its bundle id and code identifier (what TCC lists as "K2 Screen"): the
+/// brand's (`<bundle id>.screen`, `dev.k2.app.screen` in brand/k2).
+pub const BUNDLE_ID: &str = k2_brand::ids::SCREEN;
 /// The LaunchAgent that starts it, so launchd makes it its own
-/// responsible process (TCC credits the grant to it, not the daemon).
-pub const LAUNCH_AGENT_LABEL: &str = "dev.k2.deskd";
+/// responsible process (TCC credits the grant to it, not the daemon): the
+/// brand's (`dev.k2.deskd` in brand/k2).
+pub const LAUNCH_AGENT_LABEL: &str = k2_brand::ids::LAUNCHD_DESKD;
 /// The socket's file name under `~/.k2/run`.
 pub const SOCKET_NAME: &str = "deskd.sock";
 
-/// The peer deskd serves on macOS: K2's signed daemon.
-pub const DAEMON_IDENTIFIER: &str = "dev.k2.app.daemon";
+/// The peer deskd serves on macOS: the brand's signed daemon
+/// (`<bundle id>.daemon`, `dev.k2.app.daemon` in brand/k2), never another
+/// brand's, so a preview's deskd answers only the preview's daemon.
+pub const DAEMON_IDENTIFIER: &str = k2_brand::ids::DAEMON;
 /// K2's Apple team (`scripts/release.sh`).
 pub const TEAM_ID: &str = "36B8R93HXV";
 

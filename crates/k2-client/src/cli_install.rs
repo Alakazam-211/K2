@@ -1463,6 +1463,12 @@ pub fn boot_heal(exe: &Path) -> Option<Result<HealReport, String>> {
     if !cfg!(target_os = "macos") {
         return None;
     }
+    // A build whose brand never hands a verb to the shell CLI
+    // (`cli.no_bash`, brand/k5-preview) makes no PATH links and writes no
+    // PATH block: every link here runs or falls back to that script.
+    if crate::brand::CLI_NO_BASH {
+        return None;
+    }
     let names = Names::compiled();
     let cli = packaged_cli_for_exe(exe, names.name)?;
     if crate::daemon_lifecycle::is_transient_exe_location(&cli) {

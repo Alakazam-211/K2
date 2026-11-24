@@ -169,10 +169,74 @@ pub fn fill_names(template: &str) -> String {
     fill_names_with(template, CLI_NAME, PRODUCT_NAME)
 }
 
+// The app's identity, from the brand file's `[package] bundle_id` (the
+// bundle and helper ids, launchd labels, keychain services, the power
+// helper's paths, the URL scheme), what the build may set up beside itself
+// (`install`), whether it updates itself (`package`), and the command's
+// bash hand-off switch. Code names these, never `dev.k2.*`.
+pub use k2_brand::{ids, install, machine, package, CLI_NO_BASH};
+
+/// A keychain service as this brand names it. Code (and the renderer,
+/// through the Tauri secret commands) spells the default brand's names:
+/// `dev.k2.<part>` for a part of [`ids::KEYCHAIN_SERVICES`] becomes this
+/// brand's `<prefix>.<part>`, and a K2SO-era `com.k2so.<part>` becomes the
+/// same when this brand does not own those ([`ids::K2SO_LEGACY`]), so
+/// another brand never reads or deletes K2's items. Any other name is
+/// returned as it is. For brand/k2 every name is returned as it is.
+pub fn keychain_service(name: &str) -> String {
+    for old in ["dev.k2.", "com.k2so."] {
+        let Some(part) = name.strip_prefix(old) else {
+            continue;
+        };
+        if old == "com.k2so." && ids::K2SO_LEGACY {
+            return name.to_string();
+        }
+        let own = format!("{}.{part}", ids::PREFIX);
+        if ids::KEYCHAIN_SERVICES.contains(&own.as_str()) {
+            return own;
+        }
+    }
+    name.to_string()
+}
+
+/// A K2SO-era name (a launchd label, a keychain service) when this brand
+/// owns it, else `own`: a brand other than k2 reads its own name there, so
+/// a legacy fallback never reaches K2's items.
+pub const fn k2so_legacy_or<'a>(legacy: &'a str, own: &'a str) -> &'a str {
+    if ids::K2SO_LEGACY {
+        legacy
+    } else {
+        own
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::{cli_name, product_name};
+
+    /// brand/k2 maps every name to itself; any brand maps the default's
+    /// names onto its own services and nothing else.
+    #[test]
+    fn keychain_names_are_the_brands_own() {
+        for svc in ids::KEYCHAIN_SERVICES {
+            let part = svc.strip_prefix(ids::PREFIX).expect("a service starts with the prefix");
+            assert_eq!(keychain_service(&format!("dev.k2{part}")), *svc);
+            let legacy = keychain_service(&format!("com.k2so{part}"));
+            if ids::K2SO_LEGACY {
+                assert_eq!(legacy, format!("com.k2so{part}"));
+            } else {
+                assert_eq!(legacy, *svc, "a K2SO-era name is never another brand's to read");
+            }
+        }
+        assert_eq!(keychain_service("example.other.service"), "example.other.service");
+        assert_eq!(keychain_service("dev.k2.unknown-part"), "dev.k2.unknown-part");
+        if ids::PREFIX == "dev.k2" {
+            assert_eq!(keychain_service("dev.k2.connect.account"), "dev.k2.connect.account");
+            assert_eq!(keychain_service("dev.k2.connect.host-password"), "dev.k2.connect.host-password");
+            assert_eq!(k2so_legacy_or("com.k2so.x", "dev.k2.x"), "com.k2so.x");
+        }
+    }
 
     /// A template takes any brand's names, the command's first; a text with
     /// no slot is as it was.

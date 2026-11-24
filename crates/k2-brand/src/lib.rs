@@ -264,7 +264,7 @@ mod tests {
         let helpers: Vec<&str> = want.helpers.iter().map(|(_, v)| v.as_str()).collect();
         assert_eq!(ids::HELPERS, helpers.as_slice());
         assert_eq!(
-            [ids::DAEMON, ids::SCREEN, ids::PTYD, ids::EXPORT, ids::DECKRENDER, ids::SCENERENDER, ids::K5_CLI],
+            [ids::DAEMON, ids::SCREEN, ids::PTYD, ids::EXPORT, ids::DECKRENDER, ids::SCENERENDER, ids::CLI],
             helpers.as_slice()
         );
         let labels: Vec<&str> = want.launchd.iter().map(|(_, v)| v.as_str()).collect();
@@ -296,6 +296,9 @@ mod tests {
         assert_eq!(ids::POWER_HOLD_STATE_PATH, want.power_hold_state_path);
         assert_eq!(ids::POWER_SUDOERS_PATH, want.power_sudoers_path);
         assert_eq!(ids::WIN_RUN_VALUE, format!("{PRODUCT_NAME} Daemon"));
+        assert_eq!(ids::DAEMON_APP, format!("{PRODUCT_NAME} Daemon.app"));
+        assert_eq!(ids::SCREEN_APP, format!("{PRODUCT_NAME} Screen.app"));
+        assert_eq!(ids::CLI, brand_file::cli_id(ids::APP));
         assert_eq!(ids::K2SO_LEGACY, ids::PREFIX == "dev.k2");
         assert_eq!(package::AUTO_UPDATE, package::UPDATE_FEED.is_some());
         if let Some(feed) = package::UPDATE_FEED {

@@ -24,7 +24,9 @@ use crate::tunnel::config::SUBDOMAIN_HOST;
 use crate::brand::CLI_NAME;
 
 /// Loopback listen for nested Internal + localhost. Not 38471 (air-gap), not 443.
-pub const LOOPBACK_PORT: u16 = 38472;
+/// 38472 plus the brand's `machine.port_offset` (0 in brand/k2), so a
+/// side-by-side build's Caddy never takes the installed app's port.
+pub const LOOPBACK_PORT: u16 = 38472 + crate::brand::machine::PORT_OFFSET;
 
 /// Nested label reserved for the Skin door (`https://skin.<sub>.k2.dev`).
 ///

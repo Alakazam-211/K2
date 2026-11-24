@@ -448,6 +448,10 @@ pub fn spawn_auto_heal() {
     if cfg!(test) || !cfg!(target_os = "linux") {
         return;
     }
+    if let Some(why) = super::system_helpers_off() {
+        k2_core::log_debug!("[root-helper] no auto-heal: {why}");
+        return;
+    }
     let _ = std::thread::Builder::new()
         .name("k2-root-helper-heal".into())
         .spawn(|| {

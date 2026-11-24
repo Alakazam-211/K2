@@ -244,7 +244,8 @@ pub const ADVERTISE_URL_ENV: &str = "K2_FEDERATION_ADVERTISE_URL";
 pub const ADVERTISE_PORT_ENV: &str = "K2_FEDERATION_ADVERTISE_PORT";
 
 /// Air-gap Caddy LAN front (daemon stays loopback).
-pub const AIRGAP_ADVERTISE_PORT: u16 = 38471;
+/// 38471 plus the brand's `machine.port_offset` (0 in brand/k2).
+pub const AIRGAP_ADVERTISE_PORT: u16 = 38471 + crate::brand::machine::PORT_OFFSET;
 
 /// This daemon's LAN/Tailscale URL for pair-back. Never loopback / localhost.
 /// Empty when nothing routable is known.

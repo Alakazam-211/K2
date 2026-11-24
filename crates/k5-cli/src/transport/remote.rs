@@ -465,7 +465,12 @@ fn read_field(v: &str) -> String {
 }
 
 /// The keychain services, current name first.
-pub const SERVICES: [&str; 2] = ["dev.k2.connect.host-token", "com.k2so.connect.host-token"];
+/// The brand's (`dev.k2.connect.host-token` in brand/k2); the K2SO-era
+/// name only for the brand that owns it, else the current one again.
+pub const SERVICES: [&str; 2] = [
+    k2_client::brand::ids::KEYCHAIN_CONNECT_HOST_TOKEN,
+    k2_client::brand::k2so_legacy_or("com.k2so.connect.host-token", k2_client::brand::ids::KEYCHAIN_CONNECT_HOST_TOKEN),
+];
 
 /// `security find-generic-password -s <svc> -a <id> -w`, then
 /// `secret-tool lookup service <svc> account <id>`, each for both

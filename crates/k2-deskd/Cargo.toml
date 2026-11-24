@@ -39,6 +39,9 @@ path = "src/main.rs"
 # blocking API; AppKit through objc2 on macOS; system frameworks by raw FFI.
 [dependencies]
 k2-deskd-proto = { path = "../k2-deskd-proto" }
+# The brand's home folder name (machine::HOME_DIR_NAME). No dependencies
+# at run time.
+k2-brand = { path = "../k2-brand" }
 # D5 capture and encode. K2's own crate (in tree; its dependencies are
 # already in Cargo.lock). The engine (src/capture.rs) and its fakes need
 # only the core API, on every OS; macOS adds the apple backend below.

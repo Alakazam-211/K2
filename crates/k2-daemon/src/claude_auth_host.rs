@@ -73,7 +73,7 @@ const CLIENT_ID: &str = "https://claude.ai/oauth/claude-code-client-metadata";
 const EXPIRY_BUFFER_SECS: i64 = 300; // 5 minutes
 
 #[cfg(target_os = "macos")]
-const PLIST_LABEL: &str = "dev.k2.claude-auth";
+const PLIST_LABEL: &str = k2_core::brand::ids::LAUNCHD_CLAUDE_AUTH;
 
 // ── Credential helpers ──────────────────────────────────────────────────
 
@@ -194,7 +194,7 @@ fn refresh_script_path() -> PathBuf {
 fn plist_path() -> PathBuf {
     k2_core::paths::home_dir()
         .unwrap_or_else(|| PathBuf::from("."))
-        .join("Library/LaunchAgents/dev.k2.claude-auth.plist")
+        .join(format!("Library/LaunchAgents/{PLIST_LABEL}.plist"))
 }
 
 /// Generates the bash refresh script. Identical content to the

@@ -32,7 +32,7 @@ use std::io::Write;
 use std::path::PathBuf;
 
 /// LaunchAgent label for the macOS menu-bar helper. Not `dev.k2.daemon`.
-pub const MENU_BAR_HELPER_LABEL: &str = "dev.k2.menubar";
+pub const MENU_BAR_HELPER_LABEL: &str = crate::brand::ids::LAUNCHD_MENUBAR;
 
 /// Binary name staged to `~/.k2/bin/` and named in the helper plist.
 pub const MENU_BAR_HELPER_BIN: &str = "k2-menubar";
@@ -70,7 +70,7 @@ impl DaemonPlist {
         let k2_dir = crate::paths::k2_home_opt()
             .unwrap_or_else(|| PathBuf::from("."));
         Self {
-            label: "dev.k2.daemon".to_string(),
+            label: crate::brand::ids::LAUNCHD_DAEMON.to_string(),
             program,
             args: vec![],
             run_at_load: true,

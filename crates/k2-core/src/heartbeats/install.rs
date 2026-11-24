@@ -251,19 +251,20 @@ fn launchd_target() -> String {
     let uid = unsafe { libc::getuid() };
     #[cfg(not(unix))]
     let uid = 0u32;
-    format!("gui/{uid}/dev.k2.heartbeat")
+    format!("gui/{uid}/{LAUNCHD_LABEL}")
 }
 
 // ── Paths, platform, job spec ──────────────────────────────────────────
 
 /// The launchd label of the heartbeat job.
-pub const LAUNCHD_LABEL: &str = "dev.k2.heartbeat";
+/// The brand's (`dev.k2.heartbeat` in brand/k2).
+pub const LAUNCHD_LABEL: &str = crate::brand::ids::LAUNCHD_HEARTBEAT;
 /// Marker comment on the crontab line.
 pub const CRON_MARKER: &str = "k2so-agent-heartbeat";
 
 /// `<home>/Library/LaunchAgents/dev.k2.heartbeat.plist`.
 pub fn plist_path(home: &Path) -> PathBuf {
-    home.join("Library/LaunchAgents/dev.k2.heartbeat.plist")
+    home.join("Library/LaunchAgents").join(format!("{LAUNCHD_LABEL}.plist"))
 }
 
 /// `<home>/.k2/heartbeat.sh`.

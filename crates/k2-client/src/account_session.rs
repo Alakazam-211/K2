@@ -14,10 +14,11 @@ use serde::Deserialize;
 /// `K2ConnectSection.tsx` so the daemon reads the very session the client
 /// stored at sign-in.
 #[cfg(target_os = "macos")] // consumed only by the mac keychain paths below
-pub const ACCOUNT_KEYCHAIN_SERVICE: &str = "dev.k2.connect.account";
+pub const ACCOUNT_KEYCHAIN_SERVICE: &str = crate::brand::ids::KEYCHAIN_CONNECT_ACCOUNT;
 /// Pre-0.40 service name — read-only fallback, migrated on first read.
 #[cfg(target_os = "macos")] // consumed only by the mac keychain paths below
-pub const LEGACY_ACCOUNT_KEYCHAIN_SERVICE: &str = "com.k2so.connect.account";
+pub const LEGACY_ACCOUNT_KEYCHAIN_SERVICE: &str =
+    crate::brand::k2so_legacy_or("com.k2so.connect.account", ACCOUNT_KEYCHAIN_SERVICE);
 /// Human-facing item LABEL (kSecAttrLabel). The service above is the
 /// stable lookup KEY; the label is the only string macOS shows in the
 /// "K2 wants to use your confidential information stored in '<label>'"

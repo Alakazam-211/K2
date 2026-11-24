@@ -351,7 +351,7 @@ describe('the app identity made from bundle_id', () => {
     BRAND_HELPER_ID_EXPORT: 'dev.k2.app.export',
     BRAND_HELPER_ID_DECKRENDER: 'dev.k2.app.deckrender',
     BRAND_HELPER_ID_SCENERENDER: 'dev.k2.app.scenerender',
-    BRAND_HELPER_ID_K5_CLI: 'dev.k2.app.k5-cli',
+    BRAND_HELPER_ID_CLI: 'dev.k2.app.k5-cli',
     BRAND_LAUNCHD_DAEMON: 'dev.k2.daemon',
     BRAND_LAUNCHD_MENUBAR: 'dev.k2.menubar',
     BRAND_LAUNCHD_HEARTBEAT: 'dev.k2.heartbeat',
@@ -372,7 +372,7 @@ describe('the app identity made from bundle_id', () => {
     expect(identity(shellMap([]))).toEqual(TODAY)
   })
 
-  it('the helper scripts default to the same ids when no brand value is passed', () => {
+  it('the helper scripts take release-names.sh\'s ids and default to the same ones', () => {
     const daemon = readFileSync(join(ROOT, 'scripts/macos-daemon-helper-app.sh'), 'utf8')
     const screen = readFileSync(join(ROOT, 'scripts/macos-screen-helper-app.sh'), 'utf8')
     for (const [part, id] of [
@@ -382,13 +382,15 @@ describe('the app identity made from bundle_id', () => {
       ['DECKRENDER', TODAY.BRAND_HELPER_ID_DECKRENDER],
       ['SCENERENDER', TODAY.BRAND_HELPER_ID_SCENERENDER],
     ]) {
-      expect(daemon, part).toContain(`"\${BRAND_HELPER_ID_${part}:-${id}}"`)
+      expect(daemon, part).toContain(`"\${K2RN_ID_${part}:-${id}}"`)
     }
+    expect(daemon).toContain('K2_DAEMON_HELPER_APP="${K2RN_DAEMON_APP:-K2 Daemon.app}"')
     // k5-cli's identifier stays spelled once, as tests/packaging/
     // k5_cli_signing_pins.sh holds it (moving it to the brand is a
     // sign-off change with that pin test).
-    expect(daemon).toContain(`K2_K5_CLI_IDENTIFIER="${TODAY.BRAND_HELPER_ID_K5_CLI}"`)
-    expect(screen).toContain(`"\${BRAND_HELPER_ID_SCREEN:-${TODAY.BRAND_HELPER_ID_SCREEN}}"`)
+    expect(daemon).toContain(`K2_K5_CLI_IDENTIFIER="${TODAY.BRAND_HELPER_ID_CLI}"`)
+    expect(screen).toContain(`"\${K2RN_ID_SCREEN:-${TODAY.BRAND_HELPER_ID_SCREEN}}"`)
+    expect(screen).toContain('K2_SCREEN_HELPER_APP="${K2RN_SCREEN_APP:-K2 Screen.app}"')
   })
 
   it('brand/k5-preview and every other brand in the repo share none of k2\'s ids', () => {

@@ -25,7 +25,7 @@ use std::sync::Arc;
 use k2_deskd_proto::{APP_NAME, BINARY_NAME, LAUNCH_AGENT_LABEL};
 
 /// The K2 app's bundle id (what Login Items groups K2 Screen under).
-pub const APP_BUNDLE_ID: &str = "dev.k2.app";
+pub const APP_BUNDLE_ID: &str = k2_core::brand::ids::APP;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Output {

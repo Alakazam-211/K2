@@ -249,13 +249,17 @@ pub(super) fn user_home() -> String {
 /// The launch agent's label and plist (`_daemon_label`, `_daemon_plist`):
 /// `dev.k2.daemon`, or the old label when only its plist is there.
 pub(super) fn launchd() -> (&'static str, String) {
+    // The brand's label (`dev.k2.daemon` in brand/k2): a side-by-side
+    // build's `daemon stop` never boots out the installed app's daemon. The
+    // K2SO-era label only for the brand that owns it.
+    let own = k2_client::brand::ids::LAUNCHD_DAEMON;
     let agents = format!("{}/Library/LaunchAgents", user_home());
-    let plist = format!("{agents}/dev.k2.daemon.plist");
+    let plist = format!("{agents}/{own}.plist");
     let old = format!("{agents}/com.k2so.k2so-daemon.plist");
-    if !Path::new(&plist).is_file() && Path::new(&old).is_file() {
+    if k2_client::brand::ids::K2SO_LEGACY && !Path::new(&plist).is_file() && Path::new(&old).is_file() {
         ("com.k2so.k2so-daemon", old)
     } else {
-        ("dev.k2.daemon", plist)
+        (own, plist)
     }
 }
 
@@ -583,7 +587,7 @@ fn start(s: &Settings) -> Exit {
         return Exit::Error;
     }
     let err = capture_both("launchctl", &["load", "-w", &plist]);
-    let helper = format!("{}/Library/LaunchAgents/dev.k2.menubar.plist", user_home());
+    let helper = format!("{}/Library/LaunchAgents/{}.plist", user_home(), k2_client::brand::ids::LAUNCHD_MENUBAR);
     if Path::new(&helper).is_file() {
         let _ = Command::new("launchctl")
             .args(["load", "-w", helper.as_str()])

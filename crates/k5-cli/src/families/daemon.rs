@@ -378,9 +378,12 @@ pub fn status(s: &Settings, json: bool, would_refuse: bool) -> Shown {
         .map(PathBuf::from)
         .unwrap_or_default();
     let agents = user_home.join("Library/LaunchAgents");
-    let (mut label, mut plist) = ("dev.k2.daemon", agents.join("dev.k2.daemon.plist"));
+    // The brand's label (`dev.k2.daemon` in brand/k2); the K2SO-era one
+    // only for the brand that owns it.
+    let own = k2_client::brand::ids::LAUNCHD_DAEMON;
+    let (mut label, mut plist) = (own, agents.join(format!("{own}.plist")));
     let old = agents.join("com.k2so.k2so-daemon.plist");
-    if !plist.is_file() && old.is_file() {
+    if k2_client::brand::ids::K2SO_LEGACY && !plist.is_file() && old.is_file() {
         label = "com.k2so.k2so-daemon";
         plist = old;
     }

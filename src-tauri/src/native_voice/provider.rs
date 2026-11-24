@@ -386,8 +386,8 @@ fn clean_detail(detail: Value, login_token: &str) -> Value {
 /// none (a Linux desktop with no Secret Service; every login writes both).
 pub struct SavedLogins;
 
-const KEYCHAIN_SERVICE: &str = "dev.k2.connect.host-token";
-const LEGACY_KEYCHAIN_SERVICE: &str = "com.k2so.connect.host-token";
+const KEYCHAIN_SERVICE: &str = k2_client::brand::ids::KEYCHAIN_CONNECT_HOST_TOKEN;
+const LEGACY_KEYCHAIN_SERVICE: &str = k2_client::brand::k2so_legacy_or("com.k2so.connect.host-token", KEYCHAIN_SERVICE);
 
 /// `hostBaseUrl` in `stores/connect-host.ts`: secure on 443 omits the port.
 pub fn host_base_url(hostname: &str, port: u64, secure: bool) -> String {

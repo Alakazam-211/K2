@@ -90,7 +90,7 @@ const PACKAGE_OPTIONAL = ['url_scheme']
 /** The helpers nested in the app (`<bundle id>.<part>`), the launchd jobs
  *  and the keychain services (`<prefix>.<part>`): crates/k2-brand's
  *  HELPER_PARTS, LAUNCHD_PARTS and KEYCHAIN_PARTS, in the same order. */
-export const HELPER_PARTS = ['daemon', 'screen', 'ptyd', 'export', 'deckrender', 'scenerender', 'k5-cli']
+export const HELPER_PARTS = ['daemon', 'screen', 'ptyd', 'export', 'deckrender', 'scenerender', 'cli']
 export const LAUNCHD_PARTS = ['daemon', 'menubar', 'heartbeat', 'deskd', 'claude-auth']
 export const KEYCHAIN_PARTS = ['vault', 'connect.account', 'connect.host-token', 'connect.host-password', 'voice.device']
 export const INFO_PLIST = join(ROOT, 'src-tauri/Info.plist')
@@ -350,10 +350,17 @@ export function brandIds(bundleId) {
   return {
     app: bundleId,
     prefix,
-    helpers: Object.fromEntries(HELPER_PARTS.map((p) => [p, `${bundleId}.${p}`])),
+    helpers: Object.fromEntries(HELPER_PARTS.map((p) => [p, p === 'cli' ? cliId(bundleId) : `${bundleId}.${p}`])),
     launchd: Object.fromEntries(LAUNCHD_PARTS.map((p) => [p, `${prefix}.${p}`])),
     keychain: Object.fromEntries(KEYCHAIN_PARTS.map((p) => [p, `${prefix}.${p}`])),
   }
+}
+
+/** The command's program's code identifier: `<bundle id>.cli`, except
+ *  dev.k2.app.k5-cli under K2's own bundle id (crates/k2-brand cli_id,
+ *  scripts/lib/release-names.sh K2RN_ID_CLI). */
+export function cliId(bundleId) {
+  return bundleId === 'dev.k2.app' ? 'dev.k2.app.k5-cli' : `${bundleId}.cli`
 }
 
 /** A part as a shell name: `claude-auth` is CLAUDE_AUTH. */

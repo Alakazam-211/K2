@@ -329,12 +329,13 @@ const IN_PROCESS_WRITES: &[&str] = &[
 /// that item; writing it through `/usr/bin/security` would put `security`
 /// on the item's ACL, so any process of the same user could read the key
 /// with it. The exemption is pinned to this one file, this one call and
-/// the `dev.k2.vault` service the file declares; any other in-process
+/// the brand's vault service the file declares (`dev.k2.vault` in
+/// brand/k2, `k2_core::brand::ids::KEYCHAIN_VAULT`); any other in-process
 /// write there, or anywhere else, still fails the scan.
 const VAULT_KEY_WRITE: (&str, &str, &str) = (
     "crates/k2-daemon/src/vault/keychain.rs",
     "set_generic_password(SERVICE, ",
-    "pub const SERVICE: &str = \"dev.k2.vault\";",
+    "pub const SERVICE: &str = k2_core::brand::ids::KEYCHAIN_VAULT;",
 );
 
 /// Every in-process Keychain data write under `root`'s `dirs`, as

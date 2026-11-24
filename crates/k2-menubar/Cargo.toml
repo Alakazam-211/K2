@@ -14,6 +14,9 @@ name = "k2-menubar"
 path = "src/main.rs"
 
 [dependencies]
+# The brand's launchd labels and home folder name. No dependencies at
+# run time: the values are written into k2-brand when building.
+k2-brand = { path = "../k2-brand" }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

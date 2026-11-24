@@ -13,13 +13,15 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 /// Skin Direct's Caddy HTTPS port behind the front (loopback only).
-pub const CADDY_FRONT_PORT: u16 = 38473;
+/// 38473 plus the brand's `machine.port_offset` (0 in brand/k2).
+pub const CADDY_FRONT_PORT: u16 = 38473 + crate::brand::machine::PORT_OFFSET;
 
 /// The daemon's App TLS door behind the front (0.46.6,
 /// prd-app-custom-domains-v1 D1, vs-live CD-A7): loopback only, a FIXED
 /// port so a hand-off successor's table (fixed backends only) keeps the
 /// custom App names routed from its first connection.
-pub const APP_DOOR_PORT: u16 = 38474;
+/// 38474 plus the brand's `machine.port_offset` (0 in brand/k2).
+pub const APP_DOOR_PORT: u16 = 38474 + crate::brand::machine::PORT_OFFSET;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -133,3 +135,27 @@ pub fn save_passthrough(v: &[Passthrough]) -> Result<(), String> {
 /// Loopback ports K2 itself uses behind or beside the front: a
 /// passthrough upstream may not be one of them.
 pub const RESERVED_BACKEND_PORTS: [u16; 6] = [443, 5349, 8443, crate::skin_door::LOOPBACK_PORT, CADDY_FRONT_PORT, APP_DOOR_PORT];
+
+#[cfg(test)]
+mod brand_port_tests {
+    /// The fixed ports move by the brand's `machine.port_offset`, all four
+    /// together, and in brand/k2 they are today's numbers.
+    #[test]
+    fn the_fixed_ports_are_todays_plus_the_brands_offset() {
+        let off = crate::brand::machine::PORT_OFFSET;
+        assert_eq!(
+            [
+                crate::federation::dial::AIRGAP_ADVERTISE_PORT,
+                crate::skin_door::LOOPBACK_PORT,
+                super::CADDY_FRONT_PORT,
+                super::APP_DOOR_PORT,
+            ],
+            [38471 + off, 38472 + off, 38473 + off, 38474 + off]
+        );
+        if crate::brand::BRAND_ID == "k2" {
+            assert_eq!(off, 0, "brand/k2 keeps 38471-38474");
+        }
+        // Clear of K2's App ports (38600 and up).
+        assert!(super::APP_DOOR_PORT < 38600);
+    }
+}

@@ -1287,7 +1287,8 @@ fn text_field(t: &toml::Table, key: &str, field: &str) -> Result<String, String>
 
 /// The helpers nested in the app, by the part their id ends with
 /// (`<bundle id>.<part>`): the daemon's helper app, the screen helper, the
-/// PTY host, the exporters and the k5 command's program.
+/// PTY host, the exporters and the command's program (`cli`, see
+/// [`cli_id`]).
 pub const HELPER_PARTS: &[&str] = &[
     "daemon",
     "screen",
@@ -1295,8 +1296,21 @@ pub const HELPER_PARTS: &[&str] = &[
     "export",
     "deckrender",
     "scenerender",
-    "k5-cli",
+    "cli",
 ];
+
+/// The command's program's code identifier: `<bundle id>.cli`
+/// (prd-k5-cli-rust-v1 §6.7: `dev.k5.app.cli`), except under K2's own
+/// bundle id, where it stays `dev.k2.app.k5-cli` (what K2 has shipped
+/// since 0.46.15). The same rule as scripts/lib/release-names.sh's
+/// `K2RN_ID_CLI` (lane L8).
+pub fn cli_id(bundle_id: &str) -> String {
+    if bundle_id == "dev.k2.app" {
+        "dev.k2.app.k5-cli".to_string()
+    } else {
+        format!("{bundle_id}.cli")
+    }
+}
 
 /// The launchd jobs, by the part their label ends with (`<prefix>.<part>`).
 pub const LAUNCHD_PARTS: &[&str] = &["daemon", "menubar", "heartbeat", "deskd", "claude-auth"];
@@ -1350,9 +1364,13 @@ impl Ids {
                 .collect()
         };
         let power_helper = format!("{prefix}.power-helper");
+        let helpers = each(HELPER_PARTS, bundle_id)
+            .into_iter()
+            .map(|(p, id)| if p == "cli" { (p, cli_id(bundle_id)) } else { (p, id) })
+            .collect();
         Ids {
             app: bundle_id.to_string(),
-            helpers: each(HELPER_PARTS, bundle_id),
+            helpers,
             launchd: each(LAUNCHD_PARTS, &prefix),
             keychain: each(KEYCHAIN_PARTS, &prefix),
             power_helper_path: format!("/Library/PrivilegedHelperTools/{power_helper}"),
@@ -1449,6 +1467,10 @@ pub mod ids {{
     pub const POWER_SUDOERS_PATH: &str = {power_sudoers:?};
     /// The URL scheme the app registers; None: none.
     pub const URL_SCHEME: Option<&str> = {scheme};
+    /// The daemon's helper app inside the app: `<product> Daemon.app`.
+    pub const DAEMON_APP: &str = {daemon_app:?};
+    /// The screen helper app inside the app: `<product> Screen.app`.
+    pub const SCREEN_APP: &str = {screen_app:?};
     /// The Windows autostart Run value's name: `<product> Daemon`.
     pub const WIN_RUN_VALUE: &str = {win_run:?};
     /// This brand owns the K2SO-era names (`com.k2so.*` launchd labels and
@@ -1491,6 +1513,8 @@ pub mod install {{
         power_sudoers = ids.power_sudoers_path,
         scheme = opt(&f.url_scheme),
         win_run = format!("{} Daemon", b.product),
+        daemon_app = format!("{} Daemon.app", b.product),
+        screen_app = format!("{} Screen.app", b.product),
         k2so_legacy = ids.prefix == "dev.k2",
         update_feed = opt(&f.update_feed),
         auto_update = f.update_feed.is_some(),
@@ -3006,7 +3030,7 @@ call_name = "Hub Calls"
                     ("export", "dev.k2.app.export"),
                     ("deckrender", "dev.k2.app.deckrender"),
                     ("scenerender", "dev.k2.app.scenerender"),
-                    ("k5-cli", "dev.k2.app.k5-cli"),
+                    ("cli", "dev.k2.app.k5-cli"),
                 ]),
                 launchd: s(&[
                     ("daemon", "dev.k2.daemon"),
@@ -3032,7 +3056,9 @@ call_name = "Hub Calls"
         for line in [
             "    pub const APP: &str = \"dev.k2.app\";\n",
             "    pub const DAEMON: &str = \"dev.k2.app.daemon\";\n",
-            "    pub const K5_CLI: &str = \"dev.k2.app.k5-cli\";\n",
+            "    pub const CLI: &str = \"dev.k2.app.k5-cli\";\n",
+            "    pub const DAEMON_APP: &str = \"K2 Daemon.app\";\n",
+            "    pub const SCREEN_APP: &str = \"K2 Screen.app\";\n",
             "    pub const LAUNCHD_CLAUDE_AUTH: &str = \"dev.k2.claude-auth\";\n",
             "    pub const KEYCHAIN_CONNECT_HOST_TOKEN: &str = \"dev.k2.connect.host-token\";\n",
             "    pub const URL_SCHEME: Option<&str> = None;\n",

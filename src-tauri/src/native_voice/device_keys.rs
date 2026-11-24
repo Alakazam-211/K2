@@ -23,7 +23,7 @@ use tauri_plugin_sew_voice::{DeviceError, DeviceKeyId, DeviceKeyRecord, DeviceKe
 use zeroize::Zeroizing;
 
 /// The keychain service every entry goes under.
-pub const KEYCHAIN_SERVICE: &str = "dev.k2.voice.device";
+pub const KEYCHAIN_SERVICE: &str = k2_client::brand::ids::KEYCHAIN_VOICE_DEVICE;
 
 /// Where the private key goes. The real one is the OS keychain.
 pub trait KeyVault: Send + Sync + 'static {

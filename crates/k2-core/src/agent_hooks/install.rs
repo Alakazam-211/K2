@@ -543,8 +543,23 @@ pub fn install_gate(
     Ok(())
 }
 
-/// [`install_gate`] for this process.
+/// Why a build whose brand turns `install.agent_hooks` off (a side-by-side
+/// build, brand/k5-preview) installs no hooks: they would rewrite the
+/// same `~/.claude/settings.json` the installed app's hooks are in.
+pub const BRAND_HOOKS_OFF: &str = "install.agent_hooks is off in this build's brand";
+
+/// The brand switch before [`install_gate`]: `brand_on` false refuses.
+pub fn brand_gate(brand_on: bool) -> Result<(), &'static str> {
+    if brand_on {
+        Ok(())
+    } else {
+        Err(BRAND_HOOKS_OFF)
+    }
+}
+
+/// [`install_gate`] for this process, after the brand's switch.
 pub fn install_gate_for_process(home: &Path) -> Result<(), &'static str> {
+    brand_gate(crate::brand::install::AGENT_HOOKS)?;
     install_gate(
         std::env::var("K2_HOOK_INSTALL").ok().as_deref(),
         cfg!(debug_assertions),
@@ -1413,6 +1428,20 @@ mod tests {
         assert_eq!(install_gate(None, false, real, Some(real)), Ok(()), "release builds install");
         assert_eq!(install_gate(Some("1"), false, real, None), Ok(()));
         assert_eq!(install_gate(None, true, Path::new("/tmp/x"), None), Err("debug build on the real home"));
+    }
+
+    /// A brand with `install.agent_hooks` off installs no hooks, whatever
+    /// the environment says; brand/k2 has it on (today's behaviour).
+    #[test]
+    fn the_brand_switch_comes_first() {
+        assert_eq!(brand_gate(false), Err(BRAND_HOOKS_OFF));
+        assert_eq!(brand_gate(true), Ok(()));
+        if !crate::brand::install::AGENT_HOOKS {
+            assert_eq!(install_gate_for_process(Path::new("/tmp/x")), Err(BRAND_HOOKS_OFF));
+        }
+        if crate::brand::BRAND_ID == "k2" {
+            assert!(crate::brand::install::AGENT_HOOKS, "brand/k2 installs hooks, as today");
+        }
     }
 
     #[cfg(unix)]

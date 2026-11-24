@@ -243,9 +243,10 @@ pub const JOB_CACHES_DIR: &str = "job-caches";
 /// compute node must never run as (or be installed for) such a user.
 pub const PROD_FILES: &[&str] = &["daemon.port", "daemon.token", "heartbeat.port", "heartbeat.token"];
 
-/// The K2 home folder's name under a user home. k2-node links no K2 crate
-/// that has `k2_client::paths::HOME_DIR_NAME`, so it keeps its own copy.
-pub const K2_HOME_DIR_NAME: &str = ".k2";
+/// The K2 home folder's name under a user home: the brand's
+/// (`k2_brand::machine::HOME_DIR_NAME`, the value k2-client's
+/// `paths::HOME_DIR_NAME` reads too; k2-node links no k2-client).
+pub const K2_HOME_DIR_NAME: &str = k2_brand::machine::HOME_DIR_NAME;
 
 /// Which of [`PROD_FILES`] exist under `<home>/.k2`.
 pub fn k2_files_in(home: &Path) -> Vec<String> {
@@ -290,9 +291,9 @@ mod tests {
     fn k2_files_found_under_dot_k2() {
         let d = crate::util::temp_dir("prodfiles");
         assert!(k2_files_in(&d).is_empty());
-        std::fs::create_dir_all(d.join(".k2")).unwrap();
-        std::fs::write(d.join(".k2/heartbeat.token"), "x").unwrap();
-        assert_eq!(k2_files_in(&d), vec![d.join(".k2/heartbeat.token").display().to_string()]);
+        std::fs::create_dir_all(d.join(K2_HOME_DIR_NAME)).unwrap();
+        std::fs::write(d.join(K2_HOME_DIR_NAME).join("heartbeat.token"), "x").unwrap();
+        assert_eq!(k2_files_in(&d), vec![d.join(K2_HOME_DIR_NAME).join("heartbeat.token").display().to_string()]);
     }
 
     #[test]

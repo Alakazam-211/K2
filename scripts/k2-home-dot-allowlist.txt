@@ -40,10 +40,7 @@ crates/k2-core/src/workspace/dot_dir_migration.rs :: let new = root.join(".k2");
 crates/k2-core/src/workspace/dot_dir_migration.rs :: let dot = root.join(".k2"); :: migration hygiene: the folder it sweeps
 crates/k2-core/src/workspace/dot_dir_migration.rs :: line.replacen(".k2so", ".k2", 1) :: migration: rewrites .gitignore lines from .k2so to .k2
 
-# ── Crates that link no K2 crate keep one copy of the name each.
-crates/k2-deskd/src/lib.rs :: pub const K2_HOME_DIR_NAME: &str = ".k2"; :: k2-deskd's copy of paths::HOME_DIR_NAME (links no K2 crate)
-crates/k2-menubar/src/lib.rs :: pub const K2_HOME_DIR_NAME: &str = ".k2"; :: k2-menubar's copy of paths::HOME_DIR_NAME (links no K2 crate)
-crates/k2-node/src/paths.rs :: pub const K2_HOME_DIR_NAME: &str = ".k2"; :: k2-node's copy of paths::HOME_DIR_NAME (never links k2-core, CN26)
+# ── k2-node reads a repo's workspace folder (the home names come from k2-brand).
 crates/k2-node/src/toolchain.rs :: root.join(".k2/compute.toml") :: a repo's compute.toml read on the node, which never links k2-core (CN26)
 
 # ── Debt, sign-off areas: route through workspace_dot_dir with K2's OK.

@@ -385,7 +385,20 @@ pub fn call_with(
 }
 
 pub fn call(argv: &[String], stdin: Option<&[u8]>) -> Result<Vec<u8>, String> {
+    if let Some(e) = system_helpers_off() {
+        return Err(e);
+    }
     call_with(&RealDoor, argv, stdin)
+}
+
+/// A build whose brand turns `install.system_helpers` off (a side-by-side
+/// build, brand/k5-preview) never calls, installs or heals the root
+/// helper: one installed for another build on this machine is that
+/// build's, not this one's. `Some(why)` then.
+pub fn system_helpers_off() -> Option<String> {
+    (!k2_core::brand::install::SYSTEM_HELPERS).then(|| {
+        "root helper: this build calls no root helper (install.system_helpers is off in its brand; not sent)".to_string()
+    })
 }
 
 /// [`call`] with stdout as trimmed text (JSON answers).

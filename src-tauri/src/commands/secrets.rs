@@ -25,7 +25,13 @@ use keyring::Entry;
 /// Build a keyring [`Entry`] for `(service, account)`, mapping the
 /// keyring error to a renderer-friendly string. Logs the identifiers
 /// (never a secret) on failure.
+///
+/// The renderer and this file spell the default brand's service names
+/// (`dev.k2.connect.host-token`, ...); the brand's own name is used
+/// ([`k2_client::brand::keychain_service`]: the same name in brand/k2), so
+/// a side-by-side build never reads or writes the installed app's items.
 fn entry(service: &str, account: &str) -> Result<Entry, String> {
+    let service = &k2_client::brand::keychain_service(service);
     Entry::new(service, account).map_err(|e| {
         log_debug!(
             "[secrets] keyring entry init failed (service={service}, account={account}): {e}"

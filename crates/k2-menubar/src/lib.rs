@@ -19,12 +19,14 @@ use std::time::Duration;
 /// How often the helper re-checks launchd and `/boot-status`.
 pub const POLL_INTERVAL: Duration = Duration::from_secs(5);
 
-pub const DAEMON_LABEL: &str = "dev.k2.daemon";
-/// This helper's own LaunchAgent (written by the desktop app).
-pub const HELPER_LABEL: &str = "dev.k2.menubar";
-/// The K2 home folder's name under the user home. k2-menubar links no K2
-/// crate, so it keeps its own copy of `k2_client::paths::HOME_DIR_NAME`.
-pub const K2_HOME_DIR_NAME: &str = ".k2";
+/// The daemon's LaunchAgent: the brand's (`dev.k2.daemon` in brand/k2).
+pub const DAEMON_LABEL: &str = k2_brand::ids::LAUNCHD_DAEMON;
+/// This helper's own LaunchAgent (written by the desktop app): the
+/// brand's (`dev.k2.menubar` in brand/k2).
+pub const HELPER_LABEL: &str = k2_brand::ids::LAUNCHD_MENUBAR;
+/// The K2 home folder's name under the user home: the brand's
+/// (`k2_brand::machine::HOME_DIR_NAME`, the value k2-client reads too).
+pub const K2_HOME_DIR_NAME: &str = k2_brand::machine::HOME_DIR_NAME;
 pub const STATUS_RUNNING: &str = "Daemon: Running";
 pub const STATUS_NOT_RUNNING: &str = "Daemon: Not running";
 pub const QUIT_LABEL: &str = "Quit daemon";

@@ -32,7 +32,7 @@ use std::path::{Path, PathBuf};
 /// here so callers building `launchctl` arg vectors (kickstart target,
 /// `list <label>` probes) don't have to import `wake::DaemonPlist`
 /// just for the string.
-pub const DAEMON_LAUNCH_AGENT_LABEL: &str = "dev.k2.daemon";
+pub const DAEMON_LAUNCH_AGENT_LABEL: &str = crate::brand::ids::LAUNCHD_DAEMON;
 
 /// Filename of the daemon binary.
 ///
@@ -47,13 +47,13 @@ pub const DAEMON_BINARY_NAME: &str = "k2-daemon";
 /// Activity Monitor shows the K2 icon and "K2 Daemon" instead of a blank
 /// executable. Lives at `K2.app/Contents/Helpers/K2 Daemon.app`.
 /// Assembled by `scripts/macos-daemon-helper-app.sh`.
-pub const DAEMON_HELPER_APP_NAME: &str = "K2 Daemon.app";
+pub const DAEMON_HELPER_APP_NAME: &str = crate::brand::ids::DAEMON_APP;
 
 /// `CFBundleIdentifier` of [`DAEMON_HELPER_APP_NAME`]. A child of the
 /// app's `dev.k2.app`; deliberately NOT the launchd label
 /// [`DAEMON_LAUNCH_AGENT_LABEL`] (`dev.k2.daemon`) or any keychain
 /// service name. Must match `scripts/macos-daemon-helper-app.sh`.
-pub const DAEMON_HELPER_BUNDLE_ID: &str = "dev.k2.app.daemon";
+pub const DAEMON_HELPER_BUNDLE_ID: &str = crate::brand::ids::DAEMON;
 
 /// `Contents/` of the `.app` whose main executable is `exe`, i.e. `exe`
 /// is `<X>.app/Contents/MacOS/<bin>`. `None` for a bare binary (dev

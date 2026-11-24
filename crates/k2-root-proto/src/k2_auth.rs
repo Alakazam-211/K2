@@ -466,7 +466,7 @@ AS $k2fn$
 BEGIN
   DELETE FROM k2.auth_sessions WHERE id = sid;
   -- The user's last listed session: every session of theirs ends (one
-  -- that started after K2 last wrote the list too).
+  -- that started after the list was last written too).
   IF sid IS NULL OR NOT EXISTS (SELECT 1 FROM k2.auth_sessions WHERE user_id = uid) THEN
     sid := NULL;
   END IF;

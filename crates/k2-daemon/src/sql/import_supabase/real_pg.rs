@@ -355,7 +355,7 @@ fn real_pg_import_supabase_end_to_end() {
         Err(Refusal::Unresolved(r)) => {
             let list = r["unresolved"].to_string();
             c.check("unresolved: vault.decrypted_secrets named, by object", list.contains("vault.decrypted_secrets") && list.contains("read_secret"), &list);
-            c.check("auth.sessions and auth.refresh_tokens are not unresolved (K2 has them)", !list.contains("auth.sessions") && !list.contains("auth.refresh_tokens"), &list);
+            c.check("auth.sessions and auth.refresh_tokens are not unresolved (the compat layer has them)", !list.contains("auth.sessions") && !list.contains("auth.refresh_tokens"), &list);
         }
         other => c.check("an unresolved reference stops the import", false, format!("{other:?}")),
     }
@@ -406,7 +406,7 @@ fn real_pg_import_supabase_end_to_end() {
     let revoke = b.su(DST_PORT, db, "SELECT count(*) FROM pg_proc WHERE proname = 'revoke_user_sessions';");
     c.check("revoke_user_sessions() (auth.sessions in a SQL body) restored", revoke == "1", &revoke);
     let views = b.su(DST_PORT, db, "SELECT string_agg(c.relname || ':' || c.relkind, ',' ORDER BY c.relname) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'auth' AND c.relname IN ('sessions', 'refresh_tokens');");
-    c.check("auth.sessions and auth.refresh_tokens are K2's views, not Supabase's tables", views == "refresh_tokens:v,sessions:v", &views);
+    c.check("auth.sessions and auth.refresh_tokens are the stand-in views, not Supabase's tables", views == "refresh_tokens:v,sessions:v", &views);
     let gone = b.su(DST_PORT, db, "SELECT string_agg(nspname, ',' ORDER BY nspname) FROM pg_namespace WHERE nspname IN ('realtime', 'vault', 'graphql_public', 'supabase_migrations');");
     c.check("Supabase's own schemas are gone", gone.is_empty(), &gone);
     let roles = b.su(DST_PORT, "postgres", "SELECT string_agg(rolname || ':' || rolcanlogin || rolbypassrls, ',' ORDER BY rolname) FROM pg_roles WHERE rolname IN ('anon', 'authenticated', 'service_role', 'supabase_admin', 'app_reporter');");

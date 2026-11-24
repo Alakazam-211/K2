@@ -543,7 +543,7 @@ fn real_pg_compat_identity_and_policy_drill() {
         check(&format!("{who} can't sign anyone out"), o.as_ref().err().is_some_and(|e| e.contains("permission denied")), &o, &mut fails);
     }
     let o = srv.script(&migrator, &db, &format!("INSERT INTO auth.sessions (id, user_id) VALUES (gen_random_uuid(), '{}');", carol.id));
-    check("INSERT on auth.sessions is refused (K2 writes it)", o.as_ref().err().is_some_and(|e| e.contains("not supported")), &o, &mut fails);
+    check("INSERT on auth.sessions is refused (the daemon writes it)", o.as_ref().err().is_some_and(|e| e.contains("not supported")), &o, &mut fails);
     srv.su(
         &db,
         &format!(

@@ -120,6 +120,12 @@ fn warnings(cfg: &DoorConfig) -> Vec<String> {
     if cfg.unknown_email == UnknownEmail::Authenticated {
         w.push("a valid third-party token whose email is no App user runs as authenticated (Supabase's behaviour)".into());
     }
+    if cfg.limits.admin_password_as_given {
+        w.push(
+            "admin-password as-given: a password the server key sets (createUser, updateUserById) works as set, so whoever holds the key or its code knows it; the person is never asked to choose their own"
+                .into(),
+        );
+    }
     if cfg.origins.iter().any(|o| !o.starts_with("https://")) {
         w.push("an allowed origin is not https".into());
     }
@@ -272,7 +278,7 @@ fn set(who: &Who, body: &[u8]) -> R<J> {
     let v = json_body(body)?;
     let app = app_for(who, s(&v, "app"))?;
     let mut st = loaded(&app.app_id)?;
-    let key = s(&v, "key").ok_or_else(|| usage("name the setting: anon, service-key-public, session-bearer-public, origins, schemas, max-rows, sub, unknown-email"))?;
+    let key = s(&v, "key").ok_or_else(|| usage("name the setting: anon, service-key-public, session-bearer-public, origins, schemas, max-rows, sub, unknown-email, admin-password"))?;
     let value = s(&v, "value").ok_or_else(|| usage(format!("give {key} a value")))?;
     let c = &mut st.config;
     match key {
@@ -310,7 +316,14 @@ fn set(who: &Who, body: &[u8]) -> R<J> {
                 _ => return Err(usage("unknown-email: refuse or authenticated")),
             }
         }
-        other => return Err(usage(format!("{other}: not a setting (anon, service-key-public, session-bearer-public, origins, schemas, max-rows, sub, unknown-email)"))),
+        "admin-password" => {
+            c.limits.admin_password_as_given = match value {
+                "must-change" => false,
+                "as-given" => true,
+                _ => return Err(usage("admin-password: must-change (the person chooses their own first, the default) or as-given (Supabase's: it works as the server key set it)")),
+            }
+        }
+        other => return Err(usage(format!("{other}: not a setting (anon, service-key-public, session-bearer-public, origins, schemas, max-rows, sub, unknown-email, admin-password)"))),
     }
     door_config::upsert(&st, now()).map_err(failed)?;
     audit(&app.app_id, "compat.set", who, json!({ "key": key, "value": value }));

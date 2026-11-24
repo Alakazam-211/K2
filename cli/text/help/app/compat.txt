@@ -39,6 +39,11 @@ k2 app compat — the Supabase-compatible data layer for one App (off by default
                                   a valid token whose email is no App user:
                                   refused 403 not_a_user (default), or
                                   authenticated as Supabase does
+      admin-password must-change|as-given
+                                  a password the server key sets
+                                  (auth.admin.createUser/updateUserById):
+                                  the person changes it first (default), or
+                                  it works as set, as on Supabase (warns)
   k2 app compat sync-users <app-id> [--json]
       Check auth.users against the App's users now and repair a difference
       (the store wins). K2 also does this at every start and whenever a user

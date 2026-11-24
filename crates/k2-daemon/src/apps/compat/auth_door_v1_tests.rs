@@ -184,13 +184,19 @@ fn get_update_and_sign_out_follow_the_session() {
     assert_eq!(a.status, 200);
     let a = route(&req("GET", "/auth/v1/user", &[("apikey", &pk)], Value::Null), &pc);
     assert_eq!((a.status, body(&a)["code"].as_str()), (401, Some("no_authorization")));
-    // updateUser: the person's own password; metadata waits for K2's store.
+    // updateUser: the person's own password, and their own user_metadata.
     let a = route(&req("PUT", "/auth/v1/user", &[("apikey", &pk), ("Authorization", &web_bearer)], json!({"password": "brand new pw"})), &lc);
     assert_eq!(a.status, 200, "{}", body(&a));
     assert!(skin::verify_principal_password(&ann(&f), "brand new pw"));
     assert!(skin::resolve_skin_token(&f.web).is_some(), "the session that changed it stays");
-    let a = route(&req("PUT", "/auth/v1/user", &[("apikey", &pk), ("Authorization", &web_bearer)], json!({"data": {"x": 1}})), &lc);
-    assert_eq!((a.status, body(&a)["code"].as_str()), (422, Some("not_supported")));
+    let a = route(&req("PUT", "/auth/v1/user", &[("apikey", &pk), ("Authorization", &web_bearer)], json!({"data": {"x": 1, "theme": "dark"}})), &lc);
+    assert_eq!(a.status, 200, "{}", body(&a));
+    assert_eq!(body(&a)["user_metadata"], json!({"x": 1, "theme": "dark"}));
+    let a = route(&req("PUT", "/auth/v1/user", &[("apikey", &pk), ("Authorization", &web_bearer)], json!({"data": {"x": null}})), &lc);
+    assert_eq!(body(&a)["user_metadata"], json!({"theme": "dark"}), "a null removes the key, as GoTrue does");
+    assert_eq!(skin::compat::metadata_of(&f.ann_id).unwrap().unwrap().1, json!({"theme": "dark"}), "the store holds it");
+    let a = route(&req("PUT", "/auth/v1/user", &[("apikey", &pk), ("Authorization", &web_bearer)], json!({"data": [1]})), &lc);
+    assert_eq!((a.status, body(&a)["code"].as_str()), (400, Some("validation_failed")));
     // signOut (local): the pass ends; the public host clears the cookie.
     let a = route(&req("POST", "/auth/v1/logout?scope=local", &[("apikey", &pk), ("Cookie", &cookie)], Value::Null), &pc);
     assert_eq!(a.status, 204);
@@ -352,4 +358,120 @@ fn session_bearer_public_hands_the_tokens_out_and_takes_them_back() {
     let forged = format!("{}.{}.{}", parts[0], b64.encode(c.to_string()), parts[2]);
     let a = route(&req("GET", "/auth/v1/user", &[("apikey", &pk), ("Authorization", &format!("Bearer {forged}"))], Value::Null), &on);
     assert_eq!((a.status, body(&a)["code"].as_str()), (403, Some("bad_jwt")), "{}", body(&a));
+}
+
+/// GoTrue's admin answer for a user (supabase/auth `models.User`'s JSON, as
+/// `auth.admin.createUser` returns it), recorded: the keys supabase-js
+/// reads and how metadata merges. There is no live GoTrue in the oracle rig
+/// yet; this is the shape to match until there is.
+const GOTRUE_ADMIN_USER: &str = r#"{
+  "id": "6c3c5c1e-0000-4000-8000-000000000001", "aud": "authenticated", "role": "authenticated",
+  "email": "new.person@example.com", "email_confirmed_at": "2026-11-24T10:00:00Z", "phone": "",
+  "confirmed_at": "2026-11-24T10:00:00Z", "last_sign_in_at": null,
+  "app_metadata": {"provider": "email", "providers": ["email"], "plan": "pro"},
+  "user_metadata": {"full_name": "New Person", "theme": "dark"},
+  "identities": [], "created_at": "2026-11-24T10:00:00Z", "updated_at": "2026-11-24T10:00:00Z", "is_anonymous": false
+}"#;
+
+#[test]
+fn admin_users_carry_metadata_as_gotrue_does() {
+    let f = fx("auth_meta");
+    let pk = publishable_key(&f.svc);
+    let lc = ctx(&f, Ingress::Link, |_| {});
+    let sk = f.service_key.clone();
+    let created = route(
+        &req(
+            "POST",
+            "/auth/v1/admin/users",
+            &[("apikey", &sk)],
+            json!({"email": "new.person@example.com", "email_confirm": true, "user_metadata": {"full_name": "New Person", "theme": "dark"}, "app_metadata": {"plan": "pro"}}),
+        ),
+        &lc,
+    );
+    assert_eq!(created.status, 200, "{}", body(&created));
+    let u = body(&created);
+    // The oracle: every key GoTrue answers is there, and the metadata is
+    // GoTrue's plus K2's own two keys in app_metadata.
+    let want: Value = serde_json::from_str(GOTRUE_ADMIN_USER).unwrap();
+    for k in want.as_object().unwrap().keys() {
+        assert!(u.get(k).is_some(), "GoTrue answers {k}; K2 doesn't: {u}");
+    }
+    assert_eq!(u["user_metadata"], want["user_metadata"], "{u}");
+    let mut am = u["app_metadata"].as_object().unwrap().clone();
+    assert_eq!(am.remove("k2_app"), Some(json!(f.app)), "{u}");
+    assert!(am.remove("k2_role").is_some(), "{u}");
+    assert_eq!(Value::Object(am), want["app_metadata"], "{u}");
+    let id = u["id"].as_str().unwrap().to_string();
+
+    // updateUserById merges: a key set, a key sent as null removed, the rest kept.
+    let a = route(&req("PUT", &format!("/auth/v1/admin/users/{id}"), &[("apikey", &sk)], json!({"user_metadata": {"theme": null, "lang": "fr"}, "app_metadata": {"plan": "team"}})), &lc);
+    assert_eq!(a.status, 200, "{}", body(&a));
+    assert_eq!(body(&a)["user_metadata"], json!({"full_name": "New Person", "lang": "fr"}));
+    assert_eq!(body(&a)["app_metadata"]["plan"], "team");
+    let a = route(&req("GET", &format!("/auth/v1/admin/users/{id}"), &[("apikey", &sk)], Value::Null), &lc);
+    assert_eq!(body(&a)["user_metadata"], json!({"full_name": "New Person", "lang": "fr"}), "getUserById reads the store");
+    let a = route(&req("GET", "/auth/v1/admin/users", &[("apikey", &sk)], Value::Null), &lc);
+    let listed = body(&a)["users"].as_array().unwrap().iter().find(|x| x["id"] == id.as_str()).cloned().expect("listed");
+    assert_eq!(listed["app_metadata"]["plan"], "team", "listUsers too");
+
+    // K2's own keys and non-objects are refused, and a refused create makes nobody.
+    let a = route(&req("PUT", &format!("/auth/v1/admin/users/{id}"), &[("apikey", &sk)], json!({"app_metadata": {"k2_role": "admin"}})), &lc);
+    assert_eq!((a.status, body(&a)["code"].as_str()), (422, Some("validation_failed")));
+    let a = route(&req("POST", "/auth/v1/admin/users", &[("apikey", &sk)], json!({"email": "x2@example.com", "user_metadata": "dark"})), &lc);
+    assert_eq!((a.status, body(&a)["code"].as_str()), (400, Some("validation_failed")));
+    let big = json!({"email": "x3@example.com", "user_metadata": {"blob": "y".repeat(skin::compat::METADATA_MAX_BYTES)}});
+    let a = route(&req("POST", "/auth/v1/admin/users", &[("apikey", &sk)], big), &lc);
+    assert_eq!((a.status, body(&a)["code"].as_str()), (422, Some("validation_failed")));
+    assert!(skin::login_principal_username("x3@example.com").unwrap().is_none(), "a refused create makes nobody");
+
+    // Someone who also belongs elsewhere: their metadata is theirs everywhere.
+    skin::insert_chat_grant_for_tests(&f.ann_id).unwrap();
+    let a = route(&req("PUT", &format!("/auth/v1/admin/users/{}", f.ann_id), &[("apikey", &sk)], json!({"user_metadata": {"x": 1}})), &lc);
+    assert_eq!((a.status, body(&a)["code"].as_str()), (403, Some("not_only_this_app")), "{}", body(&a));
+    assert_eq!(skin::compat::metadata_of(&f.ann_id).unwrap().unwrap().1, json!({}), "nothing written");
+
+    // The admin routes stay the server key's: a user's session, the
+    // publishable key and a key without the service scope are refused.
+    let web_bearer = format!("Bearer {}", f.web);
+    for (headers, want) in [
+        (vec![("apikey", pk.as_str()), ("Authorization", web_bearer.as_str())], (403, "not_admin")),
+        (vec![("apikey", pk.as_str())], (403, "not_admin")),
+        (vec![("apikey", f.users_key.as_str())], (401, "bad_server_key")),
+        (vec![("apikey", f.other_service_key.as_str())], (401, "bad_server_key")),
+    ] {
+        for (m, path) in [("POST", "/auth/v1/admin/users".to_string()), ("PUT", format!("/auth/v1/admin/users/{id}"))] {
+            let a = route(&req(m, &path, &headers, json!({"email": "z@example.com", "user_metadata": {"x": 1}})), &lc);
+            assert_eq!((a.status, body(&a)["code"].as_str()), (want.0, Some(want.1)), "{m} {path} {headers:?}");
+        }
+    }
+    assert_eq!(skin::compat::metadata_of(&id).unwrap().unwrap().1, json!({"full_name": "New Person", "lang": "fr"}), "nothing above changed it");
+}
+
+#[test]
+fn a_key_set_password_works_as_given_only_when_the_owner_says_so() {
+    let f = fx("auth_asgiven");
+    let pk = publishable_key(&f.svc);
+    let sk = f.service_key.clone();
+    let must = ctx(&f, Ingress::Link, |_| {});
+    let given = ctx(&f, Ingress::Link, |c| c.limits.admin_password_as_given = true);
+    let sign_in = |email: &str, c: &Ctx| route(&req("POST", "/auth/v1/token?grant_type=password", &[("apikey", &pk)], json!({"email": email, "password": "temp pass 123"})), c);
+    // Default: must change first.
+    let a = route(&req("POST", "/auth/v1/admin/users", &[("apikey", &sk)], json!({"email": "m@example.com", "password": "temp pass 123"})), &must);
+    assert_eq!(a.status, 200, "{}", body(&a));
+    let a = sign_in("m@example.com", &must);
+    assert_eq!((a.status, body(&a)["code"].as_str()), (403, Some("password_change_required")));
+    // as-given: the person signs in with it, as on Supabase.
+    let a = route(&req("POST", "/auth/v1/admin/users", &[("apikey", &sk)], json!({"email": "g@example.com", "password": "temp pass 123", "email_confirm": true})), &given);
+    assert_eq!(a.status, 200, "{}", body(&a));
+    let a = sign_in("g@example.com", &given);
+    assert_eq!(a.status, 200, "{}", body(&a));
+    assert!(body(&a)["access_token"].as_str().is_some_and(|t| !t.is_empty()));
+    // updateUserById's password follows the same switch.
+    let id = skin::list_principals().unwrap().into_iter().find(|p| p.email.as_deref() == Some("m@example.com")).unwrap().id;
+    let a = route(&req("PUT", &format!("/auth/v1/admin/users/{id}"), &[("apikey", &sk)], json!({"password": "temp pass 123"})), &given);
+    assert_eq!(a.status, 200, "{}", body(&a));
+    assert_eq!(sign_in("m@example.com", &given).status, 200, "updateUserById as-given");
+    let a = route(&req("PUT", &format!("/auth/v1/admin/users/{id}"), &[("apikey", &sk)], json!({"password": "temp pass 123"})), &must);
+    assert_eq!(a.status, 200, "{}", body(&a));
+    assert_eq!(body(&sign_in("m@example.com", &must))["code"], "password_change_required", "and back to must-change");
 }

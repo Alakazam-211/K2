@@ -4,7 +4,14 @@
 //! who also holds a box login or another App's access is never removed or
 //! reset from here, and a password the key sets is one the person must
 //! change at their next sign-in (K2's must-change rule: someone else chose
-//! it).
+//! it), unless the owner turned on `k2 app compat set <app> admin-password
+//! as-given` (Supabase's behaviour: the person signs in with it as set).
+//!
+//! `user_metadata` and `app_metadata` (createUser, updateUserById) are the
+//! user store's (lane A, `k2 app user meta`), merged as GoTrue merges them:
+//! a key is set, a key sent as `null` is removed. They are the person's,
+//! not one App's, so they change only for someone who belongs to this App
+//! alone. `app_metadata` keys starting `k2_` are K2's and refused.
 //!
 //! `generate_link` (invite, recovery) needs the key's `links` scope: the
 //! link is handed back for the App to mail itself.
@@ -13,7 +20,7 @@ use std::collections::HashMap;
 
 use k2_core::app_grace::keys::{self, AppKeyGrant};
 use k2_core::skin::{self, SkinPrincipal};
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 
 use super::auth_door_v1::{gerr, user_json, API_VERSION};
 use super::door::Ctx;
@@ -84,8 +91,66 @@ fn body(req: &DoorRequest) -> Result<Value, DoorAnswer> {
     }
 }
 
-fn has_metadata(v: &Value) -> bool {
-    ["user_metadata", "app_metadata", "data"].iter().any(|k| v.get(*k).and_then(Value::as_object).is_some_and(|o| !o.is_empty()))
+/// The metadata a call sends: `user_metadata` (or the older `data`) and
+/// `app_metadata`, each a JSON object or absent.
+#[derive(Debug, Default)]
+struct MetaPatch {
+    user: Option<Map<String, Value>>,
+    app: Option<Map<String, Value>>,
+}
+
+impl MetaPatch {
+    fn is_empty(&self) -> bool {
+        self.user.is_none() && self.app.is_none()
+    }
+}
+
+fn meta_patch(v: &Value) -> Result<MetaPatch, DoorAnswer> {
+    let obj = |k: &str| -> Result<Option<Map<String, Value>>, DoorAnswer> {
+        match v.get(k) {
+            None | Some(Value::Null) => Ok(None),
+            Some(Value::Object(m)) => Ok(Some(m.clone())),
+            Some(_) => Err(gerr(400, "validation_failed", format!("{k} must be a JSON object"))),
+        }
+    };
+    let user = match obj("user_metadata")? {
+        Some(m) => Some(m),
+        None => obj("data")?,
+    };
+    let app = obj("app_metadata")?;
+    if let Some(k) = app.as_ref().and_then(|a| a.keys().find(|k| k.starts_with("k2_"))) {
+        return Err(gerr(
+            422,
+            "validation_failed",
+            format!("app_metadata key {k}: keys starting k2_ are {product}'s own (k2_app, k2_role)", product = k2_core::brand::PRODUCT_NAME),
+        ));
+    }
+    Ok(MetaPatch { user, app })
+}
+
+/// The objects `patch` makes from `(app, user)` as stored, checked
+/// (an object, at most 16 KiB) before anything is written.
+fn merged(patch: &MetaPatch, app: &Value, user: &Value) -> Result<(Option<Value>, Option<Value>), DoorAnswer> {
+    let am = patch.app.as_ref().map(|p| skin::compat::merge_metadata(app, p));
+    let um = patch.user.as_ref().map(|p| skin::compat::merge_metadata(user, p));
+    for v in [am.as_ref(), um.as_ref()].into_iter().flatten() {
+        if let Some(problem) = skin::compat::metadata_problem(v) {
+            return Err(gerr(422, "validation_failed", problem));
+        }
+    }
+    Ok((am, um))
+}
+
+/// Write the merged metadata of `principal_id`.
+fn write_meta(principal_id: &str, am: Option<&Value>, um: Option<&Value>) -> Result<(), DoorAnswer> {
+    if am.is_none() && um.is_none() {
+        return Ok(());
+    }
+    match skin::compat::set_metadata(principal_id, am, um) {
+        Ok(true) => Ok(()),
+        Ok(false) => Err(gerr(404, "user_not_found", "User not found")),
+        Err(e) => Err(gerr(422, "validation_failed", e)),
+    }
 }
 
 /// A K2 username from an email: its local part in K2's alphabet, with a
@@ -112,7 +177,7 @@ pub fn route(req: &DoorRequest, ctx: &Ctx, key_id: &str, grant: &AppKeyGrant, q:
     let actor = format!("app-key:{key_id}");
     let r = match (req.method.as_str(), rest) {
         ("GET", "/users") => list(svc, q),
-        ("POST", "/users") => create(svc, &actor, req),
+        ("POST", "/users") => create(svc, &actor, req, ctx.cfg.limits.admin_password_as_given),
         ("POST", "/generate_link") => {
             if !grant.has(keys::SCOPE_LINKS) {
                 return gerr(
@@ -130,7 +195,7 @@ pub fn route(req: &DoorRequest, ctx: &Ctx, key_id: &str, grant: &AppKeyGrant, q:
             }
             match m {
                 "GET" => one_user(svc, id).map(|(p, g)| ok(200, admin_user_json(svc, &p, &g))),
-                "PUT" => update(svc, &actor, id, req),
+                "PUT" => update(svc, &actor, id, req, ctx.cfg.limits.admin_password_as_given),
                 "DELETE" => delete(svc, id),
                 _ => Err(gerr(405, "method_not_allowed", "GET, PUT or DELETE")),
             }
@@ -165,11 +230,14 @@ fn list(svc: &str, q: &HashMap<String, String>) -> Result<DoorAnswer, DoorAnswer
     Ok(ok(200, json!({ "users": users, "aud": "authenticated" })).header("x-total-count", total.to_string()).header("Link", links.join(", ")))
 }
 
-fn create(svc: &str, actor: &str, req: &DoorRequest) -> Result<DoorAnswer, DoorAnswer> {
+/// `as_given`: the owner's `admin-password as-given` (else the person must
+/// change a password the key set before they sign in with it).
+fn create(svc: &str, actor: &str, req: &DoorRequest, as_given: bool) -> Result<DoorAnswer, DoorAnswer> {
     let v = body(req)?;
-    if has_metadata(&v) {
-        return Err(gerr(422, "not_supported", concat!("user_metadata and app_metadata are not stored by ", k2_core::product_name!(), " yet")));
-    }
+    let patch = meta_patch(&v)?;
+    // A new person: their metadata is what the call sends (checked first,
+    // so a refusal makes nobody).
+    let (am, um) = merged(&patch, &json!({}), &json!({}))?;
     if v.get("phone").is_some() {
         return Err(gerr(422, "not_supported", concat!("phone users are not supported by ", k2_core::product_name!())));
     }
@@ -182,30 +250,41 @@ fn create(svc: &str, actor: &str, req: &DoorRequest) -> Result<DoorAnswer, DoorA
     let ws = skin::ties::app_workspace(svc).ok_or_else(|| gerr(409, "app_gone", "this App's service is gone"))?;
     let by = skin::AddedBy { app_key_workspace: Some(&ws), ..Default::default() };
     let p = skin::add_principal_for_app_by(&username, Some(&email), svc, None, actor, by).map_err(|e| gerr(422, "validation_failed", e))?;
+    write_meta(&p.id, am.as_ref(), um.as_ref())?;
     if let Some(pw) = v.get("password").and_then(Value::as_str).filter(|p| !p.is_empty()) {
         let tie = skin::ties::TieWrite { workspace_id: &ws, set_by: actor, reason: skin::ties::REASON_APP_KEY };
-        // Must-change: the key chose it, not the person.
-        skin::set_principal_password_tied(&p.username, Some(pw), Some(tie), true).map_err(|e| gerr(422, "weak_password", e))?;
+        // Must-change unless the owner said as-given: the key chose it, not the person.
+        skin::set_principal_password_tied(&p.username, Some(pw), Some(tie), !as_given).map_err(|e| gerr(422, "weak_password", e))?;
     }
+    // auth.users has the new row before the App's next insert names it.
+    super::users_sync::after_user_change(svc);
     let (p, g) = one_user(svc, &p.id)?;
     Ok(ok(200, admin_user_json(svc, &p, &g)))
 }
 
-fn update(svc: &str, actor: &str, id: &str, req: &DoorRequest) -> Result<DoorAnswer, DoorAnswer> {
+fn update(svc: &str, actor: &str, id: &str, req: &DoorRequest, as_given: bool) -> Result<DoorAnswer, DoorAnswer> {
     let v = body(req)?;
-    if has_metadata(&v) {
-        return Err(gerr(422, "not_supported", concat!("user_metadata and app_metadata are not stored by ", k2_core::product_name!(), " yet")));
-    }
+    let patch = meta_patch(&v)?;
     let (p, g) = one_user(svc, id)?;
     let sole = only_this_app(svc, &p.id)?;
+    let meta = if patch.is_empty() {
+        (None, None)
+    } else {
+        if !sole {
+            return Err(gerr(403, "not_only_this_app", "this person also signs in elsewhere on this server: their metadata is theirs everywhere, so only the owner changes it"));
+        }
+        let (am, um) = skin::compat::metadata_of(&p.id).map_err(store_err)?.ok_or_else(|| gerr(404, "user_not_found", "User not found"))?;
+        merged(&patch, &am, &um)?
+    };
     if let Some(pw) = v.get("password").and_then(Value::as_str).filter(|p| !p.is_empty()) {
         if !sole {
             return Err(gerr(403, "not_only_this_app", "this person also signs in elsewhere on this server; only the owner sets their password"));
         }
         let ws = skin::ties::app_workspace(svc).ok_or_else(|| gerr(409, "app_gone", "this App's service is gone"))?;
         let tie = skin::ties::TieWrite { workspace_id: &ws, set_by: actor, reason: skin::ties::REASON_APP_KEY };
-        skin::set_principal_password_tied(&p.username, Some(pw), Some(tie), true).map_err(|e| gerr(422, "weak_password", e))?;
+        skin::set_principal_password_tied(&p.username, Some(pw), Some(tie), !as_given).map_err(|e| gerr(422, "weak_password", e))?;
     }
+    write_meta(&p.id, meta.0.as_ref(), meta.1.as_ref())?;
     if let Some(email) = v.get("email").and_then(Value::as_str) {
         if !sole {
             return Err(gerr(403, "not_only_this_app", "this person also signs in elsewhere on this server; only the owner changes their email"));
@@ -216,6 +295,7 @@ fn update(svc: &str, actor: &str, id: &str, req: &DoorRequest) -> Result<DoorAns
         let on = ban == "none" || ban == "0" || ban.is_empty();
         skin::set_grant_enabled(&g.id, on).map_err(store_err)?;
     }
+    super::users_sync::after_user_change(svc);
     let (p, g) = one_user(svc, id)?;
     Ok(ok(200, admin_user_json(svc, &p, &g)))
 }
@@ -230,6 +310,8 @@ fn delete(svc: &str, id: &str) -> Result<DoorAnswer, DoorAnswer> {
         // Someone with other access keeps it; this App's access goes.
         skin::delete_grant_by_id(&g.id).map_err(store_err)?;
     }
+    // The row goes now, so the App's ON DELETE rules fire before it answers.
+    super::users_sync::after_user_change(svc);
     Ok(ok(200, json!({})))
 }
 
@@ -249,7 +331,7 @@ fn generate_link(req: &DoorRequest, ctx: &Ctx, actor: &str) -> Result<DoorAnswer
         Some(u) => skin::list_principals().map_err(store_err)?.into_iter().find(|p| p.username == u).map(|p| p.id),
         None if kind == "invite" => {
             let fake = DoorRequest { body: json!({ "email": email }).to_string().into_bytes(), ..Default::default() };
-            let a = create(svc, actor, &fake)?;
+            let a = create(svc, actor, &fake, false)?;
             serde_json::from_slice::<Value>(&a.body).ok().and_then(|u| u["id"].as_str().map(str::to_string))
         }
         None => None,

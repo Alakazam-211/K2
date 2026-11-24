@@ -16,11 +16,24 @@ pub struct Limits {
     pub anon_timeout_ms: u32,
     pub service_timeout_ms: Option<u32>,
     pub max_body_bytes: u64,
+    /// `k2 app compat set <app> admin-password as-given`: a password the
+    /// server key sets (`auth.admin.createUser` / `updateUserById`) is
+    /// usable as set, as on Supabase. Off (the default): the person must
+    /// change it before they sign in with it. Kept in the `limits` JSON so
+    /// it needs no migration (an older row reads as off).
+    pub admin_password_as_given: bool,
 }
 
 impl Default for Limits {
     fn default() -> Self {
-        Self { max_rows: 1000, authenticated_timeout_ms: 8000, anon_timeout_ms: 3000, service_timeout_ms: None, max_body_bytes: 10 * 1024 * 1024 }
+        Self {
+            max_rows: 1000,
+            authenticated_timeout_ms: 8000,
+            anon_timeout_ms: 3000,
+            service_timeout_ms: None,
+            max_body_bytes: 10 * 1024 * 1024,
+            admin_password_as_given: false,
+        }
     }
 }
 
@@ -277,6 +290,7 @@ mod tests {
         s.config.origins = vec!["https://a.example".into()];
         s.config.limits.max_rows = 50;
         s.config.session_bearer_public = true;
+        s.config.limits.admin_password_as_given = true;
         upsert(&s, 6).unwrap();
         let back = load("crm").unwrap().unwrap();
         assert_eq!(back.config, s.config);
@@ -292,5 +306,16 @@ mod tests {
         assert_eq!(for_database("ws_x_main").unwrap().len(), 1);
         assert!(remove("crm").unwrap());
         assert_eq!(for_app("crm"), None);
+    }
+
+    #[test]
+    fn a_limits_row_from_before_the_password_switch_reads_as_must_change() {
+        let old: Limits = serde_json::from_str(r#"{"maxRows":50,"authenticatedTimeoutMs":8000,"anonTimeoutMs":3000,"serviceTimeoutMs":null,"maxBodyBytes":10}"#).unwrap();
+        assert_eq!(old.max_rows, 50);
+        assert!(!old.admin_password_as_given, "an older row: the person still changes a key-set password");
+        let on = Limits { admin_password_as_given: true, ..Limits::default() };
+        let text = serde_json::to_string(&on).unwrap();
+        assert!(text.contains(r#""adminPasswordAsGiven":true"#), "{text}");
+        assert_eq!(serde_json::from_str::<Limits>(&text).unwrap(), on);
     }
 }

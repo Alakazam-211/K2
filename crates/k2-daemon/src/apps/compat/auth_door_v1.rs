@@ -79,9 +79,36 @@ fn now_secs() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
 }
 
+/// The user's `app_metadata` and `user_metadata` as GoTrue answers them:
+/// the stored objects, then K2's keys (`k2_app`, `k2_role` win; `provider`
+/// and `providers` only when the store has none), and the person's name as
+/// `full_name` when the store has none. The same objects `auth.users` and
+/// the claims carry.
+pub fn metadata_json(app_id: &str, p: &SkinPrincipal) -> (Value, Value) {
+    let (am, um) = match skin::compat::metadata_of(&p.id) {
+        Ok(Some(m)) => m,
+        Ok(None) => (json!({}), json!({})),
+        Err(e) => {
+            eprintln!("[compat] metadata of {}: {e}", p.id);
+            (json!({}), json!({}))
+        }
+    };
+    let mut am = am.as_object().cloned().unwrap_or_default();
+    am.entry("provider").or_insert(json!("email"));
+    am.entry("providers").or_insert(json!(["email"]));
+    am.insert("k2_app".into(), json!(app_id));
+    am.insert("k2_role".into(), json!(p.role_name));
+    let mut um = um.as_object().cloned().unwrap_or_default();
+    if let Some(n) = p.full_name.as_ref().filter(|n| !n.trim().is_empty()) {
+        um.entry("full_name").or_insert(json!(n));
+    }
+    (Value::Object(am), Value::Object(um))
+}
+
 /// A K2 App user as GoTrue's user object.
 pub fn user_json(app_id: &str, p: &SkinPrincipal) -> Value {
     let created = iso(p.created_at);
+    let (app_metadata, user_metadata) = metadata_json(app_id, p);
     json!({
         "id": p.id,
         "aud": "authenticated",
@@ -91,8 +118,8 @@ pub fn user_json(app_id: &str, p: &SkinPrincipal) -> Value {
         "phone": "",
         "confirmed_at": created,
         "last_sign_in_at": Value::Null,
-        "app_metadata": { "provider": "email", "providers": ["email"], "k2_app": app_id, "k2_role": p.role_name },
-        "user_metadata": { "full_name": p.full_name },
+        "app_metadata": app_metadata,
+        "user_metadata": user_metadata,
         "identities": [],
         "created_at": created,
         "updated_at": created,
@@ -385,9 +412,11 @@ fn update_user(req: &DoorRequest, ctx: &Ctx) -> DoorAnswer {
     if v.get("email").is_some() || v.get("phone").is_some() {
         return gerr(422, "not_supported", concat!("changing the email or phone through /auth/v1 is not supported by ", k2_core::product_name!(), ": the App's owner changes it"));
     }
-    if v.get("data").is_some_and(|d| d.as_object().is_some_and(|o| !o.is_empty())) {
-        return gerr(422, "not_supported", concat!("user_metadata is not stored by ", k2_core::product_name!(), " yet"));
-    }
+    let data = match v.get("data") {
+        None | Some(Value::Null) => None,
+        Some(Value::Object(m)) => Some(m.clone()),
+        Some(_) => return gerr(400, "validation_failed", "data must be a JSON object"),
+    };
     let password = text(&v, "password");
     if let Some(pw) = password {
         if skin::password_too_long(pw) {
@@ -404,6 +433,19 @@ fn update_user(req: &DoorRequest, ctx: &Ctx) -> DoorAnswer {
             let Some(p) = pass.principal_id.as_deref().and_then(principal_by_id) else {
                 return gerr(403, "user_not_found", "User from sub claim in JWT does not exist");
             };
+            if let Some(d) = &data {
+                // updateUser({data}): the person's own user_metadata, merged
+                // as GoTrue merges it (a null removes the key).
+                let um = match skin::compat::metadata_of(&p.id) {
+                    Ok(Some((_, um))) => skin::compat::merge_metadata(&um, d),
+                    Ok(None) => return gerr(403, "user_not_found", "User from sub claim in JWT does not exist"),
+                    Err(e) => return gerr(500, "unexpected_failure", e),
+                };
+                if let Err(e) = skin::compat::set_metadata(&p.id, None, Some(&um)) {
+                    return gerr(422, "validation_failed", e);
+                }
+                super::users_sync::after_user_change(&ctx.service_id);
+            }
             if let Some(pw) = password {
                 // The person chose it: their other sessions end, this one stays.
                 if let Err(e) = skin::set_principal_password_staying(&p.username, pw, &pass.id) {
@@ -411,6 +453,9 @@ fn update_user(req: &DoorRequest, ctx: &Ctx) -> DoorAnswer {
                 }
             }
             ok(user_json(&ctx.cfg.app_id, &p))
+        }
+        Ok(Some(Holder::Pending(_, _))) if data.is_some() => {
+            gerr(403, "password_change_required", "set the password first: a link's pass changes nothing else")
         }
         Ok(Some(Holder::Pending(raw, p))) => {
             let Some(pw) = password else {

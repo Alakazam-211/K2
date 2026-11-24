@@ -143,6 +143,39 @@ fn dl(name: &'static str, who: &'static str, path: String, headers: Vec<(&'stati
     Step { name, who, method: "GET", path, headers, body: vec![], compare_headers: &["content-type", "cache-control", "content-range", "etag"] }
 }
 
+type Answer = (u16, HashMap<String, String>, Vec<u8>);
+
+/// One request to both: K2's door as `who` (the test callers) and
+/// storage-api with a Supabase JWT for `who`.
+#[allow(clippy::too_many_arguments)]
+async fn send_both(app: &str, base: &str, secret: &str, who: &str, method: &str, path: &str, headers: &[(&'static str, String)], body: &[u8]) -> (Answer, Answer) {
+    let headers: Vec<(&str, &str)> = headers.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    let k2_auth = match who {
+        "a" => Some("test-a"),
+        "b" => Some("test-b"),
+        "svc" => Some("test-svc"),
+        _ => None,
+    };
+    let k = call(app, req(method, path, k2_auth, &headers, body)).await;
+    let mut oh = headers.clone();
+    let tok = jwt(secret, who);
+    let anon = jwt(secret, "anon");
+    if who != "none" {
+        oh.push(("apikey", anon.as_str()));
+    }
+    let mut raw = req(method, path, (who != "none").then_some(tok.as_str()), &oh, body);
+    // storage-api closes after the answer like K2 does.
+    let pos = raw.windows(4).position(|w| w == b"\r\n\r\n").expect("head") + 2;
+    let _ = raw.splice(pos..pos, b"Connection: close\r\n".iter().copied());
+    // storage-api serves at its root; Supabase's gateway strips
+    // `/storage/v1` in front of it.
+    let line_end = raw.windows(2).position(|w| w == b"\r\n").expect("request line");
+    let line = String::from_utf8_lossy(&raw[..line_end]).replacen(" /storage/v1/", " /", 1);
+    let _ = raw.splice(..line_end, line.into_bytes());
+    let o = oracle(base, raw).await;
+    (k, o)
+}
+
 /// The fixture on storage-api's database: the same as K2's
 /// (`storage_real_pg::app_sql`), with `auth.uid()` as Supabase's own.
 async fn load_oracle_fixture(db_url: &str) {
@@ -239,30 +272,7 @@ async fn oracle_storage_diff() {
     let mut diffs: Vec<String> = Vec::new();
     let mut agreed_hit = 0;
     for s in &steps {
-        let headers: Vec<(&str, &str)> = s.headers.iter().map(|(k, v)| (*k, v.as_str())).collect();
-        let k2_auth = match s.who {
-            "a" => Some("test-a"),
-            "b" => Some("test-b"),
-            "svc" => Some("test-svc"),
-            _ => None,
-        };
-        let (ks, kh, kb) = call(app, req(s.method, &s.path, k2_auth, &headers, &s.body)).await;
-        let mut oh = headers.clone();
-        let tok = jwt(&secret, s.who);
-        let anon = jwt(&secret, "anon");
-        if s.who != "none" {
-            oh.push(("apikey", anon.as_str()));
-        }
-        let mut raw = req(s.method, &s.path, (s.who != "none").then_some(tok.as_str()), &oh, &s.body);
-        // storage-api closes after the answer like K2 does.
-        let pos = raw.windows(4).position(|w| w == b"\r\n\r\n").expect("head") + 2;
-        let _ = raw.splice(pos..pos, b"Connection: close\r\n".iter().copied());
-        // storage-api serves at its root; Supabase's gateway strips
-        // `/storage/v1` in front of it.
-        let line_end = raw.windows(2).position(|w| w == b"\r\n").expect("request line");
-        let line = String::from_utf8_lossy(&raw[..line_end]).replacen(" /storage/v1/", " /", 1);
-        let _ = raw.splice(..line_end, line.into_bytes());
-        let (os, oh2, ob) = oracle(&base, raw).await;
+        let ((ks, kh, kb), (os, oh2, ob)) = send_both(app, &base, &secret, s.who, s.method, &s.path, &s.headers, &s.body).await;
         let (kj, oj) = (norm(&body_of(&kb)), norm(&body_of(&ob)));
         let mut what = Vec::new();
         if ks != os {
@@ -291,4 +301,134 @@ async fn oracle_storage_diff() {
     }
     drop(srv);
     assert!(diffs.is_empty(), "{} difference(s) from Supabase Storage (listed above)", diffs.len());
+}
+
+// ── image transforms: the door's renderer vs storage-api + imgproxy ──
+
+/// A rendering's comparable part: its type, its size and storage-api's
+/// `X-Transformations` (the bytes differ by encoder, never compared).
+fn image_view(h: &HashMap<String, String>, b: &[u8]) -> Value {
+    let dims = image::load_from_memory(b).map(|i| json!([i.width(), i.height()])).unwrap_or_else(|e| json!(format!("not an image: {e}")));
+    json!({
+        "content-type": h.get("content-type"),
+        "x-transformations": h.get("x-transformations"),
+        "dims": dims,
+    })
+}
+
+fn test_jpeg(w: u32, h: u32) -> Vec<u8> {
+    let img = image::RgbImage::from_fn(w, h, |x, y| image::Rgb([(x % 256) as u8, (y % 256) as u8, ((x * y) % 256) as u8]));
+    let mut out = Vec::new();
+    image::DynamicImage::ImageRgb8(img).write_with_encoder(image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 90)).expect("encode");
+    out
+}
+
+/// Status, then the image (both 200) or the error body.
+fn render_diff(name: &str, k: &Answer, o: &Answer) -> Vec<String> {
+    let product = k2_core::brand::PRODUCT_NAME;
+    let mut what = Vec::new();
+    if k.0 != o.0 {
+        what.push(format!("[{name}] status {product} {} vs Supabase {}", k.0, o.0));
+    }
+    let (kv, ov) = if k.0 == 200 && o.0 == 200 { (image_view(&k.1, &k.2), image_view(&o.1, &o.2)) } else { (norm(&body_of(&k.2)), norm(&body_of(&o.2))) };
+    if kv != ov {
+        what.push(format!("[{name}] answer\n      {product}:       {kv}\n      Supabase: {ov}"));
+    }
+    what
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "runs only from scripts/test/storage-oracle.sh with ORACLE_RENDER=1 (storage-api + imgproxy on a compute node)"]
+async fn oracle_render_diff() {
+    assert_eq!(std::env::var("ORACLE_RENDER").as_deref(), Ok("1"), "ORACLE_RENDER=1: storage-api must run with imgproxy (scripts/test/storage-oracle.sh)");
+    let (base, db_url, secret) = (env("ORACLE_URL"), env("ORACLE_DB_URL"), env("ORACLE_JWT_SECRET"));
+    let _home = crate::test_support::TempHome::new();
+    load_oracle_fixture(&db_url).await;
+    let srv = Server::start();
+    let app = "oracle_r";
+    storage_app(&srv, app, "st_oracle_r", true).await;
+    super::storage_door::set_test_callers(
+        [("Bearer test-a".to_string(), person(USER_A)), ("Bearer test-b".to_string(), person(USER_B)), ("Bearer test-svc".to_string(), super::storage_pg::Caller::service("svc"))]
+            .into_iter()
+            .collect(),
+    );
+    let photo = format!("{ORG1}/sub1/photo.jpg");
+    let notes = format!("{ORG1}/sub1/notes.jpg");
+    let jpeg = vec![("Content-Type", "image/jpeg".to_string())];
+    let png = {
+        let mut out = Vec::new();
+        image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(64, 32, image::Rgb([9, 99, 199]))).write_to(std::io::Cursor::new(&mut out), image::ImageFormat::Png).expect("png");
+        out
+    };
+    let mut diffs: Vec<String> = Vec::new();
+    // The objects, on both.
+    for (who, path, h, body) in [
+        ("a", format!("/object/photos/{photo}"), jpeg.clone(), test_jpeg(800, 600)),
+        ("a", format!("/object/photos/{notes}"), jpeg.clone(), b"not really a jpeg".to_vec()),
+        ("a", "/object/avatars/u/a.png".to_string(), vec![("Content-Type", "image/png".to_string())], png.clone()),
+    ] {
+        let (k, o) = send_both(app, &base, &secret, who, "POST", &path, &h, &body).await;
+        assert_eq!((k.0, o.0), (200, 200), "upload {path}: {} / {}", String::from_utf8_lossy(&k.2), String::from_utf8_lossy(&o.2));
+    }
+    let auth = |q: &str| format!("/render/image/authenticated/photos/{photo}?{q}");
+    let steps: Vec<(&str, &str, String)> = vec![
+        ("cover", "a", auth("width=200&height=200")),
+        ("cover, resize named", "a", auth("width=200&height=200&resize=cover")),
+        ("contain", "a", auth("width=200&height=100&resize=contain")),
+        ("fill", "a", auth("width=300&height=100&resize=fill")),
+        ("width only", "a", auth("width=300")),
+        ("height only", "a", auth("height=150")),
+        ("quality", "a", auth("width=300&quality=50")),
+        ("no enlarge", "a", auth("width=2000")),
+        ("cover, no enlarge", "a", auth("width=1600&height=1600")),
+        ("clamp", "a", auth("width=9000&height=100")),
+        ("gravity north", "a", auth("width=200&height=200&gravity=no")),
+        ("format origin", "a", auth("width=100&format=origin")),
+        ("format webp", "a", auth("width=100&format=webp")),
+        ("no options", "a", auth("")),
+        ("other org", "b", auth("width=100")),
+        ("anon", "anon", auth("width=100")),
+        ("service", "svc", auth("width=100")),
+        ("quality too low", "a", auth("quality=5")),
+        ("negative width", "a", auth("width=-1")),
+        ("width not a number", "a", auth("width=abc")),
+        ("bad resize", "a", auth("width=10&resize=crop")),
+        ("not an image", "a", format!("/render/image/authenticated/photos/{notes}?width=10")),
+        ("missing object", "a", format!("/render/image/authenticated/photos/{ORG1}/nope.jpg?width=10")),
+        ("public", "none", "/render/image/public/avatars/u/a.png?width=32".to_string()),
+        ("public, private bucket", "none", format!("/render/image/public/photos/{photo}?width=32")),
+        ("signed, bad token", "none", format!("/render/image/sign/photos/{photo}?token=eyJhbGciOiJIUzI1NiJ9.eyJ1cmwiOiJ4In0.bad")),
+    ];
+    for (name, who, path) in &steps {
+        let (k, o) = send_both(app, &base, &secret, who, "GET", path, &[], b"").await;
+        diffs.extend(render_diff(name, &k, &o));
+    }
+    // A signed link with a transform: each side signs, then serves its own
+    // link (the query can't change the rendering).
+    let sign_body = json!({"expiresIn": 60, "transform": {"width": 100, "height": 50, "resize": "contain"}}).to_string();
+    let jsonh = vec![("Content-Type", "application/json".to_string())];
+    let (k, o) = send_both(app, &base, &secret, "a", "POST", &format!("/object/sign/photos/{photo}"), &jsonh, sign_body.as_bytes()).await;
+    diffs.extend(render_diff("sign with transform", &k, &o));
+    let url = |a: &Answer| serde_json::from_slice::<Value>(&a.2).ok().and_then(|v| v["signedURL"].as_str().map(str::to_string)).unwrap_or_default();
+    let (ku, ou) = (url(&k), url(&o));
+    assert!(ku.starts_with("/render/image/sign/") && ou.starts_with("/render/image/sign/"), "both answer a render link: {ku} / {ou}");
+    let kg = call(app, req("GET", &format!("{ku}&width=800"), None, &[], b"")).await;
+    let mut raw = req("GET", &format!("{ou}&width=800"), None, &[("Connection", "close")], b"");
+    let line_end = raw.windows(2).position(|w| w == b"\r\n").expect("request line");
+    let line = String::from_utf8_lossy(&raw[..line_end]).replacen(" /storage/v1/", " /", 1);
+    let _ = raw.splice(..line_end, line.into_bytes());
+    let og = oracle(&base, raw).await;
+    diffs.extend(render_diff("signed rendering", &kg, &og));
+    if kg.1.get("expires").is_none() != og.1.get("expires").is_none() {
+        diffs.push(format!("[signed rendering] expires: {:?} vs {:?}", kg.1.get("expires"), og.1.get("expires")));
+    }
+
+    let agreed: Vec<&String> = diffs.iter().filter(|d| AGREED.iter().any(|(n, x)| d.starts_with(&format!("[{n}] {x}")))).collect();
+    let real: Vec<&String> = diffs.iter().filter(|d| !agreed.contains(d)).collect();
+    eprintln!("oracle: {} render steps, {} differences ({} agreed)", steps.len() + 2, real.len(), agreed.len());
+    for d in &real {
+        eprintln!("DIFF {d}");
+    }
+    drop(srv);
+    assert!(real.is_empty(), "{} rendering difference(s) from Supabase Storage + imgproxy (listed above)", real.len());
 }

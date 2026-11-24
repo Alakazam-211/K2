@@ -1505,10 +1505,10 @@ fn the_probe_under_a_latin1_setting() {
         check(
             &rig,
             vec![
-                under(&env, case("on: the usage", &[], &[], vec![on()], owner_and_port, 0, 1)),
+                under(&env, latin1_reader(false, case("on: the usage", &[], &[], vec![on()], owner_and_port, 0, 1))),
                 under(
                     &env,
-                    case(
+                    latin1_reader(false, case(
                         "off: an unknown command",
                         &["request", "x", "--why", "w"],
                         &[],
@@ -1516,11 +1516,11 @@ fn the_probe_under_a_latin1_setting() {
                         owner_and_port,
                         1,
                         1,
-                    ),
+                    )),
                 ),
                 under(
                     &env,
-                    case("not JSON is off", &["status"], &[], vec![ok("enabled")], owner_and_port, 1, 1),
+                    latin1_reader(false, case("not JSON is off", &["status"], &[], vec![ok("enabled")], owner_and_port, 1, 1)),
                 ),
             ],
         );

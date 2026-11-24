@@ -249,6 +249,7 @@ EXPECTED_DIFFS=(
     "python-utf8-default|the native locale step (K2's ruling)|the binary follows how Python 3.7 to 3.14 read and write by the locale (crates/k5-cli/src/pylocale.rs): in a Latin-1 locale the machine has, the shell's Python reads and writes Latin-1. Python 3.15 and later turn the UTF-8 mode on by default (PEP 686), so there it reads UTF-8 where the binary reads Latin-1 (the check: \`study errors --json\` in a Latin-1 locale, whose dash the binary writes as \\u00e2\\u0080\\u0094 and a 3.15 Python as \\u2014). Proven where the python3 is 3.15 or later; elsewhere the check proves the binary's side and the older Python's"
     "locale-codec-refused|the native locale step (K2's ruling)|a locale or PYTHONIOENCODING whose encoding is neither UTF-8 nor Latin-1 (the check: \`study errors --json\` with PYTHONIOENCODING=koi8-r, python3 on PATH): bash's Python reads and writes that encoding; the binary sends nothing and prints one line on stderr, exit 2: \"Error: <cli> can't read this locale's encoding (<name>); use a UTF-8 locale\""
     "secret-non-ascii-locale|the native locale step (K2's ruling)|a password or token read from stdin that is not ASCII under a locale that is not UTF-8 (the check: \`users set-password bo --password-stdin\` with PYTHONIOENCODING=latin-1 and a password with an a-umlaut): bash's Python reads each byte as a Latin-1 character and sends other characters than the ones typed; the binary sends nothing and prints one line on stderr, exit 2, that never shows the secret: \"Error: this password has non-ASCII characters and this terminal's locale isn't UTF-8, so <product> can't be sure which characters you typed. Use a UTF-8 locale (for example LANG=C.UTF-8) and try again.\" (\"token\" for a token). ASCII is the same on both"
+    "latin1-reader-output|the native locale step (K2's ruling)|under a Latin-1 setting (PYTHONIOENCODING=latin-1, or a Latin-1 locale the machine has), outside doc, which follows Latin-1 byte for byte: bash's Python writes its reader's own literals as Latin-1 (a middle dot as one byte, a dash as \\u2014 on stderr) and fails with UnicodeEncodeError on stdout for one past U+00FF; the binary writes them as under a UTF-8 locale. The requests, the daemon's text and the exit are the same, but where bash's Python fails on a literal (the check: \`users pair-phone\` under PYTHONIOENCODING=latin-1, whose QR blocks bash can't write: exit 1 and its traceback, where the binary prints the QR, exit 0)"
 )
 
 # check_version_offline: both CLIs run `--version` with a temp HOME and no
@@ -2163,6 +2164,7 @@ check_bash_setlocale_warning() {
 _latin1_env() {
     if [ "$(uname)" = Darwin ]; then echo "LC_ALL=en_US.ISO8859-1"; return; fi
     local lp="$WORK/locales"
+    mkdir -p "$lp"
     [ -d "$lp/en_US.ISO-8859-1" ] || localedef -i en_US -f ISO-8859-1 "$lp/en_US.ISO-8859-1" >/dev/null 2>&1 \
         || { echo "localedef couldn't make en_US.ISO-8859-1" >&2; return 1; }
     echo "LOCPATH=$lp LC_ALL=en_US.ISO-8859-1"
@@ -2231,6 +2233,60 @@ check_secret_non_ascii_locale() {
     rc=0; printf 'p\303\244ss-SECRET-9\n' | (cd "$d/ws" && env -i PATH="$PATH" HOME="$d/home" PYTHONIOENCODING=latin-1 bash "$ROOT/cli/k2" users set-password bo --password-stdin) >"$d/out.bash" 2>"$d/err.bash" || rc=$?
     [ "$rc" != 2 ] || problems+=("bash exited 2: $(head -c 300 "$d/err.bash")")
     ! grep -qF "non-ASCII characters" "$d/err.bash" || problems+=("bash refused it too: the difference is gone")
+    [ ${#problems[@]} -eq 0 ] && return 0
+    printf '%s\n' "${problems[@]}"
+    return 1
+}
+
+# check_latin1_reader_output: `users pair-phone` under
+# PYTHONIOENCODING=latin-1 against a stand-in daemon (python3, one answer
+# per request: a pairing code with a QR). Bash's Python can't write the
+# QR's blocks (exit 1, UnicodeEncodeError); the binary prints them (exit
+# 0); both send one request.
+check_latin1_reader_output() {
+    local d="$WORK/locale-reader" rc problems=() side
+    _locale_home "$d"
+    python3 -I -c '
+import http.server, sys
+body = b"{\"user\":\"ann\",\"code\":\"123-456\",\"pairUrl\":\"https://x.example/p#c\",\"expiresInSecs\":300,\"qr\":{\"rows\":[\"1110\",\"1001\",\"1011\",\"0001\"]}}"
+class H(http.server.BaseHTTPRequestHandler):
+    def _a(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        self.rfile.read(n)
+        with open(sys.argv[1] + "/log", "a") as f:
+            f.write(self.command + " " + self.path + "\n")
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+    do_GET = do_POST = _a
+    def log_message(self, *a):
+        pass
+s = http.server.HTTPServer(("127.0.0.1", 0), H)
+open(sys.argv[1] + "/port.tmp", "w").write(str(s.server_address[1]))
+import os; os.rename(sys.argv[1] + "/port.tmp", sys.argv[1] + "/port")
+s.serve_forever()
+' "$d" &
+    local pid=$! i=0
+    while [ ! -s "$d/port" ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+    [ -s "$d/port" ] || { kill "$pid" 2>/dev/null; echo "the stand-in daemon didn't start"; return 1; }
+    cp "$d/port" "$d/home/.k2/heartbeat.port"
+    for side in bash bin; do
+        : >"$d/log"
+        if [ "$side" = bin ]; then set -- "$WORK/bin/k5"; else set -- bash "$ROOT/cli/k2"; fi
+        rc=0; (cd "$d/ws" && env -i PATH="$PATH" HOME="$d/home" PYTHONIOENCODING=latin-1 "$@" users pair-phone) >"$d/out.$side" 2>"$d/err.$side" </dev/null || rc=$?
+        echo "$rc" >"$d/rc.$side"
+        cp "$d/log" "$d/log.$side"
+    done
+    kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null
+    [ "$(cat "$d/rc.bash")" = 1 ] || problems+=("bash exited $(cat "$d/rc.bash"), want 1")
+    tail -1 "$d/err.bash" | grep -q "^UnicodeEncodeError: 'latin-1' codec can't encode " \
+        || problems+=("bash's stderr ends: $(tail -1 "$d/err.bash" | head -c 200)")
+    [ "$(cat "$d/rc.bin")" = 0 ] || problems+=("the binary exited $(cat "$d/rc.bin"), want 0: $(head -c 200 "$d/err.bin")")
+    grep -q "▀\|█\|▄" "$d/out.bin" || problems+=("the binary printed no QR: $(head -c 200 "$d/out.bin")")
+    [ "$(wc -l <"$d/log.bash")" = 1 ] && cmp -s "$d/log.bash" "$d/log.bin" \
+        || problems+=("the requests differ: bash $(tr '\n' ' ' <"$d/log.bash"), binary $(tr '\n' ' ' <"$d/log.bin")")
     [ ${#problems[@]} -eq 0 ] && return 0
     printf '%s\n' "${problems[@]}"
     return 1

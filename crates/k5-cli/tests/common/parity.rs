@@ -205,6 +205,15 @@ pub enum Compare {
     /// bash's stderr, which must be the binary's after those lines, as
     /// many as this machine's bash prints ([`setlocale_warnings`]).
     SetlocaleWarning,
+    /// A Latin-1 setting outside doc (`scripts/cli-parity.sh`'s named
+    /// difference `latin1-reader-output`, K2's ruling): bash's Python
+    /// writes its reader's own literals as Latin-1 (a `·` as one byte, a
+    /// `—` as `\u2014` on stderr, a UnicodeEncodeError on stdout), the
+    /// binary as under a UTF-8 locale. The requests and the exit are
+    /// compared, and stdout and stderr exactly where both sides' are
+    /// ASCII. `literal_fails`: bash's Python fails on a literal (exit 1,
+    /// its UnicodeEncodeError last), where the binary prints it (exit 0).
+    Latin1ReaderOutput { literal_fails: bool },
     /// The shell's Python raises: everything as [`Compare::Exact`] but
     /// the traceback on stderr, where only what comes before it and its
     /// last line's exception name must match (its frames and wording
@@ -881,6 +890,29 @@ impl Rig {
             rl.join("\n----\n"),
             bl.join("\n----\n")
         );
+        if let Compare::Latin1ReaderOutput { literal_fails } = c.compare {
+            if literal_fails {
+                let last = b.stderr.lines().last().unwrap_or_default();
+                assert!(
+                    b.code == Some(1)
+                        && last.starts_with("UnicodeEncodeError: 'latin-1' codec can't encode "),
+                    "{name}: bash no longer fails on its literal: the latin1-reader-output row goes: {b:?}"
+                );
+                assert_eq!(r.code, Some(0), "{name}: the binary prints the literal: {r:?}");
+            } else {
+                assert_eq!(r.code, b.code, "{name}: the exit code\nrust: {r:?}\nbash: {b:?}");
+            }
+            let raw = |side| self.raw(side);
+            let (bo, be) = raw(Side::Bash);
+            let (ro, re) = raw(Side::Rust);
+            if bo.is_ascii() && ro.is_ascii() {
+                assert_eq!(ro, bo, "{name}: stdout (ASCII on both sides)");
+            }
+            if !literal_fails && be.is_ascii() && re.is_ascii() {
+                assert_eq!(re, be, "{name}: stderr (ASCII on both sides)");
+            }
+            return (r.clone(), rl, handed, rt);
+        }
         assert_eq!(
             r.code, b.code,
             "{name}: the exit code\nrust: {r:?}\nbash: {b:?}"
@@ -1293,6 +1325,14 @@ pub fn latin1_locale() -> Vec<(&'static str, String)> {
     ]
 }
 
+/// `c` under a Latin-1 setting outside doc ([`Compare::Latin1ReaderOutput`]).
+pub fn latin1_reader(literal_fails: bool, c: Case) -> Case {
+    Case {
+        compare: Compare::Latin1ReaderOutput { literal_fails },
+        ..c
+    }
+}
+
 /// `c` with `env` added to its own.
 pub fn under(env: &[(&'static str, String)], mut c: Case) -> Case {
     c.env.extend(env.iter().cloned());
@@ -1339,7 +1379,19 @@ pub fn plain_settings() -> Vec<(Vec<(&'static str, String)>, Compare)> {
 /// `want`, the shell's bytes are those too.
 pub fn check_bytes(rig: &Rig, c: &Case, want: Option<(&[u8], &[u8])>) {
     rig.check(c);
-    let bash = rig.raw(Side::Bash);
+    let mut bash = rig.raw(Side::Bash);
+    if c.compare == Compare::SetlocaleWarning {
+        let locale = c
+            .env
+            .iter()
+            .find(|(k, _)| *k == "LC_ALL")
+            .map(|(_, v)| v.clone())
+            .expect("a setlocale row sets LC_ALL");
+        let line = format!("bash: warning: setlocale: LC_ALL: cannot change locale ({locale})\n");
+        let n = setlocale_warnings(&locale) * line.len();
+        assert!(bash.1.len() >= n, "{}: bash's setlocale lines", c.name);
+        bash.1.drain(..n);
+    }
     if let Some((out, err)) = want {
         assert_eq!(
             (bash.0.as_slice(), bash.1.as_slice()),

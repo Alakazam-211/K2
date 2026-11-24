@@ -1007,7 +1007,7 @@ fn a_token_under_a_latin1_setting() {
         println!("== under {what}");
         rig.check(&under(
             &env,
-            stdin(
+            latin1_reader(false, stdin(
                 b"k2pair3:eyJuIjoxfQ\n",
                 case(
                     "pair-verify: an ASCII token on stdin",
@@ -1019,7 +1019,7 @@ fn a_token_under_a_latin1_setting() {
                     1,
                 ),
             ),
-        ));
+        )));
         let c = under(
             &env,
             stdin(

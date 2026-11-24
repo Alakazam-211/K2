@@ -1127,7 +1127,8 @@ fn the_lines_say_the_brand_s_name() {
 /// A recipe on stdin under a Latin-1 setting: the shell's Python reads
 /// each byte as a character, so `json.dumps` sends each byte past 0x7f as
 /// its own `\u00XX` (K2's ruling: text follows the locale); the binary
-/// sends the same. A recipe that is not JSON is the same line.
+/// sends the same. A recipe that is not JSON is the same line. The
+/// reader's output by `latin1-reader-output`.
 #[test]
 fn a_recipe_under_a_latin1_setting() {
     let rig = Rig::new(VERB, "latin1");
@@ -1171,7 +1172,7 @@ fn a_recipe_under_a_latin1_setting() {
                 )
             },
         ] {
-            check_bytes(&rig, &under(&env, c), None);
+            rig.check(&under(&env, latin1_reader(false, c)));
         }
     }
 }

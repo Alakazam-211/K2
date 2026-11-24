@@ -6,10 +6,9 @@
 //! none) and print the same page with the same exit.
 //!
 //! With no `python3` the binary's probe reads the daemon's answer itself,
-//! so two rows answer otherwise there, on purpose: a
-//! `PYTHON*` setting and a locale that is not UTF-8 (no Python reads the
-//! answer, so neither counts). Each reads the daemon's "on" as on
-//! ([`check_without_python3`]).
+//! so one row answers otherwise there, on purpose: a `PYTHON*` setting
+//! the binary doesn't follow (no Python reads the answer, so it doesn't
+//! count). It reads the daemon's "on" as on ([`check_without_python3`]).
 //!
 //! The daily tier of the help asks the feedback probe first
 //! (`_sf_agents_off_here`, [`k5_cli::feedback_optin`]): its rows
@@ -283,16 +282,15 @@ pub fn rows(rig: &Rig, args: &'static [&'static str], on_code: i32, off_code: i3
                 .into_iter()
                 .chain([("LANG", "de_DE.ISO8859-1".to_string())])
                 .collect(),
-            Case {
-                compare: Compare::Shell,
-                no_python3: NoPython3::Own,
-                ..row(
-                    "a locale that is not UTF-8: the shell's",
-                    vec![ok(ON)],
-                    on_code,
-                    1,
-                )
-            },
+            // Read as the shell's Python reads it (k5_cli::pylocale: C
+            // where the machine lacks the locale, Latin-1 where it has
+            // it): the binary's, the same answer with no python3.
+            row(
+                "a locale that is not UTF-8: read as the shell's Python reads it",
+                vec![ok(ON)],
+                on_code,
+                1,
+            ),
         ),
         with(
             tcp()
@@ -392,7 +390,7 @@ fn own_without_python3(rig: &Rig, args: &'static [&'static str], on_code: i32, a
         .iter()
         .filter(|c| c.no_python3 == NoPython3::Own)
         .collect();
-    assert_eq!(own.len(), 2, "{args:?}: the rows that differ");
+    assert_eq!(own.len(), 1, "{args:?}: the rows that differ");
     for c in own {
         let (got, log) = rig.binary(c, true);
         let name = c.name;

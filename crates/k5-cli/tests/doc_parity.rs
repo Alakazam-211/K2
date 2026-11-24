@@ -1562,7 +1562,7 @@ fn a_latin1_setting_reads_and_writes_each_byte() {
         for c in locale_rows() {
             let want: Option<(&[u8], &[u8])> = match c.name {
                 n if n.starts_with("status: a path") => Some((
-                    &b"/w/caf\xc3\xa9 \xe2\x80\x94 x.md \xb7 v3 \xb7 2 here (3 connections) \xb7 disk dirty (saving)\n"[..],
+                    &b"/w/caf\xc3\xa9 \xe2\x80\x94 x.md \xb7 v3 \xb7 2 here (3 connections) \xb7 disk dirty (saving)\nyour rights: \n"[..],
                     &b""[..],
                 )),
                 n if n.starts_with("a refusal") => Some((

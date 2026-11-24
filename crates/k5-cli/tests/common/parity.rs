@@ -163,6 +163,9 @@ pub struct Rig {
     /// Each side's last run's stdout and stderr as bytes, in
     /// [`Side::ALL`]'s order ([`Rig::raw`]).
     raw: RefCell<[Option<Bytes>; 3]>,
+    /// Each side's last [`Tty`] run, in [`Side::ALL`]'s order
+    /// ([`Rig::tty_run`]).
+    tty: RefCell<[Option<TtyRun>; 3]>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -333,6 +336,49 @@ pub struct Case {
     /// How long each side may run before the row fails as hung
     /// ([`DEADLINE`] when `None`).
     pub deadline: Option<Duration>,
+    /// Run at a terminal ([`Tty`]); `None`: stdin as [`Case::stdin`] says.
+    pub tty: Option<Tty>,
+}
+
+/// A case run at a pseudo terminal, as the native bar's `tty` and
+/// `tty-both` variants: stdin the terminal (and stdout when `stdout`),
+/// stderr a pipe, and a session of its own, so the terminal is not its
+/// controlling terminal (`/dev/tty` can't be opened). The terminal's
+/// settings start as a new pseudo terminal's (echo on). The steps run in
+/// order while the side runs; each side's screen (everything written to
+/// the terminal, the echo of what was typed too) must be the other's, and
+/// the terminal's settings after the run must be what they were before
+/// ([`TtyRun`]).
+#[derive(Debug, Clone, Copy)]
+pub struct Tty {
+    pub stdout: bool,
+    pub steps: &'static [TtyStep],
+}
+
+/// One step of a [`Tty`] case.
+#[derive(Debug, Clone, Copy)]
+pub enum TtyStep {
+    /// Wait until stderr shows this text (after what earlier waits on
+    /// stderr matched).
+    Err(&'static str),
+    /// Wait until the screen shows this text (likewise).
+    Screen(&'static str),
+    /// Wait until stderr or the screen shows this text (likewise): a
+    /// prompt that goes to the terminal or to stderr by what the system
+    /// does (Python's getpass).
+    Either(&'static str),
+    /// Type these bytes at the terminal.
+    Type(&'static [u8]),
+    /// Send this signal to the side's process group.
+    Signal(i32),
+}
+
+/// What a [`Tty`] run left: the screen, and whether the terminal's
+/// settings after it were those before it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TtyRun {
+    pub screen: Vec<u8>,
+    pub restored: bool,
 }
 
 /// How long one side of a row may run: a side still running then is
@@ -394,7 +440,16 @@ impl Rig {
             path_first: None,
             tool_log: None,
             raw: RefCell::new([None, None, None]),
+            tty: RefCell::new([None, None, None]),
         }
+    }
+
+    /// `side`'s last [`Tty`] run. Panics when that side has not run at a
+    /// terminal.
+    pub fn tty_run(&self, side: Side) -> TtyRun {
+        self.tty.borrow()[side.index()]
+            .clone()
+            .unwrap_or_else(|| panic!("the {} side has not run at a terminal", side.name()))
     }
 
     /// `side`'s last run's stdout and stderr as the bytes it wrote
@@ -566,12 +621,17 @@ impl Rig {
         // `{port}` in a word is this side's stub too (a `ws@http://…`
         // address on another server).
         cmd.args(self.argv(case).into_iter().map(|a| self.fill(side, a)));
-        let o = run_within(
-            &mut cmd,
-            case.stdin,
-            case.deadline.unwrap_or(DEADLINE),
-            &format!("{}: the {side:?} side", case.name),
-        );
+        let who = format!("{}: the {side:?} side", case.name);
+        let deadline = case.deadline.unwrap_or(DEADLINE);
+        let o = match &case.tty {
+            Some(tty) => {
+                assert!(case.stdin.is_none(), "{who}: a terminal case reads no pipe");
+                let (o, run) = run_at_tty(&mut cmd, tty, deadline, &who);
+                self.tty.borrow_mut()[side.index()] = Some(run);
+                o
+            }
+            None => run_within(&mut cmd, case.stdin, deadline, &who),
+        };
         let signal = o.status.signal();
         self.raw.borrow_mut()[side.index()] = Some((o.stdout.clone(), o.stderr.clone()));
         Out {
@@ -784,6 +844,13 @@ impl Rig {
             "{name}: the exit with no python3\nwithout: {out:?}\nwith: {with:?}"
         );
         assert_eq!(out.stdout, with.stdout, "{name}: stdout with no python3");
+        if c.tty.is_some() {
+            assert_eq!(
+                self.tty_run(Side::NoPython3),
+                self.tty_run(Side::Rust),
+                "{name}: the screen with no python3"
+            );
+        }
         assert_eq!(
             tools, with_tools,
             "{name}: the programs run with no python3"
@@ -930,6 +997,16 @@ impl Rig {
             "{name}: the signal that ended it\nrust: {r:?}\nbash: {b:?}"
         );
         assert_eq!(r.stdout, b.stdout, "{name}: stdout");
+        if c.tty.is_some() {
+            let (bt, rt) = (self.tty_run(Side::Bash), self.tty_run(Side::Rust));
+            assert!(bt.restored, "{name}: bash left the terminal changed");
+            assert_eq!(
+                String::from_utf8_lossy(&rt.screen),
+                String::from_utf8_lossy(&bt.screen),
+                "{name}: the screen"
+            );
+            assert_eq!(rt, bt, "{name}: the screen's bytes and the terminal after");
+        }
         if c.compare == Compare::Traceback {
             const HEAD: &str = "Traceback (most recent call last):\n";
             let split = |text: &str, side: &str| -> (String, String) {
@@ -1794,6 +1871,7 @@ pub fn case(
         no_python3: NoPython3::AsWith,
         stdin: None,
         deadline: None,
+        tty: None,
     }
 }
 
@@ -1907,6 +1985,266 @@ pub fn os_value(v: &str) -> OsString {
         }
     }
     OsString::from_vec(out)
+}
+
+/// A new pseudo terminal: the controller (close-on-exec) and the far end
+/// (close-on-exec, not made anyone's controlling terminal).
+fn open_pty() -> (std::fs::File, std::os::fd::OwnedFd) {
+    use std::os::fd::FromRawFd;
+    static NAMES: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    // SAFETY: plain libc calls on descriptors this function owns; the
+    // name ptsname returns is copied under a lock before anything else
+    // here can call it.
+    unsafe {
+        let m = libc::posix_openpt(libc::O_RDWR | libc::O_NOCTTY);
+        assert!(m >= 0, "posix_openpt: {}", std::io::Error::last_os_error());
+        let controller = std::fs::File::from_raw_fd(m);
+        assert_eq!(
+            libc::fcntl(m, libc::F_SETFD, libc::FD_CLOEXEC),
+            0,
+            "FD_CLOEXEC"
+        );
+        assert_eq!(
+            libc::grantpt(m),
+            0,
+            "grantpt: {}",
+            std::io::Error::last_os_error()
+        );
+        assert_eq!(
+            libc::unlockpt(m),
+            0,
+            "unlockpt: {}",
+            std::io::Error::last_os_error()
+        );
+        let name = {
+            let _held = NAMES.lock().expect("the ptsname lock");
+            let p = libc::ptsname(m);
+            assert!(!p.is_null(), "ptsname: {}", std::io::Error::last_os_error());
+            std::ffi::CStr::from_ptr(p).to_owned()
+        };
+        let s = libc::open(
+            name.as_ptr(),
+            libc::O_RDWR | libc::O_NOCTTY | libc::O_CLOEXEC,
+        );
+        assert!(s >= 0, "open {name:?}: {}", std::io::Error::last_os_error());
+        (controller, std::os::fd::OwnedFd::from_raw_fd(s))
+    }
+}
+
+/// The terminal's settings as they can be compared: the four flag words
+/// and the control characters.
+fn tty_settings(fd: i32) -> Vec<u64> {
+    let mut t = std::mem::MaybeUninit::<libc::termios>::uninit();
+    // SAFETY: tcgetattr fills it when it returns 0.
+    assert_eq!(
+        unsafe { libc::tcgetattr(fd, t.as_mut_ptr()) },
+        0,
+        "tcgetattr: {}",
+        std::io::Error::last_os_error()
+    );
+    let t = unsafe { t.assume_init() };
+    let mut v = vec![
+        u64::from(t.c_iflag),
+        u64::from(t.c_oflag),
+        u64::from(t.c_cflag),
+        u64::from(t.c_lflag),
+    ];
+    v.extend(t.c_cc.iter().map(|c| u64::from(*c)));
+    v
+}
+
+/// What a reader thread has read so far.
+type Shared = std::sync::Arc<std::sync::Mutex<Vec<u8>>>;
+
+/// Reads `from` to its end into a [`Shared`] buffer, on its own thread
+/// (an error is the end: a terminal's controller reads EIO once no one
+/// holds its far end).
+fn read_into(from: Option<Box<dyn std::io::Read + Send>>) -> (Shared, std::thread::JoinHandle<()>) {
+    use std::io::Read;
+    let buf: Shared = Default::default();
+    let to = buf.clone();
+    let t = std::thread::spawn(move || {
+        let Some(mut from) = from else { return };
+        let mut chunk = [0u8; 4096];
+        loop {
+            match from.read(&mut chunk) {
+                Ok(0) | Err(_) => break,
+                Ok(n) => to
+                    .lock()
+                    .expect("a reader's buffer")
+                    .extend_from_slice(&chunk[..n]),
+            }
+        }
+    });
+    (buf, t)
+}
+
+/// [`run_within`] at a terminal ([`Tty`]): stdin (and stdout when
+/// `tty.stdout`) the far end of a new pseudo terminal, in a session of
+/// its own, the steps played while it runs. Its stdout is the screen
+/// when stdout is the terminal. A wait that sees nothing before
+/// `deadline`, or a side still running then, fails the row (its whole
+/// process group killed).
+pub fn run_at_tty(
+    cmd: &mut Command,
+    tty: &Tty,
+    deadline: Duration,
+    who: &str,
+) -> (std::process::Output, TtyRun) {
+    use std::io::Write;
+    use std::os::fd::AsRawFd;
+    use std::os::unix::process::CommandExt;
+    let (controller, far) = open_pty();
+    let before = tty_settings(controller.as_raw_fd());
+    let fd = far.as_raw_fd();
+    let both = tty.stdout;
+    cmd.stdin(Stdio::null())
+        .stdout(if both { Stdio::null() } else { Stdio::piped() })
+        .stderr(Stdio::piped());
+    // SAFETY: setsid and dup2 only, between fork and exec.
+    unsafe {
+        cmd.pre_exec(move || {
+            if libc::setsid() < 0 || libc::dup2(fd, 0) < 0 || (both && libc::dup2(fd, 1) < 0) {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+    let mut child = cmd.spawn().unwrap_or_else(|e| panic!("run {cmd:?}: {e}"));
+    // Only the side holds the far end now: the screen's reader ends when
+    // it and its children are gone.
+    drop(far);
+    let started = Instant::now();
+    let group = i32::try_from(child.id()).expect("a pid");
+    let kill = || {
+        // SAFETY: a plain kill of the group the child leads.
+        unsafe {
+            libc::killpg(group, libc::SIGKILL);
+        }
+    };
+    let (err, err_t) = read_into(
+        child
+            .stderr
+            .take()
+            .map(|p| Box::new(p) as Box<dyn std::io::Read + Send>),
+    );
+    let (out, out_t) = read_into(
+        child
+            .stdout
+            .take()
+            .map(|p| Box::new(p) as Box<dyn std::io::Read + Send>),
+    );
+    let screen_from: Box<dyn std::io::Read + Send> = Box::new(
+        controller
+            .try_clone()
+            .expect("a second controller descriptor"),
+    );
+    let (screen, screen_t) = read_into(Some(screen_from));
+    let mut keys = controller
+        .try_clone()
+        .expect("a third controller descriptor");
+    let (mut err_at, mut screen_at) = (0usize, 0usize);
+    // Where `want` shows in `buf` after `at`: the end of it.
+    let find = |buf: &Shared, at: usize, want: &str| -> Option<usize> {
+        let seen = buf.lock().expect("a reader's buffer");
+        seen[at..]
+            .windows(want.len())
+            .position(|w| w == want.as_bytes())
+            .map(|i| at + i + want.len())
+    };
+    for step in tty.steps {
+        let (on_err, on_screen, want) = match step {
+            TtyStep::Err(w) => (true, false, *w),
+            TtyStep::Screen(w) => (false, true, *w),
+            TtyStep::Either(w) => (true, true, *w),
+            TtyStep::Type(bytes) => {
+                keys.write_all(bytes)
+                    .unwrap_or_else(|e| panic!("{who}: type at the terminal: {e}"));
+                continue;
+            }
+            TtyStep::Signal(sig) => {
+                // SAFETY: a plain kill of the group the child leads.
+                unsafe {
+                    libc::killpg(group, *sig);
+                }
+                continue;
+            }
+        };
+        let mut last_look = false;
+        loop {
+            if let Some(end) = on_err.then(|| find(&err, err_at, want)).flatten() {
+                err_at = end;
+                break;
+            }
+            if let Some(end) = on_screen.then(|| find(&screen, screen_at, want)).flatten() {
+                screen_at = end;
+                break;
+            }
+            let gone = child.try_wait().ok().flatten().is_some();
+            if gone || started.elapsed() >= deadline {
+                // One more look: the last bytes may have just come.
+                if !last_look {
+                    last_look = true;
+                    std::thread::sleep(Duration::from_millis(200));
+                    continue;
+                }
+                kill();
+                let _ = child.wait();
+                panic!(
+                    "{who}: never saw {want:?} ({})\nstderr: {}\nscreen: {}",
+                    if gone { "it ended" } else { "time is up" },
+                    String::from_utf8_lossy(&err.lock().expect("stderr").clone()),
+                    String::from_utf8_lossy(&screen.lock().expect("the screen").clone())
+                );
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+    let status = loop {
+        if let Some(status) = child
+            .try_wait()
+            .unwrap_or_else(|e| panic!("wait {cmd:?}: {e}"))
+        {
+            break status;
+        }
+        if started.elapsed() >= deadline {
+            kill();
+            let _ = child.wait();
+            panic!(
+                "{who} hung at the terminal: still running after {deadline:?}, so its process group was killed\nstderr: {}\nscreen: {}",
+                String::from_utf8_lossy(&err.lock().expect("stderr").clone()),
+                String::from_utf8_lossy(&screen.lock().expect("the screen").clone())
+            );
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    err_t.join().expect("its stderr");
+    out_t.join().expect("its stdout");
+    // The screen's reader ends once nothing holds the far end; a child
+    // left running in the background would hold it, so it gets 3 s.
+    let waited = Instant::now();
+    while !screen_t.is_finished() && waited.elapsed() < Duration::from_secs(3) {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let shown = screen.lock().expect("the screen").clone();
+    let after = tty_settings(controller.as_raw_fd());
+    let stdout = if both {
+        shown.clone()
+    } else {
+        out.lock().expect("stdout").clone()
+    };
+    let stderr = err.lock().expect("stderr").clone();
+    (
+        std::process::Output {
+            status,
+            stdout,
+            stderr,
+        },
+        TtyRun {
+            screen: shown,
+            restored: before == after,
+        },
+    )
 }
 
 /// A port nothing listens on, and no stub can be given

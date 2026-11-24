@@ -192,6 +192,11 @@ ON BEHALF OF A PERSON
   Sam sees it pending and approves or declines it (k2 doc approvals,
   approve, decline). You can't approve your own.
 
+TEXT AND YOUR LOCALE
+  k2 doc reads and writes text in your terminal's locale encoding (LANG,
+  LC_ALL). A UTF-8 locale (for example LANG=C.UTF-8) is the safe choice:
+  under another one, text that isn't ASCII may come out wrong.
+
 EXITS
   0 ok · 1 the tool's "no" (grep found nothing, diff differs, a patch or
   write conflicted, the doc moved: read again) or daemon unreachable ·

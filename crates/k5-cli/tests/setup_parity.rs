@@ -23,8 +23,10 @@
 //! - Every usage mistake, sending nothing.
 //! - `agent-reports` (send-feedback's settings): reads, writes, refusals,
 //!   an older server, no answer.
-//! - What the binary hands to the shell: `help` as a word, a host that is
-//!   not plain.
+//! - A daemon host that is not a plain name: `::1` (curl refuses the URL)
+//!   and `https://<name>`.
+//! - What the binary hands to the shell: `help` as a word, a host in
+//!   brackets.
 
 #![cfg(unix)]
 
@@ -971,9 +973,9 @@ fn setup_hands_these_to_the_shell() {
             0,
         )),
         shell(case(
-            "a host that is not plain",
+            "a host with brackets",
             &[],
-            &[("K2_HOST", "::1")],
+            &[("K2_HOST", "[::1]")],
             vec![],
             owner_and_port,
             1,
@@ -982,6 +984,77 @@ fn setup_hands_these_to_the_shell() {
     ];
     for c in v {
         rig.check(&c);
+    }
+}
+
+/// A daemon host that is not a plain name (the native bar's host-ipv6 and
+/// host-https rows): `K2_HOST=::1` is a URL curl refuses as written (exit
+/// 3, nothing sent), so `_setup_render` reads no status: the no-answer
+/// line, exit 1, for the read and a write alike. `K2_HOST=https://h.example`
+/// goes over TLS to a name that doesn't resolve (`.example` is
+/// reserved): the same line, nothing reaches the stub. The rows hold
+/// where `h.example` has no address; a resolver that makes one up would
+/// change both sides alike.
+#[test]
+fn setup_with_a_daemon_host_that_is_not_a_plain_name() {
+    let rig = Rig::new(VERB, "host");
+    let v = vec![
+        case(
+            "K2_HOST=::1: no answer",
+            &[],
+            &[("K2_HOST", "::1")],
+            vec![],
+            owner_and_port,
+            1,
+            0,
+        ),
+        case(
+            "K2_HOST=::1, --json: no answer",
+            &["--json"],
+            &[("K2_HOST", "::1")],
+            vec![],
+            owner_and_port,
+            1,
+            0,
+        ),
+        case(
+            "K2_HOST=::1, a write: no answer",
+            &["hide"],
+            &[("K2_HOST", "::1")],
+            vec![],
+            owner_and_port,
+            1,
+            0,
+        ),
+        case(
+            "K2_HOST=fe80::1: the plain-http warning, then no answer",
+            &[],
+            &[("K2_HOST", "fe80::1")],
+            vec![],
+            owner_and_port,
+            1,
+            0,
+        ),
+        case(
+            "K2_HOST=https://h.example: no answer",
+            &[],
+            &[("K2_HOST", "https://h.example")],
+            vec![],
+            owner_and_port,
+            1,
+            0,
+        ),
+    ];
+    for c in v {
+        rig.check(&c);
+        // Nothing is sent, so the requests can't tell a hand-off: the
+        // binary must not have written the shell CLI out.
+        rig.binary(&c, false);
+        assert!(
+            !k5_cli::fallthrough::cache_dir(&rig.k2home).exists(),
+            "{}: handed to the shell",
+            c.name
+        );
     }
 }
 

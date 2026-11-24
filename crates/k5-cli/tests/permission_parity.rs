@@ -191,6 +191,110 @@ fn the_family_exists_only_when_the_probe_says_so() {
     ));
 }
 
+/// The owner's probe with a daemon host that is not an IPv4 address (the
+/// native bar's host-name, host-ipv6 and host-https rows): `localhost`
+/// is sent as curl sends it (`Host: localhost:<port>`, to the stub on
+/// 127.0.0.1 whichever loopback address curl tries first); `::1` is a URL
+/// curl refuses as written (exit 3, nothing sent), so the probe is off:
+/// the unknown command and the daily tier, exit 1; `https://h.example`
+/// goes over TLS to a name that doesn't resolve (`.example` is reserved):
+/// off, nothing reaches the stub. The last holds where `h.example` has no
+/// address; a resolver that makes one up would change both sides alike.
+#[test]
+fn the_owner_s_probe_with_a_daemon_host_that_is_not_ipv4() {
+    let rig = Rig::new(VERB, "host");
+    check(
+        &rig,
+        vec![
+            case(
+                "K2_HOST=localhost: on, the usage",
+                &[],
+                &[("K2_HOST", "localhost")],
+                vec![on()],
+                owner_and_port,
+                0,
+                1,
+            ),
+            case(
+                "K2_HOST=localhost: off",
+                &[],
+                &[("K2_HOST", "localhost")],
+                vec![ok(OFF)],
+                owner_and_port,
+                1,
+                1,
+            ),
+            case(
+                "K2_HOST=localhost: beta's request",
+                &["beta", "status"],
+                &[("K2_HOST", "localhost")],
+                vec![ok(r#"{"settings":{"permissionCards":true}}"#)],
+                owner_and_port,
+                0,
+                1,
+            ),
+            case(
+                "K2_HOST=::1: curl refuses the URL, off",
+                &[],
+                &[("K2_HOST", "::1")],
+                vec![],
+                owner_and_port,
+                1,
+                0,
+            ),
+            case(
+                "K2_HOST=::1, a verb: off",
+                &["status"],
+                &[("K2_HOST", "::1")],
+                vec![],
+                owner_and_port,
+                1,
+                0,
+            ),
+            case(
+                "K2_HOST=fe80::1: the plain-http warning, then off",
+                &[],
+                &[("K2_HOST", "fe80::1")],
+                vec![],
+                owner_and_port,
+                1,
+                0,
+            ),
+            case(
+                "K2_HOST=https://h.example: off",
+                &[],
+                &[("K2_HOST", "https://h.example")],
+                vec![],
+                owner_and_port,
+                1,
+                0,
+            ),
+        ],
+    );
+    // Most rows send nothing, so the requests can't tell a hand-off: the
+    // binary must not have written the shell CLI out.
+    for (name, host) in [
+        ("::1", "::1"),
+        ("fe80::1", "fe80::1"),
+        ("https", "https://h.example"),
+    ] {
+        let c = case(
+            name,
+            &[],
+            &[("K2_HOST", host)],
+            vec![],
+            owner_and_port,
+            1,
+            0,
+        );
+        rig.binary(&c, false);
+        assert!(
+            !k5_cli::fallthrough::cache_dir(&rig.k2home).exists(),
+            "{name}: handed to the shell"
+        );
+    }
+}
+
 #[test]
 fn request_answers_as_the_shell_does() {
     let rig = Rig::new(VERB, "request");

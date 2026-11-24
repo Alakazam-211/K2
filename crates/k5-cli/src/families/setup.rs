@@ -53,8 +53,10 @@
 //! skipped a step named `--help`), or where the loop reads `help` as
 //! help (the front sends a help line on, [`crate::front`]); a word that
 //! is not UTF-8; a host
-//! setting that is not a plain host name or IPv4 address (bash hands curl
-//! the URL as written); a `python3` the binary can't tell
+//! setting that is not a plain host name or IPv4 address, an
+//! `https://<name>` the binary routes as curl does, or one curl refuses
+//! as written (`::1`: the no-answer line, nothing sent) ([`host_native`];
+//! bash hands curl the URL as written); a `python3` the binary can't tell
 //! ([`crate::families`], Without Python); and each form whose switch is
 //! off ([`READ_NATIVE`], [`WRITE_NATIVE`]).
 //!
@@ -424,6 +426,21 @@ pub fn plain_host(host: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-')
 }
 
+/// The binary sends to the daemon host as the shell's curl would: a plain
+/// host name or IPv4 address; `https://<name>` the binary routes as curl
+/// does ([`crate::transport::remote::routed`]); or a host curl refuses as
+/// written ([`crate::families::curl_rejects_host`], such as `::1`), where
+/// nothing is sent and `_setup_render` reads no status.
+fn host_native(settings: &Settings) -> bool {
+    let host = settings.host.as_str();
+    if plain_host(host) || super::curl_rejects_host(host) {
+        return true;
+    }
+    let port = settings.port_text.as_deref().unwrap_or("");
+    let base = crate::transport::remote::daemon_base(host, port);
+    base.starts_with("https://") && crate::transport::remote::routed(&base).is_some()
+}
+
 /// `k5 setup ...`: `args` is the whole command line after `argv[0]`.
 /// `None`: the shell CLI answers it (see the module's notes).
 pub fn run(args: &[OsString]) -> Option<Exit> {
@@ -461,7 +478,13 @@ pub fn run(args: &[OsString]) -> Option<Exit> {
             return Some(Exit::Error);
         }
     };
-    if prelude::gate(&settings).is_none() && !plain_host(&settings.host) {
+    // `agent-reports` is send-feedback's code: its own host rule stays.
+    let host_ok = if matches!(read, Err(Stop::Reports(_))) {
+        plain_host(&settings.host)
+    } else {
+        host_native(&settings)
+    };
+    if prelude::gate(&settings).is_none() && !host_ok {
         return None;
     }
     Some(run_with(
@@ -539,6 +562,11 @@ fn run_with(
         out::stderr_line(UNREACHABLE);
         return Exit::Error;
     };
+    // A host curl refuses as written (`K2_HOST=::1`): likewise.
+    if super::curl_rejects_host(&settings.host) {
+        out::stderr_line(UNREACHABLE);
+        return Exit::Error;
+    }
     settings.port = Some(port);
     let mut client = match settings.client(passport::current(args).would_refuse()) {
         Ok(c) => c,

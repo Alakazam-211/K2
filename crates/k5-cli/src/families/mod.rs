@@ -181,6 +181,23 @@ pub fn curl_port(text: &str) -> Option<u16> {
         .flatten()
 }
 
+/// curl refuses the shell's `BASE_URL` (`_k2_daemon_base`:
+/// `http://<host>:<port>`, or `https://<name>:<port>`) for this daemon
+/// host as written, before it sends anything (exit 3): a host with a `:`
+/// and no brackets, such as `K2_HOST=::1`. curl's URL parser reads the
+/// port from the host's first `:`, and what follows it is no number.
+/// Only hosts made of letters, digits, `.`, `-` and `:` are judged here:
+/// anything else (a user part, a path, brackets) is not claimed.
+pub fn curl_rejects_host(host: &str) -> bool {
+    let h = host
+        .strip_prefix("https://")
+        .or_else(|| host.strip_prefix("HTTPS://"))
+        .map_or(host, |rest| rest.strip_suffix('/').unwrap_or(rest));
+    h.contains(':')
+        && h.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b':'))
+}
+
 /// What `printf '%s' "$out"` prints of a body the shell read into `out`
 /// with `$(…)` and a sentinel: every byte but the NULs.
 pub fn without_nuls(body: &[u8]) -> Vec<u8> {

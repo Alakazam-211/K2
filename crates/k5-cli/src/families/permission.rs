@@ -39,7 +39,10 @@
 //! What goes to the shell: a word that is not UTF-8, a port that is set
 //! but is no port curl takes, a `python3` the binary can't tell, and a
 //! probe the binary can't be sure to send as the shell does (the rules of
-//! [`crate::cards::ask`]).
+//! [`crate::cards::ask`]; for the owner's probe, a host other than a plain
+//! name, an IPv4 address, `https://<name>` routed as curl routes it, or
+//! one curl refuses as written, such as `::1`, which is off with nothing
+//! sent: [`OwnerProbe`]).
 
 use super::feedback::py_int;
 use super::{curl_port, get, py_space, Raise, Shown};
@@ -57,7 +60,6 @@ use crate::transport::encode::quote;
 use crate::transport::{Auth, Client, Error, Response};
 use k2_client::{cli_name, product_name};
 use std::ffi::OsString;
-use std::net::Ipv4Addr;
 
 /// The router arm's words: this family's row of [`crate::route::TABLE`].
 pub const WORDS: &[&str] = &["permission"];
@@ -568,13 +570,44 @@ enum Probe {
 /// /cli/permission/enabled` over TCP, the owner token as Bearer, connect
 /// 1 s, at most 1 s.
 pub struct OwnerProbe {
-    client: Box<Client>,
+    /// `None`: curl refuses the URL (exit 3), nothing is sent, and the
+    /// probe is off.
+    client: Option<Box<Client>>,
     reader: Reader,
+}
+
+/// How the shell's `_k2_daemon_base` URL reaches the daemon at `host`,
+/// for the owner's probe.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ProbeHost {
+    /// Sent as the shell's curl sends it: a plain host name or IPv4
+    /// address over plain http (never proxied: `_k2_direct_url`;
+    /// `localhost` is curl's own loopback, never looked up), as `setup`
+    /// sends one ([`crate::families::setup::plain_host`]), or
+    /// `https://<name>` that the binary routes as curl does.
+    Sent,
+    /// curl refuses the URL as written ([`crate::families::curl_rejects_host`]):
+    /// nothing sent, off.
+    Refused,
+}
+
+/// [`ProbeHost`] for `host` and the port's text; `None`: the shell's.
+fn probe_host(host: &str, port_text: &str) -> Option<ProbeHost> {
+    if crate::families::curl_rejects_host(host) {
+        return Some(ProbeHost::Refused);
+    }
+    if crate::families::setup::plain_host(host) {
+        return Some(ProbeHost::Sent);
+    }
+    let base = crate::transport::remote::daemon_base(host, port_text);
+    (base.starts_with("https://") && crate::transport::remote::routed(&base).is_some())
+        .then_some(ProbeHost::Sent)
 }
 
 impl OwnerProbe {
     /// The probe for `settings`, or `None` where the binary can't be sure
-    /// to send it as the shell does (the rules of [`cards::ask`]).
+    /// to send it as the shell does (the rules of [`cards::ask`], and the
+    /// host's [`probe_host`]).
     fn new(settings: &Settings, env: &Env, would_refuse: bool) -> Option<OwnerProbe> {
         let Auth::Owner(token) = &settings.auth else {
             return None;
@@ -582,17 +615,22 @@ impl OwnerProbe {
         if !cards::plain(token) {
             return None;
         }
-        let port = cards::plain_port(settings.port_text.as_deref()?)?;
-        settings.host.parse::<Ipv4Addr>().ok()?;
+        let text = settings.port_text.as_deref()?;
+        let port = cards::plain_port(text)?;
+        let host = probe_host(&settings.host, text)?;
         let reader = reader(env)?;
         Some(OwnerProbe {
-            client: Box::new(settings.client_on(port, would_refuse)),
+            client: (host == ProbeHost::Sent)
+                .then(|| Box::new(settings.client_on(port, would_refuse))),
             reader,
         })
     }
 
-    fn on(mut self) -> bool {
-        match self.client.permission_enabled() {
+    fn on(self) -> bool {
+        let Some(mut client) = self.client else {
+            return false;
+        };
+        match client.permission_enabled() {
             Ok(r) => {
                 r.status == 200
                     && match self.reader {

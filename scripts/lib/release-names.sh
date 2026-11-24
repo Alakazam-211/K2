@@ -18,6 +18,13 @@
 #         K2RN_SETUP_EXE      K2_<v>_x64-setup.exe     (the Windows setup)
 #         K2RN_NOTARY_ZIP     K2_<v>.zip               (Step 4's submission)
 #         K2RN_APP_MANIFEST   latest.json  (the update feed's file name)
+#         K2RN_UPDATES        1; 0 for a brand whose update_feed is "" (a
+#                             preview: brand/k5-preview), which has no
+#                             update bundle (K2RN_APP_TARBALL "") and no
+#                             manifest (K2RN_APP_MANIFEST ""): its build skips
+#                             the update steps (k2rn_load says so on stderr)
+#         The helper ids are checked against brand-values' own
+#         BRAND_HELPER_ID_* when it prints them (lane L1's brand-values).
 #         K2RN_DAEMON_APP     K2 Daemon.app, K2RN_SCREEN_APP  K2 Screen.app
 #         K2RN_ID_DAEMON, _SCREEN, _PTYD, _EXPORT, _DECKRENDER, _SCENERENDER
 #                             <bundle id>.daemon, .screen, ...
@@ -30,6 +37,9 @@
 #
 #   k2rn_release_check
 #       What a release under this brand must hold before it builds:
+#       release.sh publishes updates, so a brand with no update feed is
+#       refused (a preview is built by lane L1's own script, which calls
+#       k2rn_load and skips the update steps when K2RN_UPDATES is 0);
 #       a brand other than k2 must not carry K2's bundle id (K5 is a new
 #       app, Rosson 2026-11-17), and, until the K5 debut lanes land, a real
 #       (not dry) release under it needs K2_RELEASE_ALLOW_BRAND=<brand id>
@@ -49,13 +59,14 @@
 K2RN_DEFAULT_BRAND_DIR="brand/k2"
 
 k2rn_load() {
-    local proj="$1" version="$2" out line name val dir
+    local proj="$1" version="$2" out line name val dir have_feed
     [ -n "$proj" ] && [ -n "$version" ] || { echo "FATAL: k2rn_load <project dir> <version>" >&2; return 1; }
     command -v bun >/dev/null 2>&1 || { echo "FATAL: bun not found: release-names reads the brand with scripts/brand-values.mjs" >&2; return 1; }
     dir="${K2_BRAND_DIR:-$K2RN_DEFAULT_BRAND_DIR}"
     out="$(cd "$proj" && K2_BRAND_DIR="$dir" bun scripts/brand-values.mjs shell)" \
         || { echo "FATAL: the brand in $dir can't be read (above); K2_BRAND_DIR names the brand folder" >&2; return 1; }
-    BRAND_ID="" BRAND_PRODUCT="" BRAND_BUNDLE_ID="" BRAND_UPDATE_FEED=""
+    BRAND_ID="" BRAND_PRODUCT="" BRAND_BUNDLE_ID="" BRAND_UPDATE_FEED="" have_feed=0
+    local part helper_ids=""
     while IFS= read -r line; do
         [ -n "$line" ] || continue
         # Only NAME='value' with no quote inside: nothing else is evaluated.
@@ -66,14 +77,20 @@ k2rn_load() {
         name="${line%%=*}"
         val="${line#*=\'}"
         val="${val%\'}"
+        # Capitals and _ only (brand-values names none otherwise; a test
+        # in tests/packaging/release-names.sh keeps it so).
         case "$name" in *[!A-Z_]*) echo "FATAL: brand value name $name" >&2; return 1 ;; esac
         case "$val" in *\'*) echo "FATAL: brand value $name holds a quote" >&2; return 1 ;; esac
         case "$name" in
-            BRAND_ID|BRAND_PRODUCT|BRAND_BUNDLE_ID|BRAND_UPDATE_FEED) printf -v "$name" '%s' "$val" ;;
+            BRAND_ID|BRAND_PRODUCT|BRAND_BUNDLE_ID) printf -v "$name" '%s' "$val" ;;
+            BRAND_UPDATE_FEED) BRAND_UPDATE_FEED="$val"; have_feed=1 ;;
+            # The helper ids brand-values makes (k2-brand's rule, lane L1):
+            # checked below against the ones made here.
+            BRAND_HELPER_ID_*) helper_ids="${helper_ids}${name#BRAND_HELPER_ID_}=${val} " ;;
         esac
     done <<< "$out"
-    [ -n "$BRAND_ID" ] && [ -n "$BRAND_PRODUCT" ] && [ -n "$BRAND_BUNDLE_ID" ] && [ -n "$BRAND_UPDATE_FEED" ] \
-        || { echo "FATAL: the brand in $dir has no id, product, bundle id or update feed" >&2; return 1; }
+    [ -n "$BRAND_ID" ] && [ -n "$BRAND_PRODUCT" ] && [ -n "$BRAND_BUNDLE_ID" ] && [ "$have_feed" = 1 ] \
+        || { echo "FATAL: the brand in $dir has no id, product, bundle id or update_feed" >&2; return 1; }
 
     local stem="${BRAND_PRODUCT// /.}"
     case "$stem" in
@@ -85,15 +102,23 @@ k2rn_load() {
         echo "FATAL: the bundle id '$BRAND_BUNDLE_ID' ($dir) is not a reverse-DNS id in lower case" >&2
         return 1
     fi
-    local manifest="${BRAND_UPDATE_FEED%%[?#]*}"
-    manifest="${manifest##*/}"
-    case "$manifest" in
-        *.json) ;;
-        *) echo "FATAL: the update feed $BRAND_UPDATE_FEED ($dir) does not end in a .json file name" >&2; return 1 ;;
-    esac
-    case "$manifest" in
-        [!A-Za-z0-9]*|*[!A-Za-z0-9._-]*) echo "FATAL: the update feed's file name '$manifest' ($dir) can't be a release asset" >&2; return 1 ;;
-    esac
+    # update_feed "" (a preview build, brand/k5-preview): the build never
+    # updates itself, so there is no update bundle and no app manifest.
+    local manifest="" updates=0
+    if [ -n "$BRAND_UPDATE_FEED" ]; then
+        updates=1
+        manifest="${BRAND_UPDATE_FEED%%[?#]*}"
+        manifest="${manifest##*/}"
+        case "$manifest" in
+            *.json) ;;
+            *) echo "FATAL: the update feed $BRAND_UPDATE_FEED ($dir) does not end in a .json file name" >&2; return 1 ;;
+        esac
+        case "$manifest" in
+            [!A-Za-z0-9]*|*[!A-Za-z0-9._-]*) echo "FATAL: the update feed's file name '$manifest' ($dir) can't be a release asset" >&2; return 1 ;;
+        esac
+    else
+        echo "  brand $BRAND_ID ($dir) has no update feed (update_feed \"\"): no update bundle, no app manifest, and the update signing steps are skipped." >&2
+    fi
 
     K2RN_BRAND_ID="$BRAND_ID"
     K2RN_BRAND_DIR="$dir"
@@ -101,7 +126,9 @@ k2rn_load() {
     K2RN_STEM="$stem"
     K2RN_BUNDLE_ID="$BRAND_BUNDLE_ID"
     K2RN_APP="${BRAND_PRODUCT}.app"
-    K2RN_APP_TARBALL="${stem}.app.tar.gz"
+    K2RN_UPDATES="$updates"
+    K2RN_APP_TARBALL=""
+    [ "$updates" = 0 ] || K2RN_APP_TARBALL="${stem}.app.tar.gz"
     K2RN_DMG="${stem}_${version}_aarch64.dmg"
     K2RN_SETUP_EXE="${stem}_${version}_x64-setup.exe"
     K2RN_NOTARY_ZIP="${stem}_${version}.zip"
@@ -119,6 +146,18 @@ k2rn_load() {
     else
         K2RN_ID_CLI="${BRAND_BUNDLE_ID}.cli"
     fi
+    # brand-values' own helper ids (when it prints them) must be these: two
+    # rules for one id would sign a helper as one and check it as the other.
+    local want
+    for part in $helper_ids; do
+        name="K2RN_ID_${part%%=*}"
+        case "${part%%=*}" in
+            DAEMON|SCREEN|PTYD|EXPORT|DECKRENDER|SCENERENDER|CLI) want="${!name}" ;;
+            *) continue ;;
+        esac
+        [ "$want" = "${part#*=}" ] \
+            || { echo "FATAL: brand-values makes BRAND_HELPER_ID_${part%%=*}=${part#*=}, release-names ${want} ($dir)" >&2; return 1; }
+    done
     unset BRAND_ID BRAND_PRODUCT BRAND_BUNDLE_ID BRAND_UPDATE_FEED
     return 0
 }
@@ -127,7 +166,7 @@ k2rn_load() {
 k2rn_print() {
     local v
     for v in K2RN_BRAND_ID K2RN_BRAND_DIR K2RN_PRODUCT K2RN_STEM K2RN_BUNDLE_ID K2RN_APP K2RN_APP_TARBALL K2RN_DMG \
-        K2RN_SETUP_EXE K2RN_NOTARY_ZIP K2RN_APP_MANIFEST K2RN_DAEMON_APP K2RN_SCREEN_APP K2RN_ID_DAEMON K2RN_ID_SCREEN \
+        K2RN_SETUP_EXE K2RN_NOTARY_ZIP K2RN_APP_MANIFEST K2RN_UPDATES K2RN_DAEMON_APP K2RN_SCREEN_APP K2RN_ID_DAEMON K2RN_ID_SCREEN \
         K2RN_ID_PTYD K2RN_ID_EXPORT K2RN_ID_DECKRENDER K2RN_ID_SCENERENDER K2RN_ID_CLI; do
         printf '%s=%s\n' "$v" "${!v}"
     done
@@ -135,6 +174,10 @@ k2rn_print() {
 
 k2rn_release_check() {
     [ "$K2RN_BRAND_ID" = k2 ] && return 0
+    if [ "$K2RN_UPDATES" != 1 ]; then
+        echo "FATAL: brand $K2RN_BRAND_ID ($K2RN_BRAND_DIR) has no update feed: release.sh publishes app updates and never a build that can't update; a preview is built by its own script (lane L1)" >&2
+        return 1
+    fi
     if [ "$K2RN_BUNDLE_ID" = dev.k2.app ]; then
         echo "FATAL: brand $K2RN_BRAND_ID ($K2RN_BRAND_DIR) has K2's bundle id dev.k2.app: K5 ships as a new app, so its brand needs its own id first (readiness B3)" >&2
         return 1

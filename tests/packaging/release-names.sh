@@ -9,6 +9,12 @@
 #    dev.k2.app and its helpers, dev.k2.app.k5-cli;
 #  - a K5 brand with its own id gives K5's (dev.k5.app.cli for the CLI);
 #  - brand xy's product with a space gives GitHub's file name (a dot);
+#  - for every folder under brand/, brand-values' shell prints only
+#    BRAND_<capitals and _> names (k2rn_load refuses others), and k2rn_load
+#    takes it, K2RN_UPDATES 0 exactly when its update_feed is "";
+#  - a preview brand (update_feed "", as brand/k5-preview) loads with no
+#    update bundle and no manifest, says so on stderr, and release.sh's
+#    check refuses it; a helper id brand-values makes differently is refused;
 #  - a product, bundle id or feed that can't name a release file, and a
 #    brand folder that isn't there, are refused, naming the field;
 #  - k2rn_release_check: k2 always passes; another brand with K2's id never
@@ -64,6 +70,7 @@ K2RN_DMG=K2_1.2.3_aarch64.dmg
 K2RN_SETUP_EXE=K2_1.2.3_x64-setup.exe
 K2RN_NOTARY_ZIP=K2_1.2.3.zip
 K2RN_APP_MANIFEST=latest.json
+K2RN_UPDATES=1
 K2RN_DAEMON_APP=K2 Daemon.app
 K2RN_SCREEN_APP=K2 Screen.app
 K2RN_ID_DAEMON=dev.k2.app.daemon
@@ -97,6 +104,83 @@ for n in 'K2RN_APP=Globex Desk.app' 'K2RN_STEM=Globex.Desk' 'K2RN_APP_TARBALL=Gl
     'K2RN_DMG=Globex.Desk_1.2.3_aarch64.dmg' 'K2RN_ID_CLI=example.globex.desk.cli'; do
     if grep -qx "$n" "$work/xy.names"; then pass "brand xy: $n"; else fail "brand xy: $n" "$(cat "$work/xy.names")"; fi
 done
+
+echo "Every brand folder: brand-values' shell names, and k2rn_load:"
+# k2rn_load refuses a value name with anything but capitals and _ in it, so
+# brand-values must never print one (lane L1 named BRAND_HELPER_ID_CLI so).
+# Every folder under brand/, whatever lanes add (brand/k5-preview).
+for bdir in "$ROOT"/brand/*/ "$work/k5/"; do
+    bdir="${bdir%/}"
+    b="$(basename "$bdir")"
+    if (cd "$ROOT" && K2_BRAND_DIR="$bdir" bun scripts/brand-values.mjs shell) > "$work/shell.$b" 2> "$work/shell.$b.err"; then
+        bad="$(grep -v '^$' "$work/shell.$b" | grep -vE "^BRAND_[A-Z_]+='[^']*'\$" || true)"
+        if [ -z "$bad" ] && grep -q '^BRAND_ID=' "$work/shell.$b"; then pass "$b: every name brand-values prints is BRAND_ plus capitals and _"; else fail "$b: brand-values names" "$bad"; fi
+    else
+        fail "$b: brand-values shell" "$(cat "$work/shell.$b.err")"
+        continue
+    fi
+    # The loader takes every brand, and K2RN_UPDATES is 0 exactly when its
+    # update_feed is "".
+    want_updates=1
+    grep -qE '^update_feed = ""' "$bdir/brand.toml" && want_updates=0
+    if names "$work/load.$b" K2_BRAND_DIR="$bdir" && grep -qx "K2RN_UPDATES=$want_updates" "$work/load.$b"; then
+        pass "$b: k2rn_load takes it (K2RN_UPDATES=$want_updates)"
+    else
+        fail "$b: k2rn_load" "$(cat "$work/load.$b" "$work/load.$b.err")"
+    fi
+done
+
+echo "A preview brand (update_feed \"\", as brand/k5-preview):"
+# brand-values as lane L1's prints brand/k5-preview (its own [package]
+# keys and helper ids); this branch's brand-values refuses an empty feed,
+# so the loader is fed that output here. After the merge with
+# k5-l1-app-identity the loop above loads the real brand/k5-preview too.
+fake_reader() { # <dir> <helper cli id>
+    mkdir -p "$1/scripts"
+    cat > "$1/scripts/brand-values.mjs" <<EOF
+for (const l of [
+  "BRAND_ID='k5-preview'", "BRAND_PRODUCT='K5 Preview'", "BRAND_CLI='k5p'", "BRAND_CLI_ALIASES=''",
+  "BRAND_BUNDLE_ID='dev.k5.preview'", "BRAND_UPDATE_FEED=''", "BRAND_DESKTOP_ID='k5-preview'", "BRAND_GUI_BINARY='k5-preview'",
+  "BRAND_UPDATE_PUBKEYS='RWRpK+630xTKdopKvlpWVqvnEwqyK1CZ+F5deeRjpGA2ywyWS8NnOrpv'", "BRAND_ID_PREFIX='dev.k5.preview'",
+  "BRAND_HELPER_ID_DAEMON='dev.k5.preview.daemon'", "BRAND_HELPER_ID_SCREEN='dev.k5.preview.screen'",
+  "BRAND_HELPER_ID_PTYD='dev.k5.preview.ptyd'", "BRAND_HELPER_ID_EXPORT='dev.k5.preview.export'",
+  "BRAND_HELPER_ID_DECKRENDER='dev.k5.preview.deckrender'", "BRAND_HELPER_ID_SCENERENDER='dev.k5.preview.scenerender'",
+  "BRAND_HELPER_ID_CLI='$2'", "BRAND_LAUNCHD_CLAUDE_AUTH='dev.k5.preview.claude-auth'", "BRAND_URL_SCHEME='k5preview'",
+  "BRAND_HOME='.k5-preview'",
+]) console.log(l)
+EOF
+}
+fake_reader "$work/preview" dev.k5.preview.cli
+preview() { # <out> <project dir> [env...]
+    local out="$1" proj="$2"
+    shift 2
+    env "$@" bash -c 'source "$1/scripts/lib/release-names.sh" && k2rn_load "$2" 1.2.3 && k2rn_print' sh "$ROOT" "$proj" > "$out" 2> "$out.err"
+}
+if preview "$work/pv" "$work/preview"; then pass "the preview brand loads"; else fail "the preview brand loads" "$(cat "$work/pv.err")"; fi
+for n in 'K2RN_BRAND_ID=k5-preview' 'K2RN_UPDATES=0' 'K2RN_APP_TARBALL=' 'K2RN_APP_MANIFEST=' 'K2RN_APP=K5 Preview.app' \
+    'K2RN_STEM=K5.Preview' 'K2RN_DMG=K5.Preview_1.2.3_aarch64.dmg' 'K2RN_BUNDLE_ID=dev.k5.preview' \
+    'K2RN_DAEMON_APP=K5 Preview Daemon.app' 'K2RN_ID_DAEMON=dev.k5.preview.daemon' 'K2RN_ID_CLI=dev.k5.preview.cli'; do
+    if grep -qxF -- "$n" "$work/pv"; then pass "preview: $n"; else fail "preview: $n" "$(cat "$work/pv")"; fi
+done
+if grep -qF "brand k5-preview" "$work/pv.err" && grep -qF "has no update feed" "$work/pv.err" && grep -qF "update signing steps are skipped" "$work/pv.err"; then
+    pass "preview: it says, on stderr, that there are no update files and the update steps are skipped"
+else
+    fail "preview: the no-feed line" "$(cat "$work/pv.err")"
+fi
+if grep -q 'has no update feed' "$work/load.k2.err" 2>/dev/null; then fail "brand k2 prints no no-feed line" "$(cat "$work/load.k2.err")"; else pass "brand k2 prints no no-feed line"; fi
+if env bash -c 'source "$1/scripts/lib/release-names.sh" && k2rn_load "$2" 1.2.3 && k2rn_release_check' sh "$ROOT" "$work/preview" > "$work/pv.rc" 2>&1; then
+    fail "release.sh refuses a brand that can't update" "$(cat "$work/pv.rc")"
+elif grep -qF "has no update feed: release.sh publishes app updates" "$work/pv.rc"; then
+    pass "release.sh refuses a brand that can't update (a preview is built by its own script)"
+else
+    fail "release.sh refuses a brand that can't update" "$(cat "$work/pv.rc")"
+fi
+fake_reader "$work/preview-bad" dev.k5.preview.k5-cli
+if ! preview "$work/pvb" "$work/preview-bad" && grep -qF "brand-values makes BRAND_HELPER_ID_CLI=dev.k5.preview.k5-cli, release-names dev.k5.preview.cli" "$work/pvb.err"; then
+    pass "a helper id brand-values makes differently from release-names is refused"
+else
+    fail "helper id disagreement" "$(cat "$work/pvb" "$work/pvb.err")"
+fi
 
 echo "What is refused:"
 bad() { # <name> <sed expr>: brand/k5 with dev.k5.app, changed by the expr

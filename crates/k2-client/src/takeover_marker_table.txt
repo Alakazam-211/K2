@@ -1,0 +1,59 @@
+# The K5 takeover marker table (K5 plan Amendment 3 M9), read by BOTH
+# readers: the Rust one (k2_client::takeover_marker, its tests) and the
+# shell CLI's twin (_k5_home_owner, tests/cli/k5_home_marker.sh). Both
+# must give every row's answer.
+#
+#   <name> | <layout> | <takeover.json> | <answer>
+#
+# layout: the user home (the marker, when there is one, is written in the
+#   home's real folder: .k5 for a K5 layout, the link's target, or .k2):
+#   k2dir       ~/.k2 a real folder, no ~/.k5
+#   k2->k5      ~/.k5 a folder, ~/.k2 a link to it (K5's finished move)
+#   k2->data    ~/.k2 a link to a folder named data (a home kept elsewhere)
+#   k5only      ~/.k5 a folder, no ~/.k2 (a move without its link)
+#   both        ~/.k2 and ~/.k5 both real folders (marker in ~/.k5)
+#   none        neither
+#   dangling    ~/.k2 a link to nothing
+# takeover.json: @none (no file), @empty, @big (5000 bytes of valid
+#   JSON), @bom, @notjson, or the JSON itself, where $SELF is the reading
+#   program (the daemon program) and $OTHER and $GONE are other programs
+#   ($GONE does not exist: K5.app moved by hand after the takeover).
+# answer: start, stop another (another program owns the home), stop newer
+#   (this program owns it, but a newer version wrote the marker).
+# The reader's own version is 0.46.19.
+
+example, another program | k2->k5 | {"marker":"k5-home-takeover","v":1,"owner":{"binary":"$OTHER","kind":"macos-app","id":"dev.k5.app"},"movedFrom":"/Users/x/.k2","movedAt":1795000000,"byVersion":"0.47.0"} | stop another
+example, this program, newer | k2->k5 | {"marker":"k5-home-takeover","v":1,"owner":{"binary":"$SELF","kind":"systemd-user","id":"k2-daemon.service"},"movedFrom":"/home/x/.k2","movedAt":1795000000,"byVersion":"0.47.0"} | stop newer
+this program, same version | k2->k5 | {"marker":"k5-home-takeover","v":1,"owner":{"binary":"$SELF"},"byVersion":"0.46.19"} | start
+this program, older version | k2->k5 | {"marker":"k5-home-takeover","v":1,"owner":{"binary":"$SELF"},"byVersion":"0.46.18"} | start
+this program, no byVersion | k2->k5 | {"marker":"k5-home-takeover","v":1,"owner":{"binary":"$SELF"}} | start
+this program, byVersion unreadable | k2->k5 | {"marker":"k5-home-takeover","v":1,"owner":{"binary":"$SELF"},"byVersion":"later"} | start
+this program, 0.47 pre-release | k2->k5 | {"marker":"k5-home-takeover","v":1,"owner":{"binary":"$SELF"},"byVersion":"0.47.0-rc.1"} | stop newer
+this program, 1.0 | k2->k5 | {"marker":"k5-home-takeover","v":1,"owner":{"binary":"$SELF"},"byVersion":"1"} | stop newer
+v 2 with unknown keys, another program | k2->k5 | {"marker":"k5-home-takeover","v":2,"owner":{"binary":"$OTHER","kind":"windows","id":"K5","extra":[1,2]},"later":{"a":true}} | stop another
+v 2 with unknown keys, this program | k2->k5 | {"marker":"k5-home-takeover","v":2,"owner":{"binary":"$SELF"},"later":"x","byVersion":"0.46.19"} | start
+no marker key | k2->k5 | {"v":1,"owner":{"binary":"$OTHER"}} | start
+wrong marker value | k2->k5 | {"marker":"k5-home","v":1,"owner":{"binary":"$OTHER"}} | start
+v as a string | k2->k5 | {"marker":"k5-home-takeover","v":"1","owner":{"binary":"$OTHER"}} | start
+v of 0 | k2->k5 | {"marker":"k5-home-takeover","v":0,"owner":{"binary":"$OTHER"}} | start
+v as true | k2->k5 | {"marker":"k5-home-takeover","v":true,"owner":{"binary":"$OTHER"}} | start
+v as 1.5 | k2->k5 | {"marker":"k5-home-takeover","v":1.5,"owner":{"binary":"$OTHER"}} | start
+owner.binary empty | k2->k5 | {"marker":"k5-home-takeover","v":1,"owner":{"binary":""}} | start
+owner.binary missing | k2->k5 | {"marker":"k5-home-takeover","v":1,"owner":{"kind":"manual"}} | start
+owner not an object | k2->k5 | {"marker":"k5-home-takeover","v":1,"owner":"$OTHER"} | start
+a JSON array | k2->k5 | [{"marker":"k5-home-takeover","v":1,"owner":{"binary":"$OTHER"}}] | start
+not JSON | k2->k5 | @notjson | start
+an empty file | k2->k5 | @empty | start
+a 5000-byte file | k2->k5 | @big | start
+a byte-order mark | k2->k5 | @bom | start
+a link to .k5 with no file | k2->k5 | @none | start
+a link to a folder not named .k5, no file | k2->data | @none | start
+a link to a folder not named .k5, marked (the marker is in the real folder) | k2->data | {"marker":"k5-home-takeover","v":1,"owner":{"binary":"$OTHER"}} | stop another
+no ~/.k2 with a marked ~/.k5 | k5only | {"marker":"k5-home-takeover","v":1,"owner":{"binary":"$OTHER"},"byVersion":"0.47.0"} | stop another
+no ~/.k2 with an unmarked ~/.k5 | k5only | @none | start
+both homes real folders | both | {"marker":"k5-home-takeover","v":1,"owner":{"binary":"$OTHER"}} | start
+K5 moved by hand after the takeover | k2->k5 | {"marker":"k5-home-takeover","v":1,"owner":{"binary":"$GONE","kind":"macos-app","id":"dev.k5.app"},"byVersion":"0.47.0"} | stop another
+a real ~/.k2 and nothing else (today's computer) | k2dir | @none | start
+a real ~/.k2 holding a marker naming another program | k2dir | {"marker":"k5-home-takeover","v":1,"owner":{"binary":"$OTHER"}} | stop another
+neither home | none | @none | start
+a dangling ~/.k2 link | dangling | @none | start

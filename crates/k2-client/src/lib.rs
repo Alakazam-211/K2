@@ -92,5 +92,7 @@ pub mod win_autostart;
 /// search the k5 command line shares with it. Builds everywhere so its
 /// search is tested everywhere.
 pub mod win_cli;
-/// A workspace's private folder: `.k2`, or an older workspace's `.k2so`.
+/// A workspace's private folder: `.k5`, `.k2`, or an older workspace's `.k2so`.
 pub mod workspace_dir;
+/// "This computer runs K5 now": the bridge's reader of K5's takeover marker.
+pub mod takeover_marker;

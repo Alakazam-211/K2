@@ -272,6 +272,7 @@ pub mod stream;
 // 0.46.4 box usage trends (disk guard Slice B, migration 0217).
 pub mod resource_samples;
 pub use k2_client::migration_home;
+pub use k2_client::takeover_marker;
 pub use k2_client::paths;
 pub use k2_client::hosts;
 pub mod control_hosts;

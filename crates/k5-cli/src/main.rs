@@ -19,8 +19,8 @@ use k5_cli::front::{self, Route};
 use k5_cli::offline::{self, Env, Prelude};
 use k5_cli::pages::{self, Page};
 use k5_cli::{
-    check, cli_status, codex_gate, daemon, embedded, fallthrough, notice, out, passport, port,
-    spec, trace,
+    check, cli_status, codex_gate, daemon, embedded, fallthrough, front_gate, notice, out, passport,
+    port, spec, trace,
 };
 use std::ffi::OsString;
 
@@ -93,21 +93,28 @@ fn after_help_gate(args: &[OsString]) -> Exit {
 /// A page: printed here when the shell's environment lets the binary
 /// answer it ([`pages`]), else handed to the shell.
 fn page(args: &[OsString], answer: impl FnOnce(&Prelude, &Env) -> Option<Page>) -> Exit {
-    page_or(answer, || shell(args))
+    page_or(args, answer, || shell(args))
 }
 
 /// [`page`], with `otherwise` in place of the shell when the binary
-/// can't print it.
+/// can't print it. A page the binary can't print for want of a port or a
+/// token is first put to the shell's gates ([`front_gate::page_gate`]):
+/// one that stops it prints its lines here, as the shell would before
+/// the page.
 fn page_or(
+    args: &[OsString],
     answer: impl FnOnce(&Prelude, &Env) -> Option<Page>,
     otherwise: impl FnOnce() -> Exit,
 ) -> Exit {
     let env = Env::current();
-    let found = offline::shell_pwd(&env)
+    let prelude = offline::shell_pwd(&env)
         .and_then(|cwd| offline::prelude(&env, &cwd))
-        .ok()
-        .and_then(|p| answer(&p, &env));
+        .ok();
+    let found = prelude.as_ref().and_then(|p| answer(p, &env));
     let Some(page) = found else {
+        if let Some(gate) = prelude.and_then(|p| front_gate::page_gate(args, &p, &env)) {
+            return gate.stop();
+        }
         return otherwise();
     };
     if let Some(lead) = &page.lead {
@@ -219,6 +226,7 @@ fn main() {
             pages::study_page(s, p, env, || passport::current(&args).would_refuse())
         }),
         Route::Help(form) => page_or(
+            &args,
             |p, env| pages::help_page(form, p, env, || passport::current(&args).would_refuse()),
             || after_help_gate(&args),
         ),

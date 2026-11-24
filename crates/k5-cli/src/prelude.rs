@@ -225,6 +225,21 @@ pub fn gate(s: &Settings) -> Option<Gate> {
     None
 }
 
+/// [`gate`], as the shell's guard reads `args` (the whole command line
+/// after the program's name): an offline line
+/// ([`crate::passport::is_offline`]) passes the virtual desktop's guard,
+/// so where [`gate`] gives the guard, the connection gate is next (there
+/// is no token, so it stops the line unless the line skips it: the
+/// caller's to say).
+pub fn gate_on(args: &[std::ffi::OsString], s: &Settings) -> Option<Gate> {
+    match gate(s) {
+        Some(Gate::VirtualDesktop) if crate::passport::is_offline(args) => {
+            Some(Gate::CannotConnect)
+        }
+        g => g,
+    }
+}
+
 /// Whether `args` (the whole command line after the program's name) has
 /// `-h` or `--help` in it and a gate stops it ([`gate`]). The shell's
 /// gates read those words (`_k2_offline_verb` lets such a line by the

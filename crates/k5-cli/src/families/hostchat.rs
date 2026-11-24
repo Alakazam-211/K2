@@ -314,9 +314,14 @@ pub fn parse(words: &[&str]) -> Plan {
     Plan::Main(m)
 }
 
-/// Whether the shell's connection gate lets the line by.
+/// Whether the shell's connection gate lets the line by: no verb, `help`,
+/// or a help flag before any bare `--`.
 fn gate_skipped(words: &[&str]) -> bool {
     matches!(words.first(), None | Some(&("" | "help")))
+        || words
+            .iter()
+            .take_while(|w| **w != "--")
+            .any(|w| matches!(*w, "-h" | "--help"))
 }
 
 /// The router arm's words: this family's row of [`crate::route::TABLE`].
@@ -389,7 +394,9 @@ pub fn run(args: &[OsString]) -> Option<Exit> {
             return Some(Exit::Error);
         }
     };
-    if prelude::help_line_gated(args, &settings) {
+    // A help line the shell's gates stop is the shell's; one they pass
+    // (it skips the connection gate) prints its help here.
+    if prelude::help_line_gated(args, &settings) && !crate::front_gate::passes(args, &settings) {
         return None;
     }
     if !skip
@@ -408,7 +415,7 @@ fn run_with(
     hook_sock: Option<&Path>,
     mut settings: Settings,
 ) -> Exit {
-    match prelude::gate(&settings) {
+    match prelude::gate_on(args, &settings) {
         Some(g @ Gate::VirtualDesktop) => return g.stop(),
         Some(g @ Gate::CannotConnect) if !skip => return g.stop(),
         _ => {}

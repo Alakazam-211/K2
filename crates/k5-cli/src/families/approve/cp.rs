@@ -57,10 +57,18 @@ pub fn open(args: &[OsString], local: bool) -> Opened {
             return Opened::Stop(Exit::Error);
         }
     };
-    if prelude::help_line_gated(args, &settings) {
+    // A help line a gate stops is the shell's, but for approve's local
+    // verbs' help (`approve verify --help`): the shell's gates pass it
+    // when it skips the connection gate, and `k2-approve` prints it.
+    let local_help = local
+        && args.first().is_some_and(|a| a == "approve")
+        && crate::front_gate::passes(args, &settings);
+    if prelude::help_line_gated(args, &settings) && !local_help {
         return Opened::Shell;
     }
-    match prelude::gate(&settings) {
+    // An offline line meets the connection gate, not the guard
+    // ([`prelude::gate_on`]); only `local_help` gets here as one.
+    match prelude::gate_on(args, &settings) {
         Some(Gate::VirtualDesktop) => return Opened::Stop(Gate::VirtualDesktop.stop()),
         Some(Gate::CannotConnect) if !local => {
             return Opened::Stop(Gate::CannotConnect.stop());

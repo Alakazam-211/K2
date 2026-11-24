@@ -95,6 +95,7 @@ pub mod fallthrough;
 pub mod families;
 pub mod feedback_optin;
 pub mod front;
+pub mod front_gate;
 pub mod home;
 pub mod notice;
 pub mod offline;

@@ -76,14 +76,15 @@ fn a_line_both_gates_pass() {
 
 #[test]
 fn with_the_owner_fallback_on_the_pages_stay() {
-    for (verb, args) in [
-        ("agents", &["create"][..]),
-        ("setup", &["help"]),
-        ("help-advanced", &[]),
-        ("msg", &["--help"]),
-        ("hostchat", &["media", "--help"]),
+    for (verb, args, code) in [
+        // A retired verb's line.
+        ("agents", &["create"][..], 1),
+        ("setup", &["help"], 0),
+        ("help-advanced", &[], 0),
+        ("msg", &["--help"], 0),
+        ("hostchat", &["media", "--help"], 0),
     ] {
         let rig = Rig::new(verb, "owner");
-        rig.check(&owner("the page", args, 0));
+        rig.check(&owner("the page", args, code));
     }
 }

@@ -19,8 +19,8 @@ use k5_cli::front::{self, Route};
 use k5_cli::offline::{self, Env, Prelude};
 use k5_cli::pages::{self, Page};
 use k5_cli::{
-    check, cli_status, codex_gate, daemon, embedded, fallthrough, front_gate, notice, out, passport,
-    port, spec, trace,
+    check, cli_status, codex_gate, daemon, embedded, fallthrough, front_gate, notice, out,
+    passport, port, spec, trace,
 };
 use std::ffi::OsString;
 

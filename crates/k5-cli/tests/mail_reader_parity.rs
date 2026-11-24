@@ -1077,12 +1077,23 @@ fn mail_reader_timeouts_a_socket_cant_take() {
         let bash = rig.run(true, &c);
         let bash_sent = rig.read(Side::Bash, false, c.name);
         let (k5, sent) = rig.binary(&c, false);
-        assert_eq!((k5.code, bash.code), (Some(1), Some(1)), "{value}: {k5:?} {bash:?}");
+        assert_eq!(
+            (k5.code, bash.code),
+            (Some(1), Some(1)),
+            "{value}: {k5:?} {bash:?}"
+        );
         assert_eq!(k5.stdout, bash.stdout, "{value}");
         assert!(sent.is_empty(), "{value}: {sent:?}");
         // A connect that went through may have been logged with no bytes.
-        assert!(bash_sent.iter().all(|r| r.bytes.is_empty()), "{value}: {bash_sent:?}");
-        let head = "{\"error\": {\"code\": \"daemon_unreachable\", \"hint\": \"no response from the";
-        assert!(k5.stderr.starts_with(head) && bash.stderr.starts_with(head), "{value}: {k5:?} {bash:?}");
+        assert!(
+            bash_sent.iter().all(|r| r.bytes.is_empty()),
+            "{value}: {bash_sent:?}"
+        );
+        let head =
+            "{\"error\": {\"code\": \"daemon_unreachable\", \"hint\": \"no response from the";
+        assert!(
+            k5.stderr.starts_with(head) && bash.stderr.starts_with(head),
+            "{value}: {k5:?} {bash:?}"
+        );
     }
 }

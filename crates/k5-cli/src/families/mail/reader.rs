@@ -368,7 +368,12 @@ fn timeout() -> Result<Result<Duration, String>, ()> {
             libc::EINPROGRESS
         )));
     }
-    // Python's seconds to nanoseconds: `d * 1e9` must be below 2**63.
+    // Python 3.12 reads the seconds as a `time_t` first (infinity, or
+    // past 64 bits, overflows there), then as nanoseconds: `d * 1e9` must
+    // be below 2**63.
+    if f >= 9_223_372_036_854_775_808.0 {
+        return Ok(Err("timestamp out of range for platform time_t".into()));
+    }
     if f * 1e9 >= 9_223_372_036_854_775_808.0 {
         return Ok(Err("timestamp too large to convert to C _PyTime_t".into()));
     }
@@ -1343,7 +1348,10 @@ mod tests {
             surrogate_repr(b"caf\xc3\xa9\xff").as_deref(),
             Some("'caf\u{e9}\\udcff'")
         );
-        assert_eq!(surrogate_repr(b"it's\xff").as_deref(), Some(r#""it's\udcff""#));
+        assert_eq!(
+            surrogate_repr(b"it's\xff").as_deref(),
+            Some(r#""it's\udcff""#)
+        );
     }
 
     /// The reader's script as python3 reads it from stdin: line 1 is the

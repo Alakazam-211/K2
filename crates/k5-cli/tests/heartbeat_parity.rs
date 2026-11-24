@@ -2181,12 +2181,25 @@ fn wakeup_edit_with_an_editor_that_cant_run() {
     let notexec = notexec.to_string_lossy().into_owned();
     let edit: &'static [&'static str] = &["wakeup", "odd", "--edit"];
     for (editor, code, why, bash_why) in [
-        ("k5-no-such-editor".to_string(), 127, "not found", "not found"),
+        (
+            "k5-no-such-editor".to_string(),
+            127,
+            "not found",
+            "not found",
+        ),
         (notexec, 126, "permission denied", "Permission denied"),
     ] {
         let c = with(
             vec![("EDITOR", editor.clone())],
-            case("wakeup --edit, an editor that can't run", edit, &[], vec![ok(ROWS)], owner_and_port, code, 1),
+            case(
+                "wakeup --edit, an editor that can't run",
+                edit,
+                &[],
+                vec![ok(ROWS)],
+                owner_and_port,
+                code,
+                1,
+            ),
         );
         rig.prepare(Side::Bash, &c);
         let bash = rig.run(true, &c);

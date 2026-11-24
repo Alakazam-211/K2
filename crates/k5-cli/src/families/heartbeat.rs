@@ -854,7 +854,9 @@ fn editor_failed(editor: &str, e: &std::io::Error) -> Exit {
         std::io::ErrorKind::PermissionDenied => ("permission denied".to_string(), 126),
         _ => (e.to_string(), 126),
     };
-    out::stderr_line(&format!("Error: can't run the editor {editor} (EDITOR): {why}"));
+    out::stderr_line(&format!(
+        "Error: can't run the editor {editor} (EDITOR): {why}"
+    ));
     Exit::Curl(code)
 }
 
@@ -882,8 +884,9 @@ fn wakeup(args: &[&str]) -> Option<Form> {
             Exit::Error,
         );
     }
-    // Off Unix the editor is the shell's (the Windows lane).
-    if mode == Wake::Edit && !cfg!(unix) {
+    // Off Unix the editor is the shell's (the Windows lane), and with no
+    // `PATH` at all: bash then looks in its own built-in list of folders.
+    if mode == Wake::Edit && (!cfg!(unix) || std::env::var_os("PATH").is_none()) {
         return None;
     }
     Some(Form::Wakeup { name, mode })

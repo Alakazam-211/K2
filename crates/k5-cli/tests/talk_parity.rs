@@ -930,7 +930,13 @@ fn talk_timing_settings_as_bash_reads_them() {
         ("K2_TALK_SCOUT_MAX", "99999999999999999999"),
     ] {
         rig.check(&env(
-            plain(leak(format!("--read-only with {name}={value}")), &["ws", "--read-only"], vec![ok(SCREEN)], 0, 1),
+            plain(
+                leak(format!("--read-only with {name}={value}")),
+                &["ws", "--read-only"],
+                vec![ok(SCREEN)],
+                0,
+                1,
+            ),
             &[(name, value)],
         ));
     }
@@ -944,7 +950,13 @@ fn talk_timing_settings_as_bash_reads_them() {
     }
     replies.extend((0..7).map(|_| ok("{}")));
     rig.check(&env(
-        plain("--scout capped at 010", &["ws", "--scout", "--session", SID], replies, 0, 23),
+        plain(
+            "--scout capped at 010",
+            &["ws", "--scout", "--session", SID],
+            replies,
+            0,
+            23,
+        ),
         &[("K2_TALK_SCOUT_MAX", "010")],
     ));
     // A settle with a unit, slept as GNU sleep sleeps it: on Linux, where

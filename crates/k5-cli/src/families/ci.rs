@@ -537,7 +537,8 @@ fn shell_free(a: &Ask) -> bool {
 /// setting's name and value, when it is no time sleep takes.
 fn wait_secs() -> Result<f64, (String, String)> {
     let names = k2_client::env_names::CI_WAIT_SECS;
-    let (name, v) = match k2_client::env_names::first_nonempty_os_in(names, |n| std::env::var_os(n)) {
+    let (name, v) = match k2_client::env_names::first_nonempty_os_in(names, |n| std::env::var_os(n))
+    {
         Some((name, v)) => (name.to_string(), v.to_string_lossy().into_owned()),
         None => (String::new(), "10".to_string()),
     };

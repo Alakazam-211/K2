@@ -41,7 +41,9 @@ mod tests {
         assert_eq!(time("2s"), s(2.0));
         assert_eq!(time("1.5h"), s(5400.0));
         assert_eq!(time("1d"), s(86400.0));
-        for bad in ["", ".", "m", "1x", "1mm", "-1", "+1", " 1", "1 ", "1e2", "inf", "0x10", "1.2.3", "1 m"] {
+        for bad in [
+            "", ".", "m", "1x", "1mm", "-1", "+1", " 1", "1 ", "1e2", "inf", "0x10", "1.2.3", "1 m",
+        ] {
             assert_eq!(time(bad), None, "{bad:?}");
         }
     }

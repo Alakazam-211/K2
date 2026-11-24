@@ -347,7 +347,11 @@ done
         });
         at = nl + 1 + len;
     }
-    assert_eq!(runs.len(), cases.len(), "bash ran some cases twice or not at all");
+    assert_eq!(
+        runs.len(),
+        cases.len(),
+        "bash ran some cases twice or not at all"
+    );
     runs
 }
 
@@ -380,8 +384,12 @@ fn default_brand() -> bool {
 fn the_port_decides_every_case_as_bash_does() {
     let mut cases = Vec::new();
     for words in lines() {
-        let air_line = front_gate::air_gap_line(&words.iter().map(String::as_str).collect::<Vec<_>>())
-            || matches!(words[0].as_str(), "connect" | "publish" | "daemon" | "tunnel");
+        let air_line =
+            front_gate::air_gap_line(&words.iter().map(String::as_str).collect::<Vec<_>>())
+                || matches!(
+                    words[0].as_str(),
+                    "connect" | "publish" | "daemon" | "tunnel"
+                );
         for no_owner in [true, false] {
             for (port, token) in [(true, true), (true, false), (false, true), (false, false)] {
                 for air in [false, true] {
@@ -406,7 +414,11 @@ fn the_port_decides_every_case_as_bash_does() {
     });
     let off_runs = bash_runs(&off, "");
     let on_runs = on_runs.join().unwrap();
-    let all: Vec<(Case, Ran)> = on.into_iter().zip(on_runs).chain(off.into_iter().zip(off_runs)).collect();
+    let all: Vec<(Case, Ran)> = on
+        .into_iter()
+        .zip(on_runs)
+        .chain(off.into_iter().zip(off_runs))
+        .collect();
     let mut differ = Vec::new();
     let mut seen = std::collections::BTreeMap::new();
     for (c, bash) in &all {
@@ -422,11 +434,19 @@ fn the_port_decides_every_case_as_bash_does() {
         "{} of {} cases differ:\n{}",
         differ.len(),
         all.len(),
-        differ.iter().take(40).cloned().collect::<Vec<_>>().join("\n")
+        differ
+            .iter()
+            .take(40)
+            .cloned()
+            .collect::<Vec<_>>()
+            .join("\n")
     );
     // Every outcome came up.
     for code in [0, 1, 3, 4] {
-        assert!(seen.get(&code).is_some_and(|n| *n > 0), "no case exits {code}: {seen:?}");
+        assert!(
+            seen.get(&code).is_some_and(|n| *n > 0),
+            "no case exits {code}: {seen:?}"
+        );
     }
     // Fail closed: each case bash refuses, the port refuses too.
     let slipped: Vec<String> = all
@@ -446,19 +466,31 @@ fn the_port_decides_every_case_as_bash_does() {
 #[test]
 fn the_guard_reads_the_setting_as_bash_does() {
     let script = format!("{}\nprintf '%s' \"$_k2_no_owner_fallback\"", envn_text());
-    let values = ["1", "0", "", "yes", "true", " 1", "1 ", "01", "Y", "on", "1\n", "\t1", "11"];
+    let values = [
+        "1", "0", "", "yes", "true", " 1", "1 ", "01", "Y", "on", "1\n", "\t1", "11",
+    ];
     let mut envs: Vec<Vec<(&str, &str)>> = Vec::new();
     envs.push(vec![]);
     for v in values {
-        for name in ["K5_NO_OWNER_FALLBACK", "K2_NO_OWNER_FALLBACK", "K2SO_NO_OWNER_FALLBACK"] {
+        for name in [
+            "K5_NO_OWNER_FALLBACK",
+            "K2_NO_OWNER_FALLBACK",
+            "K2SO_NO_OWNER_FALLBACK",
+        ] {
             envs.push(vec![(name, v)]);
         }
     }
     envs.extend([
         vec![("K5_NO_OWNER_FALLBACK", ""), ("K2_NO_OWNER_FALLBACK", "1")],
         vec![("K5_NO_OWNER_FALLBACK", "0"), ("K2_NO_OWNER_FALLBACK", "1")],
-        vec![("K2_NO_OWNER_FALLBACK", ""), ("K2SO_NO_OWNER_FALLBACK", "1")],
-        vec![("K2_NO_OWNER_FALLBACK", "yes"), ("K2SO_NO_OWNER_FALLBACK", "1")],
+        vec![
+            ("K2_NO_OWNER_FALLBACK", ""),
+            ("K2SO_NO_OWNER_FALLBACK", "1"),
+        ],
+        vec![
+            ("K2_NO_OWNER_FALLBACK", "yes"),
+            ("K2SO_NO_OWNER_FALLBACK", "1"),
+        ],
         // Names in another case, or without a prefix, are not read.
         vec![("k2_no_owner_fallback", "1")],
         vec![("K2_No_Owner_Fallback", "1")],
@@ -486,7 +518,12 @@ fn fifo(p: &Path) {
     use std::os::unix::ffi::OsStrExt;
     let c = std::ffi::CString::new(p.as_os_str().as_bytes()).unwrap();
     // SAFETY: a valid NUL-terminated path and a plain mode.
-    assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0, "mkfifo {}", p.display());
+    assert_eq!(
+        unsafe { libc::mkfifo(c.as_ptr(), 0o600) },
+        0,
+        "mkfifo {}",
+        p.display()
+    );
 }
 
 impl Machine {
@@ -519,7 +556,13 @@ impl Machine {
 
     /// Runs `program` with `args` there, killed after the deadline (a
     /// run blocked on a token FIFO never ends on its own).
-    fn run(&self, program: &[&str], args: &[String], env: &[(&str, String)], path: &str) -> (i32, Vec<u8>, Vec<u8>) {
+    fn run(
+        &self,
+        program: &[&str],
+        args: &[String],
+        env: &[(&str, String)],
+        path: &str,
+    ) -> (i32, Vec<u8>, Vec<u8>) {
         let mut cmd = Command::new(program[0]);
         cmd.args(&program[1..])
             .args(args)
@@ -606,7 +649,10 @@ fn a_refused_page_reads_no_token_and_sends_nothing() {
         ],
         vec![
             ("K2SO_NO_OWNER_FALLBACK", "1".into()),
-            ("K2_SECRETS_DIR", m.dir.join("nothing-here").to_string_lossy().into_owned()),
+            (
+                "K2_SECRETS_DIR",
+                m.dir.join("nothing-here").to_string_lossy().into_owned(),
+            ),
         ],
     ];
     let cases: Vec<Case> = lines()
@@ -626,7 +672,11 @@ fn a_refused_page_reads_no_token_and_sends_nothing() {
         .map(|(c, _)| c.words.clone())
         .filter(|w| page_route(&os(w)))
         .collect();
-    assert!(refused.len() > 100, "only {} refused page lines", refused.len());
+    assert!(
+        refused.len() > 100,
+        "only {} refused page lines",
+        refused.len()
+    );
     let mut refused = refused;
     for l in PROBE_LINES {
         let words: Vec<String> = l.iter().map(|w| (*w).to_string()).collect();
@@ -659,7 +709,11 @@ fn a_refused_page_reads_no_token_and_sends_nothing() {
                 ));
             }
             let sent = m.stub.take_log();
-            assert!(sent.is_empty(), "k5 {words:?} {env:?} sent {} requests", sent.len());
+            assert!(
+                sent.is_empty(),
+                "k5 {words:?} {env:?} sent {} requests",
+                sent.len()
+            );
             let probe = PROBE_LINES.iter().any(|l| l.iter().eq(words.iter()));
             if e != 0 || !(probe || i % BASH_EVERY == 0) {
                 continue;
@@ -675,13 +729,22 @@ fn a_refused_page_reads_no_token_and_sends_nothing() {
                 ));
             }
             let sent = m.stub.take_log();
-            assert!(sent.is_empty(), "cli/k2 {words:?} {env:?} sent {} requests", sent.len());
+            assert!(
+                sent.is_empty(),
+                "cli/k2 {words:?} {env:?} sent {} requests",
+                sent.len()
+            );
         }
     }
     assert!(
         wrong.is_empty(),
         "{} runs are not the refusal:\n{}",
         wrong.len(),
-        wrong.iter().take(40).cloned().collect::<Vec<_>>().join("\n")
+        wrong
+            .iter()
+            .take(40)
+            .cloned()
+            .collect::<Vec<_>>()
+            .join("\n")
     );
 }

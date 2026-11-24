@@ -132,7 +132,10 @@ pub fn conn_gate_skipped(words: &[&str]) -> bool {
             skip = true;
         }
     }
-    if matches!(w1, "connect" | "remote" | "--schema" | "schema" | "study" | "explain") {
+    if matches!(
+        w1,
+        "connect" | "remote" | "--schema" | "schema" | "study" | "explain"
+    ) {
         skip = true;
     }
     if w1 == "capabilities" && help_from(words, 2) {
@@ -313,7 +316,7 @@ pub fn decide(
 /// `_envn NO_OWNER_FALLBACK` is `1` in `env`.
 pub fn no_owner(env: &Env) -> bool {
     env.first(k2_client::env_names::NO_OWNER_FALLBACK)
-        .is_some_and(|v| v == "1")
+        .is_some_and(crate::prelude::no_owner_on)
 }
 
 /// The gate that stops `args` before its page, for the prelude `p`: only
@@ -325,9 +328,8 @@ pub fn page_gate(args: &[OsString], p: &Prelude, env: &Env) -> Option<Gate> {
         return None;
     }
     let words: Vec<&str> = args.iter().map(|a| a.to_str()).collect::<Option<_>>()?;
-    let air_gapped = || {
-        crate::airgap::state(env).is_none_or(|(s, _)| s != crate::airgap::State::Off)
-    };
+    let air_gapped =
+        || crate::airgap::state(env).is_none_or(|(s, _)| s != crate::airgap::State::Off);
     let air = air_gap_line(&words) && air_gapped();
     match decide(args, &words, no_owner(env), p.port, p.token, air) {
         Verdict::Stop(g) => Some(g),
@@ -350,6 +352,10 @@ pub fn passes(args: &[OsString], s: &crate::daemon::Settings) -> bool {
         && decide(args, &words, s.no_owner_fallback, port, token, false) == Verdict::Pass
 }
 
+/// [`tests::the_shell_text_is_the_one_ported`]'s hash of the ported text.
+#[cfg(test)]
+const PORTED_HASH: u64 = 0x77d1_3085_9efb_c416;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -364,7 +370,9 @@ mod tests {
     /// the end of the connection gate.
     pub fn ported_text() -> String {
         let text = policy();
-        let start = text.find("_skip_conn_gate=0\n").expect("the skip rules' start");
+        let start = text
+            .find("_skip_conn_gate=0\n")
+            .expect("the skip rules' start");
         let end = text[start..]
             .find("\nunset _skip_conn_gate\n")
             .map(|e| start + e)
@@ -440,6 +448,12 @@ mod tests {
             ("true", false),
             (" 1", false),
             ("1 ", false),
+            // `$( )` drops the newlines at the end, nothing else.
+            ("1\n", true),
+            ("1\n\n", true),
+            ("\n1", false),
+            ("1 \n", false),
+            ("\n", false),
         ] {
             let env = Env::of(&[("K2_NO_OWNER_FALLBACK", v)]);
             assert_eq!(no_owner(&env), on, "{v:?}");
@@ -451,7 +465,3 @@ mod tests {
         assert!(!no_owner(&env));
     }
 }
-
-/// [`tests::the_shell_text_is_the_one_ported`]'s hash of the ported text.
-#[cfg(test)]
-const PORTED_HASH: u64 = 0x77d1_3085_9efb_c416;

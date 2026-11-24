@@ -119,7 +119,10 @@ fn the_words_are_read_as_cmd_talk_reads_them() {
 fn the_tuning_takes_what_sleep_and_test_take() {
     assert_eq!(seconds("0.35"), Some(Duration::from_millis(350)));
     assert_eq!(seconds("2"), Some(Duration::from_secs(2)));
-    for bad in ["", ".", "1.2.3", "1s", "-1", "1e2"] {
+    // A unit, as GNU sleep reads it (K2's ruling).
+    assert_eq!(seconds("1s"), Some(Duration::from_secs(1)));
+    assert_eq!(seconds("1m"), Some(Duration::from_secs(60)));
+    for bad in ["", ".", "1.2.3", "1x", "-1", "1e2"] {
         assert_eq!(seconds(bad), None, "{bad}");
     }
     assert_eq!(scout_cap("2"), Some(2));
@@ -127,9 +130,14 @@ fn the_tuning_takes_what_sleep_and_test_take() {
     for not_digits in ["", "-3", "2+2", "a[$(id)]", "x", " 2"] {
         assert_eq!(scout_cap(not_digits), Some(20), "{not_digits}");
     }
-    for shell in ["08", "010", "99999999999999999999"] {
-        assert_eq!(scout_cap(shell), None, "{shell}");
-    }
+    // bash's arithmetic: octal after a leading 0, 64 bits wrapped; an 8
+    // or 9 after a leading 0 is bash's own error.
+    assert_eq!(scout_cap("010"), Some(8));
+    assert_eq!(
+        scout_cap("99999999999999999999"),
+        Some(7_766_279_631_452_241_919)
+    );
+    assert_eq!(scout_cap("08"), None);
 }
 
 #[test]

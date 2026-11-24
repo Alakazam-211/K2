@@ -271,7 +271,11 @@ pub fn scout_cap(v: &str) -> Option<i64> {
     if v.is_empty() || !v.bytes().all(|b| b.is_ascii_digit()) {
         return Some(20);
     }
-    let base: i64 = if v.len() > 1 && v.starts_with('0') { 8 } else { 10 };
+    let base: i64 = if v.len() > 1 && v.starts_with('0') {
+        8
+    } else {
+        10
+    };
     let mut n: i64 = 0;
     for b in v.bytes() {
         let d = i64::from(b - b'0');

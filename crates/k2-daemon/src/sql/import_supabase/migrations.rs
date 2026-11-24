@@ -94,3 +94,29 @@ pub fn map_json(list: &[Mapped]) -> J {
         "migrations": list.iter().map(|m| json!({ "supabase": m.supabase_version, "name": m.name, "renamed": m.k2_version })).collect::<Vec<_>>(),
     })
 }
+
+// ── Supabase's own ledger, kept (T4) ─────────────────────────────────
+
+/// Where Supabase records its migrations. The import keeps it (unless
+/// `--no-schema-migrations`), and every migration applied to the database
+/// afterwards is recorded there too (`sql::ops::supabase_ledger_sql`), so
+/// an App's release gate that reads it sees the history it expects.
+pub const LEDGER: &str = "supabase_migrations.schema_migrations";
+
+/// The ledger's columns as the Supabase CLI makes them; the dump's rows
+/// carry the ones its CLI version had.
+pub const LEDGER_COLUMNS: &[&str] = &["version", "statements", "name", "created_by", "idempotency_key", "rollback"];
+
+/// The schema and table, as the migrator (it owns them, as it owns every
+/// App object). No App role reads or writes them.
+pub const LEDGER_SCHEMA_SQL: &str = "CREATE SCHEMA IF NOT EXISTS supabase_migrations;\n\
+     CREATE TABLE IF NOT EXISTS supabase_migrations.schema_migrations (\n\
+       version text NOT NULL PRIMARY KEY,\n\
+       statements text[],\n\
+       name text,\n\
+       created_by text,\n\
+       idempotency_key text UNIQUE,\n\
+       rollback text[]\n\
+     );\n\
+     REVOKE ALL ON SCHEMA supabase_migrations FROM PUBLIC;\n\
+     REVOKE ALL ON TABLE supabase_migrations.schema_migrations FROM PUBLIC;\n";

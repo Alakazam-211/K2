@@ -77,6 +77,10 @@ pub struct Opts<'a> {
     pub db: &'a str,
     pub allow_unresolved: bool,
     pub dry_run: bool,
+    /// Keep `supabase_migrations.schema_migrations` and its rows (T4; the
+    /// default, `--no-schema-migrations` turns it off). Every later
+    /// migration is recorded there too.
+    pub keep_schema_migrations: bool,
 }
 
 /// Why an import stopped.
@@ -200,6 +204,8 @@ struct Prepared {
     users: Option<CopyTable>,
     buckets: Option<CopyTable>,
     objects: Option<CopyTable>,
+    /// The dump's `supabase_migrations.schema_migrations` rows, as they are.
+    ledger: Option<CopyTable>,
     mapped: Vec<migrations::Mapped>,
 }
 
@@ -233,18 +239,19 @@ fn prepare(ops: &dyn SystemOps, bin: &str, tmp: &Tmp, src: &str, trusted: &BTree
     let users = extract(ops, bin, tmp, src, &plan, Extract::AuthUsers, "auth.users")?;
     let buckets = extract(ops, bin, tmp, src, &plan, Extract::StorageBuckets, "storage.buckets")?;
     let objects = extract(ops, bin, tmp, src, &plan, Extract::StorageObjects, "storage.objects")?;
-    let mapped = match extract(ops, bin, tmp, src, &plan, Extract::Migrations, "supabase_migrations.schema_migrations")? {
-        Some(t) => migrations::plan(&t).map_err(OpsError::Usage)?,
+    let ledger = extract(ops, bin, tmp, src, &plan, Extract::Migrations, migrations::LEDGER)?;
+    let mapped = match &ledger {
+        Some(t) => migrations::plan(t).map_err(OpsError::Usage)?,
         None => Vec::new(),
     };
-    Ok(Prepared { plan, acl, forced, users, buckets, objects, mapped })
+    Ok(Prepared { plan, acl, forced, users, buckets, objects, ledger, mapped })
 }
 
 fn not_carried(t: Option<&CopyTable>, cols: &[&str], table: &str) -> Vec<String> {
     t.map(|t| t.columns.iter().filter(|c| !cols.contains(&c.as_str()) && c.as_str() != "path_tokens").map(|c| format!("{table}.{c}")).collect()).unwrap_or_default()
 }
 
-fn report(db: &str, p: &Prepared, dry_run: bool) -> J {
+fn report(db: &str, p: &Prepared, dry_run: bool, keep_ledger: bool) -> J {
     let n = |t: &Option<CopyTable>| t.as_ref().map_or(0, |t| t.rows.len());
     let mut cols = not_carried(p.users.as_ref(), standin::AUTH_USER_COLUMNS, "auth.users");
     cols.retain(|c| c != "auth.users.encrypted_password");
@@ -257,6 +264,14 @@ fn report(db: &str, p: &Prepared, dry_run: bool) -> J {
             p.forced.join(", ")
         ));
     }
+    let kept = keep_ledger && p.ledger.is_some();
+    let mut dropped_schemas = p.plan.dropped_schemas.clone();
+    if kept {
+        dropped_schemas.remove("supabase_migrations");
+    }
+    if kept {
+        notes.push(format!("{} is kept as it is, rows too; every migration applied here from now on is recorded in it as well", migrations::LEDGER));
+    }
     if !p.plan.carried_extensions.is_empty() {
         notes.push("the database's search_path is \"$user\", public, extensions (Supabase's), so unqualified extension calls keep working".into());
     }
@@ -265,7 +280,7 @@ fn report(db: &str, p: &Prepared, dry_run: bool) -> J {
         "db": db,
         "dryRun": dry_run,
         "dropped": {
-            "schemas": p.plan.dropped_schemas,
+            "schemas": dropped_schemas,
             "extensions": p.plan.dropped_extensions,
         },
         "carried": {
@@ -284,6 +299,7 @@ fn report(db: &str, p: &Prepared, dry_run: bool) -> J {
             "count": p.mapped.len(),
             "mapFile": if p.mapped.is_empty() { J::Null } else { json!(MAP_FILE) },
             "map": migrations::map_json(&p.mapped)["migrations"],
+            "schemaKept": kept,
         },
         "unresolved": p.plan.unresolved.iter().map(|u| json!({ "object": u.object, "reference": u.reference })).collect::<Vec<_>>(),
         "notes": notes,
@@ -311,7 +327,7 @@ pub fn import(ops: &dyn SystemOps, secrets: &dyn SecretStore, o: &Opts<'_>) -> R
         .collect();
     let tmp = Tmp::new()?;
     let p = prepare(ops, &bin, &tmp, &src, &trusted, &mig)?;
-    let mut rep = report(&row.name, &p, o.dry_run);
+    let mut rep = report(&row.name, &p, o.dry_run, o.keep_schema_migrations);
     let left = ops::exec_as(ops, &row.name, &mig, &pw, TARGET_EMPTY_SQL)?;
     if left.trim() != "0" {
         return Err(OpsError::Refused(
@@ -455,6 +471,16 @@ fn write(
         let map = serde_json::to_vec_pretty(&migrations::map_json(&p.mapped)).map_err(|e| ("the migration map", OpsError::Engine(e.to_string())))?;
         std::fs::write(Path::new(o.ws_path).join(MAP_FILE), map).map_err(|e| ("the migration map", OpsError::Engine(e.to_string())))?;
     }
+    // Supabase's own ledger, as it was (T4).
+    if o.keep_schema_migrations {
+        if let Some(t) = &p.ledger {
+            as_mig(migrations::LEDGER_SCHEMA_SQL).map_err(on("supabase_migrations"))?;
+            for chunk in t.rows.chunks(CHUNK) {
+                as_mig(&insert_sql(migrations::LEDGER, t, chunk, migrations::LEDGER_COLUMNS, &[]))
+                    .map_err(|e| ("supabase_migrations", OpsError::Engine(first_error(e.hint()))))?;
+            }
+        }
+    }
     // K2's grants for the workspace's own roles, then the seal.
     ops::privilege_sync_for_row(ops, secrets, row).map_err(on("privilege sync"))?;
     ops::seal_k2_internal_tables(ops, cl, db).map_err(on("privilege sync"))?;
@@ -471,6 +497,8 @@ struct Body {
     db: String,
     allow_unresolved: bool,
     dry_run: bool,
+    /// `--no-schema-migrations` sends false; absent means keep it.
+    keep_schema_migrations: Option<bool>,
 }
 
 fn answer(status: &'static str, code: &str, hint: String, report: Option<J>) -> CliResponse {
@@ -494,7 +522,15 @@ pub fn handle(body: &[u8]) -> CliResponse {
         Ok(v) => v,
         Err(r) => return r,
     };
-    let o = Opts { project_id: &project_id, ws_path: &path, file: b.file.trim(), db: b.db.trim(), allow_unresolved: b.allow_unresolved, dry_run: b.dry_run };
+    let o = Opts {
+        project_id: &project_id,
+        ws_path: &path,
+        file: b.file.trim(),
+        db: b.db.trim(),
+        allow_unresolved: b.allow_unresolved,
+        dry_run: b.dry_run,
+        keep_schema_migrations: b.keep_schema_migrations.unwrap_or(true),
+    };
     match import(super::routes::ops(), &FileSecretStore::default(), &o) {
         Ok(v) => super::routes::ok_json(v),
         Err(Refusal::Ops(e)) => super::routes::ops_err(e),

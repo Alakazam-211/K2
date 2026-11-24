@@ -1866,6 +1866,9 @@ pub fn migrate_db(
     ensure_migrations_table(ops, &row.name, &user, &pw)?;
     privilege_sync_for_row(ops, secrets, &row)?;
     let applied = load_applied_checksums(ops, &row.name, &user, &pw)?;
+    // An imported Supabase database keeps Supabase's ledger (T4): each file
+    // applied here is recorded there too, under a version later than any.
+    let ledger = has_supabase_ledger(ops, &row.name, &user, &pw)?;
 
     let mut ran = Vec::new();
     for path in matching {
@@ -1889,11 +1892,17 @@ pub fn migrate_db(
         one_query::refuse_in_migration(&path.strip_prefix(ws_path).unwrap_or(&path).display().to_string(), &sql).map_err(OpsError::Usage)?;
         let before = exec_as(ops, &row.name, &user, &pw, one_query::SETTINGS_SQL)?;
         exec_as(ops, &row.name, &user, &pw, &one_query::with_settings_check(&sql, &before)).map_err(one_query::migration_hint)?;
-        let insert = format!(
+        let mut insert = format!(
             "INSERT INTO _k2_migrations (version, checksum) VALUES ({ver}, {sum});",
             ver = pg_quote_literal(&version),
             sum = pg_quote_literal(&checksum),
         );
+        if ledger {
+            let sv = next_supabase_version(ops, &row.name, &user, &pw)?;
+            let name = version.get(5..).filter(|n| !n.is_empty()).unwrap_or(version.as_str());
+            insert.push('\n');
+            insert.push_str(&supabase_ledger_sql(&sv, name, &sql, true));
+        }
         exec_as(ops, &row.name, &user, &pw, &insert)?;
         privilege_sync_for_row(ops, secrets, &row)?;
         ran.push(version);
@@ -1909,6 +1918,51 @@ pub fn migrate_db(
         "discovered": discovered,
         "noop": ran.is_empty(),
     }))
+}
+
+// ── Supabase's migration ledger (T4) ─────────────────────────────────
+
+/// Does `db` keep Supabase's `supabase_migrations.schema_migrations` (an
+/// imported Supabase database, `k2 db import supabase`)?
+pub(crate) fn has_supabase_ledger(ops: &dyn SystemOps, db: &str, user: &str, password: &str) -> Result<bool, OpsError> {
+    let out = exec_as(ops, db, user, password, "SELECT to_regclass('supabase_migrations.schema_migrations') IS NOT NULL;")?;
+    Ok(out.trim() == "t")
+}
+
+/// A Supabase version (`YYYYMMDDHHMMSS`, UTC) for a migration K2 applies
+/// from a file: now, or one past the newest recorded when that is later
+/// (versions only ever grow, as the Supabase CLI expects).
+pub(crate) fn next_version_after(max: &str, now: chrono::DateTime<chrono::Utc>) -> String {
+    let n = now.format("%Y%m%d%H%M%S").to_string();
+    match (max.trim().parse::<u64>(), n.parse::<u64>()) {
+        (Ok(m), Ok(v)) if v <= m => (m + 1).to_string(),
+        _ => n,
+    }
+}
+
+fn next_supabase_version(ops: &dyn SystemOps, db: &str, user: &str, password: &str) -> Result<String, OpsError> {
+    let max = exec_as(
+        ops,
+        db,
+        user,
+        password,
+        "SELECT coalesce((max(version::numeric) FILTER (WHERE version ~ '^[0-9]{1,20}$'))::text, '') FROM supabase_migrations.schema_migrations;",
+    )?;
+    Ok(next_version_after(&max, chrono::Utc::now()))
+}
+
+/// The ledger row for one migration: its version, name and its SQL as the
+/// one statement Supabase's CLI would have recorded. `lenient`: a version
+/// already there is left as it is (`ON CONFLICT DO NOTHING`); strict, the
+/// duplicate fails the transaction it is in.
+pub(crate) fn supabase_ledger_sql(version: &str, name: &str, sql: &str, lenient: bool) -> String {
+    format!(
+        "INSERT INTO supabase_migrations.schema_migrations (version, name, statements) VALUES ({}, {}, ARRAY[{}]){};",
+        pg_quote_literal(version),
+        pg_quote_literal(name),
+        pg_quote_literal(sql),
+        if lenient { " ON CONFLICT (version) DO NOTHING" } else { "" }
+    )
 }
 
 /// Workspace DB status for org-box verify (Julie Stage 2 A): applied

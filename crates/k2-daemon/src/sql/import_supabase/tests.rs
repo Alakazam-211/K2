@@ -300,3 +300,54 @@ fn the_route_needs_a_file_and_a_database() {
     let r = handle(b"not json");
     assert_eq!(r.status, "400 Bad Request");
 }
+
+/// T4: Supabase's ledger is written back as it was, every column the dump
+/// had, owned by the migrator and closed to every App role.
+#[test]
+fn supabase_s_ledger_is_kept_row_for_row() {
+    let t = parse_copy(
+        "COPY supabase_migrations.schema_migrations (version, statements, name, created_by, idempotency_key) FROM stdin;\n\
+20240101120000\t{\"create table a (x int)\"}\tinit\tci@example.com\t\\N\n\\.\n",
+        migrations::LEDGER,
+    )
+    .unwrap()
+    .unwrap();
+    let sql = insert_sql(migrations::LEDGER, &t, &t.rows, migrations::LEDGER_COLUMNS, &[]);
+    assert_eq!(
+        sql,
+        "INSERT INTO supabase_migrations.schema_migrations (\"version\", \"statements\", \"name\", \"created_by\", \"idempotency_key\") VALUES\n\
+         ('20240101120000', '{\"create table a (x int)\"}', 'init', 'ci@example.com', NULL);\n"
+    );
+    let s = migrations::LEDGER_SCHEMA_SQL;
+    assert!(s.contains("CREATE TABLE IF NOT EXISTS supabase_migrations.schema_migrations") && s.contains("version text NOT NULL PRIMARY KEY"), "{s}");
+    assert!(s.contains("REVOKE ALL ON TABLE supabase_migrations.schema_migrations FROM PUBLIC"), "{s}");
+    assert!(!s.contains("GRANT"), "no App role reads or writes the ledger: {s}");
+}
+
+/// T4: a file `k2 db migrate` applies to an imported database goes in the
+/// ledger too, under a version later than every recorded one.
+#[test]
+fn later_migrations_are_recorded_in_supabase_s_ledger() {
+    use chrono::TimeZone as _;
+    let now = chrono::Utc.with_ymd_and_hms(2026, 11, 24, 10, 0, 0).unwrap();
+    assert_eq!(crate::sql::ops::next_version_after("", now), "20261124100000");
+    assert_eq!(crate::sql::ops::next_version_after("20240101120000", now), "20261124100000", "now is later");
+    assert_eq!(crate::sql::ops::next_version_after("20261124100000", now), "20261124100001", "never the same or an older version");
+    assert_eq!(crate::sql::ops::next_version_after("20991231235959", now), "20991231236000");
+    let s = crate::sql::ops::supabase_ledger_sql("20261124100000", "add_x", "ALTER TABLE a ADD x int; -- it's", true);
+    assert_eq!(
+        s,
+        "INSERT INTO supabase_migrations.schema_migrations (version, name, statements) VALUES ('20261124100000', 'add_x', ARRAY['ALTER TABLE a ADD x int; -- it''s']) ON CONFLICT (version) DO NOTHING;"
+    );
+    assert!(!crate::sql::ops::supabase_ledger_sql("1", "n", "s", false).contains("ON CONFLICT"), "strict: a reused version fails the transaction");
+}
+
+/// The import's `auth` is marked K2's, so `k2 app compat on` takes it over
+/// (lane A's `auth`) rather than refusing it as someone else's schema.
+#[test]
+fn the_imported_auth_schema_is_marked_k2_s() {
+    let s = standin::auth_sql("db_migrator", "db_agent");
+    let mark = k2_root_proto::k2_auth::AUTH_SCHEMA_MARK;
+    assert!(s.contains(&format!("COMMENT ON SCHEMA auth IS '{mark}';")), "{s}");
+    assert!(k2_root_proto::k2_auth::AUTH_SCHEMA_OWNER_QUERY.contains(mark), "the compat check reads the same words");
+}

@@ -347,7 +347,15 @@ fn real_pg_import_supabase_end_to_end() {
     let sp = SRC_PORT.to_string();
     run(&format!("{}/pg_dump", bin()), &["-Fc", "-h", &b.sock(), "-p", &sp, "-U", "postgres", "-d", "supa_src", "-f", &dump], None).expect("pg_dump");
     let (ws_r, wp_r) = (ws.as_str(), ws_path.as_str());
-    let opts = move |allow: bool, dry: bool| Opts { project_id: ws_r, ws_path: wp_r, file: ".k2/db/dumps/supa.dump", db, allow_unresolved: allow, dry_run: dry };
+    let opts = move |allow: bool, dry: bool| Opts {
+        project_id: ws_r,
+        ws_path: wp_r,
+        file: ".k2/db/dumps/supa.dump",
+        db,
+        allow_unresolved: allow,
+        dry_run: dry,
+        keep_schema_migrations: true,
+    };
     let target_rels = || b.su(DST_PORT, db, "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind = 'r';");
 
     // 1. The function reading vault stops the import, and nothing is written.
@@ -387,9 +395,10 @@ fn real_pg_import_supabase_end_to_end() {
     };
     eprintln!("report: {rep}");
     let dropped = rep["dropped"]["schemas"].to_string();
-    for s in ["auth", "storage", "realtime", "vault", "graphql_public", "supabase_migrations", "extensions"] {
+    for s in ["auth", "storage", "realtime", "vault", "graphql_public", "extensions"] {
         c.check(&format!("report: Supabase's {s} dropped"), dropped.contains(&format!("\"{s}\"")), &dropped);
     }
+    c.check("report: supabase_migrations kept, not dropped (T4)", !dropped.contains("\"supabase_migrations\"") && rep["migrations"]["schemaKept"] == true, &rep["migrations"]);
     c.check("report: pgcrypto, uuid-ossp, pg_trgm carried", rep["carried"]["extensions"] == serde_json::json!(["pg_trgm", "pgcrypto", "uuid-ossp"]), &rep["carried"]);
     c.check("report: app_reporter's grant dropped and named", rep["grants"]["droppedRoles"] == serde_json::json!(["app_reporter"]), &rep["grants"]);
     c.check("report: columns not carried named", rep["columnsNotCarried"].to_string().contains("storage.objects.level"), &rep["columnsNotCarried"]);
@@ -407,8 +416,15 @@ fn real_pg_import_supabase_end_to_end() {
     c.check("revoke_user_sessions() (auth.sessions in a SQL body) restored", revoke == "1", &revoke);
     let views = b.su(DST_PORT, db, "SELECT string_agg(c.relname || ':' || c.relkind, ',' ORDER BY c.relname) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'auth' AND c.relname IN ('sessions', 'refresh_tokens');");
     c.check("auth.sessions and auth.refresh_tokens are the stand-in views, not Supabase's tables", views == "refresh_tokens:v,sessions:v", &views);
-    let gone = b.su(DST_PORT, db, "SELECT string_agg(nspname, ',' ORDER BY nspname) FROM pg_namespace WHERE nspname IN ('realtime', 'vault', 'graphql_public', 'supabase_migrations');");
+    let gone = b.su(DST_PORT, db, "SELECT string_agg(nspname, ',' ORDER BY nspname) FROM pg_namespace WHERE nspname IN ('realtime', 'vault', 'graphql_public');");
     c.check("Supabase's own schemas are gone", gone.is_empty(), &gone);
+    let ledger = b.su(DST_PORT, db, "SELECT string_agg(version || ':' || name || ':' || array_length(statements, 1), ',' ORDER BY version) || '|' || pg_get_userbyid(c.relowner) \
+        FROM supabase_migrations.schema_migrations, pg_class c WHERE c.oid = 'supabase_migrations.schema_migrations'::regclass GROUP BY c.relowner;");
+    c.check("T4: supabase_migrations.schema_migrations kept row for row, the migrator's", ledger == format!("20240101120000:init:2,20240215093000:add notes:1|{migrator}"), &ledger);
+    let closed = b.su(DST_PORT, db, "SELECT has_table_privilege('authenticated', 'supabase_migrations.schema_migrations', 'SELECT') || '/' || has_table_privilege('anon', 'supabase_migrations.schema_migrations', 'SELECT');");
+    c.check("T4: no App role reads the ledger", closed == "false/false", &closed);
+    let marked = b.su(DST_PORT, db, k2_root_proto::k2_auth::AUTH_SCHEMA_OWNER_QUERY);
+    c.check("the imported auth schema is K2's (compat on takes it over)", marked == "k2", &marked);
     let roles = b.su(DST_PORT, "postgres", "SELECT string_agg(rolname || ':' || rolcanlogin || rolbypassrls, ',' ORDER BY rolname) FROM pg_roles WHERE rolname IN ('anon', 'authenticated', 'service_role', 'supabase_admin', 'app_reporter');");
     c.check("the standard roles exist (service_role BYPASSRLS), Supabase's don't", roles == "anon:falsefalse,authenticated:falsefalse,service_role:falsetrue", &roles);
 
@@ -479,6 +495,9 @@ fn real_pg_import_supabase_end_to_end() {
     std::fs::write(k2_core::workspace_dot_dir(&ws_dir).join("db/migrations/0003_more.sql"), "CREATE TABLE public.more (x int);\n").unwrap();
     let migrated = crate::sql::routes::with_test_ops(b, || ops::migrate_db(b, &secrets, &ws, Some(db), &ws_path, None));
     c.check("db migrate then applies only 0003", migrated.as_ref().is_ok_and(|m| m["applied"] == serde_json::json!(["0003_more"])), format!("{migrated:?}"));
+    let rec = b.su(DST_PORT, db, "SELECT count(*) || '|' || bool_and(version > '20240215093000') || '|' || string_agg(name, ',') || '|' || bool_and(statements[1] LIKE '%public.more%') \
+        FROM supabase_migrations.schema_migrations WHERE name = 'more';");
+    c.check("T4: the migration K2 applied is in Supabase's ledger too, under a later version", rec == "1|true|more|true", &rec);
 
     // 4. Again into the same database: refused.
     match import(b, &secrets, &opts(true, false)) {

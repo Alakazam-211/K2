@@ -19,7 +19,7 @@ _db_py() {
     D_MANAGE="${D_MANAGE:-false}" D_ROLE="${D_ROLE:-}" D_ACCESS="${D_ACCESS:-}" \
     D_RELATIONS="${D_RELATIONS:-[]}" D_MAJOR="${D_MAJOR:-}" \
     D_REVEAL="${D_REVEAL:-false}" D_AS="${D_AS:-}" D_PERM_NOTE="${_K2_PERMISSION_NOTE:-}" \
-    D_ALLOW="${D_ALLOW:-false}" D_DRY="${D_DRY:-false}" \
+    D_ALLOW="${D_ALLOW:-false}" D_DRY="${D_DRY:-false}" D_NO_LEDGER="${D_NO_LEDGER:-false}" \
     _K5_PY_HTTP="$_K5_PY_HTTP" _K5_PY_HEADERS="$(_k5_py_headers)" python3 - <<'PYEOF'
 import json, os, sys, urllib.error, urllib.parse, urllib.request
 # Loopback and plain http skip the proxy; remote https may use it.
@@ -213,6 +213,8 @@ elif verb == "import-supabase":
         body["allowUnresolved"] = True
     if os.environ.get("D_DRY") == "true":
         body["dryRun"] = True
+    if os.environ.get("D_NO_LEDGER") == "true":
+        body["keepSchemaMigrations"] = False
     status, raw = request("POST", "/cli/db/import/supabase", body=body, timeout=6 * 3600)
     d = load(raw)
     # A refusal still carries the report (what was unresolved, what was
@@ -1408,11 +1410,11 @@ else:
         import)
             # `k2 db import supabase <dump> --db <name>` (prd-app-supabase-compat-v1
             # S2): a Supabase pg_dump -Fc, mapped and restored as the migrator.
-            local kind="${1:-}" db_sel="" allow=false dry=false
+            local kind="${1:-}" db_sel="" allow=false dry=false no_ledger=false
             shift 2>/dev/null || true
             file=""
             if [ "$kind" != "supabase" ]; then
-                _db_err "usage" "k2 db import supabase <dump> --db <name> [--dry-run] [--allow-unresolved] [--json]"; exit 2
+                _db_err "usage" "k2 db import supabase <dump> --db <name> [--dry-run] [--allow-unresolved] [--no-schema-migrations] [--json]"; exit 2
             fi
             while [ $# -gt 0 ]; do
                 case "$1" in
@@ -1421,6 +1423,7 @@ else:
                     --db=*) db_sel="${1#*=}"; shift ;;
                     --allow-unresolved) allow=true; shift ;;
                     --dry-run) dry=true; shift ;;
+                    --no-schema-migrations) no_ledger=true; shift ;;
                     -*) _db_err "usage" "unexpected '$1'"; exit 2 ;;
                     *) [ -z "$file" ] || { _db_err "usage" "unexpected '$1'"; exit 2; }; file="$1"; shift ;;
                 esac
@@ -1428,7 +1431,7 @@ else:
             if [ -z "$file" ] || [ -z "$db_sel" ]; then
                 _db_err "usage" "k2 db import supabase <dump> --db <name>: the dump (workspace-relative, pg_dump -Fc) and a fresh database this workspace owns"; exit 2
             fi
-            D_VERB="import-supabase" D_JSON="$as_json" D_FILE="$file" D_DB="$db_sel" D_ALLOW="$allow" D_DRY="$dry" _db_py ;;
+            D_VERB="import-supabase" D_JSON="$as_json" D_FILE="$file" D_DB="$db_sel" D_ALLOW="$allow" D_DRY="$dry" D_NO_LEDGER="$no_ledger" _db_py ;;
         drop)
             local test=false db_sel=""
             while [ $# -gt 0 ]; do

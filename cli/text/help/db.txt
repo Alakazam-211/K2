@@ -112,12 +112,17 @@ AGENT (workspace — identity from token, never body project=)
   restore <file> [--db <name|id>]
                                  workspace-relative (no .. / abs)
   import supabase <dump> --db <name> [--dry-run] [--allow-unresolved]
+                 [--no-schema-migrations]
                                  A Supabase project's pg_dump -Fc into a fresh
                                  database: Supabase's own schemas dropped,
                                  owners remapped to the migrator, grants kept
                                  for anon/authenticated/service_role, FORCE RLS
                                  lifted (warned), 14-digit migrations renamed
-                                 (k2 study db, FROM SUPABASE)
+                                 (k2 study db, FROM SUPABASE).
+                                 supabase_migrations.schema_migrations is kept
+                                 with its rows, and every later migrate is
+                                 recorded there too (--no-schema-migrations:
+                                 drop it)
   drop --yes [--db <name|id>]    a live database (default: the default one).
                                  --db on migrate/dump/restore/drop: one this
                                  workspace owns (a grant reaches dsn --db only)

@@ -58,11 +58,18 @@ fn q(ident: &str) -> String {
 /// the database's own roles: the migrator may reference `auth.users` (the
 /// App's foreign keys), put triggers on it (a profile row at sign-up) and
 /// read it (the App's SECURITY DEFINER helpers), never write it.
+///
+/// The schema carries lane A's mark (`k2_auth::AUTH_SCHEMA_MARK`): it is
+/// K2's, so `k2 app compat on` after the import puts lane A's `auth` over
+/// it (owners, claims, the session list) instead of refusing it as someone
+/// else's schema (the trial's drill found that stop).
 pub fn auth_sql(migrator: &str, agent: &str) -> String {
     let (m, a) = (q(migrator), q(agent));
     let sessions = SESSIONS_STANDIN;
+    let mark = format!("'{}'", k2_root_proto::k2_auth::AUTH_SCHEMA_MARK.replace('\'', "''"));
     format!(
         "CREATE SCHEMA IF NOT EXISTS auth;\n\
+         COMMENT ON SCHEMA auth IS {mark};\n\
          CREATE TABLE IF NOT EXISTS auth.users (\n\
            instance_id uuid,\n\
            id uuid NOT NULL PRIMARY KEY,\n\

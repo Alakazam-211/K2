@@ -129,12 +129,37 @@ pub fn stops(a: &Shot<'_>) -> Option<Shown> {
 }
 
 /// The runner beside the program people ran, if it is there: what the
-/// shell finds first (`$_K5_SCRIPT_DIR/k2-widget-shot.mjs`).
+/// shell finds first (`$_K5_SCRIPT_DIR/k2-widget-shot.mjs`). In a
+/// packaged macOS app with no shell CLI in it (a brand that ships no
+/// bash), the folder the shell would be in isn't the script folder
+/// ([`crate::fallthrough::script_dir_for`] gives `Contents/MacOS`), yet
+/// the app's resources still hold the runner there: [`app_runner`].
 pub fn runner() -> Option<PathBuf> {
-    crate::fallthrough::resolved_exe()
-        .and_then(|exe| crate::fallthrough::script_dir_for(&exe))
+    let exe = crate::fallthrough::resolved_exe()?;
+    crate::fallthrough::script_dir_for(&exe)
         .map(|d| d.join(RUNNER))
         .filter(|p| p.is_file())
+        .or_else(|| app_runner(&exe))
+}
+
+/// `Contents/Resources/_up_/cli/k2-widget-shot.mjs` of the app whose
+/// `Contents/MacOS` holds `exe`, when it is there: where the app puts the
+/// runner whether or not it carries the shell CLI beside it.
+pub fn app_runner(exe: &Path) -> Option<PathBuf> {
+    let macos = exe.parent()?;
+    let contents = macos.parent()?;
+    if macos.file_name()? != "MacOS"
+        || contents.file_name()? != "Contents"
+        || contents.parent()?.extension()? != "app"
+    {
+        return None;
+    }
+    let p = contents
+        .join("Resources")
+        .join("_up_")
+        .join("cli")
+        .join(RUNNER);
+    p.is_file().then_some(p)
 }
 
 /// The shot lines the binary leaves to the shell (nothing printed or

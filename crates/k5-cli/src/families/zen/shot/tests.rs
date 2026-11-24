@@ -274,3 +274,27 @@ fn the_flags_are_there_when_any_is_set() {
     };
     assert!(f.any());
 }
+
+/// The runner in a packaged app's resources, with or without the shell
+/// CLI beside it; nothing for a program outside an app.
+#[test]
+fn an_app_s_runner_is_in_its_resources() {
+    let d = std::env::temp_dir().join(format!("k5-shot-app-{}", std::process::id()));
+    let contents = d.join("Globex.app").join("Contents");
+    let exe = contents.join("MacOS").join("k5-cli");
+    let cli = contents.join("Resources").join("_up_").join("cli");
+    std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
+    std::fs::create_dir_all(&cli).unwrap();
+    std::fs::write(&exe, b"").unwrap();
+    assert_eq!(app_runner(&exe), None, "no runner yet");
+    std::fs::write(cli.join(RUNNER), b"").unwrap();
+    assert_eq!(app_runner(&exe), Some(cli.join(RUNNER)));
+    // Not an app: a MacOS folder outside one, a bin folder.
+    let loose = d.join("Contents").join("MacOS").join("k5-cli");
+    std::fs::create_dir_all(loose.parent().unwrap()).unwrap();
+    std::fs::create_dir_all(d.join("Contents/Resources/_up_/cli")).unwrap();
+    std::fs::write(d.join("Contents/Resources/_up_/cli").join(RUNNER), b"").unwrap();
+    assert_eq!(app_runner(&loose), None);
+    assert_eq!(app_runner(&d.join("bin").join("k5-cli")), None);
+    std::fs::remove_dir_all(&d).unwrap();
+}

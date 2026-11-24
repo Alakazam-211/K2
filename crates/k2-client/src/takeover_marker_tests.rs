@@ -269,6 +269,85 @@ fn version_order() {
     assert!(!newer_than("0.47.0", "unknown"));
 }
 
+/// What K5's writer writes, this reader reads: another program stops, the
+/// owner itself starts; the file is 0600 and leaves no temporary behind;
+/// removing it gives the home back.
+#[test]
+fn the_writer_and_the_reader_agree() {
+    let s = Scratch::new("writer");
+    let me = s.0.join("k2-daemon");
+    let k5d = s.0.join("k5-daemon");
+    std::fs::write(&me, b"me").unwrap();
+    std::fs::write(&k5d, b"k5").unwrap();
+    std::fs::create_dir_all(s.0.join(".k5")).unwrap();
+    link(".k5", &s.0.join(".k2"));
+    let rec = MarkerRecord {
+        owner_binary: k5d.clone(),
+        owner_kind: "manual".into(),
+        owner_id: String::new(),
+        moved_from: s.0.join(".k2"),
+        moved_at: 1_795_000_000,
+        by_version: "0.47.0".into(),
+    };
+    write_marker(&s.0.join(".k5"), &rec).unwrap();
+    let got = check(Some(&s.0), None, Some(&me), OWN_VERSION);
+    let HomeOwner::K5 { marker, reason: StopReason::AnotherProgram } = &got else { panic!("{got:?}") };
+    assert_eq!(marker.owner_id, None, "an empty id is none");
+    assert_eq!(marker.by_version.as_deref(), Some("0.47.0"));
+    assert_eq!(check(Some(&s.0), None, Some(&k5d), "0.47.0"), HomeOwner::Start { note: Some(format!("{} names this program as the owner (a restart of the owner)", s.0.join(".k5").join(MARKER_FILE).display())) });
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(std::fs::metadata(s.0.join(".k5").join(MARKER_FILE)).unwrap().permissions().mode() & 0o777, 0o600);
+    }
+    let names: Vec<String> = std::fs::read_dir(s.0.join(".k5")).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+    assert_eq!(names, vec![MARKER_FILE.to_string()], "no temporary left");
+    // A relative program path is refused, and writes nothing new.
+    let mut rel = rec.clone();
+    rel.owner_binary = PathBuf::from("k5-daemon");
+    assert!(write_marker(&s.0.join(".k5"), &rel).is_err());
+    remove_marker(&s.0.join(".k5")).unwrap();
+    remove_marker(&s.0.join(".k5")).unwrap();
+    assert!(!check(Some(&s.0), None, Some(&me), OWN_VERSION).stops(), "the home is given back");
+}
+
+/// A reader racing a rewrite sees one whole version, never half a file
+/// (Unix: Windows refuses a rename over a file another handle reads).
+#[cfg(unix)]
+#[test]
+fn a_reader_during_a_rewrite_sees_one_whole_version() {
+    let s = Scratch::new("race");
+    let home = s.0.join(".k5");
+    std::fs::create_dir_all(&home).unwrap();
+    let rec = |v: &str| MarkerRecord {
+        owner_binary: PathBuf::from(if cfg!(windows) { r"C:\K5\k5-daemon.exe" } else { "/opt/k5/k5-daemon" }),
+        owner_kind: "manual".into(),
+        owner_id: String::new(),
+        moved_from: s.0.join(".k2"),
+        moved_at: 1,
+        by_version: v.into(),
+    };
+    write_marker(&home, &rec("0.47.0")).unwrap();
+    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let reader = {
+        let (home, stop) = (home.clone(), stop.clone());
+        std::thread::spawn(move || {
+            let mut reads = 0;
+            while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+                let m = read_marker(&home.join(MARKER_FILE)).expect("always a whole marker").expect("always there");
+                assert!(matches!(m.by_version.as_deref(), Some("0.47.0") | Some("0.47.1")), "{m:?}");
+                reads += 1;
+            }
+            reads
+        })
+    };
+    for i in 0..300 {
+        write_marker(&home, &rec(if i % 2 == 0 { "0.47.1" } else { "0.47.0" })).unwrap();
+    }
+    stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    assert!(reader.join().unwrap() > 0);
+}
+
 #[test]
 fn the_exit_code_is_its_own() {
     assert_eq!(EXIT_K5_OWNS_HOME, 77);

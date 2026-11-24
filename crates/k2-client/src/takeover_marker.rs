@@ -258,6 +258,83 @@ pub fn newer_than(a: &str, b: &str) -> bool {
     }
 }
 
+/// What K5 writes (M4, version 1), for its writer (the 0.47 takeover and
+/// home move, row I3: `home_move::HomeMarker::write_moved` calls
+/// [`write_marker`]). The bridge never writes one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MarkerRecord {
+    /// The owner daemon's program, links resolved (M4 `owner.binary`).
+    pub owner_binary: PathBuf,
+    /// `macos-app`, `systemd-user`, `systemd-system`, `windows` or `manual`.
+    pub owner_kind: String,
+    /// Bundle id, unit or service name; empty for `manual`.
+    pub owner_id: String,
+    /// The old home that was renamed.
+    pub moved_from: PathBuf,
+    /// Unix seconds, UTC.
+    pub moved_at: u64,
+    /// The version writing it.
+    pub by_version: String,
+}
+
+/// Write `<real_home>/takeover.json` (M2, M7): one JSON object of at most
+/// 4096 bytes, mode 0600, through a temporary file in the same folder that
+/// is flushed and renamed over the name, so a reader sees the whole old
+/// file or the whole new one. A program path that is not UTF-8 writes no
+/// marker (an error: older builds then simply start). For K5's writer:
+/// called LAST, once its daemon has answered ready and the pending-update
+/// record is cleared (M7), so a crash or a rollback before that finds no
+/// marker and starts.
+pub fn write_marker(real_home: &Path, rec: &MarkerRecord) -> std::io::Result<()> {
+    use std::io::Write;
+    let bad = |what: &str| std::io::Error::new(std::io::ErrorKind::InvalidInput, format!("takeover marker: {what}"));
+    let binary = rec.owner_binary.to_str().ok_or_else(|| bad("the owner's program path is not UTF-8"))?;
+    if binary.is_empty() || !rec.owner_binary.is_absolute() {
+        return Err(bad("the owner's program path must be absolute"));
+    }
+    let from = rec.moved_from.to_str().ok_or_else(|| bad("the old home's path is not UTF-8"))?;
+    let body = serde_json::json!({
+        "marker": MARKER_VALUE,
+        "v": 1,
+        "owner": { "binary": binary, "kind": rec.owner_kind, "id": rec.owner_id },
+        "movedFrom": from,
+        "movedAt": rec.moved_at,
+        "byVersion": rec.by_version,
+    })
+    .to_string();
+    if body.len() as u64 > MAX_BYTES {
+        return Err(bad("more than 4096 bytes"));
+    }
+    let tmp = real_home.join(format!(".{MARKER_FILE}.{}.tmp", std::process::id()));
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut opts, 0o600);
+    let _ = std::fs::remove_file(&tmp);
+    let result = (|| {
+        let mut f = opts.open(&tmp)?;
+        f.write_all(body.as_bytes())?;
+        f.sync_all()?;
+        drop(f);
+        std::fs::rename(&tmp, real_home.join(MARKER_FILE))
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    result
+}
+
+/// Remove the marker when K5 gives the home back (an undone move, M7):
+/// after a rollback the data is under `~/.k2` again, and a marker left in
+/// it would stop the very K2 the home was given back to. A missing marker
+/// is fine.
+pub fn remove_marker(real_home: &Path) -> std::io::Result<()> {
+    match std::fs::remove_file(real_home.join(MARKER_FILE)) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        other => other,
+    }
+}
+
 #[cfg(test)]
 #[path = "takeover_marker_tests.rs"]
 mod tests;

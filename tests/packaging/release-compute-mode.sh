@@ -107,7 +107,7 @@ run() {
     export STUB_CALLS="$tmp/calls-$name" STUB_VAR_FILE="$tmp/var-$name"
     : > "$STUB_CALLS"
     printf '%s' "${STUB_VAR:-}" > "$STUB_VAR_FILE"
-    PATH="$tmp/bin:$PATH" RELEASE_REPO="Alakazam-211/K2" VERSION="9.9.9" PROJECT_DIR="$tmp" K2_SIGNER="${STUB_SIGNER:-keychain}" \
+    PATH="$tmp/bin:$PATH" RELEASE_REPO="Alakazam-211/K2" VERSION="9.9.9" K2RN_DMG="K2_9.9.9_aarch64.dmg" PROJECT_DIR="$tmp" K2_SIGNER="${STUB_SIGNER:-keychain}" \
         K2_RELEASE_AUDIT_DIR="$tmp/audit-$name" DIST_DIR="$tmp/dist-$name" \
         bash -c 'set -euo pipefail; K2_SHADOW_STATE=""; K2_SHADOW_NOTE=""; K2_COMPUTE_FELL_BACK=""; K2_LINUX_BUILDS="${K2_LINUX_BUILDS:-compute}"; K2_COMPUTE_ARM="${K2_COMPUTE_ARM:-compute}"
             mode() { echo "MODE $K2_LINUX_BUILDS $K2_COMPUTE_ARM"; }

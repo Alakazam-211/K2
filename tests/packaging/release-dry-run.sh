@@ -194,6 +194,24 @@ check '[ "$rc" != 0 ] && grep -qF "refusing a K2 release of 0.47.0" "$work/run6.
 check '! grep -qF "Step 1:" "$work/run6.out"' "refused before Step 1 (no bump, no build)" "$(grep -n "Step 1" "$work/run6.out" | head -3)"
 check '[ ! -e "$K2_RELEASE_LOCK" ]' "the lock is released after the refusal"
 
+# The names a release gives its files come from the brand (scripts/lib/
+# release-names.sh). Under brand k2 they are exactly the ones release.sh
+# spelled out before (the goldens were taken from that release.sh): the
+# assets Step 9 uploads, what Step 1.55 asks to sign, what goes to Apple's
+# notary and is stapled, what Developer ID signs, and the DMG.
+GOLD="$ROOT/tests/packaging/fixtures/release-names-k2"
+# norm <log>: the log with this run's folders as <tree>, <work>, <stage>.
+norm() { sed -e "s|$tree|<tree>|g" -e "s|$work|<work>|g" -E -e 's/-srcfolder [^ ]+/-srcfolder <stage>/' "$1"; }
+same_as() { # <golden> <actual> <what>
+    if diff "$1" "$2" > "$work/diff.out"; then pass "$3"; else fail "$3" "$(cat "$work/diff.out")"; fi
+}
+same_as "$GOLD/release-assets.txt" "$run/release-assets.txt" "brand k2: the release assets (Step 9): exactly today's"
+same_as "$GOLD/sign-assets.txt" "$run/sign-assets.txt" "brand k2: the assets the signing approval lists (Step 1.55): exactly today's"
+norm "$T_LOG/xcrun.log" > "$work/xcrun.k2"; same_as "$GOLD/xcrun.txt" "$work/xcrun.k2" "brand k2: the notarizations and staples: exactly today's"
+norm "$T_LOG/codesign.log" > "$work/codesign.k2"; same_as "$GOLD/codesign.txt" "$work/codesign.k2" "brand k2: the Developer ID signings: exactly today's"
+norm "$T_LOG/hdiutil.log" > "$work/hdiutil.k2"; same_as "$GOLD/hdiutil.txt" "$work/hdiutil.k2" "brand k2: the DMG build: exactly today's"
+check '! has "Brand k2"' "brand k2 prints no brand line (its output is today's)"
+
 echo "A failing step (notarization refused):"
 : > "$T_LOG/forbidden.log"
 set +e
@@ -258,6 +276,70 @@ set -e
 check '[ "$rc" = 1 ] && grep -q "runs only in its scratch tree" "$work/inner.out" && [ ! -s "$T_LOG/forbidden.log" ] && [ "$before" = "$(cd "$src" && snapshot)" ]' \
     "a hand-set K2_RELEASE_DRY_INNER can't make the rehearsal run in the real checkout" "$(cat "$work/inner.out")"
 check '[ ! -e "$K2_RELEASE_LOCK" ]' "and the lock is released"
+
+echo "Another brand (K5 as a new app: brand/k5 with the id readiness B3 gives it):"
+# brand/k5 as it is, but with its own bundle id (dev.k5.app), outside the
+# checkout so the source stays as the checks above left it.
+mkdir -p "$work/k5brand"
+sed 's/^bundle_id = "dev.k2.app"$/bundle_id = "dev.k5.app"/' "$ROOT/brand/k5/brand.toml" > "$work/k5brand/brand.toml"
+check 'grep -qx "bundle_id = \"dev.k5.app\"" "$work/k5brand/brand.toml" && grep -qx "product = \"K5\"" "$work/k5brand/brand.toml"' \
+    "the test brand is K5 with bundle id dev.k5.app"
+for l in xcrun codesign hdiutil; do : > "$T_LOG/$l.log"; done
+: > "$T_LOG/forbidden.log"
+set +e
+(cd "$src" && K2_BRAND_DIR="$work/k5brand" K2_SKIP_WINDOWS_NSIS=1 bash scripts/release.sh --dry-run "$V") > "$work/k5.out" 2>&1
+rc=$?
+set -e
+k5has() { grep -qF -- "$1" "$work/k5.out"; }
+check '[ "$rc" = 0 ] && k5has "DRY_EXIT=0"' "a K5 rehearsal runs through (Windows left out)" "rc=$rc; tail: $(tail -30 "$work/k5.out")"
+check '[ ! -s "$T_LOG/forbidden.log" ]' "nothing publishing was called" "$(cat "$T_LOG/forbidden.log")"
+check 'k5has "Brand k5 ($work/k5brand): K5.app (dev.k5.app), K5.app.tar.gz, K5_${V}_aarch64.dmg, latest.json"' "it says which brand and names it releases"
+krun="$(ls -td "$work/dry/runs/$V-"* | head -1)"
+K5GOLD="$ROOT/tests/packaging/fixtures/release-names-k5"
+same_as "$K5GOLD/release-assets.txt" "$krun/release-assets.txt" "brand k5: the release assets (K5's app files; the K2 machine names): as in fixtures/release-names-k5"
+same_as "$K5GOLD/sign-assets.txt" "$krun/sign-assets.txt" "brand k5: the assets the signing approval lists: as in fixtures/release-names-k5"
+norm "$T_LOG/xcrun.log" > "$work/xcrun.k5"; same_as "$K5GOLD/xcrun.txt" "$work/xcrun.k5" "brand k5: the notarizations and staples (K5_<v>.zip, K5.app, the K5 DMG): as in fixtures/release-names-k5"
+norm "$T_LOG/codesign.log" > "$work/codesign.k5"; same_as "$K5GOLD/codesign.txt" "$work/codesign.k5" "brand k5: the Developer ID signings (inside K5.app): as in fixtures/release-names-k5"
+norm "$T_LOG/hdiutil.log" > "$work/hdiutil.k5"; same_as "$K5GOLD/hdiutil.txt" "$work/hdiutil.k5" "brand k5: the DMG (volume K5): as in fixtures/release-names-k5"
+check 'python3 -I -c "import json,sys; m=json.load(open(sys.argv[1])); e=m[\"platforms\"][\"darwin-aarch64\"]; sys.exit(0 if e[\"url\"].endswith(\"/v\"+sys.argv[2]+\"/K5.app.tar.gz\") and m[\"notes\"]==\"K5 v\"+sys.argv[2] else 1)" "$krun/latest.json" "$V"' \
+    "latest.json points at K5.app.tar.gz, notes K5 v$V" "$(cat "$krun/latest.json")"
+check 'k5has "[dry] would: git tag -fa v$V -m \"K5 v$V\""' "the tag message names K5"
+check 'k5has "K5.app is dev.k5.app (brand k5); notarizing it as K5_${V}.zip."' "Step 4 checks the app's bundle id before it goes to the notary"
+
+echo "Another brand: what is refused:"
+for l in xcrun codesign hdiutil; do : > "$T_LOG/$l.log"; done
+set +e
+(cd "$src" && K2_BRAND_DIR="$work/k5brand" K2_SKIP_WINDOWS_NSIS=1 T_APP_ID=dev.k2.app bash scripts/release.sh --dry-run "$V") > "$work/k5-id.out" 2>&1
+rc=$?
+set -e
+check '[ "$rc" != 0 ] && grep -qF "K5.app is dev.k2.app, but brand k5 ($work/k5brand) is dev.k5.app: refusing to notarize it" "$work/k5-id.out" && grep -qE "^  4 +FAIL" "$work/k5-id.out"' \
+    "a K5 build that came out as dev.k2.app stops at Step 4" "$(tail -20 "$work/k5-id.out")"
+check '! grep -q "K5_${V}.zip" "$T_LOG/xcrun.log"' "and never reaches Apple's notary" "$(cat "$T_LOG/xcrun.log")"
+k5refused() { # <name> <text> <env...>: refused before anything is built or locked for long
+    local name="$1" text="$2" rc
+    shift 2
+    : > "$T_LOG/ran.log"
+    set +e
+    (cd "$src" && env "$@" bash scripts/release.sh "$V") > "$work/k5-refused.out" 2>&1
+    rc=$?
+    set -e
+    if [ "$rc" != 0 ] && grep -qF -- "$text" "$work/k5-refused.out" && [ ! -s "$T_LOG/ran.log" ] && [ ! -e "$K2_RELEASE_LOCK" ] \
+        && [ ! -s "$T_LOG/forbidden.log" ] && [ "$before" = "$(cd "$src" && snapshot)" ]; then
+        pass "$name"
+    else
+        fail "$name" "rc=$rc; $(tail -5 "$work/k5-refused.out"); ran: $(cat "$T_LOG/ran.log")"
+    fi
+}
+k5refused "brand/k5 as committed (bundle id dev.k2.app) can't release: K5 is a new app" \
+    "has K2's bundle id dev.k2.app: K5 ships as a new app" K2_BRAND_DIR=brand/k5 K2_SKIP_WINDOWS_NSIS=1 K2_RELEASE_ALLOW_BRAND=k5
+k5refused "a real K5 release is refused while K5 is dark" \
+    "is dark until the K5 debut lanes land" K2_BRAND_DIR="$work/k5brand" K2_SKIP_WINDOWS_NSIS=1
+k5refused "K2_RELEASE_ALLOW_BRAND must name this brand" \
+    "is dark until the K5 debut lanes land" K2_BRAND_DIR="$work/k5brand" K2_SKIP_WINDOWS_NSIS=1 K2_RELEASE_ALLOW_BRAND=k2
+k5refused "K5 with the Windows build on is refused (it still names K2_<v>_x64-setup.exe)" \
+    "the Windows build still names K2_<v>_x64-setup.exe" K2_BRAND_DIR="$work/k5brand" K2_RELEASE_ALLOW_BRAND=k5
+k5refused "a brand folder that isn't there is refused" \
+    "can't be read" K2_BRAND_DIR="$work/no-such-brand"
 
 echo ""
 echo "release-dry-run: $pass passed, $fail failed"

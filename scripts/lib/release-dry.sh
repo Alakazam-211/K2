@@ -337,11 +337,11 @@ _k2dry_summary() {
         echo "  artifacts:"
         local p
         for p in \
-            "$proj/target/release/bundle/macos/K2.app" \
-            "$proj/target/release/bundle/macos/K2.app.tar.gz" \
-            "$proj/target/release/bundle/dmg/K2_${v}_aarch64.dmg" \
+            "$proj/target/release/bundle/macos/${K2RN_APP:-K2.app}" \
+            "$proj/target/release/bundle/macos/${K2RN_APP_TARBALL:-K2.app.tar.gz}" \
+            "$proj/target/release/bundle/dmg/${K2RN_DMG:-K2_${v}_aarch64.dmg}" \
             "$proj/target/release/daemon-dist" \
-            "$run/latest.json" \
+            "$run/${K2RN_APP_MANIFEST:-latest.json}" \
             "$run/daemon-latest.json" \
             "$run/release-notes.md" \
             "$proj/dist-windows" \
@@ -455,6 +455,9 @@ k2dry_install_overrides() {
     # state for the version, read-only, so the real run's prompt is no surprise.
     k2sa_open_session() { # <version> <base> <assets...>
         local version="$1" base="$2" out
+        # What the real run would ask the approver to sign (the tests diff it).
+        shift 2
+        printf '%s\n' "$@" > "$K2_RELEASE_DRY_RUN_DIR/sign-assets.txt"
         k2dry_skip_step "the signing approval (Touch ID) for v${version} at ${base:0:12}: nothing is signed in a rehearsal"
         if out="$(k2u_k2sign status "$version" 2>&1)"; then
             echo "  signer status for v${version} (read-only; the real run asks for its own approval):"
@@ -470,8 +473,12 @@ k2dry_install_overrides() {
 # k2dry_release_assets_check <asset>...
 k2dry_release_assets_check() {
     local a n=0 bad=0
+    : > "$K2_RELEASE_DRY_RUN_DIR/release-assets.txt"
     for a in "$@"; do
         n=$((n + 1))
+        # The asset names, in order (what GitHub would call each file; the
+        # tests diff this list).
+        printf '%s\n' "${a##*/}" >> "$K2_RELEASE_DRY_RUN_DIR/release-assets.txt"
         if [ -s "$a" ]; then
             printf '    %s (%s bytes)\n' "$a" "$(wc -c < "$a" | tr -d ' ')"
         else
@@ -485,18 +492,18 @@ k2dry_release_assets_check() {
 
 # ── Step 10 (dry): the manifests as written, checked the way the updaters
 # read them (minus the signatures, which are placeholders) ──
-# k2dry_check_manifests <latest.json> <daemon-latest.json> <mac daemon> <version> <repo> <tag> <u2 key id>
+# k2dry_check_manifests <latest.json> <daemon-latest.json> <mac daemon> <version> <repo> <tag> <u2 key id> <app update asset>
 k2dry_check_manifests() {
     python3 -I - "$@" <<'PY'
 import hashlib, json, sys
-latest, daemon, mac, version, repo, tag, u2 = sys.argv[1:8]
+latest, daemon, mac, version, repo, tag, u2, app_asset = sys.argv[1:9]
 base = "https://github.com/%s/releases/download/%s" % (repo, tag)
 bad = []
 m = json.load(open(latest))
 if m.get("version") != version:
     bad.append("latest.json version is %r" % m.get("version"))
 e = (m.get("platforms") or {}).get("darwin-aarch64") or {}
-if e.get("url") != base + "/K2.app.tar.gz":
+if e.get("url") != base + "/" + app_asset:
     bad.append("latest.json darwin-aarch64 url is %r" % e.get("url"))
 if not str(e.get("signature") or "").strip():
     bad.append("latest.json darwin-aarch64 has no signature field")

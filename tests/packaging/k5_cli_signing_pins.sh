@@ -237,11 +237,11 @@ for c in callers:
         bad(f"ORDER: {c}: k5-cli must be signed (line {sn}) before the main executable (line {main[0]})")
     if c == "scripts/release.sh":
         steps = [
-            (r'^ditto -c -k --keepParent "K2\.app" "/tmp/K2_\$\{VERSION\}\.zip"$', "zips the signed app"),
-            (r'^xcrun notarytool submit "/tmp/K2_\$\{VERSION\}\.zip"', "notarizes that zip"),
-            (r'^staple_with_retry "K2\.app"$', "staples the app"),
-            (r'^k2_k5_cli_verify_shipped "K2\.app" \|\| exit 1$', "checks the shipped k5-cli"),
-            (r'^k2_k5_cli_verify_tarball "target/release/bundle/macos/K2\.app\.tar\.gz" \|\| exit 1$', "checks the update bundle's k5-cli"),
+            (r'^ditto -c -k --keepParent "\$K2RN_APP" "/tmp/\$\{K2RN_NOTARY_ZIP\}"$', "zips the signed app"),
+            (r'^xcrun notarytool submit "/tmp/\$\{K2RN_NOTARY_ZIP\}"', "notarizes that zip"),
+            (r'^staple_with_retry "\$K2RN_APP"$', "staples the app"),
+            (r'^k2_k5_cli_verify_shipped "\$K2RN_APP" \|\| exit 1$', "checks the shipped k5-cli"),
+            (r'^k2_k5_cli_verify_tarball "target/release/bundle/macos/\$\{K2RN_APP_TARBALL\}" \|\| exit 1$', "checks the update bundle's k5-cli"),
         ]
         last = vn
         for pat, what in steps:
@@ -348,10 +348,10 @@ fresh "$H"
 
 # Rule 4: the callers.
 R=scripts/release.sh
-edit "$R" 's.replace("k2_k5_cli_sign \"target/release/bundle/macos/K2.app\" \"$SIGNING_IDENTITY\" || exit 1\n", "", 1).replace("k2_k5_cli_verify_signed \"target/release/bundle/macos/K2.app\" || exit 1\n", "k2_k5_cli_verify_signed \"target/release/bundle/macos/K2.app\" || exit 1\nk2_k5_cli_sign \"target/release/bundle/macos/K2.app\" \"$SIGNING_IDENTITY\" || exit 1\n", 1)'
+edit "$R" 's.replace("k2_k5_cli_sign \"target/release/bundle/macos/${K2RN_APP}\" \"$SIGNING_IDENTITY\" || exit 1\n", "", 1).replace("k2_k5_cli_verify_signed \"target/release/bundle/macos/${K2RN_APP}\" || exit 1\n", "k2_k5_cli_verify_signed \"target/release/bundle/macos/${K2RN_APP}\" || exit 1\nk2_k5_cli_sign \"target/release/bundle/macos/${K2RN_APP}\" \"$SIGNING_IDENTITY\" || exit 1\n", 1)'
 expect_fail "release.sh signing k5-cli after the outer app" "ORDER: $R: k5-cli must be signed"
 fresh "$R"
-edit "$R" 's.replace("k2_k5_cli_verify_shipped \"K2.app\" || exit 1\n", "", 1).replace("xcrun notarytool submit \"/tmp/K2_${VERSION}.zip\"", "k2_k5_cli_verify_shipped \"K2.app\" || exit 1\nxcrun notarytool submit \"/tmp/K2_${VERSION}.zip\"", 1)'
+edit "$R" 's.replace("k2_k5_cli_verify_shipped \"$K2RN_APP\" || exit 1\n", "", 1).replace("xcrun notarytool submit \"/tmp/${K2RN_NOTARY_ZIP}\"", "k2_k5_cli_verify_shipped \"$K2RN_APP\" || exit 1\nxcrun notarytool submit \"/tmp/${K2RN_NOTARY_ZIP}\"", 1)'
 expect_fail "release.sh checking the shipped k5-cli before notarizing" "checks the shipped k5-cli comes before"
 fresh "$R"
 B=scripts/build-app.sh

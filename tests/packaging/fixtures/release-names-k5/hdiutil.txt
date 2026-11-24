@@ -1,0 +1,1 @@
+hdiutil create -volname K5 -srcfolder <stage> -ov -format UDZO target/release/bundle/dmg/K5_9.8.7_aarch64.dmg

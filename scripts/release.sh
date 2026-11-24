@@ -407,6 +407,17 @@ if [ -f "$PROJECT_DIR/.env" ]; then
     set +a
     echo "Loaded .env"
 fi
+# The names this release gives the Mac app and its files, from the brand
+# (K2_BRAND_DIR, else brand/k2: K2.app, K2.app.tar.gz, K2_<v>_aarch64.dmg,
+# latest.json, ...). scripts/lib/release-names.sh lists them, and what a
+# brand other than k2 needs before it may release (still dark).
+# shellcheck source=scripts/lib/release-names.sh
+source "$PROJECT_DIR/scripts/lib/release-names.sh"
+k2rn_load "$PROJECT_DIR" "$VERSION" || exit 1
+k2rn_release_check || exit 1
+if [ "$K2RN_BRAND_ID" != k2 ]; then
+    echo "Brand ${K2RN_BRAND_ID} (${K2RN_BRAND_DIR}): ${K2RN_APP} (${K2RN_BUNDLE_ID}), ${K2RN_APP_TARBALL}, ${K2RN_DMG}, ${K2RN_APP_MANIFEST}"
+fi
 # shellcheck source=scripts/require-mail-oauth-build-env.sh
 source "$PROJECT_DIR/scripts/require-mail-oauth-build-env.sh"
 # Shared build step (also sources macos-daemon-helper-app.sh).
@@ -502,7 +513,7 @@ case "${K2_RELEASE_RESUME:-}" in
     ;;
 esac
 if [ "$SKIP_BUILD" = 1 ]; then
-    DMG_RESUME="target/release/bundle/dmg/K2_${VERSION}_aarch64.dmg"
+    DMG_RESUME="target/release/bundle/dmg/${K2RN_DMG}"
     if [ ! -f "$DMG_RESUME" ]; then
         echo "ERROR: K2_RELEASE_RESUME=${K2_RELEASE_RESUME} but missing $DMG_RESUME" >&2
         exit 1
@@ -733,7 +744,7 @@ k2_compute_fatal() {
     echo "  FATAL (K2 Compute, stage 1): $*" >&2
     [ -n "$K2_SHADOW_STATE" ] && echo "  FATAL: audit: ${K2_SHADOW_STATE}/summary.txt" >&2
     echo "  FATAL: nothing was pushed, tagged or published (K2_COMPUTE_FALLBACK=0). Fix it and re-run, or let GitHub build Linux:" >&2
-    if [ -f "$PROJECT_DIR/target/release/bundle/dmg/K2_${VERSION}_aarch64.dmg" ]; then
+    if [ -f "$PROJECT_DIR/target/release/bundle/dmg/${K2RN_DMG}" ]; then
         # The Mac build and notarization are done: reuse them.
         echo "  FATAL:   K2_LINUX_BUILDS=github K2_RELEASE_RESUME=8 ./scripts/release.sh ${VERSION}   (8 = publish only; keeps this Mac build)" >&2
     else
@@ -1448,7 +1459,7 @@ if [ "$K2_SIGNER" = k2sign ]; then
     if [ "$(git log -1 --format=%s HEAD)" = "chore(release): ${TAG}" ]; then
         K2_SIGN_BASE="$(git rev-parse HEAD^)"
     fi
-    K2_SIGN_ASSETS=(K2.app.tar.gz k2-daemon-macos-aarch64 k2-daemon-linux-x86_64 k2-daemon-linux-aarch64 k5-cli-linux-x86_64 k5-cli-linux-aarch64)
+    K2_SIGN_ASSETS=("$K2RN_APP_TARBALL" k2-daemon-macos-aarch64 k2-daemon-linux-x86_64 k2-daemon-linux-aarch64 k5-cli-linux-x86_64 k5-cli-linux-aarch64)
     if [ "${K2_WEB_MANIFEST_K5:-0}" = 1 ]; then
         # Step 8.65's manifest: named here, so the approval covers it.
         K2_SIGN_ASSETS+=(web-bundle-manifest-k5.json)
@@ -1458,7 +1469,7 @@ if [ "$K2_SIGNER" = k2sign ]; then
         K2_SIGN_ASSETS+=(k2-successor.json)
     fi
     if [ "${K2_SKIP_WINDOWS_NSIS}" != "1" ]; then
-        K2_SIGN_ASSETS+=(--windows setup.exe "K2_${VERSION}_x64-setup.exe")
+        K2_SIGN_ASSETS+=(--windows setup.exe "$K2RN_SETUP_EXE")
     fi
     _rt_start 1.55:approval "Waiting for a person to approve the signing (Touch ID, password or phone)" waiting
     k2sa_open_session "$VERSION" "$K2_SIGN_BASE" "${K2_SIGN_ASSETS[@]}" || exit 1
@@ -1510,7 +1521,7 @@ echo ""
 echo "Step 2: Building release (K2.app + sidecars)..."
 export APPLE_SIGNING_IDENTITY="$SIGNING_IDENTITY"
 export APPLE_TEAM_ID="36B8R93HXV"
-k2_build_mac_binaries "target/release/bundle/macos/K2.app"
+k2_build_mac_binaries "target/release/bundle/macos/${K2RN_APP}"
 echo "  Build complete."
 
 # ── Step 3: Sign with hardened runtime ──
@@ -1536,33 +1547,33 @@ fi
 # Its universal file has an x86_64 slice the linker leaves unsigned, and
 # signing Contents/MacOS/k2 (the bundle's main executable) refuses unsigned
 # code beside it ("code object is not signed at all ... k5-cli").
-k2_k5_cli_sign "target/release/bundle/macos/K2.app" "$SIGNING_IDENTITY" || exit 1
+k2_k5_cli_sign "target/release/bundle/macos/${K2RN_APP}" "$SIGNING_IDENTITY" || exit 1
 codesign --force --options runtime --timestamp \
     --entitlements "$ENTITLEMENTS" \
     --sign "$SIGNING_IDENTITY" \
-    "target/release/bundle/macos/K2.app/Contents/MacOS/k2"
+    "target/release/bundle/macos/${K2RN_APP}/Contents/MacOS/k2"
 # Nested K2 Daemon.app: its own, smaller entitlements (K2 vault KV6/VS14).
 DAEMON_ENTITLEMENTS="${PROJECT_DIR}/src-tauri/entitlements-daemon.plist"
 [ -f "$DAEMON_ENTITLEMENTS" ] || { echo "  FATAL: daemon entitlements not found at $DAEMON_ENTITLEMENTS" >&2; exit 1; }
-k2_daemon_helper_sign "target/release/bundle/macos/K2.app" "$SIGNING_IDENTITY" "$DAEMON_ENTITLEMENTS"
+k2_daemon_helper_sign "target/release/bundle/macos/${K2RN_APP}" "$SIGNING_IDENTITY" "$DAEMON_ENTITLEMENTS"
 # Nested K2 Screen.app (remote desktop): hardened runtime, no entitlements.
-k2_screen_helper_sign "target/release/bundle/macos/K2.app" "$SIGNING_IDENTITY"
+k2_screen_helper_sign "target/release/bundle/macos/${K2RN_APP}" "$SIGNING_IDENTITY"
 # Nested K5 Handover.app (brand k5): runtime,kill,hard,library, no entitlements.
-if k5_handover_wanted; then k5_handover_sign "target/release/bundle/macos/K2.app" "$SIGNING_IDENTITY" || exit 1; fi
+if k5_handover_wanted; then k5_handover_sign "target/release/bundle/macos/${K2RN_APP}" "$SIGNING_IDENTITY" || exit 1; fi
 codesign --force --options runtime --timestamp \
     --entitlements "$ENTITLEMENTS" \
     --sign "$SIGNING_IDENTITY" \
-    "target/release/bundle/macos/K2.app/Contents/MacOS/k2-menubar"
+    "target/release/bundle/macos/${K2RN_APP}/Contents/MacOS/k2-menubar"
 codesign --force --options runtime --timestamp \
     --sign "$SIGNING_IDENTITY" \
-    "target/release/bundle/macos/K2.app/Contents/MacOS/k2-power-helper"
+    "target/release/bundle/macos/${K2RN_APP}/Contents/MacOS/k2-power-helper"
 codesign --force --options runtime --timestamp \
     --sign "$SIGNING_IDENTITY" \
-    "target/release/bundle/macos/K2.app/Contents/MacOS/k2-node"
+    "target/release/bundle/macos/${K2RN_APP}/Contents/MacOS/k2-node"
 # frpc tunnel sidecar (Tauri externalBin → Contents/MacOS/frpc). Re-sign
 # with hardened runtime so the binary the app stages to ~/.k2/bin/frpc
 # is notarization-covered and runs without a Gatekeeper quarantine block.
-FRPC_BIN="target/release/bundle/macos/K2.app/Contents/MacOS/frpc"
+FRPC_BIN="target/release/bundle/macos/${K2RN_APP}/Contents/MacOS/frpc"
 if [ -x "$FRPC_BIN" ]; then
     codesign --force --options runtime --timestamp \
         --sign "$SIGNING_IDENTITY" \
@@ -1575,27 +1586,27 @@ fi
 codesign --force --options runtime --timestamp \
     --entitlements "$ENTITLEMENTS" \
     --sign "$SIGNING_IDENTITY" \
-    "target/release/bundle/macos/K2.app"
+    "target/release/bundle/macos/${K2RN_APP}"
 echo "  Signed (main + K2 Daemon.app + k2-ptyd + k2-export + k2-deckrender + k2-scenerender + K2 Screen.app + k5-cli + frpc + bundle) with entitlements."
-k2_daemon_helper_verify "target/release/bundle/macos/K2.app"
-k2_daemon_helper_verify_signed "target/release/bundle/macos/K2.app"
-k2_k5_cli_verify_signed "target/release/bundle/macos/K2.app" || exit 1
+k2_daemon_helper_verify "target/release/bundle/macos/${K2RN_APP}"
+k2_daemon_helper_verify_signed "target/release/bundle/macos/${K2RN_APP}"
+k2_k5_cli_verify_signed "target/release/bundle/macos/${K2RN_APP}" || exit 1
 # K2 Screen: identifier, runtime, team, no forbidden entitlement, and the
 # AMFI exec check (it matters most once a provisioning profile rides in it).
-k2_screen_helper_verify "target/release/bundle/macos/K2.app"
-k2_screen_helper_verify_signed "target/release/bundle/macos/K2.app"
+k2_screen_helper_verify "target/release/bundle/macos/${K2RN_APP}"
+k2_screen_helper_verify_signed "target/release/bundle/macos/${K2RN_APP}"
 # K5 Handover.app: the flags K2 0.46.20 checks (brand k5); none elsewhere (C11).
 if k5_handover_wanted; then
-    k5_handover_verify "target/release/bundle/macos/K2.app" || exit 1
-    k5_handover_verify_signed "target/release/bundle/macos/K2.app" || exit 1
+    k5_handover_verify "target/release/bundle/macos/${K2RN_APP}" || exit 1
+    k5_handover_verify_signed "target/release/bundle/macos/${K2RN_APP}" || exit 1
 else
-    k5_handover_verify_absent "target/release/bundle/macos/K2.app" || exit 1
+    k5_handover_verify_absent "target/release/bundle/macos/${K2RN_APP}" || exit 1
 fi
 # The bridge's strings check (PRD bridge 6.4, T2c): no program in the signed
 # bundle holds the handover's test-rig successor or a debug k2-deskd's
 # marker; in a partner build (K2_BRAND_DIR), none of the switch's words
 # either (T23). Reads only. The DMG is made from this same bundle (Step 6).
-k2_bridge_strings_check "target/release/bundle/macos/K2.app" || exit 1
+k2_bridge_strings_check "target/release/bundle/macos/${K2RN_APP}" || exit 1
 
 # ── Step 3.5: Launch smoke-test — catch AMFI exec rejections (0.40.6 regression) ──
 k2dry_step 3.5 "Launch smoke-test (AMFI)"
@@ -1611,7 +1622,7 @@ echo "Step 3.5: Launch smoke-test (AMFI exec check)..."
 # `k2 --version` prints and exits before the app starts (0.46.6), so this
 # check never runs the daemon version check from an uninstalled bundle
 # (that used to kickstart the running daemon). Exit 0 = launchable.
-SMOKE_BIN="target/release/bundle/macos/K2.app/Contents/MacOS/k2"
+SMOKE_BIN="target/release/bundle/macos/${K2RN_APP}/Contents/MacOS/k2"
 "$SMOKE_BIN" --version >/tmp/k2-smoke.out 2>&1 &
 SMOKE_PID=$!
 sleep 2
@@ -1657,7 +1668,7 @@ STANDALONE_STAGE="$PROJECT_DIR/target/release/standalone-daemon"
 if [ "${K2_STANDALONE_DAEMON_EARLY:-1}" = "1" ]; then
     echo ""
     echo "Step 3.6: Standalone daemon build in the background..."
-    k2_standalone_macos_daemon_start "$PROJECT_DIR/target/release/bundle/macos/K2.app" "$STANDALONE_STAGE" "$PROJECT_DIR" || exit 1
+    k2_standalone_macos_daemon_start "$PROJECT_DIR/target/release/bundle/macos/${K2RN_APP}" "$STANDALONE_STAGE" "$PROJECT_DIR" || exit 1
 fi
 
 # ── Step 4: Notarize app via ZIP ──
@@ -1676,7 +1687,7 @@ _rt_start 4:node-submit "Submit k2-node for notarization (collected at 8.55)"
 if [ "${K2_SKIP_NODE_NOTARIZE:-0}" != "1" ]; then
     rm -rf "$(dirname "$NODE_NOTARY_COPY")"
     mkdir -p "$(dirname "$NODE_NOTARY_COPY")"
-    cp "$PROJECT_DIR/target/release/bundle/macos/K2.app/Contents/MacOS/k2-node" "$NODE_NOTARY_COPY"
+    cp "$PROJECT_DIR/target/release/bundle/macos/${K2RN_APP}/Contents/MacOS/k2-node" "$NODE_NOTARY_COPY"
     chmod 0755 "$NODE_NOTARY_COPY"
     codesign --verify --strict \
         -R '=anchor apple generic and certificate leaf[subject.OU] = "36B8R93HXV"' \
@@ -1692,29 +1703,30 @@ if [ "${K2_SKIP_NODE_NOTARIZE:-0}" != "1" ]; then
 fi
 _rt_end 4:node-submit
 cd target/release/bundle/macos
-ditto -c -k --keepParent "K2.app" "/tmp/K2_${VERSION}.zip"
+k2rn_check_app "$K2RN_APP" || exit 1
+ditto -c -k --keepParent "$K2RN_APP" "/tmp/${K2RN_NOTARY_ZIP}"
 NOTARY_AUTH=()
 while IFS= read -r arg; do NOTARY_AUTH+=("$arg"); done < <(notary_auth_args)
 _rt_start 4:app-notarize "Apple notarization of the app (submit + wait)"
-xcrun notarytool submit "/tmp/K2_${VERSION}.zip" \
+xcrun notarytool submit "/tmp/${K2RN_NOTARY_ZIP}" \
     "${NOTARY_AUTH[@]}" --wait
 _rt_end 4:app-notarize
 _rt_start 4:app-staple "Staple the app"
-staple_with_retry "K2.app"
+staple_with_retry "$K2RN_APP"
 _rt_end 4:app-staple
 echo "  App notarized and stapled."
 # k2-ptyd (P2): the notarized app still ships the signed nested PTY host.
-k2_daemon_helper_verify_shipped_ptyd "K2.app"
+k2_daemon_helper_verify_shipped_ptyd "$K2RN_APP"
 # The export worker (vs-live §3.1): signed and nested the same way.
-k2_daemon_helper_verify_shipped_export "K2.app"
+k2_daemon_helper_verify_shipped_export "$K2RN_APP"
 # The .pptx slide renderer: signed and nested the same way.
-k2_daemon_helper_verify_shipped_deckrender "K2.app"
+k2_daemon_helper_verify_shipped_deckrender "$K2RN_APP"
 # The 3D stills renderer: signed and nested the same way.
-k2_daemon_helper_verify_shipped_scenerender "K2.app"
+k2_daemon_helper_verify_shipped_scenerender "$K2RN_APP"
 # K2 Screen (remote desktop): signed, nested and notarized with the app.
-k2_screen_helper_verify_shipped "K2.app"
+k2_screen_helper_verify_shipped "$K2RN_APP"
 # The k5 command's program: signed and notarized with the app.
-k2_k5_cli_verify_shipped "K2.app" || exit 1
+k2_k5_cli_verify_shipped "$K2RN_APP" || exit 1
 # The background standalone daemon build (Step 3.6): stop now if it failed.
 k2_standalone_macos_daemon_poll "$STANDALONE_STAGE" || exit 1
 
@@ -1724,25 +1736,25 @@ _rt_step 5 "Update bundle (tar.gz) + its signatures"
 echo ""
 echo "Step 5: Creating and signing update bundle..."
 cd "$PROJECT_DIR"
-COPYFILE_DISABLE=1 tar -czf "target/release/bundle/macos/K2.app.tar.gz" \
-    -C "target/release/bundle/macos" "K2.app"
+COPYFILE_DISABLE=1 tar -czf "target/release/bundle/macos/${K2RN_APP_TARBALL}" \
+    -C "target/release/bundle/macos" "$K2RN_APP"
 # k2-ptyd (P59): the desktop update installs this bundle; it must carry the
 # PTY host, or agents would stop surviving after the update.
-k2_daemon_helper_verify_tarball_ptyd "target/release/bundle/macos/K2.app.tar.gz"
-k2_daemon_helper_verify_tarball_export "target/release/bundle/macos/K2.app.tar.gz"
-k2_daemon_helper_verify_tarball_deckrender "target/release/bundle/macos/K2.app.tar.gz"
-k2_daemon_helper_verify_tarball_scenerender "target/release/bundle/macos/K2.app.tar.gz"
-k2_screen_helper_verify_tarball "target/release/bundle/macos/K2.app.tar.gz"
-k2_k5_cli_verify_tarball "target/release/bundle/macos/K2.app.tar.gz" || exit 1
+k2_daemon_helper_verify_tarball_ptyd "target/release/bundle/macos/${K2RN_APP_TARBALL}"
+k2_daemon_helper_verify_tarball_export "target/release/bundle/macos/${K2RN_APP_TARBALL}"
+k2_daemon_helper_verify_tarball_deckrender "target/release/bundle/macos/${K2RN_APP_TARBALL}"
+k2_daemon_helper_verify_tarball_scenerender "target/release/bundle/macos/${K2RN_APP_TARBALL}"
+k2_screen_helper_verify_tarball "target/release/bundle/macos/${K2RN_APP_TARBALL}"
+k2_k5_cli_verify_tarball "target/release/bundle/macos/${K2RN_APP_TARBALL}" || exit 1
 
 # Sign the update bundle with the update key. The Tauri app updater reads
 # the signature base64-wrapped (b64), exactly as the tauri signer wrote it.
-k2u_sign u1 "target/release/bundle/macos/K2.app.tar.gz" K2.app.tar.gz "$VERSION" \
-    "target/release/bundle/macos/K2.app.tar.gz.sig" b64
+k2u_sign u1 "target/release/bundle/macos/${K2RN_APP_TARBALL}" "$K2RN_APP_TARBALL" "$VERSION" \
+    "target/release/bundle/macos/${K2RN_APP_TARBALL}.sig" b64
 # U2 (SS5): the only signature 0.46.6+ apps accept; goes into latest.json
 # `k2_signatures` at Step 8.
-k2u_sign u2 "target/release/bundle/macos/K2.app.tar.gz" K2.app.tar.gz "$VERSION" \
-    "target/release/bundle/macos/K2.app.tar.gz.sig2" raw
+k2u_sign u2 "target/release/bundle/macos/${K2RN_APP_TARBALL}" "$K2RN_APP_TARBALL" "$VERSION" \
+    "target/release/bundle/macos/${K2RN_APP_TARBALL}.sig2" raw
 echo "  Update bundle signed (U1 + U2)."
 
 # ── Step 6: Create DMG from notarized app ──
@@ -1750,7 +1762,7 @@ k2dry_step 6 "DMG"
 _rt_step 6 "DMG"
 echo ""
 echo "Step 6: Creating DMG..."
-rm -f "target/release/bundle/dmg/K2_${VERSION}_aarch64.dmg"
+rm -f "target/release/bundle/dmg/${K2RN_DMG}"
 # Stage the notarized app NEXT TO an /Applications symlink so the mounted
 # DMG shows the standard "drag K2 → Applications" drop target. A bare
 # `-srcfolder K2.app` packs only the app, so users see no Applications
@@ -1758,7 +1770,7 @@ rm -f "target/release/bundle/dmg/K2_${VERSION}_aarch64.dmg"
 # we recreate the DMG here from the stapled app). `ditto` preserves the
 # app's signature + stapled notarization ticket.
 DMG_STAGE="$(mktemp -d)"
-ditto "target/release/bundle/macos/K2.app" "$DMG_STAGE/K2.app"
+ditto "target/release/bundle/macos/${K2RN_APP}" "$DMG_STAGE/${K2RN_APP}"
 # Styled DMG (background art + icon layout from tauri.conf.json) via tauri's
 # own vendored create-dmg script, which `tauri build` leaves behind. Plain
 # hdiutil ships a bare white window — the styling lives in the volume's
@@ -1767,21 +1779,21 @@ ditto "target/release/bundle/macos/K2.app" "$DMG_STAGE/K2.app"
 # Fallback: bare hdiutil + symlink (script missing / headless session where
 # the Finder AppleScript pass can't run).
 BUNDLE_DMG="target/release/bundle/dmg/bundle_dmg.sh"
-DMG_OUT="target/release/bundle/dmg/K2_${VERSION}_aarch64.dmg"
+DMG_OUT="target/release/bundle/dmg/${K2RN_DMG}"
 if [ -x "$BUNDLE_DMG" ] && bash "$BUNDLE_DMG" \
-    --volname "K2" \
+    --volname "$K2RN_PRODUCT" \
     --background "src-tauri/icons/dmg-background.png" \
     --window-size 660 400 \
     --icon-size 100 \
-    --icon "K2.app" 180 170 \
+    --icon "$K2RN_APP" 180 170 \
     --app-drop-link 480 170 \
-    --hide-extension "K2.app" \
+    --hide-extension "$K2RN_APP" \
     "$DMG_OUT" "$DMG_STAGE"; then
     echo "  Styled DMG created (background + layout)."
 else
     echo "  WARN: styled DMG failed or bundle_dmg.sh missing — falling back to plain hdiutil."
     ln -s /Applications "$DMG_STAGE/Applications"
-    hdiutil create -volname "K2" \
+    hdiutil create -volname "$K2RN_PRODUCT" \
         -srcfolder "$DMG_STAGE" \
         -ov -format UDZO \
         "$DMG_OUT"
@@ -1789,7 +1801,7 @@ fi
 rm -rf "$DMG_STAGE"
 codesign --force --timestamp \
     --sign "$SIGNING_IDENTITY" \
-    "target/release/bundle/dmg/K2_${VERSION}_aarch64.dmg"
+    "target/release/bundle/dmg/${K2RN_DMG}"
 
 # ── Step 7: Notarize DMG ──
 k2dry_step 7 "Notarize + staple the DMG"
@@ -1797,11 +1809,11 @@ _rt_step 7 "Notarize + staple the DMG"
 echo ""
 echo "Step 7: Notarizing DMG..."
 _rt_start 7:dmg-notarize "Apple notarization of the DMG (submit + wait)"
-xcrun notarytool submit "target/release/bundle/dmg/K2_${VERSION}_aarch64.dmg" \
+xcrun notarytool submit "target/release/bundle/dmg/${K2RN_DMG}" \
     "${NOTARY_AUTH[@]}" --wait
 _rt_end 7:dmg-notarize
 _rt_start 7:dmg-staple "Staple the DMG"
-staple_with_retry "target/release/bundle/dmg/K2_${VERSION}_aarch64.dmg"
+staple_with_retry "target/release/bundle/dmg/${K2RN_DMG}"
 _rt_end 7:dmg-staple
 echo "  DMG notarized and stapled."
 k2_standalone_macos_daemon_poll "$STANDALONE_STAGE" || exit 1
@@ -1833,7 +1845,7 @@ if [ "${K2_STANDALONE_OVERLAP_VM:-0}" != "1" ] && [ -n "$K2_STANDALONE_PID" ]; t
 fi
 _rt_start 7.5:vm-smoke "VM pairing smoke"
 "$PROJECT_DIR/scripts/vm-newuser-pair-smoke.sh" \
-  "$PROJECT_DIR/target/release/bundle/dmg/K2_${VERSION}_aarch64.dmg" \
+  "$PROJECT_DIR/target/release/bundle/dmg/${K2RN_DMG}" \
   "$VERSION"
 _rt_end 7.5:vm-smoke
 else
@@ -1853,17 +1865,17 @@ echo "Step 8: Generating latest.json..."
 # Dual-signing is fail closed both ways: without the U1 (bridge) signature
 # every install on 0.46.5 or older is stranded, so a missing or bad one is
 # fatal here, never an empty "signature" field.
-SIG_FILE="target/release/bundle/macos/K2.app.tar.gz.sig"
+SIG_FILE="target/release/bundle/macos/${K2RN_APP_TARBALL}.sig"
 [ -s "$SIG_FILE" ] || { echo "FATAL: $SIG_FILE missing or empty (Step 5 signs the bundle with U1)" >&2; exit 1; }
-k2u_verify_u1 "target/release/bundle/macos/K2.app.tar.gz" "$SIG_FILE" K2.app.tar.gz \
+k2u_verify_u1 "target/release/bundle/macos/${K2RN_APP_TARBALL}" "$SIG_FILE" "$K2RN_APP_TARBALL" \
     || { echo "FATAL: the bundle's U1 signature does not verify; installs on 0.46.5 or older could not update" >&2; exit 1; }
 SIG_CONTENT=$(cat "$SIG_FILE")
 
 # U2 (SS4/SS5): `k2_signatures` = {"<U2 key id>": "<base64 of the minisig>"},
 # the only signature 0.46.6+ apps read. Checked here the way they check it.
-APP_SIG2_FILE="target/release/bundle/macos/K2.app.tar.gz.sig2"
+APP_SIG2_FILE="target/release/bundle/macos/${K2RN_APP_TARBALL}.sig2"
 [ -f "$APP_SIG2_FILE" ] || { echo "FATAL: $APP_SIG2_FILE missing (Step 5 signs the bundle with U2)" >&2; exit 1; }
-k2u_verify_u2 "target/release/bundle/macos/K2.app.tar.gz" "$APP_SIG2_FILE" K2.app.tar.gz "$VERSION" \
+k2u_verify_u2 "target/release/bundle/macos/${K2RN_APP_TARBALL}" "$APP_SIG2_FILE" "$K2RN_APP_TARBALL" "$VERSION" \
     || { echo "FATAL: the bundle's U2 signature does not verify; no 0.46.6+ app could update" >&2; exit 1; }
 U2_KEY_ID="$(k2u_slot_key_id u2)"
 APP_SIG2_B64="$(k2u_b64 "$APP_SIG2_FILE")"
@@ -1875,17 +1887,18 @@ PUB_DATE=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
 # updates" fails with "None of the fallback platforms windows-x86_64 were
 # found" until that merge (0.40.95 incident).
 # A dry run writes it to its run dir (never uploaded).
-LATEST_JSON="/tmp/latest.json"
-if k2dry_on; then LATEST_JSON="$K2_RELEASE_DRY_RUN_DIR/latest.json"; fi
+# Named for the brand's update feed (latest.json for K2): the asset is the file's name.
+LATEST_JSON="/tmp/${K2RN_APP_MANIFEST}"
+if k2dry_on; then LATEST_JSON="$K2_RELEASE_DRY_RUN_DIR/${K2RN_APP_MANIFEST}"; fi
 cat > "$LATEST_JSON" <<MANIFEST
 {
   "version": "${VERSION}",
-  "notes": "K2 ${TAG}",
+  "notes": "${K2RN_PRODUCT} ${TAG}",
   "pub_date": "${PUB_DATE}",
   "platforms": {
     "darwin-aarch64": {
       "signature": "${SIG_CONTENT}",
-      "url": "https://github.com/${RELEASE_REPO}/releases/download/${TAG}/K2.app.tar.gz",
+      "url": "https://github.com/${RELEASE_REPO}/releases/download/${TAG}/${K2RN_APP_TARBALL}",
       "k2_signatures": { "${U2_KEY_ID}": "${APP_SIG2_B64}" }
     }
   }
@@ -1950,9 +1963,9 @@ mkdir -p "$DIST_DIR"
 MAC_ASSET="k2-daemon-macos-aarch64"
 _rt_start 8.5:standalone-daemon "Standalone daemon: collect the background build (or build it here)"
 if [ -n "$K2_STANDALONE_PID" ] || [ -n "$K2_STANDALONE_RC" ]; then
-k2_standalone_macos_daemon_finish "$PROJECT_DIR/target/release/bundle/macos/K2.app" "$STANDALONE_STAGE" "$DIST_DIR/$MAC_ASSET" || exit 1
+k2_standalone_macos_daemon_finish "$PROJECT_DIR/target/release/bundle/macos/${K2RN_APP}" "$STANDALONE_STAGE" "$DIST_DIR/$MAC_ASSET" || exit 1
 else
-k2_build_standalone_macos_daemon "$PROJECT_DIR/target/release/bundle/macos/K2.app" "$DIST_DIR/$MAC_ASSET" "$PROJECT_DIR"
+k2_build_standalone_macos_daemon "$PROJECT_DIR/target/release/bundle/macos/${K2RN_APP}" "$DIST_DIR/$MAC_ASSET" "$PROJECT_DIR"
 fi
 _rt_end 8.5:standalone-daemon
 
@@ -2041,7 +2054,7 @@ _rt_step 8.55 "Standalone macOS k2-node (notarization collected)"
 echo ""
 echo "Step 8.55: Standalone macOS k2-node asset..."
 NODE_MAC_ASSET="k2-node-macos-aarch64"
-NODE_MAC_SRC="$PROJECT_DIR/target/release/bundle/macos/K2.app/Contents/MacOS/k2-node"
+NODE_MAC_SRC="$PROJECT_DIR/target/release/bundle/macos/${K2RN_APP}/Contents/MacOS/k2-node"
 [ -f "$NODE_MAC_SRC" ] || { echo "  FATAL: $NODE_MAC_SRC missing (Step 2.5 bundles it)" >&2; exit 1; }
 cp "$NODE_MAC_SRC" "$DIST_DIR/$NODE_MAC_ASSET"
 chmod 0755 "$DIST_DIR/$NODE_MAC_ASSET"
@@ -2137,8 +2150,8 @@ _rt_step 9a "Release assets and notes"
 echo ""
 echo "Step 9: Creating GitHub release ${TAG}..."
 ASSETS=(
-    "target/release/bundle/dmg/K2_${VERSION}_aarch64.dmg"
-    "target/release/bundle/macos/K2.app.tar.gz"
+    "target/release/bundle/dmg/${K2RN_DMG}"
+    "target/release/bundle/macos/${K2RN_APP_TARBALL}"
 )
 [ -f "$SIG_FILE" ] && ASSETS+=("$SIG_FILE")
 ASSETS+=("$LATEST_JSON")
@@ -2278,11 +2291,11 @@ k2_shadow_tree_check
 _rt_start 8.9:push-tag "Push main and the tag to GitHub"
 if k2dry_on; then
     k2dry_would "git push origin HEAD:main (main would get the release commit: tree $(git rev-parse --short "${K2_RELEASE_TREE_REF}^{tree}") on $(git rev-parse --short HEAD))"
-    k2dry_would "git tag -fa $TAG -m \"K2 ${TAG}\" (a tag is a shared ref: not even made locally)"
+    k2dry_would "git tag -fa $TAG -m \"${K2RN_PRODUCT} ${TAG}\" (a tag is a shared ref: not even made locally)"
     k2dry_would "git push origin refs/tags/${TAG} --force"
 else
 git push origin HEAD:main
-git tag -fa "$TAG" -m "K2 ${TAG}"
+git tag -fa "$TAG" -m "${K2RN_PRODUCT} ${TAG}"
 git push origin "refs/tags/${TAG}" --force
 echo "  Pushed main + tag ${TAG} at $(git rev-parse --short HEAD)."
 fi
@@ -2426,7 +2439,7 @@ if k2dry_on; then
     k2dry_skip "fetching the published latest.json and daemon-latest.json (no release in a rehearsal; the files as written are checked below)"
 else
 _rt_start 10:endpoints "Wait for the updater endpoints to serve this version"
-verify_manifest "app latest.json"    "${VERIFY_BASE}/latest.json"
+verify_manifest "app ${K2RN_APP_MANIFEST}"    "${VERIFY_BASE}/${K2RN_APP_MANIFEST}"
 verify_manifest "daemon-latest.json" "${VERIFY_BASE}/daemon-latest.json"
 _rt_end 10:endpoints "${VERIFY_FAILED:+fail}"
 fi
@@ -2443,14 +2456,14 @@ k2_verify_published_u2() {
     local tagbase="https://github.com/${RELEASE_REPO}/releases/download/${TAG}" d attempt
     d="$(mktemp -d -t k2-u2-verify)"
     for attempt in 1 2 3 4 5 6; do
-        if curl -fsSL --max-time 30 "$tagbase/latest.json" -o "$d/latest.json" \
+        if curl -fsSL --max-time 30 "$tagbase/${K2RN_APP_MANIFEST}" -o "$d/latest.json" \
             && curl -fsSL --max-time 30 "$tagbase/daemon-latest.json" -o "$d/daemon-latest.json"; then
             break
         fi
         [ "$attempt" = 6 ] && { echo "  ✗ could not fetch the published manifests" >&2; return 1; }
         sleep 15
     done
-    python3 -I - "$d/latest.json" "$tagbase/K2.app.tar.gz" "$U2_KEY_ID" "$VERSION" > "$d/app.sig2" <<'PY' \
+    python3 -I - "$d/latest.json" "$tagbase/${K2RN_APP_TARBALL}" "$U2_KEY_ID" "$VERSION" > "$d/app.sig2" <<'PY' \
         || { echo "  ✗ latest.json darwin-aarch64 has no k2_signatures for U2 ($U2_KEY_ID)" >&2; return 1; }
 import base64, json, sys
 m = json.load(open(sys.argv[1]))
@@ -2458,7 +2471,7 @@ e = m["platforms"]["darwin-aarch64"]
 assert m["version"] == sys.argv[4] and e["url"] == sys.argv[2]
 sys.stdout.write(base64.b64decode(e["k2_signatures"][sys.argv[3]]).decode())
 PY
-    k2u_verify_u2 "target/release/bundle/macos/K2.app.tar.gz" "$d/app.sig2" K2.app.tar.gz "$VERSION" \
+    k2u_verify_u2 "target/release/bundle/macos/${K2RN_APP_TARBALL}" "$d/app.sig2" "$K2RN_APP_TARBALL" "$VERSION" \
         || { echo "  ✗ the published app k2_signatures does not verify" >&2; return 1; }
     python3 -I - "$d/daemon-latest.json" "$tagbase/${MAC_ASSET}.sig2" "$MAC_SHA256" <<'PY' \
         || { echo "  ✗ daemon-latest.json macos-aarch64 has no (or a wrong) sig2" >&2; return 1; }
@@ -2478,7 +2491,7 @@ s = json.load(open(sys.argv[1]))["platforms"]["darwin-aarch64"]["signature"]
 assert s.strip()
 sys.stdout.write(s)
 PY
-    k2u_verify_u1 "target/release/bundle/macos/K2.app.tar.gz" "$d/app.sig" K2.app.tar.gz \
+    k2u_verify_u1 "target/release/bundle/macos/${K2RN_APP_TARBALL}" "$d/app.sig" "$K2RN_APP_TARBALL" \
         || { echo "  ✗ the published app signature (U1) does not verify" >&2; return 1; }
     curl -fsSL --max-time 30 "$tagbase/${MAC_ASSET}.sig" -o "$d/mac.sig" \
         || { echo "  ✗ could not fetch ${MAC_ASSET}.sig" >&2; return 1; }
@@ -2488,7 +2501,7 @@ PY
     echo "  ✓ latest.json k2_signatures and ${MAC_ASSET}.sig2 verify with UPDATER_KEYS; the U1 bridge signatures verify too"
 }
 if k2dry_on; then
-    k2dry_check_manifests "$LATEST_JSON" "$DIST_DIR/daemon-latest.json" "$DIST_DIR/$MAC_ASSET" "$VERSION" "$RELEASE_REPO" "$TAG" "$U2_KEY_ID" \
+    k2dry_check_manifests "$LATEST_JSON" "$DIST_DIR/daemon-latest.json" "$DIST_DIR/$MAC_ASSET" "$VERSION" "$RELEASE_REPO" "$TAG" "$U2_KEY_ID" "$K2RN_APP_TARBALL" \
         || k2dry_fail "the updater manifests as written are wrong (above)"
     k2dry_skip "the U2 + U1 signature checks (placeholders in a rehearsal)"
 else

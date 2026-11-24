@@ -1080,12 +1080,12 @@ first_build=$(grep -nE '^(RUSTFLAGS=.*)?cargo |^bun |^bunx |^ *(if ! )?k2rg_(sub
 sd_line=$(grep -nF 'bash "$PROJECT_DIR/scripts/sign-daemon.sh" "${DAEMON_SIGN_ARGS[@]}"' "$R" | head -1 | cut -d: -f1)
 rh_line=$(grep -n 'bash "$PROJECT_DIR/scripts/sign-root-helper.sh" "${VERSION}"' "$R" | head -1 | cut -d: -f1)
 [ -n "$sd_line" ] && [ -n "$rh_line" ] && [ "$sd_line" -lt "$rh_line" ] && pass "release.sh Step 10.5 signs the Linux daemons before the root helper" || fail "10.5 order" "$sd_line $rh_line"
-grep -q '^k2u_sign u1 "target/release/bundle/macos/K2.app.tar.gz" K2.app.tar.gz "$VERSION" \\$' "$R" \
+grep -q '^k2u_sign u1 "target/release/bundle/macos/${K2RN_APP_TARBALL}" "$K2RN_APP_TARBALL" "$VERSION" \\$' "$R" \
     && grep -q '^k2u_sign u1 "$DIST_DIR/$MAC_ASSET" "$MAC_ASSET" "$VERSION" "$DIST_DIR/$MAC_ASSET.sig" raw$' "$R" \
     && pass "release.sh signs the app bundle (b64) and the macOS daemon (raw) through the helper" || fail "release.sh sign calls" ""
 
 for want in \
-    'k2u_sign u2 "target/release/bundle/macos/K2.app.tar.gz" K2.app.tar.gz "$VERSION" \' \
+    'k2u_sign u2 "target/release/bundle/macos/${K2RN_APP_TARBALL}" "$K2RN_APP_TARBALL" "$VERSION" \' \
     'k2u_sign u2 "$DIST_DIR/$MAC_ASSET" "$MAC_ASSET" "$VERSION" "$DIST_DIR/$MAC_ASSET.sig2" raw' \
     '"k2_signatures": { "${U2_KEY_ID}": "${APP_SIG2_B64}" }' \
     '"sig2": "${DL_BASE}/${MAC_ASSET}.sig2"' \
@@ -1094,9 +1094,9 @@ for want in \
     '[ -z "$WIN_PATCH_FAILED" ] && [ -z "$U2_VERIFY_FAILED" ] && [ -z "$DAEMON_SIGN_FAILED" ]' \
     'WIN_PATCH_FAILED=1' \
     'Re-run: bash scripts/windows-patch-latest-json.sh' \
-    'k2u_verify_u1 "target/release/bundle/macos/K2.app.tar.gz" "$SIG_FILE" K2.app.tar.gz \' \
+    'k2u_verify_u1 "target/release/bundle/macos/${K2RN_APP_TARBALL}" "$SIG_FILE" "$K2RN_APP_TARBALL" \' \
     '[ -s "$SIG_FILE" ] || { echo "FATAL: $SIG_FILE missing or empty' \
-    'k2u_verify_u1 "target/release/bundle/macos/K2.app.tar.gz" "$d/app.sig" K2.app.tar.gz \' \
+    'k2u_verify_u1 "target/release/bundle/macos/${K2RN_APP_TARBALL}" "$d/app.sig" "$K2RN_APP_TARBALL" \' \
     'k2u_verify_u1 "$DIST_DIR/$MAC_ASSET" "$d/mac.sig" "$MAC_ASSET" \' \
     'for _k2_seam in K2_UPDATER_SRC_ROOT K2_SIGN_SOURCE_DIR K2SIGN_TEST_ROOT K2_SIGN_APPROVE_CMD K2SA_HELPER K2SA_OPEN K2SA_NOTIFY K2SA_PHONE_CMD K2_SIGNER_CMD K2_SIGNER_TEST_ROOT; do'; do
     grep -qF -- "$want" "$R" && pass "release.sh (dual-sign): $want" || fail "release.sh dual-sign" "missing: $want"

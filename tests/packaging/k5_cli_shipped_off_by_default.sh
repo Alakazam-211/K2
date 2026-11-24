@@ -84,10 +84,10 @@ scripts/lib/build-binaries.sh	cp \"\$out/k5-universal/k5-cli\" \"\$app/Contents/
 scripts/macos-daemon-helper-app.sh	K2_K5_CLI_IDENTIFIER=\"\${K2RN_ID_CLI:-dev.k2.app.k5-cli}\"
 scripts/macos-daemon-helper-app.sh	--identifier \"\$K2_K5_CLI_IDENTIFIER\" \\
 scripts/release.sh	k2_mac_k5_cli_targets_check || exit 1
-scripts/release.sh	k2_k5_cli_sign \"target/release/bundle/macos/K2.app\" \"\$SIGNING_IDENTITY\" || exit 1
-scripts/release.sh	k2_k5_cli_verify_signed \"target/release/bundle/macos/K2.app\" || exit 1
-scripts/release.sh	k2_k5_cli_verify_shipped \"K2.app\" || exit 1
-scripts/release.sh	k2_k5_cli_verify_tarball \"target/release/bundle/macos/K2.app.tar.gz\" || exit 1
+scripts/release.sh	k2_k5_cli_sign \"target/release/bundle/macos/\${K2RN_APP}\" \"\$SIGNING_IDENTITY\" || exit 1
+scripts/release.sh	k2_k5_cli_verify_signed \"target/release/bundle/macos/\${K2RN_APP}\" || exit 1
+scripts/release.sh	k2_k5_cli_verify_shipped \"\$K2RN_APP\" || exit 1
+scripts/release.sh	k2_k5_cli_verify_tarball \"target/release/bundle/macos/\${K2RN_APP_TARBALL}\" || exit 1
 scripts/ci/build-linux-bins.sh	cargo build --release --target \"\$TRIPLE\" -p k5-cli --bin k5-cli
 scripts/ci/build-linux-bins.sh	K2_BI_FILES=\"\$DAEMON \$NODE \$HELPER \$ENGINE \$K5CLI\" \\
 scripts/lib/compute-release.sh	K2CR_LINUX_BINS=\"k2-daemon k2-node k2-root-helper k2-app-engine k5-cli\"
@@ -353,7 +353,7 @@ fresh "$R"
 grep -vF 'install -Dm755 "${target}/release/k5-cli" "${pkgdir}/usr/bin/k5-cli"' "$ROOT/$K" >"$T/$K"
 expect_fail "a PKGBUILD that no longer installs k5-cli" "SHIPS NO MORE: $K has no line: install -Dm755"
 fresh "$K"
-grep -vF 'k2_k5_cli_sign "target/release/bundle/macos/K2.app"' "$ROOT/$R" >"$T/$R"
+grep -vF 'k2_k5_cli_sign "target/release/bundle/macos/${K2RN_APP}"' "$ROOT/$R" >"$T/$R"
 expect_fail "a release.sh that no longer signs k5-cli" "SHIPS NO MORE: $R has no line: k2_k5_cli_sign"
 fresh "$R"
 

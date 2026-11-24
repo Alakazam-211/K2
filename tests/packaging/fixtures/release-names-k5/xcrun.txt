@@ -1,0 +1,6 @@
+xcrun notarytool submit /tmp/k2-node-macos-aarch64_9.8.7.zip --keychain-profile K2SO-notarize --output-format json
+xcrun notarytool submit /tmp/K5_9.8.7.zip --keychain-profile K2SO-notarize --wait
+xcrun stapler staple K5.app
+xcrun notarytool submit target/release/bundle/dmg/K5_9.8.7_aarch64.dmg --keychain-profile K2SO-notarize --wait
+xcrun stapler staple target/release/bundle/dmg/K5_9.8.7_aarch64.dmg
+xcrun notarytool wait 0b8e7c52-1f0e-4c43-9d5b-2a7c1e9f3a11 --keychain-profile K2SO-notarize --output-format json

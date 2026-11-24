@@ -356,7 +356,7 @@ n="$(grep -c 'cargo build --release' "$ROOT/scripts/lib/build-binaries.sh")"
 grep -q 'cargo build --release "${K2_MAC_SIDECAR_CARGO_ARGS\[@\]}"' "$ROOT/scripts/macos-daemon-helper-app.sh" \
     && ! grep -q 'cargo build --release -p k2-daemon' "$ROOT/scripts/macos-daemon-helper-app.sh" \
     && pass "the standalone daemon builds from the shared array" || fail "helper" "own package list in macos-daemon-helper-app.sh"
-grep -q '^k2_build_mac_binaries "target/release/bundle/macos/K2.app"$' "$ROOT/scripts/release.sh" \
+grep -q '^k2_build_mac_binaries "target/release/bundle/macos/${K2RN_APP}"$' "$ROOT/scripts/release.sh" \
     && pass "release.sh Step 2 calls k2_build_mac_binaries" || fail "release.sh" "Step 2 no longer calls k2_build_mac_binaries"
 for s in build-binaries.sh; do bash -n "$ROOT/scripts/lib/$s" && pass "bash -n $s" || fail "bash -n $s" syntax; done
 for s in macos-daemon-helper-app.sh macos-screen-helper-app.sh measure-clean-build.sh; do bash -n "$ROOT/scripts/$s" && pass "bash -n $s" || fail "bash -n $s" syntax; done

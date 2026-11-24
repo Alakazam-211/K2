@@ -1,0 +1,9 @@
+K2.app.tar.gz
+k2-daemon-macos-aarch64
+k2-daemon-linux-x86_64
+k2-daemon-linux-aarch64
+k5-cli-linux-x86_64
+k5-cli-linux-aarch64
+--windows
+setup.exe
+K2_9.8.7_x64-setup.exe

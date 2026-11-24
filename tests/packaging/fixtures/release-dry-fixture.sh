@@ -49,9 +49,19 @@ EOF
 for t in curl aws ssh scp sudo osascript minisign k2 gsutil rclone wrangler; do
     printf '#!/bin/bash\necho "%s $*" >> "$T_LOG/forbidden.log"\nexit 0\n' "$t" > "$stub/$t"
 done
-for t in cargo bun bunx codesign; do
+for t in cargo bunx codesign; do
     printf '#!/bin/bash\necho "%s $* (in $PWD)" >> "$T_LOG/%s.log"\nexit 0\n' "$t" "$t" > "$stub/$t"
 done
+# bun logs and succeeds, except the brand reader (scripts/lib/release-names.sh
+# reads the brand with scripts/brand-values.mjs): that runs for real.
+REAL_BUN="$(command -v bun)" || { echo "FAIL: bun is needed (release-names.sh reads the brand with it)" >&2; return 1; }
+export REAL_BUN
+cat > "$stub/bun" <<'EOF'
+#!/bin/bash
+[ "${1:-}" = scripts/brand-values.mjs ] && exec "$REAL_BUN" "$@"
+echo "bun $* (in $PWD)" >> "$T_LOG/bun.log"
+exit 0
+EOF
 cat > "$stub/hdiutil" <<'EOF'
 #!/bin/bash
 echo "hdiutil $*" >> "$T_LOG/hdiutil.log"
@@ -87,6 +97,13 @@ mkdir -p scripts/lib scripts/ci cli/src src-tauri crates/k2-core crates/k2-daemo
 cp "$ROOT/scripts/release.sh" "$ROOT/scripts/release-lock.sh" "$ROOT/scripts/daemon-manifest.sh" "$ROOT/scripts/release-timings.sh" scripts/
 cp "$ROOT/scripts/lib/release-dry.sh" "$ROOT/scripts/lib/notary.sh" "$ROOT/scripts/lib/release-timer.sh" "$ROOT/scripts/lib/release-repo.sh" \
     "$ROOT/scripts/lib/release-source-archives.sh" scripts/lib/
+# The release's names come from the brand: the real reader, brand files and
+# the key list it checks them against.
+cp "$ROOT/scripts/lib/release-names.sh" scripts/lib/
+cp "$ROOT/scripts/brand-values.mjs" scripts/
+mkdir -p brand crates/k2-release-keys/src
+cp -R "$ROOT/brand/k2" "$ROOT/brand/k5" brand/
+cp "$ROOT/crates/k2-release-keys/src/lib.rs" crates/k2-release-keys/src/
 printf '{\n  "name": "k2",\n  "version": "0.0.1"\n}\n' > package.json
 printf '{\n  "version": "0.0.1"\n}\n' > src-tauri/tauri.conf.json
 for c in src-tauri crates/k2-core crates/k2-daemon crates/k2-menubar; do
@@ -177,6 +194,10 @@ k2_build_mac_binaries() {
     bun run tauri build && cargo build --release -p k2-daemon || return 1
     mkdir -p "$app/Contents/MacOS" "$app/Contents/Helpers/K2 Daemon.app"
     printf '#!/bin/sh\nexit 0\n' > "$app/Contents/MacOS/k2"
+    # What tauri build writes for the brand (T_APP_ID: a build that came out
+    # with another id).
+    printf '<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>%s</string></dict></plist>\n' \
+        "${T_APP_ID:-$K2RN_BUNDLE_ID}" > "$app/Contents/Info.plist"
     for b in k2-menubar k2-power-helper k2-node frpc; do printf 'bin %s\n' "$b" > "$app/Contents/MacOS/$b"; done
     chmod +x "$app/Contents/MacOS/"*
 }

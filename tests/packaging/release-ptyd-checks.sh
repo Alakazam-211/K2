@@ -135,8 +135,8 @@ EOF
     tar -czf "$work/k5-missing.tar.gz" -C "$k5w" K2.app
     if k2_k5_cli_verify_tarball "$work/k5-missing.tar.gz" 2>/dev/null; then echo "FAIL: a bundle without k5-cli passed"; exit 1; fi
 )
-grep -q '^k2_k5_cli_verify_shipped "K2.app" || exit 1$' "$here/scripts/release.sh" || { echo "FAIL: release.sh doesn't check the notarized app's k5-cli"; exit 1; }
-grep -q '^k2_k5_cli_verify_tarball "target/release/bundle/macos/K2.app.tar.gz" || exit 1$' "$here/scripts/release.sh" || { echo "FAIL: release.sh doesn't check the update bundle's k5-cli"; exit 1; }
+grep -q '^k2_k5_cli_verify_shipped "$K2RN_APP" || exit 1$' "$here/scripts/release.sh" || { echo "FAIL: release.sh doesn't check the notarized app's k5-cli"; exit 1; }
+grep -q '^k2_k5_cli_verify_tarball "target/release/bundle/macos/${K2RN_APP_TARBALL}" || exit 1$' "$here/scripts/release.sh" || { echo "FAIL: release.sh doesn't check the update bundle's k5-cli"; exit 1; }
 
 # ── The standalone macOS daemon embeds the signed k2-ptyd (P84) ──
 # Stubs on PATH: `codesign` accepts the nested k2-ptyd as dev.k2.app.ptyd
@@ -188,7 +188,7 @@ fi
 if STUB_BAD_SIG=1 CARGO_TARGET_DIR="$work/proj/target" PATH="$stub:$PATH" k2_build_standalone_macos_daemon "$app" "$work/standalone" "$work/proj" >/dev/null 2>&1; then
     echo "FAIL: an unsigned k2-ptyd was embedded"; exit 1
 fi
-grep -q '^k2_build_standalone_macos_daemon "$PROJECT_DIR/target/release/bundle/macos/K2.app" "$DIST_DIR/$MAC_ASSET" "$PROJECT_DIR"$' "$here/scripts/release.sh" \
+grep -q '^k2_build_standalone_macos_daemon "$PROJECT_DIR/target/release/bundle/macos/${K2RN_APP}" "$DIST_DIR/$MAC_ASSET" "$PROJECT_DIR"$' "$here/scripts/release.sh" \
     || { echo "FAIL: release.sh doesn't build the standalone daemon with the embedded k2-ptyd"; exit 1; }
 if grep -q 'cp "$PROJECT_DIR/target/release/k2-daemon" "$DIST_DIR/$MAC_ASSET"' "$here/scripts/release.sh"; then
     echo "FAIL: release.sh still publishes the plain daemon as the standalone asset"; exit 1
@@ -199,12 +199,12 @@ embed_line=$(grep -n '^k2_build_standalone_macos_daemon ' "$here/scripts/release
 [ -n "$sign_line" ] && [ -n "$embed_line" ] && [ "$embed_line" -gt "$sign_line" ] \
     || { echo "FAIL: release.sh embeds k2-ptyd before Step 3 signs it"; exit 1; }
 
-grep -q '^k2_daemon_helper_verify_shipped_ptyd "K2.app"$' "$here/scripts/release.sh" || { echo "FAIL: release.sh doesn't check the notarized app's k2-ptyd"; exit 1; }
-grep -q '^k2_daemon_helper_verify_tarball_ptyd "target/release/bundle/macos/K2.app.tar.gz"$' "$here/scripts/release.sh" || { echo "FAIL: release.sh doesn't check the update bundle's k2-ptyd"; exit 1; }
-grep -q '^k2_daemon_helper_verify_shipped_export "K2.app"$' "$here/scripts/release.sh" || { echo "FAIL: release.sh doesn't check the notarized app's k2-export"; exit 1; }
-grep -q '^k2_daemon_helper_verify_tarball_export "target/release/bundle/macos/K2.app.tar.gz"$' "$here/scripts/release.sh" || { echo "FAIL: release.sh doesn't check the update bundle's k2-export"; exit 1; }
-grep -q '^k2_daemon_helper_verify_shipped_deckrender "K2.app"$' "$here/scripts/release.sh" || { echo "FAIL: release.sh doesn't check the notarized app's k2-deckrender"; exit 1; }
-grep -q '^k2_daemon_helper_verify_tarball_deckrender "target/release/bundle/macos/K2.app.tar.gz"$' "$here/scripts/release.sh" || { echo "FAIL: release.sh doesn't check the update bundle's k2-deckrender"; exit 1; }
-grep -q '^k2_daemon_helper_verify_shipped_scenerender "K2.app"$' "$here/scripts/release.sh" || { echo "FAIL: release.sh doesn't check the notarized app's k2-scenerender"; exit 1; }
-grep -q '^k2_daemon_helper_verify_tarball_scenerender "target/release/bundle/macos/K2.app.tar.gz"$' "$here/scripts/release.sh" || { echo "FAIL: release.sh doesn't check the update bundle's k2-scenerender"; exit 1; }
+grep -q '^k2_daemon_helper_verify_shipped_ptyd "$K2RN_APP"$' "$here/scripts/release.sh" || { echo "FAIL: release.sh doesn't check the notarized app's k2-ptyd"; exit 1; }
+grep -q '^k2_daemon_helper_verify_tarball_ptyd "target/release/bundle/macos/${K2RN_APP_TARBALL}"$' "$here/scripts/release.sh" || { echo "FAIL: release.sh doesn't check the update bundle's k2-ptyd"; exit 1; }
+grep -q '^k2_daemon_helper_verify_shipped_export "$K2RN_APP"$' "$here/scripts/release.sh" || { echo "FAIL: release.sh doesn't check the notarized app's k2-export"; exit 1; }
+grep -q '^k2_daemon_helper_verify_tarball_export "target/release/bundle/macos/${K2RN_APP_TARBALL}"$' "$here/scripts/release.sh" || { echo "FAIL: release.sh doesn't check the update bundle's k2-export"; exit 1; }
+grep -q '^k2_daemon_helper_verify_shipped_deckrender "$K2RN_APP"$' "$here/scripts/release.sh" || { echo "FAIL: release.sh doesn't check the notarized app's k2-deckrender"; exit 1; }
+grep -q '^k2_daemon_helper_verify_tarball_deckrender "target/release/bundle/macos/${K2RN_APP_TARBALL}"$' "$here/scripts/release.sh" || { echo "FAIL: release.sh doesn't check the update bundle's k2-deckrender"; exit 1; }
+grep -q '^k2_daemon_helper_verify_shipped_scenerender "$K2RN_APP"$' "$here/scripts/release.sh" || { echo "FAIL: release.sh doesn't check the notarized app's k2-scenerender"; exit 1; }
+grep -q '^k2_daemon_helper_verify_tarball_scenerender "target/release/bundle/macos/${K2RN_APP_TARBALL}"$' "$here/scripts/release.sh" || { echo "FAIL: release.sh doesn't check the update bundle's k2-scenerender"; exit 1; }
 echo "ok: release k2-ptyd, k2-export, k2-deckrender, k2-scenerender and k5-cli checks"

@@ -1238,7 +1238,7 @@ fn the_default_sender_is_k2_not_the_brand_s_name() {
     assert_eq!(out.code, Some(0), "{out:?}");
     let post: Vec<&String> = log
         .iter()
-        .filter(|r| r.contains("POST /cli/thread/post "))
+        .filter(|r| r.contains("\nPOST /cli/thread/post?"))
         .collect();
     assert_eq!(post.len(), 1, "{log:?}");
     let form = format!("\n\naddr=bob&text=hi&from=k2&via=thread&clientMsgId={KEY}");

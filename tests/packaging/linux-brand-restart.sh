@@ -2,9 +2,10 @@
 # The k5 packages' restart on install and upgrade (K2's ruling, 11-24):
 # only a user whose k2-daemon.service is ACTIVE is touched (a stopped one is
 # never started); a unit that can reload (the hand-off drop-in) is reloaded,
-# so a new binary that can't start leaves K2's daemon serving; otherwise a
-# restart, then one more start if it isn't active; every step is logged
-# (install output and the journal) and a failure gets its own line.
+# so a new binary that can't start leaves K2's daemon serving; without it
+# nothing is restarted (K2's daemon keeps serving from memory, K5's starts
+# at the next login or reboot) and a line gives the command to switch now;
+# every step is logged (install output and the journal).
 #
 # The real functions from packaging/linux-brand.py's output (the Arch
 # install file, sourced; the deb postinst carries the same text), against a
@@ -80,9 +81,10 @@ calls() { grep -- "-M $1@ " "$WORK/calls" | awk '{print $5}' | tr '\n' ' '; }
 says() { printf '%s\n' "$out" | grep -qF "K5: $1" || fail "the output doesn't say: $1
 $out"; grep -qF -- "$1" "$WORK/journal" || fail "the journal doesn't have: $1"; }
 
-[ "$(calls alice)" = "daemon-reload is-active show restart is-active " ] || fail "alice: $(calls alice)"
-says "restarted the daemon of alice onto the new binary"
-ok "an active daemon without the hand-off is restarted, and that is logged"
+[ "$(calls alice)" = "daemon-reload is-active show " ] || fail "alice (no hand-off): $(calls alice)"
+[ -e "$S/alice/active" ] || fail "alice's daemon went down"
+says "the daemon of alice keeps running the old program (its unit can't hand over); the new one starts at their next login or reboot, or now with: systemctl --user restart k2-daemon"
+ok "an active daemon without the hand-off is never restarted: it keeps serving, and the line gives the command to switch now"
 
 [ "$(calls bob)" = "daemon-reload is-active " ] || fail "bob (stopped): $(calls bob)"
 [ ! -e "$S/bob/active" ] || fail "bob's stopped daemon was started"
@@ -98,14 +100,12 @@ ok "a unit that can reload is handed over (no restart)"
 says "could not hand the daemon of frank over; it keeps running the old one"
 ok "a failed hand-off leaves K2's daemon serving, with a line saying so"
 
-[ "$(calls dave)" = "daemon-reload is-active show restart start is-active " ] || fail "dave: $(calls dave)"
-[ -e "$S/dave/active" ] || fail "dave's daemon stayed down"
-says "the restart of the daemon of dave failed once; it was started again and runs"
-ok "a failed restart is started once more and runs"
-
-[ "$(calls erin)" = "daemon-reload is-active show restart start is-active " ] || fail "erin: $(calls erin)"
-says "could not restart the daemon of erin: it is DOWN"
-ok "a daemon that can't come back gets its own line, loudly"
+for u in dave erin; do
+    [ "$(calls $u)" = "daemon-reload is-active show " ] || fail "$u (a restart would fail): $(calls $u)"
+    [ -e "$S/$u/active" ] || fail "$u's daemon went down"
+done
+! grep -qE " (restart|start|stop) " "$WORK/calls" || fail "something was restarted, started or stopped: $(grep -E ' (restart|start|stop) ' "$WORK/calls")"
+ok "where a restart would fail, nothing is restarted: no daemon goes down (no restart, start or stop anywhere)"
 
 [ "$(grep -c . "$WORK/journal")" = 6 ] || fail "one journal line per user: $(cat "$WORK/journal")"
 grep -q "^logger -t k5-package -- " "$WORK/journal" || fail "journal tag: $(head -1 "$WORK/journal")"
@@ -114,7 +114,7 @@ ok "every step is in the journal (tag k5-package)"
 if command -v dash >/dev/null 2>&1; then
     : > "$WORK/calls"; : > "$WORK/journal"; mk alice active
     PATH="$STUB:$PATH" dash -c "$(fn "$P/DEBIAN/postinst"); _k5_log() { echo \"\$*\"; }; _k5_restart_one alice" >/dev/null
-    [ "$(calls alice)" = "daemon-reload is-active show restart is-active " ] || fail "dash: alice: $(calls alice)"
+    [ "$(calls alice)" = "daemon-reload is-active show " ] || fail "dash: alice: $(calls alice)"
     ok "the deb postinst's function runs under dash (Debian's sh)"
 fi
 

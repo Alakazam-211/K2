@@ -47,8 +47,10 @@ packages do not change"; shipped code reads /usr/bin/k2-daemon,
     each user whose k2-daemon.service is ACTIVE (a stopped one is never
     started), moves it onto the new binary: a reload where the unit has
     the hand-off drop-in (the new binary takes over; if it can't start,
-    K2's daemon keeps serving), else a restart, then one more start if the
-    unit isn't active; each step is logged to the install output and the
+    K2's daemon keeps serving); without it nothing is restarted (K2's
+    daemon keeps serving from memory, K5's starts at the next login or
+    reboot, and a line gives the command to switch now); each step is
+    logged to the install output and the
     journal, and a failure gets its own line (K2's ruling, 11-24).
     KillMode=process keeps the agents. On removal the global enable goes;
     ~/.k2 (and ~/.k5) are left alone.
@@ -429,8 +431,10 @@ _k5_log() {
 # _k5_restart_one <user>: move that user's running daemon onto the new
 # binary. With the hand-off drop-in (the unit can reload) it is a reload:
 # the new binary takes the daemon over, and if it can't start, the old
-# (K2) daemon keeps serving. Without it a restart; if the unit is not
-# active after it, one more start. Nothing stays down quietly.
+# (K2) daemon keeps serving. Without it nothing is restarted (a restart
+# stops K2's daemon first, and its program is already replaced): the old
+# daemon keeps serving from memory, the new one starts at the next login
+# or reboot, and the line says how to switch now. Nothing stays down.
 _k5_restart_one() {
     _u="$1"
     systemctl --user -M "$_u@" daemon-reload >/dev/null 2>&1 || true
@@ -446,17 +450,7 @@ _k5_restart_one() {
         fi
         return 0
     fi
-    if systemctl --user -M "$_u@" restart k2-daemon.service >/dev/null 2>&1 \
-        && systemctl --user -M "$_u@" is-active --quiet k2-daemon.service 2>/dev/null; then
-        _k5_log "restarted the daemon of $_u onto the new binary"
-        return 0
-    fi
-    systemctl --user -M "$_u@" start k2-daemon.service >/dev/null 2>&1 || true
-    if systemctl --user -M "$_u@" is-active --quiet k2-daemon.service 2>/dev/null; then
-        _k5_log "the restart of the daemon of $_u failed once; it was started again and runs"
-    else
-        _k5_log "could not restart the daemon of $_u: it is DOWN; they run: systemctl --user restart k2-daemon (journalctl --user -u k2-daemon says why)"
-    fi
+    _k5_log "the daemon of $_u keeps running the old program (its unit can't hand over); the new one starts at their next login or reboot, or now with: systemctl --user restart k2-daemon"
     return 0
 }'''
 

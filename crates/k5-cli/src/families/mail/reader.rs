@@ -326,9 +326,15 @@ fn env_key(flag: &str) -> &'static str {
 }
 
 /// What `float(E("K5_MAIL_HTTP_TIMEOUT") or … or 60)` comes to: the
-/// seconds, or the `ValueError`'s text `call` turns into its
-/// `daemon_unreachable` line (`Ok(Err(text))`). `Err(())`: a value the
-/// binary hands to the shell.
+/// seconds, or the error text `call` turns into its `daemon_unreachable`
+/// line (`Ok(Err(text))`): the `ValueError` of a value `float` can't
+/// read (one that is not UTF-8 is a `str` with lone surrogates to
+/// Python, never a number), and, where urllib's socket can't take the
+/// time, what Python 3.12 raises on Linux (K2's ruling: the binary words
+/// it as 3.12 does, the named difference `python-version-error-text`):
+/// 0 is a non-blocking connect that is still in progress, and a time
+/// whose nanoseconds pass 64 bits overflows. Nothing is sent for either.
+/// `Err(())`: a value the binary hands to the shell.
 fn timeout() -> Result<Result<Duration, String>, ()> {
     let set =
         k2_client::env_names::first_nonempty_os_in(k2_client::env_names::MAIL_HTTP_TIMEOUT, |n| {
@@ -337,7 +343,13 @@ fn timeout() -> Result<Result<Duration, String>, ()> {
     let Some((_, raw)) = set else {
         return Ok(Ok(Duration::from_secs(60)));
     };
-    let raw = raw.into_string().map_err(|_| ())?;
+    let raw = match raw.into_string() {
+        Ok(raw) => raw,
+        Err(raw) => {
+            let shown = surrogate_repr(raw.as_encoded_bytes()).ok_or(())?;
+            return Ok(Err(format!("could not convert string to float: {shown}")));
+        }
+    };
     let Some(f) = core::py_float(&raw) else {
         return Ok(Err(format!(
             "could not convert string to float: {}",
@@ -350,12 +362,37 @@ fn timeout() -> Result<Result<Duration, String>, ()> {
     if f < 0.0 {
         return Ok(Err("Timeout value out of range".into()));
     }
-    // 0 is a non-blocking connect, and a value past what a socket holds
-    // raises another error: both the shell's.
-    if f == 0.0 || f >= 9.2e9 {
-        return Err(());
+    if f == 0.0 {
+        return Ok(Err(format!(
+            "<urlopen error [Errno {}] Operation now in progress>",
+            libc::EINPROGRESS
+        )));
+    }
+    // Python's seconds to nanoseconds: `d * 1e9` must be below 2**63.
+    if f * 1e9 >= 9_223_372_036_854_775_808.0 {
+        return Ok(Err("timestamp too large to convert to C _PyTime_t".into()));
     }
     Ok(Ok(Duration::from_secs_f64(f)))
+}
+
+/// `repr()` of the `str` Python makes of `bytes` (`surrogateescape`: a
+/// byte that is no UTF-8 is a lone surrogate, U+DC80 plus the byte).
+/// `None` for bytes this can't spell as JSON first (never for real ones).
+fn surrogate_repr(bytes: &[u8]) -> Option<String> {
+    let mut lit = String::from("\"");
+    for chunk in bytes.utf8_chunks() {
+        let valid = crate::out::json::to_string(
+            &Value::Str(Text::from(chunk.valid())),
+            &crate::out::json::Options::default(),
+        )
+        .ok()?;
+        lit.push_str(valid.strip_prefix('"')?.strip_suffix('"')?);
+        for b in chunk.invalid() {
+            lit.push_str(&format!("\\udc{b:02x}"));
+        }
+    }
+    lit.push('"');
+    Some(py::repr(&crate::out::json::parse(&lit).ok()?))
 }
 
 /// How the reader's Python ended early.
@@ -1296,6 +1333,18 @@ fn write_new(path: &str, data: &[u8]) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Python's `repr` of a `str` made of bytes with `surrogateescape`.
+    #[test]
+    fn a_value_that_is_not_utf8_reads_as_python_s_str() {
+        assert_eq!(surrogate_repr(b"\xff").as_deref(), Some(r"'\udcff'"));
+        assert_eq!(surrogate_repr(b"1\xe9s").as_deref(), Some(r"'1\udce9s'"));
+        assert_eq!(
+            surrogate_repr(b"caf\xc3\xa9\xff").as_deref(),
+            Some("'caf\u{e9}\\udcff'")
+        );
+        assert_eq!(surrogate_repr(b"it's\xff").as_deref(), Some(r#""it's\udcff""#));
+    }
 
     /// The reader's script as python3 reads it from stdin: line 1 is the
     /// one after `python3 - <<'PYEOF'`.

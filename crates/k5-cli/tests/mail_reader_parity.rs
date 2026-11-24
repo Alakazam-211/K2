@@ -1047,3 +1047,42 @@ fn mail_retired_help_says_the_brand_s_name() {
         assert!(log.is_empty(), "{args:?}");
     }
 }
+
+/// `K2_MAIL_HTTP_TIMEOUT` values urllib's socket can't take: 0 (a
+/// non-blocking connect still in progress), infinity and a time past what
+/// a socket holds (Python's overflow). The binary answers each natively
+/// with Python 3.12's Linux words (K2's ruling, the named difference
+/// `python-version-error-text`), nothing sent; exact where the shell's
+/// python3 is 3.12 on Linux, and elsewhere the same exit, stdout and
+/// requests, with the error's text Python's own.
+#[test]
+fn mail_reader_timeouts_a_socket_cant_take() {
+    let rig = Rig::new(VERB, "sockto");
+    let exact = cfg!(target_os = "linux") && python3_version() == (3, 12);
+    for value in ["0", "inf", "10000000000"] {
+        let c = case(
+            "a timeout a socket can't take",
+            &["reader", "inboxes"],
+            &[("K2_MAIL_HTTP_TIMEOUT", value)],
+            vec![],
+            owner_and_port,
+            1,
+            0,
+        );
+        if exact {
+            rig.check(&c);
+            continue;
+        }
+        rig.prepare(Side::Bash, &c);
+        let bash = rig.run(true, &c);
+        let bash_sent = rig.read(Side::Bash, false, c.name);
+        let (k5, sent) = rig.binary(&c, false);
+        assert_eq!((k5.code, bash.code), (Some(1), Some(1)), "{value}: {k5:?} {bash:?}");
+        assert_eq!(k5.stdout, bash.stdout, "{value}");
+        assert!(sent.is_empty(), "{value}: {sent:?}");
+        // A connect that went through may have been logged with no bytes.
+        assert!(bash_sent.iter().all(|r| r.bytes.is_empty()), "{value}: {bash_sent:?}");
+        let head = "{\"error\": {\"code\": \"daemon_unreachable\", \"hint\": \"no response from the";
+        assert!(k5.stderr.starts_with(head) && bash.stderr.starts_with(head), "{value}: {k5:?} {bash:?}");
+    }
+}

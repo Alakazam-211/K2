@@ -375,12 +375,16 @@ pub fn write(ctx: &mut Ctx, words: &[String]) -> Step {
                     "wrote {} ({} bytes) {dot} v{}",
                     p()?,
                     py::sg(&r, "size", 7)?,
-                    py::sg(&r, "version", 7)?, dot = py::lit("·")));
+                    py::sg(&r, "version", 7)?,
+                    dot = py::lit("·")
+                ));
             } else {
                 pr.eline(&format!(
                     "{} already holds those bytes {dot} v{} (nothing new recorded)",
                     p()?,
-                    py::sg(&r, "version", 9)?, dot = py::lit("·")));
+                    py::sg(&r, "version", 9)?,
+                    dot = py::lit("·")
+                ));
             }
             return Ok(Exit::Ok);
         }
@@ -389,7 +393,9 @@ pub fn write(ctx: &mut Ctx, words: &[String]) -> Step {
         pr.eline(&format!(
             "wrote {} (+{added} -{removed}) {dot} v{}",
             p()?,
-            py::sg(&r, "version", 11)?, dot = py::lit("·")));
+            py::sg(&r, "version", 11)?,
+            dot = py::lit("·")
+        ));
         if tr(v, "warning", 12)? {
             match ix(v, "warning", 13)? {
                 x @ Value::Str(_) => pr.eline(&format!("Warning: {}", st(x))),

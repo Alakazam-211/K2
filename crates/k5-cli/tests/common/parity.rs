@@ -898,9 +898,16 @@ impl Rig {
                         && last.starts_with("UnicodeEncodeError: 'latin-1' codec can't encode "),
                     "{name}: bash no longer fails on its literal: the latin1-reader-output row goes: {b:?}"
                 );
-                assert_eq!(r.code, Some(0), "{name}: the binary prints the literal: {r:?}");
+                assert_eq!(
+                    r.code,
+                    Some(0),
+                    "{name}: the binary prints the literal: {r:?}"
+                );
             } else {
-                assert_eq!(r.code, b.code, "{name}: the exit code\nrust: {r:?}\nbash: {b:?}");
+                assert_eq!(
+                    r.code, b.code,
+                    "{name}: the exit code\nrust: {r:?}\nbash: {b:?}"
+                );
             }
             let raw = |side| self.raw(side);
             let (bo, be) = raw(Side::Bash);
@@ -1026,15 +1033,23 @@ impl Rig {
                 .find(|(k, _)| *k == "LC_ALL")
                 .map(|(_, v)| v.as_str())
                 .unwrap_or_else(|| panic!("{name}: a setlocale row sets LC_ALL"));
-            let line = format!("bash: warning: setlocale: LC_ALL: cannot change locale ({locale})\n");
+            let line =
+                format!("bash: warning: setlocale: LC_ALL: cannot change locale ({locale})\n");
             let n = setlocale_warnings(locale);
             assert!(
                 b.stderr.starts_with(&line.repeat(n)),
                 "{name}: bash's {n} setlocale line(s): {:?}",
                 b.stderr
             );
-            assert_eq!(r.stderr, b.stderr[n * line.len()..], "{name}: stderr but bash's setlocale lines");
-            assert!(!r.stderr.contains("setlocale"), "{name}: the binary wrote about the locale");
+            assert_eq!(
+                r.stderr,
+                b.stderr[n * line.len()..],
+                "{name}: stderr but bash's setlocale lines"
+            );
+            assert!(
+                !r.stderr.contains("setlocale"),
+                "{name}: the binary wrote about the locale"
+            );
         } else if let Compare::MktempTried { stem } = c.compare {
             let rust = (r.code, r.stderr.as_str());
             assert!(
@@ -1295,7 +1310,11 @@ pub fn setlocale_warnings(locale: &str) -> usize {
     assert!(o.status.success(), "bash -c true: {o:?}");
     let err = String::from_utf8(o.stderr).expect("bash's warning is UTF-8");
     let line = format!("bash: warning: setlocale: LC_ALL: cannot change locale ({locale})\n");
-    assert_eq!(err, line.repeat(err.matches(&line).count()), "bash's stderr: {err:?}");
+    assert_eq!(
+        err,
+        line.repeat(err.matches(&line).count()),
+        "bash's stderr: {err:?}"
+    );
     err.matches(&line).count()
 }
 
@@ -1469,7 +1488,11 @@ pub fn check_secret_refused(
     rig.prepare(Side::Bash, c);
     let out = rig.run(true, c);
     let sent = rig.read(Side::Bash, false, name);
-    assert_eq!(sent.len(), bash_requests, "{name}: bash's requests: {out:?}");
+    assert_eq!(
+        sent.len(),
+        bash_requests,
+        "{name}: bash's requests: {out:?}"
+    );
     let bodies: Vec<String> = sent
         .iter()
         .map(|r| String::from_utf8_lossy(&r.bytes).into_owned())

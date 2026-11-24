@@ -1094,19 +1094,22 @@ fn a_token_under_a_latin1_setting() {
         println!("== under {what}");
         rig.check(&under(
             &env,
-            latin1_reader(false, stdin(
-                b"tk-plain\n",
-                case(
-                    "switch: an ASCII token on stdin",
-                    &["switch", "acme", "--token-stdin"],
-                    &[],
-                    vec![reply(r#"{"ok":true,"subdomain":"acme"}"#)],
-                    owner_and_port,
-                    0,
-                    1,
+            latin1_reader(
+                false,
+                stdin(
+                    b"tk-plain\n",
+                    case(
+                        "switch: an ASCII token on stdin",
+                        &["switch", "acme", "--token-stdin"],
+                        &[],
+                        vec![reply(r#"{"ok":true,"subdomain":"acme"}"#)],
+                        owner_and_port,
+                        0,
+                        1,
+                    ),
                 ),
             ),
-        )));
+        ));
         let c = under(
             &env,
             stdin(

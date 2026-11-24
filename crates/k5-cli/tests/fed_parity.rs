@@ -1007,19 +1007,22 @@ fn a_token_under_a_latin1_setting() {
         println!("== under {what}");
         rig.check(&under(
             &env,
-            latin1_reader(false, stdin(
-                b"k2pair3:eyJuIjoxfQ\n",
-                case(
-                    "pair-verify: an ASCII token on stdin",
-                    &["pair-verify", "--token-stdin"],
-                    &[],
-                    vec![reply(r#"{"sas":7,"peer_fingerprint":"f"}"#)],
-                    fed_owner,
-                    0,
-                    1,
+            latin1_reader(
+                false,
+                stdin(
+                    b"k2pair3:eyJuIjoxfQ\n",
+                    case(
+                        "pair-verify: an ASCII token on stdin",
+                        &["pair-verify", "--token-stdin"],
+                        &[],
+                        vec![reply(r#"{"sas":7,"peer_fingerprint":"f"}"#)],
+                        fed_owner,
+                        0,
+                        1,
+                    ),
                 ),
             ),
-        )));
+        ));
         let c = under(
             &env,
             stdin(

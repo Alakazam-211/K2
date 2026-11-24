@@ -309,7 +309,10 @@ mod tests {
         assert!(enabled(bad, Decode::Lossy));
         assert!(!enabled(b"{\"enabled\":true}\xff", Decode::Lossy));
         assert!(enabled(bad, Decode::Latin1));
-        assert!(enabled(b"{\"enabled\":true,\"x\":\"\xc3\xa9\"}", Decode::Latin1));
+        assert!(enabled(
+            b"{\"enabled\":true,\"x\":\"\xc3\xa9\"}",
+            Decode::Latin1
+        ));
         assert!(!enabled(b"{\"enabled\":true}\xff", Decode::Latin1));
     }
 

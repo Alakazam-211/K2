@@ -600,7 +600,9 @@ pub fn native_json(env: &Env, page: &str) -> bool {
 pub fn json_read(env: &Env, page: &str) -> Result<Option<cards::Decode>, String> {
     match python::in_env(env) {
         Python3::Present => {}
-        Python3::Missing if python::NATIVE_WITHOUT_PYTHON3 => return Ok(Some(cards::Decode::Lossy)),
+        Python3::Missing if python::NATIVE_WITHOUT_PYTHON3 => {
+            return Ok(Some(cards::Decode::Lossy))
+        }
         Python3::Missing | Python3::Unknown => return Ok(None),
     }
     match cards::decode(env) {
@@ -1532,11 +1534,17 @@ mod tests {
         assert!(reads(&[("PYTHONIOENCODING", "latin-1")], "\u{2014}"));
         assert!(reads(&[("PYTHONIOENCODING", "latin-1")], "ascii"));
         assert_eq!(
-            json_read(&Env::of(&[("PATH", path), ("PYTHONIOENCODING", "latin-1")]), "\u{2014}"),
+            json_read(
+                &Env::of(&[("PATH", path), ("PYTHONIOENCODING", "latin-1")]),
+                "\u{2014}"
+            ),
             Ok(Some(cards::Decode::Latin1))
         );
         assert_eq!(
-            json_read(&Env::of(&[("PATH", path), ("PYTHONIOENCODING", "koi8-r")]), "ascii"),
+            json_read(
+                &Env::of(&[("PATH", path), ("PYTHONIOENCODING", "koi8-r")]),
+                "ascii"
+            ),
             Err("koi8-r".to_string())
         );
         assert!(!reads(&[("PYTHONPATH", "/x")], "ascii"));

@@ -276,11 +276,8 @@ pub fn codeset(name: &[u8]) -> Option<String> {
         }
         let old = libc::uselocale(loc);
         let p = libc::nl_langinfo(libc::CODESET);
-        let set = (!p.is_null()).then(|| {
-            std::ffi::CStr::from_ptr(p)
-                .to_string_lossy()
-                .into_owned()
-        });
+        let set =
+            (!p.is_null()).then(|| std::ffi::CStr::from_ptr(p).to_string_lossy().into_owned());
         libc::uselocale(old);
         libc::freelocale(loc);
         set
@@ -381,13 +378,22 @@ mod tests {
         assert_eq!(on(&[]), Ok(Decode::Lossy));
         assert_eq!(on(&[("LC_ALL", "C")]), Ok(Decode::Lossy));
         assert_eq!(on(&[("LANG", "POSIX")]), Ok(Decode::Lossy));
-        assert_eq!(on(&[("LC_ALL", ""), ("LANG", "en_US.UTF-8")]), Ok(Decode::Strict));
+        assert_eq!(
+            on(&[("LC_ALL", ""), ("LANG", "en_US.UTF-8")]),
+            Ok(Decode::Strict)
+        );
         assert_eq!(on(&[("LC_ALL", "C.UTF-8")]), Ok(Decode::Lossy));
         assert_eq!(on(&[("LC_ALL", "C.utf8")]), Ok(Decode::Lossy));
         assert_eq!(on(&[("LANG", "en_US.ISO-8859-1")]), Ok(Decode::Latin1));
         assert_eq!(on(&[("LC_CTYPE", "en_US.ISO-8859-1")]), Ok(Decode::Latin1));
-        assert_eq!(on(&[("LC_ALL", "en_US.ISO-8859-1"), ("LANG", "C")]), Ok(Decode::Latin1));
-        assert_eq!(on(&[("LC_ALL", "C"), ("LANG", "en_US.ISO-8859-1")]), Ok(Decode::Lossy));
+        assert_eq!(
+            on(&[("LC_ALL", "en_US.ISO-8859-1"), ("LANG", "C")]),
+            Ok(Decode::Latin1)
+        );
+        assert_eq!(
+            on(&[("LC_ALL", "C"), ("LANG", "en_US.ISO-8859-1")]),
+            Ok(Decode::Lossy)
+        );
         assert_eq!(
             on(&[("LANG", "ru_RU.KOI8-R")]),
             Err(Unread::Codec("KOI8-R".into()))
@@ -410,8 +416,14 @@ mod tests {
         assert_eq!(on(&[("PYTHONIOENCODING", "latin-1")]), Ok(Decode::Latin1));
         assert_eq!(on(&[("PYTHONIOENCODING", "ISO8859-1")]), Ok(Decode::Latin1));
         assert_eq!(on(&[("PYTHONIOENCODING", "utf-8")]), Ok(Decode::Strict));
-        assert_eq!(on(&[("PYTHONIOENCODING", "UTF8:surrogateescape")]), Ok(Decode::Lossy));
-        assert_eq!(on(&[("PYTHONIOENCODING", ":surrogateescape")]), Ok(Decode::Lossy));
+        assert_eq!(
+            on(&[("PYTHONIOENCODING", "UTF8:surrogateescape")]),
+            Ok(Decode::Lossy)
+        );
+        assert_eq!(
+            on(&[("PYTHONIOENCODING", ":surrogateescape")]),
+            Ok(Decode::Lossy)
+        );
         assert_eq!(on(&[("PYTHONIOENCODING", ":strict")]), Ok(Decode::Strict));
         assert_eq!(on(&[("PYTHONIOENCODING", "")]), Ok(Decode::Lossy));
         assert_eq!(
@@ -434,7 +446,10 @@ mod tests {
             bare(&[("PYTHONUTF8", "0")]),
             Err(Unread::Codec("ANSI_X3.4-1968".into()))
         );
-        assert_eq!(on(&[("PYTHONUTF8", "0"), ("LC_ALL", "C")]), Err(Unread::Codec("ANSI_X3.4-1968".into())));
+        assert_eq!(
+            on(&[("PYTHONUTF8", "0"), ("LC_ALL", "C")]),
+            Err(Unread::Codec("ANSI_X3.4-1968".into()))
+        );
         assert_eq!(on(&[("PYTHONCOERCECLOCALE", "0")]), Ok(Decode::Lossy));
         assert_eq!(
             on(&[("PYTHONCOERCECLOCALE", "0"), ("PYTHONUTF8", "0")]),
@@ -458,7 +473,13 @@ mod tests {
         assert_eq!(on(&[("PYTHONHASHSEED", "4294967295")]), Ok(Decode::Lossy));
         assert_eq!(on(&[("PYTHONHASHSEED", "4294967296")]), Err(Unread::Python));
         assert_eq!(on(&[("PYTHONHASHSEED", "x")]), Err(Unread::Python));
-        for n in ["PYTHONHOME", "PYTHONPATH", "PYTHONWARNINGS", "PYTHONVERBOSE", "PYTHONX"] {
+        for n in [
+            "PYTHONHOME",
+            "PYTHONPATH",
+            "PYTHONWARNINGS",
+            "PYTHONVERBOSE",
+            "PYTHONX",
+        ] {
             assert_eq!(on(&[(n, "1")]), Err(Unread::Python), "{n}");
         }
     }
@@ -480,10 +501,25 @@ mod tests {
         for n in ["utf-8", "UTF-8", "utf8", "U8", "utf_8", " utf--8 "] {
             assert_eq!(codec(n), Some(Codec::Utf8), "{n}");
         }
-        for n in ["latin-1", "Latin1", "ISO-8859-1", "iso8859-1", "ISO8859-1", "l1", "cp819"] {
+        for n in [
+            "latin-1",
+            "Latin1",
+            "ISO-8859-1",
+            "iso8859-1",
+            "ISO8859-1",
+            "l1",
+            "cp819",
+        ] {
             assert_eq!(codec(n), Some(Codec::Latin1), "{n}");
         }
-        for n in ["ISO-8859-15", "KOI8-R", "ascii", "ANSI_X3.4-1968", "cp1252", ""] {
+        for n in [
+            "ISO-8859-15",
+            "KOI8-R",
+            "ascii",
+            "ANSI_X3.4-1968",
+            "cp1252",
+            "",
+        ] {
             assert_eq!(codec(n), None, "{n}");
         }
     }
@@ -504,7 +540,10 @@ mod tests {
         assert!(!secret_refused(Decode::Strict, "p\u{e4}ss".as_bytes()));
         assert!(!secret_refused(Decode::Lossy, b"p\xe4ss"));
         let line = secret_refusal_line("token");
-        assert!(line.starts_with("Error: this token has non-ASCII characters"), "{line}");
+        assert!(
+            line.starts_with("Error: this token has non-ASCII characters"),
+            "{line}"
+        );
         assert!(line.contains(k2_client::brand::PRODUCT_NAME), "{line}");
         assert!(line.ends_with("Use a UTF-8 locale (for example LANG=C.UTF-8) and try again."));
     }

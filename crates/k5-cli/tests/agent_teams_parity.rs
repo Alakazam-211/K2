@@ -1136,7 +1136,9 @@ fn a_recipe_under_a_latin1_setting() {
         println!("== under {what}");
         for c in [
             Case {
-                stdin: Some("{\"team\": \"Caf\u{e9} \u{2014} crew\", \"x\": [1, 2.50]}\n".as_bytes()),
+                stdin: Some(
+                    "{\"team\": \"Caf\u{e9} \u{2014} crew\", \"x\": [1, 2.50]}\n".as_bytes(),
+                ),
                 ..case(
                     "hire from stdin, not ASCII, a dry run",
                     &["instances", "hire", "-", "--dry-run", "--key", "k1"],

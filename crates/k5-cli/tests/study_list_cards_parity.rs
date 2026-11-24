@@ -103,13 +103,26 @@ fn the_list_and_usage_read_the_daemon_itself_without_python3() {
 #[test]
 fn json_pages_under_a_latin1_setting() {
     let rig = Rig::new("study", "latin1");
-    let plain = || case("errors as JSON", &["errors", "--json"], &[], vec![], owner_and_port, 0, 0);
+    let plain = || {
+        case(
+            "errors as JSON",
+            &["errors", "--json"],
+            &[],
+            vec![],
+            owner_and_port,
+            0,
+            0,
+        )
+    };
     let (plain_out, _) = rig.binary(&plain(), true);
     for (what, env) in latin1_settings() {
         println!("== under {what}");
         check_bytes(
             &rig,
-            &under(&env, case("the list", &["--json"], &[], vec![], owner_and_port, 0, 0)),
+            &under(
+                &env,
+                case("the list", &["--json"], &[], vec![], owner_and_port, 0, 0),
+            ),
             None,
         );
         let page = Case {
@@ -118,11 +131,18 @@ fn json_pages_under_a_latin1_setting() {
         };
         check_bytes(&rig, &page, None);
         let bash = String::from_utf8(rig.raw(Side::Bash).0).expect("ASCII JSON");
-        assert!(bash.contains("\\u00e2\\u0080\\u0094"), "the dash read byte by byte: {bash}");
+        assert!(
+            bash.contains("\\u00e2\\u0080\\u0094"),
+            "the dash read byte by byte: {bash}"
+        );
         let (out, _) = rig.binary(&page, true);
         assert_eq!(
             (out.code, out.stdout.as_str(), out.stderr.as_str()),
-            (plain_out.code, plain_out.stdout.as_str(), plain_out.stderr.as_str()),
+            (
+                plain_out.code,
+                plain_out.stdout.as_str(),
+                plain_out.stderr.as_str()
+            ),
             "no python3: the plain page"
         );
         for c in common::cards::rows(&rig, &[], 0, 0) {
@@ -137,7 +157,18 @@ fn json_pages_under_a_latin1_setting() {
 fn a_json_page_in_an_encoding_the_binary_lacks() {
     let rig = Rig::new("study", "codec");
     let env = vec![("PYTHONIOENCODING", "koi8-r".to_string())];
-    let c = under(&env, case("errors as JSON", &["errors", "--json"], &[], vec![], owner_and_port, 0, 0));
+    let c = under(
+        &env,
+        case(
+            "errors as JSON",
+            &["errors", "--json"],
+            &[],
+            vec![],
+            owner_and_port,
+            0,
+            0,
+        ),
+    );
     let (out, log) = rig.binary(&c, false);
     assert_eq!(
         (out.code, out.stdout.as_str(), out.stderr.as_str()),

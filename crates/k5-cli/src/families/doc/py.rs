@@ -27,12 +27,12 @@
 //! the reader there with its traceback; on stderr it is written `\uXXXX`.
 
 use crate::cards::{Decode, Unread};
-use crate::pylocale::Resolved;
 use crate::exit::Exit;
 use crate::families::{py_d, py_get, py_iter, py_left, Raise};
 use crate::out::json::{self, Options, Text, Value};
 use crate::out::pylib::{json as pyjson, ops, time as pytime};
 use crate::out::{self, py};
+use crate::pylocale::Resolved;
 use std::borrow::Cow;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
@@ -269,7 +269,10 @@ pub fn latin1_encode(s: &str) -> Result<Vec<u8>, String> {
         .position(|c| u32::from(*c) <= 0xff)
         .map_or(chars.len(), |n| start + n);
     let what = if end - start == 1 {
-        format!("character '{}' in position {start}", char_repr(chars[start]))
+        format!(
+            "character '{}' in position {start}",
+            char_repr(chars[start])
+        )
     } else {
         format!("characters in position {start}-{}", end - 1)
     };
@@ -317,7 +320,11 @@ impl Pr {
         if self.failed.is_some() {
             return false;
         }
-        let s = if self.argv_latin1 { literal_bytes(s) } else { Cow::Borrowed(s) };
+        let s = if self.argv_latin1 {
+            literal_bytes(s)
+        } else {
+            Cow::Borrowed(s)
+        };
         match latin1_encode(&s) {
             Ok(b) => {
                 self.out.extend_from_slice(&b);
@@ -362,7 +369,11 @@ impl Pr {
             return;
         }
         if self.codec == Decode::Latin1 {
-            let s = if self.argv_latin1 { literal_bytes(s) } else { Cow::Borrowed(s) };
+            let s = if self.argv_latin1 {
+                literal_bytes(s)
+            } else {
+                Cow::Borrowed(s)
+            };
             let b = latin1_backslashed(&s);
             self.err.extend_from_slice(&b);
             return;

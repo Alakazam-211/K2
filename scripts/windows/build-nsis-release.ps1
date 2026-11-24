@@ -39,7 +39,12 @@ param(
     [string]$Brand = 'k2',
     # More Tauri config files merged last (the brand's app identity overlay
     # until the build makes one from the brand file).
-    [string[]]$ExtraConfig = @()
+    [string[]]$ExtraConfig = @(),
+    # The setup file's name as the Mac's release names it
+    # (scripts/lib/release-names.sh K2RN_SETUP_EXE, lane L8). Optional: the
+    # same name is made here from the brand file, and a given one must
+    # equal it.
+    [string]$SetupExe = ''
 )
 $ErrorActionPreference = 'Stop'
 $Triple = 'x86_64-pc-windows-msvc'
@@ -110,19 +115,25 @@ Set-Location $Tree
 Write-Output "tree=$Tree target=$Target version=$Version brand=$Brand"
 
 # The brand. k2: nothing set, the default build. k5: K2_BRAND_DIR for every
-# cargo and Tauri step below (set after the clean-up above), the product
-# name the installer is named by, and the k5 installer's folder.
-$Product = 'K2'
+# cargo and Tauri step below (set after the clean-up above), and the k5
+# installer's folder. Either: the product name the installer is named by.
 $k5Dir = $null
 if ($Brand -eq 'k5') { $k5Dir = Join-Path $Tree 'src-tauri\windows\k5' }
-if ($Brand -ne 'k2') {
-    if (-not $k5Dir) { Fail "no Windows build of brand '$Brand' (only k2 and k5 carry the shell CLI there)" }
-    $brandFile = Join-Path $Tree "brand\$Brand\brand.toml"
-    if (-not (Test-Path $brandFile)) { Fail "no brand file at $brandFile" }
-    $env:K2_BRAND_DIR = Split-Path $brandFile
-    $Product = (Select-String -Path $brandFile -Pattern '^product = "([^"]+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
-    if (-not $Product) { Fail "$brandFile has no [names] product" }
-}
+if ($Brand -ne 'k2' -and -not $k5Dir) { Fail "no Windows build of brand '$Brand' (only k2 and k5 carry the shell CLI there)" }
+$brandFile = Join-Path $Tree "brand\$Brand\brand.toml"
+if (-not (Test-Path $brandFile)) { Fail "no brand file at $brandFile" }
+if ($Brand -ne 'k2') { $env:K2_BRAND_DIR = Split-Path $brandFile }
+# [names] product, as scripts/brand-values.mjs reads it: the first
+# product = "..." line of the file ([names] is its first table).
+$m = Select-String -Path $brandFile -Pattern '^product = "([^"]+)"' | Select-Object -First 1
+if (-not $m) { Fail "$brandFile has no [names] product" }
+$Product = $m.Matches[0].Groups[1].Value
+# The file name stem, as release-names.sh makes K2RN_STEM: a space becomes
+# "."; anything else outside [A-Za-z0-9._-] is refused.
+$Stem = $Product.Replace(' ', '.')
+if ($Stem -cnotmatch '^[A-Za-z0-9][A-Za-z0-9._-]*$') { Fail "the product name '$Product' ($brandFile) can't name a release file" }
+$SetupName = "${Stem}_${Version}_x64-setup.exe"
+if ($SetupExe -and $SetupExe -ne $SetupName) { Fail "-SetupExe $SetupExe, but the brand names the setup $SetupName" }
 
 Stop-EarlierBuild
 $self = Get-CimInstance Win32_Process -Filter "ProcessId = $PID"
@@ -146,9 +157,9 @@ foreach ($f in 'dfn3_ll.nnef.tar', 'NOTICE', 'LICENSE-MIT', 'LICENSE-APACHE') {
 }
 
 $nsisDir = Join-Path $Target 'release\bundle\nsis'
-$setup = Join-Path $nsisDir "${Product}_${Version}_x64-setup.exe"
+$setup = Join-Path $nsisDir $SetupName
 # A stale installer of any version must never pass for this one.
-if (Test-Path $nsisDir) { Get-ChildItem $nsisDir -Filter "${Product}_*_x64-setup.exe" | Remove-Item -Force }
+if (Test-Path $nsisDir) { Get-ChildItem $nsisDir -Filter "${Stem}_*_x64-setup.exe" | Remove-Item -Force }
 
 Run 'bun install' { bun install --frozen-lockfile }
 if ($ServedZonesFile -ne '') {

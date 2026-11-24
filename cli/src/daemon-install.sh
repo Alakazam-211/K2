@@ -19,6 +19,10 @@
 _DAEMON_UPDATE_PUBKEYS="RWRpK+630xTKdopKvlpWVqvnEwqyK1CZ+F5deeRjpGA2ywyWS8NnOrpv RWSkAlEaeKUBUZhQA52GoMLa0rt8KLdEoto26gLHRpm9QIC5ColsvG/Y"
 # Releases before this carry no .sig2 (signed with the retired key only).
 _DAEMON_FIRST_U2_VERSION="0.46.6"
+# The first release that publishes and signs the k5 program
+# (k5-cli-linux-<arch> + .sig2): from it on a Linux install needs both, as
+# scripts/install-daemon.sh (its K2_FIRST_K5_VERSION; a test keeps them equal).
+_DAEMON_FIRST_K5_VERSION="0.46.17"
 
 # K2's fixed feed (0.46.20), never releases/latest: K5 (0.47.0) is released
 # from the same repo. brand/k2's feeds.daemon names the same file.
@@ -127,6 +131,22 @@ _daemon_verify_update_sig() {
     done
     echo "Not signed by a K2 update key." >&2
     return 1
+}
+
+# _daemon_fetch_any <url> <file>: a file:// URL is copied (a mirror or an
+# air-gapped box: the manifest's own folder), anything else is fetched.
+_daemon_fetch_any() {
+    case "$1" in
+        file://*) [ -f "${1#file://}" ] && cp "${1#file://}" "$2" ;;
+        *) _daemon_fetch "$1" "$2" ;;
+    esac
+}
+
+# _daemon_k5_refused <reason> <asset>: the one way out when the k5 program
+# doesn't verify (nothing has been installed yet).
+_daemon_k5_refused() {
+    echo "K5 PROGRAM NOT VERIFIED: $1" >&2
+    echo "Refusing to install. Nothing was installed or changed (the daemon and $2 are as they were)." >&2
 }
 
 # Compute sha256 hex of a file using whichever tool is present.
@@ -353,6 +373,22 @@ cmd_daemon_install() {
         fi
     fi
 
+    # The k5 command's program (Linux, $_DAEMON_FIRST_K5_VERSION and newer), as
+    # scripts/install-daemon.sh: beside the daemon, where k2-client's
+    # cli_install looks for it, off until the owner's "New k5 command (Beta)"
+    # switch. Verified like the daemon (its .sig2, a K2 update key, the
+    # signed comment naming that asset and version) BEFORE anything is
+    # installed; a missing or bad one stops the install.
+    local k5_on=0 k5_old=0 k5_asset="k5-cli-$platform" k5_url="" k5_path=""
+    if [ "${platform%%-*}" = "linux" ]; then
+        if _daemon_version_lt "$mver" "$_DAEMON_FIRST_K5_VERSION"; then k5_old=1; else k5_on=1; fi
+    fi
+    case "$resolved_manifest_url" in
+        file://*) k5_url="file://$(dirname "${resolved_manifest_url#file://}")/$k5_asset" ;;
+        *) k5_url="https://github.com/${_K2_RELEASE_REPO}/releases/download/v$mver/$k5_asset" ;;
+    esac
+    k5_path="$bin_dir/k5-cli"
+
     if [ "$dry_run" = "1" ]; then
         echo "k2 daemon install — DRY RUN (nothing downloaded or written)"
         echo "  platform key:   $platform"
@@ -364,6 +400,11 @@ cmd_daemon_install() {
         echo "  sig2 (minisign): ${sig%% *}..."
         echo "  install path:   $bin_path"
         echo "  minisign verify: minisign -V -P <K2 update key> (file:$asset version:$mver)"
+        if [ "$k5_on" = "1" ]; then
+            echo "  k5 program:     $k5_url (+ .sig2: K2 update key, file:$k5_asset version:$mver) -> $k5_path (off until the owner turns it on)"
+        elif [ "$k5_old" = "1" ]; then
+            echo "  k5 program:     (none signed before $_DAEMON_FIRST_K5_VERSION; the ${_K2_CLI_NAME} command runs the script)"
+        fi
         if [ "$no_service" = "1" ]; then
             echo "  service:        (skipped — --no-service)"
         elif [ -n "$existing_unit" ]; then
@@ -445,6 +486,27 @@ cmd_daemon_install() {
         return 1
     fi
 
+    # The k5 program: fetched and verified before anything is installed.
+    local dl_k5="$tmp/$k5_asset"
+    if [ "$k5_on" = "1" ]; then
+        echo "Downloading the k5 program ($k5_asset) and its signature..."
+        if ! _daemon_fetch_any "$k5_url" "$dl_k5"; then
+            _daemon_k5_refused "$k5_asset could not be fetched from $k5_url." "$k5_asset"
+            return 1
+        fi
+        if ! _daemon_fetch_any "$k5_url.sig2" "$dl_k5.sig2"; then
+            _daemon_k5_refused "$k5_asset.sig2 could not be fetched from $k5_url.sig2 (this release's k5 program must carry its signature)." "$k5_asset"
+            return 1
+        fi
+        echo "Verifying the k5 program's minisign signature (K2 update keys)..."
+        if ! _daemon_verify_update_sig "$dl_k5" "$dl_k5.sig2" "$k5_asset" "$mver"; then
+            _daemon_k5_refused "MINISIGN VERIFICATION FAILED for $k5_asset ($k5_url): not signed by a K2 update key for $k5_asset v$mver." "$k5_asset"
+            return 1
+        fi
+    elif [ "$k5_old" = "1" ]; then
+        echo "The k5 program: v$mver is older than $_DAEMON_FIRST_K5_VERSION, the first release that signs it; not installed (the ${_K2_CLI_NAME} command runs the script)."
+    fi
+
     echo "Verified. Installing to $bin_path ..."
     mkdir -p "$bin_dir"
     # Atomic rename — plain cp over a RUNNING daemon binary fails with
@@ -452,6 +514,16 @@ cmd_daemon_install() {
     cp "$dl_bin" "$bin_path.new"
     chmod +x "$bin_path.new"
     mv -f "$bin_path.new" "$bin_path"
+
+    # The k5 command's program beside the daemon (verified above), before a
+    # restart: the daemon's CLI heal then finds this release's program.
+    if [ "$k5_on" = "1" ]; then
+        echo "Installing the k5 program for v$mver..."
+        cp "$dl_k5" "$k5_path.new"
+        chmod 0755 "$k5_path.new"
+        mv -f "$k5_path.new" "$k5_path"
+        echo "Installed $k5_path, minisign-verified (the ${_K2_CLI_NAME} command runs it only when the owner turns on the new k5 command)."
+    fi
 
     if [ -n "$existing_unit" ]; then
         # The installed unit keeps its own definition; only its binary

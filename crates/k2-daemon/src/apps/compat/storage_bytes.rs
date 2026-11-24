@@ -113,6 +113,18 @@ impl ByteStore {
         Some(self.root.join("objects").join(&id[..2]).join(id).join(version))
     }
 
+    /// The folder of `(id, version)`'s cached image renderings
+    /// (`storage_render`): `renders/<id[..2]>/<id>/<version>/`, beside the
+    /// bytes, never inside `objects/` (verify's walk). They go when the
+    /// version's bytes go ([`ByteStore::remove_now`]), so a rendering never
+    /// outlives the bytes it was made from.
+    pub fn render_dir(&self, id: &str, version: &str) -> Option<PathBuf> {
+        if !step_ok(id) || !step_ok(version) || id.len() < 2 {
+            return None;
+        }
+        Some(self.root.join("renders").join(&id[..2]).join(id).join(version))
+    }
+
     /// Stream `body` into a new file in `tmp/`, at most `limit` bytes
     /// (more is [`StorageError::too_large`], and the file is removed).
     pub async fn stage<R: AsyncRead + Unpin>(&self, body: &mut R, limit: u64) -> SResult<Staged> {
@@ -227,6 +239,13 @@ impl ByteStore {
         if let Some(p) = self.object_path(id, version) {
             let _ = std::fs::remove_file(&p);
             if let Some(dir) = p.parent() {
+                let _ = std::fs::remove_dir(dir);
+            }
+        }
+        // The version's renderings go with its bytes.
+        if let Some(d) = self.render_dir(id, version) {
+            let _ = std::fs::remove_dir_all(&d);
+            if let Some(dir) = d.parent() {
                 let _ = std::fs::remove_dir(dir);
             }
         }
@@ -441,5 +460,35 @@ mod tests {
         assert!(s.all_bytes().is_empty());
         assert!(!p.parent().expect("dir").exists(), "the empty object folder goes too");
         assert_eq!(s.stage_copy(id, V1).expect_err("gone").code, "NoSuchKey");
+    }
+
+    #[tokio::test]
+    async fn renderings_never_outlive_their_version() {
+        const V1: &str = "0b7d4d0e-9a2c-4b8f-8e7d-9a106f1c4a52";
+        const V2: &str = "1c7d4d0e-9a2c-4b8f-8e7d-9a106f1c4a52";
+        let (_d, s) = store();
+        let id = "6f1c4a52-0b7d-4d0e-9a2c-3b8f1e7d9a10";
+        for v in [V1, V2] {
+            let mut body: &[u8] = b"bytes";
+            let mut st = s.stage(&mut body, 100).await.expect("stage");
+            s.place(&mut st, id, v).expect("place");
+            let rd = s.render_dir(id, v).expect("render dir");
+            std::fs::create_dir_all(&rd).expect("mkdir");
+            std::fs::write(rd.join("k.jpg"), b"thumb").expect("a rendering");
+        }
+        let r1 = s.render_dir(id, V1).expect("dir");
+        assert!(r1.ends_with(format!("renders/6f/{id}/{V1}")), "{r1:?}");
+        assert!(!r1.starts_with(s.root.join("objects")), "renderings live outside objects/ (verify's walk)");
+        assert_eq!(s.all_bytes().len(), 2, "verify sees only the two versions' bytes, never a rendering");
+        assert_eq!(s.render_dir("../x", V1), None);
+        // Retire V1 and sweep: its renderings go with its bytes; V2's stay.
+        const NOW: i64 = 1_800_000_000;
+        s.retire(id, V1, NOW);
+        assert!(r1.join("k.jpg").is_file(), "a retired version's renderings stay while its bytes do");
+        assert_eq!(s.sweep(NOW + RETIRE_GRACE_SECS, RETIRE_GRACE_SECS), 1);
+        assert!(!r1.exists(), "swept with the bytes");
+        assert!(s.render_dir(id, V2).expect("dir").join("k.jpg").is_file(), "the live version's rendering stays");
+        s.remove_now(id, V2);
+        assert!(!s.root.join("renders/6f").join(id).exists(), "the object's renderings folder goes when empty");
     }
 }

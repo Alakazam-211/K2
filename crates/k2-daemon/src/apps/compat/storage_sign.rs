@@ -2,6 +2,7 @@
 //!
 //! ```text
 //! download  {"url": "<bucket>/<path>", "scope": "download", "iat", "exp"}
+//!           + "transformations", "format" for an image transform's link
 //! upload    {"url": "<bucket>/<path>", "scope": "upload", "owner", "upsert", "iat", "exp"}
 //! ```
 //!
@@ -46,6 +47,14 @@ pub struct UrlClaims {
     pub owner: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub upsert: Option<bool>,
+    /// An image transform's options, storage-api's own string
+    /// (`height:100,width:100,resize:cover,quality:80`): a link made with
+    /// `transform` serves only that rendering, whatever its query says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transformations: Option<String>,
+    /// The transform's `format`, kept in its own claim as storage-api does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub format: Option<String>,
     pub iat: i64,
     pub exp: i64,
 }
@@ -133,8 +142,24 @@ pub fn verify_with(key: &[u8], token: &str, url: &str, scope: &str, now: i64) ->
 
 /// A download token for `bucket/name` that lives `expires_in` seconds.
 pub fn sign_download(app_id: &str, url: &str, expires_in: i64, now: i64) -> SResult<String> {
+    sign_render(app_id, url, None, None, expires_in, now)
+}
+
+/// A download token that carries an image transform (`createSignedUrl`
+/// with `transform`): `transformations` and `format` as storage-api
+/// signs them. Both `None` is a plain download token.
+pub fn sign_render(app_id: &str, url: &str, transformations: Option<String>, format: Option<String>, expires_in: i64, now: i64) -> SResult<String> {
     let exp_in = check_expires(expires_in)?;
-    let claims = UrlClaims { url: url.to_string(), scope: Some(SCOPE_DOWNLOAD.into()), owner: None, upsert: None, iat: now, exp: now + exp_in };
+    let claims = UrlClaims {
+        url: url.to_string(),
+        scope: Some(SCOPE_DOWNLOAD.into()),
+        owner: None,
+        upsert: None,
+        transformations: transformations.filter(|t| !t.is_empty()),
+        format: format.filter(|f| !f.is_empty()),
+        iat: now,
+        exp: now + exp_in,
+    };
     sign_with(&key(app_id)?, &claims)
 }
 
@@ -147,6 +172,8 @@ pub fn sign_upload(app_id: &str, url: &str, owner: Option<&str>, upsert: bool, e
         scope: Some(SCOPE_UPLOAD.into()),
         owner: owner.map(str::to_string),
         upsert: Some(upsert),
+        transformations: None,
+        format: None,
         iat: now,
         exp: now + exp_in,
     };
@@ -171,7 +198,7 @@ mod tests {
     const NOW: i64 = 1_800_000_000;
 
     fn claims(url: &str, scope: &str, exp: i64) -> UrlClaims {
-        UrlClaims { url: url.into(), scope: Some(scope.into()), owner: None, upsert: None, iat: NOW, exp }
+        UrlClaims { url: url.into(), scope: Some(scope.into()), owner: None, upsert: None, transformations: None, format: None, iat: NOW, exp }
     }
 
     #[test]
@@ -237,5 +264,21 @@ mod tests {
         assert!(verify(&app, &t, "b/x", SCOPE_DOWNLOAD, NOW).is_err(), "an upload token is not a download token");
         assert_eq!(sign_download(&app, "b/x", 0, NOW).expect_err("zero").code, "InvalidRequest");
         assert!(sign_download(&app, "b/x", MAX_EXPIRES_IN + 1, NOW).is_err());
+    }
+
+    #[test]
+    fn a_render_token_carries_its_transform_and_a_plain_one_none() {
+        let app = format!("sign-test-{}", uuid::Uuid::new_v4().simple());
+        let t = sign_render(&app, "b/x.jpg", Some("height:100,width:200,resize:cover".into()), Some("origin".into()), 60, NOW).expect("sign");
+        let c = verify(&app, &t, "b/x.jpg", SCOPE_DOWNLOAD, NOW).expect("a render token is a download token");
+        assert_eq!(c.transformations.as_deref(), Some("height:100,width:200,resize:cover"));
+        assert_eq!(c.format.as_deref(), Some("origin"));
+        let plain = sign_download(&app, "b/x.jpg", 60, NOW).expect("sign");
+        let c = verify(&app, &plain, "b/x.jpg", SCOPE_DOWNLOAD, NOW).expect("verify");
+        assert_eq!((c.transformations, c.format), (None, None), "a plain link carries no transform");
+        // Empty strings are no claim at all (storage-api drops falsy claims).
+        let e = sign_render(&app, "b/x.jpg", Some(String::new()), Some(String::new()), 60, NOW).expect("sign");
+        let c = verify(&app, &e, "b/x.jpg", SCOPE_DOWNLOAD, NOW).expect("verify");
+        assert_eq!((c.transformations, c.format), (None, None));
     }
 }

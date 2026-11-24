@@ -53,6 +53,7 @@ pub mod storage_err;
 pub mod storage_import;
 pub mod storage_ops;
 pub mod storage_pg;
+pub mod storage_render;
 pub mod storage_routes;
 pub mod storage_sign;
 pub mod storage_sql;

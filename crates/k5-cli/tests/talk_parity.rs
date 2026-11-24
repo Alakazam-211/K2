@@ -914,3 +914,52 @@ fn talk_refuses_plain_http_to_another_machine() {
         rig.read(Side::Bash, false, name);
     }
 }
+
+/// The timing settings a person may set, which bash reads only where it
+/// sleeps or walks (a scout, the answers): a settle time with a unit as
+/// GNU sleep takes it (K2's ruling), a cap with a leading 0 (octal to
+/// bash's `[[ -ge ]]`) or past 64 bits (bash wraps it). A line that never
+/// sleeps or walks answers as with none set, natively.
+#[test]
+fn talk_timing_settings_as_bash_reads_them() {
+    let rig = Rig::new(VERB, "timing");
+    for (name, value) in [
+        ("K2_TALK_NAV_SETTLE", "1m"),
+        ("K2_TALK_ANSWER_SETTLE", "1m"),
+        ("K2_TALK_SCOUT_MAX", "010"),
+        ("K2_TALK_SCOUT_MAX", "99999999999999999999"),
+    ] {
+        rig.check(&env(
+            plain(leak(format!("--read-only with {name}={value}")), &["ws", "--read-only"], vec![ok(SCREEN)], 0, 1),
+            &[(name, value)],
+        ));
+    }
+    // An octal cap: 010 is 8 questions.
+    let mut replies = vec![ok(r#"{"lines":[]}"#)];
+    for i in 1..=8 {
+        replies.push(ok(r#"{"lines":[]}"#));
+        if i < 8 {
+            replies.push(ok("{}"));
+        }
+    }
+    replies.extend((0..7).map(|_| ok("{}")));
+    rig.check(&env(
+        plain("--scout capped at 010", &["ws", "--scout", "--session", SID], replies, 0, 23),
+        &[("K2_TALK_SCOUT_MAX", "010")],
+    ));
+    // A settle with a unit, slept as GNU sleep sleeps it: on Linux, where
+    // bash's `sleep` is GNU's (macOS's own sleep reads units its own way).
+    if !cfg!(target_os = "linux") {
+        return;
+    }
+    rig.check(&env(
+        plain(
+            "--scout with a settle in minutes",
+            &["ws", "--scout", "--session", SID],
+            vec![ok(FORM), ok(FORM), ok("{}"), ok(FORM), ok("{}")],
+            0,
+            5,
+        ),
+        &[("K2_TALK_NAV_SETTLE", "0.005m")],
+    ));
+}

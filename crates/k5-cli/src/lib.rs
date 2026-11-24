@@ -110,6 +110,7 @@ pub mod python;
 pub mod retired;
 pub mod route;
 pub mod shellpath;
+pub mod sleep;
 pub mod spec;
 pub mod sysrand;
 pub mod text;

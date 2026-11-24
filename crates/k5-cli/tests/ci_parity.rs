@@ -1674,3 +1674,53 @@ fn ci_help_forms() {
         rig.check(&c);
     }
 }
+
+/// `*_CI_WAIT_SECS` as GNU sleep reads it (K2's ruling): a unit is a
+/// time, read only where the wait sleeps; a value sleep doesn't take is
+/// refused before anything is sent (bash would start the run, then fail
+/// at its first sleep: the named difference `ci-wait-secs-refused`).
+#[test]
+fn ci_wait_secs_as_sleep_reads_it() {
+    let rig = Rig::new("ci", "waitsecs");
+    rig.check(&case(
+        "run --wait with a unit, not running",
+        &["run", "--wait"],
+        &[("K2_CI_WAIT_SECS", "1m")],
+        vec![ok(&run_json("passed"))],
+        owner_and_port,
+        0,
+        1,
+    ));
+    // GNU's sleep is bash's on Linux.
+    if cfg!(target_os = "linux") {
+        rig.check(&case(
+            "run --wait with a unit, running, then failed",
+            &["run", "--wait"],
+            &[("K2_CI_WAIT_SECS", "0.001m")],
+            vec![ok(&run_json("running")), ok(&run_json("failure"))],
+            owner_and_port,
+            1,
+            2,
+        ));
+    }
+    for value in ["1x", "-1", "1e2", "inf", " 1"] {
+        let c = case(
+            "run --wait with no time sleep takes",
+            &["run", "--wait"],
+            &[("K2_CI_WAIT_SECS", value)],
+            vec![],
+            owner_and_port,
+            2,
+            0,
+        );
+        let (out, sent) = rig.binary(&c, false);
+        assert_eq!(out.code, Some(2), "{value:?}: {out:?}");
+        assert_eq!(out.stdout, "", "{value:?}");
+        assert_eq!(
+            out.stderr,
+            format!("Error: K2_CI_WAIT_SECS={value} is not a time sleep takes (a number, then s, m, h or d), so nothing was sent.\n"),
+            "{value:?}"
+        );
+        assert!(sent.is_empty(), "{value:?} sent {sent:?}");
+    }
+}

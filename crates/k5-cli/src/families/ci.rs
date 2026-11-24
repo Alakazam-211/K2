@@ -457,6 +457,13 @@ pub fn run(args: &[OsString]) -> Option<Exit> {
         }
         other => other,
     };
+    if let Parsed::Call(c) = &a {
+        if c.wait && matches!(c.sub.as_str(), "run" | "release") {
+            if let Err((name, value)) = wait_secs() {
+                return Some(wait_secs_refused(&name, &value));
+            }
+        }
+    }
     let vault_sock = crate::confirm::sock_path(&settings.home);
     settings.port = settings.port_text.as_deref().and_then(curl_port);
     let mut client = match settings.client(would_refuse) {
@@ -503,9 +510,6 @@ pub fn gate_skipped(words: &[&str]) -> bool {
 
 /// What the shell must answer before anything is sent.
 fn shell_free(a: &Ask) -> bool {
-    if a.wait && matches!(a.sub.as_str(), "run" | "release") && wait_secs().is_none() {
-        return false;
-    }
     let p0 = a.pos.first().map_or("", String::as_str);
     let sends = !p0.is_empty() && !a.out_dir.is_empty();
     match a.sub.as_str() {
@@ -528,19 +532,28 @@ fn shell_free(a: &Ask) -> bool {
     true
 }
 
-/// `$(_envn CI_WAIT_SECS 10)` as `sleep` reads it: plain seconds (a
-/// fraction too). `None`: anything else.
-fn wait_secs() -> Option<f64> {
+/// `$(_envn CI_WAIT_SECS 10)` as `sleep` reads it ([`crate::sleep::time`]:
+/// GNU sleep's number and unit, K2's ruling), in seconds. `Err`: the
+/// setting's name and value, when it is no time sleep takes.
+fn wait_secs() -> Result<f64, (String, String)> {
     let names = k2_client::env_names::CI_WAIT_SECS;
-    let v = k2_client::env_names::first_nonempty_os_in(names, |n| std::env::var_os(n))
-        .map(|(_, v)| v.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "10".into());
-    let (whole, frac) = v.split_once('.').unwrap_or((&v, ""));
-    let digits = |s: &str| s.bytes().all(|b| b.is_ascii_digit());
-    if !digits(whole) || !digits(frac) || (whole.is_empty() && frac.is_empty()) {
-        return None;
-    }
-    format!("0{whole}.{frac}0").parse().ok()
+    let (name, v) = match k2_client::env_names::first_nonempty_os_in(names, |n| std::env::var_os(n)) {
+        Some((name, v)) => (name.to_string(), v.to_string_lossy().into_owned()),
+        None => (String::new(), "10".to_string()),
+    };
+    crate::sleep::time(&v)
+        .map(|d| d.as_secs_f64())
+        .ok_or((name, v))
+}
+
+/// The refusal for a wait setting that is no time `sleep` takes: K2's
+/// ruling, before anything is sent (bash sleeps on it only after the
+/// run started, and a sleep that fails there ends the command).
+fn wait_secs_refused(name: &str, value: &str) -> Exit {
+    out::stderr_line(&format!(
+        "Error: {name}={value} is not a time sleep takes (a number, then s, m, h or d), so nothing was sent."
+    ));
+    Exit::Usage
 }
 
 /// `_ci_until`: `<n>d|h|m` from now, epoch seconds (9 to 11 digits), or

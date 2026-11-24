@@ -254,27 +254,33 @@ pub struct Tuning {
     pub scout_max: i64,
 }
 
-/// Plain seconds, as `sleep` takes them; `None` for anything else.
+/// A settle time as `sleep` takes it ([`crate::sleep::time`]: GNU
+/// sleep's number and unit, K2's ruling); `None` for anything else.
 pub fn seconds(v: &str) -> Option<Duration> {
-    let plain = !v.is_empty()
-        && v.bytes().all(|b| b.is_ascii_digit() || b == b'.')
-        && v.bytes().filter(|b| *b == b'.').count() <= 1
-        && v.bytes().any(|b| b.is_ascii_digit());
-    plain.then(|| Duration::from_secs_f64(v.parse().unwrap_or(0.0)))
+    crate::sleep::time(v)
 }
 
-/// The scout's cap as the shell reads `*_TALK_SCOUT_MAX` at load:
+/// The scout's cap as the shell reads `*_TALK_SCOUT_MAX`: at load,
 /// anything but plain digits is the default, 20 (`case … in
-/// ''|*[!0-9]*)`). `None`: digits with a leading 0, which `[[ -ge ]]`
-/// reads as octal, or a number past 64 bits.
+/// ''|*[!0-9]*)`); then `[[ "$i" -ge "$K2_TALK_SCOUT_MAX" ]]` reads the
+/// digits as bash's arithmetic does: octal after a leading 0, and a
+/// number past 64 bits wrapped (bash adds the digits up in its 64-bit
+/// integer with no check). `None`: an 8 or 9 after a leading 0, which
+/// bash refuses ("value too great for base").
 pub fn scout_cap(v: &str) -> Option<i64> {
     if v.is_empty() || !v.bytes().all(|b| b.is_ascii_digit()) {
         return Some(20);
     }
-    if v.len() > 1 && v.starts_with('0') {
-        return None;
+    let base: i64 = if v.len() > 1 && v.starts_with('0') { 8 } else { 10 };
+    let mut n: i64 = 0;
+    for b in v.bytes() {
+        let d = i64::from(b - b'0');
+        if d >= base {
+            return None;
+        }
+        n = n.wrapping_mul(base).wrapping_add(d);
     }
-    v.parse().ok()
+    Some(n)
 }
 
 impl Tuning {

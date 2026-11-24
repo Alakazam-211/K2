@@ -272,6 +272,8 @@ pub mod stream;
 // 0.46.4 box usage trends (disk guard Slice B, migration 0217).
 pub mod resource_samples;
 pub use k2_client::home_move;
+/// K5's stored-path rewrite at the home move (debut row I4, dark).
+pub mod home_rewrite;
 pub use k2_client::migration_home;
 #[cfg(any(k2_bridge_serve, k2_bridge_receive))]
 pub use k2_client::takeover_marker;

@@ -2137,6 +2137,74 @@ fn write_meta(txn: &redb::WriteTransaction, doc: &OverlayDoc) -> Result<(), Stri
     put_meta(&mut meta, doc)
 }
 
+/// K5's home move (debut row I4): open a Thread store file that exists,
+/// on its own (before the daemon opens the process-wide store).
+pub(crate) fn open_raw_for_rewrite(path: &std::path::Path) -> Result<Database, String> {
+    Database::open(path).map_err(|e| format!("overlay redb open {}: {e}", path.display()))
+}
+
+/// K5's home move: every Thread and chatter doc with its conversation, as
+/// stored (`(conversation, doc id, body)`), each doc once.
+pub(crate) fn raw_docs_with_conversation(db: &Database) -> Result<Vec<(String, String, String)>, String> {
+    let txn = db.begin_read().map_err(|e| format!("overlay redb read: {e}"))?;
+    let docs = match txn.open_table(DOCS) {
+        Ok(t) => t,
+        Err(redb::TableError::TableDoesNotExist(_)) => return Ok(Vec::new()),
+        Err(e) => return Err(format!("overlay open docs: {e}")),
+    };
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::new();
+    for def in [THREAD, CHATTER] {
+        let table = match txn.open_table(def) {
+            Ok(t) => t,
+            Err(redb::TableError::TableDoesNotExist(_)) => continue,
+            Err(e) => return Err(format!("overlay open pointers: {e}")),
+        };
+        for row in table.iter().map_err(|e| format!("overlay walk: {e}"))? {
+            let (k, v) = row.map_err(|e| format!("overlay walk: {e}"))?;
+            let Some((conv, _seq)) = k.value().rsplit_once('/') else { continue };
+            let id = v.value().to_string();
+            if !seen.insert(id.clone()) {
+                continue;
+            }
+            if let Some(body) = docs.get(id.as_str()).map_err(|e| format!("overlay get doc: {e}"))? {
+                if let Ok(s) = std::str::from_utf8(body.value()) {
+                    out.push((conv.to_string(), id, s.to_string()));
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// K5's home move: set each doc's body `from -> to` where it is still
+/// `from`, in one write; `before_commit` runs last (a crash test stops
+/// there and nothing is written). Returns how many changed.
+pub(crate) fn replace_raw_docs(
+    db: &Database,
+    bodies: &[(String, String, String)],
+    before_commit: &dyn Fn() -> Result<(), String>,
+) -> Result<usize, String> {
+    let txn = db.begin_write().map_err(|e| format!("overlay redb write: {e}"))?;
+    let mut n = 0;
+    {
+        let mut docs = txn.open_table(DOCS).map_err(|e| format!("overlay open docs: {e}"))?;
+        for (id, from, to) in bodies {
+            let now = docs.get(id.as_str()).map_err(|e| format!("overlay get doc: {e}"))?.map(|v| v.value().to_vec());
+            if now.as_deref() == Some(from.as_bytes()) {
+                docs.insert(id.as_str(), to.as_bytes()).map_err(|e| format!("overlay insert docs: {e}"))?;
+                n += 1;
+            }
+        }
+    }
+    if let Err(e) = before_commit() {
+        txn.abort().map_err(|e| format!("overlay redb abort: {e}"))?;
+        return Err(e);
+    }
+    txn.commit().map_err(|e| format!("overlay redb commit: {e}"))?;
+    Ok(n)
+}
+
 /// ticket-thread-v1: every conversation key starting with `prefix` that
 /// still has Thread pointers (the daily ticket sweep looks for discussions
 /// whose ticket and catalog row are gone). One range walk; each key once.

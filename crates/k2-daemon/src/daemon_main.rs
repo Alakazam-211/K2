@@ -440,6 +440,24 @@ async fn async_main() {
     // touches the home dir; the app's boot path runs the same call, so
     // whichever process boots first performs the move and the other
     // finds the migrated layout (+ compat symlink for old tooling).
+    //
+    // K5's home move (debut rows I3/I4), dark: only a k5-brand build does
+    // anything here; every other brand returns at once. Before the K2SO
+    // move, the DB, the port claim and the singleton lock: under the old
+    // home's daemon.lock it renames ~/.k2 to ~/.k5, leaves the link,
+    // rewrites stored paths (docs.redb through the docs code), then lets
+    // the lock go. A refusal (a daemon running, both homes real, no room)
+    // changes nothing and boots on the home as it is.
+    match k2_core::home_rewrite::at_boot(
+        &k2_core::home_move::BrandHomeNames,
+        &format!("{} {}", k2_core::brand::PRODUCT_NAME, env!("CARGO_PKG_VERSION")),
+        &[&crate::docs::home_move::DocsStore],
+        &k2_core::home_move::NoMarker,
+    ) {
+        Ok(k2_core::home_rewrite::BootMove::NotThisBuild) => {}
+        Ok(outcome) => k2_core::log_debug!("[daemon/boot] K5 home move: {outcome:?}"),
+        Err(e) => eprintln!("[daemon/boot] K5 home move FAILED: {e} (booting on the home as it is)"),
+    }
     match k2_core::migration_home::migrate_home_dir() {
         Ok(outcome) => k2_core::log_debug!("[daemon/boot] home migration: {outcome:?}"),
         Err(e) => eprintln!("[daemon/boot] home migration FAILED: {e} — continuing on legacy layout"),

@@ -349,12 +349,19 @@ fn a_reader_during_a_rewrite_sees_one_whole_version() {
 }
 
 #[test]
-fn the_package_version_floor_is_one_number() {
-    let file = include_str!("../../../packaging/k5-version-floor");
-    assert_eq!(file.trim(), PACKAGE_VERSION_FLOOR, "packaging/k5-version-floor");
-    assert_eq!(file, format!("{PACKAGE_VERSION_FLOOR}\n"), "one line, nothing else");
-    assert!(newer_than(PACKAGE_VERSION_FLOOR, "0.46.18"), "the floor is the bridge, after 0.46.18");
-    assert!(!newer_than(PACKAGE_VERSION_FLOOR, "0.47.0"), "and before 0.47");
+fn the_bridge_version_comes_from_the_one_file() {
+    let v = bridge_version();
+    assert_eq!(Some(v), bridge_version_from(include_str!("../../../brand/k2-bridge-version.txt")));
+    assert!(newer_than(v, "0.46.18"), "the bridge is after 0.46.18: {v}");
+    assert!(!newer_than(v, "0.46.99") && newer_than("0.47.0", v), "and a 0.46.x: {v}");
+    assert!(reads_the_marker(v));
+    assert!(reads_the_marker("0.47.0"));
+    assert!(!reads_the_marker("0.46.18"));
+    // The file's rule: one x.y.z line, comments allowed.
+    assert_eq!(bridge_version_from("# c\n0.46.20\n"), Some("0.46.20"));
+    for bad in ["", "# only\n", "0.46\n", "0.46.20\n0.46.21\n", "v0.46.20\n", "0.46.x\n", "0.46.20-rc\n"] {
+        assert_eq!(bridge_version_from(bad), None, "{bad:?}");
+    }
 }
 
 #[test]

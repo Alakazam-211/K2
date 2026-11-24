@@ -1,0 +1,7 @@
+# The bridge: the last K2 release (the last 0.46.x), the one that reads
+# K5's move marker. One place for it, so it moves with the plan:
+#   - packaging/linux-brand.py: the K2 floor of K5's Linux packages (no K2
+#     package, all at or below this, goes back in over K5);
+#   - the downgrade guards that need it read this file too.
+# One line: x.y.z. Lines starting with # are comments.
+0.46.20

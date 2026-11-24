@@ -43,14 +43,34 @@ pub const MAX_BYTES: u64 = 4096;
 /// ends its loop on it.
 pub const EXIT_K5_OWNS_HOME: i32 = 77;
 
-/// The package version floor (row I6): the oldest K2 that reads the marker
-/// and refuses a floor migration, the bridge. K5's Linux packages declare
-/// it (`Conflicts`/`Breaks: k2 (<< floor)`, Arch `conflicts=('k2<floor')`),
-/// so a package manager never puts a pre-bridge K2 beside, or back over, a
-/// home K5 moved: such a build can read neither guard. The packaging
-/// scripts read the same number from `packaging/k5-version-floor` (a test
-/// keeps the two equal). Change both if the bridge is not 0.46.19.
-pub const PACKAGE_VERSION_FLOOR: &str = "0.46.19";
+/// `brand/k2-bridge-version.txt`, embedded at build time: the one place
+/// the bridge's version lives (K5's Linux packages take their K2 floor from
+/// the same file, `packaging/linux-brand.py`).
+const BRIDGE_VERSION_FILE: &str = include_str!("../../../brand/k2-bridge-version.txt");
+
+/// The bridge, the last K2 release: the oldest K2 that reads this marker
+/// and refuses a floor migration (row I6's package version floor). A build
+/// older than it can read neither guard, so packaging never puts one back
+/// over a home K5 moved, and K5's writer may count on every K2 at or above
+/// it stopping. The file's one `x.y.z` line (`#` lines are comments).
+pub fn bridge_version() -> &'static str {
+    bridge_version_from(BRIDGE_VERSION_FILE).expect("brand/k2-bridge-version.txt holds one x.y.z line")
+}
+
+/// The rule of [`bridge_version`] over a file's text: exactly one line
+/// that is not blank or a `#` comment, of three numbers joined by dots.
+pub fn bridge_version_from(text: &str) -> Option<&str> {
+    let mut lines = text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#'));
+    let v = lines.next()?;
+    let parts: Vec<&str> = v.split('.').collect();
+    let ok = parts.len() == 3 && parts.iter().all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()));
+    (ok && lines.next().is_none()).then_some(v)
+}
+
+/// Whether `version` is a K2 that reads the marker (the bridge or later).
+pub fn reads_the_marker(version: &str) -> bool {
+    !newer_than(bridge_version(), version)
+}
 
 /// A marker that counts: the three decision keys, and what the words and
 /// the "open K5" button use.

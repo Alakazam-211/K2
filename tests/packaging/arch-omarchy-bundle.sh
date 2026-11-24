@@ -137,7 +137,7 @@ matches "unit RuntimeDirectoryPreserve=yes (frpc outlives a daemon stop)" "$ARCH
 contains "PKGBUILD installs user unit path" "$ARCH/PKGBUILD" '/usr/lib/systemd/user/k2-daemon.service'
 contains "PKGBUILD installs home unit" "$ARCH/PKGBUILD" '/usr/lib/systemd/user/k2-daemon-home.service'
 contains "unit requires home service" "$ARCH/k2-daemon.service" "Requires=k2-daemon-home.service"
-contains "home unit creates ~/.k2" "$ARCH/k2-daemon-home.service" "ExecStart=/bin/mkdir -p %h/.k2"
+contains "home unit creates ~/.k2" "$ARCH/k2-daemon-home.service" 'exec mkdir -p "$$1/.k2"'
 absent "unit is not k2so-daemon" "$ARCH/k2-daemon.service" "k2so-daemon"
 absent "PKGBUILD does not install a system unit" "$ARCH/PKGBUILD" "/usr/lib/systemd/system"
 absent "PKGBUILD does not mention k2so-daemon as a unit" "$ARCH/PKGBUILD" "k2so-daemon.service"

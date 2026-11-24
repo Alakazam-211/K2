@@ -1,11 +1,14 @@
 # Creates ~/.k2 before k2-daemon opens its log files.
 # The daemon unit uses StandardOutput=append:%h/.k2/..., and systemd
 # opens that path before it runs any command in that unit.
+# When ~/.k2 has no entry and ~/.k5 is a folder (K5 moved the home and its
+# link is missing), it makes the link ~/.k2 -> .k5, never a fresh, empty
+# ~/.k2 beside the moved home (tests/packaging/home-unit-k5.sh).
 [Unit]
 Description=Create ~/.k2 for the K2 daemon logs
 Before=k2-daemon.service
 
 [Service]
 Type=oneshot
-ExecStart=/bin/mkdir -p %h/.k2
+ExecStart=/bin/sh -c 'if [ ! -e "$$1/.k2" ] && [ ! -L "$$1/.k2" ] && [ -d "$$1/.k5" ]; then exec ln -s .k5 "$$1/.k2"; fi; exec mkdir -p "$$1/.k2"' k2-daemon-home %h
 RemainAfterExit=yes

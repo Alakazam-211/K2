@@ -51,10 +51,21 @@
 //! with Python would act and then fail, so every hand-off checks, before
 //! bash starts or the cache is written.
 //!
-//! On Windows nothing is handed over, ever: the binary doesn't look for a
-//! bash (Git Bash or any other), write the cache or start a program. A
-//! command it doesn't answer itself there gets one plain line saying it
-//! is not built into k5 for Windows yet, and exit 9009
+//! On Windows our own brands (k2, k5) hand over to Git Bash, as `k2.cmd`
+//! does (Rosson's rule: our brand keeps the bash fallback until 1.0.0; a
+//! white-label brand never carries bash). Git Bash is looked for where
+//! `k2.cmd` looks ([`k2_client::win_cli::find_git_bash`]), never a bare
+//! `bash` from PATH (that is WSL). The copy is the cache above (2 and 3;
+//! no bundled copy is read there), and it is held open, hashed, with
+//! writing and deleting shared with no one, for as long as bash runs:
+//! bash opens it by its path, so nothing can be swapped in at that path
+//! meanwhile. No Python 3 check is made first: the shell's prelude finds
+//! one itself, as under `k2.cmd`. The front waits for bash and exits with
+//! its code; a Ctrl+C reaches bash, and the front only waits. With no Git
+//! Bash the line says Git for Windows is needed, exit 9009
+//! ([`FrontError::NoGitBash`]). A brand with no shell CLI
+//! ([`SHELL_ON_WINDOWS`] false) never looks for one: one plain line says
+//! the command is not built into k5 for Windows yet, exit 9009
 //! ([`FrontError::NotOnWindows`]).
 //!
 //! On Unix the front becomes bash (`exec`): the process id, the terminal,
@@ -155,6 +166,19 @@ fn open_matching(path: &Path, want: &str, follow_links: bool) -> Option<fs::File
             opts.custom_flags(libc::O_NOFOLLOW);
         }
     }
+    // Windows: no one may write or delete (or rename) the file while it
+    // is open, so the bytes hashed are the bytes bash later opens by path
+    // ([`run`]); and without `follow_links` a link is opened as itself,
+    // which `is_file` below then refuses.
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        use windows_sys::Win32::Storage::FileSystem::{FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_READ};
+        opts.share_mode(FILE_SHARE_READ);
+        if !follow_links {
+            opts.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
+        }
+    }
     let mut file = opts.open(path).ok()?;
     if !file.metadata().ok()?.is_file() {
         return None;
@@ -195,8 +219,9 @@ pub enum FrontError {
     NoBash { looked: Vec<PathBuf> },
     /// macOS or Linux: no Python 3 for the shell. Carries the verb.
     NoPython { noun: String },
-    /// Windows: a command the binary doesn't answer itself, which is
-    /// never handed to a bash there. Carries the verb.
+    /// Windows, a brand with no shell CLI: a command the binary doesn't
+    /// answer itself, which is never handed to a bash there. Carries the
+    /// verb.
     NotOnWindows { noun: String },
     /// This build carries no shell CLI ([`k2_client::brand::CLI_NO_BASH`]),
     /// so a command line the binary doesn't answer has nothing to run it.
@@ -207,6 +232,9 @@ pub enum FrontError {
     /// the session socket, so it is refused, never sent another way.
     /// Carries the verb.
     IsolatedNoShell { noun: String },
+    /// Windows: the shell CLI would run the command, and there is no Git
+    /// Bash. Carries the verb.
+    NoGitBash { noun: String },
     /// bash could not be started.
     Run { bash: PathBuf, err: io::Error },
 }
@@ -216,7 +244,7 @@ impl FrontError {
     pub fn exit(&self) -> Exit {
         match self {
             FrontError::NoPython { .. } => Exit::NoPython,
-            FrontError::NotOnWindows { .. } => Exit::NotOnWindows,
+            FrontError::NotOnWindows { .. } | FrontError::NoGitBash { .. } => Exit::NotOnWindows,
             FrontError::NoShellCli { .. } | FrontError::IsolatedNoShell { .. } => Exit::NoShellCli,
             FrontError::HomeHeld { .. } => Exit::HomeIsK5s,
             _ => Exit::Error,
@@ -235,6 +263,7 @@ impl FrontError {
         match self {
             FrontError::NoPython { .. }
             | FrontError::NotOnWindows { .. }
+            | FrontError::NoGitBash { .. }
             | FrontError::NoShellCli { .. }
             | FrontError::IsolatedNoShell { .. }
             | FrontError::HomeHeld { .. } => self.to_string(),
@@ -272,6 +301,7 @@ impl fmt::Display for FrontError {
                 "{} {noun}: this command isn't available inside an isolated agent session yet",
                 k2_client::brand::CLI_NAME
             ),
+            FrontError::NoGitBash { noun } => f.write_str(&no_git_bash_line(noun)),
             FrontError::Run { bash, err } => write!(f, "can't run {}: {err}", bash.display()),
             FrontError::HomeHeld { line } => f.write_str(line),
         }
@@ -285,6 +315,53 @@ pub fn not_on_windows_line(noun: &str) -> String {
     format!(
         "k5 {noun}: this command is not built into k5 for Windows yet. k5 never hands a command to bash on Windows; run this one on a Mac or Linux machine for now."
     )
+}
+
+/// [`FrontError::NoGitBash`]'s line for the verb `noun`: what `k2.cmd`
+/// says ([`k2_client::win_cli::GIT_BASH_NEEDED`]), after the verb.
+pub fn no_git_bash_line(noun: &str) -> String {
+    format!(
+        "k5 {noun}: this command is not built into k5 for Windows yet and runs in the shell CLI. {}",
+        k2_client::win_cli::GIT_BASH_NEEDED
+    )
+}
+
+/// Whether this build hands a command to Git Bash on Windows: true for
+/// our own brands, which carry the shell CLI. A brand with `cli.no_bash`
+/// carries none and never hands over ([`run_windows`] refuses with
+/// [`FrontError::NoShellCli`] first, as [`prepare`] does on Unix).
+pub const SHELL_ON_WINDOWS: bool = !k2_client::brand::CLI_NO_BASH;
+
+/// The Git Bash a Windows hand-off runs, or the refusal: with
+/// `shell_allowed` false (a brand with no shell CLI) none is looked for
+/// and the line is [`FrontError::NotOnWindows`]; else the first `find`
+/// gives, or [`FrontError::NoGitBash`].
+pub fn windows_bash(
+    shell_allowed: bool,
+    noun: String,
+    find: impl FnOnce() -> Option<PathBuf>,
+) -> Result<PathBuf, FrontError> {
+    if !shell_allowed {
+        return Err(FrontError::NotOnWindows { noun });
+    }
+    find().ok_or(FrontError::NoGitBash { noun })
+}
+
+/// The folder [`SCRIPT_DIR_VAR`] names on Windows for an executable at
+/// `exe`: an install keeps the CLI's files in `cli` beside the `bin`
+/// folder the commands are in (`%LOCALAPPDATA%\K2\bin\k2.exe` has
+/// `%LOCALAPPDATA%\K2\cli`), so that `cli` folder when `exe` is in a
+/// folder named `bin` and it is there (`is_dir`); else the exe's own
+/// folder.
+pub fn windows_script_dir_for(exe: &Path, is_dir: impl Fn(&Path) -> bool) -> Option<PathBuf> {
+    let dir = exe.parent()?;
+    let in_bin = dir.file_name().is_some_and(|n| n.eq_ignore_ascii_case("bin"));
+    if in_bin {
+        if let Some(cli) = dir.parent().map(|p| p.join("cli")).filter(|p| is_dir(p)) {
+            return Some(cli);
+        }
+    }
+    Some(dir.to_path_buf())
 }
 
 /// How to get Python 3, on macOS (`macos`) or Linux.
@@ -683,11 +760,76 @@ pub fn prepare(
 
 /// Hands `args` to the shell CLI. On Unix this process becomes bash, so
 /// this returns only when that fails; what comes back is the front's own
-/// error. On Windows nothing is handed over: the answer is always
-/// [`FrontError::NotOnWindows`], before anything is looked for or written.
+/// error. On Windows it runs Git Bash and waits ([`run_windows`]), and
+/// exits with bash's code; it returns only when bash can't run.
 /// In a build with no shell CLI it is [`FrontError::NoShellCli`], before
 /// anything is looked at ([`prepare`]).
 pub fn run(args: &[OsString]) -> FrontError {
+    #[cfg(windows)]
+    {
+        run_windows(args)
+    }
+    #[cfg(not(windows))]
+    run_unix(args)
+}
+
+/// [`run`] on Windows: the Git Bash ([`windows_bash`]), the cache copy,
+/// held open while bash runs it, and bash's exit code as this process's.
+#[cfg(windows)]
+fn run_windows(args: &[OsString]) -> FrontError {
+    // As on Unix: a build with no shell CLI refuses before anything is looked
+    // at, and a home on hold hands nothing over and writes nothing.
+    if k2_client::brand::CLI_NO_BASH {
+        return FrontError::NoShellCli { noun: noun(args) };
+    }
+    if let Some(line) = held_here() {
+        return FrontError::HomeHeld { line };
+    }
+    let bash = match windows_bash(SHELL_ON_WINDOWS, noun(args), || {
+        k2_client::win_cli::find_git_bash(|v| std::env::var_os(v), |p| p.is_file())
+    }) {
+        Ok(b) => b,
+        Err(e) => return e,
+    };
+    trace::mark("find Git Bash");
+    let exe = resolved_exe();
+    let script = match script(&embedded(), None, crate::home::k2_home) {
+        Ok(s) => s,
+        Err(e) => return e,
+    };
+    let dir = exe.as_deref().and_then(|e| windows_script_dir_for(e, |p| p.is_dir()));
+    let mut cmd = command(&bash, script.path.as_os_str(), args, dir.as_deref());
+    trace::finish("Git Bash command");
+    wait_through_ctrl_c();
+    match cmd.status() {
+        Ok(status) => {
+            // Held until bash is done with it.
+            drop(script);
+            std::process::exit(status.code().unwrap_or(1))
+        }
+        Err(err) => FrontError::Run { bash, err },
+    }
+}
+
+/// Windows: a Ctrl+C or Ctrl+Break in the console goes to bash (it shares
+/// the console), and this process, only waiting, lets it decide. A
+/// handler, not `SetConsoleCtrlHandler(NULL, TRUE)`: that ignoring is
+/// inherited, and bash would never see the Ctrl+C.
+#[cfg(windows)]
+fn wait_through_ctrl_c() {
+    unsafe extern "system" fn handled(_kind: u32) -> windows_sys::core::BOOL {
+        1
+    }
+    // SAFETY: registers a handler that touches nothing and lives as long
+    // as the program.
+    unsafe {
+        windows_sys::Win32::System::Console::SetConsoleCtrlHandler(Some(handled), 1);
+    }
+}
+
+/// [`run`] on Unix: this process becomes bash.
+#[cfg(not(windows))]
+fn run_unix(args: &[OsString]) -> FrontError {
     if !cfg!(unix) {
         return FrontError::NotOnWindows { noun: noun(args) };
     }
@@ -723,7 +865,7 @@ pub fn run(args: &[OsString]) -> FrontError {
     }
     #[cfg(not(unix))]
     {
-        // Never reached: off Unix `run` answered first.
+        // Never reached: off Unix `run_unix` answered first.
         let _ = (script, dir);
         FrontError::NoBash { looked: vec![bash] }
     }
@@ -1198,18 +1340,54 @@ mod tests {
         assert_eq!(err.exit_code(), 1);
     }
 
-    /// Off Unix the hand-off is always the refusal: no bash is looked
-    /// for and no cache is written, so a K2 home that can't be found
-    /// changes nothing.
-    #[cfg(not(unix))]
+    /// Our brands carry the shell CLI, so this build hands over on
+    /// Windows (a brand with `cli.no_bash` is the one that doesn't).
     #[test]
-    fn off_unix_nothing_is_handed_over() {
-        let args = [OsString::from("inbox"), OsString::from("list")];
-        let err = run(&args);
+    fn our_brand_hands_over_on_windows() {
+        assert_eq!(SHELL_ON_WINDOWS, !k2_client::brand::CLI_NO_BASH);
+    }
+
+    /// A brand with no shell CLI never looks for Git Bash: the not-built
+    /// line, exit 9009.
+    #[test]
+    fn a_brand_with_no_shell_cli_refuses_without_looking() {
+        let err = windows_bash(false, "inbox".into(), || panic!("no Git Bash is looked for")).unwrap_err();
         assert!(matches!(&err, FrontError::NotOnWindows { noun } if noun == "inbox"), "{err:?}");
         assert_eq!(err.exit_code(), 9009);
-        let err = run(&[]);
-        assert!(matches!(&err, FrontError::NotOnWindows { noun } if noun == "help"), "{err:?}");
+    }
+
+    /// No Git Bash: `k2.cmd`'s words after the verb, exit 9009.
+    #[test]
+    fn without_git_bash_it_says_git_for_windows_and_exits_9009() {
+        let err = windows_bash(true, "msg".into(), || None).unwrap_err();
+        assert!(matches!(&err, FrontError::NoGitBash { noun } if noun == "msg"), "{err:?}");
+        assert_eq!(
+            err.line(),
+            "k5 msg: this command is not built into k5 for Windows yet and runs in the shell CLI. K2's command-line tools need Git for Windows (Git Bash). Download it from https://git-scm.com/download/win , then open a new terminal."
+        );
+        assert_eq!(err.exit_code(), 9009);
+    }
+
+    /// Git Bash found: it is what runs.
+    #[test]
+    fn with_git_bash_it_is_what_runs() {
+        let bash = PathBuf::from(r"C:\Program Files\Git\bin\bash.exe");
+        let got = windows_bash(true, "msg".into(), || Some(bash.clone())).unwrap();
+        assert_eq!(got, bash);
+    }
+
+    /// The CLI's files are in `cli` beside an install's `bin`; anywhere
+    /// else the exe's own folder.
+    #[test]
+    fn the_windows_script_dir_is_the_cli_folder_beside_bin() {
+        let p = |s: &str| PathBuf::from(s.replace('/', std::path::MAIN_SEPARATOR_STR));
+        let exe = p("/L/K2/bin/k2.exe");
+        assert_eq!(windows_script_dir_for(&exe, |d| d == p("/L/K2/cli")), Some(p("/L/K2/cli")));
+        assert_eq!(windows_script_dir_for(&exe, |_| false), Some(p("/L/K2/bin")), "no cli folder");
+        let exe = p("/L/K2/BIN/k5.exe");
+        assert_eq!(windows_script_dir_for(&exe, |d| d == p("/L/K2/cli")), Some(p("/L/K2/cli")), "any case");
+        let exe = p("/L/K2/k5-cli.exe");
+        assert_eq!(windows_script_dir_for(&exe, |_| true), Some(p("/L/K2")), "not in bin");
     }
 
     #[test]

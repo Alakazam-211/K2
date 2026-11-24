@@ -87,8 +87,10 @@ pub enum Exit {
     /// the daemon itself stops with for the same reason.
     HomeIsK5s,
     /// 9009: Windows, and a command the binary doesn't answer itself
-    /// there. The Windows binary never hands a command to bash: its one
-    /// line says the command is not built into k5 for Windows yet
+    /// there that can't be handed to Git Bash: none is installed
+    /// ([`crate::fallthrough::FrontError::NoGitBash`]), or the brand
+    /// carries no shell CLI and its one line says the command is not built
+    /// into k5 for Windows yet
     /// ([`crate::fallthrough::FrontError::NotOnWindows`]). 9009 is the code
     /// `cmd.exe` gives for a program it can't find, and the one `k2.cmd`
     /// exits with when it has no Git Bash. The binary's own: the shell CLI

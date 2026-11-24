@@ -344,9 +344,17 @@ assert len(m) == 1, m
 listed = m[0].split()
 val = {k.strip(): v.strip() for k, _, v in (l.split("#", 1)[0].partition("=") for l in pol.splitlines()) if v.strip()}
 compute = val["compute_assets"].split()
-assert sorted(listed) == sorted(["K2.app.tar.gz", "k2-daemon-macos-aarch64"] + compute), (listed, compute)
+# The app's update bundle is the brand's (scripts/lib/release-names.sh):
+# K2.app.tar.gz for brand k2; every app in the policy's mac_apps (K2's
+# first) is signable by both keys.
+assert listed[0] == '"$K2RN_APP_TARBALL"', listed
+listed = listed[1:]
+assert sorted(listed) == sorted(["k2-daemon-macos-aarch64"] + compute), (listed, compute)
 assert {"k5-cli-linux-x86_64", "k5-cli-linux-aarch64"} <= set(compute), compute
-u1, u2 = set(val["assets.u1"].split()), set(val["assets.u2"].split())
+u1 = set(val["assets.u1"].split()) | set(val.get("k5_assets.u1", "").split())
+u2 = set(val["assets.u2"].split()) | set(val.get("k5_assets.u2", "").split())
+apps = [e.split(":")[0] + ".app.tar.gz" for e in val["mac_apps"].split()]
+assert apps[0] == "K2.app.tar.gz" and set(apps) <= u2 and set(apps) <= u1, (apps, u1, u2)
 assert set(listed) <= u2, set(listed) - u2
 assert not {"k5-cli-linux-x86_64", "k5-cli-linux-aarch64"} & u1, u1
 PY

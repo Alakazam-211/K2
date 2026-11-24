@@ -95,11 +95,15 @@ POLICY_KEYS = {
     "compute_secret_env_optional", "compute_dual_names", "compute_receipt_max_hours",
     "compute_argv_aarch64", "compute_needs_aarch64", "compute_dual_names_aarch64",
     "compute_aarch64_zig_sha256", "compute_aarch64_zigbuild_sha256", "require", "require_attest",
+    "mac_apps", "k5_assets.u1", "k5_assets.u2", "k5_windows_assets",
 }
 # Policy keys a policy file older than them may leave out: the strictest value.
 # require: the check and view a release approval needs (prd-signed-approvals-v1
 # Question 1: the face or fingerprint, on the phone).
-POLICY_DEFAULTS = {"require": "biometric device", "require_attest": "production"}
+# mac_apps and the k5_ names (K5 readiness G1): a policy from before them
+# knows K2's app only, and signs no K5 name.
+POLICY_DEFAULTS = {"require": "biometric device", "require_attest": "production",
+                   "mac_apps": "K2:dev.k2.app", "k5_assets.u1": "", "k5_assets.u2": "", "k5_windows_assets": ""}
 LINUX_DAEMONS = {"k2-daemon-linux-x86_64": "x86_64", "k2-daemon-linux-aarch64": "aarch64"}
 # The k5 command's program (crates/k5-cli), installed beside the Linux daemon
 # in /usr/bin by install-daemon.sh as root: signed with the same U2 key, from
@@ -112,9 +116,8 @@ K5_MARK_RE = re.compile(rb"K5_CLI_VERSION=([0-9A-Za-z.+-]+)\x00")
 ELF_MACHINES = {"x86_64": 62, "aarch64": 183}
 MAC_DAEMON = "k2-daemon-macos-aarch64"
 # K2 Screen.app, the remote desktop helper (prd-remote-desktop-tab-v1 D3):
-# the one K2 process that holds Screen Recording and Accessibility.
-SCREEN_APP = "K2 Screen.app"
-SCREEN_ID = "dev.k2.app.screen"
+# the one K2 process that holds Screen Recording and Accessibility. Its
+# bundle's name and id come from the app (mac_apps); its program is k2-deskd.
 SCREEN_EXE = "k2-deskd"
 # Entitlements it must never carry: anything that lets another process
 # attach to it or load code into it would hand out both grants.
@@ -125,7 +128,6 @@ SCREEN_FORBIDDEN = (
     "com.apple.security.cs.allow-jit",
     "com.apple.security.cs.allow-unsigned-executable-memory",
 )
-APP_TARBALL = "K2.app.tar.gz"
 # The successor block (crates/k2-release-keys/src/successor.rs): K5 ships as
 # a new app; a release may carry a signed block saying so. U2 only (old
 # installs don't read it). successor_evidence checks it before signing.
@@ -140,6 +142,14 @@ SUCCESSOR_SEMVER_RE = re.compile(
     r"(?:-(?:0|[1-9][0-9]{0,8}|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9][0-9]{0,8}|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?"
     r"(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$"
 )
+# The Mac apps the signer knows (policy mac_apps, K5 readiness G1): each is
+# <name>.app in <name>.app.tar.gz, bundle id <id>, with <name> Daemon.app
+# (<id>.daemon) holding k2-ptyd (<id>.ptyd) and <name> Screen.app
+# (<id>.screen); the program names stay K2's (brand [machine]). A third
+# field names Contents/MacOS/k5-cli's identifier, checked when given.
+MAC_APP_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$")
+BUNDLE_ID_RE = re.compile(r"^[a-z][a-z0-9-]*(\.[a-z0-9][a-z0-9-]*)+$")
+K5_CLI_EXE = "k5-cli"
 MARKER_RE = re.compile(rb"K2_DAEMON_BUILD v=([0-9.]+) os=([a-z]+) arch=([a-z0-9_]+);")
 TOKEN_RE = re.compile(r"^(github_pat_[A-Za-z0-9_]{20,255}|gh[pousr]_[A-Za-z0-9]{20,255})$")
 # owner/name, as GitHub API paths and attestation identities carry it.
@@ -594,6 +604,14 @@ def load_policy(ctx):
             if a.startswith(WEB_MANIFEST_PREFIX) and (k != "assets.u2" or web_manifest_brand(a) is None):
                 raise Refused("policy: %s may not list %s (a web-bundle manifest is web-bundle-manifest-<%s>.json, "
                               "in assets.u2 only)" % (k, a, "|".join(WEB_BRANDS)))
+    mac_apps(pol)
+    for k in ("k5_assets.u1", "k5_assets.u2", "k5_windows_assets"):
+        for a in pol[k].split():
+            if not ASSET_RE.match(a.replace("{version}", "0.0.0")):
+                raise Refused("policy: %s lists %r, which is not an asset name" % (k, a))
+    for a in pol["k5_windows_assets"].split():
+        if a not in pol["k5_assets.u1"].split() + pol["k5_assets.u2"].split():
+            raise Refused("policy: k5_windows_assets lists %s, which no key may sign" % a)
     for a in pol["compute_assets"].split():
         if a not in LINUX_BUILT:
             raise Refused("policy: compute_assets may list only the Linux daemons and k5-cli (not %s)" % a)
@@ -607,11 +625,31 @@ def load_policy(ctx):
 
 
 def allowed_assets(pol, slot, version):
-    return {a.replace("{version}", version) for a in pol["assets." + slot].split()}
+    names = pol["assets." + slot].split() + pol["k5_assets." + slot].split()
+    return {a.replace("{version}", version) for a in names}
 
 
 def windows_assets(pol, version):
-    return {a.replace("{version}", version) for a in pol["windows_assets"].split()}
+    names = pol["windows_assets"].split() + pol["k5_windows_assets"].split()
+    return {a.replace("{version}", version) for a in names}
+
+
+def mac_apps(pol):
+    """The policy's Mac apps, {update bundle asset: app}, in policy order.
+    app: name, id (bundle id), cli (k5-cli's identifier, or None)."""
+    apps = {}
+    for entry in pol["mac_apps"].split():
+        parts = entry.split(":")
+        if len(parts) not in (2, 3) or not MAC_APP_NAME_RE.match(parts[0]) \
+                or not all(BUNDLE_ID_RE.match(x) for x in parts[1:]):
+            raise Refused("policy: mac_apps entry %r is not <name>:<bundle id>[:<k5-cli id>]" % entry)
+        asset = parts[0] + ".app.tar.gz"
+        if asset in apps or any(a["id"] == parts[1] for a in apps.values()):
+            raise Refused("policy: mac_apps lists %s twice" % parts[0])
+        apps[asset] = {"name": parts[0], "id": parts[1], "cli": parts[2] if len(parts) == 3 else None}
+    if not apps:
+        raise Refused("policy: mac_apps must list at least one app")
+    return apps
 
 
 def b64_key_id(line):
@@ -1096,73 +1134,84 @@ def codesign_ok(ctx, pol, target, identifier, deep=False):
     return rc == 0
 
 
-def app_evidence(ctx, pol, version, path, d):
-    """K2.app.tar.gz: Developer ID for our team, notarized and stapled, this
-    version, with the nested daemon helper and k2-ptyd signed, and K2 Screen
-    signed and locked down (screen_evidence)."""
+def app_evidence(ctx, pol, version, path, d, app):
+    """<name>.app.tar.gz (K2.app.tar.gz, or another policy mac_apps entry):
+    Developer ID for our team, notarized and stapled, this version, with the
+    nested daemon helper and k2-ptyd signed under the app's ids, its Screen
+    helper signed and locked down (screen_evidence), and, when the policy
+    names one, k5-cli signed as that identifier."""
     import plistlib
     team = pol["apple_team"]
+    name, bid = app["name"], app["id"]
+    tarball, appdir = name + ".app.tar.gz", name + ".app"
     x = os.path.join(d, "app")
     os.mkdir(x, 0o700)
     rc, out, err = run(["/usr/bin/tar", "-xzf", path, "-C", x])
     if rc != 0:
-        raise Refused("K2.app.tar.gz does not extract (%s)" % first_line(err))
-    if sorted(os.listdir(x)) != ["K2.app"]:
-        raise Refused("K2.app.tar.gz must hold exactly K2.app (it holds %s)" % ", ".join(sorted(os.listdir(x))[:5]))
-    app = os.path.join(x, "K2.app")
-    if not codesign_ok(ctx, pol, app, "dev.k2.app", deep=True):
-        raise Refused("K2.app is not signed by team %s" % team)
+        raise Refused("%s does not extract (%s)" % (tarball, first_line(err)))
+    if sorted(os.listdir(x)) != [appdir]:
+        raise Refused("%s must hold exactly %s (it holds %s)" % (tarball, appdir, ", ".join(sorted(os.listdir(x))[:5])))
+    a = os.path.join(x, appdir)
+    if not codesign_ok(ctx, pol, a, bid, deep=True):
+        raise Refused("%s is not signed by team %s" % (appdir, team))
     if not ctx.test_notarized():
-        rc1, o1, e1 = run(["/usr/bin/stapler", "validate", app])
-        rc2, o2, e2 = run(["/usr/sbin/spctl", "--assess", "-vv", "--type", "execute", app])
+        rc1, o1, e1 = run(["/usr/bin/stapler", "validate", a])
+        rc2, o2, e2 = run(["/usr/sbin/spctl", "--assess", "-vv", "--type", "execute", a])
         if rc1 != 0 or rc2 != 0 or b"source=Notarized Developer ID" not in o2 + e2:
-            raise Refused("K2.app is not notarized")
+            raise Refused("%s is not notarized" % appdir)
     try:
-        info = plistlib.load(open(os.path.join(app, "Contents", "Info.plist"), "rb"))
+        info = plistlib.load(open(os.path.join(a, "Contents", "Info.plist"), "rb"))
     except Exception:
-        raise Refused("K2.app has no readable Info.plist")
+        raise Refused("%s has no readable Info.plist" % appdir)
     got = info.get("CFBundleShortVersionString")
     if got != version:
-        raise Refused("K2.app is %s, session is %s" % (got, version))
-    helper = os.path.join(app, "Contents", "Helpers", "K2 Daemon.app")
-    if not os.path.isdir(helper) or not codesign_ok(ctx, pol, helper, "dev.k2.app.daemon"):
-        raise Refused("K2.app has no K2 Daemon.app signed by team %s" % team)
+        raise Refused("%s is %s, session is %s" % (appdir, got, version))
+    helper_app = name + " Daemon.app"
+    helper = os.path.join(a, "Contents", "Helpers", helper_app)
+    if not os.path.isdir(helper) or not codesign_ok(ctx, pol, helper, bid + ".daemon"):
+        raise Refused("%s has no %s signed by team %s" % (appdir, helper_app, team))
     ptyd = os.path.join(helper, "Contents", "MacOS", "k2-ptyd")
-    if not os.path.isfile(ptyd) or not codesign_ok(ctx, pol, ptyd, "dev.k2.app.ptyd"):
-        raise Refused("K2.app has no k2-ptyd signed by team %s" % team)
-    screen_evidence(ctx, pol, app)
+    if not os.path.isfile(ptyd) or not codesign_ok(ctx, pol, ptyd, bid + ".ptyd"):
+        raise Refused("%s has no k2-ptyd signed by team %s" % (appdir, team))
+    screen_evidence(ctx, pol, a, app)
+    if app["cli"]:
+        cli = os.path.join(a, "Contents", "MacOS", K5_CLI_EXE)
+        if not os.path.isfile(cli) or not codesign_ok(ctx, pol, cli, app["cli"]):
+            raise Refused("%s has no %s signed by team %s as %s" % (appdir, K5_CLI_EXE, team, app["cli"]))
 
 
-def screen_evidence(ctx, pol, app):
-    """K2.app/Contents/Helpers/K2 Screen.app: its own bundle (id and main
-    executable), signed by our team as dev.k2.app.screen, hardened runtime,
-    none of SCREEN_FORBIDDEN. The outer --deep check already proved its
-    signature valid; this proves it is ours and locked down."""
+def screen_evidence(ctx, pol, a, app):
+    """<name>.app/Contents/Helpers/<name> Screen.app (K2 Screen.app for K2):
+    its own bundle (id and main executable), signed by our team as
+    <id>.screen, hardened runtime, none of SCREEN_FORBIDDEN. The outer
+    --deep check already proved its signature valid; this proves it is ours
+    and locked down."""
     import plistlib
     team = pol["apple_team"]
-    screen = os.path.join(app, "Contents", "Helpers", SCREEN_APP)
+    appdir, screen_app, screen_id = app["name"] + ".app", app["name"] + " Screen.app", app["id"] + ".screen"
+    screen = os.path.join(a, "Contents", "Helpers", screen_app)
     exe = os.path.join(screen, "Contents", "MacOS", SCREEN_EXE)
     if not os.path.isdir(screen) or not os.path.isfile(exe):
-        raise Refused("K2.app has no %s with %s (the remote desktop helper)" % (SCREEN_APP, SCREEN_EXE))
+        raise Refused("%s has no %s with %s (the remote desktop helper)" % (appdir, screen_app, SCREEN_EXE))
     try:
         info = plistlib.load(open(os.path.join(screen, "Contents", "Info.plist"), "rb"))
     except Exception:
-        raise Refused("%s has no readable Info.plist" % SCREEN_APP)
-    if info.get("CFBundleIdentifier") != SCREEN_ID or info.get("CFBundleExecutable") != SCREEN_EXE:
+        raise Refused("%s has no readable Info.plist" % screen_app)
+    if info.get("CFBundleIdentifier") != screen_id or info.get("CFBundleExecutable") != SCREEN_EXE:
         raise Refused("%s must be %s running %s (it is %s running %s)"
-                      % (SCREEN_APP, SCREEN_ID, SCREEN_EXE, info.get("CFBundleIdentifier"), info.get("CFBundleExecutable")))
-    if not codesign_ok(ctx, pol, screen, SCREEN_ID):
-        raise Refused("K2.app has no %s signed by team %s as %s" % (SCREEN_APP, team, SCREEN_ID))
+                      % (screen_app, screen_id, SCREEN_EXE, info.get("CFBundleIdentifier"), info.get("CFBundleExecutable")))
+    if not codesign_ok(ctx, pol, screen, screen_id):
+        raise Refused("%s has no %s signed by team %s as %s" % (appdir, screen_app, team, screen_id))
     rc, out, err = run(["/usr/bin/codesign", "-dv", screen])
     m = re.search(rb"flags=0x[0-9a-f]+\(([^)]*)\)", out + err)
     if rc != 0 or m is None or b"runtime" not in m.group(1).split(b","):
-        raise Refused("%s is not signed with the hardened runtime" % SCREEN_APP)
+        raise Refused("%s is not signed with the hardened runtime" % screen_app)
     rc, out, err = run(["/usr/bin/codesign", "-d", "--entitlements", "-", "--xml", screen])
     if rc != 0:
-        raise Refused("cannot read %s's entitlements (%s)" % (SCREEN_APP, first_line(err)))
+        raise Refused("cannot read %s's entitlements (%s)" % (screen_app, first_line(err)))
     for k in SCREEN_FORBIDDEN:
         if k.encode() in out:
-            raise Refused("%s carries %s" % (SCREEN_APP, k))
+            raise Refused("%s carries %s" % (screen_app, k))
 
 
 MH_MAGIC_64 = b"\xcf\xfa\xed\xfe"
@@ -1202,10 +1251,20 @@ def embedded_signed_macho(b):
         i += 1
 
 
-def mac_daemon_evidence(ctx, pol, version, path, d):
+def mac_daemon_ptyd_id(pol, session):
+    """The identifier the standalone daemon's k2-ptyd must carry: that of
+    the app whose update bundle this session approved (one per session),
+    else the policy's first app (K2's)."""
+    apps = mac_apps(pol)
+    approved = [app for asset, app in apps.items() if session is not None and asset in session["assets"]]
+    return (approved or list(apps.values()))[0]["id"] + ".ptyd"
+
+
+def mac_daemon_evidence(ctx, pol, version, path, d, session=None):
     """The standalone macOS daemon: arm64 Mach-O, exactly one build marker
-    for this version, and the embedded k2-ptyd signed by our team. It has no
-    Developer ID signature of its own (A5): weak evidence, written down."""
+    for this version, and the embedded k2-ptyd signed by our team, as the
+    session's app's <id>.ptyd (mac_daemon_ptyd_id). It has no Developer ID
+    signature of its own (A5): weak evidence, written down."""
     b = open(path, "rb").read()
     if not macho_arm64(b, 0):
         raise Refused("%s is not an arm64 Mach-O" % MAC_DAEMON)
@@ -1225,7 +1284,7 @@ def mac_daemon_evidence(ctx, pol, version, path, d):
         raise Refused("%s embeds no k2-ptyd (with its sha256)" % MAC_DAEMON)
     p = os.path.join(d, "k2-ptyd")
     write_file(ctx, p, ptyd, 0o700)
-    if not codesign_ok(ctx, pol, p, "dev.k2.app.ptyd"):
+    if not codesign_ok(ctx, pol, p, mac_daemon_ptyd_id(pol, session)):
         raise Refused("the k2-ptyd inside %s is not signed by team %s" % (MAC_DAEMON, pol["apple_team"]))
 
 
@@ -2212,10 +2271,10 @@ def check_evidence(ctx, pol, slot, asset, version, path, session, d):
         compute_evidence(ctx, pol, asset, version, path, session, d)
     elif asset in LINUX_BUILT:
         linux_evidence(ctx, pol, asset, version, path, session, d)
-    elif asset == APP_TARBALL:
-        app_evidence(ctx, pol, version, path, d)
+    elif asset in mac_apps(pol):
+        app_evidence(ctx, pol, version, path, d, mac_apps(pol)[asset])
     elif asset == MAC_DAEMON:
-        mac_daemon_evidence(ctx, pol, version, path, d)
+        mac_daemon_evidence(ctx, pol, version, path, d, session)
     elif asset in windows_assets(pol, version):
         pe_evidence(asset, path)
     elif asset == SUCCESSOR_ASSET:
@@ -2359,6 +2418,9 @@ def check_new_session(ctx, pol, version, base, assets, windows, reapprove, repla
             raise Refused("Windows setup not approved for %s (pass --windows to include it)" % version)
     if windows and not any(a in win for a in assets):
         raise Refused("--windows without a Windows setup in the asset list")
+    apps = [a for a in assets if a in mac_apps(pol)]
+    if len(apps) > 1:
+        raise Refused("one release is one Mac app: the asset list has %s" % " and ".join(apps))
     existing = load_session(ctx, version)
     if replace:
         last = last_version(ctx)

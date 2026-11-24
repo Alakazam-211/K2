@@ -56,6 +56,21 @@ release_commit_files = package.json src-tauri/tauri.conf.json cli/k2 cli/src/pre
 # The Developer ID team every Mac file must be signed by (K2.app, its daemon
 # helper, k2-ptyd inside the standalone macOS daemon).
 apple_team = 36B8R93HXV
+# The Mac apps whose update bundle (<name>.app.tar.gz) the signer checks
+# and signs (K5 readiness G1), as <name>:<bundle id>[:<k5-cli id>]. Each
+# holds <name> Daemon.app (<id>.daemon, with k2-ptyd as <id>.ptyd) and
+# <name> Screen.app (<id>.screen); a third field is k5-cli's identifier,
+# checked too. K5 ships as a new app (Rosson 2026-11-17), same team, same
+# update keys (Rosson 2026-11-24). One release approval holds one app, and
+# the standalone macOS daemon's k2-ptyd must carry that app's <id>.ptyd.
+mac_apps = K2:dev.k2.app K5:dev.k5.app:dev.k5.app.cli
+# K5's names, beside K2's in assets.u1, assets.u2 and windows_assets above
+# (scripts/lib/release-names.sh makes them from brand/k5). U1 signs
+# K5.app.tar.gz only because release.sh fills latest.json's signature field
+# with U1 for every app; no K5 install reads it.
+k5_assets.u1 = K5.app.tar.gz
+k5_assets.u2 = K5.app.tar.gz K5_{version}_x64-setup.exe
+k5_windows_assets = K5_{version}_x64-setup.exe
 # K2 Compute builds (S3b; release.sh K2_LINUX_BUILDS=compute). The signer
 # signs these assets from our own nodes only on node-signed receipts it
 # checks itself: a build and a verify job on two nodes pinned in

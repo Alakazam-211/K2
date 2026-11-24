@@ -309,7 +309,7 @@ fn assert_values(home: &Path, rows: &[Row], want: &[String], why: &str) {
 }
 
 fn boot(user: &Path, cp: &dyn Checkpoint) -> Result<BootMove, String> {
-    at_boot_in(user, &k5(), &Env, "K5 test", &Boot { extra: &[], marker: &NoMarker, before_rewrite: &|_| {}, cp })
+    at_boot_in(user, &k5(), &Env, "K5 test", &Boot { extra: &[], before_rewrite: &|_| {}, cp })
 }
 
 /// Every column of the main list is a real column of today's schema (a
@@ -348,7 +348,10 @@ fn the_move_rewrites_every_item_once_and_a_second_run_changes_nothing() {
     assert_values(&home, &rows, &news(&rows), "after the move");
     let changed = rows.iter().filter(|r| r.old != r.new).count();
     assert_eq!(report.total_changed(), changed, "{report:?}");
-    assert_eq!(crate::home_move::read_record(&home).unwrap().unwrap().phase, crate::home_move::Phase::Done);
+    let phase = || crate::home_move::read_record(&home).unwrap().unwrap().phase;
+    assert_eq!(phase(), crate::home_move::Phase::Rewritten, "the marker waits for ready");
+    assert!(crate::home_move::finish_after_ready_at(&home, &NoMarker).unwrap());
+    assert_eq!(phase(), crate::home_move::Phase::Done);
     // The next boot's straggler pass finds nothing.
     let BootMove::AlreadyMoved { report: Some(again), .. } = boot(&user, &NoCrash).unwrap() else { panic!("again") };
     assert_eq!(again.total_changed(), 0, "{again:?}");
@@ -368,7 +371,7 @@ fn rollback_restores_every_old_value_and_the_folder() {
     let user = tmp("back");
     let rows = fixture(&user);
     boot(&user, &NoCrash).unwrap();
-    let (report, back) = rollback_home_move(&user, &k5(), &Env, &[]).expect("rollback");
+    let (report, back) = rollback_home_move(&user, &k5(), &Env, &[], &NoMarker).expect("rollback");
     assert!(report.failed.is_empty());
     assert_eq!(back.home, user.join(".k2"));
     assert!(std::fs::symlink_metadata(user.join(".k5")).is_err());
@@ -432,7 +435,7 @@ fn a_crash_at_each_journal_step_rolls_back() {
         let user = tmp("crash-back");
         let rows = fixture(&user);
         boot(&user, &CrashAt(step.clone())).expect_err("crashes");
-        rollback_home_move(&user, &k5(), &Env, &[]).unwrap_or_else(|e| panic!("{step:?}: {e}"));
+        rollback_home_move(&user, &k5(), &Env, &[], &NoMarker).unwrap_or_else(|e| panic!("{step:?}: {e}"));
         assert!(std::fs::symlink_metadata(user.join(".k5")).is_err(), "{step:?}");
         assert_values(&user.join(".k2"), &rows, &olds(&rows), &format!("{step:?}: rolled back"));
         std::fs::remove_dir_all(&user).unwrap();
@@ -445,7 +448,7 @@ fn with_brand_k2_nothing_moves_or_changes() {
     let user = tmp("k2");
     let rows = fixture(&user);
     let k2 = FixedHomeNames { moves: false, new: ".k5".into(), old: ".k2".into() };
-    let r = at_boot_in(&user, &k2, &Env, "K2 test", &Boot { extra: &[], marker: &NoMarker, before_rewrite: &|_| panic!("never under k2"), cp: &NoCrash })
+    let r = at_boot_in(&user, &k2, &Env, "K2 test", &Boot { extra: &[], before_rewrite: &|_| panic!("never under k2"), cp: &NoCrash })
         .unwrap();
     assert!(matches!(r, BootMove::NotThisBuild), "{r:?}");
     assert!(std::fs::symlink_metadata(user.join(".k5")).is_err());
@@ -565,7 +568,7 @@ fn the_workspace_move_hook_runs_between_the_move_and_the_rewrite() {
         std::os::unix::fs::symlink(ws.join(".k5"), ws.join(".k2")).unwrap();
         ran.set(ran.get() + 1);
     };
-    let r = at_boot_in(&user, &k5(), &Env, "K5 test", &Boot { extra: &[], marker: &NoMarker, before_rewrite: &hook, cp: &NoCrash }).unwrap();
+    let r = at_boot_in(&user, &k5(), &Env, "K5 test", &Boot { extra: &[], before_rewrite: &hook, cp: &NoCrash }).unwrap();
     let BootMove::Moved { home, .. } = r else { panic!("{r:?}") };
     assert_eq!(ran.get(), 1);
     assert_values(&home, &rows, &news(&rows), "the workspace moved by the hook is rewritten");

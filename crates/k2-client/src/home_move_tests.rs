@@ -178,8 +178,11 @@ fn a_second_run_resumes_until_done_then_is_a_no_op() {
             *self.0.borrow_mut() = Some(real.to_path_buf());
             Ok(())
         }
+        fn remove(&self, _real: &Path) -> io::Result<()> {
+            unreachable!("no rollback here")
+        }
     }
-    finish(&home.join(".k5"), &M(&wrote)).unwrap();
+    assert!(finish(&home.join(".k5"), &M(&wrote)).unwrap(), "a rewritten move is marked");
     let real = dunce::canonicalize(home.join(".k5")).unwrap();
     assert_eq!(wrote.borrow().clone(), Some(real), "the marker lives in the resolved real folder");
     assert_eq!(read_record(&home.join(".k5")).unwrap().unwrap().phase, Phase::Done);
@@ -346,7 +349,7 @@ fn a_crash_at_each_step_rolls_back() {
         seed_old_home(&home);
         assert!(matches!(run_move_at(&home, &k5(), &TestEnv::crash(step), "K5 test"), Err(MoveError::Crashed(_))), "{step:?}");
         let env = TestEnv::ok();
-        let back = rollback_move_at(&home, &k5(), &env).unwrap_or_else(|e| panic!("{step:?}: {e}"));
+        let back = rollback_move_at(&home, &k5(), &env, &NoMarker).unwrap_or_else(|e| panic!("{step:?}: {e}"));
         assert_eq!(back.home, home.join(".k2"), "{step:?}");
         assert_untouched(&home);
         assert!(back.journal.starts_with(move_dir(&home.join(".k2"))), "{step:?}");
@@ -367,16 +370,16 @@ fn a_finished_move_rolls_back_and_a_daemon_blocks_it() {
     let env = TestEnv::ok();
     drop(run_move_at(&home, &k5(), &env, "K5 test").unwrap());
     let held = lock_daemon_file(&home.join(".k5")).unwrap();
-    match rollback_move_at(&home, &k5(), &env) {
+    match rollback_move_at(&home, &k5(), &env, &NoMarker) {
         Err(MoveError::Refused(Refusal::DaemonRunning { .. })) => {}
         other => panic!("{other:?}"),
     }
     assert_moved(&home);
     drop(held);
-    rollback_move_at(&home, &k5(), &env).expect("rollback");
+    rollback_move_at(&home, &k5(), &env, &NoMarker).expect("rollback");
     assert_eq!(env.unlinks.get(), 1, "the link was removed with unlink, never a recursive delete");
     assert_untouched(&home);
-    assert!(matches!(rollback_move_at(&home, &k5(), &env), Err(MoveError::NothingToUndo)));
+    assert!(matches!(rollback_move_at(&home, &k5(), &env, &NoMarker), Err(MoveError::NothingToUndo)));
     fs::remove_dir_all(&home).unwrap();
 }
 
@@ -415,5 +418,90 @@ fn the_system_env_measures_the_temp_folder() {
     fs::create_dir_all(home.join("a")).unwrap();
     assert!(SystemEnv.free_bytes(&home).unwrap() > 0);
     assert!(SystemEnv.same_volume(&home.join("a"), &home).unwrap());
+    fs::remove_dir_all(&home).unwrap();
+}
+
+/// A marker that is a file in the real home, as L3's `takeover.json` is,
+/// and records each call.
+struct FileMarker {
+    calls: RefCell<Vec<String>>,
+    fail_remove: bool,
+}
+
+impl FileMarker {
+    fn new() -> FileMarker {
+        FileMarker { calls: RefCell::new(Vec::new()), fail_remove: false }
+    }
+}
+
+impl HomeMarker for FileMarker {
+    fn write_moved(&self, real: &Path, _rec: &MoveRecord) -> io::Result<()> {
+        self.calls.borrow_mut().push("write".into());
+        fs::write(real.join("takeover.json"), b"{}")
+    }
+    fn remove(&self, real: &Path) -> io::Result<()> {
+        self.calls.borrow_mut().push(format!("remove:{}", real.file_name().unwrap().to_string_lossy()));
+        if self.fail_remove {
+            return Err(io::Error::other("refused"));
+        }
+        match fs::remove_file(real.join("takeover.json")) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+            r => r,
+        }
+    }
+}
+
+/// The marker is written last: only once the move is rewritten, and not
+/// while an update is pending; then the journal says done.
+#[test]
+fn the_marker_waits_for_the_rewrite_and_no_pending_update() {
+    let home = tmp_home("marker");
+    seed_old_home(&home);
+    drop(run_move_at(&home, &k5(), &TestEnv::ok(), "K5 test").unwrap());
+    let new = home.join(".k5");
+    let m = FileMarker::new();
+    assert!(!finish_after_ready_at(&new, &m).unwrap(), "not before the rewrite");
+    set_phase(&new, Phase::Rewritten).unwrap();
+    fs::create_dir_all(new.join("update")).unwrap();
+    fs::write(new.join("update/pending.json"), b"{}").unwrap();
+    assert!(!finish_after_ready_at(&new, &m).unwrap(), "not while an update is pending");
+    assert!(m.calls.borrow().is_empty());
+    fs::remove_file(new.join("update/pending.json")).unwrap();
+    assert!(finish_after_ready_at(&new, &m).unwrap());
+    assert!(new.join("takeover.json").is_file());
+    assert_eq!(read_record(&new).unwrap().unwrap().phase, Phase::Done);
+    assert!(!finish_after_ready_at(&new, &m).unwrap(), "once");
+    assert_eq!(*m.calls.borrow(), vec!["write".to_string()]);
+    // A build that moves no home never marks one.
+    let k2 = FixedHomeNames { moves: false, new: ".k5".into(), old: ".k2".into() };
+    assert!(!finish_after_ready(&k2, &m).unwrap());
+    fs::remove_dir_all(&home).unwrap();
+}
+
+/// A rollback removes the marker first, so the K2 the home goes back to
+/// doesn't stop with exit 77; when it can't, nothing is undone.
+#[test]
+fn a_rollback_removes_the_marker_first_or_undoes_nothing() {
+    let home = tmp_home("marker-back");
+    seed_old_home(&home);
+    drop(run_move_at(&home, &k5(), &TestEnv::ok(), "K5 test").unwrap());
+    let new = home.join(".k5");
+    set_phase(&new, Phase::Rewritten).unwrap();
+    let m = FileMarker::new();
+    finish(&new, &m).unwrap();
+    assert!(new.join("takeover.json").is_file());
+
+    let stuck = FileMarker { fail_remove: true, ..FileMarker::new() };
+    match rollback_move_at(&home, &k5(), &TestEnv::ok(), &stuck) {
+        Err(MoveError::Io { what, .. }) => assert!(what.contains("marker"), "{what}"),
+        other => panic!("{other:?}"),
+    }
+    assert_moved(&home);
+    assert!(new.join("takeover.json").is_file(), "nothing undone");
+
+    rollback_move_at(&home, &k5(), &TestEnv::ok(), &m).expect("rollback");
+    assert_eq!(*m.calls.borrow(), vec!["write".to_string(), "remove:.k5".to_string()], "removed while the home was still .k5");
+    assert_untouched(&home);
+    assert!(!home.join(".k2/takeover.json").exists(), "the home handed back has no marker");
     fs::remove_dir_all(&home).unwrap();
 }

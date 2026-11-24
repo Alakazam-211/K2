@@ -110,11 +110,16 @@ impl HomeNames for FixedHomeNames {
     }
 }
 
-/// The marker that says "this computer runs K5 now" (row I2, lane L3: it
-/// lives in the resolved real folder and names its owner). The move calls
-/// it once its daemon is ready, last, after the rewrite.
+/// The marker that says "this computer runs K5 now" (row I2, lane L3:
+/// `k2_client::takeover_marker`, in the resolved real folder, naming its
+/// owner). Written LAST: once K5's daemon answers ready and no update is
+/// pending ([`finish_after_ready`]). Removed FIRST by a rollback, or the K2
+/// the home goes back to stops with exit 77.
 pub trait HomeMarker {
+    /// L3: `takeover_marker::write_marker` (atomic, 0600).
     fn write_moved(&self, real_home: &Path, record: &MoveRecord) -> io::Result<()>;
+    /// L3: `takeover_marker::remove_marker`. No marker is not an error.
+    fn remove(&self, real_home: &Path) -> io::Result<()>;
 }
 
 /// No marker yet (L3's marker is not on this branch).
@@ -123,6 +128,9 @@ pub struct NoMarker;
 
 impl HomeMarker for NoMarker {
     fn write_moved(&self, _real_home: &Path, _record: &MoveRecord) -> io::Result<()> {
+        Ok(())
+    }
+    fn remove(&self, _real_home: &Path) -> io::Result<()> {
         Ok(())
     }
 }
@@ -572,15 +580,38 @@ pub fn set_phase(home: &Path, phase: Phase) -> io::Result<bool> {
     Ok(true)
 }
 
-/// Finish a move after its rewrite: the marker (L3's), then `done`.
-pub fn finish(home: &Path, marker: &dyn HomeMarker) -> io::Result<()> {
-    let Some(rec) = read_record(home)? else { return Ok(()) };
-    if rec.phase == Phase::Done {
-        return Ok(());
+/// Finish a rewritten move: the marker (L3's), then `done`. Only from
+/// `rewritten`: before the rewrite there is nothing to mark, and a done
+/// move is marked already. `Ok(true)` when it wrote the marker.
+pub fn finish(home: &Path, marker: &dyn HomeMarker) -> io::Result<bool> {
+    let Some(rec) = read_record(home)? else { return Ok(false) };
+    if rec.phase != Phase::Rewritten {
+        return Ok(false);
     }
     let real = dunce::canonicalize(home).unwrap_or_else(|_| home.to_path_buf());
     marker.write_moved(&real, &rec)?;
-    set_phase(home, Phase::Done).map(|_| ())
+    set_phase(home, Phase::Done)
+}
+
+/// The daemon's call once it answers ready (`boot_status::set_ready`):
+/// a rewritten move gets its marker, unless an update is still pending
+/// (`<home>/update/pending.json`: a rollback to the old binary must find no
+/// marker). Not yet: the next boot asks again. Nothing for a build that
+/// moves no home.
+pub fn finish_after_ready(names: &dyn HomeNames, marker: &dyn HomeMarker) -> io::Result<bool> {
+    if !names.moves_home() || crate::paths::home_override().is_some() {
+        return Ok(false);
+    }
+    let Some(user_home) = crate::paths::home_dir() else { return Ok(false) };
+    finish_after_ready_at(&user_home.join(names.new_name()), marker)
+}
+
+/// [`finish_after_ready`] for an explicit home.
+pub fn finish_after_ready_at(home: &Path, marker: &dyn HomeMarker) -> io::Result<bool> {
+    if fs::symlink_metadata(home.join("update").join("pending.json")).is_ok() {
+        return Ok(false);
+    }
+    finish(home, marker)
 }
 
 /// The homes the data lived at before a move (the journal's `from`), for
@@ -780,17 +811,19 @@ pub struct Rollback {
 }
 
 /// Undo a move on the real user home ([`rollback_move_at`]).
-pub fn rollback_move(names: &dyn HomeNames) -> Result<Rollback, MoveError> {
+pub fn rollback_move(names: &dyn HomeNames, marker: &dyn HomeMarker) -> Result<Rollback, MoveError> {
     let user_home = crate::paths::home_dir().ok_or(MoveError::NothingToUndo)?;
-    rollback_move_at(&user_home, names, &SystemEnv)
+    rollback_move_at(&user_home, names, &SystemEnv, marker)
 }
 
 /// Undo the folder move: remove the link, rename the home back, keep the
 /// journal as `rolled-back-<ms>.json` (so the next run starts fresh).
 /// The stored-path rewrite is undone first, by its own journal
 /// (`k2_core::home_rewrite::rollback`). Refused while a daemon holds the
-/// home.
-pub fn rollback_move_at(user_home: &Path, names: &dyn HomeNames, env: &dyn MoveEnv) -> Result<Rollback, MoveError> {
+/// home. The marker goes first (`marker.remove`): a K2 started on the home
+/// handed back must not find it. If it can't be removed nothing else is
+/// undone.
+pub fn rollback_move_at(user_home: &Path, names: &dyn HomeNames, env: &dyn MoveEnv, marker: &dyn HomeMarker) -> Result<Rollback, MoveError> {
     let old = user_home.join(names.old_name());
     let new = user_home.join(names.new_name());
     let ko = kind(&old).map_err(io_err(format!("read {}", old.display())))?;
@@ -799,7 +832,11 @@ pub fn rollback_move_at(user_home: &Path, names: &dyn HomeNames, env: &dyn MoveE
     // home never moved; only the journal goes.
     if ko == Kind::Dir && kn == Kind::Missing {
         return match read_record(&old).map_err(io_err("read the move journal"))? {
-            Some(rec) => keep_rolled_back(&old, rec),
+            Some(rec) => {
+                let real = dunce::canonicalize(&old).unwrap_or_else(|_| old.clone());
+                marker.remove(&real).map_err(io_err("remove the K5 marker"))?;
+                keep_rolled_back(&old, rec)
+            }
             None => Err(MoveError::NothingToUndo),
         };
     }
@@ -808,6 +845,11 @@ pub fn rollback_move_at(user_home: &Path, names: &dyn HomeNames, env: &dyn MoveE
     }
     let rec = read_record(&new).map_err(io_err("read the move journal"))?.ok_or(MoveError::NothingToUndo)?;
     let _lock = env.lock_daemon(&new).map_err(|holder| MoveError::Refused(Refusal::DaemonRunning { holder }))?;
+    if !matches!(&ko, Kind::Missing) && !matches!(&ko, Kind::Link(t) if points_at(&old, t, &new)) {
+        return Err(MoveError::Refused(Refusal::BothReal { old, new }));
+    }
+    let real = dunce::canonicalize(&new).unwrap_or_else(|_| new.clone());
+    marker.remove(&real).map_err(io_err("remove the K5 marker"))?;
     match ko {
         Kind::Link(t) if points_at(&old, &t, &new) => {
             env.unlink_dir(&old).map_err(io_err(format!("remove the link {}", old.display())))?;

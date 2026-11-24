@@ -453,8 +453,6 @@ async fn async_main() {
         &format!("{} {}", k2_core::brand::PRODUCT_NAME, env!("CARGO_PKG_VERSION")),
         &k2_core::home_rewrite::Boot {
             extra: &[&crate::docs::home_move::DocsStore],
-            // The marker is lane L3's (row I2); none on this branch yet.
-            marker: &k2_core::home_move::NoMarker,
             // The workspace move (row I5, lane L5:
             // `run_move_workspaces_to_k5`) belongs here, between the home
             // move and the rewrite, so its workspaces are rewritten in the
@@ -1867,6 +1865,15 @@ async fn async_main() {
     crate::compliance_routes::boot();
     boot_status::set_ready();
     boot_clock.ready();
+    // K5's home move (dark, the k5 brand only): the "runs K5 now" marker
+    // comes LAST, once this daemon answers ready and no update is pending.
+    // The marker is lane L3's (`takeover_marker::write_marker`); NoMarker
+    // until it lands. Every other brand returns at once.
+    match k2_core::home_move::finish_after_ready(&k2_core::home_move::BrandHomeNames, &k2_core::home_move::NoMarker) {
+        Ok(true) => log_debug!("[daemon] K5 home move finished: marker written"),
+        Ok(false) => {}
+        Err(e) => log_debug!("ERROR [daemon] K5 home move marker: {e} (the next boot tries again)"),
+    }
     // R1 slice 10: the k5 CLI's usage counts reach their table every 60 s
     // (and at shutdown, below). The first pass loads the stored totals.
     crate::cli_usage::spawn_flush_loop();

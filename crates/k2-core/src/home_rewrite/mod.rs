@@ -399,11 +399,12 @@ fn moved_from(new_dir: &Path) -> Option<String> {
     (from.starts_with('.') && !from.contains('/') && !from.contains('\\')).then(|| from.to_string())
 }
 
-/// What the boot step runs besides the move: the stores the daemon owns,
-/// the marker, and a step between the move and the rewrite.
+/// What the boot step runs besides the move: the stores the daemon owns
+/// and a step between the move and the rewrite. (The marker is not
+/// written here: it comes last, once the daemon answers ready,
+/// `home_move::finish_after_ready`.)
 pub struct Boot<'a> {
     pub extra: &'a [&'a dyn ExtraStore],
-    pub marker: &'a dyn HomeMarker,
     /// Runs after the home move and before the rewrite plans (given the
     /// home): the workspace move (row I5) goes here, so the workspaces it
     /// moves are rewritten in the same pass.
@@ -428,8 +429,9 @@ pub enum BootMove {
 }
 
 /// The daemon's first-boot step (before the K2SO move, the DB, the port):
-/// move the home, rewrite stored paths under the move's lock, write the
-/// marker, and let the lock go. Every later boot, while the old name is
+/// move the home, rewrite stored paths under the move's lock, set the
+/// journal to `rewritten`, and let the lock go. The marker waits for
+/// ready (`home_move::finish_after_ready`). Every later boot, while the old name is
 /// still a link, re-runs the rewrite for rows written meanwhile.
 pub fn at_boot(names: &dyn HomeNames, by: &str, boot: &Boot<'_>) -> Result<BootMove, String> {
     if !names.moves_home() || crate::paths::home_override().is_some() {
@@ -465,7 +467,6 @@ pub fn at_boot_in(
             let home = rec.to.clone();
             let report = rewrite(&home)?;
             home_move::set_phase(&home, home_move::Phase::Rewritten).map_err(|e| e.to_string())?;
-            home_move::finish(&home, boot.marker).map_err(|e| e.to_string())?;
             drop(moved.lock);
             Ok(BootMove::Moved { home, report })
         }
@@ -486,25 +487,29 @@ pub fn at_boot_in(
     }
 }
 
-/// Undo a move: the stored paths first (by the journal), then the folder
-/// (`home_move::rollback_move_at`).
+/// Undo a move: the marker first (L3's `remove_marker`: the K2 the home
+/// goes back to must not stop with exit 77), the stored paths next (by
+/// the journal), then the folder (`home_move::rollback_move_at`).
 pub fn rollback_home_move(
     user_home: &Path,
     names: &dyn HomeNames,
     env: &dyn MoveEnv,
     extra: &[&dyn ExtraStore],
+    marker: &dyn HomeMarker,
 ) -> Result<(Report, home_move::Rollback), String> {
     let new = user_home.join(names.new_name());
     let report = if std::fs::symlink_metadata(&new).map(|m| m.is_dir()).unwrap_or(false) {
         // Under the home's lock: no daemon may run while values go back.
         let lock = env.lock_daemon(&new).map_err(|holder| format!("a daemon is running on the home ({holder})"))?;
+        let real = dunce::canonicalize(&new).unwrap_or_else(|_| new.clone());
+        marker.remove(&real).map_err(|e| format!("remove the K5 marker: {e}"))?;
         let r = rollback(&new, extra)?;
         drop(lock);
         r
     } else {
         Report::default()
     };
-    let back = home_move::rollback_move_at(user_home, names, env).map_err(|e| e.to_string())?;
+    let back = home_move::rollback_move_at(user_home, names, env, marker).map_err(|e| e.to_string())?;
     Ok((report, back))
 }
 

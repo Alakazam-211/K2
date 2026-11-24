@@ -1041,3 +1041,60 @@ fn a_token_under_a_latin1_setting() {
         check_secret_refused(&rig, &c, "k2pair3:eyJuIjoxfQ\u{e9}SECRET", "token", 0, 0);
     }
 }
+
+/// This process's `PATH` with `tool` taken out: each folder that has one
+/// is replaced by a folder under `scratch` linking its other entries.
+fn path_without(scratch: &std::path::Path, tool: &str) -> String {
+    let path = std::env::var_os("PATH").expect("a PATH");
+    let mut dirs = Vec::new();
+    for (i, dir) in std::env::split_paths(&path).enumerate() {
+        if std::fs::symlink_metadata(dir.join(tool)).is_err() {
+            dirs.push(dir);
+            continue;
+        }
+        let shadow = scratch.join(format!("no-{tool}-{i}"));
+        std::fs::create_dir_all(&shadow).unwrap();
+        for entry in std::fs::read_dir(&dir).unwrap_or_else(|e| panic!("read {}: {e}", dir.display())) {
+            let name = entry.unwrap().file_name();
+            if name != tool && !shadow.join(&name).exists() {
+                std::os::unix::fs::symlink(dir.join(&name), shadow.join(&name)).unwrap();
+            }
+        }
+        dirs.push(shadow);
+    }
+    std::env::join_paths(dirs).unwrap().into_string().expect("a UTF-8 PATH")
+}
+
+/// `pubkey` where `shasum` or `awk` is missing (K2's ruling, the named
+/// difference `tool-not-found-prefix`): bash's fingerprint pipeline
+/// fails with "<path>: line <n>: <tool>: command not found" and exit 127;
+/// the binary prints "<tool>: command not found", exit 127. stdout (none)
+/// and the requests (none) are the same.
+#[test]
+fn fed_pubkey_without_shasum_or_awk() {
+    let rig = Rig::new(VERB, "notool");
+    make_key(&rig);
+    assert!(
+        k5_cli::families::fed::pubkey::on_path("openssl").is_some(),
+        "this test needs openssl on PATH"
+    );
+    for tool in ["shasum", "awk"] {
+        let path: &'static str = Box::leak(path_without(&rig.dir, tool).into_boxed_str());
+        let c = case("pubkey without a tool", &["pubkey"], &[("PATH", path)], vec![], identity, 127, 0);
+        rig.prepare(Side::Bash, &c);
+        let bash = rig.run(true, &c);
+        assert!(rig.read(Side::Bash, false, c.name).is_empty());
+        let (k5, sent) = rig.binary(&c, false);
+        assert!(sent.is_empty(), "{tool}: {sent:?}");
+        assert_eq!(bash.code, Some(127), "{tool}: bash {bash:?}");
+        assert_eq!(k5.code, Some(127), "{tool}: {k5:?}");
+        assert_eq!((k5.stdout.as_str(), bash.stdout.as_str()), ("", ""), "{tool}");
+        let want = format!("{tool}: command not found");
+        assert!(
+            bash.stderr.lines().any(|l| l.ends_with(&want)),
+            "{tool}: bash's line moved: {:?}",
+            bash.stderr
+        );
+        assert_eq!(k5.stderr, format!("{want}\n"), "{tool}");
+    }
+}

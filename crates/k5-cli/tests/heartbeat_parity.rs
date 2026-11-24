@@ -2164,3 +2164,47 @@ fn remind_text_after_dashdash() {
         rig.check(&c);
     }
 }
+
+/// `wakeup <name> --edit` with an editor that can't run (K2's ruling,
+/// the named difference `tool-not-found-prefix`): bash's `exec` names
+/// its script and line ("<path>: line <n>: exec: <editor>: not found",
+/// 127; "... cannot execute: Permission denied", 126); the binary names
+/// the editor and the reason, with the same exit. The note on stdout and
+/// the request are the same.
+#[test]
+fn wakeup_edit_with_an_editor_that_cant_run() {
+    use std::os::unix::fs::PermissionsExt;
+    let rig = Rig::new(VERB, "wnoedit");
+    let notexec = rig.dir.join("notexec.txt");
+    std::fs::write(&notexec, "not a program\n").unwrap();
+    std::fs::set_permissions(&notexec, std::fs::Permissions::from_mode(0o644)).unwrap();
+    let notexec = notexec.to_string_lossy().into_owned();
+    let edit: &'static [&'static str] = &["wakeup", "odd", "--edit"];
+    for (editor, code, why, bash_why) in [
+        ("k5-no-such-editor".to_string(), 127, "not found", "not found"),
+        (notexec, 126, "permission denied", "Permission denied"),
+    ] {
+        let c = with(
+            vec![("EDITOR", editor.clone())],
+            case("wakeup --edit, an editor that can't run", edit, &[], vec![ok(ROWS)], owner_and_port, code, 1),
+        );
+        rig.prepare(Side::Bash, &c);
+        let bash = rig.run(true, &c);
+        let bash_sent = rig.read(Side::Bash, false, c.name).len();
+        let (k5, sent) = rig.binary(&c, false);
+        assert_eq!(bash.code, Some(code), "{editor}: bash {bash:?}");
+        assert_eq!(k5.code, bash.code, "{editor}: {k5:?}");
+        assert_eq!(k5.stdout, bash.stdout, "{editor}");
+        assert_eq!((sent.len(), bash_sent), (1, 1), "{editor}");
+        let last = bash.stderr.lines().last().unwrap_or_default().to_string();
+        assert!(
+            last.contains(&editor) && last.contains(bash_why),
+            "{editor}: bash's line moved: {last:?}"
+        );
+        assert_eq!(
+            k5.stderr,
+            format!("Error: can't run the editor {editor} (EDITOR): {why}\n"),
+            "{editor}"
+        );
+    }
+}

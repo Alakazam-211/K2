@@ -28,6 +28,26 @@ pub fn on_path(name: &str) -> Option<PathBuf> {
     crate::daemon::find_on_path(name, std::env::var_os("PATH").unwrap_or_default())
 }
 
+/// The shell's fingerprint pipeline (`openssl … | shasum -a 256 | awk
+/// …`) when `shasum` or `awk` isn't on `PATH`: bash's "command not
+/// found" line for each, without its `<script>: line <n>: ` part (K2's
+/// ruling), and exit 127, as `set -o pipefail` and `set -e` end it. `None`:
+/// both are there.
+pub fn missing_tools() -> Option<Exit> {
+    let missing: Vec<&str> = ["shasum", "awk"]
+        .into_iter()
+        .filter(|t| on_path(t).is_none())
+        .collect();
+    if missing.is_empty() {
+        return None;
+    }
+    for t in missing {
+        crate::out::stderr_line(&format!("{t}: command not found"));
+    }
+    // The code a shell gives a command it can't find.
+    Some(Exit::Curl(127))
+}
+
 /// `openssl pkey -in <key> -pubout [-outform DER] 2>/dev/null`: its
 /// stdout when it exits 0.
 fn openssl(openssl: &Path, key: &Path, der: bool) -> Option<Vec<u8>> {

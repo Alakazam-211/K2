@@ -35,10 +35,15 @@
 //! shell's `_cli_read_secret_stdin "Token: "` reads it: the prompt, no
 //! echo, a newline ([`super::tunnel::secret_line`]).
 //!
+//! `pubkey` where `shasum` or `awk` is missing: the shell's fingerprint
+//! pipeline fails with its "command not found" line (which names its
+//! script and line) and exit 127; the binary prints that line without the
+//! script's part, before anything is printed ([`pubkey::missing_tools`],
+//! K2's ruling; the named difference `tool-not-found-prefix`).
+//!
 //! Still the shell's: a word that is not UTF-8, a command line with `-h`
 //! or `--help` ([`crate::front`]; the shell has no help page for `fed`:
-//! it prints the usage on stdout, exit 0, and sends nothing), `pubkey` where `shasum` or `awk` is missing (the
-//! shell's "command not found" line names its script), a port that is
+//! it prints the usage on stdout, exit 0, and sends nothing), a port that is
 //! set but is no port curl takes, and a `python3` the binary can't tell.
 
 pub mod pair;
@@ -272,11 +277,10 @@ pub fn run(args: &[OsString]) -> Option<Exit> {
     }
     if let Form::Pubkey(_) = form {
         let key = pubkey::key_file(&settings.home);
-        if key.is_file()
-            && pubkey::on_path("openssl").is_some()
-            && (pubkey::on_path("shasum").is_none() || pubkey::on_path("awk").is_none())
-        {
-            return None;
+        if key.is_file() && pubkey::on_path("openssl").is_some() {
+            if let Some(exit) = pubkey::missing_tools() {
+                return Some(exit);
+            }
         }
     }
     Some(run_with(args, form, settings, port, decode))

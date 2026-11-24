@@ -23,12 +23,15 @@
 //! the `wake` cases [`wake`] names; a value flag as the last word (the shell's
 //! `_need_value` line); a
 //! word bash would expand as a file name in `--days` or `--months`; an
-//! `--instructions-file` holding a NUL or bytes that are not UTF-8;
-//! `wakeup --edit` whose editor (`EDITOR`, else vi) is not on `PATH`,
-//! or an `EDITOR` that is not UTF-8; a word that
+//! `--instructions-file` holding a NUL or bytes that are not UTF-8; a word that
 //! is not UTF-8; a port curl won't take; a `python3` the binary can't
 //! tell; and a `--workspace` folder the binary can't resolve as bash's
 //! `cd` would ([`super::workspace::register::path`]).
+//!
+//! `wakeup --edit` runs the editor (`EDITOR`, else vi) in its place, as
+//! bash's `exec` does; one it can't run (not on `PATH`, not a program, a
+//! name that is not UTF-8 and so nowhere) is the binary's line naming the
+//! editor and why, exit 127 or 126 as bash's (K2's ruling).
 
 pub mod py;
 pub mod read;
@@ -831,34 +834,28 @@ fn show(args: &[&str], resolve: &dyn Fn(&str) -> Option<String>) -> Option<Form>
     Some(Form::Show { name, json, ws })
 }
 
-/// Whether `$EDITOR` runs: a path, or a name on `PATH`.
-#[cfg(not(unix))]
-fn editor_runs(_editor: &str) -> bool {
-    false
-}
-
-/// Whether `$EDITOR` runs: a path, or a name on `PATH`.
-#[cfg(unix)]
-fn editor_runs(editor: &str) -> bool {
-    use std::os::unix::fs::PermissionsExt;
-    let runs = |p: &Path| {
-        p.is_file() && std::fs::metadata(p).is_ok_and(|m| m.permissions().mode() & 0o111 != 0)
-    };
-    if editor.contains('/') {
-        return runs(Path::new(editor));
-    }
-    std::env::var_os("PATH").is_some_and(|path| {
-        std::env::split_paths(&path).any(|d| !editor.is_empty() && runs(&d.join(editor)))
-    })
-}
-
-/// `${EDITOR:-vi}`: `EDITOR`, or vi when it is unset or empty. `None`:
-/// an `EDITOR` that is not UTF-8 (the shell's).
-fn editor() -> Option<String> {
+/// `${EDITOR:-vi}`: `EDITOR`, or vi when it is unset or empty, as its
+/// bytes (a name that is not UTF-8 runs as bash runs it).
+fn editor() -> std::ffi::OsString {
     match std::env::var_os("EDITOR") {
-        Some(e) if !e.is_empty() => e.into_string().ok(),
-        _ => Some("vi".to_string()),
+        Some(e) if !e.is_empty() => e,
+        _ => "vi".into(),
     }
+}
+
+/// `exec "${EDITOR:-vi}" <file>` failed: bash's line names its script and
+/// line ("exec: <editor>: not found", 127; "cannot execute: Permission
+/// denied", 126). K2's ruling: the binary names the editor and the
+/// reason, with bash's exit (the named difference
+/// `tool-not-found-prefix`).
+fn editor_failed(editor: &str, e: &std::io::Error) -> Exit {
+    let (why, code) = match e.kind() {
+        std::io::ErrorKind::NotFound => ("not found".to_string(), 127),
+        std::io::ErrorKind::PermissionDenied => ("permission denied".to_string(), 126),
+        _ => (e.to_string(), 126),
+    };
+    out::stderr_line(&format!("Error: can't run the editor {editor} (EDITOR): {why}"));
+    Exit::Curl(code)
 }
 
 /// `cmd_heartbeat_wakeup`.
@@ -885,7 +882,8 @@ fn wakeup(args: &[&str]) -> Option<Form> {
             Exit::Error,
         );
     }
-    if mode == Wake::Edit && !editor_runs(&editor()?) {
+    // Off Unix the editor is the shell's (the Windows lane).
+    if mode == Wake::Edit && !cfg!(unix) {
         return None;
     }
     Some(Form::Wakeup { name, mode })
@@ -1543,19 +1541,19 @@ impl Hb {
             Wake::Edit => Exit::Error,
             #[cfg(unix)]
             Wake::Edit => {
+                use std::os::unix::ffi::OsStrExt;
                 use std::os::unix::process::CommandExt;
-                // `wakeup` handed any other editor to the shell.
-                let editor = editor().unwrap_or_default();
+                let editor = editor();
                 if !file {
-                    if let Err(e) = out::stdout(&format!(
-                        "Note: {abs} does not exist yet; {editor} will create it.\n"
-                    )) {
+                    let mut note = format!("Note: {abs} does not exist yet; ").into_bytes();
+                    note.extend_from_slice(editor.as_bytes());
+                    note.extend_from_slice(b" will create it.\n");
+                    if let Err(e) = out::write_flushed(&mut std::io::stdout().lock(), &note) {
                         return out::after_stdout_error(&e);
                     }
                 }
-                let e = std::process::Command::new(editor).arg(&abs).exec();
-                out::stderr_line(&format!("Error: {e}"));
-                Exit::Curl(127)
+                let e = std::process::Command::new(&editor).arg(&abs).exec();
+                editor_failed(&editor.to_string_lossy(), &e)
             }
             Wake::Cat => {
                 if !file {

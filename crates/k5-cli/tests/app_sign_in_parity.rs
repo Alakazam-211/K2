@@ -497,3 +497,29 @@ fn help_never_acts() {
         ],
     );
 }
+
+/// `init` and `doctor --store` in a working folder whose name is not
+/// UTF-8: `pwd -P` keeps its bytes, and `json.dumps` of them (read with
+/// `surrogateescape`) writes `\udcXX`.
+#[test]
+fn init_and_store_doctor_in_a_folder_not_utf8() {
+    use common::odd_folders::{check_bytes, in_caf};
+    let rig = Rig::new(VERB, "oddcwd");
+    for c in [
+        one(
+            "init static here",
+            &["init", "--template", "static"],
+            ok(INIT),
+            0,
+        ),
+        one("doctor --store here", &["doctor", "--store"], ok(STORE), 1),
+        one(
+            "doctor --store --json here",
+            &["doctor", "--store", "--json"],
+            ok(STORE),
+            1,
+        ),
+    ] {
+        check_bytes(&rig, &in_caf(&rig, c));
+    }
+}

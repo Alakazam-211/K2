@@ -307,6 +307,13 @@ pub(super) fn pwd() -> Option<String> {
         .map(str::to_string)
 }
 
+/// `$PWD` as the shell has it, as bytes (UTF-8 or not).
+pub(super) fn pwd_bytes() -> Option<Vec<u8>> {
+    crate::daemon::logical_cwd(std::env::var_os("PWD"))
+        .ok()
+        .map(|p| crate::bytes::os_bytes(p.as_os_str()).to_vec())
+}
+
 /// The fetch flags that take the next word.
 const FETCH_VALUES: &[&str] = &[
     "--secret",

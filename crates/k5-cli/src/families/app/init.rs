@@ -26,7 +26,8 @@ use k2_client::cli_name;
 pub enum Ask {
     /// `init --template T [<folder>] …`.
     Init {
-        folder: String,
+        /// As `pwd -P` prints it: bytes, UTF-8 or not.
+        folder: Vec<u8>,
         template: String,
         name: String,
         app: String,
@@ -37,7 +38,8 @@ pub enum Ask {
     /// `doctor --store [<folder>] [--voice|--no-voice]`: `voice` is `"1"`,
     /// `"0"` or `""`.
     Store {
-        folder: String,
+        /// As `pwd -P` prints it: bytes, UTF-8 or not.
+        folder: Vec<u8>,
         voice: &'static str,
         json: bool,
     },
@@ -47,17 +49,18 @@ fn help(words: &[&str]) -> bool {
     words.iter().any(|w| matches!(*w, "-h" | "--help"))
 }
 
-/// `(cd "$p" && pwd -P)` for a folder `[ -d ]` found: `None` where the
-/// binary can't be sure to get what the shell gets.
-fn abs(folder: &str) -> Option<String> {
+/// `(cd "$p" && pwd -P)` for a folder `[ -d ]` found, as the bytes it
+/// prints (UTF-8 or not): `None` where the binary can't be sure to get
+/// what the shell gets.
+fn abs(folder: &str) -> Option<Vec<u8>> {
     if crate::families::sim::cd_moved(folder) {
         return None;
     }
     let p = std::fs::canonicalize(folder).ok()?;
     // `cd` needs search permission on the folder.
     std::fs::read_dir(&p).ok()?;
-    let s = p.to_str()?.to_string();
-    if s.ends_with('\n') {
+    let s = crate::bytes::os_bytes(p.as_os_str()).to_vec();
+    if s.ends_with(b"\n") {
         return None;
     }
     Some(s)
@@ -203,7 +206,7 @@ pub fn run(ctx: &mut Ctx, ask: &Ask) -> Answer {
         } => {
             let bit = |b: bool| if b { "1" } else { "" };
             let b = Cj::new()
-                .s("folder", folder)
+                .s_bytes("folder", folder)
                 .s("template", template)
                 .s("name", name)
                 .s("app", app)
@@ -218,7 +221,7 @@ pub fn run(ctx: &mut Ctx, ask: &Ask) -> Answer {
             voice,
             json,
         } => {
-            let b = Cj::new().s("folder", folder).b("voice", voice).body();
+            let b = Cj::new().s_bytes("folder", folder).b("voice", voice).body();
             let body = post_200(ctx, "/cli/app/doctor/store", &b)?;
             let mut shown = if *json {
                 raw(&body)

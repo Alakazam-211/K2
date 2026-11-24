@@ -140,3 +140,31 @@ fn help_never_acts() {
         rig.check(&c);
     }
 }
+
+/// A working folder whose name is not UTF-8 (`cd` and `pwd` keep its
+/// bytes, `urlencode` escapes each), and one that is gone (the binary's
+/// own refusal, K2's ruling).
+#[test]
+fn onboarding_in_odd_folders() {
+    use common::odd_folders::{check_bytes, check_cwd_gone, in_caf};
+    let rig = Rig::new("onboarding", "oddcwd");
+    for c in [
+        one("scan: a folder not UTF-8", &["scan"], 0),
+        one("scan: . there", &["scan", "."], 0),
+        one("adopt: a file there", &["adopt", "CLAUDE.md"], 0),
+    ] {
+        check_bytes(&rig, &in_caf(&rig, c));
+    }
+    check_cwd_gone(
+        &rig,
+        &case(
+            "scan, the folder gone",
+            &["scan"],
+            &[],
+            vec![],
+            owner_and_port,
+            1,
+            0,
+        ),
+    );
+}

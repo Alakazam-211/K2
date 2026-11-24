@@ -885,3 +885,34 @@ fn systemd_cred() {
         rig.check(&on_linux(c));
     }
 }
+
+/// `import` in a working folder whose name is not UTF-8: `cli_abs_path`
+/// keeps its bytes, and `json.dumps` of them writes `\udcXX`.
+#[test]
+fn import_in_a_folder_not_utf8() {
+    use std::os::unix::ffi::OsStrExt;
+    let rig = VRig::new();
+    let caf = rig.dir.join(std::ffi::OsStr::from_bytes(b"caf\xe9"));
+    std::fs::create_dir_all(&caf).unwrap();
+    let moved = ok(r#"{"moved":["A"],"envK2":"/p/.env.k2","originalRemoved":false}"#);
+    for c in [
+        daemon("import x there", &["import", "x"], moved.clone(), 0),
+        daemon(
+            "import x/ there",
+            &["import", "x/", "--json"],
+            moved.clone(),
+            0,
+        ),
+        daemon(
+            "import an absolute path there",
+            &["import", "/etc/.env"],
+            moved,
+            0,
+        ),
+    ] {
+        rig.check(&VCase {
+            cwd: Some(caf.clone()),
+            ..c
+        });
+    }
+}

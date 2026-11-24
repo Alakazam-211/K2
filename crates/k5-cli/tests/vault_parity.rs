@@ -266,3 +266,19 @@ fn vault_alone_sends_nothing() {
         rig.check(&c);
     }
 }
+
+/// `fetch` and `import` in a working folder that is gone: the binary's own
+/// refusal (K2's ruling), before the vault is asked anything.
+#[test]
+fn fetch_and_import_with_the_folder_gone() {
+    use common::odd_folders::check_cwd_gone;
+    use common::parity::{case, owner_and_port, Rig};
+    let rig = Rig::new("vault", "gone");
+    let all: [&'static [&'static str]; 2] = [&["fetch", "https://h.example"], &["import", "x"]];
+    for args in all {
+        check_cwd_gone(
+            &rig,
+            &case("the folder gone", args, &[], vec![], owner_and_port, 1, 0),
+        );
+    }
+}

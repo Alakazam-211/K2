@@ -20,13 +20,14 @@
 //! file named `--help`), and the front sends it to that page or on.
 
 use super::{curl_port, without_nuls};
+use crate::bytes;
 use crate::daemon;
 use crate::exit::Exit;
 use crate::out;
 use crate::passport;
 use crate::prelude::{self, Closing};
 use crate::shellpath::{self, CdPath};
-use crate::transport::encode::quote;
+use crate::transport::encode::quote_bytes;
 use crate::transport::{Call, Channel, Error};
 use k2_client::cli_name;
 use std::ffi::OsString;
@@ -121,28 +122,41 @@ pub fn parse(words: &[&str]) -> Ask {
 }
 
 /// `$(cd "$dir" && pwd)` from the logical folder `pwd`: `.` and `..`
-/// taken off the words, links kept. `None`: `cd` can't enter it.
+/// taken off the words, links kept. `None`: `cd` can't enter it, or the
+/// folder's name is not UTF-8 ([`cd_pwd_bytes`] keeps those).
 #[cfg(unix)]
 pub fn cd_pwd(pwd: &Path, dir: &str) -> Option<String> {
-    let base = if dir.starts_with('/') {
-        std::path::PathBuf::from(dir)
+    String::from_utf8(cd_pwd_bytes(pwd, dir.as_bytes())?).ok()
+}
+
+/// [`cd_pwd`] on bytes: the folder's name as the shell has it, UTF-8 or
+/// not.
+#[cfg(unix)]
+pub fn cd_pwd_bytes(pwd: &Path, dir: &[u8]) -> Option<Vec<u8>> {
+    let base = if dir.starts_with(b"/") {
+        dir.to_vec()
     } else {
-        pwd.join(dir)
+        bytes::join(bytes::os_bytes(pwd.as_os_str()), dir)
     };
-    let mut parts: Vec<String> = Vec::new();
-    for c in base.to_string_lossy().split('/') {
+    let mut parts: Vec<&[u8]> = Vec::new();
+    for c in base.split(|b| *b == b'/') {
         match c {
-            "" | "." => {}
-            ".." => {
+            b"" | b"." => {}
+            b".." => {
                 parts.pop();
             }
-            other => parts.push(other.to_string()),
+            other => parts.push(other),
         }
     }
-    let joined = format!("/{}", parts.join("/"));
-    Path::new(&joined)
-        .is_dir()
-        .then(|| joined.trim_end_matches('\n').to_string())
+    let mut joined = b"/".to_vec();
+    joined.extend(parts.join(&b'/'));
+    if !bytes::path_of(&joined).is_dir() {
+        return None;
+    }
+    while joined.ends_with(b"\n") {
+        joined.pop();
+    }
+    Some(joined)
 }
 
 /// Off Unix: the folder by its parts (`.` gone, `..` taken back), from
@@ -152,16 +166,27 @@ pub fn cd_pwd(pwd: &Path, dir: &str) -> Option<String> {
     crate::out::pylib::path::cd_pwd(pwd, dir)
 }
 
+/// Off Unix: [`cd_pwd`] for a name that is UTF-8, as its bytes.
+#[cfg(not(unix))]
+pub fn cd_pwd_bytes(pwd: &Path, dir: &[u8]) -> Option<Vec<u8>> {
+    cd_pwd(pwd, std::str::from_utf8(dir).ok()?).map(String::into_bytes)
+}
+
 /// `$(cd "$dir" && pwd)` from `pwd`, `CDPATH` read as `cd` reads it
 /// ([`shellpath::cdpath`]): a folder found through an entry that is not
 /// empty is printed by `cd` too, so the value holds it twice, on two
-/// lines. `None` where `cd` would fail (the shell's own line).
-fn cd_in(pwd: &Path, dir: &str) -> Option<String> {
-    match shellpath::cdpath(dir) {
-        CdPath::NotSearched | CdPath::NoMatch => cd_pwd(pwd, dir),
+/// lines. `None` where `cd` would fail (the shell's own line). A name that
+/// is not UTF-8 can only be `$PWD` itself, which is absolute, so `CDPATH`
+/// is not searched for it.
+fn cd_in(pwd: &Path, dir: &[u8]) -> Option<Vec<u8>> {
+    let Ok(name) = std::str::from_utf8(dir) else {
+        return cd_pwd_bytes(pwd, dir);
+    };
+    match shellpath::cdpath(name) {
+        CdPath::NotSearched | CdPath::NoMatch => cd_pwd_bytes(pwd, dir),
         CdPath::Found { path, prints } => {
-            let to = cd_pwd(pwd, &path)?;
-            Some(if prints { format!("{to}\n{to}") } else { to })
+            let to = cd_pwd_bytes(pwd, path.as_bytes())?;
+            Some(if prints { [&to[..], b"\n", &to[..]].concat() } else { to })
         }
         CdPath::Unknown => None,
     }
@@ -182,16 +207,19 @@ pub fn run(args: &[OsString]) -> Option<Exit> {
     if !crate::python::family_native(crate::python::here()) {
         return None;
     }
-    let pwd = daemon::logical_cwd(std::env::var_os("PWD")).ok()?;
+    let pwd = match bytes::here() {
+        Ok(p) => p,
+        Err(stop) => return stop,
+    };
     // Where `cd` would fail, the shell's own line is the answer.
     let target = match &ask {
         Ask::Send { folder, .. } => {
             let f = if folder.is_empty() {
-                pwd.to_string_lossy().into_owned()
+                bytes::os_bytes(pwd.as_os_str())
             } else {
-                folder.clone()
+                folder.as_bytes()
             };
-            Some(cd_in(&pwd, &f)?)
+            Some(cd_in(&pwd, f)?)
         }
         Ask::Stop(_) => None,
     };
@@ -225,14 +253,14 @@ pub fn run(args: &[OsString]) -> Option<Exit> {
         out::stderr_line(w);
     }
     let target = target.unwrap_or_default();
-    let mut param = format!("project={}", quote(&target));
+    let mut param = format!("project={}", quote_bytes(&target));
     if let Some(f) = file {
         let source = if f.starts_with('/') {
-            f
+            f.into_bytes()
         } else {
-            format!("{target}/{f}")
+            [&target[..], &b"/"[..], f.as_bytes()].concat()
         };
-        param.push_str(&format!("&source={}", quote(&source)));
+        param.push_str(&format!("&source={}", quote_bytes(&source)));
     }
     let would_refuse = passport::current(args).would_refuse();
     let mut client = match settings.client(would_refuse) {

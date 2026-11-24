@@ -447,6 +447,15 @@ impl Cj {
         self.put(key, Value::Str(Text::from(value)))
     }
 
+    /// [`Cj::s`] for a value that need not be UTF-8: Python reads it with
+    /// `surrogateescape` ([`crate::bytes::py_str`]).
+    pub fn s_bytes(self, key: &str, value: &[u8]) -> Cj {
+        if value.is_empty() {
+            return self;
+        }
+        self.put(key, Value::Str(crate::bytes::py_str(value)))
+    }
+
     /// `K2_CJ_<key>_b=<value>`: `true` for `1`, else `false`.
     pub fn b(self, key: &str, value: &str) -> Cj {
         if value.is_empty() {

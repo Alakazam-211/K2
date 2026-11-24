@@ -287,6 +287,13 @@ pub fn run(args: &[OsString]) -> Option<Exit> {
         Some((sub, rest)) => (*sub, rest),
         None => ("", &[][..]),
     };
+    // A verb that reads the folder from here, where it is gone: the
+    // binary's refusal.
+    if matches!(sub, "fetch" | "import") {
+        if let Err(Some(stop)) = crate::bytes::here() {
+            return Some(stop);
+        }
+    }
     // `vault`, `vault ""` and `vault help`: `_vault_usage`.
     let page = matches!(sub, "" | "help");
     if !(page || native(sub, rest)) || !python::family_native(python::here()) {

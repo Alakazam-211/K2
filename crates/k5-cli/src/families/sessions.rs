@@ -445,6 +445,13 @@ pub fn run(args: &[OsString]) -> Option<Exit> {
     }
     let plan = write::parse(&words);
     if let Some(write::Plan::Do(w)) = &plan {
+        // `live <dir>` reads the folder from here: a folder that is gone
+        // is the binary's refusal.
+        if matches!(w, write::Write::Live { .. }) {
+            if let Err(stop) = crate::bytes::here() {
+                return stop;
+            }
+        }
         if write::needs_shell(w) {
             return None;
         }

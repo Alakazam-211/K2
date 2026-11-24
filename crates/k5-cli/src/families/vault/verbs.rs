@@ -71,10 +71,10 @@ pub fn native(sub: &str, rest: &[&str]) -> bool {
         },
         // A path `cli_abs_path` makes as bash's does.
         "import" => match parse_as(sub, rest, true) {
-            Ok(o) => match (o.pos.first(), super::tools::pwd()) {
+            Ok(o) => match (o.pos.first(), super::tools::pwd_bytes()) {
                 (None, _) => true,
                 (Some(p), Some(pwd)) => {
-                    crate::families::workspace::register::abs_path(p, &pwd).is_some()
+                    crate::families::workspace::register::abs_path_bytes(p, &pwd).is_some()
                 }
                 (Some(_), None) => false,
             },
@@ -1186,9 +1186,9 @@ fn import(ctx: &mut Ctx, o: &Opts, name: &str, sj: &[(Text, Value)]) -> Result<E
         return Err(usage(format!("usage: {CLI} vault import <.env file> [--scope ws:<name>|server] [--delivery env|file|fetch] [--remove-original]")));
     }
     // [`native`] took only a path the binary makes as bash's does.
-    let pwd = super::tools::pwd().unwrap_or_default();
-    let abs = crate::families::workspace::register::abs_path(name, &pwd).unwrap_or_default();
-    let mut ij = merge(&[sj, &[kv("path", py::text(&abs))]]);
+    let pwd = super::tools::pwd_bytes().unwrap_or_default();
+    let abs = crate::families::workspace::register::abs_path_bytes(name, &pwd).unwrap_or_default();
+    let mut ij = merge(&[sj, &[kv("path", Value::Str(crate::bytes::py_str(&abs)))]]);
     if !o.delivery.is_empty() {
         ij.push(kv("delivery", py::text(&o.delivery)));
     }

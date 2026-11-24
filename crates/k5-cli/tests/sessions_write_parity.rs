@@ -610,3 +610,26 @@ fn sessions_live_help_lines_print_the_help() {
         rig.check(&c);
     }
 }
+
+/// `live <folder>` in a working folder that is gone: the binary's own
+/// refusal (K2's ruling), for a folder by its full path too.
+#[test]
+fn sessions_live_with_the_folder_gone() {
+    use common::odd_folders::check_cwd_gone;
+    let rig = Rig::new(VERB, "livegone");
+    let all: [&'static [&'static str]; 2] = [&["live", "/tmp"], &["live", "acme"]];
+    for args in all {
+        check_cwd_gone(
+            &rig,
+            &case(
+                "live, the folder gone",
+                args,
+                &[],
+                vec![],
+                owner_and_port,
+                1,
+                0,
+            ),
+        );
+    }
+}

@@ -29,8 +29,9 @@
 //! and takes no path, so no file is read. Before 0.46.17 both sides sent
 //! it to `cmd_doc explain`, which took the id as a doc's path. The shell
 //! keeps ([`run`] gives `None`): a word that is not UTF-8, and a kit id
-//! with no port curl takes, no token, or `HOOK_SOCK` with a `CODEX_`
-//! variable. So does a line with `-h` or `--help` in it: the
+//! with a port curl won't take, no token, or `HOOK_SOCK` with a `CODEX_`
+//! variable. A kit id with no port at all is refused before anything is
+//! sent ([`no_port_line`], exit 2): bash's curl would ask port 80. So does a line with `-h` or `--help` in it: the
 //! front prints `explain --help` and `explain -h` as help pages and hands
 //! any other such line to the shell ([`crate::front`]); [`page`] still
 //! reads the words as `cmd_explain` does.
@@ -119,6 +120,15 @@ fn kit_call(args: &[OsString], p: &Prelude, env: &Env) -> Option<Vec<String>> {
     }
 }
 
+/// The refusal for a kit id with no port anywhere: the brand's product
+/// named.
+pub fn no_port_line() -> String {
+    format!(
+        "{}'s server isn't set up on this machine (no port on disk); start it first",
+        product_name!()
+    )
+}
+
 /// The daemon's read for the kit's explain: no file, no preview.
 pub const KIT_ROUTE: &str = "/cli/kit/explain";
 
@@ -132,6 +142,18 @@ fn kit(args: &[OsString], id: &str, as_json: bool) -> Option<Exit> {
         return None;
     }
     let mut settings = crate::daemon::current().ok()?;
+    // No port at all (none set, none on disk) and no session socket to
+    // send on: bash's curl would read the empty port as port 80 and ask
+    // whatever listens there. K2's ruling: the binary refuses before it
+    // sends anything (the named difference `kit-explain-no-port`).
+    let over_socket = matches!(
+        &settings.auth,
+        crate::transport::Auth::Passport { sock: Some(s), .. } if crate::transport::client::is_socket(s)
+    );
+    if !over_socket && settings.port_text.as_deref().is_none_or(str::is_empty) {
+        crate::out::stderr_line(&no_port_line());
+        return Some(Exit::Usage);
+    }
     settings.port = settings.port_text.as_deref().and_then(super::curl_port);
     if settings.port.is_none() || settings.auth == crate::transport::Auth::None {
         return None;

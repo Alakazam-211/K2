@@ -760,3 +760,61 @@ fn explain_lines_say_the_brand_s_name() {
     );
     assert_eq!((out.code, log.len()), (Some(1), 1), "{out:?}");
 }
+
+/// A kit id with no port anywhere (none set, no `heartbeat.port`, a K2
+/// home where the daemon never ran): bash's `_explain_kit` curls
+/// `http://127.0.0.1:/cli/kit/explain`, which curl sends to port 80, so
+/// its answer is whatever listens there. K2's ruling (the named
+/// difference `kit-explain-no-port`): the binary refuses before anything
+/// is sent, exit 2, naming the brand's product. Where the test may listen
+/// on port 80 itself (as root, or a low unprivileged-port start), it
+/// does, and nothing may connect there.
+#[test]
+fn a_kit_id_with_no_port_is_refused_before_anything_is_sent() {
+    let rig = Rig::new(VERB, "kitnoport");
+    let port80 = match std::net::TcpListener::bind("127.0.0.1:80") {
+        Ok(l) => {
+            l.set_nonblocking(true).unwrap();
+            Some(l)
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
+            // SAFETY: geteuid has no preconditions.
+            assert_ne!(
+                unsafe { libc::geteuid() },
+                0,
+                "root and still no port 80: {e}"
+            );
+            None
+        }
+        Err(e) => panic!("can't listen on port 80 to watch it: {e}"),
+    };
+    for args in [&["MPC-E001"][..], &["mpce-1", "--json"]] {
+        let c = case(
+            "a kit id, no port on disk",
+            args,
+            &[],
+            vec![],
+            nothing,
+            2,
+            0,
+        );
+        let (out, sent) = rig.binary(&c, false);
+        assert_eq!(out.code, Some(2), "{args:?}: {out:?}");
+        assert_eq!(out.stdout, "", "{args:?}");
+        assert_eq!(
+            out.stderr,
+            format!(
+                "{}'s server isn't set up on this machine (no port on disk); start it first\n",
+                k2_client::product_name!()
+            ),
+            "{args:?}"
+        );
+        assert!(sent.is_empty(), "{args:?}: {sent:?}");
+        if let Some(l) = &port80 {
+            match l.accept() {
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {}
+                other => panic!("{args:?}: something connected to port 80: {other:?}"),
+            }
+        }
+    }
+}

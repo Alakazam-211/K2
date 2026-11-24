@@ -146,6 +146,7 @@ pub mod test_seams {
             limits: Default::default(),
             sub_mode: Default::default(),
             unknown_email: Default::default(),
+            session_bearer_public: false,
         }
     }
 }

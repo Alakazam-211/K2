@@ -22,6 +22,12 @@ k2 app compat — the Supabase-compatible data layer for one App (off by default
                                   as anon (off by default)
       service-key-public on|off   accept the server key on the public host
                                   (off: the gateway link only)
+      session-bearer-public on|off
+                                  server code on another host (@supabase/ssr
+                                  outside K2): session answers on the public
+                                  host carry the tokens and a session's pass
+                                  is taken as a bearer there (off: cookies
+                                  only; page script never sees a token)
       origins <a,b|none>          other origins the doors answer
       schemas <a,b>               schemas the data door exposes (public)
       max-rows <n>                rows per answer (1000)

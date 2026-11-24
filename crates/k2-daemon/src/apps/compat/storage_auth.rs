@@ -136,9 +136,9 @@ pub fn resolve(app: &AppFacts, b: &DoorConfig, via: Via, r: &ReqAuth, look: &Loo
     // 2. A bearer that isn't a key.
     if let Some(t) = auth_bearer {
         if k2_core::skin::is_skin_token(t) {
-            if via == Via::Public {
+            if via == Via::Public && !b.session_bearer_public {
                 return Err(StorageError::access_denied(
-                    "a web session's pass is never a bearer on the App's public host: the browser sends the session cookie",
+                    "a web session's pass is never a bearer on the App's public host: the browser sends the session cookie (or the owner turns session-bearer-public on)",
                 )
                 .with_http(403));
             }
@@ -326,8 +326,16 @@ mod tests {
         let r = ReqAuth { method: "GET".into(), authorization: Some("Bearer k2skn_abc.def".into()), ..Default::default() };
         let e = run(&bind(), Via::Public, r.clone(), Some(pass("svc-jobs")), None).expect_err("public bearer");
         assert_eq!(e.http_status(), 403);
-        let c = run(&bind(), Via::Link, r, Some(pass("svc-jobs")), None).expect("link bearer");
+        let c = run(&bind(), Via::Link, r.clone(), Some(pass("svc-jobs")), None).expect("link bearer");
         assert_eq!(c.role, DbRole::Authenticated);
+        // session-bearer-public: server code on another host sends it there.
+        let mut b = bind();
+        b.session_bearer_public = true;
+        let c = run(&b, Via::Public, r.clone(), Some(pass("svc-jobs")), None).expect("public bearer with session-bearer-public");
+        assert_eq!(c.role, DbRole::Authenticated);
+        // Still only this App's live sessions.
+        let e = run(&b, Via::Public, r, Some(pass("svc-other")), None).expect_err("another App's pass");
+        assert_eq!(e.http_status(), 403);
     }
 
     #[test]

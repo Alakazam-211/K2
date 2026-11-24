@@ -64,6 +64,30 @@ pub struct DoorConfig {
     pub limits: Limits,
     pub sub_mode: SubMode,
     pub unknown_email: UnknownEmail,
+    /// `session-bearer-public`: Supabase's own model for server code
+    /// outside K2 (@supabase/ssr on another host). On the public host a
+    /// session answer's JSON carries the tokens (as well as the cookies) and
+    /// a web session's pass is taken as a bearer. Off by default: then the
+    /// token never reaches page script (R4). Kept in the `limits` column's
+    /// JSON (`sessionBearerPublic`), beside the door's other tunables.
+    #[serde(default)]
+    pub session_bearer_public: bool,
+}
+
+/// The key `session_bearer_public` is kept under in the `limits` JSON.
+const SESSION_BEARER_PUBLIC_KEY: &str = "sessionBearerPublic";
+
+/// The `limits` column's text: the limits and the switches kept with them.
+fn limits_text(cfg: &DoorConfig) -> String {
+    let mut v = serde_json::to_value(&cfg.limits).unwrap_or_else(|_| serde_json::json!({}));
+    if let Some(o) = v.as_object_mut() {
+        o.insert(SESSION_BEARER_PUBLIC_KEY.into(), serde_json::Value::Bool(cfg.session_bearer_public));
+    }
+    v.to_string()
+}
+
+fn session_bearer_public_of(limits: &str) -> bool {
+    serde_json::from_str::<serde_json::Value>(limits).ok().and_then(|v| v.get(SESSION_BEARER_PUBLIC_KEY).and_then(serde_json::Value::as_bool)).unwrap_or(false)
 }
 
 impl DoorConfig {
@@ -91,6 +115,7 @@ const COLS: &str = "app_id, database_name, database_id, authenticator_role, auth
 
 fn row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Stored> {
     let list = |s: String| serde_json::from_str::<Vec<String>>(&s).unwrap_or_default();
+    let limits: String = r.get(9)?;
     Ok(Stored {
         config: DoorConfig {
             app_id: r.get(0)?,
@@ -102,9 +127,10 @@ fn row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Stored> {
             service_key_public: r.get::<_, i64>(6)? != 0,
             origins: list(r.get(7)?),
             schemas: list(r.get(8)?),
-            limits: serde_json::from_str(&r.get::<_, String>(9)?).unwrap_or_default(),
+            limits: serde_json::from_str(&limits).unwrap_or_default(),
             sub_mode: if r.get::<_, String>(10)? == "user" { SubMode::User } else { SubMode::Token },
             unknown_email: if r.get::<_, String>(11)? == "authenticated" { UnknownEmail::Authenticated } else { UnknownEmail::Refuse },
+            session_bearer_public: session_bearer_public_of(&limits),
         },
         claims_key_ref: r.get(12)?,
         users_synced_at: r.get(13)?,
@@ -176,7 +202,7 @@ pub(crate) fn upsert(s: &Stored, now: i64) -> Result<(), String> {
             cfg.service_key_public as i64,
             json(&cfg.origins),
             json(&cfg.schemas),
-            serde_json::to_string(&cfg.limits).unwrap_or_else(|_| "{}".into()),
+            limits_text(cfg),
             match cfg.sub_mode {
                 SubMode::Token => "token",
                 SubMode::User => "user",
@@ -227,6 +253,7 @@ mod tests {
                 limits: Limits::default(),
                 sub_mode: SubMode::Token,
                 unknown_email: UnknownEmail::Refuse,
+                session_bearer_public: false,
             },
             claims_key_ref: "ref-key".into(),
             users_synced_at: None,
@@ -249,10 +276,19 @@ mod tests {
         s.config.unknown_email = UnknownEmail::Authenticated;
         s.config.origins = vec!["https://a.example".into()];
         s.config.limits.max_rows = 50;
+        s.config.session_bearer_public = true;
         upsert(&s, 6).unwrap();
         let back = load("crm").unwrap().unwrap();
         assert_eq!(back.config, s.config);
         assert_eq!(back.created_at, 5, "created_at stays");
+        assert!(back.config.session_bearer_public, "the switch round-trips through the limits JSON");
+        assert_eq!(back.config.limits.max_rows, 50, "and the limits beside it");
+        s.config.session_bearer_public = false;
+        upsert(&s, 7).unwrap();
+        assert!(!load("crm").unwrap().unwrap().config.session_bearer_public, "and turns off again");
+        // A row written before the switch existed reads as off.
+        assert!(!session_bearer_public_of(r#"{"maxRows":1000}"#));
+        assert!(!session_bearer_public_of("not json"));
         assert_eq!(for_database("ws_x_main").unwrap().len(), 1);
         assert!(remove("crm").unwrap());
         assert_eq!(for_app("crm"), None);

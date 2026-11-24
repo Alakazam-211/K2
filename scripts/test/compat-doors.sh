@@ -4,7 +4,7 @@
 #
 #   k2 compute run --sha <c> --stall-timeout off \
 #     --needs rust@1.99.1,cmake@3,cargo-nextest,sys:postgresql --mem 28G \
-#     -- bash scripts/test/compat-doors.sh [rest|unit|realpg|oracle|licences|deny|all]
+#     -- bash scripts/test/compat-doors.sh [rest|unit|realpg|ssr|oracle|licences|deny|all]
 #
 # k2-rest's own tests, the daemon's compat unit tests, and (realpg) the
 # tests marked #[ignore] that need a throwaway Postgres (REALPG_COMPAT=1;
@@ -68,8 +68,17 @@ case "$what" in rest|realpg|all)
     [ -x "$REALPG_BIN/initdb" ] || { echo "no Postgres at $REALPG_BIN"; exit 1; }
     run "k2-rest real Postgres" env REALPG_COMPAT=1 cargo test -p k2-rest --features testkit real_pg -- --ignored ;;
 esac
+case "$what" in realpg|ssr|all)
+    # The real @supabase/ssr and supabase-js (a test rig, pinned by its own
+    # lock; never shipped): the door's SSR test drives them with node 22+.
+    command -v node >/dev/null || { echo "no node: send the job with --needs node@22"; exit 1; }
+    npm ci --prefix sdk/supabase/e2e --ignore-scripts --no-audit --no-fund >/dev/null || { echo "npm ci in sdk/supabase/e2e failed"; exit 1; } ;;
+esac
 if [ "$what" = realpg ] || [ "$what" = all ]; then
     run "k2-daemon compat real Postgres" env REALPG_COMPAT=1 cargo test -p k2-daemon --lib apps::compat -- --ignored
+fi
+if [ "$what" = ssr ]; then
+    run "@supabase/ssr against the doors" env REALPG_COMPAT=1 cargo test -p k2-daemon --lib real_pg_supabase_ssr -- --ignored --nocapture
 fi
 if [ "$what" = oracle ] || [ "$what" = rest ] || [ "$what" = all ]; then
     # PostgREST as a TEST ORACLE (never shipped): the static release binary,

@@ -20,6 +20,7 @@ pub(crate) fn cfg_for(app: &str, db: &str) -> DoorConfig {
         limits: Limits::default(),
         sub_mode: SubMode::Token,
         unknown_email: UnknownEmail::Refuse,
+        session_bearer_public: false,
     }
 }
 

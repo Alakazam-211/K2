@@ -75,6 +75,7 @@ fn config(sub_mode: SubMode, unknown: UnknownEmail) {
                 limits: Limits::default(),
                 sub_mode,
                 unknown_email: unknown,
+                session_bearer_public: false,
             },
             claims_key_ref: "ref-key".into(),
             users_synced_at: None,

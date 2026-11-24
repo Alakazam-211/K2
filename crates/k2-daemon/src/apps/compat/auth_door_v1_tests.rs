@@ -295,3 +295,61 @@ fn a_clicked_link_sets_a_cookie_and_redirects_only_inside_the_app() {
     let a = route(&req("GET", "/auth/v1/verify?token=k2inv_nope&type=invite&redirect_to=https://shop.example/welcome", &[("apikey", &pk)], Value::Null), &pc);
     assert!(header(&a, "Location").unwrap().contains("#error=access_denied&error_code=otp_expired"));
 }
+
+/// `session-bearer-public` (@supabase/ssr on a host outside K2): the
+/// public host hands the tokens out in the JSON, as Supabase does, and
+/// takes the pass back as a bearer on every door. Off, neither happens.
+#[test]
+fn session_bearer_public_hands_the_tokens_out_and_takes_them_back() {
+    let f = fx("auth_sbp");
+    skin::set_principal_password(&ann(&f), Some("correct horse 1")).unwrap();
+    let pk = publishable_key(&f.svc);
+    let off = ctx(&f, public(), |_| {});
+    let on = ctx(&f, public(), |c| c.session_bearer_public = true);
+    let login = |c: &Ctx| route(&req("POST", "/auth/v1/token?grant_type=password", &[("apikey", &pk)], json!({"email": "ann-auth_sbp@example.com", "password": "correct horse 1"})), c);
+    // Off (the default): cookies only.
+    let a = login(&off);
+    assert_eq!((body(&a)["access_token"].as_str(), body(&a)["refresh_token"].as_str()), (Some(""), Some("")), "{}", body(&a));
+    // On: the JSON carries the tokens, and the cookies are still set.
+    let a = login(&on);
+    assert_eq!(a.status, 200, "{}", body(&a));
+    let b = body(&a);
+    let token = b["access_token"].as_str().unwrap().to_string();
+    let rt = b["refresh_token"].as_str().unwrap().to_string();
+    assert_eq!(token.split('.').count(), 3, "a JWT's shape: {b}");
+    assert!(door::unwrap_pass(&token).starts_with("k2skn_"));
+    assert!(!rt.is_empty());
+    assert!(cookie_pass(&a).starts_with("k2skn_"), "the cookie too");
+    let bearer = format!("Bearer {token}");
+    // getUser and the data door take it as a bearer on the public host.
+    let a = route(&req("GET", "/auth/v1/user", &[("apikey", &pk), ("Authorization", &bearer)], Value::Null), &on);
+    assert_eq!((a.status, body(&a)["id"].as_str()), (200, Some(f.ann_id.as_str())), "{}", body(&a));
+    let data = DoorRequest { method: "GET".into(), path: "/rest/v1/x".into(), headers: vec![("apikey".into(), pk.clone()), ("authorization".into(), bearer.clone())], ..Default::default() };
+    match door::resolve(&data, &on) {
+        Ok(w) => {
+            assert_eq!(w.caller.role, super::super::pool::DbRole::Authenticated);
+            assert_eq!(w.caller.claims["sub"], f.ann_id.as_str(), "auth.uid() is the person: {:?}", w.caller.claims);
+        }
+        Err(a) => panic!("the switch is on, yet the data door refused: {} {}", a.status, body(&a)),
+    }
+    // A refresh hands the tokens out again.
+    let a = route(&req("POST", "/auth/v1/token?grant_type=refresh_token", &[("apikey", &pk)], json!({"refresh_token": rt})), &on);
+    assert_eq!(a.status, 200, "{}", body(&a));
+    assert!(!body(&a)["access_token"].as_str().unwrap().is_empty());
+    // The same token with the switch off: refused on both doors (the bite).
+    let a = route(&req("GET", "/auth/v1/user", &[("apikey", &pk), ("Authorization", &bearer)], Value::Null), &off);
+    assert_eq!((a.status, body(&a)["code"].as_str()), (403, Some("web_pass_as_bearer")));
+    match door::resolve(&data, &off) {
+        Err(a) => assert_eq!((a.status, body(&a)["code"].as_str()), (401, Some("web_pass_as_bearer"))),
+        Ok(w) => panic!("a web pass resolved as a bearer on the public host with the switch off: {w:?}"),
+    }
+    // Edited claims stay refused with the switch on.
+    use base64::Engine as _;
+    let b64 = base64::engine::general_purpose::URL_SAFE_NO_PAD;
+    let parts: Vec<&str> = token.split('.').collect();
+    let mut c: Value = serde_json::from_slice(&b64.decode(parts[1]).unwrap()).unwrap();
+    c["sub"] = json!("99999999-9999-4999-8999-999999999999");
+    let forged = format!("{}.{}.{}", parts[0], b64.encode(c.to_string()), parts[2]);
+    let a = route(&req("GET", "/auth/v1/user", &[("apikey", &pk), ("Authorization", &format!("Bearer {forged}"))], Value::Null), &on);
+    assert_eq!((a.status, body(&a)["code"].as_str()), (403, Some("bad_jwt")), "{}", body(&a));
+}

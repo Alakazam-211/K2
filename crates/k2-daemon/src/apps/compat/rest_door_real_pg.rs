@@ -251,3 +251,99 @@ async fn real_pg_standard_strings_off_on_the_database_keep_values_values() {
     s.su("postgres", &[&format!("ALTER DATABASE \"{}\" RESET standard_conforming_strings;", r.db)]);
     set_test_config(&r.f.app, None);
 }
+
+// ── the real @supabase/ssr, end to end (gap: SSR cookie sessions) ────
+
+/// Serve door requests on one TCP connection as `ctx` (keep-alive), until
+/// the client closes. A head that isn't a door's is answered 404 and closes.
+async fn serve_tcp(mut s: tokio::net::TcpStream, ctx: door::Ctx) {
+    let mut buf = vec![0u8; 64 * 1024];
+    loop {
+        let (head, len) = loop {
+            let n = match s.peek(&mut buf).await {
+                Ok(0) | Err(_) => return,
+                Ok(n) => n,
+            };
+            if let Some((_, h, l)) = door::door_of_head(&buf[..n]) {
+                break (h, l);
+            }
+            if buf[..n].windows(4).any(|w| w == b"\r\n\r\n") || n == buf.len() {
+                let _ = s.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await;
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        };
+        if !door::serve_one(&mut s, &head, len, &ctx).await {
+            return;
+        }
+    }
+}
+
+/// `@supabase/ssr` 0.12.7 and supabase-js 2.119.0 (sdk/supabase/e2e,
+/// installed with `npm ci` there) against the doors on real Postgres, as
+/// an App's server code runs them: on K2's App runtime with the shim's
+/// cookie adapter (the link), and on another host with plain @supabase/ssr
+/// (the public host with session-bearer-public on, then off). The script
+/// signs in, reads the person on the next request, reads rows through RLS
+/// and signs out; it fails on any check. Needs node 22 or later.
+/// The test runs every connection on its own thread (not spawned), so the
+/// fixture's scoped K2 records go with the work.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "real Postgres: REALPG_COMPAT=1, and node with sdk/supabase/e2e installed"]
+async fn real_pg_supabase_ssr_signs_in_reads_and_signs_out_through_the_doors() {
+    use futures_util::stream::{FuturesUnordered, StreamExt};
+    let r = rig("ssr");
+    let password = "correct horse ssr 1";
+    let username = k2_core::skin::list_principals().unwrap().into_iter().find(|p| p.id == r.f.ann_id).expect("ann").username;
+    k2_core::skin::set_principal_password(&username, Some(password)).unwrap();
+    let e2e = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../sdk/supabase/e2e");
+    assert!(
+        e2e.join("node_modules/@supabase/ssr/package.json").exists(),
+        "install the rig first: npm ci --prefix {} (scripts/test/compat-doors.sh realpg does)",
+        e2e.display()
+    );
+    let (cfg, svc) = door::config_for(&r.f.app).expect("the rig's door config");
+    let mut on = cfg.clone();
+    on.session_bearer_public = true;
+    let ctxs = [
+        door::Ctx { cfg: cfg.clone(), service_id: svc.clone(), ingress: door::Ingress::Link },
+        door::Ctx { cfg: on, service_id: svc.clone(), ingress: door::Ingress::Public { visitor: None } },
+        door::Ctx { cfg, service_id: svc, ingress: door::Ingress::Public { visitor: None } },
+    ];
+    let mut listeners = Vec::new();
+    for _ in 0..3 {
+        listeners.push(tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap());
+    }
+    let url = |i: usize| format!("http://127.0.0.1:{}", listeners[i].local_addr().unwrap().port());
+    let node = std::env::var("NODE").unwrap_or_else(|_| "node".into());
+    let mut cmd = std::process::Command::new(node);
+    cmd.arg("--experimental-strip-types")
+        .arg(e2e.join("ssr-e2e.mjs"))
+        .current_dir(&e2e)
+        .env("SSR_LINK_URL", url(0))
+        .env("SSR_PUBLIC_URL", url(1))
+        .env("SSR_OFF_URL", url(2))
+        .env("SSR_KEY", &r.pk)
+        .env("SSR_EMAIL", "ann-ssr@example.com")
+        .env("SSR_PASSWORD", password)
+        .env("SSR_ROWS", r#"["mine 1","mine 2"]"#);
+    let mut run = tokio::task::spawn_blocking(move || cmd.output());
+    let mut conns: FuturesUnordered<std::pin::Pin<Box<dyn std::future::Future<Output = ()>>>> = FuturesUnordered::new();
+    let deadline = tokio::time::sleep(std::time::Duration::from_secs(120));
+    tokio::pin!(deadline);
+    let out = loop {
+        tokio::select! {
+            o = &mut run => break o.expect("join").expect("run node"),
+            a = listeners[0].accept() => conns.push(Box::pin(serve_tcp(a.unwrap().0, ctxs[0].clone()))),
+            a = listeners[1].accept() => conns.push(Box::pin(serve_tcp(a.unwrap().0, ctxs[1].clone()))),
+            a = listeners[2].accept() => conns.push(Box::pin(serve_tcp(a.unwrap().0, ctxs[2].clone()))),
+            Some(()) = conns.next(), if !conns.is_empty() => {}
+            _ = &mut deadline => panic!("the @supabase/ssr script took over 2 minutes"),
+        }
+    };
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    eprintln!("{stdout}{}", String::from_utf8_lossy(&out.stderr));
+    assert!(out.status.success() && stdout.contains("ALL OK"), "the real @supabase/ssr failed against the doors:\n{stdout}\n{}", String::from_utf8_lossy(&out.stderr));
+    assert!(stdout.matches("\nok  ").count() + usize::from(stdout.starts_with("ok  ")) >= 15, "every check ran:\n{stdout}");
+    set_test_config(&r.f.app, None);
+}

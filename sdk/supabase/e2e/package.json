@@ -1,0 +1,11 @@
+{
+  "name": "k2-supabase-ssr-e2e",
+  "private": true,
+  "description": "A test rig, never shipped: the real @supabase/ssr and supabase-js against K2's doors (crates/k2-daemon/src/apps/compat/ssr_e2e_real_pg.rs runs it).",
+  "license": "MIT",
+  "type": "module",
+  "dependencies": {
+    "@supabase/ssr": "0.12.7",
+    "@supabase/supabase-js": "2.119.0"
+  }
+}

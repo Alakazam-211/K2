@@ -114,6 +114,9 @@ fn warnings(cfg: &DoorConfig) -> Vec<String> {
     if cfg.service_key_public {
         w.push("the server key is accepted on the public host: anyone who holds it bypasses every row rule".into());
     }
+    if cfg.session_bearer_public {
+        w.push("session tokens are handed to the browser on the public host and taken back as a bearer (Supabase's model): page script can read them, so a script injected into the App can act as the person until the session ends".into());
+    }
     if cfg.unknown_email == UnknownEmail::Authenticated {
         w.push("a valid third-party token whose email is no App user runs as authenticated (Supabase's behaviour)".into());
     }
@@ -138,7 +141,7 @@ fn view(s: &Stored) -> J {
     let c = &s.config;
     json!({
         "app": c.app_id, "database": c.database, "authenticator": c.authenticator, "anon": c.anon,
-        "serviceKeyPublic": c.service_key_public, "origins": c.origins, "schemas": c.schemas, "limits": c.limits,
+        "serviceKeyPublic": c.service_key_public, "sessionBearerPublic": c.session_bearer_public, "origins": c.origins, "schemas": c.schemas, "limits": c.limits,
         "sub": c.sub_mode, "unknownEmail": c.unknown_email, "usersSyncedAt": s.users_synced_at, "since": s.created_at, "by": s.created_by,
     })
 }
@@ -191,6 +194,7 @@ fn on(who: &Who, body: &[u8]) -> R<J> {
                 limits: Limits::default(),
                 sub_mode: SubMode::Token,
                 unknown_email: UnknownEmail::Refuse,
+                session_bearer_public: false,
             },
             claims_key_ref: made.claims_key_ref.clone(),
             users_synced_at: None,
@@ -268,12 +272,13 @@ fn set(who: &Who, body: &[u8]) -> R<J> {
     let v = json_body(body)?;
     let app = app_for(who, s(&v, "app"))?;
     let mut st = loaded(&app.app_id)?;
-    let key = s(&v, "key").ok_or_else(|| usage("name the setting: anon, service-key-public, origins, schemas, max-rows, sub, unknown-email"))?;
+    let key = s(&v, "key").ok_or_else(|| usage("name the setting: anon, service-key-public, session-bearer-public, origins, schemas, max-rows, sub, unknown-email"))?;
     let value = s(&v, "value").ok_or_else(|| usage(format!("give {key} a value")))?;
     let c = &mut st.config;
     match key {
         "anon" => c.anon = on_off(value)?,
         "service-key-public" => c.service_key_public = on_off(value)?,
+        "session-bearer-public" => c.session_bearer_public = on_off(value)?,
         "origins" => {
             let o = list(value);
             if let Some(bad) = o.iter().find(|x| url::Url::parse(x).map(|u| u.origin().ascii_serialization() != x.trim_end_matches('/')).unwrap_or(true)) {
@@ -305,7 +310,7 @@ fn set(who: &Who, body: &[u8]) -> R<J> {
                 _ => return Err(usage("unknown-email: refuse or authenticated")),
             }
         }
-        other => return Err(usage(format!("{other}: not a setting (anon, service-key-public, origins, schemas, max-rows, sub, unknown-email)"))),
+        other => return Err(usage(format!("{other}: not a setting (anon, service-key-public, session-bearer-public, origins, schemas, max-rows, sub, unknown-email)"))),
     }
     door_config::upsert(&st, now()).map_err(failed)?;
     audit(&app.app_id, "compat.set", who, json!({ "key": key, "value": value }));

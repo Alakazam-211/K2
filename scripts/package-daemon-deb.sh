@@ -34,10 +34,21 @@
 # Run from any repo checkout on a Linux box:
 #   scripts/package-daemon-deb.sh
 # Output: dist/k2-daemon_<version>_<arch>.deb
+#
+# Two steps, so tests/packaging/linux-brand-deb.sh can pack stand-in
+# programs (source this file, then call the second):
+#   k2_daemon_deb_build   build and check the three programs (sets BIN,
+#                         NODE_BIN, K5_BIN, VERSION, ARCH)
+#   k2_daemon_deb_pack <daemon> <node> <k5-cli> <version> <arch> <out-dir>
+#                         stage them, the units and DEBIAN/control, and
+#                         build <out-dir>/<package>_<version>_<arch>.deb
+# Their bodies keep the left margin: tests read the heredocs at column 0.
 set -euo pipefail
 
-SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+
+k2_daemon_deb_build() {
 cd "$PROJECT_DIR"
 
 if [ "$(uname -s)" != "Linux" ]; then
@@ -101,7 +112,15 @@ case "$(uname -m)" in
     *) echo "package-daemon-deb: FATAL — no k5-cli check for $(uname -m)" >&2; exit 1 ;;
 esac
 python3 -I scripts/lib/check-k5-cli.py "$K5_BIN" cli/k2 "$K5_KIND"
+}
 
+k2_daemon_deb_pack() {
+BIN="$1"
+NODE_BIN="$2"
+K5_BIN="$3"
+VERSION="$4"
+ARCH="$5"
+OUT_DIR="$6"
 STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
 PKGROOT="$STAGE/k2-daemon_${VERSION}_${ARCH}"
@@ -220,10 +239,24 @@ Description: K2 daemon - AI workspace orchestration backend
  On headless machines run 'loginctl enable-linger <user>' first.
 CONTROL
 
-OUT_DIR="$PROJECT_DIR/dist"
+# Another brand (K2_BRAND_DIR set, not brand k2): the same package under its
+# name (k5-daemon provides, replaces and conflicts k2-daemon), its unit swap
+# and its text, from these files (packaging/linux-brand.py). With no
+# K2_BRAND_DIR nothing here runs: brand k2's package is the one above.
+DEB_NAME="k2-daemon"
+if [ -n "${K2_BRAND_DIR:-}" ] && [ "$(python3 -I "$PROJECT_DIR/packaging/linux-brand.py" id)" != "k2" ]; then
+    DEB_NAME="$(python3 -I "$PROJECT_DIR/packaging/linux-brand.py" deb "$PKGROOT")"
+fi
+
 mkdir -p "$OUT_DIR"
-OUT="$OUT_DIR/k2-daemon_${VERSION}_${ARCH}.deb"
+OUT="$OUT_DIR/${DEB_NAME}_${VERSION}_${ARCH}.deb"
 dpkg-deb --build --root-owner-group "$PKGROOT" "$OUT"
 bash "$PROJECT_DIR/scripts/check-third-party-notices.sh" --deb "$OUT"
 echo "package-daemon-deb: built $OUT"
 dpkg-deb --info "$OUT"
+}
+
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then
+    k2_daemon_deb_build
+    k2_daemon_deb_pack "$BIN" "$NODE_BIN" "$K5_BIN" "$VERSION" "$ARCH" "$PROJECT_DIR/dist"
+fi

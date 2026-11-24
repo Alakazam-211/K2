@@ -1,0 +1,489 @@
+#!/usr/bin/env python3
+"""The Linux packages for a brand (k5 debut readiness C7).
+
+The packages in this repo are brand k2's: packaging/arch (pkgname k2) and
+scripts/package-daemon-deb.sh (Package: k2-daemon). This makes the same
+packages for the build's brand (K2_BRAND_DIR, else brand/k2), from those
+files, so there is one source:
+
+  python3 -I packaging/linux-brand.py id
+      print the brand's id (k2, k5, xy).
+  python3 -I packaging/linux-brand.py arch [--out DIR]
+      write the Arch package folder (PKGBUILD and its sources) to DIR,
+      default dist/arch-<id>. DIR must sit two folders below the repo root
+      (the PKGBUILD finds the tree at ../..), and dist/ is never copied
+      into the package. Build it there: cd DIR && makepkg.
+  python3 -I packaging/linux-brand.py deb PKGROOT
+      rebrand a daemon .deb root that scripts/package-daemon-deb.sh staged
+      (DEBIAN/control, the units' text, the maintainer scripts), and print
+      the package's name. That script calls it only for a brand other than
+      k2.
+  python3 -I packaging/linux-brand.py tauri-linux
+      print the Tauri config overlay for the app's deb and rpm (the
+      package relations below); {} for brand k2.
+
+For brand k2 every output is today's, byte for byte (arch writes the
+committed files; tests/packaging/linux-brand.sh compares them). Nothing in
+it changes a K2 user's package.
+
+For another brand (k5), what changes and what doesn't. Units, paths, users
+and program names inside the package stay (Rosson's ruling: Linux unit and
+user names stay; the plan's Phase 6: "units, paths and users inside the
+packages do not change"; shipped code reads /usr/bin/k2-daemon,
+/usr/lib/k2/k2-gui, k2-daemon.service):
+  - The package's name is the brand's command name (k5; the daemon deb
+    k5-daemon). It provides, replaces and conflicts with K2's (k2,
+    k2-daemon), so pacman -Syu and apt move a K2 install over: the files
+    (the same paths) change owner, nothing is orphaned.
+  - The .desktop entry and the units' descriptions carry the brand's
+    product name and site; the CLI gets the brand's command as a second
+    name (/usr/bin/k5 -> k2).
+  - The unit swap (design note, Amendment 4.6; names kept). K2's unit file
+    k2-daemon.service is replaced by K5's at the same name, so a user's
+    own enable link keeps working. The package's install step then
+    (1) enables the unit for every user (systemctl --global enable), so a
+    headless box or a reboot before the first app launch still starts the
+    K5 daemon, which runs the home move at its first boot; and (2) for
+    each user whose systemd manager is running, reloads it and restarts a
+    running k2-daemon.service: K2's daemon (running from the deleted old
+    binary) stops and K5's starts. KillMode=process keeps the agents. On
+    removal the global enable goes; ~/.k2 (and ~/.k5) are left alone.
+  - The K2 floor. Once K5 has moved the home, a K2 daemon older than the
+    bridge can't read the move marker and would run on K5's data. Every
+    K2 package is at or below the bridge, so while K5 is installed no K2
+    package goes back in over it: pacman runs K5's hook before any
+    transaction that installs k2 or k2-bin and stops it (AbortOnFail);
+    dpkg refuses k2-daemon by Conflicts, and apt removes k5-daemon only on
+    an explicit yes. Going back is a deliberate pacman -R k5 / apt remove
+    first. The bridge version is FLOOR below.
+
+The brand file is read with tomllib (python 3.11+), the same fields
+scripts/brand-values.mjs reads; anything missing falls back to brand/k2's
+value, as crates/k2-brand does.
+"""
+
+import json
+import os
+import re
+import sys
+import tomllib
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+ARCH = ROOT / "packaging" / "arch"
+DEFAULT_BRAND = "brand/k2"
+# The bridge: the last K2 release (the 0.46.x that reads the K5 move
+# marker). No K2 package goes in over K5 (all are at or below it).
+FLOOR = "0.46.20"
+# Brands that rename our own product (they ship K2's update keys:
+# scripts/brand-values.mjs OWN_KEY_BRANDS): their packages take K2's place.
+OWN_RENAMES = {"k5"}
+
+
+def fail(msg):
+    print(f"linux-brand: {msg}", file=sys.stderr)
+    sys.exit(1)
+
+
+def brand_dir(env=os.environ):
+    d = env.get("K2_BRAND_DIR") or DEFAULT_BRAND
+    p = Path(d)
+    return p if p.is_absolute() else ROOT / p
+
+
+def read_toml(path):
+    try:
+        with open(path, "rb") as f:
+            return tomllib.load(f)
+    except (OSError, tomllib.TOMLDecodeError) as e:
+        fail(f"{path}: {e}")
+
+
+class Brand:
+    def __init__(self, folder):
+        self.folder = folder
+        mine = read_toml(folder / "brand.toml")
+        base = read_toml(ROOT / DEFAULT_BRAND / "brand.toml")
+
+        def get(table, key):
+            v = mine.get(table, {}).get(key)
+            if v is None:
+                v = base.get(table, {}).get(key)
+            if not isinstance(v, str) or not v:
+                fail(f"{folder}/brand.toml: [{table}] {key} is missing or empty")
+            return v
+
+        self.id = mine.get("id") or fail(f"{folder}/brand.toml: no id")
+        self.product = get("names", "product")
+        self.cli = get("cli", "name")
+        self.desktop_id = get("package", "desktop_id")
+        self.gui_binary = get("package", "gui_binary")
+        self.site = get("links", "site")
+        self.support_email = get("links", "support_email")
+        # K2's own names, from brand/k2 (the package this one replaces).
+        self.k2_cli = base["cli"]["name"]
+        self.k2_product = base["names"]["product"]
+        self.k2_site = base["links"]["site"]
+        if not re.fullmatch(r"[a-z][a-z0-9]{1,11}", self.cli):
+            fail(f"[cli] name {self.cli!r} is not a package name")
+
+    @property
+    def is_k2(self):
+        return self.id == "k2"
+
+    @property
+    def takes_k2s_place(self):
+        return self.id in OWN_RENAMES
+
+
+def sub1(text, old, new, what):
+    """Replace exactly one occurrence, or stop: a template drifted."""
+    n = text.count(old)
+    if n != 1:
+        fail(f"{what}: expected one {old!r}, found {n} (packaging/arch changed: update linux-brand.py)")
+    return text.replace(old, new)
+
+
+# ── Arch ────────────────────────────────────────────────────────────────
+
+INSTALL_TEMPLATE = r'''# @PKG@.install — pacman install hooks for @PRODUCT@ on Arch / Omarchy.
+# Made by packaging/linux-brand.py from packaging/arch/k2.install (brand
+# @ID@). The packaged files ARE the install (O22). Never wipe ~/.k2: that
+# directory is user data, not package state.
+#
+# This package takes @K2PRODUCT@'s place (provides/replaces/conflicts @K2PKG@).
+# The unit keeps its name, k2-daemon.service: pacman hands @K2PRODUCT@'s unit
+# file over to this package, so a user's own enable link keeps working.
+
+# Heartbeat S2 (W5): the wake alarm capability, as packaging/arch/k2.install.
+_k2_wake_cap() {
+    if command -v setcap >/dev/null 2>&1; then
+        if setcap cap_wake_alarm+ep /usr/bin/k2-daemon; then
+            echo "@PRODUCT@: wake alarm capability set on /usr/bin/k2-daemon (heartbeats can wake this computer)."
+        else
+            echo "@PRODUCT@: could not set cap_wake_alarm on /usr/bin/k2-daemon; heartbeats will not wake this computer."
+        fi
+    else
+        echo "@PRODUCT@: setcap not found (package libcap); heartbeats will not wake this computer."
+    fi
+}
+
+# The users whose systemd manager runs now (one name per line).
+_k5_running_users() {
+    local d uid name
+    for d in /run/user/[0-9]*; do
+        [ -d "$d/systemd" ] || continue
+        uid="${d##*/}"
+        name="$(getent passwd "$uid" 2>/dev/null | cut -d: -f1)"
+        [ -n "$name" ] && echo "$name"
+    done
+}
+
+# The unit swap, on install (a fresh one, or this package replacing
+# @K2PRODUCT@'s): every user gets the unit, so a headless box, or a reboot
+# before the app is opened, still starts the new daemon (it runs the home
+# move at its first boot). Then the restart. Best effort: never fails the
+# transaction.
+_k5_unit_swap() {
+    command -v systemctl >/dev/null 2>&1 || {
+        echo "@PRODUCT@: systemctl not found; enable the user unit yourself: systemctl --user enable --now k2-daemon"
+        return 0
+    }
+    if systemctl --global enable k2-daemon.service >/dev/null 2>&1; then
+        echo "@PRODUCT@: k2-daemon.service is enabled for every user (it starts at login; headless boxes: loginctl enable-linger <user>)."
+    else
+        echo "@PRODUCT@: could not enable k2-daemon.service for every user; enable it yourself: systemctl --user enable --now k2-daemon"
+    fi
+    _k5_restart_running
+}
+
+# A running k2-daemon.service is restarted onto the new binary: the old
+# daemon (running from the replaced file) stops, the new one starts
+# (KillMode=process: the agents stay). On install and on every upgrade.
+_k5_restart_running() {
+    local u
+    command -v systemctl >/dev/null 2>&1 || return 0
+    for u in $(_k5_running_users); do
+        systemctl --user -M "$u@" daemon-reload >/dev/null 2>&1 || true
+        if systemctl --user -M "$u@" try-restart k2-daemon.service >/dev/null 2>&1; then
+            echo "@PRODUCT@: restarted the daemon of $u onto the new binary (if it was running)."
+        else
+            echo "@PRODUCT@: could not restart the daemon of $u; they run: systemctl --user restart k2-daemon"
+        fi
+    done
+}
+
+post_install() {
+    _k2_wake_cap
+    _k5_unit_swap
+    echo "@PRODUCT@: /usr/bin/@CLI@ (and /usr/bin/@K2PKG@) is the CLI; the GUI is /usr/bin/@GUI@ (desktop launcher)."
+    echo "    Upgrade via pacman. Do not use '@CLI@ update' or a GitHub daemon swap."
+}
+
+post_upgrade() {
+    _k2_wake_cap
+    _k5_restart_running
+}
+
+pre_remove() {
+    if command -v systemctl >/dev/null 2>&1; then
+        systemctl --global disable k2-daemon.service >/dev/null 2>&1 || true
+    fi
+}
+
+post_remove() {
+    echo "@PRODUCT@: binaries and the user unit were removed."
+    echo "    User data in ~/.k2 was left in place. Delete it yourself for a full wipe."
+}
+'''
+
+HOOK_TEMPLATE = '''# @PKG@: no @K2PRODUCT@ package goes in over @PRODUCT@ (packaging/linux-brand.py).
+# Once @PRODUCT@ has moved the home, a @K2PRODUCT@ daemon older than the bridge
+# (@FLOOR@) can't read the move marker; every @K2PRODUCT@ package is at or below it.
+[Trigger]
+Operation = Install
+Operation = Upgrade
+Type = Package
+Target = @K2PKG@
+Target = @K2PKG@-bin
+
+[Action]
+Description = @PRODUCT@ is installed: refusing a @K2PRODUCT@ package over it...
+When = PreTransaction
+Exec = /usr/lib/@PKG@/k2-floor-guard
+AbortOnFail
+NeedsTargets
+'''
+
+GUARD_TEMPLATE = '''#!/bin/sh
+# @PKG@'s K2 floor (packaging/linux-brand.py): pacman runs this before a
+# transaction that installs @K2PKG@ or @K2PKG@-bin while @PKG@ is installed
+# (the hook's targets come on stdin) and stops it.
+names=""
+while read -r t; do
+    names="$names $t"
+done
+[ -n "$names" ] || exit 0
+echo "@PRODUCT@ took @K2PRODUCT@'s place on this computer, and may have moved its home." >&2
+echo "A @K2PRODUCT@ package (${names# }) would put back a daemon at or below @FLOOR@ (the last @K2PRODUCT@)," >&2
+echo "which can't read @PRODUCT@'s move and would run on its data. Refused." >&2
+echo "To go back on purpose, remove @PRODUCT@ first: pacman -R @PKG@" >&2
+exit 1
+'''
+
+
+def fill(template, b, pkg):
+    out = template
+    for k, v in {
+        "@PKG@": pkg,
+        "@PRODUCT@": b.product,
+        "@ID@": b.id,
+        "@CLI@": b.cli,
+        "@GUI@": b.gui_binary,
+        "@K2PKG@": b.k2_cli,
+        "@K2PRODUCT@": b.k2_product,
+        "@FLOOR@": FLOOR,
+    }.items():
+        out = out.replace(k, v)
+    return out
+
+
+def brand_unit(text, b, what):
+    """The units' text a person reads: the product's name and site. Unit
+    names, ExecStart, paths and the runtime dir stay."""
+    text = sub1(text, f"Documentation={b.k2_site}", f"Documentation={b.site}", what)
+    text = text.replace(f"Description={b.k2_product} daemon", f"Description={b.product} daemon")
+    text = text.replace(f"for the {b.k2_product} daemon logs", f"for the {b.product} daemon logs")
+    return text
+
+
+def brand_home_unit(text, b, what):
+    return sub1(text, f"for the {b.k2_product} daemon logs", f"for the {b.product} daemon logs", what)
+
+
+def arch_files(b):
+    """{file name: text} of the Arch package folder for brand b."""
+    names = ["PKGBUILD", "k2-daemon.service", "k2-daemon-home.service", "k2.desktop", "k2.install"]
+    src = {n: (ARCH / n).read_text() for n in names}
+    if b.is_k2:
+        return src
+    pkg = b.cli
+    desktop = f"{b.desktop_id}.desktop"
+    out = {
+        "k2-daemon.service": brand_unit(src["k2-daemon.service"], b, "k2-daemon.service"),
+        "k2-daemon-home.service": brand_home_unit(src["k2-daemon-home.service"], b, "k2-daemon-home.service"),
+    }
+    d = src["k2.desktop"]
+    d = sub1(d, f"Name={b.k2_product}\n", f"Name={b.product}\n", "k2.desktop")
+    d = sub1(d, "Exec=k2-gui\n", f"Exec={b.gui_binary}\n", "k2.desktop")
+    d = sub1(d, "Icon=k2\n", f"Icon={b.desktop_id}\n", "k2.desktop")
+    d = sub1(d, "StartupWMClass=k2-gui\n", f"StartupWMClass={b.gui_binary}\n", "k2.desktop")
+    out[desktop] = d
+
+    p = src["PKGBUILD"]
+    w = "PKGBUILD"
+    p = sub1(p, "# Maintainer: Alakazam Labs <support@k2.dev>\n",
+             f"# Maintainer: Alakazam Labs <{b.support_email}>\n"
+             f"# Made by packaging/linux-brand.py from packaging/arch/PKGBUILD (brand {b.id}).\n", w)
+    p = sub1(p, "\npkgname=k2\n", f"\npkgname={pkg}\n", w)
+    p = sub1(p, '\nurl="https://k2.dev"\n', f'\nurl="{b.site}"\n', w)
+    if b.takes_k2s_place:
+        rel = (f"# {b.product} takes {b.k2_product}'s place: the same files change owner.\n"
+               f"provides=(\"{b.k2_cli}=${{pkgver}}\")\n"
+               f"replaces=('{b.k2_cli}' '{b.k2_cli}-bin')\n"
+               f"conflicts=('{b.k2_cli}' '{b.k2_cli}-bin')\n")
+    else:
+        # Another product with the same file paths: never both.
+        rel = f"conflicts=('{b.k2_cli}' '{b.k2_cli}-bin')\n"
+    p = sub1(p, "\ninstall=k2.install\n", f"\n{rel}install={pkg}.install\n", w)
+    extra_src = f"    '{desktop}'\n    '{pkg}.install'\n"
+    sums = "    'SKIP'\n    'SKIP'\n"
+    if b.takes_k2s_place:
+        extra_src += f"    '{pkg}-k2-floor.hook'\n    'k2-floor-guard'\n"
+        sums += "    'SKIP'\n    'SKIP'\n"
+    p = sub1(p, "    'k2.desktop'\n    'k2.install'\n)", extra_src + ")", w)
+    p = sub1(p, "sha256sums=(\n    'SKIP'\n    'SKIP'\n    'SKIP'\n    'SKIP'\n)",
+             "sha256sums=(\n    'SKIP'\n    'SKIP'\n" + sums + ")", w)
+    p = sub1(p, 'install -Dm644 "${srcdir}/k2.desktop" \\\n        "${pkgdir}/usr/share/applications/k2.desktop"\n',
+             f'install -Dm644 "${{srcdir}}/{desktop}" \\\n        "${{pkgdir}}/usr/share/applications/{desktop}"\n', w)
+    for size in ("32x32", "128x128", "256x256", "512x512"):
+        p = sub1(p, f'"${{pkgdir}}/usr/share/icons/hicolor/{size}/apps/k2.png"',
+                 f'"${{pkgdir}}/usr/share/icons/hicolor/{size}/apps/{b.desktop_id}.png"', w)
+    # The brand's command beside K2's (the same script).
+    tail = f'    ln -s k2 "${{pkgdir}}/usr/bin/{pkg}"\n'
+    if b.takes_k2s_place:
+        tail += (f'    install -Dm644 "${{srcdir}}/{pkg}-k2-floor.hook" \\\n'
+                 f'        "${{pkgdir}}/usr/share/libalpm/hooks/{pkg}-k2-floor.hook"\n'
+                 f'    install -Dm755 "${{srcdir}}/k2-floor-guard" \\\n'
+                 f'        "${{pkgdir}}/usr/lib/{pkg}/k2-floor-guard"\n')
+    p = sub1(p, '\n    install -Dm644 "${tree}/LICENSE.md" \\\n',
+             "\n" + tail + '\n    install -Dm644 "${tree}/LICENSE.md" \\\n', w)
+    out["PKGBUILD"] = p
+    out[f"{pkg}.install"] = fill(INSTALL_TEMPLATE, b, pkg)
+    if b.takes_k2s_place:
+        out[f"{pkg}-k2-floor.hook"] = fill(HOOK_TEMPLATE, b, pkg)
+        out["k2-floor-guard"] = fill(GUARD_TEMPLATE, b, pkg)
+    return out
+
+
+def write_arch(b, out):
+    if out.resolve().parent.parent != ROOT:
+        fail(f"--out {out} must be two folders below the repo root (the PKGBUILD finds the tree at ../..)")
+    out.mkdir(parents=True, exist_ok=True)
+    for name, text in arch_files(b).items():
+        f = out / name
+        f.write_text(text)
+        f.chmod(0o755 if name == "k2-floor-guard" else 0o644)
+    print(out)
+
+
+# ── Debian (the daemon .deb) ────────────────────────────────────────────
+
+POSTINST = '''#!/bin/sh
+# @PKG@-daemon postinst (packaging/linux-brand.py): the unit swap, as the
+# Arch package's. Respects DPKG_ROOT. Best effort: never fails the install.
+set -e
+if [ "$1" = "configure" ] && command -v systemctl >/dev/null 2>&1; then
+    systemctl --root="${DPKG_ROOT:-/}" --global enable k2-daemon.service >/dev/null 2>&1 \\
+        || echo "@PRODUCT@: could not enable k2-daemon.service for every user; enable it yourself: systemctl --user enable --now k2-daemon"
+    if [ -z "${DPKG_ROOT:-}" ]; then
+        for d in /run/user/[0-9]*; do
+            [ -d "$d/systemd" ] || continue
+            u="$(getent passwd "${d##*/}" 2>/dev/null | cut -d: -f1)"
+            [ -n "$u" ] || continue
+            systemctl --user -M "$u@" daemon-reload >/dev/null 2>&1 || true
+            systemctl --user -M "$u@" try-restart k2-daemon.service >/dev/null 2>&1 \\
+                || echo "@PRODUCT@: could not restart the daemon of $u; they run: systemctl --user restart k2-daemon"
+        done
+    fi
+fi
+exit 0
+'''
+
+POSTRM = '''#!/bin/sh
+# @PKG@-daemon postrm (packaging/linux-brand.py): the global enable goes on
+# remove; ~/.k2 is user data and stays.
+set -e
+case "$1" in
+    remove|purge)
+        if command -v systemctl >/dev/null 2>&1; then
+            systemctl --root="${DPKG_ROOT:-/}" --global disable k2-daemon.service >/dev/null 2>&1 || true
+        fi
+        ;;
+esac
+exit 0
+'''
+
+
+def brand_deb(b, root):
+    if b.is_k2:
+        fail("deb: brand k2's package is scripts/package-daemon-deb.sh's own (nothing to rebrand)")
+    ctl = root / "DEBIAN" / "control"
+    text = ctl.read_text()
+    pkg = f"{b.cli}-daemon"
+    k2pkg = f"{b.k2_cli}-daemon"
+    m = re.search(r"^Version: (\S+)$", text, re.M) or fail(f"{ctl}: no Version")
+    version = m.group(1)
+    rel = f"Conflicts: {k2pkg}\n"
+    if b.takes_k2s_place:
+        rel = f"Provides: {k2pkg} (= {version})\nReplaces: {k2pkg}\nConflicts: {k2pkg}\n"
+    text = sub1(text, f"Package: {k2pkg}\n", f"Package: {pkg}\n" + rel, "control")
+    text = sub1(text, f"Maintainer: Alakazam Labs <support@k2.dev>\n", f"Maintainer: Alakazam Labs <{b.support_email}>\n", "control")
+    text = sub1(text, f"Homepage: {b.k2_site}\n", f"Homepage: {b.site}\n", "control")
+    text = sub1(text, f"Description: {b.k2_product} daemon", f"Description: {b.product} daemon", "control")
+    text = sub1(text, f" Headless backend for {b.k2_product} by Alakazam Labs.", f" Headless backend for {b.product} by Alakazam Labs.", "control")
+    text = sub1(text, f"PTYs, agents, and the local HTTP/WebSocket API that the {b.k2_product} app, CLI,",
+                f"PTYs, agents, and the local HTTP/WebSocket API that the {b.product} app, CLI,", "control")
+    text = sub1(text, " Not started automatically. Enable the bundled systemd user unit:\n   systemctl --user daemon-reload\n   systemctl --user enable --now k2-daemon\n",
+                " The unit k2-daemon.service is enabled for every user on install.\n", "control")
+    ctl.write_text(text)
+    units = root / "usr" / "lib" / "systemd" / "user"
+    u = units / "k2-daemon.service"
+    u.write_text(brand_unit(u.read_text(), b, "k2-daemon.service"))
+    h = units / "k2-daemon-home.service"
+    h.write_text(brand_home_unit(h.read_text(), b, "k2-daemon-home.service"))
+    for name, tpl in (("postinst", POSTINST), ("postrm", POSTRM)):
+        f = root / "DEBIAN" / name
+        f.write_text(fill(tpl, b, b.cli))
+        f.chmod(0o755)
+    print(pkg)
+
+
+# ── Tauri (the app's deb and rpm) ───────────────────────────────────────
+
+def tauri_linux(b):
+    if b.is_k2:
+        return {}
+    rel = [b.k2_cli]
+    if b.takes_k2s_place:
+        return {"bundle": {"linux": {
+            "deb": {"provides": rel, "replaces": rel, "conflicts": rel},
+            "rpm": {"provides": rel, "obsoletes": rel, "conflicts": rel},
+        }}}
+    return {"bundle": {"linux": {"deb": {"conflicts": rel}, "rpm": {"conflicts": rel}}}}
+
+
+def main(argv):
+    if not argv:
+        fail("usage: linux-brand.py id | arch [--out DIR] | deb PKGROOT | tauri-linux")
+    b = Brand(brand_dir())
+    cmd, rest = argv[0], argv[1:]
+    if cmd == "id" and not rest:
+        print(b.id)
+    elif cmd == "arch":
+        out = ROOT / "dist" / f"arch-{b.id}"
+        if rest[:1] == ["--out"] and len(rest) == 2:
+            out = Path(rest[1]).resolve()
+        elif rest:
+            fail("usage: linux-brand.py arch [--out DIR]")
+        write_arch(b, out)
+    elif cmd == "deb" and len(rest) == 1:
+        brand_deb(b, Path(rest[0]))
+    elif cmd == "tauri-linux" and not rest:
+        print(json.dumps(tauri_linux(b), indent=2))
+    else:
+        fail("usage: linux-brand.py id | arch [--out DIR] | deb PKGROOT | tauri-linux")
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

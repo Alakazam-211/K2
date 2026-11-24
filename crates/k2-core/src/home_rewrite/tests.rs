@@ -327,6 +327,16 @@ fn every_main_item_is_a_column_of_the_migrated_schema() {
         assert!(!sqlite::NEVER.contains(&it.table));
     }
     assert_eq!(sqlite::MAIN.len() + sqlite::TOKENS.len() + sqlite::SKIN.len(), 35, "the column list changed: update the survey's count");
+    // A key column changes after the table's other columns (changes find
+    // their row by the key as planned).
+    for list in [sqlite::MAIN, sqlite::TOKENS, sqlite::SKIN] {
+        let keys = [("turns", "turn_key"), ("scanned_files", "path"), ("workspace_resources", "file_path"), ("folder_trust", "scope")];
+        for (i, it) in list.iter().enumerate() {
+            if keys.contains(&(it.table, it.column)) {
+                assert!(list[i + 1..].iter().all(|later| later.table != it.table), "{}.{} is a key: list it last", it.table, it.column);
+            }
+        }
+    }
 }
 
 #[test]

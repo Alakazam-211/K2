@@ -129,12 +129,14 @@ pub(super) const MAIN: &[Item] = &[
     item("sew_server", "ship_path", Form::Abs, None),
 ];
 
-/// `usage/tokens.sqlite`, item 16.
+/// `usage/tokens.sqlite`, item 16. A table's key column comes after its
+/// other columns: every change finds its row by the key as planned, so a
+/// key must change last (and a rollback, newest first, puts it back first).
 pub(super) const TOKENS: &[Item] = &[
     item("turns", "workspace_path", Form::Abs, None),
     item("turns", "turn_key", Form::CodexTurnKey, None),
-    item("scanned_files", "path", Form::Abs, None),
     item("scanned_files", "carry", Form::Json(json_cwd), None),
+    item("scanned_files", "path", Form::Abs, None),
 ];
 
 /// `skin.db`, item 17.

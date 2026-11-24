@@ -19,6 +19,13 @@
 #    the scratch worktree, where the version is bumped;
 #  - the release lock is held during the run and released after, also when
 #    a step fails (the summary then names the step FAIL, DRY_EXIT != 0);
+#  - the names come from the brand (scripts/lib/release-names.sh): under
+#    brand k2 the assets, the signing approval's list, the notarizations,
+#    staples, codesigns and the DMG are exactly the old release.sh's
+#    (fixtures/release-names-k2, taken from it); a K5 brand with its own id
+#    gets K5's (fixtures/release-names-k5) and is refused while it carries
+#    dev.k2.app, for a real run without K2_RELEASE_ALLOW_BRAND, with the
+#    Windows build on, or when the built app has another bundle id;
 #  - the guard catches a publishing git/gh/curl call that has no dry branch;
 #  - outside a dry run the guard functions don't exist; a dry run refuses
 #    to run anywhere but its scratch tree.

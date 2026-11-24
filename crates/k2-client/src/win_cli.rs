@@ -132,7 +132,7 @@ pub fn launcher_names() -> Vec<&'static str> {
     let mut names = vec![crate::brand::CLI_NAME];
     for (name, mode) in crate::brand::CLI_ALIAS_MODES {
         if *mode == crate::brand::AliasMode::Notice && !names.contains(name) {
-            names.push(name);
+            names.push(*name);
         }
     }
     names
@@ -188,9 +188,10 @@ fn side_name(dir: &Path, name: &str, what: &str) -> PathBuf {
 /// running program), it is renamed aside first (a running program can
 /// be), and removed when it can be; [`sweep_aside`] removes it later.
 fn replace(from: &Path, to: &Path) -> std::io::Result<()> {
-    if std::fs::rename(from, to).is_ok() {
-        return Ok(());
-    }
+    let first = match std::fs::rename(from, to) {
+        Ok(()) => return Ok(()),
+        Err(e) => e,
+    };
     if std::fs::symlink_metadata(to).is_ok() {
         let name = to.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let aside = side_name(to.parent().unwrap_or(Path::new(".")), &name, "old");
@@ -207,9 +208,8 @@ fn replace(from: &Path, to: &Path) -> std::io::Result<()> {
         let _ = std::fs::remove_file(&aside);
         return Ok(());
     }
-    let err = std::fs::rename(from, to).unwrap_err();
     let _ = std::fs::remove_file(from);
-    Err(err)
+    Err(first)
 }
 
 /// Removes what [`replace`] left aside in `dir` (`.<name>.old-…`) once

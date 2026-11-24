@@ -19,7 +19,7 @@
 //!   inside; its `RestartPreventExitStatus=77` line does it.
 //! - Windows: the supervisor is ours, and 77 ends its loop (`keep_alive`).
 
-use k2_core::takeover_marker::{self, HomeOwner};
+use k2_core::takeover_marker;
 
 /// The daemon's systemd unit, as every unit file K2 writes names it.
 pub const DAEMON_UNIT: &str = "k2-daemon.service";
@@ -33,11 +33,17 @@ pub fn stop_if_k5_owns_home() -> Option<i32> {
     if !owner.stops() {
         return None;
     }
-    leave_supervisor(&owner);
-    Some(takeover_marker::EXIT_K5_OWNS_HOME)
+    Some(stop_for_good())
 }
 
-fn leave_supervisor(_owner: &HomeOwner) {
+/// Leave the supervisor and answer the exit code for "stopped for good"
+/// (77): also for a database a newer build refused (a floor migration).
+pub fn stop_for_good() -> i32 {
+    leave_supervisor();
+    takeover_marker::EXIT_K5_OWNS_HOME
+}
+
+fn leave_supervisor() {
     #[cfg(target_os = "macos")]
     {
         let label = std::env::var("XPC_SERVICE_NAME").ok();

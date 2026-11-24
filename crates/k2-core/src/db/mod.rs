@@ -486,6 +486,15 @@ fn open_home_database(opts: &home_switch::SwitchOpts) -> Result<(Arc<DbLock>, ho
     // failed". The CASCADE rule on every FK declaration says these
     // rows should already be gone — this just finishes the deletion
     // that didn't happen.
+    // K5 bridge (row I6): a database a newer build migrated. Names this
+    // build does not know are logged once and shown in /boot-status; a
+    // floor migration among them is refused here, before anything writes.
+    let unknown = check_known_migrations(&conn)?;
+    if !unknown.is_empty() {
+        eprintln!("[db] {}", unknown_migrations_line(&unknown));
+    }
+    let _ = UNKNOWN_MIGRATIONS.set(unknown);
+
     purge_orphan_project_children(&conn)?;
 
     run_migrations(&conn)?;
@@ -690,6 +699,65 @@ pub(crate) fn purge_orphan_project_children(conn: &Connection) -> Result<()> {
         );
     }
     Ok(())
+}
+
+/// The migrations in `_migrations` this build does not know, as the main
+/// database was opened (empty until then, and when there are none).
+static UNKNOWN_MIGRATIONS: OnceLock<Vec<String>> = OnceLock::new();
+
+/// [`UNKNOWN_MIGRATIONS`]: a newer build migrated this database (a rollback
+/// to an older release, or a K2 started on a home a newer one used). Shown
+/// in `/boot-status` as `unknownMigrations` when not empty.
+pub fn unknown_migrations() -> &'static [String] {
+    UNKNOWN_MIGRATIONS.get().map(Vec::as_slice).unwrap_or(&[])
+}
+
+/// The words a refused floor migration's error starts with, so the daemon
+/// can tell it from any other open error (and stop for good: exit 77).
+pub const FLOOR_REFUSED: &str = "this database was written by a newer build that every older build must refuse";
+
+/// A floor migration: `<number>_floor_<what>`. A newer build adds one when
+/// its schema change makes the database unsafe for every older build (K5's
+/// home move, for one): a build that does not know that name refuses the
+/// database instead of running on it (row I6, "a migration it refuses").
+/// Any other unknown migration is only logged: rolling back to the previous
+/// release after a bad update is a path people use (K2's ruling).
+pub fn is_floor_migration(name: &str) -> bool {
+    name.split_once('_').is_some_and(|(num, rest)| !num.is_empty() && num.bytes().all(|b| b.is_ascii_digit()) && rest.starts_with("floor_"))
+}
+
+/// The one log line for unknown migrations.
+pub fn unknown_migrations_line(unknown: &[String]) -> String {
+    format!(
+        "this database was migrated by a newer build: {} migration{} this build does not know ({}); running on it",
+        unknown.len(),
+        if unknown.len() == 1 { "" } else { "s" },
+        unknown.join(", ")
+    )
+}
+
+/// The names in `_migrations` this build does not know (none on a fresh
+/// database). `Err` when one of them is a floor migration: the database is
+/// refused, and nothing has been written. Reads only.
+pub(crate) fn check_known_migrations(conn: &Connection) -> Result<Vec<String>> {
+    let has_table: bool = conn.query_row(
+        "SELECT COUNT(*) > 0 FROM sqlite_master WHERE type = 'table' AND name = '_migrations'",
+        [],
+        |r| r.get(0),
+    )?;
+    if !has_table {
+        return Ok(Vec::new());
+    }
+    let known: std::collections::HashSet<&str> = MIGRATIONS_BY_HAND.iter().map(|(n, _)| *n).collect();
+    let mut stmt = conn.prepare("SELECT name FROM _migrations ORDER BY id")?;
+    let names = stmt.query_map([], |r| r.get::<_, String>(0))?.collect::<Result<Vec<String>>>()?;
+    let unknown: Vec<String> = names.into_iter().filter(|n| !known.contains(n.as_str())).collect();
+    if let Some(floor) = unknown.iter().find(|n| is_floor_migration(n)) {
+        return Err(rusqlite::Error::InvalidParameterName(format!(
+            "{FLOOR_REFUSED} (it carries migration {floor}, which this build does not know). Start the newer program, or restore a backup from before it"
+        )));
+    }
+    Ok(unknown)
 }
 
 /// Simple migration runner using a _migrations table to track applied migrations.
@@ -2686,6 +2754,9 @@ pub(crate) fn seed_audit_sentinels(conn: &Connection) -> Result<()> {
 
 #[cfg(test)]
 mod migrations_list_tests;
+
+#[cfg(test)]
+mod migration_floor_tests;
 
 #[cfg(test)]
 mod tests {

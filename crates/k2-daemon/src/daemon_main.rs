@@ -732,6 +732,13 @@ async fn async_main() {
         Ok((_, None)) => {}
         Err(e) => {
             log_debug!("[daemon] FATAL: db::init_database: {e}");
+            // A floor migration this build does not know: a newer build owns
+            // the database. Stop for good, as for a home K5 owns (exit 77,
+            // out of the supervisor), not a restart every two seconds.
+            if e.to_string().contains(k2_core::db::FLOOR_REFUSED) {
+                eprintln!("[daemon/boot] {e}");
+                std::process::exit(crate::k5_home::stop_for_good());
+            }
             std::process::exit(2);
         }
     }

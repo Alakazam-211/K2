@@ -254,6 +254,13 @@ fn full_body(settings: &k2_core::app_settings::AppSettings) -> serde_json::Value
     // so ops can see the fleet before the account database moves. Full
     // view only: an owner's override is not for strangers.
     body["connectDb"] = k2_core::connect_db::status_json();
+    // K5 bridge (row I6): migrations a newer build ran on this database,
+    // which this build does not know. Only when there are some, so the body
+    // is unchanged otherwise.
+    let unknown = k2_core::db::unknown_migrations();
+    if !unknown.is_empty() {
+        body["unknownMigrations"] = serde_json::json!(unknown);
+    }
     // Voice rooms 0.46.8 (S9b): the voice lane and media path, only while
     // the voice tunnel preview is on (the body is unchanged otherwise).
     if k2_core::tunnel::voice_lane::preview_enabled() {
@@ -1874,6 +1881,8 @@ mod tests {
         ] {
             assert!(full.get(k).is_some(), "full keeps {k}");
         }
+        // Row I6: no unknown migrations, no key (the body is as before).
+        assert!(full.get("unknownMigrations").is_none(), "{full}");
         // The names come from the brand module, on the full view only (the
         // public and compat shapes above are exact).
         assert_eq!(full["productName"], k2_core::brand::PRODUCT_NAME);

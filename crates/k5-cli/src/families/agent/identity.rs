@@ -14,7 +14,7 @@ use crate::out::pylib::{json as pyjson, ops};
 use crate::out::{self, py};
 use crate::prelude::Closing;
 use crate::transport::client::Error;
-use crate::transport::encode::quote;
+use crate::transport::encode::quote_bytes;
 use crate::transport::Client;
 
 pub const IDENTITY: &str = "/cli/agent/identity";
@@ -47,7 +47,7 @@ pub type Stop = Vec<String>;
 /// `cmd_agent_identity`'s words and checks, up to the request. `pwd` is
 /// `$PWD`. `None`: a target the binary can't make absolute as the shell
 /// does (hand the line back).
-pub fn parse_identity(rest: &[&str], pwd: &str) -> Option<Result<IdentityArgs, Stop>> {
+pub fn parse_identity(rest: &[&str], pwd: Option<&str>) -> Option<Result<IdentityArgs, Stop>> {
     let usage = identity_usage();
     let mut a = IdentityArgs {
         target: String::new(),
@@ -90,7 +90,7 @@ pub fn parse_identity(rest: &[&str], pwd: &str) -> Option<Result<IdentityArgs, S
         return Some(Err(vec![format!("Error: no such file: {}", a.image)]));
     }
     if a.target.contains('/') {
-        a.target = crate::families::workspace::register::abs_path(&a.target, pwd)?;
+        a.target = crate::families::workspace::register::abs_path_in(&a.target, pwd)?;
     }
     Some(Ok(a))
 }
@@ -190,21 +190,22 @@ pub fn identity(
     client: &mut Client,
     closing: &mut Closing,
     a: &IdentityArgs,
-    project: &str,
+    project: &[u8],
     agent_passport: bool,
 ) -> Exit {
-    let mut target = a.target.clone();
+    // `PROJECT` as the shell holds it: its bytes, which need not be UTF-8.
+    let mut target = a.target.as_bytes();
     if target.is_empty() && !agent_passport {
-        target = project.to_string();
+        target = project;
     }
     let post = a.name.is_some() || !a.color.is_empty() || !a.image.is_empty() || a.clear_image;
     let payload = if post {
-        match identity_body(&target, a) {
+        match identity_body(target, a) {
             Ok(p) => p,
             Err(shown) => return shown.print(),
         }
     } else if !target.is_empty() {
-        format!("workspace={}", quote(&target))
+        format!("workspace={}", quote_bytes(target))
     } else {
         String::new()
     };
@@ -226,10 +227,10 @@ pub fn identity(
 }
 
 /// The POST's JSON body, or the block's own stop (exit 2, or a traceback).
-fn identity_body(target: &str, a: &IdentityArgs) -> Result<String, Shown> {
+fn identity_body(target: &[u8], a: &IdentityArgs) -> Result<String, Shown> {
     let mut body = Vec::new();
     if !target.is_empty() {
-        body.push(("workspace", s(target)));
+        body.push(("workspace", Value::Str(crate::bytes::py_str(target))));
     }
     if let Some(name) = &a.name {
         body.push(("displayName", s(name)));

@@ -1159,3 +1159,43 @@ fn msg_text_above_128_kib() {
     let post = String::from_utf8_lossy(&sent[1].bytes);
     assert!(post.contains(text), "the message went out whole");
 }
+
+/// A `HOME` that is not UTF-8: `list` never reads it, and `show` shows no
+/// member's path with `~` (Python's `HOME` holds lone surrogates, which
+/// no path in the daemon's UTF-8 JSON starts with).
+#[test]
+fn project_with_a_home_not_utf8() {
+    use common::odd_folders::{check_bytes, home_not_utf8};
+    let rig = Rig::new(VERB, "oddhome");
+    let home = rig.home.display().to_string();
+    let lossy = format!("{}/home\u{fffd}", rig.dir.display());
+    let members = format!(
+        "{},{}",
+        member("ws_1", "qa", &format!("{home}/agents/qa")),
+        member("ws_2", "odd", &format!("{lossy}/agents/odd")),
+    );
+    let acme = show("pg_1", "Acme", "ws_1", &members);
+    let msgs = ok(r#"{"ok":true,"messages":[]}"#);
+    for c in [
+        case(
+            "list",
+            &["list"],
+            &[],
+            vec![ok(r#"{"ok":true,"groups":[]}"#)],
+            owner_and_port,
+            0,
+            1,
+        ),
+        case(
+            "show",
+            &["show", "Acme"],
+            &[],
+            vec![acme, msgs],
+            owner_and_port,
+            0,
+            2,
+        ),
+    ] {
+        check_bytes(&rig, &home_not_utf8(&rig, c));
+    }
+}

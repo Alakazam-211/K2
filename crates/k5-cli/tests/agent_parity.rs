@@ -3294,3 +3294,84 @@ fn set() {
     }
     check(&rig, v);
 }
+
+/// `identity` in a working folder whose name is not UTF-8 (the project:
+/// its bytes in the query, `\udcXX` in the JSON body) and in one that is
+/// gone (the binary's own refusal, K2's ruling); `list` with a `HOME`
+/// that is not UTF-8 (no path is shown with `~`).
+#[test]
+fn agent_in_odd_folders() {
+    use common::odd_folders::{check_bytes, check_cwd_gone, home_not_utf8, in_caf};
+    let rig = Rig::new(VERB, "odd");
+    for c in [
+        case(
+            "identity: read this workspace, a folder not UTF-8",
+            &["identity"],
+            &[],
+            vec![ok(
+                r#"{"handle":"me","displayName":"","canEditIdentity":true}"#,
+            )],
+            owner_and_port,
+            0,
+            1,
+        ),
+        case(
+            "identity: change the name, a folder not UTF-8",
+            &["identity", "--name", "QA Bot"],
+            &[],
+            vec![ok(
+                r#"{"ok":true,"handle":"me","changed":["name"],"displayName":"QA Bot"}"#,
+            )],
+            owner_and_port,
+            0,
+            1,
+        ),
+    ] {
+        let c = in_caf(&rig, c);
+        check_bytes(&rig, &c);
+    }
+    check_cwd_gone(
+        &rig,
+        &case(
+            "identity, the folder gone",
+            &["identity"],
+            &[],
+            vec![],
+            owner_and_port,
+            1,
+            0,
+        ),
+    );
+    let home = rig.home.display().to_string();
+    let lossy = format!("{}/home\u{fffd}", rig.dir.display());
+    let rows = [
+        agent_row("qa", "agent", true, true, &format!("{home}/qa")),
+        agent_row("odd", "agent", true, false, &format!("{lossy}/odd")),
+        agent_row("root", "manager", false, false, "/srv/root"),
+    ]
+    .join(",");
+    let answer: &'static str = leak(&[&format!(r#"{{"ok":true,"agents":[{rows}]}}"#)])[0];
+    for c in [
+        case(
+            "list: HOME not UTF-8",
+            &["list"],
+            &[],
+            vec![ok(answer)],
+            owner_and_port,
+            0,
+            1,
+        ),
+        case(
+            "list --json: HOME not UTF-8",
+            &["list", "--json"],
+            &[],
+            vec![ok(answer)],
+            owner_and_port,
+            0,
+            1,
+        ),
+    ] {
+        let c = home_not_utf8(&rig, c);
+        check_bytes(&rig, &c);
+    }
+}

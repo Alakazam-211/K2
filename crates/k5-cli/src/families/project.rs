@@ -641,12 +641,17 @@ pub fn run(args: &[OsString]) -> Option<Exit> {
     // `_thread_attachments_json` reads `$PWD` (project-chat-thread-v1).
     let cwd = match &form {
         Form::Verb(Ok((Verb::Msg { files, .. }, _))) if !files.is_empty() => {
+            // A `~` spec reads `HOME` as text here.
+            if std::env::var_os("HOME").is_some_and(|h| h.to_str().is_none()) {
+                return None;
+            }
             let pwd = daemon::logical_cwd(std::env::var_os("PWD")).ok()?;
             pwd.to_str()?.to_string()
         }
         _ => String::new(),
     };
-    for name in k2_client::env_names::AGENT_NAME.iter().chain(&["HOME"]) {
+    // `HOME` is read as bytes ([`Py::home_path`]).
+    for name in k2_client::env_names::AGENT_NAME {
         if let Some(v) = std::env::var_os(name) {
             v.to_str()?;
         }
@@ -731,7 +736,7 @@ fn run_form(form: Form, mut settings: Settings, would_refuse: bool, cwd: String)
         opener,
         ws_path: settings.project.clone(),
         agent,
-        home: std::env::var("HOME").ok(),
+        home: std::env::var_os("HOME").map(|h| h.into_string().ok()),
         cwd,
         json,
         permission: None,
@@ -957,7 +962,10 @@ struct Py {
     opener: Opener,
     ws_path: String,
     agent: String,
-    home: Option<String>,
+    /// `HOME`: `None` unset, `Some(None)` not UTF-8 (a `str` with lone
+    /// surrogates in Python, which no path in the daemon's UTF-8 JSON
+    /// starts with).
+    home: Option<Option<String>>,
     /// The shell's `$PWD`, for `--file` specs (empty without files).
     cwd: String,
     json: bool,
@@ -1277,9 +1285,12 @@ impl Py {
             let Value::Str(_) = p else {
                 return Err(Raise::no_attribute(line, p, "startswith").into());
             };
-            let home = self
-                .home
-                .as_deref()
+            let home = match &self.home {
+                Some(None) => return Ok(p.clone()),
+                Some(Some(h)) => Some(h.as_str()),
+                None => None,
+            };
+            let home = home
                 .map(|h| {
                     let t = h.trim_end_matches('/');
                     if t.is_empty() {
@@ -1729,7 +1740,11 @@ impl Py {
         if !files.is_empty() {
             body.push((
                 "attachments",
-                super::feedback::write::attachments(files, &self.cwd, self.home.as_deref()),
+                super::feedback::write::attachments(
+                    files,
+                    &self.cwd,
+                    self.home.as_ref().and_then(|h| h.as_deref()),
+                ),
             ));
         }
         let d = self.post("/cli/project-group/msg", obj(body))?;

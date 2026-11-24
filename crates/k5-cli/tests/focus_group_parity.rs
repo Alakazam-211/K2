@@ -1522,3 +1522,32 @@ fn focus_group_lines_say_the_brand_s_name() {
 fn leak(args: &[&'static str]) -> &'static [&'static str] {
     Box::leak(args.to_vec().into_boxed_slice())
 }
+
+/// A `HOME` that is not UTF-8: `list` never reads it.
+#[test]
+fn focus_group_list_with_a_home_not_utf8() {
+    use common::odd_folders::{check_bytes, home_not_utf8};
+    let rig = Rig::new(VERB, "oddhome");
+    for c in [
+        case(
+            "list",
+            &["list"],
+            &[],
+            vec![ok(GROUPS)],
+            owner_and_port,
+            0,
+            1,
+        ),
+        case(
+            "the bare noun",
+            &[],
+            &[],
+            vec![ok(GROUPS)],
+            owner_and_port,
+            0,
+            1,
+        ),
+    ] {
+        check_bytes(&rig, &home_not_utf8(&rig, c));
+    }
+}

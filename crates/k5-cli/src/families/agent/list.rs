@@ -49,12 +49,15 @@ pub fn list(client: &mut Client, closing: &mut Closing, as_json: bool) -> Exit {
         }
         return Exit::Error;
     }
-    let home = std::env::var("HOME").unwrap_or_default();
-    reader(&String::from_utf8_lossy(&held.raw), as_json, &home).print()
+    // A `HOME` that is not UTF-8 is a `str` with lone surrogates in
+    // Python, which no path in the daemon's UTF-8 JSON starts with.
+    let home = std::env::var_os("HOME").unwrap_or_default();
+    reader(&String::from_utf8_lossy(&held.raw), as_json, home.to_str()).print()
 }
 
-/// The block on the answer `raw`; `home` is `HOME`.
-pub fn reader(raw: &str, as_json: bool, home: &str) -> Shown {
+/// The block on the answer `raw`; `home` is `HOME`, `None` when it is not
+/// UTF-8 (no path is shown with `~`).
+pub fn reader(raw: &str, as_json: bool, home: Option<&str>) -> Shown {
     let Ok(d) = pyjson::loads(raw) else {
         return Shown::err(
             err_json(
@@ -119,12 +122,12 @@ fn tilde(p: &str, home: &str) -> String {
 }
 
 /// The table, or `None` for no agents.
-fn rows(d: &Value, home: &str) -> Result<Option<String>, Raise> {
+fn rows(d: &Value, home: Option<&str>) -> Result<Option<String>, Raise> {
     let agents = match at(d, "agents") {
         Some(a) if py::truthy(a) => a.clone(),
         _ => return Ok(None),
     };
-    let home = user_home(home);
+    let home = home.map(user_home);
     let mut rows: Vec<[String; 5]> =
         vec![["NAME", "MODE", "ENABLED", "LIVE", "PATH"].map(String::from)];
     for a in py_iter(&agents, line::ROWS)? {
@@ -139,7 +142,11 @@ fn rows(d: &Value, home: &str) -> Result<Option<String>, Raise> {
         };
         let enabled = yes(py_get(&a, "enabled", line::ROWS)?).to_string();
         let live = yes(py_get(&a, "live", line::ROWS)?).to_string();
-        let path = tilde(&str_or(py_get(&a, "path", line::ROWS)?, "?"), &home);
+        let path = str_or(py_get(&a, "path", line::ROWS)?, "?");
+        let path = match &home {
+            Some(h) => tilde(&path, h),
+            None => path,
+        };
         rows.push([name, mode, enabled, live, path]);
     }
     let width = |i: usize| rows.iter().map(|r| r[i].chars().count()).max().unwrap_or(0);
@@ -166,19 +173,19 @@ mod tests {
     fn the_table() {
         let raw = r#"{"ok":true,"agents":[{"name":"qa","mode":"agent","enabled":true,"live":false,"path":"/home/u/qa"},{"name":"ops-long","path":"/srv/ops"}]}"#;
         assert_eq!(
-            reader(raw, false, "/home/u/").stdout,
+            reader(raw, false, Some("/home/u/")).stdout,
             "NAME      MODE   ENABLED  LIVE  PATH\nqa        agent  yes      no    ~/qa\nops-long  ?      no       no    /srv/ops\n"
         );
     }
 
     #[test]
     fn errors_and_none() {
-        let r = reader(r#"{"ok":false}"#, false, "/h");
+        let r = reader(r#"{"ok":false}"#, false, Some("/h"));
         assert_eq!(
             r.stderr,
             "{\"error\": {\"code\": \"error\", \"hint\": \"{\\\"ok\\\":false}\"}}\n"
         );
-        let r = reader(r#"{"ok":true,"agents":[]}"#, false, "/h");
+        let r = reader(r#"{"ok":true,"agents":[]}"#, false, Some("/h"));
         assert!(r.stdout.starts_with("No agents registered"));
     }
 }

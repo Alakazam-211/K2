@@ -229,8 +229,11 @@ fn run_words(args: &[OsString], words: &[&str], note: Option<&str>) -> Option<Ex
             Err(lines) => Ok(Form::Halt(lines, Exit::Usage)),
         },
         "identity" => {
-            let pwd = daemon::logical_cwd(std::env::var_os("PWD")).ok()?;
-            match identity::parse_identity(rest, pwd.to_str()?)? {
+            let pwd = match crate::bytes::here() {
+                Ok(p) => p,
+                Err(stop) => return stop,
+            };
+            match identity::parse_identity(rest, pwd.to_str())? {
                 Ok(a) => Ok(Form::Identity(a)),
                 Err(lines) => Ok(Form::Lines(lines)),
             }
@@ -267,7 +270,11 @@ fn run_words(args: &[OsString], words: &[&str], note: Option<&str>) -> Option<Ex
     if !python::family_native(python::here()) {
         return None;
     }
-    std::env::var_os("HOME")?.to_str()?;
+    // `HOME` must be text for every verb but `list`, which reads it as
+    // bytes ([`list::list`]).
+    if std::env::var_os("HOME")?.to_str().is_none() && !matches!(form, Ok(Form::List { .. })) {
+        return None;
+    }
     for name in k2_client::env_names::PROJECT_PATH {
         if let Some(v) = std::env::var_os(name) {
             v.to_str()?;
@@ -350,6 +357,7 @@ fn run_form(args: &[OsString], form: Result<Form, String>, mut settings: Setting
         other => other,
     };
     let project = settings.project.clone();
+    let project_bytes = settings.project_bytes.clone();
     // `_cli_caller_is_agent_passport`: a cell socket set and a passport.
     let scoped = matches!(settings.auth, crate::transport::Auth::Passport { .. });
     let agent_passport = settings.session && scoped;
@@ -400,7 +408,8 @@ fn run_form(args: &[OsString], form: Result<Form, String>, mut settings: Setting
             Exit::Usage
         }
         Form::Identity(a) => {
-            identity::identity(&mut client, &mut closing, &a, &project, agent_passport)
+            let project = project_bytes.as_deref().unwrap_or(project.as_bytes());
+            identity::identity(&mut client, &mut closing, &a, project, agent_passport)
         }
         Form::Access(identity::Access::Page) => {
             Shown::out(identity::access_page()).print();

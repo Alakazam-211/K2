@@ -253,8 +253,109 @@ DISK_OWNER_TOKEN=""
 # Daemon home: ~/.k2 post-0.40 (the migration leaves ~/.k2so as a compat
 # symlink, so either resolves to the same files — prefer the new name,
 # fall back for a not-yet-migrated machine).
+# A home K5 moved (~/.k5) is read when ~/.k2 has no entry at all, as the
+# daemon's k2_home() does; nothing here makes either folder.
 K2_HOME="${HOME}/.k2"
-[ -d "$K2_HOME" ] || K2_HOME="${HOME}/.k2so"
+if [ ! -e "$K2_HOME" ] && [ ! -L "$K2_HOME" ] && [ -d "${HOME}/.k5" ]; then
+    K2_HOME="${HOME}/.k5"
+elif [ ! -d "$K2_HOME" ]; then
+    K2_HOME="${HOME}/.k2so"
+fi
+
+# "This computer runs K5 now": the shell twin of the bridge's marker reader
+# (k2_client::takeover_marker; K5 plan Amendment 3 M6/M8, marker in the
+# home's real folder, a home moved by a newer version refused). Prints one
+# word, then a reason for "stop":
+#   start            no marker that counts: start as always
+#   stop another     K5's takeover.json names another daemon program
+#   stop newer       it names this one, written by a newer version
+# _k5_home_owner <user home> <daemon program> <version>
+# Reads only: <home>/.k2 (a link: the folder it resolves to; a real
+# folder: itself), else <home>/.k5's real folder, and takeover.json there
+# (at most 4096 bytes, one JSON object: marker "k5-home-takeover", v an
+# integer of 1 or more, owner.binary a non-empty string; byVersion for the
+# version guard). Anything else, and no python3, is "start". Never writes.
+# tests/cli/k5_home_marker.sh runs it over the same table as the Rust reader.
+_k5_home_owner() {
+    local home="$1" self="$2" ver="$3" k2="$1/.k2" dir=""
+    if [ -L "$k2" ]; then
+        dir="$(cd "$k2" 2>/dev/null && pwd -P)" || dir=""
+    elif [ -d "$k2" ]; then
+        dir="$k2"
+    elif [ ! -e "$k2" ] && [ -d "$home/.k5" ]; then
+        dir="$(cd "$home/.k5" 2>/dev/null && pwd -P)" || dir=""
+    fi
+    if [ -z "$dir" ] || [ ! -f "$dir/takeover.json" ] || ! command -v python3 >/dev/null 2>&1; then
+        echo start
+        return 0
+    fi
+    python3 -I -c '
+import json, os, re, sys
+path, me, mine = sys.argv[1], sys.argv[2], sys.argv[3]
+def out(w):
+    print(w)
+    sys.exit(0)
+try:
+    if os.path.getsize(path) > 4096:
+        out("start")
+    raw = open(path, "rb").read()
+except OSError:
+    out("start")
+if len(raw) > 4096 or raw.startswith(b"\xef\xbb\xbf"):
+    out("start")
+try:
+    obj = json.loads(raw.decode("utf-8"))
+except Exception:
+    out("start")
+if not isinstance(obj, dict) or obj.get("marker") != "k5-home-takeover":
+    out("start")
+v = obj.get("v")
+if isinstance(v, bool) or not isinstance(v, int) or v < 1 or v >= 2 ** 64:
+    out("start")
+owner = obj.get("owner")
+binary = owner.get("binary") if isinstance(owner, dict) else None
+if not isinstance(binary, str) or binary == "":
+    out("start")
+real = lambda p: os.path.realpath(p) if p and os.path.exists(p) else p
+if not me or real(me) != real(binary):
+    out("stop another")
+def parse(s):
+    core = re.split(r"[-+]", s.strip().lstrip("v"))[0]
+    parts = core.split(".")
+    if len(parts) > 3 or not all(re.fullmatch(r"[0-9]+", p) for p in parts):
+        return None
+    return [int(p) for p in parts] + [0] * (3 - len(parts))
+by = obj.get("byVersion")
+a, b = (parse(by), parse(mine)) if isinstance(by, str) else (None, None)
+out("stop newer" if a is not None and b is not None and a > b else "start")
+' "$dir/takeover.json" "$self" "$ver" 2>/dev/null || echo start
+}
+
+# The daemon program `k2 daemon start` would start: the launch agent's
+# program on macOS, the k2-daemon on PATH (or /usr/bin's) on Linux.
+_k5_daemon_program() {
+    local plist="$HOME/Library/LaunchAgents/dev.k2.daemon.plist"
+    if [ "$(uname -s)" = Darwin ]; then
+        [ -f "$plist" ] && /usr/libexec/PlistBuddy -c 'Print :ProgramArguments:0' "$plist" 2>/dev/null && return 0
+        echo ""
+        return 0
+    fi
+    command -v k2-daemon 2>/dev/null || echo /usr/bin/k2-daemon
+}
+
+# Before `k2 daemon start|restart|install` on this computer: when K5 owns
+# this home, start nothing (exit 77, the daemon's own code for it).
+_k5_home_guard() {
+    local verdict
+    verdict="$(_k5_home_owner "$HOME" "$(_k5_daemon_program)" "$K2_CLI_VERSION")"
+    case "$verdict" in
+        stop*)
+            echo "This computer runs K5 now: its home is K5's, so K2 starts no server here. Use k5 instead." >&2
+            exit 77
+            ;;
+    esac
+    return 0
+}
 
 # Air-gap: same polarity as k2_core::airgap (env wins; garbage → on;
 # unset → persisted `airgap` in ~/.k2/settings.json; default off).
@@ -8702,6 +8803,9 @@ Type=simple
 ExecStart=$bin_path
 Restart=always
 RestartSec=2
+# 77: this computer runs K5 now (k2_client::takeover_marker): stopped for
+# good, never restarted. A clean exit (0) still restarts: updates use it.
+RestartPreventExitStatus=77
 # Agents run in this unit's cgroup. The default OOMPolicy=stop turns one
 # OOM-killed agent into a stop + restart of the whole daemon; continue lets
 # only that process die. (The stage H drop-in carries the same line.)
@@ -125158,12 +125262,12 @@ case "${1:-help}" in
         # bare `k2 daemon survive` is its status. It has one word to shift.
         case "${2:-status}" in
             status)    shift; [ $# -eq 0 ] || shift; cmd_daemon_status "$@" ;;
-            start)     shift 2; cmd_daemon_start "$@" ;;
+            start)     shift 2; _k5_home_guard; cmd_daemon_start "$@" ;;
             stop)      shift 2; cmd_daemon_stop "$@" ;;
-            restart)   shift 2; cmd_daemon_restart "$@" ;;
+            restart)   shift 2; case " $* " in *" --host "*) ;; *) _k5_home_guard ;; esac; cmd_daemon_restart "$@" ;;
             survive)   shift 2; cmd_daemon_survive "$@" ;;
             log|logs)  shift 2; cmd_daemon_log "$@" ;;
-            install)   shift 2; cmd_daemon_install "$@" ;;
+            install)   shift 2; _wants_help "$@" || _k5_home_guard; cmd_daemon_install "$@" ;;
             uninstall) shift 2; cmd_daemon_uninstall "$@" ;;
             *)
                 _daemon_usage >&2

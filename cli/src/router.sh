@@ -528,12 +528,12 @@ case "${1:-help}" in
         # bare `k2 daemon survive` is its status. It has one word to shift.
         case "${2:-status}" in
             status)    shift; [ $# -eq 0 ] || shift; cmd_daemon_status "$@" ;;
-            start)     shift 2; cmd_daemon_start "$@" ;;
+            start)     shift 2; _k5_home_guard; cmd_daemon_start "$@" ;;
             stop)      shift 2; cmd_daemon_stop "$@" ;;
-            restart)   shift 2; cmd_daemon_restart "$@" ;;
+            restart)   shift 2; case " $* " in *" --host "*) ;; *) _k5_home_guard ;; esac; cmd_daemon_restart "$@" ;;
             survive)   shift 2; cmd_daemon_survive "$@" ;;
             log|logs)  shift 2; cmd_daemon_log "$@" ;;
-            install)   shift 2; cmd_daemon_install "$@" ;;
+            install)   shift 2; _wants_help "$@" || _k5_home_guard; cmd_daemon_install "$@" ;;
             uninstall) shift 2; cmd_daemon_uninstall "$@" ;;
             *)
                 _daemon_usage >&2

@@ -540,6 +540,138 @@ async fn real_pg_storage_door() {
     drop(srv);
 }
 
+// ── image transforms (`/render/image`) ───────────────────────────────
+
+/// A busy JPEG of `w` x `h` (every block has detail).
+fn test_jpeg(w: u32, h: u32) -> Vec<u8> {
+    let img = image::RgbImage::from_fn(w, h, |x, y| image::Rgb([(x % 256) as u8, (y % 256) as u8, ((x * y) % 256) as u8]));
+    let mut out = Vec::new();
+    image::DynamicImage::ImageRgb8(img).write_with_encoder(image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 90)).expect("encode");
+    out
+}
+
+fn image_dims(b: &[u8]) -> (u32, u32) {
+    let img = image::load_from_memory(b).unwrap_or_else(|e| panic!("the answer is an image ({e}): {:?}", String::from_utf8_lossy(&b[..b.len().min(200)])));
+    (img.width(), img.height())
+}
+
+fn render_files(app: &str, id: &str, version: &str) -> usize {
+    let d = super::storage_bytes::ByteStore::for_app(app).render_dir(id, version).expect("render dir");
+    std::fs::read_dir(d).map(|d| d.flatten().count()).unwrap_or(0)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "runs only with REALPG_STORAGE=1 and Postgres binaries (a Linux compute job)"]
+async fn real_pg_storage_render() {
+    let _home = crate::test_support::TempHome::new();
+    let srv = Server::start();
+    let app = "renders";
+    storage_app(&srv, app, "st_render", true).await;
+    storage_door::set_test_callers(callers());
+    let key = format!("{ORG1}/sub1/photo.jpg");
+    let src = test_jpeg(800, 600);
+    let (st, _, body) = call(app, req("POST", &format!("/object/photos/{key}"), Some("test-a"), &[("Content-Type", "image/jpeg")], &src)).await;
+    assert_eq!(st, 200, "upload: {}", String::from_utf8_lossy(&body));
+    let id = j(&body)["Id"].as_str().expect("Id").to_string();
+    let info = |who: &'static str| {
+        let key = key.clone();
+        async move {
+            let (_, _, body) = call(app, req("GET", &format!("/object/info/photos/{key}"), Some(who), &[], b"")).await;
+            j(&body)["version"].as_str().expect("version").to_string()
+        }
+    };
+    let v1 = info("test-a").await;
+
+    // ── authenticated: the object's own policy, the caller's identity ──
+    let thumb = format!("/render/image/authenticated/photos/{key}?width=200&height=200&resize=cover&quality=70");
+    let (st, h, body) = call(app, req("GET", &thumb, Some("test-a"), &[], b"")).await;
+    assert_eq!(st, 200, "A renders its org's photo: {}", String::from_utf8_lossy(&body));
+    assert_eq!(h.get("content-type").map(String::as_str), Some("image/jpeg"));
+    assert_eq!(image_dims(&body), (200, 200), "covered and cropped");
+    assert!(body.len() < src.len(), "a thumbnail, not the full image ({} vs {})", body.len(), src.len());
+    assert_eq!(h.get("x-transformations").map(String::as_str), Some("height:200,width:200,resizing_type:fill,quality:70"));
+    assert_eq!(h.get("x-robots-tag").map(String::as_str), Some("none"));
+    assert_eq!(h.get("vary").map(String::as_str).map(|v| v.contains("Accept")), Some(true));
+    assert_eq!(render_files(app, &id, &v1), 1, "the rendering is kept beside its version");
+    let (st, _, again) = call(app, req("GET", &thumb, Some("test-a"), &[], b"")).await;
+    assert_eq!((st, again == body), (200, true), "the second answer is the kept file, byte for byte");
+    assert_eq!(render_files(app, &id, &v1), 1, "no second copy");
+    let (st, _, body) = call(app, req("GET", &thumb, Some("test-b"), &[], b"")).await;
+    assert_eq!((st, j(&body)["statusCode"].clone()), (400, json!("404")), "B (another org) can't render it: the select policy holds");
+    let (st, _, body) = call(app, req("GET", &thumb, None, &[], b"")).await;
+    assert_eq!((st, j(&body)["statusCode"].clone()), (400, json!("404")), "anon can't either");
+    let (st, _, body) = call(app, req("GET", &thumb, Some("test-svc"), &[], b"")).await;
+    assert_eq!((st, image_dims(&body)), (200, (200, 200)), "service_role can");
+    let (st, _, body) = call(app, req("GET", &format!("/render/image/authenticated/photos/{key}?quality=5"), Some("test-a"), &[], b"")).await;
+    assert_eq!((st, j(&body)["message"].clone()), (400, json!("querystring/quality must be >= 20")));
+
+    // ── public: only a public bucket ──
+    let (st, _, body) = call(app, req("GET", &format!("/render/image/public/photos/{key}?width=10"), None, &[], b"")).await;
+    assert_eq!((st, j(&body)["message"].clone()), (400, json!("Bucket not found")), "a private bucket has no public renderings");
+    let png = {
+        let mut out = Vec::new();
+        image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(64, 32, image::Rgb([9, 99, 199]))).write_to(std::io::Cursor::new(&mut out), image::ImageFormat::Png).expect("png");
+        out
+    };
+    let (st, _, body) = call(app, req("POST", "/object/avatars/u/a.png", Some("test-a"), &[("Content-Type", "image/png")], &png)).await;
+    assert_eq!(st, 200, "avatar upload: {}", String::from_utf8_lossy(&body));
+    let (st, h, body) = call(app, req("GET", "/render/image/public/avatars/u/a.png?width=32", None, &[], b"")).await;
+    assert_eq!((st, h.get("content-type").map(String::as_str)), (200, Some("image/png")), "{}", String::from_utf8_lossy(&body));
+    assert_eq!(image_dims(&body), (32, 16));
+    assert_eq!(h.get("access-control-allow-origin").map(String::as_str), Some("*"), "a public rendering needs no credential");
+
+    // ── signed: the token's transform, never the query's ──
+    let (st, _, body) = call(
+        app,
+        req("POST", &format!("/object/sign/photos/{key}"), Some("test-a"), &[], json!({"expiresIn": 60, "transform": {"width": 100, "height": 50, "resize": "contain"}}).to_string().as_bytes()),
+    )
+    .await;
+    assert_eq!(st, 200, "sign with transform: {}", String::from_utf8_lossy(&body));
+    let url = j(&body)["signedURL"].as_str().expect("signedURL").to_string();
+    assert!(url.starts_with(&format!("/render/image/sign/photos/{key}?token=")), "a render link, as storage-api answers: {url}");
+    let (st, h, body) = call(app, req("GET", &format!("{url}&width=800&height=600"), None, &[], b"")).await;
+    assert_eq!(st, 200, "the signed rendering, no credential: {}", String::from_utf8_lossy(&body));
+    assert_eq!(image_dims(&body), (67, 50), "contain in 100x50, whatever the query asks");
+    assert!(h.contains_key("expires"), "a signed rendering carries the link's Expires");
+    assert!(!h.contains_key("cache-control"), "and not the object's Cache-Control (storage-api's rule)");
+    let plain_tok = url.split("token=").nth(1).expect("token").to_string();
+    let (st, _, body) = call(app, req("GET", &format!("/object/sign/photos/{key}?token={plain_tok}"), None, &[], b"")).await;
+    assert_eq!((st, body == src), (200, true), "the same token on /object/sign is the original (storage-api's behaviour)");
+    let (st, _, body) = call(app, req("GET", &format!("/render/image/sign/photos/{ORG1}/sub1/other.jpg?token={plain_tok}"), None, &[], b"")).await;
+    assert_eq!((st, j(&body)["code"].clone()), (400, json!("InvalidSignature")), "a token opens its one path only");
+    let (st, _, body) = call(app, req("POST", &format!("/object/sign/photos/{key}"), Some("test-a"), &[], br#"{"expiresIn": 60}"#)).await;
+    assert_eq!(st, 200);
+    assert!(j(&body)["signedURL"].as_str().expect("signedURL").starts_with("/object/sign/"), "no transform: a plain link");
+    let (st, _, body) = call(app, req("POST", &format!("/object/sign/photos/{key}"), Some("test-b"), &[], json!({"expiresIn": 60, "transform": {"width": 10}}).to_string().as_bytes())).await;
+    assert_eq!((st, j(&body)["statusCode"].clone()), (400, json!("404")), "B can't sign a rendering of what it can't read");
+
+    // ── what isn't an image, and what isn't rendered ──
+    let (st, _, _) = call(app, req("POST", &format!("/object/photos/{ORG1}/sub1/notes.jpg"), Some("test-a"), &[("Content-Type", "image/jpeg")], b"not really a jpeg")).await;
+    assert_eq!(st, 200);
+    let (st, _, body) = call(app, req("GET", &format!("/render/image/authenticated/photos/{ORG1}/sub1/notes.jpg?width=10"), Some("test-a"), &[], b"")).await;
+    assert_eq!(
+        (st, j(&body)),
+        (400, json!({"statusCode": "400", "code": "InvalidRequest", "error": "InvalidRequest", "message": super::storage_render::MSG_INVALID_SOURCE})),
+        "never the bytes as if rendered"
+    );
+    let (st, _, body) = call(app, req("GET", &format!("/render/image/authenticated/photos/{key}?format=avif"), Some("test-a"), &[], b"")).await;
+    assert_eq!((st, j(&body)["code"].clone()), (400, json!("NotSupported")));
+
+    // ── a new version gets new renderings; the old go with the old bytes ──
+    let (st, _, _) = call(app, req("POST", &format!("/object/photos/{key}"), Some("test-a"), &[("Content-Type", "image/jpeg"), ("x-upsert", "true")], &test_jpeg(400, 400))).await;
+    assert_eq!(st, 200);
+    let v2 = info("test-a").await;
+    assert_ne!(v1, v2);
+    let (st, _, body) = call(app, req("GET", &thumb, Some("test-a"), &[], b"")).await;
+    assert_eq!((st, image_dims(&body)), (200, (200, 200)), "the new version renders");
+    assert_eq!(render_files(app, &id, &v2), 1, "kept under the new version");
+    let store = super::storage_bytes::ByteStore::for_app(app);
+    store.sweep(k2_core::deploy::now() + super::storage_bytes::RETIRE_GRACE_SECS, super::storage_bytes::RETIRE_GRACE_SECS);
+    assert!(!store.render_dir(&id, &v1).expect("dir").exists(), "the old version's renderings are swept with its bytes");
+    assert_eq!(render_files(app, &id, &v2), 1, "the live version's stay");
+    drop(srv);
+}
+
 // ── the import, against a stand-in Supabase project ──────────────────
 
 /// One object at the stand-in source.

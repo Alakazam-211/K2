@@ -33,15 +33,35 @@ fn routes_match_supabase_js_calls() {
 
 #[test]
 fn what_v1_doesnt_carry_is_named_never_guessed() {
-    assert_eq!(r("GET", "/render/image/authenticated/photos/a.png"), Route::Unsupported("image transformation"));
     assert_eq!(r("POST", "/upload/resumable"), Route::Unsupported("resumable (TUS) upload"));
     assert_eq!(r("GET", "/s3/photos"), Route::Unsupported("the S3 protocol"));
-    let e = StorageError::unsupported("image transformation");
+    let e = StorageError::unsupported("the S3 protocol");
     assert_eq!(e.http_status(), 400);
     assert_eq!(e.error, "k2_unsupported");
     assert!(route("GET", "/nope").is_err());
     assert!(route("GET", "/object/photos").is_err(), "a bucket with no path is a remove (DELETE) only");
     assert!(route("GET", "/object/photos/%zz").is_err(), "bad escape");
+}
+
+#[test]
+fn render_routes_are_supabase_js_transform_calls() {
+    // download(path, {transform}), getPublicUrl(path, {transform}), and a
+    // createSignedUrl(path, n, {transform}) link.
+    assert_eq!(r("GET", "/render/image/authenticated/photos/org1/a.jpg"), Route::RenderAuth("photos".into(), "org1/a.jpg".into()));
+    assert_eq!(r("HEAD", "/render/image/authenticated/photos/a.jpg"), Route::RenderAuth("photos".into(), "a.jpg".into()));
+    assert_eq!(r("GET", "/render/image/public/avatars/u/1.png"), Route::RenderPublic("avatars".into(), "u/1.png".into()));
+    assert_eq!(r("GET", "/render/image/sign/photos/a%20b.jpg"), Route::RenderSigned("photos".into(), "a b.jpg".into()));
+    for bad in [("POST", "/render/image/authenticated/photos/a.jpg"), ("GET", "/render/image/other/photos/a.jpg"), ("GET", "/render/image/public/photos"), ("GET", "/render/video/public/v/a.mp4")] {
+        let e = route(bad.0, bad.1).expect_err("not a render route");
+        assert_eq!(e.body()["statusCode"], "404", "{bad:?}: storage-api's route-not-found, never the full image");
+    }
+}
+
+#[test]
+fn render_downloads_name_the_file_as_storage_api_does() {
+    assert_eq!(render_disposition(""), "attachment;");
+    assert_eq!(render_disposition("thumb.jpg"), "attachment; filename=thumb.jpg; filename*=UTF-8''thumb.jpg");
+    assert_eq!(render_disposition("é \"x\".jpg"), "attachment; filename=_ _x_.jpg; filename*=UTF-8''%C3%A9%20%22x%22.jpg");
 }
 
 #[test]

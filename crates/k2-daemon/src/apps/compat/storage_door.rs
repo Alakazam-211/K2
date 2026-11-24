@@ -12,18 +12,18 @@
 //! DELETE   /storage/v1/object/<bucket>                    remove {prefixes}
 //! POST     /storage/v1/object/list/<bucket>               list {prefix, limit, offset, sortBy, search}
 //! POST     /storage/v1/object/move | copy                 {bucketId, sourceKey, destinationKey, destinationBucket?}
-//! POST     /storage/v1/object/sign/<bucket>/<path>        {expiresIn} → {signedURL}
+//! POST     /storage/v1/object/sign/<bucket>/<path>        {expiresIn, transform?} → {signedURL}
 //! POST     /storage/v1/object/sign/<bucket>               {expiresIn, paths} → [{error, path, signedURL}]
 //! GET      /storage/v1/object/sign/<bucket>/<path>?token= the signed download
 //! POST     /storage/v1/object/upload/sign/<bucket>/<path> → {url, token}
 //! PUT      /storage/v1/object/upload/sign/<bucket>/<path>?token=  the signed upload
 //! GET|HEAD /storage/v1/object/public/<bucket>/<path>      a public bucket's object, no credential
+//! GET|HEAD /storage/v1/render/image/public|authenticated|sign/<bucket>/<path>  a resized image (`storage_render`)
 //! GET|POST /storage/v1/bucket, GET|PUT|DELETE /storage/v1/bucket/<id>, POST …/<id>/empty
 //! ```
 //!
 //! Not in v1 (PRD §17), each a 400 naming the part, never a wrong answer:
-//! image transforms (`/render/image`), resumable TUS uploads
-//! (`/upload/resumable`), the S3 protocol (`/s3`).
+//! resumable TUS uploads (`/upload/resumable`), the S3 protocol (`/s3`).
 //!
 //! **Where it answers.** On an App's addresses while compat is on for the
 //! App (`storage_bind::watching`): `apps::voice_door` reads each request
@@ -54,6 +54,7 @@ use super::storage_bytes::ByteStore;
 use super::storage_err::{SResult, StorageError};
 use super::storage_ops::{self as ops, Ctx, UploadMeta};
 use super::storage_pg::Caller;
+use super::storage_render::{self as render, Transform};
 use super::storage_sign;
 
 /// The door's namespace on an App's hosts.
@@ -174,6 +175,12 @@ pub enum Route {
     Object(String, String),
     /// DELETE with `{prefixes}`.
     Remove(String),
+    /// `/render/image/public/…`: a public bucket's image, resized.
+    RenderPublic(String, String),
+    /// `/render/image/authenticated/…`: as the caller (the object's RLS).
+    RenderAuth(String, String),
+    /// `/render/image/sign/…?token=`: the token's own transform.
+    RenderSigned(String, String),
     Unsupported(&'static str),
 }
 
@@ -187,8 +194,25 @@ pub fn route(method: &str, raw_path: &str) -> SResult<Route> {
     let path = decode(raw_path).ok_or_else(|| StorageError::invalid_request("the path is not valid percent-encoded UTF-8"))?;
     let p = path.trim_start_matches('/');
     let bad = || StorageError::new(404, "NotFound", "not_found", format!("Route {method}:/storage/v1/{p} not found"));
+    if let Some(r) = p.strip_prefix("render/image/") {
+        // storage-api's render routes are GET (fastify answers HEAD too).
+        if !matches!(method, "GET" | "HEAD") {
+            return Err(bad());
+        }
+        let pick = |pre: &str| r.strip_prefix(pre).and_then(split_bucket);
+        if let Some((b, n)) = pick("public/") {
+            return Ok(Route::RenderPublic(b, n));
+        }
+        if let Some((b, n)) = pick("authenticated/") {
+            return Ok(Route::RenderAuth(b, n));
+        }
+        if let Some((b, n)) = pick("sign/") {
+            return Ok(Route::RenderSigned(b, n));
+        }
+        return Err(bad());
+    }
     if p.starts_with("render/") {
-        return Ok(Route::Unsupported("image transformation"));
+        return Err(bad());
     }
     if p.starts_with("upload/resumable") {
         return Ok(Route::Unsupported("resumable (TUS) upload"));
@@ -736,7 +760,7 @@ pub async fn serve_app<S: AsyncRead + AsyncWrite + Unpin>(client: &mut S, head: 
     let mut buffered = BufReader::new(&mut *client);
     let result = dispatch(&mut buffered, &req, app, via).await;
     drop(buffered);
-    let open = matches!(route(&req.method, &req.path), Ok(Route::Public(..) | Route::SignedGet(..)));
+    let open = matches!(route(&req.method, &req.path), Ok(Route::Public(..) | Route::SignedGet(..) | Route::RenderPublic(..) | Route::RenderSigned(..)));
     match result {
         Ok(Out::Answer(mut a)) => {
             a.headers.extend(cors(&req, &app.cfg, open));
@@ -844,6 +868,28 @@ async fn dispatch<R: AsyncRead + Unpin>(body: &mut BufReader<R>, req: &Req, app:
             let found = ops::find(ctx, &Caller::service("k2:signed"), &bucket, &name).await?;
             file_answer(ctx, req, &name, &found).await
         }
+        Route::RenderPublic(bucket, name) => {
+            let t = Transform::from_query(&req.query)?;
+            let b = ops::bucket_info(ctx, &bucket).await?;
+            if !b.public {
+                return Err(StorageError::no_bucket());
+            }
+            let found = ops::find(ctx, &Caller::service("k2:public"), &bucket, &name).await?;
+            render_answer(ctx, req, &found, &t, None).await
+        }
+        Route::RenderSigned(bucket, name) => {
+            let token = req.query.get("token").cloned().ok_or_else(|| StorageError::invalid_request("querystring must have required property 'token'"))?;
+            let url = format!("{bucket}/{name}");
+            let app_id = app.facts.app_id.clone();
+            let claims = tokio::task::spawn_blocking(move || storage_sign::verify(&app_id, &token, &url, storage_sign::SCOPE_DOWNLOAD, now()))
+                .await
+                .map_err(|e| StorageError::internal(format!("worker: {e}")))??;
+            // The token's transform, never the query's (storage-api's rule:
+            // a link made for a thumbnail opens only the thumbnail).
+            let t = Transform::from_token(claims.transformations.as_deref().unwrap_or(""), claims.format.as_deref());
+            let found = ops::find(ctx, &Caller::service("k2:signed"), &bucket, &name).await?;
+            render_answer(ctx, req, &found, &t, Some(claims.exp)).await
+        }
         Route::UploadSigned(bucket, name) => {
             let token = req.query.get("token").cloned().ok_or_else(|| StorageError::invalid_signature("Missing token"))?;
             let url = format!("{bucket}/{name}");
@@ -901,13 +947,21 @@ async fn as_caller<R: AsyncRead + Unpin>(body: &mut BufReader<R>, req: &Req, app
         ("POST", Route::SignOne(bucket, name)) => {
             let v = Body::new(body, req).read_json().await?;
             let exp = expires_in(&v)?;
+            // `transform`: the link renders (storage-api's getSignedURL).
+            let tr = match v.get("transform") {
+                None | Some(Value::Null) => None,
+                Some(Value::Object(m)) => Some(Transform::from_body(m)?),
+                Some(_) => return Err(StorageError::invalid_request("body/transform must be object")),
+            };
             ops::find(ctx, caller, &bucket, &name).await?;
             let url = format!("{bucket}/{name}");
+            let (transformations, format) = tr.as_ref().map(Transform::token_claims).unwrap_or((None, None));
+            let kind = if transformations.is_some() { "render/image" } else { "object" };
             let (app_id, u) = (app.facts.app_id.clone(), url.clone());
-            let token = tokio::task::spawn_blocking(move || storage_sign::sign_download(&app_id, &u, exp, now()))
+            let token = tokio::task::spawn_blocking(move || storage_sign::sign_render(&app_id, &u, transformations, format, exp, now()))
                 .await
                 .map_err(|e| StorageError::internal(format!("worker: {e}")))??;
-            ok(json!({ "signedURL": format!("/object/sign/{url}?token={token}") }))
+            ok(json!({ "signedURL": format!("/{kind}/sign/{url}?token={token}") }))
         }
         ("POST", Route::SignMany(bucket)) => {
             let v = Body::new(body, req).read_json().await?;
@@ -952,6 +1006,11 @@ async fn as_caller<R: AsyncRead + Unpin>(body: &mut BufReader<R>, req: &Req, app
             ok(json!({ "url": format!("/object/upload/sign/{url}?token={token}"), "token": token }))
         }
         ("GET" | "HEAD", Route::Info(bucket, name)) => ok(ops::info(ctx, caller, &bucket, &name).await?),
+        ("GET" | "HEAD", Route::RenderAuth(bucket, name)) => {
+            let t = Transform::from_query(&req.query)?;
+            let found = ops::find(ctx, caller, &bucket, &name).await?;
+            render_answer(ctx, req, &found, &t, None).await
+        }
         ("GET" | "HEAD", Route::Object(bucket, name)) => {
             let found = ops::find(ctx, caller, &bucket, &name).await?;
             file_answer(ctx, req, &name, &found).await
@@ -1085,6 +1144,89 @@ pub fn parse_range(h: &str, size: u64) -> RangeAsk {
 fn http_date(iso: &str) -> Option<String> {
     let t = chrono::DateTime::parse_from_rfc3339(iso).ok()?;
     Some(t.with_timezone(&chrono::Utc).format("%a, %d %b %Y %H:%M:%S GMT").to_string())
+}
+
+/// A found object's image, rendered with `t` (`storage_render`): from the
+/// cache when this version was rendered so before, else made in a render
+/// slot and kept. storage-api's headers: the object's ETag, `X-Robots-Tag:
+/// none`, `X-Transformations`, `Vary: Accept` unless the format is pinned;
+/// a signed link's `Expires` instead of the object's `Cache-Control`.
+async fn render_answer(ctx: &Ctx, req: &Req, f: &ops::Found, t: &Transform, expires: Option<i64>) -> SResult<Out> {
+    t.check_supported()?;
+    let version = f.version.clone().ok_or_else(StorageError::not_found)?;
+    let path = ctx.bytes.object_path(&f.id, &version).ok_or_else(StorageError::not_found)?;
+    if f.metadata.get("contentEncoding").and_then(Value::as_str).is_some_and(|e| !e.trim().is_empty() && !e.eq_ignore_ascii_case("identity")) {
+        return Err(render::processing(400, render::MSG_CONTENT_ENCODED));
+    }
+    let mut h: Vec<(String, String)> = vec![("Accept-Ranges".into(), "bytes".into()), ("X-Robots-Tag".into(), "none".into())];
+    if let Some(e) = f.etag() {
+        h.push(("ETag".into(), e));
+    }
+    match expires {
+        Some(exp) => {
+            let at = chrono::DateTime::<chrono::Utc>::from_timestamp(exp, 0).map(|d| d.format("%a, %d %b %Y %H:%M:%S GMT").to_string());
+            if let Some(at) = at {
+                h.push(("Expires".into(), at));
+            }
+            if f.cache_control().split(',').any(|d| d.trim().eq_ignore_ascii_case("no-transform")) {
+                h.push(("Cache-Control".into(), "no-transform".into()));
+            }
+        }
+        None => h.push(("Cache-Control".into(), f.cache_control())),
+    }
+    if t.follows_accept() {
+        h.push(("Vary".into(), "Accept".into()));
+    }
+    let segs = t.segments(false);
+    if !segs.is_empty() {
+        h.push(("X-Transformations".into(), segs.join(",")));
+    }
+    if let Some(dl) = req.query.get("download") {
+        h.push(("Content-Disposition".into(), render_disposition(dl)));
+    }
+    let key = render::cache_key(t);
+    let (store, id, ver, k) = (ctx.bytes.clone(), f.id.clone(), version.clone(), key.clone());
+    let hit = tokio::task::spawn_blocking(move || {
+        let (p, fmt) = render::cached(&store, &id, &ver, &k)?;
+        let len = std::fs::metadata(&p).ok()?.len();
+        Some((p, fmt, len))
+    })
+    .await
+    .map_err(|e| StorageError::internal(format!("worker: {e}")))?;
+    if let Some((p, fmt, len)) = hit {
+        h.push(("Content-Type".into(), fmt.to_mime_type().into()));
+        return Ok(Out::File(FileOut { status: 200, headers: h, path: p, first: 0, len }));
+    }
+    let _slot = render::permit().await?;
+    let (store, id, ver, t2) = (ctx.bytes.clone(), f.id.clone(), version.clone(), t.clone());
+    let rendered = tokio::task::spawn_blocking(move || -> SResult<render::Rendered> {
+        let size = std::fs::metadata(&path).map_err(|_| StorageError::not_found())?.len();
+        if size > render::MAX_SRC_BYTES {
+            return Err(render::processing(400, render::MSG_TOO_BIG_FILE));
+        }
+        let src = std::fs::read(&path).map_err(|_| StorageError::not_found())?;
+        let r = render::render(&src, &t2)?;
+        render::keep(&store, &id, &ver, &key, &r);
+        Ok(r)
+    })
+    .await
+    .map_err(|e| StorageError::internal(format!("worker: {e}")))??;
+    h.push(("Content-Type".into(), rendered.mime().into()));
+    Ok(Out::Answer(Answer { status: 200, headers: h, body: rendered.bytes }))
+}
+
+/// storage-api's renderer `Content-Disposition`: `attachment;` for an
+/// empty `download`, else the name plain (ASCII) and as `filename*`.
+fn render_disposition(dl: &str) -> String {
+    if dl.is_empty() {
+        return "attachment;".into();
+    }
+    let plain: String = dl.chars().map(|c| if (c.is_ascii_graphic() && !matches!(c, '"' | '\\' | ';' | ',')) || c == ' ' { c } else { '_' }).collect();
+    let ext: String = dl
+        .bytes()
+        .map(|b| if b.is_ascii_alphanumeric() || b"!#$&+-.^_`|~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") })
+        .collect();
+    format!("attachment; filename={plain}; filename*=UTF-8''{ext}")
 }
 
 /// Serve a found object's bytes (Range, ETag, `?download`).

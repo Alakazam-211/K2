@@ -197,6 +197,14 @@ pub enum Compare {
     /// stderr, which must be the binary's plus that one line (none on a
     /// bash before 4.4).
     NulInAnswer,
+    /// `LC_ALL` names a locale this machine doesn't have: bash (from 4 on)
+    /// says so on stderr when it starts, "bash: warning: setlocale:
+    /// LC_ALL: cannot change locale (<name>)", and the binary says nothing
+    /// (`scripts/cli-parity.sh`'s named difference
+    /// `bash-setlocale-warning`). Everything as [`Compare::Exact`] but
+    /// bash's stderr, which must be the binary's after those lines, as
+    /// many as this machine's bash prints ([`setlocale_warnings`]).
+    SetlocaleWarning,
     /// The shell's Python raises: everything as [`Compare::Exact`] but
     /// the traceback on stderr, where only what comes before it and its
     /// last line's exception name must match (its frames and wording
@@ -979,6 +987,22 @@ impl Rig {
                 format!("{}\n", k5_cli::offline::HOME_UNSET_LINE),
                 "{name}: the binary's refusal"
             );
+        } else if c.compare == Compare::SetlocaleWarning {
+            let locale = c
+                .env
+                .iter()
+                .find(|(k, _)| *k == "LC_ALL")
+                .map(|(_, v)| v.as_str())
+                .unwrap_or_else(|| panic!("{name}: a setlocale row sets LC_ALL"));
+            let line = format!("bash: warning: setlocale: LC_ALL: cannot change locale ({locale})\n");
+            let n = setlocale_warnings(locale);
+            assert!(
+                b.stderr.starts_with(&line.repeat(n)),
+                "{name}: bash's {n} setlocale line(s): {:?}",
+                b.stderr
+            );
+            assert_eq!(r.stderr, b.stderr[n * line.len()..], "{name}: stderr but bash's setlocale lines");
+            assert!(!r.stderr.contains("setlocale"), "{name}: the binary wrote about the locale");
         } else if let Compare::MktempTried { stem } = c.compare {
             let rust = (r.code, r.stderr.as_str());
             assert!(
@@ -1225,6 +1249,185 @@ pub fn bash_version() -> (u32, u32) {
 
 /// Whether the `bash` the rig runs warns when `$(…)` drops a NUL byte:
 /// from 4.4 on.
+/// How many setlocale lines this machine's bash prints on stderr when it
+/// starts with `LC_ALL=<locale>` (one from bash 4 on where the machine
+/// lacks the locale, none on macOS's bash 3.2), read from that bash.
+pub fn setlocale_warnings(locale: &str) -> usize {
+    let o = Command::new("bash")
+        .args(["-c", "true"])
+        .env_clear()
+        .env("PATH", std::env::var_os("PATH").expect("PATH"))
+        .env("LC_ALL", locale)
+        .output()
+        .expect("run bash");
+    assert!(o.status.success(), "bash -c true: {o:?}");
+    let err = String::from_utf8(o.stderr).expect("bash's warning is UTF-8");
+    let line = format!("bash: warning: setlocale: LC_ALL: cannot change locale ({locale})\n");
+    assert_eq!(err, line.repeat(err.matches(&line).count()), "bash's stderr: {err:?}");
+    err.matches(&line).count()
+}
+
+/// The environment of a Latin-1 locale this machine has, for both sides:
+/// macOS's own `en_US.ISO8859-1`; elsewhere `en_US.ISO-8859-1` made with
+/// `localedef` into a folder of this test process's (`LOCPATH`, which
+/// glibc's `setlocale` and `newlocale` read).
+pub fn latin1_locale() -> Vec<(&'static str, String)> {
+    if cfg!(target_os = "macos") {
+        return vec![("LC_ALL", "en_US.ISO8859-1".to_string())];
+    }
+    static DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    let dir = DIR.get_or_init(|| {
+        let dir = std::env::temp_dir().join(format!("k5-locales-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let o = Command::new("localedef")
+            .args(["-i", "en_US", "-f", "ISO-8859-1"])
+            .arg(dir.join("en_US.ISO-8859-1"))
+            .output()
+            .expect("run localedef (libc-bin) to make a Latin-1 locale");
+        assert!(o.status.success(), "localedef: {o:?}");
+        dir
+    });
+    vec![
+        ("LOCPATH", dir.display().to_string()),
+        ("LC_ALL", "en_US.ISO-8859-1".to_string()),
+    ]
+}
+
+/// `c` with `env` added to its own.
+pub fn under(env: &[(&'static str, String)], mut c: Case) -> Case {
+    c.env.extend(env.iter().cloned());
+    c
+}
+
+/// The two Latin-1 settings a partner box can have, the same on every
+/// machine: `PYTHONIOENCODING=latin-1`, and a Latin-1 locale the machine
+/// has ([`latin1_locale`]).
+pub fn latin1_settings() -> Vec<(&'static str, Vec<(&'static str, String)>)> {
+    vec![
+        (
+            "PYTHONIOENCODING=latin-1",
+            vec![("PYTHONIOENCODING", "latin-1".to_string())],
+        ),
+        ("a Latin-1 locale", latin1_locale()),
+    ]
+}
+
+/// The settings that read as the plain run does: a Latin-1 locale this
+/// machine lacks (C), `PYTHONUTF8=0` and `PYTHONCOERCECLOCALE=0` in C
+/// (coerced, or the UTF-8 mode), and two `PYTHON*` settings that can't
+/// change a run's bytes. Each with how it compares.
+pub fn plain_settings() -> Vec<(Vec<(&'static str, String)>, Compare)> {
+    let one = |k: &'static str, v: &str| vec![(k, v.to_string())];
+    vec![
+        (one("LC_ALL", "xx_XX.ISO-8859-1"), Compare::SetlocaleWarning),
+        (one("LC_CTYPE", "xx_XX.ISO-8859-1"), Compare::Exact),
+        (one("LANG", "xx_XX.ISO-8859-1"), Compare::Exact),
+        (one("PYTHONUTF8", "0"), Compare::Exact),
+        (one("PYTHONCOERCECLOCALE", "0"), Compare::Exact),
+        (
+            vec![
+                ("PYTHONHASHSEED", "0".to_string()),
+                ("PYTHONDONTWRITEBYTECODE", "1".to_string()),
+            ],
+            Compare::Exact,
+        ),
+    ]
+}
+
+/// [`Rig::check`], then each side's bytes against the shell's (Out reads
+/// them as UTF-8, so a Latin-1 byte is U+FFFD on both sides alike); with
+/// `want`, the shell's bytes are those too.
+pub fn check_bytes(rig: &Rig, c: &Case, want: Option<(&[u8], &[u8])>) {
+    rig.check(c);
+    let bash = rig.raw(Side::Bash);
+    if let Some((out, err)) = want {
+        assert_eq!(
+            (bash.0.as_slice(), bash.1.as_slice()),
+            (out, err),
+            "{}: the shell's bytes:\n{}\n{}",
+            c.name,
+            String::from_utf8_lossy(&bash.0),
+            String::from_utf8_lossy(&bash.1)
+        );
+    }
+    let sides: &[Side] = if c.no_python3 == NoPython3::AsWith {
+        &[Side::Rust, Side::NoPython3]
+    } else {
+        &[Side::Rust]
+    };
+    for side in sides {
+        assert_eq!(
+            rig.raw(*side),
+            bash,
+            "{}: the binary's bytes ({side:?}) against the shell's",
+            c.name
+        );
+    }
+}
+
+/// K2's ruling for a secret on stdin that is not ASCII under a locale that
+/// is not UTF-8 (`scripts/cli-parity.sh`'s named difference
+/// `secret-non-ascii-locale`): the binary sends nothing and prints its one
+/// line (exit 2), and the secret is nowhere in its output or its
+/// requests, with python3 and without; the shell's Python sends other
+/// characters than the ones typed, never `secret` as typed. `c`'s stdin
+/// holds `secret`; `before` is how many requests the binary sends before
+/// it reads the secret (none of them holds it), `bash_requests` how many
+/// the shell sends.
+pub fn check_secret_refused(
+    rig: &Rig,
+    c: &Case,
+    secret: &str,
+    what: &str,
+    before: usize,
+    bash_requests: usize,
+) {
+    let name = c.name;
+    let typed = k5_cli::out::json::to_string(
+        &k5_cli::out::json::Value::Str(secret.into()),
+        &k5_cli::out::json::Options::default(),
+    )
+    .expect("a JSON string");
+    let inner = typed.trim_matches('"').to_string();
+    let holds = |text: &str| text.contains(secret) || text.contains(&inner);
+    let line = format!(
+        "Error: this {what} has non-ASCII characters and this terminal's locale isn't UTF-8, so {} can't be sure which characters you typed. Use a UTF-8 locale (for example LANG=C.UTF-8) and try again.\n",
+        k2_client::brand::PRODUCT_NAME
+    );
+    for without in [false, true] {
+        let (out, log) = rig.binary(c, without);
+        assert_eq!(
+            (out.code, out.stdout.as_str(), out.stderr.as_str()),
+            (Some(2), "", line.as_str()),
+            "{name}: the binary's refusal (no python3: {without})"
+        );
+        assert_eq!(log.len(), before, "{name}: the binary's requests: {log:?}");
+        assert!(
+            !log.iter().any(|r| holds(r)),
+            "{name}: the binary sent the secret"
+        );
+        let (o, e) = rig.raw(Side::of(false, without.then(|| rig.path_without_python3())));
+        for (what, bytes) in [("stdout", &o), ("stderr", &e)] {
+            assert!(
+                !holds(&String::from_utf8_lossy(bytes)),
+                "{name}: the secret is on the binary's {what}"
+            );
+        }
+    }
+    rig.prepare(Side::Bash, c);
+    let out = rig.run(true, c);
+    let sent = rig.read(Side::Bash, false, name);
+    assert_eq!(sent.len(), bash_requests, "{name}: bash's requests: {out:?}");
+    let bodies: Vec<String> = sent
+        .iter()
+        .map(|r| String::from_utf8_lossy(&r.bytes).into_owned())
+        .collect();
+    assert!(
+        bodies.iter().all(|b| !holds(b)),
+        "{name}: bash sent the secret as typed: the ruling's reason is gone: {bodies:?}"
+    );
+}
+
 fn bash_warns_on_nul() -> bool {
     bash_version() >= (4, 4)
 }

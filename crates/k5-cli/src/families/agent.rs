@@ -275,9 +275,15 @@ fn run_words(args: &[OsString], words: &[&str], note: Option<&str>) -> Option<Ex
     }
     // How `python3` reads the recipe: a `PYTHON*` setting the binary
     // doesn't follow is the shell's; an encoding it doesn't have, refused.
-    if matches!(form, Ok(Form::Teams(teams::Ask::Hire { .. }))) {
+    if let Ok(Form::Teams(teams::Ask::Hire { key, .. })) = &form {
         if let Err(end) = super::doc::py::decide_here() {
             return end;
+        }
+        // Python reads `KEY` from its environment as Latin-1 there: the
+        // shell's, for now.
+        let env = crate::offline::Env::current();
+        if !key.is_ascii() && crate::pylocale::resolve(&env).is_ok_and(|r| r.argv_latin1) {
+            return None;
         }
     }
     let settings = match daemon::current() {

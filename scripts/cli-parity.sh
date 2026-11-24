@@ -245,6 +245,10 @@ EXPECTED_DIFFS=(
     "home-unset-prefix|native lane step 2 (one refusal at the front, never a guessed home)|no HOME in the environment (the check: \`whoami\` and \`help\` with env -i, a port setting given): bash's prelude stops under set -u at K2_HOME=\"\${HOME}/.k2\" with \"<path to cli/k2>: line <n>: HOME: unbound variable\", exit 1; the binary refuses at its front before it reads or sends anything, \"HOME isn't set; set it to your home folder and try again\", exit 1. Neither prints on stdout or sends. A K*_PORT setting that is no port is refused first on both (exit 2), and an empty HOME is a HOME"
     "cd-option-prefix|native lane step 2 (a folder cd reads as an option)|a --workspace folder whose name starts with - and holds a letter cd doesn't take (the check: \`changes list --workspace -ws\` where -ws is a folder): both print cd's two lines on stderr, \"cd: -w: invalid option\" and the usage line /bin/bash's own cd prints (3.2's \"cd: usage: cd [-L|-P] [dir]\", 4.4 to 5.2's \"cd: usage: cd [-L|[-P [-e]] [-@]] [dir]\", 5.3's \"cd: usage: cd [-L|[-P [-e]]] [-@] [dir]\"; the check takes it from that bash, and the binary reads the same form out of the bash program), send nothing and exit as cd does under set -e (1 on 3.2, 2 from 4.4); bash puts \"<path to cli/k2>: line <n>: \" before the first line, the binary doesn't. The bash side is /bin/bash, the one the binary hands lines to and models"
     "sim-install-dash-path|native lane step 2 (a native refusal for input bash only half-handles)|\`sim install <path>\` with a path starting with - (the check: \`sim install -app.apk\` where -app.apk is a file, a port and an owner token on disk but nothing listening): bash's dirname and basename read the path as their options, and the run stops with the system tools' own usage lines (GNU's or BSD's words), exit 1; the binary sends nothing too and prints its usage error, \"Error: <cli> sim install: a path starting with \\\"-\\\" can't be read safely; use ./<path> instead\" and the JSON error line, exit 1 as bash's. Only the words differ. The binary's side is checked in crates/k5-cli/tests/home_pwd_cdpath_parity.rs too, against a stub that must get no request"
+    "bash-setlocale-warning|the native locale step (K2's ruling)|LC_ALL naming a locale this machine doesn't have (the check: \`study errors\` with LC_ALL=xx_XX.ISO-8859-1): bash from 4 on writes \"bash: warning: setlocale: LC_ALL: cannot change locale (<name>)\" on stderr when it starts (macOS's bash 3.2 writes nothing); the binary writes nothing. Both then read the locale as C, and the rest of the output, the exit and the requests are the same (crates/k5-cli/tests/common/parity.rs, Compare::SetlocaleWarning)"
+    "python-utf8-default|the native locale step (K2's ruling)|the binary follows how Python 3.7 to 3.14 read and write by the locale (crates/k5-cli/src/pylocale.rs): in a Latin-1 locale the machine has, the shell's Python reads and writes Latin-1. Python 3.15 and later turn the UTF-8 mode on by default (PEP 686), so there it reads UTF-8 where the binary reads Latin-1 (the check: \`study errors --json\` in a Latin-1 locale, whose dash the binary writes as \\u00e2\\u0080\\u0094 and a 3.15 Python as \\u2014). Proven where the python3 is 3.15 or later; elsewhere the check proves the binary's side and the older Python's"
+    "locale-codec-refused|the native locale step (K2's ruling)|a locale or PYTHONIOENCODING whose encoding is neither UTF-8 nor Latin-1 (the check: \`study errors --json\` with PYTHONIOENCODING=koi8-r, python3 on PATH): bash's Python reads and writes that encoding; the binary sends nothing and prints one line on stderr, exit 2: \"Error: <cli> can't read this locale's encoding (<name>); use a UTF-8 locale\""
+    "secret-non-ascii-locale|the native locale step (K2's ruling)|a password or token read from stdin that is not ASCII under a locale that is not UTF-8 (the check: \`users set-password bo --password-stdin\` with PYTHONIOENCODING=latin-1 and a password with an a-umlaut): bash's Python reads each byte as a Latin-1 character and sends other characters than the ones typed; the binary sends nothing and prints one line on stderr, exit 2, that never shows the secret: \"Error: this password has non-ASCII characters and this terminal's locale isn't UTF-8, so <product> can't be sure which characters you typed. Use a UTF-8 locale (for example LANG=C.UTF-8) and try again.\" (\"token\" for a token). ASCII is the same on both"
 )
 
 # check_version_offline: both CLIs run `--version` with a temp HOME and no
@@ -2121,6 +2125,112 @@ check_connect_account_proxy_other_scheme() {
     [ "$(cat "$d/lrc.binary")" = 1 ] || problems+=("login: the binary exited $(cat "$d/lrc.binary"), want 1")
     ! grep -q 'pr0xy' "$d/err.binary" "$d/lerr.binary" "$d/out.binary" "$d/lout.binary" \
         || problems+=("the binary printed the proxy's password")
+    [ ${#problems[@]} -eq 0 ] && return 0
+    printf '%s\n' "${problems[@]}"
+    return 1
+}
+
+# _locale_home DIR: a home with an owner token and a dead port.
+_locale_home() {
+    mkdir -p "$1/home/.k2" "$1/ws"
+    printf 'owner-tok-parity\n' >"$1/home/.k2/heartbeat.token"
+    printf '1\n' >"$1/home/.k2/heartbeat.port"
+}
+
+# check_bash_setlocale_warning: `study errors` with LC_ALL naming a locale
+# this machine lacks. Bash (from 4 on) writes its setlocale line first;
+# the binary writes nothing; the page is the same.
+check_bash_setlocale_warning() {
+    local d="$WORK/locale-warn" loc=xx_XX.ISO-8859-1 rc problems=() line
+    _locale_home "$d"
+    line="bash: warning: setlocale: LC_ALL: cannot change locale ($loc)"
+    rc=0; (cd "$d/ws" && env -i PATH="$PATH" HOME="$d/home" LC_ALL="$loc" bash "$ROOT/cli/k2" study errors) >"$d/out.bash" 2>"$d/err.bash" </dev/null || rc=$?
+    [ "$rc" = 0 ] || problems+=("bash exited $rc")
+    rc=0; (cd "$d/ws" && env -i PATH="$PATH" HOME="$d/home" LC_ALL="$loc" "$WORK/bin/k5" study errors) >"$d/out.bin" 2>"$d/err.bin" </dev/null || rc=$?
+    [ "$rc" = 0 ] || problems+=("the binary exited $rc")
+    cmp -s "$d/out.bash" "$d/out.bin" || problems+=("the pages differ")
+    [ ! -s "$d/err.bin" ] || problems+=("the binary wrote on stderr: $(head -c 200 "$d/err.bin")")
+    if [ ${#problems[@]} -gt 0 ]; then printf '%s\n' "${problems[@]}"; return 1; fi
+    if [ ! -s "$d/err.bash" ]; then
+        echo "bash $BASH_VERSION here writes no setlocale line (macOS's 3.2); proven where bash is 4 or later"
+        return 3
+    fi
+    [ "$(cat "$d/err.bash")" = "$line" ] || { echo "bash wrote: $(head -c 300 "$d/err.bash")"; return 1; }
+}
+
+# _latin1_env: the env words of a Latin-1 locale this machine has (made
+# with localedef off macOS, as the Rust rig's latin1_locale does).
+_latin1_env() {
+    if [ "$(uname)" = Darwin ]; then echo "LC_ALL=en_US.ISO8859-1"; return; fi
+    local lp="$WORK/locales"
+    [ -d "$lp/en_US.ISO-8859-1" ] || localedef -i en_US -f ISO-8859-1 "$lp/en_US.ISO-8859-1" >/dev/null 2>&1 \
+        || { echo "localedef couldn't make en_US.ISO-8859-1" >&2; return 1; }
+    echo "LOCPATH=$lp LC_ALL=en_US.ISO-8859-1"
+}
+
+# check_python_utf8_default: `study errors --json` in a Latin-1 locale.
+# The binary reads the page byte by byte (its dash â\u0080\u0094);
+# a python3 before 3.15 does too, from 3.15 Python reads UTF-8 (—).
+check_python_utf8_default() {
+    local d="$WORK/locale-pep686" envw ver minor out
+    _locale_home "$d"
+    envw="$(_latin1_env)" || return 1
+    # shellcheck disable=SC2086 # envw is NAME=value words with no blanks
+    out="$(cd "$d/ws" && env -i PATH="$PATH" HOME="$d/home" $envw "$WORK/bin/k5" study errors --json </dev/null)" \
+        || { echo "the binary failed: $out"; return 1; }
+    case "$out" in *'â\u0080\u0094'*) ;; *) echo "the binary's page has no Latin-1 dash: $(printf '%s' "$out" | head -c 200)"; return 1 ;; esac
+    ver="$(python3 -I -c 'import sys; print("%d.%d" % sys.version_info[:2])')" || return 1
+    minor="${ver#*.}"
+    # shellcheck disable=SC2086
+    out="$(cd "$d/ws" && env -i PATH="$PATH" HOME="$d/home" $envw bash "$ROOT/cli/k2" study errors --json </dev/null)" \
+        || { echo "bash failed: $out"; return 1; }
+    if [ "$minor" -ge 15 ]; then
+        case "$out" in *'—'*) return 0 ;; esac
+        echo "python3 $ver read the page as Latin-1: the difference is gone"; return 1
+    fi
+    case "$out" in *'â\u0080\u0094'*) ;; *) echo "python3 $ver read the page otherwise: $(printf '%s' "$out" | head -c 200)"; return 1 ;; esac
+    echo "python3 here is $ver, which reads Latin-1 as the binary does; proven where python3 is 3.15 or later"
+    return 3
+}
+
+# check_locale_codec_refused: `study errors --json` with
+# PYTHONIOENCODING=koi8-r: bash's Python prints the page; the binary
+# refuses, exit 2, one line.
+check_locale_codec_refused() {
+    local d="$WORK/locale-codec" rc problems=() cli_name want
+    _locale_home "$d"
+    cli_name="$(grep -m1 '^name *= *' "$ROOT/brand/k2/brand.toml" | sed 's/^name *= *"\(.*\)"/\1/')"
+    want="Error: ${cli_name:-k2} can't read this locale's encoding (koi8-r); use a UTF-8 locale"
+    rc=0; (cd "$d/ws" && env -i PATH="$PATH" HOME="$d/home" PYTHONIOENCODING=koi8-r bash "$ROOT/cli/k2" study errors --json) >"$d/out.bash" 2>"$d/err.bash" </dev/null || rc=$?
+    if [ "$rc" != 0 ] || ! grep -q '^{"id":"errors"' "$d/out.bash"; then
+        problems+=("bash exited $rc and printed: $(head -c 200 "$d/out.bash")")
+    fi
+    rc=0; (cd "$d/ws" && env -i PATH="$PATH" HOME="$d/home" PYTHONIOENCODING=koi8-r "$WORK/bin/k5" study errors --json) >"$d/out.bin" 2>"$d/err.bin" </dev/null || rc=$?
+    [ "$rc" = 2 ] || problems+=("the binary exited $rc, want 2")
+    [ ! -s "$d/out.bin" ] || problems+=("the binary printed on stdout: $(head -c 200 "$d/out.bin")")
+    [ "$(cat "$d/err.bin")" = "$want" ] || problems+=("the binary wrote: $(head -c 300 "$d/err.bin"), want: $want")
+    [ ${#problems[@]} -eq 0 ] && return 0
+    printf '%s\n' "${problems[@]}"
+    return 1
+}
+
+# check_secret_non_ascii_locale: `users set-password bo --password-stdin`
+# with PYTHONIOENCODING=latin-1, a dead port and a password that is not
+# ASCII: the binary refuses before it connects (exit 2, its line, the
+# password nowhere); bash reads it and goes on to send.
+check_secret_non_ascii_locale() {
+    local d="$WORK/locale-secret" rc problems=() want product
+    _locale_home "$d"
+    product="$(grep -m1 '^product *= *' "$ROOT/brand/k2/brand.toml" | sed 's/^product *= *"\(.*\)"/\1/')"
+    want="Error: this password has non-ASCII characters and this terminal's locale isn't UTF-8, so ${product:-K2} can't be sure which characters you typed. Use a UTF-8 locale (for example LANG=C.UTF-8) and try again."
+    rc=0; printf 'p\303\244ss-SECRET-9\n' | (cd "$d/ws" && env -i PATH="$PATH" HOME="$d/home" PYTHONIOENCODING=latin-1 "$WORK/bin/k5" users set-password bo --password-stdin) >"$d/out.bin" 2>"$d/err.bin" || rc=$?
+    [ "$rc" = 2 ] || problems+=("the binary exited $rc, want 2")
+    [ ! -s "$d/out.bin" ] || problems+=("the binary printed on stdout: $(head -c 200 "$d/out.bin")")
+    [ "$(cat "$d/err.bin")" = "$want" ] || problems+=("the binary wrote: $(head -c 300 "$d/err.bin")")
+    ! grep -q SECRET "$d/out.bin" "$d/err.bin" || problems+=("the binary showed the password")
+    rc=0; printf 'p\303\244ss-SECRET-9\n' | (cd "$d/ws" && env -i PATH="$PATH" HOME="$d/home" PYTHONIOENCODING=latin-1 bash "$ROOT/cli/k2" users set-password bo --password-stdin) >"$d/out.bash" 2>"$d/err.bash" || rc=$?
+    [ "$rc" != 2 ] || problems+=("bash exited 2: $(head -c 300 "$d/err.bash")")
+    ! grep -qF "non-ASCII characters" "$d/err.bash" || problems+=("bash refused it too: the difference is gone")
     [ ${#problems[@]} -eq 0 ] && return 0
     printf '%s\n' "${problems[@]}"
     return 1

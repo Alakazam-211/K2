@@ -996,3 +996,45 @@ fn fed_hands_help_to_the_shell() {
         rig.check(&c);
     }
 }
+
+/// Under a Latin-1 setting: an ASCII pairing token on stdin is read as
+/// with any locale; one that isn't ASCII is refused, never sent, never
+/// shown (K2's ruling, `secret-non-ascii-locale`).
+#[test]
+fn a_token_under_a_latin1_setting() {
+    let rig = Rig::new(VERB, "latin1");
+    for (what, env) in latin1_settings() {
+        println!("== under {what}");
+        rig.check(&under(
+            &env,
+            stdin(
+                b"k2pair3:eyJuIjoxfQ\n",
+                case(
+                    "pair-verify: an ASCII token on stdin",
+                    &["pair-verify", "--token-stdin"],
+                    &[],
+                    vec![reply(r#"{"sas":7,"peer_fingerprint":"f"}"#)],
+                    fed_owner,
+                    0,
+                    1,
+                ),
+            ),
+        ));
+        let c = under(
+            &env,
+            stdin(
+                b"k2pair3:eyJuIjoxfQ\xc3\xa9SECRET\n",
+                case(
+                    "pair-verify: a token on stdin that is not ASCII",
+                    &["pair-verify", "--token-stdin"],
+                    &[],
+                    vec![reply(r#"{"sas":7,"peer_fingerprint":"f"}"#)],
+                    fed_owner,
+                    2,
+                    0,
+                ),
+            ),
+        );
+        check_secret_refused(&rig, &c, "k2pair3:eyJuIjoxfQ\u{e9}SECRET", "token", 0, 0);
+    }
+}

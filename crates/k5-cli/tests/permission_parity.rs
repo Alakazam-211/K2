@@ -1493,3 +1493,36 @@ fn the_assign_line_says_the_brand_s_name() {
     );
     assert_eq!(ran.code, Some(2));
 }
+
+/// The family's probe under a Latin-1 setting where the shell has
+/// python3 (the rig's PATH has it): read as the shell's Python reads it,
+/// the same answer either way.
+#[test]
+fn the_probe_under_a_latin1_setting() {
+    let rig = Rig::new(VERB, "latin1");
+    for (what, env) in latin1_settings() {
+        println!("== under {what}");
+        check(
+            &rig,
+            vec![
+                under(&env, case("on: the usage", &[], &[], vec![on()], owner_and_port, 0, 1)),
+                under(
+                    &env,
+                    case(
+                        "off: an unknown command",
+                        &["request", "x", "--why", "w"],
+                        &[],
+                        vec![ok(OFF)],
+                        owner_and_port,
+                        1,
+                        1,
+                    ),
+                ),
+                under(
+                    &env,
+                    case("not JSON is off", &["status"], &[], vec![ok("enabled")], owner_and_port, 1, 1),
+                ),
+            ],
+        );
+    }
+}

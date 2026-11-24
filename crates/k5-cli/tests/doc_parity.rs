@@ -1511,3 +1511,119 @@ fn a_typed_value_is_plain_text() {
         rig.check(&c);
     }
 }
+
+/// The answers the locale rows read: a path and a hint that are not
+/// ASCII, the reader's own `·`, and `repr` of text with a dash.
+fn locale_rows() -> Vec<Case> {
+    vec![
+        // covers: doc status
+        r(
+            "status: a path that is not ASCII, and the reader's own dots",
+            &["status", "a.md"],
+            vec![ok(r#"{"doc":{"path":"/w/café — x.md"},"version":3,"participants":2,"connections":3,"disk":{"state":"dirty","reason":"saving"}}"#)],
+            0,
+        ),
+        r(
+            "a refusal whose hint is not ASCII: the line and its JSON",
+            &["status", "a.md"],
+            vec![Reply::Answer(500, r#"{"error":{"code":"x","hint":"café — ok"}}"#.into())],
+            1,
+        ),
+        // covers: doc append
+        r(
+            "a conflict: repr of text with a dash",
+            &["append", "--text", "x", "a.md"],
+            vec![Reply::Answer(
+                409,
+                r#"{"error":{"code":"conflict","hint":"h"},"conflicts":[{"lines":[1,2],"ours":"x — é","theirs":"y"}]}"#.into(),
+            )],
+            1,
+        ),
+        // covers: doc who
+        r(
+            "--json: the answer's bytes as they came",
+            &["who", "--json", "a.md"],
+            vec![ok(r#"{"roster":[{"name":"José"}]}"#)],
+            0,
+        ),
+        stop("the help, which no Python prints", &["--help"], 0),
+    ]
+}
+
+/// Under a Latin-1 setting the shell's Python reads each byte of an
+/// answer as a character and writes it back as that byte, so text that
+/// is not ASCII passes as it came, the reader's own `·` is one byte
+/// (0xb7), and `json.dumps` and `repr` escape each byte on its own
+/// (`crate::pylocale`, K2's ruling: doc follows the locale).
+#[test]
+fn a_latin1_setting_reads_and_writes_each_byte() {
+    let rig = Rig::new(VERB, "latin1");
+    for (what, env) in latin1_settings() {
+        for c in locale_rows() {
+            let want: Option<(&[u8], &[u8])> = match c.name {
+                n if n.starts_with("status: a path") => Some((
+                    b"/w/caf\xc3\xa9 \xe2\x80\x94 x.md \xb7 v3 \xb7 2 here (3 connections) \xb7 disk dirty (saving)\n",
+                    b"",
+                )),
+                n if n.starts_with("a refusal") => Some((
+                    b"",
+                    b"Error: caf\xc3\xa9 \xe2\x80\x94 ok\n{\"error\": {\"code\": \"x\", \"hint\": \"caf\\u00c3\\u00a9 \\u00e2\\u0080\\u0094 ok\", \"status\": 500}}\n",
+                )),
+                n if n.starts_with("a conflict") => Some((
+                    b"",
+                    b"Error: h\n{\"error\": {\"code\": \"conflict\", \"hint\": \"h\", \"status\": 409}}\nconflict at lines 1-2:\n  yours:  'x \xe2\\x80\\x94 \xc3\xa9'\n  theirs: 'y'\n",
+                )),
+                _ => None,
+            };
+            println!("== under {what}");
+            check_bytes(&rig, &under(&env, c), want);
+        }
+    }
+}
+
+/// A locale this machine lacks reads as C, and so do `PYTHONUTF8=0` and
+/// `PYTHONCOERCECLOCALE=0` there: the plain run's bytes, but for bash's
+/// own setlocale line (`bash-setlocale-warning`).
+#[test]
+fn settings_that_read_as_the_plain_run() {
+    let rig = Rig::new(VERB, "plainloc");
+    for (env, compare) in plain_settings() {
+        for c in locale_rows() {
+            let c = Case {
+                compare,
+                ..under(&env, c)
+            };
+            check_bytes(&rig, &c, None);
+        }
+    }
+}
+
+/// An encoding the binary doesn't have: refused before anything is sent
+/// (exit 2, one line; `locale-codec-refused`), with python3 and without.
+/// The help, which no Python prints, is printed.
+#[test]
+fn an_encoding_the_binary_lacks_is_refused() {
+    let rig = Rig::new(VERB, "codec");
+    let env = vec![("PYTHONIOENCODING", "koi8-r".to_string())];
+    let line = format!(
+        "Error: {} can't read this locale's encoding (koi8-r); use a UTF-8 locale\n",
+        k2_client::brand::CLI_NAME
+    );
+    for c in locale_rows() {
+        let c = under(&env, c);
+        if c.args == ["--help"] {
+            check_bytes(&rig, &c, None);
+            continue;
+        }
+        for without in [false, true] {
+            let (out, log) = rig.binary(&c, without);
+            assert_eq!(
+                (out.code, out.stdout.as_str(), out.stderr.as_str()),
+                (Some(2), "", line.as_str()),
+                "{}: the refusal (no python3: {without})",
+                c.name
+            );
+            assert!(log.is_empty(), "{}: sent {log:?}", c.name);
+        }
+    }
+}

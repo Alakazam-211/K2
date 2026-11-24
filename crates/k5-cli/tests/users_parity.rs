@@ -1134,3 +1134,100 @@ fn users_help_never_acts() {
         )));
     }
 }
+
+/// Under a Latin-1 setting: an ASCII password is read and sent as with
+/// any locale; one that isn't ASCII is refused, never sent, never shown
+/// (K2's ruling, `secret-non-ascii-locale`).
+#[test]
+fn a_password_under_a_latin1_setting() {
+    let rig = Rig::new(VERB, "latin1");
+    const SECRET: &str = "p\u{e4}ss-SECRET-41";
+    let secret: &'static [u8] = b"p\xc3\xa4ss-SECRET-41\n";
+    for (what, env) in latin1_settings() {
+        println!("== under {what}");
+        for c in [
+            stdin(
+                b"plain pw\n",
+                case(
+                    "set-password, ASCII",
+                    &["set-password", "bo", "--password-stdin"],
+                    &[],
+                    vec![reply(r#"{"success":true}"#)],
+                    owner_and_port,
+                    0,
+                    1,
+                ),
+            ),
+            stdin(
+                b"plain pw\n",
+                case(
+                    "add, ASCII",
+                    &["add", "ann", "--password-stdin"],
+                    &[],
+                    vec![reply(r#"{"success":true}"#)],
+                    owner_and_port,
+                    0,
+                    1,
+                ),
+            ),
+            stdin(
+                b"my pw\n",
+                case(
+                    "pair-phone, the password again, ASCII",
+                    &["pair-phone"],
+                    &[],
+                    vec![reply(AGAIN), reply(PAIR)],
+                    owner_and_port,
+                    0,
+                    2,
+                ),
+            ),
+        ] {
+            rig.check(&under(&env, c));
+        }
+        for (c, before, bash) in [
+            (
+                case(
+                    "set-password, not ASCII",
+                    &["set-password", "bo", "--password-stdin"],
+                    &[],
+                    vec![reply(r#"{"success":true}"#)],
+                    owner_and_port,
+                    2,
+                    1,
+                ),
+                0,
+                1,
+            ),
+            (
+                case(
+                    "add, not ASCII",
+                    &["add", "ann", "--password-stdin"],
+                    &[],
+                    vec![reply(r#"{"success":true}"#)],
+                    owner_and_port,
+                    2,
+                    1,
+                ),
+                0,
+                1,
+            ),
+            (
+                case(
+                    "pair-phone, the password again, not ASCII",
+                    &["pair-phone"],
+                    &[],
+                    vec![reply(AGAIN), reply(PAIR)],
+                    owner_and_port,
+                    2,
+                    2,
+                ),
+                1,
+                2,
+            ),
+        ] {
+            let c = under(&env, stdin(secret, c));
+            check_secret_refused(&rig, &c, SECRET, "password", before, bash);
+        }
+    }
+}

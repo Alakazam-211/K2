@@ -1123,3 +1123,55 @@ fn the_lines_say_the_brand_s_name() {
         assert_eq!(log.len(), sent, "{args:?}");
     }
 }
+
+/// A recipe on stdin under a Latin-1 setting: the shell's Python reads
+/// each byte as a character, so `json.dumps` sends each byte past 0x7f as
+/// its own `\u00XX` (K2's ruling: text follows the locale); the binary
+/// sends the same. A recipe that is not JSON is the same line.
+#[test]
+fn a_recipe_under_a_latin1_setting() {
+    let rig = Rig::new(VERB, "latin1");
+    for (what, env) in latin1_settings() {
+        println!("== under {what}");
+        for c in [
+            Case {
+                stdin: Some("{\"team\": \"Caf\u{e9} \u{2014} crew\", \"x\": [1, 2.50]}\n".as_bytes()),
+                ..case(
+                    "hire from stdin, not ASCII, a dry run",
+                    &["instances", "hire", "-", "--dry-run", "--key", "k1"],
+                    &[],
+                    vec![ok(PLAN)],
+                    owner_and_port,
+                    0,
+                    1,
+                )
+            },
+            Case {
+                stdin: Some(b"{\"team\": \"x\xff\"}"),
+                ..case(
+                    "hire from stdin, a byte that is not UTF-8",
+                    &["instances", "hire", "-"],
+                    &[],
+                    vec![ok(HIRED)],
+                    owner_and_port,
+                    0,
+                    1,
+                )
+            },
+            Case {
+                stdin: Some("caf\u{e9} not json".as_bytes()),
+                ..case(
+                    "hire, a recipe that is not JSON",
+                    &["instances", "hire", "-"],
+                    &[],
+                    vec![],
+                    owner_and_port,
+                    2,
+                    0,
+                )
+            },
+        ] {
+            check_bytes(&rig, &under(&env, c), None);
+        }
+    }
+}

@@ -1083,3 +1083,45 @@ fn tunnel_hands_these_to_the_shell() {
         rig.check(&c);
     }
 }
+
+/// Under a Latin-1 setting: an ASCII token on stdin is read and sent as
+/// with any locale; one that isn't ASCII is refused, never sent, never
+/// shown (K2's ruling, `secret-non-ascii-locale`).
+#[test]
+fn a_token_under_a_latin1_setting() {
+    let rig = Rig::new(VERB, "latin1");
+    for (what, env) in latin1_settings() {
+        println!("== under {what}");
+        rig.check(&under(
+            &env,
+            stdin(
+                b"tk-plain\n",
+                case(
+                    "switch: an ASCII token on stdin",
+                    &["switch", "acme", "--token-stdin"],
+                    &[],
+                    vec![reply(r#"{"ok":true,"subdomain":"acme"}"#)],
+                    owner_and_port,
+                    0,
+                    1,
+                ),
+            ),
+        ));
+        let c = under(
+            &env,
+            stdin(
+                b"tk-\xc3\xa9-SECRET-77\n",
+                case(
+                    "switch: a token on stdin that is not ASCII",
+                    &["switch", "acme", "--token-stdin"],
+                    &[],
+                    vec![reply(r#"{"ok":true,"subdomain":"acme"}"#)],
+                    owner_and_port,
+                    2,
+                    1,
+                ),
+            ),
+        );
+        check_secret_refused(&rig, &c, "tk-\u{e9}-SECRET-77", "token", 0, 1);
+    }
+}

@@ -94,3 +94,62 @@ fn the_list_and_usage_read_the_daemon_itself_without_python3() {
         common::cards::check_without_python3(&rig, args, 0, 0);
     }
 }
+
+/// Under a Latin-1 setting where the shell has python3: the list and a
+/// page as JSON, the shell's Python reading the page byte by byte (each
+/// byte past 0x7f its own `\u00XX`), and the cards probe with a
+/// passport. With no python3 the binary prints the plain JSON
+/// (`native-without-python3`), checked against the plain run.
+#[test]
+fn json_pages_under_a_latin1_setting() {
+    let rig = Rig::new("study", "latin1");
+    let plain = || case("errors as JSON", &["errors", "--json"], &[], vec![], owner_and_port, 0, 0);
+    let (plain_out, _) = rig.binary(&plain(), true);
+    for (what, env) in latin1_settings() {
+        println!("== under {what}");
+        check_bytes(
+            &rig,
+            &under(&env, case("the list", &["--json"], &[], vec![], owner_and_port, 0, 0)),
+            None,
+        );
+        let page = Case {
+            no_python3: NoPython3::Own,
+            ..under(&env, plain())
+        };
+        check_bytes(&rig, &page, None);
+        let bash = String::from_utf8(rig.raw(Side::Bash).0).expect("ASCII JSON");
+        assert!(bash.contains("\\u00e2\\u0080\\u0094"), "the dash read byte by byte: {bash}");
+        let (out, _) = rig.binary(&page, true);
+        assert_eq!(
+            (out.code, out.stdout.as_str(), out.stderr.as_str()),
+            (plain_out.code, plain_out.stdout.as_str(), plain_out.stderr.as_str()),
+            "no python3: the plain page"
+        );
+        for c in common::cards::rows(&rig, &[], 0, 0) {
+            rig.check(&under(&env, c));
+        }
+    }
+}
+
+/// An encoding the binary doesn't have, where the shell has python3: a
+/// JSON page is refused (exit 2, one line; `locale-codec-refused`).
+#[test]
+fn a_json_page_in_an_encoding_the_binary_lacks() {
+    let rig = Rig::new("study", "codec");
+    let env = vec![("PYTHONIOENCODING", "koi8-r".to_string())];
+    let c = under(&env, case("errors as JSON", &["errors", "--json"], &[], vec![], owner_and_port, 0, 0));
+    let (out, log) = rig.binary(&c, false);
+    assert_eq!(
+        (out.code, out.stdout.as_str(), out.stderr.as_str()),
+        (
+            Some(2),
+            "",
+            format!(
+                "Error: {} can't read this locale's encoding (koi8-r); use a UTF-8 locale\n",
+                k2_client::brand::CLI_NAME
+            )
+            .as_str()
+        ),
+    );
+    assert!(log.is_empty());
+}

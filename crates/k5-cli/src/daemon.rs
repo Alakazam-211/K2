@@ -40,6 +40,15 @@ use std::sync::OnceLock;
 /// The host when `HOST` is not set.
 pub const DEFAULT_HOST: &str = "127.0.0.1";
 
+/// The command's name as the wire spells it: `k2`, in every brand. A wire
+/// value stays the same across brands, so an identity the binary sends (a
+/// Thread message's default sender, which the daemon's
+/// `resolve_local_sender` knows by this word) says `k2` whatever this
+/// build's command is. The daemon's text names this build's command, as
+/// the binary's own text does ([`k2_client::brand::CLI_NAME`]): read that
+/// text by `CLI_NAME`, never by this word.
+pub const WIRE_CLI: &str = "k2";
+
 /// The shell's settings for one run.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Settings {

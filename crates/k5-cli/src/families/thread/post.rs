@@ -16,10 +16,11 @@
 //! 2. The sender ([`sender`]): `--from`, a sidecar cell's
 //!    `<primary>/<sidecar>`, else the folder's handle
 //!    (`/cli/workspace/handle` over TCP, its refusal no refusal of the
-//!    command and its errors hidden), else the command's name (`k2`,
-//!    [`CLI_NAME`]). A lookup with no answer
-//!    ends the command by SIGPIPE; any other failure is that name (the lookup
-//!    runs inside `$(…)`, where `set -e` is off).
+//!    command and its errors hidden), else `k2` ([`WIRE_CLI`]: the
+//!    sender's identity is a wire value, the same in every brand, never
+//!    this build's command). A lookup with no answer ends the command by
+//!    SIGPIPE; any other failure is that name (the lookup runs inside
+//!    `$(…)`, where `set -e` is off).
 //! 3. More than 10 files: exit 1.
 //! 4. A write (text or files): the send key
 //!    ([`crate::families::msg::send_once::init`]), the form to
@@ -44,6 +45,7 @@ use super::super::msg::send::{echo, handle_of, moved_note};
 use super::super::msg::send_once::{self, held};
 use super::super::{end_in_pipe, without_nuls, Raise};
 use super::py::{self, dumps, get_at, get_or, items, line_spec, loads, not_ok, or, s, size};
+use crate::daemon::WIRE_CLI;
 use crate::exit::Exit;
 use crate::out::json::{Text, Value};
 use crate::out::py::{str_of, truthy};
@@ -348,7 +350,7 @@ pub fn sender(client: &mut Client, closing: &mut Closing, explicit: &str) -> Str
     }
     let path = envn(env_names::PROJECT_PATH).unwrap_or_else(folder);
     if path.is_empty() {
-        return CLI_NAME.into();
+        return WIRE_CLI.into();
     }
     let arg = format!("project={}", quote(&path));
     let passport = client.passport().is_some();
@@ -368,7 +370,7 @@ pub fn sender(client: &mut Client, closing: &mut Closing, explicit: &str) -> Str
         Err(_) => String::new(),
     };
     if name.is_empty() {
-        CLI_NAME.into()
+        WIRE_CLI.into()
     } else {
         name
     }

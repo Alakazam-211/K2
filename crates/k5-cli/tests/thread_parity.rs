@@ -1220,3 +1220,27 @@ fn thread_files_with_a_home_not_utf8() {
         check_bytes(&rig, &home_not_utf8(&rig, c));
     }
 }
+
+/// With no `--from`, no sidecar and no handle for the folder, the sender
+/// is `k2` in every brand: an identity on the wire, which a brand never
+/// renames. Runs under the xy brand too (its name says brand).
+#[test]
+fn the_default_sender_is_k2_not_the_brand_s_name() {
+    let rig = Rig::new(VERB, "brand");
+    let c = plain(
+        "no handle",
+        &["bob", "hi", "--idempotency-key", KEY],
+        vec![Reply::Answer(500, "{}".into()), ok(ON), ok(POSTED)],
+        0,
+        3,
+    );
+    let (out, log) = rig.binary(&c, false);
+    assert_eq!(out.code, Some(0), "{out:?}");
+    let post: Vec<&String> = log
+        .iter()
+        .filter(|r| r.contains("POST /cli/thread/post "))
+        .collect();
+    assert_eq!(post.len(), 1, "{log:?}");
+    let form = format!("\n\naddr=bob&text=hi&from=k2&via=thread&clientMsgId={KEY}");
+    assert!(post[0].ends_with(&form), "{}", post[0]);
+}

@@ -357,6 +357,14 @@ pub struct Job {
     /// done yet). Never blocks the daemon update.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub engine: Option<serde_json::Value>,
+    /// Linux: the target version's k5 program, staged beside the daemon's
+    /// binary (`{staged, note}`; [`crate::k5_cli_update`]). Never blocks the
+    /// daemon update.
+    #[serde(rename = "k5Cli", skip_serializing_if = "Option::is_none")]
+    pub k5_cli: Option<serde_json::Value>,
+    /// Where that verified program waits for `apply`.
+    #[serde(skip)]
+    pub k5_cli_staged: Option<PathBuf>,
     /// The owner asked for this older (`allowDowngrade`) or same-version
     /// (`reinstall`) target on purpose; [`prepare_apply`] refuses either
     /// without it.
@@ -385,6 +393,8 @@ impl Job {
             from_version: current_version().to_string(),
             target_known: true,
             engine: None,
+            k5_cli: None,
+            k5_cli_staged: None,
             version_override: false,
             started_by: None,
             started_at_ms: crate::update_verifications::now_ms(),
@@ -672,6 +682,8 @@ pub fn reconcile_persisted_job(running_version: &str) {
         from_version: rec.from_version.clone(),
         target_known: rec.target_known,
         engine: None,
+        k5_cli: None,
+        k5_cli_staged: None,
         version_override: false,
         started_by: None,
         started_at_ms: 0,
@@ -1282,9 +1294,22 @@ pub(crate) fn run_download_stage_with(
     if let Err(e) = helper_first::before_stage(version) {
         return fail_job(job_id, e);
     }
+    // A2: the target's k5 program, beside the daemon (Linux, 0.46.17 and
+    // newer). Verified on its own; whatever happens the daemon goes on.
+    let k5 = crate::k5_cli_update::stage(
+        &dir,
+        &platform_key(),
+        version,
+        &artifact.url,
+        keys,
+        fetch,
+    );
+    k2_core::log_debug!("[daemon] P3 update/download — job {job_id} k5 program: {}", k5.json());
     update_job(job_id, |j| {
         j.phase = Phase::Staged;
         j.staged_path = Some(staged.clone());
+        j.k5_cli = Some(k5.json());
+        j.k5_cli_staged = k5.path().map(Path::to_path_buf);
     });
     k2_core::log_debug!(
         "[daemon] P3 update/download — job {job_id} staged at {}",
@@ -1313,6 +1338,8 @@ pub fn handle_status(job_id: &str) -> CliResponse {
                 // the App engine as this daemon sees it, and where the
                 // re-host wave reports (S2's route).
                 "engine": job.engine,
+                // A2: the k5 program carried beside the daemon (Linux).
+                "k5Cli": job.k5_cli,
                 "appEngine": crate::apps::engine_heal::app_engine_json(),
                 "appRehost": crate::apps::guarded::engine_installed().then_some(crate::apps::engine_heal::REHOST_ROUTE),
             });
@@ -1479,6 +1506,10 @@ pub fn handle_apply(
             "[daemon] P3 update/apply — swapped {} in place (linux, pre-exit)",
             plan.running_path.display()
         );
+        // A2: the k5 program beside it, now, so the next daemon's CLI heal
+        // finds the version it carries. A failure keeps the old one (its
+        // version check then sends the commands to the script).
+        install_staged_k5_cli(&plan);
         // The swap is committed: from here this daemon is replaced. Persist
         // the job BEFORE a successor can boot (hand-off starts it right
         // below), so the new daemon serves the verdict on this job id.
@@ -1670,6 +1701,26 @@ fn replace_binary(src: &Path, dst: &Path) -> std::io::Result<()> {
         return Err(e);
     }
     Ok(())
+}
+
+/// A2: rename the job's staged k5 program over the one beside the running
+/// daemon, and say so in the job's `k5Cli` field.
+#[cfg(target_os = "linux")]
+fn install_staged_k5_cli(plan: &ApplyPlan) {
+    let Some(staged) = get_job(&plan.job_id).and_then(|j| j.k5_cli_staged) else {
+        return;
+    };
+    let field = match crate::k5_cli_update::install_beside(&staged, &plan.running_path) {
+        Ok(at) => {
+            k2_core::log_debug!("[daemon] P3 update/apply — k5 program in place at {}", at.display());
+            serde_json::json!({ "staged": true, "installed": true })
+        }
+        Err(e) => {
+            k2_core::log_debug!("[daemon] P3 update/apply — k5 program not put in place: {e}");
+            serde_json::json!({ "staged": true, "installed": false, "note": format!("k5 program not put in place: {e}") })
+        }
+    };
+    update_job(&plan.job_id, |j| j.k5_cli = Some(field));
 }
 
 /// The hand-off to the swapped-in binary failed before it took anything
@@ -3959,6 +4010,46 @@ mod tests {
         clear_manifest_cache_for_test();
         assert_eq!(read_latest_known().map(|k| k.version).as_deref(), Some("0.46.1000"));
         clear_manifest_cache_for_test();
+    }
+
+    /// A2: `apply` puts the job's staged k5 program beside the daemon it
+    /// swaps, and the job's `k5Cli` field (and `/status`) says so. A job
+    /// with none staged leaves the old program alone.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn apply_puts_the_staged_k5_program_beside_the_swapped_daemon() {
+        let _g = clear_jobs_for_test();
+        let dir = std::env::temp_dir().join(format!("k2-apply-k5cli-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("bin")).unwrap();
+        std::fs::create_dir_all(dir.join("job")).unwrap();
+        std::fs::write(dir.join("bin/k2-daemon"), b"daemon").unwrap();
+        std::fs::write(dir.join("bin/k5-cli"), b"old k5").unwrap();
+        std::fs::write(dir.join("job/k5-cli"), b"new k5").unwrap();
+        let plan_with = |staged: Option<PathBuf>| {
+            let id = create_job("999.0.1");
+            update_job(&id, |j| j.k5_cli_staged = staged);
+            ApplyPlan {
+                job_id: id,
+                target_version: "999.0.1".into(),
+                staged_path: dir.join("job/k2-daemon"),
+                running_path: dir.join("bin/k2-daemon"),
+                backup_path: dir.join("backup"),
+            }
+        };
+        let none = plan_with(None);
+        install_staged_k5_cli(&none);
+        assert_eq!(std::fs::read(dir.join("bin/k5-cli")).unwrap(), b"old k5");
+        assert_eq!(get_job(&none.job_id).unwrap().k5_cli, None);
+
+        let plan = plan_with(Some(dir.join("job/k5-cli")));
+        install_staged_k5_cli(&plan);
+        assert_eq!(std::fs::read(dir.join("bin/k5-cli")).unwrap(), b"new k5");
+        let want = serde_json::json!({ "staged": true, "installed": true });
+        assert_eq!(get_job(&plan.job_id).unwrap().k5_cli, Some(want.clone()));
+        let status: serde_json::Value = serde_json::from_str(&handle_status(&plan.job_id).body).unwrap();
+        assert_eq!(status["k5Cli"], want);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -682,6 +682,8 @@ pub mod update_routes;
 pub mod update_verifications;
 // The successor signal (K5 ships as a new app): `/cli/successor`.
 pub mod successor_routes;
+// A2: the Linux self-update carries the k5 program beside the daemon.
+pub mod k5_cli_update;
 pub mod v2_session_map;
 pub mod v2_spawn;
 // Re-own a cell's folder tree on resume or fork without following a link.

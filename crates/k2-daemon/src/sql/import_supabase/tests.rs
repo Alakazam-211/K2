@@ -214,6 +214,51 @@ CREATE POLICY q ON public.t TO anon USING (true);\n";
 }
 
 #[test]
+fn a_function_that_signs_a_user_out_through_auth_sessions_is_carried() {
+    let script = "--\n-- Name: revoke_user_sessions(uuid); Type: FUNCTION; Schema: public; Owner: -\n--\n\
+CREATE FUNCTION public.revoke_user_sessions(target uuid) RETURNS void LANGUAGE sql SECURITY DEFINER AS $$ DELETE FROM auth.sessions WHERE user_id = target; DELETE FROM auth.refresh_tokens WHERE user_id = target::text $$;\n\
+--\n-- Name: mfa(); Type: FUNCTION; Schema: public; Owner: -\n--\n\
+CREATE FUNCTION public.mfa() RETURNS bigint LANGUAGE sql AS $$ SELECT count(*) FROM auth.mfa_factors $$;\n";
+    let found: Vec<(String, String)> = scan::scan(script).into_iter().map(|u| (u.object, u.reference)).collect();
+    assert_eq!(found, vec![("FUNCTION public.mfa()".to_string(), "auth.mfa_factors".to_string())], "auth.sessions and auth.refresh_tokens are K2's now; other auth tables still stop: {found:?}");
+    // The import's stand-in has both views (never over lane A's own).
+    let a = standin::auth_sql("ws_x_migrator", "ws_x_agent");
+    assert!(a.contains(standin::SESSIONS_STANDIN), "{a}");
+    for v in ["auth.sessions", "auth.refresh_tokens"] {
+        assert!(a.contains(&format!("IF to_regclass('{v}') IS NULL THEN")), "{v}: {a}");
+        assert!(a.contains(&format!("CREATE VIEW {v} AS SELECT")), "{v}: {a}");
+    }
+    // The stand-in's columns are lane A's, in order (CREATE OR REPLACE VIEW
+    // replaces it at compat on).
+    let cols = |sql: &str, view: &str| -> Vec<String> {
+        let at = sql.find(&format!("CREATE VIEW {view} AS SELECT")).or_else(|| sql.find(&format!("CREATE OR REPLACE VIEW {view} AS"))).expect("view");
+        let body = &sql[at..];
+        let body = &body[..body.find(" FROM ").or_else(|| body.find(" WHERE false")).expect("end")];
+        let body = &body[body.find("SELECT ").expect("select") + 7..];
+        let (mut out, mut depth, mut cur) = (Vec::new(), 0, String::new());
+        for ch in body.chars() {
+            match ch {
+                '(' => depth += 1,
+                ')' => depth -= 1,
+                ',' if depth == 0 => {
+                    out.push(std::mem::take(&mut cur));
+                    continue;
+                }
+                _ => {}
+            }
+            cur.push(ch);
+        }
+        out.push(cur);
+        out.iter().map(|c| c.rsplit(" AS ").next().unwrap().trim().trim_start_matches("s.").to_string()).collect()
+    };
+    let lane_a = k2_root_proto::k2_auth::auth_schema_sql("ws_x", "ws_x_authenticator").unwrap();
+    for v in ["auth.sessions", "auth.refresh_tokens"] {
+        let (ours, theirs) = (cols(standin::SESSIONS_STANDIN, v), cols(&lane_a, v));
+        assert_eq!(ours, theirs, "{v}: the same column names in the same order");
+    }
+}
+
+#[test]
 fn migrations_are_numbered_in_version_order_with_their_statements() {
     let t = parse_copy(
         "COPY supabase_migrations.schema_migrations (version, statements, name) FROM stdin;\n\

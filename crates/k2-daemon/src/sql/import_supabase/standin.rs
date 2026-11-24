@@ -60,6 +60,7 @@ fn q(ident: &str) -> String {
 /// read it (the App's SECURITY DEFINER helpers), never write it.
 pub fn auth_sql(migrator: &str, agent: &str) -> String {
     let (m, a) = (q(migrator), q(agent));
+    let sessions = SESSIONS_STANDIN;
     format!(
         "CREATE SCHEMA IF NOT EXISTS auth;\n\
          CREATE TABLE IF NOT EXISTS auth.users (\n\
@@ -93,9 +94,28 @@ pub fn auth_sql(migrator: &str, agent: &str) -> String {
            SELECT coalesce(nullif(pg_catalog.current_setting('request.jwt.claim.email', true), ''), (nullif(pg_catalog.current_setting('request.jwt.claims', true), '')::jsonb ->> 'email'))::text\n\
          $f$;\n\
          GRANT USAGE ON SCHEMA auth TO anon, authenticated, service_role, {m}, {a};\n\
-         GRANT SELECT, REFERENCES, TRIGGER ON auth.users TO {m};\n"
+         GRANT SELECT, REFERENCES, TRIGGER ON auth.users TO {m};\n\
+         {sessions}"
     )
 }
+
+/// `auth.sessions` and `auth.refresh_tokens` with Supabase's columns and no
+/// rows, made only where none exists, so an imported function that names
+/// them (a `revoke_user_sessions()` that deletes a user's sessions) restores.
+/// Lane A's `k2 app compat on` replaces them with K2's projection, whose
+/// DELETE signs the sessions out (same columns, so CREATE OR REPLACE VIEW
+/// takes over). Never over lane A's own views.
+pub const SESSIONS_STANDIN: &str = "DO $k2sess$\nBEGIN\n\
+  IF to_regclass('auth.sessions') IS NULL THEN\n\
+    CREATE VIEW auth.sessions AS SELECT NULL::uuid AS id, NULL::uuid AS user_id, NULL::timestamptz AS created_at, NULL::timestamptz AS updated_at, \
+NULL::uuid AS factor_id, NULL::text AS aal, NULL::timestamptz AS not_after, NULL::timestamp AS refreshed_at, NULL::text AS user_agent, NULL::inet AS ip, \
+NULL::text AS tag WHERE false;\n\
+  END IF;\n\
+  IF to_regclass('auth.refresh_tokens') IS NULL THEN\n\
+    CREATE VIEW auth.refresh_tokens AS SELECT NULL::uuid AS instance_id, NULL::bigint AS id, NULL::text AS token, NULL::text AS user_id, \
+NULL::boolean AS revoked, NULL::timestamptz AS created_at, NULL::timestamptz AS updated_at, NULL::text AS parent, NULL::uuid AS session_id WHERE false;\n\
+  END IF;\n\
+END\n$k2sess$;\n";
 
 /// The projection columns K2 fills from the dump's `auth.users` (never the
 /// password).

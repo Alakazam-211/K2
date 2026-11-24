@@ -3,7 +3,8 @@
 //!
 //! Lane A (identity and RLS): [`door_config`] (the stored settings the
 //! doors read), [`claims`] (the §5.2 contract), [`users_sync`]
-//! (`auth.users`), [`issuers`] (third-party tokens), [`identity_token`]
+//! (`auth.users`), [`sessions_sync`] (`auth.sessions` and the sign-outs a
+//! DELETE on it queues), [`issuers`] (third-party tokens), [`identity_token`]
 //! (verified identity on the App's own connection) and [`routes`] (the
 //! verbs). The Postgres side is `sql::compat_ops` and
 //! `k2_root_proto::k2_auth`.
@@ -43,6 +44,7 @@ pub mod issuers;
 pub mod pool;
 pub mod rest_door;
 pub mod routes;
+pub mod sessions_sync;
 pub mod storage_auth;
 pub mod storage_bind;
 pub mod storage_bytes;

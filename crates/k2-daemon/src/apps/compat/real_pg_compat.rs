@@ -516,11 +516,78 @@ fn real_pg_compat_identity_and_policy_drill() {
         &spied,
         &mut fails,
     );
-    let del = format!("DELETE FROM auth.sessions WHERE user_id = '{}';", alice.id);
-    for q in ["SELECT count(*) FROM auth.sessions;", del.as_str(), "DELETE FROM auth.refresh_tokens;"] {
-        let o = srv.script(&format!("{db}_migrator"), &db, q);
-        check(&format!("auth.sessions / refresh_tokens say they aren't built: {q}"), o.as_ref().err().is_some_and(|e| e.contains(concat!("not built in ", k2_core::product_name!(), " yet"))), &o, &mut fails);
+    // ── auth.sessions: the list K2 writes, and a DELETE that signs out (the
+    // reference app's revoke_user_sessions()) ──
+    let migrator = format!("{db}_migrator");
+    let carol = k2_core::skin::add_principal_for_app("rpc-carol", Some("carol@example.com"), &service_id, None, "owner").expect("carol");
+    let a1 = k2_core::skin::create_app_session_token("rpc-alice", &service_id).expect("alice 1");
+    let a2 = k2_core::skin::create_app_session_token("rpc-alice", &service_id).expect("alice 2");
+    let c1 = k2_core::skin::create_app_session_token("rpc-carol", &service_id).expect("carol 1");
+    let live = |raw: &str| k2_core::skin::resolve_skin_token(raw).is_some();
+    let w = crate::sql::routes::with_test_ops(srv, || super::users_sync::sync_database(&db));
+    check("sync writes carol and the session list", w.as_ref().is_ok_and(|w| w.inserted == 1), format!("{w:?}"), &mut fails);
+    let o = srv.su(&db, "SELECT u.email || ':' || count(*) FROM auth.sessions s JOIN auth.users u ON u.id = s.user_id GROUP BY 1 ORDER BY 1;");
+    check("auth.sessions lists each user's live sessions", o == vec!["alice2@example.com:2", "carol@example.com:1"], &o, &mut fails);
+    let o = srv.su(&db, &format!("SELECT count(*) FROM auth.sessions WHERE id = '{}';", a1.meta.id));
+    check("a session's id is its pass id (the claims' session_id)", o == vec!["1"], &o, &mut fails);
+    let o = srv.su(&db, "SELECT count(*) || '|' || count(*) FILTER (WHERE token = '' AND NOT revoked) FROM auth.refresh_tokens;");
+    check("auth.refresh_tokens: one row a session, never a token's value", o == vec!["3|3"], &o, &mut fails);
+    for (role, claims) in [("authenticated", &web_alice), ("service_role", &service), ("anon", &anon)] {
+        let o = door(srv, &authn, &db, role, claims, "SELECT count(*) FROM auth.sessions;");
+        check(&format!("{role} can't read auth.sessions directly"), rows(&o).join(" ").contains("permission denied"), &o, &mut fails);
+        let o = door(srv, &authn, &db, role, claims, &format!("INSERT INTO k2.signout_queue (user_id, queued_by) VALUES ('{}', 'x');", carol.id));
+        check(&format!("{role} can't write the sign-out queue"), rows(&o).join(" ").contains("permission denied"), &o, &mut fails);
     }
+    for who in [grantee.as_str(), app_login.as_str(), agent.as_str()] {
+        let o = srv.script(who, &db, &format!("DELETE FROM auth.sessions WHERE user_id = '{}';", carol.id));
+        check(&format!("{who} can't sign anyone out"), o.as_ref().err().is_some_and(|e| e.contains("permission denied")), &o, &mut fails);
+    }
+    let o = srv.script(&migrator, &db, &format!("INSERT INTO auth.sessions (id, user_id) VALUES (gen_random_uuid(), '{}');", carol.id));
+    check("INSERT on auth.sessions is refused (K2 writes it)", o.as_ref().err().is_some_and(|e| e.contains("not supported")), &o, &mut fails);
+    srv.su(
+        &db,
+        &format!(
+            "CREATE FUNCTION public.revoke_user_sessions(target uuid) RETURNS void LANGUAGE sql SECURITY DEFINER SET search_path = '' AS $$\n\
+               DELETE FROM auth.sessions WHERE user_id = target; DELETE FROM auth.refresh_tokens WHERE user_id = target::text $$;\n\
+             ALTER FUNCTION public.revoke_user_sessions(uuid) OWNER TO \"{migrator}\";\n\
+             REVOKE ALL ON FUNCTION public.revoke_user_sessions(uuid) FROM PUBLIC;\n\
+             GRANT EXECUTE ON FUNCTION public.revoke_user_sessions(uuid) TO authenticated;"
+        ),
+    );
+    let o = door(srv, &authn, &db, "authenticated", &web_alice, &format!("SELECT public.revoke_user_sessions('{}');", alice.id));
+    let q = srv.su(&db, "SELECT count(*) FROM k2.signout_queue;");
+    check("a rolled-back revoke queues nothing", o.is_ok() && q == vec!["0"], (&o, &q), &mut fails);
+    let commit = |claims: &J, sql: &str| {
+        let c = claims.to_string().replace('\'', "''");
+        srv.script(&authn, &db, &format!("BEGIN;\nSELECT 1 FROM (SELECT set_config('role', 'authenticated', true), set_config('request.jwt.claims', '{c}', true)) s;\n{sql}\nCOMMIT;\n"))
+    };
+    let o = commit(&web_alice, &format!("SELECT public.revoke_user_sessions('{}');", alice.id));
+    check("revoke_user_sessions() runs as on Supabase", o.is_ok(), &o, &mut fails);
+    let q = srv.su(&db, "SELECT user_id || '|' || coalesce(session_id::text, 'all') || '|' || queued_by FROM k2.signout_queue ORDER BY seq;");
+    check(
+        "the DELETE queued alice's sign-out: her last row asks for every session",
+        q.len() == 2 && q.iter().all(|l| l.starts_with(&format!("{}|", alice.id)) && l.ends_with(&format!("|{authn}"))) && q[1].contains("|all|"),
+        &q,
+        &mut fails,
+    );
+    let o = srv.su(&db, "SELECT u.email FROM auth.sessions s JOIN auth.users u ON u.id = s.user_id ORDER BY 1;");
+    check("auth.sessions shows the delete at once", o == vec!["carol@example.com"], &o, &mut fails);
+    check("before the drain the passes still work", live(&a1.raw) && live(&a2.raw), "a1 a2", &mut fails);
+    let d = crate::sql::routes::with_test_ops(srv, || super::sessions_sync::drain(&db));
+    check("the drain carries both out", d.as_ref().is_ok_and(|d| d.signouts == 2 && d.ended >= 2), format!("{d:?}"), &mut fails);
+    check("alice's sessions ended; carol's stays", !live(&a1.raw) && !live(&a2.raw) && live(&c1.raw), "a1 a2 c1", &mut fails);
+    let q = srv.su(&db, "SELECT count(*) FROM k2.signout_queue;");
+    check("the queue is empty after the drain", q == vec!["0"], &q, &mut fails);
+    let d = crate::sql::routes::with_test_ops(srv, || super::sessions_sync::drain(&db));
+    check("a second drain does nothing", d.as_ref().is_ok_and(|d| d.signouts == 0), format!("{d:?}"), &mut fails);
+    // One session by id: only that one ends.
+    let c2 = k2_core::skin::create_app_session_token("rpc-carol", &service_id).expect("carol 2");
+    let w = crate::sql::routes::with_test_ops(srv, || super::sessions_sync::write(&db, false));
+    check("a new session is written to the list", w.as_ref().is_ok_and(|w| w.is_some_and(|w| w.inserted == 1)), format!("{w:?}"), &mut fails);
+    let o = srv.script(&migrator, &db, &format!("WITH d AS (DELETE FROM auth.sessions WHERE id = '{}' RETURNING 1) SELECT count(*) FROM d;", c1.meta.id));
+    check("a DELETE by id counts its row", rows(&o) == vec!["1"], &o, &mut fails);
+    let d = crate::sql::routes::with_test_ops(srv, || super::sessions_sync::drain(&db));
+    check("one session by id: that one ends, the other stays", d.is_ok() && !live(&c1.raw) && live(&c2.raw), format!("{d:?}"), &mut fails);
 
     // ── a database an older K2 made keeps PUBLIC's CONNECT: nothing at start
     // (the boot seal, the stale-rights sweep) changes it ──
@@ -536,7 +603,7 @@ fn real_pg_compat_identity_and_policy_drill() {
     let off = call(srv, super::routes::OFF, json!({ "app": APP }));
     let login = srv.su("postgres", &format!("SELECT rolcanlogin FROM pg_roles WHERE rolname = '{authn}';"));
     let kept = srv.su(&db, "SELECT count(*) FROM auth.users;");
-    check("compat off: the door login stops, auth.users stays", off.is_ok() && login == vec!["f"] && kept == vec!["2"], (&off, &login, &kept), &mut fails);
+    check("compat off: the door login stops, auth.users stays", off.is_ok() && login == vec!["f"] && kept == vec!["3"], (&off, &login, &kept), &mut fails);
     check("compat off: the doors see it off", super::door_config::for_app(APP).is_none(), "for_app", &mut fails);
 
     let _ = std::fs::remove_dir_all(&dir);

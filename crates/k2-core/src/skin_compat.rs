@@ -238,6 +238,130 @@ pub fn linked_sub(service_id: &str, issuer: &str, principal_id: &str) -> Result<
     })
 }
 
+/// A principal's two metadata objects (`app_metadata`, `user_metadata`),
+/// `None` when there is no such principal. They are the person's, not one
+/// App's: every App the person belongs to reads the same objects.
+pub fn metadata_of(principal_id: &str) -> Result<Option<(Value, Value)>, String> {
+    super::with_conn(|c| {
+        c.query_row("SELECT app_metadata, user_metadata FROM principals WHERE id = ?1", params![principal_id], |r| {
+            Ok((json_object(r.get(0)?), json_object(r.get(1)?)))
+        })
+        .optional()
+        .map_err(|e| format!("metadata: {e}"))
+    })
+}
+
+/// GoTrue's metadata update (`UpdateUserMetaData` / `UpdateAppMetaData`):
+/// each key of `patch` is set, and a key whose value is `null` is removed.
+/// Keys `patch` doesn't name stay as they were.
+pub fn merge_metadata(base: &Value, patch: &serde_json::Map<String, Value>) -> Value {
+    let mut out = base.as_object().cloned().unwrap_or_default();
+    for (k, v) in patch {
+        if v.is_null() {
+            out.remove(k);
+        } else {
+            out.insert(k.clone(), v.clone());
+        }
+    }
+    Value::Object(out)
+}
+
+/// One live session of an App user as `auth.sessions` shows it
+/// (prd-app-supabase-compat-v1 §5.4; gap item 4).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct AppSession {
+    /// `auth.sessions.id`: the session pass's id, which is the claims'
+    /// `session_id` (`auth.jwt() ->> 'session_id'`). A device sign-in shows
+    /// the pass it last minted (its own id when it has none yet).
+    pub id: String,
+    pub user_id: String,
+    /// `browser` (a login session no device sign-in owns) or `device`.
+    #[serde(skip)]
+    pub kind: &'static str,
+    /// What ends it: the token id (browser) or the device sign-in id.
+    #[serde(skip)]
+    pub key: String,
+    pub created_at: i64,
+    pub updated_at: i64,
+    /// When it ends (`not_after`).
+    pub not_after: Option<i64>,
+    /// A device sign-in's last refresh.
+    pub refreshed_at: Option<i64>,
+    pub user_agent: Option<String>,
+}
+
+/// Every live session of the App whose service is `service_id`, of its
+/// users only (a principal with a grant for the App), by id. The box login
+/// and other Apps' sessions never show.
+pub fn app_sessions(service_id: &str) -> Result<Vec<AppSession>, String> {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+    super::with_conn(|c| {
+        let mut out = Vec::new();
+        let mut st = c
+            .prepare(
+                "SELECT t.id, t.principal_id, t.created_at, t.expires_at, m.client_label
+                   FROM tokens t LEFT JOIN session_meta m ON m.token_id = t.id
+                  WHERE t.session = 1 AND t.revoked_at IS NULL AND (t.expires_at IS NULL OR t.expires_at > ?2)
+                    AND t.app_service_id = ?1 AND t.principal_id IS NOT NULL
+                    AND EXISTS (SELECT 1 FROM grants g WHERE g.subject_kind = 'principal' AND g.subject_id = t.principal_id
+                                  AND g.kind = 'app' AND g.target_id = ?1)
+                    AND NOT EXISTS (SELECT 1 FROM device_logins d WHERE d.session_token_id = t.id AND d.revoked_at IS NULL)
+                  ORDER BY t.id",
+            )
+            .map_err(|e| format!("app sessions: {e}"))?;
+        let rows = st
+            .query_map(params![service_id, now], |r| {
+                Ok(AppSession {
+                    id: r.get(0)?,
+                    key: r.get(0)?,
+                    user_id: r.get(1)?,
+                    kind: "browser",
+                    created_at: r.get(2)?,
+                    updated_at: r.get(2)?,
+                    not_after: r.get(3)?,
+                    refreshed_at: None,
+                    user_agent: r.get(4)?,
+                })
+            })
+            .map_err(|e| format!("app sessions: {e}"))?;
+        for row in rows {
+            out.push(row.map_err(|e| format!("app sessions: {e}"))?);
+        }
+        let mut st = c
+            .prepare(
+                "SELECT d.id, d.principal_id, d.created_at, d.last_used_at, d.expires_at, d.device_name, d.session_token_id
+                   FROM device_logins d
+                  WHERE d.app_id = ?1 AND d.revoked_at IS NULL AND d.expires_at > ?2
+                    AND EXISTS (SELECT 1 FROM grants g WHERE g.subject_kind = 'principal' AND g.subject_id = d.principal_id
+                                  AND g.kind = 'app' AND g.target_id = ?1)
+                  ORDER BY d.id",
+            )
+            .map_err(|e| format!("app sessions: {e}"))?;
+        let rows = st
+            .query_map(params![service_id, now], |r| {
+                let id: String = r.get(0)?;
+                let pass: Option<String> = r.get(6)?;
+                Ok(AppSession {
+                    id: pass.filter(|p| !p.is_empty()).unwrap_or_else(|| id.clone()),
+                    key: id,
+                    user_id: r.get(1)?,
+                    kind: "device",
+                    created_at: r.get(2)?,
+                    updated_at: r.get(3)?,
+                    not_after: r.get(4)?,
+                    refreshed_at: r.get(3)?,
+                    user_agent: r.get(5)?,
+                })
+            })
+            .map_err(|e| format!("app sessions: {e}"))?;
+        for row in rows {
+            out.push(row.map_err(|e| format!("app sessions: {e}"))?);
+        }
+        out.sort_by(|a, b| a.id.cmp(&b.id));
+        Ok(out)
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -289,4 +413,36 @@ mod tests {
         assert_eq!(unlink("svc-link", &id).unwrap(), 1);
         assert_eq!(match_identity("svc-link", iss, "fb-2", &id, 14).unwrap(), LinkOutcome::Ok { first: true });
     }
+    #[test]
+    fn metadata_merges_as_gotrue_does_and_reads_back() {
+        let base = json!({"plan": "pro", "theme": "dark"});
+        let patch = json!({"theme": "light", "plan": null, "lang": "fr"});
+        assert_eq!(merge_metadata(&base, patch.as_object().unwrap()), json!({"theme": "light", "lang": "fr"}));
+        assert_eq!(merge_metadata(&json!(null), json!({"a": 1}).as_object().unwrap()), json!({"a": 1}));
+        let _home = crate::test_env::TempHome::new();
+        let (id, _) = app_user_fixture("svc-meta-of");
+        assert_eq!(metadata_of(&id).unwrap(), Some((json!({}), json!({}))));
+        set_metadata(&id, Some(&json!({"tier": "gold"})), Some(&json!({"theme": "dark"}))).unwrap();
+        assert_eq!(metadata_of(&id).unwrap(), Some((json!({"tier": "gold"}), json!({"theme": "dark"}))));
+        assert_eq!(metadata_of("nobody").unwrap(), None);
+    }
+
+    #[test]
+    fn app_sessions_lists_this_apps_live_sessions_only() {
+        let _home = crate::test_env::TempHome::new();
+        let (id, username) = app_user_fixture("svc-sess");
+        assert!(app_sessions("svc-sess").unwrap().is_empty());
+        let a = super::super::create_app_session_token(&username, "svc-sess").expect("session a");
+        let b = super::super::create_app_session_token(&username, "svc-sess").expect("session b");
+        let got = app_sessions("svc-sess").unwrap();
+        let mut want = vec![a.meta.id.clone(), b.meta.id.clone()];
+        want.sort();
+        assert_eq!(got.iter().map(|s| s.id.clone()).collect::<Vec<_>>(), want, "{got:?}");
+        assert!(got.iter().all(|s| s.user_id == id && s.kind == "browser" && s.key == s.id), "{got:?}");
+        assert!(app_sessions("svc-other").unwrap().is_empty(), "another App sees none of them");
+        assert!(super::super::revoke_token(&a.meta.id).unwrap());
+        let got = app_sessions("svc-sess").unwrap();
+        assert_eq!(got.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(), vec![b.meta.id.as_str()], "an ended session leaves the list");
+    }
+
 }

@@ -17,7 +17,7 @@ use super::toc::{Unresolved, SUPABASE_SCHEMAS};
 /// What K2's own `auth` and `storage` schemas have (the identity lane's and
 /// the storage lane's canned SQL, PRD §5 and §10). Anything else in them is
 /// unresolved.
-pub const AUTH_HAS: &[&str] = &["users", "uid", "role", "jwt", "email"];
+pub const AUTH_HAS: &[&str] = &["users", "uid", "role", "jwt", "email", "sessions", "refresh_tokens"];
 pub const STORAGE_HAS: &[&str] = &["buckets", "objects", "foldername", "filename", "extension", "update_updated_at_column"];
 
 fn ident_char(c: char) -> bool {

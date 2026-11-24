@@ -103,6 +103,10 @@ pub(crate) fn sync_database(db: &str) -> Result<UsersWrite, String> {
     for s in super::door_config::for_database(db)? {
         let _ = super::door_config::mark_synced(&s.config.app_id, now);
     }
+    // The session list rides along (a removed user's rows go with them).
+    if let Err(e) = super::sessions_sync::write(db, true) {
+        eprintln!("[compat] {db}: auth.sessions not written: {e}");
+    }
     Ok(w)
 }
 
@@ -154,7 +158,9 @@ static SEEN: AtomicU64 = AtomicU64::new(u64::MAX);
 
 /// Once per daemon: the boot check (loud), then a write whenever skin.db's
 /// access generation moves (checked every 2 s), and a full check every 15
-/// minutes (last sign-in times aren't access writes).
+/// minutes (last sign-in times aren't access writes). Every 2 s also
+/// carries out the sign-outs a DELETE on `auth.sessions` queued and
+/// rewrites the session list when it changed ([`super::sessions_sync`]).
 pub fn spawn_watcher() {
     if WATCHING.swap(true, Ordering::SeqCst) {
         return;
@@ -178,6 +184,10 @@ pub fn spawn_watcher() {
                     });
                 } else if !any {
                     SEEN.store(gen, Ordering::SeqCst);
+                }
+                if any {
+                    // auth.sessions: queued sign-outs, then the list.
+                    let _ = std::panic::catch_unwind(super::sessions_sync::tick);
                 }
                 ticks += 1;
                 std::thread::sleep(std::time::Duration::from_secs(2));

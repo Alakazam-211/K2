@@ -143,6 +143,16 @@ pub(crate) fn turn_on(ops: &dyn SystemOps, secrets: &dyn SecretStore, db: &str, 
     Ok(OnResult { authenticator: login, authenticator_secret_ref: pw_ref, claims_key_ref: key_ref, stripped })
 }
 
+/// Put the `auth` schema's canned SQL in again (idempotent, as a second
+/// `k2 app compat on` does): a database whose layer an older K2 turned on
+/// gets what this one adds (`auth.sessions` as K2's list, 0.46.19).
+pub(crate) fn reinstall_auth_schema(ops: &dyn SystemOps, db: &str, login: &str) -> Result<(), OpsError> {
+    ops::require_running()?;
+    ops::refuse_if_moving(db)?;
+    let schema = k2_auth::auth_schema_sql(db, login).ok_or_else(|| OpsError::Usage(format!("{db}: not a role name")))?;
+    su(ops, db, &schema).map(|_| ())
+}
+
 /// Turn the door's login off (the `auth` schema, `auth.users` and the
 /// CONNECT wall stay: the App's foreign keys point at `auth.users`).
 pub(crate) fn turn_off(ops: &dyn SystemOps, db: &str, login: &str) -> Result<(), OpsError> {
@@ -263,6 +273,103 @@ pub(crate) fn write_users(ops: &dyn SystemOps, secrets: &dyn SecretStore, projec
     }
 }
 
+/// As the database's migrator (it owns `auth.users`, `k2.auth_sessions`
+/// and `k2.signout_queue`; no App role writes them).
+fn as_migrator(ops: &dyn SystemOps, secrets: &dyn SecretStore, project_id: &str, db: &str, sql: &str) -> Result<String, OpsError> {
+    let row = {
+        let h = k2_core::db::shared();
+        let conn = h.lock();
+        ops::load_active_by_name(&conn, project_id, db).ok_or_else(|| OpsError::NotFound(format!("no database {db}")))?
+    };
+    let (user, pw) = ops::migrator_creds(secrets, &row)?;
+    ops::exec_as(ops, db, &user, &pw, sql)
+}
+
+/// The SQL that makes `k2.auth_sessions` (what `auth.sessions` and
+/// `auth.refresh_tokens` show) equal `rows`, a JSON array of
+/// `k2_core::skin::compat::AppSession` (times in unix seconds). Rows not
+/// listed are deleted. It writes the table, never the views, so nothing is
+/// queued. Prints `inserted|updated|deleted`.
+pub(crate) fn sessions_write_sql(rows_json: &str) -> String {
+    let rows = ops::pg_quote_literal(rows_json);
+    format!(
+        "WITH want AS (\n\
+           SELECT * FROM jsonb_to_recordset({rows}::jsonb) AS x(\n\
+             id uuid, user_id uuid, created_at bigint, updated_at bigint, not_after bigint, refreshed_at bigint, user_agent text)\n\
+         ), del AS (\n\
+           DELETE FROM k2.auth_sessions s WHERE NOT EXISTS (SELECT 1 FROM want w WHERE w.id = s.id) RETURNING 1\n\
+         ), up AS (\n\
+           INSERT INTO k2.auth_sessions AS s (id, user_id, created_at, updated_at, not_after, refreshed_at, user_agent)\n\
+           SELECT id, user_id, to_timestamp(created_at), to_timestamp(updated_at), to_timestamp(not_after),\n\
+               to_timestamp(refreshed_at) AT TIME ZONE 'UTC', user_agent FROM want\n\
+           ON CONFLICT (id) DO UPDATE SET user_id = excluded.user_id, created_at = excluded.created_at, updated_at = excluded.updated_at,\n\
+               not_after = excluded.not_after, refreshed_at = excluded.refreshed_at, user_agent = excluded.user_agent\n\
+             WHERE (s.user_id, s.created_at, s.updated_at, s.not_after, s.refreshed_at, s.user_agent)\n\
+               IS DISTINCT FROM (excluded.user_id, excluded.created_at, excluded.updated_at, excluded.not_after, excluded.refreshed_at, excluded.user_agent)\n\
+           RETURNING (xmax = 0) AS inserted\n\
+         )\n\
+         SELECT (SELECT count(*) FROM up WHERE inserted) || '|' || (SELECT count(*) FROM up WHERE NOT inserted) || '|' || (SELECT count(*) FROM del);"
+    )
+}
+
+fn counts(out: &str, what: &str) -> Result<UsersWrite, OpsError> {
+    let line = out.lines().last().unwrap_or("").trim();
+    let n: Vec<u64> = line.split('|').filter_map(|x| x.trim().parse().ok()).collect();
+    match n.as_slice() {
+        [i, u, d] => Ok(UsersWrite { inserted: *i, updated: *u, deleted: *d }),
+        _ => Err(OpsError::Engine(format!("{what} write: unexpected answer {line:?}"))),
+    }
+}
+
+/// Write the sessions projection (see [`sessions_write_sql`]).
+pub(crate) fn write_sessions(ops: &dyn SystemOps, secrets: &dyn SecretStore, project_id: &str, db: &str, rows_json: &str) -> Result<UsersWrite, OpsError> {
+    counts(&as_migrator(ops, secrets, project_id, db, &sessions_write_sql(rows_json))?, "auth.sessions")
+}
+
+/// Most queued sign-outs one pass reads.
+pub(crate) const SIGNOUT_BATCH: u32 = 500;
+
+/// One queued sign-out: a DELETE on `auth.sessions` or
+/// `auth.refresh_tokens` (`session_id` `None`: every session of the user).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Signout {
+    pub seq: i64,
+    pub user_id: String,
+    pub session_id: Option<String>,
+    pub queued_by: String,
+}
+
+pub(crate) const SIGNOUT_READ_SQL: &str = "SELECT seq || '|' || user_id || '|' || coalesce(session_id::text, '') || '|' || queued_by \
+     FROM k2.signout_queue ORDER BY seq LIMIT 500;";
+
+/// The rows [`SIGNOUT_READ_SQL`] printed. A line that doesn't parse is an
+/// error (never skipped: a sign-out must not be lost quietly).
+pub(crate) fn parse_signouts(out: &str) -> Result<Vec<Signout>, OpsError> {
+    let mut v = Vec::new();
+    for line in out.lines().map(str::trim).filter(|l| !l.is_empty()) {
+        let mut it = line.splitn(4, '|');
+        let (Some(seq), Some(user), Some(sid), Some(by)) = (it.next(), it.next(), it.next(), it.next()) else {
+            return Err(OpsError::Engine(format!("k2.signout_queue: unexpected row {line:?}")));
+        };
+        let seq = seq.parse::<i64>().map_err(|_| OpsError::Engine(format!("k2.signout_queue: unexpected row {line:?}")))?;
+        if uuid::Uuid::parse_str(user).is_err() || (!sid.is_empty() && uuid::Uuid::parse_str(sid).is_err()) {
+            return Err(OpsError::Engine(format!("k2.signout_queue: unexpected row {line:?}")));
+        }
+        v.push(Signout { seq, user_id: user.to_string(), session_id: (!sid.is_empty()).then(|| sid.to_string()), queued_by: by.to_string() });
+    }
+    Ok(v)
+}
+
+/// The queued sign-outs, oldest first (at most [`SIGNOUT_BATCH`]).
+pub(crate) fn read_signouts(ops: &dyn SystemOps, secrets: &dyn SecretStore, project_id: &str, db: &str) -> Result<Vec<Signout>, OpsError> {
+    parse_signouts(&as_migrator(ops, secrets, project_id, db, SIGNOUT_READ_SQL)?)
+}
+
+/// Forget the sign-outs up to and including `seq` (they were carried out).
+pub(crate) fn done_signouts(ops: &dyn SystemOps, secrets: &dyn SecretStore, project_id: &str, db: &str, seq: i64) -> Result<(), OpsError> {
+    as_migrator(ops, secrets, project_id, db, &format!("DELETE FROM k2.signout_queue WHERE seq <= {seq};")).map(|_| ())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -304,4 +411,28 @@ mod tests {
             assert!(ops::refuse_dangerous_role_sql_compat(bad).is_err(), "{bad}");
         }
     }
+    #[test]
+    fn the_sessions_write_replaces_the_table_never_the_views() {
+        let s = sessions_write_sql(r#"[{"id":"00000000-0000-0000-0000-000000000001","user_id":"00000000-0000-0000-0000-000000000002","user_agent":"o'neil"}]"#);
+        assert!(s.contains("o''neil"), "{s}");
+        assert!(s.contains("DELETE FROM k2.auth_sessions s WHERE NOT EXISTS"), "{s}");
+        assert!(s.contains("INSERT INTO k2.auth_sessions AS s"), "{s}");
+        assert!(!s.contains("FROM auth.sessions") && !s.contains("INTO auth.sessions"), "the views queue sign-outs; the projection writes the table: {s}");
+        assert!(!s.contains("{{") && !s.contains("}}"), "{s}");
+    }
+
+    #[test]
+    fn queued_sign_outs_parse_or_fail_loudly() {
+        let out = "3|00000000-0000-0000-0000-00000000000a||ws_authenticator\n4|00000000-0000-0000-0000-00000000000a|00000000-0000-0000-0000-0000000000b1|ws_migrator\n";
+        let v = parse_signouts(out).unwrap();
+        assert_eq!(v.len(), 2);
+        assert_eq!(v[0], Signout { seq: 3, user_id: "00000000-0000-0000-0000-00000000000a".into(), session_id: None, queued_by: "ws_authenticator".into() });
+        assert_eq!(v[1].session_id.as_deref(), Some("00000000-0000-0000-0000-0000000000b1"));
+        assert!(parse_signouts("").unwrap().is_empty());
+        for bad in ["x|00000000-0000-0000-0000-00000000000a||m", "5|not-a-uuid||m", "5|00000000-0000-0000-0000-00000000000a|zz|m", "5|only"] {
+            assert!(parse_signouts(bad).is_err(), "{bad}");
+        }
+        assert!(SIGNOUT_READ_SQL.contains(&format!("LIMIT {SIGNOUT_BATCH};")), "{SIGNOUT_READ_SQL}");
+    }
+
 }

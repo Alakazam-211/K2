@@ -439,51 +439,94 @@ ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS email_confirmed_at timestamptz;
 ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS banned_until timestamptz;
 CREATE INDEX IF NOT EXISTS users_email_idx ON auth.users (lower(email));
 REVOKE ALL ON TABLE auth.users FROM PUBLIC, anon, authenticated, service_role;
-CREATE OR REPLACE FUNCTION k2.sessions_not_built() RETURNS trigger
-LANGUAGE plpgsql
-SET search_path = pg_catalog, pg_temp
-AS $k2fn$
-BEGIN
-  RAISE EXCEPTION 'auth.sessions and auth.refresh_tokens are not built in {PRODUCT_NAME} yet: end a user''s sessions with {CLI_NAME} app user sessions <user> --app <app> --revoke-all'
-    USING ERRCODE = 'feature_not_supported';
-END;
-$k2fn$;
-CREATE OR REPLACE FUNCTION k2.sessions_stub()
-RETURNS TABLE (id uuid, user_id uuid, created_at timestamptz, updated_at timestamptz, factor_id uuid, aal text,
-               not_after timestamptz, refreshed_at timestamp, user_agent text, ip inet, tag text)
-LANGUAGE plpgsql
-VOLATILE
-SET search_path = pg_catalog, pg_temp
-AS $k2fn$
-BEGIN
-  RAISE EXCEPTION 'auth.sessions is not built in {PRODUCT_NAME} yet: end a user''s sessions with {CLI_NAME} app user sessions <user> --app <app> --revoke-all'
-    USING ERRCODE = 'feature_not_supported';
-END;
-$k2fn$;
-CREATE OR REPLACE FUNCTION k2.refresh_tokens_stub()
-RETURNS TABLE (instance_id uuid, id bigint, token text, user_id text, revoked boolean, created_at timestamptz,
-               updated_at timestamptz, parent text, session_id uuid)
+CREATE TABLE IF NOT EXISTS k2.auth_sessions (
+  id uuid PRIMARY KEY,
+  user_id uuid NOT NULL,
+  created_at timestamptz NOT NULL,
+  updated_at timestamptz NOT NULL,
+  not_after timestamptz,
+  refreshed_at timestamp,
+  user_agent text
+);
+CREATE INDEX IF NOT EXISTS auth_sessions_user_idx ON k2.auth_sessions (user_id);
+CREATE TABLE IF NOT EXISTS k2.signout_queue (
+  seq bigserial PRIMARY KEY,
+  user_id uuid NOT NULL,
+  session_id uuid,
+  queued_at timestamptz NOT NULL DEFAULT now(),
+  queued_by text NOT NULL
+);
+REVOKE ALL ON TABLE k2.auth_sessions, k2.signout_queue FROM PUBLIC;
+CREATE OR REPLACE FUNCTION k2.signout_queue_add(uid uuid, sid uuid) RETURNS void
 LANGUAGE plpgsql
 VOLATILE
+SECURITY DEFINER
 SET search_path = pg_catalog, pg_temp
 AS $k2fn$
 BEGIN
-  RAISE EXCEPTION 'auth.refresh_tokens is not built in {PRODUCT_NAME} yet: end a user''s sessions with {CLI_NAME} app user sessions <user> --app <app> --revoke-all'
-    USING ERRCODE = 'feature_not_supported';
+  DELETE FROM k2.auth_sessions WHERE id = sid;
+  -- The user's last listed session: every session of theirs ends (one
+  -- that started after K2 last wrote the list too).
+  IF sid IS NULL OR NOT EXISTS (SELECT 1 FROM k2.auth_sessions WHERE user_id = uid) THEN
+    sid := NULL;
+  END IF;
+  INSERT INTO k2.signout_queue (user_id, session_id, queued_by) VALUES (uid, sid, session_user::text);
 END;
 $k2fn$;
-CREATE OR REPLACE VIEW auth.sessions AS SELECT * FROM k2.sessions_stub();
-CREATE OR REPLACE VIEW auth.refresh_tokens AS SELECT * FROM k2.refresh_tokens_stub();
-ALTER FUNCTION k2.sessions_stub() OWNER TO {m};
-ALTER FUNCTION k2.refresh_tokens_stub() OWNER TO {m};
+REVOKE ALL ON FUNCTION k2.signout_queue_add(uuid, uuid) FROM PUBLIC;
+CREATE OR REPLACE FUNCTION k2.sessions_write() RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp
+AS $k2fn$
+BEGIN
+  IF TG_OP <> 'DELETE' THEN
+    RAISE EXCEPTION '% on auth.sessions is not supported: {PRODUCT_NAME} writes the sessions; DELETE signs a session out (or {CLI_NAME} app user sessions <user> --app <app> --revoke-all)', TG_OP
+      USING ERRCODE = 'feature_not_supported';
+  END IF;
+  PERFORM k2.signout_queue_add(OLD.user_id, OLD.id);
+  RETURN OLD;
+END;
+$k2fn$;
+CREATE OR REPLACE FUNCTION k2.refresh_tokens_write() RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp
+AS $k2fn$
+BEGIN
+  IF TG_OP <> 'DELETE' THEN
+    RAISE EXCEPTION '% on auth.refresh_tokens is not supported: {PRODUCT_NAME} writes the sessions; DELETE signs a session out (or {CLI_NAME} app user sessions <user> --app <app> --revoke-all)', TG_OP
+      USING ERRCODE = 'feature_not_supported';
+  END IF;
+  PERFORM k2.signout_queue_add(OLD.user_id::uuid, OLD.session_id);
+  RETURN OLD;
+END;
+$k2fn$;
+CREATE OR REPLACE VIEW auth.sessions AS
+  SELECT s.id, s.user_id, s.created_at, s.updated_at, NULL::uuid AS factor_id, 'aal1'::text AS aal,
+         s.not_after, s.refreshed_at, s.user_agent, NULL::inet AS ip, NULL::text AS tag
+  FROM k2.auth_sessions s;
+CREATE OR REPLACE VIEW auth.refresh_tokens AS
+  SELECT NULL::uuid AS instance_id, hashtextextended(s.id::text, 0) AS id, ''::text AS token, s.user_id::text AS user_id,
+         false AS revoked, s.created_at, s.updated_at, NULL::text AS parent, s.id AS session_id
+  FROM k2.auth_sessions s;
 DROP TRIGGER IF EXISTS k2_not_built ON auth.sessions;
-CREATE TRIGGER k2_not_built INSTEAD OF INSERT OR UPDATE OR DELETE ON auth.sessions FOR EACH ROW EXECUTE FUNCTION k2.sessions_not_built();
 DROP TRIGGER IF EXISTS k2_not_built ON auth.refresh_tokens;
-CREATE TRIGGER k2_not_built INSTEAD OF INSERT OR UPDATE OR DELETE ON auth.refresh_tokens FOR EACH ROW EXECUTE FUNCTION k2.sessions_not_built();
+DROP TRIGGER IF EXISTS k2_write ON auth.sessions;
+CREATE TRIGGER k2_write INSTEAD OF INSERT OR UPDATE OR DELETE ON auth.sessions FOR EACH ROW EXECUTE FUNCTION k2.sessions_write();
+DROP TRIGGER IF EXISTS k2_write ON auth.refresh_tokens;
+CREATE TRIGGER k2_write INSTEAD OF INSERT OR UPDATE OR DELETE ON auth.refresh_tokens FOR EACH ROW EXECUTE FUNCTION k2.refresh_tokens_write();
+DROP FUNCTION IF EXISTS k2.sessions_not_built();
+DROP FUNCTION IF EXISTS k2.sessions_stub();
+DROP FUNCTION IF EXISTS k2.refresh_tokens_stub();
 REVOKE ALL ON auth.sessions, auth.refresh_tokens FROM PUBLIC;
 ALTER VIEW auth.sessions OWNER TO {m};
 ALTER VIEW auth.refresh_tokens OWNER TO {m};
-ALTER FUNCTION k2.sessions_not_built() OWNER TO {m};
+ALTER TABLE k2.auth_sessions OWNER TO {m};
+ALTER TABLE k2.signout_queue OWNER TO {m};
+ALTER FUNCTION k2.signout_queue_add(uuid, uuid) OWNER TO {m};
+ALTER FUNCTION k2.sessions_write() OWNER TO {m};
+ALTER FUNCTION k2.refresh_tokens_write() OWNER TO {m};
 COMMENT ON TABLE auth.users IS '{PRODUCT_NAME} writes this table from the App''s users ({CLI_NAME} app compat sync-users); it is not the user store.';
 ALTER SCHEMA auth OWNER TO {m};
 ALTER TABLE auth.users OWNER TO {m};
@@ -495,7 +538,7 @@ ALTER FUNCTION auth.jwt() OWNER TO {m};
 ALTER FUNCTION auth.uid() OWNER TO {m};
 ALTER FUNCTION auth.role() OWNER TO {m};
 ALTER FUNCTION auth.email() OWNER TO {m};
-REVOKE ALL ON TABLE k2.claims_key, auth.users FROM PUBLIC;
+REVOKE ALL ON TABLE k2.claims_key, auth.users, k2.auth_sessions, k2.signout_queue FROM PUBLIC;
 DO $k2c$
 DECLARE
   g record;
@@ -503,7 +546,7 @@ BEGIN
   FOR g IN
     SELECT DISTINCT c.oid::regclass::text AS rel, pg_catalog.pg_get_userbyid(a.grantee) AS who
     FROM pg_catalog.pg_class c CROSS JOIN LATERAL pg_catalog.aclexplode(c.relacl) a
-    WHERE c.oid IN ('k2.claims_key'::regclass, 'auth.users'::regclass) AND a.grantee <> 0 AND a.grantee <> c.relowner
+    WHERE c.oid IN ('k2.claims_key'::regclass, 'auth.users'::regclass, 'k2.auth_sessions'::regclass, 'k2.signout_queue'::regclass) AND a.grantee <> 0 AND a.grantee <> c.relowner
   LOOP
     EXECUTE format('REVOKE ALL ON TABLE %s FROM %I', g.rel, g.who);
   END LOOP;
@@ -512,7 +555,7 @@ BEGIN
     FROM pg_catalog.pg_class c
     JOIN pg_catalog.pg_attribute t ON t.attrelid = c.oid
     CROSS JOIN LATERAL pg_catalog.aclexplode(t.attacl) a
-    WHERE c.oid IN ('k2.claims_key'::regclass, 'auth.users'::regclass) AND a.grantee <> c.relowner
+    WHERE c.oid IN ('k2.claims_key'::regclass, 'auth.users'::regclass, 'k2.auth_sessions'::regclass, 'k2.signout_queue'::regclass) AND a.grantee <> c.relowner
   LOOP
     IF g.gid = 0 THEN
       EXECUTE format('REVOKE ALL (%I) ON TABLE %s FROM PUBLIC', g.attname, g.rel);
@@ -665,6 +708,36 @@ mod tests {
             assert_eq!(q.matches(&literal(m)).count(), 1, "{m}: {q}");
         }
         assert!(q.contains("THEN 'none'") && q.contains("ELSE 'other' END"), "{q}");
+    }
+
+    #[test]
+    fn auth_sessions_is_a_projection_whose_delete_queues_a_sign_out() {
+        let s = auth_schema_sql("ws_jobs", "ws_jobs_authenticator").unwrap();
+        assert!(!s.contains("not built in"), "auth.sessions is built now: {s}");
+        assert!(!s.contains("CREATE OR REPLACE FUNCTION k2.sessions_stub"), "{s}");
+        assert!(s.contains("DROP FUNCTION IF EXISTS k2.sessions_stub();"), "an older install's stub goes: {s}");
+        assert!(s.contains("DROP TRIGGER IF EXISTS k2_not_built ON auth.sessions;"), "{s}");
+        for view in ["auth.sessions", "auth.refresh_tokens"] {
+            assert!(s.contains(&format!("CREATE OR REPLACE VIEW {view} AS")), "{view}: {s}");
+            assert!(s.contains(&format!("CREATE TRIGGER k2_write INSTEAD OF INSERT OR UPDATE OR DELETE ON {view} FOR EACH ROW")), "{view}: {s}");
+            assert!(s.contains(&format!("ALTER VIEW {view} OWNER TO \"ws_jobs_migrator\";")), "{view}: {s}");
+        }
+        // The same columns, in the same order, as the stub views had (CREATE
+        // OR REPLACE VIEW over an older install keeps them).
+        assert!(s.contains("SELECT s.id, s.user_id, s.created_at, s.updated_at, NULL::uuid AS factor_id, 'aal1'::text AS aal,\n         s.not_after, s.refreshed_at, s.user_agent, NULL::inet AS ip, NULL::text AS tag"), "{s}");
+        assert!(s.contains("''::text AS token"), "a refresh token's value is never in the database: {s}");
+        // Only the definer writes the queue; nobody else holds a right on it.
+        let q = s.find("CREATE OR REPLACE FUNCTION k2.signout_queue_add(uid uuid, sid uuid)").expect("queue fn");
+        assert!(s[q..].starts_with("CREATE OR REPLACE FUNCTION k2.signout_queue_add(uid uuid, sid uuid) RETURNS void\nLANGUAGE plpgsql\nVOLATILE\nSECURITY DEFINER"), "{s}");
+        assert!(s.contains("REVOKE ALL ON FUNCTION k2.signout_queue_add(uuid, uuid) FROM PUBLIC;"), "{s}");
+        assert!(s.contains("REVOKE ALL ON TABLE k2.auth_sessions, k2.signout_queue FROM PUBLIC;"), "{s}");
+        for f in ["k2.signout_queue_add(uuid, uuid)", "k2.sessions_write()", "k2.refresh_tokens_write()"] {
+            assert!(s.contains(&format!("ALTER FUNCTION {f} OWNER TO \"ws_jobs_migrator\";")), "{f}: {s}");
+        }
+        assert!(s.contains("'k2.auth_sessions'::regclass, 'k2.signout_queue'::regclass) AND a.grantee <> 0"), "compat on again takes stray rights back: {s}");
+        // The last listed session of a user signs out every session of theirs.
+        assert!(s.contains("IF sid IS NULL OR NOT EXISTS (SELECT 1 FROM k2.auth_sessions WHERE user_id = uid) THEN\n    sid := NULL;"), "{s}");
+        assert!(s.contains("RETURN OLD;"), "a DELETE counts its rows, as on Supabase: {s}");
     }
 
     #[test]

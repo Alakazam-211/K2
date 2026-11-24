@@ -189,6 +189,11 @@ CREATE TABLE auth.users (instance_id uuid, id uuid PRIMARY KEY, aud varchar(255)
   raw_user_meta_data jsonb, created_at timestamptz, updated_at timestamptz, phone text, banned_until timestamptz,
   is_sso_user boolean NOT NULL DEFAULT false, deleted_at timestamptz, is_anonymous boolean NOT NULL DEFAULT false);
 CREATE TABLE auth.identities (id uuid PRIMARY KEY, user_id uuid REFERENCES auth.users(id) ON DELETE CASCADE, provider text);
+CREATE TABLE auth.sessions (id uuid PRIMARY KEY, user_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE, created_at timestamptz,
+  updated_at timestamptz, factor_id uuid, aal text, not_after timestamptz, refreshed_at timestamp, user_agent text, ip inet, tag text);
+CREATE TABLE auth.refresh_tokens (instance_id uuid, id bigserial PRIMARY KEY, token varchar(255), user_id varchar(255), revoked boolean,
+  created_at timestamptz, updated_at timestamptz, parent varchar(255), session_id uuid REFERENCES auth.sessions(id) ON DELETE CASCADE);
+ALTER TABLE auth.sessions OWNER TO supabase_auth_admin; ALTER TABLE auth.refresh_tokens OWNER TO supabase_auth_admin;
 CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$
   SELECT nullif(coalesce(current_setting('request.jwt.claim.sub', true), (current_setting('request.jwt.claims', true)::jsonb ->> 'sub')), '')::uuid $$;
 CREATE FUNCTION auth.role() RETURNS text LANGUAGE sql STABLE AS $$
@@ -242,6 +247,8 @@ CREATE FUNCTION public.org_member_count(o uuid) RETURNS bigint LANGUAGE sql STAB
 CREATE FUNCTION public.handle_new_user() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
   BEGIN INSERT INTO public.profiles (id, full_name) VALUES (NEW.id, NEW.raw_user_meta_data ->> 'full_name'); RETURN NEW; END $$;
 CREATE TRIGGER on_auth_user_created AFTER INSERT ON auth.users FOR EACH ROW EXECUTE FUNCTION public.handle_new_user();
+CREATE FUNCTION public.revoke_user_sessions(target uuid) RETURNS void LANGUAGE sql SECURITY DEFINER SET search_path = '' AS $$
+  DELETE FROM auth.sessions WHERE user_id = target; DELETE FROM auth.refresh_tokens WHERE user_id = target::text $$;
 CREATE FUNCTION public.read_secret(n text) RETURNS text LANGUAGE plpgsql SECURITY DEFINER AS $$
   BEGIN RETURN (SELECT decrypted_secret FROM vault.decrypted_secrets WHERE name = n); END $$;
 CREATE POLICY "Members read their orgs" ON public.orgs FOR SELECT TO authenticated USING (id IN (SELECT public.user_org_ids()));
@@ -348,6 +355,7 @@ fn real_pg_import_supabase_end_to_end() {
         Err(Refusal::Unresolved(r)) => {
             let list = r["unresolved"].to_string();
             c.check("unresolved: vault.decrypted_secrets named, by object", list.contains("vault.decrypted_secrets") && list.contains("read_secret"), &list);
+            c.check("auth.sessions and auth.refresh_tokens are not unresolved (K2 has them)", !list.contains("auth.sessions") && !list.contains("auth.refresh_tokens"), &list);
         }
         other => c.check("an unresolved reference stops the import", false, format!("{other:?}")),
     }
@@ -395,6 +403,10 @@ fn real_pg_import_supabase_end_to_end() {
     c.check("every table, sequence and index in public and storage is the migrator's", foreign == "0", &foreign);
     let fowner = b.su(DST_PORT, db, "SELECT string_agg(DISTINCT pg_get_userbyid(p.proowner), ',') FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public';");
     c.check("functions (SECURITY DEFINER too) are the migrator's", fowner == migrator, &fowner);
+    let revoke = b.su(DST_PORT, db, "SELECT count(*) FROM pg_proc WHERE proname = 'revoke_user_sessions';");
+    c.check("revoke_user_sessions() (auth.sessions in a SQL body) restored", revoke == "1", &revoke);
+    let views = b.su(DST_PORT, db, "SELECT string_agg(c.relname || ':' || c.relkind, ',' ORDER BY c.relname) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'auth' AND c.relname IN ('sessions', 'refresh_tokens');");
+    c.check("auth.sessions and auth.refresh_tokens are K2's views, not Supabase's tables", views == "refresh_tokens:v,sessions:v", &views);
     let gone = b.su(DST_PORT, db, "SELECT string_agg(nspname, ',' ORDER BY nspname) FROM pg_namespace WHERE nspname IN ('realtime', 'vault', 'graphql_public', 'supabase_migrations');");
     c.check("Supabase's own schemas are gone", gone.is_empty(), &gone);
     let roles = b.su(DST_PORT, "postgres", "SELECT string_agg(rolname || ':' || rolcanlogin || rolbypassrls, ',' ORDER BY rolname) FROM pg_roles WHERE rolname IN ('anon', 'authenticated', 'service_role', 'supabase_admin', 'app_reporter');");

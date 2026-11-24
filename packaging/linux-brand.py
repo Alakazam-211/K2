@@ -44,10 +44,14 @@ packages do not change"; shipped code reads /usr/bin/k2-daemon,
     (1) enables the unit for every user (systemctl --global enable), so a
     headless box or a reboot before the first app launch still starts the
     K5 daemon, which runs the home move at its first boot; and (2) for
-    each user whose systemd manager is running, reloads it and restarts a
-    running k2-daemon.service: K2's daemon (running from the deleted old
-    binary) stops and K5's starts. KillMode=process keeps the agents. On
-    removal the global enable goes; ~/.k2 (and ~/.k5) are left alone.
+    each user whose k2-daemon.service is ACTIVE (a stopped one is never
+    started), moves it onto the new binary: a reload where the unit has
+    the hand-off drop-in (the new binary takes over; if it can't start,
+    K2's daemon keeps serving), else a restart, then one more start if the
+    unit isn't active; each step is logged to the install output and the
+    journal, and a failure gets its own line (K2's ruling, 11-24).
+    KillMode=process keeps the agents. On removal the global enable goes;
+    ~/.k2 (and ~/.k5) are left alone.
   - The K2 floor. Once K5 has moved the home, a K2 daemon older than the
     bridge can't read the move marker and would run on K5's data. Every
     K2 package is at or below the bridge, so while K5 is installed no K2
@@ -55,7 +59,7 @@ packages do not change"; shipped code reads /usr/bin/k2-daemon,
     transaction that installs k2 or k2-bin and stops it (AbortOnFail);
     dpkg refuses k2-daemon by Conflicts, and apt removes k5-daemon only on
     an explicit yes. Going back is a deliberate pacman -R k5 / apt remove
-    first. The bridge version is FLOOR below.
+    first. The bridge version comes from brand/k2-bridge-version.txt.
 
 The brand file is read with tomllib (python 3.11+), the same fields
 scripts/brand-values.mjs reads; anything missing falls back to brand/k2's
@@ -73,8 +77,20 @@ ROOT = Path(__file__).resolve().parent.parent
 ARCH = ROOT / "packaging" / "arch"
 DEFAULT_BRAND = "brand/k2"
 # The bridge: the last K2 release (the 0.46.x that reads the K5 move
-# marker). No K2 package goes in over K5 (all are at or below it).
-FLOOR = "0.46.20"
+# marker). No K2 package goes in over K5 (all are at or below it). Read
+# from its one place, brand/k2-bridge-version.txt.
+BRIDGE_FILE = ROOT / "brand" / "k2-bridge-version.txt"
+
+
+def bridge_version(path=BRIDGE_FILE):
+    try:
+        lines = [l.strip() for l in path.read_text().splitlines()]
+    except OSError as e:
+        fail(f"{path}: {e}")
+    vals = [l for l in lines if l and not l.startswith("#")]
+    if len(vals) != 1 or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", vals[0]):
+        fail(f"{path}: want one x.y.z line, found {vals!r}")
+    return vals[0]
 # Brands that rename our own product (they ship K2's update keys:
 # scripts/brand-values.mjs OWN_KEY_BRANDS): their packages take K2's place.
 OWN_RENAMES = {"k5"}
@@ -204,14 +220,11 @@ _k5_restart_running() {
     local u
     command -v systemctl >/dev/null 2>&1 || return 0
     for u in $(_k5_running_users); do
-        systemctl --user -M "$u@" daemon-reload >/dev/null 2>&1 || true
-        if systemctl --user -M "$u@" try-restart k2-daemon.service >/dev/null 2>&1; then
-            echo "@PRODUCT@: restarted the daemon of $u onto the new binary (if it was running)."
-        else
-            echo "@PRODUCT@: could not restart the daemon of $u; they run: systemctl --user restart k2-daemon"
-        fi
+        _k5_restart_one "$u"
     done
 }
+
+@RESTART@
 
 post_install() {
     _k2_wake_cap
@@ -273,7 +286,7 @@ exit 1
 
 
 def fill(template, b, pkg):
-    out = template
+    out = template.replace("@RESTART@", RESTART_SH)
     for k, v in {
         "@PKG@": pkg,
         "@PRODUCT@": b.product,
@@ -282,7 +295,7 @@ def fill(template, b, pkg):
         "@GUI@": b.gui_binary,
         "@K2PKG@": b.k2_cli,
         "@K2PRODUCT@": b.k2_product,
-        "@FLOOR@": FLOOR,
+        "@FLOOR@": bridge_version(),
     }.items():
         out = out.replace(k, v)
     return out
@@ -383,6 +396,9 @@ POSTINST = '''#!/bin/sh
 # @PKG@-daemon postinst (packaging/linux-brand.py): the unit swap, as the
 # Arch package's. Respects DPKG_ROOT. Best effort: never fails the install.
 set -e
+
+@RESTART@
+
 if [ "$1" = "configure" ] && command -v systemctl >/dev/null 2>&1; then
     systemctl --root="${DPKG_ROOT:-/}" --global enable k2-daemon.service >/dev/null 2>&1 \\
         || echo "@PRODUCT@: could not enable k2-daemon.service for every user; enable it yourself: systemctl --user enable --now k2-daemon"
@@ -391,14 +407,58 @@ if [ "$1" = "configure" ] && command -v systemctl >/dev/null 2>&1; then
             [ -d "$d/systemd" ] || continue
             u="$(getent passwd "${d##*/}" 2>/dev/null | cut -d: -f1)"
             [ -n "$u" ] || continue
-            systemctl --user -M "$u@" daemon-reload >/dev/null 2>&1 || true
-            systemctl --user -M "$u@" try-restart k2-daemon.service >/dev/null 2>&1 \\
-                || echo "@PRODUCT@: could not restart the daemon of $u; they run: systemctl --user restart k2-daemon"
+            _k5_restart_one "$u"
         done
     fi
 fi
 exit 0
 '''
+
+# One user's daemon onto the new binary (K2's ruling, 11-24): only an
+# ACTIVE k2-daemon.service is touched, a stopped one is never started;
+# every step is logged (install output and the journal); a user whose
+# move fails gets a line saying so. Shared by the Arch install file and the
+# deb postinst (POSIX sh).
+RESTART_SH = r'''# _k5_log <text>: a line in the install output and in the journal.
+_k5_log() {
+    echo "@PRODUCT@: $*"
+    if command -v logger >/dev/null 2>&1; then logger -t @PKG@-package -- "$*" 2>/dev/null || true; fi
+    return 0
+}
+
+# _k5_restart_one <user>: move that user's running daemon onto the new
+# binary. With the hand-off drop-in (the unit can reload) it is a reload:
+# the new binary takes the daemon over, and if it can't start, the old
+# (K2) daemon keeps serving. Without it a restart; if the unit is not
+# active after it, one more start. Nothing stays down quietly.
+_k5_restart_one() {
+    _u="$1"
+    systemctl --user -M "$_u@" daemon-reload >/dev/null 2>&1 || true
+    if ! systemctl --user -M "$_u@" is-active --quiet k2-daemon.service 2>/dev/null; then
+        _k5_log "the daemon of $_u is not running; left as it is"
+        return 0
+    fi
+    if [ "$(systemctl --user -M "$_u@" show -p CanReload --value k2-daemon.service 2>/dev/null)" = "yes" ]; then
+        if systemctl --user -M "$_u@" reload k2-daemon.service >/dev/null 2>&1; then
+            _k5_log "handed the daemon of $_u over to the new binary (systemctl reload)"
+        else
+            _k5_log "could not hand the daemon of $_u over; it keeps running the old one until they run: systemctl --user restart k2-daemon"
+        fi
+        return 0
+    fi
+    if systemctl --user -M "$_u@" restart k2-daemon.service >/dev/null 2>&1 \
+        && systemctl --user -M "$_u@" is-active --quiet k2-daemon.service 2>/dev/null; then
+        _k5_log "restarted the daemon of $_u onto the new binary"
+        return 0
+    fi
+    systemctl --user -M "$_u@" start k2-daemon.service >/dev/null 2>&1 || true
+    if systemctl --user -M "$_u@" is-active --quiet k2-daemon.service 2>/dev/null; then
+        _k5_log "the restart of the daemon of $_u failed once; it was started again and runs"
+    else
+        _k5_log "could not restart the daemon of $_u: it is DOWN; they run: systemctl --user restart k2-daemon (journalctl --user -u k2-daemon says why)"
+    fi
+    return 0
+}'''
 
 POSTRM = '''#!/bin/sh
 # @PKG@-daemon postrm (packaging/linux-brand.py): the global enable goes on

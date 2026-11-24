@@ -285,14 +285,16 @@ pub fn binary_versions(bytes: &[u8]) -> Vec<String> {
 }
 
 /// True when the file at `path` (links followed) is a program carrying the
-/// k5 binary's version marker (any version): an ELF or Mach-O file.
+/// k5 binary's version marker (any version): an ELF, Mach-O or Windows
+/// (PE, `MZ`) file.
 pub fn is_k5_binary(path: &Path) -> bool {
     let Some(head) = head_of(path) else { return false };
     let magic = head.get(..4).unwrap_or_default();
     let program = magic == b"\x7fELF"
         || magic == [0xcf, 0xfa, 0xed, 0xfe]
         || magic == [0xce, 0xfa, 0xed, 0xfe]
-        || magic == [0xca, 0xfe, 0xba, 0xbe];
+        || magic == [0xca, 0xfe, 0xba, 0xbe]
+        || magic.starts_with(b"MZ");
     if !program {
         return false;
     }
@@ -492,6 +494,24 @@ pub fn binary_in_dir_if_on(on: bool, dir: &Path, want: Option<&str>) -> Result<P
 /// [`is_k2_cli_target`]: a link to a deleted old bundle's binary is K2's).
 pub fn is_binary_target(target: &Path) -> bool {
     target.file_name().is_some_and(|n| n == BINARY_FILE)
+}
+
+/// The binary's file name on Windows.
+const BINARY_EXE: &str = "k5-cli.exe";
+
+/// Windows: the k5 binary in `dir`, the app's install folder, when the
+/// switch is `on`, checked against `want`, the version of the script it
+/// replaces. A k5-brand installer ships it there; a k2-brand one ships
+/// none until the Windows programs are Authenticode-signed, so with the
+/// default brand this is never a path. `k2_client::win_cli::point_commands`
+/// copies it into the bin folder as `k5.exe`, with `k2.exe` a hard link.
+pub fn windows_binary_in_dir_if_on(on: bool, dir: &Path, want: Option<&str>) -> Result<PathBuf, String> {
+    if !on {
+        return Err("the switch is off".to_string());
+    }
+    let binary = dir.join(BINARY_EXE);
+    check_binary(&binary, want)?;
+    Ok(binary)
 }
 // k5-cli guard: end
 

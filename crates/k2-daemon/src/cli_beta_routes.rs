@@ -281,6 +281,16 @@ pub fn relink() -> Value {
             None => {}
         }
     }
+    // Windows: `%LOCALAPPDATA%\K2\bin` (the launchers, or the k5 program
+    // beside this daemon, the app's folder), when the app installed it.
+    #[cfg(windows)]
+    if let Some(dir) = std::env::current_exe().ok().and_then(|e| e.parent().map(std::path::Path::to_path_buf)) {
+        match k2_core::win_cli::point_installed_commands(&dir) {
+            Ok(Some(path)) => lines.push(format!("the command runs {}", path.display())),
+            Ok(None) => {}
+            Err(e) => lines.push(format!("couldn't point the command: {e}")),
+        }
+    }
     json!(lines)
 }
 

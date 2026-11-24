@@ -187,17 +187,24 @@ fn linux_write_cli(
     Ok(())
 }
 
-/// Windows: user-scoped install root (`%LOCALAPPDATA%\K2`).
+/// Windows: user-scoped install root (`%LOCALAPPDATA%\K2`, the brand's
+/// product name).
 #[cfg(windows)]
 fn windows_k2_home() -> Result<PathBuf, String> {
-    let local = std::env::var_os("LOCALAPPDATA")
-        .ok_or_else(|| "LOCALAPPDATA is not set".to_string())?;
-    Ok(PathBuf::from(local).join("K2"))
+    k2_client::win_cli::install_root()
 }
 
+/// The brand command's launcher (`bin\k2.cmd` with the default brand).
 #[cfg(windows)]
 fn windows_cli_cmd_path() -> Result<PathBuf, String> {
-    Ok(windows_k2_home()?.join("bin").join("k2.cmd"))
+    Ok(windows_k2_home()?.join("bin").join(format!("{}.cmd", k2_client::brand::CLI_NAME)))
+}
+
+/// The brand command as the k5 program (`bin\k2.exe` with the default
+/// brand), when the switch put it there.
+#[cfg(windows)]
+fn windows_cli_exe_path() -> Result<PathBuf, String> {
+    Ok(windows_k2_home()?.join("bin").join(format!("{}.exe", k2_client::brand::CLI_NAME)))
 }
 
 /// Write a `k2.cmd` launcher that runs the bundled bash CLI via Git Bash.
@@ -266,8 +273,16 @@ fn windows_cli_install(cli_script: &Path, legacy_shim: &Option<PathBuf>) -> Resu
         let _ = fs::copy(shim, cli_dir.join("k2so"));
     }
 
-    let cmd_path = bin_dir.join("k2.cmd");
-    write_windows_cli_cmd(&cmd_path, &dest_script)?;
+    // The brand's commands: the launchers for the script, or, with the
+    // owner's k5 switch on and this release's k5 program beside the app,
+    // that program (k2_client::win_cli::point_commands; k2-brand installs
+    // ship no program until Authenticode, so the launchers).
+    let app_dir = std::env::current_exe()
+        .ok()
+        .and_then(|e| e.parent().map(Path::to_path_buf))
+        .ok_or_else(|| "can't tell the app's folder".to_string())?;
+    let cmd_path = k2_client::win_cli::point_installed_commands(&app_dir)?
+        .ok_or_else(|| format!("the CLI copy at {} is missing", dest_script.display()))?;
     if legacy_shim.is_some() && had_alias {
         let shim_script = cli_dir.join("k2so");
         if shim_script.exists() {
@@ -283,8 +298,15 @@ fn windows_cli_install(cli_script: &Path, legacy_shim: &Option<PathBuf>) -> Resu
 fn windows_cli_uninstall() -> Result<(), String> {
     let home = windows_k2_home()?;
     let bin_dir = home.join("bin");
-    let _ = fs::remove_file(bin_dir.join("k2.cmd"));
+    for name in k2_client::win_cli::launcher_names() {
+        let _ = fs::remove_file(bin_dir.join(format!("{name}.cmd")));
+    }
     let _ = fs::remove_file(bin_dir.join("k2so.cmd"));
+    let _ = k2_client::win_cli::remove_programs(
+        &bin_dir,
+        &k2_client::win_cli::program_names(),
+        k2_client::cli_install::is_k5_binary,
+    );
     // Leave PATH entry (harmless empty dir); removing PATH entries is racy.
     let _ = fs::remove_dir_all(home.join("cli"));
     Ok(())
@@ -316,7 +338,9 @@ pub(crate) fn cli_symlink_needs_heal() -> bool {
         let Ok(cmd) = windows_cli_cmd_path() else {
             return false;
         };
-        if !cmd.exists() {
+        // The launcher, or the k5 program under the command's name.
+        let exe_is_k5 = windows_cli_exe_path().is_ok_and(|p| k2_client::cli_install::is_k5_binary(&p));
+        if !cmd.exists() && !exe_is_k5 {
             return true;
         }
         let script = windows_k2_home()

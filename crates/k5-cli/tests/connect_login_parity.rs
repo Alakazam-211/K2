@@ -342,6 +342,29 @@ fn check(r: &Rig, acct: &Stub, row: &Row) {
             "{}: the binary (no python3: {nopy}) against bash",
             c.name
         );
+        if c.tty.is_some() {
+            let bt = r.tty_run(Side::Bash);
+            assert!(bt.restored, "{}: bash left the terminal changed", c.name);
+            let side = if *nopy { Side::NoPython3 } else { Side::Rust };
+            assert_eq!(
+                r.tty_run(side),
+                bt,
+                "{}: the screen and the terminal after (no python3: {nopy})",
+                c.name
+            );
+        }
+    }
+}
+
+/// `c` at a terminal with no controlling terminal: stdin a pseudo
+/// terminal, the steps played ([`Tty`]).
+fn at_tty(c: Case, steps: &'static [TtyStep]) -> Case {
+    Case {
+        tty: Some(Tty {
+            stdout: false,
+            steps,
+        }),
+        ..c
     }
 }
 
@@ -993,6 +1016,211 @@ fn connect_login_with_a_password_and_no_terminal_answers_as_the_shell_does() {
     ];
     for row in &rows {
         check(&r, &acct, row);
+    }
+}
+
+/// The password at a terminal that is stdin but no controlling terminal
+/// (the native bar's `tty` row): Python's getpass can't open `/dev/tty`,
+/// so it turns stdin's echo off (`TCSAFLUSH`), writes its prompt on
+/// stderr, reads the line from stdin and puts the terminal back. The
+/// email is read as `read -r` reads it, its echo on. Each row's screen
+/// (the echo of what was typed) and the terminal after must be the
+/// shell's; the password is never on the screen.
+#[test]
+fn connect_login_with_a_password_at_stdin_s_terminal_answers_as_the_shell_does() {
+    const EMAIL_THEN_PASSWORD: &[TtyStep] = &[
+        TtyStep::Err("email: "),
+        TtyStep::Type(b"me@acme.example\n"),
+        TtyStep::Either("password: "),
+        TtyStep::Type(b"hunter2-5353\n"),
+    ];
+    const PASSWORD: &[TtyStep] = &[
+        TtyStep::Either("password: "),
+        TtyStep::Type(b"hunter2-5353\n"),
+    ];
+    const EMPTY: &[TtyStep] = &[TtyStep::Either("password: "), TtyStep::Type(b"\n")];
+    const CTRL_D: &[TtyStep] = &[TtyStep::Either("password: "), TtyStep::Type(b"\x04")];
+    const CTRL_D_AFTER: &[TtyStep] = &[
+        TtyStep::Either("password: "),
+        TtyStep::Type(b"hunter2"),
+        TtyStep::Type(b"\x04"),
+        TtyStep::Type(b"\x04"),
+    ];
+    let r = Rig::new(VERB, "login-tty");
+    let acct = account_stub();
+    let url = db(&acct);
+    let env: &[(&'static str, &str)] = &[("K2_CONNECT_DB_URL", url)];
+    let started = started();
+    let words: &'static [&'static str] =
+        &["login", "--email", "me@acme.example", "--subdomain", "acme"];
+    let rows = vec![
+        row(
+            at_tty(
+                case(
+                    "stdin's terminal: email and password typed, signed in, bound, started",
+                    &["login", "--subdomain", "acme"],
+                    env,
+                    vec![ok_json(CONFIG_OK), ok_json(&started)],
+                    ready,
+                    0,
+                    2,
+                ),
+                EMAIL_THEN_PASSWORD,
+            ),
+            vec![signed_in(), ok_json(&one_row()), ok_json("[]")],
+        ),
+        row(
+            at_tty(
+                case(
+                    "stdin's terminal: the password refused",
+                    words,
+                    env,
+                    vec![],
+                    ready,
+                    1,
+                    0,
+                ),
+                PASSWORD,
+            ),
+            vec![refused()],
+        ),
+        row(
+            at_tty(
+                case(
+                    "stdin's terminal: an empty password",
+                    words,
+                    env,
+                    vec![],
+                    ready,
+                    1,
+                    0,
+                ),
+                EMPTY,
+            ),
+            vec![],
+        ),
+        row(
+            at_tty(
+                case(
+                    "stdin's terminal: Ctrl-D at the password, cancelled",
+                    words,
+                    env,
+                    vec![],
+                    ready,
+                    1,
+                    0,
+                ),
+                CTRL_D,
+            ),
+            vec![],
+        ),
+        row(
+            at_tty(
+                case(
+                    "stdin's terminal: a password ended by Ctrl-D twice stands",
+                    words,
+                    env,
+                    vec![],
+                    ready,
+                    1,
+                    0,
+                ),
+                CTRL_D_AFTER,
+            ),
+            vec![refused()],
+        ),
+    ];
+    for row in &rows {
+        check(&r, &acct, row);
+        let screen = r.tty_run(Side::Rust).screen;
+        assert!(
+            !String::from_utf8_lossy(&screen).contains("hunter2"),
+            "{}: the password was echoed: {screen:?}",
+            row.case.name
+        );
+    }
+}
+
+/// The binary alone at stdin's terminal: Ctrl-C (SIGINT to the group)
+/// during the password is Python's KeyboardInterrupt, the cancel line and
+/// exit 1; a SIGTERM there ends it by the signal. Either way what was
+/// typed was never on the screen, and the terminal is put back as it was.
+#[test]
+fn connect_login_s_password_prompt_puts_the_terminal_back() {
+    const CTRL_C: &[TtyStep] = &[
+        TtyStep::Either("password: "),
+        TtyStep::Type(b"hunter2"),
+        TtyStep::Signal(libc::SIGINT),
+    ];
+    const TERM: &[TtyStep] = &[
+        TtyStep::Either("password: "),
+        TtyStep::Type(b"hunter2"),
+        TtyStep::Signal(libc::SIGTERM),
+    ];
+    let r = Rig::new(VERB, "login-tty-signal");
+    let acct = account_stub();
+    let url = db(&acct);
+    let env: &[(&'static str, &str)] = &[("K2_CONNECT_DB_URL", url)];
+    let words: &'static [&'static str] =
+        &["login", "--email", "me@acme.example", "--subdomain", "acme"];
+    let zone = k2_client::hosts::ZONE_SUFFIX.trim_start_matches('.');
+    // `_connect_db_resolve`'s line for a K2_CONNECT_DB_URL, first.
+    let note = format!(
+        "{} connect: account server http://127.0.0.1:{} (from K2_CONNECT_DB_URL)\n",
+        k2_client::brand::CLI_NAME,
+        acct.port
+    );
+    // The prompt goes to the terminal where the session got it as its
+    // controlling terminal (Linux), else to stderr: once, in one place.
+    let prompt = format!("{zone} password: ");
+    for (name, steps, code, stderr) in [
+        (
+            "Ctrl-C at the password",
+            CTRL_C,
+            Some(1),
+            format!("{note}\nError: password prompt cancelled.\n"),
+        ),
+        (
+            "SIGTERM at the password",
+            TERM,
+            Some(128 + libc::SIGTERM),
+            note.clone(),
+        ),
+    ] {
+        let c = at_tty(case(name, words, env, vec![], ready, 1, 0), steps);
+        acct.reset(&[]);
+        let (out, log) = r.binary(&c, false);
+        let run = r.tty_run(Side::Rust);
+        let screen = String::from_utf8_lossy(&run.screen).into_owned();
+        let shown = (
+            out.stderr.matches(prompt.as_str()).count(),
+            screen.matches(prompt.as_str()).count(),
+        );
+        assert!(
+            matches!(shown, (1, 0) | (0, 1)),
+            "{name}: the prompt, once: {shown:?}\nstderr: {:?}\nscreen: {screen:?}",
+            out.stderr
+        );
+        assert_eq!(
+            (
+                out.code,
+                out.stdout.as_str(),
+                out.stderr.replacen(prompt.as_str(), "", 1)
+            ),
+            (code, "", stderr),
+            "{name}"
+        );
+        assert!(log.is_empty(), "{name}: sent {log:?}");
+        assert!(
+            acct.take_log().is_empty(),
+            "{name}: the account server was asked"
+        );
+        assert!(
+            !String::from_utf8_lossy(&run.screen).contains("hun"),
+            "{name}: echoed: {:?}",
+            run.screen
+        );
+        assert!(run.restored, "{name}: the terminal was left changed");
     }
 }
 

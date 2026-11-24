@@ -14,8 +14,13 @@
 //!    ([`crate::prompt::read_secret_stdin`]), `--token <jwt>` prints its
 //!    note. With neither: the email (`--email`, else a prompt on stderr
 //!    and one line of stdin) and the password, by Python's getpass on the
-//!    terminal ([`crate::prompt::getpass_tty`]), or from stdin when there
-//!    is no terminal to open ([`getpass_stdin`]), then the password grant
+//!    terminal ([`crate::prompt::getpass_tty`]; first bash's start-up
+//!    open of stdin's terminal, [`crate::prompt::check_dev_tty`], which
+//!    on Linux makes it the controlling terminal of a session leader
+//!    with none); with no terminal to open,
+//!    on stdin when it is a terminal, its echo off there
+//!    ([`crate::prompt::getpass_stdin_tty`]), else from stdin as it comes
+//!    ([`getpass_stdin`]); then the password grant
 //!    ([`sign_in`]).
 //! 4. `connect-account.json`, 0600, through a temporary file
 //!    ([`save_account`]); `Signed in as <email>.`.
@@ -50,8 +55,9 @@
 //! Handed to the shell ([`run`] returns `None`) before anything is
 //! printed, read or sent: a base URL the binary doesn't send itself, an
 //! `https://` one the person's proxy would carry, a password Python's
-//! getpass would read some other way than on the terminal or from a
-//! stdin that is no terminal ([`getpass_stdin_ok`]), and a daemon port
+//! getpass would read some other way than on the terminal, on a stdin
+//! that is a terminal, or from a stdin that is no terminal
+//! ([`getpass_stdin_ok`]), and a daemon port
 //! that is set but is no port curl takes.
 
 use super::logout::{self, ANON_KEY, ENV_URL};
@@ -975,6 +981,10 @@ pub fn airgap_refusal() -> Option<Option<Exit>> {
 /// words after `login`. `None`: the shell answers (see the module's
 /// notes).
 pub fn run(words: &[&str], s: &Settings, would_refuse: bool) -> Option<Exit> {
+    // bash's own start: a session leader with no controlling terminal
+    // may get stdin's terminal as one here, and the shell's getpass then
+    // reads there.
+    prompt::check_dev_tty();
     let env = match std::env::var_os(ENV_URL) {
         Some(v) => Some(v.into_string().ok()?),
         None => None,
@@ -995,7 +1005,11 @@ pub fn run(words: &[&str], s: &Settings, would_refuse: bool) -> Option<Exit> {
     let parsed = parse(words);
     if let Parsed::Words(w) = &parsed {
         let password = !w.token_stdin && w.token.is_empty();
-        if password && !prompt::getpass_tty_ok() && !getpass_stdin_ok() {
+        if password
+            && !prompt::getpass_tty_ok()
+            && !prompt::getpass_stdin_tty_ok()
+            && !getpass_stdin_ok()
+        {
             return None;
         }
     }
@@ -1076,8 +1090,14 @@ fn login(
             fail!(Exit::Usage; "Error: email is required (or pass --token-stdin with an access JWT).");
         }
         let asked = format!("{} password: ", zone());
+        // Python's getpass: the controlling terminal; else stdin when it
+        // is a terminal (its settings set there); else a plain read of
+        // stdin with the warning.
         let got = match prompt::getpass_tty(&asked) {
             Some(g) => g,
+            None if prompt::stdin_is_tty() => {
+                prompt::getpass_stdin_tty(&asked).unwrap_or_else(|| getpass_stdin(&asked))
+            }
             None => getpass_stdin(&asked),
         };
         let pw = match got {

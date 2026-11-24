@@ -16,6 +16,7 @@
 //! | `_cli_read_secret_stdin "<p>"` (`cli/src/cli-tools-policy.sh`) | [`read_secret_stdin`] |
 //! | `IFS= read -r v </dev/tty \|\| v=""` | [`read_dev_tty_line`] |
 //! | `v="$(cat)"` | [`read_all_stdin`] |
+//! | Python's `getpass.getpass(p)` | [`getpass_tty`]; no `/dev/tty` and stdin a terminal: [`getpass_stdin_tty`] |
 //!
 //! `read` reads fd 0 one byte at a time, as bash does on a pipe or a
 //! terminal, so what follows the line stays on stdin for the next read
@@ -286,11 +287,11 @@ pub fn getpass_tty_ok() -> bool {
     false
 }
 
-/// `getpass.getpass(prompt)` on the controlling terminal: the prompt
-/// written there, its echo off for one line read from it, the terminal
-/// put back, then a newline written there (not after an end of input or
-/// Ctrl-C). Never stdin or stderr. `None`: no such terminal
-/// ([`getpass_tty_ok`]).
+/// `getpass.getpass(prompt)` on the controlling terminal: its echo off
+/// (`ECHO` only, `TCSAFLUSH`: [`Quiet::Getpass`]), the prompt written
+/// there, one line read from it, the terminal put back, then a newline
+/// written there (not after an end of input or Ctrl-C). Never stdin or
+/// stderr. `None`: no such terminal ([`getpass_tty_ok`]).
 #[cfg(unix)]
 pub fn getpass_tty(prompt_text: &str) -> Option<Getpass> {
     use std::os::unix::io::AsRawFd;
@@ -347,10 +348,112 @@ mod cancel {
 /// [`getpass_tty`] on the terminal `fd`.
 #[cfg(unix)]
 fn getpass_on(fd: i32, prompt_text: &str) -> Getpass {
-    use std::sync::atomic::Ordering;
-    write_fd(fd, prompt_text.as_bytes());
-    let echo = NoEcho::start(fd);
+    // As Python's: the echo off first (`TCSAFLUSH`), so nothing typed
+    // after the prompt shows, then the prompt.
+    let echo = NoEcho::start_as(fd, Quiet::Getpass);
     let caught = cancel::Caught::start();
+    write_fd(fd, prompt_text.as_bytes());
+    let got = getpass_line(fd);
+    drop(caught);
+    drop(echo);
+    match got {
+        Some(line) => {
+            write_fd(fd, b"\n");
+            Getpass::Line(line)
+        }
+        None => Getpass::Cancelled,
+    }
+}
+
+/// bash's `check_dev_tty`, which bash runs as it starts: `/dev/tty`
+/// opened (`O_RDWR|O_NONBLOCK`) and closed, else stdin's terminal by its
+/// name, opened and closed the same way. Neither open has `O_NOCTTY`, so
+/// a session leader with no controlling terminal gets stdin's terminal as
+/// its controlling terminal where the system gives one on open (Linux,
+/// not macOS). A command that reads the terminal as bash's Python would
+/// (getpass) runs it first, so `/dev/tty` is there for it exactly when it
+/// is there for the shell's.
+#[cfg(unix)]
+pub fn check_dev_tty() {
+    let flags = libc::O_RDWR | libc::O_NONBLOCK;
+    // SAFETY: open and close on a constant path; the fd is ours.
+    let fd = unsafe { libc::open(c"/dev/tty".as_ptr(), flags) };
+    if fd >= 0 {
+        unsafe { libc::close(fd) };
+        return;
+    }
+    let mut name = [0 as libc::c_char; 256];
+    // SAFETY: ttyname_r writes a NUL-ended name into the buffer it is
+    // given, at most its length.
+    if unsafe { libc::ttyname_r(0, name.as_mut_ptr(), name.len()) } != 0 {
+        return;
+    }
+    // SAFETY: the name is NUL-ended (ttyname_r returned 0).
+    let fd = unsafe { libc::open(name.as_ptr(), flags) };
+    if fd >= 0 {
+        unsafe { libc::close(fd) };
+    }
+}
+
+#[cfg(not(unix))]
+pub fn check_dev_tty() {}
+
+/// Python's getpass takes its second path: `/dev/tty` can't be opened
+/// (no controlling terminal) and stdin is a terminal. Its settings are
+/// then read and set on stdin.
+#[cfg(unix)]
+pub fn getpass_stdin_tty_ok() -> bool {
+    use std::os::unix::fs::OpenOptionsExt;
+    let tty = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .custom_flags(libc::O_NOCTTY)
+        .open("/dev/tty");
+    tty.is_err() && stdin_is_tty()
+}
+
+#[cfg(not(unix))]
+pub fn getpass_stdin_tty_ok() -> bool {
+    false
+}
+
+/// `getpass.getpass(prompt)` on that second path ([`getpass_stdin_tty_ok`]):
+/// stdin's echo off first (`ECHO` only, `TCSAFLUSH`, so what was typed
+/// before the prompt is dropped: [`Quiet::Getpass`]), then the prompt on
+/// stderr, one line read from stdin, stdin's settings put back the same
+/// way, then a newline on stderr (not after an end of input or Ctrl-C).
+/// The settings go back on every way out: the line, the end of the
+/// input, Ctrl-C, and a signal that ends the command. `None`: stdin's
+/// settings can't be read or set (Python falls back to a plain read with
+/// its warning then).
+#[cfg(unix)]
+pub fn getpass_stdin_tty(prompt_text: &str) -> Option<Getpass> {
+    let echo = NoEcho::start_as(0, Quiet::Getpass)?;
+    let caught = cancel::Caught::start();
+    prompt(prompt_text);
+    let got = getpass_line(0);
+    drop(caught);
+    drop(echo);
+    Some(match got {
+        Some(line) => {
+            prompt("\n");
+            Getpass::Line(line)
+        }
+        None => Getpass::Cancelled,
+    })
+}
+
+#[cfg(not(unix))]
+pub fn getpass_stdin_tty(_prompt_text: &str) -> Option<Getpass> {
+    None
+}
+
+/// Python's `readline` for getpass on the terminal `fd`: the line without
+/// its newline; `None` for Ctrl-C (`KeyboardInterrupt`) or the end of the
+/// input with nothing typed (`EOFError`).
+#[cfg(unix)]
+fn getpass_line(fd: i32) -> Option<Secret> {
+    use std::sync::atomic::Ordering;
     let mut line = Vec::new();
     let mut cancelled = false;
     loop {
@@ -375,14 +478,8 @@ fn getpass_on(fd: i32, prompt_text: &str) -> Getpass {
         cancelled = line.is_empty();
         break;
     }
-    drop(caught);
-    drop(echo);
-    if cancelled {
-        drop(Secret::new(line));
-        return Getpass::Cancelled;
-    }
-    write_fd(fd, b"\n");
-    Getpass::Line(Secret::new(line))
+    let line = Secret::new(line);
+    (!cancelled).then_some(line)
 }
 
 /// All of `bytes` to `fd`; a failure is dropped, as a prompt's is.
@@ -503,9 +600,48 @@ impl<T: io::Read> ByteSource for io::Bytes<T> {
 pub(crate) struct NoEcho {
     fd: i32,
     saved: libc::termios,
+    /// The `tcsetattr` action it puts the settings back with.
+    action: i32,
     /// The handlers before ours, put back after.
     before: [libc::sighandler_t; 4],
 }
+
+/// How a no-echo read turns the echo off, and puts it back.
+#[cfg(unix)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Quiet {
+    /// bash's `read -s` (`ttnoecho`): `ECHO`, `ECHOK` and `ECHONL` off.
+    /// Echo goes off with `TCSAFLUSH`, as getpass does (what was typed
+    /// before is dropped, so a secret never comes from a line the terminal
+    /// showed), and comes back with `TCSADRAIN`, as bash puts it back.
+    Bash,
+    /// Python's getpass: `ECHO` off, `TCSAFLUSH` both ways (what was typed
+    /// before the prompt is dropped), with `TCSASOFT` where the system has
+    /// it ([`GETPASS_ACTION`]).
+    Getpass,
+}
+
+/// Python's getpass's `tcsetattr_flags`: `TCSAFLUSH`, with `TCSASOFT`
+/// (0x10 on macOS and the BSDs) where `termios` has it. Linux has none.
+#[cfg(any(
+    target_vendor = "apple",
+    target_os = "freebsd",
+    target_os = "netbsd",
+    target_os = "openbsd",
+    target_os = "dragonfly"
+))]
+const GETPASS_ACTION: i32 = libc::TCSAFLUSH | 0x10;
+#[cfg(all(
+    unix,
+    not(any(
+        target_vendor = "apple",
+        target_os = "freebsd",
+        target_os = "netbsd",
+        target_os = "openbsd",
+        target_os = "dragonfly"
+    ))
+))]
+const GETPASS_ACTION: i32 = libc::TCSAFLUSH;
 
 #[cfg(not(unix))]
 pub(crate) struct NoEcho;
@@ -519,6 +655,7 @@ mod restore {
     pub static ARMED: AtomicBool = AtomicBool::new(false);
     pub static mut SAVED: std::mem::MaybeUninit<libc::termios> = std::mem::MaybeUninit::uninit();
     pub static mut FD: i32 = 0;
+    pub static mut ACTION: i32 = libc::TCSADRAIN;
     pub const SIGNALS: [i32; 4] = [libc::SIGINT, libc::SIGTERM, libc::SIGHUP, libc::SIGQUIT];
 
     pub extern "C" fn on_signal(sig: i32) {
@@ -526,7 +663,7 @@ mod restore {
             // SAFETY: SAVED was written before ARMED was set; tcsetattr,
             // signal and raise are async-signal-safe.
             unsafe {
-                libc::tcsetattr(FD, libc::TCSADRAIN, (*std::ptr::addr_of!(SAVED)).as_ptr());
+                libc::tcsetattr(FD, ACTION, (*std::ptr::addr_of!(SAVED)).as_ptr());
             }
         }
         unsafe {
@@ -538,8 +675,22 @@ mod restore {
 
 #[cfg(unix)]
 impl NoEcho {
+    /// bash's `read -s` ([`Quiet::Bash`]).
     fn start(fd: i32) -> Option<NoEcho> {
+        NoEcho::start_as(fd, Quiet::Bash)
+    }
+
+    fn start_as(fd: i32, how: Quiet) -> Option<NoEcho> {
         use std::sync::atomic::Ordering;
+        // The action echo goes off with, and the one it comes back with.
+        let (off, set, action) = match how {
+            Quiet::Bash => (
+                libc::ECHO | libc::ECHOK | libc::ECHONL,
+                libc::TCSAFLUSH,
+                libc::TCSADRAIN,
+            ),
+            Quiet::Getpass => (libc::ECHO, GETPASS_ACTION, GETPASS_ACTION),
+        };
         let mut saved = std::mem::MaybeUninit::<libc::termios>::uninit();
         // SAFETY: tcgetattr fills the struct when it returns 0.
         if unsafe { libc::tcgetattr(fd, saved.as_mut_ptr()) } != 0 {
@@ -547,12 +698,13 @@ impl NoEcho {
         }
         let saved = unsafe { saved.assume_init() };
         let mut quiet = saved;
-        quiet.c_lflag &= !(libc::ECHO | libc::ECHOK | libc::ECHONL);
+        quiet.c_lflag &= !off;
         // SAFETY: the statics are written before ARMED says they are set,
         // and only the handler reads them.
         unsafe {
             *std::ptr::addr_of_mut!(restore::SAVED) = std::mem::MaybeUninit::new(saved);
             *std::ptr::addr_of_mut!(restore::FD) = fd;
+            *std::ptr::addr_of_mut!(restore::ACTION) = action;
         }
         restore::ARMED.store(true, Ordering::SeqCst);
         let mut before = [libc::SIG_DFL; 4];
@@ -565,9 +717,13 @@ impl NoEcho {
                 unsafe { libc::signal(sig, libc::SIG_IGN) };
             }
         }
-        let guard = NoEcho { fd, saved, before };
-        // TCSAFLUSH, as getpass: input typed before this is dropped.
-        if unsafe { libc::tcsetattr(fd, libc::TCSAFLUSH, &quiet) } != 0 {
+        let guard = NoEcho {
+            fd,
+            saved,
+            action,
+            before,
+        };
+        if unsafe { libc::tcsetattr(fd, set, &quiet) } != 0 {
             return None;
         }
         Some(guard)
@@ -581,7 +737,7 @@ impl Drop for NoEcho {
         restore::ARMED.store(false, Ordering::SeqCst);
         // SAFETY: puts back the settings read in `start`.
         unsafe {
-            libc::tcsetattr(self.fd, libc::TCSADRAIN, &self.saved);
+            libc::tcsetattr(self.fd, self.action, &self.saved);
         }
         for (i, sig) in restore::SIGNALS.into_iter().enumerate() {
             // SAFETY: puts back the handler that was there before.

@@ -72,7 +72,7 @@ broken "a dependency packaging/arch gained" "depends differ from packaging/arch/
 broken "a build() function" "has a build(), prepare() or pkgver()" 's + "\nbuild() {\n    true\n}\n"' "$R/PKGBUILD"
 broken "an OAuth setting" "names OAuth or signing settings" 's + "\n# K2_GMAIL_CLIENT_ID\n"' "$R/PKGBUILD"
 broken "a source that isn't our release" "source is https://example.com" 's.replace("https://github.com/Alakazam-211/K2/releases/download", "https://example.com/d")' "$R/PKGBUILD"
-broken "SKIP instead of a sum" "not a sha256" 's.replace("d4aa363d4a3f26c441467651ae9a372a30f770d9f45cf891bdc2ac6ad3bcb28c", "SKIP")' "$R/PKGBUILD"
+broken "SKIP instead of a sum" "not a sha256" '__import__("re").sub(r"sha256sums=\(\x27[0-9a-f]{64}\x27", "sha256sums=(\x27SKIP\x27", s, count=1)' "$R/PKGBUILD"
 broken "noextract dropped" "noextract is" 's.replace("noextract=(\"${_pkgname}-${pkgver}-x86_64.pkg.tar.zst\")\n", "")' "$R/PKGBUILD"
 broken "no 24 h hold" "min_release_age is None" 's.replace("  \"min_release_age\": \"24h\",\n", "")' "$R/.omarchy/package.json"
 broken "a watch on someone else's repo" "watch.github is" 's.replace("Alakazam-211/K2", "someone/else")' "$R/.omarchy/package.json"

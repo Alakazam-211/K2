@@ -1,7 +1,7 @@
 # Maintainer: Alakazam Labs <hello@alakazamlabs.com>
 pkgname=k2-bin
 _pkgname=${pkgname%-bin}
-pkgver=0.46.7
+pkgver=0.46.17
 pkgrel=1
 pkgdesc="AI workspace orchestration by Alakazam Labs (GUI + daemon + CLI)"
 arch=('x86_64')
@@ -30,7 +30,7 @@ install="${pkgname}.install"
 source=("https://github.com/Alakazam-211/K2/releases/download/v${pkgver}/${_pkgname}-${pkgver}-x86_64.pkg.tar.zst"
         "${pkgname}.install")
 noextract=("${_pkgname}-${pkgver}-x86_64.pkg.tar.zst")
-sha256sums=('d4aa363d4a3f26c441467651ae9a372a30f770d9f45cf891bdc2ac6ad3bcb28c'
+sha256sums=('d7f8c9319338da289aa907bc7f295df05e0bd30c02c41d82f3c79b1ace68bc2d'
             '44073b555a571e44c3ff38d5c0ef5ab3dccf13ebc620e1b4d7acc88a42313683')
 
 package() {

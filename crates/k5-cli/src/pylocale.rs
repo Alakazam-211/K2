@@ -147,12 +147,12 @@ pub fn resolve_with(env: &Env, lookup: Lookup<'_>) -> Result<Resolved, Unread> {
     }
     let c_like = |n: &[u8]| n == b"C" || n == b"POSIX";
     let utf8_mode = utf8_mode.unwrap_or_else(|| c_like(&ctype));
-    if c_like(&ctype) && var("LC_ALL").is_none() && coerce != Some(b"0") {
+    if c_like(&ctype) && var("LC_ALL").is_none() && coerce != Some(&b"0"[..]) {
         if let Some((target, set)) = COERCION
             .iter()
             .find_map(|t| lookup(t.as_bytes()).map(|s| (t, s)))
         {
-            if coerce == Some(b"warn") {
+            if coerce == Some(&b"warn"[..]) {
                 // Python says so on stderr.
                 return Err(Unread::Python);
             }

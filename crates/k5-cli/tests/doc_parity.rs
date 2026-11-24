@@ -1562,16 +1562,16 @@ fn a_latin1_setting_reads_and_writes_each_byte() {
         for c in locale_rows() {
             let want: Option<(&[u8], &[u8])> = match c.name {
                 n if n.starts_with("status: a path") => Some((
-                    b"/w/caf\xc3\xa9 \xe2\x80\x94 x.md \xb7 v3 \xb7 2 here (3 connections) \xb7 disk dirty (saving)\n",
-                    b"",
+                    &b"/w/caf\xc3\xa9 \xe2\x80\x94 x.md \xb7 v3 \xb7 2 here (3 connections) \xb7 disk dirty (saving)\n"[..],
+                    &b""[..],
                 )),
                 n if n.starts_with("a refusal") => Some((
-                    b"",
-                    b"Error: caf\xc3\xa9 \xe2\x80\x94 ok\n{\"error\": {\"code\": \"x\", \"hint\": \"caf\\u00c3\\u00a9 \\u00e2\\u0080\\u0094 ok\", \"status\": 500}}\n",
+                    &b""[..],
+                    &b"Error: caf\xc3\xa9 \xe2\x80\x94 ok\n{\"error\": {\"code\": \"x\", \"hint\": \"caf\\u00c3\\u00a9 \\u00e2\\u0080\\u0094 ok\", \"status\": 500}}\n"[..],
                 )),
                 n if n.starts_with("a conflict") => Some((
-                    b"",
-                    b"Error: h\n{\"error\": {\"code\": \"conflict\", \"hint\": \"h\", \"status\": 409}}\nconflict at lines 1-2:\n  yours:  'x \xe2\\x80\\x94 \xc3\xa9'\n  theirs: 'y'\n",
+                    &b""[..],
+                    &b"Error: h\n{\"error\": {\"code\": \"conflict\", \"hint\": \"h\", \"status\": 409}}\nconflict at lines 1-2:\n  yours:  'x \xe2\\x80\\x94 \xc3\xa9'\n  theirs: 'y'\n"[..],
                 )),
                 _ => None,
             };

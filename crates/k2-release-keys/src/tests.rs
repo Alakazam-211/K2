@@ -195,6 +195,54 @@ fn a_dual_signed_app_update_installs_on_old_and_new_apps() {
     assert_eq!(verify_app_update_with(&keys, &backup, url, "0.46.4", data).expect("U3").role, "backup");
 }
 
+/// K5 readiness C8: the asset names follow the build's brand. Brand k2's are
+/// exactly what this crate always pinned; a K5 app installs only K5's, and
+/// neither brand installs the other's (even signed for it).
+#[test]
+fn app_update_names_follow_the_brand() {
+    // This build (brand k2 unless K2_BRAND_DIR says otherwise): its own stem.
+    assert_eq!(app_update_asset("darwin-aarch64", "0.46.19"), Some(format!("{APP_STEM}.app.tar.gz")));
+    // K2's names, spelled out: what every shipped K2 verifier demands.
+    assert_eq!(app_update_asset_for("K2", "darwin-aarch64", "0.46.19").as_deref(), Some("K2.app.tar.gz"));
+    assert_eq!(app_update_asset_for("K2", "windows-x86_64", "0.46.19").as_deref(), Some("K2_0.46.19_x64-setup.exe"));
+    assert_eq!(app_update_asset_for("K5", "darwin-aarch64", "0.47.0").as_deref(), Some("K5.app.tar.gz"));
+    assert_eq!(app_update_asset_for("K5", "windows-x86_64", "0.47.0").as_deref(), Some("K5_0.47.0_x64-setup.exe"));
+    assert_eq!(app_update_asset_for("K5", "linux-x86_64", "0.47.0"), None);
+
+    let (u2, u3) = (new_key(), new_key());
+    let keys = [u2.trusted("primary"), u3.trusted("backup")];
+    let id2 = key_id_of(&u2.line).expect("id");
+    let data = b"K5 app bundle";
+    let k5_url = "https://github.com/AlakazamLabs/K5/releases/download/v0.47.0/K5.app.tar.gz";
+    let k5_sig = u2.sign(data, &tc("K5.app.tar.gz", "0.47.0"));
+    let k5 = latest_json("0.47.0", k5_url, &k5_sig, Some((&id2, &k5_sig)));
+    let v = verify_app_update_as("K5", &keys, &k5, k5_url, "0.47.0", data).expect("a K5 app installs K5.app.tar.gz");
+    assert_eq!(v.role, "primary");
+    // A K2 app refuses K5's bundle, signed and all: it reaches K5 through
+    // the successor block, never as an update over itself.
+    let e = verify_app_update_as("K2", &keys, &k5, k5_url, "0.47.0", data).unwrap_err();
+    assert!(e.contains("is not K2.app.tar.gz"), "{e}");
+    // A K5 app refuses K2's bundle, even signed for its name.
+    let k2_url = "https://github.com/Alakazam-211/K2/releases/download/v0.46.20/K2.app.tar.gz";
+    let k2_sig = u2.sign(data, &tc("K2.app.tar.gz", "0.46.20"));
+    let k2 = latest_json("0.46.20", k2_url, &k2_sig, Some((&id2, &k2_sig)));
+    let e = verify_app_update_as("K5", &keys, &k2, k2_url, "0.46.20", data).unwrap_err();
+    assert!(e.contains("is not K5.app.tar.gz"), "{e}");
+    verify_app_update_as("K2", &keys, &k2, k2_url, "0.46.20", data).expect("K2 still installs K2.app.tar.gz");
+    // A K5-named URL whose signature names K2's file: refused (the
+    // signature has to name the brand's file).
+    let mixed = latest_json("0.47.0", k5_url, &k2_sig, Some((&id2, &u2.sign(data, &tc("K2.app.tar.gz", "0.47.0")))));
+    let e = verify_app_update_as("K5", &keys, &mixed, k5_url, "0.47.0", data).unwrap_err();
+    assert!(e.contains("names file") && e.contains("K5.app.tar.gz"), "{e}");
+    // Windows, K5's setup name.
+    let win_url = "https://dl.invalid/v0.47.0/K5_0.47.0_x64-setup.exe";
+    let win_sig = u2.sign(data, &tc("K5_0.47.0_x64-setup.exe", "0.47.0"));
+    let win = serde_json::json!({ "version": "0.47.0", "platforms": { "windows-x86_64": {
+        "signature": "", "url": win_url, "k2_signatures": { id2.clone(): b64(&win_sig) } } } });
+    verify_app_update_as("K5", &keys, &win, win_url, "0.47.0", data).expect("K5's Windows setup");
+    assert!(verify_app_update_as("K2", &keys, &win, win_url, "0.47.0", data).unwrap_err().contains("is not K2_0.47.0_x64-setup.exe"));
+}
+
 #[test]
 fn helpers() {
     let k = new_key();

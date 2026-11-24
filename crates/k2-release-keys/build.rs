@@ -59,6 +59,11 @@ fn main() {
         brand_keys::own_keys(&lib_rs).unwrap_or_else(|e| stop(format!("k2-release-keys: {e}")));
     let (id, keys) =
         brand_keys::brand_keys(&text).unwrap_or_else(|e| stop(format!("brand file {shown}: {e}")));
+    // The app update's file names (app_update_asset): the product's name
+    // as a file name, "K2" for brand k2.
+    let stem = brand_keys::app_stem(&text)
+        .unwrap_or_else(|e| stop(format!("brand file {shown}: {e}")));
+    println!("cargo:rustc-env=K2_RELEASE_APP_STEM={stem}");
     let out = PathBuf::from(env::var_os("OUT_DIR").expect("cargo sets OUT_DIR"))
         .join("brand_update_keys.rs");
     let ours = brand_keys::ours::is_ours(&id, &dir, root);

@@ -190,12 +190,26 @@ pub fn verify_updater_sig_with(
     Err(last)
 }
 
+/// This build's product name as a file name (build.rs, from the brand
+/// file's `[names] product`; src/brand_keys.rs `app_stem`): "K2" for brand
+/// k2, "K5" for brand k5. The app updates it installs are named for it.
+pub const APP_STEM: &str = env!("K2_RELEASE_APP_STEM");
+
 /// The release asset each `latest.json` platform installs (what release.sh
-/// and windows-patch-latest-json.sh sign); `None` = not a K2 app update.
+/// and windows-patch-latest-json.sh sign); `None` = not an app update.
+/// This build's brand's names: `K2.app.tar.gz` and `K2_<v>_x64-setup.exe`
+/// for brand k2, `K5.app.tar.gz` and `K5_<v>_x64-setup.exe` for brand k5.
+/// Never the other brand's: a K5 app does not install K2.app over itself,
+/// and K2 reaches K5 through the successor block, not as an update.
 pub fn app_update_asset(platform: &str, version: &str) -> Option<String> {
+    app_update_asset_for(APP_STEM, platform, version)
+}
+
+/// [`app_update_asset`] for the brand whose app stem is `stem`.
+pub fn app_update_asset_for(stem: &str, platform: &str, version: &str) -> Option<String> {
     match platform {
-        "darwin-aarch64" => Some("K2.app.tar.gz".to_string()),
-        "windows-x86_64" => Some(format!("K2_{version}_x64-setup.exe")),
+        "darwin-aarch64" => Some(format!("{stem}.app.tar.gz")),
+        "windows-x86_64" => Some(format!("{stem}_{version}_x64-setup.exe")),
         _ => None,
     }
 }
@@ -228,6 +242,19 @@ pub fn verify_app_update_with(
     version: &str,
     data: &[u8],
 ) -> Result<Verified, String> {
+    verify_app_update_as(APP_STEM, keys, raw_json, download_url, version, data)
+}
+
+/// [`verify_app_update_with`] as the app of the brand whose app stem is
+/// `stem` (the tests check K5's names without a K5 build).
+pub fn verify_app_update_as(
+    stem: &str,
+    keys: &[TrustedKey],
+    raw_json: &serde_json::Value,
+    download_url: &str,
+    version: &str,
+    data: &[u8],
+) -> Result<Verified, String> {
     let platforms = raw_json
         .get("platforms")
         .and_then(|p| p.as_object())
@@ -243,7 +270,7 @@ pub fn verify_app_update_with(
     };
     // The file a platform's update must be, pinned here, not taken from the
     // (unsigned) manifest URL: the signature has to name exactly this.
-    let asset = app_update_asset(platform, version)
+    let asset = app_update_asset_for(stem, platform, version)
         .ok_or_else(|| format!("K2 publishes no app update for platform {platform}"))?;
     if url_asset_name(download_url) != Some(asset.as_str()) {
         return Err(format!("the {platform} update URL is not {asset}: {download_url}"));

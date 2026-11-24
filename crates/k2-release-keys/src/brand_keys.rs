@@ -190,6 +190,28 @@ pub fn brand_keys(text: &str) -> Result<(String, Vec<Key>), String> {
     Ok((id, keys))
 }
 
+/// The file-name form of the brand's product name (`[names] product`):
+/// the app update this build installs is `<stem>.app.tar.gz` (macOS) or
+/// `<stem>_<version>_x64-setup.exe` (Windows). A space becomes "." (what
+/// GitHub does to an uploaded file's name; `scripts/lib/release-names.sh`
+/// makes the release's files the same way); anything else outside
+/// `[A-Za-z0-9._-]` is refused. Brand k2: "K2".
+pub fn app_stem(text: &str) -> Result<String, String> {
+    let doc: toml::Table = toml::from_str(text).map_err(|e| format!("not valid TOML: {e}"))?;
+    let product = match doc.get("names").and_then(|n| n.get("product")) {
+        Some(toml::Value::String(s)) if !s.is_empty() => s.clone(),
+        _ => return Err("names.product is missing or not a string".into()),
+    };
+    let stem = product.replace(' ', ".");
+    let ok_first = stem.chars().next().is_some_and(|c| c.is_ascii_alphanumeric());
+    if !ok_first || !stem.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c)) {
+        return Err(format!(
+            "names.product {product:?} can't name a release file: letters, digits, '.', '_', '-' and spaces only"
+        ));
+    }
+    Ok(stem)
+}
+
 /// What this brand's build compiles in, or why it may not be built. `ours`
 /// is [`ours::is_ours`] for the brand's id and folder.
 pub fn choose(
@@ -315,6 +337,24 @@ pub(crate) mod tests {
                 "{b}"
             );
         }
+    }
+
+    #[test]
+    fn the_app_stem_is_the_product_as_a_file_name() {
+        assert_eq!(app_stem(&repo("brand/k2/brand.toml")).as_deref(), Ok("K2"));
+        assert_eq!(app_stem(&repo("brand/k5/brand.toml")).as_deref(), Ok("K5"));
+        assert_eq!(app_stem(&repo("brand/xy/brand.toml")).as_deref(), Ok("Globex.Desk"));
+        // What build.rs compiled in is this build's brand file's.
+        assert_eq!(app_stem(&this_brand()).as_deref(), Ok(crate::APP_STEM));
+        let k5 = repo("brand/k5/brand.toml");
+        for bad in ["K5/x", ".K5", "K5é", "K5:x"] {
+            let text = k5.replace("product = \"K5\"", &format!("product = {bad:?}"));
+            assert!(text.contains(&format!("product = {bad:?}")), "the edit applied: {bad}");
+            let e = app_stem(&text).expect_err(bad);
+            assert!(e.contains("can't name a release file"), "{bad}: {e}");
+        }
+        let e = app_stem("id = \"k9\"\n").expect_err("no [names]");
+        assert!(e.contains("names.product is missing"), "{e}");
     }
 
     #[test]

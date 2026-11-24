@@ -26,7 +26,10 @@
 //!
 //! The brand file's other tables come out as one module each
 //! ([`names`], [`zones`], [`control`], [`feeds`], [`machine`], [`look`],
-//! [`links`], [`mail`], [`phone`], [`sew`]): what a hosted box
+//! [`links`], [`mail`], [`phone`], [`sew`], [`package`], [`install`]),
+//! and the app's identity made from `[package] bundle_id` comes out as
+//! [`ids`] (bundle and helper ids, launchd labels, keychain services, the
+//! power helper's paths, the URL scheme): what a hosted box
 //! of the brand needs, each value the brand's own, the default brand's
 //! (`brand/k2`), or made from the brand's names. Most have no reader in
 //! the code yet; code that still spells a value moves to these as it is
@@ -247,9 +250,58 @@ mod tests {
             "{}",
             mail::SYSTEM_FROM
         );
-        assert!(machine::HOME_DIR_NAME.starts_with('.'));
+        assert!(brand_file::is_home_name(machine::HOME_DIR_NAME), "{}", machine::HOME_DIR_NAME);
         assert!(brand_file::is_command_name(machine::BINARY_PREFIX));
         assert!(brand_file::is_command_name(machine::UNIT_PREFIX));
+    }
+
+    /// The compiled ids are the generator's, made from the compiled bundle
+    /// id (any brand: these tests also run under `K2_BRAND_DIR`).
+    #[test]
+    fn the_compiled_ids_are_made_from_the_bundle_id() {
+        let want = brand_file::Ids::from_bundle(ids::APP);
+        assert_eq!(ids::PREFIX, want.prefix);
+        let helpers: Vec<&str> = want.helpers.iter().map(|(_, v)| v.as_str()).collect();
+        assert_eq!(ids::HELPERS, helpers.as_slice());
+        assert_eq!(
+            [ids::DAEMON, ids::SCREEN, ids::PTYD, ids::EXPORT, ids::DECKRENDER, ids::SCENERENDER, ids::K5_CLI],
+            helpers.as_slice()
+        );
+        let labels: Vec<&str> = want.launchd.iter().map(|(_, v)| v.as_str()).collect();
+        assert_eq!(ids::LAUNCHD_LABELS, labels.as_slice());
+        assert_eq!(
+            [
+                ids::LAUNCHD_DAEMON,
+                ids::LAUNCHD_MENUBAR,
+                ids::LAUNCHD_HEARTBEAT,
+                ids::LAUNCHD_DESKD,
+                ids::LAUNCHD_CLAUDE_AUTH
+            ],
+            labels.as_slice()
+        );
+        let services: Vec<&str> = want.keychain.iter().map(|(_, v)| v.as_str()).collect();
+        assert_eq!(ids::KEYCHAIN_SERVICES, services.as_slice());
+        assert_eq!(
+            [
+                ids::KEYCHAIN_VAULT,
+                ids::KEYCHAIN_CONNECT_ACCOUNT,
+                ids::KEYCHAIN_CONNECT_HOST_TOKEN,
+                ids::KEYCHAIN_CONNECT_HOST_PASSWORD,
+                ids::KEYCHAIN_VOICE_DEVICE
+            ],
+            services.as_slice()
+        );
+        assert_eq!(ids::POWER_HELPER, want.power_helper);
+        assert_eq!(ids::POWER_HELPER_PATH, want.power_helper_path);
+        assert_eq!(ids::POWER_HOLD_STATE_PATH, want.power_hold_state_path);
+        assert_eq!(ids::POWER_SUDOERS_PATH, want.power_sudoers_path);
+        assert_eq!(ids::WIN_RUN_VALUE, format!("{PRODUCT_NAME} Daemon"));
+        assert_eq!(ids::K2SO_LEGACY, ids::PREFIX == "dev.k2");
+        assert_eq!(package::AUTO_UPDATE, package::UPDATE_FEED.is_some());
+        if let Some(feed) = package::UPDATE_FEED {
+            assert!(brand_file::is_https_url(feed), "{feed}");
+        }
+        assert!(machine::PORT_OFFSET == 0 || (4..=brand_file::PORT_OFFSET_MAX).contains(&machine::PORT_OFFSET));
     }
 
     /// A helper's name is the command's name, a dash and the part, as a

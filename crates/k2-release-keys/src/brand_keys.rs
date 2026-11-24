@@ -20,7 +20,18 @@ use base64::Engine as _;
 pub mod ours;
 
 /// The ids of the brands that ship K2's own update keys (when ours).
+/// k5-preview is ours: it signs no update files (no feed), but its daemon
+/// trusts the Sew pins through them.
 pub const OWN_KEY_BRANDS: &[&str] = ours::OUR_IDS;
+
+/// [`OWN_KEY_BRANDS`] as a sentence: "k2, k5 and k5-preview".
+pub fn own_brands_text() -> String {
+    match OWN_KEY_BRANDS.split_last() {
+        Some((last, [])) => last.to_string(),
+        Some((last, rest)) => format!("{} and {last}", rest.join(", ")),
+        None => String::new(),
+    }
+}
 
 /// One update key, as the brand file or the ceremony's list spells it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -202,7 +213,7 @@ pub fn choose(
                 return Err(format!(
                     "brand {id} carries the ceremony's update key {}; only {} may ship it",
                     o.key_id,
-                    OWN_KEY_BRANDS.join(" and ")
+                    own_brands_text()
                 ));
             }
         }
@@ -295,7 +306,7 @@ pub(crate) mod tests {
     fn brand_k2_and_k5_carry_exactly_the_ceremony_keys() {
         let (keys, retired) = own();
         assert!(!keys.is_empty());
-        for b in ["brand/k2/brand.toml", "brand/k5/brand.toml"] {
+        for b in ["brand/k2/brand.toml", "brand/k5/brand.toml", "brand/k5-preview/brand.toml"] {
             let (id, mine) = brand_keys(&repo(b)).unwrap_or_else(|e| panic!("{b}: {e}"));
             assert_eq!(mine, keys, "{b}");
             assert_eq!(

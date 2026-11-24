@@ -72,7 +72,7 @@ pub const UPDATER_KEYS: &[TrustedKey] = &[
 ];
 // END UPDATER_KEYS
 
-// Any brand but k2 and k5: its own keys, from its brand file (build.rs).
+// Any brand but k2, k5 and k5-preview: its own keys, from its brand file (build.rs).
 #[cfg(not(k2_own_update_keys))]
 include!(concat!(env!("OUT_DIR"), "/brand_update_keys.rs"));
 

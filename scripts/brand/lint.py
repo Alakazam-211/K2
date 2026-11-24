@@ -71,8 +71,9 @@ Every brand's other fields are checked for their shapes (the same shapes
 crates/k2-brand's reader refuses): a table or key it does not know
 (unknown), a value of the wrong shape (shape: URLs https, domains in lower
 case, emails, minisign key lines, colours #RRGGBB, relative folders), and a
-[machine] name other than the default brand's (machine: the code still
-uses those names everywhere).
+[machine] home of its own with the default brand's app ids (machine: two
+homes would share launchd labels and keychain items; the ids are made from
+[package] bundle_id).
 
 A table or key about the root helper's keys (root_helper, root_helper_keys,
 ...) is refused (roothelper): every brand's build ships our signed root
@@ -120,7 +121,10 @@ except ImportError:  # Python before 3.11
 HERE = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 SHAPE = re.compile(r"[a-z][a-z0-9]{1,11}")
 OURS = {"k2", "k5", "k2so", "kessel", "ks", "kz"} | {f"k{d}" for d in range(10)}
-OUR_IDS = {"k2", "k5"}
+OUR_IDS = {"k2", "k5", "k5-preview"}
+# An id of ours may join two command-shaped words with one dash (the
+# preview's folder, brand/k5-preview); an id is never typed as a command.
+OUR_ID_SHAPE = re.compile(r"[a-z][a-z0-9]{1,11}(-[a-z0-9]{1,12})?")
 OUR_PRODUCT_WORDS = ("K2", "K5", "Kessel")
 # Our helper programs, <command>-<part>: a brand's <name>-<part> may not be one.
 OUR_HELPERS = (
@@ -338,7 +342,8 @@ TABLES = {
     "zones": ("label",),
     "control": ("connect", "cert", "push", "relay", "relay_list", "web_api"),
     "feeds": ("daemon", "downloads"),
-    "machine": ("home", "binary_prefix", "unit_prefix"),
+    "machine": ("home", "binary_prefix", "unit_prefix", "port_offset"),
+    "install": ("agent_hooks", "system_helpers", "takeover"),
     "look": ("icons", "accent"),
     "links": ("site", "support_email", "contact_email", "repo", "support_url", "terms", "privacy",
               "dashboard", "feedback"),
@@ -356,6 +361,8 @@ FIELD_SHAPES = {
     "feeds.daemon": "url", "feeds.downloads": "url",
     "update.keys": "keys",
     "machine.home": "home", "machine.binary_prefix": "prefix", "machine.unit_prefix": "prefix",
+    "machine.port_offset": "offset",
+    "install.agent_hooks": "bool", "install.system_helpers": "bool", "install.takeover": "bool",
     "look.icons": "path", "look.accent": "colour",
     "links.site": "url", "links.support_email": "email", "links.contact_email": "email",
     "links.repo": "url", "links.support_url": "url?",
@@ -470,6 +477,9 @@ def shape_problem(shape, v, ours):
         return None if isinstance(v, bool) else "true or false"
     if shape == "keys":
         return key_problem(v)
+    if shape == "offset":
+        ok = isinstance(v, int) and not isinstance(v, bool) and (v == 0 or 4 <= v <= 120)
+        return None if ok else "0 or 4 to 120 (the fixed ports 38471-38474 move by it)"
     if not isinstance(v, str):
         return "a string"
     if shape == "url?" and v == "":
@@ -507,7 +517,7 @@ def shape_problem(shape, v, ours):
     if shape == "team":
         return None if re.fullmatch(r"[A-Z0-9]{10}", v) else "an Apple team id: 10 capital letters and digits"
     if shape == "home":
-        return None if re.fullmatch(r"\.[a-z][a-z0-9]{1,11}", v) else "a dot and a name: ^\\.[a-z][a-z0-9]{1,11}$"
+        return None if re.fullmatch(r"\.[a-z][a-z0-9]{1,11}(-[a-z0-9]{1,12})?", v) else "a dot and a name: ^\\.[a-z][a-z0-9]{1,11}(-[a-z0-9]{1,12})?$"
     if shape == "prefix":
         return None if SHAPE.fullmatch(v) else "^[a-z][a-z0-9]{1,11}$"
     raise AssertionError(shape)
@@ -638,10 +648,14 @@ def field_findings(doc, ours, hosted, default):
         if why:
             out.append((field, "shape", f"must be {why}" if not why.startswith(("[", "lists", "must")) else why))
             continue
-        if field.startswith("machine."):
+        if field == "machine.home":
             _, want = field_value(default, field)
-            if v != want:
-                out.append((field, "machine", f"must be {want!r} for now: the code still uses that name everywhere"))
+            _, own_app = field_value(doc, "package.bundle_id")
+            _, our_app = field_value(default, "package.bundle_id")
+            prefix = lambda b: b[: -len(".app")] if isinstance(b, str) and b.endswith(".app") else b
+            if v != want and prefix(own_app or our_app) == prefix(our_app):
+                out.append((field, "machine", f"is its own ({v!r}) but [package] bundle_id makes the default brand's ids: "
+                            "two homes would share launchd labels and keychain items"))
     out += control_findings(doc, doc.get("id"), ours, default.get("id"))
     if not ours:
         out += not_ours_findings(doc, default)
@@ -766,7 +780,7 @@ def lint_brand(folder, live, registry=None, hosted=False):
     names = [("id", brand["id"]), ("command", brand["name"])] + [("alias", a) for a in brand["aliases"]]
     if is_ours(brand):
         for what, name in names:
-            if not SHAPE.fullmatch(name):
+            if not (OUR_ID_SHAPE if what == "id" else SHAPE).fullmatch(name):
                 findings.append((what, name, "shape", "must match ^[a-z][a-z0-9]{1,11}$"))
     else:
         for what, name in names:

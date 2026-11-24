@@ -15,8 +15,9 @@
 
 use std::path::Path;
 
-/// The ids of our own brands.
-pub const OUR_IDS: &[&str] = &["k2", "k5"];
+/// The ids of our own brands. k5-preview is K5 built to run beside K2 on
+/// one machine: ours, with our names and our update keys.
+pub const OUR_IDS: &[&str] = &["k2", "k5", "k5-preview"];
 
 /// Whether the brand `id`, read from the folder `folder`, is ours: `id` is
 /// one of [`OUR_IDS`] and `folder` is `<root>/brand/<id>`, where `root` is

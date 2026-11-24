@@ -3,10 +3,10 @@
 //!
 //! The brand folder is `K2_BRAND_DIR` when it is set (a relative path is
 //! read from the workspace root), else `brand/k2`, as for crates/k2-brand.
-//! For our brands (k2 and k5 in this repo's own `brand/<id>`: the rule in
-//! crates/k2-brand/src/ours.rs) it sets `cfg(k2_own_update_keys)` and
-//! `lib.rs` compiles the ceremony's `UPDATER_KEYS` as it is. For any other
-//! brand (a copy of brand/k2 in another folder too) it writes
+//! For our brands (k2, k5 and k5-preview in this repo's own `brand/<id>`:
+//! the rule in crates/k2-brand/src/ours.rs) it sets `cfg(k2_own_update_keys)`
+//! and `lib.rs` compiles the ceremony's `UPDATER_KEYS` as it is. For any
+//! other brand (a copy of brand/k2 in another folder too) it writes
 //! `$OUT_DIR/brand_update_keys.rs` from the brand file. A brand file this
 //! build can't use, or another brand carrying K2's keys, stops the build
 //! with a line that names the file and why.
@@ -65,6 +65,8 @@ fn main() {
     match brand_keys::choose(&id, ours, keys, &own, &retired) {
         Ok(brand_keys::Choice::Own) => {
             println!("cargo::rustc-cfg=k2_own_update_keys");
+            // k5-preview writes the same line: the text stays as it was, so
+            // a k2 build's generated file is unchanged byte for byte.
             if let Err(e) = fs::write(
                 &out,
                 "// Brand k2 or k5: lib.rs compiles the ceremony's UPDATER_KEYS.\n",

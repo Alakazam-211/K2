@@ -3,8 +3,9 @@
 # per row, the field set to the value). Tab-separated:
 #   <table.key> <the value, as TOML> <answer>
 # The answer is ok, or the rule of the field's finding: unknown (a table
-# or key the reader does not know), shape, machine (a machine name other
-# than the default brand's), control ([control] is all six or none) or
+# or key the reader does not know), shape, machine (a home of its own
+# while [package] bundle_id makes the default brand's ids), control
+# ([control] is all six or none) or
 # roothelper (no brand names a root-helper key: every build ships ours).
 # A [control] row starts from a whole [control] table and sets the one key
 # to the value; - leaves that key out. The reader in crates/k2-brand refuses
@@ -51,8 +52,20 @@ machine.home	".k2"	ok
 machine.home	".gy"	machine
 machine.home	"k2"	shape
 machine.binary_prefix	"k2"	ok
-machine.binary_prefix	"gy"	machine
+machine.binary_prefix	"gy"	ok
 machine.unit_prefix	"k2"	ok
+machine.unit_prefix	"gyd"	ok
+machine.home	".gy-preview"	machine
+machine.home	".gy-"	shape
+machine.port_offset	100	ok
+machine.port_offset	0	ok
+machine.port_offset	2	shape
+machine.port_offset	"100"	shape
+install.agent_hooks	false	ok
+install.system_helpers	false	ok
+install.takeover	true	ok
+install.takeover	"no"	shape
+install.root	false	unknown
 look.icons	"assets/icons"	ok
 look.icons	"../icons"	shape
 look.icons	"/icons"	shape

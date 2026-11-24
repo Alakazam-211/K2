@@ -1,0 +1,111 @@
+# The k5-preview brand: a K5 build that installs BESIDE the normal K2 app,
+# so Rosson can try the rebrand as it lands (k5-debut-readiness section 5).
+# Not a product and never shipped to anyone else: no update feed, built on
+# the release Mac after a release that lands rebrand steps.
+#
+# Side by side means it shares nothing with K2 (or with the real K5 later):
+# its own home (~/.k5-preview, never ~/.k5: the debut's takeover refuses
+# an existing ~/.k5), its own bundle id (so its launchd labels, keychain
+# services and helper ids are its own; crates/k2-brand makes them from
+# bundle_id), its own URL scheme and command name, and its fixed ports
+# moved. What would reach outside its own folders is off: agent hooks
+# (they rewrite ~/.claude/settings.json), the root helper and the power
+# helper, the takeover and home move, auto-update, and the bash hand-off
+# (the bash CLI hard-codes ~/.k2 and would talk to K2's daemon).
+# Alias modes: silent, notice, tombstone.
+id = "k5-preview"
+schema = 1
+
+[names]
+product = "K5 Preview"
+short = "K5 Preview"
+company = "Alakazam Labs"
+lockup = "K5 Preview by Alakazam Labs"
+server = "K5 Preview Server"
+# The sign-in screen says K2 Connect, as brand/k5 does until K2 rules.
+login = "K2 Connect"
+
+# Its own command and no aliases: an alias of k2 or k5 would take the
+# installed app's command. `no_bash`: a verb the native front doesn't
+# answer gets one line saying so, never the bash CLI.
+[cli]
+name = "k5p"
+aliases = []
+no_bash = true
+
+# dev.k5.preview, not dev.k5.app: the preview never spends the real K5
+# id's permission grants (TCC, keychain ACLs, Login Items). Its helpers
+# are dev.k5.preview.daemon, .screen, .ptyd, .export, .deckrender,
+# .scenerender, .k5-cli; its launchd labels dev.k5.preview.daemon, .menubar,
+# .heartbeat, .deskd, .claude-auth; its keychain services
+# dev.k5.preview.vault, .connect.account, .connect.host-token,
+# .voice.device. update_feed "": the build never updates itself (a new
+# preview is built and handed over each release).
+[package]
+bundle_id = "dev.k5.preview"
+update_feed = ""
+desktop_id = "k5-preview"
+gui_binary = "k5-preview"
+url_scheme = "k5preview"
+
+# The same update keys as k2 and k5: no new key (the preview signs no
+# update files), and they are the trust root of the Sew pins the daemon
+# carries. scripts/brand-values.mjs and crates/k2-release-keys hold
+# k5-preview to exactly the ceremony's keys, as for k2 and k5.
+[update]
+keys = [
+    { role = "primary", key_id = "76CA14D3B7EE2B69", pubkey = "RWRpK+630xTKdopKvlpWVqvnEwqyK1CZ+F5deeRjpGA2ywyWS8NnOrpv" },
+    { role = "backup", key_id = "5101A5781A5102A4", pubkey = "RWSkAlEaeKUBUZhQA52GoMLa0rt8KLdEoto26gLHRpm9QIC5ColsvG/Y" },
+]
+
+[zones]
+label = "k2.dev"
+
+# [control] is left out: ours (brand/k2's). Sign the preview into a test
+# Connect account, or it is a second box on that account.
+
+# No daemon self-update either; the downloads base stays ours (the root
+# helper's assets, which this build never fetches: system_helpers off).
+[feeds]
+daemon = "https://github.com/Alakazam-211/K2/releases/latest/download/daemon-latest.json"
+downloads = "https://github.com/Alakazam-211/K2/releases/download"
+
+# Its own home. The programs keep their file names (k2-daemon, ...) inside
+# its own app bundle, so binary_prefix stays k2; it runs no systemd units
+# (a Mac preview), so unit_prefix stays k2 too. port_offset moves the fixed
+# ports 38471-38474 to 38571-38574.
+[machine]
+home = ".k5-preview"
+binary_prefix = "k2"
+unit_prefix = "k2"
+port_offset = 100
+
+# What it may set up on the machine beside itself: nothing.
+[install]
+agent_hooks = false
+system_helpers = false
+takeover = false
+
+[look]
+
+[links]
+site = "https://k2.dev"
+support_email = "support@k2.dev"
+support_url = ""
+terms = ""
+privacy = ""
+dashboard = "https://k2.dev/dashboard"
+feedback = "https://feedback.akzm.k2.dev"
+
+[mail]
+system_from = "noreply@{server}"
+system_from_name = "K5 Preview"
+postal = false
+
+[phone]
+bundle_id = "com.alakazamlabs.k2so.companion"
+team_id = "36B8R93HXV"
+push_topic = "com.alakazamlabs.k2so.companion"
+
+[sew]
+call_name = "K5 Preview"

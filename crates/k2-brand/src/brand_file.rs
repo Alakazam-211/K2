@@ -7,16 +7,33 @@
 //! What it reads: `id`, `schema`, `[names]`, the `[cli]` table, and the
 //! tables a hosted box of the brand needs (`[zones]`, `[control]`,
 //! `[feeds]`, `[machine]`, `[look]`, `[links]`, `[mail]`,
-//! `[phone]`, `[sew]`). `[package]` and `[update]` are read by their own
-//! readers (`scripts/brand-values.mjs`, `crates/k2-release-keys`); a table
-//! or key it does not know stops the build.
+//! `[phone]`, `[sew]`, `[install]`), and from `[package]` the bundle id,
+//! the update feed and the URL scheme (the app's identity). `[package]`'s
+//! packaging values and `[update]` are read by their own readers too
+//! (`scripts/brand-values.mjs`, `crates/k2-release-keys`); a table or key
+//! it does not know stops the build.
 //!
 //! A field the brand leaves out takes the default brand's value
 //! (`brand/k2`, which spells every field: [`load`]), or is made from the
 //! brand's own names where the field says so (`names.short` is the
 //! product's name). So brand/k2's file is today's values, and no value is
-//! spelled in this code. The machine names (`[machine]`) must be the
-//! default brand's for now: the code still uses those names everywhere.
+//! spelled in this code. The machine names (`[machine]`) are read from
+//! the generated consts everywhere (K5 preview build, lane L1), so a brand
+//! may name its own; one with its own home must have its own app id too
+//! (two brands that share ids would share launchd labels and keychain
+//! items while keeping separate homes).
+//!
+//! The app's identity (`ids`: the bundle id and its helpers' ids, the
+//! launchd labels, the keychain services, the power helper's paths, the
+//! URL scheme) is made from `[package] bundle_id` here and nowhere else
+//! ([`Ids::from_bundle`]). For brand/k2 every one of them is today's
+//! value byte for byte (the tests spell them).
+//!
+//! The few fields that have no name in them, only a setting (the URL
+//! scheme, `machine.port_offset`, `cli.no_bash`, the `[install]`
+//! switches), have a fixed default when the brand leaves them out: none,
+//! 0, false and on. Those are what the code does today, so brand/k2's
+//! file does not spell them.
 //!
 //! A brand that isn't ours ([`ours::is_ours`]: not k2 or k5 in this
 //! repo's own `brand/<id>`) may not leave out a field whose default names
@@ -71,7 +88,7 @@ const ALIAS_KEYS: &[&str] = &["name", "mode"];
 /// The top-level keys and tables a brand file may hold.
 const TOP_KEYS: &[&str] = &[
     "id", "schema", "names", "cli", "package", "update", "zones", "control", "feeds", "machine",
-    "look", "links", "mail", "phone", "sew",
+    "look", "links", "mail", "phone", "sew", "install",
 ];
 
 /// The keys each table this reader checks may hold (`[cli]` has its own).
@@ -84,7 +101,18 @@ const TABLE_KEYS: &[(&str, &[&str])] = &[
     ("control", CONTROL_KEYS),
     ("feeds", &["daemon", "downloads"]),
     ("update", &["keys"]),
-    ("machine", &["home", "binary_prefix", "unit_prefix"]),
+    ("machine", &["home", "binary_prefix", "unit_prefix", "port_offset"]),
+    (
+        "package",
+        &[
+            "bundle_id",
+            "update_feed",
+            "desktop_id",
+            "gui_binary",
+            "url_scheme",
+        ],
+    ),
+    ("install", INSTALL_KEYS),
     ("look", &["icons", "accent"]),
     (
         "links",
@@ -117,6 +145,18 @@ fn names_root_helper(key: &str) -> bool {
 /// `[control]`: all six or none (K2's ruling: a brand never mixes our
 /// control endpoints with its own).
 const CONTROL_KEYS: &[&str] = &["relay", "relay_list", "connect", "cert", "push", "web_api"];
+
+/// `[install]`: what a build may set up on the machine beside itself. A
+/// side-by-side build (brand/k5-preview) turns them off. (The table names
+/// no `root_helper` key: such keys are refused, so the root helper and the
+/// power helper are `system_helpers`.)
+const INSTALL_KEYS: &[&str] = &["agent_hooks", "system_helpers", "takeover"];
+
+/// The fixed ports `machine.port_offset` moves (the air-gap LAN front
+/// 38471, the loopback Caddy 38472, the :443 front's Caddy 38473 and App
+/// door 38474): an offset keeps all four clear of the default's own and
+/// below K2's App ports (38600 and up).
+pub const PORT_OFFSET_MAX: u16 = 120;
 
 /// The keys one signing key (`[update] keys`) may hold.
 const KEY_KEYS: &[&str] = &["role", "key_id", "pubkey"];
@@ -219,6 +259,30 @@ pub struct Fields {
     pub binary_prefix: String,
     /// `machine.unit_prefix`: what the systemd units' names start with.
     pub unit_prefix: String,
+    /// `machine.port_offset`: added to the fixed ports (0, or 4 to
+    /// [`PORT_OFFSET_MAX`]). Default 0.
+    pub port_offset: u16,
+    /// `package.bundle_id`: the app's bundle id; every other id is made
+    /// from it ([`Ids::from_bundle`]).
+    pub bundle_id: String,
+    /// `package.update_feed`: the app's update manifest. None (`""`): the
+    /// build never updates itself (no app updater, no daemon self-update).
+    pub update_feed: Option<String>,
+    /// `package.url_scheme`: the URL scheme the app registers. Default none
+    /// (today's app registers none).
+    pub url_scheme: Option<String>,
+    /// `cli.no_bash`: the command never hands a verb to the shell CLI.
+    /// Default false.
+    pub no_bash: bool,
+    /// `install.agent_hooks`: the daemon installs agent hooks (it writes
+    /// `~/.claude/settings.json` and friends). Default on.
+    pub agent_hooks: bool,
+    /// `install.system_helpers`: the build installs or calls the root
+    /// helper and the macOS power helper. Default on.
+    pub system_helpers: bool,
+    /// `install.takeover`: the build may take another app's place on first
+    /// launch and move the home (C3, I3). Default on.
+    pub takeover: bool,
     /// `look.icons`: the icons folder, from the brand folder. None: the
     /// app's own icons.
     pub icons: Option<String>,
@@ -510,7 +574,8 @@ fn parse(
     // are also the trust root of the Sew pins a build carries). Here they
     // are only checked for their shape, and that a brand not ours has its
     // own.
-    let update_feed = get_str(&doc, "package", "update_feed", check_https)?;
+    // `""` is no feed (a build that never updates itself): None here too.
+    let update_feed = get_opt(&doc, "package", "update_feed", check_https)?.flatten();
     let update_keys = check_key_list(&doc, "update", "keys")?;
     let ours = ours_by_id(&id);
     let brand = Brand {
@@ -667,6 +732,32 @@ fn get_bool(doc: &toml::Table, table: &str, key: &str) -> Result<Option<bool>, S
     }
 }
 
+fn get_int(doc: &toml::Table, table: &str, key: &str) -> Result<Option<i64>, String> {
+    let Some(t) = opt_table(doc, table)? else {
+        return Ok(None);
+    };
+    match t.get(key) {
+        None => Ok(None),
+        Some(toml::Value::Integer(n)) => Ok(Some(*n)),
+        Some(_) => Err(format!("{table}.{key} must be a whole number")),
+    }
+}
+
+/// A URL scheme: lower-case letters and digits, a letter first, 2 to 32
+/// (`k5preview`). No `+`, `-` or `.`: the same word is a file-name part.
+fn check_scheme(v: &str, field: &str) -> Result<(), String> {
+    let b = v.as_bytes();
+    let ok = (2..=32).contains(&b.len())
+        && b[0].is_ascii_lowercase()
+        && b.iter().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit());
+    if !ok {
+        return Err(format!(
+            "{field} {v:?} must be a URL scheme: ^[a-z][a-z0-9]{{1,31}}$ (\"\" for none)"
+        ));
+    }
+    Ok(())
+}
+
 /// Every field but the names and the command, resolved against `base`.
 fn parse_fields(doc: &toml::Table, product: &str, base: Option<&Fields>) -> Result<Fields, String> {
     let b = |f: fn(&Fields) -> &String| base.map(f);
@@ -739,17 +830,43 @@ fn parse_fields(doc: &toml::Table, product: &str, base: Option<&Fields>) -> Resu
         } else {
             check_prefix
         };
-        let v = inherit(get_str(doc, "machine", key, check)?, b(f), &field)?;
-        match b(f) {
-            Some(want) if *want != v => Err(format!(
-                "{field} {v:?} is not {want:?}: this build still names it {want:?} everywhere, so a brand may not name it otherwise yet"
-            )),
-            _ => Ok(v),
-        }
+        inherit(get_str(doc, "machine", key, check)?, b(f), &field)
     };
     let home = machine("home", |f| &f.home)?;
     let binary_prefix = machine("binary_prefix", |f| &f.binary_prefix)?;
     let unit_prefix = machine("unit_prefix", |f| &f.unit_prefix)?;
+    let port_offset = get_int(doc, "machine", "port_offset")?.unwrap_or(0);
+    if port_offset != 0 && !(4..=i64::from(PORT_OFFSET_MAX)).contains(&port_offset) {
+        return Err(format!(
+            "machine.port_offset {port_offset} must be 0 or 4 to {PORT_OFFSET_MAX}: the fixed ports 38471-38474 move by it, clear of the default's own and below the App ports (38600 and up)"
+        ));
+    }
+    let port_offset = port_offset as u16;
+    let bundle_id = inherit(
+        get_str(doc, "package", "bundle_id", check_reverse_dns)?,
+        b(|f| &f.bundle_id),
+        "package.bundle_id",
+    )?;
+    let update_feed = inherit(
+        get_opt(doc, "package", "update_feed", check_https)?,
+        o(|f| &f.update_feed),
+        "package.update_feed",
+    )?;
+    let url_scheme = get_opt(doc, "package", "url_scheme", check_scheme)?.flatten();
+    if let Some(base) = base {
+        // Two homes on one Mac must never share a launchd label or a
+        // keychain item: a brand with its own home has its own ids.
+        if home != base.home && Ids::from_bundle(&bundle_id).prefix == Ids::from_bundle(&base.bundle_id).prefix {
+            return Err(format!(
+                "package.bundle_id {bundle_id:?} makes the default brand's ids ({}.*) while machine.home {home:?} is its own: a brand with its own home needs its own bundle id, or the two would share launchd labels and keychain items",
+                Ids::from_bundle(&base.bundle_id).prefix
+            ));
+        }
+    }
+    let no_bash = get_bool(doc, "cli", "no_bash")?.unwrap_or(false);
+    let agent_hooks = get_bool(doc, "install", "agent_hooks")?.unwrap_or(true);
+    let system_helpers = get_bool(doc, "install", "system_helpers")?.unwrap_or(true);
+    let takeover = get_bool(doc, "install", "takeover")?.unwrap_or(true);
     let icons = get_str(doc, "look", "icons", check_rel_path)?;
     let accent = get_str(doc, "look", "accent", check_colour)?;
     let site = inherit(
@@ -831,6 +948,14 @@ fn parse_fields(doc: &toml::Table, product: &str, base: Option<&Fields>) -> Resu
         home,
         binary_prefix,
         unit_prefix,
+        port_offset,
+        bundle_id,
+        update_feed,
+        url_scheme,
+        no_bash,
+        agent_hooks,
+        system_helpers,
+        takeover,
         icons,
         accent,
         site,
@@ -1103,11 +1228,26 @@ fn check_team_id(v: &str, field: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// The home folder's name: a dot, then a command name's shape.
+/// The home folder's name: a dot, then a command name's shape, or two
+/// such words joined by one dash (`.k5-preview`).
+pub fn is_home_name(v: &str) -> bool {
+    let Some(rest) = v.strip_prefix('.') else {
+        return false;
+    };
+    let mut words = rest.split('-');
+    let first = words.next().unwrap_or("");
+    let second = words.next();
+    words.next().is_none()
+        && is_command_name(first)
+        && second.map_or(true, |w| {
+            !w.is_empty() && w.len() <= 12 && w.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+        })
+}
+
 fn check_home(v: &str, field: &str) -> Result<(), String> {
-    if !v.strip_prefix('.').is_some_and(is_command_name) {
+    if !is_home_name(v) {
         return Err(format!(
-            "{field} {v:?} must be a dot and a name: ^\\.[a-z][a-z0-9]{{1,11}}$"
+            "{field} {v:?} must be a dot and a name: ^\\.[a-z][a-z0-9]{{1,11}}(-[a-z0-9]{{1,12}})?$"
         ));
     }
     Ok(())
@@ -1145,11 +1285,219 @@ fn text_field(t: &toml::Table, key: &str, field: &str) -> Result<String, String>
     }
 }
 
-/// The Rust `lib.rs` includes: the names, then the other fields. Strings
-/// are written as Rust literals (`{:?}` escapes quotes, backslashes and
-/// control characters).
+/// The helpers nested in the app, by the part their id ends with
+/// (`<bundle id>.<part>`): the daemon's helper app, the screen helper, the
+/// PTY host, the exporters and the k5 command's program.
+pub const HELPER_PARTS: &[&str] = &[
+    "daemon",
+    "screen",
+    "ptyd",
+    "export",
+    "deckrender",
+    "scenerender",
+    "k5-cli",
+];
+
+/// The launchd jobs, by the part their label ends with (`<prefix>.<part>`).
+pub const LAUNCHD_PARTS: &[&str] = &["daemon", "menubar", "heartbeat", "deskd", "claude-auth"];
+
+/// The keychain services, by the part their name ends with
+/// (`<prefix>.<part>`).
+pub const KEYCHAIN_PARTS: &[&str] = &[
+    "vault",
+    "connect.account",
+    "connect.host-token",
+    "connect.host-password",
+    "voice.device",
+];
+
+/// The ids made from one bundle id. The prefix is the bundle id without a
+/// last `.app` (`dev.k2.app` gives `dev.k2`), else the whole bundle id
+/// (`dev.k5.preview` gives `dev.k5.preview`), so a preview's labels
+/// (`dev.k5.preview.daemon`) are never another brand's (`dev.k5.daemon`).
+/// Every label and service is a whole name: a sweep matches names
+/// exactly, never by prefix.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Ids {
+    pub app: String,
+    pub prefix: String,
+    /// `(part, id)` in [`HELPER_PARTS`]' order.
+    pub helpers: Vec<(String, String)>,
+    /// `(part, label)` in [`LAUNCHD_PARTS`]' order.
+    pub launchd: Vec<(String, String)>,
+    /// `(part, service)` in [`KEYCHAIN_PARTS`]' order.
+    pub keychain: Vec<(String, String)>,
+    /// The macOS power helper's id, `<prefix>.power-helper`.
+    pub power_helper: String,
+    /// Its binary, under /Library/PrivilegedHelperTools.
+    pub power_helper_path: String,
+    /// Its awake-hold state file, under /var/run.
+    pub power_hold_state_path: String,
+    /// Its sudoers file (no dots: sudo skips a sudoers.d file with one).
+    pub power_sudoers_path: String,
+}
+
+impl Ids {
+    pub fn from_bundle(bundle_id: &str) -> Ids {
+        let prefix = bundle_id
+            .strip_suffix(".app")
+            .unwrap_or(bundle_id)
+            .to_string();
+        let each = |parts: &[&str], base: &str| -> Vec<(String, String)> {
+            parts
+                .iter()
+                .map(|p| (p.to_string(), format!("{base}.{p}")))
+                .collect()
+        };
+        let power_helper = format!("{prefix}.power-helper");
+        Ids {
+            app: bundle_id.to_string(),
+            helpers: each(HELPER_PARTS, bundle_id),
+            launchd: each(LAUNCHD_PARTS, &prefix),
+            keychain: each(KEYCHAIN_PARTS, &prefix),
+            power_helper_path: format!("/Library/PrivilegedHelperTools/{power_helper}"),
+            power_hold_state_path: format!("/var/run/{power_helper}.hold"),
+            power_sudoers_path: format!("/etc/sudoers.d/{}-power", prefix.replace('.', "-")),
+            power_helper,
+            prefix,
+        }
+    }
+
+    /// Every id, label, service and path, for the never-equal checks (the
+    /// tests'; the build script has no use for it).
+    #[allow(dead_code)]
+    pub fn all(&self) -> Vec<&str> {
+        let mut v = vec![self.app.as_str(), self.prefix.as_str()];
+        for (_, x) in self.helpers.iter().chain(&self.launchd).chain(&self.keychain) {
+            v.push(x);
+        }
+        v.extend([
+            self.power_helper.as_str(),
+            self.power_helper_path.as_str(),
+            self.power_hold_state_path.as_str(),
+            self.power_sudoers_path.as_str(),
+        ]);
+        v
+    }
+}
+
+/// A part as a const name: `claude-auth` is `CLAUDE_AUTH`, `connect.account`
+/// is `CONNECT_ACCOUNT`.
+fn const_name(part: &str) -> String {
+    part.replace(['-', '.'], "_").to_ascii_uppercase()
+}
+
+/// The Rust `lib.rs` includes: the names, then the other fields, then the
+/// ids. Strings are written as Rust literals (`{:?}` escapes quotes,
+/// backslashes and control characters).
 pub fn render(b: &Brand) -> String {
-    format!("{}\n{}", render_names(b), render_fields(&b.fields))
+    format!(
+        "{}\n{}\n{}",
+        render_names(b),
+        render_fields(&b.fields),
+        render_ids(b)
+    )
+}
+
+/// `ids` (made from `[package] bundle_id`), `package` and `install`.
+fn render_ids(b: &Brand) -> String {
+    let f = &b.fields;
+    let ids = Ids::from_bundle(&f.bundle_id);
+    let opt = |v: &Option<String>| match v {
+        Some(s) => format!("Some({s:?})"),
+        None => "None".to_string(),
+    };
+    let group = |what: &str, pre: &str, list: &[(String, String)]| -> String {
+        let mut out = String::new();
+        for (part, v) in list {
+            out += &format!(
+                "    /// The {what} `{part}`.\n    pub const {pre}{}: &str = {v:?};\n",
+                const_name(part)
+            );
+        }
+        out
+    };
+    let names = |pre: &str, list: &[(String, String)]| -> String {
+        list.iter()
+            .map(|(p, _)| format!("{pre}{}", const_name(p)))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    format!(
+        "/// The app's identity, made from `[package] bundle_id` (k2-brand's
+/// `Ids::from_bundle`): the bundle id and its helpers' ids, the launchd
+/// labels, the keychain services, the power helper's paths and the URL
+/// scheme. Two brands with different bundle ids share none of them.
+pub mod ids {{
+    /// The app's bundle id (and the Tauri identifier).
+    pub const APP: &str = {app:?};
+    /// What the launchd labels and keychain services start with.
+    pub const PREFIX: &str = {prefix:?};
+{helpers}    /// Every helper id, in order.
+    pub const HELPERS: &[&str] = &[{helper_names}];
+{launchd}    /// Every launchd label, in order.
+    pub const LAUNCHD_LABELS: &[&str] = &[{launchd_names}];
+{keychain}    /// Every keychain service, in order.
+    pub const KEYCHAIN_SERVICES: &[&str] = &[{keychain_names}];
+    /// The macOS power helper's id.
+    pub const POWER_HELPER: &str = {power_helper:?};
+    /// Its binary.
+    pub const POWER_HELPER_PATH: &str = {power_helper_path:?};
+    /// Its awake-hold state file.
+    pub const POWER_HOLD_STATE_PATH: &str = {power_hold:?};
+    /// Its sudoers file.
+    pub const POWER_SUDOERS_PATH: &str = {power_sudoers:?};
+    /// The URL scheme the app registers; None: none.
+    pub const URL_SCHEME: Option<&str> = {scheme};
+    /// The Windows autostart Run value's name: `<product> Daemon`.
+    pub const WIN_RUN_VALUE: &str = {win_run:?};
+    /// This brand owns the K2SO-era names (`com.k2so.*` launchd labels and
+    /// keychain services): only the brand whose ids are `dev.k2`. Another
+    /// brand never reads, sweeps or deletes them.
+    pub const K2SO_LEGACY: bool = {k2so_legacy};
+}}
+
+/// `[package]`: what the app updates from.
+pub mod package {{
+    /// The app's update manifest; None: the build never updates itself.
+    pub const UPDATE_FEED: Option<&str> = {update_feed};
+    /// The build updates itself (the app's updater and the daemon's
+    /// self-update). False when `update_feed` is `\"\"`.
+    pub const AUTO_UPDATE: bool = {auto_update};
+}}
+
+/// `[install]`: what the build may set up on the machine beside itself.
+pub mod install {{
+    /// The daemon installs agent hooks.
+    pub const AGENT_HOOKS: bool = {agent_hooks};
+    /// The build installs or calls the root helper and the power helper.
+    pub const SYSTEM_HELPERS: bool = {system_helpers};
+    /// The build may take another app's place on first launch and move the
+    /// home.
+    pub const TAKEOVER: bool = {takeover};
+}}
+",
+        app = ids.app,
+        prefix = ids.prefix,
+        helpers = group("helper", "", &ids.helpers),
+        helper_names = names("", &ids.helpers),
+        launchd = group("launchd job", "LAUNCHD_", &ids.launchd),
+        launchd_names = names("LAUNCHD_", &ids.launchd),
+        keychain = group("keychain service", "KEYCHAIN_", &ids.keychain),
+        keychain_names = names("KEYCHAIN_", &ids.keychain),
+        power_helper = ids.power_helper,
+        power_helper_path = ids.power_helper_path,
+        power_hold = ids.power_hold_state_path,
+        power_sudoers = ids.power_sudoers_path,
+        scheme = opt(&f.url_scheme),
+        win_run = format!("{} Daemon", b.product),
+        k2so_legacy = ids.prefix == "dev.k2",
+        update_feed = opt(&f.update_feed),
+        auto_update = f.update_feed.is_some(),
+        agent_hooks = f.agent_hooks,
+        system_helpers = f.system_helpers,
+        takeover = f.takeover,
+    )
 }
 
 /// The other fields, one module per table.
@@ -1213,7 +1561,12 @@ pub mod machine {{
     pub const BINARY_PREFIX: &str = {binary_prefix:?};
     /// What the systemd units' names start with (`<prefix>-daemon.service`).
     pub const UNIT_PREFIX: &str = {unit_prefix:?};
+    /// Added to the fixed ports (38471-38474); 0 in the default brand.
+    pub const PORT_OFFSET: u16 = {port_offset};
 }}
+
+/// `cli.no_bash`: the command never hands a verb to the shell CLI.
+pub const CLI_NO_BASH: bool = {no_bash};
 
 /// `[look]`: icons and colours.
 pub mod look {{
@@ -1289,6 +1642,8 @@ pub mod sew {{
         home = f.home,
         binary_prefix = f.binary_prefix,
         unit_prefix = f.unit_prefix,
+        port_offset = f.port_offset,
+        no_bash = f.no_bash,
         icons = opt(&f.icons),
         accent = opt(&f.accent),
         site = f.site,
@@ -2163,8 +2518,20 @@ server = "Hub Box"
 login = "Initech Account"
 [cli]
 name = "ab"
+no_bash = true
 [package]
-update_feed = "https://updates.example.invalid/latest.json"
+bundle_id = "com.example.hub.desk"
+update_feed = ""
+url_scheme = "hubdesk"
+[install]
+agent_hooks = false
+system_helpers = false
+takeover = false
+[machine]
+home = ".hub"
+binary_prefix = "hub"
+unit_prefix = "hubd"
+port_offset = 100
 [zones]
 label = "boxes.example.invalid"
 [control]
@@ -2221,16 +2588,11 @@ call_name = "Hub Calls"
             .fields
     }
 
-    /// Every field a brand may set is read as set; the machine names are
-    /// the default brand's (a brand may not name them otherwise yet).
+    /// Every field a brand may set is read as set, the machine names and
+    /// the app's ids included.
     #[test]
     fn the_reader_takes_every_field() {
-        let base = default_fields();
-        let text = format!(
-            "{FULL}[machine]\nhome = {:?}\nbinary_prefix = {:?}\nunit_prefix = {:?}\n",
-            base.home, base.binary_prefix, base.unit_prefix
-        );
-        let t = TempBrand::new("full", Some(&text));
+        let t = TempBrand::new("full", Some(FULL));
         let b = load(&t.file(), &default_file()).expect("the full file loads");
         let s = |v: &str| v.to_string();
         let want = Fields {
@@ -2248,9 +2610,17 @@ call_name = "Hub Calls"
             web_api: s("https://api.example.invalid"),
             daemon_feed: s("https://updates.example.invalid/daemon-latest.json"),
             downloads: s("https://updates.example.invalid/download"),
-            home: base.home.clone(),
-            binary_prefix: base.binary_prefix.clone(),
-            unit_prefix: base.unit_prefix.clone(),
+            home: s(".hub"),
+            binary_prefix: s("hub"),
+            unit_prefix: s("hubd"),
+            port_offset: 100,
+            bundle_id: s("com.example.hub.desk"),
+            update_feed: None,
+            url_scheme: Some(s("hubdesk")),
+            no_bash: true,
+            agent_hooks: false,
+            system_helpers: false,
+            takeover: false,
             icons: Some(s("assets/icons")),
             accent: Some(s("#3A6FF7")),
             site: s("https://example.invalid"),
@@ -2288,6 +2658,22 @@ call_name = "Hub Calls"
             "    pub const POSTAL: bool = false;\n",
             "    pub const PUSH_TOPIC: &str = \"com.example.hub.push\";\n",
             "    pub const CALL_NAME: &str = \"Hub Calls\";\n",
+            "    pub const HOME_DIR_NAME: &str = \".hub\";\n",
+            "    pub const UNIT_PREFIX: &str = \"hubd\";\n",
+            "    pub const PORT_OFFSET: u16 = 100;\n",
+            "pub const CLI_NO_BASH: bool = true;\n",
+            "    pub const APP: &str = \"com.example.hub.desk\";\n",
+            "    pub const PREFIX: &str = \"com.example.hub.desk\";\n",
+            "    pub const DAEMON: &str = \"com.example.hub.desk.daemon\";\n",
+            "    pub const LAUNCHD_DAEMON: &str = \"com.example.hub.desk.daemon\";\n",
+            "    pub const KEYCHAIN_VAULT: &str = \"com.example.hub.desk.vault\";\n",
+            "    pub const URL_SCHEME: Option<&str> = Some(\"hubdesk\");\n",
+            "    pub const WIN_RUN_VALUE: &str = \"Initech Hub Daemon\";\n",
+            "    pub const UPDATE_FEED: Option<&str> = None;\n",
+            "    pub const AUTO_UPDATE: bool = false;\n",
+            "    pub const AGENT_HOOKS: bool = false;\n",
+            "    pub const SYSTEM_HELPERS: bool = false;\n",
+            "    pub const TAKEOVER: bool = false;\n",
         ] {
             assert!(out.contains(line), "{line:?} in:\n{out}");
         }
@@ -2472,29 +2858,18 @@ call_name = "Hub Calls"
         );
     }
 
-    /// The machine names are what the code still uses everywhere: a brand
-    /// may not name them otherwise until the code reads them.
+    /// A brand may name its own machine names now that the code reads
+    /// them from the brand; one with its own home must also have its own
+    /// app id (else two homes would share launchd labels and keychain
+    /// items). Shapes are still checked.
     #[test]
-    fn a_machine_name_other_than_the_defaults_is_refused() {
+    fn a_machine_name_of_its_own_needs_ids_of_its_own() {
         let base = default_fields();
         for (i, (key, other, want)) in [
             (
                 "home",
-                "\".gy\"",
-                format!("machine.home \".gy\" is not {:?}", base.home),
-            ),
-            (
-                "home",
                 "\"gy\"",
                 "machine.home \"gy\" must be a dot and a name".to_string(),
-            ),
-            (
-                "binary_prefix",
-                "\"gy\"",
-                format!(
-                    "machine.binary_prefix \"gy\" is not {:?}",
-                    base.binary_prefix
-                ),
             ),
             (
                 "unit_prefix",
@@ -2506,6 +2881,29 @@ call_name = "Hub Calls"
                 "\"gy\"",
                 "[machine] holds a key it does not know: tag".to_string(),
             ),
+            (
+                "port_offset",
+                "2",
+                "machine.port_offset 2 must be 0 or 4 to 120".to_string(),
+            ),
+            (
+                "port_offset",
+                "121",
+                "machine.port_offset 121 must be 0 or 4 to 120".to_string(),
+            ),
+            (
+                "port_offset",
+                "\"100\"",
+                "machine.port_offset must be a whole number".to_string(),
+            ),
+            (
+                "home",
+                "\".gy\"",
+                format!(
+                    "package.bundle_id {:?} makes the default brand's ids (dev.k2.*) while machine.home \".gy\" is its own",
+                    base.bundle_id
+                ),
+            ),
         ]
         .iter()
         .enumerate()
@@ -2516,7 +2914,26 @@ call_name = "Hub Calls"
                 want,
             );
         }
-        // The default's own values pass.
+        // A bundle id that only adds to ours still makes our prefix
+        // (dev.k2.app and dev.k2 give the same labels): refused too.
+        refused(
+            "machine-k2-prefix",
+            &format!("{GOOD}[package]\nbundle_id = \"dev.k2\"\n[machine]\nhome = \".gy\"\n"),
+            "makes the default brand's ids (dev.k2.*)",
+        );
+        // Its own home with its own ids loads, every machine name its own.
+        let t = TempBrand::new(
+            "machine-own",
+            Some(&format!(
+                "{GOOD}[package]\nbundle_id = \"com.example.gy\"\n[machine]\nhome = \".gy\"\nbinary_prefix = \"gy\"\nunit_prefix = \"gyd\"\nport_offset = 4\n"
+            )),
+        );
+        let f = load(&t.file(), &default_file()).expect("loads").fields;
+        assert_eq!(
+            (f.home.as_str(), f.binary_prefix.as_str(), f.unit_prefix.as_str(), f.port_offset),
+            (".gy", "gy", "gyd", 4)
+        );
+        // The default's own values pass, with the default's ids.
         let t = TempBrand::new(
             "machine-same",
             Some(&format!("{GOOD}[machine]\nhome = {:?}\n", base.home)),
@@ -2525,6 +2942,181 @@ call_name = "Hub Calls"
             load(&t.file(), &default_file()).expect("loads").fields.home,
             base.home
         );
+    }
+
+    /// The left-out settings have their fixed defaults, which are what the
+    /// code does today: no URL scheme, no port offset, the bash hand-off
+    /// on, every install switch on.
+    #[test]
+    fn the_left_out_settings_are_todays() {
+        for f in [
+            default_fields(),
+            load(&TempBrand::new("settings", Some(GOOD)).file(), &default_file())
+                .expect("loads")
+                .fields,
+        ] {
+            assert_eq!(f.url_scheme, None);
+            assert_eq!(f.port_offset, 0);
+            assert!(!f.no_bash);
+            assert!(f.agent_hooks && f.system_helpers && f.takeover);
+        }
+        for (i, (from, to, want)) in [
+            ("no_bash = true", "no_bash = 1", "cli.no_bash must be true or false"),
+            ("url_scheme = \"hubdesk\"", "url_scheme = \"hub-desk\"", "package.url_scheme \"hub-desk\" must be a URL scheme"),
+            ("url_scheme = \"hubdesk\"", "url_scheme = \"Hub\"", "package.url_scheme \"Hub\" must be a URL scheme"),
+            ("update_feed = \"\"", "update_feed = \"http://x.example.invalid/l.json\"", "package.update_feed \"http://x.example.invalid/l.json\" must be an https URL"),
+            ("bundle_id = \"com.example.hub.desk\"", "bundle_id = \"Hub\"", "package.bundle_id \"Hub\" must be a reverse-DNS id"),
+            ("takeover = false", "takeover = \"no\"", "install.takeover must be true or false"),
+            ("takeover = false", "takeover = false\nroot = false", "[install] holds a key it does not know: root"),
+            ("url_scheme = ", "scheme = ", "[package] holds a key it does not know: scheme"),
+        ]
+        .iter()
+        .enumerate()
+        {
+            refused(&format!("setting-{i}"), &full_with(from, to), want);
+        }
+        // `[install]` may not name the root helper either.
+        refused(
+            "install-rh",
+            &format!("{GOOD}[install]\nroot_helper = false\n"),
+            &format!("install.root_helper: {ROOT_HELPER_REFUSED}"),
+        );
+    }
+
+    /// brand/k2's ids are today's, byte for byte: every bundle id, launchd
+    /// label, keychain service and path the code spelled before they came
+    /// from the brand. A change to the generator that moves one fails here.
+    #[test]
+    fn the_default_brand_gives_todays_ids() {
+        let file = default_file();
+        let b = load(&file, &file).expect("the default brand file loads");
+        let ids = Ids::from_bundle(&b.fields.bundle_id);
+        let s = |v: &[(&str, &str)]| -> Vec<(String, String)> {
+            v.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect()
+        };
+        assert_eq!(
+            ids,
+            Ids {
+                app: "dev.k2.app".into(),
+                prefix: "dev.k2".into(),
+                helpers: s(&[
+                    ("daemon", "dev.k2.app.daemon"),
+                    ("screen", "dev.k2.app.screen"),
+                    ("ptyd", "dev.k2.app.ptyd"),
+                    ("export", "dev.k2.app.export"),
+                    ("deckrender", "dev.k2.app.deckrender"),
+                    ("scenerender", "dev.k2.app.scenerender"),
+                    ("k5-cli", "dev.k2.app.k5-cli"),
+                ]),
+                launchd: s(&[
+                    ("daemon", "dev.k2.daemon"),
+                    ("menubar", "dev.k2.menubar"),
+                    ("heartbeat", "dev.k2.heartbeat"),
+                    ("deskd", "dev.k2.deskd"),
+                    ("claude-auth", "dev.k2.claude-auth"),
+                ]),
+                keychain: s(&[
+                    ("vault", "dev.k2.vault"),
+                    ("connect.account", "dev.k2.connect.account"),
+                    ("connect.host-token", "dev.k2.connect.host-token"),
+                    ("connect.host-password", "dev.k2.connect.host-password"),
+                    ("voice.device", "dev.k2.voice.device"),
+                ]),
+                power_helper: "dev.k2.power-helper".into(),
+                power_helper_path: "/Library/PrivilegedHelperTools/dev.k2.power-helper".into(),
+                power_hold_state_path: "/var/run/dev.k2.power-helper.hold".into(),
+                power_sudoers_path: "/etc/sudoers.d/dev-k2-power".into(),
+            }
+        );
+        let out = render(&b);
+        for line in [
+            "    pub const APP: &str = \"dev.k2.app\";\n",
+            "    pub const DAEMON: &str = \"dev.k2.app.daemon\";\n",
+            "    pub const K5_CLI: &str = \"dev.k2.app.k5-cli\";\n",
+            "    pub const LAUNCHD_CLAUDE_AUTH: &str = \"dev.k2.claude-auth\";\n",
+            "    pub const KEYCHAIN_CONNECT_HOST_TOKEN: &str = \"dev.k2.connect.host-token\";\n",
+            "    pub const URL_SCHEME: Option<&str> = None;\n",
+            "    pub const WIN_RUN_VALUE: &str = \"K2 Daemon\";\n",
+            "    pub const K2SO_LEGACY: bool = true;\n",
+            "    pub const PORT_OFFSET: u16 = 0;\n",
+            "pub const CLI_NO_BASH: bool = false;\n",
+            "    pub const UPDATE_FEED: Option<&str> = Some(\"https://github.com/Alakazam-211/K2/releases/latest/download/latest.json\");\n",
+            "    pub const AUTO_UPDATE: bool = true;\n",
+            "    pub const AGENT_HOOKS: bool = true;\n",
+            "    pub const SYSTEM_HELPERS: bool = true;\n",
+            "    pub const TAKEOVER: bool = true;\n",
+            "    pub const HOME_DIR_NAME: &str = \".k2\";\n",
+            "    pub const BINARY_PREFIX: &str = \"k2\";\n",
+            "    pub const UNIT_PREFIX: &str = \"k2\";\n",
+        ] {
+            assert!(out.contains(line), "{line:?} in:\n{out}");
+        }
+    }
+
+    /// The preview brand and the k5 brand never make one of k2's ids, and
+    /// the preview never makes one of k5's: no label, keychain service,
+    /// helper id or path is shared, so the three install side by side.
+    /// brand/k5 still carries K2's bundle id (the in-place rename) until
+    /// the Gardener's B3 gives it dev.k5.app: until then its check is made
+    /// on the id B3 is to set, and the last assert says so, failing the
+    /// day B3 lands so this test is moved onto the real file.
+    #[test]
+    fn other_brands_never_make_k2s_ids() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../brand");
+        let read = |id: &str| {
+            load(&root.join(id).join("brand.toml"), &default_file())
+                .unwrap_or_else(|e| panic!("{e}"))
+                .fields
+        };
+        let k2 = Ids::from_bundle(&read("k2").bundle_id);
+        let preview_fields = read("k5-preview");
+        let preview = Ids::from_bundle(&preview_fields.bundle_id);
+        let k5_real = read("k5");
+        let k5 = Ids::from_bundle("dev.k5.app");
+        let shared = |a: &Ids, b: &Ids| -> Vec<String> {
+            let theirs = b.all();
+            a.all().into_iter().filter(|x| theirs.contains(x)).map(str::to_string).collect()
+        };
+        assert_eq!(shared(&preview, &k2), Vec::<String>::new(), "preview vs k2");
+        assert_eq!(shared(&k5, &k2), Vec::<String>::new(), "k5 (dev.k5.app) vs k2");
+        assert_eq!(shared(&preview, &k5), Vec::<String>::new(), "preview vs k5");
+        // No label or service of one is a prefix of another's: a sweep
+        // that matched by prefix would still not reach across.
+        for (a, b) in [(&preview, &k2), (&k5, &k2), (&preview, &k5), (&k5, &preview)] {
+            for x in a.launchd.iter().chain(&a.keychain).map(|(_, v)| v) {
+                for y in b.launchd.iter().chain(&b.keychain).map(|(_, v)| v) {
+                    assert!(!y.starts_with(&format!("{x}.")), "{y} starts with {x}.");
+                }
+            }
+        }
+        assert_eq!(preview_fields.bundle_id, "dev.k5.preview");
+        assert_ne!(preview_fields.home, read("k2").home);
+        assert_ne!(preview_fields.home, ".k5", "the debut's takeover refuses an existing ~/.k5");
+        assert_eq!(
+            k5_real.bundle_id, "dev.k2.app",
+            "brand/k5 has its own bundle id now (B3): check k5's real ids above instead of dev.k5.app, and drop this line"
+        );
+    }
+
+    /// brand/k5-preview: its own home, ids, scheme and ports; the bash
+    /// hand-off, the updater, the hooks, the helpers and the takeover off.
+    #[test]
+    fn the_preview_brand_is_side_by_side() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../brand");
+        let b = load(&root.join("k5-preview/brand.toml"), &default_file()).unwrap_or_else(|e| panic!("{e}"));
+        let f = &b.fields;
+        assert_eq!(b.id, "k5-preview");
+        assert_eq!(f.home, ".k5-preview");
+        assert_eq!(f.url_scheme.as_deref(), Some("k5preview"));
+        assert_eq!(f.update_feed, None);
+        assert!(f.no_bash);
+        assert!(!f.agent_hooks && !f.system_helpers && !f.takeover);
+        assert!(f.port_offset > 0);
+        assert!(b.aliases.is_empty(), "an alias would take another brand's command");
+        let k2 = default_fields();
+        assert_ne!(b.cli_name, "k2");
+        assert_ne!(b.cli_name, "k5");
+        assert_ne!(f.home, k2.home);
     }
 
     #[test]

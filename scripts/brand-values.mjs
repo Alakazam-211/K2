@@ -34,7 +34,14 @@
 //       BRAND_CLI, BRAND_CLI_ALIASES, BRAND_COMPANY, BRAND_LOCKUP,
 //       BRAND_SITE, BRAND_SUPPORT_EMAIL, BRAND_BUNDLE_ID, BRAND_UPDATE_FEED,
 //       BRAND_DESKTOP_ID, BRAND_GUI_BINARY, BRAND_UPDATE_PUBKEYS,
-//       BRAND_NO_BASH 1 or 0), for a packaging script to eval.
+//       BRAND_NO_BASH 1 or 0, then the app's identity made from bundle_id:
+//       BRAND_ID_PREFIX, one BRAND_HELPER_ID_<PART> per helper,
+//       BRAND_LAUNCHD_<PART>, BRAND_KEYCHAIN_<PART>, BRAND_URL_SCHEME,
+//       BRAND_HOME), for a packaging script to eval.
+//   node scripts/brand-values.mjs info-plist [--out FILE]
+//       print (or write) the app's Info.plist for the brand:
+//       src-tauri/Info.plist with the product's name in its usage strings.
+//       For brand/k2 it is that file byte for byte.
 //   node scripts/brand-values.mjs update-keys
 //       the ship check for [update]: our brands must carry exactly K2's own
 //       update keys (the ceremony's, in crates/k2-release-keys); any other
@@ -75,14 +82,24 @@ const DEFAULT_BRAND = 'brand/k2'
 const COMMAND_NAME = /^[a-z][a-z0-9]{1,11}$/
 const MODES = new Set(['silent', 'notice', 'tombstone'])
 /** The keys [package] holds. All four are required when a build asks for
- *  packaging values; the renderer needs none of them. */
+ *  packaging values; the renderer needs none of them. update_feed may be
+ *  "": the build never updates itself. */
 const PACKAGE_KEYS = ['bundle_id', 'update_feed', 'desktop_id', 'gui_binary']
+/** The optional [package] keys: url_scheme ("" or left out: none). */
+const PACKAGE_OPTIONAL = ['url_scheme']
+/** The helpers nested in the app (`<bundle id>.<part>`), the launchd jobs
+ *  and the keychain services (`<prefix>.<part>`): crates/k2-brand's
+ *  HELPER_PARTS, LAUNCHD_PARTS and KEYCHAIN_PARTS, in the same order. */
+export const HELPER_PARTS = ['daemon', 'screen', 'ptyd', 'export', 'deckrender', 'scenerender', 'k5-cli']
+export const LAUNCHD_PARTS = ['daemon', 'menubar', 'heartbeat', 'deskd', 'claude-auth']
+export const KEYCHAIN_PARTS = ['vault', 'connect.account', 'connect.host-token', 'connect.host-password', 'voice.device']
+export const INFO_PLIST = join(ROOT, 'src-tauri/Info.plist')
 /** The keys one [update] key holds. */
 const UPDATE_KEY_KEYS = ['role', 'key_id', 'pubkey']
 /** The ids of our brands, which ship K2's own update keys (the update-key
  *  ceremony's) when read from this repo's own brand/<id>
  *  (crates/k2-brand/src/ours.rs OUR_IDS). */
-export const OWN_KEY_BRANDS = ['k2', 'k5']
+export const OWN_KEY_BRANDS = ['k2', 'k5', 'k5-preview']
 
 /** The brand `id`, read from the folder `dir`, is ours: `id` is one of
  *  OWN_KEY_BRANDS and `dir` is this repo's own brand/<id>, the two compared
@@ -256,11 +273,15 @@ export function readBrand(dir) {
   let pkg = null
   if (doc.tables.package) {
     const p = doc.tables.package
-    const extra = Object.keys(p).find((k) => !PACKAGE_KEYS.includes(k))
-    if (extra) fail(file, `[package] holds a key it does not know: ${extra} (it knows ${PACKAGE_KEYS.join(', ')})`)
-    pkg = Object.fromEntries(PACKAGE_KEYS.map((k) => [k, text(file, p, k, `package.${k}`)]))
+    const known = [...PACKAGE_KEYS, ...PACKAGE_OPTIONAL]
+    const extra = Object.keys(p).find((k) => !known.includes(k))
+    if (extra) fail(file, `[package] holds a key it does not know: ${extra} (it knows ${known.join(', ')})`)
+    pkg = Object.fromEntries(PACKAGE_KEYS.map((k) => [k, k === 'update_feed' && p[k] === '' ? '' : text(file, p, k, `package.${k}`)]))
+    pkg.url_scheme = p.url_scheme ?? ''
+    if (typeof pkg.url_scheme !== 'string') fail(file, 'package.url_scheme must be a string ("" for none)')
+    if (pkg.url_scheme && !/^[a-z][a-z0-9]{1,31}$/.test(pkg.url_scheme)) fail(file, `package.url_scheme "${pkg.url_scheme}" must be a URL scheme: ^[a-z][a-z0-9]{1,31}$`)
     if (!/^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$/.test(pkg.bundle_id)) fail(file, `package.bundle_id "${pkg.bundle_id}" must be a reverse-DNS id`)
-    if (!pkg.update_feed.startsWith('https://')) fail(file, `package.update_feed must be an https URL`)
+    if (pkg.update_feed && !pkg.update_feed.startsWith('https://')) fail(file, `package.update_feed must be an https URL ("" for none)`)
     if (!/^[a-z][a-z0-9-]*$/.test(pkg.desktop_id)) fail(file, `package.desktop_id "${pkg.desktop_id}" must be a plain file name`)
     if (!/^[a-z][a-z0-9-]*$/.test(pkg.gui_binary)) fail(file, `package.gui_binary "${pkg.gui_binary}" must be a plain file name`)
   }
@@ -316,7 +337,40 @@ export function readBrand(dir) {
   itsOwn('links.repo', ownRepo, base?.repo)
   const repo = inherit(file, ownRepo, base, 'repo', 'links.repo')
   if (pkg) itsOwn('package.update_feed', pkg.update_feed, base?.pkg?.update_feed)
-  return { file, id, ours, product, cli, aliases, noBash, company, lockup, site, supportEmail, contactEmail, repo, pkg, update }
+  const home = doc.tables.machine?.home ?? null
+  if (home !== null && typeof home !== 'string') fail(file, 'machine.home must be a string')
+  return { file, id, ours, product, cli, aliases, noBash, company, lockup, site, supportEmail, contactEmail, repo, pkg, update, home }
+}
+
+/** The app's identity made from one bundle id, as crates/k2-brand's
+ *  Ids::from_bundle makes it: the prefix is the bundle id without a last
+ *  `.app`, else the whole id. */
+export function brandIds(bundleId) {
+  const prefix = bundleId.endsWith('.app') ? bundleId.slice(0, -'.app'.length) : bundleId
+  return {
+    app: bundleId,
+    prefix,
+    helpers: Object.fromEntries(HELPER_PARTS.map((p) => [p, `${bundleId}.${p}`])),
+    launchd: Object.fromEntries(LAUNCHD_PARTS.map((p) => [p, `${prefix}.${p}`])),
+    keychain: Object.fromEntries(KEYCHAIN_PARTS.map((p) => [p, `${prefix}.${p}`])),
+  }
+}
+
+/** A part as a shell name: `claude-auth` is CLAUDE_AUTH. */
+const shellPart = (p) => p.replace(/[-.]/g, '_').toUpperCase()
+
+/** The brand's home folder's name: its own, else the default brand's. */
+export function brandHome(brand) {
+  return brand.home ?? readBrand(join(ROOT, DEFAULT_BRAND)).home
+}
+
+/** The app's Info.plist for the brand: src-tauri/Info.plist with the
+ *  product's name for the default's in the usage strings (`<string>K2 `).
+ *  For brand/k2 it is that file byte for byte. */
+export function infoPlist(brand, source = INFO_PLIST) {
+  const text = readFileSync(source, 'utf8')
+  const ours = readBrand(join(ROOT, DEFAULT_BRAND)).product
+  return text.split(`<string>${ours} `).join(`<string>${brand.product} `)
 }
 
 /** minisign's key id of a public key line ("Ed", 8 id bytes, 32 key bytes):
@@ -369,7 +423,7 @@ export function updateKeyProblems(brand, own = ownUpdateKeys()) {
   for (const k of mine) {
     for (const o of ours) {
       if (k.key_id === o.key_id || k.pubkey === o.pubkey) {
-        out.push(`${shown(brand.file)}: brand ${brand.id} carries the ceremony's update key ${o.key_id}; only ${OWN_KEY_BRANDS.join(' and ')} may ship it`)
+        out.push(`${shown(brand.file)}: brand ${brand.id} carries the ceremony's update key ${o.key_id}; only ${OWN_KEY_BRANDS.slice(0, -1).join(', ')} and ${OWN_KEY_BRANDS.at(-1)} may ship it`)
       }
     }
   }
@@ -462,11 +516,16 @@ export function resourcesWithoutShell(conf) {
 export function tauriOverlay(brand, conf = null) {
   const keys = updateKeys(brand)
   const p = packageValues(brand)
+  const plugins = { updater: { endpoints: p.update_feed ? [p.update_feed] : [], pubkey: tauriPubkey(keys[0].pubkey) } }
+  // The deep-link plugin registers the scheme (CFBundleURLTypes on macOS,
+  // the .desktop MimeType on Linux, the registry on Windows). brand/k2
+  // registers none, as tauri.conf.json does today.
+  if (p.url_scheme) plugins['deep-link'] = { desktop: { schemes: [p.url_scheme] } }
   const overlay = {
     productName: brand.product,
     identifier: p.bundle_id,
     bundle: { shortDescription: shortDescription(brand), homepage: brand.site },
-    plugins: { updater: { endpoints: [p.update_feed], pubkey: tauriPubkey(keys[0].pubkey) } },
+    plugins,
   }
   if (brand.noBash) {
     const base = conf ?? JSON.parse(readFileSync(TAURI_CONF, 'utf8'))
@@ -496,8 +555,24 @@ export function shellValues(brand) {
     `BRAND_GUI_BINARY=${sh(p.gui_binary)}`,
     `BRAND_UPDATE_PUBKEYS=${sh(keys.map((k) => k.pubkey).join(' '))}`,
     `BRAND_NO_BASH=${sh(brand.noBash ? '1' : '0')}`,
+    ...identityShell(brand),
     '',
   ].join('\n')
+}
+
+/** The identity lines of `shell`: what the macOS helper scripts sign the
+ *  helpers as, the launchd labels, the keychain services, the scheme and
+ *  the home. */
+function identityShell(brand) {
+  const ids = brandIds(packageValues(brand).bundle_id)
+  return [
+    `BRAND_ID_PREFIX=${sh(ids.prefix)}`,
+    ...HELPER_PARTS.map((p) => `BRAND_HELPER_ID_${shellPart(p)}=${sh(ids.helpers[p])}`),
+    ...LAUNCHD_PARTS.map((p) => `BRAND_LAUNCHD_${shellPart(p)}=${sh(ids.launchd[p])}`),
+    ...KEYCHAIN_PARTS.map((p) => `BRAND_KEYCHAIN_${shellPart(p)}=${sh(ids.keychain[p])}`),
+    `BRAND_URL_SCHEME=${sh(packageValues(brand).url_scheme)}`,
+    `BRAND_HOME=${sh(brandHome(brand))}`,
+  ]
 }
 
 /** Write the renderer module when it differs. Returns true when it wrote. */
@@ -587,6 +662,18 @@ function main(argv) {
     return
   }
   if (cmd === 'shell') return void process.stdout.write(shellValues(brand))
+  if (cmd === 'info-plist') {
+    const plist = infoPlist(brand)
+    if (out) {
+      const file = isAbsolute(out) ? out : join(ROOT, out)
+      mkdirSync(dirname(file), { recursive: true })
+      writeFileSync(file, plist)
+      console.log(`brand-values: wrote ${relative(ROOT, file)} for ${brand.id}`)
+    } else {
+      process.stdout.write(plist)
+    }
+    return
+  }
   if (cmd === 'update-keys') {
     const problems = updateKeyProblems(brand)
     if (problems.length) {
@@ -597,7 +684,7 @@ function main(argv) {
     console.log(`brand-values: ${brand.id}'s update keys are its own`)
     return
   }
-  console.error('usage: brand-values.mjs renderer [--check|--print|--out FILE] | tauri [--out FILE] | shell | update-keys   [--brand DIR]')
+  console.error('usage: brand-values.mjs renderer [--check|--print|--out FILE] | tauri [--out FILE] | shell | info-plist [--out FILE] | update-keys   [--brand DIR]')
   process.exit(2)
 }
 

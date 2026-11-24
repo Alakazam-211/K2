@@ -243,7 +243,7 @@ describe('the packaging values', () => {
         .trim()
         .split('\n')
         .map((l) => {
-          const m = l.match(/^([A-Z_]+)='(.*)'$/)
+          const m = l.match(/^([A-Z0-9_]+)='(.*)'$/)
           if (!m) throw new Error(`not an assignment: ${l}`)
           return [m[1], m[2]]
         }),
@@ -322,6 +322,118 @@ describe('the packaging values', () => {
     expect(noBash(['--brand', join(ROOT, 'brand/k5')])).toEqual(["BRAND_NO_BASH='0'"])
     expect(noBash(['--brand', join(ROOT, 'brand/xy')])).toEqual(["BRAND_NO_BASH='1'"])
     expect(noBash(['--brand', brandFolder('nb-shell', GOOD)])).toEqual(["BRAND_NO_BASH='1'"])
+  })
+})
+
+/** `shell`'s assignments as a map. */
+function shellMap(args: string[]): Record<string, string> {
+  return Object.fromEntries(
+    run(['shell', ...args])
+      .trim()
+      .split('\n')
+      .map((l) => {
+        const m = l.match(/^([A-Z0-9_]+)='(.*)'$/)
+        if (!m) throw new Error(`not an assignment: ${l}`)
+        return [m[1], m[2]]
+      }),
+  )
+}
+
+describe('the app identity made from bundle_id', () => {
+  // Today's ids, as the helper scripts, k2sign and the Rust code spelled
+  // them before they came from the brand (crates/k2-brand's
+  // the_default_brand_gives_todays_ids pins the same list).
+  const TODAY = {
+    BRAND_ID_PREFIX: 'dev.k2',
+    BRAND_HELPER_ID_DAEMON: 'dev.k2.app.daemon',
+    BRAND_HELPER_ID_SCREEN: 'dev.k2.app.screen',
+    BRAND_HELPER_ID_PTYD: 'dev.k2.app.ptyd',
+    BRAND_HELPER_ID_EXPORT: 'dev.k2.app.export',
+    BRAND_HELPER_ID_DECKRENDER: 'dev.k2.app.deckrender',
+    BRAND_HELPER_ID_SCENERENDER: 'dev.k2.app.scenerender',
+    BRAND_HELPER_ID_K5_CLI: 'dev.k2.app.k5-cli',
+    BRAND_LAUNCHD_DAEMON: 'dev.k2.daemon',
+    BRAND_LAUNCHD_MENUBAR: 'dev.k2.menubar',
+    BRAND_LAUNCHD_HEARTBEAT: 'dev.k2.heartbeat',
+    BRAND_LAUNCHD_DESKD: 'dev.k2.deskd',
+    BRAND_LAUNCHD_CLAUDE_AUTH: 'dev.k2.claude-auth',
+    BRAND_KEYCHAIN_VAULT: 'dev.k2.vault',
+    BRAND_KEYCHAIN_CONNECT_ACCOUNT: 'dev.k2.connect.account',
+    BRAND_KEYCHAIN_CONNECT_HOST_TOKEN: 'dev.k2.connect.host-token',
+    BRAND_KEYCHAIN_CONNECT_HOST_PASSWORD: 'dev.k2.connect.host-password',
+    BRAND_KEYCHAIN_VOICE_DEVICE: 'dev.k2.voice.device',
+    BRAND_URL_SCHEME: '',
+    BRAND_HOME: '.k2',
+  }
+  const identity = (m: Record<string, string>) =>
+    Object.fromEntries(Object.entries(m).filter(([k]) => k in TODAY || k.startsWith('BRAND_HELPER_ID_') || k.startsWith('BRAND_LAUNCHD_') || k.startsWith('BRAND_KEYCHAIN_')))
+
+  it('brand/k2 makes today\'s ids, byte for byte', () => {
+    expect(identity(shellMap([]))).toEqual(TODAY)
+  })
+
+  it('the helper scripts default to the same ids when no brand value is passed', () => {
+    const daemon = readFileSync(join(ROOT, 'scripts/macos-daemon-helper-app.sh'), 'utf8')
+    const screen = readFileSync(join(ROOT, 'scripts/macos-screen-helper-app.sh'), 'utf8')
+    for (const [part, id] of [
+      ['DAEMON', TODAY.BRAND_HELPER_ID_DAEMON],
+      ['PTYD', TODAY.BRAND_HELPER_ID_PTYD],
+      ['EXPORT', TODAY.BRAND_HELPER_ID_EXPORT],
+      ['DECKRENDER', TODAY.BRAND_HELPER_ID_DECKRENDER],
+      ['SCENERENDER', TODAY.BRAND_HELPER_ID_SCENERENDER],
+    ]) {
+      expect(daemon, part).toContain(`"\${BRAND_HELPER_ID_${part}:-${id}}"`)
+    }
+    // k5-cli's identifier stays spelled once, as tests/packaging/
+    // k5_cli_signing_pins.sh holds it (moving it to the brand is a
+    // sign-off change with that pin test).
+    expect(daemon).toContain(`K2_K5_CLI_IDENTIFIER="${TODAY.BRAND_HELPER_ID_K5_CLI}"`)
+    expect(screen).toContain(`"\${BRAND_HELPER_ID_SCREEN:-${TODAY.BRAND_HELPER_ID_SCREEN}}"`)
+  })
+
+  it('brand/k5-preview and every other brand in the repo share none of k2\'s ids', () => {
+    const k2 = new Set(Object.values(identity(shellMap([]))).filter((v) => v && v !== '.k2'))
+    const preview = identity(shellMap(['--brand', 'brand/k5-preview']))
+    expect(preview.BRAND_ID_PREFIX).toBe('dev.k5.preview')
+    expect(preview.BRAND_URL_SCHEME).toBe('k5preview')
+    expect(preview.BRAND_HOME).toBe('.k5-preview')
+    for (const [k, v] of Object.entries(preview)) expect(k2.has(v), `${k}=${v}`).toBe(false)
+    // xy is a stand-in with its own bundle id: none of ours either.
+    for (const [k, v] of Object.entries(identity(shellMap(['--brand', 'brand/xy'])))) {
+      if (k === 'BRAND_HOME' || k === 'BRAND_URL_SCHEME') continue
+      expect(k2.has(v), `${k}=${v}`).toBe(false)
+    }
+  })
+
+  it('brand/k5-preview\'s overlay registers its own scheme and no update feed', () => {
+    const o = JSON.parse(run(['tauri', '--brand', 'brand/k5-preview']))
+    expect(o.identifier).toBe('dev.k5.preview')
+    expect(o.productName).toBe('K5 Preview')
+    expect(o.plugins.updater.endpoints).toEqual([])
+    expect(o.plugins['deep-link']).toEqual({ desktop: { schemes: ['k5preview'] } })
+    // brand/k2 registers none, as tauri.conf.json does today.
+    expect(JSON.parse(run(['tauri'])).plugins['deep-link']).toBeUndefined()
+  })
+
+  it('the Info.plist is src-tauri/Info.plist byte for byte for brand/k2, and names the preview in its usage strings', () => {
+    expect(run(['info-plist'])).toBe(readFileSync(join(ROOT, 'src-tauri/Info.plist'), 'utf8'))
+    const preview = run(['info-plist', '--brand', 'brand/k5-preview'])
+    expect(preview).toContain('<string>K5 Preview uses your microphone')
+    expect(preview).toContain('<string>K5 Preview uses your camera')
+    expect(preview).not.toContain('<string>K2 ')
+  })
+
+  it.each([
+    ['scheme-shape', GOOD.replace('gui_binary = "acme-gui"', 'gui_binary = "acme-gui"\nurl_scheme = "acme-desk"'), 'package.url_scheme "acme-desk" must be a URL scheme'],
+    ['feed-http', GOOD.replace('https://updates', 'http://updates'), 'package.update_feed must be an https URL ("" for none)'],
+  ])('refuses %s', (name, text, msg) => {
+    expect(refused(['tauri', '--brand', brandFolder(name, text)])).toContain(msg)
+  })
+
+  it('an empty update feed is no feed', () => {
+    const dir = brandFolder('no-feed', GOOD.replace('update_feed = "https://updates.example/acme/latest.json"', 'update_feed = ""'))
+    expect(JSON.parse(run(['tauri', '--brand', dir])).plugins.updater.endpoints).toEqual([])
+    expect(shellMap(['--brand', dir]).BRAND_UPDATE_FEED).toBe('')
   })
 })
 
@@ -418,7 +530,7 @@ describe('the update keys', () => {
 
   it('brand/xy given K2\'s primary key on purpose is refused by the ship check, the overlay and the shell values', () => {
     const dir = xyWithKey('xy-our-key', K2_PRIMARY)
-    const msg = `carries the ceremony's update key ${K2_PRIMARY.id}; only k2 and k5 may ship it`
+    const msg = `carries the ceremony's update key ${K2_PRIMARY.id}; only k2, k5 and k5-preview may ship it`
     expect(refused(['update-keys', '--brand', dir])).toContain(msg)
     expect(refused(['tauri', '--brand', dir])).toContain(msg)
     expect(refused(['shell', '--brand', dir])).toContain(msg)

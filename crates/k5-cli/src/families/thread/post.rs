@@ -320,6 +320,13 @@ pub fn run(client: &mut Client, closing: &mut Closing, parsed: Parsed) -> Exit {
     }
 }
 
+/// `$PWD` as the shell has it, as bytes (UTF-8 or not).
+fn folder_bytes() -> Vec<u8> {
+    crate::daemon::logical_cwd(std::env::var_os("PWD"))
+        .map(|p| crate::bytes::os_bytes(p.as_os_str()).to_vec())
+        .unwrap_or_default()
+}
+
 /// `$PWD` as the shell has it.
 pub fn folder() -> String {
     crate::daemon::logical_cwd(std::env::var_os("PWD"))
@@ -370,47 +377,33 @@ pub fn sender(client: &mut Client, closing: &mut Closing, explicit: &str) -> Str
 /// `_thread_attachments_json "$PWD" <specs>`: each spec as `{path,
 /// line?, lineEnd?}`. A `:N` or `:N-M` ending is a line only when the
 /// whole spec is no file here; a path that is a file here goes absolute.
-pub fn attachments(cwd: &str, specs: &[String]) -> String {
+/// The rule is ticket files' too ([`crate::families::feedback::write::attachments_with`]);
+/// `cwd` is bytes, UTF-8 or not.
+pub fn attachments(cwd: &[u8], specs: &[String]) -> String {
     // [`resolvable`] took every spec, so each expands.
-    let expand = |p: &str| expanduser(p).unwrap_or_else(|| p.to_string());
-    let here = |p: &str| pylib::path::join(cwd, &expand(p));
-    let mut out = Vec::new();
-    for spec in specs {
-        let (mut path, mut line, mut end) = (spec.clone(), None, None);
-        if !pylib::path::exists(&here(spec)) {
-            if let Some((p, l, e)) = split_line(spec) {
-                path = p;
-                line = Some(l);
-                end = e;
-            }
-        }
-        if pylib::path::exists(&here(&path)) {
-            path = pylib::path::abspath(&here(&path));
-        }
-        let mut item = vec![(Text::from("path"), s(&path))];
-        if let Some(l) = line {
-            item.push((Text::from("line"), Value::Int(l)));
-        }
-        if let Some(e) = end {
-            item.push((Text::from("lineEnd"), Value::Int(e)));
-        }
-        out.push(Value::Object(item));
-    }
-    dumps(&Value::Array(out))
+    let expand = |p: &str| expanduser(p).unwrap_or_else(|| p.as_bytes().to_vec());
+    dumps(&crate::families::feedback::write::attachments_with(
+        specs, cwd, &expand,
+    ))
 }
 
-/// `os.path.expanduser(p)` ([`pylib::path::expanduser`]) with this
-/// process's `HOME`. `None`: the binary can't tell what Python gives (a
-/// `HOME` or a folder that is not UTF-8, no password database).
-fn expanduser(p: &str) -> Option<String> {
+/// `os.path.expanduser(p)` with this process's `HOME`, as bytes: `~` and
+/// `~/...` from `HOME` as it is (UTF-8 or not), any other `~` form by
+/// [`pylib::path::expanduser`]. `None`: the binary can't tell what Python
+/// gives (a folder in the password database that is not UTF-8, or no
+/// password database).
+fn expanduser(p: &str) -> Option<Vec<u8>> {
     if !p.starts_with('~') {
-        return Some(p.to_string());
+        return Some(p.as_bytes().to_vec());
     }
-    let home = std::env::var_os("HOME")
-        .map(|h| h.into_string())
-        .transpose()
-        .ok()?;
-    pylib::path::expanduser(p, home.as_deref())
+    let home = std::env::var_os("HOME");
+    if let Some(h) = &home {
+        if let Some(b) = crate::bytes::expand_home(p.as_bytes(), Some(crate::bytes::os_bytes(h))) {
+            return Some(b);
+        }
+    }
+    // A `~name`, or a `~` with no `HOME`: the password database.
+    pylib::path::expanduser(p, None).map(String::into_bytes)
 }
 
 /// `re.match(r"^(.+?):(\d+)(?:-(\d+))?$", spec)`: the path, the line and
@@ -499,7 +492,7 @@ fn write(client: &mut Client, closing: &mut Closing, l: &Line, from: &str) -> Ex
         Ok(k) => k,
         Err(exit) => return exit,
     };
-    let att = (!l.files.is_empty()).then(|| attachments(&folder(), &l.files));
+    let att = (!l.files.is_empty()).then(|| attachments(&folder_bytes(), &l.files));
     let params = form(l, from, &key.key, att.as_deref());
     closing.reset_note();
     let soft = match send_once::send(

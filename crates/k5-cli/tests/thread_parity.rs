@@ -1170,3 +1170,53 @@ fn thread_files_with_a_user_s_folder() {
         rig.check(&plain(name, args, vec![ok(ON), ok(POSTED)], 0, 2));
     }
 }
+
+/// The owner on disk, no markdown-hint count, and `~/x.txt` there.
+fn a_home_file(r: &Rig) {
+    fresh(r);
+    std::fs::write(r.home.join("x.txt"), "x").unwrap();
+}
+
+/// The owner on disk, no markdown-hint count, and no `~/x.txt`.
+fn no_home_file(r: &Rig) {
+    fresh(r);
+    let _ = std::fs::remove_file(r.home.join("x.txt"));
+}
+
+/// A `HOME` that is not UTF-8: `~/…` in a `--file` keeps its bytes (a
+/// file there goes absolute, `\udcXX` in the JSON), one that is not
+/// there stays as typed.
+#[test]
+fn thread_files_with_a_home_not_utf8() {
+    use common::odd_folders::{check_bytes, home_not_utf8};
+    let rig = Rig::new(VERB, "oddhome");
+    for (name, setup) in [
+        ("~/x.txt there", a_home_file as fn(&Rig)),
+        ("~/x.txt not there", no_home_file as fn(&Rig)),
+    ] {
+        let c = Case {
+            env: vec![("K2_PORT", PORT.to_string())],
+            ..case(
+                name,
+                &[
+                    "w1",
+                    "hello",
+                    "--file",
+                    "~/x.txt",
+                    "--file",
+                    "~/x.txt:2",
+                    "--from",
+                    "me",
+                    "--idempotency-key",
+                    KEY,
+                ],
+                &[],
+                vec![ok(ON), ok(POSTED)],
+                setup,
+                0,
+                2,
+            )
+        };
+        check_bytes(&rig, &home_not_utf8(&rig, c));
+    }
+}

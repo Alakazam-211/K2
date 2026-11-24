@@ -186,36 +186,10 @@ pub fn ticket_files_check(sent: bool, d: &Value) -> Option<String> {
 // ---------------------------------------------------------------------
 // `_thread_attachments_json`
 
-/// `os.path.expanduser(p)`, `~` and `~/…` from `HOME`. A `~name` is kept
-/// as it is.
-fn expanduser(p: &str, home: Option<&str>) -> String {
-    let Some(rest) = p.strip_prefix('~') else {
-        return p.to_string();
-    };
-    let i = rest.find('/').unwrap_or(rest.len());
-    if i != 0 {
-        return p.to_string();
-    }
-    let Some(home) = home else {
-        return p.to_string();
-    };
-    let joined = format!("{}{rest}", home.trim_end_matches('/'));
-    if joined.is_empty() {
-        "/".into()
-    } else {
-        joined
-    }
-}
-
-/// `os.path.join(a, b)`.
-fn join_posix(a: &str, b: &str) -> String {
-    if b.starts_with('/') {
-        b.to_string()
-    } else if a.is_empty() || a.ends_with('/') {
-        format!("{a}{b}")
-    } else {
-        format!("{a}/{b}")
-    }
+/// `os.path.expanduser(p)`, `~` and `~/…` from `HOME`, as bytes. A
+/// `~name`, and a `~` with no `HOME`, are kept as they are.
+fn expanduser(p: &str, home: Option<&[u8]>) -> Vec<u8> {
+    crate::bytes::expand_home(p.as_bytes(), home).unwrap_or_else(|| p.as_bytes().to_vec())
 }
 
 /// `os.path.normpath(p)`.
@@ -249,8 +223,17 @@ pub fn normpath(p: &str) -> String {
     }
 }
 
-fn exists(p: &str) -> bool {
-    std::fs::metadata(p).is_ok()
+/// `os.path.abspath(p)` on bytes: from the physical folder when `p` is
+/// relative (a `cwd` that is empty).
+fn abspath(p: &[u8]) -> Vec<u8> {
+    if p.starts_with(b"/") {
+        return crate::bytes::normpath(p);
+    }
+    let here = std::env::current_dir().unwrap_or_default();
+    crate::bytes::normpath(&crate::bytes::join(
+        crate::bytes::os_bytes(here.as_os_str()),
+        p,
+    ))
 }
 
 /// `int(digits)`.
@@ -290,24 +273,37 @@ pub fn spec_line(spec: &str) -> Option<(String, String, Option<String>)> {
 /// value `json.loads` gives back: each spec a path (made absolute when it
 /// is there, from `cwd`, the shell's `$PWD`), and its line and end line
 /// when the spec is `path:line[-end]` and no file is named the whole spec.
-pub fn attachments(specs: &[String], cwd: &str, home: Option<&str>) -> Value {
-    let here = |p: &str| join_posix(cwd, &expanduser(p, home));
+///
+/// `cwd` and `home` are bytes, UTF-8 or not: a path made absolute keeps
+/// them, and `json.dumps` writes each byte that is not UTF-8 as `\udcXX`
+/// ([`crate::bytes::py_str`]). `thread --file` shares it, with its own `~`
+/// rule ([`attachments_with`]).
+pub fn attachments(specs: &[String], cwd: &[u8], home: Option<&[u8]>) -> Value {
+    attachments_with(specs, cwd, &|p| expanduser(p, home))
+}
+
+/// [`attachments`], `expand` being the caller's `os.path.expanduser`.
+pub fn attachments_with(specs: &[String], cwd: &[u8], expand: &dyn Fn(&str) -> Vec<u8>) -> Value {
+    use crate::bytes;
+    let here = |p: &str| bytes::join(cwd, &expand(p));
     Value::Array(
         specs
             .iter()
             .map(|spec| {
                 let (mut path, mut line, mut end) = (spec.clone(), None, None);
-                if !exists(&here(spec)) {
+                if !bytes::exists(&here(spec)) {
                     if let Some((p, l, e)) = spec_line(spec) {
                         path = p;
                         line = Some(l);
                         end = e;
                     }
                 }
-                if exists(&here(&path)) {
-                    path = normpath(&here(&path));
-                }
-                let mut pairs = vec![("path", s(&path))];
+                let shown = if bytes::exists(&here(&path)) {
+                    Value::Str(bytes::py_str(&abspath(&here(&path))))
+                } else {
+                    s(&path)
+                };
+                let mut pairs = vec![("path", shown)];
                 if let Some(l) = line {
                     pairs.push(("line", Value::Int(l)));
                 }
@@ -640,7 +636,9 @@ fn python_names() -> Vec<&'static str> {
     ]
     .concat()
     .into_iter()
-    .chain(["CLAUDE_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "HOME"])
+    // `HOME` and `PWD` are read as bytes ([`attachments`]): bash resets
+    // `PWD` at start-up, and `HOME` is read only for a `~` in `--file`.
+    .chain(["CLAUDE_SESSION_ID", "CLAUDE_CODE_SESSION_ID"])
     .collect()
 }
 
@@ -662,10 +660,6 @@ pub fn run(args: &[OsString], words: &[&str]) -> Option<Exit> {
             v.to_str()?;
         }
     }
-    // `PWD` as bash exports it: one that names no folder is the real path.
-    crate::offline::shell_pwd_var(&crate::offline::Env::current())
-        .ok()?
-        .to_str()?;
     let mktemp = match &form {
         Form::Ask(Ok(w)) if w.reads_stdin() => Some(super::super::update::shell_program(
             &crate::offline::Env::current(),
@@ -679,10 +673,12 @@ pub fn run(args: &[OsString], words: &[&str]) -> Option<Exit> {
         | Form::Resolve(Ok(Resolve { files, .. }))
             if !files.is_empty() =>
         {
-            let pwd = daemon::logical_cwd(std::env::var_os("PWD")).ok()?;
-            pwd.to_str()?.to_string()
+            match crate::bytes::here() {
+                Ok(p) => crate::bytes::os_bytes(p.as_os_str()).to_vec(),
+                Err(stop) => return stop,
+            }
         }
-        _ => String::new(),
+        _ => Vec::new(),
     };
     let settings = match daemon::current() {
         Ok(s) => s,
@@ -713,7 +709,7 @@ fn run_form(
     form: Form,
     mut settings: Settings,
     mktemp: Option<std::path::PathBuf>,
-    cwd: String,
+    cwd: Vec<u8>,
 ) -> Exit {
     match form {
         Form::Help => return Shown::out(help()).print(),
@@ -761,7 +757,7 @@ fn run_form(
     } else {
         agent.clone()
     };
-    let home = std::env::var("HOME").ok();
+    let home = std::env::var_os("HOME").map(|h| crate::bytes::os_bytes(&h).to_vec());
     let mut closing = Closing::default();
     let exit = match form {
         Form::Ask(words) => {
@@ -771,7 +767,10 @@ fn run_form(
             }
             let ctx = Ctx {
                 opener,
-                project: settings.project.clone(),
+                project: settings.project_bytes.as_deref().map_or_else(
+                    || Text::from(settings.project.as_str()),
+                    crate::bytes::py_str,
+                ),
                 agent: if stamped { String::new() } else { agent },
                 session: ask::detect_session(env),
                 stamped,

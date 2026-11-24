@@ -1783,3 +1783,83 @@ fn the_session_line_says_the_brand_s_name() {
     assert_eq!(out.code, Some(3));
     assert!(log.is_empty(), "{log:?}");
 }
+
+/// [`files`], and a note in the folder that is not UTF-8.
+fn caf_files(r: &Rig) {
+    files(r);
+    std::fs::write(common::odd_folders::caf(r).join("notes.txt"), "n\n").unwrap();
+}
+
+/// A working folder whose name is not UTF-8 (the project and the files
+/// made absolute keep its bytes: `\udcXX` in the JSON), a `HOME` that is
+/// not UTF-8 (`~/…` in a file keeps it), a `PWD` that is not UTF-8 and
+/// names no folder, and a working folder that is gone (the binary's own
+/// refusal, K2's ruling).
+#[test]
+fn feedback_in_odd_folders() {
+    use common::odd_folders::{check_bytes, check_cwd_gone, home_not_utf8, in_caf, pwd_not_utf8};
+    let rig = Rig::new(VERB, "odd");
+    let attached = r#"{"ok":true,"id":"fb_0123456789","title":"t","attachments":[{"path":"notes.txt","size":2}]}"#;
+    let plain = || case("ask", &["ask", "t1"], &[], vec![ok(CREATED)], files, 0, 1);
+    let with_files = || {
+        case(
+            "ask with files",
+            &[
+                "ask",
+                "t",
+                "--file",
+                "notes.txt:3",
+                "--file",
+                "x",
+                "--file",
+                "~/h.txt",
+            ],
+            &[],
+            vec![ok(attached)],
+            caf_files,
+            0,
+            1,
+        )
+    };
+    for c in [
+        in_caf(&rig, plain()),
+        in_caf(&rig, with_files()),
+        home_not_utf8(&rig, plain()),
+        home_not_utf8(&rig, with_files()),
+        pwd_not_utf8(&rig, plain()),
+        pwd_not_utf8(&rig, with_files()),
+    ] {
+        check_bytes(&rig, &c);
+    }
+    for c in [
+        case(
+            "ask --file, the folder gone",
+            &["ask", "t", "--file", "x"],
+            &[],
+            vec![],
+            files,
+            1,
+            0,
+        ),
+        case(
+            "comment --file, the folder gone",
+            &["comment", "f1", "--file", "x"],
+            &[],
+            vec![],
+            files,
+            1,
+            0,
+        ),
+        case(
+            "resolve --file, the folder gone",
+            &["resolve", "f1", "--answered", "ok", "--file", "x"],
+            &[],
+            vec![],
+            files,
+            1,
+            0,
+        ),
+    ] {
+        check_cwd_gone(&rig, &c);
+    }
+}

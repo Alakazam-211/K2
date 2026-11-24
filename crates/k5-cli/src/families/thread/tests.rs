@@ -167,7 +167,7 @@ fn the_attachments_json() {
     std::fs::write(dir.join("b:3"), "x").unwrap();
     let cwd = dir.to_string_lossy().into_owned();
     let got = post::attachments(
-        &cwd,
+        cwd.as_bytes(),
         &[
             "src/a.rs:4-9".into(),
             "b:3".into(),

@@ -217,8 +217,8 @@ pub fn detect_session(lookup: impl Fn(&str) -> Option<String>) -> (String, Strin
 /// Everything `ask` reads besides its words.
 pub struct Ctx {
     pub opener: Opener,
-    /// `$PROJECT`.
-    pub project: String,
+    /// `$PROJECT`, as the shell's Python reads it (`surrogateescape`).
+    pub project: Text,
     /// `_envn AGENT_NAME`, or nothing in a session.
     pub agent: String,
     /// `_feedback_detect_session`'s id and kind.
@@ -231,9 +231,9 @@ pub struct Ctx {
     pub detect_only: bool,
     /// The shell's `mktemp`, for `--html -`.
     pub mktemp: Option<PathBuf>,
-    /// `$PWD` and `HOME`, for the files.
-    pub cwd: String,
-    pub home: Option<String>,
+    /// `$PWD` and `HOME`, for the files, as bytes (UTF-8 or not).
+    pub cwd: Vec<u8>,
+    pub home: Option<Vec<u8>>,
 }
 
 /// `[ -f p ] && [ -r p ]`.
@@ -376,8 +376,10 @@ impl Ctx {
 
     fn run_python(&self, c: Checked, o: &mut PyOut) -> Result<Exit, Raise> {
         let w = &c.words;
-        let mut payload: Vec<(&str, Value)> =
-            vec![("project", s(&self.project)), ("title", s(&w.title))];
+        let mut payload: Vec<(&str, Value)> = vec![
+            ("project", Value::Str(self.project.clone())),
+            ("title", s(&w.title)),
+        ];
         if !w.body_file.is_empty() {
             let raw = match std::fs::read(&w.body_file) {
                 Ok(b) => b,

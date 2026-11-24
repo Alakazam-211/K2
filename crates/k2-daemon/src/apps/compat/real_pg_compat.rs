@@ -163,6 +163,15 @@ fn real_pg_compat_identity_and_policy_drill() {
     check("auth.users keeps the store's ids and metadata", users == vec![format!("{}|alice@example.com|gold", alice.id)], &users, &mut fails);
     let again = call(srv, super::routes::ON, json!({ "app": APP, "db": db }));
     check("turning it on again is a no-op (same login, nothing to write)", again.as_ref().is_ok_and(|v| v["users"]["inserted"] == 0 && v["users"]["updated"] == 0), &again, &mut fails);
+    // Full-text search defaults to english, as on Supabase; an owner's own
+    // database-level choice is kept through another turn-on.
+    let fts = srv.su(&db, "SHOW default_text_search_config;");
+    check("compat on: the database searches text in english by default", fts == vec!["pg_catalog.english"], &fts, &mut fails);
+    srv.su("postgres", &format!("ALTER DATABASE \"{db}\" SET default_text_search_config = 'pg_catalog.simple';"));
+    let third = call(srv, super::routes::ON, json!({ "app": APP, "db": db }));
+    let fts = srv.su(&db, "SHOW default_text_search_config;");
+    check("compat on again keeps the owner's own search default", third.is_ok() && fts == vec!["pg_catalog.simple"], &fts, &mut fails);
+    srv.su("postgres", &format!("ALTER DATABASE \"{db}\" SET default_text_search_config = 'pg_catalog.english';"));
 
     // ── the App's schema: reference-style policies ──
     std::fs::write(

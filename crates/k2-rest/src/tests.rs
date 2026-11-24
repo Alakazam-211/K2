@@ -16,14 +16,18 @@ fn cache() -> SchemaCache {
             {"schema": "public", "name": "profiles", "kind": "r", "columns": [col("id", "uuid"), col("org_id", "integer"), col("name", "text")], "pk": ["id"]},
             {"schema": "public", "name": "projects", "kind": "r",
              "columns": [col("id", "integer"), col("org_id", "integer"), col("owner_id", "uuid"), col("reviewer_id", "uuid"), col("title", "text")], "pk": ["id"]},
-            {"schema": "public", "name": "tasks", "kind": "r", "columns": [col("id", "integer"), col("project_id", "integer"), col("title", "text")], "pk": ["id"]}
+            {"schema": "public", "name": "tasks", "kind": "r", "columns": [col("id", "integer"), col("project_id", "integer"), col("title", "text")], "pk": ["id"]},
+            {"schema": "public", "name": "articles", "kind": "r",
+             "columns": [col("id", "integer"), col("owner_id", "uuid"), col("body", "text"), col("doc", "tsvector"),
+                         {"name": "tags_doc", "type": "search_doc", "nullable": true, "default": null, "base": "tsvector"}, col("meta", "jsonb")], "pk": ["id"]}
         ],
         "fks": [
             {"name": "profiles_org_id_fkey", "schema": "public", "table": "profiles", "columns": ["org_id"], "ref_schema": "public", "ref_table": "orgs", "ref_columns": ["id"]},
             {"name": "projects_org_id_fkey", "schema": "public", "table": "projects", "columns": ["org_id"], "ref_schema": "public", "ref_table": "orgs", "ref_columns": ["id"]},
             {"name": "projects_owner_id_fkey", "schema": "public", "table": "projects", "columns": ["owner_id"], "ref_schema": "public", "ref_table": "profiles", "ref_columns": ["id"]},
             {"name": "projects_reviewer_id_fkey", "schema": "public", "table": "projects", "columns": ["reviewer_id"], "ref_schema": "public", "ref_table": "profiles", "ref_columns": ["id"]},
-            {"name": "tasks_project_id_fkey", "schema": "public", "table": "tasks", "columns": ["project_id"], "ref_schema": "public", "ref_table": "projects", "ref_columns": ["id"]}
+            {"name": "tasks_project_id_fkey", "schema": "public", "table": "tasks", "columns": ["project_id"], "ref_schema": "public", "ref_table": "projects", "ref_columns": ["id"]},
+            {"name": "articles_owner_id_fkey", "schema": "public", "table": "articles", "columns": ["owner_id"], "ref_schema": "public", "ref_table": "profiles", "ref_columns": ["id"]}
         ],
         "uniques": [],
         "functions": [
@@ -105,6 +109,57 @@ fn rpc_args_are_typed_by_the_catalog() {
     let p = plan(&req("GET", "/rpc/add", &[("a", "2"), ("b", "3")], &[], ""), &cache(), &opts()).unwrap();
     assert!(p.read_only);
     assert!(sql_of(&p).contains(r#"{"a":"2","b":"3"}"#), "GET arguments arrive as text and the catalog types them");
+}
+
+// ── full-text search (textSearch) ────────────────────────────────────
+
+/// The WHERE clause PostgREST 13+ would write for one filter on
+/// `/articles` (its #2255: `to_tsvector(config, col)` unless the column is
+/// a tsvector, a domain over one included).
+#[test]
+fn full_text_search_renders_as_postgrest_does() {
+    let c = cache();
+    let w = |k: &str, v: &str| sql_of(&plan(&req("GET", "/articles", &[("select", "id"), (k, v)], &[], ""), &c, &opts()).unwrap_or_else(|e| panic!("{k}={v}: {e:?}")));
+    let a = r#""public"."articles""#;
+    for (k, v, want) in [
+        ("body", "fts(english).cat", format!(r#"to_tsvector('english', {a}."body") @@ to_tsquery('english', 'cat')"#)),
+        ("body", "fts.cat", format!(r#"to_tsvector({a}."body") @@ to_tsquery('cat')"#)),
+        ("body", "plfts(english).fat cats", format!(r#"to_tsvector('english', {a}."body") @@ plainto_tsquery('english', 'fat cats')"#)),
+        ("body", "phfts.fat cats", format!(r#"to_tsvector({a}."body") @@ phraseto_tsquery('fat cats')"#)),
+        ("body", "wfts(simple).\"dog\" or rat", format!(r#"to_tsvector('simple', {a}."body") @@ websearch_to_tsquery('simple', '"dog" or rat')"#)),
+        ("doc", "fts.dog", format!(r#"{a}."doc" @@ to_tsquery('dog')"#)),
+        ("doc", "fts(english).it's", format!(r#"{a}."doc" @@ to_tsquery('english', 'it''s')"#)),
+        ("tags_doc", "fts(simple).pets", format!(r#"{a}."tags_doc" @@ to_tsquery('simple', 'pets')"#)),
+        ("meta", "fts(english).dogs", format!(r#"to_tsvector('english', {a}."meta") @@ to_tsquery('english', 'dogs')"#)),
+        ("meta->>note", "fts(english).dogs", format!(r#"to_tsvector('english', {a}."meta"->>'note') @@ to_tsquery('english', 'dogs')"#)),
+        ("body", "not.fts(english).cat", format!(r#"NOT (to_tsvector('english', {a}."body") @@ to_tsquery('english', 'cat'))"#)),
+        ("doc", "fts.a.b c", format!(r#"{a}."doc" @@ to_tsquery('a.b c')"#)),
+    ] {
+        let s = w(k, v);
+        assert!(s.contains(&want), "{k}={v}\nwant {want}\nin   {s}");
+    }
+    // Inside or(), next to other filters.
+    let s = sql_of(&plan(&req("GET", "/articles", &[("or", "(body.fts(english).rats,doc.not.fts.fast,id.eq.1)")], &[], ""), &c, &opts()).unwrap());
+    assert!(s.contains(&format!(r#"(to_tsvector('english', {a}."body") @@ to_tsquery('english', 'rats') OR NOT ({a}."doc" @@ to_tsquery('fast')) OR {a}."id" = '1')"#)), "{s}");
+    // On an embed: the embedded table's column types decide.
+    let s = sql_of(&plan(&req("GET", "/profiles", &[("select", "name,articles(id)"), ("articles.body", "fts(english).cat")], &[], ""), &c, &opts()).unwrap());
+    assert!(s.contains("to_tsvector('english', ") && s.contains(r#"."body") @@ to_tsquery('english', 'cat')"#), "{s}");
+    // In a write's WHERE.
+    let p = plan(&req("DELETE", "/articles", &[("doc", "wfts.rats")], &[], ""), &c, &opts()).unwrap();
+    assert!(sql_of(&p).contains(&format!(r#"{a}."doc" @@ websearch_to_tsquery('rats')"#)), "{}", sql_of(&p));
+}
+
+#[test]
+fn full_text_search_refuses_what_postgrest_refuses() {
+    let c = cache();
+    let e = |v: &str| plan(&req("GET", "/articles", &[("body", v)], &[], ""), &c, &opts()).unwrap_err();
+    for v in ["fts().cat", "fts(eng lish).cat", "fts(pg_catalog.english).cat", "fts(english)cat", "fts(english", "ftsx.cat", "fts"] {
+        let got = e(v);
+        assert_eq!((got.status, got.code.as_str()), (400, "PGRST100"), "{v}: {got:?}");
+    }
+    // A configuration is a name, never SQL.
+    let got = e("fts(english');--).cat");
+    assert_eq!(got.code, "PGRST100");
 }
 
 // ── real Postgres ────────────────────────────────────────────────────
@@ -424,5 +479,47 @@ pub(crate) mod real {
         assert_eq!(a.status, 204);
         let a = exec(&mut d, "anon", json!({"role": "anon"}), req("POST", "/rpc/fail_teapot", &[], &[], "{}")).await;
         assert_eq!((a.status, a.code.as_deref(), a.body["details"].clone()), (418, Some("PT418"), json!("empty pot")));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "real Postgres: REALPG_COMPAT=1"]
+    async fn real_pg_full_text_search() {
+        let mut d = db("rest_fts").await;
+        let cases: Vec<(Vec<(&str, &str)>, Vec<i64>)> = vec![
+            (vec![("body", "fts(english).cat")], vec![1, 2]),
+            (vec![("body", "fts.cheese")], vec![4]),
+            (vec![("doc", "fts.dog")], vec![2, 3]),
+            (vec![("doc", "plfts.fat cats")], vec![1]),
+            (vec![("body", "phfts(english).fat cats")], vec![1]),
+            (vec![("body", "phfts(english).cats fat")], vec![]),
+            (vec![("body", "wfts(english).cat -dog")], vec![1]),
+            (vec![("doc", "wfts.\"dog\" or rats")], vec![2, 3, 4]),
+            (vec![("tags_doc", "fts(simple).pets")], vec![1, 2]),
+            (vec![("body", "not.fts(english).cat")], vec![3, 4]),
+            (vec![("or", "(body.fts(english).rats,doc.fts.fast)")], vec![3, 4]),
+            (vec![("doc", "fts.cat:*")], vec![1, 2]),
+            (vec![("doc", "fts.!mat")], vec![2, 3, 4]),
+            // `simple` keeps "cats" as is: only the text column searched
+            // with it (not the english tsvector) finds row 1 alone.
+            (vec![("body", "fts(simple).cats")], vec![1]),
+            (vec![("meta", "fts(english).dogs")], vec![1, 2]),
+            (vec![("meta->>note", "fts(english).rats")], vec![4]),
+        ];
+        let mut fails = Vec::new();
+        for (q, want) in cases {
+            let mut qq = q.clone();
+            qq.push(("select", "id"));
+            qq.push(("order", "id"));
+            let a = exec(&mut d, "service_role", svc(), get("/articles", &qq)).await;
+            if a.status != 200 || ids(&a) != want {
+                fails.push(format!("{q:?}: {} {} want {want:?}", a.status, a.body));
+            }
+        }
+        // A configuration Postgres doesn't have is Postgres's own error.
+        let a = exec(&mut d, "service_role", svc(), get("/articles", &[("body", "fts(klingon).cat")])).await;
+        if a.code.as_deref() != Some("42704") {
+            fails.push(format!("fts(klingon): {} {:?} want 42704", a.status, a.code));
+        }
+        assert!(fails.is_empty(), "{}", fails.join("\n"));
     }
 }

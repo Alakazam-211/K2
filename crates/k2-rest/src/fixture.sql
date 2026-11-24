@@ -70,6 +70,25 @@ CREATE FUNCTION public.close_project(p_id int) RETURNS void LANGUAGE sql AS $$ U
 CREATE FUNCTION public.echo_json(json) RETURNS json LANGUAGE sql IMMUTABLE AS $$ SELECT $1 $$;
 CREATE FUNCTION public.fail_teapot() RETURNS int LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'no tea' USING ERRCODE = 'PT418', DETAIL = 'empty pot'; END $$;
 
+-- Full-text search (textSearch): a text column, a stored tsvector and a
+-- domain over tsvector. The database's default configuration is english,
+-- as on Supabase, so a search without (config) means the same on both.
+DO $$ BEGIN EXECUTE format('ALTER DATABASE %I SET default_text_search_config = %L', current_database(), 'pg_catalog.english'); END $$;
+CREATE DOMAIN public.search_doc AS tsvector;
+CREATE TABLE public.articles (
+  id int PRIMARY KEY,
+  owner_id uuid REFERENCES public.profiles(id),
+  body text NOT NULL,
+  doc tsvector GENERATED ALWAYS AS (to_tsvector('english', body)) STORED,
+  tags_doc public.search_doc,
+  meta jsonb
+);
+INSERT INTO public.articles (id, owner_id, body, tags_doc, meta) VALUES
+  (1, '11111111-1111-4111-8111-111111111111', 'The fat cats sat on the mat', to_tsvector('simple', 'pets indoor'), '{"note": "cats and dogs"}'),
+  (2, '11111111-1111-4111-8111-111111111111', 'A dog chased the cat', to_tsvector('simple', 'pets outdoor'), '{"note": "dogs only"}'),
+  (3, '22222222-2222-4222-8222-222222222222', 'Running dogs were running fast', to_tsvector('simple', 'outdoor'), NULL),
+  (4, NULL, 'Rats ate the cheese', NULL, '{"note": "rats"}');
+
 GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
 GRANT SELECT ON ALL TABLES IN SCHEMA public TO anon;
 GRANT ALL ON ALL TABLES IN SCHEMA public TO authenticated, service_role;

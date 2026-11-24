@@ -87,6 +87,13 @@ pub enum Op {
     Is,
     Cs,
     Cd,
+    /// Full-text search (`textSearch`): `fts` is `to_tsquery`, `plfts`
+    /// `plainto_tsquery`, `phfts` `phraseto_tsquery`, `wfts`
+    /// `websearch_to_tsquery`; each takes an optional `(config)`.
+    Fts,
+    Plfts,
+    Phfts,
+    Wfts,
 }
 
 impl Op {
@@ -106,7 +113,10 @@ impl Op {
             "is" => Op::Is,
             "cs" => Op::Cs,
             "cd" => Op::Cd,
-            "fts" | "plfts" | "phfts" | "wfts" => return Err(ApiError::unsupported("full-text search (textSearch)")),
+            "fts" => Op::Fts,
+            "plfts" => Op::Plfts,
+            "phfts" => Op::Phfts,
+            "wfts" => Op::Wfts,
             "ov" => return Err(ApiError::unsupported("the overlaps filter (ov)")),
             "sl" | "sr" | "nxl" | "nxr" | "adj" => return Err(ApiError::unsupported("the range operators (sl, sr, nxl, nxr, adj)")),
             "isdistinct" => return Err(ApiError::unsupported("the isdistinct filter")),
@@ -129,6 +139,9 @@ pub enum Operand {
     One(String),
     List(Vec<String>),
     Is(IsVal),
+    /// A full-text query and its text search configuration, if named
+    /// (`fts(english).cat`).
+    Fts { config: Option<String>, query: String },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -369,6 +382,9 @@ pub fn parse_filter(field: Field, v: &str) -> Result<Cond, ApiError> {
         Some(r) => (true, r),
         None => (false, v),
     };
+    if let Some(c) = parse_fts(&field, negated, rest, v)? {
+        return Ok(c);
+    }
     let (op, value) = rest.split_once('.').ok_or_else(|| ApiError::parse(format!("\"failed to parse filter ({v})\""), "a filter is op.value"))?;
     if op.contains('(') {
         return Err(ApiError::unsupported("filter quantifiers (eq(any), like(all), …)"));
@@ -376,6 +392,36 @@ pub fn parse_filter(field: Field, v: &str) -> Result<Cond, ApiError> {
     let op = Op::parse(op)?;
     let value = operand(op, value, v)?;
     Ok(Cond::Op { field, negated, op, value })
+}
+
+/// `fts.q`, `plfts(english).q`, … as PostgREST's parser reads them: the
+/// operator, an optional configuration in parentheses (letters, digits,
+/// `_` and `$`; an empty `()` is an error), a dot, then the query, whole
+/// (it may hold dots). `None`: not a full-text filter.
+fn parse_fts(field: &Field, negated: bool, rest: &str, whole: &str) -> Result<Option<Cond>, ApiError> {
+    let bad = |why: &str| ApiError::parse(format!("\"failed to parse filter ({whole})\""), why.to_string());
+    let (op, after) = match ["plfts", "phfts", "wfts", "fts"].iter().find_map(|o| rest.strip_prefix(*o).map(|a| (*o, a))) {
+        Some(x) => x,
+        None => return Ok(None),
+    };
+    let (config, after) = if let Some(inner) = after.strip_prefix('(') {
+        let close = inner.find(')').ok_or_else(|| bad("a text search configuration is (name)"))?;
+        let name = &inner[..close];
+        if name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '$') {
+            return Err(bad("a text search configuration is one name: fts(english)"));
+        }
+        (Some(name.to_string()), &inner[close + 1..])
+    } else {
+        (None, after)
+    };
+    // `ftsx.1` is not a full-text filter: the operator must end at `.`/`(`.
+    let query = match after.strip_prefix('.') {
+        Some(q) => q,
+        None if config.is_some() => return Err(bad("a filter is op.value")),
+        None => return Ok(None),
+    };
+    let op = Op::parse(op)?;
+    Ok(Some(Cond::Op { field: field.clone(), negated, op, value: Operand::Fts { config, query: unquote(query) } }))
 }
 
 fn operand(op: Op, value: &str, whole: &str) -> Result<Operand, ApiError> {
@@ -655,7 +701,7 @@ mod tests {
 
     #[test]
     fn unsupported_parts_are_named_not_guessed() {
-        for (k, v) in [("title", "fts.cat"), ("r", "ov.{1,2}"), ("r", "sl.[1,2]"), ("a", "eq(any).{1,2}")] {
+        for (k, v) in [("r", "ov.{1,2}"), ("r", "sl.[1,2]"), ("a", "eq(any).{1,2}")] {
             let mut q = parse_query(&pairs(&[(k, v)])).unwrap();
             assert_eq!(q.take_filters().unwrap_err().code, "K2REST001", "{k}={v}");
         }

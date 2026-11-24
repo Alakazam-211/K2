@@ -413,7 +413,7 @@ fn root_where(cache: &SchemaCache, schema: &str, table: &Table, q: &Query, verb:
     }
     let _ = (cache, schema);
     let rref = table.qualified();
-    let conds = q.filters_at(&[]).map(|c| cond_sql(&rref, c)).collect::<Result<Vec<_>, _>>()?;
+    let conds = q.filters_at(&[]).map(|c| cond_sql(&rref, Some(table), c)).collect::<Result<Vec<_>, _>>()?;
     if conds.is_empty() {
         return Err(ApiError::new(400, "21000", format!("{verb} requires a WHERE clause")));
     }

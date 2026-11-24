@@ -54,8 +54,48 @@ pub(crate) fn field_sql(rref: &str, f: &Field) -> String {
     s
 }
 
-pub(crate) fn cond_sql(rref: &str, c: &Cond) -> Result<String, ApiError> {
+/// Is `f` a column whose base type is `tsvector` (a domain over it
+/// counts)? PostgREST applies `to_tsvector` to every other column it
+/// full-text searches; a column it can't find gets nothing (Postgres then
+/// names the missing column).
+fn fts_target(table: Option<&Table>, rref: &str, f: &Field, config: Option<&str>) -> String {
+    let lhs = field_sql(rref, f);
+    let col = match table.and_then(|t| t.column(&f.name)) {
+        Some(c) => c,
+        None => return lhs,
+    };
+    if f.path.is_empty() && col.base_type() == "tsvector" {
+        return lhs;
+    }
+    match config {
+        Some(cfg) => format!("to_tsvector({}, {lhs})", lit(cfg)),
+        None => format!("to_tsvector({lhs})"),
+    }
+}
+
+/// `table`: the relation's table, when there is one (full-text search
+/// reads its column types).
+pub(crate) fn cond_sql(rref: &str, table: Option<&Table>, c: &Cond) -> Result<String, ApiError> {
     Ok(match c {
+        Cond::Op { field, negated, op: op @ (Op::Fts | Op::Plfts | Op::Phfts | Op::Wfts), value } => {
+            let (config, query) = match value {
+                Operand::Fts { config, query } => (config.as_deref(), query),
+                _ => return Err(ApiError::parse("\"failed to parse filter\"", "bad full-text operand")),
+            };
+            let func = match op {
+                Op::Fts => "to_tsquery",
+                Op::Plfts => "plainto_tsquery",
+                Op::Phfts => "phraseto_tsquery",
+                _ => "websearch_to_tsquery",
+            };
+            let cfg = config.map(|c| format!("{}, ", lit(c))).unwrap_or_default();
+            let e = format!("{} @@ {func}({cfg}{})", fts_target(table, rref, field, config), lit(query));
+            if *negated {
+                format!("NOT ({e})")
+            } else {
+                e
+            }
+        }
         Cond::Op { field, negated, op, value } => {
             let lhs = field_sql(rref, field);
             let bin = |o: &str, v: &Operand| -> Result<String, ApiError> {
@@ -77,6 +117,7 @@ pub(crate) fn cond_sql(rref: &str, c: &Cond) -> Result<String, ApiError> {
                 Op::Imatch => bin("~*", value)?,
                 Op::Cs => bin("@>", value)?,
                 Op::Cd => bin("<@", value)?,
+                Op::Fts | Op::Plfts | Op::Phfts | Op::Wfts => unreachable!("full-text filters are the arm above"),
                 Op::In => match value {
                     Operand::List(vs) if vs.is_empty() => "false".to_string(),
                     // Untyped literals: Postgres types them from the column.
@@ -103,7 +144,7 @@ pub(crate) fn cond_sql(rref: &str, c: &Cond) -> Result<String, ApiError> {
             }
         }
         Cond::Logic { negated, and, children } => {
-            let parts = children.iter().map(|c| cond_sql(rref, c)).collect::<Result<Vec<_>, _>>()?;
+            let parts = children.iter().map(|c| cond_sql(rref, table, c)).collect::<Result<Vec<_>, _>>()?;
             let joined = if parts.is_empty() { (if *and { "true" } else { "false" }).to_string() } else { parts.join(if *and { " AND " } else { " OR " }) };
             if *negated {
                 format!("NOT ({joined})")
@@ -249,7 +290,7 @@ impl<'a> Builder<'a> {
                     }
                 }
             }
-            out.push(cond_sql(&rel.rref, c)?);
+            out.push(cond_sql(&rel.rref, rel.table, c)?);
         }
         for i in items {
             if let SelectItem::Embed(e) = i {

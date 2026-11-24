@@ -20,6 +20,19 @@ use k2_core::brand::{CLI_NAME, PRODUCT_NAME};
 /// room for a restart overlap and the daemon's own sync).
 pub const AUTHENTICATOR_CONN_LIMIT: u32 = 30;
 
+/// Supabase's databases search text in english by default
+/// (`default_text_search_config = 'pg_catalog.english'`); a cluster made
+/// under the C locale says `simple`. `textSearch` without a config, and
+/// `to_tsvector(text)` in the App's own SQL, must mean what they meant on
+/// Supabase: the database gets english, unless its owner already set a
+/// default of their own at the database level (kept as it is).
+pub(crate) const TEXT_SEARCH_DEFAULT_SQL: &str = "DO $k2fts$ BEGIN \
+     IF NOT EXISTS (SELECT 1 FROM pg_db_role_setting s JOIN pg_database d ON d.oid = s.setdatabase \
+       WHERE d.datname = current_database() AND s.setrole = 0 \
+         AND EXISTS (SELECT 1 FROM unnest(s.setconfig) c WHERE c LIKE 'default\\_text\\_search\\_config=%')) THEN \
+       EXECUTE format('ALTER DATABASE %I SET default_text_search_config = %L', current_database(), 'pg_catalog.english'); \
+     END IF; END $k2fts$;";
+
 /// A database this workspace owns, by name (active only).
 pub(crate) fn owned_db(project_id: &str, name: &str) -> Result<(String, String), OpsError> {
     let db = k2_core::db::shared();
@@ -111,6 +124,7 @@ pub(crate) fn turn_on(ops: &dyn SystemOps, secrets: &dyn SecretStore, db: &str, 
 
     let schema = k2_auth::auth_schema_sql(db, &login).ok_or_else(|| OpsError::Usage(format!("{db}: not a role name")))?;
     su(ops, db, &schema)?;
+    su(ops, db, TEXT_SEARCH_DEFAULT_SQL)?;
 
     let (key, key_ref) = match existing.map(|(_, k)| k).map(|r| (r, resolve(r))) {
         Some((r, Ok(Some(k)))) => (k, r.to_string()),
@@ -263,6 +277,14 @@ mod tests {
         assert!(p.contains("WHERE u.id IN (SELECT (x #>> '{}')::uuid"), "{p}");
         assert!(p.contains("00000000-0000-0000-0000-000000000002"), "{p}");
         assert!(!p.contains("NOT EXISTS (SELECT 1 FROM want"), "a partial write deletes only what it names: {p}");
+    }
+
+    #[test]
+    fn compat_on_sets_english_search_unless_the_owner_chose() {
+        let s = TEXT_SEARCH_DEFAULT_SQL;
+        assert!(s.contains("ALTER DATABASE %I SET default_text_search_config = %L") && s.contains("'pg_catalog.english'"), "{s}");
+        assert!(s.contains("s.setrole = 0") && s.contains("IF NOT EXISTS"), "only a database-level default the owner set is kept: {s}");
+        assert!(!s.contains("ALTER SYSTEM") && !s.contains("ALTER ROLE"), "never cluster-wide: {s}");
     }
 
     #[test]

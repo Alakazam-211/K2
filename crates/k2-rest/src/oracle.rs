@@ -40,7 +40,41 @@ CREATE POLICY via_project ON public.tasks FOR ALL TO authenticated
 CREATE POLICY anon_tasks ON public.tasks FOR SELECT TO anon USING (true);
 ALTER TABLE public.devices ENABLE ROW LEVEL SECURITY;
 CREATE POLICY own_devices ON public.devices FOR ALL TO authenticated USING (owner_id = auth.uid()) WITH CHECK (owner_id = auth.uid());
+ALTER TABLE public.articles ENABLE ROW LEVEL SECURITY;
+CREATE POLICY articles_read ON public.articles FOR SELECT TO anon, authenticated USING (owner_id IS NULL OR owner_id = auth.uid());
 ";
+
+/// Full-text searches (`textSearch`) whose answers are the same on
+/// PostgREST 12 and 13+: a tsvector column, a domain over one, and text
+/// columns searched with the database's own default (english, as on
+/// Supabase). The row policy above decides which rows each caller sees.
+pub const FTS_BOTH: &[&str] = &[
+    "/articles?select=id&body=fts(english).cat&order=id",
+    "/articles?select=id&body=fts.cheese&order=id",
+    "/articles?select=id&doc=fts.dog&order=id",
+    "/articles?select=id&doc=plfts.fat cats&order=id",
+    "/articles?select=id&body=phfts(english).fat cats&order=id",
+    "/articles?select=id&body=phfts(english).cats fat&order=id",
+    "/articles?select=id&body=wfts(english).cat -dog&order=id",
+    "/articles?select=id&doc=wfts.\"dog\" or rats&order=id",
+    "/articles?select=id&tags_doc=fts(simple).pets&order=id",
+    "/articles?select=id&body=not.fts(english).cat&order=id",
+    "/articles?select=id&or=(body.fts(english).rats,doc.fts.fast)&order=id",
+    "/articles?select=id&doc=fts.cat:*&order=id",
+    "/articles?select=id&doc=fts.!mat&order=id",
+    "/profiles?select=name,articles(id)&articles.doc=fts.dog&order=name",
+];
+
+/// Searches PostgREST answers this way only from 13.0 (it applies
+/// `to_tsvector(config, column)` to a column that isn't a tsvector: its
+/// #2255): a configuration other than the default on a text column, and
+/// json/jsonb columns. Run with ORACLE_POSTGREST_VERSION=13.x or later.
+pub const FTS_13: &[&str] = &[
+    "/articles?select=id&body=fts(simple).cats&order=id",
+    "/articles?select=id&body=plfts(simple).the cat&order=id",
+    "/articles?select=id&meta=fts(english).dogs&order=id",
+    "/articles?select=id&meta->>note=fts(english).dogs&order=id",
+];
 
 /// Who a request runs as.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -151,6 +185,9 @@ pub fn corpus() -> Vec<Case> {
             "/profiles?select=name&name=not.is.null&order=name.desc",
             "/projects?select=title&title=like.*%_*",
         ] {
+            v.push(case(who, "GET", t, &[], ""));
+        }
+        for t in FTS_BOTH {
             v.push(case(who, "GET", t, &[], ""));
         }
         v.push(case(who, "GET", "/projects?select=id&order=id&limit=2", count, ""));
@@ -291,7 +328,21 @@ async fn oracle_postgrest_answers_match() {
     // Our cache was read before the policies; nothing in it changed.
     let (mut child, port) = start_postgrest(&bin, s, &theirs.name).await;
     let mut diffs = Vec::new();
-    let cases = corpus();
+    let mut cases = corpus();
+    let version = std::process::Command::new(&bin).arg("--version").output().expect("postgrest --version");
+    let version = String::from_utf8_lossy(&version.stdout).to_string();
+    let major: u32 = version
+        .split_whitespace()
+        .find_map(|w| w.trim_start_matches('v').split('.').next().and_then(|m| m.parse().ok()))
+        .unwrap_or_else(|| panic!("no version in postgrest --version: {version:?}"));
+    if major >= 13 {
+        for who in [Who::Anon, Who::Ann, Who::Service] {
+            for t in FTS_13 {
+                cases.push(case(who, "GET", t, &[], ""));
+            }
+        }
+    }
+    eprintln!("[oracle] PostgREST {major}.x: {} requests", cases.len());
     for c in &cases {
         let a = k2(&mut ours, c).await;
         let b = postgrest(port, c).await;

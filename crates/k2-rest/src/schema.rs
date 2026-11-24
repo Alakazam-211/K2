@@ -20,6 +20,17 @@ pub struct Column {
     /// `pg_get_expr` of its default, if any.
     #[serde(default)]
     pub default: Option<String>,
+    /// `format_type` of its base type when the column's type is a domain
+    /// (full-text search treats a domain over `tsvector` as `tsvector`).
+    #[serde(default)]
+    pub base: Option<String>,
+}
+
+impl Column {
+    /// The type with a domain resolved to what it is over.
+    pub fn base_type(&self) -> &str {
+        self.base.as_deref().unwrap_or(&self.ty)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -162,8 +173,10 @@ pub fn introspect_sql(schemas: &[String]) -> String {
   'tables', (SELECT coalesce(json_agg(t), '[]'::json) FROM (
      SELECT n.nspname AS schema, c.relname AS name, c.relkind::text AS kind,
        (SELECT coalesce(json_agg(json_build_object('name', a.attname, 'type', format_type(a.atttypid, a.atttypmod),
-                 'nullable', NOT a.attnotnull, 'default', pg_get_expr(d.adbin, d.adrelid)) ORDER BY a.attnum), '[]'::json)
+                 'nullable', NOT a.attnotnull, 'default', pg_get_expr(d.adbin, d.adrelid),
+                 'base', CASE WHEN ty.typtype = 'd' THEN format_type(ty.typbasetype, NULL) END) ORDER BY a.attnum), '[]'::json)
           FROM pg_attribute a LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
+          LEFT JOIN pg_type ty ON ty.oid = a.atttypid
           WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped) AS columns,
        (SELECT coalesce(json_agg(a.attname ORDER BY array_position(i.indkey::int2[], a.attnum)), '[]'::json)
           FROM pg_index i JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = ANY(i.indkey)

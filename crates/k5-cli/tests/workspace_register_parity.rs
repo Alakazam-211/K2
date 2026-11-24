@@ -627,3 +627,24 @@ fn workspace_create_and_open_hand_these_to_the_shell() {
         rig.check(&c);
     }
 }
+
+/// `open <name>` in a working folder whose name is not UTF-8: a name that
+/// is no folder here is sent as it is, with the project as its bytes.
+#[test]
+fn workspace_open_in_a_folder_not_utf8() {
+    use common::odd_folders::{check_bytes, in_caf};
+    let rig = Rig::new(VERB, "oddcwd");
+    let c = in_caf(
+        &rig,
+        case(
+            "open in a folder not UTF-8",
+            &["open", "w1"],
+            &[],
+            vec![ok(MADE)],
+            owner_and_port,
+            0,
+            1,
+        ),
+    );
+    check_bytes(&rig, &c);
+}

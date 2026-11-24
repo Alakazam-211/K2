@@ -2,7 +2,7 @@ use super::*;
 
 fn here() -> Here {
     Here {
-        pwd: "/srv/proj".into(),
+        pwd: Some("/srv/proj".into()),
         stdin_tty: false,
         stdout_tty: false,
     }

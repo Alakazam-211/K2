@@ -294,3 +294,65 @@ fn root_helper_help_never_acts() {
         rig.check(&c);
     }
 }
+
+/// A working folder whose name is not UTF-8, one that is gone (the
+/// binary's own refusal, K2's ruling), and a `--from` folder with a
+/// newline in its name (`$(cd … && pwd)` keeps it; JSON escapes it).
+#[test]
+fn root_helper_in_odd_folders() {
+    use common::odd_folders::{check_bytes, check_cwd_gone, in_caf};
+    let rig = Rig::new(VERB, "oddcwd");
+    let c = in_caf(
+        &rig,
+        case(
+            "status in a folder not UTF-8",
+            &["status"],
+            &[],
+            vec![ok(STATUS)],
+            owner_and_port,
+            0,
+            1,
+        ),
+    );
+    check_bytes(&rig, &c);
+    let fx = rig.dir.join("fx");
+    std::fs::create_dir_all(fx.join("nl\nws")).unwrap();
+    std::fs::create_dir_all(fx.join("trail\n")).unwrap();
+    for c in [
+        case(
+            "update --from a folder with a newline",
+            &["update", "--from", "nl\nws"],
+            &[],
+            vec![ok(HEALED)],
+            owner_and_port,
+            0,
+            1,
+        ),
+        case(
+            "update --from a folder ending in a newline",
+            &["update", "--from", "trail\n", "--json"],
+            &[],
+            vec![ok(HEALED)],
+            owner_and_port,
+            0,
+            1,
+        ),
+    ] {
+        rig.check(&Case {
+            cwd: Some(fx.clone()),
+            ..c
+        });
+    }
+    check_cwd_gone(
+        &rig,
+        &case(
+            "status, the folder gone",
+            &["status"],
+            &[],
+            vec![],
+            owner_and_port,
+            1,
+            0,
+        ),
+    );
+}

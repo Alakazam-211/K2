@@ -467,9 +467,13 @@ pub fn run(args: &[OsString]) -> Option<Exit> {
         words.push("list");
     }
     words.extend(rest);
-    let pwd = daemon::logical_cwd(std::env::var_os("PWD")).ok()?;
-    let pwd = pwd.to_str()?.to_string();
-    let resolve = |w: &str| register::path(RegisterVerb::Open, w, &pwd, &super::sim::cd_moved);
+    let pwd = match crate::bytes::here() {
+        Ok(p) => p,
+        Err(stop) => return stop,
+    };
+    let pwd = pwd.to_str().map(str::to_string);
+    let resolve =
+        |w: &str| register::path_in(RegisterVerb::Open, w, pwd.as_deref(), &super::sim::cd_moved);
     let form = parse(&words, &resolve)?;
     // `remind` alone (or with an empty first word, and no time) is the
     // help page, after the gates ([`run_with`]), as `heartbeat remind`

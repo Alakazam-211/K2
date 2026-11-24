@@ -176,9 +176,11 @@ pub fn run(args: &[OsString]) -> Option<Exit> {
     }
     let ready = match form {
         Form::Register(verb, Ok(ask)) => {
-            let pwd = daemon::logical_cwd(std::env::var_os("PWD")).ok()?;
-            let pwd = pwd.to_str()?.to_string();
-            let path = register::path(verb, &ask.target, &pwd, &super::sim::cd_moved)?;
+            let pwd = match crate::bytes::here() {
+                Ok(p) => p,
+                Err(stop) => return stop,
+            };
+            let path = register::path_in(verb, &ask.target, pwd.to_str(), &super::sim::cd_moved)?;
             Ready::Register(verb, ask, path)
         }
         Form::Update(Ok(u)) => {

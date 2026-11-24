@@ -134,7 +134,9 @@ fn stop(lines: &[&str], exit: Exit) -> Ask {
 /// Where the words are read: `$PWD` as the shell has it, and whether
 /// stdin and stdout are terminals.
 pub struct Here {
-    pub pwd: String,
+    /// `$PWD`; `None` when it is not UTF-8 (a path that reads it is then
+    /// the shell's).
+    pub pwd: Option<String>,
     pub stdin_tty: bool,
     pub stdout_tty: bool,
 }
@@ -172,9 +174,12 @@ pub fn run(args: &[OsString], words: &[&str]) -> Option<Exit> {
     if let Some((&"set-agent-identity", rest)) = words.split_first() {
         return crate::families::agent::identity_alias(args, rest, SET_AGENT_IDENTITY_NOTE);
     }
-    let pwd = daemon::logical_cwd(std::env::var_os("PWD")).ok()?;
+    let pwd = match crate::bytes::here() {
+        Ok(p) => p,
+        Err(stop) => return stop,
+    };
     let here = Here {
-        pwd: pwd.to_str()?.to_string(),
+        pwd: pwd.to_str().map(str::to_string),
         stdin_tty: is_tty(0),
         stdout_tty: is_tty(1),
     };

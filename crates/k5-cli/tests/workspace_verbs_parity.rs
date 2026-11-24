@@ -1651,3 +1651,37 @@ fn workspace_verb_lines_say_the_brand_s_name() {
     );
     assert_eq!((out.stderr.as_str(), out.code, log.len()), ("", Some(2), 2));
 }
+
+/// `trust status` in a working folder whose name is not UTF-8 (the
+/// project, sent as its bytes), and in one that is gone (the binary's own
+/// refusal, K2's ruling).
+#[test]
+fn trust_status_in_odd_folders() {
+    use common::odd_folders::{check_bytes, check_cwd_gone, in_caf};
+    let rig = Rig::new(VERB, "oddcwd");
+    let c = in_caf(
+        &rig,
+        case(
+            "trust status in a folder not UTF-8",
+            &["trust", "status"],
+            &[],
+            vec![ok(r#"{"folders":[{"state":"trusted","path":"/a"}]}"#)],
+            owner_and_port,
+            0,
+            1,
+        ),
+    );
+    check_bytes(&rig, &c);
+    check_cwd_gone(
+        &rig,
+        &case(
+            "trust status, the folder gone",
+            &["trust", "status"],
+            &[],
+            vec![],
+            owner_and_port,
+            1,
+            0,
+        ),
+    );
+}

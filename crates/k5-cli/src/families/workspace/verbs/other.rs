@@ -126,11 +126,14 @@ pub fn parse(verb: &str, words: &[&str], here: &Here) -> Top {
         _ => {
             let target = words.first().copied().unwrap_or("");
             let target = if target.is_empty() {
-                here.pwd.as_str()
+                match here.pwd.as_deref() {
+                    Some(p) => p,
+                    None => return Top::Shell,
+                }
             } else {
                 target
             };
-            match register::path(RegisterVerb::Open, target, &here.pwd, &cd_moved) {
+            match register::path_in(RegisterVerb::Open, target, here.pwd.as_deref(), &cd_moved) {
                 Some(p) => Top::Other(Ask::Preview(p)),
                 None => Top::Shell,
             }
@@ -177,7 +180,8 @@ fn remove(words: &[&str], here: &Here) -> Top {
     if target.is_empty() {
         return stop(&REMOVE_USAGE, Exit::Error);
     }
-    let Some(path) = register::path(RegisterVerb::Open, &target, &here.pwd, &cd_moved) else {
+    let Some(path) = register::path_in(RegisterVerb::Open, &target, here.pwd.as_deref(), &cd_moved)
+    else {
         return Top::Shell;
     };
     Top::Other(Ask::Remove(Remove {

@@ -25,7 +25,7 @@
 
 use super::{is_str, py_get, py_in, stop, str_plus, Ask as Top, Here, Py, Sent};
 use crate::exit::Exit;
-use crate::families::workspace::register::abs_path;
+use crate::families::workspace::register::abs_path_in;
 use crate::families::{get, ljust, py_d, py_iter, s, Raise, Shown};
 use crate::out::json::{self, Value};
 use crate::out::{self, py};
@@ -88,7 +88,7 @@ fn usage(lines: &[&str]) -> Top {
 /// The words after `trust`.
 pub fn parse(words: &[&str], here: &Here) -> Top {
     let sub = words.first().copied().unwrap_or("");
-    let abs = |f: &str| abs_path(f, &here.pwd);
+    let abs = |f: &str| abs_path_in(f, here.pwd.as_deref());
     match sub {
         // `cmd_help_workspace_trust`; `-h` and `--help` are the front's.
         "" | "help" => crate::text::help("workspace/trust").map_or(Top::Shell, Top::Page),
@@ -193,7 +193,7 @@ fn decide(words: &[&str], here: &Here) -> Top {
     if folder.is_empty() || decision.is_empty() {
         return usage(&[DECIDE_USAGE]);
     }
-    let Some(folder) = abs_path(&folder, &here.pwd) else {
+    let Some(folder) = abs_path_in(&folder, here.pwd.as_deref()) else {
         return Top::Shell;
     };
     // A decision with no fingerprint at a terminal asks `[y/N]`.

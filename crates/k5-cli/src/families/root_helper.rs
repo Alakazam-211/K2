@@ -21,7 +21,7 @@
 //! `python3` the binary can't tell.
 
 use super::heartbeat::py::{dget_or, dget_v, has, hashable, iter, or, Py, R};
-use super::workspace::register::{self, Verb as RegisterVerb};
+use super::workspace::register;
 use super::{curl_port, s, Shown};
 use crate::daemon::{self, Settings};
 use crate::exit::Exit;
@@ -70,9 +70,9 @@ pub enum Form {
     },
 }
 
-/// The words after `root-helper`. `resolve` is `cd "$from" && pwd`
-/// (`None`: the shell's).
-pub fn parse(words: &[&str], resolve: &dyn Fn(&str) -> Option<String>) -> Option<Form> {
+/// The words after `root-helper`. `resolve` is `$(cd "$from" 2>/dev/null
+/// && pwd)` (`Some(None)`: `cd` fails; `None`: the shell's).
+pub fn parse(words: &[&str], resolve: &dyn Fn(&str) -> Option<Option<String>>) -> Option<Form> {
     let c = cli_name!();
     let sub = words.first().copied().unwrap_or("status");
     if matches!(sub, "help" | "--help" | "-h") {
@@ -123,10 +123,15 @@ pub fn parse(words: &[&str], resolve: &dyn Fn(&str) -> Option<String>) -> Option
                 if super::sim::cd_moved(&from) {
                     return None;
                 }
-                if !std::path::Path::new(&from).is_dir() {
+                let resolved = if std::path::Path::new(&from).is_dir() {
+                    resolve(&from)?
+                } else {
+                    None
+                };
+                let Some(resolved) = resolved else {
                     return Some(Form::Usage("--from: no such directory".into()));
-                }
-                from = resolve(&from)?;
+                };
+                from = resolved;
             }
             let mut b: Vec<(Text, Value)> = Vec::new();
             if !from.is_empty() {
@@ -157,9 +162,12 @@ pub fn run(args: &[OsString]) -> Option<Exit> {
         .skip(1)
         .map(|a| a.to_str())
         .collect::<Option<_>>()?;
-    let pwd = daemon::logical_cwd(std::env::var_os("PWD")).ok()?;
-    let pwd = pwd.to_str()?.to_string();
-    let resolve = |w: &str| register::path(RegisterVerb::Open, w, &pwd, &super::sim::cd_moved);
+    let pwd = match crate::bytes::here() {
+        Ok(p) => p,
+        Err(stop) => return stop,
+    };
+    let pwd = pwd.to_str().map(str::to_string);
+    let resolve = |w: &str| register::cd_quiet(w, pwd.as_deref());
     let form = parse(&words, &resolve)?;
     if !python::family_native(python::here()) {
         return None;
@@ -631,8 +639,8 @@ fn is_any(x: &Value, words: &[&str]) -> bool {
 mod tests {
     use super::*;
 
-    fn same(w: &str) -> Option<String> {
-        Some(w.to_string())
+    fn same(w: &str) -> Option<Option<String>> {
+        Some(Some(w.to_string()))
     }
 
     #[test]

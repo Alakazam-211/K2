@@ -970,9 +970,13 @@ pub fn run(args: &[OsString]) -> Option<Exit> {
         again.extend(args.iter().skip(2).cloned());
         return super::remind::run(&again);
     }
-    let pwd = daemon::logical_cwd(std::env::var_os("PWD")).ok()?;
-    let pwd = pwd.to_str()?.to_string();
-    let resolve = |w: &str| register::path(RegisterVerb::Open, w, &pwd, &super::sim::cd_moved);
+    let pwd = match crate::bytes::here() {
+        Ok(p) => p,
+        Err(stop) => return stop,
+    };
+    let pwd = pwd.to_str().map(str::to_string);
+    let resolve =
+        |w: &str| register::path_in(RegisterVerb::Open, w, pwd.as_deref(), &super::sim::cd_moved);
     let form = if help_alone {
         Form::RemindHelp
     } else {
@@ -999,6 +1003,12 @@ pub fn run(args: &[OsString]) -> Option<Exit> {
             Form::Wake(Some(wake::Setup::read(&home, settings.no_owner_fallback)?))
         }
         other => other,
+    };
+    // `wakeup` reads `$PWD` as text: one that is not UTF-8 is the shell's.
+    let pwd = match pwd {
+        Some(p) => p,
+        None if matches!(form, Form::Wakeup { .. }) => return None,
+        None => String::new(),
     };
     Some(run_with(args, form, hook.as_deref(), settings, &pwd))
 }

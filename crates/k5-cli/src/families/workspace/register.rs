@@ -211,6 +211,75 @@ pub fn path(
     }
 }
 
+/// Whether `verb`'s path for `target` reads `$PWD`: a relative target
+/// that [`abs_path`] makes absolute, or that `cd` enters.
+fn reads_pwd(verb: Verb, target: &str) -> bool {
+    !target.is_empty()
+        && !target.starts_with('/')
+        && match verb {
+            Verb::Create => true,
+            Verb::Open => is_dir(target),
+        }
+}
+
+/// [`path`] with `pwd` `None` when `$PWD` is not UTF-8: only a target
+/// whose path reads `$PWD` is then the shell's.
+pub fn path_in(
+    verb: Verb,
+    target: &str,
+    pwd: Option<&str>,
+    cd_moved: &dyn Fn(&str) -> bool,
+) -> Option<String> {
+    match pwd {
+        Some(pwd) => path(verb, target, pwd, cd_moved),
+        None if !reads_pwd(verb, target) => path(verb, target, "", cd_moved),
+        None => None,
+    }
+}
+
+/// [`abs_path`] with `pwd` `None` when `$PWD` is not UTF-8, likewise.
+pub fn abs_path_in(p: &str, pwd: Option<&str>) -> Option<String> {
+    match pwd {
+        Some(pwd) => abs_path(p, pwd),
+        None if !reads_pwd(Verb::Create, p) => abs_path(p, ""),
+        None => None,
+    }
+}
+
+/// `$(cd "$dir" 2>/dev/null && pwd)` for a relative `dir` that is a
+/// folder, `pwd` being `$PWD` (`None`: not UTF-8) and `CDPATH` not moving
+/// `cd` for it (the caller asks [`crate::families::sim::cd_moved`] first): the
+/// folder, its trailing newlines dropped as `$(…)` drops them (a newline
+/// inside the name stays). `Some(None)`: `cd` fails. `None`: the shell's.
+pub fn cd_quiet(dir: &str, pwd: Option<&str>) -> Option<Option<String>> {
+    let pwd = pwd?;
+    let absolute = if pwd.ends_with('/') {
+        format!("{pwd}{dir}")
+    } else {
+        format!("{pwd}/{dir}")
+    };
+    Some(cd(&absolute)?.map(|p| p.trim_end_matches('\n').to_string()))
+}
+
+/// [`abs_path`] with `pwd` as bytes, which need not be UTF-8. Where they
+/// are not, only a path the binary is sure of: an absolute one, or one
+/// word naming nothing that is a folder here (`$PWD/<word>`, `cd "$PWD"`
+/// giving `$PWD` back, as `pwd` is the logical folder).
+pub fn abs_path_bytes(p: &str, pwd: &[u8]) -> Option<Vec<u8>> {
+    if let Ok(pwd) = std::str::from_utf8(pwd) {
+        return abs_path(p, pwd).map(String::into_bytes);
+    }
+    if p.is_empty() || p.starts_with('/') {
+        return abs_path(p, "").map(String::into_bytes);
+    }
+    let word = p.trim_end_matches('/');
+    if word.is_empty() || matches!(word, "." | "..") || word.contains(['/', '\n']) {
+        return None;
+    }
+    let joined = crate::bytes::join(pwd, word.as_bytes());
+    (!crate::bytes::path_of(&joined).is_dir()).then_some(joined)
+}
+
 /// The call and `cli_print_or_fail`, after the checks: `path` as resolved.
 pub fn send(ws: &mut Ws, client: &mut Client, verb: Verb, ask: &Ask, path: &str) -> Exit {
     let mut params = vec![format!("path={}", quote(path))];

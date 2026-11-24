@@ -2221,3 +2221,37 @@ fn wakeup_edit_with_an_editor_that_cant_run() {
         );
     }
 }
+
+/// A working folder whose name is not UTF-8 (`caf\xe9`, a workspace, so
+/// it is the project, sent as its bytes), and one that is gone (the
+/// binary's own refusal, K2's ruling).
+#[test]
+fn heartbeat_list_in_odd_folders() {
+    use common::odd_folders::{check_bytes, check_cwd_gone, in_caf};
+    let rig = Rig::new(VERB, "oddcwd");
+    let c = in_caf(
+        &rig,
+        case(
+            "list in a folder not UTF-8",
+            &["list"],
+            &[],
+            vec![ok(ROWS)],
+            owner_and_port,
+            0,
+            1,
+        ),
+    );
+    check_bytes(&rig, &c);
+    check_cwd_gone(
+        &rig,
+        &case(
+            "list, the folder gone",
+            &["list"],
+            &[],
+            vec![],
+            owner_and_port,
+            1,
+            0,
+        ),
+    );
+}

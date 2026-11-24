@@ -75,6 +75,9 @@ pub mod login_path;
 pub mod mac_proc;
 #[cfg(target_os = "macos")]
 pub mod macos_keychain;
+/// K5's home move (debut row I3): `~/.k2` to `~/.k5` plus a link, dark
+/// (the k5 brand only).
+pub mod home_move;
 pub mod migration_home;
 pub mod migration_launchd;
 pub mod path_env;

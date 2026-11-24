@@ -88,9 +88,9 @@ pub struct Owner {
 }
 
 impl Owner {
-    fn connect(paths: &Paths, client_version: &str) -> Result<Arc<Owner>, String> {
+    fn connect(paths: &Paths, previous: &[PathBuf], client_version: &str) -> Result<Arc<Owner>, String> {
         let key = auth::read_key(&paths.key).map_err(|e| format!("key:{}", e.kind()))?;
-        let sock = paths.client_sock();
+        let sock = paths.live_client_sock(previous);
         let mut conn = Conn::connect(&sock).map_err(|e| format!("connect:{}", e.kind()))?;
         conn.set_timeout(Some(REQUEST_TIMEOUT)).map_err(|e| format!("timeout:{}", e.kind()))?;
         let hello = conn.handshake(&key, client_version, Role::Owner, true).map_err(|e| format!("handshake:{e}"))?;
@@ -513,6 +513,10 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 /// Per-K2-home ptyd handle.
 pub struct Ptyd {
     paths: Paths,
+    /// Where the home lived before K5's home move (its journal's `from`):
+    /// a ptyd started then is under that path's socket hash, so the owner
+    /// tries both (`Paths::client_socks`). Empty when the home never moved.
+    previous: Vec<PathBuf>,
     owner: Mutex<Option<Arc<Owner>>>,
     /// The leftover sweep runs once, on this process's first owner
     /// connection.
@@ -561,7 +565,13 @@ pub fn client_version() -> &'static str {
 impl Ptyd {
     /// A handle for an explicit K2 home (the global one uses the daemon's).
     pub fn for_home(home: &Path) -> Ptyd {
-        Ptyd { paths: Paths::from_home(home), owner: Mutex::new(None), swept: AtomicBool::new(false), upgrade_checked: AtomicBool::new(false) }
+        Ptyd {
+            paths: Paths::from_home(home),
+            previous: crate::home_move::previous_homes(home),
+            owner: Mutex::new(None),
+            swept: AtomicBool::new(false),
+            upgrade_checked: AtomicBool::new(false),
+        }
     }
 
     pub fn paths(&self) -> &Paths {
@@ -578,7 +588,7 @@ impl Ptyd {
     /// common case: switch off, or nothing survived) — that check is a
     /// single `stat` and logs nothing.
     pub fn connect_existing(&self) -> Result<Arc<Owner>, String> {
-        if !self.paths.client_sock().exists() {
+        if !self.paths.live_client_sock(&self.previous).exists() {
             return Err("no_ptyd".into());
         }
         self.owner_inner(false)
@@ -596,7 +606,7 @@ impl Ptyd {
                 return Ok(Arc::clone(o));
             }
         }
-        let o = match Owner::connect(&self.paths, client_version()) {
+        let o = match Owner::connect(&self.paths, &self.previous, client_version()) {
             Ok(o) => o,
             Err(first) if !may_launch => return Err(first),
             Err(first) => {
@@ -607,7 +617,7 @@ impl Ptyd {
                 })?;
                 let t = Instant::now();
                 loop {
-                    match Owner::connect(&self.paths, client_version()) {
+                    match Owner::connect(&self.paths, &self.previous, client_version()) {
                         Ok(o) => break o,
                         Err(e) if t.elapsed() > CONNECT_WAIT => return Err(e),
                         Err(_) => std::thread::sleep(Duration::from_millis(25)),

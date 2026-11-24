@@ -1,0 +1,419 @@
+//! The home move on temp homes: every precondition, a crash at each step
+//! then a resume or a rollback, fresh installs, and the k2 brand moving
+//! nothing. None of these touch the real home.
+
+use super::*;
+use std::cell::{Cell, RefCell};
+
+fn tmp_home(tag: &str) -> PathBuf {
+    let p = std::env::temp_dir().join(format!("k5-move-{tag}-{}-{}", std::process::id(), uuid::Uuid::new_v4().simple()));
+    fs::create_dir_all(&p).expect("temp home");
+    p
+}
+
+fn k5() -> FixedHomeNames {
+    FixedHomeNames { moves: true, new: ".k5".into(), old: ".k2".into() }
+}
+
+/// A machine whose answers a test sets. The lock is the real file lock
+/// (so a held lock is a real held lock); links are made in `style`.
+struct TestEnv {
+    free: u64,
+    same: bool,
+    crash_at: Option<MoveStep>,
+    style: LinkStyle,
+    links_made: RefCell<Vec<LinkStyle>>,
+    unlinks: Cell<usize>,
+}
+
+impl TestEnv {
+    fn ok() -> TestEnv {
+        TestEnv { free: u64::MAX, same: true, crash_at: None, style: LinkStyle::Symlink, links_made: RefCell::new(Vec::new()), unlinks: Cell::new(0) }
+    }
+    fn crash(step: MoveStep) -> TestEnv {
+        TestEnv { crash_at: Some(step), ..TestEnv::ok() }
+    }
+}
+
+impl MoveEnv for TestEnv {
+    fn lock_daemon(&self, home: &Path) -> Result<DaemonLock, String> {
+        lock_daemon_file(home)
+    }
+    fn free_bytes(&self, _dir: &Path) -> io::Result<u64> {
+        Ok(self.free)
+    }
+    fn same_volume(&self, _a: &Path, _b: &Path) -> io::Result<bool> {
+        Ok(self.same)
+    }
+    fn link_style(&self) -> LinkStyle {
+        self.style
+    }
+    /// A junction can't be made on Unix: the test machine records that a
+    /// junction was asked for and makes a symlink in its place, so the
+    /// Windows path runs here too (the Windows lane checks real ones).
+    fn link_dir(&self, target: &Path, link: &Path, style: LinkStyle) -> io::Result<()> {
+        self.links_made.borrow_mut().push(style);
+        make_dir_link(target, link, LinkStyle::Symlink)
+    }
+    fn unlink_dir(&self, link: &Path) -> io::Result<()> {
+        self.unlinks.set(self.unlinks.get() + 1);
+        remove_dir_link(link)
+    }
+    fn checkpoint(&self, step: MoveStep) -> Result<(), MoveError> {
+        if self.crash_at == Some(step) {
+            Err(MoveError::Crashed(step))
+        } else {
+            Ok(())
+        }
+    }
+}
+
+/// A K2 home with a database, a token and a nested file.
+fn seed_old_home(home: &Path) -> PathBuf {
+    let old = home.join(".k2");
+    fs::create_dir_all(old.join("logs")).unwrap();
+    fs::write(old.join("k2.db"), b"dbdb").unwrap();
+    fs::write(old.join("daemon.token"), b"tok").unwrap();
+    fs::write(old.join("logs/daemon.log"), b"log").unwrap();
+    old
+}
+
+fn is_link(p: &Path) -> bool {
+    fs::symlink_metadata(p).map(|m| m.file_type().is_symlink()).unwrap_or(false)
+}
+
+fn is_real_dir(p: &Path) -> bool {
+    fs::symlink_metadata(p).map(|m| m.is_dir()).unwrap_or(false)
+}
+
+/// The finished layout: `.k5` real with the data, `.k2` a link to it.
+fn assert_moved(home: &Path) {
+    let (old, new) = (home.join(".k2"), home.join(".k5"));
+    assert!(is_real_dir(&new), "{} is the real home", new.display());
+    assert!(is_link(&old), "{} is a link", old.display());
+    assert_eq!(fs::read_link(&old).unwrap(), new, "the link names the new home");
+    assert_eq!(fs::read(new.join("k2.db")).unwrap(), b"dbdb");
+    assert_eq!(fs::read(new.join("logs/daemon.log")).unwrap(), b"log");
+    // An old path still reaches the data, and a write through it lands
+    // in the new home.
+    assert_eq!(fs::read(old.join("daemon.token")).unwrap(), b"tok");
+    fs::write(old.join("probe"), b"p").unwrap();
+    assert_eq!(fs::read(new.join("probe")).unwrap(), b"p");
+    fs::remove_file(new.join("probe")).unwrap();
+}
+
+/// The untouched layout: `.k2` real with the data, no `.k5`.
+fn assert_untouched(home: &Path) {
+    assert!(is_real_dir(&home.join(".k2")), ".k2 is still the real home");
+    assert!(fs::symlink_metadata(home.join(".k5")).is_err(), "no .k5");
+    assert_eq!(fs::read(home.join(".k2/k2.db")).unwrap(), b"dbdb");
+    assert_eq!(fs::read(home.join(".k2/logs/daemon.log")).unwrap(), b"log");
+}
+
+fn outcome(run: Result<MoveRun, MoveError>) -> MoveOutcome {
+    run.expect("the move runs").outcome
+}
+
+/// With brand k2 nothing moves, whatever the layout.
+#[test]
+fn with_brand_k2_nothing_moves() {
+    let home = tmp_home("k2brand");
+    seed_old_home(&home);
+    let k2 = FixedHomeNames { moves: false, new: ".k5".into(), old: ".k2".into() };
+    assert_eq!(outcome(run_move_at(&home, &k2, &TestEnv::ok(), "K2 test")), MoveOutcome::NotThisBuild);
+    assert_untouched(&home);
+    assert!(fs::symlink_metadata(journal_path(&home.join(".k2"))).is_err(), "no journal written");
+    // A fresh machine under k2 gets nothing either.
+    let fresh = tmp_home("k2fresh");
+    assert_eq!(outcome(run_move_at(&fresh, &k2, &TestEnv::ok(), "K2 test")), MoveOutcome::NotThisBuild);
+    assert!(fs::read_dir(&fresh).unwrap().next().is_none(), "nothing created");
+    fs::remove_dir_all(&home).unwrap();
+    fs::remove_dir_all(&fresh).unwrap();
+}
+
+/// This build's own brand: the default (k2) brand never moves; the k5
+/// brand does, from `.k2` to `.k5`.
+#[test]
+fn the_brand_names_move_only_under_k5() {
+    let n = BrandHomeNames;
+    assert_eq!(n.moves_home(), crate::brand::BRAND_ID == "k5");
+    assert_eq!((n.old_name(), n.new_name()), (".k2", ".k5"));
+}
+
+#[test]
+fn a_k2_home_moves_and_leaves_a_link() {
+    let home = tmp_home("move");
+    seed_old_home(&home);
+    let run = run_move_at(&home, &k5(), &TestEnv::ok(), "K5 test").expect("move");
+    let MoveOutcome::Moved(rec) = &run.outcome else { panic!("{:?}", run.outcome) };
+    assert_eq!(rec.phase, Phase::Linked);
+    assert_eq!((rec.from.clone(), rec.to.clone()), (home.join(".k2"), home.join(".k5")));
+    assert!(!rec.fresh);
+    assert!(run.lock.is_some(), "the caller holds the home's lock through the rewrite");
+    // While the move holds it, a daemon can't take the home.
+    assert!(lock_daemon_file(&home.join(".k5")).is_err(), "the lock is held through the move");
+    drop(run);
+    assert_moved(&home);
+    assert_eq!(read_record(&home.join(".k5")).unwrap().unwrap().phase, Phase::Linked);
+    assert_eq!(previous_homes(&home.join(".k5")), vec![home.join(".k2")]);
+    fs::remove_dir_all(&home).unwrap();
+}
+
+/// A second run before the rewrite says "moved" again (the caller's
+/// rewrite is still to run); after `done`, "already moved", and the same
+/// layout.
+#[test]
+fn a_second_run_resumes_until_done_then_is_a_no_op() {
+    let home = tmp_home("again");
+    seed_old_home(&home);
+    let env = TestEnv::ok();
+    outcome(run_move_at(&home, &k5(), &env, "K5 test"));
+    assert!(matches!(outcome(run_move_at(&home, &k5(), &env, "K5 test")), MoveOutcome::Moved(_)));
+    set_phase(&home.join(".k5"), Phase::Rewritten).unwrap();
+    let wrote = RefCell::new(None);
+    struct M<'a>(&'a RefCell<Option<PathBuf>>);
+    impl HomeMarker for M<'_> {
+        fn write_moved(&self, real: &Path, rec: &MoveRecord) -> io::Result<()> {
+            assert_eq!(rec.phase, Phase::Rewritten, "the marker comes after the rewrite");
+            *self.0.borrow_mut() = Some(real.to_path_buf());
+            Ok(())
+        }
+    }
+    finish(&home.join(".k5"), &M(&wrote)).unwrap();
+    let real = dunce::canonicalize(home.join(".k5")).unwrap();
+    assert_eq!(wrote.borrow().clone(), Some(real), "the marker lives in the resolved real folder");
+    assert_eq!(read_record(&home.join(".k5")).unwrap().unwrap().phase, Phase::Done);
+    assert_eq!(outcome(run_move_at(&home, &k5(), &env, "K5 test")), MoveOutcome::AlreadyMoved { home: home.join(".k5") });
+    assert_moved(&home);
+    fs::remove_dir_all(&home).unwrap();
+}
+
+#[test]
+fn a_running_daemon_refuses_the_move() {
+    let home = tmp_home("daemon");
+    let old = seed_old_home(&home);
+    let held = lock_daemon_file(&old).expect("a daemon holds the home");
+    match outcome(run_move_at(&home, &k5(), &TestEnv::ok(), "K5 test")) {
+        MoveOutcome::Refused(Refusal::DaemonRunning { .. }) => {}
+        other => panic!("{other:?}"),
+    }
+    assert_untouched(&home);
+    drop(held);
+    assert!(matches!(outcome(run_move_at(&home, &k5(), &TestEnv::ok(), "K5 test")), MoveOutcome::Moved(_)));
+    fs::remove_dir_all(&home).unwrap();
+}
+
+#[test]
+fn too_little_space_refuses_the_move() {
+    let home = tmp_home("space");
+    seed_old_home(&home);
+    let env = TestEnv { free: MIN_FREE_BYTES, ..TestEnv::ok() };
+    match outcome(run_move_at(&home, &k5(), &env, "K5 test")) {
+        MoveOutcome::Refused(Refusal::NotEnoughSpace { need, free }) => {
+            assert_eq!(free, MIN_FREE_BYTES);
+            assert_eq!(need, MIN_FREE_BYTES + 4, "room for the rewrite plus the database's size");
+        }
+        other => panic!("{other:?}"),
+    }
+    assert_untouched(&home);
+    fs::remove_dir_all(&home).unwrap();
+}
+
+#[test]
+fn another_volume_refuses_the_move() {
+    let home = tmp_home("volume");
+    seed_old_home(&home);
+    let env = TestEnv { same: false, ..TestEnv::ok() };
+    assert!(matches!(outcome(run_move_at(&home, &k5(), &env, "K5 test")), MoveOutcome::Refused(Refusal::OtherVolume { .. })));
+    assert_untouched(&home);
+    fs::remove_dir_all(&home).unwrap();
+}
+
+#[test]
+fn an_existing_k5_home_refuses_the_move() {
+    let home = tmp_home("both");
+    seed_old_home(&home);
+    fs::create_dir_all(home.join(".k5")).unwrap();
+    fs::write(home.join(".k5/other"), b"o").unwrap();
+    assert!(matches!(outcome(run_move_at(&home, &k5(), &TestEnv::ok(), "K5 test")), MoveOutcome::Refused(Refusal::BothReal { .. })));
+    assert!(is_real_dir(&home.join(".k2")) && is_real_dir(&home.join(".k5")));
+    assert_eq!(fs::read(home.join(".k5/other")).unwrap(), b"o");
+    assert_eq!(fs::read(home.join(".k2/k2.db")).unwrap(), b"dbdb");
+    fs::remove_dir_all(&home).unwrap();
+
+    // A file squatting `.k5` is refused too.
+    let home = tmp_home("squat");
+    seed_old_home(&home);
+    fs::write(home.join(".k5"), b"x").unwrap();
+    assert!(matches!(outcome(run_move_at(&home, &k5(), &TestEnv::ok(), "K5 test")), MoveOutcome::Refused(Refusal::NewHomeTaken { .. })));
+    assert!(is_real_dir(&home.join(".k2")));
+    assert_eq!(fs::read(home.join(".k5")).unwrap(), b"x");
+    fs::remove_dir_all(&home).unwrap();
+}
+
+#[test]
+fn an_old_name_that_is_a_file_refuses_the_move() {
+    let home = tmp_home("file");
+    fs::write(home.join(".k2"), b"x").unwrap();
+    assert!(matches!(outcome(run_move_at(&home, &k5(), &TestEnv::ok(), "K5 test")), MoveOutcome::Refused(Refusal::OldNotAFolder { .. })));
+    assert!(fs::symlink_metadata(home.join(".k5")).is_err());
+    fs::remove_dir_all(&home).unwrap();
+}
+
+/// 7.3: a `.k2` that links elsewhere is never followed: `.k5` links to the
+/// same place and nothing moves.
+#[test]
+fn a_k2_linked_elsewhere_is_not_moved() {
+    let home = tmp_home("elsewhere");
+    let data = home.join("data-disk/k2-home");
+    fs::create_dir_all(&data).unwrap();
+    fs::write(data.join("k2.db"), b"dbdb").unwrap();
+    make_dir_link(&data, &home.join(".k2"), LinkStyle::Symlink).unwrap();
+    assert_eq!(outcome(run_move_at(&home, &k5(), &TestEnv::ok(), "K5 test")), MoveOutcome::LinkedElsewhere { target: data.clone() });
+    assert_eq!(fs::read_link(home.join(".k5")).unwrap(), data);
+    assert_eq!(fs::read_link(home.join(".k2")).unwrap(), data, "the old link is left alone");
+    assert!(is_real_dir(&data));
+    // Again: the same answer, nothing changes.
+    assert_eq!(outcome(run_move_at(&home, &k5(), &TestEnv::ok(), "K5 test")), MoveOutcome::LinkedElsewhere { target: data.clone() });
+    fs::remove_dir_all(&home).unwrap();
+}
+
+/// Fresh installs get what upgrades get: a new home and the old name's link.
+#[test]
+fn a_fresh_install_gets_the_new_home_and_the_link() {
+    let home = tmp_home("fresh");
+    let env = TestEnv::ok();
+    let MoveOutcome::FreshInit(rec) = outcome(run_move_at(&home, &k5(), &env, "K5 test")) else { panic!("fresh") };
+    assert!(rec.fresh);
+    assert!(is_real_dir(&home.join(".k5")));
+    assert_eq!(fs::read_link(home.join(".k2")).unwrap(), home.join(".k5"));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(fs::metadata(home.join(".k5")).unwrap().permissions().mode() & 0o777, 0o700, "owner-only");
+    }
+    assert!(previous_homes(&home.join(".k5")).is_empty(), "nothing lived anywhere else");
+    fs::remove_dir_all(&home).unwrap();
+}
+
+/// A `.k5` with no `.k2` and no journal (a person removed the link): the
+/// link comes back.
+#[test]
+fn a_missing_link_is_healed() {
+    let home = tmp_home("heal");
+    fs::create_dir_all(home.join(".k5")).unwrap();
+    assert_eq!(outcome(run_move_at(&home, &k5(), &TestEnv::ok(), "K5 test")), MoveOutcome::AlreadyMoved { home: home.join(".k5") });
+    assert_eq!(fs::read_link(home.join(".k2")).unwrap(), home.join(".k5"));
+    fs::remove_dir_all(&home).unwrap();
+}
+
+#[test]
+fn a_dangling_link_to_the_new_home_is_refused() {
+    let home = tmp_home("dangle");
+    make_dir_link(&home.join(".k5"), &home.join(".k2"), LinkStyle::Symlink).unwrap();
+    assert!(matches!(outcome(run_move_at(&home, &k5(), &TestEnv::ok(), "K5 test")), MoveOutcome::Refused(Refusal::DanglingLink { .. })));
+    assert!(fs::symlink_metadata(home.join(".k5")).is_err(), "no empty home made in its place");
+    fs::remove_dir_all(&home).unwrap();
+}
+
+/// A crash at each step; the next run finishes the move, with the data
+/// intact and the journal at `linked`.
+#[test]
+fn a_crash_at_each_step_resumes_on_the_next_run() {
+    for step in MoveStep::ALL {
+        let home = tmp_home("crash-resume");
+        seed_old_home(&home);
+        match run_move_at(&home, &k5(), &TestEnv::crash(step), "K5 test") {
+            Err(MoveError::Crashed(s)) => assert_eq!(s, step),
+            other => panic!("{step:?}: {other:?}"),
+        }
+        let run = run_move_at(&home, &k5(), &TestEnv::ok(), "K5 test").expect("resume");
+        let MoveOutcome::Moved(rec) = &run.outcome else { panic!("{step:?}: {:?}", run.outcome) };
+        assert_eq!(rec.phase, Phase::Linked, "{step:?}");
+        assert!(run.lock.is_some(), "{step:?}: the resume holds the lock for the rewrite");
+        drop(run);
+        assert_moved(&home);
+        fs::remove_dir_all(&home).unwrap();
+    }
+}
+
+/// A crash at each step, then a rollback: the home is back at its old
+/// name with its data, no link, no `.k5`, and the journal kept aside.
+#[test]
+fn a_crash_at_each_step_rolls_back() {
+    for step in MoveStep::ALL {
+        let home = tmp_home("crash-back");
+        seed_old_home(&home);
+        assert!(matches!(run_move_at(&home, &k5(), &TestEnv::crash(step), "K5 test"), Err(MoveError::Crashed(_))), "{step:?}");
+        let env = TestEnv::ok();
+        let back = rollback_move_at(&home, &k5(), &env).unwrap_or_else(|e| panic!("{step:?}: {e}"));
+        assert_eq!(back.home, home.join(".k2"), "{step:?}");
+        assert_untouched(&home);
+        assert!(back.journal.starts_with(move_dir(&home.join(".k2"))), "{step:?}");
+        let kept: MoveRecord = serde_json::from_slice(&fs::read(&back.journal).unwrap()).unwrap();
+        assert_eq!(kept.phase, Phase::RolledBack);
+        assert!(read_record(&home.join(".k2")).unwrap().is_none(), "{step:?}: no live journal left");
+        // And the move can run again from scratch.
+        assert!(matches!(outcome(run_move_at(&home, &k5(), &env, "K5 test")), MoveOutcome::Moved(_)), "{step:?}");
+        assert_moved(&home);
+        fs::remove_dir_all(&home).unwrap();
+    }
+}
+
+#[test]
+fn a_finished_move_rolls_back_and_a_daemon_blocks_it() {
+    let home = tmp_home("back");
+    seed_old_home(&home);
+    let env = TestEnv::ok();
+    drop(run_move_at(&home, &k5(), &env, "K5 test").unwrap());
+    let held = lock_daemon_file(&home.join(".k5")).unwrap();
+    match rollback_move_at(&home, &k5(), &env) {
+        Err(MoveError::Refused(Refusal::DaemonRunning { .. })) => {}
+        other => panic!("{other:?}"),
+    }
+    assert_moved(&home);
+    drop(held);
+    rollback_move_at(&home, &k5(), &env).expect("rollback");
+    assert_eq!(env.unlinks.get(), 1, "the link was removed with unlink, never a recursive delete");
+    assert_untouched(&home);
+    assert!(matches!(rollback_move_at(&home, &k5(), &env), Err(MoveError::NothingToUndo)));
+    fs::remove_dir_all(&home).unwrap();
+}
+
+/// The Windows path: the old name becomes a directory junction (asked of
+/// the machine as a junction; the test machine stands one in).
+#[test]
+fn the_windows_path_asks_for_a_junction() {
+    let home = tmp_home("junction");
+    seed_old_home(&home);
+    let env = TestEnv { style: LinkStyle::Junction, ..TestEnv::ok() };
+    drop(run_move_at(&home, &k5(), &env, "K5 test").unwrap());
+    assert_eq!(*env.links_made.borrow(), vec![LinkStyle::Junction]);
+    assert_moved(&home);
+    let fresh = tmp_home("junction-fresh");
+    let env = TestEnv { style: LinkStyle::Junction, ..TestEnv::ok() };
+    outcome(run_move_at(&fresh, &k5(), &env, "K5 test"));
+    assert_eq!(*env.links_made.borrow(), vec![LinkStyle::Junction], "fresh installs get a junction too");
+    assert_eq!(LinkStyle::native(), if cfg!(windows) { LinkStyle::Junction } else { LinkStyle::Symlink });
+    fs::remove_dir_all(&home).unwrap();
+    fs::remove_dir_all(&fresh).unwrap();
+}
+
+#[test]
+fn removing_a_link_refuses_a_real_folder() {
+    let home = tmp_home("unlink");
+    fs::create_dir_all(home.join("real")).unwrap();
+    assert!(remove_dir_link(&home.join("real")).is_err());
+    assert!(is_real_dir(&home.join("real")));
+    fs::remove_dir_all(&home).unwrap();
+}
+
+/// The real machine answers for a temp folder: room, one volume.
+#[test]
+fn the_system_env_measures_the_temp_folder() {
+    let home = tmp_home("sys");
+    fs::create_dir_all(home.join("a")).unwrap();
+    assert!(SystemEnv.free_bytes(&home).unwrap() > 0);
+    assert!(SystemEnv.same_volume(&home.join("a"), &home).unwrap());
+    fs::remove_dir_all(&home).unwrap();
+}

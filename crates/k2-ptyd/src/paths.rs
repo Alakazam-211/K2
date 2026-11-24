@@ -71,6 +71,36 @@ impl Paths {
     pub fn uses_fallback(&self) -> bool {
         self.sock.parent() != Some(self.dir.as_path())
     }
+
+    /// Every socket a client should try, in order, when the home was
+    /// moved from `previous` (K5's home move: `~/.k2` renamed to `~/.k5`,
+    /// the old name left as a link). A ptyd started before the move keeps
+    /// its socket under the hash of the OLD home's path; one started after
+    /// is under the new one's. First the endpoint file's answer, then this
+    /// home's socket, then each previous home's (its short socket under
+    /// the same base, and its default path). No repeats.
+    pub fn client_socks(&self, previous: &[PathBuf]) -> Vec<PathBuf> {
+        let mut out = vec![self.client_sock(), self.sock.clone()];
+        let base = if self.uses_fallback() {
+            self.sock.parent().and_then(Path::parent).map(Path::to_path_buf)
+        } else {
+            None
+        }
+        .unwrap_or_else(std::env::temp_dir);
+        for prev in previous {
+            out.push(base.join(format!("k2p-{}", hash12(prev))).join("ctl.sock"));
+            out.push(prev.join("run").join("ptyd").join("ctl.sock"));
+        }
+        let mut seen = std::collections::HashSet::new();
+        out.retain(|p| seen.insert(p.clone()));
+        out
+    }
+
+    /// The first of [`Paths::client_socks`] that exists, else
+    /// [`Paths::client_sock`].
+    pub fn live_client_sock(&self, previous: &[PathBuf]) -> PathBuf {
+        self.client_socks(previous).into_iter().find(|p| p.exists()).unwrap_or_else(|| self.client_sock())
+    }
 }
 
 #[cfg(test)]
@@ -97,5 +127,39 @@ mod tests {
         assert_eq!(p.sock, Paths::resolve(&home, Path::new("/tmp")).sock);
         let other = Paths::resolve(&home.join("b"), Path::new("/tmp"));
         assert_ne!(p.sock, other.sock);
+    }
+
+    /// K5's home move: a ptyd started under the old home's path hash is
+    /// still found from the new home (the new hash alone misses it), and
+    /// the new home's own socket is tried first.
+    #[test]
+    fn a_moved_home_tries_both_hashes() {
+        let long = "x".repeat(80);
+        let old = PathBuf::from(format!("/var/folders/{long}/T/u/.k2"));
+        let new = PathBuf::from(format!("/var/folders/{long}/T/u/.k5"));
+        let tmp = Path::new("/tmp");
+        let p = Paths::resolve(&new, tmp);
+        assert!(p.uses_fallback());
+        let old_sock = Paths::resolve(&old, tmp).sock;
+        assert_ne!(old_sock, p.sock, "the two homes hash apart");
+        let socks = p.client_socks(std::slice::from_ref(&old));
+        assert_eq!(socks[0], p.sock, "this home's socket first (no endpoint file)");
+        assert!(socks.contains(&old_sock), "{socks:?}");
+        assert_eq!(p.client_socks(&[]), vec![p.sock.clone()], "no move: only this home's");
+
+        // On disk: only the old hash's socket exists, and it is the one found.
+        let base = std::env::temp_dir().join(format!("k2p-moved-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let newh = base.join(&long).join(".k5");
+        let oldh = base.join(&long).join(".k2");
+        let tmpd = base.join("t");
+        let pn = Paths::resolve(&newh, &tmpd);
+        assert!(pn.uses_fallback());
+        let po = Paths::resolve(&oldh, &tmpd);
+        std::fs::create_dir_all(po.sock.parent().unwrap()).unwrap();
+        std::fs::write(&po.sock, b"").unwrap();
+        assert_eq!(pn.live_client_sock(std::slice::from_ref(&oldh)), po.sock);
+        assert_eq!(pn.live_client_sock(&[]), pn.sock, "without the old home only the new hash is tried");
+        std::fs::remove_dir_all(&base).unwrap();
     }
 }

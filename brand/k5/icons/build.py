@@ -12,10 +12,10 @@ Sources:
   k5.svg                 rounded square: Tauri PNGs, Windows icon.ico,
                          Linux, favicons
   k5-square.svg          square: Windows tiles, Android adaptive, PWA
-  k5-template.svg        the mark alone, one colour: menu bar and tray
-                         at 32 px and up, Android themed icon
-  k5-template-blocks.svg the mark's solid blocks only: menu bar and tray
-                         below 32 px, Android notification icon
+  k5-template.svg        the mark alone, one colour: tray at 32 px and
+                         up, Android themed icon
+  k5-template-blocks.svg the mark's solid blocks only: menu bar at every
+                         size, tray below 32 px, Android notification
 
 The master's pixel values are used as they are (sRGB, like the SVGs'
 colours), not converted from the profile tagged in the file.
@@ -25,7 +25,7 @@ from PIL import Image
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CREAM = "#F7F4EA"
-# Below this many pixels the menu bar and tray use the blocks-only mark.
+# Below this many pixels the tray uses the blocks-only mark.
 BLOCKS_BELOW = 32
 
 
@@ -97,7 +97,7 @@ def template(blocks, colour, fill=0.88):
 
 
 def small(colour):
-    """Menu bar and tray: the blocks-only mark below BLOCKS_BELOW px."""
+    """Tray: the blocks-only mark below BLOCKS_BELOW px."""
     return lambda size: template(size < BLOCKS_BELOW, colour)
 
 
@@ -287,18 +287,20 @@ def main():
     save(render(MASKABLE, 512), "web/icon-maskable-512.png", opaque=True)
 
     # macOS menu bar: template images (black on transparent), 16, 18 and
-    # 22 pt at @1x and @2x. k5-template-* is the one to ship: the
-    # blocks-only mark below 32 px, the full mark from 32 px. The
-    # k5-template-blocks-* files are the blocks-only mark at every size.
+    # 22 pt at @1x and @2x, the blocks-only mark at every size (the full
+    # mark's fine lines blur at menu bar size, @2x too). k5-template-* is
+    # the one to ship; k5-template-blocks-* is the same image under the
+    # older name.
     for pt in (16, 18, 22):
         for scale, tag in ((1, ""), (2, "@2x")):
             px = pt * scale
-            save(render(small("#000")(px), px), f"menubar/k5-template-{pt}{tag}.png")
-            save(render(template(True, "#000"), px), f"menubar/k5-template-blocks-{pt}{tag}.png")
+            img = render(template(True, "#000"), px)
+            save(img, f"menubar/k5-template-{pt}{tag}.png")
+            save(img, f"menubar/k5-template-blocks-{pt}{tag}.png")
 
     # Tray on Windows (ico) and Linux (PNGs). Neither recolours a tray
     # icon: the white one is for the dark Windows taskbar and dark panels.
-    # The blocks-only mark below 32 px, as in the menu bar.
+    # The blocks-only mark below 32 px, the full mark from 32 px.
     for colour, tag in (("#000", "black"), ("#FFF", "white")):
         ico(small(colour), (16, 20, 24, 32, 40, 48), f"tray/k5-tray-{tag}.ico")
         for s in (16, 22, 24, 32, 48):

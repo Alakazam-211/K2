@@ -476,6 +476,9 @@ Type=simple
 ExecStart=$bin_path
 Restart=always
 RestartSec=2
+# 77: this computer runs K5 now (k2_client::takeover_marker): stopped for
+# good, never restarted. A clean exit (0) still restarts: updates use it.
+RestartPreventExitStatus=77
 # Agents run in this unit's cgroup. The default OOMPolicy=stop turns one
 # OOM-killed agent into a stop + restart of the whole daemon; continue lets
 # only that process die. (The stage H drop-in carries the same line.)

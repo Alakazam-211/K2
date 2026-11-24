@@ -452,6 +452,9 @@ NoNewPrivileges=false
 ExecStart=${BIN_DIR}/k2-daemon
 Restart=always
 RestartSec=2
+# 77: this computer runs K5 now (k2_client::takeover_marker): stopped for
+# good, never restarted. A clean exit (0) still restarts: updates use it.
+RestartPreventExitStatus=77
 # Linux update swaps the binary in-process before exit (0.40.43+).
 # KillMode=process (k2-ptyd, prd-k2-ptyd-v1 P87): a stop, restart or crash
 # signals only the daemon. k2-ptyd, the agents it hosts, frpc and Apps live

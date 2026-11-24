@@ -265,7 +265,10 @@ pub fn run(args: &[OsString]) -> Option<Exit> {
     let form = parse(&words);
     let mut decode = Decode::Strict;
     if form.reads_stdin() {
-        decode = crate::cards::decode(&Env::current())?;
+        match crate::pylocale::decide(&Env::current()) {
+            Ok(d) => decode = d,
+            Err(end) => return end,
+        }
     }
     if let Form::Pubkey(_) = form {
         let key = pubkey::key_file(&settings.home);
@@ -449,6 +452,9 @@ fn answer(
             if bytes.is_empty() {
                 out::stderr_line(&format!("usage: {cli} fed {step} --token-stdin | <token from the other server's owner> (a token on the command line is visible to other users on this machine)"));
                 return Exit::Usage;
+            }
+            if crate::pylocale::secret_refused(decode, &bytes) {
+                return crate::pylocale::secret_refusal("token");
             }
             let body = match pair::decode_stdin(&bytes, decode)
                 .and_then(|t| pair::token_body(&step, &t))

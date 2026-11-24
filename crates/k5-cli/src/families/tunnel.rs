@@ -386,7 +386,10 @@ pub fn run(args: &[OsString]) -> Option<Exit> {
     // A locale the binary can't read Python's stdin by is the shell's.
     let mut decode = Decode::Strict;
     if let Form::Switch(Switch::Ask { stdin: true, .. }) = form {
-        decode = crate::cards::decode(&Env::current())?;
+        match crate::pylocale::decide(&Env::current()) {
+            Ok(d) => decode = d,
+            Err(end) => return end,
+        }
     }
     Some(run_with(args, form, settings, port, decode))
 }
@@ -606,6 +609,12 @@ fn read_token(decode: Decode) -> Result<Option<Text>, Shown> {
     let bytes = secret_line("Tunnel token: ");
     if bytes.is_empty() {
         return Ok(None);
+    }
+    if crate::pylocale::secret_refused(decode, &bytes) {
+        return Err(Shown::err(
+            format!("{}\n", crate::pylocale::secret_refusal_line("token")),
+            Exit::Usage,
+        ));
     }
     match String::from_utf8(bytes) {
         Ok(t) => Ok(Some(Text::from(t))),

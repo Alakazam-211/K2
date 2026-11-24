@@ -26,9 +26,13 @@
 //!
 //! Handed to the shell before anything is printed or sent: a word that is
 //! not UTF-8, `HOOK_SOCK` with a `CODEX_` variable, a port curl won't
-//! take, a `python3` the binary can't tell (nor how it decodes its stdin:
-//! [`py::decode_here`]), and a `--host` the binary doesn't send to itself
+//! take, a `python3` the binary can't tell, a `PYTHON*` setting the
+//! binary doesn't follow ([`py::decide_here`]; an encoding it doesn't have
+//! is refused, exit 2), a word that is not ASCII where Python reads its
+//! arguments as Latin-1, and a `--host` the binary doesn't send to itself
 //! ([`handed_back`]: a path after the host, a user part, an IPv6 address).
+//! Under a locale that is not UTF-8 a `--token-stdin` that is not ASCII
+//! is refused ([`crate::pylocale::secret_refused`]).
 //!
 //! Another server (`--host`, with `--token-stdin` or `--token`): each
 //! parser takes the flags as the shell's does, then the token and the
@@ -117,9 +121,19 @@ pub fn run(args: &[OsString]) -> Option<Exit> {
         .skip(1)
         .map(|a| a.to_str())
         .collect::<Option<_>>()?;
-    if handed_back(&words) || !python::family_native(python::here()) || py::decode_here().is_none()
-    {
+    if handed_back(&words) || !python::family_native(python::here()) {
         return None;
+    }
+    let skip = matches!(words.first(), None | Some(&("" | "help"))) || wants_help(&words);
+    // How the shell's Python reads and writes ([`crate::pylocale`]): the
+    // help pages are printed without it.
+    if !skip {
+        if let Err(end) = py::decide_here() {
+            return end;
+        }
+        if argv_latin1_here() && !words.iter().all(|w| w.is_ascii()) {
+            return None;
+        }
     }
     let settings = match daemon::current() {
         Ok(s) => s,
@@ -128,7 +142,6 @@ pub fn run(args: &[OsString]) -> Option<Exit> {
             return Some(Exit::Error);
         }
     };
-    let skip = matches!(words.first(), None | Some(&("" | "help"))) || wants_help(&words);
     if !skip
         && prelude::gate(&settings).is_none()
         && settings.port_text.as_deref().and_then(curl_port).is_none()
@@ -136,6 +149,12 @@ pub fn run(args: &[OsString]) -> Option<Exit> {
         return None;
     }
     Some(run_with(args, &words, skip, hook_sock.as_deref(), settings))
+}
+
+/// Whether the shell's Python reads its arguments as Latin-1 here
+/// ([`crate::pylocale::Resolved::argv_latin1`]).
+fn argv_latin1_here() -> bool {
+    crate::pylocale::resolve(&crate::offline::Env::current()).is_ok_and(|r| r.argv_latin1)
 }
 
 fn run_with(
@@ -564,6 +583,12 @@ impl Ctx {
                 return Err(self.usage("--token-stdin or --token, not both"));
             }
             let secret = crate::prompt::read_secret_stdin("Token: ");
+            if crate::pylocale::secret_refused(
+                py::decode_here().unwrap_or(crate::cards::Decode::Strict),
+                secret.expose(),
+            ) {
+                return Err(crate::pylocale::secret_refusal("token"));
+            }
             let mut t = String::from_utf8_lossy(secret.expose()).into_owned();
             if t.ends_with('\r') {
                 t.pop();

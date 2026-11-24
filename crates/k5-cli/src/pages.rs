@@ -554,6 +554,20 @@ pub fn catalog_json(on: bool) -> String {
 /// stdin reads it (`\r\n` and `\r` read as `\n`) with one trailing newline
 /// taken off.
 pub fn study_json(topic: &str, page: &str) -> String {
+    study_json_as(topic, page, cards::Decode::Lossy)
+}
+
+/// [`study_json`] for the way Python reads its stdin: under Latin-1 each
+/// byte of the page is a character of its own, which `json.dumps`
+/// escapes one by one.
+pub fn study_json_as(topic: &str, page: &str, read: cards::Decode) -> String {
+    let held;
+    let page = if read == cards::Decode::Latin1 {
+        held = crate::pylocale::latin1(page.as_bytes());
+        held.as_str()
+    } else {
+        page
+    };
     let mut body = page.replace("\r\n", "\n").replace('\r', "\n");
     if body.ends_with('\n') {
         body.pop();
@@ -571,32 +585,52 @@ pub fn study_json(topic: &str, page: &str) -> String {
     out
 }
 
-/// Whether the binary prints `page`'s `--json` itself. Where the shell
-/// has a `python3`, only when it reads `page` as the binary does: no
-/// `PYTHON*` setting (an encoding, a path, a startup file), and a page
-/// that is ASCII or a locale Python reads as UTF-8 (one that names UTF-8,
-/// or C/POSIX/none, which Python 3.7 and later read as UTF-8). Where it
-/// has none, by [`python::NATIVE_WITHOUT_PYTHON3`] (no Python reads it,
-/// so neither its settings nor the locale count).
+/// Whether the binary prints `page`'s `--json` itself ([`json_read`]).
 pub fn native_json(env: &Env, page: &str) -> bool {
+    matches!(json_read(env, page), Ok(Some(_)))
+}
+
+/// How the shell's `python3` reads `page` for `--json`: `Some` the way
+/// the binary prints it then, `None` the shell's, `Err` an encoding the
+/// binary doesn't have (refused, [`refused_page`]). Where the shell has a
+/// `python3`, by [`crate::pylocale`]: a `PYTHON*` setting the binary
+/// doesn't follow is the shell's; an ASCII page reads the same in UTF-8
+/// and Latin-1. Where it has none, by [`python::NATIVE_WITHOUT_PYTHON3`]
+/// (no Python reads it, so neither its settings nor the locale count).
+pub fn json_read(env: &Env, page: &str) -> Result<Option<cards::Decode>, String> {
     match python::in_env(env) {
         Python3::Present => {}
-        Python3::Missing => return python::NATIVE_WITHOUT_PYTHON3,
-        Python3::Unknown => return false,
+        Python3::Missing if python::NATIVE_WITHOUT_PYTHON3 => return Ok(Some(cards::Decode::Lossy)),
+        Python3::Missing | Python3::Unknown => return Ok(None),
     }
-    if env.any_named("PYTHON") {
-        return false;
+    match cards::decode(env) {
+        Ok(d) if page.is_ascii() => Ok(Some(match d {
+            cards::Decode::Latin1 => cards::Decode::Lossy,
+            d => d,
+        })),
+        Ok(d) => Ok(Some(d)),
+        Err(cards::Unread::Python) => Ok(None),
+        Err(cards::Unread::Codec(name)) => Err(name),
     }
-    if page.is_ascii() {
-        return true;
+}
+
+/// [`crate::pylocale::refusal`] as a page.
+fn refused_page(name: &str) -> Page {
+    Page {
+        text: format!("{}\n", crate::pylocale::refusal_line(name)).into(),
+        stderr: true,
+        exit: Exit::Usage,
+        lead: None,
     }
-    let locale = ["LC_ALL", "LC_CTYPE", "LANG"]
-        .iter()
-        .find_map(|n| env.get(n).filter(|v| !v.is_empty()))
-        .map(|v| v.to_string_lossy().to_ascii_lowercase());
-    match locale.as_deref() {
-        None | Some("c") | Some("posix") => true,
-        Some(l) => l.contains("utf-8") || l.contains("utf8"),
+}
+
+/// [`json_read`] for the study page: `Err` how it ends instead (`None`
+/// the shell's).
+fn json_check(env: &Env, page: &str) -> Result<cards::Decode, Option<Page>> {
+    match json_read(env, page) {
+        Ok(Some(d)) => Ok(d),
+        Ok(None) => Err(None),
+        Err(name) => Err(Some(refused_page(&name))),
     }
 }
 
@@ -621,8 +655,8 @@ pub fn study_page(
             }
             if json {
                 for page in [study_text(topic, false)?, off_page()] {
-                    if !native_json(env, &page) {
-                        return None;
+                    if let Err(end) = json_check(env, &page) {
+                        return end;
                     }
                 }
             }
@@ -631,8 +665,10 @@ pub fn study_page(
         _ => false,
     };
     // The list as JSON: its python3 must read the titles as here.
-    if s == Study::CatalogJson && !native_json(env, &catalog_json(true)) {
-        return None;
+    if s == Study::CatalogJson {
+        if let Err(end) = json_check(env, &catalog_json(true)) {
+            return end;
+        }
     }
     let cards_only = matches!(s, Study::Page { topic, .. } if topic == CARDS_ONLY);
     let on = match cards_switch(s) {
@@ -646,8 +682,8 @@ pub fn study_page(
             // anything is sent: both ways the answer may go.
             if let Study::Page { topic, json: true } = s {
                 for on in [false, true] {
-                    if !native_json(env, &study_text(topic, on)?) {
-                        return None;
+                    if let Err(end) = json_check(env, &study_text(topic, on)?) {
+                        return end;
                     }
                 }
             }
@@ -689,10 +725,11 @@ pub fn study_page(
             } else {
                 study_text(topic, on)?
             };
-            if !native_json(env, &page) {
-                return None;
-            }
-            study_json(topic, &page).into()
+            let read = match json_check(env, &page) {
+                Ok(d) => d,
+                Err(end) => return end,
+            };
+            study_json_as(topic, &page, read).into()
         }
     };
     Some(Page {
@@ -1433,6 +1470,10 @@ mod tests {
     fn the_json_is_python_s() {
         assert_eq!(study_json("x", "a\n"), "{\"id\":\"x\",\"body\":\"a\"}\n");
         assert_eq!(
+            study_json_as("x", "caf\u{e9}\u{2014}\n", cards::Decode::Latin1),
+            "{\"id\":\"x\",\"body\":\"caf\\u00c3\\u00a9\\u00e2\\u0080\\u0094\"}\n"
+        );
+        assert_eq!(
             study_json("x", "a\n\n"),
             "{\"id\":\"x\",\"body\":\"a\\n\"}\n"
         );
@@ -1485,9 +1526,19 @@ mod tests {
             &[("LC_ALL", ""), ("LC_CTYPE", "de_DE.utf8")],
             "\u{2014}"
         ));
-        assert!(!reads(&[("LANG", "en_US.ISO8859-1")], "\u{2014}"));
+        // Latin-1 (where the machine has it; else C): printed here too.
+        assert!(reads(&[("LANG", "en_US.ISO8859-1")], "\u{2014}"));
         assert!(reads(&[("LANG", "en_US.ISO8859-1")], "ascii"));
-        assert!(!reads(&[("PYTHONIOENCODING", "latin-1")], "ascii"));
+        assert!(reads(&[("PYTHONIOENCODING", "latin-1")], "\u{2014}"));
+        assert!(reads(&[("PYTHONIOENCODING", "latin-1")], "ascii"));
+        assert_eq!(
+            json_read(&Env::of(&[("PATH", path), ("PYTHONIOENCODING", "latin-1")]), "\u{2014}"),
+            Ok(Some(cards::Decode::Latin1))
+        );
+        assert_eq!(
+            json_read(&Env::of(&[("PATH", path), ("PYTHONIOENCODING", "koi8-r")]), "ascii"),
+            Err("koi8-r".to_string())
+        );
         assert!(!reads(&[("PYTHONPATH", "/x")], "ascii"));
         // No python3: the switch, whatever the settings and the locale.
         let none = |pairs: &[(&str, &str)], page: &str| {

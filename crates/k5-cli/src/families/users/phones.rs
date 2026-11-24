@@ -167,6 +167,9 @@ pub fn answer(u: &mut Users<'_>, form: Form, decode: Decode) -> Result<Exit, Exi
                     out::stderr_line(NEED_PASSWORD);
                     return Ok(Exit::Usage);
                 }
+                if crate::pylocale::secret_refused(decode, pw.expose()) {
+                    return Ok(crate::pylocale::secret_refusal("password"));
+                }
                 if decode == Decode::Strict {
                     if let Err(e) = std::str::from_utf8(pw.expose()) {
                         let at = e.valid_up_to();

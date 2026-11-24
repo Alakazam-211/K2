@@ -264,12 +264,6 @@ fn run_words(args: &[OsString], words: &[&str], note: Option<&str>) -> Option<Ex
         },
         _ => Ok(Form::Unknown(verb.to_string())),
     };
-    // A recipe the binary can't tell how `python3` would decode.
-    if matches!(form, Ok(Form::Teams(teams::Ask::Hire { .. })))
-        && super::doc::py::decode_here().is_none()
-    {
-        return None;
-    }
     if !python::family_native(python::here()) {
         return None;
     }
@@ -277,6 +271,13 @@ fn run_words(args: &[OsString], words: &[&str], note: Option<&str>) -> Option<Ex
     for name in k2_client::env_names::PROJECT_PATH {
         if let Some(v) = std::env::var_os(name) {
             v.to_str()?;
+        }
+    }
+    // How `python3` reads the recipe: a `PYTHON*` setting the binary
+    // doesn't follow is the shell's; an encoding it doesn't have, refused.
+    if matches!(form, Ok(Form::Teams(teams::Ask::Hire { .. }))) {
+        if let Err(end) = super::doc::py::decide_here() {
+            return end;
         }
     }
     let settings = match daemon::current() {

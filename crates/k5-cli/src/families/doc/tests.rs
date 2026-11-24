@@ -79,14 +79,14 @@ fn a_refusal_names_its_exit() {
     );
     assert_eq!(r.unwrap(), Exit::TooOld);
     assert_eq!(
-        pr.err,
+        String::from_utf8(pr.err).unwrap(),
         "Error: read again\n{\"error\": {\"code\": \"base_expired\", \"hint\": \"read again\", \"status\": 409}}\n"
     );
     let mut pr = py::Pr::default();
     let r = fail_lines(&mut pr, "000", b"", true);
     assert_eq!(r.unwrap(), Exit::Error);
     assert_eq!(
-        pr.err,
+        String::from_utf8(pr.err).unwrap(),
         format!("{{\"error\": {{\"code\": \"daemon_unreachable\", \"hint\": \"no answer from the {PRODUCT_NAME} daemon\", \"status\": 0}}}}\n")
     );
     let mut pr = py::Pr::default();
@@ -122,9 +122,60 @@ fn a_byte_that_is_not_utf8_goes_out_as_python_writes_it() {
     want.extend_from_slice(br#"'{"p": "caf\udce9"}'"#);
     want.push(b'\n');
     assert_eq!(pr.out, want, "{}", String::from_utf8_lossy(&pr.out));
-    assert_eq!(pr.err, "{\"p\": \"caf\\udce9\"}\n");
+    assert_eq!(pr.err, b"{\"p\": \"caf\\udce9\"}\n");
     // Text that is UTF-8 passes as it is.
     let mut pr = py::Pr::default();
     pr.line("é \\udbff\\udf41");
     assert_eq!(pr.out, "é \\udbff\\udf41\n".as_bytes());
+}
+
+#[test]
+fn latin1_reads_each_byte_and_writes_it_back() {
+    use super::py::{latin1_encode, stdin_text_as};
+    use crate::cards::Decode;
+    // UTF-8 "caf\u{e9}" and a byte that is not UTF-8: one character each.
+    let body = b"{\"p\": \"caf\xc3\xa9 \xff\"}";
+    let t = stdin_text_as(body, 3, Some(Decode::Latin1)).unwrap();
+    assert_eq!(t, "{\"p\": \"caf\u{c3}\u{a9} \u{ff}\"}");
+    assert_eq!(t.chars().count(), body.len());
+    let mut pr = py::Pr {
+        codec: Decode::Latin1,
+        ..py::Pr::default()
+    };
+    pr.line(&t);
+    pr.line(&py::dumps(&py::s(&t)));
+    // The readers' own middle dot is Latin-1: one byte, on both streams.
+    pr.line("v3 \u{b7} ok");
+    pr.eline("wrote \u{b7} v3 \u{2026}");
+    let mut want = body.to_vec();
+    want.push(b'\n');
+    want.extend_from_slice(br#""{\"p\": \"caf\u00c3\u00a9 \u00ff\"}""#);
+    want.extend_from_slice(b"\nv3 \xb7 ok\n");
+    assert_eq!(pr.out, want, "{}", String::from_utf8_lossy(&pr.out));
+    assert_eq!(pr.err, b"wrote \xb7 v3 \\u2026\n");
+    // A character past U+00FF on stdout ends the reader: nothing of that
+    // write, nothing after it.
+    pr.at = 10;
+    pr.line("\u{2500}\u{2500} v1 \u{2192} v2");
+    pr.line("after");
+    pr.eline("after");
+    assert!(pr.out.ends_with(b"v3 \xb7 ok\n"));
+    let raise = pr.failed.as_ref().expect("the print raised");
+    assert!(
+        raise.text().ends_with(
+            "UnicodeEncodeError: 'latin-1' codec can't encode characters in position 0-1: ordinal not in range(256)\n"
+        ),
+        "{}",
+        raise.text()
+    );
+    assert!(raise.text().contains("line 10"), "{}", raise.text());
+    assert_eq!(
+        latin1_encode("v1 \u{2192} v2").unwrap_err(),
+        "UnicodeEncodeError: 'latin-1' codec can't encode character '\\u2192' in position 3: ordinal not in range(256)"
+    );
+    assert_eq!(
+        latin1_encode("\u{1f600}").unwrap_err(),
+        "UnicodeEncodeError: 'latin-1' codec can't encode character '\\U0001f600' in position 0: ordinal not in range(256)"
+    );
+    assert_eq!(latin1_encode("caf\u{e9}").unwrap(), b"caf\xe9");
 }

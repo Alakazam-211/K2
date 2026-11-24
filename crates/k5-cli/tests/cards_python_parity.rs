@@ -29,12 +29,16 @@ fn reader() -> String {
 }
 
 fn python(code: &str, body: &[u8], locale: &str) -> bool {
+    python_in(code, body, &[("LC_ALL", locale)])
+}
+
+fn python_in(code: &str, body: &[u8], env: &[(&str, &str)]) -> bool {
     let mut child = Command::new("python3")
         .arg("-c")
         .arg(code)
         .env_clear()
         .env("PATH", std::env::var_os("PATH").expect("PATH"))
-        .env("LC_ALL", locale)
+        .envs(env.iter().copied())
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
@@ -114,7 +118,21 @@ fn the_reader_is_the_shell_s() {
             rows += 1;
         }
     }
-    assert_eq!(rows, 2 * bodies.len());
+    // PYTHONIOENCODING=latin-1: the same on every machine.
+    let latin1 = [("LC_ALL", "C"), ("PYTHONIOENCODING", "latin-1")];
+    let how = decode(&Env::of(&latin1)).expect("latin-1 is read");
+    assert_eq!(how, k5_cli::cards::Decode::Latin1);
+    for body in bodies {
+        let want = python_in(&code, body, &latin1);
+        assert_eq!(
+            enabled(body, how),
+            want,
+            "latin-1: {:?}",
+            String::from_utf8_lossy(body)
+        );
+        rows += 1;
+    }
+    assert_eq!(rows, 3 * bodies.len());
     // The shell's `$(…)` drops a NUL before Python reads the body.
     let how = decode(&Env::of(&[("LC_ALL", "C")])).unwrap();
     assert!(enabled(b"{\"enabled\":\0true}", how));

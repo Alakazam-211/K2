@@ -27,7 +27,7 @@
 //! [`ask`] decides before anything is sent. It gives `None`, so the page
 //! goes to the shell, where the binary can't be sure to send the very
 //! same request or read the answer as the shell's Python would: a
-//! `PYTHON*` setting, a locale that is not UTF-8 nor C/POSIX, a port that
+//! `PYTHON*` setting it doesn't follow ([`crate::pylocale`]), a port that
 //! is not a plain port number, a host that is not an IPv4 address, or a
 //! passport, host or port that is not plain ASCII.
 //!
@@ -54,17 +54,7 @@ use std::borrow::Cow;
 use std::net::Ipv4Addr;
 use std::path::Path;
 
-/// How the shell's Python reads its stdin.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Decode {
-    /// A UTF-8 locale: bytes that are not UTF-8 are an error.
-    Strict,
-    /// C, POSIX or no locale (Python's UTF-8 mode), or one of the names
-    /// Python's locale coercion sets (`C.UTF-8`, `C.utf8`, `UTF-8`): such
-    /// bytes are kept as stand-ins (`surrogateescape`), which JSON reads
-    /// like any other character.
-    Lossy,
-}
+pub use crate::pylocale::{Decode, Unread};
 
 /// Who reads the probe's answer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -90,29 +80,22 @@ pub enum Ask {
     Request { client: Box<Client>, reader: Reader },
 }
 
-/// How `python3` reads stdin in `env`, or `None` when the binary can't
-/// tell: a `PYTHON*` setting, or a locale that is neither UTF-8 nor C or
-/// POSIX. (A locale this machine doesn't have reads as C to Python; that
-/// changes only a body that is not UTF-8.)
-pub fn decode(env: &Env) -> Option<Decode> {
-    if env.any_named("PYTHON") {
-        return None;
-    }
-    let locale = ["LC_ALL", "LC_CTYPE", "LANG"]
-        .iter()
-        .find_map(|n| env.get(n).filter(|v| !v.is_empty()))
-        .map(|v| v.to_string_lossy().into_owned());
-    let Some(name) = locale else {
-        return Some(Decode::Lossy);
-    };
-    let lower = name.to_ascii_lowercase();
-    let coerced = ["C.UTF-8", "C.utf8", "UTF-8"].contains(&name.as_str());
-    if lower == "c" || lower == "posix" || coerced {
-        Some(Decode::Lossy)
-    } else if lower.contains("utf-8") || lower.contains("utf8") {
-        Some(Decode::Strict)
-    } else {
-        None
+/// How `python3` reads stdin and writes stdout in `env`
+/// ([`crate::pylocale`]).
+pub fn decode(env: &Env) -> Result<Decode, Unread> {
+    crate::pylocale::decode(env)
+}
+
+/// How `python3` reads a probe's answer in `env`, or `None` (the shell's)
+/// for a `PYTHON*` setting the binary doesn't follow. The answer is the
+/// daemon's ASCII JSON, and the reader prints nothing, so an encoding the
+/// binary doesn't have reads it as Latin-1 does: any encoding that keeps
+/// ASCII reads such a body the same way.
+pub fn probe_decode(env: &Env) -> Option<Decode> {
+    match decode(env) {
+        Ok(d) => Some(d),
+        Err(Unread::Codec(_)) => Some(Decode::Latin1),
+        Err(Unread::Python) => None,
     }
 }
 
@@ -174,10 +157,10 @@ pub fn ask(env: &Env, p: &Prelude, would_refuse: impl FnOnce() -> bool) -> Optio
         port
     };
     let reader = match python::in_env(env) {
-        Python3::Present => Reader::Python(decode(env)?),
+        Python3::Present => Reader::Python(probe_decode(env)?),
         Python3::Missing if python::NATIVE_WITHOUT_PYTHON3 => Reader::Own,
         Python3::Missing => {
-            decode(env)?;
+            probe_decode(env)?;
             Reader::ShellWithout
         }
         Python3::Unknown => return None,
@@ -222,8 +205,10 @@ pub fn on(ask: Ask) -> bool {
 pub fn object(body: &[u8], decode: Decode) -> Option<Vec<(Text, Value)>> {
     let bytes: Vec<u8> = body.iter().copied().filter(|b| *b != 0).collect();
     let text: Cow<'_, str> = match std::str::from_utf8(&bytes) {
+        Ok(_) if decode == Decode::Latin1 => crate::pylocale::latin1(&bytes).into(),
         Ok(t) => t.into(),
         Err(_) if decode == Decode::Lossy => String::from_utf8_lossy(&bytes),
+        Err(_) if decode == Decode::Latin1 => crate::pylocale::latin1(&bytes).into(),
         Err(_) => return None,
     };
     match json::parse(&text) {
@@ -276,27 +261,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_locale_says_how_python_reads() {
-        assert_eq!(decode(&Env::of(&[])), Some(Decode::Lossy));
-        assert_eq!(decode(&Env::of(&[("LC_ALL", "C")])), Some(Decode::Lossy));
-        assert_eq!(decode(&Env::of(&[("LANG", "POSIX")])), Some(Decode::Lossy));
+    fn a_probe_reads_any_encoding_python_starts_with() {
+        assert_eq!(probe_decode(&Env::of(&[])), Some(Decode::Lossy));
         assert_eq!(
-            decode(&Env::of(&[("LC_ALL", ""), ("LANG", "en_US.UTF-8")])),
-            Some(Decode::Strict)
+            probe_decode(&Env::of(&[("PYTHONIOENCODING", "latin-1")])),
+            Some(Decode::Latin1)
         );
-        for coerced in ["C.UTF-8", "C.utf8", "UTF-8"] {
-            assert_eq!(
-                decode(&Env::of(&[("LC_ALL", coerced)])),
-                Some(Decode::Lossy),
-                "{coerced}"
-            );
-        }
         assert_eq!(
-            decode(&Env::of(&[("LC_ALL", "c.utf-8")])),
-            Some(Decode::Strict)
+            probe_decode(&Env::of(&[("PYTHONIOENCODING", "koi8-r")])),
+            Some(Decode::Latin1)
         );
-        assert_eq!(decode(&Env::of(&[("LANG", "de_DE.ISO8859-1")])), None);
-        assert_eq!(decode(&Env::of(&[("PYTHONUTF8", "1")])), None);
+        assert_eq!(probe_decode(&Env::of(&[("PYTHONPATH", "/x")])), None);
     }
 
     #[test]
@@ -333,6 +308,9 @@ mod tests {
         assert!(!enabled(bad, Decode::Strict));
         assert!(enabled(bad, Decode::Lossy));
         assert!(!enabled(b"{\"enabled\":true}\xff", Decode::Lossy));
+        assert!(enabled(bad, Decode::Latin1));
+        assert!(enabled(b"{\"enabled\":true,\"x\":\"\xc3\xa9\"}", Decode::Latin1));
+        assert!(!enabled(b"{\"enabled\":true}\xff", Decode::Latin1));
     }
 
     #[test]

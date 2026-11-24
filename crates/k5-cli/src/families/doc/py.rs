@@ -17,8 +17,16 @@
 //! nothing is changed (a legitimate U+10FF80 to U+10FFFF in an answer that
 //! also had a bad byte would be taken for one: none of the daemon's
 //! answers holds such a code point).
+//!
+//! Under a Latin-1 locale or `PYTHONIOENCODING=latin-1`
+//! ([`crate::pylocale`]), Python reads each byte of stdin as the
+//! character of that number, so the readers see (and count, slice and
+//! escape) the bytes one by one; [`Pr`] writes each character up to
+//! U+00FF back as its byte. A character past it (one of the readers' own
+//! `──`, `→` or `…`) raises `UnicodeEncodeError` on stdout, which ends
+//! the reader there with its traceback; on stderr it is written `\uXXXX`.
 
-use crate::cards::Decode;
+use crate::cards::{Decode, Unread};
 use crate::exit::Exit;
 use crate::families::{py_d, py_get, py_iter, py_left, Raise};
 use crate::out::json::{self, Options, Text, Value};
@@ -26,6 +34,7 @@ use crate::out::pylib::{json as pyjson, ops, time as pytime};
 use crate::out::{self, py};
 use std::borrow::Cow;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::OnceLock;
 
 pub type R<T> = Result<T, Raise>;
 
@@ -48,28 +57,28 @@ fn unescaped(c: char) -> Option<u8> {
     }
 }
 
-/// The settings that say how `python3` decodes its stdin: the locale's,
-/// and the three of Python's own that change it.
-const DECODE_VARS: [&str; 6] = [
-    "LC_ALL",
-    "LC_CTYPE",
-    "LANG",
-    "PYTHONIOENCODING",
-    "PYTHONUTF8",
-    "PYTHONCOERCECLOCALE",
-];
+/// How the shell's `python3` reads and writes here ([`crate::pylocale`]),
+/// read once.
+fn here() -> &'static Result<Decode, Unread> {
+    static HERE: OnceLock<Result<Decode, Unread>> = OnceLock::new();
+    HERE.get_or_init(|| crate::pylocale::decode(&crate::offline::Env::current()))
+}
 
-/// How the shell's `python3` decodes its stdin here
-/// ([`crate::cards::decode`] of [`DECODE_VARS`]): `None` when the binary
-/// can't tell (one of Python's three set, or a locale that is neither
-/// UTF-8 nor C or POSIX), and the family goes to the shell then.
+/// How the shell's `python3` decodes its stdin here: `None` when the
+/// binary doesn't follow it ([`decide_here`] says how the command ends
+/// then).
 pub fn decode_here() -> Option<Decode> {
-    let held: Vec<(&str, String)> = DECODE_VARS
-        .iter()
-        .filter_map(|n| std::env::var_os(n).map(|v| (*n, v.to_string_lossy().into_owned())))
-        .collect();
-    let pairs: Vec<(&str, &str)> = held.iter().map(|(n, v)| (*n, v.as_str())).collect();
-    crate::cards::decode(&crate::offline::Env::of(&pairs))
+    here().as_ref().ok().copied()
+}
+
+/// [`crate::pylocale::decide`] here: the way to read, or the end before
+/// anything is sent (`Some` the refusal, `None` the shell's).
+pub fn decide_here() -> Result<Decode, Option<Exit>> {
+    match here() {
+        Ok(d) => Ok(*d),
+        Err(Unread::Codec(name)) => Err(Some(crate::pylocale::refusal(name))),
+        Err(Unread::Python) => Err(None),
+    }
 }
 
 /// `sys.stdin.read()` of an answer: the text, a bad byte as [`escaped`]
@@ -81,6 +90,9 @@ pub fn stdin_text(body: &[u8], line: u32) -> R<Cow<'_, str>> {
 
 /// [`stdin_text`] for Python's `decode`.
 pub fn stdin_text_as(body: &[u8], line: u32, decode: Option<Decode>) -> R<Cow<'_, str>> {
+    if decode == Some(Decode::Latin1) && !body.is_ascii() {
+        return Ok(Cow::Owned(crate::pylocale::latin1(body)));
+    }
     let e = match std::str::from_utf8(body) {
         Ok(t) => return Ok(Cow::Borrowed(t)),
         Err(e) => e,
@@ -155,14 +167,23 @@ fn surrogate_escapes(s: &str) -> Cow<'_, str> {
 }
 
 /// What a reader printed so far.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct Pr {
     pub out: Vec<u8>,
-    pub err: String,
+    pub err: Vec<u8>,
     /// A reader of a daemon answer that starts with `_DOC_PY_PLAIN`
     /// (`_doc_print_json_or`'s, the watch line): a raise prints
     /// [`plain_lines`], not a traceback.
     pub plain: bool,
+    /// How Python writes ([`decode_here`]; UTF-8 when it isn't followed).
+    pub codec: Decode,
+    /// The line of the `print` that may raise `UnicodeEncodeError`
+    /// (Latin-1 only): set before one whose text can hold a character
+    /// past U+00FF.
+    pub at: u32,
+    /// The `UnicodeEncodeError` a write raised: nothing after it is
+    /// written, and it is the reader's end.
+    pub failed: Option<Raise>,
 }
 
 /// `_DOC_PY_PLAIN`'s lines where a reader raises: `_doc_die`'s two, code
@@ -184,47 +205,138 @@ pub fn plain_lines() -> String {
     format!("Error: {hint}\n{line}\n")
 }
 
+impl Default for Pr {
+    fn default() -> Pr {
+        Pr {
+            out: Vec::new(),
+            err: Vec::new(),
+            plain: false,
+            codec: decode_here().unwrap_or(Decode::Strict),
+            at: 0,
+            failed: None,
+        }
+    }
+}
+
+/// `'\u2500'` as the exception names a character.
+fn char_repr(c: char) -> String {
+    match u32::from(c) {
+        n if n <= 0xff => format!("\\x{n:02x}"),
+        n if n <= 0xffff => format!("\\u{n:04x}"),
+        n => format!("\\U{n:08x}"),
+    }
+}
+
+/// `s.encode("latin-1")`: the bytes, or the exception for the first run
+/// of characters past U+00FF (as Python names it).
+pub fn latin1_encode(s: &str) -> Result<Vec<u8>, String> {
+    let chars: Vec<char> = s.chars().collect();
+    let Some(start) = chars.iter().position(|c| u32::from(*c) > 0xff) else {
+        return Ok(chars.iter().map(|c| u32::from(*c) as u8).collect());
+    };
+    let end = chars[start..]
+        .iter()
+        .position(|c| u32::from(*c) <= 0xff)
+        .map_or(chars.len(), |n| start + n);
+    let what = if end - start == 1 {
+        format!("character '{}' in position {start}", char_repr(chars[start]))
+    } else {
+        format!("characters in position {start}-{}", end - 1)
+    };
+    Err(format!(
+        "UnicodeEncodeError: 'latin-1' codec can't encode {what}: ordinal not in range(256)"
+    ))
+}
+
+/// `s.encode("latin-1", "backslashreplace")`: stderr's way.
+fn latin1_backslashed(s: &str) -> Vec<u8> {
+    let mut out = Vec::with_capacity(s.len());
+    for c in s.chars() {
+        let n = u32::from(c);
+        if n <= 0xff {
+            out.push(n as u8);
+        } else {
+            out.extend_from_slice(char_repr(c).as_bytes());
+        }
+    }
+    out
+}
+
 impl Pr {
+    /// `sys.stdout.write(s)` under Latin-1: all of it, or nothing and
+    /// the exception.
+    fn latin1_put(&mut self, s: &str) -> bool {
+        if self.failed.is_some() {
+            return false;
+        }
+        match latin1_encode(s) {
+            Ok(b) => {
+                self.out.extend_from_slice(&b);
+                true
+            }
+            Err(e) => {
+                self.failed = Some(Raise::at(self.at, e));
+                false
+            }
+        }
+    }
+
     /// `print(s)`.
     pub fn line(&mut self, s: &str) {
+        if self.codec == Decode::Latin1 {
+            if self.latin1_put(s) {
+                self.out.push(b'\n');
+            }
+            return;
+        }
         self.out.extend_from_slice(&python_writes(s, true));
         self.out.push(b'\n');
     }
     /// `sys.stdout.write(s)`.
     pub fn put(&mut self, s: &str) {
+        if self.codec == Decode::Latin1 {
+            self.latin1_put(s);
+            return;
+        }
         self.out.extend_from_slice(&python_writes(s, true));
     }
     /// `print(s, file=sys.stderr)`.
     pub fn eline(&mut self, s: &str) {
         self.eput(s);
-        self.err.push('\n');
+        if self.failed.is_none() {
+            self.err.push(b'\n');
+        }
     }
     /// `sys.stderr.write(s)`.
     pub fn eput(&mut self, s: &str) {
-        match python_writes(s, false) {
-            Cow::Borrowed(_) => self.err.push_str(s),
-            Cow::Owned(b) => self
-                .err
-                .push_str(&String::from_utf8(b).expect("stderr's text is UTF-8")),
+        if self.failed.is_some() {
+            return;
         }
+        if self.codec == Decode::Latin1 {
+            let b = latin1_backslashed(s);
+            self.err.extend_from_slice(&b);
+            return;
+        }
+        self.err.extend_from_slice(&python_writes(s, false));
     }
 
     /// Writes what was printed (and, when the reader raised, the plain
     /// lines or the traceback); the reader's exit.
     pub fn finish(self, r: R<Exit>) -> Exit {
-        let (exit, tb) = match r {
-            Ok(e) => (e, String::new()),
-            Err(_) if self.plain => (Exit::Error, plain_lines()),
-            Err(raise) => (Exit::Error, raise.text()),
+        let (exit, tb) = match (self.failed, r) {
+            (None, Ok(e)) => (e, String::new()),
+            _ if self.plain => (Exit::Error, plain_lines()),
+            (Some(raise), _) | (None, Err(raise)) => (Exit::Error, raise.text()),
         };
         if !self.out.is_empty() {
             if let Err(e) = out::write_flushed(&mut std::io::stdout().lock(), &self.out) {
                 return out::after_stdout_error(&e);
             }
         }
-        let err = self.err + &tb;
+        let mut err = self.err;
+        err.extend_from_slice(tb.as_bytes());
         if !err.is_empty() {
-            let _ = out::write_flushed(&mut std::io::stderr().lock(), err.as_bytes());
+            let _ = out::write_flushed(&mut std::io::stderr().lock(), &err);
         }
         exit
     }

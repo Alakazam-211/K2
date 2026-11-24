@@ -566,6 +566,9 @@ fn recipe_body(recipe: &[u8], key: &str, dry: bool, decode: Decode) -> Result<St
     };
     let lossy = decode == Decode::Lossy && std::str::from_utf8(recipe).is_err();
     let text = match std::str::from_utf8(recipe) {
+        // Latin-1: each byte one character, so `json.dumps` writes each
+        // byte past 0x7f as its own `\u00XX`.
+        _ if decode == Decode::Latin1 => crate::pylocale::latin1(recipe),
         Ok(t) => t.to_string(),
         Err(_) if lossy => {
             let mut t = String::with_capacity(recipe.len() + 8);

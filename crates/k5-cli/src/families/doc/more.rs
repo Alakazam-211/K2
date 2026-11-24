@@ -1481,6 +1481,8 @@ fn watch_text(ctx: &mut Ctx, path: &str) -> Step {
                 }
             }
             let (av, bv) = (sg(a, "version", 13)?, sg(b, "version", 13)?);
+            // Its `──` and `→` are past Latin-1 ([`Pr::at`]).
+            pr.at = 12;
             pr.line(&format!(
                 "── v{av} → v{bv}{}",
                 if who.is_empty() {
@@ -1535,6 +1537,7 @@ fn watch_any(ctx: &mut Ctx, path: &str) -> Step {
                     None => String::new(),
                 };
                 let who = gt_or(&c, "authorLabel", 10)?.or(gt(&c, "author", 10)?);
+                pr.at = 8;
                 pr.line(&format!(
                     "── v{} → v{}: {} by {}, {} bytes{extra}",
                     py::so(va),
@@ -1573,6 +1576,7 @@ fn watch_any(ctx: &mut Ctx, path: &str) -> Step {
                 } else {
                     "free".to_string()
                 };
+                pr.at = 12;
                 pr.line(&format!("── lease: {what}"));
             }
             Ok(())

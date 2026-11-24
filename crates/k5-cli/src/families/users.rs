@@ -597,13 +597,16 @@ pub fn run(args: &[OsString]) -> Option<Exit> {
     }
     // How Python reads a password from stdin: the locale's decoding.
     let mut decode = Decode::Strict;
-    match form.password() {
+    let reads_stdin = match form.password() {
         Some(Pw::Ask) if !prompt::stdin_is_tty() => return None,
-        Some(Pw::Stdin) => decode = crate::cards::decode(&Env::current())?,
-        _ => {}
-    }
-    if let Form::Phone(phones::Form::Pair { .. }) = form {
-        decode = crate::cards::decode(&Env::current())?;
+        Some(Pw::Stdin) => true,
+        _ => matches!(form, Form::Phone(phones::Form::Pair { .. })),
+    };
+    if reads_stdin {
+        match crate::pylocale::decide(&Env::current()) {
+            Ok(d) => decode = d,
+            Err(end) => return end,
+        }
     }
     let settings = match daemon::current() {
         Ok(s) => s,
@@ -889,6 +892,9 @@ pub fn password(stdin: bool, decode: Decode) -> Result<Secret, Exit> {
         }
         if b.last() == Some(&b'\r') {
             b.pop();
+        }
+        if crate::pylocale::secret_refused(decode, &b) {
+            return Err(crate::pylocale::secret_refusal("password"));
         }
         if decode == Decode::Strict {
             if let Err(e) = std::str::from_utf8(&b) {

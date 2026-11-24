@@ -116,6 +116,14 @@ impl Env {
             .find_map(|n| self.get(n).filter(|v| !v.is_empty()))
     }
 
+    /// The names (those that are UTF-8) that start with `prefix`.
+    pub fn names_starting<'a>(&'a self, prefix: &'a str) -> impl Iterator<Item = &'a str> + 'a {
+        self.vars
+            .iter()
+            .filter_map(|(k, _)| k.to_str())
+            .filter(move |k| k.starts_with(prefix))
+    }
+
     /// Whether some variable's name starts with `prefix`.
     pub fn any_named(&self, prefix: &str) -> bool {
         self.vars

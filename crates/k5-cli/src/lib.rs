@@ -65,6 +65,8 @@
 //!   the binary print it.
 //! - [`cards`]: whether permission cards are on for this caller, asked
 //!   as the shell asks before a page that depends on them.
+//! - [`pylocale`]: how the shell's Python reads and writes, by the
+//!   locale and its own settings.
 //! - [`feedback_optin`]: whether send-feedback is hidden from this
 //!   caller while agents may not report, asked as the shell asks before
 //!   the daily tier of the help and send-feedback's study page.
@@ -102,6 +104,7 @@ pub mod passport;
 pub mod port;
 pub mod prelude;
 pub mod prompt;
+pub mod pylocale;
 pub mod python;
 pub mod retired;
 pub mod route;

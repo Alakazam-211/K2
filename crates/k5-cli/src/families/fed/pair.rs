@@ -30,6 +30,7 @@ pub fn want(step: &str) -> Option<(&'static str, &'static str)> {
 /// `sys.stdin.read()` (line 2), which `|| exit 2` turns into exit 2.
 pub fn decode_stdin(bytes: &[u8], decode: Decode) -> Result<Vec<u32>, Shown> {
     match std::str::from_utf8(bytes) {
+        _ if decode == Decode::Latin1 => Ok(bytes.iter().map(|b| u32::from(*b)).collect()),
         Ok(s) => Ok(s.chars().map(u32::from).collect()),
         Err(_) if decode == Decode::Lossy => Ok(escaped(bytes)),
         Err(e) => {

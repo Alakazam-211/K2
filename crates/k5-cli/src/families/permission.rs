@@ -609,10 +609,10 @@ impl OwnerProbe {
 /// Who reads the probe's answer, as [`cards::ask`] decides it.
 fn reader(env: &Env) -> Option<Reader> {
     match python::in_env(env) {
-        Python3::Present => Some(Reader::Python(cards::decode(env)?)),
+        Python3::Present => Some(Reader::Python(cards::probe_decode(env)?)),
         Python3::Missing if python::NATIVE_WITHOUT_PYTHON3 => Some(Reader::Own),
         Python3::Missing => {
-            cards::decode(env)?;
+            cards::probe_decode(env)?;
             Some(Reader::ShellWithout)
         }
         Python3::Unknown => None,

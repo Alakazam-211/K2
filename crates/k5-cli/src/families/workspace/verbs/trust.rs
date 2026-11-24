@@ -12,16 +12,16 @@
 //!   K2 terminal) the status lookup for the app's place, three lines and
 //!   exit 3. Else `reset` and `forget` POST and print; a decision without
 //!   `--fingerprint` reads the status (`cli_request`), prints it, and with
-//!   a fingerprint there stops with its line (exit 2) unless stdin and
-//!   stdout are terminals; then the decision's POST.
+//!   a fingerprint there stops with its line (exit 2), or, when stdin and
+//!   stdout are terminals, asks `[y/N]` ([`ask_here`]); then the
+//!   decision's POST.
 //!
 //! `trust` alone (or an empty word) and `trust help` print
 //! `cmd_help_workspace_trust`'s page on stdout, exit 0.
 //!
 //! Folders are made absolute as `cli_abs_path` does. Usage lines are
-//! exit 2. The shell answers: `-h` and `--help` (the front's), a folder the binary can't make
-//! absolute as bash would, and a decision with no fingerprint at a
-//! terminal (its `[y/N]` prompt).
+//! exit 2. The shell answers: `-h` and `--help` (the front's), and a
+//! folder the binary can't make absolute as bash would.
 
 use super::{is_str, py_get, py_in, stop, str_plus, Ask as Top, Here, Py, Sent};
 use crate::exit::Exit;
@@ -79,6 +79,9 @@ pub struct Decide {
     pub decision: String,
     pub folder: String,
     pub fingerprint: String,
+    /// `[ -t 0 ] && [ -t 1 ]`: a risky folder's decision with no
+    /// fingerprint is asked `[y/N]` at the terminal ([`ask_here`]).
+    pub at_terminal: bool,
 }
 
 fn usage(lines: &[&str]) -> Top {
@@ -196,14 +199,11 @@ fn decide(words: &[&str], here: &Here) -> Top {
     let Some(folder) = abs_path_in(&folder, here.pwd.as_deref()) else {
         return Top::Shell;
     };
-    // A decision with no fingerprint at a terminal asks `[y/N]`.
-    if !fixed(&decision) && fingerprint.is_empty() && here.stdin_tty && here.stdout_tty {
-        return Top::Shell;
-    }
     Top::Trust(Ask::Decide(Decide {
         decision,
         folder,
         fingerprint,
+        at_terminal: here.stdin_tty && here.stdout_tty,
     }))
 }
 
@@ -288,7 +288,11 @@ fn owner(w: &mut Sent, d: &Decide) -> Exit {
                 };
                 fingerprint = fp;
                 scope = sc;
-                if fingerprint != "none" {
+                if fingerprint != "none" && d.at_terminal {
+                    if let Err(exit) = ask_here(&d.decision, &fingerprint) {
+                        return exit;
+                    }
+                } else if fingerprint != "none" {
                     out::stderr_line(&format!(
                         concat!(
                             "Error: this folder has risky settings; decide only for the ones you read. Run: ",
@@ -311,6 +315,37 @@ fn owner(w: &mut Sent, d: &Decide) -> Exit {
                 Ok(resp) => text(&lossy(&resp), "decide", &d.folder).print(),
                 Err(exit) => exit,
             }
+        }
+    }
+}
+
+/// A risky folder's decision at a terminal (stdin and stdout), as the
+/// shell asks it: `printf 'Decide "%s" for the settings above
+/// (fingerprint %s)? [y/N] '` on stdout, then `read -r answer ||
+/// answer=""` (the default `IFS`: blanks around the answer go). `y`, `Y`,
+/// `yes`, `YES` or `Yes` decides; anything else, the end of the input
+/// too, is `Nothing decided.` on stderr and exit 1, nothing sent.
+fn ask_here(decision: &str, fingerprint: &str) -> Result<(), Exit> {
+    crate::prelude::plain_http::run();
+    let _ = out::stdout(&format!(
+        "Decide \"{decision}\" for the settings above (fingerprint {fingerprint})? [y/N] "
+    ));
+    let line = crate::prompt::read_line(crate::prompt::Echo::Shown, crate::prompt::AtEof::Drop);
+    let answer = line.expose();
+    let blank = |b: &u8| matches!(b, b' ' | b'\t');
+    let start = answer
+        .iter()
+        .position(|b| !blank(b))
+        .unwrap_or(answer.len());
+    let end = answer
+        .iter()
+        .rposition(|b| !blank(b))
+        .map_or(start, |i| i + 1);
+    match &answer[start..end] {
+        b"y" | b"Y" | b"yes" | b"YES" | b"Yes" => Ok(()),
+        _ => {
+            out::stderr_line("Nothing decided.");
+            Err(Exit::Error)
         }
     }
 }

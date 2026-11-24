@@ -21,10 +21,10 @@
 //!
 //! The shell answers `remove … --mode` as the last word, `remove --apps
 //! <way>` in a session with no passport (its release tries the cell
-//! socket), `remove --apps <way>` at a terminal outside a session with
-//! `NO_APPROVE` not `1` (a held handover is approved right there:
-//! `_app_approve`), and a path the binary can't resolve as bash's `cd`
-//! would.
+//! socket), and a path the binary can't resolve as bash's `cd` would. At
+//! a terminal outside a session with `NO_APPROVE` not `1`, a held
+//! handover's cards are approved right there before the removal
+//! ([`approve_here`]).
 
 use super::{stop, Ask as Top, Here, Sent};
 use crate::exit::Exit;
@@ -472,7 +472,10 @@ fn release(w: &mut Sent, path: &str, rm: &Remove) -> Result<(), Exit> {
         return Ok(());
     }
     if s.status == "202" {
-        return Err(held(&s.body).print());
+        if !approves_here(w) {
+            return Err(held(&s.body).print());
+        }
+        return approve_here(w, &s.body, rm);
     }
     // A body that is not UTF-8 makes `_compute_fail`'s Python fail (its
     // stderr thrown away): the no-answer line.
@@ -490,9 +493,9 @@ pub const NOT_REMOVED: &str =
     "The workspace is not removed: it keeps its Apps until the owner approves the handover. Once they have, run the same command again.";
 
 /// A release held for the owner (202), away from a terminal outside a
-/// session ([`super::run`] hands that one to the shell):
+/// session (there, [`approve_here`]):
 /// the cards' reader in `cards="$(…)"` (a raise is its traceback and exit
-/// 1, set -e; its lines are only for the approvals the shell does), then
+/// 1, set -e; its lines are only for the approvals), then
 /// the hint's `print(v.get("hint",""))`, then [`NOT_REMOVED`], exit 2.
 fn held(body: &[u8]) -> Shown {
     let mut o = apy::Out::default();
@@ -502,17 +505,96 @@ fn held(body: &[u8]) -> Shown {
 
 /// [`held`]'s two readers, line for line.
 fn held_lines(body: &[u8], o: &mut apy::Out) -> Result<Exit, crate::families::Raise> {
+    cards_and_hint(body, o)?;
+    o.line(NOT_REMOVED);
+    Ok(Exit::Usage)
+}
+
+/// A held release's two readers: the cards' (`cards="$(…)"`, a request
+/// id a line, as `$(…)` holds them) and the hint's
+/// `print(v.get("hint",""))`, its line in `o`.
+fn cards_and_hint(body: &[u8], o: &mut apy::Out) -> Result<String, crate::families::Raise> {
     let v = apy::load(body, 3)?;
     let results = apy::dget_or(&v, "results", apy::empty_list(), 4)?;
+    let mut cards = String::new();
     for r in apy::iter(&results, 4)? {
         if apy::truthy(&apy::dget(&r, "request", 5)?) {
-            apy::idx(&r, "request", 6)?;
+            cards.push_str(&apy::s(&apy::idx(&r, "request", 6)?));
+            cards.push('\n');
         }
     }
     let v = apy::load(body, 1)?;
     o.line(&apy::s(&apy::dget_or(&v, "hint", apy::text(""), 1)?));
-    o.line(NOT_REMOVED);
-    Ok(Exit::Usage)
+    Ok(cards.replace('\0', ""))
+}
+
+/// `! _compute_in_session && [ -t 0 ] && [ "$(_envn NO_APPROVE)" != "1" ]`:
+/// the owner at a terminal outside a session approves a held handover's
+/// cards right there.
+fn approves_here(w: &Sent) -> bool {
+    w.client.passport().is_none()
+        && crate::prompt::stdin_is_tty()
+        && k2_client::env_names::first_set(k2_client::env_names::NO_APPROVE)
+            .is_none_or(|(_, v)| v != "1")
+}
+
+/// A held release at a terminal outside a session: the cards' reader and
+/// the hint (a raise ends the command, its traceback first), then `for c
+/// in $cards; do _app_approve "$c"; done` as `k2 app approve` runs each
+/// ([`crate::families::app::approve::approve`]: the request's lines, the
+/// confirm, the approval), and the removal goes on only when every card
+/// was approved. The first card that ends the command (not found, not
+/// pending, no confirm, a refusal, an answer with an error) ends it there,
+/// with that exit, and nothing is removed. `_K2_REFUSAL_AREA` is still
+/// empty here, so a refusal has no App fix line.
+fn approve_here(w: &mut Sent, body: &[u8], rm: &Remove) -> Result<(), Exit> {
+    let mut o = apy::Out::default();
+    let mut cards = String::new();
+    let r = cards_and_hint(body, &mut o).map(|c| {
+        cards = c;
+        Exit::Ok
+    });
+    let shown = o.done(r).print();
+    if shown != Exit::Ok {
+        return Err(shown);
+    }
+    // `$(…)` took the trailing newlines; `for c in $cards` splits on the
+    // default IFS.
+    let ids: Vec<&str> = cards
+        .split([' ', '\t', '\n'])
+        .filter(|c| !c.is_empty())
+        .collect();
+    if ids.is_empty() {
+        return Ok(());
+    }
+    // `_app_approve` runs in this same shell: the app family's code, on
+    // this command's client and closing lines, lent for the approvals.
+    let placeholder = crate::transport::Client::new(
+        String::new(),
+        0,
+        String::new(),
+        crate::transport::Auth::None,
+    );
+    let client = std::mem::replace(&mut *w.client, placeholder);
+    let mut ctx = call::Ctx::new(client, rm.args_json);
+    ctx.closing = std::mem::take(&mut *w.closing);
+    ctx.vault_sock = crate::confirm::sock_path(&w.settings.home);
+    ctx.project = w.settings.project.clone();
+    ctx.app_refusals = false;
+    let mut ended = None;
+    for id in ids {
+        let e = match crate::families::app::approve::approve(&mut ctx, id) {
+            Ok(shown) => shown.print(),
+            Err(e) => e,
+        };
+        if e != Exit::Ok {
+            ended = Some(e);
+            break;
+        }
+    }
+    *w.client = ctx.client;
+    *w.closing = ctx.closing;
+    ended.map_or(Ok(()), Err)
 }
 
 /// `raw="$(_compute_send POST <RELEASE> <body>)"; _compute_split "$raw"`,

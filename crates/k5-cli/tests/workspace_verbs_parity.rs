@@ -1685,3 +1685,373 @@ fn trust_status_in_odd_folders() {
         ),
     );
 }
+
+/// `c` with stdin a terminal (not its controlling one), the steps played
+/// ([`Tty`]); `both`: stdout the terminal too.
+fn at_tty(c: Case, both: bool, steps: &'static [TtyStep]) -> Case {
+    Case {
+        tty: Some(Tty {
+            stdout: both,
+            steps,
+        }),
+        ..c
+    }
+}
+
+/// A risky folder's decision with no fingerprint, stdin and stdout a
+/// terminal (the native bar's `tty-both` row): the status, then
+/// `Decide "<d>" for the settings above (fingerprint <fp>)? [y/N] ` on
+/// stdout and one line read as `read -r` reads it. `y`, `Y`, `yes`,
+/// `YES` and `Yes` (blanks around it dropped) decide; anything else, and
+/// the end of the input, is `Nothing decided.`, exit 1, nothing more
+/// sent. stdin alone a terminal: no prompt (the error line, exit 2).
+#[test]
+fn trust_asks_y_n_at_a_terminal_as_the_shell_does() {
+    const RISKY: &str = r#"{"path":"/a","state":"pending","findings":[{"file":".claude/settings.json","detail":"runs a hook"}],"fingerprint":"fp9","scope":"/srv"}"#;
+    const DECIDED: &str = r#"{"message":"Trusted for this session."}"#;
+    const YES: &[TtyStep] = &[TtyStep::Screen("[y/N] "), TtyStep::Type(b"y\n")];
+    const YES_BLANKS: &[TtyStep] = &[TtyStep::Screen("[y/N] "), TtyStep::Type(b"  Yes\t\n")];
+    const YES_UPPER: &[TtyStep] = &[TtyStep::Screen("[y/N] "), TtyStep::Type(b"YES\n")];
+    const NO: &[TtyStep] = &[TtyStep::Screen("[y/N] "), TtyStep::Type(b"n\n")];
+    const EMPTY: &[TtyStep] = &[TtyStep::Screen("[y/N] "), TtyStep::Type(b"\n")];
+    const YEAH: &[TtyStep] = &[TtyStep::Screen("[y/N] "), TtyStep::Type(b"yeah\n")];
+    const CTRL_D: &[TtyStep] = &[TtyStep::Screen("[y/N] "), TtyStep::Type(b"\x04")];
+    const Y_THEN_CTRL_D: &[TtyStep] = &[
+        TtyStep::Screen("[y/N] "),
+        TtyStep::Type(b"y"),
+        TtyStep::Type(b"\x04"),
+        TtyStep::Type(b"\x04"),
+    ];
+    let rig = Rig::new(VERB, "trust-tty");
+    let decided = |name: &'static str, args: &'static [&'static str], steps| {
+        at_tty(
+            case(
+                name,
+                args,
+                &[],
+                vec![ok(RISKY), ok(DECIDED)],
+                owner_and_port,
+                0,
+                2,
+            ),
+            true,
+            steps,
+        )
+    };
+    let not = |name: &'static str, steps| {
+        at_tty(
+            case(
+                name,
+                &["trust", ".", "--yes"],
+                &[],
+                vec![ok(RISKY)],
+                owner_and_port,
+                1,
+                1,
+            ),
+            true,
+            steps,
+        )
+    };
+    let v = vec![
+        decided("y: decided", &["trust", ".", "--yes"], YES),
+        decided(
+            "Yes with blanks: decided",
+            &["trust", ".", "--always"],
+            YES_BLANKS,
+        ),
+        decided("YES: decided, --no", &["trust", ".", "--no"], YES_UPPER),
+        not("n: nothing decided", NO),
+        not("an empty line: nothing decided", EMPTY),
+        not("yeah: nothing decided", YEAH),
+        not("Ctrl-D: nothing decided", CTRL_D),
+        not(
+            "y, then the end of the input: nothing decided",
+            Y_THEN_CTRL_D,
+        ),
+        at_tty(
+            case(
+                "nothing risky: no question",
+                &["trust", ".", "--yes"],
+                &[],
+                vec![
+                    ok(r#"{"path":"/a","state":"clean","scope":"/"}"#),
+                    ok(DECIDED),
+                ],
+                owner_and_port,
+                0,
+                2,
+            ),
+            true,
+            &[],
+        ),
+        at_tty(
+            case(
+                "stdin alone a terminal: the error line",
+                &["trust", ".", "--yes"],
+                &[],
+                vec![ok(RISKY)],
+                owner_and_port,
+                2,
+                1,
+            ),
+            false,
+            &[],
+        ),
+    ];
+    for c in v {
+        rig.check(&c);
+    }
+}
+
+const HELD_TWO: &str = r#"{"ok":true,"status":"held","workspace":"ws1","way":"handover:ws2","results":[{"app":"acme","request":"r_1"},{"app":"globex","request":"r_2"},{"app":"initech","ok":true}],"hint":"2 handover card(s) wait for the owner's approval"}"#;
+const HELD_NONE: &str = r#"{"ok":true,"status":"held","results":[],"hint":"nothing to approve"}"#;
+const PENDING: &str = r#"{"requests":[{"id":"r_1","status":"pending","summary":"Hand acme to ws2","requestedBy":"agent-a","reason":"moving"},{"id":"r_2","status":"pending","summary":"Hand globex to ws2","requestedBy":"agent-a"}]}"#;
+const NOT_PENDING: &str =
+    r#"{"requests":[{"id":"r_1","status":"approved","summary":"s","requestedBy":"a"}]}"#;
+const APPROVED_1: &str =
+    r#"{"request":{"id":"r_1","summary":"Hand acme to ws2"},"status":"approved"}"#;
+const APPROVED_2: &str = r#"{"request":{"id":"r_2","summary":"Hand globex to ws2"},"status":"approved","note":"handed over"}"#;
+const APPROVE_FAILED: &str = r#"{"request":{"id":"r_1","summary":"s"},"status":"failed","error":{"hint":"the App is gone"}}"#;
+const DECLINED: &str =
+    r#"{"error":{"code":"confirm_declined","hint":"The vault password was not right."}}"#;
+
+fn vault_methods() -> Reply {
+    ok(r#"{"methods":["vault-password"]}"#)
+}
+
+fn vault_token(t: &str) -> Reply {
+    ok(&format!(r#"{{"token":"{t}"}}"#))
+}
+
+/// One row of [`remove_with_apps_at_a_terminal`]: the case, and the vault
+/// socket's answers (one request each).
+struct AtVault {
+    case: Case,
+    vault: Vec<Reply>,
+}
+
+/// What one side did: exit, stdout, stderr, the daemon's requests, the
+/// vault's, and the terminal's run.
+type Did = (
+    Option<i32>,
+    String,
+    String,
+    Vec<String>,
+    Vec<String>,
+    TtyRun,
+);
+
+/// Runs `row` on the shell, the binary and the binary with no `python3`,
+/// each with a vault socket of its own at `<K2 home>/vault.sock`, and
+/// compares them: the daemon's requests and the vault's, byte for byte
+/// but the masked headers, the outputs, the screen and the terminal
+/// after.
+fn check_at_vault(rig: &Rig, row: &AtVault) {
+    let c = &row.case;
+    let mut seen: Vec<Did> = Vec::new();
+    for side in Side::ALL {
+        let vsock = rig.k2home.join("vault.sock");
+        let _ = std::fs::remove_file(&vsock);
+        let vault = common::stub::Stub::start(&vsock);
+        vault.reset(&row.vault);
+        let native = side != Side::Bash;
+        let (out, daemon) = if native {
+            rig.binary(c, side == Side::NoPython3)
+        } else {
+            rig.prepare(side, c);
+            let out = rig.run(true, c);
+            let port = rig.stub_of(side).port;
+            let log = rig
+                .read(side, false, c.name)
+                .iter()
+                .map(|r| {
+                    normalise(r, false, rig.noun(), c.name)
+                        .replace(&format!("127.0.0.1:{port}"), &format!("127.0.0.1:{PORT}"))
+                })
+                .collect();
+            (out, log)
+        };
+        assert_eq!(
+            rig.stub_of(side).left(),
+            0,
+            "{}: {side:?} left answers",
+            c.name
+        );
+        assert_eq!(vault.left(), 0, "{}: {side:?} left vault answers", c.name);
+        let vlog = vault
+            .take_log()
+            .iter()
+            .map(|r| normalise(r, native, rig.noun(), c.name))
+            .collect();
+        seen.push((
+            out.code,
+            out.stdout,
+            out.stderr,
+            daemon,
+            vlog,
+            rig.tty_run(side),
+        ));
+    }
+    let bash = &seen[0];
+    println!("== {}\n-- bash: {bash:?}", c.name);
+    assert_eq!(bash.0, Some(c.code), "{}: bash's exit", c.name);
+    assert_eq!(
+        (bash.3.len(), bash.4.len()),
+        (c.requests, row.vault.len()),
+        "{}: bash's requests (daemon, vault)",
+        c.name
+    );
+    assert!(
+        bash.5.restored,
+        "{}: bash left the terminal changed",
+        c.name
+    );
+    for (side, got) in Side::ALL.iter().zip(&seen).skip(1) {
+        assert_eq!(got, bash, "{}: {side:?} against bash", c.name);
+    }
+}
+
+/// `remove --apps <way>` with stdin a terminal (not its controlling
+/// one), the owner, `NO_APPROVE` unset (the native bar's `tty` row): a
+/// release held for the owner (202) prints its hint, then each card is
+/// approved here as `k2 app approve` does it (the request's lines, the
+/// vault password asked on stderr with no echo, the confirm, the
+/// approval), and only when every card was approved does the removal go.
+/// A card that ends the command (the confirm declined, not pending, an
+/// approval with an error) ends it with its exit, and nothing is
+/// removed: a later card is not asked. `NO_APPROVE=1` keeps the held
+/// answer (exit 2).
+#[test]
+fn remove_with_apps_at_a_terminal() {
+    const ONE_PASSWORD: &[TtyStep] = &[
+        TtyStep::Err("Vault password: "),
+        TtyStep::Type(b"pw-4242\n"),
+    ];
+    const TWO_PASSWORDS: &[TtyStep] = &[
+        TtyStep::Err("Vault password: "),
+        TtyStep::Type(b"pw-4242\n"),
+        TtyStep::Err("Vault password: "),
+        TtyStep::Type(b"pw-4343\n"),
+    ];
+    let rig = Rig::new(VERB, "at");
+    let handover: &'static [&'static str] = &["remove", "ws1", "--apps", "handover:ws2"];
+    let row = |name: &'static str,
+               replies: Vec<&str>,
+               code: i32,
+               steps: &'static [TtyStep],
+               vault: Vec<Reply>| {
+        let requests = replies.len();
+        let replies = replies
+            .into_iter()
+            .map(|b| {
+                if [HELD, HELD_TWO, HELD_NONE].contains(&b) {
+                    answer(202, b)
+                } else {
+                    ok(b)
+                }
+            })
+            .collect();
+        AtVault {
+            vault,
+            case: at_tty(
+                case(name, handover, &[], replies, owner_and_port, code, requests),
+                false,
+                steps,
+            ),
+        }
+    };
+    let rows = vec![
+        row(
+            "released at once: removed",
+            vec![RESOLVED, RELEASED, REMOVED],
+            0,
+            &[],
+            vec![],
+        ),
+        row(
+            "one card approved here: removed",
+            vec![RESOLVED, HELD, PENDING, APPROVED_1, REMOVED],
+            0,
+            ONE_PASSWORD,
+            vec![vault_methods(), vault_token("ctok-1")],
+        ),
+        row(
+            "one card, the confirm declined: nothing removed",
+            vec![RESOLVED, HELD, PENDING],
+            3,
+            ONE_PASSWORD,
+            vec![vault_methods(), Reply::Answer(403, DECLINED.into())],
+        ),
+        row(
+            "two cards approved here: removed",
+            vec![
+                RESOLVED, HELD_TWO, PENDING, APPROVED_1, PENDING, APPROVED_2, REMOVED,
+            ],
+            0,
+            TWO_PASSWORDS,
+            vec![
+                vault_methods(),
+                vault_token("ctok-1"),
+                vault_methods(),
+                vault_token("ctok-2"),
+            ],
+        ),
+        row(
+            "two cards, the second declined: the first approved, nothing removed",
+            vec![RESOLVED, HELD_TWO, PENDING, APPROVED_1, PENDING],
+            3,
+            TWO_PASSWORDS,
+            vec![
+                vault_methods(),
+                vault_token("ctok-1"),
+                vault_methods(),
+                Reply::Answer(403, DECLINED.into()),
+            ],
+        ),
+        row(
+            "a card no longer pending: nothing removed, nothing asked",
+            vec![RESOLVED, HELD, NOT_PENDING],
+            3,
+            &[],
+            vec![],
+        ),
+        row(
+            "an approval that answers an error: nothing removed",
+            vec![RESOLVED, HELD, PENDING, APPROVE_FAILED],
+            1,
+            ONE_PASSWORD,
+            vec![vault_methods(), vault_token("ctok-1")],
+        ),
+        row(
+            "held with no card: removed",
+            vec![RESOLVED, HELD_NONE, REMOVED],
+            0,
+            &[],
+            vec![],
+        ),
+    ];
+    for r in &rows {
+        check_at_vault(&rig, r);
+        let screen = String::from_utf8_lossy(&rig.tty_run(Side::Rust).screen).into_owned();
+        assert!(
+            !screen.contains("pw-4"),
+            "{}: the vault password was echoed: {screen:?}",
+            r.case.name
+        );
+    }
+    // NO_APPROVE=1 at the terminal: held, as away from one.
+    rig.check(&at_tty(
+        case(
+            "NO_APPROVE=1 at a terminal: held, exit 2",
+            handover,
+            &[("K2_NO_APPROVE", "1")],
+            vec![ok(RESOLVED), answer(202, HELD)],
+            owner_and_port,
+            2,
+            2,
+        ),
+        false,
+        &[],
+    ));
+}

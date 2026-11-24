@@ -34,6 +34,9 @@ pub const ARG: &str = "--keep-alive";
 pub const EXIT_QUIT: i32 = 0;
 pub const EXIT_RESTART: i32 = 75;
 pub const EXIT_ALREADY_RUNNING: i32 = 76;
+/// This computer runs K5 now (`k2_core::takeover_marker`): the loop ends,
+/// as for a quit.
+pub const EXIT_K5_OWNS_HOME: i32 = k2_core::takeover_marker::EXIT_K5_OWNS_HOME;
 
 const BACKOFF_MIN: Duration = Duration::from_secs(1);
 const BACKOFF_MAX: Duration = Duration::from_secs(60);
@@ -56,7 +59,7 @@ pub enum Next {
 /// next failure will use (updated here).
 pub fn next(code: Option<i32>, ran: Duration, backoff: &mut Duration) -> Next {
     match code {
-        Some(EXIT_QUIT) => Next::Stop,
+        Some(EXIT_QUIT) | Some(EXIT_K5_OWNS_HOME) => Next::Stop,
         Some(EXIT_ALREADY_RUNNING) => Next::Start(OTHER_DAEMON_RECHECK),
         Some(EXIT_RESTART) => {
             *backoff = BACKOFF_MIN;
@@ -163,6 +166,7 @@ mod tests {
     fn quit_stops_restart_and_crash_start_again_with_backoff() {
         let mut b = BACKOFF_MIN;
         assert_eq!(next(Some(EXIT_QUIT), Duration::from_secs(5), &mut b), Next::Stop);
+        assert_eq!(next(Some(77), Duration::ZERO, &mut b), Next::Stop, "K5 owns the home: never started again");
         assert_eq!(next(Some(EXIT_ALREADY_RUNNING), Duration::ZERO, &mut b), Next::Start(OTHER_DAEMON_RECHECK));
         // Crashes in a row back off 1, 2, 4 … capped at 60 s.
         let waits: Vec<Duration> = (0..8).map(|_| match next(Some(101), Duration::from_secs(1), &mut b) {

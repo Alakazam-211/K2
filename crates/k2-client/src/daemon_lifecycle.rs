@@ -188,6 +188,16 @@ pub fn launchctl_kickstart_args(uid: u32) -> Vec<String> {
     ]
 }
 
+/// Build the `launchctl bootout gui/<uid>/<label>` argument vector: the
+/// daemon's launch agent taken out of launchd until the next login or load,
+/// so `KeepAlive` does not start it again. The K5 stop uses it on itself
+/// (this computer runs K5 now); no plist is edited.
+///
+/// Pure, like [`launchctl_kickstart_args`].
+pub fn launchctl_bootout_args(uid: u32) -> Vec<String> {
+    vec!["bootout".to_string(), format!("gui/{}/{}", uid, DAEMON_LAUNCH_AGENT_LABEL)]
+}
+
 /// Build the `launchctl list <label>` argument vector used to probe
 /// whether the daemon plist is currently loaded. Exit-code zero means
 /// loaded. Mirror of [`launchctl_kickstart_args`] for symmetry — no FS,
@@ -376,6 +386,11 @@ mod tests {
             xml.contains("<string>/Applications/K2SO.app/Contents/MacOS/k2so-daemon</string>"),
             "plist missing daemon binary path: {xml}"
         );
+    }
+
+    #[test]
+    fn launchctl_bootout_arg_format() {
+        assert_eq!(launchctl_bootout_args(501), vec!["bootout".to_string(), "gui/501/dev.k2.daemon".to_string()]);
     }
 
     #[test]

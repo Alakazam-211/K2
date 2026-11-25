@@ -515,6 +515,16 @@ pub enum InstallStart {
     Started,
     /// git already runs; nothing to install.
     AlreadyReady,
+    /// Apple's installer is already open from an earlier click (this
+    /// daemon run): nothing was run again, so a second click is never an
+    /// error. It may be behind other windows.
+    AlreadyInstalling,
+}
+
+/// Pure: a click finds an install already under way ([`install_state`]
+/// says `installing`), so `xcode-select --install` is not run again.
+pub fn install_already_running(probe: &GitProbe, started: Option<SystemTime>, now: SystemTime, installer_running: bool) -> bool {
+    install_state(probe, true, started, now, installer_running) == InstallState::Installing
 }
 
 /// How long to watch `xcode-select --install` for a quick refusal.
@@ -530,16 +540,23 @@ pub fn start_apple_install() -> Result<InstallStart, String> {
     if !cfg!(target_os = "macos") {
         return Err("Apple's command line tools are macOS only".to_string());
     }
-    match git_safe::refresh() {
+    let probe = git_safe::refresh();
+    match &probe {
         GitProbe::Ready { .. } => return Ok(InstallStart::AlreadyReady),
         GitProbe::Broken { program, error } => {
             return Err(format!(
                 "git is installed but fails ({}: {error}). {}",
                 program.display(),
-                broken_git_fix(&program, &error, true, "")
+                broken_git_fix(program, error, true, "")
             ))
         }
         GitProbe::NeedsAppleClt | GitProbe::Missing => {}
+    }
+    // A second click while Apple's installer is up (or within the grace
+    // after the first): run nothing again and say it is open.
+    let started = install_started_at();
+    if install_already_running(&probe, started, SystemTime::now(), started.is_some() && apple_installer_running()) {
+        return Ok(InstallStart::AlreadyInstalling);
     }
     let pair = git_safe::apple_pair().ok_or("Apple's command line tools are macOS only")?;
     let xs = pair.xcode_select;
@@ -730,6 +747,9 @@ pub fn render_text(s: &GitToolsStatus, started: Option<InstallStart>, finished: 
             out.push("agree to Apple's licence, then wait for the download (about 5-15 min).".into());
         }
         Some(InstallStart::AlreadyReady) => out.push("git already works here; nothing to install.".into()),
+        Some(InstallStart::AlreadyInstalling) => {
+            out.push("The Apple installer is already open on this Mac's screen. It may be behind other windows: look for it in the Dock.".into());
+        }
         None => {}
     }
     out.push(match s.state {

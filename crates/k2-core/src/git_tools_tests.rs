@@ -83,6 +83,30 @@ fn install_state_follows_the_click_and_the_installer() {
 }
 
 #[test]
+fn a_second_click_while_installing_runs_nothing_again() {
+    let now = SystemTime::now();
+    let ago = |s: u64| Some(now - Duration::from_secs(s));
+    let clt = GitProbe::NeedsAppleClt;
+    // Within the grace after the first click, or while Apple's window is up.
+    assert!(install_already_running(&clt, ago(5), now, false));
+    assert!(install_already_running(&clt, ago(600), now, true));
+    // No click yet, or the installer closed after the grace: install again.
+    assert!(!install_already_running(&clt, None, now, false));
+    assert!(!install_already_running(&clt, ago(600), now, false));
+    // git runs, or fails: never "installing".
+    assert!(!install_already_running(&ready(), ago(5), now, true));
+    assert!(!install_already_running(&broken(), ago(5), now, true));
+    // What `k2 git-tools install` says: no error, where to look.
+    let s = status_from(&clt, true, ago(5), true, "", vec![]);
+    let first = render_text(&s, Some(InstallStart::AlreadyInstalling), &[]);
+    assert_eq!(
+        first.lines().next(),
+        Some("The Apple installer is already open on this Mac's screen. It may be behind other windows: look for it in the Dock.")
+    );
+    assert_eq!(serde_json::to_value(InstallStart::AlreadyInstalling).unwrap(), "already_installing");
+}
+
+#[test]
 fn broken_git_gets_its_own_state_words_and_fix() {
     let s = status_from(&broken(), true, None, false, "", vec![]);
     assert_eq!(s.state, InstallState::GitBroken);

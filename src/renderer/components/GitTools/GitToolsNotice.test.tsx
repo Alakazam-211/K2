@@ -87,7 +87,7 @@ describe('GitToolsRow (Settings → General)', () => {
     expect(screen.getByTestId('git-tools-state').textContent).toBe("Installing Apple's command line tools…")
     expect(screen.queryByTestId('git-tools-install')).toBeNull()
     expect(screen.getByTestId('git-tools-installer-hint').textContent).toBe(
-      "Apple's installer is open (it can be behind the K2 window). Click Install, not Get Xcode (that opens the App Store for the full Xcode), agree to Apple's licence, then wait for the download (about 5–15 min).",
+      "Apple's installer is open (it can be behind the K2 window; look for it in the Dock). Click Install, not Get Xcode (that opens the App Store for the full Xcode), agree to Apple's licence, then wait for the download (about 5–15 min).",
     )
   })
 

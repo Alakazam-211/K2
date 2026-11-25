@@ -35,7 +35,8 @@ export interface GitToolsStatus {
   /** Commands the owner runs themselves (Mac over SSH, Linux). */
   howTo: string[]
   waiting: GitWaitingWorkspace[]
-  /** install only: `started` | `already_ready`. */
+  /** install only: `started` | `already_ready` | `already_installing`
+   *  (a second click while Apple's installer is open: nothing ran again). */
   started?: string
   /** recheck only: folders whose waiting git steps just finished. */
   finished?: string[]
@@ -66,9 +67,13 @@ export async function recheckGitTools(): Promise<GitToolsStatus> {
   return asGitToolsStatus(await daemonCliPost<unknown>(primaryScope(), 'git-tools/recheck', {}))
 }
 
+/** Where Apple's installer may be: it opens on the Mac's own screen,
+ *  often behind other windows. */
+export const APPLE_INSTALLER_BEHIND_HINT = 'The Apple installer may be behind this window. Look for it in the Dock.'
+
 /** What Apple's dialog wants, shown while the install runs. */
 export const APPLE_INSTALLER_HINT =
-  `Apple's installer is open (it can be behind the ${PRODUCT_NAME} window). Click Install, not Get Xcode (that opens the App Store for the full Xcode), agree to Apple's licence, then wait for the download (about 5–15 min).`
+  `Apple's installer is open (it can be behind the ${PRODUCT_NAME} window; look for it in the Dock). Click Install, not Get Xcode (that opens the App Store for the full Xcode), agree to Apple's licence, then wait for the download (about 5–15 min).`
 
 /** One short line for the state. */
 export function gitToolsStateLabel(s: GitToolsStatus): string {

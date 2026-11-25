@@ -7,6 +7,8 @@
 //! - `POST /cli/git-tools/install` (owner token only): `/usr/bin/xcode-select
 //!   --install`, which opens Apple's installer dialog on this Mac. Never
 //!   sudo. A quick refusal ("already installed") is a 409 with its words.
+//!   A second click while that installer is open (or within the grace
+//!   after the first) runs nothing again: `started: "already_installing"`.
 //! - `POST /cli/git-tools/recheck`: look for git again now and, if it
 //!   runs, do the waiting git steps.
 //! - `?format=text` on any of them: plain lines for `k2 git-tools`, so the

@@ -39,9 +39,14 @@
 // nothing moves. Tokens only, so every Style and palette draws it.
 //
 // Developer tools (`dev_tools`, first, only while git doesn't run on the
-// server): on a Mac the row opens Apple's installer, then says it's open
-// until git runs and the row reads done. On Linux it opens nothing and shows
-// the distro's install line under it, in mono and selectable.
+// server): on a Mac the row opens Apple's installer; while the daemon says
+// it is open (`note: installing`) the mark is a spinner, the note says where
+// the installer may be (behind this window, in the Dock), a click on the row
+// looks again instead of opening it twice, and Check again asks the server
+// to look for git now. On Linux the step is "Install git": the distro's
+// install line shows under it, in mono and selectable, a click on the row
+// copies it, and Check again is there too. Either way the row reads done
+// by itself once git runs.
 //
 // States: nothing until the first answer (the switch may be off, so there is
 // no placeholder to flash); a failed read or gesture after that keeps the
@@ -49,11 +54,12 @@
 // with the list open, "You're set up" shows for a moment, then nothing.
 
 import { forwardRef, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Button, Tag, cx } from '@/components/ui'
+import { Button, Spinner, Tag, cx } from '@/components/ui'
 import { ChecklistIcon } from '@/components/icons/K2Icons'
 import { NavSectionLabel } from '@/components/Sidebar/NavSection'
 import { primaryScope } from '@/kessel/server-scope'
-import { openFirstRunTarget } from '@/lib/first-run-openers'
+import { checkDevToolsAgain, copyDevToolsCommand, openFirstRunTarget } from '@/lib/first-run-openers'
+import { APPLE_INSTALLER_BEHIND_HINT } from '@/lib/git-tools'
 import { useSidebarStore } from '@/stores/sidebar'
 import { useReducedMotion } from '@/hooks/useReducedMotion'
 import { slowMotionTiming } from '@/lib/motion-timing'
@@ -83,9 +89,13 @@ export const SETUP_CHECKLIST_COPY: Record<FirstRunRowId, { label: string; line: 
 
 export const NEEDS_TUNNEL_NOTE = 'Away from home, your phone needs your subdomain first.'
 export const NEEDS_KESSEL_NOTE = 'You’ll meet Kessel first.'
-export const INSTALLING_NOTE = 'Apple’s installer is open. Follow it, and this step finishes by itself.'
+export const INSTALLING_NOTE = `Waiting for the Apple installer. ${APPLE_INSTALLER_BEHIND_HINT} This step finishes by itself.`
 /** `dev_tools` on Linux (no installer to open; the note is the command). */
 export const DEV_TOOLS_LINUX_LINE = 'Workspaces need git.'
+/** `dev_tools`'s title on Linux, where the step is git itself. */
+export const DEV_TOOLS_LINUX_LABEL = 'Install git'
+/** `dev_tools`'s quiet action: the server looks for git now. */
+export const CHECK_AGAIN_TEXT = 'Check again'
 
 /** Each note's copy (a note this client doesn't know never reaches here). */
 export const SETUP_NOTE_COPY: Record<FirstRunNote, string> = {
@@ -94,10 +104,42 @@ export const SETUP_NOTE_COPY: Record<FirstRunNote, string> = {
   installing: INSTALLING_NOTE,
 }
 
+/** Linux's `dev_tools`: no installer to open, the daemon sends the
+ *  command to run instead. */
+function isLinuxDevTools(row: FirstRunRow): boolean {
+  return row.id === 'dev_tools' && row.opens === null
+}
+
+/** A row's title: the copy's, except Linux's `dev_tools` ("Install git"). */
+export function rowLabel(row: FirstRunRow): string {
+  return isLinuxDevTools(row) ? DEV_TOOLS_LINUX_LABEL : SETUP_CHECKLIST_COPY[row.id].label
+}
+
 /** A row's line: the copy's, except Linux's `dev_tools` (it opens nothing). */
 export function rowLine(row: FirstRunRow): string {
-  if (row.id === 'dev_tools' && row.opens === null) return DEV_TOOLS_LINUX_LINE
+  if (isLinuxDevTools(row)) return DEV_TOOLS_LINUX_LINE
   return SETUP_CHECKLIST_COPY[row.id].line
+}
+
+/** What a click on the row does, or null when it does nothing. On Mac's
+ *  `dev_tools` while the installer is open it looks again (never a second
+ *  install); on Linux's it copies the command. */
+function rowAction(row: FirstRunRow): (() => void) | null {
+  const todo = row.state === 'todo'
+  if (row.id === 'dev_tools' && todo && row.note === 'installing') return () => void checkDevToolsAgain()
+  if (row.id === 'dev_tools' && todo && row.command) {
+    const command = row.command
+    return () => void copyDevToolsCommand(command)
+  }
+  if (row.opens === null) return null
+  const opens = row.opens
+  return () => void openFirstRunTarget(opens)
+}
+
+/** `dev_tools` offers Check again while it waits on something the server
+ *  notices by itself: Apple's installer, or the command run on Linux. */
+function offersCheckAgain(row: FirstRunRow): boolean {
+  return row.id === 'dev_tools' && row.state === 'todo' && (row.note === 'installing' || !!row.command)
 }
 
 
@@ -207,13 +249,39 @@ export function currentRowId(rows: readonly FirstRunRow[]): FirstRunRowId | null
   return rows.find((r) => r.state === 'todo')?.id ?? null
 }
 
+/** Check again on `dev_tools`: quiet, under the row's words, lined up with
+ *  the title; it says nothing while the look runs (the row redraws). */
+function CheckAgain(): React.JSX.Element {
+  const [busy, setBusy] = useState(false)
+  return (
+    <div className="pl-[24px] pr-2 pb-1.5 -mt-1">
+      <button
+        type="button"
+        data-k2-focus=""
+        className={cx(QUIET_ACTION_CLASS, 'group-hover/row:text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]! disabled:cursor-default')}
+        data-testid="setup-recheck-dev_tools"
+        disabled={busy}
+        onClick={() => {
+          setBusy(true)
+          void checkDevToolsAgain().finally(() => setBusy(false))
+        }}
+      >
+        {CHECK_AGAIN_TEXT}
+      </button>
+    </div>
+  )
+}
+
 function ChecklistRow({ row, current }: { row: FirstRunRow; current: boolean }): React.JSX.Element {
-  const copy = SETUP_CHECKLIST_COPY[row.id]
+  const label = rowLabel(row)
   const todo = row.state === 'todo'
   const skipped = row.state === 'skipped'
-  const opens = row.opens !== null
+  const action = rowAction(row)
+  const opens = action !== null
   const note = row.note !== null && todo ? SETUP_NOTE_COPY[row.note] : null
   const command = todo && row.command ? row.command : null
+  // Apple's installer is open: the mark waits with it.
+  const waiting = row.id === 'dev_tools' && todo && row.note === 'installing'
   // Muted words step up to secondary under the pointer, so they keep 4.5:1
   // on the hover wash.
   const muted = cx('text-[var(--color-text-muted)]', opens && 'group-hover/row:text-[var(--color-text-secondary)]')
@@ -239,9 +307,15 @@ function ChecklistRow({ row, current }: { row: FirstRunRow; current: boolean }):
           aria-current={current ? 'step' : undefined}
           className="relative no-drag flex-1 min-w-0 flex items-start gap-1.5 pl-3 pr-2 py-1.5 text-left cursor-pointer disabled:cursor-default"
           disabled={!opens}
-          onClick={() => void openFirstRunTarget(row.opens)}
+          onClick={() => action?.()}
         >
-          <StepMark state={row.state} current={current} lift={opens} />
+          {waiting ? (
+            <span className="mt-[2px] flex-shrink-0" data-setup-waiting="">
+              <Spinner className="!h-3 !w-3" />
+            </span>
+          ) : (
+            <StepMark state={row.state} current={current} lift={opens} />
+          )}
           <span className="min-w-0 flex-1" data-setup-text="">
             {/* The title line: the title, then a skipped row's SKIPPED tag.
                 The line and note sit under it in the same column. */}
@@ -257,7 +331,7 @@ function ChecklistRow({ row, current }: { row: FirstRunRow; current: boolean }):
                 )}
                 data-setup-title=""
               >
-                {copy.label}
+                {label}
               </span>
               {skipped ? (
                 <Tag
@@ -288,7 +362,7 @@ function ChecklistRow({ row, current }: { row: FirstRunRow; current: boolean }):
               'relative flex-none mt-1 mr-2 no-drag px-1.5 py-0.5 type-hint leading-snug whitespace-nowrap text-[var(--color-text-muted)] transition-colors cursor-pointer',
               'group-hover/row:text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]!',
             )}
-            aria-label={`Skip: ${copy.label}`}
+            aria-label={`Skip: ${label}`}
             data-testid={`setup-skip-${row.id}`}
             onClick={() => void useFirstRunStore.getState().skip(row.id)}
           >
@@ -307,6 +381,7 @@ function ChecklistRow({ row, current }: { row: FirstRunRow; current: boolean }):
           {command}
         </code>
       ) : null}
+      {offersCheckAgain(row) ? <CheckAgain /> : null}
     </li>
   )
 }

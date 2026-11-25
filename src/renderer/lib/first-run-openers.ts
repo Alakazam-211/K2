@@ -14,7 +14,8 @@ import { useFirstRunStore, type FirstRunOpens } from '@/stores/first-run'
 import { openKesselSheet } from '@/stores/kessel-sheet'
 import { openWorkspaceThread } from '@/lib/open-workspace-thread'
 import { useToastStore } from '@/stores/toast'
-import { installGitTools } from '@/lib/git-tools'
+import { installGitTools, recheckGitTools } from '@/lib/git-tools'
+import { copyToClipboard } from '@/components/common/chat-copy'
 import { openAgentReportsCard } from '@/stores/agent-reports-card'
 
 /** `kessel_thread_cos` failed to start the hire; the daemon's reason follows. */
@@ -38,7 +39,8 @@ export const DEV_TOOLS_INSTALL_FAILED_TEXT = "Couldn't open Apple's installer"
 /** Open Apple's installer on the server's Mac (`POST /cli/git-tools/install`,
  *  `xcode-select --install`), then read the list again: the row says the
  *  installer is open (`note: installing`), or reads done when git already
- *  runs. A refusal is a toast. */
+ *  runs. A click while it is already open runs nothing again (the daemon
+ *  answers `started: already_installing`). A refusal is a toast. */
 export async function startDevToolsInstall(): Promise<void> {
   try {
     await installGitTools()
@@ -48,6 +50,42 @@ export async function startDevToolsInstall(): Promise<void> {
   } finally {
     void useFirstRunStore.getState().load()
   }
+}
+
+/** `dev_tools`'s Check again couldn't ask the server; its reason follows. */
+export const DEV_TOOLS_RECHECK_FAILED_TEXT = "Couldn't check for git"
+
+/** Check again on `dev_tools` (`POST /cli/git-tools/recheck`): the server
+ *  looks for git now, then the list is read again, so the row reads done
+ *  once git runs. A failure is a toast. */
+export async function checkDevToolsAgain(): Promise<void> {
+  try {
+    await recheckGitTools()
+  } catch (e) {
+    const why = (e instanceof Error ? e.message : String(e)).replace(/^Error:\s*/, '')
+    useToastStore.getState().addToast(why ? `${DEV_TOOLS_RECHECK_FAILED_TEXT}: ${why}` : `${DEV_TOOLS_RECHECK_FAILED_TEXT}.`, 'error', 6000)
+  } finally {
+    void useFirstRunStore.getState().load()
+  }
+}
+
+/** Said once Linux's install line is copied. */
+export const DEV_TOOLS_COPIED_TEXT = 'Run it in a terminal. This step finishes by itself.'
+/** The copy failed; the reason follows. */
+export const DEV_TOOLS_COPY_FAILED_TEXT = "Couldn't copy the command"
+
+/** `dev_tools` on Linux: copy the install line the row shows. There is no
+ *  installer to open, so the person runs it in a terminal; the server
+ *  notices git by itself. */
+export async function copyDevToolsCommand(command: string): Promise<void> {
+  try {
+    await copyToClipboard(command)
+  } catch (e) {
+    const why = (e instanceof Error ? e.message : String(e)).replace(/^Error:\s*/, '')
+    useToastStore.getState().addToast(why ? `${DEV_TOOLS_COPY_FAILED_TEXT}: ${why}` : `${DEV_TOOLS_COPY_FAILED_TEXT}.`, 'error', 6000)
+    return
+  }
+  useToastStore.getState().addToast(DEV_TOOLS_COPIED_TEXT, 'success', 6000)
 }
 
 const OPENERS: Record<FirstRunOpens, () => void> = {

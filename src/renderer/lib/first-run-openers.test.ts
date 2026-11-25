@@ -15,6 +15,7 @@ const h = vi.hoisted(() => ({
   addToast: vi.fn(),
   daemonCliPost: vi.fn(),
   load: vi.fn(async () => {}),
+  copy: vi.fn(async (_text: string) => {}),
 }))
 
 vi.mock('@/stores/settings', () => ({
@@ -27,6 +28,7 @@ vi.mock('@/stores/toast', () => ({ useToastStore: { getState: () => ({ addToast:
 vi.mock('@/stores/first-run', () => ({
   useFirstRunStore: { getState: () => ({ startChiefOfStaff: h.startChiefOfStaff, load: h.load }) },
 }))
+vi.mock('@/components/common/chat-copy', () => ({ copyToClipboard: (t: string) => h.copy(t) }))
 vi.mock('@/lib/daemon-cli', () => ({
   daemonCliGet: vi.fn(),
   daemonCliPost: (...a: unknown[]) => h.daemonCliPost(...a),
@@ -34,7 +36,12 @@ vi.mock('@/lib/daemon-cli', () => ({
 
 import {
   COS_START_FAILED_TEXT,
+  DEV_TOOLS_COPIED_TEXT,
+  DEV_TOOLS_COPY_FAILED_TEXT,
   DEV_TOOLS_INSTALL_FAILED_TEXT,
+  DEV_TOOLS_RECHECK_FAILED_TEXT,
+  checkDevToolsAgain,
+  copyDevToolsCommand,
   openFirstRunTarget,
   startChiefOfStaffHire,
   startDevToolsInstall,
@@ -67,6 +74,8 @@ beforeEach(() => {
   h.daemonCliPost.mockReset()
   h.daemonCliPost.mockResolvedValue({ state: 'installing', started: 'started', howTo: [], waiting: [] })
   h.load.mockClear()
+  h.copy.mockReset()
+  h.copy.mockResolvedValue(undefined)
 })
 
 describe('openFirstRunTarget', () => {
@@ -88,6 +97,30 @@ describe('openFirstRunTarget', () => {
       6000,
     )
     expect(h.load).toHaveBeenCalledTimes(1)
+  })
+
+  it('dev_tools Check again POSTs the git-tools recheck, then reads the list again; a failure is a toast', async () => {
+    await checkDevToolsAgain()
+    expect(h.daemonCliPost).toHaveBeenCalledTimes(1)
+    expect(h.daemonCliPost.mock.calls[0][1]).toBe('git-tools/recheck')
+    expect(h.load).toHaveBeenCalledTimes(1)
+    expect(h.addToast).not.toHaveBeenCalled()
+    h.daemonCliPost.mockRejectedValue(new Error('daemon unreachable'))
+    await checkDevToolsAgain()
+    expect(h.addToast).toHaveBeenCalledWith(`${DEV_TOOLS_RECHECK_FAILED_TEXT}: daemon unreachable`, 'error', 6000)
+    expect(h.load).toHaveBeenCalledTimes(2)
+  })
+
+  it('dev_tools on Linux: the click copies the install line and says to run it', async () => {
+    await copyDevToolsCommand('sudo apt install git')
+    expect(h.copy).toHaveBeenCalledWith('sudo apt install git')
+    expect(DEV_TOOLS_COPIED_TEXT).toBe('Run it in a terminal. This step finishes by itself.')
+    expect(h.addToast).toHaveBeenCalledWith(DEV_TOOLS_COPIED_TEXT, 'success', 6000)
+    expect(h.daemonCliPost).not.toHaveBeenCalled()
+    h.addToast.mockReset()
+    h.copy.mockRejectedValue(new Error('clipboard refused'))
+    await copyDevToolsCommand('sudo apt install git')
+    expect(h.addToast).toHaveBeenCalledWith(`${DEV_TOOLS_COPY_FAILED_TEXT}: clipboard refused`, 'error', 6000)
   })
 
   it('llm_sign_in opens LLM tokens with a Claude sign-in asked for', () => {

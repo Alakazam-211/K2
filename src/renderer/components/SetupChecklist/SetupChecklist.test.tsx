@@ -11,6 +11,8 @@ const h = vi.hoisted(() => ({
   daemonCliGet: vi.fn(),
   daemonCliPost: vi.fn(),
   open: vi.fn((_opens: string | null) => true),
+  recheck: vi.fn(async () => {}),
+  copy: vi.fn(async (_command: string) => {}),
   handlers: new Map<string, Array<() => void>>(),
 }))
 
@@ -43,13 +45,19 @@ vi.mock('@/stores/session-events', () => ({
   onAppHello: sub('hello'),
 }))
 
-vi.mock('@/lib/first-run-openers', () => ({ openFirstRunTarget: (o: string | null) => h.open(o) }))
+vi.mock('@/lib/first-run-openers', () => ({
+  openFirstRunTarget: (o: string | null) => h.open(o),
+  checkDevToolsAgain: () => h.recheck(),
+  copyDevToolsCommand: (c: string) => h.copy(c),
+}))
 
 import { act } from 'react'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import {
   ALL_DONE_TEXT,
   CHECKLIST_ERROR_TEXT,
+  CHECK_AGAIN_TEXT,
+  DEV_TOOLS_LINUX_LABEL,
   DEV_TOOLS_LINUX_LINE,
   INSTALLING_NOTE,
   GET_STARTED_LABEL,
@@ -104,6 +112,8 @@ beforeEach(() => {
   h.daemonCliGet.mockReset()
   h.daemonCliPost.mockReset()
   h.open.mockClear()
+  h.recheck.mockClear()
+  h.copy.mockClear()
   h.handlers.clear()
   h.daemonCliGet.mockImplementation(async (route: string) => {
     if (route === 'first-run/status') return body()
@@ -480,6 +490,8 @@ describe('SetupChecklist', () => {
     expect(row.getAttribute('aria-current')).toBe('step')
     expect(row.querySelector('[data-setup-note]')).toBeNull()
     expect(screen.queryByTestId('setup-command-dev_tools')).toBeNull()
+    // Before the click there is nothing to look for yet.
+    expect(screen.queryByTestId('setup-recheck-dev_tools')).toBeNull()
     fireEvent.click(row)
     expect(h.open).toHaveBeenCalledWith('dev_tools')
     expect(screen.getByTestId('setup-skip-dev_tools')).toBeTruthy()
@@ -489,8 +501,24 @@ describe('SetupChecklist', () => {
     h.daemonCliGet.mockResolvedValue(body({ rows: [{ id: 'dev_tools', state: 'todo', opens: 'dev_tools', note: 'installing' }] }))
     render(<SetupChecklist />)
     const row = await screen.findByTestId('setup-row-dev_tools')
-    expect(INSTALLING_NOTE).toBe('Apple’s installer is open. Follow it, and this step finishes by itself.')
+    expect(INSTALLING_NOTE).toBe(
+      'Waiting for the Apple installer. The Apple installer may be behind this window. Look for it in the Dock. This step finishes by itself.',
+    )
     expect(row.querySelector('[data-setup-note="installing"]')?.textContent).toBe(INSTALLING_NOTE)
+    // The mark waits with the installer.
+    expect(row.querySelector('[data-setup-waiting] [data-k2-spinner]')).not.toBeNull()
+    expect(row.querySelector('[data-step-mark]')).toBeNull()
+    // A second click on the row looks again; it never opens the installer twice.
+    fireEvent.click(row)
+    expect(h.open).not.toHaveBeenCalled()
+    expect(h.recheck).toHaveBeenCalledTimes(1)
+    // Check again asks the server to look for git now.
+    const again = screen.getByTestId('setup-recheck-dev_tools')
+    expect(again.textContent).toBe(CHECK_AGAIN_TEXT)
+    expect(CHECK_AGAIN_TEXT).toBe('Check again')
+    fireEvent.click(again)
+    expect(h.recheck).toHaveBeenCalledTimes(2)
+    await settled()
     cleanup()
     resetFirstRunForTests()
     h.daemonCliGet.mockResolvedValue(
@@ -505,16 +533,21 @@ describe('SetupChecklist', () => {
     const done = await screen.findByTestId('setup-row-dev_tools')
     expect(done.textContent).toContain('Done')
     expect(done.querySelector('[data-setup-note]')).toBeNull()
+    expect(done.querySelector('[data-setup-waiting]')).toBeNull()
+    expect(screen.queryByTestId('setup-recheck-dev_tools')).toBeNull()
   })
 
-  it('on Linux the dev_tools row has no button: its line, and the command to run in mono', async () => {
+  it('on Linux the step is Install git: its line, the command in mono, a click copies it, and Check again', async () => {
     h.daemonCliGet.mockResolvedValue(
       body({ rows: [{ id: 'dev_tools', state: 'todo', opens: null, note: 'sudo apt install git' }] }),
     )
     render(<SetupChecklist />)
     const row = await screen.findByTestId('setup-row-dev_tools')
-    expect((row as HTMLButtonElement).disabled).toBe(true)
-    expect(row.textContent).toContain('Install developer tools')
+    expect((row as HTMLButtonElement).disabled).toBe(false)
+    expect(DEV_TOOLS_LINUX_LABEL).toBe('Install git')
+    expect(row.textContent).toContain('Install git')
+    expect(row.textContent).not.toContain('Install developer tools')
+    expect(screen.getByTestId('setup-skip-dev_tools').getAttribute('aria-label')).toBe('Skip: Install git')
     expect(row.textContent).toContain(DEV_TOOLS_LINUX_LINE)
     expect(DEV_TOOLS_LINUX_LINE).toBe('Workspaces need git.')
     expect(row.textContent).not.toContain('Apple')
@@ -526,6 +559,10 @@ describe('SetupChecklist', () => {
     expect(row.contains(cmd)).toBe(false)
     fireEvent.click(row)
     expect(h.open).not.toHaveBeenCalled()
+    expect(h.copy).toHaveBeenCalledWith('sudo apt install git')
+    fireEvent.click(screen.getByTestId('setup-recheck-dev_tools'))
+    expect(h.recheck).toHaveBeenCalledTimes(1)
+    await settled()
   })
 
   it('ignores row ids it does not know, and a row whose opens it does not know opens nothing', async () => {

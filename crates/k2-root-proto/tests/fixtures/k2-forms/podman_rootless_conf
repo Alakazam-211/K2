@@ -1,0 +1,16 @@
+# K2: Podman for the k2app user comes from K2's bundle (/opt/k2/podman).
+# Written by k2-root-helper `apps podman install`; edits are overwritten.
+[engine]
+helper_binaries_dir = ["/opt/k2/podman/lib/podman", "/opt/k2/podman/libexec/podman", "/opt/k2/podman/bin"]
+conmon_path = ["/opt/k2/podman/lib/podman/conmon"]
+init_path = "/opt/k2/podman/lib/podman/catatonit"
+# The static crun has no systemd support: cgroupfs, inside each
+# Quadlet unit's delegated cgroup (--cgroups=split).
+cgroup_manager = "cgroupfs"
+events_logger = "file"
+
+[engine.runtimes]
+crun = ["/opt/k2/podman/bin/crun"]
+
+[network]
+default_rootless_network_cmd = "pasta"

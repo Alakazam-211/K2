@@ -1,0 +1,21 @@
+# K2 Podman bundle: user namespaces for K2's podman, crun and pasta,
+# like Ubuntu's own profiles for the distro copies.
+# Written by k2-root-helper `apps podman install`; edits are overwritten.
+abi <abi/4.0>,
+include <tunables/global>
+
+profile k2-podman /opt/k2/podman/bin/podman flags=(unconfined) {
+  userns,
+}
+
+# An App runs stacked as k2-app//&k2-crun (mixed); Ubuntu's kernel
+# mediates sockets for the k2-crun half too. k2-app still denies
+# raw and packet sockets.
+profile k2-crun /opt/k2/podman/bin/crun flags=(unconfined) {
+  userns,
+  network,
+}
+
+profile k2-pasta /opt/k2/podman/bin/pasta{,.avx2} flags=(unconfined) {
+  userns,
+}

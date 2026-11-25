@@ -1,0 +1,7 @@
+# K2: apt.postgresql.org for the Postgres majors K2 runs side by side.
+# Written by k2-root-helper `pg add-major`; pinned by /etc/apt/preferences.d/k2-pgdg.pref.
+Types: deb
+URIs: https://apt.postgresql.org/pub/repos/apt
+Suites: noble-pgdg
+Components: main
+Signed-By: /etc/apt/keyrings/k2-pgdg.asc

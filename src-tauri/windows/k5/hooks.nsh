@@ -4,11 +4,12 @@
 ; (src-tauri/windows/k5/tauri.conf.json).
 ;
 ; What it adds to K2's hooks (C6, A3):
-; - K5 takes K2's place: K2's own uninstaller runs, silently (it stops K2's
-;   programs, removes its files, shortcuts and uninstall entry, and keeps
-;   its app data), then the "K2 Daemon" Run value, K2's commands in
-;   %LOCALAPPDATA%\K2\bin and its CLI copy go, and the folder when nothing
-;   else is in it. The K2 home (%USERPROFILE%\.k2) is never touched: K5's
+; - K5 takes K2's place: K2's own uninstaller runs, silently, in the folder
+;   K2's installer recorded (Software\k2\K2; %LOCALAPPDATA%\K2 when none):
+;   it stops K2's programs, removes its files, shortcuts and uninstall
+;   entry, and keeps its app data. Then the "K2 Daemon" Run value, K2's
+;   commands in %LOCALAPPDATA%\K2\bin and its CLI copy go, and the folders
+;   when nothing else is in them. The K2 home (%USERPROFILE%\.k2) is never touched: K5's
 ;   daemon moves it at its first boot and makes the .k2 junction itself.
 ; - K5's own install folder is %LOCALAPPDATA%\K5 (Tauri's per-user default
 ;   for the product name), never K2's.
@@ -28,8 +29,17 @@
 ; brand::ids::WIN_RUN_VALUE).
 !define K5_RUN_VALUE "K5 Daemon"
 !define K5_OLD_RUN_VALUE "K2 Daemon"
-!define K5_OLD_DIR "$LOCALAPPDATA\K2"
+; Where K2's installer recorded K2's folder (Tauri's MANUPRODUCTKEY:
+; Software\<identifier's middle part>\<product>, so Software\k2\K2): a
+; person can have chosen another folder than the default.
+!define K5_OLD_RECORD "Software\k2\K2"
+!define K5_OLD_DEFAULT_DIR "$LOCALAPPDATA\K2"
 !define K5_OLD_UNINSTKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\K2"
+; K2's and K5's CLI folders (bin\ and cli\) are under the brand's root in
+; %LOCALAPPDATA%, wherever the app itself is
+; (k2_client::win_cli::install_root).
+!define K5_OLD_HOME "$LOCALAPPDATA\K2"
+!define K5_HOME "$LOCALAPPDATA\${PRODUCTNAME}"
 
 ; $R0 "add" or "remove", $R1 the folder. Edits the user PATH, case
 ; ignored, a trailing \ ignored; writes and broadcasts only on a change.
@@ -135,30 +145,38 @@ FunctionEnd
 !macroend
 
 !macro NSIS_HOOK_POSTINSTALL
-  ; K5 takes K2's place (never K2's folder as its own).
-  StrCmp "${K5_OLD_DIR}" "$INSTDIR" k5_old_done
-  StrCpy $0 ""
-  ReadRegStr $0 HKCU "${K5_OLD_UNINSTKEY}" "UninstallString"
-  StrCmp $0 "" 0 k5_old_run
-  IfFileExists "${K5_OLD_DIR}\uninstall.exe" 0 k5_old_left
-  StrCpy $0 '"${K5_OLD_DIR}\uninstall.exe"'
-  k5_old_run:
-  ; In place (_?=), so ExecWait waits for it; silent keeps K2's app data.
-  ExecWait '$0 /S _?=${K5_OLD_DIR}'
-  Delete "${K5_OLD_DIR}\uninstall.exe"
+  ; K5 takes K2's place: K2's folder as K2's installer recorded it, else
+  ; the default; never K5's own.
+  StrCpy $1 ""
+  ReadRegStr $1 HKCU "${K5_OLD_RECORD}" ""
+  StrCmp $1 "" 0 +2
+  StrCpy $1 "${K5_OLD_DEFAULT_DIR}"
+  StrCmp $1 "$INSTDIR" k5_old_left
+  ; K2's own uninstaller, in its folder; in place (_?=, which also names
+  ; the folder it uninstalls), so ExecWait waits; silent keeps K2's app data.
+  IfFileExists "$1\uninstall.exe" 0 k5_old_left
+  ExecWait '"$1\uninstall.exe" /S _?=$1'
+  Delete "$1\uninstall.exe"
+  RMDir "$1"
   k5_old_left:
+  ; Its uninstall entry, should the uninstaller have been missing.
+  ReadRegStr $0 HKCU "${K5_OLD_UNINSTKEY}" "UninstallString"
+  StrCmp $0 "" +2
+  DeleteRegKey HKCU "${K5_OLD_UNINSTKEY}"
   DeleteRegValue HKCU "${K5_RUN_KEY}" "${K5_OLD_RUN_VALUE}"
-  !insertmacro K5_REMOVE_COMMANDS "${K5_OLD_DIR}\bin"
-  RMDir /r "${K5_OLD_DIR}\cli"
-  RMDir "${K5_OLD_DIR}"
+  ; K2's commands and CLI copy, under K2's root.
+  StrCmp "${K5_OLD_HOME}" "${K5_HOME}" k5_old_done
+  !insertmacro K5_REMOVE_COMMANDS "${K5_OLD_HOME}\bin"
+  RMDir /r "${K5_OLD_HOME}\cli"
+  RMDir "${K5_OLD_HOME}"
   StrCpy $R0 "remove"
-  StrCpy $R1 "${K5_OLD_DIR}\bin"
+  StrCpy $R1 "${K5_OLD_HOME}\bin"
   Call k5PathEdit
   k5_old_done:
   ; K5's commands' folder on the user PATH.
-  CreateDirectory "$INSTDIR\bin"
+  CreateDirectory "${K5_HOME}\bin"
   StrCpy $R0 "add"
-  StrCpy $R1 "$INSTDIR\bin"
+  StrCpy $R1 "${K5_HOME}\bin"
   Call k5PathEdit
 !macroend
 
@@ -170,11 +188,12 @@ FunctionEnd
 !macro NSIS_HOOK_POSTUNINSTALL
   ${If} $UpdateMode <> 1
     Delete "$INSTDIR\k5-cli.exe"
-    !insertmacro K5_REMOVE_COMMANDS "$INSTDIR\bin"
-    RMDir /r "$INSTDIR\cli"
+    !insertmacro K5_REMOVE_COMMANDS "${K5_HOME}\bin"
+    RMDir /r "${K5_HOME}\cli"
     StrCpy $R0 "remove"
-    StrCpy $R1 "$INSTDIR\bin"
+    StrCpy $R1 "${K5_HOME}\bin"
     Call un.k5PathEdit
+    RMDir "${K5_HOME}"
     RMDir "$INSTDIR"
   ${EndIf}
 !macroend

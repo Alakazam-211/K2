@@ -53,7 +53,10 @@
 //!   `heartbeat.port` file; box row 4a runs on a real App; a pre-existing
 //!   `inet k2agents_<uid>` table K2 didn't make is refused, or adopted only
 //!   with care; and `ct state new` turns conntrack on for the box (said in
-//!   the docs).
+//!   the docs);
+//! - each log line names its daemon (a per-uid prefix such as
+//!   `k2agents_<uid>: `, or nft's `flags skuid`), with the P5 watcher
+//!   matching it: today two daemon users' lines share `k2agents: `.
 //!
 //! Everything here is pure: the layout the helper reads off the box
 //! ([`NftLayout`]), the table's text ([`ruleset`]), the cgroups it names

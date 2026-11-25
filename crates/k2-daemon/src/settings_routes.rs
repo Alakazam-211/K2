@@ -146,6 +146,10 @@ const OWNER_ONLY_KEYS: &[&str] = &[
     "airgap",
     "pushGatewayUrl",
     "pushGatewayToken",
+    // Which hosts the control endpoints are reached at: on, each one's k5
+    // twin is tried when its k2 host fails to connect
+    // (`k2_core::control_hosts`). Owner only, as the push gateway is.
+    "controlHostFallback",
     // prd-e2e-push-v1 §4a: encrypted pushes on/off for every phone (and
     // the instant rollback). Same switch as `k2 push e2e`.
     "pushE2E",
@@ -1123,6 +1127,29 @@ mod tests {
             // An Admin still manages the remote-access keys.
             let r = handle_settings_update(br#"{"federationEnabled":false}"#, admin);
             assert_eq!(r.status, "200 OK", "Admin keeps its tier: {}", r.body);
+        });
+    }
+
+    /// The control-host fallback switch is the Owner's alone: an Admin or
+    /// Member gets an atomic 403 with nothing written; the Owner's write
+    /// lands and the switch reads it.
+    #[test]
+    fn control_host_fallback_is_owner_only() {
+        with_temp_home(|| {
+            let _e = k2_core::test_env::EnvVar::remove(k2_core::control_hosts::SWITCH_ENV);
+            let admin = session_actor("adminhosts", connect_users::Role::Admin);
+            let member = session_actor("memberhosts", connect_users::Role::Member);
+            for actor in [admin, member] {
+                let r = handle_settings_update(br#"{"controlHostFallback":true}"#, actor);
+                assert_eq!(r.status, "403 Forbidden", "{actor:?}: got {}", r.body);
+                assert!(r.body.contains("requires the Owner role"), "{actor:?}: {}", r.body);
+            }
+            assert!(!k2_core::app_settings::load().control_host_fallback, "403 must leave it off");
+            assert!(!k2_core::control_hosts::switch_on());
+            let r = handle_settings_update(br#"{"controlHostFallback":true}"#, SettingsActor::Owner);
+            assert_eq!(r.status, "200 OK", "{}", r.body);
+            assert!(k2_core::app_settings::load().control_host_fallback);
+            assert!(k2_core::control_hosts::switch_on());
         });
     }
 

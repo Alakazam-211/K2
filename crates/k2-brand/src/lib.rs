@@ -304,7 +304,8 @@ mod tests {
         if let Some(feed) = package::UPDATE_FEED {
             assert!(brand_file::is_https_url(feed), "{feed}");
         }
-        assert!(machine::PORT_OFFSET == 0 || (4..=brand_file::PORT_OFFSET_MAX).contains(&machine::PORT_OFFSET));
+        let off = machine::PORT_OFFSET;
+        assert!(off == 0 || (4..=brand_file::PORT_OFFSET_MAX).contains(&off), "{off}");
     }
 
     /// A helper's name is the command's name, a dash and the part, as a

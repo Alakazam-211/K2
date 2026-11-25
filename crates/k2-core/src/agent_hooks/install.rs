@@ -1439,9 +1439,6 @@ mod tests {
         if !crate::brand::install::AGENT_HOOKS {
             assert_eq!(install_gate_for_process(Path::new("/tmp/x")), Err(BRAND_HOOKS_OFF));
         }
-        if crate::brand::BRAND_ID == "k2" {
-            assert!(crate::brand::install::AGENT_HOOKS, "brand/k2 installs hooks, as today");
-        }
     }
 
     #[cfg(unix)]

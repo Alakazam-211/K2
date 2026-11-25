@@ -156,6 +156,6 @@ mod brand_port_tests {
             assert_eq!(off, 0, "brand/k2 keeps 38471-38474");
         }
         // Clear of K2's App ports (38600 and up).
-        assert!(super::APP_DOOR_PORT < 38600);
+        const _: () = assert!(super::APP_DOOR_PORT < 38600);
     }
 }

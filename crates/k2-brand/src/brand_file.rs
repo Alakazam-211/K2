@@ -1239,7 +1239,7 @@ pub fn is_home_name(v: &str) -> bool {
     let second = words.next();
     words.next().is_none()
         && is_command_name(first)
-        && second.map_or(true, |w| {
+        && second.is_none_or(|w| {
             !w.is_empty() && w.len() <= 12 && w.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
         })
 }

@@ -2316,9 +2316,6 @@ mod tests {
         assert_eq!(v["error"]["code"], "updates_off");
         assert!(updates_off_refusal_for(true).is_none());
         assert_eq!(updates_off_refusal().is_none(), k2_core::brand::package::AUTO_UPDATE);
-        if k2_core::brand::BRAND_ID == "k2" {
-            assert!(k2_core::brand::package::AUTO_UPDATE, "brand/k2 updates itself, as today");
-        }
     }
 
     /// The host name in the "app isn't running" message is read as

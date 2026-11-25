@@ -4,6 +4,7 @@
 # Re-run it on each Claude Code version K2 records.
 #
 #   tests/compute/claude_bypass_settings_probe.sh <version>     e.g. 2.1.292
+#   k2 compute run --sha <c> --os linux --needs node@22 --mem 4G --cpus 2 -- bash tests/compute/claude_bypass_settings_probe.sh 2.1.292
 #
 # Runs on a Linux compute node (needs node, npm and util-linux `script`), in
 # a temp HOME with a dummy API key only: no login, no real token, nothing

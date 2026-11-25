@@ -24,7 +24,7 @@ SETTINGS='{"skipDangerousModePermissionPrompt":true}'
 FAIL=0
 W=$(mktemp -d "${TMPDIR:-/tmp}/ccprobe.XXXXXX")
 trap 'rm -rf "$W"' EXIT
-echo "node=$(hostname) uid=$(id -u) node=$(node --version 2>&1) npm=$(npm --version 2>&1) script=$(command -v script || echo none)"
+echo "host=$(uname -n) uid=$(id -u) node=$(node --version 2>&1) npm=$(npm --version 2>&1) script=$(command -v script || echo none)"
 command -v script >/dev/null || { echo "RC script=1 (util-linux script is needed)"; exit 1; }
 
 npm install --silent --no-audit --no-fund --prefix "$W/cc" "@anthropic-ai/claude-code@$VER" >/dev/null 2>&1
@@ -60,9 +60,12 @@ J
   # Plain text: escape sequences and carriage returns out (no terminal library).
   sed -e 's/\x1b\[[0-9;?]*[A-Za-z]//g' -e 's/\x1b\][^\x07]*\x07//g' "$log" | tr '\r' '\n' > "$scr"
   after=$(sha256sum "$home/.claude/settings.json" | cut -d' ' -f1)
+  # The TUI moves the cursor between words, so also match with every space gone.
+  tr -d ' \t\n' < "$scr" > "$scr.flat"
   MENU=no; grep -qE 'Bypass Permissions mode|Yes, I accept' "$scr" && MENU=yes
+  grep -qiE 'BypassPermissionsmode|Yes,Iaccept' "$scr.flat" && MENU=yes
   IDENT=no; [ "$before" = "$after" ] && IDENT=yes
-  echo "--- $mode: matched lines"; grep -nE 'Bypass Permissions|Yes, I accept|No, exit' "$scr" | head -5
+  echo "--- $mode: what it said"; grep -oiE '.{0,30}(BypassPermissions|Yes,Iaccept|No,exit).{0,30}' "$scr.flat" | head -3
   echo "ROW ver=$VER mode=$mode menu=$MENU settings_sha_before=$before after=$after identical=$IDENT"
 }
 

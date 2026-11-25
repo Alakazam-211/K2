@@ -111,6 +111,9 @@ ok "every k2 path is in k5 (the licence folder takes the package's name); k5 add
 echo "== pacman in a scratch root =="
 R="$WORK/root"
 mkdir -p "$R"/{usr/bin,usr/lib,etc,tmp,var/lib/pacman,var/cache/pacman/pkg,home/u/.k2}
+# The install file sends output to /dev/null: a user namespace can't make
+# the device, so a plain file stands in (it only collects what is thrown away).
+mkdir -p "$R/dev" && : > "$R/dev/null" && chmod 0666 "$R/dev/null"
 ln -s usr/bin "$R/bin"; ln -s usr/lib "$R/lib"; ln -s usr/lib "$R/lib64"; ln -s lib "$R/usr/lib64"
 cp /usr/bin/bash "$R/usr/bin/bash"; ln -s bash "$R/usr/bin/sh"
 for l in $(ldd /usr/bin/bash | awk '/=>/ {print $3} /ld-linux/ {print $1}'); do cp -L "$l" "$R/usr/lib/"; done

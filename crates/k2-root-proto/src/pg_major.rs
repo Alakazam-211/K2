@@ -17,6 +17,8 @@
 //! [`PRIMARY_PORT`], each further one takes the first free port in
 //! [`BAND`], and K2 records it (`sql_clusters`).
 
+use crate::words::Words;
+
 /// Majors a database may be created on or moved to.
 pub const SUPPORTED: &[u32] = &[16, 17];
 /// Owner-only preview majors (`--preview`). Empty: no 18 preview in 0.46.3.
@@ -351,13 +353,35 @@ pub fn instance_slice_dropin(major: u32) -> String {
 /// security fixes (review #1 M2).
 pub const UNATTENDED_DROPIN: &str = "/etc/apt/apt.conf.d/51k2-pgdg-unattended";
 
+// The lines of `unattended_dropin` under its two header lines.
+macro_rules! unattended_dropin_body {
+    () => {
+        "// Written by k2-root-helper `pg add-major`.\n\
+         Unattended-Upgrade::Origins-Pattern {\n\
+         \t\"origin=apt.postgresql.org,codename=${distro_codename}-pgdg\";\n\
+         };\n"
+    };
+}
+
 pub fn unattended_dropin() -> &'static str {
-    "// K2: security and minor updates from apt.postgresql.org for the Postgres\n\
-     // majors K2 installed (pinned by /etc/apt/preferences.d/k2-pgdg.pref).\n\
-     // Written by k2-root-helper `pg add-major`.\n\
-     Unattended-Upgrade::Origins-Pattern {\n\
-     \t\"origin=apt.postgresql.org,codename=${distro_codename}-pgdg\";\n\
-     };\n"
+    unattended_dropin_in(Words::Neutral)
+}
+
+/// [`unattended_dropin`] in either words; readers take both
+/// ([`crate::words::ours`]).
+pub fn unattended_dropin_in(w: Words) -> &'static str {
+    match w {
+        Words::Neutral => concat!(
+            "// Security and minor updates from apt.postgresql.org for the Postgres\n\
+             // majors the root helper installed (pinned by /etc/apt/preferences.d/k2-pgdg.pref).\n",
+            unattended_dropin_body!()
+        ),
+        Words::K2 => concat!(
+            "// K2: security and minor updates from apt.postgresql.org for the Postgres\n\
+             // majors K2 installed (pinned by /etc/apt/preferences.d/k2-pgdg.pref).\n",
+            unattended_dropin_body!()
+        ),
+    }
 }
 
 /// Every psql the helper runs as postgres gets this in its environment:
@@ -558,9 +582,19 @@ pub fn os_release_codename(text: &str) -> Option<String> {
 
 /// The deb822 source for `codename` (allow-listed), signed by K2's keyring.
 pub fn pgdg_sources(codename: &str) -> Option<String> {
+    pgdg_sources_in(Words::Neutral, codename)
+}
+
+/// [`pgdg_sources`] in either words; readers take both
+/// ([`crate::words::ours`]).
+pub fn pgdg_sources_in(w: Words, codename: &str) -> Option<String> {
     distro_major(codename)?;
+    let head = match w {
+        Words::Neutral => "# apt.postgresql.org for the Postgres majors this box runs side by side.",
+        Words::K2 => "# K2: apt.postgresql.org for the Postgres majors K2 runs side by side.",
+    };
     Some(format!(
-        "# K2: apt.postgresql.org for the Postgres majors K2 runs side by side.\n\
+        "{head}\n\
          # Written by k2-root-helper `pg add-major`; pinned by {PGDG_PREF}.\n\
          Types: deb\n\
          URIs: {PGDG_URI}\n\
@@ -583,13 +617,23 @@ pub fn packages(major: u32) -> [String; 2] {
 ///   libpq is backward compatible, so the distro's 16 keeps working);
 /// - the metas at -1: never a surprise "latest" major.
 pub fn pgdg_pref(codename: &str) -> Option<String> {
+    pgdg_pref_in(Words::Neutral, codename)
+}
+
+/// [`pgdg_pref`] in either words; readers take both
+/// ([`crate::words::ours`]).
+pub fn pgdg_pref_in(w: Words, codename: &str) -> Option<String> {
     let distro = distro_major(codename)?;
     let mut five: Vec<String> = vec!["libpq5".into()];
     for m in LAYOUT.iter().copied().filter(|m| *m != distro) {
         five.extend(packages(m));
     }
+    let head = match w {
+        Words::Neutral => "# PGDG may only provide the Postgres majors the root helper asked for.",
+        Words::K2 => "# K2: PGDG may only provide the Postgres majors K2 asked for.",
+    };
     Some(format!(
-        "# K2: PGDG may only provide the Postgres majors K2 asked for.\n\
+        "{head}\n\
          # Written by k2-root-helper `pg add-major`.\n\
          Package: *\n\
          Pin: origin {PGDG_ORIGIN}\n\
@@ -607,37 +651,97 @@ pub fn pgdg_pref(codename: &str) -> Option<String> {
 }
 
 pub fn createcluster_dropin() -> &'static str {
-    "# K2: never create (and start) a cluster when a postgresql-<n> package\n\
-     # is installed; K2 creates clusters itself (`pg ensure-cluster`).\n\
-     create_main_cluster = false\n"
+    createcluster_dropin_in(Words::Neutral)
+}
+
+/// [`createcluster_dropin`] in either words; readers take both
+/// ([`crate::words::ours`]).
+pub fn createcluster_dropin_in(w: Words) -> &'static str {
+    match w {
+        Words::Neutral => "# Never create (and start) a cluster when a postgresql-<n> package\n\
+                           # is installed; the root helper creates clusters itself (`pg ensure-cluster`).\n\
+                           create_main_cluster = false\n",
+        Words::K2 => "# K2: never create (and start) a cluster when a postgresql-<n> package\n\
+                      # is installed; K2 creates clusters itself (`pg ensure-cluster`).\n\
+                      create_main_cluster = false\n",
+    }
+}
+
+// The lines of `cluster_conf` under its header line.
+macro_rules! cluster_conf_body {
+    () => {
+        "listen_addresses = 'localhost'\n\
+         password_encryption = 'scram-sha-256'\n\
+         wal_level = logical\n"
+    };
 }
 
 /// `conf.d/98-k2-cluster.conf` of a K2-created cluster (§4).
 pub fn cluster_conf() -> &'static str {
-    "# K2 cluster settings. Written by k2-root-helper `pg ensure-cluster`.\n\
-     listen_addresses = 'localhost'\n\
-     password_encryption = 'scram-sha-256'\n\
-     wal_level = logical\n"
+    cluster_conf_in(Words::Neutral)
+}
+
+/// [`cluster_conf`] in either words; readers take both
+/// ([`crate::words::ours`]).
+pub fn cluster_conf_in(w: Words) -> &'static str {
+    match w {
+        Words::Neutral => concat!("# Cluster settings. Written by k2-root-helper `pg ensure-cluster`.\n", cluster_conf_body!()),
+        Words::K2 => concat!("# K2 cluster settings. Written by k2-root-helper `pg ensure-cluster`.\n", cluster_conf_body!()),
+    }
+}
+
+// The lines of `slice_unit` under its Description line.
+macro_rules! slice_unit_body {
+    () => {
+        "Before=slices.target\n\
+         \n\
+         [Slice]\n\
+         MemoryAccounting=yes\n\
+         MemoryHigh=25%\n\
+         MemoryMax=40%\n\
+         CPUWeight=50\n"
+    };
 }
 
 /// The shared slice: every K2 cluster together under one cap (V47).
 pub fn slice_unit() -> &'static str {
-    "# K2: all Postgres clusters together. Written by k2-root-helper.\n\
-     [Unit]\n\
-     Description=K2 Postgres clusters (shared memory cap)\n\
-     Before=slices.target\n\
-     \n\
-     [Slice]\n\
-     MemoryAccounting=yes\n\
-     MemoryHigh=25%\n\
-     MemoryMax=40%\n\
-     CPUWeight=50\n"
+    slice_unit_in(Words::Neutral)
+}
+
+/// [`slice_unit`] in either words. Its reader (`pg install-slice`) takes
+/// both, so a slice in the old words is not drift.
+pub fn slice_unit_in(w: Words) -> &'static str {
+    match w {
+        Words::Neutral => concat!(
+            "# All Postgres clusters together. Written by k2-root-helper.\n\
+             [Unit]\n\
+             Description=Postgres clusters (shared memory cap)\n",
+            slice_unit_body!()
+        ),
+        Words::K2 => concat!(
+            "# K2: all Postgres clusters together. Written by k2-root-helper.\n\
+             [Unit]\n\
+             Description=K2 Postgres clusters (shared memory cap)\n",
+            slice_unit_body!()
+        ),
+    }
 }
 
 pub fn slice_dropin() -> &'static str {
-    "# K2: every postgresql@ instance in the shared slice.\n\
-     [Service]\n\
-     Slice=k2-postgres.slice\n"
+    slice_dropin_in(Words::Neutral)
+}
+
+/// [`slice_dropin`] in either words; readers take both
+/// ([`crate::words::ours`]).
+pub fn slice_dropin_in(w: Words) -> &'static str {
+    match w {
+        Words::Neutral => "# Every postgresql@ instance in the shared slice.\n\
+                           [Service]\n\
+                           Slice=k2-postgres.slice\n",
+        Words::K2 => "# K2: every postgresql@ instance in the shared slice.\n\
+                      [Service]\n\
+                      Slice=k2-postgres.slice\n",
+    }
 }
 
 // ── Parsers ─────────────────────────────────────────────────────────────
@@ -1270,5 +1374,56 @@ mod helper_tests {
         h.update(body);
         let fpr: String = h.finalize().iter().map(|b| format!("{b:02X}")).collect();
         assert_eq!(fpr, PGDG_FPR);
+    }
+}
+
+#[cfg(test)]
+mod k2_form_tests {
+    use super::*;
+    use crate::words::{k2_form, ours};
+
+    /// No product name and no `k2 <verb>` command word.
+    fn assert_neutral(s: &str) {
+        assert!(!s.contains("K2"), "{s}");
+        let b = s.as_bytes();
+        for (i, _) in s.match_indices("k2 ") {
+            assert!(i > 0 && (b[i - 1].is_ascii_alphanumeric() || b[i - 1] == b'_'), "a k2 command word: {s}");
+        }
+    }
+
+    #[test]
+    fn old_forms_match_the_goldens_and_the_new_forms_name_no_product() {
+        assert_eq!(unattended_dropin_in(Words::K2), k2_form("pg_unattended_dropin"));
+        assert_eq!(pgdg_sources_in(Words::K2, "noble").unwrap(), k2_form("pgdg_sources"));
+        assert_eq!(pgdg_pref_in(Words::K2, "noble").unwrap(), k2_form("pgdg_pref"));
+        assert_eq!(createcluster_dropin_in(Words::K2), k2_form("pg_createcluster_dropin"));
+        assert_eq!(cluster_conf_in(Words::K2), k2_form("pg_cluster_conf"));
+        assert_eq!(slice_unit_in(Words::K2), k2_form("pg_slice_unit"));
+        assert_eq!(slice_dropin_in(Words::K2), k2_form("pg_slice_dropin"));
+        for s in [
+            unattended_dropin().to_string(),
+            pgdg_sources("noble").unwrap(),
+            pgdg_pref("noble").unwrap(),
+            createcluster_dropin().to_string(),
+            cluster_conf().to_string(),
+            slice_unit().to_string(),
+            slice_dropin().to_string(),
+        ] {
+            assert_neutral(&s);
+        }
+        assert!(slice_unit().contains("\nDescription=Postgres clusters (shared memory cap)\n"));
+        // The settings under the header are the same in both words.
+        for (n, k) in [
+            (unattended_dropin(), unattended_dropin_in(Words::K2)),
+            (createcluster_dropin(), createcluster_dropin_in(Words::K2)),
+            (cluster_conf(), cluster_conf_in(Words::K2)),
+            (slice_dropin(), slice_dropin_in(Words::K2)),
+        ] {
+            assert_ne!(n, k);
+            let tail = |s: &'static str| s.lines().filter(|l| !l.starts_with('#') && !l.starts_with("//")).collect::<Vec<_>>();
+            assert_eq!(tail(n), tail(k));
+        }
+        assert!(ours(k2_form("pg_slice_unit").as_bytes(), slice_unit_in));
+        assert!(ours(slice_unit().as_bytes(), slice_unit_in));
     }
 }

@@ -34,6 +34,8 @@
 
 use std::path::Path;
 
+use crate::words::Words;
+
 /// The pinned Podman release (upstream `containers/podman` v5.8.8, built
 /// by podman-static v5.8.8, released 2026-09-30). The 5.x line: the
 /// engine was proven on 5.4 (Debian 13); Podman 6 is not adopted yet.
@@ -444,8 +446,18 @@ pub fn rootless_conf_dir(uid: u32) -> String {
 
 /// The k2app-only Podman config.
 pub fn rootless_conf() -> String {
+    rootless_conf_in(Words::Neutral)
+}
+
+/// [`rootless_conf`] in either words; readers take both
+/// ([`crate::words::ours`]).
+pub fn rootless_conf_in(w: Words) -> String {
+    let head = match w {
+        Words::Neutral => format!("# Podman for the k2app user comes from the bundle at {PREFIX}."),
+        Words::K2 => format!("# K2: Podman for the k2app user comes from K2's bundle ({PREFIX})."),
+    };
     format!(
-        "# K2: Podman for the k2app user comes from K2's bundle ({PREFIX}).\n\
+        "{head}\n\
          # Written by k2-root-helper `apps podman install`; edits are overwritten.\n\
          [engine]\n\
          helper_binaries_dir = [\"{PREFIX}/lib/podman\", \"{PREFIX}/libexec/podman\", \"{PREFIX}/bin\"]\n\
@@ -471,15 +483,39 @@ pub const USER_GENERATOR_NAME: &str = "podman-user-generator";
 pub const USER_GENERATOR: &str = "/etc/systemd/user-generators/podman-user-generator";
 /// The distro's Quadlet (Debian and Ubuntu), for every other user.
 pub const DISTRO_QUADLET: &str = "/usr/libexec/podman/quadlet";
-/// The first line after the shebang: how uninstall knows the file is K2's.
-pub const GENERATOR_MARK: &str = "# K2 Podman bundle: Quadlet for k2app (k2-root-helper `apps podman install`).";
+/// The first line after the shebang: how install, status and uninstall
+/// know the file is the root helper's. They take either mark
+/// ([`generator_mark_in`]).
+pub const GENERATOR_MARK: &str = "# Podman bundle: Quadlet for k2app (k2-root-helper `apps podman install`).";
+/// The mark older helpers wrote (frozen; read only).
+pub const GENERATOR_MARK_K2: &str = "# K2 Podman bundle: Quadlet for k2app (k2-root-helper `apps podman install`).";
+
+/// [`GENERATOR_MARK`] in either words.
+pub fn generator_mark_in(w: Words) -> &'static str {
+    match w {
+        Words::Neutral => GENERATOR_MARK,
+        Words::K2 => GENERATOR_MARK_K2,
+    }
+}
+
+/// `true` when `line` is the generator mark in either words.
+pub fn is_generator_mark(line: &str) -> bool {
+    Words::BOTH.iter().any(|w| generator_mark_in(*w) == line)
+}
 
 /// The user generator: the bundle's Quadlet (writing units that call the
 /// bundle's podman) for `k2app` only; everyone else gets the distro's.
 pub fn user_generator(k2app_uid: u32) -> String {
+    user_generator_in(Words::Neutral, k2app_uid)
+}
+
+/// [`user_generator`] in either words; readers take both
+/// ([`crate::words::ours`]).
+pub fn user_generator_in(w: Words, k2app_uid: u32) -> String {
+    let mark = generator_mark_in(w);
     format!(
         "#!/bin/sh\n\
-         {GENERATOR_MARK}\n\
+         {mark}\n\
          # Edits are overwritten. Every other user gets the distro's Quadlet.\n\
          if [ \"$(/usr/bin/id -u)\" = \"{k2app_uid}\" ]; then\n\
          \x20 PODMAN={PODMAN} exec {QUADLET} -user \"$@\"\n\
@@ -504,8 +540,18 @@ pub const APPARMOR_USERNS_PROFILES: &[&str] = &["k2-podman", "k2-crun", "k2-past
 /// plus user namespaces. Written only where [`USERNS_RESTRICT`] is `1`
 /// (AppArmor 4 ABI). The k2-app profile allows signals from `k2-crun`.
 pub fn apparmor_userns_profiles() -> String {
+    apparmor_userns_profiles_in(Words::Neutral)
+}
+
+/// [`apparmor_userns_profiles`] in either words; readers take both
+/// ([`crate::words::ours`]).
+pub fn apparmor_userns_profiles_in(w: Words) -> String {
+    let head = match w {
+        Words::Neutral => "# Podman bundle: user namespaces for the bundle's podman, crun and pasta,",
+        Words::K2 => "# K2 Podman bundle: user namespaces for K2's podman, crun and pasta,",
+    };
     format!(
-        "# K2 Podman bundle: user namespaces for K2's podman, crun and pasta,\n\
+        "{head}\n\
          # like Ubuntu's own profiles for the distro copies.\n\
          # Written by k2-root-helper `apps podman install`; edits are overwritten.\n\
          abi <abi/4.0>,\n\
@@ -740,5 +786,36 @@ mod tests {
         let v: serde_json::Value = serde_json::from_str(&m).unwrap();
         assert_eq!(v["version"], BUNDLE_VERSION);
         assert_eq!(v["sha256"], BUNDLE[0].sha256);
+    }
+}
+
+#[cfg(test)]
+mod k2_form_tests {
+    use super::*;
+    use crate::words::k2_form;
+
+    /// No product name and no `k2 <verb>` command word.
+    fn assert_neutral(s: &str) {
+        assert!(!s.contains("K2"), "{s}");
+        let b = s.as_bytes();
+        for (i, _) in s.match_indices("k2 ") {
+            assert!(i > 0 && (b[i - 1].is_ascii_alphanumeric() || b[i - 1] == b'_'), "a k2 command word: {s}");
+        }
+    }
+
+    #[test]
+    fn old_forms_match_the_goldens_and_the_new_forms_name_no_product() {
+        assert_eq!(rootless_conf_in(Words::K2), k2_form("podman_rootless_conf"));
+        assert_eq!(GENERATOR_MARK_K2, k2_form("podman_generator_mark"));
+        assert_eq!(user_generator_in(Words::K2, 996), k2_form("podman_user_generator"));
+        assert_eq!(apparmor_userns_profiles_in(Words::K2), k2_form("podman_apparmor_userns"));
+        for s in [rootless_conf(), GENERATOR_MARK.to_string(), user_generator(996), apparmor_userns_profiles()] {
+            assert_neutral(&s);
+        }
+        for w in Words::BOTH {
+            let g = user_generator_in(w, 996);
+            assert!(is_generator_mark(g.lines().nth(1).unwrap()), "{w:?}");
+        }
+        assert!(!is_generator_mark("# Some other generator."));
     }
 }

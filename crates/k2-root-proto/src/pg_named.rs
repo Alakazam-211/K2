@@ -22,6 +22,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::pg_major::PgMajor;
+use crate::words::Words;
 
 /// The helper's list of the named clusters it created.
 pub const NAMED_STATE: &str = "/var/lib/k2-root-helper/pg-named.json";
@@ -103,10 +104,26 @@ pub fn wal_spool(m: u32, n: &str) -> String {
 /// caller text reaches the command: the path is built from validated
 /// tokens. K2 Backups ships the spool off the box and prunes it.
 pub fn wal_archive_conf(m: u32, n: &str) -> String {
+    wal_archive_conf_in(Words::Neutral, m, n)
+}
+
+/// [`wal_archive_conf`] in either words. Its reader (`pg wal-archive`)
+/// takes both, so a file in the old words is neither rewritten nor a
+/// reason to restart the cluster.
+pub fn wal_archive_conf_in(w: Words, m: u32, n: &str) -> String {
     let d = wal_spool(m, n);
+    let head = match w {
+        Words::Neutral => format!(
+            "# WAL archive for {m}/{n}. Written by k2-root-helper `pg ensure-cluster --wal-archive`.\n\
+             # Backups ship {d} off the box and prune it."
+        ),
+        Words::K2 => format!(
+            "# K2 WAL archive for {m}/{n}. Written by k2-root-helper `pg ensure-cluster --wal-archive`.\n\
+             # K2 Backups ships {d} off the box and prunes it."
+        ),
+    };
     format!(
-        "# K2 WAL archive for {m}/{n}. Written by k2-root-helper `pg ensure-cluster --wal-archive`.\n\
-         # K2 Backups ships {d} off the box and prunes it.\n\
+        "{head}\n\
          archive_mode = on\n\
          archive_command = 'test ! -f {d}/%f && cp %p {d}/%f'\n\
          archive_timeout = {ARCHIVE_TIMEOUT_SECS}\n"
@@ -231,5 +248,30 @@ mod tests {
         let j = serde_json::to_string(&s).unwrap();
         assert_eq!(serde_json::from_str::<NamedState>(&j).unwrap(), s);
         assert!(serde_json::from_str::<NamedState>(r#"{"clusters":[],"x":1}"#).is_err());
+    }
+}
+
+#[cfg(test)]
+mod k2_form_tests {
+    use super::*;
+    use crate::words::{k2_form, ours};
+
+    /// No product name and no `k2 <verb>` command word.
+    fn assert_neutral(s: &str) {
+        assert!(!s.contains("K2"), "{s}");
+        let b = s.as_bytes();
+        for (i, _) in s.match_indices("k2 ") {
+            assert!(i > 0 && (b[i - 1].is_ascii_alphanumeric() || b[i - 1] == b'_'), "a k2 command word: {s}");
+        }
+    }
+
+    #[test]
+    fn wal_archive_conf_old_form_matches_the_golden() {
+        assert_eq!(wal_archive_conf_in(Words::K2, 17, "k2db"), k2_form("pg_wal_archive_conf"));
+        let c = wal_archive_conf(17, "k2db");
+        assert_neutral(&c);
+        assert!(ours(k2_form("pg_wal_archive_conf").as_bytes(), |w| wal_archive_conf_in(w, 17, "k2db")));
+        assert!(!ours(k2_form("pg_wal_archive_conf").as_bytes(), |w| wal_archive_conf_in(w, 17, "other")));
+        assert_eq!(c.lines().skip(2).collect::<Vec<_>>(), wal_archive_conf_in(Words::K2, 17, "k2db").lines().skip(2).collect::<Vec<_>>());
     }
 }

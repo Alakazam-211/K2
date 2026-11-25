@@ -21,6 +21,8 @@
 
 use serde::Deserialize;
 
+use crate::words::Words;
+
 /// `pg dual <op>` operations.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DualOp {
@@ -164,8 +166,18 @@ pub fn wal_keep_ok(mb: u32) -> bool {
 /// restart (the owner's `--prepare-live`); `max_slot_wal_keep_size` at
 /// the reload the helper sends.
 pub fn logical_conf(wal_keep_mb: u32) -> String {
+    logical_conf_in(Words::Neutral, wal_keep_mb)
+}
+
+/// [`logical_conf`] in either words; its reader (`pg logical-conf`) takes
+/// both, so a file in the old words is neither rewritten nor reloaded.
+pub fn logical_conf_in(w: Words, wal_keep_mb: u32) -> String {
+    let head = match w {
+        Words::Neutral => "# Live moves (k2-root-helper pg logical-conf; do not edit).",
+        Words::K2 => "# K2 (k2-root-helper pg logical-conf; do not edit): live moves.",
+    };
     format!(
-        "# K2 (k2-root-helper pg logical-conf; do not edit): live moves.\n\
+        "{head}\n\
          wal_level = logical\n\
          max_slot_wal_keep_size = {wal_keep_mb}MB\n"
     )
@@ -534,7 +546,7 @@ mod tests {
         assert!(ForceOids { oids: vec![1259] }.validate().is_err(), "pg_class's oid");
         assert!(ForceOids { oids: vec![20000; 5001] }.validate().is_err());
         assert!(wal_keep_ok(64) && wal_keep_ok(8192) && !wal_keep_ok(63) && !wal_keep_ok(8193));
-        assert_eq!(logical_conf(512), "# K2 (k2-root-helper pg logical-conf; do not edit): live moves.\nwal_level = logical\nmax_slot_wal_keep_size = 512MB\n");
+        assert_eq!(logical_conf(512), "# Live moves (k2-root-helper pg logical-conf; do not edit).\nwal_level = logical\nmax_slot_wal_keep_size = 512MB\n");
     }
 
     /// Snapshots of the canned SQL's security-relevant lines.
@@ -625,5 +637,26 @@ mod tests {
         let st = status_source_sql(&n());
         assert!(st.contains("'insertLsn', pg_catalog.pg_current_wal_insert_lsn()"), "B2: the drain target");
         assert!(st.contains("slot_name = 'k2_dual_0123456789ab' AND database = pg_catalog.current_database()"), "A-L1");
+    }
+}
+
+#[cfg(test)]
+mod k2_form_tests {
+    use super::*;
+    use crate::words::k2_form;
+
+    /// No product name and no `k2 <verb>` command word.
+    fn assert_neutral(s: &str) {
+        assert!(!s.contains("K2"), "{s}");
+        let b = s.as_bytes();
+        for (i, _) in s.match_indices("k2 ") {
+            assert!(i > 0 && (b[i - 1].is_ascii_alphanumeric() || b[i - 1] == b'_'), "a k2 command word: {s}");
+        }
+    }
+
+    #[test]
+    fn logical_conf_old_form_matches_the_golden() {
+        assert_eq!(logical_conf_in(Words::K2, 512), k2_form("pg_logical_conf"));
+        assert_neutral(&logical_conf(512));
     }
 }

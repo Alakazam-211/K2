@@ -297,18 +297,49 @@ pub fn pg_ram_dropin() -> &'static str {
     "[Service]\nMemoryAccounting=yes\nMemoryHigh=25%\nMemoryMax=40%\nCPUWeight=50\nOOMPolicy=kill\n"
 }
 
+// The lines of `pg_guc_conf` under its header line.
+macro_rules! pg_guc_conf_body {
+    () => {
+        "shared_buffers = 128MB\n\
+         work_mem = 8MB\n\
+         max_connections = 50\n\
+         max_parallel_workers = 2\n\
+         max_parallel_workers_per_gather = 1\n\
+         statement_timeout = 60s\n\
+         idle_in_transaction_session_timeout = 60s\n\
+         temp_file_limit = 1GB\n"
+    };
+}
+
 /// `/etc/postgresql/<n>/main/conf.d/99-k2-ram.conf` (D29 engine fence).
-/// Byte-identical to the legacy `scripts/k2-pg-helper` body.
+/// Its settings are byte-identical to the legacy `scripts/k2-pg-helper`
+/// body; the old words ([`pg_guc_conf_in`] with [`Words::K2`]) are that
+/// body exactly.
 pub fn pg_guc_conf() -> &'static str {
-    "# K2 D29 RAM fence — one query must not explode host RAM.\n\
-     shared_buffers = 128MB\n\
-     work_mem = 8MB\n\
-     max_connections = 50\n\
-     max_parallel_workers = 2\n\
-     max_parallel_workers_per_gather = 1\n\
-     statement_timeout = 60s\n\
-     idle_in_transaction_session_timeout = 60s\n\
-     temp_file_limit = 1GB\n"
+    pg_guc_conf_in(Words::Neutral)
+}
+
+/// [`pg_guc_conf`] in either words; readers take both
+/// ([`crate::words::ours`]).
+pub fn pg_guc_conf_in(w: Words) -> &'static str {
+    match w {
+        Words::Neutral => concat!("# D29 RAM fence: one query must not explode host RAM.\n", pg_guc_conf_body!()),
+        Words::K2 => concat!("# K2 D29 RAM fence — one query must not explode host RAM.\n", pg_guc_conf_body!()),
+    }
+}
+
+#[cfg(test)]
+mod pg_guc_conf_k2_form_tests {
+    use super::*;
+    use crate::words::k2_form;
+
+    #[test]
+    fn pg_guc_conf_old_form_matches_the_golden() {
+        assert_eq!(pg_guc_conf_in(Words::K2), k2_form("pg_guc_conf"));
+        let n = pg_guc_conf();
+        assert!(!n.contains("K2") && !n.contains('\u{2014}'), "{n}");
+        assert_eq!(n.lines().skip(1).collect::<Vec<_>>(), pg_guc_conf_in(Words::K2).lines().skip(1).collect::<Vec<_>>());
+    }
 }
 
 #[cfg(test)]
@@ -465,7 +496,7 @@ mod tests {
         let dropin_block = "[Service]\nMemoryAccounting=yes\nMemoryHigh=25%\nMemoryMax=40%\nCPUWeight=50\nOOMPolicy=kill\nEOF";
         assert!(script.contains(dropin_block));
         assert_eq!(format!("{}EOF", pg_ram_dropin()), dropin_block);
-        let guc = format!("{}EOF", pg_guc_conf());
+        let guc = format!("{}EOF", pg_guc_conf_in(Words::K2));
         assert!(
             script.contains(&guc),
             "guc conf drifted from the legacy script"

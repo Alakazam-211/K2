@@ -2026,25 +2026,25 @@ fn first_prompt_never_goes_into_a_startup_menu() {
     let long = Duration::from_secs(600);
     // The menu: wait, even with the ready signal on, a still screen and
     // a long wait.
-    assert_eq!(first_prompt_step(true, &bypass_menu_rows(), true, long, long), FirstPrompt::Wait);
+    assert_eq!(first_prompt_step(true, &bypass_menu_rows(), true, long, long, None), FirstPrompt::Wait);
     // A blank screen (nothing drawn yet): wait.
-    assert_eq!(first_prompt_step(true, &["".to_string(), "  ".to_string()], true, long, long), FirstPrompt::Wait);
+    assert_eq!(first_prompt_step(true, &["".to_string(), "  ".to_string()], true, long, long, None), FirstPrompt::Wait);
     // A trust dialog or a numbered menu (the classify markers): wait.
     let trust: Vec<String> = ["Do you trust the files in this folder?", "❯ 1. Yes, proceed", "  2. No, exit"]
         .iter()
         .map(|s| s.to_string())
         .collect();
-    assert_eq!(first_prompt_step(true, &trust, true, long, long), FirstPrompt::Wait);
+    assert_eq!(first_prompt_step(true, &trust, true, long, long, None), FirstPrompt::Wait);
     // The prompt, no ready signal yet: wait.
-    assert_eq!(first_prompt_step(true, &idle_claude_rows(), false, long, long), FirstPrompt::Wait);
+    assert_eq!(first_prompt_step(true, &idle_claude_rows(), false, long, long, None), FirstPrompt::Wait);
     // The prompt, ready, still drawing: wait; still for long enough: go.
     let short = Duration::from_millis(200);
-    assert_eq!(first_prompt_step(true, &idle_claude_rows(), true, short, short), FirstPrompt::Wait);
-    assert_eq!(first_prompt_step(true, &idle_claude_rows(), true, FIRST_PROMPT_QUIET, short), FirstPrompt::Ready);
+    assert_eq!(first_prompt_step(true, &idle_claude_rows(), true, short, short, None), FirstPrompt::Wait);
+    assert_eq!(first_prompt_step(true, &idle_claude_rows(), true, FIRST_PROMPT_QUIET, short, None), FirstPrompt::Ready);
     // Busy (the screen keeps moving): go once the wake ceiling passed.
-    assert_eq!(first_prompt_step(true, &idle_claude_rows(), true, short, DEFAULT_WAKE_TIMEOUT), FirstPrompt::Ready);
+    assert_eq!(first_prompt_step(true, &idle_claude_rows(), true, short, DEFAULT_WAKE_TIMEOUT, None), FirstPrompt::Ready);
     // Exited ("No, exit" was picked): never send.
-    assert_eq!(first_prompt_step(false, &idle_claude_rows(), true, long, long), FirstPrompt::Died);
+    assert_eq!(first_prompt_step(false, &idle_claude_rows(), true, long, long, None), FirstPrompt::Died);
 }
 
 #[cfg(unix)]
@@ -2083,13 +2083,13 @@ fn first_prompt_waits_out_the_bypass_menu_and_goes_at_the_prompt() {
     };
     let ready = spawn_cat_live();
     show_on_cat(&ready, &idle_claude_rows());
-    assert_eq!(wait_for_first_prompt(&ready, &profile, Duration::from_secs(10)), FirstPrompt::Ready);
+    assert_eq!(wait_for_first_prompt(&ready, &profile, None, Duration::from_secs(10)), FirstPrompt::Ready);
     ready.0.kill();
 
     let menu = spawn_cat_live();
     show_on_cat(&menu, &bypass_menu_rows());
     let t0 = std::time::Instant::now();
-    assert_eq!(wait_for_first_prompt(&menu, &profile, Duration::from_secs(3)), FirstPrompt::Wait, "never ready while the menu shows");
+    assert_eq!(wait_for_first_prompt(&menu, &profile, None, Duration::from_secs(3)), FirstPrompt::Wait, "never ready while the menu shows");
     assert!(t0.elapsed() >= Duration::from_secs(3), "it waited the whole ceiling");
     // "No, exit" picked: the agent is gone and nothing is sent.
     menu.0.kill();
@@ -2100,5 +2100,69 @@ fn first_prompt_waits_out_the_bypass_menu_and_goes_at_the_prompt() {
         }
         std::thread::sleep(Duration::from_millis(50));
     }
-    assert_eq!(wait_for_first_prompt(&menu, &profile, Duration::from_secs(3)), FirstPrompt::Died);
+    assert_eq!(wait_for_first_prompt(&menu, &profile, None, Duration::from_secs(3)), FirstPrompt::Died);
+}
+
+// ── 0.46.19 — no new loss for a tool without a trusted ready signal ──
+
+#[test]
+fn first_prompt_fallback_is_strict_only_for_claude_and_grok() {
+    use k2_core::workspace::provider_resume::{injection_profile_for_provider, DEFAULT_INJECTION_PROFILE};
+    let fb = |p: &str| first_prompt_fallback(p, &injection_profile_for_provider(p));
+    assert_eq!(fb("claude"), None);
+    assert_eq!(fb("grok"), None);
+    // An unknown tool: the old wake's best effort (20s plus its settle).
+    assert_eq!(first_prompt_fallback("", &DEFAULT_INJECTION_PROFILE), Some(DEFAULT_WAKE_TIMEOUT + Duration::from_millis(400)));
+    assert_eq!(fb("my-own-agent"), Some(DEFAULT_WAKE_TIMEOUT + DEFAULT_INJECTION_PROFILE.post_spawn_settle));
+    // A tool whose ?2004h lies, and one we have not checked the signal of.
+    assert_eq!(fb("codex"), Some(DEFAULT_WAKE_TIMEOUT + Duration::from_millis(7000)));
+    assert_eq!(fb("cursor"), Some(DEFAULT_WAKE_TIMEOUT + Duration::from_millis(1000)));
+}
+
+#[test]
+fn first_prompt_unknown_tool_without_a_ready_signal_goes_after_the_old_wait() {
+    let fallback = Some(DEFAULT_WAKE_TIMEOUT + Duration::from_millis(400));
+    let old_wait = fallback.unwrap();
+    let just_before = old_wait - Duration::from_millis(100);
+    let rows = idle_claude_rows();
+    // No ready signal, still screen: waits until the old wait passed, then goes.
+    assert_eq!(first_prompt_step(true, &rows, false, FIRST_PROMPT_QUIET, just_before, fallback), FirstPrompt::Wait);
+    assert_eq!(first_prompt_step(true, &rows, false, FIRST_PROMPT_QUIET, old_wait, fallback), FirstPrompt::Ready);
+    // Still moving: waits.
+    assert_eq!(first_prompt_step(true, &rows, false, Duration::from_millis(100), old_wait, fallback), FirstPrompt::Wait);
+    // A recognised menu always holds, however long.
+    let long = Duration::from_secs(3600);
+    assert_eq!(first_prompt_step(true, &bypass_menu_rows(), false, long, long, fallback), FirstPrompt::Wait);
+    // claude and grok (no fallback) never go without their signal.
+    assert_eq!(first_prompt_step(true, &rows, false, long, long, None), FirstPrompt::Wait);
+}
+
+#[cfg(unix)]
+#[test]
+fn first_prompt_unknown_tool_gets_its_hello_after_the_old_wait_but_never_into_the_menu() {
+    // `cat` is an unknown tool that never turns bracketed paste on: the
+    // profile and fallback are what `hello_may_go` picks for it.
+    use k2_core::workspace::provider_resume::DEFAULT_INJECTION_PROFILE;
+    let profile = DEFAULT_INJECTION_PROFILE;
+    let fallback = first_prompt_fallback("", &profile);
+    let old_wait = fallback.expect("an unknown tool has a fallback");
+
+    let ready = spawn_cat_live();
+    show_on_cat(&ready, &idle_claude_rows());
+    let menu = spawn_cat_live();
+    show_on_cat(&menu, &bypass_menu_rows());
+    let (r2, m2) = (ready.clone(), menu.clone());
+    let at_prompt = std::thread::spawn(move || {
+        let t0 = std::time::Instant::now();
+        (wait_for_first_prompt(&r2, &profile, fallback, old_wait + Duration::from_secs(10)), t0.elapsed())
+    });
+    let on_menu = std::thread::spawn(move || {
+        wait_for_first_prompt(&m2, &profile, fallback, old_wait + Duration::from_secs(5))
+    });
+    let (got, took) = at_prompt.join().unwrap();
+    assert_eq!(got, FirstPrompt::Ready, "the still prompt gets its hello");
+    assert!(took >= old_wait, "only after the old wait ({took:?})");
+    assert_eq!(on_menu.join().unwrap(), FirstPrompt::Wait, "never into the menu, even after the old wait");
+    ready.0.kill();
+    menu.0.kill();
 }

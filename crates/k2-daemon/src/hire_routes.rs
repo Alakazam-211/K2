@@ -283,53 +283,120 @@ fn run_launches(jobs: Vec<apply::LaunchJob>, caller: HireCaller, instance: Strin
     }
     // In the daemon's runtime: starting a session needs one (`crate::rt`).
     let instance_for_log = instance.clone();
-    let spawned = crate::rt::spawn("hire-launch", move || {
-        for job in jobs {
-            let launched = crate::canonical_session::ensure_canonical_session(&job.path);
-            let (result, reason) = match (&launched, job.brief.as_deref()) {
-                (Err(e), _) => ("failed", Some(format!("launch {}: {e}", job.handle))),
-                (Ok(_), None) => ("ok", None),
-                // A just-started agent may open on a startup menu (Claude's
-                // Bypass Permissions accept, whose default is "No, exit"):
-                // the brief waits for its prompt and never answers the menu.
-                (Ok(o), Some(_)) if !crate::workspace_msg::hello_may_go(&o.session_id) => {
-                    ("failed", Some(format!("brief {}: its prompt never came (the agent exited, or a startup menu still shows)", job.handle)))
-                }
-                (Ok(_), Some(brief)) => {
-                    let r = deliver_recorded(
-                        &job.handle,
-                        brief,
-                        &from,
-                        "",
-                        true,
-                        crate::workspace_msg::DEFAULT_WAKE_TIMEOUT,
-                        "v1",
-                        &Sender::from_hire_caller(&caller, on_behalf_of.clone()),
-                    );
-                    if r.0.success {
-                        ("ok", None)
-                    } else {
-                        ("failed", Some(format!("brief {}: {}", job.handle, r.0.reason.clone().unwrap_or_default())))
-                    }
-                }
-            };
-            let db = k2_core::db::shared();
-            let conn = db.lock();
-            ledger::event(
-                &conn,
-                "agent-launch",
-                &caller,
-                Some(&instance),
-                None,
-                on_behalf_of.as_deref(),
-                result,
-                reason.as_deref(),
-                Some(&serde_json::json!({ "handle": job.handle, "brief": job.brief.is_some() })),
-            );
-        }
-    });
+    let steps = std::sync::Arc::new(DaemonLaunch { from, caller, instance, on_behalf_of });
+    let spawned = crate::rt::spawn("hire-launch", move || launch_jobs(steps, jobs));
     if let Err(e) = spawned {
         k2_core::log_debug!("[hire] launches for {instance_for_log} not started: {e}");
+    }
+}
+
+/// What [`launch_jobs`] does for one job, so the order and the per-brief
+/// tasks are testable without sessions ([`DaemonLaunch`] is the daemon's).
+pub(crate) trait LaunchSteps: Send + Sync + 'static {
+    /// Start the job's chat session; Ok: its PTY session id.
+    fn start(&self, path: &str) -> Result<String, String>;
+    /// The agent at `session_id` is at its prompt, ready for its brief
+    /// (`workspace_msg::hello_may_go`); false: it exited, or no prompt came.
+    fn prompt_ready(&self, session_id: &str) -> bool;
+    /// Deliver `brief` to `handle`; Err: the reason.
+    fn deliver(&self, handle: &str, brief: &str) -> Result<(), String>;
+    /// Record the job's `agent-launch` result.
+    fn record(&self, handle: &str, brief: bool, result: &'static str, reason: Option<String>);
+    /// Run `f` on its own task.
+    fn spawn(&self, f: Box<dyn FnOnce() + Send>) -> Result<(), String>;
+}
+
+/// Start each job's session one after another, in order. A job with a
+/// brief then waits for its own agent's prompt and delivers on its own task
+/// (0.46.19): an agent sitting on a startup menu (Claude's Bypass
+/// Permissions accept, whose default is "No, exit") holds only its own
+/// brief, never a later launch. Every job's result is recorded once.
+pub(crate) fn launch_jobs<S: LaunchSteps>(steps: std::sync::Arc<S>, jobs: Vec<apply::LaunchJob>) {
+    for job in jobs {
+        let session = match steps.start(&job.path) {
+            Ok(s) => s,
+            Err(e) => {
+                steps.record(&job.handle, job.brief.is_some(), "failed", Some(format!("launch {}: {e}", job.handle)));
+                continue;
+            }
+        };
+        let Some(brief) = job.brief else {
+            steps.record(&job.handle, false, "ok", None);
+            continue;
+        };
+        let handle = job.handle;
+        let (task_steps, task_handle) = (steps.clone(), handle.clone());
+        let task: Box<dyn FnOnce() + Send> = Box::new(move || {
+            let (result, reason) = if !task_steps.prompt_ready(&session) {
+                ("failed", Some(format!("brief {task_handle}: its prompt never came (the agent exited, or a startup menu still shows)")))
+            } else {
+                match task_steps.deliver(&task_handle, &brief) {
+                    Ok(()) => ("ok", None),
+                    Err(r) => ("failed", Some(format!("brief {task_handle}: {r}"))),
+                }
+            };
+            task_steps.record(&task_handle, true, result, reason);
+        });
+        if let Err(e) = steps.spawn(task) {
+            steps.record(&handle, true, "failed", Some(format!("brief {handle}: not started: {e}")));
+        }
+    }
+}
+
+/// The daemon's [`LaunchSteps`]: the canonical session, the first-prompt
+/// wait, a recorded delivery from the hirer, the hire ledger.
+struct DaemonLaunch {
+    from: String,
+    caller: HireCaller,
+    instance: String,
+    on_behalf_of: Option<String>,
+}
+
+impl LaunchSteps for DaemonLaunch {
+    fn start(&self, path: &str) -> Result<String, String> {
+        crate::canonical_session::ensure_canonical_session(path).map(|o| o.session_id)
+    }
+
+    fn prompt_ready(&self, session_id: &str) -> bool {
+        crate::workspace_msg::hello_may_go(session_id)
+    }
+
+    fn deliver(&self, handle: &str, brief: &str) -> Result<(), String> {
+        let (r, _) = deliver_recorded(
+            handle,
+            brief,
+            &self.from,
+            "",
+            true,
+            crate::workspace_msg::DEFAULT_WAKE_TIMEOUT,
+            "v1",
+            &Sender::from_hire_caller(&self.caller, self.on_behalf_of.clone()),
+        );
+        if r.success {
+            Ok(())
+        } else {
+            Err(r.reason.unwrap_or_default())
+        }
+    }
+
+    fn record(&self, handle: &str, brief: bool, result: &'static str, reason: Option<String>) {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        ledger::event(
+            &conn,
+            "agent-launch",
+            &self.caller,
+            Some(&self.instance),
+            None,
+            self.on_behalf_of.as_deref(),
+            result,
+            reason.as_deref(),
+            Some(&serde_json::json!({ "handle": handle, "brief": brief })),
+        );
+    }
+
+    fn spawn(&self, f: Box<dyn FnOnce() + Send>) -> Result<(), String> {
+        crate::rt::spawn("hire-brief", f).map(|_| ()).map_err(|e| e.to_string())
     }
 }
 

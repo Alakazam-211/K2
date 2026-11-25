@@ -1776,3 +1776,75 @@ fn every_hire_door_makes_the_folder_a_git_repo_unless_told_not_to() {
     assert_eq!(std::fs::read(parent.join(".git/HEAD")).unwrap(), head_before);
     assert_eq!(std::fs::read(parent.join(".git/config")).unwrap(), config_before);
 }
+
+// ── 0.46.19: a brief waits on its own task ───────────────────────────
+
+/// [`LaunchSteps`] with no sessions: `s-menu`'s agent sits on a startup
+/// menu (its prompt wait blocks until the test lets it go, then says no
+/// prompt came); `s-prompt`'s is at its prompt.
+struct FakeLaunch {
+    started: std::sync::Mutex<Vec<String>>,
+    delivered: std::sync::Mutex<Vec<String>>,
+    records: std::sync::Mutex<Vec<(String, &'static str)>>,
+    release_menu: std::sync::Mutex<std::sync::mpsc::Receiver<()>>,
+}
+
+impl LaunchSteps for FakeLaunch {
+    fn start(&self, path: &str) -> Result<String, String> {
+        self.started.lock().unwrap().push(path.to_string());
+        Ok(if path.ends_with("menu") { "s-menu".into() } else { "s-prompt".into() })
+    }
+    fn prompt_ready(&self, session_id: &str) -> bool {
+        if session_id == "s-menu" {
+            let _ = self.release_menu.lock().unwrap().recv_timeout(std::time::Duration::from_secs(30));
+            return false;
+        }
+        true
+    }
+    fn deliver(&self, handle: &str, _brief: &str) -> Result<(), String> {
+        self.delivered.lock().unwrap().push(handle.to_string());
+        Ok(())
+    }
+    fn record(&self, handle: &str, _brief: bool, result: &'static str, _reason: Option<String>) {
+        self.records.lock().unwrap().push((handle.to_string(), result));
+    }
+    fn spawn(&self, f: Box<dyn FnOnce() + Send>) -> Result<(), String> {
+        std::thread::spawn(f);
+        Ok(())
+    }
+}
+
+fn job(handle: &str, path: &str) -> apply::LaunchJob {
+    apply::LaunchJob { path: path.into(), handle: handle.into(), workspace_id: uniq("ws"), brief: Some(format!("brief for {handle}")) }
+}
+
+#[test]
+fn hire_brief_behind_a_startup_menu_never_holds_up_the_next_launch() {
+    use std::time::{Duration as D, Instant};
+    let (release, rx) = std::sync::mpsc::channel::<()>();
+    let steps = std::sync::Arc::new(FakeLaunch {
+        started: Default::default(),
+        delivered: Default::default(),
+        records: Default::default(),
+        release_menu: std::sync::Mutex::new(rx),
+    });
+    let t0 = Instant::now();
+    launch_jobs(steps.clone(), vec![job("first", "/agents/menu"), job("second", "/agents/prompt")]);
+    // Sessions start one after another, in order.
+    assert_eq!(*steps.started.lock().unwrap(), vec!["/agents/menu".to_string(), "/agents/prompt".to_string()]);
+    // The second brief goes while the first agent still sits on its menu.
+    while steps.delivered.lock().unwrap().is_empty() && t0.elapsed() < D::from_secs(5) {
+        std::thread::sleep(D::from_millis(20));
+    }
+    assert!(t0.elapsed() < D::from_secs(5), "the second brief waited on the first agent's menu ({:?})", t0.elapsed());
+    assert_eq!(*steps.delivered.lock().unwrap(), vec!["second".to_string()]);
+    assert_eq!(*steps.records.lock().unwrap(), vec![("second".to_string(), "ok")]);
+    // The first never gets its brief; its result is recorded once its wait ends.
+    release.send(()).unwrap();
+    let t1 = Instant::now();
+    while steps.records.lock().unwrap().len() < 2 && t1.elapsed() < D::from_secs(5) {
+        std::thread::sleep(D::from_millis(20));
+    }
+    assert_eq!(*steps.delivered.lock().unwrap(), vec!["second".to_string()]);
+    assert_eq!(steps.records.lock().unwrap()[1], ("first".to_string(), "failed"));
+}

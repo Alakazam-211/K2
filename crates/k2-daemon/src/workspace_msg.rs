@@ -1654,34 +1654,66 @@ pub(crate) enum FirstPrompt {
     Died,
 }
 
+/// When a first hello may go without the provider's ready signal: `None`
+/// for a provider whose bracketed-paste signal is trusted (claude, and
+/// grok, whose `?2004h` follows its mount in the 2026-07 study), so it
+/// waits for that signal however long; otherwise the old wake's
+/// best-effort point, [`DEFAULT_WAKE_TIMEOUT`] plus the profile's settle
+/// (an unknown tool, or one whose `?2004h` lies), so a tool that never
+/// turns bracketed paste on still gets its hello as it did before.
+pub(crate) fn first_prompt_fallback(
+    provider: &str,
+    profile: &k2_core::workspace::provider_resume::InjectionProfile,
+) -> Option<Duration> {
+    if profile.ready_via_bracketed_paste && matches!(provider, "claude" | "grok") {
+        None
+    } else {
+        Some(DEFAULT_WAKE_TIMEOUT + profile.post_spawn_settle)
+    }
+}
+
 /// Pure: whether a just-started agent's first hello may go now.
 /// `ready_signal` is the provider's (bracketed paste on for claude and
 /// grok; for a provider whose `?2004h` lies, its settle passed with no
 /// menu on screen). A blank screen or any startup menu
-/// ([`screen_shows_startup_menu`]) always waits, whatever the signal says.
+/// ([`screen_shows_startup_menu`]) always waits, whatever else holds.
 /// With the signal on, the screen must have been still for
 /// [`FIRST_PROMPT_QUIET`]; an agent already busy (its screen keeps moving)
 /// is sent to once `waited` passes [`DEFAULT_WAKE_TIMEOUT`], as a wake is.
-pub(crate) fn first_prompt_step(alive: bool, rows: &[String], ready_signal: bool, quiet_for: Duration, waited: Duration) -> FirstPrompt {
+/// Without the signal, a provider with a `fallback_after`
+/// ([`first_prompt_fallback`]) is sent to once `waited` passes it and the
+/// screen is still.
+pub(crate) fn first_prompt_step(
+    alive: bool,
+    rows: &[String],
+    ready_signal: bool,
+    quiet_for: Duration,
+    waited: Duration,
+    fallback_after: Option<Duration>,
+) -> FirstPrompt {
     if !alive {
         return FirstPrompt::Died;
     }
-    if rows.iter().all(|r| r.trim().is_empty()) || screen_shows_startup_menu(rows) || !ready_signal {
+    if rows.iter().all(|r| r.trim().is_empty()) || screen_shows_startup_menu(rows) {
         return FirstPrompt::Wait;
     }
-    if quiet_for >= FIRST_PROMPT_QUIET || waited >= DEFAULT_WAKE_TIMEOUT {
-        FirstPrompt::Ready
-    } else {
-        FirstPrompt::Wait
+    let quiet = quiet_for >= FIRST_PROMPT_QUIET;
+    if ready_signal && (quiet || waited >= DEFAULT_WAKE_TIMEOUT) {
+        return FirstPrompt::Ready;
     }
+    if quiet && fallback_after.is_some_and(|f| waited >= f) {
+        return FirstPrompt::Ready;
+    }
+    FirstPrompt::Wait
 }
 
 /// Wait until `live` (just started) shows its input prompt, polling
-/// [`first_prompt_step`], or `ceiling` passes ([`FirstPrompt::Wait`]: do
-/// not send).
+/// [`first_prompt_step`] with `fallback_after` ([`first_prompt_fallback`]),
+/// or `ceiling` passes ([`FirstPrompt::Wait`]: do not send).
 pub(crate) fn wait_for_first_prompt(
     live: &session_lookup::LiveSession,
     profile: &k2_core::workspace::provider_resume::InjectionProfile,
+    fallback_after: Option<Duration>,
     ceiling: Duration,
 ) -> FirstPrompt {
     let start = std::time::Instant::now();
@@ -1706,7 +1738,14 @@ pub(crate) fn wait_for_first_prompt(
         } else {
             now.duration_since(clear_since) >= profile.post_spawn_settle.max(WAKE_MIN_SETTLE)
         };
-        let step = first_prompt_step(alive, &rows, ready_signal, now.duration_since(stable_since), now.duration_since(start));
+        let step = first_prompt_step(
+            alive,
+            &rows,
+            ready_signal,
+            now.duration_since(stable_since),
+            now.duration_since(start),
+            fallback_after,
+        );
         if step != FirstPrompt::Wait {
             return step;
         }
@@ -1728,7 +1767,9 @@ pub(crate) fn wait_for_first_prompt(
 /// template hire's hello): wait for the session `session_id`'s input
 /// prompt ([`wait_for_first_prompt`], up to [`FIRST_PROMPT_CEILING`]).
 /// True: send now. False: the agent exited, or no prompt came (a startup
-/// menu still shows): do not send. A session that isn't live (any more)
+/// menu still shows, or claude or grok never turned its ready signal on):
+/// do not send. Any other tool gets the old wake's best effort
+/// ([`first_prompt_fallback`]). A session that isn't live (any more)
 /// is true: the delivery wakes it and waits as a wake does, and the
 /// chokepoint still holds on Claude's Bypass Permissions menu.
 pub(crate) fn hello_may_go(session_id: &str) -> bool {
@@ -1741,7 +1782,8 @@ pub(crate) fn hello_may_go(session_id: &str) -> bool {
         .map(|p| p.provider)
         .unwrap_or("");
     let profile = k2_core::workspace::provider_resume::injection_profile_for_provider(provider);
-    wait_for_first_prompt(&live, &profile, FIRST_PROMPT_CEILING) == FirstPrompt::Ready
+    let fallback = first_prompt_fallback(provider, &profile);
+    wait_for_first_prompt(&live, &profile, fallback, FIRST_PROMPT_CEILING) == FirstPrompt::Ready
 }
 
 /// Inject `payload` + submit into `live`, with paste framing and an

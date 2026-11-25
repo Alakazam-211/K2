@@ -2355,3 +2355,59 @@ fn live_start_stop_roundtrip() {
     stop("test").expect("stop live tunnel");
     assert!(!status().running);
 }
+
+// ── multi-zone A9a: the names in status ──
+
+/// Status shows the switch always, the zone of a held list when there is
+/// one, and (running) the names primary first, `public_url` being the
+/// first. With no list, a k2.dev box reads exactly as before plus
+/// `names_mode: off` and its one built name.
+#[test]
+fn status_shows_the_names_with_and_without_a_list() {
+    use crate::tunnel::names;
+    with_temp_home(|| {
+        let _reach = TestReachability::install(|_| true);
+        super::super::relay_list::reset_state_for_test();
+        names::reset_for_test();
+        seed_two_relays();
+        let cfg = config::load().expect("load");
+
+        // No list: the built name.
+        let st = start(None, 57839, &FrpcBinary::Explicit(true_bin())).expect("start");
+        assert_eq!(st.public_url.as_deref(), Some("https://rosson.k2.dev"));
+        assert_eq!(st.names, vec!["rosson.k2.dev".to_string()]);
+        assert_eq!(st.names_mode, "off");
+        assert_eq!(st.primary_zone, None);
+        let v = serde_json::to_value(status()).expect("status JSON");
+        assert_eq!(v["names"], serde_json::json!(["rosson.k2.dev"]), "{v}");
+        assert_eq!(v["names_mode"], "off", "{v}");
+        assert!(v["primary_zone"].is_null() && v.get("primary_zone").is_some(), "null with no list: {v}");
+        stop("test").expect("stop");
+        let off = status();
+        assert_eq!((off.names.clone(), off.names_mode, off.primary_zone.clone()), (Vec::<String>::new(), "off", None));
+        let v = serde_json::to_value(&off).expect("stopped status JSON");
+        assert_eq!(v["names"], serde_json::json!([]), "always there, empty while stopped: {v}");
+        assert!(v.get("primary_zone").is_some() && v["primary_zone"].is_null(), "{v}");
+        assert_eq!(v["names_mode"], "off", "{v}");
+
+        // A list whose primary zone is not k2.dev: on by itself, the list's
+        // names primary first.
+        let body = r#"{"names":[{"zone":"k2.dev","fqdn":"rosson.k2.dev","features":["e2e"]},{"zone":"partner.example","fqdn":"rosson.partner.example","features":["e2e"]}],"primaryZone":"partner.example","namesVersion":2,"namesStatus":"ok"}"#;
+        let wire: names::WireNames = serde_json::from_str(body).expect("a names block");
+        assert_eq!(names::apply(&names::parse(&wire), &cfg), names::ApplyOutcome::Replaced);
+        let st = start(None, 57839, &FrpcBinary::Explicit(true_bin())).expect("start again");
+        assert_eq!(st.public_url.as_deref(), Some("https://rosson.partner.example"));
+        assert_eq!(
+            st.names,
+            vec!["rosson.partner.example".to_string(), "rosson.k2.dev".to_string()]
+        );
+        assert_eq!(st.names_mode, "on");
+        assert_eq!(st.primary_zone.as_deref(), Some("partner.example"));
+        stop("test").expect("stop");
+        let off = status();
+        assert!(off.names.is_empty(), "no names while the tunnel isn't running");
+        assert_eq!(off.names_mode, "on");
+        assert_eq!(off.primary_zone.as_deref(), Some("partner.example"));
+        names::reset_for_test();
+    });
+}

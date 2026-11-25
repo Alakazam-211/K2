@@ -1123,6 +1123,20 @@ pub struct TunnelStatus {
     /// `provisioned` / `default`), its order, and the last k2.dev refresh.
     /// Always emitted.
     pub relay_list: super::relay_list::RelayListStatus,
+    /// Multi-zone A9a: every name of this box, primary first, as the names
+    /// seam gives them (the list's when the switch is on, else the built
+    /// `<subdomain>.k2.dev`). `public_url` is the first one. Always
+    /// emitted: `[]` while the tunnel isn't running.
+    pub names: Vec<String>,
+    /// Multi-zone A9a: whether the names come from the list, `on` or
+    /// `off` ([`super::names::Mode::public_str`]). Shadow, an internal
+    /// rollout stage that changes nothing a client sees, reads `off`; it
+    /// shows only in the daemon log. Always emitted.
+    pub names_mode: &'static str,
+    /// Multi-zone A9a: the primary zone in the names list the control
+    /// plane sent; `null` with no list. A value other than k2.dev means
+    /// the box's address is managed by its provider. Always emitted.
+    pub primary_zone: Option<String>,
 }
 
 impl TunnelStatus {
@@ -1151,6 +1165,9 @@ impl TunnelStatus {
             failover: None,
             token_locked: cfg.token_read_error.clone(),
             relay_list,
+            names: Vec::new(),
+            names_mode: super::names::mode_for(&cfg).public_str(),
+            primary_zone: super::names::held_primary_zone(),
         }
     }
 }
@@ -1887,6 +1904,9 @@ fn status_from(st: &ConnectorState) -> TunnelStatus {
             .clone(),
         token_locked: None,
         relay_list,
+        names: if sub.is_empty() { Vec::new() } else { super::names::hosts(&st.cfg, sub) },
+        names_mode: super::names::mode_for(&st.cfg).public_str(),
+        primary_zone: super::names::held_primary_zone(),
     }
 }
 

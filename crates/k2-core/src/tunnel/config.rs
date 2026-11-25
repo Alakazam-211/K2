@@ -219,13 +219,16 @@ pub struct TunnelConfig {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub relay_default: Option<String>,
 
+    /// names_mode: set by K2's rollout on boxes named under k2.dev; don't
+    /// edit it by hand. A box whose address its provider manages ignores it.
+    ///
     /// Multi-zone step A2: where the box's names come from (`off`,
     /// `shadow`, `on`; see [`super::names::Mode`] and
     /// [`super::names::mode_for`]). Absent = `off`, the built
     /// `<label>.k2.dev`, unless the names list's primary zone is not k2.dev.
     /// A loose string like `failover`: an unknown value never makes
-    /// `tunnel.json` unreadable. Set by hand or by the operator, never by a
-    /// route: [`super::TunnelConfigUpdate`] does not carry it.
+    /// `tunnel.json` unreadable. Never set by a route:
+    /// [`super::TunnelConfigUpdate`] does not carry it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub names_mode: Option<String>,
 

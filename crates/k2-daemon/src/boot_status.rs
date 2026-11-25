@@ -358,8 +358,9 @@ pub fn server_id() -> Option<String> {
     }
 }
 
-/// homes-sync-v1: this box's public host key (`<sub>.k2.dev`) when a
-/// tunnel is configured with a token, else `None`.
+/// homes-sync-v1: this box's public host key (`<sub>.k2.dev`, or the
+/// names list's primary when the switch is on) when a tunnel is configured
+/// with a token, else `None`.
 pub fn public_host() -> Option<String> {
     let cfg = k2_core::tunnel::config::load().ok().filter(|c| !c.token.trim().is_empty())?;
     let url = cfg.public_url()?;

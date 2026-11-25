@@ -1784,7 +1784,7 @@ export interface AppMe {
   readonly kind: 'guest' | 'app' | 'token'
   readonly ok: boolean
   readonly principalId: string | null
-  /** <label>.k2.dev when the server has a tunnel. */
+  /** The server's primary name when it has a tunnel: <label>.k2.dev, or the primary name its provider manages. */
   readonly publicHost: string | null
   readonly rooms: AppMeRoom[]
   /** This server's stable id (key rows across servers by serverId + room). */

@@ -644,7 +644,7 @@ impl Mode {
         }
     }
 
-    /// The status and log name.
+    /// The log name (and the `tunnel.json` value).
     pub fn as_str(self) -> &'static str {
         match self {
             Mode::Off => "off",
@@ -652,6 +652,34 @@ impl Mode {
             Mode::On => "on",
         }
     }
+
+    /// The name status shows: `on` or `off`. Shadow is an internal rollout
+    /// stage that changes nothing a client sees, so it reads `off`; the
+    /// daemon log says when a box is in it.
+    pub fn public_str(self) -> &'static str {
+        match self {
+            Mode::On => "on",
+            Mode::Off | Mode::Shadow => "off",
+        }
+    }
+}
+
+/// The mode last logged, so the log says once when it changes.
+static MODE_LOGGED: Mutex<Option<Mode>> = Mutex::new(None);
+
+/// Log the mode in force when it changes: the start line for shadow (the
+/// only place shadow shows), and a line for each later change.
+fn note_mode(m: Mode) {
+    let mut last = MODE_LOGGED.lock().unwrap_or_else(|p| p.into_inner());
+    if *last == Some(m) {
+        return;
+    }
+    if m == Mode::Shadow {
+        crate::log_debug!("[tunnel/names] names switch: shadow; the list is compared, not used");
+    } else if last.is_some() {
+        crate::log_debug!("[tunnel/names] names switch: {}", m.as_str());
+    }
+    *last = Some(m);
 }
 
 /// The switch in force for `cfg`, in this order:
@@ -664,7 +692,9 @@ impl Mode {
 /// An unknown value is ignored, never fatal.
 pub fn mode_for(cfg: &TunnelConfig) -> Mode {
     let env = env_override();
-    mode_from(env.as_deref(), cfg.names_mode.as_deref(), current().as_ref())
+    let m = mode_from(env.as_deref(), cfg.names_mode.as_deref(), current().as_ref());
+    note_mode(m);
+    m
 }
 
 /// [`mode_for`] the `tunnel.json` on disk, read without the token (never
@@ -703,6 +733,13 @@ pub fn this_primary_host(label: &str) -> String {
 pub fn hosts(cfg: &TunnelConfig, label: &str) -> Vec<String> {
     let mode = mode_for(cfg);
     hosts_in(mode, current().as_ref(), label)
+}
+
+/// The primary zone of the held list (`None`: no active list). Memory
+/// only. Status shows it; a value other than k2.dev means the control
+/// plane manages this box's names.
+pub fn held_primary_zone() -> Option<String> {
+    current().map(|n| n.primary_zone)
 }
 
 fn primary_host_in(mode: Mode, names: Option<&Names>, label: &str) -> String {
@@ -1284,6 +1321,15 @@ mod tests {
         assert_eq!(Mode::default(), Mode::Off);
     }
 
+    /// Status shows only `on` or `off`: shadow changes nothing a client
+    /// sees, so it reads `off` (the daemon log says when a box is in it).
+    #[test]
+    fn status_shows_shadow_as_off() {
+        assert_eq!(Mode::On.public_str(), "on");
+        assert_eq!(Mode::Off.public_str(), "off");
+        assert_eq!(Mode::Shadow.public_str(), "off");
+    }
+
     /// A k2.dev box is off unless tunnel.json says otherwise; a box whose
     /// primary zone is not k2.dev is on by itself; the env var overrides
     /// both (tests only); unknown values are ignored.
@@ -1395,6 +1441,15 @@ mod tests {
             assert_eq!(primary_host(&c, "acme"), "acme.k2.dev", "shadow: built, disagreement logged");
             c.names_mode = Some("on".to_string());
             assert_eq!(primary_host(&c, "acme"), "renamed.k2.dev", "on: the list");
+            // The public URL (status, /boot-status publicHost) follows it.
+            c.subdomain = " acme ".to_string();
+            assert_eq!(c.public_url().as_deref(), Some("https://renamed.k2.dev"));
+            assert_eq!(held_primary_zone().as_deref(), Some("k2.dev"));
+            c.names_mode = Some("off".to_string());
+            assert_eq!(c.public_url().as_deref(), Some("https://acme.k2.dev"), "off: as before");
+            c.subdomain = String::new();
+            assert_eq!(c.public_url(), None);
+            c.names_mode = Some("on".to_string());
 
             // this_primary_host reads the switch from tunnel.json on disk.
             crate::tunnel::config::save(&c).expect("save");

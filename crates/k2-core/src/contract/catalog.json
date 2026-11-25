@@ -6703,7 +6703,7 @@
               "string",
               "null"
             ],
-            "description": "<label>.k2.dev when the server has a tunnel."
+            "description": "The server's primary name when it has a tunnel: <label>.k2.dev, or the primary name its provider manages."
           },
           "instanceId": {
             "type": "string",

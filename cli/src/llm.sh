@@ -229,7 +229,7 @@ print((v.get("login") or {}).get("loginId") or "")
     trap '_llma_post login/cancel "$(_llma_json loginId "$_LLMA_LOGIN_ID")" >/dev/null 2>&1; echo "cancelled" >&2; exit 130' INT TERM
     local poll
     _envn_into poll LLMA_POLL_SECS 2
-    local shown_url="" shown_code="" shown_banner="" prompted=0
+    local shown_url="" shown_code="" shown_banner="" prompted=0 shown_install=0
     local deadline=$(( $(date +%s) + 1200 ))
     while :; do
         _llma_get login/status "loginId=$(urlencode "$login_id")"
@@ -274,6 +274,13 @@ print("\x1f".join([one(l.get("state")), one(l.get("url")), one(l.get("code")), o
                 fi
                 _setup_kessel_hint
                 exit 0
+                ;;
+            installing)
+                # The server installs the tool first; the sign-in starts after.
+                if [ "$shown_install" = "0" ]; then
+                    shown_install=1
+                    echo "Installing ${tool}... this can take a few minutes."
+                fi
                 ;;
             failed|timed_out|cancelled)
                 trap - INT TERM

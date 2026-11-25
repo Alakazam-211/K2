@@ -165,7 +165,7 @@ FOR = {"address": "builder/2", "workspaceId": "proj-1", "sessionKey": "tab-p2", 
        "windows": [{"label": "Session", "used": 0.41496, "usedPercent": 41.5, "resetsAt": "2099-01-01T00:00:00Z", "chip": True},
                    {"label": "Weekly", "used": 0.2, "usedPercent": 20.0, "resetsAt": "2099-01-07T00:00:00Z", "chip": True}],
        "nextStart": {"accountId": "acc_key", "source": "pinned"}}
-state = {"polls": 0, "input": None}
+state = {"polls": 0, "input": None, "label": None}
 
 EXPIRED_NOTE = ("Its access token expired on 2026-11-16 11:02 UTC. Its sign-in is still good: "
                 "Claude renews it by itself the next time it runs on this token. Nothing to do.")
@@ -272,10 +272,16 @@ class H(BaseHTTPRequestHandler):
         elif verb in ("add", "login"):
             state["polls"] = 0
             state["input"] = None
+            state["label"] = b.get("label")
             out = {"account": acct("acc_new", "fresh", False, "signing_in"), "login": login("signing_in")["login"]}
         elif verb == "login/status":
             state["polls"] += 1
-            if state["input"] is not None:
+            if state["label"] == "install-fails":
+                out = login("failed", done=True,
+                            error="The server could not install Claude: installer exited 6: curl: (6) Could not resolve host")
+            elif state["label"] == "needs-install" and state["polls"] <= 2:
+                out = login("installing")
+            elif state["input"] is not None:
                 out = login("signed_in", done=True, offerMakeActive=True)
             elif state["polls"] == 1:
                 out = login("waiting_for_browser", url="https://signin.example.test/authorize?x=1", code="WXYZ-1234")
@@ -516,6 +522,22 @@ assert_contains "says cancelled" "$(cat "$WORK/err")" "cancelled"
 assert_eq "cancel was posted" "$(last path)" "/cli/llm/accounts/login/cancel"
 assert_eq "add without --device asks for this computer" \
     "$(grep '/cli/llm/accounts/add' "$WORK/reqs.jsonl" | tail -n 1 | python3 -c 'import json,sys; print(json.loads(json.load(sys.stdin)["body"])["mode"])')" "this_computer"
+
+echo "== add: the server installs the tool first =="
+set +e
+out="$(printf '%s\n' "$PASTED" | owner llm tokens add claude needs-install --device 2>"$WORK/err")"; rc=$?
+set -e
+assert_eq "install then sign-in: exit 0" "$rc" "0"
+assert_contains "says it is installing" "$out" "Installing claude... this can take a few minutes."
+assert_eq "the installing line is printed once" "$(printf '%s\n' "$out" | grep -c 'Installing claude')" "1"
+assert_contains "then the sign-in page" "$out" "Open this page to sign in: https://signin.example.test/authorize?x=1"
+
+echo "== add: a failed install prints the server's words =="
+set +e
+out="$(owner llm tokens add claude install-fails --device </dev/null 2>"$WORK/err")"; rc=$?
+set -e
+assert_eq "failed install: exit 1" "$rc" "1"
+assert_contains "the server's words" "$(cat "$WORK/err")" "sign-in failed: The server could not install Claude: installer exited 6: curl: (6) Could not resolve host"
 
 # ── 4. pins + API keys ───────────────────────────────────────────────
 echo "== pins =="

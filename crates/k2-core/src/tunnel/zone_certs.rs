@@ -551,7 +551,9 @@ mod tests {
             {
                 use std::os::unix::fs::PermissionsExt;
                 let p = chain_path("partner.example").unwrap();
-                let mode = |p: &std::path::Path| fs::metadata(p).unwrap().permissions().mode() & 0o777;
+                fn mode(p: &std::path::Path) -> u32 {
+                    fs::metadata(p).unwrap().permissions().mode() & 0o777
+                }
                 assert_eq!(mode(&p), 0o644);
                 assert_eq!(mode(p.parent().unwrap()), 0o700);
                 assert_eq!(mode(&super::super::tls::key_path()), 0o600, "the box key stays 0600");

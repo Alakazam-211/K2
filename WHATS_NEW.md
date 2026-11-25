@@ -88,6 +88,11 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 - Database migrations run directly against Postgres, one transaction per file: psql meta-commands are refused with the file and line, CREATE INDEX CONCURRENTLY can't run in a migration (use CREATE INDEX), and a migration can't change a database or role setting (ALTER DATABASE or ALTER ROLE … SET).
 - App roles can no longer run the built-in functions that execute SQL given as text: the `*_to_xml` family (`query_to_xml`, `table_to_xml`, `cursor_to_xml`, `schema_to_xml`, `database_to_xml` and their `xmlschema` forms), `ts_stat` and `ts_rewrite`.
 
+### Databases
+- **An imported Supabase database keeps `supabase_migrations.schema_migrations`, and every later migration is recorded there too** (`k2 db import supabase … --no-schema-migrations` drops it, as before).
+- **`k2 app compat on` works right after `k2 db import supabase`;** before, it refused the imported `auth` schema.
+- **Migrations from an App's CI as SQL text:** `k2 db migrate --sql - --version V --name N`, or an App key with the new `migrate` scope calling `POST /v1/apps/<id>/db/migrate`. Each runs in one transaction through the migration rules, is recorded in both ledgers, and a failure changes nothing.
+
 ### Workspaces
 - **Worktrees, Land and K2's own git status and diff in a folder you haven't trusted no longer run programs named in that repository's settings; trust the folder first.** New worktree (the Changes tab, `k2 sidecar new --worktree`, delegating a work item) and Land answer `git_config_runs_programs` and put the folder's trust card in front of you, before anything is made. K2's status and diffs (`k2 compute run --dirty`, the Land sheet, retire, the AI-commit context) now read the repository without running git. Your own global git settings, such as Git LFS, keep working, and a trusted folder or one K2 made works as before.
 - If an agent's repo settings name a program (for example a credential helper or hooks folder), K2 asks you to trust the folder before it stages, commits or makes a worktree there. CI's watch asks the same before it fetches.

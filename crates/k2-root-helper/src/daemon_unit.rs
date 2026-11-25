@@ -3,7 +3,8 @@
 //!
 //! `daemon handoff-dropin install|remove` writes (or removes)
 //! `/etc/systemd/system/<unit>.d/k2-handoff.conf` — the canned
-//! [`k2_root_proto::templates::handoff_dropin`] bytes — then runs
+//! [`k2_root_proto::templates::handoff_dropin`] bytes (a file in the old
+//! K2 words is left as it is) — then runs
 //! `systemctl daemon-reload`. Since 0.46.5 `install` also reloads when the
 //! file was already right but systemd reports `NeedDaemonReload=yes` for
 //! the unit (no new argv, so no protocol bump).
@@ -21,7 +22,8 @@
 use std::ffi::OsStr;
 
 use k2_root_proto::paths::{HANDOFF_DROPIN_FILE, SYSTEMCTL, SYSTEMD_SYSTEM_DIR};
-use k2_root_proto::templates::handoff_dropin;
+use k2_root_proto::templates::handoff_dropin_in;
+use k2_root_proto::words::{ours, Words};
 
 use crate::caller::{self, Caller, DaemonEntry};
 use crate::ctx::{Ctx, Fail, HResult};
@@ -55,6 +57,33 @@ pub(crate) fn set_dropin(
     bytes: Option<&[u8]>,
     what: &str,
 ) -> HResult<bool> {
+    let same = |found: &[u8]| Some(found) == bytes;
+    set_dropin_unless(ctx, unit, file, bytes.map(|b| (b, &same as &dyn Fn(&[u8]) -> bool)), what)
+}
+
+/// [`set_dropin`] for a canned drop-in that has an old K2 form
+/// ([`k2_root_proto::words`]): `install` writes the current form and
+/// leaves a file already in either form as it is; `!install` removes it.
+pub(crate) fn set_dropin_ours<T: AsRef<[u8]>>(
+    ctx: &Ctx,
+    unit: &str,
+    file: &str,
+    render: impl Fn(Words) -> T,
+    install: bool,
+    what: &str,
+) -> HResult<bool> {
+    let now = render(Words::Neutral);
+    let same = |found: &[u8]| ours(found, &render);
+    set_dropin_unless(ctx, unit, file, install.then(|| (now.as_ref(), &same as &dyn Fn(&[u8]) -> bool)), what)
+}
+
+fn set_dropin_unless(
+    ctx: &Ctx,
+    unit: &str,
+    file: &str,
+    bytes: Option<(&[u8], &dyn Fn(&[u8]) -> bool)>,
+    what: &str,
+) -> HResult<bool> {
     let base = ctx
         .dir(SYSTEMD_SYSTEM_DIR)
         .map_err(|e| Fail::io_err("open /etc/systemd/system", e))?;
@@ -64,7 +93,7 @@ pub(crate) fn set_dropin(
     let not_dir = || Fail::state(format!("{what} refused: the unit's drop-in dir is not a directory"));
     let not_file = || Fail::state(format!("{what} refused: {file} is not a regular file"));
     match bytes {
-        Some(want) => {
+        Some((want, same)) => {
             match base.kind(dname).map_err(|e| Fail::io_err("stat", e))? {
                 Kind::Missing => base
                     .mkdir(dname, 0o755)
@@ -82,7 +111,7 @@ pub(crate) fn set_dropin(
             let same = dir
                 .read_file(fname, 64 * 1024)
                 .map_err(|e| Fail::io_err("read drop-in", e))?
-                .is_some_and(|b| b == want);
+                .is_some_and(|b| same(&b[..]));
             if !same {
                 dir.write_atomic(fname, want, 0o644, ctx.root_owner())
                     .map_err(|e| Fail::io_err("write drop-in", e))?;
@@ -112,11 +141,20 @@ pub(crate) fn set_dropin(
 /// Read one drop-in for status: `Some(true)` = the canned bytes,
 /// `Some(false)` = something else, `None` = absent (or unreadable).
 pub(crate) fn dropin_matches(ctx: &Ctx, unit: &str, file: &str, want: &[u8]) -> Option<bool> {
+    read_dropin(ctx, unit, file).map(|b| b == want)
+}
+
+/// [`dropin_matches`] for a canned drop-in that has an old K2 form:
+/// `Some(true)` for either form.
+pub(crate) fn dropin_ours<T: AsRef<[u8]>>(ctx: &Ctx, unit: &str, file: &str, render: impl Fn(Words) -> T) -> Option<bool> {
+    read_dropin(ctx, unit, file).map(|b| ours(&b, render))
+}
+
+fn read_dropin(ctx: &Ctx, unit: &str, file: &str) -> Option<Vec<u8>> {
     let base = ctx.dir(SYSTEMD_SYSTEM_DIR).ok()?;
     let dname = format!("{unit}.d");
     let dir = base.sub(OsStr::new(&dname)).ok()?;
-    let b = dir.read_file(OsStr::new(file), 64 * 1024).ok()??;
-    Some(b == want)
+    dir.read_file(OsStr::new(file), 64 * 1024).ok()?
 }
 
 pub fn handoff_dropin_set(ctx: &Ctx, who: &Caller, install: bool) -> HResult<serde_json::Value> {
@@ -126,8 +164,7 @@ pub fn handoff_dropin_set(ctx: &Ctx, who: &Caller, install: bool) -> HResult<ser
             "user-scope unit: the daemon writes its own drop-in (no root needed)",
         ));
     }
-    let bytes = install.then(|| handoff_dropin().as_bytes());
-    let changed = set_dropin(ctx, &d.unit, HANDOFF_DROPIN_FILE, bytes, "handoff-dropin")?;
+    let changed = set_dropin_ours(ctx, &d.unit, HANDOFF_DROPIN_FILE, handoff_dropin_in, install, "handoff-dropin")?;
     // 0.46.5: an unchanged file can still be unloaded (written by an older
     // helper that failed its reload, or by hand): reload when systemd says
     // the unit's loaded config is stale, so the daemon never needs a

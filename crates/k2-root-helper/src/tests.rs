@@ -2265,6 +2265,26 @@ fn handoff_dropin_install_is_canned_idempotent_and_reloads_once() {
     assert_eq!(reloads(&t), 3);
 }
 
+/// A box whose drop-in an older helper wrote in the K2 words: the same
+/// lines, so install leaves it as it is (nothing rewritten, no reload) and
+/// the daemon reads it as current.
+#[test]
+fn handoff_dropin_install_keeps_the_k2_form() {
+    let t = box_root();
+    std::fs::create_dir_all(t.p("/etc/systemd/system/k2-daemon.service.d")).unwrap();
+    let k2 = k2_root_proto::templates::handoff_dropin_in(k2_root_proto::words::Words::K2);
+    assert_ne!(k2, k2_root_proto::templates::handoff_dropin());
+    std::fs::write(t.p(HANDOFF_DROPIN), k2).unwrap();
+    let o = t.call(&["daemon", "handoff-dropin", "install"]);
+    ok(&o);
+    let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    assert_eq!(v["changed"], false);
+    assert_eq!(std::fs::read_to_string(t.p(HANDOFF_DROPIN)).unwrap(), k2);
+    assert_eq!(reloads(&t), 0);
+    ok(&t.call(&["daemon", "handoff-dropin", "remove"]));
+    assert!(!t.p(HANDOFF_DROPIN).exists());
+}
+
 /// A box updated from 0.46.0 holds the drop-in without `OOMPolicy=`; the
 /// boot-time install must rewrite it (and reload) so an OOM-killed agent
 /// no longer stops the whole daemon unit.

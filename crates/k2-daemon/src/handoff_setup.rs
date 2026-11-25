@@ -43,7 +43,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use serde_json::{json, Value};
 
 use k2_core::{cli_name, log_debug};
-use k2_root_proto::templates::handoff_dropin;
+use k2_root_proto::templates::{handoff_dropin, handoff_dropin_in};
+use k2_root_proto::words::ours;
 use k2_root_proto::version::HANDOFF_MIN_PROTOCOL;
 use k2_core::brand::CLI_NAME;
 
@@ -78,10 +79,12 @@ fn dropin_path(unit: &str, scope: &str) -> Option<std::path::PathBuf> {
     }
 }
 
-/// Whether the file at `path` holds exactly this build's drop-in bytes.
+/// Whether the file at `path` holds exactly this build's drop-in bytes,
+/// in the current words or the old K2 words (same lines, only the header
+/// differs: a root helper of another release or brand wrote it).
 fn holds_current_dropin(path: Option<&std::path::Path>) -> bool {
     path.and_then(|p| std::fs::read(p).ok())
-        .is_some_and(|b| b == handoff_dropin().as_bytes())
+        .is_some_and(|b| ours(&b, handoff_dropin_in))
 }
 
 /// Set once this daemon has seen its unit's drop-in file without this
@@ -281,7 +284,7 @@ pub fn install() -> Result<bool, String> {
     if scope == "user" {
         let path = user_dropin_path(&unit).ok_or("no config dir for the user unit")?;
         let dir = path.parent().ok_or("drop-in path has no parent")?;
-        if std::fs::read(&path).ok().as_deref() == Some(handoff_dropin().as_bytes()) {
+        if holds_current_dropin(Some(&path)) {
             return Ok(false);
         }
         std::fs::create_dir_all(dir).map_err(|e| format!("mkdir {}: {e}", dir.display()))?;
@@ -387,6 +390,29 @@ pub fn status_json() -> Value {
 mod tests {
     use super::*;
     use std::cell::{Cell, RefCell};
+
+    /// A drop-in an older root helper wrote with the K2 header is current:
+    /// no Stale, no restart flag, no "update the helper". Anything else in
+    /// the file is not.
+    #[test]
+    fn the_k2_form_dropin_counts_as_current() {
+        let dir = std::env::temp_dir().join(format!("handoff-k2-form-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("k2-handoff.conf");
+        let k2 = handoff_dropin_in(k2_root_proto::words::Words::K2);
+        assert!(k2.starts_with("# K2 runtime stage H"), "{k2}");
+        std::fs::write(&f, k2).unwrap();
+        assert!(holds_current_dropin(Some(&f)));
+        std::fs::write(&f, handoff_dropin()).unwrap();
+        assert!(holds_current_dropin(Some(&f)));
+        assert!(!handoff_dropin().contains("K2"), "{}", handoff_dropin());
+        std::fs::write(&f, k2.replace("OOMPolicy=continue\n", "")).unwrap();
+        assert!(!holds_current_dropin(Some(&f)));
+        std::fs::remove_file(&f).unwrap();
+        assert!(!holds_current_dropin(Some(&f)));
+        assert!(!holds_current_dropin(None));
+        std::fs::remove_dir(&dir).unwrap();
+    }
 
     const NONE: u8 = 0;
     const OLD: u8 = 1;

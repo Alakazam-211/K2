@@ -49,6 +49,8 @@
 //! - [`sew_recording`]: Sew's recorder and transcriber sidecars and the
 //!   speech model (protocol 15, `namespaces.sewrecording`): the staging
 //!   paths, the model pin, the install input and Sew's recording argv.
+//! - [`words`]: the canned texts the helper writes name no product; the
+//!   old K2 form of each still reads as ours.
 
 pub mod apps;
 pub mod box_backup;
@@ -79,6 +81,7 @@ pub mod stalwart;
 pub mod templates;
 pub mod verbs;
 pub mod version;
+pub mod words;
 
 #[cfg(feature = "test-signer")]
 pub mod testsign;

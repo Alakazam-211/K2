@@ -4,6 +4,7 @@
 //! byte-compare each other's templates.
 
 use crate::paths::{STALWART_BIN, STALWART_CONFIG, STALWART_USER};
+use crate::words::Words;
 
 /// The service unit K2 writes (upstream ships none for our layout).
 /// `recovery_admin_password`: present during install (deterministic
@@ -65,6 +66,23 @@ pub fn hardening_dropin() -> &'static str {
      Restart=on-failure\n"
 }
 
+// The lines of `handoff_dropin` under its header line.
+macro_rules! handoff_dropin_body {
+    () => {
+        "# `daemon handoff-dropin install`; remove with `... remove`.\n\
+         [Service]\n\
+         KillMode=process\n\
+         NotifyAccess=main\n\
+         ExecReload=/bin/kill -USR2 $MAINPID\n\
+         OOMPolicy=continue\n\
+         RuntimeDirectory=k2\n\
+         RuntimeDirectoryMode=0700\n\
+         RuntimeDirectoryPreserve=yes\n\
+         ExecStop=\n\
+         ExecStop=/bin/sh -c 'kill -TERM \"$$MAINPID\" 2>/dev/null; while kill -0 \"$$MAINPID\" 2>/dev/null; do sleep 0.2; done' k2-wait-mainpid\n"
+    };
+}
+
 /// The daemon unit's hand-off drop-in (runtime stage H, vs-live AR3/K37):
 ///
 /// - `KillMode=process`: a stop, restart or crash of the daemon kills the
@@ -106,21 +124,28 @@ pub fn hardening_dropin() -> &'static str {
 /// Shared with the provisioning templates and the user-unit writer, so a
 /// new box, a migrated box and a user-scope daemon all carry the same lines.
 /// The daemon re-asserts it every boot ([`handoff_dropin`] bytes compare),
-/// so a box on an older drop-in picks up a new line on update.
+/// so a box on an older drop-in picks up a new line on update. The same
+/// lines under the old K2 header ([`handoff_dropin_in`] with
+/// [`Words::K2`]) count as current.
 pub fn handoff_dropin() -> &'static str {
-    "# K2 runtime stage H (front-door hand-off). Written by k2-root-helper\n\
-     # `daemon handoff-dropin install`; remove with `... remove`.\n\
-     [Service]\n\
-     KillMode=process\n\
-     NotifyAccess=main\n\
-     ExecReload=/bin/kill -USR2 $MAINPID\n\
-     OOMPolicy=continue\n\
-     RuntimeDirectory=k2\n\
-     RuntimeDirectoryMode=0700\n\
-     RuntimeDirectoryPreserve=yes\n\
-     ExecStop=\n\
-     ExecStop=/bin/sh -c 'kill -TERM \"$$MAINPID\" 2>/dev/null; while kill -0 \"$$MAINPID\" 2>/dev/null; do sleep 0.2; done' k2-wait-mainpid\n"
+    handoff_dropin_in(Words::Neutral)
 }
+
+/// [`handoff_dropin`] in either words; readers take both
+/// ([`crate::words::ours`]).
+pub fn handoff_dropin_in(w: Words) -> &'static str {
+    match w {
+        Words::Neutral => concat!(
+            "# Runtime stage H (front-door hand-off). Written by k2-root-helper\n",
+            handoff_dropin_body!()
+        ),
+        Words::K2 => concat!(
+            "# K2 runtime stage H (front-door hand-off). Written by k2-root-helper\n",
+            handoff_dropin_body!()
+        ),
+    }
+}
+
 
 /// front443's socket unit (`/etc/systemd/system/k2-front-443.socket`,
 /// helper `front install`, protocol 8). systemd owns the box's :443 and

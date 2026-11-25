@@ -26,6 +26,7 @@ use k2_root_proto::keys::trusted_keys;
 use k2_root_proto::paths::{HELPER_DIR, RUNUSER, STATE_DIR, SYSTEMCTL, SYSTEMD_SYSTEM_DIR, USERADD};
 use k2_root_proto::sig::decode_payload;
 use k2_root_proto::verbs::NftDb;
+use k2_root_proto::words::{ours, Words};
 
 use crate::caller::{self, Caller};
 use crate::ctx::{Ctx, Fail, HResult, KindStr};
@@ -101,6 +102,19 @@ pub(crate) fn ensure_subdir(ctx: &Ctx, parent: &str, name: &str) -> HResult<Dir>
 /// Write canned bytes to `dir/name` unless they are already there.
 /// `Ok(true)` when something changed.
 pub(crate) fn put(ctx: &Ctx, dir: &Dir, name: &str, bytes: &[u8]) -> HResult<bool> {
+    put_unless(ctx, dir, name, bytes, |found| found == bytes)
+}
+
+/// [`put`] for a canned text that has an old K2 form
+/// ([`k2_root_proto::words`]): writes the current form, and leaves a file
+/// already in either form as it is (nothing rewritten, nothing reloaded or
+/// restarted for the words alone).
+pub(crate) fn put_ours<T: AsRef<[u8]>>(ctx: &Ctx, dir: &Dir, name: &str, render: impl Fn(Words) -> T) -> HResult<bool> {
+    let now = render(Words::Neutral);
+    put_unless(ctx, dir, name, now.as_ref(), |found| ours(found, &render))
+}
+
+fn put_unless(ctx: &Ctx, dir: &Dir, name: &str, bytes: &[u8], same: impl Fn(&[u8]) -> bool) -> HResult<bool> {
     let n = OsStr::new(name);
     match dir.kind(n).map_err(|e| Fail::io_err("stat", e))? {
         Kind::Missing | Kind::File => {}
@@ -113,7 +127,7 @@ pub(crate) fn put(ctx: &Ctx, dir: &Dir, name: &str, bytes: &[u8]) -> HResult<boo
     let same = dir
         .read_file(n, 256 * 1024)
         .map_err(|e| Fail::io_err("read", e))?
-        .is_some_and(|b| b == bytes);
+        .is_some_and(|b| same(&b[..]));
     if !same {
         dir.write_atomic(n, bytes, 0o644, ctx.root_owner())
             .map_err(|e| Fail::io_err("write", e))?;
@@ -2198,8 +2212,18 @@ pub fn unprep(ctx: &Ctx, who: &Caller) -> HResult<J> {
 // ── status ──────────────────────────────────────────────────────────────
 
 pub(crate) fn file_state(ctx: &Ctx, abs: &str, want: &[u8]) -> &'static str {
+    file_state_if(ctx, abs, |b| b == want)
+}
+
+/// [`file_state`] for a canned text that has an old K2 form: either form
+/// is `ok`.
+pub(crate) fn file_state_ours<T: AsRef<[u8]>>(ctx: &Ctx, abs: &str, render: impl Fn(Words) -> T) -> &'static str {
+    file_state_if(ctx, abs, |b| ours(b, &render))
+}
+
+fn file_state_if(ctx: &Ctx, abs: &str, ok: impl Fn(&[u8]) -> bool) -> &'static str {
     match read_cfg(ctx, abs, 256 * 1024) {
-        Ok(Some(b)) if b == want => "ok",
+        Ok(Some(b)) if ok(&b[..]) => "ok",
         Ok(Some(_)) => "drift",
         Ok(None) => "missing",
         Err(_) => "refused",

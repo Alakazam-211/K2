@@ -180,7 +180,7 @@ impl std::fmt::Display for BrokerError {
 }
 
 /// Map a structured `{error, detail}` code to the typed variant.
-fn map_error_code(code: &str, detail: String) -> BrokerError {
+pub(crate) fn map_error_code(code: &str, detail: String) -> BrokerError {
     match code {
         "invalid_token" => BrokerError::InvalidToken(detail),
         "subdomain_not_owned" => BrokerError::SubdomainNotOwned(detail),

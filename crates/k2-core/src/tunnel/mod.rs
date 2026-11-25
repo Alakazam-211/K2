@@ -69,6 +69,7 @@ pub mod tls;
 pub mod unpair;
 pub mod voice_lane;
 pub mod watchdog;
+pub mod zone_broker;
 pub mod zone_certs;
 
 pub use config::{e2e_enabled, RelayEndpoint, TunnelConfig};

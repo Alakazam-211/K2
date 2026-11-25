@@ -398,7 +398,7 @@ pub fn import(target: &ZoneTarget, chain_pem: &str) -> Result<Checked, ZoneCertE
     Ok(checked)
 }
 
-fn install(zone: &str, chain_pem: &str) -> Result<(), ZoneCertError> {
+pub(crate) fn install(zone: &str, chain_pem: &str) -> Result<(), ZoneCertError> {
     let dest = chain_path(zone).ok_or_else(|| ZoneCertError::Store(format!("{zone:?} is not a zone name")))?;
     let dir = dest.parent().ok_or_else(|| ZoneCertError::Store("no folder".to_string()))?;
     fs::create_dir_all(dir).map_err(|e| ZoneCertError::Store(format!("mkdir {}: {e}", dir.display())))?;

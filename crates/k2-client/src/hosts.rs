@@ -89,6 +89,39 @@ pub const DASHBOARD_URL: &str = "https://k2.dev/dashboard";
 /// What an App's edge-terminated web host ends with (`<sub>.app.k2.dev`).
 pub const WEB_APP_HOST_SUFFIX: &str = ".app.k2.dev";
 
+// ── The k5 twins of the control endpoints ───────────────────────────
+// The same service under k5.dev: the same paths, auth and answers. They
+// are tried only after the k2 host above fails to connect, only when the
+// control-host fallback switch is on (`k2_core::control_hosts`), and only
+// when the endpoint in use is the compiled-in one (an override is used
+// alone, as before). A brand that isn't ours has no twins: its control
+// endpoints are its own. Box names do not move: [`PRIMARY_ZONE`] stays.
+
+/// Whether this build's brand is ours (k2 or k5): only ours has twins.
+const OURS: bool = k2_brand::IS_OURS;
+
+/// K2 Connect's control plane, after [`CONNECT_BASE`].
+pub const CONNECT_FALLBACKS: &[&str] = if OURS { &["https://connect.k5.dev"] } else { &[] };
+/// The certificate broker's endpoint, after [`CERT_BROKER_URL`].
+pub const CERT_BROKER_FALLBACKS: &[&str] = if OURS { &["https://cert.k5.dev/cert"] } else { &[] };
+/// The push gateway, after [`PUSH_GATEWAY_URL`].
+pub const PUSH_GATEWAY_FALLBACKS: &[&str] = if OURS { &["https://push.k5.dev"] } else { &[] };
+/// The default relay, after [`RELAY_HOST`] (the same port).
+pub const RELAY_HOST_FALLBACKS: &[&str] = if OURS { &["relay.k5.dev"] } else { &[] };
+
+/// The endpoints to try, in order. `endpoint` is the one in use (an
+/// override, or the compiled-in `default`); a `/` at its end is ignored
+/// when the two are compared. Switch off, or an endpoint that isn't
+/// `default`: `[endpoint]` alone, as before. Switch on and the default:
+/// `endpoint`, then each of `fallbacks`.
+pub fn in_order(endpoint: &str, default: &str, fallbacks: &[&str], switch_on: bool) -> Vec<String> {
+    let mut out = vec![endpoint.to_string()];
+    if switch_on && endpoint.trim_end_matches('/') == default.trim_end_matches('/') {
+        out.extend(fallbacks.iter().map(|f| f.to_string()));
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -162,6 +195,47 @@ mod tests {
         assert_eq!(WEB_API_BASE, "https://k2.dev");
         assert_eq!(DASHBOARD_URL, "https://k2.dev/dashboard");
         assert_eq!(WEB_APP_HOST_SUFFIX, ".app.k2.dev");
+    }
+
+    /// The k5 twins, spelled out: each is tried after the k2 host, never
+    /// before it, and the k2 hosts above are unchanged.
+    #[test]
+    fn the_k5_twins_come_after_the_k2_hosts() {
+        assert!(k2_brand::IS_OURS, "these tests run on the default brand");
+        assert_eq!(CONNECT_FALLBACKS, &["https://connect.k5.dev"]);
+        assert_eq!(CERT_BROKER_FALLBACKS, &["https://cert.k5.dev/cert"]);
+        assert_eq!(PUSH_GATEWAY_FALLBACKS, &["https://push.k5.dev"]);
+        assert_eq!(RELAY_HOST_FALLBACKS, &["relay.k5.dev"]);
+        assert_eq!(
+            in_order(CONNECT_BASE, CONNECT_BASE, CONNECT_FALLBACKS, true),
+            ["https://connect.k2.dev", "https://connect.k5.dev"]
+        );
+        assert_eq!(
+            in_order(CERT_BROKER_URL, CERT_BROKER_URL, CERT_BROKER_FALLBACKS, true),
+            ["https://cert.k2.dev/cert", "https://cert.k5.dev/cert"]
+        );
+        assert_eq!(
+            in_order(PUSH_GATEWAY_URL, PUSH_GATEWAY_URL, PUSH_GATEWAY_FALLBACKS, true),
+            ["https://push.k2.dev", "https://push.k5.dev"]
+        );
+        assert_eq!(in_order(RELAY_HOST, RELAY_HOST, RELAY_HOST_FALLBACKS, true), ["relay.k2.dev", "relay.k5.dev"]);
+    }
+
+    /// Switch off: the endpoint alone, whatever it is. Switch on: the
+    /// twins only follow the compiled-in endpoint; an override is alone.
+    #[test]
+    fn in_order_adds_the_twins_only_to_the_default_with_the_switch_on() {
+        for ep in [CONNECT_BASE, "https://connect.k2.dev/", "http://127.0.0.1:9", "https://staging.example"] {
+            assert_eq!(in_order(ep, CONNECT_BASE, CONNECT_FALLBACKS, false), [ep], "{ep}");
+        }
+        assert_eq!(
+            in_order("https://connect.k2.dev/", CONNECT_BASE, CONNECT_FALLBACKS, true),
+            ["https://connect.k2.dev/", "https://connect.k5.dev"],
+            "the endpoint as given comes first, its slash kept"
+        );
+        assert_eq!(in_order("http://127.0.0.1:9", CONNECT_BASE, CONNECT_FALLBACKS, true), ["http://127.0.0.1:9"]);
+        assert_eq!(in_order("https://staging.example", CONNECT_BASE, CONNECT_FALLBACKS, true), ["https://staging.example"]);
+        assert_eq!(in_order("a", "a", &["b", "c"], true), ["a", "b", "c"], "the order is kept");
     }
 
     /// Drift: the brand file's fields that have a const here today hold

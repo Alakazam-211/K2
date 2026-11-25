@@ -855,6 +855,15 @@ pub struct AppSettings {
     /// push to leave dormancy.
     #[serde(default)]
     pub push_gateway_token: Option<String>,
+    /// The control-host fallback switch (`k2_core::control_hosts`). Off
+    /// (default): each control endpoint (Connect, the cert broker, the
+    /// push gateway, the default relay) is its one compiled-in host, as
+    /// before. On: when that host fails to connect, its k5 twin
+    /// (`hosts::*_FALLBACKS`) is tried next. Wire name
+    /// `controlHostFallback`; the command lines read the same key from
+    /// this file. Owner only.
+    #[serde(default)]
+    pub control_host_fallback: bool,
     /// Thread push message previews, server-wide (0.46.1). On (default):
     /// each phone's own `previews` choice decides whether its lock screen
     /// shows the start of an agent's message. Off: every phone gets the
@@ -1419,6 +1428,7 @@ impl Default for AppSettings {
             completion_sound: default_completion_sound(),
             push_gateway_url: None,
             push_gateway_token: None,
+            control_host_fallback: false,
             push_message_previews: true,
             push_e2e: default_push_e2e(),
             owner_accounts: Vec::new(),

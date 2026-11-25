@@ -257,6 +257,7 @@ pub mod resource_samples;
 pub use k2_client::migration_home;
 pub use k2_client::paths;
 pub use k2_client::hosts;
+pub mod control_hosts;
 pub use k2_client::brand;
 pub use k2_client::{cli_name, login_name, product_name, release_repo};
 pub use k2_client::env_names;

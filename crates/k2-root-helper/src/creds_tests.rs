@@ -457,7 +457,7 @@ fn bind_writes_the_canned_drop_in_reloads_once_verifies_and_restart_is_rate_limi
     assert_eq!((v["changed"].as_bool(), v["dropin"].as_str()), (Some(true), Some(DROPIN)));
     assert_eq!(
         std::fs::read_to_string(t.p(DROPIN)).unwrap(),
-        "# Written by K2 (k2 vault systemd-cred). K2 rewrites or removes this file; don't edit it.\n\
+        "# Written by k2-root-helper (creds bind). The root helper rewrites or removes this file; don't edit it.\n\
          [Service]\nLoadCredentialEncrypted=ingest_key:/etc/k2/credstore.encrypted/ingest_key.cred\n",
         "the drop-in bytes, exactly; the credential by absolute path"
     );
@@ -478,6 +478,23 @@ fn bind_writes_the_canned_drop_in_reloads_once_verifies_and_restart_is_rate_limi
     assert_eq!(s["dropins"][0]["dropin"], "canned");
     assert_eq!(s["creds"][0]["matches"], true);
     assert_eq!(s["allowedUnits"].as_array().unwrap().len(), 3);
+}
+
+/// The drop-in as an older helper wrote it, in the K2 words: status reads
+/// it as canned and bind leaves it as it is (no rewrite, no reload).
+#[test]
+fn bind_and_status_take_the_k2_form_drop_in_as_canned() {
+    let t = creds_box(255, &["k2-watch.service"], false);
+    ok(&t.call_in(&["creds", "put", "ingest_key"], VALUE));
+    assert_eq!(json(&t.call(&["creds", "bind", "k2-watch.service", "ingest_key"]))["changed"], true);
+    let k2 = k2_root_proto::creds::cred_dropin_in(k2_root_proto::words::Words::K2, "ingest_key").unwrap();
+    assert!(k2.starts_with("# Written by K2 (k2 vault systemd-cred)."), "{k2}");
+    std::fs::write(t.p(DROPIN), &k2).unwrap();
+    let reloads = count(&t, SYSTEMCTL, "daemon-reload");
+    assert_eq!(json(&t.call(&["creds", "status"]))["dropins"][0]["dropin"], "canned");
+    assert_eq!(json(&t.call(&["creds", "bind", "k2-watch.service", "ingest_key"]))["changed"], false);
+    assert_eq!(count(&t, SYSTEMCTL, "daemon-reload"), reloads);
+    assert_eq!(std::fs::read_to_string(t.p(DROPIN)).unwrap(), k2);
 }
 
 /// An admin drop-in that sorts after K2's would win: bind checks systemd's

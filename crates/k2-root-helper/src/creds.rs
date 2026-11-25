@@ -42,7 +42,7 @@ use serde::{Deserialize, Serialize};
 use sha2::Digest;
 
 use k2_root_proto::creds::{
-    apply_prop, credential_conflict, credential_is_ours, cred_dropin, cred_path, dropin_file, parse_allow_list,
+    apply_prop, credential_conflict, credential_is_ours, cred_dropin, cred_dropin_in, cred_path, dropin_file, parse_allow_list,
     parse_systemd_version, parse_unit_path, parse_unit_show, unit_refusal, UnitCreds, ALLOW_LIST_MAX, BUSCTL, CREDSTORE_DIR,
     CREDSTORE_PARENT, CRED_PROPS, CRED_SUFFIX, DROPIN_PREFIX, DROPIN_SUFFIX, MIN_SYSTEMD, OPTIONAL_CRED_PROPS,
     RESTART_MIN_INTERVAL_SECS, SYSTEMD_CREDS,
@@ -51,7 +51,7 @@ use k2_root_proto::paths::SYSTEMCTL;
 
 use crate::caller::{self, Caller};
 use crate::ctx::{Ctx, Fail, HResult};
-use crate::daemon_unit::set_dropin;
+use crate::daemon_unit::{set_dropin, set_dropin_ours};
 use crate::fsx::{Dir, Kind};
 
 const STATE_FILE: &str = "creds.json";
@@ -488,7 +488,8 @@ pub fn bind(ctx: &Ctx, who: &Caller, unit: &str, cred: &str) -> HResult<serde_js
     if credential_conflict(&unit_creds(ctx, unit)?, cred, &ours).is_some() {
         return Err(Fail::state("refused: the unit already gets a credential with that ID from elsewhere"));
     }
-    let changed = set_dropin(ctx, unit, &file, Some(want.as_bytes()), "creds bind")?;
+    // A drop-in an older helper wrote in the K2 words is left as it is.
+    let changed = set_dropin_ours(ctx, unit, &file, |w| cred_dropin_in(w, cred).unwrap_or_default(), true, "creds bind")?;
     let undo = |ctx: &Ctx| {
         if recorded.is_none() {
             let _ = set_dropin(ctx, unit, &file, None, "creds bind");
@@ -640,8 +641,7 @@ pub fn status(ctx: &Ctx, who: &Caller) -> HResult<serde_json::Value> {
         .iter()
         .filter(|d| d.owner == me)
         .map(|d| {
-            let want = cred_dropin(&d.cred).unwrap_or_default();
-            let m = crate::daemon_unit::dropin_matches(ctx, &d.unit, &dropin_file(&d.cred), want.as_bytes());
+            let m = crate::daemon_unit::dropin_ours(ctx, &d.unit, &dropin_file(&d.cred), |w| cred_dropin_in(w, &d.cred).unwrap_or_default());
             serde_json::json!({
                 "unit": d.unit,
                 "cred": d.cred,

@@ -29,6 +29,8 @@
 //! name or `ImportCredential=` glob. Cred names in systemd's reserved
 //! credential namespaces ([`RESERVED_PREFIXES`]) are refused as well.
 
+use crate::words::Words;
+
 /// K2's own credential store: root 0700, outside systemd's search path.
 pub const CREDSTORE_DIR: &str = "/etc/k2/credstore.encrypted";
 /// Its parent (root, not group/other-writable; also holds the vault's own
@@ -517,9 +519,18 @@ pub fn dropin_file(cred: &str) -> String {
 /// alphabet has no `%`, whitespace or newline. The credential is named by
 /// absolute path (K2's own store), never looked up by bare name.
 pub fn cred_dropin(cred: &str) -> Option<String> {
+    cred_dropin_in(Words::Neutral, cred)
+}
+
+/// [`cred_dropin`] in either words ([`crate::words`]).
+pub fn cred_dropin_in(w: Words, cred: &str) -> Option<String> {
+    let head = match w {
+        Words::Neutral => "# Written by k2-root-helper (creds bind). The root helper rewrites or removes this file; don't edit it.",
+        Words::K2 => "# Written by K2 (k2 vault systemd-cred). K2 rewrites or removes this file; don't edit it.",
+    };
     cred_name_ok(cred).then(|| {
         format!(
-            "# Written by K2 (k2 vault systemd-cred). K2 rewrites or removes this file; don't edit it.\n\
+            "{head}\n\
              [Service]\n\
              LoadCredentialEncrypted={cred}:{}\n",
             cred_path(cred)
@@ -769,8 +780,10 @@ mod tests {
     fn dropin_bytes_are_canned_and_name_k2s_own_store() {
         assert_eq!(
             cred_dropin("ingest_key").unwrap(),
-            "# Written by K2 (k2 vault systemd-cred). K2 rewrites or removes this file; don't edit it.\n[Service]\nLoadCredentialEncrypted=ingest_key:/etc/k2/credstore.encrypted/ingest_key.cred\n"
+            "# Written by k2-root-helper (creds bind). The root helper rewrites or removes this file; don't edit it.\n[Service]\nLoadCredentialEncrypted=ingest_key:/etc/k2/credstore.encrypted/ingest_key.cred\n"
         );
+        assert_eq!(cred_dropin_in(Words::K2, "ingest_key").unwrap(), crate::words::k2_form("cred_dropin"));
+        assert!(cred_dropin_in(Words::K2, "a b").is_none());
         assert!(cred_dropin("a\nExecStart=/bin/sh").is_none());
         assert!(cred_dropin("a b").is_none());
         assert!(cred_dropin("tmpfiles.extra").is_none());

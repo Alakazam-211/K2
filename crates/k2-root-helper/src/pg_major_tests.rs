@@ -2108,19 +2108,26 @@ fn pg_files_in_the_k2_words_are_left_as_they_are() {
 }
 
 /// A logical drop-in in the old words, at the asked size, is current: no
-/// rewrite and no reload.
+/// rewrite and no reload. The replication guards are already in place (in
+/// a pg_hba block an older helper wrote, between the K2 markers), so
+/// nothing else on this path reloads either.
 #[test]
 fn a_k2_words_logical_conf_is_neither_rewritten_nor_reloaded() {
+    use k2_root_proto::apps::{hba_guard, HBA_BEGIN, HBA_BEGIN_K2, HBA_END, HBA_END_K2};
     use k2_root_proto::words::Words;
     let (t, w) = pg_box();
-    hba_file(&t, 16);
+    let hba = "/etc/postgresql/16/main/pg_hba.conf";
+    let base = "# PostgreSQL Client Authentication\nlocal all postgres peer\nhost replication all 127.0.0.1/32 scram-sha-256\n";
+    let guarded = hba_guard(base).unwrap().unwrap().replace(HBA_BEGIN, HBA_BEGIN_K2).replace(HBA_END, HBA_END_K2);
+    put_file(&t, hba, &guarded);
     answer(&w, "SHOW wal_level", "logical\n");
     let conf = "/etc/postgresql/16/main/conf.d/97-k2-logical.conf";
     let old = k2_root_proto::pg_dual::logical_conf_in(Words::K2, 2048);
     put_file(&t, conf, &old);
     let v = json(&t.call(&["pg", "logical-conf", "16", "--wal-keep", "2048", "--if-logical"]));
-    assert_eq!((v["changed"].as_bool(), v["reloaded"].as_bool()), (Some(false), Some(false)), "{v}");
+    assert_eq!((v["changed"].as_bool(), v["reloaded"].as_bool(), v["guardChanged"].as_bool()), (Some(false), Some(false), Some(false)), "{v}");
     assert_eq!(std::fs::read_to_string(t.p(conf)).unwrap(), old);
+    assert_eq!(std::fs::read_to_string(t.p(hba)).unwrap(), guarded);
     assert!(!t.non_query_calls().iter().any(|c| c.ends_with("reload postgresql@16-main")), "{:?}", t.non_query_calls());
     // Another size is a change, written in the neutral words.
     let v = json(&t.call(&["pg", "logical-conf", "16", "--wal-keep", "1024", "--if-logical"]));

@@ -70,6 +70,22 @@ impl TestCa {
         format!("{}{}", leaf.pem(), self.cert.pem())
     }
 
+    /// [`TestCa::sign`] valid from `from` to `to` days around today, with
+    /// `serial`.
+    pub(crate) fn sign_valid(&self, names: &[String], public_key: Vec<u8>, from: i64, to: i64, serial: u64) -> String {
+        use chrono::Datelike;
+        let day = |n: i64| {
+            let d = chrono::Utc::now() + chrono::Duration::days(n);
+            rcgen::date_time_ymd(d.year(), d.month() as u8, d.day() as u8)
+        };
+        let mut p = CertificateParams::new(names.to_vec()).unwrap();
+        p.not_before = day(from);
+        p.not_after = day(to);
+        p.serial_number = Some(rcgen::SerialNumber::from(serial));
+        let leaf = p.signed_by(&CsrKey(public_key), &self.cert, &self.key).unwrap();
+        format!("{}{}", leaf.pem(), self.cert.pem())
+    }
+
     /// Sign a CSR for exactly the names it asks for.
     pub(crate) fn sign_csr(&self, csr_pem: &str) -> String {
         let (_, sans, pk) = Self::read_csr(csr_pem);
@@ -82,7 +98,7 @@ fn entry(zone: &str, fqdn: &str) -> NameEntry {
 }
 
 /// The names block for alice with `zones` (`(zone, primary?)`).
-fn names_body(zones: &[&str], primary: &str, version: u64) -> String {
+pub(crate) fn names_body(zones: &[&str], primary: &str, version: u64) -> String {
     let names: Vec<serde_json::Value> = zones
         .iter()
         .map(|z| serde_json::json!({ "zone": z, "fqdn": format!("alice.{z}"), "features": { "e2e": true } }))
@@ -92,7 +108,7 @@ fn names_body(zones: &[&str], primary: &str, version: u64) -> String {
 }
 
 /// Pair the temp box (tunnel.json with a token) and hold `body` for it.
-fn hold(body: &str) {
+pub(crate) fn hold(body: &str) {
     let cfg = k2_core::tunnel::config::TunnelConfig {
         token: TOKEN.to_string(),
         subdomain: "alice".to_string(),
@@ -380,7 +396,7 @@ fn every_import_is_audited_with_its_source() {
 
 /// Connect with `sni` (any certificate accepted) and return the leaf's DNS
 /// names, or `None` when the handshake failed.
-async fn served_names(port: u16, sni: &str) -> Option<Vec<String>> {
+pub(crate) async fn served_names(port: u16, sni: &str) -> Option<Vec<String>> {
     #[derive(Debug)]
     struct AnyCert;
     impl rustls::client::danger::ServerCertVerifier for AnyCert {

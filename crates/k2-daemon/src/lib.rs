@@ -576,6 +576,7 @@ pub mod triage;
 pub mod tunnel_tls_listener;
 pub(crate) mod tunnel_tls_names;
 pub mod tunnel_zone_certs;
+pub mod tunnel_zone_renewer;
 // 0.46.3: the real client IP for tunnelled Apps (PROXY v2 from frpc).
 pub mod client_ip;
 // 0.46.8: K2's relay addresses are never a visitor; visitor-IP status (PB-6).

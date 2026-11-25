@@ -125,17 +125,31 @@ pub fn load_installed() -> Vec<String> {
             return Vec::new();
         }
     };
-    let key_pem = key.serialize_pem();
     let mut loaded = Vec::new();
     for t in targets {
-        if let Some((chain, checked)) = zone_certs::installed_checked(&t, &key) {
-            match serve(&t, &chain, &checked, &key_pem) {
-                Ok(()) => loaded.push(t.zone.clone()),
-                Err(e) => k2_core::log_debug!("[daemon/e2e] zone certificate for {} not served: {e}", t.zone),
-            }
+        // What was last asked and issued (a 409 may have trimmed the wildcard).
+        let t = crate::tunnel_zone_renewer::issued_target(&t);
+        match serve_installed(&t, &key) {
+            Ok(true) => loaded.push(t.zone.clone()),
+            Ok(false) => {}
+            Err(e) => k2_core::log_debug!("[daemon/e2e] zone certificate for {} not served: {e}", t.zone),
         }
     }
     loaded
+}
+
+/// Serve `target`'s installed chain when it still checks out against the
+/// box key now. `Ok(false)`: none that does.
+pub fn serve_installed(target: &ZoneTarget, key: &rcgen::KeyPair) -> Result<bool, String> {
+    match zone_certs::installed_checked(target, key) {
+        Some((chain, checked)) => serve(target, &chain, &checked, &key.serialize_pem()).map(|()| true),
+        None => Ok(false),
+    }
+}
+
+/// `(zone, the name its certificate was checked for)` for every served zone.
+pub fn served_primaries() -> Vec<(String, String)> {
+    served_read().iter().map(|(z, s)| (z.clone(), s.primary.clone())).collect()
 }
 
 /// Whether `names` (a leaf's names) covers `host`: the name itself, or one
@@ -297,6 +311,14 @@ fn import_and_serve(target: &ZoneTarget, chain: &str) -> CliResponse {
         Ok(c) => c,
         Err(e) => return refusal(&e),
     };
+    // The renewer reads what was asked from this record: all the names.
+    let meta = k2_core::tunnel::zone_broker::ZoneMeta {
+        names_version: names::version().unwrap_or(0),
+        asked: target.names.clone(),
+    };
+    if let Err(e) = k2_core::tunnel::zone_broker::write_meta(&target.zone, &meta) {
+        k2_core::log_debug!("[daemon/e2e] WARN meta for {} not saved: {e}", target.zone);
+    }
     let key_pem = match k2_core::tunnel::tls::load_or_generate_keypair() {
         Ok(k) => k.serialize_pem(),
         Err(e) => return refusal(&ZoneCertError::Key(e)),

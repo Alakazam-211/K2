@@ -1164,3 +1164,55 @@ fn a_token_under_a_latin1_setting() {
         check_secret_refused(&rig, &c, "tk-\u{e9}-SECRET-77", "token", 0, 1);
     }
 }
+
+const ZONE_CSR: &str = r#"{"zone":"partner.example","names":["alice.partner.example","*.alice.partner.example"],"csr":"-----BEGIN CERTIFICATE REQUEST-----\nAA\n-----END CERTIFICATE REQUEST-----\n"}"#;
+const ZONE_OFF: &str = r#"{"ok":false,"error":{"code":"names_switch_off","hint":"the names switch is off on this box; zone certificates are not used"}}"#;
+const CHAIN: &[u8] = b"-----BEGIN CERTIFICATE-----\nAA\n-----END CERTIFICATE-----\n";
+const CHAIN_AND_KEY: &[u8] = b"-----BEGIN CERTIFICATE-----\nAA\n-----END CERTIFICATE-----\n-----BEGIN PRIVATE KEY-----\nBB\n-----END PRIVATE KEY-----\n";
+
+/// Multi-zone A3: `zone-cert` is the binary's own (the shell has no such
+/// verb), so only the binary runs: the CSR printed as it came, a chain
+/// sent from stdin, a refusal by the box's state exit 3, and a file with
+/// a private key refused before anything is sent.
+#[test]
+fn tunnel_zone_cert_is_the_binarys_own() {
+    let rig = Rig::new(VERB, "zonecert");
+    let c = case("zone-cert csr", &["zone-cert", "csr", "partner.example"], &[], vec![reply(ZONE_CSR)], owner_and_port, 0, 1);
+    let (out, log) = rig.binary(&c, false);
+    assert_eq!(out.code, Some(0), "{out:?}");
+    assert_eq!(out.stdout, "-----BEGIN CERTIFICATE REQUEST-----\nAA\n-----END CERTIFICATE REQUEST-----\n");
+    assert!(log.len() == 1 && log[0].contains("/cli/tunnel/zone-cert/csr") && log[0].contains("partner.example"), "{log:?}");
+
+    let c = stdin(
+        CHAIN,
+        case(
+            "zone-cert import from stdin",
+            &["zone-cert", "import", "partner.example", "-"],
+            &[],
+            vec![reply(r#"{"zone":"partner.example","names":["alice.partner.example","*.alice.partner.example"],"notAfter":1}"#)],
+            owner_and_port,
+            0,
+            1,
+        ),
+    );
+    let (out, log) = rig.binary(&c, false);
+    assert_eq!(out.code, Some(0), "{out:?}");
+    assert_eq!(out.stdout, "Installed and serving the certificate for partner.example (alice.partner.example, *.alice.partner.example).\n");
+    assert!(log.len() == 1 && log[0].contains("/cli/tunnel/zone-cert/import") && log[0].contains("BEGIN CERTIFICATE"), "{log:?}");
+
+    let c = case("zone-cert switch off", &["zone-cert", "csr", "partner.example"], &[], vec![Reply::Answer(409, ZONE_OFF.into())], owner_and_port, 3, 1);
+    let (out, _) = rig.binary(&c, false);
+    assert_eq!(out.code, Some(3), "{out:?}");
+    assert!(out.stderr.contains("(names_switch_off)"), "{out:?}");
+
+    let c = stdin(CHAIN_AND_KEY, case("zone-cert import with a key", &["zone-cert", "import", "partner.example", "-"], &[], vec![], owner_and_port, 3, 0));
+    let (out, log) = rig.binary(&c, false);
+    assert_eq!(out.code, Some(3), "{out:?}");
+    assert!(out.stderr.contains("private key"), "{out:?}");
+    assert!(log.is_empty(), "nothing is sent: {log:?}");
+
+    let c = case("zone-cert usage", &["zone-cert", "import", "partner.example"], &[], vec![], owner_and_port, 2, 0);
+    let (out, log) = rig.binary(&c, false);
+    assert_eq!(out.code, Some(2), "{out:?}");
+    assert!(log.is_empty(), "{log:?}");
+}

@@ -48,6 +48,7 @@
 
 pub mod pyjson;
 pub mod status;
+pub mod zone_cert;
 
 use super::{curl_port, get, py_get, py_space, raised, Raise, Shown};
 use crate::cards::Decode;
@@ -193,6 +194,8 @@ pub enum Form {
     Subdomains(bool),
     Help,
     Boot(Boot),
+    /// `zone-cert` (the native binary's only, multi-zone A3).
+    ZoneCert(zone_cert::ZoneCert),
     Unknown,
     /// A value flag as the last word.
     NeedsValue(&'static str),
@@ -282,6 +285,7 @@ pub fn parse(words: &[&str]) -> Option<Form> {
         "forget" => Form::Forget(rest.contains(&"--confirm")),
         "status" => Form::Status(rest.first() == Some(&"--json")),
         "subdomains" => Form::Subdomains(rest.first() == Some(&"--json")),
+        "zone-cert" => Form::ZoneCert(zone_cert::parse(rest)),
         "help" => Form::Help,
         "--help" | "-h" => return None,
         "boot-status" => Form::Boot(match rest.first().copied().unwrap_or("") {
@@ -434,6 +438,7 @@ fn run_with(
             return lines(&RELEASE_REST, Exit::Error);
         }
         Form::Switch(Switch::Stop(line)) => return lines(&[line.as_str()], Exit::Usage),
+        Form::ZoneCert(zone_cert::ZoneCert::Usage) => return lines(&zone_cert::USAGE, Exit::Usage),
         Form::NeedsValue(flag) => return out::stop_need_value(flag),
         Form::Help => {
             let page = crate::text::help("tunnel").unwrap_or_default();
@@ -503,6 +508,7 @@ fn run_with(
         Form::Forget(_) => released(&mut client, &mut closing, &["mode=forget"]),
         Form::Status(json) => status::status(&mut client, &mut closing, json),
         Form::Subdomains(json) => status::subdomains(&mut client, &mut closing, json),
+        Form::ZoneCert(z) => zone_cert::run(&mut client, &mut closing, z),
         Form::Boot(Boot::Show) => {
             let left = super::request_piped_tcp(&mut client, &mut closing, STATUS, &[]);
             pipefail(left.exit, boot_show_reader(&left.body).print())

@@ -1734,6 +1734,29 @@ mod tests {
         }
     }
 
+    /// The replication guard goes into a block an older helper wrote
+    /// between the K2 markers: one block, its old markers kept, the guards
+    /// inside it above Debian's allow, never a second block in the current
+    /// words; and a second run changes nothing.
+    #[test]
+    fn hba_guard_goes_into_a_k2_block_and_keeps_its_markers() {
+        let old = format!(
+            "# PostgreSQL Client Authentication\n\n{HBA_BEGIN_K2}\nhost app_jobs app_jobs 127.0.0.1/32 scram-sha-256\n{HBA_END_K2}\n\
+             local all postgres peer\nhost replication all 127.0.0.1/32 scram-sha-256\n"
+        );
+        let g = hba_guard(&old).unwrap().unwrap();
+        assert_eq!((g.matches(HBA_BEGIN_K2).count(), g.matches(HBA_END_K2).count()), (1, 1), "{g}");
+        assert!(!g.contains(HBA_BEGIN) && !g.contains(HBA_END), "a block in the current words beside the old one: {g}");
+        let (b, e) = (g.find(HBA_BEGIN_K2).unwrap(), g.find(HBA_END_K2).unwrap());
+        assert!(g[b..e].contains("\nhost app_jobs app_jobs 127.0.0.1/32 scram-sha-256\n"), "{g}");
+        for l in REPL_GUARDS {
+            let at = g.find(&format!("\n{l}\n")).unwrap_or_else(|| panic!("{l} missing: {g}"));
+            assert!(b < at && at < e, "{l} outside the block: {g}");
+        }
+        assert!(g.find(REPL_GUARD_LINE).unwrap() < g.find("host replication all").unwrap(), "first match wins: {g}");
+        assert_eq!(hba_guard(&g).unwrap(), None, "idempotent");
+    }
+
     /// PA24: the replication guard sits in the K2 block above Debian's
     /// `host replication all` allow, is idempotent, lives beside App lines
     /// (and outlives them), and a damaged block still refuses.

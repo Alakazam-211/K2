@@ -608,16 +608,17 @@ fn the_recipe_hire_refuses_decline_permissions_by_name() {
 #[test]
 fn k2_agent_hire_records_the_hirer_and_its_port_grants_rely_on_it() {
     let _home = k2_core::test_env::TempHome::new();
-    let _root = ensure_test_root();
+    let root = ensure_test_root();
     install();
     let (boss, agent) = hiring_agent("ledger");
-    let (st, v) = cli(agent.clone(), json!({ "name": uniq("Plain") }));
+    // A plain hire names its folder (for an agent, inside the hire root).
+    let (st, v) = cli(agent.clone(), json!({ "path": root.join(uniq("Plain")).to_string_lossy(), "name": "Plain" }));
     assert_eq!(st, 200, "{v}");
     let plain = v["id"].as_str().unwrap().to_string();
     let (st, v) = cli(agent.clone(), json!({ "template": "writer", "name": uniq("Tmpl"), "launch": false }));
     assert_eq!(st, 200, "{v}");
     let tmpl = v["id"].as_str().unwrap().to_string();
-    let (st, v) = cli(Who::Owner, json!({ "path": ensure_test_root().join(uniq("Owners")).to_string_lossy() }));
+    let (st, v) = cli(Who::Owner, json!({ "path": root.join(uniq("Owners")).to_string_lossy() }));
     assert_eq!(st, 200, "{v}");
     let owners = v["id"].as_str().unwrap().to_string();
     {
@@ -654,7 +655,7 @@ fn k2_agent_hire_records_the_hirer_and_its_port_grants_rely_on_it() {
     // A person typing in the hirer's shell tab hires: recorded as the shell,
     // never as the agent. The agent gets no port grant power over it.
     let shell = Who::Shell { project_id: boss.clone(), session_id: uniq("tab") };
-    let (st, v) = cli(shell, json!({ "name": uniq("ByHand") }));
+    let (st, v) = cli(shell, json!({ "path": root.join(uniq("ByHand")).to_string_lossy(), "name": "ByHand" }));
     assert_eq!(st, 200, "{v}");
     let by_hand = v["id"].as_str().unwrap().to_string();
     {

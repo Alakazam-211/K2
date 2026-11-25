@@ -275,7 +275,7 @@ pub fn run(ctx: &mut Ctx, ask: &Ask) -> Answer {
 
 /// `--json`: the answer as it came, then the one-liner's exit (0 when
 /// `ok` says so, else 1; a raise is its traceback and 1).
-fn json_exit(body: &[u8], ok: fn(&Value) -> Result<bool, Raise>) -> Shown {
+pub fn json_exit(body: &[u8], ok: fn(&Value) -> Result<bool, Raise>) -> Shown {
     let mut shown = super::wallet::raw(body);
     let r = py::load(body, 1)
         .and_then(|v| ok(&v))

@@ -8,19 +8,6 @@
 # due: native port; take each row out when its form is native
 # owner: the native port's maintainers
 kind	class	family	form
-native_bar	V	app	app cron
-native_bar	V	app	app cron add
-native_bar	V	app	app cron add --json
-native_bar	V	app	app cron list
-native_bar	V	app	app cron list --json
-native_bar	V	app	app cron ls
-native_bar	V	app	app cron rm
-native_bar	V	app	app cron rm --json
-native_bar	V	app	app cron remove
-native_bar	V	app	app cron run-now
-native_bar	V	app	app cron run-now --json
-native_bar	V	app	app cron logs
-native_bar	V	app	app cron logs --json
 native_bar	V	app	app compat
 native_bar	V	app	app compat --json
 native_bar	V	app	app identity
@@ -69,11 +56,6 @@ native_bar	V	agent	agent whois
 native_bar	V	compute	compute node label
 native_bar	V	compute	compute node labels
 native_bar	V	compute	compute node labels --json
-parity	-	app	app cron add --json
-parity	-	app	app cron list --json
-parity	-	app	app cron run-now --json
-parity	-	app	app cron logs --json
-parity	-	app	app cron rm --json
 parity	-	app	app compat
 parity	-	app	app compat --json
 parity	-	app	app identity

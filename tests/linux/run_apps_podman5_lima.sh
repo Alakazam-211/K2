@@ -52,6 +52,11 @@ OPT_LEVEL="${OPT_LEVEL:-0}"
 DEBUG="${DEBUG:-0}"
 JOBS="${JOBS:-2}"
 DAEMON_MIN_STACK="${DAEMON_MIN_STACK-16777216}"
+# Plain numbers only (a DEBUG left in the shell for another tool would
+# otherwise reach cargo).
+for v in VM_MEM VM_CPUS BITE_VM_MEM OPT_LEVEL DEBUG JOBS; do
+	case "${!v}" in "" | *[!0-9]*) echo "$v is a number, not '${!v}'" >&2; exit 2 ;; esac
+done
 if [ -n "$DAEMON_MIN_STACK" ]; then
 	case "$DAEMON_MIN_STACK" in *[!0-9]*) echo "DAEMON_MIN_STACK is a byte count; std ignores '$DAEMON_MIN_STACK'" >&2; exit 2 ;; esac
 fi

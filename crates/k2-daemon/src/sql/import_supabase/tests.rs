@@ -351,3 +351,61 @@ fn the_imported_auth_schema_is_marked_k2_s() {
     assert!(s.contains(&format!("COMMENT ON SCHEMA auth IS '{mark}';")), "{s}");
     assert!(k2_root_proto::k2_auth::AUTH_SCHEMA_OWNER_QUERY.contains(mark), "the compat check reads the same words");
 }
+
+// ── T5: one migration from CI, as SQL text ───────────────────────────
+
+#[test]
+fn a_ci_migration_names_a_version_and_a_name() {
+    use crate::sql::ops::check_ci_migration as check;
+    assert!(check("20240101120000", "create_profiles").is_ok());
+    assert!(check("7", "a-b_C9").is_ok());
+    for (v, n) in [("", "x"), ("2024-01-01", "x"), ("123456789012345678901", "x"), ("1", ""), ("1", "has space"), ("1", "semi;colon"), ("1", "../up")] {
+        let e = check(v, n).unwrap_err();
+        assert_eq!(e.code(), "usage", "{v:?} {n:?}");
+    }
+    assert!(check("1", &"n".repeat(101)).is_err());
+}
+
+#[test]
+fn statements_split_outside_quotes_dollar_quotes_and_comments() {
+    let s = crate::sql::ops::top_level_statements(
+        "create table a (x text default 'a;b');\n-- c;omment\nselect 1 /* x; /* nested; */ y */;\n\
+         create function f() returns int language plpgsql as $f$ begin return 1; end $f$;\n\
+         do $$ begin perform 1; end $$; select \"we;ird\" from a",
+    );
+    assert_eq!(s.len(), 5, "{s:#?}");
+    assert!(s[0].ends_with("'a;b')"));
+    assert!(s[2].starts_with("create function") && s[2].ends_with("$f$"));
+    assert_eq!(s[4], "select \"we;ird\" from a");
+}
+
+#[test]
+fn a_migration_runs_in_k2_s_transaction_never_its_own() {
+    use crate::sql::ops::migration_body as body;
+    // An outer BEGIN … COMMIT comes off; the rest stays as it was.
+    let b = body("BEGIN;\ncreate table a (x int);\nalter table a enable row level security;\nCOMMIT;\n").unwrap();
+    assert_eq!(b, "create table a (x int);\nalter table a enable row level security;\n");
+    let plain = "create table a (x int);";
+    assert_eq!(body(plain).unwrap(), plain, "no wrapper: untouched");
+    // Transaction control inside it would end K2's transaction early.
+    for bad in ["create table a (x int); commit; create table b (y int);", "begin; create table a (x int); rollback;", "create table a (x int); COMMIT AND CHAIN;", "PREPARE TRANSACTION 'x';"] {
+        let e = body(bad).unwrap_err();
+        assert_eq!(e.code(), "usage", "{bad}");
+    }
+    // plpgsql's BEGIN/END and a BEGIN ATOMIC body are not transaction control.
+    assert!(body("do $$ begin perform 1; end $$;").is_ok());
+    assert!(body("create function g() returns int language sql begin atomic select 1; select 2; end; create table z (i int);").is_ok());
+    assert!(body("-- nothing\n").is_err(), "no statement at all");
+}
+
+#[test]
+fn the_ci_script_records_both_ledgers_strictly_after_the_migration() {
+    let s = crate::sql::ops::migrate_sql_script("create table a (x int)", "20240101120000_init", "abc", Some(("20240101120000", "init")));
+    let (m, k, l) = (s.find("create table a").unwrap(), s.find("INSERT INTO _k2_migrations").unwrap(), s.find("INSERT INTO supabase_migrations.schema_migrations").unwrap());
+    assert!(m < k && k < l, "{s}");
+    assert!(s.contains("VALUES ('20240101120000_init', 'abc');"), "{s}");
+    assert!(!s.contains("ON CONFLICT"), "a reused version fails the transaction: {s}");
+    assert!(s.contains("create table a (x int)\n;\n"), "a migration without its last ; still ends before the ledger: {s}");
+    let s = crate::sql::ops::migrate_sql_script("select 1;", "1_x", "c", None);
+    assert!(!s.contains("supabase_migrations"), "no ledger, no row: {s}");
+}

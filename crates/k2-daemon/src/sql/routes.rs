@@ -815,6 +815,11 @@ struct ProjectBody {
     /// `--db <name|id>` (0.46.10): one database this workspace owns;
     /// absent = the workspace's default (oldest active) database.
     db: Option<String>,
+    /// `k2 db migrate --sql - --version V --name N` (T5): one migration as
+    /// SQL text instead of the folder's files.
+    sql: Option<String>,
+    version: Option<String>,
+    name: Option<String>,
 }
 
 impl ProjectBody {
@@ -852,6 +857,22 @@ pub fn handle_migrate(body: &[u8]) -> CliResponse {
         return resp;
     }
     let secrets = FileSecretStore::default();
+    if let Some(sql) = b.sql.as_deref() {
+        if b.dir.is_some() {
+            return err_json("400 Bad Request", "usage", "--sql and --dir are two ways to migrate: give one");
+        }
+        let (Some(version), Some(name)) = (b.version.as_deref().map(str::trim), b.name.as_deref().map(str::trim)) else {
+            return err_json("400 Bad Request", "usage", format!("{} db migrate --sql - needs --version <digits> and --name <name>", k2_core::brand::CLI_NAME));
+        };
+        let row = match ops::target_row(&project_id, b.db()) {
+            Ok(r) => r,
+            Err(e) => return ops_err(e),
+        };
+        return match ops::migrate_sql(ops(), &secrets, &row, version, name, sql) {
+            Ok(v) => ok_json(v),
+            Err(e) => ops_err(e),
+        };
+    }
     match ops::migrate_db(ops(), &secrets, &project_id, b.db(), &path, b.dir.as_deref()) {
         Ok(v) => ok_json(v),
         Err(e) => ops_err(e),

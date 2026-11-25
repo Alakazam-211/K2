@@ -80,6 +80,23 @@ SIGNING USERS OUT FROM SQL (auth.sessions)
   role reads the views directly. A database turned on by an older K2 gets
   this at the next start.
 
+RELEASE GATE (migrations from the App's CI)
+  The import keeps supabase_migrations.schema_migrations, and every
+  migration applied to the database afterwards is recorded there too, so
+  a gate that reads it sees the history it expects. CI applies one
+  migration with an App key of scope migrate (k2 app key mint <app>
+  --scopes migrate; it opens nothing else):
+    POST /v1/apps/<app id>/db/migrate
+    {"version": "20240101120000", "name": "create_profiles", "sql": "…"}
+  or from a workspace: k2 db migrate --sql - --version V --name N --db D.
+  It runs as the database's migrator in one transaction through the
+  migration gate (no CREATE ROLE, no FORCE ROW LEVEL SECURITY; an outer
+  BEGIN/COMMIT is taken off, other transaction control is refused), and
+  lands in _k2_migrations as V_N and in Supabase's ledger as V. The same
+  SQL again is a no-op; other SQL under V_N is checksum_mismatch (409); a
+  failure answers Postgres's own error and changes nothing. The key's
+  database is the App's compat database, never another.
+
 ROLES ARE PER CLUSTER
   Postgres role names are cluster-wide. Rights live on objects, so
   authenticated in one database gets nothing in another, and K2 takes

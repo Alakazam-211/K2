@@ -48,8 +48,13 @@ pub const SCOPE_SERVICE: &str = "service";
 /// the App to mail itself (prd-app-supabase-compat-v1 §8.3). Off unless the
 /// owner mints a key with it; the App's status warns while one exists.
 pub const SCOPE_LINKS: &str = "links";
+/// Apply one migration, as SQL text from the App's CI, to the App's
+/// Supabase-compatible database only (`/v1/apps/<id>/db/migrate`, the
+/// reference app's release gate, gap T5): as its migrator, in one
+/// transaction, through the migration gate. Nothing else opens with it.
+pub const SCOPE_MIGRATE: &str = "migrate";
 /// Scopes a key can hold today.
-pub const SCOPES: &[&str] = &[SCOPE_USERS, SCOPE_ROOMS, SCOPE_FETCH, SCOPE_PUSH, SCOPE_EMAIL, SCOPE_SIGNIN, SCOPE_SERVICE, SCOPE_LINKS];
+pub const SCOPES: &[&str] = &[SCOPE_USERS, SCOPE_ROOMS, SCOPE_FETCH, SCOPE_PUSH, SCOPE_EMAIL, SCOPE_SIGNIN, SCOPE_SERVICE, SCOPE_LINKS, SCOPE_MIGRATE];
 /// Named for later: refused at mint with a pointer.
 pub const LATER_SCOPES: &[&str] = &["spaces"];
 /// Rooms one key may name.

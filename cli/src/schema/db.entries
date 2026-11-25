@@ -275,13 +275,16 @@
     },
     {
       "name": "db migrate",
-      "usage": "k2 db migrate [--dir .k2/db/migrations] [--db <name|id>] [--json]",
-      "description": "Apply SQL migrations as the database's migrator ({db}_migrator), in order. Files are numbered: NNNN_name.sql (0001_users.sql, 0002_orders.sql); anything else (init.sql, an empty file) is a loud usage error. An unchanged file already applied is skipped; a rewritten applied file is refused (checksum_mismatch). After each file K2 grants USAGE, table DML and sequences on every migrator-owned schema to the agent (and so to every App connected with k2 app db connect). Never CREATE ROLE or FORCE ROW LEVEL SECURITY in a migration (usage).",
+      "usage": "k2 db migrate [--dir .k2/db/migrations | --sql <file|-> --version <digits> --name <name>] [--db <name|id>] [--json]",
+      "description": "Apply SQL migrations as the database's migrator ({db}_migrator), in order. Files are numbered: NNNN_name.sql (0001_users.sql, 0002_orders.sql); anything else (init.sql, an empty file) is a loud usage error. An unchanged file already applied is skipped; a rewritten applied file is refused (checksum_mismatch). After each file K2 grants USAGE, table DML and sequences on every migrator-owned schema to the agent (and so to every App connected with k2 app db connect). Never CREATE ROLE or FORCE ROW LEVEL SECURITY in a migration (usage). With --sql: one migration as SQL text (a CI step), in one transaction (an outer BEGIN/COMMIT is taken off, other transaction control refused), recorded as <version>_<name>; the same SQL again is a no-op, other SQL under that version and name is checksum_mismatch, a failure is Postgres's error and changes nothing. On an imported Supabase database every migration is also recorded in supabase_migrations.schema_migrations.",
       "args": [],
       "flags": [
         {"name": "--dir", "arg": "path", "description": "Workspace-relative folder of NNNN_name.sql files (default .k2/db/migrations)."},
+        {"name": "--sql", "arg": "file|-", "description": "One migration's SQL from a file, or - for stdin (needs --version and --name; not with --dir)."},
+        {"name": "--version", "arg": "digits", "description": "With --sql: the migration's version (Supabase's 20240101120000)."},
+        {"name": "--name", "arg": "name", "description": "With --sql: its name (letters, digits, _ and -)."},
         {"name": "--db", "arg": "name|id", "description": "A database this workspace owns (default: its default database)."},
-        {"name": "--json", "arg": null, "description": "{applied: [...], discovered, noop}."}
+        {"name": "--json", "arg": null, "description": "{applied: [...], discovered, noop}; with --sql {applied, noop, version, name, db, ledgers}."}
       ]
     },
     {
@@ -307,13 +310,14 @@
     },
     {
       "name": "db import supabase",
-      "usage": "k2 db import supabase <dump> --db <name> [--dry-run] [--allow-unresolved] [--json]",
-      "description": "Restore a Supabase project's pg_dump -Fc (workspace-relative) into a fresh database this workspace owns, recognisably the same: Supabase's own schemas (auth, storage, realtime, supabase_functions, graphql, pgsodium, vault, net, pgbouncer, cron, supabase_migrations) and extensions dropped; extensions a database owner may create (pgcrypto, uuid-ossp, pg_trgm, ...) carried into an extensions schema; everything restored with no owner, so the migrator owns it and SECURITY DEFINER functions keep bypassing row security; grants kept for anon, authenticated and service_role, Supabase's own roles' dropped, other roles' dropped and named; default privileges for postgres become the migrator's; FORCE ROW LEVEL SECURITY lifted with a warning per table; K2's auth.users (same ids, no passwords) and storage tables with the dump's rows; the App's triggers on auth.users and policies on storage.objects kept; 14-digit migrations renamed 0001_name and recorded (files in .k2/db/migrations, map in .k2/db/supabase-migrations.json). Anything it can't carry (vault.decrypted_secrets, net.http_post, cron.schedule, an auth/storage object K2 lacks, a policy for another role, an extension the box lacks) stops it with the list (exit 3, import_unresolved) unless --allow-unresolved. Refusals: import_target_not_empty, import_migrations_folder, roles_conflict (exit 3); import_failed (exit 1: the database is half-loaded; drop it and import into a fresh one). Then: k2 app user import for the people.",
+      "usage": "k2 db import supabase <dump> --db <name> [--dry-run] [--allow-unresolved] [--no-schema-migrations] [--json]",
+      "description": "Restore a Supabase project's pg_dump -Fc (workspace-relative) into a fresh database this workspace owns, recognisably the same: Supabase's own schemas (auth, storage, realtime, supabase_functions, graphql, pgsodium, vault, net, pgbouncer, cron) and extensions dropped; supabase_migrations.schema_migrations kept with its rows (and later migrations recorded in it) unless --no-schema-migrations; extensions a database owner may create (pgcrypto, uuid-ossp, pg_trgm, ...) carried into an extensions schema; everything restored with no owner, so the migrator owns it and SECURITY DEFINER functions keep bypassing row security; grants kept for anon, authenticated and service_role, Supabase's own roles' dropped, other roles' dropped and named; default privileges for postgres become the migrator's; FORCE ROW LEVEL SECURITY lifted with a warning per table; K2's auth.users (same ids, no passwords) and storage tables with the dump's rows; the App's triggers on auth.users and policies on storage.objects kept; 14-digit migrations renamed 0001_name and recorded (files in .k2/db/migrations, map in .k2/db/supabase-migrations.json). Anything it can't carry (vault.decrypted_secrets, net.http_post, cron.schedule, an auth/storage object K2 lacks, a policy for another role, an extension the box lacks) stops it with the list (exit 3, import_unresolved) unless --allow-unresolved. Refusals: import_target_not_empty, import_migrations_folder, roles_conflict (exit 3); import_failed (exit 1: the database is half-loaded; drop it and import into a fresh one). Then: k2 app user import for the people.",
       "args": [{"name": "dump", "required": true}],
       "flags": [
         {"name": "--db", "arg": "name", "description": "A fresh database this workspace owns (k2 db create --cluster <its own> --name <db>)."},
         {"name": "--dry-run", "arg": null, "description": "Read and check everything; write nothing; print the report."},
         {"name": "--allow-unresolved", "arg": null, "description": "Restore despite unresolved references (objects needing them may fail)."},
+        {"name": "--no-schema-migrations", "arg": null, "description": "Drop supabase_migrations.schema_migrations (by default it is kept with its rows, and later migrations are recorded in it too)."},
         {"name": "--json", "arg": null, "description": "The report: {db, dryRun, dropped, carried, grants, forceLifted, authUsers, storage, columnsNotCarried, migrations, unresolved, notes, next}."}
       ]
     },

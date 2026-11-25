@@ -52,9 +52,13 @@ Move a legacy --cmd service to an App yourself (walkthrough: k2 study app-move):
                                        signin, and for the Supabase-compatible
                                        doors service (service_role on
                                        /rest/v1, the gateway link only unless
-                                       allowed on the public host) and links
+                                       allowed on the public host), links
                                        (invite and recovery links back to the
-                                       App).
+                                       App) and migrate (the App's CI applies
+                                       one migration to its compat database:
+                                       POST /v1/apps/<app id>/db/migrate
+                                       {version, name, sql}; k2 study
+                                       supabase-compat, RELEASE GATE).
   k2 app keys [<app>] [--json]         App keys (never the key itself).
   k2 app key revoke <key-id>           Stops it at once.
   k2 app approvals [<request-id>] [--app A] [--state S|--all] [--json]

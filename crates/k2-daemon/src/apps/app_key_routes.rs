@@ -58,6 +58,8 @@ pub fn is_route(path: &str) -> bool {
 pub fn body_cap(path: &str) -> usize {
     match split(path) {
         Some((_, "email/send")) if crate::email_notify::box_enabled() => crate::email_notify::MAX_BODY,
+        // A migration's SQL (`sql::ops::MIGRATE_SQL_MAX`), JSON-escaped.
+        Some((_, "db/migrate")) => 2 * crate::sql::ops::MIGRATE_SQL_MAX + 64 * 1024,
         _ => MAX_BODY,
     }
 }
@@ -125,6 +127,8 @@ fn scope_for(method_post: bool, verb: &str) -> Option<&'static str> {
         // Email Notifications (0.46.5): the App's own sender; with the box
         // switch off, unknown verbs as before (security review L9).
         (true, "email/send") | (false, "email/status" | "email/log") if crate::email_notify::box_enabled() => Some(keys::SCOPE_EMAIL),
+        // Gap T5: one migration from the App's CI, to its compat database.
+        (true, "db/migrate") => Some(keys::SCOPE_MIGRATE),
         _ => None,
     }
 }
@@ -251,6 +255,7 @@ pub fn handle(path: &str, is_post: bool, presented: Option<&str>, body: &[u8], p
         (true, "users/unlock") => unlock(&c, &body_v),
         (true, "users/password-reset") => password_reset(&c, &body_v),
         (true, "fetch") => fetch(&c, &body_v),
+        (true, "db/migrate") => db_migrate(&c, &body_v),
         _ => Err(not_found()),
     };
     match r {
@@ -306,6 +311,34 @@ fn whoami(c: &Ctx) -> R {
         "roomHandles": skin::handles_for_project_ids(&c.grant.rooms),
         "roleIds": c.grant.roles,
     }))
+}
+
+/// `POST /v1/apps/<id>/db/migrate {version, name, sql}` (scope `migrate`,
+/// gap T5): the App's CI applies one migration to the App's
+/// Supabase-compatible database, and only that one (the key names no
+/// database). `sql::ops::migrate_sql` does the work: the migrator, one
+/// transaction, the migration gate, both ledgers, Postgres's own error.
+fn db_migrate(c: &Ctx, v: &J) -> R {
+    let usage = || err(400, "usage", "send {\"version\": \"20240101120000\", \"name\": \"create_profiles\", \"sql\": \"…\"}");
+    let version = field(v, "version").ok_or_else(usage)?;
+    let name = field(v, "name").ok_or_else(usage)?;
+    let sql = v.get("sql").and_then(J::as_str).filter(|s| !s.trim().is_empty()).ok_or_else(usage)?;
+    let app_id = {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        k2_core::deploy::store::get_app_by_service(&conn, &c.app).ok().flatten().map(|a| a.app_id)
+    }
+    .ok_or_else(not_found)?;
+    let cfg = crate::apps::compat::door_config::for_app(&app_id).ok_or_else(|| {
+        err(
+            409,
+            "compat_off",
+            format!("a migrate key applies migrations to the App's Supabase-compatible database, and its layer is off ({} app compat on {app_id} --db <db>)", k2_core::brand::CLI_NAME),
+        )
+    })?;
+    let row = crate::sql::ops::target_row(&c.workspace, Some(&cfg.database)).map_err(crate::sql::routes::ops_err)?;
+    let secrets = crate::sql::secrets::FileSecretStore::default();
+    crate::sql::ops::migrate_sql(crate::sql::routes::ops(), &secrets, &row, version, name, sql).map_err(crate::sql::routes::ops_err)
 }
 
 fn field<'a>(v: &'a J, k: &str) -> Option<&'a str> {
@@ -631,9 +664,27 @@ mod tests {
             ("/v1/apps/svc-1/users", false, Some("k2sk_not_a_real_key")),
             ("/v1/apps/svc-1/whoami", false, Some("")),
             ("/v1/apps/svc-1/roles", true, Some("k2sk_x")),
+            ("/v1/apps/svc-1/db/migrate", true, None),
+            ("/v1/apps/svc-1/db/migrate", true, Some("k2sk_not_a_real_key")),
         ] {
             let r = handle(path, post, cred, body, &HashMap::new());
             assert_eq!((r.status, r.body.as_str()), (not_found().status, not_found().body.as_str()), "{path}");
         }
+    }
+
+    /// Gap T5: the migrate verb is POST-only, needs its own scope (no other
+    /// scope opens it, `service` included), and its body cap fits a
+    /// migration's SQL.
+    #[test]
+    fn db_migrate_is_its_own_scope_and_post_only() {
+        assert_eq!(scope_for(true, "db/migrate"), Some(keys::SCOPE_MIGRATE));
+        assert_eq!(scope_for(false, "db/migrate"), None, "POST only");
+        assert!(post_allowed("/v1/apps/x/db/migrate"));
+        assert!(keys::SCOPES.contains(&keys::SCOPE_MIGRATE));
+        assert_ne!(keys::SCOPE_MIGRATE, keys::SCOPE_SERVICE);
+        assert!(body_cap("/v1/apps/x/db/migrate") > crate::sql::ops::MIGRATE_SQL_MAX, "a whole migration fits");
+        assert_eq!(body_cap("/v1/apps/x/fetch"), MAX_BODY, "other verbs keep the small cap");
+        let g = AppKeyGrant::from_stored(Some(r#"{"scopes":["service","links"]}"#));
+        assert!(!g.has(keys::SCOPE_MIGRATE), "the server key doesn't migrate");
     }
 }

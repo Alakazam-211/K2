@@ -20,6 +20,7 @@ _db_py() {
     D_RELATIONS="${D_RELATIONS:-[]}" D_MAJOR="${D_MAJOR:-}" \
     D_REVEAL="${D_REVEAL:-false}" D_AS="${D_AS:-}" D_PERM_NOTE="${_K2_PERMISSION_NOTE:-}" \
     D_ALLOW="${D_ALLOW:-false}" D_DRY="${D_DRY:-false}" D_NO_LEDGER="${D_NO_LEDGER:-false}" \
+    D_SQL_FILE="${D_SQL_FILE:-}" D_VERSION="${D_VERSION:-}" D_MIG_NAME="${D_MIG_NAME:-}" \
     _K5_PY_HTTP="$_K5_PY_HTTP" _K5_PY_HEADERS="$(_k5_py_headers)" python3 - <<'PYEOF'
 import json, os, sys, urllib.error, urllib.parse, urllib.request
 # Loopback and plain http skip the proxy; remote https may use it.
@@ -191,7 +192,13 @@ elif verb == "migrate":
         body["dir"] = os.environ["D_DIR"]
     if os.environ.get("D_DB"):
         body["db"] = os.environ["D_DB"]
-    status, raw = request("POST", "/cli/db/migrate", body=body)
+    if os.environ.get("D_SQL_FILE"):
+        # --sql <file|->: the bash side saved stdin to a private file first.
+        with open(os.environ["D_SQL_FILE"], encoding="utf-8") as f:
+            body["sql"] = f.read()
+        body["version"] = os.environ.get("D_VERSION", "")
+        body["name"] = os.environ.get("D_MIG_NAME", "")
+    status, raw = request("POST", "/cli/db/migrate", body=body, timeout=3600)
     d = load(raw)
 elif verb == "dump":
     body = {"project": ws_path}
@@ -1370,17 +1377,45 @@ else:
             unset _run_out _run_url
             exec "$@" ;;
         migrate)
-            local db_sel=""
+            # `--sql <file|-> --version V --name N` (gap T5): one migration
+            # as SQL text (a CI step), instead of the folder's files.
+            local db_sel="" sql_src="" mig_version="" mig_name=""
             while [ $# -gt 0 ]; do
                 case "$1" in
                     --json) as_json=true; shift ;;
                     --dir) _need_value "$@"; dir="${2:-}"; shift 2 ;;
                     --db) _db_need_db_value "$@"; db_sel="$2"; shift 2 ;;
                     --db=*) db_sel="${1#*=}"; shift ;;
+                    --sql) _need_value "$@"; sql_src="$2"; shift 2 ;;
+                    --version) _need_value "$@"; mig_version="$2"; shift 2 ;;
+                    --name) _need_value "$@"; mig_name="$2"; shift 2 ;;
                     *) _db_err "usage" "unexpected '$1'"; exit 2 ;;
                 esac
             done
-            D_VERB="migrate" D_JSON="$as_json" D_DIR="$dir" D_DB="$db_sel" _db_py ;;
+            if [ -z "$sql_src" ]; then
+                if [ -n "$mig_version" ] || [ -n "$mig_name" ]; then
+                    _db_err "usage" "--version and --name go with --sql <file|->"; exit 2
+                fi
+                D_VERB="migrate" D_JSON="$as_json" D_DIR="$dir" D_DB="$db_sel" _db_py
+            else
+                if [ -n "$dir" ]; then _db_err "usage" "--sql and --dir are two ways to migrate: give one"; exit 2; fi
+                if [ -z "$mig_version" ] || [ -z "$mig_name" ]; then
+                    _db_err "usage" "k2 db migrate --sql <file|-> --version <digits> --name <name> [--db <name>]"; exit 2
+                fi
+                local sql_tmp rc=0
+                sql_tmp="$(mktemp "${TMPDIR:-/tmp}/k2-migrate.XXXXXX")" || exit 1
+                if [ "$sql_src" = "-" ]; then
+                    cat >"$sql_tmp" || rc=$?
+                elif [ -f "$sql_src" ]; then
+                    cat "$sql_src" >"$sql_tmp" || rc=$?
+                else
+                    rm -f "$sql_tmp"; _db_err "not_found" "no such file: $sql_src"; exit 2
+                fi
+                if [ "$rc" -ne 0 ]; then rm -f "$sql_tmp"; _db_err "usage" "could not read the SQL"; exit 1; fi
+                D_VERB="migrate" D_JSON="$as_json" D_DB="$db_sel" D_SQL_FILE="$sql_tmp" D_VERSION="$mig_version" D_MIG_NAME="$mig_name" _db_py || rc=$?
+                rm -f "$sql_tmp"
+                exit "$rc"
+            fi ;;
         dump)
             local db_sel=""
             while [ $# -gt 0 ]; do

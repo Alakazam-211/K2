@@ -108,6 +108,17 @@ AGENT (workspace — identity from token, never body project=)
                                  k2 db run -- node migrate.js (it reads
                                  process.env.DATABASE_URL)
   migrate [--dir .k2/db/migrations] [--db <name|id>]
+  migrate --sql <file|-> --version <digits> --name <name> [--db <name|id>]
+                                 one migration as SQL text (a CI step): run
+                                 as the migrator in one transaction through
+                                 the same gate (no CREATE ROLE, no FORCE RLS),
+                                 recorded as <version>_<name> and, on an
+                                 imported Supabase database, in
+                                 supabase_migrations.schema_migrations; the
+                                 same SQL again is a no-op; a failure is
+                                 Postgres's own error and changes nothing.
+                                 From CI with an App key (scope migrate):
+                                 POST /v1/apps/<app id>/db/migrate
   dump  [--out .k2/db/dumps/<ts>.dump] [--db <name|id>]
   restore <file> [--db <name|id>]
                                  workspace-relative (no .. / abs)

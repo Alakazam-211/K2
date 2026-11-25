@@ -84,7 +84,7 @@ pub fn apt_sim_installs(sim: &str) -> Vec<String> {
 /// only; nothing is run.
 pub fn manual_command(pm: Option<&str>) -> String {
     let Some((pm, list)) = pm.and_then(|p| packages_for(p).map(|l| (p, l))) else {
-        return "K2 has no package list for this computer's package manager. Install Xvfb, IceWM and a DejaVu font with it, then try again.".to_string();
+        return "There is no package list for this computer's package manager. Install Xvfb, IceWM and a DejaVu font with it, then try again.".to_string();
     };
     let names = list.join(" ");
     match pm {

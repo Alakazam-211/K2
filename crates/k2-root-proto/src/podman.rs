@@ -109,7 +109,7 @@ pub fn artifact_for_arch(arch: &str) -> Result<&'static PodmanArtifact, String> 
     let a = BUNDLE
         .iter()
         .find(|a| a.arch == arch)
-        .ok_or_else(|| format!("no K2 Podman bundle for CPU architecture '{arch}' (x86_64, aarch64)"))?;
+        .ok_or_else(|| format!("no bundled Podman for CPU architecture '{arch}' (x86_64, aarch64)"))?;
     if checksum_is_placeholder(a) {
         return Err(format!(
             "refusing to install: the pinned sha256 for {arch} is a placeholder; this build cannot verify the Podman download"

@@ -281,16 +281,16 @@ pub fn deny_reason(unit: &str, daemon_units: &[String]) -> Option<&'static str> 
         return Some("not a plain unit name (no templates, instances or prefix names)");
     }
     if daemon_units.iter().any(|d| d == unit) {
-        return Some("a K2 daemon unit (daemon.toml)");
+        return Some("a daemon unit (daemon.toml)");
     }
     if K2_OWN_UNITS.contains(&unit) {
-        return Some("one of K2's own units");
+        return Some("one of the daemon's own units");
     }
     let stem = unit.strip_suffix(".service").unwrap_or(unit);
     for (prefix, middle) in K2_UNIT_FAMILIES {
         if let Some(rest) = stem.strip_prefix(prefix) {
             if middle.is_none_or(|m| rest.contains(m)) {
-                return Some("a unit K2 generates");
+                return Some("a unit the daemon generates");
             }
         }
     }
@@ -666,11 +666,11 @@ mod tests {
         }
         assert_eq!(deny_reason("k2app-notes.service", &[]), None, "k2app-<name> without -- is not a deployment unit");
         let daemons = vec!["ops-daemon-two.service".to_string()];
-        assert_eq!(deny_reason("ops-daemon-two.service", &daemons), Some("a K2 daemon unit (daemon.toml)"));
+        assert_eq!(deny_reason("ops-daemon-two.service", &daemons), Some("a daemon unit (daemon.toml)"));
         assert_eq!(deny_reason("ops-daemon-two.service", &[]), None);
         assert!(deny_reason("k2-daemon-acme.service", &[]).is_some(), "a hosted box's daemon unit");
-        assert_eq!(deny_reason("k2-s6-proof-4242-1.service", &[]), Some("a unit K2 generates"), "the GPU proof's transient units");
-        assert_eq!(deny_reason("k2-loopback-test-old-4242.service", &[]), Some("a unit K2 generates"), "the loopback check's transient root test units");
+        assert_eq!(deny_reason("k2-s6-proof-4242-1.service", &[]), Some("a unit the daemon generates"), "the GPU proof's transient units");
+        assert_eq!(deny_reason("k2-loopback-test-old-4242.service", &[]), Some("a unit the daemon generates"), "the loopback check's transient root test units");
     }
 
     /// Review A-H2 / B-M1: fail closed. No allow list, or a unit off it, is
@@ -899,10 +899,10 @@ mod tests {
         // Names the name rule alone would pass: the family denies them.
         for u in ["k2-desktop-ws1-x.service", "k2-desktop-abc_def-session.service"] {
             assert!(unit_name_ok(u), "{u} should pass the name rule");
-            assert_eq!(deny_reason(u, &[]), Some("a unit K2 generates"), "{u}");
+            assert_eq!(deny_reason(u, &[]), Some("a unit the daemon generates"), "{u}");
         }
-        assert_eq!(deny_reason("k2-desktop-virtual-x.service", &[]), Some("one of K2's own units"));
-        assert_eq!(deny_reason("k2-desktop-virtual-session.service", &[]), Some("one of K2's own units"));
+        assert_eq!(deny_reason("k2-desktop-virtual-x.service", &[]), Some("one of the daemon's own units"));
+        assert_eq!(deny_reason("k2-desktop-virtual-session.service", &[]), Some("one of the daemon's own units"));
     }
 
     /// Review blocker (PRD rev 2 item 4, security #8), widened after review

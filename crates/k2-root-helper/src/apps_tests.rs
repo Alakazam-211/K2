@@ -1687,7 +1687,7 @@ fn hba_app_is_daemon_only_and_refuses_links_and_damage_before_writing() {
     );
     let o = t.call(&["pg", "hba-app", "add", "jobs"]);
     assert_eq!(o.code, exit::STATE, "{}", o.stderr);
-    assert!(o.stderr.contains("line K2 didn't write"), "{}", o.stderr);
+    assert!(o.stderr.contains("line the root helper didn't write"), "{}", o.stderr);
     assert_eq!(read(&t, "/etc/postgresql/16/main/pg_hba.conf"), HBA_BASE);
 
     // A linked pg_hba.conf is refused.

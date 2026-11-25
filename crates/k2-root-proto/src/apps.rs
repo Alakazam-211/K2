@@ -178,7 +178,7 @@ pub fn box_port_refusal(p: u16) -> Option<&'static str> {
         return Some("a system port (below 1024: ssh, mail, DNS and the like are never forwarded)");
     }
     if (RESERVED_PORTS.0..=RESERVED_PORTS.1).contains(&p) {
-        return Some("K2's App range (every App's gateway link and egress proxy)");
+        return Some("the App range (every App's gateway link and egress proxy)");
     }
     if (DB_PORTS.lo..=DB_PORTS.hi).contains(&p) {
         return Some("Postgres (5432-5449, every major's cluster: an App reaches its own database through its database door, never a raw forward)");
@@ -538,7 +538,7 @@ pub fn hba_dual_lines(db: &str, id: &str) -> [String; 2] {
 /// [`crate::verbs::DbName`] and a 12-hex id); anything else refuses.
 pub fn hba_dual(text: &str, db: &str, id: &str, add: bool) -> Result<Option<String>, &'static str> {
     if crate::verbs::DbName::parse(db).is_none() || db == "postgres" || !crate::pg_dual::dual_id_ok(id) {
-        return Err("pg_hba.conf: not a K2 database name and run id");
+        return Err("pg_hba.conf: not a valid database name and run id");
     }
     let mut changes: Vec<(String, bool)> = Vec::new();
     if add {
@@ -613,7 +613,7 @@ fn hba_block_apply(text: &str, changes: &[(String, bool)]) -> Result<Option<Stri
     let block = match (begins.as_slice(), ends.as_slice()) {
         ([], []) => None,
         ([b], [e]) if b < e => Some((*b, *e)),
-        _ => return Err("pg_hba.conf: the K2 Apps block is damaged (fix or remove it by hand)"),
+        _ => return Err("pg_hba.conf: the Apps block is damaged (fix or remove it by hand)"),
     };
     let mut inside: Vec<String> = match block {
         None => Vec::new(),
@@ -622,7 +622,7 @@ fn hba_block_apply(text: &str, changes: &[(String, bool)]) -> Result<Option<Stri
     // Only canned lines live in the block.
     for l in &inside {
         if !block_line_ok(l) {
-            return Err("pg_hba.conf: the K2 Apps block holds a line K2 didn't write");
+            return Err("pg_hba.conf: the Apps block holds a line the root helper didn't write");
         }
     }
     let before = inside.clone();

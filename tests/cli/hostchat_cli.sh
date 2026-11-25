@@ -140,7 +140,7 @@ class H(BaseHTTPRequestHandler):
         p = parsed.path
         status, out = 200, {"ok": True}
         unreleased = os.path.exists(os.path.join(work, "unreleased"))
-        msg = "Chat / Voice Hosting isn't available in this K2 release yet. It will be turned on in a later K2 update."
+        msg = "Chat / Voice Hosting isn't available in this release yet. It will be turned on in a later update."
         if unreleased and p == "/cli/sew/status":
             out = {"ok": True, "supported": True, "state": "not-installed", "released": False, "notice": msg}
         elif unreleased and p in ("/cli/sew/server/enable", "/cli/sew/server/upgrade", "/cli/sew/preflight",
@@ -562,7 +562,7 @@ assert_eq "governance body (no confirm inside K2)" "$(req_where /cli/sew/app-spa
 
 echo "== release without a Sew pin =="
 touch "$WORK/unreleased"
-NR="Chat / Voice Hosting isn't available in this K2 release yet. It will be turned on in a later K2 update."
+NR="Chat / Voice Hosting isn't available in this release yet. It will be turned on in a later update."
 run owner hostchat status
 assert_eq "unreleased: status exit 0" "$rc" "0"
 assert_eq "unreleased: status says so plainly" "$out" "Chat / Voice Hosting: $NR"

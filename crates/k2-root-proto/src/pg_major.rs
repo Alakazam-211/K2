@@ -75,7 +75,7 @@ impl Refusal {
     pub fn hint(&self) -> String {
         let sup = SUPPORTED.iter().map(u32::to_string).collect::<Vec<_>>().join(", ");
         match self {
-            Self::Unknown(m) => format!("Postgres {m} is not a major K2 knows (supported: {sup})"),
+            Self::Unknown(m) => format!("Postgres {m} is not a known major (supported: {sup})"),
             Self::Unsupported(m) => format!("Postgres {m} is not supported for databases yet (supported: {sup})"),
             Self::PreviewOnly(m) => format!("Postgres {m} is a preview: the owner may use it with --preview"),
             Self::Eol(m) => format!(
@@ -83,7 +83,7 @@ impl Refusal {
                 eol(*m).map(|(y, mo, d)| format!("{y:04}-{mo:02}-{d:02}")).unwrap_or_default()
             ),
             Self::NotUpward { from, to } => {
-                format!("a database moves upward only: {from} → {to} is not a move K2 makes")
+                format!("a database moves upward only: {from} → {to} is not a supported move")
             }
         }
     }
@@ -448,7 +448,7 @@ pub struct MoveLogin {
 impl MoveLogin {
     pub fn validate(&self) -> Result<(), &'static str> {
         if !role_name_ok(&self.role) {
-            return Err("move-restore: the owner is not a K2 role name");
+            return Err("move-restore: the owner is not a valid role name");
         }
         if self.password.is_empty() || self.password.len() > 512 || self.password.chars().any(|c| c.is_control()) {
             return Err("move-restore: the owner's password is empty, too long or has control characters");
@@ -848,7 +848,7 @@ pub fn apt_sim_refusal(sim: &str, sew_major: Option<u32>) -> Option<String> {
         match op {
             "Remv" | "Purg" => {
                 return Some(format!(
-                    "apt_would_remove: the install would remove {name}{}; K2 never removes packages (nothing changed)",
+                    "apt_would_remove: the install would remove {name}{}; the root helper never removes packages (nothing changed)",
                     sew_note(server_major)
                 ))
             }
@@ -856,7 +856,7 @@ pub fn apt_sim_refusal(sim: &str, sew_major: Option<u32>) -> Option<String> {
             // version in brackets = a version change of an installed package.
             "Inst" if guarded && w.next().is_some_and(|t| t.starts_with('[')) => {
                 return Some(format!(
-                    "apt_would_change_installed: the install would replace the installed {name}{}; K2 never changes an installed Postgres package (nothing changed)",
+                    "apt_would_change_installed: the install would replace the installed {name}{}; the root helper never changes an installed Postgres package (nothing changed)",
                     sew_note(server_major)
                 ))
             }
@@ -884,7 +884,7 @@ impl CopyRolesRequest {
         let mut seen = std::collections::HashSet::new();
         for r in &self.roles {
             if !role_name_ok(r) {
-                return Err("copy-roles: a role name is not a K2 role name");
+                return Err("copy-roles: a name is not a valid role name");
             }
             if !seen.insert(r.as_str()) {
                 return Err("copy-roles: a role is listed twice");

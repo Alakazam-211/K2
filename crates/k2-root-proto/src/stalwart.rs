@@ -182,7 +182,7 @@ fn artifact_in(
     arch: &str,
 ) -> Result<&'static StalwartArtifact, String> {
     let art = table.iter().find(|a| a.arch == arch).ok_or_else(|| {
-        format!("unsupported CPU architecture '{arch}' — K2 Mail ships x86_64 and aarch64")
+        format!("unsupported CPU architecture '{arch}': the bundled Stalwart is for x86_64 and aarch64")
     })?;
     if checksum_is_placeholder(art) {
         return Err(format!(

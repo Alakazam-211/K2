@@ -142,7 +142,7 @@ impl ForceOids {
             return Err("force-rls: at most 5000 tables");
         }
         if self.oids.iter().any(|o| *o < 16384) {
-            return Err("force-rls: a system oid (below 16384) is never a K2 table");
+            return Err("force-rls: a system oid (below 16384) is never a user table");
         }
         Ok(())
     }
@@ -241,7 +241,7 @@ pub fn setup_db_sql(n: &DualNames, db: &str) -> String {
          REVOKE ALL ON SCHEMA \"{fs}\" FROM PUBLIC;\n\
          CREATE FUNCTION \"{fs}\".freeze() RETURNS event_trigger LANGUAGE plpgsql SET search_path = pg_catalog AS $k2f$\n\
          BEGIN RAISE EXCEPTION '{fe}: a Postgres move is replicating this database; schema changes wait'\n\
-         USING HINT = 'k2 db upgrade {db} --abort or --switch first'; END $k2f$;\n\
+         USING HINT = 'abort or switch the live move of {db} first'; END $k2f$;\n\
          REVOKE ALL ON FUNCTION \"{fs}\".freeze() FROM PUBLIC;\n\
          CREATE EVENT TRIGGER {ft} ON ddl_command_start EXECUTE FUNCTION \"{fs}\".freeze();\n\
          COMMENT ON EVENT TRIGGER {ft} IS '{mark}';\n\
@@ -570,7 +570,7 @@ mod tests {
         assert!(d.find("CREATE EVENT TRIGGER k2_dual_freeze ON ddl_command_start").unwrap() > d.find("CREATE PUBLICATION").unwrap());
         assert!(d.contains("SET search_path = pg_catalog"), "the freeze function pins its path");
         assert!(d.contains("REVOKE ALL ON FUNCTION \"_k2_dual\".freeze() FROM PUBLIC;"));
-        assert!(d.contains("k2 db upgrade ws_jobs --abort"));
+        assert!(d.contains("abort or switch the live move of ws_jobs first"));
 
         let s = subscribe_sql(&n(), "ws_jobs", 5432, &pw());
         assert!(s.starts_with(QUIET_SQL) && !s.contains("\nBEGIN;"), "CREATE SUBSCRIPTION with a slot runs outside a transaction");

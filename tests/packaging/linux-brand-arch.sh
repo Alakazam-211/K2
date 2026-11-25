@@ -56,10 +56,13 @@ ok "brand k2: packaging/arch's files, byte for byte, nothing else"
 
 # stub <folder> <version>: the stand-in build at the PKGBUILD's end.
 stub() {
+    # pkgver in place, as build-release-pkg.sh sets it (provides= reads it
+    # where it stands, so an appended pkgver would come too late).
+    sed -i "s/^pkgver=.*/pkgver=$2/" "$1/PKGBUILD"
+    grep -qx "pkgver=$2" "$1/PKGBUILD" || fail "pkgver not set in $1/PKGBUILD"
     cat >> "$1/PKGBUILD" <<EOF
 
 # ── tests/packaging/linux-brand-arch.sh: stand-in build ──
-pkgver=$2
 depends=()
 makedepends=()
 optdepends=()

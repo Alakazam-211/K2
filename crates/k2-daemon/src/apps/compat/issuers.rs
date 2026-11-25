@@ -94,7 +94,8 @@ pub(crate) fn list(app_id: &str) -> Result<Vec<Issuer>, String> {
 }
 
 /// Add (or replace, by issuer string) one trusted issuer. The key-set URL
-/// must be https (a loopback http URL is allowed for tests on the box).
+/// must be https: the keys are only ever fetched over https, so any other
+/// URL (a loopback http one too) could be registered but never fetched.
 pub(crate) fn add(i: &Issuer, by: &str, now: i64) -> Result<(), String> {
     if !issuer_key_ok(&i.key) {
         return Err("--key must be a short lower-case name ([a-z][a-z0-9_]*, at most 32): firebase, google".into());
@@ -103,9 +104,16 @@ pub(crate) fn add(i: &Issuer, by: &str, now: i64) -> Result<(), String> {
         return Err("--issuer and --audience are both required (the exact iss and aud the tokens carry)".into());
     }
     let u = url::Url::parse(&i.jwks_url).map_err(|e| format!("--jwks is not a URL: {e}"))?;
-    let loopback = matches!(u.host_str(), Some("127.0.0.1") | Some("localhost") | Some("[::1]"));
-    if u.scheme() != "https" && !(u.scheme() == "http" && loopback) {
-        return Err("--jwks must be an https URL".into());
+    // The fetch goes through the egress gate, which refuses a loopback
+    // host: such a URL could be registered but never fetched.
+    let loopback = match u.host() {
+        Some(url::Host::Domain(d)) => d.eq_ignore_ascii_case("localhost") || d.to_ascii_lowercase().ends_with(".localhost"),
+        Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
+        Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
+        None => true,
+    };
+    if u.scheme() != "https" || loopback {
+        return Err(concat!("--jwks must be an https:// URL on a host that isn't this computer (", k2_core::product_name!(), " fetches the key set over https only, never from a loopback address)").into());
     }
     let h = k2_core::db::shared();
     let c = h.lock();

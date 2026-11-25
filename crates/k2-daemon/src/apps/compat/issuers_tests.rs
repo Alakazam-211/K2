@@ -212,3 +212,29 @@ fn a_k2_pass_in_a_jwt_shape_is_not_a_third_party_token() {
     assert!(!looks_like_jwt("a.b"), "two parts");
     assert!(!looks_like_jwt(".."), "empty parts");
 }
+
+/// A key-set URL the fetch could never reach is refused when it is
+/// registered: http (a loopback one too) and a loopback host over https.
+/// Nothing is stored.
+#[test]
+fn a_key_set_url_that_can_never_be_fetched_is_refused_at_registration() {
+    let _home = crate::test_support::TempHome::new();
+    let _db = k2_core::db::scoped_for_test();
+    for url in [
+        "http://127.0.0.1:9/jwks.json",
+        "http://localhost/jwks.json",
+        "http://[::1]/jwks.json",
+        "https://localhost/jwks.json",
+        "https://127.0.0.2/jwks.json",
+        "https://[::1]:8443/jwks.json",
+        "https://keys.localhost/jwks.json",
+        "http://keys.example/jwks.json",
+    ] {
+        let e = add(&Issuer { app_id: APP.into(), key: "firebase".into(), issuer: ISS.into(), audience: AUD.into(), jwks_url: url.into() }, "owner", 1)
+            .expect_err(url);
+        assert!(e.starts_with("--jwks must be an https:// URL on a host that isn't this computer"), "{url}: {e}");
+    }
+    assert!(list(APP).unwrap().is_empty(), "nothing stored");
+    add(&Issuer { app_id: APP.into(), key: "firebase".into(), issuer: ISS.into(), audience: AUD.into(), jwks_url: "https://keys.example/jwks.json".into() }, "owner", 1)
+        .expect("a public https key-set URL is taken");
+}

@@ -195,9 +195,7 @@ fn import(who: &Who, body: &[u8]) -> R<J> {
     let v = json_body(body)?;
     let (row, ctx, _) = ctx_for(who, s(&v, "app"))?;
     let from = s(&v, "from").ok_or_else(|| no("bad_request", 400, "--from https://<ref>.supabase.co"))?.trim_end_matches('/').to_string();
-    if !from.starts_with("https://") {
-        return Err(no("bad_request", 400, "--from is the project's https:// URL"));
-    }
+    https_from(&from)?;
     let secret = s(&v, "keySecret").ok_or_else(|| no("bad_request", 400, "--key-secret <vault secret holding the project's service-role key>"))?;
     if storage_import::is_running(&row.app_id) {
         return Err(no("import_running", 409, format!("an import is already running for {}: {CLI_NAME} app storage import-status {}", row.app_id, row.app_id)));
@@ -225,8 +223,9 @@ fn import(who: &Who, body: &[u8]) -> R<J> {
             }
         })
         .map_err(|e| no(STORAGE_FAILED, 500, format!("start the import: {e}")))?;
-    crate::apps::routes::audit_human(&row.app_id, "storage_import", who, json!({ "from": from, "keySecret": secret }));
-    Ok(json!({ "started": true, "app": row.app_id, "from": from, "status": format!("{CLI_NAME} app storage import-status {}", row.app_id) }))
+    let shown = storage_import::shown_url(&from);
+    crate::apps::routes::audit_human(&row.app_id, "storage_import", who, json!({ "from": shown, "keySecret": secret }));
+    Ok(json!({ "started": true, "app": row.app_id, "from": shown, "status": format!("{CLI_NAME} app storage import-status {}", row.app_id) }))
 }
 
 fn import_status(who: &Who, p: &HashMap<String, String>) -> R<J> {
@@ -235,12 +234,39 @@ fn import_status(who: &Who, p: &HashMap<String, String>) -> R<J> {
     Ok(json!({ "app": row.app_id, "running": storage_import::is_running(&row.app_id), "state": storage_import::read_state(&row.app_id) }))
 }
 
+/// `--from` is the project's https URL, for import and verify alike: an
+/// origin. It parses as a URL, its scheme is https, it names a host, and
+/// it has no path past "/", no query and no fragment; an `@` in it must be
+/// the end of a user name (else a password with digits first, such as
+/// `svc:1234/abcd@`, would parse as a port and a path). The refusal echoes
+/// nothing of what was typed, so a password in it reaches no answer,
+/// audit line or log.
+fn https_from(from: &str) -> R<()> {
+    let origin = match url::Url::parse(from) {
+        Ok(u) => {
+            u.scheme() == "https"
+                && u.host_str().is_some_and(|h| !h.is_empty())
+                && matches!(u.path(), "" | "/")
+                && u.query().is_none()
+                && u.fragment().is_none()
+                && !(from.contains('@') && u.username().is_empty())
+        }
+        Err(_) => false,
+    };
+    if origin {
+        Ok(())
+    } else {
+        Err(no("bad_request", 400, "--from is the project's https:// URL"))
+    }
+}
+
 fn verify(who: &Who, body: &[u8]) -> R<J> {
     let v = json_body(body)?;
     let (row, ctx, _) = ctx_for(who, s(&v, "app"))?;
     let src = match (s(&v, "from"), s(&v, "keySecret")) {
         (Some(f), Some(k)) => {
             let base = f.trim_end_matches('/').to_string();
+            https_from(&base)?;
             Some(storage_import::Source { key: storage_import::source_key(&row.owner_workspace, k, &base).map_err(refuse)?, base })
         }
         (None, None) => None,
@@ -280,5 +306,62 @@ pub(crate) fn handle(path: &str, who: &Who, body: &[u8], params: &HashMap<String
         ROUTE_VERIFY => verify(who, body),
         ROUTE_KEY_ROTATE => key_rotate(who, body),
         _ => Err(no("not_found", 404, "no such App route")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// import and verify take only the project's https URL as --from.
+    #[test]
+    fn from_is_https_for_import_and_verify() {
+        assert!(super::https_from("https://ref.supabase.co").is_ok());
+        assert!(super::https_from("https://svc:pw@ref.supabase.co").is_ok(), "userinfo that parses is taken (and shown as ***)");
+        for bad in [
+            "http://ref.supabase.co",
+            "ref.supabase.co",
+            "ftp://ref.supabase.co",
+            "",
+            "https://",
+            "https://ref.supabase.co/storage",
+            "https://ref.supabase.co?x=1",
+            "https://ref.supabase.co#x",
+            "https://:pw@ref.supabase.co",
+        ] {
+            assert!(super::https_from(bad).is_err(), "{bad}");
+        }
+    }
+
+    /// A password with an unencoded # / or ? in it doesn't parse: the URL
+    /// is refused before any audit line, state file or answer is written,
+    /// and the refusal names nothing of it.
+    #[test]
+    fn a_from_that_does_not_parse_is_refused_without_echoing_it() {
+        for typed in ["https://svc:pa#ss@ref.supabase.co", "https://svc:pa/ss@ref.supabase.co", "https://svc:pa?ss@ref.supabase.co"] {
+            let e = super::https_from(typed).expect_err(typed);
+            assert_eq!((e.code, e.status), ("bad_request", 400), "{typed}");
+            for secret in ["svc", "pa", "ss"] {
+                assert!(!e.hint.contains(secret), "{typed}: the refusal names {secret}: {}", e.hint);
+            }
+            let shown = super::storage_import::shown_url(typed);
+            for secret in ["svc", "pa", "ss"] {
+                assert!(!shown.contains(secret), "{typed}: shown as {shown}");
+            }
+        }
+    }
+
+    /// A password whose first characters are digits parses as a port, and
+    /// the rest as a path, a fragment or a query: still refused, and named
+    /// nowhere (neither the user name, the digits nor the rest).
+    #[test]
+    fn a_password_with_digits_first_is_refused_without_echoing_it() {
+        for typed in ["https://svc:443/ss@ref.supabase.co", "https://svc:12#ss@ref.supabase.co", "https://svc:12?ss@ref.supabase.co"] {
+            let e = super::https_from(typed).expect_err(typed);
+            assert_eq!((e.code, e.status), ("bad_request", 400), "{typed}");
+            let shown = super::storage_import::shown_url(typed);
+            for secret in ["svc", "443", "12", "ss"] {
+                assert!(!e.hint.contains(secret), "{typed}: the refusal names {secret}: {}", e.hint);
+                assert!(!shown.contains(secret), "{typed}: shown as {shown}");
+            }
+        }
     }
 }

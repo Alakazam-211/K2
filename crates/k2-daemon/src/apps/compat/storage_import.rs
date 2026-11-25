@@ -66,7 +66,34 @@ pub struct Source {
 
 impl std::fmt::Debug for Source {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "Source({})", self.base)
+        write!(f, "Source({})", shown_url(&self.base))
+    }
+}
+
+/// A source URL as K2 shows it, in answers, audit lines, the state file and
+/// errors, read the way the requests read it (the parsed URL): a user name
+/// becomes `***` and a password goes. A URL that doesn't parse is shown as
+/// nothing of itself. The URL as typed is only ever used for the requests.
+pub fn shown_url(u: &str) -> String {
+    let Ok(mut p) = url::Url::parse(u) else {
+        return "(not a valid URL)".to_string();
+    };
+    // An `@` that isn't the end of a user name: a password with digits
+    // first parsed as a port and the rest as a path, query or fragment.
+    if u.contains('@') && p.username().is_empty() {
+        return "(not a valid URL)".to_string();
+    }
+    if p.password().is_none() && p.username().is_empty() {
+        return u.to_string();
+    }
+    let _ = p.set_password(None);
+    let _ = p.set_username("***");
+    let s = p.to_string();
+    // The parsed form adds a "/" for an empty path: keep the form as typed.
+    if !u.ends_with('/') && p.path() == "/" && p.query().is_none() && p.fragment().is_none() {
+        s.trim_end_matches('/').to_string()
+    } else {
+        s
     }
 }
 
@@ -186,8 +213,8 @@ pub fn is_running(app_id: &str) -> bool {
 /// URL is the caller's. A test drill's source is a loopback mock, so test
 /// builds let an IP literal through (`ip_literal_allowlisted`).
 fn client(src: &Source) -> SResult<reqwest::Client> {
-    let url = url::Url::parse(&src.base).map_err(|e| StorageError::unavailable(format!("the source URL {}: {e}", src.base)))?;
-    let dest = crate::egress::Destination::vet(&url, cfg!(test)).map_err(|e| StorageError::unavailable(format!("the source {}: {e}", src.base)))?;
+    let url = url::Url::parse(&src.base).map_err(|e| StorageError::unavailable(format!("the source URL {}: {e}", shown_url(&src.base))))?;
+    let dest = crate::egress::Destination::vet(&url, cfg!(test)).map_err(|e| StorageError::unavailable(format!("the source {}: {e}", shown_url(&src.base))))?;
     crate::egress::async_client(crate::egress::Purpose::AppStorageImport, &dest, Duration::from_secs(120))
         .map_err(|e| StorageError::internal(format!("http client: {e}")))
 }
@@ -199,9 +226,8 @@ pub fn enc_path(name: &str) -> String {
         .collect()
 }
 
-/// A redirect from the source (0.46.18): the egress client follows none,
-/// and K2 doesn't yet re-vet each hop, so the import stops and says so.
-/// A later release: up to 3 hops, each re-vetted through the egress gate.
+/// A redirect from the source: the egress client follows none, and K2
+/// doesn't yet follow redirects, so the import stops and says so.
 pub const REDIRECT_NOT_FOLLOWED: &str = concat!("the source answered a redirect; ", k2_core::product_name!(), " doesn't follow it yet");
 
 fn redirect_refusal(what: &str, r: &reqwest::Response) -> StorageError {
@@ -223,6 +249,7 @@ async fn backoff(try_no: u32) {
 /// A JSON call to the source, retried.
 async fn src_json(c: &reqwest::Client, src: &Source, method: reqwest::Method, path: &str, body: Option<&Value>) -> SResult<Value> {
     let url = format!("{}/storage/v1{path}", src.base);
+    let shown = shown_url(&url);
     let mut last = String::new();
     for t in 0..TRIES {
         let mut rq = c.request(method.clone(), &url).header("apikey", &src.key).bearer_auth(&src.key);
@@ -231,17 +258,17 @@ async fn src_json(c: &reqwest::Client, src: &Source, method: reqwest::Method, pa
         }
         match rq.send().await {
             Ok(r) if r.status().is_success() => {
-                let text = r.text().await.map_err(|e| StorageError::unavailable(format!("{url}: {e}")))?;
-                return serde_json::from_str(&text).map_err(|e| StorageError::unavailable(format!("{url}: not JSON: {e}")));
+                let text = r.text().await.map_err(|e| StorageError::unavailable(format!("{shown}: {}", e.without_url())))?;
+                return serde_json::from_str(&text).map_err(|e| StorageError::unavailable(format!("{shown}: not JSON: {e}")));
             }
-            Ok(r) if r.status().is_redirection() => return Err(redirect_refusal(&url, &r)),
-            Ok(r) if retryable(r.status()) => last = format!("{url}: HTTP {}", r.status()),
+            Ok(r) if r.status().is_redirection() => return Err(redirect_refusal(&shown, &r)),
+            Ok(r) if retryable(r.status()) => last = format!("{shown}: HTTP {}", r.status()),
             Ok(r) => {
                 let st = r.status();
                 let text = r.text().await.unwrap_or_default();
-                return Err(StorageError::unavailable(format!("{url}: HTTP {st}: {}", text.chars().take(300).collect::<String>())));
+                return Err(StorageError::unavailable(format!("{shown}: HTTP {st}: {}", text.chars().take(300).collect::<String>())));
             }
-            Err(e) => last = format!("{url}: {e}"),
+            Err(e) => last = format!("{shown}: {}", e.without_url()),
         }
         backoff(t).await;
     }
@@ -305,7 +332,7 @@ async fn fetch(c: &reqwest::Client, src: &Source, o: &SrcObject, part: &PathBuf)
         let mut resp = match rq.send().await {
             Ok(r) => r,
             Err(e) => {
-                last = format!("{e}");
+                last = format!("{}", e.without_url());
                 backoff(t).await;
                 continue;
             }
@@ -351,7 +378,7 @@ async fn fetch(c: &reqwest::Client, src: &Source, o: &SrcObject, part: &PathBuf)
                 }
                 Ok(None) => break,
                 Err(e) => {
-                    last = format!("transfer cut: {e}");
+                    last = format!("transfer cut: {}", e.without_url());
                     cut = true;
                     break;
                 }
@@ -465,7 +492,7 @@ pub async fn run(ctx: Ctx, src: Source, opts: Opts) -> SResult<State> {
         }
     }
     let _release = Release(app.clone());
-    let state = Arc::new(Mutex::new(State { from: src.base.clone(), status: "running".into(), started_at: k2_core::deploy::now(), ..Default::default() }));
+    let state = Arc::new(Mutex::new(State { from: shown_url(&src.base), status: "running".into(), started_at: k2_core::deploy::now(), ..Default::default() }));
     write_state(&app, &state.lock().unwrap_or_else(|e| e.into_inner()));
     let r = run_inner(&ctx, &src, &opts, &state).await;
     let mut s = state.lock().unwrap_or_else(|e| e.into_inner()).clone();
@@ -673,7 +700,7 @@ pub async fn verify(ctx: &Ctx, src: Option<&Source>) -> SResult<Verify> {
 pub fn source_key(ws_id: &str, name: &str, base: &str) -> SResult<String> {
     use k2_vault::hosts::Origin;
     use k2_vault::{Requester, Scope, SecretStore, Selector, Use};
-    let (_, origin) = Origin::parse_url(&format!("{base}/")).map_err(|e| StorageError::invalid_request(format!("--from {base}: {}", e.code)))?;
+    let (_, origin) = Origin::parse_url(&format!("{base}/")).map_err(|e| StorageError::invalid_request(format!("--from {}: {}", shown_url(base), e.code)))?;
     let vault = crate::vault::get().map_err(|e| StorageError::unavailable(format!("the vault isn't open ({})", e.code)))?;
     let who = Requester::Session { workspace_id: ws_id.to_string(), session_id: None };
     let host = origin.host_str();
@@ -723,6 +750,49 @@ mod tests {
         let e = src_buckets(&c, &src).await.expect_err("a redirect is no bucket list");
         assert!(e.message.contains(REDIRECT_NOT_FOLLOWED) && e.message.contains("cdn.example.com"), "{}", e.message);
         srv.join().unwrap();
+    }
+
+    #[test]
+    fn a_source_url_is_shown_without_its_user_name_or_password() {
+        assert_eq!(shown_url("https://svc:hunter2@ref.supabase.co"), "https://***@ref.supabase.co");
+        assert_eq!(shown_url("https://svc@ref.supabase.co/x?y=1"), "https://***@ref.supabase.co/x?y=1");
+        assert_eq!(shown_url("https://a@b:c@ref.supabase.co/p@q"), "https://***@ref.supabase.co/p@q");
+        assert_eq!(shown_url("https://ref.supabase.co/p@q"), "(not a valid URL)");
+        assert_eq!(shown_url("https://ref.supabase.co/p"), "https://ref.supabase.co/p");
+        assert_eq!(shown_url("ref.supabase.co"), "(not a valid URL)");
+        assert_eq!(shown_url("https://svc:p%23ss@ref.supabase.co"), "https://***@ref.supabase.co");
+        for typed in ["https://svc:pa#ss@ref.supabase.co", "https://svc:pa/ss@ref.supabase.co", "https://svc:pa?ss@ref.supabase.co"] {
+            assert_eq!(shown_url(typed), "(not a valid URL)", "{typed}");
+        }
+        let s = Source { base: "https://svc:hunter2@ref.supabase.co".into(), key: "k".into() };
+        assert_eq!(format!("{s:?}"), "Source(https://***@ref.supabase.co)");
+    }
+
+    /// A source that refuses the call: the error names the source without
+    /// its user name and password (an HTTP answer, and a connection that
+    /// can't be made, whose transport error would carry the URL).
+    #[tokio::test]
+    async fn a_failing_source_never_names_its_password() {
+        use std::io::{Read, Write};
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = l.local_addr().unwrap().port();
+        let srv = std::thread::spawn(move || {
+            let (mut s, _) = l.accept().unwrap();
+            let mut buf = [0u8; 4096];
+            let _ = s.read(&mut buf).unwrap();
+            s.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 4\r\nConnection: close\r\n\r\nnope").unwrap();
+        });
+        let src = Source { base: format!("http://svc:hunter2@127.0.0.1:{port}"), key: "k".into() };
+        let c = client(&src).expect("a test build reaches the loopback mock");
+        let e = src_buckets(&c, &src).await.expect_err("a 404 is no bucket list");
+        assert!(e.message.contains(&format!("http://***@127.0.0.1:{port}/storage/v1/bucket: HTTP 404")), "{}", e.message);
+        assert!(!e.message.contains("hunter2") && !e.message.contains("svc:"), "{}", e.message);
+        srv.join().unwrap();
+
+        // Nothing listens on the port now: every try fails in transport.
+        let e = src_buckets(&c, &src).await.expect_err("nothing answers");
+        assert!(e.message.starts_with("the source kept failing: "), "{}", e.message);
+        assert!(!e.message.contains("hunter2") && !e.message.contains("svc:"), "{}", e.message);
     }
 
     #[test]

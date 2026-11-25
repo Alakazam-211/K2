@@ -586,9 +586,13 @@ pub fn refresh_once() -> RefreshOutcome {
         return RefreshOutcome::Skipped(format!("{RELAY_LIST_URL_ENV} is not set"));
     };
     let token = cfg.token.trim().to_string();
+    // Multi-zone A8: whether the box acted on released names before this
+    // answer, and whether the answer's names were applied.
+    let was_released = super::names_release::released(&cfg);
+    let mut names_applied = false;
     // Vault unreadable: keep the old list, log once, retry on the error
     // interval. Never a fetch with an empty bearer, never a write.
-    let result = match cfg.token_read_error {
+    let result = match cfg.token_read_error.clone() {
         Some(e) => Err(FetchError::TokenUnreadable(e)),
         None => {
             let readiness = readiness_for(&cfg);
@@ -603,12 +607,24 @@ pub fn refresh_once() -> RefreshOutcome {
                 // Multi-zone A1: the names count even if saving the list
                 // fails; an answer without them keeps what the box has.
                 super::names::apply(&list.names, &cfg);
+                names_applied = true;
                 persist_if_changed(&list.relays, &token)
                     .map(|wrote| (list, wrote))
                     .map_err(FetchError::Persist)
             })
         }
     };
+    let outcome = record_result(result);
+    // Multi-zone A8: stop serving released names, or start again when they
+    // come back. Outside the refresh state's lock (it stops the tunnel).
+    if names_applied {
+        super::names_release::after_refresh(&cfg, was_released);
+    }
+    outcome
+}
+
+/// Record one fetch's result in the refresh state, and say what it did.
+fn record_result(result: Result<(ValidRelayList, bool), FetchError>) -> RefreshOutcome {
     let mut st = lock_state();
     match result {
         Ok((list, wrote)) => {
@@ -2771,6 +2787,51 @@ mod tests {
                 Some(crate::tunnel::names::BoxNames::Revoked { version: 8 })
             );
             assert_eq!(config::load().expect("load").relays, both());
+        });
+    }
+
+    /// Step A8 through the real fetch: a `none` on a 200 acts (the hook the
+    /// daemon raises its card from runs), a `none` on a non-200 does not,
+    /// and a later `ok` resumes.
+    #[test]
+    fn a_none_from_the_fetch_acts_and_a_later_ok_resumes() {
+        use crate::tunnel::names_release::{self, Hooks};
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::Arc;
+        with_temp_home(|| {
+            reset_state_for_test();
+            names_release::reset_for_test();
+            seed("k2c_good");
+            let (released, resumed) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+            let (r1, r2) = (released.clone(), resumed.clone());
+            names_release::set_hooks(Hooks {
+                released: Box::new(move || {
+                    r1.fetch_add(1, Ordering::SeqCst);
+                }),
+                resumed: Box::new(move |_| {
+                    r2.fetch_add(1, Ordering::SeqCst);
+                }),
+            });
+            let none = good_with(r#""names":[],"namesVersion":8,"namesStatus":"none""#);
+            let answer = |status: u16, body: &str| {
+                let srv = FakeServer::start(status, body);
+                let _u = crate::test_env::EnvVar::set(RELAY_LIST_URL_ENV, &srv.url);
+                refresh_once()
+            };
+            answer(200, &good_with(NAMES_V7));
+            assert_eq!(released.load(Ordering::SeqCst), 0, "names held");
+            assert!(matches!(answer(503, &none), RefreshOutcome::Failed(FetchError::Http(503))));
+            assert_eq!(released.load(Ordering::SeqCst), 0, "a non-200 none is not read");
+            answer(200, &none);
+            let cfg = config::load().expect("load");
+            assert!(names_release::released(&cfg), "the partner box acts on none");
+            assert_eq!(released.load(Ordering::SeqCst), 1, "the owner's card");
+            assert_eq!(resumed.load(Ordering::SeqCst), 0);
+            answer(200, &good_with(&NAMES_V7.replace("\"namesVersion\":7", "\"namesVersion\":9")));
+            assert!(!names_release::released(&cfg));
+            assert_eq!(resumed.load(Ordering::SeqCst), 1, "the names are back");
+            assert_eq!(released.load(Ordering::SeqCst), 1);
+            names_release::reset_for_test();
         });
     }
 

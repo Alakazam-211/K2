@@ -633,6 +633,10 @@ enum SpawnBlock {
     Unreadable(String),
     /// Air-gap flag is on — no frpc, no Connect.
     Airgap,
+    /// The control plane released this box's names and the names switch
+    /// is on ([`super::names_release`]): nothing to serve until they come
+    /// back. Terminal like the others; a later `ok` starts it again.
+    NamesReleased,
 }
 
 impl std::fmt::Display for SpawnBlock {
@@ -651,6 +655,7 @@ impl std::fmt::Display for SpawnBlock {
             ),
             SpawnBlock::Unreadable(e) => write!(f, "tunnel state unreadable: {e}"),
             SpawnBlock::Airgap => write!(f, "{}", crate::airgap::TEACHING),
+            SpawnBlock::NamesReleased => write!(f, "{}", super::names_release::BLOCKED),
         }
     }
 }
@@ -680,6 +685,9 @@ fn spawn_gate() -> Result<TunnelConfig, SpawnBlock> {
     }
     if !cfg.enabled {
         return Err(SpawnBlock::Disabled);
+    }
+    if super::names_release::released(&cfg) {
+        return Err(SpawnBlock::NamesReleased);
     }
     // The fresh on-disk config: the supervisor adopts a changed relay
     // list from it at each reconnect (0.45.7).
@@ -1137,6 +1145,10 @@ pub struct TunnelStatus {
     /// plane sent; `null` with no list. A value other than k2.dev means
     /// the box's address is managed by its provider. Always emitted.
     pub primary_zone: Option<String>,
+    /// Multi-zone A8: `true` when the provider released this box's names
+    /// and the names switch is on: the tunnel is stopped and stays stopped
+    /// until they come back ([`super::names_release`]). Always emitted.
+    pub names_released: bool,
 }
 
 impl TunnelStatus {
@@ -1168,6 +1180,7 @@ impl TunnelStatus {
             names: Vec::new(),
             names_mode: super::names::mode_for(&cfg).public_str(),
             primary_zone: super::names::held_primary_zone(),
+            names_released: super::names_release::released(&cfg),
         }
     }
 }
@@ -1907,6 +1920,7 @@ fn status_from(st: &ConnectorState) -> TunnelStatus {
         names: if sub.is_empty() { Vec::new() } else { super::names::hosts(&st.cfg, sub) },
         names_mode: super::names::mode_for(&st.cfg).public_str(),
         primary_zone: super::names::held_primary_zone(),
+        names_released: super::names_release::released(&st.cfg),
     }
 }
 

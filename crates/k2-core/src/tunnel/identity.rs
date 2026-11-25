@@ -254,7 +254,10 @@ fn reconcile_locked(
     let running_same = running_cfg
         .as_ref()
         .is_some_and(|r| TunnelIdentity::of(r) == current);
-    let gate_open = cfg.enabled && super::unpair::identity_released(&cfg).is_none();
+    // Multi-zone A8: released names get no certificate and no tunnel.
+    let gate_open = cfg.enabled
+        && super::unpair::identity_released(&cfg).is_none()
+        && !super::names_release::released(&cfg);
     if run && cfg.is_connectable() && gate_open {
         if let Some(sub) = wanted.as_deref() {
             match super::tls::ensure_https_port(daemon_port) {
@@ -317,6 +320,8 @@ fn reconcile_locked(
                 "no subdomain is bound to this device"
             } else if !cfg.enabled {
                 "the tunnel is disabled on this device"
+            } else if super::unpair::identity_released(&cfg).is_none() {
+                "the provider released this server's names"
             } else {
                 "this device's tunnel identity was released"
             };

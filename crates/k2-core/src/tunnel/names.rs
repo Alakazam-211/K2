@@ -23,8 +23,8 @@
 //! - `namesStatus: "ok"`: replace the stored names with this list.
 //! - `namesStatus: "none"`, with an empty or missing `names` and a newer
 //!   `namesVersion`: the box has no names any more ([`BoxNames::Revoked`]).
-//!   A1 only records that state; what the daemon does about it is a later
-//!   step.
+//!   With the switch on, [`super::names_release`] acts on it (step A8):
+//!   the box stops serving and keeps its files. Off, it is only recorded.
 //! - `namesVersion`: a hash of the names (a JSON integer, 0 or more; K2 Web
 //!   keeps it below 2^53), not a counter: there is no order. A different
 //!   one REPLACES what is stored, never merges with it; the same one is a
@@ -378,6 +378,11 @@ struct State {
     /// The shadow disagreements already logged (each once, see
     /// [`Mode::Shadow`]).
     shadow_logged: Vec<String>,
+    /// While [`State::held`] is revoked: the primary zone of the list the
+    /// box held before, so a partner box keeps its switch on (step A8).
+    /// Learned from this box's own earlier list, never from a `none`
+    /// answer.
+    revoked_from: Option<String>,
 }
 
 static STATE: Mutex<State> = Mutex::new(State {
@@ -385,6 +390,7 @@ static STATE: Mutex<State> = Mutex::new(State {
     held: None,
     logged: None,
     shadow_logged: Vec::new(),
+    revoked_from: None,
 });
 
 fn lock() -> MutexGuard<'static, State> {
@@ -401,6 +407,9 @@ struct StoreFile {
     v: u32,
     /// Fingerprint of the tunnel token the names were fetched with.
     owner: String,
+    /// Revoked state only: [`State::revoked_from`]. Not a wire field.
+    #[serde(default, rename = "revokedFrom", skip_serializing_if = "Option::is_none")]
+    revoked_from: Option<String>,
     #[serde(flatten)]
     names: WireNames,
 }
@@ -417,9 +426,10 @@ fn log_once(st: &mut State, msg: String) {
     }
 }
 
-/// The stored names for `owner`, or `None` (no file, another token, or a
-/// file that does not validate, which is logged).
-fn read_store(st: &mut State, owner: &str) -> Option<BoxNames> {
+/// The stored names for `owner` and, when revoked, the zone they were
+/// revoked from; `None` for no file, another token, or a file that does
+/// not validate (logged).
+fn read_store(st: &mut State, owner: &str) -> Option<(BoxNames, Option<String>)> {
     let path = store_path();
     let raw = match fs::read_to_string(&path) {
         Ok(r) => r,
@@ -440,7 +450,15 @@ fn read_store(st: &mut State, owner: &str) -> Option<BoxNames> {
         return None;
     }
     match parse(&file.names) {
-        NamesAnswer::Usable { names, .. } => Some(names),
+        NamesAnswer::Usable { names, .. } => {
+            let from = match names {
+                BoxNames::Revoked { .. } => file
+                    .revoked_from
+                    .filter(|z| lower_hostname(z) && z.contains('.')),
+                BoxNames::Active(_) => None,
+            };
+            Some((names, from))
+        }
         NamesAnswer::Absent => None,
         NamesAnswer::Malformed(why) => {
             log_once(st, format!("stored names invalid, ignored: {why}"));
@@ -449,13 +467,14 @@ fn read_store(st: &mut State, owner: &str) -> Option<BoxNames> {
     }
 }
 
-fn write_store(owner: &str, names: &BoxNames) -> Result<(), String> {
+fn write_store(owner: &str, names: &BoxNames, revoked_from: Option<&str>) -> Result<(), String> {
     let path = store_path();
     let dir = path.parent().ok_or("store path has no folder")?;
     fs::create_dir_all(dir).map_err(|e| format!("mkdir {}: {e}", dir.display()))?;
     let body = serde_json::to_string_pretty(&StoreFile {
         v: STORE_V,
         owner: owner.to_string(),
+        revoked_from: revoked_from.map(str::to_string),
         names: WireNames::from_state(names),
     })
     .map_err(|e| format!("serialize names: {e}"))?;
@@ -484,7 +503,10 @@ fn sync_locked(st: &mut State, cfg: &TunnelConfig) {
         return;
     }
     let stored = owner.as_deref().and_then(|o| read_store(st, o));
-    st.held = stored;
+    (st.held, st.revoked_from) = match stored {
+        Some((names, from)) => (Some(names), from),
+        None => (None, None),
+    };
     st.loaded_for = Some(owner);
 }
 
@@ -546,10 +568,16 @@ pub(crate) fn apply(answer: &NamesAnswer, cfg: &TunnelConfig) -> ApplyOutcome {
             "[tunnel/names] names v{version}: the control plane says this box has no names"
         ),
     }
-    if let Err(e) = write_store(&owner, names) {
+    let revoked_from = match (names, &st.held) {
+        (BoxNames::Active(_), _) => None,
+        (BoxNames::Revoked { .. }, Some(BoxNames::Active(old))) => Some(old.primary_zone.clone()),
+        (BoxNames::Revoked { .. }, _) => st.revoked_from.clone(),
+    };
+    if let Err(e) = write_store(&owner, names, revoked_from.as_deref()) {
         crate::log_debug!("[tunnel/names] WARN could not save the names, kept in memory: {e}");
     }
     st.held = Some(names.clone());
+    st.revoked_from = revoked_from;
     st.logged = None;
     drop(st);
     if let Some(hook) = ON_CHANGE.get() {
@@ -584,7 +612,8 @@ pub fn current() -> Option<Names> {
 }
 
 /// The full state, revoked included: `None` = no names learned. Memory
-/// only. Nothing acts on [`BoxNames::Revoked`] yet; that is a later step.
+/// only. [`super::names_release`] acts on [`BoxNames::Revoked`] when the
+/// switch is on.
 pub fn state() -> Option<BoxNames> {
     lock().held.clone()
 }
@@ -709,7 +738,8 @@ fn note_mode(m: Mode) {
 /// An unknown value is ignored, never fatal.
 pub fn mode_for(cfg: &TunnelConfig) -> Mode {
     let env = env_override();
-    let m = mode_from(env.as_deref(), cfg.names_mode.as_deref(), current().as_ref());
+    let zone = mode_zone();
+    let m = mode_from_zone(env.as_deref(), cfg.names_mode.as_deref(), zone.as_deref());
     note_mode(m);
     m
 }
@@ -720,14 +750,33 @@ pub fn mode() -> Mode {
     mode_for(&super::config::load_without_token().unwrap_or_default())
 }
 
+#[cfg(test)]
 fn mode_from(env: Option<&str>, stored: Option<&str>, names: Option<&Names>) -> Mode {
+    mode_from_zone(env, stored, names.map(|n| n.primary_zone.as_str()))
+}
+
+/// [`mode_for`]'s rule over the primary zone the partner rule looks at
+/// ([`mode_zone`]).
+fn mode_from_zone(env: Option<&str>, stored: Option<&str>, zone: Option<&str>) -> Mode {
     if let Some(m) = env.and_then(Mode::parse) {
         return m;
     }
-    if names.is_some_and(|n| n.primary_zone != crate::hosts::PRIMARY_ZONE) {
+    if zone.is_some_and(|z| z != crate::hosts::PRIMARY_ZONE) {
         return Mode::On;
     }
     stored.and_then(Mode::parse).unwrap_or_default()
+}
+
+/// The primary zone the switch's partner rule reads: the held list's, or,
+/// while revoked, the zone the box's names were revoked from (step A8: a
+/// partner box keeps acting on its released names). Memory only.
+fn mode_zone() -> Option<String> {
+    let st = lock();
+    match &st.held {
+        Some(BoxNames::Active(n)) => Some(n.primary_zone.clone()),
+        Some(BoxNames::Revoked { .. }) => st.revoked_from.clone(),
+        None => None,
+    }
 }
 
 /// This box's primary name. `label` is the label the caller has always
@@ -865,7 +914,8 @@ pub fn host_view_for(cfg: &TunnelConfig) -> HostView {
 pub fn host_view() -> HostView {
     let names = current();
     let env = env_override();
-    let mode = mode_from(env.as_deref(), live_stored_mode().as_deref(), names.as_ref());
+    let zone = mode_zone();
+    let mode = mode_from_zone(env.as_deref(), live_stored_mode().as_deref(), zone.as_deref());
     note_mode(mode);
     HostView { mode, listed: listed_hosts(names.as_ref()) }
 }
@@ -1636,6 +1686,51 @@ mod tests {
             let none = parse(&wire(r#"{"names":[],"namesVersion":3,"namesStatus":"none"}"#));
             assert_eq!(apply(&none, &c), ApplyOutcome::Replaced);
             assert!(!managed_by_provider(&c), "a revoked list");
+            reset_for_test();
+        });
+    }
+
+    /// Step A8: a partner box keeps its switch on after its names are
+    /// revoked, from the zone of its own earlier list, across a restart.
+    /// A k2.dev box stays off, and a `none` answer never sets the zone
+    /// itself (its `primaryZone` is not read).
+    #[test]
+    fn a_revoked_partner_box_keeps_its_switch_on() {
+        with_temp_home(|| {
+            reset_for_test();
+            let _env = crate::test_env::EnvVar::remove(MODE_ENV);
+            let c = cfg("k2c_partner");
+            let none = |v: u64| {
+                parse(&wire(&format!(
+                    r#"{{"names":[],"namesVersion":{v},"namesStatus":"none","primaryZone":"partner.example"}}"#
+                )))
+            };
+            assert_eq!(apply(&none(1), &c), ApplyOutcome::Replaced);
+            assert_eq!(mode_for(&c), Mode::Off, "no list before: the answer's zone is not read");
+
+            let partner = entry("partner.example", "acme.partner.example");
+            let ok = parse(&wire(&ok_body(2, "partner.example", &[partner.clone()])));
+            assert_eq!(apply(&ok, &c), ApplyOutcome::Replaced);
+            assert_eq!(apply(&none(3), &c), ApplyOutcome::Replaced);
+            assert_eq!(state(), Some(BoxNames::Revoked { version: 3 }));
+            assert_eq!(mode_for(&c), Mode::On, "the zone the names were revoked from");
+            assert_eq!(held_primary_zone(), None, "status shows no list");
+            let stored = fs::read_to_string(store_path()).expect("stored");
+            assert!(stored.contains("\"revokedFrom\": \"partner.example\""), "{stored}");
+            reset_for_test(); // a daemon restart
+            assert_eq!(mode_for(&c), Mode::On, "read back from the store");
+            assert_eq!(apply(&none(4), &c), ApplyOutcome::Replaced);
+            assert_eq!(mode_for(&c), Mode::On, "a second none keeps the zone");
+            let back = parse(&wire(&ok_body(5, "partner.example", &[partner])));
+            assert_eq!(apply(&back, &c), ApplyOutcome::Replaced);
+            let stored = fs::read_to_string(store_path()).expect("stored");
+            assert!(!stored.contains("revokedFrom"), "an active list has none: {stored}");
+
+            let k2 = crate::hosts::PRIMARY_ZONE;
+            let ours = parse(&wire(&ok_body(6, k2, &[entry(k2, &format!("acme.{k2}"))])));
+            assert_eq!(apply(&ours, &c), ApplyOutcome::Replaced);
+            assert_eq!(apply(&none(7), &c), ApplyOutcome::Replaced);
+            assert_eq!(mode_for(&c), Mode::Off, "a k2.dev box stays on its tunnel.json setting");
             reset_for_test();
         });
     }

@@ -5,8 +5,8 @@
 //! Off Windows a verb the binary answers runs natively in any build: its
 //! passport goes over the session socket, marked `X-K2-Via-Tcp: 1`, and
 //! nothing reaches TCP (`agent context list`). A verb that still goes to
-//! the shell (`agent whois`, on the native port allowance) is refused in a
-//! build with no shell CLI (the brand file's `cli.no_bash`,
+//! the shell (`compute node labels`, on the native port allowance) is
+//! refused in a build with no shell CLI (the brand file's `cli.no_bash`,
 //! `K2_BRAND_DIR=brand/xy`): one line on stderr that starts with the
 //! brand's command name, exit 70, and the stub records no request. With
 //! the shell CLI it goes to the hand-off as before: with no `python3` on
@@ -138,7 +138,7 @@ fn an_isolated_session_s_passport_call_runs_natively_or_is_refused_with_no_shell
     assert!(!r.stderr.contains("isolated agent session"), "{}", r.stderr);
 
     // A verb that still goes to the shell.
-    let shell = words(&["agent", "whois"]);
+    let shell = words(&["compute", "node", "labels"]);
     stub.reset(&[]);
     let r = run(&stub, &home, &proj, std::ffi::OsStr::new(&path), &shell);
     let noun = noun(&shell);
@@ -154,7 +154,7 @@ fn an_isolated_session_s_passport_call_runs_natively_or_is_refused_with_no_shell
         k2_client::brand::CLI_NO_BASH
     );
     if k2_client::brand::CLI_NO_BASH {
-        assert_eq!(line, isolated_line("agent"));
+        assert_eq!(line, isolated_line("compute"));
     }
     assert_eq!(stub.take_log(), Vec::new(), "the hand-off's call reached the daemon");
     let _ = std::fs::remove_dir_all(home.join(".k2"));

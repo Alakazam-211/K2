@@ -8,10 +8,6 @@
 # due: native port; take each row out when its form is native
 # owner: the native port's maintainers
 kind	class	family	form
-# agent isolation and agent whois go to bash: take each row out when its form is native
-native_bar	V	agent	agent isolation
-native_bar	V	agent	agent isolation layout
-native_bar	V	agent	agent whois
 # compute node label and labels (this server's node labels) go to bash: take each row out when its form is native
 native_bar	V	compute	compute node label
 native_bar	V	compute	compute node labels

@@ -178,6 +178,14 @@ pub fn add_body(a: &Add, pw: &Secret) -> String {
 /// `_users_post_checked`'s first reader: the secret id of an owner-login
 /// check the daemon asks for, or empty.
 pub fn presence_secret(resp: &[u8]) -> String {
+    presence_secret_for(resp, super::OWNER_LOGIN)
+}
+
+/// The secret id of a `vault_presence_required` answer whose `confirm`
+/// names `action`, or empty: `(c.get("secretId") or "")` when the error's
+/// code and the confirm's action match, the answer read as `{}` where it
+/// is not JSON.
+pub fn presence_secret_for(resp: &[u8], action: &str) -> String {
     let t = text(resp);
     let d = json::parse(if t.is_empty() { "{}" } else { &t }).unwrap_or(Value::Object(Vec::new()));
     let Value::Object(pairs) = &d else {
@@ -189,7 +197,7 @@ pub fn presence_secret(resp: &[u8]) -> String {
         return String::new();
     };
     let is = |p: &[(json::Text, Value)], k: &str, want: &str| matches!(get(p, k), Some(Value::Str(t)) if t.as_str() == Some(want));
-    if !is(e, "code", "vault_presence_required") || !is(c, "action", super::OWNER_LOGIN) {
+    if !is(e, "code", "vault_presence_required") || !is(c, "action", action) {
         return String::new();
     }
     let sid = py::str_of(&or(get(c, "secretId"), s("")));

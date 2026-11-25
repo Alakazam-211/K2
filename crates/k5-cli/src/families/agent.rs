@@ -5,7 +5,8 @@
 //! Native here: `conf`, `get`, `set`, `list`, `retire`, `restart`, `context`
 //! (`cli/src/agent-context.sh`), `template` (`cli/src/agent-template.sh`;
 //! its help forms stay the shell's), `identity` (an `id` tool: the
-//! session rules of [`crate::prelude::id_tool`]), `access`, and `harness`
+//! session rules of [`crate::prelude::id_tool`]), `access`, `isolation`
+//! and `whois` ([`isolation`], `cli/src/agent-isolation.sh`), and `harness`
 //! and `refresh` (the `id` tool `agent-harness`), `hire` ([`hire`],
 //! in a session too, with the session's passport), `team`,
 //! `instances` and `hire-root` ([`teams`]; `team` and `instances` are the
@@ -61,6 +62,7 @@ mod context;
 mod harness;
 mod hire;
 mod identity;
+mod isolation;
 mod list;
 mod plane;
 mod retire;
@@ -134,6 +136,8 @@ enum Form {
     Harness(harness::Args),
     Set(set::SetArgs),
     Hire(Box<hire::HireArgs>),
+    /// `isolation` and `whois` ([`isolation`]).
+    Isolation(isolation::Ask),
     /// One line on stderr and its exit.
     Stop(String, Exit),
 }
@@ -191,10 +195,6 @@ fn run_words(args: &[OsString], words: &[&str], note: Option<&str>) -> Option<Ex
     if words.iter().any(|w| matches!(*w, "-h" | "--help")) {
         return None;
     }
-    // Verbs only the shell has yet: it runs them.
-    if matches!(verb, "isolation" | "whois") {
-        return None;
-    }
     // `agent template` alone only prints its page: the shell skips the
     // gate for it.
     if matches!(verb, "template" | "templates") && rest.first().is_none_or(|w| w.is_empty()) {
@@ -236,6 +236,8 @@ fn run_words(args: &[OsString], words: &[&str], note: Option<&str>) -> Option<Ex
             }
         }
         "access" => Ok(Form::Access(identity::parse_access(rest))),
+        "isolation" => Ok(Form::Isolation(isolation::parse_isolation(rest))),
+        "whois" => Ok(Form::Isolation(isolation::parse_whois(rest))),
         "harness" | "refresh" => match harness::parse(verb == "harness", rest) {
             Ok(a) => Ok(Form::Harness(a)),
             Err((line, exit)) => Ok(Form::Stop(line, exit)),
@@ -371,6 +373,10 @@ fn run_form(args: &[OsString], form: Result<Form, String>, mut settings: Setting
     };
     let form = match form {
         Form::Access(identity::Access::Set(a)) => return identity::access(client, &a),
+        Form::Isolation(a) => {
+            let sock = crate::confirm::sock_path(&settings.home);
+            return isolation::run(client, sock, &a);
+        }
         other => other,
     };
     let mut closing = Closing::default();
@@ -399,7 +405,9 @@ fn run_form(args: &[OsString], form: Result<Form, String>, mut settings: Setting
             }
             Exit::Usage
         }
-        Form::Access(identity::Access::Set(_)) => unreachable!("sent above"),
+        Form::Access(identity::Access::Set(_)) | Form::Isolation(_) => {
+            unreachable!("sent above")
+        }
         Form::Harness(mut a) => match harness::check_refresh_ws(&mut a, scoped) {
             Ok(()) => harness::run(&mut client, &mut closing, &a),
             Err((line, exit)) => {

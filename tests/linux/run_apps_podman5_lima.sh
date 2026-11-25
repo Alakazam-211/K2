@@ -46,7 +46,7 @@ set -euo pipefail
 W="$(cd "$(dirname "$0")" && pwd)"
 export DEBIAN_FRONTEND=noninteractive
 sudo apt-get update -q >/dev/null
-sudo apt-get install -y -q --no-install-recommends build-essential pkg-config libssl-dev libdbus-1-dev cmake clang git python3 curl ca-certificates file >/dev/null
+sudo apt-get install -y -q --no-install-recommends build-essential pkg-config libssl-dev libdbus-1-dev cmake clang git python3 curl ca-certificates file minisign >/dev/null
 [ -x "$HOME/.cargo/bin/cargo" ] || curl -sSf https://sh.rustup.rs | sh -s -- -y -q --profile minimal >/dev/null
 export PATH="$HOME/.cargo/bin:$PATH" CARGO_TARGET_DIR="$HOME/k2target"
 rm -rf "$HOME/k2src" && mkdir -p "$HOME/k2src" && tar -xf "$W/src.tar" -C "$HOME/k2src" && cd "$HOME/k2src"
@@ -73,6 +73,28 @@ V="$(sed -n 's/^pub const BUNDLE_VERSION: &str = "\(.*\)";/\1/p' "$P")"
 SHA="$(grep -A3 "asset: \"podman-linux-$A.tar.gz\"" "$P" | sed -n 's/.*sha256: "\([0-9a-f]*\)".*/\1/p')"
 curl -sSfL -o "$IT/podman/podman-linux-$A.tar.gz" "https://github.com/mgoltzsche/podman-static/releases/download/v$V/podman-linux-$A.tar.gz"
 echo "$SHA  $IT/podman/podman-linux-$A.tar.gz" | sha256sum -c -
+# Its K2 signature, from K2's mirrors in the order the daemon tries them
+# (<base>/<dir>/v<version>/<asset>.minisig), checked with minisign against
+# the release keys k2-root-proto pins, over the exact trusted comment,
+# before the run. No mirror or no good signature: no run.
+K=crates/k2-root-proto/src/keys.rs
+BASES="$(sed -n 's/^pub const MIRROR_BASES: &\[&str\] = &\[\(.*\)\];$/\1/p' "$P" | tr -d '" ' | tr ',' ' ')"
+MDIR="$(sed -n 's/^pub const MIRROR_PODMAN_DIR: &str = "\(.*\)";/\1/p' "$P")"
+KEYS="$(sed -n '/^pub const RELEASE_KEYS/,/^];/s/.*public_key_b64: "\(.*\)",/\1/p' "$K")"
+[ -n "$BASES" ] && [ -n "$MDIR" ] && [ -n "$KEYS" ] || { echo "FATAL: no mirror bases, folder or release keys in k2-root-proto" >&2; exit 1; }
+SIGF="$IT/podman/podman-linux-$A.tar.gz.minisig"
+got=""
+for b in $BASES; do
+	if curl -sSfL -o "$SIGF" "${b%/}/$MDIR/v$V/podman-linux-$A.tar.gz.minisig"; then got="${b%/}"; break; fi
+done
+[ -n "$got" ] || { echo "FATAL: no mirror gave podman-linux-$A.tar.gz.minisig ($BASES)" >&2; exit 1; }
+WANT="Trusted comment: file:podman-linux-$A.tar.gz version:$V sha256:$SHA"
+key=""
+for k in $KEYS; do
+	if out="$(minisign -V -P "$k" -m "$IT/podman/podman-linux-$A.tar.gz" -x "$SIGF" 2>&1)" && grep -qxF "$WANT" <<<"$out"; then key="$k"; break; fi
+done
+[ -n "$key" ] || { echo "FATAL: $SIGF from $got is not a release-key signature over '$WANT'" >&2; exit 1; }
+echo "podman-linux-$A.tar.gz.minisig from $got: release key $key; $WANT"
 file "$IT/bin/"*
 BUILD
 echo "== build in the VM =="

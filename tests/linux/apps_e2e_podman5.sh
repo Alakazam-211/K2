@@ -13,6 +13,8 @@
 #   $IT/cli/k2, $IT/scripts/install-root-helper.sh
 #   $IT/tests/guarded-fixture/server.mjs
 #   $IT/podman/podman-linux-<arch>.tar.gz   the pinned podman-static tarball
+#   $IT/podman/podman-linux-<arch>.tar.gz.minisig   its K2 signature from
+#                                K2's mirror (release key), checked by the runner
 #
 # What it proves: the distro's Podman 4.x stays installed and untouched;
 # prepare refuses without an opt-in and changes nothing; --dry-run changes
@@ -126,15 +128,24 @@ id k2app >/dev/null 2>&1 && fail "dry run made k2app"
 nothing_of_ours "dry run"
 ok "dry run: offer/install reported, every write listed, nothing changed"
 
+# --podman-from takes a folder with the tarball and its .minisig, the way
+# an air-gapped box gets both from K2's mirror. The .minisig is the
+# mirror's own, made with K2's release key.
+SIG="$TARBALL.minisig"
+[ -s "$SIG" ] || fail "no $SIG (the runner fetches it from K2's mirror)"
+
 echo "== a tampered tarball never reaches the helper =="
 TD=/opt/k2-podman-bad
 install -d -m 0755 "$TD"
-cp "$TARBALL" "$TD/"
+cp "$TARBALL" "$SIG" "$TD/"
 printf 'x' >>"$TD/$(basename "$TARBALL")"
 set +e
 K2 app box prepare --install-podman --podman-from "$TD" >/tmp/bad.txt 2>&1; rc=$?
 set -e
-[ "$rc" = 3 ] && grep -q podman_download_failed /tmp/bad.txt || fail "tampered tarball: rc $rc $(cat /tmp/bad.txt)"
+# The signature beside it is good for the real tarball. The daemon checks
+# the sha256 pin before the signature, so the pin is what refuses:
+# "<asset> sha256 is <got>, the pin is <pin>: refusing before any root call".
+[ "$rc" = 3 ] && grep -q podman_download_failed /tmp/bad.txt && grep -q "sha256 is [0-9a-f]*, the pin is" /tmp/bad.txt || fail "tampered tarball: rc $rc $(cat /tmp/bad.txt)"
 has '"verb":"apps podman install"' "$(journalctl -t k2-root-helper --no-pager)" && fail "the helper was called with a tampered tarball"
 nothing_of_ours "tampered"
 ok "a tampered tarball is refused before the root call"
@@ -142,7 +153,7 @@ ok "a tampered tarball is refused before the root call"
 echo "== --install-podman =="
 PD=/opt/k2-podman-it
 install -d -m 0755 "$PD"
-cp "$TARBALL" "$PD/"
+cp "$TARBALL" "$SIG" "$PD/"
 K2 app box prepare --install-podman --podman-from "$PD" >/tmp/p1.txt 2>&1 || { cat /tmp/p1.txt; fail "prepare --install-podman"; }
 grep -q "apps podman install" /tmp/p1.txt || fail "the install step: $(cat /tmp/p1.txt)"
 set +e

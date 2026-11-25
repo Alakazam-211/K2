@@ -750,13 +750,17 @@ fn primary_host_in(mode: Mode, names: Option<&Names>, label: &str) -> String {
 
 fn hosts_in(mode: Mode, names: Option<&Names>, label: &str) -> Vec<String> {
     let built = vec![crate::hosts::box_host(label)];
-    let listed = names.map(|n| {
+    pick(mode, built, listed_hosts(names))
+}
+
+/// The list's names, primary first, then the rest in list order.
+fn listed_hosts(names: Option<&Names>) -> Option<Vec<String>> {
+    names.map(|n| {
         let primary = n.primary();
         std::iter::once(primary.fqdn.clone())
             .chain(n.entries.iter().filter(|e| e.zone != primary.zone).map(|e| e.fqdn.clone()))
             .collect::<Vec<_>>()
-    });
-    pick(mode, built, listed)
+    })
 }
 
 /// The answer for `mode`: the list's when on and a list is held, else the
@@ -765,7 +769,8 @@ fn pick<T: PartialEq + std::fmt::Debug>(mode: Mode, built: T, listed: Option<T>)
     match (mode, listed) {
         (Mode::On, Some(l)) => l,
         (Mode::Shadow, Some(l)) if l != built => {
-            shadow_log(format!("built {built:?}, the list says {l:?}"));
+            let line = format!("built {built:?}, the list says {l:?}");
+            shadow_log(line.clone(), line);
             built
         }
         _ => built,
@@ -775,22 +780,127 @@ fn pick<T: PartialEq + std::fmt::Debug>(mode: Mode, built: T, listed: Option<T>)
 /// Most shadow disagreements remembered for log-once.
 const SHADOW_LOG_MAX: usize = 32;
 
-fn shadow_log(line: String) {
+/// Log `line` once per `key` (the key leaves out what varies per call,
+/// such as the host a visitor sent, so a stream of hosts can't flood the
+/// log).
+fn shadow_log(key: String, line: String) {
     let mut st = lock();
-    if st.shadow_logged.iter().any(|l| *l == line) {
+    if st.shadow_logged.iter().any(|k| *k == key) {
         return;
     }
     crate::log_debug!("[tunnel/names] shadow: {line}");
     if st.shadow_logged.len() >= SHADOW_LOG_MAX {
         st.shadow_logged.remove(0);
     }
-    st.shadow_logged.push(line);
+    st.shadow_logged.push(key);
+}
+
+// ── Host checks (step A4a) ────────────────────────────────────────────
+
+/// What a check on an incoming host compares against: the switch in force
+/// and, when a list is held, its names (primary first). Callers keep their
+/// old check beside the new one and let [`HostView::decide`] pick.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HostView {
+    /// The switch in force.
+    pub mode: Mode,
+    /// The held list's names, primary first; `None` with no list.
+    pub listed: Option<Vec<String>>,
+}
+
+impl HostView {
+    /// The answer for this view: `new` over the list's names when on and a
+    /// list is held; else `old`, today's check. In shadow both run, `old`
+    /// is used, and a disagreement is logged once per kind (`what` and the
+    /// two answers; the host is shown but is not part of the key).
+    pub fn decide<T: PartialEq + std::fmt::Debug>(
+        &self,
+        what: &str,
+        host: &str,
+        old: impl FnOnce() -> T,
+        new: impl FnOnce(&[String]) -> T,
+    ) -> T {
+        match (self.mode, self.listed.as_deref()) {
+            (Mode::On, Some(own)) => new(own),
+            (Mode::Shadow, Some(own)) => {
+                let (a, b) = (old(), new(own));
+                if a != b {
+                    shadow_log(
+                        format!("{what}: built {a:?}, list {b:?}"),
+                        format!("{what} for {host:?}: built {a:?}, the list says {b:?}"),
+                    );
+                }
+                a
+            }
+            _ => old(),
+        }
+    }
+}
+
+/// [`HostView`] for `cfg`, read now (no cache).
+pub fn host_view_for(cfg: &TunnelConfig) -> HostView {
+    HostView { mode: mode_for(cfg), listed: listed_hosts(current().as_ref()) }
+}
+
+/// [`HostView`] for the hot paths (every TLS handshake, every routed
+/// connection): the `tunnel.json` switch is read at most once per
+/// [`LIVE_MODE_TTL`]; the list and the partner rule are read live.
+pub fn host_view() -> HostView {
+    let names = current();
+    let env = env_override();
+    let mode = mode_from(env.as_deref(), live_stored_mode().as_deref(), names.as_ref());
+    note_mode(mode);
+    HostView { mode, listed: listed_hosts(names.as_ref()) }
+}
+
+/// How long [`host_view`] keeps the `tunnel.json` switch it read.
+pub const LIVE_MODE_TTL: std::time::Duration = std::time::Duration::from_secs(1);
+
+static LIVE_STORED: Mutex<Option<(std::time::Instant, Option<String>)>> = Mutex::new(None);
+
+fn live_stored_mode() -> Option<String> {
+    let mut slot = LIVE_STORED.lock().unwrap_or_else(|p| p.into_inner());
+    if let Some((at, stored)) = slot.as_ref() {
+        if at.elapsed() < LIVE_MODE_TTL {
+            return stored.clone();
+        }
+    }
+    let stored = super::config::load_without_token().ok().and_then(|c| c.names_mode);
+    *slot = Some((std::time::Instant::now(), stored.clone()));
+    stored
+}
+
+/// Whether `host` is `name` or a name under it. Exact names only, with a
+/// dot boundary: `xalice.partner.example` is not under
+/// `alice.partner.example`. Both are compared as given (callers lower and
+/// trim the host first).
+pub fn is_or_under(host: &str, name: &str) -> bool {
+    host == name || label_under(host, name).is_some()
+}
+
+/// The non-empty label `host` names under `name`: `x` for
+/// `x.alice.partner.example` under `alice.partner.example`, `a.b` for
+/// `a.b.alice.partner.example`. `None` for `name` itself and for anything
+/// not under it.
+pub fn label_under<'a>(host: &'a str, name: &str) -> Option<&'a str> {
+    host.strip_suffix(name)
+        .and_then(|rest| rest.strip_suffix('.'))
+        .filter(|label| !label.is_empty())
 }
 
 /// Forget the in-memory state, as at a daemon start (tests).
-#[cfg(test)]
-pub(crate) fn reset_for_test() {
+#[cfg(any(test, feature = "test-util"))]
+pub fn reset_for_test() {
     *lock() = State::default();
+    *LIVE_STORED.lock().unwrap_or_else(|p| p.into_inner()) = None;
+}
+
+/// Hold a names block (the relay list's JSON fields) for `cfg`'s token, as
+/// a relay-list answer would (tests in other crates).
+#[cfg(any(test, feature = "test-util"))]
+pub fn apply_json_for_test(body: &str, cfg: &TunnelConfig) -> ApplyOutcome {
+    let wire: WireNames = serde_json::from_str(body).expect("a names block");
+    apply(&parse(&wire), cfg)
 }
 
 #[cfg(test)]

@@ -162,8 +162,19 @@ impl SubdomainMap {
     /// labels and hosts outside this account. Used by the App runtime's
     /// daemon-local route override (AR4): only a label the control plane
     /// already routes here can be overridden, so entitlement stays there.
+    ///
+    /// Multi-zone A4a: with the names switch on and a list held, the label
+    /// under any of this box's names (`jim` for `jim.alice.partner.example`
+    /// too); off, exactly as before ([`super::names::HostView::decide`]).
     pub fn nested_label(&self, host: &str) -> Option<String> {
-        if !matches!(self.route_for_host(host), Route::Internal(_)) {
+        let view = super::names::host_view();
+        view.decide("nested_label", host, || self.nested_label_built(host), |own| self.nested_label_among(host, own))
+    }
+
+    /// [`nested_label`](Self::nested_label) under the built name only
+    /// (`<primary>.k2.dev`): today's rule, kept beside the new one.
+    fn nested_label_built(&self, host: &str) -> Option<String> {
+        if !matches!(self.route_for_host_built(host), Route::Internal(_)) {
             return None;
         }
         let host = host.trim().to_ascii_lowercase();
@@ -178,7 +189,19 @@ impl SubdomainMap {
     /// Is `host` under this box's subdomain (`<anything>.<primary>.k2.dev`)?
     /// Those names are K2's, and reach a site only through the E2E listener's
     /// gate, never through another door (`k2 publish` visibility, vs-live PA-4).
+    /// Multi-zone A4a: with the names switch on and a list held, a name
+    /// under any of this box's names.
     pub fn is_nested_name(&self, host: &str) -> bool {
+        let view = super::names::host_view();
+        view.decide("is_nested_name", host, || self.is_nested_name_built(host), |own| {
+            let h = norm_host(host);
+            own.iter().any(|n| super::names::label_under(&h, n).is_some())
+        })
+    }
+
+    /// [`is_nested_name`](Self::is_nested_name) under the built name only:
+    /// today's rule, kept beside the new one.
+    fn is_nested_name_built(&self, host: &str) -> bool {
         if self.primary.is_empty() {
             return false;
         }
@@ -188,7 +211,44 @@ impl SubdomainMap {
         host.strip_suffix(&suffix).is_some_and(|l| !l.is_empty())
     }
 
+    /// Multi-zone A4a: with the names switch on and a list held, the same
+    /// rules over every name in the list (each name to the daemon, a label
+    /// under any of them to its target); off, exactly as before.
     pub fn route_for_host(&self, host: &str) -> Route {
+        let view = super::names::host_view();
+        view.decide("route_for_host", host, || self.route_for_host_built(host), |own| self.route_among(host, own))
+    }
+
+    /// [`route_for_host`](Self::route_for_host) over this box's names
+    /// `own` (the list's, primary first).
+    fn route_among(&self, host: &str, own: &[String]) -> Route {
+        let host = norm_host(host);
+        if host.is_empty() || own.iter().any(|n| *n == host) {
+            return Route::Daemon;
+        }
+        match own.iter().find_map(|n| super::names::label_under(&host, n)) {
+            Some(label) => match self.targets.get(label) {
+                Some(t) => Route::Internal(t.clone()),
+                None => Route::UnknownNested,
+            },
+            // Not under one of this box's names: the TLS door closes such a
+            // name before routing; fail safe to the daemon, as before.
+            None => Route::Daemon,
+        }
+    }
+
+    /// [`nested_label`](Self::nested_label) over this box's names `own`.
+    fn nested_label_among(&self, host: &str, own: &[String]) -> Option<String> {
+        if !matches!(self.route_among(host, own), Route::Internal(_)) {
+            return None;
+        }
+        let host = norm_host(host);
+        own.iter().find_map(|n| super::names::label_under(&host, n)).map(str::to_string)
+    }
+
+    /// [`route_for_host`](Self::route_for_host) under the built name only
+    /// (`<primary>.k2.dev`): today's rule, kept beside the new one.
+    fn route_for_host_built(&self, host: &str) -> Route {
         let host = host.trim().to_ascii_lowercase();
         // Drop any port suffix (`host:443`).
         let host = host.split(':').next().unwrap_or("").trim_end_matches('.');
@@ -232,6 +292,13 @@ impl SubdomainMap {
         // relay only routes `*.<sub>.k2.dev` here, but fail safe to daemon).
         Route::Daemon
     }
+}
+
+/// A host as the routing rules compare it: trimmed, lowercase, no port,
+/// no trailing dot.
+fn norm_host(host: &str) -> String {
+    let host = host.trim().to_ascii_lowercase();
+    host.split(':').next().unwrap_or("").trim_end_matches('.').to_string()
 }
 
 // ── Process-global cache (hot-swappable, like the cert ServerConfig) ──────
@@ -1634,5 +1701,75 @@ mod tests {
         assert!(!tier_view("alice").is_pro(), "the downgrade is cached at once");
         drop(cp);
         clear_tier_for_test();
+    }
+
+    // ── multi-zone A4a: routing over this box's names ──
+
+    fn alice_map() -> SubdomainMap {
+        let mut targets = HashMap::new();
+        targets.insert("x".to_string(), "127.0.0.1:9001".to_string());
+        SubdomainMap { primary: "alice".to_string(), targets }
+    }
+
+    fn own() -> Vec<String> {
+        vec!["alice.partner.example".to_string(), "alice.k2.dev".to_string()]
+    }
+
+    /// Every name in the list is the daemon; a label under any of them
+    /// goes to its target, in every zone; another box's label and
+    /// look-alikes are not under this box (the TLS door closes them first).
+    #[test]
+    fn routing_over_the_list_matches_every_zone_exactly() {
+        let m = alice_map();
+        let o = own();
+        let x = Route::Internal("127.0.0.1:9001".to_string());
+        assert_eq!(m.route_among("alice.partner.example", &o), Route::Daemon);
+        assert_eq!(m.route_among("ALICE.partner.example.:443", &o), Route::Daemon);
+        assert_eq!(m.route_among("alice.k2.dev", &o), Route::Daemon);
+        assert_eq!(m.route_among("x.alice.partner.example", &o), x);
+        assert_eq!(m.route_among("x.alice.k2.dev", &o), x);
+        assert_eq!(m.route_among("y.alice.partner.example", &o), Route::UnknownNested);
+        assert_eq!(m.route_among("", &o), Route::Daemon);
+        for other in ["x.bob.partner.example", "x.xalice.partner.example", "x.alice.partner.example.evil.example"] {
+            assert_eq!(m.route_among(other, &o), Route::Daemon, "{other}: not under this box, never a target");
+            assert_eq!(m.nested_label_among(other, &o), None, "{other}");
+        }
+        assert_eq!(m.nested_label_among("x.alice.partner.example", &o).as_deref(), Some("x"));
+        assert_eq!(m.nested_label_among("x.alice.k2.dev", &o).as_deref(), Some("x"));
+        assert_eq!(m.nested_label_among("alice.partner.example", &o), None);
+        assert_eq!(m.nested_label_among("y.alice.partner.example", &o), None, "no target");
+    }
+
+    /// With the switch off (a k2.dev box, no list), the public methods are
+    /// today's rules exactly; with a partner list held (on by itself) they
+    /// follow the list.
+    #[test]
+    fn routing_follows_the_switch() {
+        crate::tunnel::test_support::with_temp_home(|| {
+            crate::tunnel::names::reset_for_test();
+            let m = alice_map();
+            let x = Route::Internal("127.0.0.1:9001".to_string());
+            for host in ["alice.k2.dev", "x.alice.k2.dev", "y.alice.k2.dev", "x.alice.partner.example", "bob.k2.dev", ""] {
+                assert_eq!(m.route_for_host(host), m.route_for_host_built(host), "{host}");
+                assert_eq!(m.nested_label(host), m.nested_label_built(host), "{host}");
+                assert_eq!(m.is_nested_name(host), m.is_nested_name_built(host), "{host}");
+            }
+            assert_eq!(m.route_for_host("x.alice.partner.example"), Route::Daemon, "off: not a k2.dev name");
+            assert!(!m.is_nested_name("x.alice.partner.example"));
+
+            let cfg = crate::tunnel::config::TunnelConfig { token: "k2c_route".to_string(), ..Default::default() };
+            let body = r#"{"names":[{"zone":"k2.dev","fqdn":"alice.k2.dev","features":["e2e"]},{"zone":"partner.example","fqdn":"alice.partner.example","features":["e2e"]}],"primaryZone":"partner.example","namesVersion":1,"namesStatus":"ok"}"#;
+            assert_eq!(
+                crate::tunnel::names::apply_json_for_test(body, &cfg),
+                crate::tunnel::names::ApplyOutcome::Replaced
+            );
+            assert_eq!(m.route_for_host("x.alice.partner.example"), x);
+            assert_eq!(m.route_for_host("alice.partner.example"), Route::Daemon);
+            assert_eq!(m.nested_label("x.alice.partner.example").as_deref(), Some("x"));
+            assert!(m.is_nested_name("x.alice.partner.example"));
+            assert!(!m.is_nested_name("x.bob.partner.example"));
+            assert_eq!(m.route_for_host("x.alice.k2.dev"), x, "the k2.dev name in the list still routes");
+            crate::tunnel::names::reset_for_test();
+        });
     }
 }

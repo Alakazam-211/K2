@@ -1071,6 +1071,9 @@ pub(crate) fn unreachable_502_bytes() -> Vec<u8> {
 ///   none: the handshake fails, and the connection never reaches the
 ///   daemon (it used to complete with the tunnel's certificate and then
 ///   close, CD-A12).
+///
+/// Multi-zone A4a: "in `k2.dev`" is [`crate::tunnel_tls_names::outside_own_names`]:
+/// today's rule with the names switch off, this box's own names with it on.
 pub(crate) fn pick_cert(
     sni: Option<&str>,
     acme: bool,
@@ -1082,7 +1085,7 @@ pub(crate) fn pick_cert(
     }
     match sni {
         None => Some(Arc::clone(tunnel)),
-        Some(s) if !outside_k2_dev(&s) => Some(Arc::clone(tunnel)),
+        Some(s) if !crate::tunnel_tls_names::outside_own_names(&s) => Some(Arc::clone(tunnel)),
         Some(s) => crate::apps::custom_names::live_cert(&s),
     }
 }
@@ -1205,10 +1208,11 @@ async fn serve_one(
     // custom App name that is live here (`pick_cert`), and it goes to its
     // App on the one App path, exactly as through the App TLS door. A name
     // that stopped being live between the handshake and now is closed. An
-    // empty SNI keeps today's route.
-    if outside_k2_dev(&sni) {
+    // empty SNI keeps today's route. Multi-zone A4a: with the names switch
+    // on, "outside" is "not one of this box's names or under one".
+    if crate::tunnel_tls_names::outside_own_names(&sni) {
         let Some(app) = crate::apps::custom_names::app_for_host(&sni) else {
-            log_debug!("[daemon/e2e] closing a connection for {sni:?}: not a k2.dev name (never the daemon)");
+            log_debug!("[daemon/e2e] closing a connection for {sni:?}: not this box's name (never the daemon)");
             let _ = tls.shutdown().await;
             return Ok(());
         };
@@ -1827,6 +1831,94 @@ mod tests {
         assert!(outside_k2_dev("evil.example") && outside_k2_dev("k2.dev.evil.example"));
         assert!(!outside_k2_dev("") && !outside_k2_dev("K2.DEV.") && !outside_k2_dev("x.rosson.k2.dev"));
         subdomains::store(SubdomainMap::default());
+    }
+
+    /// A client that takes any certificate (A4a checks names, not the
+    /// certificate, which is A3's): what the listener answers for `sni`,
+    /// empty when it closed without a byte or the handshake failed.
+    async fn any_cert_get(port: u16, sni: &str) -> String {
+        #[derive(Debug)]
+        struct AnyCert;
+        impl rustls::client::danger::ServerCertVerifier for AnyCert {
+            fn verify_server_cert(
+                &self,
+                _: &rustls::pki_types::CertificateDer<'_>,
+                _: &[rustls::pki_types::CertificateDer<'_>],
+                _: &rustls::pki_types::ServerName<'_>,
+                _: &[u8],
+                _: rustls::pki_types::UnixTime,
+            ) -> Result<rustls::client::danger::ServerCertVerified, rustls::Error> {
+                Ok(rustls::client::danger::ServerCertVerified::assertion())
+            }
+            fn verify_tls12_signature(
+                &self,
+                _: &[u8],
+                _: &rustls::pki_types::CertificateDer<'_>,
+                _: &rustls::DigitallySignedStruct,
+            ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
+                Ok(rustls::client::danger::HandshakeSignatureValid::assertion())
+            }
+            fn verify_tls13_signature(
+                &self,
+                _: &[u8],
+                _: &rustls::pki_types::CertificateDer<'_>,
+                _: &rustls::DigitallySignedStruct,
+            ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
+                Ok(rustls::client::danger::HandshakeSignatureValid::assertion())
+            }
+            fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> {
+                rustls::crypto::aws_lc_rs::default_provider().signature_verification_algorithms.supported_schemes()
+            }
+        }
+        let cfg = rustls::ClientConfig::builder().dangerous().with_custom_certificate_verifier(Arc::new(AnyCert)).with_no_client_auth();
+        let tcp = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+        let name = rustls::pki_types::ServerName::try_from(sni.to_string()).unwrap();
+        match tokio_rustls::TlsConnector::from(Arc::new(cfg)).connect(name, tcp).await {
+            Err(_) => String::new(),
+            Ok(mut tls) => {
+                let _ = tls.write_all(format!("GET /ping HTTP/1.1\r\nHost: {sni}\r\nConnection: close\r\n\r\n").as_bytes()).await;
+                let mut buf = Vec::new();
+                let _ = tokio::time::timeout(Duration::from_secs(5), tls.read_to_end(&mut buf)).await.expect("closed, not hung");
+                String::from_utf8_lossy(&buf).into_owned()
+            }
+        }
+    }
+
+    /// Multi-zone A4a, through the real listener: with a names list whose
+    /// primary zone is a partner's (the switch on by itself), the box's
+    /// partner name reaches the daemon; another box's label in the same
+    /// zone and a look-alike are closed without a byte (a required
+    /// test); the box's k2.dev name in the list still reaches the daemon.
+    #[tokio::test]
+    async fn a_partner_name_reaches_the_daemon_and_another_label_is_closed() {
+        use k2_core::tunnel::names;
+        use k2_core::tunnel::subdomains::{self, SubdomainMap};
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+        let _home = crate::test_support::TempHome::new();
+        names::reset_for_test();
+        let daemon_port = install_test_ingress_state();
+        subdomains::store(SubdomainMap { primary: "zoe".to_string(), targets: Default::default() });
+        let cfg = k2_core::tunnel::config::TunnelConfig { token: "k2c_door".to_string(), ..Default::default() };
+        let body = r#"{"names":[{"zone":"partner.example","fqdn":"zoe.partner.example","features":{"e2e":true}},{"zone":"k2.dev","fqdn":"zoe.k2.dev","features":{"e2e":true}}],"primaryZone":"partner.example","namesVersion":1,"namesStatus":"ok"}"#;
+        assert_eq!(names::apply_json_for_test(body, &cfg), names::ApplyOutcome::Replaced);
+        assert_eq!(names::host_view().mode, names::Mode::On, "a partner primary is on by itself");
+        let _self_signed = k2_core::test_env::EnvVar::set("K2_E2E_SELF_SIGNED", "1");
+        let (cert_pem, key_pem) = k2_core::tunnel::tls::load_or_provision_cert("zoe").expect("cert");
+        let shared = Arc::new(ArcSwap::from_pointee(e2e_server_config(&cert_pem, &key_pem).expect("config")));
+        let l = TcpListener::bind(("127.0.0.1", 0)).await.expect("bind tls");
+        let port = l.local_addr().unwrap().port();
+        tokio::spawn(async move { accept_loop(Arc::new(l), shared, daemon_port).await });
+
+        for own in ["zoe.partner.example", "zoe.k2.dev"] {
+            let got = any_cert_get(port, own).await;
+            assert!(got.contains(crate::BANNER), "{own} must reach the daemon, got:\n{got}");
+        }
+        for other in ["bob.partner.example", "xzoe.partner.example", "bob.k2.dev", "evil.example"] {
+            let got = any_cert_get(port, other).await;
+            assert!(got.is_empty(), "{other}: must be closed without a byte, got:\n{got}");
+        }
+        subdomains::store(SubdomainMap::default());
+        names::reset_for_test();
     }
 
     /// The field bug: a nested label targets `localhost:PORT`, the app

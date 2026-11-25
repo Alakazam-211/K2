@@ -1,11 +1,13 @@
-// Open a workspace's Chat tab in the Thread view, on the window's server:
-// Kessel right after it's made, and Kessel again when the person starts hiring
-// their Chief of Staff (prd-setup-checklist-v1 §10, `kessel-first-run-contract.md`).
-// `openWorkspaceView` opens it in another view the same way, and
+// Open a workspace's Chat tab in the Thread view, on the window's server.
+// `openWorkspaceView` opens it in another view the same way: Kessel, the
+// first agent, opens in Split (its terminal on the left, the Thread on the
+// right) right after it's made and when the person starts hiring their
+// Chief of Staff (prd-setup-checklist-v1 §10, `kessel-first-run-contract.md`,
+// `openFirstAgent`); and
 // `openAgentTerminal` opens an agent's terminal by its address (a K2
 // notice's "Open its terminal" on another workspace's agent).
 //
-// The Thread is asked for explicitly (`stores/session-view-request.ts`), so
+// The view is asked for explicitly (`stores/session-view-request.ts`), so
 // this client's "New agents open in" choice (`k2.newAgentView`) doesn't
 // apply here. Settings closes, the Agents page selects the workspace, and
 // once its tabs show, the pinned Chat tab is made the active tab.
@@ -62,6 +64,12 @@ function focusChatTabWhenShown(projectId: string, timeoutMs: number): Promise<bo
  *  list that workspace even after a fresh read. */
 export function openWorkspaceThread(projectId: string): Promise<boolean> {
   return openWorkspaceView(projectId, 'thread')
+}
+
+/** Open the first agent (Kessel) in Split: its terminal (the agent's
+ *  thoughts) on the left, the Thread (your talk with it) on the right. */
+export function openFirstAgent(projectId: string): Promise<boolean> {
+  return openWorkspaceView(projectId, 'split')
 }
 
 /** Open `projectId`'s Chat tab in `view` (a K2 notice's "Open its

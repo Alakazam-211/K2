@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 //
-// Opening a workspace's Chat tab in the Thread view (Kessel): the Thread is asked
+// Opening a workspace's Chat tab in the Thread view: the Thread is asked
 // for explicitly, Settings closes, the Agents page selects the workspace
 // (after a fresh read when it isn't listed yet), and the pinned Chat tab
 // becomes the active tab once the workspace's tabs show. A K2 notice's
 // "Open its terminal" opens an agent by its address the same way, in the
-// Terminal view.
+// Terminal view; the first agent (Kessel) opens in Split.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { StoreApi } from 'zustand'
@@ -53,7 +53,7 @@ vi.mock('@/stores/tabs', async () => {
   }
 })
 
-import { CHAT_TAB_WAIT_MS, openAgentTerminal, openWorkspaceThread } from './open-workspace-thread'
+import { CHAT_TAB_WAIT_MS, openAgentTerminal, openFirstAgent, openWorkspaceThread } from './open-workspace-thread'
 import { useSessionViewRequestStore } from '@/stores/session-view-request'
 
 const tabs = (): StoreApi<TabsState> => tabsStore.ref as StoreApi<TabsState>
@@ -122,6 +122,19 @@ describe('openWorkspaceThread', () => {
     tabs().setState({ activeWorkspaceKey: 'ws-kessel:w1', tabs: [agentTab('chat-1', 'chat')], activeTabId: 'other' })
     await openWorkspaceThread('ws-kessel')
     expect(h.openOnAgentsPage).not.toHaveBeenCalled()
+    expect(tabs().getState().activeTabId).toBe('chat-1')
+  })
+})
+
+describe('openFirstAgent', () => {
+  it('asks for Split (terminal left, Thread right), selects the workspace and makes its Chat tab active', async () => {
+    const p = openFirstAgent('ws-kessel')
+    expect(useSessionViewRequestStore.getState().pending).toMatchObject({ projectId: 'ws-kessel', view: 'split' })
+    expect(h.closeSettings).toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(h.openOnAgentsPage).toHaveBeenCalledWith('ws-kessel', 'w1')
+    tabs().setState({ activeWorkspaceKey: 'ws-kessel:w1', tabs: [agentTab('chat-1', 'chat')], activeTabId: null })
+    await expect(p).resolves.toBe(true)
     expect(tabs().getState().activeTabId).toBe('chat-1')
   })
 })

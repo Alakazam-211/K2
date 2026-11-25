@@ -3,7 +3,7 @@
 // The Kessel sheet: step 1 starts from the daemon's kesselDefaults (editable), step
 // 2 lists the signed-in claude, codex and grok tools with the server default
 // chosen, an Admin creator is told Kessel asks an Owner, Create Kessel posts and then
-// opens Kessel's Chat tab in the Thread view, and a refusal is shown plainly.
+// opens Kessel's Chat tab in Split (terminal and Thread), and a refusal is shown plainly.
 // Each step is a form (Enter moves on), a server with no tool signed in
 // offers Sign in, and Kessel already there says so and opens it. The sheet
 // opens centred, and with focus groups on step 1 picks Kessel's focus group.
@@ -13,7 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const h = vi.hoisted(() => ({
   daemonCliGet: vi.fn(),
   daemonCliPost: vi.fn(),
-  openWorkspaceThread: vi.fn(async (_id: string) => true),
+  openFirstAgent: vi.fn(async (_id: string) => true),
   defaultAgent: 'codex',
   requestLlmSignIn: vi.fn(),
 }))
@@ -51,7 +51,7 @@ vi.mock('@/stores/focus-groups', async () => {
   }
 })
 vi.mock('@/stores/llm-sign-in-request', () => ({ requestLlmSignIn: () => h.requestLlmSignIn() }))
-vi.mock('@/lib/open-workspace-thread', () => ({ openWorkspaceThread: (id: string) => h.openWorkspaceThread(id) }))
+vi.mock('@/lib/open-workspace-thread', () => ({ openFirstAgent: (id: string) => h.openFirstAgent(id) }))
 vi.mock('@/stores/settings', () => ({
   useSettingsStore: (sel: (s: { defaultAgent: string }) => unknown) => sel({ defaultAgent: h.defaultAgent }),
 }))
@@ -116,7 +116,7 @@ beforeEach(() => {
   resetLlmAccountsForTests()
   h.daemonCliGet.mockReset()
   h.daemonCliPost.mockReset()
-  h.openWorkspaceThread.mockClear()
+  h.openFirstAgent.mockClear()
   h.requestLlmSignIn.mockClear()
   h.defaultAgent = 'codex'
   who = { owner: true, role: 'owner' }
@@ -193,7 +193,7 @@ describe('KesselSheet', () => {
     await waitFor(() => expect(screen.getByTestId('kessel-admin-line').textContent).toBe(KESSEL_SHEET_COPY.adminCreator))
   })
 
-  it('Create Kessel posts the pick, closes and opens Kessel in the Thread', async () => {
+  it('Create Kessel posts the pick, closes and opens Kessel in Split', async () => {
     h.daemonCliPost.mockResolvedValue({ workspaceId: 'ws-kessel', name: 'Kay', path: '/home/r/k2-agents/kay' })
     await openSheet()
     fireEvent.change(screen.getByTestId('kessel-name'), { target: { value: 'Kay' } })
@@ -205,7 +205,7 @@ describe('KesselSheet', () => {
       fireEvent.click(screen.getByTestId('kessel-create'))
     })
     expect(h.daemonCliPost).toHaveBeenCalledWith('first-run/kessel', { tool: 'claude', name: 'Kay', handle: 'kay' })
-    await waitFor(() => expect(h.openWorkspaceThread).toHaveBeenCalledWith('ws-kessel'))
+    await waitFor(() => expect(h.openFirstAgent).toHaveBeenCalledWith('ws-kessel'))
     expect(useKesselSheetStore.getState().isOpen).toBe(false)
   })
 
@@ -222,7 +222,7 @@ describe('KesselSheet', () => {
     expect(err).toContain('The server said: tool codex is not signed in.')
     expect(screen.getByTestId('kessel-create').textContent).toBe(KESSEL_TRY_AGAIN)
     expect(useKesselSheetStore.getState().isOpen).toBe(true)
-    expect(h.openWorkspaceThread).not.toHaveBeenCalled()
+    expect(h.openFirstAgent).not.toHaveBeenCalled()
   })
 
   it('Kessel already made: says so and opens it', async () => {
@@ -244,7 +244,7 @@ describe('KesselSheet', () => {
     expect(screen.getByRole('heading').textContent).toBe(KESSEL_EXISTS_TITLE)
     expect(screen.queryByTestId('kessel-step')).toBeNull()
     fireEvent.click(screen.getByTestId('kessel-open'))
-    expect(h.openWorkspaceThread).toHaveBeenCalledWith('ws-kessel')
+    expect(h.openFirstAgent).toHaveBeenCalledWith('ws-kessel')
   })
 
   it('Kessel made meanwhile: Create Kessel turns into the Kessel that is there', async () => {

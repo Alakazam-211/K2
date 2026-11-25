@@ -8,8 +8,9 @@
 //   2. What Kessel thinks with: the claude, codex and grok tools signed in on
 //      this server, with the server default chosen.
 //
-// Create Kessel posts `first-run/kessel` (with `focusGroup` when one is chosen), then opens Kessel's Chat tab in the Thread
-// view (asked for explicitly, not this client's "New agents open in"). The
+// Create Kessel posts `first-run/kessel` (with `focusGroup` when one is chosen), then opens Kessel's Chat tab in Split,
+// its terminal beside the Thread (asked for explicitly, not this client's
+// "New agents open in"). The
 // daemon decides who may (owner token, Owner, Admin) and refuses anything
 // else; its refusal is shown as it says it. An Admin creator is told Kessel asks
 // an Owner before changing the organization (the daemon leaves
@@ -32,7 +33,7 @@ import { AgentsIcon, FolderIcon } from '@/components/icons/K2Icons'
 import { DIALOG_FIELD, DIALOG_LABEL, DIALOG_MUTED, FailedNote } from '@/components/Settings/sections/AccessDialogs'
 import { SETTING_ROW_LABEL, SettingDropdown } from '@/components/Settings/controls/SettingControls'
 import { daemonCliGet } from '@/lib/daemon-cli'
-import { openWorkspaceThread } from '@/lib/open-workspace-thread'
+import { openFirstAgent } from '@/lib/open-workspace-thread'
 import { primaryScope } from '@/kessel/server-scope'
 import { resolveAgentCommand } from '@/lib/agent-resolve'
 import { useFirstRunStore, watchFirstRun, type KesselDefaults } from '@/stores/first-run'
@@ -394,7 +395,7 @@ function KesselSheetBody(): React.JSX.Element {
       const req = { tool, name: name.trim(), handle: handle.trim(), ...(showGroups && group ? { focusGroup: group } : {}) }
       const made = await useFirstRunStore.getState().createKessel(req, scope)
       close()
-      void openWorkspaceThread(made.workspaceId)
+      void openFirstAgent(made.workspaceId)
     } catch (e) {
       const why = refusal(e)
       setError(why)
@@ -412,7 +413,7 @@ function KesselSheetBody(): React.JSX.Element {
   const openKessel = (): void => {
     if (!seat) return
     close()
-    void openWorkspaceThread(seat.workspaceId)
+    void openFirstAgent(seat.workspaceId)
   }
 
   const signIn = (): void => {

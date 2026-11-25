@@ -10,7 +10,7 @@ const h = vi.hoisted(() => ({
   startAddWorkspace: vi.fn(async () => {}),
   eligible: true,
   calls: [] as string[],
-  openWorkspaceThread: vi.fn(async (_id: string) => true),
+  openFirstAgent: vi.fn(async (_id: string) => true),
   startChiefOfStaff: vi.fn(async () => 'ws-kessel'),
   addToast: vi.fn(),
   daemonCliPost: vi.fn(),
@@ -23,7 +23,7 @@ vi.mock('@/stores/settings', () => ({
 }))
 vi.mock('@/lib/start-add-workspace', () => ({ startAddWorkspace: h.startAddWorkspace }))
 vi.mock('@/components/OwnerAccountPrompt/OwnerAccountPrompt', () => ({ promptEligible: () => h.eligible }))
-vi.mock('@/lib/open-workspace-thread', () => ({ openWorkspaceThread: (id: string) => h.openWorkspaceThread(id) }))
+vi.mock('@/lib/open-workspace-thread', () => ({ openFirstAgent: (id: string) => h.openFirstAgent(id) }))
 vi.mock('@/stores/toast', () => ({ useToastStore: { getState: () => ({ addToast: h.addToast }) } }))
 vi.mock('@/stores/first-run', () => ({
   useFirstRunStore: { getState: () => ({ startChiefOfStaff: h.startChiefOfStaff, load: h.load }) },
@@ -60,8 +60,8 @@ beforeEach(() => {
   useOwnerAccountPromptReopenStore.setState({ forced: false })
   useKesselSheetStore.setState({ isOpen: false })
   h.calls = []
-  h.openWorkspaceThread.mockReset()
-  h.openWorkspaceThread.mockImplementation(async (id: string) => {
+  h.openFirstAgent.mockReset()
+  h.openFirstAgent.mockImplementation(async (id: string) => {
     h.calls.push(`open:${id}`)
     return true
   })
@@ -170,7 +170,7 @@ describe('openFirstRunTarget', () => {
 
   it("kessel_thread_cos starts the hire, then opens Kessel's Thread", async () => {
     expect(openFirstRunTarget('kessel_thread_cos')).toBe(true)
-    await vi.waitFor(() => expect(h.openWorkspaceThread).toHaveBeenCalledWith('ws-kessel'))
+    await vi.waitFor(() => expect(h.openFirstAgent).toHaveBeenCalledWith('ws-kessel'))
     expect(h.calls).toEqual(['start', 'open:ws-kessel'])
     expect(h.addToast).not.toHaveBeenCalled()
   })
@@ -178,7 +178,7 @@ describe('openFirstRunTarget', () => {
   it('kessel_thread_cos: a refusal is a toast and opens nothing', async () => {
     h.startChiefOfStaff.mockRejectedValue(new Error('only an Owner or Admin can start this'))
     await startChiefOfStaffHire()
-    expect(h.openWorkspaceThread).not.toHaveBeenCalled()
+    expect(h.openFirstAgent).not.toHaveBeenCalled()
     expect(h.addToast).toHaveBeenCalledWith(`${COS_START_FAILED_TEXT}: only an Owner or Admin can start this`, 'error', 6000)
   })
 

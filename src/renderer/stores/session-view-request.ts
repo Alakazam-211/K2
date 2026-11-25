@@ -1,6 +1,6 @@
 // A one-shot "open this workspace's Chat tab in this view" ask, for an
 // opener that knows which view a person should land in (Kessel at first run
-// opens in the Thread, whatever this client's "New agents open in" says).
+// opens in Split, whatever this client's "New agents open in" says).
 //
 // The view memory is keyed by conversation, and a new agent's conversation
 // id isn't known until its chat is ready, so the ask is keyed by the

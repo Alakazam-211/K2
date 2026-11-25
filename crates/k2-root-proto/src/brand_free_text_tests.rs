@@ -5,10 +5,11 @@
 //! the default build and with `K2_BRAND_DIR=brand/xy`.
 //!
 //! Program, unit, file, user and schema names (`k2-root-helper`, `k2app`,
-//! `/run/k2`, `k2.actor_info()`, `$k2$`) are names, not words: a `k2` or `K2`
-//! glued to a letter, digit or one of `_-./$@=` is one. A brand word is a
-//! `K2` standing alone, a `k2 ` followed by a verb, or the build's own
-//! product name.
+//! `/run/k2`, `k2.actor_info()`, `$k2$`) are names, not words: a `K2` glued
+//! to a letter, digit or one of `_-./$@` is one, and a lowercase `k2` counts
+//! only when a verb follows it. A brand word is a `K2` standing alone (also
+//! after `=`, as in `Description=K2 cores`), a `k2 ` followed by a verb, or
+//! the build's own product or sign-in name.
 
 use crate::agent_scope::{self, Level};
 use crate::apps::{self, Core, IoMax, OciRuntime};
@@ -85,7 +86,7 @@ fn renders(w: Words) -> Vec<(&'static str, String)> {
 
 /// A character that makes a `k2` part of a name.
 fn glue(c: Option<u8>) -> bool {
-    c.is_some_and(|c| c.is_ascii_alphanumeric() || b"_-./$@=".contains(&c))
+    c.is_some_and(|c| c.is_ascii_alphanumeric() || b"_-./$@".contains(&c))
 }
 
 /// The brand words in `text`, each with a little context.
@@ -136,6 +137,8 @@ fn the_brand_word_check_catches_the_old_forms_and_passes_names() {
     assert!(!brand_words("Description=K2 cores").is_empty());
     assert!(!brand_words("the K2's band").is_empty());
     assert!(!brand_words("run 'k2 db upgrade x --abort'").is_empty());
-    let names = "k2-root-helper k2app /run/k2 RuntimeDirectory=k2 k2.actor_info() $k2$ 50-k2.conf k2_repl_ @k2/server";
-    assert_eq!(brand_words(names), Vec::<String>::new());
+    // One name per line, as each stands in a file.
+    for name in ["k2-root-helper", "k2app", "/run/k2", "RuntimeDirectory=k2", "k2.actor_info()", "$k2$", "50-k2.conf", "k2_repl_", "@k2/server"] {
+        assert_eq!(brand_words(&format!("{name}\n")), Vec::<String>::new(), "{name}");
+    }
 }

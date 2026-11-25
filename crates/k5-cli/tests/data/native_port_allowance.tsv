@@ -8,18 +8,6 @@
 # due: native port; take each row out when its form is native
 # owner: the native port's maintainers
 kind	class	family	form
-native_bar	V	db	db cluster basebackup
-native_bar	V	db	db cluster basebackup --json
-native_bar	V	db	db cluster backups
-native_bar	V	db	db cluster backups --json
-native_bar	V	db	db cluster restore
-native_bar	V	db	db cluster restore --json
-native_bar	V	db	db cluster restore-drill
-native_bar	V	db	db cluster restore-drill --json
-native_bar	V	db	db cluster switch
-native_bar	V	db	db cluster switch --json
-native_bar	V	db	db cluster drop-drill
-native_bar	V	db	db cluster drop-drill --json
 native_bar	V	db	db import
 native_bar	V	app	app cron
 native_bar	V	app	app cron add
@@ -82,12 +70,6 @@ native_bar	V	agent	agent whois
 native_bar	V	compute	compute node label
 native_bar	V	compute	compute node labels
 native_bar	V	compute	compute node labels --json
-parity	-	db	db cluster basebackup --json
-parity	-	db	db cluster backups --json
-parity	-	db	db cluster restore --json
-parity	-	db	db cluster restore-drill --json
-parity	-	db	db cluster drop-drill --json
-parity	-	db	db cluster switch --json
 parity	-	app	app cron add --json
 parity	-	app	app cron list --json
 parity	-	app	app cron run-now --json

@@ -1,16 +1,23 @@
 //! The `db` verbs that go through the shell's compute library
 //! (`cli/src/compute-lib.sh`, `_compute_send`) rather than `_db_py`:
 //! `versions-access`, `cluster create`, `cluster restart`, `cluster
-//! archive`, `create --cluster` (`_db_named_post`) and `upgrade`, as
-//! `cmd_db` answers them (`cli/src/db-store.sh`).
+//! archive`, the point-in-time verbs (`cluster basebackup`, `backups`,
+//! `restore`, `restore-drill`, `switch`, `drop-drill`), `create --cluster`
+//! (all `_db_named_post`) and `upgrade`, as `cmd_db` answers them
+//! (`cli/src/db-store.sh`).
 //!
 //! - The requests are [`Client::compute_send`]'s: the cell socket first
 //!   when there is a passport with a live one, then TCP. `versions-access`
 //!   goes over TCP only (`_compute_call … tcp`). The POSTs to
 //!   `/cli/db/clusters`, `/cli/db/clusters/archive` and `/cli/db/upgrade`
-//!   may take 900 s
-//!   (`K2_CP_MAX_TIME=900`); every answer's `permission` object is noted
-//!   for the EXIT trap (`_compute_split`).
+//!   may take 900 s (`K2_CP_MAX_TIME=900`); a base backup, the backups
+//!   list, a restore and a drill 21900 s, and a confirmed switch 3600 s
+//!   (`_db_named_post`'s fifth word). Every answer's `permission` object
+//!   is noted for the EXIT trap (`_compute_split`).
+//! - `cluster switch` without `--yes` shows the moment and what is lost,
+//!   then asks a person at a terminal (stdin and stdout, no `--json`) to
+//!   type the database's name, and otherwise stops with `confirm_needed`,
+//!   exit 2. Only a confirmed switch sends `yes`.
 //! - The bodies are `_compute_json`'s ([`Body`]): the keys in the order
 //!   given, an empty value left out, printed as `json.dumps` prints.
 //! - `_compute_fail` (`versions-access`, `upgrade --status`) is
@@ -37,9 +44,10 @@ use crate::exit::Exit;
 use crate::families::{py_get, py_iter, raised, s, Raise, Shown};
 use crate::out::json::{self, Options, Text, Value};
 use crate::out::pylib::json::loads;
-use crate::out::pylib::ops::{contains, index, py_eq};
+use crate::out::pylib::ops::{contains, index, join, py_eq};
 use crate::out::{self, py};
 use crate::prelude::Closing;
+use crate::prompt;
 use crate::spec::run as spec_run;
 use crate::transport::client::Auth;
 use crate::transport::encode::quote;
@@ -49,6 +57,13 @@ use std::time::Duration;
 
 /// `K2_CP_MAX_TIME=900` before `_compute_send POST`.
 const LONG_POST: Duration = Duration::from_secs(900);
+
+/// `_db_named_post … 21900`: a base backup, the backups list, a restore
+/// and a drill wait for the whole replay (the daemon caps it at 6 h).
+const REPLAY_POST: Duration = Duration::from_secs(21900);
+
+/// `_db_named_post … 3600`: a confirmed switch.
+const SWITCH_POST: Duration = Duration::from_secs(3600);
 
 /// `sleep 3` between the watch's asks.
 pub const WATCH_PAUSE: Duration = Duration::from_secs(3);
@@ -92,6 +107,26 @@ const CLUSTER_USAGE: &str = concat!(
     cli_name!(),
     " db cluster switch <db> --to <cluster> [--yes]"
 );
+const RESTORE_UNEXPECTED: &str = concat!(
+    " — ",
+    cli_name!(),
+    " db cluster restore <name> --to <time> --as <new-name> | ",
+    cli_name!(),
+    " db cluster restore-drill <name> [--to <time>]"
+);
+const RESTORE_NEEDS: &str = concat!(
+    cli_name!(),
+    " db cluster restore <name> --to <time> --as <new-name> (a new cluster beside the old one; never in place)"
+);
+const DRILL_NO_AS: &str =
+    "restore-drill takes no --as (the drill cluster is <name>_drill, removed after)";
+const SWITCH_USAGE: &str = concat!(
+    cli_name!(),
+    " db cluster switch <db> --to <cluster> [--yes]"
+);
+const DROP_USAGE: &str = concat!(cli_name!(), " db cluster drop-drill <name> [--major <M>]");
+const SWITCH_CONFIRM: &str =
+    "nothing changed: read the moment and what is lost above, then run it again with --yes";
 const CREATE_CLUSTER_USAGE: &str = concat!(
     cli_name!(),
     " db create --cluster takes --name, --id and --major only (no --test, no --db-access)"
@@ -123,6 +158,18 @@ pub enum What {
     Archive,
     /// `create --cluster`.
     CreateDb,
+    /// `cluster basebackup` (`pitr-basebackup`).
+    Basebackup,
+    /// `cluster backups` (`pitr-backups`).
+    Backups,
+    /// `cluster restore` (`pitr-restore`).
+    Restore,
+    /// `cluster restore-drill` (`pitr-drill`).
+    Drill,
+    /// `cluster switch` (`pitr-switch`).
+    Switch,
+    /// `cluster drop-drill` (`pitr-drop`).
+    DropDrill,
 }
 
 /// A `POST /cli/db/clusters`: the words, as the shell holds them.
@@ -138,6 +185,14 @@ pub struct Named {
     pub wal: bool,
     /// `cluster archive`'s `on` or `off`.
     pub archive: String,
+    /// `cluster switch`'s database.
+    pub db: String,
+    /// `--to`: a restore's moment, or the cluster a switch goes to.
+    pub to: String,
+    /// `cluster restore`'s `--as`.
+    pub as_name: String,
+    /// `cluster switch --yes`.
+    pub yes: bool,
 }
 
 impl Named {
@@ -152,6 +207,10 @@ impl Named {
             port: String::new(),
             wal: false,
             archive: String::new(),
+            db: String::new(),
+            to: String::new(),
+            as_name: String::new(),
+            yes: false,
         }
     }
 }
@@ -207,7 +266,7 @@ pub fn versions_access(a: &mut Words) -> Result<Form, Form> {
     }
 }
 
-/// `cluster create|restart|archive`: its words after the verb.
+/// `cluster <op>`: its words after the verb.
 pub fn cluster(a: &mut Words) -> Result<Form, Form> {
     let op = a.at(0);
     a.shift(1);
@@ -289,9 +348,119 @@ pub fn cluster(a: &mut Words) -> Result<Form, Form> {
             }
             Ok(cp(Ask::Named(k)))
         }
-        // Point-in-time restore (prd-app-supabase-compat-v1 lane E): the
-        // shell's until they are native here.
-        "basebackup" | "backups" | "restore" | "restore-drill" | "drop-drill" | "switch" => Ok(Form::Shell),
+        "basebackup" | "backups" => {
+            let mut k = Named::new(if op == "basebackup" {
+                What::Basebackup
+            } else {
+                What::Backups
+            });
+            k.name = a.at(0).to_string();
+            a.shift(1);
+            let words = format!("{} db cluster {op} <name>", cli_name!());
+            while let Some(w) = a.first() {
+                match w {
+                    "--json" => k.json = true,
+                    _ => return Err(usage(format!("unexpected '{w}' — {words}"))),
+                }
+                a.shift(1);
+            }
+            if k.name.is_empty() || k.name.starts_with('-') {
+                return Err(usage(words));
+            }
+            Ok(cp(Ask::Named(k)))
+        }
+        "restore" | "restore-drill" => {
+            let mut k = Named::new(if op == "restore" {
+                What::Restore
+            } else {
+                What::Drill
+            });
+            k.name = a.at(0).to_string();
+            a.shift(1);
+            while let Some(w) = a.first() {
+                match w {
+                    "--json" => {
+                        k.json = true;
+                        a.shift(1);
+                    }
+                    "--to" => k.to = a.value()?.to_string(),
+                    "--as" => k.as_name = a.value()?.to_string(),
+                    _ if w.starts_with("--to=") => {
+                        k.to = w["--to=".len()..].to_string();
+                        a.shift(1);
+                    }
+                    _ if w.starts_with("--as=") => {
+                        k.as_name = w["--as=".len()..].to_string();
+                        a.shift(1);
+                    }
+                    _ => return Err(usage(format!("unexpected '{w}'{RESTORE_UNEXPECTED}"))),
+                }
+            }
+            if k.name.is_empty() || k.name.starts_with('-') {
+                return Err(usage(format!("{} db cluster {op} <name>", cli_name!())));
+            }
+            if k.what == What::Restore {
+                if k.to.is_empty() || k.as_name.is_empty() {
+                    return Err(usage(RESTORE_NEEDS));
+                }
+            } else if !k.as_name.is_empty() {
+                return Err(usage(DRILL_NO_AS));
+            }
+            Ok(cp(Ask::Named(k)))
+        }
+        "switch" => {
+            let mut k = Named::new(What::Switch);
+            k.db = a.at(0).to_string();
+            a.shift(1);
+            while let Some(w) = a.first() {
+                match w {
+                    "--json" => {
+                        k.json = true;
+                        a.shift(1);
+                    }
+                    "--to" => k.to = a.value()?.to_string(),
+                    _ if w.starts_with("--to=") => {
+                        k.to = w["--to=".len()..].to_string();
+                        a.shift(1);
+                    }
+                    "--yes" => {
+                        k.yes = true;
+                        a.shift(1);
+                    }
+                    _ => return Err(usage(format!("unexpected '{w}' — {SWITCH_USAGE}"))),
+                }
+            }
+            if k.db.is_empty() || k.db.starts_with('-') || k.to.is_empty() {
+                return Err(usage(SWITCH_USAGE));
+            }
+            Ok(cp(Ask::Named(k)))
+        }
+        "drop-drill" => {
+            let mut k = Named::new(What::DropDrill);
+            k.name = a.at(0).to_string();
+            a.shift(1);
+            while let Some(w) = a.first() {
+                match w {
+                    "--json" => {
+                        k.json = true;
+                        a.shift(1);
+                    }
+                    "--major" => k.major = a.value()?.to_string(),
+                    _ if w.starts_with("--major=") => {
+                        k.major = w["--major=".len()..].to_string();
+                        a.shift(1);
+                    }
+                    _ => return Err(usage(format!("unexpected '{w}' — {DROP_USAGE}"))),
+                }
+            }
+            if k.name.is_empty() || k.name.starts_with('-') {
+                return Err(usage(DROP_USAGE));
+            }
+            if !k.major.is_empty() && !is_major(&k.major) {
+                return Err(usage("--major takes a Postgres major (e.g. 17)"));
+            }
+            Ok(cp(Ask::Named(k)))
+        }
         _ => Err(usage(CLUSTER_USAGE)),
     }
 }
@@ -509,7 +678,17 @@ impl Cp<'_> {
 
     /// A POST with `K2_CP_MAX_TIME=900`.
     fn long_post(&mut self, path: &str, payload: &str) -> Result<(String, Vec<u8>), Exit> {
-        let before = self.client.compute_post_max_time.replace(LONG_POST);
+        self.post_waiting(path, payload, LONG_POST)
+    }
+
+    /// A POST with `K2_CP_MAX_TIME=<wait>`.
+    fn post_waiting(
+        &mut self,
+        path: &str,
+        payload: &str,
+        wait: Duration,
+    ) -> Result<(String, Vec<u8>), Exit> {
+        let before = self.client.compute_post_max_time.replace(wait);
         let r = self.send(true, path, payload, false);
         self.client.compute_post_max_time = before;
         r
@@ -587,13 +766,66 @@ fn named_send(cp: &mut Cp, project: &str, k: &Named) -> Result<Exit, Exit> {
             .s("project", &ws)
             .s("name", &k.name)
             .s("archive", &k.archive),
+        What::Basebackup | What::Backups => Body::default()
+            .s(
+                "op",
+                if k.what == What::Basebackup {
+                    "basebackup"
+                } else {
+                    "backups"
+                },
+            )
+            .s("project", &ws)
+            .s("name", &k.name),
+        What::Restore => Body::default()
+            .s("op", "restore")
+            .s("project", &ws)
+            .s("name", &k.name)
+            .s("to", &k.to)
+            .s("as", &k.as_name),
+        What::Drill => Body::default()
+            .s("op", "restore-drill")
+            .s("project", &ws)
+            .s("name", &k.name)
+            .s("to", &k.to),
+        What::Switch => {
+            return switch_send(cp, &ws, k);
+        }
+        What::DropDrill => Body::default()
+            .s("op", "drop-drill")
+            .s("project", &ws)
+            .s("name", &k.name)
+            .n("major", &k.major),
     }
     .text();
     let path = match k.what {
         What::Archive => "/cli/db/clusters/archive",
         _ => "/cli/db/clusters",
     };
-    let (status, answer) = cp.long_post(path, &body)?;
+    named_post(cp, path, &body, named_wait(k.what), k.what, k.json)
+}
+
+/// `_db_named_post`'s fifth word for `what` (a confirmed switch waits
+/// [`SWITCH_POST`]).
+fn named_wait(what: What) -> Duration {
+    match what {
+        What::Basebackup | What::Backups | What::Restore | What::Drill => REPLAY_POST,
+        _ => LONG_POST,
+    }
+}
+
+/// `_db_named_post <body> <as_json> <what> <path> <wait>`: the refusal
+/// (exit 2 for 400, 1 for 404, else 3), the answer as it came
+/// (`--json`), or the reader's lines and exit.
+fn named_post(
+    cp: &mut Cp,
+    path: &str,
+    body: &str,
+    wait: Duration,
+    what: What,
+    json: bool,
+) -> Result<Exit, Exit> {
+    let (status, answer) = cp.post_waiting(path, body, wait)?;
     if status != "200" {
         let shown = named_fail(&answer);
         let exit = shown.print();
@@ -606,10 +838,65 @@ fn named_send(cp: &mut Cp, project: &str, k: &Named) -> Result<Exit, Exit> {
             _ => Exit::Refused,
         });
     }
-    if k.json {
+    if json {
         return Ok(print_body(&answer));
     }
-    Ok(named_show(k.what, &answer).print())
+    Ok(named_show(what, &answer).print())
+}
+
+/// `cluster switch`: the moment and what is lost first (no `yes`); with
+/// no `--yes`, a person at a terminal types the database's name, or the
+/// command stops there; then the switch itself.
+fn switch_send(cp: &mut Cp, ws: &str, k: &Named) -> Result<Exit, Exit> {
+    let base = || {
+        Body::default()
+            .s("op", "switch")
+            .s("project", ws)
+            .s("db", &k.db)
+            .s("to", &k.to)
+    };
+    if !k.yes {
+        let shown = named_post(
+            cp,
+            "/cli/db/clusters",
+            &base().text(),
+            named_wait(What::Switch),
+            What::Switch,
+            k.json,
+        )?;
+        if shown != Exit::Ok {
+            return Ok(shown);
+        }
+        if prompt::stdin_is_tty() && prompt::stdout_is_tty() && !k.json {
+            prompt::prompt(&format!("Type the database name ({}) to switch it: ", k.db));
+            let typed = prompt::read_line(prompt::Echo::Shown, prompt::AtEof::Keep);
+            if ifs_trim(typed.expose()) != k.db.as_bytes() {
+                out::stderr_line(&super::py::err_line("not_confirmed", "nothing changed"));
+                return Ok(Exit::Usage);
+            }
+        } else {
+            out::stderr_line(&super::py::err_line("confirm_needed", SWITCH_CONFIRM));
+            return Ok(Exit::Usage);
+        }
+    }
+    let body = base().flag("yes", true).text();
+    named_post(
+        cp,
+        "/cli/db/clusters",
+        &body,
+        SWITCH_POST,
+        What::Switch,
+        k.json,
+    )
+}
+
+/// What `read -r v` (the default `IFS`) keeps of a line: the spaces,
+/// tabs and newlines at either end taken off.
+fn ifs_trim(line: &[u8]) -> &[u8] {
+    let ws = |b: &u8| matches!(b, b' ' | b'\t' | b'\n');
+    let start = line.iter().position(|b| !ws(b)).unwrap_or(line.len());
+    let end = line.iter().rposition(|b| !ws(b)).map_or(start, |e| e + 1);
+    &line[start..end]
 }
 
 fn upgrade_send(cp: &mut Cp, u: &Upgrade) -> Result<Exit, Exit> {
@@ -997,6 +1284,38 @@ fn named_show(what: What, body: &[u8]) -> Shown {
                     p.print(format!("spool kept: {spool} (nothing in it was removed)"));
                 }
             }
+            What::Basebackup => basebackup_lines(&mut p, &v)?,
+            What::Backups => backups_lines(&mut p, &v)?,
+            What::Restore => {
+                let f = |k: &str| -> Result<String, Raise> { Ok(st(py_get(&v, k, 41)?)) };
+                let line = format!(
+                    "restored {} to {} UTC as {} (port {}), from base backup {}",
+                    f("restoredFrom")?,
+                    f("target")?,
+                    f("cluster")?,
+                    f("port")?,
+                    f("baseBackup")?
+                );
+                p.print(line);
+                p.print(format!("next: {}", st(py_get(&v, "next", 42)?)));
+            }
+            What::Drill => return drill_lines(&mut p, &v),
+            What::Switch => return switch_lines(&mut p, &v),
+            What::DropDrill => {
+                let d = or(py_get(&v, "dropped", 87)?, Value::Object(Vec::new()));
+                if py_get(&d, "dropped", 88)?.is_some_and(py::truthy) {
+                    let f = |k: &str| -> Result<String, Raise> { Ok(st(py_get(&d, k, 88)?)) };
+                    let line = format!(
+                        "removed {}/{} (restored from {})",
+                        f("major")?,
+                        f("name")?,
+                        f("from")?
+                    );
+                    p.print(line);
+                } else {
+                    p.print("nothing to remove");
+                }
+            }
             What::CreateDb => {
                 let name = st(py_get(&v, "name", 100)?);
                 let cluster = or(py_get(&v, "cluster", 100)?, s("?"));
@@ -1016,6 +1335,276 @@ fn named_show(what: What, body: &[u8]) -> Shown {
         Ok(Exit::Ok)
     })();
     p.done(r)
+}
+
+/// `x.get(k)` at `line`, true or not.
+fn on(x: &Value, k: &str, line: u32) -> Result<bool, Raise> {
+    Ok(py_get(x, k, line)?.is_some_and(py::truthy))
+}
+
+fn empty_dict() -> Value {
+    Value::Object(Vec::new())
+}
+
+fn empty_list() -> Value {
+    Value::Array(Vec::new())
+}
+
+/// `x in (None, True)`: missing, null, or equal to `True` (1 and 1.0 are).
+fn none_or_true(x: Option<&Value>) -> bool {
+    match x {
+        None | Some(Value::Null) => true,
+        Some(v) => py_eq(v, &Value::Bool(true)),
+    }
+}
+
+/// `pitr-basebackup`'s lines (13 to 16).
+fn basebackup_lines(p: &mut P, v: &Value) -> Result<(), Raise> {
+    let b = or(py_get(v, "backup", 13)?, empty_dict());
+    let stamp = st(py_get(&b, "stamp", 14)?);
+    let cluster = st(py_get(v, "cluster", 14)?);
+    let f = |k: &str| -> Result<String, Raise> { Ok(st(py_get(&b, k, 14)?)) };
+    let line = format!(
+        "base backup {stamp} of {cluster}: {} (WAL {}..{})",
+        f("dir")?,
+        f("startWal")?,
+        f("endWal")?
+    );
+    p.print(line);
+    if on(&b, "pruned", 15)? {
+        let kept = st(py_get(&b, "kept", 16)?);
+        let pruned = join(index(&b, "pruned", 16)?, ", ", 16)?;
+        p.print(format!("removed (older than the newest {kept}): {pruned}"));
+    }
+    Ok(())
+}
+
+/// `pitr-backups`'s lines (18 to 39).
+fn backups_lines(p: &mut P, v: &Value) -> Result<(), Raise> {
+    let o = or(py_get(v, "onBox", 18)?, empty_dict());
+    let r = or(py_get(v, "recorded", 19)?, empty_dict());
+    let wal = or(py_get(&o, "wal", 20)?, empty_dict());
+    let cluster = st(py_get(v, "cluster", 21)?);
+    let archive = if on(&o, "walArchive", 21)? {
+        "on"
+    } else {
+        "off"
+    };
+    p.print(format!("{cluster}  WAL archive {archive}"));
+    let bases = or(py_get(&o, "baseBackups", 22)?, empty_list());
+    for b in py_iter(&bases, 22)? {
+        if on(&b, "complete", 23)? {
+            let f = |k: &str| -> Result<String, Raise> { Ok(st(py_get(&b, k, 24)?)) };
+            let line = format!(
+                "  base {}  ended {}  {} bytes",
+                f("stamp")?,
+                f("endedAt")?,
+                f("bytes")?
+            );
+            p.print(line);
+        } else {
+            let stamp = st(py_get(&b, "stamp", 26)?);
+            p.print(format!(
+                "  base {stamp}  unfinished (removed at the next backup)"
+            ));
+        }
+    }
+    if !on(&o, "baseBackups", 27)? {
+        p.print("  no base backups yet");
+    }
+    let f = |k: &str| -> Result<String, Raise> { Ok(st(py_get(&wal, k, 29)?)) };
+    let line = format!(
+        "  WAL      {} files, {}..{}, newest archived {}",
+        f("count")?,
+        f("first")?,
+        f("last")?,
+        f("newestAt")?
+    );
+    p.print(line);
+    if on(&wal, "gap", 30)? {
+        let gap = py::str_of(index(&wal, "gap", 31)?);
+        p.print(format!(
+            "  GAP      segment {gap} is missing: a restore cannot pass it"
+        ));
+    }
+    if on(&o, "restorableFrom", 32)? {
+        let from = st(py_get(&o, "restorableFrom", 33)?);
+        let to = st(py_get(&o, "restorableTo", 33)?);
+        p.print(format!("restorable from {from} to {to} (UTC)"));
+    } else {
+        p.print("not restorable yet (a base backup and the WAL after it are needed)");
+    }
+    let at = or(py_get(&r, "lastBasebackupAt", 36)?, s("never"));
+    let tail = if none_or_true(py_get(&r, "lastBasebackupOk", 36)?) {
+        String::new()
+    } else {
+        format!(" (FAILED: {})", st(py_get(&r, "lastBasebackupNote", 36)?))
+    };
+    p.print(format!("last base backup: {}{tail}", py::str_of(&at)));
+    let at = or(py_get(&r, "lastDrillAt", 37)?, s("never"));
+    let tail = if none_or_true(py_get(&r, "lastDrillOk", 37)?) {
+        ""
+    } else {
+        " (FAILED)"
+    };
+    p.print(format!("last drill: {}{tail}", py::str_of(&at)));
+    if on(&r, "drillWarning", 38)? {
+        let w = py::str_of(index(&r, "drillWarning", 39)?);
+        p.print(format!("warning: {w}"));
+    }
+    Ok(())
+}
+
+/// `pitr-drill`'s lines (44 to 62): exit 1 when the drill failed.
+fn drill_lines(p: &mut P, v: &Value) -> Result<Exit, Raise> {
+    let cluster = st(py_get(v, "cluster", 44)?);
+    let target = st(py_get(v, "target", 44)?);
+    let verdict = if on(v, "ok", 44)? { "PASS" } else { "FAIL" };
+    p.print(format!("drill of {cluster} to {target} UTC: {verdict}"));
+    match py_get(v, "markers", 45)? {
+        None | Some(Value::Null) => {}
+        Some(m) => {
+            let before = if on(m, "before", 47)? {
+                "present"
+            } else {
+                "MISSING"
+            };
+            let after = if on(m, "after", 47)? {
+                "PRESENT"
+            } else {
+                "absent"
+            };
+            p.print(format!(
+                "  markers  before the moment: {before}, after it: {after}"
+            ));
+        }
+    }
+    let dbs = or(py_get(v, "databases", 48)?, empty_list());
+    for d in py_iter(&dbs, 48)? {
+        let f = |k: &str| -> Result<String, Raise> { Ok(st(py_get(&d, k, 49)?)) };
+        let mut line = format!(
+            "  {}  {} tables, {} rows",
+            f("database")?,
+            f("tables")?,
+            f("rows")?
+        );
+        if let Some(m) = py_get(&d, "rowsMatch", 50)? {
+            line.push_str(if py::truthy(m) {
+                ", rows match the moment"
+            } else {
+                ", ROWS DIFFER"
+            });
+        }
+        p.print(line);
+        let diffs = or(py_get(&d, "diffs", 53)?, empty_list());
+        for x in py_iter(&diffs, 53)? {
+            let f = |k: &str| -> Result<String, Raise> { Ok(st(py_get(&x, k, 54)?)) };
+            let line = format!(
+                "    {}: {} at the moment, {} restored",
+                f("table")?,
+                f("atTheMoment")?,
+                f("restored")?
+            );
+            p.print(line);
+        }
+    }
+    let missing = or(py_get(v, "missingDatabases", 55)?, empty_list());
+    for d in py_iter(&missing, 55)? {
+        p.print(format!("  MISSING database {}", py::str_of(&d)));
+    }
+    p.print(format!("  storage  {}", st(py_get(v, "storageCheck", 57)?)));
+    let drill = st(py_get(v, "drillCluster", 58)?);
+    let gone = if on(v, "dropped", 58)? {
+        "removed"
+    } else {
+        "NOT removed"
+    };
+    p.print(format!("  drill cluster {drill} {gone}"));
+    if on(v, "hint", 59)? {
+        p.print(format!("hint: {}", py::str_of(index(v, "hint", 60)?)));
+    }
+    if !on(v, "ok", 61)? {
+        return Ok(Exit::Error);
+    }
+    Ok(Exit::Ok)
+}
+
+/// `pitr-switch`'s lines (64 to 85): the moment and what is lost when the
+/// daemon asks for a confirm, else the switch (exit 1 when it failed).
+fn switch_lines(p: &mut P, v: &Value) -> Result<Exit, Raise> {
+    let apps = |line: u32| -> Result<Vec<Value>, Raise> {
+        py_iter(&or(py_get(v, "apps", line)?, empty_list()), line)
+    };
+    if on(v, "needsConfirm", 64)? {
+        let f = |k: &str, n: u32| -> Result<String, Raise> { Ok(st(py_get(v, k, n)?)) };
+        let line = format!(
+            "switch {}: {} -> {} ({})",
+            f("db", 65)?,
+            f("from", 65)?,
+            f("to", 65)?,
+            f("kind", 65)?
+        );
+        p.print(line);
+        p.print(format!("moment: {} UTC", f("moment", 66)?));
+        p.print(format!("lost: {}", f("lost", 67)?));
+        for a in apps(68)? {
+            let app = st(py_get(&a, "app", 69)?);
+            let as_ = st(py_get(&a, "as", 69)?);
+            p.print(format!(
+                "App {app} ({}) is connected again on {} and re-hosted",
+                as_,
+                f("to", 69)?
+            ));
+        }
+        return Ok(Exit::Ok);
+    }
+    let f = |k: &str| -> Result<String, Raise> { Ok(st(py_get(v, k, 71)?)) };
+    let line = format!(
+        "switched {}: {} -> {} ({}; data as at {} UTC)",
+        f("db")?,
+        f("from")?,
+        f("to")?,
+        f("kind")?,
+        f("moment")?
+    );
+    p.print(line);
+    for a in apps(72)? {
+        if on(&a, "ok", 73)? {
+            let app = st(py_get(&a, "app", 74)?);
+            let as_ = st(py_get(&a, "as", 74)?);
+            p.print(format!(
+                "  App {app} ({}): connected on the new cluster",
+                as_
+            ));
+        } else {
+            let g = |k: &str| -> Result<String, Raise> { Ok(st(py_get(&a, k, 76)?)) };
+            let line = format!(
+                "  App {} ({}): FAILED {}: {}",
+                g("app")?,
+                g("as")?,
+                g("error")?,
+                g("hint")?
+            );
+            p.print(line);
+        }
+    }
+    let set = join(&or(py_get(v, "loginsSet", 77)?, empty_list()), ", ", 77)?;
+    p.print(format!("  logins set: {set}"));
+    if on(v, "loginsNotSet", 78)? {
+        let not_set = join(index(v, "loginsNotSet", 79)?, ", ", 79)?;
+        p.print(format!(
+            "  logins NOT set (no secret {} holds): {not_set}",
+            product_name!()
+        ));
+    }
+    if let Some(arc) = py_get(v, "archive", 80)?.filter(|x| py::truthy(x)) {
+        p.print(format!("  archive: {}", dumps_ascii(arc)));
+    }
+    p.print(format!("rollback: {}", st(py_get(v, "rollback", 83)?)));
+    if !on(v, "ok", 84)? {
+        return Ok(Exit::Error);
+    }
+    Ok(Exit::Ok)
 }
 
 /// `versions-access`'s reader.
@@ -1322,6 +1911,71 @@ mod tests {
             (2, "v=json.load(sys.stdin)"),
             (5, "c=v.get(\"cluster\") or {}"),
             (11, "print(\"restarted %s\" % v.get(\"cluster\"))"),
+            (13, "b = v.get(\"backup\") or {}"),
+            (14, "print(\"base backup %s of %s: %s (WAL %s..%s)\" % (b.get(\"stamp\"), v.get(\"cluster\"), b.get(\"dir\"), b.get(\"startWal\"), b.get(\"endWal\")))"),
+            (15, "if b.get(\"pruned\"):"),
+            (16, "print(\"removed (older than the newest %s): %s\" % (b.get(\"kept\"), \", \".join(b[\"pruned\"])))"),
+            (18, "o = v.get(\"onBox\") or {}"),
+            (19, "r = v.get(\"recorded\") or {}"),
+            (20, "wal = o.get(\"wal\") or {}"),
+            (21, "print(\"%s  WAL archive %s\" % (v.get(\"cluster\"), \"on\" if o.get(\"walArchive\") else \"off\"))"),
+            (22, "for b in o.get(\"baseBackups\") or []:"),
+            (23, "if b.get(\"complete\"):"),
+            (24, "print(\"  base %s  ended %s  %s bytes\" % (b.get(\"stamp\"), b.get(\"endedAt\"), b.get(\"bytes\")))"),
+            (26, "print(\"  base %s  unfinished (removed at the next backup)\" % b.get(\"stamp\"))"),
+            (27, "if not o.get(\"baseBackups\"):"),
+            (29, "print(\"  WAL      %s files, %s..%s, newest archived %s\" % (wal.get(\"count\"), wal.get(\"first\"), wal.get(\"last\"), wal.get(\"newestAt\")))"),
+            (30, "if wal.get(\"gap\"):"),
+            (31, "print(\"  GAP      segment %s is missing: a restore cannot pass it\" % wal[\"gap\"])"),
+            (32, "if o.get(\"restorableFrom\"):"),
+            (33, "print(\"restorable from %s to %s (UTC)\" % (o.get(\"restorableFrom\"), o.get(\"restorableTo\")))"),
+            (36, "print(\"last base backup: %s%s\" % (r.get(\"lastBasebackupAt\") or \"never\", \"\" if r.get(\"lastBasebackupOk\") in (None, True) else \" (FAILED: %s)\" % r.get(\"lastBasebackupNote\")))"),
+            (37, "print(\"last drill: %s%s\" % (r.get(\"lastDrillAt\") or \"never\", \"\" if r.get(\"lastDrillOk\") in (None, True) else \" (FAILED)\"))"),
+            (38, "if r.get(\"drillWarning\"):"),
+            (39, "print(\"warning: %s\" % r[\"drillWarning\"])"),
+            (41, "print(\"restored %s to %s UTC as %s (port %s), from base backup %s\" % (v.get(\"restoredFrom\"), v.get(\"target\"), v.get(\"cluster\"), v.get(\"port\"), v.get(\"baseBackup\")))"),
+            (42, "print(\"next: %s\" % v.get(\"next\"))"),
+            (44, "print(\"drill of %s to %s UTC: %s\" % (v.get(\"cluster\"), v.get(\"target\"), \"PASS\" if v.get(\"ok\") else \"FAIL\"))"),
+            (45, "m = v.get(\"markers\")"),
+            (46, "if m is not None:"),
+            (47, "print(\"  markers  before the moment: %s, after it: %s\" % (\"present\" if m.get(\"before\") else \"MISSING\", \"PRESENT\" if m.get(\"after\") else \"absent\"))"),
+            (48, "for d in v.get(\"databases\") or []:"),
+            (49, "line = \"  %s  %s tables, %s rows\" % (d.get(\"database\"), d.get(\"tables\"), d.get(\"rows\"))"),
+            (50, "if \"rowsMatch\" in d:"),
+            (51, "line += \", rows match the moment\" if d[\"rowsMatch\"] else \", ROWS DIFFER\""),
+            (53, "for x in d.get(\"diffs\") or []:"),
+            (54, "print(\"    %s: %s at the moment, %s restored\" % (x.get(\"table\"), x.get(\"atTheMoment\"), x.get(\"restored\")))"),
+            (55, "for d in v.get(\"missingDatabases\") or []:"),
+            (56, "print(\"  MISSING database %s\" % d)"),
+            (57, "print(\"  storage  %s\" % v.get(\"storageCheck\"))"),
+            (58, "print(\"  drill cluster %s %s\" % (v.get(\"drillCluster\"), \"removed\" if v.get(\"dropped\") else \"NOT removed\"))"),
+            (59, "if v.get(\"hint\"):"),
+            (60, "print(\"hint: %s\" % v[\"hint\"])"),
+            (61, "if not v.get(\"ok\"):"),
+            (62, "sys.exit(1)"),
+            (64, "if v.get(\"needsConfirm\"):"),
+            (65, "print(\"switch %s: %s -> %s (%s)\" % (v.get(\"db\"), v.get(\"from\"), v.get(\"to\"), v.get(\"kind\")))"),
+            (66, "print(\"moment: %s UTC\" % v.get(\"moment\"))"),
+            (67, "print(\"lost: %s\" % v.get(\"lost\"))"),
+            (68, "for a in v.get(\"apps\") or []:"),
+            (69, "print(\"App %s (%s) is connected again on %s and re-hosted\" % (a.get(\"app\"), a.get(\"as\"), v.get(\"to\")))"),
+            (70, "sys.exit(0)"),
+            (71, "print(\"switched %s: %s -> %s (%s; data as at %s UTC)\" % (v.get(\"db\"), v.get(\"from\"), v.get(\"to\"), v.get(\"kind\"), v.get(\"moment\")))"),
+            (72, "for a in v.get(\"apps\") or []:"),
+            (73, "if a.get(\"ok\"):"),
+            (74, "print(\"  App %s (%s): connected on the new cluster\" % (a.get(\"app\"), a.get(\"as\")))"),
+            (76, "print(\"  App %s (%s): FAILED %s: %s\" % (a.get(\"app\"), a.get(\"as\"), a.get(\"error\"), a.get(\"hint\")))"),
+            (77, "print(\"  logins set: %s\" % \", \".join(v.get(\"loginsSet\") or []))"),
+            (78, "if v.get(\"loginsNotSet\"):"),
+            (79, "print(\"  logins NOT set (no secret K2 holds): %s\" % \", \".join(v[\"loginsNotSet\"]))"),
+            (80, "arc = v.get(\"archive\")"),
+            (81, "if arc:"),
+            (82, "print(\"  archive: %s\" % json.dumps(arc))"),
+            (83, "print(\"rollback: %s\" % v.get(\"rollback\"))"),
+            (84, "if not v.get(\"ok\"):"),
+            (85, "sys.exit(1)"),
+            (87, "d = v.get(\"dropped\") or {}"),
+            (88, "print(\"removed %s/%s (restored from %s)\" % (d.get(\"major\"), d.get(\"name\"), d.get(\"from\")) if d.get(\"dropped\") else \"nothing to remove\")"),
             (89, "elif w == \"archive\":"),
             (90, "state = \"on\" if v.get(\"walArchive\") else \"off\""),
             (91, "if not v.get(\"changed\"):"),
@@ -1439,6 +2093,154 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// The point-in-time verbs' words, lines and bodies, as the shell's
+    /// arm has them.
+    #[test]
+    fn the_point_in_time_words_are_the_shell_s() {
+        let text = source();
+        for shell in [
+            r#"*) _db_err "usage" "unexpected '$1' — k2 db cluster $c_op <name>"; exit 2 ;; esac; done"#,
+            r#"case "$c_name" in ""|-*) _db_err "usage" "k2 db cluster $c_op <name>"; exit 2 ;; esac"#,
+            r#"_db_named_post "$(_compute_json K2_CJ_op="$c_op" K2_CJ_project="$(_compute_ws "")" K2_CJ_name="$c_name")" "$as_json" "pitr-$c_op" /cli/db/clusters 21900 ;;"#,
+            r#"*) _db_err "usage" "unexpected '$1' — k2 db cluster restore <name> --to <time> --as <new-name> | k2 db cluster restore-drill <name> [--to <time>]"; exit 2 ;;"#,
+            r#"[ -n "$c_to" ] && [ -n "$c_as" ] || { _db_err "usage" "k2 db cluster restore <name> --to <time> --as <new-name> (a new cluster beside the old one; never in place)"; exit 2; }"#,
+            r#"_db_named_post "$(_compute_json K2_CJ_op=restore K2_CJ_project="$(_compute_ws "")" K2_CJ_name="$c_name" K2_CJ_to="$c_to" K2_CJ_as="$c_as")" "$as_json" pitr-restore /cli/db/clusters 21900"#,
+            r#"[ -z "$c_as" ] || { _db_err "usage" "restore-drill takes no --as (the drill cluster is <name>_drill, removed after)"; exit 2; }"#,
+            r#"_db_named_post "$(_compute_json K2_CJ_op=restore-drill K2_CJ_project="$(_compute_ws "")" K2_CJ_name="$c_name" K2_CJ_to="$c_to")" "$as_json" pitr-drill /cli/db/clusters 21900"#,
+            r#"*) _db_err "usage" "unexpected '$1' — k2 db cluster switch <db> --to <cluster> [--yes]"; exit 2 ;;"#,
+            r#"_db_named_post "$(_compute_json K2_CJ_op=switch K2_CJ_project="$(_compute_ws "")" K2_CJ_db="$s_db" K2_CJ_to="$s_to")" "$as_json" pitr-switch"#,
+            r#"if [ -t 0 ] && [ -t 1 ] && [ "$as_json" != true ]; then"#,
+            r#"printf 'Type the database name (%s) to switch it: ' "$s_db" >&2"#,
+            r#"[ "$s_typed" = "$s_db" ] || { _db_err "not_confirmed" "nothing changed"; exit 2; }"#,
+            r#"_db_err "confirm_needed" "nothing changed: read the moment and what is lost above, then run it again with --yes"; exit 2"#,
+            r#"_db_named_post "$(_compute_json K2_CJ_op=switch K2_CJ_project="$(_compute_ws "")" K2_CJ_db="$s_db" K2_CJ_to="$s_to" K2_CJ_yes_b=1)" "$as_json" pitr-switch /cli/db/clusters 3600 ;;"#,
+            r#"*) _db_err "usage" "unexpected '$1' — k2 db cluster drop-drill <name> [--major <M>]"; exit 2 ;;"#,
+            r#"case "$c_name" in ""|-*) _db_err "usage" "k2 db cluster drop-drill <name> [--major <M>]"; exit 2 ;; esac"#,
+            r#"if [ -n "$c_major" ]; then case "$c_major" in [1-9][0-9]) ;; *) _db_err "usage" "--major takes a Postgres major (e.g. 17)"; exit 2 ;; esac; fi"#,
+            r#"_db_named_post "$(_compute_json K2_CJ_op=drop-drill K2_CJ_project="$(_compute_ws "")" K2_CJ_name="$c_name" K2_CJ_major_n="$c_major")" "$as_json" pitr-drop ;;"#,
+        ] {
+            assert!(text.contains(shell), "db-store.sh no longer has {shell:?}");
+        }
+        use super::super::{parse, Form};
+        let named = |w: &[&str]| match parse(w).form {
+            Form::Cp(a) => match *a {
+                Ask::Named(k) => k,
+                other => panic!("{w:?}: {other:?}"),
+            },
+            other => panic!("{w:?}: {other:?}"),
+        };
+        let hint = |w: &[&str]| match parse(w).form {
+            Form::Usage(h) => h,
+            other => panic!("{w:?}: {other:?}"),
+        };
+        let cli = cli_name!();
+        let k = named(&["cluster", "basebackup", "fb", "--json"]);
+        assert_eq!(
+            (k.what, k.name.as_str(), k.json),
+            (What::Basebackup, "fb", true)
+        );
+        assert_eq!(named(&["cluster", "backups", "fb"]).what, What::Backups);
+        assert_eq!(
+            hint(&["cluster", "backups"]),
+            format!("{cli} db cluster backups <name>")
+        );
+        assert_eq!(
+            hint(&["cluster", "basebackup", "fb", "x"]),
+            format!("unexpected 'x' — {cli} db cluster basebackup <name>")
+        );
+        let k = named(&["cluster", "restore", "fb", "--to=t", "--as", "n"]);
+        assert_eq!(
+            (k.what, k.to.as_str(), k.as_name.as_str()),
+            (What::Restore, "t", "n")
+        );
+        assert_eq!(
+            hint(&["cluster", "restore", "fb", "--to", "t"]),
+            RESTORE_NEEDS
+        );
+        assert_eq!(
+            hint(&["cluster", "restore-drill", "fb", "--as", "x"]),
+            DRILL_NO_AS
+        );
+        assert_eq!(
+            parse(&["cluster", "restore", "fb", "--to"]).form,
+            Form::Shift("--to".into())
+        );
+        let k = named(&["cluster", "restore-drill", "fb"]);
+        assert_eq!((k.what, k.to.as_str()), (What::Drill, ""));
+        let k = named(&["cluster", "switch", "app", "--to", "c", "--yes"]);
+        assert_eq!(
+            (k.what, k.db.as_str(), k.to.as_str(), k.yes),
+            (What::Switch, "app", "c", true)
+        );
+        assert_eq!(hint(&["cluster", "switch", "app"]), SWITCH_USAGE);
+        assert_eq!(
+            hint(&["cluster", "switch", "--yes", "--to", "c"]),
+            SWITCH_USAGE
+        );
+        let k = named(&["cluster", "drop-drill", "fb_drill", "--major=17"]);
+        assert_eq!((k.what, k.major.as_str()), (What::DropDrill, "17"));
+        assert_eq!(
+            hint(&["cluster", "drop-drill", "fb", "--major", "seventeen"]),
+            "--major takes a Postgres major (e.g. 17)"
+        );
+        for (what, secs) in [
+            (What::Basebackup, 21900),
+            (What::Backups, 21900),
+            (What::Restore, 21900),
+            (What::Drill, 21900),
+            (What::Switch, 900),
+            (What::DropDrill, 900),
+            (What::Restart, 900),
+        ] {
+            assert_eq!(named_wait(what), Duration::from_secs(secs), "{what:?}");
+        }
+        assert_eq!(SWITCH_POST, Duration::from_secs(3600));
+        assert_eq!(ifs_trim(b" \tapp db \n"), b"app db");
+        assert_eq!(ifs_trim(b" \n "), b"");
+    }
+
+    #[test]
+    fn a_failed_drill_or_switch_ends_with_1() {
+        let drill = named_show(
+            What::Drill,
+            br#"{"ok":false,"cluster":"17/x","markers":null,"databases":[{"database":"d","rowsMatch":null}]}"#,
+        );
+        assert_eq!(drill.exit, Exit::Error);
+        assert!(
+            drill
+                .stdout
+                .contains("  d  None tables, None rows, ROWS DIFFER\n"),
+            "{}",
+            drill.stdout
+        );
+        assert!(!drill.stdout.contains("markers"), "{}", drill.stdout);
+        let preview = named_show(What::Switch, br#"{"ok":false,"needsConfirm":true}"#);
+        assert_eq!(preview.exit, Exit::Ok);
+        let failed = named_show(What::Switch, br#"{"ok":false,"loginsNotSet":["a"]}"#);
+        assert_eq!(failed.exit, Exit::Error);
+        assert!(
+            failed
+                .stdout
+                .contains(&format!("(no secret {} holds): a", product_name!())),
+            "{}",
+            failed.stdout
+        );
+        let backups = named_show(
+            What::Backups,
+            br#"{"recorded":{"lastBasebackupOk":1,"lastDrillOk":0}}"#,
+        );
+        assert!(
+            backups.stdout.contains("last base backup: never\n"),
+            "{}",
+            backups.stdout
+        );
+        assert!(
+            backups.stdout.contains("last drill: never (FAILED)\n"),
+            "{}",
+            backups.stdout
+        );
     }
 
     #[test]

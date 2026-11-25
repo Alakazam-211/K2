@@ -223,18 +223,32 @@ fn now() -> i64 {
 /// Ledger a workspace a key created on `POST /v1/w` (one-member instance),
 /// so quotas, `reach` and retire see it.
 pub(crate) fn ledger_single_hire(caller: &HireCaller, out: &ConvergeOutcome) {
+    ledger_hire(caller, &out.id, &out.handle, &out.path, "/v1/w");
+}
+
+/// Ledger one workspace a hire created (a one-member instance) with the
+/// hirer as the caller's credential says: the owner, a login, a key, or an
+/// agent's passport (`agent:<its workspace id>`). Every hire door that
+/// creates a workspace calls it (`POST /v1/w`, `k2 agent hire`, `k2 agent
+/// hire --template`; the recipe ledgers its own instance), so who hired
+/// whom is on record (`ledger::hired_by_agent`: a hiring agent's port
+/// grants rely on it) with a `hire_events` row and an audit line. The
+/// record is written here only, from the request's own credential: no
+/// route lets an agent write it for itself.
+pub(crate) fn ledger_hire(caller: &HireCaller, ws_id: &str, handle: &str, path: &str, via: &str) {
     let id = format!("inst_{}", uuid::Uuid::new_v4().simple());
     let db = k2_core::db::shared();
     let conn = db.lock();
-    let body = serde_json::json!({ "ok": true, "instance": id, "status": "active", "via": "/v1/w",
-        "members": [{ "workspaceId": out.id, "handle": out.handle, "path": out.path, "lead": true, "role": "agent" }] });
-    if ledger::insert_applying(&conn, &id, caller, None, "v1w", None, None, 1).is_ok() {
-        let _ = ledger::add_member(&conn, &id, &out.id, "agent", &out.handle, &out.path, true);
+    let body = serde_json::json!({ "ok": true, "instance": id, "status": "active", "via": via,
+        "members": [{ "workspaceId": ws_id, "handle": handle, "path": path, "lead": true, "role": "agent" }] });
+    let hash = via.trim_start_matches('/').replace(['/', ' '], "-");
+    if ledger::insert_applying(&conn, &id, caller, None, &hash, None, None, 1).is_ok() {
+        let _ = ledger::add_member(&conn, &id, ws_id, "agent", handle, path, true);
         ledger::finish(&conn, &id, "active", None, Some(&body.to_string()));
-        ledger::event(&conn, "agent-hire", caller, Some(&id), None, None, "ok", Some("/v1/w"), None);
+        ledger::event(&conn, "agent-hire", caller, Some(&id), None, None, "ok", Some(via), None);
     }
     drop(conn);
-    audit("agent-hire", &caller.actor(), &format!("ok {id} /v1/w {}", out.handle));
+    audit("agent-hire", &caller.actor(), &format!("ok {id} {via} {handle}"));
 }
 
 // ── launch + first brief ─────────────────────────────────────────────
@@ -1114,6 +1128,10 @@ fn cli_converge(who: &Who, body: &[u8]) -> CliResponse {
             if out.changed || out.created {
                 crate::v1_hire::emit_hire_watches();
             }
+            // Who hired whom, from the caller's credential (M3 review).
+            if out.created {
+                ledger_hire(&caller, &out.id, &out.handle, &out.path, "agent hire");
+            }
             let mut v = serde_json::json!({
                 "ok": true,
                 "path": out.path,
@@ -1347,6 +1365,9 @@ fn cli_template_hire(
         Ok(out) => {
             if !out.dry_run && (out.changed || out.created) {
                 crate::v1_hire::emit_hire_watches();
+            }
+            if !out.dry_run && out.created {
+                ledger_hire(caller, &out.workspace_id, &out.handle, &out.path, "agent hire --template");
             }
             let mut v = out.to_json();
             v["id"] = serde_json::json!(out.workspace_id);

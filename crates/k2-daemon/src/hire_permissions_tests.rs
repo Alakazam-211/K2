@@ -600,3 +600,54 @@ fn the_recipe_hire_refuses_decline_permissions_by_name() {
     let n: i64 = conn.query_row("SELECT COUNT(*) FROM projects WHERE handle = ?1", rusqlite::params![handle], |r| r.get(0)).expect("count");
     assert_eq!(n, 0, "nothing made");
 }
+
+/// M3 review (SOC 2 pack): every hire door records who hired whom, from
+/// the caller's own credential, so a hiring agent's port grants work for
+/// agents it hired with `k2 agent hire` (plain and `--template`), and for
+/// no one else.
+#[test]
+fn k2_agent_hire_records_the_hirer_and_its_port_grants_rely_on_it() {
+    let _home = k2_core::test_env::TempHome::new();
+    let _root = ensure_test_root();
+    install();
+    let (boss, agent) = hiring_agent("ledger");
+    let (st, v) = cli(agent.clone(), json!({ "name": uniq("Plain") }));
+    assert_eq!(st, 200, "{v}");
+    let plain = v["id"].as_str().unwrap().to_string();
+    let (st, v) = cli(agent.clone(), json!({ "template": "writer", "name": uniq("Tmpl"), "launch": false }));
+    assert_eq!(st, 200, "{v}");
+    let tmpl = v["id"].as_str().unwrap().to_string();
+    let (st, v) = cli(Who::Owner, json!({ "path": ensure_test_root().join(uniq("Owners")).to_string_lossy() }));
+    assert_eq!(st, 200, "{v}");
+    let owners = v["id"].as_str().unwrap().to_string();
+    {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        for hired in [&plain, &tmpl] {
+            assert!(k2_core::hire::ledger::hired_by_agent(&conn, &boss, hired), "{hired}: the hire is on record");
+        }
+        assert!(!k2_core::hire::ledger::hired_by_agent(&conn, &boss, &owners), "the owner hired that one");
+        assert!(!k2_core::hire::ledger::hired_by_agent(&conn, &plain, &boss), "the record runs one way");
+        let actor: String = conn
+            .query_row(
+                "SELECT i.actor FROM agent_instances i JOIN agent_instance_members m ON m.instance_id = i.id WHERE m.workspace_id = ?1",
+                [&owners],
+                |r| r.get(0),
+            )
+            .expect("the owner's hire is ledgered too");
+        assert_eq!(actor, "owner");
+    }
+    // The hirer (unfenced) can grant its hire a port; an unrelated agent can't.
+    let (stranger, stranger_who) = hiring_agent("stranger");
+    let _ = stranger;
+    let allow = |who: &Who, ws: &str| {
+        let body = json!({ "workspace": ws, "port": 9222 });
+        let r = crate::access_port_routes::handle_as(who, true, crate::access_port_routes::ALLOW, &HashMap::new(), body.to_string().as_bytes());
+        (code_of(&r), serde_json::from_str::<Value>(&r.body).unwrap())
+    };
+    let (st, v) = allow(&agent, &plain);
+    assert_eq!(st, 200, "{v}");
+    assert_eq!(k2_core::agent_port_grants::ports_for(&plain).len(), 1);
+    let (st, v) = allow(&stranger_who, &tmpl);
+    assert_eq!((st, v["error"]["code"].as_str()), (403, Some("port_not_your_hire")), "{v}");
+}

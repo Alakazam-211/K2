@@ -353,6 +353,7 @@ pub const FIRST_SETUP: &[&str] = &[
     "box-move-export",
     "backup-key-add",
     "owner-login",
+    "isolation-layout",
 ];
 
 pub const NO_METHOD: &str = concat!(

@@ -1609,6 +1609,10 @@ fn spawn_session_locked(req: SpawnRequest) -> HandlerResult {
     }
 
     steps.step("trust gate");
+    // Plan 4b v6: the workspace's accept of Claude's bypass-permissions
+    // question adds `--settings <const>` to the exec argv only (never the
+    // durable argv a restart replays), read under the workspace's lock.
+    k2_core::cli_folder_trust::bypass_consent::apply_to_spawn(project_id.as_deref(), cfg.program.as_deref(), &mut cfg.args);
     // P4-H6 — PER-SESSION worker uid + fail-closed PER-SESSION egress, set up
     // BEFORE the cell boots. Each microVM cell now drops to its OWN distinct uid
     // (allocated here from the reserved range) instead of the shared `k2cell`, so
@@ -2543,6 +2547,9 @@ pub fn spawn_child_exit_observer(
         allow(unused_variables)
     )]
     let is_microvm = matches!(session.sandbox, k2_core::terminal::SandboxSpec::Microvm);
+    // Plan 4b v6: a Claude session that stops at start says why on its Thread.
+    // A session adopted after a restart didn't start now: not watched.
+    let start_watch = if session.is_ptyd_adopted() { None } else { crate::start_exit_notice::Watch::for_program(session.program.as_deref()) };
     let weak = std::sync::Arc::downgrade(&session);
     drop(session);
     tokio::spawn(async move {
@@ -2573,6 +2580,11 @@ pub fn spawn_child_exit_observer(
                     // is high-impact.
                     if let Some(s) = weak.upgrade() {
                         s.mark_child_exited();
+                        // Before it leaves the live map: a sidecar's Thread
+                        // is found through it.
+                        if let Some(w) = start_watch.as_ref() {
+                            crate::start_exit_notice::on_child_exit(&agent_name, s, status.code(), w);
+                        }
                     }
                     // Host-session durable index: clear null-sid orphans always;
                     // clear full api-% row when Grace (--final / done) is armed

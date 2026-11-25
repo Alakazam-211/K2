@@ -432,6 +432,8 @@ fn spawn_agent_session_v2_with_inner(
     let mut ptyd_meta = serde_json::Map::new();
     // Agent Isolation M1 (set with the passport below).
     let spawn_isolation;
+    // The workspace the bypass-consent record is keyed by (set below).
+    let workspace_uuid_for_consent;
 
     // COMPAT-58 (#58 Phase 1 / PR-A) — real passport at every agent spawn
     // path (wake / heartbeat / canonical / agents launch). Same seam as
@@ -449,6 +451,7 @@ fn spawn_agent_session_v2_with_inner(
                 k2_core::workspace::agent_identity::resolve_project_id(&conn, &req.cwd)
                     .unwrap_or_default()
             });
+        workspace_uuid_for_consent = workspace_uuid.clone();
         let principal = crate::session_token::HookPrincipal {
             workspace_uuid: workspace_uuid.clone(),
             agent_address: req.agent_name.clone(),
@@ -557,6 +560,15 @@ fn spawn_agent_session_v2_with_inner(
         }
         None => (identity.clone(), false),
     };
+    // Plan 4b v6: the workspace's accept of Claude's bypass-permissions
+    // question adds `--settings <const>` to the exec argv only; the durable
+    // argv (recovery, adoption) stays without it.
+    let mut exec = exec;
+    let consent = k2_core::cli_folder_trust::bypass_consent::apply_to_spawn(
+        Some(workspace_uuid_for_consent.as_str()),
+        exempt_program.as_deref().or(req.command.as_deref()),
+        &mut exec,
+    );
     let log_args = k2_core::workspace::provider_launch_prompt::redact_launch_prompt_args(
         &exec,
         req.launch_prompt.as_deref().unwrap_or(""),
@@ -576,7 +588,7 @@ fn spawn_agent_session_v2_with_inner(
         cwd: Some(PathBuf::from(&req.cwd)),
         program: exempt_program.or_else(|| req.command.clone()),
         args: exec,
-        durable_args: if attached { Some(identity) } else { None },
+        durable_args: if attached || consent { Some(identity) } else { None },
         env,
         drain_on_exit: true,
         label: label_seed,

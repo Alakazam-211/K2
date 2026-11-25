@@ -12,6 +12,43 @@
 # integration tests.
 _envn_into K2_CONNECT_BASE CONNECT_BASE https://connect.k2.dev
 
+# The control-host fallback (the daemon's k2_core::control_hosts): when the
+# `controlHostFallback` setting is on and the base is the hosted one, the
+# control plane's k5 twin is tried after it, only when the first fails to
+# connect (curl 6, 7, 35 or 60: the name, the connect, the TLS handshake).
+# Any HTTP answer is the answer. Off, or another base: one base, as before.
+_K2_CONNECT_DEFAULT_BASE=https://connect.k2.dev
+_K2_CONNECT_TWIN_BASE=https://connect.k5.dev
+
+# _k2_control_fallback_on: true when the `controlHostFallback` key in
+# ${K2_HOME}/settings.json is true. Read with the shell alone, as the
+# air-gap key is. Every such key must say true; no file, no key, a false,
+# anything else or a file that can't be read: off (one base, as before).
+_k2_control_fallback_on() {
+    local f="${K2_HOME}/settings.json" body keys vals v n=0
+    [ -f "$f" ] || return 1
+    { body="$(tr -d '\n\r' <"$f")"; } 2>/dev/null || return 1
+    keys="$(printf '%s' "$body" | { grep -o '"controlHostFallback"' || true; } | wc -l)"
+    [ "$((keys))" -gt 0 ] || return 1
+    vals="$(printf '%s' "$body" \
+        | { grep -oE '"controlHostFallback"[[:space:]]*:[[:space:]]*[^[:space:],}]*' || true; } \
+        | sed -E 's/^"controlHostFallback"[[:space:]]*:[[:space:]]*//')"
+    [ -n "$vals" ] || return 1
+    while IFS= read -r v; do
+        n=$((n + 1))
+        [ "$v" = true ] || return 1
+    done <<<"$vals"
+    [ "$n" -eq "$((keys))" ]
+}
+
+# _connect_bases: the bases to try, in order, one per line.
+_connect_bases() {
+    printf '%s\n' "$K2_CONNECT_BASE"
+    if [ "${K2_CONNECT_BASE%/}" = "$_K2_CONNECT_DEFAULT_BASE" ] && _k2_control_fallback_on; then
+        printf '%s\n' "$_K2_CONNECT_TWIN_BASE"
+    fi
+}
+
 # _connect_base_check: the one check on $K2_CONNECT_BASE, run before a
 # verb that may call the control plane sends anything. A base with no
 # http:// or https:// in front is refused (curl would guess http and send
@@ -270,22 +307,36 @@ _connect_curl() {
         _publish_err "no_token" "could not reach the K2 daemon, which holds the K2 Connect tunnel token (${K2_HOME}/tunnel.json has none). Start K2 and try again — or, if this device is not paired, choose an address in Settings → Network → Tunnel (or run 'k2 tunnel start') first."
         exit 1
     fi
-    local args=(-sS -X "$method" "${K2_CONNECT_BASE}${endpoint}"
-        --connect-timeout 5 --max-time 30
-        -w $'\n%{http_code}')
     local _K2_CFG=""
     _k2_cfg_add header "Authorization: Bearer ${token}"
     if [ -n "$body" ]; then
-        args+=(-H "Content-Type: application/json")
         _k2_cfg_add data-raw "$body"
     fi
-    local out
-    # The control plane is not the daemon: no X-K5-Cli-Via (see _k2_curl).
-    # Loopback or plain http still skips every proxy there.
-    out="$(_K2_CURL_NOT_DAEMON=1 _k2_curl "$_K2_CFG" "${args[@]}" 2>/dev/null)" || {
+    local out base bases=() rc=1 i=0
+    while IFS= read -r base; do bases+=("$base"); done < <(_connect_bases)
+    for base in "${bases[@]}"; do
+        i=$((i + 1))
+        local args=(-sS -X "$method" "${base}${endpoint}"
+            --connect-timeout 5 --max-time 30
+            -w $'\n%{http_code}')
+        if [ -n "$body" ]; then
+            args+=(-H "Content-Type: application/json")
+        fi
+        # The control plane is not the daemon: no X-K5-Cli-Via (see _k2_curl).
+        # Loopback or plain http still skips every proxy there.
+        rc=0
+        out="$(_K2_CURL_NOT_DAEMON=1 _k2_curl "$_K2_CFG" "${args[@]}" 2>/dev/null)" || rc=$?
+        [ "$rc" -ne 0 ] || break
+        # The next base only when this one didn't connect.
+        case "$rc" in
+            6|7|35|60) [ "$i" -lt "${#bases[@]}" ] || break ;;
+            *) break ;;
+        esac
+    done
+    if [ "$rc" -ne 0 ]; then
         echo "Error: could not reach the K2 Connect control plane at ${K2_CONNECT_BASE}." >&2
         exit 1
-    }
+    fi
     # curl appended "\n<status>" (from -w) after the body; pull the status
     # off the tail and emit it FIRST so the renderer can branch on it.
     local code="${out##*$'\n'}"

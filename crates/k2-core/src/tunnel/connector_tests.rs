@@ -2392,7 +2392,7 @@ fn status_shows_the_names_with_and_without_a_list() {
 
         // A list whose primary zone is not k2.dev: on by itself, the list's
         // names primary first.
-        let body = r#"{"names":[{"zone":"k2.dev","fqdn":"rosson.k2.dev","features":["e2e"]},{"zone":"partner.example","fqdn":"rosson.partner.example","features":["e2e"]}],"primaryZone":"partner.example","namesVersion":2,"namesStatus":"ok"}"#;
+        let body = r#"{"names":[{"zone":"k2.dev","fqdn":"rosson.k2.dev","features":{"e2e":true}},{"zone":"partner.example","fqdn":"rosson.partner.example","features":{"e2e":true}}],"primaryZone":"partner.example","namesVersion":2,"namesStatus":"ok"}"#;
         let wire: names::WireNames = serde_json::from_str(body).expect("a names block");
         assert_eq!(names::apply(&names::parse(&wire), &cfg), names::ApplyOutcome::Replaced);
         let st = start(None, 57839, &FrpcBinary::Explicit(true_bin())).expect("start again");

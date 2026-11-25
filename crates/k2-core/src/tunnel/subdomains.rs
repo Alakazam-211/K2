@@ -1758,7 +1758,7 @@ mod tests {
             assert!(!m.is_nested_name("x.alice.partner.example"));
 
             let cfg = crate::tunnel::config::TunnelConfig { token: "k2c_route".to_string(), ..Default::default() };
-            let body = r#"{"names":[{"zone":"k2.dev","fqdn":"alice.k2.dev","features":["e2e"]},{"zone":"partner.example","fqdn":"alice.partner.example","features":["e2e"]}],"primaryZone":"partner.example","namesVersion":1,"namesStatus":"ok"}"#;
+            let body = r#"{"names":[{"zone":"k2.dev","fqdn":"alice.k2.dev","features":{"e2e":true}},{"zone":"partner.example","fqdn":"alice.partner.example","features":{"e2e":true}}],"primaryZone":"partner.example","namesVersion":1,"namesStatus":"ok"}"#;
             assert_eq!(
                 crate::tunnel::names::apply_json_for_test(body, &cfg),
                 crate::tunnel::names::ApplyOutcome::Replaced

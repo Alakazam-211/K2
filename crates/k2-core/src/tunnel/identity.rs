@@ -1300,7 +1300,7 @@ mod tests {
         use crate::tunnel::names;
         let k2 = crate::hosts::PRIMARY_ZONE;
         let body = format!(
-            r#"{{"names":[{{"zone":"{k2}","fqdn":"acme.{k2}","features":["e2e"]}},{{"zone":"partner.example","fqdn":"acme.partner.example","features":["e2e"]}}],"primaryZone":"{primary}","namesVersion":1,"namesStatus":"ok"}}"#
+            r#"{{"names":[{{"zone":"{k2}","fqdn":"acme.{k2}","features":{{"e2e":true}}}},{{"zone":"partner.example","fqdn":"acme.partner.example","features":{{"e2e":true}}}}],"primaryZone":"{primary}","namesVersion":1,"namesStatus":"ok"}}"#
         );
         let wire: names::WireNames = serde_json::from_str(&body).expect("a names block");
         let cfg = TunnelConfig { token: token.to_string(), ..Default::default() };

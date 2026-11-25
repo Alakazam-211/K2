@@ -479,8 +479,8 @@ fn hold_names(primary: &str, token: &str) {
         "v": 1,
         "owner": k2_core::tunnel::unpair::token_fingerprint(token),
         "names": [
-            { "zone": k2, "fqdn": format!("acme.{k2}"), "features": ["e2e"] },
-            { "zone": "partner.example", "fqdn": "acme.partner.example", "features": ["e2e"] },
+            { "zone": k2, "fqdn": format!("acme.{k2}"), "features": { "e2e": true } },
+            { "zone": "partner.example", "fqdn": "acme.partner.example", "features": { "e2e": true } },
         ],
         "primaryZone": primary,
         "namesVersion": 1,

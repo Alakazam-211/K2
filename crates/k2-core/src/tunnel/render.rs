@@ -394,7 +394,7 @@ mod tests {
         crate::tunnel::test_support::with_temp_home(|| {
             names::reset_for_test();
             let mut cfg = sample();
-            let body = r#"{"names":[{"zone":"partner.example","fqdn":"rosson.partner.example","features":["e2e"]}],"primaryZone":"partner.example","namesVersion":3,"namesStatus":"ok"}"#;
+            let body = r#"{"names":[{"zone":"partner.example","fqdn":"rosson.partner.example","features":{"e2e":true}}],"primaryZone":"partner.example","namesVersion":3,"namesStatus":"ok"}"#;
             let wire: names::WireNames = serde_json::from_str(body).expect("a names block");
             assert_eq!(names::apply(&names::parse(&wire), &cfg), names::ApplyOutcome::Replaced);
             assert_eq!(names::primary_host(&cfg, "rosson"), "rosson.partner.example", "the list is held and in use");

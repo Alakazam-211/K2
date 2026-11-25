@@ -223,6 +223,10 @@ a build don't follow the brand file yet.
   check-no-bash reads every byte of every program. On a release build it
   took about 30 minutes over the five Linux programs, nearly all of it on
   the daemon (about 190 MB). Allow for that in the step's time limit.
+- **Root helper wording.** The shared signed root helper writes our
+  marker words into the database access file and the container generator
+  on a box of yours (the comment lines that mark its own blocks). Neutral
+  markers arrive only with a root helper built for your brand.
 - **Not built by this pipeline yet:** the desktop apps and their
   installers. They follow when a K5 release says its packaging reads the
   brand file; the driver then gains a step for them.

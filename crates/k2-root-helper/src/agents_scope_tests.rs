@@ -5,7 +5,8 @@
 //! the ownership checks are the kernel rows'.
 
 use super::*;
-use k2_root_proto::agent_scope::{anchor_unit, slice_unit, Level};
+use k2_root_proto::agent_scope::{anchor_unit, anchor_unit_in, slice_unit, slice_unit_in, Level};
+use k2_root_proto::words::Words;
 use k2_root_proto::apps::ENV;
 use k2_root_proto::creds::BUSCTL;
 
@@ -182,7 +183,7 @@ fn agents_scope_starts_one_transient_unit_with_exactly_these_properties() {
         "10000000",
         "Description",
         "s",
-        "K2 agent scope",
+        "agent scope",
         "0",
     ]
     .iter()
@@ -206,7 +207,7 @@ fn agents_scope_caps_become_memory_max_and_cpu_quota_numbers() {
     let tail: Vec<&str> = a[a.len() - 13..].iter().map(String::as_str).collect();
     assert_eq!(
         tail,
-        ["TimeoutStopUSec", "t", "10000000", "Description", "s", "K2 agent scope", "MemoryMax", "t", "536870912", "CPUQuotaPerSecUSec", "t", "1500000", "0"]
+        ["TimeoutStopUSec", "t", "10000000", "Description", "s", "agent scope", "MemoryMax", "t", "536870912", "CPUQuotaPerSecUSec", "t", "1500000", "0"]
     );
     for tok in a {
         assert!(!tok.contains("mem=") && !tok.contains("cpu=") && !tok.contains('%'), "no caller token passes through: {tok}");
@@ -484,7 +485,7 @@ fn agents_adopt_moves_every_live_process_of_the_old_cgroup_into_one_scope() {
     assert_eq!(&a[i..i + 5], ["PIDs", "au", "2", "7101", "7102"]);
     assert!(!a.contains(&"MemoryMax"), "adopt sets no caps: {a:?}");
     let j = a.iter().position(|x| *x == "TimeoutStopUSec").expect("the stop timeout at birth");
-    assert_eq!(&a[j..j + 6], ["TimeoutStopUSec", "t", "10000000", "Description", "s", "K2 agent scope (adopted)"]);
+    assert_eq!(&a[j..j + 6], ["TimeoutStopUSec", "t", "10000000", "Description", "s", "agent scope (adopted)"]);
 }
 
 #[test]
@@ -566,6 +567,12 @@ fn agents_stop_all_stops_only_names_the_classifier_accepts() {
 }
 
 fn layout_with_probe(status: i32, stderr: &str) -> (T, serde_json::Value) {
+    layout_with(status, stderr, "agent scope (adopted)")
+}
+
+/// `agents layout` with the P1 probe's answer and one live scope whose
+/// systemd `Description` is `desc`.
+fn layout_with(status: i32, stderr: &str, desc: &str) -> (T, serde_json::Value) {
     let t = scope_box(true);
     mkdirs(&t.root, &[&format!("{OPEN_DIR}/{SCOPE}"), &format!("/sys/fs/cgroup{UNIT}/agents/a-ws-old")]);
     std::fs::write(t.p(&format!("{OPEN_DIR}/{SCOPE}/cgroup.procs")), "7000\n7001\n").unwrap();
@@ -574,7 +581,7 @@ fn layout_with_probe(status: i32, stderr: &str) -> (T, serde_json::Value) {
     std::fs::write(t.p("/proc/sys/kernel/pid_max"), "4194304\n").unwrap();
     {
         let mut e = t.exec.0.borrow_mut();
-        e.rules.push((SYSTEMCTL.into(), "Description".into(), ExecOut { status: 0, stdout: b"K2 agent scope (adopted)\n".to_vec(), stderr: vec![] }));
+        e.rules.push((SYSTEMCTL.into(), "Description".into(), ExecOut { status: 0, stdout: format!("{desc}\n").into_bytes(), stderr: vec![] }));
         e.answers.insert(RUNUSER.into(), ExecOut { status, stdout: vec![], stderr: stderr.as_bytes().to_vec() });
         e.rules.push((SYSTEMCTL.into(), "is-active".into(), ExecOut { status: 0, stdout: b"active\n".to_vec(), stderr: vec![] }));
     }
@@ -611,6 +618,22 @@ fn agents_layout_reports_p1_refused_when_systemd_says_no() {
     // Report only: nothing started or stopped.
     assert!(busctl_calls(&t).iter().all(|c| !c.iter().any(|x| x == "StartTransientUnit")));
     assert!(systemctl_calls(&t).iter().all(|c| c[0] == "is-active" || c[0] == "show"), "{:?}", systemctl_calls(&t));
+}
+
+/// A scope adopted by an older helper keeps its old `Description` across
+/// the update: layout still calls it adopted. A plain scope, in either
+/// words, is not.
+#[test]
+fn layout_reads_both_adopted_descriptions() {
+    for (desc, adopted) in [
+        ("agent scope (adopted)", true),
+        ("K2 agent scope (adopted)", true),
+        ("agent scope", false),
+        ("K2 agent scope", false),
+    ] {
+        let (_t, v) = layout_with(1, "Failed to start transient scope unit: Access denied", desc);
+        assert_eq!(v["scopes"][0]["adopted"], adopted, "{desc:?}: {v}");
+    }
 }
 
 #[test]
@@ -672,6 +695,34 @@ fn agents_setup_writes_the_units_once_and_teardown_removes_them() {
     let before = systemctl_calls(&t).len();
     ok(&t.call(&["agents", "teardown"]));
     assert_eq!(systemctl_calls(&t).len(), before, "idempotent: {:?}", &systemctl_calls(&t)[before..]);
+}
+
+/// A box whose slice and anchor files an older helper wrote in the old
+/// words: setup leaves them as they are (nothing rewritten, no
+/// daemon-reload for the words alone).
+#[test]
+fn agents_setup_leaves_k2_form_unit_files_as_they_are() {
+    let t = scope_box(true);
+    mkdirs(&t.root, &["/usr/bin"]);
+    std::fs::write(t.p("/usr/bin/sleep"), b"elf").unwrap();
+    ok(&t.call(&["agents", "setup"]));
+    let mut old = Vec::new();
+    for l in Level::ALL {
+        let k2 = slice_unit_in(Words::K2, l);
+        assert_ne!(k2, slice_unit(l));
+        old.push((l.slice(), k2));
+        old.push((l.anchor(), anchor_unit_in(Words::K2, l, "/usr/bin/sleep").expect("anchor")));
+    }
+    for (name, text) in &old {
+        std::fs::write(t.p(&format!("/etc/systemd/system/{name}")), text).unwrap();
+    }
+    let o = t.call(&["agents", "setup"]);
+    ok(&o);
+    assert_eq!(json_of(&o)["changed"], false);
+    assert_eq!(systemctl_calls(&t).iter().filter(|c| c[0] == "daemon-reload").count(), 1, "the first setup's only");
+    for (name, text) in &old {
+        assert_eq!(&std::fs::read_to_string(t.p(&format!("/etc/systemd/system/{name}"))).expect("unit"), text, "{name}");
+    }
 }
 
 #[test]

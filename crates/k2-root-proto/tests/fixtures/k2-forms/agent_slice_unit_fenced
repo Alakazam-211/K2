@@ -1,0 +1,5 @@
+# K2 agents (fenced): every agent session's scope sits in K2's agent slices, root's alone.
+# Written by k2-root-helper `agents setup`.
+[Unit]
+Description=K2 agents (fenced)
+Before=slices.target

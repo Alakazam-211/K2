@@ -45,8 +45,8 @@ use std::time::Duration;
 
 use k2_root_proto::agent_cgroup::{argv1, pid_ok, start_of_stat, AgentWs, AGENTS_LEAF, DAEMON_LEAF, EXEC_HELPER_ARG, PREFIX};
 use k2_root_proto::agent_scope::{
-    classify_probe, may_scope_from, parse_scope_name, probe_scope_name, scope_cgroup, scope_name, slice_cgroup, start_transient_argv, unit_files,
-    Caps, Kind, Level, Probe, ScopeId, ScopeVerb, ADOPT_MAX_PIDS, ADOPTED_DESCRIPTION, OPEN_SLICE, SLEEP_PATHS, TOP_SLICE,
+    anchor_unit_in, classify_probe, is_adopted_description, may_scope_from, parse_scope_name, probe_scope_name, scope_cgroup, scope_name, slice_cgroup,
+    slice_unit_in, start_transient_argv, unit_files, Caps, Kind, Level, Probe, ScopeId, ScopeVerb, ADOPT_MAX_PIDS, OPEN_SLICE, SLEEP_PATHS, TOP_SLICE,
 };
 use k2_root_proto::apps::ENV;
 use k2_root_proto::creds::{parse_unit_path, BUSCTL};
@@ -643,7 +643,7 @@ fn layout(ctx: &Ctx, who: &Caller) -> HResult<J> {
                 "id": id.as_str(),
                 "kind": k.as_str(),
                 "pids": pids_in(&d).len(),
-                "adopted": desc.as_deref() == Some(ADOPTED_DESCRIPTION),
+                "adopted": desc.as_deref().is_some_and(is_adopted_description),
             })
         })
         .collect();
@@ -707,11 +707,20 @@ fn setup(ctx: &Ctx, who: &Caller) -> HResult<J> {
         .copied()
         .find(|p| std::fs::metadata(ctx.p(p)).is_ok_and(|m| m.is_file()))
         .ok_or_else(|| Fail::state("agents setup refused: no sleep program for the anchors"))?;
-    let files = unit_files(sleep).ok_or_else(|| Fail::state("agents setup refused: the anchors' sleep is not on the list"))?;
+    if unit_files(sleep).is_none() {
+        return Err(Fail::state("agents setup refused: the anchors' sleep is not on the list"));
+    }
     let sysd = ctx.dir(SYSTEMD_SYSTEM_DIR).map_err(|e| Fail::io_err("open /etc/systemd/system", e))?;
+    // The slices, then the anchors (`unit_files`' order). A file an older
+    // helper wrote in the old words is left as it is: no rewrite and no
+    // daemon-reload for the words alone.
     let mut changed = false;
-    for (name, text) in &files {
-        changed |= crate::apps::put(ctx, &sysd, name, text.as_bytes())?;
+    for l in Level::ALL {
+        changed |= crate::apps::put_ours(ctx, &sysd, l.slice(), |w| slice_unit_in(w, l))?;
+    }
+    for l in Level::ALL {
+        // `sleep` passed the list above, so every render is `Some`.
+        changed |= crate::apps::put_ours(ctx, &sysd, l.anchor(), |w| anchor_unit_in(w, l, sleep).unwrap_or_default())?;
     }
     // Rows 1c, 2 and P4: the bus policy and the daemon unit's drop-in.
     let policy = crate::agents_scope_policy::install(ctx, &entry)?;

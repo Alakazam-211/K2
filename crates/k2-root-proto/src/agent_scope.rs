@@ -28,6 +28,7 @@
 
 pub use crate::agent_cgroup::AgentWs;
 use crate::agent_cgroup::{pid_ok, start_ok, AGENTS_LEAF, DAEMON_LEAF};
+use crate::words::Words;
 
 /// The top slice (no dash: `k2-agents.slice` would sit under `k2.slice`).
 pub const TOP_SLICE: &str = "k2agents.slice";
@@ -52,8 +53,19 @@ pub const STOP_TIMEOUT_USEC: u64 = 10_000_000;
 /// A scope's `Description` at birth: fixed text, never the caller's. An
 /// adopted scope says so, so `agents layout` can show the one way a
 /// process reached a scope without `agents scope`'s checks on it.
-pub const SCOPE_DESCRIPTION: &str = "K2 agent scope";
-pub const ADOPTED_DESCRIPTION: &str = "K2 agent scope (adopted)";
+pub const SCOPE_DESCRIPTION: &str = "agent scope";
+pub const ADOPTED_DESCRIPTION: &str = "agent scope (adopted)";
+/// The same two in the old words ([`Words::K2`]), as older helpers set
+/// them. Read only: a scope outlives a helper or daemon update, so a
+/// reader takes both ([`is_adopted_description`]).
+pub const SCOPE_DESCRIPTION_K2: &str = "K2 agent scope";
+pub const ADOPTED_DESCRIPTION_K2: &str = "K2 agent scope (adopted)";
+
+/// `true` when a scope's `Description` says `agents adopt` made it, in
+/// either words.
+pub fn is_adopted_description(s: &str) -> bool {
+    s == ADOPTED_DESCRIPTION || s == ADOPTED_DESCRIPTION_K2
+}
 /// Most pids one `agents adopt` moves (one old-layout cgroup).
 pub const ADOPT_MAX_PIDS: usize = 4096;
 /// `mem=` bounds, MB.
@@ -335,24 +347,39 @@ impl Level {
             Level::Agents(k) => slice_cgroup(k),
         }
     }
-    fn what(self) -> &'static str {
+    /// The slice's `Description`: `Agent sessions`, `Agent sessions (open)`
+    /// or `Agent sessions (fenced)`.
+    fn what(self, w: Words) -> String {
+        let who = match w {
+            Words::Neutral => "Agent sessions",
+            Words::K2 => "K2 agents",
+        };
         match self {
-            Level::Top => "K2 agents",
-            Level::Agents(Kind::Open) => "K2 agents (open)",
-            Level::Agents(Kind::Fenced) => "K2 agents (fenced)",
+            Level::Top => who.to_string(),
+            Level::Agents(k) => format!("{who} ({})", k.as_str()),
         }
     }
 }
 
 /// The slice unit file for `level`.
 pub fn slice_unit(level: Level) -> String {
+    slice_unit_in(Words::Neutral, level)
+}
+
+/// [`slice_unit`] in either words; `agents setup` leaves a file in either
+/// as it is ([`crate::words::ours`]).
+pub fn slice_unit_in(w: Words, level: Level) -> String {
+    let whose = match w {
+        Words::Neutral => "these",
+        Words::K2 => "K2's",
+    };
     format!(
-        "# {what}: every agent session's scope sits in K2's agent slices, root's alone.\n\
+        "# {what}: every agent session's scope sits in {whose} agent slices, root's alone.\n\
          # Written by k2-root-helper `agents setup`.\n\
          [Unit]\n\
          Description={what}\n\
          Before=slices.target\n",
-        what = level.what()
+        what = level.what(w)
     )
 }
 
@@ -360,6 +387,11 @@ pub fn slice_unit(level: Level) -> String {
 /// (and so its id) alive while no agent runs. `sleep` is one of
 /// [`SLEEP_PATHS`]; `None` for anything else.
 pub fn anchor_unit(level: Level, sleep: &str) -> Option<String> {
+    anchor_unit_in(Words::Neutral, level, sleep)
+}
+
+/// [`anchor_unit`] in either words (only its `Description` differs).
+pub fn anchor_unit_in(w: Words, level: Level, sleep: &str) -> Option<String> {
     SLEEP_PATHS.contains(&sleep).then(|| {
         format!(
             "# Keeps {slice}'s cgroup alive while no agent runs.\n\
@@ -382,7 +414,7 @@ pub fn anchor_unit(level: Level, sleep: &str) -> Option<String> {
              [Install]\n\
              WantedBy=multi-user.target\n",
             slice = level.slice(),
-            what = level.what(),
+            what = level.what(w),
         )
     })
 }

@@ -1,0 +1,19 @@
+# Keeps k2agents-open.slice's cgroup alive while no agent runs.
+# Written by k2-root-helper `agents setup`.
+[Unit]
+Description=K2 agents (open) anchor
+
+[Service]
+Type=exec
+Slice=k2agents-open.slice
+User=nobody
+ExecStart=/usr/bin/sleep infinity
+Restart=always
+RestartSec=5
+NoNewPrivileges=yes
+PrivateNetwork=yes
+CapabilityBoundingSet=
+TasksMax=4
+
+[Install]
+WantedBy=multi-user.target

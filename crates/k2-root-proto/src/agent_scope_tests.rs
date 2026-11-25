@@ -177,7 +177,7 @@ fn agent_scope_caps_take_bounded_numbers_only() {
 #[test]
 fn agent_scope_start_transient_argv_is_exact() {
     // k2-core compares a scope's Description with these, byte for byte.
-    assert_eq!((SCOPE_DESCRIPTION, ADOPTED_DESCRIPTION), ("K2 agent scope", "K2 agent scope (adopted)"));
+    assert_eq!((SCOPE_DESCRIPTION, ADOPTED_DESCRIPTION), ("agent scope", "agent scope (adopted)"));
     let n = "k2-agent-abc:0123456789abcdef.scope";
     let want: Vec<&str> = vec![
         "call",
@@ -207,7 +207,7 @@ fn agent_scope_start_transient_argv_is_exact() {
         "10000000",
         "Description",
         "s",
-        "K2 agent scope",
+        "agent scope",
         "0",
     ];
     assert_eq!(start_transient_argv(n, Kind::Open, &[4242], &Caps::default(), false), want);
@@ -241,7 +241,7 @@ fn agent_scope_start_transient_argv_is_exact() {
         "10000000",
         "Description",
         "s",
-        "K2 agent scope (adopted)",
+        "agent scope (adopted)",
         "MemoryMax",
         "t",
         "536870912",
@@ -268,18 +268,18 @@ fn agent_scope_probe_verdicts() {
 fn agent_scope_unit_files_hold_the_exact_text() {
     assert_eq!(
         slice_unit(Level::Top),
-        "# K2 agents: every agent session's scope sits in K2's agent slices, root's alone.\n\
+        "# Agent sessions: every agent session's scope sits in these agent slices, root's alone.\n\
          # Written by k2-root-helper `agents setup`.\n\
          [Unit]\n\
-         Description=K2 agents\n\
+         Description=Agent sessions\n\
          Before=slices.target\n"
     );
     assert_eq!(
         slice_unit(Level::Agents(Kind::Fenced)),
-        "# K2 agents (fenced): every agent session's scope sits in K2's agent slices, root's alone.\n\
+        "# Agent sessions (fenced): every agent session's scope sits in these agent slices, root's alone.\n\
          # Written by k2-root-helper `agents setup`.\n\
          [Unit]\n\
-         Description=K2 agents (fenced)\n\
+         Description=Agent sessions (fenced)\n\
          Before=slices.target\n"
     );
     assert_eq!(
@@ -287,7 +287,7 @@ fn agent_scope_unit_files_hold_the_exact_text() {
         "# Keeps k2agents-open.slice's cgroup alive while no agent runs.\n\
          # Written by k2-root-helper `agents setup`.\n\
          [Unit]\n\
-         Description=K2 agents (open) anchor\n\
+         Description=Agent sessions (open) anchor\n\
          \n\
          [Service]\n\
          Type=exec\n\
@@ -315,6 +315,39 @@ fn agent_scope_unit_files_hold_the_exact_text() {
         "three slices, then three anchors"
     );
     assert!(unit_files("sleep").is_none());
+}
+
+/// The old words, as older helpers wrote them: byte for byte the golden
+/// files (rendered by the helper before the neutral words). The current
+/// words name no product and no command.
+#[test]
+fn agent_scope_texts_keep_their_k2_form_and_the_new_one_names_no_product() {
+    use crate::words::k2_form;
+    assert_eq!(SCOPE_DESCRIPTION_K2, k2_form("agent_scope_description"));
+    assert_eq!(ADOPTED_DESCRIPTION_K2, k2_form("agent_scope_adopted_description"));
+    let mut neutral = vec![SCOPE_DESCRIPTION.to_string(), ADOPTED_DESCRIPTION.to_string()];
+    for (n, l) in [("top", Level::Top), ("open", Level::Agents(Kind::Open)), ("fenced", Level::Agents(Kind::Fenced))] {
+        assert_eq!(slice_unit_in(Words::K2, l), k2_form(&format!("agent_slice_unit_{n}")), "{n}");
+        assert_eq!(anchor_unit_in(Words::K2, l, "/usr/bin/sleep").expect("anchor"), k2_form(&format!("agent_anchor_unit_{n}")), "{n}");
+        assert_eq!(slice_unit(l), slice_unit_in(Words::Neutral, l));
+        neutral.push(slice_unit(l));
+        neutral.push(anchor_unit(l, "/usr/bin/sleep").expect("anchor"));
+    }
+    for t in &neutral {
+        assert!(!t.contains("K2"), "{t}");
+        assert!(!t.contains("k2 "), "a command name in {t}");
+    }
+}
+
+/// An adopted scope keeps its `Description` across a helper update: both
+/// words read as adopted, and nothing else does.
+#[test]
+fn agent_scope_adopted_reads_in_either_words() {
+    assert!(is_adopted_description(ADOPTED_DESCRIPTION));
+    assert!(is_adopted_description("K2 agent scope (adopted)"));
+    for not in [SCOPE_DESCRIPTION, SCOPE_DESCRIPTION_K2, "", "agent scope (adopted) ", "Agent scope (adopted)"] {
+        assert!(!is_adopted_description(not), "{not:?}");
+    }
 }
 
 #[test]

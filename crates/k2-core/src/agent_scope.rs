@@ -307,7 +307,15 @@ pub fn box_state() -> Option<BoxState> {
 }
 
 /// The text the helper sets as an adopted scope's `Description`.
-pub const ADOPTED_DESCRIPTION: &str = "K2 agent scope (adopted)";
+pub const ADOPTED_DESCRIPTION: &str = "agent scope (adopted)";
+/// The same text as older helpers set it. A scope outlives a helper or
+/// daemon update, so [`is_adopted`] takes both.
+const ADOPTED_DESCRIPTION_K2: &str = "K2 agent scope (adopted)";
+
+/// `true` for an adopted scope's `Description`, in either words.
+fn is_adopted_description(s: &str) -> bool {
+    s == ADOPTED_DESCRIPTION || s == ADOPTED_DESCRIPTION_K2
+}
 
 /// Whether the scope `k2-agent-<ws>:<id>.scope` was made by `agents adopt`
 /// (its `Description`, read from systemd; `false` on any doubt).
@@ -320,7 +328,7 @@ pub fn is_adopted(ws: &str, id: &str) -> bool {
         .output()
         .ok()
         .filter(|o| o.status.success())
-        .is_some_and(|o| String::from_utf8_lossy(&o.stdout).trim() == ADOPTED_DESCRIPTION)
+        .is_some_and(|o| is_adopted_description(String::from_utf8_lossy(&o.stdout).trim()))
 }
 
 /// While scope placement is on, a bound session is recognised only from a
@@ -382,7 +390,7 @@ mod tests {
     fn the_names_match_the_root_helpers() {
         use k2_root_proto::agent_scope as rp;
         assert_eq!(TOP_SLICE, rp::TOP_SLICE);
-        assert_eq!(ADOPTED_DESCRIPTION, rp::ADOPTED_DESCRIPTION);
+        assert_eq!((ADOPTED_DESCRIPTION, ADOPTED_DESCRIPTION_K2), (rp::ADOPTED_DESCRIPTION, rp::ADOPTED_DESCRIPTION_K2));
         assert_eq!((SCOPE_PREFIX, SCOPE_SUFFIX, MEM_MB, CPU_PCT), (rp::SCOPE_PREFIX, rp::SCOPE_SUFFIX, rp::MEM_MB, rp::CPU_PCT));
         for (k, r) in [(Kind::Open, rp::Kind::Open), (Kind::Fenced, rp::Kind::Fenced)] {
             assert_eq!((k.as_str(), k.slice()), (r.as_str(), r.slice()));
@@ -398,6 +406,19 @@ mod tests {
         for name in [format!("k2-agent-{WS}:0123456789abcdef.scope"), "k2-agent-a:b.scope".into(), format!("k2-agent-{WS}-0123456789abcdef.scope")] {
             assert_eq!(parse_scope_name(&name).is_some(), rp::parse_scope_name(&name).is_some(), "{name}");
         }
+    }
+
+    /// A scope adopted by an older helper keeps its old `Description`
+    /// across an update: both words read as adopted, the same as the
+    /// helper's own reader, and a plain scope does not.
+    #[test]
+    fn both_adopted_descriptions_read_as_adopted() {
+        use k2_root_proto::agent_scope as rp;
+        for s in [rp::ADOPTED_DESCRIPTION, rp::ADOPTED_DESCRIPTION_K2, rp::SCOPE_DESCRIPTION, rp::SCOPE_DESCRIPTION_K2, "", "agent scope (adopted) "] {
+            assert_eq!(is_adopted_description(s), rp::is_adopted_description(s), "{s:?}");
+        }
+        assert!(is_adopted_description("agent scope (adopted)") && is_adopted_description("K2 agent scope (adopted)"));
+        assert!(!is_adopted_description("agent scope") && !is_adopted_description("K2 agent scope"));
     }
 
     /// The owner's `layout off` stops new placements but keeps the helper

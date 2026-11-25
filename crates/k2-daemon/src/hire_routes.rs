@@ -289,6 +289,12 @@ fn run_launches(jobs: Vec<apply::LaunchJob>, caller: HireCaller, instance: Strin
             let (result, reason) = match (&launched, job.brief.as_deref()) {
                 (Err(e), _) => ("failed", Some(format!("launch {}: {e}", job.handle))),
                 (Ok(_), None) => ("ok", None),
+                // A just-started agent may open on a startup menu (Claude's
+                // Bypass Permissions accept, whose default is "No, exit"):
+                // the brief waits for its prompt and never answers the menu.
+                (Ok(o), Some(_)) if !crate::workspace_msg::hello_may_go(&o.session_id) => {
+                    ("failed", Some(format!("brief {}: its prompt never came (the agent exited, or a startup menu still shows)", job.handle)))
+                }
                 (Ok(_), Some(brief)) => {
                     let r = deliver_recorded(
                         &job.handle,

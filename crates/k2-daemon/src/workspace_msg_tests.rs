@@ -1937,3 +1937,168 @@ fn a_body_cant_start_a_line_that_reads_as_another_sender() {
         assert!(!looks_like_stamp(l), "{l:?} reads as a stamp");
     }
 }
+
+// ── 0.46.19 — Claude's Bypass Permissions accept menu ────────────────
+//
+// A fresh Claude launched with bypass permissions opens on a one-time
+// menu whose default is "No, exit". An Enter from K2 must never answer
+// it: every inject holds, and a first hello waits for the prompt.
+
+fn bypass_menu_rows() -> Vec<String> {
+    [
+        "╭──────────────────────────────────────────────────────────────────────╮",
+        "│                                                                      │",
+        "│ WARNING: Claude Code running in Bypass Permissions mode              │",
+        "│                                                                      │",
+        "│ In Bypass Permissions mode, Claude Code will not ask for your        │",
+        "│ approval before running potentially dangerous commands.              │",
+        "│                                                                      │",
+        "│ By proceeding, you accept all responsibility for actions taken while │",
+        "│ running in Bypass Permissions mode.                                  │",
+        "│                                                                      │",
+        "│ ❯ 1. No, exit                                                        │",
+        "│   2. Yes, I accept                                                   │",
+        "│                                                                      │",
+        "╰──────────────────────────────────────────────────────────────────────╯",
+        "",
+        "   Enter to confirm · Esc to exit",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect()
+}
+
+fn idle_claude_rows() -> Vec<String> {
+    [
+        "╭───────────────────────────────────────────╮",
+        "│ ✻ Welcome to Claude Code!                 │",
+        "│   cwd: /Users/me/kessel                   │",
+        "╰───────────────────────────────────────────╯",
+        "",
+        "╭───────────────────────────────────────────╮",
+        "│ >                                         │",
+        "╰───────────────────────────────────────────╯",
+        "  ⏵⏵ bypass permissions on (shift+tab to cycle)",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect()
+}
+
+#[test]
+fn bypass_menu_classifier_fires_on_the_menu_with_or_without_its_box() {
+    assert!(screen_shows_claude_bypass_menu(&bypass_menu_rows()));
+    // The cursor moved to "Yes": still the menu.
+    let mut moved = bypass_menu_rows();
+    moved[10] = "│   1. No, exit".into();
+    moved[11] = "│ ❯ 2. Yes, I accept".into();
+    assert!(screen_shows_claude_bypass_menu(&moved));
+    // A version that draws no box.
+    let bare: Vec<String> = ["WARNING: Claude Code running in Bypass Permissions mode", "", "> 1. No, exit", "  2. Yes, I accept"]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+    assert!(screen_shows_claude_bypass_menu(&bare));
+    // It is a startup menu for the first hello too.
+    assert!(screen_shows_startup_menu(&bypass_menu_rows()));
+}
+
+#[test]
+fn bypass_menu_classifier_ignores_the_prompt_and_a_transcript_that_mentions_it() {
+    assert!(!screen_shows_claude_bypass_menu(&idle_claude_rows()));
+    assert!(!screen_shows_startup_menu(&idle_claude_rows()));
+    let talk: Vec<String> = [
+        "⏺ The Bypass Permissions mode menu offers 1. No, exit and 2. Yes, I accept.",
+        "> ",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect();
+    assert!(!screen_shows_claude_bypass_menu(&talk), "a mention is not the menu");
+    // The menu scrolled above the scan window is gone.
+    let mut old = bypass_menu_rows();
+    old.extend((0..BYPASS_MENU_SCAN_ROWS).map(|i| format!("output line {i}")));
+    assert!(!screen_shows_claude_bypass_menu(&old));
+}
+
+#[test]
+fn first_prompt_never_goes_into_a_startup_menu() {
+    let long = Duration::from_secs(600);
+    // The menu: wait, even with the ready signal on, a still screen and
+    // a long wait.
+    assert_eq!(first_prompt_step(true, &bypass_menu_rows(), true, long, long), FirstPrompt::Wait);
+    // A blank screen (nothing drawn yet): wait.
+    assert_eq!(first_prompt_step(true, &["".to_string(), "  ".to_string()], true, long, long), FirstPrompt::Wait);
+    // A trust dialog or a numbered menu (the classify markers): wait.
+    let trust: Vec<String> = ["Do you trust the files in this folder?", "❯ 1. Yes, proceed", "  2. No, exit"]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+    assert_eq!(first_prompt_step(true, &trust, true, long, long), FirstPrompt::Wait);
+    // The prompt, no ready signal yet: wait.
+    assert_eq!(first_prompt_step(true, &idle_claude_rows(), false, long, long), FirstPrompt::Wait);
+    // The prompt, ready, still drawing: wait; still for long enough: go.
+    let short = Duration::from_millis(200);
+    assert_eq!(first_prompt_step(true, &idle_claude_rows(), true, short, short), FirstPrompt::Wait);
+    assert_eq!(first_prompt_step(true, &idle_claude_rows(), true, FIRST_PROMPT_QUIET, short), FirstPrompt::Ready);
+    // Busy (the screen keeps moving): go once the wake ceiling passed.
+    assert_eq!(first_prompt_step(true, &idle_claude_rows(), true, short, DEFAULT_WAKE_TIMEOUT), FirstPrompt::Ready);
+    // Exited ("No, exit" was picked): never send.
+    assert_eq!(first_prompt_step(false, &idle_claude_rows(), true, long, long), FirstPrompt::Died);
+}
+
+#[cfg(unix)]
+fn show_on_cat(live: &session_lookup::LiveSession, rows: &[String]) {
+    let mut text = rows.join("\r\n");
+    text.push_str("\r\n");
+    live.write(text.as_bytes()).expect("prime the screen");
+    std::thread::sleep(Duration::from_millis(400));
+}
+
+#[cfg(unix)]
+#[test]
+fn bypass_menu_on_screen_holds_every_inject_and_types_nothing() {
+    // The chokepoint (every k2 msg, Thread send, wake and hello goes
+    // through it): with the menu on screen nothing is written, so no
+    // Enter can pick "No, exit".
+    let live = spawn_cat_live();
+    show_on_cat(&live, &bypass_menu_rows());
+    let out = inject_and_submit_with_timeout(&live, "[from owner] hello-from-the-first-run", Duration::from_secs(2));
+    assert_eq!(out, InjectOutcome::GateHold, "the menu must hold the send");
+    std::thread::sleep(Duration::from_millis(400));
+    let screen = live.visible_text_rows().join("\n");
+    assert!(!screen.contains("hello-from-the-first-run"), "nothing was typed: {screen}");
+    assert!(live.is_child_alive());
+    live.0.kill();
+}
+
+#[cfg(unix)]
+#[test]
+fn first_prompt_waits_out_the_bypass_menu_and_goes_at_the_prompt() {
+    // A provider whose readiness is its settle (here 0): the screen alone
+    // decides. A plain screen is ready once still; the menu never is.
+    let profile = k2_core::workspace::provider_resume::InjectionProfile {
+        ready_via_bracketed_paste: false,
+        post_spawn_settle: Duration::ZERO,
+    };
+    let ready = spawn_cat_live();
+    show_on_cat(&ready, &idle_claude_rows());
+    assert_eq!(wait_for_first_prompt(&ready, &profile, Duration::from_secs(10)), FirstPrompt::Ready);
+    ready.0.kill();
+
+    let menu = spawn_cat_live();
+    show_on_cat(&menu, &bypass_menu_rows());
+    let t0 = std::time::Instant::now();
+    assert_eq!(wait_for_first_prompt(&menu, &profile, Duration::from_secs(3)), FirstPrompt::Wait, "never ready while the menu shows");
+    assert!(t0.elapsed() >= Duration::from_secs(3), "it waited the whole ceiling");
+    // "No, exit" picked: the agent is gone and nothing is sent.
+    menu.0.kill();
+    let t1 = std::time::Instant::now();
+    loop {
+        if !menu.is_child_alive() || t1.elapsed() > Duration::from_secs(5) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert_eq!(wait_for_first_prompt(&menu, &profile, Duration::from_secs(3)), FirstPrompt::Died);
+}

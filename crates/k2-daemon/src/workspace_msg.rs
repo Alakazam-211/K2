@@ -153,7 +153,7 @@ impl MsgReason {
                 concat!("Peer's canonical session is asleep. Re-run with `--wake` (or use `", cli_name!(), " talk`, which auto-wakes) to wake it and deliver.")
             }
             Self::HitlGateOpen => {
-                concat!("Recipient is sitting on an open permission gate (grok `⚠ Action Required` — its default answer is always-approve, so ", product_name!(), " held the message rather than risk auto-approving). Resolve the gate in the terminal, then re-send.")
+                concat!("Recipient is sitting on an open permission gate where Enter would answer for it (grok `⚠ Action Required`, whose default is always-approve; or Claude's Bypass Permissions accept menu, whose default is No, exit), so ", product_name!(), " held the message. Resolve it in the terminal, then re-send.")
             }
             Self::FolderTrustPending => {
                 concat!("Waiting for the owner to trust the recipient's folder (it has settings that run commands when AI tools start). ", product_name!(), " starts the session and delivers this message when they answer Trust on Thread (or: ", cli_name!(), " workspace trust <folder> --yes).")
@@ -904,7 +904,9 @@ enum InjectOutcome {
     /// Slice 5 hard-safety rule (a): the recipient grok pane's screen
     /// shows an OPEN permission gate — NOTHING was written (the gate's
     /// default selection is always-approve; our submit CRs could grant
-    /// it) → caller reports `hitl_gate_open`. Held, not eaten.
+    /// it) → caller reports `hitl_gate_open`. Held, not eaten. The same
+    /// for Claude's Bypass Permissions accept menu (0.46.19), whose
+    /// default is "No, exit".
     GateHold,
 }
 
@@ -1570,6 +1572,178 @@ fn screen_shows_grok_gate(rows: &[String]) -> bool {
     })
 }
 
+// ── Claude's Bypass Permissions accept menu (0.46.19) ────────────────
+//
+// A Claude Code that was never told yes to Bypass Permissions mode opens
+// on a one-time menu before its prompt:
+//
+//   WARNING: Claude Code running in Bypass Permissions mode
+//   …
+//   ❯ 1. No, exit
+//     2. Yes, I accept
+//   Enter to confirm · Esc to exit
+//
+// Its default is "No, exit", so an Enter from K2 (the submit CR, or the
+// insurance CR) would quit the agent. K2 never types into it: every
+// inject holds ([`screen_shows_claude_bypass_menu`] at the chokepoint),
+// and a first hello waits for the agent's prompt
+// ([`wait_for_first_prompt`]) while a person answers the menu.
+
+/// How many bottom screen rows the Bypass Permissions menu scan reads:
+/// the warning box with its option rows fits well inside.
+const BYPASS_MENU_SCAN_ROWS: usize = 24;
+
+/// One screen row with its box edges and a menu cursor taken off,
+/// lowercased: `│ ❯ 1. No, exit │` → `1. no, exit`.
+fn menu_row_text(row: &str) -> String {
+    let t = row.trim().trim_matches(|c: char| c == '│' || c == '|' || c == '┃').trim();
+    let t = t.strip_prefix('❯').or_else(|| t.strip_prefix('>')).unwrap_or(t).trim();
+    t.to_lowercase()
+}
+
+/// Pure: is the bottom of the screen Claude's Bypass Permissions accept
+/// menu? All three must show in the last [`BYPASS_MENU_SCAN_ROWS`] rows:
+/// the mode's name, and the two option rows as menu rows (a row that
+/// starts `1. No, exit`, one that starts `2. Yes, I accept`), so a
+/// transcript that only mentions the menu never holds a send.
+pub(crate) fn screen_shows_claude_bypass_menu(rows: &[String]) -> bool {
+    let start = rows.len().saturating_sub(BYPASS_MENU_SCAN_ROWS);
+    let tail: Vec<String> = rows[start..].iter().map(|r| menu_row_text(r)).collect();
+    tail.iter().any(|r| r.contains("bypass permissions mode"))
+        && tail.iter().any(|r| r.starts_with("1. no, exit"))
+        && tail.iter().any(|r| r.starts_with("2. yes, i accept"))
+}
+
+/// How many bottom rows the first hello's menu check reads.
+const FIRST_PROMPT_MENU_SCAN_ROWS: usize = 24;
+
+/// How long a just-started agent's screen must stay unchanged, with its
+/// ready signal on, before its first hello goes in (the post-flip settle
+/// of [`deliver_post_wake`], as one stability window).
+const FIRST_PROMPT_QUIET: Duration = Duration::from_millis(1000);
+
+/// How long a first hello waits for the agent's prompt: long enough for
+/// a person to answer a startup menu in the terminal. Past it the hello
+/// is not sent (it is never typed into a menu).
+pub(crate) const FIRST_PROMPT_CEILING: Duration = Duration::from_secs(30 * 60);
+
+/// Poll cadence while a startup menu shows (a person is answering it).
+const FIRST_PROMPT_MENU_POLL: Duration = Duration::from_millis(500);
+
+/// Pure: a startup menu or gate shows at the bottom of the screen, any
+/// K2 recognises (Claude's Bypass Permissions accept, grok's gate, or a
+/// `/cli/terminal/classify` fast-path marker: a numbered menu, a trust
+/// dialog, `Enter to confirm`, …).
+pub(crate) fn screen_shows_startup_menu(rows: &[String]) -> bool {
+    if screen_shows_claude_bypass_menu(rows) || screen_shows_grok_gate(rows) {
+        return true;
+    }
+    let start = rows.len().saturating_sub(FIRST_PROMPT_MENU_SCAN_ROWS);
+    crate::classify_routes::screen_shows_menu(&rows[start..].join("\n"))
+}
+
+/// One look at a just-started agent, for its first hello.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FirstPrompt {
+    /// The prompt is ready: send.
+    Ready,
+    /// Not yet (a blank screen, a startup menu, no ready signal, still
+    /// drawing).
+    Wait,
+    /// The agent exited (for example "No, exit" was picked): never send.
+    Died,
+}
+
+/// Pure: whether a just-started agent's first hello may go now.
+/// `ready_signal` is the provider's (bracketed paste on for claude and
+/// grok; for a provider whose `?2004h` lies, its settle passed with no
+/// menu on screen). A blank screen or any startup menu
+/// ([`screen_shows_startup_menu`]) always waits, whatever the signal says.
+/// With the signal on, the screen must have been still for
+/// [`FIRST_PROMPT_QUIET`]; an agent already busy (its screen keeps moving)
+/// is sent to once `waited` passes [`DEFAULT_WAKE_TIMEOUT`], as a wake is.
+pub(crate) fn first_prompt_step(alive: bool, rows: &[String], ready_signal: bool, quiet_for: Duration, waited: Duration) -> FirstPrompt {
+    if !alive {
+        return FirstPrompt::Died;
+    }
+    if rows.iter().all(|r| r.trim().is_empty()) || screen_shows_startup_menu(rows) || !ready_signal {
+        return FirstPrompt::Wait;
+    }
+    if quiet_for >= FIRST_PROMPT_QUIET || waited >= DEFAULT_WAKE_TIMEOUT {
+        FirstPrompt::Ready
+    } else {
+        FirstPrompt::Wait
+    }
+}
+
+/// Wait until `live` (just started) shows its input prompt, polling
+/// [`first_prompt_step`], or `ceiling` passes ([`FirstPrompt::Wait`]: do
+/// not send).
+pub(crate) fn wait_for_first_prompt(
+    live: &session_lookup::LiveSession,
+    profile: &k2_core::workspace::provider_resume::InjectionProfile,
+    ceiling: Duration,
+) -> FirstPrompt {
+    let start = std::time::Instant::now();
+    let mut last: Option<Vec<String>> = None;
+    let mut stable_since = start;
+    // Since the screen last showed a menu or nothing: a provider whose
+    // `?2004h` lies counts its settle from here.
+    let mut clear_since = start;
+    loop {
+        let alive = live.is_child_alive();
+        let rows = live.visible_text_rows();
+        let now = std::time::Instant::now();
+        if last.as_ref() != Some(&rows) {
+            stable_since = now;
+        }
+        let blocked = rows.iter().all(|r| r.trim().is_empty()) || screen_shows_startup_menu(&rows);
+        if blocked {
+            clear_since = now;
+        }
+        let ready_signal = if profile.ready_via_bracketed_paste {
+            live.bracketed_paste_active()
+        } else {
+            now.duration_since(clear_since) >= profile.post_spawn_settle.max(WAKE_MIN_SETTLE)
+        };
+        let step = first_prompt_step(alive, &rows, ready_signal, now.duration_since(stable_since), now.duration_since(start));
+        if step != FirstPrompt::Wait {
+            return step;
+        }
+        if start.elapsed() >= ceiling {
+            log_debug!(
+                "[msg/first-prompt] session={} no prompt within {}s ({}); the hello is not sent",
+                live.session_id(),
+                ceiling.as_secs(),
+                if blocked { "a startup menu still shows" } else { "no ready signal" }
+            );
+            return FirstPrompt::Wait;
+        }
+        last = Some(rows);
+        std::thread::sleep(if blocked { FIRST_PROMPT_MENU_POLL } else { WAKE_QUIESCE_POLL });
+    }
+}
+
+/// Before a just-started agent's first hello (Kessel at first run, a
+/// template hire's hello): wait for the session `session_id`'s input
+/// prompt ([`wait_for_first_prompt`], up to [`FIRST_PROMPT_CEILING`]).
+/// True: send now. False: the agent exited, or no prompt came (a startup
+/// menu still shows): do not send. A session that isn't live (any more)
+/// is true: the delivery wakes it and waits as a wake does, and the
+/// chokepoint still holds on Claude's Bypass Permissions menu.
+pub(crate) fn hello_may_go(session_id: &str) -> bool {
+    let Some(live) = SessionId::parse(session_id).and_then(|sid| session_lookup::lookup_by_session_id(&sid)) else {
+        return true;
+    };
+    let provider = live
+        .command()
+        .and_then(|c| k2_core::workspace::provider_resume::provider_resume_for_command(&c))
+        .map(|p| p.provider)
+        .unwrap_or("");
+    let profile = k2_core::workspace::provider_resume::injection_profile_for_provider(provider);
+    wait_for_first_prompt(&live, &profile, FIRST_PROMPT_CEILING) == FirstPrompt::Ready
+}
+
 /// Inject `payload` + submit into `live`, with paste framing and an
 /// insurance Enter for latency — **serialized by the per-session
 /// injection lock** (Composer 1a, D1/D2/D5/D7).
@@ -1716,6 +1890,16 @@ fn inject_framed_locked(live: &session_lookup::LiveSession, payload: &str, untru
     if grok_gate_open(live) {
         log_debug!(
             "[msg/inject] session={} grok permission gate open — holding delivery (hitl_gate_open)",
+            live.session_id()
+        );
+        return InjectOutcome::GateHold;
+    }
+    // 0.46.19: never into Claude's Bypass Permissions accept menu, whose
+    // default is "No, exit": the submit CR would quit the agent. Held
+    // until a person answers it in the terminal.
+    if screen_shows_claude_bypass_menu(&live.visible_text_rows()) {
+        log_debug!(
+            "[msg/inject] session={} Claude's Bypass Permissions menu is open — holding delivery (hitl_gate_open)",
             live.session_id()
         );
         return InjectOutcome::GateHold;
@@ -2449,7 +2633,7 @@ fn inject_live(
             return MsgResponse::fail(MsgReason::PtyStalled);
         }
         InjectOutcome::GateHold => {
-            log_debug!("[msg/inject_live] grok permission gate open — hitl_gate_open");
+            log_debug!("[msg/inject_live] a menu where Enter would answer is open (grok's gate, Claude's Bypass Permissions accept) — hitl_gate_open");
             return MsgResponse::fail(MsgReason::HitlGateOpen);
         }
     }

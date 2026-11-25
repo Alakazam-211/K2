@@ -209,6 +209,13 @@ const PERMISSION_MARKERS: &[&str] = &[
     "waiting for approval",
 ];
 
+/// True when `screen` sits on a menu or gate any marker here knows (the
+/// fast path fires). A first hello waits while one shows
+/// (`workspace_msg::wait_for_first_prompt`).
+pub(crate) fn screen_shows_menu(screen: &str) -> bool {
+    fast_path_detect(screen).is_some()
+}
+
 /// Best-effort detector. Returns `Some(ClassifyResult)` (always
 /// `is_hitl=true`, `source=Fastpath`) when a marker fires, else `None`.
 fn fast_path_detect(screen: &str) -> Option<ClassifyResult> {

@@ -74,9 +74,10 @@ pub(crate) fn take(workspace_id: &str, path: &str) -> Option<String> {
     }
 }
 
-/// Start the agent's session if it isn't running, then deliver `hello` and
-/// `onboard` after it, in order, off the caller's thread. A failure is
-/// logged; the agent stands either way.
+/// Start the agent's session if it isn't running, wait for its prompt
+/// (`workspace_msg::hello_may_go`), then deliver `hello` and `onboard`
+/// after it, in order, off the caller's thread. A failure is logged; the
+/// agent stands either way.
 pub(crate) fn send(path: &str, handle: &str, hello: String, onboard: Option<String>, from: String, sender: Sender) {
     #[cfg(test)]
     {
@@ -88,8 +89,18 @@ pub(crate) fn send(path: &str, handle: &str, hello: String, onboard: Option<Stri
         let (path, handle) = (path.to_string(), handle.to_string());
         let label = handle.clone();
         let spawned = crate::rt::spawn("template-hello", move || {
-            if let Err(e) = crate::canonical_session::ensure_canonical_session(&path) {
-                k2_core::log_debug!("[template-hello] {handle}: launch failed: {e}");
+            let session = match crate::canonical_session::ensure_canonical_session(&path) {
+                Ok(o) => o.session_id,
+                Err(e) => {
+                    k2_core::log_debug!("[template-hello] {handle}: launch failed: {e}");
+                    return;
+                }
+            };
+            // A just-started agent may open on a startup menu (Claude's
+            // Bypass Permissions accept, whose default is "No, exit"): the
+            // hello waits for its prompt and never answers the menu.
+            if !crate::workspace_msg::hello_may_go(&session) {
+                k2_core::log_debug!("[template-hello] {handle}: not sent (the agent exited, or its prompt never came)");
                 return;
             }
             for text in std::iter::once(hello).chain(onboard) {

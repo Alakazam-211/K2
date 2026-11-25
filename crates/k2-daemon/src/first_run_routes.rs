@@ -884,12 +884,14 @@ pub(crate) static TEST_LAUNCHES: parking_lot::Mutex<Vec<(String, Option<String>)
 /// first-chat picker does: `ensure-pinned-chat` with `harness`. The pick is
 /// saved as its default agent and the chat starts on it, so a server that
 /// has never had a pinned chat doesn't answer `409 harness_choice_needed`
-/// (`pinned_chat_choice`) and the person isn't asked again.
-fn start_chat(path: &str, tool: &str) -> Result<(), String> {
+/// (`pinned_chat_choice`) and the person isn't asked again. Ok: the chat's
+/// PTY session id (empty when the answer names none).
+fn start_chat(path: &str, tool: &str) -> Result<String, String> {
     let body = json!({ "project": path, "harness": tool }).to_string();
     let r = crate::pinned_chat::handle_ensure_pinned_chat(body.as_bytes());
     if r.status.starts_with('2') {
-        Ok(())
+        let v: Value = serde_json::from_str(&r.body).unwrap_or(Value::Null);
+        Ok(v["sessionId"].as_str().unwrap_or_default().to_string())
     } else {
         Err(format!("{}: {}", r.status, r.body))
     }
@@ -897,8 +899,10 @@ fn start_chat(path: &str, tool: &str) -> Result<(), String> {
 
 /// Start the new agent's pinned chat on the chosen tool ([`start_chat`]),
 /// then deliver its first-start `hello` off the request thread
-/// (`hire_routes`' launch pattern). The agent stands whether or not this
-/// works.
+/// (`hire_routes`' launch pattern), once its prompt is ready
+/// (`workspace_msg::hello_may_go`): a fresh Claude opens on its Bypass
+/// Permissions menu, whose default is "No, exit", and the hello's Enter
+/// must never answer it. The agent stands whether or not this works.
 fn launch(path: String, handle: String, tool: &str, hello: Option<String>, from: String, sender: crate::hire_routes::Sender) {
     let started = start_chat(&path, tool);
     if let Err(e) = &started {
@@ -911,11 +915,15 @@ fn launch(path: String, handle: String, tool: &str, hello: Option<String>, from:
     }
     #[cfg(not(test))]
     {
-        if started.is_err() {
+        let Ok(session_id) = started else {
             return;
-        }
+        };
         let spawned = crate::rt::spawn("first-run-launch", move || {
             if let Some(brief) = hello {
+                if !crate::workspace_msg::hello_may_go(&session_id) {
+                    k2_core::log_debug!("[first-run] hello {handle}: not sent (the agent exited, or its prompt never came)");
+                    return;
+                }
                 let (r, _) = crate::hire_routes::deliver_recorded(
                     &handle,
                     &brief,

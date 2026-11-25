@@ -2,7 +2,7 @@
   "generatedBy": "contract-gen",
   "regen": "cargo run -p k2-core --bin contract-gen",
   "catalogVersion": 56,
-  "catalogSha256": "55e8bf5dafb3374e12b58c65e03bdf7870ad5203f575327b9f8aad1afa4117de",
+  "catalogSha256": "acd878f38ab9b6a5f0242876c4e9c9c7ded5db5098394d2465eca90daea4425f",
   "runtimeSha256": "92df683d1130bee4e59d32c9d1937728993a75d6fd590b56314529ebc68f8ab5",
   "files": {
     "cli/k2": "d52b4e8cef5a8e0e1f85d7d65f2f35de5910cd5cecef08ad4f875dfbd236e0ea",
@@ -14,7 +14,7 @@
     "sdk/generated/k2-frame.js": "7bd8c1e35f3bbb7cd390c862003fdf5c9b6317c3565c17d0b07d8bb9d8ccee16",
     "sdk/generated/k2.d.ts": "3572db06fac77c5b0368031061110aeb4eed16edcf54bac7a6b9c5a463d78afa",
     "sdk/generated/phone-verbs.json": "a2639178faae3067f1ff1ad5c193bf56323dada37202ea6956e131ea5313f8e0",
-    "sdk/server/src/generated/verbs.ts": "9123e897c881f35125ac21891ab4d12c4c19113951c226852f38fb26a6ba84cf",
+    "sdk/server/src/generated/verbs.ts": "344830f78dedec5f9afd1662feb591c52a4f9709df579fd076bd9ec70e214cb6",
     "src/renderer/lib/k2-caps.generated.ts": "f9a8cdbf02586e8ee40085058a19a5c95ca226b1ce75a296c37c6ab97c220847",
     "src/renderer/lib/zen/zen-verbs.generated.ts": "4d79d482728b2fa0edf88c8c1d23d81e5010d2dd3f0ab0a8d1babd989f2083ba"
   }

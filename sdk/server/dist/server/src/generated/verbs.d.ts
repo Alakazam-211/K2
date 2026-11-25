@@ -10546,7 +10546,7 @@ export interface WalletLogin {
     readonly provider: string;
     /** Seconds since the epoch. */
     readonly startedAt: number;
-    /** signing_in, waiting_for_browser, waiting_for_code, signed_in, failed, cancelled or timed_out. */
+    /** installing (the server is installing the tool first; the code step follows), signing_in, waiting_for_browser, waiting_for_code, signed_in, failed, cancelled or timed_out. Treat any other state as in progress. */
     readonly state: string;
     /** The whole sign-in URL: open and copy exactly this. */
     readonly url: string | null;

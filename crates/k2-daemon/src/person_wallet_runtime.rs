@@ -184,26 +184,29 @@ pub fn start(item: &Item, new_item: bool, prev_state: &str) -> Result<PersonLogi
     env.insert("BROWSER".into(), browser.to_string_lossy().into_owned());
     env.insert("K2_CELL".into(), "login".into());
     env.insert("NO_OPEN_BROWSER".into(), "1".into());
+    // A CLI missing from the PATH the login terminal runs with is
+    // installed first, the same way a server sign-in does it.
+    let need = rt::cli_need(&program, &env);
+    if need == rt::CliNeed::NoInstaller {
+        let _ = std::fs::remove_dir_all(&dir);
+        return Err(WalletError::Conflict("cli_not_installed", rt::not_installed_hint(tool, &program)));
+    }
+    let installing = need == rt::CliNeed::Install;
     let cfg = DaemonPtyConfig {
         cols: rt::LOGIN_COLS,
         rows: rt::LOGIN_ROWS,
         cwd: Some(slot.clone()),
-        program: Some(program),
+        program: Some(program.clone()),
         args,
         env,
         drain_on_exit: true,
         label: format!("{} sign-in (wallet)", tool.display()),
         ..Default::default()
     };
-    let pty = match DaemonPtySession::spawn(cfg) {
-        Ok(p) => p,
-        Err(e) => {
-            let _ = std::fs::remove_dir_all(&dir);
-            return Err(WalletError::Io(format!("could not start {} sign-in: {e}", tool.display())));
-        }
-    };
-    let events = pty.subscribe_events();
-    with_conn(|c| pw::set_state(c, &item.id, state::SIGNING_IN, None))?;
+    if let Err(e) = with_conn(|c| pw::set_state(c, &item.id, state::SIGNING_IN, None)) {
+        let _ = std::fs::remove_dir_all(&dir);
+        return Err(e);
+    }
     let l = PLogin {
         login_id: login_id.clone(),
         item_id: item.id.clone(),
@@ -213,9 +216,9 @@ pub fn start(item: &Item, new_item: bool, prev_state: &str) -> Result<PersonLogi
         started_at: chrono::Utc::now().timestamp(),
         started: Instant::now(),
         finished: None,
-        pty: Some(pty),
-        dir,
-        state: "signing_in".into(),
+        pty: None,
+        dir: dir.clone(),
+        state: if installing { "installing".into() } else { "signing_in".into() },
         url: None,
         code: None,
         needs_paste: false,
@@ -224,14 +227,72 @@ pub fn start(item: &Item, new_item: bool, prev_state: &str) -> Result<PersonLogi
         prev_state: prev_state.to_string(),
         cancel: false,
     };
-    let v = view_of(&l);
     lock_logins().insert(login_id.clone(), l);
-    let id = login_id.clone();
+    let started = if installing {
+        let id = login_id.clone();
+        rt::install_in_background(format!("wallet-install-{}", &login_id[7..13]), tool, program, move |outcome| after_install(&id, cfg, outcome))
+            .map_err(|e| WalletError::Io(e.to_string()))
+    } else {
+        launch(&login_id, cfg)
+    };
+    if let Err(e) = started {
+        lock_logins().remove(&login_id);
+        let _ = std::fs::remove_dir_all(&dir);
+        give_back(&item.id, tool, prev_state, new_item);
+        return Err(e);
+    }
+    view(&login_id, &item.principal_id).ok_or(WalletError::NotFound(login_id))
+}
+
+/// Start the login terminal for a sign-in already in the map, and its
+/// watcher. A failed start leaves the sign-in to its caller to end.
+fn launch(login_id: &str, cfg: DaemonPtyConfig) -> Result<(), WalletError> {
+    let tool = lock_logins().get(login_id).map(|l| l.tool).ok_or_else(|| WalletError::NotFound(login_id.to_string()))?;
+    let pty = DaemonPtySession::spawn(cfg).map_err(|e| WalletError::Io(format!("could not start {} sign-in: {e}", tool.display())))?;
+    let events = pty.subscribe_events();
+    let mut pty = Some(pty);
+    if let Some(l) = lock_logins().get_mut(login_id) {
+        l.pty = pty.take();
+        // The 15 minutes are the sign-in's, not the installer's.
+        l.started = Instant::now();
+        if l.state == "installing" {
+            l.state = "signing_in".into();
+        }
+    }
+    if let Some(p) = pty {
+        p.kill();
+        return Err(WalletError::NotFound(login_id.to_string()));
+    }
+    let id = login_id.to_string();
     std::thread::Builder::new()
         .name(format!("wallet-login-{}", &login_id[7..13]))
         .spawn(move || watch(id, events))
         .map_err(|e| WalletError::Io(e.to_string()))?;
-    Ok(v)
+    Ok(())
+}
+
+/// After the installer ([`rt::install_in_background`]): start the
+/// sign-in, or end it failed (the installer's own words) or cancelled.
+fn after_install(login_id: &str, cfg: DaemonPtyConfig, outcome: Result<(), String>) {
+    let Some((cancelled, item_id, tool, prev_state, new_item)) = lock_logins()
+        .get(login_id)
+        .map(|l| (l.cancel, l.item_id.clone(), l.tool, l.prev_state.clone(), l.new_item))
+    else {
+        return;
+    };
+    if cancelled {
+        give_back(&item_id, tool, &prev_state, new_item);
+        finish(login_id, "cancelled", None);
+        return;
+    }
+    let failed = match outcome {
+        Err(words) => Some(words),
+        Ok(()) => launch(login_id, cfg).err().map(|e| e.to_string()),
+    };
+    if let Some(words) = failed {
+        give_back(&item_id, tool, &prev_state, new_item);
+        finish(login_id, "failed", Some(words));
+    }
 }
 
 /// Tests: a running sign-in for `item` whose screen showed `url` / `code`

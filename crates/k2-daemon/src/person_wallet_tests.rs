@@ -635,3 +635,88 @@ fn person_sign_ins_capture_the_whole_link_from_real_shaped_output() {
     let t = tick(b"visit https://claude.ai/cut", &format!("{CLAUDE}\n"), Tool::Claude);
     assert_eq!(t.url.as_deref(), Some(CLAUDE));
 }
+
+// ── A missing CLI is installed before a person's sign-in ────────────
+
+/// Puts the real installer back when the test ends (even on a panic).
+struct FakeInstaller;
+
+impl Drop for FakeInstaller {
+    fn drop(&mut self) {
+        crate::llm_accounts_runtime::set_cli_installer_for_tests(None);
+    }
+}
+
+fn sq(p: &std::path::Path) -> String {
+    format!("'{}'", p.to_string_lossy().replace('\'', "'\\''"))
+}
+
+#[cfg(unix)]
+#[test]
+fn a_person_sign_in_installs_a_missing_cli_first() {
+    let f = fx("install");
+    // The fake CLI: its sign-in prints a link and waits for a pasted code.
+    let shims = k2_core::test_env::AgentShim::with_body(
+        "if [ \"$1\" = auth ]; then printf 'Visit https://claude.ai/oauth/authorize?state=pw1\\n'; printf 'Paste code here if prompted > '; read c; exit 0; fi\nexec cat",
+    );
+    let shim_dir = shims.dir().to_path_buf();
+    let aside = k2_core::test_env::unique_temp_path("pw-install");
+    std::fs::create_dir_all(&aside).unwrap();
+    let src = aside.join("claude.src");
+    std::fs::rename(shim_dir.join("claude"), &src).unwrap();
+    let go = aside.join("go");
+    let ran = aside.join("ran");
+    // Waits (at most 20 s) for the test to say go, then puts the CLI on
+    // the PATH: never a real install.
+    let script = format!(
+        "printf x > {ran}; i=0; while [ ! -f {go} ] && [ $i -lt 200 ]; do /bin/sleep 0.1; i=$((i+1)); done; /bin/cp {src} {dst} && /bin/chmod 755 {dst}",
+        ran = sq(&ran),
+        go = sq(&go),
+        src = sq(&src),
+        dst = sq(&shim_dir.join("claude")),
+    );
+    let dir = shim_dir.clone();
+    crate::llm_accounts_runtime::set_cli_installer_for_tests(Some(std::sync::Arc::new(move |program: &str| {
+        let d = dir.clone();
+        k2_core::terminal::ensure_cli::ensure_cli_with_shell(program, &script, move || d.to_string_lossy().into_owned()).map(|_| ())
+    })));
+    let _fake = FakeInstaller;
+
+    let (s, v, _) = skin_call(Some(&f.alice), ADD, true, json!({"provider": "claude", "label": "mine"}), &[]);
+    assert_eq!(s, 200, "the add answers at once, the install runs behind it: {v}");
+    assert_eq!(v["login"]["state"], json!("installing"), "{v}");
+    assert_eq!(v["login"]["done"], json!(false));
+    let login = v["login"]["loginId"].as_str().unwrap().to_string();
+    assert!(v["item"]["id"].is_string(), "{v}");
+    let status = |want: &dyn Fn(&J) -> bool| -> J {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        loop {
+            let (s, v, _) = skin_call(Some(&f.alice), LOGIN_STATUS, false, json!({}), &[("loginId", &login)]);
+            assert_eq!(s, 200, "{v}");
+            if want(&v["login"]) {
+                return v["login"].clone();
+            }
+            assert!(std::time::Instant::now() < deadline, "never reached; last: {v}");
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+    };
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while !ran.exists() {
+        assert!(std::time::Instant::now() < deadline, "the installer never ran");
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    assert_eq!(status(&|_| true)["state"], json!("installing"));
+
+    std::fs::write(&go, "").unwrap();
+    let l = status(&|l| l["needsPaste"] == json!(true));
+    assert_eq!(l["state"], json!("waiting_for_code"), "{l}");
+    assert_eq!(l["url"], json!("https://claude.ai/oauth/authorize?state=pw1"), "{l}");
+
+    let (s, _, _) = skin_call(Some(&f.alice), LOGIN_CANCEL, true, json!({"loginId": &login}), &[]);
+    assert_eq!(s, 200);
+    let l = status(&|l| l["done"] == json!(true));
+    assert_eq!(l["state"], json!("cancelled"), "{l}");
+    // (The item's own clean-up runs on the sign-in's threads, which use
+    // the shared test DB, not this test's scoped one: not asserted here.)
+    let _ = std::fs::remove_dir_all(&aside);
+}

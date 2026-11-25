@@ -791,19 +791,12 @@ pub fn start_login(
     lock_logins().insert(login_id.clone(), login);
 
     if installing {
-        // The installer can take minutes: never on the request thread.
-        // Counted with the watchers, so a test waiting for quiet waits
-        // for it too (it emits, and may start a watcher).
-        WATCHERS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let id = login_id.clone();
-        let spawned = std::thread::Builder::new()
-            .name(format!("llm-install-{}", &login_id[6..12]))
-            .spawn(move || {
-                install_then_launch(&id, tool, spec);
-                WATCHERS.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
-            });
+        let program = spec.program.clone();
+        let spawned = install_in_background(format!("llm-install-{}", &login_id[6..12]), tool, program, move |outcome| {
+            after_install(&id, tool, spec, outcome)
+        });
         if let Err(e) = spawned {
-            WATCHERS.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
             lock_logins().remove(&login_id);
             let _ = std::fs::remove_dir_all(&dir);
             return Err(WalletError::Io(e.to_string()));
@@ -905,10 +898,9 @@ fn launch(login_id: &str, spec: LaunchSpec, db_wait: Duration) -> Result<(), Wal
     Ok(())
 }
 
-/// The installer thread: install the CLI, then start the sign-in; or end
-/// the login failed (the installer's own words) or cancelled.
-fn install_then_launch(login_id: &str, tool: Tool, spec: LaunchSpec) {
-    let outcome = install_cli(&spec.program);
+/// After the installer: start the sign-in, or end the login failed (the
+/// installer's own words) or cancelled.
+fn after_install(login_id: &str, tool: Tool, spec: LaunchSpec, outcome: Result<(), String>) {
     let Some((cancelled, account_id, prev_state, new_entry)) = lock_logins()
         .get(login_id)
         .map(|l| (l.cancel, l.account_id.clone(), l.prev_state.clone(), l.new_entry))
@@ -921,7 +913,7 @@ fn install_then_launch(login_id: &str, tool: Tool, spec: LaunchSpec) {
         return;
     }
     let failed = match outcome {
-        Err(e) => Some(install_failed_words(tool, &e)),
+        Err(words) => Some(words),
         Ok(()) => launch(login_id, spec, LOGIN_TOOL_WAIT).err().map(|e| e.to_string()),
     };
     match failed {
@@ -935,9 +927,30 @@ fn install_then_launch(login_id: &str, tool: Tool, spec: LaunchSpec) {
 
 // ── A missing CLI at sign-in ────────────────────────────────────────
 
+/// Install `program` on a thread of its own (an installer can take
+/// minutes: never on a request thread), then call `then` with `Ok`, or
+/// `Err` holding the words a login shows ([`install_failed_words`]).
+/// Server and person sign-ins both start their installs here. Counted
+/// with the sign-in watchers, so a test waiting for quiet waits for it.
+pub(crate) fn install_in_background<F>(thread_name: String, tool: Tool, program: String, then: F) -> std::io::Result<()>
+where
+    F: FnOnce(Result<(), String>) + Send + 'static,
+{
+    WATCHERS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    let spawned = std::thread::Builder::new().name(thread_name).spawn(move || {
+        let outcome = install_cli(&program).map_err(|e| install_failed_words(tool, &e));
+        then(outcome);
+        WATCHERS.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+    });
+    if spawned.is_err() {
+        WATCHERS.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+    }
+    spawned.map(|_| ())
+}
+
 /// Is the tool's CLI ready for its login terminal?
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum CliNeed {
+pub(crate) enum CliNeed {
     Ready,
     /// Missing, and the fixed install table has a command for it.
     Install,
@@ -947,7 +960,7 @@ enum CliNeed {
 
 /// Resolved exactly as the login terminal's spawn resolves it (same child
 /// PATH, same test guard, Windows PATHEXT).
-fn cli_need(program: &str, env: &HashMap<String, String>) -> CliNeed {
+pub(crate) fn cli_need(program: &str, env: &HashMap<String, String>) -> CliNeed {
     if k2_core::terminal::daemon_pty::preflight_program(program, env).is_ok() {
         CliNeed::Ready
     } else if k2_core::terminal::ensure_cli::fixed_install_command(program).is_some() {
@@ -985,7 +998,7 @@ fn install_failed_words(tool: Tool, err: &str) -> String {
     format!("{PRODUCT_NAME} could not install {}: {words}", tool.display())
 }
 
-fn not_installed_hint(tool: Tool, program: &str) -> String {
+pub(crate) fn not_installed_hint(tool: Tool, program: &str) -> String {
     format!(
         "{} is not installed on this server, and {PRODUCT_NAME} has no installer for it here. \
          Install the {program} command on this server so it is on the PATH agents run with, then try again.",

@@ -29,10 +29,11 @@ use std::ffi::OsStr;
 use std::io::Read;
 
 use k2_root_proto::podman::*;
+use k2_root_proto::words::ours;
 use serde_json::{json, Value as J};
 
 use crate::apps::{
-    app_user, apparmor_parser, ensure_subdir, exists, file_state, kread, put,
+    app_user, apparmor_parser, ensure_subdir, exists, file_state_ours, kread, put_ours,
     read_cfg, read_cfg_text, split, tool_version, unput,
 };
 use crate::ctx::{Ctx, Fail, HResult};
@@ -202,10 +203,11 @@ fn install_tree(ctx: &Ctx, members: &[(&'static Member, Vec<u8>)], marker_bytes:
     Ok(true)
 }
 
-/// The generator file is K2's (second line is the mark).
+/// The generator file is the root helper's (second line is the mark, in
+/// either words).
 fn generator_is_ours(ctx: &Ctx) -> Option<bool> {
     let b = read_cfg(ctx, USER_GENERATOR, 64 * 1024).ok().flatten()?;
-    Some(String::from_utf8_lossy(&b).lines().nth(1) == Some(GENERATOR_MARK))
+    Some(String::from_utf8_lossy(&b).lines().nth(1).is_some_and(is_generator_mark))
 }
 
 fn userns_restricted(ctx: &Ctx) -> bool {
@@ -219,7 +221,7 @@ fn install_config(ctx: &Ctx, uid: u32) -> HResult<J> {
     let _ = ensure_subdir(ctx, "/etc", split(ETC_CONTAINERS).1)?;
     let _ = ensure_subdir(ctx, ETC_CONTAINERS, ROOTLESS_CONF_D_NAME)?;
     let cd = ensure_subdir(ctx, ROOTLESS_CONF_PARENT, &uid.to_string())?;
-    changed |= put(ctx, &cd, ROOTLESS_CONF_FILE, rootless_conf().as_bytes())?;
+    changed |= put_ours(ctx, &cd, ROOTLESS_CONF_FILE, rootless_conf_in)?;
 
     // Quadlet for k2app. Never over a generator K2 didn't write.
     if generator_is_ours(ctx) == Some(false) {
@@ -229,10 +231,11 @@ fn install_config(ctx: &Ctx, uid: u32) -> HResult<J> {
     }
     let gd = ensure_subdir(ctx, "/etc/systemd", split(USER_GENERATORS).1)?;
     let want = user_generator(uid);
+    // A generator in the old words is current: left as it is.
     let same = gd
         .read_file(OsStr::new(USER_GENERATOR_NAME), 64 * 1024)
         .map_err(|e| Fail::io_err("read", e))?
-        .is_some_and(|b| b == want.as_bytes());
+        .is_some_and(|b| ours(&b, |w| user_generator_in(w, uid)));
     if !same {
         gd.write_atomic(OsStr::new(USER_GENERATOR_NAME), want.as_bytes(), 0o755, ctx.root_owner())
             .map_err(|e| Fail::io_err("write generator", e))?;
@@ -245,7 +248,7 @@ fn install_config(ctx: &Ctx, uid: u32) -> HResult<J> {
             Fail::state("apparmor_missing: this kernel restricts user namespaces through AppArmor but apparmor_parser isn't installed")
         })?;
         let ad = ensure_subdir(ctx, "/etc", "apparmor.d")?;
-        let wrote = put(ctx, &ad, APPARMOR_USERNS_FILE_NAME, apparmor_userns_profiles().as_bytes())?;
+        let wrote = put_ours(ctx, &ad, APPARMOR_USERNS_FILE_NAME, apparmor_userns_profiles_in)?;
         // --replace loads or reloads (idempotent).
         ctx.run_ok(parser, &["--replace", "--write-cache", APPARMOR_USERNS_FILE], None)?;
         changed |= wrote;
@@ -408,13 +411,13 @@ pub fn status_json(ctx: &Ctx) -> J {
         .is_some_and(|a| marker.as_ref().is_some_and(|m| m["sha256"] == a.sha256));
     let uid = app_user(ctx).ok().map(|p| p.uid);
     let conf = match uid {
-        Some(u) => json!(file_state(ctx, &format!("{}/{ROOTLESS_CONF_FILE}", rootless_conf_dir(u)), rootless_conf().as_bytes())),
+        Some(u) => json!(file_state_ours(ctx, &format!("{}/{ROOTLESS_CONF_FILE}", rootless_conf_dir(u)), rootless_conf_in)),
         None => J::Null,
     };
     let generator = match (generator_is_ours(ctx), uid) {
         (None, _) => "missing",
         (Some(false), _) => "foreign",
-        (Some(true), Some(u)) => file_state(ctx, USER_GENERATOR, user_generator(u).as_bytes()),
+        (Some(true), Some(u)) => file_state_ours(ctx, USER_GENERATOR, |w| user_generator_in(w, u)),
         (Some(true), None) => "drift",
     };
     let os = supported_os(&os_release(ctx));
@@ -427,7 +430,7 @@ pub fn status_json(ctx: &Ctx) -> J {
         "conf": conf,
         "generator": generator,
         "apparmor": if userns_restricted(ctx) {
-            json!(file_state(ctx, APPARMOR_USERNS_FILE, apparmor_userns_profiles().as_bytes()))
+            json!(file_state_ours(ctx, APPARMOR_USERNS_FILE, apparmor_userns_profiles_in))
         } else {
             json!("not_needed")
         },

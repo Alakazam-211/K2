@@ -18,6 +18,7 @@ use k2_root_proto::pg_dual::{self as pd, DualNames, DualOp, DualSecret, ForceOid
 use k2_root_proto::pg_major::PgMajor;
 use k2_root_proto::paths::SYSTEMCTL;
 use k2_root_proto::verbs::DbName;
+use k2_root_proto::words::ours;
 use serde_json::{json, Value as J};
 
 use crate::ctx::{Ctx, Fail, HResult};
@@ -85,7 +86,8 @@ pub fn logical_conf(ctx: &Ctx, m: PgMajor, wal_keep_mb: Option<u32>, if_logical:
     no_links_above(ctx, m)?;
     let d = confd(ctx, m)?;
     let body = pd::logical_conf(mb);
-    let changed = file_now.as_deref() != Some(body.as_str());
+    // A drop-in in the old words is current: no rewrite and no reload.
+    let changed = !file_now.as_deref().is_some_and(|f| ours(f.as_bytes(), |w| pd::logical_conf_in(w, mb)));
     if changed {
         d.write_atomic(std::ffi::OsStr::new(pd::LOGICAL_CONF_FILE), body.as_bytes(), 0o644, ctx.root_owner())
             .map_err(|e| Fail::io_err("write the logical drop-in", e))?;

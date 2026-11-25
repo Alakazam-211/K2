@@ -2048,6 +2048,104 @@ fn wal_archive_as_root() {
     assert_eq!(std::fs::read(t.p("/etc/k2-link-target")).unwrap(), b"untouched");
 }
 
+// ── files in the old (K2) words ─────────────────────────────────────────
+
+/// Writes `body` at `abs` (parents made).
+fn put_file(t: &T, abs: &str, body: &str) {
+    let p = t.p(abs);
+    std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+    std::fs::write(p, body).unwrap();
+}
+
+/// Files an older helper wrote in the K2 words are the helper's own: an
+/// add-major leaves its apt files as they are, install-slice reads the
+/// slice as ok (not drift) and reloads nothing, and a start.conf under
+/// the old header reads as its word and is left as it is.
+#[test]
+fn pg_files_in_the_k2_words_are_left_as_they_are() {
+    use k2_root_proto::pg_major as pm;
+    use k2_root_proto::words::Words;
+    let (t, w) = pg_box();
+    let old = [
+        (CREATECLUSTER_DROPIN, pm::createcluster_dropin_in(Words::K2).to_string()),
+        (PGDG_SOURCES, pm::pgdg_sources_in(Words::K2, "noble").unwrap()),
+        (PGDG_PREF, pm::pgdg_pref_in(Words::K2, "noble").unwrap()),
+        (UNATTENDED_DROPIN, pm::unattended_dropin_in(Words::K2).to_string()),
+    ];
+    for (abs, body) in &old {
+        put_file(&t, abs, body);
+    }
+    w.borrow_mut().sim = "Inst postgresql-client-17 (17.11-1.pgdg24.04+2)\nInst postgresql-17 (17.11-1.pgdg24.04+2)\n".into();
+    let v = json(&t.call(&["pg", "add-major", "17"]));
+    assert_eq!((v["result"].as_str(), v["source"].as_str()), (Some("installed"), Some("k2")), "{v}");
+    for (abs, body) in &old {
+        assert_eq!(&std::fs::read_to_string(t.p(abs)).unwrap(), body, "{abs} is left in the old words");
+    }
+
+    // The slice: ok, nothing written, nothing reloaded.
+    put_file(&t, SLICE_UNIT_PATH, pm::slice_unit_in(Words::K2));
+    let n = t.non_query_calls().len();
+    let v = json(&t.call(&["pg", "install-slice"]));
+    assert_eq!((v["changed"].as_bool(), v["drift"].as_bool()), (Some(false), Some(false)), "{v}");
+    assert_eq!(std::fs::read_to_string(t.p(SLICE_UNIT_PATH)).unwrap(), pm::slice_unit_in(Words::K2));
+    assert!(!t.non_query_calls()[n..].iter().any(|c| c.contains("daemon-reload")), "{:?}", &t.non_query_calls()[n..]);
+
+    // start.conf under the old header: read as its word, left as it is.
+    let sc = "/etc/postgresql/16/main/start.conf";
+    let k2_header = "# K2 (pg start-conf): auto | manual | disabled\nmanual\n";
+    put_file(&t, sc, k2_header);
+    let rows = json(&t.call(&["pg", "clusters"]));
+    let main16 = rows["clusters"].as_array().unwrap().iter().find(|c| c["major"] == 16 && c["name"] == "main").unwrap().clone();
+    assert_eq!(main16["startConf"], "manual", "{main16}");
+    let n = t.non_query_calls().len();
+    assert_eq!(json(&t.call(&["pg", "start-conf", "16", "manual"]))["changed"], false);
+    assert_eq!(std::fs::read_to_string(t.p(sc)).unwrap(), k2_header);
+    assert!(!t.non_query_calls()[n..].iter().any(|c| c.contains("daemon-reload")));
+    // A change writes the neutral header.
+    assert_eq!(json(&t.call(&["pg", "start-conf", "16", "auto"]))["changed"], true);
+    assert_eq!(std::fs::read_to_string(t.p(sc)).unwrap(), "# Set by k2-root-helper `pg start-conf`: auto | manual | disabled\nauto\n");
+    never_destructive(&t);
+}
+
+/// A logical drop-in in the old words, at the asked size, is current: no
+/// rewrite and no reload.
+#[test]
+fn a_k2_words_logical_conf_is_neither_rewritten_nor_reloaded() {
+    use k2_root_proto::words::Words;
+    let (t, w) = pg_box();
+    hba_file(&t, 16);
+    answer(&w, "SHOW wal_level", "logical\n");
+    let conf = "/etc/postgresql/16/main/conf.d/97-k2-logical.conf";
+    let old = k2_root_proto::pg_dual::logical_conf_in(Words::K2, 2048);
+    put_file(&t, conf, &old);
+    let v = json(&t.call(&["pg", "logical-conf", "16", "--wal-keep", "2048", "--if-logical"]));
+    assert_eq!((v["changed"].as_bool(), v["reloaded"].as_bool()), (Some(false), Some(false)), "{v}");
+    assert_eq!(std::fs::read_to_string(t.p(conf)).unwrap(), old);
+    assert!(!t.non_query_calls().iter().any(|c| c.ends_with("reload postgresql@16-main")), "{:?}", t.non_query_calls());
+    // Another size is a change, written in the neutral words.
+    let v = json(&t.call(&["pg", "logical-conf", "16", "--wal-keep", "1024", "--if-logical"]));
+    assert_eq!(v["changed"], true, "{v}");
+    assert_eq!(std::fs::read_to_string(t.p(conf)).unwrap(), k2_root_proto::pg_dual::logical_conf(1024));
+}
+
+/// A WAL archive conf in the old words is current: `wal-archive on`
+/// writes nothing and never restarts the cluster.
+#[test]
+fn a_k2_words_wal_archive_conf_is_current_and_restarts_nothing() {
+    use k2_root_proto::words::Words;
+    let (t, _w) = akzm_box();
+    let v = json(&t.call(&["pg", "ensure-cluster", "17-feedback", "5434", "--wal-archive"]));
+    assert_eq!(v["walArchive"], true, "{v}");
+    let old = k2_root_proto::pg_named::wal_archive_conf_in(Words::K2, 17, "feedback");
+    std::fs::write(t.p(FB_CONF), &old).unwrap();
+    let unit = "postgresql@17-feedback.service";
+    let restarts = restarts_of(&t, unit);
+    let v = json(&t.call(&["pg", "wal-archive", "17-feedback", "on"]));
+    assert_eq!((v["changed"].clone(), v["restarted"].clone(), v["walArchive"].clone()), (json!(false), json!(false), json!(true)), "{v}");
+    assert_eq!(std::fs::read_to_string(t.p(FB_CONF)).unwrap(), old);
+    assert_eq!(restarts_of(&t, unit), restarts);
+}
+
 // Point-in-time restore (protocol 19), same fakes.
 #[path = "pg_restore_tests.rs"]
 mod pg_restore_tests;

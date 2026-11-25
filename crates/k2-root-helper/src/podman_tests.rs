@@ -262,6 +262,41 @@ fn ubuntu_userns_restriction_gets_the_apparmor_profiles() {
     assert!(e.msg.starts_with("apparmor_missing"), "{}", e.msg);
 }
 
+/// Files an older helper wrote in the K2 words (the config, the generator
+/// under the old mark, the AppArmor profiles) are the helper's own: status
+/// reads them ok, install leaves them as they are, and uninstall still
+/// knows the generator is its own.
+#[test]
+fn k2_words_podman_files_read_ok_and_are_left_as_they_are() {
+    use k2_root_proto::words::Words;
+    let t = noble_box();
+    write(&t, USERNS_RESTRICT, "1\n");
+    bin(&t, "/usr/sbin/apparmor_parser");
+    let tb = tarball(&[], None);
+    hp::install_with(&t.ctx, &tb, &pin_for(&tb), "ubuntu 24.04".into()).unwrap();
+    let conf = format!("{}/{ROOTLESS_CONF_FILE}", rootless_conf_dir(APP_UID));
+    let old = [
+        (conf.as_str(), rootless_conf_in(Words::K2)),
+        (USER_GENERATOR, user_generator_in(Words::K2, APP_UID)),
+        (APPARMOR_USERNS_FILE, apparmor_userns_profiles_in(Words::K2)),
+    ];
+    for (abs, body) in &old {
+        write(&t, abs, body);
+    }
+    let s = json(&t.call(&["apps", "status"]));
+    for k in ["conf", "generator", "apparmor"] {
+        assert_eq!(s["podmanBundle"][k], "ok", "{k}: {}", s["podmanBundle"]);
+    }
+    let v = hp::install_with(&t.ctx, &tb, &pin_for(&tb), "ubuntu 24.04".into()).unwrap();
+    assert_eq!(v["changed"], false, "{v}");
+    for (abs, body) in &old {
+        assert_eq!(&read(&t, abs), body, "{abs} is left in the old words");
+    }
+    ok(&t.call(&["apps", "podman", "uninstall"]));
+    assert!(!t.p(USER_GENERATOR).exists(), "a generator under the old mark is the helper's");
+    assert!(!t.p(APPARMOR_USERNS_FILE).exists());
+}
+
 #[test]
 fn uninstall_waits_for_apps_then_removes_only_what_install_wrote() {
     let t = noble_box();

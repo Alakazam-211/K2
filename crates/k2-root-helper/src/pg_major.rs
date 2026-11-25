@@ -20,11 +20,12 @@ use std::ffi::OsStr;
 use k2_root_proto::apps::APT_GET;
 use k2_root_proto::paths::{PG_OS_USER, RUNUSER, SYSTEMCTL};
 use k2_root_proto::pg_major::*;
-use k2_root_proto::templates::pg_guc_conf;
+use k2_root_proto::templates::pg_guc_conf_in;
 use k2_root_proto::verbs::{ConnMode, DbName};
+use k2_root_proto::words::{ours, Words};
 use serde_json::{json, Value as J};
 
-use crate::apps::{ensure_subdir, put};
+use crate::apps::{ensure_subdir, put, put_ours};
 use crate::ctx::{Ctx, ExecOut, Fail, HResult, KindStr};
 use crate::fsx::{Dir, Kind};
 
@@ -76,6 +77,15 @@ pub(crate) fn put_at(ctx: &Ctx, abs: &str, bytes: &[u8]) -> HResult<bool> {
     let (parent, name) = split_dyn(abs);
     let d = subdir(ctx, parent)?;
     put(ctx, &d, name, bytes)
+}
+
+/// [`put_at`] for a canned text that has an old K2 form
+/// ([`crate::apps::put_ours`]): a file already in either form is left as
+/// it is, so nothing reloads or restarts for the words alone.
+pub(crate) fn put_at_ours<T: AsRef<[u8]>>(ctx: &Ctx, abs: &str, render: impl Fn(Words) -> T) -> HResult<bool> {
+    let (parent, name) = split_dyn(abs);
+    let d = subdir(ctx, parent)?;
+    put_ours(ctx, &d, name, render)
 }
 
 fn today_days() -> i64 {
@@ -288,7 +298,7 @@ pub fn add_major(ctx: &Ctx, m: PgMajor, dry_run: bool) -> HResult<J> {
         return Ok(p);
     }
     // Before any install: apt never makes a surprise cluster (V9).
-    put_at(ctx, CREATECLUSTER_DROPIN, createcluster_dropin().as_bytes())?;
+    put_at_ours(ctx, CREATECLUSTER_DROPIN, createcluster_dropin_in)?;
     if installed {
         let marked = mark_manual(ctx)?;
         let mut p = plan;
@@ -314,12 +324,12 @@ pub fn add_major(ctx: &Ctx, m: PgMajor, dry_run: bool) -> HResult<J> {
             // apt refuses one URI with two Signed-By values: keep theirs.
             source = "foreign";
         } else {
-            put_at(ctx, PGDG_SOURCES, pgdg_sources(&code).expect("allow-listed").as_bytes())?;
+            put_at_ours(ctx, PGDG_SOURCES, |w| pgdg_sources_in(w, &code).expect("allow-listed"))?;
             source = "k2";
         }
-        put_at(ctx, PGDG_PREF, pgdg_pref(&code).expect("allow-listed").as_bytes())?;
+        put_at_ours(ctx, PGDG_PREF, |w| pgdg_pref_in(w, &code).expect("allow-listed"))?;
         // PGDG's security and minor updates arrive unattended (review #1 M2).
-        put_at(ctx, UNATTENDED_DROPIN, unattended_dropin().as_bytes())?;
+        put_at_ours(ctx, UNATTENDED_DROPIN, unattended_dropin_in)?;
     }
     let before = dpkg_versions(ctx)?;
     ctx.run_ok(ENV, &[FE, APT_GET, "update", "-q"], None)?;
@@ -440,8 +450,9 @@ fn mark_manual(ctx: &Ctx) -> HResult<Vec<String>> {
 pub fn install_slice(ctx: &Ctx) -> HResult<J> {
     let have = read_small(ctx, SLICE_UNIT_PATH, 64 * 1024)?;
     let (changed, drift) = match have {
-        None => (put_at(ctx, SLICE_UNIT_PATH, slice_unit().as_bytes())?, false),
-        Some(b) => (false, b != slice_unit().as_bytes()),
+        None => (put_at_ours(ctx, SLICE_UNIT_PATH, slice_unit_in)?, false),
+        // A slice in the old words is ours too, not drift.
+        Some(b) => (false, !ours(&b, slice_unit_in)),
     };
     if changed {
         ctx.run_ok(SYSTEMCTL, &["daemon-reload"], None)?;
@@ -451,7 +462,7 @@ pub fn install_slice(ctx: &Ctx) -> HResult<J> {
 
 /// Put one K2-created cluster's instance in the slice (at its next start).
 fn slice_in(ctx: &Ctx, m: PgMajor) -> HResult<bool> {
-    let changed = put_at(ctx, &instance_slice_dropin(m.get()), slice_dropin().as_bytes())?;
+    let changed = put_at_ours(ctx, &instance_slice_dropin(m.get()), slice_dropin_in)?;
     if changed {
         ctx.run_ok(SYSTEMCTL, &["daemon-reload"], None)?;
     }
@@ -538,7 +549,7 @@ pub fn ensure_cluster(ctx: &Ctx, m: PgMajor, port: Option<u16>) -> HResult<J> {
             // instructions between the check and pg_createcluster remains;
             // closing it would mean creating the dirs ourselves no-follow.
             no_links_above(ctx, m)?;
-            put_at(ctx, CREATECLUSTER_DROPIN, createcluster_dropin().as_bytes())?;
+            put_at_ours(ctx, CREATECLUSTER_DROPIN, createcluster_dropin_in)?;
             let mt = m.token();
             let pt = port.to_string();
             ctx.run_ok(
@@ -555,8 +566,8 @@ pub fn ensure_cluster(ctx: &Ctx, m: PgMajor, port: Option<u16>) -> HResult<J> {
             }
             no_links_above(ctx, m)?;
             let d = confd(ctx, m)?;
-            put(ctx, &d, CLUSTER_CONF_FILE, cluster_conf().as_bytes())?;
-            put(ctx, &d, k2_root_proto::paths::PG_CONFD_FILE, pg_guc_conf().as_bytes())?;
+            put_ours(ctx, &d, CLUSTER_CONF_FILE, cluster_conf_in)?;
+            put_ours(ctx, &d, k2_root_proto::paths::PG_CONFD_FILE, pg_guc_conf_in)?;
             true
         }
     };
@@ -614,7 +625,7 @@ pub(crate) fn write_start_conf(ctx: &Ctx, etc: &str, auto: bool, before: Option<
         return Err(Fail::state("start.conf is not a regular file"));
     }
     let word = if auto { "auto" } else { "manual" };
-    let body = format!("# K2 (pg start-conf): auto | manual | disabled\n{word}\n");
+    let body = format!("# Set by k2-root-helper `pg start-conf`: auto | manual | disabled\n{word}\n");
     let owner = ctx.real_owners.then_some((st.st_uid, st.st_gid));
     // The owner's "never start" stays (review #1 L3).
     if before == Some("disabled") {
@@ -1403,7 +1414,7 @@ pub fn ensure_named(ctx: &Ctx, m: PgMajor, name: &ClusterName, port: Option<u16>
             .dir(&format!("{}/conf.d", named::etc_dir(m.get(), n)))
             .map_err(|e| Fail::io_err("open the cluster's conf.d", e))?;
         wal_spool(ctx, m, n)?;
-        put(ctx, &d, named::WAL_ARCHIVE_CONF_FILE, named::wal_archive_conf(m.get(), n).as_bytes())?;
+        put_ours(ctx, &d, named::WAL_ARCHIVE_CONF_FILE, |w| named::wal_archive_conf_in(w, m.get(), n))?;
     }
     let unit = named::unit(m.get(), n);
     ctx.run_ok(SYSTEMCTL, &["start", &unit], None)?;
@@ -1495,7 +1506,7 @@ pub(crate) fn create_named_layout(ctx: &Ctx, m: PgMajor, name: &ClusterName, por
         return Err(Fail::state("name_taken: a data or config dir for that name exists; nothing changed"));
     }
     no_links_above_named(ctx, m)?;
-    put_at(ctx, CREATECLUSTER_DROPIN, createcluster_dropin().as_bytes())?;
+    put_at_ours(ctx, CREATECLUSTER_DROPIN, createcluster_dropin_in)?;
     let (mt, pt) = (m.token(), port.to_string());
     let sc = if start_auto { "auto" } else { "manual" };
     ctx.run_ok(
@@ -1514,10 +1525,10 @@ pub(crate) fn create_named_layout(ctx: &Ctx, m: PgMajor, name: &ClusterName, por
     let d = ctx
         .dir(&format!("{etc}/conf.d"))
         .map_err(|e| Fail::io_err("open the cluster's conf.d", e))?;
-    put(ctx, &d, CLUSTER_CONF_FILE, cluster_conf().as_bytes())?;
-    put(ctx, &d, k2_root_proto::paths::PG_CONFD_FILE, pg_guc_conf().as_bytes())?;
+    put_ours(ctx, &d, CLUSTER_CONF_FILE, cluster_conf_in)?;
+    put_ours(ctx, &d, k2_root_proto::paths::PG_CONFD_FILE, pg_guc_conf_in)?;
     install_slice(ctx)?;
-    if put_at(ctx, &named::slice_dropin(m.get(), n), slice_dropin().as_bytes())? {
+    if put_at_ours(ctx, &named::slice_dropin(m.get(), n), slice_dropin_in)? {
         ctx.run_ok(SYSTEMCTL, &["daemon-reload"], None)?;
     }
     Ok(port)
@@ -1573,9 +1584,10 @@ pub fn archive_named(ctx: &Ctx, m: PgMajor, name: &ClusterName, on: bool) -> HRe
     let n = name.as_str();
     let (row, mut rec) = named_of(ctx, m, name)?;
     let confd_abs = format!("{}/conf.d", named::etc_dir(m.get(), n));
-    let want = named::wal_archive_conf(m.get(), n);
+    let want = |w: Words| named::wal_archive_conf_in(w, m.get(), n);
     let file_now = read_small(ctx, &format!("{confd_abs}/{}", named::WAL_ARCHIVE_CONF_FILE), 64 * 1024)?;
-    let file_ok = if on { file_now.as_deref() == Some(want.as_bytes()) } else { file_now.is_none() };
+    // A conf in the old words is current: no rewrite and no restart.
+    let file_ok = if on { file_now.as_deref().is_some_and(|b| ours(b, want)) } else { file_now.is_none() };
     if rec.wal_archive == on && file_ok {
         let mut v = named_json(ctx, &row, &rec);
         v["changed"] = json!(false);
@@ -1592,7 +1604,7 @@ pub fn archive_named(ctx: &Ctx, m: PgMajor, name: &ClusterName, on: bool) -> HRe
     if on {
         wal_spool(ctx, m, n)?;
         let d = ctx.dir(&confd_abs).map_err(|e| Fail::io_err("open the cluster's conf.d", e))?;
-        put(ctx, &d, named::WAL_ARCHIVE_CONF_FILE, want.as_bytes())?;
+        put_ours(ctx, &d, named::WAL_ARCHIVE_CONF_FILE, want)?;
     } else {
         // The conf only. The spool is never removed here.
         crate::apps::unput(ctx, &confd_abs, None, named::WAL_ARCHIVE_CONF_FILE)?;

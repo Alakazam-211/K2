@@ -9,7 +9,7 @@
 //! | POST | `/cli/first-run/show` | | the same body (hidden, finished and skips cleared) |
 //! | POST | `/cli/first-run/skip` | `{"row": "<id>"}` | the same body |
 //! | POST | `/cli/first-run/offer/dismiss` | `{offer?}` | the same body ("Not now" on Meet Kessel, per person; `{"offer": "agent_reports"}`: "Ask me later" on the agent-reports card, the row's skip) |
-//! | POST | `/cli/first-run/kessel` | `{tool?, name?, handle?, focusGroup?}` | `{workspaceId, name, path, focusGroupId, …}` |
+//! | POST | `/cli/first-run/kessel` | `{tool?, name?, handle?, focusGroup?, bypassConsent?}` | `{workspaceId, name, path, focusGroupId, bypassConsent?, …}` |
 //! | POST | `/cli/first-run/chief-of-staff/start` | | `{workspaceId}` |
 //! | POST | `/cli/first-run/chief-of-staff` | `{name, about, tool, focusGroup?}` | `{workspaceId, name, path, focusGroupId, …}` |
 //! | POST | `/cli/first-run/restart` | `{kessel?: bool}` | the status body (Settings → Getting started's "Start setup again") |
@@ -1061,10 +1061,11 @@ fn made(
     CliResponse::ok_json(body.to_string())
 }
 
-/// `POST /cli/first-run/kessel {tool?, name?, handle?, focusGroup?}`: make Kessel
+/// `POST /cli/first-run/kessel {tool?, name?, handle?, focusGroup?, bypassConsent?}`: make Kessel
 /// from the `kessel` template, seat it, put it in the focus group, set the
 /// harness, pinned chat and cards switch, grant the starter set the creator
-/// can give, then launch it with its hello.
+/// can give, record the sheet's accept of Claude's bypass-permissions
+/// question (`bypassConsent: true`, Claude only), then launch it with its hello.
 fn handle_kessel(body: &[u8], actor: &Actor, text: bool) -> CliResponse {
     let v = match json_body(body) {
         Ok(v) => v,
@@ -1108,6 +1109,12 @@ fn handle_kessel(body: &[u8], actor: &Actor, text: bool) -> CliResponse {
             };
         }
     }
+    // Plan 4b v6: the sheet's "Accept for Kessel" (step 2, Claude only).
+    let bypass_consent = match v.get("bypassConsent") {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(b)) => *b,
+        Some(_) => return error("400 Bad Request", "usage", "bypassConsent is true or false"),
+    };
     let _made = MAKE_LOCK.lock();
     match seat_kessel() {
         Ok(Some(kessel)) => {
@@ -1194,10 +1201,16 @@ fn handle_kessel(body: &[u8], actor: &Actor, text: bool) -> CliResponse {
     // C-16: the admin step runs before Kessel's session starts, so where
     // this box can fence, its first session starts fenced (C-16.6).
     let admin_step = admin_agent.then(|| crate::admin_agent::routes::kessel_step(&admin_person));
+    // Before the launch, so Kessel's first spawn reads it.
+    let consent = kessel_bypass_consent(bypass_consent, &tool, &report, &created_by, &from);
     emit_changed(None);
     crate::v1_hire::emit_hire_watches();
     launch(report.path.clone(), report.handle.clone(), &tool, report.hello.clone(), from, crate::hire_routes::Sender::from_hire_caller(&caller, None));
-    let r = crate::agent_access::hire_gate::with_notice(made(&report, group, &granted, &cards, text.then_some(k2_core::first_run_text::Made::Kessel)), &left);
+    let mut r = crate::agent_access::hire_gate::with_notice(made(&report, group, &granted, &cards, text.then_some(k2_core::first_run_text::Made::Kessel)), &left);
+    if let (Some(c), Ok(mut body)) = (consent, serde_json::from_str::<Value>(&r.body)) {
+        body["bypassConsent"] = json!(c);
+        r.body = body.to_string();
+    }
     match admin_step {
         Some(step) => with_admin_step(r, step, text),
         None => r,
@@ -1224,6 +1237,32 @@ fn with_admin_step(r: CliResponse, step: Value, text: bool) -> CliResponse {
             CliResponse { body: Value::Object(o).to_string(), ..r }
         }
         _ => r,
+    }
+}
+
+/// Plan 4b v6: the sheet's "Accept for Kessel", recorded for Kessel's
+/// workspace before its first spawn, by the person making Kessel (this
+/// route's floor is the Agent tab's: the owner token, an Owner or Admin).
+/// Claude only. `None` when not asked; else `accepted`, `not_claude` or
+/// `failed` (Kessel is made either way; without the record Claude asks in
+/// its terminal).
+fn kessel_bypass_consent(asked: bool, tool: &str, report: &k2_core::hire::template::ApplyReport, created_by: &str, who: &str) -> Option<&'static str> {
+    use k2_core::cli_folder_trust::bypass_consent;
+    if !asked {
+        return None;
+    }
+    if tool != bypass_consent::TOOL_CLAUDE {
+        return Some("not_claude");
+    }
+    match bypass_consent::accept(&report.workspace_id, who) {
+        Ok(_) => {
+            crate::bypass_consent_routes::audit_change(created_by, true, &report.handle, "first-run");
+            Some("accepted")
+        }
+        Err(e) => {
+            k2_core::log_debug!("[first-run] bypass consent for {}: {e}", report.handle);
+            Some("failed")
+        }
     }
 }
 

@@ -138,6 +138,9 @@ pub mod db_home_routes;
 /// Folder-trust gate, daemon side (security sweep SS9–SS11): the card,
 /// the spawn gate, the 409, `/cli/folder-trust/*`, boot.
 pub mod folder_trust;
+/// Plan 4b v6: accept Claude's bypass-permissions question for one
+/// workspace (Workspace settings → Agent, the Kessel sheet).
+pub mod bypass_consent_routes;
 /// Re-scan folders with live K2 sessions when their risky files change
 /// (U0: Claude reloads hooks mid-session).
 pub mod folder_trust_watch;
@@ -383,6 +386,8 @@ pub mod response_wire;
 // The k5 CLI's usage counters (X-K5-* headers, migration 0308).
 pub mod cli_usage;
 pub mod spawn_steps;
+/// Plan 4b v6: a Claude session that stops at start says why on its Thread.
+pub mod start_exit_notice;
 // The daemon's own stdout/stderr log files rotate at 50 MB (3 kept).
 pub mod stderr_log;
 pub mod cell_uds;

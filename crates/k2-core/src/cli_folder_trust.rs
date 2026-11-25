@@ -25,6 +25,9 @@ use crate::{fs_atomic, product_name};
 pub mod scan;
 /// The folder-trust gate: decisions, card asks, re-scan (SS9–SS11).
 pub mod gate;
+/// Bypass-permissions consent per workspace (plan 4b v6): the record in
+/// this store, the spawn's two arguments, the per-workspace lock.
+pub mod bypass_consent;
 
 /// The harnesses whose own trust stores K2 writes. Not `agy`: Antigravity
 /// keeps its trust in `workspace_trust.pbtxt`, a protobuf-text file whose

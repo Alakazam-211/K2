@@ -9172,6 +9172,46 @@ async fn handle_one_request(
             });
             super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
         }
+        // Plan 4b v6: Claude's bypass-permissions question accepted for one
+        // workspace. The state is GET; accept and ask-again are POST-only
+        // (require_post). Capped bodies (over the cap → 413, the socket
+        // closes). Auth in the handler: the owner token or a Connect login
+        // (floors in route_policy, the role checked again); a passport, app
+        // pass or API key is `wrong_credential`.
+        p if crate::bypass_consent_routes::is_route(p) => {
+            if crate::bypass_consent_routes::is_post_route(p) && !super::http::require_post(&mut *stream, &mut buf, is_post).await {
+                return DispatchOutcome::Done;
+            }
+            let body_bytes = if is_post {
+                match super::http::read_post_body_capped(&mut *stream, &mut buf, crate::bypass_consent_routes::MAX_BODY).await {
+                    Ok(b) => b,
+                    Err(refused) => {
+                        super::http::refuse_body_too_large(
+                            &mut *stream,
+                            &refused,
+                            "413 Payload Too Large",
+                            "application/json",
+                            r#"{"error":{"code":"body_too_large","hint":"bypass-consent bodies are at most 4 KiB"}}"#,
+                        )
+                        .await;
+                        return DispatchOutcome::Done;
+                    }
+                }
+            } else {
+                let _ = stream.read(&mut buf).await;
+                Vec::new()
+            };
+            let caller = crate::sidecar_routes::caller_from_tcp(p, &query, bearer_token.as_deref(), state.token.as_str());
+            let params = super::http::parse_params(&path, &query);
+            let p_owned = p.to_string();
+            let ingress_label = ingress.as_str().to_string();
+            let r = tokio::task::spawn_blocking(move || {
+                crate::bypass_consent_routes::handle(is_post, &p_owned, &caller, &body_bytes, &params, &ingress_label)
+            })
+            .await
+            .unwrap_or_else(|e| crate::cli_response::CliResponse::internal_error(format!("worker join: {e}")));
+            super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
+        }
         p if crate::sidecar_routes::is_route(p) => {
             let post_row = crate::sidecar_routes::is_post_route(p);
             if post_row && !super::http::require_post(&mut *stream, &mut buf, is_post).await {

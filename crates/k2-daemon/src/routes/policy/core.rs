@@ -39,6 +39,13 @@ pub(super) const ROWS: &[Route] = &[
     get("/cli/admin-agent/show", Admin),
     post("/cli/admin-agent/switch", Admin),
     post("/cli/admin-agent/undo", Admin),
+    // Plan 4b v6: Claude's bypass-permissions question accepted for one
+    // workspace (`bypass_consent_routes`). The state is a Member read; the
+    // accept and "Ask again" are the Agent tab's floor (Admin). Not agent
+    // verbs: a passport is `wrong_credential`.
+    get("/cli/agent-access/bypass-consent", Member),
+    post("/cli/agent-access/bypass-consent/accept", Admin),
+    post("/cli/agent-access/bypass-consent/ask-again", Admin),
     // The Agent tab's switches, among them "Let this agent manage its
     // sidecars" (`agents_manage`) and "Let this agent hire agents"
     // (`agents_hire`, 0299).

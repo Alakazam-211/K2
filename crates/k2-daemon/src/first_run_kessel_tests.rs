@@ -768,3 +768,51 @@ fn kessel_from_a_phone_is_made_with_its_switches_on_by_role() {
     assert!(on(&id, "agents.hire"), "{out}");
     assert!(!on(&id, "organization.manage"), "an Owner-floor switch isn't an Admin's to give");
 }
+
+/// Plan 4b v6: the sheet's "Accept for Kessel" rides the create call and is
+/// recorded for Kessel's workspace before the launch (one call makes and
+/// starts Kessel), by the person making it, with its audit line. Claude
+/// only; anything but a bool is refused.
+#[test]
+fn the_sheets_accept_is_recorded_before_a_claude_kessel_starts() {
+    use k2_core::cli_folder_trust::bypass_consent;
+    let _e = env(true, &["claude", "codex"]);
+    let r = post(KESSEL_PATH, json!({ "tool": "claude", "bypassConsent": "yes" }), &Actor::owner_token());
+    assert_eq!((r.status, code(&r).as_str()), ("400 Bad Request", "usage"));
+    let r = post(KESSEL_PATH, json!({ "tool": "claude", "bypassConsent": true }), &Actor::owner_token());
+    assert_eq!(r.status, "200 OK", "{}", r.body);
+    let v = json_of(&r);
+    assert_eq!(v["bypassConsent"], "accepted", "{v}");
+    let id = v["workspaceId"].as_str().expect("id");
+    let handle = v["handle"].as_str().expect("handle");
+    let rec = bypass_consent::read(id).expect("read").expect("the record stands");
+    assert_eq!(rec.tool, "claude");
+    assert!(!rec.by.is_empty());
+    assert_eq!(TEST_LAUNCHES.lock().len(), 1, "launched once, after the record");
+    let audit: Vec<Value> = k2_core::auth_audit::tail(1000).expect("audit").into_iter().filter(|e| e["event"] == bypass_consent::AUDIT_EVENT).collect();
+    assert_eq!(audit.len(), 1, "{audit:?}");
+    assert_eq!((audit[0]["user"].as_str(), audit[0]["outcome"].as_str()), (Some("owner"), Some(format!("accepted {handle}").as_str())));
+    assert_eq!(audit[0]["ingress"], "first-run");
+}
+
+#[test]
+fn the_sheets_accept_is_claude_only() {
+    use k2_core::cli_folder_trust::bypass_consent;
+    let _e = env(true, &["codex"]);
+    let r = post(KESSEL_PATH, json!({ "tool": "codex", "bypassConsent": true }), &Actor::owner_token());
+    assert_eq!(r.status, "200 OK", "{}", r.body);
+    let v = json_of(&r);
+    assert_eq!(v["bypassConsent"], "not_claude", "{v}");
+    assert!(bypass_consent::read(v["workspaceId"].as_str().expect("id")).expect("read").is_none(), "no record for codex");
+}
+
+#[test]
+fn without_the_sheets_accept_there_is_no_record() {
+    use k2_core::cli_folder_trust::bypass_consent;
+    let _e = env(true, &["claude"]);
+    let r = post(KESSEL_PATH, json!({ "tool": "claude" }), &Actor::owner_token());
+    assert_eq!(r.status, "200 OK", "{}", r.body);
+    let v = json_of(&r);
+    assert!(v.get("bypassConsent").is_none(), "not asked, not said: {v}");
+    assert!(bypass_consent::read(v["workspaceId"].as_str().expect("id")).expect("read").is_none(), "no accept, no record");
+}

@@ -824,6 +824,22 @@ pub fn start_login(
     Ok(v)
 }
 
+/// What installs a missing CLI. Production: [`ensure_cli`] (the fixed
+/// install command only). Tests swap in a fake through
+/// [`set_cli_installer_for_tests`]; no environment variable reaches it.
+///
+/// [`ensure_cli`]: k2_core::terminal::ensure_cli::ensure_cli
+pub type CliInstaller = Arc<dyn Fn(&str) -> Result<(), String> + Send + Sync>;
+
+static CLI_INSTALLER: Mutex<Option<CliInstaller>> = Mutex::new(None);
+
+/// Tests only: run `f` instead of the real installer (`None` puts the
+/// real one back). Tests pass `ensure_cli_with_shell` with a local script.
+#[doc(hidden)]
+pub fn set_cli_installer_for_tests(f: Option<CliInstaller>) {
+    *CLI_INSTALLER.lock().unwrap_or_else(|p| p.into_inner()) = f;
+}
+
 /// Type into a login terminal (the pasted code + Enter). Only its
 /// starter or the owner token. The text is never logged or stored.
 pub fn input(login_id: &str, text: &str, who: &StarterKey) -> Result<(), (u16, &'static str, String)> {

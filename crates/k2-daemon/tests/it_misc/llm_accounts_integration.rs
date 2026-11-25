@@ -1287,3 +1287,165 @@ async fn a_token_picked_on_an_extra_chat_tab_sticks_when_the_chat_is_revived() {
     assert!(!get(port, "/cli/llm/accounts/pins", OWNER).body.contains(MARKER));
     kill_sessions_under(&env.home);
 }
+
+// ── A missing CLI is installed before its sign-in ───────────────────
+
+/// Puts the real installer back when a test ends (even on a panic).
+struct FakeInstaller;
+
+impl FakeInstaller {
+    /// Every install runs `script` through the real installer path
+    /// (`ensure_cli_with_shell`), resolving only in the shim dir. Nothing
+    /// real is ever installed.
+    fn set(shim: PathBuf, script: String) -> FakeInstaller {
+        k2_daemon::llm_accounts_runtime::set_cli_installer_for_tests(Some(std::sync::Arc::new(move |program: &str| {
+            let dir = shim.clone();
+            k2_core::terminal::ensure_cli::ensure_cli_with_shell(program, &script, move || dir.to_string_lossy().into_owned())
+                .map(|_| ())
+        })));
+        FakeInstaller
+    }
+}
+
+impl Drop for FakeInstaller {
+    fn drop(&mut self) {
+        k2_daemon::llm_accounts_runtime::set_cli_installer_for_tests(None);
+    }
+}
+
+fn sq(p: &Path) -> String {
+    format!("'{}'", p.to_string_lossy().replace('\'', "'\\''"))
+}
+
+/// The shim dir of a test env, with its `claude` moved aside to
+/// `claude.src` (the fake installer copies it back).
+fn take_claude_away(env: &TestEnv) -> (PathBuf, PathBuf) {
+    let shim = env.home.join("shim");
+    let src = env.home.join("claude.src");
+    std::fs::rename(shim.join("claude"), &src).expect("move the claude shim aside");
+    (shim, src)
+}
+
+fn claude_argv_runs(env: &TestEnv) -> usize {
+    std::fs::read_dir(&env.log)
+        .unwrap()
+        .flatten()
+        .filter(|e| {
+            let n = e.file_name().to_string_lossy().to_string();
+            n.starts_with("claude-") && n.ends_with(".argv")
+        })
+        .count()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_missing_cli_is_installed_then_its_sign_in_starts() {
+    let env = setup();
+    let d = futures_block(test_harness::start(OWNER));
+    reset_wallet_tables();
+    let port = d.port;
+    let (shim, src) = take_claude_away(&env);
+    let go = env.home.join("install-go");
+    let ran = env.home.join("install-ran");
+    // Waits (at most 20 s) for the test to say go, so `installing` is
+    // seen for certain; then puts the CLI on the PATH.
+    let script = format!(
+        "printf x > {ran}; i=0; while [ ! -f {go} ] && [ $i -lt 200 ]; do /bin/sleep 0.1; i=$((i+1)); done; \
+         /bin/cp {src} {dst} && /bin/chmod 755 {dst}",
+        ran = sq(&ran),
+        go = sq(&go),
+        src = sq(&src),
+        dst = sq(&shim.join("claude")),
+    );
+    let _fake = FakeInstaller::set(shim.clone(), script);
+
+    let list = js(&get(port, "/cli/llm/accounts/list", OWNER));
+    assert_eq!(tool_doc(&list, "claude")["installed"], false, "{list}");
+    assert_eq!(tool_doc(&list, "claude")["install"], true, "{list}");
+    assert_eq!(tool_doc(&list, "codex")["installed"], true, "{list}");
+
+    let r = post(port, "/cli/llm/accounts/add", OWNER, json!({"tool":"claude","label":"Fresh","mode":"other_device"}));
+    assert_eq!(r.status, 200, "the add answers at once, the install runs behind it: {}", r.body);
+    let v = js(&r);
+    assert_eq!(v["login"]["state"], "installing", "{v}");
+    assert_eq!(v["login"]["done"], false);
+    let login_id = v["login"]["loginId"].as_str().unwrap().to_string();
+    let st = poll_login(port, &login_id, |l| l["state"] == "installing");
+    assert_eq!(st["done"], false);
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while !ran.exists() {
+        assert!(Instant::now() < deadline, "the installer never ran");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert_eq!(claude_argv_runs(&env), 0, "no sign-in before the install finishes");
+
+    std::fs::write(&go, "").unwrap();
+    let st = poll_login(port, &login_id, |l| l["state"] == "waiting_for_code");
+    assert_eq!(st["url"], "https://claude.example.test/oauth/authorize?state=s1", "{st}");
+    let argv = wait_for_argv(&env, "claude");
+    assert!(argv.contains("auth") && argv.contains("login"), "the sign-in runs as it always does: {argv}");
+    let list = js(&get(port, "/cli/llm/accounts/list", OWNER));
+    assert_eq!(tool_doc(&list, "claude")["installed"], true, "{list}");
+
+    let r = post(port, "/cli/llm/accounts/login/cancel", OWNER, json!({"loginId": login_id}));
+    assert_eq!(r.status, 200, "{}", r.body);
+    let st = poll_login(port, &login_id, |l| l["done"] == true);
+    assert_eq!(st["state"], "cancelled");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_failed_install_ends_the_sign_in_with_the_installers_words() {
+    let env = setup();
+    let d = futures_block(test_harness::start(OWNER));
+    reset_wallet_tables();
+    let port = d.port;
+    let (shim, _src) = take_claude_away(&env);
+    let _fake = FakeInstaller::set(
+        shim,
+        "printf 'curl: (6) Could not resolve host: install.example.test\\n' >&2; exit 6".to_string(),
+    );
+
+    let r = post(port, "/cli/llm/accounts/add", OWNER, json!({"tool":"claude","label":"Offline","mode":"other_device"}));
+    assert_eq!(r.status, 200, "{}", r.body);
+    let v = js(&r);
+    assert_eq!(v["login"]["state"], "installing", "{v}");
+    let login_id = v["login"]["loginId"].as_str().unwrap().to_string();
+    let st = poll_login(port, &login_id, |l| l["done"] == true);
+    assert_eq!(st["state"], "failed", "{st}");
+    let err = st["error"].as_str().expect("error");
+    assert!(err.contains("could not install Claude"), "{err}");
+    assert!(err.contains("Could not resolve host: install.example.test"), "the installer's own words: {err}");
+    assert!(!err.contains("os error"), "never the raw spawn error: {err}");
+    assert!(err.chars().count() < 800, "bounded: {err}");
+    assert_eq!(claude_argv_runs(&env), 0, "no sign-in ran");
+    let list = js(&get(port, "/cli/llm/accounts/list", OWNER));
+    assert!(tool_doc(&list, "claude")["accounts"].as_array().unwrap().is_empty(), "the half-made token is gone: {list}");
+    assert_eq!(tool_doc(&list, "claude")["installed"], false);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_installed_cli_signs_in_with_no_install() {
+    let env = setup();
+    let d = futures_block(test_harness::start(OWNER));
+    reset_wallet_tables();
+    let port = d.port;
+    let shim = env.home.join("shim");
+    let ran = env.home.join("install-ran");
+    let _fake = FakeInstaller::set(shim, format!("printf x > {}", sq(&ran)));
+
+    let list = js(&get(port, "/cli/llm/accounts/list", OWNER));
+    assert_eq!(tool_doc(&list, "claude")["installed"], true, "{list}");
+    let r = post(port, "/cli/llm/accounts/add", OWNER, json!({"tool":"claude","label":"Ready","mode":"other_device"}));
+    assert_eq!(r.status, 200, "{}", r.body);
+    let v = js(&r);
+    assert_ne!(v["login"]["state"], "installing", "{v}");
+    assert_eq!(v["login"]["done"], false, "{v}");
+    let login_id = v["login"]["loginId"].as_str().unwrap().to_string();
+    let st = poll_login(port, &login_id, |l| l["state"] == "waiting_for_code");
+    assert_eq!(st["url"], "https://claude.example.test/oauth/authorize?state=s1");
+    assert!(!ran.exists(), "a CLI already on the PATH is never installed");
+    let r = post(port, "/cli/llm/accounts/login/cancel", OWNER, json!({"loginId": login_id}));
+    assert_eq!(r.status, 200, "{}", r.body);
+    let st = poll_login(port, &login_id, |l| l["done"] == true);
+    assert_eq!(st["state"], "cancelled");
+    assert!(!ran.exists());
+}

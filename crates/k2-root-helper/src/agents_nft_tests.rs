@@ -298,10 +298,11 @@ fn agents_nft_every_verb_is_the_daemons_alone() {
     }
     assert!(nft_calls(&t).is_empty() && nft.borrow().files.is_empty());
     // The daemon's main process, but its daemon.toml entry is a user unit:
-    // `agents setup`'s check refuses it too.
+    // `agents setup`'s check refuses it too, remove included (review F2:
+    // remove takes apply's check, not the bare main-process one).
     t.as_daemon();
     std::fs::write(t.p(DAEMON_TOML), "[[daemon]]\nuser = \"k2\"\nunit = \"k2-daemon.service\"\nscope = \"user\"\n").unwrap();
-    for argv in [&["agents", "nft", "apply", PORT][..], &["agents", "nft", "status"]] {
+    for argv in [&["agents", "nft", "apply", PORT][..], &["agents", "nft", "status"], &["agents", "nft", "remove"]] {
         let o = t.call(argv);
         assert_ne!(o.code, exit::OK, "{argv:?}");
     }

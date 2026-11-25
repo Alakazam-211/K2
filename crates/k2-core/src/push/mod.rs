@@ -1643,17 +1643,18 @@ impl HttpDispatchSender {
         auth: &GatewayAuth,
         body: &serde_json::Value,
     ) -> Result<GatewayResponse, PushError> {
-        let mut request = client
-            .post(url)
-            .header("Content-Type", "application/json")
-            .header("Authorization", format!("Bearer {}", auth.bearer()))
-            .header("User-Agent", "k2-daemon");
-        if let Some(sub) = auth.subdomain_header() {
-            request = request.header("X-K2-Subdomain", sub);
-        }
-        let response = request
-            .body(body.to_string())
-            .send()
+        let response = dispatch_urls(url)
+            .send(|u| {
+                let mut request = client
+                    .post(u)
+                    .header("Content-Type", "application/json")
+                    .header("Authorization", format!("Bearer {}", auth.bearer()))
+                    .header("User-Agent", "k2-daemon");
+                if let Some(sub) = auth.subdomain_header() {
+                    request = request.header("X-K2-Subdomain", sub);
+                }
+                request.body(body.to_string()).send()
+            })
             .map_err(|e| PushError::Transport(e.to_string()))?;
         let status = response.status().as_u16();
         let s0 = response
@@ -1688,6 +1689,27 @@ impl HttpDispatchSender {
 
 /// The gateway a paired daemon uses when nothing overrides it (TP6).
 pub const DEFAULT_GATEWAY_URL: &str = crate::hosts::PUSH_GATEWAY_URL;
+
+/// The URLs to send a gateway call for `url` to, in order
+/// ([`crate::control_hosts`]): `url` alone, as before, unless it is on
+/// [`DEFAULT_GATEWAY_URL`] and the control-host fallback switch is on;
+/// then the same path on the gateway's k5 twin follows it, tried only
+/// when the default gateway fails to connect. An overridden gateway (env
+/// or settings) is used alone. The relay's caps stay keyed by the
+/// configured URL: the twin is the same gateway.
+pub fn dispatch_urls(url: &str) -> crate::control_hosts::InOrder {
+    match url.strip_prefix(DEFAULT_GATEWAY_URL) {
+        Some(path) if path.is_empty() || path.starts_with('/') => {
+            let bases = crate::control_hosts::in_order(
+                DEFAULT_GATEWAY_URL,
+                DEFAULT_GATEWAY_URL,
+                crate::hosts::PUSH_GATEWAY_FALLBACKS,
+            );
+            crate::control_hosts::InOrder::new(bases.all().iter().map(|b| format!("{b}{path}")).collect())
+        }
+        _ => crate::control_hosts::InOrder::new(vec![url.to_string()]),
+    }
+}
 
 /// Most devices one dispatch call may carry (the gateway's
 /// `MAX_DEVICES_PER_DISPATCH`); a larger recipient set is split.
@@ -3661,6 +3683,29 @@ mod tests {
         let ticket = PushEvent::FeedbackCommented { feedback_id: "f".into(), assignees: vec![] };
         assert_eq!(ticket.collapse_id(), None);
         assert_eq!(ticket.thread_id(), None);
+    }
+
+    /// The control-host fallback for the gateway: switch off, the dispatch
+    /// URL alone; on, push.k5.dev with the same path after it; an
+    /// overridden gateway alone either way.
+    #[test]
+    fn dispatch_urls_add_the_k5_twin_only_with_the_switch_on() {
+        use crate::control_hosts::SWITCH_ENV;
+        let url = format!("{DEFAULT_GATEWAY_URL}/push/dispatch");
+        let off = crate::test_env::EnvVar::set(SWITCH_ENV, "0");
+        assert_eq!(dispatch_urls(&url).all(), ["https://push.k2.dev/push/dispatch"]);
+        drop(off);
+        let _on = crate::test_env::EnvVar::set(SWITCH_ENV, "1");
+        assert_eq!(
+            dispatch_urls(&url).all(),
+            ["https://push.k2.dev/push/dispatch", "https://push.k5.dev/push/dispatch"]
+        );
+        assert_eq!(dispatch_urls("https://staging.example/push/dispatch").all(), ["https://staging.example/push/dispatch"]);
+        assert_eq!(
+            dispatch_urls("https://push.k2.devil.example/push/dispatch").all(),
+            ["https://push.k2.devil.example/push/dispatch"],
+            "only the default gateway itself, not a name that starts with it"
+        );
     }
 
     #[test]

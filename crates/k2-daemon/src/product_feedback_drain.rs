@@ -205,6 +205,15 @@ pub fn tunnel_creds() -> Option<(String, String)> {
     (!token.is_empty() && !label.is_empty()).then_some((token, label))
 }
 
+/// The identity assert's `X-K2-Subdomain` (multi-zone A7): with the names
+/// switch on, the box's primary name; off, the label as before.
+fn identity_subdomain(label: &str) -> String {
+    match k2_core::tunnel::config::load() {
+        Ok(cfg) => k2_core::tunnel::names::identity_header(&cfg, label),
+        Err(_) => label.to_string(),
+    }
+}
+
 /// Whether this server may send now (PF7, PF14, PF19).
 pub fn hold() -> Option<Hold> {
     if airgap_on() {
@@ -471,7 +480,8 @@ fn mint() -> Result<BoxToken, Outcome> {
         reauth: false,
     })?;
     let base = k2_core::tunnel::subdomains::control_plane_base();
-    wire::fetch_token(&base, &tunnel_token, &label, &pf::audience(), now).map_err(|e| e.as_retry())
+    let subdomain = identity_subdomain(&label);
+    wire::fetch_token(&base, &tunnel_token, &subdomain, &pf::audience(), now).map_err(|e| e.as_retry())
 }
 
 /// The row's picture as it goes out, when it has one still on the box.
@@ -625,6 +635,30 @@ mod tests {
         assert_eq!(backoff_delay(0), Duration::from_secs(30));
         assert_eq!(with_jitter(Duration::from_secs(100), 0.0), Duration::from_secs(80));
         assert_eq!(with_jitter(Duration::from_secs(100), 1.0), Duration::from_secs(120));
+    }
+
+    /// Multi-zone A7: the identity assert's `X-K2-Subdomain`. Off, the
+    /// label, as the integration test pins; with a partner list (on by
+    /// itself), the built full name.
+    #[test]
+    fn the_assert_sends_the_label_off_and_the_full_name_on() {
+        let _home = crate::test_support::TempHome::new();
+        let _mode = k2_core::test_env::EnvVar::remove(k2_core::tunnel::names::MODE_ENV);
+        k2_core::tunnel::config::save(&k2_core::tunnel::config::TunnelConfig {
+            token: "tun-tok".to_string(),
+            subdomain: "alice".to_string(),
+            ..Default::default()
+        })
+        .expect("seed tunnel.json");
+        k2_core::tunnel::names::reset_for_test();
+        assert_eq!(identity_subdomain("alice"), "alice");
+        let cfg = k2_core::tunnel::config::load().expect("load");
+        let partner = r#"{"names":[{"zone":"partner.example","fqdn":"alice.partner.example","features":["e2e"]}],"primaryZone":"partner.example","namesVersion":2,"namesStatus":"ok"}"#;
+        k2_core::tunnel::names::apply_json_for_test(partner, &cfg);
+        assert_eq!(identity_subdomain("alice"), k2_core::hosts::box_host("alice"));
+        let _off = k2_core::test_env::EnvVar::set(k2_core::tunnel::names::MODE_ENV, "off");
+        assert_eq!(identity_subdomain("alice"), "alice", "off: the label");
+        k2_core::tunnel::names::reset_for_test();
     }
 
     #[test]

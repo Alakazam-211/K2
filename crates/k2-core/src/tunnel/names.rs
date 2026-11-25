@@ -5,9 +5,9 @@
 //! in memory and on disk, and exposes it read-only. Step A2 adds the only
 //! way the rest of the daemon reads them: the switch ([`Mode`]) and the
 //! seam ([`primary_host`], [`hosts`]). With the switch off, the seam
-//! builds `<label>.k2.dev` exactly as before. Sending the primary name in
-//! `X-K2-Subdomain` is step A7, and every later use comes with its own
-//! sign-off. So with the fields absent, which is every answer today,
+//! builds `<label>.k2.dev` exactly as before. Step A7 sends the primary
+//! name in `X-K2-Subdomain` when the switch is on ([`identity_header`]),
+//! and every later use comes with its own sign-off. So with the fields absent, which is every answer today,
 //! behaviour is the same as before this module existed.
 //!
 //! **Wire** (additive under the relay list's `v:1`; unknown fields stay
@@ -794,6 +794,25 @@ pub fn this_primary_host(label: &str) -> String {
     primary_host_in(mode, current().as_ref(), label)
 }
 
+/// The `X-K2-Subdomain` value this box sends with its tunnel bearer (the
+/// push gateway, the identity assert), step A7. With the switch on: the
+/// built `<label>.k2.dev`. Off, or in shadow (a header can't be compared),
+/// the bare label, as before.
+pub fn identity_header(cfg: &TunnelConfig, label: &str) -> String {
+    sync(cfg);
+    identity_header_in(mode_for(cfg), current().as_ref(), label)
+}
+
+fn identity_header_in(mode: Mode, names: Option<&Names>, label: &str) -> String {
+    match mode {
+        Mode::On => {
+            let _ = names;
+            crate::hosts::box_host(label)
+        }
+        Mode::Off | Mode::Shadow => label.to_string(),
+    }
+}
+
 /// Every name of this box, primary first. With the switch off, or no list
 /// held, that is the one built name, `<label>.k2.dev`.
 pub fn hosts(cfg: &TunnelConfig, label: &str) -> Vec<String> {
@@ -1483,6 +1502,18 @@ mod tests {
 
     fn partner_box() -> Names {
         names_of("partner.example", &[("k2.dev", "acme.k2.dev"), ("partner.example", "acme.partner.example")])
+    }
+
+    /// Step A7: the `X-K2-Subdomain` value. Off and shadow send the bare
+    /// label, byte for byte as before; on sends the built full name.
+    #[test]
+    fn the_identity_header_is_the_label_off_and_the_full_name_on() {
+        let built = crate::hosts::box_host("acme");
+        assert_eq!(identity_header_in(Mode::Off, None, "acme"), "acme");
+        assert_eq!(identity_header_in(Mode::Off, Some(&partner_box()), "acme"), "acme");
+        assert_eq!(identity_header_in(Mode::Shadow, Some(&partner_box()), "acme"), "acme");
+        assert_eq!(identity_header_in(Mode::On, None, "acme"), built, "on: the built name");
+        assert_eq!(identity_header_in(Mode::On, Some(&k2_box()), "acme"), built);
     }
 
     #[test]

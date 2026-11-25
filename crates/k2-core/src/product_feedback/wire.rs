@@ -3,7 +3,8 @@
 //! what their box sends.
 //!
 //! 1. **Box token** (PF11–PF12): `POST <connect>/api/identity/assert` with
-//!    the tunnel bearer and `X-K2-Subdomain` (push S0 auth), body
+//!    the tunnel bearer and `X-K2-Subdomain` (push S0 auth: the label, or
+//!    the box's primary name with the names switch on), body
 //!    `{aud}`; answer `{token, expiresAt}`, a 5-minute ES256 JWT naming
 //!    this box's label. The tunnel token itself never goes to akzm.
 //! 2. **Submission** (§7.1): `POST <intake>/v1/submissions` with
@@ -414,14 +415,15 @@ pub fn classify_token(status: u16, body: &str, retry_after_header: Option<&str>,
     }
 }
 
-/// `POST <connect>/api/identity/assert` with the tunnel bearer.
-pub fn fetch_token(connect_base: &str, tunnel_token: &str, label: &str, aud: &str, now_ms: i64) -> Result<BoxToken, TokenError> {
+/// `POST <connect>/api/identity/assert` with the tunnel bearer and
+/// `subdomain` as `X-K2-Subdomain`.
+pub fn fetch_token(connect_base: &str, tunnel_token: &str, subdomain: &str, aud: &str, now_ms: i64) -> Result<BoxToken, TokenError> {
     let url = format!("{}{ASSERT_PATH}", connect_base.trim_end_matches('/'));
     let http = client().map_err(TokenError::Unreachable)?;
     match http
         .post(&url)
         .header("Authorization", format!("Bearer {tunnel_token}"))
-        .header("X-K2-Subdomain", label)
+        .header("X-K2-Subdomain", subdomain)
         .header("Content-Type", "application/json")
         .body(json!({ "aud": aud }).to_string())
         .send()

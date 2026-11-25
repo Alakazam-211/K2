@@ -1484,7 +1484,9 @@ impl GatewayAuth {
         }
     }
 
-    /// The `X-K2-Subdomain` header value (per-daemon auth only).
+    /// The `X-K2-Subdomain` header value (per-daemon auth only): the label,
+    /// or the box's primary name with the names switch on
+    /// ([`crate::tunnel::names::identity_header`]).
     pub fn subdomain_header(&self) -> Option<&str> {
         match self {
             Self::Tunnel { subdomain, .. } => Some(subdomain),
@@ -1759,7 +1761,15 @@ impl GatewayConfig {
             .filter(|s| !s.trim().is_empty())
             .or(settings.push_gateway_token);
         let tunnel = crate::tunnel::config::load().unwrap_or_default();
-        Self::resolve(url, token, Some(tunnel.token), Some(tunnel.subdomain))
+        let mut cfg =
+            Self::resolve(url, token, Some(tunnel.token.clone()), Some(tunnel.subdomain.clone()))?;
+        // Multi-zone A7: with the names switch on, `X-K2-Subdomain` carries
+        // the box's primary name; off, the label as before. The
+        // `data.subdomain` stamp keeps the label.
+        if let Some((_, sub)) = cfg.tunnel.as_mut() {
+            *sub = crate::tunnel::names::identity_header(&tunnel, sub);
+        }
+        Some(cfg)
     }
 
     /// prd-e2e-push-v1 §4: sealed pushes may go now. They need the
@@ -2839,6 +2849,10 @@ impl PushTarget for K2Cloud {
         format!("K2Cloud({})", self.config.url)
     }
 }
+
+#[cfg(test)]
+#[path = "identity_tests.rs"]
+mod identity_tests;
 
 #[cfg(test)]
 mod tests {

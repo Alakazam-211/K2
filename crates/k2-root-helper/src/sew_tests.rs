@@ -1304,7 +1304,7 @@ fn a_teardown_that_cannot_remove_everything_fails_after_trying_the_rest() {
     let o = t.call(&["engine", "sew", "purge", "none"]);
     assert_eq!(o.code, exit::IO, "{}", o.stderr);
     assert!(o.stderr.contains("sew-media-token-key"), "{}", o.stderr);
-    assert!(o.stderr.contains("nothing in the vault was deleted"), "{}", o.stderr);
+    assert!(o.stderr.contains("the Sew teardown could not remove everything (run it again once fixed; nothing in the vault was deleted)"), "{}", o.stderr);
     assert!(gone(&t, SEW_CONFIG_DIR), "the rest was still torn down");
     assert!(gone(&t, SEW_BIN));
     assert!(sew_calls(&t).is_empty());

@@ -193,7 +193,7 @@ fn another_daemons_front_is_never_taken_over() {
     for verb in ["install", "remove"] {
         let o = t.call(&["front", verb]);
         assert_eq!(o.code, exit::STATE, "{verb}: {}", o.stderr);
-        assert!(o.stderr.contains("another daemon"), "{}", o.stderr);
+        assert!(o.stderr.contains("front refused: the :443 front is held for another daemon on this box"), "{}", o.stderr);
     }
     assert_eq!(std::fs::read_to_string(t.p(SOCKET)).unwrap(), theirs);
     assert!(!t.p(DROPIN).exists());
@@ -325,7 +325,7 @@ fn another_daemons_leftover_drop_in_blocks_install() {
     std::fs::write(t.p("/etc/systemd/system/k2-daemon-b.service.d/k2-front.conf"), k2_root_proto::templates::front_dropin()).unwrap();
     let o = t.call(&["front", "install"]);
     assert_eq!(o.code, exit::STATE, "{}", o.stderr);
-    assert!(o.stderr.contains("another daemon"), "{}", o.stderr);
+    assert!(o.stderr.contains("front refused: another daemon's unit still carries the front drop-in"), "{}", o.stderr);
     assert!(!t.p(SOCKET).exists() && !t.p(DROPIN).exists());
 }
 

@@ -150,6 +150,50 @@ rrun 1 "src/renderer/components/A.tsx has 3 lines with k2.dev, its ceiling is 2:
 set +e; out="$(python3 "$GATE" --area nope 2>&1)"; code=$?; set -e
 [ "$code" = 1 ] && case "$out" in *"unknown argument: --area"*) pass=$((pass + 1)) ;; *) echo "FAIL: --area nope: $out" >&2; exit 1 ;; esac
 
+# ── the builders area (multi-zone A2) ──────────────────────────────────
+mkdir -p "$T/crates/k2-core/src/tunnel"
+cat > "$T/crates/a/src/build.rs" <<'RS'
+// box_host( in a comment is not counted
+use k2_core::tunnel::config::SUBDOMAIN_HOST;
+fn a(l: &str) -> String { k2_core::hosts::box_host(l) }
+fn b(l: &str) -> String { format!("{l}{}", k2_core::hosts::ZONE_SUFFIX) } // and box_host( here
+fn c(l: &str) -> String { my_box_host(l) + MY_ZONE_SUFFIX_X + SUBDOMAIN_HOSTS }
+#[cfg(test)]
+mod tests {
+    fn t() { assert_eq!(k2_core::hosts::box_host("a"), "a.k2.dev"); }
+}
+RS
+printf 'pub fn primary_host(l: &str) -> String { box_host(l) }\n' > "$T/crates/k2-core/src/tunnel/names.rs"
+printf 'pub fn box_host(l: &str) -> String { format!("{l}{ZONE_SUFFIX}") }\n' > "$T/crates/k2-client/src/hosts.rs"
+printf '# c\n\n3 crates/a/src/build.rs\n' > "$T/b.txt"
+brun() {
+    local want="$1" text="$2" out code; shift 2
+    set +e; out="$(python3 "$GATE" --area builders --root "$T" --ceilings "$T/b.txt" "$@" 2>&1)"; code=$?; set -e
+    if [ "$code" != "$want" ]; then echo "FAIL: builders exit $code, wanted $want: $out" >&2; exit 1; fi
+    case "$out" in *"$text"*) ;; *) echo "FAIL: builders output lacks '$text': $out" >&2; exit 1 ;; esac
+    pass=$((pass + 1))
+}
+# The use line and the two builder calls count; comments, look-alike names,
+# the test module, the hosts module and the names seam do not.
+brun 0 "zone-gate: ok (3 lines in 1 files"
+out="$(python3 "$GATE" --area builders --root "$T" --ceilings "$T/b.txt" --list)"
+case "$out" in *build.rs:1:*|*build.rs:5:*|*build.rs:8:*|*hosts.rs*|*names.rs*) echo "FAIL: the builders list has a line it should not: $out" >&2; exit 1 ;; esac
+case "$out" in *build.rs:2:*) ;; *) echo "FAIL: the builders list lacks the use line: $out" >&2; exit 1 ;; esac
+pass=$((pass + 1))
+# One more builder in a listed file fails and names the seam to use.
+{ printf 'fn d(l: &str) -> String { k2_core::hosts::box_host(l) }\n'; cat "$T/crates/a/src/build.rs"; } > "$T/build.rs" && mv "$T/build.rs" "$T/crates/a/src/build.rs"
+brun 1 "crates/a/src/build.rs has 4 builder lines, its ceiling is 3: use k2_core::tunnel::names::primary_host or hosts for the new one."
+# A builder in a file that is not listed fails and names the line.
+printf 'fn e() -> String { format!("x.{}", SUBDOMAIN_HOST) }\n' > "$T/src-tauri/src/main.rs"
+brun 1 "src-tauri/src/main.rs:1 spells out a box name builder"
+printf 'fn clean() {}\n' > "$T/src-tauri/src/main.rs"
+rm "$T/crates/a/src/build.rs"
+brun 0 "1 file(s) are below their ceiling"
+# The builders area never reads the k2.dev ceilings: a k2.dev literal alone is not a builder.
+printf 'fn f() -> &str { "relay.k2.dev" }\n' > "$T/crates/a/src/lit.rs"
+brun 0 "zone-gate: ok (0 lines in 0 files"
+rm "$T/crates/a/src/lit.rs"
+
 # The real tree passes, and the hosts module really holds the zone.
 out="$(python3 "$GATE")" || { echo "FAIL: the real tree: $out" >&2; exit 1; }
 case "$out" in *"zone-gate: ok ("*) ;; *) echo "FAIL: the real tree: $out" >&2; exit 1 ;; esac
@@ -158,6 +202,9 @@ pass=$((pass + 1))
 grep -q '^pub const PRIMARY_ZONE: &str = "k2.dev";$' "$HERE/crates/k2-client/src/hosts.rs" || { echo "FAIL: crates/k2-client/src/hosts.rs has no PRIMARY_ZONE = k2.dev" >&2; exit 1; }
 pass=$((pass + 1))
 grep -q '^pub const ZONE: &str = PRIMARY_ZONE;$' "$HERE/crates/k2-client/src/hosts.rs" || { echo "FAIL: crates/k2-client/src/hosts.rs: ZONE is not PRIMARY_ZONE" >&2; exit 1; }
+pass=$((pass + 1))
+out="$(python3 "$GATE" --area builders)" || { echo "FAIL: the real builders tree: $out" >&2; exit 1; }
+case "$out" in *"zone-gate: ok ("*) ;; *) echo "FAIL: the real builders tree: $out" >&2; exit 1 ;; esac
 pass=$((pass + 1))
 out="$(python3 "$GATE" --area renderer)" || { echo "FAIL: the real renderer tree: $out" >&2; exit 1; }
 case "$out" in *"zone-gate: ok ("*) ;; *) echo "FAIL: the real renderer tree: $out" >&2; exit 1 ;; esac

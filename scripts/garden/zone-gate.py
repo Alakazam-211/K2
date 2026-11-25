@@ -7,6 +7,8 @@
     python3 scripts/garden/zone-gate.py --list      print every counted line
     ... --area renderer                             the same for src/ (TypeScript);
                                                     the default area is rust
+    ... --area builders                             Rust code that builds a box's
+                                                    name from its label
 
 The zone lives in crates/k2-client/src/hosts.rs (`k2_core::hosts`). Code
 that builds a box's name or asks whether a host is ours calls that module.
@@ -34,6 +36,13 @@ the ceilings scripts/garden/zone-ceilings-renderer.txt. Much of what is left
 there is copy shown to people ("your k2.dev account"): it stays listed until
 the copy itself is decided.
 
+The builders area (--area builders, multi-zone step A2) counts Rust lines
+that build a box's name from its label instead of asking the names seam
+(crates/k2-core/src/tunnel/names.rs: `primary_host`, `hosts`): lines with
+`box_host(`, `SUBDOMAIN_HOST` or `ZONE_SUFFIX` outside a comment. Same
+files, same test rules as the rust area; the modules are hosts.rs and the
+seam itself; the ceilings are scripts/garden/zone-ceilings-builders.txt.
+
 For tests: --root DIR and --ceilings FILE point it at another tree.
 """
 import os
@@ -41,6 +50,8 @@ import re
 import sys
 
 SKIP_DIRS = {"target", "node_modules", ".git", "binaries", "tests", "benches", "fuzz", "fixtures", "__tests__", "dist"}
+K2_DEV = re.compile(r"k2\.dev")
+BUILDER = re.compile(r"(?<![A-Za-z0-9_])(box_host\(|SUBDOMAIN_HOST(?![A-Za-z0-9_])|ZONE_SUFFIX(?![A-Za-z0-9_]))")
 TEST_MOD = re.compile(r"\s*(pub(\([a-z]+\))? )?mod \w+")
 COMMENT_TAIL = re.compile(r"\s//.*$")
 
@@ -56,6 +67,8 @@ AREA_RULES = {
         "use": "k2_core::hosts",
         "comment": ("//",),
         "cut_at_test_mod": True,
+        "pattern": K2_DEV,
+        "what": "k2.dev",
     },
     "renderer": {
         "dirs": ("src",),
@@ -66,6 +79,20 @@ AREA_RULES = {
         "use": "@/lib/hosts",
         "comment": ("//", "*", "/*", "{/*"),
         "cut_at_test_mod": False,
+        "pattern": K2_DEV,
+        "what": "k2.dev",
+    },
+    "builders": {
+        "dirs": ("crates", "src-tauri/src"),
+        "ext": (".rs",),
+        "test_file": re.compile(r"(^tests\.rs$|_tests?\.rs$|^test_.*\.rs$)"),
+        "modules": ("crates/k2-client/src/hosts.rs", "crates/k2-core/src/tunnel/names.rs"),
+        "ceilings": "zone-ceilings-builders.txt",
+        "use": "k2_core::tunnel::names::primary_host or hosts",
+        "comment": ("//",),
+        "cut_at_test_mod": True,
+        "pattern": BUILDER,
+        "what": "a box name builder (box_host, SUBDOMAIN_HOST, ZONE_SUFFIX)",
     },
 }
 
@@ -85,9 +112,9 @@ def counted_lines(path, rules):
         s = line.strip()
         if rules["cut_at_test_mod"] and s.startswith("#[cfg(test)]") and i + 1 < len(lines) and inline_test_mod(lines[i + 1]):
             break
-        if "k2.dev" not in line or s.startswith(rules["comment"]):
+        if not rules["pattern"].search(line) or s.startswith(rules["comment"]):
             continue
-        if "k2.dev" in COMMENT_TAIL.sub("", line):
+        if rules["pattern"].search(COMMENT_TAIL.sub("", line)):
             out.append((i + 1, s))
     return out
 
@@ -152,6 +179,8 @@ def main(argv):
             sys.exit(f"zone-gate: unknown argument: {a}")
     rules = AREA_RULES[area]
     use = rules["use"]
+    what = rules["what"]
+    lines_with = "lines with k2.dev" if what == "k2.dev" else "builder lines"
     if ceilings is None:
         ceilings = os.path.join(root, "scripts", "garden", rules["ceilings"])
 
@@ -167,7 +196,7 @@ def main(argv):
         over = [p for p in sorted(found) if len(found[p]) > rows.get(p, 0)]
         if over:
             for p in over:
-                print(f"zone-gate: FAIL {p} has {len(found[p])} lines with k2.dev, its ceiling is {rows.get(p, 0)}; --tighten never raises one")
+                print(f"zone-gate: FAIL {p} has {len(found[p])} {lines_with}, its ceiling is {rows.get(p, 0)}; --tighten never raises one")
             return 1
         kept = sorted(((len(found[p]), p) for p in found), key=lambda r: (-r[0], r[1]))
         with open(ceilings, "w", encoding="utf-8") as f:
@@ -181,17 +210,17 @@ def main(argv):
         if cap is None:
             failed = True
             for n, text in found[p]:
-                print(f"zone-gate: FAIL {p}:{n} spells out k2.dev and the file is not listed: use {use}. {text[:120]}")
+                print(f"zone-gate: FAIL {p}:{n} spells out {what} and the file is not listed: use {use}. {text[:120]}")
         elif have > cap:
             failed = True
-            print(f"zone-gate: FAIL {p} has {have} lines with k2.dev, its ceiling is {cap}: use {use} for the new one.")
+            print(f"zone-gate: FAIL {p} has {have} {lines_with}, its ceiling is {cap}: use {use} for the new one.")
     if failed:
         return 1
     slack = [p for p in rows if len(found.get(p, [])) < rows[p]]
     if slack:
         print(f"zone-gate: {len(slack)} file(s) are below their ceiling; run scripts/garden/zone-gate.py --tighten to lock that in.")
     total = sum(len(v) for v in found.values())
-    print(f"zone-gate: ok ({total} lines in {len(found)} files still spell out k2.dev).")
+    print(f"zone-gate: ok ({total} lines in {len(found)} files still spell out {what}).")
     return 0
 
 

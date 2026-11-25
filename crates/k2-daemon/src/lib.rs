@@ -241,6 +241,8 @@ pub mod publish_dev;
 pub mod publish_expose;
 // 0.46.7: K2's own cards for who may open a site.
 pub(crate) mod publish_cards;
+// Multi-zone A8: the owner's card when the provider released the names.
+pub(crate) mod names_release_card;
 pub mod publish_routes;
 // 0.46.7: `/cli/publish/visibility|open|sessions`.
 pub(crate) mod publish_site_routes;

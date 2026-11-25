@@ -811,13 +811,13 @@ async fn cert_renewal_loop(
     );
 
     let mut failures: u32 = 0;
+    let mut paused = false;
     loop {
         // Belt to the identity-changed abort (0.45.2): a renewer for a name
         // the tunnel no longer serves must never request that name's cert
         // (with the NEW bearer) and overwrite `tunnel-cert.pem`.
-        let configured = k2_core::tunnel::config::load()
-            .map(|c| c.subdomain)
-            .unwrap_or_default();
+        let disk = k2_core::tunnel::config::load().unwrap_or_default();
+        let configured = disk.subdomain.clone();
         if !same_name(&configured, &subdomain) {
             log_debug!(
                 "[daemon/e2e] cert renewer for {subdomain}.k2.dev stopping: the tunnel now \
@@ -825,6 +825,17 @@ async fn cert_renewal_loop(
             );
             return;
         }
+        // Multi-zone A8: released names get no certificate. The cert on
+        // disk stays; renewal picks up again when the names come back.
+        if k2_core::tunnel::names_release::released(&disk) {
+            if !paused {
+                log_debug!("[daemon/e2e] cert renewal paused: the provider released this server's names");
+                paused = true;
+            }
+            tokio::time::sleep(schedule.check_every).await;
+            continue;
+        }
+        paused = false;
 
         // Read the installed cert to decide whether we're inside the window.
         // Unreadable counts as "needs renewal" (the broker reinstalls it).
@@ -3685,6 +3696,44 @@ mod tests {
         );
         assert_eq!(live_renewer_subdomain().as_deref(), Some("rosson"));
         retire_any();
+    }
+
+    /// Multi-zone A8: while the provider has released the names (switch
+    /// on), the renewer asks the broker for nothing, even with the cert in
+    /// its renewal window. The cert on disk stays.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn released_names_get_no_renewal() {
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+        let _home = crate::test_support::TempHome::new();
+        let old = cert_signed_by_tunnel_key("rosson", 10);
+        k2_core::tunnel::cert_broker::install_cert(&old).expect("install old cert");
+        let broker = FakeBroker::start(vec![broker_issuance_failed()]);
+        let _env = seed_e2e_config(&broker.url);
+        let _on = k2_core::test_env::EnvVar::set(k2_core::tunnel::names::MODE_ENV, "on");
+        k2_core::tunnel::names::reset_for_test();
+        let cfg = k2_core::tunnel::config::load().expect("load");
+        let none = r#"{"names":[],"namesVersion":3,"namesStatus":"none"}"#;
+        assert_eq!(
+            k2_core::tunnel::names::apply_json_for_test(none, &cfg),
+            k2_core::tunnel::names::ApplyOutcome::Replaced
+        );
+        assert!(k2_core::tunnel::names_release::released(&cfg));
+        retire_any();
+
+        spawn_listener_with(1, "rosson".to_string(), fast_schedule())
+            .await
+            .expect("the listener starts on the old cert");
+        // Unreleased, the renewer would have asked at least twice by now
+        // (it asks at once, then every 50 ms: old_cert_is_served_while_renewal_fails).
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        assert_eq!(broker.hits(), 0, "released names must get no certificate");
+        assert_eq!(
+            std::fs::read_to_string(k2_core::tunnel::tls::cert_path()).expect("cert kept"),
+            old,
+            "the cert on disk stays"
+        );
+        retire_any();
+        k2_core::tunnel::names::reset_for_test();
     }
 
     /// (b) Expired cert + broker failure: nothing to serve, so no start;

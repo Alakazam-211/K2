@@ -201,6 +201,30 @@ pub async fn handle_release(mode: ReleaseMode, daemon_port: u16) -> CliResponse 
     }
 }
 
+/// [`handle_release`] for a caller off the async runtime (the owner's
+/// card for released names, `crate::names_release_card`): the same
+/// release and events; the release report (with `identityChange`) as JSON.
+pub fn release_blocking(mode: ReleaseMode, daemon_port: u16) -> Result<serde_json::Value, String> {
+    let (released, report) = identity::release(mode, daemon_port, &FrpcBinary::Auto)?;
+    k2_core::log_debug!(
+        "[tunnel] identity RELEASED for subdomain {:?} from the names card (mode={mode:?}, \
+         upstream_reported={}, queued={}, local_only={})",
+        released.subdomain,
+        released.upstream_reported,
+        released.queued,
+        released.local_only
+    );
+    emit_identity_events(&report);
+    let mut v = serde_json::to_value(&released).map_err(|e| format!("release report: {e}"))?;
+    if let Some(obj) = v.as_object_mut() {
+        obj.insert(
+            "identityChange".to_string(),
+            serde_json::to_value(&report).map_err(|e| format!("identity report: {e}"))?,
+        );
+    }
+    Ok(v)
+}
+
 /// `mode=forget` → [`ReleaseMode::ForgetLocal`]; anything else releases.
 pub fn release_mode(params: &std::collections::HashMap<String, String>) -> ReleaseMode {
     match params.get("mode").map(|s| s.trim().to_ascii_lowercase()) {

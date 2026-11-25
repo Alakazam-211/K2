@@ -2462,6 +2462,7 @@ fn maybe_autostart_tunnel(daemon_port: u16) {
         // or without a client; refresh_once skips air-gap, disabled,
         // released and unpaired configs itself. Blocking HTTP (≤10 s) →
         // worker pool; a failure keeps the old list and never touches boot.
+        crate::tunnel_autostart::install_names_hooks(daemon_port);
         match tokio::task::spawn_blocking(k2_core::tunnel::relay_list::start_daemon_refresher)
             .await
         {

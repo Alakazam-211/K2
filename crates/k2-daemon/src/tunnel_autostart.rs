@@ -116,6 +116,9 @@ pub(crate) fn autostart_gate() -> Gate {
     if k2_core::tunnel::unpair::identity_released(&cfg).is_some() {
         return Gate::Stop("this device's tunnel identity was released".to_string());
     }
+    if k2_core::tunnel::names_release::released(&cfg) {
+        return Gate::Stop("the provider released this server's names".to_string());
+    }
     if k2_core::tunnel::tunnel_status().running {
         return Gate::Running;
     }
@@ -155,6 +158,15 @@ pub(crate) async fn start_with_retry(daemon_port: u16) {
         log_debug!("[daemon/tunnel] auto-start retry already running — not starting another");
         return;
     };
+    // Multi-zone A8: while the provider has released the names, no start
+    // is tried; the names coming back starts it ([`install_names_hooks`]).
+    if names_released_now() {
+        log_debug!(
+            "[daemon/tunnel] auto-start skipped: the provider released this server's names \
+             (it starts again when they come back)"
+        );
+        return;
+    }
     let attempt = || async move {
         match tokio::task::spawn_blocking(move || {
             k2_core::tunnel::start_tunnel(None, daemon_port)
@@ -182,6 +194,30 @@ pub(crate) async fn start_with_retry(daemon_port: u16) {
             "[daemon/tunnel] auto-start retry stopped after {attempts} failed attempt(s): {reason}"
         ),
     }
+}
+
+fn names_released_now() -> bool {
+    k2_core::tunnel::config::load()
+        .is_ok_and(|cfg| k2_core::tunnel::names_release::released(&cfg))
+}
+
+/// Multi-zone A8, the daemon's half of `k2_core::tunnel::names_release`:
+/// released names raise the owner's card; names that come back take it
+/// down and, when the owner wants the tunnel, start it again (on this
+/// runtime, with the boot retry). Called once at boot, before the first
+/// relay-list refresh.
+pub(crate) fn install_names_hooks(daemon_port: u16) {
+    crate::names_release_card::install(daemon_port);
+    let rt = tokio::runtime::Handle::current();
+    k2_core::tunnel::names_release::set_hooks(k2_core::tunnel::names_release::Hooks {
+        released: Box::new(crate::names_release_card::present),
+        resumed: Box::new(move |start| {
+            crate::names_release_card::clear();
+            if start {
+                rt.spawn(start_with_retry(daemon_port));
+            }
+        }),
+    });
 }
 
 #[cfg(test)]
@@ -308,6 +344,38 @@ mod tests {
         })
         .expect("auto_start off");
         assert_eq!(autostart_gate(), Gate::Stop("auto-start was turned off".to_string()));
+    }
+
+    /// Multi-zone A8: while the provider has released the names (a partner
+    /// box), the boot start and its retries stop; names held, it goes on.
+    #[test]
+    fn no_auto_start_while_the_names_are_released() {
+        let _home = crate::test_support::TempHome::new();
+        let _air = k2_core::test_env::EnvVar::remove("K2_AIRGAP");
+        let _env = k2_core::test_env::EnvVar::remove(k2_core::tunnel::names::MODE_ENV);
+        k2_core::tunnel::config::save(&k2_core::tunnel::config::TunnelConfig {
+            token: "tok".to_string(),
+            subdomain: "alice".to_string(),
+            server_addr: "relay.example".to_string(),
+            auto_start: true,
+            enabled: true,
+            ..Default::default()
+        })
+        .expect("seed tunnel.json");
+        k2_core::tunnel::names::reset_for_test();
+        let cfg = k2_core::tunnel::config::load().expect("load");
+        let partner = r#"{"names":[{"zone":"partner.example","fqdn":"alice.partner.example","features":["e2e"]}],"primaryZone":"partner.example","namesVersion":2,"namesStatus":"ok"}"#;
+        k2_core::tunnel::names::apply_json_for_test(partner, &cfg);
+        assert_eq!(autostart_gate(), Gate::Go, "names held");
+        assert!(!names_released_now());
+        let none = r#"{"names":[],"namesVersion":3,"namesStatus":"none"}"#;
+        k2_core::tunnel::names::apply_json_for_test(none, &cfg);
+        assert_eq!(
+            autostart_gate(),
+            Gate::Stop("the provider released this server's names".to_string())
+        );
+        assert!(names_released_now(), "the boot start is skipped");
+        k2_core::tunnel::names::reset_for_test();
     }
 
     #[test]

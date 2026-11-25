@@ -47,6 +47,7 @@ pub fn keep_prompt(agent: &str, widget: &str, garden: &str) -> String {
 pub fn decided_elsewhere(action: &CardAction) -> Option<(String, k2_core::overlay::PostAuthor, J)> {
     match action.id.as_str() {
         crate::folder_trust::CARD_ACTION => crate::folder_trust::decided_elsewhere(&action.params),
+        crate::names_release_card::CARD_ACTION => crate::names_release_card::decided_elsewhere(),
         _ => None,
     }
 }
@@ -70,6 +71,9 @@ pub fn run(action: &CardAction, answer: &str, by: &str) -> Result<J, String> {
         crate::db_home_routes::CARD_ACTION => crate::db_home_routes::run_card(&action.params, answer, by),
         // PV-11: sites public from before 0.46.7, one click each.
         crate::publish_cards::UPGRADE_ACTION => crate::publish_cards::run_upgrade_card(answer, by),
+        // Multi-zone A8: the provider released this server's names; the
+        // owner may unpair it.
+        crate::names_release_card::CARD_ACTION => crate::names_release_card::run_card(answer, by),
         other => Err(format!("{PRODUCT_NAME} doesn't know the card action '{other}'")),
     }
 }

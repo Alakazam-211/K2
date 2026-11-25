@@ -556,3 +556,5 @@ pub fn handle(body: &[u8]) -> CliResponse {
 mod tests;
 #[cfg(test)]
 mod real_pg;
+#[cfg(test)]
+mod trial_real_pg;

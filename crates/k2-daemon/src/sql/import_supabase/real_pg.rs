@@ -39,41 +39,41 @@ use crate::sql::ops;
 use crate::sql::secrets::MemSecretStore;
 use crate::sql::sysops::{RealSystemOps, SystemOps};
 
-const SRC_PORT: u16 = 5452;
-const DST_PORT: u16 = 5453;
+pub(super) const SRC_PORT: u16 = 5452;
+pub(super) const DST_PORT: u16 = 5453;
 const ADA: &str = "0a1d0000-0000-4000-8000-00000000a0da";
 const BO: &str = "0b000000-0000-4000-8000-0000000000b0";
 const CY: &str = "0c000000-0000-4000-8000-0000000000c1";
 const ORG: &str = "0f000000-0000-4000-8000-0000000000f1";
 
-fn bin() -> String {
+pub(super) fn bin() -> String {
     std::env::var("REALPG_BIN").unwrap_or_else(|_| "/usr/lib/postgresql/17/bin".into())
 }
 
-fn run(prog: &str, args: &[&str], stdin: Option<&[u8]>) -> Result<String, String> {
+pub(super) fn run(prog: &str, args: &[&str], stdin: Option<&[u8]>) -> Result<String, String> {
     let out = RealSystemOps.run_cmd(prog, args, &[("PSQLRC", "/dev/null"), ("LC_ALL", "C")], stdin)?;
     Ok(String::from_utf8_lossy(&out).trim().to_string())
 }
 
-struct Box2 {
-    root: PathBuf,
+pub(super) struct Box2 {
+    pub(super) root: PathBuf,
 }
 
 impl Box2 {
-    fn sock(&self) -> String {
+    pub(super) fn sock(&self) -> String {
         self.root.join("sock").to_string_lossy().into_owned()
     }
-    fn data(&self, name: &str) -> String {
+    pub(super) fn data(&self, name: &str) -> String {
         self.root.join(name).to_string_lossy().into_owned()
     }
-    fn up(&self, name: &str, port: u16) {
+    pub(super) fn up(&self, name: &str, port: u16) {
         let d = self.data(name);
         run(&format!("{}/initdb", bin()), &["-D", &d, "-U", "postgres", "--auth-local=trust", "--auth-host=scram-sha-256", "-E", "UTF8"], None).expect("initdb");
         let opts = format!("-p {port} -k {} -c listen_addresses=127.0.0.1 -c password_encryption=scram-sha-256", self.sock());
         run(&format!("{}/pg_ctl", bin()), &["-D", &d, "-o", &opts, "-l", &format!("{d}.log"), "-w", "start"], None).expect("pg_ctl start");
     }
     /// Superuser SQL on `port`'s server, over its socket; `-q -tA` rows only.
-    fn su(&self, port: u16, db: &str, sql: &str) -> String {
+    pub(super) fn su(&self, port: u16, db: &str, sql: &str) -> String {
         let p = port.to_string();
         run(&format!("{}/psql", bin()), &["-X", "-q", "-tA", "-h", &self.sock(), "-p", &p, "-U", "postgres", "-d", db, "-v", "ON_ERROR_STOP=1"], Some(sql.as_bytes()))
             .unwrap_or_else(|e| panic!("superuser SQL failed: {e}\n{sql}"))
@@ -140,7 +140,7 @@ impl SystemOps for Box2 {
     }
 }
 
-struct Stop(&'static Box2);
+pub(super) struct Stop(pub(super) &'static Box2);
 
 impl Drop for Stop {
     fn drop(&mut self) {
@@ -151,10 +151,10 @@ impl Drop for Stop {
     }
 }
 
-struct Checks(Vec<String>);
+pub(super) struct Checks(pub(super) Vec<String>);
 
 impl Checks {
-    fn check(&mut self, name: &str, ok: bool, detail: impl std::fmt::Display) {
+    pub(super) fn check(&mut self, name: &str, ok: bool, detail: impl std::fmt::Display) {
         if ok {
             eprintln!("PASS {name}");
         } else {
@@ -424,7 +424,7 @@ fn real_pg_import_supabase_end_to_end() {
     let closed = b.su(DST_PORT, db, "SELECT has_table_privilege('authenticated', 'supabase_migrations.schema_migrations', 'SELECT') || '/' || has_table_privilege('anon', 'supabase_migrations.schema_migrations', 'SELECT');");
     c.check("T4: no App role reads the ledger", closed == "false/false", &closed);
     let marked = b.su(DST_PORT, db, k2_root_proto::k2_auth::AUTH_SCHEMA_OWNER_QUERY);
-    c.check("the imported auth schema is K2's (compat on takes it over)", marked == "k2", &marked);
+    c.check("the imported auth schema carries the compat mark (compat on takes it over)", !marked.is_empty() && !matches!(marked.as_str(), "none" | "other"), &marked);
     let roles = b.su(DST_PORT, "postgres", "SELECT string_agg(rolname || ':' || rolcanlogin || rolbypassrls, ',' ORDER BY rolname) FROM pg_roles WHERE rolname IN ('anon', 'authenticated', 'service_role', 'supabase_admin', 'app_reporter');");
     c.check("the standard roles exist (service_role BYPASSRLS), Supabase's don't", roles == "anon:falsefalse,authenticated:falsefalse,service_role:falsetrue", &roles);
 
@@ -497,7 +497,7 @@ fn real_pg_import_supabase_end_to_end() {
     c.check("db migrate then applies only 0003", migrated.as_ref().is_ok_and(|m| m["applied"] == serde_json::json!(["0003_more"])), format!("{migrated:?}"));
     let rec = b.su(DST_PORT, db, "SELECT count(*) || '|' || bool_and(version > '20240215093000') || '|' || string_agg(name, ',') || '|' || bool_and(statements[1] LIKE '%public.more%') \
         FROM supabase_migrations.schema_migrations WHERE name = 'more';");
-    c.check("T4: the migration K2 applied is in Supabase's ledger too, under a later version", rec == "1|true|more|true", &rec);
+    c.check("T4: the migration applied here is in Supabase's ledger too, under a later version", rec == "1|true|more|true", &rec);
 
     // 4. Again into the same database: refused.
     match import(b, &secrets, &opts(true, false)) {

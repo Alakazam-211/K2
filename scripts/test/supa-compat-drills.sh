@@ -91,6 +91,10 @@ drill "A compat identity and policy drill (REALPG_COMPAT)" REALPG_COMPAT=1 -- "$
 drill "A principal lock owner (REALPG_LOCK)" REALPG_LOCK=1 -- "${T[@]}" sql::tests::real_pg_lock::real_pg_principal_lock_owner_and_boot_pass "${I[@]}"
 # Lane B: the import.
 drill "B import supabase end to end (REALPG_IMPORT)" REALPG_IMPORT=1 -- "${T[@]}" sql::import_supabase::real_pg::real_pg_import_supabase_end_to_end "${I[@]}"
+# The reference app's trial end to end (gap T1-T8): import, users, compat
+# on, issuer, storage import, the policy drill (HTTP and SQL passes against
+# the source), door writes, T2/T3/T5, revoke_user_sessions().
+drill "Trial: the reference app end to end (REALPG_TRIAL)" REALPG_TRIAL=1 -- "${T[@]}" sql::import_supabase::trial_real_pg::real_pg_reference_app_trial_end_to_end "${I[@]}"
 # Lane C: the doors and their pool, and the grammar crate.
 drill "C pool (REALPG_COMPAT)" REALPG_COMPAT=1 -- "${T[@]}" apps::compat::pool::real_pg:: "${I[@]}"
 drill "C rest door (REALPG_COMPAT)" REALPG_COMPAT=1 -- "${T[@]}" apps::compat::rest_door::real_pg:: "${I[@]}"

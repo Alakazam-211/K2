@@ -191,6 +191,7 @@
 1 K2 crates/k2-root-proto/src/desktop.rs keeper: our root helper writes and shows this text in every brand's build (partner builds ship ours), and the daemon reads some of it back; the brand-neutral rewrite with dual reads is its own branch after 0.46.18 (.k2 readback brief)
 1 K2 crates/k2-root-proto/src/paths.rs keeper: our root helper writes and shows this text in every brand's build (partner builds ship ours), and the daemon reads some of it back; the brand-neutral rewrite with dual reads is its own branch after 0.46.18 (.k2 readback brief)
 1 K2 crates/k2-root-proto/src/stalwart.rs keeper: our root helper writes and shows this text in every brand's build (partner builds ship ours), and the daemon reads some of it back; the brand-neutral rewrite with dual reads is its own branch after 0.46.18 (.k2 readback brief)
+1 K2 crates/k2-root-proto/src/words.rs keeper: the Words::K2 variant (code), the old words of the root helper's canned texts that readers still accept on boxes written before the neutral words
 1 K2 crates/k2-signer/src/provenance.rs debt: copy that names the product; this crate does not link k2-client, so it needs the name from a leaf crate first
 1 K2 crates/k2-simvideo/src/lib.rs debt: copy that names the product; this crate does not link k2-client, so it needs the name from a leaf crate first
 1 K2 crates/k2-vault/src/db.rs debt: copy that names the product; this crate does not link k2-client, so it needs the name from a leaf crate first

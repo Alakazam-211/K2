@@ -23,6 +23,9 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 - Installing or turning on call recording waits for its own job to finish, so a new server's setup no longer stops early.
 - Agents can work with more of a Photoshop file's layers.
 
+### Kessel
+- Kessel: you can accept Claude's bypass-permissions mode once in the first-agent sheet; turn it off in Workspace settings.
+
 ### Compute
 - `k5 compute run --cold-slot` starts a job on a clean build folder, and a job stopped because its node's build folder started out too big is tried again once on a clean one, by itself.
 - A job's log warns when its build folder reaches 85% of the node's disk limit, before the node stops it.

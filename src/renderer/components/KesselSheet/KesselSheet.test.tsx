@@ -75,6 +75,7 @@ import KesselSheet, {
   KESSEL_STEP_INTRO,
   KESSEL_ADMIN_AGENT_COPY,
   isOwnerCreator,
+  KESSEL_BYPASS,
   defaultKesselTool,
   defaultKesselFocusGroup,
   focusGroupOptions,
@@ -409,6 +410,73 @@ async function toStep2NoTool(): Promise<void> {
   fireEvent.click(screen.getByTestId('kessel-next'))
   await waitFor(() => expect(screen.getByTestId('kessel-sign-in')).toBeTruthy())
 }
+
+describe('KesselSheet bypass question (step 2, Claude only)', () => {
+  const BODY =
+    'Kessel runs Claude in a mode where it can run commands and change or delete files without asking you first. ' +
+    'Claude asks you to accept this once. You can accept it here instead of in the terminal. ' +
+    'This applies to Kessel only, and you can turn it off in Workspace settings → Agent.'
+
+  it('shows for Claude only, in the plan’s words, with two equal answers and nothing focused', async () => {
+    h.daemonCliPost.mockResolvedValue({ workspaceId: 'ws-kessel', name: 'Kessel', path: '/home/r/k2-agents/kessel' })
+    await openSheet()
+    await toStep2()
+    expect(screen.queryByTestId('kessel-bypass')).toBeNull()
+    fireEvent.click(screen.getByTestId('kessel-tool-claude'))
+    const block = screen.getByTestId('kessel-bypass')
+    expect(screen.getByTestId('kessel-bypass-heading').textContent).toBe('Let Kessel work without asking first')
+    expect(KESSEL_BYPASS.heading).toBe('Let Kessel work without asking first')
+    expect(screen.getByTestId('kessel-bypass-body').textContent).toBe(BODY)
+    const accept = screen.getByTestId('kessel-bypass-accept') as HTMLButtonElement
+    const notNow = screen.getByTestId('kessel-bypass-not-now') as HTMLButtonElement
+    expect(accept.textContent).toBe('Accept for Kessel')
+    expect(notNow.textContent).toBe('Not now')
+    // Equal weight: the same button, the same look; neither is the default.
+    expect(accept.className).toBe(notNow.className)
+    expect(accept.getAttribute('aria-pressed')).toBe('false')
+    expect(notNow.getAttribute('aria-pressed')).toBe('false')
+    expect(accept.type).toBe('button')
+    expect(notNow.type).toBe('button')
+    expect(document.activeElement).not.toBe(accept)
+    expect(document.activeElement).not.toBe(notNow)
+    expect(accept.hasAttribute('autofocus')).toBe(false)
+    expect(notNow.hasAttribute('autofocus')).toBe(false)
+    expect(block.getAttribute('role')).toBe('group')
+    // Another tool: gone again.
+    fireEvent.click(screen.getByTestId('kessel-tool-codex'))
+    expect(screen.queryByTestId('kessel-bypass')).toBeNull()
+  })
+
+  it('Accept for Kessel rides the create call; Not now takes it back', async () => {
+    h.daemonCliPost.mockResolvedValue({ workspaceId: 'ws-kessel', name: 'Kessel', path: '/home/r/k2-agents/kessel' })
+    await openSheet()
+    await toStep2()
+    fireEvent.click(screen.getByTestId('kessel-tool-claude'))
+    fireEvent.click(screen.getByTestId('kessel-bypass-accept'))
+    expect(screen.getByTestId('kessel-bypass-accept').getAttribute('aria-pressed')).toBe('true')
+    fireEvent.click(screen.getByTestId('kessel-bypass-not-now'))
+    expect(screen.getByTestId('kessel-bypass-accept').getAttribute('aria-pressed')).toBe('false')
+    expect(screen.getByTestId('kessel-bypass-not-now').getAttribute('aria-pressed')).toBe('true')
+    fireEvent.click(screen.getByTestId('kessel-bypass-accept'))
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('kessel-create'))
+    })
+    expect(h.daemonCliPost).toHaveBeenCalledWith('first-run/kessel', { tool: 'claude', name: 'Kessel', handle: 'kessel', bypassConsent: true })
+  })
+
+  it('an accept left on Claude is not sent for another tool', async () => {
+    h.daemonCliPost.mockResolvedValue({ workspaceId: 'ws-kessel', name: 'Kessel', path: '/home/r/k2-agents/kessel' })
+    await openSheet()
+    await toStep2()
+    fireEvent.click(screen.getByTestId('kessel-tool-claude'))
+    fireEvent.click(screen.getByTestId('kessel-bypass-accept'))
+    fireEvent.click(screen.getByTestId('kessel-tool-codex'))
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('kessel-create'))
+    })
+    expect(h.daemonCliPost).toHaveBeenCalledWith('first-run/kessel', { tool: 'codex', name: 'Kessel', handle: 'kessel' })
+  })
+})
 
 describe('Kessel sheet helpers', () => {
   it('says Kessel, in the words K2 Design approved', () => {

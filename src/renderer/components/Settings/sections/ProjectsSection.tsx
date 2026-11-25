@@ -67,6 +67,7 @@ import { HideApiSessionsToggle } from '@/components/WorkspacePanel/HideApiSessio
 import { WorkspaceCompletionSoundToggle } from '@/components/WorkspacePanel/WorkspaceCompletionSoundToggle'
 import { WorkspaceTabsSettings } from '@/components/Settings/PinnedTabSettingRows'
 import { FolderTrustRow } from './FolderTrustRow'
+import { BypassConsentRow } from './BypassConsentRow'
 import { AgentEmailNoticesRow } from './AgentEmailNoticesRow'
 import { WorkspacePhonePushToggle } from '@/components/WorkspacePanel/WorkspacePhonePushToggle'
 import { workspaceGrantSlug } from './api-keys-api'
@@ -1802,6 +1803,7 @@ function ProjectDetail({
                     </SettingRow>
                   )}
                   <FolderTrustRow scope={primaryScope()} projectPath={project.path} />
+                  <BypassConsentRow scope={primaryScope()} workspace={project.id} agentName={project.name} />
                 </SettingsGroup>
 
                 <SettingsGroup title="Template" card>

@@ -1,0 +1,106 @@
+// Accept a tool's bypass-permissions question for one agent (plan 4b v6).
+// Claude asks once, in its terminal, before it runs in bypass-permissions
+// mode. A person may accept it here instead: the Kessel sheet's step 2, and
+// Workspace settings → Agent. The daemon owns the record and the spawn
+// (`/cli/agent-access/bypass-consent`); the renderer only asks and draws.
+//
+// The words are the plan's (purpose only, as plain as Claude's own menu).
+// `{tool}` is the tool's display name and `{agent}` the agent's name.
+
+import { daemonCliGet, daemonCliPost } from '@/lib/daemon-cli'
+import type { ServerScope } from '@/kessel/server-scope'
+
+/** The one tool this applies to. */
+export const BYPASS_CONSENT_TOOL = 'claude'
+
+export const BYPASS_CONSENT_ROUTES = {
+  state: 'agent-access/bypass-consent',
+  accept: 'agent-access/bypass-consent/accept',
+  askAgain: 'agent-access/bypass-consent/ask-again',
+} as const
+
+/** The heading. */
+export function bypassConsentHeading(agent: string): string {
+  return `Let ${agent} work without asking first`
+}
+
+/** The body, said before any accept. */
+export function bypassConsentBody(tool: string, agent: string): string {
+  return (
+    `${agent} runs ${tool} in a mode where it can run commands and change or delete files without asking you first. ` +
+    `${tool} asks you to accept this once. You can accept it here instead of in the terminal. ` +
+    `This applies to ${agent} only, and you can turn it off in Workspace settings → Agent.`
+  )
+}
+
+/** The two answers (equal weight; neither is focused first). */
+export function bypassConsentAcceptLabel(agent: string): string {
+  return `Accept for ${agent}`
+}
+export const BYPASS_CONSENT_NOT_NOW = 'Not now'
+
+/** Workspace settings → Agent: the row's label and its two states. */
+export function bypassConsentRowLabel(tool: string): string {
+  return `${tool} asks before running in bypass-permissions mode`
+}
+export function bypassConsentAcceptedLine(at: number, by: string): string {
+  return `Accepted on ${dateOf(at)} by ${by}`
+}
+export function bypassConsentAsksLine(tool: string): string {
+  return `${tool} asks in its terminal`
+}
+export const BYPASS_CONSENT_ASK_AGAIN = 'Ask again'
+export const BYPASS_CONSENT_ACCEPT = 'Accept'
+
+/** A date as the person's locale writes it (no time). */
+function dateOf(at: number): string {
+  return new Date(at * 1000).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })
+}
+
+/** The daemon's answer. */
+export interface BypassConsentState {
+  workspace: string
+  handle: string
+  /** The tool the accept is for (`claude`). */
+  tool: string
+  /** The tool the workspace's agent runs, when known. */
+  agentTool: string | null
+  /** The agent runs that tool: the row is shown. */
+  applies: boolean
+  accepted: boolean
+  by: string | null
+  /** Unix seconds. */
+  at: number | null
+  /** This person may accept or ask again (the daemon's own check). */
+  canDecide: boolean
+}
+
+/** A daemon answer with this shape, else null (an older daemon). */
+export function parseBypassConsentState(v: unknown): BypassConsentState | null {
+  if (!v || typeof v !== 'object') return null
+  const s = v as Record<string, unknown>
+  if (typeof s.accepted !== 'boolean' || typeof s.workspace !== 'string') return null
+  return {
+    workspace: s.workspace,
+    handle: typeof s.handle === 'string' ? s.handle : '',
+    tool: typeof s.tool === 'string' ? s.tool : BYPASS_CONSENT_TOOL,
+    agentTool: typeof s.agentTool === 'string' ? s.agentTool : null,
+    applies: s.applies === true,
+    accepted: s.accepted,
+    by: typeof s.by === 'string' ? s.by : null,
+    at: typeof s.at === 'number' ? s.at : null,
+    canDecide: s.canDecide === true,
+  }
+}
+
+export async function readBypassConsent(scope: ServerScope, workspace: string): Promise<BypassConsentState | null> {
+  return parseBypassConsentState(await daemonCliGet<unknown>(scope, BYPASS_CONSENT_ROUTES.state, { workspace }))
+}
+
+export async function acceptBypassConsent(scope: ServerScope, workspace: string): Promise<BypassConsentState | null> {
+  return parseBypassConsentState(await daemonCliPost<unknown>(scope, BYPASS_CONSENT_ROUTES.accept, { workspace }))
+}
+
+export async function askBypassConsentAgain(scope: ServerScope, workspace: string): Promise<BypassConsentState | null> {
+  return parseBypassConsentState(await daemonCliPost<unknown>(scope, BYPASS_CONSENT_ROUTES.askAgain, { workspace }))
+}

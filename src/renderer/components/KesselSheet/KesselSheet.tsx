@@ -6,7 +6,12 @@
 //      focus groups on, the focus group Kessel joins: Workspace settings' own
 //      Focus group picker, the active group chosen.
 //   2. What Kessel thinks with: the claude, codex and grok tools signed in on
-//      this server, with the server default chosen.
+//      this server, with the server default chosen. With Claude chosen, the
+//      person may accept Claude's bypass-permissions question for Kessel here
+//      (plan 4b v6): two answers of equal weight, neither focused first. The
+//      accept rides the create call (`bypassConsent: true`), which records it
+//      before Kessel's first start; Not now (or no answer) leaves Claude to
+//      ask in its terminal.
 //
 // Create Kessel posts `first-run/kessel` (with `focusGroup` when one is chosen), then opens Kessel's Chat tab in Split,
 // its terminal beside the Thread (asked for explicitly, not this client's
@@ -45,6 +50,14 @@ import { usePresetsStore } from '@/stores/presets'
 import { useSettingsStore } from '@/stores/settings'
 import { PRODUCT_NAME } from '@/lib/brand'
 import { LEAD_AGENT_NAME } from '@/lib/brand-copy'
+import { harnessLabel } from '@/lib/pinned-harness'
+import {
+  BYPASS_CONSENT_NOT_NOW,
+  BYPASS_CONSENT_TOOL,
+  bypassConsentAcceptLabel,
+  bypassConsentBody,
+  bypassConsentHeading,
+} from '@/lib/bypass-consent'
 
 /** The contract's copy (purpose only). */
 export const KESSEL_SHEET_COPY = {
@@ -80,6 +93,14 @@ export function isOwnerCreator(who: unknown): boolean {
 export const KESSEL_STEP_INTRO = {
   step1: `${LEAD_AGENT_NAME} is ${PRODUCT_NAME}’s own agent. It works in its own folder on this server.`,
   step2: `${LEAD_AGENT_NAME} uses one of the tools signed in on this server.`,
+} as const
+
+/** Step 2's accept of Claude's bypass-permissions question (plan 4b v6). */
+export const KESSEL_BYPASS = {
+  heading: bypassConsentHeading(LEAD_AGENT_NAME),
+  body: (tool: string): string => bypassConsentBody(tool, LEAD_AGENT_NAME),
+  accept: bypassConsentAcceptLabel(LEAD_AGENT_NAME),
+  notNow: BYPASS_CONSENT_NOT_NOW,
 } as const
 
 /** The title while there's no step to show (loading, switched off). */
@@ -310,6 +331,10 @@ function KesselFrame({
   )
 }
 
+/** Both answers to the bypass question look alike; the chosen one shows it. */
+const BYPASS_ANSWER_CLASS =
+  'aria-pressed:border-[var(--color-accent-edge,var(--color-accent-fill))] aria-pressed:text-[var(--color-text-primary)]'
+
 /** A folder path: monospaced, selectable, wrapped anywhere (never cut). */
 function FolderPath({ path, testId }: { path: string; testId?: string }): React.JSX.Element {
   return (
@@ -340,7 +365,7 @@ function KesselSheetBody(): React.JSX.Element {
   const scope = primaryScope()
   useEffect(() => watchFirstRun(scope), [scope])
   useEffect(() => watchLlmAccounts(scope), [scope])
-  const ids = { name: useId(), handle: useId(), handleHint: useId() }
+  const ids = { name: useId(), handle: useId(), handleHint: useId(), bypass: useId() }
 
   const firstRun = useFirstRunStore((s) => s.entries[scope.id])
   const doc = firstRun?.doc ?? null
@@ -372,6 +397,8 @@ function KesselSheetBody(): React.JSX.Element {
   const [error, setError] = useState<{ exists: boolean; text: string } | null>(null)
   /** Create Kessel found Kessel already made (by someone else, meanwhile). */
   const [madeElsewhere, setMadeElsewhere] = useState(false)
+  /** Step 2's answer to Claude's bypass-permissions question; null: none yet. */
+  const [bypass, setBypass] = useState<'accept' | 'not-now' | null>(null)
 
   // Fill step 1 from the daemon's defaults until the person types.
   useEffect(() => {
@@ -427,6 +454,7 @@ function KesselSheetBody(): React.JSX.Element {
         handle: handle.trim(),
         ...(showGroups && group ? { focusGroup: group } : {}),
         ...(setupLine && owner && letManage ? { adminAgent: true } : {}),
+        ...(tool === BYPASS_CONSENT_TOOL && bypass === 'accept' ? { bypassConsent: true } : {}),
       }
       const made = await useFirstRunStore.getState().createKessel(req, scope)
       close()
@@ -671,6 +699,44 @@ function KesselSheetBody(): React.JSX.Element {
           ))}
         </div>
       )}
+      {tool === BYPASS_CONSENT_TOOL && !accountsLoading && !noTool ? (
+        <Surface
+          chamfer
+          material="tile"
+          role="group"
+          aria-labelledby={ids.bypass}
+          className="px-4 py-3 space-y-2"
+          data-testid="kessel-bypass"
+        >
+          <p id={ids.bypass} className={SETTING_ROW_LABEL} data-testid="kessel-bypass-heading">
+            {KESSEL_BYPASS.heading}
+          </p>
+          <p className={DIALOG_MUTED} data-testid="kessel-bypass-body">
+            {KESSEL_BYPASS.body(tools.find((t) => t.tool === tool)?.display || harnessLabel(tool))}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {(
+              [
+                ['accept', KESSEL_BYPASS.accept, 'kessel-bypass-accept'],
+                ['not-now', KESSEL_BYPASS.notNow, 'kessel-bypass-not-now'],
+              ] as const
+            ).map(([answer, label, testId]) => (
+              <Button
+                key={answer}
+                variant="quiet"
+                size="md"
+                className={BYPASS_ANSWER_CLASS}
+                aria-pressed={bypass === answer}
+                disabled={busy}
+                onClick={() => setBypass(answer)}
+                data-testid={testId}
+              >
+                {label}
+              </Button>
+            ))}
+          </div>
+        </Surface>
+      ) : null}
       {setupLine && owner && !noTool && !accountsLoading ? (
         <div className="space-y-1.5" data-testid="kessel-admin-agent">
           <p className={DIALOG_LABEL}>{KESSEL_ADMIN_AGENT_COPY.heading}</p>

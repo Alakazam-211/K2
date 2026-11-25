@@ -468,6 +468,9 @@ export interface CreateKesselRequest {
   focusGroup?: string
   /** The sheet's "Your other agents" line, ticked (Owner only, C-16). */
   adminAgent?: boolean
+  /** Claude only: the sheet's accept of Claude's bypass-permissions question,
+   *  recorded before Kessel's first start (plan 4b v6). */
+  bypassConsent?: boolean
 }
 
 /** The one agent switch that asks for a password. The line
@@ -567,6 +570,7 @@ export const useFirstRunStore = create<FirstRunStore>((set, get) => ({
     if (handle) body.handle = handle
     if (req.focusGroup) body.focusGroup = req.focusGroup
     if (req.adminAgent) body.adminAgent = true
+    if (req.bypassConsent) body.bypassConsent = true
     let out: unknown
     try {
       out = await daemonCliPost<unknown>(scope, FIRST_RUN_KESSEL_PATH, body)

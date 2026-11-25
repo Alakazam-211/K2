@@ -1,5 +1,5 @@
 # The k5-preview brand: a K5 build that installs BESIDE the normal K2 app,
-# so Rosson can try the rebrand as it lands (k5-debut-readiness section 5).
+# so the owner can try the rebrand as it lands (k5-debut-readiness section 5).
 # Not a product and never shipped to anyone else: no update feed, built on
 # the release Mac after a release that lands rebrand steps.
 #

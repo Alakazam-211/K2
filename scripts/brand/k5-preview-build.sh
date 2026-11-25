@@ -1,12 +1,16 @@
 #!/usr/bin/env bash
 # DRAFT (sign-off: signing). Build, sign and notarize the K5 preview app
-# (brand/k5-preview) on the release Mac, for Rosson to try the rebrand as it
+# (brand/k5-preview) on the release Mac, for the owner to try the rebrand as it
 # lands (k5-debut-readiness section 5). Not run by any lane: K2 routes it to
-# the Kessel Steward first, and it runs on z3mbpZ from a local GUI terminal
+# the Kessel Steward first, and it runs on the release Mac from a local GUI terminal
 # (iTerm/Terminal, never plain SSH: codesign fails with
 # errSecInternalComponent there), after a release that lands rebrand steps.
 #
-#   K5_PREVIEW_BUILD_GO=1 bash scripts/brand/k5-preview-build.sh <commit> [<out dir>]
+#   K5_PREVIEW_BUILD_GO=1 K5_PREVIEW_RELEASE_HOST=<host> \
+#     bash scripts/brand/k5-preview-build.sh <commit> [<out dir>]
+#
+# K5_PREVIEW_RELEASE_HOST: the release Mac's LocalHostName. The script runs
+# only on the host it names (machine names are kept out of the repo).
 #
 # What it makes: "K5 Preview.app" (bundle dev.k5.preview, helpers
 # dev.k5.preview.daemon/.screen/.ptyd/.export/.deckrender/.scenerender,
@@ -29,17 +33,17 @@
 #   - k5-cli is still signed as dev.k2.app.k5-cli, not dev.k5.preview.cli (pinned
 #     by tests/packaging/k5_cli_signing_pins.sh; moving it to K2RN_ID_CLI is
 #     a sign-off change with that test).
-#   - The bundle ids must be registered under our Apple team (Rosson).
+#   - The bundle ids must be registered under our Apple team (the owner).
 set -euo pipefail
 
 die() { echo "k5-preview-build: $*" >&2; exit 1; }
 
 [ "${K5_PREVIEW_BUILD_GO:-}" = 1 ] || die "a draft: set K5_PREVIEW_BUILD_GO=1 after the Steward's sign-off (and only on the release Mac)"
 [ "$(uname -s)" = Darwin ] || die "builds on macOS only (the release Mac)"
-case "$(scutil --get LocalHostName 2>/dev/null || hostname -s)" in
-    z3mbpZ*|z3mbpz*) ;;
-    *) die "runs on the release Mac (z3mbpZ) only, never the M5 or a mini" ;;
-esac
+release_host="${K5_PREVIEW_RELEASE_HOST:-}"
+[ -n "$release_host" ] || die "set K5_PREVIEW_RELEASE_HOST to the release Mac's LocalHostName"
+host="$(scutil --get LocalHostName 2>/dev/null || hostname -s)"
+[ "$host" = "$release_host" ] || die "runs on the release Mac ($release_host) only; this is $host"
 [ -z "${SSH_CONNECTION:-}" ] || die "run from a local GUI terminal, not SSH (codesign needs the GUI session's keychain)"
 
 COMMIT="${1:-}"

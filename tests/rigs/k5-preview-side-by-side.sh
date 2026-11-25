@@ -2,13 +2,15 @@
 # Side-by-side rig (K5 preview, k5-debut-readiness section 5): a K2 daemon
 # and a K5 Preview daemon up on ONE Mac under one user home, sharing no
 # path, port, launchd label or keychain service. Written for a Mac mini
-# (k2n1-m4, k2n2-m1, k2n3-m1), run through K2 Compute as the slot's user:
+# compute node, run through K2 Compute as the slot's user:
 #
 #   k2 compute run --sha <sha> --os macos --cpus 7 --mem 12G -- \
-#     env K5_PREVIEW_RIG_GO=1 bash tests/rigs/k5-preview-side-by-side.sh \
-#       <K2.app> <"K5 Preview.app">
+#     env K5_PREVIEW_RIG_GO=1 K5_PREVIEW_RIG_HOSTS="<mini> ..." \
+#       bash tests/rigs/k5-preview-side-by-side.sh <K2.app> <"K5 Preview.app">
 #
-# NEVER on z3mbp (the M5, Rosson's own K2) or z3mbpZ: the script refuses.
+# K5_PREVIEW_RIG_HOSTS: the LocalHostNames of the test minis, space apart
+# (machine names are kept out of the repo). Any other host is refused, so
+# the rig never runs on the owner's own Mac or the release Mac.
 # It never touches the real ~/.k2 or the login keychain's K2 items: both
 # daemons run with HOME set to a throwaway folder and a clean environment
 # (no K2_* or K5_* from the job). The apps are signed builds (the preview
@@ -25,11 +27,12 @@ die() { echo "k5-preview-rig: FAIL: $*" >&2; exit 1; }
 [ "${K5_PREVIEW_RIG_GO:-}" = 1 ] || die "set K5_PREVIEW_RIG_GO=1 (a mini through K2 Compute only)"
 [ "$(uname -s)" = Darwin ] || die "a macOS rig"
 host="$(scutil --get LocalHostName 2>/dev/null || hostname -s)"
-case "$host" in
-    z3mbp*|z3mbpZ*|z3mbpz*) die "never on $host: the side-by-side rig runs on a Mac mini" ;;
-    k2n1-m4*|k2n2-m1*|k2n3-m1*) ;;
-    *) die "unknown host $host: run it on a Mac mini (k2n1-m4, k2n2-m1, k2n3-m1)" ;;
-esac
+[ -n "${K5_PREVIEW_RIG_HOSTS:-}" ] || die "set K5_PREVIEW_RIG_HOSTS to the test minis' LocalHostNames"
+on_rig_host=0
+for h in $K5_PREVIEW_RIG_HOSTS; do
+    [ "$host" = "$h" ] && on_rig_host=1
+done
+[ "$on_rig_host" = 1 ] || die "unknown host $host: run it on a test mini named in K5_PREVIEW_RIG_HOSTS"
 for t in lsof curl launchctl security plutil; do
     command -v "$t" >/dev/null || die "needs $t"
 done

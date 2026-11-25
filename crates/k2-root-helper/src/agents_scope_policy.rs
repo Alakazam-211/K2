@@ -7,7 +7,9 @@
 //!   `/etc/systemd/system/<unit>.d/zz-k2-agents-delegate.conf` on its
 //!   system unit; the caller runs one `daemon-reload` for every unit file
 //!   and this module reloads the bus (`ReloadConfig` on the bus driver).
-//!   No path component is followed through a link.
+//!   A file an older helper wrote in the old words reads as present and is
+//!   left as it is (no rewrite, no reload). No path component is followed
+//!   through a link.
 //! - **teardown** removes both (a link at either path is removed, never
 //!   followed) and reloads what changed. It removes the policy file even
 //!   when the caller's `daemon.toml` entry can't be read, so a box is never
@@ -26,7 +28,7 @@
 use std::ffi::OsStr;
 
 use k2_root_proto::agent_scope_policy::{
-    bus_policy, bus_policy_state, bus_reload_argv, classify_delegation, classify_policy_probe, delegate_dropin, full_restart_command,
+    bus_policy, bus_policy_in, bus_policy_state, bus_reload_argv, classify_delegation, classify_policy_probe, delegate_dropin_in, full_restart_command,
     box_kind, policy_probe_argv, Delegation, FileState, PolicyProbe, OPEN_AGENTS, BUS_CONFIG_DIR, BUS_POLICY_DIR, BUS_POLICY_FILE, BUS_POLICY_PATH,
     DELEGATE_DROPIN_FILE,
 };
@@ -41,9 +43,11 @@ use crate::fsx::Kind;
 
 const POLICY_MAX: usize = 64 * 1024;
 
-/// The bus policy text for `entry`'s user, or the refusal.
-fn policy_for(entry: &DaemonEntry, what: &str) -> HResult<String> {
-    bus_policy(&entry.user).ok_or_else(|| Fail::state(format!("{what} refused: the daemon's user can't be named in a bus policy")))
+/// Checks that `entry`'s user can be named in a bus policy, or refuses.
+fn policy_for(entry: &DaemonEntry, what: &str) -> HResult<()> {
+    bus_policy(&entry.user)
+        .map(|_| ())
+        .ok_or_else(|| Fail::state(format!("{what} refused: the daemon's user can't be named in a bus policy")))
 }
 
 /// Open `parent/name`, made (0755) when missing; a link or a file there
@@ -70,16 +74,16 @@ pub(crate) fn install(ctx: &Ctx, entry: &DaemonEntry) -> HResult<Installed> {
     if entry.scope != "system" {
         return Err(Fail::state("agents setup refused: a user-scope daemon has no system unit to take delegation from"));
     }
-    let text = policy_for(entry, "agents setup")?;
+    policy_for(entry, "agents setup")?;
     // `/etc/dbus-1/system.d` (= BUS_POLICY_DIR), each level made when
     // missing (a distro that keeps its bus config under /usr/share).
     debug_assert_eq!(format!("{BUS_CONFIG_DIR}/system.d"), BUS_POLICY_DIR);
     let etc = ctx.dir("/etc").map_err(|e| Fail::io_err("open /etc", e))?;
     let dbus = sub_dir(&etc, "dbus-1", "agents setup")?;
     let sysd = sub_dir(&dbus, "system.d", "agents setup")?;
-    let bus_policy = crate::apps::put(ctx, &sysd, BUS_POLICY_FILE, text.as_bytes())?;
-    let delegate_dropin =
-        crate::daemon_unit::set_dropin(ctx, &entry.unit, DELEGATE_DROPIN_FILE, Some(delegate_dropin().as_bytes()), "agents setup")?;
+    // The user passed the check above, so every render is `Some`.
+    let bus_policy = crate::apps::put_ours(ctx, &sysd, BUS_POLICY_FILE, |w| bus_policy_in(w, &entry.user).unwrap_or_default())?;
+    let delegate_dropin = crate::daemon_unit::set_dropin_ours(ctx, &entry.unit, DELEGATE_DROPIN_FILE, delegate_dropin_in, true, "agents setup")?;
     Ok(Installed { bus_policy, delegate_dropin })
 }
 
@@ -139,15 +143,18 @@ pub(crate) fn remove(ctx: &Ctx, entry: Option<&DaemonEntry>) -> HResult<Removed>
     Ok(Removed { bus_policy, delegate_dropin })
 }
 
-/// The bus policy as found, against the text for `entry`'s user.
+/// The bus policy as found, against the text for `entry`'s user in either
+/// words.
 fn policy_state(ctx: &Ctx, entry: &DaemonEntry) -> FileState {
-    let Some(want) = bus_policy(&entry.user) else { return FileState::Differs };
+    if bus_policy(&entry.user).is_none() {
+        return FileState::Differs;
+    }
     let found = ctx.dir(BUS_POLICY_DIR).ok().and_then(|d| d.read_file(OsStr::new(BUS_POLICY_FILE), POLICY_MAX).ok().flatten());
-    FileState::of(found.as_deref(), want.as_bytes())
+    FileState::of_ours(found.as_deref(), |w| bus_policy_in(w, &entry.user).unwrap_or_default())
 }
 
 fn dropin_state(ctx: &Ctx, unit: &str) -> FileState {
-    match crate::daemon_unit::dropin_matches(ctx, unit, DELEGATE_DROPIN_FILE, delegate_dropin().as_bytes()) {
+    match crate::daemon_unit::dropin_ours(ctx, unit, DELEGATE_DROPIN_FILE, delegate_dropin_in) {
         Some(true) => FileState::Present,
         Some(false) => FileState::Differs,
         None => FileState::Missing,

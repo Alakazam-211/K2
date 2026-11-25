@@ -3,7 +3,8 @@
 //! root with a stub `busctl`.
 
 use super::*;
-use k2_root_proto::agent_scope_policy::{bus_policy, delegate_dropin};
+use k2_root_proto::agent_scope_policy::{bus_policy, bus_policy_in, delegate_dropin, delegate_dropin_in};
+use k2_root_proto::words::Words;
 use k2_root_proto::apps::ENV;
 
 const POLICY: &str = "/etc/dbus-1/system.d/k2-agents.conf";
@@ -274,4 +275,29 @@ fn agents_layout_reads_delegation_from_the_live_property_and_the_cgroups_owner()
     let t = layout_box(None);
     let v = layout_of(&t);
     assert_eq!((v["delegation"].clone(), v["ready"].clone()), (serde_json::json!("unknown"), serde_json::json!(false)), "{v}");
+}
+
+/// A box whose bus policy and drop-in an older helper wrote in the old
+/// words: layout reads both as present (and ready), and setup leaves them
+/// as they are (nothing rewritten, no bus reload, no daemon-reload).
+#[test]
+fn a_k2_form_policy_and_dropin_read_present_and_setup_leaves_them() {
+    let t = layout_box(Some(false));
+    let (policy, dropin) = (bus_policy_in(Words::K2, "k2").expect("text"), delegate_dropin_in(Words::K2));
+    assert_ne!(policy, bus_policy("k2").expect("text"));
+    assert_ne!(dropin, delegate_dropin());
+    std::fs::write(t.p(POLICY), &policy).unwrap();
+    std::fs::write(t.p(DROPIN), dropin).unwrap();
+    let v = layout_of(&t);
+    assert_eq!((v["busPolicy"].clone(), v["busPolicyFile"].clone()), (serde_json::json!("active"), serde_json::json!("present")), "{v}");
+    assert_eq!((v["delegateDropin"].clone(), v["ready"].clone()), (serde_json::json!("present"), serde_json::json!(true)), "{v}");
+    let (bus, sysd) = (reloads(&t), systemctl_calls(&t).iter().filter(|c| c[0] == "daemon-reload").count());
+    let o = t.call(&["agents", "setup"]);
+    ok(&o);
+    let v = json_of(&o);
+    assert_eq!((v["busPolicyChanged"].clone(), v["delegateDropinChanged"].clone()), (serde_json::json!(false), serde_json::json!(false)), "{v}");
+    assert_eq!(std::fs::read_to_string(t.p(POLICY)).unwrap(), policy);
+    assert_eq!(std::fs::read_to_string(t.p(DROPIN)).unwrap(), dropin);
+    assert_eq!(reloads(&t), bus, "no bus reload");
+    assert_eq!(systemctl_calls(&t).iter().filter(|c| c[0] == "daemon-reload").count(), sysd, "no daemon-reload");
 }

@@ -255,7 +255,7 @@ policy_text() {
 <!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-BUS Bus Configuration 1.0//EN"
  "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
 <busconfig>
-  <!-- K2 agent scopes: the K2 daemon's user may not ask systemd to move processes
+  <!-- Agent scopes: the daemon's user may not ask systemd to move processes
        between units. Written by k2-root-helper `agents setup`, removed by `agents teardown`. -->
   <policy user="k2-row-user">
     <deny send_destination="org.freedesktop.systemd1" send_interface="org.freedesktop.systemd1.Manager" send_member="AttachProcessesToUnit"/>
@@ -271,7 +271,7 @@ POLICY
 }
 dropin_text() {
     cat <<'DROPIN'
-# K2 agent scopes (k2-root-helper `agents setup`): the daemon's unit is not delegated,
+# Agent scopes (k2-root-helper `agents setup`): the daemon's unit is not delegated,
 # so systemd refuses to move processes into it. Applies fully after a full stop and
 # start of the unit (the daemon and k2-ptyd). Removed by `agents teardown`.
 [Service]

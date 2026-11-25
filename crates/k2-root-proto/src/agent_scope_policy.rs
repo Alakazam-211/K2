@@ -22,6 +22,7 @@
 //! the delegation verdict `agents layout` reports.
 
 use crate::caller::user_ok;
+use crate::words::{ours, Words};
 
 /// Where the system bus reads extra policy (both dbus-daemon and
 /// dbus-broker include this folder).
@@ -81,6 +82,12 @@ pub const DENIED: &[(&str, &str)] = &[
 /// the daemon included (which never makes these calls: the helper, as
 /// root, starts the scopes).
 pub fn bus_policy(user: &str) -> Option<String> {
+    bus_policy_in(Words::Neutral, user)
+}
+
+/// [`bus_policy`] in either words (only its comment differs); readers take
+/// both ([`FileState::of_ours`]).
+pub fn bus_policy_in(w: Words, user: &str) -> Option<String> {
     if !user_ok(user) {
         return None;
     }
@@ -88,11 +95,15 @@ pub fn bus_policy(user: &str) -> Option<String> {
     for (iface, member) in DENIED {
         rules.push_str(&format!("    <deny send_destination=\"{SYSTEMD_DEST}\" send_interface=\"{iface}\" send_member=\"{member}\"/>\n"));
     }
+    let comment = match w {
+        Words::Neutral => "Agent scopes: the daemon's user may not ask systemd to move processes",
+        Words::K2 => "K2 agent scopes: the K2 daemon's user may not ask systemd to move processes",
+    };
     Some(format!(
         "<!DOCTYPE busconfig PUBLIC \"-//freedesktop//DTD D-BUS Bus Configuration 1.0//EN\"\n \
          \"http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd\">\n\
          <busconfig>\n  \
-         <!-- K2 agent scopes: the K2 daemon's user may not ask systemd to move processes\n       \
+         <!-- {comment}\n       \
          between units. Written by k2-root-helper `agents setup`, removed by `agents teardown`. -->\n  \
          <policy user=\"{user}\">\n\
          {rules}  \
@@ -101,15 +112,36 @@ pub fn bus_policy(user: &str) -> Option<String> {
     ))
 }
 
+/// The drop-in's lines after its first one, the same in either words.
+macro_rules! delegate_dropin_body {
+    () => {
+        "# so systemd refuses to move processes into it. Applies fully after a full stop and\n\
+         # start of the unit (the daemon and k2-ptyd). Removed by `agents teardown`.\n\
+         [Service]\n\
+         Delegate=no\n\
+         DelegateSubgroup=\n"
+    };
+}
+
 /// The daemon unit's drop-in: no delegation, and `DelegateSubgroup=`
 /// cleared (an empty assignment resets it, systemd's way).
 pub fn delegate_dropin() -> &'static str {
-    "# K2 agent scopes (k2-root-helper `agents setup`): the daemon's unit is not delegated,\n\
-     # so systemd refuses to move processes into it. Applies fully after a full stop and\n\
-     # start of the unit (the daemon and k2-ptyd). Removed by `agents teardown`.\n\
-     [Service]\n\
-     Delegate=no\n\
-     DelegateSubgroup=\n"
+    delegate_dropin_in(Words::Neutral)
+}
+
+/// [`delegate_dropin`] in either words (only its first line differs);
+/// readers take both ([`crate::words::ours`]).
+pub fn delegate_dropin_in(w: Words) -> &'static str {
+    match w {
+        Words::Neutral => concat!(
+            "# Agent scopes (k2-root-helper `agents setup`): the daemon's unit is not delegated,\n",
+            delegate_dropin_body!()
+        ),
+        Words::K2 => concat!(
+            "# K2 agent scopes (k2-root-helper `agents setup`): the daemon's unit is not delegated,\n",
+            delegate_dropin_body!()
+        ),
+    }
 }
 
 /// The `busctl` argv (after the program) that has the system bus re-read
@@ -160,8 +192,9 @@ pub fn classify_policy_probe(status: i32, stderr: &str) -> PolicyProbe {
     }
 }
 
-/// `agents layout`'s `busPolicy`: `missing` (no file at K2's path),
-/// `active` (K2's text there and the probe refused), else
+/// `agents layout`'s `busPolicy`: `missing` (no file at the policy's path),
+/// `active` (the helper's text there, in either words, and the probe
+/// refused), else
 /// `present-but-not-active` (a file whose text differs, or the bus not
 /// enforcing it: not reloaded, or rejected as malformed).
 pub fn bus_policy_state(file: FileState, probe: Option<PolicyProbe>) -> &'static str {
@@ -188,10 +221,12 @@ pub fn box_kind(scope: &str) -> &'static str {
 /// One K2 file as `agents layout` finds it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FileState {
-    /// Exactly the text this helper writes.
+    /// Exactly the text this helper writes (in either words, with
+    /// [`FileState::of_ours`]).
     Present,
     Missing,
-    /// Something else at K2's path (an older text, another user's policy).
+    /// Something else at the file's path (an older text, another user's
+    /// policy).
     Differs,
 }
 
@@ -200,6 +235,15 @@ impl FileState {
         match found {
             None => FileState::Missing,
             Some(b) if b == want => FileState::Present,
+            Some(_) => FileState::Differs,
+        }
+    }
+    /// [`FileState::of`] for a text that has an old K2 form
+    /// ([`crate::words`]): either form is `Present`.
+    pub fn of_ours<T: AsRef<[u8]>>(found: Option<&[u8]>, render: impl Fn(Words) -> T) -> Self {
+        match found {
+            None => FileState::Missing,
+            Some(b) if ours(b, render) => FileState::Present,
             Some(_) => FileState::Differs,
         }
     }
@@ -278,7 +322,7 @@ mod tests {
         let want = r#"<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-BUS Bus Configuration 1.0//EN"
  "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
 <busconfig>
-  <!-- K2 agent scopes: the K2 daemon's user may not ask systemd to move processes
+  <!-- Agent scopes: the daemon's user may not ask systemd to move processes
        between units. Written by k2-root-helper `agents setup`, removed by `agents teardown`. -->
   <policy user="k2">
     <deny send_destination="org.freedesktop.systemd1" send_interface="org.freedesktop.systemd1.Manager" send_member="AttachProcessesToUnit"/>
@@ -312,7 +356,7 @@ mod tests {
         assert_eq!(bus_policy_state(FileState::Present, Some(PolicyProbe::Denied)), "active");
         assert_eq!(bus_policy_state(FileState::Present, Some(PolicyProbe::NotDenied)), "present-but-not-active");
         assert_eq!(bus_policy_state(FileState::Present, None), "present-but-not-active");
-        assert_eq!(bus_policy_state(FileState::Differs, Some(PolicyProbe::Denied)), "present-but-not-active", "not K2's text");
+        assert_eq!(bus_policy_state(FileState::Differs, Some(PolicyProbe::Denied)), "present-but-not-active", "not the helper's text");
     }
 
     #[test]
@@ -327,7 +371,7 @@ mod tests {
     fn the_delegate_dropin_is_exactly_this_and_sorts_after_box_preps() {
         assert_eq!(
             delegate_dropin(),
-            "# K2 agent scopes (k2-root-helper `agents setup`): the daemon's unit is not delegated,\n\
+            "# Agent scopes (k2-root-helper `agents setup`): the daemon's unit is not delegated,\n\
              # so systemd refuses to move processes into it. Applies fully after a full stop and\n\
              # start of the unit (the daemon and k2-ptyd). Removed by `agents teardown`.\n\
              [Service]\nDelegate=no\nDelegateSubgroup=\n"
@@ -363,6 +407,26 @@ mod tests {
         assert!(script.contains(&format!("sudo busctl {}", bus_reload_argv().join(" "))));
     }
 
+    /// The old words, as older helpers wrote them: byte for byte the golden
+    /// files (rendered by the helper before the neutral words). The current
+    /// words name no product and no command; only the comment and the first
+    /// line differ.
+    #[test]
+    fn the_policy_and_dropin_keep_their_k2_form_and_the_new_one_names_no_product() {
+        use crate::words::k2_form;
+        assert_eq!(bus_policy_in(Words::K2, "k2").expect("text"), k2_form("agents_bus_policy"));
+        assert_eq!(delegate_dropin_in(Words::K2), k2_form("agents_delegate_dropin"));
+        assert_eq!(bus_policy_in(Words::K2, "K2"), None, "the user is checked in either words");
+        let (now, old) = (bus_policy("k2").expect("text"), bus_policy_in(Words::K2, "k2").expect("text"));
+        let differ = |a: &str, b: &str| a.lines().zip(b.lines()).filter(|(x, y)| x != y).count();
+        assert_eq!((differ(&now, &old), now.lines().count()), (1, old.lines().count()), "one line differs");
+        assert_eq!((differ(delegate_dropin(), delegate_dropin_in(Words::K2)), delegate_dropin().lines().count()), (1, 6));
+        for t in [now.as_str(), delegate_dropin()] {
+            assert!(!t.contains("K2"), "{t}");
+            assert!(!t.contains("k2 "), "a command name in {t}");
+        }
+    }
+
     #[test]
     fn the_bus_reload_is_the_drivers_reload_config() {
         assert_eq!(bus_reload_argv(), ["call", "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "ReloadConfig"]);
@@ -395,6 +459,12 @@ mod tests {
         assert_eq!(FileState::of(None, b"x"), FileState::Missing);
         assert_eq!(FileState::of(Some(b"x"), b"x"), FileState::Present);
         assert_eq!(FileState::of(Some(b"y"), b"x"), FileState::Differs);
+        let policy = |w: Words| bus_policy_in(w, "k2").expect("text");
+        assert_eq!(FileState::of_ours(None, policy), FileState::Missing);
+        assert_eq!(FileState::of_ours(Some(policy(Words::Neutral).as_bytes()), policy), FileState::Present);
+        assert_eq!(FileState::of_ours(Some(policy(Words::K2).as_bytes()), policy), FileState::Present);
+        assert_eq!(FileState::of_ours(Some(bus_policy("k2iso").expect("text").as_bytes()), policy), FileState::Differs, "another user's");
+        assert_eq!(FileState::of_ours(Some(b"<busconfig/>\n"), policy), FileState::Differs);
         assert_eq!(
             full_restart_command("k2-daemon.service").as_deref(),
             Some("sudo systemctl stop k2-daemon.service && sudo systemctl kill --kill-whom=all --signal=KILL k2-daemon.service; sudo systemctl start k2-daemon.service")

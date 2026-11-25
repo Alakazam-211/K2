@@ -34,7 +34,7 @@
 
 use std::path::Path;
 
-use crate::words::Words;
+use crate::words::{MARKS_WRITTEN, Words};
 
 /// The pinned Podman release (upstream `containers/podman` v5.8.8, built
 /// by podman-static v5.8.8, released 2026-09-30). The 5.x line: the
@@ -485,7 +485,9 @@ pub const USER_GENERATOR: &str = "/etc/systemd/user-generators/podman-user-gener
 pub const DISTRO_QUADLET: &str = "/usr/libexec/podman/quadlet";
 /// The first line after the shebang: how install, status and uninstall
 /// know the file is the root helper's. They take either mark
-/// ([`generator_mark_in`]).
+/// ([`generator_mark_in`]). This is the neutral one; the generator is
+/// written with the mark of [`MARKS_WRITTEN`] (the old one in our brand
+/// for now, so an older helper after a rollback still takes it as its own).
 pub const GENERATOR_MARK: &str = "# Podman bundle: Quadlet for k2app (k2-root-helper `apps podman install`).";
 /// The mark older helpers wrote (frozen; read only).
 pub const GENERATOR_MARK_K2: &str = "# K2 Podman bundle: Quadlet for k2app (k2-root-helper `apps podman install`).";
@@ -505,8 +507,9 @@ pub fn is_generator_mark(line: &str) -> bool {
 
 /// The user generator: the bundle's Quadlet (writing units that call the
 /// bundle's podman) for `k2app` only; everyone else gets the distro's.
+/// Rendered with the mark this build writes ([`MARKS_WRITTEN`]).
 pub fn user_generator(k2app_uid: u32) -> String {
-    user_generator_in(Words::Neutral, k2app_uid)
+    user_generator_in(MARKS_WRITTEN, k2app_uid)
 }
 
 /// [`user_generator`] in either words; readers take both
@@ -767,7 +770,7 @@ mod tests {
         assert!(c.contains("conmon_path = [\"/opt/k2/podman/lib/podman/conmon\"]\n"));
         let g = user_generator(996);
         assert!(g.starts_with("#!/bin/sh\n"));
-        assert_eq!(g.lines().nth(1), Some(GENERATOR_MARK));
+        assert_eq!(g.lines().nth(1), Some(generator_mark_in(MARKS_WRITTEN)));
         assert!(g.contains("= \"996\" ]"));
         assert!(g.contains("PODMAN=/opt/k2/podman/bin/podman exec /opt/k2/podman/libexec/podman/quadlet -user \"$@\""));
         assert!(g.contains("exec /usr/libexec/podman/quadlet -user \"$@\""), "others keep the distro's Quadlet");
@@ -809,7 +812,7 @@ mod k2_form_tests {
         assert_eq!(GENERATOR_MARK_K2, k2_form("podman_generator_mark"));
         assert_eq!(user_generator_in(Words::K2, 996), k2_form("podman_user_generator"));
         assert_eq!(apparmor_userns_profiles_in(Words::K2), k2_form("podman_apparmor_userns"));
-        for s in [rootless_conf(), GENERATOR_MARK.to_string(), user_generator(996), apparmor_userns_profiles()] {
+        for s in [rootless_conf(), GENERATOR_MARK.to_string(), user_generator_in(Words::Neutral, 996), apparmor_userns_profiles()] {
             assert_neutral(&s);
         }
         for w in Words::BOTH {
@@ -817,5 +820,22 @@ mod k2_form_tests {
             assert!(is_generator_mark(g.lines().nth(1).unwrap()), "{w:?}");
         }
         assert!(!is_generator_mark("# Some other generator."));
+    }
+
+    /// The generator is written with the old mark in our brand (an older
+    /// helper after a rollback must still take it as its own) and with the
+    /// neutral mark in any other brand.
+    #[test]
+    fn the_generator_is_written_with_the_old_mark_by_our_brand() {
+        let g = user_generator(996);
+        if k2_brand::IS_OURS {
+            assert_eq!(MARKS_WRITTEN, Words::K2);
+            assert_eq!(g.lines().nth(1), Some("# K2 Podman bundle: Quadlet for k2app (k2-root-helper `apps podman install`)."));
+            assert_eq!(g, k2_form("podman_user_generator"));
+        } else {
+            assert_eq!(MARKS_WRITTEN, Words::Neutral);
+            assert_eq!(g.lines().nth(1), Some("# Podman bundle: Quadlet for k2app (k2-root-helper `apps podman install`)."));
+            assert_neutral(&g);
+        }
     }
 }

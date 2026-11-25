@@ -341,6 +341,11 @@ def arch_files(b):
              f"# Maintainer: Alakazam Labs <{b.support_email}>\n"
              f"# Made by packaging/linux-brand.py from packaging/arch/PKGBUILD (brand {b.id}).\n", w)
     p = sub1(p, "\npkgname=k2\n", f"\npkgname={pkg}\n", w)
+    # The tree's version (the committed pkgver is stale until
+    # build-release-pkg.sh rewrites it; provides= reads pkgver where it
+    # stands, so it must be right here).
+    tree_ver = json.loads((ROOT / "src-tauri" / "tauri.conf.json").read_text())["version"]
+    p = re.sub(r"(?m)^pkgver=.*$", f"pkgver={tree_ver}", p, count=1)
     p = sub1(p, '\nurl="https://k2.dev"\n', f'\nurl="{b.site}"\n', w)
     if b.takes_k2s_place:
         rel = (f"# {b.product} takes {b.k2_product}'s place: the same files change owner.\n"

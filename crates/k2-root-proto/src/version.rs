@@ -204,7 +204,20 @@
 //!   owned by root, and answers `absent` when it is already gone. Under
 //!   `namespaces.hostedclaim`, [`HOSTED_CLAIM_MIN_PROTOCOL`]; a 19 helper
 //!   refuses the argv, so the daemon files an owner notice instead (the
-//!   claim itself still stands). Never 21 before 20 ships.
+//!   claim itself still stands).
+//!   Agent Isolation M2's nftables table, stage 1 (`crate::agent_nft`):
+//!   `agents nft apply <daemon port> [<heartbeat port>]`, `agents nft
+//!   remove` and `agents nft status`, all daemon class with `agents
+//!   setup`'s caller check. One `inet k2agents_<uid>` table per daemon user
+//!   for that user's sockets, replaced atomically (`nft -f`: the
+//!   declarations, `flush table`, the rules), that drops nothing: K2 logs
+//!   these connections (`k2agents: …`), counts them and accepts them. The
+//!   helper records each named cgroup's inode at load
+//!   (`/var/lib/k2-root-helper/agents-nft-<uid>.json`) and `status` says
+//!   `logging`, `stale` or `missing`. Under `namespaces.agentnft`,
+//!   [`AGENTNFT_MIN_PROTOCOL`]; a 19 helper refuses the argv, so the daemon
+//!   reports the table off with the reason. Each feature of 20 is gated on
+//!   its own flag, never the number alone. Never 21 before 20 ships.
 //!
 //! The first `k2-root-helper` build ships 3 and 4 together and answers 4.
 //! Protocols are additive: a newer helper serves an older daemon.
@@ -288,6 +301,11 @@ pub const AGENTSCOPE_MIN_PROTOCOL: u32 = 19;
 /// `namespaces.hostedclaim == true`: a 19 helper refuses the argv, so the
 /// daemon files an owner notice that the marker is still there.
 pub const HOSTED_CLAIM_MIN_PROTOCOL: u32 = 20;
+/// `agents nft apply|remove|status` (Agent Isolation M2, the log-only
+/// `inet k2agents_<uid>` table, 0.46.19). Gated on this AND `namespaces.agentnft
+/// == true`: below it the daemon reports the table off with the reason and
+/// changes nothing else.
+pub const AGENTNFT_MIN_PROTOCOL: u32 = 20;
 /// Sew's recorder install (`engine sew recording …`, 0.46.11 K-a). Gated on
 /// this AND `namespaces.sewrecording == true`: a 14 helper refuses the argv.
 pub const SEW_RECORDING_MIN_PROTOCOL: u32 = 15;
@@ -477,12 +495,20 @@ mod tests {
         assert_eq!(HANDOFF_MIN_PROTOCOL, 5);
         assert_eq!(APPS_MIN_PROTOCOL, 6);
         assert_eq!(SEW_MIN_PROTOCOL, 7);
-        assert_eq!(PROTOCOL, 20, "protocol 20 = the first bump after 0.46.18 (the hosted-claim marker's removal); 19 = 0.46.18's (point-in-time restore of a named cluster, and Agent Isolation M2 B4's scopes); 18 = 0.46.17's (archiving on an existing named cluster)");
+        assert_eq!(PROTOCOL, 20, "protocol 20 = the first bump after 0.46.18 (the hosted-claim marker's removal, and the log-only agents nft table); 19 = 0.46.18's (point-in-time restore of a named cluster, and Agent Isolation M2 B4's scopes); 18 = 0.46.17's (archiving on an existing named cluster)");
         assert_eq!(HOSTED_CLAIM_MIN_PROTOCOL, 20, "helper hosted-claim-remove joins the bump after 0.46.18");
         assert!(
             crate::verbs::catalog().iter().any(|v| v.argv() == ["helper", "hosted-claim-remove"]),
             "protocol 20 carries helper hosted-claim-remove"
         );
+        assert_eq!(AGENTNFT_MIN_PROTOCOL, 20, "the agents nft table joins the bump after 0.46.18");
+        const {
+            assert!(AGENTNFT_MIN_PROTOCOL > AGENTSCOPE_MIN_PROTOCOL);
+            assert!(AGENTNFT_MIN_PROTOCOL <= PROTOCOL);
+        }
+        for argv in [&["agents", "nft", "apply", "41234"][..], &["agents", "nft", "remove"][..], &["agents", "nft", "status"][..]] {
+            assert!(crate::verbs::catalog().iter().any(|v| v.argv() == argv), "protocol 20 carries {argv:?}");
+        }
         assert_eq!(PGRESTORE_MIN_PROTOCOL, 19, "pg basebackup / restore-to join the bump after 0.46.17");
         for argv in [
             &["pg", "basebackup", "17-feedback"][..],

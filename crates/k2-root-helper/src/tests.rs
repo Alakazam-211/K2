@@ -2520,6 +2520,10 @@ mod agents_tests;
 #[path = "agents_scope_tests.rs"]
 mod agents_scope_tests;
 
+// `agents nft`, protocol 20 (Agent Isolation M2's log-only table), same test doubles.
+#[path = "agents_nft_tests.rs"]
+mod agents_nft_tests;
+
 // `helper cli-refresh` and the brand's retired aliases, same fakes.
 #[path = "cli_alias_tests.rs"]
 mod cli_alias_tests;

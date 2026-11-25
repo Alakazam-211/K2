@@ -60,6 +60,8 @@ pub mod creds;
 pub mod agent_cgroup;
 pub mod agent_scope;
 pub mod agent_scope_policy;
+/// The log-only per-agent nftables table (protocol 20, `namespaces.agentnft`).
+pub mod agent_nft;
 pub mod desktop;
 pub mod engine;
 pub mod k2_auth;

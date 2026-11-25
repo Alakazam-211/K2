@@ -19,6 +19,7 @@
 #![cfg(unix)]
 
 pub mod agents;
+pub mod agents_nft;
 pub mod agents_scope;
 pub mod agents_scope_policy;
 pub mod apps;
@@ -278,6 +279,7 @@ fn dispatch(
         Verb::AgentsPlace { ws, pid, start } => Some(agents::place(ctx, who, ws, *pid, *start)?),
         Verb::AgentsCheck => Some(agents::check(ctx, who)?),
         Verb::AgentScope(v) => Some(agents_scope::run(ctx, v, who)?),
+        Verb::AgentNft(v) => Some(agents_nft::run(ctx, v, who)?),
 
         Verb::FrontStatus => Some(front::status(ctx)?),
         Verb::FrontInstall => Some(front::install(ctx, who)?),

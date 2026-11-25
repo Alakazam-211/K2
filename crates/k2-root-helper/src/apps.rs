@@ -980,7 +980,7 @@ pub struct NftApps {
     pub db_ports: std::collections::BTreeMap<String, Vec<u16>>,
 }
 
-fn load_nft_apps(ctx: &Ctx) -> HResult<NftApps> {
+pub(crate) fn load_nft_apps(ctx: &Ctx) -> HResult<NftApps> {
     match read_cfg(ctx, NFT_APPS_STATE, 256 * 1024)? {
         None => Ok(NftApps::default()),
         Some(b) => serde_json::from_slice(&b).map_err(|_| Fail::state("apps-nft.json unreadable")),

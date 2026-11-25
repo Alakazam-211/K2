@@ -953,6 +953,10 @@ pub enum Verb {
     /// `crate::agent_scope`): `agents scope|adopt|stop|stop-all|layout|setup|teardown`,
     /// one root-owned systemd scope per agent session in K2's agent slices.
     AgentScope(crate::agent_scope::ScopeVerb),
+    /// Protocol 20 (Agent Isolation M2 nftables stage 1, `namespaces.agentnft`;
+    /// see `crate::agent_nft`): `agents nft apply|remove|status`, the
+    /// log-only `inet k2agents` table.
+    AgentNft(crate::agent_nft::NftVerb),
     // front (protocol 8, 0.46.1 front443; see `crate::templates::front_socket_unit`)
     /// `front status` (open, read-only): whether the fixed
     /// `k2-front-443.socket` unit and each system daemon's `k2-front.conf`
@@ -1555,6 +1559,7 @@ impl Verb {
                 pid: crate::agent_cgroup::pid_ok(pid).ok_or(REFUSED)?,
                 start: crate::agent_cgroup::start_ok(start).ok_or(REFUSED)?,
             },
+            ["agents", "nft", rest @ ..] => Verb::AgentNft(crate::agent_nft::NftVerb::parse(rest).ok_or(REFUSED)?),
             ["agents", rest @ ..] => Verb::AgentScope(crate::agent_scope::ScopeVerb::parse(rest).ok_or(REFUSED)?),
             ["front", "status"] => Verb::FrontStatus,
             ["front", "install"] => Verb::FrontInstall,
@@ -1839,6 +1844,11 @@ impl Verb {
                 a.extend(v.tail());
                 a
             }
+            Verb::AgentNft(v) => {
+                let mut a = s(&["agents", "nft"]);
+                a.extend(v.tail());
+                a
+            }
             Verb::FrontStatus => s(&["front", "status"]),
             Verb::FrontInstall => s(&["front", "install"]),
             Verb::FrontRemove => s(&["front", "remove"]),
@@ -2008,6 +2018,7 @@ impl Verb {
             // the sessions it spawns.
             Verb::AgentsPlace { .. } | Verb::AgentsCheck => Daemon,
             Verb::AgentScope(v) => v.class(),
+            Verb::AgentNft(v) => v.class(),
             Verb::FrontStatus | Verb::FrontHttpStatus => Open,
             // Moves who owns the box's :443 onto the daemon's own unit (and
             // back): only the daemon itself may ask.
@@ -2074,6 +2085,9 @@ impl Verb {
             return !v.reads_only();
         }
         if let Verb::AgentScope(v) = self {
+            return !v.reads_only();
+        }
+        if let Verb::AgentNft(v) = self {
             return !v.reads_only();
         }
         !matches!(
@@ -2385,6 +2399,7 @@ pub fn catalog() -> Vec<Verb> {
     ];
     v.extend(SewVerb::catalog().into_iter().map(Verb::Sew));
     v.extend(crate::agent_scope::ScopeVerb::catalog().into_iter().map(Verb::AgentScope));
+    v.extend(crate::agent_nft::NftVerb::catalog().into_iter().map(Verb::AgentNft));
     v.extend([Verb::FrontStatus, Verb::FrontInstall, Verb::FrontRemove]);
     v.extend([Verb::FrontHttpStatus, Verb::FrontHttpInstall, Verb::FrontHttpRemove]);
     v.extend([
@@ -3116,6 +3131,9 @@ mod tests {
                         // Report only (its probe is refused or reported), and
                         // a running placement must not make it "busy".
                         | Verb::AgentScope(crate::agent_scope::ScopeVerb::Layout)
+                        // Report only (protocol 20): it reads the table and
+                        // the cgroups' inodes, and must not wait on an apply.
+                        | Verb::AgentNft(crate::agent_nft::NftVerb::Status)
                 )
             {
                 assert!(v.takes_lock(), "{v:?}");

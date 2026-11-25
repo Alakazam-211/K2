@@ -287,6 +287,7 @@ echo "== one App can't signal another App's processes =="
 # each is EPERM. Each App has its own pid and user namespace, and hello
 # sees no more pids than its container holds. other stays live, with the
 # same main pid.
+P=/opt/k2/podman/bin/podman
 O="$WS/other"
 runuser -u k2 -- mkdir -p "$O"
 printf '{"schema":1,"kind":"app","id":"other","name":"Other","version":"1.0.0","host":{"mode":"cmd","start":["node","server.mjs"],"health":{"path":"/healthz"},"drainSecs":3}}\n' >"$O/manifest.json"
@@ -307,11 +308,11 @@ done
 [ "$r" = live ] || { K2 app deployment other --json 2>&1 | tail -c 3000; K2 app logs other 2>&1 | tail -n 40; fail "other guarded deploy: $r"; }
 FO="$(K2 app list --json | python3 -c "import json,sys; print([a for a in json.load(sys.stdin)['apps'] if a['appId']=='other'][0]['frontPort'])")"
 [ "$(curl -s "http://127.0.0.1:$FO/")" = o1 ] || fail "front other"
-CH="$(asapp podman ps --format '{{.Names}}' | grep '^k2app-hello--' | head -n1)"
-CO="$(asapp podman ps --format '{{.Names}}' | grep '^k2app-other--' | head -n1)"
+CH="$(asapp "$P" ps --format '{{.Names}}' | grep '^k2app-hello--' | head -n1)"
+CO="$(asapp "$P" ps --format '{{.Names}}' | grep '^k2app-other--' | head -n1)"
 [ -n "$CH" ] && [ -n "$CO" ] || fail "the two containers: hello '$CH', other '$CO'"
-PH="$(asapp podman inspect "$CH" --format '{{.State.Pid}}')"
-PO="$(asapp podman inspect "$CO" --format '{{.State.Pid}}')"
+PH="$(asapp "$P" inspect "$CH" --format '{{.State.Pid}}')"
+PO="$(asapp "$P" inspect "$CO" --format '{{.State.Pid}}')"
 OUNIT="$(asapp systemctl --user list-units --type=service --no-legend 'k2app-other*' | awk '{print $1}' | head -n1)"
 [ -n "$OUNIT" ] || fail "other's unit"
 OCG="$(asapp systemctl --user show -p ControlGroup --value "$OUNIT")"
@@ -325,6 +326,7 @@ for ns in pid user; do
 	[ -n "$NH" ] && [ -n "$NO" ] && [ -n "$N1" ] || fail "the $ns namespaces: hello '$NH', other '$NO', host '$N1'"
 	[ "$NH" != "$NO" ] || fail "hello and other share one $ns namespace ($NH)"
 	[ "$NH" != "$N1" ] && [ "$NO" != "$N1" ] || fail "an App is in the host's $ns namespace ($N1): hello $NH, other $NO"
+	echo "    $ns namespaces: hello $NH, other $NO, host $N1 (all three differ)"
 done
 # Signal 0 first (it only asks): a host pid that is also a pid number in
 # hello's own namespace would name one of hello's own processes, and the
@@ -363,7 +365,7 @@ except OSError as e:
 	[ "$r" = EPERM ] || fail "KILL from hello's host uid $UH to other's pid $p: $r"
 done
 [ "$(curl -s "http://127.0.0.1:$FO/")" = o1 ] || fail "other stopped answering after hello's KILLs"
-[ "$(asapp podman inspect "$CO" --format '{{.State.Pid}}')" = "$PO" ] || fail "other's main pid changed after hello's KILLs"
+[ "$(asapp "$P" inspect "$CO" --format '{{.State.Pid}}')" = "$PO" ] || fail "other's main pid changed after hello's KILLs"
 ok "hello can't signal other: own pid and user namespaces each; hello sees $HSEEN pids (its cgroup holds $HPIDS); KILL from inside its wall is ESRCH for each of other's $(echo "${OPIDS//,/ }" | wc -w) host pids, and from hello's host uid $UH EPERM; other still live (pid $PO)"
 K2 app uninstall other --purge >/dev/null
 for _ in $(seq 1 60); do

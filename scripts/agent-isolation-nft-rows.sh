@@ -367,6 +367,15 @@ row 3 "$r3" "daemon cgroup $dcg${d3} · counter daemon $c0 → $c1"
 # k2apps-<id>.slice, made by a long-running user service before the table
 # loads) reaching the App's own gateway port logs nothing; reaching another
 # App's port logs "app other-port".
+# Getting an App recorded (4a): Apps on for the test daemon and the box
+# prepared for them (`k2 app doctor` as the test user says ready; box prep
+# is `apps nft apply` and the rest through the test daemon's own helper);
+# then deploy any walled App on it (`k2 app deploy`, `k2 study
+# app-deploys`). At the App's start the daemon sends `apps nft app <id>
+# <gateway port>`, which records it in apps-nft.json. There is no honest
+# shortcut: apps-nft.json is the helper's box-wide state, shared with the
+# box's own K2 (its k2app table is rendered from it), so this script never
+# writes it by hand. Any one App is enough; 4a reads the first id.
 t0="$(date +%s)"
 res="$(sudo systemd-run --quiet --scope --slice=k2apps.slice --unit="k2-nft-rows-app-$(hex).scope" -- \
     setpriv --reuid="$uid" --regid="$gid" --init-groups -- python3 -I "$work/probe.py" tcp 127.0.0.1 "$app_port2" 2>&1 | tail -1)"
@@ -387,7 +396,7 @@ app="$(sudo python3 -I -c 'import json,sys; a=json.load(open("/var/lib/k2-root-h
 app_id="${app%% *}"
 app_gw="${app#* }"
 if [ -z "$app_id" ] || [ -z "$app_gw" ]; then
-    row 4a 1 "needs an App recorded in /var/lib/k2-root-helper/apps-nft.json (none on this box): deploy one App on the test daemon and run again"
+    row 4a 1 "needs an App recorded in /var/lib/k2-root-helper/apps-nft.json (none on this box): deploy one App on the test daemon and run again (see the note above row 4)"
 else
     slice="k2apps-$(tr '-' '_' <<<"$app_id").slice"
     ux() { sudo systemd-run --machine="$user@" --user --quiet "$@"; }
@@ -514,6 +523,9 @@ row 8 $? "$(wc -l <"$work/inv.log") k2agents lines in ${inv_secs}s; the table $(
 sudo systemd-run --quiet --scope --slice="user-$uid.slice" --unit="k2-nft-rows-login-$(hex).scope" -- \
     setpriv --reuid="$uid" --regid="$gid" --init-groups -- sleep 300 &
 sleep 2
+# Rows 5-7 restarted the daemon, and its port can move with a restart: read
+# it again here (the box run of 2026-11-25 had 35883 -> 43595).
+dport="$(port)"
 w9="$(wait_logging 75)"
 r9=$?
 cu0="$(counter user)"

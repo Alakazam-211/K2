@@ -280,7 +280,9 @@ fn set_value(conn: &Connection, c: &Change, from: &str, to: &str, key_now: Optio
     let (cols, mut vals) = key_binds(&c.key, &c.column, key_now)?;
     let mut sql = format!("UPDATE {} SET {} = ?1 WHERE {} = ?2", quote(&c.table), quote(&c.column), quote(&c.column));
     for (i, k) in cols.iter().enumerate() {
-        sql.push_str(&format!(" AND {} = ?{}", quote(k), i + 3));
+        // `IS`, not `=`: a `TEXT PRIMARY KEY` without `NOT NULL` may hold
+        // NULL in SQLite, and `= NULL` matches no row.
+        sql.push_str(&format!(" AND {} IS ?{}", quote(k), i + 3));
     }
     let mut binds = vec![Value::Text(to.to_string()), Value::Text(from.to_string())];
     binds.append(&mut vals);

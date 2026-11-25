@@ -281,7 +281,6 @@ fn current(home: &Path, rows: &[Row]) -> Vec<String> {
     rows.iter()
         .map(|r| {
             if r.store == "k2-threads.redb" {
-                use redb::ReadableTable;
                 let db = redb::Database::open(home.join(r.store)).unwrap();
                 let rt = db.begin_read().unwrap();
                 let docs = rt.open_table(THREADS_DOCS).unwrap();

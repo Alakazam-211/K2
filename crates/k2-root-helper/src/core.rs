@@ -429,7 +429,7 @@ fn cli_owner_gate(ctx: &Ctx, who: &crate::caller::Caller) -> HResult<Option<&'st
     let all = crate::caller::load_daemons(ctx).map_err(Fail::state)?;
     let owner = all.iter().find(|d| d.scope == "system");
     if owner.map(|d| (&d.user, &d.unit)) != Some((&me.user, &me.unit)) {
-        return Ok(Some("another K2 daemon owns /usr/local/bin/k2 (the first system entry in daemon.toml)"));
+        return Ok(Some("another daemon on this box owns /usr/local/bin/k2 (the first system entry in daemon.toml)"));
     }
     Ok(None)
 }
@@ -501,7 +501,7 @@ pub(crate) fn cli_refresh_carrying(
     };
     let to = cli_version_of(cli.as_bytes())
         .and_then(|v| Semver::parse(&v))
-        .ok_or_else(|| Fail::state("this helper carries no versioned K2 CLI"))?;
+        .ok_or_else(|| Fail::state("this helper carries no versioned CLI"))?;
     // The directory first: a walk that never follows a link, then its own
     // owner and mode (the helper_dir / sew pattern).
     let base = match ctx.dir(CLI_DIR) {
@@ -547,7 +547,7 @@ pub(crate) fn cli_refresh_carrying(
         return Ok(cli_skipped("file is group/other-writable", &to));
     }
     if st.st_size < 0 || st.st_size as u64 > CLI_MAX_BYTES {
-        return Ok(cli_skipped("not the K2 CLI (over 16 MB)", &to));
+        return Ok(cli_skipped("not the CLI this helper installs (over 16 MB)", &to));
     }
     let mut head = Vec::with_capacity(CLI_HEAD_BYTES);
     {
@@ -557,7 +557,7 @@ pub(crate) fn cli_refresh_carrying(
             .map_err(|e| Fail::io_err("read /usr/local/bin/k2", e))?;
     }
     let Some(from) = cli_version_of(&head).and_then(|v| Semver::parse(&v)) else {
-        return Ok(cli_skipped("not the K2 CLI", &to));
+        return Ok(cli_skipped("not the CLI this helper installs", &to));
     };
     let mut answer = if from >= to {
         serde_json::json!({"result": "unchanged", "version": from.to_string(), "to": to.to_string()})

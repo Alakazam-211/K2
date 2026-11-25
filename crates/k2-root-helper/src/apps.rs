@@ -94,7 +94,7 @@ pub(crate) fn ensure_subdir(ctx: &Ctx, parent: &str, name: &str) -> HResult<Dir>
         }
         Kind::Dir => base.sub(n).map_err(|e| Fail::io_err("open", e)),
         _ => Err(Fail::state(
-            "refused: a link or a file where K2 expects a directory",
+            "refused: a link or a file where the root helper expects a directory",
         )),
     }
 }
@@ -120,7 +120,7 @@ fn put_unless(ctx: &Ctx, dir: &Dir, name: &str, bytes: &[u8], same: impl Fn(&[u8
         Kind::Missing | Kind::File => {}
         _ => {
             return Err(Fail::state(
-                "refused: a link or a directory where K2 writes a file",
+                "refused: a link or a directory where the root helper writes a file",
             ))
         }
     }
@@ -155,7 +155,7 @@ pub(crate) fn unput(ctx: &Ctx, parent: &str, dname: Option<&str>, name: &str) ->
                 .map_err(|e| Fail::io_err("open", e))?,
             _ => {
                 return Err(Fail::state(
-                    "refused: a link or a file where K2 expects a directory",
+                    "refused: a link or a file where the root helper expects a directory",
                 ))
             }
         },
@@ -167,7 +167,7 @@ pub(crate) fn unput(ctx: &Ctx, parent: &str, dname: Option<&str>, name: &str) ->
             dir.unlink(n).map_err(|e| Fail::io_err("remove", e))?;
             Ok(true)
         }
-        _ => Err(Fail::state("refused: a directory where K2 expects a file")),
+        _ => Err(Fail::state("refused: a directory where the root helper expects a file")),
     }
 }
 
@@ -232,7 +232,7 @@ fn shape_problem(ctx: &Ctx, pw: &Pw, all: &[Pw]) -> HResult<Option<&'static str>
             .iter()
             .any(|d| all.iter().any(|p| p.name == d.user && p.uid == pw.uid))
         {
-            return Ok(Some("k2app's uid is the K2 daemon user's"));
+            return Ok(Some("k2app's uid is the daemon user's"));
         }
     }
     if !NOLOGIN.contains(&pw.shell.as_str()) {
@@ -374,7 +374,7 @@ fn process_user_problem(ctx: &Ctx, pw: &Pw, all: &[Pw]) -> HResult<Option<&'stat
             .iter()
             .any(|d| all.iter().any(|p| p.name == d.user && p.uid == pw.uid))
         {
-            return Ok(Some("k2appx's uid is the K2 daemon user's"));
+            return Ok(Some("k2appx's uid is the daemon user's"));
         }
     }
     if !NOLOGIN.contains(&pw.shell.as_str()) {
@@ -1055,7 +1055,7 @@ pub fn nft_app(ctx: &Ctx, id: &AppId, gw: u16, box_ports: &[u16], db_ports: Opti
     }
     if let Some(d) = db_ports {
         if d.len() > k2_root_proto::apps::MAX_DB_PORTS || !d.iter().all(|p| k2_root_proto::pg_major::in_band(*p)) {
-            return Err(Fail::state("refused: a database port outside K2's Postgres band"));
+            return Err(Fail::state("refused: a database port outside the Postgres band"));
         }
     }
     let mut changed = s.apps.insert(id.as_str().to_string(), gw) != Some(gw);
@@ -1334,8 +1334,8 @@ pub(crate) fn select_packages(pm: Pm, bundle: bool, have: &PodmanHave) -> Result
     }
     match have {
         PodmanHave::Local(path) => Err(format!(
-            "customer_podman: a Podman K2 didn't install is at {path}, and K2's Podman bundle isn't for this OS (Ubuntu 24.04 and \
-             Debian 12 only), so prep would put the distro's Podman next to it. K2 leaves it alone: install Podman 5 with the \
+            "customer_podman: a Podman the root helper didn't install is at {path}, and the bundled Podman isn't for this OS (Ubuntu 24.04 and \
+             Debian 12 only), so prep would put the distro's Podman next to it. The root helper leaves it alone: install Podman 5 with the \
              distro's packages yourself (or remove the source-built one), then press Retry"
         )),
         PodmanHave::Distro => Ok(base.iter().copied().filter(|p| *p != PODMAN_PACKAGE).collect()),
@@ -1358,13 +1358,13 @@ pub(crate) fn apt_sim_refusal(sim: &str, listed: &[&str]) -> Option<String> {
         match op {
             "Remv" => {
                 return Some(format!(
-                    "apt_would_remove: installing {} would remove {name}; K2 never removes packages (nothing changed)",
+                    "apt_would_remove: installing {} would remove {name}; the root helper never removes packages (nothing changed)",
                     listed.join(" ")
                 ))
             }
             "Inst" if name == PODMAN_PACKAGE && !listed.contains(&PODMAN_PACKAGE) => {
                 return Some(format!(
-                    "customer_podman: apt would {} podman ({}); K2 never upgrades the box's own Podman or adds one next to it (nothing changed)",
+                    "customer_podman: apt would {} podman ({}); the root helper never upgrades the box's own Podman or adds one next to it (nothing changed)",
                     if upgrade { "upgrade" } else { "install" },
                     line.trim()
                 ))
@@ -1528,12 +1528,12 @@ pub fn packages_install(ctx: &Ctx) -> HResult<J> {
     let mut v = engine_json(ctx);
     if v["podmanOk"] != true {
         let kept = if have == PodmanHave::Distro {
-            ", and K2 doesn't upgrade a Podman it didn't install"
+            ", and the root helper doesn't upgrade a Podman it didn't install"
         } else {
             ""
         };
         return Err(Fail::state(format!(
-            "podman_too_old: the box's Podman is {}{kept} (Apps need {PODMAN_MIN_MAJOR}+: Debian 13, Ubuntu 26.04, Fedora 40+, Arch; K2's own Podman covers Ubuntu 24.04 and Debian 12)",
+            "podman_too_old: the box's Podman is {}{kept} (Apps need {PODMAN_MIN_MAJOR}+: Debian 13, Ubuntu 26.04, Fedora 40+, Arch; the bundled Podman covers Ubuntu 24.04 and Debian 12)",
             v["podman"].as_str().unwrap_or("none")
         )));
     }
@@ -1563,7 +1563,7 @@ pub fn packages_install(ctx: &Ctx) -> HResult<J> {
             "installed": [],
             "parser": null,
             "note": format!(
-                "AppArmor is on in the kernel but K2 has no fixed AppArmor package for {}: install apparmor_parser with the distro's tools, then prepare again",
+                "AppArmor is on in the kernel but the root helper has no fixed AppArmor package for {}: install apparmor_parser with the distro's tools, then prepare again",
                 pm_name(pm)
             ),
         }),
@@ -1872,7 +1872,7 @@ pub fn apparmor(ctx: &Ctx, on: bool) -> HResult<J> {
         let parser = apparmor_parser(ctx).ok_or_else(|| {
             Fail::state(
                 "apparmor_missing: AppArmor is on but apparmor_parser isn't installed; box prep installs it \
-                 (apps packages install, on apt and pacman boxes: k2 app box prepare)",
+                 (apps packages install, on apt and pacman boxes: the owner's box prepare)",
             )
         })?;
         let ad = ctx

@@ -67,7 +67,7 @@ fn install(ctx: &Ctx, pm: Pm, pkgs: &[&str]) -> HResult<Vec<String>> {
             let removes = apt_sim_removals(&text);
             if !removes.is_empty() {
                 return Err(Fail::state(format!(
-                    "apt_would_remove: installing {} would remove {}; K2 never removes packages (nothing changed)",
+                    "apt_would_remove: installing {} would remove {}; the root helper never removes packages (nothing changed)",
                     pkgs.join(" "),
                     removes.join(" ")
                 )));
@@ -102,13 +102,13 @@ fn install(ctx: &Ctx, pm: Pm, pkgs: &[&str]) -> HResult<Vec<String>> {
 pub fn packages_install(ctx: &Ctx) -> HResult<J> {
     let pm = package_manager(ctx).ok_or_else(|| {
         Fail::state(format!(
-            "no_package_manager: K2 knows the desktop packages for apt, pacman and dnf, and this server has none of them, so nothing was installed. {}",
+            "no_package_manager: the root helper knows the desktop packages for apt, pacman and dnf, and this server has none of them, so nothing was installed. {}",
             manual_command(None)
         ))
     })?;
     let pkgs = packages_for(pm_name(pm)).ok_or_else(|| {
         Fail::state(format!(
-            "no_package_list: K2 has no checked desktop package list for {} yet, so nothing was installed. {}",
+            "no_package_list: the root helper has no checked desktop package list for {} yet, so nothing was installed. {}",
             pm_name(pm),
             manual_command(Some(pm_name(pm)))
         ))

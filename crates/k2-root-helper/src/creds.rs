@@ -383,7 +383,7 @@ pub fn wipe(buf: &mut [u8]) {
     std::sync::atomic::compiler_fence(std::sync::atomic::Ordering::SeqCst);
 }
 
-const NOT_YOURS: &str = "refused: another K2 daemon on this box owns that";
+const NOT_YOURS: &str = "refused: another daemon on this box owns that";
 
 pub fn put(ctx: &Ctx, who: &Caller, cred: &str, value: &[u8]) -> HResult<serde_json::Value> {
     let me = caller::require_daemon(who)?;
@@ -397,9 +397,9 @@ pub fn put(ctx: &Ctx, who: &Caller, cred: &str, value: &[u8]) -> HResult<serde_j
     match (st.cred(cred), &on_disk) {
         (Some(e), _) if e.owner != me => return Err(Fail::state(NOT_YOURS)),
         (Some(e), Some(sha)) if *sha != e.sha256 => {
-            return Err(Fail::state("refused: that .cred was changed by hand since K2 wrote it"))
+            return Err(Fail::state("refused: that .cred was changed by hand since the root helper wrote it"))
         }
-        (None, Some(_)) => return Err(Fail::state("refused: that .cred exists and K2 didn't write it")),
+        (None, Some(_)) => return Err(Fail::state("refused: that .cred exists and the root helper didn't write it")),
         _ => {}
     }
     let args = vec![
@@ -461,12 +461,12 @@ pub fn bind(ctx: &Ctx, who: &Caller, unit: &str, cred: &str) -> HResult<serde_js
     need_systemd(ctx)?;
     let mut st = load_state(ctx)?;
     let Some(entry) = st.cred(cred).cloned() else {
-        return Err(Fail::state("refused: K2 wrote no credential by that name (creds put first)"));
+        return Err(Fail::state("refused: the root helper wrote no credential by that name (creds put first)"));
     };
     if entry.owner != me {
         return Err(Fail::state(NOT_YOURS));
     }
-    let store = credstore(ctx, false)?.ok_or_else(|| Fail::state("refused: K2 wrote no credential by that name"))?;
+    let store = credstore(ctx, false)?.ok_or_else(|| Fail::state("refused: the root helper wrote no credential by that name"))?;
     if disk_sha(&store, cred)?.as_deref() != Some(entry.sha256.as_str()) {
         return Err(Fail::state("refused: that .cred is missing or was changed by hand"));
     }
@@ -479,7 +479,7 @@ pub fn bind(ctx: &Ctx, who: &Caller, unit: &str, cred: &str) -> HResult<serde_js
         Some(_) => {}
         None => {
             if crate::daemon_unit::dropin_matches(ctx, unit, &file, want.as_bytes()).is_some() {
-                return Err(Fail::state("refused: a drop-in K2 didn't write is in the way"));
+                return Err(Fail::state("refused: a drop-in the root helper didn't write is in the way"));
             }
         }
     }
@@ -539,7 +539,7 @@ pub fn unbind(ctx: &Ctx, who: &Caller, unit: &str, cred: &str) -> HResult<serde_
         Some(_) => {}
         None => {
             if crate::daemon_unit::dropin_matches(ctx, unit, &file, b"").is_some() {
-                return Err(Fail::state("refused: K2 didn't write that drop-in"));
+                return Err(Fail::state("refused: the root helper didn't write that drop-in"));
             }
             return Ok(serde_json::json!({"unit": unit, "cred": cred, "changed": false}));
         }
@@ -563,7 +563,7 @@ pub fn restart(ctx: &Ctx, who: &Caller, unit: &str) -> HResult<serde_json::Value
     let now = now_secs();
     if let Some(last) = st.restarts.get(unit) {
         if now < last.saturating_add(RESTART_MIN_INTERVAL_SECS) {
-            return Err(Fail::state("refused: that unit was restarted by K2 less than 30 s ago"));
+            return Err(Fail::state("refused: that unit was restarted by the root helper less than 30 s ago"));
         }
     }
     st.restarts.insert(unit.to_string(), now);
@@ -585,7 +585,7 @@ pub fn remove(ctx: &Ctx, who: &Caller, cred: &str) -> HResult<serde_json::Value>
     };
     let Some(entry) = st.cred(cred).cloned() else {
         if on_disk.is_some() {
-            return Err(Fail::state("refused: K2 didn't write that credential"));
+            return Err(Fail::state("refused: the root helper didn't write that credential"));
         }
         return Ok(serde_json::json!({"cred": cred, "removed": false}));
     };
@@ -598,7 +598,7 @@ pub fn remove(ctx: &Ctx, who: &Caller, cred: &str) -> HResult<serde_json::Value>
     let removed = match on_disk {
         None => false,
         Some(sha) if sha != entry.sha256 => {
-            return Err(Fail::state("refused: that .cred was changed by hand since K2 wrote it"))
+            return Err(Fail::state("refused: that .cred was changed by hand since the root helper wrote it"))
         }
         Some(_) => {
             let d = dir.as_ref().ok_or_else(|| Fail::io("credstore"))?;
@@ -683,7 +683,7 @@ pub fn status(ctx: &Ctx, who: &Caller) -> HResult<serde_json::Value> {
 /// anyway (review A3-P4). Anything else gets words, never a command.
 fn cleanup_cmd(path: &str, cred: &str, reload: bool) -> String {
     if !k2_root_proto::creds::cred_name_ok(cred) || path.contains('\'') {
-        return "not a name K2 writes: look at it and remove it by hand".into();
+        return "not a name the root helper writes: look at it and remove it by hand".into();
     }
     format!("rm -- '{path}'{}", if reload { " && systemctl daemon-reload" } else { "" })
 }

@@ -1304,7 +1304,7 @@ fn a_teardown_that_cannot_remove_everything_fails_after_trying_the_rest() {
     let o = t.call(&["engine", "sew", "purge", "none"]);
     assert_eq!(o.code, exit::IO, "{}", o.stderr);
     assert!(o.stderr.contains("sew-media-token-key"), "{}", o.stderr);
-    assert!(o.stderr.contains("nothing in the K2 vault was deleted"), "{}", o.stderr);
+    assert!(o.stderr.contains("nothing in the vault was deleted"), "{}", o.stderr);
     assert!(gone(&t, SEW_CONFIG_DIR), "the rest was still torn down");
     assert!(gone(&t, SEW_BIN));
     assert!(sew_calls(&t).is_empty());
@@ -2242,7 +2242,7 @@ fn accept_binary_runs_only_the_exact_accepted_unknown_binary() {
     let rel = sha(&member(&old_tarball(), "sew"));
     let o = t.call(&["engine", "sew", "upgrade", "accept-binary", &rel]);
     assert_eq!(o.code, exit::STATE, "{}", o.stderr);
-    assert!(o.stderr.contains("a release K2 knows"), "{}", o.stderr);
+    assert!(o.stderr.contains("a release the root helper knows"), "{}", o.stderr);
     assert!(sew_calls(&t).is_empty());
 }
 

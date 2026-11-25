@@ -166,7 +166,7 @@ fn aliases_are_left_alone_when_the_command_is_not_ours() {
         std::fs::write(bin(&t, "k5"), "#!/bin/bash\necho some other k5\n").unwrap();
         std::fs::set_permissions(bin(&t, "k5"), std::fs::Permissions::from_mode(0o755)).unwrap();
         let v = refresh(&t, &names);
-        assert_eq!(v["reason"], "not the K2 CLI", "{v}");
+        assert_eq!(v["reason"], "not the CLI this helper installs", "{v}");
         assert!(v.get("aliases").is_none(), "{v}");
         assert_eq!(target(&t, "k2"), "/usr/local/bin/k5");
     }

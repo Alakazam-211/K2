@@ -85,7 +85,7 @@ pub fn purge(ctx: &Ctx, binary: Option<&str>, install_id: &str, keep_backups: bo
 
     if !r.failed.is_empty() {
         return Err(Fail::io(format!(
-            "K2's Sew teardown could not remove everything (run it again once fixed; nothing in the K2 vault was deleted): {}",
+            "the Sew teardown could not remove everything (run it again once fixed; nothing in the vault was deleted): {}",
             r.failed.join("; ")
         )));
     }

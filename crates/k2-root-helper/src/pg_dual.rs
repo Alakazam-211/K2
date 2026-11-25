@@ -80,7 +80,7 @@ pub fn logical_conf(ctx: &Ctx, m: PgMajor, wal_keep_mb: Option<u32>, if_logical:
     // --if-logical, only an already-logical running cluster gets the file.
     if if_logical && running.as_deref() != Some("logical") {
         return Err(Fail::state(
-            "not_logical: the cluster isn't running with wal_level = logical; the owner prepares it first (k2 db upgrade --prepare-live <major>); nothing changed",
+            "not_logical: the cluster isn't running with wal_level = logical; the owner prepares it for a live move first; nothing changed",
         ));
     }
     no_links_above(ctx, m)?;
@@ -146,7 +146,7 @@ fn setup_source(ctx: &Ctx, from: PgMajor, db: &DbName, n: &DualNames, s: &DualSe
     // A-L2: teardown drops these names; they must be K2's own.
     if count(ctx, from, src.port, db.as_str(), &pd::reserved_count_sql(n))? != 0 {
         return Err(Fail::state(format!(
-            "reserved_names: the database already has a schema {}, a publication {} or an event trigger {}; K2 won't take them over; nothing changed",
+            "reserved_names: the database already has a schema {}, a publication {} or an event trigger {}; the root helper won't take them over; nothing changed",
             pd::FREEZE_SCHEMA, n.publication, pd::FREEZE_TRIGGER
         )));
     }

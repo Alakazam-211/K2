@@ -238,7 +238,7 @@ fn a_generator_k2_did_not_write_is_never_replaced() {
     write(&t, USER_GENERATOR, "#!/bin/sh\n# the admin's own\nexit 0\n");
     let tb = tarball(&[], None);
     let e = hp::install_with(&t.ctx, &tb, &pin_for(&tb), "ubuntu 24.04".into()).unwrap_err();
-    assert!(e.msg.contains("K2 didn't write it"), "{}", e.msg);
+    assert!(e.msg.contains("the root helper didn't write it"), "{}", e.msg);
     assert_eq!(read(&t, USER_GENERATOR), "#!/bin/sh\n# the admin's own\nexit 0\n");
 }
 
@@ -349,7 +349,7 @@ fn uninstall_waits_for_apps_then_removes_only_what_install_wrote() {
     let o = t.call(&["apps", "podman", "uninstall"]);
     ok(&o);
     assert_eq!(read(&t, USER_GENERATOR), "#!/bin/sh\nexit 0\n");
-    assert!(json(&o)["kept"][0].as_str().unwrap().contains("K2 didn't write it"));
+    assert!(json(&o)["kept"][0].as_str().unwrap().contains("the root helper didn't write it"));
 }
 
 // ── 0.46.3: box prep's packages around the bundle (F3, F4, F5) ─────────

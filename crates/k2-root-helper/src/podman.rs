@@ -60,7 +60,7 @@ pub fn supported(ctx: &Ctx) -> HResult<String> {
     supported_os(&text).ok_or_else(|| {
         let (id, ver) = os_id(&text).unwrap_or_else(|| ("unknown".into(), "?".into()));
         Fail::state(format!(
-            "podman_os_unsupported: K2's Podman bundle is for Ubuntu 24.04 and Debian 12; this box is {id} {ver} (use the distro's Podman 5+)"
+            "podman_os_unsupported: the bundled Podman is for Ubuntu 24.04 and Debian 12; this box is {id} {ver} (use the distro's Podman 5+)"
         ))
     })
 }
@@ -120,7 +120,7 @@ fn subdir(ctx: &Ctx, d: &Dir, name: &str) -> HResult<Dir> {
             Ok(s)
         }
         Kind::Dir => d.sub(n).map_err(|e| Fail::io_err("open", e)),
-        _ => Err(Fail::state("refused: a link or a file where K2 expects a directory")),
+        _ => Err(Fail::state("refused: a link or a file where the root helper expects a directory")),
     }
 }
 
@@ -226,7 +226,7 @@ fn install_config(ctx: &Ctx, uid: u32) -> HResult<J> {
     // Quadlet for k2app. Never over a generator K2 didn't write.
     if generator_is_ours(ctx) == Some(false) {
         return Err(Fail::state(format!(
-            "refused: {USER_GENERATOR} exists and K2 didn't write it (move it away, then prepare again)"
+            "refused: {USER_GENERATOR} exists and the root helper didn't write it (move it away, then prepare again)"
         )));
     }
     let gd = ensure_subdir(ctx, "/etc/systemd", split(USER_GENERATORS).1)?;
@@ -328,7 +328,7 @@ pub fn uninstall(ctx: &Ctx) -> HResult<J> {
         let busy = running_containers(ctx, u);
         if busy > 0 {
             return Err(Fail::state(format!(
-                "apps_running: {busy} App container(s) still run as k2app; stop every guarded App first (K2's Podman is their container engine)"
+                "apps_running: {busy} App container(s) still run as k2app; stop every guarded App first (the bundled Podman is their container engine)"
             )));
         }
     }
@@ -340,7 +340,7 @@ pub fn uninstall(ctx: &Ctx) -> HResult<J> {
                 removed.push(USER_GENERATOR);
             }
         }
-        Some(false) => kept.push(format!("{USER_GENERATOR} (K2 didn't write it)")),
+        Some(false) => kept.push(format!("{USER_GENERATOR} (the root helper didn't write it)")),
         None => {}
     }
     if let Some(u) = uid {

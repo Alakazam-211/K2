@@ -101,7 +101,7 @@ class H(BaseHTTPRequestHandler):
                                                   "message": "%s ran: this release only warns. F%s" % (b.get("name"), why[1:])}})
         if u.path == "/cli/app/box/prepare":
             aa = ({"needed": True, "installed": ["apparmor"], "parser": "/usr/sbin/apparmor_parser"} if mode() != "dnf" else
-                  {"needed": True, "installed": [], "parser": None, "note": "AppArmor is on in the kernel but K2 has no fixed AppArmor package for dnf: install apparmor_parser with the distro's tools, then prepare again"})
+                  {"needed": True, "installed": [], "parser": None, "note": "AppArmor is on in the kernel but the root helper has no fixed AppArmor package for dnf: install apparmor_parser with the distro's tools, then prepare again"})
             steps = [{"verb": "apps packages install", "ok": True, "result": {"podman": "5.4.2", "podmanOk": True, "apparmor": aa}},
                      {"verb": "apps apparmor on", "ok": True, "result": {"lsm": "apparmor", "applied": True, "changed": True}}]
             return self.reply(200, {"ok": True, "runtime": "crun", "steps": steps,
@@ -152,7 +152,7 @@ expect_has "prepare says it installed AppArmor's package" "$out" "AppArmor: inst
 expect_has "then the profile step" "$out" "ok   apps apparmor on  (changed)"
 echo dnf > "$MODE"
 out="$("$K2" app box prepare 2>&1)"
-expect_has "dnf: prepare says why nothing was added" "$out" "AppArmor: AppArmor is on in the kernel but K2 has no fixed AppArmor package for dnf"
+expect_has "dnf: prepare says why nothing was added" "$out" "AppArmor: AppArmor is on in the kernel but the root helper has no fixed AppArmor package for dnf"
 echo mac > "$MODE"
 
 echo "== 2. one confirm code =="

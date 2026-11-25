@@ -260,7 +260,7 @@ fn sub_dir(ctx: &Ctx, base: &Dir, name: &str, mode: u32) -> HResult<Dir> {
     match base.kind(n).map_err(|e| Fail::io_err("stat", e))? {
         Kind::Missing => base.mkdir(n, mode).map_err(|e| Fail::io_err("mkdir", e))?,
         Kind::Dir => {}
-        _ => return Err(Fail::state("refused: a link or a file where K2 expects a directory")),
+        _ => return Err(Fail::state("refused: a link or a file where the root helper expects a directory")),
     }
     let d = base.sub(n).map_err(|e| Fail::io_err("open", e))?;
     if let Some((u, g)) = ctx.root_owner() {
@@ -377,7 +377,7 @@ fn ensure_dir(ctx: &Ctx, base: &Dir, name: &str, mode: u32) -> HResult<Dir> {
             Ok(d)
         }
         Kind::Dir => base.sub(n).map_err(|e| Fail::io_err("open", e)),
-        _ => Err(Fail::state("refused: a link or a file where K2 expects a directory")),
+        _ => Err(Fail::state("refused: a link or a file where the root helper expects a directory")),
     }
 }
 
@@ -576,7 +576,7 @@ pub(crate) const SEW_PREV_BIN: &str = "/usr/local/lib/sew/sew.prev";
 /// FAILED); the answer carries Sew's `upgrade-state.json` when there is one.
 fn rollback_accept_data_loss(ctx: &Ctx, bundle: &str) -> HResult<J> {
     if !bundle_id_ok(bundle) {
-        return Err(Fail::argv("rollback accept-data-loss: a bundle id from k2 hostchat backups"));
+        return Err(Fail::argv("rollback accept-data-loss: a bundle id from the backups list"));
     }
     require_known(ctx)?;
     refuse_rollback_onto_a_non_release(ctx)?;
@@ -626,7 +626,7 @@ fn refuse_rollback_onto_a_non_release(ctx: &Ctx) -> HResult<()> {
         None => format!("an unknown binary (sha256 {sha})"),
     };
     Err(Fail::state(format!(
-        "rollback refused: Sew's previous binary is {what}, not a release K2 pinned; nothing ran. A restore is the way back (k2 hostchat backups)"
+        "rollback refused: Sew's previous binary is {what}, not a pinned release; nothing ran. A restore from a backup is the way back"
     )))
 }
 
@@ -637,7 +637,7 @@ fn upgrade_source(ctx: &Ctx, accept: Option<&str>) -> HResult<(Option<&'static s
     if let Some(v) = known {
         if accept.is_some() {
             return Err(Fail::state(format!(
-                "accept-binary refused: /usr/local/bin/sew is Sew {v}, a release K2 knows; upgrade without accepting it"
+                "accept-binary refused: /usr/local/bin/sew is Sew {v}, a release the root helper knows; upgrade without accepting it"
             )));
         }
         return Ok((Some(v), "release", json!(v)));
@@ -1317,7 +1317,7 @@ fn media_rollback(ctx: &Ctx) -> HResult<J> {
     let missing = || {
         Fail::state(format!(
             "media rollback refused: the sew-media {mv} tarball (Sew {installed}'s engine) is not kept on this box; \
-             stage it first: k2 hostchat rollback --media-tarball sew-media-{mv}-{}.tar.gz",
+             stage it first: the owner's media rollback takes --media-tarball sew-media-{mv}-{}.tar.gz",
             art.triple
         ))
     };

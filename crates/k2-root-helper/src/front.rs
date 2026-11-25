@@ -244,7 +244,7 @@ fn refuse_foreign(ctx: &Ctx, cur: &SocketFile, unit: &str, sock: &Sock) -> HResu
                 .unwrap_or(true);
             if owned {
                 Err(Fail::state(format!(
-                    "front refused: the :{} front is held for another K2 daemon on this box",
+                    "front refused: the :{} front is held for another daemon on this box",
                     sock.port
                 )))
             } else {
@@ -301,7 +301,7 @@ fn install_sock(ctx: &Ctx, who: &Caller, sock: &Sock) -> HResult<serde_json::Val
         .filter(|o| o.scope == "system" && o.unit != d.unit)
         .any(|o| dropin_matches(ctx, &o.unit, sock.dropin, (sock.dropin_text)(Words::Neutral).as_bytes()).is_some())
     {
-        return Err(Fail::state("front refused: another K2 daemon's unit still carries the front drop-in"));
+        return Err(Fail::state("front refused: another daemon's unit still carries the front drop-in"));
     }
     // The port must be free, unless our socket already holds it (a re-run).
     let socket_active = is_active(ctx, sock);
@@ -309,9 +309,9 @@ fn install_sock(ctx: &Ctx, who: &Caller, sock: &Sock) -> HResult<serde_json::Val
         let who = port_taken(ctx, sock.port);
         if !who.is_empty() {
             let fix = if sock.port == 443 {
-                "stop it or move it behind the front (hosted mail on :443: k2 front enable --mail)"
+                "stop it or move it behind the front (hosted mail on :443: enable the front with mail)"
             } else {
-                "stop it, or leave :80 to it (the https redirect is optional; K2's :443 front works without it)"
+                "stop it, or leave :80 to it (the https redirect is optional; the :443 front works without it)"
             };
             return Err(Fail::state(format!(
                 "front refused: port {} is already in use on this box by {} — {fix}",

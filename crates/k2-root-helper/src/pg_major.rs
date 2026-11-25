@@ -288,7 +288,7 @@ pub fn add_major(ctx: &Ctx, m: PgMajor, dry_run: bool) -> HResult<J> {
     });
     if !installed && distro.is_none() {
         return Err(Fail::state(
-            "unsupported_distro: K2 installs Postgres majors on Ubuntu jammy/noble and Debian bookworm/trixie; \
+            "unsupported_distro: the root helper installs Postgres majors on Ubuntu jammy/noble and Debian bookworm/trixie; \
              install postgresql-<M> and postgresql-client-<M> yourself, then re-run",
         ));
     }
@@ -315,7 +315,7 @@ pub fn add_major(ctx: &Ctx, m: PgMajor, dry_run: bool) -> HResult<J> {
         if let Some(theirs) = read_small(ctx, PGDG_COMMON_KEY, 64 * 1024)? {
             if key_norm(&theirs) != key_norm(PGDG_KEY_ASC.as_bytes()) {
                 return Err(Fail::state(
-                    "pgdg_key_mismatch: postgresql-common's copy of the PGDG key differs from the one K2 carries; nothing changed",
+                    "pgdg_key_mismatch: postgresql-common's copy of the PGDG key differs from the one the root helper carries; nothing changed",
                 ));
             }
         }
@@ -529,7 +529,7 @@ pub fn ensure_cluster(ctx: &Ctx, m: PgMajor, port: Option<u16>) -> HResult<J> {
                 None => {
                     let mut taken: Vec<u16> = rows.iter().map(|r| r.port).collect();
                     taken.extend(busy);
-                    next_port(&taken).ok_or_else(|| Fail::state("band_full: no free port in K2's band 5432-5449"))?
+                    next_port(&taken).ok_or_else(|| Fail::state("band_full: no free port in the band 5432-5449"))?
                 }
             };
             // §4 step 1: the packages first when they're missing.
@@ -629,7 +629,7 @@ pub(crate) fn write_start_conf(ctx: &Ctx, etc: &str, auto: bool, before: Option<
     let owner = ctx.real_owners.then_some((st.st_uid, st.st_gid));
     // The owner's "never start" stays (review #1 L3).
     if before == Some("disabled") {
-        return Err(Fail::state("start_conf_disabled: the owner set this cluster disabled; K2 leaves it"));
+        return Err(Fail::state("start_conf_disabled: the owner set this cluster disabled; the root helper leaves it"));
     }
     if before != Some(word) {
         d.write_atomic(name, body.as_bytes(), crate::fsx::mode(&st) & 0o7777, owner)
@@ -700,7 +700,7 @@ fn db_owner(ctx: &Ctx, m: PgMajor, port: u16, db: &DbName) -> HResult<Option<Str
 pub(crate) fn k2_db(ctx: &Ctx, m: PgMajor, port: u16, db: &DbName) -> HResult<String> {
     let owner = db_owner(ctx, m, port, db)?.ok_or_else(|| Fail::state("no_database: no such database in that cluster"))?;
     if !k2_stamp_ok(db.as_str(), &owner) {
-        return Err(Fail::state("not_k2_database: that database isn't one K2 made (owner <name>_migrator); nothing changed"));
+        return Err(Fail::state("not_k2_database: that database isn't one the daemon made (owner <name>_migrator); nothing changed"));
     }
     Ok(owner)
 }
@@ -1004,7 +1004,7 @@ pub fn move_restore(ctx: &Ctx, to: PgMajor, db: &DbName, tag: &str, keep_force_o
         &format!("SELECT rolsuper::text FROM pg_catalog.pg_roles WHERE rolname = '{}';\n", login.role),
     )?;
     if su.trim() != "false" {
-        return Err(Fail::state("owner_superuser: the database's owner is a superuser (or missing); K2 never loads data as one; nothing changed"));
+        return Err(Fail::state("owner_superuser: the database's owner is a superuser (or missing); the root helper never loads data as one; nothing changed"));
     }
     let rels = sql_at(
         ctx,
@@ -1450,13 +1450,13 @@ pub fn ensure_named(ctx: &Ctx, m: PgMajor, name: &ClusterName, port: Option<u16>
 pub(crate) fn create_named_layout(ctx: &Ctx, m: PgMajor, name: &ClusterName, port: Option<u16>, st: &NamedState, start_auto: bool) -> HResult<u16> {
     let n = name.as_str();
     if st.clusters.len() >= named::MAX_NAMED {
-        return Err(Fail::state("named_full: this box already has the most named clusters K2 makes"));
+        return Err(Fail::state("named_full: this box already has the most named clusters the root helper makes"));
     }
     let rows = lsclusters(ctx)?;
     // §2: one name space per box. akzm's `17/k2db` lands here.
     if name_in_use(ctx, &rows, n)? {
         return Err(Fail::state(format!(
-            "name_taken: a cluster or a data/config dir named {n} already exists on this box (any major); K2 never takes one over; nothing changed"
+            "name_taken: a cluster or a data/config dir named {n} already exists on this box (any major); the root helper never takes one over; nothing changed"
         )));
     }
     // An instance drop-in folder someone else wrote into: the name is in
@@ -1495,7 +1495,7 @@ pub(crate) fn create_named_layout(ctx: &Ctx, m: PgMajor, name: &ClusterName, por
             taken.extend(busy);
             taken.extend(st.clusters.iter().map(|r| r.port));
             taken.push(PRIMARY_PORT);
-            next_port(&taken).ok_or_else(|| Fail::state("band_full: no free port in K2's band 5432-5449"))?
+            next_port(&taken).ok_or_else(|| Fail::state("band_full: no free port in the band 5432-5449"))?
         }
     };
     if !major_installed(ctx, m) {

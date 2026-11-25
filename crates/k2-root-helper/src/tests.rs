@@ -1790,7 +1790,7 @@ fn cli_refresh_replaces_only_an_older_k2_cli_and_is_idempotent() {
     for other in ["#!/bin/sh\nK2_CLI_VERSION=\"0.1.0\"\n", "#!/bin/bash\necho some other k2\n", "\x7fELF"] {
         std::fs::write(&cli, other).unwrap();
         let v = cli_json(&t.call(&["helper", "cli-refresh"]));
-        assert_eq!((v["result"].as_str(), v["reason"].as_str()), (Some("skipped"), Some("not the K2 CLI")), "{other:?}");
+        assert_eq!((v["result"].as_str(), v["reason"].as_str()), (Some("skipped"), Some("not the CLI this helper installs")), "{other:?}");
         assert_eq!(std::fs::read_to_string(&cli).unwrap(), other);
     }
 
@@ -2060,7 +2060,7 @@ fn cli_refresh_refuses_a_file_over_16_mb() {
     let f = std::fs::OpenOptions::new().write(true).open(t.p(CLI_PATH)).unwrap();
     f.set_len(k2_root_proto::cli::CLI_MAX_BYTES + 1).unwrap();
     drop(f);
-    assert_eq!(skipped_for(&t), "not the K2 CLI (over 16 MB)");
+    assert_eq!(skipped_for(&t), "not the CLI this helper installs (over 16 MB)");
     assert_eq!(std::fs::metadata(t.p(CLI_PATH)).unwrap().len(), k2_root_proto::cli::CLI_MAX_BYTES + 1);
 }
 
@@ -2075,7 +2075,7 @@ fn cli_refresh_version_edge_cases() {
     for text in &refused {
         let t = stale_box();
         std::fs::write(t.p(CLI_PATH), text).unwrap();
-        assert_eq!(skipped_for(&t), "not the K2 CLI", "{:?}", &text[..text.len().min(60)]);
+        assert_eq!(skipped_for(&t), "not the CLI this helper installs", "{:?}", &text[..text.len().min(60)]);
         assert_eq!(&std::fs::read_to_string(t.p(CLI_PATH)).unwrap(), text);
     }
     for (text, from) in [
@@ -2137,7 +2137,7 @@ fn cli_refresh_belongs_to_the_first_system_daemon_only() {
         "[[daemon]]\nuser = \"k2a\"\nunit = \"k2a-daemon.service\"\nscope = \"system\"\n\
          [[daemon]]\nuser = \"k2\"\nunit = \"k2-daemon.service\"\nscope = \"system\"\n",
     );
-    assert_eq!(skipped_for(&t), "another K2 daemon owns /usr/local/bin/k2 (the first system entry in daemon.toml)");
+    assert_eq!(skipped_for(&t), "another daemon on this box owns /usr/local/bin/k2 (the first system entry in daemon.toml)");
     assert_eq!(std::fs::read_to_string(t.p(CLI_PATH)).unwrap(), STALE_CLI);
     // A user-scope daemon: skipped.
     set_toml(&t, "[[daemon]]\nuser = \"k2\"\nunit = \"k2-daemon.service\"\nscope = \"user\"\n");

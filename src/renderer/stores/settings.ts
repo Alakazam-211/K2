@@ -52,6 +52,7 @@ import {
 // of that view — host switch must not change appearance.
 import { onActiveHostChange } from '@/stores/connect-host'
 import { onDaemonConnected } from '@/lib/daemon-reconnect'
+import { setControlHostFallback } from '@/lib/control-hosts'
 import {
   clampCompletionSoundVolume,
   normalizeCompletionSound,
@@ -265,6 +266,11 @@ interface SettingsState {
   // Owner-only server-side. DEFAULTS OFF: every /cli/compute/* route 404s
   // `compute_disabled` until it is on (or K2_COMPUTE=1).
   computePreview: boolean
+
+  // The control-host fallback switch on the focused server (Owner-only,
+  // DEFAULTS OFF): on, a Connect call the app makes itself tries
+  // connect.k5.dev when connect.k2.dev fails to connect (lib/control-hosts).
+  controlHostFallback: boolean
 
   // The voice rooms preview on the focused server: Settings → Voice Rooms shows
   // while it's on, even when the server can't host (it says why). DEFAULTS
@@ -586,6 +592,7 @@ async function persistAndApply(
     bootStatusPublic: normalizeBootStatusPublic(result.bootStatusPublic),
     federationEnabled: result.federationEnabled ?? false,
     computePreview: result.computePreview ?? false,
+    controlHostFallback: result.controlHostFallback ?? false,
     voiceRoomsPreview: result.voiceRoomsPreview ?? false,
     boardFilePreview: result.boardFilePreview ?? false,
     orgChart: result.orgChart === true,
@@ -635,6 +642,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   bootStatusPublic: 'compat',
   federationEnabled: false,
   computePreview: false,
+  controlHostFallback: false,
   voiceRoomsPreview: false,
   boardFilePreview: false,
   orgChart: false,
@@ -1041,6 +1049,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
       bootStatusPublic: normalizeBootStatusPublic(result.bootStatusPublic),
       federationEnabled: result.federationEnabled ?? false,
       computePreview: result.computePreview ?? false,
+      controlHostFallback: result.controlHostFallback ?? false,
       voiceRoomsPreview: result.voiceRoomsPreview ?? false,
       boardFilePreview: result.boardFilePreview ?? false,
       orgChart: result.orgChart === true,
@@ -1111,6 +1120,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
       bootStatusPublic: normalizeBootStatusPublic(result.bootStatusPublic),
       federationEnabled: result.federationEnabled ?? false,
       computePreview: result.computePreview ?? false,
+      controlHostFallback: result.controlHostFallback ?? false,
       voiceRoomsPreview: result.voiceRoomsPreview ?? false,
       boardFilePreview: result.boardFilePreview ?? false,
       orgChart: result.orgChart === true,
@@ -1169,3 +1179,7 @@ export function bootSettings(): void {
 onActiveHostChange(() => {
   void useSettingsStore.getState().fetchSettings()
 })
+
+// The control-host fallback switch, for the Connect calls the app makes
+// itself (lib/control-hosts): follows the focused server's setting.
+useSettingsStore.subscribe((s) => setControlHostFallback(s.controlHostFallback === true))

@@ -148,6 +148,10 @@ export interface AppSettingsResponse {
   // While off every /cli/compute/* route 404s `compute_disabled`. Optional:
   // older snapshots omit it → readers treat absent as false.
   computePreview?: boolean
+  // The control-host fallback switch (Owner-only, default off): on, each
+  // control endpoint's k5 twin is tried when its k2 host fails to connect.
+  // Optional: older snapshots omit it, read as false.
+  controlHostFallback?: boolean
   // CI on K2 Compute preview (0.46.17 Settings → Compute row): `k2 ci`, node
   // rosters, lanes, seats. Owner-only; needs computePreview on too. Optional:
   // older snapshots omit it → readers treat absent as false.

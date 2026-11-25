@@ -20,6 +20,14 @@ export const DASHBOARD_URL = 'https://k2.dev/dashboard'
 /** The default relay a tunnel dials (the daemon's `hosts::RELAY_HOST`). */
 export const RELAY_HOST = 'relay.k2.dev'
 
+/** K2 Connect's control plane (the daemon's `hosts::CONNECT_BASE`). */
+export const CONNECT_BASE = 'https://connect.k2.dev'
+
+/** Its k5 twin (`hosts::CONNECT_FALLBACKS`): the same service, tried only
+ *  after CONNECT_BASE fails to connect, with the control-host fallback
+ *  switch on (lib/control-hosts). */
+export const CONNECT_FALLBACKS: readonly string[] = ['https://connect.k5.dev']
+
 /** `<label>.k2.dev`. The label is used as given, as a template string
  *  would use it. */
 export function boxHost(label: string | null | undefined): string {

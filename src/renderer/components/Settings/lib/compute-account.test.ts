@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { setConnectedAirgap, AIRGAP_TEACHING } from '@/lib/airgap'
+import { setControlHostFallback } from '@/lib/control-hosts'
 import {
   COMPUTE_ENROLL_TICKET_URL,
   connectErrorMessage,
@@ -25,12 +26,14 @@ let fetchMock: ReturnType<typeof vi.fn>
 
 beforeEach(() => {
   setConnectedAirgap(false)
+  setControlHostFallback(false)
   fetchMock = vi.fn()
   vi.stubGlobal('fetch', fetchMock)
 })
 
 afterEach(() => {
   setConnectedAirgap(false)
+  setControlHostFallback(false)
   vi.unstubAllGlobals()
 })
 
@@ -50,6 +53,32 @@ describe('requestEnrollTicket', () => {
       node_fp: 'ab'.repeat(32),
       node_name: 'mini-1',
     })
+  })
+
+  it('switch off: a network failure is one fetch to connect.k2.dev, never connect.k5.dev', async () => {
+    fetchMock.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    expect(await requestEnrollTicket('t', REQ)).toEqual({ ok: false, unavailable: true, message: ONE_CLICK_UNAVAILABLE })
+    expect(fetchMock.mock.calls.map((c) => c[0])).toEqual(['https://connect.k2.dev/compute/enroll-ticket'])
+  })
+
+  it('switch on: connect.k5.dev answers when connect.k2.dev does not connect', async () => {
+    setControlHostFallback(true)
+    fetchMock.mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValueOnce(respond(200, { ticket: 'tkt_k5' }))
+    expect(await requestEnrollTicket('acc-token', REQ)).toEqual({ ok: true, ticket: 'tkt_k5' })
+    expect(fetchMock.mock.calls.map((c) => c[0])).toEqual([
+      'https://connect.k2.dev/compute/enroll-ticket',
+      'https://connect.k5.dev/compute/enroll-ticket',
+    ])
+    const init = fetchMock.mock.calls[1][1] as RequestInit
+    expect((init.headers as Record<string, string>).Authorization).toBe('Bearer acc-token')
+  })
+
+  it('switch on: a 500 from connect.k2.dev is the answer, connect.k5.dev is not asked', async () => {
+    setControlHostFallback(true)
+    fetchMock.mockResolvedValueOnce(respond(500, { error: 'internal' })).mockResolvedValueOnce(respond(200, { ticket: 'x' }))
+    const out = await requestEnrollTicket('t', REQ)
+    expect(out.ok).toBe(false)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
   it('404 means the route is not on this control plane yet', async () => {

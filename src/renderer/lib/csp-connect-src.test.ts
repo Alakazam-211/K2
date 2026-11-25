@@ -70,4 +70,22 @@ describe('shipped Tauri connect-src', () => {
     expect(connectSrcAllows(sources, 'http://192.168.1.50:60710')).toBe(true)
     expect(connectSrcAllows(sources, 'ws://192.168.1.50:60710')).toBe(true)
   })
+
+  it('allows the k5 twins of the control endpoints beside the k2 hosts', () => {
+    // 'self' allows everything in this matcher: leave it out here.
+    const sources = connectSrc(shippedCsp()).filter((s) => s !== "'self'")
+    expect(sources.includes('https://*.k5.dev')).toBe(true)
+    expect(sources.includes('wss://*.k5.dev')).toBe(true)
+    expect(sources.indexOf('https://*.k5.dev')).toBeGreaterThan(sources.indexOf('https://*.k2.dev'))
+    for (const url of [
+      'https://connect.k2.dev/compute/enroll-ticket',
+      'https://connect.k5.dev/compute/enroll-ticket',
+      'https://push.k5.dev/push/dispatch',
+      'wss://acme.k5.dev/ws',
+    ]) {
+      expect(connectSrcAllows(sources, url)).toBe(true)
+    }
+    expect(connectSrcAllows(sources, 'https://notk5.dev/')).toBe(false)
+    expect(connectSrcAllows(sources, 'https://k5.dev.example.com/')).toBe(false)
+  })
 })

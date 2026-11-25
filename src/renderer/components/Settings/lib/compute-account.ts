@@ -21,9 +21,18 @@
 import { AIRGAP_TEACHING, isAirgap } from '@/lib/airgap'
 import { listSubdomains, supabaseRestGet, type K2Subdomain } from './k2-account'
 import { PRODUCT_NAME } from '@/lib/brand'
+import { CONNECT_BASE } from '@/lib/hosts'
+import { connectUrls, controlHostFallbackOn, fetchInOrder } from '@/lib/control-hosts'
 
 /** Connect control plane route that mints compute enroll tickets. */
-export const COMPUTE_ENROLL_TICKET_URL = 'https://connect.k2.dev/compute/enroll-ticket'
+export const COMPUTE_ENROLL_TICKET_PATH = '/compute/enroll-ticket'
+export const COMPUTE_ENROLL_TICKET_URL = `${CONNECT_BASE}${COMPUTE_ENROLL_TICKET_PATH}`
+
+/** Where an enroll-ticket call goes, in order: connect.k2.dev, then (the
+ *  control-host fallback switch on) connect.k5.dev when it fails to connect. */
+function enrollTicketUrls(): string[] {
+  return connectUrls(COMPUTE_ENROLL_TICKET_PATH, controlHostFallbackOn())
+}
 
 /** Shown while the account side isn't there yet (table or route missing,
  *  or the route is dormant). */
@@ -119,7 +128,7 @@ export async function requestEnrollTicket(
   if (isAirgap()) return { ok: false, unavailable: true, message: AIRGAP_TEACHING }
   let res: Response
   try {
-    res = await fetch(COMPUTE_ENROLL_TICKET_URL, {
+    res = await fetchInOrder(enrollTicketUrls(), {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${accessToken}`,
@@ -272,7 +281,7 @@ export async function requestEnrollOffer(accessToken: string, req: EnrollOfferRe
   if (isAirgap()) return { ok: false, unavailable: true, message: AIRGAP_TEACHING }
   let res: Response
   try {
-    res = await fetch(COMPUTE_ENROLL_TICKET_URL, {
+    res = await fetchInOrder(enrollTicketUrls(), {
       method: 'POST',
       headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({

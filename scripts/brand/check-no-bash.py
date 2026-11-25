@@ -37,7 +37,7 @@ shell CLI could be there these ways, and each is looked for:
              a raw stream is tried at every byte of each long run of
              near-random bytes (RUN_MIN or more, measured in WINDOW-byte
              windows that zlib can't shrink), and from WINDOW bytes
-             before it. Any packed copy of the shell CLI (megabytes of
+             before it, shared out over the CPUs. Any packed copy of the shell CLI (megabytes of
              text) makes such a run; a short run is skipped. A raw stream
              counts when it unpacks to a script (it starts with #!).
   - a file of its own: a file that is a bash script with a K2_CLI_VERSION
@@ -53,6 +53,7 @@ import os
 import re
 import struct
 import sys
+import time
 import zlib
 
 GZIP_MAGIC = b"\x1f\x8b\x08"
@@ -235,18 +236,39 @@ def what_it_unpacks_to(inner, cli, marks, shims):
 # ── unpacking ─────────────────────────────────────────────────────────
 
 
-def inflate(data, at, wbits):
-    """What the zlib-family stream at `at` (gzip, zlib or raw deflate, by
-    `wbits`) unpacks to, and where its packed bytes start, or None when it
-    is not one."""
-    d = zlib.decompressobj(wbits)
+# A stream is fed in pieces of this size, never the whole rest of the
+# file: Python keeps a copy of the input a decompressor didn't read (on an
+# error too), so a false header fed the rest of a 1 GB program copied it
+# all, once per false header.
+INFLATE_CHUNK = 1 << 20
+
+
+def unpack(d, data, at, error):
+    """What decompressor `d` makes of the stream at `at`, fed INFLATE_CHUNK
+    bytes at a time up to INFLATE_MAX out, or None when it is not one
+    (`error` raised, or under two bytes out with no end)."""
+    view, out, n, pos = memoryview(data), [], 0, at
     try:
-        out = d.decompress(memoryview(data)[at:], INFLATE_MAX)
-    except zlib.error:
+        while pos < len(data) and not d.eof and n < INFLATE_MAX:
+            got = d.decompress(view[pos:pos + INFLATE_CHUNK], INFLATE_MAX - n)
+            out.append(got)
+            n += len(got)
+            pos += INFLATE_CHUNK
+            # The output bound was met before this piece was all read.
+            if getattr(d, "unconsumed_tail", b"") or (hasattr(d, "needs_input") and not d.needs_input and not d.eof):
+                break
+    except error:
         return None
+    out = b"".join(out)
     if not d.eof and len(out) < 2:
         return None
     return out
+
+
+def inflate(data, at, wbits):
+    """What the zlib-family stream at `at` (gzip, zlib or raw deflate, by
+    `wbits`) unpacks to, or None when it is not one."""
+    return unpack(zlib.decompressobj(wbits), data, at, zlib.error)
 
 
 def gzip_body(data, at):
@@ -271,22 +293,15 @@ def gzip_body(data, at):
 
 
 def unxz(data, at):
-    d = lzma.LZMADecompressor(format=lzma.FORMAT_XZ)
-    try:
-        out = d.decompress(memoryview(data)[at:], INFLATE_MAX)
-    except lzma.LZMAError:
-        return None
-    if not d.eof and len(out) < 2:
-        return None
-    return out
+    return unpack(lzma.LZMADecompressor(format=lzma.FORMAT_XZ), data, at, lzma.LZMAError)
 
 
-def random_runs(data):
-    """(start, end) of each run of RUN_MIN or more near-random bytes, in
-    whole WINDOW-byte windows."""
+def random_runs(data, lo=0, hi=None):
+    """(start, end) of each run of RUN_MIN or more near-random bytes in
+    data[lo:hi], in whole WINDOW-byte windows."""
+    hi = len(data) if hi is None else hi
     runs, start = [], None
-    last = len(data) - WINDOW
-    for i in range(0, last + 1, WINDOW):
+    for i in range(lo, hi - WINDOW + 1, WINDOW):
         near_random = len(zlib.compress(data[i:i + WINDOW], 1)) >= WINDOW * RANDOM_SHARE
         if near_random and start is None:
             start = i
@@ -294,7 +309,7 @@ def random_runs(data):
             runs.append((start, i))
             start = None
     if start is not None:
-        runs.append((start, len(data)))
+        runs.append((start, hi))
     return [(a, b) for a, b in runs if b - a >= RUN_MIN]
 
 
@@ -302,29 +317,72 @@ def random_runs(data):
 # (fixed or dynamic). A stored first block holds the script's own bytes,
 # so the plain markers find it.
 HUFFMAN_FIRST = tuple(((b >> 1) & 3) in (1, 2) for b in range(256))
+# The bytes one worker tries in a go, and the least worth sharing out.
+RAW_SLICE = 4 * 1024 * 1024
+RAW_SHARE_MIN = 8 * 1024 * 1024
+_RAW_DATA = None
+
+
+def _raw_heads(span):
+    """The offsets in [a, b) of _RAW_DATA where a raw deflate stream starts
+    with the two bytes #! (a script); a worker's share of the trial."""
+    a, b = span
+    data = _RAW_DATA
+    view = memoryview(data)
+    first, err, dco = HUFFMAN_FIRST, zlib.error, zlib.decompressobj
+    hits = []
+    for at in range(a, b):
+        if not first[data[at]]:
+            continue
+        try:
+            head = dco(-zlib.MAX_WBITS).decompress(view[at:at + RAW_PROBE], 2)
+        except err:
+            continue
+        if head == b"#!":
+            hits.append(at)
+    return hits
+
+
+def _cpus():
+    try:
+        return max(1, len(os.sched_getaffinity(0)))
+    except AttributeError:
+        return max(1, os.cpu_count() or 1)
 
 
 def raw_deflate_findings(data, cli, marks, shims, skip):
     """Raw deflate streams that unpack to a script, tried at every byte of
-    each long near-random run; `skip` holds the starts of the gzip and zlib
-    members' deflate bytes, already read."""
-    out = []
-    view = memoryview(data)
-    first, err, dco = HUFFMAN_FIRST, zlib.error, zlib.decompressobj
+    each long near-random run of the file (from WINDOW bytes before it);
+    `skip` holds the starts of the gzip and zlib members' deflate bytes,
+    already read. A large trial is shared out over the CPUs (forked
+    workers read the same bytes)."""
+    global _RAW_DATA
+    spans = []
     for start, end in random_runs(data):
-        for at in range(max(0, start - WINDOW), end):
-            if not first[data[at]] or at in skip:
-                continue
-            try:
-                head = dco(-zlib.MAX_WBITS).decompress(view[at:at + RAW_PROBE], 2)
-            except err:
-                continue
-            if head != b"#!":
-                continue
-            inner = inflate(data, at, -zlib.MAX_WBITS)
-            if inner:
-                out += [(at, f"a raw deflate stream that {w}") for w in what_it_unpacks_to(inner, cli, marks, shims)]
+        a = max(0, start - WINDOW)
+        spans += [(i, min(i + RAW_SLICE, end)) for i in range(a, end, RAW_SLICE)]
+    total = sum(b - a for a, b in spans)
+    _RAW_DATA = data
+    workers = _cpus()
+    if total >= RAW_SHARE_MIN and workers > 1 and hasattr(os, "fork"):
+        import multiprocessing
+        with multiprocessing.get_context("fork").Pool(workers) as pool:
+            heads = [at for hits in pool.map(_raw_heads, spans, chunksize=1) for at in hits]
+    else:
+        heads = [at for span in spans for at in _raw_heads(span)]
+    _RAW_DATA = None
+    out = []
+    for at in sorted(set(heads)):
+        if at in skip:
+            continue
+        inner = inflate(data, at, -zlib.MAX_WBITS)
+        if inner:
+            out += [(at, f"a raw deflate stream that {w}") for w in what_it_unpacks_to(inner, cli, marks, shims)]
+    RAW_STATS.append(total)
     return out
+
+
+RAW_STATS = []
 
 
 def packed_findings(data, cli, marks, shims):
@@ -438,11 +496,18 @@ def main(argv):
         if os.path.isfile(p):
             with open(p, "rb") as f:
                 shims.add(f.read())
+    # CHECK_NO_BASH_TIMES=1: each file's time and raw deflate trial on
+    # stderr (the xy build sets it).
+    times = os.environ.get("CHECK_NO_BASH_TIMES") == "1"
     bad, unread, n = [], 0, 0
     for path in files(paths):
         n += 1
+        t0 = time.monotonic()
         try:
             found = check_file(path, cli, marks, shims)
+            if times:
+                print(f"check-no-bash: time {path}: {time.monotonic() - t0:.1f} s, "
+                      f"{(RAW_STATS[-1] if RAW_STATS else 0) / 1e6:.1f} MB tried for raw deflate on {_cpus()} CPUs", file=sys.stderr)
         except OSError as e:
             bad.append(f"{path}: can't read it ({e.strerror})")
             unread += 1

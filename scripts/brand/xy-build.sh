@@ -117,7 +117,7 @@ step "the marked programs carry the xy brand mark, and only it ($(echo $MARKED))
 python3 scripts/brand/check-brand-mark.py --brand xy $(for b in $MARKED; do printf '%s ' "$XY_TARGET/debug/$b"; done)
 
 step "no xy program carries the shell CLI (cli.no_bash = true): every one in $LIST"
-python3 scripts/brand/check-no-bash.py --cli cli/k2 --bins "$LIST" "$XY_TARGET/debug"
+CHECK_NO_BASH_TIMES=1 python3 scripts/brand/check-no-bash.py --cli cli/k2 --bins "$LIST" "$XY_TARGET/debug"
 
 step "what the xy binary prints"
 bash scripts/brand/collect-outputs.sh "$BIN" brand/xy "$W/corpus"

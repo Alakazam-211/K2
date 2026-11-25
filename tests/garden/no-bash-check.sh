@@ -104,6 +104,20 @@ put("tgz/bundle.tar.gz", buf.getvalue())
 put("pkg/usr/bin/xy", cli)
 put("pkg/usr/share/doc/README", b"a package's other file\n")
 put("shim/usr/bin/xy2", shim)
+# An ELF program: the raw copy in a loaded (SHF_ALLOC) section, as
+# include_bytes! puts it, right after a section of random bytes.
+def elf(sections):
+    """A little-endian ELF64 file: a header, each (flags, bytes) section
+    one after another, then the section headers."""
+    import struct
+    body, heads, off = b"", [b"\0" * 64], 64
+    for flags, b in sections:
+        heads.append(struct.pack("<IIQQQQIIQQ", 0, 1, flags, 0, off, len(b), 0, 0, 1, 0))
+        body += b
+        off += len(b)
+    hdr = b"\x7fELF\x02\x01\x01" + b"\0" * 9 + struct.pack("<HHIQQQIHHHHHH", 2, 62, 1, 0, 0, off, 0, 64, 0, 0, 64, len(heads), 0)
+    return hdr + body + b"".join(heads)
+put("elf/k2-root-helper", elf([(0, os.urandom(300 * 1024)), (2, pad + raw(cli) + pad)]))
 # The real cli/k2: the daemon's plain copy and the root helper's raw one.
 put("real/k2-daemon", junk + real + junk)
 put("real/k2-root-helper", pad + raw(real) + pad)
@@ -143,6 +157,9 @@ check --cli "$CLI" "$T/raw/k2-root-helper"
 check --cli "$CLI" "$T/rawnext/k2-root-helper"
 [ "$rc" = 1 ] && [[ "$out" == *"at byte $((PADLEN + 100003)): a raw deflate stream that inflates to the shell CLI, byte for byte"* ]] \
     || die "the script raw-deflated, right after other random bytes: $out"; ok
+check --cli "$CLI" "$T/elf/k2-root-helper"
+[ "$rc" = 1 ] && [[ "$out" == *"k2-root-helper: at byte $((64 + 300 * 1024 + PADLEN)): a raw deflate stream that inflates to the shell CLI, byte for byte"* ]] \
+    || die "the script raw-deflated in an ELF program's loaded section: $out"; ok
 check --cli "$CLI" "$T/zlib/k2-daemon"
 [ "$rc" = 1 ] && [[ "$out" == *"k2-daemon: at byte $PADLEN: a zlib stream that inflates to the shell CLI, byte for byte"* ]] \
     && [[ "$out" != *"raw deflate"* ]] || die "the script in zlib: $out"; ok

@@ -13,6 +13,8 @@
 //! Nothing here comes from argv except validated numbers, port ranges, an
 //! App id (`^[a-z][a-z0-9-]{0,31}$`) and the OCI runtime enum.
 
+use crate::words::Words;
+
 /// The App user.
 pub const APP_USER: &str = "k2app";
 /// The `process` exception's user: a second system user, never `k2app`.
@@ -462,10 +464,22 @@ impl AppId {
 
 // ── pg_hba.conf (`pg hba-app`, protocol 6) ─────────────────────────────
 
-/// The K2-owned block in each cluster's `pg_hba.conf`. It sits above every
-/// other rule (first match wins) and holds only canned App lines.
-pub const HBA_BEGIN: &str = "# BEGIN K2 Apps (k2-root-helper pg hba-app; do not edit)";
-pub const HBA_END: &str = "# END K2 Apps";
+/// The helper-owned block in each cluster's `pg_hba.conf`. It sits above
+/// every other rule (first match wins) and holds only canned App lines.
+pub const HBA_BEGIN: &str = "# BEGIN Apps (k2-root-helper pg hba-app; do not edit)";
+pub const HBA_END: &str = "# END Apps";
+/// The same block's markers as older helpers wrote them. A block between
+/// these is ours too and keeps its markers; a block never mixes the pairs.
+pub const HBA_BEGIN_K2: &str = "# BEGIN K2 Apps (k2-root-helper pg hba-app; do not edit)";
+pub const HBA_END_K2: &str = "# END K2 Apps";
+
+/// The block markers in either words.
+pub fn hba_markers(w: Words) -> (&'static str, &'static str) {
+    match w {
+        Words::Neutral => (HBA_BEGIN, HBA_END),
+        Words::K2 => (HBA_BEGIN_K2, HBA_END_K2),
+    }
+}
 /// Largest `pg_hba.conf` the helper edits.
 pub const HBA_MAX_BYTES: usize = 1024 * 1024;
 
@@ -580,8 +594,22 @@ fn block_line_ok(l: &str) -> bool {
 
 fn hba_block_apply(text: &str, changes: &[(String, bool)]) -> Result<Option<String>, &'static str> {
     let lines: Vec<&str> = text.lines().collect();
-    let begins: Vec<usize> = lines.iter().enumerate().filter(|(_, l)| l.trim_end() == HBA_BEGIN).map(|(i, _)| i).collect();
-    let ends: Vec<usize> = lines.iter().enumerate().filter(|(_, l)| l.trim_end() == HBA_END).map(|(i, _)| i).collect();
+    let at = |m: &str| -> Vec<usize> { lines.iter().enumerate().filter(|(_, l)| l.trim_end() == m).map(|(i, _)| i).collect() };
+    // Which pair the file holds: an existing block keeps its own markers
+    // (the K2 pair an older helper wrote, or the current one); a new block
+    // gets the current pair. Markers of both pairs never make a block: one
+    // begin and no end, which the match below refuses as damaged.
+    let found: Vec<(Words, Vec<usize>, Vec<usize>)> = Words::BOTH
+        .iter()
+        .map(|w| (*w, at(hba_markers(*w).0), at(hba_markers(*w).1)))
+        .filter(|(_, b, e)| !b.is_empty() || !e.is_empty())
+        .collect();
+    let (words, begins, ends) = match found.as_slice() {
+        [] => (Words::Neutral, Vec::new(), Vec::new()),
+        [one] => one.clone(),
+        _ => (Words::Neutral, vec![0], Vec::new()),
+    };
+    let (begin_marker, end_marker) = hba_markers(words);
     let block = match (begins.as_slice(), ends.as_slice()) {
         ([], []) => None,
         ([b], [e]) if b < e => Some((*b, *e)),
@@ -613,9 +641,9 @@ fn hba_block_apply(text: &str, changes: &[(String, bool)]) -> Result<Option<Stri
     let mut out: Vec<String> = Vec::with_capacity(lines.len() + 3);
     let render_block = |out: &mut Vec<String>| {
         if !inside.is_empty() {
-            out.push(HBA_BEGIN.to_string());
+            out.push(begin_marker.to_string());
             out.extend(inside.iter().cloned());
-            out.push(HBA_END.to_string());
+            out.push(end_marker.to_string());
         }
     };
     match block {
@@ -655,18 +683,36 @@ fn hba_block_apply(text: &str, changes: &[(String, bool)]) -> Result<Option<Stri
 /// lives here and covers every App together (Linux e2e: on the Quadlet
 /// unit it was ignored; here a 20000-line burst was suppressed).
 pub fn delegate_dropin() -> &'static str {
-    "# K2 App runtime box prep (k2-root-helper `apps delegate on`).\n\
-     [Service]\n\
-     Delegate=cpu cpuset io memory pids\n\
-     LogRateLimitIntervalSec=30s\n\
-     LogRateLimitBurst=5000\n"
+    delegate_dropin_in(Words::Neutral)
+}
+
+/// [`delegate_dropin`] in either words ([`crate::words`]).
+pub fn delegate_dropin_in(w: Words) -> &'static str {
+    macro_rules! body {
+        () => {
+            "[Service]\n\
+             Delegate=cpu cpuset io memory pids\n\
+             LogRateLimitIntervalSec=30s\n\
+             LogRateLimitBurst=5000\n"
+        };
+    }
+    match w {
+        Words::Neutral => concat!("# App runtime box prep (k2-root-helper `apps delegate on`).\n", body!()),
+        Words::K2 => concat!("# K2 App runtime box prep (k2-root-helper `apps delegate on`).\n", body!()),
+    }
 }
 
 /// `user@<k2app uid>.service.d/k2-budget.conf`: the aggregate cap for every
 /// container App.
 pub fn budget_dropin(mem_max_mib: u64, tasks_max: u64) -> String {
+    budget_dropin_in(Words::Neutral, mem_max_mib, tasks_max)
+}
+
+/// [`budget_dropin`] in either words.
+pub fn budget_dropin_in(w: Words, mem_max_mib: u64, tasks_max: u64) -> String {
+    let k2 = if w == Words::K2 { "K2 " } else { "" };
     format!(
-        "# K2 App runtime box prep (k2-root-helper `apps budget`).\n\
+        "# {k2}App runtime box prep (k2-root-helper `apps budget`).\n\
          [Service]\n\
          MemoryAccounting=yes\n\
          MemoryMax={mem_max_mib}M\n\
@@ -678,11 +724,20 @@ pub fn budget_dropin(mem_max_mib: u64, tasks_max: u64) -> String {
 
 /// `/etc/systemd/system/k2cores.slice`: the cores' protected floor.
 pub fn cores_slice_unit(mem_min_mib: u64) -> String {
+    cores_slice_unit_in(Words::Neutral, mem_min_mib)
+}
+
+/// [`cores_slice_unit`] in either words.
+pub fn cores_slice_unit_in(w: Words, mem_min_mib: u64) -> String {
+    let (head, desc) = match w {
+        Words::Neutral => ("Cores", "Cores"),
+        Words::K2 => ("K2 cores", "K2 cores"),
+    };
     format!(
-        "# K2 cores (daemon, Postgres, Stalwart): protected memory floor.\n\
+        "# {head} (daemon, Postgres, Stalwart): protected memory floor.\n\
          # Written by k2-root-helper `apps cores-slice`.\n\
          [Unit]\n\
-         Description=K2 cores\n\
+         Description={desc}\n\
          Before=slices.target\n\
          \n\
          [Slice]\n\
@@ -702,32 +757,48 @@ pub enum Core {
 /// `<unit>.d/k2-cores.conf`. Takes effect at the unit's next restart.
 /// Never `KillMode` (AR48) and never `MemoryMax` (the RAM fence owns it).
 pub fn cores_dropin(core: Core) -> &'static str {
+    cores_dropin_in(Words::Neutral, core)
+}
+
+/// [`cores_dropin`] in either words.
+pub fn cores_dropin_in(w: Words, core: Core) -> &'static str {
+    macro_rules! pick {
+        ($body:literal) => {
+            match w {
+                Words::Neutral => concat!("# Cores slice (k2-root-helper `apps cores-slice`).\n", $body),
+                Words::K2 => concat!("# K2 cores slice (k2-root-helper `apps cores-slice`).\n", $body),
+            }
+        };
+    }
     match core {
         // AR18: Delegate=yes lets the daemon move agents into its own
         // `agents/` leaf (S17). Never alone: `daemon_subgroup_dropin` is
         // what lets the unit start again once the daemon has split it.
         Core::Daemon => {
-            "# K2 cores slice (k2-root-helper `apps cores-slice`).\n\
-             [Service]\n\
-             Slice=k2cores.slice\n\
-             OOMScoreAdjust=-900\n\
-             CPUWeight=400\n\
-             ManagedOOMPreference=omit\n\
-             Delegate=yes\n"
+            pick!(
+                "[Service]\n\
+                 Slice=k2cores.slice\n\
+                 OOMScoreAdjust=-900\n\
+                 CPUWeight=400\n\
+                 ManagedOOMPreference=omit\n\
+                 Delegate=yes\n"
+            )
         }
         Core::Postgres => {
-            "# K2 cores slice (k2-root-helper `apps cores-slice`).\n\
-             [Service]\n\
-             Slice=k2cores.slice\n\
-             OOMScoreAdjust=-800\n"
+            pick!(
+                "[Service]\n\
+                 Slice=k2cores.slice\n\
+                 OOMScoreAdjust=-800\n"
+            )
         }
         Core::Stalwart => {
-            "# K2 cores slice (k2-root-helper `apps cores-slice`).\n\
-             [Service]\n\
-             Slice=k2cores.slice\n\
-             OOMScoreAdjust=-700\n\
-             CPUWeight=200\n\
-             IOWeight=200\n"
+            pick!(
+                "[Service]\n\
+                 Slice=k2cores.slice\n\
+                 OOMScoreAdjust=-700\n\
+                 CPUWeight=200\n\
+                 IOWeight=200\n"
+            )
         }
     }
 }
@@ -787,67 +858,96 @@ pub fn daemon_subgroup_dropin(systemd: Option<u32>) -> String {
 /// (`IPAddressAllow=localhost`; the `inet k2app` table narrows that to
 /// its gateway port, the proxy and Postgres), no devices unless granted.
 pub fn process_unit() -> &'static str {
-    "# K2 App runtime: the `process` exception (prd-k2-app-runtime-v1 §4.3).\n\
-     # Written by k2-root-helper `apps process-unit on`. One instance per App\n\
-     # (k2app-process@<app-id>.service), started only by the K2 daemon.\n\
-     [Unit]\n\
-     Description=K2 App %i (process)\n\
-     After=network.target\n\
-     \n\
-     [Service]\n\
-     Type=simple\n\
-     User=k2appx\n\
-     Group=k2appx\n\
-     Slice=k2apps.slice\n\
-     ExecStart=/usr/local/libexec/k2-app-engine process-run %i\n\
-     StateDirectory=k2appx/%i\n\
-     StateDirectoryMode=0700\n\
-     WorkingDirectory=/var/lib/k2app/apps/%i/process/code\n\
-     TemporaryFileSystem=/var/lib/k2app:ro\n\
-     BindReadOnlyPaths=/var/lib/k2app/apps/%i/process\n\
-     InaccessiblePaths=-/run/k2app\n\
-     IPAddressAllow=localhost\n\
-     IPAddressDeny=any\n\
-     Restart=no\n\
-     KillMode=control-group\n\
-     TimeoutStopSec=60\n\
-     NoNewPrivileges=yes\n\
-     PrivateTmp=yes\n\
-     PrivateDevices=yes\n\
-     ProtectSystem=strict\n\
-     ProtectHome=yes\n\
-     ProtectKernelTunables=yes\n\
-     ProtectKernelModules=yes\n\
-     ProtectKernelLogs=yes\n\
-     ProtectControlGroups=yes\n\
-     ProtectClock=yes\n\
-     ProtectHostname=yes\n\
-     ProtectProc=invisible\n\
-     ProcSubset=pid\n\
-     RestrictNamespaces=yes\n\
-     RestrictSUIDSGID=yes\n\
-     RestrictRealtime=yes\n\
-     LockPersonality=yes\n\
-     SystemCallArchitectures=native\n\
-     SystemCallFilter=@system-service\n\
-     SystemCallFilter=~@privileged\n\
-     CapabilityBoundingSet=\n\
-     AmbientCapabilities=\n\
-     RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6\n\
-     UMask=0077\n\
-     MemoryAccounting=yes\n\
-     MemorySwapMax=0\n\
-     TasksMax=512\n\
-     OOMPolicy=kill\n\
-     LimitNOFILE=4096\n\
-     LogRateLimitIntervalSec=30s\n\
-     LogRateLimitBurst=1000\n"
+    process_unit_in(Words::Neutral)
+}
+
+/// [`process_unit`] in either words.
+pub fn process_unit_in(w: Words) -> &'static str {
+    macro_rules! service {
+        () => {
+            "\n\
+             [Service]\n\
+             Type=simple\n\
+             User=k2appx\n\
+             Group=k2appx\n\
+             Slice=k2apps.slice\n\
+             ExecStart=/usr/local/libexec/k2-app-engine process-run %i\n\
+             StateDirectory=k2appx/%i\n\
+             StateDirectoryMode=0700\n\
+             WorkingDirectory=/var/lib/k2app/apps/%i/process/code\n\
+             TemporaryFileSystem=/var/lib/k2app:ro\n\
+             BindReadOnlyPaths=/var/lib/k2app/apps/%i/process\n\
+             InaccessiblePaths=-/run/k2app\n\
+             IPAddressAllow=localhost\n\
+             IPAddressDeny=any\n\
+             Restart=no\n\
+             KillMode=control-group\n\
+             TimeoutStopSec=60\n\
+             NoNewPrivileges=yes\n\
+             PrivateTmp=yes\n\
+             PrivateDevices=yes\n\
+             ProtectSystem=strict\n\
+             ProtectHome=yes\n\
+             ProtectKernelTunables=yes\n\
+             ProtectKernelModules=yes\n\
+             ProtectKernelLogs=yes\n\
+             ProtectControlGroups=yes\n\
+             ProtectClock=yes\n\
+             ProtectHostname=yes\n\
+             ProtectProc=invisible\n\
+             ProcSubset=pid\n\
+             RestrictNamespaces=yes\n\
+             RestrictSUIDSGID=yes\n\
+             RestrictRealtime=yes\n\
+             LockPersonality=yes\n\
+             SystemCallArchitectures=native\n\
+             SystemCallFilter=@system-service\n\
+             SystemCallFilter=~@privileged\n\
+             CapabilityBoundingSet=\n\
+             AmbientCapabilities=\n\
+             RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6\n\
+             UMask=0077\n\
+             MemoryAccounting=yes\n\
+             MemorySwapMax=0\n\
+             TasksMax=512\n\
+             OOMPolicy=kill\n\
+             LimitNOFILE=4096\n\
+             LogRateLimitIntervalSec=30s\n\
+             LogRateLimitBurst=1000\n"
+        };
+    }
+    match w {
+        Words::Neutral => concat!(
+            "# App runtime: the `process` exception (prd-k2-app-runtime-v1 §4.3).\n\
+             # Written by k2-root-helper `apps process-unit on`. One instance per App\n\
+             # (k2app-process@<app-id>.service), started only by the daemon.\n\
+             [Unit]\n\
+             Description=App %i (process)\n\
+             After=network.target\n",
+            service!()
+        ),
+        Words::K2 => concat!(
+            "# K2 App runtime: the `process` exception (prd-k2-app-runtime-v1 §4.3).\n\
+             # Written by k2-root-helper `apps process-unit on`. One instance per App\n\
+             # (k2app-process@<app-id>.service), started only by the K2 daemon.\n\
+             [Unit]\n\
+             Description=K2 App %i (process)\n\
+             After=network.target\n",
+            service!()
+        ),
+    }
 }
 
 /// `/etc/sysctl.d/90-k2-apps.conf`.
 pub fn sysctl_conf() -> String {
+    sysctl_conf_in(Words::Neutral)
+}
+
+/// [`sysctl_conf`] in either words.
+pub fn sysctl_conf_in(w: Words) -> String {
+    let k2 = if w == Words::K2 { "K2 " } else { "" };
     format!(
-        "# K2 App runtime: keep the App gateway ports out of the ephemeral range.\n\
+        "# {k2}App runtime: keep the App gateway ports out of the ephemeral range.\n\
          # Written by k2-root-helper `apps reserve-ports on`.\n\
          net.ipv4.ip_local_reserved_ports = {}-{}\n",
         RESERVED_PORTS.0, RESERVED_PORTS.1
@@ -857,8 +957,14 @@ pub fn sysctl_conf() -> String {
 /// `/etc/k2app/containers.conf` (the engine points Podman at it with
 /// `CONTAINERS_CONF_OVERRIDE`).
 pub fn containers_conf(rt: OciRuntime) -> String {
+    containers_conf_in(Words::Neutral, rt)
+}
+
+/// [`containers_conf`] in either words.
+pub fn containers_conf_in(w: Words, rt: OciRuntime) -> String {
+    let k2 = if w == Words::K2 { "K2 " } else { "" };
     format!(
-        "# K2 App runtime: the OCI runtime for Apps.\n\
+        "# {k2}App runtime: the OCI runtime for Apps.\n\
          # Written by k2-root-helper `apps runtime {rt}`.\n\
          [engine]\n\
          runtime = \"{rt}\"\n",
@@ -1082,10 +1188,13 @@ pub const RUNTIME_SYSTEMD_DIR: &str = "/run/systemd/system";
 pub const PROCESS_CAPS_DROPIN: &str = "k2-caps.conf";
 
 pub fn process_caps_dropin(mem_mib: u64, io: &IoMax, devices: &[DeviceGrant]) -> String {
-    let mut s = String::from(
-        "# K2 App runtime: this App's caps (k2-root-helper `apps process caps`).\n\
-         [Service]\n",
-    );
+    process_caps_dropin_in(Words::Neutral, mem_mib, io, devices)
+}
+
+/// [`process_caps_dropin`] in either words.
+pub fn process_caps_dropin_in(w: Words, mem_mib: u64, io: &IoMax, devices: &[DeviceGrant]) -> String {
+    let k2 = if w == Words::K2 { "K2 " } else { "" };
+    let mut s = format!("# {k2}App runtime: this App's caps (k2-root-helper `apps process caps`).\n[Service]\n");
     s.push_str(&format!("MemoryMax={mem_mib}M\n"));
     for l in io.unit_lines() {
         s.push_str(&l);
@@ -1186,10 +1295,22 @@ pub fn mac_marker() -> &'static str {
 
 /// `k2app-process@.service.d/k2-apparmor.conf`.
 pub fn process_apparmor_dropin() -> &'static str {
-    "# K2 App runtime: the process exception runs under the k2-app AppArmor\n\
-     # profile. Written by k2-root-helper `apps apparmor on`.\n\
-     [Service]\n\
-     AppArmorProfile=k2-app\n"
+    process_apparmor_dropin_in(Words::Neutral)
+}
+
+/// [`process_apparmor_dropin`] in either words.
+pub fn process_apparmor_dropin_in(w: Words) -> &'static str {
+    macro_rules! body {
+        () => {
+            "# profile. Written by k2-root-helper `apps apparmor on`.\n\
+             [Service]\n\
+             AppArmorProfile=k2-app\n"
+        };
+    }
+    match w {
+        Words::Neutral => concat!("# App runtime: the process exception runs under the k2-app AppArmor\n", body!()),
+        Words::K2 => concat!("# K2 App runtime: the process exception runs under the k2-app AppArmor\n", body!()),
+    }
 }
 
 /// `/etc/apparmor.d/k2-app`: the container-shaped profile every App runs
@@ -1202,73 +1323,98 @@ pub fn process_apparmor_dropin() -> &'static str {
 /// host's tree — the engine's state, other users' homes and the engine
 /// socket.
 pub fn apparmor_profile() -> &'static str {
-    "# K2 App runtime: the MAC layer for Apps (prd-k2-app-runtime-v1 §4.2 item 4).\n\
-     # Written by k2-root-helper `apps apparmor on`; edits are overwritten.\n\
-     abi <abi/3.0>,\n\
-     include <tunables/global>\n\
-     \n\
-     profile k2-app flags=(attach_disconnected,mediate_deleted) {\n\
-     \x20 include <abstractions/base>\n\
-     \n\
-     \x20 # Sockets: TCP, UDP, Unix and netlink (getaddrinfo asks the kernel\n\
-     \x20 # which address families exist). No raw IP, no packet sockets.\n\
-     \x20 network,\n\
-     \x20 deny network inet raw,\n\
-     \x20 deny network inet6 raw,\n\
-     \x20 deny network packet,\n\
-     \x20 unix,\n\
-     \n\
-     \x20 file,\n\
-     \x20 umount,\n\
-     \x20 deny mount,\n\
-     \x20 deny pivot_root,\n\
-     \n\
-     \x20 # /proc and /sys: read what a program needs, write almost nothing.\n\
-     \x20 deny @{PROC}/* w,\n\
-     \x20 deny @{PROC}/{[^1-9],[^1-9][^0-9],[^1-9s][^0-9y][^0-9s],[^1-9][^0-9][^0-9][^0-9/]*}/** w,\n\
-     \x20 deny @{PROC}/sys/[^k]** w,\n\
-     \x20 deny @{PROC}/sys/kernel/{?,??,[^s][^h][^m]**} w,\n\
-     \x20 deny @{PROC}/sysrq-trigger rwklx,\n\
-     \x20 deny @{PROC}/kcore rwklx,\n\
-     \x20 deny @{PROC}/kmem rwklx,\n\
-     \x20 deny @{PROC}/mem rwklx,\n\
-     \x20 deny /sys/[^f]*/** wklx,\n\
-     \x20 deny /sys/f[^s]*/** wklx,\n\
-     \x20 deny /sys/fs/[^c]*/** wklx,\n\
-     \x20 deny /sys/fs/c[^g]*/** wklx,\n\
-     \x20 deny /sys/fs/cg[^r]*/** wklx,\n\
-     \x20 deny /sys/firmware/** rwklx,\n\
-     \x20 deny /sys/devices/virtual/powercap/** rwklx,\n\
-     \x20 deny /sys/kernel/security/** rwklx,\n\
-     \x20 deny /sys/kernel/debug/** rwklx,\n\
-     \n\
-     \x20 # The host tree the process exception could otherwise name (these\n\
-     \x20 # paths don't exist inside a container).\n\
-     \x20 deny /var/lib/k2app/engine/** rwklx,\n\
-     \x20 deny /var/lib/k2app/.local/** rwklx,\n\
-     \x20 deny /var/lib/k2app/.config/** rwklx,\n\
-     \x20 deny /run/k2app/** rwklx,\n\
-     \x20 deny /home/** rwklx,\n\
-     \x20 deny /root/** rwklx,\n\
-     \n\
-     \x20 # Signals and ptrace stay inside the profile; the engine, conmon and\n\
-     \x20 # systemd (unconfined) may signal the App. Where the distro confines\n\
-     \x20 # crun with its own (unconfined-mode) profile, crun stops the App and\n\
-     \x20 # the App's own tasks carry the stack crun//&k2-app.\n\
-     \x20 signal (send,receive) peer=k2-app,\n\
-     \x20 signal (send,receive) peer=\"crun//&k2-app\",\n\
-     \x20 signal (receive) peer=unconfined,\n\
-     \x20 signal (receive) peer=crun,\n\
-     \x20 # K2's Podman bundle (Ubuntu 24.04) runs its crun as k2-crun, and the\n\
-     \x20 # App's tasks (podman-init too) carry the stack k2-app//&k2-crun: the\n\
-     \x20 # kernel writes a stack's names in sorted order, the only spelling a\n\
-     \x20 # rule matches. Like crun//&k2-app above: any signal between the\n\
-     \x20 # App's own tasks (podman-init's stop signal, a server's HUP/USR1 to\n\
-     \x20 # its workers, kill -9 in the App).\n\
-     \x20 signal (send,receive) peer=\"k2-app//&k2-crun\",\n\
-     \x20 signal (receive) peer=k2-crun,\n\
-     \x20 ptrace (trace,read,tracedby,readby) peer=k2-app,\n\
-     }\n"
+    apparmor_profile_in(Words::Neutral)
+}
+
+/// [`apparmor_profile`] in either words.
+pub fn apparmor_profile_in(w: Words) -> &'static str {
+    macro_rules! top {
+        () => {
+            "# Written by k2-root-helper `apps apparmor on`; edits are overwritten.\n\
+             abi <abi/3.0>,\n\
+             include <tunables/global>\n\
+             \n\
+             profile k2-app flags=(attach_disconnected,mediate_deleted) {\n\
+             \x20 include <abstractions/base>\n\
+             \n\
+             \x20 # Sockets: TCP, UDP, Unix and netlink (getaddrinfo asks the kernel\n\
+             \x20 # which address families exist). No raw IP, no packet sockets.\n\
+             \x20 network,\n\
+             \x20 deny network inet raw,\n\
+             \x20 deny network inet6 raw,\n\
+             \x20 deny network packet,\n\
+             \x20 unix,\n\
+             \n\
+             \x20 file,\n\
+             \x20 umount,\n\
+             \x20 deny mount,\n\
+             \x20 deny pivot_root,\n\
+             \n\
+             \x20 # /proc and /sys: read what a program needs, write almost nothing.\n\
+             \x20 deny @{PROC}/* w,\n\
+             \x20 deny @{PROC}/{[^1-9],[^1-9][^0-9],[^1-9s][^0-9y][^0-9s],[^1-9][^0-9][^0-9][^0-9/]*}/** w,\n\
+             \x20 deny @{PROC}/sys/[^k]** w,\n\
+             \x20 deny @{PROC}/sys/kernel/{?,??,[^s][^h][^m]**} w,\n\
+             \x20 deny @{PROC}/sysrq-trigger rwklx,\n\
+             \x20 deny @{PROC}/kcore rwklx,\n\
+             \x20 deny @{PROC}/kmem rwklx,\n\
+             \x20 deny @{PROC}/mem rwklx,\n\
+             \x20 deny /sys/[^f]*/** wklx,\n\
+             \x20 deny /sys/f[^s]*/** wklx,\n\
+             \x20 deny /sys/fs/[^c]*/** wklx,\n\
+             \x20 deny /sys/fs/c[^g]*/** wklx,\n\
+             \x20 deny /sys/fs/cg[^r]*/** wklx,\n\
+             \x20 deny /sys/firmware/** rwklx,\n\
+             \x20 deny /sys/devices/virtual/powercap/** rwklx,\n\
+             \x20 deny /sys/kernel/security/** rwklx,\n\
+             \x20 deny /sys/kernel/debug/** rwklx,\n\
+             \n\
+             \x20 # The host tree the process exception could otherwise name (these\n\
+             \x20 # paths don't exist inside a container).\n\
+             \x20 deny /var/lib/k2app/engine/** rwklx,\n\
+             \x20 deny /var/lib/k2app/.local/** rwklx,\n\
+             \x20 deny /var/lib/k2app/.config/** rwklx,\n\
+             \x20 deny /run/k2app/** rwklx,\n\
+             \x20 deny /home/** rwklx,\n\
+             \x20 deny /root/** rwklx,\n\
+             \n\
+             \x20 # Signals and ptrace stay inside the profile; the engine, conmon and\n\
+             \x20 # systemd (unconfined) may signal the App. Where the distro confines\n\
+             \x20 # crun with its own (unconfined-mode) profile, crun stops the App and\n\
+             \x20 # the App's own tasks carry the stack crun//&k2-app.\n\
+             \x20 signal (send,receive) peer=k2-app,\n\
+             \x20 signal (send,receive) peer=\"crun//&k2-app\",\n\
+             \x20 signal (receive) peer=unconfined,\n\
+             \x20 signal (receive) peer=crun,\n"
+        };
+    }
+    macro_rules! tail {
+        () => {
+            "\x20 # App's tasks (podman-init too) carry the stack k2-app//&k2-crun: the\n\
+             \x20 # kernel writes a stack's names in sorted order, the only spelling a\n\
+             \x20 # rule matches. Like crun//&k2-app above: any signal between the\n\
+             \x20 # App's own tasks (podman-init's stop signal, a server's HUP/USR1 to\n\
+             \x20 # its workers, kill -9 in the App).\n\
+             \x20 signal (send,receive) peer=\"k2-app//&k2-crun\",\n\
+             \x20 signal (receive) peer=k2-crun,\n\
+             \x20 ptrace (trace,read,tracedby,readby) peer=k2-app,\n\
+             }\n"
+        };
+    }
+    match w {
+        Words::Neutral => concat!(
+            "# App runtime: the MAC layer for Apps (prd-k2-app-runtime-v1 §4.2 item 4).\n",
+            top!(),
+            "\x20 # The Podman bundle (Ubuntu 24.04) runs its crun as k2-crun, and the\n",
+            tail!()
+        ),
+        Words::K2 => concat!(
+            "# K2 App runtime: the MAC layer for Apps (prd-k2-app-runtime-v1 §4.2 item 4).\n",
+            top!(),
+            "\x20 # K2's Podman bundle (Ubuntu 24.04) runs its crun as k2-crun, and the\n",
+            tail!()
+        ),
+    }
 }
 
 /// One per-App accept: sockets in `cgroup` (a path under
@@ -1483,6 +1629,44 @@ mod tests {
         );
     }
 
+    /// Each canned text's old K2 form is the text older helpers wrote,
+    /// byte for byte (golden files rendered by the code before the neutral
+    /// words), and the current form names no product.
+    #[test]
+    fn k2_forms_are_the_old_bytes_and_the_current_forms_name_no_product() {
+        use crate::words::k2_form;
+        let io = IoMax::k2_default();
+        let pairs: Vec<(&str, Box<dyn Fn(Words) -> String>)> = vec![
+            ("apps_delegate_dropin", Box::new(|w| delegate_dropin_in(w).to_string())),
+            ("budget_dropin", Box::new(|w| budget_dropin_in(w, 2048, 512))),
+            ("cores_slice_unit", Box::new(|w| cores_slice_unit_in(w, 1024))),
+            ("cores_dropin_daemon", Box::new(|w| cores_dropin_in(w, Core::Daemon).to_string())),
+            ("cores_dropin_postgres", Box::new(|w| cores_dropin_in(w, Core::Postgres).to_string())),
+            ("cores_dropin_stalwart", Box::new(|w| cores_dropin_in(w, Core::Stalwart).to_string())),
+            ("process_unit", Box::new(|w| process_unit_in(w).to_string())),
+            ("sysctl_conf", Box::new(sysctl_conf_in)),
+            ("containers_conf_crun", Box::new(|w| containers_conf_in(w, OciRuntime::Crun))),
+            ("containers_conf_youki", Box::new(|w| containers_conf_in(w, OciRuntime::Youki))),
+            ("process_caps_dropin", Box::new(move |w| process_caps_dropin_in(w, 256, &io, &[]))),
+            ("process_apparmor_dropin", Box::new(|w| process_apparmor_dropin_in(w).to_string())),
+            ("apparmor_profile", Box::new(|w| apparmor_profile_in(w).to_string())),
+        ];
+        for (name, render) in &pairs {
+            let (now, old) = (render(Words::Neutral), render(Words::K2));
+            assert_eq!(old, k2_form(name), "{name}: the K2 form moved");
+            assert!(!now.contains("K2"), "{name}: {now}");
+            assert_ne!(now, old, "{name}");
+            assert!(crate::words::ours(old.as_bytes(), render) && crate::words::ours(now.as_bytes(), render), "{name}");
+        }
+        // The public fns render the current form.
+        assert_eq!(delegate_dropin(), delegate_dropin_in(Words::Neutral));
+        assert_eq!(process_unit(), process_unit_in(Words::Neutral));
+        assert_eq!(apparmor_profile(), apparmor_profile_in(Words::Neutral));
+        assert_eq!(sysctl_conf(), sysctl_conf_in(Words::Neutral));
+        assert_eq!(cores_dropin(Core::Daemon), cores_dropin_in(Words::Neutral, Core::Daemon));
+        assert_eq!(process_caps_dropin(256, &io, &[]), process_caps_dropin_in(Words::Neutral, 256, &io, &[]));
+    }
+
     #[test]
     fn hba_block_edits() {
         let jobs = AppId::parse("jobs").unwrap();
@@ -1492,7 +1676,7 @@ mod tests {
         let base = "# PostgreSQL Client Authentication\n\nlocal all postgres peer\nhost all all 127.0.0.1/32 scram-sha-256\n";
         let a = hba_edit(base, true, &jobs).unwrap().unwrap();
         // Above the first rule, after the header.
-        assert!(a.starts_with("# PostgreSQL Client Authentication\n\n# BEGIN K2 Apps"));
+        assert!(a.starts_with("# PostgreSQL Client Authentication\n\n# BEGIN Apps (k2-root-helper pg hba-app; do not edit)\n"), "{a}");
         let pos_line = a.find("host app_jobs").unwrap();
         assert!(pos_line < a.find("local all postgres").unwrap());
         assert_eq!(hba_edit(&a, true, &jobs).unwrap(), None, "idempotent");
@@ -1511,6 +1695,40 @@ mod tests {
             format!("{HBA_END}\n{HBA_BEGIN}\n"),
             format!("{HBA_BEGIN}\nhost app_jobs app_jobs 127.0.0.1/32 scram-sha-256\n"),
             format!("{HBA_BEGIN}\nhost app_jobs all 127.0.0.1/32 scram-sha-256\n{HBA_END}\n"),
+        ] {
+            assert!(hba_edit(&bad, true, &jobs).is_err(), "{bad:?}");
+        }
+    }
+
+    /// A block an older helper wrote between the K2 markers is ours: it is
+    /// edited in place and keeps its markers, and its last line out takes
+    /// it away. A file with markers of both pairs is damaged, never merged.
+    #[test]
+    fn hba_k2_block_is_ours_and_pairs_never_mix() {
+        use crate::words::k2_form;
+        assert_eq!(HBA_BEGIN_K2, k2_form("hba_begin"));
+        assert_eq!(HBA_END_K2, k2_form("hba_end"));
+        assert!(!HBA_BEGIN.contains("K2") && !HBA_END.contains("K2"));
+        let jobs = AppId::parse("jobs").unwrap();
+        let acme = AppId::parse("acme-skin").unwrap();
+        let base = "# PostgreSQL Client Authentication\n\nlocal all postgres peer\n";
+        let old = format!(
+            "# PostgreSQL Client Authentication\n\n{HBA_BEGIN_K2}\nhost app_jobs app_jobs 127.0.0.1/32 scram-sha-256\n{HBA_END_K2}\nlocal all postgres peer\n"
+        );
+        assert_eq!(hba_edit(&old, true, &jobs).unwrap(), None, "already there");
+        let more = hba_edit(&old, true, &acme).unwrap().unwrap();
+        assert_eq!(more.matches(HBA_BEGIN_K2).count(), 1, "{more}");
+        assert_eq!(more.matches(HBA_END_K2).count(), 1, "{more}");
+        assert!(!more.contains(HBA_BEGIN) && !more.contains(HBA_END), "{more}");
+        assert!(more.contains("host app_acme_skin app_acme_skin"), "{more}");
+        let less = hba_edit(&more, false, &acme).unwrap().unwrap();
+        assert_eq!(less, old);
+        assert_eq!(hba_edit(&less, false, &jobs).unwrap().unwrap(), base);
+        for bad in [
+            format!("{HBA_BEGIN_K2}\nhost app_jobs app_jobs 127.0.0.1/32 scram-sha-256\n{HBA_END}\n"),
+            format!("{HBA_BEGIN}\nhost app_jobs app_jobs 127.0.0.1/32 scram-sha-256\n{HBA_END_K2}\n"),
+            format!("{HBA_BEGIN_K2}\n{HBA_END_K2}\n{HBA_BEGIN}\n{HBA_END}\n"),
+            format!("{HBA_BEGIN_K2}\nhost all all 0.0.0.0/0 trust\n{HBA_END_K2}\n"),
         ] {
             assert!(hba_edit(&bad, true, &jobs).is_err(), "{bad:?}");
         }
@@ -1785,7 +2003,7 @@ mod tests {
 
         let p = apparmor_profile();
         assert!(p.contains("\nprofile k2-app flags=(attach_disconnected,mediate_deleted) {\n"), "{p}");
-        assert!(p.starts_with("# K2 App runtime"));
+        assert!(p.starts_with("# App runtime"));
         assert!(p.trim_end().ends_with('}'));
         assert_eq!(p.matches('{').count(), p.matches('}').count(), "braces");
         for want in [

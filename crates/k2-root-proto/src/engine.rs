@@ -24,6 +24,7 @@ use crate::apps::{AppId, IoMax, APP_HOME, GATEWAY_PORTS, RESERVED_PORTS};
 use crate::keys::{key_id_of, TrustedKey};
 use crate::sig::parse_trusted_comment;
 use crate::version::{arch_ok, elf_matches, Semver};
+use crate::words::Words;
 
 // ── paths ───────────────────────────────────────────────────────────────
 
@@ -262,32 +263,56 @@ pub fn verify_engine_build(bytes: &[u8], sig_text: &str, keys: &[TrustedKey], ar
 /// "write to uid_map failed: Operation not permitted"). The Apps
 /// themselves always run with no-new-privileges (the Quadlet floor).
 pub fn user_unit() -> &'static str {
-    "# K2 App engine (prd-k2-app-runtime-v1 §10.6). Written by\n\
-     # k2-root-helper `apps install-engine`. Runs only in k2app's manager.\n\
-     [Unit]\n\
-     Description=K2 App engine\n\
-     ConditionUser=k2app\n\
-     After=default.target\n\
-     \n\
-     [Service]\n\
-     Type=simple\n\
-     ExecStart=/usr/local/libexec/k2-app-engine serve\n\
-     Restart=always\n\
-     RestartSec=2\n\
-     UMask=0077\n\
-     LimitNOFILE=8192\n\
-     \n\
-     [Install]\n\
-     WantedBy=default.target\n"
+    user_unit_in(Words::Neutral)
+}
+
+/// [`user_unit`] in either words ([`crate::words`]).
+pub fn user_unit_in(w: Words) -> &'static str {
+    macro_rules! body {
+        () => {
+            "ConditionUser=k2app\n\
+             After=default.target\n\
+             \n\
+             [Service]\n\
+             Type=simple\n\
+             ExecStart=/usr/local/libexec/k2-app-engine serve\n\
+             Restart=always\n\
+             RestartSec=2\n\
+             UMask=0077\n\
+             LimitNOFILE=8192\n\
+             \n\
+             [Install]\n\
+             WantedBy=default.target\n"
+        };
+    }
+    match w {
+        Words::Neutral => concat!(
+            "# App engine (prd-k2-app-runtime-v1 §10.6). Written by\n\
+             # k2-root-helper `apps install-engine`. Runs only in k2app's manager.\n\
+             [Unit]\n\
+             Description=App engine\n",
+            body!()
+        ),
+        Words::K2 => concat!(
+            "# K2 App engine (prd-k2-app-runtime-v1 §10.6). Written by\n\
+             # k2-root-helper `apps install-engine`. Runs only in k2app's manager.\n\
+             [Unit]\n\
+             Description=K2 App engine\n",
+            body!()
+        ),
+    }
 }
 
 /// `/etc/tmpfiles.d/k2app.conf`: the socket dir, traversable only by
 /// `k2app` and each configured daemon user (ACL), recreated every boot.
 pub fn tmpfiles_conf(daemon_users: &[&str]) -> String {
-    let mut s = String::from(
-        "# K2 App engine socket dir. Written by k2-root-helper `apps install-engine`.\n\
-         d /run/k2app 0750 k2app k2app -\n",
-    );
+    tmpfiles_conf_in(Words::Neutral, daemon_users)
+}
+
+/// [`tmpfiles_conf`] in either words.
+pub fn tmpfiles_conf_in(w: Words, daemon_users: &[&str]) -> String {
+    let k2 = if w == Words::K2 { "K2 " } else { "" };
+    let mut s = format!("# {k2}App engine socket dir. Written by k2-root-helper `apps install-engine`.\nd /run/k2app 0750 k2app k2app -\n");
     for u in daemon_users {
         s.push_str(&format!("a+ /run/k2app - - - - u:{u}:x\n"));
     }
@@ -1160,6 +1185,19 @@ pub fn check_process(s: &ProcessSpec) -> Result<AppId, &'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The engine unit and tmpfiles entry: the old K2 forms are the bytes
+    /// older helpers wrote; the current forms name no product.
+    #[test]
+    fn engine_k2_forms_are_the_old_bytes() {
+        use crate::words::{k2_form, Words};
+        assert_eq!(user_unit_in(Words::K2), k2_form("engine_user_unit"));
+        assert_eq!(tmpfiles_conf_in(Words::K2, &["k2"]), k2_form("engine_tmpfiles_conf"));
+        assert_eq!(user_unit(), user_unit_in(Words::Neutral));
+        assert_eq!(tmpfiles_conf(&["k2"]), tmpfiles_conf_in(Words::Neutral, &["k2"]));
+        assert!(!user_unit().contains("K2"), "{}", user_unit());
+        assert!(!tmpfiles_conf(&["k2"]).contains("K2"));
+    }
 
     fn spec() -> StartSpec {
         StartSpec {

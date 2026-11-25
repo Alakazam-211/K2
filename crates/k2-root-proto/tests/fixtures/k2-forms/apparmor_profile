@@ -1,0 +1,67 @@
+# K2 App runtime: the MAC layer for Apps (prd-k2-app-runtime-v1 §4.2 item 4).
+# Written by k2-root-helper `apps apparmor on`; edits are overwritten.
+abi <abi/3.0>,
+include <tunables/global>
+
+profile k2-app flags=(attach_disconnected,mediate_deleted) {
+  include <abstractions/base>
+
+  # Sockets: TCP, UDP, Unix and netlink (getaddrinfo asks the kernel
+  # which address families exist). No raw IP, no packet sockets.
+  network,
+  deny network inet raw,
+  deny network inet6 raw,
+  deny network packet,
+  unix,
+
+  file,
+  umount,
+  deny mount,
+  deny pivot_root,
+
+  # /proc and /sys: read what a program needs, write almost nothing.
+  deny @{PROC}/* w,
+  deny @{PROC}/{[^1-9],[^1-9][^0-9],[^1-9s][^0-9y][^0-9s],[^1-9][^0-9][^0-9][^0-9/]*}/** w,
+  deny @{PROC}/sys/[^k]** w,
+  deny @{PROC}/sys/kernel/{?,??,[^s][^h][^m]**} w,
+  deny @{PROC}/sysrq-trigger rwklx,
+  deny @{PROC}/kcore rwklx,
+  deny @{PROC}/kmem rwklx,
+  deny @{PROC}/mem rwklx,
+  deny /sys/[^f]*/** wklx,
+  deny /sys/f[^s]*/** wklx,
+  deny /sys/fs/[^c]*/** wklx,
+  deny /sys/fs/c[^g]*/** wklx,
+  deny /sys/fs/cg[^r]*/** wklx,
+  deny /sys/firmware/** rwklx,
+  deny /sys/devices/virtual/powercap/** rwklx,
+  deny /sys/kernel/security/** rwklx,
+  deny /sys/kernel/debug/** rwklx,
+
+  # The host tree the process exception could otherwise name (these
+  # paths don't exist inside a container).
+  deny /var/lib/k2app/engine/** rwklx,
+  deny /var/lib/k2app/.local/** rwklx,
+  deny /var/lib/k2app/.config/** rwklx,
+  deny /run/k2app/** rwklx,
+  deny /home/** rwklx,
+  deny /root/** rwklx,
+
+  # Signals and ptrace stay inside the profile; the engine, conmon and
+  # systemd (unconfined) may signal the App. Where the distro confines
+  # crun with its own (unconfined-mode) profile, crun stops the App and
+  # the App's own tasks carry the stack crun//&k2-app.
+  signal (send,receive) peer=k2-app,
+  signal (send,receive) peer="crun//&k2-app",
+  signal (receive) peer=unconfined,
+  signal (receive) peer=crun,
+  # K2's Podman bundle (Ubuntu 24.04) runs its crun as k2-crun, and the
+  # App's tasks (podman-init too) carry the stack k2-app//&k2-crun: the
+  # kernel writes a stack's names in sorted order, the only spelling a
+  # rule matches. Like crun//&k2-app above: any signal between the
+  # App's own tasks (podman-init's stop signal, a server's HUP/USR1 to
+  # its workers, kill -9 in the App).
+  signal (send,receive) peer="k2-app//&k2-crun",
+  signal (receive) peer=k2-crun,
+  ptrace (trace,read,tracedby,readby) peer=k2-app,
+}

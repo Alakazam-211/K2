@@ -1,0 +1,5 @@
+# K2 App runtime: this App's caps (k2-root-helper `apps process caps`).
+[Service]
+MemoryMax=256M
+IOWriteBandwidthMax=/var/lib/k2app 41943040
+IOWriteIOPSMax=/var/lib/k2app 2000

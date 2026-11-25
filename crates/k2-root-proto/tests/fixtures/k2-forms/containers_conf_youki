@@ -1,0 +1,4 @@
+# K2 App runtime: the OCI runtime for Apps.
+# Written by k2-root-helper `apps runtime youki`.
+[engine]
+runtime = "youki"

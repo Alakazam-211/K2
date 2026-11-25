@@ -1,0 +1,55 @@
+# K2 App runtime: the `process` exception (prd-k2-app-runtime-v1 §4.3).
+# Written by k2-root-helper `apps process-unit on`. One instance per App
+# (k2app-process@<app-id>.service), started only by the K2 daemon.
+[Unit]
+Description=K2 App %i (process)
+After=network.target
+
+[Service]
+Type=simple
+User=k2appx
+Group=k2appx
+Slice=k2apps.slice
+ExecStart=/usr/local/libexec/k2-app-engine process-run %i
+StateDirectory=k2appx/%i
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/k2app/apps/%i/process/code
+TemporaryFileSystem=/var/lib/k2app:ro
+BindReadOnlyPaths=/var/lib/k2app/apps/%i/process
+InaccessiblePaths=-/run/k2app
+IPAddressAllow=localhost
+IPAddressDeny=any
+Restart=no
+KillMode=control-group
+TimeoutStopSec=60
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+ProcSubset=pid
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+UMask=0077
+MemoryAccounting=yes
+MemorySwapMax=0
+TasksMax=512
+OOMPolicy=kill
+LimitNOFILE=4096
+LogRateLimitIntervalSec=30s
+LogRateLimitBurst=1000

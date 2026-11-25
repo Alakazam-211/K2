@@ -1,0 +1,3 @@
+# K2 App engine socket dir. Written by k2-root-helper `apps install-engine`.
+d /run/k2app 0750 k2app k2app -
+a+ /run/k2app - - - - u:k2:x

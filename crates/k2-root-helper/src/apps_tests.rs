@@ -48,6 +48,9 @@ pub(super) fn base_users(t: &T) {
     );
 }
 
+/// The user as older helpers made it, with the K2 comment (`useradd
+/// --comment 'K2 Apps'`): the comment is never read, so a box made before
+/// the neutral words passes every check (each test built on it shows that).
 const APP_PW_LINE: &str = "k2app:x:996:996:K2 Apps:/var/lib/k2app:/usr/sbin/nologin\n";
 
 /// The box after `apps ensure-user`.
@@ -188,7 +191,7 @@ fn ensure_process_user_is_its_own_system_user_never_k2app() {
     assert_eq!(v["uid"], PROC_UID);
     assert_eq!(
         calls_of(&t, USERADD),
-        vec!["--system --user-group --home-dir /var/lib/k2appx --no-create-home --shell /usr/sbin/nologin --comment K2 process Apps k2appx"]
+        vec!["--system --user-group --home-dir /var/lib/k2appx --no-create-home --shell /usr/sbin/nologin --comment process Apps k2appx"]
     );
     ok(&t.call(&["apps", "ensure-process-user"]));
     assert_eq!(calls_of(&t, USERADD).len(), 1, "once");
@@ -265,7 +268,7 @@ fn ensure_user_creates_a_locked_system_user_once() {
     assert_eq!(v["uid"], APP_UID);
     assert_eq!(
         calls_of(&t, USERADD),
-        vec!["--system --user-group --home-dir /var/lib/k2app --create-home --shell /usr/sbin/nologin --comment K2 Apps k2app"]
+        vec!["--system --user-group --home-dir /var/lib/k2app --create-home --shell /usr/sbin/nologin --comment Apps k2app"]
     );
     let mode = std::fs::metadata(t.p(APP_HOME))
         .unwrap()
@@ -2012,4 +2015,117 @@ fn per_app_table_admits_each_app_only_its_database_ports() {
     ok(&t.call(&["apps", "nft", "apply", "38600-38899", "38900-38999", "per-app"]));
     let full = nft_scripts(&t).pop().unwrap();
     assert!(full.contains("tcp dport { 38602, 38902, 5433 } accept") && !full.contains("5460") && !full.contains(" 22"), "{full}");
+}
+
+// ── files an older helper wrote in the K2 words ─────────────────────────
+
+/// Writes each file's K2 form over what the helper just wrote.
+fn k2_forms(t: &T, files: &[(String, String)]) {
+    for (p, body) in files {
+        assert!(body.contains("K2"), "{p}: {body}");
+        write(t, p, body);
+    }
+}
+
+fn unchanged(t: &T, files: &[(String, String)]) {
+    for (p, body) in files {
+        assert_eq!(&read(t, p), body, "{p} was rewritten");
+    }
+}
+
+/// Box prep's files in the K2 words read as ok in `apps status`, and a
+/// re-run leaves them as they are: nothing rewritten, no daemon-reload, no
+/// restart asked for.
+#[test]
+fn k2_form_box_prep_files_read_ok_and_are_left_as_they_are() {
+    use k2_root_proto::words::Words::K2;
+    let t = box_root();
+    with_app_user(&t);
+    rule(&t, SYSTEMCTL, "is-active", 3, "");
+    write(&t, RESERVED_PORTS_PROC, "38600-38999\n");
+    write(&t, "/proc/meminfo", "MemTotal:        8000000 kB\n");
+    let verbs: [&[&str]; 4] = [
+        &["apps", "delegate", "on"],
+        &["apps", "reserve-ports", "on"],
+        &["apps", "process-unit", "on"],
+        &["apps", "cores-slice", "768"],
+    ];
+    for args in verbs {
+        ok(&t.call(args));
+    }
+    let before = reloads(&t);
+    let files = vec![
+        (format!("/etc/systemd/system/user@{APP_UID}.service.d/k2-delegate.conf"), delegate_dropin_in(K2).to_string()),
+        (SYSCTL_FILE.to_string(), sysctl_conf_in(K2)),
+        (format!("/etc/systemd/system/{PROCESS_UNIT_FILE}"), process_unit_in(K2).to_string()),
+        (format!("/etc/systemd/system/{CORES_SLICE}"), cores_slice_unit_in(K2, 768)),
+        ("/etc/systemd/system/k2-daemon.service.d/k2-cores.conf".to_string(), cores_dropin_in(K2, Core::Daemon).to_string()),
+    ];
+    k2_forms(&t, &files);
+    for args in verbs {
+        let v = ok_json(&t.call(args));
+        assert_eq!(v["changed"], false, "{args:?}: {v}");
+        if args[1] == "cores-slice" {
+            assert_eq!(v["pendingRestart"], serde_json::json!([]), "{v}");
+        }
+    }
+    assert_eq!(reloads(&t), before);
+    unchanged(&t, &files);
+    let st = ok_json(&t.call(&["apps", "status"]));
+    assert_eq!(st["delegate"], "ok", "{st}");
+    assert_eq!(st["processUnit"], "ok", "{st}");
+    assert_eq!(st["reservedPorts"]["file"], true, "{st}");
+    assert_eq!(st["coresSlice"]["memoryMin"], "768M", "{st}");
+}
+
+/// The runtime config and the engine unit in the K2 words: the configured
+/// runtime is still crun (never None), the engine unit reads ok, and
+/// `apps runtime crun` leaves the file as it is.
+#[test]
+fn k2_form_runtime_conf_and_engine_unit_read_as_current() {
+    use k2_root_proto::engine::{user_unit_in, USER_UNIT_DIR, USER_UNIT_FILE};
+    use k2_root_proto::words::Words::K2;
+    let t = box_root();
+    with_app_user(&t);
+    bin(&t, CRUN);
+    ok(&t.call(&["apps", "runtime", "crun"]));
+    let files = vec![
+        (CONTAINERS_CONF.to_string(), containers_conf_in(K2, OciRuntime::Crun)),
+        (format!("{USER_UNIT_DIR}/{USER_UNIT_FILE}"), user_unit_in(K2).to_string()),
+    ];
+    k2_forms(&t, &files);
+    let v = ok_json(&t.call(&["apps", "runtime", "crun"]));
+    assert_eq!(v["changed"], false, "{v}");
+    assert_eq!(v["runtime"], "crun", "{v}");
+    unchanged(&t, &files);
+    let st = ok_json(&t.call(&["apps", "status"]));
+    assert_eq!(st["engine"]["runtime"], "crun", "{st}");
+    assert_eq!(st["engineUnit"], "ok", "{st}");
+}
+
+/// The AppArmor profile and the process template's drop-in in the K2
+/// words: MAC reads applied, and `apps apparmor on` neither rewrites nor
+/// reloads the profile.
+#[test]
+fn k2_form_apparmor_files_read_applied_and_are_not_reloaded() {
+    use k2_root_proto::words::Words::K2;
+    let t = box_root();
+    apparmor_box(&t);
+    ok(&t.call(&["apps", "apparmor", "on"]));
+    write(&t, APPARMOR_PROFILES, "k2-app (enforce)\n");
+    let (parsed, before) = (calls_of(&t, PARSER).len(), reloads(&t));
+    let files = vec![
+        (APPARMOR_FILE.to_string(), apparmor_profile_in(K2).to_string()),
+        (AA_DROPIN.to_string(), process_apparmor_dropin_in(K2).to_string()),
+    ];
+    k2_forms(&t, &files);
+    let st = ok_json(&t.call(&["apps", "status"]));
+    assert_eq!(st["mac"]["profile"], "ok", "{}", st["mac"]);
+    assert_eq!(st["mac"]["processDropin"], "ok", "{}", st["mac"]);
+    assert_eq!(st["mac"]["applied"], true, "{}", st["mac"]);
+    let v = ok_json(&t.call(&["apps", "apparmor", "on"]));
+    assert_eq!(v["changed"], false, "{v}");
+    assert_eq!(calls_of(&t, PARSER).len(), parsed);
+    assert_eq!(reloads(&t), before);
+    unchanged(&t, &files);
 }

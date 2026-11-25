@@ -1,0 +1,7 @@
+# K2 cores slice (k2-root-helper `apps cores-slice`).
+[Service]
+Slice=k2cores.slice
+OOMScoreAdjust=-900
+CPUWeight=400
+ManagedOOMPreference=omit
+Delegate=yes

@@ -1,0 +1,5 @@
+# K2 App runtime box prep (k2-root-helper `apps delegate on`).
+[Service]
+Delegate=cpu cpuset io memory pids
+LogRateLimitIntervalSec=30s
+LogRateLimitBurst=5000

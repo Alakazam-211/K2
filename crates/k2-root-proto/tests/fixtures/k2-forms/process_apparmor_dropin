@@ -1,0 +1,4 @@
+# K2 App runtime: the process exception runs under the k2-app AppArmor
+# profile. Written by k2-root-helper `apps apparmor on`.
+[Service]
+AppArmorProfile=k2-app

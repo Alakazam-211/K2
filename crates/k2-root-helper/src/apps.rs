@@ -21,12 +21,12 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 use k2_root_proto::apps::*;
-use k2_root_proto::engine::{tmpfiles_conf, user_unit, verify_engine_build, TMPFILES_FILE, USER_UNIT, USER_UNIT_DIR, USER_UNIT_FILE};
+use k2_root_proto::engine::{tmpfiles_conf_in, user_unit_in, verify_engine_build, TMPFILES_FILE, USER_UNIT, USER_UNIT_DIR, USER_UNIT_FILE};
 use k2_root_proto::keys::trusted_keys;
 use k2_root_proto::paths::{HELPER_DIR, RUNUSER, STATE_DIR, SYSTEMCTL, SYSTEMD_SYSTEM_DIR, USERADD};
 use k2_root_proto::sig::decode_payload;
 use k2_root_proto::verbs::NftDb;
-use k2_root_proto::words::{ours, Words};
+use k2_root_proto::words::{self, Words};
 
 use crate::caller::{self, Caller};
 use crate::ctx::{Ctx, Fail, HResult, KindStr};
@@ -111,7 +111,7 @@ pub(crate) fn put(ctx: &Ctx, dir: &Dir, name: &str, bytes: &[u8]) -> HResult<boo
 /// restarted for the words alone).
 pub(crate) fn put_ours<T: AsRef<[u8]>>(ctx: &Ctx, dir: &Dir, name: &str, render: impl Fn(Words) -> T) -> HResult<bool> {
     let now = render(Words::Neutral);
-    put_unless(ctx, dir, name, now.as_ref(), |found| ours(found, &render))
+    put_unless(ctx, dir, name, now.as_ref(), |found| words::ours(found, &render))
 }
 
 fn put_unless(ctx: &Ctx, dir: &Dir, name: &str, bytes: &[u8], same: impl Fn(&[u8]) -> bool) -> HResult<bool> {
@@ -337,7 +337,7 @@ pub fn ensure_user(ctx: &Ctx) -> HResult<J> {
                 "--shell",
                 APP_SHELL,
                 "--comment",
-                "K2 Apps",
+                "Apps",
                 APP_USER,
             ],
             None,
@@ -443,7 +443,7 @@ pub fn ensure_process_user(ctx: &Ctx) -> HResult<J> {
                 "--shell",
                 APP_SHELL,
                 "--comment",
-                "K2 process Apps",
+                "process Apps",
                 PROCESS_USER,
             ],
             None,
@@ -656,7 +656,7 @@ pub fn delegate(ctx: &Ctx, on: bool) -> HResult<J> {
     let dname = user_unit_dropin_dir(pw.uid);
     let changed = if on {
         let d = ensure_subdir(ctx, SYSTEMD_SYSTEM_DIR, &dname)?;
-        put(ctx, &d, DELEGATE_DROPIN_FILE, delegate_dropin().as_bytes())?
+        put_ours(ctx, &d, DELEGATE_DROPIN_FILE, delegate_dropin_in)?
     } else {
         unput(ctx, SYSTEMD_SYSTEM_DIR, Some(&dname), DELEGATE_DROPIN_FILE)?
     };
@@ -866,7 +866,7 @@ fn reserved_json(ctx: &Ctx) -> J {
         "range": format!("{}-{}", RESERVED_PORTS.0, RESERVED_PORTS.1),
         "runtime": rt.map(|s| s.trim().to_string()),
         "covered": list.as_deref().is_some_and(covered),
-        "file": file.as_deref() == Some(sysctl_conf().as_bytes()),
+        "file": file.as_deref().is_some_and(|b| words::ours(b, sysctl_conf_in)),
     })
 }
 
@@ -874,7 +874,7 @@ pub fn reserve_ports(ctx: &Ctx, on: bool) -> HResult<J> {
     let (parent, name) = split(SYSCTL_FILE);
     let mut changed = if on {
         let d = ensure_subdir(ctx, "/etc", split(parent).1)?;
-        put(ctx, &d, name, sysctl_conf().as_bytes())?
+        put_ours(ctx, &d, name, sysctl_conf_in)?
     } else {
         unput(ctx, "/etc", Some(split(parent).1), name)?
     };
@@ -1146,7 +1146,7 @@ fn user_systemctl(ctx: &Ctx, uid: u32, args: &[&str]) -> HResult<crate::ctx::Exe
 }
 
 fn engine_unit_state(ctx: &Ctx) -> &'static str {
-    file_state(ctx, &format!("{USER_UNIT_DIR}/{USER_UNIT_FILE}"), user_unit().as_bytes())
+    file_state_ours(ctx, &format!("{USER_UNIT_DIR}/{USER_UNIT_FILE}"), user_unit_in)
 }
 
 /// Largest installed engine file the helper compares against.
@@ -1231,16 +1231,11 @@ pub fn install_engine(ctx: &Ctx, payload: &[u8]) -> HResult<J> {
         }
     }
     let ud = ensure_subdir(ctx, split(USER_UNIT_DIR).0, split(USER_UNIT_DIR).1)?;
-    let unit_changed = put(ctx, &ud, USER_UNIT_FILE, user_unit().as_bytes())?;
+    let unit_changed = put_ours(ctx, &ud, USER_UNIT_FILE, user_unit_in)?;
     let tdir = split(TMPFILES_FILE).0;
     let td = ensure_subdir(ctx, split(tdir).0, split(tdir).1)?;
     let refs: Vec<&str> = users.iter().map(String::as_str).collect();
-    let tmp_changed = put(
-        ctx,
-        &td,
-        split(TMPFILES_FILE).1,
-        tmpfiles_conf(&refs).as_bytes(),
-    )?;
+    let tmp_changed = put_ours(ctx, &td, split(TMPFILES_FILE).1, |w| tmpfiles_conf_in(w, &refs))?;
     ctx.run_ok(SYSTEMD_TMPFILES, &["--create", TMPFILES_FILE], None)?;
     user_systemctl(ctx, pw.uid, &["daemon-reload"])?;
     user_systemctl(ctx, pw.uid, &["enable", USER_UNIT])?;
@@ -1483,7 +1478,7 @@ fn engine_json(ctx: &Ctx) -> J {
     let conf = read_cfg_text(ctx, CONTAINERS_CONF).unwrap_or_default();
     let configured = [OciRuntime::Crun, OciRuntime::Youki]
         .into_iter()
-        .find(|r| conf == containers_conf(*r))
+        .find(|r| words::ours(conf.as_bytes(), |w| containers_conf_in(w, *r)))
         .map(OciRuntime::as_str);
     json!({
         "packageManager": package_manager(ctx).map(pm_name),
@@ -1621,12 +1616,7 @@ pub fn runtime(ctx: &Ctx, rt: OciRuntime) -> HResult<J> {
         )));
     }
     let d = ensure_subdir(ctx, "/etc", split(APP_ETC).1)?;
-    let changed = put(
-        ctx,
-        &d,
-        CONTAINERS_CONF_FILE,
-        containers_conf(rt).as_bytes(),
-    )?;
+    let changed = put_ours(ctx, &d, CONTAINERS_CONF_FILE, |w| containers_conf_in(w, rt))?;
     let mut v = engine_json(ctx);
     v["changed"] = json!(changed);
     Ok(v)
@@ -1667,7 +1657,7 @@ fn process_unit_state(ctx: &Ctx) -> &'static str {
         &format!("{SYSTEMD_SYSTEM_DIR}/{PROCESS_UNIT_FILE}"),
         64 * 1024,
     ) {
-        Ok(Some(b)) if b == process_unit().as_bytes() => "ok",
+        Ok(Some(b)) if words::ours(&b, process_unit_in) => "ok",
         Ok(Some(_)) => "drift",
         Ok(None) => "missing",
         Err(_) => "refused",
@@ -1680,7 +1670,7 @@ pub fn process_unit_set(ctx: &Ctx, on: bool) -> HResult<J> {
         let d = ctx
             .dir(SYSTEMD_SYSTEM_DIR)
             .map_err(|e| Fail::io_err("open /etc/systemd/system", e))?;
-        put(ctx, &d, PROCESS_UNIT_FILE, process_unit().as_bytes())?
+        put_ours(ctx, &d, PROCESS_UNIT_FILE, process_unit_in)?
     } else {
         if !process_instances(ctx).is_empty() {
             return Err(Fail::state(
@@ -1724,14 +1714,14 @@ pub fn process_caps(
             )));
         }
     }
-    let body = process_caps_dropin(mem_mib, io, &grants);
+    let body = |w| process_caps_dropin_in(w, mem_mib, io, &grants);
     let (run, systemd) = split(RUNTIME_SYSTEMD_DIR);
     let (run_parent, run_name) = split(run);
     ensure_subdir(ctx, run_parent, run_name)?;
     ensure_subdir(ctx, run, systemd)?;
     let dir = process_caps_dir(id);
     let d = ensure_subdir(ctx, RUNTIME_SYSTEMD_DIR, split(&dir).1)?;
-    let changed = put(ctx, &d, PROCESS_CAPS_DROPIN, body.as_bytes())?;
+    let changed = put_ours(ctx, &d, PROCESS_CAPS_DROPIN, body)?;
     if changed {
         reload(ctx)?;
     }
@@ -1767,7 +1757,7 @@ pub fn process_start(ctx: &Ctx, id: &AppId) -> HResult<J> {
     }
     // AppArmor box: the template must carry the profile drop-in.
     if lsm(ctx) == Lsm::AppArmor
-        && file_state(ctx, &process_apparmor_dropin_path(), process_apparmor_dropin().as_bytes()) != "ok"
+        && file_state_ours(ctx, &process_apparmor_dropin_path(), process_apparmor_dropin_in) != "ok"
     {
         return Err(Fail::state(
             "mac_missing: AppArmor is on but the k2-app profile isn't set up (apps apparmor on)",
@@ -1836,13 +1826,9 @@ fn mac_json(ctx: &Ctx) -> J {
     let loaded = kread(ctx, APPARMOR_PROFILES)
         .as_deref()
         .and_then(|t| profile_mode(t, APPARMOR_PROFILE));
-    let profile = file_state(ctx, APPARMOR_FILE, apparmor_profile().as_bytes());
+    let profile = file_state_ours(ctx, APPARMOR_FILE, apparmor_profile_in);
     let marker = file_state(ctx, MAC_MARKER, mac_marker().as_bytes());
-    let dropin = file_state(
-        ctx,
-        &process_apparmor_dropin_path(),
-        process_apparmor_dropin().as_bytes(),
-    );
+    let dropin = file_state_ours(ctx, &process_apparmor_dropin_path(), process_apparmor_dropin_in);
     let applied = match l {
         // SELinux: rootless Podman labels containers itself.
         Lsm::SeLinux => true,
@@ -1892,7 +1878,7 @@ pub fn apparmor(ctx: &Ctx, on: bool) -> HResult<J> {
         let ad = ctx
             .dir(APPARMOR_DIR)
             .map_err(|e| Fail::io_err("open /etc/apparmor.d", e))?;
-        changed |= put(ctx, &ad, split(APPARMOR_FILE).1, apparmor_profile().as_bytes())?;
+        changed |= put_ours(ctx, &ad, split(APPARMOR_FILE).1, apparmor_profile_in)?;
         let loaded = kread(ctx, APPARMOR_PROFILES)
             .as_deref()
             .and_then(|t| profile_mode(t, APPARMOR_PROFILE));
@@ -1904,7 +1890,7 @@ pub fn apparmor(ctx: &Ctx, on: bool) -> HResult<J> {
         let ed = ensure_subdir(ctx, "/etc", split(APP_ETC).1)?;
         changed |= put(ctx, &ed, MAC_MARKER_FILE, mac_marker().as_bytes())?;
         let dd = ensure_subdir(ctx, SYSTEMD_SYSTEM_DIR, PROCESS_DROPIN_DIR)?;
-        if put(ctx, &dd, PROCESS_APPARMOR_DROPIN, process_apparmor_dropin().as_bytes())? {
+        if put_ours(ctx, &dd, PROCESS_APPARMOR_DROPIN, process_apparmor_dropin_in)? {
             changed = true;
             reload(ctx)?;
         }
@@ -1988,7 +1974,7 @@ pub fn cores_slice(ctx: &Ctx, who: &Caller, mem_min: Option<u64>) -> HResult<J> 
             if n > total / 2 {
                 return Err(Fail::argv("cores floor above half of this box's memory"));
             }
-            changed |= put(ctx, &sysd, CORES_SLICE, cores_slice_unit(n).as_bytes())?;
+            changed |= put_ours(ctx, &sysd, CORES_SLICE, |w| cores_slice_unit_in(w, n))?;
             for (u, core) in &units {
                 let d = ensure_subdir(ctx, SYSTEMD_SYSTEM_DIR, &format!("{u}.d"))?;
                 // 0.46.16: the daemon's restart guard goes with Delegate=yes,
@@ -1998,7 +1984,7 @@ pub fn cores_slice(ctx: &Ctx, who: &Caller, mem_min: Option<u64>) -> HResult<J> 
                     let g = daemon_subgroup_dropin(sysd_version);
                     changed |= put(ctx, &d, DAEMON_SUBGROUP_DROPIN_FILE, g.as_bytes())?;
                 }
-                changed |= put(ctx, &d, CORES_DROPIN_FILE, cores_dropin(*core).as_bytes())?;
+                changed |= put_ours(ctx, &d, CORES_DROPIN_FILE, |w| cores_dropin_in(w, *core))?;
             }
         }
         None => {
@@ -2051,12 +2037,7 @@ pub fn budget(ctx: &Ctx, b: Option<(u64, u64)>) -> HResult<J> {
                 return Err(Fail::argv("Apps budget above this box's memory"));
             }
             let d = ensure_subdir(ctx, SYSTEMD_SYSTEM_DIR, &dname)?;
-            put(
-                ctx,
-                &d,
-                BUDGET_DROPIN_FILE,
-                budget_dropin(mem, tasks).as_bytes(),
-            )?
+            put_ours(ctx, &d, BUDGET_DROPIN_FILE, |w| budget_dropin_in(w, mem, tasks))?
         }
         None => unput(ctx, SYSTEMD_SYSTEM_DIR, Some(&dname), BUDGET_DROPIN_FILE)?,
     };
@@ -2218,7 +2199,7 @@ pub(crate) fn file_state(ctx: &Ctx, abs: &str, want: &[u8]) -> &'static str {
 /// [`file_state`] for a canned text that has an old K2 form: either form
 /// is `ok`.
 pub(crate) fn file_state_ours<T: AsRef<[u8]>>(ctx: &Ctx, abs: &str, render: impl Fn(Words) -> T) -> &'static str {
-    file_state_if(ctx, abs, |b| ours(b, &render))
+    file_state_if(ctx, abs, |b| words::ours(b, &render))
 }
 
 fn file_state_if(ctx: &Ctx, abs: &str, ok: impl Fn(&[u8]) -> bool) -> &'static str {
@@ -2258,11 +2239,7 @@ pub fn status(ctx: &Ctx) -> HResult<J> {
         None => (json!("missing"), json!(null)),
         Some(p) => {
             let dir = format!("{SYSTEMD_SYSTEM_DIR}/{}", user_unit_dropin_dir(p.uid));
-            let d = file_state(
-                ctx,
-                &format!("{dir}/{DELEGATE_DROPIN_FILE}"),
-                delegate_dropin().as_bytes(),
-            );
+            let d = file_state_ours(ctx, &format!("{dir}/{DELEGATE_DROPIN_FILE}"), delegate_dropin_in);
             let b = read_cfg(ctx, &format!("{dir}/{BUDGET_DROPIN_FILE}"), 64 * 1024)
                 .ok()
                 .flatten();

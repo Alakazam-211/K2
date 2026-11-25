@@ -67,6 +67,8 @@ impl Plan {
                 "path": m.path,
                 "lead": m.lead,
                 "launch": m.recipe.launch.unwrap_or(false) || m.recipe.brief.is_some(),
+                // 0.46.19: `pending` (would make the repo) or skipped with why.
+                "git": super::git_init::plan(&m.path.to_string_lossy(), m.recipe.git == Some(false), true),
                 "appLogin": m.app_login.as_ref().map(|a| serde_json::json!({
                     "app": a.app, "username": a.username, "rooms": a.rooms, "role": a.role,
                 })),

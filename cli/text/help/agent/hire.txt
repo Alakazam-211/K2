@@ -1,6 +1,7 @@
 Provision a new agent — one atomic call that replaces the manual dance:
-create the folder, write the persona, register the workspace, set mode,
-wire connections, and optionally launch + send a first message.
+create the folder, write the persona, register the workspace, make the
+folder a git repo, set mode, wire connections, and optionally launch +
+send a first message.
 
 Re-running hire on the same <dir> is safe: it completes whatever is
 missing and reports changed:false when there is nothing to do.
@@ -142,7 +143,14 @@ FLAGS
                           seeded by default on first register.
   --no-agents-md          Do not plant cwd AGENTS.md. Compose still writes
                           .k2/AGENTS.md. Generate is on by default for new agents.
-  --fanout                Plant leftover harness names (CLAUDE.md, GEMINI.md,
+  --no-git                Do not make the new folder a git repo. By default it
+                          gets one (git init on main, no commit) and, if it has
+                          none, a .gitignore that keeps K2's private files out
+                          (.k2/inbox/, .k2/downloads/, secrets, temp files).
+                          A folder already inside a repo is skipped by itself
+                          (git-init: already inside a repo at <path>); a re-run
+                          on an existing agent never adds one.
+  --fanout               Plant leftover harness names (CLAUDE.md, GEMINI.md,
                           AGENT.md, …). Off by default.
   --launch                Start the agent's session after provisioning. A
                           template agent says hello on its Thread the first

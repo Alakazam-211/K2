@@ -119,6 +119,7 @@ const DETAILS: Record<string, Record<string, unknown>> = {
 const ROWS = [
   { step: 'folder', target: '/home/r/agents/max', status: 'write' },
   { step: 'register', target: '/home/r/agents/max', status: 'write' },
+  { step: 'git', target: '/home/r/agents/max', status: 'write' },
   { step: 'role', target: '.k2/agent/ROLE.md', status: 'write' },
   { step: 'wiki', target: '.k2/wiki/Voice and style.md', status: 'write' },
   { step: 'catalog', target: 'wiki:index', status: 'write' },
@@ -243,6 +244,13 @@ describe('helpers', () => {
       dryRun: true,
     })
     expect(buildHireRequest({ ...base, folder: '/elsewhere/max' }).path).toBe('/elsewhere/max')
+  })
+
+  it('the repo box: only an unticked box is sent (git: false)', () => {
+    const base = { template: 'writer', name: 'Max', handle: 'max', folder: '/r/max', defaultFolder: '/r/max', preset: null, params: {}, answers: {}, dryRun: true }
+    expect(buildHireRequest(base)).not.toHaveProperty('git')
+    expect(buildHireRequest({ ...base, gitRepo: true })).not.toHaveProperty('git')
+    expect(buildHireRequest({ ...base, gitRepo: false }).git).toBe(false)
   })
 
   it('name step: while the handle and folder follow the name, only the name’s problem shows', () => {
@@ -418,6 +426,7 @@ describe('CreateAgentSheet', () => {
     expect(step('permission')[0].querySelector('input')).toBeNull()
     expect(step('role')[0].textContent).toBe(`Instructions (charter).k2/agent/ROLE.md${HIRE_STATUS_LABELS.write}`)
     expect(step('register')[0].textContent).toBe(`Adds it to your agents in K2${HIRE_STATUS_LABELS.write}`)
+    expect(step('git')[0].textContent).toBe(`Makes its folder a git repo, K2’s private files left out${HIRE_STATUS_LABELS.write}`)
     expect(step('hello')[0].textContent).toBe(`Says hello in its Thread${HIRE_STATUS_LABELS.write}`)
     // The heartbeat says why once: the reason, not the state as well.
     expect(step('heartbeat')[0].textContent).toBe('Daily digest (heartbeat)daily-digestA heartbeat with this name exists')
@@ -466,6 +475,25 @@ describe('CreateAgentSheet', () => {
     expect(h.daemonCliPost.mock.calls[0][1]).not.toHaveProperty('declinePermissions')
   })
 
+  it('Name and folder: “Make its folder a git repo” is ticked; unticked, the review and the create send git: false', async () => {
+    await toName('writer')
+    const box = screen.getByTestId('create-agent-git') as HTMLInputElement
+    expect(box.checked).toBe(true)
+    fireEvent.click(box)
+    expect(box.checked).toBe(false)
+    fireEvent.change(screen.getByTestId('create-agent-name'), { target: { value: 'Max' } })
+    fireEvent.change(screen.getByTestId('create-agent-param-about'), { target: { value: 'Blog posts' } })
+    await next()
+    await waitFor(() => expect(screen.getByTestId('create-agent-tools')).toBeTruthy())
+    await next()
+    await waitFor(() => expect(screen.getByTestId('create-agent-rows')).toBeTruthy())
+    expect((h.daemonCliPost.mock.calls[0][1] as { git?: boolean }).git).toBe(false)
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('create-agent-create'))
+    })
+    expect(h.daemonCliPost.mock.calls[1][1]).toMatchObject({ git: false, dryRun: false })
+  })
+
   it('Create posts for real, closes, opens the Thread; an older daemon (no helloDelivered) gets the hello from the app', async () => {
     await toReview()
     expect(plan(false)).not.toHaveProperty('helloDelivered')
@@ -477,6 +505,7 @@ describe('CreateAgentSheet', () => {
     expect((real[1] as { dryRun: boolean }).dryRun).toBe(false)
     expect((real[1] as { launch?: boolean }).launch).toBe(true)
     expect(real[1]).not.toHaveProperty('declinePermissions')
+    expect(real[1]).not.toHaveProperty('git')
     expect(useAgentTemplatesStore.getState().createOpen).toBe(false)
     expect(h.openWorkspaceThread).toHaveBeenCalledWith('ws-max')
     await waitFor(() => expect(h.daemonCliPostQuery).toHaveBeenCalledTimes(2))

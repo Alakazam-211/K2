@@ -295,6 +295,9 @@ pub(crate) fn handle_v1_hire(principal: &V1Principal, body: &[u8]) -> CliRespons
         "handle": out.handle,
         "name": out.name,
         "changed": out.changed,
+        // Each step done or skipped, with why (0.46.19: `git-init` says
+        // when the folder already sat in a repo, or `git: false`).
+        "steps": out.steps,
     });
     if !out.wiki_notes.is_empty() {
         body["wiki"] = serde_json::json!({ "notes": out.wiki_notes });

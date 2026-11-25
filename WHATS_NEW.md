@@ -8,6 +8,9 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 ### Voice
 - Your phone stays one device for encrypted calls: K2 renews its Sew session instead of signing in again, also across restarts, so phones no longer pile up devices until calls are refused.
 
+### Agents
+- **Hiring an agent now gives its folder a git repo (skip it with --no-git); K2's private files are kept out of it.** The repo starts on `main` with no commit, and a starting `.gitignore` (only if the folder has none) leaves out the agent's inbox and downloads, session transcripts, secrets and K2's temporary files, while its charter, wiki, context and skills stay in. A folder already inside a repo is left as it is, and the hire says so. In the app, Create an agent has a **Make its folder a git repo** box, on by default; the hire API takes `"git": false`.
+
 ## 0.46.18 — Supabase-compatible Apps, files in Home chats, and call recording
 
 ### Desktop app

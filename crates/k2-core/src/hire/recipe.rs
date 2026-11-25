@@ -121,6 +121,10 @@ pub struct MemberRecipe {
     /// Seed the `.k2/wiki/` vault (default on).
     #[serde(default)]
     pub wiki: Option<bool>,
+    /// Make the member's folder a git repository (default on; `false` to
+    /// skip). Skipped by itself when the hire root sits inside a repo.
+    #[serde(default)]
+    pub git: Option<bool>,
     #[serde(default)]
     pub wiki_notes: Option<Vec<WikiNote>>,
     /// Context catalog ids (`wiki:hygiene`).

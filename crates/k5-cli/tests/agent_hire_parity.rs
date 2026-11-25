@@ -84,6 +84,10 @@ fn not_found() -> Reply {
 
 const CORE_OK: &str = r#"{"ok":true,"steps":[{"step":"create-dir","status":"done"},{"step":"write-persona","status":"done"},{"step":"register-workspace","status":"done"}]}"#;
 
+const CORE_GIT_DONE: &str = r#"{"ok":true,"steps":[{"step":"create-dir","status":"done"},{"step":"register-workspace","status":"done"},{"step":"git-init","status":"done"},{"step":"write-persona","status":"done"}]}"#;
+
+const CORE_NO_GIT: &str = r#"{"ok":true,"steps":[{"step":"create-dir","status":"done"},{"step":"register-workspace","status":"done"},{"step":"git-init","status":"skipped","reason":"no-git"},{"step":"write-persona","status":"done"}]}"#;
+
 const SET_SKIPPED: &str = r#"{"ok":true,"actions":[{"field":"agent_mode","status":"skipped","reason":"already custom"}]}"#;
 
 const SET_OK: &str = r#"{"ok":true,"actions":[{"field":"agent_mode","status":"done"}]}"#;
@@ -212,6 +216,43 @@ fn hire_a_new_folder() {
             files,
             0,
             3,
+        ),
+        // 0.46.19: the core's git-init answer, and --no-git sent as git: false.
+        case(
+            "the core made the repo",
+            &["hire", "newbie"],
+            &[],
+            vec![not_found(), ok(CORE_GIT_DONE), ok(SET_OK)],
+            files,
+            0,
+            3,
+        ),
+        case(
+            "--no-git: the core skipped it",
+            &["hire", "newbie", "--no-git"],
+            &[],
+            vec![not_found(), ok(CORE_NO_GIT), ok(SET_OK)],
+            files,
+            0,
+            3,
+        ),
+        case(
+            "--no-git as JSON",
+            &["hire", "newbie", "--no-git", "--json"],
+            &[],
+            vec![not_found(), ok(CORE_NO_GIT), ok(SET_OK)],
+            files,
+            0,
+            3,
+        ),
+        case(
+            "--no-git in a dry run",
+            &["hire", "newbie", "--no-git", "--dry-run"],
+            &[],
+            vec![not_found(), ok(r#"{"ok":true,"dryRun":true}"#)],
+            files,
+            0,
+            2,
         ),
         case(
             "the persona file, its line ends as Python reads them",

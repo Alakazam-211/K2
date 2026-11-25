@@ -162,6 +162,21 @@ fn lstrip_dot_slash(t: &str) -> &str {
     t.trim_start_matches(['.', '/'])
 }
 
+/// `repo_holding(p)`: `p`, or the nearest folder above it, with a `.git`.
+fn repo_holding(p: &str) -> Option<String> {
+    let mut p = p.to_string();
+    loop {
+        if pypath::lexists(&pypath::join(&p, ".git")) {
+            return Some(p);
+        }
+        let up = pypath::dirname(&p);
+        if up == p {
+            return None;
+        }
+        p = up;
+    }
+}
+
 fn pending(step: &str) -> Value {
     obj(vec![("step", s(step)), ("status", s("pending"))])
 }
@@ -648,6 +663,16 @@ pub fn plan(h: &mut Hire) -> R<()> {
             ("wiki", s(if a.no_wiki { "skip" } else { "seed" })),
         ])
     });
+    // 0.46.19: the folder becomes a git repo, never inside another one.
+    actions.push(if a.no_git {
+        skipped("git-init", "no-git")
+    } else if registered {
+        skipped("git-init", "already a workspace")
+    } else if let Some(at) = repo_holding(&path) {
+        skipped("git-init", &format!("already inside a repo at {at}"))
+    } else {
+        pending("git-init")
+    });
     actions.push(if a.no_agents_md {
         skipped("generate-agents-md", "no-agents-md")
     } else if registered {
@@ -1038,7 +1063,10 @@ pub fn take_template_rows(h: &mut Hire, i: usize, resp: &Value, applied: bool, f
             .unwrap_or(Value::Null);
         if ops::py_eq(&st, &s("write")) || ops::py_eq(&st, &s("done")) || ops::py_eq(&st, &s("grant")) {
             let step = pget(&r, "step", &fr(794))?.cloned().unwrap_or(Value::Null);
-            if !(ops::py_eq(&step, &s("folder")) || ops::py_eq(&step, &s("register"))) {
+            if !(ops::py_eq(&step, &s("folder"))
+                || ops::py_eq(&step, &s("register"))
+                || ops::py_eq(&step, &s("git")))
+            {
                 busy = true;
             }
         }

@@ -79,8 +79,8 @@ export interface TemplateDetail extends TemplateSummary {
 
 /** One row of the hire plan (dry run) or report. */
 export interface HireRow {
-  /** `folder`, `register`, `role`, `wiki`, `wiki-index`, `catalog`, `layer`,
-   *  `skill`, `heartbeat`, `permission`, `lock`, `hello`. */
+  /** `folder`, `register`, `git`, `role`, `wiki`, `wiki-index`, `catalog`,
+   *  `layer`, `skill`, `heartbeat`, `permission`, `lock`, `hello`. */
   step: string
   target: string
   /** `write` (dry run), `done`, `skip`, `yours`. A permission row (T3):
@@ -161,6 +161,9 @@ export interface HireRequest {
   launch?: boolean
   /** Suggested permissions the person unticked on the Review (T3). */
   declinePermissions?: string[]
+  /** `false`: the new folder gets no git repo (the box unticked). Absent:
+   *  it gets one, unless it already sits inside a repo. */
+  git?: boolean
 }
 
 export interface HireRoot {

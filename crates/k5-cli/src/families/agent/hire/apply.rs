@@ -93,13 +93,17 @@ pub fn apply(h: &mut Hire) -> R<()> {
             }
             b
         } else {
-            obj(vec![
+            let mut b = obj(vec![
                 ("path", s(&path)),
                 ("noWiki", Value::Bool(a.no_wiki)),
                 ("noAgentsMd", Value::Bool(a.no_agents_md)),
                 ("fanout", Value::Bool(a.fanout)),
                 ("role", s("")),
-            ])
+            ]);
+            if a.no_git {
+                act::set(&mut b, "git", Value::Bool(false));
+            }
+            b
         };
         if let (Some(content), Some(_)) =
             (&h.persona_content, pending_at(h, h.one("write-persona")))
@@ -235,6 +239,29 @@ pub fn apply(h: &mut Hire) -> R<()> {
                     act::set(&mut h.actions[i], "reason", r.clone());
                 }
                 h.changed = h.changed || act::is(&h.actions[i], "status", "done");
+            }
+        }
+        // git-init: the daemon's answer, whatever the plan guessed.
+        if let Some(i) = h.one("git-init") {
+            let got = by_core
+                .iter()
+                .find(|(k, _)| ops::py_eq(k, &s("git-init")))
+                .map(|(_, v)| v.clone());
+            if let Some(got) = got {
+                let status = or(act::get(&got, "status"), s("done"));
+                act::set(&mut h.actions[i], "status", status);
+                act::remove(&mut h.actions[i], "reason");
+                if let Some(r) = act::get(&got, "reason").filter(|r| py::truthy(r)) {
+                    act::set(&mut h.actions[i], "reason", r.clone());
+                }
+                h.changed = h.changed || act::is(&h.actions[i], "status", "done");
+            } else if act::is(&h.actions[i], "status", "pending") {
+                act::set(&mut h.actions[i], "status", s("skipped"));
+                act::set(
+                    &mut h.actions[i],
+                    "reason",
+                    s("this server makes no repo (an older K2)"),
+                );
             }
         }
         if body_has(&body, "context") {

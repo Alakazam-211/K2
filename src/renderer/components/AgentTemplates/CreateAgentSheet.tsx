@@ -99,6 +99,8 @@ export const CREATE_AGENT_COPY = {
   yours: 'Yours',
   name: 'Name and folder',
   nameIntro: 'The agent works in its own folder on this server.',
+  gitRepo: 'Make its folder a git repo',
+  gitRepoHint: `${PRODUCT_NAME}’s private files are kept out of it. Skipped if the folder is already in a repo.`,
   questions: 'Questions it would ask you',
   questionsHint: 'Answer any you can now. The agent asks you the rest when it starts.',
   tool: 'Choose its tool',
@@ -252,6 +254,8 @@ export function buildHireRequest(f: {
   dryRun: boolean
   /** Suggested permissions the person unticked. */
   declined?: string[]
+  /** The "Make its folder a git repo" box (on unless unticked). */
+  gitRepo?: boolean
 }): HireRequest {
   const handle = slugifyAddressToken(f.handle) ?? f.handle.trim()
   const folder = f.folder.trim()
@@ -265,6 +269,9 @@ export function buildHireRequest(f: {
     ...(filled(f.params) ? { params: filled(f.params) } : {}),
     ...(filled(f.answers) ? { answers: filled(f.answers) } : {}),
     ...(f.declined?.length ? { declinePermissions: f.declined } : {}),
+    // Only the opt-out is sent: an older server, which makes no repo,
+    // reads the same request as before.
+    ...(f.gitRepo === false ? { git: false } : {}),
     dryRun: f.dryRun,
   }
 }
@@ -337,6 +344,8 @@ function CreateAgentBody(): React.JSX.Element {
   /** What the person typed; null: follow the name (handle) or the handle (folder). */
   const [handleInput, setHandle] = useState<string | null>(null)
   const [folderInput, setFolder] = useState<string | null>(null)
+  /** "Make its folder a git repo": on by default. */
+  const [gitRepo, setGitRepo] = useState(true)
   const [params, setParams] = useState<Record<string, string>>({})
   const [answers, setAnswers] = useState<Record<string, string>>({})
   const [showProblems, setShowProblems] = useState(false)
@@ -442,6 +451,7 @@ function CreateAgentBody(): React.JSX.Element {
       answers,
       dryRun,
       declined: dryRun ? [] : declinedNow(),
+      gitRepo,
     })
 
   const review = async (): Promise<void> => {
@@ -702,6 +712,18 @@ function CreateAgentBody(): React.JSX.Element {
             data-testid="create-agent-folder"
           />
           <Problem text={shown(problems.folder)} testId="create-agent-folder-problem" />
+          <label className="mt-2 inline-flex items-start gap-2 cursor-pointer">
+            <Checkbox
+              checked={gitRepo}
+              onChange={() => setGitRepo((v) => !v)}
+              data-testid="create-agent-git"
+              className="mt-0.5 flex-shrink-0"
+            />
+            <span className="type-hint text-[var(--color-text-primary)]">
+              {CREATE_AGENT_COPY.gitRepo}
+              <span className={`block ${DIALOG_MUTED}`}>{CREATE_AGENT_COPY.gitRepoHint}</span>
+            </span>
+          </label>
         </div>
         {paramEntries.map(([key, p]) => (
           <div key={key}>

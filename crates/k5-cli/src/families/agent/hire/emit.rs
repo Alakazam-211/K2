@@ -95,6 +95,16 @@ pub fn emit(h: &mut Hire, ok: bool, changed: bool, from: &[Frame]) -> R<()> {
                 }
                 l
             }
+            "git-init" => {
+                let mut l = "git-init".to_string();
+                if ops::py_eq(&status, &s("pending")) || ops::py_eq(&status, &s("done")) {
+                    l.push_str(&format!(
+                        ": a git repo on main, {}'s private files ignored (no commit)",
+                        super::super::product()
+                    ));
+                }
+                l
+            }
             "set-mode" => format!("mode: {}", line_of(g("mode"))),
             "set-enabled" => format!(
                 "enabled: {}",
@@ -266,7 +276,10 @@ fn template_rows(h: &mut Hire, a: &Value, fr: &dyn Fn(u32) -> Vec<Frame>) -> R<(
     })?;
     for r in &rows {
         let step = pget(r, "step", &fr(718))?.cloned().unwrap_or(Value::Null);
-        if ops::py_eq(&step, &s("folder")) || ops::py_eq(&step, &s("register")) {
+        if ops::py_eq(&step, &s("folder"))
+            || ops::py_eq(&step, &s("register"))
+            || ops::py_eq(&step, &s("git"))
+        {
             continue;
         }
         let mut txt = format!("{} {}", py::str_of(&step), line_of(act::get(r, "target")));

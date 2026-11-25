@@ -66,6 +66,38 @@ again="$(k2 agent hire "$dir" --name "Core Agent" --template worker --db-access 
 [ "$(jq -r .changed <<<"$again")" = "false" ] || fail "re-hire converges: $again"
 ok "create + converge"
 
+echo "== a new agent's folder is a git repo (0.46.19) =="
+step_reason() { jq -r --arg s "$1" '[.actions[] | select(.step == $s) | .reason] | first // ""'; }
+[ "$(step_status git-init <<<"$out")" = "done" ] || fail "git-init on the first hire: $out"
+[ "$(step_reason git-init <<<"$again")" = "already a workspace" ] || fail "a re-hire adds no repo: $again"
+[ -d "$dir/.git" ] && [ -f "$dir/.gitignore" ] || fail "repo and .gitignore in $dir"
+[ "$(git -C "$dir" symbolic-ref HEAD)" = "refs/heads/main" ] || fail "on main"
+[ -z "$(git -C "$dir" rev-list --all)" ] || fail "no commit is made"
+git -C "$dir" check-ignore -q .k2/inbox/m.md || fail ".k2/inbox ignored"
+! git -C "$dir" check-ignore -q .k2/wiki/Home.md || fail ".k2/wiki stays in"
+d2="$WORK/plain-$RANDOM$RANDOM"
+plan_txt="$(k2 agent hire "$d2" --dry-run)"
+grep -q '^  \[would apply\] git-init: a git repo on main' <<<"$plan_txt" || fail "dry run shows the step: $plan_txt"
+[ ! -e "$d2" ] || fail "a dry run writes nothing"
+nogit="$(k2 agent hire "$d2" --no-git --json)"
+[ "$(step_status git-init <<<"$nogit")" = "skipped" ] && [ "$(step_reason git-init <<<"$nogit")" = "no-git" ] || fail "--no-git: $nogit"
+[ ! -e "$d2/.git" ] && [ ! -e "$d2/.gitignore" ] || fail "--no-git makes neither"
+parent="$WORK/repo-$RANDOM$RANDOM"
+mkdir -p "$parent" && git -C "$parent" init -q -b main
+head_before="$(cat "$parent/.git/HEAD")"
+plan_txt="$(k2 agent hire "$parent/agent" --dry-run)"
+grep -q "^  \[skipped\]      git-init  (already inside a repo at $parent)" <<<"$plan_txt" || fail "dry run names the repo: $plan_txt"
+inside="$(k2 agent hire "$parent/agent" --json)"
+[ "$(step_status git-init <<<"$inside")" = "skipped" ] || fail "inside a repo: $inside"
+case "$(step_reason git-init <<<"$inside")" in "already inside a repo at "*) ;; *) fail "reason: $inside" ;; esac
+[ ! -e "$parent/agent/.git" ] && [ ! -e "$parent/.gitignore" ] || fail "no nested repo, nothing in the parent"
+[ "$(cat "$parent/.git/HEAD")" = "$head_before" ] || fail "the parent's repo untouched"
+mine="$WORK/mine-$RANDOM$RANDOM"
+mkdir -p "$mine" && printf 'node_modules/\n' >"$mine/.gitignore"
+k2 agent hire "$mine" --json >/dev/null || fail "hire into a folder with a .gitignore"
+[ -d "$mine/.git" ] && [ "$(cat "$mine/.gitignore")" = "node_modules/" ] || fail "its own .gitignore kept"
+ok "git-init: made, --no-git, inside a repo, own .gitignore kept, dry run"
+
 echo "== template hire with no <dir>, list, show =="
 k2 agent hire-root set "$SANDBOX_HOME/agents" >/dev/null
 plan="$(k2 agent hire --template writer --name "Max Example" --dry-run --json)"

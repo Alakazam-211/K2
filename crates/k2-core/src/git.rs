@@ -856,13 +856,25 @@ fn workdir_of(repo_path: &str) -> Result<(gix::Repository, std::path::PathBuf), 
 /// that no repository already holds `path`; a `.git` already there is
 /// refused, never re-initialized.
 pub fn init_repo(path: &str) -> Result<(), String> {
+    init_repo_on(path, None)
+}
+
+/// [`init_repo`] with the first branch named: `Some("main")` is a hire's
+/// repo (`git init --initial-branch=main`, on any git version); `None`
+/// follows `init.defaultBranch`, else `main`.
+pub fn init_repo_on(path: &str, branch: Option<&str>) -> Result<(), String> {
     let dir = Path::new(path);
     if std::fs::symlink_metadata(dir.join(".git")).is_ok() {
         return Err(format!("git init {path}: already a git repository"));
     }
     crate::git_safe::require_git()?;
-    let configured = crate::git_safe::run_write(dir, &["config", "--get", "init.defaultBranch"])?;
-    let branch = Some(configured.stdout.trim().to_string()).filter(|b| configured.ok() && !b.is_empty()).unwrap_or_else(|| "main".to_string());
+    let branch = match branch {
+        Some(b) => b.to_string(),
+        None => {
+            let configured = crate::git_safe::run_write(dir, &["config", "--get", "init.defaultBranch"])?;
+            Some(configured.stdout.trim().to_string()).filter(|b| configured.ok() && !b.is_empty()).unwrap_or_else(|| "main".to_string())
+        }
+    };
     if !crate::gitx::valid_branch_name(&branch) {
         return Err(format!("git init {path}: init.defaultBranch \"{branch}\" isn't a valid branch name"));
     }

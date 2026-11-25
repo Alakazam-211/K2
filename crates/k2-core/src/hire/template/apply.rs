@@ -50,6 +50,9 @@ pub struct ApplyRequest {
     pub no_wiki: bool,
     pub no_agents_md: bool,
     pub fanout: bool,
+    /// The new folder does not become a git repository (`--no-git`, the
+    /// sheet's box unticked). Default: it does ([`crate::hire::git_init`]).
+    pub no_git: bool,
     /// Suggested permissions the person unticked on the Review step (action
     /// ids, or `permission-cards`). Empty: every suggestion is decided.
     pub declined: Vec<String>,
@@ -82,6 +85,23 @@ pub struct Row {
 
 fn row(step: &'static str, target: impl Into<String>, status: &'static str, reason: Option<&str>) -> Row {
     Row { step, target: target.into(), status, reason: reason.map(str::to_string), hint: None }
+}
+
+/// The `git` row (0.46.19) from the converge step's report: `write` (dry
+/// run: would make the repo), `done`, or `skip` with why.
+fn git_row(path: &str, step: &converge::StepReport) -> Row {
+    let status = match step.status {
+        "pending" => "write",
+        "done" => "done",
+        _ => "skip",
+    };
+    // The review says it in words ("left off" for the sheet's unticked box).
+    let reason = match (status, step.reason.as_deref()) {
+        ("skip", Some(crate::hire::git_init::NO_GIT)) => Some("left off"),
+        ("skip", r) => r,
+        _ => None,
+    };
+    row("git", path, status, reason)
 }
 
 /// The permissions part (T3, [`super::permissions`]).
@@ -864,6 +884,7 @@ pub fn apply_with(req: &ApplyRequest, caller: &HireCaller, auth: &ConvergeAuthor
             } else {
                 row("register", path.clone(), "write", None)
             },
+            git_row(&path, &crate::hire::git_init::plan(&path, req.no_git, existing.is_none())),
         ];
         let out = workspace_steps(&StepInput {
             tpl: &tpl,
@@ -917,6 +938,7 @@ pub fn apply_with(req: &ApplyRequest, caller: &HireCaller, auth: &ConvergeAuthor
         no_wiki: Some(req.no_wiki),
         no_agents_md: Some(req.no_agents_md),
         fanout: Some(req.fanout),
+        git: Some(!req.no_git),
         decline_permissions: Some(declined),
         allow_permissions: Some(allowed),
         permissions_by_door: req.permissions_by_door,
@@ -939,6 +961,9 @@ pub fn apply_with(req: &ApplyRequest, caller: &HireCaller, auth: &ConvergeAuthor
         row("folder", out.path.clone(), if out.steps.iter().any(|s| s.step == "create-dir" && s.status == "done") { "done" } else { "skip" }, None),
         row("register", out.path.clone(), if out.created { "done" } else { "skip" }, None),
     ];
+    if let Some(git) = out.steps.iter().find(|s| s.step == crate::hire::git_init::STEP) {
+        rows.push(git_row(&out.path, git));
+    }
     rows.extend(applied.rows);
     Ok(ApplyReport {
         path: out.path,

@@ -126,6 +126,8 @@ pub struct HiredMember {
     pub lead: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub app_login: Option<serde_json::Value>,
+    /// The `git-init` step: done, or skipped with why (0.46.19).
+    pub git: super::converge::StepReport,
 }
 
 /// A launch/brief the daemon runs after the hire commits.
@@ -262,6 +264,9 @@ fn apply_plan(plan: &Plan, instance_id: &str, caller: &HireCaller, undo: &mut Ve
             return Err(HireError::internal(format!("register {}: no project id", m.handle)));
         }
         undo.push(Undo::Workspace { path: path_s.clone(), id: ws_id.clone() });
+        // The member's folder becomes a git repo (0.46.19). A rollback
+        // trashes the folder, its .git with it.
+        let git = super::git_init::run(&path_s, m.recipe.git == Some(false), true);
         let actual_handle: String = {
             let db = crate::db::shared();
             let conn = db.lock();
@@ -378,6 +383,7 @@ fn apply_plan(plan: &Plan, instance_id: &str, caller: &HireCaller, undo: &mut Ve
             name,
             lead: m.lead,
             app_login,
+            git,
         });
     }
     if let Some(e) = injected_failure(plan, plan.members.len()) {

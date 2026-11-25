@@ -1670,3 +1670,109 @@ fn an_opened_workspace_with_planted_files_writes_nothing_outside_and_gets_no_hel
     assert!(!crate::template_hello::launch_hello(&id), "the planted lock's hello is never delivered");
     assert!(hellos_to(&handle).is_empty(), "no hello as the owner");
 }
+
+// ── git-init (0.46.19) ───────────────────────────────────────────────
+
+fn git_step_in(v: &Value) -> Value {
+    v["steps"].as_array().unwrap_or_else(|| panic!("no steps: {v}")).iter().find(|s| s["step"] == "git-init").cloned().unwrap_or_else(|| panic!("no git-init step: {v}"))
+}
+
+fn is_repo_with_ignore(p: &str) -> bool {
+    Path::new(p).join(".git").is_dir() && Path::new(p).join(".gitignore").is_file()
+}
+
+fn has_neither(p: &str) -> bool {
+    std::fs::symlink_metadata(Path::new(p).join(".git")).is_err() && std::fs::symlink_metadata(Path::new(p).join(".gitignore")).is_err()
+}
+
+/// Every hire door makes a new agent's folder a git repo (with the
+/// starting .gitignore and no commit), and takes the opt-out: `k2 agent
+/// hire` (the CLI door, plain and from a template), `/v1/w`, and the
+/// recipe hire (its dry run plans it per member). A folder inside a repo
+/// is skipped with the repo named, and the repo is left as it was.
+#[test]
+fn every_hire_door_makes_the_folder_a_git_repo_unless_told_not_to() {
+    let _home = k2_core::test_env::TempHome::new();
+    let who = owner();
+    let root = ensure_test_root();
+    assert_eq!(k2_core::hire::git_init::held_by_repo(&root), None, "the test hire root {} sits inside a git repo", root.display());
+    let fresh = |tag: &str| root.join(uniq(tag)).to_string_lossy().into_owned();
+
+    // k2 agent hire <dir>, and --no-git.
+    let p = fresh("cli");
+    let (st, v) = cli(CLI_HIRE, Who::Owner, true, json!({ "path": p }), &[]);
+    assert_eq!(st, 200, "{v}");
+    assert_eq!(git_step_in(&v), json!({ "step": "git-init", "status": "done" }), "{v}");
+    assert!(is_repo_with_ignore(&p), "{p}");
+    assert_eq!(k2_core::git_fixture::git(Path::new(&p), &["rev-list", "--all"]), "", "no commit");
+    let p = fresh("cli-nogit");
+    let (st, v) = cli(CLI_HIRE, Who::Owner, true, json!({ "path": p, "git": false }), &[]);
+    assert_eq!(st, 200, "{v}");
+    assert_eq!(git_step_in(&v), json!({ "step": "git-init", "status": "skipped", "reason": "no-git" }), "{v}");
+    assert!(has_neither(&p), "{p}");
+
+    // A template hire through the same door: the review's row, then the hire.
+    let p = fresh("tpl");
+    let (st, plan) = cli(CLI_HIRE, Who::Owner, true, json!({ "template": "writer", "path": p, "dryRun": true }), &[]);
+    assert_eq!(st, 200, "{plan}");
+    assert!(plan["rows"].as_array().unwrap().iter().any(|r| r["step"] == "git" && r["status"] == "write"), "{plan}");
+    assert!(!Path::new(&p).exists(), "a dry run writes nothing");
+    let (st, out) = cli(CLI_HIRE, Who::Owner, true, json!({ "template": "writer", "path": p, "launch": false }), &[]);
+    assert_eq!(st, 200, "{out}");
+    assert_eq!(git_step_in(&out)["status"], "done", "{out}");
+    assert!(out["rows"].as_array().unwrap().iter().any(|r| r["step"] == "git" && r["status"] == "done"), "{out}");
+    assert!(is_repo_with_ignore(&p));
+    let p = fresh("tpl-nogit");
+    let (st, out) = cli(CLI_HIRE, Who::Owner, true, json!({ "template": "writer", "path": p, "git": false, "launch": false }), &[]);
+    assert_eq!(st, 200, "{out}");
+    assert!(out["rows"].as_array().unwrap().iter().any(|r| r["step"] == "git" && r["status"] == "skip" && r["reason"] == "left off"), "{out}");
+    assert!(has_neither(&p));
+
+    // POST /v1/w.
+    let p = fresh("v1w");
+    let r = crate::v1_hire::handle_v1_hire(&who, json!({ "path": p }).to_string().as_bytes());
+    let v: Value = serde_json::from_str(&r.body).expect("json");
+    assert_eq!(status_code(r.status), 200, "{v}");
+    assert_eq!(git_step_in(&v)["status"], "done", "{v}");
+    assert!(is_repo_with_ignore(&p));
+    let p = fresh("v1w-nogit");
+    let r = crate::v1_hire::handle_v1_hire(&who, json!({ "path": p, "git": false }).to_string().as_bytes());
+    let v: Value = serde_json::from_str(&r.body).expect("json");
+    assert_eq!(git_step_in(&v)["reason"], "no-git", "{v}");
+    assert!(has_neither(&p));
+
+    // The recipe hire: one member with a repo, one without; the dry run plans both.
+    let team = uniq("Repo");
+    let body = json!({ "team": { "name": team }, "members": [{ "role": "lead", "lead": true }, { "role": "plain", "git": false }] });
+    let mut dry = body.clone();
+    dry["dryRun"] = json!(true);
+    let (st, plan) = call(V1_HIRE, &who, true, dry, None);
+    assert_eq!(st, 200, "{plan}");
+    let planned: Vec<Value> = plan["plan"]["members"].as_array().unwrap().iter().map(|m| m["git"].clone()).collect();
+    assert_eq!(planned, vec![json!({ "step": "git-init", "status": "pending" }), json!({ "step": "git-init", "status": "skipped", "reason": "no-git" })], "{plan}");
+    let (st, v) = call(V1_HIRE, &who, true, body, Some(&uniq("k")));
+    assert_eq!(st, 200, "{v}");
+    let members = v["members"].as_array().unwrap();
+    assert_eq!(members[0]["git"]["status"], "done", "{v}");
+    assert!(is_repo_with_ignore(members[0]["path"].as_str().unwrap()));
+    assert_eq!(members[1]["git"]["reason"], "no-git", "{v}");
+    assert!(has_neither(members[1]["path"].as_str().unwrap()));
+
+    // Inside a repo: skipped, the repo named, nothing written into it.
+    let parent = root.join(uniq("parent"));
+    std::fs::create_dir_all(&parent).unwrap();
+    k2_core::git_fixture::init_at(&parent);
+    let head_before = std::fs::read(parent.join(".git/HEAD")).unwrap();
+    let config_before = std::fs::read(parent.join(".git/config")).unwrap();
+    let child = parent.join("agent").to_string_lossy().into_owned();
+    let (st, v) = cli(CLI_HIRE, Who::Owner, true, json!({ "path": child }), &[]);
+    assert_eq!(st, 200, "{v}");
+    let step = git_step_in(&v);
+    assert_eq!(step["status"], "skipped", "{v}");
+    let named = step["reason"].as_str().unwrap().strip_prefix("already inside a repo at ").unwrap_or_else(|| panic!("{step}"));
+    assert_eq!(dunce::canonicalize(named).unwrap(), dunce::canonicalize(&parent).unwrap(), "{step}");
+    assert!(has_neither(&child), "no nested repo");
+    assert!(std::fs::symlink_metadata(parent.join(".gitignore")).is_err(), "nothing added to the parent");
+    assert_eq!(std::fs::read(parent.join(".git/HEAD")).unwrap(), head_before);
+    assert_eq!(std::fs::read(parent.join(".git/config")).unwrap(), config_before);
+}

@@ -61,6 +61,10 @@ pub struct ConvergeRequest {
     pub no_agents_md: Option<bool>,
     #[serde(default)]
     pub fanout: Option<bool>,
+    /// `false`: a new workspace's folder does not become a git repository
+    /// (`--no-git`). Absent or `true`: it does ([`super::git_init`]).
+    #[serde(default)]
+    pub git: Option<bool>,
     /// Persist create-only `db_agent_access` (`off`/`read`/`write`). Does
     /// NOT mint a database.
     #[serde(default)]
@@ -729,6 +733,12 @@ pub fn converge(
         steps_out.push(skipped("create-dir", "exists"));
         steps_out.push(skipped("register-workspace", "already-registered"));
     }
+
+    // A new agent's folder becomes a git repo, unless opted out or already
+    // inside one (0.46.19). Only on the call that made the workspace.
+    let git = super::git_init::run(&path, req.git == Some(false), created);
+    changed |= git.status == "done";
+    steps_out.push(git);
 
     if !no_wiki {
         let seeded = crate::wiki::seed_wiki(Path::new(&path)).map_err(|e| HireError::usage(format!("seed wiki: {e}")))?;

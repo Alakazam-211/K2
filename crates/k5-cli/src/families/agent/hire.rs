@@ -75,6 +75,8 @@ pub struct HireArgs {
     pub json: bool,
     pub no_wiki: bool,
     pub no_agents_md: bool,
+    /// `--no-git` (0.46.19): the new folder gets no git repo.
+    pub no_git: bool,
     pub fanout: bool,
     pub db_access: String,
     pub color: String,
@@ -265,6 +267,7 @@ fn parse_words(rest: &[&str], agent_passport: bool) -> Result<Option<HireArgs>, 
                 match w {
                     "--no-wiki" => a.no_wiki = true,
                     "--no-agents-md" => a.no_agents_md = true,
+                    "--no-git" => a.no_git = true,
                     "--fanout" => a.fanout = true,
                     "--launch" => a.launch = true,
                     "--dry-run" => a.dry_run = true,
@@ -764,6 +767,9 @@ impl Hire<'_> {
         }
         if !self.a.allows.is_empty() {
             act::set(&mut b, "allowPermissions", strs(&self.a.allows));
+        }
+        if self.a.no_git {
+            act::set(&mut b, "git", Value::Bool(false));
         }
         if !self.a.name.is_empty() {
             act::set(&mut b, "name", s(&self.a.name));

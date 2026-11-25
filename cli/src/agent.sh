@@ -1159,7 +1159,7 @@ cmd_agent_hire() {
     if _wants_help "$@"; then cmd_help_agent_hire; exit 0; fi
     local dir="" name="" template="" persona="" mode="" enabled="" onboard="" agent_preset=""
     local launch=false dry_run=false as_json=false no_wiki=false
-    local no_agents_md=false fanout=false db_access="" color="" focus_group=""
+    local no_agents_md=false no_git=false fanout=false db_access="" color="" focus_group=""
     local take_app="" take_brief_file=""
     local connects=() projects=() contexts=() params=() answers=() declines=() allows=()
     while [ $# -gt 0 ]; do
@@ -1225,6 +1225,7 @@ cmd_agent_hire() {
                 take_brief_file="$2"; shift 2 ;;
             --no-wiki) no_wiki=true; shift ;;
             --no-agents-md) no_agents_md=true; shift ;;
+            --no-git) no_git=true; shift ;;
             --fanout) fanout=true; shift ;;
             --launch) launch=true; shift ;;
             --onboard)
@@ -1362,7 +1363,7 @@ print(json.dumps(out))' ${answers[@]+"${answers[@]}"}) || exit 2
     PERSONA_FILE="$persona" MODE="$mode" ENABLED="$enabled" CONNECTS="$connects_json" \
     PROJECTS="$projects_json" CONTEXTS="$contexts_json" \
     LAUNCH="$launch" ONBOARD="$onboard" DRY_RUN="$dry_run" AGENT_PRESET="$agent_preset" \
-    NO_WIKI="$no_wiki" NO_AGENTS_MD="$no_agents_md" FANOUT="$fanout" \
+    NO_WIKI="$no_wiki" NO_AGENTS_MD="$no_agents_md" NO_GIT="$no_git" FANOUT="$fanout" \
     DB_ACCESS="$db_access" COLOR="$color" FOCUS_GROUP="$focus_group" \
     TAKE_APP="$take_app" TAKE_BRIEF="$take_brief" \
     APROJTOKEN="$(_k2_project_token)" IN_SESSION="$in_session" AFROM="$(basename "${PROJECT:-$PWD}")" \
@@ -1393,6 +1394,7 @@ dry_run = os.environ.get("DRY_RUN") == "true"
 as_json = os.environ.get("AS_JSON") == "true"
 no_wiki = os.environ.get("NO_WIKI") == "true"
 no_agents_md = os.environ.get("NO_AGENTS_MD") == "true"
+no_git = os.environ.get("NO_GIT") == "true"
 fanout = os.environ.get("FANOUT") == "true"
 db_access = os.environ.get("DB_ACCESS", "")
 color_arg = os.environ.get("COLOR", "")
@@ -1497,6 +1499,8 @@ def template_body(extra):
         b["declinePermissions"] = template_declines
     if template_allows:
         b["allowPermissions"] = template_allows
+    if no_git:
+        b["git"] = False
     if name:
         b["name"] = name
     b.update(extra)
@@ -1777,6 +1781,28 @@ else:
     actions.append({"step": "register-workspace", "status": "pending",
                     "wiki": "skip" if no_wiki else "seed"})
 
+# 0.46.19: a new agent's folder becomes a git repo (on main, no commit, a
+# starting .gitignore), never inside another repo. The daemon decides; the
+# plan looks for a .git in the folder or above it, as git does.
+def repo_holding(p):
+    while True:
+        if os.path.lexists(os.path.join(p, ".git")):
+            return p
+        up = os.path.dirname(p)
+        if up == p:
+            return None
+        p = up
+
+if no_git:
+    actions.append({"step": "git-init", "status": "skipped", "reason": "no-git"})
+elif registered:
+    actions.append({"step": "git-init", "status": "skipped", "reason": "already a workspace"})
+elif repo_holding(path):
+    actions.append({"step": "git-init", "status": "skipped",
+                    "reason": "already inside a repo at %s" % repo_holding(path)})
+else:
+    actions.append({"step": "git-init", "status": "pending"})
+
 if no_agents_md:
     actions.append({"step": "generate-agents-md", "status": "skipped",
                     "reason": "no-agents-md"})
@@ -2028,6 +2054,10 @@ def emit(ok, changed):
                 line += " (no wiki seed)"
             elif a.get("wiki") == "seed":
                 line += " (seed wiki)"
+        elif step == "git-init":
+            line = "git-init"
+            if status in ("pending", "done"):
+                line += ": a git repo on main, K2's private files ignored (no commit)"
         elif step == "set-mode":
             line = "mode: %s" % a["mode"]
         elif step == "set-enabled":
@@ -2094,7 +2124,7 @@ def emit(ok, changed):
             perm_words = {"grant": "would grant", "done": "granted", "card": "card", "refused": "refused",
                           "skip": "skip", "declined": "declined", "suggest": "suggested"}
             for r in a.get("rows") or []:
-                if r.get("step") in ("folder", "register"):
+                if r.get("step") in ("folder", "register", "git"):
                     continue
                 txt = "%s %s" % (r.get("step"), r.get("target"))
                 if r.get("reason"):
@@ -2180,7 +2210,7 @@ def take_template_rows(a, resp, applied):
         notes.append(TEMPLATE_PERMS_NOTE)
     if notes:
         a["permissionsNote"] = "\n      ".join(notes)
-    busy = [r for r in a["rows"] if r.get("status") in ("write", "done", "grant") and r.get("step") not in ("folder", "register")]
+    busy = [r for r in a["rows"] if r.get("status") in ("write", "done", "grant") and r.get("step") not in ("folder", "register", "git")]
     if applied:
         a["status"] = "done" if busy else "skipped"
     else:
@@ -2298,6 +2328,8 @@ if pending_core or tpl_action:
     else:
         core_body = {"path": path, "noWiki": no_wiki, "noAgentsMd": no_agents_md,
                      "fanout": fanout, "role": ""}
+        if no_git:
+            core_body["git"] = False
     wp = one("write-persona")
     if persona_content is not None and wp and wp["status"] == "pending":
         core_body["personaRaw"] = persona_content
@@ -2361,6 +2393,17 @@ if pending_core or tpl_action:
             if got.get("reason"):
                 a["reason"] = got["reason"]
             changed = changed or a["status"] == "done"
+    # git-init: the daemon's answer, whatever the plan guessed.
+    gi = one("git-init")
+    if gi and "git-init" in by_core:
+        got = by_core["git-init"]
+        gi["status"] = got.get("status") or "done"
+        gi.pop("reason", None)
+        if got.get("reason"):
+            gi["reason"] = got["reason"]
+        changed = changed or gi["status"] == "done"
+    elif gi and gi["status"] == "pending":
+        gi.update(status="skipped", reason="this server makes no repo (an older K2)")
     if "context" in core_body:
         # The core stacked them (a layer already there is left as it is).
         for x in by_step.get("seed-context", []):

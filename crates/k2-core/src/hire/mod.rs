@@ -14,6 +14,7 @@
 //!   unknown fields — a newer client can't widen anything by being
 //!   half-understood).
 //! - [`steps`]: the per-workspace steps shared by converge and create.
+//! - [`git_init`]: a new agent's folder becomes a git repo (0.46.19).
 //! - [`converge`]: create-or-converge one workspace at a path.
 //! - [`plan`] / [`apply`]: plan every member (paths, predicted handles,
 //!   group name) before any write, then apply with an undo list.
@@ -34,6 +35,7 @@ pub mod apps;
 pub mod converge;
 pub mod deliveries;
 pub(crate) mod folder_walk;
+pub mod git_init;
 pub mod ledger;
 pub mod limits;
 pub mod links;

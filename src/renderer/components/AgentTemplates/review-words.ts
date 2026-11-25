@@ -67,6 +67,9 @@ export function hireRowWords(r: Pick<HireRow, 'step' | 'target'>): PlainItem {
     case 'register':
       // The folder row above already shows the path.
       return { what: `Adds it to your agents in ${PRODUCT_NAME}` }
+    case 'git':
+      // The folder row above already shows the path.
+      return { what: `Makes its folder a git repo, ${PRODUCT_NAME}’s private files left out` }
     case 'role':
     case 'wiki':
     case 'wiki-index':

@@ -168,6 +168,16 @@ pub fn exists(p: &str) -> bool {
     Path::new(p).exists()
 }
 
+/// `os.path.lexists(p)`: a link counts, even one to nothing.
+pub fn lexists(p: &str) -> bool {
+    std::fs::symlink_metadata(p).is_ok()
+}
+
+/// `os.path.dirname(p)`.
+pub fn dirname(p: &str) -> String {
+    split(p).0
+}
+
 /// `os.path.expanduser(p)`, `home` being `os.environ.get("HOME")`: `~`
 /// and `~/...` take `HOME` (with none, the password database's folder
 /// for this user), `~name/...` that user's folder; a name the database

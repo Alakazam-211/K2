@@ -1225,6 +1225,8 @@ fn cli_template_hire(
         no_wiki: req.no_wiki.unwrap_or(false),
         no_agents_md: req.no_agents_md.unwrap_or(false),
         fanout: req.fanout.unwrap_or(false),
+        // 0.46.19: `git: false` (`--no-git`, the sheet's box unticked).
+        no_git: req.git == Some(false),
         // T3: what the person unticked on the Review step (`--decline`).
         declined: req.decline_permissions.clone().unwrap_or_default(),
         allowed: req.allow_permissions.clone().unwrap_or_default(),

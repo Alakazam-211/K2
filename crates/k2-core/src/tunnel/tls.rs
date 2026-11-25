@@ -340,9 +340,17 @@ pub fn build_csr_pem(subdomain: &str, key_pair: &KeyPair) -> Result<String, Stri
 /// cert, so they carry the IDENTICAL SAN set (the broker signs exactly the
 /// SANs the listener will serve).
 fn csr_params(sub: &str) -> Result<CertificateParams, String> {
+    let sans = sans_for(sub);
+    csr_params_for(&sans[0], &sans)
+}
+
+/// `CertificateParams` with common name `cn` and the DNS SANs `sans`, in
+/// that order. The k2.dev path ([`csr_params`]) and the per-zone path
+/// ([`super::zone_certs`]) both build their CSRs here.
+pub(crate) fn csr_params_for(cn: &str, sans: &[String]) -> Result<CertificateParams, String> {
     let mut params = CertificateParams::default();
-    let mut san_types = Vec::with_capacity(2);
-    for name in sans_for(sub) {
+    let mut san_types = Vec::with_capacity(sans.len());
+    for name in sans {
         san_types.push(
             SanType::DnsName(
                 name.clone()
@@ -354,10 +362,7 @@ fn csr_params(sub: &str) -> Result<CertificateParams, String> {
     params.subject_alt_names = san_types;
 
     let mut dn = DistinguishedName::new();
-    dn.push(
-        DnType::CommonName,
-        format!("{sub}.{}", super::config::SUBDOMAIN_HOST),
-    );
+    dn.push(DnType::CommonName, cn.to_string());
     params.distinguished_name = dn;
     Ok(params)
 }

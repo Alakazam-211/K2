@@ -433,13 +433,13 @@ pub(crate) fn privilege_sync_sql(db_name: &str, extra_grants: &[SyncGrant]) -> S
                AND n.nspname NOT LIKE 'pg_toast%'\n\
                AND n.nspname NOT LIKE 'pg_temp%'\n\
                AND n.nspname <> 'k2'\n\
-               AND NOT (n.nspname = 'auth' AND obj_description(n.oid, 'pg_namespace') = {auth_mark})\n\
+               AND NOT (n.nspname = 'auth' AND obj_description(n.oid, 'pg_namespace') IN {auth_marks})\n\
            LOOP\n\
          {body}\
            END LOOP;\n\
          {after}\
          END\n\
-         $k2priv$;\n{}\n{}", crate::sql_k2_tables::fence_sql(&format!("{db_name}_agent")), crate::sql_stale_sweep::sweep_sql(db_name, &keep), auth_mark = pg_quote_literal(k2_root_proto::k2_auth::AUTH_SCHEMA_MARK)
+         $k2priv$;\n{}\n{}", crate::sql_k2_tables::fence_sql(&format!("{db_name}_agent")), crate::sql_stale_sweep::sweep_sql(db_name, &keep), auth_marks = k2_root_proto::k2_auth::auth_schema_marks_sql()
     )
 }
 

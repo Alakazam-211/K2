@@ -340,6 +340,25 @@ fn privilege_sync_sql_walks_schemas_write_and_read() {
     assert!(sql.contains("ws_read_agent"), "{sql}");
 }
 
+/// The privilege sync leaves our `auth` schema alone under either mark:
+/// the first one this release still writes, and the neutral one the next
+/// release writes. Missing one would grant the agent `auth.users`.
+#[test]
+fn privilege_sync_skips_the_auth_schema_under_either_mark() {
+    let sql = privilege_sync_sql("ws_docs", &[]);
+    let skip = format!(
+        "AND NOT (n.nspname = 'auth' AND obj_description(n.oid, 'pg_namespace') IN {})",
+        k2_root_proto::k2_auth::auth_schema_marks_sql()
+    );
+    assert_eq!(sql.matches(&skip).count(), 1, "{sql}");
+    for mark in [
+        "'k2 compat: auth schema (prd-app-supabase-compat-v1)'",
+        "'app compat: auth schema (prd-app-supabase-compat-v1)'",
+    ] {
+        assert_eq!(sql.matches(mark).count(), 1, "{mark}: {sql}");
+    }
+}
+
 #[test]
 fn relation_names_fold_public_and_reject_reserved() {
     let ok = normalize_relations(&[

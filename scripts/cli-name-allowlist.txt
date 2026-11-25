@@ -48,7 +48,7 @@
 2 cli crates/k2-node/src/admin/servers.rs debt: the command name typed out; use CLI_NAME or cli_name!()
 2 cli crates/k2-node/src/enroll.rs debt: the command name typed out; use CLI_NAME or cli_name!()
 2 cli crates/k2-node/src/node/disk.rs debt: the command name typed out; use CLI_NAME or cli_name!()
-2 cli crates/k2-root-proto/src/k2_auth.rs keeper: stored; the auth schema's comment (AUTH_SCHEMA_MARK) in each App database, read back by AUTH_SCHEMA_OWNER_QUERY
+1 cli crates/k2-root-proto/src/k2_auth.rs keeper: stored; AUTH_SCHEMA_MARK_K2, the first form of the auth schema's comment in each App database, frozen and read back by auth_schema_owner_query and sql/ops.rs privilege_sync_sql
 2 cli crates/k2-signer/src/provenance.rs debt: the command name typed out; use CLI_NAME or cli_name!()
 2 cli crates/k2-vault/src/vault/agent_store.rs debt: the command name typed out; use CLI_NAME or cli_name!()
 2 cli crates/k5-cli/src/cli_status.rs debt: the command name typed out; the shell CLI's own lines, byte for byte (the k5 parity tests pin them); they go to cli_name!() with the bash CLI's; B4
@@ -235,7 +235,6 @@
 1 value crates/k2-daemon/src/sew/routes.rs keeper: wire; the Sew identity the app sends
 1 value crates/k2-daemon/src/sew/supervisor.rs keeper: wire; the root helper's teardown answer
 1 value crates/k2-daemon/src/skin_routes.rs keeper: stored; a Tickets notice's agent name
-1 value crates/k2-daemon/src/sql/compat_ops.rs keeper: wire; what k2_auth::AUTH_SCHEMA_OWNER_QUERY prints when the auth schema is ours
 1 value crates/k2-daemon/src/sql/sysops.rs keeper: outside; Postgres, the schema's name
 1 value crates/k2-daemon/src/tool_hook_worker.rs keeper: wire; Sew's status provider
 1 value crates/k2-daemon/src/vault/adopt.rs keeper: stored; an inbox note's from (frontmatter)
@@ -251,7 +250,7 @@
 1 value crates/k2-root-helper/src/pg_major.rs keeper: wire; the source the daemon reads in the helper's answer
 1 value crates/k2-root-helper/src/sew.rs keeper: wire; Sew's --from flag
 1 value crates/k2-root-helper/src/sew_teardown.rs keeper: wire; the teardown answer the daemon reads
-1 value crates/k2-root-proto/src/k2_auth.rs keeper: wire; AUTH_SCHEMA_OWNER_QUERY's answer when the auth schema is ours, read by sql/compat_ops.rs turn_on
+1 value crates/k2-root-proto/src/k2_auth.rs keeper: wire; AUTH_SCHEMA_OURS, auth_schema_owner_query's answer when the auth schema is ours, read by sql/compat_ops.rs turn_on
 1 value crates/k2-root-proto/src/podman.rs keeper: stored; the root helper's /opt/k2 folder for the Podman bundle
 1 value crates/k2-root-proto/src/sew.rs keeper: wire; Sew's identity provider
 1 value crates/k2-signer/src/forge.rs keeper: outside; k2sign's project id for this repo's releases

@@ -52,9 +52,10 @@ fn su_cluster(ops: &dyn SystemOps, db: &str, sql: &str) -> Result<String, OpsErr
     ops::su_psql(ops, &cl, "postgres", &["-v", "ON_ERROR_STOP=1", "-tA"], Some(sql.as_bytes()))
 }
 
-/// Schema `auth` here: `none`, K2's (`k2`) or someone else's (`other`).
+/// Schema `auth` here: `none`, ours (`k2_auth::AUTH_SCHEMA_OURS`: either
+/// mark in `k2_auth::AUTH_SCHEMA_MARKS`) or someone else's (`other`).
 pub(crate) fn auth_schema_owner(ops: &dyn SystemOps, db: &str) -> Result<String, OpsError> {
-    Ok(su(ops, db, k2_auth::AUTH_SCHEMA_OWNER_QUERY)?.lines().last().unwrap_or("").trim().to_string())
+    Ok(su(ops, db, &k2_auth::auth_schema_owner_query())?.lines().last().unwrap_or("").trim().to_string())
 }
 
 /// Turn the layer on for `db` (idempotent). `existing`: the refs a
@@ -69,7 +70,7 @@ pub(crate) fn turn_on(ops: &dyn SystemOps, secrets: &dyn SecretStore, db: &str, 
     ops::refuse_if_moving(db)?;
     let login = k2_auth::authenticator_role(db).ok_or_else(|| OpsError::Usage(format!("{db} can't have a door login (name)")))?;
     match auth_schema_owner(ops, db)?.as_str() {
-        "none" | "k2" => {}
+        "none" | k2_auth::AUTH_SCHEMA_OURS => {}
         other => {
             return Err(OpsError::Refused(
                 "compat_auth_schema_taken",

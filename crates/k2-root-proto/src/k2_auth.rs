@@ -173,9 +173,35 @@ pub fn authenticator_off_sql(login: &str) -> Option<String> {
     ))
 }
 
-/// The comment that marks schema `auth` as K2's. Turn-on refuses an `auth`
-/// schema without it (it is the App's own, or a Supabase dump's).
-pub const AUTH_SCHEMA_MARK: &str = "k2 compat: auth schema (prd-app-supabase-compat-v1)";
+/// The first form of the mark on schema `auth`. Frozen: boxes hold it, and
+/// older daemons read only this one.
+pub const AUTH_SCHEMA_MARK_K2: &str = "k2 compat: auth schema (prd-app-supabase-compat-v1)";
+
+/// The neutral form of the mark on schema `auth`. Every reader accepts it
+/// now; the writer starts writing it one release later (see
+/// [`AUTH_SCHEMA_WRITES_NEUTRAL_MARK`]).
+pub const AUTH_SCHEMA_MARK_NEUTRAL: &str = "app compat: auth schema (prd-app-supabase-compat-v1)";
+
+/// The writer's switch. `false` in this release: turn-on still writes
+/// [`AUTH_SCHEMA_MARK_K2`], because an older daemon that meets the neutral
+/// mark refuses turn-on (`compat_auth_schema_taken`) and treats `auth` as
+/// an App schema. The next release, once every daemon in the field reads
+/// both marks, sets it to `true`.
+pub const AUTH_SCHEMA_WRITES_NEUTRAL_MARK: bool = false;
+
+/// The comment turn-on writes on schema `auth`, marking it as ours.
+/// Turn-on refuses an `auth` schema with no mark from
+/// [`AUTH_SCHEMA_MARKS`] (it is the App's own, or a Supabase dump's).
+pub const AUTH_SCHEMA_MARK: &str = if AUTH_SCHEMA_WRITES_NEUTRAL_MARK { AUTH_SCHEMA_MARK_NEUTRAL } else { AUTH_SCHEMA_MARK_K2 };
+
+/// Every mark a reader takes as ours: the first form and the neutral one.
+pub const AUTH_SCHEMA_MARKS: [&str; 2] = [AUTH_SCHEMA_MARK_K2, AUTH_SCHEMA_MARK_NEUTRAL];
+
+/// The marks as a quoted SQL list, `('…', '…')`, for
+/// `obj_description(…) IN <list>`.
+pub fn auth_schema_marks_sql() -> String {
+    format!("({})", AUTH_SCHEMA_MARKS.iter().map(|m| literal(m)).collect::<Vec<_>>().join(", "))
+}
 
 /// The lock-owner test both claims readers use: the temp table `rel` is the
 /// definer's (the migrator's). Same text as `k2.actor_info()`.
@@ -501,11 +527,22 @@ $k2c$;
     Some(s)
 }
 
-/// Is schema `auth` in this database K2's, absent, or someone else's?
-/// The query (any role) prints `none`, `k2` or `other`.
-pub const AUTH_SCHEMA_OWNER_QUERY: &str = "SELECT CASE WHEN n.oid IS NULL THEN 'none' \
-     WHEN obj_description(n.oid, 'pg_namespace') = 'k2 compat: auth schema (prd-app-supabase-compat-v1)' THEN 'k2' \
-     ELSE 'other' END FROM (SELECT 1) one LEFT JOIN pg_catalog.pg_namespace n ON n.nspname = 'auth';";
+/// What [`auth_schema_owner_query`] prints when schema `auth` is ours. An
+/// answer between the daemon and its own query, never shown.
+pub const AUTH_SCHEMA_OURS: &str = "k2";
+
+/// Is schema `auth` in this database ours, absent, or someone else's?
+/// The query (any role) prints `none`, [`AUTH_SCHEMA_OURS`] (either mark in
+/// [`AUTH_SCHEMA_MARKS`]) or `other`.
+pub fn auth_schema_owner_query() -> String {
+    format!(
+        "SELECT CASE WHEN n.oid IS NULL THEN 'none' \
+         WHEN obj_description(n.oid, 'pg_namespace') IN {marks} THEN {ours} \
+         ELSE 'other' END FROM (SELECT 1) one LEFT JOIN pg_catalog.pg_namespace n ON n.nspname = 'auth';",
+        marks = auth_schema_marks_sql(),
+        ours = literal(AUTH_SCHEMA_OURS)
+    )
+}
 
 /// Put this database's claims key, as the database's migrator (the key's
 /// owner; never the superuser, so an App trigger on the table runs unprivileged).
@@ -598,9 +635,35 @@ mod tests {
         assert!(s.contains("REVOKE ALL ON TABLE auth.users FROM PUBLIC, anon, authenticated, service_role;"), "{s}");
         assert!(s.contains("REVOKE ALL ON TABLE k2.claims_key FROM PUBLIC;"), "{s}");
         assert!(s.contains("encrypted_password text CHECK (encrypted_password IS NULL)"), "{s}");
-        assert!(AUTH_SCHEMA_OWNER_QUERY.contains(AUTH_SCHEMA_MARK));
+        assert!(auth_schema_owner_query().contains(AUTH_SCHEMA_MARK));
         assert!(!s.contains("{{") && !s.contains("}}"), "format escapes: {s}");
         assert!(auth_schema_sql("ws_jobs", "bad name").is_none());
+    }
+
+    #[test]
+    fn the_first_mark_is_frozen_and_the_writer_still_writes_it() {
+        // Byte for byte the mark every box and older daemon knows.
+        assert_eq!(AUTH_SCHEMA_MARK_K2, "k2 compat: auth schema (prd-app-supabase-compat-v1)");
+        assert_eq!(AUTH_SCHEMA_MARK_NEUTRAL, "app compat: auth schema (prd-app-supabase-compat-v1)");
+        // This release writes the first mark; the next one flips the switch.
+        assert!(!AUTH_SCHEMA_WRITES_NEUTRAL_MARK);
+        assert_eq!(AUTH_SCHEMA_MARK, AUTH_SCHEMA_MARK_K2);
+        let s = auth_schema_sql("ws_jobs", "ws_jobs_authenticator").unwrap();
+        assert_eq!(s.matches("COMMENT ON SCHEMA auth IS").count(), 1, "{s}");
+        assert!(s.contains("COMMENT ON SCHEMA auth IS 'k2 compat: auth schema (prd-app-supabase-compat-v1)';\n"), "{s}");
+        assert!(!s.contains(AUTH_SCHEMA_MARK_NEUTRAL), "{s}");
+    }
+
+    #[test]
+    fn the_owner_query_takes_either_mark_as_ours() {
+        let marks = auth_schema_marks_sql();
+        assert_eq!(marks, "('k2 compat: auth schema (prd-app-supabase-compat-v1)', 'app compat: auth schema (prd-app-supabase-compat-v1)')");
+        let q = auth_schema_owner_query();
+        assert!(q.contains(&format!("WHEN obj_description(n.oid, 'pg_namespace') IN {marks} THEN {}", literal(AUTH_SCHEMA_OURS))), "{q}");
+        for m in AUTH_SCHEMA_MARKS {
+            assert_eq!(q.matches(&literal(m)).count(), 1, "{m}: {q}");
+        }
+        assert!(q.contains("THEN 'none'") && q.contains("ELSE 'other' END"), "{q}");
     }
 
     #[test]

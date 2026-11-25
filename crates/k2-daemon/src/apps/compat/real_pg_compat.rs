@@ -19,6 +19,7 @@
 use std::collections::HashMap;
 
 use k2_core::deploy::store;
+use k2_root_proto::k2_auth::{AUTH_SCHEMA_MARK_K2, AUTH_SCHEMA_MARK_NEUTRAL, AUTH_SCHEMA_OURS};
 use serde_json::{json, Value as J};
 
 use crate::compute_routes::Who;
@@ -329,6 +330,35 @@ fn real_pg_compat_identity_and_policy_drill() {
         );
         check(&format!("{who}: a planted claims lock is ignored"), rows(&o) == vec!["null"], &o, &mut fails);
     }
+
+    // ── the auth schema's mark: this release writes the first form and reads
+    // both it and the neutral form as ours (the next release writes the neutral one) ──
+    let mark_q = "SELECT obj_description('auth'::regnamespace, 'pg_namespace');";
+    let owner = || crate::sql::routes::with_test_ops(srv, || crate::sql::compat_ops::auth_schema_owner(srv, &db));
+    let m = srv.su(&db, mark_q);
+    check("compat on still writes the first mark on schema auth", m == vec![AUTH_SCHEMA_MARK_K2.to_string()], &m, &mut fails);
+    let o = owner();
+    check("an auth schema with the first mark is ours", o.as_ref().is_ok_and(|o| o == AUTH_SCHEMA_OURS), format!("{o:?}"), &mut fails);
+    srv.su(&db, &format!("COMMENT ON SCHEMA auth IS '{AUTH_SCHEMA_MARK_NEUTRAL}';"));
+    let o = owner();
+    check("an auth schema with the neutral mark is ours", o.as_ref().is_ok_and(|o| o == AUTH_SCHEMA_OURS), format!("{o:?}"), &mut fails);
+    let w = crate::sql::routes::with_test_ops(srv, || crate::sql::ops::grant_access(srv, &secrets, None, &db, &writer_ws, "write", false, &[]));
+    check("the privilege sync runs under the neutral mark", w.is_ok(), format!("{w:?}"), &mut fails);
+    for who in [agent.as_str(), writer.as_str()] {
+        let o = srv.script(who, &db, "SELECT count(*) FROM auth.users;");
+        check(&format!("under the neutral mark the privilege sync skips auth: {who} can't read auth.users"), o.as_ref().err().is_some_and(|e| e.contains("permission denied")), &o, &mut fails);
+    }
+    let again = call(srv, super::routes::ON, json!({ "app": APP, "db": db }));
+    check("compat on takes an auth schema with the neutral mark", again.is_ok(), &again, &mut fails);
+    let m = srv.su(&db, mark_q);
+    check("compat on writes the first mark again (this release)", m == vec![AUTH_SCHEMA_MARK_K2.to_string()], &m, &mut fails);
+    srv.su(&db, "COMMENT ON SCHEMA auth IS 'an App''s own auth';");
+    let o = owner();
+    check("an auth schema with another comment is someone else's", o.as_ref().is_ok_and(|o| o == "other"), format!("{o:?}"), &mut fails);
+    let refused = call(srv, super::routes::ON, json!({ "app": APP, "db": db }));
+    check("compat on refuses an auth schema with another comment", refused.as_ref().err().is_some_and(|e| e.contains("compat_auth_schema_taken")), &refused, &mut fails);
+    srv.su(&db, &format!("COMMENT ON SCHEMA auth IS '{AUTH_SCHEMA_MARK_K2}';"));
+
     let o = door(srv, &authn, &db, "service_role", &service, "SELECT count(*) FROM k2.claims_key;");
     check("service_role (BYPASSRLS) still can't read the claims key", rows(&o).join(" ").contains("permission denied"), &o, &mut fails);
     for (what, q) in [

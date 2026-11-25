@@ -1,6 +1,7 @@
 //! `agents nft apply|remove|status` (protocol 20, Agent Isolation M2's
 //! log-only table) over the temp root and test doubles of `tests.rs`. The
-//! fake nft keeps the last file it was fed as "the loaded table" and lists
+//! fake nft keeps, per table name, the last file it was fed as "the loaded
+//! table" and lists
 //! it back; nothing runs nft for real. `real_owners` is off here (no root
 //! on the test runner), so the slices' ownership checks are the box rows'.
 
@@ -8,7 +9,7 @@ use std::cell::RefCell;
 use std::os::unix::fs::MetadataExt;
 
 use super::*;
-use k2_root_proto::agent_nft::{ruleset, AppLine, BoxKind, NftLayout, STATE_FILE};
+use k2_root_proto::agent_nft::{ruleset, state_file, AppLine, NftLayout};
 use k2_root_proto::apps::{NFT, NFT_APPS_STATE};
 
 const UNIT: &str = "/system.slice/k2-daemon.service";
@@ -16,11 +17,19 @@ const PORT: &str = "41234";
 const TOP: &str = "/sys/fs/cgroup/k2agents.slice";
 const OPEN: &str = "/sys/fs/cgroup/k2agents.slice/k2agents-open.slice";
 const FENCED: &str = "/sys/fs/cgroup/k2agents.slice/k2agents-fenced.slice";
+/// The k2 daemon user's table.
+const K2T: &str = "k2agents_1001";
+
+/// The k2 daemon user's record.
+fn rec() -> String {
+    state_file(K2_UID)
+}
 
 /// What the fake nft holds.
 #[derive(Default)]
 struct Nft {
-    loaded: Option<String>,
+    /// Table name → the file that loaded it.
+    tables: std::collections::BTreeMap<String, String>,
     /// Files fed to `nft -f -`, in order.
     files: Vec<String>,
     /// Re-make this cgroup (relative to the root) during the next N loads.
@@ -48,11 +57,17 @@ fn nft_box() -> (T, Rc<RefCell<Nft>>) {
                     st.remake_during_load = Some((rel, left - 1));
                 }
             }
-            st.loaded = if text.contains("delete table inet k2agents") { None } else { Some(text) };
+            let name = text.split_whitespace().nth(2).expect("table inet <name> first").trim_end_matches('{').to_string();
+            assert!(name.starts_with("k2agents_"), "{text}");
+            if text.contains(&format!("delete table inet {name}\n")) {
+                st.tables.remove(&name);
+            } else {
+                st.tables.insert(name, text);
+            }
             return ok("");
         }
-        if args == ["list", "table", "inet", "k2agents"] {
-            return match &st.loaded {
+        if args.len() == 4 && args[..3] == ["list", "table", "inet"] {
+            return match st.tables.get(&args[3]) {
                 Some(t) => ok(t),
                 None => ExecOut { status: 1, stdout: vec![], stderr: b"Error: No such file or directory".to_vec() },
             };
@@ -84,7 +99,6 @@ fn layout(ports: &[u16]) -> NftLayout {
         manager: None,
         manager_apps: None,
         user_slice: false,
-        box_kind: BoxKind::Server,
     }
 }
 
@@ -117,7 +131,7 @@ fn agents_nft_apply_loads_the_rendered_table_in_one_nft_f() {
     assert_eq!(nft.borrow().files, vec![want.clone()], "exactly one nft -f, the rendered file");
     assert_eq!(nft_calls(&t).iter().filter(|c| *c == "-f -").count(), 1);
     // What it loaded is on record, inode by inode.
-    let rec: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(t.p(STATE_FILE)).expect("the record")).unwrap();
+    let rec: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(t.p(&rec())).expect("the record")).unwrap();
     assert_eq!(rec["text"], want);
     assert_eq!(rec["ports"], serde_json::json!([41234]));
     let paths: Vec<&str> = rec["cgroups"].as_array().unwrap().iter().map(|c| c["path"].as_str().unwrap()).collect();
@@ -173,12 +187,12 @@ fn agents_nft_status_says_missing_when_the_table_is_flushed_or_never_loaded() {
     assert_eq!((v["state"].as_str(), v["table"].as_bool()), (Some("missing"), Some(false)), "{v}");
     assert!(whys(&v).contains("never applied"), "{v}");
     ok(&t.call(&["agents", "nft", "apply", PORT]));
-    nft.borrow_mut().loaded = None; // another program ran `nft flush ruleset`
+    nft.borrow_mut().tables.remove(K2T); // another program ran `nft flush ruleset`
     let v = status(&t);
     assert_eq!(v["state"], "missing", "{v}");
     assert!(whys(&v).contains("flushed by another program"), "{v}");
     // A table of another shape under the same name is not ours.
-    nft.borrow_mut().loaded = Some("table inet k2agents {\n\tchain out {\n\t}\n}\n".into());
+    nft.borrow_mut().tables.insert(K2T.into(), "table inet k2agents_1001 {\n\tchain out {\n\t}\n}\n".into());
     let v = status(&t);
     assert_eq!(v["state"], "stale", "{v}");
     assert!(whys(&v).contains("not this helper's stage-1 table"), "{v}");
@@ -197,7 +211,7 @@ fn agents_nft_status_is_stale_when_the_layout_moved_since_the_load() {
     assert!(w.contains("came") && w.contains("user.slice/user-1001.slice/user@1001.service") && w.contains("user.slice"), "{w}");
     ok(&t.call(&["agents", "nft", "apply", PORT]));
     assert_eq!(status(&t)["state"], "logging");
-    let text = nft.borrow().loaded.clone().unwrap();
+    let text = nft.borrow().tables.get(K2T).cloned().unwrap();
     assert!(text.contains("socket cgroupv2 level 3 \"user.slice/user-1001.slice/user@1001.service\" counter name \"manager\" accept"), "{text}");
     assert!(text.contains("socket cgroupv2 level 1 \"user.slice\" counter name \"user\" accept"), "{text}");
 }
@@ -211,7 +225,7 @@ fn agents_nft_apps_get_their_own_ports_on_their_own_cgroups_only() {
     // acme runs as a process App; ghost has no cgroup now.
     mkdirs(&t.root, &["/sys/fs/cgroup/k2apps.slice/k2app-process@acme.service"]);
     ok(&t.call(&["agents", "nft", "apply", PORT]));
-    let text = nft.borrow().loaded.clone().unwrap();
+    let text = nft.borrow().tables.get(K2T).cloned().unwrap();
     let want = ruleset(&NftLayout {
         apps: vec![AppLine { path: "k2apps.slice/k2app-process@acme.service".into(), ports: vec![38601, 38901] }],
         apps_slice: true,
@@ -271,7 +285,7 @@ fn agents_nft_refuses_before_agents_setup() {
     assert_eq!(o.code, exit::STATE, "{}", o.stderr);
     assert!(o.stderr.contains("agents setup first"), "{}", o.stderr);
     assert!(nft.borrow().files.is_empty(), "nothing loaded");
-    assert!(!t.p(STATE_FILE).exists());
+    assert!(!t.p(&rec()).exists());
 }
 
 #[test]
@@ -307,8 +321,8 @@ fn agents_nft_remove_deletes_the_table_and_the_record() {
     ok(&o);
     let v = js(&o);
     assert_eq!((v["removedTable"].as_bool(), v["removedRecord"].as_bool()), (Some(true), Some(true)), "{v}");
-    assert_eq!(nft.borrow().files.last().map(String::as_str), Some("table inet k2agents\ndelete table inet k2agents\n"));
-    assert!(nft.borrow().loaded.is_none() && !t.p(STATE_FILE).exists());
+    assert_eq!(nft.borrow().files.last().map(String::as_str), Some("table inet k2agents_1001\ndelete table inet k2agents_1001\n"));
+    assert!(!nft.borrow().tables.contains_key(K2T) && !t.p(&rec()).exists());
     let v = js(&t.call(&["agents", "nft", "remove"]));
     assert_eq!(v["changed"], false, "nothing left: {v}");
     assert_eq!(status(&t)["state"], "missing");
@@ -324,5 +338,66 @@ fn agents_nft_rides_protocol_20_and_its_own_namespace_flag() {
     assert_eq!(v["namespaces"]["agentnft"], true, "{v}");
     assert_eq!(v["namespaces"]["agentscope"], true, "additive");
     assert!(crate::BUILD_MARKER.contains(" proto=20 "), "{}", crate::BUILD_MARKER);
-    assert!(STATE_FILE.starts_with(&format!("{STATE_DIR}/")), "the record sits in the helper's state dir");
+    assert_eq!(rec(), format!("{STATE_DIR}/agents-nft-1001.json"), "the record sits in the helper's state dir, one per daemon user");
+}
+
+/// Review F2 (two daemons on one box, k2 and k2std): each has its own table
+/// and record. One applies, the other applies, either one's remove and
+/// status touch only its own; a daemon with scopes off can't delete the
+/// other's table.
+#[test]
+fn agents_nft_two_daemons_keep_their_own_tables() {
+    const STD_PID: i32 = 7100;
+    const STD_UID: u32 = 1002;
+    const STD_UNIT: &str = "/system.slice/k2-daemon-std.service";
+    let (t, nft) = nft_box();
+    let toml = "[[daemon]]\nuser = \"k2\"\nunit = \"k2-daemon.service\"\nscope = \"system\"\n\
+                [[daemon]]\nuser = \"k2std\"\nunit = \"k2-daemon-std.service\"\nscope = \"system\"\n";
+    std::fs::write(t.p(DAEMON_TOML), toml).unwrap();
+    mkdirs(&t.root, &[&format!("/proc/{STD_PID}"), &format!("/sys/fs/cgroup{STD_UNIT}")]);
+    std::fs::write(t.p(&format!("/proc/{STD_PID}/cgroup")), format!("0::{STD_UNIT}/daemon\n")).unwrap();
+    {
+        let mut p = t.procs.0.borrow_mut();
+        p.users.insert("k2std".into(), STD_UID);
+        p.procs.insert(STD_PID, P { exe: "/home/k2std/.local/bin/k2-daemon".into(), exe_owner: STD_UID, ppid: 1, ruid: STD_UID, sid: STD_PID });
+    }
+    t.exec.0.borrow_mut().main_pids.insert("k2-daemon-std.service".into(), STD_PID);
+    let as_std = |on: bool| {
+        let mut p = t.procs.0.borrow_mut();
+        let sudo = p.procs.get_mut(&SUDO_PID).unwrap();
+        (sudo.ppid, sudo.sid) = if on { (STD_PID, STD_PID) } else { (DAEMON_PID, DAEMON_PID) };
+        p.own_sid = if on { STD_PID } else { DAEMON_PID };
+    };
+
+    ok(&t.call(&["agents", "nft", "apply", PORT]));
+    as_std(true);
+    let v = js(&{
+        let o = t.call(&["agents", "nft", "apply", "41300"]);
+        ok(&o);
+        o
+    });
+    assert_eq!((v["tableName"].as_str(), v["uid"].as_u64(), v["state"].as_str()), (Some("k2agents_1002"), Some(1002), Some("logging")), "{v}");
+    let tables: Vec<String> = nft.borrow().tables.keys().cloned().collect();
+    assert_eq!(tables, ["k2agents_1001", "k2agents_1002"], "one table per daemon user");
+    let std_text = nft.borrow().tables.get("k2agents_1002").cloned().unwrap();
+    assert!(std_text.contains("meta skuid 1002 ") && std_text.contains("\"system.slice/k2-daemon-std.service\"") && !std_text.contains("skuid 1001"), "{std_text}");
+    assert!(t.p(&state_file(STD_UID)).exists() && t.p(&rec()).exists());
+
+    // k2std removes (its scopes turned off): k2's table and record stay,
+    // and k2's status is still logging.
+    let v = js(&{
+        let o = t.call(&["agents", "nft", "remove"]);
+        ok(&o);
+        o
+    });
+    assert_eq!(v["removedTable"], true, "{v}");
+    assert_eq!(nft.borrow().files.last().map(String::as_str), Some("table inet k2agents_1002\ndelete table inet k2agents_1002\n"));
+    assert!(nft.borrow().tables.contains_key(K2T) && t.p(&rec()).exists(), "the other daemon's table and record are untouched");
+    assert!(!t.p(&state_file(STD_UID)).exists());
+    as_std(false);
+    assert_eq!(status(&t)["state"], "logging", "k2's own table is current");
+    // A daemon's status never reads another's table.
+    as_std(true);
+    let v = status(&t);
+    assert_eq!((v["state"].as_str(), v["tableName"].as_str()), (Some("missing"), Some("k2agents_1002")), "{v}");
 }

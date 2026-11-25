@@ -23,7 +23,6 @@ fn server() -> NftLayout {
         manager: Some(MANAGER.into()),
         manager_apps: None,
         user_slice: true,
-        box_kind: BoxKind::Server,
     }
 }
 
@@ -38,14 +37,13 @@ fn bare() -> NftLayout {
         manager: None,
         manager_apps: None,
         user_slice: false,
-        box_kind: BoxKind::Server,
     }
 }
 
 /// The rules part of [`ruleset`] for [`server`], written out by hand: the
-/// table a box row compares `nft list table inet k2agents` with.
+/// table a box row compares `nft list table inet k2agents_<uid>` with.
 const SERVER_RULES: &[&str] = &[
-    "table inet k2agents {",
+    "table inet k2agents_1001 {",
     "\tset k2_ports {",
     "\t\ttype inet_service",
     "\t\tflags interval",
@@ -96,7 +94,7 @@ const SERVER_RULES: &[&str] = &[
 
 /// The part of the file after the declarations and the flushes.
 fn rules_part(text: &str) -> &str {
-    let mark = "flush set inet k2agents fenced_ports\n";
+    let mark = "flush set inet k2agents_1001 fenced_ports\n";
     let i = text.find(mark).unwrap_or_else(|| panic!("no flush of fenced_ports:\n{text}"));
     &text[i + mark.len()..]
 }
@@ -111,10 +109,10 @@ fn agent_nft_server_table_is_exactly_the_designed_text() {
 #[test]
 fn agent_nft_file_declares_then_flushes_then_loads_in_one_transaction() {
     let text = ruleset(&server()).expect("renders");
-    let decl = text.find("table inet k2agents {\n\tcounter daemon {").expect("the declarations first");
-    let flush = text.find("\nflush table inet k2agents\n").expect("flush table");
-    let f1 = text.find("\nflush set inet k2agents k2_ports\n").expect("flush k2_ports");
-    let f2 = text.find("\nflush set inet k2agents fenced_ports\n").expect("flush fenced_ports");
+    let decl = text.find("table inet k2agents_1001 {\n\tcounter daemon {").expect("the declarations first");
+    let flush = text.find("\nflush table inet k2agents_1001\n").expect("flush table");
+    let f1 = text.find("\nflush set inet k2agents_1001 k2_ports\n").expect("flush k2_ports");
+    let f2 = text.find("\nflush set inet k2agents_1001 fenced_ports\n").expect("flush fenced_ports");
     let rules = text.find("\tchain out {\n\t\ttype filter hook output priority filter; policy accept;\n\t\tmeta skuid").expect("the rules");
     assert_eq!(decl, 0, "{text}");
     assert!(decl < flush && flush < f1 && f1 < f2 && f2 < rules, "{text}");
@@ -139,7 +137,7 @@ fn agent_nft_file_declares_then_flushes_then_loads_in_one_transaction() {
 
 #[test]
 fn agent_nft_stage_1_never_drops_or_rejects_and_every_log_line_accepts() {
-    for l in [server(), bare(), NftLayout { box_kind: BoxKind::Desktop, manager_apps: Some(format!("{MANAGER}/k2apps.slice")), ..server() }] {
+    for l in [server(), bare(), NftLayout { manager_apps: Some(format!("{MANAGER}/k2apps.slice")), ..server() }] {
         let text = ruleset(&l).expect("renders");
         for bad in ["drop", "reject", "queue", "return", "goto"] {
             assert!(!text.split_whitespace().any(|w| w == bad), "{bad} in stage 1:\n{text}");
@@ -206,14 +204,13 @@ fn agent_nft_every_cgroup_in_the_text_is_one_the_helper_records() {
 }
 
 #[test]
-fn agent_nft_desktop_logs_the_manager_tree_and_a_server_counts_it() {
+fn agent_nft_the_managers_tree_is_counted_and_comes_after_its_k2apps_slice() {
+    // The helper serves system-unit daemons only (a server): the K2 user's
+    // manager gets the open agents' policy, counted, never a desktop's
+    // log-only line (review: that line could never be set).
     let server_text = ruleset(&server()).expect("renders");
     assert!(server_text.contains(&format!("\"{MANAGER}\" counter name \"manager\" accept")));
-    assert!(!server_text.contains(LogLine::ManagerDesktop.prefix()));
-    let desk = ruleset(&NftLayout { box_kind: BoxKind::Desktop, ..server() }).expect("renders");
-    assert!(desk.contains(&format!(
-        "\"{MANAGER}\" counter name \"manager\" limit rate 2/second burst 5 packets log prefix \"k2agents: manager desktop \" level info accept"
-    )));
+    assert!(!server_text.contains("manager desktop"));
     // The manager's k2apps.slice comes before the manager's own line.
     let ma = format!("{MANAGER}/k2apps.slice");
     let t = ruleset(&NftLayout { manager_apps: Some(ma.clone()), ..server() }).expect("renders");
@@ -295,7 +292,7 @@ fn agent_nft_log_lines_are_distinct_and_each_shows_up() {
         seen.push(l.prefix());
         assert!(!l.enforce().is_empty());
     }
-    let full = ruleset(&NftLayout { box_kind: BoxKind::Desktop, ..server() }).expect("renders");
+    let full = ruleset(&server()).expect("renders");
     for l in LogLine::ALL {
         assert!(full.contains(&format!("log prefix \"{}\"", l.prefix())), "{:?} never logged", l);
     }
@@ -310,7 +307,8 @@ fn agent_nft_listing_shape_drops_only_the_counts() {
     assert!(!listing_is_stage1("table inet k2agents {\n\tchain k2uid_s2 {\n\t}\n}\n"));
     let c = a.replace("k2_local", "k2_other");
     assert_ne!(listing_shape(a), listing_shape(&c), "a changed rule shows");
-    assert_eq!(remove_script(), "table inet k2agents\ndelete table inet k2agents\n");
+    assert_eq!(remove_script(1001), "table inet k2agents_1001\ndelete table inet k2agents_1001\n");
+    assert_eq!(remove_script(1002), "table inet k2agents_1002\ndelete table inet k2agents_1002\n");
 }
 
 #[test]
@@ -358,7 +356,7 @@ fn agent_nft_verbs_parse_round_trip_and_are_daemon_only() {
 #[test]
 fn agent_nft_internet_is_counted_not_logged_and_logs_are_sampled() {
     assert_eq!(LOG_RATE, "2/second burst 5 packets");
-    let text = ruleset(&NftLayout { box_kind: BoxKind::Desktop, ..server() }).expect("renders");
+    let text = ruleset(&server()).expect("renders");
     assert!(text.contains("\t\tcounter name \"fenced_internet\" accept\n"), "{text}");
     let logged: Vec<&str> = text.lines().filter(|l| l.contains(" log prefix ")).collect();
     assert!(!logged.is_empty());
@@ -380,4 +378,20 @@ fn agent_nft_broadcast_and_multicast_are_lan() {
     assert!(at("fib daddr type local counter name \"fenced_local\"") < b);
     assert!(b < at("ip daddr {") && b < at("counter name \"fenced_internet\""));
     assert!(fenced.contains("\t\tfib daddr type { broadcast, multicast } accept\n"), "{fenced}");
+}
+
+/// Review F2 (two daemons on one box): each daemon user's own table name,
+/// record and skuid; one's file never names the other's table.
+#[test]
+fn agent_nft_one_table_and_record_per_daemon_user() {
+    assert_eq!(table_name(1001), "k2agents_1001");
+    assert_eq!(state_file(1002), "/var/lib/k2-root-helper/agents-nft-1002.json");
+    let a = ruleset(&server()).expect("renders");
+    let b = ruleset(&NftLayout { uid: 1002, daemon_cgroup: "system.slice/k2-daemon-std.service".into(), ..server() }).expect("renders");
+    assert!(b.contains("table inet k2agents_1002 {") && b.contains("meta skuid 1002 ct state new"), "{b}");
+    assert!(!b.contains("k2agents_1001") && !a.contains("k2agents_1002"));
+    for t in [&a, &b] {
+        let names: std::collections::BTreeSet<&str> = t.match_indices("inet k2agents_").map(|(i, _)| t[i + 5..].split([' ', '\n']).next().unwrap()).collect();
+        assert_eq!(names.len(), 1, "one table per file: {names:?}");
+    }
 }

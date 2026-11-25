@@ -4,7 +4,7 @@
 # helper protocol 20 (`agents nft apply|remove|status`), the daemon's hook
 # (k2-daemon agent_isolation_nft).
 #
-# Isolation test boxes only (k2-pool-31: Ubuntu 24.04, nft 1.0.9, kernel
+# Isolation test boxes only (written for Ubuntu 24.04, nft 1.0.9, kernel
 # 6.8). Run as the test daemon's user (the one with sudo), from a checkout:
 #   scripts/agent-isolation-nft-rows.sh <artifact-dir> <helper-dir>
 # <artifact-dir>: k2-daemon, k2-ptyd, k2 (the test build); <helper-dir>:
@@ -21,8 +21,10 @@
 #   - the root helper, daemon.toml and sudoers: recorded first (sha256 and a
 #     copy under /root/pre-nft-rows-<stamp>), the test build installed for
 #     the test unit, the recorded files put back byte for byte;
-#   - the `inet k2agents` table and the helper's record of it
-#     (/var/lib/k2-root-helper/agents-nft.json): removed;
+#   - the test user's `inet k2agents_<uid>` table and the helper's record
+#     of it (/var/lib/k2-root-helper/agents-nft-<uid>.json): removed (one
+#     table and record per daemon user: the box's own K2's, if any, is
+#     never touched);
 #   - the test unit's drop-in zz-k2-nft-rows.conf (row 7a): removed;
 #   - its own listeners (TCP and UDP on free ports) and probe units: ended.
 # It never stops, restarts or reconfigures the box's own K2
@@ -50,7 +52,8 @@ gid="$(id -g)"
 helper=/usr/local/libexec/k2-root-helper
 toml=/etc/k2-root-helper/daemon.toml
 sudoers=/etc/sudoers.d/k2-root-helper
-record=/var/lib/k2-root-helper/agents-nft.json
+table="k2agents_$uid"
+record="/var/lib/k2-root-helper/agents-nft-$uid.json"
 dropin_dir="/etc/systemd/system/$unit.d"
 dropin="$dropin_dir/zz-k2-nft-rows.conf"
 stamp="$(date -u +%Y%m%dT%H%M%SZ)"
@@ -98,13 +101,13 @@ restore() {
     sudo systemctl daemon-reload
     sudo systemctl stop "$unit" 2>/dev/null
     sudo systemctl kill --signal=KILL "$unit" 2>/dev/null
-    sudo nft delete table inet k2agents 2>/dev/null
+    sudo nft delete table inet "$table" 2>/dev/null
     sudo rm -f "$record"
     sudo cp -p "$backup/helper.bin" "$helper"
     sudo cp -p "$backup/daemon.toml" "$toml"
     sudo cp -p "$backup/sudoers" "$sudoers"
     after="$(sums)"
-    echo "restored: sha256 $after · $([ "$after" = "$before" ] && echo identical || echo DIFFERENT) · table $(sudo nft list table inet k2agents >/dev/null 2>&1 && echo STILL-THERE || echo gone) · the box's own k2-daemon.service pid $(box_k2_pid) (before: $box_pid_before) $(systemctl is-active k2-daemon.service)"
+    echo "restored: sha256 $after · $([ "$after" = "$before" ] && echo identical || echo DIFFERENT) · table $(sudo nft list table inet "$table" >/dev/null 2>&1 && echo STILL-THERE || echo gone) · the box's own k2-daemon.service pid $(box_k2_pid) (before: $box_pid_before) $(systemctl is-active k2-daemon.service)"
     rm -rf "$work"
 }
 trap restore EXIT
@@ -137,8 +140,8 @@ full_restart() { sudo systemctl kill --signal=KILL "$unit" 2>/dev/null; sudo sys
 nft_boot() { boot_status | jq_py 'print(json.dumps(v["agentIsolation"]["nft"]))'; }
 nft_layout() { k2c agent isolation layout status --json 2>/dev/null | jq_py 'print(json.dumps(v.get("nft")))'; }
 state_of() { jq_py 'print(v.get("state"))'; }
-listing() { sudo nft list table inet k2agents 2>&1; }
-counter() { sudo nft list counter inet k2agents "$1" 2>/dev/null | sed -n 's/.*packets \([0-9]*\).*/\1/p' | head -1; }
+listing() { sudo nft list table inet "$table" 2>&1; }
+counter() { sudo nft list counter inet "$table" "$1" 2>/dev/null | sed -n 's/.*packets \([0-9]*\).*/\1/p' | head -1; }
 
 full_restart || exit 1
 
@@ -249,16 +252,16 @@ any_log() { sleep 1; klog_since "$1" | grep -F "k2agents: " | grep -E "SPT=$2 DP
 
 # ── row 1a: apply → the loaded table is the intended text ───────────────
 # The record holds the exact file the helper fed to nft -f; every rule line
-# of it, folded, must be in `nft list table inet k2agents`, and every port
+# of it, folded, must be in `nft list table inet k2agents_<uid>`, and every port
 # of the sets. No drop or reject anywhere in the listing.
 sudo cat "$record" >"$work/record.json" 2>/dev/null
 listing >"$work/list1.txt"
-cmp_out="$(python3 -I - "$work/record.json" "$work/list1.txt" <<'PY'
+cmp_out="$(python3 -I - "$work/record.json" "$work/list1.txt" "$table" <<'PY'
 import json, re, sys
 rec = json.load(open(sys.argv[1]))
 listed = open(sys.argv[2]).read()
 fold = lambda s: " ".join(s.split())
-rules = rec["text"].split("flush set inet k2agents fenced_ports\n", 1)[1]
+rules = rec["text"].split("flush set inet %s fenced_ports\n" % sys.argv[3], 1)[1]
 have = {fold(l) for l in listed.splitlines()}
 missing = []
 for l in rules.splitlines():
@@ -428,11 +431,11 @@ fi
 restart_daemon
 a1="$(nft_boot)"
 s1="$(nft_layout | state_of)"
-ino1="$(sudo python3 -I -c 'import json; r=json.load(open("/var/lib/k2-root-helper/agents-nft.json")); print([c["ino"] for c in r["cgroups"] if c["line"]=="daemon"][0])')"
+ino1="$(sudo python3 -I -c 'import json, sys; r=json.load(open("/var/lib/k2-root-helper/agents-nft-%s.json" % sys.argv[1])); print([c["ino"] for c in r["cgroups"] if c["line"]=="daemon"][0])' "$uid")"
 full_restart
 a2="$(nft_boot)"
 s2="$(nft_layout | state_of)"
-ino2="$(sudo python3 -I -c 'import json; r=json.load(open("/var/lib/k2-root-helper/agents-nft.json")); print([c["ino"] for c in r["cgroups"] if c["line"]=="daemon"][0])')"
+ino2="$(sudo python3 -I -c 'import json, sys; r=json.load(open("/var/lib/k2-root-helper/agents-nft-%s.json" % sys.argv[1])); print([c["ino"] for c in r["cgroups"] if c["line"]=="daemon"][0])' "$uid")"
 [ "$s1" = logging ] && [ "$s2" = logging ] && grep -q '"applied": true' <<<"$a1" && grep -q '"applied": true' <<<"$a2"
 row 5 $? "restart: $s1 · full stop and start: $s2 (the daemon unit's recorded inode $ino1 → $ino2) · /boot-status $(first_line <<<"$a2")"
 
@@ -539,7 +542,7 @@ row 9 $? "table current after ${w9}s · login-slice connect to the daemon port: 
 
 # ── row 1c: remove leaves nothing ───────────────────────────────────────
 # `layout off` with no scope live: agents teardown and agents nft remove.
-# After it: no inet k2agents table, no record, and /boot-status after a
+# After it: no inet k2agents_<uid> table, no record, and /boot-status after a
 # restart says off.
 for u in $(systemctl list-units --plain --no-legend 'k2-agent-nftrows*' 'k2-nft-rows-*' 2>/dev/null | awk '{print $1}'); do
     sudo systemctl stop "$u" 2>/dev/null

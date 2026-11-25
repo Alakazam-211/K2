@@ -1,6 +1,8 @@
 //! `agents nft apply|remove|status`, protocol 20 (`namespaces.agentnft`;
 //! Agent Isolation M2's nftables table, stage 1, `k2_root_proto::agent_nft`):
-//! one `inet k2agents` table for the daemon user's sockets that drops
+//! one `inet k2agents_<uid>` table per daemon user (two K2 daemons on one
+//! box each have their own and never touch the other's), for that user's
+//! sockets, that drops
 //! nothing. Every connection the enforce stage would refuse is counted,
 //! logged (`k2agents: …`) and accepted.
 //!
@@ -21,7 +23,8 @@
 //!   every named cgroup's inode before and after the load and loads again
 //!   when one changed in between ([`APPLY_TRIES`]; stage 1 then answers
 //!   `settled: false` and audits it, never fails). What it loaded (the
-//!   ports, the inodes, the text) goes to [`STATE_FILE`].
+//!   ports, the inodes, the text) goes to that user's record,
+//!   `agents-nft-<uid>.json` ([`state_file`]).
 //! - **Status** (read-only, no lock): `logging` when the table is there in
 //!   this stage's shape, every recorded inode is the live one, and the table
 //!   the helper would load now is the one it loaded; `stale` with each
@@ -34,8 +37,8 @@
 use std::os::unix::fs::MetadataExt;
 
 use k2_root_proto::agent_nft::{
-    cgroup_path_ok, fenced_cgroup, listing_is_stage1, manager_cgroup, open_cgroup, remove_script, ruleset, AppLine, BoxKind, LogLine, Named, NftLayout,
-    NftVerb, APPLY_TRIES, MODE, STATE_FILE, TABLE,
+    cgroup_path_ok, fenced_cgroup, listing_is_stage1, manager_cgroup, open_cgroup, remove_script, ruleset, state_file, table_name, AppLine, LogLine, Named,
+    NftLayout, NftVerb, APPLY_TRIES, MODE,
 };
 use k2_root_proto::apps::{app_cgroups, proxy_port_for_gateway, AppId, APPS_SLICE, GATEWAY_PORTS, NFT};
 use k2_root_proto::paths::STATE_DIR;
@@ -75,8 +78,9 @@ fn nft_present(ctx: &Ctx) -> bool {
 }
 
 /// `nft list table inet k2agents`, or `None` (no table, or nft failed).
-fn nft_list(ctx: &Ctx) -> Option<String> {
-    let out = ctx.exec.run(NFT, &["list".into(), "table".into(), "inet".into(), TABLE.into()], None).ok()?;
+/// `nft list table inet k2agents_<uid>`: this daemon user's table only.
+fn nft_list(ctx: &Ctx, uid: u32) -> Option<String> {
+    let out = ctx.exec.run(NFT, &["list".into(), "table".into(), "inet".into(), table_name(uid)], None).ok()?;
     (out.status == 0).then(|| String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
@@ -122,7 +126,7 @@ fn app_lines(ctx: &Ctx, uid: u32) -> HResult<Vec<AppLine>> {
 fn layout_now(ctx: &Ctx, who: &Caller, ports: &[u16]) -> HResult<NftLayout> {
     // `agents setup`'s caller check (the caller's own daemon.toml entry, a
     // system unit), and the unit from the caller's own main process.
-    let (entry, unit, uid) = daemon_unit(ctx, who)?;
+    let (_, unit, uid) = daemon_unit(ctx, who)?;
     require_slices(ctx)?;
     let daemon_cgroup = unit.trim_start_matches('/').to_string();
     if !cgroup_path_ok(&daemon_cgroup) {
@@ -139,9 +143,6 @@ fn layout_now(ctx: &Ctx, who: &Caller, ports: &[u16]) -> HResult<NftLayout> {
         manager,
         manager_apps,
         user_slice: exists(ctx, "user.slice"),
-        // The helper serves system-scope daemons only (`daemon_unit`): the
-        // daemon a system unit under its own user, a server (A2 ruling 3).
-        box_kind: if entry.scope == "system" { BoxKind::Server } else { BoxKind::Desktop },
     };
     layout.check().map_err(|e| Fail::state(format!("agents nft refused: {e}")))?;
     Ok(layout)
@@ -170,8 +171,8 @@ pub struct LoadedCgroup {
     pub ino: u64,
 }
 
-fn load_state(ctx: &Ctx) -> HResult<Option<Loaded>> {
-    match read_cfg(ctx, STATE_FILE, 256 * 1024)? {
+fn load_state(ctx: &Ctx, uid: u32) -> HResult<Option<Loaded>> {
+    match read_cfg(ctx, &state_file(uid), 256 * 1024)? {
         None => Ok(None),
         Some(b) => serde_json::from_slice(&b).map(Some).map_err(|_| Fail::state("agents-nft.json unreadable")),
     }
@@ -180,7 +181,7 @@ fn load_state(ctx: &Ctx) -> HResult<Option<Loaded>> {
 fn save_state(ctx: &Ctx, s: &Loaded) -> HResult<()> {
     let d = ensure_subdir(ctx, split(STATE_DIR).0, split(STATE_DIR).1)?;
     let bytes = serde_json::to_vec_pretty(s).map_err(|_| Fail::io("encode agents-nft.json"))?;
-    put(ctx, &d, split(STATE_FILE).1, &bytes).map(|_| ())
+    put(ctx, &d, split(&state_file(s.uid)).1, &bytes).map(|_| ())
 }
 
 fn inodes(ctx: &Ctx, named: &[Named]) -> Vec<Option<u64>> {
@@ -238,14 +239,14 @@ fn apply(ctx: &Ctx, who: &Caller, ports: &[u16]) -> HResult<J> {
 
 /// What `status` found, and why it isn't `logging`.
 fn status(ctx: &Ctx, who: &Caller) -> HResult<J> {
-    // The caller check first, whatever the box has.
-    daemon_unit(ctx, who)?;
+    // The caller check first, whatever the box has; the uid names the table.
+    let (_, _, uid) = daemon_unit(ctx, who)?;
     let log_lines: Vec<J> = LogLine::ALL.iter().map(|l| json!({ "prefix": l.prefix(), "enforce": l.enforce() })).collect();
     if !nft_present(ctx) {
-        return Ok(json!({ "ok": true, "nft": false, "table": false, "state": "missing", "mode": MODE, "why": [NO_NFT], "logLines": log_lines }));
+        return Ok(json!({ "ok": true, "nft": false, "table": false, "state": "missing", "mode": MODE, "why": [NO_NFT], "uid": uid, "tableName": table_name(uid), "logLines": log_lines }));
     }
-    let listed = nft_list(ctx);
-    let recorded = load_state(ctx)?;
+    let listed = nft_list(ctx, uid);
+    let recorded = load_state(ctx, uid)?;
     let mut why: Vec<String> = Vec::new();
     let mut cgroups: Vec<J> = Vec::new();
     let state = match (&listed, &recorded) {
@@ -314,7 +315,8 @@ fn status(ctx: &Ctx, who: &Caller) -> HResult<J> {
         "mode": MODE,
         "why": why,
         "ports": recorded.as_ref().map(|r| r.ports.clone()),
-        "uid": recorded.as_ref().map(|r| r.uid),
+        "uid": uid,
+        "tableName": table_name(uid),
         "cgroups": cgroups,
         "logLines": log_lines,
     }))
@@ -322,13 +324,16 @@ fn status(ctx: &Ctx, who: &Caller) -> HResult<J> {
 
 /// `agents nft remove`: the table (if any) and the state file.
 fn remove(ctx: &Ctx, who: &Caller) -> HResult<J> {
-    crate::daemon_unit::caller_entry(ctx, who)?;
-    let had = nft_present(ctx) && nft_list(ctx).is_some();
+    // `apply`'s caller check (a system unit's main process), and only the
+    // caller's own table and record: never another daemon's.
+    let (_, _, uid) = daemon_unit(ctx, who)?;
+    let had = nft_present(ctx) && nft_list(ctx, uid).is_some();
     if had {
-        ctx.run_ok(NFT, &["-f", "-"], Some(remove_script().as_bytes()))
+        ctx.run_ok(NFT, &["-f", "-"], Some(remove_script(uid).as_bytes()))
             .map_err(|f| Fail::state(format!("agents nft remove: nft refused ({})", f.msg)))?;
     }
-    let (dir, name) = split(STATE_FILE);
+    let file = state_file(uid);
+    let (dir, name) = split(&file);
     let (parent, dname) = split(dir);
     let record = unput(ctx, parent, Some(dname), name)?;
     Ok(json!({ "ok": true, "table": false, "changed": had || record, "removedTable": had, "removedRecord": record }))

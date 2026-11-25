@@ -3,9 +3,12 @@
 //! (`design-agent-isolation-m2-b4-nftables`, "nftables (rev 3.1)") with the
 //! A2 ruling (`ruling-agent-isolation-a2-user-manager`).
 //!
-//! One table, `inet k2agents`, written only by the root helper (`agents nft
-//! apply|remove|status`, daemon class). It matches sockets of **the K2
-//! user's uid only** (`meta skuid`), new connections only (`ct state new`),
+//! One table per daemon, `inet k2agents_<uid>` (the daemon user's uid: two
+//! K2 daemons on one box never touch each other's table or record), written
+//! only by the root helper (`agents nft apply|remove|status`, daemon class).
+//! It matches sockets of **that daemon user's uid only** (`meta skuid`), new
+//! connections only (`ct state new`, so loading it turns on conntrack for
+//! the box's traffic),
 //! TCP and UDP only, and names cgroups with `socket cgroupv2 level <n>
 //! "<path>"`. nft resolves each path to the cgroup's inode when the table
 //! loads, so the helper records those inodes and `status` says when the
@@ -13,7 +16,8 @@
 //!
 //! **Stage 1 drops nothing.** Every connection the enforce stage would
 //! refuse is counted (a named counter per line), logged with a line that
-//! starts `k2agents: ` (at most 20 lines a second per line) and accepted.
+//! starts `k2agents: ` (at most 2 lines a second per line, a burst of 5:
+//! [`LOG_RATE`]) and accepted.
 //! Lines that are allowed in both stages are counted only. The words after
 //! `k2agents: ` say which line it was ([`LogLine`]).
 //!
@@ -22,7 +26,7 @@
 //! k2uid_s1:  to one of K2's own ports on this box → k2_local
 //!            from the fenced slice, anywhere else → k2_fenced
 //! k2_local:  the daemon's unit (counted)            · each App's own ports from its cgroup (counted)
-//!            k2apps.slice, other ports (logged)     · the K2 user's manager (server: counted; desktop: logged)
+//!            k2apps.slice, other ports (logged)     · the K2 user's manager (counted: the helper serves system units only)
 //!            user.slice: the owner's logins (counted) · the open slice (counted)
 //!            the fenced slice to the daemon's port (logged: C1, refused once row 8 passes)
 //!            the fenced slice to any other K2 port (logged) · anything else: unlisted (logged)
@@ -44,7 +48,12 @@
 //! - a new table shape deletes the old one in the same transaction (the
 //!   declarations only add, so `k2uid_s1` would stay behind);
 //! - the root-level apply (C3, `ExecStartPre=+`) comes with enforce; per-
-//!   scope port rules must handle staleness at every session start.
+//!   scope port rules must handle staleness at every session start;
+//! - the heartbeat port comes from the daemon's memory, not the
+//!   `heartbeat.port` file; box row 4a runs on a real App; a pre-existing
+//!   `inet k2agents_<uid>` table K2 didn't make is refused, or adopted only
+//!   with care; and `ct state new` turns conntrack on for the box (said in
+//!   the docs).
 //!
 //! Everything here is pure: the layout the helper reads off the box
 //! ([`NftLayout`]), the table's text ([`ruleset`]), the cgroups it names
@@ -53,10 +62,16 @@
 
 use crate::agent_scope::{FENCED_SLICE, OPEN_SLICE, TOP_SLICE};
 
-/// The table (`inet`): its own, beside `inet k2app` and the cell tables. A
-/// packet passes only when no base chain drops it, so this table can't
-/// loosen theirs, and theirs can't loosen this one.
-pub const TABLE: &str = "k2agents";
+/// The table's name before the daemon user's uid (`inet k2agents_<uid>`):
+/// its own, beside `inet k2app` and the cell tables. A packet passes only
+/// when no base chain drops it, so this table can't loosen theirs, theirs
+/// can't loosen it, and one daemon's can't loosen another's.
+pub const TABLE_PREFIX: &str = "k2agents_";
+
+/// `k2agents_<uid>`: one table per daemon user.
+pub fn table_name(uid: u32) -> String {
+    format!("{TABLE_PREFIX}{uid}")
+}
 /// The jump chain; its name doubles as the stage-1 marker `status` looks
 /// for (a later shape of the table gets a new name).
 pub const MARK_CHAIN: &str = "k2uid_s1";
@@ -72,9 +87,16 @@ pub const LOG_PREFIX: &str = "k2agents: ";
 /// counters count every connection; the log only needs samples, and a
 /// fenced agent holding one line at its limit hides little; review F2).
 pub const LOG_RATE: &str = "2/second burst 5 packets";
-/// What `agents nft apply` loaded: the ports, every cgroup the table names
-/// with its inode at load, and the text's sha256 (`status` compares them).
-pub const STATE_FILE: &str = "/var/lib/k2-root-helper/agents-nft.json";
+/// The folder of what `agents nft apply` loaded, one record per daemon
+/// user ([`state_file`]).
+pub const STATE_DIR: &str = "/var/lib/k2-root-helper";
+
+/// `/var/lib/k2-root-helper/agents-nft-<uid>.json`: what this daemon user's
+/// apply loaded: the ports, every cgroup the table names with its inode at
+/// load, and the text (`status` compares them).
+pub fn state_file(uid: u32) -> String {
+    format!("{STATE_DIR}/agents-nft-{uid}.json")
+}
 /// The mode the table is in. Stage 1 has one; the enforce stage adds the
 /// owner's switch.
 pub const MODE: &str = "log";
@@ -137,9 +159,6 @@ pub enum LogLine {
     /// reached a K2 port that isn't its App's own (A2 ruling 4). Enforce:
     /// refused.
     AppOther,
-    /// The K2 user's manager tree on a desktop, where the owner's own
-    /// programs live (A2 ruling 3): logged in both stages, never refused.
-    ManagerDesktop,
     /// A fenced session reached the daemon's TCP port (C1: refused once row
     /// 8 proves hooks and `k2` calls use the session socket).
     FencedDaemon,
@@ -159,10 +178,9 @@ pub enum LogLine {
 }
 
 impl LogLine {
-    pub const ALL: [LogLine; 7] = [
+    pub const ALL: [LogLine; 6] = [
         LogLine::Unlisted,
         LogLine::AppOther,
-        LogLine::ManagerDesktop,
         LogLine::FencedDaemon,
         LogLine::FencedK2,
         LogLine::FencedLocal,
@@ -173,7 +191,6 @@ impl LogLine {
         match self {
             LogLine::Unlisted => "k2agents: unlisted ",
             LogLine::AppOther => "k2agents: app other-port ",
-            LogLine::ManagerDesktop => "k2agents: manager desktop ",
             LogLine::FencedDaemon => "k2agents: fenced daemon-port ",
             LogLine::FencedK2 => "k2agents: fenced k2-port ",
             LogLine::FencedLocal => "k2agents: fenced local ",
@@ -183,28 +200,9 @@ impl LogLine {
     /// What the enforce stage does with it, in words (docs, `status`).
     pub fn enforce(self) -> &'static str {
         match self {
-            LogLine::ManagerDesktop => "kept open",
             LogLine::FencedLan => "refused unless the owner allows the address and port for that agent",
             LogLine::FencedDaemon => "refused once row 8 passes (C1)",
             _ => "refused",
-        }
-    }
-}
-
-/// Which kind of box (A2 ruling 3): a server runs the daemon as a system
-/// unit under its own user; on a desktop the K2 user's manager holds the
-/// owner's own programs.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum BoxKind {
-    Server,
-    Desktop,
-}
-
-impl BoxKind {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            BoxKind::Server => "server",
-            BoxKind::Desktop => "desktop",
         }
     }
 }
@@ -238,7 +236,6 @@ pub struct NftLayout {
     pub manager_apps: Option<String>,
     /// `user.slice` exists (someone logged in since boot).
     pub user_slice: bool,
-    pub box_kind: BoxKind,
 }
 
 /// One cgroup the table names: its path, its level, and the line.
@@ -403,8 +400,8 @@ fn counted(out: &mut String, m: &str, counter: &str) {
 /// The declarations: every counter, both sets and every chain, empty. With
 /// `table` (add) semantics this creates what is missing and changes
 /// nothing that exists.
-fn skeleton() -> String {
-    let mut s = format!("table inet {TABLE} {{\n");
+fn skeleton(table: &str) -> String {
+    let mut s = format!("table inet {table} {{\n");
     for c in COUNTERS {
         s.push_str(&format!("\tcounter {c} {{\n\t}}\n"));
     }
@@ -449,12 +446,12 @@ pub fn ruleset(l: &NftLayout) -> Result<String, &'static str> {
     if let Some(m) = &l.manager_apps {
         logged(&mut local, &sock(m), "app_other", LogLine::AppOther);
     }
-    // A2 ruling 3: the K2 user's manager tree, before the owner's line.
+    // A2 ruling 3: the K2 user's manager tree, before the owner's line. The
+    // helper serves system-unit daemons only (a server), so it gets the open
+    // agents' policy: counted. (A desktop's log-only line comes with a
+    // helper that serves user units, if ever.)
     if let Some(m) = &l.manager {
-        match l.box_kind {
-            BoxKind::Server => counted(&mut local, &sock(m), "manager"),
-            BoxKind::Desktop => logged(&mut local, &sock(m), "manager", LogLine::ManagerDesktop),
-        }
+        counted(&mut local, &sock(m), "manager");
     }
     // A2 ruling 2: the owner's logins (a boundary for fenced sessions only).
     if l.user_slice {
@@ -483,13 +480,14 @@ pub fn ruleset(l: &NftLayout) -> Result<String, &'static str> {
     // open; the log would record where agents connect for nothing).
     fen.push_str("\t\tcounter name \"fenced_internet\" accept\n");
 
-    let mut s = skeleton();
-    s.push_str(&format!("flush table inet {TABLE}\n"));
+    let table = table_name(uid);
+    let mut s = skeleton(&table);
+    s.push_str(&format!("flush table inet {table}\n"));
     for set in [K2_PORTS_SET, FENCED_PORTS_SET] {
-        s.push_str(&format!("flush set inet {TABLE} {set}\n"));
+        s.push_str(&format!("flush set inet {table} {set}\n"));
     }
     s.push_str(&format!(
-        "table inet {TABLE} {{\n\
+        "table inet {table} {{\n\
          \tset {K2_PORTS_SET} {{\n\
          \t\ttype inet_service\n\
          \t\tflags interval\n\
@@ -522,13 +520,14 @@ pub fn ruleset(l: &NftLayout) -> Result<String, &'static str> {
     Ok(s)
 }
 
-/// `agents nft remove`'s file: `delete table` behind a `table` (add), so
-/// it never fails on a box without the table.
-pub fn remove_script() -> String {
-    format!("table inet {TABLE}\ndelete table inet {TABLE}\n")
+/// `agents nft remove`'s file for this daemon user's table only: `delete
+/// table` behind a `table` (add), so it never fails on a box without it.
+pub fn remove_script(uid: u32) -> String {
+    let t = table_name(uid);
+    format!("table inet {t}\ndelete table inet {t}\n")
 }
 
-/// The words of `nft list table inet k2agents` with the counts taken out
+/// The words of `nft list table inet k2agents_<uid>` with the counts taken out
 /// (`packets N bytes M`) and the spacing folded: what the box rows compare
 /// to see that two applies gave the same table.
 pub fn listing_shape(listed: &str) -> String {

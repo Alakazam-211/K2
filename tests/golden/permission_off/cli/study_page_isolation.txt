@@ -52,7 +52,9 @@ LABELLED BY AGENT (on wherever the server can have it)
   The owner still has to run `layout on` themselves for the owner check.
 
   The agents table (with agent scopes on; root helper protocol 20): one
-  nftables table, inet k2agents, for the server user's TCP and UDP. Stage 1
+  nftables table, inet k2agents_<uid>, for the server user's TCP and UDP
+  (each K2 server user on a box has its own). It turns on connection
+  tracking for the box's traffic (it counts new connections only). Stage 1
   is log-only: it drops nothing. Each new connection is counted by where
   it came from, and one the next stage would refuse is also logged to the
   kernel log as "k2agents: <line> ..." and let through. The table counts

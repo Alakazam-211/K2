@@ -3,7 +3,7 @@
 # (prd-app-supabase-compat-v1, lanes A to E) and the older real-Postgres
 # tests the lanes touch, on one Linux x86_64 compute node (never the M5):
 #
-#   k2 compute run --sha <c> --stall-timeout off --needs cmake@3 \
+#   k2 compute run --sha <c> --stall-timeout off --needs cmake@3,node@22 \
 #     --mem 28G --cpus 4 -- bash scripts/test/supa-compat-drills.sh
 #
 # Postgres 17 with its client tools (the import needs psql, pg_dump and
@@ -58,6 +58,12 @@ if [ -z "${REALPG_PY:-}" ]; then
     export REALPG_PY="$venv/bin/python"
 fi
 "$REALPG_PY" -c 'import psycopg; print("psycopg", psycopg.__version__)' || exit 1
+
+# The real @supabase/ssr and supabase-js for the rest door's SSR test (a
+# test rig pinned by its own lock, never shipped): node 22+ on the node
+# (send the job with --needs node@22).
+command -v node >/dev/null || { echo "supa-compat-drills: no node (--needs node@22)"; exit 1; }
+npm ci --prefix sdk/supabase/e2e --ignore-scripts --no-audit --no-fund >/dev/null || { echo "supa-compat-drills: npm ci in sdk/supabase/e2e failed"; exit 1; }
 
 fail=0
 out="$(mktemp)"

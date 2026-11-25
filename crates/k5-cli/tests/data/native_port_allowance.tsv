@@ -8,30 +8,6 @@
 # due: native port; take each row out when its form is native
 # owner: the native port's maintainers
 kind	class	family	form
-native_bar	V	app	app storage
-native_bar	V	app	app storage status
-native_bar	V	app	app storage status --json
-native_bar	V	app	app storage enable
-native_bar	V	app	app storage enable --json
-native_bar	V	app	app storage buckets
-native_bar	V	app	app storage buckets --json
-native_bar	V	app	app storage bucket
-native_bar	V	app	app storage bucket --json
-native_bar	V	app	app storage bucket create
-native_bar	V	app	app storage bucket update
-native_bar	V	app	app storage bucket rm
-native_bar	V	app	app storage ls
-native_bar	V	app	app storage ls --json
-native_bar	V	app	app storage list
-native_bar	V	app	app storage import
-native_bar	V	app	app storage import --json
-native_bar	V	app	app storage import-status
-native_bar	V	app	app storage import-status --json
-native_bar	V	app	app storage verify
-native_bar	V	app	app storage verify --json
-native_bar	V	app	app storage key
-native_bar	V	app	app storage key rotate
-native_bar	V	app	app storage key rotate --json
 native_bar	V	app	app user import
 native_bar	V	app	app user import --json
 # agent isolation and agent whois go to bash: take each row out when its form is native
@@ -42,21 +18,3 @@ native_bar	V	agent	agent whois
 native_bar	V	compute	compute node label
 native_bar	V	compute	compute node labels
 native_bar	V	compute	compute node labels --json
-parity	-	app	app storage status
-parity	-	app	app storage status --json
-parity	-	app	app storage enable
-parity	-	app	app storage enable --json
-parity	-	app	app storage buckets
-parity	-	app	app storage buckets --json
-parity	-	app	app storage bucket
-parity	-	app	app storage bucket --json
-parity	-	app	app storage ls
-parity	-	app	app storage ls --json
-parity	-	app	app storage import
-parity	-	app	app storage import --json
-parity	-	app	app storage import-status
-parity	-	app	app storage import-status --json
-parity	-	app	app storage verify
-parity	-	app	app storage verify --json
-parity	-	app	app storage key rotate
-parity	-	app	app storage key rotate --json

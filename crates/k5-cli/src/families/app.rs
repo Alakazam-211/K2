@@ -58,6 +58,9 @@
 //! - [`compat`]: `app compat on|off|status|set|sync-users` and `app
 //!   identity issuer add|rm, issuers, unlink`, and their pages; `app user
 //!   meta`.
+//! - [`storage`]: `app storage` (its page, `status`, `enable`, `buckets`,
+//!   `bucket create|update|rm`, `ls|list`, `import`, `import-status`,
+//!   `verify` and `key rotate`).
 //! - `app` alone (and `app --json`): `cmd_skin ""` prints the App page
 //!   through the permission cards' filter (`_skin_usage`, `_perm_lines`)
 //!   on stderr, exit 1 ([`bare`]).
@@ -137,6 +140,7 @@ pub mod rooms_ok;
 pub mod runtime;
 pub mod shell;
 pub mod sign_in;
+pub mod storage;
 pub mod traffic;
 pub mod updates;
 pub mod updates_set;
@@ -189,6 +193,7 @@ pub enum Ask {
     BoxUse(box_use::Ask),
     Cron(cron::Ask),
     Compat(compat::Ask),
+    Storage(storage::Ask),
 }
 
 /// Where a verb's loop stopped before anything was sent: its line on
@@ -320,6 +325,7 @@ pub const TAKES: &[&str] = &[
     "cron",
     "compat",
     "identity",
+    "storage",
 ];
 
 /// The verbs `cmd_app` hands to `cmd_skin` and `cmd_skin_token` (their
@@ -730,6 +736,10 @@ pub const VERBS: &[crate::route::Verb] = &[
         words: &["identity"],
         owner: crate::route::Owner::Native,
     },
+    crate::route::Verb {
+        words: &["storage"],
+        owner: crate::route::Owner::Native,
+    },
 ];
 
 /// Whether the words after `app` are the shell's to read (0.46.17): the
@@ -824,6 +834,7 @@ pub fn parse(words: &[&str]) -> Option<Result<Ask, Stop>> {
         "user" | "users" if rest.first() == Some(&"meta") => {
             Some(compat::parse_meta(rest)?.map(Ask::Compat))
         }
+        "storage" => Some(storage::parse(rest)?.map(Ask::Storage)),
         v if approve::VERBS.contains(&v) => Some(approve::parse(v, rest)?.map(Ask::Approve)),
         v if access::VERBS.contains(&v) => Some(access::parse(v, rest)?.map(Ask::Access)),
         v if door::VERBS.contains(&v) => Some(door::parse(v, rest)?.map(Ask::Door)),
@@ -1060,6 +1071,7 @@ fn run_with(
         Ask::BoxUse(b) => box_use::run(&mut ctx, b),
         Ask::Cron(c) => cron::run(&mut ctx, c),
         Ask::Compat(c) => compat::run(&mut ctx, c),
+        Ask::Storage(s) => storage::run(&mut ctx, s),
     };
     let exit = match shown {
         Ok(s) => s.print(),

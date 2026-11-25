@@ -22,6 +22,12 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 ### K2 Connect
 - **K2 checks the account server is ours before signing in to it, and can move to a new account server without an update.** Before your password or sign-in token goes to an account server other than the one K2 has always used, the desktop app, `k2 connect login` and K2 itself check that it really is K2's account server. If it isn't, sign-in stops with a clear error naming the server and what failed, and nothing is sent to it, or anywhere else. An account server address you set yourself always wins.
 
+### Language models
+- **Signing in to an AI tool installs it first when it is missing (Claude Code, Codex, Grok), so the sign-in no longer stops with 'could not start'.**
+
+### Apps
+- For App builders: a person's wallet sign-in (`wallet:self`) can now report the state `installing` before it waits for the code.
+
 ## 0.46.18 — Supabase-compatible Apps, files in Home chats, and call recording
 
 ### Desktop app

@@ -55,6 +55,8 @@
 //!   `app domains`; [`data`]: `app data put|ls|get|rm|mv`; [`box_use`]:
 //!   `app resources` (the view, `settings`, `clean` and `trends`).
 //! - [`cron`]: `app cron add|list|ls|rm|remove|run-now|logs` and its page.
+//! - [`compat`]: `app compat on|off|status|set|sync-users` and `app
+//!   identity issuer add|rm, issuers, unlink`, and their pages.
 //! - `app` alone (and `app --json`): `cmd_skin ""` prints the App page
 //!   through the permission cards' filter (`_skin_usage`, `_perm_lines`)
 //!   on stderr, exit 1 ([`bare`]).
@@ -108,6 +110,7 @@ pub mod boxes;
 pub mod call;
 pub mod catalog;
 pub mod chat;
+pub mod compat;
 pub mod cron;
 pub mod data;
 pub mod db_set;
@@ -184,6 +187,7 @@ pub enum Ask {
     Data(data::Ask),
     BoxUse(box_use::Ask),
     Cron(cron::Ask),
+    Compat(compat::Ask),
 }
 
 /// Where a verb's loop stopped before anything was sent: its line on
@@ -313,6 +317,8 @@ pub const TAKES: &[&str] = &[
     "data",
     "resources",
     "cron",
+    "compat",
+    "identity",
 ];
 
 /// The verbs `cmd_app` hands to `cmd_skin` and `cmd_skin_token` (their
@@ -715,6 +721,14 @@ pub const VERBS: &[crate::route::Verb] = &[
         words: &["cron"],
         owner: crate::route::Owner::Native,
     },
+    crate::route::Verb {
+        words: &["compat"],
+        owner: crate::route::Owner::Native,
+    },
+    crate::route::Verb {
+        words: &["identity"],
+        owner: crate::route::Owner::Native,
+    },
 ];
 
 /// Whether the words after `app` are the shell's to read (0.46.17): the
@@ -804,6 +818,8 @@ pub fn parse(words: &[&str]) -> Option<Result<Ask, Stop>> {
         "data" => Some(data::parse(rest)?.map(Ask::Data)),
         "resources" => Some(box_use::parse(rest)?.map(Ask::BoxUse)),
         "cron" => Some(cron::parse(rest)?.map(Ask::Cron)),
+        "compat" => Some(compat::parse_compat(rest)?.map(Ask::Compat)),
+        "identity" => Some(compat::parse_identity(rest)?.map(Ask::Compat)),
         v if approve::VERBS.contains(&v) => Some(approve::parse(v, rest)?.map(Ask::Approve)),
         v if access::VERBS.contains(&v) => Some(access::parse(v, rest)?.map(Ask::Access)),
         v if door::VERBS.contains(&v) => Some(door::parse(v, rest)?.map(Ask::Door)),
@@ -1037,6 +1053,7 @@ fn run_with(
         Ask::Data(d) => data::run(&mut ctx, d),
         Ask::BoxUse(b) => box_use::run(&mut ctx, b),
         Ask::Cron(c) => cron::run(&mut ctx, c),
+        Ask::Compat(c) => compat::run(&mut ctx, c),
     };
     let exit = match shown {
         Ok(s) => s.print(),

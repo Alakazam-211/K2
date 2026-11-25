@@ -8,18 +8,6 @@
 # due: native port; take each row out when its form is native
 # owner: the native port's maintainers
 kind	class	family	form
-native_bar	V	app	app compat
-native_bar	V	app	app compat --json
-native_bar	V	app	app identity
-native_bar	V	app	app identity --json
-native_bar	V	app	app compat on
-native_bar	V	app	app compat off
-native_bar	V	app	app compat status
-native_bar	V	app	app compat set
-native_bar	V	app	app compat sync-users
-native_bar	V	app	app identity issuer
-native_bar	V	app	app identity issuers
-native_bar	V	app	app identity unlink
 native_bar	V	app	app storage
 native_bar	V	app	app storage status
 native_bar	V	app	app storage status --json
@@ -56,10 +44,6 @@ native_bar	V	agent	agent whois
 native_bar	V	compute	compute node label
 native_bar	V	compute	compute node labels
 native_bar	V	compute	compute node labels --json
-parity	-	app	app compat
-parity	-	app	app compat --json
-parity	-	app	app identity
-parity	-	app	app identity --json
 parity	-	app	app user meta
 parity	-	app	app user meta --json
 parity	-	app	app storage status

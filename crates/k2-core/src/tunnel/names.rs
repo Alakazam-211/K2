@@ -551,7 +551,24 @@ pub(crate) fn apply(answer: &NamesAnswer, cfg: &TunnelConfig) -> ApplyOutcome {
     }
     st.held = Some(names.clone());
     st.logged = None;
+    drop(st);
+    if let Some(hook) = ON_CHANGE.get() {
+        hook();
+    }
     ApplyOutcome::Replaced
+}
+
+/// What runs after the held names were replaced: the daemon's zone
+/// certificates (multi-zone A3) stop serving a released name at once.
+pub type OnChange = dyn Fn() + Send + Sync + 'static;
+
+static ON_CHANGE: std::sync::OnceLock<Box<OnChange>> = std::sync::OnceLock::new();
+
+/// Register the hook [`apply`] calls after it replaced the names (first
+/// write wins; the daemon calls it once at boot). It runs on the relay
+/// refresh's thread, outside the names lock, and must be quick.
+pub fn register_on_change(hook: Box<OnChange>) {
+    let _ = ON_CHANGE.set(hook);
 }
 
 // ── Read-only accessors ───────────────────────────────────────────────

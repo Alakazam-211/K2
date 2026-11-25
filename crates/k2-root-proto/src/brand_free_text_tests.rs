@@ -5,11 +5,14 @@
 //! the default build and with `K2_BRAND_DIR=brand/xy`.
 //!
 //! Program, unit, file, user and schema names (`k2-root-helper`, `k2app`,
-//! `/run/k2`, `k2.actor_info()`, `$k2$`) are names, not words: a `K2` glued
-//! to a letter, digit or one of `_-./$@` is one, and a lowercase `k2` counts
-//! only when a verb follows it. A brand word is a `K2` standing alone (also
-//! after `=`, as in `Description=K2 cores`), a `k2 ` followed by a verb, or
-//! the build's own product or sign-in name.
+//! `/run/k2`, `k2.actor_info()`, `$k2$`, `RuntimeDirectory=k2`) are names,
+//! not words. A brand word is:
+//! - a `K2` standing alone: not glued to a letter, digit or one of `_-./$@`
+//!   (a `K2` after `=`, as in `Description=K2 cores`, is a word);
+//! - a lowercase `k2` that types the command: not glued before, then
+//!   whitespace, then one of the CLI's top-level verbs (the router's forms,
+//!   `crates/k5-cli/tests/data/router_forms.tsv`);
+//! - the build's own product name or sign-in name.
 
 use crate::agent_scope::{self, Level};
 use crate::apps::{self, Core, IoMax, OciRuntime};
@@ -89,6 +92,18 @@ fn glue(c: Option<u8>) -> bool {
     c.is_some_and(|c| c.is_ascii_alphanumeric() || b"_-./$@".contains(&c))
 }
 
+/// The CLI's top-level verbs: the first word of each router form.
+fn verbs() -> std::collections::BTreeSet<&'static str> {
+    let set: std::collections::BTreeSet<&'static str> = include_str!("../../k5-cli/tests/data/router_forms.tsv")
+        .lines()
+        .filter(|l| !l.starts_with('#') && !l.starts_with("form\t"))
+        .filter_map(|l| l.split(['\t', ' ']).next())
+        .filter(|w| w.starts_with(|c: char| c.is_ascii_lowercase()))
+        .collect();
+    assert!(set.contains("daemon") && set.contains("db") && set.len() > 50, "router verbs: {set:?}");
+    set
+}
+
 /// The brand words in `text`, each with a little context.
 fn brand_words(text: &str) -> Vec<String> {
     let b = text.as_bytes();
@@ -99,8 +114,15 @@ fn brand_words(text: &str) -> Vec<String> {
             found.push(at(i));
         }
     }
-    for (i, _) in text.match_indices("k2 ") {
-        if !glue(i.checked_sub(1).map(|j| b[j])) && b.get(i + 3).is_some_and(|c| c.is_ascii_lowercase()) {
+    let verbs = verbs();
+    for (i, _) in text.match_indices("k2") {
+        let rest = &text[i + 2..];
+        let word = rest.trim_start_matches([' ', '\t']);
+        if glue(i.checked_sub(1).map(|j| b[j])) || word.len() == rest.len() {
+            continue;
+        }
+        let end = word.find(|c: char| !(c.is_ascii_alphanumeric() || c == '-')).unwrap_or(word.len());
+        if verbs.contains(&word[..end]) {
             found.push(at(i));
         }
     }
@@ -137,6 +159,9 @@ fn the_brand_word_check_catches_the_old_forms_and_passes_names() {
     assert!(!brand_words("Description=K2 cores").is_empty());
     assert!(!brand_words("the K2's band").is_empty());
     assert!(!brand_words("run 'k2 db upgrade x --abort'").is_empty());
+    // The boundary: a verb after k2 is the command; anything else is a name.
+    assert!(!brand_words("k2 daemon status\n").is_empty());
+    assert_eq!(brand_words("k2 RuntimeDirectory=k2\n"), Vec::<String>::new());
     // One name per line, as each stands in a file.
     for name in ["k2-root-helper", "k2app", "/run/k2", "RuntimeDirectory=k2", "k2.actor_info()", "$k2$", "50-k2.conf", "k2_repl_", "@k2/server"] {
         assert_eq!(brand_words(&format!("{name}\n")), Vec::<String>::new(), "{name}");

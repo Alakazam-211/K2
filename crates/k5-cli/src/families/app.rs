@@ -60,7 +60,7 @@
 //!   meta`.
 //! - [`storage`]: `app storage` (its page, `status`, `enable`, `buckets`,
 //!   `bucket create|update|rm`, `ls|list`, `import`, `import-status`,
-//!   `verify` and `key rotate`).
+//!   `verify` and `key rotate`); [`user_import`]: `app user import`.
 //! - `app` alone (and `app --json`): `cmd_skin ""` prints the App page
 //!   through the permission cards' filter (`_skin_usage`, `_perm_lines`)
 //!   on stderr, exit 1 ([`bare`]).
@@ -144,6 +144,7 @@ pub mod storage;
 pub mod traffic;
 pub mod updates;
 pub mod updates_set;
+pub mod user_import;
 pub mod wallet;
 pub mod walls;
 pub mod walls_set;
@@ -194,6 +195,7 @@ pub enum Ask {
     Cron(cron::Ask),
     Compat(compat::Ask),
     Storage(storage::Ask),
+    UserImport(user_import::Ask),
 }
 
 /// Where a verb's loop stopped before anything was sent: its line on
@@ -835,6 +837,9 @@ pub fn parse(words: &[&str]) -> Option<Result<Ask, Stop>> {
             Some(compat::parse_meta(rest)?.map(Ask::Compat))
         }
         "storage" => Some(storage::parse(rest)?.map(Ask::Storage)),
+        "user" | "users" if rest.first() == Some(&"import") => {
+            Some(user_import::parse(&rest[1..])?.map(Ask::UserImport))
+        }
         v if approve::VERBS.contains(&v) => Some(approve::parse(v, rest)?.map(Ask::Approve)),
         v if access::VERBS.contains(&v) => Some(access::parse(v, rest)?.map(Ask::Access)),
         v if door::VERBS.contains(&v) => Some(door::parse(v, rest)?.map(Ask::Door)),
@@ -909,9 +914,9 @@ pub fn run(args: &[OsString]) -> Option<Exit> {
             };
             return super::skin::run_app_taken(args, taken);
         }
-        // `app user import` (prd-app-supabase-compat-v1 lane B) is
-        // `cmd_skin`'s own arm: the shell's until it is native here.
-        Some("user" | "users") if kept.get(1) == Some(&"import") => return None,
+        // `app user import` is `cmd_skin`'s `user` arm handing it to
+        // `_app_user_import` at once ([`user_import`], read by [`parse`]).
+        Some("user" | "users") if kept.get(1) == Some(&"import") => {}
         // `app user meta` is `cmd_app_user_meta` through `cmd_skin`
         // ([`compat`]), after `cmd_skin`'s `--role` check.
         Some("user" | "users") if kept.get(1) == Some(&"meta") => {}
@@ -1072,6 +1077,7 @@ fn run_with(
         Ask::Cron(c) => cron::run(&mut ctx, c),
         Ask::Compat(c) => compat::run(&mut ctx, c),
         Ask::Storage(s) => storage::run(&mut ctx, s),
+        Ask::UserImport(u) => user_import::run(&mut ctx, u),
     };
     let exit = match shown {
         Ok(s) => s.print(),

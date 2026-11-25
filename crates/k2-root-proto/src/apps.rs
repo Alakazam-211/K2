@@ -13,7 +13,7 @@
 //! Nothing here comes from argv except validated numbers, port ranges, an
 //! App id (`^[a-z][a-z0-9-]{0,31}$`) and the OCI runtime enum.
 
-use crate::words::Words;
+use crate::words::{MARKS_WRITTEN, Words};
 
 /// The App user.
 pub const APP_USER: &str = "k2app";
@@ -466,10 +466,13 @@ impl AppId {
 
 /// The helper-owned block in each cluster's `pg_hba.conf`. It sits above
 /// every other rule (first match wins) and holds only canned App lines.
+/// These are its markers in the neutral words.
 pub const HBA_BEGIN: &str = "# BEGIN Apps (k2-root-helper pg hba-app; do not edit)";
 pub const HBA_END: &str = "# END Apps";
 /// The same block's markers as older helpers wrote them. A block between
-/// these is ours too and keeps its markers; a block never mixes the pairs.
+/// either pair is ours and keeps its markers; a block never mixes the
+/// pairs. A new block gets the pair of [`MARKS_WRITTEN`]: the old pair in
+/// our brand for now, so an older helper after a rollback still finds it.
 pub const HBA_BEGIN_K2: &str = "# BEGIN K2 Apps (k2-root-helper pg hba-app; do not edit)";
 pub const HBA_END_K2: &str = "# END K2 Apps";
 
@@ -596,16 +599,16 @@ fn hba_block_apply(text: &str, changes: &[(String, bool)]) -> Result<Option<Stri
     let lines: Vec<&str> = text.lines().collect();
     let at = |m: &str| -> Vec<usize> { lines.iter().enumerate().filter(|(_, l)| l.trim_end() == m).map(|(i, _)| i).collect() };
     // Which pair the file holds: an existing block keeps its own markers
-    // (the K2 pair an older helper wrote, or the current one); a new block
-    // gets the current pair. Markers of both pairs never make a block: one
-    // begin and no end, which the match below refuses as damaged.
+    // (the K2 pair or the neutral one); a new block gets the pair this
+    // build writes (MARKS_WRITTEN). Markers of both pairs never make a
+    // block: one begin and no end, which the match below refuses as damaged.
     let found: Vec<(Words, Vec<usize>, Vec<usize>)> = Words::BOTH
         .iter()
         .map(|w| (*w, at(hba_markers(*w).0), at(hba_markers(*w).1)))
         .filter(|(_, b, e)| !b.is_empty() || !e.is_empty())
         .collect();
     let (words, begins, ends) = match found.as_slice() {
-        [] => (Words::Neutral, Vec::new(), Vec::new()),
+        [] => (MARKS_WRITTEN, Vec::new(), Vec::new()),
         [one] => one.clone(),
         _ => (Words::Neutral, vec![0], Vec::new()),
     };
@@ -1675,13 +1678,15 @@ mod tests {
         assert_eq!(hba_line(&jobs), "host app_jobs app_jobs 127.0.0.1/32 scram-sha-256");
         let base = "# PostgreSQL Client Authentication\n\nlocal all postgres peer\nhost all all 127.0.0.1/32 scram-sha-256\n";
         let a = hba_edit(base, true, &jobs).unwrap().unwrap();
-        // Above the first rule, after the header.
-        assert!(a.starts_with("# PostgreSQL Client Authentication\n\n# BEGIN Apps (k2-root-helper pg hba-app; do not edit)\n"), "{a}");
+        // Above the first rule, after the header, in the markers this build
+        // writes (hba_new_block_markers_by_brand pins which pair).
+        let (begin, _) = hba_markers(MARKS_WRITTEN);
+        assert!(a.starts_with(&format!("# PostgreSQL Client Authentication\n\n{begin}\n")), "{a}");
         let pos_line = a.find("host app_jobs").unwrap();
         assert!(pos_line < a.find("local all postgres").unwrap());
         assert_eq!(hba_edit(&a, true, &jobs).unwrap(), None, "idempotent");
         let b = hba_edit(&a, true, &acme).unwrap().unwrap();
-        assert_eq!(b.matches(HBA_BEGIN).count(), 1);
+        assert_eq!(b.matches(begin).count(), 1);
         assert!(b.contains("host app_jobs app_jobs") && b.contains("host app_acme_skin app_acme_skin"));
         let c = hba_edit(&b, false, &jobs).unwrap().unwrap();
         assert!(!c.contains("app_jobs") && c.contains("app_acme_skin"));
@@ -1698,6 +1703,47 @@ mod tests {
         ] {
             assert!(hba_edit(&bad, true, &jobs).is_err(), "{bad:?}");
         }
+    }
+
+    /// A new block gets the old K2 markers in our brand (an older helper
+    /// after a rollback must still find it) and the neutral ones in any
+    /// other brand. A block already in the other pair is edited in place
+    /// and keeps its pair, never doubled.
+    #[test]
+    fn hba_new_block_markers_by_brand() {
+        let jobs = AppId::parse("jobs").unwrap();
+        let acme = AppId::parse("acme-skin").unwrap();
+        let base = "# PostgreSQL Client Authentication\n\nlocal all postgres peer\n";
+        let a = hba_edit(base, true, &jobs).unwrap().unwrap();
+        let (written, other) = if k2_brand::IS_OURS {
+            assert_eq!(MARKS_WRITTEN, Words::K2);
+            assert_eq!(
+                a,
+                "# PostgreSQL Client Authentication\n\n# BEGIN K2 Apps (k2-root-helper pg hba-app; do not edit)\n\
+                 host app_jobs app_jobs 127.0.0.1/32 scram-sha-256\n# END K2 Apps\nlocal all postgres peer\n"
+            );
+            ((HBA_BEGIN_K2, HBA_END_K2), (HBA_BEGIN, HBA_END))
+        } else {
+            assert_eq!(MARKS_WRITTEN, Words::Neutral);
+            assert_eq!(
+                a,
+                "# PostgreSQL Client Authentication\n\n# BEGIN Apps (k2-root-helper pg hba-app; do not edit)\n\
+                 host app_jobs app_jobs 127.0.0.1/32 scram-sha-256\n# END Apps\nlocal all postgres peer\n"
+            );
+            ((HBA_BEGIN, HBA_END), (HBA_BEGIN_K2, HBA_END_K2))
+        };
+        assert_eq!((a.matches(written.0).count(), a.matches(written.1).count()), (1, 1), "{a}");
+        assert!(!a.contains(other.0) && !a.contains(other.1), "{a}");
+        // A block in the pair this build doesn't write keeps its pair.
+        let theirs = format!(
+            "# PostgreSQL Client Authentication\n\n{}\nhost app_jobs app_jobs 127.0.0.1/32 scram-sha-256\n{}\nlocal all postgres peer\n",
+            other.0, other.1
+        );
+        let more = hba_edit(&theirs, true, &acme).unwrap().unwrap();
+        assert_eq!((more.matches(other.0).count(), more.matches(other.1).count()), (1, 1), "{more}");
+        assert!(!more.contains(written.0) && !more.contains(written.1), "{more}");
+        assert_eq!(hba_edit(&more, false, &acme).unwrap().unwrap(), theirs);
+        assert_eq!(hba_edit(&theirs, false, &jobs).unwrap().unwrap(), base);
     }
 
     /// A block an older helper wrote between the K2 markers is ours: it is
@@ -1766,8 +1812,10 @@ mod tests {
         let base = "# PostgreSQL Client Authentication\nlocal all postgres peer\nhost replication all 127.0.0.1/32 scram-sha-256\nhost all all 127.0.0.1/32 scram-sha-256\n";
         let g = hba_guard(base).unwrap().unwrap();
         assert!(g.find(REPL_GUARD_LINE).unwrap() < g.find("host replication all").unwrap(), "first match wins: {g}");
+        // In the markers this build writes (hba_new_block_markers_by_brand).
+        let (begin, end) = hba_markers(MARKS_WRITTEN);
         assert!(
-            g.contains(&format!("{HBA_BEGIN}\n{REPL_GUARD_ALL_LINE}\n{REPL_GUARD_LINE}\n{REPL_GUARD_LOCAL_LINE}\n{HBA_END}\n")),
+            g.contains(&format!("{begin}\n{REPL_GUARD_ALL_LINE}\n{REPL_GUARD_LINE}\n{REPL_GUARD_LOCAL_LINE}\n{end}\n")),
             "{g}"
         );
         assert!(g.find(REPL_GUARD_ALL_LINE).unwrap() < g.find("host all all").unwrap(), "{g}");

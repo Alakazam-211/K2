@@ -14,9 +14,10 @@
 /// The words a canned text is rendered with.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Words {
-    /// No product name: what every writer uses.
+    /// No product name: what every writer uses (but see [`MARKS_WRITTEN`]).
     Neutral,
-    /// The old form, with K2 in it, as older helpers wrote it. Read only.
+    /// The old form, with K2 in it, as older helpers wrote it. Read only,
+    /// except for the marks in [`MARKS_WRITTEN`].
     K2,
 }
 
@@ -24,6 +25,17 @@ impl Words {
     /// Every form a reader accepts, the current one first.
     pub const BOTH: [Words; 2] = [Words::Neutral, Words::K2];
 }
+
+/// The words this build writes for the two marks an older helper finds by
+/// their exact text: the pg_hba block's BEGIN and END lines and the Podman
+/// generator's mark line. An older helper that meets the neutral form (after
+/// a rollback of the helper) takes the file as not its own: it nests a
+/// second pg_hba block inside the first, or refuses the generator as
+/// foreign. So our brand keeps writing the old form for one more release,
+/// while every reader takes both; a later release, once every helper in the
+/// field reads both, writes the neutral form. Any other brand has no older
+/// helper to roll back to and writes the neutral form from the start.
+pub const MARKS_WRITTEN: Words = if k2_brand::IS_OURS { Words::K2 } else { Words::Neutral };
 
 /// `true` when `found` is `render` in either form.
 pub fn ours<T: AsRef<[u8]>>(found: &[u8], render: impl Fn(Words) -> T) -> bool {

@@ -533,6 +533,24 @@ fn real_pg_guest_doors_smoke() {
         "BFF set_principal lane: principal set, actor NULL",
         want(r.as_deref() == Ok(format!("{a_id}|NULL|NULL").as_str()), format!("{r:?}")),
     ));
+    // The internal-table refusal itself, with its SQLSTATE: the query door
+    // shows a guest only the message, so this asks Postgres directly, on the
+    // same path (a principal set, a non-owner role, a function that reads
+    // _k2_migrations). k2.internal_table_ok() raises ERRCODE
+    // 'insufficient_privilege', which is SQLSTATE 42501. The message is
+    // exactly one of two texts, as the door check above.
+    let r = su(&format!(
+        "\\set VERBOSITY verbose\nBEGIN;\nSET LOCAL ROLE \"{agent}\";\nSELECT k2.set_principal('{a_id}');\nSELECT k2_leak();\nCOMMIT;"
+    ));
+    // psql's error comes back as `<argv>: exit <code>: ERROR:  42501: <message>`.
+    let refusal = r.as_ref().err().and_then(|e| e.lines().find_map(|l| l.rfind("ERROR:").map(|i| l[i + "ERROR:".len()..].trim())));
+    let pinned = match refusal.and_then(|e| e.split_once(": ")) {
+        Some((state, msg)) => {
+            state == "42501" && matches!(msg, "permission denied for an internal table" | "permission denied for K2 internal table")
+        }
+        None => false,
+    };
+    results.push(("internal-table refusal: SQLSTATE 42501 (insufficient_privilege) and its words", want(pinned, format!("{r:?}"))));
     let r = su(&format!(
         "SET ROLE \"{agent}\";\n\
          SELECT coalesce(k2.actor_kind(), 'NULL');\n\

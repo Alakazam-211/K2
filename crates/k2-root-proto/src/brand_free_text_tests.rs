@@ -16,7 +16,7 @@
 
 use crate::agent_scope::{self, Level};
 use crate::apps::{self, Core, IoMax, OciRuntime};
-use crate::words::Words;
+use crate::words::{MARKS_WRITTEN, Words};
 use crate::{agent_scope_policy, creds, engine, k2_auth, k2_db, pg_dual, pg_major, pg_named, podman, templates};
 
 /// Every canned text the root helper writes or stores, in the form this
@@ -143,6 +143,26 @@ fn root_text_names_no_brand() {
     for (name, text) in &all {
         for hit in brand_words(text) {
             bad.push(format!("{name}: {hit:?}"));
+        }
+    }
+    // The pg_hba block markers and the Podman generator mark are checked
+    // above in their neutral render. What the helper WRITES for those two
+    // is the old K2 form in our brand for now (words::MARKS_WRITTEN: an
+    // older helper after a rollback must still find them) and the neutral
+    // form in any other brand, checked here.
+    let jobs = apps::AppId::parse("jobs").unwrap();
+    let written = [
+        ("apps::hba_edit new block", apps::hba_edit("local all postgres peer\n", true, &jobs).unwrap().unwrap()),
+        ("podman::user_generator", podman::user_generator(996)),
+    ];
+    if k2_brand::IS_OURS {
+        assert_eq!(MARKS_WRITTEN, Words::K2);
+    } else {
+        assert_eq!(MARKS_WRITTEN, Words::Neutral);
+        for (name, text) in &written {
+            for hit in brand_words(text) {
+                bad.push(format!("{name} (written): {hit:?}"));
+            }
         }
     }
     assert!(bad.is_empty(), "brand words in root text (product {:?}):\n{}", k2_brand::PRODUCT_NAME, bad.join("\n"));

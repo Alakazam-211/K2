@@ -10,6 +10,8 @@
 #   $IT/protocol                 k2-root-proto's PROTOCOL, written by the runner
 #   $IT/bin/k2-app-engine        this checkout's engine
 #   $IT/bin/testsign             the helper's TEST signer (engine-sig)
+#   $IT/daemon.env               the daemon's extra environment (RUST_MIN_STACK
+#                                for a lighter build), written by the runner
 #   $IT/cli/k2, $IT/scripts/install-root-helper.sh
 #   $IT/tests/guarded-fixture/server.mjs
 #   $IT/podman/podman-linux-<arch>.tar.gz   the pinned podman-static tarball
@@ -51,6 +53,8 @@ VER="$(grep -a -o 'K2_APP_ENGINE_BUILD v=[0-9.]*' "$IT/bin/k2-app-engine" | head
 . /etc/os-release
 case "$ID $VERSION_ID" in "ubuntu 24.04" | "debian 12") ;; *) fail "this test is for Ubuntu 24.04 / Debian 12, not $ID $VERSION_ID" ;; esac
 echo "== facts: $PRETTY_NAME; kernel $(uname -r); $(systemctl --version | head -n1); engine v$VER =="
+[ -f "$IT/daemon.env" ] || fail "no $IT/daemon.env (the runner writes it)"
+echo "== daemon env: $(tr '\n' ' ' <"$IT/daemon.env")=="
 HOSTIP="$(ip -4 route get 1.1.1.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p')"
 
 echo "== the distro's Podman first (it must survive) =="
@@ -81,6 +85,7 @@ After=network-online.target
 [Service]
 Type=simple
 User=k2
+EnvironmentFile=$IT/daemon.env
 Environment=HOME=$K2HOME K2_APPS=1 K2_APPS_WATCH_SECS=20 K2_APPS_DRAIN_SECS=3 K2_APPS_STOP_GRACE_SECS=15 K2_APPS_DEPLOY_TIMEOUT_SECS=300 K2_APPS_STALL_SECS=1200
 ExecStart=/usr/local/bin/k2-daemon
 UNIT

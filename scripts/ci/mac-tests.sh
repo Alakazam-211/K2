@@ -22,6 +22,11 @@
 #            scripts/ci/k2-daemon-mac-tests.sh, whose `filter walled` is
 #            used and whose `check` runs first.
 #
+#   leftover   after the stages: no k2-ptyd a test started is still
+#            running (scripts/ci/mac-leftover-ptyd.sh, by pid files, as
+#            the job's sandbox refuses ps). With the daemon stage, whose
+#            PTY tests start k2-ptyd, finding no pid file at all fails too.
+#
 #   mac-tests.sh           both stages; the second runs even if the first failed
 #   mac-tests.sh core      one stage
 #   mac-tests.sh daemon
@@ -182,6 +187,10 @@ EOF
     return "$bad"
 }
 
+# The leftover check reads only pid files written after this mark.
+LEFTOVER_MARK="$ROOT/mac-tests-start.mark"
+bash scripts/ci/mac-leftover-ptyd.sh mark "$LEFTOVER_MARK"
+
 red=0
 for stage in $stages; do
     t_run=0; t_passed=0; t_failed=0; t_skipped=0
@@ -190,5 +199,14 @@ for stage in $stages; do
     echo "mac-tests: $stage: $t_run run, $t_passed passed, $t_failed failed, $t_skipped skipped"
     if [ "$ok" = 1 ]; then echo "mac-tests: $stage: ok"; else echo "mac-tests: $stage: FAILED" >&2; red=1; fi
 done
+expect=""
+case " $stages " in *" daemon "*) expect="--expect" ;; esac
+echo "mac-tests: leftover k2-ptyd check"
+if bash scripts/ci/mac-leftover-ptyd.sh check --since "$LEFTOVER_MARK" $expect; then
+    echo "mac-tests: leftover: ok"
+else
+    echo "mac-tests: leftover: FAILED" >&2; red=1
+fi
+rm -f "$LEFTOVER_MARK"
 [ "$red" = 0 ] || exit 1
 echo "mac-tests: ok"

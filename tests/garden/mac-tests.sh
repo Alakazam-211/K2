@@ -18,6 +18,9 @@ cat > "$T/bin/cargo" <<'S'
 #!/bin/sh
 if [ "$1" = metadata ]; then cat "$FAKE_META"; exit 0; fi
 if [ "$1" = build ]; then echo "$*" >> "$FAKE_CALLS/builds"; echo "building $4"; exit "${FAKE_BUILD_RC:-0}"; fi
+# A test run: k2-ptyd's pid file in a test home, as the PTY tests leave
+# one (its pid is $FAKE_LOCK; unset: none).
+if [ "${FAKE_LOCK+x}" = x ]; then mkdir -p "$K2_LEFTOVER_PTYD_DIRS/home/.k2/run/ptyd"; printf '%s' "$FAKE_LOCK" > "$K2_LEFTOVER_PTYD_DIRS/home/.k2/run/ptyd/lock"; fi
 n=$(( $(ls "$FAKE_CALLS" | grep -c '\.args$') + 1 ))
 printf '%s\n' "$@" > "$FAKE_CALLS/$n.args"
 env | grep -E '^CARGO_(PROFILE|BUILD)' | sort > "$FAKE_CALLS/$n.env"
@@ -28,6 +31,11 @@ S
 printf '#!/bin/sh\necho "${FAKE_UNAME:-Darwin}"\n' > "$T/bin/uname"
 chmod +x "$T/bin/cargo" "$T/bin/uname"
 export FAKE_CALLS="$T/calls" FAKE_OUT="$T/out" FAKE_META="$T/meta" FAKE_RC=0
+# The leftover check looks only here; the test homes' k2-ptyd has exited.
+mkdir -p "$T/homes"
+export K2_LEFTOVER_PTYD_DIRS="$T/homes"
+FAKE_LOCK="$(sh -c 'echo $$')"
+export FAKE_LOCK
 cat > "$FAKE_META" <<'J'
 {"packages":[
  {"name":"k2-ptyd","targets":[]},
@@ -43,7 +51,7 @@ cat > "$FAKE_META" <<'J'
    {"name":"k2-vmm-worker","kind":["bin"],"test":true,"required-features":["sandbox-microvm"]},
    {"name":"speed","kind":["bench"],"test":false}]}]}
 J
-fresh() { rm -f "$T/calls"/*; }
+fresh() { rm -f "$T/calls"/*; rm -rf "$T/homes"/*; }
 builds() { cat "$T/calls/builds" 2>/dev/null || true; }
 run() {
     local want="$1" text="$2" out code; shift 2
@@ -186,4 +194,18 @@ run 1 "mac-tests: daemon: 400 run, 400 passed, 0 failed, 8 skipped" env K2_JOB_C
 fresh
 run 0 "mac-tests: ok" env K2_JOB_CPUS=7 CARGO_BUILD_JOBS=3 bash "$M"
 grep -qx 'CARGO_BUILD_JOBS=3' "$T/calls/1.env" && grep -qx 'CARGO_BUILD_JOBS=3' "$T/calls/5.env" || no "CARGO_BUILD_JOBS from the caller was not kept"; ok
+
+# The leftover k2-ptyd check, after the stages.
+printf '        PASS [   0.010s] (1/5473) k2-core a::b\n------------\n     Summary [ 365.974s] 5473 tests run: 5473 passed (1 slow), 3 skipped\n' > "$FAKE_OUT"
+fresh; run 0 "mac-tests: leftover: ok" env K2_JOB_CPUS=7 bash "$M" core
+fresh; run 0 "mac-leftover-ptyd: ok (0 k2-ptyd pid files checked" env -u FAKE_LOCK K2_JOB_CPUS=7 bash "$M" core
+sleep 30 & live=$!
+fresh; run 1 "LEFT RUNNING: k2-ptyd pid $live" env FAKE_LOCK="$live" K2_JOB_CPUS=7 bash "$M" core
+fresh; run 1 "mac-tests: leftover: FAILED" env FAKE_LOCK="$live" K2_JOB_CPUS=7 bash "$M" core
+kill "$live"; wait "$live" 2>/dev/null || true
+fresh; run 1 "holds no pid" env FAKE_LOCK= K2_JOB_CPUS=7 bash "$M" core
+printf '        PASS [   0.010s] (1/300) k2-daemon a::b\n------------\n     Summary [ 3.0s] 300 tests run: 300 passed, 6 skipped\n' > "$FAKE_OUT"
+fresh; run 1 "no k2-ptyd pid file found, though the tests start k2-ptyd" env -u FAKE_LOCK K2_JOB_CPUS=7 bash "$M" daemon
+fresh; run 0 "mac-tests: leftover: ok" env K2_JOB_CPUS=7 bash "$M" daemon
+fresh; run 1 "could not search for k2-ptyd pid files" env -u FAKE_LOCK K2_LEFTOVER_PTYD_DIRS="$T/no-such-dir" K2_JOB_CPUS=7 bash "$M" core
 echo "mac-tests tests: $pass passed"

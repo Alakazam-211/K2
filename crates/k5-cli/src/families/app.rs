@@ -56,7 +56,8 @@
 //!   `app resources` (the view, `settings`, `clean` and `trends`).
 //! - [`cron`]: `app cron add|list|ls|rm|remove|run-now|logs` and its page.
 //! - [`compat`]: `app compat on|off|status|set|sync-users` and `app
-//!   identity issuer add|rm, issuers, unlink`, and their pages.
+//!   identity issuer add|rm, issuers, unlink`, and their pages; `app user
+//!   meta`.
 //! - `app` alone (and `app --json`): `cmd_skin ""` prints the App page
 //!   through the permission cards' filter (`_skin_usage`, `_perm_lines`)
 //!   on stderr, exit 1 ([`bare`]).
@@ -820,6 +821,9 @@ pub fn parse(words: &[&str]) -> Option<Result<Ask, Stop>> {
         "cron" => Some(cron::parse(rest)?.map(Ask::Cron)),
         "compat" => Some(compat::parse_compat(rest)?.map(Ask::Compat)),
         "identity" => Some(compat::parse_identity(rest)?.map(Ask::Compat)),
+        "user" | "users" if rest.first() == Some(&"meta") => {
+            Some(compat::parse_meta(rest)?.map(Ask::Compat))
+        }
         v if approve::VERBS.contains(&v) => Some(approve::parse(v, rest)?.map(Ask::Approve)),
         v if access::VERBS.contains(&v) => Some(access::parse(v, rest)?.map(Ask::Access)),
         v if door::VERBS.contains(&v) => Some(door::parse(v, rest)?.map(Ask::Door)),
@@ -894,10 +898,12 @@ pub fn run(args: &[OsString]) -> Option<Exit> {
             };
             return super::skin::run_app_taken(args, taken);
         }
-        // `app user meta` and `app user import` (prd-app-supabase-compat-v1
-        // lanes A and B) are `cmd_app`'s own arms, never `cmd_skin`'s: the
-        // shell's until they are native here.
-        Some("user" | "users") if matches!(kept.get(1), Some(&("meta" | "import"))) => return None,
+        // `app user import` (prd-app-supabase-compat-v1 lane B) is
+        // `cmd_skin`'s own arm: the shell's until it is native here.
+        Some("user" | "users") if kept.get(1) == Some(&"import") => return None,
+        // `app user meta` is `cmd_app_user_meta` through `cmd_skin`
+        // ([`compat`]), after `cmd_skin`'s `--role` check.
+        Some("user" | "users") if kept.get(1) == Some(&"meta") => {}
         Some(v) if SKIN_VERBS.contains(&v) => return super::skin::run_app(args),
         _ => {}
     }

@@ -329,7 +329,7 @@ pub fn parse(words: &[&str]) -> Result<Ask, Stop> {
     }
 }
 
-const USER_ROLE_ERR: &str = concat!(
+pub(crate) const USER_ROLE_ERR: &str = concat!(
     "Error: Connect --role is not a skin command. Use ",
     cli_name!(),
     " app user role <username> <role> or ",

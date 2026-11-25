@@ -1,16 +1,17 @@
 //! The Supabase-compatible data layer of one App (`cli/src/app-compat.sh`):
-//! `app compat on|off|status|set|sync-users` (`cmd_app_compat`) and `app
-//! identity issuer add|rm, issuers, unlink` (`cmd_app_identity`), and
-//! each page with no verb.
+//! `app compat on|off|status|set|sync-users` (`cmd_app_compat`), `app
+//! identity issuer add|rm, issuers, unlink` (`cmd_app_identity`), each
+//! page with no verb, and `app user meta` (`cmd_app_user_meta`, which
+//! `cmd_skin` hands its `meta` word to).
 //!
 //! The exits are the family's own: 0 ok, 1 a usage mistake (one JSON
 //! line, `_app_compat_bad`) or a 400 (`_app_db_fail`), 3 refused.
 //!
 //! - The writes POST once with curl's 300 seconds (`_app_compat_post`),
-//!   but `identity unlink`, 60 seconds.
+//!   but `identity unlink` and `user meta`, 60 seconds.
 //! - `compat status` and `identity issuers` are GETs.
 //! - `--json`: the answer as it came, exit 0. Else the shell's Python
-//!   (`_app_compat_print`, unlink's one-liner), line for line.
+//!   (`_app_compat_print`, unlink's and meta's printers), line for line.
 //!
 //! Only names and counts are printed, never a password, a key or a URL
 //! with credentials.
@@ -48,6 +49,8 @@ pub enum Ask {
     },
     /// `identity unlink`.
     Unlink { body: String, json: bool },
+    /// `user meta`.
+    Meta { body: String, json: bool },
 }
 
 /// `_app_compat_bad <hint>`: `{"error":"usage","hint":…}`, exit 1.
@@ -275,6 +278,87 @@ pub fn parse_identity(rest: &[&str]) -> Option<Result<Ask, Stop>> {
     }))
 }
 
+/// The words after `user` (`meta` first). `cmd_skin`'s check comes
+/// first: `--role` with no `--app` or `--test` is its line, exit 2.
+/// `None`: a help form (the front's or the shell's).
+pub fn parse_meta(words: &[&str]) -> Option<Result<Ask, Stop>> {
+    let has_app = words
+        .iter()
+        .any(|a| matches!(*a, "--app" | "--test") || a.starts_with("--app="));
+    if !has_app && words.contains(&"--role") {
+        return Some(Err(Stop::usage(crate::families::skin::USER_ROLE_ERR)));
+    }
+    let mut rest = words.get(1..).unwrap_or_default();
+    if help_in(rest) {
+        return None;
+    }
+    let cli = cli_name!();
+    let (mut app, mut user, mut am, mut um, mut json_out) = (
+        String::new(),
+        String::new(),
+        String::new(),
+        String::new(),
+        false,
+    );
+    while let Some(word) = rest.first().copied() {
+        match word {
+            "--json" => json_out = true,
+            "--app-metadata" | "--user-metadata" => {
+                let Some(v) = rest.get(1) else {
+                    return Some(Err(bad(&format!("{word} needs a JSON object"))));
+                };
+                if word == "--app-metadata" {
+                    am = v.to_string();
+                } else {
+                    um = v.to_string();
+                }
+                rest = &rest[2..];
+                continue;
+            }
+            _ if word.starts_with('-') => {
+                return Some(Err(bad(&format!(
+                    "unknown flag {word} ({cli} app user meta --help)"
+                ))))
+            }
+            _ if app.is_empty() => app = word.to_string(),
+            _ if user.is_empty() => user = word.to_string(),
+            _ => {
+                return Some(Err(bad(concat!(
+                    cli_name!(),
+                    " app user meta <app-id> <user>"
+                ))))
+            }
+        }
+        rest = &rest[1..];
+    }
+    if app.is_empty() || user.is_empty() {
+        return Some(Err(bad(concat!(
+            cli_name!(),
+            " app user meta <app-id> <user> (",
+            cli_name!(),
+            " app user meta --help)"
+        ))));
+    }
+    // `_compute_json`'s `json.loads` of each value; one it can't read is
+    // the usage line.
+    let reads = |v: &str| v.is_empty() || crate::out::pylib::json::loads(v).is_ok();
+    if !reads(&am) || !reads(&um) {
+        return Some(Err(bad(
+            "--app-metadata and --user-metadata take JSON objects",
+        )));
+    }
+    let body = Cj::new()
+        .s("app", &app)
+        .s("user", &user)
+        .j("appMetadata", &am)
+        .j("userMetadata", &um)
+        .body();
+    Some(Ok(Ask::Meta {
+        body,
+        json: json_out,
+    }))
+}
+
 /// Runs it: what it printed, or the exit it ended with.
 pub fn run(ctx: &mut Ctx, ask: &Ask) -> Answer {
     match ask {
@@ -299,6 +383,13 @@ pub fn run(ctx: &mut Ctx, ask: &Ask) -> Answer {
                 return Err(super::walls::db_fail(ctx, &s));
             }
             Ok(super::access::answer(&s.body, *json, unlink_lines))
+        }
+        Ask::Meta { body, json } => {
+            let s = ctx.post_max("/cli/app/user/meta", body, 60)?;
+            if !s.ok() {
+                return Err(super::walls::db_fail(ctx, &s));
+            }
+            Ok(super::access::answer(&s.body, *json, meta_lines))
         }
     }
 }
@@ -428,6 +519,23 @@ pub fn unlink_lines(body: &[u8], o: &mut Out) -> Result<Exit, Raise> {
     Ok(Exit::Ok)
 }
 
+/// `user meta`'s Python.
+pub fn meta_lines(body: &[u8], o: &mut Out) -> Result<Exit, Raise> {
+    let v = py::load(body, 3)?;
+    let (user, id) = (py::dget(&v, "user", 4)?, py::dget(&v, "id", 4)?);
+    o.line(&format!("{} ({})", py::s(&user), py::s(&id)));
+    let dumps = |x: &Value| json::to_string(x, &Options::default()).unwrap_or_default();
+    o.line(&format!(
+        "app_metadata  {}",
+        dumps(&py::dget(&v, "appMetadata", 5)?)
+    ));
+    o.line(&format!(
+        "user_metadata {}",
+        dumps(&py::dget(&v, "userMetadata", 6)?)
+    ));
+    Ok(Exit::Ok)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -461,6 +569,35 @@ mod tests {
             panic!("--key=")
         };
         assert!(stop.line.contains("unknown flag --key="), "{}", stop.line);
+    }
+
+    #[test]
+    fn meta_reads_as_the_shell_reads_it() {
+        let Some(Ok(Ask::Meta { body, json })) = parse_meta(&[
+            "meta",
+            "acme",
+            "zoe",
+            "--app-metadata",
+            r#"{"plan": 1E2, "a": 1, "a": 2}"#,
+            "--user-metadata",
+            "",
+        ]) else {
+            panic!("meta")
+        };
+        assert_eq!(
+            body,
+            r#"{"app": "acme", "user": "zoe", "appMetadata": {"plan": 100.0, "a": 2}}"#
+        );
+        assert!(!json);
+        let Some(Err(stop)) = parse_meta(&["meta", "acme", "zoe", "--role", "x"]) else {
+            panic!("--role")
+        };
+        assert_eq!(stop.exit, Exit::Usage);
+        let Some(Err(stop)) = parse_meta(&["meta", "acme", "zoe", "--user-metadata", "{"]) else {
+            panic!("bad JSON")
+        };
+        assert_eq!(stop.exit, Exit::Error);
+        assert_eq!(parse_meta(&["meta", "acme", "-h"]), None);
     }
 
     #[test]

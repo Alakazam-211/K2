@@ -138,7 +138,10 @@ fn fixture(user: &Path) -> Vec<Row> {
     // k2.db, through the real migrations.
     let conn = Connection::open(home.join("k2.db")).unwrap();
     crate::db::run_migrations(&conn).expect("migrations");
-    conn.execute_batch("PRAGMA ignore_check_constraints = ON;").unwrap();
+    // The runner leaves foreign keys on; the fixture's rows name parents
+    // it never makes, and dummies don't meet CHECKs (the rewrite needs
+    // neither: it changes one path column of rows that exist).
+    conn.execute_batch("PRAGMA foreign_keys = OFF; PRAGMA ignore_check_constraints = ON;").unwrap();
     insert(&conn, "projects", &[("id", t(P)), ("path", t(&w))]);
     insert(&conn, "feedback", &[("id", t("fb-1")), ("project_id", t(P))]);
     insert(&conn, "overlay_conversations", &[("conversation_id", t(C)), ("project_id", t(P)), ("kind", t("thread"))]);

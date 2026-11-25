@@ -92,12 +92,15 @@ printf '{"marker":"k5-home-takeover","v":1,"owner":{"binary":"/Applications/K5.a
 for tool in launchctl systemctl; do
     printf '#!/bin/sh\necho "%s $*" >> "%s/calls"\n' "$tool" "$h" > "$h/fakebin/$tool"; chmod +x "$h/fakebin/$tool"
 done
-rc=0; out="$(HOME="$h" PATH="$h/fakebin:$PATH" bash "$K2_CLI" daemon start 2>&1)" || rc=$?
+# A clean environment, as _hermetic_cli.sh gives: the throwaway home, a dead
+# port and a dummy token, never the caller's session or real ~/.k2.
+cli_on() { env -i PATH="$h/fakebin:$PATH" HOME="$h" K2_PORT=1 K2_HOOK_TOKEN=test-token bash "$K2_CLI" "$@"; }
+rc=0; out="$(cli_on daemon start 2>&1)" || rc=$?
 [ "$rc" = 77 ] || die "daemon start on a K5 home: exit $rc, want 77: $out"
 case "$out" in *"This computer runs K5 now"*) ;; *) die "daemon start on a K5 home: $out" ;; esac
 [ ! -e "$h/calls" ] || die "daemon start on a K5 home called a service manager: $(cat "$h/calls")"
 ok
-rc=0; out="$(HOME="$h" PATH="$h/fakebin:$PATH" bash "$K2_CLI" daemon restart 2>&1)" || rc=$?
+rc=0; out="$(cli_on daemon restart 2>&1)" || rc=$?
 [ "$rc" = 77 ] && [ ! -e "$h/calls" ] || die "daemon restart on a K5 home: exit $rc: $out"
 ok
 

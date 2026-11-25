@@ -650,4 +650,26 @@ fn k2_agent_hire_records_the_hirer_and_its_port_grants_rely_on_it() {
     assert_eq!(k2_core::agent_port_grants::ports_for(&plain).len(), 1);
     let (st, v) = allow(&stranger_who, &tmpl);
     assert_eq!((st, v["error"]["code"].as_str()), (403, Some("port_not_your_hire")), "{v}");
+
+    // A person typing in the hirer's shell tab hires: recorded as the shell,
+    // never as the agent. The agent gets no port grant power over it.
+    let shell = Who::Shell { project_id: boss.clone(), session_id: uniq("tab") };
+    let (st, v) = cli(shell, json!({ "name": uniq("ByHand") }));
+    assert_eq!(st, 200, "{v}");
+    let by_hand = v["id"].as_str().unwrap().to_string();
+    {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        assert!(!k2_core::hire::ledger::hired_by_agent(&conn, &boss, &by_hand), "a shell tab's hire isn't the agent's");
+        let actor: String = conn
+            .query_row(
+                "SELECT i.actor FROM agent_instances i JOIN agent_instance_members m ON m.instance_id = i.id WHERE m.workspace_id = ?1",
+                [&by_hand],
+                |r| r.get(0),
+            )
+            .expect("the shell tab's hire is ledgered");
+        assert_eq!(actor, format!("shell:{boss}"));
+    }
+    let (st, v) = allow(&agent, &by_hand);
+    assert_eq!((st, v["error"]["code"].as_str()), (403, Some("port_not_your_hire")), "{v}");
 }

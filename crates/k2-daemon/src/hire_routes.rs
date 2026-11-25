@@ -223,7 +223,19 @@ fn now() -> i64 {
 /// Ledger a workspace a key created on `POST /v1/w` (one-member instance),
 /// so quotas, `reach` and retire see it.
 pub(crate) fn ledger_single_hire(caller: &HireCaller, out: &ConvergeOutcome) {
-    ledger_hire(caller, &out.id, &out.handle, &out.path, "/v1/w");
+    ledger_hire(caller, &caller.actor(), &out.id, &out.handle, &out.path, "/v1/w");
+}
+
+/// The hirer as the record names it. A person typing in a shell tab is not
+/// the workspace's agent: their hire is `shell:<workspace id>`, which never
+/// counts as the agent's own hire (`ledger::hired_by_agent`: no port grants,
+/// no acting for the hire from it; the Steward's B-7 ruling for the same
+/// reason). Everyone else as their credential says.
+pub(crate) fn hire_actor(who: &Who, caller: &HireCaller) -> String {
+    match who {
+        Who::Shell { project_id, .. } => format!("shell:{project_id}"),
+        _ => caller.actor(),
+    }
 }
 
 /// Ledger one workspace a hire created (a one-member instance) with the
@@ -235,7 +247,7 @@ pub(crate) fn ledger_single_hire(caller: &HireCaller, out: &ConvergeOutcome) {
 /// grants rely on it) with a `hire_events` row and an audit line. The
 /// record is written here only, from the request's own credential: no
 /// route lets an agent write it for itself.
-pub(crate) fn ledger_hire(caller: &HireCaller, ws_id: &str, handle: &str, path: &str, via: &str) {
+pub(crate) fn ledger_hire(caller: &HireCaller, actor: &str, ws_id: &str, handle: &str, path: &str, via: &str) {
     let id = format!("inst_{}", uuid::Uuid::new_v4().simple());
     let db = k2_core::db::shared();
     let conn = db.lock();
@@ -243,12 +255,19 @@ pub(crate) fn ledger_hire(caller: &HireCaller, ws_id: &str, handle: &str, path: 
         "members": [{ "workspaceId": ws_id, "handle": handle, "path": path, "lead": true, "role": "agent" }] });
     let hash = via.trim_start_matches('/').replace(['/', ' '], "-");
     if ledger::insert_applying(&conn, &id, caller, None, &hash, None, None, 1).is_ok() {
+        if actor != caller.actor() {
+            let _ = conn.execute("UPDATE agent_instances SET actor = ?1 WHERE id = ?2", rusqlite::params![actor, id]);
+        }
         let _ = ledger::add_member(&conn, &id, ws_id, "agent", handle, path, true);
         ledger::finish(&conn, &id, "active", None, Some(&body.to_string()));
-        ledger::event(&conn, "agent-hire", caller, Some(&id), None, None, "ok", Some(via), None);
+        if actor == caller.actor() {
+            ledger::event(&conn, "agent-hire", caller, Some(&id), None, None, "ok", Some(via), None);
+        } else {
+            ledger::event_by(&conn, "agent-hire", actor, "ok", Some(via), Some(&serde_json::json!({ "instance": id })));
+        }
     }
     drop(conn);
-    audit("agent-hire", &caller.actor(), &format!("ok {id} {via} {handle}"));
+    audit("agent-hire", actor, &format!("ok {id} {via} {handle}"));
 }
 
 // ── launch + first brief ─────────────────────────────────────────────
@@ -1130,7 +1149,7 @@ fn cli_converge(who: &Who, body: &[u8]) -> CliResponse {
             }
             // Who hired whom, from the caller's credential (M3 review).
             if out.created {
-                ledger_hire(&caller, &out.id, &out.handle, &out.path, "agent hire");
+                ledger_hire(&caller, &hire_actor(who, &caller), &out.id, &out.handle, &out.path, "agent hire");
             }
             let mut v = serde_json::json!({
                 "ok": true,
@@ -1367,7 +1386,7 @@ fn cli_template_hire(
                 crate::v1_hire::emit_hire_watches();
             }
             if !out.dry_run && out.created {
-                ledger_hire(caller, &out.workspace_id, &out.handle, &out.path, "agent hire --template");
+                ledger_hire(caller, &hire_actor(who, caller), &out.workspace_id, &out.handle, &out.path, "agent hire --template");
             }
             let mut v = out.to_json();
             v["id"] = serde_json::json!(out.workspace_id);

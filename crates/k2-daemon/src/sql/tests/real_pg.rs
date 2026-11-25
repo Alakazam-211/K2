@@ -288,10 +288,16 @@ fn real_pg_guest_doors_smoke() {
         }
         let r = q(&a, "SELECT k2_leak() AS n", serde_json::json!([]));
         let v = body_json(&r);
+        // Exactly one of two texts: the neutral one this build installs, or
+        // the first one. A database sealed by an older daemon keeps the old
+        // k2.internal_table_ok() until the next seal re-creates it. Once every
+        // server has resealed (after the bridge release), drop the old text.
+        let hint = v["error"]["hint"].as_str();
         results.push((
             "guest reaching _k2_migrations via a function refused (row security)",
             want(
-                r.status != "200 OK" && v["error"]["hint"] == "permission denied for K2 internal table",
+                r.status != "200 OK"
+                    && matches!(hint, Some("permission denied for an internal table") | Some("permission denied for K2 internal table")),
                 r.body.clone(),
             ),
         ));

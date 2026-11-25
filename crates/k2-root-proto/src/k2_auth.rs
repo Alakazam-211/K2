@@ -94,7 +94,7 @@ pub fn standard_roles_strip_sql(authenticators: &[String], migrators: &[String])
                              OR (pg_catalog.pg_get_userbyid(m.member) = ANY (migr) AND pg_catalog.pg_get_userbyid(m.roleid) <> 'service_role')))\n\
                 OR pg_catalog.pg_get_userbyid(m.member) IN ('anon', 'authenticated', 'service_role')\n\
            ) THEN\n\
-             RAISE EXCEPTION 'k2: a membership of anon, authenticated or service_role could not be revoked';\n\
+             RAISE EXCEPTION 'a membership of anon, authenticated or service_role could not be revoked';\n\
            END IF;\n\
          END\n\
          $k2c$;\n\

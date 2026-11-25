@@ -131,7 +131,7 @@ SET search_path = pg_catalog, pg_temp
 AS $k2fn$
 BEGIN
   IF k2.skin_uid() IS NOT NULL THEN
-    RAISE EXCEPTION 'permission denied for K2 internal table' USING ERRCODE = 'insufficient_privilege';
+    RAISE EXCEPTION 'permission denied for an internal table' USING ERRCODE = 'insufficient_privilege';
   END IF;
   RETURN true;
 END;

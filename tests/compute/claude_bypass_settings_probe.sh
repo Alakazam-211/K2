@@ -6,7 +6,8 @@
 #   tests/compute/claude_bypass_settings_probe.sh <version>     e.g. 2.1.292
 #   k2 compute run --sha <c> --os linux --needs node@22 --mem 4G --cpus 2 -- bash tests/compute/claude_bypass_settings_probe.sh 2.1.292
 #
-# Runs on a Linux compute node (needs node, npm and util-linux `script`), in
+# Runs on a Linux compute node (needs node, npm and util-linux `script`; it
+# installs @xterm/headless 5.5.0 into its temp prefix to draw the screen), in
 # a temp HOME with a dummy API key only: no login, no real token, nothing
 # outside its own temp folder. Three rows for that version:
 #   none    claude --dangerously-skip-permissions                  -> the menu shows
@@ -31,6 +32,22 @@ npm install --silent --no-audit --no-fund --prefix "$W/cc" "@anthropic-ai/claude
 rc=$?; echo "RC install=$rc"
 [ $rc -ne 0 ] && exit 1
 BIN=$W/cc/node_modules/.bin/claude
+# A headless terminal in the temp prefix (never a repo dependency) draws the
+# screen from the raw capture, as a person would see it.
+npm install --silent --no-audit --no-fund --prefix "$W/xt" @xterm/headless@5.5.0 >/dev/null 2>&1
+rc=$?; echo "RC xterm-install=$rc"
+[ $rc -ne 0 ] && exit 1
+cat > "$W/render.js" <<'JS'
+const fs = require('fs')
+const { Terminal } = require(process.env.XT + '/node_modules/@xterm/headless')
+const t = new Terminal({ cols: 120, rows: 40, allowProposedApi: true })
+t.write(fs.readFileSync(process.argv[2]), () => {
+  const b = t.buffer.active
+  const out = []
+  for (let i = 0; i < b.length; i++) out.push(b.getLine(i).translateToString(true))
+  console.log(out.join('\n'))
+})
+JS
 echo "version: $("$BIN" --version 2>&1 | head -1)"
 
 # A dummy key Claude accepts the shape of (pre-approved below); never real.
@@ -57,15 +74,13 @@ J
   pkill -f "$BIN" 2>/dev/null; sleep 1
   # 124: the timeout ended it (still waiting on the menu or its prompt, as expected).
   [ $rc -ne 0 ] && [ $rc -ne 124 ] && echo "note: $mode: claude exited by itself (rc=$rc)"
-  # Plain text: escape sequences and carriage returns out (no terminal library).
-  sed -e 's/\x1b\[[0-9;?]*[A-Za-z]//g' -e 's/\x1b\][^\x07]*\x07//g' "$log" | tr '\r' '\n' > "$scr"
+  [ -s "$log" ] || { echo "RC capture-$mode=1 (nothing captured)"; FAIL=1; }
+  XT=$W/xt node "$W/render.js" "$log" > "$scr" 2>"$W/render.err" || { echo "RC render-$mode=1: $(head -3 "$W/render.err")"; FAIL=1; }
   after=$(sha256sum "$home/.claude/settings.json" | cut -d' ' -f1)
-  # The TUI moves the cursor between words, so also match with every space gone.
-  tr -d ' \t\n' < "$scr" > "$scr.flat"
   MENU=no; grep -qE 'Bypass Permissions mode|Yes, I accept' "$scr" && MENU=yes
-  grep -qiE 'BypassPermissionsmode|Yes,Iaccept' "$scr.flat" && MENU=yes
   IDENT=no; [ "$before" = "$after" ] && IDENT=yes
-  echo "--- $mode: what it said"; grep -oiE '.{0,30}(BypassPermissions|Yes,Iaccept|No,exit).{0,30}' "$scr.flat" | head -3
+  echo "=== $mode: first 25 rendered rows"; grep -v '^\s*$' "$scr" | head -25
+  echo "--- $mode: matched"; grep -nE 'Bypass Permissions|Yes, I accept|No, exit' "$scr" | head -5
   echo "ROW ver=$VER mode=$mode menu=$MENU settings_sha_before=$before after=$after identical=$IDENT"
 }
 

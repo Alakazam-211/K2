@@ -276,14 +276,15 @@ mod tests {
         let k = key("refuse");
         let other = key("other");
         let bin = program("0.46.19");
-        let cases: Vec<(&str, Vec<u8>, String, Vec<k2_release_keys::TrustedKey>, &str)> = vec![
-            ("another key", bin.clone(), other.sign(&bin, "k5-cli-linux-x86_64", "0.46.19"), vec![k.trusted()], "k5 program refused"),
-            ("another file", bin.clone(), k.sign(&bin, "k2-daemon-linux-x86_64", "0.46.19"), vec![k.trusted()], "names file"),
-            ("another version", bin.clone(), k.sign(&bin, "k5-cli-linux-x86_64", "0.46.18"), vec![k.trusted()], "for version"),
-            ("other bytes", program("0.46.18"), k.sign(&bin, "k5-cli-linux-x86_64", "0.46.19"), vec![k.trusted()], "k5 program refused"),
-            ("a stale version mark", program("0.46.18"), k.sign(&program("0.46.18"), "k5-cli-linux-x86_64", "0.46.19"), vec![k.trusted()], "version mark"),
+        let keys = [k.trusted()];
+        let cases: Vec<(&str, Vec<u8>, String, &str)> = vec![
+            ("another key", bin.clone(), other.sign(&bin, "k5-cli-linux-x86_64", "0.46.19"), "k5 program refused"),
+            ("another file", bin.clone(), k.sign(&bin, "k2-daemon-linux-x86_64", "0.46.19"), "names file"),
+            ("another version", bin.clone(), k.sign(&bin, "k5-cli-linux-x86_64", "0.46.18"), "for version"),
+            ("other bytes", program("0.46.18"), k.sign(&bin, "k5-cli-linux-x86_64", "0.46.19"), "k5 program refused"),
+            ("a stale version mark", program("0.46.18"), k.sign(&program("0.46.18"), "k5-cli-linux-x86_64", "0.46.19"), "version mark"),
         ];
-        for (label, served, sig, keys, want) in cases {
+        for (label, served, sig, want) in cases {
             let net = Net::new(vec![(k5_url(), served), (format!("{}.sig2", k5_url()), sig.into_bytes())]);
             let d = tmp("refuse");
             let out = stage(&d, "linux-x86_64", "0.46.19", &daemon_url(), &keys, &|u| net.fetch(u));

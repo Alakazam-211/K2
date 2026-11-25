@@ -14,7 +14,10 @@
 //!   the sha256 of the note it kept. The card shows the start of it. What a
 //!   person allowed is what the next chat reads: a kept note that changed
 //!   makes the card stale.
-//! - **The asker:** a sidecar has its own chat, so it can't ask ([`gate_ask`]).
+//! - **The asker:** only the workspace's main session, by the route's own
+//!   rule ([`crate::chat_refresh::is_main_session`]): a sidecar has its own
+//!   chat, and a heartbeat's session is not the chat it would end
+//!   ([`gate_ask`]).
 //! - **One at a time:** a second ask with a different note is refused while
 //!   one is open, or two Allows would restart the chat twice.
 //! - **The turn after:** the approved `[permission:]` line goes to the
@@ -123,9 +126,13 @@ pub(crate) fn hides_value(action: &str, key: &str) -> bool {
     action == ACTION && key == "notes"
 }
 
-/// A sidecar's passport can't ask (it has its own chat), and neither can a
-/// second ask with another note while one is open. Same id rule as the route
-/// (`crate::chat_refresh`): the passport's, never `K2_SESSION_ID`.
+/// Only the workspace's main session may ask, by the route's own rule
+/// ([`crate::chat_refresh::is_main_session`], on the passport's live map
+/// key): a sidecar's passport can't (it has its own chat), nor a
+/// heartbeat's, nor a sandboxed session's, nor one whose session is gone
+/// (fail closed, as the route's gate). Neither can a second ask with
+/// another note while one is open. Same id rule as the route: the
+/// passport's, never `K2_SESSION_ID`.
 pub(crate) fn gate_ask(action: &str, workspace_id: &str, session_id: &str, params_hash: &str) -> Result<(), CliResponse> {
     if action != ACTION {
         return Ok(());
@@ -135,11 +142,22 @@ pub(crate) fn gate_ask(action: &str, workspace_id: &str, session_id: &str, param
         content_type: "application/json",
         body: json!({ "ok": false, "error": { "code": code, "hint": hint } }).to_string(),
     };
-    if crate::cell_identity::sidecar_thread_addr(workspace_id, session_id).is_some() {
+    let principal = crate::session_token::HookPrincipal { workspace_uuid: workspace_id.to_string(), agent_address: String::new() };
+    // No passport: the daemon files it itself for a new hire
+    // (`routes::raise_hire_card`), asking a person on the hire's behalf.
+    let main = session_id.is_empty() || match crate::sidecar_routes::caller_from_session(session_id, &principal) {
+        crate::sidecar_routes::Caller::Agent(a) => crate::chat_refresh::is_main_session(&a, workspace_id),
+        // A plain shell's passport is a person typing in a K2 tab, and the
+        // route takes it as one (`chat_refresh::handle`'s last caller arm),
+        // so the card asks for what the route would do for it.
+        crate::sidecar_routes::Caller::Shell { .. } => true,
+        _ => false,
+    };
+    if !main {
         return Err(refuse(
             "403 Forbidden",
             crate::chat_refresh::MAIN_ONLY,
-            concat!("a sidecar can't refresh itself. A new sidecar knows nothing of this chat, so write a handover to a file first, then ask your main session (`", cli_name!(), " msg <workspace>`) to stop you and open a sidecar under a new name with `--brief <file>`. `", cli_name!(), " sidecar new` on the same name resumes this chat.").to_string(),
+            concat!("only the workspace's main session can ask to refresh the chat. A new sidecar knows nothing of this chat, so write a handover to a file first, then ask your main session (`", cli_name!(), " msg <workspace>`) to stop you and open a sidecar under a new name with `--brief <file>`. `", cli_name!(), " sidecar new` on the same name resumes this chat.").to_string(),
         ));
     }
     let open = crate::permission::store::open(Some(workspace_id)).map_err(|e| refuse("500 Internal Server Error", "db", e))?;

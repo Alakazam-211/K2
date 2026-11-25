@@ -10,9 +10,13 @@ use k2_core::permission::catalog::{Floor, Grant, Proof, Undo};
 use k2_core::permission::label;
 use serde_json::{json, Value};
 
-use super::super::held::tests::{answer_as, ask, ask_ok, below_floor, card_of, last_turn, login, row, view, Ws};
+use std::collections::HashMap;
+
+use super::super::held::tests::{answer_as, below_floor, card_of, last_turn, login, row, view, Ws};
 use super::*;
+use crate::compute_routes::Who;
 use crate::sidecar_routes::{AgentCaller, Caller};
+use crate::spawn::{spawn_agent_session_v2_blocking, SpawnWorkspaceSessionRequest};
 
 /// A workspace with a real folder, its chat pinned to grok.
 fn seed_dir(home: &crate::test_support::TempHome, tag: &str) -> (Ws, String) {
@@ -55,6 +59,64 @@ fn refused(ws: &Ws, notes: &str) -> Value {
     serde_json::from_str(&r.body).expect("json")
 }
 
+/// A live `grok` session (the `exec cat` shim) under map key `key` in the
+/// workspace: the passport a card's asker holds. Returns its id.
+fn live_session(ws: &Ws, path: &str, key: &str) -> String {
+    let out = spawn_agent_session_v2_blocking(SpawnWorkspaceSessionRequest {
+        agent_name: ws.handle.clone(),
+        project_id: Some(ws.id.clone()),
+        cwd: path.to_string(),
+        command: Some("grok".into()),
+        args: Some(Vec::new()),
+        cols: 80,
+        rows: 24,
+        canonical_key: Some(key.to_string()),
+        ..Default::default()
+    })
+    .expect("a live session");
+    out.session_id.to_string()
+}
+
+/// The workspace's main session, live (its canonical key).
+fn live_main(ws: &Ws, path: &str) -> String {
+    live_session(ws, path, &crate::canonical_session::canonical_key_for(&ws.id))
+}
+
+/// The passport's caller for live session `sid`, as `gate_ask` reads it.
+fn caller_of(ws: &Ws, sid: &str) -> Caller {
+    let principal = crate::session_token::HookPrincipal { workspace_uuid: ws.id.clone(), agent_address: String::new() };
+    crate::sidecar_routes::caller_from_session(sid, &principal)
+}
+
+/// Ask for `chat.refresh` with the passport of session `sid`.
+fn ask_from(ws: &Ws, sid: &str, params: Value) -> (String, Value) {
+    let body = json!({ "action": ACTION, "params": params, "why": "The owner asked me to finish this today" });
+    let who = Who::Agent { project_id: ws.id.clone(), session_id: sid.to_string() };
+    let r = crate::permission::routes::handle_gated(crate::permission::routes::REQUEST, &who, true, body.to_string().as_bytes(), &HashMap::new());
+    (r.status.to_string(), serde_json::from_str(&r.body).unwrap_or_else(|e| panic!("{e}: {}", r.body)))
+}
+
+/// Ask as the workspace's live main session (whatever its id is now: a
+/// refresh starts a new one).
+fn ask(ws: &Ws, params: Value) -> (String, Value) {
+    let key = crate::canonical_session::canonical_key_for(&ws.id);
+    let sid = crate::v2_session_map::lookup_by_agent_name(&key).expect("the main session is live").session_id.to_string();
+    ask_from(ws, &sid, params)
+}
+
+fn ask_ok(ws: &Ws, params: Value) -> Value {
+    let (s, v) = ask(ws, params);
+    assert_eq!(s, "200 OK", "{v}");
+    assert_eq!(v["status"], "pending", "{v}");
+    v
+}
+
+fn end(key: &str) {
+    if let Some(s) = crate::v2_session_map::unregister(key) {
+        s.kill();
+    }
+}
+
 fn end_chat(ws: &Ws) {
     crate::v2_session_map::unregister(&crate::canonical_session::canonical_key_for(&ws.id));
 }
@@ -86,6 +148,7 @@ async fn the_agent_asks_with_its_note_and_allow_moves_the_chat_and_closes_the_ca
     let _shim = shims(&home);
     let (ws, _path) = seed_dir(&home, "crf");
     let _cards = cards_on(&ws);
+    live_main(&ws, &_path);
 
     // Refused: the error names the kept note by hash, for the Ask line.
     let note = "Next: finish the import.\nThe failing test is tests/import.rs.";
@@ -97,7 +160,7 @@ async fn the_agent_asks_with_its_note_and_allow_moves_the_chat_and_closes_the_ca
     assert!(hint.contains("ask with the line below"), "{hint}");
 
     // It asks; the card says what happens, shows the note and never the hash.
-    let asked = ask_ok(&ws, ACTION, json!({ "notes": sha }));
+    let asked = ask_ok(&ws, json!({ "notes": sha }));
     let card = card_of(&asked);
     let id = asked["id"].as_str().expect("id").to_string();
     let vw = view(&ws, &card);
@@ -111,9 +174,9 @@ async fn the_agent_asks_with_its_note_and_allow_moves_the_chat_and_closes_the_ca
     assert!(!vw.to_string().contains(&sha), "the card never shows the hash: {vw}");
 
     // Asking the same again is the same request; another note waits its turn.
-    let (s, again) = ask(&ws, ACTION, json!({ "notes": sha }));
+    let (s, again) = ask(&ws, json!({ "notes": sha }));
     assert_eq!((s.as_str(), &again["id"]), ("200 OK", &json!(id)), "{again}");
-    let (s, other) = ask(&ws, ACTION, json!({ "notes": "something else" }));
+    let (s, other) = ask(&ws, json!({ "notes": "something else" }));
     assert_eq!((s.as_str(), &other["error"]["code"]), ("409 Conflict", &json!("chat_refresh_already_asked")), "{other}");
     assert!(other["error"]["hint"].as_str().expect("hint").contains("k2 permission cancel"), "{other}");
 
@@ -156,8 +219,9 @@ async fn from_now_on_refreshes_and_turns_the_switch_on_and_the_card_is_offered_o
     k2_core::db::init_for_tests();
     let _shim = shims(&home);
     let (ws, _path) = seed_dir(&home, "cra");
+    live_main(&ws, &_path);
 
-    let asked = ask_ok(&ws, ACTION, json!({ "notes": "a short note" }));
+    let asked = ask_ok(&ws, json!({ "notes": "a short note" }));
     let card = card_of(&asked);
     let vw = view(&ws, &card);
     assert!(vw["consequences"].as_str().expect("c").contains("\"a short note\""), "{vw}");
@@ -177,7 +241,7 @@ async fn from_now_on_refreshes_and_turns_the_switch_on_and_the_card_is_offered_o
     assert!(last_turn(&ws).contains("now on for"), "{}", last_turn(&ws));
 
     // With the switch on there is nothing to ask: it runs the command itself.
-    let (s, v) = ask(&ws, ACTION, json!({}));
+    let (s, v) = ask(&ws, json!({}));
     assert_eq!((s.as_str(), &v["error"]["code"]), ("400 Bad Request", &json!("bad_params")), "{v}");
     assert!(v["error"]["hint"].as_str().expect("hint").contains("k2 agent refresh"), "{v}");
 
@@ -192,9 +256,10 @@ async fn a_note_changed_after_the_ask_or_a_chat_moved_makes_the_card_stale() {
     let _shim = shims(&home);
     let (ws, path) = seed_dir(&home, "crs");
     let _cards = cards_on(&ws);
+    live_main(&ws, &path);
 
     let sha = refused(&ws, "the note as asked")["error"]["notes"].as_str().expect("hash").to_string();
-    let asked = ask_ok(&ws, ACTION, json!({ "notes": sha }));
+    let asked = ask_ok(&ws, json!({ "notes": sha }));
     let card = card_of(&asked);
     let id = asked["id"].as_str().expect("id").to_string();
 
@@ -207,31 +272,35 @@ async fn a_note_changed_after_the_ask_or_a_chat_moved_makes_the_card_stale() {
     assert_eq!(pin_of(&ws), ws.conv, "nothing moved");
 
     // Asking with a note that's gone is refused at the door.
-    let (s, v) = ask(&ws, ACTION, json!({ "notes": "0".repeat(64) }));
+    let (s, v) = ask(&ws, json!({ "notes": "0".repeat(64) }));
     assert_eq!((s.as_str(), &v["error"]["code"]), ("400 Bad Request", &json!("bad_params")), "{v}");
     assert!(v["error"]["hint"].as_str().expect("hint").contains("gone"), "{v}");
 }
 
-#[test]
-fn a_secret_shaped_note_stays_off_the_card() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_secret_shaped_note_stays_off_the_card() {
     let _db = k2_core::db::scoped_for_test();
     let home = crate::test_support::TempHome::new();
     k2_core::db::init_for_tests();
+    let _shim = shims(&home);
     let (ws, path) = seed_dir(&home, "crx");
+    live_main(&ws, &path);
     let sha = k2_core::workspace::canonical_swap::store_refresh_note(&path, "the key is ghp_abcdefghijklmnopqrstuvwxyz0123456789").expect("kept");
-    let asked = ask_ok(&ws, ACTION, json!({ "notes": sha }));
+    let asked = ask_ok(&ws, json!({ "notes": sha }));
     let vw = view(&ws, &card_of(&asked));
     let cons = vw["consequences"].as_str().expect("c");
     assert!(cons.contains("may hold a secret"), "{cons}");
     assert!(!vw.to_string().contains("ghp_"), "{vw}");
 }
 
-#[test]
-fn a_sidecar_cant_ask_and_a_card_names_only_known_harnesses() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_sidecar_cant_ask_and_a_card_names_only_known_harnesses() {
     let _db = k2_core::db::scoped_for_test();
     let home = crate::test_support::TempHome::new();
     k2_core::db::init_for_tests();
-    let (ws, _) = seed_dir(&home, "cry");
+    let _shim = shims(&home);
+    let (ws, path) = seed_dir(&home, "cry");
+    live_main(&ws, &path);
     // The route's own answer for a sidecar passport.
     let sidecar = Caller::Agent(AgentCaller { project_id: ws.id.clone(), map_key: Some("tab-2".into()), args: Vec::new(), sandboxed: false });
     let r = crate::chat_refresh::handle(b"{}", &sidecar, "test");
@@ -243,7 +312,92 @@ fn a_sidecar_cant_ask_and_a_card_names_only_known_harnesses() {
         let conn = db.lock();
         conn.execute("UPDATE workspace_sessions SET harness = 'my-keeper' WHERE project_id = ?1", rusqlite::params![ws.id]).expect("custom");
     }
-    let (s, v) = ask(&ws, ACTION, json!({}));
+    let (s, v) = ask(&ws, json!({}));
     assert_eq!((s.as_str(), &v["error"]["code"]), ("400 Bad Request", &json!("bad_params")), "{v}");
     assert!(v["error"]["hint"].as_str().expect("hint").contains("custom program"), "{v}");
+}
+
+/// Only the workspace's main session can ask (the route's own rule,
+/// `chat_refresh::is_main_session`). A heartbeat's session (its own
+/// `<id>:hb:<name>` lane, running a harness) is refused with the route's
+/// code, as is a sidecar's and a passport whose session is gone; the main
+/// session's ask becomes a card.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn only_the_main_session_can_ask_a_heartbeat_or_a_sidecar_is_refused() {
+    let _db = k2_core::db::scoped_for_test();
+    let home = crate::test_support::TempHome::new();
+    k2_core::db::init_for_tests();
+    let _shim = shims(&home);
+    let (ws, path) = seed_dir(&home, "crh");
+    let hb_key = format!("{}:hb:daily", ws.id);
+    let tab_key = format!("tab-crh{}", &uuid::Uuid::new_v4().simple().to_string()[..8]);
+    let heartbeat = live_session(&ws, &path, &hb_key);
+    let sidecar = live_session(&ws, &path, &tab_key);
+    // Each is a live harness session under its own map key (so the refusal
+    // below is the rule's, not a session that is gone).
+    for (sid, key) in [(&heartbeat, &hb_key), (&sidecar, &tab_key)] {
+        let c = caller_of(&ws, sid);
+        assert!(matches!(&c, Caller::Agent(a) if a.map_key.as_deref() == Some(key.as_str())), "{key}: {c:?}");
+    }
+    for (sid, what) in [(heartbeat.as_str(), "a heartbeat"), (sidecar.as_str(), "a sidecar"), ("00000000-0000-4000-8000-00000000dead", "a session that is gone")] {
+        let (s, v) = ask_from(&ws, sid, json!({ "notes": "a short note" }));
+        assert_eq!((s.as_str(), &v["error"]["code"]), ("403 Forbidden", &json!(crate::chat_refresh::MAIN_ONLY)), "{what}: {v}");
+        assert!(v["error"]["hint"].as_str().expect("hint").starts_with("only the workspace's main session can ask to refresh the chat"), "{what}: {v}");
+    }
+    let open = crate::permission::store::open(Some(&ws.id)).expect("read");
+    assert!(open.iter().all(|r| r.action != ACTION), "no card was filed");
+    live_main(&ws, &path);
+    let asked = ask_ok(&ws, json!({ "notes": "a short note" }));
+    assert!(asked["id"].as_str().is_some(), "{asked}");
+    end(&hb_key);
+    end(&tab_key);
+    end_chat(&ws);
+}
+
+/// The rule itself: the workspace's own map key, not sandboxed.
+#[test]
+fn the_main_session_rule_reads_the_map_key_and_the_sandbox() {
+    let agent = |key: Option<&str>, sandboxed: bool| AgentCaller { project_id: "p-1".into(), map_key: key.map(str::to_owned), args: Vec::new(), sandboxed };
+    assert!(crate::chat_refresh::is_main_session(&agent(Some("p-1"), false), "p-1"));
+    assert!(!crate::chat_refresh::is_main_session(&agent(Some("p-1"), true), "p-1"), "sandboxed");
+    assert!(!crate::chat_refresh::is_main_session(&agent(Some("p-1:hb:daily"), false), "p-1"), "a heartbeat");
+    assert!(!crate::chat_refresh::is_main_session(&agent(Some("tab-2"), false), "p-1"), "a sidecar");
+    assert!(!crate::chat_refresh::is_main_session(&agent(None, false), "p-1"), "gone");
+}
+
+/// A person typing in a K2 shell tab is a person to the route: its
+/// passport is `Caller::Shell` (`sidecar_routes::caller_from_session`: a
+/// session whose recorded origin is a person's own shell tab, 0.46.18), and
+/// `chat_refresh::handle` refuses only an agent that isn't the main session
+/// and a wrong credential; a shell takes the caller match's last arm, as
+/// the owner (see the module doc's "Who"). So its ask isn't refused either:
+/// the card asks for what the route would do for it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_shell_tab_is_a_person_at_the_route_so_its_ask_is_not_refused() {
+    let _db = k2_core::db::scoped_for_test();
+    let home = crate::test_support::TempHome::new();
+    k2_core::db::init_for_tests();
+    let _shim = shims(&home);
+    let (ws, path) = seed_dir(&home, "crp");
+    // The route, as the shell tab's passport: a person, so a dry run runs.
+    let shell = Caller::Shell { project_id: ws.id.clone() };
+    let r = crate::chat_refresh::handle(json!({ "workspace": ws.handle, "dryRun": true }).to_string().as_bytes(), &shell, "test");
+    assert_eq!(r.status, "200 OK", "{}", r.body);
+    let v: Value = serde_json::from_str(&r.body).expect("json");
+    assert_eq!(v["dryRun"], true, "{}", r.body);
+    assert!(v.get("freshSpawn").is_none() && v.get("claudeSessionId").is_none(), "a dry run spawns nothing: {}", r.body);
+    assert_eq!(pin_of(&ws), ws.conv, "the chat is unchanged");
+    // The card, from a person's own shell tab (a person's client opened a
+    // plain `tab-*` shell through the spawn door): not refused.
+    let key = format!("tab-crp{}", &uuid::Uuid::new_v4().simple().to_string()[..8]);
+    let spawned = crate::v2_spawn::handle_v2_spawn_person(json!({ "agent_name": key, "cwd": path }).to_string().as_bytes(), true);
+    assert_eq!(spawned.status, "200 OK", "{}", spawned.body);
+    let sid = serde_json::from_str::<Value>(&spawned.body).expect("json")["sessionId"].as_str().expect("its session id").to_owned();
+    let live = crate::v2_session_map::lookup_by_agent_name(&key).map(|s| (s.session_id.to_string(), s.program.clone(), s.is_child_alive()));
+    let c = caller_of(&ws, &sid);
+    assert!(matches!(c, Caller::Shell { .. }), "a plain shell's passport: {c:?}; live under its key: {live:?}");
+    let (s, v) = ask_from(&ws, &sid, json!({ "notes": "a short note" }));
+    assert_eq!(s, "200 OK", "{v}");
+    assert_eq!(v["status"], "pending", "{v}");
+    end(&key);
 }

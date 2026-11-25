@@ -106,6 +106,15 @@ pub(crate) fn agent_gate(agent: &AgentCaller, project_id: &str, project_path: &s
     Err(needs_person(project_id, project_path, notes, mode))
 }
 
+/// The main-session rule, for the route and for the `chat.refresh` card's
+/// asker (`permission::actions::chat_refresh::gate_ask`): the passport's
+/// map key is the workspace's own (not a sidecar's `tab-…`, not a
+/// heartbeat's `<id>:hb:…`), and the session isn't sandboxed. The map key,
+/// never `K2_SESSION_ID` (see the module doc).
+pub(crate) fn is_main_session(agent: &AgentCaller, project_id: &str) -> bool {
+    agent.map_key.as_deref() == Some(project_id) && !agent.sandboxed
+}
+
 /// `Ok(true)` it may run, `Ok(false)` a person has to allow it, `Err` it can't
 /// ask at all.
 fn agent_may_refresh(agent: &AgentCaller, project_id: &str) -> Result<bool, CliResponse> {
@@ -116,8 +125,7 @@ fn agent_may_refresh(agent: &AgentCaller, project_id: &str) -> Result<bool, CliR
             concat!("an agent can't refresh another workspace's pinned chat; a person runs `", cli_name!(), " agent refresh <workspace>` from a terminal outside ", product_name!()),
         ));
     }
-    // The passport's map key, not K2_SESSION_ID (see the module doc).
-    if agent.map_key.as_deref() != Some(project_id) || agent.sandboxed {
+    if !is_main_session(agent, project_id) {
         return Err(refused(
             "403 Forbidden",
             MAIN_ONLY,

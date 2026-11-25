@@ -514,6 +514,11 @@ struct RefreshState {
     dns: Option<(std::time::Instant, Option<RelayEndpoint>, Option<u64>)>,
     /// 0.46.6: the default relay name's lookups on the refresher thread.
     name: NameState,
+    /// The control-host fallback switch ([`crate::control_hosts`]), as
+    /// the refresher last read it (each [`refresh_once`]): on adds the
+    /// default relay's k5 twin after it in [`effective`]. Kept here so
+    /// [`effective`] stays memory only.
+    control_fallback: bool,
 }
 
 /// 0.46.6: what the refresher learned about [`config::DEFAULT_SERVER_HOST`].
@@ -568,6 +573,8 @@ fn skip_reason(cfg: &TunnelConfig) -> Option<String> {
 /// [`effective`] knows whether that list may be dialed as the name.
 pub fn refresh_once() -> RefreshOutcome {
     let _g = refresh_lock().lock().unwrap_or_else(|p| p.into_inner());
+    let fallback = crate::control_hosts::switch_on();
+    lock_state().control_fallback = fallback;
     if crate::airgap::enabled() {
         return RefreshOutcome::Skipped("air-gap is on".to_string());
     }
@@ -704,12 +711,48 @@ pub struct EffectiveRelays {
 ///    the default name has resolved here → `[relay.k2.dev:7000]`, with
 ///    `replaced` = the stored list. Nothing is written to `tunnel.json`.
 /// 4. Otherwise → as stored.
+///
+/// Then, unless the switch above is `legacy`: with the control-host
+/// fallback switch on (as the refresher last read it), the default
+/// relay's k5 twin (`hosts::RELAY_HOST_FALLBACKS`, the same port) goes
+/// right after each [`config::DEFAULT_SERVER_HOST`] entry
+/// ([`with_twins`]). Off: the list above, unchanged.
 pub fn effective(cfg: &TunnelConfig) -> EffectiveRelays {
     let st = lock_state();
     effective_with(cfg, &st)
 }
 
 fn effective_with(cfg: &TunnelConfig, st: &RefreshState) -> EffectiveRelays {
+    let mut out = effective_before_twins(cfg, st);
+    if st.control_fallback && config::relay_default_mode(cfg) != config::RelayDefault::Legacy {
+        out.relays = with_twins(out.relays, crate::hosts::RELAY_HOST_FALLBACKS);
+    }
+    out
+}
+
+/// `relays` with each of `twins` (same port) right after every entry for
+/// [`config::DEFAULT_SERVER_HOST`], once each. Other relays are left as
+/// they are, and a twin already listed is not added again.
+pub fn with_twins(relays: Vec<RelayEndpoint>, twins: &[&str]) -> Vec<RelayEndpoint> {
+    let mut out: Vec<RelayEndpoint> = Vec::with_capacity(relays.len() + twins.len());
+    let listed = |out: &[RelayEndpoint], all: &[RelayEndpoint], r: &RelayEndpoint| {
+        out.iter().chain(all.iter()).any(|o| o.port == r.port && o.host.eq_ignore_ascii_case(&r.host))
+    };
+    for r in &relays {
+        out.push(r.clone());
+        if r.host.eq_ignore_ascii_case(config::DEFAULT_SERVER_HOST) {
+            for t in twins {
+                let twin = RelayEndpoint { host: t.to_string(), port: r.port };
+                if !listed(&out, &relays, &twin) {
+                    out.push(twin);
+                }
+            }
+        }
+    }
+    out
+}
+
+fn effective_before_twins(cfg: &TunnelConfig, st: &RefreshState) -> EffectiveRelays {
     let stored = cfg.relay_list();
     let as_stored = |relays: Vec<RelayEndpoint>| EffectiveRelays {
         relays,
@@ -776,8 +819,18 @@ pub fn guard_hosts(cfg: &TunnelConfig) -> Vec<RelayEndpoint> {
         port: config::DEFAULT_SERVER_PORT,
     };
     add(at_7000(config::DEFAULT_SERVER_HOST));
+    if st.control_fallback {
+        crate::hosts::RELAY_HOST_FALLBACKS.iter().map(|h| at_7000(h)).for_each(&mut add);
+    }
     config::LEGACY_RELAY_HOSTS.iter().map(|h| at_7000(h)).for_each(&mut add);
     out
+}
+
+/// Set the control-host fallback switch as the refresher would have read
+/// it (tests).
+#[cfg(test)]
+pub(crate) fn set_control_fallback_for_test(on: bool) {
+    lock_state().control_fallback = on;
 }
 
 /// One lookup of the default relay name (all answers, v4 and v6).
@@ -2467,6 +2520,67 @@ mod tests {
     /// PRD test 10 (+18): the guard set is the union of what the tunnel
     /// dials, what is stored, what k2.dev served and marked active, the
     /// default name and the old baked relays, with no duplicates.
+    #[test]
+    fn the_k5_relay_twin_follows_relay_k2_dev_only_with_the_switch_on() {
+        with_temp_home(|| {
+            reset_state_for_test();
+            let _e = crate::test_env::EnvVar::remove(config::RELAY_DEFAULT_ENV);
+            config::save(&cfg_with("relay.k2.dev", vec![ep("relay.k2.dev", 7000), ep("198.51.100.7", 7001)]))
+                .expect("seed");
+            let cfg = config::load_without_token().expect("load");
+            let stored = vec![ep("relay.k2.dev", 7000), ep("198.51.100.7", 7001)];
+            // Off (the default): the list as before, and no twin anywhere.
+            assert_eq!(effective(&cfg).relays, stored);
+            assert!(!guard_hosts(&cfg).iter().any(|r| r.host == "relay.k5.dev"));
+            // On: the twin right after relay.k2.dev, on its port; the
+            // other relay as it was.
+            set_control_fallback_for_test(true);
+            assert_eq!(
+                effective(&cfg).relays,
+                vec![ep("relay.k2.dev", 7000), ep("relay.k5.dev", 7000), ep("198.51.100.7", 7001)]
+            );
+            assert!(guard_hosts(&cfg).contains(&ep("relay.k5.dev", 7000)));
+            // A box on its own relay gets no twin.
+            let own = cfg_with("198.51.100.7", vec![ep("198.51.100.7", 7001)]);
+            assert_eq!(effective(&own).relays, vec![ep("198.51.100.7", 7001)]);
+            // The `legacy` switch is never changed.
+            {
+                let _l = crate::test_env::EnvVar::set(config::RELAY_DEFAULT_ENV, "legacy");
+                assert!(!effective(&cfg).relays.iter().any(|r| r.host == "relay.k5.dev"));
+            }
+            // The refresher reads the switch on every pass (here off, from
+            // the env; a pass with no token still reads it).
+            {
+                let _sw = crate::test_env::EnvVar::set(crate::control_hosts::SWITCH_ENV, "0");
+                let _ = refresh_once();
+                assert_eq!(effective(&cfg).relays, stored);
+            }
+            {
+                let _sw = crate::test_env::EnvVar::set(crate::control_hosts::SWITCH_ENV, "1");
+                let _ = refresh_once();
+                assert!(effective(&cfg).relays.contains(&ep("relay.k5.dev", 7000)));
+            }
+            reset_state_for_test();
+        });
+    }
+
+    #[test]
+    fn with_twins_adds_each_twin_once_after_the_default_name() {
+        let twins = &["relay.k5.dev"];
+        assert_eq!(with_twins(Vec::new(), twins), Vec::<RelayEndpoint>::new());
+        assert_eq!(with_twins(vec![ep("198.51.100.7", 7000)], twins), vec![ep("198.51.100.7", 7000)]);
+        assert_eq!(
+            with_twins(vec![ep("RELAY.K2.DEV", 7001)], twins),
+            vec![ep("RELAY.K2.DEV", 7001), ep("relay.k5.dev", 7001)]
+        );
+        assert_eq!(
+            with_twins(vec![ep("relay.k2.dev", 7000), ep("relay.k5.dev", 7000)], twins),
+            vec![ep("relay.k2.dev", 7000), ep("relay.k5.dev", 7000)],
+            "already listed: not added again"
+        );
+        assert_eq!(with_twins(vec![ep("relay.k2.dev", 7000)], &[]), vec![ep("relay.k2.dev", 7000)]);
+    }
+
     #[test]
     fn guard_hosts_is_the_union_without_duplicates() {
         with_temp_home(|| {

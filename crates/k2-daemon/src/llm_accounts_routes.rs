@@ -822,6 +822,10 @@ fn list_doc(human: bool, who_key: Option<&str>, default_blocked: Option<&str>) -
             "switchedAt": info.as_ref().map(|i| i.switched_at),
             "switchedBy": if human { json!(info.as_ref().and_then(|i| i.switched_by.clone())) } else { Value::Null },
             "loginMethod": if tool.subscription_supported() { json!(wallet::login_method(tool)) } else { Value::Null },
+            // Is the tool's CLI on the PATH sign-ins run with, and can the
+            // server install it itself (a sign-in installs it first)?
+            "installed": rt::cli_installed(tool),
+            "install": rt::cli_installable(tool),
             "accounts": accounts,
             "pins": pins,
             // Auto-rotate (opt-in, per person): on, and (people only) who
@@ -833,7 +837,7 @@ fn list_doc(human: bool, who_key: Option<&str>, default_blocked: Option<&str>) -
         tools.push(json!({
             "tool": id, "display": display, "supported": false, "subscription": false, "apiKeys": false,
             "activeId": Value::Null, "liveAccountId": Value::Null, "switchedAt": Value::Null, "switchedBy": Value::Null,
-            "loginMethod": Value::Null, "accounts": [], "pins": [], "autoNext": auto_next_brief(None, human),
+            "loginMethod": Value::Null, "installed": false, "install": false, "accounts": [], "pins": [], "autoNext": auto_next_brief(None, human),
         }));
     }
     let logins: Vec<Value> = match who_key {

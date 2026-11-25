@@ -707,6 +707,16 @@ pub fn login_watchers() -> usize {
 
 /// Start the login terminal for `entry`. One at a time per account: a
 /// second request returns the running one.
+///
+/// The tool's CLI must be on the PATH the login terminal runs with
+/// ([`k2_core::terminal::daemon_pty::preflight_program`], the spawn's own
+/// rule). When it is not and the tool has a fixed install command, the
+/// login reads `installing` while the installer ([`ensure_cli`], 180 s)
+/// runs on its own thread, then the sign-in starts exactly as it would
+/// have. A tool with no install command here is refused with what to
+/// install, never the raw spawn error.
+///
+/// [`ensure_cli`]: k2_core::terminal::ensure_cli::ensure_cli
 pub fn start_login(
     entry: &Entry,
     new_entry: bool,
@@ -735,14 +745,6 @@ pub fn start_login(
     let slot = store::slot_dir(tool, &entry.id);
     store::ensure_private_dir(&slot).map_err(|e| WalletError::Io(e.to_string()))?;
 
-    let ticket = if method == wallet::LoginMethod::LiveSwap {
-        let t = with_tool_db(tool, ROUTE_TOOL_WAIT, "starting a sign-in", |conn| wallet::begin_live_swap(conn, tool, &entry.id, Some(started_by)))?;
-        notice_adopted(&t.adopted);
-        Some(t)
-    } else {
-        None
-    };
-
     let (program, args, extra_env) = login_command(tool, mode, method, &slot);
     let mut env: HashMap<String, String> = HashMap::new();
     for (k, v) in extra_env {
@@ -754,32 +756,14 @@ pub fn start_login(
         env.insert("NO_OPEN_BROWSER".into(), "1".into());
     }
     let cwd = if method == wallet::LoginMethod::TempHome { slot.clone() } else { k2_core::paths::home_dir().unwrap_or_else(|| slot.clone()) };
-    let cfg = DaemonPtyConfig {
-        cols: LOGIN_COLS,
-        rows: LOGIN_ROWS,
-        cwd: Some(cwd),
-        program: Some(program),
-        args,
-        env,
-        drain_on_exit: true,
-        label: format!("{} sign-in", tool.display()),
-        ..Default::default()
-    };
-    let pty = match DaemonPtySession::spawn(cfg) {
-        Ok(p) => p,
-        Err(e) => {
-            if let Some(t) = &ticket {
-                let _ = with_tool_db(tool, LOGIN_TOOL_WAIT, "putting the previous login back after a sign-in", |conn| wallet::live_swap_abort(conn, t));
-            } else if new_entry {
-                let db = k2_core::db::shared();
-                let conn = db.lock();
-                let _ = wallet::discard_unfinished(&conn, &entry.id);
-            }
-            let _ = std::fs::remove_dir_all(&dir);
-            return Err(WalletError::Io(format!("could not start {} sign-in: {e}", tool.display())));
-        }
-    };
-    let events = pty.subscribe_events();
+
+    let need = cli_need(&program, &env);
+    if need == CliNeed::NoInstaller {
+        let _ = std::fs::remove_dir_all(&dir);
+        return Err(WalletError::Conflict("cli_not_installed", not_installed_hint(tool, &program)));
+    }
+    let installing = need == CliNeed::Install;
+    let spec = LaunchSpec { program, args, env, cwd };
     let login = Login {
         login_id: login_id.clone(),
         account_id: entry.id.clone(),
@@ -791,22 +775,120 @@ pub fn start_login(
         started_at: chrono::Utc::now().timestamp(),
         started: Instant::now(),
         finished: None,
-        pty: Some(pty),
-        dir,
-        state: "signing_in".into(),
+        pty: None,
+        dir: dir.clone(),
+        state: if installing { "installing".into() } else { "signing_in".into() },
         url: None,
         code: None,
         error: None,
         screen: Vec::new(),
         new_entry,
         prev_state: prev_state.to_string(),
-        ticket,
+        ticket: None,
         cancel: false,
         offer_make_active: false,
     };
-    let v = view_of(&login, true);
     lock_logins().insert(login_id.clone(), login);
-    let id = login_id.clone();
+
+    if installing {
+        // The installer can take minutes: never on the request thread.
+        // Counted with the watchers, so a test waiting for quiet waits
+        // for it too (it emits, and may start a watcher).
+        WATCHERS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let id = login_id.clone();
+        let spawned = std::thread::Builder::new()
+            .name(format!("llm-install-{}", &login_id[6..12]))
+            .spawn(move || {
+                install_then_launch(&id, tool, spec);
+                WATCHERS.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+            });
+        if let Err(e) = spawned {
+            WATCHERS.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+            lock_logins().remove(&login_id);
+            let _ = std::fs::remove_dir_all(&dir);
+            return Err(WalletError::Io(e.to_string()));
+        }
+    } else if let Err(e) = launch(&login_id, spec, ROUTE_TOOL_WAIT) {
+        lock_logins().remove(&login_id);
+        let _ = std::fs::remove_dir_all(&dir);
+        return Err(e);
+    }
+    emit(Some(tool));
+    view(&login_id, started_by).ok_or(WalletError::NotFound(login_id))
+}
+
+/// What the login terminal runs: argv, env and working folder.
+struct LaunchSpec {
+    program: String,
+    args: Vec<String>,
+    env: HashMap<String, String>,
+    cwd: PathBuf,
+}
+
+/// Start the login terminal for a login already in the map (its live
+/// swap begins here, so nothing is swapped while an installer runs), and
+/// its watcher. On a failed start, a live swap is put back and a new
+/// token's half-made row is discarded; the caller ends the login.
+fn launch(login_id: &str, spec: LaunchSpec, db_wait: Duration) -> Result<(), WalletError> {
+    let (tool, account_id, started_by, method, new_entry, dir) = {
+        let map = lock_logins();
+        let l = map.get(login_id).ok_or_else(|| WalletError::NotFound(login_id.to_string()))?;
+        (l.tool, l.account_id.clone(), l.started_by.clone(), l.method, l.new_entry, l.dir.clone())
+    };
+    let ticket = if method == wallet::LoginMethod::LiveSwap {
+        let t = with_tool_db(tool, db_wait, "starting a sign-in", |conn| wallet::begin_live_swap(conn, tool, &account_id, Some(&started_by)))?;
+        notice_adopted(&t.adopted);
+        Some(t)
+    } else {
+        None
+    };
+    let undo = |ticket: &Option<wallet::LiveSwapTicket>| {
+        if let Some(t) = ticket {
+            let _ = with_tool_db(tool, LOGIN_TOOL_WAIT, "putting the previous login back after a sign-in", |conn| wallet::live_swap_abort(conn, t));
+        } else if new_entry {
+            let db = k2_core::db::shared();
+            let conn = db.lock();
+            let _ = wallet::discard_unfinished(&conn, &account_id);
+        }
+    };
+    let cfg = DaemonPtyConfig {
+        cols: LOGIN_COLS,
+        rows: LOGIN_ROWS,
+        cwd: Some(spec.cwd),
+        program: Some(spec.program),
+        args: spec.args,
+        env: spec.env,
+        drain_on_exit: true,
+        label: format!("{} sign-in", tool.display()),
+        ..Default::default()
+    };
+    let pty = match DaemonPtySession::spawn(cfg) {
+        Ok(p) => p,
+        Err(e) => {
+            undo(&ticket);
+            let _ = std::fs::remove_dir_all(&dir);
+            return Err(WalletError::Io(format!("could not start {} sign-in: {e}", tool.display())));
+        }
+    };
+    let events = pty.subscribe_events();
+    let mut pty = Some(pty);
+    let mut ticket = ticket;
+    if let Some(l) = lock_logins().get_mut(login_id) {
+        l.pty = pty.take();
+        l.ticket = ticket.take();
+        // The 15 minutes are the sign-in's, not the installer's.
+        l.started = Instant::now();
+        if l.state == "installing" {
+            l.state = "signing_in".into();
+        }
+    }
+    if let Some(p) = pty {
+        // The login is gone (pruned): stop what was just started.
+        p.kill();
+        undo(&ticket);
+        return Err(WalletError::NotFound(login_id.to_string()));
+    }
+    let id = login_id.to_string();
     WATCHERS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     let spawned = std::thread::Builder::new()
         .name(format!("llm-login-{}", &login_id[6..12]))
@@ -820,8 +902,95 @@ pub fn start_login(
         WATCHERS.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
         return Err(WalletError::Io(e.to_string()));
     }
-    emit(Some(tool));
-    Ok(v)
+    Ok(())
+}
+
+/// The installer thread: install the CLI, then start the sign-in; or end
+/// the login failed (the installer's own words) or cancelled.
+fn install_then_launch(login_id: &str, tool: Tool, spec: LaunchSpec) {
+    let outcome = install_cli(&spec.program);
+    let Some((cancelled, account_id, prev_state, new_entry)) = lock_logins()
+        .get(login_id)
+        .map(|l| (l.cancel, l.account_id.clone(), l.prev_state.clone(), l.new_entry))
+    else {
+        return;
+    };
+    if cancelled {
+        restore_entry_state(&account_id, tool, &prev_state, new_entry);
+        finish(login_id, "cancelled", None, false);
+        return;
+    }
+    let failed = match outcome {
+        Err(e) => Some(install_failed_words(tool, &e)),
+        Ok(()) => launch(login_id, spec, LOGIN_TOOL_WAIT).err().map(|e| e.to_string()),
+    };
+    match failed {
+        Some(words) => {
+            restore_entry_state(&account_id, tool, &prev_state, new_entry);
+            finish(login_id, "failed", Some(words), false);
+        }
+        None => emit(Some(tool)),
+    }
+}
+
+// ── A missing CLI at sign-in ────────────────────────────────────────
+
+/// Is the tool's CLI ready for its login terminal?
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CliNeed {
+    Ready,
+    /// Missing, and the fixed install table has a command for it.
+    Install,
+    /// Missing, and there is nothing here to install it with.
+    NoInstaller,
+}
+
+/// Resolved exactly as the login terminal's spawn resolves it (same child
+/// PATH, same test guard, Windows PATHEXT).
+fn cli_need(program: &str, env: &HashMap<String, String>) -> CliNeed {
+    if k2_core::terminal::daemon_pty::preflight_program(program, env).is_ok() {
+        CliNeed::Ready
+    } else if k2_core::terminal::ensure_cli::fixed_install_command(program).is_some() {
+        CliNeed::Install
+    } else {
+        CliNeed::NoInstaller
+    }
+}
+
+/// Is the tool's CLI on the PATH agents and sign-ins run with? (The
+/// providers list's `installed`.)
+pub fn cli_installed(tool: Tool) -> bool {
+    k2_core::terminal::daemon_pty::preflight_program(tool.program(), &HashMap::new()).is_ok()
+}
+
+/// Can the daemon install the tool's CLI itself? (The providers list's
+/// `install`.)
+pub fn cli_installable(tool: Tool) -> bool {
+    k2_core::terminal::ensure_cli::fixed_install_command(tool.program()).is_some()
+}
+
+/// The longest installer message a login carries.
+pub const INSTALL_ERROR_MAX: usize = 600;
+
+fn install_failed_words(tool: Tool, err: &str) -> String {
+    let flat: String = err.split_whitespace().collect::<Vec<_>>().join(" ");
+    let words = if flat.chars().count() > INSTALL_ERROR_MAX {
+        let cut: String = flat.chars().take(INSTALL_ERROR_MAX).collect();
+        format!("{cut}…")
+    } else if flat.is_empty() {
+        "the installer gave no reason".to_string()
+    } else {
+        flat
+    };
+    format!("{PRODUCT_NAME} could not install {}: {words}", tool.display())
+}
+
+fn not_installed_hint(tool: Tool, program: &str) -> String {
+    format!(
+        "{} is not installed on this server, and {PRODUCT_NAME} has no installer for it here. \
+         Install the {program} command on this server so it is on the PATH agents run with, then try again.",
+        tool.display()
+    )
 }
 
 /// What installs a missing CLI. Production: [`ensure_cli`] (the fixed
@@ -838,6 +1007,14 @@ static CLI_INSTALLER: Mutex<Option<CliInstaller>> = Mutex::new(None);
 #[doc(hidden)]
 pub fn set_cli_installer_for_tests(f: Option<CliInstaller>) {
     *CLI_INSTALLER.lock().unwrap_or_else(|p| p.into_inner()) = f;
+}
+
+fn install_cli(program: &str) -> Result<(), String> {
+    let fake = CLI_INSTALLER.lock().unwrap_or_else(|p| p.into_inner()).clone();
+    match fake {
+        Some(f) => f(program),
+        None => k2_core::terminal::ensure_cli::ensure_cli(program).map(|_| ()),
+    }
 }
 
 /// Type into a login terminal (the pasted code + Enter). Only its
@@ -2741,5 +2918,18 @@ mod tests {
         assert!(adopted_notice(&adopted(false, "live")).is_none(), "an existing token of that account: no second notice");
         let (_, body) = adopted_notice(&adopted(true, "slot")).unwrap();
         assert!(body.contains("found in the token \"Default\", which needs signing in again"), "{body}");
+    }
+
+    #[test]
+    fn install_failure_words_are_flat_bounded_and_name_the_tool() {
+        let w = install_failed_words(Tool::Codex, "installer exited 6:\n  curl: (6) no host\n");
+        assert!(w.ends_with("could not install Codex: installer exited 6: curl: (6) no host"), "{w}");
+        let long = "x".repeat(INSTALL_ERROR_MAX * 3);
+        let w = install_failed_words(Tool::Claude, &long);
+        assert!(w.chars().count() < INSTALL_ERROR_MAX + 80, "{}", w.len());
+        assert!(w.ends_with('…'));
+        assert!(install_failed_words(Tool::Grok, "  ").ends_with("the installer gave no reason"));
+        let hint = not_installed_hint(Tool::Grok, "grok");
+        assert!(hint.starts_with("Grok is not installed on this server") && hint.contains("grok command"), "{hint}");
     }
 }

@@ -98,6 +98,11 @@ export interface LlmTool {
   switchedBy: string | null
   pins: LlmPin[]
   loginMethod: 'temp_home' | 'live_swap' | null
+  /** The tool's CLI is on the PATH sign-ins run with (null: an older
+   *  daemon did not say). */
+  installed?: boolean | null
+  /** The server can install the CLI itself; a sign-in does so first. */
+  install?: boolean
   accounts: LlmAccount[]
   /** Auto-rotate (opt-in, per person): absent on older daemons (= off). */
   autoNext?: LlmAutoNext
@@ -118,6 +123,8 @@ export interface LlmAutoNext {
 export type LoginMode = 'this_computer' | 'other_device'
 
 export type LoginState =
+  /** The tool's CLI is being installed; the sign-in starts after. */
+  | 'installing'
   | 'signing_in'
   | 'waiting_for_browser'
   | 'waiting_for_code'
@@ -194,6 +201,7 @@ export const STATE_LABELS: Record<string, string> = {
 }
 
 export const LOGIN_STATE_LABELS: Record<string, string> = {
+  installing: 'Installing…',
   signing_in: 'Starting sign-in…',
   waiting_for_browser: 'Waiting for you to sign in in the browser',
   waiting_for_code: 'Paste the code from the sign-in page',
@@ -266,6 +274,8 @@ export function parseAccountsDoc(raw: unknown): LlmAccountsDoc {
       switchedBy: typeof t.switchedBy === 'string' ? t.switchedBy : null,
       pins: asArray<LlmPin>(t.pins),
       loginMethod: (t.loginMethod === 'live_swap' || t.loginMethod === 'temp_home' ? t.loginMethod : null) as LlmTool['loginMethod'],
+      installed: typeof t.installed === 'boolean' ? t.installed : null,
+      install: t.install === true,
       accounts: asArray<LlmAccount>(t.accounts),
       autoNext: parseAutoNext(t.autoNext),
     }

@@ -358,7 +358,9 @@ export function LlmLoginSheet({
   if (login) {
     const failed = done && !signedIn
     const title = signedIn ? `Signed in to ${display}` : failed ? 'Sign-in didn’t finish' : `Sign in to ${display}`
-    const stateWords = LOGIN_STATE_LABELS[login.state] ?? login.state
+    // The daemon installs a missing CLI before its sign-in starts.
+    const installing = login.state === 'installing'
+    const stateWords = installing ? `Installing ${display}…` : (LOGIN_STATE_LABELS[login.state] ?? login.state)
     // The ×, Esc and a press outside are this step's Cancel (a sign-in under
     // way is cancelled on the server; nothing is saved). Held while starting.
     // Once a sign-in is under way a press outside does nothing: it goes on in
@@ -421,42 +423,48 @@ export function LlmLoginSheet({
               <Spinner />
               <span className={SETTING_ROW_LABEL}>{stateWords}</span>
             </div>
-            <div className="space-y-2">
-              <Button variant="accent" size="md" className="w-full" disabled={!login.url} onClick={openSignIn} autoFocus={!!login.url}>
-                {login.url ? 'Open sign-in page' : 'Waiting for the sign-in page…'}
-              </Button>
-              {login.url ? (
-                <div className="space-y-1.5" data-testid="llm-login-link">
-                  <div className="flex items-center justify-between gap-3">
-                    <span className={`${DIALOG_MUTED} min-w-0`}>
-                      Sign in at{' '}
-                      <span className="font-mono text-[var(--color-text-primary)]" data-testid="llm-login-host">
-                        {signInHost(login) ?? 'the sign-in page'}
+            {installing ? (
+              <p className={DIALOG_MUTED} data-testid="llm-login-installing">
+                {display} is not on {server} yet. {PRODUCT_NAME} is installing it, then the sign-in starts.
+              </p>
+            ) : (
+              <div className="space-y-2">
+                <Button variant="accent" size="md" className="w-full" disabled={!login.url} onClick={openSignIn} autoFocus={!!login.url}>
+                  {login.url ? 'Open sign-in page' : 'Waiting for the sign-in page…'}
+                </Button>
+                {login.url ? (
+                  <div className="space-y-1.5" data-testid="llm-login-link">
+                    <div className="flex items-center justify-between gap-3">
+                      <span className={`${DIALOG_MUTED} min-w-0`}>
+                        Sign in at{' '}
+                        <span className="font-mono text-[var(--color-text-primary)]" data-testid="llm-login-host">
+                          {signInHost(login) ?? 'the sign-in page'}
+                        </span>
                       </span>
-                    </span>
-                    <span className="flex shrink-0 gap-2">
-                      <Button variant="quiet" onClick={() => setShowLink((v) => !v)} aria-expanded={showLink}>
-                        {showLink ? 'Hide full link' : 'Show full link'}
-                      </Button>
-                      <Button variant="quiet" onClick={copyLink}>
-                        {linkCopied ? 'Link copied' : 'Copy link'}
-                      </Button>
-                    </span>
+                      <span className="flex shrink-0 gap-2">
+                        <Button variant="quiet" onClick={() => setShowLink((v) => !v)} aria-expanded={showLink}>
+                          {showLink ? 'Hide full link' : 'Show full link'}
+                        </Button>
+                        <Button variant="quiet" onClick={copyLink}>
+                          {linkCopied ? 'Link copied' : 'Copy link'}
+                        </Button>
+                      </span>
+                    </div>
+                    {showLink ? (
+                      <Surface
+                        chamfer
+                        material="tile"
+                        className="font-mono type-hint leading-snug text-[var(--color-text-secondary)] px-3 py-2 select-all"
+                        style={{ overflowWrap: 'anywhere', wordBreak: 'break-all', userSelect: 'all', whiteSpace: 'normal' }}
+                        data-testid="llm-login-url"
+                      >
+                        {login.url}
+                      </Surface>
+                    ) : null}
                   </div>
-                  {showLink ? (
-                    <Surface
-                      chamfer
-                      material="tile"
-                      className="font-mono type-hint leading-snug text-[var(--color-text-secondary)] px-3 py-2 select-all"
-                      style={{ overflowWrap: 'anywhere', wordBreak: 'break-all', userSelect: 'all', whiteSpace: 'normal' }}
-                      data-testid="llm-login-url"
-                    >
-                      {login.url}
-                    </Surface>
-                  ) : null}
-                </div>
-              ) : null}
-            </div>
+                ) : null}
+              </div>
+            )}
 
             {login.code ? (
               <Surface chamfer material="tile" className="flex items-center justify-between gap-3 px-4 py-2.5">

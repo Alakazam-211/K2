@@ -92,6 +92,11 @@ cargo check --locked -p k2-core -p k2-client -p k2-daemon -p k2-node-proto -p k2
     -p k2-root-proto -p k2-root-helper -p k2-app-engine -p k2-ptyd -p k2-release-keys -p k2-export \
     -p k2-deskd-proto -p k2-deskd -p k2-deckrender -p k2-scenerender -p k2-brand -p k5-cli --all-targets
 
+step "the root helper's canned texts name no brand, K2_BRAND_DIR=brand/xy"
+# k2-root-proto is built into our root helper and into a partner's daemon:
+# its canned texts must not carry this build's names (brand_free_text_tests).
+cargo test --locked -p k2-root-proto --lib brand_free_text_tests
+
 # The programs a brand's Linux build ships, from their one list. Each is
 # built on its own (`-p <crate> --bin <program>`): one cargo call with
 # several --bin flags builds only those bins of every -p, so a -p without

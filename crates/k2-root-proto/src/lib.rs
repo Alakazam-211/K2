@@ -83,6 +83,9 @@ pub mod verbs;
 pub mod version;
 pub mod words;
 
+#[cfg(test)]
+mod brand_free_text_tests;
+
 #[cfg(feature = "test-signer")]
 pub mod testsign;
 

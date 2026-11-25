@@ -560,9 +560,13 @@ mod program_tests {
             .spawn()
             .unwrap();
         std::thread::sleep(std::time::Duration::from_millis(300));
-        assert!(fs::remove_file(bin.join("k2.exe")).is_err(), "a running program can't be deleted");
+        // Whether Windows lets a running image be replaced in place (POSIX
+        // rename and delete semantics, newer builds) or only renamed aside
+        // (older ones), the names end up with the new program while it runs.
+        assert!(child.try_wait().unwrap().is_none(), "k2.exe (ping) is running");
         let prog = program(&d, "0.46.18");
         place_programs(&bin, &prog, &["k5", "k2"]).unwrap();
+        assert!(child.try_wait().unwrap().is_none(), "still running through the replace");
         assert_eq!(fs::read(bin.join("k2.exe")).unwrap(), fs::read(&prog).unwrap());
         assert_eq!(fs::read(bin.join("k5.exe")).unwrap(), fs::read(&prog).unwrap());
         child.kill().unwrap();

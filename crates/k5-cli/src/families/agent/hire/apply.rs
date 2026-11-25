@@ -250,7 +250,7 @@ pub fn apply(h: &mut Hire) -> R<()> {
             if let Some(got) = got {
                 let status = or(act::get(&got, "status"), s("done"));
                 act::set(&mut h.actions[i], "status", status);
-                act::remove(&mut h.actions[i], "reason");
+                act::pop(&mut h.actions[i], "reason");
                 if let Some(r) = act::get(&got, "reason").filter(|r| py::truthy(r)) {
                     act::set(&mut h.actions[i], "reason", r.clone());
                 }

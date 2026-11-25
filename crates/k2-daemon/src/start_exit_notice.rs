@@ -9,8 +9,9 @@
 //! Thread: "Claude stopped at start: <its last screen lines>", bounded
 //! ([`MAX_LINES`], [`MAX_CHARS`]) and plain, with "Open its terminal".
 //!
-//! A clean exit (code 0) and a session K2 ended (a signal, no code) post
-//! nothing. Hooked from [`crate::v2_spawn::spawn_child_exit_observer`],
+//! A clean exit (code 0), a session K2 ended (a signal, no code), a
+//! heartbeat lane (it has its own failure notice), an API session and a
+//! one-shot `--print` run post nothing. Hooked from [`crate::v2_spawn::spawn_child_exit_observer`],
 //! the one child-exit observer every terminal session has.
 
 use std::sync::Arc;
@@ -42,6 +43,16 @@ impl Watch {
     /// Watch a session of `program` that starts now: Claude only.
     pub fn for_program(program: Option<&str>) -> Option<Watch> {
         k2_core::cli_folder_trust::bypass_consent::is_claude(program).then(|| Watch { started: Instant::now(), tool: Tool::Claude })
+    }
+
+    /// [`Self::for_program`] for an interactive agent session: not a
+    /// heartbeat lane (`<ws>:hb:<name>`, which has its own failure notice),
+    /// not an API session (`api-…`), not a one-shot `--print` run.
+    pub fn for_session(agent_name: &str, program: Option<&str>, args: &[String]) -> Option<Watch> {
+        if agent_name.contains(":hb:") || agent_name.starts_with("api-") || args.iter().any(|a| a == "--print" || a == "-p") {
+            return None;
+        }
+        Self::for_program(program)
     }
 
     /// This exit is a stop at start: a failing code within the window.

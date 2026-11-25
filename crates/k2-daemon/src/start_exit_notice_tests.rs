@@ -45,6 +45,12 @@ fn only_claude_and_only_a_failing_exit_inside_the_window() {
     assert!(!w.stopped_at_start(Some(0), now), "a clean exit says nothing");
     assert!(!w.stopped_at_start(None, now), "a session K2 ended (a signal) says nothing");
     assert!(!w.stopped_at_start(Some(1), now + START_WINDOW + Duration::from_secs(1)), "later is not at start");
+    let interactive = vec!["--dangerously-skip-permissions".to_string()];
+    assert!(Watch::for_session("6f1c9a8e-0000-4000-8000-000000000001", Some("claude"), &interactive).is_some());
+    assert!(Watch::for_session("tab-x", Some("claude"), &interactive).is_some());
+    assert!(Watch::for_session("ws:hb:daily", Some("claude"), &interactive).is_none(), "a heartbeat lane has its own notice");
+    assert!(Watch::for_session("api-owner-1", Some("claude"), &interactive).is_none());
+    assert!(Watch::for_session("tab-x", Some("claude"), &["--print".to_string()]).is_none(), "a one-shot run");
 }
 
 /// A registered workspace with a pinned chat (its Thread), under the temp HOME.

@@ -56,11 +56,14 @@ LABELLED BY AGENT (on wherever the server can have it)
   connections to K5's own ports on this server (the daemon, Postgres, Apps,
   Sew, mail, Caddy's admin port) by cgroup: the daemon's own service, each
   App to its own ports, your logins, open agents (all counted, never
-  refused) and fenced agents (logged). It logs a fenced agent's connections
-  to other local ports, the LAN and the internet too. k2 agent isolation
-  layout status says logging, stale (a slice or the daemon's service was
-  made again since the table loaded: the next daemon start loads it again)
-  or missing, or why it's off (scopes off, an older root helper, no nft).
+  refused) and fenced agents (logged). It also logs a fenced agent's
+  connections to other local ports and the LAN (broadcast and multicast
+  too), and only counts its internet connections. At most about 2 lines a
+  second are logged per line; the counters count every connection. A log
+  line names addresses and ports, not the agent. k2 agent isolation layout
+  status says logging, stale (something it names was made again or came
+  since it loaded; the daemon loads it again within about a minute) or
+  missing, or why it's off (scopes off, an older root helper, no nft).
   The enforce stage comes later, behind an owner switch, once the log from
   our own servers has a line for everything that should pass: then a
   fenced agent's connections to K5's ports other than its own are refused

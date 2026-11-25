@@ -222,7 +222,7 @@ fn agents_nft_apps_get_their_own_ports_on_their_own_cgroups_only() {
     for absent in ["ghost", "38602", "38603", "bad id", "4000"] {
         assert!(!text.contains(absent), "{absent}:\n{text}");
     }
-    assert!(text.contains("socket cgroupv2 level 1 \"k2apps.slice\" counter name \"app_other\" limit rate 20/second log prefix \"k2agents: app other-port \""), "{text}");
+    assert!(text.contains("socket cgroupv2 level 1 \"k2apps.slice\" counter name \"app_other\" limit rate 2/second burst 5 packets log prefix \"k2agents: app other-port \""), "{text}");
 }
 
 #[test]

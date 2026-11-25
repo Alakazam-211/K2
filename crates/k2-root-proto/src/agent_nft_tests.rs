@@ -67,28 +67,29 @@ const SERVER_RULES: &[&str] = &[
     "\tchain k2_local {",
     "\t\tsocket cgroupv2 level 2 \"k2cores.slice/k2-daemon.service\" counter name \"daemon\" accept",
     "\t\tsocket cgroupv2 level 2 \"k2apps.slice/k2app-process@acme.service\" meta l4proto { tcp, udp } th dport { 38600, 38900 } counter name \"app_own\" accept",
-    "\t\tsocket cgroupv2 level 1 \"k2apps.slice\" counter name \"app_other\" limit rate 20/second log prefix \"k2agents: app other-port \" level info accept",
+    "\t\tsocket cgroupv2 level 1 \"k2apps.slice\" counter name \"app_other\" limit rate 2/second burst 5 packets log prefix \"k2agents: app other-port \" level info accept",
     "\t\tsocket cgroupv2 level 1 \"k2apps.slice\" accept",
     "\t\tsocket cgroupv2 level 3 \"user.slice/user-1001.slice/user@1001.service\" counter name \"manager\" accept",
     "\t\tsocket cgroupv2 level 1 \"user.slice\" counter name \"user\" accept",
     "\t\tsocket cgroupv2 level 2 \"k2agents.slice/k2agents-open.slice\" counter name \"open\" accept",
-    "\t\tsocket cgroupv2 level 2 \"k2agents.slice/k2agents-fenced.slice\" meta l4proto { tcp, udp } th dport @fenced_ports counter name \"fenced_daemon\" limit rate 20/second log prefix \"k2agents: fenced daemon-port \" level info accept",
+    "\t\tsocket cgroupv2 level 2 \"k2agents.slice/k2agents-fenced.slice\" meta l4proto { tcp, udp } th dport @fenced_ports counter name \"fenced_daemon\" limit rate 2/second burst 5 packets log prefix \"k2agents: fenced daemon-port \" level info accept",
     "\t\tsocket cgroupv2 level 2 \"k2agents.slice/k2agents-fenced.slice\" meta l4proto { tcp, udp } th dport @fenced_ports accept",
-    "\t\tsocket cgroupv2 level 2 \"k2agents.slice/k2agents-fenced.slice\" counter name \"fenced_k2\" limit rate 20/second log prefix \"k2agents: fenced k2-port \" level info accept",
+    "\t\tsocket cgroupv2 level 2 \"k2agents.slice/k2agents-fenced.slice\" counter name \"fenced_k2\" limit rate 2/second burst 5 packets log prefix \"k2agents: fenced k2-port \" level info accept",
     "\t\tsocket cgroupv2 level 2 \"k2agents.slice/k2agents-fenced.slice\" accept",
-    "\t\tcounter name \"unlisted\" limit rate 20/second log prefix \"k2agents: unlisted \" level info accept",
+    "\t\tcounter name \"unlisted\" limit rate 2/second burst 5 packets log prefix \"k2agents: unlisted \" level info accept",
     "\t\taccept",
     "\t}",
     "\tchain k2_fenced {",
     "\t\tfib daddr type local meta l4proto { tcp, udp } th dport 53 counter name \"fenced_dns\" accept",
-    "\t\tfib daddr type local counter name \"fenced_local\" limit rate 20/second log prefix \"k2agents: fenced local \" level info accept",
+    "\t\tfib daddr type local counter name \"fenced_local\" limit rate 2/second burst 5 packets log prefix \"k2agents: fenced local \" level info accept",
     "\t\tfib daddr type local accept",
-    "\t\tip daddr { 10.0.0.0/8, 100.64.0.0/10, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16 } counter name \"fenced_lan\" limit rate 20/second log prefix \"k2agents: fenced lan \" level info accept",
+    "\t\tfib daddr type { broadcast, multicast } counter name \"fenced_lan\" limit rate 2/second burst 5 packets log prefix \"k2agents: fenced lan \" level info accept",
+    "\t\tfib daddr type { broadcast, multicast } accept",
+    "\t\tip daddr { 10.0.0.0/8, 100.64.0.0/10, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16 } counter name \"fenced_lan\" limit rate 2/second burst 5 packets log prefix \"k2agents: fenced lan \" level info accept",
     "\t\tip daddr { 10.0.0.0/8, 100.64.0.0/10, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16 } accept",
-    "\t\tip6 daddr { fc00::/7, fe80::/10 } counter name \"fenced_lan\" limit rate 20/second log prefix \"k2agents: fenced lan \" level info accept",
+    "\t\tip6 daddr { fc00::/7, fe80::/10 } counter name \"fenced_lan\" limit rate 2/second burst 5 packets log prefix \"k2agents: fenced lan \" level info accept",
     "\t\tip6 daddr { fc00::/7, fe80::/10 } accept",
-    "\t\tcounter name \"fenced_internet\" limit rate 20/second log prefix \"k2agents: fenced internet \" level info accept",
-    "\t\taccept",
+    "\t\tcounter name \"fenced_internet\" accept",
     "\t}",
     "}",
 ];
@@ -154,10 +155,10 @@ fn agent_nft_stage_1_never_drops_or_rejects_and_every_log_line_accepts() {
                 assert_eq!(next, if m.starts_with("counter") || m.is_empty() { "accept".to_string() } else { format!("{m} accept") }, "after {line}");
             }
         }
-        // Both chains end in a plain accept: nothing falls through.
-        for chain in [LOCAL_CHAIN, FENCED_CHAIN] {
+        // Both chains end in an accept with no match: nothing falls through.
+        for (chain, last) in [(LOCAL_CHAIN, "accept"), (FENCED_CHAIN, "counter name \"fenced_internet\" accept")] {
             let body = rules_part(&text).split(&format!("\tchain {chain} {{\n")).nth(1).unwrap().split("\n\t}").next().unwrap();
-            assert_eq!(body.lines().last().map(str::trim), Some("accept"), "{chain}:\n{body}");
+            assert_eq!(body.lines().last().map(str::trim), Some(last), "{chain}:\n{body}");
         }
     }
 }
@@ -211,7 +212,7 @@ fn agent_nft_desktop_logs_the_manager_tree_and_a_server_counts_it() {
     assert!(!server_text.contains(LogLine::ManagerDesktop.prefix()));
     let desk = ruleset(&NftLayout { box_kind: BoxKind::Desktop, ..server() }).expect("renders");
     assert!(desk.contains(&format!(
-        "\"{MANAGER}\" counter name \"manager\" limit rate 20/second log prefix \"k2agents: manager desktop \" level info accept"
+        "\"{MANAGER}\" counter name \"manager\" limit rate 2/second burst 5 packets log prefix \"k2agents: manager desktop \" level info accept"
     )));
     // The manager's k2apps.slice comes before the manager's own line.
     let ma = format!("{MANAGER}/k2apps.slice");
@@ -350,4 +351,31 @@ fn agent_nft_verbs_parse_round_trip_and_are_daemon_only() {
         assert_eq!(verb.stdin_cap(), None, "{v:?}");
     }
     assert!(Verb::parse(&["agents", "nft", "apply", "41234", "41235", "41236"]).is_err());
+}
+
+/// Review F2: the internet is counted, never logged; every log line is
+/// sampled at about 2 a second with a small burst.
+#[test]
+fn agent_nft_internet_is_counted_not_logged_and_logs_are_sampled() {
+    assert_eq!(LOG_RATE, "2/second burst 5 packets");
+    let text = ruleset(&NftLayout { box_kind: BoxKind::Desktop, ..server() }).expect("renders");
+    assert!(!text.contains("internet "), "no internet log line: {text}");
+    assert!(text.contains("\t\tcounter name \"fenced_internet\" accept\n"), "{text}");
+    for line in text.lines().filter(|l| l.contains(" log prefix ")) {
+        assert!(line.contains(" limit rate 2/second burst 5 packets log prefix "), "{line}");
+    }
+    assert!(LogLine::ALL.iter().all(|l| !l.prefix().contains("internet")));
+}
+
+/// Review F3: broadcast and multicast go to the lan line, ahead of the
+/// private nets and the internet counter.
+#[test]
+fn agent_nft_broadcast_and_multicast_are_lan() {
+    let text = ruleset(&server()).expect("renders");
+    let fenced = rules_part(&text).split("\tchain k2_fenced {\n").nth(1).unwrap();
+    let at = |n: &str| fenced.find(n).unwrap_or_else(|| panic!("{n} missing:\n{fenced}"));
+    let b = at("fib daddr type { broadcast, multicast } counter name \"fenced_lan\" limit rate 2/second burst 5 packets log prefix \"k2agents: fenced lan \"");
+    assert!(at("fib daddr type local counter name \"fenced_local\"") < b);
+    assert!(b < at("ip daddr {") && b < at("counter name \"fenced_internet\""));
+    assert!(fenced.contains("\t\tfib daddr type { broadcast, multicast } accept\n"), "{fenced}");
 }

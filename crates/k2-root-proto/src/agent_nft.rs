@@ -26,9 +26,25 @@
 //!            user.slice: the owner's logins (counted) · the open slice (counted)
 //!            the fenced slice to the daemon's port (logged: C1, refused once row 8 passes)
 //!            the fenced slice to any other K2 port (logged) · anything else: unlisted (logged)
-//! k2_fenced: DNS on this box (counted) · another port on this box (logged) · a LAN address (logged)
-//!            the internet (logged, to record it; the plan keeps it open)
+//! k2_fenced: DNS on this box (counted) · another port on this box (logged)
+//!            a LAN, broadcast or multicast address (logged) · the internet (counted only:
+//!            the plan keeps it open, so logging it decides nothing; review F2)
 //! ```
+//!
+//! **For the enforce stage** (review of stage 1, 2026-11-25; not built here):
+//! - the lan line refuses by default, with the owner's per-agent allow by
+//!   address and port; the cloud metadata address 169.254.169.254 is always
+//!   refused; container bridge networks count as lan (no reaching an App's
+//!   container around the gateway rules); the box's own resolvers
+//!   (`/etc/resolv.conf`) stay allowed on 53;
+//! - fenced to the daemon's port keeps its log line until row 8 passes;
+//! - the slices are pinned and a session start checks the recorded inode
+//!   first (a stale fenced-slice match fails open); nothing but the daemon
+//!   sits in the daemon's cgroup (a row); an unsettled load refuses;
+//! - a new table shape deletes the old one in the same transaction (the
+//!   declarations only add, so `k2uid_s1` would stay behind);
+//! - the root-level apply (C3, `ExecStartPre=+`) comes with enforce; per-
+//!   scope port rules must handle staleness at every session start.
 //!
 //! Everything here is pure: the layout the helper reads off the box
 //! ([`NftLayout`]), the table's text ([`ruleset`]), the cgroups it names
@@ -52,8 +68,10 @@ pub const FENCED_PORTS_SET: &str = "fenced_ports";
 /// Every log line starts with this (the P5 watcher,
 /// `scripts/agent-isolation-p5-watch.sh`, follows it).
 pub const LOG_PREFIX: &str = "k2agents: ";
-/// At most this many log lines a second per line (the counters count all).
-pub const LOG_RATE: &str = "20/second";
+/// At most this many log lines a second per line, with a small burst (the
+/// counters count every connection; the log only needs samples, and a
+/// fenced agent holding one line at its limit hides little; review F2).
+pub const LOG_RATE: &str = "2/second burst 5 packets";
 /// What `agents nft apply` loaded: the ports, every cgroup the table names
 /// with its inode at load, and the text's sha256 (`status` compares them).
 pub const STATE_FILE: &str = "/var/lib/k2-root-helper/agents-nft.json";
@@ -132,16 +150,16 @@ pub enum LogLine {
     /// A fenced session reached another port on this box (another agent's
     /// dev server). Enforce: refused (the plan: its own ports only).
     FencedLocal,
-    /// A fenced session reached a private or link-local address. Recorded;
-    /// the enforce stage decides.
+    /// A fenced session reached a private, link-local, broadcast or
+    /// multicast address (container bridges, the cloud metadata address and
+    /// office LANs among them). Enforce: refused by default, with the
+    /// owner's per-agent allow by address and port; the metadata address
+    /// always refused; the box's own resolvers on 53 allowed (review Q1).
     FencedLan,
-    /// A fenced session reached the internet. Recorded only: the plan keeps
-    /// the public internet open.
-    FencedInternet,
 }
 
 impl LogLine {
-    pub const ALL: [LogLine; 8] = [
+    pub const ALL: [LogLine; 7] = [
         LogLine::Unlisted,
         LogLine::AppOther,
         LogLine::ManagerDesktop,
@@ -149,7 +167,6 @@ impl LogLine {
         LogLine::FencedK2,
         LogLine::FencedLocal,
         LogLine::FencedLan,
-        LogLine::FencedInternet,
     ];
     /// The whole prefix (`k2agents: <words> `), as the kernel log shows it.
     pub fn prefix(self) -> &'static str {
@@ -161,14 +178,13 @@ impl LogLine {
             LogLine::FencedK2 => "k2agents: fenced k2-port ",
             LogLine::FencedLocal => "k2agents: fenced local ",
             LogLine::FencedLan => "k2agents: fenced lan ",
-            LogLine::FencedInternet => "k2agents: fenced internet ",
         }
     }
     /// What the enforce stage does with it, in words (docs, `status`).
     pub fn enforce(self) -> &'static str {
         match self {
-            LogLine::ManagerDesktop | LogLine::FencedInternet => "kept open",
-            LogLine::FencedLan => "to be decided",
+            LogLine::ManagerDesktop => "kept open",
+            LogLine::FencedLan => "refused unless the owner allows the address and port for that agent",
             LogLine::FencedDaemon => "refused once row 8 passes (C1)",
             _ => "refused",
         }
@@ -458,12 +474,14 @@ pub fn ruleset(l: &NftLayout) -> Result<String, &'static str> {
     let mut fen = String::new();
     counted(&mut fen, &format!("fib daddr type local {L4} th dport 53"), "fenced_dns");
     logged(&mut fen, "fib daddr type local", "fenced_local", LogLine::FencedLocal);
+    // Review F3: broadcast and multicast (mDNS, SSDP, 255.255.255.255) are
+    // the LAN's, not the internet's.
+    logged(&mut fen, "fib daddr type { broadcast, multicast }", "fenced_lan", LogLine::FencedLan);
     logged(&mut fen, &format!("ip daddr {{ {LAN_V4} }}"), "fenced_lan", LogLine::FencedLan);
     logged(&mut fen, &format!("ip6 daddr {{ {LAN_V6} }}"), "fenced_lan", LogLine::FencedLan);
-    fen.push_str(&format!(
-        "\t\tcounter name \"fenced_internet\" limit rate {LOG_RATE} log prefix \"{}\" level info accept\n\t\taccept\n",
-        LogLine::FencedInternet.prefix()
-    ));
+    // Review F2: the internet is counted, never logged (enforce keeps it
+    // open; the log would record where agents connect for nothing).
+    fen.push_str("\t\tcounter name \"fenced_internet\" accept\n");
 
     let mut s = skeleton();
     s.push_str(&format!("flush table inet {TABLE}\n"));

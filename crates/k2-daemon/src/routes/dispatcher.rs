@@ -3671,16 +3671,16 @@ async fn handle_one_request(
         // the new name, then moves the E2E listener, cert renewer, nested
         // routes and frpc; a failed step rolls back to the old name. 200
         // with the step report (`ok`, `rolledBack`, `steps[]`).
-        //
+        // Multi-zone A3: the zone-cert CSR and import share this owner gate.
         // Method gate + OWNER-ONLY: same tier as start/release (it changes
         // what this machine exposes publicly).
-        "/cli/tunnel/switch" => {
+        p @ ("/cli/tunnel/switch" | "/cli/tunnel/zone-cert/csr" | "/cli/tunnel/zone-cert/import") => {
             if !super::http::require_post(&mut *stream, &mut buf, is_post).await { return DispatchOutcome::Done; }
             if !super::http::require_owner(&mut *stream, &mut buf, &query, state.token.as_str()).await {
                 return DispatchOutcome::Done;
             }
             let body_bytes = super::http::read_post_body(&mut *stream, &mut buf).await;
-            let resp = crate::tunnel_identity_routes::handle_switch(&body_bytes, state.port).await;
+            let resp = crate::tunnel_identity_routes::handle_owner_post(p, &body_bytes, state.port).await;
             super::http::send_response(&mut *stream, resp.status, resp.content_type, &resp.body)
                 .await;
         }

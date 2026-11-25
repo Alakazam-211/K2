@@ -94,6 +94,20 @@ pub async fn handle_config_post(upd: TunnelConfigUpdate, daemon_port: u16) -> Cl
     }
 }
 
+/// The owner-only tunnel POSTs that share one dispatcher arm: the switch,
+/// and the zone certificate's CSR and import (multi-zone A3,
+/// [`crate::tunnel_zone_certs`], on the blocking pool: it reads the box key
+/// and the vault).
+pub async fn handle_owner_post(path: &str, body: &[u8], daemon_port: u16) -> CliResponse {
+    if path == crate::tunnel_zone_certs::CSR_ROUTE || path == crate::tunnel_zone_certs::IMPORT_ROUTE {
+        let (path, body) = (path.to_string(), body.to_vec());
+        return tokio::task::spawn_blocking(move || crate::tunnel_zone_certs::handle(&path, &body))
+            .await
+            .unwrap_or_else(|e| CliResponse::internal_error(format!("worker join: {e}")));
+    }
+    handle_switch(body, daemon_port).await
+}
+
 /// `POST /cli/tunnel/switch` (JSON [`SwitchRequest`]): bind another
 /// subdomain and move everything to it; a failed step rolls back to the
 /// old name. 200 with the step report either way (`ok`, `rolledBack`,

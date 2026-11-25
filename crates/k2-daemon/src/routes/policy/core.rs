@@ -1341,6 +1341,9 @@ pub(super) const ROWS: &[Route] = &[
     post("/cli/tunnel/subdomains/refresh", Member),
     post("/cli/tunnel/subdomains/unclaim", Member),
     post("/cli/tunnel/switch", NoLogin),
+    // Multi-zone A3: a zone certificate's CSR and import (owner only).
+    post("/cli/tunnel/zone-cert/csr", NoLogin),
+    post("/cli/tunnel/zone-cert/import", NoLogin),
     // Usage v2 (Rosson Q3, 2026-10-16): Owner and Admin, not Members. A
     // passport reaches the reads through is_agent_verb (own workspace).
     get("/cli/usage/limits", Admin),

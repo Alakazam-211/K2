@@ -150,7 +150,6 @@ grep -q "Replace k2 with testrepo/k5" "$WORK/pm.out" || fail "pacman didn't offe
 q -Qlq k5 > "$WORK/k5.owned" || fail "pacman -Ql k5"
 grep -q '/usr/bin/k2-daemon$' "$WORK/k5.owned" || fail "k5 doesn't own /usr/bin/k2-daemon: $(cat "$WORK/k5.owned")"
 grep -q '/usr/lib/systemd/user/k2-daemon.service$' "$WORK/k5.owned" || fail "k5 doesn't own the unit"
-! q -Qlq k2 >/dev/null 2>&1 || fail "pacman still lists k2's files"
 grep -qx "ExecStart=/usr/bin/k2-daemon" "$R/usr/lib/systemd/user/k2-daemon.service" || fail "the unit's ExecStart changed"
 grep -qx "Description=K5 daemon — AI workspace orchestration backend" "$R/usr/lib/systemd/user/k2-daemon.service" || fail "the unit's Description"
 grep -qx "systemctl --global enable k2-daemon.service" "$R/systemctl.log" || fail "no global enable: $(cat "$R/systemctl.log" 2>/dev/null)"

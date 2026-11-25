@@ -69,6 +69,28 @@ _app_storage_bad() {
     exit 1
 }
 
+# A source URL as K2 shows it: a user name or password in it (the part
+# before @ in the host) becomes ***, so it never reaches the screen or a
+# log. The daemon does the same in what it answers and audits.
+_app_storage_shown_url() {
+    local u="$1" scheme rest auth
+    case "$u" in
+        *://*) scheme="${u%%://*}://"; rest="${u#*://}" ;;
+        *) printf '%s' "$u"; return 0 ;;
+    esac
+    auth="${rest%%[/?#]*}"
+    case "$auth" in *@*) printf '%s***@%s%s' "$scheme" "${auth##*@}" "${rest#"$auth"}" ;; *) printf '%s' "$u" ;; esac
+}
+
+# --from must be the project's https URL (import and verify alike); the
+# daemon checks it too.
+_app_storage_https_from() {
+    case "$1" in
+        https://*) ;;
+        *) _app_storage_bad "--from is the project's https:// URL, like https://<ref>.supabase.co" ;;
+    esac
+}
+
 # Print a storage answer: --json as is, else a short readable form.
 _app_storage_print() {
     local json_out="$1"
@@ -76,6 +98,19 @@ _app_storage_print() {
     printf '%s' "$_CP_BODY" | python3 -c '
 import json, sys
 v = json.load(sys.stdin)
+def shown(u):
+    if not isinstance(u, str) or "://" not in u:
+        return u
+    scheme, rest = u.split("://", 1)
+    n = len(rest)
+    for ch in "/?#":
+        i = rest.find(ch)
+        if i != -1 and i < n:
+            n = i
+    auth = rest[:n]
+    if "@" not in auth:
+        return u
+    return scheme + "://***@" + auth.rsplit("@", 1)[1] + rest[n:]
 def human(n):
     if n is None:
         return "-"
@@ -93,7 +128,7 @@ if "on" in v:
             print("  bucket %-24s %s  limit %s" % (b["id"], "PUBLIC " if b.get("public") else "private", human(b.get("file_size_limit"))))
     imp = v.get("import")
     if imp:
-        print("last import from %s: %s (%d copied, %d skipped, %d failed of %d)" % (imp["from"], imp["status"], imp["copied"], imp["skipped"], imp["failed"], imp["planned"]))
+        print("last import from %s: %s (%d copied, %d skipped, %d failed of %d)" % (shown(imp["from"]), imp["status"], imp["copied"], imp["skipped"], imp["failed"], imp["planned"]))
     for w in v.get("warnings") or []:
         print("warning: %s" % w)
 elif "buckets" in v:
@@ -115,7 +150,7 @@ elif "state" in v:
     if not s:
         print("no import has run for %s" % v.get("app"))
     else:
-        print("%s import from %s: %s" % ("running:" if v.get("running") else "last", s["from"], s["status"]))
+        print("%s import from %s: %s" % ("running:" if v.get("running") else "last", shown(s["from"]), s["status"]))
         print("  buckets %d, objects %d: %d copied (%s), %d skipped (unchanged), %d failed" % (s["buckets"], s["planned"], s["copied"], human(s["bytesCopied"]), s["skipped"], s["failed"]))
         for e in s.get("errors") or []:
             print("  error: %s" % e)
@@ -238,6 +273,7 @@ _app_storage_import() {
         esac
     done
     { [ -n "$app" ] && [ -n "$from" ] && [ -n "$secret" ]; } || _app_storage_bad "k2 app storage import <app-id> --from https://<ref>.supabase.co --key-secret <name> [--bucket <id>]… [--concurrency N] [--json]"
+    _app_storage_https_from "$from"
     # A number goes into the body as a number: anything else is refused here,
     # before the body is built (it would fail there and send nothing useful).
     case "$conc" in
@@ -251,7 +287,7 @@ _app_storage_import() {
     _app_rt_post /cli/app/storage/import "$(_compute_json K2_CJ_app="$app" K2_CJ_from="$from" K2_CJ_keySecret="$secret" K2_CJ_buckets_j="$buckets_j" K2_CJ_concurrency_n="$conc")"
     _app_grace_done "$json_out"
     if [ "$json_out" = 1 ]; then printf '%s\n' "$_CP_BODY"; return 0; fi
-    echo "import started for $app from $from; watch it: k2 app storage import-status $app"
+    echo "import started for $app from $(_app_storage_shown_url "$from"); watch it: k2 app storage import-status $app"
 }
 
 _app_storage_verify() {
@@ -269,6 +305,7 @@ _app_storage_verify() {
         esac
     done
     [ -n "$app" ] || _app_storage_bad "name the App: k2 app storage verify <app-id> [--from <url> --key-secret <name>] [--json]"
+    [ -z "$from" ] || _app_storage_https_from "$from"
     _app_rt_post /cli/app/storage/verify "$(_compute_json K2_CJ_app="$app" K2_CJ_from="$from" K2_CJ_keySecret="$secret")"
     _app_grace_done "$json_out"
     _app_storage_print "$json_out"

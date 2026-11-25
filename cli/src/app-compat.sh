@@ -122,6 +122,9 @@ cmd_app_identity() {
     case "$sub:$verb" in
         issuer:add)
             [ -n "$key" ] && [ -n "$iss" ] && [ -n "$aud" ] && [ -n "$jwks" ] || _app_compat_bad "issuer add needs --key, --issuer, --audience and --jwks"
+            # K2 fetches a key set over https only: anything else could be
+            # registered but never fetched. The daemon refuses it too.
+            case "$jwks" in https://*) ;; *) _app_compat_bad "--jwks must be an https:// URL (${_K2_PRODUCT_NAME} fetches the key set over https only)" ;; esac
             _app_compat_post /cli/app/identity/issuer/add "$(_compute_json K2_CJ_app="$app" K2_CJ_key="$key" K2_CJ_issuer="$iss" K2_CJ_audience="$aud" K2_CJ_jwks="$jwks")" "$json_out" ;;
         issuer:rm)
             [ "${#pos[@]}" = 1 ] || _app_compat_bad "k2 app identity issuer rm $app <iss|key>"

@@ -59,6 +59,9 @@ class H(http.server.BaseHTTPRequestHandler):
                 rep["error"] = {"code": "import_clashes", "hint": "1 line(s) clash: nothing was written"}
                 status = 409
             out = rep
+        elif u.path == "/cli/app/storage/import/status":
+            out = {"app": "shop", "running": False, "state": {"from": "https://svc:hunter2@acme.supabase.co", "status": "done", "buckets": 1,
+                   "planned": 2, "copied": 2, "bytesCopied": 10, "skipped": 0, "failed": 0, "errors": []}}
         raw = json.dumps(out).encode()
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
@@ -235,6 +238,39 @@ python3 -c 'import json,sys
 b = json.loads(sys.argv[1].split(" ", 2)[2])
 assert b == {"app": "shop", "op": "create", "id": "logos", "public": True, "fileSizeLimit": "50MB", "allowedMimeTypes": ["image/png", "image/jpeg"]}, b' "$(last_req)" \
     || fail "the bucket body: $(last_req)"
+
+# --from is the project's https URL for import and verify alike: anything
+# else is refused before anything is sent.
+: >"$FAKE_DIR/requests.log"
+for args in "import shop --from http://acme.supabase.co --key-secret SUPA" "verify shop --from http://acme.supabase.co --key-secret SUPA" \
+    "verify shop --from=acme.supabase.co --key-secret SUPA"; do
+    # shellcheck disable=SC2086
+    run app storage $args
+    [ "$RC" -eq 1 ] || fail "k2 app storage $args: a --from that isn't https is a usage error (1), got $RC: $ERR"
+    usage_json "--from is the project's https:// URL" || fail "k2 app storage $args: the usage JSON: $ERR"
+done
+[ ! -s "$FAKE_DIR/requests.log" ] || fail "a --from that isn't https sent a request: $(cat "$FAKE_DIR/requests.log")"
+# A user name and password in --from never reach the screen: *** stands
+# for them (the daemon gets the URL as typed and redacts what it shows).
+run app storage import shop --from https://svc:hunter2@acme.supabase.co/ --key-secret SUPA
+[ "$RC" -eq 0 ] || fail "an import with userinfo in --from exits 0, got $RC: $ERR"
+[ "$OUT" = "import started for shop from https://***@acme.supabase.co/; watch it: k2 app storage import-status shop" ] || fail "the userinfo is redacted: $OUT"
+run app storage import-status shop
+[ "$RC" -eq 0 ] || fail "import-status exits 0, got $RC: $ERR"
+grep -qF 'last import from https://***@acme.supabase.co: done' <<<"$OUT" || fail "import-status redacts the userinfo: $OUT"
+case "$OUT$ERR" in *hunter2*|*svc:*) fail "the userinfo was printed: $OUT $ERR" ;; esac
+
+# A key-set URL K2 can't fetch (not https, a loopback http one too) is
+# refused before anything is sent.
+: >"$FAKE_DIR/requests.log"
+for j in http://127.0.0.1:9/jwks.json http://localhost/jwks.json http://keys.example/jwks.json; do
+    run app identity issuer add shop --key firebase --issuer https://securetoken.google.com/acme --audience acme --jwks "$j"
+    [ "$RC" -eq 1 ] || fail "--jwks $j is a usage error (1), got $RC: $ERR"
+    python3 -c 'import json,sys
+v = json.loads(sys.argv[1])
+assert v["error"] == "usage" and "--jwks must be an https:// URL" in v["hint"], v' "$ERR" || fail "--jwks $j: the usage JSON: $ERR"
+done
+[ ! -s "$FAKE_DIR/requests.log" ] || fail "a --jwks that isn't https sent a request: $(cat "$FAKE_DIR/requests.log")"
 
 # ── k2 app identity issuer --help prints the identity help ───────────
 : >"$FAKE_DIR/requests.log"

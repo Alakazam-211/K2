@@ -111,12 +111,12 @@ ok "where a restart would fail, nothing is restarted: no daemon goes down (no re
 grep -q "^logger -t k5-package -- " "$WORK/journal" || fail "journal tag: $(head -1 "$WORK/journal")"
 ok "every step is in the journal (tag k5-package)"
 
-if command -v dash >/dev/null 2>&1; then
-    : > "$WORK/calls"; : > "$WORK/journal"; mk alice active
-    PATH="$STUB:$PATH" dash -c "$(fn "$P/DEBIAN/postinst"); _k5_log() { echo \"\$*\"; }; _k5_restart_one alice" >/dev/null
-    [ "$(calls alice)" = "daemon-reload is-active show " ] || fail "dash: alice: $(calls alice)"
-    ok "the deb postinst's function runs under dash (Debian's sh)"
-fi
+# The postinst runs under /bin/sh (dash on Debian and Ubuntu): run its
+# function under this machine's sh.
+: > "$WORK/calls"; : > "$WORK/journal"; mk alice active
+PATH="$STUB:$PATH" sh -c "$(fn "$P/DEBIAN/postinst"); _k5_log() { echo \"\$*\"; }; _k5_restart_one alice" >/dev/null
+[ "$(calls alice)" = "daemon-reload is-active show " ] || fail "sh: alice: $(calls alice)"
+ok "the deb postinst's function runs under sh ($(readlink -f /bin/sh 2>/dev/null || echo /bin/sh))"
 
 echo "== the K2 floor names the bridge from its one place =="
 BRIDGE="$(grep -v '^#' "$ROOT/brand/k2-bridge-version.txt" | grep .)"

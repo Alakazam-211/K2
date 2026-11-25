@@ -108,11 +108,7 @@ pub fn parse_isolation(rest: &[&str]) -> Ask {
     let on = match mode {
         "fence" | "on" => true,
         "off" => false,
-        _ => {
-            return Ask::Usage(format!(
-                "Error: the mode is fence or off (got '{mode}')\n"
-            ))
-        }
+        _ => return Ask::Usage(format!("Error: the mode is fence or off (got '{mode}')\n")),
     };
     Ask::Fence {
         ws: ws.to_string(),
@@ -206,13 +202,11 @@ pub fn run(client: Client, vault_sock: PathBuf, ask: &Ask) -> Exit {
             Ok(answer) if *json => cp::body_line(&answer),
             Ok(answer) => layout_reader(&answer, *mode).print(),
         },
-        Ask::Whois { pid, json } => {
-            match cp::call(&mut ctx, false, WHOIS, &format!("pid={pid}")) {
-                Err(e) => e,
-                Ok(answer) if *json => cp::body_line(&answer),
-                Ok(answer) => whois_reader(&answer).print(),
-            }
-        }
+        Ask::Whois { pid, json } => match cp::call(&mut ctx, false, WHOIS, &format!("pid={pid}")) {
+            Err(e) => e,
+            Ok(answer) if *json => cp::body_line(&answer),
+            Ok(answer) => whois_reader(&answer).print(),
+        },
         Ask::Usage(_) => unreachable!("answered above"),
     };
     cp::close(ctx, exit)
@@ -311,7 +305,10 @@ pub fn whois_reader(body: &[u8]) -> Shown {
             let fence = on_off(&v, "fence", 6)?;
             o.line(&format!("  workspace: {ws} (folder fence {fence})"));
         }
-        o.line(&format!("  cgroup: {}", get_or(&v, "cgroup", "unknown", 7)?));
+        o.line(&format!(
+            "  cgroup: {}",
+            get_or(&v, "cgroup", "unknown", 7)?
+        ));
         o.line(&format!(
             "  identity on this box: {}",
             get_s(&v, "identity", 8)?

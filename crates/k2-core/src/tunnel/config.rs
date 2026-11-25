@@ -486,7 +486,8 @@ impl TunnelConfig {
     }
 
     /// The public URL this config will resolve to *as requested* —
-    /// `https://<subdomain>.k2.dev`. NOTE: the server canonicalizes the
+    /// `https://<subdomain>.k2.dev`, or the names list's primary name when
+    /// the switch is on ([`super::names::primary_host`]). NOTE: the server canonicalizes the
     /// subdomain to the token's user, so if `subdomain` differs from the
     /// user's namespace the live URL will differ. Callers that need the
     /// authoritative URL should surface the server-confirmed label;
@@ -496,7 +497,7 @@ impl TunnelConfig {
         if sub.is_empty() {
             return None;
         }
-        Some(format!("https://{sub}.{SUBDOMAIN_HOST}"))
+        Some(format!("https://{}", super::names::primary_host(self, sub)))
     }
 }
 

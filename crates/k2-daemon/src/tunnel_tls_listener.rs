@@ -152,6 +152,7 @@ pub fn retire_listener(desired: Option<&str>) -> Option<Retired> {
          and the cert renewer for {}.k2.dev (now: {})",
         l.port,
         l.subdomain,
+        // A label in transition, so built, not from the names seam (A10/A13).
         desired.map(|d| k2_core::hosts::box_host(&d)).unwrap_or_else(|| "no listener".into())
     );
     Some(Retired {

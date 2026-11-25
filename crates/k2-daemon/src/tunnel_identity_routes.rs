@@ -29,6 +29,8 @@ pub fn emit_identity_events(report: &IdentityChangeReport) {
         public_url: report
             .subdomain
             .as_deref()
+            // Built, not from the names seam: the list for the new token is
+            // not fetched yet when a move reports. Until A10/A13.
             .map(|s| format!("https://{s}.{}", k2_core::tunnel::config::SUBDOMAIN_HOST)),
         running: report.status.running,
         ok: report.ok,

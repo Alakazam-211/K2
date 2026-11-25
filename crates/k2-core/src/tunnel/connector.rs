@@ -28,7 +28,7 @@ use std::time::{Duration, Instant};
 
 use serde::Serialize;
 
-use super::config::{self, RelayEndpoint, TunnelConfig, SUBDOMAIN_HOST};
+use super::config::{self, RelayEndpoint, TunnelConfig};
 use super::failover::{
     DnsHint, FailoverMode, FailoverStatus, FailureDecision, RelaySelector, RelaySwitch,
 };
@@ -1842,11 +1842,9 @@ pub fn status() -> TunnelStatus {
 
 fn status_from(st: &ConnectorState) -> TunnelStatus {
     let sub = st.cfg.subdomain.trim();
-    let public_url = if sub.is_empty() {
-        None
-    } else {
-        Some(format!("https://{sub}.{SUBDOMAIN_HOST}"))
-    };
+    // The same rule as the config's own: the trimmed requested label,
+    // through the names seam (multi-zone A2).
+    let public_url = st.cfg.public_url();
     // Report the LIVE relay (the supervise loop republishes the slot on
     // every failover/fail-back), not the configured primary. For a legacy
     // single-endpoint config the slot IS server_addr — never rotated — so

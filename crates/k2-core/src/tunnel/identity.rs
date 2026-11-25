@@ -77,6 +77,11 @@ impl TunnelIdentity {
     }
 }
 
+/// The name a move message shows for `sub`. Built, never from the names
+/// seam: a move names labels in transition (the old one, and a new one
+/// whose names list has not been fetched yet), not this box now. Stays on
+/// the builder until stored names are full names (A10) and the old path
+/// goes (A13).
 fn host_of(sub: &str) -> String {
     format!("{sub}.{SUBDOMAIN_HOST}")
 }

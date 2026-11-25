@@ -384,6 +384,33 @@ mod tests {
         );
     }
 
+    /// Multi-zone A2 (plan section 7.4): the main proxy keeps sending the
+    /// bare label, whatever the names list says and whatever the switch.
+    /// The control plane maps the label to the box's names; the daemon
+    /// never sends one.
+    #[test]
+    fn the_main_proxy_sends_the_bare_label_whatever_the_names_say() {
+        use crate::tunnel::names;
+        crate::tunnel::test_support::with_temp_home(|| {
+            names::reset_for_test();
+            let mut cfg = sample();
+            let body = r#"{"names":[{"zone":"partner.example","fqdn":"rosson.partner.example","features":["e2e"]}],"primaryZone":"partner.example","namesVersion":3,"namesStatus":"ok"}"#;
+            let wire: names::WireNames = serde_json::from_str(body).expect("a names block");
+            assert_eq!(names::apply(&names::parse(&wire), &cfg), names::ApplyOutcome::Replaced);
+            assert_eq!(names::primary_host(&cfg, "rosson"), "rosson.partner.example", "the list is held and in use");
+            for mode in [None, Some("off"), Some("shadow"), Some("on")] {
+                cfg.names_mode = mode.map(str::to_string);
+                for e2e in [true, false] {
+                    let toml = render_frpc_toml(&cfg, 57839, e2e);
+                    assert!(toml.contains("\nsubdomain = \"rosson\"\n"), "{mode:?} e2e={e2e}\n{toml}");
+                    assert!(!toml.contains("partner.example"), "{mode:?} e2e={e2e}\n{toml}");
+                    assert!(!toml.contains("customDomains"), "{mode:?} e2e={e2e}\n{toml}");
+                }
+            }
+            names::reset_for_test();
+        });
+    }
+
     #[test]
     fn renders_http_proxy_with_subdomain_and_local_port() {
         let toml = render_frpc_toml(&sample(), 57839, false);

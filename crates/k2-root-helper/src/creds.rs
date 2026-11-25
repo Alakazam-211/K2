@@ -383,7 +383,16 @@ pub fn wipe(buf: &mut [u8]) {
     std::sync::atomic::compiler_fence(std::sync::atomic::Ordering::SeqCst);
 }
 
-const NOT_YOURS: &str = "refused: another daemon on this box owns that";
+/// Another daemon's entry: the refusal this helper sends.
+pub const NOT_YOURS: &str = "refused: another daemon on this box owns that";
+/// The same refusal as older root helpers sent it. Frozen: a reader of
+/// [`NOT_YOURS`] accepts this form too ([`is_not_yours`]).
+pub const NOT_YOURS_OLD: &str = "refused: another K2 daemon on this box owns that";
+
+/// True when `msg` carries the another-daemon refusal, in either form.
+pub fn is_not_yours(msg: &str) -> bool {
+    msg.contains(NOT_YOURS) || msg.contains(NOT_YOURS_OLD)
+}
 
 pub fn put(ctx: &Ctx, who: &Caller, cred: &str, value: &[u8]) -> HResult<serde_json::Value> {
     let me = caller::require_daemon(who)?;

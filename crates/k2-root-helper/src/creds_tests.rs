@@ -533,6 +533,18 @@ fn bind_refuses_a_missing_cred_an_unknown_unit_and_a_foreign_drop_in() {
     assert!(restarts(&t).is_empty());
 }
 
+/// The another-daemon refusal reads in both forms, since an older root
+/// helper sends the old words. The old form stays byte for byte.
+#[test]
+fn the_another_daemon_refusal_reads_in_the_old_and_the_new_words() {
+    assert_eq!(crate::creds::NOT_YOURS_OLD, "refused: another K2 daemon on this box owns that");
+    assert_eq!(crate::creds::NOT_YOURS, "refused: another daemon on this box owns that");
+    for m in [crate::creds::NOT_YOURS, crate::creds::NOT_YOURS_OLD] {
+        assert!(crate::creds::is_not_yours(&format!("exit 3: {m}")), "{m}");
+    }
+    assert!(!crate::creds::is_not_yours("refused: the root helper didn't write that credential"));
+}
+
 /// Review A-H1: one daemon never touches another daemon's entries.
 #[test]
 fn another_daemon_cannot_overwrite_unbind_remove_or_restart_your_credentials() {

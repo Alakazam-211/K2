@@ -173,7 +173,7 @@ pub fn main() {
 
     // 5. another daemon
     match creds::remove(&ctx, &b, &cred) {
-        Err(f) if f.msg.contains("another K2 daemon") => println!("  ok another daemon can't remove it"),
+        Err(f) if creds::is_not_yours(&f.msg) => println!("  ok another daemon can't remove it"),
         other => fail(format!("daemon b remove: {:?}", other.map(|_| ()).map_err(|f| f.msg))),
     }
 

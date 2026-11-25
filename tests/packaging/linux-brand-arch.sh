@@ -152,7 +152,7 @@ grep -q '/usr/bin/k2-daemon$' "$WORK/k5.owned" || fail "k5 doesn't own /usr/bin/
 grep -q '/usr/lib/systemd/user/k2-daemon.service$' "$WORK/k5.owned" || fail "k5 doesn't own the unit"
 grep -qx "ExecStart=/usr/bin/k2-daemon" "$R/usr/lib/systemd/user/k2-daemon.service" || fail "the unit's ExecStart changed"
 grep -qx "Description=K5 daemon — AI workspace orchestration backend" "$R/usr/lib/systemd/user/k2-daemon.service" || fail "the unit's Description"
-grep -qx "systemctl --global enable k2-daemon.service" "$R/systemctl.log" || fail "no global enable: $(cat "$R/systemctl.log" 2>/dev/null)"
+grep -qx "systemctl --global enable k2-daemon.service" "$R/systemctl.log" || fail "no global enable: $(cat "$R/systemctl.log" 2>/dev/null); pacman said: $(cat "$WORK/pm.out")"
 [ "$(readlink "$R/usr/bin/k5")" = "k2" ] || fail "/usr/bin/k5 is not the CLI's second name"
 grep -qx "Name=K5" "$R/usr/share/applications/k2.desktop" || fail "the .desktop entry's Name"
 [ "$(cat "$R/home/u/.k2/data")" = "agents and workspaces" ] || fail "~/.k2 changed"

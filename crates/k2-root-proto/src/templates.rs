@@ -6,7 +6,9 @@
 use crate::paths::{STALWART_BIN, STALWART_CONFIG, STALWART_USER};
 use crate::words::Words;
 
-/// The service unit K2 writes (upstream ships none for our layout).
+/// The Stalwart service unit (upstream ships none for our layout). The
+/// helper writes it whole on every render and nothing reads it back from
+/// disk, so it has no old form to keep.
 /// `recovery_admin_password`: present during install (deterministic
 /// bootstrap credential, ✔ live-verified `STALWART_RECOVERY_ADMIN`
 /// env form); the `recovery-off` step rewrites the unit WITHOUT it
@@ -23,7 +25,7 @@ pub fn systemd_unit(recovery_admin_password: Option<&str>) -> String {
     };
     format!(
         "[Unit]\n\
-         Description=Stalwart mail server (managed by the K2 Mail supervisor)\n\
+         Description=Stalwart mail server (managed by the daemon's mail supervisor)\n\
          After=network-online.target\n\
          Wants=network-online.target\n\
          \n\
@@ -166,14 +168,23 @@ pub fn handoff_dropin_in(w: Words) -> &'static str {
 /// `None` when `service_unit` is not a valid unit name
 /// ([`crate::caller::unit_ok`]): the template never carries anything else.
 pub fn front_socket_unit(service_unit: &str) -> Option<String> {
+    front_socket_unit_in(Words::Neutral, service_unit)
+}
+
+/// [`front_socket_unit`] in either words.
+pub fn front_socket_unit_in(w: Words, service_unit: &str) -> Option<String> {
     if !crate::caller::unit_ok(service_unit) {
         return None;
     }
+    let (head, desc) = match w {
+        Words::Neutral => ("# front443: the box :443 SNI router's socket.", "Box :443 front (SNI pass-through router in the daemon)"),
+        Words::K2 => ("# K2 front443: the box :443 SNI router's socket.", "K2 box :443 front (SNI pass-through router in the K2 daemon)"),
+    };
     Some(format!(
-        "# K2 front443: the box :443 SNI router's socket. Written by k2-root-helper\n\
+        "{head} Written by k2-root-helper\n\
          # `front install`; remove with `front remove`.\n\
          [Unit]\n\
-         Description=K2 box :443 front (SNI pass-through router in the K2 daemon)\n\
+         Description={desc}\n\
          \n\
          [Socket]\n\
          ListenStream=[::]:443\n\
@@ -190,14 +201,26 @@ pub fn front_socket_unit(service_unit: &str) -> Option<String> {
 /// daemon inherits the socket's fd on every start, and the socket is
 /// listening before the daemon starts.
 pub fn front_dropin() -> &'static str {
-    "# K2 front443. Written by k2-root-helper `front install`; remove with\n\
-     # `front remove`.\n\
-     [Unit]\n\
-     Wants=k2-front-443.socket\n\
-     After=k2-front-443.socket\n\
-     \n\
-     [Service]\n\
-     Sockets=k2-front-443.socket\n"
+    front_dropin_in(Words::Neutral)
+}
+
+/// [`front_dropin`] in either words.
+pub fn front_dropin_in(w: Words) -> &'static str {
+    macro_rules! body {
+        () => {
+            "# `front remove`.\n\
+             [Unit]\n\
+             Wants=k2-front-443.socket\n\
+             After=k2-front-443.socket\n\
+             \n\
+             [Service]\n\
+             Sockets=k2-front-443.socket\n"
+        };
+    }
+    match w {
+        Words::Neutral => concat!("# front443. Written by k2-root-helper `front install`; remove with\n", body!()),
+        Words::K2 => concat!("# K2 front443. Written by k2-root-helper `front install`; remove with\n", body!()),
+    }
 }
 
 /// The :80 front's socket unit (`/etc/systemd/system/k2-front-80.socket`,
@@ -207,14 +230,23 @@ pub fn front_dropin() -> &'static str {
 /// the names it serves and ACME HTTP-01 for names being issued. Same shape
 /// as [`front_socket_unit`]. `None` for an invalid unit name.
 pub fn front80_socket_unit(service_unit: &str) -> Option<String> {
+    front80_socket_unit_in(Words::Neutral, service_unit)
+}
+
+/// [`front80_socket_unit`] in either words.
+pub fn front80_socket_unit_in(w: Words, service_unit: &str) -> Option<String> {
     if !crate::caller::unit_ok(service_unit) {
         return None;
     }
+    let (head, desc) = match w {
+        Words::Neutral => ("# front: the box :80 redirect's socket.", "Box :80 front (https redirect and ACME HTTP-01 in the daemon)"),
+        Words::K2 => ("# K2 front: the box :80 redirect's socket.", "K2 box :80 front (https redirect and ACME HTTP-01 in the K2 daemon)"),
+    };
     Some(format!(
-        "# K2 front: the box :80 redirect's socket. Written by k2-root-helper\n\
+        "{head} Written by k2-root-helper\n\
          # `front http install`; remove with `front http remove`.\n\
          [Unit]\n\
-         Description=K2 box :80 front (https redirect and ACME HTTP-01 in the K2 daemon)\n\
+         Description={desc}\n\
          \n\
          [Socket]\n\
          ListenStream=[::]:80\n\
@@ -230,14 +262,26 @@ pub fn front80_socket_unit(service_unit: &str) -> Option<String> {
 /// The daemon unit's :80 drop-in (`<unit>.d/k2-front80.conf`). `Sockets=`
 /// adds to the :443 drop-in's (systemd merges the list).
 pub fn front80_dropin() -> &'static str {
-    "# K2 :80 front. Written by k2-root-helper `front http install`; remove\n\
-     # with `front http remove`.\n\
-     [Unit]\n\
-     Wants=k2-front-80.socket\n\
-     After=k2-front-80.socket\n\
-     \n\
-     [Service]\n\
-     Sockets=k2-front-80.socket\n"
+    front80_dropin_in(Words::Neutral)
+}
+
+/// [`front80_dropin`] in either words.
+pub fn front80_dropin_in(w: Words) -> &'static str {
+    macro_rules! body {
+        () => {
+            "# with `front http remove`.\n\
+             [Unit]\n\
+             Wants=k2-front-80.socket\n\
+             After=k2-front-80.socket\n\
+             \n\
+             [Service]\n\
+             Sockets=k2-front-80.socket\n"
+        };
+    }
+    match w {
+        Words::Neutral => concat!("# :80 front. Written by k2-root-helper `front http install`; remove\n", body!()),
+        Words::K2 => concat!("# K2 :80 front. Written by k2-root-helper `front http install`; remove\n", body!()),
+    }
 }
 
 /// The recovery admin password the daemon may send to `mail render-unit`:
@@ -270,6 +314,43 @@ pub fn pg_guc_conf() -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The hand-off drop-in and the front's files: the old K2 forms are the
+    /// bytes older helpers wrote; the current forms name no product. The
+    /// Stalwart unit has no old form to keep (nothing reads it back).
+    #[test]
+    fn k2_forms_are_the_old_bytes_and_the_current_forms_name_no_product() {
+        use crate::words::k2_form;
+        let u = "k2-daemon.service";
+        let pairs: Vec<(&str, Box<dyn Fn(Words) -> String>)> = vec![
+            ("handoff_dropin", Box::new(|w| handoff_dropin_in(w).to_string())),
+            ("front_socket_unit", Box::new(move |w| front_socket_unit_in(w, u).unwrap())),
+            ("front_dropin", Box::new(|w| front_dropin_in(w).to_string())),
+            ("front80_socket_unit", Box::new(move |w| front80_socket_unit_in(w, u).unwrap())),
+            ("front80_dropin", Box::new(|w| front80_dropin_in(w).to_string())),
+        ];
+        for (name, render) in &pairs {
+            let (now, old) = (render(Words::Neutral), render(Words::K2));
+            assert_eq!(old, k2_form(name), "{name}: the K2 form moved");
+            assert!(!now.contains("K2"), "{name}: {now}");
+            assert_ne!(now, old, "{name}");
+        }
+        assert_eq!(handoff_dropin(), handoff_dropin_in(Words::Neutral));
+        assert_eq!(front_dropin(), front_dropin_in(Words::Neutral));
+        assert_eq!(front80_dropin(), front80_dropin_in(Words::Neutral));
+        assert_eq!(front_socket_unit(u), front_socket_unit_in(Words::Neutral, u));
+        assert_eq!(front80_socket_unit(u), front80_socket_unit_in(Words::Neutral, u));
+        assert_eq!(front_socket_unit_in(Words::K2, "bad/unit"), None);
+        // Only the Description changed in the Stalwart unit.
+        let pw = "a".repeat(64);
+        for (name, now) in [("stalwart_unit", systemd_unit(None)), ("stalwart_unit_pw", systemd_unit(Some(&pw)))] {
+            assert!(!now.contains("K2"), "{now}");
+            assert_eq!(
+                now.replace("(managed by the daemon's mail supervisor)", "(managed by the K2 Mail supervisor)"),
+                k2_form(name)
+            );
+        }
+    }
 
     #[test]
     fn unit_has_the_password_line_only_when_given() {

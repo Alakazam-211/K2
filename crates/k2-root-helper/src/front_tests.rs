@@ -342,3 +342,36 @@ fn a_failed_reload_takes_the_new_files_back_out() {
     assert!(!t.p(SOCKET).exists() && !t.p(DROPIN).exists(), "nothing left half-installed");
     assert_eq!(count(&t, "start k2-front-443.socket"), 0);
 }
+
+/// Both fronts as an older helper wrote them, in the K2 words: status reads
+/// them as canned, and install leaves them as they are (no rewrite, no
+/// reload).
+#[test]
+fn k2_form_front_files_read_canned_and_install_leaves_them() {
+    use k2_root_proto::templates::{front80_dropin_in, front80_socket_unit_in, front_dropin_in, front_socket_unit_in};
+    use k2_root_proto::words::Words::K2;
+    let t = box_root();
+    std::fs::create_dir_all(t.p("/etc/systemd/system/k2-daemon.service.d")).unwrap();
+    let files = [
+        (SOCKET, front_socket_unit_in(K2, "k2-daemon.service").unwrap()),
+        (DROPIN, front_dropin_in(K2).to_string()),
+        (SOCKET80, front80_socket_unit_in(K2, "k2-daemon.service").unwrap()),
+        (DROPIN80, front80_dropin_in(K2).to_string()),
+    ];
+    for (p, body) in &files {
+        assert!(body.contains("K2"), "{p}: {body}");
+        std::fs::write(t.p(p), body).unwrap();
+    }
+    for args in [&["front", "status"][..], &["front", "http", "status"][..]] {
+        let v = json(&t.call(args));
+        assert_eq!(v["socketFile"], "canned", "{args:?}: {v}");
+        assert_eq!(v["dropins"][0]["dropin"], "canned", "{args:?}: {v}");
+    }
+    for args in [&["front", "install"][..], &["front", "http", "install"][..]] {
+        assert_eq!(json(&t.call(args))["changed"], false, "{args:?}");
+    }
+    assert_eq!(count(&t, "daemon-reload"), 0);
+    for (p, body) in &files {
+        assert_eq!(&std::fs::read_to_string(t.p(p)).unwrap(), body, "{p}");
+    }
+}

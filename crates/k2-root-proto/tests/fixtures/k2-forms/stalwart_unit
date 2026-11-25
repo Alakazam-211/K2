@@ -1,0 +1,15 @@
+[Unit]
+Description=Stalwart mail server (managed by the K2 Mail supervisor)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/stalwart --config /etc/stalwart/config.json
+User=stalwart
+Group=stalwart
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,12 @@
+# K2 front: the box :80 redirect's socket. Written by k2-root-helper
+# `front http install`; remove with `front http remove`.
+[Unit]
+Description=K2 box :80 front (https redirect and ACME HTTP-01 in the K2 daemon)
+
+[Socket]
+ListenStream=[::]:80
+BindIPv6Only=both
+FileDescriptorName=k2-front-80
+Service=k2-daemon.service
+NoDelay=true
+Backlog=4096

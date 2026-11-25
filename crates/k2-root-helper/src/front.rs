@@ -47,11 +47,12 @@ use k2_root_proto::paths::{
     FRONT80_DROPIN_FILE, FRONT80_SOCKET_FILE, FRONT80_SOCKET_UNIT, FRONT_DROPIN_FILE, FRONT_RESTART_DELAY_SECS,
     FRONT_RESTART_UNIT, FRONT_SOCKET_FILE, FRONT_SOCKET_UNIT, JOURNALCTL, SYSTEMCTL, SYSTEMD_RUN, SYSTEMD_SYSTEM_DIR,
 };
-use k2_root_proto::templates::{front80_dropin, front80_socket_unit, front_dropin, front_socket_unit};
+use k2_root_proto::templates::{front80_dropin_in, front80_socket_unit_in, front_dropin_in, front_socket_unit_in};
+use k2_root_proto::words::Words;
 
 use crate::caller::{self, Caller, DaemonEntry};
 use crate::ctx::{Ctx, Fail, HResult};
-use crate::daemon_unit::{caller_entry, dropin_matches, set_dropin};
+use crate::daemon_unit::{caller_entry, dropin_matches, dropin_ours, set_dropin, set_dropin_ours};
 use crate::fsx::Kind;
 
 /// Largest socket unit file the helper reads back.
@@ -63,8 +64,11 @@ pub(crate) struct Sock {
     pub file: &'static str,
     pub unit: &'static str,
     pub dropin: &'static str,
-    pub unit_text: fn(&str) -> Option<String>,
-    pub dropin_text: fn() -> &'static str,
+    /// The socket unit for a daemon unit, in either words (a file in the
+    /// old K2 words reads as canned and is left as it is).
+    pub unit_text: fn(Words, &str) -> Option<String>,
+    /// The daemon unit's drop-in, in either words (same rule).
+    pub dropin_text: fn(Words) -> &'static str,
 }
 
 /// :443 (protocol 8).
@@ -73,8 +77,8 @@ pub(crate) const S443: Sock = Sock {
     file: FRONT_SOCKET_FILE,
     unit: FRONT_SOCKET_UNIT,
     dropin: FRONT_DROPIN_FILE,
-    unit_text: front_socket_unit,
-    dropin_text: front_dropin,
+    unit_text: front_socket_unit_in,
+    dropin_text: front_dropin_in,
 };
 
 /// :80 (protocol 12).
@@ -83,8 +87,8 @@ pub(crate) const S80: Sock = Sock {
     file: FRONT80_SOCKET_FILE,
     unit: FRONT80_SOCKET_UNIT,
     dropin: FRONT80_DROPIN_FILE,
-    unit_text: front80_socket_unit,
-    dropin_text: front80_dropin,
+    unit_text: front80_socket_unit_in,
+    dropin_text: front80_dropin_in,
 };
 
 /// Local addresses in LISTEN state on `port` in a `/proc/net/tcp` or
@@ -251,6 +255,11 @@ fn refuse_foreign(ctx: &Ctx, cur: &SocketFile, unit: &str, sock: &Sock) -> HResu
     }
 }
 
+/// `bytes` is the canned socket unit for `service`, in either words.
+fn canned_socket(sock: &Sock, service: &str, bytes: &[u8]) -> bool {
+    Words::BOTH.iter().any(|w| (sock.unit_text)(*w, service).is_some_and(|t| t.as_bytes() == bytes))
+}
+
 fn reload(ctx: &Ctx) -> HResult<()> {
     ctx.run_ok(SYSTEMCTL, &["daemon-reload"], None).map(|_| ())
 }
@@ -281,7 +290,7 @@ pub fn install_http(ctx: &Ctx, who: &Caller) -> HResult<serde_json::Value> {
 
 fn install_sock(ctx: &Ctx, who: &Caller, sock: &Sock) -> HResult<serde_json::Value> {
     let d = system_entry(ctx, who)?;
-    let want = (sock.unit_text)(&d.unit).ok_or_else(|| Fail::state("daemon.toml unit invalid"))?;
+    let want = (sock.unit_text)(Words::Neutral, &d.unit).ok_or_else(|| Fail::state("daemon.toml unit invalid"))?;
     let cur = read_socket_file(ctx, sock)?;
     refuse_foreign(ctx, &cur, &d.unit, sock)?;
     // Another configured daemon's `Sockets=` drop-in still pulls the socket
@@ -290,7 +299,7 @@ fn install_sock(ctx: &Ctx, who: &Caller, sock: &Sock) -> HResult<serde_json::Val
     if others
         .iter()
         .filter(|o| o.scope == "system" && o.unit != d.unit)
-        .any(|o| dropin_matches(ctx, &o.unit, sock.dropin, (sock.dropin_text)().as_bytes()).is_some())
+        .any(|o| dropin_matches(ctx, &o.unit, sock.dropin, (sock.dropin_text)(Words::Neutral).as_bytes()).is_some())
     {
         return Err(Fail::state("front refused: another K2 daemon's unit still carries the front drop-in"));
     }
@@ -312,7 +321,7 @@ fn install_sock(ctx: &Ctx, who: &Caller, sock: &Sock) -> HResult<serde_json::Val
         }
     }
     let socket_changed = match &cur {
-        SocketFile::File { bytes, .. } if bytes == want.as_bytes() => false,
+        SocketFile::File { bytes, .. } if canned_socket(sock, &d.unit, bytes) => false,
         _ => {
             let base = ctx
                 .dir(SYSTEMD_SYSTEM_DIR)
@@ -322,7 +331,7 @@ fn install_sock(ctx: &Ctx, who: &Caller, sock: &Sock) -> HResult<serde_json::Val
             true
         }
     };
-    let dropin_changed = match set_dropin(ctx, &d.unit, sock.dropin, Some((sock.dropin_text)().as_bytes()), "front") {
+    let dropin_changed = match set_dropin_ours(ctx, &d.unit, sock.dropin, sock.dropin_text, true, "front") {
         Ok(c) => c,
         Err(f) => {
             if socket_changed {
@@ -450,10 +459,7 @@ fn status_sock(ctx: &Ctx, sock: &Sock) -> HResult<serde_json::Value> {
         SocketFile::Missing => ("missing", None),
         SocketFile::Odd => ("not-a-file", None),
         SocketFile::File { bytes, service } => {
-            let canned = service
-                .as_deref()
-                .and_then(sock.unit_text)
-                .is_some_and(|w| w.as_bytes() == bytes.as_slice());
+            let canned = service.as_deref().is_some_and(|svc| canned_socket(sock, svc, bytes));
             (if canned { "canned" } else { "other" }, service.as_ref().map(|s| s.chars().take(80).collect::<String>()))
         }
     };
@@ -470,7 +476,7 @@ fn status_sock(ctx: &Ctx, sock: &Sock) -> HResult<serde_json::Value> {
         .iter()
         .filter(|d| d.scope == "system")
         .map(|d| {
-            let m = dropin_matches(ctx, &d.unit, sock.dropin, (sock.dropin_text)().as_bytes());
+            let m = dropin_ours(ctx, &d.unit, sock.dropin, sock.dropin_text);
             serde_json::json!({
                 "unit": d.unit,
                 "dropin": match m { None => "missing", Some(true) => "canned", Some(false) => "other" },

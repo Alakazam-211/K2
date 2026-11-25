@@ -1,0 +1,12 @@
+# K2 front443: the box :443 SNI router's socket. Written by k2-root-helper
+# `front install`; remove with `front remove`.
+[Unit]
+Description=K2 box :443 front (SNI pass-through router in the K2 daemon)
+
+[Socket]
+ListenStream=[::]:443
+BindIPv6Only=both
+FileDescriptorName=k2-front-443
+Service=k2-daemon.service
+NoDelay=true
+Backlog=4096

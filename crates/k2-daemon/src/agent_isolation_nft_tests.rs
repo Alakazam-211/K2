@@ -212,3 +212,47 @@ fn remove_says_why_and_what_went() {
     assert_eq!(remove_with(&s, "x")["why"][0], "helper_needed: x");
     assert!(!s.asked.borrow().iter().any(|a| a.starts_with("agents nft")));
 }
+
+/// Review F1: a table that isn't current is applied again; a current one,
+/// scopes off or no helper, nothing beyond the status call (or not even it).
+#[test]
+fn refresh_applies_again_only_when_the_table_is_not_current() {
+    for (state, applies) in [("logging", false), ("stale", true), ("missing", true)] {
+        let mut s = Stub::new(true);
+        s.answer = Ok(json!({ "state": state, "table": true, "applied": true, "settled": true }));
+        let v = refresh_with(&s);
+        let asked = s.asked.borrow().clone();
+        assert!(asked.contains(&"agents nft status".to_string()), "{state}: {asked:?}");
+        assert_eq!(asked.iter().any(|a| a.starts_with("agents nft apply")), applies, "{state}: {asked:?}");
+        assert_eq!(v.is_some(), applies, "{state}");
+    }
+    let s = Stub::new(false);
+    assert!(refresh_with(&s).is_none());
+    assert_eq!(*s.asked.borrow(), ["placing"], "scopes off: the helper isn't asked");
+    let mut s = Stub::new(true);
+    s.helper = Err("helper_needed: x".into());
+    assert!(refresh_with(&s).is_none());
+    assert!(!s.asked.borrow().iter().any(|a| a.starts_with("agents nft")));
+}
+
+/// The session-start trigger runs at most once a minute.
+#[test]
+fn the_session_check_is_limited_to_once_a_minute() {
+    let t0 = std::time::Instant::now();
+    assert!(due(None, t0, SESSION_CHECK_GAP));
+    assert!(!due(Some(t0), t0 + std::time::Duration::from_secs(59), SESSION_CHECK_GAP));
+    assert!(due(Some(t0), t0 + std::time::Duration::from_secs(60), SESSION_CHECK_GAP));
+    assert_eq!((SESSION_CHECK_GAP.as_secs(), WATCH_PERIOD.as_secs()), (60, 60));
+}
+
+/// The triggers are wired: the boot thread's minute watch, an App's start
+/// and stop, and a session's start.
+#[test]
+fn the_refresh_triggers_are_wired() {
+    let me = include_str!("agent_isolation_nft.rs");
+    assert!(me.contains("refresh_now(\"the minute check\")"));
+    let guarded = include_str!("apps/guarded.rs");
+    assert_eq!(guarded.matches("agent_isolation_nft::poke(").count(), 2, "App start and stop");
+    let iso = include_str!("agent_isolation.rs");
+    assert!(iso.contains("agent_isolation_nft::poke_limited("), "a session start");
+}

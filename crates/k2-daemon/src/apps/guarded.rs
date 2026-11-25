@@ -591,6 +591,8 @@ pub fn install_gateway_rule(app: &str, gw: u16) -> std::result::Result<(), Strin
     let (box_ports, db) = super::reach::wanted(app, crate::sql::sysops::pgnamed_ok(&st));
     super::reach::send(&gateway_rule_argv(app, gw, &box_ports, db.as_deref()))?;
     super::reach::record(app, super::reach::Applied { gw, box_ports, db_ports: db });
+    // The agents table names each App's cgroup: check it soon (review F1).
+    crate::agent_isolation_nft::poke("an App started", crate::agent_isolation_nft::APP_CHECK_DELAY);
     Ok(())
 }
 
@@ -611,6 +613,7 @@ pub fn remove_gateway_rule(app: &str) {
     if st.usable(k2_root_proto::version::APPS_MIN_PROTOCOL) {
         let _ = crate::root_helper::call_text(&["apps".into(), "nft".into(), "app-remove".into(), app.into()], None);
     }
+    crate::agent_isolation_nft::poke("an App stopped", crate::agent_isolation_nft::APP_CHECK_DELAY);
 }
 
 /// A walled deployment's output: its capped log file through the engine

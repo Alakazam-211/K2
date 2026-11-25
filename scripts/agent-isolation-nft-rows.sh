@@ -164,6 +164,8 @@ fam = socket.AF_INET6 if ":" in host else socket.AF_INET
 any_addr = "::" if fam == socket.AF_INET6 else "0.0.0.0"
 s = socket.socket(fam, socket.SOCK_STREAM if proto == "tcp" else socket.SOCK_DGRAM)
 s.settimeout(3)
+if proto == "udp":
+    s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
 s.bind((any_addr, 0))
 sport = s.getsockname()[1]
 dns = b"\x12\x34\x01\x00\x00\x01\x00\x00\x00\x00\x00\x00\x07example\x03com\x00\x00\x01\x00\x01"
@@ -316,8 +318,22 @@ check2 dev "fenced local" "ok" TCP 127.0.0.1 "$dev_port"
 check2 dev "fenced local" "sent" UDP 127.0.0.1 "$dev_port"
 check2 lan "fenced lan" "ok|refused|timeout" TCP "$lan" 9
 check2 lan "fenced lan" "sent" UDP "$lan" 9
-check2 internet "fenced internet" "ok" TCP 1.1.1.1 443
-check2 internet "fenced internet" "sent" UDP 1.1.1.1 53
+# The internet is counted, never logged (review F2): its own check below.
+for proto in tcp udp; do
+    ci0="$(counter fenced_internet)"
+    t0="$(date +%s)"
+    if [ "$proto" = tcp ]; then res="$(in_slice fenced tcp 1.1.1.1 443 | tail -1)"; else res="$(in_slice fenced udp 1.1.1.1 53 | tail -1)"; fi
+    line="$(any_log "$t0" "${res%% *}" "$([ "$proto" = tcp ] && echo 443 || echo 53)")"
+    ci1="$(counter fenced_internet)"
+    if [ -z "$line" ] && [ "${res#* }" != eperm ] && [ "${ci1:-0}" -gt "${ci0:-0}" ]; then
+        d2="$d2 · internet $proto ${res#* } counted ($ci0 → $ci1), not logged"
+    else
+        r2=1
+        d2="$d2 · internet $proto ${res#* } counter $ci0 → $ci1 ${line:+LOGGED: $line}"
+    fi
+done
+# Broadcast is the LAN's (review F3).
+check2 broadcast "fenced lan" "sent" UDP 255.255.255.255 9
 row 2 "$r2" "fenced scope:${d2}"
 
 # ── row 3: the daemon's own cgroup and other users log nothing ──────────
@@ -411,10 +427,11 @@ ino2="$(sudo python3 -I -c 'import json; r=json.load(open("/var/lib/k2-root-help
 [ "$s1" = logging ] && [ "$s2" = logging ] && grep -q '"applied": true' <<<"$a1" && grep -q '"applied": true' <<<"$a2"
 row 5 $? "restart: $s1 · full stop and start: $s2 (the daemon unit's recorded inode $ino1 → $ino2) · /boot-status $(first_line <<<"$a2")"
 
-# ── row 6: a slice made again without a reload shows stale ──────────────
+# ── row 6: a slice made again shows stale, and the daemon mends it ──────
 # Stop k2agents-open.slice (its anchor and any open scope end) and start its
-# anchor: a new cgroup. layout status says stale and names the slice; a
-# daemon restart loads the table again (logging).
+# anchor: a new cgroup. layout status says stale and names the slice (asked
+# at once, before the daemon's minute check); within about 75 s the daemon
+# applies again by itself, with no restart (review F1): logging.
 sudo systemctl stop k2agents-open.slice
 sudo systemctl start k2agents-open-anchor.service
 sleep 1
@@ -423,10 +440,17 @@ s6="$(state_of <<<"$st")"
 grep -q 'k2agents.slice/k2agents-open.slice was re-made' <<<"$st"
 r=$?
 [ "$s6" = stale ] || r=1
-restart_daemon
-s6b="$(nft_layout | state_of)"
-[ "$s6b" = logging ] || r=1
-row 6 "$r" "after the open slice was made again: $s6 ($(first_line <<<"$st")) · after a daemon restart: $s6b"
+wait_logging() { # up to $1 s for layout status to say logging; prints the seconds
+    local i
+    for i in $(seq 1 "$1"); do
+        [ "$(nft_layout | state_of)" = logging ] && { echo "$i"; return 0; }
+        sleep 1
+    done
+    echo "never"
+    return 1
+}
+mended="$(wait_logging 75)" || r=1
+row 6 "$r" "after the open slice was made again: $s6 ($(first_line <<<"$st")) · logging again without a restart after ${mended}s"
 
 # ── row 7: nft missing, or the namespace off: the reason, nothing else fails
 # 7a: the test unit sees /dev/null at /usr/sbin/nft (its own mount
@@ -480,6 +504,26 @@ for name in caddy frpc sew sew-media sew-recorder stalwart stalwart-mail k2-mail
 done
 listing >/dev/null 2>&1
 row 8 $? "$(wc -l <"$work/inv.log") k2agents lines in ${inv_secs}s; the table $(listing >/dev/null 2>&1 && echo stayed loaded || echo WAS GONE)"
+
+# ── row 9: a login after the apply is counted on "user", not logged ─────
+# Review F1. A login's session scope in user-<uid>.slice (made by root here,
+# as logind would) that keeps running; if user.slice didn't exist when the
+# table loaded, the daemon applies again within about 75 s. Then a second
+# process in that slice reaches the daemon's port: counted on "user", no
+# k2agents line for its source port.
+sudo systemd-run --quiet --scope --slice="user-$uid.slice" --unit="k2-nft-rows-login-$(hex).scope" -- \
+    setpriv --reuid="$uid" --regid="$gid" --init-groups -- sleep 300 &
+sleep 2
+w9="$(wait_logging 75)"
+r9=$?
+cu0="$(counter user)"
+t0="$(date +%s)"
+res="$(sudo systemd-run --quiet --scope --slice="user-$uid.slice" --unit="k2-nft-rows-login-$(hex).scope" -- \
+    setpriv --reuid="$uid" --regid="$gid" --init-groups -- python3 -I "$work/probe.py" tcp 127.0.0.1 "$dport" 2>&1 | tail -1)"
+line="$(any_log "$t0" "${res%% *}" "$dport")"
+cu1="$(counter user)"
+[ "$r9" = 0 ] && [ -z "$line" ] && [ "${res#* }" = ok ] && [ "${cu1:-0}" -gt "${cu0:-0}" ]
+row 9 $? "table current after ${w9}s · login-slice connect to the daemon port: ${res#* }, ${line:-no line} · counter user $cu0 → $cu1"
 
 # ── row 1c: remove leaves nothing ───────────────────────────────────────
 # `layout off` with no scope live: agents teardown and agents nft remove.

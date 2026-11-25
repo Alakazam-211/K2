@@ -9,6 +9,13 @@
 //!   `hook_config::set_port`): the daemon's unit gets a new cgroup, and so a
 //!   new inode, whenever its unit is stopped and started. Applied again when
 //!   the owner turns scopes on (`agents setup` may re-make the slices).
+//! - **Kept current (review F1):** the table names cgroups that come and go
+//!   (`user.slice` at the first login, an App's cgroup when it starts, the
+//!   K2 user's manager, a slice made again). A stale table logs false
+//!   would-refuse lines, so the daemon asks the helper's `status` and
+//!   applies again when it isn't `logging` ([`refresh_with`]): every minute
+//!   ([`spawn_at_boot`]'s watch), shortly after an App starts or stops, and
+//!   at a session start at most once a minute ([`poke_limited`]).
 //! - **What it says:** `/boot-status` `agentIsolation.nft` and `k2 agent
 //!   isolation layout status` (`nft`): the helper's `state` (`logging`,
 //!   `stale`, `missing`) and why, or `off` with the reason (scopes off, the
@@ -155,6 +162,81 @@ pub(crate) fn remove_with(host: &dyn NftHost, why: &str) -> Value {
     }
 }
 
+/// Review F1: apply again when the table isn't current. Only while scopes
+/// are placed and the helper serves the table; `logging` changes nothing.
+/// `Some(answer)` when it applied (the state to show).
+pub(crate) fn refresh_with(host: &dyn NftHost) -> Option<Value> {
+    if !host.placing() || host.helper().is_err() {
+        return None;
+    }
+    let s = host.agents_nft(&["status".to_string()]).ok()?;
+    if s["state"].as_str() == Some("logging") {
+        return None;
+    }
+    Some(apply_with(host))
+}
+
+/// The session-start trigger's limit: at most one check per `gap`.
+pub const SESSION_CHECK_GAP: std::time::Duration = std::time::Duration::from_secs(60);
+/// The watch's period.
+pub const WATCH_PERIOD: std::time::Duration = std::time::Duration::from_secs(60);
+/// How long after an App starts or stops its check runs (its cgroup comes a
+/// moment after the gateway rule).
+pub const APP_CHECK_DELAY: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// Pure: whether a check is due, given the last one.
+pub fn due(last: Option<std::time::Instant>, now: std::time::Instant, gap: std::time::Duration) -> bool {
+    last.is_none_or(|l| now.saturating_duration_since(l) >= gap)
+}
+
+static LAST_SESSION_CHECK: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+static REFRESHING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// One check (and apply when stale) on this daemon, never two at once.
+pub fn refresh_now(why: &str) {
+    use std::sync::atomic::Ordering;
+    if REFRESHING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    if let Some(v) = refresh_with(&Live) {
+        k2_core::log_debug!("[agents] agents table was not current ({why}): applied again: {v}");
+        k2_core::agent_scope::set_nft_state(v);
+        // The owner turned scopes off while this check ran: the table goes.
+        if !k2_core::agent_scope::scope_placement() {
+            remove_now("agent scopes were turned off during a check");
+        }
+    }
+    REFRESHING.store(false, Ordering::SeqCst);
+}
+
+/// A check on its own thread after `delay` (an App started or stopped).
+/// Nothing while scopes aren't placed.
+pub fn poke(why: &'static str, delay: std::time::Duration) {
+    if !k2_core::agent_scope::scope_placement() {
+        return;
+    }
+    let _ = std::thread::Builder::new().name("agents-nft-check".into()).spawn(move || {
+        std::thread::sleep(delay);
+        refresh_now(why);
+    });
+}
+
+/// A session started: a check at most once a minute.
+pub fn poke_limited(why: &'static str) {
+    if !k2_core::agent_scope::scope_placement() {
+        return;
+    }
+    let now = std::time::Instant::now();
+    {
+        let mut last = LAST_SESSION_CHECK.lock().unwrap_or_else(|e| e.into_inner());
+        if !due(*last, now, SESSION_CHECK_GAP) {
+            return;
+        }
+        *last = Some(now);
+    }
+    poke(why, std::time::Duration::ZERO);
+}
+
 /// This daemon: the root helper and `k2_core::agent_scope`.
 pub(crate) struct Live;
 
@@ -202,7 +284,15 @@ pub fn applying() -> Value {
 /// state as this start's), then [`apply_at_boot`] on its own thread.
 pub fn spawn_at_boot() {
     k2_core::agent_scope::set_nft_state(applying());
-    if let Err(e) = std::thread::Builder::new().name("agents-nft".into()).spawn(apply_at_boot) {
+    let boot = std::thread::Builder::new().name("agents-nft".into()).spawn(|| {
+        apply_at_boot();
+        // Review F1: the minute watch (it asks only while scopes are placed).
+        loop {
+            std::thread::sleep(WATCH_PERIOD);
+            refresh_now("the minute check");
+        }
+    });
+    if let Err(e) = boot {
         k2_core::agent_scope::set_nft_state(off(format!("the agents table's thread didn't start: {e}")));
     }
 }

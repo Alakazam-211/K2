@@ -205,6 +205,9 @@ pub fn for_spawn(sid: &SessionId, ws: &str, cwd: &str, passthrough: bool, minted
     let (path, fence) = workspace_and_fence(ws);
     let workspace = path.unwrap_or_else(|| PathBuf::from(cwd));
     let iso = agent_cgroup::intent(ws, passthrough, fence, Some(Path::new(&workspace)))?;
+    // The agents table: a session start checks it, at most once a minute
+    // (review F1).
+    crate::agent_isolation_nft::poke_limited("a session started");
     if iso.identity && minted && !crate::session_token::bind_agent_cgroup(sid, &iso.ws, iso.root_placed, iso.scope.is_some()) {
         log_debug!("[agents] session={sid}: no passport record to bind to agent {}", iso.ws);
     }

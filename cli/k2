@@ -25641,6 +25641,24 @@ LABELLED BY AGENT (on wherever the server can have it)
       k2 permission request agent.isolation-layout --why "<what you need it for>"
   The owner still has to run `layout on` themselves for the owner check.
 
+  The agents table (with agent scopes on; root helper protocol 20): one
+  nftables table, inet k2agents, for the server user's TCP and UDP. Stage 1
+  is log-only: it drops nothing. Each new connection is counted by where
+  it came from, and one the next stage would refuse is also logged to the
+  kernel log as "k2agents: <line> ..." and let through. The table counts
+  connections to K5's own ports on this server (the daemon, Postgres, Apps,
+  Sew, mail, Caddy's admin port) by cgroup: the daemon's own service, each
+  App to its own ports, your logins, open agents (all counted, never
+  refused) and fenced agents (logged). It logs a fenced agent's connections
+  to other local ports, the LAN and the internet too. k2 agent isolation
+  layout status says logging, stale (a slice or the daemon's service was
+  made again since the table loaded: the next daemon start loads it again)
+  or missing, or why it's off (scopes off, an older root helper, no nft).
+  The enforce stage comes later, behind an owner switch, once the log from
+  our own servers has a line for everything that should pass: then a
+  fenced agent's connections to K5's ports other than its own are refused
+  (TCP reset, UDP port unreachable), and open agents keep what they have.
+
   Where it's unavailable (macOS, a user-unit install, a box prepared before
   0.46.16, a container) passports work as before; /boot-status
   (agentIsolation) and k2 app doctor (agentIdentity) say so and why.
@@ -25791,11 +25809,21 @@ if mode == "status":
     sb = v.get("sockblock")
     if isinstance(sb, dict) and sb.get("state"):
         print("  Unix-socket block: %s" % sb["state"])
+    nt = v.get("nft")
+    if isinstance(nt, dict) and nt.get("state"):
+        print("  agents table (log-only, drops nothing): %s" % nt["state"])
+        for w in nt.get("why") or []:
+            print("    %s" % w)
     for o in v.get("oldLayout") or []:
         print("  old layout: %s (%s)" % (o.get("agent"), o.get("why")))
 elif mode == "on":
     if v.get("changed"):
         print("Agent scopes are on: %s." % v.get("appliesTo"))
+        nt = v.get("nft")
+        if isinstance(nt, dict) and nt.get("state"):
+            print("  agents table (log-only, drops nothing): %s" % nt["state"])
+            for w in nt.get("why") or []:
+                print("    %s" % w)
     else:
         print("Agent scopes were already on.")
 else:

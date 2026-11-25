@@ -131,11 +131,21 @@ if mode == "status":
     sb = v.get("sockblock")
     if isinstance(sb, dict) and sb.get("state"):
         print("  Unix-socket block: %s" % sb["state"])
+    nt = v.get("nft")
+    if isinstance(nt, dict) and nt.get("state"):
+        print("  agents table (log-only, drops nothing): %s" % nt["state"])
+        for w in nt.get("why") or []:
+            print("    %s" % w)
     for o in v.get("oldLayout") or []:
         print("  old layout: %s (%s)" % (o.get("agent"), o.get("why")))
 elif mode == "on":
     if v.get("changed"):
         print("Agent scopes are on: %s." % v.get("appliesTo"))
+        nt = v.get("nft")
+        if isinstance(nt, dict) and nt.get("state"):
+            print("  agents table (log-only, drops nothing): %s" % nt["state"])
+            for w in nt.get("why") or []:
+                print("    %s" % w)
     else:
         print("Agent scopes were already on.")
 else:

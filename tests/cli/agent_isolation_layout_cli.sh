@@ -46,11 +46,13 @@ class H(http.server.BaseHTTPRequestHandler):
                                     "busPolicy": "active", "delegation": "pending-full-restart",
                                     "fullRestart": {"needed": True, "endsSessions": 3, "command": "sudo systemctl stop k2-daemon.service"},
                                     "boxKind": "server", "openAgents": "open agents are not fenced; only fenced sessions are held",
+                                    "nft": {"state": "stale", "mode": "log", "why": ["k2agents.slice/k2agents-open.slice was re-made since the table loaded (inode 7 then, 9 now)"]},
                                     "layout": {"ready": True, "p1": "refused", "pidMax": 4194304,
                                                "scopes": [{"kind": "fenced"}, {"kind": "open"}], "survivors": []}}
             elif mode == "on" and b.get("confirmToken") == "tok-1":
                 status, out = 200, {"ok": True, "changed": True, "placing": True,
-                                    "appliesTo": "new sessions get a scope at their next start"}
+                                    "appliesTo": "new sessions get a scope at their next start",
+                                    "nft": {"state": "logging", "mode": "log", "why": []}}
             elif mode == "on":
                 status, out = 403, {"error": {"code": "vault_presence_required", "hint": "run k2 agent isolation layout on yourself"},
                                     "confirm": {"action": "isolation-layout", "secretId": "layout:on"}}
@@ -125,6 +127,8 @@ grep -qF "bus policy: active; the daemon unit's delegation: pending-full-restart
 grep -qF "full restart needed (ends 3 agent session(s)): sudo systemctl stop k2-daemon.service" <<<"$OUT" || fail "full restart: $OUT"
 grep -q "^  box: server$" <<<"$OUT" || fail "box kind: $OUT"
 grep -q "^  open agents are not fenced; only fenced sessions are held$" <<<"$OUT" || fail "open agents line: $OUT"
+grep -q "^  agents table (log-only, drops nothing): stale$" <<<"$OUT" || fail "the agents table's state: $OUT"
+grep -q "^    k2agents.slice/k2agents-open.slice was re-made since the table loaded (inode 7 then, 9 now)$" <<<"$OUT" || fail "why it's stale: $OUT"
 grep -q '^POST /cli/agent-isolation/layout {"mode": "status"}$' "$STAND_DIR/requests.log" || fail "status is a POST with mode status: $(cat "$STAND_DIR/requests.log")"
 run agent isolation layout status --json
 [ "$RC" -eq 0 ] && python3 -c 'import json,sys; v=json.loads(sys.argv[1]); assert v["placing"] is True, v' "$OUT" || fail "--json: $OUT"
@@ -134,6 +138,7 @@ run agent isolation layout status --json
 run agent isolation layout on
 [ "$RC" -eq 0 ] || fail "on exits 0 after the owner check, got $RC: $OUT $ERR"
 grep -q "^Agent scopes are on: new sessions get a scope" <<<"$OUT" || fail "on's line: $OUT"
+grep -q "^  agents table (log-only, drops nothing): logging$" <<<"$OUT" || fail "on says the agents table's state: $OUT"
 want='POST /cli/agent-isolation/layout {"mode": "on"}
 POST /cli/vault/confirm/start {"action": "isolation-layout", "secretId": "layout:on"}
 POST /cli/vault/confirm/finish {"action": "isolation-layout", "method": "terminal", "secretId": "layout:on"}

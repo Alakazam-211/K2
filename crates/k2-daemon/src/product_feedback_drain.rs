@@ -639,9 +639,9 @@ mod tests {
 
     /// Multi-zone A7: the identity assert's `X-K2-Subdomain`. Off, the
     /// label, as the integration test pins; with a partner list (on by
-    /// itself), the built full name.
+    /// itself), the list's primary name, never `<label>.k2.dev`.
     #[test]
-    fn the_assert_sends_the_label_off_and_the_full_name_on() {
+    fn the_assert_sends_the_label_off_and_the_primary_name_on() {
         let _home = crate::test_support::TempHome::new();
         let _mode = k2_core::test_env::EnvVar::remove(k2_core::tunnel::names::MODE_ENV);
         k2_core::tunnel::config::save(&k2_core::tunnel::config::TunnelConfig {
@@ -655,7 +655,7 @@ mod tests {
         let cfg = k2_core::tunnel::config::load().expect("load");
         let partner = r#"{"names":[{"zone":"partner.example","fqdn":"alice.partner.example","features":["e2e"]}],"primaryZone":"partner.example","namesVersion":2,"namesStatus":"ok"}"#;
         k2_core::tunnel::names::apply_json_for_test(partner, &cfg);
-        assert_eq!(identity_subdomain("alice"), k2_core::hosts::box_host("alice"));
+        assert_eq!(identity_subdomain("alice"), "alice.partner.example");
         let _off = k2_core::test_env::EnvVar::set(k2_core::tunnel::names::MODE_ENV, "off");
         assert_eq!(identity_subdomain("alice"), "alice", "off: the label");
         k2_core::tunnel::names::reset_for_test();

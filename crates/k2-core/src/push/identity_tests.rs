@@ -24,7 +24,7 @@ fn header() -> String {
 }
 
 #[test]
-fn the_header_is_the_label_off_and_the_full_name_on() {
+fn the_header_is_the_label_off_and_the_primary_name_on() {
     with_temp_home(|| {
         let _url = EnvVar::remove(ENV_GATEWAY_URL);
         let _tok = EnvVar::remove(ENV_GATEWAY_TOKEN);
@@ -48,10 +48,11 @@ fn the_header_is_the_label_off_and_the_full_name_on() {
             assert_eq!(header(), crate::hosts::box_host("alice"));
         }
 
-        // A list held: on by itself for a partner zone; still the built
-        // name. The data.subdomain stamp keeps the label.
+        // A partner list: on by itself; the list's primary, never the
+        // built name. The data.subdomain stamp keeps the label.
         assert_eq!(names::apply_json_for_test(PARTNER, &cfg), names::ApplyOutcome::Replaced);
-        assert_eq!(header(), crate::hosts::box_host("alice"));
+        assert_eq!(header(), "alice.partner.example");
+        assert_ne!(header(), crate::hosts::box_host("alice"));
         assert_eq!(resolved().subdomain, "alice", "the stamp keeps the label");
 
         // Shadow and off (the test override) send the label.

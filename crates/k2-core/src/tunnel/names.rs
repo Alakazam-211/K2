@@ -795,9 +795,9 @@ pub fn this_primary_host(label: &str) -> String {
 }
 
 /// The `X-K2-Subdomain` value this box sends with its tunnel bearer (the
-/// push gateway, the identity assert), step A7. With the switch on: the
-/// built `<label>.k2.dev`. Off, or in shadow (a header can't be compared),
-/// the bare label, as before.
+/// push gateway, the identity assert), step A7. With the switch on: its
+/// primary name, the list's (else the built `<label>.k2.dev`). Off, or in
+/// shadow (a header can't be compared), the bare label, as before.
 pub fn identity_header(cfg: &TunnelConfig, label: &str) -> String {
     sync(cfg);
     identity_header_in(mode_for(cfg), current().as_ref(), label)
@@ -805,10 +805,7 @@ pub fn identity_header(cfg: &TunnelConfig, label: &str) -> String {
 
 fn identity_header_in(mode: Mode, names: Option<&Names>, label: &str) -> String {
     match mode {
-        Mode::On => {
-            let _ = names;
-            crate::hosts::box_host(label)
-        }
+        Mode::On => primary_host_in(Mode::On, names, label),
         Mode::Off | Mode::Shadow => label.to_string(),
     }
 }
@@ -1505,15 +1502,20 @@ mod tests {
     }
 
     /// Step A7: the `X-K2-Subdomain` value. Off and shadow send the bare
-    /// label, byte for byte as before; on sends the built full name.
+    /// label, byte for byte as before; on sends the primary name: the
+    /// list's when one is held (never `<label>.k2.dev` then), else the
+    /// built name.
     #[test]
-    fn the_identity_header_is_the_label_off_and_the_full_name_on() {
+    fn the_identity_header_is_the_label_off_and_the_primary_name_on() {
         let built = crate::hosts::box_host("acme");
         assert_eq!(identity_header_in(Mode::Off, None, "acme"), "acme");
         assert_eq!(identity_header_in(Mode::Off, Some(&partner_box()), "acme"), "acme");
         assert_eq!(identity_header_in(Mode::Shadow, Some(&partner_box()), "acme"), "acme");
-        assert_eq!(identity_header_in(Mode::On, None, "acme"), built, "on: the built name");
-        assert_eq!(identity_header_in(Mode::On, Some(&k2_box()), "acme"), built);
+        assert_eq!(identity_header_in(Mode::On, None, "acme"), built, "on, no list: the built name");
+        let on = identity_header_in(Mode::On, Some(&partner_box()), "acme");
+        assert_eq!(on, "acme.partner.example", "on: the list's primary");
+        assert_ne!(on, built, "never the built name while a list is held");
+        assert_eq!(identity_header_in(Mode::On, Some(&k2_box()), "acme"), built, "a k2.dev primary");
     }
 
     #[test]

@@ -64,6 +64,14 @@ pub fn control_plane_base() -> String {
     base.trim_end_matches('/').to_string()
 }
 
+/// The control-plane bases to try, in order ([`crate::control_hosts`]):
+/// [`control_plane_base`] alone, as before, unless it is the compiled-in
+/// base and the control-host fallback switch is on; then its k5 twin
+/// follows it, tried only when it fails to connect.
+pub fn control_plane_bases() -> crate::control_hosts::InOrder {
+    crate::control_hosts::in_order(&control_plane_base(), DEFAULT_CONTROL_PLANE_BASE, crate::hosts::CONNECT_FALLBACKS)
+}
+
 /// Where an inbound TLS connection should be routed after the daemon
 /// terminates TLS, decided purely from its Host/SNI.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -374,11 +382,13 @@ fn bearer(token: &str) -> Result<String, String> {
 /// map fetch and the Pro-plan check so we don't double-dial.
 fn get_subdomains(token: &str) -> Result<SubdomainsResponse, String> {
     let auth = bearer(token)?;
-    let url = format!("{}/subdomains", control_plane_base());
-    let resp = http_client()?
-        .get(&url)
-        .header("Authorization", auth)
-        .send()
+    let client = http_client()?;
+    let mut url = String::new();
+    let resp = control_plane_bases()
+        .send(|base| {
+            url = format!("{base}/subdomains");
+            client.get(&url).header("Authorization", auth.as_str()).send()
+        })
         .map_err(|e| format!("GET {url}: {e}"))?;
     let status = resp.status();
     let text = resp
@@ -533,20 +543,26 @@ fn send_write(
     json_body: Option<&str>,
 ) -> Result<String, String> {
     let auth = bearer(token)?;
-    let url = format!("{}{path}", control_plane_base());
-    let mut req = match method {
-        "POST" => http_client()?.post(&url),
-        "PUT" => http_client()?.put(&url),
-        "DELETE" => http_client()?.delete(&url),
+    let method_of = match method {
+        "POST" => reqwest::Method::POST,
+        "PUT" => reqwest::Method::PUT,
+        "DELETE" => reqwest::Method::DELETE,
         other => return Err(format!("unsupported method {other}")),
     };
-    req = req.header("Authorization", auth);
-    if let Some(body) = json_body {
-        req = req
-            .header("Content-Type", "application/json")
-            .body(body.to_string());
-    }
-    let resp = req.send().map_err(|e| format!("{method} {url}: {e}"))?;
+    let client = http_client()?;
+    let mut url = String::new();
+    let resp = control_plane_bases()
+        .send(|base| {
+            url = format!("{base}{path}");
+            let mut req = client.request(method_of.clone(), &url).header("Authorization", auth.as_str());
+            if let Some(body) = json_body {
+                req = req
+                    .header("Content-Type", "application/json")
+                    .body(body.to_string());
+            }
+            req.send()
+        })
+        .map_err(|e| format!("{method} {url}: {e}"))?;
     let status = resp.status();
     let text = resp
         .text()
@@ -1183,6 +1199,66 @@ mod tests {
         assert_eq!(control_plane_base(), "http://127.0.0.1:9999");
         let _blank = crate::test_env::EnvVar::set(CONTROL_PLANE_BASE_ENV, "   ");
         assert_eq!(control_plane_base(), DEFAULT_CONTROL_PLANE_BASE);
+    }
+
+    /// The bases to try: the switch off, the base alone (as before); on,
+    /// connect.k5.dev after connect.k2.dev; an override alone either way.
+    #[test]
+    fn control_plane_bases_add_the_k5_twin_only_with_the_switch_on() {
+        use crate::control_hosts::SWITCH_ENV;
+        let _unset = crate::test_env::EnvVar::remove(CONTROL_PLANE_BASE_ENV);
+        {
+            let _off = crate::test_env::EnvVar::set(SWITCH_ENV, "0");
+            assert_eq!(control_plane_bases().all(), ["https://connect.k2.dev"]);
+        }
+        let _on = crate::test_env::EnvVar::set(SWITCH_ENV, "1");
+        assert_eq!(control_plane_bases().all(), ["https://connect.k2.dev", "https://connect.k5.dev"]);
+        let _custom = crate::test_env::EnvVar::set(CONTROL_PLANE_BASE_ENV, "http://127.0.0.1:9999/");
+        assert_eq!(control_plane_bases().all(), ["http://127.0.0.1:9999"]);
+    }
+
+    /// Through a real call: with the switch on, a base that doesn't
+    /// connect moves on, and an HTTP 500 from the first base is the answer
+    /// (the next is never asked). `InOrder` is built by hand here: the
+    /// k5 twin itself is never dialed from a test.
+    #[test]
+    fn a_control_plane_call_moves_on_only_when_a_base_fails_to_connect() {
+        use crate::control_hosts::InOrder;
+        use std::io::{Read as _, Write as _};
+        fn serve(status: &'static str) -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+            let l = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+            let url = format!("http://{}", l.local_addr().expect("addr"));
+            let hits = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+            let h = hits.clone();
+            std::thread::spawn(move || {
+                for s in l.incoming() {
+                    let Ok(mut s) = s else { continue };
+                    let _ = s.set_read_timeout(Some(Duration::from_secs(5)));
+                    let mut buf = [0u8; 4096];
+                    let _ = s.read(&mut buf);
+                    h.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    let _ = write!(s, "HTTP/1.1 {status}\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{{}}");
+                }
+            });
+            (url, hits)
+        }
+        let closed = {
+            let l = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+            let u = format!("http://{}", l.local_addr().expect("addr"));
+            drop(l);
+            u
+        };
+        let client = http_client().expect("client");
+        let call = |bases: &InOrder| {
+            bases.send(|b| client.get(format!("{b}/subdomains")).send()).map(|r| r.status().as_u16())
+        };
+        let (ok, ok_hits) = serve("200 OK");
+        assert_eq!(call(&InOrder::new(vec![closed.clone(), ok.clone()])).expect("moves on"), 200);
+        assert_eq!(ok_hits.load(std::sync::atomic::Ordering::SeqCst), 1);
+        let (bad, bad_hits) = serve("500 Internal Server Error");
+        assert_eq!(call(&InOrder::new(vec![bad, ok])).expect("an answer"), 500);
+        assert_eq!(bad_hits.load(std::sync::atomic::Ordering::SeqCst), 1);
+        assert_eq!(ok_hits.load(std::sync::atomic::Ordering::SeqCst), 1, "a 500 must not move on to the twin");
     }
 
     #[test]

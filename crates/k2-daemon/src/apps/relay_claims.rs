@@ -130,11 +130,18 @@ const HTTP_TIMEOUT: Duration = Duration::from_secs(20);
 
 /// `{base}/api/custom-hostnames`.
 pub fn endpoint() -> String {
-    let base = match std::env::var(BASE_ENV) {
-        Ok(v) if !v.trim().is_empty() => v.trim().trim_end_matches('/').to_string(),
-        _ => k2_core::tunnel::subdomains::control_plane_base(),
+    endpoints().first().to_string()
+}
+
+/// [`endpoint`] at each control-plane base to try, in order
+/// ([`k2_core::tunnel::subdomains::control_plane_bases`]); a
+/// [`BASE_ENV`] base is used alone.
+pub fn endpoints() -> k2_core::control_hosts::InOrder {
+    let bases = match std::env::var(BASE_ENV) {
+        Ok(v) if !v.trim().is_empty() => vec![v.trim().trim_end_matches('/').to_string()],
+        _ => k2_core::tunnel::subdomains::control_plane_bases().all().to_vec(),
     };
-    format!("{base}/api/custom-hostnames")
+    k2_core::control_hosts::InOrder::new(bases.iter().map(|b| format!("{b}/api/custom-hostnames")).collect())
 }
 
 /// A hostname as the API takes it: lowercase, no trailing dot.
@@ -278,7 +285,9 @@ pub fn parse_reply(status: u16, body: &str, hostname: &str) -> Result<J, CpError
 pub struct LiveApi;
 
 impl LiveApi {
-    fn call(&self, method: &str, url: &str, body: Option<J>, hostname: &str) -> Result<J, CpError> {
+    /// `method` to `<endpoint><path>` at each of [`endpoints`] in turn,
+    /// the next only when one fails to connect.
+    fn call(&self, method: &str, path: &str, body: Option<J>, hostname: &str) -> Result<J, CpError> {
         k2_core::airgap::refuse().map_err(CpError::Unreachable)?;
         let token = crate::dns::proxy::tunnel_bearer_token().map_err(CpError::Unreachable)?;
         let client = reqwest::blocking::Client::builder()
@@ -286,15 +295,20 @@ impl LiveApi {
             .redirect(reqwest::redirect::Policy::none())
             .build()
             .map_err(|e| CpError::Unreachable(format!("http client: {e}")))?;
-        let mut b = match method {
-            "GET" => client.get(url),
-            _ => client.post(url),
-        };
-        b = b.header("Authorization", crate::dns::proxy::authorization_header(&token)).header("Accept", "application/json");
-        if let Some(body) = body {
-            b = b.header("Content-Type", "application/json").body(body.to_string());
-        }
-        let r = b.send().map_err(|e| CpError::Unreachable(format!("{LOGIN_NAME} unreachable: {e}")))?;
+        let r = endpoints()
+            .send(|ep| {
+                let url = format!("{ep}{path}");
+                let mut b = match method {
+                    "GET" => client.get(&url),
+                    _ => client.post(&url),
+                };
+                b = b.header("Authorization", crate::dns::proxy::authorization_header(&token)).header("Accept", "application/json");
+                if let Some(body) = &body {
+                    b = b.header("Content-Type", "application/json").body(body.to_string());
+                }
+                b.send()
+            })
+            .map_err(|e| CpError::Unreachable(format!("{LOGIN_NAME} unreachable: {e}")))?;
         let status = r.status().as_u16();
         let text = r.text().map_err(|e| CpError::Unreachable(format!("read {LOGIN_NAME}'s answer: {e}")))?;
         parse_reply(status, &text, hostname)
@@ -307,15 +321,15 @@ impl RelayApi for LiveApi {
         if let Some(on) = http_redirect {
             body["httpRedirect"] = json!(on);
         }
-        let v = self.call("POST", &endpoint(), Some(body), hostname)?;
+        let v = self.call("POST", "", Some(body), hostname)?;
         answer(&v, hostname)
     }
     fn verify(&self, hostname: &str) -> Result<ClaimAnswer, CpError> {
-        let v = self.call("POST", &format!("{}/verify", endpoint()), Some(json!({ "hostname": host_arg(hostname) })), hostname)?;
+        let v = self.call("POST", "/verify", Some(json!({ "hostname": host_arg(hostname) })), hostname)?;
         answer(&v, hostname)
     }
     fn release(&self, hostname: &str) -> Result<(), CpError> {
-        match self.call("POST", &format!("{}/release", endpoint()), Some(json!({ "hostname": host_arg(hostname) })), hostname) {
+        match self.call("POST", "/release", Some(json!({ "hostname": host_arg(hostname) })), hostname) {
             Ok(_) => Ok(()),
             // Already gone there: released.
             Err(CpError::Refused { code, .. }) if code == "not_claimed" => Ok(()),
@@ -323,7 +337,7 @@ impl RelayApi for LiveApi {
         }
     }
     fn list(&self) -> Result<Vec<ClaimAnswer>, CpError> {
-        let v = self.call("GET", &endpoint(), None, "")?;
+        let v = self.call("GET", "", None, "")?;
         let rows = v.get("names").and_then(J::as_array).cloned().unwrap_or_default();
         rows.iter().map(|r| answer(r, r.get("hostname").and_then(J::as_str).unwrap_or(""))).collect()
     }
@@ -332,7 +346,7 @@ impl RelayApi for LiveApi {
         if let Some(h) = hostname {
             body["hostname"] = json!(host_arg(h));
         }
-        self.call("POST", &format!("{}/http-redirect", endpoint()), Some(body), hostname.unwrap_or("this server's names")).map(|_| ())
+        self.call("POST", "/http-redirect", Some(body), hostname.unwrap_or("this server's names")).map(|_| ())
     }
 }
 

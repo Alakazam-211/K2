@@ -351,8 +351,8 @@ pub fn report_upstream(
             "the release time {released_at:?} is not RFC 3339"
         )));
     }
-    let base = super::subdomains::control_plane_base();
-    let url = format!("{base}/tunnel/release");
+    let bases = super::subdomains::control_plane_bases();
+    let mut url = String::new();
     let body = serde_json::json!({
         "subdomain": subdomain,
         "deviceId": device_id,
@@ -365,12 +365,16 @@ pub fn report_upstream(
         .timeout(std::time::Duration::from_secs(20))
         .build()
         .map_err(|e| ReportError::Transient(format!("build http client: {e}")))?;
-    let resp = client
-        .post(&url)
-        .bearer_auth(token.trim())
-        .header("Content-Type", "application/json")
-        .body(body.to_string())
-        .send()
+    let resp = bases
+        .send(|base| {
+            url = format!("{base}/tunnel/release");
+            client
+                .post(&url)
+                .bearer_auth(token.trim())
+                .header("Content-Type", "application/json")
+                .body(body.to_string())
+                .send()
+        })
         .map_err(|e| ReportError::Transient(format!("POST {url}: {e}")))?;
     let status = resp.status();
     if status.is_success() {

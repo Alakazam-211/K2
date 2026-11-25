@@ -26,7 +26,7 @@
 use std::time::Duration;
 
 use super::config;
-use super::subdomains::control_plane_base;
+use super::subdomains::control_plane_bases;
 use crate::brand::LOGIN_NAME;
 
 /// Per-request timeout. Matches the CLI's old `curl --max-time 30`.
@@ -148,29 +148,33 @@ pub fn forward(method: &str, endpoint: &str, body: Option<&str>) -> Result<Proxy
         return Err(ProxyError::NoToken);
     }
 
-    let url = format!("{}{endpoint}", control_plane_base());
+    let bases = control_plane_bases();
     let client = reqwest::blocking::Client::builder()
         .timeout(HTTP_TIMEOUT)
         .connect_timeout(Duration::from_secs(5))
         .build()
         .map_err(|e| ProxyError::Unreachable(format!("http client build failed: {e}")))?;
-    let mut req = match method {
-        "GET" => client.get(&url),
-        "POST" => client.post(&url),
-        "PUT" => client.put(&url),
-        "DELETE" => client.delete(&url),
+    let method_of = match method {
+        "GET" => reqwest::Method::GET,
+        "POST" => reqwest::Method::POST,
+        "PUT" => reqwest::Method::PUT,
+        "DELETE" => reqwest::Method::DELETE,
         // check_allowed admitted only the four above.
         other => return Err(ProxyError::NotAllowed(format!("unsupported method {other}"))),
     };
-    req = req.header("Authorization", format!("Bearer {token}"));
-    if let Some(b) = body.filter(|b| !b.trim().is_empty()) {
-        req = req
-            .header("Content-Type", "application/json")
-            .body(b.to_string());
-    }
+    let mut url = String::new();
     // reqwest's error text names the URL, never the headers.
-    let resp = req
-        .send()
+    let resp = bases
+        .send(|base| {
+            url = format!("{base}{endpoint}");
+            let mut req = client.request(method_of.clone(), &url).header("Authorization", format!("Bearer {token}"));
+            if let Some(b) = body.filter(|b| !b.trim().is_empty()) {
+                req = req
+                    .header("Content-Type", "application/json")
+                    .body(b.to_string());
+            }
+            req.send()
+        })
         .map_err(|e| ProxyError::Unreachable(format!("{method} {url}: {e}")))?;
     let status = resp.status().as_u16();
     let text = resp

@@ -436,17 +436,27 @@ pub fn with_zone_retry(
 
 /// `POST <connect>/api/identity/assert` with the tunnel bearer and
 /// `subdomain` as `X-K2-Subdomain`.
-pub fn fetch_token(connect_base: &str, tunnel_token: &str, subdomain: &str, aud: &str, now_ms: i64) -> Result<BoxToken, TokenError> {
-    let url = format!("{}{ASSERT_PATH}", connect_base.trim_end_matches('/'));
+///
+/// `connect_bases` are tried in order
+/// ([`crate::control_hosts::InOrder::send`]): the next base only when one
+/// fails to connect. The token is the same whichever base hands it out.
+pub fn fetch_token(
+    connect_bases: &crate::control_hosts::InOrder,
+    tunnel_token: &str,
+    subdomain: &str,
+    aud: &str,
+    now_ms: i64,
+) -> Result<BoxToken, TokenError> {
     let http = client().map_err(TokenError::Unreachable)?;
-    match http
-        .post(&url)
-        .header("Authorization", format!("Bearer {tunnel_token}"))
-        .header("X-K2-Subdomain", subdomain)
-        .header("Content-Type", "application/json")
-        .body(json!({ "aud": aud }).to_string())
-        .send()
-    {
+    match connect_bases.send(|base| {
+        let url = format!("{}{ASSERT_PATH}", base.trim_end_matches('/'));
+        http.post(&url)
+            .header("Authorization", format!("Bearer {tunnel_token}"))
+            .header("X-K2-Subdomain", subdomain)
+            .header("Content-Type", "application/json")
+            .body(json!({ "aud": aud }).to_string())
+            .send()
+    }) {
         Ok(resp) => {
             let status = resp.status().as_u16();
             let ra = resp.headers().get("retry-after").and_then(|v| v.to_str().ok()).map(str::to_string);

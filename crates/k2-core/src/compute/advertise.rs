@@ -284,16 +284,22 @@ pub fn post(token: &str, body: &serde_json::Value) -> Result<Posted, String> {
     if t.is_empty() {
         return Err("no tunnel token".into());
     }
-    let url = format!("{}/compute/advertise", crate::tunnel::subdomains::control_plane_base());
-    let resp = reqwest::blocking::Client::builder()
+    let bases = crate::tunnel::subdomains::control_plane_bases();
+    let client = reqwest::blocking::Client::builder()
         .timeout(HTTP_TIMEOUT)
         .build()
-        .map_err(|e| format!("http client: {e}"))?
-        .post(&url)
-        .header("Authorization", format!("Bearer {t}"))
-        .header("Content-Type", "application/json")
-        .body(body.to_string())
-        .send()
+        .map_err(|e| format!("http client: {e}"))?;
+    let mut url = String::new();
+    let resp = bases
+        .send(|base| {
+            url = format!("{base}/compute/advertise");
+            client
+                .post(&url)
+                .header("Authorization", format!("Bearer {t}"))
+                .header("Content-Type", "application/json")
+                .body(body.to_string())
+                .send()
+        })
         .map_err(|e| format!("POST {url}: {e}"))?;
     let status = resp.status().as_u16();
     let text = resp.text().unwrap_or_default();

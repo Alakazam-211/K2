@@ -338,17 +338,25 @@ impl std::fmt::Display for CpError {
     }
 }
 
-/// The control plane's base URL: the cert broker's (`K2_CERT_BROKER_URL`,
-/// default `https://cert.k2.dev/cert`) without its `/cert` path.
-pub fn cp_base_url() -> String {
-    let b = k2_core::tunnel::cert_broker::broker_url();
-    b.strip_suffix("/cert").unwrap_or(&b).trim_end_matches('/').to_string()
+fn base_of_broker(b: &str) -> String {
+    b.strip_suffix("/cert").unwrap_or(b).trim_end_matches('/').to_string()
+}
+
+/// The control plane's base URLs, in order: each cert broker URL to try
+/// (`K2_CERT_BROKER_URL`, default `https://cert.k2.dev/cert`, and its k5
+/// twin when the control-host fallback switch is on;
+/// [`k2_core::tunnel::cert_broker::broker_urls`]) without its `/cert`
+/// path.
+pub fn cp_base_urls() -> k2_core::control_hosts::InOrder {
+    let urls = k2_core::tunnel::cert_broker::broker_urls();
+    k2_core::control_hosts::InOrder::new(urls.all().iter().map(|u| base_of_broker(u)).collect())
 }
 
 /// `PUT|DELETE|POST <base><path>` with `Authorization: Bearer <token>`, on
 /// a thread with no ambient tokio runtime (reqwest blocking).
 pub fn cp_http(method: &str, path: &str, token: &str, body: Option<&Value>) -> Result<Value, CpError> {
-    let url = format!("{}{path}", cp_base_url());
+    let bases = cp_base_urls();
+    let path = path.to_string();
     let (m, t, b) = (method.to_string(), token.to_string(), body.cloned());
     let joined = std::thread::Builder::new()
         .name("k2-sew-cp".into())
@@ -358,11 +366,16 @@ pub fn cp_http(method: &str, path: &str, token: &str, body: Option<&Value>) -> R
                 .build()
                 .map_err(|e| e.to_string())?;
             let method = reqwest::Method::from_bytes(m.as_bytes()).map_err(|e| e.to_string())?;
-            let mut req = client.request(method, &url).header("Authorization", format!("Bearer {t}"));
-            if let Some(b) = b {
-                req = req.header("Content-Type", "application/json").body(b.to_string());
-            }
-            let resp = req.send().map_err(|e| e.to_string())?;
+            let resp = bases
+                .send(|base| {
+                    let url = format!("{base}{path}");
+                    let mut req = client.request(method.clone(), &url).header("Authorization", format!("Bearer {t}"));
+                    if let Some(b) = &b {
+                        req = req.header("Content-Type", "application/json").body(b.to_string());
+                    }
+                    req.send()
+                })
+                .map_err(|e| e.to_string())?;
             let status = resp.status().as_u16();
             Ok((status, resp.text().unwrap_or_default()))
         })

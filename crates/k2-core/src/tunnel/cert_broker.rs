@@ -107,6 +107,14 @@ pub fn broker_url() -> String {
     }
 }
 
+/// The broker URLs to try, in order ([`crate::control_hosts`]):
+/// [`broker_url`] alone, as before, unless it is [`DEFAULT_BROKER_URL`]
+/// and the control-host fallback switch is on; then its k5 twin follows
+/// it, tried only when it fails to connect.
+pub fn broker_urls() -> crate::control_hosts::InOrder {
+    crate::control_hosts::in_order(&broker_url(), DEFAULT_BROKER_URL, crate::hosts::CERT_BROKER_FALLBACKS)
+}
+
 /// True when the dev/spike self-signed escape hatch is engaged
 /// (`K2_E2E_SELF_SIGNED` truthy). The DEFAULT is the broker path; this only
 /// flips on for local spikes where no broker exists yet. Kept here next to
@@ -251,7 +259,7 @@ pub fn request_cert(
     subdomain: &str,
     token: &str,
 ) -> Result<String, BrokerError> {
-    let url = broker_url();
+    let urls = broker_urls();
     let client = http_client()?;
 
     let body = serde_json::json!({
@@ -261,15 +269,20 @@ pub fn request_cert(
     })
     .to_string();
 
-    let resp = client
-        .post(&url)
-        .header("Content-Type", "application/json")
-        .header(
-            CERT_CLIENT_TIMEOUT_HEADER,
-            CERT_ISSUE_TIMEOUT.as_secs().to_string(),
-        )
-        .body(body)
-        .send()
+    let mut url = String::new();
+    let resp = urls
+        .send(|u| {
+            url = u.to_string();
+            client
+                .post(&url)
+                .header("Content-Type", "application/json")
+                .header(
+                    CERT_CLIENT_TIMEOUT_HEADER,
+                    CERT_ISSUE_TIMEOUT.as_secs().to_string(),
+                )
+                .body(body.clone())
+                .send()
+        })
         .map_err(|e| BrokerError::Unreachable(format!("POST {url}: {e}")))?;
 
     let status = resp.status();

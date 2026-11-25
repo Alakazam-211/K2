@@ -479,9 +479,9 @@ fn mint() -> Result<BoxToken, Outcome> {
         after_secs: None,
         reauth: false,
     })?;
-    let base = k2_core::tunnel::subdomains::control_plane_base();
+    let bases = k2_core::tunnel::subdomains::control_plane_bases();
     let subdomain = identity_subdomain(&label);
-    wire::with_zone_retry(&subdomain, &label, |sub| wire::fetch_token(&base, &tunnel_token, sub, &pf::audience(), now))
+    wire::with_zone_retry(&subdomain, &label, |sub| wire::fetch_token(&bases, &tunnel_token, sub, &pf::audience(), now))
         .map_err(|e| e.as_retry())
 }
 

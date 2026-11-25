@@ -17,7 +17,8 @@
 #    k5, the root helper and the daemon built from a copy of brand/xy that
 #    says no_bash = false carry it, each its own way, and the check finds
 #    each: k5's gzip member and its BLAKE3, the root helper's raw deflate
-#    copy and its sha256, the daemon's plain text.
+#    copy and its sha256, the daemon's plain text. XY_BASH_BITE=0 leaves
+#    this bite out (it says so).
 # 3. What that binary prints for every help and study form
 #    (scripts/brand/collect-outputs.sh), read by the three output judges
 #    (scripts/brand/output-judges.py).
@@ -154,40 +155,47 @@ for plant in 'Run k2 msg k2 hi' 'XY keeps your agents' 'Run {cli} app list' 'Sig
     fi
     echo "planted '$plant': $want, as it should"
 done
-step "the bite: xy with no_bash = false carries the shell CLI in k5, the root helper and the daemon, and the check finds each"
-BITE_BRAND="$W/xy-bash"
-mkdir -p "$BITE_BRAND"
-sed 's/^no_bash = true$/no_bash = false/' brand/xy/brand.toml > "$BITE_BRAND/brand.toml"
-grep -qx 'no_bash = false' "$BITE_BRAND/brand.toml" || { echo "xy build: brand/xy has no 'no_bash = true' line to flip" >&2; exit 1; }
-# Each program and what the check must name in it: <program>|<finding>.
-BITES="k5-cli|a gzip member that inflates to the shell CLI, byte for byte
+# XY_BASH_BITE=0 leaves out the no_bash = false bite (it rebuilds k5, the
+# root helper and the daemon for a second brand, most of a run's time):
+# a run that does says so in an M line. The nightly soak runs it.
+if [ "${XY_BASH_BITE:-1}" = 0 ]; then
+    echo "M xy bite no_bash=false: NOT RUN (XY_BASH_BITE=0; the nightly soak runs it)"
+else
+    step "the bite: xy with no_bash = false carries the shell CLI in k5, the root helper and the daemon, and the check finds each"
+    BITE_BRAND="$W/xy-bash"
+    mkdir -p "$BITE_BRAND"
+    sed 's/^no_bash = true$/no_bash = false/' brand/xy/brand.toml > "$BITE_BRAND/brand.toml"
+    grep -qx 'no_bash = false' "$BITE_BRAND/brand.toml" || { echo "xy build: brand/xy has no 'no_bash = true' line to flip" >&2; exit 1; }
+    # Each program and what the check must name in it: <program>|<finding>.
+    BITES="k5-cli|a gzip member that inflates to the shell CLI, byte for byte
 k5-cli|the shell CLI's BLAKE3 (hex), as text
 k2-root-helper|a raw deflate stream that inflates to the shell CLI, byte for byte
 k2-root-helper|the shell CLI's sha256 (hex), as text
 k2-daemon|the shell CLI's first two lines, as text"
-for b in k5-cli k2-root-helper k2-daemon; do
-    K2_BRAND_DIR="$BITE_BRAND" cargo build --locked -p "$b" --bin "$b"
-    echo "M xy bite build $b=0 ($(( (SECONDS - STEP_AT) / 60 )) min into the step)"
-done
-rc=0
-python3 scripts/brand/check-no-bash.py --cli cli/k2 "$XY_TARGET/debug/k5-cli" "$XY_TARGET/debug/k2-root-helper" \
-    "$XY_TARGET/debug/k2-daemon" > /dev/null 2> "$W/bite-nb.err" || rc=$?
-if [ "$rc" != 1 ] || ! grep -qF "REFUSED: the build carries the shell CLI" "$W/bite-nb.err"; then
-    echo "xy build: the no_bash = false build was not refused as it should be (rc $rc):" >&2
-    cat "$W/bite-nb.err" >&2
-    exit 1
-fi
-while IFS='|' read -r b want; do
-    line="$(grep -F "check-no-bash: $XY_TARGET/debug/$b: at byte " "$W/bite-nb.err" | grep -F ": $want" | sed -n 1p)"
-    if [ -z "$line" ]; then
-        echo "xy build: the no_bash = false $b was not refused for '$want':" >&2
+    for b in k5-cli k2-root-helper k2-daemon; do
+        K2_BRAND_DIR="$BITE_BRAND" cargo build --locked -p "$b" --bin "$b"
+        echo "M xy bite build $b=0 ($(( (SECONDS - STEP_AT) / 60 )) min into the step)"
+    done
+    rc=0
+    python3 scripts/brand/check-no-bash.py --cli cli/k2 "$XY_TARGET/debug/k5-cli" "$XY_TARGET/debug/k2-root-helper" \
+        "$XY_TARGET/debug/k2-daemon" > /dev/null 2> "$W/bite-nb.err" || rc=$?
+    if [ "$rc" != 1 ] || ! grep -qF "REFUSED: the build carries the shell CLI" "$W/bite-nb.err"; then
+        echo "xy build: the no_bash = false build was not refused as it should be (rc $rc):" >&2
         cat "$W/bite-nb.err" >&2
         exit 1
     fi
-    echo "$line"
-    echo "M xy bite $b=0: refused for '$want'"
-done <<< "$BITES"
-echo "no_bash = false: k5, the root helper and the daemon refused, each for its own copy, as they should be"
+    while IFS='|' read -r b want; do
+        line="$(grep -F "check-no-bash: $XY_TARGET/debug/$b: at byte " "$W/bite-nb.err" | grep -F ": $want" | sed -n 1p)"
+        if [ -z "$line" ]; then
+            echo "xy build: the no_bash = false $b was not refused for '$want':" >&2
+            cat "$W/bite-nb.err" >&2
+            exit 1
+        fi
+        echo "$line"
+        echo "M xy bite $b=0: refused for '$want'"
+    done <<< "$BITES"
+    echo "no_bash = false: k5, the root helper and the daemon refused, each for its own copy, as they should be"
+fi
 
 step_done 0
 STEP_N=0

@@ -309,7 +309,7 @@ fn install_sock(ctx: &Ctx, who: &Caller, sock: &Sock) -> HResult<serde_json::Val
         let who = port_taken(ctx, sock.port);
         if !who.is_empty() {
             let fix = if sock.port == 443 {
-                "stop it or move it behind the front (hosted mail on :443: enable the front with mail)"
+                "stop it or move it behind the front (hosted mail on :443: front enable --mail)"
             } else {
                 "stop it, or leave :80 to it (the https redirect is optional; the :443 front works without it)"
             };

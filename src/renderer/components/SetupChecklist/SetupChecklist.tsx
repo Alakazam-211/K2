@@ -60,6 +60,7 @@ import { NavSectionLabel } from '@/components/Sidebar/NavSection'
 import { primaryScope } from '@/kessel/server-scope'
 import { checkDevToolsAgain, copyDevToolsCommand, openFirstRunTarget } from '@/lib/first-run-openers'
 import { APPLE_INSTALLER_BEHIND_HINT } from '@/lib/git-tools'
+import { INFRA_ZONE } from '@/lib/brand'
 import { useSidebarStore } from '@/stores/sidebar'
 import { useReducedMotion } from '@/hooks/useReducedMotion'
 import { slowMotionTiming } from '@/lib/motion-timing'
@@ -82,7 +83,10 @@ export const SETUP_CHECKLIST_COPY: Record<FirstRunRowId, { label: string; line: 
   agent_reports: { label: 'Agent reports', line: 'Not answered yet. Agents do not send reports until you choose.' },
   chief_of_staff: { label: 'Hire your Chief of Staff', line: 'Your lead agent. Kessel hires it with you.' },
   first_agent: { label: 'Make your first agent', line: 'Each workspace is an agent with its own folder.' },
-  tunnel: { label: 'Link your subdomain', line: 'Gives this server an address of its own at k2.dev, so your phone and other people can reach it.' },
+  tunnel: {
+    label: 'Link your subdomain',
+    line: `Gives this server an address of its own at ${INFRA_ZONE}, so your phone and other people can reach it.`,
+  },
   phone: { label: 'Connect your phone', line: 'Talk to your agents from your phone.' },
   own_sign_in: { label: 'Make your own sign-in', line: 'Sign in from your phone and your other devices.' },
 }

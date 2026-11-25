@@ -70,6 +70,7 @@ import {
   SetupChecklistRailButton,
 } from './SetupChecklist'
 import { isSetupChecklistShowing, resetFirstRunForTests } from '@/stores/first-run'
+import { INFRA_ZONE } from '@/lib/brand'
 import { useSidebarStore } from '@/stores/sidebar'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -466,6 +467,15 @@ describe('SetupChecklist', () => {
     expect(row.textContent).toContain('Hire your Chief of Staff')
     expect(row.textContent).not.toContain('Kessel hires it with you.')
     expect(row.querySelector('[data-setup-note]')).toBeNull()
+  })
+
+  it("the subdomain step names the brand's zone, never a spelled-out one", async () => {
+    expect(SETUP_CHECKLIST_COPY.tunnel.line).toBe(
+      `Gives this server an address of its own at ${INFRA_ZONE}, so your phone and other people can reach it.`,
+    )
+    render(<SetupChecklist />)
+    const row = await screen.findByTestId('setup-row-tunnel')
+    expect(row.textContent).toContain(`at ${INFRA_ZONE},`)
   })
 
   it('the dev_tools row leads with its copy and opens the installer', async () => {

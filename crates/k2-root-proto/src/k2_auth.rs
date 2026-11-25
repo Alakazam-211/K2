@@ -178,15 +178,15 @@ pub fn authenticator_off_sql(login: &str) -> Option<String> {
 pub const AUTH_SCHEMA_MARK_K2: &str = "k2 compat: auth schema (prd-app-supabase-compat-v1)";
 
 /// The neutral form of the mark on schema `auth`. Every reader accepts it
-/// now; the writer starts writing it one release later (see
-/// [`AUTH_SCHEMA_WRITES_NEUTRAL_MARK`]).
+/// now; the writer starts writing it in a later release, once every daemon
+/// reads both marks (see [`AUTH_SCHEMA_WRITES_NEUTRAL_MARK`]).
 pub const AUTH_SCHEMA_MARK_NEUTRAL: &str = "app compat: auth schema (prd-app-supabase-compat-v1)";
 
 /// The writer's switch. `false` in this release: turn-on still writes
 /// [`AUTH_SCHEMA_MARK_K2`], because an older daemon that meets the neutral
 /// mark refuses turn-on (`compat_auth_schema_taken`) and treats `auth` as
-/// an App schema. The next release, once every daemon in the field reads
-/// both marks, sets it to `true`.
+/// an App schema. A later release, once every daemon reads both marks,
+/// sets it to `true`.
 pub const AUTH_SCHEMA_WRITES_NEUTRAL_MARK: bool = false;
 
 /// The comment turn-on writes on schema `auth`, marking it as ours.
@@ -645,7 +645,8 @@ mod tests {
         // Byte for byte the mark every box and older daemon knows.
         assert_eq!(AUTH_SCHEMA_MARK_K2, "k2 compat: auth schema (prd-app-supabase-compat-v1)");
         assert_eq!(AUTH_SCHEMA_MARK_NEUTRAL, "app compat: auth schema (prd-app-supabase-compat-v1)");
-        // This release writes the first mark; the next one flips the switch.
+        // This release writes the first mark; a later release, once every
+        // daemon reads both marks, flips the switch.
         assert!(!AUTH_SCHEMA_WRITES_NEUTRAL_MARK);
         assert_eq!(AUTH_SCHEMA_MARK, AUTH_SCHEMA_MARK_K2);
         let s = auth_schema_sql("ws_jobs", "ws_jobs_authenticator").unwrap();

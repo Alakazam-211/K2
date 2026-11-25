@@ -332,7 +332,8 @@ fn real_pg_compat_identity_and_policy_drill() {
     }
 
     // ── the auth schema's mark: this release writes the first form and reads
-    // both it and the neutral form as ours (the next release writes the neutral one) ──
+    // both it and the neutral form as ours (a later release, once every daemon
+    // reads both marks, writes the neutral one) ──
     let mark_q = "SELECT obj_description('auth'::regnamespace, 'pg_namespace');";
     let owner = || crate::sql::routes::with_test_ops(srv, || crate::sql::compat_ops::auth_schema_owner(srv, &db));
     let m = srv.su(&db, mark_q);

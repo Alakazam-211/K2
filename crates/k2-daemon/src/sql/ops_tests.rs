@@ -341,8 +341,9 @@ fn privilege_sync_sql_walks_schemas_write_and_read() {
 }
 
 /// The privilege sync leaves our `auth` schema alone under either mark:
-/// the first one this release still writes, and the neutral one the next
-/// release writes. Missing one would grant the agent `auth.users`.
+/// the first one this release still writes, and the neutral one a later
+/// release writes, once every daemon reads both marks. Missing one would
+/// grant the agent `auth.users`.
 #[test]
 fn privilege_sync_skips_the_auth_schema_under_either_mark() {
     let sql = privilege_sync_sql("ws_docs", &[]);

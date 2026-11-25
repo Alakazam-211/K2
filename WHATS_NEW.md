@@ -26,7 +26,7 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 - **Signing in to an AI tool installs it first when it is missing (Claude Code, Codex, Grok), so the sign-in no longer stops with 'could not start'.**
 
 ### Apps
-- For App builders: a person's wallet sign-in (`wallet:self`) can now report the state `installing` before it waits for the code.
+- For App builders: a person's wallet sign-in (`wallet:self`) can now report the state `installing` before it waits for the code. Treat any state you don't know as in progress.
 
 ## 0.46.18 — Supabase-compatible Apps, files in Home chats, and call recording
 

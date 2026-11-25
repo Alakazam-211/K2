@@ -1103,11 +1103,12 @@ fn nth(v: &Value, n: usize, line: u32) -> Result<Value, Raise> {
 }
 
 /// `v[:n]`, walked by a `for`.
-fn head(v: &Value, n: usize, line: u32) -> Result<Vec<Value>, Raise> {
+pub(super) fn head(v: &Value, n: usize, line: u32) -> Result<Vec<Value>, Raise> {
     match v {
         Value::Array(items) => Ok(items.iter().take(n).cloned().collect()),
         Value::Str(_) => Ok(py_iter(v, line)?.into_iter().take(n).collect()),
-        Value::Object(_) => Err(Raise::at(line, "TypeError: unhashable type: 'slice'")),
+        // Python 3.12: a slice is hashable, so a dict looks it up as a key.
+        Value::Object(_) => Err(Raise::at(line, format!("KeyError: slice(None, {n}, None)"))),
         other => Err(not_subscriptable(other, line)),
     }
 }
@@ -2241,6 +2242,12 @@ mod tests {
             "{}",
             backups.stdout
         );
+    }
+
+    #[test]
+    fn a_dict_sliced_is_a_key_error() {
+        let e = head(&Value::Object(Vec::new()), 5, 83).unwrap_err();
+        assert_eq!(e.exception, "KeyError: slice(None, 5, None)");
     }
 
     #[test]

@@ -19,7 +19,8 @@
 //!    one line of JSON on stderr, exit 2. A value flag at the end of the
 //!    line (`--id` with nothing after it) fails bash's `shift 2` under
 //!    `set -e`: exit 1, nothing printed.
-//! 5. The call: `_db_py` ([`py`]) for most verbs; `cap` and `home` through
+//! 5. The call: `_db_py` ([`py`]) for most verbs (`import supabase` among
+//!    them); `cap` and `home` through
 //!    the shell's curl calls and their Python readers ([`home`]);
 //!    `versions-access`, `cluster`, `upgrade` and `create --cluster`
 //!    through the shell's compute library, `_compute_send` ([`cp`]).
@@ -230,6 +231,15 @@ pub fn parse(words: &[&str]) -> Line {
     }
 }
 
+const IMPORT_USAGE: &str = concat!(
+    cli_name!(),
+    " db import supabase <dump> --db <name> [--dry-run] [--allow-unresolved] [--json]"
+);
+const IMPORT_NEEDS: &str = concat!(
+    cli_name!(),
+    " db import supabase <dump> --db <name>: the dump (workspace-relative, pg_dump -Fc) and a fresh database this workspace owns"
+);
+
 fn unexpected(w: &str) -> Form {
     usage(format!("unexpected '{w}'"))
 }
@@ -300,9 +310,49 @@ fn verb(words: &[&str]) -> Result<Form, Form> {
         "run" => run::parse(&mut a)?,
         "versions-access" => cp::versions_access(&mut a)?,
         "cluster" => cp::cluster(&mut a)?,
-        // `db import supabase` (prd-app-supabase-compat-v1 lane B): the
-        // shell's until it is native here.
-        "import" => Form::Shell,
+        "import" => {
+            // `import supabase <dump> --db <name>`: the kind first, then the
+            // loop, then the dump's and the database's check.
+            let kind = a.at(0);
+            a.shift(1);
+            if kind != "supabase" {
+                return Err(usage(IMPORT_USAGE));
+            }
+            let mut k = Ask::new(Verb::ImportSupabase);
+            while let Some(w) = a.first() {
+                match w {
+                    "--json" => {
+                        k.json = true;
+                        a.shift(1);
+                    }
+                    "--db" => k.db = db_value(&mut a)?.to_string(),
+                    "--allow-unresolved" => {
+                        k.allow = true;
+                        a.shift(1);
+                    }
+                    "--dry-run" => {
+                        k.dry = true;
+                        a.shift(1);
+                    }
+                    _ if w.starts_with("--db=") => {
+                        k.db = w["--db=".len()..].to_string();
+                        a.shift(1);
+                    }
+                    _ if w.starts_with('-') => return Err(unexpected(w)),
+                    _ => {
+                        if !k.file.is_empty() {
+                            return Err(unexpected(w));
+                        }
+                        k.file = w.to_string();
+                        a.shift(1);
+                    }
+                }
+            }
+            if k.file.is_empty() || k.db.is_empty() {
+                return Err(usage(IMPORT_NEEDS));
+            }
+            Form::Py(Box::new(k))
+        }
         "upgrade" => cp::upgrade(&mut a)?,
         "create" => {
             let mut k = Ask::new(Verb::Create);

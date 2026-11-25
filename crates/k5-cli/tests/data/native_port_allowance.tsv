@@ -8,7 +8,6 @@
 # due: native port; take each row out when its form is native
 # owner: the native port's maintainers
 kind	class	family	form
-native_bar	V	db	db import
 native_bar	V	app	app cron
 native_bar	V	app	app cron add
 native_bar	V	app	app cron add --json

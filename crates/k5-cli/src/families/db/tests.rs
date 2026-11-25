@@ -151,6 +151,35 @@ fn the_lines_that_raise_are_the_shell_s() {
         (line::DOCTOR_GUC, "print(\"  %s = %s\" % (k, gucs.get(k)))"),
         (line::DOCTOR_HINT, "if d.get(\"hint\"):"),
         (line::OTHER, "print(dumps(d))"),
+        (line::IMPORT_REPORT, "print_import(d[\"report\"])"),
+        (line::IMPORT_PRINT, "print_import(d)"),
+        (line::PI_HEAD, "print(\"%s %s\" % (\"would import into\" if r.get(\"dryRun\")"),
+        (line::PI_DROPPED, "dropped = r.get(\"dropped\") or {}"),
+        (line::PI_SCHEMAS, "sch = dropped.get(\"schemas\") or {}"),
+        (line::PI_SCHEMAS_ITEMS, "print(\"dropped:    Supabase's own schemas %s\""),
+        (line::PI_EXT, "if dropped.get(\"extensions\"):"),
+        (line::PI_EXT_JOIN, "print(\"dropped:    extensions %s\""),
+        (line::PI_CARRIED, "c = r.get(\"carried\") or {}"),
+        (line::PI_CARRIED_LINE, "c.get(\"tables\"), c.get(\"functions\")"),
+        (line::PI_KEPT, "for x in c.get(\"onSupabaseTables\") or []:"),
+        (line::PI_GRANTS, "g = r.get(\"grants\") or {}"),
+        (line::PI_GRANTS_LINE, "print(\"grants:     %s kept"),
+        (line::PI_ROLES, "if g.get(\"droppedRoles\"):"),
+        (line::PI_ROLES_JOIN, "print(\"warning:    grants to %s dropped"),
+        (line::PI_FORCE, "for t in r.get(\"forceLifted\") or []:"),
+        (line::PI_USERS, "print(\"auth.users: %s row(s)"),
+        (line::PI_STORAGE, "s = r.get(\"storage\") or {}"),
+        (line::PI_STORAGE_LINE, "print(\"storage:    %s bucket(s)"),
+        (line::PI_COLUMNS, "if r.get(\"columnsNotCarried\"):"),
+        (line::PI_COLUMNS_JOIN, "print(\"not carried: %s\""),
+        (line::PI_MIGRATIONS, "m = r.get(\"migrations\") or {}"),
+        (line::PI_COUNT, "if m.get(\"count\"):"),
+        (line::PI_PAIRS, "pairs = [\"%s -> %s\" % (x.get(\"supabase\"), x.get(\"renamed\")) for x in (m.get(\"map\") or [])[:5]]"),
+        (line::PI_MIGRATIONS_LINE, "print(\"migrations: %s renamed (%s%s); map in %s\" % (m[\"count\"]"),
+        (line::PI_UNRESOLVED, "for u in r.get(\"unresolved\") or []:"),
+        (line::PI_UNRESOLVED_LINE, "print(\"unresolved: %s -> %s\""),
+        (line::PI_NOTES, "for n in r.get(\"notes\") or []:"),
+        (line::PI_NEXT, "for n in r.get(\"next\") or []:"),
     ];
     for (n, want) in pins {
         assert!(
@@ -175,6 +204,7 @@ fn each_verb_calls_from_its_line() {
         (Verb::Grant, "/cli/db/grant"),
         (Verb::StorePut, "/cli/store/put"),
         (Verb::StoreDrop, "/cli/store/drop"),
+        (Verb::ImportSupabase, "/cli/db/import/supabase"),
     ] {
         let n = verb_line(verb);
         let text = &s[n as usize - 1];
@@ -197,6 +227,7 @@ fn verb_line(v: Verb) -> u32 {
         Verb::Grant => 224,
         Verb::StorePut => 253,
         Verb::StoreDrop => 268,
+        Verb::ImportSupabase => 193,
         other => panic!("{other:?}"),
     }
 }
@@ -423,6 +454,48 @@ fn a_python_eq_is_python_s() {
         &v(r#"{"b":2,"a":1}"#)
     ));
     assert!(!crate::out::pylib::ops::py_eq(&v("null"), &v("0")));
+}
+
+/// `import supabase`'s words and lines, as the shell's arm has them.
+#[test]
+fn import_supabase_s_words_are_the_shell_s() {
+    let text = source();
+    for h in [
+        concat!(
+            cli_name!(),
+            " db import supabase <dump> --db <name> [--dry-run] [--allow-unresolved] [--json]"
+        ),
+        concat!(
+            cli_name!(),
+            " db import supabase <dump> --db <name>: the dump (workspace-relative, pg_dump -Fc) and a fresh database this workspace owns"
+        ),
+    ] {
+        let shell = h.replace(cli_name!(), "k2");
+        assert!(text.contains(&shell), "{shell:?} is not in db-store.sh");
+    }
+    let a = ask(&[
+        "import",
+        "supabase",
+        "d.dump",
+        "--db=supa",
+        "--dry-run",
+        "--allow-unresolved",
+        "--json",
+    ]);
+    assert_eq!(a.verb, Verb::ImportSupabase);
+    assert_eq!((a.file.as_str(), a.db.as_str()), ("d.dump", "supa"));
+    assert!(a.dry && a.allow && a.json);
+    let a = ask(&["import", "supabase", "--db", "supa", "d.dump"]);
+    assert!(!a.dry && !a.allow && !a.json);
+    assert!(hint(&["import", "mysql", "d", "--db", "x"]).contains("[--allow-unresolved]"));
+    assert!(hint(&["import"]).contains("[--allow-unresolved]"));
+    assert!(hint(&["import", "supabase", "d.dump"]).contains("a fresh database"));
+    assert!(hint(&["import", "supabase", "--db", "x"]).contains("a fresh database"));
+    assert!(hint(&["import", "supabase", "d", "--db="]).contains("a fresh database"));
+    assert_eq!(hint(&["import", "supabase", "a", "b"]), "unexpected 'b'");
+    assert_eq!(hint(&["import", "supabase", "a", "-x"]), "unexpected '-x'");
+    assert!(hint(&["import", "supabase", "a", "--db", "-x"]).starts_with("--db needs"));
+    assert!(hint(&["import", "supabase", "a", "--db"]).starts_with("--db needs"));
 }
 
 fn cp_ask(words: &[&str]) -> cp::Ask {

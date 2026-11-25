@@ -31,13 +31,16 @@ use super::super::{get, py_iter, py_left, py_len, s, Raise, Shown};
 use crate::exit::Exit;
 use crate::out::json::{self, Options, Text, Value};
 use crate::out::py;
-use crate::out::pylib::ops::{contains, join, py_eq, round_int};
+use crate::out::pylib::ops::{contains, index, join, py_eq, round_int};
 use crate::transport::urllib::{self, Method, Opener, Outcome, Raised, Request};
 use k2_client::{cli_name, product_name};
 use std::time::Duration;
 
 /// `urlopen(..., timeout=60)`.
 const TIMEOUT: Duration = Duration::from_secs(60);
+
+/// `import-supabase`'s `timeout=6 * 3600`.
+const IMPORT_TIMEOUT: Duration = Duration::from_secs(6 * 3600);
 
 /// `die`'s codes that are refusals: exit 3.
 pub const REFUSED: &[&str] = &[
@@ -137,6 +140,38 @@ pub mod line {
     pub const DOCTOR_GUC: u32 = 470;
     pub const DOCTOR_HINT: u32 = 471;
     pub const OTHER: u32 = 474;
+    /// `import-supabase`: `print_import(d["report"])` before a refusal,
+    /// and `print_import(d)` as the verb's lines.
+    pub const IMPORT_REPORT: u32 = 201;
+    pub const IMPORT_PRINT: u32 = 431;
+    /// `print_import`'s lines.
+    pub const PI_HEAD: u32 = 58;
+    pub const PI_DROPPED: u32 = 59;
+    pub const PI_SCHEMAS: u32 = 60;
+    pub const PI_SCHEMAS_ITEMS: u32 = 62;
+    pub const PI_EXT: u32 = 63;
+    pub const PI_EXT_JOIN: u32 = 64;
+    pub const PI_CARRIED: u32 = 65;
+    pub const PI_CARRIED_LINE: u32 = 67;
+    pub const PI_KEPT: u32 = 68;
+    pub const PI_GRANTS: u32 = 70;
+    pub const PI_GRANTS_LINE: u32 = 71;
+    pub const PI_ROLES: u32 = 72;
+    pub const PI_ROLES_JOIN: u32 = 73;
+    pub const PI_FORCE: u32 = 74;
+    pub const PI_USERS: u32 = 76;
+    pub const PI_STORAGE: u32 = 77;
+    pub const PI_STORAGE_LINE: u32 = 78;
+    pub const PI_COLUMNS: u32 = 79;
+    pub const PI_COLUMNS_JOIN: u32 = 80;
+    pub const PI_MIGRATIONS: u32 = 81;
+    pub const PI_COUNT: u32 = 82;
+    pub const PI_PAIRS: u32 = 83;
+    pub const PI_MIGRATIONS_LINE: u32 = 84;
+    pub const PI_UNRESOLVED: u32 = 85;
+    pub const PI_UNRESOLVED_LINE: u32 = 86;
+    pub const PI_NOTES: u32 = 87;
+    pub const PI_NEXT: u32 = 89;
 }
 
 /// The verbs `_db_py` takes (`D_VERB`).
@@ -155,6 +190,8 @@ pub enum Verb {
     Migrate,
     Dump,
     Restore,
+    /// `import supabase` (`import-supabase`).
+    ImportSupabase,
     Drop,
     Grant,
     Revoke,
@@ -185,6 +222,7 @@ impl Verb {
             Verb::Migrate => 171,
             Verb::Dump => 179,
             Verb::Restore => 185,
+            Verb::ImportSupabase => 193,
             Verb::Drop => 208,
             Verb::Grant => 224,
             Verb::Revoke => 231,
@@ -234,6 +272,10 @@ pub struct Ask {
     pub test: bool,
     pub actor: String,
     pub reference: bool,
+    /// `D_ALLOW`: `import supabase --allow-unresolved`.
+    pub allow: bool,
+    /// `D_DRY`: `import supabase --dry-run`.
+    pub dry: bool,
 }
 
 impl Ask {
@@ -264,6 +306,8 @@ impl Ask {
             test: false,
             actor: String::new(),
             reference: false,
+            allow: false,
+            dry: false,
         }
     }
 }
@@ -597,7 +641,12 @@ impl<'a> Py<'a> {
         body: Option<Value>,
         from: u32,
     ) -> R<(u16, String)> {
-        let mut req = Request::new(method, route, TIMEOUT).query(params);
+        let timeout = if self.ask.verb == Verb::ImportSupabase {
+            IMPORT_TIMEOUT
+        } else {
+            TIMEOUT
+        };
+        let mut req = Request::new(method, route, timeout).query(params);
         if let Some(t) = self.opener.token() {
             req = req.header("Authorization", format!("Bearer {t}"));
         }
@@ -776,6 +825,37 @@ impl<'a> Py<'a> {
                     Some(obj(body)),
                     from,
                 )?
+            }
+            Verb::ImportSupabase => {
+                let mut body = vec![
+                    ("project", ws.clone()),
+                    ("file", s(&ask.file)),
+                    ("db", s(&ask.db)),
+                ];
+                if ask.allow {
+                    body.push(("allowUnresolved", Value::Bool(true)));
+                }
+                if ask.dry {
+                    body.push(("dryRun", Value::Bool(true)));
+                }
+                let r = self.load(
+                    Method::Post,
+                    "/cli/db/import/supabase",
+                    vec![],
+                    Some(obj(body)),
+                    from,
+                )?;
+                // A refusal still carries the report: it prints before the
+                // error.
+                if let Some(report @ Value::Object(_)) = at(&r.2, "report") {
+                    let report = report.clone();
+                    if ask.json {
+                        self.print(dumps(&report));
+                    } else {
+                        self.print_import(&report, line::IMPORT_REPORT)?;
+                    }
+                }
+                r
             }
             Verb::Drop => {
                 let mut body = vec![("project", ws.clone()), ("yes", Value::Bool(ask.yes))];
@@ -974,6 +1054,18 @@ impl<'a> Py<'a> {
         Ok((status, raw, obj(out)))
     }
 
+    /// `print_import(r)` called from line `from`: `k2 db import
+    /// supabase`'s report. A raise in it carries both frames.
+    fn print_import(&mut self, r: &Value, from: u32) -> R<()> {
+        let mut out = String::new();
+        let res = import_lines(&mut out, r);
+        self.stdout.push_str(&out);
+        res.map_err(|e| {
+            let at = e.frames.last().map_or(from, |f| f.0);
+            Stop::Raise(Raise::inside(from, at, "print_import", e.exception))
+        })
+    }
+
     /// `note_permission(v)`: the closing line, printed after the error
     /// line (the EXIT trap prints the note file once the command failed).
     fn note_permission(&mut self, v: &Value) {
@@ -1003,6 +1095,159 @@ impl<'a> Py<'a> {
             self.pending_note = Some(lines.join("\n") + "\n");
         }
     }
+}
+
+/// `m["count"] > 5`, or the `TypeError` at `line`.
+fn above_five(v: &Value, line: u32) -> Result<bool, Raise> {
+    match number(v) {
+        Some(n) => Ok(n > 5.0),
+        None => Err(Raise::at(
+            line,
+            format!(
+                "TypeError: '>' not supported between instances of '{}' and 'int'",
+                py::type_name(v)
+            ),
+        )),
+    }
+}
+
+/// `print_import`'s lines (58 to 90) into `out`, up to a raise.
+fn import_lines(out: &mut String, r: &Value) -> Result<(), Raise> {
+    use line::*;
+    let mut print = |t: String| {
+        out.push_str(&t);
+        out.push('\n');
+    };
+    let dry = truthy(g(r, "dryRun", PI_HEAD)?);
+    let db = st(g(r, "db", PI_HEAD)?);
+    print(format!(
+        "{} {db}",
+        if dry {
+            "would import into"
+        } else {
+            "imported into"
+        }
+    ));
+    let dropped = or(g(r, "dropped", PI_DROPPED)?, empty_dict());
+    let sch = or(g(&dropped, "schemas", PI_SCHEMAS)?, empty_dict());
+    if py::truthy(&sch) {
+        let Value::Object(pairs) = &sch else {
+            return Err(Raise::no_attribute(PI_SCHEMAS_ITEMS, &sch, "items"));
+        };
+        let parts: Vec<String> = pairs
+            .iter()
+            .map(|(k, v)| format!("{} ({})", py::str_of(&Value::Str(k.clone())), py::str_of(v)))
+            .collect();
+        print(format!(
+            "dropped:    Supabase's own schemas {}",
+            parts.join(", ")
+        ));
+    }
+    if truthy(g(&dropped, "extensions", PI_EXT)?) {
+        let ext = join(
+            index(&dropped, "extensions", PI_EXT_JOIN)?,
+            ", ",
+            PI_EXT_JOIN,
+        )?;
+        print(format!("dropped:    extensions {ext}"));
+    }
+    let c = or(g(r, "carried", PI_CARRIED)?, empty_dict());
+    let tables = st(g(&c, "tables", PI_CARRIED_LINE)?);
+    let functions = st(g(&c, "functions", PI_CARRIED_LINE)?);
+    let policies = st(g(&c, "policies", PI_CARRIED_LINE)?);
+    let ext = join(
+        &or(g(&c, "extensions", PI_CARRIED_LINE)?, empty_list()),
+        ", ",
+        PI_CARRIED_LINE,
+    )?;
+    let ext = if ext.is_empty() {
+        "none".to_string()
+    } else {
+        ext
+    };
+    print(format!(
+        "carried:    {tables} table(s), {functions} function(s), {policies} policy(ies); extensions {ext}"
+    ));
+    let kept = or(g(&c, "onSupabaseTables", PI_KEPT)?, empty_list());
+    for x in py_iter(&kept, PI_KEPT)? {
+        print(format!("kept:       {}", py::str_of(&x)));
+    }
+    let gr = or(g(r, "grants", PI_GRANTS)?, empty_dict());
+    let k = st(g(&gr, "kept", PI_GRANTS_LINE)?);
+    let ds = st(g(&gr, "droppedSupabase", PI_GRANTS_LINE)?);
+    print(format!(
+        "grants:     {k} kept for anon/authenticated/service_role; {ds} to Supabase's own roles dropped"
+    ));
+    if truthy(g(&gr, "droppedRoles", PI_ROLES)?) {
+        let roles = join(
+            index(&gr, "droppedRoles", PI_ROLES_JOIN)?,
+            ", ",
+            PI_ROLES_JOIN,
+        )?;
+        print(format!(
+            "warning:    grants to {roles} dropped (an App's own roles aren't carried)"
+        ));
+    }
+    let force = or(g(r, "forceLifted", PI_FORCE)?, empty_list());
+    for x in py_iter(&force, PI_FORCE)? {
+        print(format!(
+            "warning:    FORCE ROW LEVEL SECURITY lifted on {}",
+            py::str_of(&x)
+        ));
+    }
+    print(format!(
+        "auth.users: {} row(s), ids kept, no passwords",
+        st(g(r, "authUsers", PI_USERS)?)
+    ));
+    let sto = or(g(r, "storage", PI_STORAGE)?, empty_dict());
+    let buckets = st(g(&sto, "buckets", PI_STORAGE_LINE)?);
+    let objects = st(g(&sto, "objects", PI_STORAGE_LINE)?);
+    print(format!(
+        "storage:    {buckets} bucket(s), {objects} object row(s); the files themselves are copied separately"
+    ));
+    if truthy(g(r, "columnsNotCarried", PI_COLUMNS)?) {
+        let cols = join(
+            index(r, "columnsNotCarried", PI_COLUMNS_JOIN)?,
+            ", ",
+            PI_COLUMNS_JOIN,
+        )?;
+        print(format!("not carried: {cols}"));
+    }
+    let m = or(g(r, "migrations", PI_MIGRATIONS)?, empty_dict());
+    if truthy(g(&m, "count", PI_COUNT)?) {
+        let map = or(g(&m, "map", PI_PAIRS)?, empty_list());
+        let mut pairs = Vec::new();
+        for x in super::cp::head(&map, 5, PI_PAIRS)? {
+            let from = st(g(&x, "supabase", PI_PAIRS)?);
+            let to = st(g(&x, "renamed", PI_PAIRS)?);
+            pairs.push(format!("{from} -> {to}"));
+        }
+        let count = at(&m, "count").cloned().unwrap_or(Value::Null);
+        let more = if above_five(&count, PI_MIGRATIONS_LINE)? {
+            ", ..."
+        } else {
+            ""
+        };
+        let file = st(g(&m, "mapFile", PI_MIGRATIONS_LINE)?);
+        print(format!(
+            "migrations: {} renamed ({}{more}); map in {file}",
+            py::str_of(&count),
+            pairs.join(", ")
+        ));
+    }
+    let unresolved = or(g(r, "unresolved", PI_UNRESOLVED)?, empty_list());
+    for u in py_iter(&unresolved, PI_UNRESOLVED)? {
+        let object = st(g(&u, "object", PI_UNRESOLVED_LINE)?);
+        let reference = st(g(&u, "reference", PI_UNRESOLVED_LINE)?);
+        print(format!("unresolved: {object} -> {reference}"));
+    }
+    for n in py_iter(&or(g(r, "notes", PI_NOTES)?, empty_list()), PI_NOTES)? {
+        print(format!("note:       {}", py::str_of(&n)));
+    }
+    for n in py_iter(&or(g(r, "next", PI_NEXT)?, empty_list()), PI_NEXT)? {
+        print(format!("next:       {}", py::str_of(&n)));
+    }
+    Ok(())
 }
 
 /// `load(raw)`: `{}` for an empty body, `{"raw": raw}` for one that is
@@ -1080,6 +1325,7 @@ impl Py<'_> {
                 self.print(t);
                 Ok(())
             }
+            Verb::ImportSupabase => self.print_import(d, line::IMPORT_PRINT),
             Verb::Restore => {
                 let t = format!("restored {}", gs!(d, "restored", line::RESTORE));
                 self.print(t);

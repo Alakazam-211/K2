@@ -359,10 +359,12 @@ fn agent_nft_verbs_parse_round_trip_and_are_daemon_only() {
 fn agent_nft_internet_is_counted_not_logged_and_logs_are_sampled() {
     assert_eq!(LOG_RATE, "2/second burst 5 packets");
     let text = ruleset(&NftLayout { box_kind: BoxKind::Desktop, ..server() }).expect("renders");
-    assert!(!text.contains("internet "), "no internet log line: {text}");
     assert!(text.contains("\t\tcounter name \"fenced_internet\" accept\n"), "{text}");
-    for line in text.lines().filter(|l| l.contains(" log prefix ")) {
+    let logged: Vec<&str> = text.lines().filter(|l| l.contains(" log prefix ")).collect();
+    assert!(!logged.is_empty());
+    for line in logged {
         assert!(line.contains(" limit rate 2/second burst 5 packets log prefix "), "{line}");
+        assert!(!line.contains("internet"), "no internet log line: {line}");
     }
     assert!(LogLine::ALL.iter().all(|l| !l.prefix().contains("internet")));
 }

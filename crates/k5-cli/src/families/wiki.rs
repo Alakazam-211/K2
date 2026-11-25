@@ -448,7 +448,7 @@ pub fn run(args: &[OsString]) -> Option<Exit> {
             out::stderr_line(&line);
             return Some(Exit::Usage);
         }
-        let (state, _) = crate::airgap::state(&crate::offline::Env::current())?;
+        let (state, settings_file) = crate::airgap::state(&crate::offline::Env::current())?;
         connect.airgap_off = state == crate::airgap::State::Off;
         // With no daemon to make the call, the shell calls the control
         // plane itself with `tunnel.json`'s token, through the person's
@@ -458,6 +458,10 @@ pub fn run(args: &[OsString]) -> Option<Exit> {
             if let Some(token) = publish::tunnel_token(&settings.home.join("tunnel.json")) {
                 let url = connect_base();
                 connect.control = Some((crate::transport::remote::routed(&url)?, token));
+                let on = crate::control_hosts::file_on(&settings_file);
+                for twin in crate::control_hosts::bases(&url, on).iter().skip(1) {
+                    connect.twins.push(crate::transport::remote::routed(twin)?);
+                }
             }
         }
     }
@@ -473,6 +477,10 @@ struct Connect {
     /// daemon makes the call. The token is only ever sent as the
     /// `Authorization` header.
     control: Option<(crate::transport::remote::Base, String)>,
+    /// The bases tried after `control`'s, in order, when it fails to
+    /// connect: its k5 twin with the control-host fallback switch on
+    /// ([`crate::control_hosts`]); none otherwise.
+    twins: Vec<crate::transport::remote::Base>,
 }
 
 /// `K2_CONNECT_BASE` (its K5_, K2_ and K2SO_ names, empty counts as
@@ -901,27 +909,31 @@ impl Run {
         let Some((base, token)) = &self.connect.control else {
             return Ok(None);
         };
-        let mut cp = Client::new(&base.host, base.port, "", Auth::Owner(token.clone()));
-        crate::transport::remote::apply(&mut cp, base, token.clone());
-        Ok(
+        // The base, then each twin while the one before failed to connect
+        // (`_connect_curl`'s loop over `_connect_bases`).
+        let bases: Vec<&crate::transport::remote::Base> =
+            std::iter::once(base).chain(self.connect.twins.iter()).collect();
+        let mut i = 0;
+        let answer = loop {
+            let b = bases[i];
+            let mut cp = Client::new(&b.host, b.port, "", Auth::Owner(token.clone()));
+            crate::transport::remote::apply(&mut cp, b, token.clone());
             // A base ending in `/` is curl's URL as written: the path
-            // starts `//`.
-            match cp.control_plane(
-                method == "PUT",
-                &format!(
-                    "{}{endpoint}",
-                    if connect_base().ends_with('/') {
-                        "/"
-                    } else {
-                        ""
-                    }
-                ),
-                body.as_bytes(),
-            ) {
-                Ok(r) => Some(publish::control_plane_raw(r.status, &r.body)),
-                Err(_) => None,
-            },
-        )
+            // starts `//`. A twin has none.
+            let slash = if i == 0 && connect_base().ends_with('/') {
+                "/"
+            } else {
+                ""
+            };
+            match cp.control_plane(method == "PUT", &format!("{slash}{endpoint}"), body.as_bytes()) {
+                Err(e) if i + 1 < bases.len() && crate::control_hosts::moves_on(e.curl_code()) => i += 1,
+                r => break r,
+            }
+        };
+        Ok(match answer {
+            Ok(r) => Some(publish::control_plane_raw(r.status, &r.body)),
+            Err(_) => None,
+        })
     }
 
     fn unpublish(&mut self, o: &Opts) -> Result<Exit, Exit> {

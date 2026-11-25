@@ -266,6 +266,10 @@ pub struct Prep {
     /// The control plane's base, for when no daemon makes the call (only
     /// with a token in `tunnel.json` and air-gap off).
     pub control: Option<Base>,
+    /// The bases tried after `control`, in order, when it fails to
+    /// connect: its k5 twin with the control-host fallback switch on
+    /// ([`crate::control_hosts`]); none otherwise.
+    pub twins: Vec<Base>,
     pub home: PathBuf,
 }
 
@@ -276,16 +280,22 @@ pub fn prep(home: &Path) -> Option<Prep> {
     let base = connect_base();
     let (state, file) = crate::airgap::state(&crate::offline::Env::current())?;
     let mut control = None;
+    let mut twins = Vec::new();
     if base_refusal(&base).is_none()
         && state == State::Off
         && wp::tunnel_token(&home.join("tunnel.json")).is_some()
     {
         control = Some(remote::routed(&base)?);
+        let on = crate::control_hosts::file_on(&file);
+        for twin in crate::control_hosts::bases(&base, on).iter().skip(1) {
+            twins.push(remote::routed(twin)?);
+        }
     }
     Some(Prep {
         base,
         airgap: (state, file),
         control,
+        twins,
         home: home.to_path_buf(),
     })
 }
@@ -504,16 +514,27 @@ impl Run<'_> {
             out::stderr_line(&err_line("no_token", &hint, json));
             return Err(Exit::Error);
         };
-        let mut cp = Client::new(&base.host, base.port, "", Auth::Owner(token.clone()));
-        remote::apply(&mut cp, base, token);
-        // A base ending in `/` is curl's URL as written: `<base>/` then
-        // the endpoint, so the path starts `//`.
-        let slash = if self.prep.base.ends_with('/') {
-            "/"
-        } else {
-            ""
+        // The base, then each twin while the one before failed to connect
+        // (`_connect_curl`'s loop over `_connect_bases`).
+        let bases: Vec<&Base> = std::iter::once(base).chain(self.prep.twins.iter()).collect();
+        let mut i = 0;
+        let answer = loop {
+            let b = bases[i];
+            let mut cp = Client::new(&b.host, b.port, "", Auth::Owner(token.clone()));
+            remote::apply(&mut cp, b, token.clone());
+            // A base ending in `/` is curl's URL as written: `<base>/`
+            // then the endpoint, so the path starts `//`. A twin has none.
+            let slash = if i == 0 && self.prep.base.ends_with('/') {
+                "/"
+            } else {
+                ""
+            };
+            match cp.control_plane_as(method, &format!("{slash}{endpoint}"), body.as_bytes()) {
+                Err(e) if i + 1 < bases.len() && crate::control_hosts::moves_on(e.curl_code()) => i += 1,
+                r => break r,
+            }
         };
-        match cp.control_plane_as(method, &format!("{slash}{endpoint}"), body.as_bytes()) {
+        match answer {
             Ok(r) => Ok(wp::control_plane_raw(r.status, &r.body)),
             Err(_) => {
                 out::stderr_line(&format!(

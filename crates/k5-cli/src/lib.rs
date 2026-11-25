@@ -80,6 +80,7 @@
 //!   system's generator on Windows).
 
 pub mod airgap;
+pub mod control_hosts;
 pub mod brand_check;
 pub mod bytes;
 pub mod called_as;

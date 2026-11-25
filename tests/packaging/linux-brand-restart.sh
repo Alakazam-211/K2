@@ -124,8 +124,9 @@ grep -qF "at or below $BRIDGE (the last K2)" "$OUT/k2-floor-guard" || fail "the 
 grep -qF "($BRIDGE)" "$OUT/k5-k2-floor.hook" || fail "the hook doesn't name $BRIDGE"
 grep -qx 'echo "To go back on purpose, remove K5 first: pacman -R k5" >&2' "$OUT/k2-floor-guard" || fail "the guard's way back isn't pacman -R k5"
 ok "the hook and guard name $BRIDGE (brand/k2-bridge-version.txt) and the way back, pacman -R k5"
-cp -R "$ROOT/packaging" "$ROOT/brand" "$WORK/"
-mkdir -p "$WORK/tree" && mv "$WORK/packaging" "$WORK/brand" "$WORK/tree/"
+mkdir -p "$WORK/tree/src-tauri"
+cp -R "$ROOT/packaging" "$ROOT/brand" "$WORK/tree/"
+cp "$ROOT/src-tauri/tauri.conf.json" "$WORK/tree/src-tauri/"
 printf '# moved\n9.9.9\n' > "$WORK/tree/brand/k2-bridge-version.txt"
 mkdir -p "$WORK/tree/dist"
 K2_BRAND_DIR=brand/k5 python3 -I "$WORK/tree/packaging/linux-brand.py" arch --out "$WORK/tree/dist/arch-k5" >/dev/null

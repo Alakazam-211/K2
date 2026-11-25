@@ -344,7 +344,11 @@ def arch_files(b):
     # The tree's version (the committed pkgver is stale until
     # build-release-pkg.sh rewrites it; provides= reads pkgver where it
     # stands, so it must be right here).
-    tree_ver = json.loads((ROOT / "src-tauri" / "tauri.conf.json").read_text())["version"]
+    conf = ROOT / "src-tauri" / "tauri.conf.json"
+    try:
+        tree_ver = json.loads(conf.read_text())["version"]
+    except (OSError, ValueError, KeyError) as e:
+        fail(f"{conf}: no version ({e})")
     p = re.sub(r"(?m)^pkgver=.*$", f"pkgver={tree_ver}", p, count=1)
     p = sub1(p, '\nurl="https://k2.dev"\n', f'\nurl="{b.site}"\n', w)
     if b.takes_k2s_place:

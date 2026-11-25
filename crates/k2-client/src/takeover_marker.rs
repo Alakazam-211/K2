@@ -271,13 +271,8 @@ pub fn newer_than(a: &str, b: &str) -> bool {
     fn parse(s: &str) -> Option<[u64; 3]> {
         let core = s.trim().trim_start_matches('v').split(['-', '+']).next()?;
         let mut out = [0u64; 3];
-        let mut n = 0;
-        for part in core.split('.') {
-            if n == 3 {
-                return None;
-            }
-            out[n] = part.parse().ok()?;
-            n += 1;
+        for (n, part) in core.split('.').enumerate() {
+            *out.get_mut(n)? = part.parse().ok()?;
         }
         Some(out)
     }

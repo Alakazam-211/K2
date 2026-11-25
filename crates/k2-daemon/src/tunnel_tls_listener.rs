@@ -405,10 +405,19 @@ async fn spawn_listener_with(
     // does NOT come up against an untrusted/missing cert (no silent
     // cleartext fallback). A cert on disk for ANOTHER name is never reused
     // (`cert_covers`).
-    let (cert_pem, key_pem) = k2_core::tunnel::tls::load_or_provision_cert(&subdomain)
-        .map_err(|e| format!("provision tunnel cert: {e}"))?;
-    let server_config = e2e_server_config(&cert_pem, &key_pem)
-        .map_err(|e| format!("build rustls ServerConfig: {e}"))?;
+    // Multi-zone A3: a box with no k2.dev name (names switch on) serves
+    // only its zone certificates, and has no k2.dev one to renew.
+    let platform = crate::tunnel_zone_certs::needs_platform_cert();
+    let zones = crate::tunnel_zone_certs::load_installed();
+    let server_config = if platform {
+        let (cert_pem, key_pem) = k2_core::tunnel::tls::load_or_provision_cert(&subdomain)
+            .map_err(|e| format!("provision tunnel cert: {e}"))?;
+        e2e_server_config(&cert_pem, &key_pem)
+    } else {
+        log_debug!("[daemon/e2e] no k2.dev name in this box's list; serving its zone certificates ({zones:?})");
+        e2e_server_config_for(None)
+    }
+    .map_err(|e| format!("build rustls ServerConfig: {e}"))?;
 
     // Hold the live ServerConfig behind an ArcSwap so the renewal loop can
     // HOT-SWAP a freshly-issued chain in WITHOUT dropping the listener: each
@@ -471,7 +480,7 @@ async fn spawn_listener_with(
     // Auto-renewal (PRD §6): re-issue ~30d pre-expiry and hot-swap the
     // config. Skipped under the self-signed spike hatch (a self-signed cert
     // has no broker to renew against; the spike is a local dev convenience).
-    let renewer = if !k2_core::tunnel::cert_broker::self_signed_mode() {
+    let renewer = if platform && !k2_core::tunnel::cert_broker::self_signed_mode() {
         let cfg = shared_config.clone();
         let sub = subdomain.clone();
         Some(tokio::spawn(async move {
@@ -1074,18 +1083,21 @@ pub(crate) fn unreachable_502_bytes() -> Vec<u8> {
 ///
 /// Multi-zone A4a: "in `k2.dev`" is [`crate::tunnel_tls_names::outside_own_names`]:
 /// today's rule with the names switch off, this box's own names with it on.
+/// A3: with it on, each name gets its zone's certificate
+/// ([`crate::tunnel_zone_certs::cert_for`]); `tunnel` is `None` on a box
+/// with no k2.dev name.
 pub(crate) fn pick_cert(
     sni: Option<&str>,
     acme: bool,
-    tunnel: &Arc<rustls::sign::CertifiedKey>,
+    tunnel: Option<&Arc<rustls::sign::CertifiedKey>>,
 ) -> Option<Arc<rustls::sign::CertifiedKey>> {
     let sni = sni.map(|s| s.trim().trim_end_matches('.').to_ascii_lowercase()).filter(|s| !s.is_empty());
     if acme {
         return sni.as_deref().and_then(crate::apps::custom_names::challenge_cert);
     }
     match sni {
-        None => Some(Arc::clone(tunnel)),
-        Some(s) if !crate::tunnel_tls_names::outside_own_names(&s) => Some(Arc::clone(tunnel)),
+        None => crate::tunnel_zone_certs::default_cert(tunnel),
+        Some(s) if !crate::tunnel_tls_names::outside_own_names(&s) => crate::tunnel_zone_certs::cert_for(&s, tunnel),
         Some(s) => crate::apps::custom_names::live_cert(&s),
     }
 }
@@ -1094,13 +1106,13 @@ pub(crate) fn pick_cert(
 /// config (the renewer builds a new config); custom names are read live.
 #[derive(Debug)]
 struct E2eResolver {
-    tunnel: Arc<rustls::sign::CertifiedKey>,
+    tunnel: Option<Arc<rustls::sign::CertifiedKey>>,
 }
 
 impl rustls::server::ResolvesServerCert for E2eResolver {
     fn resolve(&self, hello: rustls::server::ClientHello<'_>) -> Option<Arc<rustls::sign::CertifiedKey>> {
         let acme = hello.alpn().is_some_and(|mut a| a.any(|p| p == crate::apps::tls_door::ACME_TLS_ALPN));
-        pick_cert(hello.server_name(), acme, &self.tunnel)
+        pick_cert(hello.server_name(), acme, self.tunnel.as_ref())
     }
 }
 
@@ -1112,6 +1124,12 @@ impl rustls::server::ResolvesServerCert for E2eResolver {
 /// certificate, then closed).
 pub(crate) fn e2e_server_config(cert_pem: &str, key_pem: &str) -> Result<ServerConfig, String> {
     let tunnel = crate::apps::custom_names::certified_key(cert_pem, key_pem).map_err(|e| format!("tunnel cert: {e}"))?;
+    e2e_server_config_for(Some(tunnel))
+}
+
+/// [`e2e_server_config`] for a listener that may hold no k2.dev
+/// certificate (multi-zone A3: a box with no k2.dev name).
+pub(crate) fn e2e_server_config_for(tunnel: Option<Arc<rustls::sign::CertifiedKey>>) -> Result<ServerConfig, String> {
     let mut c = ServerConfig::builder_with_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
         .with_safe_default_protocol_versions()
         .map_err(|e| format!("rustls protocol versions: {e}"))?
@@ -1908,6 +1926,10 @@ mod tests {
         let l = TcpListener::bind(("127.0.0.1", 0)).await.expect("bind tls");
         let port = l.local_addr().unwrap().port();
         tokio::spawn(async move { accept_loop(Arc::new(l), shared, daemon_port).await });
+        // A3: the partner name is dark until its zone's certificate is served.
+        crate::tunnel_zone_certs::reset_for_test();
+        assert!(any_cert_get(port, "rosson.partner.example").await.is_empty(), "no zone cert yet: dark");
+        crate::tunnel_zone_certs::tests::serve_listed_for_test("partner.example");
 
         for own in ["zoe.partner.example", "zoe.k2.dev"] {
             let got = any_cert_get(port, own).await;
@@ -1918,6 +1940,7 @@ mod tests {
             assert!(got.is_empty(), "{other}: must be closed without a byte, got:\n{got}");
         }
         subdomains::store(SubdomainMap::default());
+        crate::tunnel_zone_certs::reset_for_test();
         names::reset_for_test();
     }
 

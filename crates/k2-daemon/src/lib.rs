@@ -323,6 +323,8 @@ pub mod agent_isolation;
 pub mod agent_isolation_layout;
 // … the daemon unit's delegation and the bus policy (kernel rows 1c, 2, P4).
 pub mod agent_isolation_delegation;
+// … the agents table, stage 1 (log-only): `agents nft` (root helper protocol 20).
+pub mod agent_isolation_nft;
 // A /cli/* request over 5 s (or still running at 30 s) logs one line.
 pub mod slow_request;
 // gzip for JSON that leaves this machine; ETag/304 on the projects list.

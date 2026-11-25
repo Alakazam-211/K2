@@ -92,6 +92,15 @@ pub(crate) trait Host {
     /// The agent sessions running now (a full restart of the daemon's unit
     /// would end them all).
     fn running_sessions(&self) -> usize;
+    /// The agents table (stage 1, log-only) applied now: after `on`, whose
+    /// `agents setup` may have re-made the slices. Never an error (`off`
+    /// with the reason).
+    fn nft_apply(&self) -> Value;
+    /// The agents table's state now (`stale` when a slice or the daemon's
+    /// unit was re-made since the load).
+    fn nft_status(&self) -> Value;
+    /// The agents table removed: it applies only while scopes are placed.
+    fn nft_remove(&self) -> Value;
 }
 
 /// This daemon: the root helper and `k2_core::agent_scope`.
@@ -138,6 +147,18 @@ impl Host for Live {
 
     fn running_sessions(&self) -> usize {
         crate::v2_session_map::snapshot().len()
+    }
+
+    fn nft_apply(&self) -> Value {
+        crate::agent_isolation_nft::apply_now("the owner turned scopes on")
+    }
+
+    fn nft_status(&self) -> Value {
+        crate::agent_isolation_nft::status_now()
+    }
+
+    fn nft_remove(&self) -> Value {
+        crate::agent_isolation_nft::remove_now("the owner turned scopes off")
     }
 }
 
@@ -353,6 +374,9 @@ fn turn_on(host: &dyn Host, who: &Who, token: Option<&str>, ingress: &str) -> Cl
         return refuse(500, "store_unavailable", format!("the layout is ready, but the setting could not be kept: {e}. Nothing places scopes"));
     }
     host.start_placing(&layout);
+    // The agents table after the placer: it applies only while scopes are
+    // placed, and names the slices `agents setup` just made.
+    let nft = host.nft_apply();
     let old = crate::agent_isolation::running_in_old_layout(&layout).len();
     audit(who, format!("ok on (agents running in the old layout: {old})"), ingress);
     answer(
@@ -367,6 +391,7 @@ fn turn_on(host: &dyn Host, who: &Who, token: Option<&str>, ingress: &str) -> Cl
             "busPolicy": crate::agent_isolation_delegation::bus_policy(&layout),
             "delegation": crate::agent_isolation_delegation::delegation(&layout),
             "fullRestart": crate::agent_isolation_delegation::full_restart(&layout, host.running_sessions()),
+            "nft": nft,
             "setup": setup,
             "layout": layout,
         }),
@@ -459,6 +484,9 @@ fn turn_off(host: &dyn Host, who: &Who, ingress: &str) -> CliResponse {
     }
     let was_placing = host.placing();
     host.stop_placing();
+    // The agents table goes with the placement (it names the slices and
+    // applies only while scopes are placed).
+    let nft = host.nft_remove();
     let mut out = json!({
         "ok": true,
         "changed": true,
@@ -467,6 +495,7 @@ fn turn_off(host: &dyn Host, who: &Who, ingress: &str) -> CliResponse {
         "wasPlacing": was_placing,
         "appliesTo": format!("new sessions, job runs and services start without a scope from now on (the layout from before; the next daemon start says which in {} app doctor)", k2_core::brand::CLI_NAME),
         "liveScopes": scopes.len(),
+        "nft": nft,
     });
     match &layout {
         Some(l) if crate::agent_isolation::teardown_due(l) => match host.agents("teardown") {
@@ -543,6 +572,9 @@ fn status(host: &dyn Host, who: &Who) -> CliResponse {
             // The Unix-socket block: its mode, and whether this box runs it
             // (below 5.19 or Yama scope 2-3 it doesn't; review rulings 2, 7).
             "sockblock": k2_core::agent_sockblock::status_json(),
+            // The agents table (stage 1, log-only): logging, stale, missing
+            // or off, and why.
+            "nft": host.nft_status(),
             "layout": layout,
             "layoutError": layout_error,
         }),

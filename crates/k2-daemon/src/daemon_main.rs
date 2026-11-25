@@ -1073,6 +1073,12 @@ async fn async_main() {
     // (terminal, etc.) can inject them into spawned child-process envs.
     k2_core::hook_config::set_port(port);
     k2_core::hook_config::set_token(token.clone());
+    // Agent Isolation M2 (stage 1, log-only): the agents table names the
+    // daemon's own port, known from here, and the daemon unit's cgroup as it
+    // is on this start. Applied only while agent scopes are placed (the
+    // layout check above, in register_root_placement); off with the reason
+    // otherwise. It drops nothing, so nothing waits on it (its own thread).
+    crate::agent_isolation_nft::spawn_at_boot();
 
     // 0.40.34 — stage the browser-open shim (~/.k2/bin/k2-open; plus an
     // `xdg-open` copy on Linux only). Embedded in the binary

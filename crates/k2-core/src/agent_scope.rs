@@ -306,6 +306,31 @@ pub fn box_state() -> Option<BoxState> {
     BOX_STATE.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
+/// Agent Isolation M2, the agents table (stage 1, log-only): what the
+/// daemon's last apply answered (`state`, `why`), for `/boot-status`.
+static NFT_STATE: std::sync::Mutex<Option<serde_json::Value>> = std::sync::Mutex::new(None);
+
+/// Boot (and the owner's `layout on`): record the agents table's state.
+pub fn set_nft_state(v: serde_json::Value) {
+    *NFT_STATE.lock().unwrap_or_else(|e| e.into_inner()) = Some(v);
+}
+
+pub fn nft_state() -> Option<serde_json::Value> {
+    NFT_STATE.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// `/boot-status`'s `agentIsolation.nft` from the recorded state: before
+/// any apply on this start, `off` with why.
+pub fn nft_status_json(recorded: Option<serde_json::Value>) -> serde_json::Value {
+    recorded.unwrap_or_else(|| {
+        serde_json::json!({
+            "state": "off",
+            "mode": "log",
+            "why": ["not applied on this start: the agents table is applied only while agent scopes are placed"],
+        })
+    })
+}
+
 /// The text the helper sets as an adopted scope's `Description`.
 pub const ADOPTED_DESCRIPTION: &str = "agent scope (adopted)";
 /// The same text as older helpers set it. A scope outlives a helper or

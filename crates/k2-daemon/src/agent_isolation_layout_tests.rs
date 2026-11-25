@@ -23,6 +23,8 @@ struct Stub {
     started: RefCell<Option<Value>>,
     stopped: Cell<bool>,
     sessions: Cell<usize>,
+    /// The agents table's calls (`apply`, `status`), apart from `calls`.
+    nft: RefCell<Vec<&'static str>>,
 }
 
 impl Stub {
@@ -35,6 +37,7 @@ impl Stub {
             started: RefCell::new(None),
             stopped: Cell::new(false),
             sessions: Cell::new(0),
+            nft: RefCell::new(Vec::new()),
         }
     }
     fn calls(&self) -> Vec<String> {
@@ -64,6 +67,20 @@ impl Host for Stub {
     }
     fn running_sessions(&self) -> usize {
         self.sessions.get()
+    }
+    fn nft_apply(&self) -> Value {
+        assert!(self.placing.get(), "the agents table is applied only after the placer is on");
+        self.nft.borrow_mut().push("apply");
+        json!({ "state": "logging", "applied": true })
+    }
+    fn nft_remove(&self) -> Value {
+        assert!(!self.placing.get(), "the agents table is removed only after the placer is off");
+        self.nft.borrow_mut().push("remove");
+        json!({ "state": "off", "removed": true })
+    }
+    fn nft_status(&self) -> Value {
+        self.nft.borrow_mut().push("status");
+        json!({ "state": "stale", "why": ["k2agents.slice/k2agents-open.slice was re-made since the table loaded"] })
     }
 }
 
@@ -461,4 +478,62 @@ fn on_names_the_full_restart_while_delegation_is_pending_and_status_shows_it() {
     assert_eq!((s, code_of(&v)), (409, "layout_not_ready"), "{v}");
     assert!(v.pointer("/error/hint").and_then(Value::as_str).expect("hint").contains("bus policy"), "{v}");
     assert!(host.started.borrow().is_none());
+}
+
+/// The agents table (stage 1, log-only): `on` applies it once the placer is
+/// on (the stub asserts the order) and answers its state; a refused `on`
+/// applies nothing; status shows the table's state (here: stale, with why).
+#[test]
+fn on_applies_the_agents_table_after_the_placer_and_status_shows_it() {
+    let _home = crate::test_support::TempHome::new();
+    let _p = Presence::offers(Some(presence::LOCAL_AUTH), true);
+    let layout = ready_layout(json!([]), json!([]));
+    let host = Stub::new(&[("setup", json!({ "ok": true })), ("layout", layout.clone())]);
+    let (s, v) = post(&host, Caller::Owner, json!({ "mode": "on" }));
+    assert_eq!(s, 200, "{v}");
+    assert_eq!(*host.nft.borrow(), ["apply"], "applied once, after setup and the ready layout");
+    assert_eq!(v["nft"]["state"], "logging", "{v}");
+
+    let mut bad = layout.clone();
+    bad["ready"] = json!(false);
+    let host = Stub::new(&[("setup", json!({ "ok": true })), ("layout", bad)]);
+    let (s, _) = post(&host, Caller::Owner, json!({ "mode": "on" }));
+    assert_eq!(s, 409);
+    assert!(host.nft.borrow().is_empty(), "no table without placement");
+
+    let host = Stub::new(&[("layout", layout)]);
+    let (s, v) = post(&host, Caller::Owner, json!({ "mode": "status" }));
+    assert_eq!(s, 200, "{v}");
+    assert_eq!(*host.nft.borrow(), ["status"], "status reads the table, never applies it");
+    assert_eq!(v["nft"]["state"], "stale", "{v}");
+    assert!(v["nft"]["why"][0].as_str().expect("why").contains("re-made since the table loaded"), "{v}");
+}
+
+/// `off` removes the agents table once the placer is off (the stub asserts
+/// the order), with or without a teardown; a refused `off` removes nothing.
+#[test]
+fn off_removes_the_agents_table_after_the_placer() {
+    let _home = crate::test_support::TempHome::new();
+    agent_scope::set_owner_choice(true, "owner").expect("on");
+    let host = Stub::new(&[("layout", ready_layout(json!([]), json!([]))), ("teardown", json!({ "ok": true }))]);
+    host.placing.set(true);
+    let (s, v) = post(&host, Caller::Owner, json!({ "mode": "off" }));
+    assert_eq!(s, 200, "{v}");
+    assert_eq!(*host.nft.borrow(), ["remove"]);
+    assert_eq!(v["nft"]["removed"], true, "{v}");
+
+    let open = json!([{ "ws": WS_O, "id": "fedcba9876543210", "kind": "open", "pids": 1, "adopted": false }]);
+    agent_scope::set_owner_choice(true, "owner").expect("on");
+    let host = Stub::new(&[("layout", ready_layout(open, json!([])))]);
+    host.placing.set(true);
+    let (s, _) = post(&host, Caller::Owner, json!({ "mode": "off" }));
+    assert_eq!(s, 200);
+    assert_eq!(*host.nft.borrow(), ["remove"], "removed while an unfenced scope keeps running");
+
+    let fenced = json!([{ "ws": WS_F, "id": "0123456789abcdef", "kind": "fenced", "pids": 1, "adopted": false }]);
+    let host = Stub::new(&[("layout", ready_layout(fenced, json!([])))]);
+    host.placing.set(true);
+    let (s, _) = post(&host, Caller::Owner, json!({ "mode": "off" }));
+    assert_eq!(s, 409);
+    assert!(host.nft.borrow().is_empty(), "a refused off leaves the table");
 }

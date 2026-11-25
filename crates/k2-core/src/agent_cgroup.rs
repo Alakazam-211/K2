@@ -753,6 +753,8 @@ pub fn status_json() -> serde_json::Value {
         });
     }
     v["sockblock"] = crate::agent_sockblock::status_json();
+    // M2, the agents table (stage 1, log-only): its state, or why it's off.
+    v["nft"] = crate::agent_scope::nft_status_json(crate::agent_scope::nft_state());
     v["landlock"] = match landlock {
         Ok(n) => serde_json::json!({ "abi": n }),
         Err(e) => serde_json::json!({ "abi": null, "why": e }),

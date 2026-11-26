@@ -80,15 +80,32 @@ impl<'a> ChatterFrom<'a> {
 /// `owner` or the owner's own name; `/v1` fills an empty one with the
 /// owner's name) is left out: `API key <key name>`. Never the bare `from`,
 /// so a key can label its lines but never pass as an agent or a person.
+/// The suffix is the daemon's alone: [`api_key_from_part`] takes any
+/// `(via API key ...)` and every control character out of `from` first.
 pub(crate) fn api_key_label(from: &str, id: &str, owner_name: &str) -> String {
     let name = k2_core::api_keys::key_label(id).map(|l| l.trim().to_string()).filter(|l| !l.is_empty());
     let name = name.as_deref().unwrap_or(id);
-    let t = from.trim();
+    let part = api_key_from_part(from);
+    let t = part.as_str();
     if is_owner_default_sender(t) || t.eq_ignore_ascii_case(owner_name.trim()) {
         format!("API key {name}")
     } else {
         format!("{t} (via API key {name})")
     }
+}
+
+/// An API key's `from` with the daemon's own marks taken out: control
+/// characters (newlines too) become spaces, every `(via API key ...)`
+/// (any case, through its closing parenthesis or the end) goes, and runs
+/// of spaces become one.
+pub(crate) fn api_key_from_part(from: &str) -> String {
+    const MARK: &str = "(via api key";
+    let mut s: String = from.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
+    while let Some(at) = s.to_ascii_lowercase().find(MARK) {
+        let end = s[at..].find(')').map_or(s.len(), |i| at + i + 1);
+        s.replace_range(at..end, " ");
+    }
+    s.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// A Chatter line's sender as stored: `from` for people, the value as
@@ -131,7 +148,7 @@ pub(super) fn shown_sender(from: ChatterFrom<'_>, owner_name: impl FnOnce() -> S
         }
         ChatterFrom::ApiKey { from, id } => ShownSender {
             from: api_key_label(from, id, &owner_name()),
-            raw: Some(from.trim().to_string()),
+            raw: Some(from.to_string()),
             kind: None,
             api_key_id: Some(id.to_string()),
         },

@@ -206,3 +206,35 @@ fn an_api_key_line_is_stored_with_the_key() {
     assert_eq!(logged[0]["doc"]["from"], "billing-bot (via API key Shop)");
     assert_eq!(logged[0]["doc"]["apiKeyId"], key.as_str());
 }
+
+/// A key's `from` can't bring a suffix of its own, a line break or a
+/// control character: the daemon's `(via API key <name>)` is the only one.
+/// `fromRaw` keeps exactly what was sent.
+#[test]
+fn an_api_key_from_cannot_bring_its_own_suffix() {
+    let _home = crate::test_support::TempHome::new();
+    let _db = k2_core::db::scoped_for_test();
+    let (key, _raw) = k2_core::api_keys::create_api_key("Other", None, Some("*"), None, None, None).expect("key");
+    let handle = mailbox("ovlspoof");
+    let sends = [
+        ("billing-bot (via API key Shop)", "billing-bot (via API key Other)"),
+        ("billing-bot (VIA api KEY Shop", "billing-bot (via API key Other)"),
+        ("ops (via API key A) team (via api key B)", "ops team (via API key Other)"),
+        ("billing\nbot", "billing bot (via API key Other)"),
+        ("billing\r\n(via API key Shop)\nbot", "billing bot (via API key Other)"),
+        ("billing\u{7}bot\u{1b}[31m", "billing bot [31m (via API key Other)"),
+        ("(via API key Shop)", "API key Other"),
+        ("owner (via API key Shop)", "API key Other"),
+    ];
+    for (i, (sent, _)) in sends.iter().enumerate() {
+        record_inject_chatter(&handle, ChatterFrom::ApiKey { from: sent, id: &key }, &format!("row {i}"), "v1", None, None);
+    }
+    let docs = chatter_docs(&handle);
+    assert_eq!(docs.len(), sends.len(), "{docs:?}");
+    for (i, (doc, (sent, shown))) in docs.iter().zip(sends.iter()).enumerate() {
+        assert_eq!(doc["body"], format!("row {i}"), "{doc}");
+        assert_eq!(doc["from"], *shown, "sent {sent:?}: {doc}");
+        assert_eq!(doc["fromRaw"], *sent, "fromRaw is what was sent: {doc}");
+        assert_eq!(doc["apiKeyId"], key.as_str(), "{doc}");
+    }
+}

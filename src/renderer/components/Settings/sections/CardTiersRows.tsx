@@ -272,7 +272,9 @@ function AnsweredAt({ at }: { at: number }): React.JSX.Element {
     <time
       dateTime={ms === null ? undefined : new Date(ms).toISOString()}
       title={ms === null ? undefined : localWhenFull(ms)}
-      className="type-hint text-[var(--color-text-secondary)] tabular-nums whitespace-nowrap flex-shrink-0"
+      // A slot at least as wide as the longest stamp ("Nov 25, 11:48 AM"),
+      // right-aligned, so the row number beside it stays in one column.
+      className="type-hint text-[var(--color-text-secondary)] tabular-nums whitespace-nowrap flex-shrink-0 min-w-36 text-right"
     >
       {localWhen(ms)}
     </time>
@@ -284,7 +286,9 @@ function AnsweredAt({ at }: { at: number }): React.JSX.Element {
 function RowNumber({ seq }: { seq: number }): React.JSX.Element {
   return (
     <span
-      className="type-hint text-[var(--color-text-muted)] tabular-nums whitespace-nowrap"
+      // Its own fixed slot (room for "#9999"), right-aligned: the numbers
+      // line up whatever the time beside them says.
+      className="type-hint text-[var(--color-text-muted)] tabular-nums whitespace-nowrap flex-shrink-0 w-12 text-right"
       title={`Row ${seq} of the record`}
       data-testid="card-answer-row-number"
     >

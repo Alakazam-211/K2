@@ -279,6 +279,17 @@ describe('Settings → Access → Permission Cards with two kinds of card', () =
     // Each row carries its place in the record, the number a broken check names.
     expect(within(first).getByTestId('card-answer-row-number').textContent).toBe('#2')
     expect(within(second).getByTestId('card-answer-row-number').textContent).toBe('#1')
+    // The number and the time each have their own right-aligned slot (spacing
+    // tokens, tabular digits), so the numbers form one column down the list.
+    const num = within(first).getByTestId('card-answer-row-number')
+    const time = first.querySelector('time')!
+    expect(num.className).toMatch(/\bw-12\b/)
+    expect(time.className).toMatch(/\bmin-w-36\b/)
+    for (const el of [num, time]) {
+      expect(el.className).toContain('tabular-nums')
+      expect(el.className).toContain('text-right')
+    }
+    expect(num.compareDocumentPosition(time) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(first.textContent).toContain('Waiting on you, desktop')
     expect(within(first).getByText('Admin')).toBeTruthy()
     expect(second.textContent).toContain('Choice · Answered')

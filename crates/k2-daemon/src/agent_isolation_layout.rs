@@ -212,7 +212,7 @@ fn who_of(caller: &Caller) -> Result<Who, CliResponse> {
             Some(k2_core::connect_users::Role::Admin) => Ok(Who::Admin(username.clone())),
             _ => Err(refuse(403, "owner_only", "the agent scope layout is the server owner's (an admin may read its status)")),
         },
-        Caller::Shell { .. } | Caller::Agent(_) | Caller::WrongCredential => Ok(Who::NotAPerson),
+        Caller::Shell { .. } | Caller::Agent(_) | Caller::AdminAgent(_) | Caller::WrongCredential => Ok(Who::NotAPerson),
         Caller::Invalid => Err(refuse(401, "unauthorized", "the owner token or an owner or admin Connect login")),
     }
 }
@@ -281,6 +281,7 @@ pub(crate) fn handle_with(host: &dyn Host, caller: Caller, is_post: bool, body: 
 pub(crate) fn card_entry(who: &crate::permission::actions::Answerer, confirm: Option<&str>) -> CliResponse {
     let w = match who {
         crate::permission::actions::Answerer::OwnerToken => Who::Owner,
+        crate::permission::actions::Answerer::AdminAgent(_) => return refuse(403, "owner_only", "only the server's owner turns on agent scopes"),
         crate::permission::actions::Answerer::Login { user, .. } => match k2_core::connect_users::role_for_user(user) {
             Some(k2_core::connect_users::Role::Owner) => Who::OwnerLogin(user.clone()),
             Some(k2_core::connect_users::Role::Admin) => Who::Admin(user.clone()),

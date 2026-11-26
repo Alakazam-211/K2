@@ -77,6 +77,7 @@ pub fn actor_of(owner: bool, caller: &Caller) -> Actor {
     match caller {
         Caller::Login { username } => Actor::Login(username.clone()),
         Caller::Agent(a) => Actor::Agent(a.project_id.clone()),
+        Caller::AdminAgent(a) => Actor::Agent(a.workspace_id().to_string()),
         Caller::Shell { project_id } => Actor::Shell(project_id.clone()),
         Caller::Owner => Actor::Owner,
         Caller::WrongCredential | Caller::Invalid if owner => Actor::Owner,

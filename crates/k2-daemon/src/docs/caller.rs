@@ -185,7 +185,7 @@ pub(crate) fn classify(caller: crate::sidecar_routes::Caller, session_id: &str) 
             "wrong_credential",
             concat!("this session's passport can't use ", cli_name!(), " doc"),
         )),
-        Caller::Owner | Caller::Login { .. } | Caller::Invalid => Err(CliResponse::forbidden()),
+        Caller::Owner | Caller::Login { .. } | Caller::AdminAgent(_) | Caller::Invalid => Err(CliResponse::forbidden()),
     }
 }
 

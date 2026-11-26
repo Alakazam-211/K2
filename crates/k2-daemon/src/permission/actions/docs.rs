@@ -90,6 +90,7 @@ fn apply_share(ctx: &Ctx, who: &Answerer, _confirm: Option<&str>) -> Applied {
     };
     // The share route's floor (Admin for logins) runs again at the click.
     let by = match who {
+        Answerer::AdminAgent(_) => return crate::admin_agent::person_only_applied(),
         Answerer::OwnerToken => crate::docs::caller::owner(),
         Answerer::Login { user, .. } => {
             let admin = k2_core::connect_users::role_for_user(user).is_some_and(k2_core::connect_users::can_manage_users);

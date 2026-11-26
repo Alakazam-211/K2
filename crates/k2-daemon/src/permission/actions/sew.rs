@@ -279,6 +279,7 @@ fn check(ctx: &Ctx) -> Check {
 fn caller_of(who: &Answerer) -> VaultCaller {
     use k2_vault::Actor;
     match who {
+        Answerer::AdminAgent(a) => crate::admin_agent::vault_caller(a),
         Answerer::OwnerToken => VaultCaller { actor: Actor::Owner, channel: Channel::Plain, session_id: None },
         Answerer::Login { user, role } => VaultCaller {
             actor: Actor::Login {
@@ -455,6 +456,7 @@ fn apply_recording(_ctx: &Ctx, who: &Answerer, token: Option<&str>) -> Applied {
     let _ = token;
     let body = json!({});
     let route_who = match who {
+        Answerer::AdminAgent(_) => return crate::admin_agent::person_only_applied(),
         Answerer::OwnerToken => crate::compute_routes::Who::Owner,
         Answerer::Login { user, role } => crate::compute_routes::Who::Login {
             username: user.clone(),

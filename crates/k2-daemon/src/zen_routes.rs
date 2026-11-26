@@ -608,6 +608,7 @@ fn caller_kind(caller: &Caller) -> &'static str {
         Caller::Login { .. } => "connect_login",
         Caller::Shell { .. } => "passport_shell",
         Caller::Agent(_) => "passport_agent",
+        Caller::AdminAgent(_) => "passport_admin_agent",
         Caller::WrongCredential => "wrong_credential",
         Caller::Invalid => "none",
     }

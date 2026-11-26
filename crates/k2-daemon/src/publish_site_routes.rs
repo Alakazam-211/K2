@@ -610,6 +610,7 @@ pub(crate) fn handle_revoke(params: &HashMap<String, String>, who: &Who) -> CliR
 pub(crate) fn who_of(answerer: &crate::permission::actions::Answerer) -> Who {
     use crate::permission::actions::Answerer;
     match answerer {
+        Answerer::AdminAgent(_) => Who::Wrong,
         Answerer::OwnerToken => Who::Owner,
         Answerer::Login { user, role } => Who::Login {
             username: user.clone(),

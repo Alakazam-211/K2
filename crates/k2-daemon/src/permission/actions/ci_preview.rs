@@ -141,6 +141,7 @@ fn check_off(_ctx: &Ctx) -> Check {
 /// is now). Anyone below Admin is a Member to the route.
 pub(crate) fn actor_of(who: &Answerer) -> (SettingsActor, String) {
     match who {
+        Answerer::AdminAgent(a) => (SettingsActor::Member, a.stamp()),
         Answerer::OwnerToken => (SettingsActor::Owner, "owner-token".to_string()),
         Answerer::Login { user, .. } => {
             let actor = match k2_core::connect_users::role_for_user(user) {

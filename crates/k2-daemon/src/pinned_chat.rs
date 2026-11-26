@@ -825,7 +825,7 @@ pub fn handle_swap_canonical(
                 concat!("swap-canonical takes the owner token, a Connect login, or a ", product_name!(), " session passport (not an app pass, API key, or API cell)"),
             );
         }
-        Caller::Invalid => {
+        Caller::AdminAgent(_) | Caller::Invalid => {
             return swap_refused("403 Forbidden", "invalid_token", "invalid or missing token");
         }
     };

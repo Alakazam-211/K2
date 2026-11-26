@@ -178,6 +178,7 @@ fn check(ctx: &Ctx) -> Check {
 
 fn route_who(who: &Answerer) -> Who {
     match who {
+        Answerer::AdminAgent(_) => Who::Wrong,
         Answerer::OwnerToken => Who::Owner,
         Answerer::Login { user, role } => Who::Login { username: user.clone(), role: Role::parse_wire(role).unwrap_or(Role::Member) },
     }
@@ -194,6 +195,7 @@ fn apply(ctx: &Ctx, who: &Answerer, token: Option<&str>) -> Applied {
     // Rosson's answer 3: the owner only. An Admin's Allow leaves the card
     // open for the owner, before any confirm is spent.
     let owner = match who {
+        Answerer::AdminAgent(_) => false,
         Answerer::OwnerToken => true,
         Answerer::Login { role, .. } => matches!(Role::parse_wire(role), Ok(Role::Owner)),
     };

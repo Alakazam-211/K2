@@ -191,6 +191,7 @@ fn via_of(params: &HashMap<String, String>, who: &Answerer) -> String {
         _ => match who {
             Answerer::OwnerToken => "desktop".to_string(),
             Answerer::Login { .. } => "web".to_string(),
+            Answerer::AdminAgent(_) => "agent".to_string(),
         },
     }
 }
@@ -199,6 +200,7 @@ fn who_name(who: &Answerer) -> String {
     match who {
         Answerer::OwnerToken => "owner".to_string(),
         Answerer::Login { user, .. } => user.clone(),
+        Answerer::AdminAgent(a) => a.stamp(),
     }
 }
 
@@ -206,6 +208,7 @@ fn who_label(who: &Answerer) -> (String, &'static str) {
     match who {
         Answerer::OwnerToken => ("owner".to_string(), "owner-token"),
         Answerer::Login { user, .. } => (format!("login:{user}"), "login"),
+        Answerer::AdminAgent(a) => (a.stamp(), "admin-agent"),
     }
 }
 

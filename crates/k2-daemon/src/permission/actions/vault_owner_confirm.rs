@@ -108,6 +108,7 @@ fn apply(ctx: &Ctx, who: &Answerer, token: Option<&str>) -> Applied {
         return Applied::Refused { code: "bad_params".into(), message: "the card names no step".into() };
     };
     let (owner_token, by) = match who {
+        Answerer::AdminAgent(_) => return crate::admin_agent::person_only_applied(),
         Answerer::OwnerToken => (true, "owner".to_string()),
         Answerer::Login { user, .. } => (false, user.clone()),
     };

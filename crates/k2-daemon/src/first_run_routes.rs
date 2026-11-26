@@ -1179,7 +1179,7 @@ pub fn handle_chief_of_staff_as(body: &[u8], caller: &crate::sidecar_routes::Cal
             return kessel_session_only(&format!("a shell tab is a person: ask {AGENT} on its Thread to hire your Chief of Staff"))
         }
         (Caller::Owner | Caller::Login { .. }, _) => return kessel_session_only(only),
-        (Caller::WrongCredential | Caller::Invalid, _) => return kessel_session_only(only),
+        (Caller::WrongCredential | Caller::Invalid | Caller::AdminAgent(_), _) => return kessel_session_only(only),
     };
     let v = match json_body(body) {
         Ok(v) => v,

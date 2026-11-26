@@ -213,6 +213,7 @@ fn take_confirm(action: &str, who: &Answerer, token: Option<&str>) -> Result<(st
 /// The person who clicked, at their **current** role.
 fn role_now(who: &Answerer) -> Role {
     match who {
+        Answerer::AdminAgent(_) => Role::VoiceChat,
         Answerer::OwnerToken => Role::Owner,
         Answerer::Login { user, .. } => k2_core::connect_users::role_for_user(user).unwrap_or(Role::Member),
     }
@@ -220,6 +221,7 @@ fn role_now(who: &Answerer) -> Role {
 
 fn voice_caller(who: &Answerer) -> Caller {
     match who {
+        Answerer::AdminAgent(_) => Caller::Passport,
         Answerer::OwnerToken => Caller::OwnerToken,
         Answerer::Login { user, .. } => Caller::Login { username: user.clone(), role: role_now(who), token: String::new() },
     }
@@ -227,6 +229,7 @@ fn voice_caller(who: &Answerer) -> Caller {
 
 fn sew_who(who: &Answerer) -> Who {
     match who {
+        Answerer::AdminAgent(_) => Who::Wrong,
         Answerer::OwnerToken => Who::Owner,
         Answerer::Login { user, .. } => Who::Login { username: user.clone(), role: role_now(who) },
     }

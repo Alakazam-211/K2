@@ -104,7 +104,7 @@ fn who(caller: &Caller) -> Option<Who> {
         Caller::Owner => Some(Who::Human { key: "owner-token".into() }),
         Caller::Login { username } => Some(Who::Human { key: format!("login:{username}") }),
         Caller::Shell { .. } | Caller::Agent(_) => Some(Who::Passport),
-        Caller::WrongCredential | Caller::Invalid => None,
+        Caller::AdminAgent(_) | Caller::WrongCredential | Caller::Invalid => None,
     }
 }
 

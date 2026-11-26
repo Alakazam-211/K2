@@ -216,6 +216,7 @@ pub(crate) fn words_hash(w: &Words) -> String {
 /// (§5.2.1, GP-B1: an unlinked Owner-role login is another person).
 pub(crate) fn meets_floor(floor: Floor, who: &Answerer) -> bool {
     match who {
+        Answerer::AdminAgent(_) => false,
         Answerer::OwnerToken => true,
         Answerer::Login { user, role } => match floor {
             Floor::GardenOwner => crate::zen_routes::login_is_owner_person(user),

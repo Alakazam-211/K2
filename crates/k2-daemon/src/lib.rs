@@ -356,6 +356,8 @@ pub mod cell_identity;
 pub mod cell_server;
 // Agent Isolation M1: per-agent cgroup identity, the passport checks on the
 // session socket and TCP, whois, and the per-agent folder fence switch.
+// The K5 Admin Agent (prd-k5-admin-agent-v3): switched off in this build.
+pub mod admin_agent;
 pub mod agent_isolation;
 // Agent Isolation M2 B4: the owner's switch for root-owned agent scopes
 // (`k2 agent isolation layout on|off|status`).
@@ -405,6 +407,7 @@ pub mod session_token;
 pub mod session_origin;
 #[cfg(test)]
 mod shell_floor_e2e_tests;
+pub mod session_fence;
 /// Voice & Chat only shares (`/cli/shared*`, prd-voice-chat-only-members-v1).
 pub mod shared_routes;
 // Wave 0: caller-asserted workspace must never be identity (mail/DNS grants).

@@ -2088,6 +2088,14 @@ pub fn bind_agent_cgroup_sid(sid: &str, ws: &str, root_placed: bool, scoped: boo
     ok
 }
 
+/// The agent a session's passport is bound to (Agent Isolation M1), by
+/// session id; `None` for an unbound passport or no record. The K5 Admin
+/// Agent's identity rule reads it (C-8.6).
+pub fn bound_agent_of_session(sid: &str) -> Option<String> {
+    let g = registry().lock().unwrap_or_else(|e| e.into_inner());
+    g.records.get(sid).and_then(|r| r.agent_cgroup.clone())
+}
+
 /// The `(session id, agent)` a live passport is bound to, by the bearer.
 /// `None` for an unbound passport or no passport at all.
 pub fn bound_agent_of_bearer(bearer: &str) -> Option<(String, String)> {

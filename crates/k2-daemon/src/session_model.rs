@@ -97,6 +97,11 @@ fn claude_home(session_id: &SessionId, map_key: Option<&str>) -> PathBuf {
 pub(crate) fn gate(caller: &Caller) -> Result<(), SidecarError> {
     match caller {
         Caller::Owner | Caller::Login { .. } | Caller::Agent(_) | Caller::Shell { .. } => Ok(()),
+        Caller::AdminAgent(_) => Err(err(
+            "model_switch_needs_person",
+            403,
+            "only a person switches an agent's model: from the Thread's / menu (/model), or the owner from a terminal",
+        )),
         Caller::WrongCredential => Err(err(
             "wrong_credential",
             403,

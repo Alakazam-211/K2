@@ -168,6 +168,7 @@ fn check(ctx: &Ctx) -> Check {
 
 pub(crate) fn caller_of(who: &Answerer) -> VaultCaller {
     match who {
+        Answerer::AdminAgent(a) => crate::admin_agent::vault_caller(a),
         Answerer::OwnerToken => VaultCaller { actor: Actor::Owner, channel: Channel::Plain, session_id: None },
         Answerer::Login { user, role } => VaultCaller {
             actor: Actor::Login {

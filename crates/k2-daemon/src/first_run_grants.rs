@@ -46,6 +46,7 @@ impl Grantor {
         match self {
             Grantor::Person(Answerer::OwnerToken) => "owner".to_string(),
             Grantor::Person(Answerer::Login { user, .. }) => format!("login:{user}"),
+            Grantor::Person(Answerer::AdminAgent(a)) => a.stamp(),
             Grantor::Agent { workspace_id } => format!("agent:{}", handle_of(workspace_id)),
         }
     }
@@ -57,7 +58,7 @@ impl Grantor {
             Grantor::Person(Answerer::Login { user, .. }) => {
                 k2_core::connect_users::role_for_user(user) == Some(k2_core::connect_users::Role::Owner)
             }
-            Grantor::Agent { .. } => false,
+            Grantor::Person(Answerer::AdminAgent(_)) | Grantor::Agent { .. } => false,
         }
     }
 }

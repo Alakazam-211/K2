@@ -59,6 +59,7 @@ use k2_core::{cli_name, product_name};
 /// with its role (an unknown role reads as Member, the lowest).
 pub(crate) fn who_of(a: &Answerer) -> Who {
     match a {
+        Answerer::AdminAgent(_) => Who::Wrong,
         Answerer::OwnerToken => Who::Owner,
         Answerer::Login { user, role } => {
             Who::Login { username: user.clone(), role: Role::parse_wire(role).unwrap_or(Role::Member) }
@@ -71,6 +72,7 @@ fn decider(a: &Answerer) -> String {
     match a {
         Answerer::OwnerToken => "owner".to_string(),
         Answerer::Login { user, .. } => user.clone(),
+        Answerer::AdminAgent(a) => a.stamp(),
     }
 }
 
@@ -653,6 +655,7 @@ fn apply_vault_move(ctx: &Ctx, who: &Answerer, token: Option<&str>) -> Applied {
     };
     use crate::vault::actor::{Channel, VaultCaller};
     let caller = match who {
+        Answerer::AdminAgent(_) => return crate::admin_agent::person_only_applied(),
         Answerer::OwnerToken => VaultCaller { actor: k2_vault::Actor::Owner, channel: Channel::Plain, session_id: None },
         Answerer::Login { user, role } => VaultCaller {
             actor: k2_vault::Actor::Login {

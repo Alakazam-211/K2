@@ -196,7 +196,7 @@ fn from_caller(c: Caller) -> DataWho {
         Caller::Shell { project_id } => DataWho::Shell { project_id },
         Caller::Agent(a) if a.sandboxed => DataWho::Wrong,
         Caller::Agent(a) => DataWho::Agent { project_id: a.project_id },
-        Caller::WrongCredential => DataWho::Wrong,
+        Caller::AdminAgent(_) | Caller::WrongCredential => DataWho::Wrong,
         Caller::Invalid => DataWho::Invalid,
     }
 }

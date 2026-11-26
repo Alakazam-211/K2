@@ -84,6 +84,20 @@ impl Approver {
         }
     }
 
+    /// A K5 Admin Agent (prd-k5-admin-agent-v3 C-12.1): an agent, by its
+    /// passport; never counted as a person's approval.
+    pub(crate) fn admin_agent(workspace_id: &str) -> Self {
+        Approver {
+            kind: "agent",
+            id: workspace_id.to_string(),
+            name: None,
+            role: None,
+            auth_method: "passport",
+            session_minted_by: None,
+            observed_surface: Some("none"),
+        }
+    }
+
     /// K2 itself (closes, expiries).
     pub(crate) fn k2() -> Self {
         Approver {
@@ -169,6 +183,7 @@ impl Approver {
         match who {
             crate::permission::actions::Answerer::OwnerToken => Self::owner_token(),
             crate::permission::actions::Answerer::Login { user, .. } => Self::login(user),
+            crate::permission::actions::Answerer::AdminAgent(a) => Self::admin_agent(a.workspace_id()),
         }
     }
 }

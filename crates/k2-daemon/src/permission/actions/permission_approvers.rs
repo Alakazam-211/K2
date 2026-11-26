@@ -129,6 +129,7 @@ fn apply(ctx: &Ctx, who: &Answerer, _confirm: Option<&str>) -> Applied {
         Err(e) => return Applied::Refused { code: "bad_params".into(), message: e },
     };
     let (actor, by) = match who {
+        Answerer::AdminAgent(_) => return crate::admin_agent::person_only_applied(),
         Answerer::OwnerToken => (crate::settings_routes::SettingsActor::Owner, "owner-token".to_string()),
         Answerer::Login { user, role } => (
             if role == "owner" { crate::settings_routes::SettingsActor::Owner } else { crate::settings_routes::SettingsActor::Admin },

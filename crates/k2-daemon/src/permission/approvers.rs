@@ -217,6 +217,7 @@ pub(crate) fn people_of(people: &People, names: &[String]) -> std::collections::
 pub(crate) fn asked(request_id: &str, who: &Answerer) -> bool {
     let Some(names) = of(request_id) else { return true };
     match who {
+        Answerer::AdminAgent(_) => false,
         Answerer::OwnerToken => true,
         Answerer::Login { user, .. } => {
             let user = user.trim().to_ascii_lowercase();

@@ -352,6 +352,7 @@ pub fn unregister(agent_name: &str) -> Option<Arc<DaemonPtySession>> {
         // How K2 started it (0.46.18): a detached session's next daemon
         // reads it back from the k2-ptyd meta.
         crate::session_origin::forget(&session.session_id);
+        crate::session_fence::forget(&session.session_id);
         // DA2: the activity row goes with the session (RL5 compat `stop`
         // for a client that last heard `start`).
         crate::activity_store::unregister(&terminal_id);

@@ -200,7 +200,7 @@ fn classify_passport(c: crate::sidecar_routes::Caller, session_id: &str) -> Resu
         // A K2 shell tab is its workspace's agent: every process started in
         // the tab carries the tab's passport.
         S::Shell { project_id } => Ok(Caller::Agent { project_id, session_id: session_id.to_string() }),
-        S::Owner | S::Login { .. } | S::WrongCredential | S::Invalid => Err(forbidden(
+        S::Owner | S::Login { .. } | crate::sidecar_routes::Caller::AdminAgent(_) | S::WrongCredential | S::Invalid => Err(forbidden(
             "wrong_credential",
             "this credential can't change an agent's look",
         )),

@@ -472,7 +472,7 @@ fn owner_who(caller: &Caller) -> Result<OwnerWho, CliResponse> {
         },
         Caller::Agent(a) => Ok(OwnerWho::Agent { project_id: a.project_id.clone(), key: format!("agent:{}", a.project_id) }),
         Caller::Shell { project_id } => Ok(OwnerWho::Agent { project_id: project_id.clone(), key: format!("shell:{project_id}") }),
-        Caller::WrongCredential | Caller::Invalid => Err(refuse(403, "forbidden", "Invalid or missing auth token")),
+        Caller::AdminAgent(_) | Caller::WrongCredential | Caller::Invalid => Err(refuse(403, "forbidden", "Invalid or missing auth token")),
     }
 }
 

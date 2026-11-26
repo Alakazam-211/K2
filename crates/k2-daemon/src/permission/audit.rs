@@ -23,6 +23,7 @@ pub(crate) fn who(answerer: &Answerer) -> (String, &'static str) {
     match answerer {
         Answerer::OwnerToken => ("owner".to_string(), "owner-token"),
         Answerer::Login { user, .. } => (format!("login:{user}"), "login"),
+        Answerer::AdminAgent(a) => (a.stamp(), "admin-agent"),
     }
 }
 

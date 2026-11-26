@@ -1236,6 +1236,7 @@ impl k2_core::postal::gate::HumanGate for K2Gate {
 /// `Who` for a card's answerer, so a card's apply runs a route's own rules.
 pub(crate) fn who_of(a: &crate::permission::actions::Answerer) -> Who {
     match a {
+        crate::permission::actions::Answerer::AdminAgent(_) => Who::Wrong,
         crate::permission::actions::Answerer::OwnerToken => Who::Owner,
         crate::permission::actions::Answerer::Login { user, role } => {
             Who::Login { username: user.clone(), role: Role::parse_wire(role).unwrap_or(Role::Member) }

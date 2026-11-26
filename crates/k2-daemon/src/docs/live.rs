@@ -361,7 +361,7 @@ pub fn person_for(caller: crate::sidecar_routes::Caller, app_pass: bool) -> Resu
                 .unwrap_or_else(|_| username.trim().to_ascii_lowercase());
             Ok(DocCaller::Person { key, via: VIA_TAB })
         }
-        Caller::Agent(_) | Caller::Shell { .. } => Err(refusal(
+        Caller::Agent(_) | Caller::AdminAgent(_) | Caller::Shell { .. } => Err(refusal(
             "403 Forbidden",
             "agents_use_k2_doc",
             concat!("the Live socket is for a person's tab; agents edit live docs with ", cli_name!(), " doc"),

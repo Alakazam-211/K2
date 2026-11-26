@@ -68,6 +68,7 @@ pub(crate) fn as_caller(who: &Answerer) -> Caller {
     match who {
         Answerer::OwnerToken => Caller::Owner,
         Answerer::Login { user, .. } => Caller::Login { username: user.clone() },
+        Answerer::AdminAgent(a) => Caller::AdminAgent(a.clone()),
     }
 }
 
@@ -78,6 +79,7 @@ pub(crate) fn as_caller(who: &Answerer) -> Caller {
 /// (`role_required`), so card and Settings stay one door (§6.4).
 pub(crate) fn route_floor(who: &Answerer, path: &str) -> Result<Caller, CliResponse> {
     let user = match who {
+        Answerer::AdminAgent(_) => return Err(CliResponse::forbidden()),
         Answerer::OwnerToken => return Ok(Caller::Owner),
         Answerer::Login { user, .. } => user,
     };
@@ -123,6 +125,7 @@ pub(crate) fn owner_or_admin(who: &Answerer) -> bool {
         Answerer::Login { user, .. } => {
             k2_core::connect_users::role_for_user(user).is_some_and(k2_core::connect_users::can_manage_users)
         }
+        Answerer::AdminAgent(_) => false,
     }
 }
 

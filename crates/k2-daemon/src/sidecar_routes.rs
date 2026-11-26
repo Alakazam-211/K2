@@ -46,6 +46,12 @@ pub enum Caller {
     Shell { project_id: String },
     /// A passport from a harness session (an agent).
     Agent(AgentCaller),
+    /// A K5 Admin Agent's live main session (prd-k5-admin-agent-v3 C-4):
+    /// made only by `crate::admin_agent::identify`, after every identity
+    /// rule. Never the owner and never a login: every arm that meets it
+    /// refuses or treats it as an agent of its own workspace; the static
+    /// test in `admin_agent::caller_scan_tests` holds that.
+    AdminAgent(crate::admin_agent::AdminAgentCaller),
     /// App pass, API key, API cell passport (`wrong_credential`).
     WrongCredential,
     /// No valid credential.
@@ -70,6 +76,7 @@ impl Caller {
             Caller::Login { username } => format!("login:{username}"),
             Caller::Shell { project_id } => format!("shell:{}", ws_handle(project_id)),
             Caller::Agent(a) => format!("agent:{}", ws_handle(&a.project_id)),
+            Caller::AdminAgent(a) => format!("admin-agent:{}", ws_handle(a.workspace_id())),
             Caller::WrongCredential => "wrong-credential".to_string(),
             Caller::Invalid => "-".to_string(),
         }
@@ -83,6 +90,7 @@ impl Caller {
             Caller::Login { username } => username.clone(),
             Caller::Shell { project_id } => format!("{} (shell)", ws_handle(project_id)),
             Caller::Agent(a) => format!("{} (agent)", ws_handle(&a.project_id)),
+            Caller::AdminAgent(a) => format!("{} (agent)", ws_handle(a.workspace_id())),
             _ => "-".to_string(),
         }
     }
@@ -91,6 +99,7 @@ impl Caller {
         match self {
             Caller::Shell { project_id } => Some(project_id),
             Caller::Agent(a) => Some(&a.project_id),
+            Caller::AdminAgent(a) => Some(a.workspace_id()),
             _ => None,
         }
     }
@@ -1722,13 +1731,15 @@ fn archive_row(caller: &Caller, ws: &Workspace, row: &core::SidecarRow, address:
 
 // ── access (§5.5) ─────────────────────────────────────────────────────
 
-/// The owner token or an Owner-role Connect login (an Admin is not).
-fn caller_is_owner(caller: &Caller) -> bool {
+/// The owner token or an Owner-role Connect login (an Admin is not, and a
+/// K5 Admin Agent never is, C-4.2).
+pub(crate) fn caller_is_owner(caller: &Caller) -> bool {
     match caller {
         Caller::Owner => true,
         Caller::Login { username } => {
             k2_core::connect_users::role_for_user(username) == Some(k2_core::connect_users::Role::Owner)
         }
+        Caller::AdminAgent(_) => false,
         _ => false,
     }
 }
@@ -1865,6 +1876,36 @@ fn set_fence(caller: &Caller, ws: &Workspace, on: bool) -> Result<(serde_json::V
     ))
 }
 
+/// Every toggle `POST /cli/agent-access/set` writes. The K5 Admin Agent's
+/// writer table covers each one (`k2_core::admin_agent::TABLE`, C-2.1).
+pub(crate) const AGENT_ACCESS_TOGGLES: &[&str] = &[
+    "agents_manage",
+    "agents_hire",
+    "compute",
+    "vault_manage",
+    "compute_operate",
+    "projects_manage",
+    "apps_manage",
+    "apps_open",
+    "apps_build",
+    "apps_manage_full",
+    "chat_manage",
+    "gardens_manage",
+    "compute_manage",
+    "app_core",
+    "app_review",
+    "db_upgrade",
+    "permission_cards",
+    "general_cards",
+    "chat_refresh",
+    "app_users",
+    "sim",
+    "desktop",
+    "org_chart_manage",
+    "voice_transcripts",
+    "fence",
+];
+
 fn handle_access(
     caller: &Caller,
     body: &[u8],
@@ -1882,32 +1923,7 @@ fn handle_access(
     }
     let v = json_body(body)?;
     let toggle = str_field(&v, "toggle").unwrap_or("");
-    if toggle != "agents_manage"
-        && toggle != "agents_hire"
-        && toggle != "compute"
-        && toggle != "vault_manage"
-        && toggle != "compute_operate"
-        && toggle != "projects_manage"
-        && toggle != "apps_manage"
-        && toggle != "apps_open"
-        && toggle != "apps_build"
-        && toggle != "apps_manage_full"
-        && toggle != "chat_manage"
-        && toggle != "gardens_manage"
-        && toggle != "compute_manage"
-        && toggle != "app_core"
-        && toggle != "app_review"
-        && toggle != "db_upgrade"
-        && toggle != "permission_cards"
-        && toggle != "general_cards"
-        && toggle != "chat_refresh"
-        && toggle != "app_users"
-        && toggle != "sim"
-        && toggle != "desktop"
-        && toggle != "org_chart_manage"
-        && toggle != "voice_transcripts"
-        && toggle != "fence"
-    {
+    if !AGENT_ACCESS_TOGGLES.contains(&toggle) {
         return Err(err(
             "bad_request",
             400,

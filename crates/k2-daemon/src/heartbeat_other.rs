@@ -204,6 +204,7 @@ fn actor_label(caller: &Caller) -> String {
         Caller::Login { username } => format!("user:{username}"),
         Caller::Shell { project_id } => format!("shell:{}", handle_of(project_id)),
         Caller::Agent(a) => format!("agent:{}", handle_of(&a.project_id)),
+        Caller::AdminAgent(a) => format!("agent:{}", handle_of(a.workspace_id())),
         Caller::WrongCredential | Caller::Invalid => "-".to_string(),
     }
 }

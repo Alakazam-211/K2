@@ -127,6 +127,14 @@ pub fn from_caller(c: Caller, session_id: Option<String>) -> Result<VaultCaller,
                 "app passes and API keys can't use the vault; agents and people can",
             ))
         }
+        // C-4.3: the vault, its confirms and the people's writers refuse a
+        // K5 Admin Agent outright, whatever the admin-agent guard said.
+        Caller::AdminAgent(_) => {
+            return Err(VaultError::forbidden(
+                "admin_agent_person_only",
+                "the vault is a person's: an admin agent never uses it on another agent's behalf",
+            ))
+        }
         Caller::Invalid => return Err(VaultError::new("unauthorized", 401, "invalid or missing token")),
     };
     Ok(VaultCaller { actor, channel, session_id })

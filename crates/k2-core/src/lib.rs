@@ -42,6 +42,8 @@ pub fn log_timestamp() -> String {
 
 // Pause and log rate for accept loops out of descriptors or memory.
 pub mod accept_backoff;
+// The K5 Admin Agent guard core (prd-k5-admin-agent-v3): switched off in this build.
+pub mod admin_agent;
 pub mod boot_sweeps;
 pub mod card_answers;
 pub mod active;

@@ -362,6 +362,7 @@ fn actor_of(who: &Answerer) -> String {
     match who {
         Answerer::OwnerToken => "owner-token".to_string(),
         Answerer::Login { user, .. } => format!("user:{user}"),
+        Answerer::AdminAgent(a) => a.stamp(),
     }
 }
 
@@ -370,6 +371,7 @@ fn who_word(who: &Answerer) -> String {
     match who {
         Answerer::OwnerToken => "the owner".to_string(),
         Answerer::Login { user, .. } => user.clone(),
+        Answerer::AdminAgent(a) => a.stamp(),
     }
 }
 

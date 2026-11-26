@@ -282,6 +282,7 @@ fn who_words(who: &Answerer) -> String {
     match who {
         Answerer::OwnerToken => "the owner".to_string(),
         Answerer::Login { user, .. } => user.clone(),
+        Answerer::AdminAgent(a) => a.stamp(),
     }
 }
 

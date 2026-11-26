@@ -258,6 +258,7 @@ fn check_key(ctx: &Ctx) -> Check {
 /// The route's own caller for who clicked.
 fn route_who(who: &Answerer) -> Who {
     match who {
+        Answerer::AdminAgent(_) => Who::Wrong,
         Answerer::OwnerToken => Who::Owner,
         Answerer::Login { user, role } => Who::Login { username: user.clone(), role: Role::parse_wire(role).unwrap_or(Role::Member) },
     }
@@ -297,6 +298,7 @@ fn apply_key(ctx: &Ctx, who: &Answerer, token: Option<&str>) -> Applied {
     // The chat key's own rule, before the confirm is spent: past the Admin
     // ceiling only the owner gives it. The card stays open for them.
     let owner = match who {
+        Answerer::AdminAgent(_) => false,
         Answerer::OwnerToken => true,
         Answerer::Login { role, .. } => matches!(Role::parse_wire(role), Ok(Role::Owner)),
     };

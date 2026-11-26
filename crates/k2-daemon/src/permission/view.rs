@@ -173,7 +173,7 @@ pub(crate) fn viewer_of_caller(caller: &crate::sidecar_routes::Caller) -> Viewer
         Caller::Login { username } => viewer_of_login(username),
         Caller::Shell { project_id } => Viewer::Passport { workspace_id: project_id.clone() },
         Caller::Agent(a) => Viewer::Passport { workspace_id: a.project_id.clone() },
-        Caller::WrongCredential | Caller::Invalid => unknown(),
+        Caller::AdminAgent(_) | Caller::WrongCredential | Caller::Invalid => unknown(),
     }
 }
 

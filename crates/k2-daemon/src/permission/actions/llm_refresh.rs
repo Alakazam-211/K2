@@ -139,6 +139,7 @@ fn apply(ctx: &Ctx, who: &Answerer, _confirm: Option<&str>) -> Applied {
         return refused;
     }
     let caller = match who {
+        Answerer::AdminAgent(a) => crate::sidecar_routes::Caller::AdminAgent(a.clone()),
         Answerer::OwnerToken => crate::sidecar_routes::Caller::Owner,
         Answerer::Login { user, .. } => crate::sidecar_routes::Caller::Login { username: user.clone() },
     };

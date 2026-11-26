@@ -137,7 +137,7 @@ fn actor_of(c: &Caller) -> Result<Actor, SimError> {
         Caller::Shell { project_id } => Ok(Actor::Person { name: format!("shell:{}", handle_of(project_id)) }),
         Caller::Agent(a) => Ok(Actor::Agent { handle: handle_of(&a.project_id) }),
         Caller::WrongCredential => Err(SimError::new(403, "wrong_credential", "App passes and API keys can't use mobile devices")),
-        Caller::Invalid => Err(SimError::new(403, "forbidden", "invalid or missing token")),
+        Caller::AdminAgent(_) | Caller::Invalid => Err(SimError::new(403, "forbidden", "invalid or missing token")),
     }
 }
 

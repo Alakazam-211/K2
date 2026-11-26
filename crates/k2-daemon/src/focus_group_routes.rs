@@ -52,7 +52,7 @@ pub fn handle_as(path: &str, body: &[u8], caller: &Caller) -> CliResponse {
         Caller::Owner | Caller::Login { .. } => crate::db_routes::dispatch_unit4_post(path, body),
         // A K2 shell tab is its workspace's agent (0.46.20).
         Caller::Agent(_) | Caller::Shell { .. } => needs_person(path, body),
-        Caller::WrongCredential | Caller::Invalid => invalid_token(),
+        Caller::AdminAgent(_) | Caller::WrongCredential | Caller::Invalid => invalid_token(),
     }
 }
 

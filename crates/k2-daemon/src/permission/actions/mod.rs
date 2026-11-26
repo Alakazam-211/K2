@@ -115,6 +115,11 @@ pub(crate) enum Answerer {
     OwnerToken,
     /// A Connect login with its role (`owner`, `admin`, `member`).
     Login { user: String, role: String },
+    /// A K5 Admin Agent (prd-k5-admin-agent-v3 C-4.1, section 5): never the
+    /// owner and never a login. Made only from an
+    /// [`crate::admin_agent::AdminAgentCaller`]; every writer that meets it
+    /// refuses, or runs as that agent, never as a person.
+    AdminAgent(crate::admin_agent::AdminAgentCaller),
 }
 
 impl Answerer {
@@ -123,6 +128,7 @@ impl Answerer {
         match self {
             Answerer::OwnerToken => "owner".to_string(),
             Answerer::Login { user, .. } => format!("connect:{user}"),
+            Answerer::AdminAgent(a) => a.stamp(),
         }
     }
 }

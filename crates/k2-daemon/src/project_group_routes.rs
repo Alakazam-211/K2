@@ -348,7 +348,7 @@ pub fn chat_read_refusal(
     match caller {
         Caller::Owner | Caller::Login { .. } => None,
         // An API session's passport: the read arm's plain refusal.
-        Caller::WrongCredential | Caller::Invalid => Some(CliResponse::forbidden()),
+        Caller::AdminAgent(_) | Caller::WrongCredential | Caller::Invalid => Some(CliResponse::forbidden()),
         // A K2 shell tab is its workspace's agent (0.46.20).
         Caller::Agent(crate::sidecar_routes::AgentCaller { project_id, .. }) | Caller::Shell { project_id } => {
             let selector = str_param(params, "group");
@@ -696,7 +696,7 @@ pub fn dispatch_post_as(
                 "app passes, API keys and API sessions cannot change projects",
             )
         }
-        Caller::Invalid => {
+        Caller::AdminAgent(_) | Caller::Invalid => {
             return error_response("403 Forbidden", "forbidden", "invalid or missing token")
         }
         Caller::Login { username } => username.clone(),

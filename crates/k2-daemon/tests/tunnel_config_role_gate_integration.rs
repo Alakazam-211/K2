@@ -205,6 +205,60 @@ fn provision_and_login(
     v["token"].as_str().expect("login token").to_string()
 }
 
+// ─────────────────────────────────────────────────────────────────────
+// (7) 0.46.19 connect-db-guard-v1: GET /cli/tunnel/account-db says the
+//     account server and its source to any login; `?check=1` runs the
+//     check (none needed for the Supabase default or a plain-http stand-in
+//     on this computer); a POST is a 405; no token is a 403. The config
+//     view carries the source beside the url.
+// ─────────────────────────────────────────────────────────────────────
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn account_db_route_names_the_server_and_its_source() {
+    let _g = lock();
+    with_temp_home(|| {
+        let d = futures_block(test_harness::start(OWNER_TOKEN));
+        futures_block(async {
+            let r = http(d.port, "GET", "/cli/tunnel/account-db", None);
+            assert_eq!(r.status, 403, "no token; body={}", r.body);
+            let r = http(d.port, "POST", &format!("/cli/tunnel/account-db?token={OWNER_TOKEN}"), Some("{}"));
+            assert_eq!(r.status, 405, "read-only route; body={}", r.body);
+
+            let none = k2_core::test_env::EnvVar::remove("K2_CONNECT_DB_URL");
+            let r = http(d.port, "GET", &format!("/cli/tunnel/account-db?token={OWNER_TOKEN}&check=1"), None);
+            assert_eq!(r.status, 200, "body={}", r.body);
+            let v = json(&r.body);
+            assert_eq!(v["url"], k2_core::connect_db::SUPABASE_URL, "{v}");
+            assert_eq!(v["source"], "default", "{v}");
+            assert_eq!(v["kind"], "default", "{v}");
+            assert_eq!(v["guardRequired"], false, "{v}");
+            assert_eq!(v["check"], serde_json::json!({"ok": true, "needed": false, "error": null}), "{v}");
+            let r = http(d.port, "GET", &format!("/cli/tunnel/config?token={OWNER_TOKEN}"), None);
+            assert_eq!(r.status, 200, "body={}", r.body);
+            let c = json(&r.body);
+            assert_eq!(
+                (c["accountDbUrl"].as_str(), c["accountDbSource"].as_str()),
+                (Some(k2_core::connect_db::SUPABASE_URL), Some("default")),
+                "{c}"
+            );
+            drop(none);
+
+            // The owner's override: named as such, and a member reads it too.
+            let _env = k2_core::test_env::EnvVar::set("K2_CONNECT_DB_URL", "http://127.0.0.1:9/");
+            let member = provision_and_login(d.port, "acctdb-member", "pw-acctdb-1234", "member", false);
+            let r = http(d.port, "GET", &format!("/cli/tunnel/account-db?token={member}"), None);
+            assert_eq!(r.status, 200, "a member reads it; body={}", r.body);
+            let v = json(&r.body);
+            assert_eq!(
+                (v["url"].as_str(), v["source"].as_str(), v["kind"].as_str()),
+                (Some("http://127.0.0.1:9"), Some("env"), Some("override")),
+                "{v}"
+            );
+            assert!(v.get("check").is_none(), "no check without ?check=1: {v}");
+        });
+    });
+}
+
 /// Read the RAW persisted `~/.k2/tunnel.json` ("" when absent) — the
 /// proof-of-persistence side channel the route assertions pair with.
 fn tunnel_json_raw() -> String {

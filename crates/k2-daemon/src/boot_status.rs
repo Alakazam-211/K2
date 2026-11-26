@@ -1822,6 +1822,15 @@ mod tests {
         }
         assert!(!raw.contains("cliUsage"), "compat has no cliUsage: {raw}");
         assert!(!public.contains("cliUsage"), "public has no cliUsage: {public}");
+        // 0.46.19: the account server and where it came from, full view
+        // only (an owner's override is not for strangers).
+        let db = &full["connectDb"];
+        assert!(db["url"].as_str().is_some_and(|u| u.starts_with("http")), "{db}");
+        assert!(matches!(db["source"].as_str(), Some("env" | "setting" | "served" | "default")), "{db}");
+        assert!(matches!(db["kind"].as_str(), Some("override" | "served" | "default")), "{db}");
+        assert!(db["guardRequired"].is_boolean(), "{db}");
+        assert!(!raw.contains("connectDb"), "compat has no connectDb: {raw}");
+        assert!(!public.contains("connectDb"), "public has no connectDb: {public}");
         assert_eq!(full["webClient"]["enabled"], s.web_client_enabled);
         assert_eq!(full["connectLogin"]["ingress"], "edge");
     }

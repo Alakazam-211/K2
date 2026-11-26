@@ -81980,6 +81980,10 @@ WHO
   the line to ask with: k2 permission request chat.refresh … --why "…". Save your
   work first: once you've asked, the chat can end at any moment. A sidecar can't
   refresh itself.
+  Another agent's chat: only an agent that manages it (it hired it, or "Let this
+  agent manage agents" is on), with permission cards on. It gets exit 3 and the
+  line to ask with: k2 permission request chat.refresh-other target=<workspace> …
+  --why "…". A person allows it once. Anyone else: other_workspace (exit 3).
   In the app: the pinned chat's menu → "Continue in a new chat…".
 
 Full page: k2 study chat-refresh
@@ -111411,6 +111415,14 @@ A long pinned chat goes stale. `k2 agent refresh --note "<what the next chat nee
 
 Save your work before you ask: once you've asked, this chat can end at any moment. Run it as printed. The owner or an admin allows it once, or from now on (that turns the switch on, and you then run `k2 agent refresh` yourself). The card makes the change: don't run it again. You won't see the approved line in this chat, because this chat ends: the new one gets a summary, your note, then the line. Denied: a `[permission:]` line says so here. To change your note: `k2 permission cancel <id>`, run `k2 agent refresh` again, and ask with its new line. `k2 study chat-refresh`.
 
+## Refreshing another agent's chat
+
+If you manage another agent (you hired it, or "Let this agent manage agents" is on for you), `k2 agent refresh <workspace> --note "<what its next chat needs>"` is refused with `chat_refresh_other_needs_person` (exit 3). K2 keeps your note for that agent's new chat, and the refusal ends with:
+
+    k2 permission request chat.refresh-other target=<workspace> notes=<hash> --why "<what you need it for>"
+
+Run it as printed. The owner or an admin allows it once: there is no "from now on" for another agent's chat. Allowed, its chat ends at once and its new chat gets a summary and your note; either way the `[permission:]` line comes to you. One ask per chat at a time (`chat_refresh_already_asked` names the open one). An agent you don't manage gets `other_workspace`, which can't be requested. An agent hired before K2 recorded who hired whom counts only through "Let this agent manage agents".
+
 ## System packages on compute nodes
 
 A job whose `--needs` asks for a system package its node's owner hasn't approved is refused with `package_not_approved` (exit 3). The refusal already filed one request for the missing names, and ends with:
@@ -112869,7 +112881,7 @@ Write the note for a reader who knows nothing: what you were doing, what's next,
 - With "Let this agent refresh its pinned chat" on for your workspace (Settings → Workspaces / Agents → <you> → Permissions → Agents and secrets, or the owner or an admin runs `k2 agent access set <workspace> chat_refresh on`), it just runs.
 - Off, you get exit 3 (`chat_refresh_needs_person`). With permission cards on, the error ends with the line to ask with. Save your work first: once you've asked, this chat can end at any moment, maybe hours later, so don't start long work. Run the line as printed: K2 keeps your note, and the card shows the person the start of it. They allow it once, or from now on, which turns the switch on. Don't run `k2 agent refresh` again: the card does it. If it's allowed, this chat ends, and the new chat gets the summary, your note, then a `[permission:]` line saying so. If it's denied, that line comes here. To change your note: `k2 permission cancel <id>`, run `k2 agent refresh --note …` again, and ask with its new line.
 - Cards off: K2 doesn't keep your note. Finish your work first: when they run it, this chat ends at once. Save the note to a file and give your person the whole command, with the file's full path, to run from a terminal outside K2: `k2 agent refresh <workspace> --notes-file <path>`. Or ask them to pick "Continue in a new chat…" in the pinned chat's menu (tell them where the note is), or to turn the switch on.
-- Another workspace's chat: not yet, for agents.
+- Another workspace's chat: only if you manage that agent (you hired it, or "Let this agent manage agents" is on for you) and your permission cards are on. `k2 agent refresh <workspace> --note …` is refused with `chat_refresh_other_needs_person` (exit 3): K2 keeps your note for that agent's new chat, and the error ends with `k2 permission request chat.refresh-other target=<workspace> notes=<hash> --why "…"`. Run it as printed. The owner or an admin allows it once (there is no "from now on" for another agent's chat); the `[permission:]` line comes to you, and that agent's new chat gets the summary and your note. One ask per chat at a time. Anyone else gets `other_workspace`, which can't be requested: a person runs `k2 agent refresh <workspace>` from a terminal outside K2.
 
 ## What happens
 

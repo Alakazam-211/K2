@@ -444,7 +444,8 @@ pub const SKILL_VERSION_WORKSPACE: u32 = 69;
 /// "Your email address cap" (`mail.address-cap`).
 /// v28 = 0.46.18: "A compute node's pinned jobs only mode"
 /// (`compute.node.pinned-only`).
-pub const SKILL_VERSION_PERMISSIONS: u32 = 28;
+/// v29 = card tiers S5: "Refreshing another agent's chat" (`chat.refresh-other`).
+pub const SKILL_VERSION_PERMISSIONS: u32 = 29;
 
 // ── Content checksumming ─────────────────────────────────────────────
 

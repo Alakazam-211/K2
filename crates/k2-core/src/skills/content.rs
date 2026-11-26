@@ -1531,6 +1531,14 @@ A long pinned chat goes stale. `"#, cli_name!(), r#" agent refresh --note "<what
 
 Save your work before you ask: once you've asked, this chat can end at any moment. Run it as printed. The owner or an admin allows it once, or from now on (that turns the switch on, and you then run `"#, cli_name!(), r#" agent refresh` yourself). The card makes the change: don't run it again. You won't see the approved line in this chat, because this chat ends: the new one gets a summary, your note, then the line. Denied: a `[permission:]` line says so here. To change your note: `"#, cli_name!(), r#" permission cancel <id>`, run `"#, cli_name!(), r#" agent refresh` again, and ask with its new line. `"#, cli_name!(), r#" study chat-refresh`.
 
+## Refreshing another agent's chat
+
+If you manage another agent (you hired it, or "Let this agent manage agents" is on for you), `"#, cli_name!(), r#" agent refresh <workspace> --note "<what its next chat needs>"` is refused with `chat_refresh_other_needs_person` (exit 3). "#, product_name!(), r#" keeps your note for that agent's new chat, and the refusal ends with:
+
+    "#, cli_name!(), r#" permission request chat.refresh-other target=<workspace> notes=<hash> --why "<what you need it for>"
+
+Run it as printed. The owner or an admin allows it once: there is no "from now on" for another agent's chat. Allowed, its chat ends at once and its new chat gets a summary and your note; either way the `[permission:]` line comes to you. One ask per chat at a time (`chat_refresh_already_asked` names the open one). An agent you don't manage gets `other_workspace`, which can't be requested. An agent hired before "#, product_name!(), r#" recorded who hired whom counts only through "Let this agent manage agents".
+
 ## System packages on compute nodes
 
 A job whose `--needs` asks for a system package its node's owner hasn't approved is refused with `package_not_approved` (exit 3). The refusal already filed one request for the missing names, and ends with:
@@ -2954,6 +2962,9 @@ mod tests {
             "k2 permission request compute.grant node=<node> max-time=4h",
             // 0.46.18: a node's pinned jobs only mode.
             "k2 permission request compute.node.pinned-only node=<node> on=true",
+            // Card tiers S5: another agent's chat, for the agent that manages it.
+            "k2 permission request chat.refresh-other target=<workspace> notes=<hash>",
+            "there is no \"from now on\" for another agent's chat",
             // 0.46.16: who is asked, and a login's role moved in place.
             "--to <login>[,<login>…]",
             "k2 permission request permission.approvers to=",

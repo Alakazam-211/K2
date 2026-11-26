@@ -32,6 +32,10 @@ WHO
   the line to ask with: k2 permission request chat.refresh … --why "…". Save your
   work first: once you've asked, the chat can end at any moment. A sidecar can't
   refresh itself.
+  Another agent's chat: only an agent that manages it (it hired it, or "Let this
+  agent manage agents" is on), with permission cards on. It gets exit 3 and the
+  line to ask with: k2 permission request chat.refresh-other target=<workspace> …
+  --why "…". A person allows it once. Anyone else: other_workspace (exit 3).
   In the app: the pinned chat's menu → "Continue in a new chat…".
 
 Full page: k2 study chat-refresh

@@ -957,6 +957,7 @@ fn parse_fields(doc: &toml::Table, product: &str, base: Option<&Fields>) -> Resu
         binary_prefix,
         unit_prefix,
         port_offset,
+        env_prefix,
         bundle_id,
         update_feed,
         url_scheme,
@@ -1615,8 +1616,9 @@ pub mod machine {{
     pub const UNIT_PREFIX: &str = {unit_prefix:?};
     /// Added to the fixed ports (38471-38474); 0 in the default brand.
     pub const PORT_OFFSET: u16 = {port_offset};
-    /// The prefix of the names a session hands its programs; "" reads and
-    /// hands the registry's own (K5_, K2_, K2SO_), as the default brand does.
+    /// The prefix of the names a session hands its programs; empty, it
+    /// reads and hands the registry's own (K5_, K2_, K2SO_), as the default
+    /// brand does.
     pub const ENV_PREFIX: &str = {env_prefix:?};
 }}
 

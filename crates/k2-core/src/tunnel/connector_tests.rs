@@ -46,8 +46,8 @@ fn the_stray_frpc_reap_never_matches_another_brands_frpc() {
     let line = |c: &Path| format!("/Applications/K2.app/Contents/MacOS/frpc -c {}", c.display());
     for (mine, theirs) in [(&k2, &preview), (&preview, &k2)] {
         let pat = stray_frpc_pattern(mine);
-        assert!(pkill_finds(&pat, &line(mine)), "{pat} finds its own frpc");
-        assert!(!pkill_finds(&pat, &line(theirs)), "{pat} must not find {}", line(theirs));
+        assert!(pkill_finds(&pat, &line(mine.as_path())), "{pat} finds its own frpc");
+        assert!(!pkill_finds(&pat, &line(theirs.as_path())), "{pat} must not find {}", line(theirs.as_path()));
     }
 }
 

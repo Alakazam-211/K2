@@ -263,7 +263,7 @@ fn own_name(stem: &str, prefix: &str) -> &'static str {
     let want = format!("{prefix}_{stem}");
     let mut made = MADE.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(n) = made.iter().find(|n| **n == want) {
-        return n;
+        return *n;
     }
     let n: &'static str = Box::leak(want.into_boxed_str());
     made.push(n);

@@ -1751,14 +1751,14 @@ mod tests {
         let all_there = |dir: &Path| links(dir).iter().all(|l| fs::symlink_metadata(l).is_ok());
 
         assert_eq!(uninstall_user_links(&home, false), Ok(Vec::new()));
-        assert!(all_there(&bin), "the user links stay");
+        assert!(all_there(bin.as_path()), "the user links stay");
         assert!(uninstall_system_links(&sys, false).is_empty(), "no system link is named for removal");
 
         let off = Names { path_links: false, ..Names::compiled() };
         let input = HealInput {
             cli: &script,
             legacy_shim: None,
-            system_bin: Some(&sys),
+            system_bin: Some(sys.as_path()),
             shell: Path::new("/bin/zsh"),
             zdotdir: None,
             login_path: None,
@@ -1766,13 +1766,13 @@ mod tests {
         };
         let heal = off.heal_at(&home, &input, &Choice::Script { note: None });
         assert!(heal.is_err(), "a heal with no PATH links refuses: {heal:?}");
-        assert!(all_there(&bin) && all_there(&sys), "and touches no link");
+        assert!(all_there(bin.as_path()) && all_there(sys.as_path()), "and touches no link");
         assert!(!home.join(".zshrc").exists(), "and writes no PATH block");
 
-        assert_eq!(uninstall_system_links(&sys, true), links(&sys).to_vec());
+        assert_eq!(uninstall_system_links(&sys, true), links(sys.as_path()).to_vec());
         let gone = uninstall_user_links(&home, true).expect("uninstall");
-        assert_eq!(gone, links(&bin).to_vec());
-        assert!(links(&bin).iter().all(|l| fs::symlink_metadata(l).is_err()), "removed with the switch on");
+        assert_eq!(gone, links(bin.as_path()).to_vec());
+        assert!(links(bin.as_path()).iter().all(|l| fs::symlink_metadata(l).is_err()), "removed with the switch on");
         fs::remove_dir_all(&root).expect("cleanup");
     }
 

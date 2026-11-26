@@ -274,8 +274,8 @@ fn client(app: &AppRow) -> R<dl_client::Client> {
             ),
         )
     })?;
-    #[allow(unused_mut)]
     let base = au::dl_base().ok_or_else(|| no(uc::UPDATES_HOST_UNAVAILABLE, 503, au::NO_DL_HOST))?;
+    #[allow(unused_mut)]
     let mut c = dl_client::Client::new(&base, &token).map_err(|e| no(uc::UPDATES_HOST_UNAVAILABLE, 503, e.line()))?;
     // Tests don't wait seconds between retries.
     #[cfg(test)]

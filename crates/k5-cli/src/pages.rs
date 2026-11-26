@@ -144,10 +144,9 @@ pub const APPS_WITH_PASSPORT: bool = true;
 /// the binary asks the same way and prints the page or the shell's error
 /// for the answer. False: the shell answers it. Without a passport it is
 /// always the shell's error, which the binary prints (nothing asked).
-/// False since the card tiers: while the daemon's probe says `cardTiers`
-/// the shell adds the "Two kinds of card" section
-/// (`cli/text/study/_permissions-tiers.txt`), so the shell answers.
-pub const PERMISSIONS_WITH_PASSPORT: bool = false;
+/// While the same answer says `cardTiers`, the page gains its "Two kinds
+/// of card" part (`cli/text/study/_permissions-tiers.txt`), as the shell's.
+pub const PERMISSIONS_WITH_PASSPORT: bool = true;
 
 /// The captured help forms whose page goes through the permission cards
 /// filter ([`Variant::CardsOn`]: most of `app`'s and `skin`'s): with a
@@ -207,6 +206,15 @@ pub fn cards_off(text: &str) -> String {
 /// The page text of a study topic, cards `on` or off: the file, the apps
 /// page through the card filter, and the two aliases with their line
 /// first.
+/// The permissions page's second part while the card tiers are on (the
+/// shell's `_study_page_permissions_tiers`: the file's bytes after the page).
+fn with_tiers(page: Cow<'static, str>, topic: &str, tiers: bool) -> Option<Cow<'static, str>> {
+    if topic != CARDS_ONLY || !tiers {
+        return Some(page);
+    }
+    Some(format!("{page}{}", text::study("_permissions-tiers")?).into())
+}
+
 fn study_text(topic: &str, on: bool) -> Option<Cow<'static, str>> {
     Some(match topic {
         "skins" => format!(
@@ -680,6 +688,7 @@ pub fn study_page(
         }
     }
     let cards_only = matches!(s, Study::Page { topic, .. } if topic == CARDS_ONLY);
+    let mut tiers = false;
     let on = match cards_switch(s) {
         None => false,
         // No passport: cards are off and nothing is asked; the cards-only
@@ -696,7 +705,9 @@ pub fn study_page(
                     }
                 }
             }
-            cards::on(cards::ask(env, p, &would_refuse)?)
+            let (on, t) = cards::on_tiers(cards::ask(env, p, &would_refuse)?);
+            tiers = t;
+            on
         }
     };
     if cards_only && !on {
@@ -727,12 +738,12 @@ pub fn study_page(
         Study::Catalog => catalog(on)?,
         Study::CatalogJson => catalog_json(on).into(),
         Study::Page { json: false, .. } if hidden => off_page(),
-        Study::Page { topic, json: false } => study_text(topic, on)?,
+        Study::Page { topic, json: false } => with_tiers(study_text(topic, on)?, topic, tiers)?,
         Study::Page { topic, json: true } => {
             let page = if hidden {
                 off_page()
             } else {
-                study_text(topic, on)?
+                with_tiers(study_text(topic, on)?, topic, tiers)?
             };
             let read = match json_check(env, &page) {
                 Ok(d) => d,

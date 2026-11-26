@@ -182,18 +182,26 @@ pub fn ask(env: &Env, p: &Prelude, would_refuse: impl FnOnce() -> bool) -> Optio
 
 /// Sends the request, if there is one, and reads the answer.
 pub fn on(ask: Ask) -> bool {
+    on_tiers(ask).0
+}
+
+/// [`on`], and whether the same answer says the card tiers are on
+/// (`"cardTiers": true`, the shell's `_card_tiers_in_probe`).
+pub fn on_tiers(ask: Ask) -> (bool, bool) {
     match ask {
-        Ask::Off => false,
+        Ask::Off => (false, false),
         Ask::Request { mut client, reader } => match client.permission_enabled() {
-            Ok(r) => {
-                r.status == 200
-                    && match reader {
-                        Reader::Python(decode) => enabled(&r.body, decode),
-                        Reader::ShellWithout => false,
-                        Reader::Own => enabled(&r.body, Decode::Lossy),
-                    }
+            Ok(r) if r.status == 200 => {
+                let decode = match reader {
+                    Reader::Python(decode) => decode,
+                    Reader::ShellWithout => return (false, false),
+                    Reader::Own => Decode::Lossy,
+                };
+                let on = enabled(&r.body, decode);
+                let tiers = on && object(&r.body, decode).is_some_and(|o| get(&o, "cardTiers") == Some(&Value::Bool(true)));
+                (on, tiers)
             }
-            Err(_) => false,
+            _ => (false, false),
         },
     }
 }

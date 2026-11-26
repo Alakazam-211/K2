@@ -122741,18 +122741,18 @@ _card_tiers_on() {
     _card_tiers_in_probe || _card_tiers_listed
 }
 
-# The help's tier lines, only while the tiers are on. When the family's
-# probe answered, its body decides (help sends nothing new); when no probe
-# ran yet (`k2 permission beta --help` outside K2 skips it), the probe runs
-# first; /boot-status only when the admin family isn't there.
+# The help's tier lines, only while the tiers are on. Help never sends a
+# request of its own: when the family's probe answered, its body decides;
+# when no probe ran (`k2 permission beta --help` skips it), the help is
+# today's, byte for byte; /boot-status only when the admin family isn't
+# there (the tier verbs' own check already asked it).
 _permission_usage_tiers() {
-    if [ -z "$_K2_PERMISSION_BODY" ] && [ "${_K2_PERMISSION_FAMILY:-1}" != 0 ]; then
-        _permission_probe "${SCOPED_TOKEN:-${TOKEN:-}}" || true
-    fi
     if [ -n "$_K2_PERMISSION_BODY" ]; then
         _card_tiers_in_probe || return 0
-    else
+    elif [ "${_K2_PERMISSION_FAMILY:-1}" = 0 ]; then
         _card_tiers_listed || return 0
+    else
+        return 0
     fi
     cat <<'EOF'
 

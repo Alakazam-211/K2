@@ -1490,6 +1490,39 @@ mod tests {
         });
     }
 
+    /// An agent's charter and its runs (create, delete, a field or section,
+    /// the whole file, a delegated run) are an Admin or Owner login's: a
+    /// Member is refused at the gate. A passport passes the gate (its
+    /// own-workspace path is `passport_routes`).
+    #[test]
+    fn changing_an_agents_charter_needs_an_admin_login() {
+        const CHARTER: &[&str] = &[
+            "/cli/agent/update",
+            "/cli/agents/create",
+            "/cli/agents/delegate",
+            "/cli/agents/delete",
+            "/cli/agents/save-agent-md",
+        ];
+        crate::test_support::with_temp_home(|| {
+            let member = session("charter_member", Role::Member);
+            let admin = session("charter_admin", Role::Admin);
+            let owner = session("charter_owner", Role::Owner);
+            for p in CHARTER {
+                let row = lookup(p).unwrap_or_else(|| panic!("{p} is classified"));
+                assert!(row.get.is_none(), "{p} is POST-only");
+                assert_eq!(row.post.unwrap_or_else(|| panic!("{p} is a POST route")).as_wire(), "admin", "{p}");
+                let r = role_gate("POST", p, &format!("token={member}"), OWNER).unwrap_or_else(|| panic!("{p}: member refused"));
+                assert_eq!(r.status, "403 Forbidden", "{p}: {}", r.body);
+                let v: serde_json::Value = serde_json::from_str(&r.body).expect("JSON");
+                assert_eq!(v["error"], "role_required", "{p}: {v}");
+                assert!(role_gate("POST", p, &format!("token={admin}"), OWNER).is_none(), "{p}: admin passes");
+                assert!(role_gate("POST", p, &format!("token={owner}"), OWNER).is_none(), "{p}: owner login passes");
+                assert!(role_gate("POST", p, &format!("token={OWNER}"), OWNER).is_none(), "{p}: owner token passes");
+                assert!(role_gate("POST", p, "token=sess.secret", OWNER).is_none(), "{p}: a passport reaches the handler");
+            }
+        });
+    }
+
     #[test]
     fn a_member_login_cannot_suspend_an_app_at_the_route_floor() {
         // Rosson (0.46.8): the owner, an Admin or the App's own agent suspend.

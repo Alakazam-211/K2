@@ -58,7 +58,14 @@ pub(super) const ROWS: &[Route] = &[
     // retire. Agent passports never reach it (not an agent verb; the
     // handler's token_ok refuses them).
     post("/cli/agent/retire", Admin),
-    post("/cli/agent/update", Member),
+    // An agent's charter (the persona K2 builds its AGENTS.md role from):
+    // a field or section (`agent/update`), the whole file
+    // (`agents/save-agent-md`), a new one with its prompt or a removal
+    // (`agents/create` / `agents/delete`), and a run of a named agent on a
+    // task file (`agents/delegate`). Admin or Owner logins: they steer an
+    // agent that may not be the caller's. A passport's own-workspace path
+    // (`passport_routes`) never meets this floor.
+    post("/cli/agent/update", Admin),
     both("/cli/agentic", Member),
     post("/cli/agents-create-connections", Admin),
     post("/cli/agents-manage-skin", Owner),
@@ -73,9 +80,9 @@ pub(super) const ROWS: &[Route] = &[
     post("/cli/agents/build-launch", NoLogin),
     // Which agent CLIs are installed (read only): ensure-cli's floor.
     get("/cli/agents/cli-status", Member),
-    post("/cli/agents/create", Member),
-    post("/cli/agents/delegate", Member),
-    post("/cli/agents/delete", Member),
+    post("/cli/agents/create", Admin),
+    post("/cli/agents/delegate", Admin),
+    post("/cli/agents/delete", Admin),
     post("/cli/agents/disable-workspace-claude-md", Member),
     post("/cli/agents/editor-context", NoLogin),
     post("/cli/agents/ensure-cli", Member),
@@ -95,7 +102,7 @@ pub(super) const ROWS: &[Route] = &[
     post("/cli/agents/regenerate-workspace-skill", Member),
     post("/cli/agents/run-workspace-ingest", Member),
     get("/cli/agents/running", Member),
-    post("/cli/agents/save-agent-md", Member),
+    post("/cli/agents/save-agent-md", Admin),
     post("/cli/agents/save-session-id", Member),
     post("/cli/agents/teardown-workspace", NoLogin),
     get("/cli/agents/triage", Member),

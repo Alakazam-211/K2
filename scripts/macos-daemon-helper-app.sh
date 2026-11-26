@@ -305,6 +305,35 @@ k2_daemon_helper_verify() {
     echo "  ✓ K2 Daemon.app present: Info.plist, icon $icon, ${K2_DAEMON_HELPER_BUNDLE_ID}, v${want_version}, ${K2_DAEMON_HELPER_PTYD}, ${K2_DAEMON_HELPER_EXPORT}, ${K2_DAEMON_HELPER_DECKRENDER}, ${K2_DAEMON_HELPER_SCENERENDER}."
 }
 
+# k2_helper_ids_match_brand: the code identifiers this script signs with
+# (K2RN_ID_* from release-names.sh, else K2's own defaults) are the ones
+# scripts/brand-values.mjs makes for the brand being built (K2_BRAND_DIR,
+# else brand/k2). Any difference is refused, naming the helper, before
+# anything is signed: a build would otherwise sign a helper under one
+# brand's id and check it as another's.
+K2_HELPER_SCRIPT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+k2_helper_ids_match_brand() {
+    local values run part have want bad=0
+    if command -v bun >/dev/null 2>&1; then run=bun
+    elif command -v node >/dev/null 2>&1; then run=node
+    else echo "FATAL: neither bun nor node: the helper ids can't be checked against the brand" >&2; return 1
+    fi
+    values="$(cd "$K2_HELPER_SCRIPT_ROOT" && "$run" scripts/brand-values.mjs shell)" \
+        || { echo "FATAL: the brand (${K2_BRAND_DIR:-brand/k2}) can't be read for its helper ids" >&2; return 1; }
+    for part in "DAEMON=$K2_DAEMON_HELPER_BUNDLE_ID" "SCREEN=$K2_SCREEN_HELPER_BUNDLE_ID" \
+        "PTYD=$K2_PTYD_IDENTIFIER" "EXPORT=$K2_EXPORT_IDENTIFIER" \
+        "DECKRENDER=$K2_DECKRENDER_IDENTIFIER" "SCENERENDER=$K2_SCENERENDER_IDENTIFIER" \
+        "CLI=$K2_K5_CLI_IDENTIFIER"; do
+        have="${part#*=}"
+        want="$(printf '%s\n' "$values" | sed -n "s/^BRAND_HELPER_ID_${part%%=*}='\\(.*\\)'\$/\\1/p")"
+        if [ -z "$want" ] || [ "$have" != "$want" ]; then
+            echo "FATAL: the ${part%%=*} helper would be signed as '$have', but the brand (${K2_BRAND_DIR:-brand/k2}) makes '${want:-nothing}'" >&2
+            bad=1
+        fi
+    done
+    return $bad
+}
+
 # k2_daemon_helper_sign APP IDENTITY ENTITLEMENTS
 # Signs the nested k2-ptyd, k2-export, k2-deckrender and k2-scenerender
 # (hardened runtime, NO entitlements: ptyd only forks/execs agents, the export
@@ -316,6 +345,7 @@ k2_daemon_helper_verify() {
 k2_daemon_helper_sign() {
     local app="$1" identity="$2" entitlements="$3"
     local helper ptyd exp dr sr
+    k2_helper_ids_match_brand || return 1
     helper="$(k2_daemon_helper_dir "$app")"
     ptyd="$(k2_daemon_helper_ptyd "$app")"
     exp="$(k2_daemon_helper_export "$app")"
@@ -859,6 +889,7 @@ k2_k5_cli_path() {
 # k2_k5_cli_sign APP IDENTITY: before the outer app is signed.
 k2_k5_cli_sign() {
     local app="$1" identity="$2" bin
+    k2_helper_ids_match_brand || return 1
     bin="$(k2_k5_cli_path "$app")"
     [ -x "$bin" ] || { echo "FATAL: no k5-cli at $bin" >&2; return 1; }
     [ "$K2_K5_CLI_IDENTIFIER" != "$K2_DAEMON_HELPER_BUNDLE_ID" ] \

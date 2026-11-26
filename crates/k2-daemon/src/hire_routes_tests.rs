@@ -568,7 +568,7 @@ fn a_plain_dry_run_tells_the_truth_and_the_refusal_teaches_the_card() {
         assert!(hint.contains("Let this agent hire agents"), "{hint}");
         assert!(hint.contains("Permission cards are off for you"), "cards off names it: {hint}");
         assert!(hint.contains(crate::apps::user_hold::PERMISSION_CARDS_ON_PATH), "and where they go on: {hint}");
-        assert!(hint.ends_with("you ask with k2 permission request agents.hire."), "{hint}");
+        assert!(hint.ends_with(&format!("you ask with {CLI_NAME} permission request agents.hire.")), "{hint}");
         assert!(v.get("permission").is_none(), "no card object while cards are off: {v}");
         // The template beside it names no command: a CLI fills in its own (C5).
         let t = v["error"]["hintTemplate"].as_str().expect("hintTemplate");
@@ -604,7 +604,8 @@ fn a_plain_dry_run_tells_the_truth_and_the_refusal_teaches_the_card() {
     // the wrapper ends the refusal with agents.hire's Ask line, dry run or not.
     let _cards = k2_core::test_env::EnvVar::set("K2_PERMISSION_CARDS", "1");
     k2_core::workspace::settings::set_agents_can_request_permissions(&ws, true).expect("agent cards switch");
-    let ask = "k2 permission request agents.hire --why \"<what you need it for>\"";
+    let ask = format!("{CLI_NAME} permission request agents.hire --why \"<what you need it for>\"");
+    let ask = ask.as_str();
     for body in [json!({ "dryRun": true }), json!({ "path": path, "name": "Real" })] {
         let r = handle_cli(CLI_HIRE, agent.clone(), true, body.to_string().as_bytes(), &HashMap::new(), None);
         assert_eq!((r.status, code_of(&r).as_str()), ("403 Forbidden", "hire_off"), "{}", r.body);

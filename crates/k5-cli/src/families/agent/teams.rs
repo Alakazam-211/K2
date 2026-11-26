@@ -1292,8 +1292,15 @@ mod tests {
         );
         let p = hire_print(r#"{"root": "/srv/h", "default": true}"#, View::Root, false);
         assert_eq!(p.stdout, "/srv/h  (default)\n");
-        let p = hire_print(r#"{"root": "/srv/h", "default": false, "doctor": ["one", "two"]}"#, View::Root, false);
-        assert_eq!((p.stdout.as_str(), p.stderr.as_str()), ("/srv/h\n", "doctor: one\ndoctor: two\n"));
+        let p = hire_print(
+            r#"{"root": "/srv/h", "default": false, "doctor": ["one", "two"]}"#,
+            View::Root,
+            false,
+        );
+        assert_eq!(
+            (p.stdout.as_str(), p.stderr.as_str()),
+            ("/srv/h\n", "doctor: one\ndoctor: two\n")
+        );
         let p = hire_print(
             r#"{"instances": [{"id": "i1", "status": "live", "members": [{"handle": "a"}, {"handle": "b"}], "apiKeyId": "abcdefghij"}]}"#,
             View::Instances,

@@ -1541,7 +1541,7 @@ export function ThreadAttachmentChip({
           e.stopPropagation()
           onRemove()
         }}
-        className="flex flex-shrink-0 items-center justify-center cursor-pointer disabled:cursor-default"
+        className="k2-focus flex flex-shrink-0 items-center justify-center cursor-pointer disabled:cursor-default"
         style={{ width: 18, height: 18, borderRadius: 999, color: 'var(--zen-text-muted)' }}
       >
         ×

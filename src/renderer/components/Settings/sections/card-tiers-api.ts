@@ -231,7 +231,7 @@ export function parseCardAnswers(body: unknown): CardAnswersPage {
   return { rows, nextAfterSeq: num(o, 'next_after_seq') }
 }
 
-export type ChainKind = 'ok' | 'broken' | 'anchor_mismatch' | 'truncated' | 'incomplete' | 'unavailable'
+export type ChainKind = 'ok' | 'broken' | 'anchor_mismatch' | 'truncated' | 'anchors_broken' | 'incomplete' | 'unavailable'
 
 /** `GET /cli/cards/answers/verify` (§7.2). */
 export interface ChainCheck {
@@ -246,7 +246,7 @@ export interface ChainCheck {
   resumeAfterSeq: number | null
 }
 
-const CHAIN_KINDS: readonly ChainKind[] = ['ok', 'broken', 'anchor_mismatch', 'truncated', 'incomplete', 'unavailable']
+const CHAIN_KINDS: readonly ChainKind[] = ['ok', 'broken', 'anchor_mismatch', 'truncated', 'anchors_broken', 'incomplete', 'unavailable']
 
 export function parseChainCheck(body: unknown): ChainCheck {
   const o = obj(body)

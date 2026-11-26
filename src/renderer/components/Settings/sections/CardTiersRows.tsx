@@ -321,6 +321,14 @@ export function chainCheckText(c: ChainCheck): { tone: 'ok' | 'warn' | 'error'; 
       : ''
   switch (c.kind) {
     case 'ok':
+      // The links were checked, the vault's anchors weren't (locked, or
+      // none written yet): say so, never a plain "checks out".
+      if (c.anchors !== 'checked') {
+        return {
+          tone: 'warn',
+          text: `Checked without the vault anchors (${c.anchors === 'none' ? 'none has been saved yet' : 'the vault is locked or off'}): ${c.rows === 1 ? '1 row' : `${c.rows} rows`}, each linked to the one before, all self-reported.${missing}`,
+        }
+      }
       return {
         tone: c.missingWrites > 0 ? 'warn' : 'ok',
         text: `The record checks out: ${c.rows === 1 ? '1 row' : `${c.rows} rows`}, each linked to the one before.${unanchored}${missing}`,
@@ -334,6 +342,8 @@ export function chainCheckText(c: ChainCheck): { tone: 'ok' | 'warn' | 'error'; 
       }
     case 'truncated':
       return { tone: 'error', text: `Rows are missing from the end of the record (the vault kept a later row).${missing}` }
+    case 'anchors_broken':
+      return { tone: 'error', text: `The vault’s own log fails its check (rows were cut or changed), so the record can’t be checked against it.${missing}` }
     case 'incomplete':
       return { tone: 'warn', text: `Checked ${c.rows} of ${c.total} rows before the time ran out. Check again to go on.` }
     case 'unavailable':

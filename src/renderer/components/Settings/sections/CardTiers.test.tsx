@@ -508,6 +508,16 @@ describe('parsers', () => {
     expect(() => parseChainCheck({ kind: 'fine' })).toThrow(/kind/)
     expect(chainCheckText(parseChainCheck({ kind: 'anchor_mismatch', broken_at: 40, rows: 50, total: 50 })).tone).toBe('error')
     expect(chainCheckText(parseChainCheck({ kind: 'truncated', rows: 5, total: 5 })).tone).toBe('error')
-    expect(chainCheckText(parseChainCheck({ kind: 'ok', rows: 1, total: 1, missing_writes: 2 })).text).toContain('2 answers could not be written')
+    expect(chainCheckText(parseChainCheck({ kind: 'ok', rows: 1, total: 1, missing_writes: 2, anchors: 'checked' })).text).toContain('2 answers could not be written')
+    expect(chainCheckText(parseChainCheck({ kind: 'anchors_broken', rows: 0, total: 3 })).tone).toBe('error')
+  })
+
+  it('verify: ok without the vault anchors never reads as a plain pass (F4)', () => {
+    const locked = chainCheckText(parseChainCheck({ kind: 'ok', rows: 3, total: 3, anchors: 'unavailable' }))
+    expect(locked.tone).toBe('warn')
+    expect(locked.text).toContain('Checked without the vault anchors')
+    expect(locked.text).not.toContain('checks out')
+    expect(chainCheckText(parseChainCheck({ kind: 'ok', rows: 3, total: 3, anchors: 'none' })).text).toContain('none has been saved yet')
+    expect(chainCheckText(parseChainCheck({ kind: 'ok', rows: 3, total: 3, anchors: 'checked' })).tone).toBe('ok')
   })
 })

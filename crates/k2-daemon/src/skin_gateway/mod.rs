@@ -72,12 +72,33 @@ struct Gateway {
     /// The published service id this helper serves (S24-8). Sent as `app`
     /// on every upstream login; never taken from the browser.
     app: String,
-    root: Option<PathBuf>,
+    root: Option<AppRoot>,
     sessions: Mutex<HashMap<String, Session>>,
     /// This App's framing headers (`Content-Security-Policy:
     /// frame-ancestors …` + `X-Frame-Options`), complete `\r\n` lines,
     /// written on every response (prd-app-frame-ancestors-v1 §4).
     frame_lines: String,
+}
+
+/// An App's folder as resolved once, when the helper starts (M2 review
+/// G1): every file is then opened and checked against this, never a folder
+/// resolved again per request (a folder swapped for a link after start
+/// serves nothing). Only [`AppRoot::resolve`] makes one, so the folder is
+/// always held as the kernel names it: a folder reached through a link
+/// (macOS's `/var` -> `/private/var`, a workspace or home reached by a
+/// link) compares equal to where its files really open, and the check
+/// refuses only what is really outside.
+#[derive(Debug, Clone)]
+struct AppRoot(PathBuf);
+
+impl AppRoot {
+    fn resolve(dir: &Path) -> Result<AppRoot, String> {
+        dunce::canonicalize(dir).map(AppRoot).map_err(|e| format!("the App's folder {}: {e}", dir.display()))
+    }
+
+    fn path(&self) -> &Path {
+        &self.0
+    }
 }
 
 #[derive(Debug)]
@@ -458,10 +479,7 @@ async fn serve(args: Args) -> Result<(), String> {
     // then opened and checked against this, never a root resolved again per
     // request (a folder swapped for a link after start serves nothing). A
     // folder that doesn't resolve fails the start, with the reason.
-    let root = match args.root.as_ref() {
-        Some(r) => Some(dunce::canonicalize(r).map_err(|e| format!("the App's folder {}: {e}", r.display()))?),
-        None => None,
-    };
+    let root = args.root.as_deref().map(AppRoot::resolve).transpose()?;
     let listener = TcpListener::bind(args.listen)
         .await
         .map_err(|e| format!("bind {}: {e}", args.listen))?;
@@ -1167,7 +1185,7 @@ async fn handle_password_change(
 
 /// GET `/login`: `<dir>/login.html` when `--root` has it; else bundled.
 /// Missing file is bundled, never 404 (130 regression).
-fn login_static_bytes(root: Option<&Path>) -> Vec<u8> {
+fn login_static_bytes(root: Option<&AppRoot>) -> Vec<u8> {
     if let Some(root) = root {
         if let Ok((_, bytes)) = read_static_file(root, "/login") {
             return bytes;
@@ -1178,7 +1196,7 @@ fn login_static_bytes(root: Option<&Path>) -> Vec<u8> {
 
 /// GET `/reset`: `<dir>/reset.html` when `--root` has it; else bundled.
 /// Missing file is bundled, never 404.
-fn reset_static_bytes(root: Option<&Path>) -> Vec<u8> {
+fn reset_static_bytes(root: Option<&AppRoot>) -> Vec<u8> {
     if let Some(root) = root {
         if let Ok((_, bytes)) = read_static_file(root, "/reset") {
             return bytes;
@@ -1193,7 +1211,7 @@ async fn serve_static(gw: &Gateway, stream: &mut TcpStream, path: &str, head_onl
         return;
     }
     if path == "/login" {
-        let body = login_static_bytes(gw.root.as_deref());
+        let body = login_static_bytes(gw.root.as_ref());
         write_bytes(
             gw,
             stream,
@@ -1206,7 +1224,7 @@ async fn serve_static(gw: &Gateway, stream: &mut TcpStream, path: &str, head_onl
         return;
     }
     if path == "/reset" {
-        let body = reset_static_bytes(gw.root.as_deref());
+        let body = reset_static_bytes(gw.root.as_ref());
         write_bytes(
             gw,
             stream,
@@ -1243,7 +1261,7 @@ async fn serve_static(gw: &Gateway, stream: &mut TcpStream, path: &str, head_onl
     write_bytes(gw, stream, "200 OK", ct, body, head_only).await;
 }
 
-fn read_static_file(root: &Path, url_path: &str) -> Result<(String, Vec<u8>), ()> {
+fn read_static_file(root: &AppRoot, url_path: &str) -> Result<(String, Vec<u8>), ()> {
     let rel = match url_path {
         "/" | "/index.html" => "index.html",
         "/login" => "login.html",
@@ -1254,11 +1272,12 @@ fn read_static_file(root: &Path, url_path: &str) -> Result<(String, Vec<u8>), ()
     if rel.contains('\0') || rel.split('/').any(|c| c == "..") {
         return Err(());
     }
-    // `root` is the folder as resolved at start (`Gateway::root`), never
-    // resolved again here.
-    let joined = root.join(rel);
+    // `root` is the folder as resolved at start (`Gateway::root`, an
+    // `AppRoot`), never resolved again here; the file is resolved the same
+    // way, so both sides are compared as the kernel names them.
+    let joined = root.path().join(rel);
     let canon = dunce::canonicalize(&joined).map_err(|_| ())?;
-    if !canon.starts_with(root) {
+    if !canon.starts_with(root.path()) {
         return Err(());
     }
     let bytes = read_inside(&canon, root)?;
@@ -1275,7 +1294,7 @@ fn read_static_file(root: &Path, url_path: &str) -> Result<(String, Vec<u8>), ()
 /// check is on the opened handle, so a folder swapped for a link after the
 /// name was checked is caught). Regular files only.
 #[cfg(unix)]
-fn read_inside(path: &Path, root: &Path) -> Result<Vec<u8>, ()> {
+fn read_inside(path: &Path, root: &AppRoot) -> Result<Vec<u8>, ()> {
     use std::io::Read;
     use std::os::unix::fs::OpenOptionsExt;
     let mut f = std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK | libc::O_CLOEXEC | libc::O_NOCTTY).open(path).map_err(|_| ())?;
@@ -1283,7 +1302,7 @@ fn read_inside(path: &Path, root: &Path) -> Result<Vec<u8>, ()> {
         return Err(());
     }
     let real = k2_core::agent_fence::fd_path(&f).ok_or(())?;
-    if !real.starts_with(root) {
+    if !real.starts_with(root.path()) {
         return Err(());
     }
     let mut bytes = Vec::new();
@@ -1292,7 +1311,7 @@ fn read_inside(path: &Path, root: &Path) -> Result<Vec<u8>, ()> {
 }
 
 #[cfg(not(unix))]
-fn read_inside(path: &Path, _root: &Path) -> Result<Vec<u8>, ()> {
+fn read_inside(path: &Path, _root: &AppRoot) -> Result<Vec<u8>, ()> {
     std::fs::read(path).map_err(|_| ())
 }
 
@@ -1719,19 +1738,64 @@ mod tests {
         std::fs::write(root.join("index.html"), "<p>hi</p>").unwrap();
         std::os::unix::fs::symlink(secret_dir.join("daemon.token"), root.join("token.txt")).unwrap();
         std::os::unix::fs::symlink(&secret_dir, root.join("assets/out")).unwrap();
-        let root_c = dunce::canonicalize(&root).unwrap();
+        let root_c = AppRoot::resolve(&root).unwrap();
         assert!(read_static_file(&root_c, "/index.html").is_ok(), "its own page");
         assert!(read_static_file(&root_c, "/token.txt").is_err(), "a link to a file outside");
         assert!(read_static_file(&root_c, "/assets/out/daemon.token").is_err(), "a link to a folder outside");
         // The handle check: the name inside, the opened file outside.
         assert!(read_inside(&root.join("token.txt"), &root_c).is_err(), "checked where it opened");
-        assert_eq!(read_inside(&root_c.join("index.html"), &root_c).unwrap(), b"<p>hi</p>");
+        assert_eq!(read_inside(&root_c.path().join("index.html"), &root_c).unwrap(), b"<p>hi</p>");
         // Review G1: the folder swapped for a link out after start (the
         // gateway holds the folder as resolved then): nothing is served.
         std::fs::remove_dir_all(&root).unwrap();
         std::os::unix::fs::symlink(&secret_dir, &root).unwrap();
         assert!(read_static_file(&root_c, "/daemon.token").is_err(), "the swapped folder serves nothing");
         let _ = std::fs::remove_file(&root);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// 0.46.18 soak (macOS nightly): an App's folder reached through a
+    /// linked parent (macOS's `/var` -> `/private/var`; a workspace or home
+    /// reached by a link on any OS) serves its own pages, sign-in and reset
+    /// pages, from the file helpers and over the helper itself, and still
+    /// serves nothing a link inside it points out to. The folder is given
+    /// as the link spells it, the way `--root` may arrive.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn an_app_folder_reached_through_a_linked_parent_serves_its_pages() {
+        let base = std::env::temp_dir().join(format!("k2-gw-via-{}-{}", std::process::id(), uuid::Uuid::new_v4()));
+        let real = base.join("real");
+        let site = real.join("site");
+        std::fs::create_dir_all(site.join("assets")).unwrap();
+        std::fs::write(site.join("index.html"), "<p>via home</p>").unwrap();
+        std::fs::write(site.join("login.html"), "<title>Via Login</title>").unwrap();
+        std::fs::write(site.join("reset.html"), "<title>Via Reset</title>").unwrap();
+        std::fs::write(site.join("assets/a.css"), "b{}").unwrap();
+        // Beside the folder, under the same linked parent: outside it all the same.
+        std::fs::write(real.join("secret.txt"), "TOKEN").unwrap();
+        std::os::unix::fs::symlink(real.join("secret.txt"), site.join("secret.txt")).unwrap();
+        std::os::unix::fs::symlink(&real, base.join("via")).unwrap();
+        let given = base.join("via/site");
+
+        let root = AppRoot::resolve(&given).expect("the App's folder");
+        assert_ne!(root.path(), given.as_path(), "the folder as given runs through a link");
+        assert_eq!(read_static_file(&root, "/").expect("its index").1, b"<p>via home</p>");
+        assert_eq!(read_static_file(&root, "/assets/a.css").expect("its asset").1, b"b{}");
+        assert_eq!(login_static_bytes(Some(&root)), b"<title>Via Login</title>", "its own sign-in page");
+        assert_eq!(reset_static_bytes(Some(&root)), b"<title>Via Reset</title>", "its own reset page");
+        assert!(read_static_file(&root, "/secret.txt").is_err(), "a link out of the folder");
+        assert!(read_inside(&given.join("secret.txt"), &root).is_err(), "checked where it opened");
+
+        // Over the helper, started with the folder as the link spells it.
+        let helper = start_helper_with(k2_core::test_env::loopback_test_port(), Some(given.clone()), &FramePolicy::app_default()).await;
+        let host = format!("Host: {APP}\r\n");
+        for (path, want) in [("/", "via home"), ("/login", "Via Login"), ("/reset", "Via Reset"), ("/assets/a.css", "b{}")] {
+            let r = send(helper, "GET", path, &host, "").await;
+            assert_eq!(r.status, 200, "GET {path}: {}", r.head);
+            assert!(r.body.contains(want), "GET {path}: {}", r.body);
+        }
+        let r = send(helper, "GET", "/secret.txt", &host, "").await;
+        assert_eq!(r.status, 404, "a link out of the folder: {}", r.body);
         let _ = std::fs::remove_dir_all(&base);
     }
 
@@ -1744,7 +1808,7 @@ mod tests {
         ));
         std::fs::create_dir_all(root.join("assets")).expect("assets dir");
         // The gateway holds its folder resolved (`Gateway::root`).
-        let root = dunce::canonicalize(&root).unwrap();
+        let root = AppRoot::resolve(&root).unwrap();
         let cases = [
             ("index.html", "text/html; charset=utf-8"),
             ("assets/a.css", "text/css; charset=utf-8"),
@@ -1771,7 +1835,7 @@ mod tests {
             ("assets/blob.bin", "application/octet-stream"),
         ];
         for (rel, _) in cases {
-            std::fs::write(root.join(rel), b"x").expect("write asset");
+            std::fs::write(root.path().join(rel), b"x").expect("write asset");
         }
         for (rel, want) in cases {
             let (ct, bytes) = read_static_file(&root, &format!("/{rel}"))
@@ -1779,7 +1843,7 @@ mod tests {
             assert_eq!(ct, want, "content type for {rel}");
             assert_eq!(bytes, b"x");
         }
-        std::fs::remove_dir_all(&root).expect("cleanup");
+        std::fs::remove_dir_all(root.path()).expect("cleanup");
     }
 
     /// vs-live TA-3 (0.46.7): moving the MIME table into `static_files`
@@ -2182,7 +2246,9 @@ mod tests {
             uuid::Uuid::new_v4()
         ));
         std::fs::create_dir_all(&dir).expect("temp skin dir");
-        let missing = login_static_bytes(Some(&dir));
+        // The gateway holds its folder resolved (`AppRoot`), as it starts.
+        let app_root = AppRoot::resolve(&dir).expect("the App's folder");
+        let missing = login_static_bytes(Some(&app_root));
         let missing_s = String::from_utf8_lossy(&missing);
         assert!(
             missing_s.contains("Sign in — K2"),
@@ -2192,7 +2258,7 @@ mod tests {
 
         let custom = "<!DOCTYPE html><title>Custom Skin Login 2.1</title>";
         std::fs::write(dir.join("login.html"), custom).expect("write login.html");
-        let served = login_static_bytes(Some(&dir));
+        let served = login_static_bytes(Some(&app_root));
         let served_s = String::from_utf8_lossy(&served);
         assert!(
             served_s.contains("Custom Skin Login 2.1"),
@@ -2255,7 +2321,8 @@ mod tests {
             uuid::Uuid::new_v4()
         ));
         std::fs::create_dir_all(&dir).expect("temp skin dir");
-        let missing = reset_static_bytes(Some(&dir));
+        let app_root = AppRoot::resolve(&dir).expect("the App's folder");
+        let missing = reset_static_bytes(Some(&app_root));
         let missing_s = String::from_utf8_lossy(&missing);
         assert!(
             missing_s.contains("Reset password"),
@@ -2264,7 +2331,7 @@ mod tests {
         assert_eq!(missing, bundled);
         let custom = "<!DOCTYPE html><title>Custom Skin Reset</title>";
         std::fs::write(dir.join("reset.html"), custom).expect("write reset.html");
-        let served = reset_static_bytes(Some(&dir));
+        let served = reset_static_bytes(Some(&app_root));
         let served_s = String::from_utf8_lossy(&served);
         assert!(
             served_s.contains("Custom Skin Reset"),
@@ -2606,7 +2673,8 @@ mod tests {
         let gw = Arc::new(Gateway {
             upstream_host: format!("127.0.0.1:{upstream_port}"),
             app: TEST_APP_ID.to_string(),
-            root,
+            // As `serve` does: the folder resolved once, at start.
+            root: root.map(|r| AppRoot::resolve(&r).expect("the App's folder")),
             sessions: Mutex::new(HashMap::new()),
             frame_lines: frame.header_lines(),
         });

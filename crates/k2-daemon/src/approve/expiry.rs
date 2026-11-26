@@ -22,7 +22,11 @@ pub(crate) fn sweep(now: i64) -> usize {
     if gone.is_empty() {
         return 0;
     }
+    let k2 = crate::card_audit::Approver::k2();
     for r in &gone {
+        let mut row = crate::card_audit::signature_row(k2_core::card_answers::event::CLOSED, r, &k2);
+        row.decision = "closed".into();
+        crate::card_audit::write(&row);
         super::card::close(r);
         super::card::tell_agent(r);
     }

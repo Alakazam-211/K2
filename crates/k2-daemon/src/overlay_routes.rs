@@ -832,12 +832,22 @@ fn thread_items_view(
     pass: Option<&SkinPass>,
     seen: &crate::permission::view::Seen,
 ) -> serde_json::Value {
-    let visible: Vec<std::borrow::Cow<'_, overlay::OverlayItem>> = items
+    // cards=3 (prd-permission-card-tiers-v1 §10.2, PT-A7): a guest keeps
+    // the admin card's place as a stub that names nothing; without it,
+    // today's drop.
+    let kept: Vec<&overlay::OverlayItem> = items
         .iter()
-        .filter(|i| pass.is_none() || !i.doc.is_action_card())
-        .map(|i| seen.item(i))
+        .filter(|i| pass.is_none() || seen.v3 || !i.doc.is_action_card())
         .collect();
+    let visible: Vec<std::borrow::Cow<'_, overlay::OverlayItem>> = kept.iter().map(|i| seen.item(i)).collect();
     let mut v = serde_json::to_value(visible).unwrap_or_else(|_| serde_json::json!([]));
+    if seen.v3 {
+        let looker = match pass {
+            Some(p) => crate::card_view::Looker::Guest { pass: p, room: &resolved.project_id },
+            None => crate::card_view::Looker::Person(&seen.viewer),
+        };
+        crate::card_view::apply_items(&mut v, &kept, looker);
+    }
     crate::thread_attachments::rewrite_items(&mut v, &resolved.project_id, pass);
     // 0.46.5 (item 14): an App guest never sees a host path (a system
     // line stored with the workspace's folder as its sender, before the
@@ -2325,6 +2335,10 @@ fn handle_ask(params: &HashMap<String, String>, session_author: &str) -> CliResp
 }
 
 fn handle_secret(params: &HashMap<String, String>, session_author: &str) -> CliResponse {
+    // Card tiers (S3): as `k2 thread ask`.
+    if let Some(r) = crate::general_cards::refuse_ask(params) {
+        return r;
+    }
     if let Err(e) = reject_wait(params) {
         return e;
     }
@@ -3175,6 +3189,13 @@ fn answer_secret_card(params: &HashMap<String, String>, resolved: &ResolvedOverl
         Ok(r) => r,
         Err(e) => return vault_error(&e),
     };
+    // The card answer record: the shown hash and the client's echo.
+    let before = overlay::get_thread_doc(&resolved.conversation_id, card_id).ok().flatten();
+    let shown = before.as_ref().and_then(crate::card_audit::shown_of_doc).unwrap_or_default();
+    let shown_confirmed = match crate::card_audit::check_echo(params, &shown, before.as_ref()) {
+        Ok(c) => c,
+        Err(r) => return r,
+    };
     // The Thread moved with its cards (a provider picked its own id) when the
     // card is in this Thread under another key: it is this chat's card.
     let in_this_thread = req.conversation == resolved.conversation_id || overlay::card_is_secret(&resolved.conversation_id, card_id).unwrap_or(false);
@@ -3336,6 +3357,35 @@ fn answer_secret_card(params: &HashMap<String, String>, resolved: &ResolvedOverl
         replaced,
         told,
     );
+    // One answer-record row: the secret was provided (never its value or
+    // a hash of it), kept at the vault's scope.
+    {
+        let skin = request_skin();
+        let approver = crate::card_audit::Approver::from_author(session_author, skin.as_ref());
+        let mut row = crate::card_audit::base(k2_core::card_answers::event::ANSWERED, "general", "secret", &approver, Some(params));
+        match before.as_ref() {
+            Some(doc) => crate::card_audit::asked_by_doc(&mut row, doc, &resolved.project_id),
+            None => crate::card_audit::asked_by_agent(&mut row, &resolved.project_id),
+        }
+        row.asked_by_session_id = req.session_id.clone();
+        row.card_id = Some(card_id.to_string());
+        row.request_id = Some(card_id.to_string());
+        row.conversation_id = Some(resolved.conversation_id.clone());
+        row.decision = "provided".into();
+        row.shown_sha256 = shown.clone();
+        row.shown_confirmed = shown_confirmed;
+        row.scope_kind = match m.scope.kind {
+            k2_vault::ScopeKind::Session => "session",
+            k2_vault::ScopeKind::Workspace => "workspace",
+            _ => "server",
+        }
+        .into();
+        row.scope_ref = Some(m.id.clone());
+        row.expires_at = m.expires_at.as_deref().and_then(|t| chrono::DateTime::parse_from_rfc3339(t).ok()).map(|t| t.timestamp());
+        row.grant = if row.expires_at.is_some() { "time_boxed" } else { "until_revoked" }.into();
+        row.outcome = "applied".into();
+        crate::card_audit::write(&row);
+    }
     let from = card_actor_from(params, resolved, session_author);
     note_card_reader(params, session_author, &cb);
     fire_card_callbacks(resolved, &from, vec![cb.clone()], true);
@@ -3461,6 +3511,15 @@ fn handle_answer(params: &HashMap<String, String>, session_author: &str) -> CliR
         return error_json("409 Conflict", "card_not_pending", "that card isn't waiting for a secret");
     }
     let answer = opt_param(params, "answer").or_else(|| opt_param(params, "option"));
+    // The card answer record (prd-permission-card-tiers-v1 §7.4, §9.3):
+    // what the card showed, and the client's echo of it (a mismatch
+    // decides nothing and writes no row).
+    let before = overlay::get_thread_doc(&resolved.conversation_id, &card_id).ok().flatten();
+    let shown = before.as_ref().and_then(crate::card_audit::shown_of_doc).unwrap_or_default();
+    let shown_confirmed = match crate::card_audit::check_echo(params, &shown, before.as_ref()) {
+        Ok(c) => c,
+        Err(r) => return r,
+    };
     match overlay::answer_card(
         &resolved.conversation_id,
         &resolved.project_id,
@@ -3470,6 +3529,32 @@ fn handle_answer(params: &HashMap<String, String>, session_author: &str) -> CliR
         card_actor_author(params, session_author),
     ) {
         Ok(cb) => {
+            if let (Some(doc), Some(choice)) = (before.as_ref(), before.as_ref().and_then(|d| d.choice.as_ref())) {
+                let skin = request_skin();
+                let mut approver = crate::card_audit::Approver::from_author(session_author, skin.as_ref());
+                if widget_origin_param(params, skin.is_none() && !principal_is_bound(params), "card answer").ok().flatten().is_some() {
+                    approver.observed_surface = Some("garden");
+                }
+                let sample = choice.origin.as_deref() == Some("sample");
+                let event = if sample { k2_core::card_answers::event::SAMPLE } else { k2_core::card_answers::event::ANSWERED };
+                let mut row = crate::card_audit::base(event, "general", "choose", &approver, Some(params));
+                crate::card_audit::asked_by_doc(&mut row, doc, &resolved.project_id);
+                if let Some(kind) = crate::card_sample::kind_of(choice) {
+                    row.kind = kind;
+                }
+                row.card_id = Some(card_id.clone());
+                row.conversation_id = Some(resolved.conversation_id.clone());
+                let (idx, sha) = crate::card_audit::answer_index(choice, answer.as_deref().unwrap_or(""));
+                row.answer_index = idx;
+                row.answer_sha256 = sha;
+                row.shown_sha256 = shown.clone();
+                row.shown_confirmed = shown_confirmed;
+                row.scope_ref = Some(card_id.clone());
+                if sample {
+                    row.outcome = "none".into();
+                }
+                crate::card_audit::write(&row);
+            }
             // TW1: a person answering a card starts a Thread turn (an
             // agent's own answer does not).
             let from = card_actor_from(params, &resolved, session_author);
@@ -3797,7 +3882,14 @@ fn refuse_action_card_non_person(params: &HashMap<String, String>, verb: &str) -
         return Err(action_card_person_only(&format!("a Garden widget never {verb} a settings card; do it in the Thread")));
     }
     if request_skin().is_some() {
-        return Err(action_card_person_only(&format!("an App guest never {verb} a settings card")));
+        // §10.4: an App user (whatever its App role) never answers an admin
+        // card; `required` says who does.
+        let mut r = action_card_person_only(&format!("an App guest never {verb} a settings card"));
+        if let Ok(mut v) = serde_json::from_str::<serde_json::Value>(&r.body) {
+            v["error"]["required"] = serde_json::json!("admin");
+            r.body = v.to_string();
+        }
+        return Err(r);
     }
     Ok(())
 }
@@ -3988,6 +4080,11 @@ fn answer_action_card(
     if !choice.options.iter().any(|o| o.label == answer) {
         return usage(format!("'{answer}' is not an option on this card"));
     }
+    let shown = crate::card_audit::shown_k2_card(choice, &action);
+    let shown_confirmed = match crate::card_audit::check_echo(params, &shown, Some(&doc)) {
+        Ok(c) => c,
+        Err(r) => return r,
+    };
     // A question decided elsewhere while this card waited (Settings, the
     // CLI): the card closes showing that decision, and the tap is told.
     if let Some((label, by, result)) = crate::action_cards::decided_elsewhere(&action) {
@@ -4023,6 +4120,25 @@ fn answer_action_card(
             match overlay::record_action_result(&resolved.conversation_id, card_id, result.clone()) {
                 Ok(with_result) => cb.doc = with_result.doc,
                 Err(e) => k2_core::log_debug!("[overlay] action card {card_id}: result not stored: {e}"),
+            }
+            {
+                // The card answer record: K2's own card (`k2_card`, admin by
+                // its owner/admin check), answered by this person.
+                let approver = crate::card_audit::Approver::from_author(session_author, request_skin().as_ref());
+                let mut row = crate::card_audit::base(k2_core::card_answers::event::ANSWERED, "admin", "k2_card", &approver, Some(params));
+                crate::card_audit::asked_by_k2(&mut row);
+                row.action = Some(action.id.clone());
+                row.card_id = Some(card_id.to_string());
+                row.conversation_id = Some(resolved.conversation_id.clone());
+                let (idx, sha) = crate::card_audit::answer_index(choice, &answer);
+                row.answer_index = idx;
+                row.answer_sha256 = sha;
+                row.shown_sha256 = shown.clone();
+                row.shown_confirmed = shown_confirmed;
+                row.scope_kind = "workspace".into();
+                row.scope_ref = Some(resolved.project_id.clone());
+                row.outcome = "applied".into();
+                crate::card_audit::write(&row);
             }
             let from = card_actor_from(params, resolved, session_author);
             note_card_reader(params, session_author, &cb);
@@ -5498,6 +5614,16 @@ pub(crate) fn design_redeliver(
     })
 }
 
+/// A Thread or room address for a daemon card (`k2 thread card-sample`):
+/// `(project id, conversation id, address now)`.
+pub(crate) fn resolve_card_room(addr: &str) -> Result<(String, String, String), CliResponse> {
+    let r = resolve_addr(addr)?;
+    if let Some(e) = refuse_if_imported(&r, None) {
+        return Err(e);
+    }
+    Ok((r.project_id, r.conversation_id, r.addr))
+}
+
 pub fn dispatch(path: &str, params: &HashMap<String, String>) -> Option<CliResponse> {
     let resp = match path {
         "/cli/thread" => handle_get_thread(params),
@@ -5509,7 +5635,7 @@ pub fn dispatch(path: &str, params: &HashMap<String, String>) -> Option<CliRespo
         "/cli/chatter" => handle_get_chatter(params),
         "/cli/chatterlog" => handle_get_chatterlog(params),
         "/cli/thread/post" | "/cli/thread/ask" | "/cli/thread/secret" | "/cli/thread/answer"
-        | "/cli/thread/void" | catchup::ROUTE | message_delete::ROUTE | notice_resend::ROUTE => CliResponse::method_not_allowed(),
+        | "/cli/thread/void" | crate::card_sample::ROUTE | catchup::ROUTE | message_delete::ROUTE | notice_resend::ROUTE => CliResponse::method_not_allowed(),
         _ => return None,
     };
     Some(resp)
@@ -5602,6 +5728,7 @@ pub fn dispatch_post_as(
     ticket_addr::with_post_login(login, || match path {
         "/cli/thread/post" => handle_post(&params, session_author),
         "/cli/thread/ask" => ask_once::handle(path, &params, stamped, session_author),
+        crate::card_sample::ROUTE => crate::card_sample::handle(&params),
         "/cli/thread/secret" => handle_secret(&params, session_author),
         "/cli/thread/answer" => handle_answer(&params, session_author),
         "/cli/thread/void" => handle_void(&params, session_author),

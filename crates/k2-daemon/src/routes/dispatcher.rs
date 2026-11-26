@@ -10006,8 +10006,14 @@ async fn handle_one_request(
             // Permission cards: the answer's ingress, for the actions that
             // keep Settings' loopback/LAN-only rule (sew.owner-handoff).
             let answer_ingress = ingress.as_str();
+            // The card answer record: how the answering login signed in.
+            let presented_token = bearer_token
+                .as_deref()
+                .filter(|s| !s.is_empty())
+                .or_else(|| super::http::extract_token(&query))
+                .map(str::to_string);
             let resp = tokio::task::spawn_blocking(move || {
-                crate::permission::answer::with_ingress(answer_ingress, || crate::overlay_routes::with_request_skin(bound_skin, || {
+                crate::card_audit::with_presented_token(presented_token.as_deref(), || crate::permission::answer::with_ingress(answer_ingress, || crate::overlay_routes::with_request_skin(bound_skin, || {
                     crate::caller_workspace::with_request_principal(scoped_principal, || match catchup_ctx {
                         Some((who, key, caller)) => crate::overlay_routes::catchup::handle(
                             &params,
@@ -10023,7 +10029,7 @@ async fn handle_one_request(
                             &session_author,
                         ),
                     })
-                }))
+                })))
             })
             .await
             .unwrap_or_else(|e| crate::cli_response::CliResponse {

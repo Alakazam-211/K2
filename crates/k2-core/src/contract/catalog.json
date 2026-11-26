@@ -1,5 +1,5 @@
 {
-  "catalogVersion": 56,
+  "catalogVersion": 57,
   "caps": [
     {
       "name": "agents:read",
@@ -13031,6 +13031,11 @@
               "type": "integer",
               "minimum": 0,
               "description": "A delta (thread-delta-v1): items after this seq, oldest first, has_more = newer remain; plus changed and removed at or below it."
+            },
+            "cards": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "3: the card tiers view (cardTier, cardKind, shownSha256, cardFor, canAnswer; an admin card as a stub that names nothing). Without it, cards as before."
             }
           },
           "required": [
@@ -14438,6 +14443,86 @@
       "example": "await k2.thread.send({addr: 'sales', text: 'Hi'})"
     },
     {
+      "verb": "cards.pending",
+      "cap": "thread:read",
+      "exposure": [
+        "app"
+      ],
+      "reach": "portable",
+      "effect": "read",
+      "kind": "call",
+      "feature": "cards-v3",
+      "bindings": {
+        "http": {
+          "method": "GET",
+          "route": "/cli/cards/pending"
+        }
+      },
+      "request": [
+        {
+          "title": "args",
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        }
+      ],
+      "response": {
+        "title": "AppCardsPending",
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "cards": {
+            "type": "array",
+            "items": {
+              "title": "AppCardPending",
+              "type": "object",
+              "properties": {
+                "addr": {
+                  "type": "string"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "cardKind": {
+                  "type": "string",
+                  "description": "choose, secret, or a sample's kind."
+                },
+                "createdAt": {
+                  "type": "integer"
+                },
+                "expiresAt": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "shownSha256": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "addr",
+                "id",
+                "cardKind",
+                "createdAt"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "ok",
+          "cards"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
       "verb": "thread.answerCard",
       "cap": "thread:post",
       "exposure": [
@@ -14512,6 +14597,14 @@
             },
             "confirm": {
               "type": "boolean"
+            },
+            "shownSha256": {
+              "type": "string",
+              "description": "Echo the card's shownSha256 as served (never compute it): a changed card answers card_changed with the current card, to draw again."
+            },
+            "client": {
+              "type": "string",
+              "description": "app (what the answer record calls the surface, beside what the pass proves)."
             }
           },
           "required": [
@@ -14697,6 +14790,11 @@
             "conversation": {
               "type": "string",
               "description": "The conversation from thread.page."
+            },
+            "cards": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "3: the card tiers view (cardTier, cardKind, shownSha256, cardFor, canAnswer; an admin card as a stub that names nothing). Without it, cards as before."
             }
           },
           "required": [
@@ -15075,6 +15173,11 @@
             "rooms": {
               "type": "string",
               "description": "all (every room the pass may read; rooms granted later join live), or a comma-separated list of room ids (me.get) or their conversations."
+            },
+            "cards": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "3: the card tiers view (cardTier, cardKind, shownSha256, cardFor, canAnswer; an admin card as a stub that names nothing). Without it, cards as before."
             }
           },
           "required": [
@@ -16002,6 +16105,11 @@
               "minimum": 1,
               "maximum": 500,
               "description": "Items per room (default 50)."
+            },
+            "cards": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "3: the card tiers view (cardTier, cardKind, shownSha256, cardFor, canAnswer; an admin card as a stub that names nothing). Without it, cards as before."
             }
           },
           "required": [

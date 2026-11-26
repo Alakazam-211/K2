@@ -1460,6 +1460,10 @@ pub fn features() -> Vec<&'static str> {
     // `slotAt`, `pausedAt`, `capped`, `canManage`, and `jobs_changed`. The
     // drawer's Jobs section and Settings → Jobs show only with it.
     out.push(FEATURE_JOBS_UI);
+    // Card tiers: the `cards=3` view (cardTier, cardKind, shownSha256,
+    // cardFor, canAnswer; the admin-card stub for App users), served
+    // whatever the tier switch says.
+    out.push(k2_core::permission::CARDS_V3_FEATURE_KEY);
     // Permission cards (Beta, prd-agent-settings-cards-v1 §2.1, §10):
     // listed only while the global switch is on (setting or env; the
     // setting defaults on from 0.46.11, `permission_default`). Its flip

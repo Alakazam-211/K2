@@ -57,7 +57,8 @@ pub const TIERS_FEATURE_KEY: &str = "card-tiers-v1";
 pub const GENERAL_FEATURE_KEY: &str = "cards-general-v1";
 /// Listed always once 0339 exists: `/cli/cards/answers*` answer.
 pub const ANSWERS_FEATURE_KEY: &str = "card-answers-v1";
-/// Listed while the daemon serves `cards=3` (while `cardTiers` is on).
+/// The daemon serves `cards=3` (listed always: the view is served
+/// whatever the tier switch says, so clients key on this alone).
 pub const CARDS_V3_FEATURE_KEY: &str = "cards-v3";
 
 /// The family's route prefix. While the global switch is off the route

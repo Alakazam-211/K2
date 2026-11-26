@@ -6,6 +6,8 @@
 //! |---|---|---|
 //! | `/cli/cards/answers?after_seq=&limit=(≤500)&workspace=&tier=&approver=` | GET | owner token, Owner/Admin login |
 //! | `/cli/cards/answers/verify[?after_seq=]` | GET | same |
+//! | `/cli/cards/agents[?workspace=]` | GET | same: each agent's two card switches |
+//! | `/cli/cards/pending` | GET | an App user's own pass (`thread:read`), the owner token, Owner/Admin login: the general cards waiting on this caller (`cards.pending`, §10.2) |
 //!
 //! Agents, shell tabs, Members, App passes are refused `cards_people_only`
 //! (K5's in-daemon collectors call `k2_core::card_answers` directly).
@@ -24,7 +26,77 @@ use crate::routes::http;
 pub(crate) const ANSWERS: &str = "/cli/cards/answers";
 pub(crate) const VERIFY: &str = "/cli/cards/answers/verify";
 
-pub(crate) const ROUTES: &[&str] = &[ANSWERS, VERIFY];
+pub(crate) const AGENTS: &str = "/cli/cards/agents";
+pub(crate) const PENDING: &str = "/cli/cards/pending";
+
+pub(crate) const ROUTES: &[&str] = &[ANSWERS, VERIFY, AGENTS, PENDING];
+
+/// `cards.pending` (§10.2): the general cards waiting on this caller,
+/// across the rooms it may read, as `{cards:[{addr, id, cardKind,
+/// createdAt, expiresAt, shownSha256}]}`. An App user: only its readable
+/// rooms and only cards it may answer now. The owner token or an
+/// Owner/Admin login: every waiting general card.
+pub(crate) fn pending(who: &Who, pass: Option<&k2_core::skin::SkinPass>) -> CliResponse {
+    let now = k2_core::overlay::now_secs();
+    let viewer = match who {
+        Who::Owner => k2_core::permission::card::Viewer::OwnerToken,
+        Who::Login { username, .. } => crate::permission::view::viewer_of_login(username),
+        _ => k2_core::permission::card::Viewer::Guest { app: None },
+    };
+    // (project id, conversation id) pairs to look in.
+    let rooms: Vec<(String, String)> = match pass {
+        Some(p) => {
+            let db = k2_core::db::shared();
+            let conn = db.lock();
+            p.rooms
+                .iter()
+                .filter(|r| p.has_cap_in_room(r, k2_core::skin::CAP_THREAD_READ))
+                .filter_map(|r| {
+                    let s = k2_core::db::schema::WorkspaceSession::get(&conn, r).ok().flatten()?;
+                    let conv = s.session_id.filter(|c| !c.trim().is_empty())?;
+                    Some((r.clone(), conv))
+                })
+                .collect()
+        }
+        None if who.is_admin() => Vec::new(),
+        None => return err(403, CODE_PEOPLE_ONLY, "cards.pending is an App user's own list, or the owner's or an admin's"),
+    };
+    let waiting: Vec<(String, String)> = if pass.is_some() {
+        rooms
+            .iter()
+            .flat_map(|(_, conv)| k2_core::overlay::waiting_cards(Some(conv), now).unwrap_or_default())
+            .collect()
+    } else {
+        k2_core::overlay::waiting_cards(None, now).unwrap_or_default()
+    };
+    let mut out = Vec::new();
+    for (conv, card) in waiting {
+        let Ok(Some(doc)) = k2_core::overlay::get_thread_doc(&conv, &card) else { continue };
+        let Some((tier, kind)) = crate::card_view::tier_kind(&doc) else { continue };
+        if tier != "general" {
+            continue;
+        }
+        let project = rooms.iter().find(|(_, c)| *c == conv).map(|(p, _)| p.clone()).or_else(|| crate::general_cards::project_of(&conv));
+        let Some(project) = project else { continue };
+        let looker = match pass {
+            Some(p) => crate::card_view::Looker::Guest { pass: p, room: &project },
+            None => crate::card_view::Looker::Person(&viewer),
+        };
+        if !crate::card_view::can_answer(&doc, tier, &kind, looker).0 {
+            continue;
+        }
+        let expires = doc.choice.as_ref().and_then(|c| c.expires_at).or(doc.secret.as_ref().and_then(|s| s.expires_at));
+        out.push(json!({
+            "addr": crate::permission::present::workspace_handle(&project),
+            "id": doc.id,
+            "cardKind": kind,
+            "createdAt": doc.created_at,
+            "expiresAt": expires,
+            "shownSha256": crate::card_audit::shown_of_doc(&doc),
+        }));
+    }
+    CliResponse::ok_json(json!({ "ok": true, "cards": out }).to_string())
+}
 
 pub(crate) const CODE_PEOPLE_ONLY: &str = "cards_people_only";
 
@@ -41,6 +113,9 @@ pub(crate) fn handle(path: &str, who: &Who, is_post: bool, params: &HashMap<Stri
     if is_post {
         return err(405, "method_not_allowed", "use GET");
     }
+    if path == PENDING {
+        return pending(who, None);
+    }
     if !may_read(who) {
         return err(
             403,
@@ -54,6 +129,23 @@ pub(crate) fn handle(path: &str, who: &Who, is_post: bool, params: &HashMap<Stri
         return CliResponse::internal_error("the database isn't open");
     };
     match path {
+        AGENTS => {
+            let only = text("workspace").map(|w| crate::permission::routes::workspace_id_of(&w).unwrap_or(w));
+            let agents: Vec<_> = k2_core::workspace::settings::agents_card_switches()
+                .into_iter()
+                .filter(|(id, ..)| only.as_deref().is_none_or(|o| o == id))
+                .map(|(id, handle, name, general, admin)| json!({ "workspace": id, "handle": handle, "name": name, "general": general, "admin": admin }))
+                .collect();
+            CliResponse::ok_json(
+                json!({
+                    "agents": agents,
+                    "cardTiers": k2_core::permission::gate::tiers_on(),
+                    "generalCards": k2_core::permission::gate::general_server_on(),
+                    "permissionCards": k2_core::permission::gate::server_on(),
+                })
+                .to_string(),
+            )
+        }
         VERIFY => {
             let conn = db.lock();
             let check = k2_core::card_answers::verify(&conn, num("after_seq").unwrap_or(0).max(0), Default::default());
@@ -95,6 +187,21 @@ pub(crate) async fn serve(stream: &mut TcpStream, buf: &mut [u8], is_post: bool,
     let who = crate::compute_routes::who_from_tcp(query, bearer, owner_token);
     let params = http::parse_params(path, query);
     let p = p.to_string();
+    // An App user's own pass reaches `cards.pending` only (its catalog
+    // row), with its Thread read rights.
+    let token = http::extract_token(query).filter(|t| !t.is_empty()).or(bearer.filter(|t| !t.is_empty())).map(str::to_string);
+    if p == PENDING && token.as_deref().is_some_and(k2_core::skin::is_skin_token) {
+        let r = tokio::task::spawn_blocking(move || match token.as_deref().and_then(crate::apps::gateway::resolve_pass) {
+            None => crate::skin_routes::revoked_skin_response(),
+            Some(pass) if !pass.dispatcher_admits_cap(crate::skin_routes::THREAD_READ) => crate::skin_routes::missing_cap_response(crate::skin_routes::THREAD_READ),
+            Some(pass) if !pass.session => err(403, "card_person_only", "only an App user's own sign-in lists the cards waiting on them; an App's own pass never can"),
+            Some(pass) => pending(&Who::Wrong, Some(&pass)),
+        })
+        .await
+        .unwrap_or_else(|e| CliResponse::internal_error(format!("worker join: {e}")));
+        http::send_response(stream, r.status, r.content_type, &r.body).await;
+        return;
+    }
     let r = tokio::task::spawn_blocking(move || handle(&p, &who, is_post, &params))
         .await
         .unwrap_or_else(|e| CliResponse::internal_error(format!("worker join: {e}")));

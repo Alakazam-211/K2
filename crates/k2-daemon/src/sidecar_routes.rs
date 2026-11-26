@@ -390,7 +390,15 @@ pub fn handle(
         }
         "/cli/agent-access/set" => {
             let (resp, outcome) = match handle_access(&caller, body) {
-                Ok((v, outcome)) => (CliResponse::ok_json(v.to_string()), outcome),
+                Ok((v, outcome)) => {
+                    // The card answer record (K5 B-3i): a person's direct
+                    // change of a card-backed switch. A card's own apply
+                    // (`permission-card`) is recorded by the card's row.
+                    if ingress != "permission-card" {
+                        crate::card_audit::switch_set_directly(&caller, body, params);
+                    }
+                    (CliResponse::ok_json(v.to_string()), outcome)
+                }
                 Err(e) => (refusal(&e), format!("refused:{}", e.code)),
             };
             audit("agent-access-set", &caller, &outcome, ingress);
@@ -1880,6 +1888,7 @@ fn handle_access(
         && toggle != "app_review"
         && toggle != "db_upgrade"
         && toggle != "permission_cards"
+        && toggle != "general_cards"
         && toggle != "chat_refresh"
         && toggle != "app_users"
         && toggle != "sim"
@@ -1891,7 +1900,7 @@ fn handle_access(
         return Err(err(
             "bad_request",
             400,
-            "toggle must be 'agents_hire', 'agents_manage', 'app_core', 'app_review', 'apps_build', 'apps_manage_full', 'chat_manage', 'chat_refresh', 'compute', 'compute_manage', 'compute_operate', 'db_upgrade', 'desktop', 'app_users', 'fence', 'gardens_manage', 'org_chart_manage', 'permission_cards', 'projects_manage', 'sim', 'vault_manage' or 'voice_transcripts'",
+            "toggle must be 'agents_hire', 'agents_manage', 'app_core', 'app_review', 'apps_build', 'apps_manage_full', 'chat_manage', 'chat_refresh', 'compute', 'compute_manage', 'compute_operate', 'db_upgrade', 'desktop', 'app_users', 'fence', 'gardens_manage', 'org_chart_manage', 'permission_cards', 'general_cards', 'projects_manage', 'sim', 'vault_manage' or 'voice_transcripts'",
         ));
     }
     if toggle == "app_core" || toggle == "app_review" {
@@ -2078,6 +2087,34 @@ fn handle_access(
         return Ok((
             serde_json::json!({ "ok": true, "workspace": ws.handle, "toggle": "chat_refresh", "agentsCanRefreshChat": value }),
             format!("ok {} chat_refresh={value}", ws.handle),
+        ));
+    }
+    if toggle == "general_cards" {
+        // "Can ask its person" (prd-permission-card-tiers-v1 §3.1, 0339):
+        // the agent's general-tier switch, default on. The owner token or
+        // an Owner/Admin login only (the caller check above; a passport
+        // never reaches here, T-GATE-7). Read only while `cardTiers` is on.
+        k2_core::workspace::settings::set_agents_can_ask_person(&ws.id, value)
+            .map_err(|e| err("workspace_not_found", 404, e))?;
+        // §3.3: turning it off closes this agent's pending general cards.
+        if !value && k2_core::permission::gate::tiers_on() {
+            crate::general_cards::close_for_switch_off(Some(&ws.id), &caller.audit_user());
+        }
+        k2_core::auth_audit::record(&k2_core::auth_audit::AuditEvent::new(
+            crate::card_tiers::AUDIT_SWITCH,
+            &caller.audit_user(),
+            format!("agent {} general {}", ws.handle, if value { "on" } else { "off" }),
+            "-",
+            "-",
+            "cli",
+        ));
+        k2_core::agent_hooks::emit(
+            k2_core::agent_hooks::HookEvent::SyncSettings,
+            serde_json::json!({ "generalCards": "agent", "workspace": ws.id }),
+        );
+        return Ok((
+            serde_json::json!({ "ok": true, "workspace": ws.handle, "toggle": "general_cards", "agentsCanAskPerson": value }),
+            format!("ok {} general_cards={value}", ws.handle),
         ));
     }
     if toggle == "permission_cards" {

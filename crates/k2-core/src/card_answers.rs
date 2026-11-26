@@ -107,6 +107,7 @@ pub const COLUMNS: &[(&str, &str, bool)] = &[
     ("revoke_via", "TEXT", true),
     ("client_version", "TEXT", true),
     ("session_minted_by", "TEXT", true),
+    ("card_origin", "TEXT", true),
     ("prev_hash", "TEXT", false),
     ("hash", "TEXT", false),
 ];
@@ -172,6 +173,10 @@ pub struct NewRow {
     pub revoke_via: Option<String>,
     pub client_version: Option<String>,
     pub session_minted_by: Option<String>,
+    /// Why the card exists: `agent` (an agent's own ask), `person`,
+    /// `harness_approval` (a coding harness's approval request turned into
+    /// a choice card), `k2` (a card K2 raised itself), `sample`.
+    pub card_origin: Option<String>,
 }
 
 /// A stored row (the read routes' shape: snake_case, every column).
@@ -249,6 +254,7 @@ pub fn canonical(schema: i64, row_id: &str, r: &NewRow) -> String {
         o(&r.revoke_via),
         o(&r.client_version),
         o(&r.session_minted_by),
+        o(&r.card_origin),
     ])
     .to_string()
 }
@@ -329,10 +335,10 @@ pub fn append(conn: &Connection, row: &NewRow) -> Result<RowRef, String> {
              target_workspace_id, asked_for_kind, asked_for_id, approver_kind, approver_id, approver_name, approver_role, \
              auth_method, proof, key_id, alg, surface, surface_source, place, ingress, decision, answer_index, answer_sha256, \
              shown_sha256, shown_confirmed, params_sha256, scope_kind, scope_ref, \"grant\", expires_at, outcome, \
-             revokes_row_id, revoked_at, revoked_by, revoke_via, client_version, session_minted_by, prev_hash, hash) \
+             revokes_row_id, revoked_at, revoked_by, revoke_via, client_version, session_minted_by, card_origin, prev_hash, hash) \
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, \
              ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?33, ?34, ?35, ?36, ?37, ?38, ?39, ?40, ?41, ?42, ?43, ?44, \
-             ?45, ?46, ?47, ?48, ?49, ?50)",
+             ?45, ?46, ?47, ?48, ?49, ?50, ?51)",
             rusqlite::params_from_iter::<Vec<rusqlite::types::Value>>(vec![
                 SCHEMA.into(),
                 row_id.clone().into(),
@@ -382,6 +388,7 @@ pub fn append(conn: &Connection, row: &NewRow) -> Result<RowRef, String> {
                 r.revoke_via.clone().into(),
                 r.client_version.clone().into(),
                 r.session_minted_by.clone().into(),
+                r.card_origin.clone().into(),
                 prev.into(),
                 hash.clone().into(),
             ]),
@@ -595,6 +602,7 @@ fn read_new_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<(i64, i64, String, Ne
         revoke_via: r.get("revoke_via")?,
         client_version: r.get("client_version")?,
         session_minted_by: r.get("session_minted_by")?,
+        card_origin: r.get("card_origin")?,
     };
     Ok((r.get("seq")?, r.get("schema")?, r.get("row_id")?, data, r.get("prev_hash")?, r.get("hash")?))
 }
@@ -742,26 +750,77 @@ pub fn page(conn: &Connection, f: &Filter) -> Result<Vec<Row>, String> {
     rows.collect::<rusqlite::Result<Vec<_>>>().map_err(|e| e.to_string())
 }
 
-/// The newest row that ended or granted `(workspace, action)` (for the
-/// revocation rows): the latest `answered`/`set_directly` row granting
-/// until revoked, unless a later `revoked` row already ends it.
-pub fn latest_standing_grant(conn: &Connection, workspace_id: &str, action: &str) -> Option<String> {
-    let latest: Option<(String, String)> = conn
-        .query_row(
-            "SELECT row_id, event FROM card_answers \
-             WHERE action = ?2 AND (asked_by_workspace_id = ?1 OR target_workspace_id = ?1 OR scope_ref = ?1) \
-             AND (\"grant\" = 'until_revoked' OR event = 'revoked') \
-             ORDER BY seq DESC LIMIT 1",
-            params![workspace_id, action],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )
-        .optional()
-        .ok()
-        .flatten();
-    match latest {
-        Some((id, ev)) if ev != event::REVOKED => Some(id),
+/// The card-backed switches (K5's B-3i): each `/cli/agent-access/set`
+/// toggle and the catalog actions whose answer turns it on (the switch's
+/// own card, and a "from now on" option that turns it on). A person
+/// turning one ON directly writes `set_directly`; OFF writes `revoked`
+/// against the newest grant row, so the record holds every elevated grant
+/// and its end.
+pub const TOGGLE_ACTIONS: &[(&str, &[&str])] = &[
+    ("compute", &["compute.use"]),
+    ("compute_operate", &["compute.operate"]),
+    ("compute_manage", &["compute.manage"]),
+    ("agents_manage", &["agents.manage"]),
+    ("agents_hire", &["agents.hire"]),
+    ("projects_manage", &["projects.manage"]),
+    ("apps_build", &["apps.build"]),
+    ("apps_manage_full", &["apps.manage-full"]),
+    ("app_users", &["apps.manage-users", "apps.approve"]),
+    ("chat_manage", &["chat.manage"]),
+    ("vault_manage", &["vault.manage"]),
+    ("gardens_manage", &["gardens.manage"]),
+    ("sim", &["sim.use"]),
+    ("desktop", &["desktop.use"]),
+    ("org_chart_manage", &["organization.manage"]),
+    ("voice_transcripts", &["voice.transcripts-read"]),
+    ("chat_refresh", &["chat.refresh"]),
+];
+
+/// The card actions behind a toggle (empty for a toggle no card turns on).
+pub fn actions_for_toggle(toggle: &str) -> &'static [&'static str] {
+    TOGGLE_ACTIONS.iter().find(|(t, _)| *t == toggle).map(|(_, a)| *a).unwrap_or(&[])
+}
+
+/// The newest row that granted one of `actions` on `workspace_id` until
+/// revoked (an `answered` "from now on" or a `set_directly`), unless a later
+/// `revoked` row already ends it: the row a revocation names.
+pub fn latest_standing_grant(conn: &Connection, workspace_id: &str, actions: &[&str]) -> Option<String> {
+    let mut best: Option<(i64, String, String)> = None;
+    for action in actions {
+        let latest: Option<(i64, String, String)> = conn
+            .query_row(
+                "SELECT seq, row_id, event FROM card_answers \
+                 WHERE action = ?2 AND (asked_by_workspace_id = ?1 OR target_workspace_id = ?1 OR scope_ref = ?1) \
+                 AND (\"grant\" = 'until_revoked' OR event = 'revoked') \
+                 ORDER BY seq DESC LIMIT 1",
+                params![workspace_id, action],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()
+            .ok()
+            .flatten();
+        if let Some(l) = latest {
+            if best.as_ref().is_none_or(|b| l.0 > b.0) {
+                best = Some(l);
+            }
+        }
+    }
+    match best {
+        Some((_, id, ev)) if ev != event::REVOKED => Some(id),
         _ => None,
     }
+}
+
+/// The grant row a request's approval wrote (for "Turn off again").
+pub fn grant_row_for_request(conn: &Connection, request_id: &str) -> Option<String> {
+    conn.query_row(
+        "SELECT row_id FROM card_answers WHERE request_id = ?1 AND event = 'answered' AND \"grant\" IN ('until_revoked', 'time_boxed') ORDER BY seq DESC LIMIT 1",
+        [request_id],
+        |r| r.get(0),
+    )
+    .optional()
+    .ok()
+    .flatten()
 }
 
 #[cfg(test)]

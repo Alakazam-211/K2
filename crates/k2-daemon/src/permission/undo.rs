@@ -156,6 +156,17 @@ pub(crate) fn handle(params: &HashMap<String, String>, card: &CardCtx<'_>, who: 
     };
     let cb = present::refresh_card(card.conversation_id, card.card_id, CardClose::Void);
     audit::undo(who, &done, twin_id, "applied");
+    // The card answer record: a `revoked` row against the approval's row
+    // ("Turn off again"); the original row is never touched.
+    {
+        let mut row = crate::card_audit::permission_row(k2_core::card_answers::event::REVOKED, &done, &crate::card_audit::Approver::from_answerer(who), Some(params));
+        row.card_id = Some(card.card_id.to_string());
+        row.decision = "revoked".into();
+        row.revoke_via = Some("undo_card".into());
+        row.outcome = "applied".into();
+        row.revokes_row_id = k2_core::db::try_shared().and_then(|db| k2_core::card_answers::grant_row_for_request(&db.lock(), done.display_id()));
+        crate::card_audit::write(&row);
+    }
     CliResponse::ok_json(
         json!({
             "ok": true,

@@ -434,13 +434,14 @@ pub fn ear_rooms_of(pass: Option<&SkinPass>, readable: &Readable) -> HashSet<Str
 /// One guest frame, re-checked against the pass as it is NOW: `Ok(None)`
 /// = the room is no longer readable (or the conversation no longer its
 /// pinned Chat); `Err` = the close this socket owes.
-fn guest_doc(raw: &str, link: Option<&LinkCtx>, frame: &OverlayFrame, room: &str) -> Result<Option<Value>, Message> {
+fn guest_doc(raw: &str, link: Option<&LinkCtx>, frame: &OverlayFrame, room: &str, v3: bool) -> Result<Option<Value>, Message> {
     let pass = crate::socket_access::live_pass_or_close(link, raw)?;
     if !pass.has_room(room) || !pass.has_cap_in_room(room, crate::skin_routes::THREAD_READ) {
         return Ok(None);
     }
-    // An action (settings) card is an owner/admin ask: never a guest's.
-    if frame.doc.as_ref().is_some_and(|d| d.is_action_card()) {
+    // An action (settings) card is an owner/admin ask: never a guest's
+    // (with `cards=3`, only as the stub that names nothing).
+    if !v3 && frame.doc.as_ref().is_some_and(|d| d.is_action_card()) {
         return Ok(None);
     }
     let conv = frame.conversation_id.as_deref().unwrap_or_default();
@@ -453,7 +454,7 @@ fn guest_doc(raw: &str, link: Option<&LinkCtx>, frame: &OverlayFrame, room: &str
         return Ok(None);
     }
     let wire = GuestWire::for_room(pass, room.to_string());
-    let seen = crate::permission::view::Seen::new(k2_core::permission::card::Viewer::Guest { app: None }, 0);
+    let seen = crate::permission::view::Seen::new(k2_core::permission::card::Viewer::Guest { app: None }, if v3 { crate::card_view::CARDS_V3 } else { 0 });
     Ok(Some(doc_for(frame, Some(&wire), &seen)))
 }
 
@@ -688,7 +689,8 @@ pub async fn serve_room_stream_connection(
                     }
                     (Viewer::Guest { raw }, "thread") => {
                         let (raw, link2, f, r) = (raw.clone(), link.clone(), frame.clone(), room.clone());
-                        let checked = tokio::task::spawn_blocking(move || guest_doc(&raw, link2.as_deref(), &f, &r)).await;
+                        let v3 = seen.v3;
+                        let checked = tokio::task::spawn_blocking(move || guest_doc(&raw, link2.as_deref(), &f, &r, v3)).await;
                         match checked {
                             Ok(Ok(Some(doc))) => {
                                 socket_rev += 1;

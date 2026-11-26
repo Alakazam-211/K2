@@ -65,6 +65,7 @@ CREATE TABLE IF NOT EXISTS card_answers (
     revoke_via            TEXT,
     client_version        TEXT,
     session_minted_by     TEXT,
+    card_origin           TEXT,
     prev_hash             TEXT NOT NULL,
     hash                  TEXT NOT NULL
 );

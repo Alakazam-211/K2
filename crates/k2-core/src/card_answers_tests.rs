@@ -101,6 +101,7 @@ pub(crate) fn sample(i: i64) -> NewRow {
         revoke_via: None,
         client_version: Some("0.0.0-test".into()),
         session_minted_by: None,
+        card_origin: Some("agent".into()),
     }
 }
 
@@ -120,7 +121,7 @@ fn t_aud_9_the_schema_contract_is_pinned() {
     let canon = canonical(SCHEMA, "ca_01JGOLDEN0000000000000000", &sample(1));
     assert_eq!(
         chain(GENESIS, &canon),
-        "ac3b4e2b3456132344f34d83932287b972c73907b6693018e9fbadc3f2381a18",
+        "33bfc88a7493aa8950feb11e57fcc6a7ba6f3d6469bcbba6bf35976f5babefad",
         "the canonical bytes of schema 1 changed: {canon}"
     );
 }

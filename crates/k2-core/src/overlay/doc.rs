@@ -53,6 +53,20 @@ pub struct ChoiceBody {
     /// so their bytes are unchanged.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub meta: Option<super::card_meta::CardMeta>,
+    /// Why the card exists, when it isn't the asker's own question
+    /// (prd-permission-card-tiers-v1, the answer record's `card_origin`):
+    /// `harness_approval` (a coding harness's approval request drawn as a
+    /// choice card) or `sample` (a sample card, `k2 thread card-sample`:
+    /// answering it does nothing but write the record). Set only by the
+    /// daemon, never from a request body. None on every other card, so
+    /// their bytes are unchanged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<String>,
+    /// The reserved general kinds' drawing hints (prd-permission-card-tiers-v1
+    /// §2.5): `{kind, …}`; today only on sample cards (`{kind, sample:
+    /// true}`). The prompt and options are always complete without it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub general: Option<serde_json::Value>,
 }
 
 /// [`ChoiceBody::closed_as`] / [`SecretBody::closed_as`]: a person the card
@@ -1123,6 +1137,8 @@ impl OverlayDoc {
                 closed_as: None,
                 close_reason: None,
                 meta: None,
+                origin: None,
+                general: None,
             }),
             secret: None,
             widget: None,

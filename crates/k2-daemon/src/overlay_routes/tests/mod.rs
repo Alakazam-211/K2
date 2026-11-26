@@ -4261,6 +4261,10 @@ fn a_login_named_owner_cannot_answer_owner_cards() {
 #[path = "card_hygiene_tests.rs"]
 mod card_hygiene;
 
+// Permission card tiers: the general gate, the answer record, sample cards.
+#[path = "card_tiers_tests.rs"]
+mod card_tiers;
+
 // The Board context chip (thread-context-v1, 0.46.3 r10).
 #[path = "thread_context_tests.rs"]
 mod thread_context;

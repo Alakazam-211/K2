@@ -688,7 +688,27 @@ pub fn post_choice_by(
     author: Option<PostAuthor>,
     meta: Option<card_meta::CardMeta>,
 ) -> Result<(OverlayItem, Vec<OverlayLink>), String> {
-    post_choice_inner(conn, conversation_id, project_id, from, to, prompt, options, allow_custom, expires_at, None, author, meta)
+    post_choice_inner(conn, conversation_id, project_id, from, to, prompt, options, allow_custom, expires_at, None, author, meta, None)
+}
+
+/// [`post_choice_by`] with the daemon's own tags (never from a request
+/// body): `origin` (`sample`, `harness_approval`) and `general` (the
+/// reserved kinds' drawing hints). No custom answer.
+#[allow(clippy::too_many_arguments)]
+pub fn post_choice_tagged(
+    conn: &Connection,
+    conversation_id: &str,
+    project_id: &str,
+    from: &str,
+    to: &str,
+    prompt: &str,
+    options: Vec<String>,
+    expires_at: Option<i64>,
+    author: Option<PostAuthor>,
+    origin: Option<String>,
+    general: Option<serde_json::Value>,
+) -> Result<(OverlayItem, Vec<OverlayLink>), String> {
+    post_choice_inner(conn, conversation_id, project_id, from, to, prompt, options, false, expires_at, None, author, None, Some((origin, general)))
 }
 
 /// [`post_choice`] with an action (0.46.3, agents present settings cards):
@@ -707,7 +727,7 @@ pub fn post_choice_with_action(
     expires_at: Option<i64>,
     action: Option<CardAction>,
 ) -> Result<(OverlayItem, Vec<OverlayLink>), String> {
-    post_choice_inner(conn, conversation_id, project_id, from, to, prompt, options, allow_custom, expires_at, action, None, None)
+    post_choice_inner(conn, conversation_id, project_id, from, to, prompt, options, allow_custom, expires_at, action, None, None, None)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -724,6 +744,7 @@ fn post_choice_inner(
     action: Option<CardAction>,
     author: Option<PostAuthor>,
     meta: Option<card_meta::CardMeta>,
+    tags: Option<(Option<String>, Option<serde_json::Value>)>,
 ) -> Result<(OverlayItem, Vec<OverlayLink>), String> {
     let prompt = prompt.trim();
     if prompt.is_empty() {
@@ -756,6 +777,10 @@ fn post_choice_inner(
         c.expires_at = expires_at;
         c.action = action;
         c.meta = meta;
+        if let Some((origin, general)) = tags {
+            c.origin = origin;
+            c.general = general;
+        }
     }
     doc.author = author;
     store::commit_write(&doc, Some((conversation_id, seq)), &[], None)?;

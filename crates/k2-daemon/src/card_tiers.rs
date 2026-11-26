@@ -72,6 +72,11 @@ pub fn sync(card_tiers: bool, general_cards: bool, by: &str) -> bool {
         audit(by, &format!("generalCards {}", on_off(general_after)));
         flipped = true;
     }
+    // §3.3: with the tiers on, general off (or the tiers turning on over a
+    // general off) closes every agent's pending general cards.
+    if tiers_after && !general_after && (general_before || !tiers_before) {
+        crate::general_cards::close_for_switch_off(None, by);
+    }
     if flipped {
         publish(tiers_after, general_after);
     }

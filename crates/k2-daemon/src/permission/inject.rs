@@ -147,7 +147,7 @@ pub(crate) fn sent_to(addr: &str) -> Vec<String> {
 }
 
 #[cfg(test)]
-fn deliver(addr: &str, line: &str) {
+pub(crate) fn deliver(addr: &str, line: &str) {
     SINK.lock().expect("inject sink").push((addr.to_string(), line.to_string()));
 }
 
@@ -157,7 +157,7 @@ fn deliver(addr: &str, line: &str) {
 /// so no Chatter line. The thread runs in the daemon's runtime: waking a
 /// dormant agent spawns its session, which needs one (`crate::rt`).
 #[cfg(not(test))]
-fn deliver(addr: &str, line: &str) {
+pub(crate) fn deliver(addr: &str, line: &str) {
     let addr = addr.to_string();
     let line = line.to_string();
     let spawned = crate::rt::spawn("permission-turn", move || {

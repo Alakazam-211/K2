@@ -110,4 +110,5 @@ features:
   dm-call-voice-session-v1
   connect-db-guard-v1
   jobs-ui-v1
+  cards-v3
   boot-status-views-v1

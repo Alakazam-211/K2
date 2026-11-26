@@ -134,6 +134,16 @@ pub(crate) fn for_card(conversation_id: &str, card_id: &str) -> Result<Vec<Permi
     })
 }
 
+/// The requests a card carries, by card id alone (a card id is unique;
+/// the card answer record's `shownSha256`, which every viewer is served).
+pub(crate) fn for_card_any(card_id: &str) -> Result<Vec<PermissionRequest>, String> {
+    with_conn(|c| {
+        let mut st = c.prepare(&format!("SELECT {COLS} FROM permission_requests WHERE card_id = ?1 ORDER BY created_at, rowid"))?;
+        let rows = st.query_map(params![card_id], from_row)?;
+        rows.collect()
+    })
+}
+
 /// Requests of one workspace, newest first (at most `limit`).
 pub(crate) fn for_workspace(workspace_id: &str, limit: usize) -> Result<Vec<PermissionRequest>, String> {
     with_conn(|c| {

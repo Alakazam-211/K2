@@ -53,13 +53,18 @@ pub(crate) struct Seen {
     pub viewer: Viewer,
     /// [`CARDS_CONTRACT`] only for a person who asked; else 0.
     pub cards: u8,
+    /// The caller asked for `cards=3` (prd-permission-card-tiers-v1 §9.2,
+    /// §10.2): people and App users alike (`crate::card_view`). The
+    /// `cards=2` projection above is unchanged by it.
+    pub v3: bool,
 }
 
 impl Seen {
-    /// `asked`: the request's `cards` value. Honoured only for people.
+    /// `asked`: the request's `cards` value. Honoured only for people
+    /// (`cards=3`'s stub and fields for App users too).
     pub fn new(viewer: Viewer, asked: u8) -> Self {
         let cards = if viewer.is_person() && asked >= CARDS_CONTRACT { CARDS_CONTRACT } else { 0 };
-        Seen { viewer, cards }
+        Seen { viewer, cards, v3: asked >= crate::card_view::CARDS_V3 }
     }
 
     /// Today's view for this doc: borrowed unless it is a permission card.

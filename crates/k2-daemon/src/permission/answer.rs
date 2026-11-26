@@ -261,6 +261,14 @@ pub(crate) fn answer(
     if reqs.is_empty() {
         return err(409, code::REQUEST_NOT_PENDING, "this card has no open request");
     }
+    // The card answer record (prd-permission-card-tiers-v1 §7.4, §9.3): a
+    // client that echoes `shownSha256` must have drawn exactly these bytes;
+    // a mismatch decides nothing and writes no row.
+    let shown_now = crate::card_audit::shown_permission_reqs(&reqs).unwrap_or_default();
+    let shown_confirmed = match crate::card_audit::check_echo(params, &shown_now, k2_core::overlay::get_thread_doc(card.conversation_id, card.card_id).ok().flatten().as_ref()) {
+        Ok(c) => c,
+        Err(r) => return r,
+    };
     let batch = action.id == CARD_ACTION_BATCH;
     let reason = params.get("reason").map(|r| r.trim().to_string()).filter(|r| !r.is_empty());
     if reason.as_deref().is_some_and(|r| r.chars().count() > limits::DENY_REASON_MAX_CHARS || r.contains(['\n', '\r'])) {
@@ -337,9 +345,13 @@ pub(crate) fn answer(
 
     let single = !batch;
     let mut decided: Vec<PermissionRequest> = Vec::new();
+    let mut decisions: Vec<Decision> = Vec::new();
     for (req, d) in targets {
         match decide_one(&req, d, who, &via, token.as_deref(), reason.as_deref(), &opts, single.then_some(&card)) {
-            Ok(done) => decided.push(done),
+            Ok(done) => {
+                decided.push(done);
+                decisions.push(d);
+            }
             // One item of an "Allow all"/"Deny all" lost a race: skip it.
             Err(_) if all_label => {}
             Err(r) => return r,
@@ -358,8 +370,36 @@ pub(crate) fn answer(
         .unwrap_or_else(|| card.conversation_id.to_string());
     let cb = present::refresh_card(&conversation_id, card.card_id, CardClose::Answer { label: &answer, by });
     let (user, kind) = who_label(who);
-    for r in &decided {
+    let approver = crate::card_audit::Approver::from_answerer(who);
+    for (r, d) in decided.iter().zip(decisions.iter()) {
         audit(audit_event::ANSWER, &user, kind, r);
+        // One answer-record row per decided item (§7.3).
+        let mut row = crate::card_audit::permission_row(k2_core::card_answers::event::ANSWERED, r, &approver, Some(params));
+        row.card_id = Some(card.card_id.to_string());
+        row.shown_confirmed = shown_confirmed;
+        let label_text = match d {
+            Decision::Deny if all_label => label::DENY_ALL,
+            Decision::Allow if all_label => label::ALLOW_ALL,
+            _ => answer.as_str(),
+        };
+        row.answer_sha256 = Some(k2_core::card_answers::sha256_hex(label_text.as_bytes()));
+        let standing = present::find_action(&r.action).is_some_and(|a| matches!(a.spec.grant, k2_core::permission::catalog::Grant::Standing));
+        row.decision = match d {
+            Decision::Deny => "denied",
+            Decision::Close => "closed",
+            Decision::Always => "approved_standing",
+            Decision::Allow => "approved",
+        }
+        .into();
+        row.outcome = crate::card_audit::permission_outcome(r.state).into();
+        row.grant = match (d, r.state) {
+            (Decision::Always, RequestState::Approved) => "until_revoked",
+            (Decision::Allow, RequestState::Approved) if standing => "until_revoked",
+            (Decision::Allow, RequestState::Approved) => "once",
+            _ => "none",
+        }
+        .into();
+        crate::card_audit::write(&row);
         inject::send_outcome(r);
     }
     let (status, seq) = match &cb {
@@ -443,8 +483,14 @@ pub(crate) fn dismiss(
     }
     let cb = present::refresh_card(card.conversation_id, card.card_id, CardClose::Dismiss { by, reason });
     let (user, kind) = who_label(who);
+    let approver = crate::card_audit::Approver::from_answerer(who);
     for r in &decided {
         audit(audit_event::ANSWER, &user, kind, r);
+        // A person closed it without answering: a `closed` row by them.
+        let mut row = crate::card_audit::permission_row(k2_core::card_answers::event::CLOSED, r, &approver, Some(params));
+        row.card_id = Some(card.card_id.to_string());
+        row.decision = "closed".into();
+        crate::card_audit::write(&row);
         inject::send_outcome(r);
     }
     let (status, closed_as, seq) = match &cb {
@@ -675,8 +721,13 @@ pub(crate) fn close_open(reqs: &[PermissionRequest], to: RequestState, message: 
     for (c, k) in &cards {
         present::refresh_card(c, k, if to == RequestState::Expired { CardClose::Expire } else { CardClose::Void });
     }
+    let k2 = crate::card_audit::Approver::k2();
     for r in &closed {
         audit(audit_event::ANSWER, "k2", "daemon", r);
+        // K2 closed it unanswered (withdrawn, expired, switch off).
+        let mut row = crate::card_audit::permission_row(k2_core::card_answers::event::CLOSED, r, &k2, None);
+        row.decision = "closed".into();
+        crate::card_audit::write(&row);
         inject::send_outcome(r);
     }
     closed

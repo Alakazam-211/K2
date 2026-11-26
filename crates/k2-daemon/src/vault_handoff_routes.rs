@@ -871,6 +871,24 @@ fn decide(vault: &LocalVault, c: &VaultCaller, body: &[u8], ingress: &str) -> Re
     let as_part = if r.status == "landed" && landed != r.name { format!(" as {landed}") } else { String::new() };
     audit(&stamp, &format!("ok {what} {} from {} {id}{as_part}", r.name, r.peer_addr), ingress);
     close_cards(&before, &r.status, reference.clone(), Some(&c.actor));
+    // The card answer record: the handoff card K2 put up (general `accept`,
+    // Member floor). From the `vault.incoming.accept` permission card the
+    // card's own row is written instead.
+    if ingress != crate::permission::actions::vault_incoming::INGRESS {
+        if let Some(approver) = crate::card_audit::Approver::from_vault_actor(&c.actor) {
+            let mut row = crate::card_audit::base(k2_core::card_answers::event::ANSWERED, "general", "accept", &approver, None);
+            crate::card_audit::asked_by_k2(&mut row);
+            row.request_id = Some(id.to_string());
+            row.target_workspace_id = Some(r.local_workspace_id.clone());
+            row.decision = if r.status == "landed" { "accepted" } else { "declined" }.into();
+            row.outcome = "applied".into();
+            row.shown_sha256 = crate::card_audit::shown_handoff_record(&r.name, &r.peer_addr);
+            row.scope_kind = "workspace".into();
+            row.scope_ref = Some(r.local_workspace_id.clone());
+            row.grant = if r.status == "landed" { "until_revoked" } else { "none" }.into();
+            crate::card_audit::write(&row);
+        }
+    }
     // Same server: the sender's out row follows.
     if vault.handoff_get(id, "out").is_ok() {
         let _ = vault.handoff_update_out(id, &r.status, None);

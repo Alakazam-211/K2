@@ -585,6 +585,26 @@ pub(crate) fn wire_json_for(frame: &OverlayFrame, guest: Option<&GuestWire>, see
     } else {
         wire_json_projected(frame, guest)
     };
+    // cards=3 (prd-permission-card-tiers-v1 §9.2, §10.2): the card's tier
+    // fields, or the stub for an App user (or a person below Admin) on an
+    // admin card.
+    let out = match frame.doc.as_ref().filter(|d| seen.v3 && crate::card_view::tier_kind(d).is_some()) {
+        Some(doc) => match serde_json::from_str::<serde_json::Value>(&out) {
+            Ok(mut v) => {
+                let looker = match guest {
+                    Some(g) => crate::card_view::Looker::Guest { pass: &g.pass, room: &g.project_id },
+                    None => crate::card_view::Looker::Person(&seen.viewer),
+                };
+                if let Some(d) = v.get_mut("doc") {
+                    let taken = std::mem::take(d);
+                    *d = crate::card_view::view(taken, doc, looker);
+                }
+                v.to_string()
+            }
+            Err(_) => out,
+        },
+        None => out,
+    };
     if guest.is_none() && marks_mine(frame, seen) {
         return crate::thread_mine::mark_frame_json(out, &seen.viewer);
     }
@@ -600,7 +620,9 @@ fn marks_mine(frame: &OverlayFrame, seen: &crate::permission::view::Seen) -> boo
 /// True when [`wire_json_for`] would project this frame or mark it for
 /// `seen` (it may then read the database or the people list).
 pub(crate) fn needs_blocking(frame: &OverlayFrame, seen: &crate::permission::view::Seen) -> bool {
-    frame.doc.as_ref().is_some_and(crate::permission::view::is_permission_card) || marks_mine(frame, seen)
+    frame.doc.as_ref().is_some_and(crate::permission::view::is_permission_card)
+        || marks_mine(frame, seen)
+        || (seen.v3 && frame.doc.as_ref().is_some_and(|d| crate::card_view::tier_kind(d).is_some()))
 }
 
 /// This socket's viewer (rev 3.1 §17.1): the dispatcher's login (owner
@@ -710,9 +732,16 @@ fn wire_json(frame: &OverlayFrame) -> String {
 /// the pinned Chat) are dropped. HTTP `/cli/chatter` is already 403 for
 /// skins. Owner/Connect subscribers keep the unfiltered bus.
 pub fn skin_may_see_frame(frame: &OverlayFrame, conversation: &str, skin: bool) -> bool {
+    skin_may_see_frame_v3(frame, conversation, skin, false)
+}
+
+/// [`skin_may_see_frame`] for a socket that asked `cards=3`: a guest then
+/// gets an action card's frames as the stub (`crate::card_view`), which
+/// names nothing.
+pub fn skin_may_see_frame_v3(frame: &OverlayFrame, conversation: &str, skin: bool, v3: bool) -> bool {
     // An action (settings) card is an owner/admin ask: a skin never gets
-    // its frame, posted, rewritten or closed.
-    if skin && frame.doc.as_ref().is_some_and(|d| d.is_action_card()) {
+    // its frame, posted, rewritten or closed (cards=3: only as the stub).
+    if skin && !v3 && frame.doc.as_ref().is_some_and(|d| d.is_action_card()) {
         return false;
     }
     match &frame.conversation_id {
@@ -1091,7 +1120,7 @@ pub async fn serve_overlay_events_connection(
             event = rx.recv() => {
                 match event {
                     Ok(frame) => {
-                        if !skin_may_see_frame(&frame, &conversation, skin) {
+                        if !skin_may_see_frame_v3(&frame, &conversation, skin, seen.v3) {
                             continue;
                         }
                         if login.as_mut().is_some_and(|l| !l.frame_ok()) {

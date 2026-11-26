@@ -36,7 +36,10 @@ pub(crate) async fn serve(
     let who = crate::compute_routes::who_from_tcp(query, bearer, owner_token);
     let params = http::parse_params(path, query);
     let p = p.to_string();
-    let r = tokio::task::spawn_blocking(move || routes::handle(&p, &who, is_post, &body, &params))
+    // The card answer record reads how the login signed in (a paired
+    // phone's device session or a password login).
+    let token = crate::routes::http::extract_token(query).filter(|t| !t.is_empty()).or(bearer).map(str::to_string);
+    let r = tokio::task::spawn_blocking(move || crate::card_audit::with_presented_token(token.as_deref(), || routes::handle(&p, &who, is_post, &body, &params)))
         .await
         .unwrap_or_else(|e| crate::cli_response::CliResponse::internal_error(format!("worker join: {e}")));
     http::send_response(stream, r.status, r.content_type, &r.body).await;

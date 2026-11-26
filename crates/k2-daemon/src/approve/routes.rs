@@ -339,6 +339,10 @@ fn cancel(ws: &str, b: &Map<String, Value>) -> CliResponse {
     };
     match r {
         Ok(r) => {
+            // Withdrawn by the asker: K2 closes it unanswered.
+            let mut row = crate::card_audit::signature_row(k2_core::card_answers::event::CLOSED, &r, &crate::card_audit::Approver::k2());
+            row.decision = "closed".into();
+            crate::card_audit::write(&row);
             card::close(&r);
             wait::notify();
             ok(agent_view(&r))
@@ -423,6 +427,20 @@ fn answer(login: &str, person_id: &str, b: &Map<String, Value>) -> CliResponse {
     };
     match done {
         Ok(r) => {
+            // The card answer record: signed (with the device key's id and
+            // alg) or declined.
+            let mut row = crate::card_audit::signature_row(k2_core::card_answers::event::ANSWERED, &r, &crate::card_audit::Approver::login(login));
+            if r.key_id.is_some() {
+                row.decision = "signed".into();
+                row.proof = "signed_key".into();
+                row.key_id = r.key_id.clone();
+                row.alg = r.alg.clone();
+                row.outcome = "applied".into();
+                row.grant = "once".into();
+            } else {
+                row.decision = "declined".into();
+            }
+            crate::card_audit::write(&row);
             card::close(&r);
             wait::notify();
             card::tell_agent(&r);

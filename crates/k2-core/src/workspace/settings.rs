@@ -1731,6 +1731,43 @@ pub fn set_agents_can_request_permissions(project_id: &str, enable: bool) -> Res
     Ok(())
 }
 
+/// "Can ask its person" (prd-permission-card-tiers-v1 §3.1, 0339): the
+/// agent's general-tier switch. Written only by `POST /cli/agent-access/set
+/// {toggle:"general_cards"}` (the owner token or an Owner/Admin login).
+pub fn set_agents_can_ask_person(project_id: &str, enable: bool) -> Result<(), String> {
+    let db = crate::db::shared();
+    let conn = db.lock();
+    let n = conn
+        .execute(
+            "UPDATE projects SET agents_can_ask_person = ?1 WHERE id = ?2",
+            rusqlite::params![if enable { 1i64 } else { 0i64 }, project_id],
+        )
+        .map_err(|e| e.to_string())?;
+    if n == 0 {
+        return Err(format!("Project not found: {project_id}"));
+    }
+    Ok(())
+}
+
+/// Every workspace's two card switches, `(id, handle, name, general,
+/// admin)` ordered by name (`GET /cli/cards/agents`). Read error → empty.
+pub fn agents_card_switches() -> Vec<(String, Option<String>, String, bool, bool)> {
+    let db = crate::db::shared();
+    let conn = db.lock();
+    let Ok(mut stmt) = conn.prepare(
+        "SELECT id, handle, name, agents_can_ask_person, agents_can_request_permissions FROM projects ORDER BY name COLLATE NOCASE, id",
+    ) else {
+        return Vec::new();
+    };
+    let rows = stmt.query_map([], |r| {
+        Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?, r.get::<_, String>(2)?, r.get::<_, i64>(3)? == 1, r.get::<_, i64>(4)? == 1))
+    });
+    match rows {
+        Ok(rows) => rows.filter_map(Result::ok).collect(),
+        Err(_) => Vec::new(),
+    }
+}
+
 /// Every workspace's "Can ask for permission cards" switch, `(id, on)`
 /// ordered by name: the Permission Cards page's agent list (§2.2) and its
 /// "Turn on for all agents". Read error → empty (fail closed).

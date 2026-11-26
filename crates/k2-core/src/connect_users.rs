@@ -2935,6 +2935,30 @@ pub fn validate_device_session_device(token: &str) -> Option<(String, String, St
     v.device.map(|d| (v.username, v.session_id, d.id))
 }
 
+/// How a live login session signed in, for the card answer record
+/// (prd-permission-card-tiers-v1 §7.3 `auth_method`, `session_minted_by`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionAuth {
+    pub username: String,
+    pub role: Role,
+    /// A paired phone's device session (else a password login).
+    pub device: bool,
+    /// For a device session: who made its pairing code (`owner-token` or
+    /// `user:<name>`; `None` on records written before the field).
+    pub paired_by: Option<String>,
+}
+
+/// [`SessionAuth`] for a live session `token`; `None` for anything else.
+pub fn session_auth(token: &str) -> Option<SessionAuth> {
+    let v = validate_session_record(token)?;
+    Some(SessionAuth {
+        username: v.username,
+        role: v.role,
+        device: v.device.is_some(),
+        paired_by: v.device.and_then(|d| d.paired_by),
+    })
+}
+
 /// The session id of a live session `token` (device or not).
 pub fn live_session_id(token: &str) -> Option<String> {
     validate_session_record(token).map(|v| v.session_id)

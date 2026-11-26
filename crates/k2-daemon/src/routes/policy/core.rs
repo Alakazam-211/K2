@@ -187,6 +187,9 @@ pub(super) const ROWS: &[Route] = &[
     // (`cards_people_only`).
     get("/cli/cards/answers", Admin),
     get("/cli/cards/answers/verify", Admin),
+    get("/cli/cards/agents", Admin),
+    // cards.pending (App SDK): an App user's own pass; people at Admin.
+    get("/cli/cards/pending", Member),
     get("/cli/certs", Member),
     both("/cli/certs/config", Admin),
     post("/cli/certs/issue", Member),
@@ -1306,6 +1309,9 @@ pub(super) const ROWS: &[Route] = &[
     // KV10: the handler 405s a GET; the row says so.
     post("/cli/thread/answer", Member),
     post("/cli/thread/ask", Member),
+    // Sample cards (App QA, prd-permission-card-tiers-v1): agent sessions
+    // only, in their own rooms (the handler checks).
+    post("/cli/thread/card-sample", Member),
     // thread-attachments-v1: previews and ranged downloads of a Thread
     // message's file objects (Thread rights + the caller's file rights).
     get("/cli/thread/attachment", Member),

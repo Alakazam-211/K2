@@ -279,6 +279,10 @@ fn full_body_base(settings: &k2_core::app_settings::AppSettings) -> serde_json::
         // it across polls is how a client detects a silent daemon restart
         // (e.g. a self-update) and forces a cold resync.
         "instanceId": instance_id(),
+        // SOC 2 report card B-8: when this daemon process started (RFC 3339,
+        // UTC, `Z`), set once at start. For clients and auditors; full
+        // views only (never Public or Compat).
+        "startedAt": started_at(),
         // homes-sync-v1 (0.46.1): this BOX's stable id; `publicHost` is the
         // tunnel host (`<sub>.k2.dev`) or null.
         "serverId": server_id(),
@@ -393,6 +397,17 @@ pub fn instance_id() -> &'static str {
         }
         s
     })
+}
+
+/// SOC 2 report card B-8: the wall-clock time this daemon process started,
+/// RFC 3339 in UTC with a `Z` (milliseconds). Captured once, at boot beside
+/// `DaemonState::started_at` (an `Instant`, which has no wall-clock
+/// meaning), then the same for the life of the process; a restart is a new
+/// process and a new time. Never persisted. Rides the full `/boot-status`
+/// views only: the Public and Compat bodies are exact shapes without it.
+pub fn started_at() -> &'static str {
+    static STARTED_AT: OnceLock<String> = OnceLock::new();
+    STARTED_AT.get_or_init(|| chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true))
 }
 
 const STARTING: u8 = 0;
@@ -1864,6 +1879,29 @@ mod tests {
         assert!(!public.contains("connectDb"), "public has no connectDb: {public}");
         assert_eq!(full["webClient"]["enabled"], s.web_client_enabled);
         assert_eq!(full["connectLogin"]["ingress"], "edge");
+    }
+
+    /// B-8: `startedAt` is on both full views (RFC 3339, UTC, `Z`), the
+    /// same on every read in this process (set once at start), and never
+    /// on the Public or Compat bodies.
+    #[test]
+    fn started_at_is_set_once_and_only_on_the_full_views() {
+        let s = k2_core::app_settings::AppSettings::default();
+        let first = started_at();
+        assert!(first.ends_with('Z'), "UTC with Z: {first}");
+        let parsed = chrono::DateTime::parse_from_rfc3339(first).unwrap_or_else(|e| panic!("{first}: {e}"));
+        assert_eq!(parsed.offset().local_minus_utc(), 0, "{first}");
+        assert!(parsed.timestamp_millis() <= chrono::Utc::now().timestamp_millis(), "not in the future: {first}");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        for view in [View::Full, View::FullNoRestartDetail] {
+            let body: serde_json::Value = serde_json::from_str(&body_for(view, &s)).unwrap();
+            assert_eq!(body["startedAt"].as_str(), Some(first), "{view:?} carries the start time, unchanged");
+        }
+        assert_eq!(started_at(), first, "set once: a later read is the same time");
+        for view in [View::Public, View::Compat] {
+            let raw = body_for(view, &s);
+            assert!(!raw.contains("startedAt"), "{view:?} has no startedAt: {raw}");
+        }
     }
 
     #[test]

@@ -1209,6 +1209,9 @@ async fn async_main() {
     // the same graceful restart as `POST /cli/daemon/restart`.
     crate::apps::ready_offer::install_restarter(shutdown_tx.clone());
 
+    // SOC 2 report card B-8: the wall-clock start time `/boot-status`
+    // shows (`startedAt`), captured once, beside `started_at` below.
+    let _ = boot_status::started_at();
     let state = DaemonState {
         token: Arc::new(token.clone()),
         started_at: Instant::now(),

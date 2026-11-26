@@ -656,6 +656,34 @@ impl ReadBackend for ExternalImapBackend {
             Some(n) => attachment_bytes(&raw.raw, n),
         }
     }
+
+    /// One `BODY.PEEK[]` for `read --raw`: the full fetch already has the
+    /// whole message, so its bytes are the answer (no second download).
+    /// The message is still parsed, as the full fetch always did, so an
+    /// unparseable one answers the same error as before.
+    fn fetch_raw_message(
+        &self,
+        account_id: &str,
+        email_id: &str,
+        mark: bool,
+    ) -> Result<crate::mail::raw_read::RawMessage, String> {
+        use crate::mail::raw_read::RawMessage;
+        self.check_handle(account_id)?;
+        let fetched = if mark {
+            self.ops.fetch_raw_and_mark_seen(&self.inbox, &self.password, email_id)?
+        } else {
+            self.ops.fetch_raw(&self.inbox, &self.password, email_id)?
+        };
+        let Some(raw) = fetched else {
+            return Ok(RawMessage::NotFound);
+        };
+        record_check(&self.inbox.id, Ok(()));
+        let full = full_from_raw(email_id, &raw)?;
+        if full.blob_id.is_none() {
+            return Ok(RawMessage::NoBlob);
+        }
+        Ok(RawMessage::Bytes(raw.raw))
+    }
 }
 
 /// [`ManageBackend`] over the same linked IMAP inbox: the S11 move /

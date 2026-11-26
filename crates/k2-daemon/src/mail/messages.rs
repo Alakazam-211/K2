@@ -119,6 +119,31 @@ pub trait ReadBackend {
         name: &str,
         mime: &str,
     ) -> Result<Vec<u8>, String>;
+    /// The whole RFC 822 message for `read --raw`, marking it read when
+    /// `mark`. The default is the full fetch then the raw blob; linked
+    /// IMAP overrides it to answer the bytes its one full fetch already
+    /// downloaded.
+    fn fetch_raw_message(
+        &self,
+        account_id: &str,
+        email_id: &str,
+        mark: bool,
+    ) -> Result<crate::mail::raw_read::RawMessage, String> {
+        use crate::mail::raw_read::RawMessage;
+        let full = if mark {
+            self.fetch_full_and_mark_seen(account_id, email_id)?
+        } else {
+            self.fetch_full(account_id, email_id)?
+        };
+        let Some(full) = full else {
+            return Ok(RawMessage::NotFound);
+        };
+        let Some(blob_id) = full.blob_id.as_deref() else {
+            return Ok(RawMessage::NoBlob);
+        };
+        self.fetch_blob(account_id, blob_id, "message.eml", "message/rfc822")
+            .map(RawMessage::Bytes)
+    }
     /// Whose Authentication-Results this backend's messages can be read by.
     /// Believes nothing unless a backend says otherwise.
     fn auth_authority(&self) -> AuthAuthority {

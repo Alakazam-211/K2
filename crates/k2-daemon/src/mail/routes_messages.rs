@@ -48,7 +48,7 @@ use crate::cli_response::CliResponse;
 use crate::mail::messages::{
     self, ListError, MailBackend, MailFolder, ManageBackend, ReadBackend, ReadError, WatchAddress,
 };
-use crate::mail::{access, domains, external, external_imap, graph};
+use crate::mail::{access, domains, external, external_imap, graph, raw_read};
 use k2_core::brand::CLI_NAME;
 use k2_core::cli_name;
 
@@ -671,6 +671,11 @@ pub fn handle_read(params: &HashMap<String, String>) -> CliResponse {
     // in someone's mailbox) reads without changing it. `fetch_full` is a
     // peek on every backend (JMAP Email/get, IMAP BODY.PEEK[], Graph GET).
     let mark = crate::mail::mailbox_guard::may_mark_seen(&address);
+    if crate::cli::bool_param(params, "raw") {
+        // Every read gate above has passed; only now may the shared
+        // fetch / cache answer.
+        return read_raw_with_backend(backend.as_ref(), &account_id, &email_id, token, mark);
+    }
     // Linked IMAP: one session (FETCH then STORE). Two round-trips
     // STATUS-storm Gmail (dozens of labels) and blow the CLI's 30s.
     let fetched = if mark {
@@ -691,32 +696,63 @@ pub fn handle_read(params: &HashMap<String, String>) -> CliResponse {
         }
         Err(hint) => return read_error_response(ReadError::Engine(hint)),
     };
-    if crate::cli::bool_param(params, "raw") {
-        let Some(blob_id) = full.blob_id.as_deref() else {
-            return error_response(
-                "502 Bad Gateway",
-                "engine",
-                "the server exposed no raw blob for this message",
-            );
-        };
-        let bytes = match backend.fetch_blob(&account_id, blob_id, "message.eml", "message/rfc822")
-        {
-            Ok(b) => b,
-            Err(hint) => return read_error_response(ReadError::Engine(hint)),
-        };
-        return ok_json(serde_json::json!({
-            "ok": true,
-            "id": token,
-            "rawBase64": B64.encode(&bytes),
-            "markedRead": mark,
-        }));
-    }
     let include_html = crate::cli::bool_param(params, "html");
     ok_json(serde_json::json!({
         "ok": true,
         "message": messages::shape_full_json(&address, &full, include_html, &backend.auth_authority()),
         // OA0: false when someone other than the mailbox's own reader opened
         // it, so the agent tab keeps showing it unread.
+        "markedRead": mark,
+    }))
+}
+
+/// The `--raw` half of [`handle_read`], over any backend (tests pass a
+/// fake). The caller has passed every read gate. Reads of one message
+/// share one fetch and a short-lived cache ([`raw_read`]); a reader that
+/// should mark the message read but got bytes from a fetch that did not
+/// marks it here.
+fn read_raw_with_backend(
+    backend: &dyn ReadBackend,
+    account_id: &str,
+    email_id: &str,
+    token: &str,
+    mark: bool,
+) -> CliResponse {
+    let reads = raw_read::raw_reads();
+    let key = raw_read::RawKey::new(account_id, email_id);
+    let fetched = match reads.read(&key, mark, || backend.fetch_raw_message(account_id, email_id, mark)) {
+        Ok(f) => f,
+        Err(hint) => return read_error_response(ReadError::Engine(hint)),
+    };
+    let bytes = match fetched.message.as_ref() {
+        raw_read::RawMessage::Bytes(b) => b,
+        // The backend not knowing the id answers the same masked
+        // not_found as a foreign id.
+        raw_read::RawMessage::NotFound => {
+            return error_response(
+                "404 Not Found",
+                "not_found",
+                &format!("no message '{token}' in this workspace"),
+            )
+        }
+        raw_read::RawMessage::NoBlob => {
+            return error_response(
+                "502 Bad Gateway",
+                "engine",
+                "the server exposed no raw blob for this message",
+            )
+        }
+    };
+    if mark && !fetched.marked {
+        if let Err(hint) = backend.mark_seen(account_id, email_id) {
+            return read_error_response(ReadError::Engine(hint));
+        }
+        reads.note_marked(&key);
+    }
+    ok_json(serde_json::json!({
+        "ok": true,
+        "id": token,
+        "rawBase64": B64.encode(bytes),
         "markedRead": mark,
     }))
 }
@@ -1313,10 +1349,13 @@ pub fn handle_move(body: &[u8]) -> CliResponse {
         Ok(x) => x,
         Err(resp) => return resp,
     };
-    match backend.move_message(&account_id, &email_id, &parse_dest_folder(&b.folder)) {
+    let resp = match backend.move_message(&account_id, &email_id, &parse_dest_folder(&b.folder)) {
         Ok(o) => ok_json(serde_json::json!({ "ok": true, "id": b.id, "folder": o.folder })),
         Err(e) => list_error_response(e),
-    }
+    };
+    // The message changed (place or flags): a later --raw read asks the server.
+    raw_read::raw_reads().forget(&raw_read::RawKey::new(&account_id, &email_id));
+    resp
 }
 
 #[derive(Debug, serde::Deserialize, Default)]
@@ -1357,12 +1396,15 @@ pub fn handle_flag(body: &[u8]) -> CliResponse {
         Ok(x) => x,
         Err(resp) => return resp,
     };
-    match backend.set_flags(&account_id, &email_id, b.read, b.flagged) {
+    let resp = match backend.set_flags(&account_id, &email_id, b.read, b.flagged) {
         Ok(()) => ok_json(serde_json::json!({
             "ok": true, "id": b.id, "read": b.read, "flagged": b.flagged,
         })),
         Err(hint) => read_error_response(ReadError::Engine(hint)),
-    }
+    };
+    // The message changed (place or flags): a later --raw read asks the server.
+    raw_read::raw_reads().forget(&raw_read::RawKey::new(&account_id, &email_id));
+    resp
 }
 
 #[derive(Debug, serde::Deserialize, Default)]
@@ -1394,10 +1436,13 @@ pub fn handle_archive(body: &[u8]) -> CliResponse {
         Ok(x) => x,
         Err(resp) => return resp,
     };
-    match backend.archive_message(&account_id, &email_id) {
+    let resp = match backend.archive_message(&account_id, &email_id) {
         Ok(o) => ok_json(serde_json::json!({ "ok": true, "id": b.id, "folder": o.folder })),
         Err(e) => list_error_response(e),
-    }
+    };
+    // The message changed (place or flags): a later --raw read asks the server.
+    raw_read::raw_reads().forget(&raw_read::RawKey::new(&account_id, &email_id));
+    resp
 }
 
 /// POST `/cli/mail/delete` — DELETE a message = move it to Trash
@@ -1422,12 +1467,15 @@ pub fn handle_delete(body: &[u8]) -> CliResponse {
         Ok(x) => x,
         Err(resp) => return resp,
     };
-    match backend.trash_message(&account_id, &email_id) {
+    let resp = match backend.trash_message(&account_id, &email_id) {
         Ok(o) => ok_json(serde_json::json!({
             "ok": true, "id": b.id, "folder": o.folder, "trashed": true,
         })),
         Err(e) => list_error_response(e),
-    }
+    };
+    // The message changed (place or flags): a later --raw read asks the server.
+    raw_read::raw_reads().forget(&raw_read::RawKey::new(&account_id, &email_id));
+    resp
 }
 
 #[derive(Debug, serde::Deserialize, Default)]
@@ -2444,5 +2492,230 @@ mod tests {
         let busy = crate::mail::imap_guard::rewrite_response(attachment_fetch_error(crate::mail::imap_guard::busy_error(5)));
         assert_eq!(busy.status, "429 Too Many Requests");
         assert_eq!(j(&busy)["error"]["code"], "inbox_busy");
+    }
+
+    // ── read --raw: one download, shared and briefly cached ──
+
+    /// A made-up message (no real mail in tests).
+    const RAW_TEST_MESSAGE: &[u8] = b"From: a@sender.example\r\n\
+To: b@reader.example\r\n\
+Subject: Test fixture\r\n\
+\r\n\
+Fixture body.\r\n";
+
+    /// Linked-IMAP double: counts every whole-message download and every
+    /// mark, and can hold a download open until the test releases it.
+    #[derive(Default)]
+    struct CountingImap {
+        downloads: std::sync::atomic::AtomicUsize,
+        marks: std::sync::atomic::AtomicUsize,
+        hold: Mutex<bool>,
+        released: std::sync::Condvar,
+    }
+
+    impl CountingImap {
+        fn held() -> Self {
+            Self { hold: Mutex::new(true), ..Self::default() }
+        }
+        fn release(&self) {
+            *self.hold.lock().unwrap() = false;
+            self.released.notify_all();
+        }
+        fn downloads(&self) -> usize {
+            self.downloads.load(std::sync::atomic::Ordering::SeqCst)
+        }
+        fn marks(&self) -> usize {
+            self.marks.load(std::sync::atomic::Ordering::SeqCst)
+        }
+        fn download(&self) -> external::RawEmail {
+            self.downloads.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let mut held = self.hold.lock().unwrap();
+            while *held {
+                held = self.released.wait(held).unwrap();
+            }
+            external::RawEmail {
+                received_at_iso: "2026-01-02T03:04:05Z".to_string(),
+                unread: true,
+                raw: RAW_TEST_MESSAGE.to_vec(),
+            }
+        }
+    }
+
+    impl external::ImapOps for CountingImap {
+        fn check_connect(
+            &self,
+            _inbox: &k2_core::db::schema::MailExternalInbox,
+            _password: &str,
+        ) -> Result<external::ConnectCheck, String> {
+            panic!("a read never checks the connection")
+        }
+        fn list_inbox(
+            &self,
+            _inbox: &k2_core::db::schema::MailExternalInbox,
+            _password: &str,
+            _filter: &messages::ListFilter,
+            _limit: usize,
+        ) -> Result<Vec<crate::mail::jmap::EmailSummary>, ListError> {
+            panic!("a read never lists")
+        }
+        fn fetch_raw(
+            &self,
+            _inbox: &k2_core::db::schema::MailExternalInbox,
+            _password: &str,
+            _uid_token: &str,
+        ) -> Result<Option<external::RawEmail>, String> {
+            Ok(Some(self.download()))
+        }
+        fn mark_seen(
+            &self,
+            _inbox: &k2_core::db::schema::MailExternalInbox,
+            _password: &str,
+            _uid_token: &str,
+        ) -> Result<(), String> {
+            self.marks.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(())
+        }
+        fn fetch_raw_and_mark_seen(
+            &self,
+            _inbox: &k2_core::db::schema::MailExternalInbox,
+            _password: &str,
+            _uid_token: &str,
+        ) -> Result<Option<external::RawEmail>, String> {
+            let raw = self.download();
+            self.marks.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(Some(raw))
+        }
+        fn append_draft(
+            &self,
+            _inbox: &k2_core::db::schema::MailExternalInbox,
+            _password: &str,
+            _folder: &str,
+            _rfc822: &[u8],
+        ) -> Result<(), String> {
+            panic!("a read never appends")
+        }
+        fn manage(
+            &self,
+            _inbox: &k2_core::db::schema::MailExternalInbox,
+            _password: &str,
+            _op: &external::ManageOp,
+        ) -> Result<messages::ManageOutcome, ListError> {
+            panic!("a read never manages")
+        }
+    }
+
+    /// A linked-IMAP backend over `ops`, with a fresh mailbox handle so
+    /// tests never share cache entries.
+    fn counting_backend(ops: std::sync::Arc<CountingImap>) -> (external::ExternalImapBackend, String) {
+        let id = format!("raw-test-{}", uuid::Uuid::new_v4().simple());
+        let row = external::tests::test_inbox(&id, "proj-raw", "reader@reader.example");
+        (external::ExternalImapBackend::new(row, String::new(), ops), id)
+    }
+
+    fn wait_until(what: &str, mut f: impl FnMut() -> bool) {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while !f() {
+            assert!(std::time::Instant::now() < deadline, "timed out waiting for {what}");
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+    }
+
+    fn raw_bytes(resp: &CliResponse) -> Vec<u8> {
+        assert_eq!(resp.status, "200 OK", "{}", resp.body);
+        let b64 = body_json(resp)["rawBase64"].as_str().expect("rawBase64").to_string();
+        base64::Engine::decode(&B64, b64).expect("base64")
+    }
+
+    #[test]
+    fn raw_read_two_concurrent_reads_share_one_imap_fetch() {
+        let ops = std::sync::Arc::new(CountingImap::held());
+        let (backend, acct) = counting_backend(ops.clone());
+        let key = raw_read::RawKey::new(&acct, "uid:7:1");
+        let reads = raw_read::raw_reads();
+        /// Lets held downloads go even when an assert fails, so the scope
+        /// can join its threads and the test fails instead of hanging.
+        struct ReleaseOnDrop<'a>(&'a CountingImap);
+        impl Drop for ReleaseOnDrop<'_> {
+            fn drop(&mut self) {
+                self.0.release();
+            }
+        }
+        std::thread::scope(|s| {
+            let _release = ReleaseOnDrop(&ops);
+            let first = s.spawn(|| read_raw_with_backend(&backend, &acct, "uid:7:1", "tok", false));
+            wait_until("the first read to start its fetch", || reads.joiners(&key) == Some(0));
+            let second = s.spawn(|| read_raw_with_backend(&backend, &acct, "uid:7:1", "tok", false));
+            wait_until("the second read to join it", || reads.joiners(&key) == Some(1));
+            ops.release();
+            let a = raw_bytes(&first.join().expect("first"));
+            let b = raw_bytes(&second.join().expect("second"));
+            assert_eq!(a, RAW_TEST_MESSAGE);
+            assert_eq!(b, RAW_TEST_MESSAGE);
+        });
+        assert_eq!(ops.downloads(), 1, "two overlapping reads must share one IMAP full fetch");
+    }
+
+    #[test]
+    fn raw_read_downloads_the_message_once() {
+        for mark in [false, true] {
+            let ops = std::sync::Arc::new(CountingImap::default());
+            let (backend, acct) = counting_backend(ops.clone());
+            let resp = read_raw_with_backend(&backend, &acct, "uid:7:2", "tok", mark);
+            assert_eq!(raw_bytes(&resp), RAW_TEST_MESSAGE);
+            assert_eq!(body_json(&resp)["markedRead"], mark);
+            assert_eq!(body_json(&resp)["id"], "tok");
+            assert_eq!(ops.downloads(), 1, "mark={mark}: --raw must download the message once, not twice");
+            assert_eq!(ops.marks(), usize::from(mark), "mark={mark}");
+        }
+    }
+
+    #[test]
+    fn raw_read_cache_hit_within_the_ttl_does_no_fetch() {
+        let ops = std::sync::Arc::new(CountingImap::default());
+        let (backend, acct) = counting_backend(ops.clone());
+        let first = read_raw_with_backend(&backend, &acct, "uid:7:3", "tok", false);
+        let again = read_raw_with_backend(&backend, &acct, "uid:7:3", "tok", false);
+        assert_eq!(raw_bytes(&first), raw_bytes(&again));
+        assert_eq!(ops.downloads(), 1, "a read within the TTL must come from the cache");
+        // A reader who marks mail read, served from the cache, still
+        // marks it (the cached fetch did not), once.
+        let marked = read_raw_with_backend(&backend, &acct, "uid:7:3", "tok", true);
+        assert_eq!(body_json(&marked)["markedRead"], true);
+        let _ = read_raw_with_backend(&backend, &acct, "uid:7:3", "tok", true);
+        assert_eq!(ops.downloads(), 1);
+        assert_eq!(ops.marks(), 1, "marked once, then the cache knows");
+        // Another message in the same mailbox is its own fetch.
+        let _ = read_raw_with_backend(&backend, &acct, "uid:7:4", "tok", false);
+        assert_eq!(ops.downloads(), 2);
+    }
+
+    #[test]
+    fn raw_read_refuses_a_caller_without_access_even_when_cached() {
+        let _g = crate::mail::mail_server_test_lock();
+        clear_mail_server();
+        let (name, path) = unique("raw-acl");
+        let project_id = insert_project(&name, &path);
+        let (name2, path2) = unique("raw-acl-other");
+        let project2 = insert_project(&name2, &path2);
+        let theirs = format!("theirs@{name2}.example");
+        let acct = format!("acc-raw-{}", uuid::Uuid::new_v4().simple());
+        seed_address(&project2, &theirs, "active", Some(&acct));
+        // Put their message in the cache (as their own read would).
+        let ops = std::sync::Arc::new(CountingImap::default());
+        let (backend, handle) = counting_backend(ops.clone());
+        let fill = raw_read::raw_reads().read(&raw_read::RawKey::new(&acct, "M1"), false, || {
+            backend.fetch_raw_message(&handle, "M1", false)
+        });
+        assert!(fill.is_ok(), "{fill:?}");
+        assert!(raw_read::raw_reads().cached().contains(&raw_read::RawKey::new(&acct, "M1")));
+
+        let token = messages::encode_message_id(&theirs, "M1");
+        let resp = handle_read(&params(&[("project", &path), ("id", &token), ("raw", "1")]));
+        assert_eq!(resp.status, "404 Not Found", "{}", resp.body);
+        assert_eq!(body_json(&resp)["error"]["code"], "not_found");
+        assert!(body_json(&resp).get("rawBase64").is_none(), "{}", resp.body);
+
+        cleanup_project(&project_id);
+        cleanup_project(&project2);
     }
 }

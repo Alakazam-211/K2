@@ -44,6 +44,9 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 - Land makes its commits with the name and email in your git config, and doesn't sign them.
 - Retiring an agent whose folder's .git points to another repository now asks first.
 
+### Mail
+- Reading a whole message with `k2 mail read --raw` downloads it once, and repeated or overlapping reads of the same message share that one download.
+
 ## 0.46.18 — Supabase-compatible Apps, files in Home chats, and call recording
 
 ### Desktop app

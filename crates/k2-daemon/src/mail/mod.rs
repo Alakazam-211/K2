@@ -177,6 +177,7 @@ pub mod ooo;
 pub mod preflight;
 pub mod profile;
 pub mod queue;
+pub mod raw_read;
 pub mod quota;
 pub mod ptr;
 pub mod dkim;

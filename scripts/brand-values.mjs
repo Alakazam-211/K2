@@ -282,7 +282,9 @@ export function readBrand(dir) {
     if (pkg.url_scheme && !/^[a-z][a-z0-9]{1,31}$/.test(pkg.url_scheme)) fail(file, `package.url_scheme "${pkg.url_scheme}" must be a URL scheme: ^[a-z][a-z0-9]{1,31}$`)
     if (!/^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$/.test(pkg.bundle_id)) fail(file, `package.bundle_id "${pkg.bundle_id}" must be a reverse-DNS id`)
     if (pkg.update_feed && !pkg.update_feed.startsWith('https://')) fail(file, `package.update_feed must be an https URL ("" for none)`)
-    if (!/^[a-z][a-z0-9-]*$/.test(pkg.desktop_id)) fail(file, `package.desktop_id "${pkg.desktop_id}" must be a plain file name`)
+    // A plain name (k2) or a reverse-DNS one (dev.k5.app), as the .desktop
+    // file and its icon are named on Linux.
+    if (!/^[a-z][a-z0-9-]*(\.[a-z0-9][a-z0-9-]*)*$/.test(pkg.desktop_id)) fail(file, `package.desktop_id "${pkg.desktop_id}" must be a plain file name`)
     if (!/^[a-z][a-z0-9-]*$/.test(pkg.gui_binary)) fail(file, `package.gui_binary "${pkg.gui_binary}" must be a plain file name`)
   }
   let update = null

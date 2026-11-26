@@ -3121,10 +3121,7 @@ call_name = "Hub Calls"
     /// The preview brand and the k5 brand never make one of k2's ids, and
     /// the preview never makes one of k5's: no label, keychain service,
     /// helper id or path is shared, so the three install side by side.
-    /// brand/k5 still carries K2's bundle id (the in-place rename) until
-    /// the Gardener's B3 gives it dev.k5.app: until then its check is made
-    /// on the id B3 is to set, and the last assert says so, failing the
-    /// day B3 lands so this test is moved onto the real file.
+    /// K5 is a new app: brand/k5's own bundle id is dev.k5.app.
     #[test]
     fn other_brands_never_make_k2s_ids() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../brand");
@@ -3137,7 +3134,7 @@ call_name = "Hub Calls"
         let preview_fields = read("k5-preview");
         let preview = Ids::from_bundle(&preview_fields.bundle_id);
         let k5_real = read("k5");
-        let k5 = Ids::from_bundle("dev.k5.app");
+        let k5 = Ids::from_bundle(&k5_real.bundle_id);
         let shared = |a: &Ids, b: &Ids| -> Vec<String> {
             let theirs = b.all();
             a.all().into_iter().filter(|x| theirs.contains(x)).map(str::to_string).collect()
@@ -3157,10 +3154,38 @@ call_name = "Hub Calls"
         assert_eq!(preview_fields.bundle_id, "dev.k5.preview");
         assert_ne!(preview_fields.home, read("k2").home);
         assert_ne!(preview_fields.home, ".k5", "the debut's takeover refuses an existing ~/.k5");
+        assert_eq!(k5_real.bundle_id, "dev.k5.app", "K5 is a new app with its own bundle id");
+        assert_eq!(k5.app, "dev.k5.app");
         assert_eq!(
-            k5_real.bundle_id, "dev.k2.app",
-            "brand/k5 has its own bundle id now (B3): check k5's real ids above instead of dev.k5.app, and drop this line"
+            k5.helpers.iter().find(|(p, _)| p == "daemon").map(|(_, id)| id.as_str()),
+            Some("dev.k5.app.daemon")
         );
+    }
+
+    /// K5's own feeds are never K2's: the app manifest, the daemon manifest
+    /// and the downloads are K5's own, on dl.k5.dev, so a K2 app never reads
+    /// a K5 manifest. Each keeps the release host's path shape (GitHub's,
+    /// under /k5), so moving a feed is a change of host only.
+    #[test]
+    fn k5s_feeds_are_its_own_and_keep_the_release_paths() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../brand");
+        let k5 = load(&root.join("k5/brand.toml"), &default_file())
+            .unwrap_or_else(|e| panic!("{e}"))
+            .fields;
+        let k2 = default_fields();
+        let app = |f: &Fields| f.update_feed.clone().expect("an update feed");
+        for (what, mine, theirs) in [
+            ("feeds.daemon", k5.daemon_feed.clone(), k2.daemon_feed.clone()),
+            ("feeds.downloads", k5.downloads.clone(), k2.downloads.clone()),
+            ("package.update_feed", app(&k5), app(&k2)),
+        ] {
+            assert_ne!(mine, theirs, "{what}: K5's is its own");
+            let path = mine.strip_prefix("https://dl.k5.dev/k5").unwrap_or_else(|| panic!("{what} {mine} is on dl.k5.dev/k5"));
+            let k2_path = theirs
+                .strip_prefix("https://github.com/Alakazam-211/K2")
+                .unwrap_or_else(|| panic!("{what} {theirs} is on K2's release repo"));
+            assert_eq!(path, k2_path, "{what}: the same path, another host");
+        }
     }
 
     /// brand/k5-preview: its own home, ids, scheme and ports; the bash

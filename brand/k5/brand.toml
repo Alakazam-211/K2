@@ -23,15 +23,17 @@ aliases = [
     { name = "k2so", mode = "silent" },
 ]
 
-# Packaging values (scripts/brand-values.mjs). Kept as the k2 brand's for
-# now: the rename is in place, so the bundle id and the update feed carry
-# over (installs update, and what macOS keeps per app id stays). K2 rules
-# before any of these changes.
+# Packaging values (scripts/brand-values.mjs). K5 is a new app beside K2,
+# not K2 renamed in place: its own bundle id (its helpers, launchd labels
+# and keychain services are made from it), and its own update feed, so a
+# K2 app never reads a K5 manifest. The feeds are on K5's own download
+# host, dl.k5.dev, with the release paths K2's have on GitHub (only the
+# host differs); nothing reads them until that host serves them.
 [package]
-bundle_id = "dev.k2.app"
-update_feed = "https://github.com/Alakazam-211/K2/releases/latest/download/latest.json"
-desktop_id = "k2"
-gui_binary = "k2-gui"
+bundle_id = "dev.k5.app"
+update_feed = "https://dl.k5.dev/k5/releases/latest/download/latest.json"
+desktop_id = "dev.k5.app"
+gui_binary = "k5"
 
 # The update-signing public keys (see brand/k2; they also carry the Sew
 # pins' trust): the same keys as k2, so installs keep updating across the
@@ -59,8 +61,8 @@ label = "k2.dev"
 # Where updates come from, besides [package] update_feed (the app's):
 # the headless daemon's manifest, and where a release's files are.
 [feeds]
-daemon = "https://github.com/Alakazam-211/K2/releases/latest/download/daemon-latest.json"
-downloads = "https://github.com/Alakazam-211/K2/releases/download"
+daemon = "https://dl.k5.dev/k5/releases/latest/download/daemon-latest.json"
+downloads = "https://dl.k5.dev/k5/releases/download"
 
 # The names ops scripts find on a box: the home folder, what the programs'
 # file names start with (k2-daemon), and what the systemd units' names

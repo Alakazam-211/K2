@@ -158,10 +158,17 @@ fn ok(v: Value) -> CliResponse {
 }
 
 fn enabled(who: &Who) -> CliResponse {
-    match who.passport() {
-        Some((ws, _)) => ok(json!({ "enabled": true, "agent": present::workspace_handle(ws), "cards": k2_core::permission::CARDS_CONTRACT })),
-        None => ok(json!({ "enabled": true, "server": true, "cards": k2_core::permission::CARDS_CONTRACT })),
+    let mut v = match who.passport() {
+        Some((ws, _)) => json!({ "enabled": true, "agent": present::workspace_handle(ws), "cards": k2_core::permission::CARDS_CONTRACT }),
+        None => json!({ "enabled": true, "server": true, "cards": k2_core::permission::CARDS_CONTRACT }),
+    };
+    // Card tiers (prd-permission-card-tiers-v1 §8.1): the CLI's help probe
+    // shows the tier words from this one answer. Left out while the tiers
+    // are off, so this body is byte for byte as before.
+    if k2_core::permission::gate::tiers_on() {
+        v["cardTiers"] = json!(true);
     }
+    ok(v)
 }
 
 // ── checks on what the agent sends (§3.2, §6.3) ─────────────────────

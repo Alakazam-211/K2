@@ -144,7 +144,10 @@ pub const APPS_WITH_PASSPORT: bool = true;
 /// the binary asks the same way and prints the page or the shell's error
 /// for the answer. False: the shell answers it. Without a passport it is
 /// always the shell's error, which the binary prints (nothing asked).
-pub const PERMISSIONS_WITH_PASSPORT: bool = true;
+/// False since the card tiers: while the daemon's probe says `cardTiers`
+/// the shell adds the "Two kinds of card" section
+/// (`cli/text/study/_permissions-tiers.txt`), so the shell answers.
+pub const PERMISSIONS_WITH_PASSPORT: bool = false;
 
 /// The captured help forms whose page goes through the permission cards
 /// filter ([`Variant::CardsOn`]: most of `app`'s and `skin`'s): with a

@@ -668,6 +668,14 @@ pub fn run(args: &[OsString]) -> Option<Exit> {
     if !python::family_native(python::here()) {
         return None;
     }
+    // Card tiers: the words only the shell knows (`general`, `answers`,
+    // `agent <workspace> general|admin on|off`) go to the shell, which runs
+    // them even while the admin family is off.
+    if matches!(words.first().copied(), Some("general" | "answers"))
+        || (words.first() == Some(&"agent") && matches!(words.get(2).copied(), Some("general" | "admin")))
+    {
+        return None;
+    }
     let settings = match daemon::current() {
         Ok(s) => s,
         Err(e) => {

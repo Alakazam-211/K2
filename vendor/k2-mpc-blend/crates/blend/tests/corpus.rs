@@ -1,9 +1,9 @@
 //! The public corpus (`tests/corpus/manifest.tsv`, fetched by `scripts/fetch-corpus.sh` into the
 //! folder `BLEND_PUBLIC_CORPUS` names; it fails when that is unset): CC0 demo files from 2.73 to
 //! 5.01, in both header forms and all three ways a file is stored. Every file reads, streamed from
-//! disk; holds what an independent reader says it holds (`tests/corpus/expected.tsv`, from
-//! `scripts/corpus-expected.py`, a Python test checker that shares no code with the pack); indexes
-//! into a well-formed draft, the same twice; keeps the fuzz properties; and, cut short anywhere, is
+//! disk; holds what an independent reader says it holds (`tests/corpus/expected.tsv`, from the
+//! repo's `tools/corpus-expected`, a test checker that shares no code with the pack); indexes into
+//! a well-formed draft, the same twice; keeps the fuzz properties; and, cut short anywhere, is
 //! refused.
 
 use std::collections::BTreeMap;

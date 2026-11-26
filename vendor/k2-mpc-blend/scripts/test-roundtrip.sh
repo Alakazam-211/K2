@@ -21,13 +21,16 @@
 #    that test failed, ran nothing, or left a release unchecked.
 # 4. A copy of the tree without the part, and one whose PARTS drops it: scripts/check-targets.sh
 #    refuses each (exit 1), naming the part.
-# POSIX sh, git, tar, sed, grep and find; python3 for scripts/check-targets.sh.
+# POSIX sh, git, tar, sed, grep and find; the kit's mpc-tools for scripts/check-targets.sh.
 #
 #   scripts/test-roundtrip.sh     exit 0: every check holds; 1: not
 set -eu
 LC_ALL=C; export LC_ALL
 HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$HERE/.." && pwd)
+# check-targets runs the kit's tools: its checkout as an absolute path, so the copy of the check
+# run from the copy of the tree (part 4) finds it too
+MPC_KIT=$(cd "$ROOT" && cd "${MPC_KIT:-../k2-mpc-base}" && pwd); export MPC_KIT
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
 FAILS=0; CHECKS=0

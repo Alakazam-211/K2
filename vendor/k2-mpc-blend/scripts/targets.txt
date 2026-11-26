@@ -1,5 +1,5 @@
 # Every test target, test-only feature and pending #[ignore] of the pack and its fuzz crate
-# (fuzz/, its own workspace, left out of a release cut); scripts/check-targets.sh reads this file
+# (fuzz/, its own workspace; every tag carries it); scripts/check-targets.sh reads this file
 # and checks it. One row per line: PACKAGE|KIND|NAME|FEATURES|PARTS, the format and the rules in
 # scripts/check-targets.sh's header. The parts are `check` (scripts/check.sh) and `roundtrip`
 # (scripts/roundtrip.sh: the program's headless round trip, on the build node that holds its
@@ -59,3 +59,5 @@ k2-mpc-blend-fuzz|fuzz-bin|blend_read||built-only:check: linted (clippy, all tar
 k2-mpc-blend-fuzz|fuzz-bin|blend_triangulate||built-only:check: linted (clippy, all targets); cargo fuzz builds and runs it
 k2-mpc-blend-fuzz|fuzz-bin|blend_write||built-only:check: linted (clippy, all targets); cargo fuzz builds and runs it
 
+# ---- k2-mpc-blend-corpus-expected (tools/corpus-expected/, its own workspace: the corpus checker) --
+k2-mpc-blend-corpus-expected|bin|k2-mpc-blend-corpus-expected||check

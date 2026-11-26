@@ -1,7 +1,8 @@
 #!/bin/sh
 # Fetches the public test files named in crates/blend/tests/corpus/manifest.tsv into DIR, by
 # checksum: nothing is committed, and a file whose checksum differs fails the run. A zip is
-# checked, then only the named member is taken out (python3, standard library), and checked
+# checked, then only the named member is taken out (the kit's `mpc-tools unzip`, the kit beside
+# this checkout or MPC_KIT), and checked
 # too. A neutral User-Agent; no account or personal data in any request; a pause between
 # downloads, and retries on a busy server.
 #   scripts/fetch-corpus.sh DIR [MANIFEST]   (another manifest of the same form: unit-probes.tsv)
@@ -22,7 +23,7 @@ grep -v '^#' "$M" | while IFS="$tab" read -r name url _lic sha member msha; do
   if [ "$member" = - ]; then
     mv "$f.download" "$f"
   else
-    python3 -I -c 'import sys, zipfile; open(sys.argv[3], "wb").write(zipfile.ZipFile(sys.argv[1]).read(sys.argv[2]))' \
+    sh "${MPC_KIT:-$(cd "$(dirname "$0")/.." && pwd)/../k2-mpc-base}/tools/mpc-tools.sh" unzip \
       "$f.download" "$member" "$f"
     rm -f "$f.download"
     echo "$msha  $f" | sha256sum -c - >/dev/null

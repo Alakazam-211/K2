@@ -96,8 +96,8 @@ The pack takes the kit by path: `crates/blend/Cargo.toml` names
 release `CHANGELOG.md` names. A host vendors both side by side: the kit at `vendor/k2-mpc-base`,
 this pack at `vendor/k2-mpc-blend`. `Cargo.lock` is committed. A public reader gets the kit
 from K2's repository, https://github.com/Alakazam-211/K2, where it is vendored at
-`vendor/k2-mpc-base`: check that folder out beside this repo as `k2-mpc-base`. Kit v0.24.0, the
-release this pack pairs with, is vendored there from the K2 release that vendors kit v0.24.0
+`vendor/k2-mpc-base`: check that folder out beside this repo as `k2-mpc-base`. Kit v0.25.0, the
+release this pack pairs with, is vendored there from the K2 release that vendors kit v0.25.0
 on.
 
 Build and test: `scripts/check.sh`. One of its steps, `scripts/check-private.sh`, **fails without
@@ -112,8 +112,11 @@ the saved-file and round-trip rows run on a build node (`PROVENANCE.md`); `scrip
 runs the measurements in a release build. The program's headless round trip is the gate's
 round-trip part (`scripts/roundtrip.sh`, with `BLEND_ROUNDTRIP_DIR`): `scripts/check.sh` runs it
 when a change lands (`CHECK_TARGETS_LANDING=1`), and it refuses a run that checked nothing.
-`python3 -I scripts/corpus-expected.py DIR` (Python 3.14 or later, for zstd) reproduces
+`tools/corpus-expected` (its own workspace, sharing no code with the pack: `cargo run -q --locked
+--manifest-path tools/corpus-expected/Cargo.toml -- DIR`) reproduces
 `crates/blend/tests/corpus/expected.tsv`: an independent reader used as a test checker only.
+`scripts/public-corpus.sh` runs its `--check`, which compares its rows with the committed file
+byte for byte.
 
 ## Licence
 

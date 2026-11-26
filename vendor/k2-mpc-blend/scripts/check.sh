@@ -5,7 +5,8 @@
 # (scripts/public-corpus.sh, PROVENANCE.md, scripts/roundtrip.sh and scripts/measure.sh run
 # them). When a change lands (CHECK_TARGETS_LANDING=1), the program's headless round trip must
 # run too (scripts/roundtrip.sh, the gate's round-trip part), on the build node that holds its
-# folder (BLEND_ROUNDTRIP_DIR). The fuzz crate is checked when the tree has one.
+# folder (BLEND_ROUNDTRIP_DIR). The fuzz crate is checked (every tag carries it): a missing one
+# fails.
 set -eu
 cd "$(dirname "$0")/.."
 # every test target, feature and #[ignore] accounted for, and the scan's self-test (text only;
@@ -16,12 +17,10 @@ sh scripts/test-check-targets.sh
 sh scripts/test-roundtrip.sh
 # Our package only: `--all` would also format the kit, a path dependency with its own formatting.
 cargo fmt -p k2-mpc-blend -- --check
-if [ -f fuzz/Cargo.toml ]; then cargo fmt --manifest-path fuzz/Cargo.toml -- --check; fi
+cargo fmt --manifest-path fuzz/Cargo.toml -- --check
 cargo clippy -q --locked -p k2-mpc-blend --all-targets -- -D warnings
 cargo clippy -q --locked -p k2-mpc-blend --all-targets --all-features -- -D warnings
-if [ -f fuzz/Cargo.toml ]; then
-  cargo clippy -q --locked --manifest-path fuzz/Cargo.toml --all-targets -- -D warnings
-fi
+cargo clippy -q --locked --manifest-path fuzz/Cargo.toml --all-targets -- -D warnings
 # the docs build with no warning, as a host builds them (default features) and with every
 # feature: every rustdoc link resolves to one item, nothing public undocumented
 RUSTDOCFLAGS="-D warnings" cargo doc -q --locked --no-deps -p k2-mpc-blend
@@ -29,6 +28,12 @@ RUSTDOCFLAGS="-D warnings" cargo doc -q --locked --no-deps -p k2-mpc-blend --all
 cargo test -q --locked -p k2-mpc-blend --all-targets
 # the planted bugs, each caught by its own leg
 cargo test -q --locked -p k2-mpc-blend --features mutants --test mutants
+# the corpus checker is its own workspace (tools/corpus-expected/Cargo.toml); it needs the fetched
+# corpus to compare with crates/blend/tests/corpus/expected.tsv, so scripts/public-corpus.sh runs
+# that (--check): here, its format, lints and own tests
+cargo fmt --manifest-path tools/corpus-expected/Cargo.toml -- --check
+cargo clippy -q --locked --manifest-path tools/corpus-expected/Cargo.toml --all-targets -- -D warnings
+cargo test -q --locked --manifest-path tools/corpus-expected/Cargo.toml
 sh scripts/check-licences.sh
 # advisories: every locked crate against the RustSec database (cargo-deny; deny.toml)
 sh scripts/check-advisories.sh

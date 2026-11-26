@@ -1,0 +1,21 @@
+[package]
+name = "k2-mpc-blend-corpus-expected"
+version = "0.0.0"
+edition = "2021"
+rust-version = "1.87"
+license = "MIT OR Apache-2.0"
+publish = false
+description = "A test checker, never shipped: reads each public corpus file with its own small reader and prints the rows crates/blend/tests/corpus.rs compares; --check compares them with the committed expected.tsv."
+
+# Its own workspace: never a member of the pack's, so the pack's builds and locks never see it.
+# It shares no code with the pack it checks: no pack crate, not the kit.
+[workspace]
+
+[dependencies]
+# gzip, for files saved compressed before zstd: the pure-Rust backend. MIT OR Apache-2.0.
+flate2 = "1"
+# zstd: a pure-Rust decoder. MIT. Without its checksum feature (no hashing dependency).
+ruzstd = { version = "0.9.1", default-features = false, features = ["std"] }
+
+[lints.rust]
+unsafe_code = "forbid"

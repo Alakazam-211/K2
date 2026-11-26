@@ -549,10 +549,40 @@ impl Rig {
         self.run_on(bash, case, None)
     }
 
+    /// The shell CLI's home is always `~/.k2` (cli/k2 spells it), while the
+    /// binary reads the brand's own home ([`Rig::k2home`], the build's
+    /// `[machine] home`). In a build whose home is not `.k2`, the shell's
+    /// run gets `~/.k2` as a link to the brand's home, so both sides see
+    /// the same token, port and files; the binary's run gets no `~/.k2` at
+    /// all, so a binary that read `~/.k2` would find nothing there. In our
+    /// own build the two are one folder and nothing is linked.
+    fn shell_home(&self, bash: bool) {
+        let link = self.home.join(".k2");
+        if link == self.k2home {
+            return;
+        }
+        let linked = std::fs::symlink_metadata(&link).is_ok_and(|m| m.file_type().is_symlink());
+        if bash && !linked {
+            assert!(
+                !link.exists(),
+                "{}: ~/.k2 is a folder of its own beside the brand's home {}",
+                self.verb,
+                self.k2home.display()
+            );
+            std::os::unix::fs::symlink(&self.k2home, &link).unwrap_or_else(|e| {
+                panic!("link {} to {}: {e}", link.display(), self.k2home.display())
+            });
+        } else if !bash && linked {
+            std::fs::remove_file(&link)
+                .unwrap_or_else(|e| panic!("remove {}: {e}", link.display()));
+        }
+    }
+
     /// [`Rig::run`], with `path` as `PATH` when given.
     fn run_on(&self, bash: bool, case: &Case, path: Option<&str>) -> Out {
         let side = Side::of(bash, path);
         self.side.set(side);
+        self.shell_home(bash);
         let mut cmd = if bash {
             let mut c = Command::new("bash");
             c.arg(cli_k2());

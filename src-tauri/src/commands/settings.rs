@@ -107,6 +107,18 @@ fn find_cli_script() -> Option<PathBuf> {
     find_cli_script_named("k2")
 }
 
+/// Why a build that puts no command on PATH (`[install] path_links` off,
+/// the preview beside K2) installs none.
+#[cfg(all(not(windows), not(target_os = "linux")))]
+fn no_path_links_line() -> String {
+    format!(
+        "{} doesn't put {} on PATH: it runs in {}'s own terminals, and the command on PATH stays the installed app's.",
+        k2_client::brand::PRODUCT_NAME,
+        k2_client::cli_install::CLI_NAME,
+        k2_client::brand::PRODUCT_NAME
+    )
+}
+
 /// A file that starts with `#!` (the bundled `k2` / `k2so` are bash
 /// scripts; a binary that shares the name is not one).
 fn is_script(p: &Path) -> bool {
@@ -117,9 +129,10 @@ fn is_script(p: &Path) -> bool {
         .is_ok_and(|_| &head == b"#!")
 }
 
-/// macOS install path for the `k2` symlink.
+/// macOS install path for the command's symlink: `/usr/local/bin/<command>`
+/// from the brand (`/usr/local/bin/k2` with the default brand).
 #[cfg(all(not(windows), not(target_os = "linux")))]
-const CLI_SYMLINK_PATH: &str = "/usr/local/bin/k2";
+const CLI_SYMLINK_PATH: &str = k2_client::cli_install::SYSTEM_CLI_PATH;
 /// Legacy alias — points at the cli/k2so deprecation shim.
 #[cfg(all(not(windows), not(target_os = "linux")))]
 const CLI_LEGACY_SYMLINK_PATH: &str = "/usr/local/bin/k2so";
@@ -628,6 +641,9 @@ fn cli_install_now() -> Result<String, String> {
     #[cfg(all(not(windows), not(target_os = "linux")))]
     {
         use k2_client::cli_install::LinkOutcome;
+        if !k2_client::cli_install::PATH_LINKS {
+            return Err(no_path_links_line());
+        }
         let report = mac_heal(true)?;
         for line in report.log_lines() {
             eprintln!("[cli] {line}");
@@ -669,6 +685,11 @@ fn cli_install_system_now() -> Result<String, String> {
     #[cfg(all(not(windows), not(target_os = "linux")))]
     {
         use k2_client::cli_install as ci;
+        // A build that puts no command on PATH (the preview beside K2) links
+        // nothing here: /usr/local/bin's command is the installed app's.
+        if !ci::PATH_LINKS {
+            return Err(no_path_links_line());
+        }
         let cli_script =
             find_cli_script().ok_or_else(|| "CLI script not found in app bundle".to_string())?;
         let legacy_shim = find_cli_script_named("k2so");
@@ -733,10 +754,12 @@ fn cli_install_system_now() -> Result<String, String> {
             .map(|shim| format!(" && ln -sf '{}' '{}'", shim.display(), CLI_LEGACY_SYMLINK_PATH))
             .unwrap_or_default();
         let script = format!(
-            "do shell script \"ln -sf '{}' '{}'{}\" with prompt \"K2 needs to install the k2 command-line tool in /usr/local/bin.\" with administrator privileges",
+            "do shell script \"ln -sf '{}' '{}'{}\" with prompt \"{} needs to install the {} command-line tool in /usr/local/bin.\" with administrator privileges",
             target.display(),
             CLI_SYMLINK_PATH,
-            legacy_ln
+            legacy_ln,
+            k2_client::brand::PRODUCT_NAME,
+            ci::CLI_NAME
         );
         let output = k2_client::bg_proc::command("osascript")
             .args(["-e", &script])
@@ -797,14 +820,16 @@ pub fn cli_uninstall() -> Result<(), String> {
     {
         use k2_client::cli_install as ci;
         // ~/.local/bin: only K2's own links (`k2`, `k5`, `k2so`), never a
-        // `k5` that is someone else's (`ci::is_our_link`).
+        // `k5` that is someone else's (`ci::is_our_link`). A build that puts
+        // no command on PATH made none and removes none
+        // (`ci::uninstall_user_links`).
         if let Some(home) = k2_client::paths::home_dir() {
-            ci::remove_our_links(&ci::user_bin_dir(&home), &ci::UNINSTALL_NAMES)?;
+            ci::uninstall_user_links(&home, ci::PATH_LINKS)?;
         }
 
         // /usr/local/bin: K2's `k2` and `k5` links, directly when the folder
         // is writable, else in one admin prompt.
-        let system = ci::our_links_in(Path::new(ci::SYSTEM_BIN), &[ci::CLI_NAME, ci::K5_NAME]);
+        let system = ci::uninstall_system_links(Path::new(ci::SYSTEM_BIN), ci::PATH_LINKS);
         let left: Vec<&PathBuf> = system.iter().filter(|p| fs::remove_file(p).is_err()).collect();
         if left.is_empty() {
             return Ok(());

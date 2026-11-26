@@ -94,6 +94,12 @@ pub const LEGACY_NAME: &str = match crate::brand::CLI_ALIASES {
 /// The command's system-wide path, `/usr/local/bin/<name>` (the Linux copy
 /// in `k2_core::cli_stage`, and the system link here).
 pub use k2_brand::SYSTEM_CLI_PATH;
+/// The brand's `[install] path_links`: the app puts the command on PATH.
+/// Off in a build that runs beside another (brand/k5-preview): its command
+/// runs only in its own terminals, and it never touches the links the
+/// installed app made.
+pub const PATH_LINKS: bool = k2_brand::install::PATH_LINKS;
+
 /// The command's next name: a second link beside `k2`, made when the links
 /// run the k5 binary (it answers to both names, and so does the script).
 /// A fixed name, not from the brand file, until the rename step.
@@ -148,6 +154,10 @@ pub struct Names {
     pub earlier: &'static [(&'static str, &'static str)],
     /// This build's fish startup file in `conf.d`.
     pub fish_conf: &'static str,
+    /// The build puts the command on PATH (`[install] path_links`, on in
+    /// every brand but a side-by-side preview). Off, a heal makes, changes
+    /// and removes no link and writes no PATH block.
+    pub path_links: bool,
 }
 
 impl Names {
@@ -161,6 +171,7 @@ impl Names {
             block_end: BLOCK_END,
             earlier: BLOCK_EARLIER,
             fish_conf: FISH_CONF,
+            path_links: PATH_LINKS,
         }
     }
 
@@ -1366,6 +1377,12 @@ impl Names {
     /// shim either way.
     #[cfg(unix)]
     pub fn heal_at(&self, home: &Path, input: &HealInput, runs: &Choice) -> Result<HealReport, String> {
+        if !self.path_links {
+            return Err(format!(
+                "{} is not put on PATH by this build: it runs in the app's own terminals",
+                self.name
+            ));
+        }
         // Nothing to link at (a build with no shell CLI and no k5 binary
         // that passes): no link is made or changed.
         let target = match runs {
@@ -1463,10 +1480,9 @@ pub fn boot_heal(exe: &Path) -> Option<Result<HealReport, String>> {
     if !cfg!(target_os = "macos") {
         return None;
     }
-    // A build whose brand never hands a verb to the shell CLI
-    // (`cli.no_bash`, brand/k5-preview) makes no PATH links and writes no
-    // PATH block: every link here runs or falls back to that script.
-    if crate::brand::CLI_NO_BASH {
+    // A build that puts no command on PATH (`[install] path_links` off,
+    // brand/k5-preview) makes no links and writes no PATH block.
+    if !PATH_LINKS {
         return None;
     }
     let names = Names::compiled();
@@ -1509,6 +1525,9 @@ pub fn boot_path_for_staged(staged: &Path) -> Option<Result<PathOutcome, String>
 /// ([`ensure_path_block_as`]).
 #[cfg(unix)]
 pub fn boot_path_for_staged_as(staged: &Path, runs: &Choice) -> Option<Result<PathOutcome, String>> {
+    if !PATH_LINKS {
+        return None;
+    }
     let home = crate::paths::home_dir()?;
     if staged != user_bin_dir(&home).join(CLI_NAME) {
         return None;
@@ -1548,6 +1567,26 @@ pub fn is_our_link(path: &Path) -> bool {
 /// The `names` in `dir` that are K2's links ([`is_our_link`]), in order.
 pub fn our_links_in(dir: &Path, names: &[&str]) -> Vec<PathBuf> {
     names.iter().map(|n| dir.join(n)).filter(|p| is_our_link(p)).collect()
+}
+
+/// Settings' uninstall in `~/.local/bin` (under `home`): K2's links among
+/// [`UNINSTALL_NAMES`]. A build that puts no command on PATH
+/// (`path_links` false) made none, so it removes none: the `k2` and `k5`
+/// there are the installed app's, whatever they point at.
+pub fn uninstall_user_links(home: &Path, path_links: bool) -> Result<Vec<PathBuf>, String> {
+    if !path_links {
+        return Ok(Vec::new());
+    }
+    remove_our_links(&user_bin_dir(home), &UNINSTALL_NAMES)
+}
+
+/// The links in `system_bin` (`/usr/local/bin`) Settings' uninstall
+/// removes: K2's `k2` and `k5`; none in a build with `path_links` false.
+pub fn uninstall_system_links(system_bin: &Path, path_links: bool) -> Vec<PathBuf> {
+    if !path_links {
+        return Vec::new();
+    }
+    our_links_in(system_bin, &[CLI_NAME, K5_NAME])
 }
 
 /// Remove K2's links among `names` in `dir` (the links themselves, never
@@ -1685,6 +1724,57 @@ impl Names {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A build that puts no command on PATH (the preview beside K2) leaves
+    /// the installed app's `~/.local/bin` and `/usr/local/bin` links alone
+    /// on uninstall, and its heal makes none; with the switch on (every
+    /// other brand, K2 too) the uninstall removes them as before.
+    #[cfg(unix)]
+    #[test]
+    fn a_build_with_no_path_links_leaves_the_installed_apps_links() {
+        let root = std::env::temp_dir().join(format!("k2-no-path-links-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let (home, sys) = (root.join("home"), root.join("usr-local-bin"));
+        let bin = user_bin_dir(&home);
+        fs::create_dir_all(&bin).expect("bin");
+        fs::create_dir_all(&sys).expect("system bin");
+        // The installed app's links: the command at its bundled script, the
+        // k5 link at its k5 binary.
+        let app = root.join("Installed.app/Contents/Resources/_up_");
+        let script = app.join("cli").join(CLI_NAME);
+        let binary = app.join(BINARY_FILE);
+        for dir in [&bin, &sys] {
+            std::os::unix::fs::symlink(&script, dir.join(CLI_NAME)).expect("command link");
+            std::os::unix::fs::symlink(&binary, dir.join(K5_NAME)).expect("k5 link");
+        }
+        let links = |dir: &Path| [dir.join(CLI_NAME), dir.join(K5_NAME)];
+        let all_there = |dir: &Path| links(dir).iter().all(|l| fs::symlink_metadata(l).is_ok());
+
+        assert_eq!(uninstall_user_links(&home, false), Ok(Vec::new()));
+        assert!(all_there(&bin), "the user links stay");
+        assert!(uninstall_system_links(&sys, false).is_empty(), "no system link is named for removal");
+
+        let off = Names { path_links: false, ..Names::compiled() };
+        let input = HealInput {
+            cli: &script,
+            legacy_shim: None,
+            system_bin: Some(&sys),
+            shell: Path::new("/bin/zsh"),
+            zdotdir: None,
+            login_path: None,
+            force_path: true,
+        };
+        let heal = off.heal_at(&home, &input, &Choice::Script { note: None });
+        assert!(heal.is_err(), "a heal with no PATH links refuses: {heal:?}");
+        assert!(all_there(&bin) && all_there(&sys), "and touches no link");
+        assert!(!home.join(".zshrc").exists(), "and writes no PATH block");
+
+        assert_eq!(uninstall_system_links(&sys, true), links(&sys).to_vec());
+        let gone = uninstall_user_links(&home, true).expect("uninstall");
+        assert_eq!(gone, links(&bin).to_vec());
+        assert!(links(&bin).iter().all(|l| fs::symlink_metadata(l).is_err()), "removed with the switch on");
+        fs::remove_dir_all(&root).expect("cleanup");
+    }
 
     /// In a build with no shell CLI the binary check's notes
     /// name the brand's command, never k5 (the brand's own name is taken

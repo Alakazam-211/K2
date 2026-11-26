@@ -381,7 +381,7 @@ impl LocalVault {
         *self.audit_mark.lock() = mark;
         drop(conn);
         drop(keys);
-        *self.audit_checks.last_full.lock() = Some(FullAuditCheck { started, outcome });
+        self.audit_checks.record_full(FullAuditCheck { started, outcome });
     }
 
     /// Tests: how many audit rows the checks have MAC-verified.

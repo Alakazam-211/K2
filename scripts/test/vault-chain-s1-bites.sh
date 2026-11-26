@@ -5,7 +5,7 @@
 # compute node from a clean checkout of the branch:
 #   bash scripts/test/vault-chain-s1-bites.sh
 # BITES=<word> runs only the bites whose name holds it (before, nowait,
-# promote, midclean).
+# promote, midclean, lastfinish).
 set -uo pipefail
 cd "$(dirname "$0")/../.."
 export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-4}"
@@ -52,6 +52,9 @@ bite "promote: exhausted follow-ups store a pass" "$C/collectors/logging.rs" \
 bite "midclean: the vault's full check that found a deleted middle row reads clean" "$C/vault.rs" \
     "FullCheckOutcome::Tamper { seq } => Confirmation::Tamper { seq }," "FullCheckOutcome::Tamper { .. } => Confirmation::Clean," \
     "compliance_vault_middle_row_deleted_after_the_walk_is_a_gap_at_its_seq" k2-daemon
+bite "lastfinish: the full check that finished last is kept, whenever it started" crates/k2-vault/src/vault/audit_snapshot.rs \
+    "        if !keep_old {" "        if !keep_old || true {" \
+    "full_check_kept_is_the_one_that_started_later" k2-vault
 
 echo "bites: $pass caught, $fail not"
 [ "$fail" = 0 ]

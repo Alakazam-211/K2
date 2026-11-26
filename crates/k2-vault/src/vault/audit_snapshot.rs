@@ -161,6 +161,31 @@ pub(super) struct AuditChecks {
     pub(super) last_full: Mutex<Option<FullAuditCheck>>,
 }
 
+impl AuditChecks {
+    /// Keep a full check's result (S-1): the check that *started* later is
+    /// kept, whatever order checks finish in (a tick and a rekey can run
+    /// one each at once). So a clean check that started earlier, and may
+    /// have read a row before it was changed, never replaces a finding
+    /// from one that started after it. Same start: a finding wins.
+    pub(super) fn record_full(&self, new: FullAuditCheck) {
+        let mut last = self.last_full.lock();
+        let keep_old = matches!(*last, Some(old) if !replaces(&old, &new));
+        if !keep_old {
+            *last = Some(new);
+        }
+    }
+}
+
+/// Whether `new` replaces the kept `old` ([`AuditChecks::record_full`]).
+fn replaces(old: &FullAuditCheck, new: &FullAuditCheck) -> bool {
+    let tamper = |c: &FullAuditCheck| matches!(c.outcome, FullAuditOutcome::Tamper { .. });
+    match new.started.cmp(&old.started) {
+        std::cmp::Ordering::Greater => true,
+        std::cmp::Ordering::Less => false,
+        std::cmp::Ordering::Equal => tamper(new) || !tamper(old),
+    }
+}
+
 /// Tests only (the `test-util` probe): a step of the check a test can act
 /// on. Carries no row and no key.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -254,8 +279,10 @@ impl LocalVault {
         self.snapshot_check(deadline, limits, wal_checkpoint_bytes, probe)
     }
 
-    /// When the vault's own full audit check last started and what it
-    /// found; `None` before the first. Takes no key and reads no row.
+    /// The vault's own full audit check that started last, of those that
+    /// finished (one that finishes later but started earlier doesn't
+    /// replace it; same start, a finding wins): when it started and what
+    /// it found; `None` before the first. Takes no key and reads no row.
     pub fn last_full_audit_check(&self) -> Option<FullAuditCheck> {
         *self.audit_checks.last_full.lock()
     }
@@ -511,4 +538,50 @@ fn walk(
         }
     }
     Ok(if n < rows { Pass::Done } else { Pass::More })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn at(started: Instant, outcome: FullAuditOutcome) -> FullAuditCheck {
+        FullAuditCheck { started, outcome }
+    }
+
+    /// S-1 (Steward N-a): two full checks overlap (a tick and a rekey).
+    /// The one that started later is kept, whichever finishes last: a clean
+    /// check that started earlier but finished later never replaces the
+    /// later-started check's finding. Same start: the finding wins.
+    #[test]
+    fn full_check_kept_is_the_one_that_started_later() {
+        let early = Instant::now();
+        let late = early + Duration::from_millis(5);
+        let later = late + Duration::from_millis(5);
+        let tamper = FullAuditOutcome::Tamper { seq: 3 };
+
+        // The later-started check finds row 3 and finishes first; the
+        // earlier-started clean one finishes after it.
+        let c = AuditChecks::default();
+        c.record_full(at(late, tamper));
+        c.record_full(at(early, FullAuditOutcome::Clean));
+        assert_eq!(*c.last_full.lock(), Some(at(late, tamper)), "a clean that started earlier never replaces it");
+        c.record_full(at(early, FullAuditOutcome::Failed));
+        assert_eq!(*c.last_full.lock(), Some(at(late, tamper)));
+
+        // Same start: the finding wins, in either finishing order.
+        c.record_full(at(late, FullAuditOutcome::Clean));
+        assert_eq!(*c.last_full.lock(), Some(at(late, tamper)), "same start, clean finishing last");
+        let d = AuditChecks::default();
+        d.record_full(at(late, FullAuditOutcome::Clean));
+        d.record_full(at(late, tamper));
+        assert_eq!(*d.last_full.lock(), Some(at(late, tamper)), "same start, the finding finishing last");
+
+        // A check that started later replaces it, in order.
+        c.record_full(at(later, FullAuditOutcome::Clean));
+        assert_eq!(*c.last_full.lock(), Some(at(later, FullAuditOutcome::Clean)));
+        let e = AuditChecks::default();
+        e.record_full(at(early, FullAuditOutcome::Clean));
+        e.record_full(at(late, tamper));
+        assert_eq!(*e.last_full.lock(), Some(at(late, tamper)));
+    }
 }

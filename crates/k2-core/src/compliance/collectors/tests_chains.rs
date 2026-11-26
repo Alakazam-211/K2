@@ -108,6 +108,7 @@ fn a_walk_waits_for_the_vault_check_and_asks_for_a_follow_up() {
     assert_eq!(stored_vault_item(&engine).status, Status::Unknown, "stored as unknown, never pass");
     assert_eq!(out.follow_ups, vec![FollowUp { check_id: CHECK.into(), after: FOLLOW_UP_DELAY, attempt: 1 }]);
     assert_eq!(FOLLOW_UP_DELAY, Duration::from_secs(75));
+    assert_eq!(CHECKING_REASON, "Checking: waiting for the vault's own full check to agree.");
 
     // An on-demand run that isn't saved shows the same and asks for none.
     let out = rig.run();
@@ -145,7 +146,7 @@ fn a_follow_up_confirms_the_kept_walk() {
 }
 
 /// Steward: a vault check that never completes. After the first run and
-/// both follow-ups the stored result is unknown ("didn't confirm"), never
+/// both follow-ups the stored result is unknown ("didn't agree in time"), never
 /// pass, and no third follow-up is asked for.
 #[test]
 fn exhausted_follow_ups_never_store_a_pass() {
@@ -162,6 +163,7 @@ fn exhausted_follow_ups_never_store_a_pass() {
     let v = stored_vault_item(&engine);
     assert_ne!(v.status, Status::Pass, "never promoted to pass");
     assert_eq!((v.status, v.reason.as_str()), (Status::Unknown, UNCONFIRMED_REASON));
+    assert_eq!(UNCONFIRMED_REASON, "The vault's own full check didn't agree in time, so this isn't a pass. Run the checks again.");
     assert_eq!(rig.walks.load(Ordering::SeqCst), 1);
 }
 

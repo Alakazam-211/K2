@@ -30,12 +30,12 @@
 //!   `k2_daemon::compliance_reads::tests::compliance_vault_middle_row_deleted_after_the_walk_is_a_gap_at_its_seq`.
 //!   Anything else (none yet, one
 //!   that started before the walk finished, one that couldn't read) is
-//!   unknown, "Checking: waiting for the vault's own check to confirm.",
+//!   unknown, "Checking: waiting for the vault's own full check to agree.",
 //!   and the collector asks for a follow-up of this check
 //!   [`FOLLOW_UP_DELAY`] later.
 //! - A follow-up doesn't walk again: it confirms the kept walk. After
 //!   [`MAX_FOLLOW_UPS`] follow-ups that didn't confirm, the line stays
-//!   unknown ("didn't confirm"), never a pass. A walk that broke, didn't
+//!   unknown ("didn't agree in time"), never a pass. A walk that broke, didn't
 //!   finish or couldn't read is reported as before and needs no follow-up.
 //!
 //! **Known limit (stated on the pass, [`VAULT_KNOWN_LIMIT`]).** A plain
@@ -100,10 +100,10 @@ pub const VAULT_KNOWN_LIMIT: &str = concat!(
 );
 
 /// S-1: a walk that passed, waiting for the vault's own check.
-pub const CHECKING_REASON: &str = "Checking: waiting for the vault's own check to confirm.";
+pub const CHECKING_REASON: &str = "Checking: waiting for the vault's own full check to agree.";
 /// S-1: the follow-ups ran out and the vault's own check never confirmed.
 pub const UNCONFIRMED_REASON: &str =
-    "The vault's own check didn't confirm the walk, so it isn't a pass. Run the checks again.";
+    "The vault's own full check didn't agree in time, so this isn't a pass. Run the checks again.";
 
 /// Rebuild the vault chain result from `ChainCheck::facts()`.
 fn chain_from_facts(v: &Value) -> ChainCheck {

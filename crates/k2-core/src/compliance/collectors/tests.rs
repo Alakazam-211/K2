@@ -1319,6 +1319,10 @@ fn collector_copy_makes_no_claims() {
             }
         }
     };
+    // S-1's waiting lines, which a default run doesn't reach.
+    for r in [logging::CHECKING_REASON, logging::UNCONFIRMED_REASON] {
+        check(r, "logging.chains_verify", true);
+    }
     let rig = Rig::new();
     for c in rig.collectors() {
         for d in c.checks() {

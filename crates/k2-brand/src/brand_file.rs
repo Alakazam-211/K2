@@ -3815,7 +3815,15 @@ call_name = "Hub Calls"
             std::fs::write(&file, text).expect("write the copy");
             load(&file, &default_file()).expect_err("a copy of brand/k2 elsewhere is refused")
         };
+        // The password rule is named first: our sign-in zone is ours.
         let err = err_of(&text);
+        let app = default_fields().app_zone;
+        assert!(
+            err.contains(&format!("zones.app {app:?} is k2.dev or a name under it: a password is typed on the sign-in edge")),
+            "{err}"
+        );
+        // With a sign-in zone of its own, our bundle id is named next.
+        let err = err_of(&text.replacen(&format!("app = {app:?}"), "app = \"app.copy.example.invalid\"", 1));
         let bundle = default_fields().bundle_id;
         assert!(
             err.contains(&format!("package.bundle_id is the default brand's own value {bundle:?}: a brand that isn't ours sets its own")),

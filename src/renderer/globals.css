@@ -2269,6 +2269,9 @@ html[data-style="terminal"] .k2-segment[aria-checked="true"]:focus-visible:not([
   pointer-events: none;
 }
 .k2-segment-tip[hidden] { display: none; }
+/* The same tip on the control's right, for a control whose left is a narrow
+   column inside a cut card (the compliance report card's status). */
+.k2-segment-tip[data-tip-side="end"] { right: auto; left: calc(100% + 8px); }
 
 /* Tags: the small uppercase labels (BETA, SOON, NEW, ON, OFF…), ui/Tag.tsx.
    A pill in Glass (--radius-pill) and a chip cut in Terminal (data-k2-chamfer

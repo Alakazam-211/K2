@@ -9,7 +9,7 @@ import { Button, Callout, Segmented, Surface, floatMaterial } from '@/components
 import { ComplianceStatusGlyph, COMPLIANCE_STATUS_COLOR } from '@/components/AgentStatus/ComplianceStatusGlyphs'
 import { formatRelativeTime } from '@/lib/format-relative-time'
 import { useConnectHostStore } from '@/stores/connect-host'
-import { SETTING_ROW_HINT, SettingsLoadState } from '../../controls/SettingControls'
+import { SETTING_LIST_ROW_HOVER, SETTING_ROW_HINT, SettingsLoadState } from '../../controls/SettingControls'
 import { localWhen } from '../../shared/local-time'
 import type { ComplianceCard, ComplianceCheck, ComplianceClient, ComplianceItem, ComplianceStatus } from './compliance-api'
 import {
@@ -67,15 +67,26 @@ import { complianceHref, parseComplianceHref, useComplianceLocation } from './co
 import { EvidenceDrawer, type EvidenceTarget } from './EvidenceDrawer'
 import { FixLine } from './FixLine'
 
-/** How far each depth indents its title (px). Only the title cell moves:
- *  the status column stays at one x at every depth. */
-export const DEPTH_INDENT_PX = 18
+/** The disclosure chevron's slot before every title (an empty slot on a
+ *  row that doesn't open), so titles at one depth start at one x. */
+const CHEVRON_SLOT = 'inline-block w-3 flex-none text-center'
+
+/** Each depth indents its title by the chevron slot and its gap (4.5 steps
+ *  of the spacing scale), so a child's title starts under its parent's
+ *  title text at every density. The row sets `--k2-depth`; only the title
+ *  cell moves, so the status column stays at one x at every depth. */
+export const DEPTH_INDENT = 'pl-[calc(var(--spacing)*4.5*var(--k2-depth,0))]'
 
 /** The row grid: title · status · reason · [owner] · evidence. Every row,
  *  at every depth, uses this template, so the status column lines up. */
 export function rowColumns(ownerShown: boolean): string {
-  return `minmax(0,16rem) 6.5rem minmax(0,1fr)${ownerShown ? ' 5.5rem' : ''} 6rem`
+  return `minmax(0,18rem) 6.5rem minmax(0,1fr)${ownerShown ? ' 5.5rem' : ''} 6rem`
 }
+
+/** An unboxed text link inside a hint line: the Settings link idiom, in
+ *  the error ink, with the shared focus ring. */
+const ERROR_LINK =
+  'relative px-0.5 -mx-0.5 underline underline-offset-2 text-[var(--color-status-error-soft)] hover:text-[var(--color-text-primary)] no-drag cursor-pointer outline-none'
 
 /** While a run is going the card is read again this often. */
 const RUN_POLL_MS = 2000
@@ -97,8 +108,9 @@ function ageText(iso: string | null | undefined, now: number): string {
 
 /** Shape and word, focusable, with the status's meaning in the Segmented
  *  tooltip pattern (role="tooltip", floatMaterial('popover'),
- *  aria-describedby), shown on hover and on keyboard focus. Opens the
- *  evidence. */
+ *  aria-describedby), shown on hover and on keyboard focus. The tip opens
+ *  on the status's right, over the wide reason column, so the narrow title
+ *  column never pushes it past the card's cut edge. Opens the evidence. */
 function StatusCell({ status, onOpen }: { status: ComplianceStatus; onOpen: () => void }): React.JSX.Element {
   const tipId = useId()
   const [tip, setTip] = useState(false)
@@ -125,7 +137,7 @@ function StatusCell({ status, onOpen }: { status: ComplianceStatus; onOpen: () =
           {status}
         </span>
       </button>
-      <span id={tipId} role="tooltip" hidden={!tip} className="k2-segment-tip" {...floatMaterial('popover')}>
+      <span id={tipId} role="tooltip" hidden={!tip} className="k2-segment-tip" data-tip-side="end" {...floatMaterial('popover')}>
         {STATUS_MEANING[status]}
       </span>
     </span>
@@ -134,8 +146,19 @@ function StatusCell({ status, onOpen }: { status: ComplianceStatus; onOpen: () =
 
 // ── Rows ─────────────────────────────────────────────────────────────────
 
+type RowKind = 'area' | 'group' | 'check' | 'item'
+
+/** Title ink by depth: an area is the name of a thing, a group a quiet
+ *  label, a check a row, and an item one step quieter than its check. */
+const TITLE_CLASS: Record<RowKind, string> = {
+  area: 'type-name text-[var(--color-text-primary)]',
+  group: 'type-hint text-[var(--color-text-secondary)]',
+  check: 'type-row text-[var(--color-text-primary)]',
+  item: 'type-row text-[var(--color-text-secondary)]',
+}
+
 interface RowProps {
-  kind: 'area' | 'group' | 'check' | 'item'
+  kind: RowKind
   depth: number
   title: string
   status?: ComplianceStatus
@@ -150,6 +173,10 @@ interface RowProps {
   children?: React.ReactNode
 }
 
+/** One line of the card at any depth. A line that opens has a real
+ *  disclosure button (the title, with the Settings chevron) carrying
+ *  aria-expanded; the whole line also answers the pointer, with the shared
+ *  row hover. The status and Evidence buttons sit beside it, never inside. */
 function Row({
   kind,
   depth,
@@ -158,47 +185,61 @@ function Row({
   reason = '',
   owner,
   ownerShown,
-  open,
+  open = false,
   onToggle,
   onStatus,
   onEvidence,
   testId,
   children,
 }: RowProps): React.JSX.Element {
-  const expandable = onToggle !== undefined
   const name = status ? rowName(title, status, reason) : title
-  return (
-    <div
-      role="treeitem"
-      aria-level={depth + 1}
-      aria-expanded={expandable ? open : undefined}
-      aria-label={name}
-      tabIndex={0}
-      data-compliance-row={kind}
-      data-depth={depth}
-      data-testid={testId}
-      onKeyDown={(e) => {
-        if (e.target !== e.currentTarget || !onToggle) return
-        if (e.key === 'Enter' || e.key === ' ' || (e.key === 'ArrowRight' && !open) || (e.key === 'ArrowLeft' && open)) {
-          e.preventDefault()
-          onToggle()
-        }
-      }}
-      className="outline-none focus-visible:bg-[var(--color-row-hover)]"
+  const groupId = useId()
+  const chevron = (
+    <span
+      aria-hidden="true"
+      className={`${CHEVRON_SLOT} type-row text-[var(--color-text-muted)] group-hover:text-[var(--color-text-primary)] transition-transform ${open ? 'rotate-90' : ''}`}
     >
+      {onToggle ? '›' : ''}
+    </span>
+  )
+  const label = <span className={`min-w-0 break-words ${TITLE_CLASS[kind]}`}>{title}</span>
+  return (
+    <li aria-label={name} data-compliance-row={kind} data-depth={depth} data-testid={testId}>
       <div
         data-row-line=""
         onClick={onToggle}
-        className={`grid items-center gap-x-3 px-4 py-2 ${expandable ? 'cursor-pointer hover:bg-[var(--color-row-hover)]' : ''}`}
+        className={`group grid items-center gap-x-3 px-4 py-2 ${onToggle ? `cursor-pointer ${SETTING_LIST_ROW_HOVER}` : ''}`}
         style={{ gridTemplateColumns: rowColumns(ownerShown) }}
       >
-        <span data-cell="title" className="min-w-0 flex items-center gap-1.5" style={{ paddingLeft: depth * DEPTH_INDENT_PX }}>
-          <span aria-hidden="true" className={`inline-block w-3 type-row text-[var(--color-text-muted)] transition-transform ${open ? 'rotate-90' : ''}`}>
-            {expandable ? '›' : ''}
-          </span>
-          <span className={`truncate ${kind === 'group' ? 'type-hint text-[var(--color-text-secondary)]' : 'type-row text-[var(--color-text-primary)]'}`}>
-            {title}
-          </span>
+        <span data-cell="title" className={`min-w-0 ${DEPTH_INDENT}`} style={{ '--k2-depth': depth } as React.CSSProperties}>
+          {onToggle ? (
+            <button
+              type="button"
+              data-k2-focus=""
+              aria-expanded={open}
+              aria-controls={open ? groupId : undefined}
+              aria-label={name}
+              onClick={(e) => {
+                e.stopPropagation()
+                onToggle()
+              }}
+              onKeyDown={(e) => {
+                if ((e.key === 'ArrowRight' && !open) || (e.key === 'ArrowLeft' && open)) {
+                  e.preventDefault()
+                  onToggle()
+                }
+              }}
+              className="max-w-full inline-flex items-center gap-1.5 text-left no-drag cursor-pointer outline-none"
+            >
+              {chevron}
+              {label}
+            </button>
+          ) : (
+            <span className="flex items-center gap-1.5">
+              {chevron}
+              {label}
+            </span>
+          )}
         </span>
         <span data-cell="status" className="min-w-0">
           {status && onStatus ? <StatusCell status={status} onOpen={onStatus} /> : null}
@@ -207,7 +248,7 @@ function Row({
           {reason}
         </span>
         {ownerShown ? (
-          <span data-cell="owner" className="type-hint text-[var(--color-text-secondary)]">
+          <span data-cell="owner" className="min-w-0 type-hint text-[var(--color-text-secondary)] break-words">
             {owner ?? ''}
           </span>
         ) : null}
@@ -215,6 +256,7 @@ function Row({
           {onEvidence ? (
             <Button
               variant="quiet"
+              className="flex-shrink-0"
               onClick={(e) => {
                 e.stopPropagation()
                 onEvidence()
@@ -225,8 +267,12 @@ function Row({
           ) : null}
         </span>
       </div>
-      {open && children ? <div role="group">{children}</div> : null}
-    </div>
+      {open && children ? (
+        <ul role="list" id={groupId}>
+          {children}
+        </ul>
+      ) : null}
+    </li>
   )
 }
 
@@ -424,7 +470,14 @@ export function ReportCard({ client }: { client: ComplianceClient }): React.JSX.
             onStatus={() => openEvidence(check, item)}
           />
         ))}
-        {check.status === 'gap' && check.fix ? <FixLine fix={check.fix} indent={(depth + 1) * DEPTH_INDENT_PX} /> : null}
+        {check.status === 'gap' && check.fix ? (
+          // Under the check's lines, at its items' title x.
+          <li className="px-4 pb-2">
+            <span className={`block ${DEPTH_INDENT}`} style={{ '--k2-depth': depth + 2 } as React.CSSProperties}>
+              <FixLine fix={check.fix} />
+            </span>
+          </li>
+        ) : null}
       </Row>
     )
   }
@@ -471,19 +524,19 @@ export function ReportCard({ client }: { client: ComplianceClient }): React.JSX.
 
   return (
     <div className="space-y-4" data-testid="compliance-report-card">
-      <p className="type-heading text-[var(--color-text-primary)]" data-testid="compliance-heading">
+      <h3 className="type-heading text-[var(--color-text-primary)]" data-testid="compliance-heading">
         {readinessHeading(card.server, localWhen(card.asOf))}
-      </p>
+      </h3>
       {banner}
 
       {off ? (
-        <Callout tone="info" role="status" data-testid="compliance-off" className="type-row flex items-center justify-between gap-4">
+        <Callout tone="info" role="status" data-testid="compliance-off" className="type-row flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
           <span className="min-w-0">
             {COMPLIANCE_OFF_COPY}
             {role !== 'owner' ? <span className="block mt-0.5" data-testid="compliance-off-who">{COMPLIANCE_OFF_WHO}</span> : null}
           </span>
           {role === 'owner' ? (
-            <Button variant="accent" onClick={() => void turnOn()} disabled={turningOn} data-testid="compliance-turn-on">
+            <Button variant="accent" className="flex-shrink-0" onClick={() => void turnOn()} disabled={turningOn} data-testid="compliance-turn-on">
               {turningOn ? TURNING_ON_LABEL : TURN_ON_LABEL}
             </Button>
           ) : null}
@@ -515,15 +568,15 @@ export function ReportCard({ client }: { client: ComplianceClient }): React.JSX.
               { value: 'unknown', label: <>{FILTER_UNKNOWN} {counts.unknown}</>, buttonProps: { 'data-testid': 'compliance-filter-unknown' } },
             ]}
           />
-          <span className="type-hint text-[var(--color-text-secondary)]" data-testid="compliance-pass-count">
+          <span className="type-hint text-[var(--color-text-secondary)] tabular-nums" data-testid="compliance-pass-count">
             {passCountText(counts.pass)}
           </span>
         </div>
       ) : null}
 
       {/* The card's own health row: last run, failures, warnings, Run checks. */}
-      <div className="flex flex-wrap items-center justify-between gap-3" data-testid="compliance-last-run">
-        <p className="type-hint text-[var(--color-text-secondary)] min-w-0">
+      <div data-k2-line="" className="flex flex-wrap items-center justify-between gap-3" data-testid="compliance-last-run">
+        <p className="type-hint text-[var(--color-text-secondary)] leading-relaxed min-w-0">
           {run ? lastRunText(localWhen(run.finishedAt ?? run.startedAt), ageText(run.finishedAt ?? run.startedAt, now)) : null}
           {run && run.collectorsFailed > 0 ? (
             <>
@@ -531,8 +584,9 @@ export function ReportCard({ client }: { client: ComplianceClient }): React.JSX.
               <button
                 type="button"
                 data-testid="compliance-failed-link"
+                data-k2-focus=""
                 onClick={() => go(complianceHref({ filter: 'all', collectors: failed }))}
-                className="underline text-[var(--color-status-error-text)] no-drag cursor-pointer"
+                className={ERROR_LINK}
               >
                 {collectorsFailedText(run.collectorsFailed)}
               </button>
@@ -544,13 +598,13 @@ export function ReportCard({ client }: { client: ComplianceClient }): React.JSX.
             </span>
           ))}
           {actionError ? (
-            <span className="block text-[var(--color-status-error-text)]" role="alert">
+            <span className="block text-[var(--color-status-error-soft)]" role="alert">
               {actionError}
             </span>
           ) : null}
         </p>
         {elevated ? (
-          <Button onClick={() => void runChecks()} disabled={!!progress || starting} data-testid="compliance-run">
+          <Button className="flex-shrink-0" onClick={() => void runChecks()} disabled={!!progress || starting} data-testid="compliance-run">
             {runLabel}
           </Button>
         ) : null}
@@ -566,14 +620,12 @@ export function ReportCard({ client }: { client: ComplianceClient }): React.JSX.
 
       {areas.length > 0 ? (
         shown.length === 0 ? (
-          <p className={SETTING_ROW_HINT} data-testid="compliance-no-match">
-            {NO_MATCH_COPY}
-          </p>
+          <SettingsLoadState kind="empty" title={NO_MATCH_COPY} testId="compliance-no-match" />
         ) : (
           <Surface chamfer material="tile">
-            <div role="tree" aria-label={REPORT_CARD_TREE_LABEL} data-testid="compliance-tree" className="divide-y divide-[var(--color-border)]">
+            <ul role="list" aria-label={REPORT_CARD_TREE_LABEL} data-testid="compliance-tree" className="divide-y divide-[var(--color-border)]">
               {shown.map(renderArea)}
-            </div>
+            </ul>
           </Surface>
         )
       ) : null}

@@ -8,7 +8,7 @@ import { render, screen, fireEvent, cleanup, waitFor, within } from '@testing-li
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async () => null) }))
 vi.mock('@tauri-apps/api/event', () => ({ emit: vi.fn(async () => {}), listen: vi.fn(async () => () => {}) }))
 
-import { ReportCard, DEPTH_INDENT_PX, rowColumns } from './ReportCard'
+import { ReportCard, DEPTH_INDENT, rowColumns } from './ReportCard'
 import { STATUS_SLOT_PX } from '@/components/AgentStatus/StatusGlyphs'
 import { COMPLIANCE_STATUS_COLOR } from '@/components/AgentStatus/ComplianceStatusGlyphs'
 import {
@@ -39,12 +39,12 @@ async function show(source: ComplianceFixtureName | ComplianceFixture, client?: 
   return container
 }
 
-/** Open every row that opens, until none is left closed. */
+/** Open every row that opens, by its disclosure button, until none is left closed. */
 function expandAll(): void {
   for (let guard = 0; guard < 50; guard++) {
-    const closed = Array.from(document.querySelectorAll<HTMLElement>('[role="treeitem"][aria-expanded="false"]'))
+    const closed = Array.from(document.querySelectorAll<HTMLElement>('[data-compliance-row] button[aria-expanded="false"]'))
     if (closed.length === 0) return
-    for (const row of closed) fireEvent.click(row.querySelector<HTMLElement>('[data-row-line]')!)
+    for (const button of closed) fireEvent.click(button)
   }
   throw new Error('rows kept closing')
 }
@@ -162,8 +162,10 @@ describe('fixed status column', () => {
       const [title, status] = Array.from(l.children) as HTMLElement[]
       expect(title.dataset.cell).toBe('title')
       expect(status.dataset.cell).toBe('status')
-      // Only the title moves with depth.
-      expect(title.style.paddingLeft).toBe(`${depth * DEPTH_INDENT_PX}px`)
+      // Only the title moves with depth: the depth indent, set per row.
+      expect(title.className).toContain(DEPTH_INDENT)
+      expect(title.style.getPropertyValue('--k2-depth')).toBe(String(depth))
+      expect(status.className).not.toContain(DEPTH_INDENT)
       expect(status.style.paddingLeft).toBe('')
       expect(status.style.marginLeft).toBe('')
       expect(status.style.transform).toBe('')
@@ -172,6 +174,40 @@ describe('fixed status column', () => {
       expect(title.querySelector('[data-compliance-status]')).toBeNull()
       if (row.dataset.complianceRow !== 'group') expect(status.querySelector('[data-compliance-status]')).not.toBeNull()
     }
+  })
+})
+
+describe('disclosure', () => {
+  it('a row that opens has a real button with aria-expanded and the Settings chevron; the keyboard opens and closes it', async () => {
+    await show('expected-current-build')
+    const area = screen.getByTestId('compliance-area-access')
+    const toggle = line(area).querySelector<HTMLButtonElement>('[data-cell="title"] > button')!
+    expect(toggle.tagName).toBe('BUTTON')
+    expect(toggle.getAttribute('type')).toBe('button')
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    expect(toggle.hasAttribute('data-k2-focus')).toBe(true)
+    expect(toggle.querySelector('[aria-hidden="true"]')!.textContent).toBe('›')
+    // The status and Evidence buttons sit beside it, never inside.
+    expect(toggle.querySelector('button')).toBeNull()
+
+    fireEvent.click(toggle)
+    expect(toggle.getAttribute('aria-expanded')).toBe('true')
+    const group = document.getElementById(toggle.getAttribute('aria-controls')!)!
+    expect(group.tagName).toBe('UL')
+    expect(area.contains(group)).toBe(true)
+    fireEvent.keyDown(toggle, { key: 'ArrowLeft' })
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    fireEvent.keyDown(toggle, { key: 'ArrowRight' })
+    expect(toggle.getAttribute('aria-expanded')).toBe('true')
+  })
+
+  it('a line that doesn’t open has no button for it, and keeps the chevron’s slot', async () => {
+    await show('expected-current-build')
+    expandAll()
+    const item = rows().find((r) => r.dataset.complianceRow === 'item')!
+    const title = line(item).querySelector<HTMLElement>('[data-cell="title"]')!
+    expect(title.querySelector('button')).toBeNull()
+    expect(title.querySelector('[aria-hidden="true"]')!.textContent).toBe('')
   })
 })
 
@@ -284,7 +320,7 @@ describe('running', () => {
 describe('screen readers', () => {
   it('each row’s accessible name is "<title>, <status>: <reason>"; no title attributes; the meaning is a tooltip', async () => {
     await show('expected-current-build')
-    const access = screen.getByRole('treeitem', { name: 'Access, gap: 5 standing grants have no expiry or review' })
+    const access = screen.getByRole('listitem', { name: 'Access, gap: 5 standing grants have no expiry or review' })
     expect(access.dataset.complianceRow).toBe('area')
     expandAll()
     for (const r of rows()) {
@@ -297,6 +333,9 @@ describe('screen readers', () => {
       const reason = line(r).querySelector('[data-cell="reason"]')!.textContent
       const title = line(r).querySelector('[data-cell="title"]')!.textContent!.replace(/^›/, '')
       expect(name).toBe(`${title}, ${word}: ${reason}`)
+      // A row's disclosure button carries the same name.
+      const toggle = line(r).querySelector('[data-cell="title"] > button')
+      if (toggle) expect(toggle.getAttribute('aria-label')).toBe(name)
     }
     expect(screen.getByTestId('compliance-tree').querySelectorAll('[title]').length).toBe(0)
 

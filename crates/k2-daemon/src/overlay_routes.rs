@@ -1211,6 +1211,20 @@ fn handle_get_thread_latest(params: &HashMap<String, String>) -> CliResponse {
             let guest = request_skin().is_some();
             let window = if guest { THREAD_LATEST_GUEST_WINDOW } else { 1 };
             match overlay::read_thread_page(&resolved.conversation_id, None, None, window) {
+                // cards=3: an App user's preview of an admin card is the
+                // stub's line (nothing named); without it, skipped as before.
+                Ok(page) if guest && seen.v3 && page.items.last().is_some_and(|i| i.doc.is_action_card()) => {
+                    let item = page.items.last().expect("checked");
+                    serde_json::json!({
+                        "addr": addr,
+                        "conversationId": resolved.conversation_id,
+                        "seq": item.seq,
+                        "at": item.doc.created_at,
+                        "kind": crate::card_view::STUB_KIND,
+                        "preview": crate::card_view::stub(&item.doc)["text"],
+                        "attachmentCount": 0,
+                    })
+                }
                 Ok(page) => match page.items.iter().rev().find(|i| !guest || !i.doc.is_action_card()).map(|i| seen.item(i)) {
                     Some(item) => {
                         let mut row = serde_json::json!({

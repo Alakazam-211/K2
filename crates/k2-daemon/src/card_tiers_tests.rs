@@ -102,6 +102,32 @@ fn t_mig_6_a_persons_general_off_sticks() {
     assert_eq!(raw["generalCards"], false, "{raw}");
 }
 
+/// T-PAY-1: no catalog action and no general kind names a billing,
+/// purchase or payment route; and the catalog is admin tier only (every
+/// floor Owner, Admin or GardenOwner: no Member floor), so nothing general
+/// hides in it.
+#[test]
+fn t_pay_1_no_card_moves_money_and_the_catalog_is_admin_only() {
+    let money = ["billing", "purchase", "payment", "stripe", "checkout", "invoice"];
+    for r in crate::permission::actions::all() {
+        let spec = r.spec;
+        for word in money {
+            assert!(!spec.id.contains(word), "{} names money", spec.id);
+            for w in spec.walls {
+                assert!(!w.route_prefix.contains(word), "{}: wall {} names money", spec.id, w.route_prefix);
+            }
+        }
+        assert!(
+            matches!(spec.floor, k2_core::permission::catalog::Floor::Owner | k2_core::permission::catalog::Floor::Admin | k2_core::permission::catalog::Floor::GardenOwner),
+            "{}: a catalog action is admin tier",
+            spec.id
+        );
+    }
+    for (kind, ..) in crate::card_sample::KINDS {
+        assert!(money.iter().all(|w| !kind.contains(w)), "{kind}");
+    }
+}
+
 /// T-GATE-6 (keys): nothing while the tiers are off; with them on
 /// `card-tiers-v1`, `cards-general-v1` while general is on, and
 /// `card-answers-v1`. A flip publishes (sync reports it).

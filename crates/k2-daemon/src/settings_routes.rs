@@ -201,10 +201,6 @@ const OWNER_ONLY_KEYS: &[&str] = &[
     // server's general-tier switch, and the tiers build switch.
     "generalCards",
     "cardTiers",
-    // Permission card tiers (prd-permission-card-tiers-v1 §3.1): the
-    // server's general-tier switch, and the tiers build switch.
-    "generalCards",
-    "cardTiers",
     // Garden access lists (prd-garden-access-v1 G0): always on from 0.46.3
     // (`app_settings::update` refuses false); still Owner-only to send.
     "gardenAccess",

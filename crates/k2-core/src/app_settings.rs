@@ -654,8 +654,8 @@ pub struct AppSettings {
     pub permission_approvers: Vec<String>,
     /// "Cards agents send their person" (prd-permission-card-tiers-v1 §3.1,
     /// wire `generalCards`): the server's general-tier switch. An agent may
-    /// ask its own person a choice, a secret, a signature and similar
-    /// questions about the person's own things while this and the agent's
+    /// ask its own person a choice, a secret and similar questions about
+    /// the person's own things while this and the agent's
     /// own `agents_can_ask_person` (0339, default on) are on. Owner-only to
     /// change. **Default ON**, with no write pass: a person's off is stored
     /// and sticks. Read only while [`Self::card_tiers`] is on.
@@ -664,25 +664,7 @@ pub struct AppSettings {
     /// The card tiers build switch (wire `cardTiers`, env force-on
     /// `K2_CARD_TIERS=1`; prd-permission-card-tiers-v1 §3.1). Off (the
     /// default): K2 behaves as before the tiers (choices and secrets
-    /// ungated, signatures behind `approve.request`, one switch pair), except
-    /// that every card answer is written to the answer record. Owner-only.
-    /// On the retirement ledger: default on at the flip release, removed a
-    /// release later.
-    #[serde(default)]
-    pub card_tiers: bool,
-    /// "Cards agents send their person" (prd-permission-card-tiers-v1 §3.1,
-    /// wire `generalCards`): the server's general-tier switch. An agent may
-    /// ask its own person a choice, a secret, a signature and similar
-    /// questions about the person's own things while this and the agent's
-    /// own `agents_can_ask_person` (0339, default on) are on. Owner-only to
-    /// change. **Default ON**, with no write pass: a person's off is stored
-    /// and sticks. Read only while [`Self::card_tiers`] is on.
-    #[serde(default = "default_true")]
-    pub general_cards: bool,
-    /// The card tiers build switch (wire `cardTiers`, env force-on
-    /// `K2_CARD_TIERS=1`; prd-permission-card-tiers-v1 §3.1). Off (the
-    /// default): K2 behaves as before the tiers (choices and secrets
-    /// ungated, signatures behind `approve.request`, one switch pair), except
+    /// ungated, one switch pair), except
     /// that every card answer is written to the answer record. Owner-only.
     /// On the retirement ledger: default on at the flip release, removed a
     /// release later.
@@ -1508,8 +1490,6 @@ impl Default for AppSettings {
             permission_cards: true,
             permission_cards_default_applied: false,
             permission_approvers: Vec::new(),
-            general_cards: true,
-            card_tiers: false,
             general_cards: true,
             card_tiers: false,
             garden_access: true,

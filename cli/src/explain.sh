@@ -84,7 +84,8 @@ if row.get("aliases"):
 # kit's page (or its JSON with JSON=1) and exits with the kit's exit; a
 # refusal by its row (exit the row's); a 404 or 405 (an older daemon with
 # no such route) one line saying to update it, exit 1; any other error as
-# k2 board prints it.
+# k2 board prints it. With no port and no session socket it sends nothing:
+# _k2_need_port's line, exit 2, as k5 answers it.
 #
 # A 403 on the cell socket can be an older daemon too: before 0.46.17 the
 # socket doesn't count this route as an agent verb, so it answers "Invalid
@@ -94,6 +95,9 @@ if row.get("aliases"):
 # line; any other version, or no answer, the refusal as before.
 _explain_kit() {
     local id="$1" json_out="$2" query sock dver older=0
+    # The same connection check as every other verb: no port and no
+    # session socket, nothing is sent (_k2_need_port, exit 2).
+    _k2_need_port
     query="id=$(urlencode "$id")"
     [ "$json_out" = 1 ] && query="${query}&json=1"
     _compute_split "$(_compute_send GET /cli/kit/explain "$query")"

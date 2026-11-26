@@ -29,6 +29,36 @@ _compute_assign_path() {
     printf '%s%sassign=%s' "$path" "$sep" "$(urlencode "$_K2_ASSIGN")"
 }
 
+# A call to this machine's daemon needs its port, as every other verb's
+# connection check asks (cli-tools-policy.sh, "Cannot connect to K2").
+# With none set and none on disk, BASE_URL ends in ":" and curl would read
+# the empty port as the scheme's default. The verbs below check first and
+# send nothing; the line is the one k5 prints for it
+# (crates/k5-cli/src/families/explain.rs, no_port_line).
+_K2_NO_PORT_LINE="K2's server isn't set up on this machine (no port on disk); start it first"
+
+# True when BASE_URL names a port, or is a remote base (_apply_remote_host
+# appends none).
+_k2_base_has_port() {
+    case "${BASE_URL:-}" in *:) return 1 ;; esac
+    return 0
+}
+
+# _k2_need_port: for a verb that skips the connection check and still
+# calls this machine's daemon (k2 explain <kit id>, k2 postal send and
+# route). Returns when there is a port, or a session socket with a
+# passport to send on; else the line above, exit 2, nothing sent.
+_k2_need_port() {
+    _k2_base_has_port && return 0
+    local sock
+    sock="$(_hook_sock)"
+    if [ -n "$sock" ] && [ -S "$sock" ] && ! _cli_skip_uds && [ -n "${SCOPED_TOKEN:-}" ]; then
+        return 0
+    fi
+    echo "$_K2_NO_PORT_LINE" >&2
+    exit 2
+}
+
 # _compute_send METHOD PATH [payload] [tcp] → `<body>\n<status>` on stdout.
 # GET payload = urlencoded query; POST payload = JSON body.
 #
@@ -68,6 +98,13 @@ _compute_send() {
             _cli_send_unanswered "$path" "$t0" 0 $'\n000'
             return
         fi
+    fi
+    # TCP with no port: nothing is sent (_k2_base_has_port); the caller
+    # reads status 000.
+    if ! _k2_base_has_port; then
+        echo "$_K2_NO_PORT_LINE" >&2
+        printf '\n000'
+        return 0
     fi
     # TCP: in a session whose cell socket failed, the passport, never the
     # owner token from disk (_k2_sock_fallback_token). `tcp` callers chose

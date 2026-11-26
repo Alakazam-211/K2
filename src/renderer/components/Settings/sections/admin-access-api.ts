@@ -55,12 +55,71 @@ export function userPost(suffix: string, body?: unknown): Promise<Response> {
  *  and its name when the server has more than one. `null`: cancelled. */
 export type OwnerCheckAsk = (q: { secretId: string; login: string | null }) => Promise<{ username?: string; password: string } | null>
 
-let ownerCheckAsk: OwnerCheckAsk | null = null
+const ownerCheckAsks: OwnerCheckAsk[] = []
 
-/** The Settings panel that shows the owner-check sheet registers it here
- *  (and `null` when it goes away). */
+/** The latest mounted owner-check sheet (`OwnerCheckHost`), if any. */
+function currentOwnerCheckAsk(): OwnerCheckAsk | null {
+  return ownerCheckAsks[ownerCheckAsks.length - 1] ?? null
+}
+
+/** A mounted owner-check sheet registers itself; the returned function
+ *  takes it away again (on unmount). */
+export function registerOwnerCheckAsk(ask: OwnerCheckAsk): () => void {
+  ownerCheckAsks.push(ask)
+  return () => {
+    const i = ownerCheckAsks.lastIndexOf(ask)
+    if (i >= 0) ownerCheckAsks.splice(i, 1)
+  }
+}
+
+/** Tests: replace every registered sheet with `ask` (or none). */
 export function setOwnerCheckAsk(ask: OwnerCheckAsk | null): void {
-  ownerCheckAsk = ask
+  ownerCheckAsks.length = 0
+  if (ask) ownerCheckAsks.push(ask)
+}
+
+/** Trade an owner login's password for a one-time confirm for `secretId`
+ *  (`null`: cancelled, or this server offers no such check). */
+async function ownerCheckToken(secretId: string): Promise<string | null> {
+  const ask = currentOwnerCheckAsk()
+  if (!ask) return null
+  const confirm = vaultConfirmOn(primaryScope())
+  const started = await confirm.start('owner-login', secretId)
+  if (!started.methods.includes('owner-login-password')) return null
+  const answer = await ask({ secretId, login: started.login ?? null })
+  if (!answer) return null
+  const { token } = await confirm.finish({
+    action: 'owner-login',
+    secretId,
+    method: 'owner-login-password',
+    username: answer.username || started.login || undefined,
+    password: answer.password,
+  })
+  return token
+}
+
+/** The step's `secretId` when `body` is the daemon's "needs this computer's
+ *  own check" refusal for an owner-login step, else `null`. */
+function ownerCheckSecret(body: unknown): string | null {
+  const b = body as { error?: { code?: unknown }; confirm?: { action?: unknown; secretId?: unknown } } | null
+  const c = b?.confirm
+  if (b?.error?.code !== 'vault_presence_required' || c?.action !== 'owner-login' || typeof c.secretId !== 'string') return null
+  return c.secretId
+}
+
+/** 0.46.19: run `send` (a daemonCliPost-based call that throws on a
+ *  refusal); when the daemon asks for this computer's own check on a Linux
+ *  server, ask the owner, confirm, and run `send` again with the token. */
+export async function withOwnerCheck<T>(send: (confirmToken?: string) => Promise<T>): Promise<T> {
+  try {
+    return await send()
+  } catch (e) {
+    const secretId = ownerCheckSecret((e as { body?: unknown } | null)?.body ?? null)
+    if (!secretId) throw e
+    const token = await ownerCheckToken(secretId)
+    if (!token) throw e
+    return send(token)
+  }
 }
 
 /** 0.46.19: POST /cli/users<suffix> for a change that, from the owner key,
@@ -73,23 +132,10 @@ export function setOwnerCheckAsk(ask: OwnerCheckAsk | null): void {
 export async function userPostChecked(suffix: string, body: Record<string, unknown>): Promise<Response> {
   const res = await userPost(suffix, body)
   if (res.status !== 403 && res.status !== 409) return res
-  const parsed = (await res.clone().json().catch(() => null)) as { error?: { code?: unknown }; confirm?: { action?: unknown; secretId?: unknown } } | null
-  const c = parsed?.confirm
-  if (parsed?.error?.code !== 'vault_presence_required' || c?.action !== 'owner-login' || typeof c.secretId !== 'string') return res
-  const ask = ownerCheckAsk
-  if (!ask) return res
-  const confirm = vaultConfirmOn(primaryScope())
-  const started = await confirm.start('owner-login', c.secretId)
-  if (!started.methods.includes('owner-login-password')) return res
-  const answer = await ask({ secretId: c.secretId, login: started.login ?? null })
-  if (!answer) return res
-  const { token } = await confirm.finish({
-    action: 'owner-login',
-    secretId: c.secretId,
-    method: 'owner-login-password',
-    username: answer.username || started.login || undefined,
-    password: answer.password,
-  })
+  const secretId = ownerCheckSecret(await res.clone().json().catch(() => null))
+  if (!secretId) return res
+  const token = await ownerCheckToken(secretId)
+  if (!token) return res
   return userPost(suffix, { ...body, confirmToken: token })
 }
 

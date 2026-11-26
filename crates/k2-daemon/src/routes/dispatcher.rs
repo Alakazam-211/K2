@@ -187,6 +187,19 @@ impl Ingress {
         }
     }
 
+    /// 0.46.19, remote desktop's "same machine": a request whose socket is
+    /// loopback is this computer whatever proxy headers it sends. No proxy
+    /// of ours reaches the main listener from loopback (the Connect tunnel
+    /// has its own listener, `Tunnel`), so an `X-Forwarded-For` there names
+    /// nothing we can trust.
+    pub fn for_desktop(self, peer: Option<std::net::IpAddr>) -> Self {
+        if self == Ingress::Lan && peer.is_some_and(|ip| ip.is_loopback()) {
+            Ingress::Loopback
+        } else {
+            self
+        }
+    }
+
     /// The audit-log token (L1 `ingress` field for un-attested requests).
     pub fn as_str(self) -> &'static str {
         match self {
@@ -319,9 +332,17 @@ async fn device_pair_code(
             return dev::password_invalid();
         }
     }
+    // 0.46.19: counted before the owner check, so a refused attempt counts
+    // too and nothing can raise this computer's prompt past the limit.
+    if limiter.check_and_record_with_limit(&format!("pair-code:{target}"), dev::MINT_LIMIT, limiter.now())
+        == crate::login_throttle::Verdict::Limited
+    {
+        audit(&target, "rate_limited");
+        return dev::rate_limited();
+    }
     if caller == crate::connect_device_routes::Caller::OwnerToken {
-        // 0.46.19: the owner token (which agents on this computer can read)
-        // pairs the owner's own login only after this computer's own user
+        // 0.46.19: the owner token pairs the owner's own login only after
+        // this computer's own user
         // check: Touch ID or the Mac's password right here, or a token from
         // it (an owner login's password on a Linux server).
         let (binding_user, token) = (target.clone(), req.confirm_token.clone());
@@ -334,12 +355,6 @@ async fn device_pair_code(
             audit(&target, "refused_confirm");
             return r;
         }
-    }
-    if limiter.check_and_record_with_limit(&format!("pair-code:{target}"), dev::MINT_LIMIT, limiter.now())
-        == crate::login_throttle::Verdict::Limited
-    {
-        audit(&target, "rate_limited");
-        return dev::rate_limited();
     }
     let host = crate::boot_status::public_host();
     let (t, a) = (target.clone(), actor.clone());
@@ -2652,6 +2667,7 @@ async fn handle_one_request(
         // handler's gate refuses everything else before the upgrade.
         "/cli/desktop/stream" => {
             let params = super::http::parse_params(&path, &query);
+            let ingress = ingress.for_desktop(peer_ip(stream));
             let path = match ingress {
                 Ingress::Loopback => k2_core::sim::stream::ViewerPath::Local,
                 Ingress::Lan => k2_core::sim::stream::ViewerPath::Lan,
@@ -4174,7 +4190,8 @@ async fn handle_one_request(
                 .unwrap_or_default();
             let params = super::http::parse_params(&path, &query);
             let ip = client_ip_for(ingress, stream).map(|i| i.to_string()).unwrap_or_else(|| "-".to_string());
-            let ingress_label = ingress.as_str().to_string();
+            // 0.46.19: a loopback socket is this computer for remote desktop.
+            let ingress_label = ingress.for_desktop(peer_ip(stream)).as_str().to_string();
             let p_owned = p.to_string();
             let r = tokio::task::spawn_blocking(move || {
                 let req = crate::desktop::routes::Req {
@@ -16722,6 +16739,20 @@ fn auth_scope_failure(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 0.46.19 (M1): for remote desktop, a loopback socket is this computer
+    /// whatever proxy headers it sends (they reclassify it Lan for logins);
+    /// a LAN peer stays Lan and the tunnel stays the tunnel.
+    #[test]
+    fn a_loopback_socket_is_this_computer_for_remote_desktop() {
+        let loopback = Some(std::net::IpAddr::from([127, 0, 0, 1]));
+        let lan = Some(std::net::IpAddr::from([192, 168, 1, 20]));
+        let proxied = Ingress::Loopback.reclassify_proxied("GET /cli/desktop/ticket HTTP/1.1\r\nX-Forwarded-For: 203.0.113.9\r\n\r\n");
+        assert_eq!(proxied, Ingress::Lan, "logins still count it as Lan");
+        assert_eq!(proxied.for_desktop(loopback), Ingress::Loopback);
+        assert_eq!(Ingress::Lan.for_desktop(lan), Ingress::Lan);
+        assert_eq!(Ingress::Loopback.for_desktop(loopback), Ingress::Loopback);
+    }
 
     #[test]
     fn tunnel_route_audit_logs_mutations_with_caller_and_never_reads() {

@@ -603,6 +603,25 @@ fn owner_accounts_write(people: &People, actor: &Actor, body: &[u8]) -> CliRespo
         }
     }
     accounts.sort();
+    // 0.46.19: linking a login to the owner (it then chats and moderates as
+    // the owner) takes this computer's own user check for each login newly
+    // linked (`link:<login>`); unlinking takes none. One new login per
+    // request when the check comes as a token (it is bound to one login).
+    let already: Vec<String> = people.linked.iter().map(|l| l.trim().to_ascii_lowercase()).collect();
+    let token = v.get("confirmToken").and_then(|t| t.as_str());
+    for name in accounts.iter().filter(|n| !already.contains(n)) {
+        if let Err(r) = crate::connect_users_routes::owner_login_gate("link", name, token) {
+            k2_core::auth_audit::record(&k2_core::auth_audit::AuditEvent::new(
+                "owner.accounts.set",
+                OWNER,
+                format!("refused link={name}"),
+                "-",
+                "-",
+                "cli",
+            ));
+            return r;
+        }
+    }
     if let Err(e) = k2_core::app_settings::update(serde_json::json!({ "ownerAccounts": accounts })) {
         return error("500 Internal Server Error", "store", e);
     }
@@ -901,8 +920,27 @@ mod tests {
     struct Fixture {
         _home: TempHome,
         _db: k2_core::db::TestDbGuard,
+        _check: Check,
         alpha: String,
         beta: String,
+    }
+
+    /// This computer's own check for the test thread (0.46.19: linking a
+    /// login to the owner asks it), approved unless a test says otherwise;
+    /// cleared on drop.
+    struct Check;
+
+    impl Check {
+        fn answers(method: Option<&'static str>, approve: bool) -> Check {
+            crate::vault_routes::presence::fake::set(Some(crate::vault_routes::presence::fake::Fake { method, approve }));
+            Check
+        }
+    }
+
+    impl Drop for Check {
+        fn drop(&mut self) {
+            crate::vault_routes::presence::fake::set(None);
+        }
     }
 
     fn fixture() -> Fixture {
@@ -921,7 +959,8 @@ mod tests {
                 .expect("seed project");
             }
         }
-        Fixture { _home: home, _db: db, alpha, beta }
+        let check = Check::answers(Some(crate::vault_routes::presence::LOCAL_AUTH), true);
+        Fixture { _home: home, _db: db, _check: check, alpha, beta }
     }
 
     fn add(name: &str, role: Role) {
@@ -1126,6 +1165,49 @@ mod tests {
         // Unknown people are usage errors.
         let r = post(ADMIN_SET_PATH, serde_json::json!({ "principal": "ghost", "server": { "enabled": false } }), &Actor::owner_token());
         assert_eq!(r.status, "400 Bad Request", "{}", r.body);
+    }
+
+    /// 0.46.19 (M2): linking a login to the owner takes this computer's own
+    /// check, bound to that login (`link:<login>`): no check, or declined,
+    /// and nothing is linked (the refusal is audited); approved, it is.
+    /// Unlinking takes none. A Member on the list is never the owner person.
+    #[test]
+    fn linking_a_login_to_the_owner_needs_this_computers_check_and_an_admin_login() {
+        use crate::vault_routes::presence;
+        let _f = fixture();
+        add("lnk_adm", Role::Admin);
+        add("lnk_mem", Role::Member);
+        for (method, code) in [(None, presence::CODE), (Some(presence::LOCAL_AUTH), "confirm_failed")] {
+            let _c = Check::answers(method, false);
+            let r = post(OWNER_ACCOUNTS_PATH, serde_json::json!({ "accounts": ["lnk_adm"] }), &Actor::owner_token());
+            assert_eq!(r.status, "403 Forbidden", "{}", r.body);
+            let v: serde_json::Value = serde_json::from_str(&r.body).expect("json");
+            assert_eq!(v["error"]["code"], code, "{v}");
+            if method.is_none() {
+                assert_eq!(v["confirm"]["secretId"], "link:lnk_adm", "{v}");
+            }
+            assert!(k2_core::app_settings::load().owner_accounts.is_empty(), "nothing linked");
+        }
+        let v = ok(post(OWNER_ACCOUNTS_PATH, serde_json::json!({ "accounts": ["lnk_adm"] }), &Actor::owner_token()));
+        assert_eq!(v["accounts"], serde_json::json!(["lnk_adm"]));
+        assert!(presence::fake::last_prompt().is_some_and(|p| p.contains("treat login lnk_adm as you, the owner")), "{:?}", presence::fake::last_prompt());
+        // Unlinking: no check.
+        {
+            let _c = Check::answers(None, false);
+            let v = ok(post(OWNER_ACCOUNTS_PATH, serde_json::json!({ "accounts": [] }), &Actor::owner_token()));
+            assert_eq!(v["accounts"], serde_json::json!([]));
+        }
+        // A Member on the list (approved) is listed but never the owner.
+        ok(post(OWNER_ACCOUNTS_PATH, serde_json::json!({ "accounts": ["lnk_mem"] }), &Actor::owner_token()));
+        let people = People::load().expect("people");
+        assert!(!people.is_linked("lnk_mem"), "a Member is never linked");
+        assert_eq!(people.person_key("lnk_mem"), "lnk_mem");
+        assert_eq!(ok(get(PREFS_PATH, &Actor::login("lnk_mem")))["principal"], "lnk_mem");
+        let rows = k2_core::auth_audit::tail(50).expect("audit");
+        assert!(
+            rows.iter().any(|e| e["outcome"].as_str().is_some_and(|o| o.contains("refused link=lnk_adm"))),
+            "the refusal is audited: {rows:?}"
+        );
     }
 
     /// Owner-linked accounts (Rosson 2026-10-11): a linked Admin login and

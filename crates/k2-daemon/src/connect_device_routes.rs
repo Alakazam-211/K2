@@ -347,7 +347,15 @@ pub fn pair_again() -> CliResponse {
     CliResponse {
         status: "403 Forbidden",
         content_type: "application/json",
-        body: json!({ "ok": false, "error": { "code": PAIR_AGAIN, "hint": PAIR_AGAIN_HINT, "details": pair_again_details() } }).to_string(),
+        // The code and reason at the top too, as the desktop stream's
+        // refusal has them (a phone may read either).
+        body: json!({
+            "ok": false,
+            "code": PAIR_AGAIN,
+            "reason": PAIR_AGAIN_REASON,
+            "error": { "code": PAIR_AGAIN, "hint": PAIR_AGAIN_HINT, "details": pair_again_details() },
+        })
+        .to_string(),
     }
 }
 

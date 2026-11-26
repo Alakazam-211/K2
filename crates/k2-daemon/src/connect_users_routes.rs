@@ -437,9 +437,9 @@ pub fn set_password_reply(actor: &SetPasswordActor, body: &[u8]) -> SetPasswordR
             .to_string(),
         });
     }
-    // 0.46.19: every login, not only an owner login. A password the owner
-    // token set is one the token's holder knows, and a login's password
-    // passes the vault's own checks and pairs that login's phone.
+    // 0.46.19: every login, not only an owner login: a login's password
+    // passes the vault's own checks and pairs that login's phone, so a new
+    // one is set only after this computer's own user check.
     if matches!(actor, SetPasswordActor::OwnerToken) {
         if let Err(r) = owner_login_gate("password", &target, req.confirm_token.as_deref()) {
             return refused(r);
@@ -1933,7 +1933,7 @@ mod tests {
             assert!(matches!(connect_users::check_and_record("chk_mem", "another pw 123"), connect_users::LoginOutcome::Ok));
             assert_eq!(
                 presence::fake::last_prompt().as_deref(),
-                Some(format!("{}: set a new password for login chk_mem", k2_core::brand::PRODUCT_NAME).as_str())
+                Some(format!("{}: set a new password for login chk_mem{}", k2_core::brand::PRODUCT_NAME, presence::ASKED_BY_OWNER_KEY).as_str())
             );
         });
     }
@@ -1981,7 +1981,7 @@ mod tests {
                 assert_eq!(connect_users::role_for_user("adm_new"), Some(connect_users::Role::Admin));
                 assert_eq!(
                     presence::fake::last_prompt().as_deref(),
-                    Some(format!("{}: make login adm_new an admin of this server", k2_core::brand::PRODUCT_NAME).as_str())
+                    Some(format!("{}: make login adm_new an admin of this server{}", k2_core::brand::PRODUCT_NAME, presence::ASKED_BY_OWNER_KEY).as_str())
                 );
             }
             // Turning a disabled Admin login back on.

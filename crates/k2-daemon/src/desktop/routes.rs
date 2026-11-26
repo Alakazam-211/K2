@@ -557,8 +557,8 @@ fn status(p: &Principal, a: &Access, desktop: &str) -> CliResponse {
     ok(v)
 }
 
-/// 0.46.19: turning Remote desktop on with the owner token (which agents on
-/// this computer can read) takes this computer's own user check, bound to
+/// 0.46.19: turning Remote desktop on with the owner token takes this
+/// computer's own user check, bound to
 /// `desktop:<switch>`: Touch ID or the Mac's password right here, or a
 /// `confirmToken` from it (an owner login's password on a Linux server).
 /// An Owner login signed in with its password needs none; turning it off,
@@ -752,6 +752,18 @@ fn grant(p: &Principal, body: &Value, req: &Req<'_>, desktop: &str) -> CliRespon
     };
     if let Err(e) = grants::check(&facts, mode) {
         return grant_error(&e);
+    }
+    // 0.46.19: letting a login watch this computer's screen, from the owner
+    // token or a K2 shell tab, takes this computer's own user check, bound
+    // to that login (`grant:<login>`). An Owner login signed in with its
+    // password needs none.
+    if matches!(p, Principal::OwnerToken | Principal::Shell) {
+        if let Err(r) = crate::connect_users_routes::owner_login_gate("grant", &facts.username, str_field(body, "confirmToken")) {
+            if let Err(a) = audit_first(&line(Event::Grant, desktop, p, req).target(&facts.username).mode(mode.as_str()).outcome("refused_confirm")) {
+                return a;
+            }
+            return r;
+        }
     }
     if let Err(r) = audit_first(&line(Event::Grant, desktop, p, req).target(&facts.username).mode(mode.as_str())) {
         return r;

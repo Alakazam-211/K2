@@ -63,7 +63,7 @@ afterEach(() => {
 
 const PHONE = {
   id: 'sess-1',
-  username: 'rosson',
+  username: 'oona',
   deviceId: 'ios-1',
   name: '<img src=x onerror=alert(1)>',
   createdAt: '2026-10-24T10:00:00Z',
@@ -73,16 +73,16 @@ const PHONE = {
   current: false,
 }
 
-const PAIRS_AS_ONE = { user: 'rosson', source: 'owner-linked', needsPassword: false, choices: ['rosson'] }
+const PAIRS_AS_ONE = { user: 'oona', source: 'owner-linked', needsPassword: false, choices: ['oona'] }
 
 const CODE = {
   ok: true,
   code: 'K2P-AAAAA-BBBBB-CCCCC-DDDDD',
-  user: 'rosson',
+  user: 'oona',
   expiresAt: '2026-10-24T10:10:00Z',
   expiresInSecs: 600,
-  host: 'rosson.k2.dev',
-  pairUrl: 'https://rosson.k2.dev/pair#K2P-AAAAA-BBBBB-CCCCC-DDDDD',
+  host: 'oona.k2.dev',
+  pairUrl: 'https://oona.k2.dev/pair#K2P-AAAAA-BBBBB-CCCCC-DDDDD',
   qr: { size: 2, rows: ['10', '01'] },
 }
 
@@ -95,14 +95,14 @@ describe('phone-pairing-api parsers', () => {
     const v = parseDevices({
       ok: true,
       devices: [PHONE, null, 3],
-      pairAs: { user: 'rosson', source: 'owner-linked', needsPassword: false, choices: ['ada', 7, 'rosson'] },
+      pairAs: { user: 'oona', source: 'owner-linked', needsPassword: false, choices: ['ada', 7, 'oona'] },
     })
     expect(v.devices).toHaveLength(1)
     expect(v.pairAs).toEqual({
-      user: 'rosson',
+      user: 'oona',
       source: 'owner-linked',
       needsPassword: false,
-      choices: ['ada', 'rosson'],
+      choices: ['ada', 'oona'],
       error: null,
       needsConfirm: false,
       confirm: null,
@@ -130,7 +130,7 @@ describe('PhonePairing in Settings → K2 Companion (mode="all")', () => {
     handler = (url) => {
       if (url.includes('/cli/auth/devices')) {
         expect(url).not.toContain('mine=')
-        return { status: 200, body: { ok: true, devices: [], pairAs: { user: 'rosson', source: 'owner-linked', needsPassword: false, choices: ['ada', 'rosson'] } } }
+        return { status: 200, body: { ok: true, devices: [], pairAs: { user: 'oona', source: 'owner-linked', needsPassword: false, choices: ['ada', 'oona'] } } }
       }
       if (url.includes('/cli/auth/device/pair-code')) return { status: 200, body: CODE }
       throw new Error(`unexpected ${url}`)
@@ -139,9 +139,9 @@ describe('PhonePairing in Settings → K2 Companion (mode="all")', () => {
     const select = await screen.findByLabelText('Pairs as')
     // K2's themed menu, not a native select.
     expect(select.tagName).toBe('BUTTON')
-    expect(pickedValue(select)).toBe('rosson')
-    expect(menuLabels(select)).toEqual(['ada', 'rosson (your linked login)'])
-    expect(screen.getByText('rosson (your linked login)')).toBeTruthy()
+    expect(pickedValue(select)).toBe('oona')
+    expect(menuLabels(select)).toEqual(['ada', 'oona (your linked login)'])
+    expect(screen.getByText('oona (your linked login)')).toBeTruthy()
     expect(screen.queryByLabelText('Your password')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Pair a phone' }))
     await waitFor(() => expect(document.querySelector('[data-pair-code-text]')?.textContent).toBe(CODE.code))
@@ -161,7 +161,7 @@ describe('PhonePairing in Settings → K2 Companion (mode="all")', () => {
   it('lets the owner token pick another login (sent as user)', async () => {
     handler = (url) => {
       if (url.includes('/cli/auth/devices')) {
-        return { status: 200, body: { ok: true, devices: [], pairAs: { user: 'rosson', source: 'owner-linked', needsPassword: false, choices: ['ada', 'rosson'] } } }
+        return { status: 200, body: { ok: true, devices: [], pairAs: { user: 'oona', source: 'owner-linked', needsPassword: false, choices: ['ada', 'oona'] } } }
       }
       return { status: 200, body: { ...CODE, user: 'ada' } }
     }
@@ -194,12 +194,12 @@ describe('PhonePairing in Settings → K2 Companion (mode="all")', () => {
     let devices = [PHONE]
     handler = (url, init) => {
       if (url.includes('/cli/auth/devices')) {
-        return { status: 200, body: { ok: true, devices, pairAs: { user: 'rosson', source: 'owner-linked', needsPassword: false, choices: ['rosson'] } } }
+        return { status: 200, body: { ok: true, devices, pairAs: { user: 'oona', source: 'owner-linked', needsPassword: false, choices: ['oona'] } } }
       }
       if (url.includes('/cli/auth/device/revoke')) {
         expect(body(init)).toEqual({ id: 'sess-1' })
         devices = []
-        return { status: 200, body: { ok: true, revoked: 'sess-1', username: 'rosson' } }
+        return { status: 200, body: { ok: true, revoked: 'sess-1', username: 'oona' } }
       }
       throw new Error(`unexpected ${url}`)
     }
@@ -210,7 +210,7 @@ describe('PhonePairing in Settings → K2 Companion (mode="all")', () => {
       return el as HTMLElement
     })
     expect(row.textContent).toContain('<img src=x onerror=alert(1)>')
-    expect(row.textContent).toContain('rosson · paired')
+    expect(row.textContent).toContain('oona · paired')
     expect(row.querySelector('img')).toBeNull()
     // Remove asks first, in a dialog; nothing is sent until it's confirmed.
     fireEvent.click(screen.getByRole('button', { name: 'Remove <img src=x onerror=alert(1)>…' }))
@@ -297,18 +297,18 @@ describe('PhonePairing in the profile modal (mode="mine")', () => {
     // failed password).
     expect(calls.filter((c) => c.url.includes('pair-code'))).toHaveLength(1)
     // Own phones only: no login column.
-    expect(document.querySelector('[data-pair-device="sess-1"]')?.textContent).not.toContain('rosson ·')
+    expect(document.querySelector('[data-pair-device="sess-1"]')?.textContent).not.toContain('oona ·')
   })
 
   it('the owner key on this computer pairs without a password', async () => {
     handler = (url) => {
       if (url.includes('/cli/auth/devices')) {
-        return { status: 200, body: { ok: true, devices: [], pairAs: { user: 'rosson', source: 'owner-linked', needsPassword: false, choices: ['ada', 'rosson'] } } }
+        return { status: 200, body: { ok: true, devices: [], pairAs: { user: 'oona', source: 'owner-linked', needsPassword: false, choices: ['ada', 'oona'] } } }
       }
       return { status: 200, body: CODE }
     }
     render(<PhonePairing scope={SCOPE} mode="mine" />)
-    await waitFor(() => expect(document.querySelector('[data-pair-as]')?.textContent).toContain('A new code pairs as rosson.'))
+    await waitFor(() => expect(document.querySelector('[data-pair-as]')?.textContent).toContain('A new code pairs as oona.'))
     expect(screen.queryByLabelText('Pairs as'), 'no picker in your own profile').toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Pair a phone' }))
     await waitFor(() => expect(document.querySelector('[data-pair-code-text]')?.textContent).toBe(CODE.code))
@@ -318,11 +318,11 @@ describe('PhonePairing in the profile modal (mode="mine")', () => {
   // 0.46.19: the owner key pairs its own login only after this computer's
   // own check.
   const CONFIRMING = (methods: string[], login: string | null = null) => ({
-    user: 'rosson',
+    user: 'oona',
     source: 'owner-linked',
     needsPassword: false,
     needsConfirm: true,
-    confirm: { action: 'owner-login', secretId: 'pair:rosson', methods, login, ownerLogins: login ? 1 : 2 },
+    confirm: { action: 'owner-login', secretId: 'pair:oona', methods, login, ownerLogins: login ? 1 : 2 },
   })
 
   it('on a Mac the owner key says Touch ID comes first and sends the plain request', async () => {
@@ -344,7 +344,7 @@ describe('PhonePairing in the profile modal (mode="mine")', () => {
     handler = (url, init) => {
       if (url.includes('/cli/auth/devices')) return { status: 200, body: { ok: true, devices: [], pairAs: CONFIRMING(['owner-login-password'], 'rosa') } }
       if (url.includes('/cli/vault/confirm/finish')) {
-        expect(body(init)).toEqual({ action: 'owner-login', secretId: 'pair:rosson', method: 'owner-login-password', username: 'rosa', password: 'rosas pw' })
+        expect(body(init)).toEqual({ action: 'owner-login', secretId: 'pair:oona', method: 'owner-login-password', username: 'rosa', password: 'rosas pw' })
         return { status: 200, body: { token: 'k2vc_tok', expiresIn: 60 } }
       }
       if (url.includes('/cli/auth/device/pair-code')) return { status: 200, body: CODE }
@@ -395,7 +395,7 @@ describe('PhonePairing in the profile modal (mode="mine")', () => {
             ok: true,
             devices: [
               { ...PHONE, id: 'old', name: 'Old phone', username: 'ada', pairedWithPresence: false, pairAgain: true },
-              { ...PHONE, id: 'new', name: 'New phone', pairedBy: 'user:rosson', pairedWithPresence: true, pairAgain: false },
+              { ...PHONE, id: 'new', name: 'New phone', pairedBy: 'user:oona', pairedWithPresence: true, pairAgain: false },
             ],
             pairAs: CONFIRMING(['local-auth']),
           },
@@ -476,7 +476,7 @@ describe('PhonePairing in the profile modal (mode="mine")', () => {
       if (url.includes('/cli/auth/device/revoke')) {
         expect(body(init)).toEqual({ id: 'gf', confirmToken: 'k2vc_rm' })
         devices = []
-        return { status: 200, body: { ok: true, revoked: 'gf', username: 'rosson' } }
+        return { status: 200, body: { ok: true, revoked: 'gf', username: 'oona' } }
       }
       throw new Error(`unexpected ${url}`)
     }
@@ -501,7 +501,7 @@ describe('PhonePairing in the profile modal (mode="mine")', () => {
 
 const CODE_ID = 'pc_0123456789abcdef01234567'
 const LIVE_CODE = { ...CODE, codeId: CODE_ID }
-const PAIRS_AS = { user: 'rosson', source: 'owner-linked', needsPassword: false, choices: ['ada', 'rosson'] }
+const PAIRS_AS = { user: 'oona', source: 'owner-linked', needsPassword: false, choices: ['ada', 'oona'] }
 const NEW_PHONE = { ...PHONE, id: 'sess-new', name: 'iPhone', deviceId: 'ios-new' }
 /** A clock inside CODE's ten minutes. */
 const NOW = (): number => Date.parse('2026-10-24T10:00:00Z')
@@ -553,9 +553,9 @@ describe('PhonePairing success state (0.46.6)', () => {
     render(<PhonePairing scope={SCOPE} mode="all" nowMs={NOW} />)
     const id = await showCode()
     s.paired()
-    frame({ codeId: id, state: 'paired', user: 'rosson', deviceName: 'iPhone', sessionId: 'sess-new' })
+    frame({ codeId: id, state: 'paired', user: 'oona', deviceName: 'iPhone', sessionId: 'sess-new' })
     expect(document.querySelector('[data-pair-code]'), 'the QR is gone').toBeNull()
-    expect(document.querySelector('[data-pair-success-text]')?.textContent).toBe('Paired iPhone as rosson')
+    expect(document.querySelector('[data-pair-success-text]')?.textContent).toBe('Paired iPhone as oona')
     // At once, before any refetch answers: the row is there and highlighted.
     const row = document.querySelector('[data-pair-device="sess-new"]')
     expect(row?.hasAttribute('data-pair-new')).toBe(true)
@@ -573,7 +573,7 @@ describe('PhonePairing success state (0.46.6)', () => {
     server()
     render(<PhonePairing scope={SCOPE} mode="all" nowMs={NOW} />)
     await showCode()
-    frame({ codeId: 'pc_other', state: 'expired', user: 'rosson', deviceName: null, sessionId: null })
+    frame({ codeId: 'pc_other', state: 'expired', user: 'oona', deviceName: null, sessionId: null })
     expect(document.querySelector('[data-pair-code]'), 'still showing').toBeTruthy()
     frame({ codeId: 'pc_other2', state: 'paired', user: 'ada', deviceName: 'iPad', sessionId: 'sess-ada' })
     expect(document.querySelector('[data-pair-code]'), 'still showing').toBeTruthy()
@@ -585,7 +585,7 @@ describe('PhonePairing success state (0.46.6)', () => {
     const s = server()
     render(<PhonePairing scope={SCOPE} mode="all" nowMs={NOW} />)
     const id = await showCode()
-    frame({ codeId: id, state: 'expired', user: 'rosson', deviceName: null, sessionId: null })
+    frame({ codeId: id, state: 'expired', user: 'oona', deviceName: null, sessionId: null })
     expect(document.querySelector('[data-pair-code]')).toBeNull()
     expect(document.querySelector('[data-pair-expired="expired"]')?.textContent).toContain('expired before a phone used it')
     fireEvent.click(screen.getByRole('button', { name: 'Make a new code' }))
@@ -598,7 +598,7 @@ describe('PhonePairing success state (0.46.6)', () => {
     server()
     render(<PhonePairing scope={SCOPE} mode="all" nowMs={NOW} />)
     const id = await showCode()
-    frame({ codeId: id, state: 'void', user: 'rosson', deviceName: null, sessionId: null })
+    frame({ codeId: id, state: 'void', user: 'oona', deviceName: null, sessionId: null })
     expect(document.querySelector('[data-pair-expired="void"]')?.textContent).toContain('can no longer be used')
   })
 
@@ -627,7 +627,7 @@ describe('PhonePairing success state (0.46.6)', () => {
         ok: true,
         codeId: `${CODE_ID.slice(0, -1)}1`,
         state,
-        user: 'rosson',
+        user: 'oona',
         expiresAt: CODE.expiresAt,
         deviceName: state === 'paired' ? 'Android phone' : null,
         sessionId: state === 'paired' ? 'sess-new' : null,
@@ -637,7 +637,7 @@ describe('PhonePairing success state (0.46.6)', () => {
     const id = await showCode()
     state = 'paired'
     s.paired()
-    await waitFor(() => expect(document.querySelector('[data-pair-success-text]')?.textContent).toBe('Paired Android phone as rosson'), {
+    await waitFor(() => expect(document.querySelector('[data-pair-success-text]')?.textContent).toBe('Paired Android phone as oona'), {
       timeout: 6000,
     })
     const polled = calls.find((c) => c.url.includes('pair-code/status'))

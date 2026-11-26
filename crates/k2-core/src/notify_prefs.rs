@@ -55,9 +55,17 @@ impl People {
         })
     }
 
-    /// True when `login` is an owner-linked account.
+    /// True when `login` is an owner-linked account: listed in
+    /// `ownerAccounts` AND (0.46.19) an Owner or Admin login. A Member (or a
+    /// Voice & Chat only login) on the list is just itself: it never chats,
+    /// moderates or acts as the owner.
     pub fn is_linked(&self, login: &str) -> bool {
-        self.linked.iter().any(|l| l.trim().eq_ignore_ascii_case(login.trim()))
+        let login = login.trim();
+        self.linked.iter().any(|l| l.trim().eq_ignore_ascii_case(login))
+            && self
+                .users
+                .iter()
+                .any(|u| u.username.eq_ignore_ascii_case(login) && u.role >= crate::connect_users::Role::Admin)
     }
 
     /// Every Connect login that resolves to the `owner` person: the linked

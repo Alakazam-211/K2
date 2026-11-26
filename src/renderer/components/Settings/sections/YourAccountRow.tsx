@@ -17,6 +17,7 @@ import { primaryScope } from '@/kessel/server-scope'
 import { Button, Callout } from '@/components/ui'
 import { SettingDropdown, SettingRow, SettingsGroup } from '../controls/SettingControls'
 import { ownerLinkAccess, useOwnerAccounts, OWNER_LINK_EXPLAINER, type OwnerAccountsState } from './OwnerAccountToggle'
+import { OwnerCheckHost } from './OwnerCheckHost'
 import { threadPushAvailable } from './useNotifyPrefs'
 
 /** Dropdown value for "None". */
@@ -175,14 +176,20 @@ function YourAccountReads({ groupTitle, onRetry }: { groupTitle?: string; onRetr
 
   if (!available || access === 'hidden') return null
 
-  const wrap = (row: React.JSX.Element): React.JSX.Element =>
-    groupTitle ? (
-      <SettingsGroup title={groupTitle} card>
-        {row}
-      </SettingsGroup>
-    ) : (
-      row
-    )
+  // 0.46.19: linking a login asks this computer's own check; on a Linux
+  // server the sheet beside the row asks for an owner login's password.
+  const wrap = (row: React.JSX.Element): React.JSX.Element => (
+    <>
+      {groupTitle ? (
+        <SettingsGroup title={groupTitle} card>
+          {row}
+        </SettingsGroup>
+      ) : (
+        row
+      )}
+      <OwnerCheckHost />
+    </>
+  )
 
   // The first read failed, or the linked list couldn't be read: say so and
   // offer the read again.

@@ -59,14 +59,13 @@ import { OwnerAccountTag, ownerLinkAccess, useOwnerAccounts } from './OwnerAccou
 import { threadPushAvailable } from './useNotifyPrefs'
 import { SewAdminAccessState } from './SewAccessParts'
 import { AddPersonDialog, ConfirmSheet, NameAndPictureDialog, ResetPasswordDialog } from './AdminAccessDialogs'
-import { AccessSheet as OwnerCheckSheet } from './AccessDialogs'
+import { OwnerCheckHost } from './OwnerCheckHost'
 import {
   DEFAULT_POLICY,
   errReply,
   errText,
   localServerAddress,
   parsePolicy,
-  setOwnerCheckAsk,
   userGet,
   userPost,
   userPostChecked,
@@ -174,24 +173,6 @@ export function AdminAccessPanel(): React.JSX.Element {
   const [policyLoad, setPolicyLoad] = useState<Load>('loading')
   const [minDraft, setMinDraft] = useState(String(DEFAULT_POLICY.minLength))
   const [dialog, setDialog] = useState<Dialog>(null)
-  // 0.46.19: this computer's own check on a Linux server (an owner login's
-  // password), asked here for the people changes that take it.
-  const [ownerAsk, setOwnerAsk] = useState<{
-    login: string | null
-    resolve: (a: { username?: string; password: string } | null) => void
-  } | null>(null)
-  const [ownerAskPw, setOwnerAskPw] = useState('')
-  const [ownerAskUser, setOwnerAskUser] = useState('')
-  useEffect(() => {
-    setOwnerCheckAsk(({ login }) => new Promise((resolve) => setOwnerAsk({ login, resolve })))
-    return () => setOwnerCheckAsk(null)
-  }, [])
-  const answerOwnerAsk = (a: { username?: string; password: string } | null): void => {
-    ownerAsk?.resolve(a)
-    setOwnerAsk(null)
-    setOwnerAskPw('')
-    setOwnerAskUser('')
-  }
   const [notice, setNotice] = useState<string | null>(null)
   const [query, setQuery] = useState('')
   const [enableBusy, setEnableBusy] = useState<string | null>(null)
@@ -484,46 +465,10 @@ export function AdminAccessPanel(): React.JSX.Element {
     </Button>
   )
 
-  const ownerAskSheet = ownerAsk ? (
-    <OwnerCheckSheet
-      title="Confirm with an owner login"
-      onClose={() => answerOwnerAsk(null)}
-      testId="owner-check-dialog"
-      footer={
-        <>
-          <Button variant="ghost" size="md" onClick={() => answerOwnerAsk(null)}>
-            Cancel
-          </Button>
-          <Button
-            variant="accent"
-            size="md"
-            disabled={ownerAskPw === '' || (!ownerAsk.login && ownerAskUser.trim() === '')}
-            onClick={() => answerOwnerAsk({ password: ownerAskPw, username: ownerAsk.login ? undefined : ownerAskUser.trim() })}
-          >
-            Confirm
-          </Button>
-        </>
-      }
-    >
-      <p className="type-hint text-[var(--color-text-secondary)]">
-        This server checks this change with an owner login&apos;s sign-in password{ownerAsk.login ? ` (${ownerAsk.login})` : ''}.
-      </p>
-      {!ownerAsk.login && (
-        <Input aria-label="Owner login" autoComplete="username" value={ownerAskUser} onChange={(e) => setOwnerAskUser(e.target.value)} />
-      )}
-      <Input
-        type="password"
-        aria-label="Owner login password"
-        autoComplete="current-password"
-        value={ownerAskPw}
-        onChange={(e) => setOwnerAskPw(e.target.value)}
-      />
-    </OwnerCheckSheet>
-  ) : null
 
   return (
     <div className="space-y-6 pb-4" data-settings-id="k2-connect.users">
-      {ownerAskSheet}
+      <OwnerCheckHost />
       {/* ── People ── */}
       {usersLoad === 'loading' ? (
         <SettingsLoadState kind="loading" title="Loading the people on this server…" testId="admin-access-loading">

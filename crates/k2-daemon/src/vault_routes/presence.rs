@@ -76,7 +76,7 @@ pub const COMPLIANCE_SETTING: &str = "compliance-setting";
 pub const COMPLIANCE_SETTING_KEYS: &[&str] = &["enabled", "osPatchDays", "retentionDays"];
 /// The `secretId` kinds of an [`OWNER_LOGIN`] step besides
 /// [`COMPLIANCE_SETTING`] (read on its own: see [`binding`]).
-pub const OWNER_LOGIN_KINDS: &[&str] = &["role", "admin", "enable", "password", "principal", "pair", "desktop", "keep", "remove"];
+pub const OWNER_LOGIN_KINDS: &[&str] = &["role", "admin", "enable", "password", "principal", "pair", "desktop", "grant", "link", "keep", "remove"];
 /// The desktops a `desktop:` step names (`k2_core::desktop` switch ids).
 pub const DESKTOP_SWITCHES: &[&str] = &[k2_core::desktop::CONSOLE, k2_core::desktop::virtual_desktop::VIRTUAL];
 /// Agent Isolation M2 B4: turning on a root-owned scope for every agent
@@ -133,6 +133,10 @@ pub fn reason(action: &str, secret: Option<&str>) -> String {
                 format!("make login {u} an admin of this server")
             } else if let Some(u) = s.strip_prefix("enable:") {
                 format!("turn the admin login {u} back on")
+            } else if let Some(u) = s.strip_prefix("grant:") {
+                format!("let login {u} watch this computer's screen")
+            } else if let Some(u) = s.strip_prefix("link:") {
+                format!("treat login {u} as you, the owner")
             } else if let Some(u) = s.strip_prefix("password:") {
                 format!("set a new password for login {u}")
             } else if let Some(ws) = s.strip_prefix("principal:") {
@@ -168,7 +172,13 @@ fn phone_label(id: &str) -> String {
 /// The prompt's whole text: the step, and who asks where known.
 pub fn prompt(action: &str, secret: Option<&str>) -> String {
     let what = if action == OWNER_LOGIN || action == ISOLATION_LAYOUT { k2_core::brand::PRODUCT_NAME.to_string() } else { format!("{} vault", k2_core::brand::PRODUCT_NAME) };
-    let asker = request_peer::asker().map(|a| format!(" (asked from {a})")).unwrap_or_default();
+    // 0.46.19: over TCP with the owner key nothing says which program
+    // asked; say so, so a prompt the owner didn't start reads as one.
+    let asker = match request_peer::asker() {
+        Some(a) => format!(" (asked from {a})"),
+        None if action == OWNER_LOGIN => ASKED_BY_OWNER_KEY.to_string(),
+        None => String::new(),
+    };
     let t = format!("{what}: {}{asker}", reason(action, secret));
     t.chars().filter(|ch| !ch.is_control()).take(240).collect()
 }
@@ -288,6 +298,21 @@ pub fn owner_token_methods() -> Vec<&'static str> {
     methods(&VaultCaller { actor: Actor::Owner, channel: Channel::Plain, session_id: None }, OWNER_LOGIN)
 }
 
+/// [`methods`] for one step (0.46.19): a terminal outside K2 stands in for
+/// this computer's check only to make a server's first owner login
+/// (`role:<login>` while no owner login exists) or to turn on agent
+/// scopes; never for the other owner-login steps (pairing, passwords,
+/// admins, Remote desktop, links, Keep, the person an agent acts for, the
+/// compliance settings), which a program that leaves K2's process tree
+/// could pass.
+pub fn methods_for(c: &VaultCaller, action: &str, secret_id: Option<&str>) -> Vec<&'static str> {
+    let mut m = methods(c, action);
+    if action == OWNER_LOGIN && !secret_id.map(str::trim).is_some_and(|s| s.starts_with("role:")) {
+        m.retain(|x| *x != TERMINAL);
+    }
+    m
+}
+
 /// This computer's own check for the owner at it.
 fn os_method() -> Option<&'static str> {
     #[cfg(test)]
@@ -353,7 +378,7 @@ pub fn binding(action: &str, secret_id: Option<&str>) -> Result<Option<String>, 
         ISOLATION_LAYOUT if sid == ISOLATION_LAYOUT_BINDING => Ok(Some(ISOLATION_LAYOUT_BINDING.to_string())),
         ISOLATION_LAYOUT => Err(bad("secretId is layout:on")),
         _ => {
-            const SHAPE: &str = "secretId is role:<username>, admin:<username>, enable:<username>, password:<username>, principal:<workspace id>, compliance-setting:<key=value,...>, pair:<username>, keep:<phone id>, remove:<phone id> or desktop:console|virtual";
+            const SHAPE: &str = "secretId is role:<username>, admin:<username>, enable:<username>, password:<username>, principal:<workspace id>, compliance-setting:<key=value,...>, pair:<username>, grant:<username>, link:<username>, keep:<phone id>, remove:<phone id> or desktop:console|virtual";
             let (kind, user) = sid.split_once(':').ok_or_else(|| bad(SHAPE))?;
             if kind == COMPLIANCE_SETTING {
                 let change = compliance_setting_pairs(user).map_err(bad)?;
@@ -421,7 +446,7 @@ pub(super) fn bound_stamp(c: &VaultCaller, action: &str) -> String {
 /// `/cli/vault/confirm/start` for one of these steps.
 pub fn start(c: &VaultCaller, action: &str, secret_id: Option<&str>) -> Result<Value, VaultError> {
     owner_human(c)?;
-    let m = methods(c, action);
+    let m = methods_for(c, action, secret_id);
     if m.is_empty() {
         return Err(unavailable(action));
     }
@@ -460,7 +485,7 @@ pub fn finish(
     ingress: &str,
 ) -> Result<String, VaultError> {
     owner_human(c)?;
-    let m = methods(c, action);
+    let m = methods_for(c, action, secret_id);
     if m.is_empty() {
         return Err(unavailable(action));
     }
@@ -598,6 +623,39 @@ pub(crate) fn isolation_layout_change_on(vault: Option<&LocalVault>, c: &VaultCa
     res
 }
 
+/// How many of this computer's own prompts may show in
+/// [`PROMPT_WINDOW_SECS`] (0.46.19): past it, a step is refused before any
+/// prompt shows, so nothing can flood the owner with prompts.
+pub const PROMPT_LIMIT: usize = 3;
+
+/// The prompt's asker when nothing names one (the owner key over TCP).
+pub const ASKED_BY_OWNER_KEY: &str = " (asked by a program using the owner key; decline if you didn't just ask)";
+pub const PROMPT_WINDOW_SECS: u64 = 60;
+
+/// Take one prompt slot, or refuse (429 `rate_limited`). Called right
+/// before this computer's real prompt shows (never for a test's fake check).
+#[cfg_attr(test, allow(dead_code))]
+fn prompt_slot() -> Result<(), VaultError> {
+    use std::sync::{Mutex, OnceLock};
+    static SLOTS: OnceLock<Mutex<Vec<std::time::Instant>>> = OnceLock::new();
+    let mut g = SLOTS.get_or_init(|| Mutex::new(Vec::new())).lock().unwrap_or_else(|p| p.into_inner());
+    take_slot(&mut g, std::time::Instant::now())
+}
+
+/// [`prompt_slot`] on a given list of recent prompts.
+fn take_slot(g: &mut Vec<std::time::Instant>, now: std::time::Instant) -> Result<(), VaultError> {
+    g.retain(|t| now.duration_since(*t) < std::time::Duration::from_secs(PROMPT_WINDOW_SECS));
+    if g.len() >= PROMPT_LIMIT {
+        return Err(err(
+            "rate_limited",
+            429,
+            "this computer was asked for its own check several times in the last minute: wait a minute and try again. Agents: don't retry; tell your owner.",
+        ));
+    }
+    g.push(now);
+    Ok(())
+}
+
 /// An owner login's sign-in password. `username` names the login; with
 /// none given, the server's only owner login.
 pub(super) fn owner_login_check(vault: &LocalVault, action: &str, username: Option<&str>, password: &str) -> Result<(), VaultError> {
@@ -633,6 +691,8 @@ fn os_check(action: &str, method: &str, shown: &str) -> Result<(), VaultError> {
         if let Some(f) = fake::from_env() {
             return if f.approve { Ok(()) } else { Err(err("confirm_failed", 403, "not approved")) };
         }
+        // 0.46.19: never more than a few real prompts a minute.
+        prompt_slot()?;
         match method {
             LOCAL_AUTH => mac_check(action, shown),
             _ => windows_hello(action, shown),
@@ -798,7 +858,7 @@ mod tests {
         }
         let p = request_peer::scoped(request_peer::Peer { bind: "@sid:9".into(), asker: Some("agent scout in a K2 terminal".into()) }, || prompt(RECOVERY_SETUP, None));
         assert_eq!(p, format!("{} vault: show your vault recovery words (asked from agent scout in a K2 terminal)", k2_core::brand::PRODUCT_NAME));
-        assert_eq!(prompt(OWNER_LOGIN, Some("role:eve")), format!("{}: make login eve an owner of this server", k2_core::brand::PRODUCT_NAME));
+        assert_eq!(prompt(OWNER_LOGIN, Some("role:eve")), format!("{}: make login eve an owner of this server{ASKED_BY_OWNER_KEY}", k2_core::brand::PRODUCT_NAME));
         // No control characters reach the prompt.
         assert!(!reason(BACKUP_EXPORT_INITIAL, Some("/tmp/a\nb\u{1b}[2J")).chars().any(char::is_control));
     }
@@ -844,6 +904,43 @@ mod tests {
         assert_eq!((e.code, e.status), (CODE, 409));
         assert!(e.hint.contains("Connect with an owner login") && e.hint.contains("no one at its screen"), "{}", e.hint);
         assert!(e.hint.contains("tell your owner"), "{}", e.hint);
+    }
+
+    /// 0.46.19 (S3): this computer's prompt shows at most PROMPT_LIMIT times
+    /// a minute; the next step is refused before any prompt, and a slot
+    /// frees once the minute has passed.
+    #[test]
+    fn real_prompts_are_capped_per_minute() {
+        let start = std::time::Instant::now();
+        let mut g = Vec::new();
+        for i in 0..PROMPT_LIMIT {
+            take_slot(&mut g, start + std::time::Duration::from_secs(i as u64)).expect("a prompt slot");
+        }
+        let e = take_slot(&mut g, start + std::time::Duration::from_secs(10)).expect_err("past the cap");
+        assert_eq!((e.code, e.status), ("rate_limited", 429));
+        assert!(e.hint.contains("Agents: don't retry"), "{}", e.hint);
+        take_slot(&mut g, start + std::time::Duration::from_secs(PROMPT_WINDOW_SECS + 1)).expect("a minute later");
+    }
+
+    /// 0.46.19 (S3): over TCP with the owner key the prompt says a program
+    /// asked, not a person in the app.
+    #[test]
+    fn an_owner_key_prompt_says_a_program_asked() {
+        let p = prompt(OWNER_LOGIN, Some("pair:eve"));
+        assert!(p.contains("pair a phone that signs in as your login eve") && p.contains("asked by a program using the owner key"), "{p}");
+    }
+
+    /// 0.46.19 (S2): a terminal outside K2 stands in only for a server's
+    /// first owner login, never for the other owner-key steps.
+    #[test]
+    fn the_terminal_check_is_only_for_the_first_owner_login() {
+        fake::set(Some(fake::Fake { method: None, approve: false }));
+        let c = VaultCaller { actor: Actor::Owner, channel: Channel::Tty, session_id: None };
+        assert_eq!(methods_for(&c, OWNER_LOGIN, Some("role:rosa")), vec![TERMINAL]);
+        for sid in ["pair:rosa", "password:rosa", "admin:rosa", "enable:rosa", "grant:rosa", "link:rosa", "keep:x", "remove:x", "desktop:console", "principal:5e2c9a10-0000-4000-8000-00000000b007", "compliance-setting:enabled=false"] {
+            assert!(methods_for(&c, OWNER_LOGIN, Some(sid)).is_empty(), "{sid}");
+        }
+        fake::set(None);
     }
 
     #[test]

@@ -13,6 +13,7 @@
 import { daemonCliGet, daemonCliPost } from '@/lib/daemon-cli'
 import { primaryScope, type ServerScope } from '@/kessel/server-scope'
 import { PRODUCT_NAME } from '@/lib/brand'
+import { withOwnerCheck } from './admin-access-api'
 
 /** Where an effective value came from (§4). */
 export type NotifySource = 'user' | 'default' | 'fallback'
@@ -340,9 +341,13 @@ export async function fetchOwnerAccounts(scope: ServerScope = primaryScope()): P
   return parseOwnerAccounts(await daemonCliGet<unknown>(scope, 'owner/accounts'))
 }
 
-/** Replace the linked list (owner token only). */
+/** Replace the linked list (owner token only). 0.46.19: a login newly
+ *  linked takes this computer's own check; on a Linux server the owner's
+ *  sheet asks for an owner login's password (`withOwnerCheck`). */
 export async function setOwnerAccounts(accounts: string[], scope: ServerScope = primaryScope()): Promise<OwnerAccounts> {
-  return parseOwnerAccounts(await daemonCliPost<unknown>(scope, 'owner/accounts', { accounts }))
+  return withOwnerCheck(async (confirmToken) =>
+    parseOwnerAccounts(await daemonCliPost<unknown>(scope, 'owner/accounts', confirmToken ? { accounts, confirmToken } : { accounts })),
+  )
 }
 
 /** The list after flipping `username` on or off (sorted, unique, lowercase). */

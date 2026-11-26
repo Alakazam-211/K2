@@ -966,7 +966,7 @@ fn compliance_setting_with_the_owner_token_takes_this_computers_check() {
     assert_eq!(k2_core::app_settings::load().compliance, ComplianceSettings::default());
     assert_eq!(
         seam::last_prompt().as_deref(),
-        Some(format!("{}: change the compliance settings: enabled=false,retentionDays=365", k2_core::brand::PRODUCT_NAME).as_str())
+        Some(format!("{}: change the compliance settings: enabled=false,retentionDays=365{}", k2_core::brand::PRODUCT_NAME, presence::ASKED_BY_OWNER_KEY).as_str())
     );
     assert_eq!(
         setting_lines().last(),

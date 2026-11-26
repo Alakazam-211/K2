@@ -86,8 +86,8 @@ stub_port_file="$SANDBOX_HOME/stub.port"
 python3 - "$stub_port_file" <<'PY' &
 import http.server, json, sys
 body = json.dumps({"ok": True, "code": "K2P-AAAAA-BBBBB-CCCCC-DDDDD", "user": "mobile",
-                   "expiresAt": "2026-10-24T00:10:00Z", "expiresInSecs": 600, "host": "rosson.k2.dev",
-                   "pairUrl": "https://rosson.k2.dev/pair#K2P-AAAAA-BBBBB-CCCCC-DDDDD",
+                   "expiresAt": "2026-10-24T00:10:00Z", "expiresInSecs": 600, "host": "oona.k2.dev",
+                   "pairUrl": "https://oona.k2.dev/pair#K2P-AAAAA-BBBBB-CCCCC-DDDDD",
                    "qr": {"size": 2, "rows": ["10", "01"]}}).encode()
 class H(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
@@ -104,7 +104,7 @@ stub_pid=$!
 for _ in $(seq 1 50); do [ -s "$stub_port_file" ] && break; sleep 0.1; done
 out="$(HOME="$SANDBOX_HOME" K2SO_PORT="$(cat "$stub_port_file")" K2SO_TOKEN="$K2SO_TOKEN" "$K2" users pair-phone --user mobile)"
 wait "$stub_pid" || true
-contains "prints the link" "Link: https://rosson.k2.dev/pair#K2P-AAAAA-BBBBB-CCCCC-DDDDD" "$out"
+contains "prints the link" "Link: https://oona.k2.dev/pair#K2P-AAAAA-BBBBB-CCCCC-DDDDD" "$out"
 # 2x2 + 2-module quiet zone = 6 wide, 3 text rows. Light = ink (dark
 # terminal): row pair 0 (quiet) full; row pair 1 = rows 0,1 of the matrix.
 want_mid="$(printf '\xe2\x96\x88\xe2\x96\x88\xe2\x96\x84\xe2\x96\x80\xe2\x96\x88\xe2\x96\x88')"

@@ -31,6 +31,8 @@ import { daemonCliGet, daemonCliPost } from '@/lib/daemon-cli'
 import { primaryScope } from '@/kessel/server-scope'
 import { getWindowLabel } from '@/lib/window-chrome'
 import { setOwnerAccounts } from '@/components/Settings/sections/notify-api'
+import { withOwnerCheck } from '@/components/Settings/sections/admin-access-api'
+import { OwnerCheckHost } from '@/components/Settings/sections/OwnerCheckHost'
 import { CHAMFER_CLIP, resolvePersonColor } from '@/components/Presence/PresenceChip'
 import { PERSON_NAME_MAX, realName } from '@/lib/person-name'
 import { PersonColorPicker } from '@/components/Presence/PersonColorPicker'
@@ -166,7 +168,11 @@ function CreateAdminForm({
         await daemonCliPost(scope, 'users/add', body)
         created.current = name
       }
-      await daemonCliPost(scope, 'users/set-role', { username: name, role: 'admin' })
+      // 0.46.19: making an admin from the owner key asks this computer's
+      // own check (Touch ID on a Mac; an owner login's password on Linux).
+      await withOwnerCheck((confirmToken) =>
+        daemonCliPost(scope, 'users/set-role', confirmToken ? { username: name, role: 'admin', confirmToken } : { username: name, role: 'admin' }),
+      )
       await setOwnerAccounts([name], scope)
       onDone()
     } catch (e) {
@@ -359,6 +365,7 @@ export default function OwnerAccountPrompt(): React.JSX.Element | null {
 
   return (
     <>
+      <OwnerCheckHost />
       <DialogScrim data-testid="owner-account-prompt-scrim" />
       <DialogFrame
         role="dialog"

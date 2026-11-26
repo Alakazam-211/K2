@@ -34739,7 +34739,16 @@ cmd_desktop() {
         grant)
             [ "${#args[@]}" -eq 1 ] || { echo "usage: k2 desktop grant <login> [--view]" >&2; exit 2; }
             body="$(python3 -c 'import json,sys; print(json.dumps({"user": sys.argv[1], "mode": sys.argv[2]}))' "${args[0]}" "$mode")"
-            raw="$(_sidecar_send POST /cli/desktop/grant "$(_desktop_body "$body" "$desk")")" ;;
+            body="$(_desktop_body "$body" "$desk")"
+            raw="$(_sidecar_send POST /cli/desktop/grant "$body")"
+            # 0.46.19: with the owner token (or from a K2 shell tab), a grant
+            # takes this computer's own user check, asked as for enable.
+            qs="$(_desktop_confirm_sid "${raw%$'\n'*}")"
+            if [ -n "$qs" ] && ! _envn_any HOOK_SOCK HOOK_TOKEN && [ -S "$(_vault_sock)" ]; then
+                qs="$(_vault_confirm_token owner-login "$qs" "")" || exit 3
+                raw="$(_sidecar_send POST /cli/desktop/grant "$(_with_confirm_token "$body" "$qs")")"
+                qs=""
+            fi ;;
         revoke)
             [ "${#args[@]}" -eq 1 ] || { echo "usage: k2 desktop revoke <login>" >&2; exit 2; }
             body="$(python3 -c 'import json,sys; print(json.dumps({"user": sys.argv[1]}))' "${args[0]}")"

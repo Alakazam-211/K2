@@ -197,7 +197,7 @@ fn methods_are_checked_first() {
 #[test]
 fn an_owner_turns_it_on_and_off_and_off_closes_every_viewer() {
     let e = env();
-    let owner = login("rosson", Role::Owner);
+    let owner = login("oona", Role::Owner);
     login("ann", Role::Admin);
     let mark = crate::push_routes::test_push_capture::mark();
     let mut events = crate::session_events::subscribe();
@@ -218,8 +218,8 @@ fn an_owner_turns_it_on_and_off_and_off_closes_every_viewer() {
         .collect();
     assert_eq!(pushes.len(), 1, "{pushes:?}");
     assert_eq!(pushes[0].1, "enable");
-    assert_eq!(pushes[0].2, vec!["rosson".to_string()], "Owner logins only, never the Admin");
-    assert!(pushes[0].0.contains("turned on by rosson"), "{}", pushes[0].0);
+    assert_eq!(pushes[0].2, vec!["oona".to_string()], "Owner logins only, never the Admin");
+    assert!(pushes[0].0.contains("turned on by oona"), "{}", pushes[0].0);
 
     let mut kinds = Vec::new();
     while let Ok(ev) = events.try_recv() {
@@ -230,7 +230,7 @@ fn an_owner_turns_it_on_and_off_and_off_closes_every_viewer() {
     // Two viewers watching; off closes both with 4410.
     let a = Arc::new(FakeViewer::default());
     let b = Arc::new(FakeViewer::default());
-    viewers::register(viewer("rosson", "u-r"), a.clone());
+    viewers::register(viewer("oona", "u-r"), a.clone());
     viewers::register(viewer("ann", "u-a"), b.clone());
     let (s, v) = call(&owner, "/cli/desktop/disable", json!({}));
     assert_eq!(s, 200, "{v}");
@@ -244,7 +244,7 @@ fn an_owner_turns_it_on_and_off_and_off_closes_every_viewer() {
     let lines = audit::read(None, 10).unwrap();
     let ev: Vec<&str> = lines.iter().map(|l| l["event"].as_str().unwrap()).collect();
     assert_eq!(ev, vec!["disable", "enable"], "one line each, newest first");
-    assert_eq!(lines[1]["who"], "login:rosson");
+    assert_eq!(lines[1]["who"], "login:oona");
     assert_eq!(lines[1]["role"], "owner");
     assert_eq!(lines[1]["ingress"], "tunnel");
     assert_eq!(lines[1]["ip"], "203.0.113.7");
@@ -286,7 +286,7 @@ fn an_admin_watches_and_drives_but_never_manages() {
 #[test]
 fn a_member_needs_a_grant_and_only_watches() {
     let _e = env();
-    let owner = login("rosson", Role::Owner);
+    let owner = login("oona", Role::Owner);
     let mel = login("mel", Role::Member);
     let (s, v) = call(&mel, "/cli/desktop/status", json!({}));
     assert_eq!(s, 200, "{v}");
@@ -336,7 +336,7 @@ fn a_member_needs_a_grant_and_only_watches() {
 #[test]
 fn a_re_added_login_inherits_no_grant() {
     let _e = env();
-    let owner = login("rosson", Role::Owner);
+    let owner = login("oona", Role::Owner);
     login("mel", Role::Member);
     assert_eq!(call(&owner, "/cli/desktop/grant", json!({"user": "mel"})).0, 200);
     connect_users::remove_user("mel").unwrap();
@@ -352,7 +352,7 @@ fn a_re_added_login_inherits_no_grant() {
 #[test]
 fn same_machine_never_watches() {
     let _e = env();
-    let owner = login("rosson", Role::Owner);
+    let owner = login("oona", Role::Owner);
     assert_eq!(call(&owner, "/cli/desktop/enable", json!({})).0, 200);
     let (s, v) = call_at(&owner, "/cli/desktop/status", json!({}), "loopback");
     assert_eq!(s, 200);
@@ -374,7 +374,7 @@ fn same_machine_never_watches() {
 #[test]
 fn a_ticket_is_for_a_remote_login_that_may_watch_and_works_once() {
     let _e = env();
-    let owner = login("rosson", Role::Owner);
+    let owner = login("oona", Role::Owner);
     let (s, v) = call(&owner, "/cli/desktop/ticket", json!({}));
     assert_eq!((s, code(&v)), (409, "desktop_off"), "{v}");
     assert_eq!(call(&owner, "/cli/desktop/enable", json!({})).0, 200);
@@ -383,7 +383,7 @@ fn a_ticket_is_for_a_remote_login_that_may_watch_and_works_once() {
     assert_eq!(v["expiresIn"], 60);
     let t = v["ticket"].as_str().unwrap().to_string();
     let claim = ticket::redeem(&t).expect("redeems");
-    assert_eq!((claim.username.as_str(), claim.session_token.as_str(), claim.display.as_deref()), ("rosson", "login-session-token", Some("1")));
+    assert_eq!((claim.username.as_str(), claim.session_token.as_str(), claim.display.as_deref()), ("oona", "login-session-token", Some("1")));
     assert_eq!(ticket::redeem(&t), None, "single use");
     let mel = login("mel", Role::Member);
     let (s, v) = call(&mel, "/cli/desktop/ticket", json!({}));
@@ -394,6 +394,8 @@ fn a_ticket_is_for_a_remote_login_that_may_watch_and_works_once() {
 #[test]
 fn a_shell_tab_manages_and_an_agent_doesnt() {
     let _e = env();
+    // 0.46.19: a shell tab's grant asks this computer's own check (approved).
+    let _c = Check::answers(Some(crate::vault_routes::presence::LOCAL_AUTH), true);
     login("mel", Role::Member);
     let (s, v) = call_at(&shell(), "/cli/desktop/enable", json!({}), "cell");
     assert_eq!(s, 200, "{v}");
@@ -413,7 +415,7 @@ fn a_shell_tab_manages_and_an_agent_doesnt() {
 #[test]
 fn no_access_log_no_change() {
     let e = env();
-    let owner = login("rosson", Role::Owner);
+    let owner = login("oona", Role::Owner);
     // Make the log unwritable: replace it with a directory.
     let p = audit::path();
     std::fs::create_dir_all(&p).unwrap();
@@ -428,7 +430,7 @@ fn no_access_log_no_change() {
 #[test]
 fn the_hide_list_is_the_owners() {
     let _e = env();
-    let owner = login("rosson", Role::Owner);
+    let owner = login("oona", Role::Owner);
     let (s, v) = call(&owner, "/cli/desktop/status", json!({}));
     assert_eq!(s, 200);
     assert_eq!(v["hideApps"].as_array().unwrap().len(), store::DEFAULT_HIDE_APPS.len(), "{v}");
@@ -450,7 +452,7 @@ fn the_hide_list_is_the_owners() {
 #[test]
 fn kick_and_open() {
     let _e = env();
-    let owner = login("rosson", Role::Owner);
+    let owner = login("oona", Role::Owner);
     let ann_id = {
         login("ann", Role::Admin);
         connect_users::user_uuid("ann").unwrap().unwrap()
@@ -476,7 +478,7 @@ fn kick_and_open() {
         }
     }
     let opened = opened.expect("open_desktop emitted");
-    assert_eq!((opened["for"].as_str(), opened["display"].as_str(), opened["desktop"].as_str()), (Some("rosson"), Some("1"), Some("console")));
+    assert_eq!((opened["for"].as_str(), opened["display"].as_str(), opened["desktop"].as_str()), (Some("oona"), Some("1"), Some("console")));
     assert!(opened.get("owners").is_none(), "a login's open is its own: {opened:?}");
     // From a K2 shell tab: this computer's app and every Owner login.
     let mut events = crate::session_events::subscribe();
@@ -488,7 +490,7 @@ fn kick_and_open() {
             opened = Some(payload);
         }
     }
-    assert_eq!(opened.expect("open_desktop")["owners"], json!(["rosson"]), "Owner logins only, not the Admin");
+    assert_eq!(opened.expect("open_desktop")["owners"], json!(["oona"]), "Owner logins only, not the Admin");
     let mel = login("mel", Role::Member);
     let (s, v) = call(&mel, "/cli/desktop/open", json!({}));
     assert_eq!((s, code(&v)), (403, "not_allowed"), "{v}");
@@ -497,7 +499,7 @@ fn kick_and_open() {
 #[test]
 fn audit_since_and_limit() {
     let _e = env();
-    let owner = login("rosson", Role::Owner);
+    let owner = login("oona", Role::Owner);
     call(&owner, "/cli/desktop/enable", json!({}));
     call(&owner, "/cli/desktop/disable", json!({}));
     let params: HashMap<String, String> = [("limit".to_string(), "1".to_string())].into();
@@ -589,7 +591,7 @@ fn get_q(who: &Who, path: &str, q: &[(&str, &str)]) -> (u16, Value) {
 fn on_a_server_with_no_screen_this_server_is_the_virtual_desktop() {
     let _v = venv();
     assert_eq!(current_desktop(), "virtual");
-    let owner = login("rosson", Role::Owner);
+    let owner = login("oona", Role::Owner);
     let (s, v) = call(&owner, "/cli/desktop/status", json!({}));
     assert_eq!(s, 200, "{v}");
     assert_eq!((v["desktop"].as_str(), v["kind"].as_str(), v["name"].as_str()), (Some("virtual"), Some("server"), Some("This server")));
@@ -604,16 +606,16 @@ fn on_a_server_with_no_screen_this_server_is_the_virtual_desktop() {
 #[test]
 fn start_returns_the_status_and_status_names_who_is_present_and_when_it_sleeps() {
     let v = venv();
-    let owner = login("rosson", Role::Owner);
+    let owner = login("oona", Role::Owner);
     let (s, r) = call(&owner, "/cli/desktop/start", json!({"desktop": "virtual", "width": 1601, "height": 901}));
     assert_eq!(s, 200, "{r}");
     assert_eq!((r["desktop"].as_str(), r["state"].as_str()), (Some("virtual"), Some("ready")), "{r}");
     assert_eq!(r["virtual"]["size"], json!({"width": 1600, "height": 900}));
     assert_eq!(audit_events(), vec!["desktop_start"]);
     let now = v.rig.m.now();
-    v.rig.m.viewer_joined("virtual", "dv_1", "rosson", true);
+    v.rig.m.viewer_joined("virtual", "dv_1", "oona", true);
     let (_, st) = get_q(&owner, "/cli/desktop/status", &[("desktop", "virtual")]);
-    assert_eq!(st["virtual"]["present"], json!([{"viewer": "dv_1", "user": "rosson"}]), "{st}");
+    assert_eq!(st["virtual"]["present"], json!([{"viewer": "dv_1", "user": "oona"}]), "{st}");
     assert_eq!(st["virtual"]["nextSleepAt"], Value::Null, "nobody leaves while someone watches");
     v.rig.m.viewer_hidden("virtual", "dv_1", true);
     v.rig.m.tick();
@@ -629,9 +631,9 @@ fn start_returns_the_status_and_status_names_who_is_present_and_when_it_sleeps()
 #[test]
 fn a_hidden_viewers_desktop_sleeps_after_the_timer_and_wakes_when_a_present_viewer_returns() {
     let v = venv();
-    let owner = login("rosson", Role::Owner);
+    let owner = login("oona", Role::Owner);
     call(&owner, "/cli/desktop/start", json!({}));
-    v.rig.m.viewer_joined("virtual", "dv_1", "rosson", true);
+    v.rig.m.viewer_joined("virtual", "dv_1", "oona", true);
     v.rig.m.viewer_hidden("virtual", "dv_1", true);
     v.rig.advance(vd::SLEEP_AFTER);
     v.rig.m.tick();
@@ -672,13 +674,13 @@ fn a_member_can_not_start_or_stop_and_an_agent_is_refused() {
 #[test]
 fn two_desktops_keep_their_own_viewers_and_k2_screen_links() {
     let v = venv();
-    let owner = login("rosson", Role::Owner);
+    let owner = login("oona", Role::Owner);
     call(&owner, "/cli/desktop/start", json!({"desktop": "virtual"}));
     call(&owner, "/cli/desktop/start", json!({"desktop": "virtual:w1"}));
     let a = Arc::new(FakeViewer::default());
     let b = Arc::new(FakeViewer::default());
-    viewers::register(ViewerInfo { desktop: "virtual".into(), ..viewer("rosson", "u-r") }, a.clone());
-    viewers::register(ViewerInfo { desktop: "virtual:w1".into(), ..viewer("rosson", "u-r") }, b.clone());
+    viewers::register(ViewerInfo { desktop: "virtual".into(), ..viewer("oona", "u-r") }, a.clone());
+    viewers::register(ViewerInfo { desktop: "virtual:w1".into(), ..viewer("oona", "u-r") }, b.clone());
     let (_, l) = get_q(&owner, "/cli/desktop/viewers", &[("desktop", "virtual:w1")]);
     assert_eq!(l["viewers"].as_array().unwrap().len(), 1, "{l}");
     let (s, r) = call(&owner, "/cli/desktop/stop", json!({"desktop": "virtual:w1"}));
@@ -693,7 +695,7 @@ fn two_desktops_keep_their_own_viewers_and_k2_screen_links() {
 #[test]
 fn the_list_shows_a_member_only_what_they_hold_a_grant_for() {
     let _v = venv();
-    let owner = login("rosson", Role::Owner);
+    let owner = login("oona", Role::Owner);
     let mel = login("mel", Role::Member);
     let (s, l) = get_q(&owner, "/cli/desktop/list", &[("workspace", "w1")]);
     assert_eq!(s, 200, "{l}");
@@ -716,7 +718,7 @@ fn the_list_shows_a_member_only_what_they_hold_a_grant_for() {
 #[test]
 fn a_grant_on_one_desktop_opens_only_that_one() {
     let _v = venv();
-    let owner = login("rosson", Role::Owner);
+    let owner = login("oona", Role::Owner);
     let mel = login("mel", Role::Member);
     {
         let db = k2_core::db::shared();
@@ -740,7 +742,7 @@ fn a_grant_on_one_desktop_opens_only_that_one() {
 #[test]
 fn a_console_grant_does_not_open_virtual() {
     let _v = venv();
-    let owner = login("rosson", Role::Owner);
+    let owner = login("oona", Role::Owner);
     let mel = login("mel", Role::Member);
     call(&owner, "/cli/desktop/grant", json!({"user": "mel", "desktop": "console"}));
     let (_, st) = get_q(&mel, "/cli/desktop/status", &[("desktop", "console")]);
@@ -752,7 +754,7 @@ fn a_console_grant_does_not_open_virtual() {
 #[test]
 fn the_virtual_switch_has_its_own_card_and_off_closes_every_virtual_desktop() {
     let v = venv();
-    let owner = login("rosson", Role::Owner);
+    let owner = login("oona", Role::Owner);
     store::enable(vd::VIRTUAL, false, "owner").unwrap();
     let (s, r) = call(&owner, "/cli/desktop/start", json!({}));
     assert_eq!((s, code(&r)), (409, "desktop_off"), "{r}");
@@ -772,7 +774,7 @@ fn the_virtual_switch_has_its_own_card_and_off_closes_every_virtual_desktop() {
 #[test]
 fn an_agent_desktop_needs_its_workspace_and_its_switch() {
     let _v = venv();
-    let owner = login("rosson", Role::Owner);
+    let owner = login("oona", Role::Owner);
     let (s, r) = call(&owner, "/cli/desktop/start", json!({"desktop": "virtual:w2"}));
     assert_eq!((s, code(&r)), (409, "agent_desktop_off"), "{r}");
     assert!(r["error"]["hint"].as_str().unwrap().contains("Allow a virtual desktop"), "{r}");
@@ -789,7 +791,7 @@ fn an_agent_desktop_needs_its_workspace_and_its_switch() {
 #[test]
 fn past_the_limit_start_says_which_could_close() {
     let v = venv();
-    let owner = login("rosson", Role::Owner);
+    let owner = login("oona", Role::Owner);
     v.rig.host.set_facts(4, 2 << 30, 8); // two may exist
     {
         let db = k2_core::db::shared();
@@ -892,7 +894,7 @@ fn virtual_states_until(rx: &mut tokio::sync::broadcast::Receiver<crate::session
 fn setup_with_an_old_helper_prints_the_command_and_asks_nothing() {
     let v = venv();
     v.rig.host.programs.lock().unwrap().retain(|p| *p != "Xvfb");
-    let owner = login("rosson", Role::Owner);
+    let owner = login("oona", Role::Owner);
     let (_, st) = get_q(&owner, "/cli/desktop/status", &[]);
     assert_eq!(st["state"], "not_set_up", "{st}");
     assert!(st["virtual"]["manual"].as_str().unwrap().contains("apt-get install --no-install-recommends xvfb icewm"), "{st}");
@@ -911,7 +913,7 @@ fn setup_with_an_old_helper_prints_the_command_and_asks_nothing() {
 fn setup_answers_at_once_and_installs_in_the_background() {
     let v = venv();
     v.rig.host.programs.lock().unwrap().retain(|p| *p != "Xvfb");
-    let owner = login("rosson", Role::Owner);
+    let owner = login("oona", Role::Owner);
     let helper = FakeDoor::new(true, Some(v.rig.host.clone()));
     helper.hold();
     let _g = super::super::virtual_routes::door_for_test(helper.clone());
@@ -949,7 +951,7 @@ fn setup_answers_at_once_and_installs_in_the_background() {
 fn a_failed_setup_ends_not_set_up_with_why() {
     let v = venv();
     v.rig.host.programs.lock().unwrap().retain(|p| *p != "Xvfb");
-    let owner = login("rosson", Role::Owner);
+    let owner = login("oona", Role::Owner);
     let helper = FakeDoor::new(true, None);
     *helper.result.lock().unwrap() = Err("apt-get: E: Unable to locate package xvfb".into());
     let _g = super::super::virtual_routes::door_for_test(helper.clone());
@@ -978,7 +980,7 @@ fn a_failed_setup_ends_not_set_up_with_why() {
 #[test]
 fn on_macos_status_never_reports_a_virtual_state_and_start_or_setup_is_linux_only() {
     let _e = env(); // a Mac: the console only
-    let owner = login("rosson", Role::Owner);
+    let owner = login("oona", Role::Owner);
     let (s, st) = call(&owner, "/cli/desktop/status", json!({}));
     assert_eq!((s, st["desktop"].as_str(), st["state"].as_str()), (200, Some("console"), Some("ready")), "{st}");
     assert!(st.get("virtual").is_none(), "{st}");
@@ -997,7 +999,7 @@ fn on_macos_status_never_reports_a_virtual_state_and_start_or_setup_is_linux_onl
 #[test]
 fn open_desktop_carries_the_id() {
     let _v = venv();
-    let owner = login("rosson", Role::Owner);
+    let owner = login("oona", Role::Owner);
     let mut events = crate::session_events::subscribe();
     let (s, r) = call(&owner, "/cli/desktop/open", json!({"desktop": "virtual:w1"}));
     assert_eq!((s, r["desktop"].as_str()), (200, Some("virtual:w1")), "{r}");
@@ -1015,7 +1017,7 @@ fn open_desktop_carries_the_id() {
 #[test]
 fn status_names_the_agent_holding_a_desktop() {
     let v = venv();
-    let owner = login("rosson", Role::Owner);
+    let owner = login("oona", Role::Owner);
     call(&owner, "/cli/desktop/start", json!({"desktop": "virtual:w1"}));
     v.rig.m.hold("virtual:w1", "scientist/helper").expect("hold");
     let (_, st) = get_q(&owner, "/cli/desktop/status", &[("desktop", "virtual:w1")]);
@@ -1029,7 +1031,7 @@ fn status_names_the_agent_holding_a_desktop() {
 #[test]
 fn an_agent_desktop_id_maps_back_to_its_workspace_even_when_hashed() {
     let _v = venv();
-    let owner = login("rosson", Role::Owner);
+    let owner = login("oona", Role::Owner);
     {
         let db = k2_core::db::shared();
         let conn = db.lock();
@@ -1050,7 +1052,7 @@ fn an_agent_desktop_id_maps_back_to_its_workspace_even_when_hashed() {
 #[test]
 fn status_by_workspace_names_the_agents_desktop_and_its_switch() {
     let _v = venv();
-    let owner = login("rosson", Role::Owner);
+    let owner = login("oona", Role::Owner);
     let (s, st) = get_q(&owner, "/cli/desktop/status", &[("workspace", "w1")]);
     assert_eq!(s, 200, "{st}");
     assert_eq!((st["desktop"].as_str(), st["agentsAllowed"].as_bool()), (Some("virtual:w1"), Some(true)), "{st}");
@@ -1062,7 +1064,7 @@ fn status_by_workspace_names_the_agents_desktop_and_its_switch() {
     assert_eq!((s, code(&r)), (400, "bad_request"), "one or the other: {r}");
 }
 
-// ── Ask at the Mac (`/cli/desktop/ask`, Rosson 2026-11-15) ────────────
+// ── Ask at the Mac (`/cli/desktop/ask`) ────────────
 
 fn mac_waiting() -> deskd::Permission {
     use super::super::permission::{Permission, Step, LINE_PROMPTED};
@@ -1077,7 +1079,7 @@ fn ask_is_the_owners_and_needs_the_switch_on() {
     use super::super::permission::Pane;
     let e = env();
     *e.fake.perm.lock().unwrap() = Some(mac_waiting());
-    let owner = login("rosson", Role::Owner);
+    let owner = login("oona", Role::Owner);
 
     // Off: refused, and nothing asked or logged.
     let (s, v) = call(&owner, "/cli/desktop/ask", json!({}));
@@ -1159,7 +1161,7 @@ fn ask_refuses_admins_members_and_agents() {
 fn ask_where_no_permission_is_needed_says_so() {
     let e = env();
     store::enable(CONSOLE, true, "owner").unwrap();
-    let owner = login("rosson", Role::Owner);
+    let owner = login("oona", Role::Owner);
     let (s, v) = call(&owner, "/cli/desktop/ask", json!({}));
     assert_eq!((s, code(&v)), (409, "no_permission_needed"), "{v}");
     assert!(e.fake.asks.lock().unwrap().is_empty());
@@ -1171,7 +1173,7 @@ fn ask_where_no_permission_is_needed_says_so() {
 fn status_and_enable_carry_the_permission_steps() {
     let e = env();
     *e.fake.perm.lock().unwrap() = Some(mac_waiting());
-    let owner = login("rosson", Role::Owner);
+    let owner = login("oona", Role::Owner);
     let (_, v) = call(&owner, "/cli/desktop/status", json!({}));
     assert!(v.get("macPermission").is_none(), "off: no steps: {v}");
     let (_, v) = call(&owner, "/cli/desktop/enable", json!({}));
@@ -1284,7 +1286,7 @@ fn the_owner_token_turns_it_on_only_after_this_computers_check() {
         assert_eq!((s, v["changed"].as_bool()), (200, Some(false)), "already on: no check: {v}");
         let (s, v) = call_at(&Who::Owner, "/cli/desktop/disable", json!({}), "loopback");
         assert_eq!(s, 200, "off needs no check: {v}");
-        let owner = login("rosson", Role::Owner);
+        let owner = login("oona", Role::Owner);
         let (s, v) = call(&owner, "/cli/desktop/enable", json!({}));
         assert_eq!(s, 200, "an Owner login signed in with its password: {v}");
     }
@@ -1297,9 +1299,9 @@ fn the_owner_token_turns_it_on_only_after_this_computers_check() {
 #[test]
 fn a_phone_paired_without_a_persons_check_gets_no_ticket_until_it_pairs_again() {
     let _e = env();
-    let owner = login("rosson", Role::Owner);
+    let owner = login("oona", Role::Owner);
     store::enable(CONSOLE, true, "owner").unwrap();
-    let unchecked = paired_phone("rosson", "owner-token");
+    let unchecked = paired_phone("oona", "owner-token");
     for path in ["/cli/desktop/ticket", "/cli/desktop/status", "/cli/desktop/disable"] {
         let (s, v) = call_tok(&owner, path, json!({}), &unchecked);
         assert_eq!((s, code(&v)), (403, "device_session_ended"), "{path}: {v}");
@@ -1307,7 +1309,7 @@ fn a_phone_paired_without_a_persons_check_gets_no_ticket_until_it_pairs_again() 
         assert!(v["error"]["hint"].as_str().is_some_and(|h| h.contains("Pair it again from your own sign-in")), "{v}");
     }
     assert!(store::is_enabled(CONSOLE).unwrap(), "nothing changed");
-    let own = paired_phone("rosson", "user:rosson");
+    let own = paired_phone("oona", "user:oona");
     let (s, v) = call_tok(&owner, "/cli/desktop/ticket", json!({}), &own);
     assert_eq!(s, 200, "the person's own pairing: {v}");
     let claim = ticket::redeem(v["ticket"].as_str().expect("ticket")).expect("redeems");
@@ -1335,4 +1337,44 @@ fn after_the_update_the_owners_phone_keeps_its_desktop_ticket() {
     connect_users::keep_device_session(&id).expect("keep");
     let (s, v) = call_tok(&ada, "/cli/desktop/ticket", json!({}), &ada_phone);
     assert_eq!(s, 200, "kept: {v}");
+}
+
+/// 0.46.19 (M1): letting a login watch this computer's screen from the owner
+/// token or a K2 shell tab takes this computer's own check, bound to that
+/// login: no check here, or declined, and no grant is made (the refusal is
+/// in the access log); approved, it is. An Owner login signed in with its
+/// password needs none.
+#[test]
+fn a_desktop_grant_from_the_owner_token_or_a_shell_tab_needs_this_computers_check() {
+    use crate::vault_routes::presence;
+    let _e = env();
+    login("mel", Role::Member);
+    let owner = login("oona", Role::Owner);
+    for (who, ingress) in [(Who::Owner, "loopback"), (shell(), "cell")] {
+        {
+            let _c = Check::answers(None, false);
+            let (s, v) = call_at(&who, "/cli/desktop/grant", json!({"user": "mel"}), ingress);
+            assert_eq!((s, code(&v)), (403, presence::CODE), "{who:?}: {v}");
+            assert_eq!(v["confirm"]["secretId"], "grant:mel", "{v}");
+            let lines = audit::read(None, 10).unwrap();
+            assert_eq!((lines[0]["event"].as_str(), lines[0]["outcome"].as_str()), (Some("grant"), Some("refused_confirm")), "{lines:?}");
+        }
+        {
+            let _c = Check::answers(Some(presence::LOCAL_AUTH), false);
+            let (s, v) = call_at(&who, "/cli/desktop/grant", json!({"user": "mel"}), ingress);
+            assert_eq!((s, code(&v)), (403, "confirm_failed"), "{who:?}: {v}");
+        }
+        assert!(grants::live_grant(CONSOLE, "mel").unwrap().is_none(), "{who:?}: no grant without the check");
+    }
+    {
+        let _c = Check::answers(Some(presence::LOCAL_AUTH), true);
+        let (s, v) = call_at(&Who::Owner, "/cli/desktop/grant", json!({"user": "mel"}), "loopback");
+        assert_eq!(s, 200, "approved: {v}");
+        assert!(presence::fake::last_prompt().is_some_and(|p| p.contains("let login mel watch this computer's screen")), "{:?}", presence::fake::last_prompt());
+    }
+    let (s, _) = call(&owner, "/cli/desktop/revoke", json!({"user": "mel"}));
+    assert_eq!(s, 200);
+    let _c = Check::answers(None, false);
+    let (s, v) = call(&owner, "/cli/desktop/grant", json!({"user": "mel"}));
+    assert_eq!(s, 200, "an Owner login signed in with its password: {v}");
 }

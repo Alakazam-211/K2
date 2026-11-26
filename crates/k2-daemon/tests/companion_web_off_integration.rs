@@ -1,4 +1,4 @@
-//! phone-web-off (Rosson 2026-10-24, security review F1–F7): "web access
+//! phone-web-off (security review F1–F7): "web access
 //! off" blocks browsers but never a paired Companion phone.
 //!
 //! The Companion signs in through the same public door as the web app
@@ -45,7 +45,7 @@ const OWNER_TOKEN: &str = "owner-token-phone-web-off-0aa1";
 const PW: &str = "password123";
 
 /// The headers the K2 Connect edge adds to every proxied request.
-const EDGE: &[&str] = &["X-K2-Client: web", "X-Forwarded-Host: rosson.app.k2.dev", "X-Forwarded-Proto: https"];
+const EDGE: &[&str] = &["X-K2-Client: web", "X-Forwarded-Host: oona.app.k2.dev", "X-Forwarded-Proto: https"];
 
 struct Resp {
     status: u16,
@@ -108,10 +108,10 @@ fn http(port: u16, method: &str, path_and_query: &str, body: Option<&str>, extra
     }
     let req = match body {
         Some(b) => format!(
-            "{method} {path_and_query} HTTP/1.1\r\nHost: rosson.k2.dev\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n{extra}\r\n{b}",
+            "{method} {path_and_query} HTTP/1.1\r\nHost: oona.k2.dev\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n{extra}\r\n{b}",
             b.len()
         ),
-        None => format!("{method} {path_and_query} HTTP/1.1\r\nHost: rosson.k2.dev\r\nConnection: close\r\n{extra}\r\n"),
+        None => format!("{method} {path_and_query} HTTP/1.1\r\nHost: oona.k2.dev\r\nConnection: close\r\n{extra}\r\n"),
     };
     raw(port, &req)
 }
@@ -197,7 +197,7 @@ fn own_code_with(port: u16, user: &str, pw: &str) -> String {
 
 /// The phone redeems `code` through the edge (web markers on).
 fn pair_through_edge(port: u16, code: &str, device_id: &str) -> Value {
-    let body = format!(r#"{{"code":"{code}","device":{{"id":"{device_id}","name":"Rosson's iPhone"}}}}"#);
+    let body = format!(r#"{{"code":"{code}","device":{{"id":"{device_id}","name":"Oona's iPhone"}}}}"#);
     let r = http(port, "POST", "/cli/auth/device/pair", Some(&body), EDGE);
     assert_eq!(r.status, 200, "pair through the edge: {}", r.body);
     let v = r.json();
@@ -241,7 +241,7 @@ async fn web_off_lets_a_paired_phone_through_and_keeps_browsers_out() {
     // A browser session (password login → cookie) while web is ON works.
     let browser = connect_users::create_session("phone_user");
     let cookie = format!("Cookie: k2_session={browser}");
-    let web_on = http(port, "GET", "/cli/auth/whoami", None, &refs(&with(EDGE, &[&cookie, "Origin: https://rosson.app.k2.dev"])));
+    let web_on = http(port, "GET", "/cli/auth/whoami", None, &refs(&with(EDGE, &[&cookie, "Origin: https://oona.app.k2.dev"])));
     assert_eq!(web_on.status, 200, "web on: a browser session works: {}", web_on.body);
 
     // ── web OFF ────────────────────────────────────────────────────────
@@ -308,7 +308,7 @@ async fn web_off_lets_a_paired_phone_through_and_keeps_browsers_out() {
         "POST",
         "/cli/auth/device/pair-code",
         Some(r#"{"password":"password123"}"#),
-        &[&bearer(&browser), "Origin: https://rosson.app.k2.dev", "Sec-Fetch-Site: cross-site"],
+        &[&bearer(&browser), "Origin: https://oona.app.k2.dev", "Sec-Fetch-Site: cross-site"],
     );
     assert_code(&r, 403, "device_pairing_not_from_browser", "a browser calling the direct host");
 
@@ -409,7 +409,7 @@ async fn web_off_lets_a_paired_phone_through_and_keeps_browsers_out() {
     let ws = raw(
         port,
         &format!(
-            "GET /events?token={device_b} HTTP/1.1\r\nHost: rosson.k2.dev\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\
+            "GET /events?token={device_b} HTTP/1.1\r\nHost: oona.k2.dev\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\
              Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n"
         ),
     );
@@ -429,19 +429,19 @@ async fn web_off_lets_a_paired_phone_through_and_keeps_browsers_out() {
 
     // ── web ON again: unchanged ────────────────────────────────────────
     set_web(port, true);
-    let r = http(port, "GET", "/cli/auth/whoami", None, &refs(&with(EDGE, &[&cookie, "Origin: https://rosson.app.k2.dev"])));
+    let r = http(port, "GET", "/cli/auth/whoami", None, &refs(&with(EDGE, &[&cookie, "Origin: https://oona.app.k2.dev"])));
     assert_eq!(r.status, 200, "web on: browser session: {}", r.body);
     let r = http(port, "GET", "/cli/auth/whoami", None, &refs(&with(EDGE, &[&bearer(&browser)])));
     assert_eq!(r.status, 200, "web on: bearer session through the edge: {}", r.body);
     let r = http(port, "GET", "/cli/auth/whoami", None, &[&bearer(&device)]);
     assert_code(&r, 403, "device_session_ended", "web on: an ended phone is still told so");
-    let r = http(port, "POST", "/cli/auth/device/pair-code", Some(r#"{"password":"password123"}"#), &refs(&with(EDGE, &[&cookie, "Origin: https://rosson.app.k2.dev"])));
+    let r = http(port, "POST", "/cli/auth/device/pair-code", Some(r#"{"password":"password123"}"#), &refs(&with(EDGE, &[&cookie, "Origin: https://oona.app.k2.dev"])));
     assert_code(&r, 403, "device_pairing_not_from_browser", "web on: a cookie session can't mint");
     let r = http(port, "POST", "/cli/auth/device/pair-code", Some(r#"{"password":"password123"}"#), &refs(&with(EDGE, &[&bearer(&browser)])));
     assert_code(&r, 403, "device_pairing_not_from_browser", "web on: the web app can't mint");
 }
 
-/// Which login a code pairs as (Rosson 2026-10-24; 0.46.19): a login →
+/// Which login a code pairs as (0.46.19): a login →
 /// itself; the owner token → only the login linked to the owner (named or
 /// not), else 409 `owner_login_not_linked`, and only after this computer's
 /// own user check; anyone else's login → 403 `own_sign_in_required`, for
@@ -649,7 +649,7 @@ async fn pair_check_never_uses_a_code_and_is_throttled_like_a_pair() {
     // with the Worker's headers, web access off, no Origin. Checks share the
     // redeem's shared bucket, so failed guesses run out for both.
     let bad = r#"{"code":"K2P-11111-11111-11111-11111"}"#;
-    let r = http(d.tunnel_port, "POST", "/cli/auth/device/pair/check", Some(&check_body), &refs(&with(EDGE, &["Origin: https://rosson.app.k2.dev"])));
+    let r = http(d.tunnel_port, "POST", "/cli/auth/device/pair/check", Some(&check_body), &refs(&with(EDGE, &["Origin: https://oona.app.k2.dev"])));
     assert_code(&r, 403, "device_pairing_not_from_browser", "a browser Origin through the edge");
     for i in 0..crate_shared_limit() {
         let r = http(d.tunnel_port, "POST", "/cli/auth/device/pair/check", Some(bad), EDGE);
@@ -678,7 +678,7 @@ async fn a_code_comes_with_its_pair_link_and_qr() {
     let _home = HomeEnv::set();
     k2_core::tunnel::config::save(&k2_core::tunnel::config::TunnelConfig {
         token: "tok".to_string(),
-        subdomain: "rosson".to_string(),
+        subdomain: "oona".to_string(),
         ..Default::default()
     })
     .expect("seed tunnel config");
@@ -691,8 +691,8 @@ async fn a_code_comes_with_its_pair_link_and_qr() {
     assert_eq!(r.status, 200, "{}", r.body);
     let v = r.json();
     let code = v["code"].as_str().expect("code");
-    assert_eq!(v["host"], "rosson.k2.dev", "{}", r.body);
-    assert_eq!(v["pairUrl"], format!("https://rosson.k2.dev/pair#{code}"), "{}", r.body);
+    assert_eq!(v["host"], "oona.k2.dev", "{}", r.body);
+    assert_eq!(v["pairUrl"], format!("https://oona.k2.dev/pair#{code}"), "{}", r.body);
     let size = v["qr"]["size"].as_u64().expect("qr size") as usize;
     let rows = v["qr"]["rows"].as_array().expect("qr rows");
     assert_eq!(rows.len(), size);
@@ -977,7 +977,7 @@ fn device_row(port: u16, device_id: &str) -> Value {
         .unwrap_or_else(|| panic!("{device_id} listed: {}", r.body))
 }
 
-/// 0.46.19 update (Steward): a store from v0.46.18 with phones paired from
+/// 0.46.19 update: a store from v0.46.18 with phones paired from
 /// the owner token. The first start keeps the owner's own linked login's
 /// phone working (grandfathered) and lists it, with another login's phone
 /// still waiting, in one owner notice (name, login, paired, last used).
@@ -1120,6 +1120,30 @@ async fn owner_token_admin_steps_are_checked_and_audited() {
     }
 }
 
+/// 0.46.19 (S3): the owner token's pairing code is throttled BEFORE this
+/// computer's own check, so a refused attempt counts too and nothing can
+/// raise the owner's prompt past the limit.
+#[tokio::test(flavor = "multi_thread")]
+async fn owner_token_pairing_attempts_are_throttled_before_the_check() {
+    let _g = lock();
+    let _home = HomeEnv::set();
+    let d = test_harness::start(OWNER_TOKEN).await;
+    let port = d.port;
+    connect_users::add_user("thr_boss", PW).expect("add");
+    connect_users::set_role("thr_boss", Role::Admin).expect("admin");
+    k2_core::app_settings::update(serde_json::json!({ "ownerAccounts": ["thr_boss"] })).expect("link");
+    std::env::set_var("K2_TEST_PRESENCE", "decline");
+    let mut codes = Vec::new();
+    for _ in 0..k2_daemon::connect_device_routes::MINT_LIMIT + 1 {
+        let r = http(port, "POST", &format!("/cli/auth/device/pair-code?token={OWNER_TOKEN}"), Some("{}"), &[]);
+        codes.push((r.status, r.code()));
+    }
+    std::env::remove_var("K2_TEST_PRESENCE");
+    let limit = k2_daemon::connect_device_routes::MINT_LIMIT;
+    assert!(codes[..limit].iter().all(|c| *c == (403, "confirm_failed".to_string())), "{codes:?}");
+    assert_eq!(codes[limit], (429, "rate_limited".to_string()), "the next one never reaches the check: {codes:?}");
+}
+
 /// Item 4: a pairing 409 for a login that must change its password names
 /// that login (the owner named its own linked login, or the code was made
 /// for it).
@@ -1181,7 +1205,7 @@ async fn a_ticket_sets_the_new_password_with_web_off_and_opens_nothing_else() {
     assert_eq!(connect_users::lockout_failed_count("tp_plain"), 1, "and it counts toward that login's lockout");
     // Never from a browser page.
     let body = serde_json::json!({ "username": "tp_phone", "password": TEMP_PW }).to_string();
-    let r = http(port, "POST", "/cli/auth/device/password-ticket", Some(&body), &refs(&with(EDGE, &["Origin: https://rosson.app.k2.dev"])));
+    let r = http(port, "POST", "/cli/auth/device/password-ticket", Some(&body), &refs(&with(EDGE, &["Origin: https://oona.app.k2.dev"])));
     assert_code(&r, 403, "device_pairing_not_from_browser", "a browser page asking for a ticket");
 
     let ticket = ticket_of(&ask_ticket(port, "TP_Phone", TEMP_PW), "tp_phone");
@@ -1202,7 +1226,7 @@ async fn a_ticket_sets_the_new_password_with_web_off_and_opens_nothing_else() {
     let cp = serde_json::json!({ "currentPassword": TEMP_PW, "newPassword": NEW_PW }).to_string();
     let r = http(port, "POST", "/cli/auth/change-password", Some(&cp), &refs(&with(EDGE, &[&cookie])));
     assert_ne!(r.status, 200, "a ticket in a cookie: {}", r.body);
-    let r = change_with(port, &ticket, TEMP_PW, NEW_PW, &refs(&with(EDGE, &["Origin: https://rosson.app.k2.dev"])));
+    let r = change_with(port, &ticket, TEMP_PW, NEW_PW, &refs(&with(EDGE, &["Origin: https://oona.app.k2.dev"])));
     assert_code(&r, 403, "WEB_CLIENT_DISABLED", "a browser page with a ticket");
 
     // Item 2 and 3 on the ticket path: the same password, a wrong current.
@@ -1403,7 +1427,7 @@ async fn a_temporary_owner_with_web_off_sets_its_password_with_a_ticket_then_sig
     assert_eq!(r.status, 200, "the paired phone through the edge with web off: {}", r.body);
 }
 
-/// Steward (0.46.18): a live change-password ticket is an unknown token on
+/// 0.46.18: a live change-password ticket is an unknown token on
 /// every other route. For every row of the route table (GET and POST, any
 /// floor but the public ones, the change-password route itself aside), the
 /// WebSocket doors, the `/v1` API and the hook ingest, a live ticket as

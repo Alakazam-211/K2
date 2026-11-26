@@ -368,8 +368,9 @@ pub fn classify_with(bearer: &str, owner_token: &str, owner_connect_is_k2_owner:
         return Err(Refusal::NotAllowed { hint: "agents never get chat passes", actor: "agent".into() });
     }
     if let Some(username) = k2_core::connect_users::validate_session(tok) {
-        // 0.46.19: a phone paired from the owner token alone isn't the
-        // person (any reader of the owner token could have paired it).
+        // 0.46.19: a phone paired from the owner token without this
+        // computer's own check chats as nobody until the owner keeps it or
+        // the person pairs it again from their own sign-in.
         if k2_core::connect_users::device_session_needs_own_pairing(tok) {
             return Err(Refusal::PairAgain { actor: format!("user:{username}") });
         }

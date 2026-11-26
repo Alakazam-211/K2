@@ -2197,7 +2197,7 @@ fn an_owner_token_caller_cannot_create_a_login_that_passes_the_presence_check() 
         let r = handle_set_role(R::Owner, true, br#"{"username":"eve","role":"owner"}"#);
         assert_eq!((status(&r), code(&body(&r))), (403, "confirm_failed"), "{}", r.body);
         assert_eq!(cu::role_for_user("eve"), Some(R::Admin));
-        assert_eq!(presence::fake::last_prompt().as_deref(), Some(format!("{}: make login eve an owner of this server", k2_core::brand::PRODUCT_NAME).as_str()));
+        assert_eq!(presence::fake::last_prompt().as_deref(), Some(format!("{}: make login eve an owner of this server{}", k2_core::brand::PRODUCT_NAME, presence::ASKED_BY_OWNER_KEY).as_str()));
     }
     {
         let _p = Presence::approving();

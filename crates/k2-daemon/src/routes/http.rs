@@ -1252,7 +1252,22 @@ pub(crate) fn session_password_gate(
             body: r#"{"error":"password_change_required"}"#.to_string(),
         });
     }
+    if !unchecked_phone_may_reach(path, is_post) && k2_core::connect_users::device_session_needs_own_pairing(tok) {
+        return Some(crate::connect_device_routes::pair_again());
+    }
     None
+}
+
+/// 0.46.19: what a phone paired from the owner token without this
+/// computer's own check may still reach until the owner keeps it or the
+/// person pairs it again: who it is, signing out, its own phones, and a new
+/// code for itself (its password typed again). Everything else answers 403
+/// `device_session_ended` with `error.details.reason`
+/// `owner_keep_required`, whatever the login's role.
+pub(crate) fn unchecked_phone_may_reach(path: &str, is_post: bool) -> bool {
+    matches!(path, "/cli/auth/whoami" | "/cli/auth/logout" | "/cli/auth/device/pair-code")
+        || (path == "/cli/auth/devices" && !is_post)
+        || (path == "/cli/auth/device/pair-code/status" && !is_post)
 }
 
 /// OWNER-or-manager authorization guard (K2SO #629). Returns the actor's
@@ -3591,6 +3606,47 @@ mod tests {
             ),
             "nested label without a Caddy target is not the front door"
         );
+    }
+
+    // ── 0.46.19 (M3): a phone waiting for Keep is limited everywhere ──────
+
+    #[test]
+    fn a_phone_waiting_for_keep_reaches_only_its_own_sign_in_routes() {
+        with_temp_home(|| {
+            k2_core::connect_users::add_user("lim_owner", "password123").expect("add");
+            k2_core::connect_users::set_role("lim_owner", k2_core::connect_users::Role::Owner).expect("owner");
+            let code = k2_core::connect_device_pairing::mint("lim_owner", "owner-token").expect("mint");
+            let phone = k2_core::connect_device_pairing::redeem(&code.code, "lim-phone", "Phone").expect("store").expect("pairs").token;
+            let q = format!("token={phone}");
+            for (path, post) in [
+                ("/cli/users/set-password", true),
+                ("/cli/users/set-role", true),
+                ("/cli/users/set-disabled", true),
+                ("/cli/users", false),
+                ("/cli/vault/grant", true),
+                ("/cli/voice/transcripts", false),
+                ("/cli/auth/device/revoke", true),
+                ("/cli/approve/rule", true),
+                ("/cli/projects/list", false),
+                ("/events", false),
+            ] {
+                let r = session_password_gate(path, &q, "owner-tok", post).unwrap_or_else(|| panic!("{path} let through"));
+                assert!(r.status.starts_with("403"), "{path}: {}", r.status);
+                let v: serde_json::Value = serde_json::from_str(&r.body).expect("json");
+                assert_eq!((v["error"]["code"].as_str(), v["error"]["details"]["reason"].as_str()), (Some("device_session_ended"), Some("owner_keep_required")), "{path}: {v}");
+                assert_eq!((v["code"].as_str(), v["reason"].as_str()), (Some("device_session_ended"), Some("owner_keep_required")), "{path}: {v}");
+            }
+            for (path, post) in [("/cli/auth/whoami", false), ("/cli/auth/logout", true), ("/cli/auth/devices", false), ("/cli/auth/device/pair-code", true), ("/boot-status", false)] {
+                assert!(session_password_gate(path, &q, "owner-tok", post).is_none(), "{path} stays open");
+            }
+            // The owner keeps it: every route again.
+            let id = k2_core::connect_users::device_sessions(Some("lim_owner")).expect("list")[0].id.clone();
+            k2_core::connect_users::keep_device_session(&id).expect("keep");
+            assert!(session_password_gate("/cli/users/set-password", &q, "owner-tok", true).is_none(), "kept");
+            // A password sign-in of the same login was never limited.
+            let plain = k2_core::connect_users::create_session("lim_owner");
+            assert!(session_password_gate("/cli/users/set-password", &format!("token={plain}"), "owner-tok", true).is_none());
+        });
     }
 
     // ── phone-web-off: the device-session wall exception ────────────────

@@ -58,8 +58,24 @@ pub fn migrate_home_dir() -> Result<HomeMigration, String> {
 
 /// Testable core — operates on an explicit home root.
 pub fn migrate_home_dir_at(home: &Path) -> Result<HomeMigration, String> {
-    let old = home.join(".k2so");
+    migrate_home_dir_at_for(home, crate::brand::ids::K2SO_LEGACY)
+}
+
+/// [`migrate_home_dir_at`] for a brand that owns the K2SO-era names
+/// (`legacy`, [`crate::brand::ids::K2SO_LEGACY`]: brand/k2) or not. A brand
+/// that doesn't (a preview beside K2, with a home of its own) never moves,
+/// makes or heals `~/.k2so`: that folder or link is the installed K2's.
+/// It only makes its own home when that is missing.
+pub fn migrate_home_dir_at_for(home: &Path, legacy: bool) -> Result<HomeMigration, String> {
     let new = crate::paths::k2_home_in(home);
+    if !legacy {
+        if new.exists() {
+            return Ok(HomeMigration::AlreadyDone);
+        }
+        std::fs::create_dir_all(&new).map_err(|e| format!("create {}: {e}", new.display()))?;
+        return Ok(HomeMigration::FreshInit);
+    }
+    let old = home.join(".k2so");
 
     let old_is_symlink = old.symlink_metadata()
         .map(|m| m.file_type().is_symlink())
@@ -150,6 +166,30 @@ pub fn migrate_home_dir_at(home: &Path) -> Result<HomeMigration, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A brand that doesn't own the K2SO-era names (the preview beside K2)
+    /// leaves `~/.k2so` alone, whatever is there: a fresh machine gets no
+    /// `~/.k2so` link, and an old real `~/.k2so` (K2's, from before 0.40)
+    /// is not moved into the preview's home.
+    #[cfg(unix)]
+    #[test]
+    fn a_brand_without_the_k2so_names_never_touches_k2so() {
+        let home = tmp_home("not-legacy-fresh");
+        assert_eq!(migrate_home_dir_at_for(&home, false), Ok(HomeMigration::FreshInit));
+        assert!(crate::paths::k2_home_in(&home).is_dir(), "its own home is made");
+        assert!(home.join(".k2so").symlink_metadata().is_err(), "no ~/.k2so link is made");
+        assert_eq!(migrate_home_dir_at_for(&home, false), Ok(HomeMigration::AlreadyDone));
+
+        let home = tmp_home("not-legacy-old");
+        let old = home.join(".k2so");
+        std::fs::create_dir_all(&old).expect("old ~/.k2so");
+        std::fs::write(old.join("daemon.port"), "1234").expect("a file of K2's");
+        assert_eq!(migrate_home_dir_at_for(&home, false), Ok(HomeMigration::FreshInit));
+        let m = old.symlink_metadata().expect("~/.k2so is still there");
+        assert!(m.is_dir() && !m.file_type().is_symlink(), "still K2's real folder");
+        assert_eq!(std::fs::read_to_string(old.join("daemon.port")).expect("read"), "1234");
+        assert!(!crate::paths::k2_home_in(&home).join("daemon.port").exists(), "nothing moved in");
+    }
 
     fn tmp_home(tag: &str) -> PathBuf {
         let p = std::env::temp_dir().join(format!(

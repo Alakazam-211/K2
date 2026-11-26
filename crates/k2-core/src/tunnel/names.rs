@@ -803,6 +803,28 @@ pub fn identity_header(cfg: &TunnelConfig, label: &str) -> String {
     identity_header_in(mode_for(cfg), current().as_ref(), label)
 }
 
+/// The answer a full name in `X-K2-Subdomain` gets when its zone is no
+/// longer this box's (a names list gone stale). Senders retry once with the
+/// bare label ([`zone_not_owned`]); never on `subdomain_not_owned`.
+pub const ZONE_NOT_OWNED: &str = "subdomain_zone_not_owned";
+
+static ZONE_REFRESHES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// A sender's full name was refused as [`ZONE_NOT_OWNED`]: ask the relay-list
+/// refresher for a fresh names list now (async; no loop runs in unit tests).
+pub fn zone_not_owned(who: &str) {
+    ZONE_REFRESHES.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    crate::log_debug!(
+        "[tunnel/names] {who}: the full name was refused ({ZONE_NOT_OWNED}); retrying once with the label and refreshing the names"
+    );
+    super::relay_list::request_refresh(&format!("{who}: {ZONE_NOT_OWNED}"));
+}
+
+/// How many times [`zone_not_owned`] asked for a refresh (tests).
+pub fn zone_refresh_requests() -> u64 {
+    ZONE_REFRESHES.load(std::sync::atomic::Ordering::SeqCst)
+}
+
 fn identity_header_in(mode: Mode, names: Option<&Names>, label: &str) -> String {
     match mode {
         Mode::On => primary_host_in(Mode::On, names, label),

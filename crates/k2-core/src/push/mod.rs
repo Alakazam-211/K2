@@ -2077,6 +2077,22 @@ impl K2Cloud {
         Self { config, sender }
     }
 
+    /// Multi-zone A7: a full name refused with a 403
+    /// [`crate::tunnel::names::ZONE_NOT_OWNED`] (its zone is no longer this
+    /// box's) goes again ONCE with the bare label, the same token, and the
+    /// names list is refreshed. The bare label always passes for the box's
+    /// own token. Never on `subdomain_not_owned`, never when the label went
+    /// out already, never twice.
+    fn zone_retry(&self, auth: &GatewayAuth, resp: &GatewayResponse) -> Option<GatewayAuth> {
+        let GatewayAuth::Tunnel { token, subdomain } = auth else { return None };
+        let label = self.config.subdomain.as_str();
+        if resp.status != 403 || resp.reason() != crate::tunnel::names::ZONE_NOT_OWNED || label.is_empty() || subdomain == label {
+            return None;
+        }
+        crate::tunnel::names::zone_not_owned("push gateway");
+        Some(GatewayAuth::Tunnel { token: token.clone(), subdomain: label.to_string() })
+    }
+
     /// Test seam: the shared-token adapter with an injected transport.
     pub fn with_sender(
         gateway_url: &str,
@@ -2236,8 +2252,12 @@ impl K2Cloud {
             }
             if !old_gateway_recently(now) || shared.is_none() {
                 let auth = GatewayAuth::Tunnel { token: token.clone(), subdomain: subdomain.clone() };
-                let resp = self.sender.post(url, &auth, body).inspect_err(|e| out.observe_err("s0", e))?;
+                let mut resp = self.sender.post(url, &auth, body).inspect_err(|e| out.observe_err("s0", e))?;
                 out.observe("s0", &resp);
+                if let Some(bare) = self.zone_retry(&auth, &resp) {
+                    resp = self.sender.post(url, &bare, body).inspect_err(|e| out.observe_err("s0", e))?;
+                    out.observe("s0", &resp);
+                }
                 // prd-e2e-push-v1: learn the relay's `s1` capability from
                 // its per-daemon responses (a rollback clears it).
                 if resp.tells_caps() {
@@ -2721,8 +2741,12 @@ impl K2Cloud {
             return Err(PushError::BadConfig("sealed pushes need the per-daemon relay path".into()));
         };
         let auth = GatewayAuth::Tunnel { token: token.clone(), subdomain: subdomain.clone() };
-        let resp = self.sender.post_sealed(url, &auth, body).inspect_err(|e| out.observe_err("s1", e))?;
+        let mut resp = self.sender.post_sealed(url, &auth, body).inspect_err(|e| out.observe_err("s1", e))?;
         out.observe("s1", &resp);
+        if let Some(bare) = self.zone_retry(&auth, &resp) {
+            resp = self.sender.post_sealed(url, &bare, body).inspect_err(|e| out.observe_err("s1", e))?;
+            out.observe("s1", &resp);
+        }
         if resp.tells_caps() {
             e2e::note_relay_caps_full(&self.config.url, e2e::RelayCaps { s1: resp.s1, s2: resp.s2, call_aps: resp.call_aps, call_voip: resp.call_voip });
         }

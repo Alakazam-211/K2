@@ -481,7 +481,8 @@ fn mint() -> Result<BoxToken, Outcome> {
     })?;
     let base = k2_core::tunnel::subdomains::control_plane_base();
     let subdomain = identity_subdomain(&label);
-    wire::fetch_token(&base, &tunnel_token, &subdomain, &pf::audience(), now).map_err(|e| e.as_retry())
+    wire::with_zone_retry(&subdomain, &label, |sub| wire::fetch_token(&base, &tunnel_token, sub, &pf::audience(), now))
+        .map_err(|e| e.as_retry())
 }
 
 /// The row's picture as it goes out, when it has one still on the box.

@@ -415,6 +415,25 @@ pub fn classify_token(status: u16, body: &str, retry_after_header: Option<&str>,
     }
 }
 
+/// Multi-zone A7: [`fetch_token`] with `subdomain` and, when it was a full
+/// name refused as [`crate::tunnel::names::ZONE_NOT_OWNED`] (its zone is no
+/// longer this box's), ONCE more with the bare `label`, after asking for a
+/// fresh names list. Never on `subdomain_not_owned`, never when the label
+/// went out already, never twice.
+pub fn with_zone_retry(
+    subdomain: &str,
+    label: &str,
+    mut fetch: impl FnMut(&str) -> Result<BoxToken, TokenError>,
+) -> Result<BoxToken, TokenError> {
+    match fetch(subdomain) {
+        Err(TokenError::Refused(code)) if code == crate::tunnel::names::ZONE_NOT_OWNED && subdomain != label => {
+            crate::tunnel::names::zone_not_owned("identity assert");
+            fetch(label)
+        }
+        other => other,
+    }
+}
+
 /// `POST <connect>/api/identity/assert` with the tunnel bearer and
 /// `subdomain` as `X-K2-Subdomain`.
 pub fn fetch_token(connect_base: &str, tunnel_token: &str, subdomain: &str, aud: &str, now_ms: i64) -> Result<BoxToken, TokenError> {
@@ -611,5 +630,45 @@ mod tests {
         let payload = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(br#"{"exp":1800000000}"#);
         let jwt = format!("eyJhbGciOiJFUzI1NiJ9.{payload}.sig");
         assert_eq!(token_expiry(None, &jwt, 0), 1_800_000_000_000);
+    }
+
+    /// Multi-zone A7: the identity assert retries a full name refused as
+    /// `subdomain_zone_not_owned` once with the bare label and asks for a
+    /// fresh names list. `subdomain_not_owned` is not retried, a refused
+    /// label is not retried, and there is never a third call.
+    #[test]
+    fn the_assert_retries_a_zone_refusal_once_with_the_label() {
+        use crate::tunnel::names::{zone_refresh_requests, ZONE_NOT_OWNED};
+        let tok = || BoxToken { token: "a.b.c".into(), expires_at_ms: 1 };
+        let refused = |code: &str| Err::<BoxToken, _>(TokenError::Refused(code.to_string()));
+        let run = |sub: &str, answers: Vec<Result<BoxToken, TokenError>>| {
+            let mut answers = answers.into_iter();
+            let mut sent = Vec::new();
+            let r = with_zone_retry(sub, "alice", |s| {
+                sent.push(s.to_string());
+                answers.next().expect("more calls than scripted answers")
+            });
+            (r, sent)
+        };
+
+        let before = zone_refresh_requests();
+        let (r, sent) = run("alice.partner.example", vec![refused(ZONE_NOT_OWNED), Ok(tok())]);
+        assert_eq!(r, Ok(tok()));
+        assert_eq!(sent, vec!["alice.partner.example", "alice"]);
+        assert_eq!(zone_refresh_requests(), before + 1, "a refresh is asked");
+
+        let (r, sent) = run("alice.partner.example", vec![refused(ZONE_NOT_OWNED), refused(ZONE_NOT_OWNED)]);
+        assert_eq!(r, refused(ZONE_NOT_OWNED));
+        assert_eq!(sent.len(), 2, "never twice");
+        assert_eq!(zone_refresh_requests(), before + 2);
+
+        let (r, sent) = run("alice.partner.example", vec![refused("subdomain_not_owned")]);
+        assert_eq!(r, refused("subdomain_not_owned"));
+        assert_eq!(sent, vec!["alice.partner.example"], "subdomain_not_owned: no retry");
+
+        let (r, sent) = run("alice", vec![refused(ZONE_NOT_OWNED)]);
+        assert_eq!(r, refused(ZONE_NOT_OWNED));
+        assert_eq!(sent, vec!["alice"], "the label already went out");
+        assert_eq!(zone_refresh_requests(), before + 2, "no refresh for those");
     }
 }

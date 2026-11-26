@@ -2800,10 +2800,11 @@ call_name = "Hub Calls"
         };
         assert_eq!(got, want);
         // Left out, so the default brand's: our control endpoints (on
-        // purpose), the machine names, the other links, the sender.
+        // purpose), the program and unit names, the other links, the
+        // sender. (Its home is its own: a brand that isn't ours sets it.)
         assert_eq!(
-            (&got.connect, &got.home, &got.terms, &got.system_from),
-            (&base.connect, &base.home, &base.terms, &base.system_from)
+            (&got.connect, &got.binary_prefix, &got.terms, &got.system_from),
+            (&base.connect, &base.binary_prefix, &base.terms, &base.system_from)
         );
         // System mail comes from each box's own server name by default.
         assert_eq!(base.system_from, format!("noreply@{SERVER_SLOT}"));
@@ -3528,15 +3529,17 @@ call_name = "Hub Calls"
         assert!(GOOD.contains("dashboard = \"\"\n") && GOOD.contains("feedback = \"\"\n"));
         // The phone app and Postal may be ours, written on purpose.
         let mut text = good_setting("mail.postal", Some("true"));
+        let phone_at = text.find("[phone]\n").expect("GOOD has [phone]");
         for key in ["bundle_id", "team_id", "push_topic"] {
-            let line = GOOD
+            let line = text[phone_at..]
                 .lines()
                 .find(|l| l.starts_with(&format!("{key} = ")))
-                .expect("GOOD sets the phone");
-            text = text.replacen(
-                line,
-                &format!("{key} = {:?}", ours(&format!("phone.{key}"))),
-                1,
+                .expect("GOOD sets the phone")
+                .to_string();
+            let (head, tail) = text.split_at(phone_at);
+            text = format!(
+                "{head}{}",
+                tail.replacen(&line, &format!("{key} = {:?}", ours(&format!("phone.{key}"))), 1)
             );
         }
         let t = TempBrand::new("not-ours-our-phone", Some(&text));
@@ -3588,9 +3591,9 @@ call_name = "Hub Calls"
             load(&file, &default_file()).expect_err("a copy of brand/k2 elsewhere is refused")
         };
         let err = err_of(&text);
-        let company = default_fields().company;
+        let bundle = default_fields().bundle_id;
         assert!(
-            err.contains(&format!("names.company is the default brand's own value {company:?}: a brand that isn't ours sets its own")),
+            err.contains(&format!("package.bundle_id is the default brand's own value {bundle:?}: a brand that isn't ours sets its own")),
             "{err}"
         );
         let gap: String = text

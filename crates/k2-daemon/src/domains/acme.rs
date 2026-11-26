@@ -1,8 +1,6 @@
 //! On-box ACME for custom-domain hostnames (C6/C17/C18).
 //!
-//! Proof order: DNS-01 if `d        // Every nameserver is asked on each round, as before.
-        let seen: Vec<bool> = ACME_NAMESERVERS.iter().map(|ns| txt_has_at_ns(ns, &fqdn, value)).collect();
-        if seen.iter().all(|s| *s) {_write`; else HTTP-01 on :80 **unless the
+//! Proof order: DNS-01 if `dns_write`; else HTTP-01 on :80 **unless the
 //! hostname is a CNAME** (LE follows it; `mail` → `mail.lumon.io:80` is
 //! often closed / tls-alpn); else TLS-ALPN if this box can bind :443.
 //! DNS-01 plants `_acme-challenge.<host>` TXT (a different owner name

@@ -3,8 +3,9 @@ k2 app identity — third-party tokens an App trusts (Supabase-compatible layer)
   k2 app identity issuer add <app-id> --key <name> --issuer <iss> --audience <aud> --jwks <https-url> [--json]
       Trust ID tokens from one issuer (a phone app's sign-in), pinned to that
       exact iss and aud, its keys from that URL. --key is a short name
-      (firebase): under `k2 app compat set <app> sub user` the issuer's own
-      id is in the claim <key>_uid.
+      such as firebase (a name, not the secret itself): under `k2 app
+      compat set <app> sub user` the issuer's own id is in the claim
+      <key>_uid.
   k2 app identity issuer rm <app-id> <iss|key> [--json]
   k2 app identity issuers <app-id> [--json]
       Each issuer and its keys: when fetched, when they expire, and the

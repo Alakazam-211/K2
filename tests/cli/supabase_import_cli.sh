@@ -250,6 +250,25 @@ for args in "import shop --from http://acme.supabase.co --key-secret SUPA" "veri
     usage_json "--from is the project's https:// URL" || fail "k2 app storage $args: the usage JSON: $ERR"
 done
 [ ! -s "$FAKE_DIR/requests.log" ] || fail "a --from that isn't https sent a request: $(cat "$FAKE_DIR/requests.log")"
+# --key-secret takes a vault secret's NAME (the vault's rule: letters,
+# digits, _ . -, at most 64), never the key: a value that looks like key
+# material is refused before anything is sent, exit 2, and the line
+# names nothing of it.
+: >"$FAKE_DIR/requests.log"
+long_name="$(printf 'a%.0s' $(seq 1 65))"
+for v in sb_secret_abc123 sk_live_abc123 eyJhbGciOiJIUzI1NiJ9 "$long_name" a/b "with space"; do
+    for verb in import verify; do
+        run app storage "$verb" shop --from https://acme.supabase.co --key-secret "$v"
+        [ "$RC" -eq 2 ] || fail "k2 app storage $verb --key-secret '$v' is refused (2), got $RC: $ERR"
+        [ "$ERR" = "Error: --key-secret takes the name of a vault secret (letters, digits, _ . -, at most 64), not the secret itself" ] \
+            || fail "k2 app storage $verb --key-secret '$v': the line: $ERR"
+        case "$OUT$ERR" in *"$v"*) fail "k2 app storage $verb: the value was echoed: $OUT $ERR" ;; esac
+    done
+done
+[ ! -s "$FAKE_DIR/requests.log" ] || fail "a --key-secret that looks like a key sent a request: $(cat "$FAKE_DIR/requests.log")"
+run app storage import shop --from https://acme.supabase.co --key-secret "$(printf 'a%.0s' $(seq 1 64))"
+[ "$RC" -eq 0 ] || fail "a 64-character vault name is taken, got $RC: $ERR"
+
 # A user name and password in --from never reach the screen: *** stands
 # for them (the daemon gets the URL as typed and redacts what it shows).
 run app storage import shop --from https://svc:hunter2@acme.supabase.co/ --key-secret SUPA

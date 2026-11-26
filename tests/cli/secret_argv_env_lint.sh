@@ -71,6 +71,8 @@ EXCEPTIONS=(
     "migrate.sh|--secret|the NAME of a vault secret"
     "msg-whoami-done.sh|--secret|the NAME of a vault secret"
     "sources.sh|--secret|the NAME of a vault secret"
+    "app-compat.sh|--key|an identity issuer's short name (its label), not key material"
+    "app-storage.sh|--key-secret|the NAME of the vault secret that holds the service key; the value stays in the vault"
     "postal.sh|--code|the 6-digit comparison code both sides show, not a secret"
 )
 

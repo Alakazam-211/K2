@@ -467,6 +467,7 @@ fn import(words: &[&str]) -> Result<Ask, Stop> {
         return Err(bad(IMPORT_NEEDS));
     }
     https_from(&from)?;
+    key_secret_name(&secret)?;
     // `case "$conc" in *[!0-9]*|0*)`: digits only, and no leading zero.
     if !conc.is_empty() && (conc.starts_with('0') || !conc.bytes().all(|b| b.is_ascii_digit())) {
         return Err(bad(&format!(
@@ -481,6 +482,23 @@ fn import(words: &[&str]) -> Result<Ask, Stop> {
         concurrency: conc,
         json,
     })
+}
+
+/// `_app_storage_key_secret_name`: `--key-secret` takes a vault secret's
+/// name (the vault's name rule: letters, digits, `_ . -`, at most 64),
+/// never the key itself. Anything else, or a value that starts like key
+/// material (`eyJ`, `sk_`, `sb_`), is a usage line that names nothing of
+/// it, exit 2.
+fn key_secret_name(secret: &str) -> Result<(), Stop> {
+    let looks_like_key = ["eyJ", "sk_", "sb_"].iter().any(|p| secret.starts_with(p));
+    let name_rule = secret.len() <= 64
+        && secret.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-'));
+    if !looks_like_key && name_rule {
+        return Ok(());
+    }
+    Err(Stop::usage(
+        "Error: --key-secret takes the name of a vault secret (letters, digits, _ . -, at most 64), not the secret itself",
+    ))
 }
 
 /// `_app_storage_https_from`: `--from` must be an `https://` URL.
@@ -515,6 +533,9 @@ fn verify(words: &[&str]) -> Result<Ask, Stop> {
     }
     if !from.is_empty() {
         https_from(&from)?;
+    }
+    if !secret.is_empty() {
+        key_secret_name(&secret)?;
     }
     Ok(Ask::Verify {
         app,
@@ -1044,6 +1065,34 @@ mod tests {
         assert!(ask(&["status", "a", "b\rc"])
             .unwrap_err()
             .contains("(got b\\nc too)"));
+    }
+
+    #[test]
+    fn key_secret_takes_a_name_never_the_key() {
+        let longest = "a".repeat(64);
+        for ok in ["SUPA", "supa_service-key.1", longest.as_str()] {
+            let w = ["import", "a", "--from", "https://u", "--key-secret", ok];
+            assert!(ask(&w).is_ok(), "{ok}");
+        }
+        let too_long = "a".repeat(65);
+        let bad = [
+            "eyJhbGciOi",
+            "sk_live_x",
+            "sb_secret_x",
+            too_long.as_str(),
+            "with space",
+            "a/b",
+            "caf\u{e9}",
+        ];
+        for value in bad {
+            for verb in ["import", "verify"] {
+                let w = [verb, "a", "--from", "https://u", "--key-secret", value];
+                let e = ask(&w).expect_err(value);
+                let want = "2 Error: --key-secret takes the name of a vault secret";
+                assert!(e.starts_with(want), "{value}: {e}");
+                assert!(!e.contains(value), "{value}: {e}");
+            }
+        }
     }
 
     #[test]

@@ -24,11 +24,12 @@ k2 app storage: an App's Supabase-compatible file storage (/storage/v1 on the Ap
                         [--bucket <id>]… [--concurrency N] [--json]
       Copy every bucket and object from a Supabase project, each object
       checked by size and MD5, resumable (run it again: only what changed
-      moves). <name> is a vault secret in the App's workspace holding the
-      project's service-role key, with the project's host allowed for it
-      (k2 vault hosts <name> --add <ref>.supabase.co). Runs in the daemon;
-      watch it with import-status. Policies on storage.objects come with
-      the database dump (k2 db import supabase).
+      moves). <name> is a name, not the secret itself: the vault secret in
+      the App's workspace that holds the project's service-role key, with
+      the project's host allowed for it (k2 vault hosts <name> --add
+      <ref>.supabase.co). Runs in the daemon; watch it with import-status.
+      Policies on storage.objects come with the database dump (k2 db
+      import supabase).
   k2 app storage import-status <app-id> [--json]
   k2 app storage verify <app-id> [--from <url> --key-secret <name>] [--json]
       Re-hash every object's bytes against what the import recorded, check
@@ -80,6 +81,19 @@ _app_storage_shown_url() {
     esac
     auth="${rest%%[/?#]*}"
     case "$auth" in *@*) printf '%s***@%s%s' "$scheme" "${auth##*@}" "${rest#"$auth"}" ;; *) printf '%s' "$u" ;; esac
+}
+
+# --key-secret takes a vault secret's NAME (the vault's name rule: letters,
+# digits, _ . -, at most 64), never the key itself: anything else, or a
+# value that starts like key material (eyJ, sk_, sb_), is refused before
+# anything is sent, and the line names nothing of it.
+_app_storage_key_secret_name() {
+    case "$1" in
+        eyJ*|sk_*|sb_*|*[!A-Za-z0-9_.-]*) ;;
+        *) [ "${#1}" -gt 64 ] || return 0 ;;
+    esac
+    echo "Error: --key-secret takes the name of a vault secret (letters, digits, _ . -, at most 64), not the secret itself" >&2
+    exit 2
 }
 
 # --from must be the project's https URL (import and verify alike); the
@@ -274,6 +288,7 @@ _app_storage_import() {
     done
     { [ -n "$app" ] && [ -n "$from" ] && [ -n "$secret" ]; } || _app_storage_bad "k2 app storage import <app-id> --from https://<ref>.supabase.co --key-secret <name> [--bucket <id>]… [--concurrency N] [--json]"
     _app_storage_https_from "$from"
+    _app_storage_key_secret_name "$secret"
     # A number goes into the body as a number: anything else is refused here,
     # before the body is built (it would fail there and send nothing useful).
     case "$conc" in
@@ -306,6 +321,7 @@ _app_storage_verify() {
     done
     [ -n "$app" ] || _app_storage_bad "name the App: k2 app storage verify <app-id> [--from <url> --key-secret <name>] [--json]"
     [ -z "$from" ] || _app_storage_https_from "$from"
+    [ -z "$secret" ] || _app_storage_key_secret_name "$secret"
     _app_rt_post /cli/app/storage/verify "$(_compute_json K2_CJ_app="$app" K2_CJ_from="$from" K2_CJ_keySecret="$secret")"
     _app_grace_done "$json_out"
     _app_storage_print "$json_out"

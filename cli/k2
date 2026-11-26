@@ -17981,8 +17981,9 @@ k2 app identity — third-party tokens an App trusts (Supabase-compatible layer)
   k2 app identity issuer add <app-id> --key <name> --issuer <iss> --audience <aud> --jwks <https-url> [--json]
       Trust ID tokens from one issuer (a phone app's sign-in), pinned to that
       exact iss and aud, its keys from that URL. --key is a short name
-      (firebase): under `k2 app compat set <app> sub user` the issuer's own
-      id is in the claim <key>_uid.
+      such as firebase (a name, not the secret itself): under `k2 app
+      compat set <app> sub user` the issuer's own id is in the claim
+      <key>_uid.
   k2 app identity issuer rm <app-id> <iss|key> [--json]
   k2 app identity issuers <app-id> [--json]
       Each issuer and its keys: when fetched, when they expire, and the
@@ -18193,11 +18194,12 @@ k2 app storage: an App's Supabase-compatible file storage (/storage/v1 on the Ap
                         [--bucket <id>]… [--concurrency N] [--json]
       Copy every bucket and object from a Supabase project, each object
       checked by size and MD5, resumable (run it again: only what changed
-      moves). <name> is a vault secret in the App's workspace holding the
-      project's service-role key, with the project's host allowed for it
-      (k2 vault hosts <name> --add <ref>.supabase.co). Runs in the daemon;
-      watch it with import-status. Policies on storage.objects come with
-      the database dump (k2 db import supabase).
+      moves). <name> is a name, not the secret itself: the vault secret in
+      the App's workspace that holds the project's service-role key, with
+      the project's host allowed for it (k2 vault hosts <name> --add
+      <ref>.supabase.co). Runs in the daemon; watch it with import-status.
+      Policies on storage.objects come with the database dump (k2 db
+      import supabase).
   k2 app storage import-status <app-id> [--json]
   k2 app storage verify <app-id> [--from <url> --key-secret <name>] [--json]
       Re-hash every object's bytes against what the import recorded, check
@@ -18249,6 +18251,19 @@ _app_storage_shown_url() {
     esac
     auth="${rest%%[/?#]*}"
     case "$auth" in *@*) printf '%s***@%s%s' "$scheme" "${auth##*@}" "${rest#"$auth"}" ;; *) printf '%s' "$u" ;; esac
+}
+
+# --key-secret takes a vault secret's NAME (the vault's name rule: letters,
+# digits, _ . -, at most 64), never the key itself: anything else, or a
+# value that starts like key material (eyJ, sk_, sb_), is refused before
+# anything is sent, and the line names nothing of it.
+_app_storage_key_secret_name() {
+    case "$1" in
+        eyJ*|sk_*|sb_*|*[!A-Za-z0-9_.-]*) ;;
+        *) [ "${#1}" -gt 64 ] || return 0 ;;
+    esac
+    echo "Error: --key-secret takes the name of a vault secret (letters, digits, _ . -, at most 64), not the secret itself" >&2
+    exit 2
 }
 
 # --from must be the project's https URL (import and verify alike); the
@@ -18443,6 +18458,7 @@ _app_storage_import() {
     done
     { [ -n "$app" ] && [ -n "$from" ] && [ -n "$secret" ]; } || _app_storage_bad "k2 app storage import <app-id> --from https://<ref>.supabase.co --key-secret <name> [--bucket <id>]… [--concurrency N] [--json]"
     _app_storage_https_from "$from"
+    _app_storage_key_secret_name "$secret"
     # A number goes into the body as a number: anything else is refused here,
     # before the body is built (it would fail there and send nothing useful).
     case "$conc" in
@@ -18475,6 +18491,7 @@ _app_storage_verify() {
     done
     [ -n "$app" ] || _app_storage_bad "name the App: k2 app storage verify <app-id> [--from <url> --key-secret <name>] [--json]"
     [ -z "$from" ] || _app_storage_https_from "$from"
+    [ -z "$secret" ] || _app_storage_key_secret_name "$secret"
     _app_rt_post /cli/app/storage/verify "$(_compute_json K2_CJ_app="$app" K2_CJ_from="$from" K2_CJ_keySecret="$secret")"
     _app_grace_done "$json_out"
     _app_storage_print "$json_out"
@@ -61310,7 +61327,7 @@ cmd_schema() {
       "description": "Third-party ID tokens an App trusts (a phone app's sign-in): pinned issuer, audience and key-set URL; RS256/ES256, exp/iat with 60 s slack, email_verified; the email must be a user of the App (else 403 not_a_user); a changed (issuer, sub) is 403 identity_changed until unlink. Keys expired and unreachable: 401 issuer_keys_unavailable.",
       "args": [{"name": "app-id", "required": true}],
       "flags": [
-        {"name": "--key", "arg": "name", "description": "Short name; under sub user the issuer's id is <name>_uid."},
+        {"name": "--key", "arg": "name", "description": "Short name (a name, not the secret itself); under sub user the issuer's id is <name>_uid."},
         {"name": "--issuer", "arg": "iss", "description": "The exact iss the tokens carry."},
         {"name": "--audience", "arg": "aud", "description": "The exact aud the tokens carry."},
         {"name": "--jwks", "arg": "https-url", "description": "The issuer's key set."},
@@ -61379,7 +61396,7 @@ cmd_schema() {
       "args": [{"name": "app-id", "required": true}],
       "flags": [
         {"name": "--from", "arg": "URL", "description": "The project's https:// URL."},
-        {"name": "--key-secret", "arg": "NAME", "description": "The vault secret holding its service-role key."},
+        {"name": "--key-secret", "arg": "NAME", "description": "The name of the vault secret holding its service-role key (a name, not the secret itself)."},
         {"name": "--bucket", "arg": "ID", "description": "Only this bucket; repeat for more (default: all)."},
         {"name": "--concurrency", "arg": "N", "description": "Objects at once, 1-32 (default 8)."},
         {"name": "--json", "arg": null, "description": "{started, app, from, status}."}
@@ -61399,7 +61416,7 @@ cmd_schema() {
       "args": [{"name": "app-id", "required": true}],
       "flags": [
         {"name": "--from", "arg": "URL", "description": "The source project, to list what is missing here."},
-        {"name": "--key-secret", "arg": "NAME", "description": "With --from: its service-role key's vault secret."},
+        {"name": "--key-secret", "arg": "NAME", "description": "With --from: the name of its service-role key's vault secret (a name, not the secret itself)."},
         {"name": "--json", "arg": null, "description": "{app, clean, verify:{checked, ok, bad[], missing[], orphans[]}}."}
       ]
     },

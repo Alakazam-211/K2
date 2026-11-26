@@ -7062,7 +7062,8 @@ async fn handle_one_request(
         // Guards refuse with 409 (CLI exit 3) instead of prompting;
         // success stops the live session, unwires edges, deregisters,
         // cleans non-cascaded rows, and ARCHIVES the folder (never
-        // deletes). token_ok + require_post per the
+        // deletes). Admin floor at role_gate (a Member login is refused
+        // there); token_ok + require_post per the
         // feedback_post_only_route_guards house rule.
         p if is_post && post_allowed && p == "/cli/agent/retire" => {
             if !super::http::require_post(&mut *stream, &mut buf, is_post).await {

@@ -1465,6 +1465,31 @@ mod tests {
         }
     }
 
+    /// Retiring an agent (stops its sessions, unwires it, archives its
+    /// folder) is an Admin or Owner login's, like sidecar and
+    /// agent-instances retire. A passport passes the gate and is refused by
+    /// the handler (`token_ok`), and it is never an agent verb.
+    #[test]
+    fn retiring_an_agent_needs_an_admin_login() {
+        let row = lookup("/cli/agent/retire").expect("agent retire is classified");
+        assert!(row.get.is_none(), "agent retire is POST-only");
+        assert_eq!(row.post.expect("agent retire is a POST route").as_wire(), "admin");
+        assert!(!crate::session_token::is_agent_verb("/cli/agent/retire"), "a passport never reaches agent retire");
+        crate::test_support::with_temp_home(|| {
+            let member = session("retire_member", Role::Member);
+            let admin = session("retire_admin", Role::Admin);
+            let owner = session("retire_owner", Role::Owner);
+            let r = role_gate("POST", "/cli/agent/retire", &format!("token={member}"), OWNER).expect("member refused");
+            assert_eq!(r.status, "403 Forbidden", "{}", r.body);
+            let v: serde_json::Value = serde_json::from_str(&r.body).expect("JSON");
+            assert_eq!(v["error"], "role_required", "{v}");
+            assert_eq!(v["message"], "This needs an admin login on this server. You are signed in as member.", "{v}");
+            assert!(role_gate("POST", "/cli/agent/retire", &format!("token={admin}"), OWNER).is_none(), "admin passes");
+            assert!(role_gate("POST", "/cli/agent/retire", &format!("token={owner}"), OWNER).is_none(), "owner login passes");
+            assert!(role_gate("POST", "/cli/agent/retire", &format!("token={OWNER}"), OWNER).is_none(), "owner token passes");
+        });
+    }
+
     #[test]
     fn a_member_login_cannot_suspend_an_app_at_the_route_floor() {
         // Rosson (0.46.8): the owner, an Admin or the App's own agent suspend.

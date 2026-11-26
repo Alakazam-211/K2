@@ -53,7 +53,11 @@ pub(super) const ROWS: &[Route] = &[
     // person at the Admin floor; an agent passport by its own switch, or a card.
     post("/cli/agent/refresh", Admin),
     post("/cli/agent/reply", Member),
-    post("/cli/agent/retire", Member),
+    // Retire stops the agent's sessions, unwires it and archives its
+    // folder: an Admin or Owner login, as sidecar and agent-instances
+    // retire. Agent passports never reach it (not an agent verb; the
+    // handler's token_ok refuses them).
+    post("/cli/agent/retire", Admin),
     post("/cli/agent/update", Member),
     both("/cli/agentic", Member),
     post("/cli/agents-create-connections", Admin),

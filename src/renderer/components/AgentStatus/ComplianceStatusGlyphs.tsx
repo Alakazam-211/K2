@@ -46,7 +46,9 @@ export function ComplianceStatusGlyph({
     viewBox: '0 0 24 24',
     'aria-hidden': true as const,
     'data-compliance-glyph': status,
-    style: { color: COMPLIANCE_STATUS_COLOR[status], flex: 'none' as const },
+    // Centred on the line of the word beside it, in a row that lines its
+    // items up by baseline (an SVG has no baseline of its own).
+    style: { color: COMPLIANCE_STATUS_COLOR[status], flex: 'none' as const, alignSelf: 'center' as const },
   }
   switch (status) {
     case 'pass':
@@ -66,9 +68,13 @@ export function ComplianceStatusGlyph({
     case 'unknown':
       return (
         <svg {...common}>
-          {/* pathLength 40: eight even dashes round the ring. */}
-          <circle data-glyph-shape="circle" data-glyph-fill="hollow" cx="12" cy="12" r="6.25" pathLength={40} fill="none" stroke="currentColor" strokeWidth="1.75" strokeDasharray="3 2" />
-          <path data-glyph-mark="question" d="M10.25 10.5 a1.75 1.75 0 1 1 2.6 1.5 c-0.6 0.35 -0.85 0.7 -0.85 1.35 M12 15.1 V15.9" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="square" />
+          {/* pathLength 40: eight even dashes round the ring. Muted ink is
+              4.5:1 on every ground, but a thin dashed ring at 14px is
+              mostly anti-aliased edge and reads far fainter than its
+              colour; the stroke and dashes are heavy enough that the ring's
+              own pixels reach the ink, so it clears 3:1 as drawn. */}
+          <circle data-glyph-shape="circle" data-glyph-fill="hollow" cx="12" cy="12" r="5.75" pathLength={40} fill="none" stroke="currentColor" strokeWidth="2.5" strokeDasharray="3.5 1.5" />
+          <path data-glyph-mark="question" d="M10.5 10.4 a1.5 1.5 0 1 1 2.25 1.3 c-0.5 0.3 -0.75 0.6 -0.75 1.15 M12 14.75 V15.35" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="square" />
         </svg>
       )
   }

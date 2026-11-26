@@ -10,7 +10,7 @@ use k2_vault::confirm::KdfCost;
 use k2_vault::fsutil::TestDir;
 use k2_vault::keystore::fake::FakeKeyStore;
 use k2_vault::keystore::KeyStore;
-use k2_vault::vault::{AuditBreak, AuditChainCheck, PassLimits, PASS_LIMITS};
+use k2_vault::vault::{AuditBreak, AuditChainCheck, CheckStep, PassLimits, PASS_LIMITS};
 use k2_vault::*;
 
 /// Text written into one audit row; it must never show up in a result.
@@ -175,4 +175,169 @@ fn audit_snapshot_check_result_carries_no_row_or_key() {
         assert!(!shown.contains(ROW_TEXT) && !shown.contains("test-note") && !shown.contains("owner"), "{shown}");
     }
     assert_eq!(broken, AuditChainCheck::BrokenAt { seq: 2, kind: AuditBreak::Changed });
+}
+
+/// One row per pass, so a probe can act between passes.
+fn one_row() -> PassLimits {
+    PassLimits { rows: 1, time: PASS_LIMITS.time }
+}
+
+/// A `-wal` threshold no test file reaches: no checkpoint.
+const NO_CHECKPOINT: u64 = u64::MAX;
+
+/// The newest rows deleted before the run: the chain stops short of the
+/// header's signed head, a gap at the first missing row, never ok.
+#[test]
+fn audit_snapshot_check_finds_deleted_newest_rows() {
+    let t = TestDir::new("snap-tail");
+    let v = vault_with_rows(&t, 6);
+    let n = rows(&t) as i64;
+    edit(&t).execute("DELETE FROM audit WHERE seq > ?1", [n - 2]).expect("delete the newest two");
+    let want = AuditChainCheck::BrokenAt { seq: n - 1, kind: AuditBreak::Gap };
+    assert_eq!(v.verify_audit_chain_at(far()), want);
+    assert_eq!(v.verify_audit_chain_with(far(), one_row()), want);
+    // Only the newest row.
+    let t2 = TestDir::new("snap-tail-one");
+    let v2 = vault_with_rows(&t2, 3);
+    let n2 = rows(&t2) as i64;
+    edit(&t2).execute("DELETE FROM audit WHERE seq = ?1", [n2]).expect("delete the newest");
+    assert_eq!(v2.verify_audit_chain_at(far()), AuditChainCheck::BrokenAt { seq: n2, kind: AuditBreak::Gap });
+}
+
+/// The newest rows deleted between passes: a gap, never ok.
+#[test]
+fn audit_snapshot_check_finds_rows_deleted_between_passes() {
+    let t = TestDir::new("snap-tail-mid");
+    let v = vault_with_rows(&t, 6);
+    let n = rows(&t) as i64;
+    let db = edit(&t);
+    let mut probe = |s: CheckStep| {
+        if s == CheckStep::Pass(3) {
+            db.execute("DELETE FROM audit WHERE seq > ?1", [n - 2]).expect("delete the newest two");
+        }
+        None
+    };
+    let r = v.verify_audit_chain_probed(far(), one_row(), NO_CHECKPOINT, &mut probe);
+    assert_eq!(r, AuditChainCheck::BrokenAt { seq: n - 1, kind: AuditBreak::Gap });
+    // Every row after the ones already verified: the next pass finds none.
+    let t2 = TestDir::new("snap-tail-rest");
+    let v2 = vault_with_rows(&t2, 6);
+    let db2 = edit(&t2);
+    let mut probe2 = |s: CheckStep| {
+        if s == CheckStep::Pass(3) {
+            db2.execute("DELETE FROM audit WHERE seq >= 3", []).expect("delete the rest");
+        }
+        None
+    };
+    let r2 = v2.verify_audit_chain_probed(far(), one_row(), NO_CHECKPOINT, &mut probe2);
+    assert_eq!(r2, AuditChainCheck::BrokenAt { seq: 3, kind: AuditBreak::Gap });
+}
+
+/// Rows the vault appends while the check runs (the header moves forward
+/// with them) are walked too: ok with every row, never a false gap.
+#[test]
+fn audit_snapshot_check_follows_rows_appended_during_it() {
+    let t = TestDir::new("snap-append");
+    let v = vault_with_rows(&t, 4);
+    for (limits, at) in [(PASS_LIMITS, 1u32), (one_row(), 3)] {
+        let mut probe = |s: CheckStep| {
+            if s == CheckStep::Pass(at) {
+                for i in 0..3 {
+                    v.audit_note("test-note", &Actor::Owner, &format!("during-{i}")).expect("note");
+                }
+            }
+            None
+        };
+        let r = v.verify_audit_chain_probed(far(), limits, NO_CHECKPOINT, &mut probe);
+        assert_eq!(r, AuditChainCheck::Ok { rows: rows(&t) }, "appended before pass {at}");
+    }
+    v.verify_audit_chain().expect("the full verify agrees");
+}
+
+/// A row with `seq <= 0` is a gap at 1, as `verify_chain` says.
+#[test]
+fn audit_snapshot_check_finds_a_row_below_one() {
+    for (name, seq) in [("snap-zero", 0i64), ("snap-negative", -3)] {
+        let t = TestDir::new(name);
+        let v = vault_with_rows(&t, 3);
+        edit(&t)
+            .execute(
+                "INSERT INTO audit (seq, ts, secret_id, version, action, actor, consumer, target_host, outcome, count, prev_mac, row_mac) \
+                 SELECT ?1, ts, secret_id, version, action, actor, consumer, target_host, outcome, count, prev_mac, row_mac FROM audit WHERE seq = 1",
+                [seq],
+            )
+            .expect("a row below 1");
+        let want = AuditChainCheck::BrokenAt { seq: 1, kind: AuditBreak::Gap };
+        assert_eq!(v.verify_audit_chain_at(far()), want, "seq {seq}");
+        assert_eq!(v.verify_audit_chain_with(far(), one_row()), want, "seq {seq}");
+        assert!(v.verify_audit_chain().is_err(), "verify_chain reports it too");
+    }
+}
+
+/// A rekey during the check (it re-signs every row) reads as "couldn't
+/// read", never as a break; a fresh check after it is ok.
+#[test]
+fn audit_snapshot_check_reads_failed_on_a_rekey_mid_check() {
+    let t = TestDir::new("snap-rekey");
+    let v = vault_with_rows(&t, 4);
+    let mut probe = |s: CheckStep| {
+        if s == CheckStep::Pass(2) {
+            v.rekey(&Actor::Owner, &HumanProof::Confirmed { method: "t".into() }).expect("rekey");
+        }
+        None
+    };
+    assert_eq!(v.verify_audit_chain_probed(far(), one_row(), NO_CHECKPOINT, &mut probe), AuditChainCheck::ReadFailed);
+    assert_eq!(v.verify_audit_chain_at(far()), AuditChainCheck::Ok { rows: rows(&t) });
+}
+
+/// Every pass interrupted after one row: the next pass resumes after it,
+/// and the whole chain checks out, one row per pass.
+#[test]
+fn audit_snapshot_check_resumes_after_an_interrupted_pass() {
+    let t = TestDir::new("snap-interrupt");
+    let v = vault_with_rows(&t, 6);
+    let n = rows(&t);
+    let three = PassLimits { rows: 3, time: PASS_LIMITS.time };
+    let mut passes = 0u64;
+    let mut probe = |s: CheckStep| {
+        if let CheckStep::Pass(p) = s {
+            passes = u64::from(p);
+        }
+        Some(1)
+    };
+    assert_eq!(v.verify_audit_chain_probed(far(), three, NO_CHECKPOINT, &mut probe), AuditChainCheck::Ok { rows: n });
+    assert_eq!(passes, n, "each interrupted pass kept its one row and the next resumed after it");
+}
+
+/// Incomplete's total is the highest seq (`MAX(seq)`, one index lookup),
+/// not a row count (a whole-table scan).
+#[test]
+fn audit_snapshot_check_total_is_the_highest_seq() {
+    let t = TestDir::new("snap-total");
+    let v = vault_with_rows(&t, 6);
+    let n = rows(&t);
+    edit(&t).execute("DELETE FROM audit WHERE seq = 3", []).expect("delete");
+    assert_eq!(rows(&t), n - 1);
+    assert_eq!(v.verify_audit_chain_at(Instant::now()), AuditChainCheck::Incomplete { checked: 0, total: n });
+}
+
+/// A `-wal` that stays over the threshold gets one passive checkpoint per
+/// check, not one before every pass.
+#[test]
+fn audit_snapshot_check_checkpoints_at_most_once() {
+    let t = TestDir::new("snap-checkpoint");
+    let v = vault_with_rows(&t, 6);
+    assert!(v.audit_wal_bytes() > 0, "the vault's -wal has frames");
+    let (mut passes, mut checkpoints) = (0u32, 0u32);
+    let mut probe = |s: CheckStep| {
+        match s {
+            CheckStep::Pass(_) => passes += 1,
+            CheckStep::Checkpoint => checkpoints += 1,
+        }
+        None
+    };
+    let r = v.verify_audit_chain_probed(far(), one_row(), 0, &mut probe);
+    assert_eq!(r, AuditChainCheck::Ok { rows: rows(&t) });
+    assert!(passes > 1, "{passes} passes");
+    assert_eq!(checkpoints, 1);
 }

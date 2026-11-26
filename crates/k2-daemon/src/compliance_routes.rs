@@ -175,7 +175,7 @@ pub fn run_env() -> RunEnv {
     env.daemon_started_at_ms = daemon_started_at_ms();
     env.vault_meta = Arc::new(crate::compliance_reads::LiveVaultMeta);
     env.vault_chain = Arc::new(crate::compliance_reads::LiveVaultChain);
-    // TODO(0.46.19): K2's per-session `FenceState` record. Until it lands
+    // TODO: K2's per-session `FenceState` record. Until it lands
     // the fence source stays the framework's `NoFenceSource`: the fence
     // state reads unknown, never fenced.
     env

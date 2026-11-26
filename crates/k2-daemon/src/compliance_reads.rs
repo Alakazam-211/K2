@@ -13,7 +13,7 @@
 //!   macOS) and the provider firewall record with the current public
 //!   view's hash. `system_root` keeps the trait's default (`/`). K2's card
 //!   answers check stays the trait's default (unavailable) until
-//!   `card_answers` lands (0.46.19).
+//!   `card_answers` lands.
 //! - [`LiveVaultMeta`] ([`VaultMetaReader`]): the vault's key home, tamper
 //!   yes / no and lock state, and grant metadata. No decrypt, no key, no
 //!   value: it never holds the vault past one call.
@@ -23,7 +23,7 @@
 //!   status says `locked`, the chain is `unknown (locked)`, grants and the
 //!   doctor are `vault_locked`.
 //! - Fence: the framework's `NoFenceSource` until K2's per-session
-//!   `FenceState` record lands (0.46.19), so the fence state reads unknown
+//!   `FenceState` record lands, so the fence state reads unknown
 //!   and never fenced.
 
 use std::sync::{Arc, Mutex};
@@ -154,8 +154,9 @@ pub(crate) fn status_meta(st: &k2_vault::VaultStatus) -> VaultStatusMeta {
 
 /// Every grant the Owner can see, as metadata (R-1): ids, consumer,
 /// delivery, who and when. Grants carry no value; nothing is decrypted.
-/// One unreadable secret's grants fail the whole read (unknown), so a
-/// partial list never hides a standing grant.
+/// One secret whose grants can't be read fails the whole read (unknown).
+/// A grant row that fails its MAC is left out of the list, and the vault
+/// flags tamper for it (the card's tamper check shows it).
 pub(crate) fn grant_meta(v: &LocalVault) -> Result<Vec<GrantMeta>, CollectError> {
     let failed = |_| CollectError::new(ErrorCode::ReadFailed, "the vault's grants couldn't be read");
     let filter = ListFilter { include_system: true, scope: None, include_destroyed: false };

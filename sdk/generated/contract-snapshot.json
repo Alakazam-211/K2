@@ -1,21 +1,21 @@
 {
   "generatedBy": "contract-gen",
   "regen": "cargo run -p k2-core --bin contract-gen",
-  "catalogVersion": 56,
-  "catalogSha256": "55e8bf5dafb3374e12b58c65e03bdf7870ad5203f575327b9f8aad1afa4117de",
+  "catalogVersion": 57,
+  "catalogSha256": "60fb146aa762ae83c30f37f0e43dfcb5098d5cd0007339da21a5f8054be9500f",
   "runtimeSha256": "92df683d1130bee4e59d32c9d1937728993a75d6fd590b56314529ebc68f8ab5",
   "files": {
-    "cli/k2": "d52b4e8cef5a8e0e1f85d7d65f2f35de5910cd5cecef08ad4f875dfbd236e0ea",
+    "cli/k2": "5c65c8b91cb0e8820e9edecd868269c546ed84a814740f8b13a009b5329e741a",
     "cli/k2#refusals": "533ad24c7b9972231d9cb565f500b97adf6cc3cce5fb32f5e069ea53327910b5",
-    "cli/k2#study app-api": "1e7a5fc95cee98b664f887bce82b51ec59b546e18b41f6f2d139a887abfb0c3c",
+    "cli/k2#study app-api": "b0656e28b9f7fa1a49ac38d9efaf014b0b33a9ccffab96529880afc090c177d0",
     "cli/k2#study live": "7f314f6dcdbee2c019329bbfaf2e35ed524f9e067d738c44addc18b4ec91487e",
     "cli/k2#zen guide libs": "8d95b2660d186fd0855139d0db589b68c21730790baab4dd62ef2663d3049033",
-    "crates/k2-core/src/app_surface.rs": "b2a2f0aa6ba044093da3efc8bce51f8eefb387ef167cda843fdd5f73aa77ab09",
-    "sdk/generated/k2-frame.js": "7bd8c1e35f3bbb7cd390c862003fdf5c9b6317c3565c17d0b07d8bb9d8ccee16",
-    "sdk/generated/k2.d.ts": "3572db06fac77c5b0368031061110aeb4eed16edcf54bac7a6b9c5a463d78afa",
-    "sdk/generated/phone-verbs.json": "a2639178faae3067f1ff1ad5c193bf56323dada37202ea6956e131ea5313f8e0",
-    "sdk/server/src/generated/verbs.ts": "9123e897c881f35125ac21891ab4d12c4c19113951c226852f38fb26a6ba84cf",
+    "crates/k2-core/src/app_surface.rs": "fe955af06866289b7fd83904805d13e4923a8fcf2a0a7307adc53ec3ab5887da",
+    "sdk/generated/k2-frame.js": "6154d90f6618f567fa6ad99e216916b8bc4704f222c81278b445077f025a06f3",
+    "sdk/generated/k2.d.ts": "23d52684fb36e89eada148bb53da8a2787bed216faaa2a64d99f883d1159ddbf",
+    "sdk/generated/phone-verbs.json": "726d21cc969418986d034058326917cd489d77986183ccb0676c41d97682897a",
+    "sdk/server/src/generated/verbs.ts": "265286fbe8bb406876ca4f7e0034e391cf8dcc9a12a3caa3cd1df20379723151",
     "src/renderer/lib/k2-caps.generated.ts": "f9a8cdbf02586e8ee40085058a19a5c95ca226b1ce75a296c37c6ab97c220847",
-    "src/renderer/lib/zen/zen-verbs.generated.ts": "4d79d482728b2fa0edf88c8c1d23d81e5010d2dd3f0ab0a8d1babd989f2083ba"
+    "src/renderer/lib/zen/zen-verbs.generated.ts": "2bca18c554391d0cdc4c2c7b227f552b1b596513e35fe6af05ecf4cacdba3154"
   }
 }

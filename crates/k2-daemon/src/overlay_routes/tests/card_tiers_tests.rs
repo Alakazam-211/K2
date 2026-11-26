@@ -538,8 +538,10 @@ fn a_stale_echo_is_refused_on_the_secret_and_settings_card_paths() {
     assert!(rows_for(&kid).is_empty(), "a stale settings-card answer writes no row");
     let kdoc = overlay::get_thread_doc(&conv, &kid).expect("doc").expect("card");
     assert_eq!(kdoc.choice.as_ref().map(|c| c.status.as_str()), Some("pending"), "and runs nothing");
+    // The matching echo gets past the check to the action itself (this
+    // test card's options aren't folder.trust's real answers, so the action
+    // refuses the answer: not `card_changed`).
     let kshown = crate::card_audit::shown_of_doc(&kdoc).expect("shown");
-    let ok = post_json("/cli/thread/answer", &HashMap::new(), serde_json::json!({ "addr": handle, "id": kid, "answer": "Not now", "shownSha256": kshown }));
-    assert_eq!(ok.status, "200 OK", "{}", ok.body);
-    assert_eq!(rows_for(&kid)[0].data.shown_confirmed, 1);
+    let past = post_json("/cli/thread/answer", &HashMap::new(), serde_json::json!({ "addr": handle, "id": kid, "answer": "Not now", "shownSha256": kshown }));
+    assert_error_code(&past, "409 Conflict", "action_failed");
 }

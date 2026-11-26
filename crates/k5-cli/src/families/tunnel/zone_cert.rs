@@ -16,6 +16,7 @@
 //! a zone that is not this box's, the platform zone) or a key in the file.
 
 use crate::exit::Exit;
+use crate::families::get;
 use crate::out;
 use crate::out::json::{self, Options, Text, Value};
 use crate::prelude::Closing;
@@ -28,7 +29,11 @@ pub const IMPORT: &str = "/cli/tunnel/zone-cert/import";
 
 /// The usage lines, on stderr, then exit 2.
 pub const USAGE: [&str; 3] = [
-    concat!("Usage: ", cli_name!(), " tunnel zone-cert <csr <zone>|import <zone> <chain.pem|->> [--json]"),
+    concat!(
+        "Usage: ",
+        cli_name!(),
+        " tunnel zone-cert <csr <zone>|import <zone> <chain.pem|->> [--json]"
+    ),
     "  csr     print this box's CSR for its name in <zone> (the key stays on this box)",
     "  import  check a signed chain for <zone> and serve it (stdin with -)",
 ];
@@ -36,8 +41,15 @@ pub const USAGE: [&str; 3] = [
 /// What the words after `zone-cert` ask for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ZoneCert {
-    Csr { zone: String, json: bool },
-    Import { zone: String, from: String, json: bool },
+    Csr {
+        zone: String,
+        json: bool,
+    },
+    Import {
+        zone: String,
+        from: String,
+        json: bool,
+    },
     Usage,
 }
 
@@ -49,10 +61,15 @@ pub fn parse(rest: &[&str]) -> ZoneCert {
         return ZoneCert::Usage;
     }
     match words.as_slice() {
-        ["csr", zone] if !zone.is_empty() => ZoneCert::Csr { zone: zone.to_string(), json },
-        ["import", zone, from] if !zone.is_empty() && !from.is_empty() => {
-            ZoneCert::Import { zone: zone.to_string(), from: from.to_string(), json }
-        }
+        ["csr", zone] if !zone.is_empty() => ZoneCert::Csr {
+            zone: zone.to_string(),
+            json,
+        },
+        ["import", zone, from] if !zone.is_empty() && !from.is_empty() => ZoneCert::Import {
+            zone: zone.to_string(),
+            from: from.to_string(),
+            json,
+        },
         _ => ZoneCert::Usage,
     }
 }
@@ -104,7 +121,12 @@ pub fn run(client: &mut Client, closing: &mut Closing, form: ZoneCert) -> Exit {
                 err_line("the file holds a private key; refused (send only the certificate chain; the key stays on this box)");
                 return Exit::Refused;
             }
-            (IMPORT, body(vec![("zone", &zone), ("chain", &chain)]), json, false)
+            (
+                IMPORT,
+                body(vec![("zone", &zone), ("chain", &chain)]),
+                json,
+                false,
+            )
         }
     };
     let passport = client.passport().is_some();
@@ -120,22 +142,29 @@ pub fn run(client: &mut Client, closing: &mut Closing, form: ZoneCert) -> Exit {
     read_answer(resp.status, &raw, json_out, csr)
 }
 
+/// A string field of an object, if it is one.
+fn text(pairs: &[(Text, Value)], k: &str) -> Option<String> {
+    match get(pairs, k) {
+        Some(Value::Str(t)) => t.as_str().map(str::to_string),
+        _ => None,
+    }
+}
+
 /// Print one answer and say how it ended.
 pub fn read_answer(status: u16, raw: &str, json_out: bool, csr: bool) -> Exit {
     let parsed = json::parse(raw);
     let obj = match &parsed {
         Ok(Value::Object(pairs)) => pairs.as_slice(),
         _ => {
-            err_line(&format!("the daemon answered HTTP {status}: {}", raw.trim()));
+            err_line(&format!(
+                "the daemon answered HTTP {status}: {}",
+                raw.trim()
+            ));
             return Exit::Error;
         }
     };
-    let text = |pairs: &[(Text, Value)], k: &str| match json::get(pairs, k) {
-        Some(Value::Str(t)) => t.as_str().map(str::to_string),
-        _ => None,
-    };
     if status != 200 {
-        let (code, hint) = match json::get(obj, "error") {
+        let (code, hint) = match get(obj, "error") {
             Some(Value::Object(e)) => (text(e, "code"), text(e, "hint")),
             Some(Value::Str(t)) => (None, t.as_str().map(str::to_string)),
             _ => (None, None),
@@ -147,7 +176,11 @@ pub fn read_answer(status: u16, raw: &str, json_out: bool, csr: bool) -> Exit {
             (None, None) => format!("the daemon answered HTTP {status}"),
         };
         err_line(&line);
-        return if status == 409 { Exit::Refused } else { Exit::Error };
+        return if status == 409 {
+            Exit::Refused
+        } else {
+            Exit::Error
+        };
     }
     if json_out {
         return match out::stdout(&format!("{}\n", raw.trim_end())) {
@@ -165,7 +198,7 @@ pub fn read_answer(status: u16, raw: &str, json_out: bool, csr: bool) -> Exit {
             }
         }
     } else {
-        let names: Vec<String> = match json::get(obj, "names") {
+        let names: Vec<String> = match get(obj, "names") {
             Some(Value::Array(a)) => a
                 .iter()
                 .filter_map(|v| match v {
@@ -175,7 +208,10 @@ pub fn read_answer(status: u16, raw: &str, json_out: bool, csr: bool) -> Exit {
                 .collect(),
             _ => Vec::new(),
         };
-        format!("Installed and serving the certificate for {zone} ({}).\n", names.join(", "))
+        format!(
+            "Installed and serving the certificate for {zone} ({}).\n",
+            names.join(", ")
+        )
     };
     match out::stdout(&shown) {
         Ok(()) => Exit::Ok,
@@ -191,11 +227,18 @@ mod tests {
     fn parse_takes_the_two_forms_and_nothing_else() {
         assert_eq!(
             parse(&["csr", "partner.example"]),
-            ZoneCert::Csr { zone: "partner.example".into(), json: false }
+            ZoneCert::Csr {
+                zone: "partner.example".into(),
+                json: false
+            }
         );
         assert_eq!(
             parse(&["import", "partner.example", "-", "--json"]),
-            ZoneCert::Import { zone: "partner.example".into(), from: "-".into(), json: true }
+            ZoneCert::Import {
+                zone: "partner.example".into(),
+                from: "-".into(),
+                json: true
+            }
         );
         for bad in [
             &[][..],
@@ -211,9 +254,13 @@ mod tests {
 
     #[test]
     fn a_key_in_the_file_is_found() {
-        assert!(holds_private_key("-----BEGIN PRIVATE KEY-----\nAA\n-----END PRIVATE KEY-----\n"));
+        assert!(holds_private_key(
+            "-----BEGIN PRIVATE KEY-----\nAA\n-----END PRIVATE KEY-----\n"
+        ));
         assert!(holds_private_key("x\n-----BEGIN EC PRIVATE KEY-----\n"));
-        assert!(!holds_private_key("-----BEGIN CERTIFICATE-----\nAA\n-----END CERTIFICATE-----\n"));
+        assert!(!holds_private_key(
+            "-----BEGIN CERTIFICATE-----\nAA\n-----END CERTIFICATE-----\n"
+        ));
     }
 
     #[test]
@@ -223,18 +270,20 @@ mod tests {
         let bad = r#"{"ok":false,"error":{"code":"key_mismatch","hint":"not this box's key"}}"#;
         assert_eq!(read_answer(400, bad, false, false), Exit::Error);
         assert_eq!(read_answer(500, "not json", false, false), Exit::Error);
-        assert_eq!(read_answer(200, r#"{"zone":"a.example"}"#, false, true), Exit::Error, "no csr");
+        assert_eq!(
+            read_answer(200, r#"{"zone":"a.example"}"#, false, true),
+            Exit::Error,
+            "no csr"
+        );
     }
 
     #[test]
     fn the_body_is_json_with_the_chain_escaped() {
         let b = body(vec![("zone", "a.example"), ("chain", "line1\nline2\"")]);
-        let Ok(Value::Object(pairs)) = json::parse(&b) else { panic!("not an object: {b}") };
-        let get = |k: &str| match json::get(&pairs, k) {
-            Some(Value::Str(t)) => t.as_str().map(str::to_string),
-            other => panic!("{k}: {other:?}"),
+        let Ok(Value::Object(pairs)) = json::parse(&b) else {
+            panic!("not an object: {b}")
         };
-        assert_eq!(get("zone").as_deref(), Some("a.example"));
-        assert_eq!(get("chain").as_deref(), Some("line1\nline2\""));
+        assert_eq!(text(&pairs, "zone").as_deref(), Some("a.example"));
+        assert_eq!(text(&pairs, "chain").as_deref(), Some("line1\nline2\""));
     }
 }

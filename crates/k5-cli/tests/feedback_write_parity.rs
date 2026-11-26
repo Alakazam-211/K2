@@ -1863,3 +1863,53 @@ fn feedback_in_odd_folders() {
         check_cwd_gone(&rig, &c);
     }
 }
+
+/// A working folder whose name is not UTF-8 with `PWD` exported as bash
+/// keeps it (the folder itself, as a shell that `cd`ed there exports it):
+/// both sides answer it, with the same bytes on stdout and stderr and the
+/// same request, whose project (and each file made absolute) records the
+/// folder's byte as `\udce9`.
+#[test]
+fn feedback_in_a_folder_not_utf8_with_pwd_exported() {
+    use common::odd_folders::{check_bytes, in_caf};
+    let rig = Rig::new(VERB, "oddpwd");
+    let pwd = format!("{}/caf{{xe9}}", rig.dir.display());
+    let attached = r#"{"ok":true,"id":"fb_0123456789","title":"t","attachments":[{"path":"notes.txt","size":2}]}"#;
+    let cases = [
+        case(
+            "ask, PWD exported",
+            &["ask", "t1"],
+            &[],
+            vec![ok(CREATED)],
+            files,
+            0,
+            1,
+        ),
+        case(
+            "ask with a file, PWD exported",
+            &["ask", "t", "--file", "notes.txt:3"],
+            &[],
+            vec![ok(attached)],
+            caf_files,
+            0,
+            1,
+        ),
+    ];
+    for c in cases {
+        let mut c = in_caf(&rig, c);
+        c.env.push(("PWD", pwd.clone()));
+        check_bytes(&rig, &c);
+        // The recorded path, in bash's own request.
+        rig.prepare(Side::Bash, &c);
+        let bash = rig.run(true, &c);
+        assert_eq!(bash.code, Some(0), "{}: bash {bash:?}", c.name);
+        let sent = rig.read(Side::Bash, false, c.name);
+        assert_eq!(sent.len(), 1, "{}: bash's requests", c.name);
+        let request = String::from_utf8_lossy(&sent[0].bytes);
+        assert!(
+            request.contains("caf\\udce9"),
+            "{}: the request records the folder's byte as \\udce9:\n{request}",
+            c.name
+        );
+    }
+}

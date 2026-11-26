@@ -977,3 +977,66 @@ fn every_form_first_refusal_has_its_form_on_the_card() {
     let forms: Vec<(&str, &str)> = super::actions::all().iter().filter_map(|r| r.spec.form.map(|f| (r.spec.id, f.id))).collect();
     assert_eq!(forms, vec![("compute.git-access-setup", "git-access-setup"), ("publish.pin", "publish-pin")]);
 }
+
+// ── the card answer record (prd-permission-card-tiers-v1 §7, T-AUD-1) ──
+
+fn record_rows(request_id: &str) -> Vec<k2_core::card_answers::Row> {
+    let db = k2_core::db::shared();
+    let conn = db.lock();
+    k2_core::card_answers::page(&conn, &k2_core::card_answers::Filter { limit: 500, ..Default::default() })
+        .expect("page")
+        .into_iter()
+        .filter(|r| r.data.request_id.as_deref() == Some(request_id))
+        .collect()
+}
+
+/// T-AUD-1 (permission paths): an Allow writes one `answered` row keyed by
+/// the asker's workspace id with the request's ids and hashes; a batch's
+/// Deny all writes one row per item; a withdrawn request writes one
+/// `closed` row by K2. A mismatching shownSha256 decides nothing.
+#[test]
+fn permission_answers_and_closes_write_one_row_each() {
+    let _db = k2_core::db::scoped_for_test();
+    let ws = seed("pcrec");
+    let v = ask_ok(&ws, "test.switch", json!({}));
+    let id = v["id"].as_str().expect("id").to_string();
+    let card = card_of(&v);
+    let (s, r) = answer_as("owner", &ws, &card, json!({ "answer": "Allow", "shownSha256": "f".repeat(64) }), &[]);
+    assert_eq!(s, "409 Conflict", "{r}");
+    assert_eq!(r["error"]["code"], "card_changed");
+    assert!(record_rows(&id).is_empty(), "a mismatch writes no row");
+    assert_eq!(testkit::applied(&ws.id, "test.switch"), 0, "and applies nothing");
+    let shown = crate::card_audit::shown_permission(&row(&id));
+    let (s, r) = answer_as("owner", &ws, &card, json!({ "answer": "Allow", "shownSha256": shown, "client": "terminal" }), &[]);
+    assert_eq!(s, "200 OK", "{r}");
+    let rows = record_rows(&id);
+    assert_eq!(rows.len(), 1, "one row per answer");
+    let d = &rows[0].data;
+    assert_eq!((d.tier.as_str(), d.kind.as_str(), d.action.as_deref(), d.event.as_str()), ("admin", "permission", Some("test.switch"), "answered"));
+    assert_eq!((d.decision.as_str(), d.outcome.as_str(), d.shown_confirmed), ("approved", "applied", 1));
+    assert_eq!(d.asked_by_workspace_id.as_deref(), Some(ws.id.as_str()), "the workspace id, never the handle");
+    assert_eq!(d.params_sha256.as_deref(), Some(row(&id).params_hash.as_str()));
+    assert_eq!((d.surface.as_str(), d.surface_source.as_str(), d.place.as_str()), ("cli", "claimed", "cli"));
+    assert_eq!(d.card_id.as_deref(), Some(card.as_str()));
+
+    // A batch: Deny all writes one row per item.
+    let a = ask_ok(&ws, "test.mode", json!({ "params": { "mode": "approval" } }));
+    let b = ask_ok(&ws, "test.mode", json!({ "params": { "mode": "free", "cores": "db" } }));
+    let bcard = card_of(&a);
+    let (s, r) = answer_as("owner", &ws, &bcard, json!({ "answer": "Deny all" }), &[]);
+    assert_eq!(s, "200 OK", "{r}");
+    for x in [&a, &b] {
+        let rows = record_rows(x["id"].as_str().expect("id"));
+        assert_eq!(rows.len(), 1, "one row per item");
+        assert_eq!((rows[0].data.decision.as_str(), rows[0].data.batch_id.is_some()), ("denied", true));
+    }
+
+    // Withdrawn by the agent: a `closed` row by K2.
+    let w = ask_ok(&ws, "test.owner-switch", json!({}));
+    let wid = w["id"].as_str().expect("id").to_string();
+    let (s, r) = call(&agent(&ws), routes::CANCEL, json!({ "id": wid }));
+    assert_eq!(s, "200 OK", "{r}");
+    let rows = record_rows(&wid);
+    assert_eq!(rows.len(), 1);
+    assert_eq!((rows[0].data.event.as_str(), rows[0].data.approver_kind.as_str(), rows[0].data.auth_method.as_str()), ("closed", "k2", "none"));
+}

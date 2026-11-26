@@ -4,7 +4,7 @@
 // results aren't saved.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react'
+import { render, screen, fireEvent, cleanup, waitFor, within } from '@testing-library/react'
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async () => null) }))
 vi.mock('@tauri-apps/api/event', () => ({ emit: vi.fn(async () => {}), listen: vi.fn(async () => () => {}) }))
@@ -64,8 +64,18 @@ describe('off state', () => {
     await show(fx)
     expect(screen.queryByTestId('compliance-turn-on')).toBeNull()
     expect(screen.getByTestId('compliance-off-who').textContent).toBe(COMPLIANCE_OFF_WHO)
-    // An Admin can still run an on-demand check.
-    expect(screen.getByTestId('compliance-run')).toBeTruthy()
+    // An Admin can still run an on-demand check, from the off note itself.
+    expect(within(screen.getByTestId('compliance-off')).getByTestId('compliance-run')).toBeTruthy()
+  })
+
+  it('with nothing run yet, Run checks sits with the off note beside Turn on; no empty last-run row, no "as of"', async () => {
+    await show('off')
+    const off = screen.getByTestId('compliance-off')
+    expect(within(off).getByTestId('compliance-run').textContent).toBe('Run checks')
+    expect(within(off).getByTestId('compliance-turn-on')).toBeTruthy()
+    expect(screen.getAllByTestId('compliance-run').length).toBe(1)
+    expect(screen.queryByTestId('compliance-last-run')).toBeNull()
+    expect(screen.getByTestId('compliance-heading').textContent).not.toContain('as of')
   })
 
   it('a Member sees neither Turn on nor Run checks', async () => {

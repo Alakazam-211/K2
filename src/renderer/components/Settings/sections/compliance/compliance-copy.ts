@@ -43,8 +43,11 @@ export const TURNING_ON_LABEL = 'Turning on…'
 /** On an on-demand run's results while collection is off. */
 export const NOT_SAVED_NOTE = 'On-demand check: these results weren’t saved. They stay on this page until you leave it.'
 
-export function readinessHeading(server: string, asOf: string): string {
-  return `${PRODUCT_NAME} SOC 2 readiness, ${server}, as of ${asOf}`
+/** The card's heading; "as of" only when there's a time to give (before
+ *  the first run there is none). */
+export function readinessHeading(server: string, asOf: string | null): string {
+  const base = `${PRODUCT_NAME} SOC 2 readiness, ${server}`
+  return asOf ? `${base}, as of ${asOf}` : base
 }
 
 export const REPORT_CARD_TREE_LABEL = 'SOC 2 report card'

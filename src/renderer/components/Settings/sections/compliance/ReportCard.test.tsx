@@ -8,7 +8,7 @@ import { render, screen, fireEvent, cleanup, waitFor, within } from '@testing-li
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async () => null) }))
 vi.mock('@tauri-apps/api/event', () => ({ emit: vi.fn(async () => {}), listen: vi.fn(async () => () => {}) }))
 
-import { ReportCard, DEPTH_INDENT, rowColumns } from './ReportCard'
+import { ReportCard, DEPTH_INDENT, REASON_CELL, REASON_TO_END, ROW_COLUMNS_VAR, ROW_LIST, TITLE_SHARE, rowColumns } from './ReportCard'
 import { STATUS_SLOT_PX } from '@/components/AgentStatus/StatusGlyphs'
 import { COMPLIANCE_STATUS_COLOR, COMPLIANCE_STATUS_TEXT_COLOR } from '@/components/AgentStatus/ComplianceStatusGlyphs'
 import {
@@ -166,7 +166,7 @@ describe('fixed status column', () => {
       const l = line(row)
       const depth = Number(row.dataset.depth)
       // One grid for every row: the columns before the status never change.
-      expect(l.style.gridTemplateColumns).toBe(template)
+      expect(l.style.getPropertyValue(ROW_COLUMNS_VAR)).toBe(template)
       const [title, status] = Array.from(l.children) as HTMLElement[]
       expect(title.dataset.cell).toBe('title')
       expect(status.dataset.cell).toBe('status')
@@ -181,6 +181,78 @@ describe('fixed status column', () => {
       // The shape and word sit in the status cell, never in the title.
       expect(title.querySelector('[data-compliance-status]')).toBeNull()
       if (row.dataset.complianceRow !== 'group') expect(status.querySelector('[data-compliance-status]')).not.toBeNull()
+    }
+  })
+
+  it('the grid flexes: the title is a clamped share of the row, the evidence column is auto, and nothing before the status depends on a row', () => {
+    for (const owner of [false, true]) {
+      const tracks = rowColumns(owner).split(' ')
+      // Title: between 9rem and 18rem, a share of the row (the same width
+      // on every row), never an fr or auto that would follow the row's cells.
+      expect(tracks[0]).toBe('clamp(9rem,var(--k2-title-share),18rem)')
+      expect(tracks[1]).toBe('6.5rem')
+      for (const t of tracks.slice(0, 2)) expect(t).not.toMatch(/fr|auto/)
+      // The reason takes the rest; no fixed evidence width.
+      expect(tracks[2]).toBe('minmax(0,1fr)')
+      expect(tracks[tracks.length - 1]).toBe('auto')
+      expect(rowColumns(owner)).not.toContain('6rem')
+    }
+    // The share is set as a percentage, and grows on a narrow card.
+    expect(TITLE_SHARE.plain).toContain('[--k2-title-share:30%]')
+    expect(TITLE_SHARE.plain).toContain('@max-[44rem]/tree:[--k2-title-share:50%]')
+    expect(TITLE_SHARE.owner).toContain('@max-[52rem]/tree:[--k2-title-share:50%]')
+  })
+
+  it('a row without Evidence has no evidence cell, and its reason runs into that column; the narrow card drops the reason under the title', async () => {
+    await show('expected-current-build')
+    expandAll()
+    const tree = screen.getByTestId('compliance-tree')
+    expect(tree.className).toContain('@container/tree')
+    const area = line(screen.getByTestId('compliance-area-access'))
+    expect(area.querySelector('[data-cell="evidence"]')).toBeNull()
+    const areaReason = area.querySelector<HTMLElement>('[data-cell="reason"]')!
+    expect(areaReason.classList.contains(REASON_TO_END)).toBe(true)
+    const check = line(screen.getByTestId('compliance-check-access.standing_grants'))
+    expect(check.querySelector('[data-cell="evidence"] button')).not.toBeNull()
+    const reason = check.querySelector<HTMLElement>('[data-cell="reason"]')!
+    expect(reason.classList.contains(REASON_TO_END)).toBe(false)
+    expect(reason.className).toContain(REASON_CELL.plain)
+    // On the narrow card the reason starts at the title's text x: one more
+    // depth step than the row's own indent.
+    expect(REASON_CELL.plain).toContain('@max-[44rem]/tree:row-start-2')
+    expect(REASON_CELL.plain).toContain('@max-[44rem]/tree:pl-[calc(var(--spacing)*4.5*(var(--k2-depth,0)+1))]')
+    expect(reason.style.getPropertyValue('--k2-depth')).toBe('1')
+    // The status keeps its column at every width.
+    expect(check.querySelector<HTMLElement>('[data-cell="status"]')!.className).toContain('col-start-2')
+  })
+
+  it('the status shape and word sit on the row’s text baseline', async () => {
+    await show('expected-current-build')
+    expandAll()
+    for (const r of rows()) {
+      const l = line(r)
+      expect(l.className).toContain('items-baseline')
+      expect(l.className).not.toContain('items-center')
+      const button = l.querySelector<HTMLElement>('[data-compliance-status]')
+      if (!button) continue
+      expect(button.className).toContain('items-baseline')
+      // The shape centres on the word's line; the word gives the baseline.
+      const glyph = button.querySelector<SVGElement>('svg[data-compliance-glyph]')!
+      expect(glyph.style.alignSelf).toBe('center')
+    }
+  })
+
+  it('checks inside an open area are split by the same hairline as the areas', async () => {
+    await show('expected-current-build')
+    expandAll()
+    const tree = screen.getByTestId('compliance-tree')
+    for (const c of ROW_LIST.split(' ')) expect(tree.classList.contains(c)).toBe(true)
+    const nested = Array.from(tree.querySelectorAll<HTMLElement>('ul'))
+    expect(nested.length).toBeGreaterThan(0)
+    for (const ul of nested) {
+      for (const c of ROW_LIST.split(' ')) expect(ul.classList.contains(c)).toBe(true)
+      expect(ul.classList.contains('border-t')).toBe(true)
+      expect(ul.classList.contains('border-[var(--color-border)]')).toBe(true)
     }
   })
 })
@@ -246,7 +318,7 @@ describe('owner column', () => {
     await show('expected-current-build')
     expandAll()
     expect(document.querySelector('[data-cell="owner"]')).toBeNull()
-    for (const r of rows()) expect(line(r).style.gridTemplateColumns).toBe(rowColumns(false))
+    for (const r of rows()) expect(line(r).style.getPropertyValue(ROW_COLUMNS_VAR)).toBe(rowColumns(false))
   })
 
   it('shows on a rented card (platform and client)', async () => {
@@ -261,7 +333,7 @@ describe('owner column', () => {
     expect(cells.length).toBeGreaterThan(0)
     expect(cells.map((c) => c.textContent)).toContain('Software')
     expect(cells.map((c) => c.textContent)).toContain('You')
-    for (const r of rows()) expect(line(r).style.gridTemplateColumns).toBe(rowColumns(true))
+    for (const r of rows()) expect(line(r).style.getPropertyValue(ROW_COLUMNS_VAR)).toBe(rowColumns(true))
     const isolation = line(screen.getByTestId('compliance-check-agents.isolation'))
     expect(isolation.querySelector('[data-cell="owner"]')!.textContent).toBe('You')
   })
@@ -398,7 +470,71 @@ describe('fixtures render with no daemon', () => {
   })
 })
 
+describe('never run', () => {
+  it('the heading has no "as of"; Run checks sits in the empty state, with no last-run row', async () => {
+    await show('never-run')
+    const heading = screen.getByTestId('compliance-heading').textContent!
+    expect(heading).toMatch(/SOC 2 readiness, server-01$/)
+    expect(heading).not.toContain('as of')
+    const empty = screen.getByTestId('compliance-never-run')
+    expect(within(empty).getByTestId('compliance-run').textContent).toBe('Run checks')
+    expect(screen.getAllByTestId('compliance-run').length).toBe(1)
+    expect(screen.queryByTestId('compliance-last-run')).toBeNull()
+  })
+
+  it('once a run has finished the heading gives its time again', async () => {
+    await show('expected-current-build')
+    expect(screen.getByTestId('compliance-heading').textContent).toMatch(/, as of .+/)
+    expect(within(screen.getByTestId('compliance-last-run')).getByTestId('compliance-run')).toBeTruthy()
+  })
+})
+
 describe('evidence drawer', () => {
+  it('is titled "Evidence", with the id as a small muted line in the code face under it', async () => {
+    const fx = await loadComplianceFixture('expected-current-build')
+    await show(fx)
+    fireEvent.click(line(screen.getByTestId('compliance-area-access')))
+    const check = screen.getByTestId('compliance-check-access.standing_grants')
+    fireEvent.click(within(line(check)).getByRole('button', { name: 'Evidence' }))
+    const drawer = await screen.findByTestId('compliance-evidence-drawer')
+    const id = fx.card.areas[0].checks.find((c) => c.id === 'access.standing_grants')!.evidenceId!
+    expect(within(drawer).getByRole('heading').textContent).toBe('Evidence')
+    const idLine = within(drawer).getByTestId('compliance-drawer-id')
+    expect(idLine.textContent).toBe(id)
+    expect(idLine.className).toContain('font-mono')
+    expect(idLine.className).toContain('text-[var(--color-text-muted)]')
+    // The check it belongs to stays under the id.
+    expect(idLine.nextElementSibling!.textContent).toBe('Standing grants have an expiry or a review')
+  })
+
+  it('a flat facts object reads as a label and value list; a nested value keeps the block in its row', async () => {
+    const fx = await loadComplianceFixture('expected-current-build')
+    const id = fx.card.areas[0].checks.find((c) => c.id === 'access.standing_grants')!.evidenceId!
+    fx.evidence[id] = { ...fx.evidence[id], facts: { check: 'access.standing_grants', grants: 5, expiring: false, reviewed_at: null } }
+    await show(fx)
+    fireEvent.click(line(screen.getByTestId('compliance-area-access')))
+    fireEvent.click(within(line(screen.getByTestId('compliance-check-access.standing_grants'))).getByRole('button', { name: 'Evidence' }))
+    const drawer = await screen.findByTestId('compliance-evidence-drawer')
+    const facts = await within(drawer).findByTestId('compliance-drawer-facts')
+    expect(facts.tagName).toBe('DL')
+    expect(Array.from(facts.querySelectorAll('dt')).map((d) => d.textContent)).toEqual(['check', 'grants', 'expiring', 'reviewed_at'])
+    expect(Array.from(facts.querySelectorAll('dd')).map((d) => d.textContent)).toEqual(['access.standing_grants', '5', 'false', 'null'])
+    expect(facts.querySelector('pre')).toBeNull()
+    expect(drawer.textContent).not.toContain('{')
+    cleanup()
+
+    // The fixture's own facts hold a list: the list keeps the pretty-printed block.
+    const nested = await loadComplianceFixture('expected-current-build')
+    await show(nested)
+    fireEvent.click(line(screen.getByTestId('compliance-area-access')))
+    fireEvent.click(within(line(screen.getByTestId('compliance-check-access.standing_grants'))).getByRole('button', { name: 'Evidence' }))
+    const d2 = await screen.findByTestId('compliance-evidence-drawer')
+    const f2 = await within(d2).findByTestId('compliance-drawer-facts')
+    expect(f2.querySelector('dd[data-fact="check"]')!.textContent).toBe('access.standing_grants')
+    const pre = f2.querySelector('dd[data-fact="items"] pre')!
+    expect(JSON.parse(pre.textContent!)).toEqual((nested.evidence[id].facts as { items: unknown }).items)
+  })
+
   it('opens as AccessSheet; local time with the age in brackets; a fix naming a Settings page links to it', async () => {
     const fx = await loadComplianceFixture('expected-current-build')
     await show(fx)

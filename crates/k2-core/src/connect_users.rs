@@ -729,9 +729,11 @@ pub fn first_owner_claimed() -> Result<Option<String>, String> {
 }
 
 /// Record that the hosted first-owner claim was used (`note`: when and
-/// who). Refused when it already was; nothing ever clears it.
+/// who). Refused when it already was; nothing ever clears it. Durable
+/// before it returns: the file and its folder are fsynced, so a crash or
+/// power loss right after the claim's answer can't undo the record.
 pub fn record_first_owner_claimed(note: &str) -> Result<(), String> {
-    update_store(|store| {
+    update_store_with(true, |store| {
         if let Some(prev) = &store.first_owner_claimed {
             return Err(format!("the first-owner claim was already used ({prev})"));
         }
@@ -786,19 +788,41 @@ fn load_store() -> Result<Store, String> {
 
 /// Persist the store via tmp+rename then chmod 0600.
 fn save_store(store: &Store) -> Result<(), String> {
+    save_store_with(store, false)
+}
+
+/// [`save_store`]; `durable` also fsyncs the new file before the rename and
+/// the folder after it (the first-owner claim's burn record).
+fn save_store_with(store: &Store, durable: bool) -> Result<(), String> {
     let dir = config_dir();
     fs::create_dir_all(&dir).map_err(|e| format!("mkdir {}: {e}", dir.display()))?;
     let file = store_path();
     let tmp = dir.join(format!("connect-users.json.tmp.{}", std::process::id()));
     let body =
         serde_json::to_string_pretty(store).map_err(|e| format!("serialize store: {e}"))?;
-    fs::write(&tmp, body.as_bytes()).map_err(|e| format!("write {}: {e}", tmp.display()))?;
+    let written = if durable {
+        (|| -> std::io::Result<()> {
+            use std::io::Write;
+            let mut f = fs::File::create(&tmp)?;
+            f.write_all(body.as_bytes())?;
+            f.sync_all()
+        })()
+    } else {
+        fs::write(&tmp, body.as_bytes())
+    };
+    if let Err(e) = written {
+        let _ = fs::remove_file(&tmp);
+        return Err(format!("write {}: {e}", tmp.display()));
+    }
     restrict_mode(&tmp);
     fs::rename(&tmp, &file).map_err(|e| {
         let _ = fs::remove_file(&tmp);
         format!("rename into place {}: {e}", file.display())
     })?;
     restrict_mode(&file);
+    if durable {
+        sync_dir(&dir)?;
+    }
     AUTH_GENERATION.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     Ok(())
 }
@@ -826,13 +850,31 @@ fn store_lock() -> std::sync::MutexGuard<'static, ()> {
 }
 
 fn update_store<R>(f: impl FnOnce(&mut Store) -> Result<R, String>) -> Result<R, String> {
+    update_store_with(false, f)
+}
+
+/// [`update_store`]; `durable` fsyncs the write ([`save_store_with`]).
+fn update_store_with<R>(durable: bool, f: impl FnOnce(&mut Store) -> Result<R, String>) -> Result<R, String> {
     let _g = store_lock();
     let mut store = load_store()?;
     // K7: every write also persists account ids for older rows.
     backfill_ids(&mut store);
     let r = f(&mut store)?;
-    save_store(&store)?;
+    save_store_with(&store, durable)?;
     Ok(r)
+}
+
+/// fsync a folder, so a rename into it survives a crash.
+#[cfg(unix)]
+fn sync_dir(dir: &Path) -> Result<(), String> {
+    fs::File::open(dir).and_then(|d| d.sync_all()).map_err(|e| format!("fsync {}: {e}", dir.display()))
+}
+
+/// Windows has no folder fsync through std (a folder can't be opened as a
+/// file); the file itself was synced before the rename.
+#[cfg(not(unix))]
+fn sync_dir(_dir: &Path) -> Result<(), String> {
+    Ok(())
 }
 
 /// Boot step (K7): give every older account its stable id. Returns how

@@ -30,6 +30,7 @@ pub mod daemon_unit;
 pub mod desktop;
 pub mod front;
 pub mod fsx;
+pub mod hosted_claim;
 pub mod keep;
 pub mod mail;
 pub mod mail_data;
@@ -57,14 +58,14 @@ use ctx::{Ctx, Fail, HResult};
 pub static BUILD_MARKER: &str = concat!(
     "K2_ROOT_HELPER_BUILD v=",
     env!("K2_PRODUCT_VERSION"),
-    " proto=19 arch=x86_64;"
+    " proto=20 arch=x86_64;"
 );
 #[cfg(target_arch = "aarch64")]
 #[used]
 pub static BUILD_MARKER: &str = concat!(
     "K2_ROOT_HELPER_BUILD v=",
     env!("K2_PRODUCT_VERSION"),
-    " proto=19 arch=aarch64;"
+    " proto=20 arch=aarch64;"
 );
 
 /// Present only in a `test-keys` build; release signing refuses it.
@@ -181,6 +182,7 @@ fn dispatch(
         Verb::HelperLegacyRetire(which) => Some(core::legacy_retire(ctx, *which)?),
         Verb::HelperAuditTail => Some(core::audit_tail(ctx)?),
         Verb::HelperCliRefresh => Some(core::cli_refresh(ctx, who)?),
+        Verb::HelperHostedClaimRemove => Some(hosted_claim::remove(ctx)?),
 
         Verb::MailEnsureUser => mail::ensure_user(ctx).map(|_| None)?,
         Verb::MailMkdir(t) => mail::mkdir(ctx, *t).map(|_| None)?,
@@ -330,6 +332,12 @@ fn audit(
             if let Some(v) = x.get(k) {
                 line[if k == "result" { "cli" } else { k }] = v.clone();
             }
+        }
+    }
+    // The hosted-claim marker: removed, or already absent.
+    if let (Some(Verb::HelperHostedClaimRemove), Some(x)) = (verb, extra) {
+        if let Some(r) = x.get("result") {
+            line["marker"] = r.clone();
         }
     }
     // Box prep added AppArmor's userspace: say which fixed package.

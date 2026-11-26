@@ -194,7 +194,17 @@
 //!   `crate::agent_scope_policy`). Under `namespaces.agentscope`,
 //!   [`AGENTSCOPE_MIN_PROTOCOL`]; an 18 helper refuses the argv, so the
 //!   daemon keeps M1b's layout (`agents place`).
-//!   Never 20 before 19 ships.
+//!   Never 20 before 19 ships. 19 shipped in 0.46.18.
+//! - 20 = the first release after 0.46.18, one bump shared by every lane
+//!   (the ONE place to add to it; another lane joins 20 here with its own
+//!   namespace flag): `helper hosted-claim-remove`, the hosted first-owner
+//!   claim marker ([`crate::paths::HOSTED_CLAIM_MARKER`]) removed once the
+//!   daemon's claim is made. No argv beyond the verb, no stdin; it removes
+//!   that one fixed file, refuses a link or anything but a regular file
+//!   owned by root, and answers `absent` when it is already gone. Under
+//!   `namespaces.hostedclaim`, [`HOSTED_CLAIM_MIN_PROTOCOL`]; a 19 helper
+//!   refuses the argv, so the daemon files an owner notice instead (the
+//!   claim itself still stands). Never 21 before 20 ships.
 //!
 //! The first `k2-root-helper` build ships 3 and 4 together and answers 4.
 //! Protocols are additive: a newer helper serves an older daemon.
@@ -203,7 +213,7 @@ use std::cmp::Ordering;
 use std::fmt;
 
 /// What this build of the helper speaks.
-pub const PROTOCOL: u32 = 19;
+pub const PROTOCOL: u32 = 20;
 
 /// `k2 hostmail upgrade` through the root helper. 4, not 2: the daemon's
 /// table moves from 0.16.20 OR 0.16.10 (pin 0.16.25), so `install-bin`
@@ -273,6 +283,11 @@ pub const AGENTCG_MIN_PROTOCOL: u32 = 19;
 /// this AND `namespaces.agentscope == true`: below it the daemon keeps
 /// M1b's `agents place` layout.
 pub const AGENTSCOPE_MIN_PROTOCOL: u32 = 19;
+/// `helper hosted-claim-remove` (protocol 20): the hosted first-owner claim
+/// marker removed after the claim. Gated on this AND
+/// `namespaces.hostedclaim == true`: a 19 helper refuses the argv, so the
+/// daemon files an owner notice that the marker is still there.
+pub const HOSTED_CLAIM_MIN_PROTOCOL: u32 = 20;
 /// Sew's recorder install (`engine sew recording …`, 0.46.11 K-a). Gated on
 /// this AND `namespaces.sewrecording == true`: a 14 helper refuses the argv.
 pub const SEW_RECORDING_MIN_PROTOCOL: u32 = 15;
@@ -462,7 +477,12 @@ mod tests {
         assert_eq!(HANDOFF_MIN_PROTOCOL, 5);
         assert_eq!(APPS_MIN_PROTOCOL, 6);
         assert_eq!(SEW_MIN_PROTOCOL, 7);
-        assert_eq!(PROTOCOL, 19, "protocol 19 = the first bump after 0.46.17 (point-in-time restore of a named cluster, and Agent Isolation M2 B4's scopes); 18 = 0.46.17's (archiving on an existing named cluster); 17 = 0.46.14's (Stalwart's tree for Stalwart alone)");
+        assert_eq!(PROTOCOL, 20, "protocol 20 = the first bump after 0.46.18 (the hosted-claim marker's removal); 19 = 0.46.18's (point-in-time restore of a named cluster, and Agent Isolation M2 B4's scopes); 18 = 0.46.17's (archiving on an existing named cluster)");
+        assert_eq!(HOSTED_CLAIM_MIN_PROTOCOL, 20, "helper hosted-claim-remove joins the bump after 0.46.18");
+        assert!(
+            crate::verbs::catalog().iter().any(|v| v.argv() == ["helper", "hosted-claim-remove"]),
+            "protocol 20 carries helper hosted-claim-remove"
+        );
         assert_eq!(PGRESTORE_MIN_PROTOCOL, 19, "pg basebackup / restore-to join the bump after 0.46.17");
         for argv in [
             &["pg", "basebackup", "17-feedback"][..],

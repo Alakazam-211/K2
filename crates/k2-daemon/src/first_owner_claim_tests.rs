@@ -276,3 +276,169 @@ fn a_claim_without_an_ops_name_returns_no_ops_fields() {
     assert_eq!(status(&r), "200 OK", "{}", r.body);
     assert!(!r.body.contains("ops"), "{}", r.body);
 }
+
+// ── The marker after a claim (0.46.19) ──────────────────────────────────
+
+/// The door (as the dispatcher runs it: this box's opener, the tunnel, the
+/// dashboard's signature) and then the claim. `Err` is the door's refusal.
+fn door_and_claim(signer: &EdgeSigner, body: &[u8]) -> Result<CliResponse, String> {
+    let h = signed(signer, SUB, body);
+    admit(Ingress::Tunnel, true, &Opener::here(), Some(&h), PATH, body, SUB, k2_core::edge_attest::now_unix())
+        .map(|att| handle(body, &format!("edge:{}", att.kid)))
+}
+
+/// Takes the burn record out of the login store by hand (nothing in K2
+/// clears it), to see what else keeps the door shut.
+fn forget_burn_record() {
+    let p = connect_users::store_path();
+    let mut v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&p).expect("read store")).expect("store JSON");
+    v.as_object_mut().expect("store object").remove("first_owner_claimed").expect("the burn record was there");
+    std::fs::write(&p, v.to_string()).expect("write store");
+}
+
+/// The steward's case: claim, then remove every owner login AND the burn
+/// record. Everything the daemon's own store says is back to "never
+/// claimed", and the door still refuses, because the claim removed the
+/// marker.
+#[cfg(unix)]
+#[test]
+fn a_second_claim_with_every_owner_and_the_burn_record_gone_is_refused_because_the_marker_is_gone() {
+    let _home = k2_core::test_env::TempHome::new();
+    let _ = k2_core::db::init_for_tests();
+    let dash = EdgeSigner::generate("k2-edge-dash-unit").expect("key");
+    dash.install_trust_file().expect("trust");
+    write_test_marker();
+    let (marker, _) = marker_location();
+
+    let r = door_and_claim(&dash, br#"{"username":"buyer","password":"initial-pass-123","opsUsername":"k2cloud","k2Account":"acct-7"}"#)
+        .expect("the door opens on a marked box");
+    assert_eq!(status(&r), "200 OK", "{}", r.body);
+    let rec = connect_users::first_owner_claimed().expect("store").expect("burned");
+    assert!(rec.contains("user=buyer"), "the burn record names the buyer's login: {rec}");
+    assert!(std::fs::symlink_metadata(&marker).is_err(), "the claim removed the marker");
+
+    connect_users::remove_user("buyer").expect("remove");
+    connect_users::remove_user("k2cloud").expect("remove");
+    forget_burn_record();
+    assert!(connect_users::list_users().expect("list").is_empty(), "no login left");
+    assert!(connect_users::first_owner_claimed().expect("store").is_none(), "no burn record left");
+
+    let again = br#"{"username":"mallory","password":"mallory-pass-123","opsUsername":"k2cloud","k2Account":"acct-9"}"#;
+    match door_and_claim(&dash, again) {
+        Err(reason) => assert_eq!(reason, "no_marker"),
+        Ok(r) => panic!("the door opened again without the marker: {} {}", r.status, r.body),
+    }
+    assert!(connect_users::role_for_user("mallory").is_none(), "nothing made");
+    assert!(connect_users::role_for_user("k2cloud").is_none(), "nothing made");
+}
+
+fn helper_state(protocol: u32, flag: bool) -> crate::root_helper::RootHelperState {
+    crate::root_helper::RootHelperState {
+        kind: crate::root_helper::Kind::Root,
+        version: Some("0.46.19".into()),
+        protocol,
+        path: k2_root_proto::paths::HELPER_PATH.into(),
+        package_owned: false,
+        version_json: Some(serde_json::json!({"protocol": protocol, "namespaces": {"hostedclaim": flag}})),
+        error: None,
+    }
+}
+
+/// Only a helper at protocol 20 with `namespaces.hostedclaim` is asked,
+/// with the verb alone; its answer is read, not trusted blindly.
+#[test]
+fn the_root_helper_is_asked_only_when_it_serves_the_verb_and_with_no_path() {
+    for st in [helper_state(19, true), helper_state(20, false), crate::root_helper::RootHelperState::missing()] {
+        let e = remove_marker_with(&st, |_| panic!("a helper without the verb is never asked")).expect_err("can't");
+        assert!(e.contains("can't remove it") && e.contains("protocol 20"), "{e}");
+    }
+    let mut seen = None;
+    let got = remove_marker_with(&helper_state(20, true), |argv| {
+        seen = Some(argv.to_vec());
+        Ok(br#"{"result":"removed"}"#.to_vec())
+    });
+    assert_eq!(got, Ok("removed".to_string()));
+    let argv = seen.expect("asked");
+    assert_eq!(argv, ["helper", "hosted-claim-remove"]);
+    let refs: Vec<&str> = argv.iter().map(String::as_str).collect();
+    let v = k2_root_proto::verbs::Verb::parse(&refs).expect("the helper's catalog has it");
+    assert_eq!(v.class(), k2_root_proto::verbs::Class::Daemon);
+    assert_eq!(v.stdin_cap(), None, "no stdin");
+    assert_eq!(remove_marker_with(&helper_state(21, true), |_| Ok(b"{\"result\":\"absent\"}\n".to_vec())), Ok("absent".to_string()));
+    let e = remove_marker_with(&helper_state(20, true), |_| Err("root helper helper hosted-claim-remove: exit 3: refused: marker is a symlink".into()))
+        .expect_err("refused");
+    assert!(e.contains("symlink"), "{e}");
+    for garbage in [&b"not json"[..], br#"{"result":"kept"}"#, b"{}"] {
+        assert!(remove_marker_with(&helper_state(20, true), |_| Ok(garbage.to_vec())).is_err(), "{:?}", String::from_utf8_lossy(garbage));
+    }
+}
+
+/// A helper that can't remove the marker (too old, none, or it fails): the
+/// claim stands (owners exist, the burn record is written), and one owner
+/// notice says the marker must go. A helper that removes it: no notice.
+#[test]
+fn a_helper_that_cant_remove_the_marker_files_an_owner_notice_and_the_claim_stands() {
+    type Remove = Box<dyn Fn() -> Result<String, String>>;
+    let cases: Vec<(&str, Remove, bool)> = vec![
+        ("an old helper (19)", Box::new(|| remove_marker_with(&helper_state(19, true), |_| panic!("never asked"))), true),
+        ("no helper", Box::new(|| remove_marker_with(&crate::root_helper::RootHelperState::missing(), |_| panic!("never asked"))), true),
+        (
+            "the helper fails",
+            Box::new(|| remove_marker_with(&helper_state(20, true), |_| Err("root helper helper hosted-claim-remove: exit 74: remove marker: busy".into()))),
+            true,
+        ),
+        ("the helper removes it", Box::new(|| remove_marker_with(&helper_state(20, true), |_| Ok(br#"{"result":"removed"}"#.to_vec()))), false),
+    ];
+    for (label, remove, want_notice) in cases {
+        let _home = k2_core::test_env::TempHome::new();
+        let _ = k2_core::db::init_for_tests();
+        let notices: std::cell::RefCell<Vec<(String, String)>> = std::cell::RefCell::new(Vec::new());
+        let notice = |t: &str, b: &str| notices.borrow_mut().push((t.to_string(), b.to_string()));
+        let r = handle_with(
+            br#"{"username":"buyer","password":"initial-pass-123","k2Account":"acct-7"}"#,
+            "edge:k2-edge-dash-unit",
+            &AfterClaim { remove_marker: &*remove, owner_notice: &notice },
+        );
+        assert_eq!(status(&r), "200 OK", "{label}: {}", r.body);
+        assert_eq!(connect_users::role_for_user("buyer"), Some(Role::Owner), "{label}");
+        assert!(connect_users::first_owner_claimed().expect("store").is_some(), "{label}: burned");
+        let n = notices.borrow();
+        if want_notice {
+            assert_eq!(n.len(), 1, "{label}: {n:?}");
+            let (title, body) = &n[0];
+            assert!(title.contains("hosted-claim marker"), "{label}: {title}");
+            assert!(body.contains(MARKER_PATH), "{label}: {body}");
+            assert!(!body.contains("initial-pass-123"), "{label}: no password in the notice");
+        } else {
+            assert!(n.is_empty(), "{label}: {n:?}");
+        }
+    }
+}
+
+/// The test build's stand-in for the helper keeps the helper's rules.
+#[cfg(unix)]
+#[test]
+fn the_test_builds_removal_keeps_the_helpers_rules() {
+    let _home = k2_core::test_env::TempHome::new();
+    let me = current_uid();
+    write_test_marker();
+    let (marker, _) = marker_location();
+    // Another owner's file is refused and left.
+    assert!(remove_marker_at(&marker, me + 1).is_err());
+    assert!(marker.is_file());
+    assert_eq!(remove_marker_at(&marker, me), Ok("removed".to_string()));
+    assert!(!marker.exists());
+    assert_eq!(remove_marker_at(&marker, me), Ok("absent".to_string()));
+    // A link in its place: refused; neither the link nor its target goes.
+    let target = marker.with_file_name("victim");
+    std::fs::write(&target, b"keep\n").expect("write");
+    std::os::unix::fs::symlink(&target, &marker).expect("symlink");
+    assert!(remove_marker_at(&marker, me).expect_err("link").contains("symlink"));
+    assert!(std::fs::symlink_metadata(&marker).expect("link stays").file_type().is_symlink());
+    assert_eq!(std::fs::read(&target).expect("target"), b"keep\n");
+    std::fs::remove_file(&marker).expect("rm link");
+    // A folder in its place: refused.
+    std::fs::create_dir(&marker).expect("mkdir");
+    assert!(remove_marker_at(&marker, me).expect_err("dir").contains("not a regular file"));
+    assert!(marker.is_dir());
+}

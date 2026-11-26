@@ -2095,7 +2095,16 @@ async fn first_owner_claim_from_the_dashboard_works_once_on_a_server_with_no_own
         let lv: serde_json::Value = serde_json::from_str(&login.body).expect("login JSON");
         assert_eq!(lv["mustChangePassword"], false);
 
-        // A second claim, signed and for a new name: refused, nothing made.
+        // The claim removed the marker (a test build's stand-in for the root
+        // helper's `helper hosted-claim-remove`): a second claim, signed and
+        // for a new name, meets the plain 404 and makes nothing.
+        let (marker, _) = k2_daemon::first_owner_claim::marker_location();
+        assert!(std::fs::symlink_metadata(&marker).is_err(), "the claim removed the marker");
+        let r = signed_claim(&d, &signer, &claim_body("mallory"), CLAIM_SUB);
+        assert_plain_404(&r, "a second claim, the marker gone");
+        // Even with a marker back (an old helper left it), the burn record
+        // refuses it.
+        write_marker();
         let r = signed_claim(&d, &signer, &claim_body("mallory"), CLAIM_SUB);
         assert_eq!(r.status, 409, "a second claim is refused; body={}", r.body);
         assert_eq!(error_code(&r), "already_claimed");
@@ -2103,12 +2112,14 @@ async fn first_owner_claim_from_the_dashboard_works_once_on_a_server_with_no_own
         assert_eq!(owners(), vec!["alice".to_string()]);
 
         let rows = audit_events_for("first-owner-claim");
-        assert_eq!(rows.len(), 2, "{rows:?}");
+        assert_eq!(rows.len(), 3, "{rows:?}");
         assert_eq!(rows[0]["user"], "alice");
-        assert_eq!(rows[0]["outcome"], "ok account=acct-42");
+        assert_eq!(rows[0]["outcome"], "ok account=acct-42 marker=removed");
         assert_eq!(rows[0]["ingress"], format!("edge:{DASH_KID}"));
         assert_eq!(rows[1]["user"], "mallory");
-        assert_eq!(rows[1]["outcome"], "deny already_claimed account=acct-42");
+        assert_eq!(rows[1]["outcome"], "deny no_marker");
+        assert_eq!(rows[2]["user"], "mallory");
+        assert_eq!(rows[2]["outcome"], "deny already_claimed account=acct-42");
         let all = serde_json::to_string(&audit_events()).expect("audit JSON");
         assert!(!all.contains("claimed-pass-123"), "the password is never audited");
     });
@@ -2192,9 +2203,11 @@ async fn first_owner_claim_takes_only_the_dashboards_signature_on_the_tunnel() {
         assert_plain_404(&r, "a changed body");
         assert!(owners().is_empty(), "nothing made so far");
 
-        // The same header with its own body: the claim. Then its replay.
+        // The same header with its own body: the claim. Then its replay
+        // (with the marker put back, so the replay check is what answers).
         let r = http(d.tunnel_port, "POST", CLAIM, Some(&body), &[&header]);
         assert_eq!(r.status, 200, "the signed claim; body={}", r.body);
+        write_marker();
         let r = http(d.tunnel_port, "POST", CLAIM, Some(&body), &[&header]);
         assert_plain_404(&r, "a replay");
 
@@ -2213,7 +2226,7 @@ async fn first_owner_claim_takes_only_the_dashboards_signature_on_the_tunnel() {
                 "deny bad_attest:unknown_kid",
                 "deny bad_attest:bad_sig",
                 "deny bad_attest:bad_sig",
-                "ok account=acct-42",
+                "ok account=acct-42 marker=removed",
                 "deny bad_attest:replay",
             ],
             "every refusal is audited with its reason"
@@ -2262,14 +2275,18 @@ async fn first_owner_claim_makes_the_buyer_and_k2cloud_owners_and_the_portal_ses
         // (The owner token's 403 vault_presence_required is the presence
         // suite's: this test build answers that check with its fake.)
 
-        // A retry of the same claim: 409, no password.
+        // A retry of the same claim: the marker is gone (plain 404); with it
+        // put back, 409. No password either way.
+        let r = signed_claim(&d, &signer, body, CLAIM_SUB);
+        assert_plain_404(&r, "a repeat, the marker gone");
+        write_marker();
         let r = signed_claim(&d, &signer, body, CLAIM_SUB);
         assert_eq!(r.status, 409, "a repeat; body={}", r.body);
         assert_eq!(error_code(&r), "already_claimed");
         assert!(!r.body.contains("opsPassword"), "no new password on a repeat: {}", r.body);
 
         let rows = audit_events_for("first-owner-claim");
-        assert_eq!(rows[0]["outcome"], "ok account=acct-42 ops=k2cloud");
+        assert_eq!(rows[0]["outcome"], "ok account=acct-42 ops=k2cloud marker=removed");
         let all = serde_json::to_string(&audit_events()).expect("audit JSON");
         assert!(!all.contains("initial-pass-123"), "the buyer's password is never audited");
         assert!(!all.contains(&ops_pw), "k2cloud's password is never audited");
@@ -2307,9 +2324,10 @@ async fn first_owner_claim_without_a_trusted_marker_is_a_plain_404() {
     });
 }
 
-/// F2: claim, remove every owner login, claim again: refused (409
-/// already_claimed), for good. The marker is still there; the burn record
-/// is what closes the door.
+/// F2: claim, remove every owner login, claim again: refused, for good.
+/// The claim removed the marker (plain 404); and with a marker put back
+/// (an old root helper that couldn't remove it), the burn record closes
+/// the door (409 already_claimed).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn first_owner_claim_once_burned_never_opens_again_even_with_no_owner_left() {
     let _g = lock();
@@ -2323,8 +2341,11 @@ async fn first_owner_claim_once_burned_never_opens_again_even_with_no_owner_left
         connect_users::remove_user("k2cloud").expect("remove");
         assert!(owners().is_empty());
         let (marker, _) = k2_daemon::first_owner_claim::marker_location();
-        assert!(marker.exists(), "the daemon never removes the marker (it can't: root's)");
+        assert!(std::fs::symlink_metadata(&marker).is_err(), "the claim removed the marker");
         let again = r#"{"username":"mallory","password":"mallory-pass-123","opsUsername":"k2cloud","k2Account":"acct-99"}"#;
+        let r = signed_claim(&d, &signer, again, CLAIM_SUB);
+        assert_plain_404(&r, "no marker after the claim");
+        write_marker();
         let r = signed_claim(&d, &signer, again, CLAIM_SUB);
         assert_eq!(r.status, 409, "burned; body={}", r.body);
         assert_eq!(error_code(&r), "already_claimed");

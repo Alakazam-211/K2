@@ -673,6 +673,13 @@ pub enum Verb {
     /// come from the caller. Never a downgrade, never through a link, and
     /// only over a file that already is the K2 CLI.
     HelperCliRefresh,
+    /// `helper hosted-claim-remove` (daemon, protocol 20,
+    /// `namespaces.hostedclaim`): remove the hosted first-owner claim
+    /// marker, [`crate::paths::HOSTED_CLAIM_MARKER`], once the claim is made.
+    /// No argv beyond the verb, no stdin: it removes that one fixed file and
+    /// nothing else, refuses a link or anything but a regular file owned by
+    /// root, and answers `absent` when it is already gone.
+    HelperHostedClaimRemove,
     // mail
     MailEnsureUser,
     MailMkdir(MkdirTarget),
@@ -1248,6 +1255,7 @@ impl Verb {
             ["helper", "legacy-retire", "pg"] => Verb::HelperLegacyRetire(Legacy::Pg),
             ["helper", "audit-tail"] => Verb::HelperAuditTail,
             ["helper", "cli-refresh"] => Verb::HelperCliRefresh,
+            ["helper", "hosted-claim-remove"] => Verb::HelperHostedClaimRemove,
 
             ["mail", "ensure-user"] => Verb::MailEnsureUser,
             ["mail", "mkdir", t] => Verb::MailMkdir(mkdir_target(t).ok_or(REFUSED)?),
@@ -1576,6 +1584,7 @@ impl Verb {
             Verb::HelperLegacyRetire(Legacy::Pg) => s(&["helper", "legacy-retire", "pg"]),
             Verb::HelperAuditTail => s(&["helper", "audit-tail"]),
             Verb::HelperCliRefresh => s(&["helper", "cli-refresh"]),
+            Verb::HelperHostedClaimRemove => s(&["helper", "hosted-claim-remove"]),
             Verb::MailEnsureUser => s(&["mail", "ensure-user"]),
             Verb::MailMkdir(t) => s(&[
                 "mail",
@@ -1853,6 +1862,9 @@ impl Verb {
             Verb::HelperSelfRollback | Verb::HelperLegacyRetire(_) => Daemon,
             // Root writes a file on every admin's PATH: only the daemon asks.
             Verb::HelperCliRefresh => Daemon,
+            // Root removes a file in its own config folder: only the daemon,
+            // after its claim, asks.
+            Verb::HelperHostedClaimRemove => Daemon,
 
             Verb::MailEnsureUser
             | Verb::MailMkdir(_)
@@ -2182,6 +2194,7 @@ pub fn catalog() -> Vec<Verb> {
         Verb::HelperLegacyRetire(Legacy::Pg),
         Verb::HelperAuditTail,
         Verb::HelperCliRefresh,
+        Verb::HelperHostedClaimRemove,
         Verb::MailEnsureUser,
         Verb::MailRenderUnit,
         Verb::MailRenderDropin,
@@ -2497,6 +2510,8 @@ mod tests {
             &["front", "http", "remove"],
             // Root writes a file on every admin's PATH (protocol 9).
             &["helper", "cli-refresh"],
+            // Root removes the hosted-claim marker (protocol 20).
+            &["helper", "hosted-claim-remove"],
             // A credential a root unit reads; what a unit loads (protocol 10).
             &["creds", "put", "ingest_key"],
             &["creds", "bind", "k2-watch.service", "ingest_key"],
@@ -2564,6 +2579,14 @@ mod tests {
             &["desktop", "packages", "install-youki"],
             &["helper", "cli-refresh", "--", "x"],
             &["helper", "cli_refresh"],
+            // hosted-claim-remove takes nothing: no path, name or flag.
+            &["helper", "hosted-claim-remove", "/etc/k2-root-helper/hosted-claim"],
+            &["helper", "hosted-claim-remove", "/etc/passwd"],
+            &["helper", "hosted-claim-remove", "hosted-claim"],
+            &["helper", "hosted-claim-remove", "--force"],
+            &["helper", "hosted-claim-remove", ""],
+            &["helper", "hosted-claim"],
+            &["helper", "hosted_claim_remove"],
             &["cli", "refresh"],
             // Paths are never tokens.
             &["mail", "mkdir", "/etc/stalwart"],

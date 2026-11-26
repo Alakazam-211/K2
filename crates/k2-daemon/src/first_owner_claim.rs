@@ -22,7 +22,12 @@
 //!    file the provisioner writes as root, [`MARKER_PATH`], root-owned,
 //!    mode 0600, in a root-owned folder no group or other may write: the
 //!    daemon only looks at it (it can't read, change or remove it), and a
-//!    box without it (a self-hosted server) answers a plain 404.
+//!    box without it (a self-hosted server) answers a plain 404. Once a
+//!    claim is made, the daemon asks the root helper to remove it
+//!    (`helper hosted-claim-remove`, protocol 20), so the door is shut by
+//!    the marker's absence as well as by 3 and 4. A helper that can't (older
+//!    than 20, or an error) leaves the claim standing (its logins exist): the
+//!    daemon logs it and files an owner notice that the marker is still there.
 //! 1. **The tunnel only.** Loopback, LAN and App ingress get a plain 404.
 //!    The tunnel listener itself is on 127.0.0.1, so a process on this box
 //!    can reach it; what it can't do is use it, because of 2.
@@ -48,6 +53,9 @@
 //! makes and returns once (`opsPassword`) — the portal then works as a
 //! k2cloud session, as before. Both names must be new; if the second
 //! can't be made, the first is taken back (the server stays claimable).
+//!
+//! The burn record names the buyer's login and is fsynced (file and folder)
+//! before the answer goes out.
 //!
 //! One claim at a time (a process lock around the check and the write).
 //! Every attempt is audited (`first-owner-claim`, with the k2.dev account
@@ -105,7 +113,7 @@ pub fn audit_refused(body: &[u8], reason: &str, ingress: &str) {
 
 /// The hosted-claim marker: written by the provisioner as root (0600, in
 /// the root helper's root-owned config folder) on a hosted server only.
-pub const MARKER_PATH: &str = "/etc/k2-root-helper/hosted-claim";
+pub const MARKER_PATH: &str = k2_root_proto::paths::HOSTED_CLAIM_MARKER;
 
 /// Where the marker is looked for, and the owner it must have. A release
 /// build: [`MARKER_PATH`], root. A test build (`test-util`): the same name
@@ -209,6 +217,109 @@ pub fn admit(
     k2_core::edge_attest::verify_dashboard(header, "POST", path, body, expected_sub, now).map_err(|e| format!("bad_attest:{}", e.reason()))
 }
 
+/// The root helper serves `helper hosted-claim-remove` (protocol 20 AND
+/// `namespaces.hostedclaim`).
+pub fn helper_removes_marker(st: &crate::root_helper::RootHelperState) -> bool {
+    st.usable(k2_root_proto::version::HOSTED_CLAIM_MIN_PROTOCOL)
+        && st.version_json.as_ref().and_then(|v| v.pointer("/namespaces/hostedclaim")).and_then(serde_json::Value::as_bool) == Some(true)
+}
+
+/// The helper's argv: the verb alone (no path: the helper knows the one
+/// file).
+pub const REMOVE_ARGV: [&str; 2] = ["helper", "hosted-claim-remove"];
+
+/// Ask the root helper `st` (through `call`) to remove the marker. `Ok` is
+/// its answer, `removed` or `absent`; `Err` says why it wasn't removed (a
+/// helper too old for it is never called).
+pub fn remove_marker_with(
+    st: &crate::root_helper::RootHelperState,
+    call: impl FnOnce(&[String]) -> Result<Vec<u8>, String>,
+) -> Result<String, String> {
+    if !helper_removes_marker(st) {
+        return Err(format!(
+            "the root helper can't remove it (protocol {}; it needs protocol {})",
+            st.protocol,
+            k2_root_proto::version::HOSTED_CLAIM_MIN_PROTOCOL
+        ));
+    }
+    let argv = REMOVE_ARGV.map(str::to_string);
+    let out = call(&argv)?;
+    let v: serde_json::Value = serde_json::from_slice(&out).map_err(|e| format!("the root helper's answer: {e}"))?;
+    match v.get("result").and_then(serde_json::Value::as_str) {
+        Some(r @ ("removed" | "absent")) => Ok(r.to_string()),
+        _ => Err(format!("the root helper's answer: {v}")),
+    }
+}
+
+/// A test build's stand-in for the root helper: the same rules on the
+/// test-build marker ([`marker_location`]): absent is done; a link, a
+/// folder or another owner's file is refused and left alone; else removed
+/// and its folder fsynced.
+#[cfg(unix)]
+pub fn remove_marker_at(path: &std::path::Path, owner_uid: u32) -> Result<String, String> {
+    use std::os::unix::fs::MetadataExt;
+    let m = match std::fs::symlink_metadata(path) {
+        Ok(m) => m,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok("absent".to_string()),
+        Err(e) => return Err(format!("stat marker: {e}")),
+    };
+    if m.file_type().is_symlink() {
+        return Err("refused: marker is a symlink".to_string());
+    }
+    if !m.file_type().is_file() {
+        return Err("refused: marker is not a regular file".to_string());
+    }
+    if m.uid() != owner_uid {
+        return Err("refused: marker is not owned by root".to_string());
+    }
+    std::fs::remove_file(path).map_err(|e| format!("remove marker: {e}"))?;
+    if let Some(dir) = path.parent() {
+        std::fs::File::open(dir).and_then(|d| d.sync_all()).map_err(|e| format!("fsync marker folder: {e}"))?;
+    }
+    Ok("removed".to_string())
+}
+
+#[cfg(not(unix))]
+pub fn remove_marker_at(_path: &std::path::Path, _owner_uid: u32) -> Result<String, String> {
+    Ok("absent".to_string())
+}
+
+/// This daemon's removal: the root helper in a release build; in a test
+/// build, [`remove_marker_at`] on the test marker (no root, no sudo).
+pub fn remove_marker() -> Result<String, String> {
+    if k2_core::TEST_BUILD {
+        let (path, uid) = marker_location();
+        return remove_marker_at(&path, uid);
+    }
+    remove_marker_with(&crate::root_helper::state(), |argv| crate::root_helper::call(argv, None))
+}
+
+/// The owner notice when the marker stays (title, body).
+pub fn marker_notice(why: &str) -> (String, String) {
+    let why: String = why.chars().take(300).collect();
+    (
+        "The hosted-claim marker is still on this server".to_string(),
+        format!(
+            "This server's first owner was claimed from the k2.dev dashboard, but the root helper didn't remove the hosted-claim marker {MARKER_PATH} ({why}). The claim can't be used again (it is recorded as used), but the marker should go: update the root helper ({cli} root-helper update), or remove that file as root.",
+            cli = k2_core::brand::CLI_NAME
+        ),
+    )
+}
+
+/// The real owner notice ([`crate::feedback_routes::file_owner_notice`]).
+fn file_marker_notice(title: &str, body: &str) {
+    if let Err(e) = crate::feedback_routes::file_owner_notice(k2_core::db::AUDIT_SENTINEL_IDS[0], "k2", title, body) {
+        k2_core::log_debug!("[first-owner-claim] WARN owner notice '{title}': {e}");
+    }
+}
+
+/// What a made claim does next: remove the marker, and tell the owners
+/// when it can't be.
+pub struct AfterClaim<'a> {
+    pub remove_marker: &'a dyn Fn() -> Result<String, String>,
+    pub owner_notice: &'a dyn Fn(&str, &str),
+}
+
 fn json_err(status: &'static str, code: &str, message: &str) -> CliResponse {
     CliResponse {
         status,
@@ -225,6 +336,11 @@ fn owner_login_count() -> Result<usize, String> {
 /// The claim itself, after the dispatcher checked the tunnel and the
 /// dashboard signature (`ingress` = `edge:<kid>`, for the audit).
 pub fn handle(body: &[u8], ingress: &str) -> CliResponse {
+    handle_with(body, ingress, &AfterClaim { remove_marker: &remove_marker, owner_notice: &file_marker_notice })
+}
+
+/// [`handle`] with what follows a made claim given (tests).
+pub fn handle_with(body: &[u8], ingress: &str, after: &AfterClaim<'_>) -> CliResponse {
     let req: ClaimReq = match serde_json::from_slice(body) {
         Ok(r) => r,
         Err(e) => {
@@ -330,7 +446,19 @@ pub fn handle(body: &[u8], ingress: &str) -> CliResponse {
             format!("the claim could not be recorded ({e}), and taking the logins back failed ({})", undo.join("; "))
         });
     }
-    audit(&user, &format!("ok account={account}{ops_line}"), ingress);
+    // The marker goes now (the door is then shut by its absence too). If it
+    // can't, the claim still stands: its logins exist and the burn record
+    // is written. The owners are told, so the marker gets removed by hand.
+    let marker_line = match (after.remove_marker)() {
+        Ok(r) => format!(" marker={r}"),
+        Err(e) => {
+            k2_core::log_debug!("[first-owner-claim] WARN the hosted-claim marker {MARKER_PATH} was not removed: {e}");
+            let (title, body) = marker_notice(&e);
+            (after.owner_notice)(&title, &body);
+            " marker=kept".to_string()
+        }
+    };
+    audit(&user, &format!("ok account={account}{ops_line}{marker_line}"), ingress);
     let mut out = serde_json::json!({ "success": true, "username": user, "role": "owner" });
     if let (Some(o), Some(pw)) = (ops, ops_password) {
         out["opsUsername"] = serde_json::Value::String(o);

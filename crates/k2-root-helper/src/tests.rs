@@ -2523,3 +2523,7 @@ mod agents_scope_tests;
 // `helper cli-refresh` and the brand's retired aliases, same fakes.
 #[path = "cli_alias_tests.rs"]
 mod cli_alias_tests;
+
+// `helper hosted-claim-remove` (protocol 20), same fakes.
+#[path = "hosted_claim_tests.rs"]
+mod hosted_claim_tests;

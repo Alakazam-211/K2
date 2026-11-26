@@ -27,6 +27,11 @@ pub const SUDOERS_PATH: &str = "/etc/sudoers.d/k2-root-helper";
 /// Root-owned config written by the installer (who the daemon is).
 pub const CONFIG_DIR: &str = "/etc/k2-root-helper";
 pub const DAEMON_TOML: &str = "/etc/k2-root-helper/daemon.toml";
+/// The hosted first-owner claim marker the provisioner writes (root 0600,
+/// `K2_HOSTED_CLAIM=1` only). `helper hosted-claim-remove` (protocol 20)
+/// removes exactly this file once the daemon's claim is made; nothing on
+/// argv or stdin names it.
+pub const HOSTED_CLAIM_MARKER: &str = "/etc/k2-root-helper/hosted-claim";
 /// Root-owned state: the refuse list, the keep store.
 pub const STATE_DIR: &str = "/var/lib/k2-root-helper";
 pub const STATE_JSON: &str = "/var/lib/k2-root-helper/state.json";

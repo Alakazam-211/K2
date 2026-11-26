@@ -141,7 +141,8 @@ impl VaultMetaReader for LiveVaultMeta {
     }
 
     fn grants(&self) -> Result<Vec<GrantMeta>, CollectError> {
-        grant_meta(&open_vault()?)
+        let vault = open_vault()?;
+        grant_meta(&vault)
     }
 }
 

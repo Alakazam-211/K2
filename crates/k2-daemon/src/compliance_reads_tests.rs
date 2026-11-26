@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
-use k2_core::compliance::{r0_collectors, Collector, Engine, EvidenceRow, NoDaemonReads, Outcome, RunOutcome, RunRequest, RunScope};
+use k2_core::compliance::{r0_collectors, Engine, EvidenceRow, NoDaemonReads, Outcome, RunOutcome, RunRequest, RunScope};
 use k2_core::connect_users::Role;
 use k2_core::test_env::EnvVar;
 use k2_vault::confirm::KdfCost;

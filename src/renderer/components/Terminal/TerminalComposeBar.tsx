@@ -1507,7 +1507,7 @@ export function TerminalComposeBar({
   ))
   const hasChips = imagePaths.length > 0 || fileChips.length > 0
   const linkRow = linkPreview.chip || linkPreview.offer || linkPreview.loading ? <ComposeLinkPreviewRow state={linkPreview} /> : null
-  const replyChip =!sendOnThread || !reply.target ? null : zenLook ? (
+  const replyChip = !sendOnThread || !reply.target ? null : zenLook ? (
     <ThreadReplyBar target={reply.target} onCancel={reply.clear} />
   ) : (
     <ThreadReplyChip target={reply.target} onCancel={reply.clear} />
@@ -1836,9 +1836,11 @@ export function TerminalComposeBar({
             hasChips || replyChip || linkRow ? (
               <>
               {replyChip}
-              {linkRow}
-              {hasChips ? (
-              <ThreadAttachmentChips testId="compose-image-previews">
+              {/* The link's action or chip leads the chips row (one slot,
+                  the chips' height: nothing jumps when it swaps). */}
+              {hasChips || linkRow ? (
+              <ThreadAttachmentChips testId={hasChips ? 'compose-image-previews' : undefined}>
+                {linkRow}
                 {fileChips}
                 {imagePaths.map((path) => (
                   <ComposeImageThumb

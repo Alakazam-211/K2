@@ -1027,7 +1027,8 @@ describe('stacked message box', () => {
     for (const name of ['threadComposeStackNext(', 'threadComposeLines(', 'threadComposeTextSlotStyle(', '<ThreadComposeStackSpacer']) {
       expect(bar).toContain(name)
     }
-    expect(bar).not.toContain('PREVIEW')
+    // The old stacking flag is gone (link previews may say PREVIEW).
+    expect(bar).not.toContain('STACK_PREVIEW')
     expect(threadComposeLines({ value: '', scrollHeight: 999 }, 18.2, 8)).toBe(1)
     expect(threadComposeLines({ value: 'x', scrollHeight: 8 + 4 * 18.2 }, 18.2, 8)).toBe(4)
   })

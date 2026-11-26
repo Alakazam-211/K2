@@ -50,7 +50,16 @@ import {
   linkPreviewOpenUrl,
 } from '@/lib/link-preview'
 import { isReportedFeature } from '@/lib/reported-features'
-import { LINK_PREVIEW_CSS, LINK_PREVIEW_THUMB_PX, LINK_PREVIEW_TOKENS, LinkPreviewCard } from './LinkPreviewCard'
+import {
+  LINK_PREVIEW_CSS,
+  LINK_PREVIEW_IMAGE_ASPECT,
+  LINK_PREVIEW_IMAGE_MAX_PX,
+  LINK_PREVIEW_THUMB_PX,
+  LINK_PREVIEW_TOKENS,
+  LinkPreviewCard,
+} from './LinkPreviewCard'
+import { CHAMFER_CUT } from './chamfer'
+import { THREAD_BUBBLE_PAD } from './ThreadColumn'
 import { ThreadAttachmentSourceProvider, type ThreadAttachmentSource } from './ThreadImageObjects'
 import { CHAMFER_SCOPE, THREAD_ZEN_DESKTOP_TOKENS, ThreadBubble } from './ThreadZenKit'
 
@@ -327,8 +336,8 @@ describe('the picture comes only through the Thread door', () => {
     const { container } = renderCard(preview({ image: { ...img, ref: 'https://evil.example/og.png' } }))
     // A ref that looks like a URL is still only a door key: no <img> of it.
     await waitFor(() => expect(h.daemonCliGet).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(card(container)!.getAttribute('data-link-preview-image-state')).toBe('failed'))
     expect(container.querySelector('img')).toBeNull()
-    expect(card(container)!.getAttribute('data-link-preview-image-state')).toBe('waiting')
   })
 
   it('no image in the preview: nothing is fetched', () => {
@@ -441,7 +450,7 @@ describe('Glass and Terminal, light and dark', () => {
     const c = card(container)!
     expect(c.style.background).toBe(LINK_PREVIEW_TOKENS.fill)
     expect(c.style.color).toBe(LINK_PREVIEW_TOKENS.title)
-    expect(c.style.borderRadius).toContain('--zen-radius')
+    expect(c.style.borderRadius).toBe(LINK_PREVIEW_TOKENS.radius)
     expect(c.hasAttribute('data-chamfer')).toBe(true)
     expect(c.style.getPropertyValue('--ch-fill')).toBe(LINK_PREVIEW_TOKENS.fill)
     expect(c.style.getPropertyValue('--ch-bw')).toBe('1px')
@@ -497,5 +506,156 @@ describe('Glass and Terminal, light and dark', () => {
     const fill = hex(slot(p, p['thread-raised'] !== undefined ? 'thread-raised' : 'bg-elevated'))
     expect(contrast(hex(slot(p, 'text-primary')), fill)).toBeGreaterThanOrEqual(4.5)
     expect(contrast(hex(slot(p, 'text-secondary')), fill)).toBeGreaterThanOrEqual(4.5)
+  })
+})
+
+// ── Part of the message: side, shape, the picture's box, hover and focus ──
+
+/** Terminal's rule for `sel` (the first line that starts with it). */
+function terminalRule(sel: string): string {
+  const line = LINK_PREVIEW_CSS.split('\n').find((l) => l.startsWith(`${CHAMFER_SCOPE} ${sel}`))
+  if (!line) throw new Error(`no Terminal rule for ${sel}`)
+  return line
+}
+
+describe('the card reads as part of its message', () => {
+  function item(doc: Record<string, unknown>): OverlayThreadItem {
+    return { collection: 'thread', seq: 1, id: 'doc-1', conversation_id: null, doc: { id: 'doc-1', kind: 'text', from: 'sales', body: `Read ${URL1}`, ...doc } } as OverlayThreadItem
+  }
+
+  it.each([
+    [true, 'flex-end', 'mine'],
+    [false, 'flex-start', 'theirs'],
+  ] as const)('sits on its bubble side (mine=%s: %s), never stretching the bubble', (mine, side, attr) => {
+    const { container } = render(
+      <ThreadAttachmentSourceProvider value={{ scope: ON, addr: 'sales' }}>
+        <ThreadBubble item={item({ linkPreview: preview() })} mine={mine} author="sales" timeLabel="now" viewer={null} />
+      </ThreadAttachmentSourceProvider>,
+    )
+    const c = card(container)!
+    expect(c.style.alignSelf).toBe(side)
+    expect(c.getAttribute('data-link-preview-side')).toBe(attr)
+    const row = container.querySelector('[data-zen-message]') as HTMLElement
+    expect(row.style.alignSelf).toBe(side)
+  })
+
+  it('Glass: the bubble corner radius; Terminal: the bubbles cut (7px), its edge drawn inside the box', () => {
+    const { container } = renderCard(preview())
+    const c = card(container)!
+    expect(LINK_PREVIEW_TOKENS.radius).toBe('var(--zen-bubble-radius)')
+    expect(c.style.borderRadius).toBe('var(--zen-bubble-radius)')
+    expect((THREAD_ZEN_DESKTOP_TOKENS as Record<string, string>)['--zen-bubble-radius']).toBeTruthy()
+    for (const k of ['--ch-tl', '--ch-tr', '--ch-br', '--ch-bl']) expect(c.style.getPropertyValue(k)).toBe(`${CHAMFER_CUT.surface}px`)
+    // The card clips what paints outside it, so the cut edge must sit inside.
+    expect(terminalRule('[data-link-preview-card]')).toContain('--ch-outset: 0px')
+    expect(LINK_PREVIEW_CSS).toContain(`${CHAMFER_SCOPE} [data-link-preview-card]::after { inset: var(--ch-bw, 0px); }`)
+  })
+
+  it('Glass: the raised tile material (desktop) and the tile props (a Garden)', () => {
+    const { container } = renderCard(preview())
+    const c = card(container)!
+    expect(c.getAttribute('data-material')).toBe('raised')
+    expect(c.getAttribute('data-zen-material')).toBe('tile')
+  })
+
+  it('the words start where the bubble words do', () => {
+    const { container } = renderCard(preview())
+    const text = container.querySelector('[data-link-preview-text]') as HTMLElement
+    expect(text.style.padding).toBe(`${THREAD_BUBBLE_PAD.y}px ${THREAD_BUBBLE_PAD.x}px`)
+  })
+
+  it('the description reads at the body size, the host at the Thread small size, both quiet', () => {
+    const { container } = renderCard(preview())
+    const desc = container.querySelector('[data-link-preview-desc]') as HTMLElement
+    const host = container.querySelector('[data-link-preview-host]') as HTMLElement
+    expect(desc.style.fontSize).toBe('')
+    expect(desc.style.whiteSpace).toBe('nowrap')
+    expect(desc.style.color).toBe(LINK_PREVIEW_TOKENS.quiet)
+    expect(host.style.fontSize).toContain('--zen-type-sm')
+    expect(host.style.color).toBe(LINK_PREVIEW_TOKENS.quiet)
+    const title = container.querySelector('[data-link-preview-title]') as HTMLElement
+    expect(title.style.webkitLineClamp ?? title.style.getPropertyValue('-webkit-line-clamp')).toBe('2')
+  })
+})
+
+describe('the picture: a reserved box, a quiet placeholder, a clean fallback', () => {
+  const ref = `lp:sha256-${'e'.repeat(64)}`
+  const img = { ref, width: 600, height: 315, mime: 'image/jpeg' }
+
+  it('reserves the picture box while it loads (no jump when it arrives)', async () => {
+    let answer: (v: unknown) => void = () => undefined
+    h.daemonCliGet.mockImplementation(() => new Promise((r) => (answer = r)))
+    const { container } = renderCard(preview({ image: img }))
+    const c = card(container)!
+    expect(c.getAttribute('data-link-preview-image-state')).toBe('waiting')
+    expect(c.hasAttribute('data-link-preview-has-image')).toBe(true)
+    const hold = container.querySelector('[data-link-preview-placeholder]') as HTMLElement
+    expect(hold).not.toBeNull()
+    expect(hold.getAttribute('aria-hidden')).toBe('true')
+    expect(hold.style.width).toBe('100%')
+    expect(hold.style.aspectRatio).toBe(LINK_PREVIEW_IMAGE_ASPECT)
+    expect(hold.style.maxHeight).toBe(`${LINK_PREVIEW_IMAGE_MAX_PX}px`)
+    expect(hold.style.background).toBe(LINK_PREVIEW_TOKENS.placeholder)
+    expect(container.querySelector('img')).toBeNull()
+    answer({ ok: true, mime: 'image/jpeg', width: 600, height: 315, ref, base64: JPEG_B64 })
+    await waitFor(() => expect(container.querySelector('[data-link-preview-image]')).not.toBeNull())
+    const pic = container.querySelector('[data-link-preview-image]') as HTMLElement
+    // The same box, so the card keeps its height.
+    expect(pic.style.width).toBe(hold.style.width)
+    expect(pic.style.aspectRatio).toBe(hold.style.aspectRatio)
+    expect(pic.style.maxHeight).toBe(hold.style.maxHeight)
+    expect(container.querySelector('[data-link-preview-placeholder]')).toBeNull()
+    expect(c.getAttribute('data-link-preview-image-state')).toBe('shown')
+  })
+
+  it('Terminal: the placeholder and the picture take the same 72px square, cut like the Thread pictures', () => {
+    const rule = terminalRule('[data-link-preview-image]')
+    expect(rule).toContain(`${CHAMFER_SCOPE} [data-link-preview-placeholder]`)
+    expect(rule).toContain(`width: ${LINK_PREVIEW_THUMB_PX}px`)
+    expect(rule).toContain('clip-path: polygon(')
+    expect(rule).toContain(`--ch-tl: ${CHAMFER_CUT.button}px`)
+  })
+
+  it('a picture whose bytes do not draw falls back to the compact card, never a broken image', async () => {
+    h.daemonCliGet.mockResolvedValue({ ok: true, mime: 'image/jpeg', width: 600, height: 315, ref, base64: JPEG_B64 })
+    const { container } = renderCard(preview({ image: img }))
+    await waitFor(() => expect(container.querySelector('[data-link-preview-image]')).not.toBeNull())
+    fireEvent.error(container.querySelector('[data-link-preview-image]')!)
+    const c = card(container)!
+    expect(c.getAttribute('data-link-preview-image-state')).toBe('failed')
+    expect(c.hasAttribute('data-link-preview-has-image')).toBe(false)
+    expect(container.querySelector('img, [data-link-preview-placeholder]')).toBeNull()
+    // The words and the host stay.
+    expect(c.querySelector('[data-link-preview-title]')!.textContent).toBe('The story title')
+    expect(c.querySelector('[data-link-preview-host]')!.textContent).toContain('example.com')
+  })
+
+  it('a door that refuses leaves no placeholder behind', async () => {
+    h.daemonCliGet.mockRejectedValue(new DaemonHttpError('no_image', 404, 'no_image'))
+    const { container } = renderCard(preview({ image: img }))
+    await waitFor(() => expect(card(container)!.getAttribute('data-link-preview-image-state')).toBe('failed'))
+    expect(container.querySelector('[data-link-preview-placeholder]')).toBeNull()
+  })
+})
+
+describe('hover and keyboard focus follow the card shape', () => {
+  it('Glass: hover rings the card in the control edge; focus is the Thread ring on the rounded box', () => {
+    expect(LINK_PREVIEW_CSS).toContain(
+      `html:not([data-style="terminal"]) [data-k2-thread-zen] [data-link-preview-card]:hover { border-color: ${LINK_PREVIEW_TOKENS.hoverEdge} !important; }`,
+    )
+    expect(LINK_PREVIEW_CSS).toContain('[data-k2-thread-zen] [data-link-preview-card] { transition: border-color var(--motion-duration-fast) var(--motion-ease-standard); }')
+    const { container } = renderCard(preview())
+    // The shared ring (globals.css) is an outline, which follows border-radius.
+    expect(card(container)!.classList.contains('k2-focus')).toBe(true)
+  })
+
+  it('Terminal: hover and focus recolour the cut edge (2px for focus), never a square outline', () => {
+    expect(terminalRule('[data-link-preview-card]:hover')).toContain(`--ch-edge: ${LINK_PREVIEW_TOKENS.hoverEdge} !important`)
+    const focus = terminalRule('[data-link-preview-card]:focus-visible')
+    expect(focus).toContain('outline: none !important')
+    expect(focus).toContain(`--ch-edge: ${LINK_PREVIEW_TOKENS.focus} !important`)
+    expect(focus).toContain('--ch-bw: 2px !important')
+    // Focus comes after hover, so a focused card under the pointer shows focus.
+    expect(LINK_PREVIEW_CSS.indexOf(':focus-visible')).toBeGreaterThan(LINK_PREVIEW_CSS.indexOf('[data-link-preview-card]:hover { --ch-edge'))
   })
 })

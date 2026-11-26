@@ -46,7 +46,7 @@ import {
 } from '@/components/SessionView/permissionCardView'
 import { openSettingsPage } from '@/lib/open-settings-page'
 import type { SettingsSection } from '@/stores/settings'
-import { threadBubbleMaxWidth, useThreadColumnNarrow } from './ThreadColumn'
+import { THREAD_BUBBLE_PAD, threadBubbleMaxWidth, useThreadColumnNarrow } from './ThreadColumn'
 import { StashOfferCard } from '@/components/PromptStash/StashFromThread'
 import { stashOfferView } from '@/lib/prompt-stash/record'
 import { parseThreadReply, threadReplyKey } from '@/lib/thread-reply'
@@ -97,7 +97,7 @@ export const THREAD_ZEN_DESKTOP_TOKENS = {
   // Quiet words that must still read at 4.5:1 on the raised fill (a link
   // preview's host and description). A Garden falls back to its muted text.
   '--zen-text-secondary': 'var(--color-text-secondary)',
-  '--zen-accent':'var(--color-accent)',
+  '--zen-accent': 'var(--color-accent)',
   '--zen-accent-text': 'var(--color-on-accent)',
   // The accent as a fill under on-accent text (4.5:1), the control edge
   // (3:1 on the page), the shared focus ring and the small type size: the
@@ -828,7 +828,7 @@ export const ThreadBubble = memo(function ThreadBubble({
       data-zen-tail={tail === undefined ? undefined : tail ? (mine ? 'mine' : 'theirs') : 'none'}
       data-chamfer=""
       style={{
-        padding: '9px 14px',
+        padding: `${THREAD_BUBBLE_PAD.y}px ${THREAD_BUBBLE_PAD.x}px`,
         borderRadius: 'var(--zen-bubble-radius)',
         borderBottomRightRadius: mine ? 6 : 'var(--zen-bubble-radius)',
         borderBottomLeftRadius: mine ? 'var(--zen-bubble-radius)' : 6,
@@ -978,7 +978,7 @@ export const ThreadBubble = memo(function ThreadBubble({
       )}
       {/* link-preview-v1: the link's card, above the words that carry it. */}
       {kind === 'text' && item.doc.linkPreview != null ? (
-        <LinkPreviewCard preview={item.doc.linkPreview} text={text} docId={item.id} deleted={deleted} />
+        <LinkPreviewCard preview={item.doc.linkPreview} text={text} docId={item.id} deleted={deleted} mine={mine} />
       ) : null}
       {bubble && (runs && !mine ? (
         <div data-zen-bubble-row="" style={BUBBLE_ROW_STYLE}>
@@ -1461,7 +1461,9 @@ export function ThreadAttachmentChips({ children, testId }: { children: ReactNod
 
 /** One attached file: its name and ×. `leading` (a thumbnail) and `onOpen`
  *  (a click on the name) are the desktop's image preview. `progress`
- *  (0..1): an upload still on its way, its percent after the name. */
+ *  (0..1): an upload still on its way, its percent after the name.
+ *  `label` draws richer words in the name's place (a link preview's title
+ *  and host); `removeLabel` names its × (default "Remove <name>"). */
 export function ThreadAttachmentChip({
   name,
   onRemove,
@@ -1469,6 +1471,9 @@ export function ThreadAttachmentChip({
   onOpen,
   title,
   progress,
+  label,
+  removeLabel,
+  removeTestId,
 }: {
   name: string
   onRemove: () => void
@@ -1476,6 +1481,9 @@ export function ThreadAttachmentChip({
   onOpen?: () => void
   title?: string
   progress?: number | null
+  label?: ReactNode
+  removeLabel?: string
+  removeTestId?: string
 }): JSX.Element {
   const uploading = typeof progress === 'number' && progress < 1
   return (
@@ -1507,7 +1515,7 @@ export function ThreadAttachmentChip({
           {name}
         </button>
       ) : (
-        <span className="truncate">{name}</span>
+        (label ?? <span className="truncate">{name}</span>)
       )}
       {uploading ? (
         <span
@@ -1525,7 +1533,9 @@ export function ThreadAttachmentChip({
       ) : null}
       <button
         type="button"
-        aria-label={`Remove ${name}`}
+        aria-label={removeLabel ?? `Remove ${name}`}
+        title={removeLabel}
+        data-testid={removeTestId}
         data-zen-soft-button=""
         onClick={(e) => {
           e.stopPropagation()

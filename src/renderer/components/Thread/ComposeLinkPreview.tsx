@@ -3,9 +3,15 @@
 // action while the draft has a link (no network call), the chip with ×
 // once the person asked and the server answered, and the field the send
 // carries. Display and gesture only: the server fetches.
+//
+// The action and the chip share one slot at the front of the chips row
+// above the box (with any file chips), at the chips' height, so asking
+// for a preview never moves the box and the chip arriving doesn't make
+// the bar jump. The chip is the shared attachment chip.
 
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type JSX } from 'react'
 import type { ServerScope } from '@/kessel/server-scope'
+import { LinkIcon } from '@/components/icons/K2Icons'
 import { linkPreviewHost, type LinkPreview } from '@/lib/link-preview'
 import {
   SHOW_PREVIEW_HELP,
@@ -14,6 +20,8 @@ import {
   linkPreviewPostField,
   type ComposeLinkPreview,
 } from '@/lib/link-preview-compose'
+import { chamferCutFor, chamferVars } from './chamfer'
+import { ThreadAttachmentChip } from './ThreadZenKit'
 
 type Status = 'idle' | 'loading' | 'shown' | 'failed'
 
@@ -132,101 +140,111 @@ export function useComposeLinkPreview({
   }
 }
 
-const ROW: CSSProperties = { display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, maxWidth: '100%' }
+/** The slot's height (px): the attachment chips' (a 1 px edge, 3 px of
+ *  padding and the 18 px ×), so the chip takes the action's place with no
+ *  jump. */
+export const COMPOSE_LINK_SLOT_PX = 26
 
-const CHIP: CSSProperties = {
-  ...ROW,
-  padding: 6,
-  borderRadius: 'calc(var(--zen-radius, 12px) * 0.75)',
-  border: '1px solid var(--zen-border, var(--color-border))',
-  background: 'var(--zen-surface-raised, var(--color-bg-elevated))',
-  color: 'var(--zen-text, var(--color-text-primary))',
-  width: 320,
+/** The action: quiet words with the link glyph, chip-sized and clear (no
+ *  fill until hover), in the words colour that reads at 4.5:1 on the page
+ *  behind the message box. Hover is the soft buttons' fill; the corner is
+ *  the controls' (a pill in Glass, cut in Terminal). */
+const OFFER_STYLE: CSSProperties = {
+  display: 'inline-flex',
+  alignItems: 'center',
+  gap: 5,
+  height: COMPOSE_LINK_SLOT_PX,
+  padding: '0 10px 0 8px',
+  border: 'none',
+  borderRadius: 'var(--zen-control-radius, var(--radius-pill))',
+  background: 'transparent',
+  color: 'var(--zen-text-secondary, var(--zen-text-muted))',
+  font: 'inherit',
+  fontSize: '0.8em',
+  whiteSpace: 'nowrap',
+  ...chamferVars({ cut: chamferCutFor(COMPOSE_LINK_SLOT_PX), fill: 'transparent' }),
 }
 
-const QUIET: CSSProperties = {
-  color: 'var(--zen-text-secondary, var(--color-text-secondary))',
-  fontSize: 'var(--zen-type-sm, 0.85em)',
+const THUMB_STYLE: CSSProperties = {
+  display: 'block',
+  width: 18,
+  height: 18,
+  flexShrink: 0,
+  objectFit: 'cover',
+  borderRadius: 'var(--radius-pill)',
+  background: 'var(--zen-surface)',
 }
 
+/** The chip's words: the title (cut to fit) and the host, which always
+ *  shows in full up to its own cap. */
+const LABEL_STYLE: CSSProperties = { display: 'inline-flex', alignItems: 'baseline', gap: 6, minWidth: 0 }
 const ONE_LINE: CSSProperties = { whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 }
+const CHIP_TITLE: CSSProperties = { ...ONE_LINE, flex: '1 1 auto', fontWeight: 600 }
+const CHIP_HOST: CSSProperties = {
+  ...ONE_LINE,
+  flex: '0 0 auto',
+  maxWidth: '10rem',
+  color: 'var(--zen-text-secondary, var(--zen-text-muted))',
+}
 
-/** The action and the chip, above the message box; null when neither. */
+/** The action or the chip, in the chips row above the message box; null
+ *  when neither. */
 export function ComposeLinkPreviewRow({ state }: { state: ComposeLinkPreviewState }): JSX.Element | null {
   if (state.chip) return <ComposeLinkPreviewChip chip={state.chip} onRemove={state.dismiss} />
   if (!state.offer && !state.loading) return null
+  return <ComposeLinkPreviewOffer state={state} />
+}
+
+/** "Show preview" (and "Loading preview…" while the server fetches). Kept
+ *  at full ink while loading: dimmed words would fall under 4.5:1. */
+function ComposeLinkPreviewOffer({ state }: { state: ComposeLinkPreviewState }): JSX.Element {
   return (
-    <div data-compose-link-preview-offer="" style={ROW}>
-      <button
-        type="button"
-        className="k2-focus"
-        data-testid="compose-link-preview-show"
-        disabled={state.loading}
-        title={SHOW_PREVIEW_HELP}
-        onClick={state.request}
-        style={{
-          ...QUIET,
-          padding: '2px 6px',
-          border: 'none',
-          background: 'transparent',
-          cursor: state.loading ? 'default' : 'pointer',
-          textDecoration: state.loading ? 'none' : 'underline',
-          textUnderlineOffset: 2,
-          font: 'inherit',
-        }}
-      >
-        {state.loading ? 'Loading preview…' : 'Show preview'}
-      </button>
-    </div>
+    <button
+      type="button"
+      className="k2-focus"
+      data-testid="compose-link-preview-show"
+      data-compose-link-preview-offer=""
+      data-zen-soft-button={state.loading ? undefined : ''}
+      data-chamfer=""
+      aria-disabled={state.loading || undefined}
+      aria-busy={state.loading || undefined}
+      title={SHOW_PREVIEW_HELP}
+      onClick={state.loading ? undefined : state.request}
+      style={{ ...OFFER_STYLE, cursor: state.loading ? 'default' : 'pointer' }}
+    >
+      <LinkIcon size={12} />
+      {state.loading ? 'Loading preview…' : 'Show preview'}
+    </button>
   )
 }
 
-/** The fetched preview: picture (from the answer's bytes), title, host, ×. */
+/** The fetched preview as an attachment chip: its picture (from the
+ *  answer's bytes), the title and the host, and × to drop it. */
 export function ComposeLinkPreviewChip({ chip, onRemove }: { chip: ComposeLinkPreview; onRemove: () => void }): JSX.Element {
   const { preview, imageUrl } = chip
   const host = linkPreviewHost(preview.url)
   return (
-    <div data-compose-link-preview="" data-chamfer="" style={CHIP}>
-      {imageUrl ? (
-        <img
-          data-compose-link-preview-image=""
-          src={imageUrl}
-          alt=""
-          draggable={false}
-          style={{ width: 40, height: 40, objectFit: 'cover', flexShrink: 0, borderRadius: 4 }}
-        />
-      ) : null}
-      <span style={{ display: 'flex', flexDirection: 'column', minWidth: 0, flex: '1 1 auto' }}>
-        {preview.title ? (
-          <span data-compose-link-preview-title="" style={{ ...ONE_LINE, fontWeight: 600 }}>
-            {preview.title}
+    <span data-compose-link-preview="" style={{ display: 'contents' }}>
+      <ThreadAttachmentChip
+        name={host}
+        title={preview.title ? `${preview.title}\n${preview.url}` : preview.url}
+        onRemove={onRemove}
+        removeLabel="Remove link preview"
+        removeTestId="compose-link-preview-remove"
+        leading={imageUrl ? <img data-compose-link-preview-image="" src={imageUrl} alt="" draggable={false} style={THUMB_STYLE} /> : undefined}
+        label={
+          <span style={LABEL_STYLE}>
+            {preview.title ? (
+              <span data-compose-link-preview-title="" style={CHIP_TITLE}>
+                {preview.title}
+              </span>
+            ) : null}
+            <span data-compose-link-preview-host="" style={CHIP_HOST}>
+              {host}
+            </span>
           </span>
-        ) : null}
-        <span data-compose-link-preview-host="" style={{ ...ONE_LINE, ...QUIET }}>
-          {host}
-        </span>
-      </span>
-      <button
-        type="button"
-        className="k2-focus"
-        data-testid="compose-link-preview-remove"
-        aria-label="Remove link preview"
-        title="Remove link preview"
-        onClick={onRemove}
-        style={{
-          ...QUIET,
-          flexShrink: 0,
-          width: 24,
-          height: 24,
-          border: 'none',
-          background: 'transparent',
-          cursor: 'pointer',
-          font: 'inherit',
-          lineHeight: 1,
-        }}
-      >
-        ×
-      </button>
-    </div>
+        }
+      />
+    </span>
   )
 }

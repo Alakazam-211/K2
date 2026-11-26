@@ -51,6 +51,7 @@ import { useSettingsStore } from '@/stores/settings'
 import { useToastStore } from '@/stores/toast'
 import { LINK_PREVIEW_FETCH_ROUTE, SHOW_PREVIEW_HELP } from '@/lib/link-preview-compose'
 import { LS_LINK_PREVIEWS_SEND, readLinkPreviewsSend } from '@/lib/link-preview-setting'
+import { COMPOSE_LINK_SLOT_PX } from '@/components/Thread/ComposeLinkPreview'
 
 const WS = '/Users/me/ai/sales'
 const LINK = 'https://example.com/story?id=7'
@@ -301,6 +302,78 @@ describe('link-preview-v1: the message box', () => {
     await send()
     expect(fetchCalls()).toEqual([])
     expect('linkPreview' in threadPosts()[0]).toBe(false)
+  })
+})
+
+describe('the action and the chip: one quiet slot above the box', () => {
+  it('"Show preview" leads the chips row, chip-sized and quiet, and the chip takes its place', async () => {
+    daemonAnswers(okFetch)
+    renderBar(scopeOf(ON))
+    fireEvent.change(box(), { target: { value: `Read ${LINK}` } })
+    const action = showAction()!
+    const row = action.closest('[data-zen-attachments]')
+    expect(row).not.toBeNull()
+    expect(row!.firstElementChild).toBe(action)
+    // Not inside the box: asking never moves the field.
+    expect(action.closest('[data-zen-compose-box]')).toBeNull()
+    expect(action.style.height).toBe(`${COMPOSE_LINK_SLOT_PX}px`)
+    expect(action.style.color).toContain('--zen-text-secondary')
+    expect(action.style.background).toBe('transparent')
+    expect(action.hasAttribute('data-zen-soft-button')).toBe(true)
+    expect(action.classList.contains('k2-focus')).toBe(true)
+    expect(action.querySelector('svg[data-k2-icon="link"]')).not.toBeNull()
+    await act(async () => {
+      fireEvent.click(action)
+    })
+    await waitFor(() => expect(document.querySelector('[data-compose-link-preview]')).not.toBeNull())
+    const chipRow = document.querySelector('[data-compose-link-preview]')!.closest('[data-zen-attachments]')!
+    expect(chipRow.firstElementChild!.matches('[data-compose-link-preview]')).toBe(true)
+  })
+
+  it('while the server fetches: "Loading preview…" at full ink, busy, and a click asks nothing more', async () => {
+    let answer: (v: unknown) => void = () => undefined
+    daemonAnswers(() => new Promise((r) => (answer = r)))
+    renderBar(scopeOf(ON))
+    fireEvent.change(box(), { target: { value: `Read ${LINK}` } })
+    await act(async () => {
+      fireEvent.click(showAction()!)
+    })
+    const busy = showAction()!
+    expect(busy.textContent).toBe('Loading preview…')
+    expect(busy.getAttribute('aria-busy')).toBe('true')
+    expect(busy.getAttribute('aria-disabled')).toBe('true')
+    // Not `disabled`: the soft buttons dim a disabled one under 4.5:1.
+    expect(busy.disabled).toBe(false)
+    await act(async () => {
+      fireEvent.click(busy)
+    })
+    expect(fetchCalls()).toHaveLength(1)
+    await act(async () => {
+      answer(await okFetch())
+    })
+    await waitFor(() => expect(document.querySelector('[data-compose-link-preview]')).not.toBeNull())
+  })
+
+  it('the chip is the shared attachment chip: picture, title and host, and a labelled ×', async () => {
+    daemonAnswers(okFetch)
+    renderBar(scopeOf(ON))
+    fireEvent.change(box(), { target: { value: `Read ${LINK}` } })
+    await act(async () => {
+      fireEvent.click(showAction()!)
+    })
+    await waitFor(() => expect(document.querySelector('[data-compose-link-preview]')).not.toBeNull())
+    const wrap = document.querySelector('[data-compose-link-preview]') as HTMLElement
+    const chip = wrap.querySelector('[data-zen-attachment]') as HTMLElement
+    expect(chip).not.toBeNull()
+    expect(chip.getAttribute('data-zen-attachment')).toBe('example.com')
+    expect(chip.hasAttribute('data-chamfer')).toBe(true)
+    const x = screen.getByTestId('compose-link-preview-remove')
+    expect(x.getAttribute('aria-label')).toBe('Remove link preview')
+    expect(chip.contains(x)).toBe(true)
+    const host = chip.querySelector('[data-compose-link-preview-host]') as HTMLElement
+    // The host never gives way to a long title.
+    expect(host.style.flex).toBe('0 0 auto')
+    expect(chip.querySelector('[data-compose-link-preview-image]')!.getAttribute('alt')).toBe('')
   })
 })
 

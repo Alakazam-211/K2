@@ -21,6 +21,11 @@ export const THREAD_NARROW_HYSTERESIS_PX = 16
 /** Narrow: the gap kept on the far side of a bubble (the side cue). */
 export const THREAD_NARROW_INSET_PX = 12
 
+/** A bubble's inner padding (px). A link preview card above the bubble pads
+ *  its words the same, so the card's title starts where the bubble's
+ *  words do. */
+export const THREAD_BUBBLE_PAD = { y: 9, x: 14 } as const
+
 /** A message's max width in a wide column (unchanged from 0.46.0). */
 export const THREAD_BUBBLE_MAX_WIDTH = 'min(78%, 46rem)'
 /** A message's max width in a narrow column. */

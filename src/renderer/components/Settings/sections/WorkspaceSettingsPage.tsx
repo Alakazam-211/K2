@@ -40,6 +40,11 @@ const SLIDER_VALUE = 'w-12 text-right type-hint tabular-nums text-[var(--color-t
 /** Search group for every row on this page (Settings.tsx opens the page for it). */
 export const WORKSPACE_SETTINGS_GROUP = 'Workspace settings'
 
+/** "Show link previews for links I send": what it does, for the row and
+ *  for Settings search. */
+export const LINK_PREVIEWS_SEND_HINT =
+  'Links you send in a Thread get a card with the page’s title and picture; “Show preview” in the message box shows it before you send. The server fetches the page once to build it. On this computer only.'
+
 export const WORKSPACE_SETTINGS_MANIFEST: SettingEntry[] = [
   { id: 'projects.workspace-settings', section: 'projects', group: WORKSPACE_SETTINGS_GROUP, label: 'Workspace settings', description: 'Settings for every workspace: the Active bar, Focus Groups, the completion sound, auto-select, the view new agents open in, and how agents get their instructions', keywords: ['workspace', 'workspaces', 'settings', 'general', 'defaults', 'all workspaces', 'agents'] },
   { id: 'general.active-window-hours', section: 'projects', group: WORKSPACE_SETTINGS_GROUP, label: 'Active Bar window', description: 'How long workspaces stay Active after activity', keywords: ['active', 'bar', 'window', 'hours', 'tenure', 'workspace', 'recent', 'sidebar'] },
@@ -50,7 +55,7 @@ export const WORKSPACE_SETTINGS_MANIFEST: SettingEntry[] = [
   { id: 'general.workspace-switch-focus', section: 'projects', group: WORKSPACE_SETTINGS_GROUP, label: 'When moving between workspaces, auto-select', description: 'Switching workspaces or project panes (⌘1–⌘9) focuses the terminal or the agent message box so you can type immediately', keywords: ['workspace', 'switch', 'focus', 'terminal', 'composer', 'message', 'agent', 'auto-select', 'input', 'pane', 'project'] },
   { id: 'general.new-agent-view', section: 'projects', group: WORKSPACE_SETTINGS_GROUP, label: 'New agents open in', description: 'The view a new agent opens in: Terminal, Thread, Chatter, or Split view with the two sides you choose. Agents you already set a view for keep it.', keywords: ['new', 'agent', 'default', 'view', 'open', 'terminal', 'thread', 'chatter', 'split', 'split view', 'left', 'right', 'side', 'layout', 'workspace'] },
   { id: 'general.thread-text-width', section: 'projects', group: WORKSPACE_SETTINGS_GROUP, label: 'Thread text width', description: 'How wide the text gets in Thread view, centered in the pane, or Full width. On this computer only.', keywords: ['thread', 'text', 'width', 'column', 'readable', 'narrow', 'wide', 'full width', 'center', 'centre', 'limit', 'chat'] },
-  { id: 'general.link-previews-send', section: 'projects', group: WORKSPACE_SETTINGS_GROUP, label: 'Show link previews for links I send', description: 'The Thread message box offers a preview card for a link you send; the server fetches the page once to build it. On this computer only.', keywords: ['link', 'links', 'preview', 'previews', 'card', 'url', 'thread', 'send', 'og', 'title', 'picture'] },
+  { id: 'general.link-previews-send', section: 'projects', group: WORKSPACE_SETTINGS_GROUP, label: 'Show link previews for links I send', description: LINK_PREVIEWS_SEND_HINT, keywords: ['link', 'links', 'preview', 'previews', 'card', 'url', 'thread', 'send', 'og', 'title', 'picture'] },
   // Graduated out of Experimental in 0.46.3 (Rosson 2026-10-21). Desktop
   // only: the hosted web client is single-server (MS56).
   ...(webFeatures.multiHost
@@ -327,7 +332,7 @@ function LinkPreviewsSendRow(): React.JSX.Element {
     <SettingRow
       settingId="general.link-previews-send"
       label="Show link previews for links I send"
-      hint="A message with a link shows a card with the page's title and picture. The server fetches the page once to build it. On this computer only."
+      hint={LINK_PREVIEWS_SEND_HINT}
     >
       <Toggle checked={on} aria-label="Show link previews for links I send" onChange={(next) => setLinkPreviewsSend(next)} />
     </SettingRow>

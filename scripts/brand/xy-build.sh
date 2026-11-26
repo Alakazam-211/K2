@@ -29,7 +29,13 @@
 #    planted fails judge d (an unfilled `{company}` too), and with our sign-in
 #    name planted fails judge e. And collect-outputs with the token and the
 #    port planted in ~/.k2 (not xy's own home) fails on the count.
-# 5. No MPL-covered file was written or changed by any of it
+# 5. The k2.dev report (scripts/brand/k2dev-report.py, its classes in
+#    scripts/brand/k2dev-classes.tsv): every k2.dev string in the corpus,
+#    contacted or an identifier, visible or hidden, and the keep file's
+#    k2.dev rows by number, written to the corpus as k2dev-report.txt, its
+#    summary in an M line. K2DEV_RULE=report (the default) never fails;
+#    K2DEV_RULE=block fails on any contacted, visible or unclassified one.
+# 6. No MPL-covered file was written or changed by any of it
 #    (scripts/brand/check-no-mpl-touch.py, its list in
 #    scripts/brand/mpl-files.tsv): recorded before step 1 at this commit,
 #    checked last from a copy taken then, with every crate rustc compiled
@@ -46,7 +52,8 @@
 #
 # XY_BUILD_OUT=<folder>: also write the review files there before the
 # judges run (the corpus as corpus.tgz, the debt rows the judges would
-# ask for as xy-debt.txt, the forms that fell through).
+# ask for as xy-debt.txt, the forms that fell through), and the k2.dev
+# report (k2dev-report.txt) once it is made.
 # Runs cargo and the CLI: on K2 Compute (Linux) only.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -195,6 +202,15 @@ if [ "$rc" != 1 ] || ! grep -qF "FAILED: the binary answered" "$W/bite-home.err"
 fi
 grep -F "FAILED: the binary answered" "$W/bite-home.err"
 echo "token in ~/.k2: collect-outputs FAILED on the count, as it should"
+
+# After the bites, which copy the corpus: the report is written into it.
+step "the k2.dev report, K2DEV_RULE=${K2DEV_RULE:-report}: every k2.dev string the xy build prints, classed"
+rc=0
+python3 scripts/brand/k2dev-report.py --out "$W/corpus/k2dev-report.txt" "$W/corpus" > "$W/k2dev.out" || rc=$?
+cat "$W/k2dev.out"
+[ -z "${XY_BUILD_OUT:-}" ] || cp "$W/corpus/k2dev-report.txt" "$XY_BUILD_OUT/"
+echo "M $(sed -n 1p "$W/k2dev.out")"
+[ "$rc" = 0 ] || exit "$rc"
 # XY_BASH_BITE=0 leaves out the no_bash = false bite (it rebuilds k5, the
 # root helper and the daemon for a second brand, most of a run's time):
 # a run that does says so in an M line. The nightly soak runs it.

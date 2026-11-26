@@ -1,0 +1,46 @@
+# The classes of every k2.dev string a non-ours build prints, for
+# scripts/brand/k2dev-report.py (read its header). Tab-separated, first
+# match wins; a string no row matches is UNCLASSIFIED.
+#
+#   string<TAB><regex, the whole string, any case><TAB>contacted|identifier<TAB>visible|hidden<TAB><reason>
+#   form<TAB><regex, the whole form file name><TAB>hidden<TAB><reason>
+#
+# contacted: the program connects to it, or sends a person to open it.
+# identifier: never contacted (an id, an example name, a name in prose).
+# visible: a person reads it where it is printed. hidden: only a program.
+#
+# A new k2.dev host goes in its own row with its reason. No row may match
+# any host at all: a host nobody has classed must show as UNCLASSIFIED.
+#
+# Forms only a program reads.
+form	--schema\.(out|err)	hidden	the command schema: tools and agents read it, a person reads the help forms
+#
+# Ids. Never dialed: they name a thing.
+string	https://k2\.dev/compute/(buildtypes|builder)/[^\s]*	identifier	visible	a provenance id (buildType, builder.id): it names who built a job; no code fetches it (tests/garden/provenance-no-fetch.sh)
+#
+# The control endpoints a non-ours build keeps (brand/xy leaves [control] to ours).
+string	(https://)?connect\.k2\.dev(/[^\s]*)?	contacted	visible	the sign-in edge: the daemon and the app call it to sign in and pair
+string	(https://)?relay\.k2\.dev(:[0-9]+)?	contacted	visible	the tunnel relay the tunnel dials
+string	(https://)?cert\.k2\.dev(/[^\s]*)?	contacted	visible	the certificate service the daemon calls for a box's certificate
+string	(https://)?push\.k2\.dev(/[^\s]*)?	contacted	visible	the push service the daemon calls
+string	https://k2\.dev/api/[^\s]*	contacted	visible	the site's API (the relay list, the fleet feed): code fetches it
+string	(https://)?dl\.k2\.dev(/[^\s]*)?	contacted	visible	the download host the release uploads to and installs fetch from
+string	ns[12]\.k2\.dev	contacted	visible	the zone's name servers: a hosted zone is delegated to them and resolvers ask them
+#
+# The site: a link a person is sent to and opens.
+string	https://k2\.dev(/dashboard)?/?	contacted	visible	the public site and its dashboard, a link a person opens
+string	k2\.dev/dashboard	contacted	visible	the dashboard, a link a person opens
+#
+# A box's and an App's addresses in the zone: the tunnel serves them, a
+# person opens them and peers dial them.
+string	(https://)?(\*|<[a-z_-]+>|\{[a-z_]+\})\.k2\.dev(/[^\s]*)?	contacted	visible	a box's own address in the zone (<box>.k2.dev, <sub>.k2.dev, *.k2.dev)
+string	(https://)?([a-z0-9-]*(<[a-z_-]+>|\{[a-z_]+\})[a-z0-9-]*\.)+(<[a-z_-]+>\.)?k2\.dev(/[^\s]*)?	contacted	visible	an App's or a service's address under a box (<app>.<box>.k2.dev, turn-<label>.k2.dev, chat.<box>.k2.dev)
+string	(https://)?<[a-z_-]+>\.app\.k2\.dev(/[^\s]*)?	contacted	visible	an App's address on the K2 edge (<sub>.app.k2.dev): a person opens it
+string	(https://)?(chat|meet|hearth|web|turn|x\.chat)\.<[a-z_-]+>\.k2\.dev(:[0-9]+)?(/[^\s]*)?	contacted	visible	a named service under a box (chat.<box>.k2.dev, turn.<label>.k2.dev:443)
+#
+# Example names in help text: a sample box, peer or App a person reads;
+# the program dials only what a person types.
+string	(https://)?(a|b|x|z|h|me|you|box|host|other|acme|globex|example|[abc]\.acme|a\.b|jobs\.you|label\.user|owner\.example|box\.example)\.k2\.dev(/[^\s]*)?	identifier	visible	an example box, peer or App in help text: a sample name, not one the program dials
+#
+# The zone named in prose (a k2.dev account, a k2.dev subdomain).
+string	k2\.dev	identifier	visible	the zone named in prose: a name in text, nothing is dialed by it

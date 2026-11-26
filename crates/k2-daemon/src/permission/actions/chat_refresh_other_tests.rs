@@ -373,7 +373,7 @@ fn t_ro_7_no_from_now_on_is_ever_offered() {
         let (_, options) = crate::permission::present::prompt_and_options(std::slice::from_ref(&req), false);
         assert_eq!(options, [label::ALLOW, label::DENY], "B's switch {b_switch}");
         let doc = serde_json::to_value(k2_core::overlay::get_thread_doc(&a.conv, &card).expect("read").expect("card")).expect("json");
-        assert_eq!(doc["choice"]["options"], json!([label::ALLOW, label::DENY]), "{doc}");
+        assert_eq!(doc["choice"]["options"], json!([{ "label": label::ALLOW }, { "label": label::DENY }]), "{doc}");
         for always in [label::ALWAYS, label::ALWAYS_CHAT_REFRESH] {
             let (s, v) = answer_as("owner", &a, &card, json!({ "answer": always }));
             assert_eq!(s, "400 Bad Request", "{always}: {v}");

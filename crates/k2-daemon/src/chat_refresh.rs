@@ -148,7 +148,7 @@ pub(crate) fn agent_gate(agent: &AgentCaller, project_id: &str, project_path: &s
         return Ok(());
     }
     if agent.project_id != project_id {
-        return Err(needs_person_other(agent, project_id, project_path, notes, mode));
+        return Err(needs_person_other(project_id, project_path, notes, mode));
     }
     Err(needs_person(project_id, project_path, notes, mode))
 }
@@ -237,7 +237,7 @@ fn needs_person(project_id: &str, project_path: &str, notes: &str, mode: &str) -
 /// workspace's chat: its note is kept in **that** workspace's folder (the
 /// one the new chat reads) and named by hash, so the printed `Ask with:` line
 /// carries it (`/error/workspace`, `/error/notes`, `/error/mode`).
-fn needs_person_other(agent: &AgentCaller, target_id: &str, target_path: &str, notes: &str, mode: &str) -> CliResponse {
+fn needs_person_other(target_id: &str, target_path: &str, notes: &str, mode: &str) -> CliResponse {
     let target = agent_name(target_id);
     let hint = format!(
         "Refreshing {target}'s pinned chat ends its current chat at once (anything it's doing stops) and starts a new one, so a person \
@@ -311,7 +311,7 @@ pub fn handle(body: &[u8], caller: &Caller, ingress: &str) -> CliResponse {
                 Ok(false) if req.dry_run => needs_a_person = true,
                 Ok(false) if agent.project_id != target.id => {
                     audit(caller, "refused:other_needs_person", ingress);
-                    return needs_person_other(agent, &target.id, &target.path, &req.notes, mode);
+                    return needs_person_other(&target.id, &target.path, &req.notes, mode);
                 }
                 Ok(false) => {
                     audit(caller, "refused", ingress);

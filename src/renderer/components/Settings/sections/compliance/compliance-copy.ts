@@ -10,7 +10,9 @@ import { PRODUCT_NAME } from '@/lib/brand'
 import type { ComplianceStatus } from './compliance-api'
 
 export const COMPLIANCE_PAGE_TITLE = 'Compliance'
-export const COMPLIANCE_PAGE_HINT = 'Evidence this server collects about its own controls, and what each check found.'
+// Under the shared hint width (75ch, which in Terminal's code face is 75
+// characters), so it never leaves one word alone on a second line.
+export const COMPLIANCE_PAGE_HINT = 'Evidence about this server’s own controls, and what each check found.'
 
 export type ComplianceTab = 'report' | 'ledger' | 'auditors' | 'devices'
 

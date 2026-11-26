@@ -83,11 +83,19 @@ struct GitGuard {
     /// `Some(n)` = commits ahead of upstream; `None` = UNKNOWN
     /// (detached / no upstream / unborn HEAD / git invocation failed).
     unpushed_commits: Option<usize>,
+    /// A repo K2 made itself (a hire's git-init, 0.46.19, or the Changes
+    /// tab's Make a repo) with no remote: nothing in it could have been
+    /// pushed anywhere, and retire archives the folder whole (`.git` with
+    /// it), as it does a folder that is no repo. Not guarded, so a new
+    /// agent retires as it did before hires made a repo. Once it has a
+    /// remote it is guarded like any other repo.
+    local_only: bool,
 }
 
 impl GitGuard {
     fn trips(&self) -> bool {
         self.present
+            && !self.local_only
             && (self.uncommitted_files > 0
                 || self.unpushed_commits.is_none()
                 || self.unpushed_commits.unwrap_or(0) > 0)
@@ -156,10 +164,15 @@ fn evaluate_git_guard(path: &str) -> GitGuard {
     } else {
         None
     };
+    // Fail closed: a repo that can't be opened, or whose remotes can't be
+    // listed, is guarded.
+    let k2_made = k2_core::gitx::open(path).is_ok_and(|r| k2_core::git_write_guard::is_k2_made(&r));
+    let local_only = k2_made && run_git(path, &["remote"]).is_some_and(|out| out.trim().is_empty());
     GitGuard {
         present: true,
         uncommitted_files,
         unpushed_commits,
+        local_only,
     }
 }
 
@@ -288,6 +301,7 @@ pub fn handle_agent_retire(body: &[u8]) -> CliResponse {
             "present": git.present,
             "uncommittedFiles": git.uncommitted_files,
             "unpushedCommits": git.unpushed_commits,
+            "localOnly": git.local_only,
         },
         "secrets": { "count": secrets.len(), "sample": secrets },
     });
@@ -706,6 +720,36 @@ mod tests {
         let v: serde_json::Value = serde_json::from_str(&resp.body).unwrap();
         let hint = v["error"]["hint"].as_str().unwrap();
         assert!(hint.contains("uncommitted git work (1 file)"), "hint={hint}");
+        assert!(project_exists(&id));
+        assert!(dir.is_dir());
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// 0.46.19: a hire's own repo (K2 made it, no remote) doesn't hold a
+    /// retire: the folder is archived whole, as one with no repo is. Once
+    /// it has a remote, uncommitted work refuses as in any repo.
+    #[test]
+    fn retire_git_guard_lets_a_local_repo_k2_made_through() {
+        let _home = k2_core::test_env::TempHome::new();
+        let name = unique_name("k2made");
+        let (path, dir) = temp_workspace("k2made");
+        let id = insert_project(&name, &path);
+        k2_core::git::init_repo_on(&path, Some("main")).expect("K2's own git init");
+        std::fs::write(dir.join("notes.md"), "wip").unwrap();
+
+        let resp = handle_agent_retire(&body(&name, false, true, ""));
+        assert_eq!(resp.status, "200 OK", "a local repo K2 made retires: {}", resp.body);
+        let v: serde_json::Value = serde_json::from_str(&resp.body).unwrap();
+        assert_eq!(v["guards"]["git"]["present"], true, "{v}");
+        assert_eq!(v["guards"]["git"]["localOnly"], true, "{v}");
+        assert_eq!(v["guards"]["git"]["uncommittedFiles"], 1, "reported all the same: {v}");
+
+        k2_core::git_fixture::git(&dir, &["remote", "add", "origin", "https://example.invalid/r.git"]);
+        let resp = handle_agent_retire(&body(&name, false, true, ""));
+        assert_eq!(resp.status, "409 Conflict", "with a remote it is guarded: {}", resp.body);
+        let v: serde_json::Value = serde_json::from_str(&resp.body).unwrap();
+        assert_eq!(v["guards"]["git"]["localOnly"], false, "{v}");
         assert!(project_exists(&id));
         assert!(dir.is_dir());
 

@@ -10,6 +10,7 @@
 //! is, the vault item reads unknown.
 
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
@@ -144,7 +145,11 @@ impl Collector for Chains {
         let chain = if status.as_ref().is_some_and(|st| st.locked) {
             ChainCheck::Unknown { why: ChainUnknown::Locked }
         } else {
-            ctx.vault_chain.verify_audit_chain_at(ctx.deadline())
+            // Leave the collector time to hand back an unfinished result
+            // before the runner's own timeout drops it.
+            let margin = Duration::from_millis(1500).min(ctx.remaining() / 4);
+            let deadline = ctx.deadline().checked_sub(margin).unwrap_or_else(Instant::now);
+            ctx.vault_chain.verify_audit_chain_at(deadline)
         };
         let facts = json!({
             "vault": {

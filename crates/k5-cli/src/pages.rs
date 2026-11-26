@@ -1341,7 +1341,7 @@ mod tests {
         assert!(!off.contains("\"permissions\""), "{off}");
         assert!(
             off.ends_with(
-                "\"id\":\"postal\",\"title\":\"Postal: friends on other machines (Beta)\"}]}\n"
+                "\"id\":\"compliance\",\"title\":\"The SOC 2 readiness report card: pass, gap, unknown and the evidence\"}]}\n"
             ),
             "{off}"
         );

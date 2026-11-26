@@ -614,10 +614,11 @@ mod tests {
             let pair = |u: &str, by: &str, dev: &str| redeem(&mint(u, by).expect("mint").code, dev, dev).expect("store").expect("pairs").token;
             let boss_phone = pair("boss", "owner-token", "boss-phone");
             let mate_phone = pair("teammate", "owner-token", "mate-phone");
-            let own_phone = pair("teammate", "user:teammate", "mate-own");
             let later_phone = pair("later", "owner-token", "later-phone");
             let stored = std::fs::read_to_string(connect_users::sessions_store_path()).expect("store");
             assert!(!stored.contains("paired_with_presence") && !stored.contains("grandfathered"), "v0.46.18-shaped: {stored}");
+            // A login's own pairing (marked; never in doubt).
+            let own_phone = pair("teammate", "user:teammate", "mate-own");
             for t in [&boss_phone, &mate_phone, &later_phone] {
                 assert!(connect_users::device_session_needs_own_pairing(t), "unchecked before the review");
             }

@@ -241,7 +241,7 @@ fn apply(ctx: &Ctx, who: &Caller, ports: &[u16]) -> HResult<J> {
 fn status(ctx: &Ctx, who: &Caller) -> HResult<J> {
     // The caller check first, whatever the box has; the uid names the table.
     let (_, _, uid) = daemon_unit(ctx, who)?;
-    let log_lines: Vec<J> = LogLine::ALL.iter().map(|l| json!({ "prefix": l.prefix(), "enforce": l.enforce() })).collect();
+    let log_lines: Vec<J> = LogLine::ALL.iter().map(|l| json!({ "prefix": l.prefix() })).collect();
     if !nft_present(ctx) {
         return Ok(json!({ "ok": true, "nft": false, "table": false, "state": "missing", "mode": MODE, "why": [NO_NFT], "uid": uid, "tableName": table_name(uid), "logLines": log_lines }));
     }

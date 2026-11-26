@@ -71,7 +71,7 @@ pub fn summary(v: &Value, applied: bool) -> Value {
         "table": v["table"].clone(),
         "ports": v["ports"].clone(),
         "dropsNothing": true,
-        "what": "stage 1: every connection the enforce stage would refuse is counted, logged as k2agents: … and accepted",
+        "what": "K2 logs these connections; it doesn't refuse any yet",
     });
     if applied {
         out["applied"] = json!(true);

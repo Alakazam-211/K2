@@ -53,8 +53,8 @@ LABELLED BY AGENT (on wherever the server can have it)
   (each K2 server user on a box has its own). It turns on connection
   tracking for the box's traffic (it counts new connections only). Stage 1
   is log-only: it drops nothing. Each new connection is counted by where
-  it came from, and one the next stage would refuse is also logged to the
-  kernel log as "k2agents: <line> ..." and let through. The table counts
+  it came from; the ones listed below are also logged to the kernel log as
+  "k2agents: <line> ..." and let through. The table counts
   connections to K5's own ports on this server (the daemon, Postgres, Apps,
   Sew, mail, Caddy's admin port) by cgroup: the daemon's own service, each
   App to its own ports, your logins, open agents (all counted, never
@@ -66,10 +66,7 @@ LABELLED BY AGENT (on wherever the server can have it)
   status says logging, stale (something it names was made again or came
   since it loaded; the daemon loads it again within about a minute) or
   missing, or why it's off (scopes off, an older root helper, no nft).
-  The enforce stage comes later, behind an owner switch, once the log from
-  our own servers has a line for everything that should pass: then a
-  fenced agent's connections to K5's ports other than its own are refused
-  (TCP reset, UDP port unreachable), and open agents keep what they have.
+  K2 logs these connections; it doesn't refuse any yet.
 
   Where it's unavailable (macOS, a user-unit install, a box prepared before
   0.46.16, a container) passports work as before; /boot-status

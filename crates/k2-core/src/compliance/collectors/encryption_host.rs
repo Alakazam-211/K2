@@ -99,7 +99,7 @@ impl Collector for DiskEncryption {
             Platform::MacOs => (filevault(self.reads.as_ref()), "cmd /usr/bin/fdesetup status (as the daemon user)"),
             Platform::Linux => (
                 linux_disk(self.reads.as_ref(), &self.reads.system_root(), &ctx.k2_home),
-                "cmd /usr/bin/lsblk -J -p -s -o NAME,KNAME,TYPE (as the daemon user); /proc/self/mountinfo (the mount holding the K2 folder)",
+                "cmd /usr/bin/lsblk -J -p -s -o NAME,KNAME,TYPE (as the daemon user); /proc/self/mountinfo (the mount holding the data folder)",
             ),
             p => (json!({"platform": p.as_str(), "supported": false}), "no command (unsupported OS)"),
         };
@@ -109,8 +109,8 @@ impl Collector for DiskEncryption {
             SourceKind::Command,
             "fdesetup status / lsblk",
             vec![
-                "lsblk: device names, mount points and every device not under the K2 folder's filesystem".into(),
-                "mountinfo: every field except the K2 folder's filesystem type".into(),
+                "lsblk: device names, mount points and every device not under the data folder's filesystem".into(),
+                "mountinfo: every field except the data folder's filesystem type".into(),
             ],
             None,
         ))
@@ -498,15 +498,20 @@ fn linux_firewall(reads: &dyn DaemonReads, ctx: &CollectCtx) -> (Value, Vec<Stri
         Ok(body) => {
             let (kept, dropped) = allow("firewall-view", &body, FIREWALL_ALLOW);
             redactions.extend(dropped);
-            let managed_by = s(&kept, "managedBy").unwrap_or("");
+            // Read the way firewall.json's own rule reads it: the provider
+            // applies the list only for its one stored value; anything else
+            // is the owner's.
+            let cfg = crate::firewall::FirewallConfig { managed_by: s(&kept, "managedBy").map(str::to_string), ..Default::default() };
+            let managed_by = cfg.managed_by();
+            let by_provider = managed_by != crate::firewall::FirewallConfig::default().managed_by();
             let ack_hash = kept.pointer("/upstream/hash").and_then(Value::as_str).unwrap_or("");
             let view_hash = s(&kept, "viewHash").unwrap_or("");
             let has_ack = kept.get("upstream").is_some_and(Value::is_object);
             json!({
                 "readable": true,
-                "managedBy": if managed_by == "k2" { "k2" } else { "owner" },
+                "managedBy": managed_by,
                 "ack": has_ack,
-                "ackMatches": managed_by == "k2" && has_ack && !ack_hash.is_empty() && ack_hash == view_hash,
+                "ackMatches": by_provider && has_ack && !ack_hash.is_empty() && ack_hash == view_hash,
                 "provider": short(kept.pointer("/upstream/provider"), 40, "-_. "),
                 "appliedAtMs": kept.pointer("/upstream/appliedAt").and_then(Value::as_i64).map(|t| t.saturating_mul(1000)),
                 "recordedAtMs": kept.pointer("/upstream/recordedAt").and_then(Value::as_i64).map(|t| t.saturating_mul(1000)),

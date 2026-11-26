@@ -1202,6 +1202,9 @@ struct Head {
     /// The `URI` header (urllib's redirect handler reads it when there is
     /// no `Location`).
     uri: Option<String>,
+    /// The first `X-K2-DB` header (the Connect account server's mark,
+    /// connect-db-guard-v1).
+    k2_db: Option<String>,
 }
 
 /// `fp.readline(_MAXLINE + 1)`: a line with its end, or less at the end
@@ -1360,6 +1363,7 @@ fn read_head(r: &mut impl BufRead) -> Result<Head, Raised> {
         server_version: header(&lines, SERVER_VERSION_HEADER).map(|v| v.trim().to_string()),
         location: header(&lines, "location").map(str::to_string),
         uri: header(&lines, "uri").map(str::to_string),
+        k2_db: header(&lines, k2_client::account_db::MARK_HEADER).map(str::to_string),
     })
 }
 
@@ -1616,19 +1620,26 @@ fn tls_raised(f: &super::wire::Failure) -> Raised {
 /// person's proxy would carry to the shell. The answer and the
 /// exceptions are [`Opener::open`]'s.
 pub fn open_url(place: &Place, req: &Request) -> Outcome {
+    open_url_marked(place, req).0
+}
+
+/// [`open_url`], and the answer's `X-K2-DB` and `Location` headers as
+/// http.client keeps them (the Connect account server check,
+/// connect-db-guard-v1). `None`s when no answer came.
+pub fn open_url_marked(place: &Place, req: &Request) -> (Outcome, Option<String>, Option<String>) {
     let tls = place.tls.then_some(place.host.as_str());
     let bytes = encode_plain(&place.netloc, req);
     let via = place.via.as_ref().filter(|_| place.tls);
     let mut reader = match start(&place.host, place.port, tls, via, &bytes, req.timeout) {
         Ok(r) => r,
-        Err(r) => return Outcome::Raised(r),
+        Err(r) => return (Outcome::Raised(r), None, None),
     };
     let head = match read_head(&mut reader) {
         Ok(h) => h,
-        Err(r) => return Outcome::Raised(r),
+        Err(r) => return (Outcome::Raised(r), None, None),
     };
     let body = read_body(&mut reader, &head);
-    if (200..300).contains(&head.status) {
+    let out = if (200..300).contains(&head.status) {
         Outcome::Answer {
             status: head.status,
             body,
@@ -1638,7 +1649,8 @@ pub fn open_url(place: &Place, req: &Request) -> Outcome {
             code: head.status,
             body,
         }
-    }
+    };
+    (out, head.k2_db, head.location)
 }
 
 #[cfg(test)]

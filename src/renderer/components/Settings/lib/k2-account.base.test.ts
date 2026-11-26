@@ -12,6 +12,8 @@ import {
   refreshSession,
   releaseSubdomain,
   setAccountDbBaseLoader,
+  setAccountDbGuard,
+  accountDbNeedsCheck,
   signIn,
   signOut,
   supabaseRestGet,
@@ -28,6 +30,7 @@ let fetchMock: ReturnType<typeof vi.fn>
 beforeEach(() => {
   setConnectedAirgap(false)
   setAccountDbBaseLoader(null)
+  setAccountDbGuard(null)
   fetchMock = vi.fn()
   vi.stubGlobal('fetch', fetchMock)
 })
@@ -35,6 +38,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals()
   setAccountDbBaseLoader(null)
+  setAccountDbGuard(null)
 })
 
 /** Every account call, each answered with a body it accepts. */
@@ -67,6 +71,7 @@ describe('account server base URL', () => {
 
   it('sends every call to the daemon-resolved override', async () => {
     setAccountDbBaseLoader(async () => 'https://db.example.test/')
+    setAccountDbGuard(async () => ({ url: 'https://db.example.test', ok: true, error: null }))
     expect(await accountDbBase()).toBe('https://db.example.test')
     await callEverything()
     expect(fetchMock).toHaveBeenCalledTimes(7)
@@ -92,8 +97,81 @@ describe('account server base URL', () => {
 
   it('a 401 from the server is reported, never retried on another host', async () => {
     setAccountDbBaseLoader(async () => 'https://db.example.test')
+    setAccountDbGuard(async () => ({ url: 'https://db.example.test', ok: true, error: null }))
     fetchMock.mockResolvedValue(respond(401, { error_description: 'Invalid login credentials' }))
     await expect(signIn('r@k2.dev', 'pw')).rejects.toThrow('Invalid login credentials')
     expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+})
+
+// 0.46.19 (connect-db-guard-v1): the daemon checks a non-Supabase account
+// server before a password or refresh token goes to it.
+describe('account server check', () => {
+  const FAILED =
+    'the account server db.k2.dev failed its check: its answer has no X-K2-DB: 1 header. Nothing was sent to it.'
+
+  it('only https bases other than the Supabase project are checked', () => {
+    expect(accountDbNeedsCheck(DEFAULT_ACCOUNT_DB_URL)).toBe(false)
+    expect(accountDbNeedsCheck('https://db.k2.dev')).toBe(true)
+    expect(accountDbNeedsCheck('https://db.k5.dev')).toBe(true)
+    expect(accountDbNeedsCheck('http://127.0.0.1:5999')).toBe(false)
+  })
+
+  it('a failed check refuses the sign-in and sends nothing anywhere', async () => {
+    setAccountDbBaseLoader(async () => 'https://db.k2.dev')
+    const guard = vi.fn(async () => ({ url: 'https://db.k2.dev', ok: false, error: FAILED }))
+    setAccountDbGuard(guard)
+    await expect(signIn('r@k2.dev', 'pw')).rejects.toThrow(FAILED)
+    await expect(refreshSession('r')).rejects.toThrow(FAILED)
+    expect(guard).toHaveBeenCalledTimes(2)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('no daemon to check with means nothing is sent (never the default instead)', async () => {
+    setAccountDbBaseLoader(async () => 'https://db.k2.dev')
+    await expect(signIn('r@k2.dev', 'pw')).rejects.toThrow(/db\.k2\.dev can't be checked/)
+    setAccountDbGuard(async () => {
+      throw new Error('daemon down')
+    })
+    await expect(signIn('r@k2.dev', 'pw')).rejects.toThrow(/check the account server db\.k2\.dev: daemon down/)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('a check of another base than the one asked refuses', async () => {
+    setAccountDbBaseLoader(async () => 'https://db.k2.dev')
+    setAccountDbGuard(async () => ({ url: 'https://db.k5.dev', ok: true, error: null }))
+    await expect(signIn('r@k2.dev', 'pw')).rejects.toThrow(/changed while signing in/)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('a passed check lets the grant go to that host only', async () => {
+    setAccountDbBaseLoader(async () => 'https://db.k2.dev')
+    setAccountDbGuard(async () => ({ url: 'https://db.k2.dev', ok: true, error: null }))
+    fetchMock.mockResolvedValue(respond(200, SESSION))
+    await signIn('r@k2.dev', 'pw')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect((fetchMock.mock.calls[0] as [string])[0]).toBe('https://db.k2.dev/auth/v1/token?grant_type=password')
+  })
+
+  it('a 401 or 403 checks again, and a failure then is the error shown', async () => {
+    setAccountDbBaseLoader(async () => 'https://db.k2.dev')
+    const answers = [true, false]
+    const guard = vi.fn(async () => {
+      const ok = answers.shift() ?? false
+      return { url: 'https://db.k2.dev', ok, error: ok ? null : FAILED }
+    })
+    setAccountDbGuard(guard)
+    fetchMock.mockResolvedValue(respond(403, { error_description: 'forbidden' }))
+    await expect(signIn('r@k2.dev', 'pw')).rejects.toThrow(FAILED)
+    expect(guard).toHaveBeenCalledTimes(2)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('the Supabase project is never checked', async () => {
+    const guard = vi.fn(async () => ({ url: DEFAULT_ACCOUNT_DB_URL, ok: false, error: 'never' }))
+    setAccountDbGuard(guard)
+    fetchMock.mockResolvedValue(respond(200, SESSION))
+    await signIn('r@k2.dev', 'pw')
+    expect(guard).not.toHaveBeenCalled()
   })
 })

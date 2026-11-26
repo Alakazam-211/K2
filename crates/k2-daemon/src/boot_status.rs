@@ -243,6 +243,11 @@ fn full_body(settings: &k2_core::app_settings::AppSettings) -> serde_json::Value
     // and owner-from-disk totals), from memory. Full view only: never the
     // public or compat body apps and guests see.
     body["cliUsage"] = crate::cli_usage::boot_status_value();
+    // 0.46.19 (connect-db-guard-v1): the K2 Connect account server this
+    // daemon uses and where it came from (override | served | default),
+    // so ops can see the fleet before the account database moves. Full
+    // view only: an owner's override is not for strangers.
+    body["connectDb"] = k2_core::connect_db::status_json();
     // Voice rooms 0.46.8 (S9b): the voice lane and media path, only while
     // the voice tunnel preview is on (the body is unchanged otherwise).
     if k2_core::tunnel::voice_lane::preview_enabled() {
@@ -1422,6 +1427,9 @@ pub fn features() -> Vec<&'static str> {
     // DM calls on the voice BFF's session, as room joins (0.46.18): the
     // phone offers DM calls only on a server that lists it.
     out.push(crate::voice::dm_call::FEATURE_SESSION);
+    // 0.46.19: the account server check and the served base (clients
+    // follow the daemon's account server and its check).
+    out.push(k2_core::connect_db::FEATURE);
     // Permission cards (Beta, prd-agent-settings-cards-v1 §2.1, §10):
     // listed only while the global switch is on (setting or env; the
     // setting defaults on from 0.46.11, `permission_default`). Its flip
@@ -1659,6 +1667,8 @@ mod tests {
                 "app-voice-record-v1",
                 // 0.46.18: DM calls on the voice BFF's session.
                 "dm-call-voice-session-v1",
+                // 0.46.19: the account server check.
+                "connect-db-guard-v1",
                 "boot-status-views-v1"
             ];
         // Virtual desktops (prd-linux-virtual-desktop-v1 LD-16): Linux only,

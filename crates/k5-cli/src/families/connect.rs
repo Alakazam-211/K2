@@ -576,3 +576,5 @@ mod tests;
 
 pub mod login;
 pub mod logout;
+/// 0.46.19: the account server check and the daemon's answer.
+pub mod guard;

@@ -86,6 +86,11 @@ pub const FEEDBACK_ENDPOINT: &str = "https://feedback.akzm.k2.dev";
 pub const WEB_API_BASE: &str = k2_brand::control::WEB_API;
 /// Where a person upgrades their plan.
 pub const DASHBOARD_URL: &str = "https://k2.dev/dashboard";
+/// The K2 Connect account database once it moves off Supabase, and its
+/// k5 twin: with the Supabase project, the only account database bases the
+/// relay list may serve (`account_db::ALLOWED_SERVED`). Exact origins.
+pub const ACCOUNT_DB_K2: &str = "https://db.k2.dev";
+pub const ACCOUNT_DB_K5: &str = "https://db.k5.dev";
 /// What an App's edge-terminated web host ends with (`<sub>.app.k2.dev`).
 pub const WEB_APP_HOST_SUFFIX: &str = ".app.k2.dev";
 

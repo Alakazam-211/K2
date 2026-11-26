@@ -6,8 +6,10 @@
 //! The steps are the shell's, in its order:
 //!
 //! 1. `_connect_db_resolve` ([`super::logout::resolve`]): the account
-//!    server's base URL, and its line on stderr when it is not the
-//!    built-in one.
+//!    server's base URL (0.46.19: `K2_CONNECT_DB_URL`, then this
+//!    computer's daemon's answer, [`super::guard::ask_daemon`], then the
+//!    setting, then the built-in one), and its line on stderr when it is
+//!    not the built-in one.
 //! 2. The words ([`parse`]). (Air-gap was refused before the router:
 //!    [`airgap_refusal`].)
 //! 3. The access token: `--token-stdin` reads one line
@@ -22,6 +24,11 @@
 //!    ([`crate::prompt::getpass_stdin_tty`]), else from stdin as it comes
 //!    ([`getpass_stdin`]); then the password grant
 //!    ([`sign_in`]).
+//!    0.46.19: before the email, the password or any request with a
+//!    token, the account server check for a base that needs it
+//!    ([`super::guard::check`]): a failure is its line and exit 1, nothing
+//!    asked or sent. A 401 or 403 to the password grant or the subdomain
+//!    list runs the check again; its failure is the line shown.
 //! 4. `connect-account.json`, 0600, through a temporary file
 //!    ([`save_account`]); `Signed in as <email>.`.
 //! 5. The account's subdomains ([`list`]), and the shell's picker
@@ -74,6 +81,7 @@ use crate::transport::urllib::{self, Method, Outcome, Place, Request};
 use crate::transport::wire::Target;
 use crate::transport::{Auth, Call, Channel, Error};
 use k2_client::brand::{CLI_NAME as CLI, INFRA_ZONE, PRODUCT_NAME as PRODUCT, PUBLIC_SITE};
+use k2_client::account_db;
 use k2_client::hosts::ZONE_SUFFIX;
 use std::path::Path;
 use std::time::Duration;
@@ -213,7 +221,7 @@ pub fn place(base: &str) -> Option<(Place, String)> {
 
 /// `_connect_require_daemon`'s port text: the prelude's (the setting, else
 /// `heartbeat.port`), else `daemon.port`'s (`$(cat …)`), else none.
-fn daemon_port_text(s: &Settings) -> Option<String> {
+pub(super) fn daemon_port_text(s: &Settings) -> Option<String> {
     if let Some(t) = s.port_text.as_deref().filter(|t| !t.is_empty()) {
         return Some(t.to_string());
     }
@@ -323,6 +331,24 @@ struct Account {
     place: Place,
     prefix: String,
     ua: String,
+    /// The base URL (0.46.19: the check's words name its host).
+    base: String,
+}
+
+impl Account {
+    /// 0.46.19: after a 401 or 403, the check again (for a base that
+    /// needs it); its failure is the line and exit 1.
+    fn recheck(&self, status: u16) -> Result<(), Exit> {
+        if !matches!(status, 401 | 403) || !account_db::guard_applies(&self.base) {
+            return Ok(());
+        }
+        match super::guard::check(&self.place, &self.prefix, &self.base, &self.ua) {
+            Ok(()) => Ok(()),
+            Err(why) => {
+                fail!(Exit::Error; format!("Error: {}", account_db::recheck_refusal(&self.base, &why)))
+            }
+        }
+    }
 }
 
 impl Account {
@@ -352,6 +378,7 @@ fn sign_in(acc: &Account, email: &str, password: &str) -> Result<[String; 3], Ex
         }
         Got::Raised(r) => return Err(raise(&r)),
     };
+    acc.recheck(status)?;
     let d = loads_or(&raw, Value::Object(Vec::new()));
     let ok_status = (200..300).contains(&status);
     let access = if ok_status {
@@ -448,6 +475,7 @@ fn list(acc: &Account, access: &str) -> Result<Vec<Value>, Exit> {
         Got::Raised(r) => return Err(raise(&r)),
     };
     if !(200..300).contains(&status) {
+        acc.recheck(status)?;
         let d = loads_or(&raw, Value::Object(Vec::new()));
         let mut msg = None;
         for key in ["message", "msg", "error_description"] {
@@ -1009,7 +1037,8 @@ pub fn run(words: &[&str], s: &Settings, would_refuse: bool) -> Option<Exit> {
         Some(v) => Some(v.into_string().ok()?),
         None => None,
     };
-    let (base, notes) = logout::resolve(env, &s.home.join("settings.json"));
+    let (base, notes) =
+        logout::resolve(env, &s.home.join("settings.json"), || super::guard::ask_daemon(s));
     let (mut place, prefix) = place(&base)?;
     let direct = k2_client::proxy_rule::direct(&format!("{base}{SUBDOMAINS}"));
     if !direct {
@@ -1040,7 +1069,7 @@ pub fn run(words: &[&str], s: &Settings, would_refuse: bool) -> Option<Exit> {
     for n in &notes {
         out::stderr_line(n);
     }
-    Some(match login(parsed, s, would_refuse, place, prefix, port) {
+    Some(match login(parsed, s, would_refuse, place, prefix, base, port) {
         Ok(e) | Err(e) => e,
     })
 }
@@ -1052,6 +1081,7 @@ fn login(
     would_refuse: bool,
     place: Place,
     prefix: String,
+    base: String,
     port: Option<u16>,
 ) -> Result<Exit, Exit> {
     let w = match parsed {
@@ -1089,7 +1119,15 @@ fn login(
         place,
         prefix,
         ua: format!("k2-cli/{}", crate::embedded::version()),
+        base,
     };
+    // 0.46.19: the account server proves it is ours before a password or
+    // token goes to it (nothing is asked or sent when it fails).
+    if account_db::guard_applies(&acc.base) {
+        if let Err(why) = super::guard::check(&acc.place, &acc.prefix, &acc.base, &acc.ua) {
+            fail!(Exit::Error; format!("Error: {}", account_db::refusal(&acc.base, &why)));
+        }
+    }
     let (access, refresh, account_email_shown) = if !token.is_empty() {
         let mut e = w.email.clone();
         if e.is_empty() {

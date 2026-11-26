@@ -487,6 +487,9 @@ fn keeper() -> std::sync::MutexGuard<'static, TokenKeeper> {
 /// `refreshSession` in the renderer. The refresh token rotates; the
 /// caller ([`TokenKeeper`]) persists the returned one.
 fn refresh_access_token(base: &str, refresh_token: &str) -> Result<Refreshed, String> {
+    // 0.46.19: a refresh token goes only to a base that passes the check
+    // now (connect-db-guard-v1); a failure names the host and what failed.
+    crate::connect_db::ensure(base, true)?;
     let client = http_client()?;
     let resp = client
         .post(format!("{base}/auth/v1/token?grant_type=refresh_token"))
@@ -496,6 +499,9 @@ fn refresh_access_token(base: &str, refresh_token: &str) -> Result<Refreshed, St
         .send()
         .map_err(|e| format!("refresh request failed: {e}"))?;
     if !resp.status().is_success() {
+        if matches!(resp.status().as_u16(), 401 | 403) {
+            crate::connect_db::recheck(base)?;
+        }
         return Err(format!("refresh rejected (HTTP {})", resp.status()));
     }
     // Parse via serde_json::from_str (reqwest's `json` feature isn't
@@ -582,7 +588,7 @@ fn http_client() -> Result<reqwest::blocking::Client, String> {
 pub fn renew_once(target: &LeaseTarget) -> Result<bool, String> {
     let sess = read_account_session()
         .ok_or_else(|| "no account session in keychain (signed out?)".to_string())?;
-    let base = crate::connect_db::base_url();
+    let base = guarded_base()?;
     let access = keeper().access_token(
         &sess.refresh_token,
         std::time::Instant::now(),
@@ -606,15 +612,48 @@ pub fn renew_once(target: &LeaseTarget) -> Result<bool, String> {
             if f.status == Some(401) {
                 keeper().expire_access(std::time::Instant::now());
             }
+            if matches!(f.status, Some(401 | 403)) {
+                crate::connect_db::recheck(&base)?;
+            }
             Err(f.msg)
         }
     }
+}
+
+/// The account server for this renewal: [`crate::connect_db::base_url`],
+/// once it passed its check (a cached pass counts; 0.46.19). A failure is
+/// the error that names the host: the renewal never goes elsewhere.
+fn guarded_base() -> Result<String, String> {
+    let base = crate::connect_db::base_url();
+    crate::connect_db::ensure(&base, false)?;
+    Ok(base)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::tunnel::config::TunnelConfig;
+
+    /// 0.46.19: a base that fails its check stops the renewal with the
+    /// error naming it; nothing is sent, and the renewal never moves to the
+    /// Supabase default (k2-core's unit tests have no network: the check
+    /// fails here unless a test installs one that passes).
+    #[test]
+    fn a_base_that_fails_its_check_stops_the_renewal_with_no_fallback() {
+        let _home = crate::test_env::TempHome::new();
+        crate::connect_db::set_served_for_test(None);
+        let env = crate::test_env::EnvVar::set(crate::connect_db::ENV_VAR, "https://db.example.test");
+        let err = guarded_base().expect_err("the check fails");
+        assert!(err.starts_with("the account server db.example.test failed its check: "), "{err}");
+        assert!(!err.contains("supabase"), "{err}");
+        // The refresh grant checks too, before anything is sent.
+        let err = refresh_access_token("https://db.example.test", "rt-never-sent").expect_err("refused");
+        assert!(err.contains("db.example.test failed its check"), "{err}");
+        // The Supabase default needs no check.
+        drop(env);
+        let _none = crate::test_env::EnvVar::remove(crate::connect_db::ENV_VAR);
+        assert_eq!(guarded_base().as_deref(), Ok(crate::connect_db::SUPABASE_URL));
+    }
 
     #[test]
     fn cadence_is_safe_for_the_shipped_constants() {

@@ -51,6 +51,79 @@ export async function accountDbBase(): Promise<string> {
   return t || DEFAULT_ACCOUNT_DB_URL
 }
 
+// 0.46.19 (connect-db-guard-v1): before a password or refresh token goes to
+// an account server that is not the Supabase project, the LOCAL daemon checks
+// it is ours (GET <base>/auth/v1/health: a 200 from that very host, the
+// `X-K2-DB: 1` header, a GoTrue health body; `k2_core::connect_db`). The
+// daemon runs the check, not this window: the header is not readable across
+// origins here, and the daemon is the one truth for the base. A failed check
+// is an error naming the host; nothing is sent anywhere else. A 401 or 403
+// from the account server runs the check again.
+
+/** The daemon's answer to `GET /cli/tunnel/account-db?check=1`. */
+export interface AccountDbCheck {
+  /** The base the daemon checked. */
+  url: string
+  ok: boolean
+  /** The daemon's line naming the host and what failed (`ok: false`). */
+  error: string | null
+}
+
+type AccountDbGuard = () => Promise<AccountDbCheck>
+let accountDbGuard: AccountDbGuard | null = null
+
+/** Register how to have the local daemon check the account server (App.tsx
+ *  does, with the base loader). `null` unregisters. */
+export function setAccountDbGuard(guard: AccountDbGuard | null): void {
+  accountDbGuard = guard
+}
+
+/** Whether `base` must pass the check first: every https:// base but the
+ *  Supabase project (a plain-http base is only ever this computer). Same rule
+ *  as `k2_client::account_db::guard_applies`. */
+export function accountDbNeedsCheck(base: string): boolean {
+  return base !== DEFAULT_ACCOUNT_DB_URL && base.startsWith('https://')
+}
+
+function hostOf(base: string): string {
+  return base.replace(/^[a-z]+:\/\//i, '').split('/')[0] ?? base
+}
+
+/** Throws unless `base` needs no check or the daemon's check of it passed
+ *  just now. */
+async function checkAccountDb(base: string): Promise<void> {
+  if (!accountDbNeedsCheck(base)) return
+  if (!accountDbGuard) {
+    throw new Error(
+      `The account server ${hostOf(base)} can't be checked without ${PRODUCT_NAME}; nothing was sent to it.`,
+    )
+  }
+  let r: AccountDbCheck
+  try {
+    r = await accountDbGuard()
+  } catch (err) {
+    throw new Error(
+      `Couldn't have ${PRODUCT_NAME} check the account server ${hostOf(base)}: ${err instanceof Error ? err.message : String(err)}. Nothing was sent to it.`,
+    )
+  }
+  if (r.url.trim().replace(/\/+$/, '') !== base) {
+    throw new Error(
+      `The account server changed while signing in (${hostOf(base)} → ${hostOf(r.url)}); try again. Nothing was sent.`,
+    )
+  }
+  if (!r.ok) {
+    const why = r.error || `the account server ${hostOf(base)} failed its check`
+    throw new Error(why)
+  }
+}
+
+/** After the account server answered 401 or 403: check it again; a failure
+ *  is the error to show instead of the server's answer. */
+async function recheckAfterRefusal(base: string, status: number): Promise<void> {
+  if (status !== 401 && status !== 403) return
+  await checkAccountDb(base)
+}
+
 function refuseAirgap(): void {
   if (isAirgap()) throw new Error(AIRGAP_TEACHING)
 }
@@ -146,7 +219,9 @@ function toSession(body: SupabaseTokenResponse, status: number): K2Session {
 /** Sign in with an email + password against Supabase Auth. */
 export async function signIn(email: string, password: string): Promise<K2Session> {
   refuseAirgap()
-  const res = await fetch(`${await accountDbBase()}/auth/v1/token?grant_type=password`, {
+  const base = await accountDbBase()
+  await checkAccountDb(base)
+  const res = await fetch(`${base}/auth/v1/token?grant_type=password`, {
     method: 'POST',
     headers: {
       apikey: SUPABASE_ANON_KEY,
@@ -155,7 +230,10 @@ export async function signIn(email: string, password: string): Promise<K2Session
     body: JSON.stringify({ email, password }),
   })
   const body = (await res.json().catch(() => ({}))) as SupabaseTokenResponse
-  if (!res.ok) throw new Error(authErrorMessage(body, res.status))
+  if (!res.ok) {
+    await recheckAfterRefusal(base, res.status)
+    throw new Error(authErrorMessage(body, res.status))
+  }
   return toSession(body, res.status)
 }
 
@@ -163,7 +241,9 @@ export async function signIn(email: string, password: string): Promise<K2Session
  *  rotate — callers MUST persist the returned `refreshToken`. */
 export async function refreshSession(refreshToken: string): Promise<K2Session> {
   refuseAirgap()
-  const res = await fetch(`${await accountDbBase()}/auth/v1/token?grant_type=refresh_token`, {
+  const base = await accountDbBase()
+  await checkAccountDb(base)
+  const res = await fetch(`${base}/auth/v1/token?grant_type=refresh_token`, {
     method: 'POST',
     headers: {
       apikey: SUPABASE_ANON_KEY,
@@ -172,7 +252,10 @@ export async function refreshSession(refreshToken: string): Promise<K2Session> {
     body: JSON.stringify({ refresh_token: refreshToken }),
   })
   const body = (await res.json().catch(() => ({}))) as SupabaseTokenResponse
-  if (!res.ok) throw new Error(authErrorMessage(body, res.status))
+  if (!res.ok) {
+    await recheckAfterRefusal(base, res.status)
+    throw new Error(authErrorMessage(body, res.status))
+  }
   return toSession(body, res.status)
 }
 
@@ -196,8 +279,9 @@ export async function supabaseRestGet(pathAndQuery: string, accessToken: string)
 
 export async function listSubdomains(accessToken: string): Promise<K2Subdomain[]> {
   refuseAirgap()
+  const base = await accountDbBase()
   const res = await fetch(
-    `${await accountDbBase()}/rest/v1/subdomains?select=label,status,tunnel_token,claimed_by,claimed_at,claimed_label`,
+    `${base}/rest/v1/subdomains?select=label,status,tunnel_token,claimed_by,claimed_at,claimed_label`,
     {
       method: 'GET',
       headers: {
@@ -207,6 +291,7 @@ export async function listSubdomains(accessToken: string): Promise<K2Subdomain[]
     },
   )
   if (!res.ok) {
+    await recheckAfterRefusal(base, res.status)
     const body = (await res.json().catch(() => ({}))) as SupabaseTokenResponse
     throw new Error(authErrorMessage(body, res.status))
   }
@@ -232,7 +317,8 @@ export async function claimSubdomain(
       'Only apex subdomains can be claimed as tunnels (e.g. rosson → rosson.k2.dev). Nested names are not tunnel roots.',
     )
   }
-  const res = await fetch(`${await accountDbBase()}/rest/v1/rpc/claim_subdomain`, {
+  const base = await accountDbBase()
+  const res = await fetch(`${base}/rest/v1/rpc/claim_subdomain`, {
     method: 'POST',
     headers: {
       apikey: SUPABASE_ANON_KEY,
@@ -242,6 +328,7 @@ export async function claimSubdomain(
     body: JSON.stringify({ p_label: label, p_device_id: deviceId, p_device_label: deviceLabel ?? null }),
   })
   if (!res.ok) {
+    await recheckAfterRefusal(base, res.status)
     const body = (await res.json().catch(() => ({}))) as SupabaseTokenResponse
     throw new Error(authErrorMessage(body, res.status))
   }

@@ -1337,6 +1337,8 @@ pub(super) const ROWS: &[Route] = &[
     get("/cli/timer/entries-export", Member),
     get("/cli/timer/entries-list", Member),
     post("/cli/trust-folders", Member),
+    // 0.46.19 connect-db-guard-v1: the account server, read-only.
+    get("/cli/tunnel/account-db", Member),
     split("/cli/tunnel/config", Member, Owner),
     post("/cli/tunnel/disable", NoLogin),
     post("/cli/tunnel/enable", NoLogin),

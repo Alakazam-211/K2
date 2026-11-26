@@ -36,6 +36,9 @@ pub fn log_timestamp() -> String {
     chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
 }
 
+/// The Connect account database: its allow-list and the check a base must
+/// pass before a password or token is sent to it (connect-db-guard-v1).
+pub mod account_db;
 pub mod account_session;
 pub mod airgap;
 pub mod app_settings_view;

@@ -2,13 +2,18 @@
 //! `cmd_connect_logout` answer it (`cli/src/connect-account.sh`):
 //!
 //! 1. `_connect_db_resolve` ([`resolve`]): the account server's base URL
-//!    (`K2_CONNECT_DB_URL`, then the `connectDbUrl` setting, then the
-//!    built-in one), and a line on stderr when it is not the built-in one.
+//!    (`K2_CONNECT_DB_URL`, then, when there is a saved access token to
+//!    send, this computer's daemon's answer (0.46.19,
+//!    [`super::guard::ask_daemon`]), then the `connectDbUrl` setting, then
+//!    the built-in one), and a line on stderr when it is not the built-in
+//!    one.
 //! 2. A word after `logout`: `Usage: k2 connect logout`, exit 2.
 //! 3. The saved access token (`_connect_account_read`'s first field).
 //!    When there is one: a best-effort `POST <base>/auth/v1/logout` with
 //!    the token as `Authorization: Bearer`, the anon key as `apikey`, an
 //!    empty body and 10 s; whatever comes back (or doesn't) is ignored.
+//!    0.46.19: first the account server check for a base that needs it
+//!    ([`super::guard::check`]); a failure sends nothing and says nothing.
 //! 4. `connect-account.json` goes, and two lines on stdout; exit 0.
 //!
 //! The token goes in that one header only: no child runs, so it is in no
@@ -98,8 +103,14 @@ fn authority(rest: &str) -> &str {
 
 /// `_connect_db_resolve`: the base URL and its lines on stderr. Any
 /// failure to read the settings file is no setting (the Python's
-/// `except Exception`).
-pub fn resolve(env: Option<String>, settings: &Path) -> (String, Vec<String>) {
+/// `except Exception`). `ask` is the daemon's answer, asked only when
+/// `K2_CONNECT_DB_URL` gives no base (0.46.19; [`super::guard::ask_daemon`],
+/// or `|| None` where the shell doesn't ask).
+pub fn resolve(
+    env: Option<String>,
+    settings: &Path,
+    ask: impl FnOnce() -> Option<(String, String)>,
+) -> (String, Vec<String>) {
     let c = cli_name!();
     let mut lines = Vec::new();
     let env = env.unwrap_or_default();
@@ -113,6 +124,19 @@ pub fn resolve(env: Option<String>, settings: &Path) -> (String, Vec<String>) {
                 return (url, lines);
             }
             Err(why) => lines.push(format!("{c} connect: {ENV_URL} ignored: {why}")),
+        }
+    }
+    // The daemon's answer: its default is ours; any other source with a
+    // base the rules take, and the line that says where it came from.
+    if let Some((d_url, d_src)) = ask() {
+        if d_src == "default" && !d_url.is_empty() {
+            return (DEFAULT_URL.to_string(), lines);
+        }
+        if let (Some(words), false) = (super::guard::source_words(&d_src), d_url.is_empty()) {
+            if let Ok(url) = normalize(&d_url) {
+                lines.push(format!("{c} connect: account server {url} ({words})"));
+                return (url, lines);
+            }
         }
     }
     // `json.load(f).get("connectDbUrl") or ""`, any exception "".
@@ -216,9 +240,14 @@ pub fn run(words: &[&str], home: &Path) -> Option<Exit> {
         Some(v) => Some(v.into_string().ok()?),
         None => None,
     };
-    let (base, notes) = resolve(env, &home.join("settings.json"));
     let account = home.join(super::ACCOUNT_FILE);
     let token = access_token(&account);
+    let (base, notes) = resolve(env, &home.join("settings.json"), || {
+        if token.is_empty() {
+            return None;
+        }
+        crate::daemon::current().ok().and_then(|s| super::guard::ask_daemon(&s))
+    });
     let to = if words.is_empty() && !token.is_empty() {
         let (t, host, path) = target(&base)?;
         let direct = k2_client::proxy_rule::direct(&format!("{base}{LOGOUT}"));
@@ -238,7 +267,9 @@ pub fn run(words: &[&str], home: &Path) -> Option<Exit> {
         return Some(Exit::Usage);
     }
     if let Some((t, Ok(via), host, path)) = to {
-        send(&t, via.as_ref(), host, path, &token);
+        if passes_check(&base, via.clone()) {
+            send(&t, via.as_ref(), host, path, &token);
+        }
     }
     if account.is_file() {
         let _ = std::fs::remove_file(&account);
@@ -266,6 +297,20 @@ pub fn python_proxy(host: &str, netloc: &str, tls: bool) -> Result<Option<Proxy>
             }),
         ),
     }
+}
+
+/// 0.46.19: whether the token may go to `base`: a base that needs no check,
+/// or one that passes it now (through `via`, as the logout would go).
+fn passes_check(base: &str, via: Option<Proxy>) -> bool {
+    if !k2_client::account_db::guard_applies(base) {
+        return true;
+    }
+    let Some((mut place, prefix)) = super::login::place(base) else {
+        return false;
+    };
+    place.via = via;
+    let ua = format!("k2-cli/{}", crate::embedded::version());
+    super::guard::check(&place, &prefix, base, &ua).is_ok()
 }
 
 /// The best-effort POST: nothing it meets is shown. Through `via` (the
@@ -355,12 +400,27 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let s = dir.join("settings.json");
         std::fs::write(&s, r#"{"connectDbUrl":"https://db.example/"}"#).unwrap();
-        let (url, lines) = resolve(Some("nope".into()), &s);
+        let (url, lines) = resolve(Some("nope".into()), &s, || None);
         assert_eq!(url, "https://db.example");
         assert_eq!(lines.len(), 2);
         assert!(lines[0].ends_with("K2_CONNECT_DB_URL ignored: must be an https:// URL"));
         std::fs::write(&s, "[1]").unwrap();
-        assert_eq!(resolve(None, &s), (DEFAULT_URL.to_string(), vec![]));
+        assert_eq!(resolve(None, &s, || None), (DEFAULT_URL.to_string(), vec![]));
+        // 0.46.19: the daemon's answer comes before the setting, and only
+        // when the environment names no base.
+        std::fs::write(&s, r#"{"connectDbUrl":"https://db.example/"}"#).unwrap();
+        let served = || Some(("https://db.k2.dev".to_string(), "served".to_string()));
+        let (url, lines) = resolve(None, &s, served);
+        assert_eq!(url, "https://db.k2.dev");
+        assert_eq!(lines.len(), 1);
+        assert!(lines[0].ends_with("connect: account server https://db.k2.dev (served to the daemon by the relay list)"), "{lines:?}");
+        let (url, _) = resolve(Some("https://env.example".into()), &s, || panic!("asked the daemon"));
+        assert_eq!(url, "https://env.example");
+        let (url, lines) = resolve(None, &s, || Some((DEFAULT_URL.to_string(), "default".to_string())));
+        assert_eq!((url.as_str(), lines.len()), (DEFAULT_URL, 0));
+        // An answer the rules don't take: the setting, as with no daemon.
+        let (url, _) = resolve(None, &s, || Some(("ftp://x".to_string(), "served".to_string())));
+        assert_eq!(url, "https://db.example");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

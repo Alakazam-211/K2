@@ -215,7 +215,7 @@ EXPECTED_DIFFS=(
     "curl-config-files|K5 shared transport|the binary never reads curl's config files (~/.curlrc, CURL_HOME): one can carry options that change where the token goes. Bash's curl reads ~/.curlrc on every call it makes, so a header that file adds (the check: header = \"X-From-Curlrc: acme\") is on bash's request to the daemon and not on the binary's. The rest of the request, stdout, stderr and the exit code are the same (\`feedback list\`). The binary does read CURL_CA_BUNDLE and SSL_CERT_FILE, as curl does"
     "macos-system-proxy|K5 shared transport|on macOS the system proxy (System Settings, Network, Proxies; no environment variable) is read by python3's urllib (urllib.request.getproxies_macosx_sysconf, when no proxy variable is set), so a bash Python block that reaches another machine over https may go through it; the binary reads only the proxy variables, as curl does, and never the system setting (it links no SystemConfiguration framework). Every bash request made with curl ignores the system setting too. Linux has no such setting: not proven there"
     "curl-version-proxy-exit|K5 shared transport|a proxy that refuses the tunnel (407) to a K2 daemon at K2_HOST=https://<name> (the check: \`whoami\`, https_proxy set): the binary sends one CONNECT and stops, as curl 8.5 does (exit 56, never tried again by _k2_curl). A newer curl (8.23 on one node) fails that CONNECT with exit 7, which _k2_curl tries 4 times in all, 1 s apart, so bash sends 4 CONNECTs and prints what its curl 7 means; the binary's one CONNECT, exit and lines are the same on every node. Where bash's curl exits 56 the two are the same: not proven there"
-    "python-tls-error-text|K5 lane small6 (connect login)|a TLS handshake to the Connect account server that fails (\`connect login\`'s account calls, the shell's Python urllib): bash prints OpenSSL's reason inside Python's URLError (\"<urlopen error [SSL: WRONG_VERSION_NUMBER] wrong version number (_ssl.c:1000)>\"), the binary its own words (\"<urlopen error [SSL] TLS handshake: ...>\"). The exit code (1), every line before that one and that no byte of the HTTP request was sent are the same. The same holds for a daemon at K2_HOST=https://<name> whose certificate nothing trusts, reached through the person's proxy by a urllib family (\`db status\`; crates/k5-cli/tests/urllib_proxy_parity.rs, a_certificate_nothing_trusts_stops_the_request): both stop at the handshake inside the tunnel with no byte of the request sent and the same exit, and each words the reason its own way"
+    "python-tls-error-text|K5 lane small6 (connect login)|a TLS handshake to the Connect account server that fails (\`connect login\`'s account calls and, from 0.46.19, its account server check, the shell's Python urllib): bash prints OpenSSL's reason inside Python's URLError (\"<urlopen error [SSL: WRONG_VERSION_NUMBER] wrong version number (_ssl.c:1000)>\"), the binary its own words (\"<urlopen error [SSL] TLS handshake: ...>\"). The exit code (1), every line before that one and that no byte of the HTTP request was sent are the same. The same holds for a daemon at K2_HOST=https://<name> whose certificate nothing trusts, reached through the person's proxy by a urllib family (\`db status\`; crates/k5-cli/tests/urllib_proxy_parity.rs, a_certificate_nothing_trusts_stops_the_request): both stop at the handshake inside the tunnel with no byte of the request sent and the same exit, and each words the reason its own way"
     "getpass-no-tty-warning|K5 lane small6 (connect login)|\`connect login\`'s password with no terminal (no /dev/tty to open, stdin a pipe), read from stdin: bash's Python getpass warns with its own file and line, \"<path>/getpass.py:<n>: GetPassWarning: Can not control echo on the terminal.\" (and the source line Python shows under it when it has one); the binary prints one line of its own that says the same, \"Warning: Can not control echo on the terminal.\". Both then print Python's \"Warning: Password input may be echoed.\" and the prompt, read the line from stdin and send the same request; every other line and the exit code are the same"
     "picker-env-size|K5 lane small6 (connect login)|\`connect login\` with a subdomain list above what one environment variable may hold (128 KiB on Linux; about 1 MiB for the whole environment on macOS): bash's picker gets the list (tunnel tokens taken out) in SUBS_JSON and can't start, \"<path>: line <n>: <python3>: Argument list too long\" on stderr, nothing on stdout, exit 1, after the list request and before anything is asked of the daemon. The binary reads the list itself, picks, claims, binds and starts: \"✓ live at <url>\", exit 0"
     "nul-in-stdin-text|as nul-in-answer (the K5 lane misc3)|a NUL byte in the text \`hostmail ooo set <addr> --text -\` or \`hostmail footer set --text -\` reads on stdin: bash's text=\$(_hostmail_read_text -) drops it and, from bash 4.4 on, writes one line on stderr, \"<path to cli/k2>: line <n>: warning: command substitution: ignored null byte in input\", so bash sends the text without it; the binary keeps the text as read and sends each NUL in place as JSON's \\u0000, never cutting the text there. stdout and the exit code are the same, and each sends one request"
@@ -1511,13 +1511,14 @@ check_doc_mktemp_wording() {
 # no TLS (it answers any bytes with a plain HTTP 400 and logs whether an
 # HTTP request reached it); both CLIs run `connect login --token-stdin
 # --subdomain acme`, the token on stdin. Both exit 1 with nothing on
-# stdout and the same lines on stderr up to the last; that line starts
-# "Error: could not list subdomains: <urlopen error " on both, then
-# OpenSSL's "[SSL" on bash and the binary's "[SSL] "; the server saw no
-# HTTP request from either.
+# stdout and the same lines on stderr up to the last; that line (0.46.19:
+# the account server check, the first request to an https:// base that is
+# not the Supabase project) starts "Error: the account server
+# 127.0.0.1:<port> failed its check: could not reach it: <urlopen error "
+# on both, then OpenSSL's "[SSL" on bash and the binary's "[SSL] "; the
+# server saw no HTTP request from either.
 check_python_tls_error_text() {
-    local d="$WORK/tls" side rc tmp pid n problems=() last_b last_r
-    local prefix="Error: could not list subdomains: <urlopen error "
+    local d="$WORK/tls" side rc tmp pid n problems=() last_b last_r prefix
     mkdir -p "$d/home/.k2" "$d/ws/.k2"
     printf 'owner-tok-parity\n' >"$d/home/.k2/heartbeat.token"
     : >"$d/tlslog"
@@ -1547,6 +1548,7 @@ while True:
     pid=$!
     for n in $(seq 1 50); do [ -s "$d/tlsport" ] && break; sleep 0.1; done
     [ -s "$d/tlsport" ] || { kill "$pid" 2>/dev/null; echo "the TLS stand-in didn't start"; return 1; }
+    prefix="Error: the account server 127.0.0.1:$(cat "$d/tlsport") failed its check: could not reach it: <urlopen error "
     for side in bash binary; do
         tmp="$(mktemp -d "$d/tmp.XXXXXX")"
         rm -f "$d/home/.k2/connect-account.json"

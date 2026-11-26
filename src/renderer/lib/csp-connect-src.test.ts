@@ -88,4 +88,14 @@ describe('shipped Tauri connect-src', () => {
     expect(connectSrcAllows(sources, 'https://notk5.dev/')).toBe(false)
     expect(connectSrcAllows(sources, 'https://k5.dev.example.com/')).toBe(false)
   })
+
+  // 0.46.19 (connect-db-guard-v1): the account database's new hosts.
+  it('allows the account database hosts the daemon may be served', () => {
+    const sources = connectSrc(shippedCsp())
+    expect(sources.includes('https://db.k2.dev')).toBe(true)
+    expect(sources.includes('https://db.k5.dev')).toBe(true)
+    expect(connectSrcAllows(sources, 'https://db.k2.dev/auth/v1/token?grant_type=password')).toBe(true)
+    expect(connectSrcAllows(sources, 'https://db.k5.dev/auth/v1/token?grant_type=password')).toBe(true)
+    expect(connectSrcAllows(sources, 'https://ttgcalfrzzgkxnfepkiu.supabase.co/auth/v1/health')).toBe(true)
+  })
 })

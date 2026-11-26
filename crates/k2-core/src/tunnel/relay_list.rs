@@ -27,6 +27,13 @@
 //! Unknown fields stay ignored (no `deny_unknown_fields`), so older
 //! daemons read the new body unchanged.
 //!
+//! **Account server (0.46.19)**: the answer may carry the header
+//! `X-K2-DB-Base` naming the K2 Connect account database. The daemon
+//! offers it to [`crate::connect_db::offer_served`] on every successful
+//! fetch (boot and each refresh): taken only when it is on the allow-list
+//! and passes the account server check; the owner's override still wins.
+//! An answer without the header changes nothing.
+//!
 //! **Names (multi-zone A1)**: additive under `v:1` too: `names`,
 //! `primaryZone`, `namesVersion`, `namesStatus` carry this box's names.
 //! [`super::names`] parses and stores them; a bad or missing names block
@@ -243,6 +250,9 @@ pub struct ValidRelayList {
     /// Multi-zone A1: what the answer said about this box's names
     /// ([`super::names::NamesAnswer::Absent`] on every server today).
     pub names: super::names::NamesAnswer,
+    /// 0.46.19: the `X-K2-DB-Base` header as sent (`None`: absent). Set by
+    /// [`fetch`]; [`parse_and_validate`] reads the body only.
+    pub db_base: Option<String>,
 }
 
 /// The relay the `active` flags name, or `None` (unknown) unless exactly
@@ -351,6 +361,7 @@ pub fn parse_and_validate(body: &str) -> Result<ValidRelayList, String> {
         active,
         active_checked_at,
         names,
+        db_base: None,
     })
 }
 
@@ -420,13 +431,20 @@ pub fn fetch(url: &str, token: &str, readiness: &Readiness) -> Result<ValidRelay
     if status != 200 {
         return Err(FetchError::Http(status));
     }
+    let db_base = resp
+        .headers()
+        .get(crate::connect_db::SERVED_HEADER)
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_string);
     let body = resp
         .text()
         .map_err(|e| FetchError::Network(format!("read body: {e}")))?;
     if body.len() > MAX_BODY_BYTES {
         return Err(FetchError::Invalid(format!("body is {} bytes", body.len())));
     }
-    parse_and_validate(&body).map_err(FetchError::Invalid)
+    let mut list = parse_and_validate(&body).map_err(FetchError::Invalid)?;
+    list.db_base = db_base;
+    Ok(list)
 }
 
 // ── Persist ───────────────────────────────────────────────────────────
@@ -615,6 +633,9 @@ pub fn refresh_once() -> RefreshOutcome {
                 // fails; an answer without them keeps what the box has.
                 super::names::apply(&list.names, &cfg);
                 names_applied = true;
+                // 0.46.19: the account server base k2.dev serves (checked
+                // and allow-listed in connect_db; absent changes nothing).
+                crate::connect_db::offer_served(list.db_base.as_deref());
                 persist_if_changed(&list.relays, &token)
                     .map(|wrote| (list, wrote))
                     .map_err(FetchError::Persist)
@@ -1313,6 +1334,13 @@ mod tests {
 
     impl FakeServer {
         fn start(status: u16, body: &str) -> Self {
+            Self::start_with(status, body, "")
+        }
+
+        /// [`FakeServer::start`] with extra header lines (each ending
+        /// `\r\n`).
+        fn start_with(status: u16, body: &str, headers: &str) -> Self {
+            let headers = headers.to_string();
             let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind fake");
             let addr = listener.local_addr().expect("addr");
             let (tx, rx) = mpsc::channel();
@@ -1336,7 +1364,7 @@ mod tests {
                     }
                     let _ = tx.send(String::from_utf8_lossy(&buf).into_owned());
                     let resp = format!(
-                        "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\n{headers}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
                         body.len()
                     );
                     let _ = sock.write_all(resp.as_bytes());
@@ -1751,6 +1779,77 @@ mod tests {
                     & 0o777;
                 assert_eq!(mode, 0o600, "the rewritten tunnel.json must stay 0600");
             }
+        });
+    }
+
+    /// 0.46.19: the relay list's `X-K2-DB-Base` is taken at a refresh,
+    /// after the check passes; a base not on the allow-list is ignored;
+    /// an answer without the header keeps what was taken; the owner's
+    /// override still wins.
+    #[test]
+    fn a_served_account_server_is_taken_at_refresh() {
+        use crate::connect_db::{self as db, Source};
+        fn passes(_: &str) -> Result<(), crate::connect_db::Failed> {
+            Ok(())
+        }
+        with_temp_home(|| {
+            reset_state_for_test();
+            db::set_served_for_test(None);
+            db::set_check_for_test(Some(passes));
+            let _no_override = crate::test_env::EnvVar::remove(db::ENV_VAR);
+            seed("k2c_good");
+
+            // Not on the allow-list: ignored.
+            let srv = FakeServer::start_with(200, GOOD, "X-K2-DB-Base: https://db.evil.example\r\n");
+            let _u = crate::test_env::EnvVar::set(RELAY_LIST_URL_ENV, &srv.url);
+            assert_eq!(refresh_once(), RefreshOutcome::Updated(both()));
+            assert_eq!(db::served(), None);
+            assert_eq!(db::base().source, Source::Default);
+            drop(_u);
+            drop(srv);
+
+            // On the list and passing: taken.
+            let srv = FakeServer::start_with(200, GOOD, "X-K2-DB-Base: https://db.k2.dev\r\n");
+            let _u = crate::test_env::EnvVar::set(RELAY_LIST_URL_ENV, &srv.url);
+            assert_eq!(refresh_once(), RefreshOutcome::Unchanged);
+            let b = db::base();
+            assert_eq!((b.url.as_str(), b.source), ("https://db.k2.dev", Source::Served));
+            drop(_u);
+            drop(srv);
+
+            // No header at the next refresh: what was taken stays.
+            let srv = FakeServer::start(200, GOOD);
+            let _u = crate::test_env::EnvVar::set(RELAY_LIST_URL_ENV, &srv.url);
+            assert_eq!(refresh_once(), RefreshOutcome::Unchanged);
+            assert_eq!(db::base().url, "https://db.k2.dev");
+
+            // The owner's override wins over it.
+            let _own = crate::test_env::EnvVar::set(db::ENV_VAR, "https://own.example.test");
+            assert_eq!(db::base().source, Source::Env);
+            drop(_own);
+
+            db::set_served_for_test(None);
+            db::set_check_for_test(None);
+        });
+    }
+
+    /// 0.46.19: a served base that fails its check is not taken; the box
+    /// stays where it was (never a silent switch).
+    #[test]
+    fn a_served_account_server_that_fails_its_check_is_not_taken() {
+        use crate::connect_db as db;
+        with_temp_home(|| {
+            reset_state_for_test();
+            db::set_served_for_test(None);
+            // No fake installed: every check fails in k2-core's tests.
+            db::set_check_for_test(None);
+            let _no_override = crate::test_env::EnvVar::remove(db::ENV_VAR);
+            seed("k2c_good");
+            let srv = FakeServer::start_with(200, GOOD, "X-K2-DB-Base: https://db.k5.dev\r\n");
+            let _u = crate::test_env::EnvVar::set(RELAY_LIST_URL_ENV, &srv.url);
+            assert_eq!(refresh_once(), RefreshOutcome::Updated(both()), "the relay list itself still counts");
+            assert_eq!(db::served(), None);
+            assert_eq!(db::base().url, db::SUPABASE_URL);
         });
     }
 
@@ -2721,6 +2820,7 @@ mod tests {
                 active: None,
                 active_checked_at: None,
                 names: crate::tunnel::names::NamesAnswer::Absent,
+                db_base: None,
             }
         );
         let known = parse_and_validate(KNOWN).expect("valid");

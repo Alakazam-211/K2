@@ -4523,6 +4523,44 @@ async fn handle_one_request(
             super::http::send_response(&mut *stream, resp.status, resp.content_type, &resp.body)
                 .await;
         }
+        // GET /cli/tunnel/account-db — 0.46.19 (connect-db-guard-v1): the
+        // K2 Connect account server this daemon uses (`url`), where it
+        // came from (`source` env | setting | served | default, `kind`
+        // override | served | default), whether it is checked before a
+        // token goes to it, and the base the relay list served. `?check=1`
+        // runs the check now (blocking, so off the async workers) and adds
+        // `check: {ok, needed, error}`: the desktop asks it before a
+        // password grant, `k2 connect login` reads the base. Read-only, so
+        // any login reads it (`token_ok`, as GET /cli/tunnel/config); a
+        // POST is a 405.
+        "/cli/tunnel/account-db" => {
+            if is_post {
+                let _ = super::http::read_post_body(&mut *stream, &mut buf).await;
+                let r = crate::cli::CliResponse::method_not_allowed();
+                super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
+                return DispatchOutcome::Done;
+            }
+            if !super::http::token_ok(&query, state.token.as_str()) {
+                super::http::send_response(
+                    &mut *stream,
+                    "403 Forbidden",
+                    "application/json",
+                    r#"{"error":"invalid or missing token"}"#,
+                )
+                .await;
+                return DispatchOutcome::Done;
+            }
+            // Consume the GET head (see the config arm above).
+            let _ = super::http::read_post_body(&mut *stream, &mut buf).await;
+            let params = super::http::parse_params(&path, &query);
+            let run_check = params.get("check").is_some_and(|v| v == "1" || v == "true");
+            let resp = match tokio::task::spawn_blocking(move || k2_core::connect_db::view(run_check)).await {
+                Ok(v) => crate::cli::CliResponse::ok_json(v.to_string()),
+                Err(e) => crate::cli::CliResponse::bad_request(format!("account server view failed: {e}")),
+            };
+            super::http::send_response(&mut *stream, resp.status, resp.content_type, &resp.body)
+                .await;
+        }
         // ── K2SO #617 + #629 — connect-user management ──────────────────
         //
         // These `/cli/users/*` routes manage the public-tunnel auth

@@ -12,15 +12,37 @@ _K2_SUPABASE_URL="https://ttgcalfrzzgkxnfepkiu.supabase.co"
 _K2_SUPABASE_ANON_KEY="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InR0Z2NhbGZyenpna3huZmVwa2l1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODA1MDIyMzksImV4cCI6MjA5NjA3ODIzOX0.L28xgtYkPEj5eCNDGO5Zf5xxhdKQLxKD8c1CJRHNqI8"
 
 # 0.46.6: the account server address can be set; the default is unchanged.
-# Same order as the daemon (k2_core::connect_db): K2_CONNECT_DB_URL, then
-# the `connectDbUrl` setting in ~/.k2/settings.json, then the Supabase
-# project above. Read here, not asked of the daemon, because `k2 connect
-# login` signs in before a daemon has to be running. No automatic fallback
-# between hosts. An invalid value is skipped with a warning (the daemon does
-# the same). Prints the base URL; says which one on stderr when it is not
-# the default. Never prints the anon key.
+# 0.46.19: K2_CONNECT_DB_URL in this command's environment, then the local
+# daemon's answer (GET /cli/tunnel/account-db: its own override, the
+# connectDbUrl setting, the base the relay list served, or the default;
+# k2_core::connect_db), and only when no daemon answers the old order: the
+# `connectDbUrl` setting in ~/.k2/settings.json, then the Supabase project
+# above. `k2 connect login` may sign in before a daemon runs, so it never
+# needs one. No automatic fallback between hosts. An invalid value is
+# skipped with a warning (the daemon does the same). Prints the base URL;
+# says which one on stderr when it is not the default. Never prints the
+# anon key.
+#
+# _connect_db_resolve [ask]: ask=1 asks the daemon (login; logout only when
+# it will send a saved token).
 _connect_db_resolve() {
-    K2_SETTINGS_FILE="${K2_HOME}/settings.json" DEFAULT_URL="$_K2_SUPABASE_URL" python3 -c '
+    local ask="${1:-0}" from_env from_daemon=""
+    from_env="$(_connect_db_resolve_py env "")" || return 1
+    if [ -n "$from_env" ]; then
+        printf '%s\n' "$from_env"
+        return 0
+    fi
+    [ "$ask" = 1 ] && from_daemon="$(_connect_db_from_daemon)"
+    _connect_db_resolve_py rest "$from_daemon"
+}
+
+# _connect_db_resolve_py env|rest DAEMON_ANSWER: the Python half of
+# _connect_db_resolve. `env`: the base from K2_CONNECT_DB_URL (or nothing,
+# with its "ignored" line when it is not valid). `rest`: the daemon's answer
+# ("<url> TAB <source>", or empty), else the setting, else the default.
+_connect_db_resolve_py() {
+    K2_SETTINGS_FILE="${K2_HOME}/settings.json" DEFAULT_URL="$_K2_SUPABASE_URL" \
+    K2_DB_MODE="$1" K2_DB_DAEMON="$2" python3 -c '
 import json, os, sys
 
 def normalize(raw):
@@ -46,13 +68,28 @@ def normalize(raw):
         return None, "must not carry a query or fragment"
     return t.rstrip("/"), None
 
-env = (os.environ.get("K2_CONNECT_DB_URL") or "").strip()
-if env:
-    url, err = normalize(env)
+if os.environ["K2_DB_MODE"] == "env":
+    env = (os.environ.get("K2_CONNECT_DB_URL") or "").strip()
+    if env:
+        url, err = normalize(env)
+        if url:
+            sys.stderr.write("k2 connect: account server %s (from K2_CONNECT_DB_URL)\n" % url)
+            print(url); sys.exit(0)
+        sys.stderr.write("k2 connect: K2_CONNECT_DB_URL ignored: %s\n" % err)
+    sys.exit(0)
+said = {
+    "env": "from the daemon\x27s K2_CONNECT_DB_URL",
+    "setting": "from the connectDbUrl setting",
+    "served": "served to the daemon by the relay list",
+}
+d_url, _, d_src = (os.environ.get("K2_DB_DAEMON") or "").partition("\t")
+if d_src == "default" and d_url:
+    print(os.environ["DEFAULT_URL"]); sys.exit(0)
+if d_src in said and d_url:
+    url, err = normalize(d_url)
     if url:
-        sys.stderr.write("k2 connect: account server %s (from K2_CONNECT_DB_URL)\n" % url)
+        sys.stderr.write("k2 connect: account server %s (%s)\n" % (url, said[d_src]))
         print(url); sys.exit(0)
-    sys.stderr.write("k2 connect: K2_CONNECT_DB_URL ignored: %s\n" % err)
 try:
     with open(os.environ["K2_SETTINGS_FILE"]) as f:
         setting = json.load(f).get("connectDbUrl") or ""
@@ -65,6 +102,153 @@ if isinstance(setting, str) and setting.strip():
         print(url); sys.exit(0)
     sys.stderr.write("k2 connect: setting connectDbUrl ignored: %s\n" % err)
 print(os.environ["DEFAULT_URL"])
+'
+}
+
+# _connect_db_from_daemon: "<url> TAB <source>" from this computer's daemon
+# (GET /cli/tunnel/account-db), or nothing: no port or token, a daemon on
+# another computer, no answer or one that isn't the daemon's. Silent, and in
+# a subshell, so nothing it meets stops the command.
+_connect_db_from_daemon() {
+    (
+        _connect_require_daemon >/dev/null 2>&1 || exit 0
+        _k2_url_is_literal_loopback "${BASE_URL:-}" || exit 0
+        # The token reaches python on stdin, never argv or the environment.
+        printf '%s' "$TOKEN" | K2_DB_DAEMON_URL="$BASE_URL" K2_UA="$_K2_CONNECT_UA" python3 -c '
+import json, os, sys, urllib.request
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *a, **k):
+        return None
+opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+req = urllib.request.Request(os.environ["K2_DB_DAEMON_URL"] + "/cli/tunnel/account-db", headers={
+    "Authorization": "Bearer " + sys.stdin.read().strip(),
+    "Accept": "application/json",
+    "User-Agent": os.environ.get("K2_UA") or "k2-cli",
+})
+try:
+    with opener.open(req, timeout=5) as r:
+        d = json.loads(r.read(65536).decode("utf-8"))
+except Exception:
+    sys.exit(0)
+if not isinstance(d, dict):
+    sys.exit(0)
+url, src = d.get("url"), d.get("source")
+if isinstance(url, str) and url.strip() and "\t" not in url and "\n" not in url \
+        and src in ("env", "setting", "served", "default"):
+    sys.stdout.write("%s\t%s" % (url.strip(), src))
+' 2>/dev/null
+    ) || true
+}
+
+# 0.46.19 (connect-db-guard-v1): before a password or token goes to an
+# account server that is not the Supabase project, it must prove it is
+# ours: GET <base>/auth/v1/health answered 200 by that very host (no
+# redirect followed), with `X-K2-DB: 1` and a GoTrue health body. The words
+# are k2_client::account_db's, which the daemon and the binary use;
+# tests/cli/connect_db_guard.sh holds the table. A plain-http base is only
+# ever this computer (a stand-in the owner set) and is not checked.
+# Python helpers, exec'd by the blocks below after _K5_PY_HTTP and
+# _K2_PY_TLS (k5_request, K2TLSHandler).
+_K2_DB_GUARD_PY='
+import json as _k2db_json, urllib.error as _k2db_ue, urllib.request as _k2db_ur
+_K2DB_SUPABASE = "https://ttgcalfrzzgkxnfepkiu.supabase.co"
+
+def k2db_applies(base):
+    return base != _K2DB_SUPABASE and base.startswith("https://")
+
+def _k2db_hostpart(rest):
+    for c in "/?#":
+        rest = rest.split(c)[0]
+    return rest
+
+def k2db_netloc(base):
+    return _k2db_hostpart(base.split("://", 1)[1] if "://" in base else base)
+
+def _k2db_loc_netloc(loc):
+    l = loc.strip()
+    if "://" in l:
+        scheme, rest = l.split("://", 1)
+        if not scheme or not all(c.isascii() and (c.isalnum() or c in "+-.") for c in scheme):
+            return None
+    elif l.startswith("//"):
+        rest = l[2:]
+    else:
+        return None
+    return _k2db_hostpart(rest) or None
+
+def _k2db_is_health(body):
+    try:
+        d = _k2db_json.loads(body.decode("utf-8"))
+    except Exception:
+        return False
+    if not isinstance(d, dict):
+        return False
+    def text(k):
+        return isinstance(d.get(k), str) and d.get(k).strip() != ""
+    return text("version") and text("name") and ("description" not in d or isinstance(d["description"], str))
+
+def k2db_verdict(base, status, mark, loc, body):
+    if 300 <= status < 400:
+        to = _k2db_loc_netloc(loc) if loc is not None else None
+        if to is not None and to.lower() != k2db_netloc(base).lower():
+            return "it redirects to another host (%s)" % to
+        return "it answered a redirect (HTTP %d), not 200" % status
+    if status != 200:
+        return "it answered HTTP %d, not 200" % status
+    if mark is None or mark.strip() != "1":
+        return "its answer has no X-K2-DB: 1 header"
+    if not _k2db_is_health(body):
+        return "its answer is not an account server health check"
+    return None
+
+class _K2DBNoRedirect(_k2db_ur.HTTPRedirectHandler):
+    def redirect_request(self, *a, **k):
+        return None
+
+def k2db_check(base, key, ua):
+    # None when the base passed; else what failed.
+    opener = _k2db_ur.build_opener(K2TLSHandler(), _K2DBNoRedirect())
+    req = _k2db_ur.Request(base + "/auth/v1/health", method="GET", headers={
+        "apikey": key,
+        "User-Agent": ua,
+        "Accept": "application/json",
+    })
+    try:
+        resp = opener.open(k5_request(req), timeout=10)
+    except _k2db_ue.HTTPError as e:
+        return k2db_verdict(base, e.code, e.headers.get("X-K2-DB"), e.headers.get("Location"), b"")
+    except Exception as e:
+        return "could not reach it: %s" % e
+    with resp:
+        status = resp.status
+        mark, loc = resp.headers.get("X-K2-DB"), resp.headers.get("Location")
+        try:
+            body = resp.read(16384) if status == 200 else b""
+        except Exception as e:
+            return "could not reach it: %s" % e
+    return k2db_verdict(base, status, mark, loc, body)
+
+def k2db_refusal(base, why):
+    return "the account server %s failed its check: %s. Nothing was sent to it." % (k2db_netloc(base), why)
+
+def k2db_recheck_refusal(base, why):
+    return "the account server %s refused the request and now fails its check: %s." % (k2db_netloc(base), why)
+'
+
+# _connect_db_guard BASE: nothing when BASE needs no check or passes it;
+# else its line on stderr and exit 1.
+_connect_db_guard() {
+    SUPA_URL="$1" SUPA_KEY="$_K2_SUPABASE_ANON_KEY" K2_UA="$_K2_CONNECT_UA" _K2_PY_TLS="$_K2_PY_TLS" _K5_PY_HTTP="$_K5_PY_HTTP" _K5_PY_HEADERS="" _K2_DB_GUARD_PY="$_K2_DB_GUARD_PY" python3 -c '
+import os, sys
+exec(os.environ.pop("_K5_PY_HTTP"))
+exec(os.environ.pop("_K2_PY_TLS"))
+exec(os.environ.pop("_K2_DB_GUARD_PY"))
+base = os.environ["SUPA_URL"].rstrip("/")
+if k2db_applies(base):
+    why = k2db_check(base, os.environ["SUPA_KEY"], os.environ.get("K2_UA") or "k2-cli")
+    if why:
+        sys.stderr.write("Error: %s\n" % k2db_refusal(base, why))
+        sys.exit(1)
 '
 }
 
@@ -210,10 +394,11 @@ _connect_device_label() {
 _connect_supabase_sign_in() {
     local email="$1" password="$2"
     printf '%s' "$password" | EMAIL="$email" \
-    SUPA_URL="${_K2_CONNECT_DB_URL_RESOLVED:-$_K2_SUPABASE_URL}" SUPA_KEY="$_K2_SUPABASE_ANON_KEY" K2_UA="$_K2_CONNECT_UA" _K2_PY_TLS="$_K2_PY_TLS" _K5_PY_HTTP="$_K5_PY_HTTP" _K5_PY_HEADERS="" python3 -c '
+    SUPA_URL="${_K2_CONNECT_DB_URL_RESOLVED:-$_K2_SUPABASE_URL}" SUPA_KEY="$_K2_SUPABASE_ANON_KEY" K2_UA="$_K2_CONNECT_UA" _K2_PY_TLS="$_K2_PY_TLS" _K5_PY_HTTP="$_K5_PY_HTTP" _K5_PY_HEADERS="" _K2_DB_GUARD_PY="$_K2_DB_GUARD_PY" python3 -c '
 import json, os, sys, urllib.request, urllib.error
 exec(os.environ.pop("_K5_PY_HTTP"))
 exec(os.environ.pop("_K2_PY_TLS")); k2_tls_install()
+exec(os.environ.pop("_K2_DB_GUARD_PY"))
 url = os.environ["SUPA_URL"].rstrip("/") + "/auth/v1/token?grant_type=password"
 body = json.dumps({"email": os.environ["EMAIL"], "password": sys.stdin.read()}).encode()
 req = urllib.request.Request(url, data=body, method="POST", headers={
@@ -231,6 +416,12 @@ except urllib.error.HTTPError as e:
 except Exception as e:
     sys.stderr.write("Error: could not reach k2.dev account service: %s\n" % e)
     sys.exit(1)
+base = os.environ["SUPA_URL"].rstrip("/")
+if status in (401, 403) and k2db_applies(base):
+    why = k2db_check(base, os.environ["SUPA_KEY"], os.environ.get("K2_UA") or "k2-cli")
+    if why:
+        sys.stderr.write("Error: %s\n" % k2db_recheck_refusal(base, why))
+        sys.exit(1)
 try:
     d = json.loads(raw) if raw.strip() else {}
 except Exception:
@@ -255,10 +446,11 @@ print(email)
 _connect_list_subdomains() {
     local access="$1"
     # The access token reaches python on stdin, never argv or the environment.
-    printf '%s' "$access" | SUPA_URL="${_K2_CONNECT_DB_URL_RESOLVED:-$_K2_SUPABASE_URL}" SUPA_KEY="$_K2_SUPABASE_ANON_KEY" K2_UA="$_K2_CONNECT_UA" _K2_PY_TLS="$_K2_PY_TLS" _K5_PY_HTTP="$_K5_PY_HTTP" _K5_PY_HEADERS="" python3 -c '
+    printf '%s' "$access" | SUPA_URL="${_K2_CONNECT_DB_URL_RESOLVED:-$_K2_SUPABASE_URL}" SUPA_KEY="$_K2_SUPABASE_ANON_KEY" K2_UA="$_K2_CONNECT_UA" _K2_PY_TLS="$_K2_PY_TLS" _K5_PY_HTTP="$_K5_PY_HTTP" _K5_PY_HEADERS="" _K2_DB_GUARD_PY="$_K2_DB_GUARD_PY" python3 -c '
 import json, os, sys, urllib.request, urllib.error
 exec(os.environ.pop("_K5_PY_HTTP"))
 exec(os.environ.pop("_K2_PY_TLS")); k2_tls_install()
+exec(os.environ.pop("_K2_DB_GUARD_PY"))
 access = sys.stdin.read()
 url = (
     os.environ["SUPA_URL"].rstrip("/")
@@ -280,6 +472,12 @@ except Exception as e:
     sys.stderr.write("Error: could not list subdomains: %s\n" % e)
     sys.exit(1)
 if status < 200 or status >= 300:
+    base = os.environ["SUPA_URL"].rstrip("/")
+    if status in (401, 403) and k2db_applies(base):
+        why = k2db_check(base, os.environ["SUPA_KEY"], os.environ.get("K2_UA") or "k2-cli")
+        if why:
+            sys.stderr.write("Error: %s\n" % k2db_recheck_refusal(base, why))
+            sys.exit(1)
     try:
         d = json.loads(raw) if raw.strip() else {}
     except Exception:
@@ -404,6 +602,10 @@ cmd_connect_login() {
     elif [ -n "$token_flag" ]; then
         echo "note: --token is visible to every account on this computer while the command runs; use --token-stdin" >&2
     fi
+
+    # 0.46.19: the account server proves it is ours before a password or
+    # token goes to it (nothing is asked or sent when it fails).
+    _connect_db_guard "${_K2_CONNECT_DB_URL_RESOLVED:-$_K2_SUPABASE_URL}" || return 1
 
     local access_token="" refresh_token="" account_email=""
     if [ -n "$token" ]; then
@@ -732,12 +934,18 @@ cmd_connect_logout() {
     if [ -n "$access" ]; then
         # The access token reaches python on stdin, never argv or the
         # environment.
-        printf '%s' "$access" | SUPA_URL="${_K2_CONNECT_DB_URL_RESOLVED:-$_K2_SUPABASE_URL}" SUPA_KEY="$_K2_SUPABASE_ANON_KEY" K2_UA="$_K2_CONNECT_UA" _K2_PY_TLS="$_K2_PY_TLS" _K5_PY_HTTP="$_K5_PY_HTTP" _K5_PY_HEADERS="" python3 -c '
+        printf '%s' "$access" | SUPA_URL="${_K2_CONNECT_DB_URL_RESOLVED:-$_K2_SUPABASE_URL}" SUPA_KEY="$_K2_SUPABASE_ANON_KEY" K2_UA="$_K2_CONNECT_UA" _K2_PY_TLS="$_K2_PY_TLS" _K5_PY_HTTP="$_K5_PY_HTTP" _K5_PY_HEADERS="" _K2_DB_GUARD_PY="$_K2_DB_GUARD_PY" python3 -c '
 import os, sys, urllib.request
 exec(os.environ.pop("_K5_PY_HTTP"))
 exec(os.environ.pop("_K2_PY_TLS")); k2_tls_install()
+exec(os.environ.pop("_K2_DB_GUARD_PY"))
 access = sys.stdin.read()
-url = os.environ["SUPA_URL"].rstrip("/") + "/auth/v1/logout"
+base = os.environ["SUPA_URL"].rstrip("/")
+# 0.46.19: the token goes only to an account server that passes its check;
+# a failure sends nothing (the logout is best-effort and says nothing).
+if k2db_applies(base) and k2db_check(base, os.environ["SUPA_KEY"], os.environ.get("K2_UA") or "k2-cli"):
+    sys.exit(0)
+url = base + "/auth/v1/logout"
 req = urllib.request.Request(url, data=b"", method="POST", headers={
     "apikey": os.environ["SUPA_KEY"],
     "User-Agent": os.environ.get("K2_UA") or "k2-cli",
@@ -760,7 +968,14 @@ cmd_connect() {
     case "$sub" in
         login|logout)
             case " $* " in *" --help "*|*" -h "*) ;; *)
-                _K2_CONNECT_DB_URL_RESOLVED="$(_connect_db_resolve)" || return 1 ;;
+                # Login asks the daemon which account server to use; logout
+                # only when it will send a saved token.
+                local ask=1
+                if [ "$sub" = logout ]; then
+                    _connect_account_read
+                    [ -n "$_CONNECT_ACC_ACCESS" ] || ask=0
+                fi
+                _K2_CONNECT_DB_URL_RESOLVED="$(_connect_db_resolve "$ask")" || return 1 ;;
             esac
             ;;
     esac

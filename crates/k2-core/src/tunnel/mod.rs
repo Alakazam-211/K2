@@ -130,10 +130,14 @@ pub struct TunnelConfigView {
     /// client sends its account calls here, so it and the daemon's lease
     /// loop always talk to the same server.
     pub account_db_url: String,
+    /// 0.46.19: where `accountDbUrl` came from: `env` | `setting` (the
+    /// owner's override) | `served` (the relay list) | `default`.
+    pub account_db_source: String,
 }
 
 impl From<&TunnelConfig> for TunnelConfigView {
     fn from(c: &TunnelConfig) -> Self {
+        let db = crate::connect_db::base();
         Self {
             server_addr: c.server_addr.clone(),
             server_port: c.server_port,
@@ -149,7 +153,8 @@ impl From<&TunnelConfig> for TunnelConfigView {
             // Disk read (tombstone), like e2e_effective's env read: the
             // view reports the EFFECTIVE device state, not just the file.
             released: unpair::released_state(c),
-            account_db_url: crate::connect_db::base_url(),
+            account_db_url: db.url,
+            account_db_source: db.source.as_str().to_string(),
         }
     }
 }

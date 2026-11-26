@@ -56,7 +56,7 @@ mod imp {
     const USAGE: &str = concat!("usage: ", cli_name!(), " vault run [--secret NAME[=ENV_NAME]]... [--env-file .env.k2] [--scope workspace|server|session] [--no-mask] -- cmd [args…]");
     /// The credential variables the child never gets, by name. Any other
     /// `K2_`, `K5_` or `K2SO_` variable whose name holds TOKEN or PASSPORT
-    /// goes too ([`private_var`]).
+    /// goes too ([`private_var_under`]).
     const CLEARED: &[&str] = &[
         "K2_HOOK_TOKEN",
         "K5_HOOK_TOKEN",
@@ -419,15 +419,55 @@ mod imp {
         String::from_utf8(buf).map_err(|_| std::io::Error::from(std::io::ErrorKind::InvalidData))
     }
 
-    /// A K2 credential variable the child never gets: one of [`CLEARED`],
-    /// or a `K2_`, `K5_` or `K2SO_` name holding TOKEN or PASSPORT.
-    pub(super) fn private_var(name: &OsStr) -> bool {
+    /// A K2 credential variable the child never gets, in a build with env
+    /// prefix `prefix` ([`k2_core::env_names::BRAND_PREFIX`]: "" for K2):
+    /// one of [`CLEARED`], or a `K2_`, `K5_` or `K2SO_` name holding TOKEN or
+    /// PASSPORT. With a prefix (a preview beside K2, `K5P`), that build hands a
+    /// session its passport and socket under its own names, so the child
+    /// also loses `<PREFIX>_HOOK_SOCK` and every `<PREFIX>_` name holding
+    /// TOKEN or PASSPORT, and the session socket under the registry's names.
+    pub(super) fn private_var_under(name: &OsStr, prefix: &str) -> bool {
         let Some(n) = name.to_str() else { return false };
         if CLEARED.contains(&n) {
             return true;
         }
         let k2 = n.starts_with("K2_") || n.starts_with("K5_") || n.starts_with("K2SO_");
-        k2 && (n.contains("TOKEN") || n.contains("PASSPORT"))
+        if k2 && (n.contains("TOKEN") || n.contains("PASSPORT")) {
+            return true;
+        }
+        let brand_own = !prefix.is_empty();
+        if brand_own {
+            let own = n.strip_prefix(prefix).and_then(|r| r.strip_prefix('_'));
+            if own.is_some_and(|r| r == "HOOK_SOCK" || r.contains("TOKEN") || r.contains("PASSPORT")) {
+                return true;
+            }
+            if k2 && n.ends_with("_HOOK_SOCK") {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// What the child's environment loses and gains, from the helper's own
+    /// `vars`: every [`private_var_under`] name and the guard's other
+    /// names go; the no-owner guard is set as `K2_NO_OWNER_FALLBACK` and,
+    /// in a build with its own env prefix, under that prefix too
+    /// (`K5P_NO_OWNER_FALLBACK`, what that build's command reads).
+    pub(super) fn child_env_changes(
+        vars: impl IntoIterator<Item = (OsString, OsString)>,
+        prefix: &str,
+    ) -> (Vec<OsString>, Vec<(String, &'static str)>) {
+        let remove = vars
+            .into_iter()
+            .map(|(k, _)| k)
+            .filter(|k| private_var_under(k, prefix) || GUARD_ALIASES.iter().any(|a| k.as_os_str() == OsStr::new(a)))
+            .collect();
+        let guard = k2_core::desktop::virtual_desktop::NO_OWNER_FALLBACK;
+        let mut set = vec![(guard.to_string(), "1")];
+        if let Some(own) = k2_core::env_names::hand_off_name(guard, prefix) {
+            set.push((own, "1"));
+        }
+        (remove, set)
     }
 
     fn request(args: &Args, sock: &Path, token: &str) -> Result<i32, i32> {
@@ -527,12 +567,13 @@ mod imp {
         // The child gets the secrets, not the agent's identity: no K2
         // credential variable, and the no-owner guard, so a k2 it runs
         // refuses rather than read the owner token from disk.
-        for (k, _) in std::env::vars_os() {
-            if private_var(&k) || GUARD_ALIASES.iter().any(|a| k.as_os_str() == OsStr::new(a)) {
-                cmd.env_remove(&k);
-            }
+        let (remove, set) = child_env_changes(std::env::vars_os(), k2_core::env_names::BRAND_PREFIX);
+        for k in &remove {
+            cmd.env_remove(k);
         }
-        cmd.env(k2_core::desktop::virtual_desktop::NO_OWNER_FALLBACK, "1");
+        for (k, v) in &set {
+            cmd.env(k, v);
+        }
         for (k, v) in &child_env {
             cmd.env(k, OsStr::from_bytes(v));
         }
@@ -653,10 +694,82 @@ mod imp {
         #[test]
         fn credential_variables_are_private() {
             for n in ["K2_HOOK_TOKEN", "K5_HOOK_TOKEN", "K2SO_HOOK_TOKEN", "K2_HOOK_TOKEN_FILE", "K2_OWNER_TOKEN", "K2_SOME_PASSPORT", "K5_NEW_TOKEN_X"] {
-                assert!(private_var(OsStr::new(n)), "{n}");
+                assert!(private_var_under(OsStr::new(n), ""), "{n}");
             }
             for n in ["K2_HOOK_SOCK", "K2_SECRETS_DIR", "K2_PROJECT_PATH", "GITHUB_TOKEN", "MY_K2_TOKEN", "PATH"] {
-                assert!(!private_var(OsStr::new(n)), "{n}");
+                assert!(!private_var_under(OsStr::new(n), ""), "{n}");
+            }
+        }
+
+        /// The environment a child of the helper sees: `parent` is the
+        /// helper's own, the changes are [`child_env_changes`] under
+        /// `prefix`, and the child is a real `env`.
+        fn child_sees(parent: &[(&str, &str)], prefix: &str) -> std::collections::BTreeMap<String, String> {
+            let vars: Vec<(OsString, OsString)> = parent.iter().map(|(k, v)| (OsString::from(k), OsString::from(v))).collect();
+            let (remove, set) = child_env_changes(vars.clone(), prefix);
+            let mut cmd = std::process::Command::new("env");
+            cmd.env_clear().envs(vars);
+            for k in &remove {
+                cmd.env_remove(k);
+            }
+            for (k, v) in &set {
+                cmd.env(k, v);
+            }
+            let out = cmd.output().expect("run env");
+            assert!(out.status.success(), "env failed");
+            String::from_utf8(out.stdout)
+                .expect("utf-8")
+                .lines()
+                .filter_map(|l| l.split_once('='))
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect()
+        }
+
+        /// A session's environment in each build: K2's names, and the
+        /// preview's own (K5P_) beside them.
+        const SESSION: &[(&str, &str)] = &[
+            ("K2_HOOK_TOKEN", "sess.k2"),
+            ("K2_HOOK_SOCK", "/run/k2/s.sock"),
+            ("K5P_HOOK_TOKEN", "sess.preview"),
+            ("K5P_HOOK_SOCK", "/run/k5p/s.sock"),
+            ("K5P_REMOTE_TOKEN", "r"),
+            ("K5P_PORT", "4200"),
+            ("PATH", "/usr/bin:/bin"),
+        ];
+
+        /// Under a build with env prefix K5P (brand/k5-preview), the child
+        /// gets neither the preview's passport nor its session socket, and
+        /// the no-owner guard is set under the name that build's command
+        /// reads. Its other settings stay.
+        #[test]
+        fn a_preview_child_gets_no_passport_or_socket_and_the_guard_under_k5p() {
+            let env = child_sees(SESSION, "K5P");
+            for gone in ["K5P_HOOK_TOKEN", "K5P_HOOK_SOCK", "K5P_REMOTE_TOKEN", "K2_HOOK_TOKEN", "K2_HOOK_SOCK"] {
+                assert!(!env.contains_key(gone), "{gone} reached the child: {env:?}");
+            }
+            assert_eq!(env.get("K5P_NO_OWNER_FALLBACK").map(String::as_str), Some("1"));
+            assert_eq!(env.get("K2_NO_OWNER_FALLBACK").map(String::as_str), Some("1"));
+            assert_eq!(env.get("K5P_PORT").map(String::as_str), Some("4200"));
+        }
+
+        /// The build's own brand: under brand/k5-preview the preview's rule
+        /// above; under brand/k2 (no prefix) exactly as before: the passport
+        /// goes, the socket stays, and only K2_NO_OWNER_FALLBACK is set.
+        #[test]
+        fn this_builds_child_follows_its_brand() {
+            let prefix = k2_core::env_names::BRAND_PREFIX;
+            let env = child_sees(SESSION, prefix);
+            assert!(!env.contains_key("K2_HOOK_TOKEN"), "{env:?}");
+            assert_eq!(env.get("K2_NO_OWNER_FALLBACK").map(String::as_str), Some("1"));
+            if prefix.is_empty() {
+                assert_eq!(env.get("K2_HOOK_SOCK").map(String::as_str), Some("/run/k2/s.sock"), "brand/k2: the socket stays, as before");
+                assert!(!env.keys().any(|k| k.ends_with("_NO_OWNER_FALLBACK") && k != "K2_NO_OWNER_FALLBACK"), "{env:?}");
+            } else {
+                let own = |stem: &str| format!("{prefix}_{stem}");
+                for gone in [own("HOOK_TOKEN"), own("HOOK_SOCK"), "K2_HOOK_SOCK".to_string()] {
+                    assert!(!env.contains_key(&gone), "{gone} reached the child: {env:?}");
+                }
+                assert_eq!(env.get(&own("NO_OWNER_FALLBACK")).map(String::as_str), Some("1"));
             }
         }
 

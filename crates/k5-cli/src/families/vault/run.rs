@@ -206,6 +206,21 @@ fn x_ok(_p: &str) -> bool {
 /// (bash's `unset K2_HOOK_TOKEN K5_HOOK_TOKEN K2SO_HOOK_TOKEN`).
 pub const UNSET: &[&str] = &["K2_HOOK_TOKEN", "K5_HOOK_TOKEN", "K2SO_HOOK_TOKEN"];
 
+/// [`UNSET`], and in a build with its own env prefix (`K5P`, the preview
+/// beside K2) the passport and the session socket under that prefix too
+/// (`K5P_HOOK_TOKEN`, `K5P_HOOK_SOCK`): the helper gets the socket as
+/// `K2_HOOK_SOCK` and the passport on its descriptor, never from these.
+/// Exactly [`UNSET`] for K2 (no prefix).
+pub fn unset_names(prefix: &str) -> Vec<String> {
+    let mut names: Vec<String> = UNSET.iter().map(|n| n.to_string()).collect();
+    for n in ["K2_HOOK_TOKEN", "K2_HOOK_SOCK"] {
+        if let Some(own) = k2_client::env_names::hand_off_name(n, prefix) {
+            names.push(own);
+        }
+    }
+    names
+}
+
 /// `exec 3< <(printf '%s' "$_vr_tok")`, `export K2_HOOK_SOCK=…`, the
 /// `unset`, then `exec "$helper" --vault-run --token-fd 3 <names> -- <cmd>`.
 /// Returns only when the helper didn't start.
@@ -235,7 +250,7 @@ fn exec(
         .arg("--")
         .args(cmd)
         .env("K2_HOOK_SOCK", sock);
-    for n in UNSET {
+    for n in unset_names(k2_client::env_names::BRAND_PREFIX) {
         c.env_remove(n);
     }
     // SAFETY: only dup2, close and fcntl, which are async-signal-safe.
@@ -320,6 +335,24 @@ fn exec(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// K2 (no env prefix) takes out exactly the three passport names, as
+    /// bash does; a build with its own prefix (K5P) also takes out its own
+    /// passport and socket names, so the helper never passes them on.
+    #[test]
+    fn the_passport_names_taken_out_follow_the_brand() {
+        assert_eq!(unset_names(""), UNSET.iter().map(|n| n.to_string()).collect::<Vec<_>>());
+        let preview = unset_names("K5P");
+        for n in ["K2_HOOK_TOKEN", "K5_HOOK_TOKEN", "K2SO_HOOK_TOKEN", "K5P_HOOK_TOKEN", "K5P_HOOK_SOCK"] {
+            assert!(preview.iter().any(|p| p == n), "{n} in {preview:?}");
+        }
+        let built = unset_names(k2_client::env_names::BRAND_PREFIX);
+        if k2_client::env_names::BRAND_PREFIX.is_empty() {
+            assert_eq!(built.len(), UNSET.len(), "brand/k2: as before");
+        } else {
+            assert!(built.contains(&format!("{}_HOOK_TOKEN", k2_client::env_names::BRAND_PREFIX)), "{built:?}");
+        }
+    }
 
     fn run(h: &[&str], c: &[&str]) -> Parsed {
         Parsed::Run {

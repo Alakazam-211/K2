@@ -195,6 +195,7 @@ PYEOF
 RUST_OUTSIDE=(
     # Outside hosts: they keep the person's proxy settings.
     "crates/k2-core/src/app_templates/store.rs|1|an App template's own HTTP client, for the App's code"
+    "crates/k2-core/src/connect_db.rs|1|the K2 Connect account servers' health check (connect-db-guard): the same path, proxy and all, as the sign-in it guards"
     "crates/k2-core/src/compute/advertise.rs|1|the compute control plane"
     "crates/k2-core/src/compute/git.rs|1|the GitHub API"
     "crates/k2-core/src/product_feedback/wire.rs|1|the product feedback service"

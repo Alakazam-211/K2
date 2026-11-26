@@ -386,10 +386,9 @@ describe('the app identity made from bundle_id', () => {
       expect(daemon, part).toContain(`"\${K2RN_ID_${part}:-${id}}"`)
     }
     expect(daemon).toContain('K2_DAEMON_HELPER_APP="${K2RN_DAEMON_APP:-K2 Daemon.app}"')
-    // k5-cli's identifier stays spelled once, as tests/packaging/
-    // k5_cli_signing_pins.sh holds it (moving it to the brand is a
-    // sign-off change with that pin test).
-    expect(daemon).toContain(`K2_K5_CLI_IDENTIFIER="${TODAY.BRAND_HELPER_ID_CLI}"`)
+    // k5-cli's identifier follows the brand too, with K2's as the default,
+    // set once (tests/packaging/k5_cli_signing_pins.sh holds the line).
+    expect(daemon).toContain(`K2_K5_CLI_IDENTIFIER="\${K2RN_ID_CLI:-${TODAY.BRAND_HELPER_ID_CLI}}"`)
     expect(screen).toContain(`"\${K2RN_ID_SCREEN:-${TODAY.BRAND_HELPER_ID_SCREEN}}"`)
     expect(screen).toContain('K2_SCREEN_HELPER_APP="${K2RN_SCREEN_APP:-K2 Screen.app}"')
   })
@@ -599,7 +598,7 @@ describe('the update keys', () => {
       .replace(`repo = "${repo}"`, 'repo = "https://acme.example/source"')
       .replace(`update_feed = "${feed}"`, 'update_feed = "https://updates.example/acme/latest.json"')
     const ownCopy = brandFolder('copy-own/brand/k2', own)
-    expect(refused(['update-keys', '--brand', ownCopy])).toContain(`carries the ceremony's update key ${K2_PRIMARY.id}; only k2 and k5 may ship it`)
+    expect(refused(['update-keys', '--brand', ownCopy])).toContain(`carries the ceremony's update key ${K2_PRIMARY.id}; only k2, k5 and k5-preview may ship it`)
     // Given a key of its own it passes the ship check: it is another brand.
     const fresh = brandFolder('copy-fresh/brand/k2', own.slice(0, own.indexOf('[update]')) + updateTable(TEST_KEY) + own.slice(own.indexOf('\n]\n', own.indexOf('[update]')) + 3))
     expect(run(['update-keys', '--brand', fresh])).toContain("k2's update keys are its own")

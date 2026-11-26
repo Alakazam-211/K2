@@ -9,6 +9,7 @@ import { Button, Input } from '@/components/ui'
 import { SettingDropdown } from '@/components/Settings/controls/SettingControls'
 import { subscribeToWorkspaceTabEvents } from '@/stores/session-events'
 import { daemonErrorText } from '@/lib/daemon-error'
+import { calendarLabel, clockLabel } from '@/lib/heartbeat-wait'
 
 export interface ReminderRow {
   name: string
@@ -25,8 +26,25 @@ export function fetchReminders(scope: ServerScope, project: string, all: boolean
   return daemonCliGet<ReminderRow[]>(scope, 'heartbeat/reminder/list', all ? { project, all: 1 } : { project })
 }
 
-/** The daemon's time, in this machine's words. */
-export function reminderWhen(iso: string | null): string {
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
+/** The daemon's time, in this machine's words, short like a heartbeat's
+ *  "Next run": "Today 9:00 AM", "Tomorrow 9:00 AM", "Mon 9:00 AM",
+ *  "Dec 2 9:00 AM". A time in another year carries the year, and a past
+ *  time (a finished reminder) never gets a weekday. */
+export function reminderWhen(iso: string | null, now: number = Date.now()): string {
+  if (!iso) return ''
+  const t = Date.parse(iso)
+  if (Number.isNaN(t)) return iso
+  const startOfToday = new Date(now).setHours(0, 0, 0, 0)
+  if (t >= startOfToday && t - now < 7 * 24 * 3600_000) return calendarLabel(t, now)
+  const when = new Date(t)
+  const year = when.getFullYear() === new Date(now).getFullYear() ? '' : `, ${when.getFullYear()}`
+  return `${MONTHS[when.getMonth()]} ${when.getDate()}${year} ${clockLabel(t)}`
+}
+
+/** The full time, for hover. */
+function reminderWhenFull(iso: string | null): string {
   if (!iso) return ''
   const t = new Date(iso)
   return Number.isNaN(t.getTime()) ? iso : t.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
@@ -98,25 +116,34 @@ export function RemindersList({
   }
 
   return (
-    <div data-testid="reminders-list" className="space-y-1">
-      <div className="text-[9px] uppercase tracking-wider text-[var(--color-text-muted)]">Reminders</div>
-      {error && <div className={`${muted} !text-[var(--color-status-warn-text)]`}>{error}</div>}
-      {rows.map((r) => (
-        <div key={r.name} className="flex items-center justify-between gap-2 text-[11px]">
-          <span className="min-w-0 truncate text-[var(--color-text-primary)]" title={r.text ?? ''}>
-            {r.text}
-          </span>
-          <span className={`flex-shrink-0 ${muted}`}>
-            {r.state === 'pending' ? reminderWhen(r.fireAt) : `${r.state}${r.firedAt ? ` ${reminderWhen(r.firedAt)}` : ''}`}
-          </span>
-          {manage && r.state === 'pending' && (
-            <Button size="sm" onClick={() => void cancel(r.name)}>
-              Cancel
-            </Button>
-          )}
-        </div>
-      ))}
-      {manage && rows.length === 0 && <div className={muted}>No reminders. A reminder fires once and goes away.</div>}
+    <div data-testid="reminders-list">
+      <div className="px-1 py-0.5 text-[9px] uppercase tracking-wider text-[var(--color-text-muted)]">Reminders</div>
+      {error && <div className={`px-1 ${muted} !text-[var(--color-status-warn-text)]`}>{error}</div>}
+      <div className="space-y-0.5">
+        {rows.map((r) => {
+          const at = r.state === 'pending' ? r.fireAt : r.firedAt
+          return (
+            <div key={r.name} data-testid="reminder-row" className={`flex ${manage ? 'items-baseline' : 'items-start'} gap-2 px-1 py-1 text-[11px] leading-4`}>
+              <span
+                data-testid="reminder-text"
+                className="min-w-0 flex-1 line-clamp-2 [overflow-wrap:anywhere] text-[var(--color-text-primary)]"
+                title={r.text ?? ''}
+              >
+                {r.text}
+              </span>
+              <span data-testid="reminder-when" className={`flex-shrink-0 tabular-nums ${muted}`} title={reminderWhenFull(at)}>
+                {r.state === 'pending' ? reminderWhen(r.fireAt) : `${r.state}${r.firedAt ? ` ${reminderWhen(r.firedAt)}` : ''}`}
+              </span>
+              {manage && r.state === 'pending' && (
+                <Button size="sm" onClick={() => void cancel(r.name)}>
+                  Cancel
+                </Button>
+              )}
+            </div>
+          )
+        })}
+      </div>
+      {manage && rows.length === 0 && <div className={`px-1 ${muted}`}>No reminders. A reminder fires once and goes away.</div>}
       {manage && (
         <form
           className="flex items-center gap-2 pt-1"

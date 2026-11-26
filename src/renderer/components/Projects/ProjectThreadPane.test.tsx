@@ -7,6 +7,8 @@
 //   - the box has no "/" commands, its draft is the project's, and a post
 //     goes to `project:<id>`; its answer's delivery line shows over the box;
 //   - a login with no Connect role yet reads only (no box);
+//   - the box floats over the list's foot, as in an agent chat (no foot
+//     band of its own, no extra rest gap);
 //   - the header and the Thread clip together to the drawer tile's inner
 //     curve, so the header's band never covers the tile's rounded rim;
 //   - an older server keeps the old panel.
@@ -38,17 +40,24 @@ vi.mock('@/kessel-term/TerminalPane', () => ({ TerminalPane: () => <div data-tes
 vi.mock('@/components/Thread/ThreadSenderAvatars', () => ({ AgentAvatar: () => null }))
 // The Thread's list is the agent chat's own (its tests cover it); this
 // stand-in records where it reads from and draws the real message box.
-const column = vi.hoisted(() => ({ props: [] as Array<{ addr: string; conversationId: string | null }> }))
-vi.mock('@/components/SessionView/ThreadOverlayColumn', () => ({
-  ThreadOverlayColumn: (p: { addr: string; conversationId: string | null; composeBar: React.ReactNode }) => {
-    column.props.push({ addr: p.addr, conversationId: p.conversationId })
-    return (
-      <div data-testid="stub-thread-column" data-addr={p.addr}>
-        {p.composeBar}
-      </div>
-    )
-  },
+const column = vi.hoisted(() => ({
+  props: [] as Array<{ addr: string; conversationId: string | null }>,
+  extras: [] as Array<Record<string, unknown> | null>,
 }))
+vi.mock('@/components/SessionView/ThreadOverlayColumn', async () => {
+  const { useThreadComposeExtras } = await import('@/components/SessionView/threadComposeExtras')
+  return {
+    ThreadOverlayColumn: (p: { addr: string; conversationId: string | null; composeBar: React.ReactNode }) => {
+      column.props.push({ addr: p.addr, conversationId: p.conversationId })
+      column.extras.push(useThreadComposeExtras() as Record<string, unknown> | null)
+      return (
+        <div data-testid="stub-thread-column" data-addr={p.addr}>
+          {p.composeBar}
+        </div>
+      )
+    },
+  }
+})
 
 import type React from 'react'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
@@ -105,6 +114,7 @@ beforeEach(() => {
   localStorage.clear()
   role.value = 'owner'
   column.props = []
+  column.extras = []
   projectAnswer = { groupId: GROUP, groupName: 'Launch', delivered: false, deliveryReason: 'queued' }
   features = new Set([PROJECT_CHAT_THREAD_FEATURE])
   vi.spyOn(primaryScope(), 'serverSupports').mockImplementation((f) => features.has(f))
@@ -144,6 +154,16 @@ describe('project-chat-thread-v1 on', () => {
     expect(screen.getByTestId('project-thread-pane')).toBeTruthy()
     expect(screen.queryByTestId('project-chat-thread')).toBeNull()
     expect(column.props.at(-1)).toEqual({ addr: `project:${GROUP}`, conversationId: `project:${GROUP}` })
+  })
+
+  it('the box floats over the list’s foot and the newest message rests by it, as in an agent chat (no foot band, no extra gap)', () => {
+    surface()
+    const extras = column.extras.at(-1)
+    expect(extras).toBeTruthy()
+    // An agent chat gives neither: the bar floats over the list (messages
+    // pass under it, with its fade) and the list keeps only its own room.
+    expect(extras?.footInFlow).toBeUndefined()
+    expect(extras?.restGapPx).toBeUndefined()
   })
 
   it('the header and the Thread clip together to the drawer tile’s inner curve', () => {

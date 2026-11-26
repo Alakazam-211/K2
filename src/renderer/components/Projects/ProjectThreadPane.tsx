@@ -54,9 +54,6 @@ import {
 } from './project-chat-thread-contract'
 import type { ProjectGroupShow } from './projects-api'
 
-/** Room between the newest message and the list's foot (px), as a ticket's. */
-export const PROJECT_REST_GAP_PX = 40
-
 export interface ProjectThreadPaneProps {
   show: ProjectGroupShow
 }
@@ -151,8 +148,10 @@ function ProjectThreadBody({ show }: ProjectThreadPaneProps): React.JSX.Element 
       slash: false,
       turn,
       onPosted,
-      restGapPx: PROJECT_REST_GAP_PX,
-      footInFlow: true,
+      // No foot of its own and no extra rest gap: the box floats over the
+      // list's foot as in an agent chat (messages pass under it and its
+      // fade, Jump to bottom docks on it), and the newest message rests
+      // the agent chat's distance above it.
       headerBlur: 'heavy',
       readOnly,
       readAs,

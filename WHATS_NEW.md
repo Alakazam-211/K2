@@ -22,7 +22,7 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 ### Live documents
 - **Undoing or redoing several steps at once is now one change**, so it shows as one version in the document's history.
 - **A live document no longer grows past the size it opens live at** (4 MB for Markdown and most text files, 1 MB for logs): an edit that would make the file larger is refused, and nothing is applied. Saving the file from another app isn't affected.
-- **Live documents are never opened through a symbolic link inside the workspace folder.** A file whose path below the workspace passes through a link (to a file or a folder, even one inside the workspace) is refused instead of followed, so a link can't send a live edit to another file.
+- **On macOS and Linux, live documents are never opened through a symbolic link inside the workspace folder.** A file whose path below the workspace passes through a link (to a file or a folder, even one inside the workspace) is refused instead of followed, so a link can't send a live edit to another file.
 - The live documents' store no longer grows when the same documents are opened and closed many times.
 
 ### Agent isolation (Linux servers)

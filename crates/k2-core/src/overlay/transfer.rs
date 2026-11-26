@@ -950,6 +950,7 @@ impl Rewrite<'_> {
             system_notice: Some(super::doc::SystemNotice::info(super::doc::NOTICE_CODE_THREAD_IMPORTED)),
             reply_to: None,
             link_preview: None,
+            from_raw: None,
         };
         let key = import_key(
             project_id,

@@ -1485,6 +1485,60 @@ fn msg_summary_is_on_the_chatter_doc_sender_or_derived() {
     assert_eq!(mine[0]["doc"]["summary"], "Need a review of hold/x");
 }
 
+/// A Chatter line from the owner's default sender (the CLI's reserved
+/// default in any case, an empty one, `owner`) stores the owner's display
+/// name in `from`, the label an owner's Thread post carries, and keeps the
+/// trimmed value as sent in `fromRaw`. A workspace's address is stored as
+/// sent, with no `fromRaw`.
+#[test]
+fn chatter_from_the_owner_default_sender_is_the_owner_name() {
+    let handle = format!("ovlown{}", &uuid::Uuid::new_v4().to_string()[..8]);
+    let (project_id, _) = seed(&handle);
+    pin(&project_id, &uuid::Uuid::new_v4().to_string());
+    let peer = format!("ovlpeer{}", &uuid::Uuid::new_v4().to_string()[..8]);
+    let (peer_id, _) = seed(&peer);
+    pin(&peer_id, &uuid::Uuid::new_v4().to_string());
+    let owner = workspace_msg::resolve_owner_from();
+    assert!(!owner.eq_ignore_ascii_case(RESERVED_SENDER), "the owner's name is never the reserved sender: {owner}");
+
+    let upper = RESERVED_SENDER.to_ascii_uppercase();
+    let sends: [(&str, &str); 5] = [
+        (RESERVED_SENDER, RESERVED_SENDER),
+        (&upper, &upper),
+        ("", ""),
+        ("  owner ", "owner"),
+        ("Owner", "Owner"),
+    ];
+    for (i, (sent, _)) in sends.iter().enumerate() {
+        record_inject_chatter(&handle, sent, &format!("ping {i}"), "msg", None, None);
+    }
+    record_inject_chatter(&handle, &peer, "ping from a workspace", "msg", None, None);
+
+    let chatter = dispatch("/cli/chatter", &params_of(&[("addr", handle.as_str())])).expect("GET chatter");
+    let c = json_body(&chatter);
+    let items = c["items"].as_array().expect("chatter items");
+    assert_eq!(items.len(), sends.len() + 1, "{c}");
+    for (i, (item, (sent, raw))) in items.iter().zip(sends.iter()).enumerate() {
+        let doc = &item["doc"];
+        assert_eq!(doc["body"], format!("ping {i}"), "{c}");
+        assert_eq!(doc["from"], owner.as_str(), "sent as {sent:?}: {doc}");
+        assert_eq!(doc["fromRaw"], *raw, "sent as {sent:?}: {doc}");
+    }
+    let from_peer = &items[sends.len()]["doc"];
+    assert_eq!(from_peer["body"], "ping from a workspace", "{c}");
+    assert_eq!(from_peer["from"], peer.as_str(), "{from_peer}");
+    assert!(from_peer.get("fromRaw").is_none(), "a workspace's address has no fromRaw: {from_peer}");
+
+    // The chatterlog carries the same doc.
+    let log = dispatch("/cli/chatterlog", &HashMap::new()).expect("chatterlog");
+    let l = json_body(&log);
+    let first = items[0]["id"].as_str().expect("id");
+    let logged: Vec<_> = l["items"].as_array().expect("log items").iter().filter(|i| i["id"] == first).collect();
+    assert_eq!(logged.len(), 1, "{l}");
+    assert_eq!(logged[0]["doc"]["from"], owner.as_str());
+    assert_eq!(logged[0]["doc"]["fromRaw"], RESERVED_SENDER);
+}
+
 #[test]
 fn msg_chatter_not_on_thread() {
     let handle = format!("ovlmsg{}", &uuid::Uuid::new_v4().to_string()[..8]);

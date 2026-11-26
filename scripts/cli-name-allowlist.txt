@@ -109,7 +109,6 @@
 3 value crates/k2-daemon/src/garden_data/call.rs keeper: wire; madeBy, in the Garden data JSON
 3 value crates/k2-daemon/src/mail/defaults.rs keeper: wire; setBy, in the mail defaults JSON
 3 value crates/k2-daemon/src/mail/jmap.rs keeper: outside; Stalwart: the creation id, the sieve script name, the app password label
-3 value crates/k2-daemon/src/overlay_routes.rs keeper: wire; the Thread sender
 3 value crates/k2-daemon/src/sew/s32.rs keeper: wire+inert; a destination kind a caller sends; probe bytes
 3 value crates/k2-daemon/src/subscription_usage.rs keeper: outside; clientInfo.name, read by the LLM tool's app server
 3 value crates/k2-daemon/src/zen_access_routes.rs keeper: wire; madeBy and the actor kind, in the Garden access JSON
@@ -222,6 +221,8 @@
 1 value crates/k2-daemon/src/mail/sieve_user.rs keeper: outside; Stalwart, the sieve script's name
 1 value crates/k2-daemon/src/misc_routes.rs keeper: stored; the stored agent mode (ruling 5)
 1 value crates/k2-daemon/src/msg_verify.rs keeper: wire; the verify answer's kind
+1 value crates/k2-daemon/src/overlay_routes.rs keeper: wire; the Thread sender
+1 value crates/k2-daemon/src/overlay_routes/sender.rs keeper: wire; the CLI's reserved default sender, never shown: Thread and Chatter show the room or the owner's name
 1 value crates/k2-daemon/src/permission/answer.rs keeper: stored; the permission audit's actor
 1 value crates/k2-daemon/src/permission/inject.rs keeper: wire; the live message's sender, [from k2]
 1 value crates/k2-daemon/src/permission_default.rs keeper: stored; the Access Audit user and the notice's agent name

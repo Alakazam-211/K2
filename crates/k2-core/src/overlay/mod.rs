@@ -1512,11 +1512,14 @@ pub fn record_chatter(
         inject,
         delivery_id,
         None,
+        None,
     )
 }
 
 /// [`record_chatter`] with the sender's one-line summary (`k2 msg
-/// --summary`); without one the doc carries the derived line.
+/// --summary`); without one the doc carries the derived line. `from_raw`
+/// is the sender as sent when `from` is the name the daemon shows in its
+/// place ([`OverlayDoc::from_raw`]).
 #[allow(clippy::too_many_arguments)]
 pub fn record_chatter_with_summary(
     conn: &Connection,
@@ -1530,6 +1533,7 @@ pub fn record_chatter_with_summary(
     inject: &str,
     delivery_id: Option<&str>,
     sender_summary: Option<&str>,
+    from_raw: Option<&str>,
 ) -> Result<(OverlayDoc, Vec<OverlayLink>), String> {
     let _guard = WRITE.lock();
     let to_seq = catalog::next_chatter_seq(conn, recipient_conversation_id, recipient_project_id)?;
@@ -1573,6 +1577,7 @@ pub fn record_chatter_with_summary(
         inject,
     );
     doc.delivery_id = delivery_id.map(str::trim).filter(|d| !d.is_empty()).map(str::to_string);
+    doc.from_raw = from_raw.map(str::to_string);
     summary::apply(&mut doc, sender_summary);
     store::commit_write(&doc, None, &chatter_keys, Some(log_seq))?;
     Ok((doc, links))

@@ -651,6 +651,12 @@ pub struct OverlayDoc {
     /// doc and on docs from before it.
     #[serde(default, rename = "linkPreview", skip_serializing_if = "Option::is_none")]
     pub link_preview: Option<super::link_preview::LinkPreview>,
+    /// Chatter only: the sender as it was sent, when the daemon showed
+    /// another name in `from` (the CLI's reserved default sender, an empty
+    /// one or `owner` read as the owner's display name). For audit; no
+    /// client shows it. None on every other doc and on docs from before it.
+    #[serde(default, rename = "fromRaw", skip_serializing_if = "Option::is_none")]
+    pub from_raw: Option<String>,
 }
 
 /// [`OverlayDoc::reply_to`]: what a reply points at. `seq` is the target's
@@ -1051,6 +1057,7 @@ impl OverlayDoc {
             system_notice: None,
             reply_to: None,
             link_preview: None,
+            from_raw: None,
         }
     }
 
@@ -1111,6 +1118,7 @@ impl OverlayDoc {
             system_notice: None,
             reply_to: None,
             link_preview: None,
+            from_raw: None,
         }
     }
 
@@ -1173,6 +1181,7 @@ impl OverlayDoc {
             system_notice: None,
             reply_to: None,
             link_preview: None,
+            from_raw: None,
         }
     }
 
@@ -1217,6 +1226,7 @@ impl OverlayDoc {
             system_notice: None,
             reply_to: None,
             link_preview: None,
+            from_raw: None,
         }
     }
 
@@ -1283,6 +1293,7 @@ impl OverlayDoc {
             system_notice: None,
             reply_to: None,
             link_preview: None,
+            from_raw: None,
         }
     }
 
@@ -1351,6 +1362,7 @@ impl OverlayDoc {
             approval: None,
             system_notice: None,
             reply_to: None,
+            from_raw: self.from_raw.clone(),
             client_msg_id: self.client_msg_id.clone(),
             deleted: true,
             deleted_at: Some(at),

@@ -27,7 +27,7 @@ use std::net::{IpAddr, SocketAddr, ToSocketAddrs};
 use std::sync::Arc;
 use std::time::Duration;
 
-use k2_vault::hosts::{canonical_ip, is_blocked_ip};
+use k2_vault::hosts::{canonical_ip, is_blocked_ip, is_lan_ip};
 
 /// The default `User-Agent` on every egress client. Some APIs (GitHub)
 /// answer 403 to a request without one. A header set on the request (a
@@ -63,6 +63,10 @@ pub enum Purpose {
     /// `k2 app storage import`: a Supabase project's storage API, the
     /// buckets, object lists and bytes (0.46.18).
     AppStorageImport,
+    /// Link previews (`prd-link-previews-v1` §4): a page head and its
+    /// picture, fetched once for the sender. Short: a slow site gets no
+    /// preview, never a wait.
+    LinkPreview,
 }
 
 impl Purpose {
@@ -76,6 +80,7 @@ impl Purpose {
             Purpose::AppEgress => "app-egress",
             Purpose::AppIdentityKeys => "app-identity-keys",
             Purpose::AppStorageImport => "app-storage-import",
+            Purpose::LinkPreview => "link-preview",
         }
     }
 
@@ -85,7 +90,7 @@ impl Purpose {
                 Duration::from_secs(10)
             }
             Purpose::AppStorageImport => Duration::from_secs(15),
-            Purpose::LlmAccountCheck => Duration::from_secs(3),
+            Purpose::LlmAccountCheck | Purpose::LinkPreview => Duration::from_secs(3),
         }
     }
 }
@@ -150,6 +155,31 @@ impl Destination {
     /// literal in a blocked range be reached, and only then is an IP
     /// literal allowed under air-gap.
     pub fn vet(url: &url::Url, ip_literal_allowlisted: bool) -> Result<Destination, EgressError> {
+        Destination::vet_with_lookup(url, ip_literal_allowlisted, &system_lookup)
+    }
+
+    /// [`Destination::vet`] for callers that must never wait on the system
+    /// resolver (it has no timeout): the lookup runs on a helper thread
+    /// under `lookup.wait`, and a stuck one is abandoned with `timeout`
+    /// (504). The helper keeps `lookup.hold` (the caller's fetch slot)
+    /// until the OS lookup returns. No IP-literal allowance, and every
+    /// address in `refuse` (the box's known public IPs, which a NAT keeps
+    /// off its interfaces) is refused like an own address. Air-gap first,
+    /// every answer vetted, the result pinned, exactly as [`Destination::vet`].
+    pub fn vet_bounded(url: &url::Url, lookup: &BoundedLookup, refuse: &[IpAddr]) -> Result<Destination, EgressError> {
+        let run = |host: &str, port: u16| bounded_lookup(&lookup.resolver, &lookup.hold, host, port, lookup.wait);
+        let d = Destination::vet_with_lookup(url, false, &run)?;
+        let hit = match &d.kind {
+            DestKind::IpLiteral(ip) => refuse.contains(ip),
+            DestKind::Pinned(addrs) => addrs.iter().any(|a| refuse.contains(&canonical_ip(a.ip()))),
+        };
+        if hit {
+            return Err(blocked(&d.host));
+        }
+        Ok(d)
+    }
+
+    fn vet_with_lookup(url: &url::Url, ip_literal_allowlisted: bool, lookup: Lookup<'_>) -> Result<Destination, EgressError> {
         let host = host_only(url);
         let port = url
             .port_or_known_default()
@@ -180,10 +210,10 @@ impl Destination {
             None => {
                 #[cfg(test)]
                 test_dns::count_lookup();
-                let addrs: Vec<SocketAddr> = (host.as_str(), port)
-                    .to_socket_addrs()
-                    .map_err(|_| EgressError::new("upstream_error", 502, format!("couldn't resolve {host}")))?
-                    .collect();
+                let addrs = lookup(&host, port).map_err(|e| match e {
+                    LookupError::Failed => EgressError::new("upstream_error", 502, format!("couldn't resolve {host}")),
+                    LookupError::TimedOut => EgressError::new("timeout", 504, format!("looking up {host} took too long")),
+                })?;
                 (addrs, false, false)
             }
         };
@@ -241,6 +271,69 @@ impl Destination {
     }
 }
 
+/// Why a host name lookup gave no addresses.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LookupError {
+    /// The name didn't resolve.
+    Failed,
+    /// The caller's deadline passed first (`timeout`, 504).
+    TimedOut,
+}
+
+/// A host name lookup: `(host, port)` to every address it resolves to.
+pub type Lookup<'a> = &'a dyn Fn(&str, u16) -> Result<Vec<SocketAddr>, LookupError>;
+
+/// The system resolver, as [`Destination::vet`] has always used it.
+pub fn system_lookup(host: &str, port: u16) -> Result<Vec<SocketAddr>, LookupError> {
+    (host, port).to_socket_addrs().map(|a| a.collect()).map_err(|_| LookupError::Failed)
+}
+
+/// A resolver a helper thread can run ([`Destination::vet_bounded`]).
+pub type Resolver = Arc<dyn Fn(&str, u16) -> Result<Vec<SocketAddr>, LookupError> + Send + Sync>;
+
+/// How [`Destination::vet_bounded`] looks a name up.
+pub struct BoundedLookup {
+    pub resolver: Resolver,
+    /// The longest wait for an answer.
+    pub wait: Duration,
+    /// Held by the helper thread until its lookup returns (a fetch slot),
+    /// so abandoned lookups stay counted against the caller's limit.
+    pub hold: Arc<dyn Send + Sync>,
+}
+
+/// Run `resolver` on a helper thread and wait at most `wait`.
+///
+/// Test DNS pins (`test_dns`) are answered on the calling thread before
+/// this runs, so a pinned name never reaches a resolver; the helper also
+/// gets a copy of the caller's pins, so a resolver that consults them sees
+/// the same answers.
+fn bounded_lookup(resolver: &Resolver, hold: &Arc<dyn Send + Sync>, host: &str, port: u16, wait: Duration) -> Result<Vec<SocketAddr>, LookupError> {
+    if wait.is_zero() {
+        return Err(LookupError::TimedOut);
+    }
+    let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    let resolver = resolver.clone();
+    let held = hold.clone();
+    let name = host.to_string();
+    #[cfg(test)]
+    let pins = test_dns::snapshot();
+    let spawned = std::thread::Builder::new().name("k2-egress-dns".into()).spawn(move || {
+        #[cfg(test)]
+        let _pins = test_dns::install(pins);
+        let out = resolver(&name, port);
+        let _ = tx.send(out);
+        drop(held);
+    });
+    if spawned.is_err() {
+        return Err(LookupError::Failed);
+    }
+    match rx.recv_timeout(wait) {
+        Ok(r) => r,
+        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => Err(LookupError::TimedOut),
+        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => Err(LookupError::Failed),
+    }
+}
+
 /// Run the gate for a bare `host:port` (a CONNECT target). `host` is a
 /// name or an IP literal (IPv6 without brackets). No IP-literal allowance:
 /// private, loopback, metadata and own addresses are always refused.
@@ -265,8 +358,10 @@ fn check_airgap(literal: Option<IpAddr>, ip_literal_allowlisted: bool, host: &st
     if !k2_core::airgap::enabled() {
         return Ok(());
     }
+    // `is_lan_ip`, not `is_blocked_ip`: the block list grows (6to4, Teredo,
+    // NAT64 …) and every widening there must tighten, never loosen, air-gap.
     match literal {
-        Some(ip) if ip_literal_allowlisted && is_blocked_ip(ip) => Ok(()),
+        Some(ip) if ip_literal_allowlisted && is_lan_ip(ip) => Ok(()),
         _ => Err(EgressError::new(
             "airgap",
             403,
@@ -526,6 +621,17 @@ pub(crate) mod test_dns {
         })
     }
 
+    /// The caller's pins, for a helper thread ([`super::bounded_lookup`]).
+    pub(crate) fn snapshot() -> HashMap<String, Vec<Answer>> {
+        PINS.with(|p| p.borrow().clone())
+    }
+
+    /// Install a snapshot on this (helper) thread until the guard drops.
+    pub(crate) fn install(pins: HashMap<String, Vec<Answer>>) -> Guard {
+        PINS.with(|p| *p.borrow_mut() = pins);
+        Guard
+    }
+
     pub(crate) fn count_lookup() {
         LOOKUPS.with(|n| *n.borrow_mut() += 1);
     }
@@ -709,6 +815,96 @@ mod tests {
         assert_eq!(Destination::vet(&u("http://10.0.0.5:8080/x"), false).expect_err("not allowlisted").code, "airgap");
         let pinned = Destination::pinned_for_test("example.test", vec!["127.0.0.1:9".parse().expect("sa")]);
         assert_eq!(client(Purpose::VaultFetch, &pinned, Duration::from_secs(5)).expect_err("name").code, "airgap");
+    }
+
+    /// F3: widening `is_blocked_ip` must not loosen air-gap. An exact-IP
+    /// site on a 6to4, Teredo, local NAT64, NAT64, documentation or
+    /// IPv4-compatible address is still refused under air-gap, even
+    /// allowlisted; a real LAN address still passes.
+    #[test]
+    fn airgap_lan_check_is_narrower_than_the_block_list() {
+        let _a = AirgapEnv::set(true);
+        for s in [
+            "http://[2002:a00:1::]/", "http://[2002:a9fe:a9fe::]/", "http://[2001::1]/", "http://[64:ff9b:1::a00:1]/",
+            "http://[64:ff9b::a00:1]/", "http://[2001:db8::1]/", "http://[::a00:1]/", "http://[::ffff:0:a00:1]/",
+            "http://192.0.2.1/", "http://224.0.0.1/", "http://255.255.255.255/",
+        ] {
+            let e = Destination::vet(&u(s), true).expect_err(s);
+            assert_eq!(e.code, "airgap", "{s}");
+        }
+        for s in ["http://10.0.0.5/", "http://[fd00::5]/", "http://127.0.0.1:9/", "http://[::ffff:192.168.1.2]/"] {
+            Destination::vet(&u(s), true).unwrap_or_else(|e| panic!("{s}: {e}"));
+        }
+    }
+
+    /// The bounded lookup: an answer inside the wait is used; a resolver
+    /// that hangs gives `timeout` (504) on time while its helper keeps the
+    /// hold; a pinned name never reaches the resolver.
+    #[test]
+    fn bounded_lookup_times_out_and_keeps_the_hold() {
+        let _a = AirgapEnv::set(false);
+        let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+        let release_rx = Arc::new(std::sync::Mutex::new(release_rx));
+        let c2 = calls.clone();
+        let resolver: Resolver = Arc::new(move |_h: &str, _p: u16| {
+            c2.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let _ = release_rx.lock().expect("rx").recv();
+            Err(LookupError::Failed)
+        });
+        let hold: Arc<dyn Send + Sync> = Arc::new(());
+        let weak = Arc::downgrade(&hold);
+        let bl = BoundedLookup { resolver: resolver.clone(), wait: Duration::from_millis(300), hold };
+        let t = std::time::Instant::now();
+        let e = Destination::vet_bounded(&u("http://hang.test/"), &bl, &[]).expect_err("hangs");
+        assert_eq!((e.code, e.status), ("timeout", 504));
+        assert!(t.elapsed() < Duration::from_millis(1500), "{:?}", t.elapsed());
+        drop(bl);
+        assert!(weak.upgrade().is_some(), "the helper still holds it");
+        release_tx.send(()).expect("release");
+        let until = std::time::Instant::now() + Duration::from_secs(5);
+        while weak.upgrade().is_some() {
+            assert!(std::time::Instant::now() < until, "the hold was released when the lookup returned");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        // A pinned public name is answered on this thread: no resolver call.
+        let _p = test_dns::pin("pinned.test", vec![test_dns::public("127.0.0.1".parse().expect("ip"))]);
+        let before = calls.load(std::sync::atomic::Ordering::SeqCst);
+        let bl = BoundedLookup { resolver, wait: Duration::from_millis(300), hold: Arc::new(()) };
+        Destination::vet_bounded(&u("http://pinned.test/"), &bl, &[]).expect("pinned");
+        assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), before);
+        // A refused address (a known public IP) is refused like an own one.
+        let e = Destination::vet_bounded(&u("http://pinned.test/"), &bl, &["127.0.0.1".parse().expect("ip")]).expect_err("refused");
+        assert_eq!(e.code, "address_not_allowed");
+        let e = Destination::vet_bounded(&u("http://93.184.216.34/"), &bl, &["93.184.216.34".parse().expect("ip")]).expect_err("refused literal");
+        assert_eq!(e.code, "address_not_allowed");
+    }
+
+    /// G2 widening reaches every gate user: `Destination::vet` (vault
+    /// fetch, the vault proxy, Garden sources, App fetch, issuer keys,
+    /// storage import, mail OAuth, the LLM account check) and
+    /// `vet_host_port` (the App egress proxy) refuse the new ranges as
+    /// literals and as a name's answers, with the same code as before.
+    #[test]
+    fn widened_ranges_are_refused_for_every_gate_user() {
+        let _a = AirgapEnv::set(false);
+        for ip in ["2002:a9fe:a9fe::", "2002:7f00:1::", "2001::1", "64:ff9b:1::a00:1", "100::1", "2001:db8::1", "fec0::1", "::ffff:0:7f00:1", "203.0.113.9"] {
+            let lit = if ip.contains(':') { format!("[{ip}]") } else { ip.to_string() };
+            let e = Destination::vet(&u(&format!("https://{lit}/x")), false).expect_err(ip);
+            assert_eq!((e.code, e.status), ("address_not_allowed", 403), "{ip}");
+            let e = vet_host_port(ip, 443).expect_err(ip);
+            assert_eq!(e.code, "address_not_allowed", "CONNECT {ip}");
+            let _p = test_dns::pin("wide.test", vec![test_dns::plain(ip.parse().expect("ip"))]);
+            let e = Destination::vet(&u("https://wide.test/"), false).expect_err(ip);
+            assert_eq!(e.code, "address_not_allowed", "name -> {ip}");
+            let e = vet_host_port("wide.test", 443).expect_err(ip);
+            assert_eq!(e.code, "address_not_allowed", "CONNECT name -> {ip}");
+        }
+        // A public 6to4 / global address next to the new ranges still passes.
+        for ip in ["2002:808:808::1", "2001:4860::8888"] {
+            let _p = test_dns::pin("ok.test", vec![test_dns::plain(ip.parse().expect("ip"))]);
+            Destination::vet(&u("https://ok.test/"), false).unwrap_or_else(|e| panic!("{ip}: {e}"));
+        }
     }
 
     #[test]

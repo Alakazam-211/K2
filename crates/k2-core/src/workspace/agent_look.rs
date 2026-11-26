@@ -231,7 +231,6 @@ pub const PROFILE_MAX_BYTES: usize = 64 * 1024;
 ///
 /// Returns the JPEG bytes (K2's own encoding; nothing the person sent).
 pub fn normalize_profile_image(raw: &str) -> Result<Vec<u8>, LookError> {
-    use image::ImageDecoder as _;
     let (mime, payload) = split_data_url(raw).ok_or(LookError::NotDataUrl)?;
     let (want, format) = match mime.as_str() {
         "image/png" => (Sniffed::Png, image::ImageFormat::Png),
@@ -249,12 +248,69 @@ pub fn normalize_profile_image(raw: &str) -> Result<Vec<u8>, LookError> {
     if sniff(&bytes) != Some(want) {
         return Err(LookError::TypeMismatch(mime));
     }
+    reencode_jpeg(&bytes, format, &PROFILE_JPEG).map(|j| j.bytes)
+}
+
+/// How [`reencode_jpeg`] decodes and re-encodes one picture.
+#[derive(Debug, Clone, Copy)]
+pub struct JpegSpec {
+    /// Largest side the decoder accepts.
+    pub source_side: u32,
+    /// The decoder's allocation cap.
+    pub max_alloc: u64,
+    /// Longer-side sizes tried in order, largest first; the first that
+    /// fits [`Self::max_bytes`] at some quality wins.
+    pub sides: &'static [u32],
+    /// The encoded JPEG is at most this many bytes.
+    pub max_bytes: usize,
+    /// A picture smaller than this on either side is refused (a tracking
+    /// pixel); 1 refuses only an empty picture.
+    pub min_side: u32,
+}
+
+/// The profile-picture budget ([`normalize_profile_image`]).
+pub const PROFILE_JPEG: JpegSpec = JpegSpec {
+    source_side: PROFILE_SOURCE_SIDE,
+    max_alloc: PROFILE_MAX_ALLOC,
+    sides: &[MAX_IMAGE_SIDE, 192, 128, 96],
+    max_bytes: PROFILE_MAX_BYTES,
+    min_side: 1,
+};
+
+/// A picture re-encoded by [`reencode_jpeg`]: K2's own JPEG, and its size.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Jpeg {
+    pub bytes: Vec<u8>,
+    pub width: u32,
+    pub height: u32,
+}
+
+/// The raster type the magic bytes say `bytes` is (PNG, JPEG, WebP, GIF),
+/// or `None` (SVG, HTML, anything else).
+pub fn sniff_raster(bytes: &[u8]) -> Option<image::ImageFormat> {
+    Some(match sniff(bytes)? {
+        Sniffed::Png => image::ImageFormat::Png,
+        Sniffed::Jpeg => image::ImageFormat::Jpeg,
+        Sniffed::Webp => image::ImageFormat::WebP,
+        Sniffed::Gif => image::ImageFormat::Gif,
+    })
+}
+
+/// The bytes-in core of [`normalize_profile_image`], also used for link
+/// preview pictures: decode `bytes` as `format` under `spec`'s limits and
+/// inside a box-wide decode slot ([`crate::skin::guard::decode_slot`]),
+/// apply the EXIF orientation, drop every bit of metadata, shrink, flatten
+/// onto white and encode as JPEG, stepping size and quality down until it
+/// fits `spec.max_bytes`. A GIF gives its first frame. The caller checks
+/// that `format` matches the bytes ([`sniff_raster`]).
+pub fn reencode_jpeg(bytes: &[u8], format: image::ImageFormat, spec: &JpegSpec) -> Result<Jpeg, LookError> {
+    use image::ImageDecoder as _;
     let _slot = crate::skin::guard::decode_slot();
-    let mut reader = image::ImageReader::with_format(Cursor::new(&bytes), format);
+    let mut reader = image::ImageReader::with_format(Cursor::new(bytes), format);
     let mut limits = image::Limits::default();
-    limits.max_image_width = Some(PROFILE_SOURCE_SIDE);
-    limits.max_image_height = Some(PROFILE_SOURCE_SIDE);
-    limits.max_alloc = Some(PROFILE_MAX_ALLOC);
+    limits.max_image_width = Some(spec.source_side);
+    limits.max_image_height = Some(spec.source_side);
+    limits.max_alloc = Some(spec.max_alloc);
     reader.limits(limits);
     let mut decoder = reader.into_decoder().map_err(|e| LookError::BadImage(e.to_string()))?;
     let orientation = decoder.orientation().unwrap_or(image::metadata::Orientation::NoTransforms);
@@ -262,8 +318,11 @@ pub fn normalize_profile_image(raw: &str) -> Result<Vec<u8>, LookError> {
     if img.width() == 0 || img.height() == 0 {
         return Err(LookError::BadImage("empty picture".into()));
     }
+    if img.width() < spec.min_side || img.height() < spec.min_side {
+        return Err(LookError::BadImage("picture too small".into()));
+    }
     img.apply_orientation(orientation);
-    for side in [MAX_IMAGE_SIDE, 192, 128, 96] {
+    for &side in spec.sides {
         let sized = if img.width() > side || img.height() > side {
             img.resize(side, side, image::imageops::FilterType::Lanczos3)
         } else {
@@ -276,12 +335,12 @@ pub fn normalize_profile_image(raw: &str) -> Result<Vec<u8>, LookError> {
                 .encode_image(&rgb)
                 .map_err(|e| LookError::BadImage(e.to_string()))?;
             let out = out.into_inner();
-            if out.len() <= PROFILE_MAX_BYTES {
-                return Ok(out);
+            if out.len() <= spec.max_bytes {
+                return Ok(Jpeg { bytes: out, width: rgb.width(), height: rgb.height() });
             }
         }
     }
-    Err(LookError::BadImage("the picture would not fit in 64 KiB".into()))
+    Err(LookError::BadImage(format!("the picture would not fit in {} KiB", spec.max_bytes / 1024)))
 }
 
 /// Alpha composited onto white (JPEG has no alpha).

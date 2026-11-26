@@ -35,12 +35,10 @@
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 
-use html5ever::tendril::StrTendril;
-use html5ever::tokenizer::states::RawKind;
-use html5ever::tokenizer::{
-    BufferQueue, CharacterTokens, CommentToken, EndTag, StartTag, Tag, TagToken, Token,
-    TokenSink, TokenSinkResult, Tokenizer, TokenizerOpts,
-};
+use html5ever::tokenizer::{CharacterTokens, CommentToken, EndTag, StartTag, TagToken};
+// The shared tokenizer (raw-text states for script/style/etc.); link
+// previews read page heads with the same one.
+use crate::html_tokens::tokenize;
 use rusqlite::params;
 use sha2::{Digest, Sha256};
 use crate::brand::CLI_NAME;
@@ -648,43 +646,6 @@ pub fn clean(raw: &str) -> Result<CleanBrief, BriefError> {
 fn sha256_hex(bytes: &[u8]) -> String {
     let digest = Sha256::digest(bytes);
     digest.iter().map(|b| format!("{b:02x}")).collect()
-}
-
-// ── Tokenizer helpers ───────────────────────────────────────────────────
-
-/// Run the html5ever tokenizer over `html`, handing each token to `on`.
-/// Switches to the raw-text states for script/style/etc. the way the
-/// tree builder would, so their contents never read as tags.
-fn tokenize(html: &str, on: impl FnMut(Token)) {
-    struct Sink<F: FnMut(Token)> {
-        on: RefCell<F>,
-    }
-    impl<F: FnMut(Token)> TokenSink for Sink<F> {
-        type Handle = ();
-        fn process_token(&self, token: Token, _line: u64) -> TokenSinkResult<()> {
-            let raw = match &token {
-                TagToken(Tag { kind: StartTag, name, self_closing: false, .. }) => {
-                    match &**name {
-                        "script" => Some(TokenSinkResult::RawData(RawKind::ScriptData)),
-                        "style" | "xmp" | "iframe" | "noembed" | "noframes" | "noscript" => {
-                            Some(TokenSinkResult::RawData(RawKind::Rawtext))
-                        }
-                        "title" | "textarea" => Some(TokenSinkResult::RawData(RawKind::Rcdata)),
-                        "plaintext" => Some(TokenSinkResult::Plaintext),
-                        _ => None,
-                    }
-                }
-                _ => None,
-            };
-            (self.on.borrow_mut())(token);
-            raw.unwrap_or(TokenSinkResult::Continue)
-        }
-    }
-    let input = BufferQueue::default();
-    input.push_back(StrTendril::from(html));
-    let tok = Tokenizer::new(Sink { on: RefCell::new(on) }, TokenizerOpts::default());
-    let _ = tok.feed(&input);
-    tok.end();
 }
 
 /// Did cleaning remove anything from `raw`? A token-level check against

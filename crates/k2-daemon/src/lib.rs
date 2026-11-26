@@ -606,6 +606,8 @@ pub mod v2_spawn;
 // the fetch engine built on it.
 pub mod egress;
 pub mod vault_fetch;
+// Link previews (prd-link-previews-v1): the guarded fetcher and its route.
+pub mod link_preview;
 pub mod wake_headless;
 pub mod watchdog;
 pub mod workspace_layouts_dedup;

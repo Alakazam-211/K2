@@ -312,6 +312,10 @@ pub mod orchestrator;
 // Ticket HTML brief (prd-ticket-html-brief-v1): clean + store the
 // agent's HTML brief next to its ticket (`feedback_briefs`, 0126).
 pub mod feedback_brief;
+// The html5ever tokenizer shared by ticket briefs and link previews.
+pub mod html_tokens;
+// Link previews: a page head's Open Graph / Twitter / <title> fields.
+pub mod link_meta;
 // The mail reader's HTML cleaner (prd-ocmail-admin-in-k2-v1 §5.4/§7.5):
 // no script, no remote content, links kept only as inert data.
 pub mod mail_html;

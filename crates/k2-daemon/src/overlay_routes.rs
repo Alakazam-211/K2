@@ -469,19 +469,10 @@ fn resolve_vc_addr(addr: &str) -> Option<Result<ResolvedOverlay, CliResponse>> {
 /// re-review L8): nothing in a Voice & Chat only post can move the
 /// terminal's cursor, ring it, reorder what an agent sees, or carry text a
 /// person can't see.
+/// The rule lives in `k2_core::overlay::link_preview` (link previews
+/// clean their text with it too).
 pub fn strip_untrusted_controls(s: &str) -> String {
-    s.chars()
-        .filter(|&c| {
-            if c == '\n' {
-                return true;
-            }
-            let u = c as u32;
-            let c0_c1 = u < 0x20 || (0x7f..=0x9f).contains(&u);
-            let bidi = matches!(u, 0x061c | 0x200e | 0x200f | 0x202a..=0x202e | 0x2066..=0x2069);
-            let invisible = matches!(u, 0x200b..=0x200d | 0x2060 | 0xfeff | 0xe0000..=0xe007f);
-            !(c0_c1 || bidi || invisible)
-        })
-        .collect()
+    k2_core::overlay::link_preview::strip_untrusted_controls(s)
 }
 
 /// The terminal payload of a Voice & Chat only post: the `[thread:<vc>]`

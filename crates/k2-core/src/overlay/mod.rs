@@ -12,6 +12,7 @@ pub mod card_meta;
 pub mod catalog;
 pub mod doc;
 pub mod doc_meta;
+pub mod link_preview;
 pub mod options;
 pub mod project;
 pub mod store;

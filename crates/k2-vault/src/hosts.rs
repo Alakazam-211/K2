@@ -373,11 +373,35 @@ fn script_class(c: char) -> u8 {
 
 /// Addresses no fetch/proxy may reach unless the pattern names that exact
 /// IP (VS5): loopback, private, link-local and metadata, CGNAT/tailnets,
-/// unspecified, multicast, broadcast/reserved, ULA, NAT64-mapped private.
+/// unspecified, multicast, broadcast/reserved, the documentation and
+/// benchmarking ranges, ULA, and every IPv6 form that carries or tunnels
+/// an IPv4 address (NAT64, 6to4, Teredo, IPv4-compatible and -translated),
+/// so a private or metadata address can't hide inside one.
 pub fn is_blocked_ip(ip: IpAddr) -> bool {
     match canonical_ip(ip) {
         IpAddr::V4(v4) => blocked_v4(v4),
         IpAddr::V6(v6) => blocked_v6(v6),
+    }
+}
+
+/// The narrower question air-gap asks (`egress::check_airgap`): is this a
+/// LAN address an owner may name as an exact-IP site while the box is cut
+/// off? Loopback, RFC 1918 private, link-local, CGNAT/tailnets, IPv6
+/// loopback, ULA, link-local and old site-local. Unlike [`is_blocked_ip`]
+/// it never says yes to an address that only *carries* or tunnels one
+/// (6to4, Teredo, NAT64, IPv4-compatible or -translated), nor to the
+/// documentation, benchmarking, multicast or reserved ranges: widening
+/// [`is_blocked_ip`] must never loosen air-gap.
+pub fn is_lan_ip(ip: IpAddr) -> bool {
+    match canonical_ip(ip) {
+        IpAddr::V4(v4) => {
+            let o = v4.octets();
+            v4.is_loopback() || v4.is_private() || v4.is_link_local() || (o[0] == 100 && (o[1] & 0xC0) == 64)
+        }
+        IpAddr::V6(v6) => {
+            let s = v6.segments();
+            v6.is_loopback() || (s[0] & 0xFE00) == 0xFC00 || (s[0] & 0xFFC0) == 0xFE80 || (s[0] & 0xFFC0) == 0xFEC0
+        }
     }
 }
 
@@ -394,6 +418,14 @@ fn blocked_v4(ip: Ipv4Addr) -> bool {
         || o[0] >= 240 // reserved
         || (o[0] == 192 && o[1] == 0 && o[2] == 0) // 192.0.0.0/24
         || (o[0] == 198 && (o[1] & 0xFE) == 18) // 198.18.0.0/15 benchmarking
+        || (o[0] == 192 && o[1] == 0 && o[2] == 2) // 192.0.2.0/24 TEST-NET-1
+        || (o[0] == 198 && o[1] == 51 && o[2] == 100) // 198.51.100.0/24 TEST-NET-2
+        || (o[0] == 203 && o[1] == 0 && o[2] == 113) // 203.0.113.0/24 TEST-NET-3
+        || (o[0] == 192 && o[1] == 88 && o[2] == 99) // 192.88.99.0/24 old 6to4 relay anycast
+}
+
+fn v4_from(hi: u16, lo: u16) -> Ipv4Addr {
+    Ipv4Addr::new((hi >> 8) as u8, hi as u8, (lo >> 8) as u8, lo as u8)
 }
 
 fn blocked_v6(ip: Ipv6Addr) -> bool {
@@ -401,13 +433,39 @@ fn blocked_v6(ip: Ipv6Addr) -> bool {
     if ip.is_loopback() || ip.is_unspecified() || ip.is_multicast() {
         return true;
     }
-    if (s[0] & 0xFE00) == 0xFC00 || (s[0] & 0xFFC0) == 0xFE80 {
-        return true; // ULA fc00::/7, link-local fe80::/10
+    if (s[0] & 0xFE00) == 0xFC00 || (s[0] & 0xFFC0) == 0xFE80 || (s[0] & 0xFFC0) == 0xFEC0 {
+        return true; // ULA fc00::/7, link-local fe80::/10, old site-local fec0::/10
     }
     // NAT64 64:ff9b::/96 → judge the embedded IPv4.
     if s[0] == 0x64 && s[1] == 0xff9b && s[2..6].iter().all(|&x| x == 0) {
-        let v4 = Ipv4Addr::new((s[6] >> 8) as u8, s[6] as u8, (s[7] >> 8) as u8, s[7] as u8);
-        return blocked_v4(v4);
+        return blocked_v4(v4_from(s[6], s[7]));
+    }
+    // Local-use NAT64 64:ff9b:1::/48 (RFC 8215): a site's own translator.
+    if s[0] == 0x64 && s[1] == 0xff9b && s[2] == 1 {
+        return true;
+    }
+    // 6to4 2002::/16 → judge the IPv4 in bits 16..48 (2002:a9fe:a9fe::
+    // carries 169.254.169.254).
+    if s[0] == 0x2002 {
+        return blocked_v4(v4_from(s[1], s[2]));
+    }
+    // Teredo 2001::/32: the server and client IPv4 are inside, obfuscated;
+    // never a plain destination.
+    if s[0] == 0x2001 && s[1] == 0 {
+        return true;
+    }
+    // Benchmarking 2001:2::/48, documentation 2001:db8::/32 and 3fff::/20.
+    if (s[0] == 0x2001 && s[1] == 0x2 && s[2] == 0) || (s[0] == 0x2001 && s[1] == 0xdb8) || (s[0] & 0xFFF0) == 0x3FF0 {
+        return true;
+    }
+    // Discard-only 100::/64.
+    if s[0] == 0x100 && s[1..4].iter().all(|&x| x == 0) {
+        return true;
+    }
+    // SIIT IPv4-translated ::ffff:0:a.b.c.d (::ffff:0:0:0/96). The IPv4-mapped
+    // ::ffff:a.b.c.d form is folded to IPv4 by canonical_ip first.
+    if s[..4].iter().all(|&x| x == 0) && s[4] == 0xffff && s[5] == 0 {
+        return true;
     }
     // IPv4-compatible (deprecated) ::a.b.c.d
     if s[..6].iter().all(|&x| x == 0) {
@@ -542,6 +600,53 @@ mod tests {
         }
         for s in ["1.1.1.1", "93.184.216.34", "2606:4700::1111", "64:ff9b::808:808"] {
             assert!(!is_blocked_ip(s.parse().expect("ip")), "{s} should be allowed");
+        }
+    }
+
+    /// Link previews (G2): the ranges added for the link-preview fetcher,
+    /// which tighten every gate user. Each is its own line so a regression
+    /// names the range.
+    #[test]
+    fn blocked_ranges_link_preview_widening() {
+        for s in [
+            // 6to4 carrying loopback, metadata, private; Teredo.
+            "2002:7f00:1::", "2002:a9fe:a9fe::", "2002:a00:1::", "2002:c0a8:101::1", "2001::1", "2001:0:4136:e378::1",
+            // Local NAT64, discard, documentation, benchmarking.
+            "64:ff9b:1::a9fe:a9fe", "64:ff9b:1::808:808", "100::1", "2001:db8::1", "2001:db8:ffff::1", "3fff::1",
+            "2001:2::1", "fec0::1", "feff::1",
+            // IPv4-translated and IPv4-compatible.
+            "::ffff:0:7f00:1", "::ffff:0:808:808", "::7f00:1",
+            // IPv4 TEST-NETs and the old 6to4 relay anycast.
+            "192.0.2.1", "198.51.100.7", "203.0.113.9", "192.88.99.1",
+            // Mapped forms of the new v4 ranges.
+            "::ffff:192.0.2.1", "64:ff9b::cb00:7109",
+        ] {
+            assert!(is_blocked_ip(s.parse().expect("ip")), "{s} should be blocked");
+        }
+        // Public addresses inside the same families stay reachable: 6to4
+        // carrying a public IPv4, global unicast next to Teredo and the
+        // documentation range, and the v4 neighbours of the TEST-NETs.
+        for s in [
+            "2002:808:808::1", "2001:4860::", "2001:4860:4860::8888", "2001:db9::1", "2001:470::1", "2400:cb00::1", "192.0.3.1",
+            "198.51.101.1", "203.0.114.1", "8.8.8.8",
+        ] {
+            assert!(!is_blocked_ip(s.parse().expect("ip")), "{s} should be allowed");
+        }
+    }
+
+    /// Air-gap's LAN check is narrower than the block list: the forms that
+    /// only carry an address, and the reserved ranges, are never LAN.
+    #[test]
+    fn lan_is_narrower_than_blocked() {
+        for s in ["10.0.0.5", "172.16.0.1", "192.168.1.1", "127.0.0.1", "169.254.1.1", "100.64.0.1", "::1", "fd00::1", "fe80::1", "fec0::1", "::ffff:10.0.0.5"] {
+            assert!(is_lan_ip(s.parse().expect("ip")), "{s} is LAN");
+        }
+        for s in [
+            "2001::1", "2002:a00:1::", "2002:a9fe:a9fe::", "64:ff9b:1::a00:1", "64:ff9b::a00:1", "::a00:1", "::ffff:0:a00:1",
+            "192.0.2.1", "198.51.100.1", "203.0.113.1", "198.18.0.1", "224.0.0.1", "255.255.255.255", "240.0.0.1", "0.0.0.0", "::",
+            "ff02::1", "2001:db8::1", "100::1", "8.8.8.8",
+        ] {
+            assert!(!is_lan_ip(s.parse().expect("ip")), "{s} is not LAN");
         }
     }
 

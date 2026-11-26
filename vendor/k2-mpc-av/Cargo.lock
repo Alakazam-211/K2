@@ -146,7 +146,7 @@ dependencies = [
 
 [[package]]
 name = "k2-mpc-av"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "k2-mpc-base",
  "k2-mpc-cad-model",
@@ -155,7 +155,7 @@ dependencies = [
 
 [[package]]
 name = "k2-mpc-base"
-version = "0.24.0"
+version = "0.25.0"
 dependencies = [
  "libc",
  "redb",

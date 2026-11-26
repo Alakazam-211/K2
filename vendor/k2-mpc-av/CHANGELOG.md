@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.3.1: pairs with kit v0.25.0 and k2-mpc-cad v0.5.0
+
+It builds with **`k2-mpc-cad` v0.5.0** (the drawing model and the DXF reader) and **`k2-mpc-base`
+v0.25.0**, both checked out beside this repo; `Cargo.lock` names them. The library's code is
+unchanged from v0.3.0, and so is the CAD release it builds on.
+
+- Tools: the licence check and the target scan are the kit's `mpc-tools` (no Python).
+- `Cargo.lock`: k2-mpc-base 0.25.0; the crate version 0.3.1.
+
 ## v0.3.0: pairs with kit v0.24.0 and k2-mpc-cad v0.5.0
 
 It builds with **`k2-mpc-cad` v0.5.0** (the drawing model and the DXF reader) and **`k2-mpc-base`

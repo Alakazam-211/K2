@@ -1,48 +1,26 @@
 #!/bin/sh
-# Fail if any Rust dependency (transitive, all targets) has a licence outside the allow-list, in the
-# repo's lock or the fuzz crate's (when the tree has one). The fuzz crate is test tooling, never
-# shipped, and it alone may hold libfuzzer-sys, whose bundled libFuzzer is NCSA.
-# Allowed: MIT, Apache-2.0, BSD-2/3-Clause, ISC, Zlib, and Unicode-3.0 (unicode-ident, build-time).
-# An "A OR B" expression passes if any alternative is allowed; "A AND B" needs every part allowed.
-# Prints every judged package at its exact locked version as `<where> <name> <version>: <licence>`.
+# Fail if any Rust dependency (transitive, all targets and features) of any tracked Cargo.lock
+# (this repo's, the fuzz crates', any other) has a licence outside the allow-list: the kit's
+# `mpc-tools licences` (k2-mpc-base's tools/README.md, "mpc-tools"). The kit's checkout sits
+# beside this repo's (MPC_KIT names another); its tools binary builds on Linux (a job).
+# Allowed: MIT, Apache-2.0, Apache-2.0 WITH LLVM-exception, BSD-2/3-Clause, ISC, Zlib and
+# Unicode-3.0; NCSA only in a fuzz lock (libFuzzer: test tooling, never shipped); Unlicense only
+# as one side of an OR whose other side is allowed. "A OR B" passes if either side does; "A AND
+# B" needs both. Our own path crates (k2-mpc-*) are listed, not judged; a vendored crate (a path
+# crate by any other name) is judged by its declared licence, and one with none fails.
 #
-#   scripts/check-licences.sh                  the real locks
-#   scripts/check-licences.sh main|fuzz FILE   one `cargo metadata` output, for a self-test
+#   scripts/check-licences.sh                  every tracked lock
+#   scripts/check-licences.sh main|fuzz FILE   one `cargo metadata` output (a self-test; `fuzz`:
+#                                              judged as a fuzz lock)
 set -eu
 cd "$(dirname "$0")/.."
-check() { # $1: main or fuzz; reads cargo metadata on stdin
-  python3 -I -c '
-import json, re, sys
-ALLOWED = {"MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "Zlib", "Unicode-3.0"}
-where = sys.argv[1]
-def ok(expr, allowed):
-    expr = expr.replace("/", " OR ").strip()
-    if expr.startswith("(") and expr.endswith(")") and expr.count("(") == 1:
-        expr = expr[1:-1]
-    parts = [p.strip() for p in re.split(r"\)\s+AND\s+|\s+AND\s+\(|\s+AND\s+", expr)]
-    return all(any(alt.strip(" ()") in allowed for alt in p.split(" OR ")) for p in parts)
-meta = json.load(sys.stdin)
-bad = []
-judged = 0
-for p in sorted(meta["packages"], key=lambda p: (p["name"], p["version"])):
-    if p["source"] is None:
-        continue  # our own crates, and the kit beside this repo (checked in its own repo)
-    judged += 1
-    allowed = ALLOWED | {"NCSA"} if where == "fuzz" and p["name"] == "libfuzzer-sys" else ALLOWED
-    lic = p.get("license") or "NONE"
-    print(where, p["name"], p["version"] + ":", lic)
-    if not ok(lic, allowed):
-        bad.append(p["name"] + " " + p["version"] + ": " + lic)
-if bad:
-    print("Licences outside the allow-list (" + where + "):"); print("\n".join(bad)); sys.exit(1)
-print("licences ok, " + where + " (%d packages judged)" % judged)
-' "$1"
-}
+KIT=${MPC_KIT:-../k2-mpc-base}
 if [ $# -eq 2 ]; then
-  check "$1" < "$2"
-  exit 0
+  case $1 in
+    fuzz) exec sh "$KIT/tools/mpc-tools.sh" licences --metadata "$2" --fuzz ;;
+    main|bridge) exec sh "$KIT/tools/mpc-tools.sh" licences --metadata "$2" ;;
+    *) echo "usage: scripts/check-licences.sh [main|fuzz FILE]" >&2; exit 2 ;;
+  esac
 fi
-cargo metadata --format-version 1 --locked --all-features | check main
-if [ -f fuzz/Cargo.toml ]; then
-  cargo metadata --format-version 1 --locked --all-features --manifest-path fuzz/Cargo.toml | check fuzz
-fi
+[ $# -eq 0 ] || { echo "usage: scripts/check-licences.sh [main|fuzz FILE]" >&2; exit 2; }
+exec sh "$KIT/tools/mpc-tools.sh" licences --root .

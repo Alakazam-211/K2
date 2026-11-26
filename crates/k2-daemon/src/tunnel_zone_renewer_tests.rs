@@ -394,6 +394,57 @@ fn challenge_failed_is_retried_once_then_left() {
     assert_eq!(tick(t0 + 100_001, &fast())["partner.example"], Step::Issued(zone_names("alice.partner.example")));
 }
 
+/// F1: the wildcard refused with a retried reason, the name issued alone.
+/// Each retry asks again for the full set, and while the broker still
+/// refuses the wildcard the box takes no fresh chain for the name it holds:
+/// the stub issues once until the wildcard can be issued too.
+#[test]
+fn retries_never_reissue_the_names_already_held() {
+    let r = rig(&["alice.partner.example"]);
+    r.stub.st().refuse.insert("*.alice.partner.example".into(), "pending_dns".into());
+    hold(&names_body(&["partner.example"], "partner.example", 1));
+    let t0 = now();
+    assert_eq!(tick(t0, &fast())["partner.example"], Step::Issued(vec!["alice.partner.example".to_string()]));
+    assert_eq!(r.stub.st().issued.len(), 1);
+    for i in 1..=3 {
+        assert!(matches!(tick(t0 + 61 * i, &fast())["partner.example"], Step::Refused(_)), "retry {i}");
+    }
+    assert_eq!(r.stub.st().requests.len(), 2 + 3, "one 409 per retry, no re-ask");
+    assert_eq!(r.stub.st().issued.len(), 1, "no fresh chain for the name already held");
+    r.stub.st().refuse.clear();
+    assert_eq!(tick(t0 + 61 * 4, &fast())["partner.example"], Step::Issued(zone_names("alice.partner.example")));
+    assert_eq!(r.stub.st().issued.len(), 2);
+}
+
+/// F2: a chain due for renewal and a reason that is not retried: the box
+/// does not ask again for a day (nor every check), then asks once more.
+#[test]
+fn a_not_retried_reason_holds_off_the_renewal_for_a_day() {
+    let r = rig(&["alice.partner.example"]);
+    hold(&names_body(&["partner.example"], "partner.example", 1));
+    let t0 = now();
+    assert!(matches!(tick(t0, &fast())["partner.example"], Step::Issued(_)));
+    r.stub.st().refuse.insert("alice.partner.example".into(), "tier_required".into());
+    let due = t0 + 61 * 86_400;
+    assert!(matches!(tick(due, &fast())["partner.example"], Step::Refused(_)));
+    assert_eq!(r.stub.st().requests.len(), 2);
+    for later in [600, 3600, 86_000] {
+        assert_eq!(tick(due + later, &fast())["partner.example"], Step::Waiting("retry"), "+{later}s");
+    }
+    assert_eq!(r.stub.st().requests.len(), 2, "not asked again within the day");
+    assert!(matches!(tick(due + NOT_RETRIED_FLOOR + 1, &fast())["partner.example"], Step::Refused(_)));
+    assert_eq!(r.stub.st().requests.len(), 3);
+}
+
+/// Note 1: a `retryAfter` under 30 s is raised to 30.
+#[test]
+fn a_short_retry_after_is_raised_to_thirty_seconds() {
+    let missing = vec![zone_broker::Missing { name: "a".into(), reason: zone_broker::Reason::Timeout, retry_after: Some(1) }];
+    let mut st = ZoneState::default();
+    plan_retry(&mut st, &missing, 1, 1000, &fast());
+    assert_eq!(st.next_try, 1030);
+}
+
 fn reset_debounce() {
     renewer().last_change = None;
 }

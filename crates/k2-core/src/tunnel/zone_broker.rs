@@ -149,6 +149,11 @@ pub enum ZoneBrokerError {
 impl std::fmt::Display for ZoneBrokerError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            ZoneBrokerError::Broker(BrokerError::Unreachable(d)) => write!(
+                f,
+                "cert broker unreachable for a zone certificate ({}): {d}; the zone keeps what it serves and is asked again later",
+                cert_broker::broker_url()
+            ),
             ZoneBrokerError::Broker(e) => write!(f, "{e}"),
             ZoneBrokerError::Cert(e) => write!(f, "{e}"),
             ZoneBrokerError::Protocol(d) => write!(f, "cert broker protocol error: {d}"),
@@ -276,7 +281,11 @@ pub fn parse_answer(status: u16, body: &str) -> Result<Answer, ZoneBrokerError> 
 
 /// Ask for `target`'s certificate: CSR from `key`, POST through `post`,
 /// one re-ask on a 409, every chain checked at `now_unix` before it is
-/// returned. Nothing is installed here.
+/// returned. Nothing is installed here. `have`: the names of a chain
+/// installed and not yet due for renewal; when a 409's issuable names are
+/// exactly those, nothing more is asked (a fresh chain for the same names
+/// would only spend the zone's issuance limit).
+#[allow(clippy::too_many_arguments)]
 pub fn request_zone(
     target: &ZoneTarget,
     label: &str,
@@ -284,6 +293,7 @@ pub fn request_zone(
     names_version: u64,
     key: &KeyPair,
     now_unix: i64,
+    have: Option<&[String]>,
     post: &mut dyn FnMut(&str) -> Result<(u16, String), BrokerError>,
 ) -> Result<ZoneOutcome, ZoneBrokerError> {
     let mut asking = target.clone();
@@ -325,6 +335,9 @@ pub fn request_zone(
                 if round == 1 || outside || !would.contains(&asking.primary) {
                     return Ok(ZoneOutcome::Refused(carried));
                 }
+                if have.is_some_and(|h| same_names(h, &would)) {
+                    return Ok(ZoneOutcome::Refused(carried));
+                }
                 if would == asking.names {
                     return Err(ZoneBrokerError::Protocol(
                         "409 that would issue every name asked for".into(),
@@ -337,6 +350,11 @@ pub fn request_zone(
     Ok(ZoneOutcome::Refused(carried))
 }
 
+fn same_names(a: &[String], b: &[String]) -> bool {
+    let set = |l: &[String]| l.iter().cloned().collect::<std::collections::BTreeSet<_>>();
+    set(a) == set(b)
+}
+
 /// The real transport: POST `body` to [`cert_broker::broker_url`] on a
 /// fresh thread (the blocking client must not run inside a runtime),
 /// with the k2.dev path's timeout and header. The status and the body.
@@ -346,10 +364,7 @@ pub fn http_post(body: &str) -> Result<(u16, String), BrokerError> {
         .name("k2-zone-cert-broker".to_string())
         .spawn(move || {
             let url = cert_broker::broker_url();
-            let client = reqwest::blocking::Client::builder()
-                .timeout(cert_broker::CERT_ISSUE_TIMEOUT)
-                .build()
-                .map_err(|e| BrokerError::Unreachable(format!("http client build failed: {e}")))?;
+            let client = cert_broker::http_client()?;
             let resp = client
                 .post(&url)
                 .header("Content-Type", "application/json")
@@ -361,9 +376,7 @@ pub fn http_post(body: &str) -> Result<(u16, String), BrokerError> {
                 .send()
                 .map_err(|e| BrokerError::Unreachable(format!("POST {url}: {e}")))?;
             let status = resp.status().as_u16();
-            let text = resp
-                .text()
-                .map_err(|e| BrokerError::Protocol(format!("read broker response body: {e}")))?;
+            let text = cert_broker::read_answer(resp)?;
             Ok((status, text))
         })
         .map_err(|e| BrokerError::Protocol(format!("spawn cert-broker thread: {e}")))?
@@ -425,6 +438,7 @@ pub fn provision(
     target: &ZoneTarget,
     cfg: &super::config::TunnelConfig,
     names_version: u64,
+    have: Option<&[String]>,
 ) -> Result<ZoneOutcome, ZoneBrokerError> {
     if let Some(e) = cfg.token_read_error.as_deref() {
         return Err(ZoneBrokerError::Broker(BrokerError::Protocol(format!(
@@ -443,6 +457,7 @@ pub fn provision(
         names_version,
         &key,
         cert_broker::now_unix(),
+        have,
         &mut http_post,
     )?;
     if let ZoneOutcome::Issued(i) = &outcome {
@@ -572,7 +587,7 @@ mod tests {
     fn a_409_without_the_primary_asks_nothing_more() {
         let key = KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap();
         let mut calls = 0;
-        let out = request_zone(&target(), "alice", "tok", 1, &key, 0, &mut |_| {
+        let out = request_zone(&target(), "alice", "tok", 1, &key, 0, None, &mut |_| {
             calls += 1;
             Ok((409, r#"{"error":"names_refused","names":["*.alice.partner.example"],"missing":[{"name":"alice.partner.example","reason":"pending_dns","retryAfter":60}]}"#.into()))
         })
@@ -594,7 +609,7 @@ mod tests {
     fn a_reason_outside_the_set_stops_without_asking_again() {
         let key = KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap();
         let mut calls = 0;
-        let out = request_zone(&target(), "alice", "tok", 1, &key, 0, &mut |_| {
+        let out = request_zone(&target(), "alice", "tok", 1, &key, 0, None, &mut |_| {
             calls += 1;
             Ok((409, r#"{"error":"names_refused","names":["alice.partner.example"],"missing":[{"name":"*.alice.partner.example","reason":"moon_phase"}]}"#.into()))
         })
@@ -609,7 +624,7 @@ mod tests {
     fn the_reask_sends_exactly_the_issuable_names() {
         let key = KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap();
         let mut bodies: Vec<Value> = Vec::new();
-        let _ = request_zone(&target(), "alice", "tok", 1, &key, 0, &mut |b| {
+        let _ = request_zone(&target(), "alice", "tok", 1, &key, 0, None, &mut |b| {
             bodies.push(serde_json::from_str(b).unwrap());
             if bodies.len() == 1 {
                 Ok((409, r#"{"error":"names_refused","names":["alice.partner.example"],"missing":[{"name":"*.alice.partner.example","reason":"not_assigned"}]}"#.into()))
@@ -628,11 +643,120 @@ mod tests {
     fn a_409_that_trims_nothing_is_an_error() {
         let key = KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap();
         let mut calls = 0;
-        let out = request_zone(&target(), "alice", "tok", 1, &key, 0, &mut |_| {
+        let out = request_zone(&target(), "alice", "tok", 1, &key, 0, None, &mut |_| {
             calls += 1;
             Ok((409, r#"{"error":"names_refused","names":["alice.partner.example","*.alice.partner.example"],"missing":[]}"#.into()))
         });
         assert!(matches!(out, Err(ZoneBrokerError::Protocol(_))), "{out:?}");
         assert_eq!(calls, 1);
+    }
+
+    /// F1: when the installed chain (not yet due) already covers what a 409
+    /// would issue, nothing more is asked: no fresh chain for the same
+    /// names. With no such chain, the re-ask goes out as before.
+    #[test]
+    fn a_409_for_names_already_held_asks_nothing_more() {
+        let key = KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap();
+        let held = vec!["alice.partner.example".to_string()];
+        let refused = r#"{"error":"names_refused","names":["alice.partner.example"],"missing":[{"name":"*.alice.partner.example","reason":"pending_dns","retryAfter":60}]}"#;
+        let mut calls = 0;
+        let out = request_zone(&target(), "alice", "tok", 1, &key, 0, Some(&held), &mut |_| {
+            calls += 1;
+            Ok((409, refused.into()))
+        })
+        .unwrap();
+        assert_eq!(calls, 1, "the held names are not asked for again");
+        assert!(matches!(&out, ZoneOutcome::Refused(m) if m[0].reason == Reason::PendingDns), "{out:?}");
+        let mut calls = 0;
+        let _ = request_zone(&target(), "alice", "tok", 1, &key, 0, None, &mut |_| {
+            calls += 1;
+            Ok((409, refused.into()))
+        });
+        assert_eq!(calls, 2, "with nothing held the box asks once more");
+    }
+
+    /// One server that answers every request with `answer` and counts the
+    /// requests it read.
+    fn serve(answer: String) -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+        use std::io::{Read, Write};
+        let l = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let url = format!("http://127.0.0.1:{}/cert", l.local_addr().unwrap().port());
+        let hits = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let h = hits.clone();
+        std::thread::spawn(move || {
+            for sock in l.incoming() {
+                let Ok(mut sock) = sock else { continue };
+                let _ = sock.set_read_timeout(Some(std::time::Duration::from_secs(5)));
+                let mut buf = Vec::new();
+                let mut chunk = [0u8; 4096];
+                loop {
+                    let Ok(n) = sock.read(&mut chunk) else { break };
+                    if n == 0 {
+                        break;
+                    }
+                    buf.extend_from_slice(&chunk[..n]);
+                    let t = String::from_utf8_lossy(&buf).to_string();
+                    if let Some(end) = t.find("\r\n\r\n") {
+                        let len: usize = t[..end]
+                            .lines()
+                            .find_map(|l| l.to_ascii_lowercase().strip_prefix("content-length:").map(|v| v.trim().parse().unwrap_or(0)))
+                            .unwrap_or(0);
+                        if buf.len() >= end + 4 + len {
+                            break;
+                        }
+                    }
+                }
+                h.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                let _ = sock.write_all(answer.as_bytes());
+            }
+        });
+        (url, hits)
+    }
+
+    fn http(status: &str, extra: &str, body: &str) -> String {
+        format!("HTTP/1.1 {status}\r\nContent-Type: application/json\r\n{extra}Content-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len())
+    }
+
+    /// Note 3: a 307 or 308 from the broker is not followed, on the k2.dev
+    /// path and the zone path alike, so the token in the body never reaches
+    /// the redirect target.
+    #[test]
+    fn a_redirect_is_never_followed_with_the_token() {
+        let (target_url, target_hits) = serve(http("200 OK", "", r#"{"cert":"x","names":[]}"#));
+        for code in ["307 Temporary Redirect", "308 Permanent Redirect"] {
+            let (url, hits) = serve(http(code, &format!("Location: {target_url}\r\n"), ""));
+            let _url = crate::test_env::EnvVar::set(cert_broker::BROKER_URL_ENV, &url);
+            let k2 = cert_broker::request_cert("CSR", "alice", "tok_secret");
+            assert!(k2.is_err(), "{code}: the k2.dev path reads a redirect as an error: {k2:?}");
+            let zone = http_post(&request_body("CSR", "alice", "tok_secret", &[], 1)).expect("an answer");
+            assert_eq!(zone.0, code[..3].parse::<u16>().unwrap(), "{code}: the zone path sees the redirect itself");
+            assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 2, "{code}");
+        }
+        assert_eq!(target_hits.load(std::sync::atomic::Ordering::SeqCst), 0, "the redirect target got no request");
+    }
+
+    /// Note 3: an answer longer than the cap is refused on both paths.
+    #[test]
+    fn an_oversized_answer_is_refused() {
+        let big = format!(r#"{{"cert":"{}"}}"#, "A".repeat(cert_broker::MAX_ANSWER as usize));
+        let (url, _) = serve(http("200 OK", "", &big));
+        let _url = crate::test_env::EnvVar::set(cert_broker::BROKER_URL_ENV, &url);
+        match cert_broker::request_cert("CSR", "alice", "tok") {
+            Err(BrokerError::Protocol(d)) => assert!(d.contains("longer than"), "{d}"),
+            other => panic!("the k2.dev path must refuse it: {other:?}"),
+        }
+        match http_post("{}") {
+            Err(BrokerError::Protocol(d)) => assert!(d.contains("longer than"), "{d}"),
+            other => panic!("the zone path must refuse it: {other:?}"),
+        }
+    }
+
+    /// Note 4: an unreachable broker on a zone request says so in the zone's
+    /// words, never the k2.dev path's "refusing to start E2E TLS".
+    #[test]
+    fn an_unreachable_broker_on_a_zone_request_reads_as_a_zone_retry() {
+        let e = ZoneBrokerError::Broker(BrokerError::Unreachable("connect refused".into())).to_string();
+        assert!(e.contains("zone certificate") && e.contains("asked again later"), "{e}");
+        assert!(!e.contains("refusing to start"), "{e}");
     }
 }

@@ -67,6 +67,37 @@ pub const CERT_ISSUE_TIMEOUT: Duration = Duration::from_secs(240);
 /// (whole seconds, from [`CERT_ISSUE_TIMEOUT`]).
 pub const CERT_CLIENT_TIMEOUT_HEADER: &str = "X-K2-Cert-Client-Timeout";
 
+/// Most bytes read from one broker answer: a chain of a few certificates
+/// and the JSON around it fit many times over. A longer answer is refused.
+pub const MAX_ANSWER: u64 = 256 * 1024;
+
+/// The HTTP client for every broker call (the k2.dev and the per-zone
+/// requests): the issue timeout, and redirects never followed, so the
+/// tunnel token in the body never goes to another address (a 307 or 308 is
+/// answered as itself and read as an error).
+pub(crate) fn http_client() -> Result<reqwest::blocking::Client, BrokerError> {
+    reqwest::blocking::Client::builder()
+        .timeout(CERT_ISSUE_TIMEOUT)
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .map_err(|e| BrokerError::Unreachable(format!("http client build failed: {e}")))
+}
+
+/// Read a broker answer's body, at most [`MAX_ANSWER`] bytes.
+pub(crate) fn read_answer(resp: reqwest::blocking::Response) -> Result<String, BrokerError> {
+    use std::io::Read;
+    let mut buf = Vec::new();
+    resp.take(MAX_ANSWER + 1)
+        .read_to_end(&mut buf)
+        .map_err(|e| BrokerError::Protocol(format!("read broker response body: {e}")))?;
+    if buf.len() as u64 > MAX_ANSWER {
+        return Err(BrokerError::Protocol(format!(
+            "broker answer longer than {MAX_ANSWER} bytes; refused"
+        )));
+    }
+    String::from_utf8(buf).map_err(|e| BrokerError::Protocol(format!("broker answer is not UTF-8: {e}")))
+}
+
 /// Resolve the broker base URL: `K2_CERT_BROKER_URL` if set (non-blank),
 /// else [`DEFAULT_BROKER_URL`].
 pub fn broker_url() -> String {
@@ -221,10 +252,7 @@ pub fn request_cert(
     token: &str,
 ) -> Result<String, BrokerError> {
     let url = broker_url();
-    let client = reqwest::blocking::Client::builder()
-        .timeout(CERT_ISSUE_TIMEOUT)
-        .build()
-        .map_err(|e| BrokerError::Unreachable(format!("http client build failed: {e}")))?;
+    let client = http_client()?;
 
     let body = serde_json::json!({
         "csr": csr_pem,
@@ -248,9 +276,7 @@ pub fn request_cert(
     // `reqwest`'s `json` feature isn't enabled in this crate (only
     // `blocking`+`rustls-tls`), so we read text and parse with serde_json —
     // same pattern as the lease loop.
-    let text = resp
-        .text()
-        .map_err(|e| BrokerError::Protocol(format!("read broker response body: {e}")))?;
+    let text = read_answer(resp)?;
 
     if status.is_success() {
         let parsed: CertResponse = serde_json::from_str(&text).map_err(|e| {

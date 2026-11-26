@@ -65,6 +65,14 @@ impl Schedule {
 /// The longest `retryAfter` honoured as given (a day); longer is capped.
 const RETRY_AFTER_MAX: u64 = 24 * 60 * 60;
 
+/// The shortest `retryAfter` honoured; shorter is raised to it.
+const RETRY_AFTER_MIN: u64 = 30;
+
+/// After a reason that is not retried, the zone is not asked again for this
+/// long, also when its chain falls due for renewal (or until the list's
+/// version changes).
+pub const NOT_RETRIED_FLOOR: i64 = 24 * 60 * 60;
+
 #[derive(Debug, Clone, Default)]
 struct ZoneState {
     /// Not before this time (Unix seconds).
@@ -168,7 +176,9 @@ fn plan_retry(st: &mut ZoneState, missing: &[Missing], version: u64, now: i64, s
     let mut next: Option<i64> = None;
     let mut blocked = false;
     for m in missing {
-        let wait = m.retry_after.map_or_else(|| schedule.backoff_after(1), |s| s.min(RETRY_AFTER_MAX) as i64);
+        let wait = m
+            .retry_after
+            .map_or_else(|| schedule.backoff_after(1), |s| s.clamp(RETRY_AFTER_MIN, RETRY_AFTER_MAX) as i64);
         match m.reason.retry() {
             Retry::Always => next = Some(next.map_or(now + wait, |n| n.min(now + wait))),
             Retry::Once if !st.challenge_retried => {
@@ -180,7 +190,10 @@ fn plan_retry(st: &mut ZoneState, missing: &[Missing], version: u64, now: i64, s
     }
     match next {
         Some(t) => st.next_try = t,
-        None if blocked => st.blocked_at = Some(version),
+        None if blocked => {
+            st.blocked_at = Some(version);
+            st.next_try = now + NOT_RETRIED_FLOOR;
+        }
         None => {}
     }
 }
@@ -189,6 +202,13 @@ fn plan_retry(st: &mut ZoneState, missing: &[Missing], version: u64, now: i64, s
 pub fn tick(now: i64, schedule: &Schedule) -> BTreeMap<String, Step> {
     let mut out = BTreeMap::new();
     if k2_core::airgap::enabled() {
+        return out;
+    }
+    // The switch first, without the token: a box with the switch off (and
+    // no list it could hold) never reads the vault here.
+    let quick = k2_core::tunnel::config::load_without_token().unwrap_or_default();
+    let held = names::current();
+    if names::mode_for(&quick) != Mode::On && (held.is_some() || !names::store_path().exists()) {
         return out;
     }
     let Ok(cfg) = k2_core::tunnel::config::load() else {
@@ -260,7 +280,10 @@ fn zone_step(
     if names_changed && last_change.is_some_and(|t| now < t + schedule.debounce.as_secs() as i64) {
         return Step::Waiting("debounce");
     }
-    let result = zone_broker::provision(target, cfg, version);
+    // F1: a chain held and not yet due already covers what a 409 would
+    // issue again; the broker is then not asked for a fresh copy.
+    let have = checked.as_ref().filter(|_| !renew_due).map(|(_, c)| c.names.clone());
+    let result = zone_broker::provision(target, cfg, version, have.as_deref());
     let mut r = renewer();
     let st = r.zones.entry(target.zone.clone()).or_default();
     match result {

@@ -91,6 +91,7 @@ part_web() {
     step "brand corpus collection, stand-in binary"; bash tests/garden/collect-outputs.sh
     step "k2.dev report on a stand-in corpus";     bash tests/garden/k2dev-report.sh
     step "no code fetches a provenance id";        bash tests/garden/provenance-no-fetch.sh
+    step "private-names gate on made-up lists";    bash tests/garden/private-names-gate.sh
     step "ceiling-zero gate on scratch repos";     bash tests/garden/ceiling-zero-gate.sh
     step "licence gate on fixture lockfiles";      bash tests/garden/licence-gate.sh
     step "the brand mark is static data (only its reader reads it)"; bash scripts/brand/mark-static-gate.sh

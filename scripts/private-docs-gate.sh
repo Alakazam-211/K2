@@ -7,6 +7,8 @@
 # `.k2/` is gitignored, so these docs can only leak via a deliberate
 # `git add -f` — this gate makes that a CI failure instead of an incident.
 #
+#   bash scripts/private-docs-gate.sh [--require-list]
+#
 # Wired into .github/workflows/checks.yml next to k2-home-gate.sh, and the
 # K2 Compute gate (scripts/ci/checks.sh web).
 #
@@ -36,3 +38,9 @@ if [ -n "$hits" ]; then
     exit 1
 fi
 echo "private-docs-gate: OK"
+
+# The private names: no person, machine, box or workspace name from the
+# private list (kept outside the tree) in what the CLI prints. With no list
+# it says so and skips; --require-list or K2_PRIVATE_NAMES_REQUIRED=1 (the
+# release) makes a missing list fail. Read scripts/private-names-gate.py.
+python3 scripts/private-names-gate.py "$@"

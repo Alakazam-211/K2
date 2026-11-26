@@ -208,6 +208,9 @@ jobs:
       - name: No code fetches a provenance id
         run: bash tests/garden/provenance-no-fetch.sh
 
+      - name: Private-names gate on made-up lists
+        run: bash tests/garden/private-names-gate.sh
+
       - name: Ceiling-zero gate on scratch repos
         run: bash tests/garden/ceiling-zero-gate.sh
 

@@ -1,0 +1,4 @@
+# Public terms the CLI prints that a private name list may also hold, for
+# scripts/private-names-gate.py: <sha256 of the lowercased word><TAB><reason>.
+# Only a word that is public anyway goes here (a wire value, a public endpoint).
+a6fadb1e873cdcbfaf3eae94427506c5a3e7beef3c00c259d4ef89b3539b1765	the App push channel value for the companion phone app (crates/k2-core/src/skin_app_push.rs): a wire value

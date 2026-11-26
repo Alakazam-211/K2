@@ -133,6 +133,9 @@ pub mod clone;
 // Agent-proposed clones held for a person (prd-clone-carries-threads-and-vault-v1 §4.4).
 pub mod clone_proposals;
 pub mod companion;
+/// K5 SOC 2 report card, R0 (build-k5-report-card-r0-v1): the evidence
+/// store under `~/.k2/compliance/` and the collector framework. Off by default.
+pub mod compliance;
 // K2 compute nodes, controller side (prd-k2-compute-nodes-v1).
 pub mod compute;
 // Phase 2.5e: workspace-to-workspace connections registry (relocated

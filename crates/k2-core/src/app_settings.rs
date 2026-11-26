@@ -1060,6 +1060,65 @@ pub struct AppSettings {
     /// `feedback_brief::ticket_rules`.
     #[serde(default)]
     pub tickets: TicketSettings,
+    /// K5 compliance (build-k5-report-card-r0-v1 §8). Off by default: only
+    /// the Owner turns the SOC 2 report card's evidence collection on.
+    #[serde(default)]
+    pub compliance: ComplianceSettings,
+}
+
+/// Settings → Logs → Compliance (build-k5-report-card-r0-v1 §8).
+///
+/// **Off by default.** While `enabled` is false no scheduler runs, nothing
+/// is written to `~/.k2/compliance/` (the folder isn't created), and the
+/// report card can only be shown from an on-demand, in-memory run. Only the
+/// Owner turns it on or off (the Owner-only setting route is a later item);
+/// turning it off stops the scheduler and keeps the stored evidence.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ComplianceSettings {
+    /// Collect and keep evidence on a schedule. Default false.
+    #[serde(default)]
+    pub enabled: bool,
+    /// Retention target for logs and evidence, in days. Default 365 (PRD
+    /// §8.2.1). Evidence is kept `max(365, retentionDays)` days.
+    #[serde(default = "default_compliance_retention_days")]
+    pub retention_days: u32,
+    /// Days an OS security update may wait before it is a gap. Default 14
+    /// (PRD §6.3 CC7.1).
+    #[serde(default = "default_compliance_os_patch_days")]
+    pub os_patch_days: u32,
+}
+
+/// `compliance.retentionDays` bounds (inclusive).
+pub const COMPLIANCE_RETENTION_DAYS_RANGE: (u32, u32) = (30, 3650);
+/// `compliance.osPatchDays` bounds (inclusive).
+pub const COMPLIANCE_OS_PATCH_DAYS_RANGE: (u32, u32) = (1, 90);
+
+fn default_compliance_retention_days() -> u32 {
+    365
+}
+
+fn default_compliance_os_patch_days() -> u32 {
+    14
+}
+
+// Not derive(Default): that would give 0 days.
+impl Default for ComplianceSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            retention_days: default_compliance_retention_days(),
+            os_patch_days: default_compliance_os_patch_days(),
+        }
+    }
+}
+
+impl ComplianceSettings {
+    /// How long evidence is kept: `max(365, retentionDays)`, so lowering the
+    /// target never deletes evidence early (§2.6, §8).
+    pub fn evidence_retention_days(&self) -> u32 {
+        self.retention_days.max(crate::compliance::store::MIN_RETENTION_DAYS)
+    }
 }
 
 /// Settings → Tickets: the brief rule, the assignee rule and the default
@@ -1464,6 +1523,7 @@ impl Default for AppSettings {
             wake_scheduler: WakeSchedulerSettings::default(),
             keep_awake: KeepAwakeSettings::default(),
             tickets: TicketSettings::default(),
+            compliance: ComplianceSettings::default(),
         }
     }
 }
@@ -2063,6 +2123,15 @@ pub fn update(mut partial: serde_json::Value) -> Result<AppSettings, String> {
         }
     }
 
+    for (key, value, (lo, hi)) in [
+        ("compliance.retentionDays", merged.compliance.retention_days, COMPLIANCE_RETENTION_DAYS_RANGE),
+        ("compliance.osPatchDays", merged.compliance.os_patch_days, COMPLIANCE_OS_PATCH_DAYS_RANGE),
+    ] {
+        if !(lo..=hi).contains(&value) {
+            return Err(format!("{key} must be {lo}-{hi} (got {value})"));
+        }
+    }
+
     let mut merged = merged;
     merged.default_models.retain(|_, m| !m.trim().is_empty());
     save(&merged)?;
@@ -2355,6 +2424,52 @@ mod tests {
         let merged = update(serde_json::json!({ "gardenAccess": true })).expect("true is a no-op");
         assert!(merged.garden_access);
         assert!(reset().expect("reset").garden_access, "reset keeps it on");
+    }
+
+    /// K5 compliance (build-k5-report-card-r0-v1 §8, B-1): off by default,
+    /// 365 / 14 days; the keys survive the load/update round-trip; a value
+    /// out of range is refused with nothing written; evidence retention is
+    /// never under 365 days.
+    #[test]
+    fn compliance_settings_default_off_and_round_trip() {
+        let _g = TEST_LOCK.lock();
+        let _home = HomeGuard::new();
+        let s = load();
+        assert_eq!(s.compliance, ComplianceSettings::default());
+        assert!(!s.compliance.enabled, "compliance is off by default");
+        assert_eq!(s.compliance.retention_days, 365);
+        assert_eq!(s.compliance.os_patch_days, 14);
+        let from_old_file: AppSettings = serde_json::from_value(serde_json::json!({})).expect("empty file");
+        assert!(!from_old_file.compliance.enabled);
+        assert_eq!(from_old_file.compliance.retention_days, 365);
+        let partial: ComplianceSettings = serde_json::from_value(serde_json::json!({"enabled": true})).expect("partial");
+        assert_eq!((partial.retention_days, partial.os_patch_days), (365, 14), "missing keys take the defaults, not 0");
+
+        let merged = update(serde_json::json!({ "compliance": { "enabled": true, "retentionDays": 400 } })).expect("valid");
+        assert!(merged.compliance.enabled);
+        assert_eq!(merged.compliance.retention_days, 400);
+        assert_eq!(merged.compliance.os_patch_days, 14, "untouched key kept");
+        let back = load();
+        assert_eq!(back.compliance, merged.compliance, "keys survive the round-trip");
+        let json = serde_json::to_value(&back).expect("ser");
+        assert_eq!(json["compliance"]["retentionDays"], 400);
+        assert_eq!(json["compliance"]["osPatchDays"], 14);
+
+        for bad in [
+            serde_json::json!({ "compliance": { "retentionDays": 29 } }),
+            serde_json::json!({ "compliance": { "retentionDays": 3651 } }),
+            serde_json::json!({ "compliance": { "osPatchDays": 0 } }),
+            serde_json::json!({ "compliance": { "osPatchDays": 91 } }),
+        ] {
+            let err = update(bad.clone()).expect_err("out of range refused");
+            assert!(err.contains("compliance."), "{bad}: {err}");
+        }
+        assert_eq!(load().compliance.retention_days, 400, "nothing written on refusal");
+
+        let mut c = ComplianceSettings { retention_days: 30, ..ComplianceSettings::default() };
+        assert_eq!(c.evidence_retention_days(), 365, "lowering the target never shortens evidence retention");
+        c.retention_days = 3650;
+        assert_eq!(c.evidence_retention_days(), 3650);
     }
 
     /// Settings → Tickets (0.45.4): both rules default to warn and no

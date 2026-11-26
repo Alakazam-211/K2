@@ -16,7 +16,8 @@
 #    card filter: with cards off (no daemon, no token) a ` #if-cards` line
 #    is dropped and a ` #if-no-cards` line loses its tag. `k2 study` is
 #    _catalog.txt and `k2 study --help` is _usage.txt. Every text file is
-#    a topic's page, one of those two, or the cards-only page (CARDS_ONLY).
+#    a topic's page, one of those two, the cards-only page (CARDS_ONLY) or
+#    the card-tiers part of it (TIERS_ONLY).
 # 2. With --base REV: `git show REV:cli/k2` runs beside the CLI under test
 #    (CLI_UNDER_TEST). Every topic of either, each page as text and as
 #    JSON, the list, the list as JSON and the usage: same bytes, same exit.
@@ -64,6 +65,10 @@ BASH_PAGES="app-api app-errors live"
 # A page only shown while permission cards are on. That needs a daemon, so
 # this test can't print it; tests/cli/permission_teach.sh does, on a stub.
 CARDS_ONLY="permissions"
+# The permissions page's card-tiers part: appended only while the card
+# tiers are on (the daemon's answer: `_study_page_permissions_tiers`, k5's
+# `pages::with_tiers`), so this test can't print it either.
+TIERS_ONLY="_permissions-tiers"
 
 pass=0
 fail=0
@@ -109,7 +114,7 @@ same() {
 echo "== the CLI prints cli/text/study =="
 ids="$(topics "$NEW")"
 [ "$(printf '%s\n' "$ids" | wc -l | tr -d ' ')" -gt 50 ] || { echo "FAIL: only these topics: $ids" >&2; exit 1; }
-seen=" _catalog _usage $CARDS_ONLY "
+seen=" _catalog _usage $CARDS_ONLY $TIERS_ONLY "
 for id in $ids; do
     got="$SANDBOX/out/page"
     run "$NEW" "$got" study "$id"

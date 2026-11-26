@@ -278,7 +278,7 @@ class H(BaseHTTPRequestHandler):
             state["polls"] += 1
             if state["label"] == "install-fails":
                 out = login("failed", done=True,
-                            error="The server could not install Claude: installer exited 6: curl: (6) Could not resolve host")
+                            error="The server could not install Claude. Ask an Admin to check the server log.")
             elif state["label"] == "needs-install" and state["polls"] <= 2:
                 out = login("installing")
             elif state["input"] is not None:
@@ -537,7 +537,7 @@ set +e
 out="$(owner llm tokens add claude install-fails --device </dev/null 2>"$WORK/err")"; rc=$?
 set -e
 assert_eq "failed install: exit 1" "$rc" "1"
-assert_contains "the server's words" "$(cat "$WORK/err")" "sign-in failed: The server could not install Claude: installer exited 6: curl: (6) Could not resolve host"
+assert_contains "the server's words" "$(cat "$WORK/err")" "sign-in failed: The server could not install Claude. Ask an Admin to check the server log."
 
 # ── 4. pins + API keys ───────────────────────────────────────────────
 echo "== pins =="

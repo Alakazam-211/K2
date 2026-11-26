@@ -1393,7 +1393,7 @@ async fn a_missing_cli_is_installed_then_its_sign_in_starts() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_failed_install_ends_the_sign_in_with_the_installers_words() {
+async fn a_failed_install_ends_the_sign_in_with_plain_words() {
     let env = setup();
     let d = futures_block(test_harness::start(OWNER));
     reset_wallet_tables();
@@ -1412,10 +1412,11 @@ async fn a_failed_install_ends_the_sign_in_with_the_installers_words() {
     let st = poll_login(port, &login_id, |l| l["done"] == true);
     assert_eq!(st["state"], "failed", "{st}");
     let err = st["error"].as_str().expect("error");
-    assert!(err.contains("could not install Claude"), "{err}");
-    assert!(err.contains("Could not resolve host: install.example.test"), "the installer's own words: {err}");
-    assert!(!err.contains("os error"), "never the raw spawn error: {err}");
-    assert!(err.chars().count() < 800, "bounded: {err}");
+    assert_eq!(err, k2_daemon::llm_accounts_runtime::install_failed_words(k2_core::llm_accounts::Tool::Claude), "{st}");
+    assert!(err.ends_with("could not install Claude. Ask an Admin to check the server log."), "{err}");
+    // The installer's own words (a host, a path) stay in the daemon log.
+    assert!(!st.to_string().contains("install.example.test"), "{st}");
+    assert!(!st.to_string().contains("os error"), "never the raw spawn error: {st}");
     assert_eq!(claude_argv_runs(&env), 0, "no sign-in ran");
     let list = js(&get(port, "/cli/llm/accounts/list", OWNER));
     assert!(tool_doc(&list, "claude")["accounts"].as_array().unwrap().is_empty(), "the half-made token is gone: {list}");

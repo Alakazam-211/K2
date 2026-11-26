@@ -145,18 +145,17 @@ describe('LlmLoginSheet while the CLI installs', () => {
     expect(screen.getByRole('button', { name: 'Open sign-in page' })).toBeTruthy()
   })
 
-  it('a failed install shows the installer’s own words', async () => {
+  it('a failed install shows the server’s plain words', async () => {
     seedDoc()
     h.addLogin.mockImplementation(async () => ({ account: { id: 'acc_new' }, login: login() }))
     h.loginStatus.mockImplementation(async () => login())
     await start()
-    const words = `${PRODUCT_NAME} could not install Claude: installer exited 6: curl: (6) Could not resolve host`
+    const words = `${PRODUCT_NAME} could not install Claude. Ask an Admin to check the server log.`
     h.loginStatus.mockImplementation(async () => login({ state: 'failed', done: true, error: words }))
     await poll()
     expect(screen.queryByTestId('llm-login-installing')).toBeNull()
     const note = screen.getByTestId('dialog-error').textContent ?? ''
-    expect(note).toContain('Could not resolve host')
-    expect(note).toContain('could not install Claude')
+    expect(note).toContain(words)
     expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy()
   })
 })

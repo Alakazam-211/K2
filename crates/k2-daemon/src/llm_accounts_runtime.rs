@@ -939,7 +939,9 @@ fn after_install(login_id: &str, tool: Tool, spec: LaunchSpec, outcome: Result<(
 
 /// Install `program` on a thread of its own (an installer can take
 /// minutes: never on a request thread), then call `then` with `Ok`, or
-/// `Err` holding the words a login shows ([`install_failed_words`]).
+/// `Err` holding the words a login shows ([`install_failed_words`]: plain
+/// words only; the installer's own output goes to the daemon log, as it
+/// may name the home folder, the user or a proxy host).
 /// Server and person sign-ins both start their installs here. Counted
 /// with the sign-in watchers, so a test waiting for quiet waits for it.
 pub(crate) fn install_in_background<F>(thread_name: String, tool: Tool, program: String, then: F) -> std::io::Result<()>
@@ -948,7 +950,10 @@ where
 {
     WATCHERS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     let spawned = std::thread::Builder::new().name(thread_name).spawn(move || {
-        let outcome = install_cli(&program).map_err(|e| install_failed_words(tool, &e));
+        let outcome = install_cli(&program).map_err(|e| {
+            log_install_failure(tool, &program, &e);
+            install_failed_words(tool)
+        });
         then(outcome);
         WATCHERS.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
     });
@@ -992,20 +997,32 @@ pub fn cli_installable(tool: Tool) -> bool {
     k2_core::terminal::ensure_cli::fixed_install_command(tool.program()).is_some()
 }
 
-/// The longest installer message a login carries.
-pub const INSTALL_ERROR_MAX: usize = 600;
+/// The longest installer message the daemon log carries for one install.
+const INSTALL_LOG_MAX: usize = 600;
 
-fn install_failed_words(tool: Tool, err: &str) -> String {
+/// What a failed install's sign-in says. The same for everyone: the
+/// installer's own words are in the daemon log ([`log_install_failure`]).
+pub fn install_failed_words(tool: Tool) -> String {
+    format!("{PRODUCT_NAME} could not install {}. Ask an Admin to check the server log.", tool.display())
+}
+
+/// The installer's own words, on one line and bounded, for the daemon
+/// log only.
+fn install_log_line(tool: Tool, program: &str, err: &str) -> String {
     let flat: String = err.split_whitespace().collect::<Vec<_>>().join(" ");
-    let words = if flat.chars().count() > INSTALL_ERROR_MAX {
-        let cut: String = flat.chars().take(INSTALL_ERROR_MAX).collect();
+    let words = if flat.chars().count() > INSTALL_LOG_MAX {
+        let cut: String = flat.chars().take(INSTALL_LOG_MAX).collect();
         format!("{cut}…")
     } else if flat.is_empty() {
         "the installer gave no reason".to_string()
     } else {
         flat
     };
-    format!("{PRODUCT_NAME} could not install {}: {words}", tool.display())
+    format!("[llm-accounts] installing {program} for a {} sign-in failed: {words}", tool.display())
+}
+
+fn log_install_failure(tool: Tool, program: &str, err: &str) {
+    k2_core::log_debug!("{}", install_log_line(tool, program, err));
 }
 
 /// The code of a sign-in refused because it would install a CLI and the
@@ -2953,14 +2970,16 @@ mod tests {
     }
 
     #[test]
-    fn install_failure_words_are_flat_bounded_and_name_the_tool() {
-        let w = install_failed_words(Tool::Codex, "installer exited 6:\n  curl: (6) no host\n");
-        assert!(w.ends_with("could not install Codex: installer exited 6: curl: (6) no host"), "{w}");
-        let long = "x".repeat(INSTALL_ERROR_MAX * 3);
-        let w = install_failed_words(Tool::Claude, &long);
-        assert!(w.chars().count() < INSTALL_ERROR_MAX + 80, "{}", w.len());
-        assert!(w.ends_with('…'));
-        assert!(install_failed_words(Tool::Grok, "  ").ends_with("the installer gave no reason"));
+    fn install_failure_words_are_plain_and_the_detail_is_for_the_log() {
+        let w = install_failed_words(Tool::Codex);
+        assert_eq!(w, format!("{PRODUCT_NAME} could not install Codex. Ask an Admin to check the server log."));
+        let line = install_log_line(Tool::Codex, "codex", "installer exited 6:\n  curl: (6) no host\n");
+        assert!(line.ends_with("installing codex for a Codex sign-in failed: installer exited 6: curl: (6) no host"), "{line}");
+        let long = "x".repeat(INSTALL_LOG_MAX * 3);
+        let line = install_log_line(Tool::Claude, "claude", &long);
+        assert!(line.chars().count() < INSTALL_LOG_MAX + 80, "{}", line.len());
+        assert!(line.ends_with('…'));
+        assert!(install_log_line(Tool::Grok, "grok", "  ").ends_with("the installer gave no reason"));
         let hint = not_installed_hint(Tool::Grok, "grok");
         assert!(hint.starts_with("Grok is not installed on this server") && hint.contains("grok command"), "{hint}");
     }

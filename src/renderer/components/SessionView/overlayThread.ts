@@ -29,6 +29,7 @@ import {
   type PendingMark,
 } from './threadOutbox'
 import { readPermissionCard, type PermissionCardData } from './permissionCardView'
+import { coerceLinkPreview, linkPreviewInText, type LinkPreview } from '@/lib/link-preview'
 
 // ── Permission cards (prd-agent-settings-cards-v1 rev 3.1 §4.2, §17.1) ────
 //
@@ -69,7 +70,7 @@ export const OVERLAY_SEARCH_PAGE_SIZE = 500
  *  bubble). */
 type DocExtras = Pick<
   OverlayDoc,
-  'widget' | 'author' | 'mine' | 'design' | 'attachments' | 'context' | 'stash' | 'clientMsgId' | 'deleted' | 'deletedAt' | 'deletedBy' | 'systemNotice' | 'imported'
+  'widget' | 'author' | 'mine' | 'design' | 'attachments' | 'context' | 'stash' | 'clientMsgId' | 'deleted' | 'deletedAt' | 'deletedBy' | 'systemNotice' | 'imported' | 'linkPreview'
 >
 function docExtras(src: Record<string, unknown>): DocExtras {
   const out: DocExtras = {}
@@ -107,6 +108,13 @@ function docExtras(src: Record<string, unknown>): DocExtras {
   if (attachments.length > 0) out.attachments = attachments
   const context = coerceThreadContext(src.context)
   if (context) out.context = context
+  // link-preview-v1: the preview, cleaned again (§6: untrusted sender
+  // text). Never on a tombstone, and never when its link isn't in the
+  // words the doc carries.
+  if (src.deleted !== true && src.linkPreview != null) {
+    const preview = coerceLinkPreview(src.linkPreview)
+    if (preview && (typeof src.body !== 'string' || linkPreviewInText(preview.url, src.body))) out.linkPreview = preview
+  }
   const stash = coerceStashOffer(src.stash)
   if (stash) out.stash = stash
   return out
@@ -455,6 +463,11 @@ export interface OverlayDoc {
    *  they lived on the Thread): its original author, as sent. Read only by
    *  the host that knows the shape (Feedback/ticket-thread-contract). */
   imported?: unknown
+  /** link-preview-v1: the link's card (title, site, description and an
+   *  image ref), fetched once by the sender's server. Untrusted sender text:
+   *  a socket frame hands it through as sent, so `LinkPreviewCard` cleans
+   *  it again (`coerceLinkPreview`). Absent on older servers. */
+  linkPreview?: LinkPreview | null
   /** Set by the renderer, never sent: the sender is this name, drawn as
    *  text only (no person or agent lookup). */
   senderName?: string

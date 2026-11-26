@@ -272,6 +272,13 @@ export const REPORTED_FEATURES = {
    *  on it; without it the old panel
    *  (Projects/project-chat-thread-contract.ts). */
   'project-chat-thread-v1': 'project-chat-thread-v1',
+  /** prd-link-previews-v1: Thread docs may carry `linkPreview` (text fields
+   *  and an image ref), the picture is read through
+   *  `GET /cli/thread/link-preview-image`, a person's message box asks
+   *  `POST /cli/link-preview/fetch` for a preview, and `thread/post` takes
+   *  `linkPreview`. Without it: no card, no chip and no field
+   *  (lib/link-preview). */
+  'link-preview-v1': 'link-preview-v1',
 } as const
 
 export type ReportedFeatureKey = keyof typeof REPORTED_FEATURES

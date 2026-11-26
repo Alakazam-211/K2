@@ -62,6 +62,7 @@ import {
 import { THREAD_JUMP_PILL_CSS } from './ThreadJumpPill'
 import { MessageFold, useFoldHost } from './MessageFold'
 import { THREAD_FOLD_CSS } from './messageFoldCss'
+import { LINK_PREVIEW_CSS, LinkPreviewCard } from './LinkPreviewCard'
 import { THREAD_SYSTEM_NOTICE_CSS, ThreadSystemNoticeRow } from './ThreadSystemNotice'
 import { parseSystemNotice, SYSTEM_NOTICE_FEATURE } from './systemNotice'
 import { FOOTER_BLUR_LAYERS, FOOTER_TINT_STOPS, FOOTER_TINT_STOPS_OPAQUE } from '@/components/ui/scrollEdgeLayers'
@@ -93,7 +94,10 @@ export const THREAD_ZEN_DESKTOP_TOKENS = {
   '--zen-border': 'var(--color-border)',
   '--zen-text': 'var(--color-text-primary)',
   '--zen-text-muted': 'var(--color-text-muted)',
-  '--zen-accent': 'var(--color-accent)',
+  // Quiet words that must still read at 4.5:1 on the raised fill (a link
+  // preview's host and description). A Garden falls back to its muted text.
+  '--zen-text-secondary': 'var(--color-text-secondary)',
+  '--zen-accent':'var(--color-accent)',
   '--zen-accent-text': 'var(--color-on-accent)',
   // The accent as a fill under on-accent text (4.5:1), the control edge
   // (3:1 on the page), the shared focus ring and the small type size: the
@@ -376,7 +380,7 @@ export function ThreadFooterFade({ top }: { top?: number | null }): JSX.Element 
 }
 
 export function ThreadZenStyles(): JSX.Element {
-  return <style data-thread-zen-styles="">{THREAD_ZEN_CSS + THREAD_CHAMFER_CSS + THREAD_TAIL_CSS + THREAD_FOOTER_FADE_CSS + THREAD_SENDER_CSS + THREAD_JUMP_PILL_CSS + THREAD_SYSTEM_NOTICE_CSS + THREAD_FOLD_CSS}</style>
+  return <style data-thread-zen-styles="">{THREAD_ZEN_CSS + THREAD_CHAMFER_CSS + THREAD_TAIL_CSS + THREAD_FOOTER_FADE_CSS + THREAD_SENDER_CSS + THREAD_JUMP_PILL_CSS + THREAD_SYSTEM_NOTICE_CSS + THREAD_FOLD_CSS + LINK_PREVIEW_CSS}</style>
 }
 
 /** The message list's padding and the space between messages (the
@@ -972,6 +976,10 @@ export const ThreadBubble = memo(function ThreadBubble({
           </span>
         </span>
       )}
+      {/* link-preview-v1: the link's card, above the words that carry it. */}
+      {kind === 'text' && item.doc.linkPreview != null ? (
+        <LinkPreviewCard preview={item.doc.linkPreview} text={text} docId={item.id} deleted={deleted} />
+      ) : null}
       {bubble && (runs && !mine ? (
         <div data-zen-bubble-row="" style={BUBBLE_ROW_STYLE}>
           {bubbleNode}

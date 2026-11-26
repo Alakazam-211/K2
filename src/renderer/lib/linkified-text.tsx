@@ -5,9 +5,13 @@
 import React, { type CSSProperties } from 'react'
 import { openOffOriginHttp } from '@/lib/open-off-origin-http'
 
-const URL_RE = /(https?:\/\/[^\s<>"'`]+)/gi
+/** An http(s) URL in plain text. Global: use it with `split` / `matchAll`
+ *  (never `exec` / `test`, which keep `lastIndex`). Shared with the link
+ *  preview's compose detection and its receiver check (`lib/link-preview`). */
+export const URL_RE = /(https?:\/\/[^\s<>"'`]+)/gi
 
-function trimTrailingPunct(url: string): { href: string; trail: string } {
+/** Split a matched URL from the sentence punctuation after it. */
+export function trimTrailingPunct(url: string): { href: string; trail: string } {
   // Keep balanced path punctuation; strip common sentence closers.
   let href = url
   let trail = ''
@@ -16,6 +20,17 @@ function trimTrailingPunct(url: string): { href: string; trail: string } {
     href = href.slice(0, -1)
   }
   return { href, trail }
+}
+
+/** Every http(s) link in `text`, after the trailing-punctuation trim, in
+ *  order: what `LinkifiedText` makes clickable. */
+export function linkHrefsIn(text: string): string[] {
+  const out: string[] = []
+  for (const m of text.matchAll(URL_RE)) {
+    const { href } = trimTrailingPunct(m[0])
+    if (href) out.push(href)
+  }
+  return out
 }
 
 /** Inline select styles — beats body.userSelect=none left by resize drags. */

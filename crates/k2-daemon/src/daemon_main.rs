@@ -755,6 +755,11 @@ async fn async_main() {
     // mode `off` = no notices, no sweep. MUST run after `init_database`:
     // the scanner reads `db::shared()` at once.
     crate::apps::disk_watch::spawn();
+    // SOC 2 report card B-6: the update job that came back `done` above
+    // (`reconcile_persisted_job`) gets its verification row's `applied_at`;
+    // on a Mac app install the first start on a new version checks the
+    // app's signature on its own thread. MUST run after `init_database`.
+    crate::update_verifications::after_db_open();
 
     // A held Sew session ends with its K2 login: every logout, revoke,
     // re-pair, removal, disable, password set and role change drops it at

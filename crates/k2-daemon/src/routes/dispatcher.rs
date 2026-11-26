@@ -4485,8 +4485,10 @@ async fn handle_one_request(
             // Rollback guard: only the owner (token or Owner-role login) may
             // ask for an older or the same version (allowDowngrade / reinstall).
             let caller_is_owner = super::http::may_override_daemon_version(&query, state.token.as_str());
+            // B-6: who started it, for the job's `update_verifications` row.
+            let started_by = crate::update_verifications::person_actor(&query, state.token.as_str());
             let r = tokio::task::spawn_blocking(move || {
-                crate::update_routes::handle_start(&body_bytes, event_tx, caller_is_owner)
+                crate::update_routes::handle_start(&body_bytes, event_tx, caller_is_owner, started_by)
             })
             .await
             .unwrap_or_else(|e| crate::cli_response::CliResponse::internal_error(format!("worker join: {e}")));

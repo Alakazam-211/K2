@@ -612,6 +612,8 @@ pub mod upstream_dial;
 // 0.46.3: tunnel splice provenance + proxy-target policy.
 pub mod splice_guard;
 pub mod update_routes;
+// SOC 2 report card B-6: each update's signature check, kept in k2.db.
+pub mod update_verifications;
 pub mod v2_session_map;
 pub mod v2_spawn;
 // Re-own a cell's folder tree on resume or fork without following a link.

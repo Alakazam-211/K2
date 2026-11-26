@@ -100,6 +100,9 @@ pub mod past_conversations;
 pub mod token_usage;
 /// Estimated API-equivalent cost for the ledger (LiteLLM table, MIT).
 pub mod usage_prices;
+/// What each update's signature check found (migration 0337, SOC 2 report
+/// card B-6).
+pub mod update_verifications;
 pub mod chat_user_archive;
 // K2 Connect "Clone to" — the pure bundle engine (inventory the three
 // state locations, scrub secrets, exclude bulk, tar/gz a manifest-driven

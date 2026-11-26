@@ -409,6 +409,14 @@ pub struct Job {
     /// without it.
     #[serde(skip)]
     pub version_override: bool,
+    /// B-6: who started this job (`owner-token` or `login:<id>`), for its
+    /// `update_verifications` row. `None` for a job no person started (a
+    /// job read back after a restart).
+    #[serde(skip)]
+    pub started_by: Option<String>,
+    /// B-6: when the job was made (unix ms).
+    #[serde(skip)]
+    pub started_at_ms: i64,
 }
 
 impl Job {
@@ -425,6 +433,8 @@ impl Job {
             target_known: true,
             engine: None,
             version_override: false,
+            started_by: None,
+            started_at_ms: crate::update_verifications::now_ms(),
         }
     }
 }
@@ -461,6 +471,18 @@ pub fn staged_target_version() -> Option<String> {
         .filter_map(|j| Semver::parse(&j.target_version).map(|v| (v, j.target_version.clone())))
         .max_by(|a, b| a.0.cmp(&b.0))
         .map(|(_, v)| v)
+}
+
+/// B-6: the jobs read back after the restart as `done` on `running` (the
+/// update they started is the version now running).
+pub(crate) fn done_job_ids(running: &str) -> Vec<String> {
+    jobs()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .values()
+        .filter(|j| j.phase == Phase::Done && j.target_known && j.target_version == running)
+        .map(|j| j.job_id.clone())
+        .collect()
 }
 
 /// Snapshot a job's state for the status route.
@@ -710,6 +732,8 @@ pub fn reconcile_persisted_job(running_version: &str) {
         target_known: rec.target_known,
         engine: None,
         version_override: false,
+        started_by: None,
+        started_at_ms: 0,
     };
     jobs()
         .lock()
@@ -726,7 +750,7 @@ pub fn reconcile_persisted_job(running_version: &str) {
 /// `TempHome` (the ONE shared env lock) FIRST, then this.
 #[cfg(test)]
 #[must_use = "bind the returned guard for the test's duration to serialize against other job tests"]
-fn clear_jobs_for_test() -> k2_core::test_env::SerialGuard {
+pub(crate) fn clear_jobs_for_test() -> k2_core::test_env::SerialGuard {
     // Env lock first (see `k2_core::test_env::serial`), then the job lock.
     static TEST_LOCK: StdMutex<()> = StdMutex::new(());
     let guard = k2_core::test_env::serial(&TEST_LOCK);
@@ -992,6 +1016,7 @@ pub fn handle_start(
     body: &[u8],
     event_tx: Option<std::sync::Arc<tokio::sync::broadcast::Sender<crate::events::WireEvent>>>,
     caller_is_owner: bool,
+    started_by: Option<String>,
 ) -> CliResponse {
     if let Some(r) = updates_off_refusal() {
         return r;
@@ -1080,7 +1105,10 @@ pub fn handle_start(
     };
 
     let job_id = create_job(&target);
-    update_job(&job_id, |j| j.version_override = version_override);
+    update_job(&job_id, |j| {
+        j.version_override = version_override;
+        j.started_by = started_by;
+    });
 
     // Detached worker: download + verify + stage. Runs on the blocking
     // pool so it NEVER ties up an accept-loop thread. The HTTP thread has
@@ -1272,56 +1300,97 @@ pub fn handle_app_update_progress(body: &[u8]) -> CliResponse {
 /// pipeline aborts (no staging, no further action). Runs on a detached
 /// worker thread spawned by [`handle_start`].
 fn run_download_stage(job_id: &str, artifact: &Artifact, version: &str) {
+    run_download_stage_with(k2_release_keys::UPDATER_KEYS, &fetch_bytes, job_id, artifact, version)
+}
+
+/// Why a start job's check didn't pass: its `update_verifications` result,
+/// the signing key when the signature had verified, and the job's error.
+struct CheckFailed {
+    result: &'static str,
+    key_id: Option<String>,
+    error: String,
+}
+
+fn check_failed(result: &'static str, key_id: Option<String>, error: impl Into<String>) -> CheckFailed {
+    CheckFailed { result, key_id, error: error.into() }
+}
+
+/// Download the binary and its `.sig2`, verify the signature with `keys`
+/// (MANDATORY), then the SHA-256. `Ok((binary, signing key id))` only when
+/// both pass.
+fn fetch_and_verify(
+    keys: &[k2_release_keys::TrustedKey],
+    fetch: &dyn Fn(&str) -> Result<Vec<u8>, String>,
+    job_id: &str,
+    artifact: &Artifact,
+    version: &str,
+) -> Result<(Vec<u8>, String), CheckFailed> {
+    use k2_core::update_verifications as uv;
     // SS4: only the U2/U3 signature counts. A manifest without `sig2` is a
     // release before 0.46.6 (or a broken publish): refuse before
     // downloading anything.
     let Some(sig2_url) = artifact.sig2.clone() else {
-        return fail_job(
-            job_id,
+        return Err(check_failed(
+            uv::RESULT_NO_SIG,
+            None,
             format!(
                 "this release has no sig2 for {}: releases before {} are signed only with the retired update key, which this daemon doesn't trust",
                 platform_key(),
                 k2_release_keys::FIRST_U2_SIGNED_VERSION
             ),
-        );
+        ));
     };
     set_phase(job_id, Phase::Downloading);
     k2_core::log_debug!(
         "[daemon] P3 update/download — job {job_id} downloading binary {}",
         artifact.url
     );
-    let bin = match fetch_bytes(&artifact.url) {
-        Ok(b) => b,
-        Err(e) => return fail_job(job_id, format!("download binary: {e}")),
-    };
+    let bin = fetch(artifact.url.as_str()).map_err(|e| check_failed(uv::RESULT_DOWNLOAD_FAILED, None, format!("download binary: {e}")))?;
     update_job(job_id, |j| {
         j.bytes = Some(bin.len() as u64);
         j.progress = Some(1.0);
     });
     k2_core::log_debug!("[daemon] P3 update/download — job {job_id} downloading sig2 {sig2_url}");
-    let sig = match fetch_bytes(&sig2_url) {
-        Ok(b) => b,
-        Err(e) => return fail_job(job_id, format!("download sig2: {e}")),
-    };
-    let sig_str = match String::from_utf8(sig) {
-        Ok(s) => s,
-        Err(e) => return fail_job(job_id, format!("sig2 not utf8: {e}")),
-    };
+    let sig = fetch(sig2_url.as_str()).map_err(|e| check_failed(uv::RESULT_DOWNLOAD_FAILED, None, format!("download sig2: {e}")))?;
+    let sig_str = String::from_utf8(sig).map_err(|e| check_failed(uv::RESULT_BAD_SIG, None, format!("sig2 not utf8: {e}")))?;
 
     // ── MANDATORY verify with the EMBEDDED update keys ──
     // Any failure is a HARD abort: no sha256, no staging, no swap.
     set_phase(job_id, Phase::Verifying);
     k2_core::log_debug!("[daemon] P3 update/download — job {job_id} verifying sig2");
-    match verify_daemon_update(k2_release_keys::UPDATER_KEYS, &bin, &sig_str, &platform_key(), version) {
-        Ok(v) => k2_core::log_debug!("[daemon] P3 update/download — job {job_id} signed by {} ({})", v.key_id, v.role),
-        Err(e) => return fail_job(job_id, format!("signature verify FAILED — aborting: {e}")),
-    }
+    let v = verify_daemon_update(keys, &bin, &sig_str, &platform_key(), version)
+        .map_err(|e| check_failed(uv::RESULT_BAD_SIG, None, format!("signature verify FAILED — aborting: {e}")))?;
+    k2_core::log_debug!("[daemon] P3 update/download — job {job_id} signed by {} ({})", v.key_id, v.role);
     // sha256 is the second integrity layer; only reached AFTER the
     // signature already validated.
     k2_core::log_debug!("[daemon] P3 update/download — job {job_id} verifying sha256");
     if !verify_sha256(&bin, &artifact.sha256) {
-        return fail_job(job_id, "sha256 mismatch — aborting");
+        return Err(check_failed(uv::RESULT_SHA_MISMATCH, Some(v.key_id), "sha256 mismatch — aborting"));
     }
+    Ok((bin, v.key_id))
+}
+
+/// [`run_download_stage`] with the trusted keys and the fetch passed in
+/// (tests sign with their own keys and serve the bytes from memory). B-6:
+/// every outcome of the check, failures included, is written to
+/// `update_verifications` once, before the job moves on or fails.
+pub(crate) fn run_download_stage_with(
+    keys: &[k2_release_keys::TrustedKey],
+    fetch: &dyn Fn(&str) -> Result<Vec<u8>, String>,
+    job_id: &str,
+    artifact: &Artifact,
+    version: &str,
+) {
+    let bin = match fetch_and_verify(keys, fetch, job_id, artifact, version) {
+        Ok((bin, key_id)) => {
+            crate::update_verifications::record_start(job_id, version, k2_core::update_verifications::RESULT_OK, Some(&key_id));
+            bin
+        }
+        Err(f) => {
+            crate::update_verifications::record_start(job_id, version, f.result, f.key_id.as_deref());
+            return fail_job(job_id, f.error);
+        }
+    };
 
     // Write the verified binary into the job stage dir (0755).
     let dir = job_stage_dir(job_id);

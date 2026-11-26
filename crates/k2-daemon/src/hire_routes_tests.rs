@@ -773,6 +773,46 @@ fn msg_who_answers_from_the_credential_not_the_body() {
     assert_eq!(r.status, "404 Not Found", "{}", r.body);
 }
 
+/// What `msg who` answers for delivery `id`, as the owner asks it.
+fn who_of(id: &str) -> Value {
+    let p: HashMap<String, String> = [("id".to_string(), id.to_string())].into_iter().collect();
+    let r = handle_cli(CLI_MSG_WHO, Who::Owner, false, b"", &p, None);
+    assert_eq!(r.status, "200 OK", "{}", r.body);
+    serde_json::from_str(&r.body).expect("who json")
+}
+
+/// A hired agent to send to, by handle.
+fn receiver() -> String {
+    let (_, b) = call(V1_HIRE, &owner(), true, json!({ "agent": { "role": "receiver" } }), None);
+    b["members"][0]["handle"].as_str().expect("handle").to_string()
+}
+
+/// A Member's or an Admin's `msg` is recorded as `user:<name>`, the same
+/// person its Chatter line names, never as the owner token (what `msg who`
+/// used to answer for every login); the owner token stays `owner-token`.
+#[test]
+fn msg_who_names_a_login_never_the_owner_token() {
+    let _home = k2_core::test_env::TempHome::new();
+    let to = receiver();
+    for (user, role) in [("ana", Role::Member), ("bea", Role::Admin)] {
+        k2_core::connect_users::add_user(user, "password123").expect("add");
+        k2_core::connect_users::set_role(user, role).expect("role");
+    }
+    let kind = crate::workspace_sessions_routes::CALLER_KIND_KEY;
+    for (caller, actor) in [("login:ana", "user:ana"), ("login:bea", "user:bea"), ("owner", "owner-token")] {
+        let p: HashMap<String, String> = [("workspace", to.as_str()), ("text", "hello"), ("from", "k2"), ("wake", "false"), (kind, caller)]
+            .into_iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect();
+        let r = crate::workspace_routes::dispatch("/cli/workspace/msg", &p).expect("msg route");
+        let v: Value = serde_json::from_str(&r.body).expect("msg json");
+        let id = v["deliveryId"].as_str().unwrap_or_else(|| panic!("{caller}: no delivery id: {v}"));
+        let w = who_of(id);
+        assert_eq!(w["actor"], actor, "{caller}: {w}");
+        assert_eq!(w["via"], "owner", "{caller}: {w}");
+    }
+}
+
 // ── agent templates (prd-agent-templates-v1 T1/T2) ──────────────────
 
 fn cli(path: &str, who: Who, post: bool, body: Value, q: &[(&str, &str)]) -> (u16, Value) {

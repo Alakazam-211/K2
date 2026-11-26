@@ -533,10 +533,15 @@ fn handle_workspace_msg(params: &HashMap<String, String>) -> CliResponse {
             actor: crate::routes::http::agent_actor_label(p),
             on_behalf_of: None,
         },
+        // A Connect login (Owner, Admin or Member) is `user:<name>`; the
+        // owner token, and a door that does not say who called, as before.
         None => crate::hire_routes::Sender {
             workspace_id: None,
             via: "owner",
-            actor: "owner-token".into(),
+            actor: match crate::workspace_sessions_routes::msg_caller(params) {
+                crate::sidecar_routes::Caller::Login { username } => format!("user:{username}"),
+                _ => "owner-token".into(),
+            },
             on_behalf_of: None,
         },
     };

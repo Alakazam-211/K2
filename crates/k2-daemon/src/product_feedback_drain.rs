@@ -164,6 +164,9 @@ pub fn reset_for_tests() {
 /// Why nothing may leave right now, or `None`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Hold {
+    /// This build has no feedback service (the brand file's
+    /// `links.feedback` is none, and no override is set).
+    NoService,
     Airgap,
     Disabled,
     NeedsConnect,
@@ -172,6 +175,7 @@ pub enum Hold {
 impl Hold {
     pub fn code(&self) -> &'static str {
         match self {
+            Hold::NoService => "no_service",
             Hold::Airgap => "airgap",
             Hold::Disabled => "disabled",
             Hold::NeedsConnect => "needs_connect",
@@ -179,6 +183,10 @@ impl Hold {
     }
     pub fn message(&self) -> String {
         match self {
+            Hold::NoService => format!(
+                "This build has no feedback service, so feedback stays on this server. Copy your text and email {}.",
+                pf::CONTACT_ADDRESS
+            ),
             Hold::Airgap => "Air-gap is on: this server sends nothing to the internet, feedback included.".into(),
             Hold::Disabled => {
                 concat!("Sending feedback to ", product_name!(), " is turned off on this server (Settings → General → Send feedback).").into()
@@ -216,6 +224,9 @@ fn identity_subdomain(label: &str) -> String {
 
 /// Whether this server may send now (PF7, PF14, PF19).
 pub fn hold() -> Option<Hold> {
+    if pf::endpoint().is_none() {
+        return Some(Hold::NoService);
+    }
     if airgap_on() {
         return Some(Hold::Airgap);
     }
@@ -355,9 +366,12 @@ pub fn drain_once(urgent: bool) -> Pass {
             return Pass::BackingOff;
         }
     }
+    let Some(endpoint) = pf::endpoint() else {
+        return Pass::Held(Hold::NoService.code());
+    };
     let (mut sent, mut refused, mut retried) = (0, 0, 0);
     for row in due {
-        match send_one(&row) {
+        match send_one(&row, &endpoint) {
             Applied::Sent => sent += 1,
             Applied::Refused => refused += 1,
             Applied::Retry => {
@@ -406,7 +420,10 @@ fn probe_once(now: i64) -> Pass {
         }
         st.next_probe_ms = now + PROBE_EVERY_MS;
     }
-    let health = wire::get_health(&pf::endpoint());
+    let Some(endpoint) = pf::endpoint() else {
+        return Pass::Held(Hold::NoService.code());
+    };
+    let health = wire::get_health(&endpoint);
     let now = now_ms();
     let requeued = match &health {
         Health::Open => {
@@ -471,7 +488,7 @@ enum Applied {
 
 /// A fresh box token from the relay: one per POST (its `jti` is spent on
 /// first sight), never cached.
-fn mint() -> Result<BoxToken, Outcome> {
+fn mint(audience: &str) -> Result<BoxToken, Outcome> {
     let now = now_ms();
     let (tunnel_token, label) = tunnel_creds().ok_or(Outcome::Retry {
         code: "needs_connect".into(),
@@ -481,7 +498,7 @@ fn mint() -> Result<BoxToken, Outcome> {
     })?;
     let bases = k2_core::tunnel::subdomains::control_plane_bases();
     let subdomain = identity_subdomain(&label);
-    wire::with_zone_retry(&subdomain, &label, |sub| wire::fetch_token(&bases, &tunnel_token, sub, &pf::audience(), now))
+    wire::with_zone_retry(&subdomain, &label, |sub| wire::fetch_token(&bases, &tunnel_token, sub, audience, now))
         .map_err(|e| e.as_retry())
 }
 
@@ -501,7 +518,7 @@ fn load_shot(conn: &rusqlite::Connection, row: &Row) -> Option<Screenshot> {
     }
 }
 
-fn send_one(row: &Row) -> Applied {
+fn send_one(row: &Row, endpoint: &str) -> Applied {
     let now = now_ms();
     let shot = {
         let db = k2_core::db::shared();
@@ -514,13 +531,13 @@ fn send_one(row: &Row) -> Applied {
         load_shot(&conn, row)
     };
     emit_row(&row.id, State::Sending, None);
-    let endpoint = pf::endpoint();
-    let outcome = match mint() {
+    // The relay token is minted for the intake in use.
+    let outcome = match mint(endpoint) {
         Err(o) => o,
-        Ok(t) => match wire::post_submission(&endpoint, &t.token, row, shot.as_ref()) {
+        Ok(t) => match wire::post_submission(endpoint, &t.token, row, shot.as_ref()) {
             // `401 replayed`: a fresh token, the same row, once.
-            Outcome::Retry { reauth: true, .. } => match mint() {
-                Ok(t2) => wire::post_submission(&endpoint, &t2.token, row, shot.as_ref()),
+            Outcome::Retry { reauth: true, .. } => match mint(endpoint) {
+                Ok(t2) => wire::post_submission(endpoint, &t2.token, row, shot.as_ref()),
                 Err(o) => o,
             },
             other => other,

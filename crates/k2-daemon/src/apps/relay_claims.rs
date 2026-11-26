@@ -123,8 +123,8 @@ pub const CAPABILITY: &str = "customSni";
 /// What K2 says while frps refuses the custom proxy: not verified on the
 /// relay yet, or another box's live proxy still holds the name. Not a failure.
 pub const WAITING_TO_TAKE_OVER: &str = concat!("waiting to take over at ", product_name!(), "'s relay (it isn't routing this name here yet; if another server held it, that server's tunnel must let go first; ", product_name!(), " tries again)");
-/// Where a person upgrades to Pro.
-pub const UPGRADE_URL: &str = k2_core::hosts::DASHBOARD_URL;
+/// Where a person upgrades to Pro: the brand's dashboard, or none.
+pub const UPGRADE_URL: Option<&str> = k2_core::hosts::DASHBOARD_URL;
 
 const HTTP_TIMEOUT: Duration = Duration::from_secs(20);
 
@@ -156,7 +156,8 @@ pub fn words_for(code: &str, hostname: &str, v: &J) -> String {
     let d = detail.map(|d| format!(": {d}")).unwrap_or_default();
     match code {
         "pro_required" => format!(
-            "{LOGIN_NAME} says this server's plan isn't Pro: your own domain through {PRODUCT_NAME}'s relays needs Pro. The owner upgrades at {UPGRADE_URL}"
+            "{LOGIN_NAME} says this server's plan isn't Pro: your own domain through {PRODUCT_NAME}'s relays needs Pro.{}",
+            k2_core::hosts::dashboard_link(" The owner upgrades at ", "")
         ),
         "cap_reached" => {
             let n = v.get("count").and_then(J::as_u64);
@@ -464,7 +465,10 @@ pub fn not_pro_words() -> String {
     } else {
         ""
     };
-    format!("Your own domain through {PRODUCT_NAME}'s relays (Path B) needs {LOGIN_NAME} Pro: upgrade at {UPGRADE_URL}.{path_a}")
+    format!(
+        "Your own domain through {PRODUCT_NAME}'s relays (Path B) needs {LOGIN_NAME} Pro{}.{path_a}",
+        k2_core::hosts::dashboard_link(": upgrade at ", "")
+    )
 }
 
 /// What one claim step decided.

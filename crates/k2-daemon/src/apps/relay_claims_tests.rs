@@ -30,7 +30,7 @@ fn every_control_plane_refusal_maps_to_plain_words() {
         (401, r#"{"error":"invalid_token","detail":"x"}"#, "invalid_token", "the owner re-pairs"),
         (400, r#"{"error":"capability_missing"}"#, "capability_missing", "the owner runs k2 update"),
         (403, r#"{"error":"nested_label"}"#, "nested_label", "main name"),
-        (403, r#"{"error":"pro_required"}"#, "pro_required", UPGRADE_URL),
+        (403, r#"{"error":"pro_required"}"#, "pro_required", UPGRADE_URL.expect("brand k2 has a dashboard")),
         (400, r#"{"error":"hostname_invalid","detail":"no dots"}"#, "hostname_invalid", "no dots"),
         (400, r#"{"error":"hostname_not_allowed","detail":"a public suffix"}"#, "hostname_not_allowed", "a public suffix"),
         (400, r#"{"error":"verify_token_not_accepted"}"#, "verify_token_not_accepted", "a K2 bug"),

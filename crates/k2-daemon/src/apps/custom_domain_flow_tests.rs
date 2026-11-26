@@ -343,7 +343,7 @@ fn setup_advice_points_nat_and_desktops_at_path_b() {
     assert_eq!(nat["path"], "b");
     assert_eq!(nat["records"], "advanced");
     let m = nat["message"].as_str().unwrap();
-    assert!(m.contains("home or office") && m.contains("Pro") && m.contains(super::super::relay_claims::UPGRADE_URL), "{m}");
+    assert!(m.contains("home or office") && m.contains("Pro") && m.contains(super::super::relay_claims::UPGRADE_URL.expect("brand k2 has a dashboard")), "{m}");
     assert!(nat["advanced"].as_str().unwrap().contains("forwarded port 443"));
     let nat = advice_for(true, Some(true), true, None, &open);
     assert_eq!((nat["records"].as_str(), nat["message"].as_str()), (Some("shown"), Some(NAT_WORDING)));
@@ -352,7 +352,7 @@ fn setup_advice_points_nat_and_desktops_at_path_b() {
     let desk = advice_for(false, None, false, None, &closed);
     assert_eq!((desk["path"].as_str(), desk["records"].as_str(), desk["pathA"].as_bool()), (Some("b"), Some("none"), Some(false)));
     assert!(desk["message"].as_str().unwrap().contains("Pro"), "{desk}");
-    assert_eq!(desk["pathB"]["upgrade"], super::super::relay_claims::UPGRADE_URL);
+    assert_eq!(desk["pathB"]["upgrade"], serde_json::json!(super::super::relay_claims::UPGRADE_URL));
     let desk = advice_for(false, None, false, None, &open);
     assert_eq!((desk["records"].as_str(), desk["message"].as_str()), (Some("shown"), Some(DESKTOP_WORDING)));
     // Can't read the plan: said so, never a silent pass.
@@ -728,7 +728,7 @@ fn the_box_refuses_before_any_claim_when_it_cant_be_path_b() {
     let (r, _) = check_with(HOST, &cname_here(&d), &no_order).unwrap();
     assert_eq!(r.state, STATE_WAITING_DNS);
     let e = r.last_error.as_deref().unwrap();
-    assert!(e.contains("needs K2 Connect Pro") && e.contains(relay_claims::UPGRADE_URL), "{e}");
+    assert!(e.contains("needs K2 Connect Pro") && e.contains(relay_claims::UPGRADE_URL.expect("brand k2 has a dashboard")), "{e}");
     assert_eq!(r.relay_state, None, "nothing was claimed");
 
     relay_claims::set_test_pro(Some(Err("K2 can't check this server's plan right now".into())));

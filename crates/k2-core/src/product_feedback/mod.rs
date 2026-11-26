@@ -31,8 +31,10 @@ pub mod store;
 pub mod teach;
 pub mod wire;
 
-/// The intake, compiled in (PF20).
-pub const DEFAULT_ENDPOINT: &str = crate::hosts::FEEDBACK_ENDPOINT;
+/// The intake, compiled in (PF20): the brand file's `links.feedback`.
+/// None: this build has no feedback service ([`FEATURE`] is left out of
+/// `/boot-status` and nothing is sent).
+pub const DEFAULT_ENDPOINT: Option<&str> = crate::hosts::FEEDBACK_ENDPOINT;
 /// Tests and dev only: another intake base URL (the `K2_PUSH_GATEWAY_URL`
 /// pattern).
 pub const ENDPOINT_ENV: &str = "K2_PRODUCT_FEEDBACK_URL";
@@ -58,17 +60,19 @@ pub const FEATURE: &str = "product-feedback-v1";
 pub const SCREENSHOT_FEATURE: &str = "product-feedback-screenshot-v1";
 
 /// The intake base URL in use: [`ENDPOINT_ENV`] when set (non-blank), else
-/// [`DEFAULT_ENDPOINT`]. No trailing slash.
-pub fn endpoint() -> String {
+/// [`DEFAULT_ENDPOINT`]. No trailing slash. None: no feedback service.
+/// The relay token is minted for this URL as its audience.
+pub fn endpoint() -> Option<String> {
     match std::env::var(ENDPOINT_ENV) {
-        Ok(v) if !v.trim().is_empty() => v.trim().trim_end_matches('/').to_string(),
-        _ => DEFAULT_ENDPOINT.to_string(),
+        Ok(v) if !v.trim().is_empty() => Some(v.trim().trim_end_matches('/').to_string()),
+        _ => DEFAULT_ENDPOINT.map(str::to_string),
     }
 }
 
-/// The audience the relay token is minted for: the intake in use.
-pub fn audience() -> String {
-    endpoint()
+/// Whether this build sends product feedback anywhere: what puts
+/// [`FEATURE`] in `/boot-status`.
+pub fn has_service() -> bool {
+    endpoint().is_some()
 }
 
 /// A new clientId: `pf_` + 22 base62 (the intake's idempotency key).
@@ -236,8 +240,13 @@ mod tests {
     fn endpoint_default_is_the_akzm_intake() {
         let _env = crate::test_env::lock();
         let _g = crate::test_env::EnvVar::remove(ENDPOINT_ENV);
-        assert_eq!(endpoint(), "https://feedback.akzm.k2.dev");
+        assert_eq!(endpoint().as_deref(), DEFAULT_ENDPOINT);
+        assert_eq!(has_service(), DEFAULT_ENDPOINT.is_some());
+        if crate::brand::BRAND_ID == "k2" {
+            assert_eq!(endpoint().as_deref(), Some("https://feedback.akzm.k2.dev"));
+        }
         let _h = crate::test_env::EnvVar::set(ENDPOINT_ENV, "http://127.0.0.1:9/ ");
-        assert_eq!(endpoint(), "http://127.0.0.1:9");
+        assert_eq!(endpoint().as_deref(), Some("http://127.0.0.1:9"));
+        assert!(has_service());
     }
 }

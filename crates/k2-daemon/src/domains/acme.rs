@@ -1,6 +1,8 @@
 //! On-box ACME for custom-domain hostnames (C6/C17/C18).
 //!
-//! Proof order: DNS-01 if `dns_write`; else HTTP-01 on :80 **unless the
+//! Proof order: DNS-01 if `d        // Every nameserver is asked on each round, as before.
+        let seen: Vec<bool> = ACME_NAMESERVERS.iter().map(|ns| txt_has_at_ns(ns, &fqdn, value)).collect();
+        if seen.iter().all(|s| *s) {_write`; else HTTP-01 on :80 **unless the
 //! hostname is a CNAME** (LE follows it; `mail` → `mail.lumon.io:80` is
 //! often closed / tls-alpn); else TLS-ALPN if this box can bind :443.
 //! DNS-01 plants `_acme-challenge.<host>` TXT (a different owner name
@@ -26,9 +28,10 @@ use k2_core::cli_name;
 const PROD_DIR: &str = "https://acme-v02.api.letsencrypt.org/directory";
 const STAGING_DIR: &str = "https://acme-staging-v02.api.letsencrypt.org/directory";
 
-/// The two authoritative nameservers a DNS-01 TXT record must show on
-/// before the public resolvers are asked (`wait_acme_txt_visible`).
-pub const ACME_NAMESERVERS: [&str; 2] = ["ns1.k2.dev", "ns2.k2.dev"];
+/// The authoritative nameservers a DNS-01 TXT record must show on, every
+/// one, before the public resolvers are asked (`wait_acme_txt_visible`):
+/// the brand file's `zones.nameservers`.
+pub const ACME_NAMESERVERS: &[&str] = k2_core::hosts::NAMESERVERS;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ChallengeKind {
@@ -734,9 +737,9 @@ fn wait_acme_txt_visible(binding: &DomainBinding, hostname: &str, value: &str) -
     let budget = dns_wait_secs().max(90);
     let deadline = std::time::Instant::now() + Duration::from_secs(budget);
     while std::time::Instant::now() < deadline {
-        let n1 = txt_has_at_ns(ACME_NAMESERVERS[0], &fqdn, value);
-        let n2 = txt_has_at_ns(ACME_NAMESERVERS[1], &fqdn, value);
-        if n1 && n2 {
+        // Every nameserver is asked on each round, as before.
+        let seen: Vec<bool> = ACME_NAMESERVERS.iter().map(|ns| txt_has_at_ns(ns, &fqdn, value)).collect();
+        if seen.iter().all(|s| *s) {
             let g = txt_has_google(&fqdn, value);
             let c = txt_has_cloudflare(&fqdn, value);
             if g && c {

@@ -1,21 +1,105 @@
-//! The zone K2 boxes are named under, in one place.
+//! The zones K2 boxes are named under, in one place.
 //!
-//! Every box that uses K2 Connect answers at `<label>.k2.dev`, and its
-//! Apps and services at names under that. Code that builds such a name,
-//! or asks whether a host is one of ours, goes through here, so a second
-//! zone is a change to this file and not to every caller.
-//! `scripts/garden/zone-gate.py` keeps new `k2.dev` literals out of the
-//! rest of the Rust code.
+//! Every box that uses K2 Connect answers at `<label>.<zone>`, the brand
+//! file's `zones.label` (`k2.dev` in ours), and its Apps and services at
+//! names under that; the sign-in edge answers at `<label>.<app zone>`
+//! (`zones.app`). Code that builds such a name, or asks whether a host is
+//! one of ours, goes through here, so a second zone is a change to this
+//! file and not to every caller. `scripts/garden/zone-gate.py` keeps new
+//! `k2.dev` literals out of the rest of the Rust code.
 //!
 //! Nothing here reads settings or the network. The service addresses
 //! below are the compiled-in defaults; the modules that use them keep
 //! their own names for them and their own env overrides.
 
+/// The zones that are ours in every brand: the start of [`ZONES`].
+const OUR_ZONES: [&str; 2] = ["k2.dev", "k5.dev"];
+
+/// This brand's box zone and sign-in edge zone, in that order.
+const BRAND_ZONES: [&str; 2] = [k2_brand::zones::LABEL, k2_brand::zones::APP];
+
+/// `host` is `zone` or a name under it, bytes as given, in a `const`.
+const fn is_or_under(host: &str, zone: &str) -> bool {
+    let (h, z) = (host.as_bytes(), zone.as_bytes());
+    if h.len() < z.len() {
+        return false;
+    }
+    let off = h.len() - z.len();
+    if off > 0 && h[off - 1] != b'.' {
+        return false;
+    }
+    let mut i = 0;
+    while i < z.len() {
+        if h[off + i] != z[i] {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// Whether the brand zone at `at` in [`BRAND_ZONES`] is one of
+/// [`OUR_ZONES`] or under one, or under a brand zone before it.
+const fn covered(at: usize) -> bool {
+    let z = BRAND_ZONES[at];
+    let mut i = 0;
+    while i < OUR_ZONES.len() {
+        if is_or_under(z, OUR_ZONES[i]) {
+            return true;
+        }
+        i += 1;
+    }
+    let mut j = 0;
+    while j < at {
+        if is_or_under(z, BRAND_ZONES[j]) {
+            return true;
+        }
+        j += 1;
+    }
+    false
+}
+
+const fn zone_count() -> usize {
+    let mut n = OUR_ZONES.len();
+    let mut i = 0;
+    while i < BRAND_ZONES.len() {
+        if !covered(i) {
+            n += 1;
+        }
+        i += 1;
+    }
+    n
+}
+
+const ZONE_COUNT: usize = zone_count();
+
+const fn zone_list() -> [&'static str; ZONE_COUNT] {
+    let mut out = [""; ZONE_COUNT];
+    let mut n = 0;
+    while n < OUR_ZONES.len() {
+        out[n] = OUR_ZONES[n];
+        n += 1;
+    }
+    let mut i = 0;
+    while i < BRAND_ZONES.len() {
+        if !covered(i) {
+            out[n] = BRAND_ZONES[i];
+            n += 1;
+        }
+        i += 1;
+    }
+    out
+}
+
+const ZONE_LIST: [&str; ZONE_COUNT] = zone_list();
+
 /// Every zone whose names are ours: what [`in_zone`], [`under_zone`] and
-/// [`label_of`] ask about. A zone goes on this list before anything is
-/// served under it, so that a name in it is never taken for someone
-/// else's domain: `k5.dev` is here for that reason, and no box answers
-/// under it yet.
+/// [`label_of`] ask about. `k2.dev` and `k5.dev` in every brand, then the
+/// brand's box zone and sign-in edge zone, each when it is not under one
+/// before it (ours: the first two alone). A zone goes on this list before
+/// anything is served under it, so that a name in it is never taken for
+/// someone else's domain: `k5.dev` is here for that reason, and no box
+/// answers under it yet.
 ///
 /// Who should ask these: a check that REFUSES our own names (as a custom
 /// domain, a mail domain, a name to issue a certificate for here). Those
@@ -23,23 +107,60 @@
 /// is ours (the Origin check, routing by host, a peer's address) uses
 /// [`ZONE_SUFFIX`], the primary zone, until serving a second zone is
 /// built on purpose: a longer list must never widen what is let in.
-pub const ZONES: &[&str] = &["k2.dev", "k5.dev"];
+pub const ZONES: &[&str] = &ZONE_LIST;
 
-/// The zone a box's own name is built under: what [`box_host`] uses.
-/// Building names under another zone is a separate, deliberate change.
-pub const PRIMARY_ZONE: &str = "k2.dev";
+/// The zone a box's own name is built under: what [`box_host`] uses. The
+/// brand file's `zones.label`.
+pub const PRIMARY_ZONE: &str = k2_brand::zones::LABEL;
 
 /// The primary zone, under its older name.
 pub const ZONE: &str = PRIMARY_ZONE;
 
 /// The primary zone as a suffix, with its dot.
-pub const ZONE_SUFFIX: &str = ".k2.dev";
+pub const ZONE_SUFFIX: &str = concat!(".", k2_brand::box_zone!());
 
-/// `<label>.k2.dev`: the label under the primary zone. The label is used
+/// The platform zone: the zone of the names our control plane gives a box
+/// that may also bind a label of its own, and of the legacy tunnel
+/// certificate. `k2.dev` when the brand is ours; none for a brand that
+/// isn't, whose boxes always take their names from the control plane (the
+/// names seam's per-zone path) and never bind a label.
+pub const PLATFORM_ZONE: Option<&str> = if k2_brand::IS_OURS { Some("k2.dev") } else { None };
+
+/// Whether `zone` is the [`PLATFORM_ZONE`]: never, for a brand that isn't
+/// ours.
+pub fn is_platform_zone(zone: &str) -> bool {
+    PLATFORM_ZONE == Some(zone)
+}
+
+/// The nameservers that serve the brand's zones (`zones.nameservers`, two
+/// or more): where a DNS-01 challenge is looked for first.
+pub const NAMESERVERS: &[&str] = k2_brand::zones::NAMESERVERS;
+
+/// The sign-in edge's zone (`zones.app`), where a password is typed.
+pub const APP_ZONE: &str = k2_brand::zones::APP;
+
+/// `<label>.<zone>`: the label under the primary zone. The label is used
 /// as given: no trimming, no case change, and a label that already
 /// carries the zone gets it again.
 pub fn box_host(label: impl std::fmt::Display) -> String {
     format!("{label}{ZONE_SUFFIX}")
+}
+
+/// `<label>.<app zone>`: the label's sign-in edge host, the label used as
+/// [`box_host`] uses it.
+pub fn app_host(label: impl std::fmt::Display) -> String {
+    format!("{label}{WEB_APP_HOST_SUFFIX}")
+}
+
+/// `turn-<label>.<zone>`: the label's TURN host.
+pub fn turn_host(label: impl std::fmt::Display) -> String {
+    format!("turn-{label}{ZONE_SUFFIX}")
+}
+
+/// `voice.<label>.<zone>`: the label's voice host, a name under the box's
+/// own.
+pub fn voice_host(label: impl std::fmt::Display) -> String {
+    format!("voice.{label}{ZONE_SUFFIX}")
 }
 
 /// What is left of `host` when the dot and name of one of our zones is
@@ -66,7 +187,8 @@ pub fn in_zone(host: &str) -> bool {
 // These are fixed hosts, not names under a box's label. They do not
 // follow ZONE: if boxes ever answer under a second zone, these stay.
 // The control endpoints come from the brand file's [control] table, which
-// is ours unless a brand sets its own (the test below spells them out).
+// is ours unless a brand sets its own (the test below spells them out);
+// the rest from its feeds and links, where none turns the service off.
 
 /// The default relay a tunnel dials.
 pub const RELAY_HOST: &str = k2_brand::control::RELAY_HOST;
@@ -78,21 +200,30 @@ pub const CONNECT_BASE: &str = k2_brand::control::CONNECT;
 pub const CERT_BROKER_URL: &str = k2_brand::control::CERT;
 /// The push gateway.
 pub const PUSH_GATEWAY_URL: &str = k2_brand::control::PUSH;
-/// The download host for App updates.
-pub const DL_BASE: &str = "https://dl.k2.dev";
-/// Where product feedback is sent.
-pub const FEEDBACK_ENDPOINT: &str = "https://feedback.akzm.k2.dev";
+/// The download host for App updates (`feeds.app_updates`). None: the
+/// brand hosts no App updates.
+pub const DL_BASE: Option<&str> = k2_brand::feeds::APP_UPDATES;
+/// Where product feedback is sent (`links.feedback`). None: the brand
+/// takes no product feedback.
+pub const FEEDBACK_ENDPOINT: Option<&str> = k2_brand::links::FEEDBACK;
 /// The website's API base (`/api/dns/*` lives there).
 pub const WEB_API_BASE: &str = k2_brand::control::WEB_API;
-/// Where a person upgrades their plan.
-pub const DASHBOARD_URL: &str = "https://k2.dev/dashboard";
+/// Where a person upgrades their plan (`links.dashboard`). None: the
+/// brand has no dashboard, and a hint names none.
+pub const DASHBOARD_URL: Option<&str> = k2_brand::links::DASHBOARD;
+
+/// A hint's link to the dashboard: `before`, [`DASHBOARD_URL`] and `after`,
+/// or nothing when the brand has no dashboard (the hint then names none).
+pub fn dashboard_link(before: &str, after: &str) -> String {
+    DASHBOARD_URL.map(|u| format!("{before}{u}{after}")).unwrap_or_default()
+}
 /// The K2 Connect account database once it moves off Supabase, and its
 /// k5 twin: with the Supabase project, the only account database bases the
 /// relay list may serve (`account_db::ALLOWED_SERVED`). Exact origins.
 pub const ACCOUNT_DB_K2: &str = "https://db.k2.dev";
 pub const ACCOUNT_DB_K5: &str = "https://db.k5.dev";
-/// What an App's edge-terminated web host ends with (`<sub>.app.k2.dev`).
-pub const WEB_APP_HOST_SUFFIX: &str = ".app.k2.dev";
+/// What an App's edge-terminated web host ends with (`<sub>.<app zone>`).
+pub const WEB_APP_HOST_SUFFIX: &str = concat!(".", k2_brand::app_zone!());
 
 // ── The k5 twins of the control endpoints ───────────────────────────
 // The same service under k5.dev: the same paths, auth and answers. They
@@ -127,28 +258,111 @@ pub fn in_order(endpoint: &str, default: &str, fallbacks: &[&str], switch_on: bo
     out
 }
 
+// Every test holds in any brand: the relations always, the literal values
+// only when the build is brand k2 (`BRAND_ID == "k2"`). The host golden
+// (tests/brand_hosts.rs) holds each brand's values.
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn the_zone_and_its_suffix_agree() {
-        assert_eq!(ZONE, "k2.dev");
-        assert_eq!(ZONE_SUFFIX, ".k2.dev");
-        assert_eq!(ZONE_SUFFIX, format!(".{ZONE}"));
+    /// Whether this is brand k2, the default build.
+    fn k2() -> bool {
+        k2_brand::BRAND_ID == "k2"
     }
 
-    /// Two zones are ours, and names are still built under the first.
-    /// Adding a zone to ZONES changes what counts as ours and nothing
-    /// about how a box's name is built.
     #[test]
-    fn the_zones_are_k2_dev_and_k5_dev_and_names_are_built_under_k2_dev() {
-        assert_eq!(ZONES, &["k2.dev", "k5.dev"]);
-        assert_eq!(PRIMARY_ZONE, "k2.dev");
-        assert_eq!(ZONES[0], PRIMARY_ZONE);
+    fn the_zone_and_its_suffix_agree() {
         assert_eq!(ZONE, PRIMARY_ZONE);
-        assert_eq!(ZONE_SUFFIX, ".k2.dev");
-        assert_eq!(box_host("acme"), "acme.k2.dev");
+        assert_eq!(PRIMARY_ZONE, k2_brand::zones::LABEL);
+        assert_eq!(ZONE_SUFFIX, format!(".{ZONE}"));
+        assert_eq!(APP_ZONE, k2_brand::zones::APP);
+        assert_eq!(WEB_APP_HOST_SUFFIX, format!(".{APP_ZONE}"));
+        assert_ne!(APP_ZONE, ZONE, "the sign-in edge's zone is its own");
+        if k2() {
+            assert_eq!(ZONE, "k2.dev");
+            assert_eq!(ZONE_SUFFIX, ".k2.dev");
+            assert_eq!(WEB_APP_HOST_SUFFIX, ".app.k2.dev");
+        }
+    }
+
+    /// k2.dev and k5.dev are ours in every brand, first; the brand's own
+    /// zones follow when they are not under them. Names are built under
+    /// the brand's box zone. Adding a zone to ZONES changes what counts as
+    /// ours and nothing about how a box's name is built.
+    #[test]
+    fn the_zones_are_ours_then_the_brands_and_names_are_built_under_its_box_zone() {
+        assert_eq!(&ZONES[..2], &["k2.dev", "k5.dev"]);
+        for z in [PRIMARY_ZONE, APP_ZONE] {
+            assert!(in_zone(z), "{z} is a zone of ours");
+            let listed = ZONES.contains(&z);
+            let under = ZONES.iter().any(|o| *o != z && z.ends_with(&format!(".{o}")));
+            assert!(listed != under, "{z}: listed once, or under a listed zone, not both");
+        }
+        for (i, z) in ZONES.iter().enumerate() {
+            assert!(!ZONES[..i].contains(z), "{z} is listed twice");
+        }
+        assert_eq!(box_host("acme"), format!("acme.{PRIMARY_ZONE}"));
+        if k2_brand::IS_OURS {
+            assert_eq!(ZONES, &["k2.dev", "k5.dev"]);
+        }
+        if k2() {
+            assert_eq!(PRIMARY_ZONE, "k2.dev");
+            assert_eq!(ZONES[0], PRIMARY_ZONE);
+            assert_eq!(box_host("acme"), "acme.k2.dev");
+        }
+    }
+
+    /// The const helper's rule is `strip_suffix` with a dot before it, or
+    /// the zone itself.
+    #[test]
+    fn is_or_under_is_the_zone_or_a_dotted_name_under_it() {
+        for (host, zone, want) in [
+            ("k2.dev", "k2.dev", true),
+            ("app.k2.dev", "k2.dev", true),
+            ("x.app.k2.dev", "k2.dev", true),
+            ("notk2.dev", "k2.dev", false),
+            ("k2.dev.example", "k2.dev", false),
+            ("2.dev", "k2.dev", false),
+            ("app.desk.example.invalid", "box.desk.example.invalid", false),
+            ("", "k2.dev", false),
+        ] {
+            assert_eq!(is_or_under(host, zone), want, "{host} {zone}");
+        }
+    }
+
+    /// Ours has the platform zone k2.dev, the box zone; a brand that isn't
+    /// ours has none, so no zone is ever its platform zone.
+    #[test]
+    fn the_platform_zone_is_ours_alone() {
+        if k2_brand::IS_OURS {
+            assert_eq!(PLATFORM_ZONE, Some("k2.dev"));
+            assert!(is_platform_zone("k2.dev"));
+            assert!(!is_platform_zone("k5.dev") && !is_platform_zone("partner.example"));
+        } else {
+            assert_eq!(PLATFORM_ZONE, None);
+            for z in ZONES {
+                assert!(!is_platform_zone(z), "{z}");
+            }
+        }
+        if k2() {
+            assert_eq!(PLATFORM_ZONE, Some(PRIMARY_ZONE));
+        }
+    }
+
+    /// The derived hosts, built from the zones.
+    #[test]
+    fn the_label_s_hosts_are_built_from_the_zones() {
+        assert_eq!(app_host("acme"), format!("acme.{APP_ZONE}"));
+        assert_eq!(turn_host("acme"), format!("turn-acme.{PRIMARY_ZONE}"));
+        assert_eq!(voice_host("acme"), format!("voice.acme.{PRIMARY_ZONE}"));
+        assert_eq!(NAMESERVERS, k2_brand::zones::NAMESERVERS);
+        assert!(NAMESERVERS.len() >= 2);
+        if k2() {
+            assert_eq!(app_host("acme"), "acme.app.k2.dev");
+            assert_eq!(turn_host("acme"), "turn-acme.k2.dev");
+            assert_eq!(voice_host("acme"), "voice.acme.k2.dev");
+            assert_eq!(NAMESERVERS, &["ns1.k2.dev", "ns2.k2.dev"]);
+        }
     }
 
     /// A k5.dev name is ours for the checks that refuse our own names.
@@ -168,7 +382,20 @@ mod tests {
         assert!(!in_zone("acme.k5.dev."), "a trailing dot is the caller's to trim");
     }
 
-    /// For a name that does not end in k5.dev, label_of is
+    /// The brand's own zones are ours too, for the same checks.
+    #[test]
+    fn the_brand_s_zones_are_in_a_zone_of_ours() {
+        for z in [PRIMARY_ZONE, APP_ZONE] {
+            assert!(in_zone(z), "{z}");
+            assert!(in_zone(&format!("acme.{z}")), "{z}");
+            assert!(!in_zone(&format!("not{z}")), "{z}");
+            assert!(!in_zone(&format!("{z}.example.com")), "{z}");
+        }
+        assert_eq!(label_of(&box_host("acme")), Some("acme"));
+        assert_eq!(label_of(&box_host("app.acme")), Some("app.acme"));
+    }
+
+    /// For a name that does not end in k5.dev or a brand zone, label_of is
     /// `strip_suffix(".k2.dev")`, case for case.
     #[test]
     fn label_of_takes_the_zone_off_the_end() {
@@ -186,31 +413,69 @@ mod tests {
         assert_eq!(label_of("notk2.dev"), None);
     }
 
-    /// The compiled-in service addresses, spelled out: a change to one of
-    /// them is a change every running daemon makes on its next update.
+    /// The service addresses are the brand file's, in any brand.
+    #[test]
+    fn the_service_addresses_are_the_brand_file_s() {
+        assert_eq!(RELAY_HOST, k2_brand::control::RELAY_HOST);
+        assert_eq!(RELAY_LIST_URL, k2_brand::control::RELAY_LIST);
+        assert_eq!(CONNECT_BASE, k2_brand::control::CONNECT);
+        assert_eq!(CERT_BROKER_URL, k2_brand::control::CERT);
+        assert_eq!(PUSH_GATEWAY_URL, k2_brand::control::PUSH);
+        assert_eq!(WEB_API_BASE, k2_brand::control::WEB_API);
+        assert_eq!(DL_BASE, k2_brand::feeds::APP_UPDATES);
+        assert_eq!(FEEDBACK_ENDPOINT, k2_brand::links::FEEDBACK);
+        assert_eq!(DASHBOARD_URL, k2_brand::links::DASHBOARD);
+    }
+
+    /// The compiled-in service addresses of brand k2, spelled out: a
+    /// change to one of them is a change every running daemon makes on its
+    /// next update.
     #[test]
     fn the_service_addresses_are_what_they_were() {
+        if !k2() {
+            return;
+        }
         assert_eq!(RELAY_HOST, "relay.k2.dev");
         assert_eq!(RELAY_LIST_URL, "https://k2.dev/api/tunnel/relays");
         assert_eq!(CONNECT_BASE, "https://connect.k2.dev");
         assert_eq!(CERT_BROKER_URL, "https://cert.k2.dev/cert");
         assert_eq!(PUSH_GATEWAY_URL, "https://push.k2.dev");
-        assert_eq!(DL_BASE, "https://dl.k2.dev");
-        assert_eq!(FEEDBACK_ENDPOINT, "https://feedback.akzm.k2.dev");
+        assert_eq!(DL_BASE, Some("https://dl.k2.dev"));
+        assert_eq!(FEEDBACK_ENDPOINT, Some("https://feedback.akzm.k2.dev"));
         assert_eq!(WEB_API_BASE, "https://k2.dev");
-        assert_eq!(DASHBOARD_URL, "https://k2.dev/dashboard");
+        assert_eq!(DASHBOARD_URL, Some("https://k2.dev/dashboard"));
         assert_eq!(WEB_APP_HOST_SUFFIX, ".app.k2.dev");
+        assert_eq!(dashboard_link(": see ", "."), ": see https://k2.dev/dashboard.");
     }
 
-    /// The k5 twins, spelled out: each is tried after the k2 host, never
-    /// before it, and the k2 hosts above are unchanged.
+    /// The dashboard link is the URL between its words, or nothing at all.
+    #[test]
+    fn a_hint_s_dashboard_link_is_dropped_when_there_is_none() {
+        match DASHBOARD_URL {
+            Some(u) => assert_eq!(dashboard_link(" (", ")"), format!(" ({u})")),
+            None => assert_eq!(dashboard_link(" (", ")"), ""),
+        }
+        if k2_brand::BRAND_ID == "xy" {
+            assert_eq!(DASHBOARD_URL, None, "brand/xy has no dashboard");
+        }
+    }
+
+    /// The k5 twins, spelled out for ours: each is tried after the k2
+    /// host, never before it. A brand that isn't ours has none.
     #[test]
     fn the_k5_twins_come_after_the_k2_hosts() {
-        assert!(k2_brand::IS_OURS, "these tests run on the default brand");
+        let all = [CONNECT_FALLBACKS, CERT_BROKER_FALLBACKS, PUSH_GATEWAY_FALLBACKS, RELAY_HOST_FALLBACKS];
+        if !k2_brand::IS_OURS {
+            assert!(all.iter().all(|f| f.is_empty()), "a brand that isn't ours has no twins: {all:?}");
+            return;
+        }
         assert_eq!(CONNECT_FALLBACKS, &["https://connect.k5.dev"]);
         assert_eq!(CERT_BROKER_FALLBACKS, &["https://cert.k5.dev/cert"]);
         assert_eq!(PUSH_GATEWAY_FALLBACKS, &["https://push.k5.dev"]);
         assert_eq!(RELAY_HOST_FALLBACKS, &["relay.k5.dev"]);
+        if !k2() {
+            return;
+        }
         assert_eq!(
             in_order(CONNECT_BASE, CONNECT_BASE, CONNECT_FALLBACKS, true),
             ["https://connect.k2.dev", "https://connect.k5.dev"]
@@ -230,37 +495,46 @@ mod tests {
     /// twins only follow the compiled-in endpoint; an override is alone.
     #[test]
     fn in_order_adds_the_twins_only_to_the_default_with_the_switch_on() {
-        for ep in [CONNECT_BASE, "https://connect.k2.dev/", "http://127.0.0.1:9", "https://staging.example"] {
-            assert_eq!(in_order(ep, CONNECT_BASE, CONNECT_FALLBACKS, false), [ep], "{ep}");
+        let (default, twins) = ("https://connect.example", &["https://connect.example.net"][..]);
+        for ep in [default, "https://connect.example/", "http://127.0.0.1:9", "https://staging.example"] {
+            assert_eq!(in_order(ep, default, twins, false), [ep], "{ep}");
         }
         assert_eq!(
-            in_order("https://connect.k2.dev/", CONNECT_BASE, CONNECT_FALLBACKS, true),
-            ["https://connect.k2.dev/", "https://connect.k5.dev"],
+            in_order("https://connect.example/", default, twins, true),
+            ["https://connect.example/", "https://connect.example.net"],
             "the endpoint as given comes first, its slash kept"
         );
-        assert_eq!(in_order("http://127.0.0.1:9", CONNECT_BASE, CONNECT_FALLBACKS, true), ["http://127.0.0.1:9"]);
-        assert_eq!(in_order("https://staging.example", CONNECT_BASE, CONNECT_FALLBACKS, true), ["https://staging.example"]);
+        assert_eq!(in_order("http://127.0.0.1:9", default, twins, true), ["http://127.0.0.1:9"]);
+        assert_eq!(in_order("https://staging.example", default, twins, true), ["https://staging.example"]);
         assert_eq!(in_order("a", "a", &["b", "c"], true), ["a", "b", "c"], "the order is kept");
+        assert_eq!(in_order(CONNECT_BASE, CONNECT_BASE, CONNECT_FALLBACKS, true).len(), 1 + CONNECT_FALLBACKS.len());
     }
 
-    /// Drift: the brand file's fields that have a const here today hold
-    /// the same values (the default brand's file; these tests run on it).
-    /// The control endpoints read [control] and are spelled out in
-    /// `the_service_addresses_are_what_they_were`.
+    /// Drift: the brand file's fields and the consts here hold the same
+    /// values, in any brand.
     #[test]
     fn brand_file_fields_are_these_consts() {
         assert_eq!(k2_brand::zones::LABEL, PRIMARY_ZONE);
-        assert_eq!(k2_brand::links::DASHBOARD, Some(DASHBOARD_URL));
-        assert_eq!(k2_brand::links::FEEDBACK, Some(FEEDBACK_ENDPOINT));
+        assert_eq!(k2_brand::zones::APP, APP_ZONE);
+        assert_eq!(k2_brand::links::DASHBOARD, DASHBOARD_URL);
+        assert_eq!(k2_brand::links::FEEDBACK, FEEDBACK_ENDPOINT);
+        assert_eq!(k2_brand::feeds::APP_UPDATES, DL_BASE);
+        assert_eq!(k2_brand::box_zone!(), PRIMARY_ZONE);
+        assert_eq!(k2_brand::app_zone!(), APP_ZONE);
     }
 
     #[test]
     fn box_host_adds_the_zone_and_nothing_else() {
-        assert_eq!(box_host("acme"), "acme.k2.dev");
-        assert_eq!(box_host(String::from("app.acme")), "app.acme.k2.dev");
-        assert_eq!(box_host(&String::from("Acme")), "Acme.k2.dev");
-        assert_eq!(box_host("acme.k2.dev"), "acme.k2.dev.k2.dev");
-        assert_eq!(box_host(""), ".k2.dev");
+        assert_eq!(box_host("acme"), format!("acme{ZONE_SUFFIX}"));
+        assert_eq!(box_host(String::from("app.acme")), format!("app.acme{ZONE_SUFFIX}"));
+        assert_eq!(box_host(&String::from("Acme")), format!("Acme{ZONE_SUFFIX}"));
+        assert_eq!(box_host(box_host("acme")), format!("acme{ZONE_SUFFIX}{ZONE_SUFFIX}"));
+        assert_eq!(box_host(""), ZONE_SUFFIX);
+        if k2() {
+            assert_eq!(box_host("acme"), "acme.k2.dev");
+            assert_eq!(box_host("acme.k2.dev"), "acme.k2.dev.k2.dev");
+            assert_eq!(box_host(""), ".k2.dev");
+        }
     }
 
     #[test]

@@ -1393,10 +1393,14 @@ pub fn features() -> Vec<&'static str> {
     out.push(crate::transfer_routes::FEATURE);
     // 0.46.11: Send feedback to K2 (`/cli/product-feedback/*`, the
     // `product_feedback_status` event). Clients hide the button without it.
-    out.push(k2_core::product_feedback::FEATURE);
-    // prd-feedback-screenshot-v1: the screenshot draft routes and `send`'s
-    // `screenshot`. Clients hide Add screenshot without it.
-    out.push(k2_core::product_feedback::SCREENSHOT_FEATURE);
+    // A build with no feedback service (the brand file's `links.feedback`
+    // is none) leaves both out.
+    if k2_core::product_feedback::has_service() {
+        out.push(k2_core::product_feedback::FEATURE);
+        // prd-feedback-screenshot-v1: the screenshot draft routes and
+        // `send`'s `screenshot`. Clients hide Add screenshot without it.
+        out.push(k2_core::product_feedback::SCREENSHOT_FEATURE);
+    }
     if post_idempotency_ready() {
         out.push(FEATURE_POST_IDEMPOTENCY);
     }
@@ -1526,6 +1530,24 @@ mod tests {
 
     /// The sandbox key follows `can_sandbox()`: absent on every build that
     /// can't run a sandbox, so no client offers one there (0.46.17).
+    /// Feedback's two keys are there exactly when the build has a feedback
+    /// service: the brand file's `links.feedback`, or the override. A
+    /// brand with none (brand/xy) leaves both out.
+    #[test]
+    fn feedback_features_follow_the_feedback_service() {
+        let _env = k2_core::test_env::lock();
+        let _off = k2_core::test_env::EnvVar::remove(k2_core::product_feedback::ENDPOINT_ENV);
+        let have = k2_core::product_feedback::DEFAULT_ENDPOINT.is_some();
+        let f = features();
+        assert_eq!(f.contains(&k2_core::product_feedback::FEATURE), have, "{f:?}");
+        assert_eq!(f.contains(&k2_core::product_feedback::SCREENSHOT_FEATURE), have, "{f:?}");
+        if k2_core::brand::BRAND_ID == "xy" {
+            assert!(!have, "brand/xy has no feedback service");
+        }
+        let _on = k2_core::test_env::EnvVar::set(k2_core::product_feedback::ENDPOINT_ENV, "http://127.0.0.1:9");
+        assert!(features().contains(&k2_core::product_feedback::FEATURE), "the override is a service");
+    }
+
     #[test]
     fn sandbox_feature_listed_only_where_a_sandbox_can_run() {
         assert_eq!(features().contains(&FEATURE_SANDBOX_MICROVM), crate::v2_spawn::can_sandbox());

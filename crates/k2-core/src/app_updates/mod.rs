@@ -64,13 +64,23 @@ pub const MAX_ARTIFACT_BYTES: u64 = 512 * 1024 * 1024;
 pub const MAX_NOTES_BYTES: usize = 16 * 1024;
 /// Most platforms in one release.
 pub const MAX_PLATFORMS: usize = 16;
-/// The download host (TC-30). `K2_DL_BASE` points tests (and a staging
-/// host) elsewhere.
-pub const DL_BASE: &str = crate::hosts::DL_BASE;
+/// The download host (TC-30): the brand file's `feeds.app_updates`. None:
+/// this build hosts no App updates. `K2_DL_BASE` points tests (and a
+/// staging host) elsewhere.
+pub const DL_BASE: Option<&str> = crate::hosts::DL_BASE;
 
-/// The download host's base URL now (no trailing slash).
-pub fn dl_base() -> String {
-    std::env::var("K2_DL_BASE").ok().map(|s| s.trim().trim_end_matches('/').to_string()).filter(|s| !s.is_empty()).unwrap_or_else(|| DL_BASE.to_string())
+/// What a step that needs the download host answers in a build with none.
+pub const NO_DL_HOST: &str = "This build has no App update host, so nothing is sent to one: \
+     an App's desktop shell takes its updates from the App's own host (/_k2/updates/<channel>/latest.json)";
+
+/// The download host's base URL now (no trailing slash): `K2_DL_BASE`
+/// when set, else [`DL_BASE`]. None: this build has none.
+pub fn dl_base() -> Option<String> {
+    std::env::var("K2_DL_BASE")
+        .ok()
+        .map(|s| s.trim().trim_end_matches('/').to_string())
+        .filter(|s| !s.is_empty())
+        .or_else(|| DL_BASE.map(str::to_string))
 }
 
 // ── names ────────────────────────────────────────────────────────────

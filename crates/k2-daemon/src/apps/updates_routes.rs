@@ -134,7 +134,7 @@ pub(crate) fn shell_target(who: &Who, raw: &str) -> R<k2_core::app_templates::Ex
     let dl_id = dl_id_of(&app).ok();
     Ok(k2_core::app_templates::ExistingApp {
         host: crate::app_pairing::pairing_hosts(&app.service_id).into_iter().next(),
-        fallback_endpoint: dl_id.as_ref().map(|id| format!("{}/{id}/stable/latest.json", au::dl_base())),
+        fallback_endpoint: dl_id.as_ref().zip(au::dl_base()).map(|(id, base)| format!("{base}/{id}/stable/latest.json")),
         dl_id,
         app_id: app.app_id,
     })
@@ -275,7 +275,8 @@ fn client(app: &AppRow) -> R<dl_client::Client> {
         )
     })?;
     #[allow(unused_mut)]
-    let mut c = dl_client::Client::new(&au::dl_base(), &token).map_err(|e| no(uc::UPDATES_HOST_UNAVAILABLE, 503, e.line()))?;
+    let base = au::dl_base().ok_or_else(|| no(uc::UPDATES_HOST_UNAVAILABLE, 503, au::NO_DL_HOST))?;
+    let mut c = dl_client::Client::new(&base, &token).map_err(|e| no(uc::UPDATES_HOST_UNAVAILABLE, 503, e.line()))?;
     // Tests don't wait seconds between retries.
     #[cfg(test)]
     {
@@ -354,7 +355,7 @@ fn endpoints(app: &AppRow) -> J {
             "static": format!("https://{h}/_k2/updates/<channel>/latest.json"),
             // A download button's stable link: 302 to the newest file.
             "download": format!("https://{h}/_k2/download/<channel>/<platform>"),
-            "fallback": dl_id_of(app).ok().map(|id| format!("{}/{id}/<channel>/latest.json", au::dl_base())),
+            "fallback": dl_id_of(app).ok().zip(au::dl_base()).map(|(id, base)| format!("{base}/{id}/<channel>/latest.json")),
         }),
         None => J::Null,
     }

@@ -239,9 +239,9 @@ pub(crate) fn pro_refusal(msg: &str) -> Refusal {
     };
     let hint = if code == sc::PRO_REQUIRED {
         format!(
-            "An address like {} needs {LOGIN_NAME} Pro on this server: see {}",
+            "An address like {} needs {LOGIN_NAME} Pro on this server{}",
             k2_core::hosts::box_host("chat.<your server>"),
-            k2_core::hosts::DASHBOARD_URL
+            k2_core::hosts::dashboard_link(": see ", "")
         )
     } else {
         msg.to_string()

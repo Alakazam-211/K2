@@ -624,14 +624,16 @@ pub fn version() -> Option<u64> {
 }
 
 /// Whether this box's names come only from the control plane: the list
-/// held for `cfg`'s token is active and its primary zone is not k2.dev (a
-/// partner box). The owner never binds another label or token there
-/// (step A2b). The stored list is loaded first, as the relay refresh does,
-/// so the answer holds from the daemon's start. No list, a revoked one, or
-/// a k2.dev primary: false.
+/// held for `cfg`'s token is active and its primary zone is not the
+/// platform zone (`hosts::PLATFORM_ZONE`: k2.dev in ours, none in a brand
+/// that isn't, so there any list's zone): a partner box. The owner never
+/// binds another label or token there (step A2b). The stored list is
+/// loaded first, as the relay refresh does, so the answer holds from the
+/// daemon's start. No list, a revoked one, or a platform-zone primary:
+/// false.
 pub fn managed_by_provider(cfg: &TunnelConfig) -> bool {
     sync(cfg);
-    current().is_some_and(|n| n.primary_zone != crate::hosts::PRIMARY_ZONE)
+    current().is_some_and(|n| !crate::hosts::is_platform_zone(&n.primary_zone))
 }
 
 // The shared names vectors (K2 Web's block), run through the parser.
@@ -761,7 +763,7 @@ fn mode_from_zone(env: Option<&str>, stored: Option<&str>, zone: Option<&str>) -
     if let Some(m) = env.and_then(Mode::parse) {
         return m;
     }
-    if zone.is_some_and(|z| z != crate::hosts::PRIMARY_ZONE) {
+    if zone.is_some_and(|z| !crate::hosts::is_platform_zone(z)) {
         return Mode::On;
     }
     stored.and_then(Mode::parse).unwrap_or_default()

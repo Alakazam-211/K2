@@ -248,7 +248,7 @@ impl PathB {
             "used": self.used,
             "cap": cap,
             "meter": format!("{} of {cap} names through {PRODUCT_NAME}'s relays", self.used),
-            "upgrade": (self.pro == Ok(false)).then_some(super::relay_claims::UPGRADE_URL),
+            "upgrade": super::relay_claims::UPGRADE_URL.filter(|_| self.pro == Ok(false)),
             "proxy": super::relay_claims::proxy_json(),
         })
     }

@@ -39,7 +39,7 @@ use crate::transport::remote::{self, Base};
 use crate::transport::wire::Method;
 use crate::transport::{Auth, Call, Channel, Client, Error};
 use k2_client::brand::{CLI_NAME as CLI, PRODUCT_NAME as PRODUCT};
-use k2_client::hosts::{DASHBOARD_URL, ZONE_SUFFIX};
+use k2_client::hosts::{dashboard_link, ZONE_SUFFIX};
 use std::path::{Path, PathBuf};
 
 /// `/cli/tunnel/subdomains/refresh`.
@@ -719,7 +719,10 @@ fn render(raw: &str, pretty: impl Fn(&Value) -> Pretty) -> Shown {
             detail
         };
         return Shown::err(
-            format!("{sub} needs the Pro plan to create nested subdomains.\n  Upgrade your plan on the dashboard: {DASHBOARD_URL}\n"),
+            format!(
+                "{sub} needs the Pro plan to create nested subdomains.\n{}",
+                dashboard_link("  Upgrade your plan on the dashboard: ", "\n")
+            ),
             Exit::Error,
         );
     }
@@ -978,9 +981,7 @@ fn status_text(d: &Value, me: &str) -> Pretty {
     };
     let mut out = format!("Connected: {} \u{b7} Plan: {plan}\n", py::str_of(&host));
     if matches!(tier.as_str(), "single" | "free") {
-        out.push_str(&format!(
-            "  Manage your plan on the dashboard: {DASHBOARD_URL}\n"
-        ));
+        out.push_str(&dashboard_link("  Manage your plan on the dashboard: ", "\n"));
     }
     Ok(out)
 }

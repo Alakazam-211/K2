@@ -8,19 +8,35 @@ import { SUBDOMAIN_HOST as URLS_HOST } from '@/components/WorkspacePanel/urls-po
 
 const RUST = join(dirname(fileURLToPath(import.meta.url)), '../../../crates/k2-client/src/hosts.rs')
 
-/** The value of `pub const NAME: &str = "...";` in the Rust hosts module. */
+/** The value of `pub const NAME: &str = "...";` in the Rust hosts module,
+ *  or the brand field (`k2_brand::<table>::<FIELD>`) it is read from. */
 function rustConst(name: string): string {
   const src = readFileSync(RUST, 'utf8')
-  const m = src.match(new RegExp(`^pub const ${name}: &str = (?:"([^"]*)"|([A-Z_][A-Z0-9_]*));$`, 'm'))
+  const m = src.match(new RegExp(`^pub const ${name}: &str = (?:"([^"]*)"|([A-Z_][A-Z0-9_]*)|(k2_brand::[a-z_]+::[A-Z_]+));$`, 'm'))
   if (!m) throw new Error(`no pub const ${name} in ${RUST}`)
+  if (m[3] !== undefined) return m[3]
   // A const may name another const (ZONE = PRIMARY_ZONE): follow it.
   return m[1] !== undefined ? m[1] : rustConst(m[2])
 }
 
+/** brand/k2's `[zones] label`: the zone the Rust side reads. */
+function brandZoneLabel(): string {
+  const file = join(dirname(fileURLToPath(import.meta.url)), '../../../brand/k2/brand.toml')
+  const zones = readFileSync(file, 'utf8').split(/^\[/m).find((t) => t.startsWith('zones]'))
+  const m = zones?.match(/^label = "([^"]*)"$/m)
+  if (!m) throw new Error(`no [zones] label in ${file}`)
+  return m[1]
+}
+
 describe('the renderer hosts module', () => {
   it('holds the zone the Rust side holds', () => {
-    expect(ZONE).toBe(rustConst('ZONE'))
-    expect(ZONE_SUFFIX).toBe(rustConst('ZONE_SUFFIX'))
+    // The Rust side reads the brand file's zones.label (ZONE is
+    // PRIMARY_ZONE, and the suffix is built from the same field).
+    expect(rustConst('ZONE')).toBe('k2_brand::zones::LABEL')
+    const src = readFileSync(RUST, 'utf8')
+    expect(src).toMatch(/^pub const ZONE_SUFFIX: &str = concat!\("\.", k2_brand::box_zone!\(\)\);$/m)
+    expect(ZONE).toBe(brandZoneLabel())
+    expect(ZONE_SUFFIX).toBe(`.${brandZoneLabel()}`)
   })
 
   it('spells the values out, so a change here is seen', () => {

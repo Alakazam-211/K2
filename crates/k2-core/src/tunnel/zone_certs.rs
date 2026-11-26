@@ -211,7 +211,7 @@ pub fn targets_in(mode: Mode, names: Option<&Names>) -> Vec<ZoneTarget> {
         (Mode::On, Some(n)) => n
             .entries
             .iter()
-            .filter(|e| e.zone != crate::hosts::PRIMARY_ZONE)
+            .filter(|e| !crate::hosts::is_platform_zone(&e.zone))
             .filter(|e| match check_entry(e) {
                 Ok(()) => true,
                 Err(err) => {
@@ -232,7 +232,7 @@ pub fn target_in(mode: Mode, names: Option<&Names>, zone: &str) -> Result<ZoneTa
         return Err(ZoneCertError::SwitchOff);
     }
     let n = names.ok_or(ZoneCertError::NoNames)?;
-    if zone == crate::hosts::PRIMARY_ZONE {
+    if crate::hosts::is_platform_zone(&zone) {
         return Err(ZoneCertError::PlatformZone(zone));
     }
     let entry = n
@@ -262,7 +262,7 @@ pub fn sync_names(cfg: &TunnelConfig) {
 /// a box serves only its zone certificates.
 pub fn needs_platform_cert_in(mode: Mode, names: Option<&Names>) -> bool {
     match (mode, names) {
-        (Mode::On, Some(n)) => n.entries.iter().any(|e| e.zone == crate::hosts::PRIMARY_ZONE),
+        (Mode::On, Some(n)) => n.entries.iter().any(|e| crate::hosts::is_platform_zone(&e.zone)),
         _ => true,
     }
 }

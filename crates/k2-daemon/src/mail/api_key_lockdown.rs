@@ -525,7 +525,7 @@ mod tests {
         assert!(title.contains("1 mailbox(es)"), "{title}");
         assert!(body.contains("a@example.test: 2 API key(s)"), "{body}");
         assert!(!body.contains("b@example.test"), "{body}");
-        assert!(body.contains("k2 hostmail password rotate"), "{body}");
+        assert!(body.contains(&format!("{CLI_NAME} hostmail password rotate")), "{body}");
         let none = ReconcileReport { locked: vec![report.locked[1].clone()], ..ReconcileReport::default() };
         assert!(notice_text(&none).is_none());
     }

@@ -36,8 +36,10 @@
 #   7 judge     the CLI's output names your brand only (the output judges,
 #               with none of K5's debt rows), every marked binary carries
 #               your brand mark alone (scripts/brand/check-brand-mark.py),
-#               and no binary carries a copy of the shell CLI, as text,
-#               packed or by its hash (scripts/brand/check-no-bash.py)
+#               no binary carries a copy of the shell CLI, as text,
+#               packed or by its hash (scripts/brand/check-no-bash.py),
+#               and the build wrote or changed no MPL-covered file
+#               (scripts/brand/check-no-mpl-touch.py, recorded before step 6)
 #   8 keys      a report: the build trusts your update key and none of K5's
 #   9 check     the output is a real build of your brand, unchanged; with
 #               publish = on, step 8's report must pass
@@ -165,6 +167,7 @@ scripts/brand/licence-gate.sh scripts/brand/copyleft-crates.txt
 scripts/brand/ceiling-zero-gate.sh scripts/brand/collect-outputs.sh
 scripts/brand/output-judges.py scripts/brand/output-keep.txt
 scripts/brand/check-brand-mark.py scripts/brand/check-no-bash.py cli/k2
+scripts/brand/check-no-mpl-touch.py scripts/brand/mpl-files.tsv
 crates/k2-brand/build.rs crates/k2-release-keys/src/lib.rs"
 
 gates() { # gates <tag> <sha or empty> <dry: yes|no>
@@ -303,6 +306,10 @@ cmd_build() { # cmd_build <tag> <sha> <out> <dry>
     out="$(cd "$out" && pwd)"
 
     step 6 "build K5 $tag as $id ($C_target)"
+    # The MPL-covered files as they are before your brand touches the tree;
+    # step 7 refuses the build if any was written or changed.
+    python3 "$K5/scripts/brand/check-no-mpl-touch.py" before --tree "$K5" --state "$WORK/mpl-before.json" \
+        || refuse "can't record the MPL-covered files (above)"
     export K2_BRAND_DIR="$BRAND"
     build_linux "$C_target" "$out" "$dry"
 
@@ -326,6 +333,10 @@ cmd_build() { # cmd_build <tag> <sha> <out> <dry>
     # shellcheck disable=SC2086
     (cd "$out/bin" && python3 "$K5/scripts/brand/check-no-bash.py" --cli "$K5/cli/k2" $BINS) \
         || refuse "a binary carries a copy of the shell CLI (above)"
+    # The tag's own list of MPL-covered files: none may be written or
+    # changed by a brand build (the crates against their archives).
+    python3 "$K5/scripts/brand/check-no-mpl-touch.py" check --tree "$K5" --state "$WORK/mpl-before.json" \
+        || refuse "the build wrote or changed an MPL-covered file (above)"
 
     step 8 "which update keys the build trusts"
     k5_update_keys > "$out/k5-update-keys.txt"

@@ -205,6 +205,23 @@ grep -qF '|| refuse "a binary carries a copy of the shell CLI (above)"' "$D" || 
 [[ " $(sed -n 's/^BINS="\(.*\)"$/\1/p' "$D") " == *" k2-root-helper "* ]] || die "BINS has no k2-root-helper"
 [ "$(sed -n '/^    step 7 /,/^    step 8 /p' "$D" | grep -c 'check-no-bash.py')" = 1 ] || die "the no-bash check is not in step 7"
 ok
+# The no-MPL-touch check: the tag's tool and list are step 2's tools; the
+# MPL-covered files are recorded at step 6 before K2_BRAND_DIR is set and
+# anything builds, and step 7 refuses a build that wrote or changed one.
+for f in scripts/brand/check-no-mpl-touch.py scripts/brand/mpl-files.tsv; do
+    grep -qxF "$f" <<< "$(sed -n '/^TOOLS="/,/"$/p' "$D" | tr -d '"' | sed 's/^TOOLS=//' | tr ' ' '\n')" \
+        || die "step 2's TOOLS has no $f"
+done
+step6="$(sed -n '/^    step 6 /,/^    step 7 /p' "$D")"
+[ "$(grep -n 'check-no-mpl-touch.py" before --tree "$K5" --state "$WORK/mpl-before.json"' <<< "$step6" | cut -d: -f1)" \
+    -lt "$(grep -n 'export K2_BRAND_DIR=' <<< "$step6" | cut -d: -f1)" ] \
+    || die "step 6 does not record the MPL-covered files before the brand is set"
+step7="$(sed -n '/^    step 7 /,/^    step 8 /p' "$D")"
+grep -qF 'check-no-mpl-touch.py" check --tree "$K5" --state "$WORK/mpl-before.json"' <<< "$step7" \
+    || die "step 7 does not run the no-MPL-touch check"
+grep -qF '|| refuse "the build wrote or changed an MPL-covered file (above)"' <<< "$step7" \
+    || die "step 7 does not refuse when an MPL-covered file changed"
+ok
 drv check v0.47.0
 [ "$rc" = 1 ] && [[ "$out" == *"ceiling-zero: REFUSED"* ]] && [[ "$out" == *"REFUSED at step 4"* ]] \
     || die "check: a tag that falls through: $out"; ok

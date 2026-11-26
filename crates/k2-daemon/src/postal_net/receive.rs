@@ -401,8 +401,8 @@ pub fn notify(i: &Inbound) -> Notified {
                         &ws.path,
                         &text,
                         crate::workspace_msg::Sender::Postal(&stamp),
-                        &i.from,
-                        &i.delivery_id,
+                        crate::overlay_routes::sender::ChatterFrom::as_sent(&i.from),
+                        Some(&i.delivery_id),
                         "",
                         plan.wake,
                         crate::workspace_msg::DEFAULT_WAKE_TIMEOUT,
@@ -459,7 +459,7 @@ fn inbox(i: &Inbound, ws: &crate::postal_routes::Ws, text: &str, l: &mut Landed,
                 save_landed(&i.delivery_id, l, false);
                 // Postal writes its own Chatter line: the plain inbox path
                 // writes none (§5.3).
-                crate::overlay_routes::record_inject_chatter(&ws.path, &i.from, text, "postal", Some(&i.delivery_id), None);
+                crate::overlay_routes::record_inject_chatter(&ws.path, crate::overlay_routes::sender::ChatterFrom::as_sent(&i.from), text, "postal", Some(&i.delivery_id), None);
             }
             Err(e) => {
                 k2_core::log_debug!("[postal] {}: inbox item not written ({e})", i.delivery_id);

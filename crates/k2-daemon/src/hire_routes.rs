@@ -40,6 +40,7 @@ use k2_core::hire::plan::PlanContext;
 use k2_core::hire::{ledger, links, HireCaller, HireError};
 
 use crate::cli_response::CliResponse;
+use crate::overlay_routes::sender::ChatterFrom;
 use crate::compute_routes::Who;
 use crate::routes::http::V1Principal;
 use k2_core::brand::{CLI_NAME, CLI_SLOT, PRODUCT_NAME};
@@ -424,6 +425,16 @@ impl Sender {
             _ => Sender { workspace_id: None, via: "owner", actor: c.actor(), on_behalf_of: None },
         }
     }
+
+    /// The Chatter sender of a line sent as `from`: only the owner token
+    /// sends as the owner; anyone else falls back to its audit actor.
+    pub(crate) fn chatter<'a>(&'a self, from: &'a str) -> ChatterFrom<'a> {
+        if self.via == "owner" && self.actor == "owner-token" {
+            ChatterFrom::Owner(from)
+        } else {
+            ChatterFrom::Caller { from, identity: &self.actor }
+        }
+    }
 }
 
 /// `deliver_live_with_via` plus a `msg_deliveries` row: the recipient's
@@ -440,13 +451,15 @@ pub fn deliver_recorded(
     via: &str,
     sender: &Sender,
 ) -> (crate::workspace_msg::MsgResponse, Option<String>) {
-    deliver_recorded_with_summary(target, text, from, command, wake, wake_timeout, via, sender, None)
+    let chatter = sender.chatter(from);
+    deliver_recorded_with_summary(target, text, from, command, wake, wake_timeout, via, sender, None, chatter)
 }
 
 /// [`deliver_recorded`] with the sender's one-line summary (`k2 msg
-/// --summary`), kept on the Chatter line, never injected.
+/// --summary`), kept on the Chatter line, never injected, and the Chatter
+/// sender as the caller's credential vouches.
 #[allow(clippy::too_many_arguments)]
-pub fn deliver_recorded_with_summary(
+pub(crate) fn deliver_recorded_with_summary(
     target: &str,
     text: &str,
     from: &str,
@@ -456,8 +469,9 @@ pub fn deliver_recorded_with_summary(
     via: &str,
     sender: &Sender,
     summary: Option<&str>,
+    chatter: ChatterFrom<'_>,
 ) -> (crate::workspace_msg::MsgResponse, Option<String>) {
-    deliver_recorded_inner(target, text, from, command, wake, wake_timeout, via, sender, summary, &Outside::default())
+    deliver_recorded_inner(target, text, from, command, wake, wake_timeout, via, sender, summary, chatter, &Outside::default())
 }
 
 /// What a delivery's record keeps about a sender outside this server
@@ -493,7 +507,7 @@ pub fn deliver_recorded_postal(
         postal_msg_id: postal_msg_id.map(str::to_string),
         postal: true,
     };
-    deliver_recorded_inner(target, text, address, "", wake, timeout, "postal", sender, None, &outside)
+    deliver_recorded_inner(target, text, address, "", wake, timeout, "postal", sender, None, ChatterFrom::as_sent(address), &outside)
 }
 
 /// A message from an agent on a paired server (federation), recorded with
@@ -512,7 +526,7 @@ pub fn deliver_recorded_federated(
         ..Outside::default()
     };
     let timeout = crate::workspace_msg::DEFAULT_WAKE_TIMEOUT;
-    deliver_recorded_inner(target, text, from_label, "", true, timeout, "msg", &sender, None, &outside)
+    deliver_recorded_inner(target, text, from_label, "", true, timeout, "msg", &sender, None, sender.chatter(from_label), &outside)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -526,6 +540,7 @@ fn deliver_recorded_inner(
     via: &str,
     sender: &Sender,
     summary: Option<&str>,
+    chatter: ChatterFrom<'_>,
     outside: &Outside,
 ) -> (crate::workspace_msg::MsgResponse, Option<String>) {
     let postal = if outside.postal { outside.address.as_deref() } else { None };
@@ -568,12 +583,12 @@ fn deliver_recorded_inner(
         (true, Some(address)) => {
             let stamp = crate::workspace_msg::postal_label(address, &id);
             let sender = crate::workspace_msg::Sender::Postal(&stamp);
-            crate::workspace_msg::deliver_live_with_receipt(target, text, sender, from, &id, "", wake, wake_timeout, via, summary)
+            crate::workspace_msg::deliver_live_with_receipt(target, text, sender, chatter, Some(&id), "", wake, wake_timeout, via, summary)
         }
         (true, None) => {
             let from_with_id = format!("{label} · {id}");
             let sender = crate::workspace_msg::Sender::Named(&from_with_id);
-            crate::workspace_msg::deliver_live_with_receipt(target, text, sender, from, &id, command, wake, wake_timeout, via, summary)
+            crate::workspace_msg::deliver_live_with_receipt(target, text, sender, chatter, Some(&id), command, wake, wake_timeout, via, summary)
         }
         // A Postal message is never typed in without its record: the
         // label's id is how the agent checks it (`k2 msg who`).
@@ -583,7 +598,10 @@ fn deliver_recorded_inner(
             r.hint = Some("the delivery record couldn't be written, so nothing was typed in; try again".into());
             return (r, None);
         }
-        (false, None) => crate::workspace_msg::deliver_live_with_via(target, text, &label, command, wake, wake_timeout, via),
+        (false, None) => {
+            let stamp = crate::workspace_msg::Sender::Named(&label);
+            crate::workspace_msg::deliver_live_with_receipt(target, text, stamp, chatter, None, command, wake, wake_timeout, via, None)
+        }
     };
     if recorded {
         let db = k2_core::db::shared();

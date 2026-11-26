@@ -951,6 +951,7 @@ impl Rewrite<'_> {
             reply_to: None,
             link_preview: None,
             from_raw: None,
+            sender_kind: None,
         };
         let key = import_key(
             project_id,

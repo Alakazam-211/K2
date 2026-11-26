@@ -657,6 +657,11 @@ pub struct OverlayDoc {
     /// client shows it. None on every other doc and on docs from before it.
     #[serde(default, rename = "fromRaw", skip_serializing_if = "Option::is_none")]
     pub from_raw: Option<String>,
+    /// Chatter only: `system` ([`AUTHOR_SYSTEM`]) on a note the daemon
+    /// wrote itself, whose `from` is the product's name, never a person's.
+    /// None on every other doc and on docs from before it.
+    #[serde(default, rename = "senderKind", skip_serializing_if = "Option::is_none")]
+    pub sender_kind: Option<String>,
 }
 
 /// [`OverlayDoc::reply_to`]: what a reply points at. `seq` is the target's
@@ -1058,6 +1063,7 @@ impl OverlayDoc {
             reply_to: None,
             link_preview: None,
             from_raw: None,
+            sender_kind: None,
         }
     }
 
@@ -1119,6 +1125,7 @@ impl OverlayDoc {
             reply_to: None,
             link_preview: None,
             from_raw: None,
+            sender_kind: None,
         }
     }
 
@@ -1182,6 +1189,7 @@ impl OverlayDoc {
             reply_to: None,
             link_preview: None,
             from_raw: None,
+            sender_kind: None,
         }
     }
 
@@ -1227,6 +1235,7 @@ impl OverlayDoc {
             reply_to: None,
             link_preview: None,
             from_raw: None,
+            sender_kind: None,
         }
     }
 
@@ -1294,6 +1303,7 @@ impl OverlayDoc {
             reply_to: None,
             link_preview: None,
             from_raw: None,
+            sender_kind: None,
         }
     }
 
@@ -1363,6 +1373,7 @@ impl OverlayDoc {
             system_notice: None,
             reply_to: None,
             from_raw: self.from_raw.clone(),
+            sender_kind: self.sender_kind.clone(),
             client_msg_id: self.client_msg_id.clone(),
             deleted: true,
             deleted_at: Some(at),

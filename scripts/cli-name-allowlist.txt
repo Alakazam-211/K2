@@ -127,7 +127,6 @@
 2 value crates/k2-daemon/src/apps/compat/door.rs keeper: wire; the App (supabase-js) reads app_metadata.provider and providers in the anon and service claims
 2 value crates/k2-daemon/src/apps/db_connect.rs keeper: stored; the Postgres cluster record's role
 2 value crates/k2-daemon/src/compute_rollout.rs keeper: stored; the compute event's actor
-2 value crates/k2-daemon/src/docs/claims.rs keeper: stored+wire; the live message's sender and its Chatter row
 2 value crates/k2-daemon/src/docs/preview/service.rs keeper: stored; the docs audit's actor
 2 value crates/k2-daemon/src/permission/actions/vault_incoming.rs keeper: stored; the permission audit's actor
 2 value crates/k2-daemon/src/sql/pgmove/k2.rs keeper: stored; the Postgres cluster record's role

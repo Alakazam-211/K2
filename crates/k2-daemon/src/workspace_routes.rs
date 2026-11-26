@@ -540,9 +540,12 @@ fn handle_workspace_msg(params: &HashMap<String, String>) -> CliResponse {
             on_behalf_of: None,
         },
     };
+    // Chatter shows the owner's name for the owner's default sender only
+    // when the owner sent it; anyone else is who its credential says.
+    let msg_sender = crate::overlay_routes::sender::MsgSender::of(params);
     let (resp, delivery) = crate::hire_routes::deliver_recorded_with_summary(
         &workspace, &text, &from, &command, wake, wake_timeout, &via, &sender,
-        summary.as_deref(),
+        summary.as_deref(), msg_sender.chatter(&from),
     );
     let mut body = serde_json::to_value(&resp)
         .unwrap_or_else(|_| serde_json::json!({ "success": false }));

@@ -24,8 +24,8 @@ pub(crate) mod message_delete;
 pub(crate) mod notice_resend;
 pub(crate) mod reply_to;
 mod body;
-mod sender;
-use sender::{chatter_sender, is_owner_default_sender, RESERVED_SENDER};
+pub(crate) mod sender;
+use sender::{is_owner_default_sender, shown_sender, ChatterFrom, RESERVED_SENDER};
 mod past_handles;
 use past_handles::past_addresses;
 mod context_line;
@@ -5615,13 +5615,12 @@ pub fn dispatch_post_as(
     })
 }
 
-/// Record a successful `k2 msg` / `k2 talk` / inject sibling as chatter.
-/// Best-effort: a store error is logged and does not fail PTY delivery.
-/// `delivery_id`: the send's `msg_deliveries` receipt (`m_…`), when it
-/// wrote one; the doc carries it as `deliveryId`; the sender, as shown.
-pub fn record_inject_chatter(
+/// Record a successful `k2 msg` / `k2 talk` / inject sibling as chatter, its
+/// sender as [`ChatterFrom`] vouches. Best-effort: a store error is logged,
+/// never a delivery failure. `delivery_id`: the receipt (`m_…`), `deliveryId`.
+pub(crate) fn record_inject_chatter(
     workspace_token: &str,
-    from: &str,
+    from: ChatterFrom<'_>,
     text: &str,
     via: &str,
     delivery_id: Option<&str>,
@@ -5631,11 +5630,11 @@ pub fn record_inject_chatter(
         Ok(r) => r,
         Err(_) => return,
     };
-    let sender = resolve_local_sender(from);
+    let sender = from.sent().and_then(resolve_local_sender);
     let sender_pair = sender
         .as_ref()
         .map(|s| (s.conversation_id.as_str(), s.project_id.as_str()));
-    let (shown_from, from_raw) = chatter_sender(from, workspace_msg::resolve_owner_from);
+    let shown = shown_sender(from, workspace_msg::resolve_owner_from);
     let db = k2_core::db::shared();
     let conn = db.lock();
     match overlay::record_chatter_with_summary(
@@ -5643,14 +5642,15 @@ pub fn record_inject_chatter(
         &recipient.conversation_id,
         &recipient.project_id,
         sender_pair,
-        &shown_from,
+        &shown.from,
         workspace_token,
         text,
         via,
         "accepted",
         delivery_id,
         summary,
-        from_raw.as_deref(),
+        shown.raw.as_deref(),
+        shown.kind,
     ) {
         Ok((doc, links)) => crate::overlay_ws::emit_links(&links, &doc),
         Err(e) => k2_core::log_debug!("[overlay] record chatter failed: {e}"),
@@ -5686,7 +5686,7 @@ pub(crate) fn post_postal_thread_line(workspace_token: &str, from: &str, badge: 
         (item.doc, links)
     };
     crate::overlay_ws::emit_links(&links, &doc);
-    record_inject_chatter(workspace_token, from, text, "postal", None, None);
+    record_inject_chatter(workspace_token, ChatterFrom::as_sent(from), text, "postal", None, None);
     Ok(())
 }
 

@@ -1204,7 +1204,8 @@ pub fn msg_session(
             let addr = o.body.get("address").and_then(Value::as_str).unwrap_or_default().to_string();
             sc::audit("sessions-open", &caller, &format!("ok {addr} revived"), "msg");
             if o.body.get("opened").and_then(Value::as_bool) == Some(true) {
-                crate::overlay_routes::record_inject_chatter(&addr, from, text, "msg", None, None);
+                let sender = crate::overlay_routes::sender::MsgSender::of(params);
+                crate::overlay_routes::record_inject_chatter(&addr, sender.chatter(from), text, "msg", None, None);
                 SessionTarget::Done(CliResponse::ok_json(
                     json!({
                         "success": true,

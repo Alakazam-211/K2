@@ -56,6 +56,7 @@ use k2_core::session::SessionId;
 use k2_core::workspace::agent_identity::resolve_project_id;
 use serde::Serialize;
 
+use crate::overlay_routes::sender::{ChatterFrom, SERVER_SENDER};
 use crate::session_lookup;
 use crate::spawn::{spawn_agent_session_v2_blocking, SpawnWorkspaceSessionRequest};
 use k2_core::brand::CLI_NAME;
@@ -1085,26 +1086,36 @@ pub(crate) fn deliver_live_as(
     deliver_live_inner(workspace_token, text, from, command, wake, wake_timeout, via, None)
 }
 
-/// A send's `msg_deliveries` receipt plus what the Chatter line keeps:
-/// the chatter `from`, the `m_…` id and the sender's one-line summary.
+/// A note the daemon writes itself, typed in as `[from k2] <text>`: its
+/// Chatter line shows the product's name, marked system, never a person.
+pub(crate) fn deliver_server_note(workspace_token: &str, text: &str, wake: bool, wake_timeout: Duration, via: &str) -> MsgResponse {
+    let note = Receipt { from: ChatterFrom::Server, delivery_id: None, summary: None };
+    deliver_live_inner(workspace_token, text, Sender::Named(SERVER_SENDER), "", wake, wake_timeout, via, Some(note))
+}
+
+/// What the Chatter line keeps of a send: its sender as the caller
+/// vouches, the `msg_deliveries` receipt's `m_…` id when the send wrote
+/// one, and the sender's one-line summary.
 #[derive(Clone, Copy)]
 struct Receipt<'a> {
-    from: &'a str,
-    delivery_id: &'a str,
+    from: ChatterFrom<'a>,
+    delivery_id: Option<&'a str>,
     summary: Option<&'a str>,
 }
 
-/// A live send that wrote a `msg_deliveries` receipt
+/// A live send whose caller vouches for its sender, with the
+/// `msg_deliveries` receipt it wrote, if any
 /// ([`crate::hire_routes::deliver_recorded`]): `stamp` is what the
 /// recipient sees (`[from label · m_…]`, or a Postal label); the Chatter
-/// line keeps the caller's own `from` and the receipt's `delivery_id`.
+/// line keeps the caller's own `from` (as its credential vouches) and the
+/// receipt's `delivery_id`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn deliver_live_with_receipt(
     workspace_token: &str,
     text: &str,
     stamp: Sender<'_>,
-    from: &str,
-    delivery_id: &str,
+    from: ChatterFrom<'_>,
+    delivery_id: Option<&str>,
     command: &str,
     wake: bool,
     wake_timeout: Duration,
@@ -1123,8 +1134,8 @@ pub(crate) fn deliver_live_with_receipt(
     )
 }
 
-/// `receipt`: `(chatter from, delivery id)` when the send has a
-/// `msg_deliveries` row.
+/// `receipt`: what the Chatter line keeps, when the caller vouched for its
+/// sender; without one the line is from the stamp, as sent.
 #[allow(clippy::too_many_arguments)]
 fn deliver_live_inner(
     workspace_token: &str,
@@ -1232,8 +1243,8 @@ fn deliver_live_inner(
             // on disk, so no Chatter line either.
             if via != "compose" && via != "thread" && via != "chat" && via != "mail" {
                 let (chatter_from, delivery_id, summary) = match receipt {
-                    Some(r) => (r.from, Some(r.delivery_id), r.summary),
-                    None => (from.name(), None, None),
+                    Some(r) => (r.from, r.delivery_id, r.summary),
+                    None => (ChatterFrom::as_sent(from.name()), None, None),
                 };
                 crate::overlay_routes::record_inject_chatter(
                     workspace_token,

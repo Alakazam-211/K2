@@ -42,6 +42,7 @@ use super::caller::DocCaller;
 use super::host::{self, Principal};
 use super::routes::{self, Call};
 use crate::cli_response::CliResponse;
+use crate::overlay_routes::sender::ChatterFrom;
 use k2_core::brand::{CLI_NAME, PRODUCT_NAME};
 
 /// The docs store's host-table namespace of the last-read rows.
@@ -281,12 +282,17 @@ fn workspace_path(project_id: &str) -> Option<String> {
 fn chatter_bounce(bounced_project: String, by: String, by_name: String, rel: String, text: String) {
     let _ = std::thread::Builder::new().name("k2-docs-bounce".into()).spawn(move || {
         let Some(to) = workspace_path(&bounced_project) else { return };
-        let from = match Principal::parse(&by) {
-            Some(Principal::Agent(id)) => workspace_path(&id).unwrap_or(by_name),
+        let claimant = Principal::parse(&by);
+        let from = match &claimant {
+            Some(Principal::Agent(id)) => workspace_path(id).unwrap_or(by_name),
             _ => by_name,
         };
+        let sender = match &claimant {
+            Some(Principal::Person(key)) => ChatterFrom::person(key, &from),
+            _ => ChatterFrom::Caller { from: &from, identity: &by },
+        };
         let summary = format!("{CLI_NAME} doc: an edit to {rel} waited for a claim");
-        crate::overlay_routes::record_inject_chatter(&to, &from, &format!("{CLI_NAME} doc: {text}"), "doc", None, Some(&summary));
+        crate::overlay_routes::record_inject_chatter(&to, sender, &format!("{CLI_NAME} doc: {text}"), "doc", None, Some(&summary));
     });
 }
 
@@ -306,11 +312,11 @@ pub fn notify_free(key: DocKey, waiter: String, holder: String, lines: (usize, u
             routes::pid_label(&holder),
             key.path
         );
-        let r = crate::workspace_msg::deliver_live_with_via(&to, &text, "k2", "doc", false, Duration::from_secs(3), "doc");
+        let r = crate::workspace_msg::deliver_server_note(&to, &text, false, Duration::from_secs(3), "doc");
         if !r.success {
             log_debug!("[docs] free-now for {waiter} on {} not delivered live ({:?}); Chatter only", host::key_label(&key), r.reason);
             let summary = format!("{CLI_NAME} doc: {} is free now", key.path);
-            crate::overlay_routes::record_inject_chatter(&to, "k2", &text, "doc", None, Some(&summary));
+            crate::overlay_routes::record_inject_chatter(&to, ChatterFrom::Server, &text, "doc", None, Some(&summary));
         }
     });
 }

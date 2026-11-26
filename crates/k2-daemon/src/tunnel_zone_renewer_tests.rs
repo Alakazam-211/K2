@@ -244,7 +244,9 @@ fn each_zone_is_asked_once_and_served() {
         assert_eq!(s.requests.len(), 2);
         let mut keys = BTreeSet::new();
         for req in &s.requests {
-            let zone = req["zone"].as_str().unwrap();
+            assert!(req.get("zone").is_none(), "no zone field: {req}");
+            let primary = req["names"][0].as_str().unwrap();
+            let zone = primary.strip_prefix("alice.").unwrap();
             assert_eq!(req["subdomain"], "alice");
             assert_eq!(req["namesVersion"], 1);
             let (cn, sans, pk) = TestCa::read_csr(req["csr"].as_str().unwrap());

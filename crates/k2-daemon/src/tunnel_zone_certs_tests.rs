@@ -104,7 +104,7 @@ fn hold(body: &str) {
 }
 
 fn post(path: &str, body: serde_json::Value) -> (String, serde_json::Value) {
-    let r = handle(path, body.to_string().as_bytes());
+    let r = handle(path, body.to_string().as_bytes(), "loopback");
     let v = serde_json::from_str(&r.body).unwrap_or_else(|e| panic!("{path}: {e}: {}", r.body));
     (r.status.to_string(), v)
 }
@@ -241,7 +241,7 @@ fn the_routes_refuse_by_state() {
         let (status, v) = post(CSR_ROUTE, serde_json::json!({ "zone": zone }));
         assert_eq!((status.as_str(), v["error"]["code"].as_str()), ("409 Conflict", Some(code)), "{zone}: {v}");
     }
-    let r = handle(CSR_ROUTE, b"not json");
+    let r = handle(CSR_ROUTE, b"not json", "loopback");
     assert_eq!(r.status, "400 Bad Request");
     assert!(served_zones().is_empty());
     names::reset_for_test();
@@ -267,6 +267,114 @@ fn the_import_route_refuses_bad_chains() {
     }
     assert!(served_zones().is_empty());
     assert_eq!(zone_certs::installed("partner.example"), None);
+    names::reset_for_test();
+}
+
+/// The import lines in the access audit: `(outcome, ingress, actor)`.
+fn import_audit() -> Vec<(String, String, String)> {
+    k2_core::auth_audit::read_all()
+        .expect("read the access audit")
+        .into_iter()
+        .filter(|v| v["event"] == AUDIT_EVENT)
+        .map(|v| {
+            let s = |k: &str| v[k].as_str().unwrap_or_else(|| panic!("{k} in {v}")).to_string();
+            (s("outcome"), s("ingress"), s("actor"))
+        })
+        .collect()
+}
+
+/// Steward note 1: an import body over 64 KiB is refused with
+/// `body_too_large` before anything is parsed, and audited.
+#[test]
+fn an_import_body_over_the_cap_is_refused() {
+    let _home = crate::test_support::TempHome::new();
+    names::reset_for_test();
+    reset_for_test();
+    hold(&names_body(&["partner.example"], "partner.example", 1));
+    let big = format!(r#"{{"zone":"partner.example","chain":"{}"}}"#, "A".repeat(MAX_BODY));
+    let r = handle(IMPORT_ROUTE, big.as_bytes(), "lan");
+    assert_eq!(r.status, "413 Payload Too Large", "{}", r.body);
+    assert!(r.body.contains("body_too_large"), "{}", r.body);
+    assert!(served_zones().is_empty());
+    assert_eq!(
+        import_audit(),
+        vec![("refused body_too_large zone=partner.example".to_string(), "lan".to_string(), "owner-token".to_string())]
+    );
+    names::reset_for_test();
+}
+
+/// Steward note 1, through the socket: the import route reads at most
+/// 64 KiB; a larger declared body is answered 413 without being read, and
+/// the connection is closed.
+#[tokio::test]
+async fn the_import_route_refuses_a_large_body_unread() {
+    let _home = crate::test_support::TempHome::new();
+    let l = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+    let port = l.local_addr().unwrap().port();
+    let client = tokio::spawn(async move {
+        let mut c = tokio::net::TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+        let head = format!(
+            "POST {IMPORT_ROUTE} HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n",
+            MAX_BODY + 1
+        );
+        c.write_all(head.as_bytes()).await.unwrap();
+        let _ = c.write_all(b"{\"zone\":\"partner.example\"").await;
+        let mut got = Vec::new();
+        let _ = tokio::time::timeout(Duration::from_secs(10), c.read_to_end(&mut got)).await;
+        String::from_utf8_lossy(&got).into_owned()
+    });
+    let (mut s, _) = l.accept().await.unwrap();
+    let mut buf = [0u8; 8 * 1024];
+    let close = crate::tunnel_identity_routes::serve_owner_post(IMPORT_ROUTE, &mut s, &mut buf, 0, "loopback").await;
+    assert!(close, "a refused body closes the connection");
+    drop(s);
+    let answer = client.await.unwrap();
+    assert!(answer.starts_with("HTTP/1.1 413"), "{answer}");
+    assert!(answer.contains("body_too_large"), "{answer}");
+    assert_eq!(import_audit()[0].0, "refused body_too_large zone=-");
+}
+
+/// Steward note 2, at the route: a list name of more than one label under
+/// the zone never reaches a CSR (409 `bad_zone_name`).
+#[test]
+fn the_route_refuses_a_name_that_is_not_one_label() {
+    let _home = crate::test_support::TempHome::new();
+    names::reset_for_test();
+    reset_for_test();
+    let body = r#"{"names":[{"zone":"partner.example","fqdn":"a.b.partner.example"}],"primaryZone":"partner.example","namesVersion":1,"namesStatus":"ok"}"#;
+    hold(body);
+    let (status, v) = post(CSR_ROUTE, serde_json::json!({ "zone": "partner.example" }));
+    assert_eq!((status.as_str(), v["error"]["code"].as_str()), ("409 Conflict", Some("bad_zone_name")), "{v}");
+    assert!(v.get("csr").is_none());
+    names::reset_for_test();
+}
+
+/// Steward note 3: every import is in the owner's access audit with the
+/// credential (the owner token) and the way in, refused or not; never the
+/// chain or a key.
+#[test]
+fn every_import_is_audited_with_its_source() {
+    let _home = crate::test_support::TempHome::new();
+    names::reset_for_test();
+    reset_for_test();
+    hold(&names_body(&["partner.example"], "partner.example", 1));
+    let ca = TestCa::new();
+    let other = KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap();
+    let names = zone_certs::zone_names(&entry("partner.example", "alice.partner.example"));
+    let foreign = ca.sign(&names, other.public_key_raw().to_vec());
+    let r = handle(IMPORT_ROUTE, serde_json::json!({ "zone": "partner.example", "chain": foreign }).to_string().as_bytes(), "tunnel");
+    assert_eq!(r.status, "400 Bad Request");
+    export_sign_import(&ca, "partner.example");
+    let audit = import_audit();
+    assert_eq!(
+        audit,
+        vec![
+            ("refused key_mismatch zone=partner.example".to_string(), "tunnel".to_string(), "owner-token".to_string()),
+            ("ok zone=partner.example".to_string(), "loopback".to_string(), "owner-token".to_string()),
+        ]
+    );
+    let raw = std::fs::read_to_string(k2_core::auth_audit::path()).unwrap();
+    assert!(!raw.contains("BEGIN"), "no PEM in the audit: {raw}");
     names::reset_for_test();
 }
 

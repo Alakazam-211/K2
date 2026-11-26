@@ -3679,10 +3679,9 @@ async fn handle_one_request(
             if !super::http::require_owner(&mut *stream, &mut buf, &query, state.token.as_str()).await {
                 return DispatchOutcome::Done;
             }
-            let body_bytes = super::http::read_post_body(&mut *stream, &mut buf).await;
-            let resp = crate::tunnel_identity_routes::handle_owner_post(p, &body_bytes, state.port).await;
-            super::http::send_response(&mut *stream, resp.status, resp.content_type, &resp.body)
-                .await;
+            if crate::tunnel_identity_routes::serve_owner_post(p, &mut *stream, &mut buf, state.port, ingress.as_str()).await {
+                return DispatchOutcome::Done;
+            }
         }
         // POST /cli/tunnel/subdomains/claim | /unclaim — 0074 nested-
         // subdomain workspace attribution. Attribute (or drop) a nested

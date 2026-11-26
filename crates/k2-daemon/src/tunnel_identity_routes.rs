@@ -94,18 +94,45 @@ pub async fn handle_config_post(upd: TunnelConfigUpdate, daemon_port: u16) -> Cl
     }
 }
 
-/// The owner-only tunnel POSTs that share one dispatcher arm: the switch,
-/// and the zone certificate's CSR and import (multi-zone A3,
-/// [`crate::tunnel_zone_certs`], on the blocking pool: it reads the box key
-/// and the vault).
-pub async fn handle_owner_post(path: &str, body: &[u8], daemon_port: u16) -> CliResponse {
-    if path == crate::tunnel_zone_certs::CSR_ROUTE || path == crate::tunnel_zone_certs::IMPORT_ROUTE {
-        let (path, body) = (path.to_string(), body.to_vec());
-        return tokio::task::spawn_blocking(move || crate::tunnel_zone_certs::handle(&path, &body))
+/// The owner-only tunnel POSTs that share one dispatcher arm, after its
+/// method and owner gates: read the body, answer, and say whether the
+/// connection must close (a refused oversized body was not read whole).
+/// The switch reads its body as before. The zone certificate's import reads
+/// at most [`crate::tunnel_zone_certs::MAX_BODY`] bytes and refuses more
+/// unread (413 `body_too_large`, audited); the CSR and the import run on
+/// the blocking pool (they read the box key and the vault).
+pub async fn serve_owner_post(
+    path: &str,
+    stream: &mut tokio::net::TcpStream,
+    buf: &mut [u8],
+    daemon_port: u16,
+    ingress: &str,
+) -> bool {
+    use crate::routes::http;
+    let zone_cert = path == crate::tunnel_zone_certs::CSR_ROUTE || path == crate::tunnel_zone_certs::IMPORT_ROUTE;
+    let body = if path == crate::tunnel_zone_certs::IMPORT_ROUTE {
+        match http::read_post_body_capped(stream, buf, crate::tunnel_zone_certs::MAX_BODY).await {
+            Ok(b) => b,
+            Err(refused) => {
+                let r = crate::tunnel_zone_certs::body_too_large();
+                crate::tunnel_zone_certs::audit_import(ingress, "-", "refused body_too_large");
+                http::refuse_body_too_large(stream, &refused, r.status, r.content_type, &r.body).await;
+                return true;
+            }
+        }
+    } else {
+        http::read_post_body(stream, buf).await
+    };
+    let resp = if zone_cert {
+        let (path, ingress) = (path.to_string(), ingress.to_string());
+        tokio::task::spawn_blocking(move || crate::tunnel_zone_certs::handle(&path, &body, &ingress))
             .await
-            .unwrap_or_else(|e| CliResponse::internal_error(format!("worker join: {e}")));
-    }
-    handle_switch(body, daemon_port).await
+            .unwrap_or_else(|e| CliResponse::internal_error(format!("worker join: {e}")))
+    } else {
+        handle_switch(&body, daemon_port).await
+    };
+    http::send_response(stream, resp.status, resp.content_type, &resp.body).await;
+    false
 }
 
 /// `POST /cli/tunnel/switch` (JSON [`SwitchRequest`]): bind another

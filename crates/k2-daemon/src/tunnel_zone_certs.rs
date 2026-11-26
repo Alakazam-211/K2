@@ -39,6 +39,15 @@ pub const CSR_ROUTE: &str = "/cli/tunnel/zone-cert/csr";
 /// The import route.
 pub const IMPORT_ROUTE: &str = "/cli/tunnel/zone-cert/import";
 
+/// Most bytes the import route reads: a PEM chain of [`zone_certs::MAX_CHAIN`]
+/// certificates and the JSON around it fit with room to spare. A larger body
+/// is refused before it is read (413 `body_too_large`).
+pub const MAX_BODY: usize = 64 * 1024;
+
+/// The audit event for every import (`auth-audit.jsonl`: Settings, Logs,
+/// Access Audit, and `k2 users audit`), with who sent it and how.
+pub const AUDIT_EVENT: &str = "tunnel.zone-cert.import";
+
 /// One zone's certificate as served.
 #[derive(Debug, Clone)]
 struct Served {
@@ -207,9 +216,57 @@ fn target_for(zone: &str) -> Result<ZoneTarget, CliResponse> {
     zone_certs::target(&cfg, zone).map_err(|e| refusal(&e))
 }
 
+/// The 413 for an import body over [`MAX_BODY`].
+pub fn body_too_large() -> CliResponse {
+    CliResponse {
+        status: "413 Payload Too Large",
+        content_type: "application/json",
+        body: serde_json::json!({
+            "ok": false,
+            "error": { "code": "body_too_large", "hint": format!("an import body is at most {MAX_BODY} bytes") },
+        })
+        .to_string(),
+    }
+}
+
+/// Record one import in the owner's access audit: the credential (only the
+/// owner token reaches this route), the way in (`loopback`, `lan`,
+/// `tunnel`), the zone and what came of it. Never the chain or a key.
+pub fn audit_import(ingress: &str, zone: &str, outcome: &str) {
+    k2_core::auth_audit::record(
+        &k2_core::auth_audit::AuditEvent::new(AUDIT_EVENT, "owner", format!("{outcome} zone={zone}"), ingress, "-", "cli")
+            .with_actor("owner-token"),
+    );
+}
+
+/// The code of a refusal answer, for the audit line.
+fn code_of(r: &CliResponse) -> String {
+    serde_json::from_str::<serde_json::Value>(&r.body)
+        .ok()
+        .and_then(|v| v["error"]["code"].as_str().map(str::to_string))
+        .unwrap_or_else(|| r.status.to_string())
+}
+
 /// `POST /cli/tunnel/zone-cert/csr` and `/import`: run on the blocking
-/// pool by the caller.
-pub fn handle(path: &str, body: &[u8]) -> CliResponse {
+/// pool by the caller. `ingress` is how the owner's request came in; every
+/// import is audited with it, refused or not.
+pub fn handle(path: &str, body: &[u8], ingress: &str) -> CliResponse {
+    let r = handle_inner(path, body);
+    if path == IMPORT_ROUTE {
+        let zone = serde_json::from_slice::<serde_json::Value>(body)
+            .ok()
+            .and_then(|v| v["zone"].as_str().map(|z| z.chars().take(253).collect::<String>()))
+            .unwrap_or_else(|| "-".into());
+        let outcome = if r.status.starts_with("200") { "ok".to_string() } else { format!("refused {}", code_of(&r)) };
+        audit_import(ingress, &zone, &outcome);
+    }
+    r
+}
+
+fn handle_inner(path: &str, body: &[u8]) -> CliResponse {
+    if path == IMPORT_ROUTE && body.len() > MAX_BODY {
+        return body_too_large();
+    }
     let req: ZoneBody = match serde_json::from_slice(body) {
         Ok(r) => r,
         Err(e) => return CliResponse::bad_request(format!("invalid JSON body: {e}")),

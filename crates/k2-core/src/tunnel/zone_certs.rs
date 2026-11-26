@@ -39,6 +39,9 @@ use super::names::{self, Mode, NameEntry, Names};
 /// The folder in the K2 home holding one chain per zone.
 pub const DIR: &str = "tunnel-zone-certs";
 
+/// Most certificates a chain may hold (the leaf and its intermediates).
+pub const MAX_CHAIN: usize = 4;
+
 /// Why a zone certificate was not made, taken or served.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ZoneCertError {
@@ -50,6 +53,11 @@ pub enum ZoneCertError {
     ZoneNotListed(String),
     /// The zone is k2.dev, which keeps its own certificate path.
     PlatformZone(String),
+    /// The list's name for the zone is not a lowercase DNS label under a
+    /// plain zone name, so it never goes into a CN or SAN.
+    BadName(String),
+    /// The chain holds more certificates than [`MAX_CHAIN`].
+    ChainTooLong(usize),
     /// The answer carried a private key. Never taken.
     KeyInAnswer,
     /// Not a certificate chain that parses.
@@ -76,6 +84,8 @@ impl ZoneCertError {
             ZoneCertError::NoNames => "no_names",
             ZoneCertError::ZoneNotListed(_) => "zone_not_listed",
             ZoneCertError::PlatformZone(_) => "platform_zone",
+            ZoneCertError::BadName(_) => "bad_zone_name",
+            ZoneCertError::ChainTooLong(_) => "chain_too_long",
             ZoneCertError::KeyInAnswer => "key_in_answer",
             ZoneCertError::BadChain(_) => "bad_chain",
             ZoneCertError::KeyMismatch => "key_mismatch",
@@ -96,6 +106,7 @@ impl ZoneCertError {
                 | ZoneCertError::NoNames
                 | ZoneCertError::ZoneNotListed(_)
                 | ZoneCertError::PlatformZone(_)
+                | ZoneCertError::BadName(_)
         )
     }
 }
@@ -115,6 +126,13 @@ impl std::fmt::Display for ZoneCertError {
                 f,
                 "the answer carries a private key; refused (the key is made and kept on this box)"
             ),
+            ZoneCertError::BadName(n) => write!(
+                f,
+                "{n:?} is not one lowercase DNS label under a plain zone name; no certificate is made for it"
+            ),
+            ZoneCertError::ChainTooLong(n) => {
+                write!(f, "the chain holds {n} certificates (at most {MAX_CHAIN})")
+            }
             ZoneCertError::BadChain(d) => write!(f, "not a certificate chain: {d}"),
             ZoneCertError::KeyMismatch => {
                 write!(f, "the certificate is not for this box's key; refused")
@@ -151,6 +169,31 @@ pub fn zone_names(entry: &NameEntry) -> Vec<String> {
     vec![entry.fqdn.clone(), format!("*.{}", entry.fqdn)]
 }
 
+/// Whether an entry's names may go into a CN and SANs: the zone a plain
+/// lowercase hostname, and the box's name there exactly one more label:
+/// 1 to 63 of `a-z`, `0-9` and `-`, not starting or ending with `-`; so no
+/// wildcard, no dot, no upper case.
+pub fn check_entry(entry: &NameEntry) -> Result<(), ZoneCertError> {
+    let bad = || ZoneCertError::BadName(entry.fqdn.clone());
+    if chain_path(&entry.zone).is_none() {
+        return Err(bad());
+    }
+    let label = entry
+        .fqdn
+        .strip_suffix(entry.zone.as_str())
+        .and_then(|l| l.strip_suffix('.'))
+        .ok_or_else(bad)?;
+    let ok = (1..=63).contains(&label.len())
+        && !label.starts_with('-')
+        && !label.ends_with('-')
+        && label.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
+    if ok {
+        Ok(())
+    } else {
+        Err(bad())
+    }
+}
+
 /// [`ZoneTarget`] for an entry.
 pub fn target_of(entry: &NameEntry) -> ZoneTarget {
     ZoneTarget {
@@ -169,6 +212,13 @@ pub fn targets_in(mode: Mode, names: Option<&Names>) -> Vec<ZoneTarget> {
             .entries
             .iter()
             .filter(|e| e.zone != crate::hosts::PRIMARY_ZONE)
+            .filter(|e| match check_entry(e) {
+                Ok(()) => true,
+                Err(err) => {
+                    crate::log_debug!("[tunnel/zone-certs] {}: {err}", e.zone);
+                    false
+                }
+            })
             .map(target_of)
             .collect(),
         _ => Vec::new(),
@@ -185,11 +235,13 @@ pub fn target_in(mode: Mode, names: Option<&Names>, zone: &str) -> Result<ZoneTa
     if zone == crate::hosts::PRIMARY_ZONE {
         return Err(ZoneCertError::PlatformZone(zone));
     }
-    n.entries
+    let entry = n
+        .entries
         .iter()
         .find(|e| e.zone == zone)
-        .map(target_of)
-        .ok_or(ZoneCertError::ZoneNotListed(zone))
+        .ok_or(ZoneCertError::ZoneNotListed(zone))?;
+    check_entry(entry)?;
+    Ok(target_of(entry))
 }
 
 /// [`target_in`] for `cfg`'s token: the stored list is loaded first, as
@@ -273,6 +325,9 @@ pub fn check_chain(
     let certs = rustls_pemfile::certs(&mut chain_pem.as_bytes())
         .collect::<Result<Vec<_>, _>>()
         .map_err(|e| ZoneCertError::BadChain(format!("certificate PEM: {e}")))?;
+    if certs.len() > MAX_CHAIN {
+        return Err(ZoneCertError::ChainTooLong(certs.len()));
+    }
     let leaf_der = certs
         .first()
         .ok_or_else(|| ZoneCertError::BadChain("no certificate in the PEM".to_string()))?;
@@ -615,6 +670,51 @@ mod tests {
             assert!(matches!(check_chain(&t, "", &key, now), Err(ZoneCertError::BadChain(_))));
             assert!(matches!(check_chain(&t, "not a pem", &key, now), Err(ZoneCertError::BadChain(_))));
         });
+    }
+
+    /// A chain of more than four certificates is refused, and nothing is
+    /// installed.
+    #[test]
+    fn a_chain_longer_than_four_is_refused() {
+        with_temp_home(|| {
+            let key = super::super::tls::load_or_generate_keypair().unwrap();
+            let chain = chain_for(&["alice.partner.example", "*.alice.partner.example"], &key, -1, 89);
+            let ca = chain[chain.rfind("-----BEGIN CERTIFICATE-----").unwrap()..].to_string();
+            let four = format!("{chain}{ca}{ca}");
+            assert_eq!(four.matches("BEGIN CERTIFICATE").count(), 4);
+            assert!(check_chain(&partner(), &four, &key, super::super::cert_broker::now_unix()).is_ok());
+            let five = format!("{four}{ca}");
+            assert_eq!(import(&partner(), &five), Err(ZoneCertError::ChainTooLong(5)));
+            assert_eq!(installed("partner.example"), None);
+        });
+    }
+
+    /// The name going into the CN and SANs is checked where the target is
+    /// made (the routes and the renewer), not only where the list is
+    /// stored: one lowercase DNS label, no wildcard, no dot, no upper case.
+    #[test]
+    fn only_one_lowercase_label_goes_into_the_csr() {
+        assert_eq!(check_entry(&entry("partner.example", "alice.partner.example")), Ok(()));
+        assert_eq!(check_entry(&entry("partner.example", "a-1.partner.example")), Ok(()));
+        for bad in [
+            "a.b.partner.example",
+            "*.partner.example",
+            "ALICE.partner.example",
+            "-alice.partner.example",
+            "alice-.partner.example",
+            "al_ice.partner.example",
+            ".partner.example",
+            "alice.globex.example",
+            format!("{}.partner.example", "a".repeat(64)).as_str(),
+        ] {
+            let e = entry("partner.example", bad);
+            assert_eq!(check_entry(&e), Err(ZoneCertError::BadName(bad.to_string())), "{bad}");
+            let n = list(vec![e], "partner.example");
+            assert_eq!(target_in(Mode::On, Some(&n), "partner.example"), Err(ZoneCertError::BadName(bad.to_string())));
+            assert!(targets_in(Mode::On, Some(&n)).is_empty(), "{bad}");
+        }
+        let bad_zone = entry("Partner.example", "alice.Partner.example");
+        assert!(matches!(check_entry(&bad_zone), Err(ZoneCertError::BadName(_))));
     }
 
     /// A zone that is not a plain hostname never becomes a path.

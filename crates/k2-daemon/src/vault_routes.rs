@@ -2734,7 +2734,9 @@ fn confirm_start(vault: &LocalVault, c: &VaultCaller, body: &[u8], ingress: &str
     human_admin(c)?;
     let b: ConfirmBody = parse(body)?;
     let action = b.action.as_deref().unwrap_or("");
-    if !CONFIRM_ACTIONS.contains(&action) {
+    // The K5 Admin Agent steps exist only once the rules they need are in
+    // the build (until then: today's unknown action).
+    if !CONFIRM_ACTIONS.contains(&action) && !presence::admin_action_live(action) {
         return Err(err("bad_action", 400, "unknown confirm action"));
     }
     if action == phone::CARD_CONFIRM {
@@ -2832,7 +2834,7 @@ fn confirm_finish(vault: &LocalVault, c: &VaultCaller, body: &[u8], ingress: &st
     human_admin(c)?;
     let b: ConfirmBody = parse(body)?;
     let action = b.action.as_deref().unwrap_or("");
-    if !CONFIRM_ACTIONS.contains(&action) {
+    if !CONFIRM_ACTIONS.contains(&action) && !presence::admin_action_live(action) {
         return Err(err("bad_action", 400, "unknown confirm action"));
     }
     if action == phone::CARD_CONFIRM {

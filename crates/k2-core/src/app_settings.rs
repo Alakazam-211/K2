@@ -2237,8 +2237,18 @@ pub fn k5_cli_beta() -> bool {
     k2_client::app_settings_view::load().k5_cli_beta
 }
 
+/// Keys `/cli/settings/update` refuses outright: the K5 Admin Agent server
+/// switch lives in its own table (`crate::admin_agent`), never in settings.
+pub const ADMIN_AGENTS_KEYS: &[&str] = &["adminAgents", "admin_agents"];
+
 pub fn update(mut partial: serde_json::Value) -> Result<AppSettings, String> {
     let _guard = settings_lock().lock();
+    // The K5 Admin Agent server switch (prd-k5-admin-agent-v3 C-10.1) is
+    // not a setting: only its own owner-checked route writes it. Refused
+    // both ways, before anything is read or written.
+    if let Some(key) = ADMIN_AGENTS_KEYS.iter().find(|k| partial.get(**k).is_some()) {
+        return Err(format!("{key} isn't a setting here: the server's owner turns it on or off with its own command, with this computer's owner check"));
+    }
     normalize_legacy_apps_partial(&mut partial);
     // 0.46.1: the read path forgives a bad completion-sound value (it
     // falls back to the default); a WRITE of one is refused loudly so a

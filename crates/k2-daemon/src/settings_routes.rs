@@ -695,6 +695,11 @@ pub fn handle_settings_update_as(body: &[u8], actor: SettingsActor, by: &str) ->
             crate::compliance_routes::ROUTE_SETTINGS
         ));
     }
+    // The K5 Admin Agent server switch (prd-k5-admin-agent-v3 C-10.1): not
+    // a setting, for any role, either way; nothing is written.
+    if let Some(k) = k2_core::app_settings::ADMIN_AGENTS_KEYS.iter().find(|k| partial.get(**k).is_some()) {
+        return forbidden(format!("\"{k}\" changes only through POST {} (the Owner, with this computer's owner check)", crate::admin_agent::routes::BETA));
+    }
     if actor != SettingsActor::Owner {
         if let Some(gated) = OWNER_ONLY_KEYS.iter().find(|k| partial.get(**k).is_some() && !admin_turns_on(actor, **k, &partial)) {
             if actor == SettingsActor::Admin && ADMIN_MAY_TURN_ON.contains(gated) {

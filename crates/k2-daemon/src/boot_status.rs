@@ -1279,6 +1279,11 @@ fn push_e2e_ready() -> bool {
         .unwrap_or(false)
 }
 
+/// `/boot-status` key while the K5 Admin Agent server switch reads on.
+pub const ADMIN_AGENTS_FEATURE: &str = "admin-agents-v1";
+/// Card docs and notices may carry the admin agent's fields.
+pub const ADMIN_AGENT_CARDS_FEATURE: &str = "admin-agent-cards-v1";
+
 /// Client-visible features this daemon has that its version string cannot
 /// tell apart (`/boot-status` `features`). A client treats a key that is
 /// absent — or a daemon with no `features` at all — as unsupported.
@@ -1496,6 +1501,13 @@ pub fn features() -> Vec<&'static str> {
     // `slotAt`, `pausedAt`, `capped`, `canManage`, and `jobs_changed`. The
     // drawer's Jobs section and Settings → Jobs show only with it.
     out.push(FEATURE_JOBS_UI);
+    // K5 Admin Agents (prd-k5-admin-agent-v3 §6.3): only while the server
+    // switch reads on (fail closed). Never in this build: the rules the
+    // switch needs aren't present, so it always reads off.
+    if k2_core::admin_agent::server_on() {
+        out.push(ADMIN_AGENTS_FEATURE);
+        out.push(ADMIN_AGENT_CARDS_FEATURE);
+    }
     // Card tiers: the `cards=3` view (cardTier, cardKind, shownSha256,
     // cardFor, canAnswer; the admin-card stub for App users), served
     // whatever the tier switch says.

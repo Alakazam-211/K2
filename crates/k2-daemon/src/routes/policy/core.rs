@@ -9,6 +9,13 @@ pub(super) const ROWS: &[Route] = &[
     get("/cli/activity/events", Member),
     // prd-daemon-activity-and-thread-working-v1 RL3: rows + rollups + seq.
     get("/cli/activity/snapshot", Member),
+    // K5 Admin Agent (prd-k5-admin-agent-v3 §6.1): the server switch (GET
+    // status, POST on|off|status), one agent's switch and the list. The
+    // handler refuses an Admin's on/off (Owner only, with the owner check)
+    // and every passport; switched off in this build.
+    both("/cli/admin-agent/beta", Admin),
+    get("/cli/admin-agent/list", Admin),
+    post("/cli/admin-agent/switch", Admin),
     // The Agent tab's switches, among them "Let this agent manage its
     // sidecars" (`agents_manage`) and "Let this agent hire agents"
     // (`agents_hire`, 0299).

@@ -8640,6 +8640,13 @@ async fn handle_one_request(
         p if p == crate::agent_isolation_layout::ROUTE => if crate::agent_isolation_layout::serve_tcp(&mut *stream, &mut buf, is_post, &path, &query, bearer_token.as_deref(), state.token.as_str()).await { return DispatchOutcome::Done; },
         // Agent Isolation kernel checks: `k2 agent isolation kernel on|off|status` (`crate::agent_isolation_kernel::serve_tcp`).
         p if p == crate::agent_isolation_kernel::ROUTE => if crate::agent_isolation_kernel::serve_tcp(&mut *stream, &mut buf, is_post, &path, &query, bearer_token.as_deref(), state.token.as_str()).await { return DispatchOutcome::Done; },
+        // K5 Admin Agent (prd-k5-admin-agent-v3 §6.1): the people's
+        // switches and list. Switched off in this build: every route
+        // refuses first (`crate::admin_agent::gate`).
+        p if crate::admin_agent::routes::is_route(p) => {
+            crate::admin_agent::routes::serve_tcp(&mut *stream, &mut buf, is_post, &path, &query, bearer_token.as_deref(), state.token.as_str(), ingress).await;
+            return DispatchOutcome::Done;
+        }
         // App runtime stage 1 (prd-k2-app-runtime-v1 §8.5). Dark (404) until
         // Apps (beta) (`apps`, default on) or K2_APPS is on. Passport rules live in the handler.
         p if crate::apps::routes::is_route(p) => {

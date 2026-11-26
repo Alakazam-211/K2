@@ -91,11 +91,63 @@ pub const ISOLATION_LAYOUT_BINDING: &str = "layout:on";
 /// action and binding: a layout token never works for it.
 pub const KERNEL_CHECKS: &str = "kernel-checks";
 pub const KERNEL_CHECKS_BINDING: &str = "kernel-checks:change";
+/// K5 Admin Agent (prd-k5-admin-agent-v3 C-9): one agent's switch, by the
+/// owner token or an Owner login; `secretId` = `<workspace id>:on`,
+/// `<workspace id>:on:<ticks>` or `<workspace id>:off`
+/// (`crate::admin_agent::check::check_agent_binding`).
+pub const ADMIN_AGENT: &str = "admin-agent";
+/// The server's K5 Admin Agent switch (D-7): `secretId` = `beta-on` or
+/// `beta-off`.
+pub const ADMIN_AGENTS: &str = "admin-agents";
 
 /// The vault's own steps (taken on the vault routes).
 #[cfg_attr(not(test), allow(dead_code))]
 pub const VAULT_STEPS: &[&str] = &[PASSWORD_SET, RECOVERY_SETUP, BACKUP_EXPORT_INITIAL, BOX_MOVE_EXPORT, BACKUP_KEY_ADD];
-pub const ACTIONS: &[&str] = &[PASSWORD_SET, RECOVERY_SETUP, BACKUP_EXPORT_INITIAL, BOX_MOVE_EXPORT, BACKUP_KEY_ADD, OWNER_LOGIN, ISOLATION_LAYOUT, KERNEL_CHECKS];
+pub const ACTIONS: &[&str] = &[PASSWORD_SET, RECOVERY_SETUP, BACKUP_EXPORT_INITIAL, BOX_MOVE_EXPORT, BACKUP_KEY_ADD, OWNER_LOGIN, ISOLATION_LAYOUT, KERNEL_CHECKS, ADMIN_AGENT, ADMIN_AGENTS];
+
+/// One of the K5 Admin Agent steps.
+pub fn is_admin_action(action: &str) -> bool {
+    action == ADMIN_AGENT || action == ADMIN_AGENTS
+}
+
+/// A K5 Admin Agent step the confirm routes take in this build: never
+/// while the rules the switch needs are missing (they answer an unknown
+/// action, as before).
+pub fn admin_action_live(action: &str) -> bool {
+    is_admin_action(action) && k2_core::admin_agent::prereqs::met()
+}
+
+/// The K5 Admin Agent steps refuse before anything while the rules the
+/// switch needs aren't in this build (section 4.17 L-1).
+fn admin_gate(action: &str) -> Result<(), VaultError> {
+    if is_admin_action(action) && !k2_core::admin_agent::prereqs::met() {
+        return Err(err(k2_core::admin_agent::codes::NOT_AVAILABLE, 409, k2_core::admin_agent::NOT_AVAILABLE_HINT));
+    }
+    Ok(())
+}
+
+/// The closing line of every admin-agent prompt (C-9.4).
+pub const ADMIN_PROMPT_END: &str = " If you didn't just ask for this, choose Cancel.";
+
+/// What an admin-agent step does, in plain words.
+fn admin_reason(action: &str, s: &str) -> String {
+    let product = k2_core::brand::PRODUCT_NAME;
+    if action == ADMIN_AGENTS {
+        return if s == crate::admin_agent::check::BETA_OFF {
+            format!("turn off {product} Admin Agents for this server")
+        } else {
+            format!("turn on {product} Admin Agents for this server")
+        };
+    }
+    let mut parts = s.splitn(3, ':');
+    let (id, dir) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""));
+    let name = k2_core::workspace_session_handles::workspace_address_name_shared(id).unwrap_or_else(|_| shown(id));
+    if dir == "off" {
+        format!("turn off {name}'s {product} Admin Agent switch")
+    } else {
+        format!("make {name} a {product} Admin Agent: it manages your other agents' permissions")
+    }
+}
 
 pub const LOCAL_AUTH: &str = "local-auth";
 pub const WINDOWS_HELLO: &str = "windows-hello";
@@ -137,6 +189,7 @@ pub fn reason(action: &str, secret: Option<&str>) -> String {
         },
         ISOLATION_LAYOUT => "turn on a root-owned scope for every agent session on this server".into(),
         KERNEL_CHECKS => "turn the kernel checks for agent sessions on or off on this server".into(),
+        ADMIN_AGENT | ADMIN_AGENTS => admin_reason(action, &s),
         _ => {
             if let Some(u) = s.strip_prefix("role:") {
                 format!("make login {u} an owner of this server")
@@ -209,6 +262,11 @@ pub fn prompt(action: &str, secret: Option<&str>) -> String {
         None if action == OWNER_LOGIN => ASKED_BY_OWNER_KEY.to_string(),
         None => String::new(),
     };
+    if is_admin_action(action) {
+        // C-9.4: it names the workspace and the direction and ends so; the
+        // step is cut, never the asker or the closing line.
+        return compose("", &reason(action, secret), &format!("{asker}.{ADMIN_PROMPT_END}"));
+    }
     compose("", &reason(action, secret), &asker)
 }
 
@@ -232,6 +290,8 @@ fn step(action: &str) -> &'static str {
         BACKUP_KEY_ADD => "adding a vault backup key before a recovery key is confirmed",
         ISOLATION_LAYOUT => "turning on a root-owned scope for every agent session",
         KERNEL_CHECKS => "turning the kernel checks for agent sessions on or off",
+        ADMIN_AGENT => "turning one agent's Admin Agent switch on or off",
+        ADMIN_AGENTS => "turning Admin Agents on or off for this server",
         _ => "this change with the owner token (making a login an owner or an admin, turning one back on, setting a login's password, setting the person an agent acts for, changing the compliance settings, pairing, keeping or removing a phone, or turning on Remote desktop)",
     }
 }
@@ -245,6 +305,8 @@ fn command(action: &str) -> &'static str {
         BACKUP_KEY_ADD => concat!(cli_name!(), " vault backup key <age1…>"),
         ISOLATION_LAYOUT => concat!(k2_core::cli_name!(), " agent isolation layout on"),
         KERNEL_CHECKS => concat!(k2_core::cli_name!(), " agent isolation kernel on|off"),
+        ADMIN_AGENT => concat!(k2_core::cli_name!(), " admin-agent on|off <workspace>"),
+        ADMIN_AGENTS => concat!(k2_core::cli_name!(), " admin-agent beta on|off"),
         _ => concat!("the ", cli_name!(), " users or ", cli_name!(), " desktop command, the agent principal or compliance settings change (or the ", k2_core::product_name!(), " app's Settings)"),
     }
 }
@@ -421,6 +483,14 @@ pub fn binding(action: &str, secret_id: Option<&str>) -> Result<Option<String>, 
         ISOLATION_LAYOUT => Err(bad("secretId is layout:on")),
         KERNEL_CHECKS if sid == KERNEL_CHECKS_BINDING => Ok(Some(KERNEL_CHECKS_BINDING.to_string())),
         KERNEL_CHECKS => Err(bad("secretId is kernel-checks:change")),
+        ADMIN_AGENT => {
+            admin_gate(action)?;
+            crate::admin_agent::check::check_agent_binding(sid).map(Some)
+        }
+        ADMIN_AGENTS => {
+            admin_gate(action)?;
+            crate::admin_agent::check::check_beta_binding(sid).map(Some)
+        }
         _ => {
             const SHAPE: &str = "secretId is role:<username>, admin:<username>, enable:<username>, password:<username>, reset-link:<username>, principal:<workspace id>, compliance-setting:<key=value,...>, pair:<username>, grant:<username>, link:<username>, keep:<phone id>, remove:<phone id> or desktop:console|virtual";
             let (kind, user) = sid.split_once(':').ok_or_else(|| bad(SHAPE))?;
@@ -478,9 +548,10 @@ pub fn compliance_setting_pairs(raw: &str) -> Result<String, &'static str> {
 /// request's peer.
 pub(super) fn bound_stamp(c: &VaultCaller, action: &str) -> String {
     let stamp = c.actor.stamp();
-    if action == OWNER_LOGIN || action == ISOLATION_LAYOUT || action == KERNEL_CHECKS {
-        // Minted on the vault socket or TCP, taken on the users routes or
-        // the agent-isolation layout route (TCP): the owner only.
+    if action == OWNER_LOGIN || action == ISOLATION_LAYOUT || action == KERNEL_CHECKS || is_admin_action(action) {
+        // Minted on the vault socket or TCP, taken on the users routes,
+        // the agent-isolation layout and kernel routes or the admin-agent
+        // routes (TCP): the owner only.
         stamp
     } else {
         format!("{stamp}{}", request_peer::bind())
@@ -489,6 +560,7 @@ pub(super) fn bound_stamp(c: &VaultCaller, action: &str) -> String {
 
 /// `/cli/vault/confirm/start` for one of these steps.
 pub fn start(c: &VaultCaller, action: &str, secret_id: Option<&str>) -> Result<Value, VaultError> {
+    admin_gate(action)?;
     owner_human(c)?;
     let m = methods_for(c, action, secret_id);
     if m.is_empty() {
@@ -528,6 +600,7 @@ pub fn finish(
     password: Option<&str>,
     ingress: &str,
 ) -> Result<String, VaultError> {
+    admin_gate(action)?;
     owner_human(c)?;
     // 0.47.0 (Rosson 12-05): never the vault password, at any step, with
     // the same refusal as every other confirm.
@@ -544,7 +617,12 @@ pub fn finish(
     let bound = binding(action, secret_id)?;
     let secret_id = bound.as_deref();
     let stamp = c.actor.stamp();
+    // C-9.4: turning an admin agent on takes a throttle slot first, for
+    // every method; turning one off never does (C-10.8).
+    let admin_off = secret_id.is_some_and(crate::admin_agent::check::is_off);
+    let _slot = if is_admin_action(action) && !admin_off { Some(crate::admin_agent::check::on_slot()?) } else { None };
     let res = match method {
+        LOCAL_AUTH | WINDOWS_HELLO if is_admin_action(action) => os_check_as(action, method, &prompt(action, secret_id), !admin_off),
         LOCAL_AUTH | WINDOWS_HELLO => os_check(action, method, &prompt(action, secret_id)),
         CONNECT_PASSWORD => match &c.actor {
             Actor::Login { username, .. } => super::check_connect_password(vault, username, password.unwrap_or("")),
@@ -589,6 +667,7 @@ pub fn finish(
 /// The step itself: take its token, which one of this caller's checks
 /// must have minted for this exact step.
 pub fn take(vault: &LocalVault, c: &VaultCaller, action: &str, secret: Option<&str>, token: Option<&str>) -> Result<HumanProof, VaultError> {
+    admin_gate(action)?;
     owner_human(c)?;
     let m = methods(c, action);
     if m.is_empty() {
@@ -653,6 +732,44 @@ pub(crate) fn isolation_layout_change_on(_vault: Option<&LocalVault>, c: &VaultC
         Err(e) => format!("deny {ISOLATION_LAYOUT_BINDING}: {}", e.code),
     };
     crate::vault::auth_audit("isolation-layout-check", &c.actor.stamp(), &outcome, ingress);
+    res
+}
+
+/// K5 Admin Agent (prd-k5-admin-agent-v3 C-9, C-10.7): one agent's switch
+/// (`ADMIN_AGENT`) or the server's (`ADMIN_AGENTS`), by the owner token or
+/// an Owner login (`c`), bound to `binding` (the direction and target). A
+/// token from `/cli/vault/confirm/finish` minted for this caller, or, with
+/// none, this computer's own prompt right now where it has one. Never the
+/// `terminal` method. Turning on takes a throttle slot; turning off never
+/// does. An Admin login and a passport are refused (`owner_only`).
+pub fn admin_agent_change(c: &VaultCaller, action: &str, binding: &str, token: Option<&str>, ingress: &str) -> Result<(), VaultError> {
+    admin_agent_change_on(None, c, action, binding, token, ingress)
+}
+
+/// [`admin_agent_change`] on a given vault (tests); `None`: the daemon's.
+pub(crate) fn admin_agent_change_on(vault: Option<&LocalVault>, c: &VaultCaller, action: &str, binding: &str, token: Option<&str>, ingress: &str) -> Result<(), VaultError> {
+    // Off in this build: refused before anything, with no audit line (L-3).
+    admin_gate(action)?;
+    let off = crate::admin_agent::check::is_off(binding);
+    let res = owner_human(c).and_then(|()| match token.map(str::trim).filter(|t| !t.is_empty()) {
+        Some(t) => match vault {
+            Some(v) => take(v, c, action, Some(binding), Some(t)).map(|_| ()),
+            None => crate::vault::get().and_then(|v| take(&v, c, action, Some(binding), Some(t)).map(|_| ())),
+        },
+        None => match methods(c, action).into_iter().find(|m| matches!(*m, LOCAL_AUTH | WINDOWS_HELLO)) {
+            Some(method) => {
+                let _slot = if off { None } else { Some(crate::admin_agent::check::on_slot()?) };
+                os_check_as(action, method, &prompt(action, Some(binding)), !off)
+            }
+            None if methods(c, action).is_empty() => Err(unavailable(action)),
+            None => Err(required(action)),
+        },
+    });
+    let outcome = match &res {
+        Ok(()) => format!("ok {action} {binding}"),
+        Err(e) => format!("deny {action} {binding}: {}", e.code),
+    };
+    crate::vault::auth_audit("admin-agent-check", &c.actor.stamp(), &outcome, ingress);
     res
 }
 
@@ -748,9 +865,15 @@ pub(super) fn owner_login_check(vault: &LocalVault, action: &str, username: Opti
 
 /// Run this computer's own prompt for `action`.
 pub(super) fn os_check(action: &str, method: &str, shown: &str) -> Result<(), VaultError> {
+    os_check_as(action, method, shown, true)
+}
+
+/// [`os_check`], taking a slot of the prompt limit only when `throttled`
+/// (turning an admin agent off never does, C-10.8).
+fn os_check_as(action: &str, method: &str, shown: &str, throttled: bool) -> Result<(), VaultError> {
     #[cfg(test)]
     {
-        let _ = (action, method);
+        let _ = (action, method, throttled);
         fake::note_prompt(shown);
         match fake::get() {
             Some(f) if f.approve => Ok(()),
@@ -762,8 +885,11 @@ pub(super) fn os_check(action: &str, method: &str, shown: &str) -> Result<(), Va
         if let Some(f) = fake::from_env() {
             return if f.approve { Ok(()) } else { Err(err("confirm_failed", 403, "not approved")) };
         }
-        // 0.46.20: never more than a few real prompts a minute.
-        prompt_slot()?;
+        // 0.46.20: never more than a few real prompts a minute (turning an
+        // admin-agent switch off is never throttled, C-10.8).
+        if throttled {
+            prompt_slot()?;
+        }
         match method {
             LOCAL_AUTH => mac_check(action, shown),
             _ => windows_hello(action, shown),

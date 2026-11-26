@@ -875,7 +875,7 @@ EOF
 # `card-tiers-v1` (_card_tiers_on). Its own file, so the page above stays
 # the k2-permissions skill's text byte for byte.
 _study_page_permissions_tiers() {
-    _card_tiers_on || return 0
+    _card_tiers_in_probe || return 0
     cat <<'EOF'
 %include cli/text/study/_permissions-tiers.txt
 EOF

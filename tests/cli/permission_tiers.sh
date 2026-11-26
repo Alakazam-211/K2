@@ -210,8 +210,10 @@ out_has "help" "k2 permission general on|off|status"
 out_has "help" "k2 permission answers verify"
 out_lacks "help" "tamper-proof"
 only_probe "help"
+# `beta --help` runs no probe (the k5 binary sends nothing either), and the
+# help never sends a request of its own: today's help, no tier lines.
 run permission beta on --help
-out_has "beta --help" "Two kinds of card"
+out_lacks "beta --help" "Two kinds of card"
 only_probe "beta --help"
 
 run permission general on

@@ -626,20 +626,24 @@ impl OwnerProbe {
         })
     }
 
-    fn on(self) -> bool {
+    /// `(on, cardTiers)`: the family exists, and the same answer says the
+    /// card tiers are on.
+    fn on_tiers(self) -> (bool, bool) {
         let Some(mut client) = self.client else {
-            return false;
+            return (false, false);
         };
         match client.permission_enabled() {
-            Ok(r) => {
-                r.status == 200
-                    && match self.reader {
-                        Reader::Python(decode) => cards::enabled(&r.body, decode),
-                        Reader::ShellWithout => false,
-                        Reader::Own => cards::enabled(&r.body, Decode::Lossy),
-                    }
+            Ok(r) if r.status == 200 => {
+                let decode = match self.reader {
+                    Reader::Python(decode) => decode,
+                    Reader::ShellWithout => return (false, false),
+                    Reader::Own => Decode::Lossy,
+                };
+                let on = cards::enabled(&r.body, decode);
+                let tiers = on && cards::object(&r.body, decode).is_some_and(|o| cards::get(&o, "cardTiers") == Some(&json::Value::Bool(true)));
+                (on, tiers)
             }
-            Err(_) => false,
+            _ => (false, false),
         }
     }
 }
@@ -666,14 +670,6 @@ pub fn run(args: &[OsString]) -> Option<Exit> {
         .map(|a| a.to_str())
         .collect::<Option<_>>()?;
     if !python::family_native(python::here()) {
-        return None;
-    }
-    // Card tiers: the words only the shell knows (`general`, `answers`,
-    // `agent <workspace> general|admin on|off`) go to the shell, which runs
-    // them even while the admin family is off.
-    if matches!(words.first().copied(), Some("general" | "answers"))
-        || (words.first() == Some(&"agent") && matches!(words.get(2).copied(), Some("general" | "admin")))
-    {
         return None;
     }
     let settings = match daemon::current() {
@@ -704,11 +700,22 @@ pub fn run(args: &[OsString]) -> Option<Exit> {
     // The help the shell prints when the family doesn't exist.
     let feedback = feedback_optin::ask(&env, &pre, would_refuse)?;
     crate::pages::daily_text(false, false)?;
-    let on = match probe {
-        Probe::None => true,
-        Probe::Cards(ask) => cards::on(ask),
-        Probe::Owner(p) => p.on(),
+    let (on, tiers) = match probe {
+        Probe::None => (true, false),
+        Probe::Cards(ask) => cards::on_tiers(ask),
+        Probe::Owner(p) => p.on_tiers(),
     };
+    // Card tiers on (the probe's own answer says so): the tier words
+    // (`general`, `answers`, `agent <workspace> general|admin on|off`) and
+    // the usage with its tier lines are the shell's. Off, every byte is
+    // today's, native.
+    if tiers {
+        let tier_word = matches!(words.first().copied(), Some("general" | "answers"))
+            || (words.first() == Some(&"agent") && matches!(words.get(2).copied(), Some("general" | "admin")));
+        if tier_word || matches!(parse(&words, has_passport), Ask::Usage) {
+            return None;
+        }
+    }
     if !on {
         out::stderr_line("Unknown command: permission");
         let hidden = feedback_optin::hidden(feedback);

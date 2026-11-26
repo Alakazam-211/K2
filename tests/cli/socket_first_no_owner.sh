@@ -32,6 +32,11 @@
 #   k2 llm tokens add-key claude work         _sidecar_send POST (id)
 #   k2 doc cat notes.md                       _doc_xfer POST (id)
 #   k2 app exec acme -- cat                   _app_rt_post_file POST (id)
+#   k2 agent instances hire -                 cli_post_json_stdin POST (id),
+#                                             in a placed session (MARK)
+#   k2 workspace api-key acme --key-stdin     cli_post_json_stdin POST (Open):
+#                                             no socket tried, TCP is its
+#                                             normal path (section 9)
 #   scripts/k2-open <url>                     the shim's owner arm
 #
 # A stub daemon serves loopback TCP and a Unix socket (the live cell
@@ -183,6 +188,10 @@ run() {
     local envs=(PATH="$PATH" HOME="$H" K2_HOST=127.0.0.1 K2_PORT="$PORT" K2_PROJECT_PATH="$WS" TMPDIR="$T/tmp")
     [ -n "$sock" ] && envs+=(K2_HOOK_SOCK="$sock")
     [ -n "$pp" ] && envs+=(K2_HOOK_TOKEN="$pp")
+    # MARK=<cgroup>: the session the daemon placed in its agent's cgroup,
+    # where a request whose credential is the passport tries the cell
+    # socket first (_k2_via_session_sock: cli_post_json_stdin).
+    [ -n "${MARK:-}" ] && envs+=(K2_AGENT_CGROUP="$MARK")
     : >"$LOG"
     set +e
     (cd "$WS" && env -i "${envs[@]}" "$@" <"$STDIN_FILE" >"$T/out" 2>"$T/err")
@@ -286,6 +295,9 @@ expect_tcp_passport "doc cat (_doc_xfer POST)" POST /cli/docs/tool
 printf 'hi\n' >"$T/stdin"
 STDIN_FILE="$T/stdin" k2 "$DEAD_SOCK" "$PASSPORT" app exec acme -- cat
 expect_tcp_passport "app exec (_app_rt_post_file POST)" POST /cli/app/exec
+printf '{"team":"acme"}' >"$T/recipe"
+STDIN_FILE="$T/recipe" MARK=a-ws1 k2 "$DEAD_SOCK" "$PASSPORT" agent instances hire -
+expect_tcp_passport "agent instances hire (cli_post_json_stdin POST)" POST /cli/agent-instances/hire
 
 echo "== 2. a session with a passport, no cell socket file =="
 k2 "$GONE_SOCK" "$PASSPORT" send-feedback settings --enabled off
@@ -294,6 +306,8 @@ k2 "$GONE_SOCK" "$PASSPORT" read acme
 expect_tcp_passport "read, socket missing" GET /cli/terminal/read
 k2 "$GONE_SOCK" "$PASSPORT" root-helper status
 expect_tcp_passport "root-helper status, socket missing" GET /cli/root-helper/status
+STDIN_FILE="$T/recipe" MARK=a-ws1 k2 "$GONE_SOCK" "$PASSPORT" agent instances hire -
+expect_tcp_passport "agent instances hire, socket missing" POST /cli/agent-instances/hire
 
 echo "== 3. a session with no passport: one line, exit 1 (send-feedback: 3), nothing sent =="
 k2 "$DEAD_SOCK" "" send-feedback settings --enabled off
@@ -324,6 +338,8 @@ k2 "" "" read acme
 expect_tcp_owner "read" GET /cli/terminal/read
 k2 "" "" root-helper status
 expect_tcp_owner "root-helper status" GET /cli/root-helper/status
+STDIN_FILE="$T/recipe" k2 "" "" agent instances hire -
+expect_tcp_owner "agent instances hire (cli_post_json_stdin)" POST /cli/agent-instances/hire
 
 echo "== 5. a session whose cell socket works: unchanged =="
 echo ok >"$MODE"
@@ -339,6 +355,8 @@ k2 "$LIVE_SOCK" "$PASSPORT" settings set homeChat true
 expect_socket_only "settings set" POST /cli/settings/update
 k2 "$LIVE_SOCK" "$PASSPORT" root-helper status
 expect_socket_only "root-helper status" GET /cli/root-helper/status
+STDIN_FILE="$T/recipe" MARK=a-ws1 k2 "$LIVE_SOCK" "$PASSPORT" agent instances hire -
+expect_socket_only "agent instances hire (cli_post_json_stdin)" POST /cli/agent-instances/hire
 
 echo "== 6. the socket works and says it doesn't serve the route: TCP with \$TOKEN, as before; send-feedback with the passport =="
 echo notserved >"$MODE"
@@ -403,6 +421,27 @@ echo ok >"$MODE"
 # Help still prints help in a session with no passport, and sends nothing.
 k2 "$LIVE_SOCK" "" send-feedback list --help
 if [ "$RC" = 0 ] && [ "$(requests)" = 0 ]; then ok "send-feedback list --help, no passport: help, nothing sent"; else bad "send-feedback list --help, no passport"; show; fi
+
+echo "== 9. cli_post_json_stdin's normal path: no socket tried, TCP with \$TOKEN =="
+# k2 workspace api-key is an Open verb: in a session the shell sends the
+# owner token (COMPAT-58), and /cli/workspace/api-key is owner-only
+# (require_owner), so the passport there would be refused. The socket is
+# tried only with the passport; with none tried, TCP carries $TOKEN as
+# before, also in a placed session whose socket works.
+printf 'sk-stub-key\n' >"$T/key"
+STDIN_FILE="$T/key" MARK=a-ws1 k2 "$LIVE_SOCK" "$PASSPORT" workspace api-key acme --key-stdin
+if [ "$CLI_UNDER_TEST" != "$CLI_BASH_SOURCE" ]; then
+    # The binary never holds the owner token beside a passport
+    # (scripts/cli-parity.sh's named difference owner-token-with-passport).
+    n="$(with_auth "$O")"
+    if [ "$n" = 0 ]; then ok "workspace api-key in a session (the k5 binary): no request carries the owner token"; else bad "workspace api-key in a session (the k5 binary): $n request(s) carried the owner token"; show; fi
+else
+    expect_tcp_owner "workspace api-key in a session (Open, no socket tried)" POST /cli/workspace/api-key
+    n="$(on_via uds)"
+    if [ "$n" = 0 ]; then ok "workspace api-key in a session: nothing on the socket"; else bad "workspace api-key in a session: $n request(s) on the socket"; show; fi
+fi
+STDIN_FILE="$T/key" k2 "" "" workspace api-key acme --key-stdin
+expect_tcp_owner "workspace api-key outside a session" POST /cli/workspace/api-key
 
 echo
 echo "socket_first_no_owner: $pass passed, $fail failed"

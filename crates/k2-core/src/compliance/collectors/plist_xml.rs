@@ -6,8 +6,10 @@
 
 use quick_xml::events::Event;
 
-/// One plist value.
+/// One plist value. Integers and booleans are parsed but no collector
+/// reads them yet.
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(not(test), allow(dead_code))]
 pub(super) enum PlistValue {
     Dict(Vec<(String, PlistValue)>),
     Array(Vec<PlistValue>),

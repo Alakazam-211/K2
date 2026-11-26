@@ -318,7 +318,7 @@ impl NftLayout {
     /// ports and a path that isn't the daemon's or a slice's.
     pub fn check(&self) -> Result<(), &'static str> {
         if self.uid == 0 {
-            return Err("the K2 user is root");
+            return Err("the server's user is root");
         }
         if self.daemon_ports.is_empty() || self.daemon_ports.len() > MAX_DAEMON_PORTS {
             return Err("one or two daemon ports");

@@ -71,7 +71,7 @@ pub fn summary(v: &Value, applied: bool) -> Value {
         "table": v["table"].clone(),
         "ports": v["ports"].clone(),
         "dropsNothing": true,
-        "what": "K2 logs these connections; it doesn't refuse any yet",
+        "what": format!("{} logs these connections; it doesn't refuse any yet", k2_core::brand::PRODUCT_NAME),
     });
     if applied {
         out["applied"] = json!(true);

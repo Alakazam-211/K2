@@ -372,7 +372,9 @@ done
 [ "$(curl -s "http://127.0.0.1:$FO/")" = o1 ] || fail "other stopped answering after hello's KILLs"
 [ "$(asapp "$P" inspect "$CO" --format '{{.State.Pid}}')" = "$PO" ] || fail "other's main pid changed after hello's KILLs"
 ok "hello can't signal other: own pid and user namespaces each; hello sees $HSEEN pids (its cgroup holds $HPIDS); KILL from inside its wall is ESRCH for each of other's $(echo "${OPIDS//,/ }" | wc -w) host pids, and from hello's host uid $UH EPERM; other still live (pid $PO)"
-K2 app uninstall other --purge >/dev/null
+# No --purge: since 0.46.18 a purge needs the owner's confirm, and this
+# throwaway box has no owner login. Uninstall alone removes the App's units.
+K2 app uninstall other >/dev/null
 for _ in $(seq 1 60); do
 	has other "$(asapp systemctl --user list-units --type=service --no-legend)" || break
 	sleep 1
@@ -400,7 +402,9 @@ if [ "$(cat /sys/module/apparmor/parameters/enabled 2>/dev/null)" = Y ]; then
 	[ "$SIGDEN" = 0 ] || fail "$SIGDEN AppArmor signal denials for k2-app after the stop: $(dmesg | grep 'apparmor="DENIED"' | grep 'operation="signal"' | grep k2-app | tail -n 3)"
 fi
 ok "k2 app stop: hello got SIGTERM and drained; no k2-app signal denials"
-K2 app uninstall hello --purge >/dev/null
+# No --purge: since 0.46.18 a purge needs the owner's confirm, and this
+# throwaway box has no owner login. Uninstall alone removes the App's units.
+K2 app uninstall hello >/dev/null
 for _ in $(seq 1 60); do
 	has hello "$(asapp systemctl --user list-units --type=service --no-legend)" || break
 	sleep 1

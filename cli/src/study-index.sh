@@ -242,7 +242,7 @@ _study_page() {
         hooks) _study_page_hooks ;;
         agent-hire) _study_page_agent_hire ;;
         design) _study_page_design ;;
-        permissions) _study_page_permissions ;;
+        permissions) _study_page_permissions; _study_page_permissions_tiers ;;
         garden-access) _study_page_garden_access ;;
         garden-changes) _study_page_garden_changes ;;
         box-move) _study_page_box_move ;;

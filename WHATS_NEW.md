@@ -3,6 +3,11 @@
 User-facing highlights of recent updates. Developer-facing per-version notes
 live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 
+## 0.46.20
+
+### Cards
+- **K2 now keeps a record of every answer to an agent's card**: when it was answered, which agent asked, what kind of card it was, who answered, the answer and where it was given. Each row is linked to the one before it and anchored in the vault from time to time, so the record is tamper-evident up to the last anchor; later rows are self-reported. It never keeps a card's text, secrets or notes. A preview of two kinds of card, behind the owner's `cardTiers` setting and off by default, shows the record in Settings → Access → Permission Cards (with Check the record) and in `k2 permission answers`. It also splits cards into the ones agents send their own person (choices, secrets and similar questions about your own things) and admin permission cards, each with its own switch for the server and for each agent.
+
 ## 0.46.19 — Jobs in the app, voice on partner domains, and git repos for new agents
 
 ### Desktop app

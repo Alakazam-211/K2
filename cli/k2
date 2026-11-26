@@ -69778,7 +69778,7 @@ _study_page() {
         hooks) _study_page_hooks ;;
         agent-hire) _study_page_agent_hire ;;
         design) _study_page_design ;;
-        permissions) _study_page_permissions ;;
+        permissions) _study_page_permissions; _study_page_permissions_tiers ;;
         garden-access) _study_page_garden_access ;;
         garden-changes) _study_page_garden_changes ;;
         box-move) _study_page_box_move ;;
@@ -111563,6 +111563,29 @@ When your human tells you who agents' cards should go to from now on (or who mus
 EOF
 }
 
+# Two kinds of card (prd-permission-card-tiers-v1 §8.1): `k2 study
+# permissions` gains this section only while the server lists
+# `card-tiers-v1` (_card_tiers_on). Its own file, so the page above stays
+# the k2-permissions skill's text byte for byte.
+_study_page_permissions_tiers() {
+    _card_tiers_on || return 0
+    cat <<'EOF'
+
+## Two kinds of card
+
+This server has two kinds of card.
+
+- **General cards**: you ask your own person about their own things: a choice (`k2 thread ask`) or a secret (`k2 thread secret`). They are on by default. The owner can turn them off for the whole server or for one agent (its "Can ask its person" switch).
+- **Admin permission cards**: everything above on this page. You ask an owner or admin to allow what K2 refused you (`k2 permission request …`). They follow the admin switches: "Admin permission cards" for the server and your own "Can ask for admin permission".
+
+## When a general ask is refused
+
+If `k2 thread ask` or `k2 thread secret` answers `cards_general_off` (exit 3), your owner turned off cards for you. Don't ask again, and don't raise a permission request for it: it can't be requested. Write to your person in the Thread instead: `k2 thread <your address> "..."`.
+
+Every answer to a card, of either kind, is kept in the card answer record, which the owner and admins can read.
+EOF
+}
+
 # Garden access lists (prd-garden-access-v1 G24): how Gardens work since
 # 0.46.3. Static docs, always listed (no daemon asked).
 _study_page_garden_access() {
@@ -122551,6 +122574,7 @@ _permission_probe() {
     fi
     [[ "$out" == *$'\n200' ]] || return 1
     out="${out%$'\n200'}"
+    _K2_PERMISSION_BODY="$out"
     printf '%s' "$out" | python3 -c '
 import json, sys
 try:
@@ -122634,6 +122658,312 @@ People (a terminal outside K2):
 
 Rules: k2 study permissions
 EOF
+    _permission_usage_tiers
+}
+
+# ── Two kinds of card (prd-permission-card-tiers-v1 §8.1) ────────────
+# Behind the owner's `cardTiers` build switch: the daemon lists
+# `card-tiers-v1` in /boot-status while it is on. With it off, every
+# `k2 permission` byte is today's: no help lines, and `general`,
+# `answers` and `agent <ws> general` are today's unknown command / usage.
+#
+# Where the CLI learns it (a help page sends no request it didn't before):
+#   - the family's own probe answered (admin cards on): its body says
+#     "cardTiers": true;
+#   - otherwise (admin cards off, or a verb that must be sure): one
+#     GET /boot-status, --max-time 1, cached per process. Any failure = off.
+# The tier verbs never call /cli/permission/*, so they work while the
+# admin server switch is off.
+
+_K2_PERMISSION_BODY=""
+_K2_CARD_TIERS_BOOT=""
+
+# The family probe's body said the tiers are on.
+_card_tiers_in_probe() {
+    case "$_K2_PERMISSION_BODY" in
+        *'"cardTiers":true'*|*'"cardTiers": true'*) return 0 ;;
+    esac
+    return 1
+}
+
+# One GET /boot-status (the cell socket inside a K2 cell, else TCP); true
+# when its features list card-tiers-v1.
+_card_tiers_listed() {
+    if [ -z "$_K2_CARD_TIERS_BOOT" ]; then
+        _K2_CARD_TIERS_BOOT=0
+        local sock out="" _K2_CFG=""
+        sock="$(_hook_sock)"
+        if [ -n "${SCOPED_TOKEN:-}" ] && [ -n "$sock" ] && [ -S "$sock" ] && ! _cli_skip_uds; then
+            out="$(_K2_CURL_TRIES=1 _k2_curl "$_K2_CFG" -s -G --unix-socket "$sock" "http://localhost/boot-status" \
+                --connect-timeout 1 --max-time 1 2>/dev/null)" || out=""
+        elif [ -n "${PORT:-}" ]; then
+            local base
+            _k2_cfg_auth "${TOKEN:-}"
+            _k2_daemon_base base; out="$(_K2_CURL_TRIES=1 _k2_curl "$_K2_CFG" -s -G "${base}/boot-status" \
+                --connect-timeout 1 --max-time 1 2>/dev/null)" || out=""
+        fi
+        if [ -n "$out" ] && printf '%s' "$out" | python3 -c '
+import json, sys
+try:
+    v = json.load(sys.stdin)
+except Exception:
+    sys.exit(1)
+f = v.get("features") if isinstance(v, dict) else None
+sys.exit(0 if isinstance(f, list) and "card-tiers-v1" in f else 1)
+' 2>/dev/null; then
+            _K2_CARD_TIERS_BOOT=1
+        fi
+    fi
+    [ "$_K2_CARD_TIERS_BOOT" = 1 ]
+}
+
+# For a tier verb: are the tiers on? The probe's word when it said so,
+# else /boot-status.
+_card_tiers_on() {
+    _card_tiers_in_probe || _card_tiers_listed
+}
+
+# The help's tier lines, only while the tiers are on. When the family's
+# probe answered, its body decides (help sends nothing new); when no probe
+# ran yet (`k2 permission beta --help` outside K2 skips it), the probe runs
+# first; /boot-status only when the admin family isn't there.
+_permission_usage_tiers() {
+    if [ -z "$_K2_PERMISSION_BODY" ] && [ "${_K2_PERMISSION_FAMILY:-1}" != 0 ]; then
+        _permission_probe "${SCOPED_TOKEN:-${TOKEN:-}}" || true
+    fi
+    if [ -n "$_K2_PERMISSION_BODY" ]; then
+        _card_tiers_in_probe || return 0
+    else
+        _card_tiers_listed || return 0
+    fi
+    cat <<'EOF'
+
+Two kinds of card (people, a terminal outside K2):
+  k2 permission general on|off|status        agents asking their own person: choices, secrets
+                                             and similar questions about their own things
+                                             (owner; on by default)
+  k2 permission agent <workspace> [admin|general] on|off
+                                             one agent's switch (owner or admin; admin is the
+                                             default word, so the form above still works;
+                                             general is on until someone turns it off)
+  k2 permission answers [--workspace <ws>] [--tier general|admin] [--tail N] [--json]
+                                             the card answer record (owner or admin)
+  k2 permission answers verify [--json]      check the record (tamper-evident up to the last
+                                             vault anchor; later rows are self-reported)
+EOF
+}
+
+# Is this command line one of the tier verbs, which work while the admin
+# family is absent?
+_permission_tier_words() {
+    case "${1:-}" in
+        general|answers) return 0 ;;
+        agent) [ "${3:-}" = general ] ;;
+        *) return 1 ;;
+    esac
+}
+
+# `k2 permission general on|off|status` (owner).
+_permission_general() {
+    _permission_people_only general
+    case "${1:-status}" in
+        on|off)
+            [ $# -le 1 ] || { echo "Usage: k2 permission general on|off|status" >&2; exit 2; }
+            _permission_print general "$(cli_send_json POST /cli/settings/update "{\"generalCards\":$([ "$1" = on ] && echo true || echo false)}")"
+            ;;
+        status)
+            local raw status body
+            raw="$(cli_send_json GET /cli/cards/agents)"
+            status="${raw##*$'\n'}"
+            [ "${status:0:1}" = 2 ] || _permission_print general "$raw"
+            body="${raw%$'\n'*}"
+            printf '%s' "$body" | python3 -c '
+import json, sys
+try:
+    v = json.load(sys.stdin)
+except Exception:
+    print("Error: no answer from the K2 daemon", file=sys.stderr); sys.exit(1)
+def oo(x):
+    return "on" if x is True else ("off" if x is False else "unknown")
+print("Agents can ask their person (this server): %s" % oo(v.get("generalCards")))
+print("Admin permission cards (this server): %s" % oo(v.get("permissionCards")))
+agents = [a for a in (v.get("agents") or []) if isinstance(a, dict)]
+if agents:
+    w = max([len("Agent")] + [len(str(a.get("handle") or a.get("workspace") or "?")) for a in agents])
+    print("")
+    print("%-*s  %-18s  %s" % (w, "Agent", "Can ask its person", "Can ask for admin permission"))
+    for a in agents:
+        print("%-*s  %-18s  %s" % (w, a.get("handle") or a.get("workspace") or "?", oo(a.get("general")), oo(a.get("admin"))))
+' || exit 1
+            ;;
+        *) echo "Usage: k2 permission general on|off|status" >&2; exit 2 ;;
+    esac
+}
+
+# `k2 permission agent <workspace> general on|off` (owner or admin).
+_permission_agent_general() {
+    _permission_people_only agent
+    local ws="${1:-}" onoff="${3:-}"
+    if [ -z "$ws" ] || [ $# -ne 3 ]; then
+        echo "Usage: k2 permission agent <workspace> [admin|general] on|off" >&2; exit 2
+    fi
+    case "$onoff" in on|off) ;; *) echo "Usage: k2 permission agent <workspace> [admin|general] on|off" >&2; exit 2 ;; esac
+    _permission_print agent-general "$(cli_send_json POST /cli/agent-access/set "$(K2_PW="$ws" K2_PV="$onoff" python3 -c 'import json,os; print(json.dumps({"workspace": os.environ["K2_PW"], "toggle": "general_cards", "value": os.environ["K2_PV"] == "on"}))')")"
+}
+
+# `k2 permission answers verify`: GET /cli/cards/answers/verify, asked
+# again from resume_after_seq while it answers incomplete (at most 50
+# times). Exits 0 when the record checks out, 1 when it doesn't or can't
+# be checked.
+_permission_answers_verify() {
+    local json=0
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --json) json=1; shift ;;
+            *) echo "Usage: k2 permission answers verify [--json]" >&2; exit 2 ;;
+        esac
+    done
+    local raw status body q="" i=0
+    while :; do
+        raw="$(cli_send_json GET /cli/cards/answers/verify "$q")"
+        status="${raw##*$'\n'}"
+        [ "${status:0:1}" = 2 ] || _permission_print answers "$raw"
+        body="${raw%$'\n'*}"
+        q="$(printf '%s' "$body" | python3 -c '
+import json, sys
+try:
+    v = json.load(sys.stdin)
+except Exception:
+    sys.exit(1)
+if not isinstance(v, dict):
+    sys.exit(1)
+r = v.get("resume_after_seq")
+if v.get("kind") == "incomplete" and isinstance(r, int):
+    print("after_seq=%d" % r)
+' 2>/dev/null)" || { echo "Error: no answer from the K2 daemon" >&2; exit 1; }
+        i=$((i + 1))
+        if [ -z "$q" ] || [ "$i" -ge 50 ]; then break; fi
+    done
+    printf '%s' "$body" | K2_PJ="$json" python3 -c '
+import json, os, sys
+v = json.load(sys.stdin)
+k = v.get("kind")
+miss = v.get("missing_writes") or 0
+if os.environ["K2_PJ"] == "1":
+    print(json.dumps(v, indent=2))
+    sys.exit(0 if k == "ok" and not miss else 1)
+rows, total = v.get("rows", 0), v.get("total", 0)
+un = v.get("unanchored_rows") or 0
+if k == "ok":
+    print("The record checks out: %s rows, each linked to the one before." % rows)
+elif k == "broken":
+    print("BROKEN at row %s: that row or one before it was changed." % v.get("broken_at"))
+elif k == "anchor_mismatch":
+    print("ANCHOR MISMATCH at row %s: the record does not match what the vault kept." % (v.get("broken_at") or v.get("last_anchor_seq")))
+elif k == "truncated":
+    print("TRUNCATED: rows are missing from the end (the vault kept a later row).")
+elif k == "incomplete":
+    print("Checked %s of %s rows before the time ran out; run it again." % (rows, total))
+elif k == "unavailable":
+    print("The record cannot be checked right now (the vault is locked or the record cannot be read).")
+else:
+    print("Unknown result: %s" % k)
+if v.get("last_anchor_seq") is not None:
+    print("Last vault anchor: row %s. Tamper-evident up to it; %s later row%s self-reported." % (v["last_anchor_seq"], un, " is" if un == 1 else "s are"))
+elif v.get("anchors") == "none":
+    print("No vault anchor yet: every row is self-reported.")
+if miss:
+    print("%s answer%s could not be written to the record." % (miss, "" if miss == 1 else "s"))
+sys.exit(0 if k == "ok" and not miss else 1)
+'
+    exit $?
+}
+
+# `k2 permission answers [--workspace <ws>] [--tier general|admin]
+# [--tail N] [--json]` (owner or admin): GET /cli/cards/answers, paged by
+# after_seq (500 a page, at most 40 pages); the last N rows (20).
+_permission_answers() {
+    _permission_people_only answers
+    if [ "${1:-}" = verify ]; then
+        shift
+        _permission_answers_verify "$@"
+    fi
+    local ws="" tier="" tail=20 json=0
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --workspace) _need_value "$@"; ws="${2:-}"; shift 2 ;;
+            --tier) _need_value "$@"; tier="${2:-}"; shift 2 ;;
+            --tail) _need_value "$@"; tail="${2:-}"; shift 2 ;;
+            --json) json=1; shift ;;
+            *) echo "Usage: k2 permission answers [--workspace <ws>] [--tier general|admin] [--tail N] [--json]" >&2; exit 2 ;;
+        esac
+    done
+    case "$tier" in ""|general|admin) ;; *) echo "Error: --tier is general or admin" >&2; exit 2 ;; esac
+    case "$tail" in ''|*[!0-9]*) echo "Error: --tail takes a number of rows" >&2; exit 2 ;; esac
+    local filt="" after=0 i=0 rows="" raw status body page next
+    [ -n "$ws" ] && filt="${filt}&workspace=$(urlencode "$ws")"
+    [ -n "$tier" ] && filt="${filt}&tier=$tier"
+    while [ "$i" -lt 40 ]; do
+        raw="$(cli_send_json GET /cli/cards/answers "after_seq=${after}&limit=500${filt}")"
+        status="${raw##*$'\n'}"
+        [ "${status:0:1}" = 2 ] || _permission_print answers "$raw"
+        body="${raw%$'\n'*}"
+        # Each row as one JSON line, then "#next <after_seq|-> <rows>".
+        page="$(printf '%s' "$body" | python3 -c '
+import json, sys
+try:
+    v = json.load(sys.stdin)
+except Exception:
+    sys.exit(1)
+r = v.get("rows") if isinstance(v, dict) else None
+if not isinstance(r, list):
+    sys.exit(1)
+for x in r:
+    print(json.dumps(x, sort_keys=True))
+n = v.get("next_after_seq")
+print("#next %s %d" % (n if isinstance(n, int) else "-", len(r)))
+' 2>/dev/null)" || { echo "Error: the K2 daemon sent no rows list" >&2; exit 1; }
+        next="${page##*$'\n'}"
+        if [ "$page" = "$next" ]; then page=""; else page="${page%$'\n'*}"; fi
+        [ -n "$page" ] && rows="${rows}${page}"$'\n'
+        set -- $next
+        i=$((i + 1))
+        if [ "$3" != 500 ] || [ "$2" = - ] || [ "$2" -le "$after" ]; then break; fi
+        after="$2"
+    done
+    printf '%s' "$rows" | K2_PT="$tail" K2_PJ="$json" python3 -c '
+import json, os, sys, time
+rows = [json.loads(l) for l in sys.stdin.read().splitlines() if l.strip()]
+n = int(os.environ["K2_PT"])
+rows = rows[-n:] if n else []
+if os.environ["K2_PJ"] == "1":
+    print(json.dumps({"rows": rows}, indent=2))
+    sys.exit(0)
+if not rows:
+    print("No card answers yet.")
+    sys.exit(0)
+def when(ts):
+    try:
+        return time.strftime("%Y-%m-%d %H:%M", time.localtime(int(ts)))
+    except Exception:
+        return str(ts)
+def who(r):
+    if r.get("approver_kind") == "k2":
+        return "(closed by K2)"
+    return r.get("approver_name") or r.get("approver_id") or "?"
+def kind(r):
+    return r.get("kind", "?") + ((":" + r["action"]) if r.get("action") else "")
+def asker(r):
+    return "K2" if r.get("asked_by_kind") == "k2" else (r.get("asked_by_workspace_id") or "-")
+def where(r):
+    p, s = r.get("place") or "none", r.get("surface") or "none"
+    return p if s == "none" else "%s/%s" % (p, s)
+head = ("Seq", "When", "Tier", "Card", "Asked by", "Answered by", "Answer", "Where")
+table = [head] + [(str(r.get("seq", "?")), when(r.get("at")), r.get("tier", "?"), kind(r), asker(r), who(r), r.get("decision", "?"), where(r)) for r in rows]
+w = [max(len(t[i]) for t in table) for i in range(len(head))]
+for t in table:
+    print("  ".join(c.ljust(w[i]) for i, c in enumerate(t)).rstrip())
+' || exit 1
 }
 
 # Print a family answer ("<body>\n<status>" from cli_send_json) and exit
@@ -122721,6 +123051,13 @@ if verb == "request":
             print("Card: %s" % v["text"] + ("" if not v.get("duration") else " Lasts: %s." % v["duration"]))
 elif verb in ("update", "cancel", "approve", "deny", "beta", "agent"):
     print(v.get("message") or v.get("hint") or "OK.")
+elif verb == "general":
+    s = v.get("settings", v)
+    g = s.get("generalCards") if isinstance(s, dict) else None
+    print("Agents can ask their person: %s." % ("on" if g is True else "off" if g is False else "unknown"))
+elif verb == "agent-general":
+    g = v.get("agentsCanAskPerson")
+    print("%s can ask its person: %s." % (v.get("workspace") or "The agent", "on" if g is True else "off" if g is False else "unknown"))
 else:
     [a.update(command="k2 <tail>".replace("<tail>", a["tail"])) for a in (v.get("actions") if verb == "list" and isinstance(v.get("actions"), list) else []) if isinstance(a, dict) and isinstance(a.get("tail"), str) and a["tail"]]; print(json.dumps(v, indent=2))
 ' || true
@@ -122921,7 +123258,23 @@ print(json.dumps({"permissionApprovers": names}))
                 _permission_print beta "$(cli_send_json POST /cli/settings/update "$body")"
             fi
             ;;
+        general|answers)
+            if ! _card_tiers_on; then
+                echo "Error: unknown k2 permission command: $sub" >&2
+                _permission_usage >&2
+                exit 2
+            fi
+            if [ "$sub" = general ]; then _permission_general "$@"; else _permission_answers "$@"; fi
+            ;;
         agent)
+            # Two kinds of card: `agent <ws> general on|off`, and `agent <ws>
+            # admin on|off` = today's `agent <ws> on|off`.
+            if [ "${2:-}" = general ] && _card_tiers_on; then
+                _permission_agent_general "$@"
+            fi
+            if [ "${2:-}" = admin ] && [ $# -eq 3 ] && _card_tiers_on; then
+                set -- "$1" "$3"
+            fi
             _permission_people_only agent
             local ws="${1:-}" onoff="${2:-}"
             case "$onoff" in on|off) ;; *) echo "Usage: k2 permission agent <workspace> on|off" >&2; exit 2 ;; esac
@@ -122938,10 +123291,16 @@ print(json.dumps({"permissionApprovers": names}))
 # `k2 permission …` from the router: today's unknown command unless the
 # family exists for this caller.
 cmd_permission() {
+    _K2_PERMISSION_FAMILY=1
     if ! _permission_family_available "${1:-}"; then
-        echo "Unknown command: permission" >&2
-        cmd_help
-        exit 1
+        # Two kinds of card: the tier verbs work while the admin family is
+        # absent (they never call /cli/permission/*).
+        if ! _permission_tier_words "$@" || ! _card_tiers_listed; then
+            echo "Unknown command: permission" >&2
+            cmd_help
+            exit 1
+        fi
+        _K2_PERMISSION_FAMILY=0
     fi
     # An `id` tool: inside a K2 cell the daemon sees the session passport,
     # never the owner token (outside one, the owner credential as usual).

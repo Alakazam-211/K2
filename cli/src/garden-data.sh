@@ -870,6 +870,17 @@ _study_page_permissions() {
 EOF
 }
 
+# Two kinds of card (prd-permission-card-tiers-v1 §8.1): `k2 study
+# permissions` gains this section only while the server lists
+# `card-tiers-v1` (_card_tiers_on). Its own file, so the page above stays
+# the k2-permissions skill's text byte for byte.
+_study_page_permissions_tiers() {
+    _card_tiers_on || return 0
+    cat <<'EOF'
+%include cli/text/study/_permissions-tiers.txt
+EOF
+}
+
 # Garden access lists (prd-garden-access-v1 G24): how Gardens work since
 # 0.46.3. Static docs, always listed (no daemon asked).
 _study_page_garden_access() {

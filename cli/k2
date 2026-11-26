@@ -3033,9 +3033,15 @@ cli_post_json_stdin() {
         cli_post_json "$endpoint"
         return
     fi
-    local _K2_CFG=""
+    # The credential is $TOKEN until a socket was tried. With none tried
+    # (no session socket, or $TOKEN isn't the session's passport, as an
+    # Open verb's owner token in a session), TCP is the normal path and
+    # carries $TOKEN, as before. After a socket that took nothing (curl 7),
+    # the TCP request takes _k2_sock_fallback_token's credential: in a
+    # session, the passport in place of the owner token from disk.
+    local _K2_CFG="" _K2_TCP_TOKEN="${TOKEN:-}"
     _k2_cfg_add url "${BASE_URL}${endpoint}"
-    _k2_cfg_auth "$TOKEN"
+    _k2_cfg_auth "$_K2_TCP_TOKEN"
     # _k2_curl with no config: its stdin is the body, so the URL and the
     # header stay on fd 3. A body read from stdin is never retried.
     local out rc=0
@@ -3058,6 +3064,10 @@ cli_post_json_stdin() {
             return "$rc"
         fi
         rc=0
+        _k2_sock_fallback_token "$via_sock" "${out%x}"
+        _K2_CFG=""
+        _k2_cfg_add url "${BASE_URL}${endpoint}"
+        _k2_cfg_auth "$_K2_TCP_TOKEN"
         out="$(r=0; printf '%s' "$body" | _k2_curl "" -s -K /dev/fd/3 -X POST \
             --connect-timeout 5 --max-time 30 \
             -H "Content-Type: application/json" \

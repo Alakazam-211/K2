@@ -149,8 +149,13 @@ function PlainChoiceCard({
       style={chamferVars({ cut: CHAMFER_CUT.surface, fill: 'var(--thread-card-bg,var(--color-bg))', edge: CARD_EDGE, border: 1 })}
       className="mt-1 w-full box-border flex flex-col gap-1.5 rounded-[var(--thread-card-radius,0px)] border border-[var(--thread-card-border,var(--color-border))] bg-[var(--thread-card-bg,var(--color-bg))] px-2 py-1.5"
     >
+      {/* A sample's tag sits on a header line beside the card's kind, as
+          Admin sits beside Permission, so it never reads as an option. */}
       {sample && (
-        <div className="flex items-center gap-1.5">
+        <div data-testid="thread-choice-header" className="flex items-center gap-1.5">
+          <span className="text-[10px] font-semibold uppercase tracking-wide text-[var(--thread-card-muted,var(--color-text-muted))]">
+            Choice
+          </span>
           <CardWordTag label="Sample card" testId="thread-choice-sample-tag" />
         </div>
       )}

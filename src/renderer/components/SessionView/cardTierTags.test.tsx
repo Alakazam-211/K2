@@ -3,8 +3,8 @@
 // Design's note 3): with the server listing `card-tiers-v1`, an admin card
 // (a permission or permission.batch card) wears an "Admin" word tag in its
 // header; general cards (a plain choice) look exactly as before. A QA
-// sample card (`choice.origin === "sample"`) wears "Sample card" and is
-// otherwise an ordinary choice card.
+// sample card (`choice.origin === "sample"`) wears "Sample card" on a header
+// line beside its kind, and is otherwise an ordinary choice card.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 
@@ -101,6 +101,7 @@ describe('the Admin tag', () => {
     draw({ ...SAMPLE, choice: { ...SAMPLE.choice, origin: undefined, general: undefined } }, true)
     expect(screen.queryByTestId('permission-admin-tag')).toBeNull()
     expect(screen.queryByTestId('thread-choice-sample-tag')).toBeNull()
+    expect(screen.queryByTestId('thread-choice-header')).toBeNull()
     expect(screen.getAllByTestId('thread-choice-chip')).toHaveLength(2)
   })
 })
@@ -114,6 +115,11 @@ describe('the Sample card tag', () => {
     render(<ChoiceCard options={c.options} allowCustom={false} status="pending" sample={isSampleChoice(c)} onPick={(l) => picks.push(l)} />)
     expect(screen.getByTestId('thread-choice-sample-tag').textContent).toBe('Sample card')
     expect(screen.getByTestId('thread-choice-sample-tag').classList.contains('k2-tag')).toBe(true)
+    // On a header line beside the card's kind (as Admin beside Permission),
+    // so it never reads as one more option.
+    const header = screen.getByTestId('thread-choice-header')
+    expect(header.contains(screen.getByTestId('thread-choice-sample-tag'))).toBe(true)
+    expect(header.textContent).toBe('ChoiceSample card')
     const chips = screen.getAllByTestId('thread-choice-chip')
     expect(chips.map((x) => x.getAttribute('data-label'))).toEqual(['Accept', 'Decline'])
     fireEvent.click(chips[0])

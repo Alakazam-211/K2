@@ -256,3 +256,26 @@ fn the_refresh_triggers_are_wired() {
     let iso = include_str!("agent_isolation.rs");
     assert!(iso.contains("agent_isolation_nft::poke_limited("), "a session start");
 }
+
+/// Protocol 20 carries two features, each behind its own flag: a helper at
+/// 20 missing one makes the daemon fall back for that feature only, in
+/// both directions (the agents table off with its reason; the claim
+/// marker's removal not asked).
+#[test]
+fn protocol_20_gates_each_feature_on_its_own_flag() {
+    let at20 = |hostedclaim: bool, agentnft: bool| {
+        let mut st = RootHelperState::missing();
+        st.kind = Kind::Root;
+        st.protocol = 20;
+        st.version_json = Some(json!({ "protocol": 20, "namespaces": { "agentscope": true, "hostedclaim": hostedclaim, "agentnft": agentnft } }));
+        st
+    };
+    for (claim, nft) in [(true, true), (true, false), (false, true), (false, false)] {
+        let st = at20(claim, nft);
+        assert_eq!(crate::first_owner_claim::helper_removes_marker(&st), claim, "hostedclaim={claim} agentnft={nft}");
+        assert_eq!(agentnft_why(&st).is_none(), nft, "hostedclaim={claim} agentnft={nft}");
+        if !nft {
+            assert!(agentnft_why(&st).expect("why").contains("namespaces.agentnft is off"));
+        }
+    }
+}

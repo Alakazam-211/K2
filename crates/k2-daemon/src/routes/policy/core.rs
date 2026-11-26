@@ -182,6 +182,11 @@ pub(super) const ROWS: &[Route] = &[
     // 0.46.7 (TC-17): what this server can do for Apps (any login; a
     // passport sees its own workspace's Apps and nodes).
     get("/cli/capabilities", Member),
+    // The card answer record (prd-permission-card-tiers-v1 §7.5): the
+    // owner token or an Owner/Admin login; the handler refuses passports
+    // (`cards_people_only`).
+    get("/cli/cards/answers", Admin),
+    get("/cli/cards/answers/verify", Admin),
     get("/cli/certs", Member),
     both("/cli/certs/config", Admin),
     post("/cli/certs/issue", Member),

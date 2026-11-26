@@ -1781,6 +1781,8 @@ async fn async_main() {
     if crate::permission_default::notify(permission_cards_default) {
         log_debug!("[daemon] Permission cards: on by default; the owner was told");
     }
+    // The card answer record's anchors into the vault (prd-permission-card-tiers-v1 §7.2).
+    crate::card_tiers::start_anchors();
 
     // k2-ptyd S3 B1 (prd-k2-ptyd-v1 §7.9, P29): adopt the agent sessions
     // that survived the restart — after the event bus, the terminal sink

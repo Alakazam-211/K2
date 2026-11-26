@@ -649,7 +649,7 @@ fn own(workspace_id: &str, body: &Map<String, Value>) -> Result<PermissionReques
 // ── GET /cli/permission/agents (people, Admin floor) ────────────────
 
 /// A workspace by id, handle or path (the Settings page sends the id).
-fn workspace_id_of(token: &str) -> Option<String> {
+pub(crate) fn workspace_id_of(token: &str) -> Option<String> {
     let token = token.trim();
     if token.is_empty() {
         return None;

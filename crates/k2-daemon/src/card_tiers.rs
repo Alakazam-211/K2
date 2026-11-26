@@ -104,6 +104,57 @@ pub fn publish(tiers: bool, general: bool) {
     );
 }
 
+/// The vault as the answer record's anchor store (§7.2, the Steward's
+/// A2): each head goes into the vault's MAC'd audit chain as
+/// `card_answers_anchor` by the system actor `card_answers`, consumer
+/// `"<seq>:<hash>"`. A locked or closed vault refuses; the record counts
+/// the rows not yet anchored.
+struct VaultAnchors;
+
+const ANCHOR_ACTOR: &str = "card_answers";
+
+impl k2_core::card_answers::AnchorSink for VaultAnchors {
+    fn write(&self, seq: i64, hash: &str) -> Result<(), String> {
+        let vault = crate::vault::get().map_err(|e| e.to_string())?;
+        vault
+            .audit_note(k2_core::card_answers::ANCHOR_ACTION, &k2_vault::Actor::System(ANCHOR_ACTOR.into()), &format!("{seq}:{hash}"))
+            .map_err(|e| e.to_string())
+    }
+
+    fn read(&self) -> Option<Vec<(i64, String)>> {
+        let vault = crate::vault::get().ok()?;
+        let rows = vault
+            .audit_consumers(k2_core::card_answers::ANCHOR_ACTION, &k2_vault::Actor::System(ANCHOR_ACTOR.into()))
+            .ok()?;
+        Some(
+            rows.iter()
+                .filter_map(|c| {
+                    let (seq, hash) = c.split_once(':')?;
+                    Some((seq.parse().ok()?, hash.to_string()))
+                })
+                .collect(),
+        )
+    }
+}
+
+/// Daemon boot: install the vault anchor sink, and a tick that anchors
+/// the head when an append couldn't (the vault was locked or not open
+/// yet). Every append anchors on its own; the tick only catches up.
+pub fn start_anchors() {
+    k2_core::card_answers::set_anchor_sink(Some(std::sync::Arc::new(VaultAnchors)));
+    std::thread::Builder::new()
+        .name("card-answers-anchor".into())
+        .spawn(|| loop {
+            std::thread::sleep(std::time::Duration::from_secs(60));
+            if let Some(db) = k2_core::db::try_shared() {
+                let conn = db.lock();
+                k2_core::card_answers::anchor_head(&conn);
+            }
+        })
+        .map(|_| ())
+        .unwrap_or_else(|e| k2_core::log_debug!("ERROR [card-answers] anchor tick: {e}"));
+}
+
 /// The `/boot-status` keys of the tiers (§8.3), in a fixed order. All of
 /// them sit behind `cardTiers` (§3.1: "everything tier-related … the
 /// `/boot-status` keys"), so the off-goldens stay byte-identical. The

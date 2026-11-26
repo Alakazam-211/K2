@@ -556,6 +556,7 @@ pub mod garden_access;
 // one notice.
 pub mod permission_default;
 pub mod card_tiers;
+pub mod cards_routes;
 pub mod gardens_manage;
 pub mod zen_agent_routes;
 pub mod zen_agents_order_routes;

@@ -33,7 +33,7 @@
 //! Handed to the shell, before anything is printed or sent: a word that is
 //! not UTF-8, `-h` or `--help` as the verb or before a bare `--` (the
 //! front's, or a help page the shell prints), `send` or `route`
-//! with no port (the shell sends them to `http://HOST:`, a bash bug), a
+//! with no port (the shell refuses them, sending nothing: `_k2_need_port`), a
 //! port curl won't take, and a `python3` the binary can't tell.
 
 use super::{curl_port, end_in_pipe, get, piped_body, py_d, Piped, Raise, Shown};

@@ -278,12 +278,6 @@ EXPECTED_DIFFS=(
     # nanoseconds): the binary words urllib's error as Python 3.12 on Linux
     # does and sends nothing (mail_reader_parity.rs,
     # mail_reader_timeouts_a_socket_cant_take).
-    # kit-explain-no-port: `explain MPC-<id>` with no port set and none on
-    # disk (a K2 home where the daemon never ran): bash's curl sends to
-    # port 80, so its answer is whatever listens there; the binary sends
-    # nothing and prints "<product>'s server isn't set up on this machine
-    # (no port on disk); start it first", exit 2 (explain_parity.rs,
-    # a_kit_id_with_no_port_is_refused_before_anything_is_sent).
 )
 
 # check_version_offline: both CLIs run `--version` with a temp HOME and no

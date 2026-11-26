@@ -762,11 +762,10 @@ fn explain_lines_say_the_brand_s_name() {
 }
 
 /// A kit id with no port anywhere (none set, no `heartbeat.port`, a K2
-/// home where the daemon never ran): bash's `_explain_kit` curls
-/// `http://127.0.0.1:/cli/kit/explain`, which curl sends to port 80, so
-/// its answer is whatever listens there. The rule (the named
-/// difference `kit-explain-no-port`): the binary refuses before anything
-/// is sent, exit 2, naming the brand's product. Where the test may listen
+/// home where the daemon never ran), with no token and with the owner
+/// token on disk: both CLIs refuse before anything is sent, exit 2, one
+/// line naming the brand's product (the shell's `_k2_need_port`, the
+/// same connection check as every other verb). Where the test may listen
 /// on port 80 itself (as root, or a low unprivileged-port start), it
 /// does, and nothing may connect there.
 #[test]
@@ -788,16 +787,17 @@ fn a_kit_id_with_no_port_is_refused_before_anything_is_sent() {
         }
         Err(e) => panic!("can't listen on port 80 to watch it: {e}"),
     };
-    for args in [&["MPC-E001"][..], &["mpce-1", "--json"]] {
-        let c = case(
-            "a kit id, no port on disk",
-            args,
-            &[],
-            vec![],
-            nothing,
-            2,
-            0,
-        );
+    let setups: [(&'static str, fn(&Rig)); 2] = [
+        ("a kit id, no port on disk", nothing),
+        ("a kit id, the owner token on disk, no port", owner_only),
+    ];
+    for (args, (name, setup)) in [&["MPC-E001"][..], &["mpce-1", "--json"]]
+        .into_iter()
+        .flat_map(|a| setups.into_iter().map(move |s| (a, s)))
+    {
+        let c = case(name, args, &[], vec![], setup, 2, 0);
+        // Both sides: the same line and exit, nothing sent.
+        rig.check(&c);
         let (out, sent) = rig.binary(&c, false);
         assert_eq!(out.code, Some(2), "{args:?}: {out:?}");
         assert_eq!(out.stdout, "", "{args:?}");

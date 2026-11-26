@@ -1048,6 +1048,57 @@ fn a_token_under_a_latin1_setting() {
             ),
         );
         check_secret_refused(&rig, &c, "k2pair3:eyJuIjoxfQ\u{e9}SECRET", "token", 0, 0);
+        // A token on the command line is not read by the locale (the
+        // binary reads its bytes as UTF-8; bash's Python reads them
+        // through its stdin, where base64 drops the characters that aren't
+        // its own either way): no refusal, the same answer on both sides.
+        rig.check(&under(
+            &env,
+            latin1_reader(
+                false,
+                case(
+                    "pair-join: a token on the command line that is not ASCII",
+                    &["pair-join", "k2pair1:eyJuIjoxfQ\u{e9}SECRET"],
+                    &[],
+                    vec![],
+                    fed_owner,
+                    2,
+                    0,
+                ),
+            ),
+        ));
+        // The other two steps on stdin: the same refusal.
+        for (name, input, args, secret) in [
+            (
+                "pair-join: a token on stdin that is not ASCII",
+                &b"k2pair1:eyJuIjoxfQ\xc3\xa9SECRET\n"[..],
+                &["pair-join", "--token-stdin"][..],
+                "k2pair1:eyJuIjoxfQ\u{e9}SECRET",
+            ),
+            (
+                "pair-finish: a token on stdin that is not ASCII",
+                &b"k2pair2:eyJuIjoxfQ\xc3\xa9SECRET\n"[..],
+                &["pair-finish", "-"][..],
+                "k2pair2:eyJuIjoxfQ\u{e9}SECRET",
+            ),
+        ] {
+            let c = under(
+                &env,
+                stdin(
+                    input,
+                    case(
+                        name,
+                        args,
+                        &[],
+                        vec![reply(r#"{"sas":7,"peer_fingerprint":"f"}"#)],
+                        fed_owner,
+                        2,
+                        0,
+                    ),
+                ),
+            );
+            check_secret_refused(&rig, &c, secret, "token", 0, 0);
+        }
     }
 }
 

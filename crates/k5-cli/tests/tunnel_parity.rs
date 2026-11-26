@@ -1162,6 +1162,34 @@ fn a_token_under_a_latin1_setting() {
             ),
         );
         check_secret_refused(&rig, &c, "tk-\u{e9}-SECRET-77", "token", 0, 1);
+        // The same refusal whatever else the switch asks.
+        for (name, args) in [
+            (
+                "switch --start: a token on stdin that is not ASCII",
+                &["switch", "acme", "--token-stdin", "--start"][..],
+            ),
+            (
+                "switch --no-start: a token on stdin that is not ASCII",
+                &["switch", "acme", "--no-start", "--token-stdin"][..],
+            ),
+        ] {
+            let c = under(
+                &env,
+                stdin(
+                    b"tk-\xc3\xa9-SECRET-77\n",
+                    case(
+                        name,
+                        args,
+                        &[],
+                        vec![reply(r#"{"ok":true,"subdomain":"acme"}"#)],
+                        owner_and_port,
+                        2,
+                        1,
+                    ),
+                ),
+            );
+            check_secret_refused(&rig, &c, "tk-\u{e9}-SECRET-77", "token", 0, 1);
+        }
     }
 }
 

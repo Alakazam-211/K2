@@ -1225,6 +1225,40 @@ fn a_password_under_a_latin1_setting() {
             ),
             (
                 case(
+                    "set-password --keep-password, not ASCII",
+                    &["set-password", "bo", "--keep-password", "--password-stdin"],
+                    &[],
+                    vec![reply(r#"{"success":true}"#)],
+                    owner_and_port,
+                    2,
+                    1,
+                ),
+                0,
+                1,
+            ),
+            (
+                case(
+                    "add --role admin --keep-password, not ASCII",
+                    &[
+                        "add",
+                        "ad",
+                        "--role",
+                        "admin",
+                        "--keep-password",
+                        "--password-stdin",
+                    ],
+                    &[],
+                    // bash: the add, then the role (set-role).
+                    vec![reply(r#"{"success":true}"#), reply(r#"{"success":true}"#)],
+                    owner_and_port,
+                    2,
+                    2,
+                ),
+                0,
+                2,
+            ),
+            (
+                case(
                     "pair-phone, the password again, not ASCII",
                     &["pair-phone"],
                     &[],

@@ -151,7 +151,8 @@ macro_rules! family {
 /// ([`crate::families::hostchat`]).
 ///
 /// `permission`'s aliases `ask` (`request`), `deny` (`approve`) and
-/// `beta off` (`beta on`) are the family's as their verbs are.
+/// `beta off` (`beta on`) are the family's as their verbs are, and so are
+/// the card tiers' words (`general`, `answers`): help wins there too.
 ///
 /// `mail`'s owner verbs that moved to `hostmail`
 /// ([`crate::families::mail::RETIRED`], but `create`, whose help is a
@@ -193,6 +194,20 @@ pub static FAMILY_FORMS: &[HelpForm] = &[
     family!("permission" "approvers" "-h"),
     family!("permission" "agent" "--help"),
     family!("permission" "agent" "-h"),
+    // Card tiers: the tier words' help is the family's usage too (with the
+    // tier lines, which the shell prints, while the probe says cardTiers).
+    family!("permission" "general" "--help"),
+    family!("permission" "general" "-h"),
+    family!("permission" "general" "on" "--help"),
+    family!("permission" "general" "on" "-h"),
+    family!("permission" "general" "off" "--help"),
+    family!("permission" "general" "off" "-h"),
+    family!("permission" "general" "status" "--help"),
+    family!("permission" "general" "status" "-h"),
+    family!("permission" "general" "verify" "--help"),
+    family!("permission" "general" "verify" "-h"),
+    family!("permission" "answers" "--help"),
+    family!("permission" "answers" "-h"),
     family!("--schema" "--help"),
     family!("--schema" "-h"),
     family!("schema" "--help"),

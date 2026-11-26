@@ -15,6 +15,13 @@
 //! collector stuck past its timeout is abandoned (its late result is
 //! dropped) and never holds a pool slot the daemon needs. SQLite reads
 //! opened through [`CollectCtx::open_db_ro`] are interrupted at the deadline.
+//!
+//! **Follow-ups (S-1).** A collector may ask for one follow-up run of its
+//! checks ([`Collector::follow_up_after`]). After a persisted run the engine
+//! hands each such ask to its follow-up sink ([`Engine::set_follow_up_sink`],
+//! the [`Scheduler`](super::schedule::Scheduler)'s queue) as a
+//! [`FollowUp`]; a follow-up run's own ask is the next attempt, and none
+//! is made past [`MAX_FOLLOW_UPS`]. Ephemeral runs ask for none.
 
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -28,6 +35,7 @@ use serde_json::{json, Value};
 use super::fence::{FenceSnapshot, FenceSource, NoFenceSource};
 use super::framework::{
     apply_self_reported, CheckResult, CollectCtx, CollectError, Collected, Collector, ErrorCode, EvalCtx, Platform, Subject,
+    MAX_FOLLOW_UPS,
 };
 use super::redact::lint_sql;
 use super::store::{sha256_hex, EvidenceRow, PruneReport, RunRow, Store, StoreError, StoredResult, STORE_WARN_BYTES};
@@ -126,25 +134,51 @@ pub struct RunRequest {
     /// Store evidence and results. False: an in-memory run whose results go
     /// back to the caller only; nothing is written to disk.
     pub persist: bool,
+    /// 0 for a first run; n for the nth follow-up in a row (S-1).
+    pub follow_up: u8,
 }
 
 impl RunRequest {
     /// A scheduled or startup run (persisted, all checks, by the daemon).
     pub fn scheduled(trigger: Trigger) -> Self {
-        Self { trigger, triggered_by: "daemon".into(), scope: RunScope::All, persist: true }
+        Self { trigger, triggered_by: "daemon".into(), scope: RunScope::All, persist: true, follow_up: 0 }
     }
 
     /// `POST /cli/compliance/run` while compliance is on (persisted).
     pub fn manual(triggered_by: impl Into<String>, scope: RunScope) -> Self {
-        Self { trigger: Trigger::Manual, triggered_by: triggered_by.into(), scope, persist: true }
+        Self { trigger: Trigger::Manual, triggered_by: triggered_by.into(), scope, persist: true, follow_up: 0 }
     }
 
     /// An on-demand run that writes nothing (the card opened while
     /// compliance is off).
     pub fn ephemeral(triggered_by: impl Into<String>, scope: RunScope) -> Self {
-        Self { trigger: Trigger::Manual, triggered_by: triggered_by.into(), scope, persist: false }
+        Self { trigger: Trigger::Manual, triggered_by: triggered_by.into(), scope, persist: false, follow_up: 0 }
+    }
+
+    /// The `attempt`th follow-up of one check (S-1): persisted, by the
+    /// daemon, that check's collector only.
+    pub fn follow_up(check_id: impl Into<String>, attempt: u8) -> Self {
+        Self {
+            trigger: Trigger::FollowUp,
+            triggered_by: "daemon".into(),
+            scope: RunScope::Check(check_id.into()),
+            persist: true,
+            follow_up: attempt,
+        }
     }
 }
+
+/// A follow-up run a collector asked for (S-1): run `check_id` again
+/// `after` from now, as follow-up number `attempt` (1..=[`MAX_FOLLOW_UPS`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FollowUp {
+    pub check_id: String,
+    pub after: Duration,
+    pub attempt: u8,
+}
+
+/// Where the engine hands follow-ups (the scheduler's queue).
+pub type FollowUpSink = Arc<dyn Fn(FollowUp) + Send + Sync>;
 
 /// What a run produced.
 #[derive(Clone, Debug)]
@@ -157,6 +191,8 @@ pub struct RunOutcome {
     pub persisted: bool,
     pub evidence: Vec<EvidenceRow>,
     pub results: Vec<StoredResult>,
+    /// The follow-ups this run asked for (handed to the sink as well).
+    pub follow_ups: Vec<FollowUp>,
 }
 
 impl RunOutcome {
@@ -211,6 +247,7 @@ pub struct Engine {
     limits: RunLimits,
     current: Mutex<Option<String>>,
     swept: AtomicBool,
+    follow_up_sink: Mutex<Option<FollowUpSink>>,
 }
 
 struct GateRelease<'a>(&'a Mutex<Option<String>>);
@@ -274,7 +311,22 @@ enum Slot {
 
 impl Engine {
     pub fn new(env: RunEnv, collectors: Vec<Arc<dyn Collector>>) -> Self {
-        Self { env, collectors, limits: RunLimits::default(), current: Mutex::new(None), swept: AtomicBool::new(false) }
+        Self {
+            env,
+            collectors,
+            limits: RunLimits::default(),
+            current: Mutex::new(None),
+            swept: AtomicBool::new(false),
+            follow_up_sink: Mutex::new(None),
+        }
+    }
+
+    /// Where follow-ups go (the scheduler sets its queue). None: they are
+    /// only listed in [`RunOutcome::follow_ups`].
+    pub fn set_follow_up_sink(&self, sink: Option<FollowUpSink>) {
+        if let Ok(mut g) = self.follow_up_sink.lock() {
+            *g = sink;
+        }
     }
 
     pub fn with_limits(mut self, limits: RunLimits) -> Self {
@@ -443,7 +495,7 @@ impl Engine {
             })?;
         }
         let fence = Arc::new(FenceSnapshot::read(&*self.env.fences, self.env.platform));
-        let slots = self.collect_all(&selected, &settings, &fence, started);
+        let slots = self.collect_all(&selected, &settings, &fence, started, req.follow_up);
 
         // Evidence ids, and the facts other collectors may read.
         let ev_ids: Vec<String> = selected.iter().map(|_| format!("ev_{}", ulid::Ulid::new())).collect();
@@ -474,6 +526,7 @@ impl Engine {
             persisted: req.persist,
             evidence: Vec::new(),
             results: Vec::new(),
+            follow_ups: Vec::new(),
         };
         for ((c, slot), ev_id) in selected.iter().zip(slots).zip(ev_ids) {
             let Slot::Done(res, collected_at) = slot;
@@ -492,6 +545,13 @@ impl Engine {
             }
             if ok {
                 out.collectors_ok += 1;
+                // One ask per collector per run, persisted runs only, and
+                // none past the last follow-up.
+                if req.persist && req.follow_up < MAX_FOLLOW_UPS {
+                    if let (Some(after), Some(def)) = (c.follow_up_after(&evidence.facts), c.checks().first()) {
+                        out.follow_ups.push(FollowUp { check_id: def.id.to_string(), after, attempt: req.follow_up + 1 });
+                    }
+                }
             } else {
                 out.collectors_failed += 1;
             }
@@ -511,6 +571,14 @@ impl Engine {
                 json!({"storeBytes": bytes})
             };
             s.finish_run(run_id, (self.env.now)(), out.state, out.collectors_ok, out.collectors_failed, Some(&note.to_string()))?;
+        }
+        if !out.follow_ups.is_empty() {
+            let sink = self.follow_up_sink.lock().ok().and_then(|g| g.clone());
+            if let Some(sink) = sink {
+                for f in &out.follow_ups {
+                    sink(f.clone());
+                }
+            }
         }
         Ok(out)
     }
@@ -653,6 +721,7 @@ impl Engine {
         settings: &Arc<AppSettings>,
         fence: &Arc<FenceSnapshot>,
         now: i64,
+        follow_up: u8,
     ) -> Vec<Slot> {
         type Msg = (usize, std::thread::Result<Result<Collected, CollectError>>);
         let (tx, rx) = mpsc::channel::<Msg>();
@@ -679,7 +748,8 @@ impl Engine {
                     Arc::clone(&self.env.vault_chain),
                     Arc::clone(fence),
                     deadline,
-                ));
+                )
+                .with_follow_up(follow_up));
                 let tctx = Arc::clone(&ctx);
                 let ttx = tx.clone();
                 let spawned = std::thread::Builder::new().name(format!("{THREAD_PREFIX}{}", c.id())).spawn(move || {

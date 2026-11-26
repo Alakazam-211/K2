@@ -38,9 +38,17 @@
 //!   comes (then it is incomplete, never a false gap).
 //! - Rows that vanish during the check are a gap: past the resume point the
 //!   next pass finds the hole, and the newest rows or row 1 going missing
-//!   shows in the final read. (A middle row the walk already verified and
-//!   that is deleted afterwards is the next run's finding, and the vault's
-//!   own minute check's.)
+//!   shows in the final read.
+//! - **Known limit, closed by S-1.** On a chain longer than one pass, a row
+//!   changed or deleted after the walk read it isn't seen by this walk:
+//!   its `Ok` alone would be a pass that an unfenced agent could time. So
+//!   `Ok` is never the report card's pass by itself. The card stores a pass
+//!   only once the vault's own full check ([`LocalVault::last_full_audit_check`],
+//!   run at open, on the minute tick and after a rekey), *started after the
+//!   walk finished*, has reported clean; until then the line reads
+//!   "checking". If that check finds a row changed or missing, the stored
+//!   result is a gap at the row it names. That covers both edits and
+//!   deletions without a second walk, at most about a minute later.
 //! - At most once per check, before a pass, a `-wal` file past
 //!   [`WAL_CHECKPOINT_BYTES`] gets a passive checkpoint on a short-lived
 //!   connection of its own (never the vault's, so still no vault lock).
@@ -52,6 +60,9 @@
 //! - Not finished by `deadline`: [`AuditChainCheck::Incomplete`], N rows
 //!   checked of M (M = the chain's highest seq, `MAX(seq)`, when the check
 //!   started). A break found before then is still a break.
+//! - [`FullAuditCheck`]: when the vault's own full check last started and
+//!   what it found (clean, the first bad row, or couldn't read). Metadata
+//!   only: `Copy`, an instant and integers; no key, no row, no text.
 
 use std::sync::mpsc::{channel, RecvTimeoutError};
 use std::time::Duration;
@@ -108,6 +119,37 @@ pub enum AuditChainCheck {
     /// The snapshot couldn't be read, or the vault was rekeyed while it was
     /// being checked. No error text crosses.
     ReadFailed,
+}
+
+/// The vault's own full audit check (`verify_audit_full`: open, the minute
+/// tick, a rekey), as the report card reads it (S-1). `Copy`: no row, no
+/// key, no text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FullAuditCheck {
+    /// When the check started, before it took a lock or read a row: every
+    /// row it checked was read after this instant.
+    pub started: Instant,
+    pub outcome: FullAuditOutcome,
+}
+
+/// What the vault's own full check found.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FullAuditOutcome {
+    /// Every row from 1 verified, ending at the header's signed head.
+    Clean,
+    /// The first row that is missing or doesn't verify (a row past the
+    /// head is head + 1). Seq 0 is the header: missing, or failing its MAC.
+    Tamper { seq: i64 },
+    /// The record couldn't be read (the vault flags it as tamper too).
+    Failed,
+}
+
+/// The vault's audit-check bookkeeping: rows the agent-policy checks
+/// verified (tests), and the last full check.
+#[derive(Default)]
+pub(super) struct AuditChecks {
+    pub(super) rows_verified: std::sync::atomic::AtomicU64,
+    pub(super) last_full: Mutex<Option<FullAuditCheck>>,
 }
 
 /// Tests only (the `test-util` probe): a step of the check a test can act
@@ -201,6 +243,12 @@ impl LocalVault {
         probe: &mut dyn FnMut(CheckStep) -> Option<u64>,
     ) -> AuditChainCheck {
         self.snapshot_check(deadline, limits, wal_checkpoint_bytes, probe)
+    }
+
+    /// When the vault's own full audit check last started and what it
+    /// found; `None` before the first. Takes no key and reads no row.
+    pub fn last_full_audit_check(&self) -> Option<FullAuditCheck> {
+        *self.audit_checks.last_full.lock()
     }
 
     /// The size of `vault.db-wal` now, in bytes (0 when there is none).

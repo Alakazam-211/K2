@@ -24,6 +24,9 @@ pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(20);
 pub const DEFAULT_WINDOW: Duration = Duration::from_secs(26 * 3600);
 /// `busy_timeout` on the read-only `k2.db` connection (§3.1).
 pub const K2_DB_BUSY_TIMEOUT: Duration = Duration::from_secs(2);
+/// Follow-up runs one first run may lead to, in a row (S-1): each run asks
+/// for at most one, and the second follow-up asks for none.
+pub const MAX_FOLLOW_UPS: u8 = 2;
 
 /// One check on the card.
 #[derive(Clone, Copy, Debug)]
@@ -213,6 +216,14 @@ pub trait Collector: Send + Sync {
     /// check in [`Collector::checks`] must get at least one result; a check
     /// left without one reads unknown.
     fn evaluate(&self, facts: &Value, ctx: &EvalCtx) -> Vec<CheckResult>;
+    /// Pure, from this run's facts: ask for one follow-up run of this
+    /// collector's checks this long after the run (S-1: the vault chain
+    /// waiting for the vault's own check). Persisted runs only; the
+    /// runner drops it once [`MAX_FOLLOW_UPS`] follow-ups have run, and
+    /// the scheduler drops it while compliance is off. Default: none.
+    fn follow_up_after(&self, _facts: &Value) -> Option<Duration> {
+        None
+    }
     /// An item whose owner label differs from its check's, e.g. the
     /// `k2cloud` login on a hosted server (§4.1: labelled `alakazam` while
     /// `access.named_logins` is `client`). Derived from the binary's rules
@@ -239,6 +250,9 @@ pub struct CollectCtx {
     pub vault_chain: Arc<dyn VaultChainCheck>,
     /// Live session fence state, read once per run (§3.6).
     pub fence: Arc<FenceSnapshot>,
+    /// 0 for a first run; n for the nth follow-up in a row (S-1), at most
+    /// [`MAX_FOLLOW_UPS`].
+    pub follow_up: u8,
     deadline: Instant,
     interrupts: Mutex<Vec<rusqlite::InterruptHandle>>,
 }
@@ -267,9 +281,16 @@ impl CollectCtx {
             vault_meta,
             vault_chain,
             fence,
+            follow_up: 0,
             deadline,
             interrupts: Mutex::new(Vec::new()),
         }
+    }
+
+    /// The nth follow-up in a row (0: a first run).
+    pub fn with_follow_up(mut self, n: u8) -> Self {
+        self.follow_up = n;
+        self
     }
 
     /// When this collector's time is up. Pass it to anything that can stop

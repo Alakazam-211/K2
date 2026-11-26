@@ -48,6 +48,17 @@ pub const PER_MINUTE_MAX: u32 = 6000;
 /// against its stored `prev_mac`. Returns (rows walked, last seq, last
 /// MAC), or `None` on any break.
 fn walk_audit(conn: &Connection, keys: &Keys, from: i64, prev: Option<Vec<u8>>) -> rusqlite::Result<Option<(u64, i64, Vec<u8>)>> {
+    walk_audit_at(conn, keys, from, prev).map(|r| r.ok())
+}
+
+/// [`walk_audit`], saying where it broke: `Err(seq)` is the first row that
+/// is missing or doesn't verify.
+fn walk_audit_at(
+    conn: &Connection,
+    keys: &Keys,
+    from: i64,
+    prev: Option<Vec<u8>>,
+) -> rusqlite::Result<std::result::Result<(u64, i64, Vec<u8>), i64>> {
     let mut st = conn.prepare(
         "SELECT seq, ts, secret_id, version, action, actor, consumer, target_host, outcome, count, prev_mac, row_mac
          FROM audit WHERE seq >= ?1 ORDER BY seq",
@@ -60,7 +71,7 @@ fn walk_audit(conn: &Connection, keys: &Keys, from: i64, prev: Option<Vec<u8>>) 
     while let Some(r) = rows.next()? {
         let seq: i64 = r.get(0)?;
         if seq != expect {
-            return Ok(None);
+            return Ok(Err(expect));
         }
         let e = Entry {
             secret_id: r.get(2)?,
@@ -76,14 +87,14 @@ fn walk_audit(conn: &Connection, keys: &Keys, from: i64, prev: Option<Vec<u8>>) 
         let p: Vec<u8> = r.get(10)?;
         let m: Vec<u8> = r.get(11)?;
         if prev.as_ref().is_some_and(|x| x != &p) || audit::row_mac(&keys.audit, seq as u64, &t, &e, &p).as_slice() != m.as_slice() {
-            return Ok(None);
+            return Ok(Err(seq));
         }
         walked += 1;
         prev = Some(m.clone());
         last = (seq, m);
         expect += 1;
     }
-    Ok(Some((walked, last.0, last.1)))
+    Ok(Ok((walked, last.0, last.1)))
 }
 
 /// The settings a secret falls back to when its row can't be trusted.
@@ -325,31 +336,58 @@ impl LocalVault {
     /// Walk the whole audit chain (open and the minute tick, never the sign
     /// path): rows 1..=header seq, every MAC and `prev_mac` link, ending at
     /// the MAC'd header's `audit_mac`. Sets the mark; a failure is tamper.
+    /// Records when it started and what it found ([`FullAuditCheck`], read
+    /// by the report card, S-1): the first bad row, 0 for the header.
     pub(super) fn verify_audit_full(&self) {
+        // Before any lock and any read: every row this check reads is read
+        // after this instant.
+        let started = Instant::now();
         let keys = self.keys.read();
         let conn = self.conn.lock();
-        let mark = (|| -> Option<AuditMark> {
-            let (h, mac) = load_header(&conn).ok()??;
+        let found = (|| -> std::result::Result<AuditMark, FullAuditOutcome> {
+            let (h, mac) = match load_header(&conn) {
+                Ok(Some(x)) => x,
+                Ok(None) => return Err(FullAuditOutcome::Tamper { seq: 0 }),
+                Err(_) => return Err(FullAuditOutcome::Failed),
+            };
             if !hmac_verify(&keys.header, &h.mac_input(), &mac) {
-                return None;
+                return Err(FullAuditOutcome::Tamper { seq: 0 });
             }
-            let dv = conn.query_row("PRAGMA data_version", [], |r| r.get::<_, i64>(0)).ok()?;
-            let (walked, last, lmac) = walk_audit(&conn, &keys, 1, Some(vec![0u8; 32])).ok()??;
-            self.audit_rows_verified.fetch_add(walked, std::sync::atomic::Ordering::Relaxed);
-            let ok = last == h.audit_seq as i64 && (h.audit_seq == 0 || lmac == h.audit_mac);
-            ok.then_some(AuditMark::Good { seq: h.audit_seq, mac: lmac, dv })
-        })()
-        .unwrap_or(AuditMark::Bad);
+            let dv = conn.query_row("PRAGMA data_version", [], |r| r.get::<_, i64>(0)).map_err(|_| FullAuditOutcome::Failed)?;
+            let (walked, last, lmac) = walk_audit_at(&conn, &keys, 1, Some(vec![0u8; 32]))
+                .map_err(|_| FullAuditOutcome::Failed)?
+                .map_err(|seq| FullAuditOutcome::Tamper { seq })?;
+            self.audit_checks.rows_verified.fetch_add(walked, std::sync::atomic::Ordering::Relaxed);
+            let head = h.audit_seq as i64;
+            if last < head {
+                // The newest rows are missing.
+                return Err(FullAuditOutcome::Tamper { seq: last + 1 });
+            }
+            if last > head {
+                return Err(FullAuditOutcome::Tamper { seq: head + 1 });
+            }
+            if h.audit_seq != 0 && lmac != h.audit_mac {
+                return Err(FullAuditOutcome::Tamper { seq: head });
+            }
+            Ok(AuditMark::Good { seq: h.audit_seq, mac: lmac, dv })
+        })();
+        let (mark, outcome) = match found {
+            Ok(m) => (m, FullAuditOutcome::Clean),
+            Err(o) => (AuditMark::Bad, o),
+        };
         if mark == AuditMark::Bad {
             self.tamper_once("the audit log failed its full check; agent policies fall back to the strictest".into());
         }
         *self.audit_mark.lock() = mark;
+        drop(conn);
+        drop(keys);
+        *self.audit_checks.last_full.lock() = Some(FullAuditCheck { started, outcome });
     }
 
     /// Tests: how many audit rows the checks have MAC-verified.
     #[cfg(any(test, feature = "test-util"))]
     pub fn audit_rows_verified_for_tests(&self) -> u64 {
-        self.audit_rows_verified.load(std::sync::atomic::Ordering::Relaxed)
+        self.audit_checks.rows_verified.load(std::sync::atomic::Ordering::Relaxed)
     }
 
     /// The sign path's check that the audit log is whole: incremental from
@@ -389,7 +427,7 @@ impl LocalVault {
                     let from = seq.max(1) as i64;
                     let link = (seq == 0).then(|| vec![0u8; 32]);
                     let (walked, last, lmac) = walk_audit(conn, keys, from, link).ok()??;
-                    self.audit_rows_verified.fetch_add(walked, std::sync::atomic::Ordering::Relaxed);
+                    self.audit_checks.rows_verified.fetch_add(walked, std::sync::atomic::Ordering::Relaxed);
                     let marked_ok = seq == 0 || {
                         let m: Option<Vec<u8>> =
                             conn.query_row("SELECT row_mac FROM audit WHERE seq = ?1", params![seq as i64], |r| r.get(0)).ok();
@@ -405,7 +443,7 @@ impl LocalVault {
                     Ok(Some(x)) => x,
                     _ => return false,
                 };
-                self.audit_rows_verified.fetch_add(walked, std::sync::atomic::Ordering::Relaxed);
+                self.audit_checks.rows_verified.fetch_add(walked, std::sync::atomic::Ordering::Relaxed);
                 if last == h.audit_seq as i64 && (h.audit_seq == 0 || lmac == h.audit_mac) {
                     AuditMark::Good { seq: h.audit_seq, mac: lmac, dv }
                 } else {

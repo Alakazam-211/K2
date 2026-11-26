@@ -18,7 +18,10 @@
 //!   yes / no and lock state, and grant metadata. No decrypt, no key, no
 //!   value: it never holds the vault past one call.
 //! - [`LiveVaultChain`] ([`VaultChainCheck`]): `k2-vault`'s bounded verify
-//!   on a read-only snapshot; only its result crosses. **[Steward]**
+//!   on a read-only snapshot; only its result crosses. **[Steward]** And
+//!   (S-1) when the vault's own full check last started and what it found
+//!   (`LocalVault::last_full_audit_check`: an instant and integers), which
+//!   a walk's pass waits for.
 //! - A vault that isn't open (locked, or failed to open) reads unknown:
 //!   status says `locked`, the chain is `unknown (locked)`, grants and the
 //!   doctor are `vault_locked`.
@@ -30,10 +33,10 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use k2_core::compliance::{
-    BreakKind, ChainCheck, ChainUnknown, CollectError, DaemonReads, ErrorCode, GrantMeta, NftRead, OsCommand, OsOutput,
-    SudoListOutput, SudoRequest, VaultChainCheck, VaultMetaReader, VaultStatusMeta,
+    BreakKind, ChainCheck, ChainUnknown, CollectError, DaemonReads, ErrorCode, FullCheckOutcome, GrantMeta, NftRead,
+    OsCommand, OsOutput, SudoListOutput, SudoRequest, VaultChainCheck, VaultFullCheck, VaultMetaReader, VaultStatusMeta,
 };
-use k2_vault::vault::{AuditBreak, AuditChainCheck, WAL_WARN_BYTES};
+use k2_vault::vault::{AuditBreak, AuditChainCheck, FullAuditCheck, FullAuditOutcome, WAL_WARN_BYTES};
 use k2_vault::{Actor, Consumer, ConsumerKind, ListFilter, LocalVault, SecretStore, Selector};
 use serde_json::{json, Value};
 
@@ -209,6 +212,24 @@ impl VaultChainCheck for LiveVaultChain {
         let r = vault.verify_audit_chain_at(deadline);
         note_wal(vault.audit_wal_bytes(), k2_core::compliance::now_ms());
         chain_check(r)
+    }
+
+    /// S-1: the vault's own full check (open, the minute tick, a rekey).
+    /// None while the vault is locked.
+    fn last_full_check(&self) -> Option<VaultFullCheck> {
+        crate::vault::get().ok()?.last_full_audit_check().map(full_check)
+    }
+}
+
+/// `k2-vault`'s full-check record as the framework's.
+pub(crate) fn full_check(c: FullAuditCheck) -> VaultFullCheck {
+    VaultFullCheck {
+        started: c.started,
+        outcome: match c.outcome {
+            FullAuditOutcome::Clean => FullCheckOutcome::Clean,
+            FullAuditOutcome::Tamper { seq } => FullCheckOutcome::Tamper { seq },
+            FullAuditOutcome::Failed => FullCheckOutcome::Failed,
+        },
     }
 }
 

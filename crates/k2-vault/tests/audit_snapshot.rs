@@ -10,7 +10,7 @@ use k2_vault::confirm::KdfCost;
 use k2_vault::fsutil::TestDir;
 use k2_vault::keystore::fake::FakeKeyStore;
 use k2_vault::keystore::KeyStore;
-use k2_vault::vault::{AuditBreak, AuditChainCheck, CheckStep, PassLimits, PASS_LIMITS};
+use k2_vault::vault::{AuditBreak, AuditChainCheck, CheckStep, FullAuditCheck, FullAuditOutcome, PassLimits, PASS_LIMITS};
 use k2_vault::*;
 
 /// Text written into one audit row; it must never show up in a result.
@@ -340,4 +340,61 @@ fn audit_snapshot_check_checkpoints_at_most_once() {
     assert_eq!(r, AuditChainCheck::Ok { rows: rows(&t) });
     assert!(passes > 1, "{passes} passes");
     assert_eq!(checkpoints, 1);
+}
+
+// ── S-1: the vault's own full check, as the report card reads it ─────────
+
+/// The last full check's start and outcome, after `tick` (the minute
+/// check). Panics if there is none.
+fn ticked(v: &LocalVault) -> FullAuditCheck {
+    // The full check runs first, whatever the rest of the tick does.
+    let _ = v.tick();
+    v.last_full_audit_check().expect("a full check ran")
+}
+
+/// S-1: the full check records when it started and what it found. A row
+/// changed or deleted after the walk read it is the walk's `Ok`, and the
+/// next full check (started after the walk finished) names that row. The
+/// record is `Copy` metadata: an instant and integers.
+#[test]
+fn full_audit_check_records_its_start_and_the_row_it_found() {
+    let t = TestDir::new("full-check");
+    let v = vault_with_rows(&t, 6);
+    let at_open = v.last_full_audit_check().expect("open runs the full check");
+    assert_eq!(at_open.outcome, FullAuditOutcome::Clean);
+
+    assert!(matches!(v.verify_audit_chain_at(far()), AuditChainCheck::Ok { .. }));
+    let walk_finished = Instant::now();
+    assert!(at_open.started < walk_finished, "the open-time check started before the walk");
+    let clean = ticked(&v);
+    assert!(clean.started > walk_finished, "the tick's check started after the walk finished");
+    assert_eq!(clean.outcome, FullAuditOutcome::Clean);
+
+    // Changed after the walk read it.
+    edit(&t).execute("UPDATE audit SET actor = 'someone-else' WHERE seq = 4", []).expect("edit");
+    assert_eq!(ticked(&v).outcome, FullAuditOutcome::Tamper { seq: 4 });
+
+    // Deleted after the walk read it.
+    let t2 = TestDir::new("full-check-gap");
+    let v2 = vault_with_rows(&t2, 6);
+    assert!(matches!(v2.verify_audit_chain_at(far()), AuditChainCheck::Ok { .. }));
+    edit(&t2).execute("DELETE FROM audit WHERE seq = 3", []).expect("delete");
+    assert_eq!(ticked(&v2).outcome, FullAuditOutcome::Tamper { seq: 3 });
+
+    // The newest rows deleted: the first missing one.
+    let t3 = TestDir::new("full-check-tail");
+    let v3 = vault_with_rows(&t3, 4);
+    let n = rows(&t3) as i64;
+    edit(&t3).execute("DELETE FROM audit WHERE seq = ?1", [n]).expect("delete the newest");
+    assert_eq!(ticked(&v3).outcome, FullAuditOutcome::Tamper { seq: n });
+
+    // The header failing its MAC is seq 0.
+    let t4 = TestDir::new("full-check-header");
+    let v4 = vault_with_rows(&t4, 2);
+    edit(&t4).execute("UPDATE header SET created_at = 'not-when' WHERE id = 1", []).expect("edit the header");
+    assert_eq!(ticked(&v4).outcome, FullAuditOutcome::Tamper { seq: 0 });
+
+    // The record carries nothing but an instant and an outcome.
+    let shown = format!("{:?}", ticked(&v));
+    assert!(!shown.contains(ROW_TEXT) && !shown.contains("someone-else"), "{shown}");
 }

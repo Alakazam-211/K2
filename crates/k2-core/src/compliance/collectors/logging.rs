@@ -8,8 +8,30 @@
 //! `k2-vault`, on a read-only snapshot, in bounded passes, returning only a
 //! result (§3.8). The real `k2-vault` call is wired by the daemon; until it
 //! is, the vault item reads unknown.
+//!
+//! **S-1 (Steward).** Known limit of the walk: on a chain longer than one
+//! pass, a row changed or deleted after the walk read it isn't seen by
+//! that walk, and an unfenced agent can time it. So the walk's `Ok` is
+//! never stored as a pass by itself:
+//!
+//! - The walk finishes; its instant is kept ([`Chains`] holds the latest
+//!   walk in memory). Then, never before, the vault's tamper flags are
+//!   read (its status and the doctor): tamper is a gap. (The lock state is
+//!   read before the walk too, so a locked vault isn't walked.)
+//! - The vault's own full check (open, the minute tick, a rekey;
+//!   [`VaultChainCheck::last_full_check`](crate::compliance::VaultChainCheck::last_full_check))
+//!   that *started after the walk finished* decides it: clean is a pass,
+//!   a finding is a gap at the row it names. Anything else (none yet, one
+//!   that started before the walk finished, one that couldn't read) is
+//!   unknown, "Checking: waiting for the vault's own check to confirm.",
+//!   and the collector asks for a follow-up of this check
+//!   [`FOLLOW_UP_DELAY`] later.
+//! - A follow-up doesn't walk again: it confirms the kept walk. After
+//!   [`MAX_FOLLOW_UPS`] follow-ups that didn't confirm, the line stays
+//!   unknown ("didn't confirm"), never a pass. A walk that broke, didn't
+//!   finish or couldn't read is reported as before and needs no follow-up.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
@@ -17,8 +39,11 @@ use serde_json::{json, Value};
 use super::access::{read_auth_log, AUTH_LOG};
 use super::change::{deploy_result, DEPLOYS_ID};
 use super::common::{allow, collected, day_of, parse_ts_ms, s, table_exists, whole_days, DaemonReads, DAY_MS, DOCTOR_ALLOW};
-use crate::compliance::framework::{CheckDef, CheckResult, CollectCtx, CollectError, Collected, Collector, EvalCtx, Subject};
-use crate::compliance::vault::{BreakKind, ChainCheck, ChainUnknown};
+use crate::compliance::follow_up::FOLLOW_UP_DELAY;
+use crate::compliance::framework::{
+    CheckDef, CheckResult, CollectCtx, CollectError, Collected, Collector, EvalCtx, Subject, MAX_FOLLOW_UPS,
+};
+use crate::compliance::vault::{confirm_walk, BreakKind, ChainCheck, ChainUnknown, Confirmation, HEADER_REASON};
 use crate::compliance::{Area, OwnerLabel, SourceKind, Status, SubjectKind};
 use crate::product_name;
 
@@ -49,6 +74,12 @@ static RETENTION_CHECKS: [CheckDef; 1] = [RETENTION];
 /// App audit days checked (the last 30, as `GET /cli/app/audit?verify=1`).
 pub const APP_AUDIT_DAYS: i64 = 30;
 
+/// S-1: a walk that passed, waiting for the vault's own check.
+pub const CHECKING_REASON: &str = "Checking: waiting for the vault's own check to confirm.";
+/// S-1: the follow-ups ran out and the vault's own check never confirmed.
+pub const UNCONFIRMED_REASON: &str =
+    "The vault's own check didn't confirm the walk, so it isn't a pass. Run the checks again.";
+
 /// Rebuild the vault chain result from `ChainCheck::facts()`.
 fn chain_from_facts(v: &Value) -> ChainCheck {
     match s(v, "result") {
@@ -77,15 +108,78 @@ fn store(id: &str, name: &str) -> Subject {
 
 // ── logging.chains ───────────────────────────────────────────────────
 
-/// `logging.chains@1`: the vault, App audit and deploy chains.
+/// A vault walk that passed, kept so a follow-up can confirm it (S-1).
+#[derive(Clone, Copy, Debug)]
+struct Walk {
+    finished: Instant,
+    rows: u64,
+}
+
+/// `logging.chains@2`: the vault, App audit and deploy chains. (v2: the
+/// vault walk's pass waits for the vault's own check, S-1.)
 pub struct Chains {
     reads: Arc<dyn DaemonReads>,
+    /// The latest vault walk that passed; `None` after one that didn't.
+    walk: Mutex<Option<Walk>>,
 }
 
 impl Chains {
     pub fn new(reads: Arc<dyn DaemonReads>) -> Self {
-        Self { reads }
+        Self { reads, walk: Mutex::new(None) }
     }
+
+    fn kept_walk(&self) -> Option<Walk> {
+        *self.walk.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    fn keep_walk(&self, w: Option<Walk>) {
+        *self.walk.lock().unwrap_or_else(|p| p.into_inner()) = w;
+    }
+}
+
+/// The confirmation's facts: `state` is `clean` | `tamper` (with `seq`) |
+/// `waiting` | `unconfirmed` (the last follow-up didn't confirm).
+fn confirm_facts(c: Confirmation, follow_up: u8, reused: bool) -> Value {
+    let (state, seq) = match c {
+        Confirmation::Clean => ("clean", None),
+        Confirmation::Tamper { seq } => ("tamper", Some(seq)),
+        Confirmation::Waiting if follow_up >= MAX_FOLLOW_UPS => ("unconfirmed", None),
+        Confirmation::Waiting => ("waiting", None),
+    };
+    json!({"state": state, "seq": seq, "followUp": follow_up, "walkReused": reused})
+}
+
+/// The vault line for a walk that passed (S-1): a pass only with the
+/// vault's own clean check, started after the walk finished.
+fn confirmed_vault_item(id: &'static str, rows: u64, confirm: &Value) -> CheckResult {
+    let subject = store("vault", "Vault audit record");
+    match s(confirm, "state") {
+        Some("clean") => CheckResult::item(
+            id,
+            subject,
+            Status::Pass,
+            format!("The vault record's chain checks out ({rows} rows), and the vault's own full check after it agrees."),
+        ),
+        Some("tamper") => {
+            let seq = confirm.get("seq").and_then(Value::as_i64).unwrap_or(0);
+            vault_gap_at(id, subject, seq, &format!("The vault's own full check found row {seq} changed or missing."))
+        }
+        Some("unconfirmed") => CheckResult::item(id, subject, Status::Unknown, UNCONFIRMED_REASON),
+        _ => CheckResult::item(id, subject, Status::Unknown, CHECKING_REASON),
+    }
+}
+
+/// A vault gap naming its row; row 0 is the header.
+fn vault_gap_at(id: &'static str, subject: Subject, seq: i64, reason: &str) -> CheckResult {
+    use crate::brand::PRODUCT_NAME;
+    if seq == 0 {
+        return CheckResult::item(id, subject, Status::Gap, HEADER_REASON).with_fix(format!(
+            "The `vault` record's header doesn't verify. Tell {PRODUCT_NAME} support and keep a backup of `vault.db`."
+        ));
+    }
+    CheckResult::item(id, subject, Status::Gap, reason).with_fix(format!(
+        "The `vault` record doesn't verify from row {seq}. Tell {PRODUCT_NAME} support and keep a backup of `vault.db`."
+    ))
 }
 
 impl Collector for Chains {
@@ -93,13 +187,18 @@ impl Collector for Chains {
         "logging.chains"
     }
     fn version(&self) -> u32 {
-        1
+        2
     }
     fn area(&self) -> Area {
         Area::Logging
     }
     fn checks(&self) -> &'static [CheckDef] {
         &CHAINS_CHECKS
+    }
+
+    /// S-1: one follow-up while the walk waits for the vault's own check.
+    fn follow_up_after(&self, facts: &Value) -> Option<Duration> {
+        (facts.pointer("/vault/confirm/state").and_then(Value::as_str) == Some("waiting")).then_some(FOLLOW_UP_DELAY)
     }
 
     fn collect(&self, ctx: &CollectCtx) -> Result<Collected, CollectError> {
@@ -127,7 +226,30 @@ impl Collector for Chains {
             };
             read().unwrap_or_else(|_| json!({"present": true, "readable": false}))
         };
-        // Vault: status (allow-listed by the reader), doctor, then the chain.
+        // Vault (S-1): the walk first (a locked vault isn't walked; a
+        // follow-up confirms the kept walk instead of walking again), then
+        // the tamper flags, then the vault's own full check.
+        let locked = ctx.vault_meta.status().ok().is_some_and(|st| st.locked);
+        let kept = if ctx.follow_up > 0 { self.kept_walk() } else { None };
+        let (chain, walk) = match kept {
+            Some(w) => (ChainCheck::Ok { rows: w.rows }, Some(w)),
+            None if locked => (ChainCheck::Unknown { why: ChainUnknown::Locked }, None),
+            None => {
+                // Leave the collector time to hand back an unfinished result
+                // before the runner's own timeout drops it.
+                let margin = Duration::from_millis(1500).min(ctx.remaining() / 4);
+                let deadline = ctx.deadline().checked_sub(margin).unwrap_or_else(Instant::now);
+                let chain = ctx.vault_chain.verify_audit_chain_at(deadline);
+                let walk = match chain {
+                    ChainCheck::Ok { rows } => Some(Walk { finished: Instant::now(), rows }),
+                    _ => None,
+                };
+                self.keep_walk(walk);
+                (chain, walk)
+            }
+        };
+        // After the walk, never before: the tamper flags (status, allow-listed
+        // by the reader, and the doctor).
         let status = ctx.vault_meta.status().ok();
         let doctor_tamper = match self.reads.vault_doctor() {
             Ok(body) => {
@@ -142,18 +264,15 @@ impl Collector for Chains {
             }
             Err(_) => None,
         };
-        let chain = if status.as_ref().is_some_and(|st| st.locked) {
-            ChainCheck::Unknown { why: ChainUnknown::Locked }
-        } else {
-            // Leave the collector time to hand back an unfinished result
-            // before the runner's own timeout drops it.
-            let margin = Duration::from_millis(1500).min(ctx.remaining() / 4);
-            let deadline = ctx.deadline().checked_sub(margin).unwrap_or_else(Instant::now);
-            ctx.vault_chain.verify_audit_chain_at(deadline)
-        };
+        // Last: the vault's own full check, read after the walk finished.
+        let confirm = walk.map(|w| {
+            let c = confirm_walk(w.finished, ctx.vault_chain.last_full_check());
+            confirm_facts(c, ctx.follow_up, kept.is_some())
+        });
         let facts = json!({
             "vault": {
                 "chain": chain.facts(),
+                "confirm": confirm,
                 "status": status.as_ref().map(|st| json!({"keyHome": st.key_home, "tamper": st.tamper, "locked": st.locked})),
                 "doctorTamper": doctor_tamper,
             },
@@ -161,7 +280,7 @@ impl Collector for Chains {
         });
         Ok(collected(
             facts,
-            "fn VaultChainCheck::verify_audit_chain_at(deadline); fn VaultMetaReader::status(); vault doctor findings[].code; fn app_audit::verify_day() for each of the last 30 days; deploy chain from change.deploys",
+            "fn VaultChainCheck::verify_audit_chain_at(deadline); fn VaultMetaReader::status() and vault doctor findings[].code after it; fn VaultChainCheck::last_full_check(); fn app_audit::verify_day() for each of the last 30 days; deploy chain from change.deploys",
             SourceKind::Function,
             "vault.db:audit (snapshot), ~/.k2/apps/app-audit.db:calls, k2.db:deploy_audit",
             redactions,
@@ -178,22 +297,23 @@ impl Collector for Chains {
         let chain = chain_from_facts(v.get("chain").unwrap_or(&Value::Null));
         let tamper = v.pointer("/status/tamper").and_then(Value::as_bool) == Some(true)
             || v.get("doctorTamper").and_then(Value::as_bool) == Some(true);
-        let vault = if tamper {
+        let confirm = v.get("confirm").cloned().unwrap_or(Value::Null);
+        let vault = if let ChainCheck::BrokenAt { seq, .. } = chain {
+            vault_gap_at(id, store("vault", "Vault audit record"), seq, &chain.reason())
+        } else if s(&confirm, "state") == Some("tamper") {
+            confirmed_vault_item(id, 0, &confirm)
+        } else if tamper {
             CheckResult::item(id, store("vault", "Vault audit record"), Status::Gap, "The vault reports that its record was tampered with.")
                 .with_fix(format!("The `vault` record doesn't verify. Tell {} support and keep a backup of `vault.db`.", crate::brand::PRODUCT_NAME))
+        } else if let ChainCheck::Ok { rows } = chain {
+            // S-1: never a pass from the walk alone.
+            confirmed_vault_item(id, rows, &confirm)
         } else {
             let mut reason = chain.reason();
             if let Some(d) = chain.detail() {
                 reason.push_str(&format!(" Detail: {d}."));
             }
-            let mut r = CheckResult::item(id, store("vault", "Vault audit record"), chain.status(), reason);
-            if let ChainCheck::BrokenAt { seq, .. } = chain {
-                r = r.with_fix(format!(
-                    "The `vault` record doesn't verify from row {seq}. Tell {} support and keep a backup of `vault.db`.",
-                    crate::brand::PRODUCT_NAME
-                ));
-            }
-            r
+            CheckResult::item(id, store("vault", "Vault audit record"), chain.status(), reason)
         };
         items.push(vault);
 

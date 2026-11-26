@@ -11,7 +11,9 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
-use k2_core::compliance::{r0_collectors, Engine, EvidenceRow, NoDaemonReads, Outcome, RunOutcome, RunRequest, RunScope};
+use k2_core::compliance::{
+    confirm_walk, r0_collectors, Confirmation, Engine, EvidenceRow, NoDaemonReads, Outcome, RunOutcome, RunRequest, RunScope,
+};
 use k2_core::connect_users::Role;
 use k2_core::test_env::EnvVar;
 use k2_vault::confirm::KdfCost;
@@ -220,9 +222,12 @@ fn compliance_live_run_card_has_every_r0_check() {
         assert!(matches!(c["status"].as_str(), Some("pass" | "gap" | "unknown")), "{c}");
     }
 
-    // The vault: the snapshot chain check passes on the fixture vault.
+    // The vault: the snapshot chain check passes on the fixture vault, and
+    // waits for the vault's own check (S-1) before it is a pass.
     let chains = card_check(&card, "logging.chains_verify");
-    assert_eq!(item(chains, "vault")["status"], "pass", "{chains}");
+    assert_eq!(item(chains, "vault")["status"], "unknown", "{chains}");
+    assert_eq!(item(chains, "vault")["reason"], k2_core::compliance::collectors::logging::CHECKING_REASON, "{chains}");
+    assert_eq!(out.follow_ups.len(), 1, "one follow-up asked for");
     let ev = evidence(&out, "logging.chains");
     assert_eq!(ev.facts["vault"]["chain"]["result"], "ok", "{}", ev.facts);
     assert!(ev.facts["vault"]["chain"]["rows"].as_u64().is_some_and(|n| n >= 1), "{}", ev.facts);
@@ -255,6 +260,16 @@ fn compliance_live_run_card_has_every_r0_check() {
     }
     // The live chain check itself, on the daemon's vault.
     assert!(matches!(LiveVaultChain.verify_audit_chain_at(far()), ChainCheck::Ok { .. }));
+
+    // S-1: the vault's minute check runs after the walk; the follow-up
+    // confirms the walk and the line passes.
+    let _ = f.vault.tick();
+    let out = engine.run_now(RunRequest::follow_up("logging.chains_verify", 1)).expect("the follow-up");
+    let ev = evidence(&out, "logging.chains");
+    assert_eq!(ev.facts["vault"]["confirm"]["state"], "clean", "{}", ev.facts);
+    let (card, _) = f.get(&engine, ROUTE_CARD, &[]);
+    let chains = card_check(&card, "logging.chains_verify");
+    assert_eq!(item(chains, "vault")["status"], "pass", "{chains}");
 }
 
 // ── the vault readers ───────────────────────────────────────────────────
@@ -315,6 +330,37 @@ fn compliance_vault_chain_ok_broken_incomplete() {
     assert_eq!(chain_check(v.verify_audit_chain_at(far())), ChainCheck::BrokenAt { seq: 2, kind: BreakKind::Gap });
 
     assert_eq!(chain_check(AuditChainCheck::ReadFailed), ChainCheck::Unknown { why: ChainUnknown::ReadFailed });
+}
+
+/// S-1 on a real vault: a row changed after the walk read it. The walk is
+/// ok; the vault's next full check (it starts after the walk finished)
+/// names the row, and the confirmation is a gap there. The vault's check
+/// from before the walk (at open) never confirms it.
+#[test]
+fn compliance_vault_full_check_confirms_or_names_the_row() {
+    let t = TestDir::new("compliance-full-check");
+    let ks: Arc<dyn KeyStore> = Arc::new(FakeKeyStore::new());
+    let v = LocalVault::open(t.path().join("vault"), ks, OpenOptions { kdf: KdfCost::Floor }).expect("open vault");
+    for i in 0..4 {
+        v.audit_note("test-note", &Actor::Owner, &format!("consumer-{i}")).expect("note");
+    }
+    assert!(matches!(chain_check(v.verify_audit_chain_at(far())), ChainCheck::Ok { .. }));
+    let walk_finished = Instant::now();
+    let at_open = v.last_full_audit_check().map(full_check);
+    assert_eq!(confirm_walk(walk_finished, at_open), Confirmation::Waiting, "the open-time check started before the walk");
+
+    let _ = v.tick();
+    let clean = v.last_full_audit_check().map(full_check);
+    assert_eq!(clean.map(|c| c.outcome), Some(FullCheckOutcome::Clean));
+    assert_eq!(confirm_walk(walk_finished, clean), Confirmation::Clean);
+
+    rusqlite::Connection::open(t.path().join("vault").join("vault.db"))
+        .expect("db")
+        .execute("UPDATE audit SET outcome = 'denied' WHERE seq = 3", [])
+        .expect("edit after the walk");
+    let _ = v.tick();
+    let found = v.last_full_audit_check().map(full_check);
+    assert_eq!(confirm_walk(walk_finished, found), Confirmation::Tamper { seq: 3 });
 }
 
 /// A vault that isn't open reads unknown: status says locked, grants and

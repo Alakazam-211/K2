@@ -46,7 +46,7 @@ mod person_given;
 mod placement_store;
 
 pub use agent_store::{AgentIdentity, AgentPolicy, AgentPolicyPatch, AgentSocket, DowngradeBlockers};
-pub use audit_snapshot::{AuditBreak, AuditChainCheck, CheckStep, PassLimits, PASS_LIMITS, WAL_CHECKPOINT_BYTES, WAL_WARN_BYTES};
+pub use audit_snapshot::{AuditBreak, AuditChainCheck, CheckStep, FullAuditCheck, FullAuditOutcome, PassLimits, PASS_LIMITS, WAL_CHECKPOINT_BYTES, WAL_WARN_BYTES};
 pub use oauth_store::{OauthCurrent, OauthStatus};
 pub use placement_store::{NewPlacement, Placement, PlacementTarget, Placements};
 
@@ -607,9 +607,9 @@ pub struct LocalVault {
     /// `agent_store`): the full chain is walked at open and on the minute
     /// tick, the sign path walks only the tail since this mark.
     audit_mark: Mutex<AuditMark>,
-    /// Audit rows whose MAC the agent-policy checks verified (tests show
-    /// the sign path stays incremental).
-    audit_rows_verified: std::sync::atomic::AtomicU64,
+    /// Audit rows the agent-policy checks verified (tests: the sign path
+    /// stays incremental), and the last full check (the report card, S-1).
+    audit_checks: audit_snapshot::AuditChecks,
     /// Things worth telling the owner that aren't tamper (doctor `info`).
     info: Mutex<Vec<String>>,
     rollups: Mutex<Rollups>,
@@ -756,7 +756,7 @@ impl LocalVault {
             rollback: Mutex::new(false),
             tamper: Mutex::new(tamper_notes),
             audit_mark: Mutex::new(AuditMark::Unknown),
-            audit_rows_verified: std::sync::atomic::AtomicU64::new(0),
+            audit_checks: audit_snapshot::AuditChecks::default(),
             info: Mutex::new(Vec::new()),
             rollups: Mutex::new(Rollups::default()),
             confirm: Broker::default(),

@@ -5,9 +5,9 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use rusqlite::Connection;
 use serde_json::{json, Value};
@@ -21,7 +21,8 @@ use crate::compliance::framework::{CheckResult, CollectError, Collector, EvalCtx
 use crate::compliance::runner::{Engine, RunEnv, RunOutcome, RunRequest, RunScope};
 use crate::compliance::store::{EvidenceRow, StoredResult};
 use crate::compliance::vault::{
-    BreakKind, ChainCheck, ChainUnknown, GrantMeta, VaultChainCheck, VaultMetaReader, VaultStatusMeta,
+    BreakKind, ChainCheck, ChainUnknown, FullCheckOutcome, GrantMeta, VaultChainCheck, VaultFullCheck, VaultMetaReader,
+    VaultStatusMeta,
 };
 use crate::compliance::view::build_card;
 use crate::compliance::{OwnerLabel, OwnerMode, Status, SubjectKind};
@@ -178,15 +179,43 @@ impl VaultMetaReader for Meta {
     }
 }
 
+/// S-1: the vault's own full check, as the fake reports it.
+#[derive(Clone, Copy, Debug)]
+pub(super) enum FullFake {
+    /// None has run (or it never finishes).
+    None,
+    /// One that started after the walk finished.
+    After(FullCheckOutcome),
+    /// One that started before the walk (when the fake was made).
+    Before(FullCheckOutcome),
+}
+
 pub(super) struct Chain {
     pub result: ChainCheck,
     pub called: Arc<AtomicBool>,
+    /// Walks run.
+    pub walks: Arc<AtomicUsize>,
+    pub full: Arc<Mutex<FullFake>>,
+    /// Reads of the full check.
+    pub full_reads: Arc<AtomicUsize>,
+    pub made: Instant,
 }
 
 impl VaultChainCheck for Chain {
     fn verify_audit_chain_at(&self, _deadline: Instant) -> ChainCheck {
         self.called.store(true, Ordering::SeqCst);
+        self.walks.fetch_add(1, Ordering::SeqCst);
         self.result
+    }
+
+    fn last_full_check(&self) -> Option<VaultFullCheck> {
+        self.full_reads.fetch_add(1, Ordering::SeqCst);
+        match *self.full.lock().unwrap_or_else(|p| p.into_inner()) {
+            FullFake::None => None,
+            // Later than any walk this fake has finished.
+            FullFake::After(outcome) => Some(VaultFullCheck { started: Instant::now() + Duration::from_secs(1), outcome }),
+            FullFake::Before(outcome) => Some(VaultFullCheck { started: self.made, outcome }),
+        }
     }
 }
 
@@ -205,6 +234,11 @@ pub(super) struct Rig {
     pub meta: Meta,
     pub chain: ChainCheck,
     pub chain_called: Arc<AtomicBool>,
+    pub walks: Arc<AtomicUsize>,
+    /// The vault's own full check (S-1); by default a clean one after the
+    /// walk, so a whole chain passes.
+    pub full: Arc<Mutex<FullFake>>,
+    pub full_reads: Arc<AtomicUsize>,
     pub fences: Option<Vec<LiveSession>>,
     pub mode: OwnerMode,
     pub settings: AppSettings,
@@ -251,6 +285,9 @@ impl Rig {
             },
             chain: ChainCheck::Ok { rows: 12 },
             chain_called: Arc::new(AtomicBool::new(false)),
+            walks: Arc::new(AtomicUsize::new(0)),
+            full: Arc::new(Mutex::new(FullFake::After(FullCheckOutcome::Clean))),
+            full_reads: Arc::new(AtomicUsize::new(0)),
             fences: Some(Vec::new()),
             mode: OwnerMode::SelfHosted,
             settings: AppSettings::default(),
@@ -268,7 +305,14 @@ impl Rig {
         env.daemon_started_at_ms = self.started;
         let meta: Arc<dyn VaultMetaReader> = Arc::new(self.meta.clone());
         env.vault_meta = meta;
-        let chain: Arc<dyn VaultChainCheck> = Arc::new(Chain { result: self.chain, called: Arc::clone(&self.chain_called) });
+        let chain: Arc<dyn VaultChainCheck> = Arc::new(Chain {
+            result: self.chain,
+            called: Arc::clone(&self.chain_called),
+            walks: Arc::clone(&self.walks),
+            full: Arc::clone(&self.full),
+            full_reads: Arc::clone(&self.full_reads),
+            made: Instant::now(),
+        });
         env.vault_chain = chain;
         let fences: Arc<dyn FenceSource> = match &self.fences {
             Some(s) => Arc::new(Fences(s.clone())),
@@ -283,6 +327,12 @@ impl Rig {
         let clock: Arc<dyn Fn() -> i64 + Send + Sync> = Arc::new(move || now);
         env.now = clock;
         env
+    }
+
+    /// S-1: what the vault's own full check reports from now on (engines
+    /// already made see it too).
+    pub fn set_full(&self, f: FullFake) {
+        *self.full.lock().unwrap_or_else(|p| p.into_inner()) = f;
     }
 
     pub fn collectors(&self) -> Vec<Arc<dyn Collector>> {

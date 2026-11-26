@@ -68,6 +68,10 @@ k2-brand = { path = "../k2-brand" }
 # `db`" error and have to discover the `--features test-util` workaround.
 [dev-dependencies]
 k2-core = { path = ".", features = ["test-util"] }
+# Paused time (`#[tokio::test(start_paused = true)]`) for the report card's
+# follow-up timers; `full` doesn't include `test-util`. tokio is already a
+# dependency, so this adds no crate.
+tokio = { version = "1", features = ["full", "test-util"] }
 # The TEST minisign signer for the update feed's tests (app_updates, TA-16);
 # k2-root-proto never depends on k2-core, so no cycle.
 k2-root-proto = { path = "../k2-root-proto", features = ["test-signer"] }

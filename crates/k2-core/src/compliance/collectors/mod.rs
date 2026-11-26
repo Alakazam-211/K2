@@ -50,6 +50,8 @@ mod tests;
 #[cfg(test)]
 mod tests_agents;
 #[cfg(test)]
+mod tests_chains;
+#[cfg(test)]
 mod tests_os;
 #[cfg(test)]
 mod tests_redaction;

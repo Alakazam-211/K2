@@ -18,6 +18,9 @@
 //!   run.
 //! - [`schedule`]: daily at 03:00 local plus jitter, 5 minutes after start
 //!   when the last full run is over 24 h old; only while enabled.
+//! - [`follow_up`]: the one-check follow-up runs a collector asks for
+//!   (S-1), at most [`framework::MAX_FOLLOW_UPS`] in a row; only while
+//!   enabled.
 //! - [`view`]: staleness applied on every read, roll-up, the §3.5 JSON shape.
 //! - [`fence`]: live fence state and the self-reported rule (§3.6).
 //! - [`vault`]: the metadata-only vault reader and the vault chain-check
@@ -33,6 +36,7 @@
 
 pub mod collectors;
 pub mod fence;
+pub mod follow_up;
 pub mod framework;
 pub mod redact;
 pub mod runner;
@@ -43,6 +47,8 @@ pub mod view;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_follow_up;
 
 pub use crate::app_settings::ComplianceSettings;
 pub use collectors::{
@@ -52,15 +58,18 @@ pub use collectors::{
 };
 pub use fence::{AgentFence, FenceSnapshot, FenceSource, FenceState, LiveSession, NoFenceSource, SessionKind};
 pub use framework::{
-    CheckDef, CheckResult, CollectCtx, CollectError, Collected, Collector, ErrorCode, EvalCtx, Platform, Subject,
+    CheckDef, CheckResult, CollectCtx, CollectError, Collected, Collector, ErrorCode, EvalCtx, Platform, Subject, MAX_FOLLOW_UPS,
 };
-pub use runner::{Engine, EngineError, RunEnv, RunLimits, RunOutcome, RunRequest, RunScope, RunStart};
+pub use runner::{Engine, EngineError, FollowUp, FollowUpSink, RunEnv, RunLimits, RunOutcome, RunRequest, RunScope, RunStart};
 pub use schedule::Scheduler;
 pub use store::{
     EvidenceRow, PruneReport, PurgeCounts, PurgeError, PurgeReason, PurgeRecord, PurgeRequest, PurgeScope,
     PurgeState, RunRow, Store, StoreError, StoredResult,
 };
-pub use vault::{BreakKind, ChainCheck, ChainUnknown, GrantMeta, NoVaultChainCheck, NoVaultMeta, VaultChainCheck, VaultMetaReader, VaultStatusMeta};
+pub use vault::{
+    confirm_walk, BreakKind, ChainCheck, ChainUnknown, Confirmation, FullCheckOutcome, GrantMeta, NoVaultChainCheck, NoVaultMeta,
+    VaultChainCheck, VaultFullCheck, VaultMetaReader, VaultStatusMeta,
+};
 pub use view::{build_card, build_check_view, effective_status, CheckView, ItemView};
 
 /// The folder under the K2 home: `~/.k2/compliance`.
@@ -196,6 +205,8 @@ wire_enum!(
         Schedule => "schedule",
         Startup => "startup",
         Manual => "manual",
+        /// A one-check follow-up the framework queued after a run (S-1).
+        FollowUp => "follow-up",
         Prune => "prune",
         Purge => "purge",
     }

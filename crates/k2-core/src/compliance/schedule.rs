@@ -9,13 +9,18 @@
 //! (`/cli/settings/{update,reset}`, like the other runtime mirrors): it
 //! starts the task when compliance is on and stops it when it is off, with
 //! no daemon restart. While off there is no task and no timer.
+//!
+//! It also owns the follow-up queue ([`super::follow_up`], S-1): the engine
+//! hands it the one-check follow-ups collectors ask for; turning compliance
+//! off cancels the waiting ones.
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use chrono::{DateTime, TimeZone};
 
-use super::runner::{Engine, RunRequest};
+use super::follow_up::FollowUps;
+use super::runner::{Engine, FollowUp, FollowUpSink, RunRequest};
 use super::{now_ms, ComplianceSettings, Trigger};
 
 /// The daily run's hour, server local time.
@@ -73,12 +78,22 @@ pub struct Scheduler {
     handle: tokio::runtime::Handle,
     startup_delay: Duration,
     task: Mutex<Option<tokio::task::JoinHandle<()>>>,
+    follow_ups: Arc<FollowUps>,
 }
 
 impl Scheduler {
-    /// Nothing starts until [`Scheduler::apply`] sees compliance on.
+    /// Nothing starts until [`Scheduler::apply`] sees compliance on. The
+    /// engine's follow-ups go to this scheduler's queue from now on.
     pub fn new(engine: Arc<Engine>, handle: tokio::runtime::Handle) -> Self {
-        Self { engine, handle, startup_delay: STARTUP_DELAY, task: Mutex::new(None) }
+        let follow_ups = Arc::new(FollowUps::new(Arc::downgrade(&engine), handle.clone()));
+        let queue = Arc::downgrade(&follow_ups);
+        let sink: FollowUpSink = Arc::new(move |f: FollowUp| {
+            if let Some(q) = queue.upgrade() {
+                q.queue(f);
+            }
+        });
+        engine.set_follow_up_sink(Some(sink));
+        Self { engine, handle, startup_delay: STARTUP_DELAY, task: Mutex::new(None), follow_ups }
     }
 
     /// Tests: a shorter startup delay.
@@ -102,6 +117,7 @@ impl Scheduler {
                 if let Some(t) = task.take() {
                     t.abort();
                 }
+                self.follow_ups.cancel_all();
             }
             (true, true) => {}
         }
@@ -110,6 +126,11 @@ impl Scheduler {
     /// Whether the scheduling task is running.
     pub fn is_running(&self) -> bool {
         self.task.lock().map(|t| t.as_ref().is_some_and(|t| !t.is_finished())).unwrap_or(false)
+    }
+
+    /// Follow-up runs waiting (S-1).
+    pub fn pending_follow_ups(&self) -> usize {
+        self.follow_ups.pending()
     }
 }
 
@@ -120,6 +141,7 @@ impl Drop for Scheduler {
                 t.abort();
             }
         }
+        self.follow_ups.cancel_all();
     }
 }
 

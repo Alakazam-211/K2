@@ -3286,9 +3286,21 @@ mod tests {
         let md = k2_mpc_base::parity::Registry::for_pack(&k2_mpc_markdown::PACK).expect("registry");
         // The text pack (any other text): the same kit verbs, none of its own.
         let text = k2_mpc_base::parity::Registry::for_pack(&k2_mpc_text::PACK).expect("text registry");
+        // Kit v0.25.0's engine switch (owner-only host calls, P::SwitchEngine):
+        // K2 runs the kit on its standard engine with the native engine off, so
+        // it offers no switch and `k2 doc` has none of these verbs yet. They are
+        // named here, never skipped silently: each must still be in the
+        // registry (asserted below), and wiring the switch removes this list.
+        const NOT_OFFERED: [&str; 5] =
+            ["engine_info", "switch_to_native", "switch_to_standard", "confirm_switch", "revert_switch"];
+        let mut seen_not_offered: Vec<&str> = Vec::new();
         let mut missing = Vec::new();
         for v in md.verbs().iter().chain(text.verbs()) {
             let word = v.name.split_whitespace().next().unwrap_or(v.name);
+            if let Some(w) = NOT_OFFERED.iter().find(|w| **w == word) {
+                seen_not_offered.push(*w);
+                continue;
+            }
             let routed = labels.iter().any(|l| l == word)
                 || k2_mpc_base::tools::is_kit_verb(word)
                 || k2_mpc_base::session::Pack::verbs(&k2_mpc_markdown::PACK).iter().any(|p| p.name() == word);
@@ -3298,5 +3310,8 @@ mod tests {
             }
         }
         assert!(missing.is_empty(), "registry verbs k2 doc lacks: {missing:?}");
+        for w in NOT_OFFERED {
+            assert!(seen_not_offered.contains(&w), "{w} is no longer a registry verb: drop it from NOT_OFFERED");
+        }
     }
 }

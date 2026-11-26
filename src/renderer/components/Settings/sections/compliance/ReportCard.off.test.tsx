@@ -37,6 +37,8 @@ describe('off state', () => {
     await show('off')
     const off = screen.getByTestId('compliance-off')
     expect(off.textContent).toContain(COMPLIANCE_OFF_COPY)
+    // The approved wording, pinned so it can't drift.
+    expect(COMPLIANCE_OFF_COPY).toBe('Working toward SOC 2? Turn this on to collect evidence and see what’s missing.')
     expect(off.className).toContain('text-[var(--color-accent-hover)]')
     expect(screen.getByTestId('compliance-banner')).toBeTruthy()
     expect(screen.queryByTestId('compliance-never-run')).toBeNull()

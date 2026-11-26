@@ -29,10 +29,10 @@ export const NOT_AVAILABLE_COPY = 'Not available in this version.'
 export const COMPLIANCE_BANNER =
   'Readiness view. A SOC 2 report is issued only by an independent CPA firm. ‘Pass’ means evidence was found when this check last ran; it is not an audit opinion.'
 
-/** The off state (off by default). Placeholder wording: the
- *  copy shown when someone turns it on is decided later with onboarding.
- *  Replace it here. */
-export const COMPLIANCE_OFF_COPY = `${PRODUCT_NAME} isn’t collecting compliance evidence on this server.`
+/** The off state (off by default). Approved wording (2026-11-26). It
+ *  reads for everyone: Owners see it beside the Turn on button, others
+ *  with COMPLIANCE_OFF_WHO. */
+export const COMPLIANCE_OFF_COPY = 'Working toward SOC 2? Turn this on to collect evidence and see what’s missing.'
 
 /** Beside the off copy, for everyone but the Owner: what the role is for. */
 export const COMPLIANCE_OFF_WHO = 'Owners choose whether this server collects and keeps compliance evidence.'

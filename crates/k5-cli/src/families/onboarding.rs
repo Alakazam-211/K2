@@ -186,7 +186,11 @@ fn cd_in(pwd: &Path, dir: &[u8]) -> Option<Vec<u8>> {
         CdPath::NotSearched | CdPath::NoMatch => cd_pwd_bytes(pwd, dir),
         CdPath::Found { path, prints } => {
             let to = cd_pwd_bytes(pwd, path.as_bytes())?;
-            Some(if prints { [&to[..], b"\n", &to[..]].concat() } else { to })
+            Some(if prints {
+                [&to[..], b"\n", &to[..]].concat()
+            } else {
+                to
+            })
         }
         CdPath::Unknown => None,
     }

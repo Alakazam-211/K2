@@ -1743,7 +1743,10 @@ impl Py {
                 super::feedback::write::attachments(
                     files,
                     self.cwd.as_bytes(),
-                    self.home.as_ref().and_then(|h| h.as_deref()).map(str::as_bytes),
+                    self.home
+                        .as_ref()
+                        .and_then(|h| h.as_deref())
+                        .map(str::as_bytes),
                 ),
             ));
         }

@@ -530,6 +530,48 @@ fn firewall_every_family_must_drop() {
     assert_eq!(fw(&rig).0, Status::Unknown);
 }
 
+/// Steward 11-26: with IPv6 turned off on the host (`disable_ipv6` is 1),
+/// an IPv4 drop with no IPv6 chain passes on IPv4 alone and says so; the
+/// facts record it. With IPv6 on, or the file missing or unreadable, the
+/// same host is a gap. An IPv6 chain that accepts is still a gap.
+#[test]
+fn firewall_ipv6_off_excuses_only_a_missing_ipv6_chain() {
+    let v4_only = || nft_reply(&[("ip", "filter", "INPUT", "drop")], &[], &[]);
+
+    let mut rig = Rig::new();
+    file(&rig.reads.sys_root.clone(), encryption_host::DISABLE_IPV6, "1\n");
+    rig.reads.nft = v4_only();
+    let out = rig.run();
+    assert_eq!(
+        head(&out, FW),
+        (Status::Pass, "Default-deny input policy found (policy only; rules not checked). IPv6 is turned off on this host.".to_string())
+    );
+    assert_eq!(evidence(&out, "net.firewall").facts["ipv6Disabled"], json!(true));
+    // Only a missing chain is excused: an IPv6 accept still counts.
+    rig.reads.nft = nft_reply(&[("ip", "filter", "INPUT", "drop"), ("ip6", "filter", "INPUT", "accept")], &[], &[]);
+    assert_eq!(fw(&rig).0, Status::Gap);
+
+    // IPv6 on.
+    let mut rig = Rig::new();
+    file(&rig.reads.sys_root.clone(), encryption_host::DISABLE_IPV6, "0\n");
+    rig.reads.nft = v4_only();
+    let out = rig.run();
+    let (st, why) = head(&out, FW);
+    assert_eq!(st, Status::Gap);
+    assert!(why.contains("No IPv6 input chain") && !why.contains("turned off"), "{why}");
+    assert_eq!(evidence(&out, "net.firewall").facts["ipv6Disabled"], json!(false));
+
+    // The file missing, or unreadable (a folder in its place): IPv6 counts as on.
+    let mut rig = Rig::new();
+    rig.reads.nft = v4_only();
+    assert_eq!(fw(&rig).0, Status::Gap, "file missing");
+    let root = rig.reads.sys_root.clone();
+    std::fs::create_dir_all(root.join(encryption_host::DISABLE_IPV6.trim_start_matches('/'))).expect("dir");
+    let out = rig.run();
+    assert_eq!(head(&out, FW).0, Status::Gap, "file unreadable");
+    assert_eq!(evidence(&out, "net.firewall").facts["ipv6Disabled"], json!(false));
+}
+
 /// T-ENC-19: no nftables input chain and a legacy `filter` table (in
 /// either file) reads unknown, not gap; facts keep table names only.
 #[test]

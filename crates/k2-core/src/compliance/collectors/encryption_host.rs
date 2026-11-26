@@ -10,7 +10,9 @@
 //!   (§4.12) and the provider record (`~/.k2/firewall.json` with the
 //!   current view hash, read in-daemon, R-10). Pass only when there is an
 //!   input base chain and every one, in every family, has policy `drop`,
-//!   and both IPv4 and IPv6 are covered; K2's own `inet k2app` table never
+//!   and both IPv4 and IPv6 are covered (IPv4 alone when IPv6 is turned
+//!   off on the host: `/proc/sys/net/ipv6/conf/all/disable_ipv6` is 1;
+//!   Steward 11-26); K2's own `inet k2app` table never
 //!   counts; iptables-legacy-only hosts read unknown; a provider-applied
 //!   firewall is self-reported and never passes (K2 Q31; Steward 11-25).
 //! - Firewall, macOS: `socketfilterfw --getglobalstate` as the daemon
@@ -374,8 +376,9 @@ impl Collector for Firewall {
                 Ok(collected(
                     facts,
                     format!(
-                        "root helper `{}` (/usr/sbin/nft -j list chains; /proc/net/ip_tables_names, /proc/net/ip6_tables_names); fn firewall view managedBy, upstream, viewHash (~/.k2/firewall.json); live fence state",
-                        NFT_INPUT_POLICY_ARGV.join(" ")
+                        "root helper `{}` (/usr/sbin/nft -j list chains; /proc/net/ip_tables_names, /proc/net/ip6_tables_names); {} (as the daemon user); fn firewall view managedBy, upstream, viewHash (~/.k2/firewall.json); live fence state",
+                        NFT_INPUT_POLICY_ARGV.join(" "),
+                        DISABLE_IPV6
                     ),
                     SourceKind::Command,
                     "k2-root-helper compliance nft-input-policy; ~/.k2/firewall.json",
@@ -433,6 +436,16 @@ fn name_token(v: Option<&Value>) -> String {
 fn short(v: Option<&Value>, max: usize, extra: &str) -> Option<String> {
     let s: String = v?.as_str()?.chars().filter(|c| c.is_ascii_alphanumeric() || extra.contains(*c)).take(max).collect();
     (!s.is_empty()).then_some(s)
+}
+
+/// Where Linux says IPv6 is off on every interface (`1`). Readable
+/// without root.
+pub const DISABLE_IPV6: &str = "/proc/sys/net/ipv6/conf/all/disable_ipv6";
+
+/// IPv6 is turned off on the host: [`DISABLE_IPV6`] under `root` reads
+/// `1`. A missing or unreadable file counts as on.
+fn ipv6_disabled(root: &Path) -> bool {
+    std::fs::read_to_string(under(root, DISABLE_IPV6)).is_ok_and(|v| v.trim() == "1")
 }
 
 fn linux_firewall(reads: &dyn DaemonReads, ctx: &CollectCtx) -> (Value, Vec<String>) {
@@ -525,6 +538,7 @@ fn linux_firewall(reads: &dyn DaemonReads, ctx: &CollectCtx) -> (Value, Vec<Stri
         json!({
             "platform": "linux",
             "nft": nft,
+            "ipv6Disabled": ipv6_disabled(&reads.system_root()),
             "provider": provider,
             "anyAgentUnfenced": fence["anyAgentUnfenced"],
             "fenceReadable": fence["fenceReadable"],
@@ -590,7 +604,7 @@ fn firewall_rule(facts: &Value) -> CheckResult {
         .map(|a| a.iter().filter(|c| !(s(c, "family") == Some("inet") && s(c, "table") == Some(K2_NFT_TABLE))).collect())
         .unwrap_or_default();
     if !counted.is_empty() {
-        return host_chains(&counted, &legacy);
+        return host_chains(&counted, &legacy, facts.get("ipv6Disabled").and_then(Value::as_bool) == Some(true));
     }
     // No input base chain on the host (K2 Q31; Steward 11-25).
     let provider = facts.get("provider").cloned().unwrap_or(Value::Null);
@@ -611,8 +625,9 @@ fn firewall_rule(facts: &Value) -> CheckResult {
 
 /// The host has input base chains: every one must be `drop`, and both
 /// IPv4 and IPv6 covered (an IPv4 drop next to an IPv6 accept never
-/// passes). Rules aren't read.
-fn host_chains(counted: &[&Value], legacy: &dyn Fn(&str) -> bool) -> CheckResult {
+/// passes). With IPv6 turned off on the host, a missing IPv6 chain is
+/// excused (an accepting one still isn't). Rules aren't read.
+fn host_chains(counted: &[&Value], legacy: &dyn Fn(&str) -> bool, ipv6_off: bool) -> CheckResult {
     let id = FIREWALL.id;
     let name = |c: &Value| {
         format!(
@@ -634,7 +649,12 @@ fn host_chains(counted: &[&Value], legacy: &dyn Fn(&str) -> bool) -> CheckResult
         return CheckResult::server(id, Status::Unknown, "An input chain has a default policy this check can't read.");
     }
     let has = |fams: &[&str]| counted.iter().any(|c| s(c, "family").is_some_and(|f| fams.contains(&f)));
+    let mut note = "";
     for (label, fams, legacy_fam) in [("IPv4", &["ip", "inet"][..], "ipv4"), ("IPv6", &["ip6", "inet"][..], "ipv6")] {
+        if !has(fams) && label == "IPv6" && ipv6_off {
+            note = " IPv6 is turned off on this host.";
+            continue;
+        }
         if !has(fams) {
             if legacy(legacy_fam) {
                 return CheckResult::server(
@@ -650,7 +670,7 @@ fn host_chains(counted: &[&Value], legacy: &dyn Fn(&str) -> bool) -> CheckResult
             );
         }
     }
-    CheckResult::server(id, Status::Pass, "Default-deny input policy found (policy only; rules not checked).")
+    CheckResult::server(id, Status::Pass, format!("Default-deny input policy found (policy only; rules not checked).{note}"))
 }
 
 /// A provider-applied firewall the server can't observe: self-reported by

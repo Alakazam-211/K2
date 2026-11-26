@@ -326,20 +326,21 @@ pub fn layout_reader(body: &[u8], mode: Mode) -> Shown {
         match mode {
             Mode::Status => status_lines(&mut o, &v)?,
             Mode::On => {
-                if has(&v, "changed", 34)? {
-                    let applies = get_s(&v, "appliesTo", 35)?;
+                if has(&v, "changed", 39)? {
+                    let applies = get_s(&v, "appliesTo", 40)?;
                     o.line(&format!("Agent scopes are on: {applies}."));
+                    nft_lines(&mut o, &v, 41)?;
                 } else {
                     o.line("Agent scopes were already on.");
                 }
             }
             Mode::Off => {
-                let applies = get_s(&v, "appliesTo", 39)?;
+                let applies = get_s(&v, "appliesTo", 49)?;
                 o.line(&format!("Agent scopes are off: {applies}."));
-                if has(&v, "message", 40)? {
-                    let m = p::idx(&v, "message", 41)?;
+                if has(&v, "message", 50)? {
+                    let m = p::idx(&v, "message", 51)?;
                     let Value::Str(_) = &m else {
-                        return Err(Raise::no_attribute(41, &m, "rstrip"));
+                        return Err(Raise::no_attribute(51, &m, "rstrip"));
                     };
                     let text = py::str_of(&m);
                     o.line(&format!("  {}.", text.trim_end_matches('.')));
@@ -351,7 +352,7 @@ pub fn layout_reader(body: &[u8], mode: Mode) -> Shown {
     o.done(r)
 }
 
-/// `status`'s lines (the printer's lines 6 to 32).
+/// `status`'s lines (the printer's lines 6 to 37).
 fn status_lines(o: &mut Out, v: &Value) -> Result<(), Raise> {
     let placing = on_off(v, "placing", 6)?;
     let setting = get_s(v, "setting", 6)?;
@@ -428,11 +429,33 @@ fn status_lines(o: &mut Out, v: &Value) -> Result<(), Raise> {
             ));
         }
     }
-    let old = p::or(p::dget(v, "oldLayout", 31)?, p::empty_list());
-    for item in py_iter(&old, 31)? {
-        let agent = get_s(&item, "agent", 32)?;
-        let why = get_s(&item, "why", 32)?;
+    nft_lines(o, v, 31)?;
+    let old = p::or(p::dget(v, "oldLayout", 36)?, p::empty_list());
+    for item in py_iter(&old, 36)? {
+        let agent = get_s(&item, "agent", 37)?;
+        let why = get_s(&item, "why", 37)?;
         o.line(&format!("  old layout: {agent} ({why})"));
+    }
+    Ok(())
+}
+
+/// The agents table's lines (`v["nft"]`, for `status` and a changed `on`):
+/// its state, then each of its `why` lines as the daemon sent them. `at`
+/// is the printer's line of `nt = v.get("nft")` (31 in `status`, 41 in
+/// `on`).
+fn nft_lines(o: &mut Out, v: &Value, at: u32) -> Result<(), Raise> {
+    let nt = p::dget(v, "nft", at)?;
+    if let Value::Object(_) = &nt {
+        if has(&nt, "state", at + 1)? {
+            o.line(&format!(
+                "  agents table (log-only, drops nothing): {}",
+                py::str_of(&p::idx(&nt, "state", at + 2)?)
+            ));
+            let why = p::or(p::dget(&nt, "why", at + 3)?, p::empty_list());
+            for w in py_iter(&why, at + 3)? {
+                o.line(&format!("    {}", py::str_of(&w)));
+            }
+        }
     }
     Ok(())
 }
@@ -506,6 +529,44 @@ mod tests {
             "Agent scopes: on (the owner's setting: on)\n  slices ready: yes; P1: refused; kernel.pid_max: 4194304\n  live scopes: 2 (1 fenced)\n  agents in the old layout: 1\n  bus policy: active; the daemon unit's delegation: unknown\n  full restart needed (ends 3 agent session(s)): c\n  old layout: x (None)\n"
         );
         assert_eq!(r.exit, Exit::Ok);
+    }
+
+    #[test]
+    fn the_agents_table_lines() {
+        let r = layout_reader(
+            br#"{"placing":true,"setting":"on","sockblock":{"state":"on"},"nft":{"state":"stale","why":["a slice was re-made",3],"what":"not printed"},"oldLayout":[{"agent":"x","why":"y"}]}"#,
+            Mode::Status,
+        );
+        assert_eq!(
+            r.stdout,
+            "Agent scopes: on (the owner's setting: on)\n  Unix-socket block: on\n  agents table (log-only, drops nothing): stale\n    a slice was re-made\n    3\n  old layout: x (y)\n"
+        );
+        let r = layout_reader(
+            br#"{"changed":true,"appliesTo":"now","nft":{"state":"logging","why":[]}}"#,
+            Mode::On,
+        );
+        assert_eq!(
+            r.stdout,
+            "Agent scopes are on: now.\n  agents table (log-only, drops nothing): logging\n"
+        );
+        let r = layout_reader(br#"{"changed":false,"nft":{"state":"logging"}}"#, Mode::On);
+        assert_eq!(r.stdout, "Agent scopes were already on.\n");
+        let r = layout_reader(br#"{"nft":{"state":"","why":["x"]}}"#, Mode::Status);
+        assert_eq!(r.stdout, "Agent scopes: off (the owner's setting: None)\n");
+        let r = layout_reader(br#"{"nft":{"state":"on","why":7}}"#, Mode::Status);
+        assert!(r.stderr.contains("\", line 34, in <module>\n"));
+        assert!(r
+            .stderr
+            .ends_with("TypeError: 'int' object is not iterable\n"));
+        assert_eq!(r.exit, Exit::Error);
+        let r = layout_reader(
+            br#"{"changed":true,"nft":{"state":"on","why":true}}"#,
+            Mode::On,
+        );
+        assert!(r.stderr.contains("\", line 44, in <module>\n"));
+        assert!(r
+            .stderr
+            .ends_with("TypeError: 'bool' object is not iterable\n"));
     }
 
     #[test]

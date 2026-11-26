@@ -9,6 +9,8 @@
 //! - `isolation layout on|off|status`: each report line, `--json`, a
 //!   refusal, an answer Python can't read, `on` asking this computer's
 //!   owner check with no vault socket, and in a session (no check asked).
+//!   The agents table's lines (`nft`) in `status` and a changed `on`, and
+//!   the brand's words in them passed on as the daemon sent them.
 //! - `whois <pid>`: the lines, `--json`, the errors.
 //! - A session with a passport on its cell socket, and an isolated one
 //!   (`AGENT_CGROUP`).
@@ -52,6 +54,20 @@ const STATUS: &str = r#"{"ok":true,"placing":true,"setting":"on","whyOff":null,"
 const STATUS_OFF: &str = r#"{"ok":true,"placing":false,"setting":"off","whyOff":"the owner turned it off","layout":null,"layoutError":"helper_needed: protocol 19","delegation":"","sockblock":{"state":"on"},"fullRestart":{"needed":false},"oldLayout":[{"agent":"qa","why":"started before"},{"agent":"ops"}]}"#;
 
 const STATUS_SURVIVORS: &str = r#"{"placing":1,"setting":null,"layout":{"ready":0,"p1":2.5,"scopes":[],"survivors":["a","b"]},"busPolicy":"","sockblock":{"state":""},"oldLayout":[]}"#;
+
+/// The agents table stale, with why (the daemon's `nft`).
+const STATUS_NFT: &str = r#"{"ok":true,"placing":true,"setting":"on","nft":{"state":"stale","mode":"log","why":["k2agents.slice/k2agents-open.slice was re-made since the table loaded (inode 7 then, 9 now)","a second line"],"table":"k2_agents","ports":["7777"],"dropsNothing":true},"oldLayout":[{"agent":"qa","why":"started before"}]}"#;
+
+/// Odd values print as Python's; a `why` of null prints nothing more.
+const STATUS_NFT_ODD: &str =
+    r#"{"placing":true,"setting":"on","sockblock":{"state":"on"},"nft":{"state":1.5,"why":null}}"#;
+
+const STATUS_NFT_NONE: &str =
+    r#"{"placing":true,"setting":"on","nft":{"state":"","why":["not printed"]}}"#;
+
+const STATUS_NFT_NOT_A_DICT: &str = r#"{"placing":true,"setting":"on","nft":"logging"}"#;
+
+const ON_NFT: &str = r#"{"ok":true,"changed":true,"placing":true,"appliesTo":"new sessions get a scope at their next start","nft":{"state":"logging","mode":"log","why":[],"applied":true,"settled":true,"tries":1}}"#;
 
 const PRESENCE: &str = r#"{"error":{"code":"vault_presence_required","hint":"run k2 agent isolation layout on yourself"},"confirm":{"action":"isolation-layout","secretId":"layout:on"}}"#;
 
@@ -306,6 +322,62 @@ fn the_layout() {
             1,
         ),
         case(
+            "status: the agents table, stale, and why",
+            &["isolation", "layout", "status"],
+            &[],
+            vec![ok(STATUS_NFT)],
+            owner_and_port,
+            0,
+            1,
+        ),
+        case(
+            "status: the agents table's odd state, why null",
+            &["isolation", "layout", "status"],
+            &[],
+            vec![ok(STATUS_NFT_ODD)],
+            owner_and_port,
+            0,
+            1,
+        ),
+        case(
+            "status: the agents table with no state prints nothing",
+            &["isolation", "layout", "status"],
+            &[],
+            vec![ok(STATUS_NFT_NONE)],
+            owner_and_port,
+            0,
+            1,
+        ),
+        case(
+            "status: an agents table that is not a dict prints nothing",
+            &["isolation", "layout", "status"],
+            &[],
+            vec![ok(STATUS_NFT_NOT_A_DICT)],
+            owner_and_port,
+            0,
+            1,
+        ),
+        case(
+            "on: changed, the agents table logging",
+            &["isolation", "layout", "on"],
+            &[],
+            vec![ok(ON_NFT)],
+            owner_and_port,
+            0,
+            1,
+        ),
+        case(
+            "on: already on, the agents table not printed",
+            &["isolation", "layout", "on"],
+            &[],
+            vec![ok(
+                r#"{"ok":true,"changed":false,"nft":{"state":"logging","why":["x"]}}"#,
+            )],
+            owner_and_port,
+            0,
+            1,
+        ),
+        case(
             "on: already on",
             &["isolation", "layout", "--json", "on"],
             &[],
@@ -422,6 +494,26 @@ fn the_layout() {
             1,
         )),
         traceback(case(
+            "status: the agents table's why that is not a list",
+            &["isolation", "layout", "status"],
+            &[],
+            vec![ok(r#"{"nft":{"state":"logging","why":7}}"#)],
+            owner_and_port,
+            1,
+            1,
+        )),
+        traceback(case(
+            "on: the agents table's why that is not a list",
+            &["isolation", "layout", "on"],
+            &[],
+            vec![ok(
+                r#"{"changed":true,"appliesTo":"now","nft":{"state":"logging","why":true}}"#,
+            )],
+            owner_and_port,
+            1,
+            1,
+        )),
+        traceback(case(
             "off: a message that is not text",
             &["isolation", "layout", "off"],
             &[],
@@ -432,6 +524,60 @@ fn the_layout() {
         )),
     ];
     check(&rig, v);
+}
+
+/// The agents table's lines pass the daemon's words on as they are: a
+/// `why` that names the brand's command is printed as sent (in a build
+/// with `K2_BRAND_DIR=brand/xy` it says `xy`), and the summary's `what`
+/// (it names the brand's product) is not printed, as in the shell; only
+/// `--json` shows it. The binary alone, as the other brand rows: the
+/// shell's side of the rig reads the default brand's home.
+#[test]
+fn the_agents_table_lines_pass_the_brand_s_words_on() {
+    let rig = Rig::new(VERB, "iso-nft-brand");
+    let cli = k2_client::brand::CLI_NAME;
+    let product = k2_client::brand::PRODUCT_NAME;
+    let why = format!(
+        "the agents table is applied only while agent scopes are placed ({cli} agent isolation layout status says why they aren't)"
+    );
+    let what = format!("{product} logs these connections; it doesn't refuse any yet");
+    let status = format!(
+        r#"{{"ok":true,"placing":false,"setting":"off","nft":{{"state":"off","mode":"log","why":["{why}"],"dropsNothing":true,"what":"{what}"}}}}"#
+    );
+    let on = format!(
+        r#"{{"ok":true,"changed":true,"appliesTo":"now","nft":{{"state":"off","mode":"log","why":["{why}"],"what":"{what}"}}}}"#
+    );
+    for (args, body, want) in [
+        (
+            &["isolation", "layout", "status"][..],
+            &status,
+            format!(
+                "Agent scopes: off (the owner's setting: off)\n  agents table (log-only, drops nothing): off\n    {why}\n"
+            ),
+        ),
+        (
+            &["isolation", "layout", "on"],
+            &on,
+            format!(
+                "Agent scopes are on: now.\n  agents table (log-only, drops nothing): off\n    {why}\n"
+            ),
+        ),
+    ] {
+        let c = case(
+            "the agents table, the brand's words",
+            leak(args),
+            &[],
+            vec![ok(body)],
+            owner_and_port,
+            0,
+            1,
+        );
+        let (out, log) = rig.binary(&c, false);
+        assert_eq!(out.stdout, want, "{args:?}");
+        assert_eq!(out.stderr, "", "{args:?}");
+        assert_eq!(out.code, Some(0), "{args:?}");
+        assert_eq!(log.len(), 1, "{args:?}");
+    }
 }
 
 #[test]

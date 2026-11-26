@@ -209,7 +209,7 @@ fn compliance_live_run_card_has_every_r0_check() {
     let out = f.run(&engine);
 
     let (card, _) = f.get(&engine, ROUTE_CARD, &[]);
-    let ids: BTreeSet<&str> = card_checks(&card).iter().filter_map(|c| c["id"].as_str()).collect();
+    let ids: BTreeSet<&str> = card_checks(&card).into_iter().filter_map(|c| c["id"].as_str()).collect();
     assert_eq!(ids, want, "every R0 check is on the card, and nothing else");
     let s = &card["summary"];
     let counted = ["pass", "gap", "unknown"].iter().map(|k| s[*k].as_u64().expect("a count")).sum::<u64>();

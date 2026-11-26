@@ -114,6 +114,11 @@ impl GuestScrub {
                     }
                 }
             }
+            // link-preview-v1 §3: a guest reads a preview's text, never its
+            // picture (the picture door has no App catalog row in v1).
+            if let Some(p) = o.get_mut("linkPreview").and_then(Value::as_object_mut) {
+                p.remove("image");
+            }
         }
         self.walk(doc);
     }

@@ -37,6 +37,7 @@ mod closed_cards;
 mod secret_delivery;
 mod card_meta;
 mod attachment_door;
+pub(crate) mod link_preview_post; // link-preview-v1: `linkPreview` on a post; its picture door
 pub(crate) mod ticket_addr;
 // project-chat-thread-v1: `project:<id>` on the Thread routes, with the
 // project's rights.
@@ -469,8 +470,6 @@ fn resolve_vc_addr(addr: &str) -> Option<Result<ResolvedOverlay, CliResponse>> {
 /// re-review L8): nothing in a Voice & Chat only post can move the
 /// terminal's cursor, ring it, reorder what an agent sees, or carry text a
 /// person can't see.
-/// The rule lives in `k2_core::overlay::link_preview` (link previews
-/// clean their text with it too).
 pub fn strip_untrusted_controls(s: &str) -> String {
     k2_core::overlay::link_preview::strip_untrusted_controls(s)
 }
@@ -543,7 +542,7 @@ pub(crate) fn post_voice_chat(
         Vec::new(),
         None,
         client_key.as_ref(),
-        reply_to,
+        overlay::PostExtras { reply_to, ..Default::default() },
     ) {
         Ok(overlay::ThreadPost::Duplicate(hit)) => {
             drop(conn);
@@ -1778,6 +1777,7 @@ fn handle_post(params: &HashMap<String, String>, session_author: &str) -> CliRes
             "skin tokens cannot use via=compose",
         );
     }
+    let lp_ask = match link_preview_post::early(params) { Ok(a) => a, Err(r) => return r }; // before anything resolves
     let resolved = match resolve_thread_addr(&addr) {
         Ok(r) => r,
         Err(e) => return e,
@@ -1786,9 +1786,11 @@ fn handle_post(params: &HashMap<String, String>, session_author: &str) -> CliRes
         if reply_seq.is_some() {
             return usage("a ticket's discussion doesn't take replyTo; post the words alone");
         }
+        if let Some(r) = link_preview_post::not_here_if(&lp_ask) { return r; }
         return ticket_addr::post(params, session_author, &resolved, client_msg_id, received_at);
     }
     if project_addr::is_project(&resolved) {
+        if let Some(r) = link_preview_post::not_here_if(&lp_ask) { return r; }
         return project_addr::post(params, session_author, &resolved, client_msg_id);
     }
     if let Some(r) = refuse_if_imported(&resolved, None) {
@@ -1828,6 +1830,7 @@ fn handle_post(params: &HashMap<String, String>, session_author: &str) -> CliRes
     if let Err(e) = authorize_write(principal.as_ref(), &resolved, &from) {
         return e;
     }
+    let own_words = text.clone(); // link-preview-v1 D5: the sender's own words, before any reply header
     // thread-reply-to-v1: a reply to a message or card of THIS Thread. The
     // stored text starts with K2's own header and quote (what every client
     // already draws); the doc keeps `replyTo` for the jump. A target that
@@ -1948,6 +1951,8 @@ fn handle_post(params: &HashMap<String, String>, session_author: &str) -> CliRes
         }
     };
     let n_files = attachments.len();
+    // link-preview-v1: after every refusal, before the locks (an "auto" fetch runs here).
+    let mut lp = match link_preview_post::prepare_for(lp_ask, &own_words, bound, principal.as_ref(), session_author) { Ok(p) => p, Err(r) => return r };
     // What the agent gets on a person's (or an App guest's) post with
     // files: the absolute paths ride the injected line (the agent reads
     // from disk).
@@ -1979,7 +1984,7 @@ fn handle_post(params: &HashMap<String, String>, session_author: &str) -> CliRes
         attachments,
         context.clone(),
         client_key.as_ref(),
-        reply_target,
+        link_preview_post::extras(reply_target, &mut lp),
     ) {
         // A racer with the same key won: nothing was stored or sent.
         Ok(overlay::ThreadPost::Duplicate(hit)) => {
@@ -2031,6 +2036,7 @@ fn handle_post(params: &HashMap<String, String>, session_author: &str) -> CliRes
                     map.insert("contextRefused".into(), serde_json::json!({"code": r.code, "message": r.message}));
                 }
             }
+            link_preview_post::report(&mut body, &lp);
             CliResponse::ok_json(with_moved_from(body, &resolved))
         }
         Err(e) => error_json("500 Internal Server Error", "store", e),
@@ -5497,6 +5503,7 @@ pub fn dispatch(path: &str, params: &HashMap<String, String>) -> Option<CliRespo
     let resp = match path {
         "/cli/thread" => handle_get_thread(params),
         crate::thread_attachments::ROUTE => handle_get_attachment(params),
+        link_preview_post::door::ROUTE => link_preview_post::door::handle_get(params),
         "/cli/thread/latest" => handle_get_thread_latest(params),
         "/cli/thread/activity" => handle_get_thread_activity(params),
         THREAD_ACTIVITY_ROOMS_ROUTE => handle_get_thread_activity_rooms(params),

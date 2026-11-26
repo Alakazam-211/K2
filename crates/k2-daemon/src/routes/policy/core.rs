@@ -1297,6 +1297,9 @@ pub(super) const ROWS: &[Route] = &[
     get("/cli/thread/imports", Member),
     // Zen Z41: latest Thread item per addr, for previews. GET only.
     get("/cli/thread/latest", Member),
+    // link-preview-v1 §5.3: a message's link preview picture, on Thread
+    // read rights. No App catalog row in v1 (guests read the text only).
+    get("/cli/thread/link-preview-image", Member),
     // thread-message-delete-v1 (0.46.11): a person deletes their own post
     // (the owner anyone's); the handler checks the author and refuses
     // every passport.

@@ -641,6 +641,16 @@ pub struct OverlayDoc {
     /// None on every other doc and on docs from before it.
     #[serde(default, rename = "replyTo", skip_serializing_if = "Option::is_none")]
     pub reply_to: Option<ReplyTo>,
+    /// link-preview-v1 (prd-link-previews-v1 §3): the card for one link in
+    /// the sender's own words, fetched once by the sender's side. Cleaned
+    /// text and an image *reference* only (`lp:sha256-<hex>`); the JPEG
+    /// lives in the overlay store's `link_preview_images` table, read
+    /// through `/cli/thread/link-preview-image`. Untrusted sender text: a
+    /// receiver always shows the real host from `url`. A tombstone drops
+    /// it; an import keeps the text without the image. None on every other
+    /// doc and on docs from before it.
+    #[serde(default, rename = "linkPreview", skip_serializing_if = "Option::is_none")]
+    pub link_preview: Option<super::link_preview::LinkPreview>,
 }
 
 /// [`OverlayDoc::reply_to`]: what a reply points at. `seq` is the target's
@@ -1040,6 +1050,7 @@ impl OverlayDoc {
             approval: None,
             system_notice: None,
             reply_to: None,
+            link_preview: None,
         }
     }
 
@@ -1099,6 +1110,7 @@ impl OverlayDoc {
             approval: None,
             system_notice: None,
             reply_to: None,
+            link_preview: None,
         }
     }
 
@@ -1160,6 +1172,7 @@ impl OverlayDoc {
             approval: None,
             system_notice: None,
             reply_to: None,
+            link_preview: None,
         }
     }
 
@@ -1203,6 +1216,7 @@ impl OverlayDoc {
             approval: None,
             system_notice: None,
             reply_to: None,
+            link_preview: None,
         }
     }
 
@@ -1268,6 +1282,7 @@ impl OverlayDoc {
             approval: None,
             system_notice: None,
             reply_to: None,
+            link_preview: None,
         }
     }
 
@@ -1341,6 +1356,7 @@ impl OverlayDoc {
             deleted_at: Some(at),
             deleted_by: Some(by),
             ticket: self.ticket.clone(),
+            link_preview: None,
         }
     }
 }

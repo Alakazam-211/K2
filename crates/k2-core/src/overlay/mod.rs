@@ -263,7 +263,7 @@ pub fn post_thread_with_attachments(
     context: Option<ThreadContext>,
 ) -> Result<(OverlayItem, Vec<OverlayLink>), String> {
     match post_thread_keyed(
-        conn, conversation_id, project_id, from, to, body, via, widget, author, attachments, context, None, None,
+        conn, conversation_id, project_id, from, to, body, via, widget, author, attachments, context, None, PostExtras::default(),
     )? {
         ThreadPost::Posted(item, links) => Ok((item, links)),
         ThreadPost::Duplicate(_) => Err("overlay post: a keyless post found a client key".to_string()),
@@ -329,7 +329,7 @@ pub fn post_thread_keyed(
     attachments: Vec<ThreadAttachment>,
     context: Option<ThreadContext>,
     client: Option<&ClientMsgKey>,
-    reply_to: Option<ReplyTo>,
+    extras: PostExtras,
 ) -> Result<ThreadPost, String> {
     refuse_system_author(author.as_ref())?;
     let _guard = WRITE.lock();
@@ -355,9 +355,25 @@ pub fn post_thread_keyed(
         c
     });
     doc.client_msg_id = client.map(|c| c.client_msg_id.clone());
-    doc.reply_to = reply_to;
+    doc.reply_to = extras.reply_to;
+    // link-preview-v1: the picture is stored only when its bytes are the
+    // ones the ref names; otherwise the preview rides without `image`.
+    let (preview, image) = match extras.link_preview {
+        Some(mut p) => {
+            let image = match (&p.image, extras.link_preview_image) {
+                (Some(img), Some(bytes)) if img.reference == link_preview::ref_for(&bytes) => Some(bytes),
+                _ => None,
+            };
+            if image.is_none() {
+                p.image = None;
+            }
+            (Some(p), image)
+        }
+        None => (None, None),
+    };
+    doc.link_preview = preview;
     let write = client.map(|c| store::ClientIdWrite { key: &c.key, at_ms: c.at_ms, body_hash: &c.body_hash });
-    store::commit_write_keyed(&doc, Some((conversation_id, seq)), &[], None, write)?;
+    store::commit_write_keyed_image(&doc, Some((conversation_id, seq)), &[], None, write, image.as_deref())?;
     let item = OverlayItem {
         collection: "thread".to_string(),
         seq,
@@ -372,6 +388,31 @@ pub fn post_thread_keyed(
         id,
     }];
     Ok(ThreadPost::Posted(item, links))
+}
+
+/// The optional parts of a Thread post ([`post_thread_keyed`]).
+#[derive(Debug, Clone, Default)]
+pub struct PostExtras {
+    /// thread-reply-to-v1: the target the daemon already found in this
+    /// Thread; stored as the doc's `replyTo`.
+    pub reply_to: Option<ReplyTo>,
+    /// link-preview-v1: the cleaned preview (the daemon checked D5).
+    pub link_preview: Option<link_preview::LinkPreview>,
+    /// Its picture's JPEG, stored in the post's own write when the bytes
+    /// hash to `link_preview.image.ref`.
+    pub link_preview_image: Option<Vec<u8>>,
+}
+
+/// link-preview-v1: a message's picture bytes (`None` when it has none).
+pub fn link_preview_image(doc_id: &str) -> Result<Option<Vec<u8>>, String> {
+    store::link_preview_image(doc_id)
+}
+
+/// link-preview-v1: drop picture rows whose message is gone or deleted
+/// (the daemon's sweep). Returns how many went.
+pub fn sweep_link_preview_images() -> Result<usize, String> {
+    let _guard = WRITE.lock();
+    store::sweep_link_preview_images()
 }
 
 /// The refusal when a post door hands the core K2's own stamp
@@ -2572,7 +2613,7 @@ mod tests {
     }
 
     fn post_keyed(c: &Connection, conv: &str, project_id: &str, body: &str, k: &ClientMsgKey) -> ThreadPost {
-        post_thread_keyed(c, conv, project_id, "owner", "ovl-idem", body, "compose", None, None, Vec::new(), None, Some(k), None)
+        post_thread_keyed(c, conv, project_id, "owner", "ovl-idem", body, "compose", None, None, Vec::new(), None, Some(k), PostExtras::default())
             .expect("keyed post")
     }
 
@@ -2810,3 +2851,88 @@ mod delete_tests {
 #[cfg(test)]
 #[path = "system_notice_tests.rs"]
 mod system_notice_tests;
+
+#[cfg(test)]
+mod link_preview_store_tests {
+    //! link-preview-v1 (§5.2): the picture is written in the post's own
+    //! transaction only when its bytes are the ones the ref names, and it
+    //! goes with the message (delete), with the Thread (purge) and in the
+    //! orphan sweep.
+    use super::*;
+
+    fn seed() -> (String, String) {
+        let dbh = crate::db::init_for_tests();
+        let c = dbh.lock();
+        let id = uuid::Uuid::new_v4().to_string();
+        c.execute(
+            "INSERT INTO projects (id, name, path, handle) VALUES (?1, ?2, ?3, ?2)",
+            rusqlite::params![id, format!("lp-{}", &id[..8]), format!("/tmp/overlay-lp-{id}")],
+        )
+        .expect("seed project");
+        (id, uuid::Uuid::new_v4().to_string())
+    }
+
+    fn post(project_id: &str, conv: &str, jpeg: Option<Vec<u8>>, reference: &str) -> OverlayItem {
+        let mut preview = link_preview::LinkPreview::build("https://example.com/p", None, Some("P"), None, None).expect("preview");
+        preview.image = Some(link_preview::LinkPreviewImage { reference: reference.into(), width: 4, height: 4, mime: "image/jpeg".into() });
+        let dbh = crate::db::init_for_tests();
+        let c = dbh.lock();
+        let extras = PostExtras { link_preview: Some(preview), link_preview_image: jpeg, ..Default::default() };
+        match post_thread_keyed(&c, conv, project_id, "ada", "ledger", "https://example.com/p", "compose", None, Some(PostAuthor::user("ada")), Vec::new(), None, None, extras)
+            .expect("post")
+        {
+            ThreadPost::Posted(item, _) => item,
+            ThreadPost::Duplicate(_) => panic!("no key, no duplicate"),
+        }
+    }
+
+    #[test]
+    fn the_picture_is_stored_only_when_the_ref_names_its_bytes() {
+        let (pid, conv) = seed();
+        let jpeg = b"\xFF\xD8\xFFone".to_vec();
+        let good = post(&pid, &conv, Some(jpeg.clone()), &link_preview::ref_for(&jpeg));
+        assert_eq!(link_preview_image(&good.id).expect("read"), Some(jpeg.clone()));
+        assert!(good.doc.link_preview.as_ref().expect("lp").image.is_some());
+        let wrong = post(&pid, &conv, Some(b"other bytes".to_vec()), &link_preview::ref_for(&jpeg));
+        assert_eq!(link_preview_image(&wrong.id).expect("read"), None);
+        let lp = get_doc(&wrong.id).expect("get").expect("doc").link_preview.expect("text rides");
+        assert!(lp.image.is_none(), "a ref with no matching bytes is dropped");
+        let none = post(&pid, &conv, None, &link_preview::ref_for(&jpeg));
+        assert_eq!(link_preview_image(&none.id).expect("read"), None);
+    }
+
+    #[test]
+    fn delete_purge_and_sweep_remove_the_picture() {
+        let (pid, conv) = seed();
+        let jpeg = b"\xFF\xD8\xFFtwo".to_vec();
+        let r = link_preview::ref_for(&jpeg);
+        let a = post(&pid, &conv, Some(jpeg.clone()), &r);
+        let d = delete_thread_message(&conv, &MessageRef::Id(a.id.clone()), PostAuthor::user("ada"), |_| Ok(())).expect("delete");
+        assert!(d.doc.link_preview.is_none(), "the tombstone drops the preview");
+        assert_eq!(link_preview_image(&a.id).expect("read"), None, "gone in the delete's write");
+
+        let b = post(&pid, &conv, Some(jpeg.clone()), &r);
+        let c = post(&pid, &conv, Some(jpeg.clone()), &r);
+        // An orphan: the doc rewritten without its preview behind the
+        // store's back. The sweep takes it; a live one stays.
+        let mut bare = get_doc(&b.id).expect("get").expect("doc");
+        bare.link_preview = None;
+        store::put_doc(&bare).expect("put");
+        assert!(sweep_link_preview_images().expect("sweep") >= 1);
+        assert_eq!(link_preview_image(&b.id).expect("read"), None);
+        assert_eq!(link_preview_image(&c.id).expect("read"), Some(jpeg.clone()));
+
+        store::purge_thread(&conv).expect("purge");
+        assert_eq!(link_preview_image(&c.id).expect("read"), None, "the Thread's purge takes its pictures");
+    }
+
+    #[test]
+    fn a_doc_without_a_preview_serializes_as_before_and_old_docs_parse() {
+        let d = OverlayDoc::text("i".into(), "a".into(), "b".into(), "hi".into(), "compose");
+        assert!(!serde_json::to_string(&d).expect("json").contains("linkPreview"));
+        let old = r#"{"id":"i","kind":"text","from":"a","to":"b","created_at":1,"body":"hi","via":"compose"}"#;
+        assert_eq!(serde_json::from_str::<OverlayDoc>(old).expect("old").link_preview, None);
+        let with = r#"{"id":"i","kind":"text","from":"a","to":"b","created_at":1,"body":"https://x.test/","via":"compose","linkPreview":{"url":"https://x.test/","title":"T"}}"#;
+        assert_eq!(serde_json::from_str::<OverlayDoc>(with).expect("new").link_preview.expect("lp").title.as_deref(), Some("T"));
+    }
+}

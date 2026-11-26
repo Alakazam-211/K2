@@ -430,6 +430,7 @@ cmd_thread() {
     local reply_to=""
     local reply_quote=""
     local idem_key=""
+    local link_preview=""
     local -a files=()
     while [[ $# -gt 0 ]]; do
         case "$1" in
@@ -450,6 +451,7 @@ cmd_thread() {
             --reply-quote)
                 [[ -z "${2:-}" ]] && { echo "Error: --reply-quote needs the words of message N you reply to (part of it)" >&2; exit 1; }
                 reply_quote="$2"; shift 2 ;;
+            --link-preview) link_preview="auto"; shift ;;
             --file)
                 [[ -z "${2:-}" ]] && { echo "Error: --file needs a path (path[:line[-end]])" >&2; exit 1; }
                 files+=("$2"); shift 2 ;;
@@ -546,6 +548,11 @@ cmd_thread() {
             attachments_json="$(_thread_attachments_json "${files[@]}")" || exit 1
             params="${params}&attachments=$(urlencode "$attachments_json")"
         fi
+        # link-preview-v1: the server fetches the first link in the text
+        # once and adds its card (skipped for one-time links).
+        if [[ -n "$link_preview" ]]; then
+            params="${params}&linkPreview=auto"
+        fi
         local response
         _permission_note_reset
         response=$(_k2_idem_send cli_post_form "/cli/thread/post" "$params")
@@ -581,6 +588,9 @@ for a in d.get("attachments") or []:
     if a.get("line"):
         line=":%s" % a["line"] + (("-%s" % a["lineEnd"]) if a.get("lineEnd") else "")
     print("  [file] %s%s (%s)" % (a.get("path",""), line, size(a.get("size"))))
+lpr=d.get("linkPreviewRefused")
+if isinstance(lpr, dict):
+    print("  [link preview] none (%s)" % lpr.get("code"))
 '
             rc=$?
             if [[ $rc -eq 0 ]]; then
@@ -685,6 +695,14 @@ for it in items:
             line=":%s" % a["line"] + (("-%s" % a["lineEnd"]) if a.get("lineEnd") else "")
         tag="" if st == "ok" else " (%s)" % st
         print("  [file] %s%s (%s)%s" % (a.get("path",""), line, size(a.get("size")), tag))
+    lp=doc.get("linkPreview")
+    if isinstance(lp, dict) and isinstance(lp.get("url"), str):
+        # link-preview-v1: page text the sending server fetched, never words of the sender.
+        h=lp["url"].split("://",1)[-1]
+        for c in "/?#":
+            h=h.split(c,1)[0]
+        h=h.rsplit("@",1)[-1].lower()
+        print("  [link preview, untrusted page text from %s] %s" % (h, json.dumps(lp.get("title") or "")))
 ' "$one_seq" "$json" "$target"
 }
 

@@ -837,6 +837,10 @@ struct PostBody {
     /// must be in the message).
     #[serde(default, rename = "replyQuote")]
     reply_quote: Option<String>,
+    /// link-preview-v1: not on this door yet (refused with its own code,
+    /// not as an unknown field).
+    #[serde(default, rename = "linkPreview")]
+    link_preview: Option<serde_json::Value>,
 }
 
 /// Longest post a shared Thread takes (H2).
@@ -848,6 +852,9 @@ fn post(login: &str, shares: &Shares, body: &[u8]) -> CliResponse {
         Ok(b) => b,
         Err(e) => return refuse("400 Bad Request", "usage", format!("shared/thread/post takes {{agent, text, clientMsgId?}}: {e}")),
     };
+    if b.link_preview.as_ref().is_some_and(|v| !v.is_null()) {
+        return refuse("400 Bad Request", "link_preview_not_here", "a Voice & Chat only post doesn't take link previews yet; post the words alone");
+    }
     if let Some(v) = b.via.as_deref().filter(|v| *v != "compose") {
         return refuse("403 Forbidden", "compose_only", format!("a shared Thread takes only your own posts (via=compose), not via={}", v.chars().take(16).collect::<String>()));
     }

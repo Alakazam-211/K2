@@ -101,6 +101,16 @@ pub fn agent_limits() -> &'static RateLimiter {
     L.get_or_init(|| RateLimiter::new(AGENT_PER_MINUTE, AGENT_PER_MINUTE))
 }
 
+/// One more person fetch (10 a second, 60 a minute)? Counted when yes.
+pub fn allow_person(key: &str) -> bool {
+    person_limits().allow_at(key, PERSON_PER_SECOND, PERSON_PER_MINUTE, std::time::Instant::now())
+}
+
+/// One more agent `"auto"` fetch (10 a minute)? Counted when yes.
+pub fn allow_agent_auto(key: &str) -> bool {
+    agent_limits().allow_at(key, AGENT_PER_MINUTE, AGENT_PER_MINUTE, std::time::Instant::now())
+}
+
 /// The per-caller fetch slots.
 struct CallerSlots {
     held: parking_lot::Mutex<HashMap<String, usize>>,

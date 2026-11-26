@@ -42,6 +42,8 @@ pub(super) fn thread_post_body_type_error(body: &[u8]) -> Option<CliResponse> {
             // thread-reply-to-v1: a seq, as a number or "#N".
             "replyTo" if !(v.is_string() || v.is_number() || v.is_null()) => "a message's or card's number (N or \"#N\")",
             "replyQuote" if !(v.is_string() || v.is_null()) => "a string (the words of the message you reply to part of)",
+            // link-preview-v1: "auto" or a preview object.
+            "linkPreview" if !(v.is_string() || v.is_object() || v.is_null()) => "\"auto\" or a preview object {url, title?, …}",
             _ => continue,
         };
         return Some(usage(format!("{k} must be {want}, not {}", json_type_name(v))));
@@ -71,11 +73,12 @@ pub(super) fn merge_body(params: &mut HashMap<String, String>, body: &[u8]) {
                     params.insert(k.clone(), s.to_string());
                 } else if val.is_number() || val.is_boolean() {
                     params.insert(k.clone(), val.to_string());
-                } else if val.is_array() || (val.is_object() && (k == "origin" || k == "context" || k == "inject" || k == "meta")) {
+                } else if val.is_array() || (val.is_object() && (k == "origin" || k == "context" || k == "inject" || k == "meta" || k == "linkPreview")) {
                     // `origin` (UWB12a) and `context` (thread-context-v1) are a Thread
                     // post's object fields; `inject` (`{dst, fmt}`) is how a secret card
                     // sends its value (prd-secret-card-injection-v1); `meta` is a choice
-                    // card's metadata map (0.46.17). Each rides as its JSON text.
+                    // card's metadata map (0.46.17); `linkPreview` a post's link
+                    // preview (link-preview-v1). Each rides as its JSON text.
                     params.insert(k.clone(), val.to_string());
                 }
             }

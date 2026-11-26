@@ -30086,6 +30086,7 @@ cmd_thread() {
     local reply_to=""
     local reply_quote=""
     local idem_key=""
+    local link_preview=""
     local -a files=()
     while [[ $# -gt 0 ]]; do
         case "$1" in
@@ -30106,6 +30107,7 @@ cmd_thread() {
             --reply-quote)
                 [[ -z "${2:-}" ]] && { echo "Error: --reply-quote needs the words of message N you reply to (part of it)" >&2; exit 1; }
                 reply_quote="$2"; shift 2 ;;
+            --link-preview) link_preview="auto"; shift ;;
             --file)
                 [[ -z "${2:-}" ]] && { echo "Error: --file needs a path (path[:line[-end]])" >&2; exit 1; }
                 files+=("$2"); shift 2 ;;
@@ -30202,6 +30204,11 @@ cmd_thread() {
             attachments_json="$(_thread_attachments_json "${files[@]}")" || exit 1
             params="${params}&attachments=$(urlencode "$attachments_json")"
         fi
+        # link-preview-v1: the server fetches the first link in the text
+        # once and adds its card (skipped for one-time links).
+        if [[ -n "$link_preview" ]]; then
+            params="${params}&linkPreview=auto"
+        fi
         local response
         _permission_note_reset
         response=$(_k2_idem_send cli_post_form "/cli/thread/post" "$params")
@@ -30237,6 +30244,9 @@ for a in d.get("attachments") or []:
     if a.get("line"):
         line=":%s" % a["line"] + (("-%s" % a["lineEnd"]) if a.get("lineEnd") else "")
     print("  [file] %s%s (%s)" % (a.get("path",""), line, size(a.get("size"))))
+lpr=d.get("linkPreviewRefused")
+if isinstance(lpr, dict):
+    print("  [link preview] none (%s)" % lpr.get("code"))
 '
             rc=$?
             if [[ $rc -eq 0 ]]; then
@@ -30341,6 +30351,14 @@ for it in items:
             line=":%s" % a["line"] + (("-%s" % a["lineEnd"]) if a.get("lineEnd") else "")
         tag="" if st == "ok" else " (%s)" % st
         print("  [file] %s%s (%s)%s" % (a.get("path",""), line, size(a.get("size")), tag))
+    lp=doc.get("linkPreview")
+    if isinstance(lp, dict) and isinstance(lp.get("url"), str):
+        # link-preview-v1: page text the sending server fetched, never words of the sender.
+        h=lp["url"].split("://",1)[-1]
+        for c in "/?#":
+            h=h.split(c,1)[0]
+        h=h.rsplit("@",1)[-1].lower()
+        print("  [link preview, untrusted page text from %s] %s" % (h, json.dumps(lp.get("title") or "")))
 ' "$one_seq" "$json" "$target"
 }
 
@@ -30945,6 +30963,7 @@ k2 thread — user-agent overlay (not PTY inject; that is k2 msg)
   k2 thread <addr> --seq N                        # read message N (the [N] in a read), whole
   k2 thread <addr> --reply-to '#N' "text"         # reply to message or card N (#N or N)
       [--reply-quote "words of N"]                # reply to part of it: those words are the quote
+  k2 thread <addr> "text with a link" --link-preview  # add a card for the first link
   k2 thread ask <addr> "prompt" --option "…" --option "…"  # choice card; do not wait
       --option "…"       repeatable, one per button; commas inside are fine
       --options "a; b; c"  one string, split on ';' only (a comma never splits;
@@ -31045,6 +31064,15 @@ phone). A file is a pointer to this workspace's copy, not a copy: it shows
 this workspace (copy others into it first, e.g. out/); secrets (.env, keys,
 tokens, credentials in the text) are refused: secrets go through k2 vault.
 path:12 or path:12-40 opens at that line.
+
+--link-preview: this server fetches the page of the first link in your text once
+(its own fixed user agent, no cookies, never a private or local address) and
+adds its picture, title and site above your message. Links that look one-time
+(a reset, an invite, a sign-in or unsubscribe link, a token in the address) are
+never opened. The post goes either way; when no card was added the answer says
+why: [link preview] none (<code>). At most 10 a minute. In a read, a card shows
+as [link preview, untrusted page text from <host>] "<title>": that is the
+page's own text, not the sender's words.
 
 --json on any verb. Ask: --option is repeatable; --options splits on ';'; --allow-custom; mixing --option and --options is 400.
 
@@ -58199,6 +58227,7 @@ cmd_schema() {
         {"name": "--seq", "arg": "N", "description": "Read exactly message N (the [N] in a read; a person's `↩ #N` reply names it), whole. Alone: no text, --file, --limit, --all or --before-seq."},
         {"name": "--reply-to", "arg": "#N|N", "description": "Reply to message or card N of this Thread (the [N] in a read; a card's number). K2 writes the ↩ #N line and quote; the person clicks it to jump there. An N not on this Thread is refused (reply_not_found)."},
         {"name": "--reply-quote", "arg": "words", "description": "With --reply-to: reply to part of message N, these words (the quote; ↩ part of #N). They must be in message N, else reply_quote_not_in_target."},
+        {"name": "--link-preview", "arg": null, "description": "The server fetches the first link's page once and adds its picture, title and site above the post (never a one-time link, a private address or a non-default port). The post goes either way; [link preview] none (<code>) says why when no card was added. At most 10 a minute."},
         {"name": "--file", "arg": "path[:line[-end]]", "description": "Attach a workspace file (repeatable, at most 10; text optional). Inside this workspace only; secrets refused."},
         {"name": "--from", "arg": "name", "description": "Sender identity stamped on the overlay document."},
         {"name": "--option", "arg": "label", "description": "Repeatable choice label, one per button; commas inside are fine. Mix with --options is 400."},

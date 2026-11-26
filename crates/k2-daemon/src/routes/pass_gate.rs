@@ -471,6 +471,9 @@ mod tests {
         // (the App surface comes later, K6).
         "/cli/docs/live",
         "/cli/docs/live/check",
+        // link-preview-v1: the picture door has no App row in v1; a pass
+        // there fails the people/agent token check (403).
+        "/cli/thread/link-preview-image",
     ];
 
     /// Prefix arms (a route family matched with `starts_with`) that touch a

@@ -443,6 +443,9 @@ fn clean_for_export(mut doc: OverlayDoc) -> OverlayDoc {
     if let Some(c) = doc.context.as_mut() {
         c.text = crate::redaction::redact(&c.text);
     }
+    // link-preview-v1: the text travels, the picture (bytes in this box's
+    // store, by doc id) never does.
+    doc.link_preview = doc.link_preview.take().map(|p| p.without_image());
     doc
 }
 
@@ -834,6 +837,13 @@ impl Rewrite<'_> {
         // thread-reply-to-v1: the target's seq names a row of the source
         // Thread, not this one; the reply keeps its visible header as history.
         doc.reply_to = None;
+        // link-preview-v1: an export is a file a person can edit, so the
+        // preview is cleaned again, keeps only its text (no picture) and
+        // stays only while its link is in the message's own words.
+        doc.link_preview = doc.link_preview.take().and_then(|p| {
+            let p = serde_json::to_value(p.without_image()).ok().and_then(|v| super::link_preview::LinkPreview::from_value(&v).ok())?;
+            super::link_preview::url_in_text(&p.url, doc.body.as_deref().unwrap_or("")).then_some(p)
+        });
         if let Some(t) = src.to.as_deref().and_then(|t| self.address(t)) {
             meta.to = src.to.clone();
             doc.to = Some(t);
@@ -939,6 +949,7 @@ impl Rewrite<'_> {
             approval: None,
             system_notice: Some(super::doc::SystemNotice::info(super::doc::NOTICE_CODE_THREAD_IMPORTED)),
             reply_to: None,
+            link_preview: None,
         };
         let key = import_key(
             project_id,

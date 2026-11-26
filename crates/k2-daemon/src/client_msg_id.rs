@@ -159,6 +159,14 @@ pub fn sweep(now_ms: i64) -> (usize, usize) {
             0
         }
     };
+    // link-preview-v1: on the same hourly turn, picture rows whose message
+    // is gone or deleted (a backstop: delete and purge remove theirs in the
+    // same write).
+    match k2_core::overlay::sweep_link_preview_images() {
+        Ok(0) => {}
+        Ok(n) => k2_core::log_debug!("[link-preview] swept {n} orphan picture rows"),
+        Err(e) => k2_core::log_debug!("[link-preview] picture sweep: {e}"),
+    }
     (thread, project)
 }
 

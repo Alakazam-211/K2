@@ -96,6 +96,13 @@ fn a_reply_names_its_target_by_number() {
     assert_eq!(line(&["bob", "--reply-to", "7", "--file", "a.rs"]).reply_to, "7");
     assert_eq!(line(&["bob", "x"]).reply_to, "");
     assert!(!post::form(&line(&["bob", "x"]), "me", "k1", None).contains("replyTo"));
+    // link-preview-v1: --link-preview asks the server for the first link's card.
+    let lp = line(&["bob", "see https://example.com/", "--link-preview"]);
+    assert!(lp.link_preview);
+    assert!(post::form(&lp, "me", "k1", None).ends_with("&linkPreview=auto"));
+    assert!(!post::form(&line(&["bob", "x"]), "me", "k1", None).contains("linkPreview"));
+    assert_eq!(post::preview_host("https://User@WWW.Example.com:443/a?b#c"), "www.example.com:443");
+    assert_eq!(post::preview_host("no-scheme/path"), "no-scheme");
     for bad in ["0", "#0", "x", "-1", "##4", "#", "1.5"] {
         let (text, exit) = stop(&["bob", "t", "--reply-to", bad]);
         assert_eq!(exit, Exit::Error, "{bad}");

@@ -13,6 +13,7 @@
 //! client_ids    ns/clientMsgId      → id\tconv\tms\tbodyHash  (post-idempotency-v1)
 //! client_ids_by_time ms:020/ns/clientMsgId → ""         (its sweep index)
 //! doc_meta      id                  → DocMeta (read-state facts, P6)
+//! link_preview_images id            → JPEG (link-preview-v1)
 //! ```
 //!
 //! Never query by scanning `docs/`. Walk a collection prefix, then point-get.
@@ -99,6 +100,13 @@ const CLIENT_IDS_BY_TIME: TableDefinition<&str, &str> = TableDefinition::new("cl
 /// marks the button done ([`put_notice_doc_resent`]), so a second press
 /// finds nothing to send.
 const NOTICE_RESEND: TableDefinition<&str, &str> = TableDefinition::new("notice_resend");
+/// link-preview-v1 (prd-link-previews-v1 §5.2): a Thread message's link
+/// preview picture, by doc id → K2's own JPEG (≤ 64 KiB). Written in the
+/// post's own transaction ([`commit_write_keyed_image`]); removed in the
+/// same write as the message's tombstone ([`put_card_doc`] of a deleted
+/// doc) and with its Thread ([`purge_thread`]). Rows whose doc is gone are
+/// swept ([`sweep_link_preview_images`]).
+const LINK_PREVIEW_IMAGES: TableDefinition<&str, &[u8]> = TableDefinition::new("link_preview_images");
 
 /// [`commit_write_keyed`]'s error when the client key is already taken
 /// (the caller checks under the overlay write lock first, so this is the
@@ -539,9 +547,65 @@ pub fn put_card_doc(conversation_id: &str, seq: i64, doc: &OverlayDoc) -> Result
             pending.remove(key.as_str()).map_err(|e| format!("overlay pending_cards remove: {e}"))?;
         }
     }
+    if doc.deleted {
+        // link-preview-v1: a deleted message's picture goes in the same write.
+        let mut images = txn
+            .open_table(LINK_PREVIEW_IMAGES)
+            .map_err(|e| format!("overlay open link_preview_images: {e}"))?;
+        images.remove(doc.id.as_str()).map_err(|e| format!("overlay remove link_preview_images: {e}"))?;
+    }
     write_meta(&txn, doc)?;
     note_change(&txn, conversation_id, &doc.id, Some(seq))?;
     txn.commit().map_err(|e| format!("overlay redb commit: {e}"))
+}
+
+/// A Thread message's link preview picture (link-preview-v1), if stored.
+pub fn link_preview_image(doc_id: &str) -> Result<Option<Vec<u8>>, String> {
+    let db = db()?;
+    let txn = db.begin_read().map_err(|e| format!("overlay redb read: {e}"))?;
+    let table = match txn.open_table(LINK_PREVIEW_IMAGES) {
+        Ok(t) => t,
+        Err(redb::TableError::TableDoesNotExist(_)) => return Ok(None),
+        Err(e) => return Err(format!("overlay open link_preview_images: {e}")),
+    };
+    Ok(table
+        .get(doc_id)
+        .map_err(|e| format!("overlay get link_preview_images: {e}"))?
+        .map(|v| v.value().to_vec()))
+}
+
+/// Remove picture rows whose message is gone, deleted, or no longer names
+/// a picture (link-preview-v1). Walks the picture table (never `docs/`),
+/// point-getting each doc. Returns how many went. Callers hold the
+/// overlay write lock.
+pub fn sweep_link_preview_images() -> Result<usize, String> {
+    let db = db()?;
+    let txn = db.begin_write().map_err(|e| format!("overlay redb write: {e}"))?;
+    let n = {
+        let mut images = txn
+            .open_table(LINK_PREVIEW_IMAGES)
+            .map_err(|e| format!("overlay open link_preview_images: {e}"))?;
+        let docs = txn.open_table(DOCS).map_err(|e| format!("overlay open docs: {e}"))?;
+        let mut gone = Vec::new();
+        for row in images.iter().map_err(|e| format!("overlay iter link_preview_images: {e}"))? {
+            let (k, _) = row.map_err(|e| format!("overlay read link_preview_images: {e}"))?;
+            let id = k.value().to_string();
+            let keep = docs
+                .get(id.as_str())
+                .map_err(|e| format!("overlay get docs: {e}"))?
+                .and_then(|v| serde_json::from_slice::<OverlayDoc>(v.value()).ok())
+                .is_some_and(|d| !d.deleted && d.link_preview.as_ref().is_some_and(|p| p.image.is_some()));
+            if !keep {
+                gone.push(id);
+            }
+        }
+        for id in &gone {
+            images.remove(id.as_str()).map_err(|e| format!("overlay remove link_preview_images: {e}"))?;
+        }
+        gone.len()
+    };
+    txn.commit().map_err(|e| format!("overlay redb commit: {e}"))?;
+    Ok(n)
 }
 
 // ── thread-delta-v1 change log ─────────────────────────────────────────
@@ -947,6 +1011,19 @@ pub fn commit_write_keyed(
     chatterlog_seq: Option<i64>,
     client: Option<ClientIdWrite<'_>>,
 ) -> Result<(), String> {
+    commit_write_keyed_image(doc, thread, chatter, chatterlog_seq, client, None)
+}
+
+/// [`commit_write_keyed`] plus the message's link preview picture
+/// (link-preview-v1) in the SAME transaction.
+pub fn commit_write_keyed_image(
+    doc: &OverlayDoc,
+    thread: Option<(&str, i64)>,
+    chatter: &[(String, i64)],
+    chatterlog_seq: Option<i64>,
+    client: Option<ClientIdWrite<'_>>,
+    image: Option<&[u8]>,
+) -> Result<(), String> {
     let json = serde_json::to_vec(doc).map_err(|e| format!("overlay doc json: {e}"))?;
     let db = db()?;
     let txn = db
@@ -974,6 +1051,12 @@ pub fn commit_write_keyed(
             .map_err(|e| format!("overlay open docs: {e}"))?;
         docs.insert(doc.id.as_str(), json.as_slice())
             .map_err(|e| format!("overlay insert docs: {e}"))?;
+    }
+    if let Some(jpeg) = image {
+        let mut images = txn
+            .open_table(LINK_PREVIEW_IMAGES)
+            .map_err(|e| format!("overlay open link_preview_images: {e}"))?;
+        images.insert(doc.id.as_str(), jpeg).map_err(|e| format!("overlay insert link_preview_images: {e}"))?;
     }
     write_meta(&txn, doc)?;
     if let Some((conv, seq)) = thread {
@@ -2092,10 +2175,14 @@ pub fn purge_thread(conversation_id: &str) -> Result<usize, String> {
         let pointers = conv_pointers(&thread, "thread", conversation_id)?;
         let mut docs = txn.open_table(DOCS).map_err(|e| format!("overlay open docs: {e}"))?;
         let mut meta = txn.open_table(DOC_META).map_err(|e| format!("overlay open doc_meta: {e}"))?;
+        let mut images = txn
+            .open_table(LINK_PREVIEW_IMAGES)
+            .map_err(|e| format!("overlay open link_preview_images: {e}"))?;
         for (seq, id) in &pointers {
             thread.remove(conv_key(conversation_id, *seq).as_str()).map_err(|e| format!("overlay remove thread: {e}"))?;
             docs.remove(id.as_str()).map_err(|e| format!("overlay remove docs: {e}"))?;
             meta.remove(id.as_str()).map_err(|e| format!("overlay remove doc_meta: {e}"))?;
+            images.remove(id.as_str()).map_err(|e| format!("overlay remove link_preview_images: {e}"))?;
         }
         pointers.len()
     };

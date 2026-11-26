@@ -4332,6 +4332,10 @@ mod attachment_only;
 #[path = "reply_to_tests.rs"]
 mod reply_to;
 
+// link-preview-v1: `linkPreview` on a post, and the picture door.
+#[path = "link_preview_tests.rs"]
+mod link_preview;
+
 /// The no-card feedback flag on `action_card_person_only` (0.46.18): the
 /// error carries `feedback: true` only while agents may report.
 #[test]

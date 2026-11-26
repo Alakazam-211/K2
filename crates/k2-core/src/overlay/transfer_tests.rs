@@ -499,3 +499,41 @@ fn an_import_never_keeps_a_k2_notice_or_stamp() {
     assert_eq!(k2s.len(), 1, "only the divider is K2's: {k2s:?}");
     assert!(k2s[0].imported.as_ref().is_some_and(|m| m.divider));
 }
+
+/// link-preview-v1: an export carries a preview's text but never its
+/// picture, and an import keeps the text without the image (and only
+/// while its link is in the message's words).
+#[test]
+fn an_import_keeps_a_previews_text_and_drops_its_picture() {
+    let db = dbh();
+    let conn = db.lock();
+    let (pid, handle) = seed_project(&conn, "ct-lp");
+    let p = uid();
+    pin(&conn, &pid, &p);
+    let jpeg = b"\xFF\xD8\xFFfake".to_vec();
+    let mut preview = overlay::link_preview::LinkPreview::build("https://example.com/s", None, Some("Story"), None, None).unwrap();
+    preview.image = Some(overlay::link_preview::LinkPreviewImage {
+        reference: overlay::link_preview::ref_for(&jpeg),
+        width: 10,
+        height: 10,
+        mime: "image/jpeg".into(),
+    });
+    let extras = overlay::PostExtras { link_preview: Some(preview), link_preview_image: Some(jpeg), ..Default::default() };
+    overlay::post_thread_keyed(&conn, &p, &pid, "Rosson", &handle, "see https://example.com/s", "compose", None, Some(PostAuthor::owner()), Vec::new(), None, None, extras)
+        .unwrap();
+    let ex = export_project_threads(&conn, &pid, &opts("clone-lp")).unwrap();
+    let json = ex.to_json().unwrap();
+    let text = String::from_utf8_lossy(&json).into_owned();
+    assert!(text.contains("\"linkPreview\"") && text.contains("Story"), "the text travels");
+    assert!(!text.contains("lp:sha256-"), "the picture's ref never does");
+    let ex = ThreadsExport::parse(&json).unwrap();
+    let (dst_pid, _) = seed_project(&conn, "ct-lp-dst");
+    let dst_pin = uid();
+    pin(&conn, &dst_pid, &dst_pin);
+    import_threads(&conn, &ex, &ImportContext { project_id: dst_pid, ..Default::default() }).unwrap();
+    let docs = thread_docs(&dst_pin);
+    let d = docs.iter().find(|d| d.body.as_deref() == Some("see https://example.com/s")).expect("imported");
+    let lp = d.link_preview.as_ref().expect("text kept");
+    assert_eq!(lp.title.as_deref(), Some("Story"));
+    assert!(lp.image.is_none());
+}

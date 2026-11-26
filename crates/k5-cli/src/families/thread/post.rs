@@ -13,6 +13,8 @@
 //!    must be a whole number of at least 1, with text or files; the form
 //!    then carries `replyTo=N`; `--reply-quote "…"` (only with
 //!    `--reply-to`) adds `replyQuote`, a reply to part of message N.
+//!    `--link-preview` adds `linkPreview=auto` (link-preview-v1: the
+//!    server fetches the first link's page once and adds its card).
 //! 2. The sender ([`sender`]): `--from`, a sidecar cell's
 //!    `<primary>/<sidecar>`, else the folder's handle
 //!    (`/cli/workspace/handle` over TCP, its refusal no refusal of the
@@ -82,6 +84,8 @@ pub struct Line {
     pub reply_to: String,
     /// `--reply-quote`: reply to part of message N, these words (rev 2).
     pub reply_quote: String,
+    /// `--link-preview`: the form carries `linkPreview=auto`.
+    pub link_preview: bool,
     pub idem_key: String,
     pub files: Vec<String>,
 }
@@ -170,6 +174,10 @@ pub fn parse(words: &[&str]) -> Option<Parsed> {
             }
             "--all" => {
                 l.all = true;
+                i += 1;
+            }
+            "--link-preview" => {
+                l.link_preview = true;
                 i += 1;
             }
             "--idempotency-key" => match next {
@@ -451,6 +459,9 @@ pub fn form(l: &Line, from: &str, key: &str, attachments: Option<&str>) -> Strin
     if let Some(a) = attachments {
         p.push_str(&format!("&attachments={}", quote(a)));
     }
+    if l.link_preview {
+        p.push_str("&linkPreview=auto");
+    }
     p
 }
 
@@ -552,6 +563,10 @@ fn posted_with(d: &Value, o: &mut py::Shown) -> Result<i32, Raise> {
         let path = get_or(&a, "path", s(""), 26)?;
         let sz = size(&get_at(&a, "size", 26)?, 26)?;
         o.line(&format!("  [file] {}{line} ({sz})", str_of(&path)));
+    }
+    // link-preview-v1: an `auto` that added no card says why.
+    if let lpr @ Value::Object(_) = get_at(d, "linkPreviewRefused", 27)? {
+        o.line(&format!("  [link preview] none ({})", str_of(&get_at(&lpr, "code", 29)?)));
     }
     Ok(0)
 }
@@ -785,5 +800,27 @@ fn message(it: &Value, o: &mut py::Shown) -> Result<(), Raise> {
         let sz = size(&get_at(&a, "size", 80)?, 80)?;
         o.line(&format!("  [file] {}{line} ({sz}){tag}", str_of(&path)));
     }
+    // link-preview-v1: page text the sender's server fetched, never the
+    // sender's words; labelled so, with the host from the link itself.
+    if let lp @ Value::Object(_) = get_at(&doc, "linkPreview", 80)? {
+        if let url @ Value::Str(_) = get_at(&lp, "url", 81)? {
+            o.line(&format!(
+                "  [link preview, untrusted page text from {}] {}",
+                preview_host(&str_of(&url)),
+                dumps(&or(get_at(&lp, "title", 87)?, s("")))
+            ));
+        }
+    }
     Ok(())
+}
+
+/// The read's host for a preview line, as its Python takes it: after the
+/// first `://`, up to the first `/`, `?` or `#`, after the last `@`,
+/// lowercase.
+pub fn preview_host(url: &str) -> String {
+    let mut h = url.split_once("://").map_or(url, |(_, rest)| rest);
+    for c in ['/', '?', '#'] {
+        h = h.split(c).next().unwrap_or("");
+    }
+    h.rsplit('@').next().unwrap_or("").to_lowercase()
 }

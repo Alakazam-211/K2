@@ -7,6 +7,7 @@ k2 thread — user-agent overlay (not PTY inject; that is k2 msg)
   k2 thread <addr> --seq N                        # read message N (the [N] in a read), whole
   k2 thread <addr> --reply-to '#N' "text"         # reply to message or card N (#N or N)
       [--reply-quote "words of N"]                # reply to part of it: those words are the quote
+  k2 thread <addr> "text with a link" --link-preview  # add a card for the first link
   k2 thread ask <addr> "prompt" --option "…" --option "…"  # choice card; do not wait
       --option "…"       repeatable, one per button; commas inside are fine
       --options "a; b; c"  one string, split on ';' only (a comma never splits;
@@ -107,6 +108,15 @@ phone). A file is a pointer to this workspace's copy, not a copy: it shows
 this workspace (copy others into it first, e.g. out/); secrets (.env, keys,
 tokens, credentials in the text) are refused: secrets go through k2 vault.
 path:12 or path:12-40 opens at that line.
+
+--link-preview: this server fetches the page of the first link in your text once
+(its own fixed user agent, no cookies, never a private or local address) and
+adds its picture, title and site above your message. Links that look one-time
+(a reset, an invite, a sign-in or unsubscribe link, a token in the address) are
+never opened. The post goes either way; when no card was added the answer says
+why: [link preview] none (<code>). At most 10 a minute. In a read, a card shows
+as [link preview, untrusted page text from <host>] "<title>": that is the
+page's own text, not the sender's words.
 
 --json on any verb. Ask: --option is repeatable; --options splits on ';'; --allow-custom; mixing --option and --options is 400.
 

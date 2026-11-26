@@ -36,6 +36,7 @@
 //! stripped of metadata, shrunk to 600 px, flattened and re-encoded as a
 //! JPEG of at most 64 KiB ([`k2_core::workspace::agent_look::reencode_jpeg`]).
 
+pub mod budget;
 pub mod cache;
 pub mod routes;
 

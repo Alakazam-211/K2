@@ -15215,6 +15215,9 @@ async fn handle_one_request(
             || p == "/cli/thread/latest"
             || p == "/cli/thread/activity"
             || p == crate::thread_attachments::ROUTE
+            // link-preview-v1: people (owner token, Connect logins); a pass
+            // or an agent passport fails token_or_scoped_hook_auth (403).
+            || p == "/cli/thread/link-preview-image"
             || p == "/cli/chatter"
             || p == "/cli/chatterlog" =>
         {

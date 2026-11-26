@@ -21,7 +21,10 @@
 //! - The vault's own full check (open, the minute tick, a rekey;
 //!   [`VaultChainCheck::last_full_check`](crate::compliance::VaultChainCheck::last_full_check))
 //!   that *started after the walk finished* decides it: clean is a pass,
-//!   a finding is a gap at the row it names. Anything else (none yet, one
+//!   a finding is a gap at the row it names. It covers rows *changed*
+//!   after the walk read them (a changed row breaks the MAC chain);
+//!   deleted or truncated newest rows are caught by the walk's own
+//!   end-of-chain read against the header. Anything else (none yet, one
 //!   that started before the walk finished, one that couldn't read) is
 //!   unknown, "Checking: waiting for the vault's own check to confirm.",
 //!   and the collector asks for a follow-up of this check
@@ -162,7 +165,7 @@ fn confirmed_vault_item(id: &'static str, rows: u64, confirm: &Value) -> CheckRe
         ),
         Some("tamper") => {
             let seq = confirm.get("seq").and_then(Value::as_i64).unwrap_or(0);
-            vault_gap_at(id, subject, seq, &format!("The vault's own full check found row {seq} changed or missing."))
+            vault_gap_at(id, subject, seq, &format!("The vault's own full check found that row {seq} doesn't verify."))
         }
         Some("unconfirmed") => CheckResult::item(id, subject, Status::Unknown, UNCONFIRMED_REASON),
         _ => CheckResult::item(id, subject, Status::Unknown, CHECKING_REASON),

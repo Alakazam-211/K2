@@ -46,9 +46,12 @@
 //!   only once the vault's own full check ([`LocalVault::last_full_audit_check`],
 //!   run at open, on the minute tick and after a rekey), *started after the
 //!   walk finished*, has reported clean; until then the line reads
-//!   "checking". If that check finds a row changed or missing, the stored
-//!   result is a gap at the row it names. That covers both edits and
-//!   deletions without a second walk, at most about a minute later.
+//!   "checking". If that check finds a row that doesn't verify, the stored
+//!   result is a gap at the row it names. S-1 waits for the vault's own
+//!   check to cover rows *changed* after the walk read them (a changed row
+//!   breaks the MAC chain), at most about a minute later, without a second
+//!   walk. Deleted or truncated newest rows (and a missing row 1) are
+//!   caught by this walk's own end-of-chain read against the header.
 //! - At most once per check, before a pass, a `-wal` file past
 //!   [`WAL_CHECKPOINT_BYTES`] gets a passive checkpoint on a short-lived
 //!   connection of its own (never the vault's, so still no vault lock).

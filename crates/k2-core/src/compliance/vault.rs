@@ -15,6 +15,9 @@
 //!   the vault's own full check (open, the minute tick, a rekey), started
 //!   after the walk finished, has reported clean. Until then the line
 //!   reads "checking"; if that check found a row, the line is a gap at it.
+//!   That check covers rows *changed* after the walk read them; deleted or
+//!   truncated newest rows are caught by the walk's own end-of-chain read
+//!   against the header.
 //!
 //! A collector can't decrypt through the reader:
 //!

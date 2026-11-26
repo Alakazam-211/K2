@@ -353,9 +353,12 @@ fn ticked(v: &LocalVault) -> FullAuditCheck {
 }
 
 /// S-1: the full check records when it started and what it found. A row
-/// changed or deleted after the walk read it is the walk's `Ok`, and the
-/// next full check (started after the walk finished) names that row. The
-/// record is `Copy` metadata: an instant and integers.
+/// changed after the walk read it is the walk's `Ok`, and the next full
+/// check (started after the walk finished) names that row. (S-1 relies on
+/// it for changed rows only; truncation is the walk's own end-of-chain
+/// read. The rows-deleted cases below pin what the record says when its
+/// walk meets them.) The record is `Copy` metadata: an instant and
+/// integers.
 #[test]
 fn full_audit_check_records_its_start_and_the_row_it_found() {
     let t = TestDir::new("full-check");
@@ -374,7 +377,7 @@ fn full_audit_check_records_its_start_and_the_row_it_found() {
     edit(&t).execute("UPDATE audit SET actor = 'someone-else' WHERE seq = 4", []).expect("edit");
     assert_eq!(ticked(&v).outcome, FullAuditOutcome::Tamper { seq: 4 });
 
-    // Deleted after the walk read it.
+    // A row deleted: the record names the first missing seq.
     let t2 = TestDir::new("full-check-gap");
     let v2 = vault_with_rows(&t2, 6);
     assert!(matches!(v2.verify_audit_chain_at(far()), AuditChainCheck::Ok { .. }));

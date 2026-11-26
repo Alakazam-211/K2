@@ -62,7 +62,7 @@ fn a_walk_passes_once_the_vault_check_after_it_is_clean() {
 }
 
 /// Walk ok, the vault's own check after it found row N: a gap at N (a row
-/// changed or deleted after the walk read it). Row 0 is the header.
+/// changed after the walk read it). Row 0 is the header.
 #[test]
 fn a_finding_after_the_walk_is_a_gap_at_its_row() {
     let rig = Rig::new();

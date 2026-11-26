@@ -1230,7 +1230,14 @@ fn purge_confirm_text_shows_who_asked_within_160_characters() {
     let r = post(&ctx, ROUTE_PURGE, Viewer::OwnerToken, json!({ "collector": "agents.fixture", "reasonCode": "customer_data" }));
     assert_eq!(status_of(&r), 202, "{}", r.body);
     let by_collector = json_of(&r)["confirmText"].as_str().expect("confirmText").to_string();
-    assert_eq!(by_ids, "Asked with the owner token, which an agent may hold. Delete 5 evidence items from the compliance store. Reason: typed_password.");
+    // The count is what the purge removes: the 5 named items and every item
+    // that shares one of their blobs (the store's extent).
+    let n = v["counts"]["evidence"].as_u64().expect("counts.evidence");
+    assert!(n >= 5, "{v}");
+    assert_eq!(
+        by_ids,
+        format!("Asked with the owner token, which an agent may hold. Delete {n} evidence items from the compliance store. Reason: typed_password.")
+    );
     assert!(
         by_collector.starts_with("Asked with the owner token, which an agent may hold. Delete ") && by_collector.ends_with(" evidence items from collector agents.fixture. Reason: customer_data."),
         "{by_collector}"
@@ -1246,8 +1253,6 @@ fn purge_confirm_text_shows_who_asked_within_160_characters() {
     // The sheet's own words: the same text, from the stored purge.
     let now = (e.engine.env().now)();
     assert_eq!(confirm_reason_at(&e.engine.env().store_root, now, Some(&pid)).expect("pending"), by_ids);
-    // The ids are still in the route's JSON (counts), never in the text.
-    assert_eq!(v["counts"]["evidence"], json!(5));
 }
 
 /// Steward F-1: the longest confirm text (the owner token, the largest

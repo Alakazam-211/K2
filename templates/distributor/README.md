@@ -219,10 +219,6 @@ a build don't follow the brand file yet.
   inert copy of the shell CLI that it never writes on a box of yours. So
   say "the daemon and the CLI carry no copy of the shell CLI and run no
   script", not "the build holds no shell CLI at all".
-- **The no-shell-CLI check takes time on this tag.** Step 7's
-  check-no-bash reads every byte of every program. On a release build it
-  took about 30 minutes over the five Linux programs, nearly all of it on
-  the daemon (about 190 MB). Allow for that in the step's time limit.
 - **Root helper wording.** The shared signed root helper writes our
   marker words into the database access file and the container generator
   on a box of yours (the comment lines that mark its own blocks). Neutral

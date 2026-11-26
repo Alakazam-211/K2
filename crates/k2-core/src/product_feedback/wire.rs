@@ -681,4 +681,98 @@ mod tests {
         assert_eq!(sent, vec!["alice"], "the label already went out");
         assert_eq!(zone_refresh_requests(), before + 2, "no refresh for those");
     }
+
+    /// A relay that answers by the X-K2-Subdomain it is sent: `full` gets
+    /// `full_answer`, any other name `other_answer` (both `(status, body)`).
+    /// Returns its base URL and the X-K2-Subdomain of every request read.
+    fn relay(
+        full: &'static str,
+        full_answer: (u16, &'static str),
+        other_answer: (u16, &'static str),
+    ) -> (String, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+        use std::io::{Read, Write};
+        let l = std::net::TcpListener::bind(("127.0.0.1", 0)).expect("bind");
+        let url = format!("http://127.0.0.1:{}", l.local_addr().expect("addr").port());
+        let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let s2 = seen.clone();
+        std::thread::spawn(move || {
+            for sock in l.incoming() {
+                let Ok(mut sock) = sock else { continue };
+                let _ = sock.set_read_timeout(Some(std::time::Duration::from_secs(5)));
+                let mut buf = Vec::new();
+                let mut chunk = [0u8; 4096];
+                let head = loop {
+                    let Ok(n) = sock.read(&mut chunk) else { break String::new() };
+                    if n == 0 {
+                        break String::new();
+                    }
+                    buf.extend_from_slice(&chunk[..n]);
+                    let t = String::from_utf8_lossy(&buf).to_string();
+                    if let Some(end) = t.find("\r\n\r\n") {
+                        let len: usize = t[..end]
+                            .lines()
+                            .find_map(|l| l.to_ascii_lowercase().strip_prefix("content-length:").map(|v| v.trim().parse().unwrap_or(0)))
+                            .unwrap_or(0);
+                        if buf.len() >= end + 4 + len {
+                            break t[..end].to_string();
+                        }
+                    }
+                };
+                let sub = head
+                    .lines()
+                    .find_map(|l| l.split_once(':').filter(|(k, _)| k.eq_ignore_ascii_case("x-k2-subdomain")).map(|(_, v)| v.trim().to_string()))
+                    .unwrap_or_default();
+                let (status, body) = if sub == full { full_answer } else { other_answer };
+                s2.lock().unwrap().push(sub);
+                let _ = write!(sock, "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+            }
+        });
+        (url, seen)
+    }
+
+    /// The zone retry over the k5 twin list (control hosts): the retry is
+    /// outside the host list, so the bare label goes out at most ONCE in
+    /// all, whichever host answers, and never after `subdomain_not_owned`.
+    /// A refusal is an answer: the next host is never asked about it; only
+    /// a failed connect moves on.
+    #[test]
+    fn the_zone_retry_sends_the_label_at_most_once_over_a_two_host_list() {
+        use crate::control_hosts::InOrder;
+        const FULL: &str = "alice.partner.example";
+        const ZONE: (u16, &str) = (403, r#"{"error":"subdomain_zone_not_owned"}"#);
+        const NOT_OWNED: (u16, &str) = (403, r#"{"error":"subdomain_not_owned"}"#);
+        const OK: (u16, &str) = (200, r#"{"token":"a.b.c","expiresAt":1800000000000}"#);
+        let assert_via = |list: &InOrder| with_zone_retry(FULL, "alice", |sub| fetch_token(list, "tok", sub, "aud", 0));
+        let seen = |s: &std::sync::Arc<std::sync::Mutex<Vec<String>>>| s.lock().unwrap().clone();
+        let closed = crate::test_env::ClosedPort::new();
+        let dead = format!("http://127.0.0.1:{}", closed.port());
+
+        // subdomain_not_owned from the first host: no retry, the second host never asked.
+        let (a, a_seen) = relay(FULL, NOT_OWNED, OK);
+        let (b, b_seen) = relay(FULL, OK, OK);
+        let r = assert_via(&InOrder::new(vec![a, b]));
+        assert_eq!(r, Err(TokenError::Refused("subdomain_not_owned".into())));
+        assert_eq!(seen(&a_seen), vec![FULL]);
+        assert!(seen(&b_seen).is_empty(), "a refusal is an answer: no next host");
+
+        // A zone refusal from the first host, every time: one label resend, to that host only.
+        let (a, a_seen) = relay(FULL, ZONE, ZONE);
+        let (b, b_seen) = relay(FULL, OK, OK);
+        let r = assert_via(&InOrder::new(vec![a, b]));
+        assert_eq!(r, Err(TokenError::Refused(crate::tunnel::names::ZONE_NOT_OWNED.into())));
+        assert_eq!(seen(&a_seen), vec![FULL, "alice"]);
+        assert!(seen(&b_seen).is_empty());
+
+        // The first host doesn't connect: the second answers both, and the label still goes out once.
+        let (b, b_seen) = relay(FULL, ZONE, ZONE);
+        let r = assert_via(&InOrder::new(vec![dead.clone(), b]));
+        assert_eq!(r, Err(TokenError::Refused(crate::tunnel::names::ZONE_NOT_OWNED.into())));
+        assert_eq!(seen(&b_seen), vec![FULL, "alice"], "at most one bare-label send in all");
+
+        // And the label's answer is used when it is a token.
+        let (b, b_seen) = relay(FULL, ZONE, OK);
+        let r = assert_via(&InOrder::new(vec![dead, b])).expect("the label is vouched for");
+        assert_eq!(r.token, "a.b.c");
+        assert_eq!(seen(&b_seen), vec![FULL, "alice"]);
+    }
 }

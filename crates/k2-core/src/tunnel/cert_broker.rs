@@ -259,7 +259,19 @@ pub fn request_cert(
     subdomain: &str,
     token: &str,
 ) -> Result<String, BrokerError> {
-    let urls = broker_urls();
+    request_cert_at(&broker_urls(), csr_pem, subdomain, token)
+}
+
+/// [`request_cert`] to the hosts in `urls`, in order (the next one only
+/// when one fails to connect). Every host is asked through the ONE
+/// [`http_client`]: redirects never followed, the issue timeout, and each
+/// answer read through [`read_answer`] (at most [`MAX_ANSWER`] bytes).
+pub(crate) fn request_cert_at(
+    urls: &crate::control_hosts::InOrder,
+    csr_pem: &str,
+    subdomain: &str,
+    token: &str,
+) -> Result<String, BrokerError> {
     let client = http_client()?;
 
     let body = serde_json::json!({

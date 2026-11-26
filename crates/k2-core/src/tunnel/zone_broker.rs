@@ -751,6 +751,44 @@ mod tests {
         }
     }
 
+    /// The k5 twin list (control hosts): EVERY host request_cert reaches,
+    /// the second one after the first fails to connect too, is asked
+    /// through the one no-redirect, capped client. A redirect from the
+    /// second host is an error and its target gets nothing; an oversized
+    /// answer from it is refused; a redirect from the FIRST host is an
+    /// answer, so the second host is never asked.
+    #[test]
+    fn every_host_in_the_broker_list_uses_the_no_redirect_capped_client() {
+        use crate::control_hosts::InOrder;
+        use std::sync::atomic::Ordering::SeqCst;
+        let closed = crate::test_env::ClosedPort::new();
+        let dead = format!("http://127.0.0.1:{}/cert", closed.port());
+        let (target_url, target_hits) = serve(http("200 OK", "", r#"{"cert":"x","names":[]}"#));
+        for code in ["307 Temporary Redirect", "308 Permanent Redirect"] {
+            let (url, hits) = serve(http(code, &format!("Location: {target_url}\r\n"), ""));
+            let r = cert_broker::request_cert_at(&InOrder::new(vec![dead.clone(), url]), "CSR", "alice", "tok_secret");
+            assert!(r.is_err(), "{code}: the second host's redirect is an error: {r:?}");
+            assert_eq!(hits.load(SeqCst), 1, "{code}: the second host was asked once");
+        }
+        assert_eq!(target_hits.load(SeqCst), 0, "the redirect target got no request");
+
+        let big = format!(r#"{{"cert":"{}"}}"#, "A".repeat(cert_broker::MAX_ANSWER as usize));
+        let (url, hits) = serve(http("200 OK", "", &big));
+        match cert_broker::request_cert_at(&InOrder::new(vec![dead.clone(), url]), "CSR", "alice", "tok") {
+            Err(BrokerError::Protocol(d)) => assert!(d.contains("longer than"), "{d}"),
+            other => panic!("the second host's oversized answer must be refused: {other:?}"),
+        }
+        assert_eq!(hits.load(SeqCst), 1);
+
+        let (first, first_hits) = serve(http("307 Temporary Redirect", &format!("Location: {target_url}\r\n"), ""));
+        let (second, second_hits) = serve(http("200 OK", "", r#"{"cert":"x"}"#));
+        let r = cert_broker::request_cert_at(&InOrder::new(vec![first, second]), "CSR", "alice", "tok_secret");
+        assert!(r.is_err(), "the first host's redirect is its answer: {r:?}");
+        assert_eq!(first_hits.load(SeqCst), 1);
+        assert_eq!(second_hits.load(SeqCst), 0, "an answer, even a redirect, never moves on to the next host");
+        assert_eq!(target_hits.load(SeqCst), 0, "the redirect target got no request");
+    }
+
     /// Note 4: an unreachable broker on a zone request says so in the zone's
     /// words, never the k2.dev path's "refusing to start E2E TLS".
     #[test]

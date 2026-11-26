@@ -1,7 +1,7 @@
 ---
 k2_skill: k2-cli
 skill_version: 69
-skill_checksum: 26b2a2aadd09e505
+skill_checksum: 95cb8d3cce068218
 name: k2-cli
 description: K2 CLI reference — msg, inbox, activity, connections, heartbeat, remind. Use it for remind me, reminder, alarm, follow up later, at <time>, every morning, schedule, cron
 ---

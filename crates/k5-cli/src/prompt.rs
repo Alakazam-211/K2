@@ -350,7 +350,12 @@ mod cancel {
 fn getpass_on(fd: i32, prompt_text: &str) -> Getpass {
     // As Python's: the echo off first (`TCSAFLUSH`), so nothing typed
     // after the prompt shows, then the prompt.
-    let echo = NoEcho::start_as(fd, Quiet::Getpass);
+    let echo = NoEcho::try_start(fd, Quiet::Getpass);
+    // The settings were read but the echo stayed on: say so before the
+    // prompt, as Python's getpass warns when it can't turn the echo off.
+    if let Some(lines) = echo_warning(&echo) {
+        crate::out::stderr_line(lines);
+    }
     let caught = cancel::Caught::start();
     write_fd(fd, prompt_text.as_bytes());
     let got = getpass_line(fd);
@@ -681,6 +686,12 @@ impl NoEcho {
     }
 
     fn start_as(fd: i32, how: Quiet) -> Option<NoEcho> {
+        NoEcho::try_start(fd, how).ok()
+    }
+
+    /// [`NoEcho::start_as`], saying why the echo stayed on
+    /// ([`EchoOff`]).
+    fn try_start(fd: i32, how: Quiet) -> Result<NoEcho, EchoOff> {
         use std::sync::atomic::Ordering;
         // The action echo goes off with, and the one it comes back with.
         let (off, set, action) = match how {
@@ -694,7 +705,7 @@ impl NoEcho {
         let mut saved = std::mem::MaybeUninit::<libc::termios>::uninit();
         // SAFETY: tcgetattr fills the struct when it returns 0.
         if unsafe { libc::tcgetattr(fd, saved.as_mut_ptr()) } != 0 {
-            return None;
+            return Err(EchoOff::NoSettings);
         }
         let saved = unsafe { saved.assume_init() };
         let mut quiet = saved;
@@ -724,10 +735,34 @@ impl NoEcho {
             before,
         };
         if unsafe { libc::tcsetattr(fd, set, &quiet) } != 0 {
-            return None;
+            // The guard goes: the settings and handlers as they were.
+            return Err(EchoOff::NotSet);
         }
-        Some(guard)
+        Ok(guard)
     }
+}
+
+/// Why [`NoEcho::try_start`] left the echo on.
+#[cfg(unix)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum EchoOff {
+    /// The settings couldn't be read (no terminal).
+    NoSettings,
+    /// They were read, but turning the echo off failed.
+    NotSet,
+}
+
+/// Python's getpass's two lines when it can't turn the echo off (its
+/// `GetPassWarning`, without Python's file and line, as
+/// `connect::login::NO_TTY_WARNING` words it, then its own second line).
+pub const ECHO_WARNING: &str =
+    "Warning: Can not control echo on the terminal.\nWarning: Password input may be echoed.";
+
+/// The warning for a getpass read on a terminal whose settings were read
+/// but whose echo stayed on; none otherwise.
+#[cfg(unix)]
+fn echo_warning(r: &Result<NoEcho, EchoOff>) -> Option<&'static str> {
+    matches!(r, Err(EchoOff::NotSet)).then_some(ECHO_WARNING)
 }
 
 #[cfg(unix)]
@@ -907,6 +942,28 @@ mod tests {
         assert_eq!(reader.join().unwrap(), Getpass::Cancelled);
         assert_eq!(lflag(fd), before);
         drop(far);
+    }
+
+    /// getpass warns only when the settings were read and the echo stayed
+    /// on; not off a terminal (its other path), not when the echo went off.
+    #[cfg(unix)]
+    #[test]
+    fn getpass_warns_when_the_echo_stays_on() {
+        use std::os::fd::AsRawFd;
+        assert_eq!(echo_warning(&Err(EchoOff::NotSet)), Some(ECHO_WARNING));
+        assert_eq!(
+            ECHO_WARNING.lines().last(),
+            Some("Warning: Password input may be echoed.")
+        );
+        let null = std::fs::File::open("/dev/null").unwrap();
+        let off = NoEcho::try_start(null.as_raw_fd(), Quiet::Getpass);
+        assert!(matches!(off, Err(EchoOff::NoSettings)));
+        assert_eq!(echo_warning(&off), None);
+        let (_master, far) = pty();
+        let on = NoEcho::try_start(far.as_raw_fd(), Quiet::Getpass);
+        assert!(on.is_ok());
+        assert_eq!(echo_warning(&on), None);
+        drop(on);
     }
 
     /// Not a terminal: nothing to turn off.

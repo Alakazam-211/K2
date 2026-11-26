@@ -19,6 +19,9 @@ FLAGS (login)
   --token <jwt>       The same on the command line, where every account on
                       this computer can see it while the command runs
   --subdomain <label> Skip the interactive picker
+                      A server's name is public: its certificate is listed
+                      in public certificate logs, so anyone can see
+                      <label>.k2.dev exists. Don't put anything private in it.
   --help, -h          This help
 
 Nested Pro subdomains / plan status live under `k2 publish` (not here).

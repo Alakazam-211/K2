@@ -3,7 +3,7 @@ k2 study ci-release — signed release builds on K2 Compute (k2 ci release)
 
   The words:
     node owner  the K2 server that owns the compute nodes (often K2's own,
-                e.g. rosson.k2.dev); not this server's owner
+                e.g. alex.k2.dev); not this server's owner
     seat        the node owner's nodes this server may use, under a lane
                 (its rules: CI tier, secrets, limits); the node owner
                 approves one per client server

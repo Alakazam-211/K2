@@ -82,7 +82,7 @@ for args in "publish secret --help" "publish secret add --help" "publish secret 
     out="$(k2n $args 2>&1)" || fail "$args exited non-zero: $out"
     <<<"$out" head -1 | grep -Fq "k2 publish secret — vault secrets a published service gets" || fail "$args: $out"
     for want in "--scope <s>" "--as env|file" "--env-name X" "--file-name F" \
-        "k2 publish secret add mpc-progress MPC_PROGRESS_PIN --as env" "with --scope ws:k2-cores added" \
+        "k2 publish secret add mpc-progress MPC_PROGRESS_PIN --as env" "with --scope ws:acme-shop added" \
         "k2 permission request vault.share-service as=file|env secret=NAME service=<service>" "k2 app restart <app>"; do
         <<<"$out" grep -Fq -- "$want" || fail "$args lacks '$want': $out"
     done

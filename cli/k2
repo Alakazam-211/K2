@@ -49799,6 +49799,10 @@ USAGE
   k2 tunnel subdomains [--json]
   k2 tunnel boot-status [ghost|compat]   what strangers see on /boot-status (Owner/Admin to set)
 
+  A server's name is public: its certificate is listed in public
+  certificate logs, so anyone can see <label>.k2.dev exists. Don't put
+  anything private in it.
+
 RELAYS (which relay this box dials)
   The built-in relay is relay.k2.dev (since 0.46.6; before, a fixed IP,
   178.156.232.105). k2.dev may hand out a list of relays instead; it is
@@ -50365,7 +50369,7 @@ Example: a status page that won't start without MPC_PROGRESS_PIN
   k2 publish secret add mpc-progress MPC_PROGRESS_PIN --as env
   k2 publish start mpc-progress
   (A person gave the secret? The owner runs the first line in their own
-  terminal with --scope ws:k2-cores added.)
+  terminal with --scope ws:acme-shop added.)
 More: k2 vault grant --help, k2 study vault
 EOF
 }
@@ -55289,6 +55293,9 @@ FLAGS (login)
   --token <jwt>       The same on the command line, where every account on
                       this computer can see it while the command runs
   --subdomain <label> Skip the interactive picker
+                      A server's name is public: its certificate is listed
+                      in public certificate logs, so anyone can see
+                      <label>.k2.dev exists. Don't put anything private in it.
   --help, -h          This help
 
 Nested Pro subdomains / plan status live under `k2 publish` (not here).
@@ -69141,7 +69148,7 @@ k2 study ci-release — signed release builds on K2 Compute (k2 ci release)
 
   The words:
     node owner  the K2 server that owns the compute nodes (often K2's own,
-                e.g. rosson.k2.dev); not this server's owner
+                e.g. alex.k2.dev); not this server's owner
     seat        the node owner's nodes this server may use, under a lane
                 (its rules: CI tier, secrets, limits); the node owner
                 approves one per client server
@@ -71691,7 +71698,7 @@ MOVING TO ANOTHER BOX
 GIVING A SECRET TO ANOTHER AGENT
   Never paste it into k2 msg (K2 now redacts known values there anyway).
   Send it by name: k2 vault send STRIPE_KEY --to ops --note "refund job"
-  (or --to ops::larkspur.k2.dev on another server; or k2 msg ops "…" --secret
+  (or --to ops::globex.k2.dev on another server; or k2 msg ops "…" --secret
   STRIPE_KEY). You never handle the value; it moves vault to vault, sealed
   to the other server's vault across servers.
   It arrives pending: K2 puts a card on that agent's Thread for a person
@@ -73156,6 +73163,9 @@ WHAT THE CLI TOUCHES
   k2 connect login|status|logout
              pair a purchased hostname to THIS device. Account
              session is local; password is never stored.
+             A server's name is public: its certificate is listed in
+             public certificate logs, so anyone can see <label>.k2.dev
+             exists. Don't put anything private in it.
   k2 tunnel  the device tunnel once paired (start/stop/status).
   k2 publish nested hostname for a port ALREADY listening, or a
              daemon-owned process. Two lists: processes vs DNS labels.

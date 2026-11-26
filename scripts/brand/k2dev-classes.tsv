@@ -33,14 +33,16 @@ string	k2\.dev/dashboard	contacted	visible	the dashboard, a link a person opens
 #
 # A box's and an App's addresses in the zone: the tunnel serves them, a
 # person opens them and peers dial them.
+string	<label>\.k2\.dev	identifier	visible	a server's name as a pattern in prose (its certificate is in public logs, so anyone can see <label>.k2.dev exists): an example, not an address dialed
 string	(https://)?(\*|<[a-z_-]+>|\{[a-z_]+\})\.k2\.dev(/[^\s]*)?	contacted	visible	a box's own address in the zone (<box>.k2.dev, <sub>.k2.dev, *.k2.dev)
 string	(https://)?([a-z0-9-]*(<[a-z_-]+>|\{[a-z_]+\})[a-z0-9-]*\.)+(<[a-z_-]+>\.)?k2\.dev(/[^\s]*)?	contacted	visible	an App's or a service's address under a box (<app>.<box>.k2.dev, turn-<label>.k2.dev, chat.<box>.k2.dev)
 string	(https://)?<[a-z_-]+>\.app\.k2\.dev(/[^\s]*)?	contacted	visible	an App's address on the K2 edge (<sub>.app.k2.dev): a person opens it
+string	(wss://|https://)?voice\.<[a-z_-]+>\.k2\.dev(/[^\s]*)?	contacted	visible	a box's voice service (voice.<label>.k2.dev): the app dials it over a WebSocket; in --schema it is hidden, like every --schema string
 string	(https://)?(chat|meet|hearth|web|turn|x\.chat)\.<[a-z_-]+>\.k2\.dev(:[0-9]+)?(/[^\s]*)?	contacted	visible	a named service under a box (chat.<box>.k2.dev, turn.<label>.k2.dev:443)
 #
 # Example names in help text: a sample box, peer or App a person reads;
 # the program dials only what a person types.
-string	(https://)?(a|b|x|z|h|me|you|box|host|other|acme|globex|example|[abc]\.acme|a\.b|jobs\.you|label\.user|owner\.example|box\.example)\.k2\.dev(/[^\s]*)?	identifier	visible	an example box, peer or App in help text: a sample name, not one the program dials
+string	(https://)?(a|b|x|z|h|me|you|box|alex|host|other|acme|globex|example|[abc]\.acme|a\.b|jobs\.you|label\.user|owner\.example|box\.example)\.k2\.dev(/[^\s]*)?	identifier	visible	an example box, peer or App in help text: a sample name, not one the program dials
 #
 # The zone named in prose (a k2.dev account, a k2.dev subdomain).
 string	k2\.dev	identifier	visible	the zone named in prose: a name in text, nothing is dialed by it

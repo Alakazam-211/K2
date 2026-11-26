@@ -20,6 +20,10 @@ USAGE
   k2 tunnel subdomains [--json]
   k2 tunnel boot-status [ghost|compat]   what strangers see on /boot-status (Owner/Admin to set)
 
+  A server's name is public: its certificate is listed in public
+  certificate logs, so anyone can see <label>.k2.dev exists. Don't put
+  anything private in it.
+
 RELAYS (which relay this box dials)
   The built-in relay is relay.k2.dev (since 0.46.6; before, a fixed IP,
   178.156.232.105). k2.dev may hand out a list of relays instead; it is

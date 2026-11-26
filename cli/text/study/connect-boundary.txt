@@ -10,6 +10,9 @@ WHAT THE CLI TOUCHES
   k2 connect login|status|logout
              pair a purchased hostname to THIS device. Account
              session is local; password is never stored.
+             A server's name is public: its certificate is listed in
+             public certificate logs, so anyone can see <label>.k2.dev
+             exists. Don't put anything private in it.
   k2 tunnel  the device tunnel once paired (start/stop/status).
   k2 publish nested hostname for a port ALREADY listening, or a
              daemon-owned process. Two lists: processes vs DNS labels.

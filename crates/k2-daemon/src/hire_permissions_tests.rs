@@ -636,7 +636,7 @@ fn k2_agent_hire_records_the_hirer_and_its_port_grants_rely_on_it() {
                 |r| r.get(0),
             )
             .expect("the owner's hire is ledgered too");
-        assert_eq!(actor, "owner");
+        assert_eq!(actor, "owner-token", "the owner's credential, as HireCaller::actor names it");
     }
     // The hirer (unfenced) can grant its hire a port; an unrelated agent can't.
     let (stranger, stranger_who) = hiring_agent("stranger");

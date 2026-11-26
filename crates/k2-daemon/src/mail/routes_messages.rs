@@ -2511,6 +2511,8 @@ Fixture body.\r\n";
         marks: std::sync::atomic::AtomicUsize,
         hold: Mutex<bool>,
         released: std::sync::Condvar,
+        /// How many of the next downloads fail (a made-up IMAP error).
+        failures: std::sync::atomic::AtomicUsize,
     }
 
     impl CountingImap {
@@ -2527,17 +2529,26 @@ Fixture body.\r\n";
         fn marks(&self) -> usize {
             self.marks.load(std::sync::atomic::Ordering::SeqCst)
         }
-        fn download(&self) -> external::RawEmail {
-            self.downloads.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        fn download(&self) -> Result<external::RawEmail, String> {
+            use std::sync::atomic::Ordering;
+            self.downloads.fetch_add(1, Ordering::SeqCst);
             let mut held = self.hold.lock().unwrap();
             while *held {
                 held = self.released.wait(held).unwrap();
             }
-            external::RawEmail {
+            drop(held);
+            if self
+                .failures
+                .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
+                .is_ok()
+            {
+                return Err("made-up IMAP failure".to_string());
+            }
+            Ok(external::RawEmail {
                 received_at_iso: "2026-01-02T03:04:05Z".to_string(),
                 unread: true,
                 raw: RAW_TEST_MESSAGE.to_vec(),
-            }
+            })
         }
     }
 
@@ -2564,7 +2575,7 @@ Fixture body.\r\n";
             _password: &str,
             _uid_token: &str,
         ) -> Result<Option<external::RawEmail>, String> {
-            Ok(Some(self.download()))
+            self.download().map(Some)
         }
         fn mark_seen(
             &self,
@@ -2581,7 +2592,7 @@ Fixture body.\r\n";
             _password: &str,
             _uid_token: &str,
         ) -> Result<Option<external::RawEmail>, String> {
-            let raw = self.download();
+            let raw = self.download()?;
             self.marks.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             Ok(Some(raw))
         }
@@ -2612,6 +2623,15 @@ Fixture body.\r\n";
         (external::ExternalImapBackend::new(row, String::new(), ops), id)
     }
 
+    /// Lets held downloads go even when an assert fails, so a thread
+    /// scope can join its threads and the test fails instead of hanging.
+    struct ReleaseOnDrop<'a>(&'a CountingImap);
+    impl Drop for ReleaseOnDrop<'_> {
+        fn drop(&mut self) {
+            self.0.release();
+        }
+    }
+
     fn wait_until(what: &str, mut f: impl FnMut() -> bool) {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
         while !f() {
@@ -2632,14 +2652,6 @@ Fixture body.\r\n";
         let (backend, acct) = counting_backend(ops.clone());
         let key = raw_read::RawKey::new(&acct, "uid:7:1");
         let reads = raw_read::raw_reads();
-        /// Lets held downloads go even when an assert fails, so the scope
-        /// can join its threads and the test fails instead of hanging.
-        struct ReleaseOnDrop<'a>(&'a CountingImap);
-        impl Drop for ReleaseOnDrop<'_> {
-            fn drop(&mut self) {
-                self.0.release();
-            }
-        }
         std::thread::scope(|s| {
             let _release = ReleaseOnDrop(&ops);
             let first = s.spawn(|| read_raw_with_backend(&backend, &acct, "uid:7:1", "tok", false));
@@ -2717,5 +2729,97 @@ Fixture body.\r\n";
 
         cleanup_project(&project_id);
         cleanup_project(&project2);
+    }
+
+    #[test]
+    fn raw_read_error_reaches_only_that_fetchs_waiters_and_is_never_cached() {
+        let ops = std::sync::Arc::new(CountingImap::held());
+        ops.failures.store(1, std::sync::atomic::Ordering::SeqCst);
+        let (backend, acct) = counting_backend(ops.clone());
+        let key = raw_read::RawKey::new(&acct, "uid:7:5");
+        let reads = raw_read::raw_reads();
+        std::thread::scope(|s| {
+            let _release = ReleaseOnDrop(&ops);
+            let first = s.spawn(|| read_raw_with_backend(&backend, &acct, "uid:7:5", "tok", false));
+            wait_until("the first read to start its fetch", || reads.joiners(&key) == Some(0));
+            let second = s.spawn(|| read_raw_with_backend(&backend, &acct, "uid:7:5", "tok", false));
+            wait_until("the second read to join it", || reads.joiners(&key) == Some(1));
+            ops.release();
+            for r in [first.join().expect("first"), second.join().expect("second")] {
+                assert_eq!(r.status, "502 Bad Gateway", "{}", r.body);
+                assert_eq!(body_json(&r)["error"]["code"], "engine");
+                assert!(r.body.contains("made-up IMAP failure"), "{}", r.body);
+            }
+        });
+        assert_eq!(ops.downloads(), 1, "both waiters got the one fetch's error");
+        assert!(!reads.cached().contains(&key), "an error is never cached");
+        // The next read is a new fetch, and it succeeds: the error did not stick.
+        let next = read_raw_with_backend(&backend, &acct, "uid:7:5", "tok", false);
+        assert_eq!(raw_bytes(&next), RAW_TEST_MESSAGE);
+        assert_eq!(ops.downloads(), 2, "the read after a failed fetch fetches again");
+    }
+
+    #[test]
+    fn raw_read_revoked_access_is_refused_on_the_next_read_even_when_cached() {
+        let _g = crate::mail::mail_server_test_lock();
+        clear_mail_server();
+        let (name, path) = unique("raw-rvk");
+        let reader = insert_project(&name, &path);
+        let (name2, path2) = unique("raw-rvk-own");
+        let owner = insert_project(&name2, &path2);
+        let shared = format!("shared@{name2}.example");
+        let acct = format!("acc-rvk-{}", uuid::Uuid::new_v4().simple());
+        seed_address(&owner, &shared, "active", Some(&acct));
+        let inbox_id: String = {
+            let db = k2_core::db::shared();
+            let conn = db.lock();
+            let id = conn
+                .query_row(
+                    "SELECT id FROM mail_addresses WHERE address = ?1",
+                    rusqlite::params![shared],
+                    |r| r.get(0),
+                )
+                .expect("seeded address id");
+            conn.execute(
+                "INSERT INTO mail_inbox_grants (source, inbox_id, project_id, level, created_at) \
+                 VALUES ('hosted', ?1, ?2, 'read', 100)",
+                rusqlite::params![id, reader],
+            )
+            .expect("grant read");
+            id
+        };
+        // The message is cached (as an earlier read would leave it).
+        let ops = std::sync::Arc::new(CountingImap::default());
+        let (backend, handle) = counting_backend(ops.clone());
+        let key = raw_read::RawKey::new(&acct, "M1");
+        raw_read::raw_reads()
+            .read(&key, false, || backend.fetch_raw_message(&handle, "M1", false))
+            .expect("fill the cache");
+        let token = messages::encode_message_id(&shared, "M1");
+        let read = || handle_read(&params(&[("project", &path), ("id", &token), ("raw", "1")]));
+
+        // With the grant the read gate passes (this test box has no mail
+        // server, so the answer after the gate is 503, never not_found).
+        let before = read();
+        assert_eq!(before.status, "503 Service Unavailable", "{}", before.body);
+
+        // Revoke, and the very next read is refused, cache or not.
+        {
+            let db = k2_core::db::shared();
+            let conn = db.lock();
+            conn.execute(
+                "DELETE FROM mail_inbox_grants WHERE source = 'hosted' AND inbox_id = ?1 AND project_id = ?2",
+                rusqlite::params![inbox_id, reader],
+            )
+            .expect("revoke");
+        }
+        assert!(raw_read::raw_reads().cached().contains(&key), "still cached");
+        let after = read();
+        assert_eq!(after.status, "404 Not Found", "{}", after.body);
+        assert_eq!(body_json(&after)["error"]["code"], "not_found");
+        assert!(body_json(&after).get("rawBase64").is_none(), "{}", after.body);
+
+        cleanup_project(&reader);
+        cleanup_project(&owner);
     }
 }

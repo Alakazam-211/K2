@@ -10,7 +10,7 @@ vi.mock('@tauri-apps/api/event', () => ({ emit: vi.fn(async () => {}), listen: v
 
 import { ReportCard, DEPTH_INDENT, rowColumns } from './ReportCard'
 import { STATUS_SLOT_PX } from '@/components/AgentStatus/StatusGlyphs'
-import { COMPLIANCE_STATUS_COLOR } from '@/components/AgentStatus/ComplianceStatusGlyphs'
+import { COMPLIANCE_STATUS_COLOR, COMPLIANCE_STATUS_TEXT_COLOR } from '@/components/AgentStatus/ComplianceStatusGlyphs'
 import {
   COMPLIANCE_FIXTURE_NAMES,
   fixtureComplianceClient,
@@ -100,13 +100,21 @@ describe('status glyphs', () => {
         expect(g.querySelector('[data-glyph-mark="question"]')).not.toBeNull()
       }
     }
+    // A shape takes the status colour itself: a shape needs only 3:1.
     expect(COMPLIANCE_STATUS_COLOR).toEqual({
       pass: 'var(--color-status-ok)',
       gap: 'var(--color-status-warn-amber)',
       unknown: 'var(--color-text-muted)',
     })
+    // The word takes the same hue's -soft ink: text needs 4.5:1, which the
+    // base ok and amber miss on the light palettes.
+    expect(COMPLIANCE_STATUS_TEXT_COLOR).toEqual({
+      pass: 'var(--color-status-ok-soft)',
+      gap: 'var(--color-status-warn-amber-soft)',
+      unknown: 'var(--color-text-muted)',
+    })
     // Gap is amber, never red; the agent StatusGlyph set isn't on the card.
-    expect(container.innerHTML).not.toContain('--color-status-error)')
+    expect(container.innerHTML).not.toContain('--color-status-error')
     expect(container.querySelector('[data-status-shape]')).toBeNull()
   })
 
@@ -125,7 +133,7 @@ describe('status glyphs', () => {
 })
 
 describe('status words', () => {
-  it.each(THEMES)('each word is lower case, at row text size, in its shape’s colour (%s)', async (theme) => {
+  it.each(THEMES)('each word is lower case, at row text size, in its shape’s hue: the shape in the status colour, the word in the readable -soft ink (%s)', async (theme) => {
     setTheme(theme)
     await show('expected-current-build')
     expandAll()
@@ -136,10 +144,10 @@ describe('status words', () => {
       expect(STATUSES).toContain(status)
       expect(status).toBe(status.toLowerCase())
       expect(w.classList.contains('type-row')).toBe(true)
-      expect(w.style.color).toBe(COMPLIANCE_STATUS_COLOR[status])
+      expect(w.style.color).toBe(COMPLIANCE_STATUS_TEXT_COLOR[status])
       const glyph = w.parentElement!.querySelector<SVGElement>('svg[data-compliance-glyph]')!
       expect(glyph.getAttribute('data-compliance-glyph')).toBe(status)
-      expect(glyph.style.color).toBe(w.style.color)
+      expect(glyph.style.color).toBe(COMPLIANCE_STATUS_COLOR[status])
     }
   })
 })

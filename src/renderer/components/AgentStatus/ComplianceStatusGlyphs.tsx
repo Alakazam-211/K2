@@ -7,15 +7,27 @@
 //   pass     filled circle with a tick        --color-status-ok
 //   gap      filled triangle with "!"         --color-status-warn-amber (a finding, not an outage: never red)
 //   unknown  hollow dashed circle with "?"    --color-text-muted (no evidence yet, not failing)
+// The word beside a shape takes the same hue in its readable -soft ink.
 
 import { STATUS_SLOT_PX } from './StatusGlyphs'
 
 export type ComplianceGlyphStatus = 'pass' | 'gap' | 'unknown'
 
-/** Each status's colour token: the shape and its word share it. */
+/** Each status's shape colour: the status colour itself. A shape only needs
+ *  3:1 against its ground, which the base status colours clear. */
 export const COMPLIANCE_STATUS_COLOR: Record<ComplianceGlyphStatus, string> = {
   pass: 'var(--color-status-ok)',
   gap: 'var(--color-status-warn-amber)',
+  unknown: 'var(--color-text-muted)',
+}
+
+/** Each status's word colour: the same hue in its -soft text ink, the house
+ *  idiom for status words, because text needs 4.5:1 and the base ok and
+ *  amber are too light for that on the light palettes. Muted text already
+ *  reads as text. */
+export const COMPLIANCE_STATUS_TEXT_COLOR: Record<ComplianceGlyphStatus, string> = {
+  pass: 'var(--color-status-ok-soft)',
+  gap: 'var(--color-status-warn-amber-soft)',
   unknown: 'var(--color-text-muted)',
 }
 

@@ -6,7 +6,7 @@
 
 import React, { useCallback, useEffect, useId, useMemo, useState } from 'react'
 import { Button, Callout, Segmented, Surface, floatMaterial } from '@/components/ui'
-import { ComplianceStatusGlyph, COMPLIANCE_STATUS_COLOR } from '@/components/AgentStatus/ComplianceStatusGlyphs'
+import { ComplianceStatusGlyph, COMPLIANCE_STATUS_TEXT_COLOR } from '@/components/AgentStatus/ComplianceStatusGlyphs'
 import { formatRelativeTime } from '@/lib/format-relative-time'
 import { useConnectHostStore } from '@/stores/connect-host'
 import { SETTING_LIST_ROW_HOVER, SETTING_ROW_HINT, SettingsLoadState } from '../../controls/SettingControls'
@@ -132,10 +132,12 @@ function StatusCell({ status, onOpen }: { status: ComplianceStatus; onOpen: () =
           onOpen()
         }}
         className="inline-flex items-center gap-1.5 no-drag cursor-pointer outline-none"
-        style={{ color: COMPLIANCE_STATUS_COLOR[status] }}
+        style={{ color: COMPLIANCE_STATUS_TEXT_COLOR[status] }}
       >
         <ComplianceStatusGlyph status={status} />
-        <span data-status-word="" className="type-row" style={{ color: COMPLIANCE_STATUS_COLOR[status] }}>
+        {/* The shape in the status colour (3:1 is enough for a shape); the
+            word in the same hue's readable -soft ink. */}
+        <span data-status-word="" className="type-row" style={{ color: COMPLIANCE_STATUS_TEXT_COLOR[status] }}>
           {status}
         </span>
       </button>

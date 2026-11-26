@@ -214,6 +214,16 @@ k2_check_bundled_dfn3() {
     echo "  DeepFilterNet3 weights bundled (sha256 ${want:0:12}…)."
 }
 
+# k2_check_bundled_notices <app-path>: the app's copy of
+# resources/THIRD-PARTY-NOTICES.md and resources/notices/*: the tree's bytes,
+# its links to K2's source at this version's tag (release.sh Step 1 writes
+# it), never the placeholder v<version>. Run from the repo root.
+k2_check_bundled_notices() {
+    local app="$1"
+    bash scripts/check-third-party-notices.sh --app "$app/Contents/Resources" \
+        || { echo "FATAL: K2.app's third-party notices (above)" >&2; return 1; }
+}
+
 # k2_build_mac_binaries <app-path>   e.g. target/release/bundle/macos/K2.app
 # Returns non-zero (after a FATAL line) on any failure.
 k2_build_mac_binaries() {
@@ -279,6 +289,7 @@ k2_build_mac_binaries() {
     fi
 
     k2_check_bundled_dfn3 "$app/Contents/Resources" || return 1
+    k2_check_bundled_notices "$app" || return 1
 
     local bin
     for bin in k2-daemon k2-power-helper k2-ptyd k2-export k2-deckrender k2-scenerender k2-node k2-menubar k2-deskd; do

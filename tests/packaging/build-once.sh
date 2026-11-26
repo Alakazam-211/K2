@@ -203,6 +203,9 @@ run_step2() {
         k2_daemon_helper_verify() { [ -x "$(k2_daemon_helper_exe "$1")" ]; }
         k2_screen_helper_verify() { [ -x "$(k2_screen_helper_exe "$1")" ]; }
         assert_daemon_oauth_not_placeholder() { [ -x "$1" ]; }
+        # The notices step (its own test: tests/packaging/third-party-
+        # notices.sh): recorded, with the app it was given.
+        k2_check_bundled_notices() { printf '%s\n' "$1" > "$MEET/notices"; }
         k2_build_mac_binaries "target/release/bundle/macos/K2.app"
     ) > "$log" 2>&1
 }
@@ -222,6 +225,8 @@ pass_or 'grep -qx "target= jobs=7" "$CALLS.env"' \
 pass_or '[ -e "$proj/target/release/bundle/dmg/bundle_dmg.sh" ] && [ ! -e "$proj/target/tauri/release/bundle" ] && [ ! -e "$proj/target/release/bundle/macos/K2.app/Contents/MacOS/stale-file" ]' \
     "the fresh tauri bundle replaces target/release/bundle (DMG script included, stale bundle gone)" "$(ls -R "$proj/target" | head -30)"
 pass_or 'grep -q "^  \[tauri\] tauri: Finished release" "$work/step2.log"' "tauri's output is prefixed [tauri]" "$(cat "$work/step2.log")"
+pass_or '[ "$(cat "$MEET/notices" 2>/dev/null)" = "target/release/bundle/macos/K2.app" ]' \
+    "Step 2 checks the app's third-party notices (k2_check_bundled_notices) once the bundle is in place" "$(cat "$MEET/notices" 2>/dev/null)"
 # The release path maps (scripts/lib/build-paths.sh) reach both builds, the
 # same flags, $HOME first and the checkout after it.
 # Every cargo call (the sidecars, then k5-cli) runs under the same maps.

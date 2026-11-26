@@ -2711,8 +2711,8 @@ section 3.2) is the upstream file at the URL and commit in the table, which
 anyone can get there; it also ships in the app under `resources/notices/`,
 byte for byte (the file and its sha256 in the row). Both that upstream
 original and tm-grammars' converted form are also in K2's public source
-tree at each release's tag, at the K2 links in the row (a release build
-fills in its own version as the tag). The app takes the three grammars from
+tree at each release's tag, at the K2 links in the row (each release
+writes its own tag into them). The app takes the three grammars from
 the npm package `@shikijs/langs` 4.0.2
 (https://www.npmjs.com/package/@shikijs/langs/v/4.0.2): `dist/bird2.mjs`,
 `dist/hcl.mjs` and `dist/terraform.mjs`, which the app's build bundles and
@@ -2732,9 +2732,9 @@ licences don't allow shipping are left out of the bundle:
 | `po` | [textmate/gettext.tmbundle/Syntaxes/Gettext.tmLanguage](https://github.com/textmate/gettext.tmbundle/blob/08bb69558d82ada8d4f36b8869f871ce69014749/Syntaxes/Gettext.tmLanguage) at `08bb69558d82ada8d4f36b8869f871ce69014749` | TextMate bundle grant: `README.mdown`, its License section to the end of the file | `shiki-po-LICENSE` | `192c2900d6b509c3f962c377e0c46b0bb39e8615c2b97170bb6607904c2f1ff5` |
 | `ssh-config` | [textmate/ssh-config.tmbundle/Syntaxes/SSH-Config.tmLanguage](https://github.com/textmate/ssh-config.tmbundle/blob/212a0000c50e0c877303b2c4fcead539d2af2670/Syntaxes/SSH-Config.tmLanguage) at `212a0000c50e0c877303b2c4fcead539d2af2670` | TextMate bundle grant: `README.mdown`, its License section to the end of the file | `shiki-ssh-config-LICENSE` | `192c2900d6b509c3f962c377e0c46b0bb39e8615c2b97170bb6607904c2f1ff5` |
 | `toml` | [textmate/toml.tmbundle/Syntaxes/TOML.tmLanguage](https://github.com/textmate/toml.tmbundle/blob/e82b64c1e86396220786846201e9aa3f0a2d9ca2/Syntaxes/TOML.tmLanguage) at `e82b64c1e86396220786846201e9aa3f0a2d9ca2` | TextMate bundle grant: `README.mdown`, its License section to the end of the file | `shiki-toml-LICENSE` | `192c2900d6b509c3f962c377e0c46b0bb39e8615c2b97170bb6607904c2f1ff5` |
-| `bird2` | [bird-chinese-community/BIRD-tm-language-grammar/grammars/bird2.tmLanguage.json](https://github.com/bird-chinese-community/BIRD-tm-language-grammar/blob/1aa378ed0add766bee2271acece94d5068cf3de9/grammars/bird2.tmLanguage.json) at `1aa378ed0add766bee2271acece94d5068cf3de9` | MPL-2.0: `LICENSE` (the repository's `LICENSE.sample`, an MIT text, is not the grammar's licence); the Source Code Form, `grammars/bird2.tmLanguage.json` at that commit, ships as `shiki-bird2-SOURCE.tmLanguage.json` (sha256 `e84a57ccc9f5b6236e9d3f7fa82c62e89dea37b8cb94d02db7eb907a46412e7b`); tm-grammars' converted form, the one the app is built from (`grammars/bird2.json` in the npm package `tm-grammars@1.31.6`, integrity `sha512-V2nz1Z09xiUjpN2ILRw8jlpOoIN1ZtAfAqXawRZi/aPbA1Q3IEl9VnjCKOHLqCPxXv/HAL6zBml2OcxWa2wd6A==`; its home is [shikijs/textmate-grammars-themes](https://github.com/shikijs/textmate-grammars-themes)), ships as `shiki-bird2-CONVERTED-tm-grammars-1.31.6.json` (sha256 `c78f5a4801bd647434f0dbb90fa4075aa8a8fabe17c9af8155baa052147e75cc`); both in K2's source tree at the release's tag: `https://github.com/Alakazam-211/K2/tree/v<version>/resources/notices/shiki-bird2-SOURCE.tmLanguage.json` and `https://github.com/Alakazam-211/K2/tree/v<version>/resources/notices/shiki-bird2-CONVERTED-tm-grammars-1.31.6.json` | `shiki-bird2-LICENSE` | `9ee744951d725ad1911f95d1021b37f5713e94e9fffc84448dc1ffd597ad17aa` |
-| `hcl` | [hashicorp/syntax/syntaxes/hcl.tmGrammar.json](https://github.com/hashicorp/syntax/blob/2ec7cd10c9d6134e836bf85eb0f5aa010512bff4/syntaxes/hcl.tmGrammar.json) at `2ec7cd10c9d6134e836bf85eb0f5aa010512bff4` | MPL-2.0: `LICENSE`, the same file at both hashicorp/syntax commits; the Source Code Form, `syntaxes/hcl.tmGrammar.json` at that commit, ships as `shiki-hcl-SOURCE.tmGrammar.json` (sha256 `5a2e52e505fc3e4a87a34bfb39cb42e7306f00f60d0ae2521755591e70526e93`); tm-grammars' converted form, the one the app is built from (`grammars/hcl.json` in the npm package `tm-grammars@1.31.6`, integrity `sha512-V2nz1Z09xiUjpN2ILRw8jlpOoIN1ZtAfAqXawRZi/aPbA1Q3IEl9VnjCKOHLqCPxXv/HAL6zBml2OcxWa2wd6A==`; its home is [shikijs/textmate-grammars-themes](https://github.com/shikijs/textmate-grammars-themes)), ships as `shiki-hcl-CONVERTED-tm-grammars-1.31.6.json` (sha256 `8ad2847f1765adbe564202c7bf0226ffa7a11c3e14c3cf9ff79812c69d250a1b`); both in K2's source tree at the release's tag: `https://github.com/Alakazam-211/K2/tree/v<version>/resources/notices/shiki-hcl-SOURCE.tmGrammar.json` and `https://github.com/Alakazam-211/K2/tree/v<version>/resources/notices/shiki-hcl-CONVERTED-tm-grammars-1.31.6.json` | `shiki-hcl-LICENSE` | `eeee9e927d8039479976f714644a09bb4db8e23c3ac287d75446e5ebdb9b25c3` |
-| `terraform` | [hashicorp/syntax/syntaxes/terraform.tmGrammar.json](https://github.com/hashicorp/syntax/blob/cc2b4d4fe389f14b8a13937f4e0d7b2811b57588/syntaxes/terraform.tmGrammar.json) at `cc2b4d4fe389f14b8a13937f4e0d7b2811b57588` | MPL-2.0: `LICENSE`, the same file at both hashicorp/syntax commits; the Source Code Form, `syntaxes/terraform.tmGrammar.json` at that commit, ships as `shiki-terraform-SOURCE.tmGrammar.json` (sha256 `63b2c259398559c41e6479ef016a85eb345eab0bcee207064d06ae4332961344`); tm-grammars' converted form, the one the app is built from (`grammars/terraform.json` in the npm package `tm-grammars@1.31.6`, integrity `sha512-V2nz1Z09xiUjpN2ILRw8jlpOoIN1ZtAfAqXawRZi/aPbA1Q3IEl9VnjCKOHLqCPxXv/HAL6zBml2OcxWa2wd6A==`; its home is [shikijs/textmate-grammars-themes](https://github.com/shikijs/textmate-grammars-themes)), ships as `shiki-terraform-CONVERTED-tm-grammars-1.31.6.json` (sha256 `3c4984f932c6c9d672505b737e75fb6612b1849ca32cffd62efaf731babb6c6e`); both in K2's source tree at the release's tag: `https://github.com/Alakazam-211/K2/tree/v<version>/resources/notices/shiki-terraform-SOURCE.tmGrammar.json` and `https://github.com/Alakazam-211/K2/tree/v<version>/resources/notices/shiki-terraform-CONVERTED-tm-grammars-1.31.6.json` | `shiki-terraform-LICENSE` | `eeee9e927d8039479976f714644a09bb4db8e23c3ac287d75446e5ebdb9b25c3` |
+| `bird2` | [bird-chinese-community/BIRD-tm-language-grammar/grammars/bird2.tmLanguage.json](https://github.com/bird-chinese-community/BIRD-tm-language-grammar/blob/1aa378ed0add766bee2271acece94d5068cf3de9/grammars/bird2.tmLanguage.json) at `1aa378ed0add766bee2271acece94d5068cf3de9` | MPL-2.0: `LICENSE` (the repository's `LICENSE.sample`, an MIT text, is not the grammar's licence); the Source Code Form, `grammars/bird2.tmLanguage.json` at that commit, ships as `shiki-bird2-SOURCE.tmLanguage.json` (sha256 `e84a57ccc9f5b6236e9d3f7fa82c62e89dea37b8cb94d02db7eb907a46412e7b`); tm-grammars' converted form, the one the app is built from (`grammars/bird2.json` in the npm package `tm-grammars@1.31.6`, integrity `sha512-V2nz1Z09xiUjpN2ILRw8jlpOoIN1ZtAfAqXawRZi/aPbA1Q3IEl9VnjCKOHLqCPxXv/HAL6zBml2OcxWa2wd6A==`; its home is [shikijs/textmate-grammars-themes](https://github.com/shikijs/textmate-grammars-themes)), ships as `shiki-bird2-CONVERTED-tm-grammars-1.31.6.json` (sha256 `c78f5a4801bd647434f0dbb90fa4075aa8a8fabe17c9af8155baa052147e75cc`); both in K2's source tree at the release's tag: `https://github.com/Alakazam-211/K2/tree/v0.46.18/resources/notices/shiki-bird2-SOURCE.tmLanguage.json` and `https://github.com/Alakazam-211/K2/tree/v0.46.18/resources/notices/shiki-bird2-CONVERTED-tm-grammars-1.31.6.json` | `shiki-bird2-LICENSE` | `9ee744951d725ad1911f95d1021b37f5713e94e9fffc84448dc1ffd597ad17aa` |
+| `hcl` | [hashicorp/syntax/syntaxes/hcl.tmGrammar.json](https://github.com/hashicorp/syntax/blob/2ec7cd10c9d6134e836bf85eb0f5aa010512bff4/syntaxes/hcl.tmGrammar.json) at `2ec7cd10c9d6134e836bf85eb0f5aa010512bff4` | MPL-2.0: `LICENSE`, the same file at both hashicorp/syntax commits; the Source Code Form, `syntaxes/hcl.tmGrammar.json` at that commit, ships as `shiki-hcl-SOURCE.tmGrammar.json` (sha256 `5a2e52e505fc3e4a87a34bfb39cb42e7306f00f60d0ae2521755591e70526e93`); tm-grammars' converted form, the one the app is built from (`grammars/hcl.json` in the npm package `tm-grammars@1.31.6`, integrity `sha512-V2nz1Z09xiUjpN2ILRw8jlpOoIN1ZtAfAqXawRZi/aPbA1Q3IEl9VnjCKOHLqCPxXv/HAL6zBml2OcxWa2wd6A==`; its home is [shikijs/textmate-grammars-themes](https://github.com/shikijs/textmate-grammars-themes)), ships as `shiki-hcl-CONVERTED-tm-grammars-1.31.6.json` (sha256 `8ad2847f1765adbe564202c7bf0226ffa7a11c3e14c3cf9ff79812c69d250a1b`); both in K2's source tree at the release's tag: `https://github.com/Alakazam-211/K2/tree/v0.46.18/resources/notices/shiki-hcl-SOURCE.tmGrammar.json` and `https://github.com/Alakazam-211/K2/tree/v0.46.18/resources/notices/shiki-hcl-CONVERTED-tm-grammars-1.31.6.json` | `shiki-hcl-LICENSE` | `eeee9e927d8039479976f714644a09bb4db8e23c3ac287d75446e5ebdb9b25c3` |
+| `terraform` | [hashicorp/syntax/syntaxes/terraform.tmGrammar.json](https://github.com/hashicorp/syntax/blob/cc2b4d4fe389f14b8a13937f4e0d7b2811b57588/syntaxes/terraform.tmGrammar.json) at `cc2b4d4fe389f14b8a13937f4e0d7b2811b57588` | MPL-2.0: `LICENSE`, the same file at both hashicorp/syntax commits; the Source Code Form, `syntaxes/terraform.tmGrammar.json` at that commit, ships as `shiki-terraform-SOURCE.tmGrammar.json` (sha256 `63b2c259398559c41e6479ef016a85eb345eab0bcee207064d06ae4332961344`); tm-grammars' converted form, the one the app is built from (`grammars/terraform.json` in the npm package `tm-grammars@1.31.6`, integrity `sha512-V2nz1Z09xiUjpN2ILRw8jlpOoIN1ZtAfAqXawRZi/aPbA1Q3IEl9VnjCKOHLqCPxXv/HAL6zBml2OcxWa2wd6A==`; its home is [shikijs/textmate-grammars-themes](https://github.com/shikijs/textmate-grammars-themes)), ships as `shiki-terraform-CONVERTED-tm-grammars-1.31.6.json` (sha256 `3c4984f932c6c9d672505b737e75fb6612b1849ca32cffd62efaf731babb6c6e`); both in K2's source tree at the release's tag: `https://github.com/Alakazam-211/K2/tree/v0.46.18/resources/notices/shiki-terraform-SOURCE.tmGrammar.json` and `https://github.com/Alakazam-211/K2/tree/v0.46.18/resources/notices/shiki-terraform-CONVERTED-tm-grammars-1.31.6.json` | `shiki-terraform-LICENSE` | `eeee9e927d8039479976f714644a09bb4db8e23c3ac287d75446e5ebdb9b25c3` |
 
 K2 code is **MIT**. These grammars do **not** relicense the product.
 
@@ -3164,19 +3164,20 @@ DEALINGS IN THE FONT SOFTWARE.
 no subsetting, no WOFF2, no renaming, no table edits. `crates/k2-deckrender/fonts/manifest.tsv` lists
 each file with its sha256, and `tests/fonts.rs` checks every file against it. Any other font is reviewed
 for its licence before it ships. The OFL text is above (Liberation Sans) and beside each family as
-shipped (`OFL.txt`, Liberation's `LICENSE`). Each family's `OFL.txt` and its author and copyright
-files (and its FONTLOG, where the font's authors publish one) are also copied into
-THIRD-PARTY-NOTICES.md (part 5), so they ship in every package.
+shipped (`OFL.txt`, Liberation's `LICENSE`). Each family's `OFL.txt` and its authors' files (and its FONTLOG, where the font's authors
+publish one) sit beside its fonts and are also copied into THIRD-PARTY-NOTICES.md (part 5), so
+they ship in every package. Where a family came from google/fonts, which carries no authors'
+files, they are the project's own, at the commit google/fonts built that version from.
 
 | Family | Copyright and Reserved Font Names | Licence files beside the fonts, and FONTLOG |
 |---|---|---|
 | Liberation Sans, Serif, Mono 2.1.5 | Digitized data copyright (c) 2010 Google Corporation, with Reserved Font Arimo, Tinos and Cousine. Copyright (c) 2012 Red Hat, Inc., with Reserved Font Name Liberation. | `LICENSE` (OFL-1.1), `AUTHORS`, `ChangeLog`; no FONTLOG is provided by the font's authors |
-| Carlito 1.104 | Copyright 2013 The Carlito Project Authors (https://github.com/googlefonts/carlito), with Reserved Font Name "Carlito". | `OFL.txt`; no FONTLOG is provided by the font's authors |
+| Carlito 1.104 | Copyright 2013 The Carlito Project Authors (https://github.com/googlefonts/carlito), with Reserved Font Name "Carlito". | `OFL.txt`; `AUTHORS.txt` from googlefonts/carlito at commit `a8d610ee6e4ae5079a09f46c43da006abb23f5bd`; no FONTLOG is provided by the font's authors |
 | Caladea 1.001 | Copyright 2012 The Caladea Project Authors (https://github.com/huertatipografica/Caladea). No Reserved Font Name. | `OFL.txt`, `AUTHOR.txt`, `CONTRIBUTORS.txt`; no FONTLOG is provided by the font's authors |
-| Gelasio 1.008 | Copyright 2022 The Gelasio Project Authors (https://github.com/SorkinType/Gelasio). No Reserved Font Name. | `OFL.txt`; no FONTLOG is provided by the font's authors |
-| Roboto 3.015 | Copyright 2011 The Roboto Project Authors (https://github.com/googlefonts/roboto-classic). No Reserved Font Name. | `OFL.txt`, `FONTLOG.txt` (upstream's, from googlefonts/roboto-classic at commit `91d5d3e5b81efa04a77925cc609fdcdd7ee663d1`, tag `v3.015`) |
-| Poppins 4.004 | Copyright 2020 The Poppins Project Authors (https://github.com/itfoundry/Poppins). No Reserved Font Name. | `OFL.txt`; no FONTLOG is provided by the font's authors |
-| Noto Sans 2.015, Noto Serif 2.015, Noto Sans Mono 2.014, Noto Sans Symbols 2.003, Noto Sans Symbols 2 2.008, Noto Sans Math 3.000 | Copyright 2022 The Noto Project Authors (https://github.com/notofonts/latin-greek-cyrillic, …/symbols, …/math). No Reserved Font Name. | `OFL.txt`; no FONTLOG is provided by the font's authors |
+| Gelasio 1.008 | Copyright 2022 The Gelasio Project Authors (https://github.com/SorkinType/Gelasio). No Reserved Font Name. | `OFL.txt`; `AUTHORS.txt`, `CONTRIBUTORS.txt` from SorkinType/Gelasio at commit `9228e69b160d79f33950e026293f6e13ba9780d0`; no FONTLOG is provided by the font's authors |
+| Roboto 3.015 | Copyright 2011 The Roboto Project Authors (https://github.com/googlefonts/roboto-classic). No Reserved Font Name. | `OFL.txt`; `AUTHORS.txt`, `CONTRIBUTORS.txt` and `FONTLOG.txt` from googlefonts/roboto-classic at tag `v3.015` (commit `91d5d3e5b81efa04a77925cc609fdcdd7ee663d1`) |
+| Poppins 4.004 | Copyright 2020 The Poppins Project Authors (https://github.com/itfoundry/Poppins). No Reserved Font Name. | `OFL.txt` (the project publishes no authors' file); no FONTLOG is provided by the font's authors |
+| Noto Sans 2.015, Noto Serif 2.015, Noto Sans Mono 2.014, Noto Sans Symbols 2.003, Noto Sans Symbols 2 2.008, Noto Sans Math 3.000 | Copyright 2022 The Noto Project Authors (https://github.com/notofonts/latin-greek-cyrillic, …/symbols, …/math). No Reserved Font Name. | `OFL.txt`, `AUTHORS.txt`, `CONTRIBUTORS.txt`, from each family's release zip (the same bytes as the repository at the release's tag); no FONTLOG is provided by the font's authors |
 
 Every file (name, family and style, version, sha256, source):
 
@@ -4841,8 +4842,8 @@ with its header. The list is its own Source Code Form:
 - upstream: https://publicsuffix.org/list/public_suffix_list.dat
   (about the list: https://publicsuffix.org/)
 - the copy a release embeds, in K2's source tree at that release's tag:
-  `https://github.com/Alakazam-211/K2/blob/v<version>/crates/k2-vault/data/public_suffix_list.dat`
-  (a release build fills in its own version as the tag)
+  `https://github.com/Alakazam-211/K2/blob/v0.46.18/crates/k2-vault/data/public_suffix_list.dat`
+  (each release writes its own tag into this link)
 
 This file holds the Mozilla Public License 2.0 text once, below; the shiki
 grammars under MPL-2.0 and the five Rust crates under MPL-2.0 (cssparser,
@@ -6534,7 +6535,8 @@ patch versions are not recorded).
 
 **DOMPurify** is offered under the Mozilla Public License 2.0 OR the Apache
 License 2.0; K2 takes it under the **Apache License 2.0** (the bundle carries
-DOMPurify 3.4.0; its licence file holds both texts).
+DOMPurify 3.4.0; its licence file holds both texts). Taken under Apache-2.0,
+it needs no MPL-2.0 source line.
 
 ##### dompurify, as bundled in Mermaid 11.16.1 (MPL-2.0 OR Apache-2.0, taken under Apache-2.0; `LICENSE` of dompurify 3.4.0)
 
@@ -9265,15 +9267,18 @@ DEALINGS IN THE FONT SOFTWARE.
 
 Each family's licence (`OFL.txt`; Liberation's `LICENSE`, above, which the
 copy in `crates/k2-deckrender/fonts/liberation-fonts-ttf-2.1.5/` shares byte
-for byte) and its author and copyright files, as they sit beside the fonts.
-The SIL Open Font License asks authors to keep a FONTLOG; where the font's
-authors publish one it is here too, and where they don't, this says so.
+for byte) and its authors' files, as they sit beside the fonts. Where a
+family's files came from a distribution without its authors' files (Carlito,
+Gelasio and Roboto from google/fonts), the authors' files are upstream's, from
+the project at the commit google/fonts built that version from, byte for
+byte (each one's git blob hash checked against the project's). The SIL Open
+Font License asks authors to keep a FONTLOG; where the font's authors publish
+one it is here too, and where they don't, this says so.
 
 #### Liberation Sans, Serif and Mono 2.1.5
 
-No FONTLOG is provided by the font's authors (liberation-fonts 2.1.5 has
-none; its change history is `ChangeLog`, beside the fonts). Upstream's
-`AUTHORS`:
+No FONTLOG is provided by the font's authors (liberation-fonts 2.1.5 has none; its change history is
+`ChangeLog`, beside the fonts). Upstream's `AUTHORS`, from the 2.1.5 release:
 
 <!-- BEGIN FILE: vendor/deckcraft/crates/fonts/liberation-fonts-ttf-2.1.5/AUTHORS crates/k2-deckrender/fonts/liberation-fonts-ttf-2.1.5/AUTHORS -->
 ~~~~text
@@ -9298,7 +9303,9 @@ Previous Contributors
 
 #### Carlito 1.104
 
-No FONTLOG is provided by the font's authors.
+No FONTLOG is provided by the font's authors. Its licence, and `AUTHORS.txt` from googlefonts/carlito at commit
+`a8d610ee6e4ae5079a09f46c43da006abb23f5bd` (the project has no
+`CONTRIBUTORS.txt`):
 
 <!-- BEGIN FILE: crates/k2-deckrender/fonts/carlito-1.104/OFL.txt -->
 ~~~~text
@@ -9399,9 +9406,23 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 ~~~~
 <!-- END FILE -->
 
+<!-- BEGIN FILE: crates/k2-deckrender/fonts/carlito-1.104/AUTHORS.txt -->
+~~~~text
+# This is the official list of project authors for copyright purposes.
+# This file is distinct from the CONTRIBUTORS.txt file.
+# See the latter for an explanation.
+# 
+# Names should be added to this file as:
+# Name or Organization <email address>
+
+Łukasz Dziedzic
+~~~~
+<!-- END FILE -->
+
 #### Caladea 1.001
 
-No FONTLOG is provided by the font's authors. Its licence, `AUTHOR.txt` and `CONTRIBUTORS.txt`:
+No FONTLOG is provided by the font's authors. Its licence, `AUTHOR.txt` and `CONTRIBUTORS.txt`, from
+huertatipografica/Caladea at commit `336a529cfad3d103d6527752686f8331d13e820a`:
 
 <!-- BEGIN FILE: crates/k2-deckrender/fonts/caladea-1.001/OFL.txt -->
 ~~~~text
@@ -9535,7 +9556,8 @@ Andrés Torresi <andres@huertatipografica.com>
 
 #### Gelasio 1.008
 
-No FONTLOG is provided by the font's authors.
+No FONTLOG is provided by the font's authors. Its licence, and `AUTHORS.txt` and `CONTRIBUTORS.txt` from
+SorkinType/Gelasio at commit `9228e69b160d79f33950e026293f6e13ba9780d0`:
 
 <!-- BEGIN FILE: crates/k2-deckrender/fonts/gelasio-1.008/OFL.txt -->
 ~~~~text
@@ -9635,12 +9657,43 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 ~~~~
 <!-- END FILE -->
 
+<!-- BEGIN FILE: crates/k2-deckrender/fonts/gelasio-1.008/AUTHORS.txt -->
+~~~~text
+# This is the official list of project authors for copyright purposes.
+# This file is distinct from the CONTRIBUTORS.txt file.
+# See the latter for an explanation.
+#
+
+Eben Sorkin <sorkineben@gmail.com>
+
+~~~~
+<!-- END FILE -->
+
+<!-- BEGIN FILE: crates/k2-deckrender/fonts/gelasio-1.008/CONTRIBUTORS.txt -->
+~~~~text
+# This is the list of people who have contributed to this project,
+# and includes those not listed in AUTHORS.txt because they are not
+# copyright authors. For example, company employees may be listed
+# here because their company holds the copyright and is listed there.
+#
+# When adding J Random Contributor's name to this file, either J's
+# name or J's organization's name should be added to AUTHORS.txt
+#
+# Names should be added to this file as:
+# Name <email address>
+
+Eben Sorkin <sorkineben@gmail.com>
+Viviana Monsalve <viviana.monsalve.a@gmail.com>
+Google, Inc
+
+~~~~
+<!-- END FILE -->
+
 #### Roboto 3.015
 
-Its licence, and the FONTLOG its authors publish (`FONTLOG.txt` from
-googlefonts/roboto-classic at tag `v3.015`, commit
-`91d5d3e5b81efa04a77925cc609fdcdd7ee663d1`, the commit google/fonts built
-these files from), byte for byte:
+Its licence, and from googlefonts/roboto-classic at tag `v3.015` (commit
+`91d5d3e5b81efa04a77925cc609fdcdd7ee663d1`): `AUTHORS.txt`,
+`CONTRIBUTORS.txt` and the FONTLOG its authors publish, `FONTLOG.txt`:
 
 <!-- BEGIN FILE: crates/k2-deckrender/fonts/roboto-3.015/OFL.txt -->
 ~~~~text
@@ -9740,6 +9793,35 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 ~~~~
 <!-- END FILE -->
 
+<!-- BEGIN FILE: crates/k2-deckrender/fonts/roboto-3.015/AUTHORS.txt -->
+~~~~text
+# This is the official list of authors for copyright purposes.
+# This file is distinct from the CONTRIBUTORS file.
+# See the latter for an explanation.
+#
+# Names should be added to this file as:
+# Name or Organization <email address>
+# The email address is not required for organizations.
+
+Google LLC
+~~~~
+<!-- END FILE -->
+
+<!-- BEGIN FILE: crates/k2-deckrender/fonts/roboto-3.015/CONTRIBUTORS.txt -->
+~~~~text
+# This is the official list of people who can contribute
+# (and typically have contributed) code to this repository.
+# The AUTHORS file lists the copyright holders; this file
+# lists people.  For example, company employees are listed here
+# but not in AUTHORS, because their company holds the copyright.
+#
+# Names should be added to this file like so:
+#     Name <email address>
+
+
+~~~~
+<!-- END FILE -->
+
 <!-- BEGIN FILE: crates/k2-deckrender/fonts/roboto-3.015/FONTLOG.txt -->
 ~~~~text
 FONTLOG for the Roboto font
@@ -9749,7 +9831,9 @@ FONTLOG for the Roboto font
 
 #### Poppins 4.004
 
-No FONTLOG is provided by the font's authors.
+No FONTLOG is provided by the font's authors. itfoundry/Poppins publishes no authors' file at the commit google/fonts
+built 4.004 from (`738d9d691b66f1ad917123c58df104d16c74e1a7`); the copyright
+line in its licence names the authors.
 
 <!-- BEGIN FILE: crates/k2-deckrender/fonts/poppins-4.004/OFL.txt -->
 ~~~~text
@@ -9849,9 +9933,18 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 ~~~~
 <!-- END FILE -->
 
-#### Noto Sans 2.015, Noto Serif 2.015 and Noto Sans Mono 2.014
+#### Noto Sans 2.015, Noto Serif 2.015, Noto Sans Mono 2.014, Noto Sans Symbols 2.003, Noto Sans Symbols 2 2.008 and Noto Sans Math 3.000
 
-No FONTLOG is provided by the font's authors.
+No FONTLOG is provided by the font's authors. Each family's licence, and its `AUTHORS.txt` and `CONTRIBUTORS.txt`,
+from the same notofonts release zip as its fonts (each file's CRC-32 and
+size checked against the zip's entry) and the same bytes as the repository
+at the release's tag: notofonts/latin-greek-cyrillic `NotoSans-v2.015` and
+`NotoSerif-v2.015` (commit `c4a321e123e4d4ff315f57f4e0adf294fe3a95be`) and
+`NotoSansMono-v2.014` (`9b7310b8f99fcd2583c49606e6aefca13a391350`);
+notofonts/symbols `NotoSansSymbols-v2.003`
+(`b61fa7f86fb7d4163ee11d46d0977393f98d4f7a`) and `NotoSansSymbols2-v2.008`
+(`25b00f0d3f40873a005287514ba2a48558655314`); notofonts/math
+`NotoSansMath-v3.000` (`00e9941d95b2a355399a66f3990ffde6e4985676`).
 
 <!-- BEGIN FILE: crates/k2-deckrender/fonts/noto-sans-2.015/OFL.txt crates/k2-deckrender/fonts/noto-serif-2.015/OFL.txt crates/k2-deckrender/fonts/noto-sans-mono-2.014/OFL.txt -->
 ~~~~text
@@ -9951,10 +10044,6 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 ~~~~
 <!-- END FILE -->
 
-#### Noto Sans Symbols 2.003 and Noto Sans Symbols 2 2.008
-
-No FONTLOG is provided by the font's authors.
-
 <!-- BEGIN FILE: crates/k2-deckrender/fonts/noto-sans-symbols-2.003/OFL.txt crates/k2-deckrender/fonts/noto-sans-symbols-2-2.008/OFL.txt -->
 ~~~~text
 Copyright 2022 The Noto Project Authors (https://github.com/notofonts/symbols)
@@ -10053,10 +10142,6 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 ~~~~
 <!-- END FILE -->
 
-#### Noto Sans Math 3.000
-
-No FONTLOG is provided by the font's authors.
-
 <!-- BEGIN FILE: crates/k2-deckrender/fonts/noto-sans-math-3.000/OFL.txt -->
 ~~~~text
 Copyright 2022 The Noto Project Authors (https://github.com/notofonts/math)
@@ -10152,6 +10237,69 @@ INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
 DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
+~~~~
+<!-- END FILE -->
+
+<!-- BEGIN FILE: crates/k2-deckrender/fonts/noto-sans-2.015/AUTHORS.txt crates/k2-deckrender/fonts/noto-serif-2.015/AUTHORS.txt crates/k2-deckrender/fonts/noto-sans-mono-2.014/AUTHORS.txt crates/k2-deckrender/fonts/noto-sans-symbols-2.003/AUTHORS.txt crates/k2-deckrender/fonts/noto-sans-symbols-2-2.008/AUTHORS.txt crates/k2-deckrender/fonts/noto-sans-math-3.000/AUTHORS.txt -->
+~~~~text
+# This is the official list of project authors for copyright purposes.
+# This file is distinct from the CONTRIBUTORS.txt file.
+# See the latter for an explanation.
+#
+# Names should be added to this file as:
+# Name or Organization <email address>
+
+~~~~
+<!-- END FILE -->
+
+<!-- BEGIN FILE: crates/k2-deckrender/fonts/noto-sans-2.015/CONTRIBUTORS.txt crates/k2-deckrender/fonts/noto-serif-2.015/CONTRIBUTORS.txt crates/k2-deckrender/fonts/noto-sans-mono-2.014/CONTRIBUTORS.txt -->
+~~~~text
+# This is the list of people who have contributed to this project,
+# and includes those not listed in AUTHORS.txt because they are not
+# copyright authors. For example, company employees may be listed
+# here because their company holds the copyright and is listed there.
+#
+# When adding J Random Contributor's name to this file, either J's
+# name or J's organization's name should be added to AUTHORS.txt
+#
+# Names should be added to this file as:
+# Name <email address>
+
+# Unicode 14.0 support for Sans and Serif
+Steve Matteson <mattesontypo@gmail.com>
+~~~~
+<!-- END FILE -->
+
+<!-- BEGIN FILE: crates/k2-deckrender/fonts/noto-sans-symbols-2.003/CONTRIBUTORS.txt crates/k2-deckrender/fonts/noto-sans-math-3.000/CONTRIBUTORS.txt -->
+~~~~text
+# This is the list of people who have contributed to this project,
+# and includes those not listed in AUTHORS.txt because they are not
+# copyright authors. For example, company employees may be listed
+# here because their company holds the copyright and is listed there.
+#
+# When adding J Random Contributor's name to this file, either J's
+# name or J's organization's name should be added to AUTHORS.txt
+#
+# Names should be added to this file as:
+# Name <email address>
+~~~~
+<!-- END FILE -->
+
+<!-- BEGIN FILE: crates/k2-deckrender/fonts/noto-sans-symbols-2-2.008/CONTRIBUTORS.txt -->
+~~~~text
+# This is the list of people who have contributed to this project,
+# and includes those not listed in AUTHORS.txt because they are not
+# copyright authors. For example, company employees may be listed
+# here because their company holds the copyright and is listed there.
+#
+# When adding J Random Contributor's name to this file, either J's
+# name or J's organization's name should be added to AUTHORS.txt
+#
+# Names should be added to this file as:
+# Name <email address>
+
+# Contributed a number of Unicode 14 symbols
+Emma Marichal <emma.marichal44@gmail.com>
 ~~~~
 <!-- END FILE -->
 
@@ -10964,6 +11112,11 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ~~~~
 <!-- END FILE -->
+
+DOMPurify 3.4.17 (this copy, and the npm package `dompurify` 3.4.17 the app's
+renderer bundles) is offered under the Mozilla Public License 2.0 OR the
+Apache License 2.0; K2 takes it under the **Apache License 2.0**, so it needs
+no MPL-2.0 source line.
 
 <!-- BEGIN FILE: src/renderer/zen-lib/dompurify@3.4.17/LICENSE.txt -->
 ~~~~text

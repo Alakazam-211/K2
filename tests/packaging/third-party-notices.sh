@@ -16,12 +16,17 @@ no() { echo "  FAIL: $1" >&2; fail=$((fail + 1)); }
 
 fresh() {
     rm -rf "$WORK/t"
-    mkdir -p "$WORK/t/src-tauri" "$WORK/t/scripts/notices" "$WORK/t/packaging/arch"
-    cp "$ROOT/NOTICE.md" "$ROOT/vite.config.web.ts" "$WORK/t/"
+    mkdir -p "$WORK/t/src-tauri" "$WORK/t/scripts/notices" "$WORK/t/scripts/brand" "$WORK/t/packaging/arch"
+    cp "$ROOT/NOTICE.md" "$ROOT/vite.config.web.ts" "$ROOT/package.json" "$ROOT/deny.toml" "$ROOT/Cargo.lock" "$WORK/t/"
     cp -R "$ROOT/resources" "$WORK/t/resources"
     cp "$ROOT/src-tauri/tauri.conf.json" "$WORK/t/src-tauri/"
-    cp "$ROOT/scripts/package-daemon-deb.sh" "$WORK/t/scripts/"
+    cp "$ROOT/scripts/package-daemon-deb.sh" "$ROOT/scripts/release.sh" "$WORK/t/scripts/"
     cp "$ROOT/scripts/notices/web-notices-plugin.mjs" "$WORK/t/scripts/notices/"
+    # The tree as it is: the brand build's MPL list goes along when the tree
+    # has it (the check reads it then; the fixture below covers its rows).
+    if [ -f "$ROOT/scripts/brand/mpl-files.tsv" ]; then
+        cp "$ROOT/scripts/brand/mpl-files.tsv" "$WORK/t/scripts/brand/"
+    fi
     cp "$ROOT/packaging/arch/PKGBUILD" "$WORK/t/packaging/arch/"
     # Every file part 5 copies (its BEGIN FILE blocks name them), so the
     # copy checks against the same bytes.
@@ -67,6 +72,20 @@ if old not in s:
 open(path, "w", encoding="utf-8").write(s.replace(old, new))
 PY
 }
+
+# The same, on a file anywhere (a built app's or web build's copy).
+replace_in() {
+    python3 -I - "$1" "$2" "$3" <<'PY'
+import sys
+path, old, new = sys.argv[1], sys.argv[2], sys.argv[3]
+s = open(path, encoding="utf-8").read()
+if old not in s:
+    sys.exit(f"replace_in: {old!r} not in {path}")
+open(path, "w", encoding="utf-8").write(s.replace(old, new))
+PY
+}
+
+VER="$(node -p "require(process.argv[1]).version" "$ROOT/package.json")"
 
 echo "── third-party notices check ──"
 fresh
@@ -123,7 +142,7 @@ printf '\nMozilla Public License Version 2.0\n' >> "$WORK/t/resources/THIRD-PART
 expect_fail "the MPL-2.0 text twice" "MPL-2.0 text exactly once"
 
 fresh
-edit resources/THIRD-PARTY-NOTICES.md "https://github.com/Alakazam-211/K2/blob/v<version>/crates/k2-vault/data/public_suffix_list.dat" "the repo"
+edit resources/THIRD-PARTY-NOTICES.md "https://github.com/Alakazam-211/K2/blob/v$VER/crates/k2-vault/data/public_suffix_list.dat" "the repo"
 expect_fail "the Public Suffix List's repo path is gone" "lacks: https://github.com/Alakazam-211/K2/blob"
 
 # A new NOTICE.md entry pointing at a licence file that does not ship.
@@ -154,6 +173,62 @@ fresh
 edit vite.config.web.ts ', webNoticesPlugin(__dirname)' ''
 expect_fail "the web build drops the plugin" "web app"
 
+# The release tag: release.sh Step 1 writes it, and the release commit
+# carries the two files.
+fresh
+edit scripts/release.sh 'bash scripts/check-third-party-notices.sh --set-tag "${VERSION}"' 'true'
+expect_fail "release.sh Step 1 drops --set-tag" "release: scripts/release.sh does not run --set-tag"
+fresh
+edit scripts/release.sh '    NOTICE.md resources/THIRD-PARTY-NOTICES.md
+' ''
+expect_fail "the release commit leaves the notices out" "RELEASE_COMMIT_FILES lacks NOTICE.md or resources/THIRD-PARTY-NOTICES.md"
+
+# MPL-2.0: each crate deny.toml lets in under MPL-2.0, at each version
+# Cargo.lock holds, needs its exact-version source line (in NOTICE.md, so
+# part 4 too: --sync copies the edit in).
+fresh
+edit NOTICE.md "  - Source Code Form: https://crates.io/crates/dtoa-short/0.3.5
+" ""
+expect_fail "a crate's source line removed" "dtoa-short 0.3.5 (MPL-2.0 in deny.toml, in Cargo.lock): no source line https://crates.io/crates/dtoa-short/0.3.5" --sync
+fresh
+edit NOTICE.md "https://crates.io/crates/cssparser/0.37.0" "https://crates.io/crates/cssparser"
+expect_fail "one of cssparser's two versions without its line" "cssparser 0.37.0 (MPL-2.0 in deny.toml, in Cargo.lock): no source line" --sync
+fresh
+edit Cargo.lock 'name = "option-ext"
+version = "0.2.0"' 'name = "option-ext"
+version = "0.2.1"'
+expect_fail "Cargo.lock moves a crate to a version the notices don't name" "option-ext 0.2.1 (MPL-2.0 in deny.toml, in Cargo.lock): no source line"
+
+# scripts/brand/mpl-files.tsv's MPL-2.0 rows, a fixture row of each kind
+# (the check reads the list whenever the tree has it).
+mpl_fixture() {
+    printf '# fixture\n' > "$WORK/t/scripts/brand/mpl-files.tsv"
+    printf '%s\tMPL-2.0\tx\n' \
+        'cargo:cssparser@0.38.0' \
+        'npm:@shikijs/langs@4.0.2/dist/hcl.mjs' \
+        'crates/k2-vault/data/public_suffix_list.dat' \
+        'resources/notices/shiki-hcl-CONVERTED-tm-grammars-*.json' \
+        >> "$WORK/t/scripts/brand/mpl-files.tsv"
+    printf 'npm:dompurify@3.4.17/dist/**\tMPL-2.0 OR Apache-2.0\tx\n' >> "$WORK/t/scripts/brand/mpl-files.tsv"
+}
+fresh
+mpl_fixture
+expect_pass "mpl-files.tsv's rows each have their source line"
+printf 'cargo:selectors@0.99.0\tMPL-2.0\tx\n' >> "$WORK/t/scripts/brand/mpl-files.tsv"
+expect_fail "an MPL row without an exact-version line" "cargo:selectors@0.99.0 (scripts/brand/mpl-files.tsv line 7): no source line https://crates.io/crates/selectors/0.99.0"
+fresh
+mpl_fixture
+edit NOTICE.md "(https://www.npmjs.com/package/@shikijs/langs/v/4.0.2)" "(npm)"
+expect_fail "the npm row's line removed" "npm:@shikijs/langs@4.0.2/dist/hcl.mjs (scripts/brand/mpl-files.tsv line 3): no source line https://www.npmjs.com/package/@shikijs/langs/v/4.0.2" --sync
+fresh
+mpl_fixture
+edit NOTICE.md "\`https://github.com/Alakazam-211/K2/tree/v$VER/resources/notices/shiki-hcl-CONVERTED-tm-grammars-1.31.6.json\`" 'the converted file'
+expect_fail "a shipped MPL file without its K2 link" "no source line https://github.com/Alakazam-211/K2/tree/v$VER/resources/notices/shiki-hcl-CONVERTED-tm-grammars-1.31.6.json" --sync
+fresh
+mpl_fixture
+printf 'resources/notices/gone.json\tMPL-2.0\tx\n' >> "$WORK/t/scripts/brand/mpl-files.tsv"
+expect_fail "an MPL row naming nothing" "resources/notices/gone.json (scripts/brand/mpl-files.tsv line 7): names no file in the tree"
+
 # A web build's notices folder, made with the plugin's own functions (what
 # its generateBundle emits), then broken.
 fresh
@@ -177,14 +252,56 @@ expect_fail "a web build without bird2's Source Code Form" "lacks notices/shiki-
 rm "$WORK/web/notices/THIRD-PARTY-NOTICES.md"
 expect_fail "a web build without the file" "lacks notices/THIRD-PARTY-NOTICES.md" --web-out "$WORK/web"
 
-# A built app's resources, Tauri's _up_ layout.
+# A built app's resources, Tauri's _up_ layout: the tree's file as it is.
 fresh
+APPF="$WORK/app/_up_/resources/THIRD-PARTY-NOTICES.md"
 mkdir -p "$WORK/app/_up_/resources"
 cp -R "$WORK/t/resources/notices" "$WORK/app/_up_/resources/notices"
-cp "$WORK/t/resources/THIRD-PARTY-NOTICES.md" "$WORK/app/_up_/resources/"
-expect_pass "app resources with the files pass" --app "$WORK/app"
-rm "$WORK/app/_up_/resources/THIRD-PARTY-NOTICES.md"
-expect_fail "app resources without the file" "lack _up_/resources/THIRD-PARTY-NOTICES.md" --app "$WORK/app"
+cp "$WORK/t/resources/THIRD-PARTY-NOTICES.md" "$APPF"
+expect_pass "app resources with the tree's file pass" --app "$WORK/app"
+grep -qF "https://github.com/Alakazam-211/K2/blob/v$VER/crates/k2-vault/data/public_suffix_list.dat" "$APPF" \
+    && ok "the app's copy links the Public Suffix List at v$VER (package.json's)" || no "the app's copy links the Public Suffix List at v$VER (package.json's)"
+replace_in "$APPF" "/K2/tree/v$VER/resources/notices/shiki-hcl-SOURCE" "/K2/tree/v<version>/resources/notices/shiki-hcl-SOURCE"
+expect_fail "the placeholder in the app's copy" "holds the placeholder v<version>" --app "$WORK/app"
+cp "$WORK/t/resources/THIRD-PARTY-NOTICES.md" "$APPF"
+replace_in "$APPF" "/K2/blob/v$VER/" "/K2/blob/v0.0.1/"
+expect_fail "the app's copy names another version" "links K2's source at v0.0.1, but this is $VER" --app "$WORK/app"
+cp "$WORK/t/resources/THIRD-PARTY-NOTICES.md" "$APPF"
+printf 'one more line\n' >> "$APPF"
+expect_fail "the app's copy differs from the tree's" "differs from the tree's file" --app "$WORK/app"
+rm "$APPF"
+expect_fail "app resources without the file" "lacks _up_/resources/THIRD-PARTY-NOTICES.md" --app "$WORK/app"
+
+# The web build's copy with the placeholder.
+fresh
+mkdir -p "$WORK/web2/notices"
+cp "$WORK/t/resources/THIRD-PARTY-NOTICES.md" "$WORK/web2/notices/"
+replace_in "$WORK/web2/notices/THIRD-PARTY-NOTICES.md" "/K2/blob/v$VER/" "/K2/blob/v<version>/"
+expect_fail "the placeholder in the web build's copy" "holds the placeholder v<version>" --web-out "$WORK/web2"
+
+# The tree: the placeholder, or a version that is not package.json's.
+fresh
+edit resources/THIRD-PARTY-NOTICES.md "/K2/blob/v$VER/crates" "/K2/blob/v<version>/crates"
+expect_fail "the placeholder in the tree's file" "holds the placeholder v<version>"
+fresh
+printf '\nSee v<version>.\n' >> "$WORK/t/resources/THIRD-PARTY-NOTICES.md"
+expect_fail "the placeholder outside a link" "holds the placeholder v<version>"
+fresh
+edit package.json "\"version\": \"$VER\"" '"version": "9.8.7"'
+expect_fail "a release commit whose notices name another version than package.json's" "links K2's source at v$VER, but this is 9.8.7"
+
+# --set-tag (release.sh Step 1): every link in NOTICE.md and the file, from
+# the last release's version, to the new one; part 4 stays NOTICE.md's copy.
+expect_pass "--set-tag 9.8.7 writes the release's tag" --set-tag 9.8.7
+expect_pass "the tree then passes at package.json's 9.8.7"
+n_links="$(grep -o 'Alakazam-211/K2/[a-z]*/v9\.8\.7/' "$WORK/t/resources/THIRD-PARTY-NOTICES.md" | wc -l | tr -d ' ')"
+[ "$n_links" = 7 ] && ! grep -qF "/v$VER/" "$WORK/t/resources/THIRD-PARTY-NOTICES.md" "$WORK/t/NOTICE.md" \
+    && ok "--set-tag moves all seven links (the Public Suffix List, six shiki files)" \
+    || no "--set-tag moves all seven links (the Public Suffix List, six shiki files): $n_links"
+fresh
+edit resources/THIRD-PARTY-NOTICES.md "/K2/blob/v$VER/crates" "/K2/blob/v<version>/crates"
+expect_pass "--set-tag replaces the placeholder too" --set-tag "$VER"
+expect_fail "--set-tag refuses what is not a release version" "not a release version" --set-tag next
 
 echo ""
 echo "third-party notices: $pass passed, $fail failed"

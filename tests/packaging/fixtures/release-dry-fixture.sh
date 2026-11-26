@@ -96,6 +96,17 @@ printf '# lock\n' > Cargo.lock
 printf 'K2_CLI_VERSION="0.0.1"\n' > cli/src/prelude.sh
 cp cli/src/prelude.sh cli/k2
 printf '## %s — Rehearsal\n\nWhat a rehearsal ships.\n\n## 0.0.1 — Old\n\nOld.\n' "$V" > WHATS_NEW.md
+# The third-party notices' links to K2's source at the last release's tag;
+# Step 1 moves them (the real check script's --set-tag).
+cp "$ROOT/scripts/check-third-party-notices.sh" scripts/
+mkdir -p resources
+printf 'Shiki: `https://github.com/Alakazam-211/K2/tree/v0.0.1/resources/notices/x.json`\n' > NOTICE.md
+{
+    printf 'PSL: `https://github.com/Alakazam-211/K2/blob/v0.0.1/crates/k2-vault/data/public_suffix_list.dat`\n'
+    printf '<!-- BEGIN NOTICE.md -->\n'
+    cat NOTICE.md
+    printf '<!-- END NOTICE.md -->\n'
+} > resources/THIRD-PARTY-NOTICES.md
 printf '<plist/>\n' > src-tauri/entitlements.plist
 printf '<plist/>\n' > src-tauri/entitlements-daemon.plist
 printf 'target/\nnode_modules/\ndist-windows/\n.env\nsrc-tauri/binaries/\n.claude/\n' > .gitignore

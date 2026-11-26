@@ -80,6 +80,17 @@ if ! printf '%s\n' "$DEB_LIST" | grep '/_up_/resources/THIRD-PARTY-NOTICES\.md$'
     echo "FATAL: the deb has no _up_/resources/THIRD-PARTY-NOTICES.md (third-party licence notices)" >&2
     exit 1
 fi
+# Its links to K2's source carry this version (release.sh Step 1 writes it),
+# never the placeholder v<version>, and the texts match the tree's.
+NOTICES_IN_DEB="$(printf '%s\n' "$DEB_LIST" | awk '{ print $NF }' | grep '/_up_/resources/THIRD-PARTY-NOTICES\.md$' | head -1)"
+DEB_X="$(mktemp -d)"
+dpkg-deb -x "$B/deb/K2_${VERSION}_amd64.deb" "$DEB_X"
+if ! bash "$ROOT/scripts/check-third-party-notices.sh" --app "$DEB_X/${NOTICES_IN_DEB%/_up_/resources/THIRD-PARTY-NOTICES.md}"; then
+    echo "FATAL: the deb's third-party notices (above)" >&2
+    rm -rf "$DEB_X"
+    exit 1
+fi
+rm -rf "$DEB_X"
 
 rm -rf "$OUT"
 mkdir -p "$OUT"

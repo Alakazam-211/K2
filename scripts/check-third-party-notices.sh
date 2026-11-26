@@ -18,9 +18,37 @@
 #   scripts/check-third-party-notices.sh --sync        copy NOTICE.md into
 #                                                      THIRD-PARTY-NOTICES.md
 #                                                      (part 4), then check
+#   scripts/check-third-party-notices.sh --set-tag V   release.sh Step 1: the
+#                                                      links to K2's source in
+#                                                      NOTICE.md and the file
+#                                                      (part 4 too) at tag vV
 #
 # K2_NOTICES_ROOT overrides the tree it reads (tests/packaging/
 # third-party-notices.sh points it at broken copies).
+#
+# The release tag. The file links to K2's own source at a release's tag (the
+# Public Suffix List, the MPL-2.0 shiki grammars' files; NOTICE.md holds the
+# shiki ones, so part 4 does too). scripts/release.sh Step 1 writes the
+# release's version into those links (--set-tag), in the release commit, as
+# it bumps package.json; between releases they name the last release, which
+# is package.json's version. The source check fails when a link names
+# another version than package.json's, or the placeholder v<version> is
+# anywhere in the file; every output ships the tree's file as it is, and
+# --app, --deb and --web-out fail on a copy that holds v<version>, names
+# another version than the build's, or differs from the tree's file.
+#
+# MPL-2.0. Every MPL-2.0 item K2 ships must have an exact-version source line
+# in the file: each crate deny.toml lets in under MPL-2.0, at every version
+# Cargo.lock holds (https://crates.io/crates/<name>/<version>), and each
+# MPL-2.0 row of scripts/brand/mpl-files.tsv: cargo:<crate>@<version> the
+# same crates.io line, npm:<package>@<version>/... the npm line
+# (https://www.npmjs.com/package/<package>/v/<version>), and a file or glob
+# in the tree a link to that file in K2's source at the release tag
+# (https://github.com/Alakazam-211/K2/blob|tree/v<release version>/<path>). The list
+# is read when the tree has it (it lands with the brand build's no-MPL-touch
+# check); deny.toml and Cargo.lock are always read. Rows offered under
+# MPL-2.0 OR another licence are K2's under the other one (NOTICE.md says
+# which) and need no MPL-2.0 source line.
 #
 # The file, resources/THIRD-PARTY-NOTICES.md, is kept by hand. Its part 4 is
 # NOTICE.md byte for byte, between the BEGIN/END NOTICE.md markers. Its part 5
@@ -172,13 +200,160 @@ sys.exit(1 if bad else 0)
 PY
 }
 
+# The release tag and the MPL-2.0 source lines, in one Python program:
+#   set VERSION FILE...     release.sh Step 1: every link to K2's source at a
+#                           tag, in each FILE, now at vVERSION (in place)
+#   tag FILE VERSION        every such link at vVERSION, and no placeholder
+#                           v<version> anywhere in FILE
+#   shipped FILE SRC VER    a shipped copy: the tag rule with VER, and SRC's
+#                           bytes
+#   mpl FILE ROOT VERSION   the MPL-2.0 source lines (header above)
+notices_py() {
+    python3 -I - "$@" <<'PY'
+import glob, os, re, sys
+
+PLACEHOLDER = "v<version>"
+# A link to K2's source at a tag: a release version, or the placeholder (so
+# a stray one is found, and --set-tag can replace it).
+K2_TAG_LINK = re.compile(r"(https://github\.com/Alakazam-211/K2/(?:blob|tree)/)(v(?:<version>|[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.]+)?))(?=/)")
+VERSION = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.]+)?$")
+bad = 0
+def fail(msg):
+    global bad
+    print(f"  FAIL: {msg}", file=sys.stderr)
+    bad += 1
+
+def read(path):
+    with open(path, encoding="utf-8", newline="") as f:
+        return f.read()
+
+def line_of(text, i):
+    return text.count("\n", 0, i) + 1
+
+def check_tag(path, version):
+    s = read(path)
+    if PLACEHOLDER in s:
+        fail(f"{path} holds the placeholder {PLACEHOLDER} (line {line_of(s, s.index(PLACEHOLDER))}): "
+             "a shipped notice must name a real release")
+    links = list(K2_TAG_LINK.finditer(s))
+    if not links:
+        fail(f"{path} has no link to K2's source at a release tag (the Public Suffix List's)")
+    for m in links:
+        if m.group(2) not in (PLACEHOLDER, "v" + version):
+            fail(f"{path} line {line_of(s, m.start())} links K2's source at {m.group(2)}, but this is "
+                 f"{version} (release.sh Step 1 writes the tag: scripts/check-third-party-notices.sh --set-tag <version>)")
+    return s
+
+cmd = sys.argv[1]
+if cmd == "set":
+    version, files = sys.argv[2], sys.argv[3:]
+    if not VERSION.match(version):
+        sys.exit(f"  FAIL: --set-tag: not a release version: {version!r}")
+    for path in files:
+        s = read(path)
+        out, n = K2_TAG_LINK.subn(lambda m: m.group(1) + "v" + version, s)
+        if n == 0:
+            fail(f"{path} has no link to K2's source at a release tag")
+        elif PLACEHOLDER in out:
+            fail(f"{path} holds {PLACEHOLDER} outside a link to K2's source")
+        elif out != s:
+            with open(path, "w", encoding="utf-8", newline="") as f:
+                f.write(out)
+elif cmd == "tag":
+    check_tag(sys.argv[2], sys.argv[3])
+elif cmd == "shipped":
+    path, src, version = sys.argv[2:5]
+    got = check_tag(path, version)
+    if not bad and got != read(src):
+        fail(f"{path} differs from the tree's file")
+elif cmd == "mpl":
+    path, root, version = sys.argv[2:5]
+    s = read(path)
+    def need(line, what):
+        if line not in s:
+            fail(f"{what}: no source line {line}")
+    # deny.toml's MPL-2.0 exceptions, at every version Cargo.lock holds.
+    deny = read(os.path.join(root, "deny.toml"))
+    mpl_crates = []
+    for blk in deny.split("[[licenses.exceptions]]")[1:]:
+        blk = re.split(r"^\[", blk, maxsplit=1, flags=re.M)[0]
+        c = re.search(r'^crate = "([^"]+)"', blk, re.M)
+        a = re.search(r"^allow = \[([^\]]*)\]", blk, re.M)
+        if c and a and '"MPL-2.0"' in a.group(1):
+            mpl_crates.append(c.group(1))
+    if not mpl_crates:
+        fail("deny.toml lets in no crate under MPL-2.0 (the check reads its [[licenses.exceptions]])")
+    locked = {}
+    for pkg in read(os.path.join(root, "Cargo.lock")).split("[[package]]")[1:]:
+        n = re.search(r'^name = "([^"]+)"', pkg, re.M)
+        v = re.search(r'^version = "([^"]+)"', pkg, re.M)
+        src = re.search(r'^source = "([^"]+)"', pkg, re.M)
+        if n and v and src and src.group(1).startswith("registry+"):
+            locked.setdefault(n.group(1), []).append(v.group(1))
+    for c in mpl_crates:
+        # An exception no crate in Cargo.lock uses: scripts/ci/cargo-deny.sh fails it.
+        for v in locked.get(c, []):
+            need(f"https://crates.io/crates/{c}/{v}", f"{c} {v} (MPL-2.0 in deny.toml, in Cargo.lock)")
+    # scripts/brand/mpl-files.tsv, when the tree has it.
+    tsv = os.path.join(root, "scripts/brand/mpl-files.tsv")
+    if os.path.isfile(tsv):
+        k2 = [f"https://github.com/Alakazam-211/K2/{kind}/v{version}/" for kind in ("blob", "tree")]
+        rows = 0
+        for i, raw in enumerate(read(tsv).splitlines(), 1):
+            if not raw.strip() or raw.lstrip().startswith("#"):
+                continue
+            f = raw.split("\t")
+            if len(f) < 3:
+                fail(f"scripts/brand/mpl-files.tsv line {i}: want three tab-separated fields")
+                continue
+            item, lic = f[0].strip(), f[1].strip()
+            if lic != "MPL-2.0":
+                continue  # MPL-2.0 OR another licence: K2 takes the other one
+            rows += 1
+            what = f"{item} (scripts/brand/mpl-files.tsv line {i})"
+            if item.startswith("cargo:"):
+                m = re.fullmatch(r"cargo:([^@]+)@(.+)", item)
+                if not m:
+                    fail(f"{what}: want cargo:<crate>@<version>")
+                    continue
+                need(f"https://crates.io/crates/{m.group(1)}/{m.group(2)}", what)
+            elif item.startswith("npm:"):
+                m = re.fullmatch(r"npm:((?:@[^/@]+/)?[^/@]+)@([^/]+)/.+", item)
+                if not m:
+                    fail(f"{what}: want npm:<package>@<version>/<path or glob>")
+                    continue
+                need(f"https://www.npmjs.com/package/{m.group(1)}/v/{m.group(2)}", what)
+            else:
+                hits = sorted(os.path.relpath(h, root) for h in glob.glob(os.path.join(root, item)) if os.path.isfile(h))
+                if not hits:
+                    fail(f"{what}: names no file in the tree")
+                for h in hits:
+                    if not any(l + h in s for l in k2):
+                        fail(f"{what}: no source line {k2[1]}{h}")
+        if rows == 0:
+            fail("scripts/brand/mpl-files.tsv has no MPL-2.0 row")
+else:
+    sys.exit(f"notices_py: unknown command {cmd}")
+sys.exit(1 if bad else 0)
+PY
+}
+
+# package.json's version in the tree (scripts/release.sh bumps it).
+tree_version() {
+    python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["version"])' "$ROOT/package.json"
+}
+
+check_tag_version() { notices_py tag "$FILE" "$(tree_version)"; }
+check_mpl_sources() { notices_py mpl "$FILE" "$ROOT" "$(tree_version)"; }
+
 # The file itself: the notices it must hold, and NOTICE.md unchanged.
 check_file() {
     if [ ! -f "$FILE" ]; then
         bad "$FILE_REL is missing"
         return
     fi
-    local needle before="$problems"
+    local needle before="$problems" tag
+    tag="v$(tree_version)"
     for needle in \
         "PostgreSQL Database Management System" \
         "Portions Copyright (c) 1994, The Regents of the University of California" \
@@ -203,7 +378,12 @@ check_file() {
         "## 5. Licence texts NOTICE.md points to" \
         "commit \`36f7e21ad757a3dacc58cf7944329da6bc1d6e96\`" \
         "libgit2-1.8.1-source.tar.gz" \
-        "https://github.com/Alakazam-211/K2/blob/v<version>/crates/k2-vault/data/public_suffix_list.dat" \
+        "https://github.com/Alakazam-211/K2/blob/$tag/crates/k2-vault/data/public_suffix_list.dat" \
+        "https://github.com/Alakazam-211/K2/tree/$tag/resources/notices/shiki-bird2-SOURCE.tmLanguage.json" \
+        "https://github.com/Alakazam-211/K2/tree/$tag/resources/notices/shiki-hcl-SOURCE.tmGrammar.json" \
+        "https://github.com/Alakazam-211/K2/tree/$tag/resources/notices/shiki-terraform-SOURCE.tmGrammar.json" \
+        "K2 uses cssparser 0.38.0 unmodified." \
+        "No FONTLOG is provided by the font's authors." \
         "https://publicsuffix.org/list/public_suffix_list.dat" \
         "#### Mermaid's bundled dependencies" \
         "K2 takes it under the **Apache License 2.0**" \
@@ -212,12 +392,14 @@ check_file() {
         grep -qF -- "$needle" "$FILE" || bad "$FILE_REL lacks: $needle"
     done
     check_file_blocks || bad "$FILE_REL: part 5's copies of files (above)"
+    check_tag_version || bad "$FILE_REL: its links to K2's source (above)"
+    check_mpl_sources || bad "$FILE_REL: MPL-2.0 items without an exact-version source line (above)"
     if ! grep -qxF "$BEGIN_MARK" "$FILE" || ! grep -qxF "$END_MARK" "$FILE"; then
         bad "$FILE_REL has no $BEGIN_MARK / $END_MARK pair around its copy of NOTICE.md"
     elif ! notice_copy | cmp -s - "$ROOT/NOTICE.md"; then
         bad "$FILE_REL's copy of NOTICE.md differs from NOTICE.md (run scripts/check-third-party-notices.sh --sync)"
     elif [ "$(grep -c '^Mozilla Public License Version 2.0$' "$FILE")" != 1 ]; then
-        bad "$FILE_REL must hold the MPL-2.0 text exactly once (the Public Suffix List and the shiki grammars share it)"
+        bad "$FILE_REL must hold the MPL-2.0 text exactly once (the Public Suffix List, the shiki grammars and the MPL-2.0 crates share it)"
     elif [ "$problems" -eq "$before" ]; then
         ok "$FILE_REL holds the third-party notices and NOTICE.md unchanged"
     fi
@@ -242,6 +424,15 @@ PY
         ok "desktop app: tauri.conf.json bundles $FILE_REL and resources/notices/*"
     else
         bad "desktop app: tauri.conf.json resources (above)"
+    fi
+
+    # The release tag: release.sh Step 1 writes it, in the release commit.
+    local rel="$ROOT/scripts/release.sh"
+    if grep -qF 'bash scripts/check-third-party-notices.sh --set-tag "${VERSION}"' "$rel" \
+        && python3 -I -c 'import re, sys; b = re.search(r"RELEASE_COMMIT_FILES=\(\n(.*?)\n\)", open(sys.argv[1]).read(), re.S); sys.exit(0 if b and {"NOTICE.md", "resources/THIRD-PARTY-NOTICES.md"} <= set(b.group(1).split()) else 1)' "$rel"; then
+        ok "release: release.sh Step 1 writes the release tag, and the release commit carries NOTICE.md and $FILE_REL"
+    else
+        bad "release: scripts/release.sh does not run --set-tag \"\${VERSION}\" in Step 1, or RELEASE_COMMIT_FILES lacks NOTICE.md or $FILE_REL"
     fi
 
     local deb="$ROOT/scripts/package-daemon-deb.sh"
@@ -271,12 +462,24 @@ PY
     fi
 }
 
+# A shipped copy of the file ($1; $3 lacks $4 when it is not there): the
+# tree's bytes, its links to K2's source at v$2, never the placeholder.
+check_shipped() {
+    local copy="$1" version="$2" what="$3" shown="$4"
+    if [ ! -f "$copy" ]; then
+        bad "$what lacks $shown"
+    elif notices_py shipped "$copy" "$FILE" "$version"; then
+        ok "$what carries $shown, its links to K2's source at v$version"
+    else
+        bad "$what: its $shown (above)"
+    fi
+}
+
 # A web build: the file and every shiki notice, byte for byte, and the page.
 check_web_out() {
     local out="$1" n
     [ -d "$out" ] || { bad "web build folder $out does not exist"; return; }
-    cmp -s "$FILE" "$out/notices/THIRD-PARTY-NOTICES.md" \
-        || bad "web build lacks notices/THIRD-PARTY-NOTICES.md (or it differs from $FILE_REL)"
+    check_shipped "$out/notices/THIRD-PARTY-NOTICES.md" "$(tree_version)" "web build $out" notices/THIRD-PARTY-NOTICES.md
     local count=0
     for n in "$ROOT"/resources/notices/shiki-*; do
         count=$((count + 1))
@@ -300,18 +503,15 @@ check_deb() {
     command -v dpkg-deb >/dev/null 2>&1 || { bad "dpkg-deb is needed to read $deb"; return; }
     tmp="$(mktemp -d)"
     dpkg-deb -x "$deb" "$tmp"
-    if cmp -s "$FILE" "$tmp/usr/share/doc/k2-daemon/THIRD-PARTY-NOTICES.md"; then
-        ok "$deb carries /usr/share/doc/k2-daemon/THIRD-PARTY-NOTICES.md"
-    else
-        bad "$deb lacks /usr/share/doc/k2-daemon/THIRD-PARTY-NOTICES.md (or it differs from $FILE_REL)"
-    fi
+    check_shipped "$tmp/usr/share/doc/k2-daemon/THIRD-PARTY-NOTICES.md" "$(dpkg-deb -f "$deb" Version)" \
+        "$deb" /usr/share/doc/k2-daemon/THIRD-PARTY-NOTICES.md
     rm -rf "$tmp"
 }
 
 # A built app's resource folder (Tauri puts ../resources/x under _up_/resources/x).
 check_app() {
     local dir="$1" n
-    cmp -s "$FILE" "$dir/_up_/$FILE_REL" || bad "app resources $dir lack _up_/$FILE_REL (or it differs)"
+    check_shipped "$dir/_up_/$FILE_REL" "$(tree_version)" "app resources $dir" "_up_/$FILE_REL"
     for n in "$ROOT"/resources/notices/*; do
         cmp -s "$n" "$dir/_up_/resources/notices/${n##*/}" || bad "app resources $dir lack _up_/resources/notices/${n##*/}"
     done
@@ -325,7 +525,12 @@ case "${1:-}" in
     --deb) [ -n "${2:-}" ] || { echo "usage: $0 --deb <file.deb>" >&2; exit 2; }; check_deb "$2" ;;
     --app) [ -n "${2:-}" ] || { echo "usage: $0 --app <resources dir>" >&2; exit 2; }; check_app "$2" ;;
     --npm) check_npm_blocks || bad "$FILE_REL: part 5's npm copies (above)" ;;
-    *) echo "usage: $0 [--sync | --npm | --web-out <dir> | --deb <file.deb> | --app <resources dir>]" >&2; exit 2 ;;
+    --set-tag)
+        [ -n "${2:-}" ] || { echo "usage: $0 --set-tag <version>" >&2; exit 2; }
+        notices_py set "$2" "$ROOT/NOTICE.md" "$FILE" || bad "--set-tag $2: the links to K2's source not written (above)"
+        [ "$problems" -gt 0 ] || ok "NOTICE.md and $FILE_REL link K2's source at v$2"
+        ;;
+    *) echo "usage: $0 [--sync | --npm | --set-tag <version> | --web-out <dir> | --deb <file.deb> | --app <resources dir>]" >&2; exit 2 ;;
 esac
 
 if [ "$problems" -gt 0 ]; then

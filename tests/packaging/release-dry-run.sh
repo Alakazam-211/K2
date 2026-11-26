@@ -68,7 +68,7 @@ snapshot() { # what must not change in the source checkout
         "$REAL_GIT" -C "$src" status --porcelain --untracked-files=all
         "$REAL_GIT" -C "$src" stash list
         shasum package.json src-tauri/tauri.conf.json cli/k2 cli/src/prelude.sh Cargo.lock WHATS_NEW.md \
-            src-tauri/Cargo.toml crates/*/Cargo.toml
+            src-tauri/Cargo.toml crates/*/Cargo.toml NOTICE.md resources/THIRD-PARTY-NOTICES.md
     } 2>&1
 }
 before="$(cd "$src" && snapshot)"
@@ -132,6 +132,8 @@ check '[ ! -e "$K2_RELEASE_LOCK" ] && grep -q "^pid=" "$T_LOG/lock-during-run"' 
 check '[ "$("$REAL_GIT" -C "$tree" rev-parse HEAD)" = "$("$REAL_GIT" -C "$src" rev-parse HEAD)" ]' "the scratch tree's HEAD stays at the base (no commit on it)"
 check 'grep -q "\"version\": \"$V\"" "$tree/package.json" && grep -qx "K2_CLI_VERSION=\"$V\"" "$tree/cli/k2" && grep -qx "version = \"$V\"" "$tree/crates/k2-daemon/Cargo.toml"' \
     "the version is bumped in the scratch tree"
+check 'grep -qF "/K2/blob/v$V/crates/k2-vault/data/public_suffix_list.dat" "$tree/resources/THIRD-PARTY-NOTICES.md" && grep -qF "/K2/tree/v$V/resources/notices/x.json" "$tree/NOTICE.md" && grep -qF "/K2/tree/v$V/resources/notices/x.json" "$tree/resources/THIRD-PARTY-NOTICES.md" && ! grep -qF /v0.0.1/ "$tree/NOTICE.md" "$tree/resources/THIRD-PARTY-NOTICES.md"' \
+    "Step 1 moves the notices' links to K2's source to v$V (NOTICE.md and its copy)"
 check '[ -f "$tree/notes/untracked.txt" ] && grep -q "A line still being written." "$tree/WHATS_NEW.md"' \
     "the source's untracked and uncommitted files are rehearsed"
 check '[ -L "$tree/.env" ] && [ -f "$tree/src-tauri/binaries/frpc-aarch64-apple-darwin" ]' ".env is linked and src-tauri/binaries copied into the scratch tree"

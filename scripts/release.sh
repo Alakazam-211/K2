@@ -465,6 +465,7 @@ RELEASE_COMMIT_FILES=(
     src-tauri/Cargo.toml crates/k2-core/Cargo.toml crates/k2-daemon/Cargo.toml
     crates/k2-menubar/Cargo.toml
     WHATS_NEW.md
+    NOTICE.md resources/THIRD-PARTY-NOTICES.md
 )
 
 # A commit object for the release commit without touching HEAD or the
@@ -1287,6 +1288,10 @@ sed -i '' "s/^version = \"[^\"]*\"/version = \"${VERSION}\"/" \
 # in the prelude part, and the join puts it into cli/k2.
 sed -i '' "s/K2_CLI_VERSION=\"[^\"]*\"/K2_CLI_VERSION=\"${VERSION}\"/" cli/src/prelude.sh
 bash scripts/build-cli.sh
+# The third-party notices link to K2's source at this release's tag (the
+# Public Suffix List, the MPL-2.0 shiki grammars' files): NOTICE.md and its
+# copy in resources/THIRD-PARTY-NOTICES.md, which every package ships as is.
+bash scripts/check-third-party-notices.sh --set-tag "${VERSION}"
 echo "  Done."
 
 # ── Step 1.5: Verify WHATS_NEW.md has an entry for this version ──

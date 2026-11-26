@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use rusqlite::Connection;
 use serde_json::{json, Value};
 
+pub use super::agents_common::{sudo_list_in_daemon, SudoListOutput, SudoRequest, SUDO_REQUEST};
 use crate::compliance::fence::FenceSnapshot;
 use crate::compliance::framework::{CollectCtx, CollectError, Collected, ErrorCode};
 use crate::compliance::redact::allow_fields;
@@ -16,12 +17,13 @@ pub(super) const DAY_MS: i64 = 86_400_000;
 /// No JSON source a collector reads is allowed to be bigger than this.
 pub(super) const MAX_JSON_BYTES: u64 = 16 * 1024 * 1024;
 
-/// The collector id of the Agents-area privilege check (B-3h, not built
-/// here). `vault.config` reads its facts for the sudo half of
-/// `encryption.vault_kek` (§4.6): `{"sudo": {"result": "ok" | "other" |
-/// "unknown", "other": [{"runAs", "nopasswd", "command"}]}}`, where `ok`
-/// means the daemon user has no NOPASSWD entry other than K2's own helper
-/// lines. Until that collector exists, the sudo half reads unknown.
+/// The collector id of the Agents-area privilege check (B-3h,
+/// [`super::agents::Privilege`]). `vault.config` reads its facts for the
+/// sudo half of `encryption.vault_kek` (§4.6): `{"sudo": {"result": "ok" |
+/// "other" | "unknown", "other": [{"runAs", "nopasswd", "command"}]}}`,
+/// where `ok` means the daemon user has no NOPASSWD entry other than K2's
+/// own helper lines (leftover K2 helper lines count as `other`). When the
+/// sudo read fails, `result` is `unknown` and the sudo half reads unknown.
 pub const PRIVILEGE_COLLECTOR: &str = "agents.privilege";
 
 /// What only the daemon can read, in-process. The daemon wiring implements
@@ -47,6 +49,22 @@ pub trait DaemonReads: Send + Sync {
     fn tunnel(&self) -> Result<TunnelFlags, CollectError> {
         tunnel_flags_in_daemon()
     }
+    /// The daemon user's own non-root `sudo -n -l` (§4.8, R-8). The daemon
+    /// wiring calls [`sudo_list_in_daemon`] with `req` (always
+    /// [`SUDO_REQUEST`]: `/usr/bin/sudo -n -l`, `LC_ALL=C`, 5 s, killed at
+    /// the timeout). No default, so a test double never runs a real `sudo`.
+    /// Its output is parsed here and only run-as, NOPASSWD and the command
+    /// path are kept; stderr is only matched against fixed phrases.
+    fn sudo_list(&self, req: &SudoRequest) -> Result<SudoListOutput, CollectError>;
+    /// K2's card answers chain check (`k2_core::card_answers::verify`,
+    /// contract `k2.cards.answers` schema 1, §7.2), as its `ChainCheck`
+    /// JSON: `{kind, rows, total, broken_at, missing_writes,
+    /// unanchored_rows, anchors, ...}`. Kept: those named fields. Default:
+    /// unavailable (a build without the table); while the table is there
+    /// but this can't be read, approvals traced through it read unknown.
+    fn card_answers_verify(&self) -> Result<Value, CollectError> {
+        Err(CollectError::unavailable("the card answers check isn't available"))
+    }
 }
 
 /// Nothing wired: every daemon read is `source_missing`, so the checks that
@@ -65,6 +83,9 @@ impl DaemonReads for NoDaemonReads {
     }
     fn tunnel(&self) -> Result<TunnelFlags, CollectError> {
         Err(CollectError::unavailable("the tunnel config isn't available"))
+    }
+    fn sudo_list(&self, _req: &SudoRequest) -> Result<SudoListOutput, CollectError> {
+        Err(CollectError::unavailable("the sudo check isn't available"))
     }
 }
 

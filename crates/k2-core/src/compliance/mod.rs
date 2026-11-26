@@ -45,7 +45,9 @@ pub mod view;
 mod tests;
 
 pub use crate::app_settings::ComplianceSettings;
-pub use collectors::{r0_collectors, DaemonReads, NoDaemonReads, TunnelFlags};
+pub use collectors::{
+    r0_collectors, sudo_list_in_daemon, DaemonReads, NoDaemonReads, SudoListOutput, SudoRequest, TunnelFlags, SUDO_REQUEST,
+};
 pub use fence::{AgentFence, FenceSnapshot, FenceSource, FenceState, LiveSession, NoFenceSource, SessionKind};
 pub use framework::{
     CheckDef, CheckResult, CollectCtx, CollectError, Collected, Collector, ErrorCode, EvalCtx, Platform, Subject,

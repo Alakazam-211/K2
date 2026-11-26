@@ -1,5 +1,5 @@
 //! The R0 collectors (build pack `build-k5-report-card-r0-v1` §4, build
-//! items B-3a, B-3b, B-3c, B-3d, B-3e, B-3f, B-3g, B-3j).
+//! items B-3a, B-3b, B-3c, B-3d, B-3e, B-3f, B-3g, B-3h, B-3i, B-3j).
 //!
 //! Every check id, source, pass / gap / unknown rule and fix line comes from
 //! the pack's §4 catalogue. Control ideas come from the public AICPA Trust
@@ -10,10 +10,12 @@
 //! can read in-process (`/boot-status`, the cached update check, the vault
 //! doctor, the tunnel's in-use flags) comes through [`DaemonReads`]; every
 //! JSON body it hands over goes through a field allow-list here (R-10), and
-//! nothing is ever read over HTTP with the owner token.
+//! nothing is ever read over HTTP with the owner token. The daemon user's
+//! `sudo -n -l` (B-3h) and K2's card answers chain check (B-3i) come through
+//! it too, so tests use doubles and never run a real `sudo`.
 //!
-//! Not here: the Agents area (B-3h, B-3i) and the stretch OS reads (B-11).
-//! The backup checks read unknown until `GET /cli/backup/status` exists.
+//! Not here: the stretch OS reads (B-11). The backup checks read unknown
+//! until `GET /cli/backup/status` exists.
 //!
 //! [`CheckDef`]: super::CheckDef
 
@@ -22,6 +24,10 @@ use std::sync::Arc;
 use super::framework::Collector;
 
 pub mod access;
+pub mod agent_behaviour;
+pub mod agent_tools;
+pub mod agents;
+mod agents_common;
 pub mod availability;
 pub mod backups;
 pub mod change;
@@ -34,9 +40,14 @@ pub mod vendors;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_agents;
+#[cfg(test)]
 mod tests_redaction;
 
-pub use common::{tunnel_flags_in_daemon, DaemonReads, NoDaemonReads, TunnelFlags, PRIVILEGE_COLLECTOR};
+pub use common::{
+    sudo_list_in_daemon, tunnel_flags_in_daemon, DaemonReads, NoDaemonReads, SudoListOutput, SudoRequest, TunnelFlags,
+    PRIVILEGE_COLLECTOR, SUDO_REQUEST,
+};
 
 /// Every R0 collector, in card order. The daemon calls this once and hands
 /// the list to [`super::Engine::new`]; the vault reader, vault chain check,
@@ -69,6 +80,14 @@ pub fn r0_collectors(reads: Arc<dyn DaemonReads>) -> Vec<Arc<dyn Collector>> {
         // B-3g Availability
         Arc::new(availability::Capacity),
         Arc::new(availability::Uptime::new(Arc::clone(&reads))),
+        // B-3h Agents: set-up
+        Arc::new(agents::Isolation),
+        Arc::new(agents::Register),
+        Arc::new(agents::PlaintextScan::new(Arc::clone(&reads))),
+        Arc::new(agents::Privilege::new(Arc::clone(&reads))),
+        // B-3i Agents: how agents use the software, what agents build
+        Arc::new(agent_behaviour::Behaviour::new(Arc::clone(&reads))),
+        Arc::new(agent_tools::BuiltTools),
         // B-3j Vendors
         Arc::new(vendors::Register),
     ]

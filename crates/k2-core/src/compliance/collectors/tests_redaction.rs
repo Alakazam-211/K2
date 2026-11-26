@@ -10,7 +10,8 @@ use serde_json::{json, Value};
 
 use super::access;
 use super::encryption;
-use super::tests::{audit_line, cert_pem, users_file, Rig, DAY, HOUR};
+use super::tests::{audit_line, cert_pem, fenced, sudo_out, users_file, Rig, DAY, HOUR, ROOT_HELPER_LINE};
+use super::tests_agents::{agent_db, CARD_ANSWERS};
 use crate::compliance::runner::{Engine, RunOutcome, RunRequest, RunScope};
 use crate::compliance::vault::GrantMeta;
 
@@ -96,6 +97,7 @@ fn planted_canaries_never_reach_the_compliance_store() {
             audit_line(at, "login", &typed, "bad_creds", "198.51.100.23"),
             audit_line(at + 1, "device-pair", &typed, "bad_creds", "2001:db8:5:6::7"),
             detail_line.to_string(),
+            audit_line(at + 2, "agent-access-set", "login:alex", "ok sales vault_manage=true", "198.51.100.24"),
         ]
         .join("\n"),
     );
@@ -144,6 +146,59 @@ fn planted_canaries_never_reach_the_compliance_store() {
     .expect("account");
     db.execute("INSERT INTO agent_presets (id, label, command, env) VALUES ('p_1', 'Claude Code', ?1, ?1)", [c.as_str()]).expect("preset");
     crate::deploy::audit::append(&db, "app", "app-1", "deployed", "login:alex", None, &json!({"secret": c})).expect("deploy");
+    // The Agents-area sources (B-3h, B-3i): every dropped column holds the
+    // canary (R-3, R-4), and so do the sudo list's arguments, host name and
+    // Defaults line (R-8).
+    let adb = agent_db(&rig);
+    adb.execute_batch(CARD_ANSWERS).expect("card_answers");
+    let now_s = rig.now / 1000;
+    adb.execute(
+        "INSERT INTO approval_requests (id, workspace_id, person_id, person_login, payload, payload_sha256, kind, rp, nonce, answer_by, state, record, key_id, alg, device, answered_by, answered_via, created_at, answered_at, session_id, conversation_id, card_id) \
+         VALUES ('ap_1', 'ws_sales', 'u_1', 'alex', ?1, 'feed', 'deploy', 'rp.example', ?2, 0, 'approved', ?2, 'kid', 'ed25519', ?2, 'alex', 'phone', ?3, ?3, ?2, ?2, ?2)",
+        rusqlite::params![c.as_bytes(), c, now_s - 60],
+    )
+    .expect("approval");
+    adb.execute(
+        "INSERT INTO permission_requests (id, workspace_id, action, state, answered_by, answered_at, params_json, why, reason, result_message, updated_why) \
+         VALUES ('pr_1', 'ws_sales', 'vault.manage', 'approved', 'alex', ?2, ?1, ?1, ?1, ?1, ?1)",
+        rusqlite::params![c, now_s - 60],
+    )
+    .expect("request");
+    adb.execute(
+        "INSERT INTO card_answers (row_id, event, at, action, asked_by_workspace_id, approver_kind, approver_id, approver_name, approver_role, decision, answer_sha256, shown_sha256) \
+         VALUES ('ca_1', 'answered', ?2, 'vault.manage', 'ws_sales', 'login', 'u_1', 'alex', 'owner', 'approved', ?1, ?1)",
+        rusqlite::params![c, now_s - 30],
+    )
+    .expect("card answer");
+    adb.execute(
+        "INSERT INTO apps (app_id, service_id, owner_workspace, created_by, live_deployment, config_json) VALUES ('app-1', 'svc-1', 'ws_sales', 'agent:sales/s1', 'dep-1', ?1)",
+        [c.as_str()],
+    )
+    .expect("app");
+    adb.execute(
+        "INSERT INTO deployments (id, app_id, actor, started_at, live_at, reason, cap_diff_json, error) VALUES ('dep-1', 'app-1', 'agent:sales/s1', ?2, ?2, ?1, ?1, ?1)",
+        rusqlite::params![c, now_s - 600],
+    )
+    .expect("deployment");
+    adb.execute("INSERT INTO published_services (id, project_id, name, cmd, cwd) VALUES ('svc-1', 'ws_sales', 'site', ?1, ?1)", [c.as_str()])
+        .expect("service");
+    adb.execute("INSERT INTO jobs (id, workspace_id, name, created_by, argv_json, cwd) VALUES ('job-1', 'ws_sales', 'sync', 'agent:sales/s1', ?1, ?1)", [c.as_str()])
+        .expect("job");
+    adb.execute("INSERT INTO workspace_heartbeats (id, project_id, name, created_by, body) VALUES ('hb-1', 'ws_sales', 'morning', 'agent:sales/s1', ?1)", [c.as_str()])
+        .expect("heartbeat");
+    adb.execute(
+        "INSERT INTO app_widenings (id, kind, app_id, workspace_id, app_label, body_json, diff_json, summary, reasons_json, reason, requested_by, status, decided_by, confirm_via, decision_reason, result_json) \
+         VALUES ('aw_1', 'egress', 'app-1', 'ws_sales', ?1, ?1, ?1, ?1, ?1, ?1, 'agent:sales', 'approved', 'login:alex', 'password', ?1, ?1)",
+        [c.as_str()],
+    )
+    .expect("widening");
+    rig.reads.card_verify = Some(json!({"kind": "ok", "missing_writes": 0, "note": c}));
+    let curl = format!("(root) NOPASSWD: /usr/bin/curl -H token:{c}");
+    let mut sudo = sudo_out(&[ROOT_HELPER_LINE, curl.as_str()]);
+    sudo.stdout = sudo.stdout.replace("server-01", &format!("{c}-host")).replace("env_reset", &format!("mailto=\"{c}@example.com\", env_reset"));
+    sudo.stderr = c.clone();
+    rig.reads.sudo = Some(sudo);
+    rig.fences = Some(vec![fenced("ws_sales")]);
     // App audit: a call whose verb and seed hold the canary.
     let app = crate::app_audit::open(&home.join("apps").join("app-audit.db")).expect("app audit");
     let mut call = crate::app_audit::Call {
@@ -218,6 +273,8 @@ fn planted_canaries_never_reach_the_compliance_store() {
     rig.reads.boot = None;
     rig.reads.update = None;
     rig.reads.doctor = None;
+    rig.reads.sudo = Some(crate::compliance::SudoListOutput { exit_code: Some(1), stderr: c.clone(), stdout: c.clone(), ..Default::default() });
+    rig.reads.card_verify = None;
     rig.meta.grants = None;
     rig.meta.status = None;
     let out = run(&rig);

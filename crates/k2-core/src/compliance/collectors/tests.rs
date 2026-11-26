@@ -5,7 +5,7 @@
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use rusqlite::Connection;
@@ -13,7 +13,7 @@ use serde_json::{json, Value};
 
 use super::common::SWITCH_COLUMNS;
 use super::{access, availability, backups, change, encryption, logging, patching, vendors};
-use super::{r0_collectors, DaemonReads, TunnelFlags, PRIVILEGE_COLLECTOR};
+use super::{r0_collectors, DaemonReads, SudoListOutput, SudoRequest, TunnelFlags, PRIVILEGE_COLLECTOR};
 use crate::app_settings::AppSettings;
 use crate::compliance::fence::{FenceSource, FenceState, LiveSession, SessionKind};
 use crate::compliance::framework::{CheckResult, CollectError, Collector, EvalCtx, Platform, SELF_REPORTED_RECORD};
@@ -48,6 +48,8 @@ impl Drop for TempDir {
 
 /// What the daemon would hand in. `tunnel_json` makes [`DaemonReads::tunnel`]
 /// parse that file into the real `TunnelConfig` and keep the booleans.
+/// `sudo` is a fake `sudo -n -l` (no real `sudo` ever runs in a test); each
+/// request it gets is recorded in `sudo_calls`.
 #[derive(Clone)]
 pub(super) struct Reads {
     pub boot: Option<Value>,
@@ -55,7 +57,24 @@ pub(super) struct Reads {
     pub doctor: Option<Value>,
     pub tunnel: Option<TunnelFlags>,
     pub tunnel_json: Option<PathBuf>,
+    pub sudo: Option<SudoListOutput>,
+    pub sudo_calls: Arc<Mutex<Vec<SudoRequest>>>,
+    pub card_verify: Option<Value>,
 }
+
+/// `sudo -n -l` output listing `entries` (each `(run-as) TAGS: cmd`).
+pub(super) fn sudo_out(entries: &[&str]) -> SudoListOutput {
+    let mut out = String::from("Matching Defaults entries for svc on server-01:\n    env_reset, !requiretty\n\nUser svc may run the following commands on server-01:\n");
+    for e in entries {
+        out.push_str("    ");
+        out.push_str(e);
+        out.push('\n');
+    }
+    SudoListOutput { exit_code: Some(0), stdout: out, ..SudoListOutput::default() }
+}
+
+/// K2's own root-helper line (Linux), as `sudo -l` prints it.
+pub(super) const ROOT_HELPER_LINE: &str = "(root) NOPASSWD: /usr/local/libexec/k2-root-helper";
 
 impl DaemonReads for Reads {
     fn boot_status(&self) -> Result<Value, CollectError> {
@@ -76,6 +95,15 @@ impl DaemonReads for Reads {
             return Ok(TunnelFlags::from_config(cfg));
         }
         self.tunnel.ok_or(CollectError::unavailable("no tunnel in this fixture"))
+    }
+    fn sudo_list(&self, req: &SudoRequest) -> Result<SudoListOutput, CollectError> {
+        if let Ok(mut calls) = self.sudo_calls.lock() {
+            calls.push(*req);
+        }
+        self.sudo.clone().ok_or(CollectError::unavailable("no sudo in this fixture"))
+    }
+    fn card_answers_verify(&self) -> Result<Value, CollectError> {
+        self.card_verify.clone().ok_or(CollectError::unavailable("no card answers check in this fixture"))
     }
 }
 
@@ -147,6 +175,9 @@ impl Rig {
                 doctor: Some(json!({"ok": true, "findings": []})),
                 tunnel: Some(TunnelFlags::default()),
                 tunnel_json: None,
+                sudo: Some(sudo_out(&[ROOT_HELPER_LINE])),
+                sudo_calls: Arc::new(Mutex::new(Vec::new())),
+                card_verify: None,
             },
             meta: Meta {
                 status: Some(VaultStatusMeta { key_home: Some("keychain".into()), tamper: Some(false), locked: false }),
@@ -315,8 +346,8 @@ fn eval(c: &dyn Collector, facts: Value, ctx: &EvalCtx) -> Vec<CheckResult> {
 
 // ── the list ─────────────────────────────────────────────────────────
 
-/// `r0_collectors` registers every B-3a–g/j collector once, with the check
-/// ids of the pack's catalogue (§4), and no Agents-area check.
+/// `r0_collectors` registers every B-3a–j collector once, with the check
+/// ids of the pack's catalogue (§4).
 #[test]
 fn the_r0_list_has_every_catalogue_check_once() {
     let rig = Rig::new();
@@ -348,6 +379,15 @@ fn the_r0_list_has_every_catalogue_check_once() {
         "encryption.vault_kek",
         "availability.disk_free",
         "availability.uptime",
+        "agents.isolation",
+        "agents.named_principal",
+        "agents.no_plaintext_secrets",
+        "agents.no_owner_token_or_sudo",
+        "agents.sensitive_approved",
+        "agents.elevated_approved",
+        "agents.built_tools_inventory",
+        "agents.built_versions_approved",
+        "agents.built_tools_access",
         "vendors.register",
     ];
     want.sort();
@@ -357,6 +397,7 @@ fn the_r0_list_has_every_catalogue_check_once() {
             assert_eq!(d.area, c.area(), "{} is in its collector's area", d.id);
             assert_eq!(d.owner_self, OwnerLabel::Platform, "{}: every R0 check is platform on a self-hosted server", d.id);
             assert!(!d.fix.is_empty() && !d.title.is_empty() && !d.criteria.is_empty(), "{}", d.id);
+            assert_eq!(d.group.is_some(), d.area == crate::compliance::Area::Agents, "{}: only Agents checks have a group", d.id);
         }
     }
 }
@@ -929,6 +970,9 @@ impl DaemonReads for NoReads {
     fn vault_doctor(&self) -> Result<Value, CollectError> {
         Err(CollectError::unavailable("none"))
     }
+    fn sudo_list(&self, _req: &SudoRequest) -> Result<SudoListOutput, CollectError> {
+        Err(CollectError::unavailable("none"))
+    }
 }
 
 // ── B-3f Encryption ──────────────────────────────────────────────────
@@ -1033,9 +1077,20 @@ fn vault_kek_pass_gap_and_unknown() {
     assert_eq!(server(&eval(&c, f("keychain"), &EvalCtx::new(now))).status, Status::Unknown, "no sudo facts: unknown");
     assert_eq!(server(&eval(&c, json!({"statusReadable": false}), &ctx)).status, Status::Unknown, "status unreadable");
 
-    // End to end: B-3h isn't built, so a good key home reads unknown, and
-    // a file key home is still a gap.
+    // End to end with `agents.privilege` (B-3h): K2's own helper line only
+    // passes; another NOPASSWD entry is a gap naming it; no sudo read is
+    // unknown; a file key home is a gap whatever sudo says.
     let mut rig = Rig::new();
+    let out = rig.run();
+    assert_eq!(head(&out, "encryption.vault_kek").0, Status::Pass, "{:?}", head(&out, "encryption.vault_kek"));
+    let r = rows(&out, "encryption.vault_kek");
+    let priv_ev = &evidence(&out, PRIVILEGE_COLLECTOR).id;
+    assert!(r[0].related_evidence.contains(priv_ev), "the sudo half links agents.privilege's evidence");
+    rig.reads.sudo = Some(sudo_out(&[ROOT_HELPER_LINE, "(root) NOPASSWD: /bin/bash"]));
+    let (st, why) = head(&rig.run(), "encryption.vault_kek");
+    assert_eq!(st, Status::Gap);
+    assert!(why.contains("/bin/bash"), "{why}");
+    rig.reads.sudo = None;
     assert_eq!(head(&rig.run(), "encryption.vault_kek").0, Status::Unknown);
     rig.meta.status = Some(VaultStatusMeta { key_home: Some("file".into()), tamper: Some(false), locked: false });
     assert_eq!(head(&rig.run(), "encryption.vault_kek").0, Status::Gap);

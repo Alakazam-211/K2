@@ -1,0 +1,8 @@
+# The help and study forms a brand's k5 binary may leave to the shell CLI
+# in scripts/brand/collect-outputs.sh: one row each, the form (its words as
+# the corpus lists them), a tab, and why it can't print. Every other form
+# must print; collect-outputs fails on a form that falls through and is not
+# here, and on a row whose form prints or is no longer a form. No count
+# floor: the binary must answer exactly the forms less these rows.
+#
+# <form><TAB><reason>

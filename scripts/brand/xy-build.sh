@@ -21,11 +21,14 @@
 #    this bite out (it says so).
 # 3. What that binary prints for every help and study form
 #    (scripts/brand/collect-outputs.sh), read by the three output judges
-#    (scripts/brand/output-judges.py).
+#    (scripts/brand/output-judges.py). Every form must print, less the rows
+#    named in scripts/brand/collect-outputs-unprinted.txt: the count must
+#    match exactly.
 # 4. A bite: the same corpus with `Run k2 msg k2 hi` planted fails judges a
 #    and b, with `XY` planted fails judge c, with an unfilled `{cli}` slot
 #    planted fails judge d (an unfilled `{company}` too), and with our sign-in
-#    name planted fails judge e.
+#    name planted fails judge e. And collect-outputs with the token and the
+#    port planted in ~/.k2 (not xy's own home) fails on the count.
 # 5. No MPL-covered file was written or changed by any of it
 #    (scripts/brand/check-no-mpl-touch.py, its list in
 #    scripts/brand/mpl-files.tsv): recorded before step 1 at this commit,
@@ -169,6 +172,29 @@ for plant in 'Run k2 msg k2 hi' 'XY keeps your agents' 'Run {cli} app list' 'Sig
     fi
     echo "planted '$plant': $want, as it should"
 done
+
+step "the bite: the token and the port in ~/.k2, not xy's own home, fail collect-outputs on the count"
+# A copy of scripts/brand with collect-outputs planting in ~/.k2 (the way it
+# did before brands had homes of their own); the rest of the tree linked.
+BR="$W/bite-root"
+mkdir -p "$BR/scripts"
+cp -R scripts/brand "$BR/scripts/brand"
+for d in brand cli crates; do ln -s "$ROOT/$d" "$BR/$d"; done
+sed 's|^token_dir="\$S/home/\$khome"$|token_dir="$S/home/.k2"|' scripts/brand/collect-outputs.sh > "$BR/scripts/brand/collect-outputs.sh"
+grep -qx 'token_dir="$S/home/.k2"' "$BR/scripts/brand/collect-outputs.sh" \
+    || { echo "xy build: the bite did not move the token and the port to ~/.k2 (no token_dir line to patch)" >&2; exit 1; }
+rc=0
+bash "$BR/scripts/brand/collect-outputs.sh" "$BIN" brand/xy "$W/bite-home/corpus" > "$W/bite-home.out" 2> "$W/bite-home.err" || rc=$?
+cat "$W/bite-home.out"
+if [ "$rc" != 1 ] || ! grep -qF "FAILED: the binary answered" "$W/bite-home.err" \
+    || ! grep -qF "the token and the port are in ~/.k2 (the brand's home: ~/" "$W/bite-home.out" \
+    || grep -qF "(the brand's home: ~/.k2)" "$W/bite-home.out"; then
+    echo "xy build: collect-outputs with the token in ~/.k2 did not fail on the count as it should (rc $rc):" >&2
+    tail -30 "$W/bite-home.err" >&2
+    exit 1
+fi
+grep -F "FAILED: the binary answered" "$W/bite-home.err"
+echo "token in ~/.k2: collect-outputs FAILED on the count, as it should"
 # XY_BASH_BITE=0 leaves out the no_bash = false bite (it rebuilds k5, the
 # root helper and the daemon for a second brand, most of a run's time):
 # a run that does says so in an M line. The nightly soak runs it.

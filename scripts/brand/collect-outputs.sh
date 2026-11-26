@@ -11,9 +11,11 @@
 # --help, help, study, --schema and --version. Each form's stdout and
 # stderr go to <out>/<form>.out and .err (the words joined by `+`).
 #
-# A scratch machine: a scratch HOME and K2 home with an owner token and a
-# port on disk, a stub daemon on that port that answers every request with
-# 200 and `{}`, stdin closed, and a PATH of one folder: the brand's link
+# A scratch machine: a scratch HOME and, in it, the brand's own home
+# folder (its [machine] home, else the default brand's: the folder the
+# binary was built to read) with an owner token and a port on disk, a stub
+# daemon on that port that answers every request with 200 and `{}`, stdin
+# closed, and a PATH of one folder: the brand's link
 # and the tools the binary's prelude check looks for before it prints a
 # page (cat, dirname and sed: crates/k5-cli/src/offline.rs `need`), and
 # nothing else, so no python3 and no bash. Without those tools every page
@@ -24,6 +26,13 @@
 # not the binary's, so it is left out of the corpus and listed in
 # <out>/../fell-through.txt (a partner build comes only from a tag where
 # none falls through: scripts/brand/ceiling-zero-gate.sh).
+#
+# Every form must print. The only forms allowed to fall through are the
+# rows of scripts/brand/collect-outputs-unprinted.txt, each named with its
+# reason; the binary must answer exactly the forms less those rows. Any
+# other form that falls through, or a row whose form prints or is no
+# longer a form, fails the run (exit 1). A token planted outside the
+# brand's home makes most pages fall through, so it fails here.
 #
 # Runs the CLI: on K2 Compute only, never on a developer's machine.
 set -euo pipefail
@@ -36,19 +45,38 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 [ -x "$BIN" ] || { echo "collect-outputs: no binary at $BIN" >&2; exit 2; }
 TIMEOUT="$(command -v timeout)" || { echo "collect-outputs: needs timeout (GNU coreutils)" >&2; exit 2; }
 
-name="$(python3 - "$BRAND/brand.toml" <<'PY'
-import sys, tomllib
-with open(sys.argv[1], "rb") as f:
-    print(tomllib.load(f)["cli"]["name"])
+# The brand's command and its home folder, by the brand lint's reader. The
+# home is the brand's [machine] home, else the default brand's (brand/k2),
+# as the build reads it (crates/k2-brand).
+values="$(python3 -B - "$ROOT/scripts/brand" "$BRAND" "$ROOT/brand/k2" <<'PY'
+import sys
+sys.path.insert(0, sys.argv[1])
+import lint
+doc = lint.read_doc(sys.argv[2])
+has_home, home = lint.field_value(doc, "machine.home")
+if not has_home:
+    home = lint.field_value(lint.read_doc(sys.argv[3]), "machine.home")[1]
+bad = lint.shape_problem("home", home, False) if isinstance(home, str) else "a string"
+if bad:
+    sys.exit(f"collect-outputs: the brand's machine.home {home!r} is not {bad}")
+print(doc["cli"]["name"])
+print(home)
 PY
 )"
+name="$(printf '%s\n' "$values" | sed -n 1p)"
+khome="$(printf '%s\n' "$values" | sed -n 2p)"
 [[ "$name" =~ ^[a-z][a-z0-9]{1,11}$ ]] || { echo "collect-outputs: the brand's command $name is not a command name" >&2; exit 2; }
+[[ "$khome" =~ ^\.[a-z][a-z0-9-]*$ ]] || { echo "collect-outputs: the brand's home $khome is not a home folder's name" >&2; exit 2; }
+UNPRINTED="$ROOT/scripts/brand/collect-outputs-unprinted.txt"
+[ -f "$UNPRINTED" ] || { echo "collect-outputs: no $UNPRINTED" >&2; exit 2; }
 
 S="$(mktemp -d)"
 stub_pid=""
 cleanup() { [ -n "$stub_pid" ] && kill "$stub_pid" 2>/dev/null; rm -rf "$S"; }
 trap cleanup EXIT
-mkdir -p "$S/home/.k2" "$S/proj/.k2" "$S/tmp" "$S/bin" "$OUT"
+# Where the token and the port go: the brand's own home, in the scratch HOME.
+token_dir="$S/home/$khome"
+mkdir -p "$token_dir" "$S/proj/.k2" "$S/tmp" "$S/bin" "$OUT"
 ln -s "$BIN" "$S/bin/$name"
 
 # The tools the binary's prelude check needs on PATH (offline.rs `need`).
@@ -96,8 +124,11 @@ PY
 stub_pid=$!
 for _ in $(seq 1 100); do [ -s "$S/port" ] && break; sleep 0.1; done
 [ -s "$S/port" ] || { echo "collect-outputs: the stub daemon did not start" >&2; exit 1; }
-printf 'owner-tok-7171\n' > "$S/home/.k2/heartbeat.token"
-printf '%s\n' "$(cat "$S/port")" > "$S/home/.k2/heartbeat.port"
+# The token and the port go in the brand's own home: in any other folder
+# the binary finds neither and hands its pages to the shell.
+printf 'owner-tok-7171\n' > "$token_dir/heartbeat.token"
+printf '%s\n' "$(cat "$S/port")" > "$token_dir/heartbeat.port"
+echo "collect-outputs: the token and the port are in ~/${token_dir#"$S/home/"} (the brand's home: ~/$khome)"
 
 # The forms, one per line, words separated by single spaces.
 forms="$S/forms"
@@ -132,5 +163,43 @@ while IFS= read -r form; do
 done < "$forms"
 kept="$(find "$OUT" -name '*.out' | wc -l | tr -d ' ')"
 echo "collect-outputs: $n forms, $kept printed by the binary, $(wc -l < "$fell" | tr -d ' ') fell through (listed in $fell)"
-echo "collect-outputs: the binary answered $kept of $n forms itself"
-[ "$kept" -gt 1000 ] || { echo "collect-outputs: only $kept forms answered by the binary" >&2; exit 1; }
+
+# The named exceptions: <form><TAB><reason>, one row each.
+allowed="$S/unprinted"
+: > "$allowed"
+bad=0
+while IFS=$'\t' read -r form reason; do
+    case "$form" in '#'*|'') continue ;; esac
+    if [ -z "${reason//[[:space:]]/}" ]; then
+        echo "collect-outputs: $UNPRINTED: '$form' has no reason (<form><TAB><reason>)" >&2
+        bad=1
+    elif ! grep -qxF -- "$form" "$forms"; then
+        echo "collect-outputs: $UNPRINTED: '$form' is not a form any more; take its row out" >&2
+        bad=1
+    elif grep -qxF -- "$form" "$allowed"; then
+        echo "collect-outputs: $UNPRINTED: '$form' is named twice" >&2
+        bad=1
+    fi
+    printf '%s\n' "$form" >> "$allowed"
+done < "$UNPRINTED"
+n_allowed="$(sort -u "$allowed" | grep -c . || true)"
+expected=$((n - n_allowed))
+echo "collect-outputs: the binary answered $kept of $n forms itself; expected $expected ($n forms less $n_allowed named in $(basename "$UNPRINTED"))"
+unnamed=0
+while IFS= read -r form; do
+    grep -qxF -- "$form" "$allowed" && continue
+    unnamed=$((unnamed + 1))
+    [ "$unnamed" -gt 20 ] || echo "collect-outputs: '$name $form' fell through to the shell and is not named in $UNPRINTED" >&2
+done < "$fell"
+if [ "$unnamed" -gt 0 ]; then
+    [ "$unnamed" -le 20 ] || echo "collect-outputs: and $((unnamed - 20)) more forms like those (all in $fell)" >&2
+    bad=1
+fi
+while IFS= read -r form; do
+    grep -qxF -- "$form" "$fell" || { echo "collect-outputs: '$name $form' printed, but $UNPRINTED still names it; take its row out" >&2; bad=1; }
+done < <(sort -u "$allowed")
+if [ "$kept" != "$expected" ]; then
+    echo "collect-outputs: FAILED: the binary answered $kept forms, not the $expected expected" >&2
+    bad=1
+fi
+[ "$bad" = 0 ] || exit 1

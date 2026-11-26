@@ -199,6 +199,9 @@ jobs:
       - name: Brand output judges on small corpora
         run: bash tests/garden/brand-output-judges.sh
 
+      - name: Brand corpus collection, stand-in binary
+        run: bash tests/garden/collect-outputs.sh
+
       - name: Ceiling-zero gate on scratch repos
         run: bash tests/garden/ceiling-zero-gate.sh
 

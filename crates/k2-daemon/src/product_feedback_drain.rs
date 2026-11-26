@@ -653,7 +653,7 @@ mod tests {
         k2_core::tunnel::names::reset_for_test();
         assert_eq!(identity_subdomain("alice"), "alice");
         let cfg = k2_core::tunnel::config::load().expect("load");
-        let partner = r#"{"names":[{"zone":"partner.example","fqdn":"alice.partner.example","features":["e2e"]}],"primaryZone":"partner.example","namesVersion":2,"namesStatus":"ok"}"#;
+        let partner = r#"{"names":[{"zone":"partner.example","fqdn":"alice.partner.example","features":{"e2e":true}}],"primaryZone":"partner.example","namesVersion":2,"namesStatus":"ok"}"#;
         k2_core::tunnel::names::apply_json_for_test(partner, &cfg);
         assert_eq!(identity_subdomain("alice"), "alice.partner.example");
         let _off = k2_core::test_env::EnvVar::set(k2_core::tunnel::names::MODE_ENV, "off");

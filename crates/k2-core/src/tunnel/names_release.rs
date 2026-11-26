@@ -13,13 +13,13 @@
 //!
 //! Nothing is deleted: `tunnel.json`, the token, the key and the cert stay.
 //! The box never unpairs by itself, and nothing keeps serving a released
-//! name. A later `ok` (a higher `namesVersion`) brings the names back: the
+//! name. A later `ok` (another `namesVersion`) brings the names back: the
 //! card goes and the tunnel starts again when the owner wants it
 //! ([`Hooks::resumed`]). With the switch off or in shadow, the state is
 //! only recorded, as before.
 //!
 //! The relay-list fetch is the only way in: a `none` counts only on a 200
-//! from the control plane, with a newer version ([`super::names::apply`]).
+//! from the control plane, with another version ([`super::names::apply`]).
 //! A 401 stays the separate hard stop of the fetch.
 
 use std::sync::atomic::{AtomicBool, Ordering};

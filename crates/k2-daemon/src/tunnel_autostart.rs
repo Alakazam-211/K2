@@ -364,7 +364,7 @@ mod tests {
         .expect("seed tunnel.json");
         k2_core::tunnel::names::reset_for_test();
         let cfg = k2_core::tunnel::config::load().expect("load");
-        let partner = r#"{"names":[{"zone":"partner.example","fqdn":"alice.partner.example","features":["e2e"]}],"primaryZone":"partner.example","namesVersion":2,"namesStatus":"ok"}"#;
+        let partner = r#"{"names":[{"zone":"partner.example","fqdn":"alice.partner.example","features":{"e2e":true}}],"primaryZone":"partner.example","namesVersion":2,"namesStatus":"ok"}"#;
         k2_core::tunnel::names::apply_json_for_test(partner, &cfg);
         assert_eq!(autostart_gate(), Gate::Go, "names held");
         assert!(!names_released_now());

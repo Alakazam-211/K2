@@ -13,6 +13,7 @@ use std::sync::OnceLock;
 
 use serde_json::{json, Value as J};
 
+use k2_core::brand::CLI_NAME;
 use k2_core::overlay;
 use k2_core::tunnel::unpair::ReleaseMode;
 
@@ -79,8 +80,7 @@ pub(crate) fn present() {
     let ws = k2_core::db::AUDIT_SENTINEL_IDS[0];
     if open_tickets(ws).is_empty() {
         let body = format!(
-            "{PROMPT}\n\nTo unpair: Settings → Network → Tunnel → Unpair, or {cli} tunnel release --confirm.",
-            cli = k2_core::brand::CLI_NAME
+            "{PROMPT}\n\nTo unpair: Settings → Network → Tunnel → Unpair, or {CLI_NAME} tunnel release --confirm."
         );
         if let Err(e) = crate::feedback_routes::file_owner_notice(ws, "Tunnel", TICKET_TITLE, &body) {
             k2_core::log_debug!("[names-card] owner ticket: {e}");
@@ -199,7 +199,7 @@ mod tests {
     use k2_core::tunnel::config::TunnelConfig;
     use k2_core::tunnel::names;
 
-    const PARTNER: &str = r#"{"names":[{"zone":"partner.example","fqdn":"alice.partner.example","features":["e2e"]}],"primaryZone":"partner.example","namesVersion":2,"namesStatus":"ok"}"#;
+    const PARTNER: &str = r#"{"names":[{"zone":"partner.example","fqdn":"alice.partner.example","features":{"e2e":true}}],"primaryZone":"partner.example","namesVersion":2,"namesStatus":"ok"}"#;
     const NONE: &str = r#"{"names":[],"namesVersion":3,"namesStatus":"none"}"#;
 
     fn seed() -> TunnelConfig {

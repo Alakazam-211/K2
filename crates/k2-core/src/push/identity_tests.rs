@@ -8,7 +8,7 @@ use crate::tunnel::config::{self, TunnelConfig};
 use crate::tunnel::names;
 use crate::tunnel::test_support::with_temp_home;
 
-const PARTNER: &str = r#"{"names":[{"zone":"partner.example","fqdn":"alice.partner.example","features":["e2e"]}],"primaryZone":"partner.example","namesVersion":2,"namesStatus":"ok"}"#;
+const PARTNER: &str = r#"{"names":[{"zone":"partner.example","fqdn":"alice.partner.example","features":{"e2e":true}}],"primaryZone":"partner.example","namesVersion":2,"namesStatus":"ok"}"#;
 
 fn resolved() -> GatewayConfig {
     GatewayConfig::from_config().expect("a paired box has the per-daemon path")

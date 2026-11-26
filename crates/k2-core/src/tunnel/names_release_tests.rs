@@ -12,10 +12,10 @@ use crate::tunnel::test_support::with_temp_home;
 use crate::tunnel::FrpcBinary;
 
 const PORT: u16 = 57841;
-const PARTNER_V2: &str = r#"{"names":[{"zone":"partner.example","fqdn":"alice.partner.example","features":["e2e"]}],"primaryZone":"partner.example","namesVersion":2,"namesStatus":"ok"}"#;
-const K2_V2: &str = r#"{"names":[{"zone":"k2.dev","fqdn":"alice.k2.dev","features":["e2e"]}],"primaryZone":"k2.dev","namesVersion":2,"namesStatus":"ok"}"#;
+const PARTNER_V2: &str = r#"{"names":[{"zone":"partner.example","fqdn":"alice.partner.example","features":{"e2e":true}}],"primaryZone":"partner.example","namesVersion":2,"namesStatus":"ok"}"#;
+const K2_V2: &str = r#"{"names":[{"zone":"k2.dev","fqdn":"alice.k2.dev","features":{"e2e":true}}],"primaryZone":"k2.dev","namesVersion":2,"namesStatus":"ok"}"#;
 const NONE_V3: &str = r#"{"names":[],"namesVersion":3,"namesStatus":"none"}"#;
-const PARTNER_V4: &str = r#"{"names":[{"zone":"partner.example","fqdn":"alice.partner.example","features":["e2e"]}],"primaryZone":"partner.example","namesVersion":4,"namesStatus":"ok"}"#;
+const PARTNER_V4: &str = r#"{"names":[{"zone":"partner.example","fqdn":"alice.partner.example","features":{"e2e":true}}],"primaryZone":"partner.example","namesVersion":4,"namesStatus":"ok"}"#;
 
 fn true_bin() -> PathBuf {
     crate::test_env::true_bin()

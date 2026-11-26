@@ -51,11 +51,15 @@
 //!   paths, the model pin, the install input and Sew's recording argv.
 //! - [`words`]: the canned texts the helper writes name no product; the
 //!   old K2 form of each still reads as ours.
+//! - [`compliance`]: the SOC 2 report card's one root read (protocol 20,
+//!   `namespaces.compliance`): `compliance nft-input-policy`'s fixed argv,
+//!   caps and the input-chain parser the helper runs.
 
 pub mod apps;
 pub mod box_backup;
 pub mod caller;
 pub mod cli;
+pub mod compliance;
 pub mod creds;
 pub mod agent_cgroup;
 pub mod agent_scope;

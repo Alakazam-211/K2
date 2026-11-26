@@ -15,7 +15,7 @@ use k2_root_proto::testsign::{fake_elf, sign_with_test_key};
 use k2_root_proto::verbs::{catalog, exit, Class};
 use k2_root_proto::version::{format_marker, PROTOCOL};
 
-use crate::ctx::{under, AuditSink, Ctx, Exec, ExecOut, ProcHandle, Procs, Random};
+use crate::ctx::{under, AuditSink, CappedOut, Ctx, Exec, ExecOut, ProcHandle, Procs, Random};
 use crate::run;
 
 // ── Fakes ───────────────────────────────────────────────────────────────
@@ -29,6 +29,10 @@ pub(crate) type Program = Rc<dyn Fn(&[String]) -> ExecOut>;
 
 /// A fake program that also reads its stdin (a fake `psql`).
 pub(crate) type ProgramIn = Rc<dyn Fn(&[String], Option<&[u8]>) -> ExecOut>;
+
+/// A fake bounded run ([`Exec::run_capped`]): gets the program, argv, cap
+/// and timeout the verb asked for (a fake `nft`).
+pub(crate) type CappedProgram = Rc<dyn Fn(&str, &[String], usize, std::time::Duration) -> io::Result<CappedOut>>;
 
 #[derive(Default)]
 struct ExecLog {
@@ -48,6 +52,8 @@ struct ExecLog {
     programs: HashMap<String, Program>,
     /// Like `programs`, with the call's stdin.
     programs_in: HashMap<String, ProgramIn>,
+    /// What every bounded run does; none = the program isn't installed.
+    capped: Option<CappedProgram>,
 }
 
 #[derive(Clone, Default)]
@@ -106,6 +112,17 @@ impl Exec for FakeExec {
             f(args);
         }
         Ok(ruled.unwrap_or(fallback))
+    }
+
+    fn run_capped(&self, prog: &str, args: &[String], cap: usize, timeout: std::time::Duration) -> io::Result<CappedOut> {
+        let mut log = self.0.borrow_mut();
+        log.calls.push((prog.to_string(), args.to_vec(), None));
+        let f = log.capped.clone();
+        drop(log);
+        match f {
+            Some(f) => f(prog, args, cap, timeout),
+            None => Err(io::Error::new(io::ErrorKind::NotFound, "no such program")),
+        }
     }
 }
 
@@ -2531,3 +2548,6 @@ mod cli_alias_tests;
 // `helper hosted-claim-remove` (protocol 20), same fakes.
 #[path = "hosted_claim_tests.rs"]
 mod hosted_claim_tests;
+// The `compliance` namespace (protocol 20, the report card's nft read), same fakes.
+#[path = "compliance_tests.rs"]
+mod compliance_tests;

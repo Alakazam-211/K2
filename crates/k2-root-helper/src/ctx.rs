@@ -9,6 +9,7 @@
 use std::cell::RefCell;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use k2_root_proto::paths::{CHILD_PATH, HELPER_PATH};
 use k2_root_proto::verbs::exit;
@@ -84,11 +85,44 @@ pub struct ExecOut {
     pub stderr: Vec<u8>,
 }
 
+/// What [`Exec::run_capped`] read. Never stderr: only whether the child
+/// wrote any.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CappedOut {
+    /// The exit code; `None` when the child was killed (the cap or the
+    /// timeout) or stopped by a signal.
+    pub status: Option<i32>,
+    /// At most the cap.
+    pub stdout: Vec<u8>,
+    /// The child wrote more than the cap: reading stopped there and the
+    /// child was killed.
+    pub truncated: bool,
+    /// The child ran past the timeout and was killed.
+    pub timed_out: bool,
+    /// The child wrote something to stderr. The bytes went to a sink that
+    /// keeps nothing else.
+    pub stderr_written: bool,
+}
+
 /// Children are spawned by absolute path with `env_clear()`,
 /// `PATH=/usr/sbin:/usr/bin:/sbin:/bin`, `LC_ALL=C`, stdin null unless the
 /// verb pipes data. Never a shell.
 pub trait Exec {
     fn run(&self, prog: &str, args: &[String], stdin: Option<&[u8]>) -> io::Result<ExecOut>;
+
+    /// A bounded read-only run (build pack §4.12): stdin null; at most `cap`
+    /// bytes of stdout are read, and past the cap reading stops and the
+    /// child is killed (nothing is buffered first); stderr is drained into
+    /// a sink that keeps only "wrote something", so the child never blocks
+    /// on a full pipe; the child is killed at `timeout`. [`run`] buffers
+    /// everything and has no timeout, so a verb that needs the bound must
+    /// use this. Default: unsupported (a fake that doesn't model it).
+    ///
+    /// [`run`]: Exec::run
+    fn run_capped(&self, prog: &str, args: &[String], cap: usize, timeout: Duration) -> io::Result<CappedOut> {
+        let _ = (prog, args, cap, timeout);
+        Err(io::Error::new(io::ErrorKind::Unsupported, "bounded runs are not supported here"))
+    }
 }
 
 pub struct RealExec;
@@ -145,6 +179,106 @@ impl Exec for RealExec {
             status: out.status.code().unwrap_or(-1),
             stdout: out.stdout,
             stderr: out.stderr,
+        })
+    }
+
+    fn run_capped(&self, prog: &str, args: &[String], cap: usize, timeout: Duration) -> io::Result<CappedOut> {
+        use std::io::Read;
+        use std::process::{Command, Stdio};
+        use std::sync::mpsc;
+        if !prog.starts_with('/') {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "program must be absolute",
+            ));
+        }
+        let mut child = Command::new(prog)
+            .args(args)
+            .env_clear()
+            .env("PATH", CHILD_PATH)
+            .env("LC_ALL", "C")
+            .current_dir("/")
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()?;
+        let (Some(out), Some(err)) = (child.stdout.take(), child.stderr.take()) else {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(io::Error::other("pipes"));
+        };
+        // stdout: read up to cap + 1 bytes, then stop. Dropping the reader
+        // closes the pipe, so a child still writing gets EPIPE as well as
+        // the kill below.
+        let (otx, orx) = mpsc::channel::<(Vec<u8>, bool)>();
+        std::thread::spawn(move || {
+            let mut buf = Vec::new();
+            let _ = out.take(cap as u64 + 1).read_to_end(&mut buf);
+            let over = buf.len() > cap;
+            buf.truncate(cap);
+            let _ = otx.send((buf, over));
+        });
+        // stderr: drained and thrown away; only "wrote something" is kept.
+        let (etx, erx) = mpsc::channel::<bool>();
+        std::thread::spawn(move || {
+            let mut err = err;
+            let mut sink = [0u8; 4096];
+            let mut wrote = false;
+            loop {
+                match err.read(&mut sink) {
+                    Ok(0) => break,
+                    Ok(_) => wrote = true,
+                    Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                    Err(_) => break,
+                }
+            }
+            sink.fill(0);
+            let _ = etx.send(wrote);
+        });
+        let deadline = Instant::now() + timeout;
+        let mut stdout: Option<(Vec<u8>, bool)> = None;
+        let mut timed_out = false;
+        let mut status = loop {
+            if stdout.is_none() {
+                stdout = orx.try_recv().ok();
+            }
+            if stdout.as_ref().is_some_and(|(_, over)| *over) {
+                let _ = child.kill();
+                let _ = child.wait();
+                break None;
+            }
+            match child.try_wait() {
+                Ok(Some(st)) => break st.code(),
+                Ok(None) if Instant::now() >= deadline => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    timed_out = true;
+                    break None;
+                }
+                Ok(None) => std::thread::sleep(Duration::from_millis(10)),
+                Err(e) => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(e);
+                }
+            }
+        };
+        let grace = Duration::from_millis(500);
+        let (stdout, truncated) = match stdout.or_else(|| orx.recv_timeout(grace).ok()) {
+            Some(r) => r,
+            // Something else still holds the pipe: the output is not whole.
+            None => {
+                status = None;
+                (Vec::new(), false)
+            }
+        };
+        let stderr_written = erx.recv_timeout(grace).unwrap_or(false);
+        Ok(CappedOut {
+            status: if truncated { None } else { status },
+            stdout,
+            truncated,
+            timed_out,
+            stderr_written,
         })
     }
 }

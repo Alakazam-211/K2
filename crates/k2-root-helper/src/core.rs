@@ -101,7 +101,7 @@ pub fn version_json(ctx: &Ctx) -> serde_json::Value {
         .unwrap_or_default();
     let refused = load_state(ctx).map(|s| s.refused).unwrap_or_default();
     // Its own json! (one object over serde_json's macro recursion limit).
-    let namespaces = serde_json::json!({"helper": true, "mail": true, "pg": true, "backup": false, "keep": true, "daemon": true, "apps": true, "sew": true, "front": true, "cli": true, "pgmajor": true, "creds": true, "pgdual": true, "sewreconf": true, "sewrbloss": true, "front80": true, "sewtunnel": true, "sewmirror": true, "sewboxbackup": true, "sewtunnelclear": true, "pgnamed": true, "sewrecording": true, "desktop": true, "mailmodes": true, "pgarchive": true, "pgrestore": true, "agentcg": true, "agentscope": true, "hostedclaim": true, "agentnft": true, "sewsetmodel": true, "sewunitsreconf": true});
+    let namespaces = serde_json::json!({"helper": true, "mail": true, "pg": true, "backup": false, "keep": true, "daemon": true, "apps": true, "sew": true, "front": true, "cli": true, "pgmajor": true, "creds": true, "pgdual": true, "sewreconf": true, "sewrbloss": true, "front80": true, "sewtunnel": true, "sewmirror": true, "sewboxbackup": true, "sewtunnelclear": true, "pgnamed": true, "sewrecording": true, "desktop": true, "mailmodes": true, "pgarchive": true, "pgrestore": true, "agentcg": true, "agentscope": true, "hostedclaim": true, "agentnft": true, "sewsetmodel": true, "sewunitsreconf": true, "compliance": true});
     serde_json::json!({
         "name": HELPER_NAME,
         "helper": HELPER_NAME,

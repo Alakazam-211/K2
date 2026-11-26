@@ -1013,6 +1013,12 @@ pub enum Verb {
     /// `creds remove <cred>` (daemon): delete a K2-owned `.cred` that no
     /// K2 drop-in still loads.
     CredsRemove(String),
+    // compliance (protocol 20, `namespaces.compliance`; see `crate::compliance`)
+    /// `compliance nft-input-policy` (daemon, read-only, no lock): the input
+    /// base chains' family, table, name, hook and policy from the fixed
+    /// `nft -j list chains` (64 KiB cap, 5 s timeout, stderr discarded) and
+    /// the legacy x_tables names. Takes no argument and no stdin.
+    ComplianceNftInputPolicy,
 }
 
 use crate::apps::{bounded, AppId, IoMax, OciRuntime, PortRange, BUDGET_MEM_MIB, BUDGET_TASKS, CORES_MIN_MIB};
@@ -1585,6 +1591,7 @@ impl Verb {
             ["creds", "unbind", u, c] => Verb::CredsUnbind { unit: unit_token(u)?, cred: cred_token(c)? },
             ["creds", "restart", u] => Verb::CredsRestart(unit_token(u)?),
             ["creds", "remove", c] => Verb::CredsRemove(cred_token(c)?),
+            ["compliance", "nft-input-policy"] => Verb::ComplianceNftInputPolicy,
             _ => return Err(REFUSED),
         };
         Ok(v)
@@ -1873,6 +1880,7 @@ impl Verb {
             Verb::CredsUnbind { unit, cred } => s(&["creds", "unbind", unit, cred]),
             Verb::CredsRestart(u) => s(&["creds", "restart", u]),
             Verb::CredsRemove(c) => s(&["creds", "remove", c]),
+            Verb::ComplianceNftInputPolicy => s(&["compliance", "nft-input-policy"]),
         }
     }
 
@@ -2046,6 +2054,10 @@ impl Verb {
             | Verb::CredsUnbind { .. }
             | Verb::CredsRestart(_)
             | Verb::CredsRemove(_) => Daemon,
+            // Read-only, but root reads the box's firewall layout: only the
+            // daemon's main process may ask, never an agent or a shell tab
+            // through sudo (build pack §4.12, F-2). Never `Open`.
+            Verb::ComplianceNftInputPolicy => Daemon,
             // Re-applying the canonical ranges is a tightening anyone may
             // ask for (boot, drift). Other ranges could open more loopback
             // ports to Apps: the daemon's call.
@@ -2139,6 +2151,9 @@ impl Verb {
                 | Verb::FrontStatus
                 | Verb::FrontHttpStatus
                 | Verb::CredsStatus
+                // Read-only and bounded (64 KiB, 5 s): never the global lock
+                // (build pack §4.12), so it can't make a mutating verb busy.
+                | Verb::ComplianceNftInputPolicy
         )
     }
 
@@ -2190,6 +2205,7 @@ impl Verb {
             "creds" => "creds",
             "desktop" => "desktop",
             "agents" => "agents",
+            "compliance" => "compliance",
             _ => "keep",
         }
     }
@@ -2422,6 +2438,7 @@ pub fn catalog() -> Vec<Verb> {
         Verb::CredsRestart("k2-watch.service".into()),
         Verb::CredsRemove("ingest_key".into()),
     ]);
+    v.push(Verb::ComplianceNftInputPolicy);
     for on in [true, false] {
         v.push(Verb::AppsLinger(on));
         v.push(Verb::AppsDelegate(on));
@@ -2549,6 +2566,9 @@ mod tests {
             // Distro packages for the virtual desktop, on an Owner's yes
             // (protocol 16).
             &["desktop", "packages", "install"],
+            // Root reads the firewall layout for the report card (protocol
+            // 20): the daemon's call only, never Open (build pack §4.12, F-2).
+            &["compliance", "nft-input-policy"],
         ];
         let open: &[&[&str]] = &[
             &["front", "status"],
@@ -2596,6 +2616,15 @@ mod tests {
             &["helper", "cli-refresh", "/usr/local/bin/k2"],
             &["helper", "cli-refresh", "0.40.148"],
             &["helper", "cli-refresh", ""],
+            // compliance nft-input-policy takes nothing: no family, table,
+            // path, flag or `ruleset` (protocol 20).
+            &["compliance"],
+            &["compliance", "nft-input-policy", "ruleset"],
+            &["compliance", "nft-input-policy", "--json"],
+            &["compliance", "nft-input-policy", "inet"],
+            &["compliance", "nft-input-policy", "/usr/sbin/nft"],
+            &["compliance", "nft", "list", "ruleset"],
+            &["compliance", "nft-list-ruleset"],
             // desktop packages install takes no package name, path or flag.
             &["desktop"],
             &["desktop", "packages"],
@@ -3146,6 +3175,9 @@ mod tests {
                         // Report only (protocol 20): it reads the table and
                         // the cgroups' inodes, and must not wait on an apply.
                         | Verb::AgentNft(crate::agent_nft::NftVerb::Status)
+                        // The report card's firewall read (protocol 20): read-only,
+                        // bounded, never the global lock (build pack §4.12).
+                        | Verb::ComplianceNftInputPolicy
                 )
             {
                 assert!(v.takes_lock(), "{v:?}");

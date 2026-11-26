@@ -24,6 +24,7 @@ pub mod agents_scope;
 pub mod agents_scope_policy;
 pub mod apps;
 pub mod caller;
+pub mod compliance;
 pub mod core;
 pub mod creds;
 pub mod ctx;
@@ -294,6 +295,8 @@ fn dispatch(
         Verb::CredsUnbind { unit, cred } => Some(creds::unbind(ctx, who, unit, cred)?),
         Verb::CredsRestart(u) => Some(creds::restart(ctx, who, u)?),
         Verb::CredsRemove(c) => Some(creds::remove(ctx, who, c)?),
+
+        Verb::ComplianceNftInputPolicy => Some(compliance::nft_input_policy(ctx)?),
     })
 }
 
@@ -396,6 +399,13 @@ fn audit(
             if let Some(v) = x.get(k) {
                 line[k] = v.clone();
             }
+        }
+    }
+    // The report card's firewall read: how many bytes nft wrote, never
+    // the output itself (build pack §4.12).
+    if let (Some(Verb::ComplianceNftInputPolicy), Some(x)) = (verb, extra) {
+        if let Some(b) = x.get("bytes") {
+            line["bytes"] = b.clone();
         }
     }
     if let Some(Verb::PgPsql { db, .. }) = verb {

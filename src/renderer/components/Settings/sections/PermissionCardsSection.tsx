@@ -680,9 +680,18 @@ export function PermissionCardsSection(): React.JSX.Element {
       <h2 className="type-title text-[var(--color-text-primary)] flex items-center gap-2">
         Permission Cards <BetaTag />
       </h2>
-      <p className="type-hint text-[var(--color-text-secondary)] mt-1 leading-relaxed max-w-[75ch]">
-        When an agent needs a setting that only an owner or admin can change, it can ask with a card in its Thread
-        that says what it wants and why. Nothing changes until someone allows it.
+      <p className="type-hint text-[var(--color-text-secondary)] mt-1 leading-relaxed max-w-[75ch]" data-testid="permission-cards-blurb">
+        {tiers.on ? (
+          <>
+            An agent can ask its own person something on a card in its Thread, like a choice or a secret, or ask an
+            owner or admin for a setting it needs changed, saying what and why. Nothing changes until someone answers.
+          </>
+        ) : (
+          <>
+            When an agent needs a setting that only an owner or admin can change, it can ask with a card in its Thread
+            that says what it wants and why. Nothing changes until someone allows it.
+          </>
+        )}
       </p>
       <p className="type-hint text-[var(--color-text-secondary)] mt-1">
         Every answer is logged in{' '}
@@ -838,7 +847,11 @@ export function PermissionCardsSection(): React.JSX.Element {
 
             <SettingsGroup
               title="Agents that can ask"
-              hint="An agent can ask only while its own switch is on. The same switch is on each agent’s Agent tab."
+              hint={
+                tiers.on
+                  ? 'An agent can ask for admin permission only while its own switch is on. The same switch is on each agent’s Permissions tab.'
+                  : 'An agent can ask only while its own switch is on. The same switch is on each agent’s Permissions tab.'
+              }
               settingId="permission-cards.agents"
               action={
                 agents.kind === 'ready' && agents.value.agents.length > 0 ? (
@@ -881,6 +894,7 @@ export function PermissionCardsSection(): React.JSX.Element {
                       agent={a}
                       busy={busyAgents.has(a.workspace)}
                       result={agentResults[a.workspace]}
+                      tiers={tiers.on}
                       onFlip={(v) => void flipAgent(a, v)}
                     />
                   ))
@@ -1069,11 +1083,14 @@ function AgentRow({
   agent: a,
   busy,
   result,
+  tiers,
   onFlip,
 }: {
   agent: PermissionAgent
   busy: boolean
   result: AgentResult | undefined
+  /** Two kinds of card: this switch is the agent's admin one. */
+  tiers: boolean
   onFlip: (next: boolean) => void
 }): React.JSX.Element {
   const save = useSaveStatus()
@@ -1091,13 +1108,25 @@ function AgentRow({
       control={
         <>
           <SaveNote state={state} />
-          <Toggle checked={a.on} onChange={onFlip} disabled={busy} aria-label={`${a.name} can ask for permission cards`} />
+          <Toggle
+            checked={a.on}
+            onChange={onFlip}
+            disabled={busy}
+            aria-label={tiers ? `${a.name} can ask for admin permission` : `${a.name} can ask for permission cards`}
+          />
         </>
       }
     >
       <div className={SETTING_ROW_LABEL}>{a.name}</div>
-      <div className={SETTING_ROW_HINT}>
-        <span className="font-mono">{a.handle}</span> · {a.on ? 'Can ask with a card' : 'Asks in its own words'}
+      <div className={SETTING_ROW_HINT} data-testid={`permission-agent-${a.handle}-state`}>
+        <span className="font-mono">{a.handle}</span> ·{' '}
+        {tiers
+          ? a.on
+            ? 'Can ask for admin permission'
+            : 'Asks for admin permission in its own words'
+          : a.on
+            ? 'Can ask with a card'
+            : 'Asks in its own words'}
       </div>
       <SaveError state={state} />
     </SettingSwitchRow>

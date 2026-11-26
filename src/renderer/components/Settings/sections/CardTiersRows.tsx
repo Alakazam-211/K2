@@ -5,8 +5,9 @@
 //   - GeneralCardsServerRow: "Agents can ask their person", the first row of
 //     "Two kinds of card" on Settings → Access → Permission Cards (owner
 //     flips; everyone else sees it read-only).
-//   - AgentGeneralCardsRow: "Can ask its person" on an agent's Permissions
-//     tab, above "Can ask for admin permission" (owner or admin).
+//   - AgentGeneralCardsRow: "Let this agent ask its person" on an agent's
+//     Permissions tab, above "Let this agent ask for admin permission" (owner
+//     or admin), worded like the tab's other rows.
 //   - CardAnswerRecord: the card answer record, its All / General / Admin
 //     filter and "Check the record" (owner or admin).
 //
@@ -58,10 +59,10 @@ function serverReason(err: unknown): string {
 
 export const GENERAL_SERVER_LABEL = 'Agents can ask their person'
 export const GENERAL_SERVER_HINT = 'Choices, secrets and similar questions about your own things.'
-export const GENERAL_AGENT_LABEL = 'Can ask its person'
+export const GENERAL_AGENT_LABEL = 'Let this agent ask its person'
 export const GENERAL_AGENT_HINT = 'Choices, secrets and similar questions about its person’s own things.'
 export const ADMIN_SERVER_LABEL = 'Admin permission cards'
-export const ADMIN_AGENT_LABEL = 'Can ask for admin permission'
+export const ADMIN_AGENT_LABEL = 'Let this agent ask for admin permission'
 export const ANSWER_RECORD_TITLE = 'Card answer record'
 
 // ── The server's general switch ──────────────────────────────────────
@@ -278,6 +279,20 @@ function AnsweredAt({ at }: { at: number }): React.JSX.Element {
   )
 }
 
+/** The row's place in the record ("#6"): the number Check the record names
+ *  when it finds a broken row. Quiet, a reference rather than a heading. */
+function RowNumber({ seq }: { seq: number }): React.JSX.Element {
+  return (
+    <span
+      className="type-hint text-[var(--color-text-muted)] tabular-nums whitespace-nowrap"
+      title={`Row ${seq} of the record`}
+      data-testid="card-answer-row-number"
+    >
+      #{seq}
+    </span>
+  )
+}
+
 const TIER_FILTERS: readonly { value: TierFilter; label: string }[] = [
   { value: 'all', label: 'All' },
   { value: 'general', label: 'General' },
@@ -390,6 +405,17 @@ export function CardAnswerRecord({ nonce }: { nonce: number }): React.JSX.Elemen
           </Button>
         </div>
       }
+      notice={
+        check.kind === 'done' && result ? (
+          <Callout tone={result.tone} role={result.tone === 'error' ? 'alert' : 'status'} data-testid="card-answers-check" className="type-row">
+            {result.text}
+          </Callout>
+        ) : check.kind === 'error' ? (
+          <Callout tone="error" role="alert" data-testid="card-answers-check" className="type-row">
+            Couldn&rsquo;t check the record. The server said: {check.message.replace(/[.\s]+$/, '')}.
+          </Callout>
+        ) : undefined
+      }
       state={
         rows.kind === 'loading' ? (
           <SettingsLoadState kind="loading" title="Loading the record…" />
@@ -403,7 +429,7 @@ export function CardAnswerRecord({ nonce }: { nonce: number }): React.JSX.Elemen
           >
             Nothing has changed. Try again in a moment.
           </SettingsLoadState>
-        ) : rows.rows.length === 0 && check.kind === 'idle' ? (
+        ) : rows.rows.length === 0 ? (
           <SettingsLoadState kind="empty" title="No answers yet" testId="card-answers-empty">
             {tier === 'all'
               ? 'Each answer to an agent’s card shows here, with who answered and where.'
@@ -412,19 +438,6 @@ export function CardAnswerRecord({ nonce }: { nonce: number }): React.JSX.Elemen
         ) : undefined
       }
     >
-      {check.kind === 'done' && result ? (
-        <div className="px-4 py-3">
-          <Callout tone={result.tone} role={result.tone === 'error' ? 'alert' : 'status'} data-testid="card-answers-check" className="type-row">
-            {result.text}
-          </Callout>
-        </div>
-      ) : check.kind === 'error' ? (
-        <div className="px-4 py-3">
-          <Callout tone="error" role="alert" data-testid="card-answers-check" className="type-row">
-            Couldn&rsquo;t check the record. The server said: {check.message.replace(/[.\s]+$/, '')}.
-          </Callout>
-        </div>
-      ) : null}
       {rows.kind === 'ready' && rows.rows.length > 0 ? (
         <ul
           aria-label={`${ANSWER_RECORD_TITLE}, newest first`}
@@ -444,14 +457,14 @@ export function CardAnswerRecord({ nonce }: { nonce: number }): React.JSX.Elemen
                     {agentName(r)} asked &middot; {answeredByLabel(r)} &middot; {whereLabel(r)}
                   </div>
                 </div>
-                <AnsweredAt at={r.at} />
+                <div className="flex items-baseline gap-3 flex-shrink-0">
+                  <RowNumber seq={r.seq} />
+                  <AnsweredAt at={r.at} />
+                </div>
               </div>
             </li>
           ))}
         </ul>
-      ) : null}
-      {rows.kind === 'ready' && rows.rows.length === 0 && check.kind !== 'idle' ? (
-        <p className={`px-4 py-3 ${SETTING_ROW_HINT}`}>No answers yet.</p>
       ) : null}
     </SettingsGroup>
   )

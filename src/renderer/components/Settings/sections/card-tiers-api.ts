@@ -415,7 +415,9 @@ export const PERSON_OR_AGENT_ASKERS = new Set(['agent', 'person', 'shell'])
  *  or "Closed automatically" for the daemon's own closes. */
 export function answeredByLabel(row: Pick<CardAnswerRow, 'approverKind' | 'approverId' | 'approverName'>): string {
   if (!PERSON_APPROVERS.has(row.approverKind)) return 'Closed automatically'
-  if (row.approverKind === 'owner_token') return `answered by ${row.approverName ?? 'Owner'}`
+  // The owner's token carries no name: a role word, in lower case as the
+  // line reads ("answered by the owner").
+  if (row.approverKind === 'owner_token') return `answered by ${row.approverName ?? 'the owner'}`
   if (row.approverKind === 'app_user') return `answered by ${row.approverName ?? 'App user'} (App)`
   return `answered by ${row.approverName ?? row.approverId}`
 }

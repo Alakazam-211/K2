@@ -4,9 +4,9 @@
 // notes 1, 2, 5): with `/boot-status` listing `card-tiers-v1`, Settings →
 // Access → Permission Cards draws "Two kinds of card" (general first, then
 // the admin switch under its new name) and the card answer record, and an
-// agent's Permissions tab draws "Can ask its person" above "Can ask for
-// admin permission". Without the key, exactly today's rows. The daemon is a
-// route table: every switch is one exact write.
+// agent's Permissions tab draws "Let this agent ask its person" above "Let
+// this agent ask for admin permission". Without the key, exactly today's rows.
+// The daemon is a route table: every switch is one exact write.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { render, screen, waitFor, fireEvent, cleanup, act, within } from '@testing-library/react'
@@ -273,7 +273,12 @@ describe('Settings → Access → Permission Cards with two kinds of card', () =
     expect(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(first.textContent).toContain('Permission: compute.use · Allowed')
     expect(first.textContent).toContain('Ops asked')
-    expect(first.textContent).toContain('Owner')
+    // The owner's token has no name: the role word, lower case like the line.
+    expect(first.textContent).toContain('answered by the owner')
+    expect(first.textContent).not.toContain('Owner')
+    // Each row carries its place in the record, the number a broken check names.
+    expect(within(first).getByTestId('card-answer-row-number').textContent).toBe('#2')
+    expect(within(second).getByTestId('card-answer-row-number').textContent).toBe('#1')
     expect(first.textContent).toContain('Waiting on you, desktop')
     expect(within(first).getByText('Admin')).toBeTruthy()
     expect(second.textContent).toContain('Choice · Answered')
@@ -333,6 +338,31 @@ describe('Settings → Access → Permission Cards with two kinds of card', () =
     expect(out.getAttribute('role')).toBe('status')
   })
 
+  it('Check the record on an empty record: the result above the empty state', async () => {
+    render(<PermissionCardsSection />)
+    await screen.findByTestId('card-answers-empty')
+    fireEvent.click(screen.getByRole('button', { name: 'Check the record' }))
+    const out = await screen.findByTestId('card-answers-check')
+    const empty = screen.getByTestId('card-answers-empty')
+    expect(out.compareDocumentPosition(empty) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('the page words cover both kinds of card and name the Permissions tab', async () => {
+    daemon.permissionCards = true
+    daemon.agents[0].admin = true
+    render(<PermissionCardsSection />)
+    const blurb = screen.getByTestId('permission-cards-blurb')
+    await waitFor(() => expect(blurb.textContent).toContain('ask its own person something'))
+    expect(blurb.textContent).toContain('ask an owner or admin for a setting')
+    const agents = await screen.findByTestId('permission-agent-billing-state')
+    expect(agents.textContent).toContain('Can ask for admin permission')
+    expect(screen.getByTestId('permission-agent-ops-state').textContent).toContain('Asks for admin permission in its own words')
+    expect(screen.getByRole('switch', { name: 'Billing can ask for admin permission' })).toBeTruthy()
+    expect(document.body.textContent).toContain('The same switch is on each agent’s Permissions tab.')
+    expect(document.body.textContent).not.toContain('Agent tab')
+    expect(document.body.textContent).not.toContain('Can ask with a card')
+  })
+
   it('Check the record goes on from where an incomplete check stopped, then names the first broken row', async () => {
     daemon.answers = [row(1)]
     daemon.verify = [
@@ -346,6 +376,10 @@ describe('Settings → Access → Permission Cards with two kinds of card', () =
     expect(out.textContent).toContain('broken at row 12345')
     // A broken record is announced at once; a passing check is a status.
     expect(out.getAttribute('role')).toBe('alert')
+    // The result sits above the list, under the heading, never inside it.
+    const list = screen.getByRole('list', { name: 'Card answer record, newest first' })
+    expect(list.contains(out)).toBe(false)
+    expect(out.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(h.get).toHaveBeenCalledWith(expect.anything(), 'cards/answers/verify', { after_seq: 10000 })
   })
 
@@ -389,26 +423,26 @@ describe('an agent’s Permissions tab with two kinds of card', () => {
     )
   }
 
-  it('"Can ask its person" first; admin row hidden while admin cards are off; one write flips general', async () => {
+  it('"Let this agent ask its person" first; admin row hidden while admin cards are off; one write flips general', async () => {
     render(<Tab />)
-    const sw = await screen.findByRole('switch', { name: 'Can ask its person' })
+    const sw = await screen.findByRole('switch', { name: 'Let this agent ask its person' })
     await waitFor(() => expect((sw as HTMLButtonElement).disabled).toBe(false))
     expect(sw.getAttribute('aria-checked')).toBe('true')
     expect(screen.getByText('Choices, secrets and similar questions about its person’s own things.')).toBeTruthy()
     expect(h.get).toHaveBeenCalledWith(expect.anything(), 'cards/agents', { workspace: 'p-billing' })
-    expect(screen.queryByRole('switch', { name: 'Can ask for admin permission' })).toBeNull()
+    expect(screen.queryByRole('switch', { name: 'Let this agent ask for admin permission' })).toBeNull()
     fireEvent.click(sw)
     await waitFor(() =>
       expect(h.post).toHaveBeenCalledWith(expect.anything(), 'agent-access/set', { toggle: 'general_cards', workspace: 'p-billing', value: false }),
     )
-    await waitFor(() => expect(screen.getByRole('switch', { name: 'Can ask its person' }).getAttribute('aria-checked')).toBe('false'))
+    await waitFor(() => expect(screen.getByRole('switch', { name: 'Let this agent ask its person' }).getAttribute('aria-checked')).toBe('false'))
   })
 
-  it('with admin cards on, both rows, general above "Can ask for admin permission"', async () => {
+  it('with admin cards on, both rows, general above "Let this agent ask for admin permission"', async () => {
     daemon.permissionCards = true
     render(<Tab />)
-    const general = await screen.findByRole('switch', { name: 'Can ask its person' })
-    const admin = await screen.findByRole('switch', { name: 'Can ask for admin permission' })
+    const general = await screen.findByRole('switch', { name: 'Let this agent ask its person' })
+    const admin = await screen.findByRole('switch', { name: 'Let this agent ask for admin permission' })
     expect(general.compareDocumentPosition(admin) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(screen.queryByRole('switch', { name: 'Let this agent ask for permission' })).toBeNull()
     expect(document.body.textContent).not.toContain('…')
@@ -424,12 +458,12 @@ describe('an agent’s Permissions tab with two kinds of card', () => {
     const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
     h.post.mockRejectedValueOnce(new DaemonHttpError('only the owner or an admin login may change agent access', 403, 'forbidden'))
     render(<Tab />)
-    const sw = await screen.findByRole('switch', { name: 'Can ask its person' })
+    const sw = await screen.findByRole('switch', { name: 'Let this agent ask its person' })
     await waitFor(() => expect((sw as HTMLButtonElement).disabled).toBe(false))
     fireEvent.click(sw)
     await screen.findByTestId('agent-general-cards-error')
     expect(screen.getByTestId('agent-general-cards-error').textContent).toContain('only the owner or an admin login may change agent access')
-    expect(screen.getByRole('switch', { name: 'Can ask its person' }).getAttribute('aria-checked')).toBe('true')
+    expect(screen.getByRole('switch', { name: 'Let this agent ask its person' }).getAttribute('aria-checked')).toBe('true')
     spy.mockRestore()
   })
 
@@ -439,8 +473,8 @@ describe('an agent’s Permissions tab with two kinds of card', () => {
     render(<Tab />)
     await waitFor(() => expect(h.role).toHaveBeenCalled())
     await waitFor(() => expect(h.get).toHaveBeenCalledWith(expect.anything(), 'settings/get'))
-    expect(screen.queryByRole('switch', { name: 'Can ask its person' })).toBeNull()
-    expect(screen.queryByRole('switch', { name: 'Can ask for admin permission' })).toBeNull()
+    expect(screen.queryByRole('switch', { name: 'Let this agent ask its person' })).toBeNull()
+    expect(screen.queryByRole('switch', { name: 'Let this agent ask for admin permission' })).toBeNull()
     expect(h.get.mock.calls.filter((c) => String(c[1]).startsWith('cards/'))).toEqual([])
   })
 })

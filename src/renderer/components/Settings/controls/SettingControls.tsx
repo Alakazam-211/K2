@@ -320,6 +320,7 @@ export function SettingsGroup({
   hint,
   action,
   card = false,
+  notice,
   state,
   children,
   settingId,
@@ -339,6 +340,9 @@ export function SettingsGroup({
   /** Rows in one card: chamfered in Terminal, a tile in Glass, hairlines
    *  between rows. The default keeps the section label and left rail. */
   card?: boolean
+  /** Card groups: a result about the whole group (a Callout), under the
+   *  heading and above the card, never a box inside the card's rows. */
+  notice?: React.ReactNode
   /** Card groups: shown in place of the card, under the same title, while
    *  the group's data loads, after its read failed, or when it is empty
    *  (a <SettingsLoadState>). The children are not rendered. */
@@ -363,6 +367,7 @@ export function SettingsGroup({
           {hint && <p className={SETTING_ROW_HINT}>{hint}</p>}
         </div>
         )}
+        {notice ? <div className="mb-2">{notice}</div> : null}
         {state ?? (
           // Rounds or cuts its corners without clipping (a row's inline menu
           // can hang past it). data-settings-card lets a Style that rounds

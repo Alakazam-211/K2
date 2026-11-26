@@ -202,6 +202,12 @@ jobs:
       - name: Brand corpus collection, stand-in binary
         run: bash tests/garden/collect-outputs.sh
 
+      - name: k2.dev report on a stand-in corpus
+        run: bash tests/garden/k2dev-report.sh
+
+      - name: No code fetches a provenance id
+        run: bash tests/garden/provenance-no-fetch.sh
+
       - name: Ceiling-zero gate on scratch repos
         run: bash tests/garden/ceiling-zero-gate.sh
 

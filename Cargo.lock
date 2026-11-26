@@ -5976,7 +5976,7 @@ dependencies = [
 
 [[package]]
 name = "k2-mpc-av"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "k2-mpc-base",
  "k2-mpc-cad-model",
@@ -5985,7 +5985,7 @@ dependencies = [
 
 [[package]]
 name = "k2-mpc-base"
-version = "0.24.0"
+version = "0.25.0"
 dependencies = [
  "libc",
  "redb",
@@ -5996,7 +5996,7 @@ dependencies = [
 
 [[package]]
 name = "k2-mpc-blend"
-version = "0.3.2"
+version = "0.3.3"
 dependencies = [
  "flate2",
  "k2-mpc-base",
@@ -6006,7 +6006,7 @@ dependencies = [
 
 [[package]]
 name = "k2-mpc-board"
-version = "0.1.18"
+version = "0.1.19"
 dependencies = [
  "miniz_oxide",
  "sha2 0.10.9",
@@ -6014,7 +6014,7 @@ dependencies = [
 
 [[package]]
 name = "k2-mpc-board-bridge"
-version = "0.1.18"
+version = "0.1.19"
 dependencies = [
  "k2-mpc-base",
  "k2-mpc-board",
@@ -6045,14 +6045,14 @@ dependencies = [
 
 [[package]]
 name = "k2-mpc-fab"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "k2-mpc-base",
 ]
 
 [[package]]
 name = "k2-mpc-markdown"
-version = "0.7.28"
+version = "0.7.29"
 dependencies = [
  "k2-mpc-base",
 ]
@@ -6068,7 +6068,7 @@ dependencies = [
 
 [[package]]
 name = "k2-mpc-pptx"
-version = "0.1.11"
+version = "0.1.12"
 dependencies = [
  "k2-mpc-base",
  "k2-mpc-opc",
@@ -6077,7 +6077,7 @@ dependencies = [
 
 [[package]]
 name = "k2-mpc-psd"
-version = "0.1.13"
+version = "0.1.14"
 dependencies = [
  "k2-mpc-base",
  "photocraft-psd",
@@ -6085,7 +6085,7 @@ dependencies = [
 
 [[package]]
 name = "k2-mpc-text"
-version = "0.2.30"
+version = "0.2.31"
 dependencies = [
  "k2-mpc-base",
  "serde_json",
@@ -6093,7 +6093,7 @@ dependencies = [
 
 [[package]]
 name = "k2-mpc-timeline"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "flate2",
  "k2-mpc-base",

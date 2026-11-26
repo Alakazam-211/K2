@@ -24,6 +24,7 @@ import { AgentsSection, AGENTS_MANIFEST } from './sections/AgentsSection'
 import { KeybindingsSection, KEYBINDINGS_MANIFEST } from './sections/KeybindingsSection'
 import { TimerSection, TIMER_MANIFEST } from './sections/TimerSection'
 import { AccessAuditSection, ACCESS_AUDIT_MANIFEST } from './sections/AccessAuditSection'
+import { ComplianceSection, COMPLIANCE_MANIFEST } from './sections/compliance/ComplianceSection'
 import { CompanionSection, COMPANION_MANIFEST } from './sections/CompanionSection'
 import { HomesSyncSection, HOMES_SYNC_MANIFEST } from './sections/HomesSyncSection'
 import { CONNECTIONS_MANIFEST } from './sections/ConnectionsSection'
@@ -304,6 +305,8 @@ export function settingsNav({
         { id: 'jobs', label: 'Jobs', beta: true },
         { id: 'timer', label: 'Timer' },
         { id: 'access-audit', label: 'Access Audit' },
+        // build-k5-report-card-r0-v1 §7.1: the SOC 2 report card (no "Audit" in its name).
+        { id: 'compliance', label: 'Compliance' },
       ],
     },
     {
@@ -400,6 +403,7 @@ export default function Settings(): React.JSX.Element {
       ...KEYBINDINGS_MANIFEST,
       ...TIMER_MANIFEST,
       ...ACCESS_AUDIT_MANIFEST,
+      ...COMPLIANCE_MANIFEST,
       ...COMPANION_MANIFEST,
       ...HOMES_SYNC_MANIFEST,
       ...CONNECTIONS_MANIFEST,
@@ -722,6 +726,11 @@ export default function Settings(): React.JSX.Element {
         {activeSection === 'access-audit' && (
           <SectionErrorBoundary>
             <AccessAuditSection />
+          </SectionErrorBoundary>
+        )}
+        {activeSection === 'compliance' && (
+          <SectionErrorBoundary>
+            <ComplianceSection />
           </SectionErrorBoundary>
         )}
         {activeSection === 'companion' && (

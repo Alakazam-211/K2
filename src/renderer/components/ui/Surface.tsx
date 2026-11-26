@@ -32,6 +32,13 @@ const ELEVATION_SHADOW: Record<number, string> = {
  *  so its square fill and its fades never cover the rim's curve. */
 export const TILE_FOOT_CLIP = 'k2-tile-foot'
 
+/** The class for a tile's whole content, when the tile itself doesn't clip
+ *  but nothing in that content needs to reach past it (the Project chat's
+ *  Thread: its drawer stays unclipped for the old panel's resize edge). A
+ *  Style that rounds its tiles clips it to the tile's inner curve at all
+ *  four corners, so a square header band or fill never covers the rim. */
+export const TILE_CLIP = 'k2-tile-clip'
+
 export interface SurfaceProps extends React.HTMLAttributes<HTMLDivElement> {
   /** Which background slot to paint. Default 'surface'. */
   role2?: 'canvas' | 'solid' | 'surface' | 'elevated' | 'inset' | 'stripe'

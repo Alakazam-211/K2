@@ -1788,6 +1788,15 @@
   border-bottom-right-radius: calc(var(--radius-box) - var(--tile-edge-width));
   clip-path: inset(0 round 0 0 calc(var(--radius-box) - var(--tile-edge-width)) calc(var(--radius-box) - var(--tile-edge-width)));
 }
+/* A tile's whole content, where the tile doesn't clip but that content has
+   nothing reaching past it (the Project chat's Thread): all four corners to
+   the same inner curve. Its header band, a square blur under a dark tint,
+   covered the rim at both top corners. */
+[data-style="glass"] .k2-tile-clip:not([data-zen-root] *) {
+  overflow: hidden;
+  border-radius: calc(var(--radius-box) - var(--tile-edge-width));
+  clip-path: inset(0 round calc(var(--radius-box) - var(--tile-edge-width)));
+}
 [data-style="glass"] [data-pane-group-id]:not([data-pane-solo]) > [data-toast-host="pane"]:not([data-zen-root] *) {
   background: var(--k2-wave-fill);
   border-radius: var(--k2-body-r) var(--k2-body-r) 0 0;

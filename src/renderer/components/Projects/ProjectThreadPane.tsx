@@ -40,6 +40,7 @@ import { ThreadFloatMerge } from '@/components/SessionView/ThreadFloatMerge'
 import { ThreadChatNote } from '@/components/Thread/ThreadChat'
 import { useChatSessionTurn } from '@/components/Thread/sessionTurn'
 import { MuteToggleButton } from '@/components/common/UnreadBadge'
+import { TILE_CLIP } from '@/components/ui'
 import { fetchViewerRole } from '@/components/Presence/PresenceKickButton'
 import { workspaceHandle } from '@/lib/home-address'
 import { useProjectGroupsStore } from '@/stores/project-groups'
@@ -159,9 +160,12 @@ function ProjectThreadBody({ show }: ProjectThreadPaneProps): React.JSX.Element 
     [above, show.members, pocId, turn, onPosted, readOnly, readAs],
   )
 
+  // Header and Thread clip together to the drawer tile's inner curve (the
+  // drawer itself stays unclipped), so the header's band never covers the
+  // tile's rounded rim at the top corners, nor the box its bottom ones.
   return (
     <div
-      className="relative flex-1 min-h-0 flex flex-col"
+      className={`relative flex-1 min-h-0 flex flex-col ${TILE_CLIP}`}
       data-testid="project-thread-pane"
       data-project-thread-pane=""
       data-project-thread-addr={addr}

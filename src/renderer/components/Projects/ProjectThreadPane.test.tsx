@@ -7,6 +7,8 @@
 //   - the box has no "/" commands, its draft is the project's, and a post
 //     goes to `project:<id>`; its answer's delivery line shows over the box;
 //   - a login with no Connect role yet reads only (no box);
+//   - the header and the Thread clip together to the drawer tile's inner
+//     curve, so the header's band never covers the tile's rounded rim;
 //   - an older server keeps the old panel.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -51,6 +53,7 @@ vi.mock('@/components/SessionView/ThreadOverlayColumn', () => ({
 import type React from 'react'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { ProjectChatSurface } from './ProjectThreadPane'
+import { TILE_CLIP } from '@/components/ui/Surface'
 import { projectChatThreadOn } from './project-chat-thread-contract'
 import type { ProjectGroupShow } from './projects-api'
 import { primaryScope } from '@/kessel/server-scope'
@@ -141,6 +144,17 @@ describe('project-chat-thread-v1 on', () => {
     expect(screen.getByTestId('project-thread-pane')).toBeTruthy()
     expect(screen.queryByTestId('project-chat-thread')).toBeNull()
     expect(column.props.at(-1)).toEqual({ addr: `project:${GROUP}`, conversationId: `project:${GROUP}` })
+  })
+
+  it('the header and the Thread clip together to the drawer tile’s inner curve', () => {
+    surface()
+    const pane = screen.getByTestId('project-thread-pane')
+    for (const c of TILE_CLIP.split(/\s+/)) expect(pane.classList).toContain(c)
+    expect(pane.contains(screen.getByTestId('project-thread-header'))).toBe(true)
+    expect(pane.contains(screen.getByTestId('stub-thread-column'))).toBe(true)
+    // The drawer box itself stays unclipped: room for a resize edge past it.
+    const panel = pane.closest('[data-drawer-panel]') as HTMLElement
+    for (const c of TILE_CLIP.split(/\s+/)) expect(panel.classList).not.toContain(c)
   })
 
   it('the header: search, the point of contact, the bell; no terminal drawer, view menu, Chatter or Heartbeats', () => {

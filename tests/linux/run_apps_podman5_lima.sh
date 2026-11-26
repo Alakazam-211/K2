@@ -20,7 +20,8 @@
 #
 # The defaults fit a 12 GiB VM (at opt-level 1, 12 GiB ran out of memory):
 #   VM_MEM=12 VM_CPUS=6         the build VM's memory (GiB) and CPUs
-#   BITE_VM_MEM=6               the bite VM's memory (GiB; it builds nothing)
+#   BITE_VM_MEM=12              the bite VM's memory (GiB; the main VM's size, since
+#                               systemd-logind timed out enabling linger at 6)
 #   OPT_LEVEL=0 DEBUG=0 JOBS=2  the daemon's dev-profile build (debug
 #                               assertions stay on, so it trusts the TEST key)
 #   DAEMON_MIN_STACK=16777216   RUST_MIN_STACK for the daemon, in bytes
@@ -47,7 +48,7 @@ for a in "$@"; do
 done
 VM_MEM="${VM_MEM:-12}"
 VM_CPUS="${VM_CPUS:-6}"
-BITE_VM_MEM="${BITE_VM_MEM:-6}"
+BITE_VM_MEM="${BITE_VM_MEM:-12}"
 OPT_LEVEL="${OPT_LEVEL:-0}"
 DEBUG="${DEBUG:-0}"
 JOBS="${JOBS:-2}"

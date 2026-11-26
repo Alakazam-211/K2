@@ -159,7 +159,16 @@ echo "== --install-podman =="
 PD=/opt/k2-podman-it
 install -d -m 0755 "$PD"
 cp "$TARBALL" "$SIG" "$PD/"
-K2 app box prepare --install-podman --podman-from "$PD" >/tmp/p1.txt 2>&1 || { cat /tmp/p1.txt; fail "prepare --install-podman"; }
+if ! K2 app box prepare --install-podman --podman-from "$PD" >/tmp/p1.txt 2>&1; then
+	# A fresh VM's systemd-logind can time out on the first linger call.
+	# Only that error is retried, once, and the retry is logged.
+	if grep -q "Could not enable linger: Connection timed out" /tmp/p1.txt; then
+		echo "  RETRY: apps linger on timed out in systemd-logind; preparing once more (the done steps are kept)"
+		K2 app box prepare --install-podman --podman-from "$PD" >/tmp/p1.txt 2>&1 || { cat /tmp/p1.txt; fail "prepare --install-podman (after one linger retry)"; }
+	else
+		cat /tmp/p1.txt; fail "prepare --install-podman"
+	fi
+fi
 grep -q "apps podman install" /tmp/p1.txt || fail "the install step: $(cat /tmp/p1.txt)"
 set +e
 K2 app doctor --json >/tmp/d1.json; rc=$?

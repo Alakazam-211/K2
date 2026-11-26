@@ -301,7 +301,7 @@ pub fn decide(env: &Env) -> Result<Decode, Option<crate::exit::Exit>> {
     }
 }
 
-/// Whether a secret read from stdin is refused (K2's ruling): under a
+/// Whether a secret read from stdin is refused: under a
 /// locale that isn't UTF-8 the shell's Python would send other
 /// characters than the ones typed, so a secret that isn't ASCII is
 /// never sent ([`secret_refusal`]). ASCII reads the same either way.
@@ -326,8 +326,8 @@ pub fn secret_refusal_line(what: &str) -> String {
     )
 }
 
-/// The refusal for an encoding the binary doesn't have (K2's ruling):
-/// one line, exit 2, nothing sent.
+/// The refusal for an encoding the binary doesn't have: one line,
+/// exit 2, nothing sent.
 pub fn refusal(name: &str) -> crate::exit::Exit {
     crate::out::stderr_line(&refusal_line(name));
     crate::exit::Exit::Usage

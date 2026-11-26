@@ -1138,7 +1138,7 @@ fn users_help_never_acts() {
 /// Under a Latin-1 setting: an ASCII password is read and sent as with
 /// any locale (the reader's output by `latin1-reader-output`: bash's
 /// Python fails on pair-phone's QR blocks, the binary prints them); one that isn't ASCII is refused, never sent, never shown
-/// (K2's ruling, `secret-non-ascii-locale`).
+/// (`secret-non-ascii-locale`).
 #[test]
 fn a_password_under_a_latin1_setting() {
     let rig = Rig::new(VERB, "latin1");

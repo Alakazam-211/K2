@@ -999,7 +999,7 @@ fn fed_hands_help_to_the_shell() {
 
 /// Under a Latin-1 setting: an ASCII pairing token on stdin is read as
 /// with any locale; one that isn't ASCII is refused, never sent, never
-/// shown (K2's ruling, `secret-non-ascii-locale`).
+/// shown (`secret-non-ascii-locale`).
 #[test]
 fn a_token_under_a_latin1_setting() {
     let rig = Rig::new(VERB, "latin1");

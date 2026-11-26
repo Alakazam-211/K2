@@ -206,7 +206,7 @@ pub enum Compare {
     /// many as this machine's bash prints ([`setlocale_warnings`]).
     SetlocaleWarning,
     /// A Latin-1 setting outside doc (`scripts/cli-parity.sh`'s named
-    /// difference `latin1-reader-output`, K2's ruling): bash's Python
+    /// difference `latin1-reader-output`): bash's Python
     /// writes its reader's own literals as Latin-1 (a `·` as one byte, a
     /// `—` as `\u2014` on stderr, a UnicodeEncodeError on stdout), the
     /// binary as under a UTF-8 locale. The requests and the exit are
@@ -1436,8 +1436,8 @@ pub fn check_bytes(rig: &Rig, c: &Case, want: Option<(&[u8], &[u8])>) {
     }
 }
 
-/// K2's ruling for a secret on stdin that is not ASCII under a locale that
-/// is not UTF-8 (`scripts/cli-parity.sh`'s named difference
+/// A secret on stdin that is not ASCII under a locale that is not UTF-8
+/// is refused (`scripts/cli-parity.sh`'s named difference
 /// `secret-non-ascii-locale`): the binary sends nothing and prints its one
 /// line (exit 2), and the secret is nowhere in its output or its
 /// requests, with python3 and without; the shell's Python sends other
@@ -1499,7 +1499,7 @@ pub fn check_secret_refused(
         .collect();
     assert!(
         bodies.iter().all(|b| !holds(b)),
-        "{name}: bash sent the secret as typed: the ruling's reason is gone: {bodies:?}"
+        "{name}: bash sent the secret as typed: the refusal's reason is gone: {bodies:?}"
     );
 }
 

@@ -1554,7 +1554,7 @@ fn locale_rows() -> Vec<Case> {
 /// answer as a character and writes it back as that byte, so text that
 /// is not ASCII passes as it came, the reader's own `·` is one byte
 /// (0xb7), and `json.dumps` and `repr` escape each byte on its own
-/// (`crate::pylocale`, K2's ruling: doc follows the locale).
+/// (`crate::pylocale`: doc follows the locale).
 #[test]
 fn a_latin1_setting_reads_and_writes_each_byte() {
     let rig = Rig::new(VERB, "latin1");

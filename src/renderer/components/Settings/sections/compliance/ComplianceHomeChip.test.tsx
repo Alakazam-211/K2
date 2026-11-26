@@ -9,7 +9,9 @@ import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/re
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async () => null) }))
 vi.mock('@tauri-apps/api/event', () => ({ emit: vi.fn(async () => {}), listen: vi.fn(async () => () => {}) }))
 
-import { CHIP_HOVER, ComplianceHomeChip } from './ComplianceHomeChip'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { ComplianceHomeChip } from './ComplianceHomeChip'
 import { fixtureComplianceClient, loadComplianceFixture, type ComplianceFixtureName } from './compliance-fixtures'
 import { useComplianceLocation, useComplianceSource } from './compliance-location'
 import { useConnectHostStore } from '@/stores/connect-host'
@@ -45,16 +47,38 @@ describe('Settings home chip', () => {
     // A count in a sentence keeps its case; the chip takes the shared focus ring.
     expect(tag.getAttribute('data-case')).toBe('as-written')
     expect(chip.hasAttribute('data-k2-focus')).toBe(true)
-    // Hover and press fill the tag with the shared row band, not a new value.
-    expect(chip.classList.contains('group')).toBe(true)
-    for (const c of CHIP_HOVER.split(' ')) expect(tag.classList.contains(c)).toBe(true)
-    expect(CHIP_HOVER).toContain('group-hover:[--k2-tag-fill:var(--color-row-hover)]')
-    expect(CHIP_HOVER).toContain('group-active:[--k2-tag-fill:var(--color-row-hover)]')
+    // Hover and press: the tag is the button's only child, and the button
+    // carries the hook the tag-button rule matches.
+    expect(chip.hasAttribute('data-k2-tag-button')).toBe(true)
+    expect(tag.parentElement).toBe(chip)
+    expect(chip.children.length).toBe(1)
     expect(tag.textContent).toBe('SOC 2 readiness: 7 gaps')
     expect(tag.firstElementChild!.getAttribute('data-compliance-glyph')).toBe('gap')
     fireEvent.click(chip)
     expect(useComplianceLocation.getState().href).toBe('compliance?filter=gap')
     expect(useSettingsStore.getState().activeSection).toBe('compliance')
+  })
+
+  it('hover and press take effect: an unlayered rule over the tone rules puts the row band on the tag and firms its edge', async () => {
+    const css = readFileSync(join(__dirname, '..', '..', '..', '..', 'globals.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, ' ')
+    // The tone rules are unlayered, so a Tailwind utility (layer tw) on the
+    // tag can never change its fill: the hover lives beside them instead.
+    const rule = /(\[data-k2-tag-button\]:is\(:hover, :active\) > \.k2-tag[^{]*)\{([^}]*)\}/.exec(css)
+    expect(rule).not.toBeNull()
+    const [, selector, body] = rule!
+    expect(body).toMatch(/background-image:\s*linear-gradient\(var\(--color-row-hover\), var\(--color-row-hover\)\)/)
+    expect(body).toMatch(/--k2-tag-edge:\s*color-mix\(in srgb, var\(--k2-tag-ink\) 60%, transparent\)/)
+    // Not inside any block (an @layer): no brace is open before the rule.
+    const before = css.slice(0, rule!.index)
+    expect((before.match(/\{/g)?.length ?? 0) - (before.match(/\}/g)?.length ?? 0)).toBe(0)
+    // It comes after the tone rules, so it wins their edge on ties too.
+    expect(rule!.index).toBeGreaterThan(css.indexOf('.k2-tag[data-tone="warn"]'))
+
+    await settle('expected-current-build')
+    const chip = await screen.findByTestId('compliance-home-chip')
+    const tag = chip.querySelector<HTMLElement>('.k2-tag')!
+    // The selector, without the pointer state jsdom can't hold, matches this tag.
+    expect(tag.matches(selector.replace(':is(:hover, :active)', '').trim())).toBe(true)
   })
 
   it('counts the Member’s own lines ("1 gap" reads singular)', async () => {

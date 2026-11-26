@@ -2332,6 +2332,19 @@ html[data-style="terminal"] .k2-segment[aria-checked="true"]:focus-visible:not([
 }
 /* A pill's round ends need a little more side room. */
 html:not([data-style="terminal"]) .k2-tag { padding-inline: 6px; }
+/* A tag that is a whole button's face (data-k2-tag-button on the button,
+   the tag its only child: the Compliance home chip). Under the pointer and
+   held while pressed it takes the list rows' hover band (--color-row-hover)
+   over its tone's own fill, and its edge firms up toward its ink, so it
+   answers like a row in every look. Here, not as utilities on the tag: the
+   tone rules above are unlayered and beat any Tailwind class. */
+[data-k2-tag-button] > .k2-tag:not([data-zen-root] *) {
+  transition: background-color var(--motion-duration-fast) var(--motion-ease-standard), border-color var(--motion-duration-fast) var(--motion-ease-standard);
+}
+[data-k2-tag-button]:is(:hover, :active) > .k2-tag:not([data-zen-root] *) {
+  background-image: linear-gradient(var(--color-row-hover), var(--color-row-hover));
+  --k2-tag-edge: color-mix(in srgb, var(--k2-tag-ink) 60%, transparent);
+}
 
 /* Glass: a dialog scrim is plain dim, because Frost is only for floating
    chrome. !important beats the inline blur the dialogs carry for other styles. */

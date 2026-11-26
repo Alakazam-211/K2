@@ -4,9 +4,11 @@
 // button, the gap glyph first.
 //
 // Settings has no other clickable tag, so the chip answers the pointer with
-// the shared list-row band (--color-row-hover) as the tag's fill, on hover
-// and held while pressed, and the controls' press spring (it only moves in a
-// style with a press scale, Glass).
+// the shared list-row band (--color-row-hover) over the tag's fill and a
+// firmer edge, on hover and held while pressed (`[data-k2-tag-button]` in
+// globals.css, beside the tag's own rules, which no utility class can beat),
+// and the controls' press spring (it only moves in a style with a press
+// scale, Glass).
 
 import React, { useEffect, useState } from 'react'
 import { Tag, usePressSpring } from '@/components/ui'
@@ -18,10 +20,6 @@ import { CHIP_LABEL, chipText } from './compliance-copy'
 import { chipGapCount } from './compliance-model'
 import { complianceHref, useComplianceLocation } from './compliance-location'
 import { useComplianceClient } from './use-compliance-client'
-
-/** The tag's fill under the pointer and while pressed: the shared row band. */
-export const CHIP_HOVER =
-  'transition-colors group-hover:[--k2-tag-fill:var(--color-row-hover)] group-active:[--k2-tag-fill:var(--color-row-hover)]'
 
 export function ComplianceHomeChip({ client: given }: { client?: ComplianceClient } = {}): React.JSX.Element | null {
   const source = useComplianceClient()
@@ -54,10 +52,11 @@ export function ComplianceHomeChip({ client: given }: { client?: ComplianceClien
         useSettingsStore.getState().setSection('compliance')
       }}
       data-k2-focus=""
-      className="group flex-shrink-0 no-drag cursor-pointer outline-none"
+      data-k2-tag-button=""
+      className="flex-shrink-0 no-drag cursor-pointer outline-none"
     >
       {/* A count in a sentence, so it keeps its case (not the tag's capitals). */}
-      <Tag tone="warn" data-case="as-written" className={`gap-1 ${CHIP_HOVER}`}>
+      <Tag tone="warn" data-case="as-written" className="gap-1">
         <ComplianceStatusGlyph status="gap" />
         {chipText(gaps)}
       </Tag>

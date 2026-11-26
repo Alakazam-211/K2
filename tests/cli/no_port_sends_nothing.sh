@@ -148,6 +148,19 @@ refused "explain MPC-E001, daemon.token only"
 run "$FAKE" K2_PORT= -- explain MPC-E001
 refused "explain MPC-E001, K2_PORT set and empty"
 
+echo "k2 postal send and route, an owner token on disk, no port"
+run "$FAKE" -- postal send bo::home.postal.bot "hello there"
+refused "postal send"
+run "$FAKE" -- postal route inbox
+refused "postal route inbox"
+run "$FAKE" -- postal route --clear
+refused "postal route --clear"
+run "$FAKE" -- postal route
+[ "$RC" = 2 ] || die "postal route (no target): exit $RC: $ERR"
+case "$ERR" in "Usage: k2 postal route"*) ;; *) die "postal route (no target): not the usage line: $ERR" ;; esac
+nothing_sent "postal route (no target)"
+ok "postal route (no target): its usage line first, nothing sent"
+
 echo "a refusal id needs no daemon and still answers with no port"
 run "$FAKE" -- explain
 [ "$RC" = 0 ] || die "explain (the list): exit $RC: $ERR"

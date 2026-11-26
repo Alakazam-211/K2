@@ -123,6 +123,9 @@ _postal_send_teach() {
     fi
     # In a session: the passport, never the owner token (k2 postal send).
     _postal_session_token
+    # `k2 postal send` skips the connection check: the same check for a
+    # port here, before anything is sent (_k2_need_port).
+    _k2_need_port
     local body
     body="$(_postal_body "workspace=${PROJECT:-$PWD}" "to=$to" "text=$text" "wake=$wake")"
     _K2_PIPE_MARK=1 cli_send cli_post_json "/cli/postal/send" "$body" | _postal_print send "$as_json"

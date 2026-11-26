@@ -311,10 +311,14 @@ cmd_postal() {
         route)
             local targets="${args[*]:-}" wakev="__true"
             $nowake && wakev="__false"
+            # `route` skips the connection check: the same check for a
+            # port before it sends (_k2_need_port).
             if $clear; then
+                _k2_need_port
                 _K2_PIPE_MARK=1 cli_send cli_post_json "/cli/postal/route" "$(_postal_body "workspace=$ws" "friend=$friend" "clear=__true")" | _postal_print route "$as_json"
             else
                 [ -n "$targets" ] || { echo "Usage: k2 postal route [--friend <address>] terminal|inbox|inbox+pointer|thread:<person>… [--no-wake] | --clear" >&2; exit 2; }
+                _k2_need_port
                 _K2_PIPE_MARK=1 cli_send cli_post_json "/cli/postal/route" "$(_postal_body "workspace=$ws" "friend=$friend" "targets=$targets" "wake=$wakev")" | _postal_print route "$as_json"
             fi ;;
         link)

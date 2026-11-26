@@ -1078,18 +1078,20 @@ function workspaceBasename(path: string): string {
  *  with the peer's projects/list (UUID→path). Never throws; returns {error} when
  *  it can't resolve unambiguously. */
 export async function resolveRemoteWorkspacePath(
-  localC: DaemonCreds, remoteC: DaemonCreds, remoteFp: string, remoteAgent: string,
+  localC: DaemonCreds, remoteC: DaemonCreds, remoteFp: string, remoteAgent: string, host?: string,
 ): Promise<{ path: string } | { error: string }> {
+  // A peer's agent is always named with its server.
+  const where = host ? host : 'the peer'
   const rosterBody = await cliGet<{ roster?: { agents?: RosterAgent[] } }>(
     localC, 'federation/peer-roster', { peer: remoteFp })
   const agents = rosterBody?.roster?.agents ?? []
   const matches = matchRosterAgents(remoteAgent, agents)
-  if (matches.length === 0) return { error: `no workspace on the peer exposes agent "${remoteAgent}"` }
-  if (matches.length > 1) return { error: `agent "${remoteAgent}" is ambiguous on the peer (${matches.length} workspaces)` }
+  if (matches.length === 0) return { error: `no workspace on ${where} exposes agent "${remoteAgent}"` }
+  if (matches.length > 1) return { error: `agent "${remoteAgent}" is ambiguous on ${where} (${matches.length} workspaces)` }
   const wsId = matches[0].workspace_id
   const projects = await cliGet<Array<{ id: string; path: string }>>(remoteC, 'projects/list')
   const proj = (Array.isArray(projects) ? projects : []).find((p) => p?.id === wsId)
-  if (!proj?.path) return { error: `peer has no project path for workspace ${wsId}` }
+  if (!proj?.path) return { error: `${host ? host : 'the peer'} has no project path for workspace ${wsId}` }
   return { path: proj.path }
 }
 
@@ -1112,7 +1114,7 @@ async function tryAddReverseConnection(
     const sourceAgent = workspaceBasename(sourceWorkspacePath)
     if (!sourceAgent) return 'Reverse connection skipped: could not derive this workspace’s agent name.'
     const resolved = await resolveRemoteWorkspacePath(
-      localC, remoteC, remotePub.fingerprint, remoteAgent.trim().toLowerCase(),
+      localC, remoteC, remotePub.fingerprint, remoteAgent.trim().toLowerCase(), host,
     )
     if ('error' in resolved) return `Reverse connection skipped: ${resolved.error}.`
     const reverseTarget = formatAgentHost(sourceAgent, reverseHost)
@@ -1235,7 +1237,7 @@ export async function removeRemoteConnection(
     const [localPub, remotePub] = await Promise.all([getPubkey(), getPubkeyFor(remoteC)])
     const reverseHost = advertisedHostPort(await activeCreds(), localPub)
     if (!reverseHost) return
-    const resolved = await resolveRemoteWorkspacePath(await activeCreds(), remoteC, remotePub.fingerprint, parsed.agent)
+    const resolved = await resolveRemoteWorkspacePath(await activeCreds(), remoteC, remotePub.fingerprint, parsed.agent, parsed.host)
     if ('error' in resolved) return
     const reverseTarget = formatAgentHost(
       workspaceBasename(sourceWorkspacePath),

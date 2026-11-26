@@ -86,10 +86,11 @@ export function FederationOverview({
   }, [load, hostKey, refreshKey])
 
   const handleRemove = async (c: AggregatedRemoteConnection): Promise<void> => {
-    const name = c.agent || c.address
+    // `agent::host`: a remote agent is always named with its server.
+    const name = c.address
     const ok = await confirm({
       title: `Remove ${name} from ${c.sourceWorkspace}?`,
-      message: `${c.sourceWorkspace} stops being able to message ${name}${c.host ? ` on ${c.host}` : ''}. The server stays paired, so you can add the agent again from the workspace’s Connections tab.`,
+      message: `${c.sourceWorkspace} stops being able to message ${name}. The server stays paired, so you can add the agent again from the workspace’s Connections tab.`,
       confirmLabel: 'Remove',
       destructive: true,
     })
@@ -182,7 +183,7 @@ export function FederationOverview({
                   disabled={busy || removingKey !== null}
                   onClick={() => void handleRemove(c)}
                   title="Remove this connection. The server stays paired."
-                  aria-label={`Remove ${c.agent || c.address} from ${c.sourceWorkspace}`}
+                  aria-label={`Remove ${c.address} from ${c.sourceWorkspace}`}
                 >
                   {busy ? 'Removing…' : 'Remove'}
                 </Button>
@@ -208,7 +209,7 @@ export function FederationOverview({
               )}
               {error?.key === key && (
                 <ProblemNote
-                  what={`Couldn’t remove ${c.agent || c.address}.`}
+                  what={`Couldn’t remove ${c.address}.`}
                   next="Nothing changed. Try again."
                   detail={error.message}
                   testId="connections-agent-remove-error"

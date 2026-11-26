@@ -36,7 +36,7 @@ const CONN = {
 async function clickRemove(): Promise<void> {
   list.mockResolvedValue([CONN])
   render(<FederationOverview />)
-  fireEvent.click(await screen.findByRole('button', { name: 'Remove ai from Cortana' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Remove ai::rpm.k2.dev from Cortana' }))
   await waitFor(() => expect(useConfirmDialogStore.getState().isOpen).toBe(true))
 }
 
@@ -59,13 +59,15 @@ describe('FederationOverview', () => {
     await waitFor(() => screen.getByText('No agents connected yet'))
   })
 
-  it('Remove asks first, names the agent and says what happens', async () => {
+  it('Remove asks first, names the agent with its server and says what happens', async () => {
     await clickRemove()
     const dialog = useConfirmDialogStore.getState()
     expect(dialog.confirmDestructive).toBe(true)
     expect(dialog.confirmLabel).toBe('Remove')
-    expect(dialog.title).toBe('Remove ai from Cortana?')
-    expect(dialog.message).toContain('Cortana stops being able to message ai on rpm.k2.dev')
+    // A remote agent is always named with its server (its name is the
+    // peer's to choose, and may look like an agent here).
+    expect(dialog.title).toBe('Remove ai::rpm.k2.dev from Cortana?')
+    expect(dialog.message).toContain('Cortana stops being able to message ai::rpm.k2.dev.')
     expect(dialog.message).toContain('The server stays paired')
     expect(remove).not.toHaveBeenCalled()
   })
@@ -82,7 +84,7 @@ describe('FederationOverview', () => {
     list.mockResolvedValue([])
     act(() => useConfirmDialogStore.getState().onResolve?.(true))
     await waitFor(() => expect(remove).toHaveBeenCalledWith('/srv/cortana', 'ai::rpm.k2.dev'))
-    await waitFor(() => screen.getByText('Removed ai from Cortana.'))
+    await waitFor(() => screen.getByText('Removed ai::rpm.k2.dev from Cortana.'))
   })
 
   it('a gone agent says where to add it again, with a link to that tab', async () => {
@@ -108,7 +110,7 @@ describe('FederationOverview', () => {
     await clickRemove()
     act(() => useConfirmDialogStore.getState().onResolve?.(true))
     const problem = await screen.findByTestId('connections-agent-remove-error')
-    expect(problem.textContent).toContain('Couldn’t remove ai.')
+    expect(problem.textContent).toContain('Couldn’t remove ai::rpm.k2.dev.')
     expect(problem.textContent).toContain('The server said: database is locked.')
     expect(document.querySelector('[data-agent-row="ai::rpm.k2.dev"]')).not.toBeNull()
   })

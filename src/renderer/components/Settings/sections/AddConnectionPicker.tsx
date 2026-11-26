@@ -78,11 +78,17 @@ export interface AddConnectionPickerProps {
 
 type PickTarget =
   | { kind: 'local'; id: string; name: string; connections?: number }
-  | { kind: 'peer'; target: string; name: string }
+  | { kind: 'peer'; target: string; name: string; host: string }
 
 /** A workspace with this many connections or more is a hub: bold in the
  *  list, named so in the confirm. */
 export const HUB_AT = 10
+
+/** A pick as the confirm and errors name it: a peer's workspace always with
+ *  its server (`Name · host`), since its name is the peer's free text. */
+export function pickLabel(pick: PickTarget): string {
+  return pick.kind === 'peer' ? `${pick.name} · ${pick.host}` : pick.name
+}
 
 /** `N connection(s)`. */
 function connectionsText(n: number): string {
@@ -343,12 +349,14 @@ export function AddConnectionPicker({
         const name = a.workspace_name?.trim() || a.agent
         const target = formatAgentHost(a.agent, host)
         const taken = connectedRemoteAddrs.has(target.toLowerCase())
-        map.set(value, { kind: 'peer', target, name })
+        map.set(value, { kind: 'peer', target, name, host })
         const cached = avatarCache[target]?.dataUrl ?? null
         rows.push({
           value,
           label: name,
-          detail: a.agent,
+          // A peer names its workspace freely: its server is always beside
+          // the name, so it can't pass for an agent on this server.
+          detail: `${a.agent} · ${host}`,
           avatar: {
             kind: 'workspace',
             // Its own cache key: this path means nothing on this server.
@@ -471,7 +479,7 @@ export function AddConnectionPicker({
         if (alive.current && warning) setNote({ tone: 'muted', text: warning })
       })
       .catch((e: unknown) => {
-        if (alive.current) setNote({ tone: 'error', text: `Couldn’t connect to ${pick.name}: ${e instanceof Error ? e.message : String(e)}` })
+        if (alive.current) setNote({ tone: 'error', text: `Couldn’t connect to ${pickLabel(pick)}: ${e instanceof Error ? e.message : String(e)}` })
       })
       .finally(done)
   }
@@ -500,7 +508,7 @@ export function AddConnectionPicker({
           data-picker-confirm=""
         >
           <span className="flex-1 min-w-0 truncate">
-            Connect {selfName} ↔ {armedPick.name}?
+            Connect {selfName} ↔ {pickLabel(armedPick)}?
             {armedPick.kind === 'local' && typeof armedPick.connections === 'number' && armedPick.connections >= HUB_AT && (
               <strong data-confirm-hub="">
                 {' '}

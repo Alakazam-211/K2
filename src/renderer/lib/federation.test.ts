@@ -715,6 +715,8 @@ describe('addRemoteConnection reverse row', () => {
     const rec = installFetch({ localPeers: [], remotePeers: [], rosterAgents: [] })
     const res = await addRemoteConnection('/Users/me/cortana', 'ai@rpm.k2.dev')
     expect(res.reverseWarning).toMatch(/no workspace.*exposes agent/i)
+    // The peer is named by its server.
+    expect(res.reverseWarning).toContain('no workspace on rpm.k2.dev exposes agent "ai"')
     expect(reverseConns(rec)).toHaveLength(0)
   })
 

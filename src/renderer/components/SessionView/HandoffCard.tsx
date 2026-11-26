@@ -63,7 +63,8 @@ export function HandoffCard({ handoff, answeredBy, nowSec, onDecide, remoteHost 
       status === 'landed' ? 'accepted' : status === 'declined' ? 'declined' : status === 'expired' ? 'expired' : status
     return (
       <div data-testid="thread-handoff-card" data-status={status} className={`mt-1 text-[11px] ${muted}`}>
-        <span className="font-mono">{handoff.name}</span> from {agent} {words}
+        <span className="font-mono">{handoff.name}</span> from {agent}
+        {host ? ` (${host})` : ''} {words}
         {answeredBy && status !== 'expired' ? <span data-testid="thread-handoff-answered-by"> by {answeredBy}</span> : null}
         {status === 'landed' && reference ? (
           <>

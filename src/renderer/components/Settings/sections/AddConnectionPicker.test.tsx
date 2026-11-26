@@ -198,8 +198,10 @@ describe('AddConnectionPicker: sections in the daemon order', () => {
     expect(sectionKeys()).toEqual(['local', 'peer:fp-acme', 'peer:fp-old', 'peer:fp-rpm'])
     expect(rowLabels('local')).toEqual(['Billing', 'Cortana'])
     expect(rowLabels('peer:fp-rpm')).toEqual(['Argus', 'Cortana', 'globex'])
-    // The handle is the row's detail; the host sits beside the server name.
-    expect(within(option('peer:fp-rpm', 'Argus')).getByText('argus')).toBeTruthy()
+    // The handle and the server are the row's detail (a peer names its
+    // workspace freely; the server is always beside it); the host also sits
+    // beside the server name.
+    expect(within(option('peer:fp-rpm', 'Argus')).getByText('argus · rpm.k2.dev')).toBeTruthy()
     expect(within(sectionEl('peer:fp-rpm')).getByText('· rpm.k2.dev')).toBeTruthy()
     // One request paints it all.
     expect(cli.calls.filter((c) => c.route.startsWith('federation/')).map((c) => c.route)).toEqual(['federation/peer-rosters'])
@@ -341,6 +343,16 @@ describe('AddConnectionPicker: connected agents and adding', () => {
     expect(cli.calls.filter((c) => c.route === 'federation/peer-rosters')).toHaveLength(1)
   })
 
+  it('names the server beside a peer workspace in the confirm, even one named like a local agent', async () => {
+    render(<Harness />)
+    await screen.findByText('RPM')
+    // RPM has a workspace called Cortana, as This server does.
+    fireEvent.click(option('peer:fp-rpm', 'Cortana'))
+    const confirm = document.querySelector('[data-picker-confirm]') as HTMLElement
+    expect(confirm.textContent).toContain('Connect News desk ↔ Cortana · rpm.k2.dev?')
+    expect(within(option('peer:fp-rpm', 'Cortana')).getByText('cortana · rpm.k2.dev')).toBeTruthy()
+  })
+
   it('shows an add error in the footer and keeps the picker open', async () => {
     render(
       <Harness
@@ -353,7 +365,7 @@ describe('AddConnectionPicker: connected agents and adding', () => {
     fireEvent.click(option('peer:fp-rpm', 'Argus'))
     fireEvent.click(option('peer:fp-rpm', 'Argus'))
     const alert = await screen.findByRole('alert')
-    expect(alert.textContent).toBe('Couldn’t connect to Argus: peer is not trusted')
+    expect(alert.textContent).toBe('Couldn’t connect to Argus · rpm.k2.dev: peer is not trusted')
     expect(option('peer:fp-rpm', 'Argus').getAttribute('data-row-state')).toBe('pickable')
   })
 })

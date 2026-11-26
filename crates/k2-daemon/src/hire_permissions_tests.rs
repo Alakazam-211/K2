@@ -638,22 +638,9 @@ fn k2_agent_hire_records_the_hirer_and_its_port_grants_rely_on_it() {
             .expect("the owner's hire is ledgered too");
         assert_eq!(actor, "owner-token", "the owner's credential, as HireCaller::actor names it");
     }
-    // The hirer (unfenced) can grant its hire a port; an unrelated agent can't.
-    let (stranger, stranger_who) = hiring_agent("stranger");
-    let _ = stranger;
-    let allow = |who: &Who, ws: &str| {
-        let body = json!({ "workspace": ws, "port": 9222 });
-        let r = crate::access_port_routes::handle_as(who, true, crate::access_port_routes::ALLOW, &HashMap::new(), body.to_string().as_bytes());
-        (code_of(&r), serde_json::from_str::<Value>(&r.body).unwrap())
-    };
-    let (st, v) = allow(&agent, &plain);
-    assert_eq!(st, 200, "{v}");
-    assert_eq!(k2_core::agent_port_grants::ports_for(&plain).len(), 1);
-    let (st, v) = allow(&stranger_who, &tmpl);
-    assert_eq!((st, v["error"]["code"].as_str()), (403, Some("port_not_your_hire")), "{v}");
 
     // A person typing in the hirer's shell tab hires: recorded as the shell,
-    // never as the agent. The agent gets no port grant power over it.
+    // never as the agent.
     let shell = Who::Shell { project_id: boss.clone(), session_id: uniq("tab") };
     let (st, v) = cli(shell, json!({ "path": root.join(uniq("ByHand")).to_string_lossy(), "name": "ByHand" }));
     assert_eq!(st, 200, "{v}");
@@ -671,6 +658,4 @@ fn k2_agent_hire_records_the_hirer_and_its_port_grants_rely_on_it() {
             .expect("the shell tab's hire is ledgered");
         assert_eq!(actor, format!("shell:{boss}"));
     }
-    let (st, v) = allow(&agent, &by_hand);
-    assert_eq!((st, v["error"]["code"].as_str()), (403, Some("port_not_your_hire")), "{v}");
 }

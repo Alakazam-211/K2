@@ -152,3 +152,60 @@ fn archive_refuses_what_isnt_its_to_clear_and_leaves_it() {
     assert_eq!(left, ["helper", "the-owners", "worktree-one"], "nothing went");
     assert_eq!(listed(&other), ["theirs"]);
 }
+
+/// 0.46.19: a workspace renamed after its agent opened a sidecar. The
+/// stored opener (`agent:<old handle>`) reads as the handle it has now, and
+/// the agent may still archive it; another workspace's agent still may not.
+#[test]
+fn after_a_rename_the_opener_reads_as_the_new_handle_and_the_agent_still_owns_it() {
+    let _home = crate::test_support::TempHome::new();
+    k2_core::db::init_for_tests();
+    let ws = workspace("arcr");
+    let other = workspace("arcs");
+    let old_opener = format!("agent:{}", ws.handle);
+    stopped(&ws, "scientist", &old_opener);
+    stopped(&ws, "keeper", &old_opener);
+    stopped(&ws, "theirs", &format!("agent:{}", other.handle));
+
+    let new_handle = format!("{}-k5", ws.handle);
+    let path = format!("/tmp/sc-arc-{}", ws.handle);
+    let set = k2_core::workspace::handle::set_workspace_handle(&path, &new_handle).expect("rename");
+    assert_eq!(set, new_handle);
+    let renamed = Seeded { id: ws.id.clone(), handle: new_handle.clone() };
+
+    // The opener shows the handle the workspace has now, wherever it shows.
+    assert_eq!(created_by_display(&old_opener), format!("{new_handle} (agent)"));
+    assert_eq!(created_by_display(&format!("shell:{}", ws.handle)), format!("{new_handle} (shell)"));
+    let roster = crate::workspace_roster::workspace_roster(
+        &ws.id,
+        &crate::workspace_roster::RosterOpts { all: true, include_api: false, caller_map_key: None },
+    )
+    .expect("roster");
+    let opened: Vec<(Option<String>, Option<String>)> =
+        roster.rows.iter().map(|r| (r.handle.clone(), r.opened_by.clone())).collect();
+    for name in ["scientist", "keeper"] {
+        assert!(
+            opened.contains(&(Some(name.to_string()), Some(format!("{new_handle} (agent)")))),
+            "{name}: {opened:?}"
+        );
+    }
+    assert!(
+        opened.contains(&(Some("theirs".to_string()), Some(format!("{} (agent)", other.handle)))),
+        "another workspace's opener is unchanged: {opened:?}"
+    );
+    let old_shown = format!("{} (agent)", ws.handle);
+    assert!(!opened.iter().any(|(_, o)| o.as_deref() == Some(old_shown.as_str())), "{opened:?}");
+
+    // The renamed workspace's agent still owns what it opened.
+    let v = archive(&main_agent(&renamed), &renamed, serde_json::json!({ "name": "scientist" })).expect("archived");
+    assert_eq!(v["archived"], true, "{v}");
+    // Another workspace's agent never does, and neither does this agent for
+    // a sidecar another workspace's agent opened.
+    let code = |r: Result<serde_json::Value, SidecarError>| r.map(|v| v.to_string()).map_err(|e| e.code).expect_err("refused");
+    let stranger = main_agent(&other);
+    assert_eq!(code(archive(&stranger, &renamed, serde_json::json!({ "name": "keeper" }))), "forbidden");
+    assert_eq!(code(archive(&main_agent(&renamed), &renamed, serde_json::json!({ "name": "theirs" }))), "forbidden");
+    let mut left = listed(&renamed);
+    left.sort();
+    assert_eq!(left, ["keeper", "theirs"]);
+}

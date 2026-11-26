@@ -447,7 +447,15 @@ pub fn handle_inbound(body: &[u8]) -> CliResponse {
         ingress::DEFAULT_SKEW_SECS,
     ) {
         Ok(v) => v,
-        Err(e) => return ingress_reject(e),
+        Err(e) => {
+            // 0.46.19: a refused envelope that claims to be a workspace
+            // rename notice (a forged signature, an unknown or untrusted
+            // sender, a replay) is audited; other refused traffic is not.
+            if let Some(claimed) = crate::federation_rename::claimed_rename_sender(body) {
+                crate::federation_rename::audit_ingress_refusal(&claimed, ingress_code(&e));
+            }
+            return ingress_reject(e);
+        }
     };
 
     // H4 (prd-agent-secret-handoff-v1): a vault kind never reaches a chat.
@@ -498,6 +506,13 @@ pub fn handle_inbound(body: &[u8]) -> CliResponse {
     // inbox, the chat or Thread.
     if k2_core::federation::seen::already_seen(&ingested.peer_fingerprint, &ingested.msg_uuid) {
         return already_received_response(&ingested.msg_uuid);
+    }
+
+    // 0.46.19: a workspace rename notice from this peer. It names no agent
+    // and reaches no chat: it updates only this server's connections that
+    // point at this peer and are bound to that workspace id.
+    if k2_core::federation::rename_notice::is_rename_signal(&ingested.signal) {
+        return crate::federation_rename::receive(&store, &ingested);
     }
 
     // ── STAGE 2: DELIVERY (the gate has passed) ──
@@ -995,6 +1010,21 @@ pub(crate) fn checked_inbox_answer(
 /// Fail-closed: map each ingress reject to a status. Auth/authorization
 /// failures are 403; malformed/bad-sig are 400; replay/skew/ttl/loop are
 /// 409 (the request was well-formed but not acceptable now).
+/// The stable word for an ingress refusal (audit lines).
+pub(crate) fn ingress_code(e: &ingress::IngressError) -> &'static str {
+    match e {
+        ingress::IngressError::Decode(_) => "bad_envelope",
+        ingress::IngressError::UnknownPeer => "unknown_peer",
+        ingress::IngressError::NotTrusted => "not_trusted",
+        ingress::IngressError::CapabilityDenied => "capability_denied",
+        ingress::IngressError::BadSignature => "bad_signature",
+        ingress::IngressError::Replay => "replay",
+        ingress::IngressError::SkewTooLarge { .. } => "skew",
+        ingress::IngressError::TtlExpired => "ttl_expired",
+        ingress::IngressError::LoopDetected => "loop",
+    }
+}
+
 pub(crate) fn ingress_reject(e: ingress::IngressError) -> CliResponse {
     let status = match e {
         ingress::IngressError::UnknownPeer | ingress::IngressError::NotTrusted | ingress::IngressError::CapabilityDenied => {
@@ -3118,7 +3148,7 @@ pub(crate) fn bind_after_connection_add(project_path: &str, target: &str) -> ser
 /// True for a stored remote-connection `host` that routes to `peer`: the
 /// host this daemon dials for it (what the send gate compares), or any
 /// spelling of its subdomain / saved base URL.
-fn peer_row_host_matcher(
+pub(crate) fn peer_row_host_matcher(
     peer: &k2_core::federation::FederationPeer,
 ) -> impl Fn(&str) -> bool + '_ {
     let dial_host = peer_host(peer);

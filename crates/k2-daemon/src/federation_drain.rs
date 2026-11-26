@@ -248,6 +248,16 @@ pub enum DrainOutcome {
 /// Drain one peer's queue, oldest-first, stopping at the first retryable
 /// failure. Blocking (network I/O) — call from a blocking context.
 pub fn drain_peer(fp: &str) -> DrainOutcome {
+    drain_peer_with(fp, post_inbound_status)
+}
+
+/// [`drain_peer`] with the dial given: `post(base, envelope)` answers the
+/// peer's HTTP status and body, or `Err` for a transport failure. Tests
+/// hand in another daemon's `handle_inbound`.
+pub fn drain_peer_with(
+    fp: &str,
+    mut post: impl FnMut(&str, &[u8]) -> Result<(u16, String), String>,
+) -> DrainOutcome {
     let Some(_claim) = DrainClaim::acquire(fp) else {
         return DrainOutcome::InFlight;
     };
@@ -317,7 +327,7 @@ pub fn drain_peer(fp: &str) -> DrainOutcome {
             }
         };
 
-        match post_inbound_status(&base, &bytes) {
+        match post(&base, &bytes) {
             Err(transport) => {
                 // Unreachable — everything from here stays queued, in order.
                 log_debug!(

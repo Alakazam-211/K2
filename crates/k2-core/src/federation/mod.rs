@@ -22,6 +22,8 @@
 //!     and how).
 //!   - [`roster`] (the agents a peer may address) and [`tray`] (packages that
 //!     land in the inbox).
+//!   - [`rename_notice`] — a workspace's new handle / display name, told to
+//!     paired peers so their saved connections follow it (0.46.19).
 //!
 //! The daemon's `federation_routes` serves the network side: `/federation/*`
 //! inbound and `/cli/federation/*` for the owner and agents. Inbound text
@@ -45,6 +47,7 @@ pub mod outbox;
 pub mod pairing;
 pub mod pairing_v2;
 pub mod peers;
+pub mod rename_notice;
 pub mod roster;
 pub mod sas;
 pub mod seen;

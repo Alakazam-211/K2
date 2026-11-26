@@ -133,6 +133,48 @@ pub fn state_for_display(display: Option<&str>) -> &'static str {
 }
 
 /// The brief's first non-empty line, at most 80 characters.
+/// A sidecar's title with its own address under a name its workspace had
+/// before a rename (`k2-gardener/scientist`) shown as the address it has now
+/// (`k5-gardener/scientist`), 0.46.19. A harness titles its terminal from
+/// the first message K2 typed (`[k2 sidecar] You are <address>, ...`), so
+/// the old address stays in that title after a rename. Only the exact
+/// `<old name>/<this sidecar's handle>` token is replaced, never other
+/// text; the stored title is not changed.
+pub fn fresh_sidecar_address(title: &str, aliases: &[String], ws_handle: &str, sidecar: &str) -> String {
+    fn word_char(c: char) -> bool {
+        c.is_ascii_alphanumeric() || c == '-' || c == '_'
+    }
+    let fresh = format!("{ws_handle}/{sidecar}");
+    let mut out = title.to_string();
+    for alias in aliases {
+        let alias = alias.trim();
+        if alias.is_empty() || alias.eq_ignore_ascii_case(ws_handle) {
+            continue;
+        }
+        let stale = format!("{alias}/{sidecar}");
+        let lower = out.to_ascii_lowercase();
+        let want = stale.to_ascii_lowercase();
+        let mut next = String::with_capacity(out.len());
+        let mut last = 0usize;
+        let mut from = 0usize;
+        while let Some(pos) = lower[from..].find(&want) {
+            let start = from + pos;
+            let end = start + want.len();
+            let before_ok = out[..start].chars().next_back().is_none_or(|c| !word_char(c));
+            let after_ok = out[end..].chars().next().is_none_or(|c| !word_char(c));
+            if before_ok && after_ok {
+                next.push_str(&out[last..start]);
+                next.push_str(&fresh);
+                last = end;
+            }
+            from = end;
+        }
+        next.push_str(&out[last..]);
+        out = next;
+    }
+    out
+}
+
 pub fn brief_title(project_path: &str, rel: &str) -> Option<String> {
     let text = std::fs::read_to_string(std::path::Path::new(project_path).join(rel)).ok()?;
     let line = text
@@ -211,7 +253,7 @@ fn session_in_workspace(
 
 /// Build the list for `project_id`.
 pub fn workspace_roster(project_id: &str, opts: &RosterOpts) -> Result<Roster, String> {
-    let (ws_path, ws_handle, tab_rows, main_row, worktrees) = {
+    let (ws_path, ws_handle, ws_aliases, tab_rows, main_row, worktrees) = {
         let db = k2_core::db::shared();
         let conn = db.lock();
         let project = k2_core::db::schema::Project::get(&conn, project_id)
@@ -229,7 +271,10 @@ pub fn workspace_roster(project_id: &str, opts: &RosterOpts) -> Result<Roster, S
                     .map(|m| (r.pane_group_id.clone(), m))
             })
             .collect();
-        (project.path, handle, tab_rows, main_row, worktrees)
+        // 0.46.19: names this workspace had before a rename, to show a
+        // sidecar's old address in its title as the address it has now.
+        let aliases = k2_core::workspace::handle::aliases_for(&conn, project_id);
+        (project.path, handle, aliases, tab_rows, main_row, worktrees)
     };
     let project_paths = k2_core::projects_ops::projects_list()
         .map_err(|e| format!("projects_list: {e}"))?
@@ -315,6 +360,10 @@ pub fn workspace_roster(project_id: &str, opts: &RosterOpts) -> Result<Roster, S
             .filter(|l| !l.is_empty());
         let brief_line = r.brief_path.as_deref().and_then(|rel| brief_title(&ws_path, rel));
         let title = brief_line.map(|b| format!("brief: {b}")).or(custom).or(label);
+        let title = match (title, r.handle.as_deref()) {
+            (Some(t), Some(h)) => Some(fresh_sidecar_address(&t, &ws_aliases, &ws_handle, h)),
+            (t, _) => t,
+        };
         // A worktree sidecar (W1, `k2 sidecar new --worktree`) keeps its
         // folder and branch after it is retired, so the list can still say
         // what it was.
@@ -547,6 +596,22 @@ mod tests {
     fn seconds_from_either_unit() {
         assert_eq!(secs(1_761_741_200_000), 1_761_741_200);
         assert_eq!(secs(1_761_741_200), 1_761_741_200);
+    }
+
+    #[test]
+    fn a_sidecars_old_address_in_its_title_reads_as_the_new_one() {
+        let aliases = vec!["k2-gardener".to_string(), "gardener".to_string()];
+        let f = |t: &str| fresh_sidecar_address(t, &aliases, "k5-gardener", "scientist");
+        assert_eq!(f("Sidecar setup (k2-gardener/scientist"), "Sidecar setup (k5-gardener/scientist");
+        assert_eq!(f("[k2 sidecar] You are k2-gardener/scientist, a sidecar"), "[k2 sidecar] You are k5-gardener/scientist, a sidecar");
+        assert_eq!(f("K2-Gardener/scientist"), "k5-gardener/scientist", "any case");
+        assert_eq!(f("gardener/scientist and k2-gardener/scientist"), "k5-gardener/scientist and k5-gardener/scientist");
+        // Only the exact token: another sidecar, a longer name, a path.
+        assert_eq!(f("k2-gardener/scientist-2"), "k2-gardener/scientist-2");
+        assert_eq!(f("my-k2-gardener/scientist"), "my-k2-gardener/scientist");
+        assert_eq!(f("k2-gardener/reviewer"), "k2-gardener/reviewer");
+        assert_eq!(f("no address here"), "no address here");
+        assert_eq!(f("k5-gardener/scientist"), "k5-gardener/scientist");
     }
 
     #[test]

@@ -96,17 +96,45 @@ impl Caller {
     }
 }
 
-/// Human form of a stored `created_by` label.
+/// Human form of a stored `created_by` label. The handle in an `agent:` /
+/// `shell:` label is the one the opener had then; it is shown as that
+/// workspace's handle NOW (0.46.19: a renamed workspace's sidecars read
+/// `k5-gardener (agent)`, not the old name). A name no workspace has any
+/// more (a deleted workspace) is shown as stored.
 pub fn created_by_display(raw: &str) -> String {
     if let Some(ws) = raw.strip_prefix("agent:") {
-        format!("{ws} (agent)")
+        format!("{} (agent)", current_handle(ws))
     } else if let Some(ws) = raw.strip_prefix("shell:") {
-        format!("{ws} (shell)")
+        format!("{} (shell)", current_handle(ws))
     } else if let Some(user) = raw.strip_prefix("login:") {
         user.to_string()
     } else {
         raw.to_string()
     }
+}
+
+/// The current handle of the workspace that had (or has) `name`.
+fn current_handle(name: &str) -> String {
+    let db = k2_core::db::shared();
+    let conn = db.lock();
+    k2_core::workspace::handle::current_handle_for_name(&conn, name).unwrap_or_else(|| name.to_string())
+}
+
+/// True when a stored `created_by` says an agent of `ws` opened the sidecar:
+/// `agent:<handle>` with the handle `ws` has now, or one it had before a
+/// rename (its alias; aliases never move to another workspace, and a name
+/// another workspace has as its handle never counts).
+pub(crate) fn opened_by_agent_of(created_by: Option<&str>, ws: &Workspace) -> bool {
+    let Some(name) = created_by.and_then(|c| c.strip_prefix("agent:")) else {
+        return false;
+    };
+    if name == ws.handle {
+        return true;
+    }
+    let db = k2_core::db::shared();
+    let conn = db.lock();
+    k2_core::workspace::handle::current_handle_for_name(&conn, name)
+        .is_some_and(|h| h.eq_ignore_ascii_case(&ws.handle))
 }
 
 fn ws_handle(project_id: &str) -> String {
@@ -1420,8 +1448,7 @@ fn handle_stop(caller: &Caller, body: &[u8]) -> Result<(serde_json::Value, Strin
         core::meta(&conn, &ws.id, &row.pane_group_id).unwrap_or_default()
     };
     if let Caller::Agent(_) = caller {
-        let own = format!("agent:{}", ws.handle);
-        if meta.created_by.as_deref() != Some(own.as_str()) {
+        if !opened_by_agent_of(meta.created_by.as_deref(), &ws) {
             return Err(err(
                 "forbidden",
                 403,
@@ -1613,8 +1640,7 @@ fn conversation_live(project_id: &str, key: &str) -> bool {
 /// The refusals, then the removal. The caller checked it isn't running.
 fn archive_row(caller: &Caller, ws: &Workspace, row: &core::SidecarRow, address: &str) -> Result<(), SidecarError> {
     if let Caller::Agent(_) = caller {
-        let own = format!("agent:{}", ws.handle);
-        if row.created_by.as_deref() != Some(own.as_str()) {
+        if !opened_by_agent_of(row.created_by.as_deref(), ws) {
             return Err(err(
                 "forbidden",
                 403,
@@ -2586,6 +2612,9 @@ mod tests {
 
     #[test]
     fn created_by_display_forms() {
+        // Its own database: a name another test's workspace has as an
+        // alias would show as that workspace's handle.
+        let _db = k2_core::db::scoped_for_test();
         assert_eq!(created_by_display("agent:k2"), "k2 (agent)");
         assert_eq!(created_by_display("shell:k2"), "k2 (shell)");
         assert_eq!(created_by_display("login:ana"), "ana");

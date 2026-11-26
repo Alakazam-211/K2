@@ -2234,6 +2234,11 @@ async fn async_main() {
     // before a restart are retried.
     let _federation_address_handle = federation_address::spawn();
 
+    // 0.46.19: tell paired peers when a workspace's handle or display name
+    // changes, so their saved connections follow it. The first pass is the
+    // boot check (the first ever only records the names).
+    let _federation_rename_handle = federation_rename::spawn();
+
     // K2 Mail S2 (prd-email-server-v1 §6.3) — the mail-domain DNS
     // verification poller: pending/broken domains re-check every ~5
     // minutes (propagation retries never fail-fast, pre-mortem #4),

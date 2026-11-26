@@ -241,6 +241,37 @@ pub fn aliases_for(conn: &Connection, project_id: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// The CURRENT handle of the workspace a stored address name belongs to
+/// (0.46.19): the name itself when a workspace has it as its handle, else
+/// the handle of the workspace that keeps it as an alias (a previous
+/// handle; aliases are unique and never move to another workspace). `None`
+/// when no workspace has the name (a deleted workspace's retired handle).
+/// For labels stored with a handle in them (a sidecar's `agent:<handle>`
+/// opener), read after a rename.
+pub fn current_handle_for_name(conn: &Connection, name: &str) -> Option<String> {
+    let name = name.trim();
+    if name.is_empty() {
+        return None;
+    }
+    let live = conn
+        .query_row(
+            "SELECT handle FROM projects WHERE handle = ?1 COLLATE NOCASE LIMIT 1",
+            params![name],
+            |r| r.get::<_, String>(0),
+        )
+        .ok();
+    if live.is_some() {
+        return live;
+    }
+    conn.query_row(
+        "SELECT p.handle FROM project_handle_aliases a JOIN projects p ON p.id = a.project_id \
+         WHERE a.alias = ?1 COLLATE NOCASE AND p.handle IS NOT NULL AND TRIM(p.handle) != '' LIMIT 1",
+        params![name],
+        |r| r.get::<_, String>(0),
+    )
+    .ok()
+}
+
 pub fn project_handle(conn: &Connection, project_id: &str) -> Result<String, String> {
     crate::workspace_session_handles::workspace_address_name(conn, project_id)
 }

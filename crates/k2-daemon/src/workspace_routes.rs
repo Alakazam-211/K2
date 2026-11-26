@@ -920,6 +920,11 @@ pub fn emit_identity_refresh(
         k2_core::agent_hooks::HookEvent::SyncProjects,
         serde_json::Value::Null,
     );
+    // 0.46.19: a new handle or display name goes to paired peers (their
+    // saved connections follow it). Background; never blocks the rename.
+    if fields.iter().any(|f| matches!(*f, "handle" | "displayName" | "name")) {
+        crate::federation_rename::kick();
+    }
 }
 
 /// The display-name write without events: AGENT.md `display_name:` +

@@ -153,11 +153,32 @@ pub const STORAGE_ADMIN_REASON: &str =
 /// May this caller flip the storage switch? The owner token and Admin or
 /// Owner logins may.
 fn storage_change_blocked(caller: &Caller) -> bool {
+    !admin_or_owner(caller)
+}
+
+/// The owner token, or an Admin or Owner login (local or remote).
+fn admin_or_owner(caller: &Caller) -> bool {
     use k2_core::connect_users::Role;
     match caller {
-        Caller::Owner => false,
-        Caller::Login { username } => !matches!(k2_core::connect_users::role_for_user(username), Some(r) if r >= Role::Admin),
-        _ => true,
+        Caller::Owner => true,
+        Caller::Login { username } => matches!(k2_core::connect_users::role_for_user(username), Some(r) if r >= Role::Admin),
+        _ => false,
+    }
+}
+
+/// May this caller's sign-in install a missing CLI on the server? The
+/// owner token and Admin or Owner logins may, like the install route; a
+/// Member's sign-in is refused (403 `admin_required`) and installs
+/// nothing ([`rt::start_login`]).
+pub fn may_install(caller: &Caller) -> bool {
+    admin_or_owner(caller)
+}
+
+/// A sign-in's error as an answer: the install gate is a 403.
+fn login_err(e: WalletError) -> CliResponse {
+    match e {
+        WalletError::Conflict(code, hint) if code == rt::ADMIN_REQUIRED => refuse(403, code, hint),
+        e => wallet_err(e),
     }
 }
 
@@ -783,7 +804,7 @@ fn with_token_tool<T>(id: &str, f: impl FnOnce(&rusqlite::Connection) -> Result<
     }
 }
 
-fn list_doc(human: bool, who_key: Option<&str>, default_blocked: Option<&str>) -> Result<Value, WalletError> {
+fn list_doc(human: bool, who_key: Option<&str>, default_blocked: Option<&str>, may_install: bool) -> Result<Value, WalletError> {
     let mut tools = Vec::new();
     let all_pins = with_conn(|conn| -> Result<Vec<Value>, WalletError> {
         Ok(k2_core::llm_accounts::pins::list_pins(conn)?.iter().map(|p| pin_json(conn, p)).collect())
@@ -823,9 +844,10 @@ fn list_doc(human: bool, who_key: Option<&str>, default_blocked: Option<&str>) -
             "switchedBy": if human { json!(info.as_ref().and_then(|i| i.switched_by.clone())) } else { Value::Null },
             "loginMethod": if tool.subscription_supported() { json!(wallet::login_method(tool)) } else { Value::Null },
             // Is the tool's CLI on the PATH sign-ins run with, and can the
-            // server install it itself (a sign-in installs it first)?
+            // server install it itself for this caller (a sign-in installs
+            // it first: Admin and above)?
             "installed": rt::cli_installed(tool),
-            "install": rt::cli_installable(tool),
+            "install": may_install && rt::cli_installable(tool),
             "accounts": accounts,
             "pins": pins,
             // Auto-rotate (opt-in, per person): on, and (people only) who
@@ -1081,7 +1103,7 @@ pub fn handle(
                 Err(e) => wallet_err(e),
             }
         }
-        LIST => match list_doc(human, key.as_deref(), default_change_blocked(&caller)) {
+        LIST => match list_doc(human, key.as_deref(), default_change_blocked(&caller), may_install(&caller)) {
             Ok(v) => ok(v),
             Err(e) => wallet_err(e),
         },
@@ -1161,11 +1183,11 @@ pub fn handle(
                 None => refuse(404, "not_found", "no such sign-in (it may have finished more than 10 minutes ago)"),
             }
         }
-        _ => handle_post(path, body, key.expect("human key"), ingress),
+        _ => handle_post(path, body, key.expect("human key"), may_install(&caller), ingress),
     }
 }
 
-fn handle_post(path: &str, body: &[u8], key: String, ingress: &str) -> CliResponse {
+fn handle_post(path: &str, body: &[u8], key: String, may_install: bool, ingress: &str) -> CliResponse {
     if path == FOR_REFRESH {
         return crate::llm_account_for::handle_refresh(body);
     }
@@ -1200,7 +1222,7 @@ fn handle_post(path: &str, body: &[u8], key: String, ingress: &str) -> CliRespon
                 Err(e) => return wallet_err(e),
             };
             let mode = rt::LoginMode::parse(b.mode.as_deref());
-            match rt::start_login(&entry, true, state::NOT_SET_UP, mode, &key) {
+            match rt::start_login(&entry, true, state::NOT_SET_UP, mode, &key, may_install) {
                 Ok(v) => {
                     audit("llm_accounts.add", &key, tool.as_str(), ingress);
                     let account = entry_json(&entry.id, true).unwrap_or(Value::Null);
@@ -1208,7 +1230,7 @@ fn handle_post(path: &str, body: &[u8], key: String, ingress: &str) -> CliRespon
                 }
                 Err(e) => {
                     let _ = with_conn(|conn| wallet::discard_unfinished(conn, &entry.id));
-                    wallet_err(e)
+                    login_err(e)
                 }
             }
         }
@@ -1240,7 +1262,7 @@ fn handle_post(path: &str, body: &[u8], key: String, ingress: &str) -> CliRespon
                 Err(e) => return wallet_err(e),
             };
             let mode = rt::LoginMode::parse(b.mode.as_deref());
-            match rt::start_login(&entry, false, &prev, mode, &key) {
+            match rt::start_login(&entry, false, &prev, mode, &key, may_install) {
                 Ok(v) => {
                     audit("llm_accounts.login", &key, &entry.tool, ingress);
                     let account = entry_json(&entry.id, true).unwrap_or(Value::Null);
@@ -1250,7 +1272,7 @@ fn handle_post(path: &str, body: &[u8], key: String, ingress: &str) -> CliRespon
                     let _ = with_conn(|conn| {
                         wallet_core::update_meta(conn, &entry.id, &wallet_core::MetaUpdate { state: Some(prev.clone()), ..Default::default() })
                     });
-                    wallet_err(e)
+                    login_err(e)
                 }
             }
         }
@@ -1689,6 +1711,82 @@ mod tests {
             assert_eq!(v["canChangeDefault"], true, "{c:?}: {v}");
             assert!(v["changeDefaultReason"].is_null(), "{c:?}: {v}");
         }
+    }
+
+    // ── A sign-in that would install a CLI is Admin and above ────────
+
+    /// Puts the real installer back when a test ends (even on a panic).
+    struct RealInstaller;
+
+    impl Drop for RealInstaller {
+        fn drop(&mut self) {
+            rt::set_cli_installer_for_tests(None);
+        }
+    }
+
+    /// The installer seam counts its runs and installs nothing.
+    fn counting_installer() -> (std::sync::Arc<std::sync::atomic::AtomicUsize>, RealInstaller) {
+        let ran = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let seen = ran.clone();
+        rt::set_cli_installer_for_tests(Some(std::sync::Arc::new(move |_program: &str| {
+            seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Err("fake installer: nothing installed".to_string())
+        })));
+        (ran, RealInstaller)
+    }
+
+    fn wait_for_quiet() {
+        let deadline = std::time::Instant::now() + Duration::from_secs(30);
+        while rt::login_watchers() > 0 {
+            assert!(std::time::Instant::now() < deadline, "the install thread never ended");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    fn claude_doc(v: &Value) -> Value {
+        v["tools"].as_array().expect("tools").iter().find(|t| t["tool"] == "claude").cloned().expect("claude")
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn only_an_admin_or_the_owner_starts_an_install_at_sign_in() {
+        use k2_core::connect_users::Role;
+        use std::sync::atomic::Ordering::SeqCst;
+        let _home = crate::test_support::TempHome::new();
+        clear_claude_rows();
+        // Claude is missing from the only place the login terminal looks.
+        let shims = k2_core::test_env::AgentShim::install();
+        std::fs::remove_file(shims.dir().join("claude")).unwrap();
+        let (ran, _real) = counting_installer();
+        let member = login("llminst_member", Role::Member);
+        let admin = login("llminst_admin", Role::Admin);
+        let owner_login = login("llminst_owner", Role::Owner);
+
+        let (st, v) = call(ADD, member.clone(), r#"{"tool":"claude","label":"m1","mode":"other_device"}"#);
+        assert_eq!(st, "403 Forbidden", "{v}");
+        assert_eq!(v["error"]["code"], "admin_required", "{v}");
+        assert_eq!(v["error"]["hint"], "Ask an Admin to install Claude.", "{v}");
+        let (st, v) = call(LIST, member.clone(), "");
+        assert_eq!(st, "200 OK", "{v}");
+        assert_eq!(claude_doc(&v)["installed"], false, "{v}");
+        assert_eq!(claude_doc(&v)["install"], false, "a Member's sign-in never installs: {v}");
+        assert!(claude_doc(&v)["accounts"].as_array().unwrap().is_empty(), "no half-made token: {v}");
+        std::thread::sleep(Duration::from_millis(300));
+        assert_eq!(rt::login_watchers(), 0, "nothing started in the background");
+        assert_eq!(ran.load(SeqCst), 0, "the installer never ran for a Member");
+
+        for (c, label) in [(admin, "a1"), (owner_login, "ol1"), (Caller::Owner, "o1")] {
+            let before = ran.load(SeqCst);
+            let (st, v) = call(LIST, c.clone(), "");
+            assert_eq!(st, "200 OK", "{v}");
+            assert_eq!(claude_doc(&v)["install"], true, "{c:?}: {v}");
+            let (st, v) = call(ADD, c.clone(), &format!(r#"{{"tool":"claude","label":"{label}","mode":"other_device"}}"#));
+            assert_eq!(st, "200 OK", "{c:?}: {v}");
+            assert_eq!(v["login"]["state"], "installing", "{c:?}: {v}");
+            wait_for_quiet();
+            assert_eq!(ran.load(SeqCst), before + 1, "{c:?}: the install ran once");
+        }
+        clear_claude_rows();
     }
 
     /// The sign-in warning pop-up is for the server's owners only: the

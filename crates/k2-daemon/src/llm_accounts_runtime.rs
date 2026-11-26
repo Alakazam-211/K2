@@ -716,6 +716,11 @@ pub fn login_watchers() -> usize {
 /// have. A tool with no install command here is refused with what to
 /// install, never the raw spawn error.
 ///
+/// Only a caller with `may_install` (the owner token, an Admin or Owner
+/// login: [`crate::llm_accounts_routes::may_install`]) starts an install;
+/// anyone else's sign-in for a missing CLI is refused with
+/// [`ADMIN_REQUIRED`] and nothing runs.
+///
 /// [`ensure_cli`]: k2_core::terminal::ensure_cli::ensure_cli
 pub fn start_login(
     entry: &Entry,
@@ -723,6 +728,7 @@ pub fn start_login(
     prev_state: &str,
     mode: LoginMode,
     started_by: &StarterKey,
+    may_install: bool,
 ) -> Result<LoginView, WalletError> {
     if k2_core::airgap::enabled() {
         return Err(WalletError::AirGap);
@@ -761,6 +767,10 @@ pub fn start_login(
     if need == CliNeed::NoInstaller {
         let _ = std::fs::remove_dir_all(&dir);
         return Err(WalletError::Conflict("cli_not_installed", not_installed_hint(tool, &program)));
+    }
+    if need == CliNeed::Install && !may_install {
+        let _ = std::fs::remove_dir_all(&dir);
+        return Err(WalletError::Conflict(ADMIN_REQUIRED, admin_installs_hint(tool)));
     }
     let installing = need == CliNeed::Install;
     let spec = LaunchSpec { program, args, env, cwd };
@@ -996,6 +1006,15 @@ fn install_failed_words(tool: Tool, err: &str) -> String {
         flat
     };
     format!("{PRODUCT_NAME} could not install {}: {words}", tool.display())
+}
+
+/// The code of a sign-in refused because it would install a CLI and the
+/// caller is not an Admin (the route answers it as a 403).
+pub const ADMIN_REQUIRED: &str = "admin_required";
+
+/// Why a Member's sign-in for a missing CLI stops.
+pub fn admin_installs_hint(tool: Tool) -> String {
+    format!("Ask an Admin to install {}.", tool.display())
 }
 
 pub(crate) fn not_installed_hint(tool: Tool, program: &str) -> String {

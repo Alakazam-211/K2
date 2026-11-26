@@ -305,12 +305,46 @@ pub(crate) fn receive(store: &PeerStore, ingested: &Ingested) -> CliResponse {
     }
     let host_matches = crate::federation_routes::peer_row_host_matcher(peer);
     let scope = RosterPeerScope { fingerprint: fp, host_matches: &host_matches };
+    // Ordering: only a notice newer than the last one applied from this peer
+    // for this workspace changes anything. "Is it newer", the update and the
+    // record happen under one lock.
+    let _versions = rn::versions_lock();
+    let last = match rn::last_applied(fp, &notice.workspace_id) {
+        Ok(v) => v,
+        Err(e) => {
+            federation::seen::forget(fp, &ingested.msg_uuid);
+            return refused(&label, fp, &notice.workspace_id, &rn::RenameRefusal::Store(e));
+        }
+    };
+    if notice.seq <= last {
+        log_debug!(
+            "[federation/rename] stale notice from {fp} ({label}) for {}: seq {} is not newer than {last}; ignored",
+            notice.workspace_id,
+            notice.seq
+        );
+        audit(&label, format!("stale:{}:seq={}<={last}", notice.workspace_id, notice.seq));
+        // Terminal and harmless: the sender counts it delivered (a newer
+        // notice already landed), nothing changes.
+        return CliResponse::ok_json(
+            serde_json::json!({
+                "ok": true,
+                "delivered": true,
+                "mode": "workspace_renamed",
+                "stale": true,
+                "seq": notice.seq,
+                "appliedSeq": last,
+            })
+            .to_string(),
+        );
+    }
     let applied = {
         let db = k2_core::db::shared();
         let conn = db.lock();
         rn::apply_to_connections(&conn, &scope, &notice)
     };
-    let applied = match applied {
+    let applied = match applied.and_then(|a| {
+        rn::record_applied(fp, &notice.workspace_id, notice.seq).map(|_| a).map_err(rn::RenameRefusal::Store)
+    }) {
         Ok(a) => a,
         Err(e) => {
             // Nothing was written: the uuid is not kept as received.
@@ -329,8 +363,8 @@ pub(crate) fn receive(store: &PeerStore, ingested: &Ingested) -> CliResponse {
         audit(
             &label,
             format!(
-                "ok:{}:{}->{}:rows={}",
-                notice.workspace_id, notice.previous_handle, notice.handle, applied.updated
+                "ok:{}:{}->{}:rows={}:seq={}",
+                notice.workspace_id, notice.previous_handle, notice.handle, applied.updated, notice.seq
             ),
         );
         let _ = emit(SessionEvent::FederationPeersChanged {
@@ -365,10 +399,74 @@ pub(crate) fn claimed_rename_sender(body: &[u8]) -> Option<String> {
     Some(if fp.is_empty() { "-".to_string() } else { format!("unverified:{fp}") })
 }
 
+/// Unverified refusals written as their own audit row per window: at most
+/// [`UNVERIFIED_ROWS_PER_WINDOW`] in all, and one per claimed sender. The
+/// claimed fingerprint is the attacker's choice, so only the total cap
+/// bounds the log; the rest is counted into one summary row.
+pub(crate) const UNVERIFIED_ROWS_PER_WINDOW: usize = 5;
+pub(crate) const UNVERIFIED_WINDOW: Duration = Duration::from_secs(60);
+
+/// The audit limiter for unverified rename notices (the public route).
+#[derive(Debug, Default)]
+pub(crate) struct UnverifiedLimiter {
+    window_start: Option<std::time::Instant>,
+    written: usize,
+    senders: BTreeSet<String>,
+    /// Suppressed this window, per claimed sender.
+    suppressed: BTreeMap<String, u64>,
+}
+
+impl UnverifiedLimiter {
+    /// The audit outcomes (with their `user`) to write for one unverified
+    /// refusal at `now`: its own row, nothing (counted), and, first in a new
+    /// window, the summary of what the last window suppressed.
+    pub(crate) fn note(&mut self, now: std::time::Instant, claimed: &str, code: &str) -> Vec<(String, String)> {
+        let mut out = Vec::new();
+        let expired = self.window_start.is_none_or(|t| now.duration_since(t) >= UNVERIFIED_WINDOW);
+        if expired {
+            let total: u64 = self.suppressed.values().sum();
+            if total > 0 {
+                out.push((
+                    "unverified".to_string(),
+                    format!(
+                        "suppressed:{total} unverified rename notices from {} claimed senders in the last minute",
+                        self.suppressed.len()
+                    ),
+                ));
+            }
+            *self = UnverifiedLimiter { window_start: Some(now), ..Default::default() };
+        }
+        if self.written < UNVERIFIED_ROWS_PER_WINDOW && self.senders.insert(claimed.to_string()) {
+            self.written += 1;
+            out.push((claimed.to_string(), format!("refused:{code}")));
+        } else {
+            *self.suppressed.entry(claimed.to_string()).or_insert(0) += 1;
+        }
+        out
+    }
+}
+
+fn unverified_limiter() -> &'static std::sync::Mutex<UnverifiedLimiter> {
+    static L: std::sync::OnceLock<std::sync::Mutex<UnverifiedLimiter>> = std::sync::OnceLock::new();
+    L.get_or_init(Default::default)
+}
+
+/// Tests start each from an empty window.
+#[cfg(test)]
+pub(crate) fn reset_unverified_limiter() {
+    *unverified_limiter().lock().unwrap_or_else(|p| p.into_inner()) = UnverifiedLimiter::default();
+}
+
 /// Audit an ingress refusal of a rename notice (forged signature, unknown
-/// or untrusted sender, replay, skew).
+/// or untrusted sender, replay, skew), rate-limited ([`UnverifiedLimiter`]).
 pub(crate) fn audit_ingress_refusal(claimed: &str, code: &str) {
-    audit(claimed, format!("refused:{code}"));
+    let rows = unverified_limiter()
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .note(std::time::Instant::now(), claimed, code);
+    for (user, outcome) in rows {
+        audit(&user, outcome);
+    }
 }
 
 #[cfg(test)]

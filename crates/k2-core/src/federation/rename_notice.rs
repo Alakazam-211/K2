@@ -71,6 +71,11 @@ pub struct RenameNotice {
     pub previous_handle: String,
     #[serde(default)]
     pub previous_display_name: String,
+    /// The sender's version of this workspace's names: strictly increasing
+    /// on that server (never below its clock in milliseconds). A receiver
+    /// applies a notice only when it is newer than the last one it applied
+    /// for that peer and workspace, so a late older notice never wins.
+    pub seq: u64,
 }
 
 impl RenameNotice {
@@ -82,6 +87,7 @@ impl RenameNotice {
             display_name: c.display_name.clone(),
             previous_handle: c.previous_handle.clone(),
             previous_display_name: c.previous_display_name.clone(),
+            seq: c.seq,
         }
     }
 
@@ -192,6 +198,9 @@ pub fn check_notice(signal: &AgentSignal) -> Result<RenameNotice, RenameRefusal>
         serde_json::from_value(payload.clone()).map_err(|e| RenameRefusal::BadNotice(e.to_string()))?;
     if n.v != RENAME_NOTICE_VERSION {
         return Err(RenameRefusal::BadNotice(format!("unsupported version {}", n.v)));
+    }
+    if n.seq == 0 {
+        return Err(RenameRefusal::BadNotice("seq is missing".to_string()));
     }
     if !is_workspace_id(&n.workspace_id) {
         return Err(RenameRefusal::BadNotice("workspace_id is not an id".to_string()));
@@ -324,6 +333,8 @@ pub struct NameChange {
     pub display_name: String,
     pub previous_handle: String,
     pub previous_display_name: String,
+    /// The version the notice carries ([`RenameNotice::seq`]).
+    pub seq: u64,
 }
 
 /// What [`observe`] did.
@@ -340,6 +351,9 @@ const STATE_VERSION: u32 = 1;
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 struct NamesState {
     version: u32,
+    /// The last version issued (one counter for every workspace).
+    #[serde(default)]
+    last_seq: u64,
     #[serde(default)]
     workspaces: BTreeMap<String, WorkspaceNames>,
 }
@@ -395,7 +409,7 @@ pub fn observe(
 ) -> Result<ObserveOutcome, String> {
     let _g = STATE_LOCK.lock().unwrap_or_else(|p| p.into_inner());
     let Some(mut st) = load_state()? else {
-        save_state(&NamesState { version: STATE_VERSION, workspaces: current.clone() })?;
+        save_state(&NamesState { version: STATE_VERSION, last_seq: 0, workspaces: current.clone() })?;
         return Ok(ObserveOutcome::Baseline(current.len()));
     };
     let mut dirty = false;
@@ -410,7 +424,13 @@ pub fn observe(
         if &before == now {
             continue;
         }
+        // Strictly increasing, and never below the clock: a lost state
+        // file can't make a later rename look older to a peer.
+        let now_ms = u64::try_from(chrono::Utc::now().timestamp_millis()).unwrap_or(0);
+        let seq = st.last_seq.saturating_add(1).max(now_ms);
+        st.last_seq = seq;
         let change = NameChange {
+            seq,
             workspace_id: id.clone(),
             handle: now.handle.clone(),
             display_name: now.display_name.clone(),
@@ -435,6 +455,83 @@ pub fn observe(
     Ok(ObserveOutcome::Observed { issued, failed })
 }
 
+// ─────────────────────────────────────────────────────────────────────
+// Receiver: the last version applied per (peer, workspace)
+// ─────────────────────────────────────────────────────────────────────
+
+const VERSIONS_VERSION: u32 = 1;
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+struct VersionsState {
+    version: u32,
+    /// `<peer fingerprint>:<workspace id>` → the last seq applied.
+    #[serde(default)]
+    applied: BTreeMap<String, u64>,
+}
+
+static VERSIONS_LOCK: Mutex<()> = Mutex::new(());
+
+/// `~/.k2/federation/rename-versions.json`.
+pub fn versions_path() -> PathBuf {
+    super::identity::identity_dir().join("rename-versions.json")
+}
+
+/// Held across "is it newer" → apply → record, so two notices for the same
+/// workspace can't both pass the check.
+pub fn versions_lock() -> std::sync::MutexGuard<'static, ()> {
+    VERSIONS_LOCK.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+fn version_key(peer_fingerprint: &str, workspace_id: &str) -> String {
+    format!("{peer_fingerprint}:{workspace_id}")
+}
+
+fn load_versions() -> Result<VersionsState, String> {
+    let path = versions_path();
+    if !path.exists() {
+        return Ok(VersionsState { version: VERSIONS_VERSION, ..Default::default() });
+    }
+    let raw = fs::read_to_string(&path).map_err(|e| format!("read {}: {e}", path.display()))?;
+    let st: VersionsState = serde_json::from_str(&raw).map_err(|e| format!("parse {}: {e}", path.display()))?;
+    if st.version != VERSIONS_VERSION {
+        return Err(format!("{} has unknown version {}", path.display(), st.version));
+    }
+    Ok(st)
+}
+
+/// The last seq applied from `peer_fingerprint` for `workspace_id` (0 =
+/// none). Call under [`versions_lock`].
+pub fn last_applied(peer_fingerprint: &str, workspace_id: &str) -> Result<u64, String> {
+    Ok(load_versions()?.applied.get(&version_key(peer_fingerprint, workspace_id)).copied().unwrap_or(0))
+}
+
+/// Record `seq` as applied (kept at the maximum). Call under
+/// [`versions_lock`], after the rows changed.
+pub fn record_applied(peer_fingerprint: &str, workspace_id: &str, seq: u64) -> Result<(), String> {
+    let mut st = load_versions()?;
+    let slot = st.applied.entry(version_key(peer_fingerprint, workspace_id)).or_insert(0);
+    if seq <= *slot {
+        return Ok(());
+    }
+    *slot = seq;
+    let dir = super::identity::identity_dir();
+    fs::create_dir_all(&dir).map_err(|e| format!("mkdir {}: {e}", dir.display()))?;
+    let path = versions_path();
+    let tmp = dir.join(format!("rename-versions.json.tmp.{}", uuid::Uuid::new_v4()));
+    let json = serde_json::to_vec_pretty(&st).map_err(|e| format!("encode versions: {e}"))?;
+    fs::write(&tmp, json).map_err(|e| format!("write {}: {e}", tmp.display()))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&tmp, fs::Permissions::from_mode(0o600))
+            .map_err(|e| format!("chmod {}: {e}", tmp.display()))?;
+    }
+    fs::rename(&tmp, &path).map_err(|e| {
+        let _ = fs::remove_file(&tmp);
+        format!("rename into place {}: {e}", path.display())
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -452,6 +549,7 @@ mod tests {
             display_name: "K5 Gardener".into(),
             previous_handle: "k2-gardener".into(),
             previous_display_name: "K2 Gardener".into(),
+            seq: 1_760_000_000_000,
         }
     }
 
@@ -476,6 +574,18 @@ mod tests {
             assert_eq!(seen[0].previous_handle, "k2-gardener");
             assert_eq!(seen[0].handle, "k5-gardener");
             assert_eq!(seen[0].previous_display_name, "K2 Gardener");
+            let first_seq = seen[0].seq;
+            assert!(first_seq > 0);
+
+            // A second rename gets a newer version, even in the same ms.
+            cur.insert("ws-1".to_string(), names("k6-gardener", "K6 Gardener"));
+            observe(&cur, |c| {
+                seen.push(c.clone());
+                Ok(())
+            })
+            .expect("observe");
+            assert!(seen[1].seq > first_seq, "{seen:?}");
+            assert_eq!(seen[1].previous_handle, "k5-gardener");
 
             // Nothing changed since: nothing issued.
             observe(&cur, |_| panic!("no change, no notice")).expect("observe");
@@ -536,6 +646,9 @@ mod tests {
         let mut m = n.clone();
         m.display_name = "evil\u{1b}[2J".into();
         assert_eq!(check_notice(&m.signal()).expect_err("ctl").code(), "bad_rename_notice");
+        let mut m = n.clone();
+        m.seq = 0;
+        assert_eq!(check_notice(&m.signal()).expect_err("seq").code(), "bad_rename_notice");
         let mut m = n.clone();
         m.v = 2;
         assert_eq!(check_notice(&m.signal()).expect_err("v").code(), "bad_rename_notice");

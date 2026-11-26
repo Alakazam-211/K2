@@ -170,6 +170,7 @@ struct Pair {
 
 fn pair() -> Pair {
     let lock = TempHome::new();
+    reset_unverified_limiter();
     let no_base = EnvVar::remove("K2_FEDERATION_INBOUND_BASE");
     let no_airgap = EnvVar::remove("K2_AIRGAP");
     let a = Server::new("fed-rename-a");
@@ -331,6 +332,7 @@ fn notice_for(ws: &str) -> RenameNotice {
         display_name: "Evil".into(),
         previous_handle: "k2-gardener".into(),
         previous_display_name: "K2 Gardener".into(),
+        seq: u64::MAX / 2,
     }
 }
 
@@ -448,4 +450,87 @@ fn a_hidden_workspace_is_announced_to_no_one() {
     let queued = rename_on_a(&p);
     assert!(queued.is_empty(), "a workspace not on the roster is not announced: {queued:?}");
     assert!(p.a.run(|| outbox::list_for_peer(&p.fp_b).is_empty()));
+}
+
+#[test]
+fn renames_delivered_out_of_order_end_at_the_newest() {
+    let p = pair();
+    // A: k2-gardener -> k5-gardener, then -> k6-gardener, each pass queueing
+    // its own notice.
+    rename_on_a(&p);
+    p.a.run(|| {
+        crate::workspace_routes::apply_workspace_handle(&p.a_path, "k6-gardener").expect("set handle");
+        crate::workspace_routes::apply_agent_display_name(&p.a_path, "K6 Gardener").expect("set name");
+        let third = sweep_once().expect("pass").expect("ran");
+        assert_eq!(third.queued.len(), 1, "{third:?}");
+    });
+    let items = p.a.run(|| outbox::list_for_peer_ordered(&p.fp_b));
+    assert_eq!(items.len(), 2, "two notices queued");
+
+    // The newer one (k6) lands first, then the older one (k5).
+    let newer = p.b.run(|| handle_inbound(&items[1].bytes));
+    assert_eq!(newer.status, "200 OK", "{}", newer.body);
+    assert_eq!(b_row_names(&p).1.as_deref(), Some("k6-gardener"));
+    let older = p.b.run(|| handle_inbound(&items[0].bytes));
+    assert_eq!(older.status, "200 OK", "a stale notice is answered, not retried: {}", older.body);
+    let v: serde_json::Value = serde_json::from_str(&older.body).expect("json");
+    assert_eq!(v["stale"], true, "{v}");
+
+    // The row ends at the newest names.
+    assert_eq!(
+        b_row_names(&p),
+        ("k6-gardener::rosson.k2.dev".to_string(), Some("k6-gardener".to_string()), Some("K6 Gardener".to_string()))
+    );
+    let audit = audit_lines(&p.b);
+    assert!(
+        audit.iter().any(|l| l["outcome"].as_str().is_some_and(|o| o.starts_with(&format!("stale:{}:", p.a_ws)))),
+        "{audit:?}"
+    );
+}
+
+#[test]
+fn a_burst_of_unverified_notices_writes_a_bounded_number_of_audit_rows() {
+    let p = pair();
+    // Many senders nobody pinned, and one of them many times.
+    let one = rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).expect("key");
+    for i in 0..60 {
+        let fresh;
+        let key: &rcgen::KeyPair = if i % 2 == 0 {
+            fresh = rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).expect("key");
+            &fresh
+        } else {
+            &one
+        };
+        let r = p.b.run(|| handle_inbound(&sealed_notice(key, &notice_for(&p.a_ws).signal())));
+        assert_eq!(r.status, "403 Forbidden", "{}", r.body);
+    }
+    let rows: Vec<serde_json::Value> = audit_lines(&p.b)
+        .into_iter()
+        .filter(|l| l["user"].as_str().is_some_and(|u| u.starts_with("unverified")))
+        .collect();
+    assert!(
+        !rows.is_empty() && rows.len() <= UNVERIFIED_ROWS_PER_WINDOW,
+        "a burst of 60 wrote {} rows: {rows:?}",
+        rows.len()
+    );
+    assert_eq!(b_row_names(&p).1.as_deref(), Some("k2-gardener"), "nothing changed");
+}
+
+#[test]
+fn suppressed_unverified_refusals_are_summed_in_the_next_window() {
+    let t0 = std::time::Instant::now();
+    let mut l = UnverifiedLimiter::default();
+    let mut rows = Vec::new();
+    for i in 0..30 {
+        rows.extend(l.note(t0, &format!("unverified:{:016x}", i % 7), "unknown_peer"));
+    }
+    // One row per claimed sender, at most the cap.
+    assert_eq!(rows.len(), UNVERIFIED_ROWS_PER_WINDOW, "{rows:?}");
+    // The same sender again in the window: counted, not written.
+    assert!(l.note(t0 + Duration::from_secs(30), "unverified:0000000000000000", "bad_signature").is_empty());
+    // The next window opens with the summary of what was held back.
+    let next = l.note(t0 + UNVERIFIED_WINDOW, "unverified:00000000000000aa", "unknown_peer");
+    assert_eq!(next.len(), 2, "{next:?}");
+    assert_eq!(next[0].1, "suppressed:26 unverified rename notices from 7 claimed senders in the last minute");
+    assert_eq!(next[1], ("unverified:00000000000000aa".to_string(), "refused:unknown_peer".to_string()));
 }

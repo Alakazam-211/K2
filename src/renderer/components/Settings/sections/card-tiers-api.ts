@@ -28,7 +28,6 @@ import { hostBootStatus } from '@/lib/host-ops'
 import { homeHostKey } from '@/lib/host-key'
 import { noteServerVersion, primaryScope, reportedSupports } from '@/kessel/server-scope'
 import { useConnectHostStore } from '@/stores/connect-host'
-import { PRODUCT_NAME } from '@/lib/brand'
 import { CARD_TIERS_FEATURE } from '@/components/SessionView/overlayThread'
 
 export { CARD_TIERS_FEATURE }
@@ -396,18 +395,27 @@ const SURFACE_LABEL: Record<string, string> = {
   garden: 'Garden',
 }
 
-/** "Thread, desktop": where it was answered, and on what. */
+/** "Thread, desktop": where it was answered, and on what; one word when
+ *  the two say the same ("Terminal", "Phone"). */
 export function whereLabel(row: Pick<CardAnswerRow, 'place' | 'surface'>): string {
   const place = PLACE_LABEL[row.place] ?? row.place
   const surface = SURFACE_LABEL[row.surface]
-  return surface && place !== '—' ? `${place}, ${surface}` : place
+  if (!surface || place === '—') return place
+  return surface.toLowerCase() === place.toLowerCase() ? place : `${place}, ${surface}`
 }
 
-/** Who answered: the name at the time, else the stable id; K2 itself for
- *  its own closes. */
+/** The approver kinds that are a person (the daemon's own closes are any
+ *  other kind). */
+const PERSON_APPROVERS = new Set(['owner_token', 'login', 'app_user', 'shell'])
+
+/** The askers that are a person or an agent (else the product itself). */
+export const PERSON_OR_AGENT_ASKERS = new Set(['agent', 'person', 'shell'])
+
+/** Who answered: "answered by" the name at the time (else the stable id),
+ *  or "Closed automatically" for the daemon's own closes. */
 export function answeredByLabel(row: Pick<CardAnswerRow, 'approverKind' | 'approverId' | 'approverName'>): string {
-  if (row.approverKind === 'k2') return `${PRODUCT_NAME} (closed it)`
-  if (row.approverKind === 'owner_token') return row.approverName ?? 'Owner'
-  if (row.approverKind === 'app_user') return `${row.approverName ?? 'App user'} (App)`
-  return row.approverName ?? row.approverId
+  if (!PERSON_APPROVERS.has(row.approverKind)) return 'Closed automatically'
+  if (row.approverKind === 'owner_token') return `answered by ${row.approverName ?? 'Owner'}`
+  if (row.approverKind === 'app_user') return `answered by ${row.approverName ?? 'App user'} (App)`
+  return `answered by ${row.approverName ?? row.approverId}`
 }

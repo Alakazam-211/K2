@@ -37,6 +37,7 @@ import {
   fetchCardAnswers,
   fetchCardsAgents,
   fetchGeneralCardsSetting,
+  PERSON_OR_AGENT_ASKERS,
   setAgentGeneralCards,
   setGeneralCardsSetting,
   verifyCardAnswers,
@@ -283,7 +284,9 @@ const TIER_FILTERS: readonly { value: TierFilter; label: string }[] = [
   { value: 'admin', label: 'Admin' },
 ]
 
-type RowsState = { kind: 'loading' } | { kind: 'ready'; rows: CardAnswerRow[] } | { kind: 'error'; message: string }
+/** `stale`: a new filter's page is loading; the rows shown are the last
+ *  page, dimmed (no flash to the loading state). */
+type RowsState = { kind: 'loading' } | { kind: 'ready'; rows: CardAnswerRow[]; stale?: boolean } | { kind: 'error'; message: string }
 
 type CheckState = { kind: 'idle' } | { kind: 'checking' } | { kind: 'done'; check: ChainCheck } | { kind: 'error'; message: string }
 
@@ -333,7 +336,7 @@ export function CardAnswerRecord({ nonce }: { nonce: number }): React.JSX.Elemen
   }, [])
 
   const load = useCallback((t: TierFilter): void => {
-    setRows({ kind: 'loading' })
+    setRows((prev) => (prev.kind === 'ready' ? { ...prev, stale: true } : { kind: 'loading' }))
     fetchCardAnswers(t === 'all' ? {} : { tier: t })
       .then((r) => {
         if (mounted.current) setRows({ kind: 'ready', rows: r })
@@ -359,7 +362,7 @@ export function CardAnswerRecord({ nonce }: { nonce: number }): React.JSX.Elemen
   }
 
   const agentName = (r: CardAnswerRow): string => {
-    if (r.askedByKind === 'k2') return PRODUCT_NAME
+    if (!PERSON_OR_AGENT_ASKERS.has(r.askedByKind)) return PRODUCT_NAME
     if (!r.askedByWorkspaceId) return 'A person'
     const p = projects.find((x) => x.id === r.askedByWorkspaceId)
     return p?.name ?? p?.handle ?? r.askedByWorkspaceId
@@ -370,7 +373,7 @@ export function CardAnswerRecord({ nonce }: { nonce: number }): React.JSX.Elemen
   return (
     <SettingsGroup
       title={ANSWER_RECORD_TITLE}
-      hint="Every answer to a card, newest first: who answered, what, and where. Tamper-evident up to the last vault anchor; later rows are self-reported. Card text, secrets and notes are never kept here."
+      hint="Every answer to a card, newest first: who answered, what, and where. Each answer is linked to the one before it. Check the record finds rows that were changed or removed, up to the last saved checkpoint; rows after it can’t be checked yet. Card text, secrets and notes are never kept here."
       settingId="permission-cards.answers"
       testId="card-answer-record"
       card
@@ -423,7 +426,12 @@ export function CardAnswerRecord({ nonce }: { nonce: number }): React.JSX.Elemen
         </div>
       ) : null}
       {rows.kind === 'ready' && rows.rows.length > 0 ? (
-        <ul aria-label={`${ANSWER_RECORD_TITLE}, newest first`} className="divide-y divide-[var(--color-border)]">
+        <ul
+          aria-label={`${ANSWER_RECORD_TITLE}, newest first`}
+          aria-busy={rows.stale ? true : undefined}
+          className={`divide-y divide-[var(--color-border)] transition-opacity ${rows.stale ? 'opacity-50' : ''}`}
+          data-testid="card-answers-list"
+        >
           {rows.rows.map((r) => (
             <li key={r.rowId} className={`px-4 py-3 ${SETTING_LIST_ROW_HOVER}`} data-testid={`card-answer-${r.rowId}`}>
               <div className="flex items-start justify-between gap-6">
@@ -433,7 +441,7 @@ export function CardAnswerRecord({ nonce }: { nonce: number }): React.JSX.Elemen
                     <TierTag tier={r.tier} />
                   </div>
                   <div className={`${SETTING_ROW_HINT} break-words`}>
-                    {agentName(r)} asked &middot; answered by {answeredByLabel(r)} &middot; {whereLabel(r)}
+                    {agentName(r)} asked &middot; {answeredByLabel(r)} &middot; {whereLabel(r)}
                   </div>
                 </div>
                 <AnsweredAt at={r.at} />

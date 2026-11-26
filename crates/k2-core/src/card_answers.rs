@@ -50,6 +50,13 @@ pub const GENESIS: &str = "00000000000000000000000000000000000000000000000000000
 /// The vault audit action an anchor is written as.
 pub const ANCHOR_ACTION: &str = "card_answers_anchor";
 
+/// The record's value for "the product itself" (`approver_kind`,
+/// `approver_id`, `asked_by_kind`, `card_origin` on a card K2 raised or
+/// closed), and the Access Audit actor of the record's own lines. It is the
+/// Thread's own author name for the product (`overlay::doc::AUTHOR_K2`),
+/// a wire value every brand keeps: collectors match on it.
+pub const SELF: &str = crate::overlay::doc::AUTHOR_K2;
+
 /// The `auth-audit.jsonl` events.
 pub const AUDIT_ANCHOR: &str = "card-answers-anchor";
 pub const AUDIT_WRITE_FAILED: &str = "card-answers-write-failed";
@@ -425,7 +432,7 @@ pub fn append_logged(conn: &Connection, row: &NewRow) -> Option<RowRef> {
             crate::log_debug!("ERROR [card-answers] write failed for {card}: {e}");
             crate::auth_audit::record(&crate::auth_audit::AuditEvent::new(
                 AUDIT_WRITE_FAILED,
-                "k2",
+                SELF,
                 format!("{AUDIT_WRITE_FAILED} {card}"),
                 "-",
                 "-",
@@ -479,7 +486,7 @@ static LAST_ANCHORED: AtomicI64 = AtomicI64::new(0);
 pub fn anchor(seq: i64, hash: &str) {
     crate::auth_audit::record(&crate::auth_audit::AuditEvent::new(
         AUDIT_ANCHOR,
-        "k2",
+        SELF,
         format!("{AUDIT_ANCHOR} {seq} {hash}"),
         "-",
         "-",

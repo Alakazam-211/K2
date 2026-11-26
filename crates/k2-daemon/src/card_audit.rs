@@ -81,8 +81,8 @@ impl Approver {
     /// K2 itself (closes, expiries).
     pub(crate) fn k2() -> Self {
         Approver {
-            kind: "k2",
-            id: "k2".into(),
+            kind: store::SELF,
+            id: store::SELF.into(),
             name: None,
             role: None,
             auth_method: "none",
@@ -202,7 +202,7 @@ fn place(params: Option<&HashMap<String, String>>, a: &Approver, surface: &str) 
     if a.kind == "app_user" {
         return "app".into();
     }
-    if a.kind == "k2" {
+    if a.kind == store::SELF {
         return "none".into();
     }
     if let Some(p) = params.and_then(|p| p.get("place")).map(|p| p.trim()) {
@@ -235,7 +235,7 @@ pub(crate) fn base(event: &str, tier: &str, kind: &str, a: &Approver, params: Op
         approver_name: a.name.clone(),
         approver_role: a.role.clone(),
         auth_method: a.auth_method.into(),
-        proof: if a.kind == "k2" { "none".into() } else { "click".into() },
+        proof: if a.kind == store::SELF { "none".into() } else { "click".into() },
         surface,
         surface_source: source.into(),
         place,
@@ -277,9 +277,9 @@ pub(crate) fn asked_by_doc(row: &mut NewRow, doc: &OverlayDoc, workspace_id: &st
             row.asked_by_workspace_id = Some(workspace_id.to_string());
             row.card_origin = Some("person".into());
         }
-        "k2" | "system" => {
-            row.asked_by_kind = "k2".into();
-            row.card_origin = Some("k2".into());
+        k if k == store::SELF || k == "system" => {
+            row.asked_by_kind = store::SELF.into();
+            row.card_origin = Some(store::SELF.into());
         }
         _ => asked_by_agent(row, workspace_id),
     }
@@ -290,9 +290,9 @@ pub(crate) fn asked_by_doc(row: &mut NewRow, doc: &OverlayDoc, workspace_id: &st
 
 /// K2 put the card up itself.
 pub(crate) fn asked_by_k2(row: &mut NewRow) {
-    row.asked_by_kind = "k2".into();
+    row.asked_by_kind = store::SELF.into();
     row.on_behalf_of_source = "none".into();
-    row.card_origin = Some("k2".into());
+    row.card_origin = Some(store::SELF.into());
 }
 
 // ── shown_sha256 (§7.4) ─────────────────────────────────────────────

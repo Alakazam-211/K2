@@ -14,6 +14,15 @@
 //! The dispatcher then applies the tunnel gate (G1–G6): no HTML account
 //! page, and `POST /cli/auth/login` only with a K2 edge attestation.
 //!
+//! ## TLS origin
+//!
+//! Each connection is tagged `Ingress::Tunnel { tls }`: `TlsOrigin::Daemon`
+//! when its peer is a live E2E splice the daemon itself marked
+//! (`splice_guard::mark_e2e_daemon`), else `TlsOrigin::Upstream` (cleartext
+//! frpc, the edge-terminated hosted web client, a local process). Decided
+//! from the peer address after the first byte, never from request bytes.
+//! A local process gains nothing: an unmarked peer is always `Upstream`.
+//!
 //! ## Privilege (I5)
 //!
 //! Tunnel is the MOST restricted ingress. A local process that connects to
@@ -34,7 +43,7 @@ use std::time::Duration;
 use k2_core::log_debug;
 use tokio::net::{TcpListener, TcpStream};
 
-use crate::routes::dispatcher::Ingress;
+use crate::routes::dispatcher::{Ingress, TlsOrigin};
 
 static PORT: OnceLock<Mutex<Option<u16>>> = OnceLock::new();
 static STATE: OnceLock<Mutex<Option<crate::DaemonState>>> = OnceLock::new();
@@ -121,6 +130,52 @@ pub async fn spawn(state: crate::DaemonState) -> Result<u16, String> {
     Ok(port)
 }
 
+/// The TLS origin of a connection this listener accepted (see the
+/// [`Ingress`] doc): `Daemon` only when the peer is the local end of a live
+/// E2E `Route::Daemon` splice ([`crate::splice_guard::mark_e2e_daemon`]),
+/// else `Upstream`. Decided from the socket's peer address alone, never from
+/// the request bytes.
+pub(crate) fn tls_origin_for_peer(peer: Option<std::net::SocketAddr>) -> TlsOrigin {
+    match peer {
+        Some(p) if crate::splice_guard::is_e2e_daemon_splice(p) => TlsOrigin::Daemon,
+        _ => TlsOrigin::Upstream,
+    }
+}
+
+/// Wait for the first byte (the E2E splicer marks its socket before it
+/// forwards one, so the lookup cannot race the mark), then classify with
+/// [`tls_origin_for_peer`]. `None` when the peer closed or stayed idle for
+/// `idle` before sending anything (a liveness probe: nothing to serve).
+pub(crate) async fn tls_origin_of(stream: &TcpStream, idle: Duration) -> Option<TlsOrigin> {
+    let mut first = [0u8; 1];
+    match tokio::time::timeout(idle, stream.peek(&mut first)).await {
+        Ok(Ok(n)) if n > 0 => {}
+        _ => return None,
+    }
+    Some(tls_origin_for_peer(stream.peer_addr().ok()))
+}
+
+/// Test-only: `(listener port, origin)` for every connection the accept loop
+/// dispatched, so tests can see the tag the dispatcher was handed.
+#[cfg(test)]
+static OBSERVED: Mutex<Vec<(u16, TlsOrigin)>> = Mutex::new(Vec::new());
+
+#[cfg(test)]
+fn note_observed(stream: &TcpStream, tls: TlsOrigin) {
+    if let Ok(local) = stream.local_addr() {
+        OBSERVED.lock().unwrap_or_else(|p| p.into_inner()).push((local.port(), tls));
+    }
+}
+
+/// Test-only: drain the origins observed on listener `port`.
+#[cfg(test)]
+pub(crate) fn take_observed_for_test(port: u16) -> Vec<TlsOrigin> {
+    let mut g = OBSERVED.lock().unwrap_or_else(|p| p.into_inner());
+    let (mine, rest): (Vec<_>, Vec<_>) = g.drain(..).partition(|(p, _)| *p == port);
+    *g = rest;
+    mine.into_iter().map(|(_, t)| t).collect()
+}
+
 async fn accept_loop(listener: std::sync::Arc<TcpListener>, state: crate::DaemonState) {
     let mut backoff = k2_core::accept_backoff::AcceptBackoff::new("[daemon/tunnel-ingress]");
     loop {
@@ -140,7 +195,16 @@ async fn accept_loop(listener: std::sync::Arc<TcpListener>, state: crate::Daemon
                 crate::tunnel_tls_listener::no_nagle(&stream);
                 let st = state.clone();
                 tokio::spawn(async move {
-                    crate::routes::dispatcher::dispatch(stream, st, Ingress::Tunnel).await;
+                    // Closed or idle before a first byte: nothing to serve
+                    // (the dispatcher's own idle wait would end it the same way).
+                    let Some(tls) =
+                        tls_origin_of(&stream, crate::routes::dispatcher::KEEP_ALIVE_IDLE_TIMEOUT).await
+                    else {
+                        return;
+                    };
+                    #[cfg(test)]
+                    note_observed(&stream, tls);
+                    crate::routes::dispatcher::dispatch(stream, st, Ingress::Tunnel { tls }).await;
                 });
             }
             Err(e) => {
@@ -259,4 +323,79 @@ pub fn register_ensure_hook() {
     k2_core::tunnel::ingress::register_ensure_tunnel_ingress(Box::new(move || {
         ensure_port_blocking(handle.clone())
     }));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::io::AsyncWriteExt;
+
+    /// The listener-side classification: only a peer the daemon's own E2E
+    /// splice marked reads `Daemon`; an unmarked peer reads `Upstream`
+    /// whatever it sends; a connect-and-close (liveness probe) is `None`.
+    #[tokio::test]
+    async fn only_a_marked_e2e_splice_reads_daemon() {
+        let l = TcpListener::bind(("127.0.0.1", 0)).await.expect("bind");
+        let port = l.local_addr().unwrap().port();
+        let idle = Duration::from_secs(5);
+
+        // The E2E splice: marked before its first byte.
+        let mut e2e = TcpStream::connect(("127.0.0.1", port)).await.expect("connect e2e");
+        let mark = crate::splice_guard::mark_e2e_daemon(&e2e);
+        e2e.write_all(b"GET /ping HTTP/1.1\r\nHost: x\r\n\r\n").await.expect("write");
+        let (srv, _) = l.accept().await.expect("accept e2e");
+        assert_eq!(tls_origin_of(&srv, idle).await, Some(TlsOrigin::Daemon));
+
+        // Cleartext frpc / the edge-ended web client / a local process,
+        // with headers that claim TLS and the E2E name.
+        let mut clear = TcpStream::connect(("127.0.0.1", port)).await.expect("connect clear");
+        clear
+            .write_all(
+                b"GET /ping HTTP/1.1\r\nHost: rosson.k2.dev\r\nX-Forwarded-Proto: https\r\n\
+                  Forwarded: proto=https;host=rosson.k2.dev\r\nX-Forwarded-Ssl: on\r\n\r\n",
+            )
+            .await
+            .expect("write");
+        let (srv2, _) = l.accept().await.expect("accept clear");
+        assert_eq!(tls_origin_of(&srv2, idle).await, Some(TlsOrigin::Upstream));
+
+        // The mark ends with the splice: the same peer is no longer Daemon.
+        drop(mark);
+        assert_eq!(tls_origin_for_peer(srv.peer_addr().ok()), TlsOrigin::Upstream);
+        assert_eq!(tls_origin_for_peer(None), TlsOrigin::Upstream, "unknown peer fails closed");
+
+        // A liveness probe (connect, close, no byte) is not classified.
+        drop(TcpStream::connect(("127.0.0.1", port)).await.expect("connect probe"));
+        let (srv3, _) = l.accept().await.expect("accept probe");
+        assert_eq!(tls_origin_of(&srv3, idle).await, None);
+    }
+
+    /// The helper's table, App included (Steward: App reads false), and
+    /// every old `== Ingress::Tunnel` meaning kept for both origins.
+    #[test]
+    fn tls_ended_here_or_local_hop_table() {
+        assert!(Ingress::Loopback.tls_ended_here_or_local_hop());
+        assert!(Ingress::Lan.tls_ended_here_or_local_hop(), "local hop (may be a user's own proxy)");
+        assert!(Ingress::Tunnel { tls: TlsOrigin::Daemon }.tls_ended_here_or_local_hop());
+        assert!(!Ingress::Tunnel { tls: TlsOrigin::Upstream }.tls_ended_here_or_local_hop());
+        assert!(!Ingress::App.tls_ended_here_or_local_hop(), "an App link is never vouched for");
+        assert_eq!(Ingress::TUNNEL_DAEMON_TLS, Ingress::Tunnel { tls: TlsOrigin::Daemon });
+        assert_eq!(Ingress::TUNNEL_UPSTREAM, Ingress::Tunnel { tls: TlsOrigin::Upstream });
+        for t in [Ingress::TUNNEL_DAEMON_TLS, Ingress::TUNNEL_UPSTREAM] {
+            assert!(t.is_tunnel());
+            assert_eq!(t.as_str(), "tunnel", "audit token unchanged");
+            assert_eq!(t.reclassify_proxied("GET / HTTP/1.1\r\nX-Forwarded-For: 1.2.3.4\r\n\r\n"), t);
+        }
+        for o in [Ingress::Loopback, Ingress::Lan, Ingress::App] {
+            assert!(!o.is_tunnel());
+            assert_eq!(o.tls_origin(), None);
+        }
+        assert_eq!(Ingress::TUNNEL_DAEMON_TLS.tls_origin(), Some(TlsOrigin::Daemon));
+        // LM4: a proxied loopback request becomes Lan, never a tunnel origin.
+        assert_eq!(
+            Ingress::Loopback
+                .reclassify_proxied("GET / HTTP/1.1\r\nX-Forwarded-Proto: https\r\nX-Forwarded-For: 1.2.3.4\r\n\r\n"),
+            Ingress::Lan
+        );
+    }
 }

@@ -347,7 +347,7 @@ pub fn live_view(node_id: &str) -> (bool, Option<&'static str>, Option<Offer>) {
 
 fn route_label(ingress: Ingress) -> &'static str {
     match ingress {
-        Ingress::Tunnel => "relay",
+        Ingress::Tunnel { .. } => "relay",
         Ingress::Lan => "lan",
         Ingress::Loopback => "loopback",
         // An App's gateway link never serves the node socket (its gate).

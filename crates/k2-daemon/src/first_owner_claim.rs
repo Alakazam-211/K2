@@ -196,7 +196,7 @@ pub fn admit(
     now: i64,
 ) -> Result<k2_core::edge_attest::Attestation, String> {
     match ingress {
-        Ingress::Tunnel => {}
+        Ingress::Tunnel { .. } => {}
         Ingress::Loopback | Ingress::Lan | Ingress::App => return Err("off_tunnel".to_string()),
     }
     if !is_post {

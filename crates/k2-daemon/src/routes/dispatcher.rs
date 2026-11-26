@@ -40,10 +40,31 @@ use super::http::presented_bearer;
 ///   (`K2_LISTEN=lan`). Same surface as loopback today. Also a loopback
 ///   peer that relays someone else through proxy headers (LM4,
 ///   [`Ingress::reclassify_proxied`]).
-/// - `Tunnel` — the tunnel-ingress listener (`tunnel_ingress_listener.rs`):
-///   bytes that arrived through the public K2 Connect tunnel (E2E splice
-///   or cleartext frpc). The MOST restricted: no HTML account page, and
-///   password login only with a K2 edge attestation (G1–G6).
+/// - `Tunnel { tls }` — the tunnel-ingress listener
+///   (`tunnel_ingress_listener.rs`): bytes that arrived through the public
+///   K2 Connect tunnel (E2E splice or cleartext frpc). The MOST restricted:
+///   no HTML account page, and password login only with a K2 edge
+///   attestation (G1–G6). Every existing tunnel rule matches
+///   `Tunnel { .. }` and treats both origins alike. `tls` ([`TlsOrigin`])
+///   says who ended the visitor's TLS:
+///   - [`TlsOrigin::Daemon`] — the E2E path: frpc passed ciphertext through
+///     the relay and THIS daemon's E2E listener (`tunnel_tls_listener.rs`)
+///     terminated TLS for `<sub>.k2.dev`, then spliced the plaintext to the
+///     tunnel-ingress listener (`Route::Daemon`).
+///   - [`TlsOrigin::Upstream`] — everything else on that listener: cleartext
+///     frpc (E2E off), the hosted web client at `<sub>.app.k2.dev` (TLS
+///     ended at Cloudflare / our edge, PRD hosted-web-client §2), a local
+///     process dialing the port, and a main-listener connection that
+///     [`crate::splice_guard::settle_ingress`] re-tags as tunnel.
+///
+///   The tag is set by the tunnel-ingress listener from daemon-internal
+///   provenance only: the E2E splice marks its own upstream socket
+///   ([`crate::splice_guard::mark_e2e_daemon`]) before it forwards a byte,
+///   and the listener looks the accepted peer up after the first byte
+///   arrives. No header (`X-Forwarded-Proto`, `Host`, `Forwarded`, an edge
+///   attestation…) or other client input can set or change it; anything
+///   not provably E2E is `Upstream` (fail closed). Read it with
+///   [`Ingress::tls_ended_here_or_local_hop`] / [`Ingress::tls_origin`].
 /// - `App` — an App's gateway link (`apps::gateway`, runtime S14): a walled
 ///   App calling K2 with its App pass. Narrower still: the link's gate
 ///   admits only the App-facing route table and only that link's pass
@@ -53,11 +74,80 @@ use super::http::presented_bearer;
 pub enum Ingress {
     Loopback,
     Lan,
-    Tunnel,
+    Tunnel { tls: TlsOrigin },
     App,
 }
 
+/// Who terminated the visitor's TLS for an [`Ingress::Tunnel`] request.
+/// Set only by the tunnel-ingress listener from daemon-internal splice
+/// provenance (see [`Ingress`]); never from a header or client input.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TlsOrigin {
+    /// This daemon ended TLS itself (the E2E listener's `Route::Daemon`
+    /// splice): the relay only ever carried ciphertext.
+    Daemon,
+    /// TLS (if any) ended before the bytes reached this daemon: cleartext
+    /// frpc, the edge-terminated hosted web client, or anything else that
+    /// is not provably the E2E splice.
+    Upstream,
+}
+
+impl TlsOrigin {
+    /// Stable token for logs / audit (`daemon` | `upstream`).
+    pub fn as_str(self) -> &'static str {
+        match self {
+            TlsOrigin::Daemon => "daemon",
+            TlsOrigin::Upstream => "upstream",
+        }
+    }
+}
+
 impl Ingress {
+    /// A tunnel request whose TLS was ended upstream (or not provably by
+    /// this daemon). For constructing values; MATCH with `Tunnel { .. }`.
+    pub const TUNNEL_UPSTREAM: Ingress = Ingress::Tunnel { tls: TlsOrigin::Upstream };
+    /// A tunnel request that arrived through the E2E splice (this daemon
+    /// ended TLS). For constructing values; MATCH with `Tunnel { .. }`.
+    pub const TUNNEL_DAEMON_TLS: Ingress = Ingress::Tunnel { tls: TlsOrigin::Daemon };
+
+    /// True for either tunnel origin (what `== Ingress::Tunnel` meant
+    /// before the TLS-origin tag).
+    pub fn is_tunnel(self) -> bool {
+        matches!(self, Ingress::Tunnel { .. })
+    }
+
+    /// The tunnel TLS origin; `None` off the tunnel.
+    pub fn tls_origin(self) -> Option<TlsOrigin> {
+        match self {
+            Ingress::Tunnel { tls } => Some(tls),
+            Ingress::Loopback | Ingress::Lan | Ingress::App => None,
+        }
+    }
+
+    /// True when the daemon can PROVE, from its own listeners, that either
+    /// it ended the client's TLS itself or the last hop was local:
+    ///
+    /// - `Loopback` → true (same machine, no network hop).
+    /// - `Lan` → true (the main listener on a LAN address: the "local hop").
+    ///   **Limit:** a Lan request may come from the owner's own reverse
+    ///   proxy (or a loopback relay re-tagged by
+    ///   [`Ingress::reclassify_proxied`]) that ended TLS upstream; the daemon
+    ///   cannot see that, so this reads true for it. Hence the name: it
+    ///   proves the last hop was local/LAN, not that the daemon holds the
+    ///   client's TLS session.
+    /// - `Tunnel { tls: Daemon }` → true (the E2E splice: this daemon ended TLS).
+    /// - `Tunnel { tls: Upstream }` → false (cleartext frpc, the edge-ended
+    ///   hosted web client, or not provably E2E).
+    /// - `App` → false (an App's gateway link is never vouched for).
+    pub fn tls_ended_here_or_local_hop(self) -> bool {
+        match self {
+            Ingress::Loopback | Ingress::Lan => true,
+            Ingress::Tunnel { tls: TlsOrigin::Daemon } => true,
+            Ingress::Tunnel { tls: TlsOrigin::Upstream } => false,
+            Ingress::App => false,
+        }
+    }
+
     /// Classify a main-listener connection from its peer address (I4).
     pub fn from_peer(peer: std::net::SocketAddr) -> Self {
         if peer.ip().is_loopback() {
@@ -103,7 +193,7 @@ impl Ingress {
         match self {
             Ingress::Loopback => "loopback",
             Ingress::Lan => "lan",
-            Ingress::Tunnel => "tunnel",
+            Ingress::Tunnel { .. } => "tunnel",
             Ingress::App => "app-link",
         }
     }
@@ -514,7 +604,7 @@ enum DispatchOutcome {
 /// slowest poll cycle (~30 s) so idle connections recycle without
 /// hoarding fds, but short enough that abandoned sockets don't sit
 /// indefinitely.
-const KEEP_ALIVE_IDLE_TIMEOUT: Duration = Duration::from_secs(60);
+pub(crate) const KEEP_ALIVE_IDLE_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// Cap on requests served per TCP connection. A pathological client
 /// loop can't infinitely hold a single socket open. 10 000 is plenty
@@ -671,7 +761,7 @@ fn peer_ip(stream: &tokio::net::TcpStream) -> Option<std::net::IpAddr> {
 /// header or byte a client sends can name an address here. `None` on any
 /// other ingress, a cleartext frpc hop, or an old relay.
 fn relay_client_ip(ingress: Ingress, stream: &tokio::net::TcpStream) -> Option<std::net::IpAddr> {
-    if ingress != Ingress::Tunnel {
+    if !ingress.is_tunnel() {
         return None;
     }
     stream.peer_addr().ok().and_then(crate::client_ip::hop_client_ip)
@@ -698,7 +788,7 @@ fn proxied_client(
         Ingress::Loopback => peer.is_some_and(|p| p.is_loopback()),
         // LM4: a loopback peer on `Lan` is a reclassified local proxy.
         Ingress::Lan => peer.is_some_and(|p| p.is_loopback() || trusted.contains(&p)),
-        Ingress::Tunnel | Ingress::App => false,
+        Ingress::Tunnel { .. } | Ingress::App => false,
     };
     if !peer_trusted {
         return None;
@@ -725,7 +815,7 @@ fn login_throttle_key(
 ) -> ThrottleKey {
     match ingress {
         Ingress::Loopback => ThrottleKey::Uncapped,
-        Ingress::Tunnel => match attested_ip.and_then(parse_hop_ip).or(relay) {
+        Ingress::Tunnel { .. } => match attested_ip.and_then(parse_hop_ip).or(relay) {
             Some(ip) => ThrottleKey::Client(ip.to_string()),
             None => ThrottleKey::TunnelShared,
         },
@@ -756,7 +846,7 @@ fn skin_login_throttle_key(
     relay: Option<std::net::IpAddr>,
 ) -> ThrottleKey {
     match ingress {
-        Ingress::Tunnel => match relay {
+        Ingress::Tunnel { .. } => match relay {
             Some(ip) => ThrottleKey::Client(ip.to_string()),
             None => ThrottleKey::Uncapped,
         },
@@ -839,7 +929,7 @@ fn login_client_trust(
 ) -> ClientTrust {
     match ingress {
         Ingress::Loopback => ClientTrust::Local,
-        Ingress::Tunnel => match attested_ip.and_then(parse_hop_ip).or(relay) {
+        Ingress::Tunnel { .. } => match attested_ip.and_then(parse_hop_ip).or(relay) {
             Some(_) => ClientTrust::Vouched,
             None => ClientTrust::Anonymous,
         },
@@ -860,8 +950,8 @@ fn skin_login_client_trust(
 ) -> ClientTrust {
     match ingress {
         Ingress::Loopback => ClientTrust::Local,
-        Ingress::Tunnel if relay.is_some() => ClientTrust::Vouched,
-        Ingress::Tunnel | Ingress::App => ClientTrust::Anonymous,
+        Ingress::Tunnel { .. } if relay.is_some() => ClientTrust::Vouched,
+        Ingress::Tunnel { .. } | Ingress::App => ClientTrust::Anonymous,
         Ingress::Lan => lan_client_trust(peer, headers_blob, trusted),
     }
 }
@@ -1240,7 +1330,7 @@ async fn handle_one_request(
     crate::slow_request::note_tcp(method, path_and_query, &req); // a slow /cli/* request's line
     // gzip for JSON leaving this machine; the projects list's ETag / 304.
     crate::response_wire::note(crate::response_wire::Request::from_head(
-        matches!(ingress, Ingress::Lan | Ingress::Tunnel),
+        matches!(ingress, Ingress::Lan | Ingress::Tunnel { .. }),
         method,
         path_and_query,
         &req,
@@ -1351,7 +1441,7 @@ async fn handle_one_request(
     // Must run before the method allowlist below, which 405s HEAD
     // everywhere. `any` / `off` / an unusable subdomain fall through to
     // that 405 exactly as before.
-    if ingress == Ingress::Tunnel && method == "HEAD" {
+    if ingress.is_tunnel() && method == "HEAD" {
         let head_path = path_and_query.split_once('?').map(|(p, _)| p).unwrap_or(path_and_query);
         if head_path == "/" || head_path == "/account" {
             use k2_core::app_settings::ConnectLoginIngress as Mode;
@@ -1706,7 +1796,7 @@ async fn handle_one_request(
         }
         return DispatchOutcome::Done;
     }
-    if ingress == Ingress::Tunnel {
+    if ingress.is_tunnel() {
         // Only GET reaches here for these paths: OPTIONS was answered and
         // HEAD/other methods were 405'd (or redirected) above, and POST to
         // `/` or `/account` is not allowlisted.
@@ -1850,7 +1940,7 @@ async fn handle_one_request(
     }
 
     match path.as_str() {
-        p if ingress != Ingress::Tunnel && crate::passport_routes::takes(p, is_post, &query, bearer_token.as_deref(), state.token.as_str()) => if !crate::passport_routes::serve_tcp(&mut *stream, &mut buf, is_post, p, &query, bearer_token.as_deref(), state.token.as_str()).await { return DispatchOutcome::Done; },
+        p if !ingress.is_tunnel() && crate::passport_routes::takes(p, is_post, &query, bearer_token.as_deref(), state.token.as_str()) => if !crate::passport_routes::serve_tcp(&mut *stream, &mut buf, is_post, p, &query, bearer_token.as_deref(), state.token.as_str()).await { return DispatchOutcome::Done; },
         // phone-web-off: the pairing link's landing page and the iOS
         // universal-link file. Static, no credential, not under /cli/ (so
         // never behind the web-access wall). See `crate::pair_page`.
@@ -2557,7 +2647,7 @@ async fn handle_one_request(
             let path = match ingress {
                 Ingress::Loopback => k2_core::sim::stream::ViewerPath::Local,
                 Ingress::Lan => k2_core::sim::stream::ViewerPath::Lan,
-                Ingress::Tunnel | Ingress::App => k2_core::sim::stream::ViewerPath::Tunnel,
+                Ingress::Tunnel { .. } | Ingress::App => k2_core::sim::stream::ViewerPath::Tunnel,
             };
             let viewer = crate::sim_stream_ws::Viewer { caller, token, path };
             crate::sim_stream_ws::serve(stream, params, viewer, state.token.to_string()).await;
@@ -2572,7 +2662,7 @@ async fn handle_one_request(
             let path = match ingress {
                 Ingress::Loopback => k2_core::sim::stream::ViewerPath::Local,
                 Ingress::Lan => k2_core::sim::stream::ViewerPath::Lan,
-                Ingress::Tunnel | Ingress::App => k2_core::sim::stream::ViewerPath::Tunnel,
+                Ingress::Tunnel { .. } | Ingress::App => k2_core::sim::stream::ViewerPath::Tunnel,
             };
             let ip = client_ip_for(ingress, stream).map(|i| i.to_string()).unwrap_or_else(|| "-".to_string());
             let req = crate::desktop::stream::StreamReq { params, ingress: ingress.as_str().to_string(), path, ip, owner_token: state.token.to_string() };
@@ -7145,7 +7235,7 @@ async fn handle_one_request(
         }
         // Focus-group changes: a passport is classified, so an agent gets `focus_group_needs_person`.
         p if is_post && post_allowed && crate::focus_group_routes::is_change(p) => {
-            if crate::focus_group_routes::serve_tcp(&mut *stream, &mut buf, p, &query, bearer_token.as_deref(), state.token.as_str(), ingress == Ingress::Tunnel).await {
+            if crate::focus_group_routes::serve_tcp(&mut *stream, &mut buf, p, &query, bearer_token.as_deref(), state.token.as_str(), ingress.is_tunnel()).await {
                 return DispatchOutcome::Done;
             }
         }
@@ -16506,7 +16596,7 @@ mod tests {
         let as_owner = tunnel_route_caller(&format!("token={owner}"), owner, Ingress::Loopback);
         assert_eq!(as_owner, "owner-token via loopback");
         assert!(!as_owner.contains(owner));
-        let remote = tunnel_route_caller(&format!("token={owner}"), owner, Ingress::Tunnel);
+        let remote = tunnel_route_caller(&format!("token={owner}"), owner, Ingress::TUNNEL_UPSTREAM);
         assert_eq!(remote, "owner-token via tunnel");
         // No credential: resolved without touching any session store.
         assert_eq!(tunnel_route_caller("", owner, Ingress::Lan), "unauthenticated via lan");

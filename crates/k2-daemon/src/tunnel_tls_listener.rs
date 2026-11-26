@@ -97,6 +97,37 @@ pub fn live_listener() -> Option<(u16, String)> {
         .map(|l| (l.port, l.subdomain.clone()))
 }
 
+/// The live E2E listener's port while its accept task is still running.
+fn live_accepting_port() -> Option<u16> {
+    live_slot()
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .as_ref()
+        .filter(|l| !l.accept.is_finished())
+        .map(|l| l.port)
+}
+
+/// Whether tunnel E2E is actually running NOW, read from live state (not
+/// `tunnel.json`, whose `e2e` defaults to true even with no tunnel): the
+/// connector is running in E2E mode, frpc's `localPort` is this daemon's
+/// E2E listener, and that listener's accept task is alive. It does not
+/// require frps to have accepted the proxy at this instant (a reconnect
+/// flaps that); pair with `k2_core::tunnel::connector::proxy_registered()`
+/// when that matters. A request's own path is
+/// `Ingress::tls_origin()`; this says how the tunnel is set up overall.
+pub fn e2e_running() -> bool {
+    e2e_running_from(
+        k2_core::tunnel::connector::running_e2e_local_port(),
+        live_accepting_port(),
+    )
+}
+
+/// [`e2e_running`] over its two live inputs: frpc's E2E `localPort` (None
+/// = connector stopped or cleartext) and the live E2E listener's port.
+pub(crate) fn e2e_running_from(frpc_e2e_local_port: Option<u16>, listener_port: Option<u16>) -> bool {
+    matches!((frpc_e2e_local_port, listener_port), (Some(a), Some(b)) if a != 0 && a == b)
+}
+
 /// The subdomain the running cert renewer works for (`None` when no
 /// renewer runs: no listener, or the self-signed dev hatch).
 pub fn live_renewer_subdomain() -> Option<String> {
@@ -1279,6 +1310,12 @@ async fn serve_one(
             let mut upstream = connect_upstream(&("127.0.0.1", ingress_port))
                 .await
                 .map_err(|e| format!("connect to tunnel-ingress listener :{ingress_port}: {e}"))?;
+            // TLS-origin provenance: this daemon ended the visitor's TLS, so
+            // the tunnel-ingress listener tags this connection
+            // `TlsOrigin::Daemon`. Marked before any byte is forwarded (the
+            // listener looks it up after the first byte); declared after
+            // `upstream`, so it is forgotten before the socket closes.
+            let _e2e = crate::splice_guard::mark_e2e_daemon(&upstream);
             // The dispatcher reads the client IP back by this hop's address
             // (login throttle, auth audit). Registered before any byte.
             let _hop = crate::client_ip::register_hop(&upstream, client_ip);
@@ -1601,6 +1638,81 @@ mod tests {
                 && !page.contains("<html"),
             "tunnel ingress must 302 the account page to the web client, got:\n{page}"
         );
+    }
+
+    /// Ingress TLS origin: a request through the E2E path (this daemon ends
+    /// TLS, then splices to the tunnel-ingress listener) is dispatched as
+    /// `Tunnel { tls: Daemon }`; a cleartext request on the SAME listener
+    /// (frpc with E2E off, or the edge-terminated hosted web client) is
+    /// `Tunnel { tls: Upstream }`, however loudly its headers claim HTTPS
+    /// or the `<sub>.k2.dev` name.
+    #[tokio::test]
+    async fn e2e_splice_reads_daemon_tls_and_cleartext_reads_upstream() {
+        use crate::routes::dispatcher::{Ingress, TlsOrigin};
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+        let _home = crate::test_support::TempHome::new();
+        let http_port = install_test_ingress_state();
+        crate::boot_status::set_ready();
+        let _self_signed = k2_core::test_env::EnvVar::set("K2_E2E_SELF_SIGNED", "1");
+        let (cert_pem, key_pem) = k2_core::tunnel::tls::load_or_provision_cert("rosson")
+            .expect("provision self-signed cert");
+        let server_config =
+            k2_core::tunnel::tls::server_config(&cert_pem, &key_pem).expect("server config");
+        let shared = Arc::new(ArcSwap::from_pointee(server_config));
+        let tls_listener = TcpListener::bind(("127.0.0.1", 0)).await.expect("bind tls listener");
+        let https_port = tls_listener.local_addr().unwrap().port();
+        {
+            let shared = shared.clone();
+            tokio::spawn(async move {
+                accept_loop(Arc::new(tls_listener), shared, http_port).await;
+            });
+        }
+
+        // E2E: TLS ended here, spliced to the tunnel-ingress listener.
+        let body = tls_client_get(&cert_pem, https_port, "rosson.k2.dev", "/ping").await;
+        assert!(body.contains("200 OK") && body.contains(crate::BANNER), "E2E /ping:\n{body}");
+        let ingress_port = crate::tunnel_ingress_listener::recorded_port()
+            .expect("the E2E splice brought the tunnel-ingress listener up");
+        let seen = crate::tunnel_ingress_listener::take_observed_for_test(ingress_port);
+        assert_eq!(seen, vec![TlsOrigin::Daemon], "the E2E request must read Daemon");
+        let ing = Ingress::Tunnel { tls: seen[0] };
+        assert!(ing.is_tunnel() && ing.tls_ended_here_or_local_hop());
+
+        // Cleartext on the same listener (frpc E2E-off / the edge-ended
+        // hosted web client), with every header that claims TLS or the
+        // E2E name: still Upstream.
+        let mut c = TcpStream::connect(("127.0.0.1", ingress_port)).await.expect("connect ingress");
+        let forged = "GET /ping HTTP/1.1\r\nHost: rosson.k2.dev\r\nX-Forwarded-Proto: https\r\n\
+                      Forwarded: for=198.51.100.7;proto=https;host=rosson.k2.dev\r\n\
+                      X-Forwarded-Host: rosson.k2.dev\r\nX-Forwarded-Ssl: on\r\nFront-End-Https: on\r\n\
+                      X-Forwarded-For: 198.51.100.7\r\nConnection: close\r\n\r\n";
+        c.write_all(forged.as_bytes()).await.expect("write forged request");
+        let mut resp = Vec::new();
+        c.read_to_end(&mut resp).await.expect("read cleartext response");
+        let resp = String::from_utf8_lossy(&resp);
+        assert!(resp.contains("200 OK") && resp.contains(crate::BANNER), "cleartext /ping:\n{resp}");
+        let seen = crate::tunnel_ingress_listener::take_observed_for_test(ingress_port);
+        assert_eq!(seen, vec![TlsOrigin::Upstream], "forged headers must not make it Daemon");
+        assert!(!Ingress::Tunnel { tls: seen[0] }.tls_ended_here_or_local_hop());
+    }
+
+    /// Whether E2E is actually running comes from live state only: the
+    /// default `tunnel.json` says `e2e: true`, but with no connector and no
+    /// listener nothing runs; and the two live ports must agree.
+    #[test]
+    fn e2e_running_needs_the_live_connector_and_listener() {
+        let _home = crate::test_support::TempHome::new();
+        let _no_env = k2_core::test_env::EnvVar::remove("K2_E2E");
+        assert!(
+            k2_core::tunnel::e2e_enabled(&k2_core::tunnel::TunnelConfig::default()),
+            "precondition: tunnel.json's e2e defaults to true"
+        );
+        assert!(!e2e_running(), "no running connector/listener → not E2E");
+        assert!(e2e_running_from(Some(40001), Some(40001)));
+        assert!(!e2e_running_from(None, Some(40001)), "connector stopped or cleartext");
+        assert!(!e2e_running_from(Some(40001), None), "no live E2E listener");
+        assert!(!e2e_running_from(Some(40001), Some(40002)), "frpc points elsewhere");
+        assert!(!e2e_running_from(Some(0), Some(0)));
     }
 
     /// Minimal rustls client that trusts the given self-signed leaf cert

@@ -19,7 +19,7 @@ fn tunnel_skin_ignores_every_forwarded_header() {
         "",
     ] {
         assert_eq!(
-            skin_login_throttle_key(Ingress::Tunnel, Some(ip(LO)), headers, &[], None),
+            skin_login_throttle_key(Ingress::TUNNEL_UPSTREAM, Some(ip(LO)), headers, &[], None),
             ThrottleKey::Uncapped,
             "tunnel skin login must not key on {headers:?}"
         );
@@ -30,16 +30,16 @@ fn tunnel_skin_ignores_every_forwarded_header() {
 fn tunnel_connect_uses_attested_ip_not_headers() {
     let h = "X-Forwarded-For: 203.0.113.9\r\nCF-Connecting-IP: 203.0.113.8\r\n";
     assert_eq!(
-        login_throttle_key(Ingress::Tunnel, Some("198.51.100.20"), Some(ip(LO)), h, &[], None),
+        login_throttle_key(Ingress::TUNNEL_UPSTREAM, Some("198.51.100.20"), Some(ip(LO)), h, &[], None),
         ThrottleKey::Client("198.51.100.20".into())
     );
     assert_eq!(
-        login_throttle_key(Ingress::Tunnel, Some("-"), Some(ip(LO)), h, &[], None),
+        login_throttle_key(Ingress::TUNNEL_UPSTREAM, Some("-"), Some(ip(LO)), h, &[], None),
         ThrottleKey::TunnelShared,
         "attestation without an IP falls to the shared tunnel bucket"
     );
     assert_eq!(
-        login_throttle_key(Ingress::Tunnel, None, Some(ip(LO)), h, &[], None),
+        login_throttle_key(Ingress::TUNNEL_UPSTREAM, None, Some(ip(LO)), h, &[], None),
         ThrottleKey::TunnelShared,
         "unattested (any-mode) tunnel login never keys on 127.0.0.1 or a header"
     );
@@ -54,20 +54,20 @@ fn tunnel_relay_ip_keys_and_vouches() {
     let relay = Some(ip("198.51.100.77"));
     let lo = Some(ip(LO));
     assert_eq!(
-        login_throttle_key(Ingress::Tunnel, None, lo, h, &[], relay),
+        login_throttle_key(Ingress::TUNNEL_UPSTREAM, None, lo, h, &[], relay),
         ThrottleKey::Client("198.51.100.77".into())
     );
     assert_eq!(
-        login_throttle_key(Ingress::Tunnel, Some("198.51.100.20"), lo, h, &[], relay),
+        login_throttle_key(Ingress::TUNNEL_UPSTREAM, Some("198.51.100.20"), lo, h, &[], relay),
         ThrottleKey::Client("198.51.100.20".into()),
         "an edge attestation wins over the relay's address"
     );
     assert_eq!(
-        skin_login_throttle_key(Ingress::Tunnel, lo, h, &[], relay),
+        skin_login_throttle_key(Ingress::TUNNEL_UPSTREAM, lo, h, &[], relay),
         ThrottleKey::Client("198.51.100.77".into())
     );
-    assert_eq!(login_client_trust(Ingress::Tunnel, None, lo, h, &[], relay), ClientTrust::Vouched);
-    assert_eq!(skin_login_client_trust(Ingress::Tunnel, lo, h, &[], relay), ClientTrust::Vouched);
+    assert_eq!(login_client_trust(Ingress::TUNNEL_UPSTREAM, None, lo, h, &[], relay), ClientTrust::Vouched);
+    assert_eq!(skin_login_client_trust(Ingress::TUNNEL_UPSTREAM, lo, h, &[], relay), ClientTrust::Vouched);
     // Never outside the tunnel (the dispatcher only looks it up there,
     // and these keep their own rules even if handed one).
     assert_eq!(login_throttle_key(Ingress::Loopback, None, lo, h, &[], relay), ThrottleKey::Uncapped);
@@ -90,7 +90,7 @@ fn a_link_login_is_never_under_the_box_wide_app_ceiling() {
     assert_eq!(app, ClientTrust::Anonymous, "the link carries no client address");
     assert!(!skin_login_under_box_ceiling(app, true), "on a link: the App's own ceiling");
     assert!(skin_login_under_box_ceiling(app, false), "no link bound: the box's");
-    let tunnel = skin_login_client_trust(Ingress::Tunnel, lo, "", &[], None);
+    let tunnel = skin_login_client_trust(Ingress::TUNNEL_UPSTREAM, lo, "", &[], None);
     assert!(skin_login_under_box_ceiling(tunnel, false), "an unattested tunnel login");
     let local = skin_login_client_trust(Ingress::Loopback, lo, "", &[], None);
     assert!(!skin_login_under_box_ceiling(local, false), "a local login never is");
@@ -201,7 +201,7 @@ fn proxied_loopback_is_reclassified_as_lan() {
     assert_eq!(Ingress::Loopback.reclassify_proxied(body_only), Ingress::Loopback);
     let xff = head("X-Forwarded-For: 203.0.113.1\r\n");
     assert_eq!(Ingress::Lan.reclassify_proxied(&xff), Ingress::Lan);
-    assert_eq!(Ingress::Tunnel.reclassify_proxied(&xff), Ingress::Tunnel);
+    assert_eq!(Ingress::TUNNEL_UPSTREAM.reclassify_proxied(&xff), Ingress::TUNNEL_UPSTREAM);
 }
 
 /// LM4 — on a reclassified local proxy the bucket is the right-most
@@ -260,17 +260,17 @@ fn global_ceiling_applies_only_to_anonymous_logins() {
     // Connect.
     assert_eq!(login_client_trust(Ingress::Loopback, None, lo, "", &[], None), ClientTrust::Local);
     assert_eq!(
-        login_client_trust(Ingress::Tunnel, Some("198.51.100.20"), lo, xff, &[], None),
+        login_client_trust(Ingress::TUNNEL_UPSTREAM, Some("198.51.100.20"), lo, xff, &[], None),
         ClientTrust::Vouched,
         "an edge-attested login is vouched for by the signed ip="
     );
     assert_eq!(
-        login_client_trust(Ingress::Tunnel, Some("-"), lo, xff, &[], None),
+        login_client_trust(Ingress::TUNNEL_UPSTREAM, Some("-"), lo, xff, &[], None),
         ClientTrust::Anonymous,
         "an attestation with no usable ip names no client"
     );
     assert_eq!(
-        login_client_trust(Ingress::Tunnel, None, lo, xff, &[], None),
+        login_client_trust(Ingress::TUNNEL_UPSTREAM, None, lo, xff, &[], None),
         ClientTrust::Anonymous,
         "an unattested tunnel login is anonymous whatever its headers say"
     );
@@ -300,7 +300,7 @@ fn global_ceiling_applies_only_to_anonymous_logins() {
     // App (skin).
     assert_eq!(skin_login_client_trust(Ingress::Loopback, lo, "", &[], None), ClientTrust::Local);
     assert_eq!(
-        skin_login_client_trust(Ingress::Tunnel, lo, xff, &[], None),
+        skin_login_client_trust(Ingress::TUNNEL_UPSTREAM, lo, xff, &[], None),
         ClientTrust::Anonymous,
         "the edge never attests app logins"
     );

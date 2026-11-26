@@ -32,16 +32,16 @@ fn only_the_tunnel_with_a_dashboard_signature_is_admitted() {
     let _home = k2_core::test_env::TempHome::new();
     let dash = EdgeSigner::generate("k2-edge-dash-unit").expect("key");
     dash.install_trust_file().expect("trust");
-    for ingress in [Ingress::Loopback, Ingress::Lan, Ingress::App, Ingress::Tunnel] {
+    for ingress in [Ingress::Loopback, Ingress::Lan, Ingress::App, Ingress::TUNNEL_UPSTREAM, Ingress::TUNNEL_DAEMON_TLS] {
         let h = signed(&dash, SUB, BODY);
         let got = admit_now(ingress, true, Some(&h), BODY);
         match ingress {
-            Ingress::Tunnel => assert_eq!(got, Ok("k2-edge-dash-unit".to_string()), "the tunnel with the dashboard's signature"),
+            Ingress::Tunnel { .. } => assert_eq!(got, Ok("k2-edge-dash-unit".to_string()), "the tunnel with the dashboard's signature"),
             Ingress::Loopback | Ingress::Lan | Ingress::App => assert_eq!(got, Err("off_tunnel".to_string()), "{ingress:?}"),
         }
     }
     let h = signed(&dash, SUB, BODY);
-    assert_eq!(admit_now(Ingress::Tunnel, false, Some(&h), BODY), Err("not_post".to_string()));
+    assert_eq!(admit_now(Ingress::TUNNEL_UPSTREAM, false, Some(&h), BODY), Err("not_post".to_string()));
 }
 
 /// Another brand's build, or a box without a trusted marker, is closed
@@ -54,11 +54,11 @@ fn another_brand_or_no_trusted_marker_closes_the_door_even_signed() {
     dash.install_trust_file().expect("trust");
     let other_brand = Opener { ours: false, marker: Ok(()) };
     let h = signed(&dash, SUB, BODY);
-    assert_eq!(admit_with(&other_brand, Ingress::Tunnel, true, Some(&h), BODY), Err("not_our_brand".to_string()));
+    assert_eq!(admit_with(&other_brand, Ingress::TUNNEL_UPSTREAM, true, Some(&h), BODY), Err("not_our_brand".to_string()));
     for reason in ["no_marker", "marker_owner", "marker_mode", "marker_not_file", "marker_dir", "marker_unreadable"] {
         let closed = Opener { ours: true, marker: Err(reason) };
         let h = signed(&dash, SUB, BODY);
-        assert_eq!(admit_with(&closed, Ingress::Tunnel, true, Some(&h), BODY), Err(reason.to_string()), "{reason}");
+        assert_eq!(admit_with(&closed, Ingress::TUNNEL_UPSTREAM, true, Some(&h), BODY), Err(reason.to_string()), "{reason}");
     }
 }
 
@@ -74,21 +74,21 @@ fn a_missing_unknown_app_or_wrong_server_signature_is_refused() {
     ]});
     std::fs::write(k2_core::edge_attest::override_path(), trust.to_string()).expect("edge-keys.json");
 
-    assert_eq!(admit_now(Ingress::Tunnel, true, None, BODY), Err("bad_attest:missing".to_string()));
+    assert_eq!(admit_now(Ingress::TUNNEL_UPSTREAM, true, None, BODY), Err("bad_attest:missing".to_string()));
     let h = signed(&unbaked, SUB, BODY);
-    assert_eq!(admit_now(Ingress::Tunnel, true, Some(&h), BODY), Err("bad_attest:unknown_kid".to_string()), "a dashboard kid nobody trusts");
+    assert_eq!(admit_now(Ingress::TUNNEL_UPSTREAM, true, Some(&h), BODY), Err("bad_attest:unknown_kid".to_string()), "a dashboard kid nobody trusts");
     let h = signed(&app, SUB, BODY);
-    assert_eq!(admit_now(Ingress::Tunnel, true, Some(&h), BODY), Err("bad_attest:unknown_kid".to_string()), "the app Worker is not the dashboard");
+    assert_eq!(admit_now(Ingress::TUNNEL_UPSTREAM, true, Some(&h), BODY), Err("bad_attest:unknown_kid".to_string()), "the app Worker is not the dashboard");
     let h = signed(&dash, "someone-else", BODY);
-    assert_eq!(admit_now(Ingress::Tunnel, true, Some(&h), BODY), Err("bad_attest:bad_sig".to_string()), "signed for another server");
+    assert_eq!(admit_now(Ingress::TUNNEL_UPSTREAM, true, Some(&h), BODY), Err("bad_attest:bad_sig".to_string()), "signed for another server");
     let h = signed(&dash, SUB, BODY);
-    assert_eq!(admit_now(Ingress::Tunnel, true, Some(&h), br#"{"username":"mallory","password":"x"}"#), Err("bad_attest:bad_sig".to_string()), "another body");
+    assert_eq!(admit_now(Ingress::TUNNEL_UPSTREAM, true, Some(&h), br#"{"username":"mallory","password":"x"}"#), Err("bad_attest:bad_sig".to_string()), "another body");
     assert_eq!(
-        admit(Ingress::Tunnel, true, &OPEN, Some(&signed(&dash, SUB, BODY)), PATH, BODY, "", k2_core::edge_attest::now_unix()).map(|a| a.kid),
+        admit(Ingress::TUNNEL_UPSTREAM, true, &OPEN, Some(&signed(&dash, SUB, BODY)), PATH, BODY, "", k2_core::edge_attest::now_unix()).map(|a| a.kid),
         Err("bad_attest:no_subdomain".to_string()),
         "a server with no tunnel subdomain can't be claimed"
     );
-    assert_eq!(admit_now(Ingress::Tunnel, true, Some("v1;garbage"), BODY), Err("bad_attest:malformed".to_string()));
+    assert_eq!(admit_now(Ingress::TUNNEL_UPSTREAM, true, Some("v1;garbage"), BODY), Err("bad_attest:malformed".to_string()));
 }
 
 #[cfg(unix)]

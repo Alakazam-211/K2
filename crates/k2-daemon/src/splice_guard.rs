@@ -89,18 +89,29 @@ pub fn is_daemon_addr(addr: SocketAddr) -> bool {
 
 // ── splice provenance ─────────────────────────────────────────────────
 
+type MarkSet = Mutex<Option<HashMap<SocketAddr, usize>>>;
+
 /// Local address of a live daemon-dialed upstream → live mark count.
-static SPLICED: Mutex<Option<HashMap<SocketAddr, usize>>> = Mutex::new(None);
+static SPLICED: MarkSet = Mutex::new(None);
+
+/// Local address of a live E2E `Route::Daemon` splice (the E2E listener
+/// ended TLS and dialed the tunnel-ingress listener) → live mark count.
+/// Kept apart from [`SPLICED`]: membership here is what makes a
+/// tunnel-ingress connection `TlsOrigin::Daemon`.
+static E2E_DAEMON: MarkSet = Mutex::new(None);
 
 /// A live splice's provenance record. Hold it until the splice ends;
 /// dropping it forgets the address.
 #[derive(Debug)]
-pub struct SpliceMark(Option<SocketAddr>);
+pub struct SpliceMark {
+    set: &'static MarkSet,
+    addr: Option<SocketAddr>,
+}
 
 impl Drop for SpliceMark {
     fn drop(&mut self) {
-        let Some(addr) = self.0 else { return };
-        let mut g = SPLICED.lock().unwrap_or_else(|p| p.into_inner());
+        let Some(addr) = self.addr else { return };
+        let mut g = self.set.lock().unwrap_or_else(|p| p.into_inner());
         if let Some(map) = g.as_mut() {
             if let Some(n) = map.get_mut(&addr) {
                 *n -= 1;
@@ -112,32 +123,56 @@ impl Drop for SpliceMark {
     }
 }
 
-/// Record `upstream` (a socket the daemon dialed for a tunnel visitor) so
-/// that, should it land on the daemon's own main listener, it is served as
-/// `Ingress::Tunnel`. Call BEFORE forwarding any byte.
-pub fn mark(upstream: &TcpStream) -> SpliceMark {
+fn mark_in(set: &'static MarkSet, upstream: &TcpStream) -> SpliceMark {
     let Ok(local) = upstream.local_addr() else {
-        return SpliceMark(None);
+        return SpliceMark { set, addr: None };
     };
     let local = canonical(local);
-    let mut g = SPLICED.lock().unwrap_or_else(|p| p.into_inner());
+    let mut g = set.lock().unwrap_or_else(|p| p.into_inner());
     *g.get_or_insert_with(HashMap::new).entry(local).or_insert(0) += 1;
-    SpliceMark(Some(local))
+    SpliceMark { set, addr: Some(local) }
 }
 
-/// True when `peer` (as the main listener saw it) is the local end of a
-/// live daemon-dialed splice.
-pub fn is_spliced(peer: SocketAddr) -> bool {
+fn marked_in(set: &'static MarkSet, peer: SocketAddr) -> bool {
     let peer = canonical(peer);
-    SPLICED
-        .lock()
+    set.lock()
         .unwrap_or_else(|p| p.into_inner())
         .as_ref()
         .is_some_and(|m| m.contains_key(&peer))
 }
 
-/// The ingress a main-listener connection really has: `Tunnel` when its
-/// peer is a live splice, else `ingress` unchanged. Only `Loopback` and
+/// Record `upstream` (a socket the daemon dialed for a tunnel visitor) so
+/// that, should it land on the daemon's own main listener, it is served as
+/// `Ingress::Tunnel`. Call BEFORE forwarding any byte.
+pub fn mark(upstream: &TcpStream) -> SpliceMark {
+    mark_in(&SPLICED, upstream)
+}
+
+/// True when `peer` (as the main listener saw it) is the local end of a
+/// live daemon-dialed splice.
+pub fn is_spliced(peer: SocketAddr) -> bool {
+    marked_in(&SPLICED, peer)
+}
+
+/// E2E provenance: record `upstream`, the socket the E2E listener dialed to
+/// the tunnel-ingress listener after it ended the visitor's TLS itself
+/// (`Route::Daemon`). The tunnel-ingress listener tags a connection from
+/// this address `TlsOrigin::Daemon`. Call BEFORE forwarding any byte and
+/// hold the mark until the splice ends (drop it before `upstream` closes).
+pub fn mark_e2e_daemon(upstream: &TcpStream) -> SpliceMark {
+    mark_in(&E2E_DAEMON, upstream)
+}
+
+/// True when `peer` (as the tunnel-ingress listener saw it) is the local
+/// end of a live E2E `Route::Daemon` splice. Only the daemon's own E2E
+/// listener can put an address here; nothing a client sends can.
+pub fn is_e2e_daemon_splice(peer: SocketAddr) -> bool {
+    marked_in(&E2E_DAEMON, peer)
+}
+
+/// The ingress a main-listener connection really has: `Tunnel` (TLS origin
+/// `Upstream`, fail closed) when its peer is a live splice, else `ingress`
+/// unchanged. Only `Loopback` and
 /// `Lan` (the main listener's classes) are ever changed.
 pub fn settle_ingress(ingress: Ingress, peer: Option<SocketAddr>) -> Ingress {
     match (ingress, peer) {
@@ -145,7 +180,9 @@ pub fn settle_ingress(ingress: Ingress, peer: Option<SocketAddr>) -> Ingress {
             k2_core::log_debug!(
                 "[daemon/splice-guard] main-listener connection from {p} is a tunnel splice — serving as tunnel ingress"
             );
-            Ingress::Tunnel
+            // Not the E2E `Route::Daemon` path (that lands on the
+            // tunnel-ingress listener): never claimed as daemon-ended TLS.
+            Ingress::TUNNEL_UPSTREAM
         }
         _ => ingress,
     }
@@ -384,11 +421,28 @@ mod tests {
             peer.port(),
         );
         assert!(is_spliced(mapped), "a dual-stack listener sees ::ffff:127.0.0.1");
-        assert_eq!(settle_ingress(Ingress::Loopback, Some(peer)), Ingress::Tunnel);
-        assert_eq!(settle_ingress(Ingress::Lan, Some(mapped)), Ingress::Tunnel);
+        assert_eq!(settle_ingress(Ingress::Loopback, Some(peer)), Ingress::TUNNEL_UPSTREAM);
+        assert_eq!(settle_ingress(Ingress::Lan, Some(mapped)), Ingress::TUNNEL_UPSTREAM);
+        assert!(!is_e2e_daemon_splice(peer), "a nested splice is not the E2E daemon path");
         assert_eq!(settle_ingress(Ingress::App, Some(peer)), Ingress::App, "never changes App");
         drop(m);
         assert!(!is_spliced(peer), "forgotten once the splice ends");
+    }
+
+    #[tokio::test]
+    async fn e2e_daemon_mark_is_its_own_set_and_live_until_dropped() {
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let port = l.local_addr().unwrap().port();
+        let up = TcpStream::connect(("127.0.0.1", port)).await.expect("connect");
+        let (_srv, peer) = l.accept().await.expect("accept");
+        assert!(!is_e2e_daemon_splice(peer));
+        let m = mark_e2e_daemon(&up);
+        assert!(is_e2e_daemon_splice(peer));
+        let mapped = SocketAddr::new(IpAddr::V6(Ipv4Addr::LOCALHOST.to_ipv6_mapped()), peer.port());
+        assert!(is_e2e_daemon_splice(mapped), "a dual-stack listener sees ::ffff:127.0.0.1");
+        assert!(!is_spliced(peer), "the E2E mark does not re-tag the main listener");
+        drop(m);
+        assert!(!is_e2e_daemon_splice(peer), "forgotten once the splice ends");
     }
 
     #[tokio::test]

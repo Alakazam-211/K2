@@ -1856,6 +1856,16 @@ pub fn registered_config() -> Option<TunnelConfig> {
     }
 }
 
+/// frpc's `localPort` for the RUNNING connector when it runs in E2E mode
+/// (an `https` proxy to the daemon's TLS listener); `None` when the
+/// connector is stopped or runs cleartext. Live state, not `tunnel.json`
+/// (whose `e2e` defaults to true even when no tunnel runs).
+pub fn running_e2e_local_port() -> Option<u16> {
+    let guard = state().lock().unwrap_or_else(|p| p.into_inner());
+    let st = guard.as_ref().filter(|st| st.running.load(Ordering::SeqCst))?;
+    config::e2e_enabled(&st.cfg).then(|| st.resolved_local_port.load(Ordering::SeqCst))
+}
+
 /// Whether frps accepted the running connector's proxy (false when stopped).
 pub fn proxy_registered() -> bool {
     registered_config().is_some()

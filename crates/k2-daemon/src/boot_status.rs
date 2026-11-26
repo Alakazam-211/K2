@@ -1717,11 +1717,11 @@ mod tests {
             let stranger = if mode == Compat { View::Compat } else { View::Public };
             for tok in [None, Some(""), Some("junk"), Some("owner-token-unit-but-longer")] {
                 assert_eq!(view_for(Ingress::Loopback, tok, OWNER, mode), View::Full, "loopback {tok:?}");
-                for ing in [Ingress::Lan, Ingress::Tunnel, Ingress::App] {
+                for ing in [Ingress::Lan, Ingress::TUNNEL_UPSTREAM, Ingress::TUNNEL_DAEMON_TLS, Ingress::App] {
                     assert_eq!(view_for(ing, tok, OWNER, mode), stranger, "{ing:?} {tok:?} {mode:?}");
                 }
             }
-            for ing in [Ingress::Lan, Ingress::Tunnel, Ingress::App] {
+            for ing in [Ingress::Lan, Ingress::TUNNEL_UPSTREAM, Ingress::TUNNEL_DAEMON_TLS, Ingress::App] {
                 assert_eq!(view_for(ing, Some(OWNER), OWNER, mode), View::Full, "{ing:?} owner");
                 assert_eq!(view_for(ing, Some(" owner-token-unit "), OWNER, mode), View::Full, "trimmed");
             }
@@ -1737,7 +1737,7 @@ mod tests {
             crate::session_token::CredMode::ApiKey,
             crate::session_token::Provider::Anthropic,
         );
-        for ing in [Ingress::Lan, Ingress::Tunnel, Ingress::App] {
+        for ing in [Ingress::Lan, Ingress::TUNNEL_UPSTREAM, Ingress::TUNNEL_DAEMON_TLS, Ingress::App] {
             assert_eq!(view_for(ing, Some(&pass), OWNER, Compat), View::FullNoRestartDetail, "{ing:?} passport");
         }
         assert_eq!(View::FullNoRestartDetail.as_wire(), "full");

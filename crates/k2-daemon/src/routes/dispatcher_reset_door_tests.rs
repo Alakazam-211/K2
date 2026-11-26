@@ -24,7 +24,7 @@ fn the_reset_door_has_its_own_budget() {
     for _ in 0..crate::login_throttle::GLOBAL_FAIL_LIMIT {
         l.record_global_failure(crate::login_throttle::Door::Reset, l.now());
     }
-    assert!(reset_door_admit(&l, Ingress::Tunnel, None, "", &[], None, None).is_none(), "anonymous ceiling");
+    assert!(reset_door_admit(&l, Ingress::TUNNEL_UPSTREAM, None, "", &[], None, None).is_none(), "anonymous ceiling");
     assert!(!l.global_ceiling_reached(crate::login_throttle::Door::Skin, l.now()), "logins keep their own ceiling");
     assert!(reset_door_admit(&l, Ingress::Loopback, Some("127.0.0.1".parse().expect("ip")), "", &[], None, None).is_some(), "local is never anonymous");
 }

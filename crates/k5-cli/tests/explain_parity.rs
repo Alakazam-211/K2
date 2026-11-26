@@ -787,7 +787,8 @@ fn a_kit_id_with_no_port_is_refused_before_anything_is_sent() {
         }
         Err(e) => panic!("can't listen on port 80 to watch it: {e}"),
     };
-    let setups: [(&'static str, fn(&Rig)); 2] = [
+    type Setup = (&'static str, fn(&Rig));
+    let setups: [Setup; 2] = [
         ("a kit id, no port on disk", nothing),
         ("a kit id, the owner token on disk, no port", owner_only),
     ];

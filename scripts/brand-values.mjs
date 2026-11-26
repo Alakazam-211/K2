@@ -129,9 +129,9 @@ function fail(file, msg) {
   throw new Error(`brand file ${shown(file)}: ${msg}`)
 }
 
-/** One value: a "string", an integer, true or false, or a list of
- *  { k = "v", ... } tables (the list may span lines; the caller joined
- *  them). */
+/** One value: a "string", an integer, true or false, a list of "strings",
+ *  or a list of { k = "v", ... } tables (the list may span lines; the
+ *  caller joined them). */
 function parseValue(file, field, text) {
   const t = text.trim()
   let m = t.match(/^"([^"\\]*)"$/)
@@ -141,6 +141,11 @@ function parseValue(file, field, text) {
   if (t.startsWith('[') && t.endsWith(']')) {
     const body = t.slice(1, -1).trim().replace(/,$/, '').trim()
     if (!body) return []
+    if (!body.startsWith('{')) {
+      const strings = body.split(',').map((s) => s.trim())
+      if (!strings.every((s) => /^"[^"\\]*"$/.test(s))) fail(file, `${field} must be a list of "..." strings`)
+      return strings.map((s) => s.slice(1, -1))
+    }
     const items = []
     const re = /\{([^{}]*)\}\s*(,|$)/gy
     let pos = 0
@@ -228,6 +233,52 @@ function checkName(file, field, v) {
 
 function checkHttps(file, field, v) {
   if (!/^https:\/\/[a-z0-9.-]+\.[a-z]+(\/\S*)?$/.test(v)) fail(file, `${field} "${v}" must be an https URL: https://<domain>[/<path>]`)
+}
+
+const DOMAIN = /^[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]+$/
+
+function checkDomain(file, field, v) {
+  if (!DOMAIN.test(v)) fail(file, `${field} "${v}" must be a domain name in lower case`)
+}
+
+/** [zones] app, nameservers and edge_keys and [feeds] app_updates, each the
+ *  file's own or the default brand's, checked for their shapes (crates/k2-brand
+ *  and scripts/brand/lint.py hold a brand that isn't ours to its own). */
+function hostFields(file, doc, base) {
+  const zones = doc.tables.zones ?? {}
+  const appZone = inherit(file, own(file, doc, 'zones', 'app', checkDomain), base, 'appZone', 'zones.app')
+  let nameservers = null
+  if ('nameservers' in zones) {
+    nameservers = zones.nameservers
+    const ok = Array.isArray(nameservers) && nameservers.length >= 2 && nameservers.every((n) => typeof n === 'string' && DOMAIN.test(n))
+    if (!ok || new Set(nameservers).size !== nameservers.length) fail(file, 'zones.nameservers must be a list of two or more domain names in lower case, none twice')
+  }
+  nameservers = inherit(file, nameservers, base, 'nameservers', 'zones.nameservers')
+  let edgeKeys = null
+  if ('edge_keys' in zones) {
+    edgeKeys = zones.edge_keys
+    if (!Array.isArray(edgeKeys) || edgeKeys.length === 0) fail(file, 'zones.edge_keys must be a list of { kid, pubkey } tables, at least one')
+    edgeKeys = edgeKeys.map((k, i) => {
+      const f = `zones.edge_keys[${i}]`
+      const bad = typeof k === 'object' ? Object.keys(k).find((x) => x !== 'kid' && x !== 'pubkey') : 'it'
+      if (bad) fail(file, `${f} holds a key it does not know: ${bad} (it knows kid and pubkey)`)
+      const kid = text(file, k, 'kid', `${f}.kid`)
+      const pubkey = text(file, k, 'pubkey', `${f}.pubkey`)
+      if (!/^[A-Za-z0-9._-]{1,64}$/.test(kid)) fail(file, `${f}.kid "${kid}" must be 1 to 64 letters, digits, dots, dashes and underscores`)
+      if (!/^[A-Za-z0-9+/]{43}=$/.test(pubkey) || Buffer.from(pubkey, 'base64').length !== 32) fail(file, `${f}.pubkey is not an Ed25519 public key: standard base64 of 32 bytes`)
+      return { kid, pubkey }
+    })
+  }
+  edgeKeys = inherit(file, edgeKeys, base, 'edgeKeys', 'zones.edge_keys')
+  const feeds = doc.tables.feeds ?? {}
+  let appUpdates = null
+  if ('app_updates' in feeds) {
+    appUpdates = feeds.app_updates
+    if (typeof appUpdates !== 'string') fail(file, 'feeds.app_updates must be a string ("" for none)')
+    if (appUpdates) checkHttps(file, 'feeds.app_updates', appUpdates)
+  }
+  appUpdates = inherit(file, appUpdates, base, 'appUpdates', 'feeds.app_updates')
+  return { appZone, nameservers, edgeKeys, appUpdates }
 }
 
 function checkEmail(file, field, v) {
@@ -341,7 +392,8 @@ export function readBrand(dir) {
   if (pkg) itsOwn('package.update_feed', pkg.update_feed, base?.pkg?.update_feed)
   const home = doc.tables.machine?.home ?? null
   if (home !== null && typeof home !== 'string') fail(file, 'machine.home must be a string')
-  return { file, id, ours, product, cli, aliases, noBash, company, lockup, site, supportEmail, contactEmail, repo, pkg, update, home }
+  const { appZone, nameservers, edgeKeys, appUpdates } = hostFields(file, doc, base)
+  return { file, id, ours, product, cli, aliases, noBash, company, lockup, site, supportEmail, contactEmail, repo, pkg, update, home, appZone, nameservers, edgeKeys, appUpdates }
 }
 
 /** The app's identity made from one bundle id, as crates/k2-brand's

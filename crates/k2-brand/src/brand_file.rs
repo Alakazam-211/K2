@@ -41,8 +41,19 @@
 //! [`SETS_ON_PURPOSE`] to any value. Left out, a partner's build would say
 //! our company, our sign-in name, our site, our support or contact
 //! address or our repo, look for our updates, or join our mail and phone
-//! app without anyone choosing it. `[control]` (our control endpoints, on purpose) and
-//! `[machine]` (the code's own names) stay ours when left out.
+//! app without anyone choosing it. `[machine]` (the code's own names)
+//! stays ours when left out. `[control]` is set on purpose too
+//! (`control.connect` is in [`SETS_ON_PURPOSE`], and the table is all six
+//! or none), so a partner never reaches our k2.dev endpoints by leaving
+//! the table out; its six may be our shared services' k5.dev twins.
+//!
+//! Such a brand also keeps its names apart from ours and from its own
+//! boxes ([`check_not_ours`], [`check_no_k2_dev`]): its sign-in edge's zone
+//! is under its own domain, never k2.dev or k5.dev (a password is typed
+//! there); its box zone is too; its site and mail never share a name with
+//! its boxes; no value in its file names k2.dev (only its `[control]` and
+//! its nameservers may name k5.dev, our shared services); and its edge keys
+//! are its own ([`EDGE_KEYS_RULE`]).
 //!
 //! The tokens an install writes (the PATH block's two marker lines, the
 //! fish file's name, the system-wide path) are made here, by
@@ -61,6 +72,14 @@ use std::path::Path;
 
 #[path = "ours.rs"]
 pub mod ours;
+
+#[path = "brand_file_hosts.rs"]
+pub mod hosts;
+use hosts::{check_app_zone, check_box_zones, check_no_k2_dev, get_edge_keys, get_nameservers, url_host};
+
+#[cfg(test)]
+#[path = "brand_file_hosts_tests.rs"]
+mod hosts_tests;
 
 /// Why this brand can't be built for `target_os` (cargo's
 /// `CARGO_CFG_TARGET_OS`), if it can't: a brand with `cli.no_bash` true has
@@ -96,9 +115,9 @@ const TABLE_KEYS: &[(&str, &[&str])] = &[
         "names",
         &["product", "short", "company", "lockup", "server", "login"],
     ),
-    ("zones", &["label"]),
+    ("zones", &["label", "app", "nameservers", "edge_keys"]),
     ("control", CONTROL_KEYS),
-    ("feeds", &["daemon", "downloads"]),
+    ("feeds", &["daemon", "downloads", "app_updates"]),
     ("update", &["keys"]),
     ("machine", &["home", "binary_prefix", "unit_prefix", "port_offset", "env_prefix"]),
     (
@@ -160,19 +179,29 @@ pub const PORT_OFFSET_MAX: u16 = 120;
 /// The keys one signing key (`[update] keys`) may hold.
 const KEY_KEYS: &[&str] = &["role", "key_id", "pubkey"];
 
+/// The keys one sign-in edge key (`[zones] edge_keys`) may hold.
+const EDGE_KEY_KEYS: &[&str] = &["kid", "pubkey"];
+
+/// The rule for `zones.edge_keys`, in the refusals that name it and in
+/// scripts/brand/lint.py (the same text).
+pub const EDGE_KEYS_RULE: &str = "zones.edge_keys is the trust root for password logins: a box takes a password login only when the sign-in edge signed it with one of these keys. Each private half is generated where the edge runs (our relays, for a brand that isn't ours), one key per app zone; it is never put in a repo, a CI log, a command's arguments or a message, and only the edge proxy's user can read it. Its custody is recorded: who generated it, where, and how it rotates. A rotation adds the new kid first and removes the old one after. Each key is the brand's own: never one of ours, never another brand's";
+
 /// The fields a brand that isn't ours must set to a value of its own: each
 /// one's default names us or reaches us (our company, our sign-in name,
-/// our zone, our site, our support and contact addresses, our source
-/// repo, our account page, our feedback form, our update feeds, our update
-/// keys), and the app's identity: its bundle id (the ids made from it:
-/// helpers, launchd labels, keychain services) and its home folder. A link
-/// here may be `""` (none), which is not ours.
+/// our zone, our sign-in edge's zone and its keys, our site, our support
+/// and contact addresses, our source repo, our account page, our feedback
+/// form, our update feeds, our update keys), and the app's identity: its
+/// bundle id (the ids made from it: helpers, launchd labels, keychain
+/// services) and its home folder. A link here may be `""` (none), which is
+/// not ours.
 pub const SETS_ITS_OWN: &[&str] = &[
     "package.bundle_id",
     "machine.home",
     "names.company",
     "names.login",
     "zones.label",
+    "zones.app",
+    "zones.edge_keys",
     "links.site",
     "links.support_email",
     "links.contact_email",
@@ -186,15 +215,21 @@ pub const SETS_ITS_OWN: &[&str] = &[
 ];
 
 /// The fields a brand that isn't ours must set, to any value (ours too,
-/// when it means it): whether its boxes join Postal, and the phone app
-/// they pair with (K2's ruling). `look.icons` is asked for only by the
-/// hosted lint (scripts/brand/lint.py --hosted) until something reads it;
-/// it joins this list then.
+/// when it means it): whether its boxes join Postal, the phone app they
+/// pair with, the nameservers that serve its zones (ours serve partner
+/// zones), where its Apps' updates are hosted (`""`: none), and its control
+/// endpoints (`control.connect`; `[control]` is all six or none, so this
+/// brings the other five). `look.icons` is asked for only by the hosted
+/// lint (scripts/brand/lint.py --hosted) until something reads it; it
+/// joins this list then.
 pub const SETS_ON_PURPOSE: &[&str] = &[
     "mail.postal",
     "phone.bundle_id",
     "phone.team_id",
     "phone.push_topic",
+    "zones.nameservers",
+    "feeds.app_updates",
+    "control.connect",
 ];
 
 /// A brand file, checked.
@@ -240,6 +275,16 @@ pub struct Fields {
     pub login: String,
     /// `zones.label`: the zone boxes are named under, `<label>.<zone>`.
     pub label_zone: String,
+    /// `zones.app`: the sign-in edge's zone, `<label>.<app>`: where a
+    /// password is typed. A zone of its own, never `zones.label`.
+    pub app_zone: String,
+    /// `zones.nameservers`: the nameservers that serve the brand's zones,
+    /// two or more.
+    pub nameservers: Vec<String>,
+    /// `zones.edge_keys`: the sign-in edge's public keys, as (kid, Ed25519
+    /// public key in standard base64). [`EDGE_KEYS_RULE`] says what they
+    /// are and how their private halves are kept.
+    pub edge_keys: Vec<(String, String)>,
     /// `control.connect`: the Connect control plane.
     pub connect: String,
     /// `control.cert`: the certificate broker's endpoint.
@@ -256,6 +301,9 @@ pub struct Fields {
     pub daemon_feed: String,
     /// `feeds.downloads`: where a release's files are downloaded from.
     pub downloads: String,
+    /// `feeds.app_updates`: where Apps' updates are hosted. None (`""`):
+    /// App update hosting is off.
+    pub app_updates: Option<String>,
     /// `machine.home`: the home folder's name.
     pub home: String,
     /// `machine.binary_prefix`: what the programs' file names start with.
@@ -580,6 +628,7 @@ fn parse(
         Some(_) => return Err("cli.no_bash must be true or false".into()),
     };
     let ours = ours_by_id(&id);
+    check_control_whole(&doc)?;
     // A brand that isn't ours names every field it must set before any
     // value is read: a field left out would otherwise take ours and be
     // refused for that, not for being missing.
@@ -608,8 +657,31 @@ fn parse(
     };
     if let (Some(base), false) = (base, ours) {
         check_not_ours(&brand, base)?;
+        check_no_k2_dev(&doc)?;
     }
     Ok(brand)
+}
+
+/// `[control]`, when set, holds all six keys (K2's ruling: a brand never
+/// mixes our control endpoints with its own). Checked before the fields a
+/// brand that isn't ours must set, so a table with a key left out is named
+/// for that.
+fn check_control_whole(doc: &toml::Table) -> Result<(), String> {
+    if let Some(t) = opt_table(doc, "control")? {
+        let missing: Vec<&str> = CONTROL_KEYS
+            .iter()
+            .copied()
+            .filter(|k| !t.contains_key(*k))
+            .collect();
+        if !missing.is_empty() {
+            return Err(format!(
+                "[control] leaves out {}: a brand that sets [control] sets all six ({}), or leaves the table out for ours",
+                missing.join(", "),
+                CONTROL_KEYS.join(", ")
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// `[table] key` is in the file.
@@ -639,10 +711,13 @@ fn check_not_ours_sets(doc: &toml::Table) -> Result<(), String> {
 }
 
 /// A brand that isn't ours sets every field in [`SETS_ITS_OWN`] to a value
-/// that is not the default brand's (`base`). The first one it doesn't is
-/// named.
+/// that is not the default brand's (`base`), keeps its sign-in edge, its
+/// boxes, its site and its mail off our zones and apart from each other,
+/// and carries none of the default brand's edge keys. The first rule it
+/// breaks is named; the password rule comes first.
 fn check_not_ours(b: &Brand, base: &Brand) -> Result<(), String> {
     let (f, o) = (&b.fields, &base.fields);
+    check_app_zone(&f.app_zone)?;
     let same = |mine: &str, theirs: &str| (mine == theirs).then(|| mine.to_string());
     let same_link = |mine: &Option<String>, theirs: &Option<String>| match (mine, theirs) {
         (Some(m), Some(t)) if m == t => Some(m.clone()),
@@ -654,6 +729,7 @@ fn check_not_ours(b: &Brand, base: &Brand) -> Result<(), String> {
         ("names.company", same(&f.company, &o.company)),
         ("names.login", same(&f.login, &o.login)),
         ("zones.label", same(&f.label_zone, &o.label_zone)),
+        ("zones.app", same(&f.app_zone, &o.app_zone)),
         ("links.site", same(&f.site, &o.site)),
         (
             "links.support_email",
@@ -687,6 +763,14 @@ fn check_not_ours(b: &Brand, base: &Brand) -> Result<(), String> {
         {
             return Err(format!(
                 "update.keys holds the default brand's own update key {id}: a brand that isn't ours sets its own"
+            ));
+        }
+    }
+    check_box_zones(f)?;
+    for (kid, pubkey) in &f.edge_keys {
+        if let Some((id, _)) = o.edge_keys.iter().find(|(k, p)| k == kid || p == pubkey) {
+            return Err(format!(
+                "zones.edge_keys holds the default brand's own edge key {id} (by its kid or its key): a brand that isn't ours sets its own. {EDGE_KEYS_RULE}"
             ));
         }
     }
@@ -807,20 +891,26 @@ fn parse_fields(doc: &toml::Table, product: &str, base: Option<&Fields>) -> Resu
         b(|f| &f.label_zone),
         "zones.label",
     )?;
-    if let Some(t) = opt_table(doc, "control")? {
-        let missing: Vec<&str> = CONTROL_KEYS
-            .iter()
-            .copied()
-            .filter(|k| !t.contains_key(*k))
-            .collect();
-        if !missing.is_empty() {
-            return Err(format!(
-                "[control] leaves out {}: a brand that sets [control] sets all six ({}), or leaves the table out for ours",
-                missing.join(", "),
-                CONTROL_KEYS.join(", ")
-            ));
-        }
+    let app_zone = inherit(
+        get_str(doc, "zones", "app", check_domain)?,
+        b(|f| &f.app_zone),
+        "zones.app",
+    )?;
+    if app_zone == label_zone {
+        return Err(format!(
+            "zones.app {app_zone:?} is zones.label: the sign-in edge's zone is a zone of its own, beside the box zone"
+        ));
     }
+    let nameservers = inherit(
+        get_nameservers(doc)?,
+        base.map(|f| &f.nameservers),
+        "zones.nameservers",
+    )?;
+    let edge_keys = inherit(
+        get_edge_keys(doc)?,
+        base.map(|f| &f.edge_keys),
+        "zones.edge_keys",
+    )?;
     let url = |key: &str, f: fn(&Fields) -> &String| -> Result<String, String> {
         inherit(
             get_str(doc, "control", key, check_https)?,
@@ -847,6 +937,11 @@ fn parse_fields(doc: &toml::Table, product: &str, base: Option<&Fields>) -> Resu
         get_str(doc, "feeds", "downloads", check_https)?,
         b(|f| &f.downloads),
         "feeds.downloads",
+    )?;
+    let app_updates = inherit(
+        get_opt(doc, "feeds", "app_updates", check_https)?,
+        o(|f| &f.app_updates),
+        "feeds.app_updates",
     )?;
     let machine = |key: &str, f: fn(&Fields) -> &String| -> Result<String, String> {
         let field = format!("machine.{key}");
@@ -963,6 +1058,9 @@ fn parse_fields(doc: &toml::Table, product: &str, base: Option<&Fields>) -> Resu
         server,
         login,
         label_zone,
+        app_zone,
+        nameservers,
+        edge_keys,
         connect,
         cert,
         push,
@@ -971,6 +1069,7 @@ fn parse_fields(doc: &toml::Table, product: &str, base: Option<&Fields>) -> Resu
         web_api,
         daemon_feed,
         downloads,
+        app_updates,
         home,
         binary_prefix,
         unit_prefix,
@@ -1594,11 +1693,50 @@ pub mod names {{
     pub const LOGIN: &str = {login:?};
 }}
 
+/// The box zone (`zones.label`) as a literal, for `concat!` in a `const`.
+#[macro_export]
+macro_rules! box_zone {{
+    () => {{
+        {label:?}
+    }};
+}}
+
+/// The sign-in edge's zone (`zones.app`) as a literal, for `concat!` in a
+/// `const`.
+#[macro_export]
+macro_rules! app_zone {{
+    () => {{
+        {app:?}
+    }};
+}}
+
+/// The host of the public site (`links.site`) as a literal, for `concat!`
+/// in a `const`.
+#[macro_export]
+macro_rules! site_host {{
+    () => {{
+        {site_host:?}
+    }};
+}}
+
 /// `[zones]`: where boxes are named.
 pub mod zones {{
     /// The zone a box's name is under, `<label>.<zone>`, until the
     /// enrolment answer names it.
     pub const LABEL: &str = {label:?};
+    /// The sign-in edge's zone, `<label>.<app>`: where a password is
+    /// typed. A zone of its own, beside the box zone.
+    pub const APP: &str = {app:?};
+    /// The nameservers that serve the brand's zones.
+    pub const NAMESERVERS: &[&str] = &[{nameservers}];
+    /// The sign-in edge's public keys: the trust root for password logins.
+    /// A box takes a password login only when the edge signed it with one
+    /// of these. Each private half is generated where the edge runs (our
+    /// relays, for a brand that isn't ours), one key per app zone, and is
+    /// never in a repo, a CI log, a command's arguments or a message; only
+    /// the edge proxy's user can read it, and its custody is recorded. A
+    /// rotation adds the new kid first and removes the old one after.
+    pub const EDGE_KEYS: &[crate::EdgeKey] = &[{edge_keys}];
 }}
 
 /// `[control]`: our control endpoints, unless the brand sets its own.
@@ -1624,6 +1762,8 @@ pub mod feeds {{
     pub const DAEMON: &str = {daemon:?};
     /// Where a release's files are downloaded from.
     pub const DOWNLOADS: &str = {downloads:?};
+    /// Where Apps' updates are hosted; None: App update hosting is off.
+    pub const APP_UPDATES: Option<&str> = {app_updates};
 }}
 
 /// `[machine]`: the names ops scripts find on a box.
@@ -1654,6 +1794,8 @@ pub mod look {{
 pub mod links {{
     /// The public website.
     pub const SITE: &str = {site:?};
+    /// The public website's host.
+    pub const SITE_HOST: &str = {site_host:?};
     /// Where people write for help.
     pub const SUPPORT_EMAIL: &str = {support_email:?};
     /// Where people write when their server can't send feedback.
@@ -1705,6 +1847,21 @@ pub mod sew {{
         server = f.server,
         login = f.login,
         label = f.label_zone,
+        app = f.app_zone,
+        nameservers = f
+            .nameservers
+            .iter()
+            .map(|n| format!("{n:?}"))
+            .collect::<Vec<_>>()
+            .join(", "),
+        edge_keys = f
+            .edge_keys
+            .iter()
+            .map(|(kid, pubkey)| format!("crate::EdgeKey {{ kid: {kid:?}, pubkey: {pubkey:?} }}"))
+            .collect::<Vec<_>>()
+            .join(", "),
+        site_host = url_host(&f.site),
+        app_updates = opt(&f.app_updates),
         connect = f.connect,
         cert = f.cert,
         push = f.push,
@@ -1874,7 +2031,7 @@ mod tests {
     use std::path::PathBuf;
 
     /// A file of the repo, from its root.
-    fn repo(rel: &str) -> PathBuf {
+    pub(super) fn repo(rel: &str) -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../..")
             .join(rel)
@@ -1882,7 +2039,7 @@ mod tests {
 
     /// The default brand's file, which every other brand's left-out
     /// fields come from.
-    fn default_file() -> PathBuf {
+    pub(super) fn default_file() -> PathBuf {
         repo("brand/k2/brand.toml")
     }
 
@@ -1931,10 +2088,21 @@ mod tests {
     macro_rules! own_tables {
         () => {
             r#"[zones]
-label = "ab.example.invalid"
+label = "box.ab.example.invalid"
+app = "app.ab.example.invalid"
+nameservers = ["ns1.example.invalid", "ns2.example.invalid"]
+edge_keys = [{ kid = "ab-edge-app-test", pubkey = "Zb8VH8+/olXeNGusVxNBY6bOcCn2rH3pjFf5uBNF91Y=" }]
+[control]
+connect = "https://connect.example.invalid"
+cert = "https://cert.example.invalid/cert"
+push = "https://push.example.invalid"
+relay = "relay.example.invalid"
+relay_list = "https://example.invalid/api/tunnel/relays"
+web_api = "https://api.example.invalid"
 [feeds]
 daemon = "https://updates.example.invalid/ab/daemon-latest.json"
 downloads = "https://updates.example.invalid/ab/download"
+app_updates = ""
 [package]
 bundle_id = "invalid.example.ab.app"
 update_feed = "https://updates.example.invalid/ab/latest.json"
@@ -2001,7 +2169,7 @@ push_topic = "invalid.example.ab"
     }
 
     /// Loading `text` fails, and the message names the file and holds `want`.
-    fn refused(tag: &str, text: &str, want: &str) {
+    pub(super) fn refused(tag: &str, text: &str, want: &str) {
         let t = TempBrand::new(tag, Some(text));
         let err = load(&t.file(), &default_file()).expect_err("the brand file is refused");
         assert!(
@@ -2613,6 +2781,9 @@ port_offset = 100
 env_prefix = "HUB"
 [zones]
 label = "boxes.example.invalid"
+app = "signin.example.invalid"
+nameservers = ["ns1.example.invalid", "ns2.example.invalid", "ns3.example.invalid"]
+edge_keys = [{ kid = "hub-edge-app-test", pubkey = "Zb8VH8+/olXeNGusVxNBY6bOcCn2rH3pjFf5uBNF91Y=" }]
 [control]
 connect = "https://connect.example.invalid"
 cert = "https://cert.example.invalid/cert"
@@ -2623,6 +2794,7 @@ web_api = "https://api.example.invalid"
 [feeds]
 daemon = "https://updates.example.invalid/daemon-latest.json"
 downloads = "https://updates.example.invalid/download"
+app_updates = "https://apps.example.invalid"
 [update]
 keys = [
     { role = "primary", key_id = "25B77D84DA3C24B8", pubkey = "RWS4JDzahH23JaLG/sJZ6ECPc58g2hi5jkdAVvOH/XPJXUPnFf/6A99m" },
@@ -2660,7 +2832,7 @@ call_name = "Hub Calls"
     }
 
     /// The default brand's fields, read alone.
-    fn default_fields() -> Fields {
+    pub(super) fn default_fields() -> Fields {
         let file = default_file();
         load(&file, &file)
             .expect("the default brand file loads")
@@ -2681,6 +2853,9 @@ call_name = "Hub Calls"
             server: s("Hub Box"),
             login: s("Initech Account"),
             label_zone: s("boxes.example.invalid"),
+            app_zone: s("signin.example.invalid"),
+            nameservers: vec![s("ns1.example.invalid"), s("ns2.example.invalid"), s("ns3.example.invalid")],
+            edge_keys: vec![(s("hub-edge-app-test"), s("Zb8VH8+/olXeNGusVxNBY6bOcCn2rH3pjFf5uBNF91Y="))],
             connect: s("https://connect.example.invalid"),
             cert: s("https://cert.example.invalid/cert"),
             push: s("https://push.example.invalid"),
@@ -2689,6 +2864,7 @@ call_name = "Hub Calls"
             web_api: s("https://api.example.invalid"),
             daemon_feed: s("https://updates.example.invalid/daemon-latest.json"),
             downloads: s("https://updates.example.invalid/download"),
+            app_updates: Some(s("https://apps.example.invalid")),
             home: s(".hub"),
             binary_prefix: s("hub"),
             unit_prefix: s("hubd"),
@@ -2725,6 +2901,14 @@ call_name = "Hub Calls"
         for line in [
             "    pub const SHORT: &str = \"Hub\";\n",
             "    pub const LABEL: &str = \"boxes.example.invalid\";\n",
+            "    pub const APP: &str = \"signin.example.invalid\";\n",
+            "    pub const NAMESERVERS: &[&str] = &[\"ns1.example.invalid\", \"ns2.example.invalid\", \"ns3.example.invalid\"];\n",
+            "    pub const EDGE_KEYS: &[crate::EdgeKey] = &[crate::EdgeKey { kid: \"hub-edge-app-test\", pubkey: \"Zb8VH8+/olXeNGusVxNBY6bOcCn2rH3pjFf5uBNF91Y=\" }];\n",
+            "    pub const APP_UPDATES: Option<&str> = Some(\"https://apps.example.invalid\");\n",
+            "    pub const SITE_HOST: &str = \"example.invalid\";\n",
+            "macro_rules! box_zone {\n    () => {\n        \"boxes.example.invalid\"\n    };\n}\n",
+            "macro_rules! app_zone {\n    () => {\n        \"signin.example.invalid\"\n    };\n}\n",
+            "macro_rules! site_host {\n    () => {\n        \"example.invalid\"\n    };\n}\n",
             "    pub const CONNECT: &str = \"https://connect.example.invalid\";\n",
             "    pub const RELAY_HOST: &str = \"relay.example.invalid\";\n",
             "    pub const DAEMON: &str = \"https://updates.example.invalid/daemon-latest.json\";\n",
@@ -2778,9 +2962,19 @@ call_name = "Hub Calls"
             lockup: s("AB by Initech"),
             server: s("AB Server"),
             login: s("Initech Account"),
-            label_zone: s("ab.example.invalid"),
+            label_zone: s("box.ab.example.invalid"),
+            app_zone: s("app.ab.example.invalid"),
+            nameservers: vec![s("ns1.example.invalid"), s("ns2.example.invalid")],
+            edge_keys: vec![(s("ab-edge-app-test"), s("Zb8VH8+/olXeNGusVxNBY6bOcCn2rH3pjFf5uBNF91Y="))],
+            connect: s("https://connect.example.invalid"),
+            cert: s("https://cert.example.invalid/cert"),
+            push: s("https://push.example.invalid"),
+            relay: s("relay.example.invalid"),
+            relay_list: s("https://example.invalid/api/tunnel/relays"),
+            web_api: s("https://api.example.invalid"),
             daemon_feed: s("https://updates.example.invalid/ab/daemon-latest.json"),
             downloads: s("https://updates.example.invalid/ab/download"),
+            app_updates: None,
             update_feed: Some(s("https://updates.example.invalid/ab/latest.json")),
             bundle_id: s("invalid.example.ab.app"),
             home: s(".ab"),
@@ -2799,12 +2993,12 @@ call_name = "Hub Calls"
             ..base.clone()
         };
         assert_eq!(got, want);
-        // Left out, so the default brand's: our control endpoints (on
-        // purpose), the program and unit names, the other links, the
-        // sender. (Its home is its own: a brand that isn't ours sets it.)
+        // Left out, so the default brand's: the program and unit names,
+        // the other links, the sender. (Its home and its control endpoints
+        // are its own: a brand that isn't ours sets them.)
         assert_eq!(
-            (&got.connect, &got.binary_prefix, &got.terms, &got.system_from),
-            (&base.connect, &base.binary_prefix, &base.terms, &base.system_from)
+            (&got.binary_prefix, &got.terms, &got.system_from),
+            (&base.binary_prefix, &base.terms, &base.system_from)
         );
         // System mail comes from each box's own server name by default.
         assert_eq!(base.system_from, format!("noreply@{SERVER_SLOT}"));
@@ -2843,6 +3037,10 @@ call_name = "Hub Calls"
         }
         for (key, field) in [
             ("daemon", "feeds.daemon"),
+            ("app_updates", "feeds.app_updates"),
+            ("app", "zones.app"),
+            ("nameservers", "zones.nameservers"),
+            ("edge_keys", "zones.edge_keys"),
             ("contact_email", "links.contact_email"),
             ("repo", "links.repo"),
         ] {
@@ -2877,6 +3075,20 @@ call_name = "Hub Calls"
             ("label = \"boxes.example.invalid\"", "label = \"Boxes.Example\"", "zones.label \"Boxes.Example\" must be a domain name"),
             ("label = \"boxes.example.invalid\"", "label = \"example\"", "zones.label \"example\" must be a domain name"),
             ("label = \"boxes.example.invalid\"", "label = \"boxes.example.invalid\"\ninternal = true", "[zones] holds a key it does not know: internal"),
+            ("app = \"signin.example.invalid\"", "app = \"Signin\"", "zones.app \"Signin\" must be a domain name"),
+            ("app = \"signin.example.invalid\"", "app = \"boxes.example.invalid\"", "zones.app \"boxes.example.invalid\" is zones.label: the sign-in edge's zone is a zone of its own"),
+            ("\"ns2.example.invalid\", \"ns3.example.invalid\"]", "]", "zones.nameservers must be a list of two or more domain names"),
+            ("\"ns2.example.invalid\", \"ns3.example.invalid\"]", "\"ns1.example.invalid\"]", "zones.nameservers lists ns1.example.invalid twice"),
+            ("\"ns2.example.invalid\", \"ns3.example.invalid\"]", "\"NS2\"]", "zones.nameservers[1] \"NS2\" must be a domain name"),
+            ("\"ns2.example.invalid\", \"ns3.example.invalid\"]", "7]", "zones.nameservers[1] must be a string"),
+            ("edge_keys = [{ kid = \"hub-edge-app-test\", pubkey = \"Zb8VH8+/olXeNGusVxNBY6bOcCn2rH3pjFf5uBNF91Y=\" }]", "edge_keys = []", "zones.edge_keys must be a list of { kid, pubkey } tables, at least one"),
+            ("pubkey = \"Zb8VH8+/olXeNGusVxNBY6bOcCn2rH3pjFf5uBNF91Y=\"", "pubkey = \"Zb8VH8+/olXeNGusVxNBY6bOcCn2rH3pjFf5\"", "zones.edge_keys[0].pubkey is not an Ed25519 public key: standard base64 of 32 bytes"),
+            ("pubkey = \"Zb8VH8+/olXeNGusVxNBY6bOcCn2rH3pjFf5uBNF91Y=\"", "pubkey = \"RWS4JDzahH23JaLG/sJZ6ECPc58g2hi5jkdAVvOH/XPJXUPnFf/6A99m\"", "zones.edge_keys[0].pubkey is not an Ed25519 public key"),
+            ("kid = \"hub-edge-app-test\"", "kid = \"hub edge\"", "zones.edge_keys[0].kid \"hub edge\" must be 1 to 64 letters, digits, dots, dashes and underscores"),
+            ("kid = \"hub-edge-app-test\",", "kid = \"hub-edge-app-test\", why = \"x\",", "zones.edge_keys[0] holds a key it does not know: why"),
+            ("F91Y=\" }]", "F91Y=\" }, { kid = \"hub-edge-app-test\", pubkey = \"7gwQ5YtbNB3Qqyp/Ozb5s2X0Y7wbSoiylc2vi95qkZo=\" }]", "zones.edge_keys lists the kid hub-edge-app-test twice"),
+            ("F91Y=\" }]", "F91Y=\" }, { kid = \"hub-2\", pubkey = \"Zb8VH8+/olXeNGusVxNBY6bOcCn2rH3pjFf5uBNF91Y=\" }]", "zones.edge_keys lists one key twice (hub-edge-app-test and hub-2)"),
+            ("app_updates = \"https://apps.example.invalid\"", "app_updates = \"http://apps.example.invalid\"", "feeds.app_updates \"http://apps.example.invalid\" must be an https URL"),
             ("connect = \"https://connect.example.invalid\"", "connect = \"http://connect.example.invalid\"", "control.connect \"http://connect.example.invalid\" must be an https URL"),
             ("connect = \"https://connect.example.invalid\"", "connect = \"https://connect.example.invalid/a b\"", "control.connect \"https://connect.example.invalid/a b\" must be an https URL"),
             ("connect = \"https://connect.example.invalid\"", "connect = \"https://connect.example.invalid:8443\"", "must be an https URL"),
@@ -3376,6 +3588,7 @@ call_name = "Hub Calls"
             ("names.company", &b.fields.company, &base.company),
             ("names.login", &b.fields.login, &base.login),
             ("zones.label", &b.fields.label_zone, &base.label_zone),
+            ("zones.app", &b.fields.app_zone, &base.app_zone),
             ("links.site", &b.fields.site, &base.site),
             (
                 "links.support_email",
@@ -3417,6 +3630,13 @@ call_name = "Hub Calls"
         format!("{}{}{}", &GOOD[..line_at], to, &GOOD[line_at + line.len() + 1..])
     }
 
+    /// `GOOD` with one whole `[table]` taken out.
+    fn good_without(table: &str) -> String {
+        let at = GOOD.find(&format!("[{table}]\n")).unwrap_or_else(|| panic!("GOOD has [{table}]"));
+        let end = GOOD[at + 1..].find("\n[").map(|e| at + e + 2).unwrap_or(GOOD.len());
+        format!("{}{}", &GOOD[..at], &GOOD[end..])
+    }
+
     /// A brand that isn't ours leaves out none of the fields that name us
     /// or reach us: each one left out is refused, naming it. Left out, a
     /// partner's build would show our company, our sign-in name, our site
@@ -3434,9 +3654,12 @@ call_name = "Hub Calls"
             );
         }
         for (i, field) in SETS_ON_PURPOSE.iter().enumerate() {
+            // [control] is all six or none: control.connect is left out
+            // with its table (a table without it is refused for that).
+            let text = if *field == "control.connect" { good_without("control") } else { good_setting(field, None) };
             refused(
                 &format!("not-ours-unset-{i}"),
-                &good_setting(field, None),
+                &text,
                 &format!("{field} is missing: a brand that isn't ours sets it on purpose (the default brand's is ours)"),
             );
         }
@@ -3486,7 +3709,9 @@ call_name = "Hub Calls"
                 .to_string()
         };
         for (i, field) in SETS_ITS_OWN.iter().enumerate() {
-            if *field == "update.keys" {
+            // Lists, below. Our app zone is refused by the password rule
+            // first (xy_with_a_k2_dev_app_zone_is_refused).
+            if ["update.keys", "zones.edge_keys", "zones.app"].contains(field) {
                 continue;
             }
             let v = ours(field);
@@ -3636,6 +3861,7 @@ call_name = "Hub Calls"
             ("names.company", &xy.fields.company, &base.company),
             ("names.login", &xy.fields.login, &base.login),
             ("zones.label", &xy.fields.label_zone, &base.label_zone),
+            ("zones.app", &xy.fields.app_zone, &base.app_zone),
             ("links.site", &xy.fields.site, &base.site),
             (
                 "links.support_email",
@@ -3673,24 +3899,24 @@ call_name = "Hub Calls"
         }
         refused(
             "control-empty",
-            &format!("{GOOD}[control]\n"),
+            &format!("{}[control]\n", good_without("control")),
             "[control] leaves out relay, relay_list, connect, cert, push, web_api",
         );
     }
 
-    /// brand/xy has no [control]: it resolves to exactly our six control
-    /// addresses, the ones `the_service_addresses_are_what_they_were`
-    /// (k2-client's hosts module) spells out.
+    /// brand/k5 (ours) has no [control]: it resolves to exactly our six
+    /// control addresses, the ones `the_service_addresses_are_what_they_were`
+    /// (k2-client's hosts module) spells out. Only ours may leave it out.
     #[test]
     fn a_brand_with_no_control_table_has_our_six_addresses() {
-        let xy = std::fs::read_to_string(repo("brand/xy/brand.toml")).expect("read brand/xy");
-        let doc: toml::Table = toml::from_str(&xy).expect("brand/xy is TOML");
+        let k5 = std::fs::read_to_string(repo("brand/k5/brand.toml")).expect("read brand/k5");
+        let doc: toml::Table = toml::from_str(&k5).expect("brand/k5 is TOML");
         assert!(
             doc.get("control").is_none(),
-            "brand/xy leaves [control] out"
+            "brand/k5 leaves [control] out"
         );
-        let f = load(&repo("brand/xy/brand.toml"), &default_file())
-            .expect("brand/xy loads")
+        let f = load(&repo("brand/k5/brand.toml"), &default_file())
+            .expect("brand/k5 loads")
             .fields;
         let hosts =
             std::fs::read_to_string(repo("crates/k2-client/src/hosts.rs")).expect("read hosts.rs");

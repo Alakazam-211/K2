@@ -91,7 +91,22 @@ same list crates/k2-brand refuses at build time. Left out (required) or set
 to the default brand's own value (ours), a partner's build would show our
 company, our sign-in name, our site, our support or contact address or our
 source repo, or take our updates. A link there may be "" (none). The fields in SETS_ON_PURPOSE
-(mail.postal, the phone app) are required too, but may be ours.
+(mail.postal, the phone app, the nameservers, the App update host and
+control.connect, which brings all six of [control]) are required too, but
+may be ours.
+
+Such a brand also keeps its names apart from ours and from its own boxes:
+zones.app (the sign-in edge, where a password is typed) is not k2.dev or
+k5.dev nor under either (password); zones.label is not either; the host of
+links.site and the domains of the support and contact addresses and of
+mail.system_from are not the box zone or the sign-in zone nor under one,
+nor ours (subzone); no value anywhere in its file names k2.dev (k2dev; its
+[control] and its nameservers may name k5.dev, our shared services). In
+every brand zones.app is not zones.label (zones), and its edge keys are no
+other brand file's in brand/ (shared); a brand that isn't ours carries
+none of ours (ours), and --hosted refuses the template's test-only edge key
+(testkey). EDGE_KEYS_RULE says what the edge keys are and how they are
+kept. One finding per field: the first rule it breaks.
 
 --hosted also checks a brand (not ours) as the brand of a hosted box: every
 other field such a box needs is set (hosted), the links that may not be
@@ -339,9 +354,9 @@ TABLES = {
     "cli": None,
     "package": None,
     "update": ("keys",),
-    "zones": ("label",),
+    "zones": ("label", "app", "nameservers", "edge_keys"),
     "control": ("connect", "cert", "push", "relay", "relay_list", "web_api"),
-    "feeds": ("daemon", "downloads"),
+    "feeds": ("daemon", "downloads", "app_updates"),
     "machine": ("home", "binary_prefix", "unit_prefix", "port_offset", "env_prefix"),
     "install": ("agent_hooks", "system_helpers", "takeover", "path_links"),
     "look": ("icons", "accent"),
@@ -355,10 +370,11 @@ TABLES = {
 FIELD_SHAPES = {
     "names.short": "name", "names.company": "name", "names.lockup": "name",
     "names.server": "name", "names.login": "name",
-    "zones.label": "domain",
+    "zones.label": "domain", "zones.app": "domain", "zones.nameservers": "domains",
+    "zones.edge_keys": "edgekeys",
     "control.connect": "url", "control.cert": "url", "control.push": "url",
     "control.relay": "domain", "control.relay_list": "url", "control.web_api": "url",
-    "feeds.daemon": "url", "feeds.downloads": "url",
+    "feeds.daemon": "url", "feeds.downloads": "url", "feeds.app_updates": "url?",
     "update.keys": "keys",
     "machine.home": "home", "machine.binary_prefix": "prefix", "machine.unit_prefix": "prefix",
     "machine.port_offset": "offset", "machine.env_prefix": "envprefix",
@@ -379,12 +395,22 @@ FIELD_SHAPES = {
 # until then only --hosted asks for it.
 SETS_ITS_OWN = (
     "package.bundle_id", "machine.home",
-    "names.company", "names.login", "zones.label", "links.site", "links.support_email",
+    "names.company", "names.login", "zones.label", "zones.app", "zones.edge_keys", "links.site",
+    "links.support_email",
     "links.contact_email", "links.repo", "links.dashboard", "links.feedback", "feeds.daemon",
     "feeds.downloads",
     "package.update_feed", "update.keys",
 )
-SETS_ON_PURPOSE = ("mail.postal", "phone.bundle_id", "phone.team_id", "phone.push_topic")
+SETS_ON_PURPOSE = ("mail.postal", "phone.bundle_id", "phone.team_id", "phone.push_topic",
+                   "zones.nameservers", "feeds.app_updates", "control.connect")
+# The zones that are ours. A brand that isn't ours names no box, sign-in
+# edge, site or mail under them (crates/k2-brand's OUR_ZONES).
+OUR_ZONES = ("k2.dev", "k5.dev")
+# The rule for zones.edge_keys, word for word as crates/k2-brand's
+# EDGE_KEYS_RULE (its test reads this line).
+EDGE_KEYS_RULE = "zones.edge_keys is the trust root for password logins: a box takes a password login only when the sign-in edge signed it with one of these keys. Each private half is generated where the edge runs (our relays, for a brand that isn't ours), one key per app zone; it is never put in a repo, a CI log, a command's arguments or a message, and only the edge proxy's user can read it. Its custody is recorded: who generated it, where, and how it rotates. A rotation adds the new kid first and removes the old one after. Each key is the brand's own: never one of ours, never another brand's"
+# A value that names k2.dev: the name itself or a name under it, in any case.
+NAMES_K2_DEV = re.compile(r"(?<![a-z0-9-])k2\.dev(?![a-z0-9-])(?!\.[a-z0-9-])", re.IGNORECASE)
 # What a hosted box of a brand (not ours) needs set. The links in
 # HOSTED_SOME may not be "" either; the fields in HOSTED_NOT_OURS may not
 # be the default brand's own value.
@@ -473,12 +499,48 @@ def key_problem(keys):
     return None
 
 
+def edge_keys_problem(keys):
+    if not isinstance(keys, list) or not keys:
+        return "a list of { kid, pubkey } tables, at least one"
+    import base64, binascii
+    kids, lines = set(), set()
+    for i, k in enumerate(keys):
+        if not isinstance(k, dict) or set(k) != {"kid", "pubkey"} or not all(isinstance(k[x], str) for x in k):
+            return f"[{i}] must be a table of kid and pubkey, both strings"
+        if not re.fullmatch(r"[A-Za-z0-9._-]{1,64}", k["kid"]):
+            return f"[{i}].kid {k['kid']!r} must be 1 to 64 letters, digits, dots, dashes and underscores"
+        raw = b""
+        if re.fullmatch(r"[A-Za-z0-9+/]+={0,2}", k["pubkey"]) and len(k["pubkey"]) % 4 == 0:
+            try:
+                raw = base64.b64decode(k["pubkey"], validate=True)
+            except (binascii.Error, ValueError):
+                raw = b""
+        if len(raw) != 32:
+            return f"[{i}].pubkey is not an Ed25519 public key: standard base64 of 32 bytes"
+        if k["kid"] in kids:
+            return f"lists the kid {k['kid']} twice"
+        if k["pubkey"] in lines:
+            return f"lists one key twice ({k['kid']} and another kid): every kid has its own key"
+        kids.add(k["kid"])
+        lines.add(k["pubkey"])
+    return None
+
+
 def shape_problem(shape, v, ours):
     """Why `v` is not of `shape`, or None."""
     if shape == "bool":
         return None if isinstance(v, bool) else "true or false"
     if shape == "keys":
         return key_problem(v)
+    if shape == "edgekeys":
+        return edge_keys_problem(v)
+    if shape == "domains":
+        if not isinstance(v, list) or len(v) < 2 or not all(isinstance(x, str) for x in v):
+            return "a list of two or more domain names in lower case"
+        bad = next((x for x in v if not is_domain(x)), None)
+        if bad is not None:
+            return f"a list of domain names in lower case ({bad!r} is not one)"
+        return None if len(set(v)) == len(v) else "a list of domain names, none twice"
     if shape == "offset":
         ok = isinstance(v, int) and not isinstance(v, bool) and (v == 0 or 4 <= v <= 120)
         return None if ok else "0 or 4 to 120 (the fixed ports 38471-38474 move by it)"
@@ -614,15 +676,163 @@ def not_ours_findings(doc, default):
                         out.append((field, "ours", f"holds the default brand's own update key {o.get('key_id')}: "
                                                    "a brand that isn't ours sets its own"))
             continue
+        if field == "zones.edge_keys":
+            for k, (who, o) in same_edge_keys(v, our_edge_keys(default)):
+                out.append((field, "ours", f"holds {who}'s own edge key {o.get('kid')} (by its kid or its key): "
+                                           f"a brand that isn't ours sets its own. {EDGE_KEYS_RULE}"))
+            continue
         if v != "" and v == theirs:
             out.append((field, "ours", f"is the default brand's own value {json.dumps(v)}: "
                                        "a brand that isn't ours sets its own"))
     return out
 
 
-def field_findings(doc, ours, hosted, default):
+def same_edge_keys(mine, theirs):
+    """(my key, (whose, their key)) for each of `mine` that shares a kid or
+    a key with one of `theirs` ([(whose, key)])."""
+    out = []
+    for k in mine if isinstance(mine, list) else []:
+        for who, o in theirs:
+            if isinstance(k, dict) and isinstance(o, dict) and (
+                    k.get("kid") == o.get("kid") or k.get("pubkey") == o.get("pubkey")):
+                out.append((k, (who, o)))
+    return out
+
+
+def our_edge_keys(default):
+    """[(whose, key)]: the edge keys of our brands (brand/k2, brand/k5,
+    brand/k5-preview), each its own or, left out, the default brand's."""
+    _, base = field_value(default, "zones.edge_keys")
+    out = [("the default brand", k) for k in base or []]
+    for bid in sorted(OUR_IDS):
+        folder = os.path.join(HERE, "brand", bid)
+        if bid == default.get("id") or not os.path.isfile(os.path.join(folder, "brand.toml")):
+            continue
+        present, keys = field_value(read_doc(folder), "zones.edge_keys")
+        if present:
+            out += [(f"brand {bid}", k) for k in keys or []]
+    return out
+
+
+def at_or_under(host, zone):
+    return host == zone or host.endswith("." + zone)
+
+
+def our_zone_of(host):
+    return next((z for z in OUR_ZONES if isinstance(host, str) and at_or_under(host, z)), None)
+
+
+def password_findings(doc):
+    """The password rule, for a brand that isn't ours: a password is typed on
+    the sign-in edge, so zones.app is under the brand's own domain."""
+    _, app = field_value(doc, "zones.app")
+    z = our_zone_of(app)
+    if not z:
+        return []
+    return [("zones.app", "password", f"is {z} or a name under it: a password is typed on the sign-in edge, so a brand "
+                                      "that isn't ours puts its app zone under its own domain, never k2.dev or k5.dev")]
+
+
+def zone_findings(doc):
+    """(field, rule, why) for a brand that isn't ours: the box zone rules
+    (subzone: its boxes under its own domain; its site and mail never its box
+    zone or its sign-in edge's zone, nor a name under either, nor ours) and
+    any value in the file that names k2.dev (k2dev). k5.dev may stay in
+    [control] and the nameservers: our shared services."""
+    out = []
+    _, label = field_value(doc, "zones.label")
+    _, app = field_value(doc, "zones.app")
+    z = our_zone_of(label)
+    if z:
+        out.append(("zones.label", "subzone", f"is {z} or a name under it: a brand that isn't ours names its boxes "
+                                              "under its own domain, never k2.dev or k5.dev"))
+    zones = [(f, v) for f, v in (("zones.label", label), ("zones.app", app)) if isinstance(v, str)]
+    names = []
+    _, site = field_value(doc, "links.site")
+    if isinstance(site, str) and site.startswith("https://"):
+        names.append(("links.site", "its host", site[len("https://"):].split("/")[0]))
+    for field in ("links.support_email", "links.contact_email", "mail.system_from"):
+        _, addr = field_value(doc, field)
+        # {server} is each box's own name, under the box zone on purpose.
+        if isinstance(addr, str) and "@" in addr and addr.rsplit("@", 1)[1] != "{server}":
+            names.append((field, "its domain", addr.rsplit("@", 1)[1]))
+    for field, what, name in names:
+        hit = next(((zf, zone) for zf, zone in zones if at_or_under(name, zone)), None)
+        if hit:
+            out.append((field, "subzone", f"{what} {name!r} is {hit[0]} {hit[1]!r} or a name under it: the brand's site "
+                                          "and mail never share a name with its boxes or its sign-in edge, whose zones "
+                                          "hold its customers' names"))
+        elif our_zone_of(name):
+            out.append((field, "subzone", f"{what} {name!r} is {our_zone_of(name)} or a name under it: a brand that "
+                                          "isn't ours has its site and mail under its own domain"))
+
+    def strings(path, v):
+        if isinstance(v, str):
+            yield path, v
+        elif isinstance(v, list):
+            for i, x in enumerate(v):
+                yield from strings(f"{path}[{i}]", x)
+        elif isinstance(v, dict):
+            for k, x in v.items():
+                yield from strings(f"{path}.{k}" if path else k, x)
+
+    for path, s in strings("", doc):
+        if NAMES_K2_DEV.search(s):
+            field = ".".join(path.split("[")[0].split(".")[:2])
+            out.append((field, "k2dev", f"{path} {s!r} names k2.dev: a brand that isn't ours names k2.dev nowhere in its "
+                                        "file (its [control] may be our shared services' k5.dev twins, and its "
+                                        "nameservers ours under k5.dev)"))
+    return out
+
+
+def shared_edge_key_findings(doc, folder):
+    """Every zone has its own edge key: this brand's are no other brand
+    file's in this repo's brand/ (by kid or by key)."""
+    present, keys = field_value(doc, "zones.edge_keys")
+    if not present:
+        return []
+    top = os.path.join(HERE, "brand")
+    theirs = []
+    for d in sorted(os.listdir(top)):
+        other = os.path.join(top, d)
+        if not os.path.isfile(os.path.join(other, "brand.toml")) or os.path.realpath(other) == folder:
+            continue
+        has, ks = field_value(read_doc(other), "zones.edge_keys")
+        if has:
+            theirs += [(f"brand {d}", k) for k in ks or []]
+    return [("zones.edge_keys", "shared", f"holds {who}'s edge key {o.get('kid')} (by its kid or its key): every "
+                                          f"zone has its own key. {EDGE_KEYS_RULE}")
+            for _, (who, o) in same_edge_keys(keys, theirs)]
+
+
+def template_edge_keys():
+    """The distributor template's [zones] edge_keys: (kids, keys)."""
+    path = os.path.join(HERE, TEMPLATE_BRAND)
+    try:
+        with open(path, "rb") as f:
+            keys = tomllib.load(f)["zones"]["edge_keys"]
+        return {k["kid"] for k in keys}, {k["pubkey"] for k in keys}
+    except (OSError, KeyError, TypeError) as e:
+        sys.exit(f"brand lint: can't read the template's test-only edge key from {TEMPLATE_BRAND} ({e}): "
+                 "the --hosted edge key check did not run")
+
+
+def field_findings(doc, ours, hosted, default, folder=None):
     """(field, rule, why) for every other field: unknown tables and keys,
-    shapes, the machine names, and with `hosted` what a hosted box needs."""
+    shapes, the machine names, the zones and edge keys, and with `hosted`
+    what a hosted box needs. One finding per field: the first rule it
+    breaks (a k2.dev value that is also ours is named once, as ours)."""
+    out = field_findings_all(doc, ours, hosted, default, folder)
+    seen, kept = set(), []
+    for f in out:
+        if f[0] in seen:
+            continue
+        seen.add(f[0])
+        kept.append(f)
+    return kept
+
+
+def field_findings_all(doc, ours, hosted, default, folder):
     out = []
     for key, value in doc.items():
         if key.startswith("root_helper"):
@@ -664,9 +874,27 @@ def field_findings(doc, ours, hosted, default):
                 out.append((field, "machine", f"is its own ({v!r}) but [package] bundle_id makes the default brand's ids: "
                             "two homes would share launchd labels and keychain items"))
     out += control_findings(doc, doc.get("id"), ours, default.get("id"))
+    # The sign-in edge's zone is its own, in every brand.
+    _, app = field_value(doc, "zones.app")
+    _, label = field_value(doc, "zones.label")
+    _, base_app = field_value(default, "zones.app")
+    _, base_label = field_value(default, "zones.label")
+    app, label = (base_app if app is None else app), (base_label if label is None else label)
+    if isinstance(app, str) and app == label:
+        out.append(("zones.app", "zones", f"is zones.label ({app!r}): the sign-in edge's zone is a zone of its own, "
+                                          "beside the box zone"))
     if not ours:
+        out += password_findings(doc)
         out += not_ours_findings(doc, default)
+        out += zone_findings(doc)
+    out += shared_edge_key_findings(doc, folder or os.path.realpath("."))
     if hosted and not ours:
+        eids, elines = template_edge_keys()
+        for k in (doc.get("zones") or {}).get("edge_keys") or []:
+            if isinstance(k, dict) and (k.get("kid") in eids or k.get("pubkey") in elines):
+                out.append(("zones.edge_keys", "testkey",
+                            f"holds the distributor template's test-only edge key {k.get('kid')}: its private half "
+                            "was never kept; put the kid and key you are given for your app zone here"))
         # A partner build never carries the shell CLI. Left
         # out, cli.no_bash is true (k2-brand and brand-values.mjs read it so).
         if (doc.get("cli") or {}).get("no_bash") is False:
@@ -804,7 +1032,7 @@ def lint_brand(folder, live, registry=None, hosted=False):
                 for rule, why in host_findings(name) + package_findings(name, ok):
                     findings.append((what, name, rule, why))
     default = read_doc(os.path.join(HERE, "brand", "k2"))
-    for field, rule, why in field_findings(read_doc(folder), is_ours(brand), hosted, default):
+    for field, rule, why in field_findings(read_doc(folder), is_ours(brand), hosted, default, brand["folder"]):
         findings.append(("field", field, rule, why))
     for what, name, rule, why in findings:
         print(f"brand lint: {brand['id']}: {what} {name}: {rule}: {why}", file=sys.stderr)

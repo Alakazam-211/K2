@@ -82,11 +82,23 @@ OWN_NAMES='company = "Initech"
 login = "Initech Account"'
 OWN_TABLES='
 [zones]
-label = "q8.example.invalid"
+label = "box.q8.example.invalid"
+app = "app.q8.example.invalid"
+nameservers = ["ns1.example.invalid", "ns2.example.invalid"]
+edge_keys = [{ kid = "q8-edge-app-test", pubkey = "Zb8VH8+/olXeNGusVxNBY6bOcCn2rH3pjFf5uBNF91Y=" }]
+
+[control]
+relay = "relay.example.invalid"
+relay_list = "https://relay-list.example.invalid"
+connect = "https://connect.example.invalid"
+cert = "https://cert.example.invalid"
+push = "https://push.example.invalid"
+web_api = "https://web-api.example.invalid"
 
 [feeds]
 daemon = "https://updates.example.invalid/q8/daemon-latest.json"
 downloads = "https://updates.example.invalid/q8/download"
+app_updates = ""
 
 [package]
 bundle_id = "invalid.example.q8.app"
@@ -114,8 +126,9 @@ bundle_id = "invalid.example.q8"
 team_id = "ABCDE12345"
 push_topic = "invalid.example.q8"
 '
-REQUIRED_OWN="package.bundle_id machine.home names.company names.login zones.label links.site links.support_email links.contact_email links.repo links.dashboard links.feedback feeds.daemon feeds.downloads package.update_feed update.keys"
-REQUIRED_SET="mail.postal phone.bundle_id phone.team_id phone.push_topic"
+REQUIRED_OWN="package.bundle_id machine.home names.company names.login zones.label zones.app zones.edge_keys links.site links.support_email links.contact_email links.repo links.dashboard links.feedback feeds.daemon feeds.downloads package.update_feed update.keys"
+REQUIRED_SET="mail.postal phone.bundle_id phone.team_id phone.push_topic zones.nameservers feeds.app_updates control.connect"
+REQUIRED_N=24
 brand() { # brand <folder> <id> <command> <product> [<alias>...]: names and the fields above
     bare "$@"
     local f="$T/$1/brand.toml"
@@ -140,6 +153,17 @@ if head in lines:
 elif value != "-":
     lines += ["", head, f"{key} = {value}", ""]
 open(path, "w", encoding="utf-8").write("\n".join(lines))
+' "$@"
+}
+# drop_table <file> <table>: the whole [table] taken out.
+drop_table() {
+    python3 -c '
+import sys
+path, table = sys.argv[1:]
+lines = open(path, encoding="utf-8").read().split("\n")
+at = lines.index(f"[{table}]")
+end = next((i for i in range(at + 1, len(lines)) if lines[i].startswith("[")), len(lines))
+open(path, "w", encoding="utf-8").write("\n".join(lines[:at] + lines[end:]))
 ' "$@"
 }
 brand good q8 q8 "Initech Hub"
@@ -211,22 +235,10 @@ while IFS=$'\t' read -r field value want; do
     rows=$((rows + 1))
     table="${field%%.*}"
     brand "f$rows" q8 q8 "Initech Hub"
-    if [ "$table" = control ]; then
-        # [control] is all six or none: the row's key on a whole table.
-        {
-            printf '\n[control]\n'
-            for k in relay relay_list connect cert push web_api; do
-                case "$k" in "${field#*.}") [ "$value" = - ] || printf '%s = %s\n' "$k" "$value" ;;
-                    relay) printf 'relay = "relay.example.invalid"\n' ;;
-                    *) printf '%s = "https://%s.example.invalid"\n' "$k" "${k//_/-}" ;;
-                esac
-            done
-        } >> "$T/f$rows/brand.toml"
-    else
-        # Into the table when the scratch brand has it (it sets the
-        # fields a brand that isn't ours must), else a new table.
-        set_field "$T/f$rows/brand.toml" "$table" "${field#*.}" "$value"
-    fi
+    # Into the table when the scratch brand has it (it sets the fields a
+    # brand that isn't ours must, [control] whole among them), else a new
+    # table.
+    set_field "$T/f$rows/brand.toml" "$table" "${field#*.}" "$value"
     lint "$T/f$rows"
     if [ "$want" = ok ]; then
         [ "$rc" = 0 ] || die "the fields table: $field = $value: want ok, got: $out"
@@ -251,18 +263,20 @@ lint "$T/f-rh"
 # ── --hosted: what a hosted box of a brand needs ──────────────────────
 lint "$HERE/brand/xy" --hosted
 [ "$rc" = 0 ] && [[ "$out" == *"ok (the written lists, the hosted fields)"* ]] || die "brand/xy --hosted: $out"; ok
-# The template is whole but for its test-only update key: --hosted (a
-# release's lint) refuses that key and nothing else.
+# The template is whole but for its test-only update key and edge key:
+# --hosted (a release's lint) refuses those two and nothing else.
 lint "$HERE/templates/distributor/brand" --hosted
 [ "$rc" = 1 ] && [[ "$out" == *"field update.keys: testkey: holds the distributor template's test-only key"* ]] \
-    && [[ "$out" == *"REFUSED (1 finding(s))"* ]] || die "the template --hosted: $out"; ok
+    && [[ "$out" == *"field zones.edge_keys: testkey: holds the distributor template's test-only edge key globex-edge-app-test"* ]] \
+    && [[ "$out" == *"REFUSED (2 finding(s))"* ]] || die "the template --hosted: $out"; ok
 lint "$HERE/templates/distributor/brand"; [ "$rc" = 0 ] || die "the template without --hosted: $out"; ok
-# With a key of its own it passes; the same key by its line alone is still refused.
+# With keys of its own it passes; the same key by its line alone is still refused.
 cp -R "$HERE/templates/distributor/brand" "$T/h-own"
 tkey="$(sed -n 's/.*key_id = "\([0-9A-F]*\)", pubkey = "\([^"]*\)".*/\1 \2/p' "$HERE/templates/distributor/brand/brand.toml")"
 [ -n "$tkey" ] || die "the template has no update key line"
 own_id=25B77D84DA3C24B8 own_line=RWS4JDzahH23JaLG/sJZ6ECPc58g2hi5jkdAVvOH/XPJXUPnFf/6A99m
 sed -i.bak -e "s#key_id = \"${tkey%% *}\", pubkey = \"${tkey#* }\"#key_id = \"$own_id\", pubkey = \"$own_line\"#" "$T/h-own/brand.toml" && rm -f "$T/h-own/brand.toml.bak"
+set_field "$T/h-own/brand.toml" zones edge_keys '[{ kid = "h-own-edge", pubkey = "Zb8VH8+/olXeNGusVxNBY6bOcCn2rH3pjFf5uBNF91Y=" }]'
 lint "$T/h-own" --hosted
 [ "$rc" = 0 ] && [[ "$out" == *"ok (the written lists, the hosted fields)"* ]] || die "the template with its own key --hosted: $out"; ok
 # A partner's daemon and k5 carry no shell CLI: --hosted refuses
@@ -297,7 +311,7 @@ for f in $REQUIRED_SET; do
     [[ "$out" == *"field $f: required: is missing: a brand that isn't ours sets it on purpose (the default brand's is ours)"* ]] \
         || die "a bare brand names $f: $out"
 done
-[ "$(printf '%s\n' "$out" | grep -c ': required: ')" = 19 ] || die "a bare brand: 19 fields: $out"
+[ "$(printf '%s\n' "$out" | grep -c ': required: ')" = "$REQUIRED_N" ] || die "a bare brand: $REQUIRED_N fields: $out"
 [[ "$out" != *": hosted: "* ]] || die "without --hosted the hosted fields are not asked for: $out"; ok
 lint "$T/h-bare" --hosted
 [ "$rc" = 1 ] || die "a bare brand --hosted: $out"
@@ -305,7 +319,7 @@ for f in look.icons links.support_url links.terms links.privacy; do
     [[ "$out" == *"field $f: hosted: a hosted box needs it set"* ]] || die "a bare brand --hosted names $f: $out"
 done
 [ "$(printf '%s\n' "$out" | grep -c ': hosted: ')" = 4 ] || die "a bare brand --hosted: 4 more fields: $out"
-[ "$(printf '%s\n' "$out" | grep -c ': required: ')" = 19 ] || die "a bare brand --hosted: each required field once: $out"; ok
+[ "$(printf '%s\n' "$out" | grep -c ': required: ')" = "$REQUIRED_N" ] || die "a bare brand --hosted: each required field once: $out"; ok
 # System mail has no fleet-wide sender: left out, it is noreply@{server}.
 [[ "$out" != *"mail.system_from"* ]] || die "mail.system_from is not asked of a hosted brand: $out"; ok
 # A link that may not be none, and a value that is the default brand's own.
@@ -333,7 +347,12 @@ i=0
 for f in $REQUIRED_OWN $REQUIRED_SET; do
     i=$((i + 1))
     brand "n-miss-$i" q8 q8 "Initech Hub"
-    set_field "$T/n-miss-$i/brand.toml" "${f%%.*}" "${f#*.}" -
+    if [ "$f" = control.connect ]; then
+        # [control] is all six or none: connect goes with its table.
+        drop_table "$T/n-miss-$i/brand.toml" control
+    else
+        set_field "$T/n-miss-$i/brand.toml" "${f%%.*}" "${f#*.}" -
+    fi
     lint "$T/n-miss-$i"
     [ "$rc" = 1 ] && [[ "$out" == *"field $f: required: is missing: a brand that isn't ours"* ]] \
         && [[ "$out" == *"REFUSED (1 finding(s))"* ]] || die "a brand that leaves out $f: $out"
@@ -349,7 +368,7 @@ print(json.dumps(v) if isinstance(v, (str, bool)) else "")
 }
 i=0
 for f in $REQUIRED_OWN; do
-    [ "$f" = update.keys ] && continue
+    case "$f" in update.keys|zones.edge_keys) continue ;; esac # lists: below
     i=$((i + 1))
     v="$(k2val "$f")"
     [ -n "$v" ] && [ "$v" != '""' ] || die "brand/k2 has no value of ours for $f"
@@ -358,10 +377,69 @@ for f in $REQUIRED_OWN; do
     lint "$T/n-ours-$i"
     # Our bundle id with a home of its own also shares our ids (machine).
     n=1; [ "$f" = package.bundle_id ] && n=2
-    [ "$rc" = 1 ] && [[ "$out" == *"field $f: ours: is the default brand's own value $v: a brand that isn't ours sets its own"* ]] \
+    # Our app zone is named first by the password rule.
+    want="field $f: ours: is the default brand's own value $v: a brand that isn't ours sets its own"
+    [ "$f" = zones.app ] && want="field $f: password: is k2.dev or a name under it: a password is typed on the sign-in edge"
+    [ "$rc" = 1 ] && [[ "$out" == *"$want"* ]] \
         && [[ "$out" == *"REFUSED ($n finding(s))"* ]] || die "a brand that keeps our $f: $out"
 done
 ok
+# Our edge key, by its key or by its kid, and the rule's words with it.
+k2edge="$(sed -n 's/^edge_keys = \[{ kid = "\([^"]*\)", pubkey = "\([^"]*\)" }\]$/\1 \2/p' "$HERE/brand/k2/brand.toml")"
+[ -n "$k2edge" ] || die "brand/k2 has no one-line edge_keys"
+brand n-edge q8 q8 "Initech Hub"
+set_field "$T/n-edge/brand.toml" zones edge_keys "[{ kid = \"q8-edge-2\", pubkey = \"${k2edge#* }\" }]"
+lint "$T/n-edge"
+[ "$rc" = 1 ] && [[ "$out" == *"field zones.edge_keys: ours: holds the default brand's own edge key ${k2edge%% *} (by its kid or its key): a brand that isn't ours sets its own. zones.edge_keys is the trust root for password logins"* ]] \
+    && [[ "$out" == *"REFUSED (1 finding(s))"* ]] || die "a brand that carries our edge key: $out"; ok
+brand n-edge-kid q8 q8 "Initech Hub"
+set_field "$T/n-edge-kid/brand.toml" zones edge_keys "[{ kid = \"${k2edge%% *}\", pubkey = \"Zb8VH8+/olXeNGusVxNBY6bOcCn2rH3pjFf5uBNF91Y=\" }]"
+lint "$T/n-edge-kid"
+[ "$rc" = 1 ] && [[ "$out" == *"field zones.edge_keys: ours: holds the default brand's own edge key ${k2edge%% *}"* ]] \
+    || die "a brand that carries our edge kid: $out"; ok
+# Every zone has its own key: another brand file's in brand/ is refused,
+# though that brand isn't ours.
+xyedge="$(sed -n 's/^edge_keys = \[{ kid = "\([^"]*\)", pubkey = "\([^"]*\)" }\]$/\1 \2/p' "$HERE/brand/xy/brand.toml")"
+[ -n "$xyedge" ] || die "brand/xy has no one-line edge_keys"
+brand n-shared q8 q8 "Initech Hub"
+set_field "$T/n-shared/brand.toml" zones edge_keys "[{ kid = \"q8-edge-2\", pubkey = \"${xyedge#* }\" }]"
+lint "$T/n-shared"
+[ "$rc" = 1 ] && [[ "$out" == *"field zones.edge_keys: shared: holds brand xy's edge key ${xyedge%% *} (by its kid or its key): every zone has its own key"* ]] \
+    && [[ "$out" == *"REFUSED (1 finding(s))"* ]] || die "a brand that carries brand/xy's edge key: $out"; ok
+
+# ── a brand that isn't ours keeps off our zones and apart from its boxes ─
+# One scratch brand per rule; each finding names its field and its rule.
+zrule() { # zrule <tag> <table> <key> <TOML value> <the finding, in part>
+    brand "z-$1" q8 q8 "Initech Hub"
+    set_field "$T/z-$1/brand.toml" "$2" "$3" "$4"
+    lint "$T/z-$1"
+    [ "$rc" = 1 ] && [[ "$out" == *"$5"* ]] && [[ "$out" == *"REFUSED (1 finding(s))"* ]] || die "zones rule $1: $out"
+}
+zrule app-k2 zones app '"app.k2.dev"' "field zones.app: password: is k2.dev or a name under it"
+zrule app-k5 zones app '"login.k5.dev"' "field zones.app: password: is k5.dev or a name under it"
+zrule app-label zones app '"box.q8.example.invalid"' "field zones.app: zones: is zones.label ('box.q8.example.invalid'): the sign-in edge's zone is a zone of its own"
+zrule label-k5 zones label '"desk.k5.dev"' "field zones.label: subzone: is k5.dev or a name under it: a brand that isn't ours names its boxes under its own domain"
+zrule site-label links site '"https://www.box.q8.example.invalid"' "field links.site: subzone: its host 'www.box.q8.example.invalid' is zones.label 'box.q8.example.invalid' or a name under it: the brand's site and mail never share a name with its boxes"
+zrule site-app links site '"https://app.q8.example.invalid/x"' "field links.site: subzone: its host 'app.q8.example.invalid' is zones.app 'app.q8.example.invalid' or a name under it"
+zrule site-k5 links site '"https://q8.k5.dev"' "field links.site: subzone: its host 'q8.k5.dev' is k5.dev or a name under it: a brand that isn't ours has its site and mail under its own domain"
+zrule mail-label links support_email '"help@box.q8.example.invalid"' "field links.support_email: subzone: its domain 'box.q8.example.invalid' is zones.label"
+zrule mail-app links contact_email '"hello@mail.app.q8.example.invalid"' "field links.contact_email: subzone: its domain 'mail.app.q8.example.invalid' is zones.app"
+zrule from-label mail system_from '"noreply@box.q8.example.invalid"' "field mail.system_from: subzone: its domain 'box.q8.example.invalid' is zones.label"
+zrule feed-k2 feeds app_updates '"https://dl.k2.dev"' "field feeds.app_updates: k2dev: feeds.app_updates 'https://dl.k2.dev' names k2.dev: a brand that isn't ours names k2.dev nowhere in its file"
+zrule ns-k2 zones nameservers '["ns1.k5.dev", "ns2.k2.dev"]' "field zones.nameservers: k2dev: zones.nameservers[1] 'ns2.k2.dev' names k2.dev"
+zrule control-k2 control push '"https://push.k2.dev"' "field control.push: k2dev: control.push 'https://push.k2.dev' names k2.dev"
+zrule name-k2 mail system_from_name '"Hub on K2.dev"' "field mail.system_from_name: k2dev: mail.system_from_name 'Hub on K2.dev' names k2.dev"
+ok
+# k5.dev stays where it means our shared services, and {server} is each
+# box's own name: both pass.
+brand z-k5 q8 q8 "Initech Hub"
+set_field "$T/z-k5/brand.toml" zones nameservers '["ns1.k5.dev", "ns2.k5.dev"]'
+set_field "$T/z-k5/brand.toml" control connect '"https://connect.k5.dev"'
+set_field "$T/z-k5/brand.toml" mail system_from '"noreply@{server}"'
+set_field "$T/z-k5/brand.toml" links site '"https://k2.devices.example.invalid"'
+lint "$T/z-k5"; [ "$rc" = 0 ] || die "k5.dev twins, our nameservers and {server}: $out"; ok
+# Ours keep their own: brand/k2's site is its box zone, and that is ours.
+lint "$HERE/brand/k2"; [ "$rc" = 0 ] || die "brand/k2: $out"; ok
 k2key="$(sed -n 's/.*role = "primary", key_id = "\([0-9A-F]*\)", pubkey = "\([^"]*\)".*/\1 \2/p' "$HERE/brand/k2/brand.toml")"
 [ -n "$k2key" ] || die "brand/k2 has no primary update key line"
 brand n-key q8 q8 "Initech Hub"
@@ -414,6 +492,7 @@ rlint "$R2/brand/k2"
 [ "$rc" = 1 ] && [[ "$out" == *"the check of our [control] against the bash CLI did not run"* ]] || die "no bash copy: $out"; ok
 # A brand not ours may set a whole [control]; the bash rule is not its.
 brand c-own q8 q8 "Initech Hub"
+drop_table "$T/c-own/brand.toml" control
 sed -n '/^\[control\]$/,/^$/p' "$HERE/brand/k2/brand.toml" | sed 's#k2\.dev#example.invalid#' >> "$T/c-own/brand.toml"
 lint "$T/c-own"; [ "$rc" = 0 ] || die "a whole [control] on a brand not ours: $out"; ok
 

@@ -5,11 +5,14 @@
 # The answer is ok, or the rule of the field's finding: unknown (a table
 # or key the reader does not know), shape, machine (a home of its own
 # while [package] bundle_id makes the default brand's ids), control
-# ([control] is all six or none) or
-# roothelper (no brand names a root-helper key: every build ships ours).
-# A [control] row starts from a whole [control] table and sets the one key
-# to the value; - leaves that key out. The reader in crates/k2-brand refuses
-# the same shapes; the lint is stricter only on .. in look.icons.
+# ([control] is all six or none), roothelper (no brand names a root-helper
+# key: every build ships ours), ours (the default brand's own value),
+# password (a sign-in zone under k2.dev or k5.dev), zones (the sign-in zone
+# is the box zone), subzone (a box zone of ours), k2dev (a value that names
+# k2.dev) or shared (another brand file's edge key). The scratch brand sets
+# a whole [control] table; a [control] row sets the one key in it, and -
+# leaves that key out. The reader in crates/k2-brand refuses the same
+# shapes; the lint is stricter only on .. in look.icons.
 field	value	answer
 names.short	"Hub"	ok
 names.short	" Hub"	shape
@@ -23,6 +26,29 @@ zones.label	"Boxes.example.invalid"	shape
 zones.label	"example"	shape
 zones.label	"boxes.example.in1"	shape
 zones.internal	true	unknown
+zones.app	"signin.example.invalid"	ok
+zones.app	"Signin"	shape
+zones.app	"app.k2.dev"	password
+zones.app	"k5.dev"	password
+zones.app	"box.q8.example.invalid"	zones
+zones.label	"boxes.k5.dev"	subzone
+zones.nameservers	["ns1.example.invalid", "ns2.example.invalid", "ns3.example.invalid"]	ok
+zones.nameservers	["ns1.k5.dev", "ns2.k5.dev"]	ok
+zones.nameservers	["ns1.example.invalid"]	shape
+zones.nameservers	["ns1.example.invalid", "ns1.example.invalid"]	shape
+zones.nameservers	["ns1.example.invalid", "NS2"]	shape
+zones.nameservers	"ns1.example.invalid"	shape
+zones.nameservers	["ns1.k2.dev", "ns2.k2.dev"]	k2dev
+zones.edge_keys	[{ kid = "q8-edge-2", pubkey = "z21ROO4No/gxPKKCDKfIRXVKFgAJIZ0Rk3n3609b2kI=" }]	ok
+zones.edge_keys	[]	shape
+zones.edge_keys	[{ kid = "q8-edge-2", pubkey = "RWnotakey" }]	shape
+zones.edge_keys	[{ kid = "q8-edge-2", pubkey = "RWS4JDzahH23JaLG/sJZ6ECPc58g2hi5jkdAVvOH/XPJXUPnFf/6A99m" }]	shape
+zones.edge_keys	[{ kid = "q8 edge", pubkey = "z21ROO4No/gxPKKCDKfIRXVKFgAJIZ0Rk3n3609b2kI=" }]	shape
+zones.edge_keys	[{ kid = "q8-edge-2", pubkey = "z21ROO4No/gxPKKCDKfIRXVKFgAJIZ0Rk3n3609b2kI=", why = "x" }]	shape
+zones.edge_keys	[{ kid = "a", pubkey = "z21ROO4No/gxPKKCDKfIRXVKFgAJIZ0Rk3n3609b2kI=" }, { kid = "a", pubkey = "Zb8VH8+/olXeNGusVxNBY6bOcCn2rH3pjFf5uBNF91Y=" }]	shape
+zones.edge_keys	[{ kid = "a", pubkey = "z21ROO4No/gxPKKCDKfIRXVKFgAJIZ0Rk3n3609b2kI=" }, { kid = "b", pubkey = "z21ROO4No/gxPKKCDKfIRXVKFgAJIZ0Rk3n3609b2kI=" }]	shape
+zones.edge_keys	[{ kid = "k2-edge-app-2026-09", pubkey = "z21ROO4No/gxPKKCDKfIRXVKFgAJIZ0Rk3n3609b2kI=" }]	ours
+zones.edge_keys	[{ kid = "q8-edge-2", pubkey = "7gwQ5YtbNB3Qqyp/Ozb5s2X0Y7wbSoiylc2vi95qkZo=" }]	shared
 control.connect	"https://connect.example.invalid"	ok
 control.relay	-	control
 control.relay_list	-	control
@@ -41,6 +67,12 @@ control.web_api	"https://example.invalid/a b"	shape
 feeds.daemon	"https://updates.example.invalid/daemon-latest.json"	ok
 feeds.downloads	"https://updates.example.invalid/download"	ok
 feeds.downloads	"updates.example.invalid/download"	shape
+feeds.app_updates	""	ok
+feeds.app_updates	"https://apps.example.invalid"	ok
+feeds.app_updates	"http://apps.example.invalid"	shape
+feeds.app_updates	"https://dl.k2.dev"	k2dev
+control.connect	"https://connect.k5.dev"	ok
+control.connect	"https://connect.k2.dev"	k2dev
 update.keys	[{ role = "primary", key_id = "25B77D84DA3C24B8", pubkey = "RWnotakey" }]	shape
 update.keys	[{ role = "primary", key_id = "25B77D84DA3C24B8", pubkey = "RWS4JDzahH23JaLG/sJZ6ECPc58g2hi5jkdAVvOH/XPJXUPnFf/6A99m" }]	ok
 update.keys	[{ role = "primary", key_id = "0000000000000000", pubkey = "RWS4JDzahH23JaLG/sJZ6ECPc58g2hi5jkdAVvOH/XPJXUPnFf/6A99m" }]	shape

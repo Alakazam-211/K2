@@ -463,6 +463,14 @@ describe('a brand file the build can\'t use stops it, naming the field', () => {
     ['bad-email', GOOD.replace('support_email = "help@acme.example"', 'support_email = "help"'), 'links.support_email "help" must be an email address'],
     ['no-bash-text', GOOD.replace('name = "ab"\n', 'name = "ab"\nno_bash = "no"\n'), 'cli.no_bash must be true or false'],
     ['no-bash-int', GOOD.replace('name = "ab"\n', 'name = "ab"\nno_bash = 1\n'), 'cli.no_bash must be true or false'],
+    ['app-zone', `${GOOD}[zones]\napp = "App"\n`, 'zones.app "App" must be a domain name in lower case'],
+    ['ns-one', `${GOOD}[zones]\nnameservers = ["ns1.acme.example"]\n`, 'zones.nameservers must be a list of two or more domain names in lower case, none twice'],
+    ['ns-twice', `${GOOD}[zones]\nnameservers = ["ns1.acme.example", "ns1.acme.example"]\n`, 'zones.nameservers must be a list of two or more domain names in lower case, none twice'],
+    ['ns-bare', `${GOOD}[zones]\nnameservers = [ns1, ns2]\n`, 'zones.nameservers must be a list of "..." strings'],
+    ['edge-short', `${GOOD}[zones]\nedge_keys = [{ kid = "acme-edge", pubkey = "AAAA" }]\n`, 'zones.edge_keys[0].pubkey is not an Ed25519 public key: standard base64 of 32 bytes'],
+    ['edge-kid', `${GOOD}[zones]\nedge_keys = [{ kid = "acme edge", pubkey = "Zb8VH8+/olXeNGusVxNBY6bOcCn2rH3pjFf5uBNF91Y=" }]\n`, 'zones.edge_keys[0].kid "acme edge" must be 1 to 64 letters'],
+    ['edge-key', `${GOOD}[zones]\nedge_keys = [{ kid = "acme-edge", key = "x" }]\n`, 'zones.edge_keys[0] holds a key it does not know: key'],
+    ['app-updates', `${GOOD}[feeds]\napp_updates = "http://apps.acme.example"\n`, 'feeds.app_updates "http://apps.acme.example" must be an https URL'],
   ])('%s', (name, text, msg) => {
     const dir = brandFolder(name, text)
     expect(refused(['renderer', '--print', '--brand', dir])).toContain(msg)

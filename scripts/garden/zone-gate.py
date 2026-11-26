@@ -22,7 +22,9 @@ So the count can only fall. When this fails, call `hosts::box_host`,
 service address beside the others and say why in the commit.
 
 What is counted: a line under crates/ or src-tauri/src/ in a .rs file that
-has `k2.dev` outside a `//` comment. Not counted: the hosts and brand modules,
+has `k2.dev` outside a `//` comment. Not counted: the hosts and brand modules
+and the brand file reader's host rules (crates/k2-brand/src/brand_file_hosts.rs, which refuse
+our zones in a partner's brand file),
 test files (a path part named tests, benches, fuzz or fixtures, or a file
 named *_tests.rs, *_test.rs, tests.rs or test_*.rs), and everything from a
 file's first inline `#[cfg(test)] mod name {` on. A `#[cfg(test)] mod name;`
@@ -62,7 +64,9 @@ AREA_RULES = {
         "dirs": ("crates", "src-tauri/src"),
         "ext": (".rs",),
         "test_file": re.compile(r"(^tests\.rs$|_tests?\.rs$|^test_.*\.rs$)"),
-        "modules": ("crates/k2-client/src/hosts.rs", "crates/k2-client/src/brand.rs"),
+        # The brand file's reader names our zones to keep a partner brand off them.
+        "modules": ("crates/k2-client/src/hosts.rs", "crates/k2-client/src/brand.rs",
+                    "crates/k2-brand/src/brand_file_hosts.rs"),
         "ceilings": "zone-ceilings.txt",
         "use": "k2_core::hosts",
         "comment": ("//",),

@@ -25,7 +25,8 @@
 //! brand. It is a macro only, a literal for `concat!` and `const`s.
 //!
 //! The brand file's other tables come out as one module each
-//! ([`names`], [`zones`], [`control`], [`feeds`], [`machine`], [`look`],
+//! ([`names`], [`zones`] with the sign-in edge's keys as [`EdgeKey`]s,
+//! [`control`], [`feeds`], [`machine`], [`look`],
 //! [`links`], [`mail`], [`phone`], [`sew`], [`package`], [`install`]),
 //! and the app's identity made from `[package] bundle_id` comes out as
 //! [`ids`] (bundle and helper ids, launchd labels, keychain services, the
@@ -73,6 +74,17 @@ pub struct RetiredName {
     pub fish_conf: &'static str,
 }
 
+/// One of the sign-in edge's public keys (`zones.edge_keys`): the kid an
+/// edge signature names, and its Ed25519 public key in standard base64
+/// (32 bytes). [`zones::EDGE_KEYS`] says how the private halves are kept.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EdgeKey {
+    /// The key's id.
+    pub kid: &'static str,
+    /// The public key, standard base64 of 32 bytes.
+    pub pubkey: &'static str,
+}
+
 include!(concat!(env!("OUT_DIR"), "/brand.rs"));
 
 /// The brand mark a binary carries (static data; a release reads it).
@@ -116,6 +128,9 @@ mod tests {
         assert_eq!(product_name!(), PRODUCT_NAME);
         assert_eq!(login_name!(), LOGIN_NAME);
         assert_eq!(LOGIN_NAME, names::LOGIN);
+        assert_eq!(box_zone!(), zones::LABEL);
+        assert_eq!(app_zone!(), zones::APP);
+        assert_eq!(site_host!(), links::SITE_HOST);
         assert!(!PRODUCT_NAME.is_empty());
         assert!(!BRAND_ID.is_empty());
     }
@@ -197,6 +212,22 @@ mod tests {
     #[test]
     fn the_compiled_fields_have_their_shapes() {
         assert!(brand_file::is_domain(zones::LABEL), "{}", zones::LABEL);
+        assert!(brand_file::is_domain(zones::APP), "{}", zones::APP);
+        assert_ne!(zones::APP, zones::LABEL, "the sign-in edge's zone is its own");
+        assert!(zones::NAMESERVERS.len() >= 2, "{:?}", zones::NAMESERVERS);
+        for ns in zones::NAMESERVERS {
+            assert!(brand_file::is_domain(ns), "{ns}");
+        }
+        assert!(!zones::EDGE_KEYS.is_empty());
+        for k in zones::EDGE_KEYS {
+            assert!(brand_file::hosts::is_edge_kid(k.kid), "{k:?}");
+            assert_eq!(k.pubkey.len(), 44, "{k:?} is standard base64 of 32 bytes");
+        }
+        assert_eq!(links::SITE_HOST, brand_file::hosts::url_host(links::SITE));
+        assert!(brand_file::is_domain(links::SITE_HOST), "{}", links::SITE_HOST);
+        if let Some(url) = feeds::APP_UPDATES {
+            assert!(brand_file::is_https_url(url), "{url}");
+        }
         assert!(
             brand_file::is_domain(control::RELAY_HOST),
             "{}",

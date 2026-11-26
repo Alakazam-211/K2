@@ -1,6 +1,6 @@
 brand.BRAND_ID	xy
-k2_brand.zones.LABEL	desk.example.invalid
+k2_brand.zones.LABEL	box.desk.example.invalid
 node.enroll.ticket_url_ok(https://alex.k2.dev, alex)	true
 node.enroll.ticket_url_ok(https://alex.k5.dev, alex)	false
-node.enroll.ticket_url_ok(https://alex.desk.example.invalid, alex)	false
+node.enroll.ticket_url_ok(https://alex.box.desk.example.invalid, alex)	false
 node.enroll.ticket_url_ok(https://alex.example.com, alex.example.com)	true

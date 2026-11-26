@@ -8,11 +8,12 @@
 # may hold. A field you leave out is K5's own value (brand/k2 in K5's
 # repo); the README's field guide says which ones you must set. Every
 # field whose own value names K5 or reaches K5 (your company, your
-# sign-in name, your zone, your site, your support and contact addresses,
-# your source repo, your account page and feedback form, your update feeds
-# and keys) is one you must set, and not to K5's own value; so are [mail]
-# postal and [phone]. The build and `brand.sh lint` refuse a brand that
-# leaves one out, naming it.
+# sign-in name, your zones and edge keys, your site, your support and
+# contact addresses, your source repo, your account page and feedback
+# form, your update feeds and keys) is one you must set, and not to K5's
+# own value; so are [mail] postal, [phone], your nameservers, your App
+# update host and [control]. The build and `brand.sh lint` refuse a brand
+# that leaves one out, naming it.
 #
 # Before you ship, `bash scripts/brand.sh lint <this folder> --live
 # --hosted` must pass on the K5 tag you build (the pipeline runs the lint
@@ -98,9 +99,43 @@ keys = [
 ]
 
 # Where your boxes are named: <subdomain>.<label>. That is their only
-# name: a box of yours gets no second name under K5's own zone.
+# name: a box of yours gets no second name under K5's own zone. app: your
+# sign-in edge's zone (<subdomain>.<app>), where your users type their
+# passwords. Both are zones of their own under your domain: never under
+# k2.dev or k5.dev, never your site's host or a name above it, and your
+# site and mail addresses are never under either (those zones hold your
+# customers' names). nameservers: the nameservers that serve both zones
+# (ours: ns1/ns2.k5.dev).
+#
+# edge_keys: your sign-in edge's public keys, the trust root for password
+# logins: a box takes a password login only when the edge signed it with
+# one of these. Each private half is generated where the edge runs (our
+# relays), one key per app zone; it is never put in a repo, a CI log, a
+# command's arguments or a message, and only the edge proxy's user can
+# read it. Its custody is recorded: who generated it, where, and how it
+# rotates. A rotation adds the new kid first and removes the old one
+# after. Never one of K5's keys or another brand's (the build and the
+# lint refuse that). This one is a placeholder made only for tests: its
+# private half was never kept, and `brand.sh lint --hosted` refuses it;
+# put the kid and key you are given for your app zone here before you
+# ship.
 [zones]
-label = "studio.example.invalid"
+label = "box.studio.example.invalid"
+app = "app.studio.example.invalid"
+nameservers = ["ns1.k5.dev", "ns2.k5.dev"]
+edge_keys = [{ kid = "globex-edge-app-test", pubkey = "z21ROO4No/gxPKKCDKfIRXVKFgAJIZ0Rk3n3609b2kI=" }]
+
+# The shared services your boxes use: Connect, the certificate broker,
+# push, the relays, the list of relays and the website's API, under their
+# k5.dev names. You must set all six; nothing in your file may name
+# k2.dev.
+[control]
+connect = "https://connect.k5.dev"
+cert = "https://cert.k5.dev/cert"
+push = "https://push.k5.dev"
+relay = "relay.k5.dev"
+relay_list = "https://k5.dev/api/tunnel/relays"
+web_api = "https://k5.dev"
 
 # Your app's home folder in each person's home (~/.globex-studio): never
 # ours, so your app and ours never share one.
@@ -108,10 +143,13 @@ label = "studio.example.invalid"
 home = ".globex-studio"
 
 # Where your updates come from, besides [package] update_feed: the
-# headless daemon's manifest, and the folder a release's files are in.
+# headless daemon's manifest, the folder a release's files are in, and
+# where your Apps' updates are hosted (app_updates; "" turns App update
+# hosting off). You must set app_updates.
 [feeds]
 daemon = "https://updates.globex.example/studio/daemon-latest.json"
 downloads = "https://updates.globex.example/studio/download"
+app_updates = ""
 
 # Your icons and colour. icons: a folder in this brand folder. accent:
 # #RRGGBB, or leave it out for the style's own.
@@ -159,7 +197,6 @@ push_topic = "invalid.example.globex.studio"
 [sew]
 call_name = "Globex Studio"
 
-# Left out, so they are K5's own: [control] (Connect, the certificate
-# broker, push and the relays are ours; a brand that sets [control] sets
-# all six) and [machine]'s program and unit names. [machine] home (above)
-# is yours, like the bundle id: a brand that isn't ours sets both.
+# Left out, so they are K5's own: [machine]'s program and unit names.
+# [machine] home (above) is yours, like the bundle id: a brand that isn't
+# ours sets both.

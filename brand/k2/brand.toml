@@ -54,13 +54,24 @@ keys = [
 
 # Where boxes are named. label: the zone a box's name is under
 # (<label>.<zone>) until the enrolment answer names it. A partner's box
-# has its partner address only, no second name under our zone.
+# has its partner address only, no second name under our zone. app: the
+# sign-in edge's zone (<label>.<app>), where a password is typed: a zone
+# of its own, never label. nameservers: the nameservers that serve the
+# brand's zones, two or more. edge_keys: the sign-in edge's public keys
+# (the kid a signature names, and the Ed25519 public key in standard
+# base64), the trust root for password logins; crates/k2-brand
+# (EDGE_KEYS_RULE) says how their private halves are kept. Nothing reads
+# app, nameservers or edge_keys yet.
 [zones]
 label = "k2.dev"
+app = "app.k2.dev"
+nameservers = ["ns1.k2.dev", "ns2.k2.dev"]
+edge_keys = [{ kid = "k2-edge-app-2026-09", pubkey = "fVxnKKXUpYB+h+9WIjLGPZ2yXngDYs04rUak/wQIQxk=" }]
 
-# Our control endpoints. A brand that leaves these out uses ours; one that
-# sets [control] sets all six. The bash CLI keeps its own copy of connect
-# (brand lint checks this file still matches it).
+# Our control endpoints. Our other brands leave these out and use ours; a
+# brand that isn't ours must set them (all six, or none). The bash CLI
+# keeps its own copy of connect (brand lint checks this file still matches
+# it).
 [control]
 connect = "https://connect.k2.dev"
 cert = "https://cert.k2.dev/cert"
@@ -70,10 +81,13 @@ relay_list = "https://k2.dev/api/tunnel/relays"
 web_api = "https://k2.dev"
 
 # Where updates come from, besides [package] update_feed (the app's):
-# the headless daemon's manifest, and where a release's files are.
+# the headless daemon's manifest, where a release's files are, and where
+# Apps' updates are hosted (app_updates; "" turns App update hosting off;
+# nothing reads it yet).
 [feeds]
 daemon = "https://github.com/Alakazam-211/K2/releases/latest/download/daemon-latest.json"
 downloads = "https://github.com/Alakazam-211/K2/releases/download"
+app_updates = "https://dl.k2.dev"
 
 # The names ops scripts find on a box: the home folder, what the programs'
 # file names start with (k2-daemon), and what the systemd units' names

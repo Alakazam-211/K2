@@ -4,9 +4,10 @@
 //! - while no recovery key is confirmed: setting the first vault password,
 //!   showing the recovery words, a vault backup, a box-move export of the
 //!   vault, and adding a vault backup key;
-//! - with the owner token: making a login an owner, and setting a new
+//! - with the owner token: making a login an owner, setting a new
 //!   password for an owner login (`/cli/users/set-role`,
-//!   `/cli/users/set-password`).
+//!   `/cli/users/set-password`), and setting the person an agent acts for
+//!   (`/cli/agent-principal/set`).
 //!
 //! Each vault step takes a single-use token from `/cli/vault/confirm/finish`
 //! with the step's action and its folder or key, minted only by one of
@@ -55,8 +56,10 @@ pub const BOX_MOVE_EXPORT: &str = "box-move-export";
 /// Adding a vault backup key while no recovery key is confirmed;
 /// `secretId` = `add:<age1… recipient>`.
 pub const BACKUP_KEY_ADD: &str = "backup-key-add";
-/// With the owner token: making a login an owner (`role:<username>`) or
-/// setting an owner login's password (`password:<username>`).
+/// With the owner token: making a login an owner (`role:<username>`),
+/// setting an owner login's password (`password:<username>`), or setting
+/// the person an agent acts for (`principal:<workspace id>`; SOC 2 report
+/// card B-7, `agent_principal`).
 pub const OWNER_LOGIN: &str = "owner-login";
 /// Agent Isolation M2 B4: turning on a root-owned scope for every agent
 /// session on this server (`k2 agent isolation layout on`); `secretId` =
@@ -110,6 +113,8 @@ pub fn reason(action: &str, secret: Option<&str>) -> String {
                 format!("make login {u} an owner of this server")
             } else if let Some(u) = s.strip_prefix("password:") {
                 format!("set a new password for owner login {u}")
+            } else if let Some(ws) = s.strip_prefix("principal:") {
+                format!("set the person agent {ws} acts for")
             } else {
                 "change an owner login".into()
             }
@@ -134,7 +139,7 @@ fn step(action: &str) -> &'static str {
         BOX_MOVE_EXPORT => "a box-move export of the vault before a recovery key is confirmed",
         BACKUP_KEY_ADD => "adding a vault backup key before a recovery key is confirmed",
         ISOLATION_LAYOUT => "turning on a root-owned scope for every agent session",
-        _ => "making a login an owner, or setting an owner login's password, with the owner token",
+        _ => "making a login an owner, setting an owner login's password, or setting the person an agent acts for, with the owner token",
     }
 }
 
@@ -146,7 +151,7 @@ fn command(action: &str) -> &'static str {
         BOX_MOVE_EXPORT => concat!(cli_name!(), " migrate export-secrets"),
         BACKUP_KEY_ADD => concat!(cli_name!(), " vault backup key <age1…>"),
         ISOLATION_LAYOUT => concat!(k2_core::cli_name!(), " agent isolation layout on"),
-        _ => concat!("the ", cli_name!(), " users command"),
+        _ => concat!("the ", cli_name!(), " users command (or the agent principal change)"),
     }
 }
 
@@ -298,9 +303,9 @@ pub fn binding(action: &str, secret_id: Option<&str>) -> Result<Option<String>, 
         ISOLATION_LAYOUT if sid == ISOLATION_LAYOUT_BINDING => Ok(Some(ISOLATION_LAYOUT_BINDING.to_string())),
         ISOLATION_LAYOUT => Err(bad("secretId is layout:on")),
         _ => {
-            let (kind, user) = sid.split_once(':').ok_or_else(|| bad("secretId is role:<username> or password:<username>"))?;
-            if !matches!(kind, "role" | "password") {
-                return Err(bad("secretId is role:<username> or password:<username>"));
+            let (kind, user) = sid.split_once(':').ok_or_else(|| bad("secretId is role:<username>, password:<username> or principal:<workspace id>"))?;
+            if !matches!(kind, "role" | "password" | "principal") {
+                return Err(bad("secretId is role:<username>, password:<username> or principal:<workspace id>"));
             }
             let user = k2_core::connect_users::normalize_username(user).map_err(|e| bad(&e))?;
             Ok(Some(format!("{kind}:{user}")))
@@ -684,6 +689,7 @@ mod tests {
             (BACKUP_KEY_ADD, Some(format!("add:{}", r.encode())), format!("add a vault backup key ({})", r.fingerprint())),
             (OWNER_LOGIN, Some("role:eve".to_string()), "make login eve an owner of this server".to_string()),
             (OWNER_LOGIN, Some("password:eve".to_string()), "set a new password for owner login eve".to_string()),
+            (OWNER_LOGIN, Some("principal:5e2c9a10-0000-4000-8000-00000000b007".to_string()), "set the person agent 5e2c9a10-0000-4000-8000-00000000b007 acts for".to_string()),
         ];
         for (a, s, want) in cases {
             assert_eq!(reason(a, s.as_deref()), want, "{a}");
@@ -705,6 +711,7 @@ mod tests {
         assert_eq!(binding(BOX_MOVE_EXPORT, Some("export:a b")).expect_err("bad fp").code, "bad_secret_id");
         assert_eq!(binding(OWNER_LOGIN, Some("role:Eve")).expect("login"), Some("role:eve".into()));
         assert_eq!(binding(OWNER_LOGIN, Some("admin:eve")).expect_err("kind").code, "bad_secret_id");
+        assert_eq!(binding(OWNER_LOGIN, Some("principal:5E2C9A10-0000-4000-8000-00000000B007")).expect("workspace"), Some("principal:5e2c9a10-0000-4000-8000-00000000b007".into()));
         assert_eq!(binding(BACKUP_EXPORT_INITIAL, Some("/no/such/folder/k2")).expect_err("folder").code, "bad_secret_id");
     }
 

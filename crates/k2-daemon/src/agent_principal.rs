@@ -2,7 +2,7 @@
 //! migration 0338). **[Steward]**: an access-model change, OK'd by the
 //! Steward with the shell-tab rule (SB-7).
 //!
-//! `POST /cli/agent-principal/set {workspace, principal}` sets
+//! `POST /cli/agent-principal/set {workspace, principal, confirmToken?}` sets
 //! `projects.principal_login` (a Connect login **id**, `ConnectUser.id`,
 //! never the username) with `principal_set_by` and `principal_set_at`.
 //! `principal: null` (or `""`) clears it. The report card's
@@ -11,6 +11,18 @@
 //! - **Who may set it:** the owner token, or an Owner or Admin login (the
 //!   route's policy row is the Admin floor; the handler checks the role
 //!   again at its current value). A Member login is refused.
+//! - **The owner token takes this computer's own user check** (Steward,
+//!   B-7 fix): any unfenced agent can read the owner token, so without it
+//!   an agent could name the person it acts for. Every owner-token call
+//!   passes `connect_users_routes::owner_login_gate` (kind `principal`,
+//!   bound to `principal:<workspace id>`), the same check as making a login
+//!   an owner: a `confirmToken` from `/cli/vault/confirm/finish` for
+//!   `owner-login` / `principal:<workspace id>`, or, with none, this
+//!   computer's prompt right now (Touch ID or the Mac's password, Windows
+//!   Hello). A Linux server takes an owner login's password through the
+//!   confirm token. The gate's refusal is returned unchanged (it names the
+//!   confirm to get) and audited as a refusal. An Owner or Admin login
+//!   doesn't take it: a person signed in with the login's own password.
 //! - **Never an agent passport, and never a shell-tab passport.** K2
 //!   elsewhere counts a person's shell tab as an Admin
 //!   (`app_push::owner_routes::admin_human`), but an agent started in that
@@ -20,7 +32,8 @@
 //!   passport over TCP reads as a wrong credential) and is not served on
 //!   the cell socket. An App pass or an API key is refused too.
 //! - **Audit:** each change is one `agent-principal-set` line in
-//!   `auth-audit.jsonl` (who, the workspace, the old and new login ids).
+//!   `auth-audit.jsonl` (who, the workspace, the old and new login ids);
+//!   the owner token's changes read `owner-token+presence`.
 //!   A refused call is audited with a `refused:` outcome; an unchanged
 //!   value writes nothing.
 //! - **Self-reported:** the columns are in `k2.db`, which any unfenced agent
@@ -38,21 +51,29 @@ pub const ROUTE: &str = "/cli/agent-principal/set";
 pub const MAX_BODY: usize = 4 * 1024;
 /// The `auth-audit.jsonl` event of every change (and refusal).
 pub const AUDIT_EVENT: &str = "agent-principal-set";
+/// `owner_login_gate`'s kind for this route: the check is bound to
+/// `principal:<workspace id>`.
+pub const PRESENCE_KIND: &str = "principal";
+/// Who the owner token is on a refusal (no check passed yet).
+const OWNER_TOKEN: &str = "owner-token";
+/// Who set it, for the owner token: only after this computer's check.
+pub const OWNER_TOKEN_PRESENCE: &str = "owner-token+presence";
 
 /// A person who may set the principal.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Setter {
-    /// The owner token (a terminal outside K2, the desktop app).
+    /// The owner token (a terminal outside K2, the desktop app). It writes
+    /// only after this computer's own user check.
     Owner,
     /// An Owner or Admin login.
     Login(String),
 }
 
 impl Setter {
-    /// `owner-token`, or `login:<ConnectUser.id>`.
+    /// `owner-token+presence`, or `login:<ConnectUser.id>`.
     fn label(&self) -> String {
         match self {
-            Setter::Owner => "owner-token".to_string(),
+            Setter::Owner => OWNER_TOKEN_PRESENCE.to_string(),
             Setter::Login(username) => crate::update_verifications::login_actor(username),
         }
     }
@@ -158,9 +179,22 @@ pub fn handle(caller: Caller, is_post: bool, body: &[u8], ingress: &str) -> CliR
         },
         Some(_) => return refuse(400, "bad_request", "\"principal\" is a login (its username or id), or null"),
     };
+    let confirm_token = v.get("confirmToken").and_then(Value::as_str);
     let Some(ws) = crate::sidecar_routes::workspace_by_token(ws_name) else {
         return refuse(404, "workspace_not_found", format!("no workspace '{ws_name}'"));
     };
+    // The owner token: this computer's own user check first, before the
+    // store is locked (the prompt can wait on a person).
+    if setter == Setter::Owner {
+        if let Err(r) = crate::connect_users_routes::owner_login_gate(PRESENCE_KIND, &ws.id, confirm_token) {
+            let code = serde_json::from_str::<Value>(&r.body)
+                .ok()
+                .and_then(|b| b.pointer("/error/code").and_then(Value::as_str).map(str::to_string))
+                .unwrap_or_else(|| "presence".to_string());
+            audit(OWNER_TOKEN, format!("refused: {code} {} ({})", ws.handle, ws.id), ingress);
+            return r;
+        }
+    }
     let new_id = principal.as_ref().map(|(id, _)| id.clone());
     let set_by = setter.label();
     let set_at = crate::update_verifications::now_ms();

@@ -12,8 +12,8 @@
 # K5_PREVIEW_RELEASE_HOST: the release Mac's LocalHostName. The script runs
 # only on the host it names (machine names are kept out of the repo).
 #
-# What it makes: "K5 Preview.app" (bundle dev.k5.preview, helpers
-# dev.k5.preview.daemon/.screen/.ptyd/.export/.deckrender/.scenerender,
+# What it makes: "K5 Preview.app" (bundle dev.k5.preview.app, helpers
+# dev.k5.preview.app.daemon/.screen/.ptyd/.export/.deckrender/.scenerender,
 # URL scheme k5preview://, home ~/.k5-preview, fixed ports +100), signed
 # with the same Developer ID team as K2, notarized, stapled, zipped into
 # <out dir> (default ~/K5-preview-builds/<commit>). Nothing is published:
@@ -30,7 +30,7 @@
 #   - scripts/lib/build-binaries.sh and the helper checks still look for
 #     "K2.app" (C8, lane L8: the release path from the brand). Until that
 #     lands the bundle check below stops the build, naming the app it found.
-#   - k5-cli is signed as K2RN_ID_CLI (dev.k5.preview.cli here; the helper
+#   - k5-cli is signed as K2RN_ID_CLI (dev.k5.preview.app.cli here; the helper
 #     script's default stays dev.k2.app.k5-cli for K2, pinned by
 #     tests/packaging/k5_cli_signing_pins.sh). A sign-off item.
 #   - The bundle ids must be registered under our Apple team (the owner).
@@ -77,7 +77,7 @@ export K2RN_DAEMON_APP="$BRAND_PRODUCT Daemon.app" K2RN_SCREEN_APP="$BRAND_PRODU
     K2RN_ID_DECKRENDER="$BRAND_HELPER_ID_DECKRENDER" K2RN_ID_SCENERENDER="$BRAND_HELPER_ID_SCENERENDER" \
     K2RN_ID_CLI="$BRAND_HELPER_ID_CLI"
 [ "$BRAND_ID" = k5-preview ] || die "brand is $BRAND_ID, not k5-preview"
-[ "$BRAND_BUNDLE_ID" = dev.k5.preview ] || die "bundle id is $BRAND_BUNDLE_ID"
+[ "$BRAND_BUNDLE_ID" = dev.k5.preview.app ] || die "bundle id is $BRAND_BUNDLE_ID"
 [ "$BRAND_UPDATE_FEED" = "" ] || die "the preview has an update feed ($BRAND_UPDATE_FEED); it must have none"
 [ "$BRAND_HOME" = .k5-preview ] || die "home is $BRAND_HOME"
 case "$BRAND_ID_PREFIX" in dev.k2|dev.k2.*) die "the preview's ids start with dev.k2 ($BRAND_ID_PREFIX)" ;; esac

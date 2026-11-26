@@ -1352,9 +1352,11 @@ pub const KEYCHAIN_PARTS: &[&str] = &[
 ];
 
 /// The ids made from one bundle id. The prefix is the bundle id without a
-/// last `.app` (`dev.k2.app` gives `dev.k2`), else the whole bundle id
-/// (`dev.k5.preview` gives `dev.k5.preview`), so a preview's labels
+/// last `.app` (`dev.k2.app` gives `dev.k2`, `dev.k5.preview.app` gives
+/// `dev.k5.preview`), else the whole bundle id, so a preview's labels
 /// (`dev.k5.preview.daemon`) are never another brand's (`dev.k5.daemon`).
+/// A bundle id that ends in `.app` keeps its helper ids (`<bundle id>.daemon`)
+/// apart from its launchd labels (`<prefix>.daemon`), as K2's are.
 /// Every label and service is a whole name: a sweep matches names
 /// exactly, never by prefix.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -3155,7 +3157,22 @@ call_name = "Hub Calls"
                 }
             }
         }
-        assert_eq!(preview_fields.bundle_id, "dev.k5.preview");
+        assert_eq!(preview_fields.bundle_id, "dev.k5.preview.app");
+        // Each of our brands keeps its helper ids apart from its launchd
+        // labels (the daemon helper's bundle id is never its job's label).
+        for (name, ids) in [("k2", &k2), ("k5", &k5), ("k5-preview", &preview)] {
+            for (_, label) in &ids.launchd {
+                assert!(!ids.helpers.iter().any(|(_, h)| h == label), "{name}: {label} is a helper id and a launchd label");
+            }
+        }
+        assert_eq!(
+            preview.helpers.iter().find(|(p, _)| p == "daemon").map(|(_, id)| id.as_str()),
+            Some("dev.k5.preview.app.daemon")
+        );
+        assert_eq!(
+            preview.launchd.iter().find(|(p, _)| p == "daemon").map(|(_, id)| id.as_str()),
+            Some("dev.k5.preview.daemon")
+        );
         assert_ne!(preview_fields.home, read("k2").home);
         assert_ne!(preview_fields.home, ".k5", "the debut's takeover refuses an existing ~/.k5");
         assert_eq!(k5_real.bundle_id, "dev.k5.app", "K5 is a new app with its own bundle id");

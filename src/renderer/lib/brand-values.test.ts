@@ -409,7 +409,7 @@ describe('the app identity made from bundle_id', () => {
 
   it('brand/k5-preview\'s overlay registers its own scheme and no update feed', () => {
     const o = JSON.parse(run(['tauri', '--brand', 'brand/k5-preview']))
-    expect(o.identifier).toBe('dev.k5.preview')
+    expect(o.identifier).toBe('dev.k5.preview.app')
     expect(o.productName).toBe('K5 Preview')
     expect(o.plugins.updater.endpoints).toEqual([])
     expect(o.plugins['deep-link']).toEqual({ desktop: { schemes: ['k5preview'] } })

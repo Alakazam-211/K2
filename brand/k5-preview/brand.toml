@@ -33,16 +33,17 @@ name = "k5p"
 aliases = []
 no_bash = true
 
-# dev.k5.preview, not dev.k5.app: the preview never spends the real K5
-# id's permission grants (TCC, keychain ACLs, Login Items). Its helpers
-# are dev.k5.preview.daemon, .screen, .ptyd, .export, .deckrender,
-# .scenerender, .cli; its launchd labels dev.k5.preview.daemon, .menubar,
+# dev.k5.preview.app, not dev.k5.app: the preview never spends the real K5
+# id's permission grants (TCC, keychain ACLs, Login Items). Ending in .app
+# as K2's does keeps its helper ids apart from its launchd labels. Its
+# helpers are dev.k5.preview.app.daemon, .screen, .ptyd, .export,
+# .deckrender, .scenerender, .cli; its launchd labels dev.k5.preview.daemon, .menubar,
 # .heartbeat, .deskd, .claude-auth; its keychain services
 # dev.k5.preview.vault, .connect.account, .connect.host-token,
 # .voice.device. update_feed "": the build never updates itself (a new
 # preview is built and handed over each release).
 [package]
-bundle_id = "dev.k5.preview"
+bundle_id = "dev.k5.preview.app"
 update_feed = ""
 desktop_id = "k5-preview"
 gui_binary = "k5-preview"

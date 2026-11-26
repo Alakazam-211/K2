@@ -41,7 +41,7 @@ K2_APP="${1:-}"; PREVIEW_APP="${2:-}"
 [ -d "$K2_APP" ] && [ -d "$PREVIEW_APP" ] || die "usage: $0 <K2.app> <K5 Preview.app>"
 plist_id() { /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$1/Contents/Info.plist"; }
 [ "$(plist_id "$K2_APP")" = dev.k2.app ] || die "$K2_APP is not dev.k2.app"
-[ "$(plist_id "$PREVIEW_APP")" = dev.k5.preview ] || die "$PREVIEW_APP is not dev.k5.preview"
+[ "$(plist_id "$PREVIEW_APP")" = dev.k5.preview.app ] || die "$PREVIEW_APP is not dev.k5.preview.app"
 daemon_of() { # the helper app is "<product> Daemon.app"
     local d; for d in "$1"/Contents/Helpers/*" Daemon.app"; do printf '%s/Contents/MacOS/k2-daemon' "$d"; return; done
 }

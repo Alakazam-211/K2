@@ -422,7 +422,13 @@ impl Refused {
         if let Some(d) = &self.details {
             e["details"] = d.clone();
         }
-        json!({"ok": false, "error": e, "code": self.code}).to_string()
+        let mut body = json!({"ok": false, "error": e, "code": self.code});
+        // 0.46.19: the reason at the top too, beside `code` (what a phone
+        // reads off the WebSocket upgrade's HTTP answer).
+        if let Some(r) = self.details.as_ref().and_then(|d| d.get("reason")) {
+            body["reason"] = r.clone();
+        }
+        body.to_string()
     }
 
     fn status_line(&self) -> &'static str {

@@ -896,8 +896,12 @@ fn a_phone_paired_without_a_persons_check_never_opens_the_stream() {
         Ok(a) => panic!("let in: {}", a.username),
         Err(r) => {
             assert_eq!((r.status, r.code), (403, "device_session_ended"));
+            // The upgrade's HTTP answer (refuse_http sends exactly this).
+            assert_eq!(r.status_line(), "403 Forbidden");
             let body: Value = serde_json::from_str(&r.body()).expect("json");
+            assert_eq!(body["error"]["code"], "device_session_ended", "{body}");
             assert_eq!(body["error"]["details"]["reason"], "owner_keep_required", "{body}");
+            assert_eq!((body["code"].clone(), body["reason"].clone()), (json!("device_session_ended"), json!("owner_keep_required")), "{body}");
         }
     }
     let own = pair("user:olive");

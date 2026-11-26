@@ -380,7 +380,7 @@ export function ThreadFooterFade({ top }: { top?: number | null }): JSX.Element 
 }
 
 export function ThreadZenStyles(): JSX.Element {
-  return <style data-thread-zen-styles="">{THREAD_ZEN_CSS + THREAD_CHAMFER_CSS + THREAD_TAIL_CSS + THREAD_FOOTER_FADE_CSS + THREAD_SENDER_CSS + THREAD_JUMP_PILL_CSS + THREAD_SYSTEM_NOTICE_CSS + THREAD_FOLD_CSS + LINK_PREVIEW_CSS}</style>
+  return <style data-thread-zen-styles="">{THREAD_ZEN_CSS + THREAD_CHAMFER_CSS + THREAD_PLUS_ROUND_CSS + THREAD_TAIL_CSS + THREAD_FOOTER_FADE_CSS + THREAD_SENDER_CSS + THREAD_JUMP_PILL_CSS + THREAD_SYSTEM_NOTICE_CSS + THREAD_FOLD_CSS + LINK_PREVIEW_CSS}</style>
 }
 
 /** The message list's padding and the space between messages (the
@@ -1285,6 +1285,24 @@ export const THREAD_PLUS_LIT_INK = 'var(--zen-text)'
 /** The phone's 90ms ease-out (the hover fill keeps its own timing). */
 export const THREAD_PLUS_LIT_TRANSITION = 'background-color 90ms ease-out, color 90ms ease-out, opacity 140ms ease'
 
+// ── Glass: the "+" is a circle ────────────────────────────────────────────
+// Rosson 2026-11-25: in Glass the "+" is round in every state (resting,
+// hovered, held, and lit with its menu open), as the phone's composer draws
+// it: a circle, lit with the palette's `wash-3`. Its box goes square (its
+// height on both sides, `--thread-plus-side`) and takes the pill radius. A
+// "+" whose box is narrower than it is tall (the compose bars' 22×26) bleeds
+// out by `--thread-plus-bleed` on each side, so the glyph, its neighbours
+// and the text box stay where they were. The desktop Thread only: Gardens
+// draw their own, and Terminal keeps its chamfered square.
+
+/** Where the "+" goes round: the desktop Thread box under Glass. */
+export const THREAD_PLUS_ROUND_SCOPE = `html[data-style="glass"] [${THREAD_ZEN_SCOPE_ATTR}]`
+
+export const THREAD_PLUS_ROUND_CSS = `
+${THREAD_PLUS_ROUND_SCOPE} [data-thread-plus] { width: var(--thread-plus-side) !important; min-width: 0 !important; padding: 0 !important; margin-inline: var(--thread-plus-bleed, 0px); border-radius: var(--radius-pill) !important; }
+${THREAD_PLUS_ROUND_SCOPE} [data-thread-plus][data-zen-lit] { background: var(--color-wash-3) !important; }
+`
+
 /** Held between pointerdown and pointerup / cancel / leave (never while
  *  `disabled`). Mouse, pen and touch alike. */
 export function usePointerHeld(disabled = false): {
@@ -1340,6 +1358,9 @@ export function ThreadRoundButton({
 }): JSX.Element {
   const { held, handlers } = usePointerHeld(!!disabled || !lightable)
   const lit = lightable && !pressed && !disabled && (held || menuOpen)
+  // A "+": its square side for Glass's circle (THREAD_PLUS_ROUND_CSS).
+  const side = style?.height ?? 32
+  const plusSide = lightable ? ({ '--thread-plus-side': typeof side === 'number' ? `${side}px` : side } as CSSProperties) : null
   return (
     <button
       ref={buttonRef}
@@ -1348,13 +1369,15 @@ export function ThreadRoundButton({
       title={title ?? label}
       data-zen-soft-button={pressed ? undefined : ''}
       data-zen-lit={lit ? 'true' : undefined}
+      data-thread-plus={lightable ? '' : undefined}
       disabled={disabled}
       onClick={onClick}
       {...(lightable ? handlers : {})}
       {...data}
       // Its backdrop (hover, held, on) is a square (Rosson 2026-10-31: never
       // a circle or an oval): the square Style's chamfer; elsewhere a
-      // rounded square, the cards' radius.
+      // rounded square, the cards' radius. The "+" (`lightable`) is the one
+      // exception: a circle in Glass, like the phone's (2026-11-25).
       data-chamfer=""
       className="flex flex-shrink-0 items-center justify-center cursor-pointer disabled:cursor-default"
       style={{
@@ -1370,6 +1393,7 @@ export function ThreadRoundButton({
         ...(lightable ? { transition: THREAD_PLUS_LIT_TRANSITION } : {}),
         fontSize: 20,
         lineHeight: 1,
+        ...plusSide,
         ...style,
       }}
     >

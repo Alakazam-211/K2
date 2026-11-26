@@ -61,7 +61,7 @@ vi.mock('./useOverlayThread', () => ({
 import { composeRowChromeWidth, TerminalComposeBar } from '@/components/Terminal/TerminalComposeBar'
 import { composeTextareaHeight } from '@/components/Terminal/terminalCompose'
 import { ThreadAttachmentChip, ThreadFooterFade, threadComposeLines, threadComposeStackNext } from '@/components/Thread/ThreadZenKit'
-import { CHAMFER_SCOPE, FOOTER_BLUR_LAYERS, FOOTER_FADE_PX, FOOTER_FADE_TARGETS, FOOTER_GLASS_WASH, FOOTER_TINT_STOPS, FOOTER_TINT_STOPS_OPAQUE, threadFadeTop, THREAD_CHAMFER_CSS, THREAD_COMPOSE_BOX_BORDER, THREAD_COMPOSE_BOX_PAD, THREAD_FOOTER_FADE_CSS, ThreadBubble, zenEmptyThreadText } from '@/components/Thread/ThreadZenKit'
+import { CHAMFER_SCOPE, FOOTER_BLUR_LAYERS, FOOTER_FADE_PX, FOOTER_FADE_TARGETS, FOOTER_GLASS_WASH, FOOTER_TINT_STOPS, FOOTER_TINT_STOPS_OPAQUE, threadFadeTop, THREAD_CHAMFER_CSS, THREAD_COMPOSE_BOX_BORDER, THREAD_COMPOSE_BOX_PAD, THREAD_FOOTER_FADE_CSS, THREAD_PLUS_LIT_FILL, THREAD_PLUS_ROUND_CSS, THREAD_PLUS_ROUND_SCOPE, ThreadBubble, zenEmptyThreadText } from '@/components/Thread/ThreadZenKit'
 import { formatRelativeTime } from '@/lib/format-relative-time'
 import { stashBookmarkShape } from '@/components/PromptStash/PromptStash'
 import { primaryScope } from '@/kessel/server-scope'
@@ -758,6 +758,66 @@ describe('chamfered corners in K2\'s Terminal Style', () => {
       expect(el('[data-zen-send]').style.borderRadius, style).toBe('999px')
       cleanup()
     }
+  })
+
+  // Rosson 2026-11-25: Glass draws the "+" as a circle (like the phone's),
+  // resting and lit with its menu open; Terminal keeps its chamfered square.
+  const roundPlus = (e: HTMLElement): boolean => e.matches(`${THREAD_PLUS_ROUND_SCOPE} [data-thread-plus]`)
+  const roundPlusLit = (e: HTMLElement): boolean => e.matches(`${THREAD_PLUS_ROUND_SCOPE} [data-thread-plus][data-zen-lit]`)
+
+  it('Glass: the "+" is a circle its height across, lit with the palette wash while its menu is open; nothing beside it moves', async () => {
+    document.documentElement.setAttribute('data-style', 'glass')
+    renderThread()
+    const plus = screen.getByTestId('compose-plus')
+    expect(roundPlus(plus)).toBe(true)
+    expect(roundPlusLit(plus)).toBe(false)
+    expect(cut(plus)).toBe(false)
+    // Square: its side is its height (26px, the bar's tool height).
+    expect(plus.style.height).toBe('26px')
+    expect(plus.style.getPropertyValue('--thread-plus-side')).toBe('26px')
+    // Its 22px layout box (12px ink + 2 × 5px) bleeds 2px each side: the
+    // glyph and the text box stay put.
+    expect(plus.style.getPropertyValue('--thread-plus-bleed')).toBe('-2px')
+    await act(async () => {
+      fireEvent.click(plus)
+    })
+    expect(plus.getAttribute('aria-expanded')).toBe('true')
+    expect(plus.getAttribute('data-zen-lit')).toBe('true')
+    expect(roundPlus(plus)).toBe(true)
+    expect(roundPlusLit(plus)).toBe(true)
+    // The rule: a square box (width = the side), no side padding, the pill
+    // radius, and the phone's lit wash, over the inline rounded square.
+    expect(THREAD_PLUS_ROUND_CSS).toContain(
+      `${THREAD_PLUS_ROUND_SCOPE} [data-thread-plus] { width: var(--thread-plus-side) !important; min-width: 0 !important; padding: 0 !important; margin-inline: var(--thread-plus-bleed, 0px); border-radius: var(--radius-pill) !important; }`,
+    )
+    expect(THREAD_PLUS_ROUND_CSS).toContain(`${THREAD_PLUS_ROUND_SCOPE} [data-thread-plus][data-zen-lit] { background: var(--color-wash-3) !important; }`)
+    expect(document.querySelector('style[data-thread-zen-styles]')?.textContent).toContain(THREAD_PLUS_ROUND_CSS)
+    // Only the "+": "/" and the stash keep their rounded squares.
+    expect(roundPlus(screen.getByTestId('compose-slash-button'))).toBe(false)
+    expect(roundPlus(screen.getByTestId('stash-button'))).toBe(false)
+  })
+
+  it('Terminal: the "+" is unchanged, a chamfered square open or not', async () => {
+    document.documentElement.setAttribute('data-style', 'terminal')
+    renderThread()
+    const plus = screen.getByTestId('compose-plus')
+    const unchanged = (): void => {
+      expect(roundPlus(plus)).toBe(false)
+      expect(cut(plus)).toBe(true)
+      expect(plus.style.width).toBe('auto')
+      expect(plus.style.padding).toBe('0px 5px')
+      expect(plus.style.margin).toBe('')
+      expect(plus.style.borderRadius).toBe('calc(var(--zen-radius) / 2)')
+      expect(['tl', 'tr', 'br', 'bl'].map((k) => plus.style.getPropertyValue(`--ch-${k}`))).toEqual(['5px', '5px', '5px', '5px'])
+    }
+    unchanged()
+    await act(async () => {
+      fireEvent.click(plus)
+    })
+    expect(plus.getAttribute('data-zen-lit')).toBe('true')
+    unchanged()
+    expect(roundPlusLit(plus)).toBe(false)
+    expect(plus.style.getPropertyValue('--ch-fill')).toBe(THREAD_PLUS_LIT_FILL)
   })
 })
 

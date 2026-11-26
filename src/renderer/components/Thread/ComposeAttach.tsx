@@ -73,7 +73,7 @@ export function ComposeAttachButton({
       buttonRef={buttonRef}
       onClick={onClick}
       data={{ 'aria-haspopup': 'menu', 'aria-expanded': menuOpen, 'data-testid': testId, 'data-compose-attach': 'plus' }}
-      style={style ?? COMPOSE_TOOL_STYLE}
+      style={{ ...(style ?? COMPOSE_TOOL_STYLE), ...COMPOSE_PLUS_BLEED }}
     >
       <ComposePlusGlyph />
     </ThreadRoundButton>
@@ -82,6 +82,14 @@ export function ComposeAttachButton({
 
 /** The "+" button's box (the Thread bar's tool size). */
 export const COMPOSE_TOOL_STYLE: CSSProperties = { width: 'auto', minWidth: 0, height: COMPOSE_TOOL.height, padding: `0 ${COMPOSE_TOOL.pad}px` }
+
+/** Glass draws the "+" as a circle its height across (THREAD_PLUS_ROUND_CSS).
+ *  This box is narrower (the ink and its padding, 22×26), so the circle
+ *  bleeds out by half the difference on each side and nothing beside it
+ *  moves. */
+export const COMPOSE_PLUS_BLEED = {
+  '--thread-plus-bleed': `${(COMPOSE_TOOL.plusInk + 2 * COMPOSE_TOOL.pad - COMPOSE_TOOL.height) / 2}px`,
+} as CSSProperties
 
 /** One file waiting to ride a message: an image as its picture chip, any
  *  other file as its name chip; `progress` (0..1) while it uploads. */

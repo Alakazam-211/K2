@@ -13,10 +13,15 @@ import { ZenCompose } from '@/components/Zen/widgets/ZenCompose'
 import {
   THREAD_PLUS_LIT_FILL,
   THREAD_PLUS_LIT_INK,
+  THREAD_PLUS_ROUND_CSS,
+  THREAD_PLUS_ROUND_SCOPE,
   THREAD_SEND_PRESSED_FILTER,
+  THREAD_TOOL_RADIUS,
   ThreadRoundButton,
   ThreadSendButton,
 } from './ThreadZenKit'
+import { ComposeAttachButton } from './ComposeAttach'
+import { ThreadChatScope } from './ThreadChat'
 
 afterEach(cleanup)
 
@@ -109,6 +114,63 @@ describe('the lit "+"', () => {
     expectLit(plus)
     fireEvent.pointerLeave(plus)
     expectAtRest(plus)
+  })
+})
+
+// Rosson 2026-11-25: in Glass the "+" is a circle, as on the phone, in every
+// desktop Thread box (Home DMs and channels, project chat, a ticket's chat,
+// the agent chat); Terminal keeps its chamfered square; Gardens draw their own.
+describe('the "+" is a circle in Glass', () => {
+  afterEach(() => document.documentElement.removeAttribute('data-style'))
+  const round = (e: HTMLElement): boolean => e.matches(`${THREAD_PLUS_ROUND_SCOPE} [data-thread-plus]`)
+  const roundLit = (e: HTMLElement): boolean => e.matches(`${THREAD_PLUS_ROUND_SCOPE} [data-thread-plus][data-zen-lit]`)
+  function chatBox(): void {
+    render(
+      <ThreadChatScope>
+        <ComposeAttachButton menuOpen onClick={() => {}} testId="dm-plus" />
+        <ThreadRoundButton label="Project plus" lightable menuOpen onClick={() => {}}>
+          +
+        </ThreadRoundButton>
+        <ThreadRoundButton label="Slash" onClick={() => {}}>
+          /
+        </ThreadRoundButton>
+      </ThreadChatScope>,
+    )
+  }
+
+  it('Glass: a square box (its height both ways) with the round rule, lit with its menu open', () => {
+    document.documentElement.setAttribute('data-style', 'glass')
+    chatBox()
+    const dm = el('[data-testid="dm-plus"]')
+    const project = el('button[aria-label="Project plus"]')
+    for (const [b, side] of [[dm, '26px'], [project, '32px']] as const) {
+      expectLit(b)
+      expect(round(b)).toBe(true)
+      expect(roundLit(b)).toBe(true)
+      expect(b.style.height).toBe(side)
+      expect(b.style.getPropertyValue('--thread-plus-side')).toBe(side)
+    }
+    expect(THREAD_PLUS_ROUND_CSS).toContain('width: var(--thread-plus-side) !important;')
+    expect(THREAD_PLUS_ROUND_CSS).toContain('border-radius: var(--radius-pill) !important;')
+    expect(round(el('button[aria-label="Slash"]'))).toBe(false)
+  })
+
+  it('Terminal: the rule never applies, the inline box is as it was', () => {
+    document.documentElement.setAttribute('data-style', 'terminal')
+    chatBox()
+    const dm = el('[data-testid="dm-plus"]')
+    expect(round(dm)).toBe(false)
+    expect(roundLit(dm)).toBe(false)
+    expect(dm.style.width).toBe('auto')
+    expect(dm.style.padding).toBe('0px 5px')
+    expect(dm.style.borderRadius).toBe(THREAD_TOOL_RADIUS)
+    expect(round(el('button[aria-label="Project plus"]'))).toBe(false)
+  })
+
+  it('a Garden’s "+" (outside the desktop Thread box) is left to the Garden', () => {
+    document.documentElement.setAttribute('data-style', 'glass')
+    render(<ZenCompose bridge={{} as ZenWidgetBridge} address="press-test-round" label="Ada" disabled={false} />)
+    expect(round(el('[data-zen-attach]'))).toBe(false)
   })
 })
 

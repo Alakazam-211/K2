@@ -63,6 +63,18 @@ pub fn parity_row(action: PersonAction) -> ParityRow {
         P::Approve => ParityRow::live(a, &["approve", "decline"]),
         P::Pending => ParityRow::live(a, &["log --pending"]),
         P::Revert => ParityRow::live(a, &["revert"]),
+        // a text doc's engine (the standard engine, the native engine): the kit's
+        // host calls, which the host serves to the doc's owner
+        P::SwitchEngine => ParityRow::live(
+            a,
+            &[
+                "engine_info",
+                "switch_to_native",
+                "switch_to_standard",
+                "confirm_switch",
+                "revert_switch",
+            ],
+        ),
         // tier 0's rows (any file): a Markdown doc merges live, it has no lease
         P::Lease | P::ReleaseLease | P::BreakLease => ParityRow::not_applicable(
             a,

@@ -60,6 +60,9 @@ impl Pack for MarkdownPack {
     fn encode(&self, content: &[(String, Neutral)], codec: &[u8]) -> Result<Vec<u8>, PackError> {
         TEXT.encode(content, codec)
     }
+    fn max_file_bytes(&self) -> Option<usize> {
+        TEXT.max_file_bytes()
+    }
     fn normalize_input<'a>(&self, root: &str, text: &'a str) -> Cow<'a, str> {
         TEXT.normalize_input(root, text)
     }

@@ -1424,6 +1424,7 @@ mod tests {
             },
             prefix: "/base".into(),
             ua: "k2-cli/9.9.9".into(),
+            base: format!("http://127.0.0.1:{port}/base"),
         }
     }
 

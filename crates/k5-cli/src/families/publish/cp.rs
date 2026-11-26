@@ -1359,6 +1359,14 @@ mod tests {
     fn the_list_table() {
         let raw = "200\n{\"subdomains\":[{\"host\":\"a.k2.dev\",\"target\":\"localhost:1\",\"tier\":\"Pro\",\"primary\":true},{\"label\":\"me\",\"status\":\"ok\"}]}";
         let shown = render(raw, |d| list_text(d, "ME"));
+        // A row with only a label is named under the brand's box zone; the
+        // columns are as wide as the longest host, so the bytes are pinned
+        // for brand k2 alone.
+        let me = shown.stdout.lines().nth(2).expect("the label's row");
+        assert!(me.starts_with(&format!("  me{ZONE_SUFFIX} ")) && me.ends_with(" ok      connected"), "{me}");
+        if k2_client::brand::BRAND_ID != "k2" {
+            return;
+        }
         assert_eq!(
             shown.stdout,
             "  HOST       TARGET       PLAN  STATUS  FLAGS\n  a.k2.dev   localhost:1  Pro           primary\n  me.k2.dev               -     ok      connected\n"

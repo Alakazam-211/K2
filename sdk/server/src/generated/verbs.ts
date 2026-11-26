@@ -8,7 +8,7 @@
 import type { K2Error } from '../errors.ts'
 
 /** The catalog version this table was generated from. */
-export const CATALOG_VERSION = 56
+export const CATALOG_VERSION = 57
 
 /** A JSON Schema from the catalog's subset, reduced for projection. */
 export type Schema = { readonly [key: string]: unknown }
@@ -676,6 +676,17 @@ export const APP_VERBS = {
     socket: null,
     responseNames: { 'conversation': 'conversation_id' },
     response: {"additionalProperties":false,"properties":{"addr":{"type":"string"},"author":{"additionalProperties":false,"properties":{"kind":{"type":"string"},"login":{"type":"string"},"name":{"type":"string"}},"type":"object"},"body":{"type":["string","null"]},"clientMsgId":{"type":"string"},"conversation":{"type":"string"},"duplicate":{"type":"boolean"},"from":{"type":"string"},"id":{"type":"string"},"kind":{"type":"string"},"mismatch":{"type":"boolean"},"ok":{"type":"boolean"},"seq":{"type":"integer"},"to":{"type":["string","null"]},"via":{"type":["string","null"]}},"type":"object"},
+  },
+  'cards.pending': {
+    cap: 'thread:read',
+    effect: 'read',
+    kind: 'call',
+    feature: 'cards-v3',
+    door: 'both',
+    http: { method: 'GET', route: '/cli/cards/pending', params: {}, query: [] },
+    socket: null,
+    responseNames: {},
+    response: {"additionalProperties":false,"properties":{"cards":{"items":{"additionalProperties":false,"properties":{"addr":{"type":"string"},"cardKind":{"type":"string"},"createdAt":{"type":"integer"},"expiresAt":{"type":["integer","null"]},"id":{"type":"string"},"shownSha256":{"type":["string","null"]}},"type":"object"},"type":"array"},"ok":{"type":"boolean"}},"type":"object"},
   },
   'thread.answerCard': {
     cap: 'thread:post',
@@ -2812,6 +2823,23 @@ export interface AppThreadPosted {
   readonly via?: string | null
 }
 
+export interface AppCardPending {
+  readonly addr: string
+  /** choose, secret, or a sample's kind. */
+  readonly cardKind: string
+  /** Seconds since the epoch. */
+  readonly createdAt: number
+  /** Seconds since the epoch; null when the card is open until answered. */
+  readonly expiresAt?: number | null
+  readonly id: string
+  readonly shownSha256?: string | null
+}
+
+export interface AppCardsPending {
+  readonly cards: AppCardPending[]
+  readonly ok: boolean
+}
+
 export interface AppCardAnswered {
   readonly addr?: string
   readonly agentCanSee?: boolean
@@ -4144,7 +4172,7 @@ export interface AppProjectFrame {
 }
 
 /** The shared error codes (catalog `errors`). */
-export const APP_ERROR_CODES = ['cap_not_granted', 'not_bound', 'rate_limited', 'too_large', 'unknown_verb', 'verb_unavailable', 'verb_local', 'not_exposed', 'sending_off', 'server_not_saved', 'unreachable', 'removed', 'no_history', 'failed', 'conflict', 'space_full', 'value_too_large', 'bad_key', 'not_granted', 'resync', 'author_unknown', 'stale_widget', 'store_full', 'bad_tx', 'tx_expired', 'busy', 'paused', 'blob_missing', 'bad_args', 'bad_shape', 'pass_required', 'access_lost', 'pass_invalid', 'pass_wrong_link', 'not_on_link', 'json_required', 'skin_room', 'usage', 'not_found', 'bad_login', 'locked', 'card_not_pending', 'guest_required', 'no_app_pass', 'no_app_key', 'no_chat_grant', 'no_chat_caps', 'app_claim_invalid', 'not_app_granted', 'chat_off_for_person', 'shared_person', 'has_assistants', 'chat_limit', 'username_unusable', 'chat_not_app_scoped', 'no_chat_member', 'sew_feature_missing', 'recording_server_read_off', 'app_not_governing', 'chat_key_required', 'sew_unreachable', 'sew_refused', 'space_unbound', 'app_mismatch', 'channel_type_mismatch', 'client_msg_id_reused', 'chat_unavailable', 'app_pass_required', 'grant_required', 'outside_app_rooms', 'above_role', 'has_role', 'confirm_required', 'declined', 'refresh_invalid', 'refresh_reused', 'person_pass_required', 'wallet_off', 'push_off', 'push_server_only', 'not_for_host', 'channel_unavailable', 'push_devices_full', 'push_not_configured', 'too_many_recipients', 'push_queue_full', 'airgap', 'vault_closed', 'token_in_use', 'pairing_off', 'pairing_from_device', 'reauth_required', 'device_signin_off', 'host_not_paired', 'no_public_host', 'pairing_not_served', 'pair_code_invalid', 'pairing_not_from_browser', 'duplicate_label', 'needs_editor', 'retired', 'card_person_only', 'edit_off', 'type_refused', 'type_mismatch', 'bad_image', 'agent_login', 'email_off', 'no_sender', 'sender_not_granted', 'system_sender', 'recipient_out_of_scope', 'header_not_allowed', 'message_too_large', 'domain_not_ready', 'dmarc_missing', 'relay_not_ready', 'idempotency_conflict', 'no_mail_path', 'email_paused', 'all_suppressed', 'password_change_required', 'password_unchanged', 'bad_code', 'app_suspended', 'not_a_repo', 'attachment_secret', 'sidecar_live', 'sidecar_attached', 'worktree_sidecar', 'guest_pass_required', 'too_many_transfers', 'no_space', 'transfer_expired', 'transfer_token_expired', 'transfer_token_invalid', 'transfer_token_required', 'upload_done', 'upload_incomplete', 'checksum_mismatch', 'bad_range'] as const
+export const APP_ERROR_CODES = ['cap_not_granted', 'not_bound', 'rate_limited', 'too_large', 'unknown_verb', 'verb_unavailable', 'verb_local', 'not_exposed', 'sending_off', 'server_not_saved', 'unreachable', 'removed', 'no_history', 'failed', 'conflict', 'space_full', 'value_too_large', 'bad_key', 'not_granted', 'resync', 'author_unknown', 'stale_widget', 'store_full', 'bad_tx', 'tx_expired', 'busy', 'paused', 'blob_missing', 'bad_args', 'bad_shape', 'pass_required', 'access_lost', 'pass_invalid', 'pass_wrong_link', 'not_on_link', 'json_required', 'skin_room', 'usage', 'not_found', 'bad_login', 'locked', 'card_not_pending', 'guest_required', 'no_app_pass', 'no_app_key', 'no_chat_grant', 'no_chat_caps', 'app_claim_invalid', 'not_app_granted', 'chat_off_for_person', 'shared_person', 'has_assistants', 'chat_limit', 'username_unusable', 'chat_not_app_scoped', 'no_chat_member', 'sew_feature_missing', 'recording_server_read_off', 'app_not_governing', 'chat_key_required', 'sew_unreachable', 'sew_refused', 'space_unbound', 'app_mismatch', 'channel_type_mismatch', 'client_msg_id_reused', 'chat_unavailable', 'app_pass_required', 'grant_required', 'outside_app_rooms', 'above_role', 'has_role', 'confirm_required', 'declined', 'refresh_invalid', 'refresh_reused', 'person_pass_required', 'wallet_off', 'push_off', 'push_server_only', 'not_for_host', 'channel_unavailable', 'push_devices_full', 'push_not_configured', 'too_many_recipients', 'push_queue_full', 'airgap', 'vault_closed', 'token_in_use', 'pairing_off', 'pairing_from_device', 'reauth_required', 'device_signin_off', 'host_not_paired', 'no_public_host', 'pairing_not_served', 'pair_code_invalid', 'pairing_not_from_browser', 'duplicate_label', 'needs_editor', 'retired', 'card_changed', 'action_card_person_only', 'card_person_only', 'edit_off', 'type_refused', 'type_mismatch', 'bad_image', 'agent_login', 'email_off', 'no_sender', 'sender_not_granted', 'system_sender', 'recipient_out_of_scope', 'header_not_allowed', 'message_too_large', 'domain_not_ready', 'dmarc_missing', 'relay_not_ready', 'idempotency_conflict', 'no_mail_path', 'email_paused', 'all_suppressed', 'password_change_required', 'password_unchanged', 'bad_code', 'app_suspended', 'not_a_repo', 'attachment_secret', 'sidecar_live', 'sidecar_attached', 'worktree_sidecar', 'guest_pass_required', 'too_many_transfers', 'no_space', 'transfer_expired', 'transfer_token_expired', 'transfer_token_invalid', 'transfer_token_required', 'upload_done', 'upload_incomplete', 'checksum_mismatch', 'bad_range'] as const
 
 export type AppErrorCode = (typeof APP_ERROR_CODES)[number]
 
@@ -4203,18 +4231,19 @@ export interface AppVerbs {
   'app.info': { args: { app: string }; value: AppInfo }
   'password.forgot': { args: { username: string }; value: AppOk }
   'password.reset': { args: { password: string; resetToken: string }; value: AppOk }
-  'thread.page': { args: { addr: string; afterSeq?: number; beforeSeq?: number; limit?: number; sinceSeq?: number }; value: AppThreadPage }
+  'thread.page': { args: { addr: string; afterSeq?: number; beforeSeq?: number; cards?: number; limit?: number; sinceSeq?: number }; value: AppThreadPage }
   'thread.latest': { args: { addrs: string[] }; value: AppThreadLatest }
   'thread.activity': { args: { addr: string }; value: AppThreadActivity }
   'thread.activityRooms': { args: { rooms: string }; value: AppThreadActivityRooms }
   'thread.send': { args: { addr: string; attachments?: AppThreadAttach[]; clientMsgId?: string; text?: string; via?: string }; value: AppThreadPosted }
-  'thread.answerCard': { args: { addr: string; answer?: string; cardId: string; confirm?: boolean; delivery?: string; hosts?: string[]; inject?: { dst: string; fmt: string }; scope?: string; secret?: string }; value: AppCardAnswered }
+  'cards.pending': { args: {  }; value: AppCardsPending }
+  'thread.answerCard': { args: { addr: string; answer?: string; cardId: string; client?: string; confirm?: boolean; delivery?: string; hosts?: string[]; inject?: { dst: string; fmt: string }; scope?: string; secret?: string; shownSha256?: string }; value: AppCardAnswered }
   'thread.voidCard': { args: { addr: string; cardId: string }; value: AppCardVoided }
-  'thread.events': { args: { conversation: string }; value: AppThreadItem }
-  'thread.stream': { args: { rooms: string }; value: AppStreamFrame }
+  'thread.events': { args: { cards?: number; conversation: string }; value: AppThreadItem }
+  'thread.stream': { args: { cards?: number; rooms: string }; value: AppStreamFrame }
   'thread.attachmentGet': { args: { addr: string; id: string; len?: number; mode?: 'meta' | 'preview' | 'thumb' | 'range' | 'download'; n?: number; offset?: number; px?: number }; value: AppThreadFileData }
   'thread.attachmentToken': { args: { addr: string; id: string; n?: number; tokenTtlSecs?: number }; value: AppDownloadToken }
-  'thread.catchup': { args: { limit?: number; threads: AppCatchupAsk[] }; value: AppCatchup }
+  'thread.catchup': { args: { cards?: number; limit?: number; threads: AppCatchupAsk[] }; value: AppCatchup }
   'thread.setRead': { args: { addr: string; seq?: number }; value: AppReadState }
   'thread.markAllRead': { args: { addr: string }; value: AppReadState }
   'thread.unread': { args: Record<string, never>; value: AppUnread }
@@ -4302,7 +4331,7 @@ export interface AppVerbs {
   'project.events': { args: { group: string }; value: AppProjectFrame }
 }
 
-export type AppCallVerb = 'me.get' | 'identity.token' | 'roomAgents.list' | 'guests.login' | 'auth.exchange' | 'auth.doorStatus' | 'guests.rooms' | 'guests.setRooms' | 'app.rooms' | 'guests.list' | 'password.change' | 'guests.logout' | 'guests.refresh' | 'guests.devices' | 'guests.revokeDevice' | 'profile.get' | 'profile.update' | 'profile.setImage' | 'profile.clearImage' | 'profile.sessions' | 'profile.revokeSession' | 'profile.signOutOthers' | 'profile.deleteAccount' | 'diagnostics.send' | 'push.register' | 'push.unregister' | 'push.device' | 'push.prefs' | 'push.viewing' | 'push.send' | 'push.status' | 'push.devices' | 'pairing.start' | 'pairing.status' | 'pairing.cancel' | 'pairing.check' | 'pairing.redeem' | 'email.send' | 'email.status' | 'email.log' | 'app.info' | 'password.forgot' | 'password.reset' | 'thread.page' | 'thread.latest' | 'thread.activity' | 'thread.activityRooms' | 'thread.send' | 'thread.answerCard' | 'thread.voidCard' | 'thread.attachmentGet' | 'thread.attachmentToken' | 'thread.catchup' | 'thread.setRead' | 'thread.markAllRead' | 'thread.unread' | 'thread.mute' | 'files.resolveLinks' | 'thread.ensurePinned' | 'files.list' | 'files.read' | 'files.readBinary' | 'files.readRange' | 'files.stat' | 'files.downloads' | 'files.download' | 'files.downloadToken' | 'files.write' | 'files.uploadBinary' | 'files.uploadChunk' | 'files.uploadCreate' | 'files.uploadStatus' | 'files.uploadComplete' | 'files.uploadAbort' | 'files.uploadToken' | 'files.create' | 'files.copy' | 'files.move' | 'files.rename' | 'resources.list' | 'resources.add' | 'resources.remove' | 'tickets.list' | 'tickets.show' | 'tickets.attachment' | 'tickets.create' | 'tickets.comment' | 'tickets.answer' | 'tickets.resolve' | 'tickets.assign' | 'wiki.index' | 'wiki.note' | 'storeDocs.collections' | 'storeDocs.get' | 'storeDocs.query' | 'db.tables' | 'db.rows' | 'db.insert' | 'db.update' | 'db.delete' | 'db.query' | 'heartbeats.list' | 'heartbeats.show' | 'heartbeats.status' | 'heartbeats.fires' | 'heartbeats.add' | 'heartbeats.edit' | 'heartbeats.enable' | 'heartbeats.rename' | 'heartbeats.archive' | 'heartbeats.fire' | 'activity.snapshot' | 'agentIdentity.get' | 'agentIdentity.set' | 'agentIdentity.setHandle' | 'room.members' | 'app.self' | 'app.usage' | 'chat.pass' | 'guests.chat' | 'guests.setChat' | 'chat.member' | 'chat.whois' | 'chat.createChannel' | 'chat.channels' | 'chat.setChannels' | 'chat.space' | 'recordings.list' | 'recordings.get' | 'recordings.transcript' | 'project.list' | 'project.read' | 'project.post' | 'project.markRead'
+export type AppCallVerb = 'me.get' | 'identity.token' | 'roomAgents.list' | 'guests.login' | 'auth.exchange' | 'auth.doorStatus' | 'guests.rooms' | 'guests.setRooms' | 'app.rooms' | 'guests.list' | 'password.change' | 'guests.logout' | 'guests.refresh' | 'guests.devices' | 'guests.revokeDevice' | 'profile.get' | 'profile.update' | 'profile.setImage' | 'profile.clearImage' | 'profile.sessions' | 'profile.revokeSession' | 'profile.signOutOthers' | 'profile.deleteAccount' | 'diagnostics.send' | 'push.register' | 'push.unregister' | 'push.device' | 'push.prefs' | 'push.viewing' | 'push.send' | 'push.status' | 'push.devices' | 'pairing.start' | 'pairing.status' | 'pairing.cancel' | 'pairing.check' | 'pairing.redeem' | 'email.send' | 'email.status' | 'email.log' | 'app.info' | 'password.forgot' | 'password.reset' | 'thread.page' | 'thread.latest' | 'thread.activity' | 'thread.activityRooms' | 'thread.send' | 'cards.pending' | 'thread.answerCard' | 'thread.voidCard' | 'thread.attachmentGet' | 'thread.attachmentToken' | 'thread.catchup' | 'thread.setRead' | 'thread.markAllRead' | 'thread.unread' | 'thread.mute' | 'files.resolveLinks' | 'thread.ensurePinned' | 'files.list' | 'files.read' | 'files.readBinary' | 'files.readRange' | 'files.stat' | 'files.downloads' | 'files.download' | 'files.downloadToken' | 'files.write' | 'files.uploadBinary' | 'files.uploadChunk' | 'files.uploadCreate' | 'files.uploadStatus' | 'files.uploadComplete' | 'files.uploadAbort' | 'files.uploadToken' | 'files.create' | 'files.copy' | 'files.move' | 'files.rename' | 'resources.list' | 'resources.add' | 'resources.remove' | 'tickets.list' | 'tickets.show' | 'tickets.attachment' | 'tickets.create' | 'tickets.comment' | 'tickets.answer' | 'tickets.resolve' | 'tickets.assign' | 'wiki.index' | 'wiki.note' | 'storeDocs.collections' | 'storeDocs.get' | 'storeDocs.query' | 'db.tables' | 'db.rows' | 'db.insert' | 'db.update' | 'db.delete' | 'db.query' | 'heartbeats.list' | 'heartbeats.show' | 'heartbeats.status' | 'heartbeats.fires' | 'heartbeats.add' | 'heartbeats.edit' | 'heartbeats.enable' | 'heartbeats.rename' | 'heartbeats.archive' | 'heartbeats.fire' | 'activity.snapshot' | 'agentIdentity.get' | 'agentIdentity.set' | 'agentIdentity.setHandle' | 'room.members' | 'app.self' | 'app.usage' | 'chat.pass' | 'guests.chat' | 'guests.setChat' | 'chat.member' | 'chat.whois' | 'chat.createChannel' | 'chat.channels' | 'chat.setChannels' | 'chat.space' | 'recordings.list' | 'recordings.get' | 'recordings.transcript' | 'project.list' | 'project.read' | 'project.post' | 'project.markRead'
 export type AppSubscribeVerb = 'me.events' | 'thread.events' | 'thread.stream' | 'files.events' | 'activity.events' | 'recordings.events' | 'project.events'
 
 /** The named helpers: one per App verb a server calls (browser-only rows have none), grouped by surface. */
@@ -4429,7 +4458,7 @@ export interface AppSurfaces {
   }
   readonly thread: {
     /** A page of a room's Thread, oldest first; sinceSeq catches up, beforeSeq pages back, afterSeq reads a delta (new, changed, removed). cap thread:read · GET /cli/thread. e.g. `const page = await k2.thread.page({addr: 'sales', limit: 50})` */
-    page(args: { addr: string; afterSeq?: number; beforeSeq?: number; limit?: number; sinceSeq?: number }): Promise<AppThreadPage>
+    page(args: { addr: string; afterSeq?: number; beforeSeq?: number; cards?: number; limit?: number; sinceSeq?: number }): Promise<AppThreadPage>
     /** The newest Thread item per room, for list previews; a room the pass can't read is an item with error. cap thread:read · GET /cli/thread/latest. e.g. `const {items} = await k2.thread.latest({addrs: ['sales', 'ops']})` */
     latest(args: { addrs: string[] }): Promise<AppThreadLatest>
     /** The room's live pinned-Chat Thread turn, counts only (needs thread:read and activity:read); null when none. Live: kind thread_activity on thread.stream (the SDK opens it with ear=1); a raw overlay socket opened with ear=1 gets collection activity frames. caps activity:read + thread:read · GET /cli/thread/activity. e.g. `const {turn} = await k2.thread.activity({addr})` */
@@ -4439,19 +4468,19 @@ export interface AppSurfaces {
     /** Post text (and room files) to a room's Thread as the guest (or the App); the agent gets it at once. cap thread:post · POST /cli/thread/post. e.g. `await k2.thread.send({addr: 'sales', text: 'Hi'})` */
     send(args: { addr: string; attachments?: AppThreadAttach[]; clientMsgId?: string; text?: string; via?: string }): Promise<AppThreadPosted>
     /** Answer a choice card (or set a secret card) in a room's Thread, as a person: the guest's own pass (an App's own pass answers card_person_only). cap thread:post · POST /cli/thread/answer. e.g. `await k2.thread.answerCard({addr, cardId, answer: 'Yes'})` */
-    answerCard(args: { addr: string; answer?: string; cardId: string; confirm?: boolean; delivery?: string; hosts?: string[]; inject?: { dst: string; fmt: string }; scope?: string; secret?: string }): Promise<AppCardAnswered>
+    answerCard(args: { addr: string; answer?: string; cardId: string; client?: string; confirm?: boolean; delivery?: string; hosts?: string[]; inject?: { dst: string; fmt: string }; scope?: string; secret?: string; shownSha256?: string }): Promise<AppCardAnswered>
     /** Dismiss a pending card in a room's Thread. cap thread:post · POST /cli/thread/void. e.g. `await k2.thread.voidCard({addr, cardId})` */
     voidCard(args: { addr: string; cardId: string }): Promise<AppCardVoided>
     /** Live Thread items of one room (new posts and card changes; merge by id); after a gap, thread.page with sinceSeq. The SDK never asks for the counts-only ear here (it keeps every frame a Thread item); a raw socket opened with ear=1 also gets collection activity frames: use thread.stream or thread.activity for the ear. cap thread:read · WS /cli/overlay/events?conversation=. e.g. `const off = k2.thread.events({conversation}, (item) => draw(item))` */
-    events(args: { conversation: string }, onFrame: (frame: AppThreadItem) => void, onError?: (error: K2Error) => void): () => void
+    events(args: { cards?: number; conversation: string }, onFrame: (frame: AppThreadItem) => void, onError?: (error: K2Error) => void): () => void
     /** Live Thread items of every room the pass may read on one socket (inbox_subscribed names the set; grants and revokes apply live); after a gap, thread.page with sinceSeq. cap thread:read · WS /cli/thread/stream?rooms=. e.g. `const off = k2.thread.stream({rooms: 'all'}, (f) => f.kind === 'thread_message' && draw(f.room, f))` */
-    stream(args: { rooms: string }, onFrame: (frame: AppStreamFrame) => void, onError?: (error: K2Error) => void): () => void
+    stream(args: { cards?: number; rooms: string }, onFrame: (frame: AppStreamFrame) => void, onError?: (error: K2Error) => void): () => void
     /** One attachment of a room's message: meta, preview, thumbnail or a byte range, only when your own file rights cover it; a download (a save) also needs files:download. cap thread:read · GET /cli/thread/attachment. e.g. `const t = await k2.thread.attachmentGet({addr: 'sales', id: item.id, n: 0, mode: 'thumb'})` */
     attachmentGet(args: { addr: string; id: string; len?: number; mode?: 'meta' | 'preview' | 'thumb' | 'range' | 'download'; n?: number; offset?: number; px?: number }): Promise<AppThreadFileData>
     /** A short-lived download token for one attachment you may save (a guest also needs files:download in the room), for an OS background download of the raw file with Range and If-Range. cap thread:read · POST /cli/thread/attachment/token. e.g. `const d = await k2.asGuest(pass).thread.attachmentToken({addr: 'sales', id: item.id, n: 0})` */
     attachmentToken(args: { addr: string; id: string; n?: number; tokenTtlSecs?: number }): Promise<AppDownloadToken>
     /** Deltas (or newest pages) for many rooms in one round trip, each exactly what thread.page answers for it. cap thread:read · POST /cli/thread/catchup. e.g. `const {threads} = await k2.thread.catchup({threads: [{addr: 'sales', afterSeq: 41}]})` */
-    catchup(args: { limit?: number; threads: AppCatchupAsk[] }): Promise<AppCatchup>
+    catchup(args: { cards?: number; limit?: number; threads: AppCatchupAsk[] }): Promise<AppCatchup>
     /** Mark the signed-in person's own read cursor in a room's Thread (an App's own pass: its bookmark); forward only, on every surface they use. cap thread:read · POST /cli/thread/read. e.g. `await k2.thread.setRead({addr: 'sales', seq: last.seq})` */
     setRead(args: { addr: string; seq?: number }): Promise<AppReadState>
     /** Mark everything in a room's Thread read for the signed-in person (an App's own pass: its bookmark), so the agent's unread goes to 0; waiting cards stay waiting. Their own state only, on every surface they use. cap thread:read · POST /cli/thread/read-all. e.g. `await k2.thread.markAllRead({addr: 'sales'})` */
@@ -4462,6 +4491,10 @@ export interface AppSurfaces {
     mute(args: { addr: string; muted: boolean; until?: number }): Promise<AppReadState>
     /** Check the room's pinned Chat is live (find-only for Apps: it never starts one). cap thread:read · POST /cli/workspace/ensure-pinned-chat. e.g. `await k2.thread.ensurePinned({workspace: 'sales'})` */
     ensurePinned(args: { workspace: string }): Promise<AppPinnedChat>
+  }
+  readonly cards: {
+    /** The cards waiting on this App user across the rooms its pass may read: choices and secrets it may answer now. For a badge or an inbox; draw one with thread.page and cards: 3. cap thread:read · GET /cli/cards/pending. e.g. `const {cards} = await k2.cards.pending({})` */
+    pending(args: {  }): Promise<AppCardsPending>
   }
   readonly files: {
     /** Which paths printed in a room's messages lead to a file or folder your file rights cover (the rest stay plain text). cap files:read · POST /cli/fs/resolve-links. e.g. `const {links} = await k2.files.resolveLinks({workspace, paths: ['jobs/J1/plans.pdf']})` */
@@ -4644,4 +4677,4 @@ export interface AppSurfaces {
 }
 
 /** The surface names, in catalog order (the client builds one object each). */
-export const APP_SURFACES = ['me', 'identity', 'roomAgents', 'guests', 'auth', 'app', 'password', 'profile', 'diagnostics', 'push', 'pairing', 'email', 'thread', 'files', 'resources', 'tickets', 'wiki', 'storeDocs', 'db', 'heartbeats', 'activity', 'agentIdentity', 'room', 'chat', 'recordings', 'project'] as const
+export const APP_SURFACES = ['me', 'identity', 'roomAgents', 'guests', 'auth', 'app', 'password', 'profile', 'diagnostics', 'push', 'pairing', 'email', 'thread', 'cards', 'files', 'resources', 'tickets', 'wiki', 'storeDocs', 'db', 'heartbeats', 'activity', 'agentIdentity', 'room', 'chat', 'recordings', 'project'] as const

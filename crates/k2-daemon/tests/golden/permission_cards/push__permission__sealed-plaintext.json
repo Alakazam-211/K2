@@ -1,5 +1,5 @@
 {
-  "bk": "rosson:inst_01",
+  "bk": "mac-a:inst_01",
   "body": "Let this agent use compute nodes",
   "ctr": 7,
   "data": {
@@ -23,7 +23,7 @@
   "kind": "thread",
   "srv": {
     "iid": "inst_01",
-    "sub": "rosson"
+    "sub": "mac-a"
   },
   "title": "billing asks for a permission",
   "ts": 1761060000,

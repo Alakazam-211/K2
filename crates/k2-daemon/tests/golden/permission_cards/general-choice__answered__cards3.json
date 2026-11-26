@@ -1,0 +1,31 @@
+{
+  "body": "Ship the release notes today, or wait for review?",
+  "canAnswer": false,
+  "canAnswerWhy": "answered",
+  "cardFor": null,
+  "cardKind": "choose",
+  "cardTier": "general",
+  "choice": {
+    "allow_custom": true,
+    "answer": "Ship today",
+    "answeredAt": 1761060060,
+    "expiresAt": 1761664800,
+    "options": [
+      {
+        "label": "Ship today"
+      },
+      {
+        "label": "Wait for review"
+      }
+    ],
+    "prompt": "Ship the release notes today, or wait for review?",
+    "status": "answered"
+  },
+  "created_at": 1761060000,
+  "from": "billing",
+  "id": "5a3c0f1e-2b4d-4e6f-8a9b-0c1d2e3f4a51",
+  "kind": "choice",
+  "shownSha256": "9a6eb9a99023510064b7a976479d8668c5292eccf2fd9d9706a9177ec212a410",
+  "to": "billing",
+  "via": "card"
+}

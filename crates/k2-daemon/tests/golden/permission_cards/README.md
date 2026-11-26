@@ -20,23 +20,23 @@ disagree, the sample is right.**
 | `ws` | one `WS /cli/overlay/events?cards=2` frame `{collection, seq, id, doc, rev}` | ws |
 | `response` | `POST /cli/thread/answer`: `{status, body}` for each answer and error a phone can meet | http |
 | `hidden` | App guests: **no doc at all** on any path | none |
-| `legacy` / `sealed-plaintext` | `push__permission__*`: the push to rosson's phone when the card is posted (lane A2): the relay payload (`K2Cloud::payload`) and the sealed lane's plaintext before sealing/padding (`e2e::alert_plaintext`); server stamp `rosson` / `inst_01`, `kid` and `ctr` fixed | push |
+| `legacy` / `sealed-plaintext` | `push__permission__*`: the push to riley's phone when the card is posted (lane A2): the relay payload (`K2Cloud::payload`) and the sealed lane's plaintext before sealing/padding (`e2e::alert_plaintext`); server stamp `mac-a` / `inst_01`, `kid` and `ctr` fixed | push |
 
 | view | who |
 |---|---|
-| `approver-click` | rosson, Owner login, on the `compute.use` card (Admin floor, click) |
+| `approver-click` | riley, Owner login, on the `compute.use` card (Admin floor, click) |
 | `approver-admin` | maya, Admin login, same card |
 | `owner-token` | the owner token (desktop), same card |
 | `asker` | dana, Member, the login the agent was working with (`askedFor`) |
 | `member` | lee, Member, not the asker |
 | `agent` | the asking agent's passport (fallback only, whatever it sends) |
-| `approver-confirm` | rosson on the `apps.approve` card (Owner floor, confirm `app-approve`, held request `ar_22`) |
+| `approver-confirm` | riley on the `apps.approve` card (Owner floor, confirm `app-approve`, held request `ar_22`) |
 | `admin-wait-confirm` | maya on that card: below the Owner floor, so `mode:"wait"` |
-| `batch-approver` / `batch-admin` | rosson / maya on a batch of three (`apps.build`, `apps.core`, `apps.approve` `ar_23`) |
-| `garden-access` | rosson on K2's own `garden.access` card (prd-garden-access-v1 G16–G17): "billing made Sales board and wants to keep editing it", GardenOwner floor (reads `owner`), click, standing with "Turn off again"; `pending`, `approved`, `denied` (= Not now) |
+| `batch-approver` / `batch-admin` | riley / maya on a batch of three (`apps.build`, `apps.core`, `apps.approve` `ar_23`) |
+| `garden-access` | riley on K2's own `garden.access` card (prd-garden-access-v1 G16–G17): "billing made Sales board and wants to keep editing it", GardenOwner floor (reads `owner`), click, standing with "Turn off again"; `pending`, `approved`, `denied` (= Not now) |
 | `garden-access-admin` | maya (Admin) on that card: below the floor, `mode:"wait"` |
 | `garden-access-agent` | the asking agent's passport on that card (fallback only) |
-| `garden-delete` | rosson on K2's own `garden.delete` card ("billing asks to delete Old board"), one time; `pending`, `approved` (deleted), `denied` (= Keep it) |
+| `garden-delete` | riley on K2's own `garden.delete` card ("billing asks to delete Old board"), one time; `pending`, `approved` (deleted), `denied` (= Keep it) |
 | `guest` | an App guest: never receives a permission card |
 | `answer` | answer-route responses (`allow`, `deny`, `close`, `below-floor`, `confirm-required`, …) |
 

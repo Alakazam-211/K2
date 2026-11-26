@@ -13,7 +13,7 @@ again on pass_invalid), or, on a guest's own calls, the session pass
 that guest's login returned. A login sent without the App pass is
 401 pass_required. Users and rooms use the App key
 ($K2_SECRETS_DIR/K2_APP_KEY) on /v1/apps/$K2_APP_ID/... instead.
-From K2's verb catalog, version 56.
+From K2's verb catalog, version 57.
 
 THE SERVER SDK (@k2/server: Node 22+, no dependencies, typed)
   Once per App (again after a K2 update), in the folder you deploy:
@@ -88,6 +88,7 @@ no cap (your own rooms)
 thread:read (Read the Thread)
   thread.page              GET  /cli/thread                                      A page of a room's Thread, oldest first; sinceSeq catches up, beforeSeq pages back, afterSeq reads a delta (new, changed, removed).
   thread.latest            GET  /cli/thread/latest                               The newest Thread item per room, for list previews; a room the pass can't read is an item with error.
+  cards.pending            GET  /cli/cards/pending                               The cards waiting on this App user across the rooms its pass may read: choices and secrets it may answer now. For a badge or an inbox; draw one with thread.page and cards: 3.
   thread.events            WS   /cli/overlay/events?conversation=                Live Thread items of one room (new posts and card changes; merge by id); after a gap, thread.page with sinceSeq. The SDK never asks for the counts-only ear here (it keeps every frame a Thread item); a raw socket opened with ear=1 also gets collection activity frames: use thread.stream or thread.activity for the ear.
   thread.stream            WS   /cli/thread/stream?rooms=                        Live Thread items of every room the pass may read on one socket (inbox_subscribed names the set; grants and revokes apply live); after a gap, thread.page with sinceSeq.
   thread.attachmentGet     GET  /cli/thread/attachment                           One attachment of a room's message: meta, preview, thumbnail or a byte range, only when your own file rights cover it; a download (a save) also needs files:download.

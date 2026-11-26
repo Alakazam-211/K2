@@ -17,7 +17,7 @@
 //! test fails a hand edit).
 
 /// The catalog version this table was generated from.
-pub const CATALOG_VERSION: u32 = 56;
+pub const CATALOG_VERSION: u32 = 57;
 
 /// Every `(method, path)` the browser helper forwards with a guest's
 /// pass (rows for both doors and helper-only rows; a GET row also opens
@@ -69,6 +69,8 @@ pub const HTTP_ALLOWLIST: &[(&str, &str)] = &[
     ("GET", "/cli/thread/activity/rooms"),
     ("HEAD", "/cli/thread/activity/rooms"),
     ("POST", "/cli/thread/post"),
+    ("GET", "/cli/cards/pending"),
+    ("HEAD", "/cli/cards/pending"),
     ("POST", "/cli/thread/answer"),
     ("POST", "/cli/thread/void"),
     ("GET", "/cli/thread/attachment"),
@@ -240,6 +242,8 @@ pub const LINK_HTTP: &[(&str, &str)] = &[
     ("GET", "/cli/thread/activity/rooms"),
     ("HEAD", "/cli/thread/activity/rooms"),
     ("POST", "/cli/thread/post"),
+    ("GET", "/cli/cards/pending"),
+    ("HEAD", "/cli/cards/pending"),
     ("POST", "/cli/thread/answer"),
     ("POST", "/cli/thread/void"),
     ("GET", "/cli/thread/attachment"),
@@ -438,6 +442,7 @@ pub const VERBS: &[(&str, &str, &str, &str)] = &[
     ("GET", "/cli/thread/activity", "thread.activity", "both"),
     ("GET", "/cli/thread/activity/rooms", "thread.activityRooms", "both"),
     ("POST", "/cli/thread/post", "thread.send", "both"),
+    ("GET", "/cli/cards/pending", "cards.pending", "both"),
     ("POST", "/cli/thread/answer", "thread.answerCard", "both"),
     ("POST", "/cli/thread/void", "thread.voidCard", "both"),
     ("GET", "/cli/thread/attachment", "thread.attachmentGet", "both"),

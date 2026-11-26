@@ -15,7 +15,7 @@
           "label": "owner or admin",
           "names": [
             "maya",
-            "rosson"
+            "riley"
           ]
         },
         "askedFor": "dana",
@@ -58,7 +58,7 @@
         "viewer": {
           "canAnswer": true,
           "isAsker": false,
-          "login": "rosson",
+          "login": "riley",
           "mode": "approve",
           "role": "owner",
           "via": "login"

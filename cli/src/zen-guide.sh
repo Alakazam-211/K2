@@ -763,7 +763,7 @@ k2 zen guide api — the k2 object in a custom widget
 A custom widget is a sealed page in a Garden: no network, no storage, no
 files. It reaches K2 only through window.k2. Each call needs a cap its
 manifest.json asks for; a widget in your own Garden gets every one it asks
-for at once (no review). From K2's verb catalog, version 56.
+for at once (no review). From K2's verb catalog, version 57.
 
 TEN EXAMPLES
   const off = k2.agents.subscribe((rows) => draw(rows))   // live, in scope
@@ -819,7 +819,7 @@ thread:read (Read the Thread)
   k2.thread.attachment(address, docId, n, {mode, px})                                                              local    thread-images-v1       const t = await k2.thread.attachment(row.address, item.id, 0, {mode: 'thumb'})  [not_bound too_large]
   k2.thread.open(address, {docId, line, n, rel})                                                                   local    thread-attachments-v1  await k2.thread.open(row.address, {docId: item.id, n: 0})  [not_bound]
   k2.thread.links(address, candidates)                                                                             local    thread-attachments-v1  const {links} = await k2.thread.links(row.address, ['src/app.ts:12'])  [not_bound]
-  k2.thread.catchup({limit, threads})                                                                              portable inbox-catchup-v1       const {threads} = await k2.thread.catchup({threads: [{addr: 'sales', afterSeq: 41}]})  [pass_required pass_invalid pass_wrong_link skin_room usage not_found not_bound rate_limited]
+  k2.thread.catchup({cards, limit, threads})                                                                       portable inbox-catchup-v1       const {threads} = await k2.thread.catchup({threads: [{addr: 'sales', afterSeq: 41}]})  [pass_required pass_invalid pass_wrong_link skin_room usage not_found not_bound rate_limited]
   k2.thread.unread()                                                                                               portable app-thread-parity-v1   const {total, byConversation} = await k2.thread.unread()  [pass_required pass_invalid pass_wrong_link skin_room usage not_found not_bound]
   k2.thread.mute({addr, muted, until})                                                                             portable app-read-state-v1      await k2.thread.mute({addr: 'sales', muted: true})  [pass_required pass_invalid pass_wrong_link skin_room not_bound usage not_found paused]
 thread:post (Post to the Thread)

@@ -16,7 +16,7 @@
 //!
 //! **Fixed clock and ids.** Each card state is built in a fresh scoped DB
 //! with fixed workspace, conversation, session and request ids and a fixed
-//! cast of Connect logins in a temp `$HOME` (`rosson` owner, `maya` admin,
+//! cast of Connect logins in a temp `$HOME` (`riley` owner, `maya` admin,
 //! `dana` member and the asker, `lee` member). Requests are asked "now"
 //! (the batch window and the expiry sweep run on the real clock); before a
 //! snapshot every time column of the rows is pinned to the fixed clock
@@ -97,7 +97,8 @@ const REQ_B2: &str = "pr_a2a2a2";
 const REQ_B3: &str = "pr_a3a3a3";
 const HELD_B3: &str = "ar_23";
 
-const ROSSON: &str = "rosson";
+/// The owner of the sample cast: a neutral name (never a real login).
+const ROSSON: &str = "riley";
 const MAYA: &str = "maya";
 const DANA: &str = "dana";
 const LEE: &str = "lee";
@@ -529,6 +530,77 @@ fn response(out: &mut Out, case: &str, status: u16, body: Value, real: &str, fix
     out.put("answer", case, "response", "http", json!({ "status": status, "body": fix_ids(body, real, fixed) }));
 }
 
+/// General cards under `cards=3` (prd-permission-card-tiers-v1 §9.2,
+/// §10.2): a choice and a secret, for the owner, for an App user who may
+/// post in the room and for one who may only read it (`canAnswer: false`,
+/// `not_for_you`), and a choice already answered. Built from the real doc
+/// constructors and drawn by the real projection (`card_view`) on the fixed
+/// clock. `cardFor` is null on every card in this build (`--for` is not
+/// built yet).
+fn general_samples(out: &mut Out) {
+    use crate::card_view::{decorate_at, Looker};
+    let expires = T0 + 7 * 86_400;
+    let mut choice = OverlayDoc::choice(
+        "5a3c0f1e-2b4d-4e6f-8a9b-0c1d2e3f4a51".into(),
+        "billing".into(),
+        "billing".into(),
+        "Ship the release notes today, or wait for review?".into(),
+        vec!["Ship today".into(), "Wait for review".into()],
+        true,
+    );
+    choice.created_at = T0;
+    choice.choice.as_mut().expect("choice").expires_at = Some(expires);
+    let mut secret = OverlayDoc::secret_card(
+        "5a3c0f1e-2b4d-4e6f-8a9b-0c1d2e3f4a52".into(),
+        "billing".into(),
+        "billing".into(),
+        "DEPLOY_TOKEN".into(),
+        Some("Paste the deploy token for the staging site".into()),
+        k2_core::overlay::doc::SecretProposal { scope: Some("session".into()), hosts: vec!["https://api.example.com".into()], delivery: Some("fetch".into()), ..Default::default() },
+    );
+    secret.created_at = T0;
+    if let Some(s) = secret.secret.as_mut() {
+        s.expires_at = Some(expires);
+    }
+    let guest = |post: bool| k2_core::skin::SkinPass {
+        id: "pass_sample".into(),
+        principal_id: Some("p-sample-1".into()),
+        username: "guest-a".into(),
+        caps: if post { vec![k2_core::skin::CAP_THREAD_READ.into(), k2_core::skin::CAP_THREAD_POST.into()] } else { vec![k2_core::skin::CAP_THREAD_READ.into()] },
+        rooms: vec![BILLING_WS.into()],
+        session: true,
+        room_policy: [(
+            BILLING_WS.to_string(),
+            if post { vec![k2_core::skin::CAP_THREAD_READ.to_string(), k2_core::skin::CAP_THREAD_POST.to_string()] } else { vec![k2_core::skin::CAP_THREAD_READ.to_string()] },
+        )]
+        .into_iter()
+        .collect(),
+        app: "shop".into(),
+        room_paths: Default::default(),
+        expires_at: None,
+        chat: false,
+    };
+    let (poster, reader) = (guest(true), guest(false));
+    let owner = rosson();
+    let draw = |doc: &OverlayDoc, looker: Looker<'_>| -> Value {
+        let mut v = serde_json::to_value(doc).expect("a doc serializes");
+        decorate_at(&mut v, doc, looker, T0);
+        v
+    };
+    for (name, doc) in [("general-choice", &choice), ("general-secret", &secret)] {
+        out.put(name, "pending", "cards3", "doc", draw(doc, Looker::Person(&owner)));
+        out.put(&format!("{name}-app-user"), "pending", "cards3", "doc", draw(doc, Looker::Guest { pass: &poster, room: BILLING_WS }));
+        out.put(&format!("{name}-app-reader"), "pending", "cards3", "doc", draw(doc, Looker::Guest { pass: &reader, room: BILLING_WS }));
+    }
+    let mut answered = choice.clone();
+    if let Some(c) = answered.choice.as_mut() {
+        c.status = "answered".into();
+        c.answer = Some("Ship today".into());
+        c.answered_at = Some(T0 + 60);
+    }
+    out.put("general-choice", "answered", "cards3", "doc", draw(&answered, Looker::Person(&owner)));
+}
+
 fn guest_hidden(out: &mut Out, state: &str, doc: &OverlayDoc, real: &str, fixed: &str) {
     // With cards=3 an App user gets the stub in the card's place.
     out.put("guest", state, "cards3", "doc", stub_sample(doc, real, fixed));
@@ -743,13 +815,13 @@ fn batch_samples(out: &mut Out) {
 }
 
 /// The push a just-posted card sends (lane A2's `routing::push_card`, PRD
-/// §17.7): rosson has a phone; the captured `PushEvent` rendered by the
+/// §17.7): riley has a phone; the captured `PushEvent` rendered by the
 /// relay payload builder (`K2Cloud::payload`, the legacy lane's `data`)
 /// and the sealed lane's plaintext (`e2e::alert_plaintext`, before
 /// sealing and padding). Fixed server stamp and seal context.
 fn push_samples(out: &mut Out) {
     let w = billing();
-    k2_core::push_devices::upsert_device("dev-rosson-phone", "apns", "apns-token-sample", ROSSON).expect("register rosson's phone");
+    k2_core::push_devices::upsert_device("dev-riley-phone", "apns", "apns-token-sample", ROSSON).expect("register riley's phone");
     let mark = crate::push_routes::test_push_capture::mark();
     let req = row(&w, REQ, "compute.use", json!({}), None, Some(DANA));
     let card = ask(&w, &req);
@@ -763,10 +835,10 @@ fn push_samples(out: &mut Out) {
             _ => false,
         })
         .collect();
-    assert_eq!(events.len(), 1, "one permission push, to rosson's phone only: {events:?}");
+    assert_eq!(events.len(), 1, "one permission push, to riley's phone only: {events:?}");
     let event = &events[0];
-    let stamp = k2_core::push::PushStamp { subdomain: "rosson".to_string(), instance_id: "inst_01".to_string() };
-    let badge_key = "rosson:inst_01";
+    let stamp = k2_core::push::PushStamp { subdomain: "mac-a".to_string(), instance_id: "inst_01".to_string() };
+    let badge_key = "mac-a:inst_01";
     let legacy = k2_core::push::K2Cloud::payload(event, &stamp, badge_key);
     out.put("push", "permission", "legacy", "push", fix_ids(legacy, &card, CARD_ID));
     let ctx = k2_core::push::e2e::SealCtx {
@@ -786,22 +858,22 @@ fn push_samples(out: &mut Out) {
 /// `garden_cards::present_detail` with Garden access lists on, answered on
 /// the Thread route. The same `cards=2` permission view as every card
 /// (Appendix C): only the words differ. Floor GardenOwner reads `owner`,
-/// and its answerer is the owner PERSON (GP-B1): rosson is the owner's
+/// and its answerer is the owner PERSON (GP-B1): riley is the owner's
 /// linked login here; maya (an unlinked Admin) waits.
 fn garden_samples(out: &mut Out) {
     // Garden access lists on for these cards only (generate() holds the
-    // TempHome's env lock, so no other test sees the switch), and rosson
+    // TempHome's env lock, so no other test sees the switch), and riley
     // linked to the owner for these cards only (the other samples stay as
     // they were).
     struct On;
     impl Drop for On {
         fn drop(&mut self) {
             k2_core::zen::garden_access::set_switch(false);
-            k2_core::app_settings::update(json!({ "ownerAccounts": [] })).expect("unlink rosson");
+            k2_core::app_settings::update(json!({ "ownerAccounts": [] })).expect("unlink riley");
         }
     }
     k2_core::zen::garden_access::set_switch(true);
-    k2_core::app_settings::update(json!({ "ownerAccounts": [ROSSON] })).expect("link rosson to the owner");
+    k2_core::app_settings::update(json!({ "ownerAccounts": [ROSSON] })).expect("link riley to the owner");
     let _on = On;
     let f = k2_core::zen::ZenFiles::local();
     f.setup().expect("zen setup");
@@ -891,6 +963,7 @@ fn generate() -> BTreeMap<String, String> {
     batch_samples(&mut out);
     push_samples(&mut out);
     garden_samples(&mut out);
+    general_samples(&mut out);
 
     let cast = [ROSSON, MAYA, DANA, LEE];
     let mut files = BTreeMap::new();
@@ -1066,6 +1139,13 @@ fn check_coverage(produced: &BTreeMap<String, String>) {
         assert_eq!(v3(name)["kind"], json!(crate::card_view::STUB_KIND), "{name}");
     }
     assert_eq!(v3("guest__approved__cards3.json")["state"], json!("done"));
+    // General cards: the App user who may post answers; a reader can't.
+    let g = v3("general-choice-app-user__pending__cards3.json");
+    assert_eq!((g["cardTier"].as_str(), g["cardKind"].as_str(), g["canAnswer"].as_bool()), (Some("general"), Some("choose"), Some(true)), "{g}");
+    let r = v3("general-choice-app-reader__pending__cards3.json");
+    assert_eq!((r["canAnswer"].as_bool(), r["canAnswerWhy"].as_str()), (Some(false), Some("not_for_you")), "{r}");
+    assert_eq!(v3("general-secret__pending__cards3.json")["cardKind"], json!("secret"));
+    assert_eq!(v3("general-choice__answered__cards3.json")["canAnswerWhy"], json!("answered"));
     assert_eq!(state_of("approver-confirm__approved__cards2.json"), json!("approved"));
     let v: Value = serde_json::from_str(&produced["batch-approver__pending__cards2.json"]).expect("JSON");
     assert_eq!(v["choice"]["action"]["view"]["viewer"]["canAnswerAll"], json!(false), "a confirm item blocks Allow all: {v}");

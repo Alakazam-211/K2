@@ -1,4 +1,4 @@
 {
   "doc": null,
-  "rule": "App guests never receive a permission card on any path: not on GET /cli/thread (page, delta), POST /cli/thread/catchup, WS /cli/overlay/events, WS /cli/thread/stream or GET /cli/thread/latest, whatever `cards` they send. The item is left out (a seq gap), never drawn as text."
+  "rule": "App guests never receive a permission card on any path: not on GET /cli/thread (page, delta), POST /cli/thread/catchup, WS /cli/overlay/events, WS /cli/thread/stream or GET /cli/thread/latest. Without cards=3 the item is left out (a seq gap), never drawn as text; with cards=3 a stub that names nothing takes its place (guest__<state>__cards3.json)."
 }

@@ -54,6 +54,20 @@ ALLOWLIST=(
   "db_read_routes::real_pg::real_pg_read_grant_reads_and_never_writes" # needs REALPG_READ=1 and Postgres binaries (it makes its own server)
   "sql::tests::real_pg_lock::real_pg_principal_lock_owner_and_boot_pass" # needs REALPG_LOCK=1 and Postgres binaries (it makes its own server)
   "apps::compat::real_pg_compat::real_pg_compat_identity_and_policy_drill" # needs REALPG_COMPAT=1 and Postgres binaries (it makes its own server)
+  "apps::compat::pool::real_pg::real_pg_pool_sets_role_and_claims_per_request" # needs REALPG_COMPAT=1 and Postgres binaries (it makes its own server)
+  "apps::compat::pool::real_pg::real_pg_nothing_outlives_its_request_on_a_pooled_connection" # needs REALPG_COMPAT=1 and Postgres binaries (it makes its own server)
+  "apps::compat::pool::real_pg::real_pg_a_failed_check_or_statement_rolls_back_and_timeouts_hold" # needs REALPG_COMPAT=1 and Postgres binaries (it makes its own server)
+  "apps::compat::pool::real_pg::real_pg_a_new_password_gets_a_new_pool_and_a_wrong_one_is_unavailable" # needs REALPG_COMPAT=1 and Postgres binaries (it makes its own server)
+  "apps::compat::pool::real_pg::real_pg_claims_never_choose_the_role" # needs REALPG_COMPAT=1 and Postgres binaries (it makes its own server)
+  "apps::compat::rest_door::real_pg::real_pg_the_public_host_serves_supabase_js_shapes_as_the_caller" # needs REALPG_COMPAT=1 and Postgres binaries (it makes its own server)
+  "apps::compat::rest_door::real_pg::real_pg_the_link_takes_the_server_key_and_the_persons_pass" # needs REALPG_COMPAT=1 and Postgres binaries (it makes its own server)
+  "apps::compat::rest_door::real_pg::real_pg_door_requests_and_app_requests_share_a_connection" # needs REALPG_COMPAT=1 and Postgres binaries (it makes its own server)
+  "apps::compat::drill_http::real_pg::real_pg_the_http_pass_reads_every_table_as_every_identity" # needs REALPG_COMPAT=1 and Postgres binaries (it makes its own server)
+  "apps::compat::storage_real_pg::real_pg_storage_door"             # needs REALPG_STORAGE=1 and Postgres binaries (it makes its own server)
+  "apps::compat::storage_real_pg::real_pg_storage_import"           # needs REALPG_STORAGE=1 and Postgres binaries (it makes its own server)
+  "apps::compat::storage_oracle::oracle_storage_diff"               # needs Postgres + storage-api; run only by scripts/test/storage-oracle.sh
+  "apps::db_connect::real_pg_switch::real_pg_switch_and_rollback"   # needs REALPG_SWITCH=1 and Postgres binaries (it makes its own two servers)
+  "sql::import_supabase::real_pg::real_pg_import_supabase_end_to_end" # needs REALPG_IMPORT=1 and Postgres 17 binaries (it makes its own two servers)
 )
 
 # Root-only ignored tests the gate RUNS explicitly when it is root:

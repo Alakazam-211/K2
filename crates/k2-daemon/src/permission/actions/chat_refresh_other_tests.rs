@@ -103,6 +103,29 @@ fn taught(asker: &Ws, target: &Ws, status: &str, response: &Value) -> Option<Val
     Some(v["permission"].clone())
 }
 
+/// `ws`'s own `chat.refresh` ask, from its live main session (only the
+/// main session may ask for it); the session ends after the ask.
+fn ask_own(ws: &Ws, path: &str, params: Value) -> (String, Value) {
+    let key = crate::canonical_session::canonical_key_for(&ws.id);
+    let out = crate::spawn::spawn_agent_session_v2_blocking(crate::spawn::SpawnWorkspaceSessionRequest {
+        agent_name: ws.handle.clone(),
+        project_id: Some(ws.id.clone()),
+        cwd: path.to_string(),
+        command: Some("grok".into()),
+        args: Some(Vec::new()),
+        cols: 80,
+        rows: 24,
+        canonical_key: Some(key),
+        ..Default::default()
+    })
+    .expect("a live main session");
+    let body = json!({ "action": crate::chat_refresh::CARD_ACTION, "params": params, "why": "The owner asked me to finish this today" });
+    let who = crate::compute_routes::Who::Agent { project_id: ws.id.clone(), session_id: out.session_id.to_string() };
+    let r = crate::permission::routes::handle_gated(crate::permission::routes::REQUEST, &who, true, body.to_string().as_bytes(), &HashMap::new());
+    end_chat(ws);
+    (r.status.to_string(), serde_json::from_str(&r.body).unwrap_or_else(|e| panic!("{e}: {}", r.body)))
+}
+
 fn kept_note(path: &str, sha: &str) -> std::path::PathBuf {
     k2_core::workspace_dot_dir(path).join("handoffs").join(format!("refresh-note-{sha}.md"))
 }
@@ -303,17 +326,18 @@ fn t_ro_4_a_member_cant_allow_it() {
 /// from A or from C, or B's own `chat.refresh`, is a 409 naming the open
 /// one; the very same ask again is that one. And the other way round: B's
 /// own open refresh blocks a manager's ask.
-#[test]
-fn t_ro_5_one_open_ask_per_target() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn t_ro_5_one_open_ask_per_target() {
     let _db = k2_core::db::scoped_for_test();
     // A card tier action (F10).
     let _tiers = k2_core::test_env::EnvVar::set(k2_core::permission::ENV_TIERS_FORCE_ON, "1");
     let home = crate::test_support::TempHome::new();
     k2_core::db::init_for_tests();
+    let _shim = shims(&home);
     let (a, _) = seed_dir(&home, "rsa");
     let (b, b_path) = seed_dir(&home, "rsb");
     let (c, _) = seed_dir(&home, "rsc");
-    let (d, _) = seed_dir(&home, "rsd");
+    let (d, d_path) = seed_dir(&home, "rsd");
     hire(&a, &b, &b_path);
     k2_core::workspace::settings::set_agents_can_manage_agents(&c.id, true).expect("C may manage agents");
 
@@ -327,12 +351,14 @@ fn t_ro_5_one_open_ask_per_target() {
     };
     conflict(ask(&a, ACTION, json!({ "target": b.handle, "notes": "another note" })));
     conflict(ask(&c, ACTION, json!({ "target": b.handle, "notes": "another note" })));
-    conflict(ask(&b, crate::chat_refresh::CARD_ACTION, json!({ "notes": "my own note" })));
+    // B's own refresh, from its main session (the only one that may ask).
+    conflict(ask_own(&b, &b_path, json!({ "notes": "my own note" })));
     let (s, same) = ask(&a, ACTION, json!({ "target": b.handle, "notes": "first note" }));
     assert_eq!((s.as_str(), &same["id"]), ("200 OK", &json!(open)), "{same}");
 
     // D's own refresh is open: C may not ask for D now.
-    let own = ask_ok(&d, crate::chat_refresh::CARD_ACTION, json!({ "notes": "d's note" }));
+    let (s, own) = ask_own(&d, &d_path, json!({ "notes": "d's note" }));
+    assert_eq!((s.as_str(), &own["status"]), ("200 OK", &json!("pending")), "{own}");
     let (s, v) = ask(&c, ACTION, json!({ "target": d.handle, "notes": "c's note" }));
     assert_eq!((s.as_str(), &v["error"]["code"]), ("409 Conflict", &json!("chat_refresh_already_asked")), "{v}");
     assert_eq!(v["error"]["open"], own["id"], "{v}");

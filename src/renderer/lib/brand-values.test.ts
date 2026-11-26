@@ -4,7 +4,7 @@
 
 import { execFileSync, spawnSync } from 'node:child_process'
 import { generateKeyPairSync, randomBytes } from 'node:crypto'
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync, mkdirSync } from 'node:fs'
+import { mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync, mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
@@ -612,5 +612,25 @@ describe('the update keys', () => {
   ])('%s is refused', (name, edit, msg) => {
     const dir = brandFolder(name, edit(GOOD))
     expect(refused(['update-keys', '--brand', dir])).toContain(msg)
+  })
+})
+
+describe('a run through a linked path', () => {
+  // A macOS temp folder under /var is a symlink to /private/var. The script
+  // used to compare the path it was started as with its own resolved path,
+  // so a run through any linked path quietly did nothing: a brand build
+  // would have shipped the default brand's values.
+  it('still runs, and prints the same values', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'brand-values-link-'))
+    try {
+      const link = join(dir, 'scripts')
+      symlinkSync(join(ROOT, 'scripts'), link)
+      const direct = execFileSync(process.execPath, [SCRIPT, 'renderer', '--print'], { cwd: ROOT, encoding: 'utf8' })
+      const linked = execFileSync(process.execPath, [join(link, 'brand-values.mjs'), 'renderer', '--print'], { cwd: ROOT, encoding: 'utf8' })
+      expect(direct.length).toBeGreaterThan(0)
+      expect(linked).toBe(direct)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 })

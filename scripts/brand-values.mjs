@@ -73,7 +73,7 @@
 // k2-brand does.
 
 import { existsSync, readFileSync, realpathSync, writeFileSync, mkdirSync } from 'node:fs'
-import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -719,7 +719,24 @@ function main(argv) {
   process.exit(2)
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+// Run as a program, not imported. Both paths are resolved through any
+// symlink (a macOS temp folder under /var is one), so a run through a linked
+// path still runs. A run that names this file but isn't it fails loudly: a
+// brand build must never quietly skip writing its values.
+function realOrSelf(p) {
+  try {
+    return realpathSync(p)
+  } catch {
+    return resolve(p)
+  }
+}
+const SELF = realOrSelf(fileURLToPath(import.meta.url))
+const ARGV1 = process.argv[1] ? realOrSelf(resolve(process.argv[1])) : ''
+if (ARGV1 && ARGV1 !== SELF && basename(ARGV1) === basename(SELF)) {
+  console.error(`brand-values.mjs: started as ${process.argv[1]}, which is not this file (${SELF}); refusing to do nothing`)
+  process.exit(2)
+}
+if (ARGV1 === SELF) {
   try {
     main(process.argv)
   } catch (e) {

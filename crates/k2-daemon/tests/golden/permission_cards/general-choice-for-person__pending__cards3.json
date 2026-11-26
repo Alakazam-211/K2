@@ -1,0 +1,37 @@
+{
+  "body": "Ship the release notes today, or wait for review?",
+  "canAnswer": true,
+  "cardFor": {
+    "id": "c0ffee00-0000-4000-8000-000000000001",
+    "kind": "person",
+    "name": "riley"
+  },
+  "cardKind": "choose",
+  "cardTier": "general",
+  "choice": {
+    "allow_custom": true,
+    "expiresAt": 1761664800,
+    "for": {
+      "id": "c0ffee00-0000-4000-8000-000000000001",
+      "kind": "person",
+      "name": "riley"
+    },
+    "options": [
+      {
+        "label": "Ship today"
+      },
+      {
+        "label": "Wait for review"
+      }
+    ],
+    "prompt": "Ship the release notes today, or wait for review?",
+    "status": "pending"
+  },
+  "created_at": 1761060000,
+  "from": "billing",
+  "id": "5a3c0f1e-2b4d-4e6f-8a9b-0c1d2e3f4a53",
+  "kind": "choice",
+  "shownSha256": "9a6eb9a99023510064b7a976479d8668c5292eccf2fd9d9706a9177ec212a410",
+  "to": "billing",
+  "via": "card"
+}

@@ -1201,6 +1201,30 @@
       "view": "general-choice-app-user"
     },
     {
+      "file": "general-choice-for-person-other__pending__cards3.json",
+      "form": "cards3",
+      "sha256": "8b9f755a029b62758f3cce7d30d16159ce77e5bc9f2f0d5b4c5513879adf86f5",
+      "state": "pending",
+      "transport": "doc",
+      "view": "general-choice-for-person-other"
+    },
+    {
+      "file": "general-choice-for-person__pending__cards3.json",
+      "form": "cards3",
+      "sha256": "d598e73a126cfdfe667c028675e22194d5f427fda6516583abc92ad8063b2f6d",
+      "state": "pending",
+      "transport": "doc",
+      "view": "general-choice-for-person"
+    },
+    {
+      "file": "general-choice-for-room-app-user__pending__cards3.json",
+      "form": "cards3",
+      "sha256": "76e8064535c7b86bf51395e01988c017aee63303cad43774fd4b3ef102c1c2aa",
+      "state": "pending",
+      "transport": "doc",
+      "view": "general-choice-for-room-app-user"
+    },
+    {
       "file": "general-choice__answered__cards3.json",
       "form": "cards3",
       "sha256": "9f1cf567218a7da0a3dd3b71fc44f3d82558bf1abcf6d475452cd329b6d429c9",

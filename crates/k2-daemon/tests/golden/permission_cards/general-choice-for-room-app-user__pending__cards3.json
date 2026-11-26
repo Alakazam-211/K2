@@ -1,0 +1,37 @@
+{
+  "body": "Ship the release notes today, or wait for review?",
+  "canAnswer": true,
+  "cardFor": {
+    "id": "4b2f9a10-6c1e-4d7a-9f3e-2a1b0c9d8e71",
+    "kind": "room",
+    "name": "Everyone in this room"
+  },
+  "cardKind": "choose",
+  "cardTier": "general",
+  "choice": {
+    "allow_custom": true,
+    "expiresAt": 1761664800,
+    "for": {
+      "id": "4b2f9a10-6c1e-4d7a-9f3e-2a1b0c9d8e71",
+      "kind": "room",
+      "name": "Everyone in this room"
+    },
+    "options": [
+      {
+        "label": "Ship today"
+      },
+      {
+        "label": "Wait for review"
+      }
+    ],
+    "prompt": "Ship the release notes today, or wait for review?",
+    "status": "pending"
+  },
+  "created_at": 1761060000,
+  "from": "billing",
+  "id": "5a3c0f1e-2b4d-4e6f-8a9b-0c1d2e3f4a54",
+  "kind": "choice",
+  "shownSha256": "9a6eb9a99023510064b7a976479d8668c5292eccf2fd9d9706a9177ec212a410",
+  "to": "billing",
+  "via": "card"
+}

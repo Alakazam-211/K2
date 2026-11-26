@@ -85,7 +85,7 @@ fn entry(zone: &str, fqdn: &str) -> NameEntry {
 fn names_body(zones: &[&str], primary: &str, version: u64) -> String {
     let names: Vec<serde_json::Value> = zones
         .iter()
-        .map(|z| serde_json::json!({ "zone": z, "fqdn": format!("alice.{z}"), "features": ["e2e"] }))
+        .map(|z| serde_json::json!({ "zone": z, "fqdn": format!("alice.{z}"), "features": { "e2e": true } }))
         .collect();
     serde_json::json!({ "names": names, "primaryZone": primary, "namesVersion": version, "namesStatus": "ok" })
         .to_string()

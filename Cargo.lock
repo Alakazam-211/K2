@@ -6310,6 +6310,7 @@ dependencies = [
  "hkdf 0.12.4",
  "hmac 0.12.1",
  "idna",
+ "k2-brand",
  "k2-redact",
  "k2-vault",
  "k2-winsec",

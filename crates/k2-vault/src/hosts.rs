@@ -6,7 +6,8 @@
 //! - `*.example.com` matches exactly one more label, and only when
 //!   `example.com` is at least a registrable domain per the embedded Public
 //!   Suffix List (ICANN + private sections) plus K2's own shared suffixes
-//!   (`k2.dev`, `app.k2.dev`). `*.supabase.co`, `*.vercel.app`, `*.k2.dev`
+//!   (`k2.dev`, `app.k2.dev`, the k5.dev pair, and the brand's box and
+//!   sign-in edge zones). `*.supabase.co`, `*.vercel.app`, `*.k2.dev`
 //!   are refused: each tenant there is a different owner.
 //! - IP literals: exact only, canonicalised (decimal/hex/octal IPv4 forms,
 //!   IPv4-mapped IPv6).
@@ -23,9 +24,15 @@ use crate::error::{Result, VaultError};
 const PSL: &str = include_str!("../data/public_suffix_list.dat");
 
 /// K2's own shared suffixes: every customer box lives under these, so a
-/// wildcard there would reach every customer (Rosson, VS4). The `k5.dev`
-/// pair is listed before any box answers under that zone.
+/// wildcard there would reach every customer (VS4). The `k5.dev` pair is
+/// listed before any box answers under that zone. The brand's own box
+/// zone and sign-in edge zone ([`BRAND_SHARED_SUFFIXES`]) join them.
 const K2_SHARED_SUFFIXES: &[&str] = &["k2.dev", "app.k2.dev", "k5.dev", "app.k5.dev"];
+
+/// This build's brand's box zone (`zones.label`) and sign-in edge zone
+/// (`zones.app`): shared by every box of the brand, as ours are (brand
+/// k2: `k2.dev` and `app.k2.dev`, already above).
+const BRAND_SHARED_SUFFIXES: [&str; 2] = [k2_brand::zones::LABEL, k2_brand::zones::APP];
 
 struct Psl {
     rules: HashSet<String>,
@@ -52,7 +59,7 @@ fn psl() -> &'static Psl {
             let ascii = idna::domain_to_ascii(body).unwrap_or_else(|_| body.to_lowercase());
             set.insert(ascii);
         }
-        for s in K2_SHARED_SUFFIXES {
+        for s in K2_SHARED_SUFFIXES.iter().chain(BRAND_SHARED_SUFFIXES.iter()) {
             p.rules.insert((*s).to_string());
         }
         p
@@ -543,6 +550,27 @@ mod tests {
         assert!(!is_registrable_or_below("k5.dev"));
         assert!(!is_registrable_or_below("app.k5.dev"));
         assert!(is_registrable_or_below("box1.k5.dev"));
+    }
+
+    /// The brand's box zone and sign-in edge zone are shared suffixes in
+    /// any brand: a wildcard over every box there is refused, one box's
+    /// own names are not. Ours stay shared in every brand.
+    #[test]
+    fn the_brand_s_zones_are_shared_suffixes() {
+        for z in BRAND_SHARED_SUFFIXES.iter().chain(K2_SHARED_SUFFIXES.iter()) {
+            let e = p(&format!("*.{z}")).expect_err(z);
+            assert_eq!(e.code, "wildcard_public_suffix", "{z}");
+            p(&format!("*.box1.{z}")).unwrap_or_else(|e| panic!("*.box1.{z}: {e}"));
+            assert_eq!(public_suffix_labels(&format!("box1.{z}")), z.split('.').count(), "{z}");
+            assert!(!is_registrable_or_below(z), "{z}");
+            assert!(is_registrable_or_below(&format!("box1.{z}")), "{z}");
+        }
+        assert_eq!(BRAND_SHARED_SUFFIXES, [k2_brand::zones::LABEL, k2_brand::zones::APP]);
+        if k2_brand::BRAND_ID == "xy" {
+            for z in ["box.desk.example.invalid", "app.desk.example.invalid"] {
+                assert_eq!(p(&format!("*.{z}")).expect_err(z).code, "wildcard_public_suffix", "{z}");
+            }
+        }
     }
 
     #[test]

@@ -323,6 +323,8 @@ pub mod agent_isolation;
 // Agent Isolation M2 B4: the owner's switch for root-owned agent scopes
 // (`k2 agent isolation layout on|off|status`).
 pub mod agent_isolation_layout;
+// SOC 2 report card B-7: POST /cli/agent-principal/set.
+pub mod agent_principal;
 // … the daemon unit's delegation and the bus policy (kernel rows 1c, 2, P4).
 pub mod agent_isolation_delegation;
 // … the agents table, stage 1 (log-only): `agents nft` (root helper protocol 20).

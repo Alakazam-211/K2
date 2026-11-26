@@ -22,6 +22,10 @@ pub(super) const ROWS: &[Route] = &[
     // read; on and off are the owner's (the handler refuses an Admin, and
     // `on` takes this computer's owner check).
     both("/cli/agent-isolation/layout", Admin),
+    // SOC 2 report card B-7 (`agent_principal`): the person an agent acts
+    // for. The owner token or an Owner/Admin login; the handler refuses
+    // every passport, shell tabs included (SB-7).
+    post("/cli/agent-principal/set", Admin),
     post("/cli/agent-teams/link", Admin),
     get("/cli/agent-teams/links", Member),
     post("/cli/agent-teams/unlink", Admin),

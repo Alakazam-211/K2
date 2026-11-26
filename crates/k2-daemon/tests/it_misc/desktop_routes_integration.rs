@@ -16,6 +16,7 @@
 
 use std::io::{Read, Write};
 use std::net::TcpStream;
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use k2_core::connect_users::{self, Role};
@@ -32,18 +33,22 @@ struct Resp {
     raw: String,
 }
 
-/// One request. `remote` adds `X-Forwarded-For`, so a loopback test
-/// connection is classified as a LAN caller (not this machine).
+/// The daemon's tunnel listener: how a caller off this machine arrives.
+static TUNNEL: OnceLock<u16> = OnceLock::new();
+
+/// One request. `remote` sends it through the tunnel listener (a caller
+/// off this machine). A loopback socket is this machine whatever proxy
+/// headers it carries (0.46.19), so `X-Forwarded-For` can't stand in.
 fn http(port: u16, method: &str, path: &str, body: Option<&str>, remote: bool) -> Resp {
+    let port = if remote { *TUNNEL.get().expect("tunnel port set") } else { port };
     let mut s = TcpStream::connect(("127.0.0.1", port)).expect("connect");
     s.set_read_timeout(Some(Duration::from_secs(30))).expect("timeout");
-    let fwd = if remote { "X-Forwarded-For: 203.0.113.9\r\n" } else { "" };
     let req = match body {
         Some(b) => format!(
-            "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n{fwd}Content-Type: application/json\r\nContent-Length: {}\r\n\r\n{b}",
+            "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{b}",
             b.len()
         ),
-        None => format!("{method} {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n{fwd}\r\n"),
+        None => format!("{method} {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n"),
     };
     s.write_all(req.as_bytes()).expect("write");
     let mut raw = Vec::new();
@@ -127,6 +132,7 @@ async fn desktop_routes_on_the_wire() {
     k2_core::db::init_for_tests();
     let d = test_harness::start(OWNER).await;
     let port = d.port;
+    TUNNEL.set(d.tunnel_port).expect("one daemon per test binary run");
 
     let admin = login("dt-admin", Role::Admin);
     let member = login("dt-member", Role::Member);
@@ -144,7 +150,7 @@ async fn desktop_routes_on_the_wire() {
     // 1. GET on every POST route: 405, whoever asks.
     for path in POST_ROUTES {
         for tok in [OWNER, admin.as_str(), member.as_str(), passport.as_str(), app_pass, ""] {
-            let r = http(port, "GET", &q(path, tok), None, true);
+            let r = http(port, "GET", &q(path, tok), None, false);
             assert_eq!(r.status, 405, "GET {path} as {tok:.12}: {}", r.raw);
         }
     }

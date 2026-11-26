@@ -1188,6 +1188,8 @@ mod tests {
             }
             assert!(k2_core::app_settings::load().owner_accounts.is_empty(), "nothing linked");
         }
+        // A dropped guard clears the fake, so each step sets its own answer.
+        let _approve = Check::answers(Some(presence::LOCAL_AUTH), true);
         let v = ok(post(OWNER_ACCOUNTS_PATH, serde_json::json!({ "accounts": ["lnk_adm"] }), &Actor::owner_token()));
         assert_eq!(v["accounts"], serde_json::json!(["lnk_adm"]));
         assert!(presence::fake::last_prompt().is_some_and(|p| p.contains("treat login lnk_adm as you, the owner")), "{:?}", presence::fake::last_prompt());
@@ -1198,6 +1200,7 @@ mod tests {
             assert_eq!(v["accounts"], serde_json::json!([]));
         }
         // A Member on the list (approved) is listed but never the owner.
+        let _approve = Check::answers(Some(presence::LOCAL_AUTH), true);
         ok(post(OWNER_ACCOUNTS_PATH, serde_json::json!({ "accounts": ["lnk_mem"] }), &Actor::owner_token()));
         let people = People::load().expect("people");
         assert!(!people.is_linked("lnk_mem"), "a Member is never linked");

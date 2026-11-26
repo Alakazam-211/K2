@@ -131,21 +131,21 @@ pub const ADMIN_PROMPT_END: &str = " If you didn't just ask for this, choose Can
 
 /// What an admin-agent step does, in plain words.
 fn admin_reason(action: &str, s: &str) -> String {
-    let product = k2_core::brand::PRODUCT_NAME;
+    use k2_core::brand::PRODUCT_NAME;
     if action == ADMIN_AGENTS {
         return if s == crate::admin_agent::check::BETA_OFF {
-            format!("turn off {product} Admin Agents for this server")
+            format!("turn off {PRODUCT_NAME} Admin Agents for this server")
         } else {
-            format!("turn on {product} Admin Agents for this server")
+            format!("turn on {PRODUCT_NAME} Admin Agents for this server")
         };
     }
     let mut parts = s.splitn(3, ':');
     let (id, dir) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""));
     let name = k2_core::workspace_session_handles::workspace_address_name_shared(id).unwrap_or_else(|_| shown(id));
     if dir == "off" {
-        format!("turn off {name}'s {product} Admin Agent switch")
+        format!("turn off {name}'s {PRODUCT_NAME} Admin Agent switch")
     } else {
-        format!("make {name} a {product} Admin Agent: it manages your other agents' permissions")
+        format!("make {name} a {PRODUCT_NAME} Admin Agent: it manages your other agents' permissions")
     }
 }
 

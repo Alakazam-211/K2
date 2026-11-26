@@ -116,6 +116,8 @@ import { ComposeModelButton } from '@/components/Thread/ComposeModelButton'
 import { ThreadTypingSliver } from '@/components/Thread/ThreadTypingSliver'
 import { useThreadTyping, useThreadTypingSignal } from '@/lib/thread-typing'
 import { THREAD_EAR_INSET_PX, ThreadReplyBar } from '@/components/Thread/ThreadReplyBar'
+import { ComposeLinkPreviewRow, useComposeLinkPreview } from '@/components/Thread/ComposeLinkPreview'
+import { LINK_PREVIEW_FEATURE } from '@/lib/link-preview'
 import { THREAD_REPLY_TO_FEATURE, threadReplyKey, threadReplyPost } from '@/lib/thread-reply'
 import { isMacPlatform } from '@/lib/desktop-chrome'
 import { isStashChord, readComposeFiles, stashChordLabel, stashSourceFor } from '@/lib/prompt-stash/compose'
@@ -390,6 +392,16 @@ export function TerminalComposeBar({
     writeThreadComposeFiles(threadFilesKey, threadFiles)
   }, [threadFiles, threadFilesKey])
   const pendingFiles = threadFilesOn ? threadFiles : []
+  // link-preview-v1: "Show preview" for the draft's link (nothing fetched
+  // while typing), the chip once asked, and the send's `linkPreview`. Off
+  // on a server without the feature or with this computer's setting off.
+  const linkPreviewsSend = useSettingsStore((s) => s.linkPreviewsSend)
+  const linkPreview = useComposeLinkPreview({
+    scope,
+    draft,
+    enabled: sendOnThread && linkPreviewsSend && scope.serverSupports(LINK_PREVIEW_FEATURE),
+  })
+  const linkPreviewField = linkPreview.postField
 
   // Reload the saved draft when the pane's draft owner changes — this component
   // can be reused for another agent on a workspace/tab switch without
@@ -1065,6 +1077,7 @@ export function TerminalComposeBar({
     const command = slashCommand
     const files = sendOnThread ? pendingFiles : []
     const replyTo = sendOnThread ? reply.target : null
+    const linkField = sendOnThread ? linkPreviewField() : undefined
     if (sending) return
     // S4: files alone are a message.
     if (!composeCanSend({ draft, sending, command }) && files.length === 0) return
@@ -1128,6 +1141,7 @@ export function TerminalComposeBar({
           // (on disk) before it goes; the saved draft goes once it is.
           {
             ...(files.length > 0 ? { attachments: files.map((f) => ({ path: f.path })) } : {}),
+            ...(linkField ? { linkPreview: linkField } : {}),
             ...(replyPost?.replyTo
               ? { reply: { replyTo: replyPost.replyTo, shown: replyPost.shown, ...(replyPost.replyQuote ? { replyQuote: replyPost.replyQuote } : {}) } }
               : {}),
@@ -1200,7 +1214,7 @@ export function TerminalComposeBar({
     } finally {
       setSending(false)
     }
-  }, [draft, sending, sessionId, sendOnThread, threadAddr, slashCommand, sessionChrome?.viewTab, sessionChrome?.retryOverlayAddr, pendingFiles, scope, reply, draftKey, extras])
+  }, [draft, sending, sessionId, sendOnThread, threadAddr, slashCommand, sessionChrome?.viewTab, sessionChrome?.retryOverlayAddr, pendingFiles, scope, reply, draftKey, extras, linkPreviewField])
 
   // A waiting send goes once the Thread has its address (with the words in
   // the box then); emptying the box calls it off.
@@ -1492,7 +1506,8 @@ export function TerminalComposeBar({
     />
   ))
   const hasChips = imagePaths.length > 0 || fileChips.length > 0
-  const replyChip = !sendOnThread || !reply.target ? null : zenLook ? (
+  const linkRow = linkPreview.chip || linkPreview.offer || linkPreview.loading ? <ComposeLinkPreviewRow state={linkPreview} /> : null
+  const replyChip =!sendOnThread || !reply.target ? null : zenLook ? (
     <ThreadReplyBar target={reply.target} onCancel={reply.clear} />
   ) : (
     <ThreadReplyChip target={reply.target} onCancel={reply.clear} />
@@ -1818,9 +1833,10 @@ export function TerminalComposeBar({
         <ThreadComposeBox
           stacked={stacked}
           chips={
-            hasChips || replyChip ? (
+            hasChips || replyChip || linkRow ? (
               <>
               {replyChip}
+              {linkRow}
               {hasChips ? (
               <ThreadAttachmentChips testId="compose-image-previews">
                 {fileChips}
@@ -1944,6 +1960,7 @@ export function TerminalComposeBar({
       {fileInput}
       {stashOpen ? stashDrawerEl('square') : null}
       {replyChip}
+      {linkRow}
       <div
         className="flex min-w-0 w-full flex-col bg-[var(--color-bg)]"
         style={{ border: '1px solid var(--color-border)', borderRadius: 0 }}

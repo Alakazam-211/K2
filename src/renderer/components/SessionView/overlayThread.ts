@@ -818,6 +818,11 @@ export async function postThreadCompose(
     /** thread-reply-to-v1: a reply the server writes (`text` is then the
      *  words alone); `shown` is how it will read, for the pending bubble. */
     reply?: { replyTo: number; replyQuote?: string; shown: string }
+    /** link-preview-v1 (the caller checks the feature): the preview the
+     *  person kept (no picture bytes), or `"auto"` for the server to fetch
+     *  at post time. The answer's `linkPreviewImageDropped` /
+     *  `linkPreviewRefused` need nothing shown. */
+    linkPreview?: LinkPreview | 'auto'
   },
 ): Promise<ThreadComposeResult> {
   const body: {
@@ -831,12 +836,14 @@ export async function postThreadCompose(
     clientMsgId?: string
     replyTo?: number
     replyQuote?: string
+    linkPreview?: LinkPreview | 'auto'
   } = {
     addr,
     text,
     via: 'compose',
   }
   if (command) body.command = command
+  if (extra?.linkPreview) body.linkPreview = extra.linkPreview
   if (extra?.reply) {
     body.replyTo = extra.reply.replyTo
     if (extra.reply.replyQuote) body.replyQuote = extra.reply.replyQuote

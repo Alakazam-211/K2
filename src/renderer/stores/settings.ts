@@ -38,6 +38,7 @@ import {
   writeThreadTextWidth,
   type ThreadTextWidthPref,
 } from '@/components/SessionView/threadTextWidth'
+import { readLinkPreviewsSend, writeLinkPreviewsSend } from '@/lib/link-preview-setting'
 // Phase 2 Unit 7a — settings live in the daemon; renderer hits
 // `/cli/settings/{get,update,reset}` directly. The Tauri `settings_*`
 // proxy commands still exist (back-compat for any caller not yet
@@ -323,6 +324,12 @@ interface SettingsState {
   // install, not the daemon.
   threadTextWidth: ThreadTextWidthPref
 
+  // "Show link previews for links I send" (link-preview-v1): the Thread
+  // message box offers a preview of a link, and sends "auto" for one never
+  // asked about. Thin-client view state — localStorage `k2.linkPreviewsSend`
+  // on THIS install, not the daemon. On by default.
+  linkPreviewsSend: boolean
+
   // Editor settings
   editor: EditorSettingsBackend
 
@@ -392,6 +399,7 @@ interface SettingsState {
   setWorkspaceSwitchFocus: (value: WorkspaceSwitchFocus) => void
   setNewAgentView: (pref: NewAgentViewPref) => void
   setThreadTextWidth: (pref: ThreadTextWidthPref) => void
+  setLinkPreviewsSend: (on: boolean) => void
   updateEditorSettings: (partial: Partial<EditorSettingsBackend>) => void
   updateStyleSettings: (partial: Partial<StyleSettingsBackend>) => void
   setDefaultAgent: (agent: string) => void
@@ -605,6 +613,7 @@ async function persistAndApply(
     workspaceSwitchFocus: readWorkspaceSwitchFocus(),
     newAgentView: readNewAgentView(),
     threadTextWidth: readThreadTextWidth(),
+    linkPreviewsSend: readLinkPreviewsSend(),
     editor: mergeEditorDefaults(result.editor),
     // Style is client-local SSOT — never adopt the daemon echo here.
     style: styleFromLocalStore(),
@@ -655,6 +664,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   workspaceSwitchFocus: readWorkspaceSwitchFocus(),
   newAgentView: readNewAgentView(),
   threadTextWidth: readThreadTextWidth(),
+  linkPreviewsSend: readLinkPreviewsSend(),
   editor: { ...DEFAULT_EDITOR },
   style: { ...DEFAULT_STYLE },
   defaultAgent: 'claude',
@@ -992,6 +1002,10 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     writeThreadTextWidth(next)
     set({ threadTextWidth: next })
   },
+  setLinkPreviewsSend: (on: boolean) => {
+    writeLinkPreviewsSend(on)
+    set({ linkPreviewsSend: on })
+  },
 
   updateEditorSettings: async (partial: Partial<EditorSettingsBackend>) => {
     const prev = get().editor
@@ -1132,6 +1146,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
       workspaceSwitchFocus: readWorkspaceSwitchFocus(),
       newAgentView: readNewAgentView(),
       threadTextWidth: readThreadTextWidth(),
+      linkPreviewsSend: readLinkPreviewsSend(),
       editor: mergeEditorDefaults(result.editor),
       // Always reflect the live local selection — never the daemon echo.
       style: styleFromLocalStore(),

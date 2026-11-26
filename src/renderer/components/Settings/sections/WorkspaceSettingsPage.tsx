@@ -50,6 +50,7 @@ export const WORKSPACE_SETTINGS_MANIFEST: SettingEntry[] = [
   { id: 'general.workspace-switch-focus', section: 'projects', group: WORKSPACE_SETTINGS_GROUP, label: 'When moving between workspaces, auto-select', description: 'Switching workspaces or project panes (⌘1–⌘9) focuses the terminal or the agent message box so you can type immediately', keywords: ['workspace', 'switch', 'focus', 'terminal', 'composer', 'message', 'agent', 'auto-select', 'input', 'pane', 'project'] },
   { id: 'general.new-agent-view', section: 'projects', group: WORKSPACE_SETTINGS_GROUP, label: 'New agents open in', description: 'The view a new agent opens in: Terminal, Thread, Chatter, or Split view with the two sides you choose. Agents you already set a view for keep it.', keywords: ['new', 'agent', 'default', 'view', 'open', 'terminal', 'thread', 'chatter', 'split', 'split view', 'left', 'right', 'side', 'layout', 'workspace'] },
   { id: 'general.thread-text-width', section: 'projects', group: WORKSPACE_SETTINGS_GROUP, label: 'Thread text width', description: 'How wide the text gets in Thread view, centered in the pane, or Full width. On this computer only.', keywords: ['thread', 'text', 'width', 'column', 'readable', 'narrow', 'wide', 'full width', 'center', 'centre', 'limit', 'chat'] },
+  { id: 'general.link-previews-send', section: 'projects', group: WORKSPACE_SETTINGS_GROUP, label: 'Show link previews for links I send', description: 'The Thread message box offers a preview card for a link you send; the server fetches the page once to build it. On this computer only.', keywords: ['link', 'links', 'preview', 'previews', 'card', 'url', 'thread', 'send', 'og', 'title', 'picture'] },
   // Graduated out of Experimental in 0.46.3 (Rosson 2026-10-21). Desktop
   // only: the hosted web client is single-server (MS56).
   ...(webFeatures.multiHost
@@ -92,6 +93,7 @@ export function WorkspaceBehaviorRows(): React.JSX.Element {
       <WorkspaceSwitchFocusRow />
       <NewAgentViewRow />
       <ThreadTextWidthRow />
+      <LinkPreviewsSendRow />
       {/* Graduated from Experimental in 0.46.3. Desktop only (MS56). */}
       {webFeatures.multiHost && <RemoteRoomsPreviewRow />}
     </>
@@ -310,6 +312,25 @@ function ThreadTextWidthRow(): React.JSX.Element {
         </span>
       </SettingRow>
     </div>
+  )
+}
+
+// ── Link previews for links I send (link-preview-v1) ───────────────────
+// On: the Thread's message box offers "Show preview" for a link in the
+// draft, and a link never asked about goes with `linkPreview: "auto"` (the
+// server fetches it once at post time, skipping links that look one-time).
+// Off: neither. Thin-client only (`k2.linkPreviewsSend`, lib/link-preview-setting).
+function LinkPreviewsSendRow(): React.JSX.Element {
+  const on = useSettingsStore((s) => s.linkPreviewsSend)
+  const setLinkPreviewsSend = useSettingsStore((s) => s.setLinkPreviewsSend)
+  return (
+    <SettingRow
+      settingId="general.link-previews-send"
+      label="Show link previews for links I send"
+      hint="A message with a link shows a card with the page's title and picture. The server fetches the page once to build it. On this computer only."
+    >
+      <Toggle checked={on} aria-label="Show link previews for links I send" onChange={(next) => setLinkPreviewsSend(next)} />
+    </SettingRow>
   )
 }
 

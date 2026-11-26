@@ -260,7 +260,7 @@ pub fn apply(h: &mut Hire) -> R<()> {
                 act::set(
                     &mut h.actions[i],
                     "reason",
-                    s("this server makes no repo (an older K2)"),
+                    s(&format!("this server makes no repo (an older {})", product())),
                 );
             }
         }

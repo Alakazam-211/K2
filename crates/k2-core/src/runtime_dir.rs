@@ -10,7 +10,8 @@
 //!    daemon unit it runs in).
 //! 3. Linux fallback chain ([`linux_fallback_chain`]): `$XDG_RUNTIME_DIR/k2`,
 //!    else `/run/user/<uid>/k2`, else `/dev/shm/k2-<uid>`. macOS: the
-//!    per-user `$TMPDIR/k2-runtime` (private, 0700).
+//!    per-user `$TMPDIR/<brand>-runtime` (private, 0700; [`runtime_leaf`]:
+//!    `k2-runtime` for K2).
 //!
 //! `None` when none is usable.
 //!
@@ -43,6 +44,22 @@ use crate::product_name;
 /// Explicit runtime-dir override (absolute path; created 0700 if its
 /// parent exists).
 pub const RUNTIME_DIR_ENV: &str = "K2_RUNTIME_DIR";
+
+/// The runtime dir's name on macOS and Windows, in the per-user temp dir:
+/// [`runtime_leaf_for`] the brand's home folder (`k2-runtime` for K2's
+/// `.k2`). A brand with a home of its own (a preview beside K2) gets a dir
+/// of its own, so the two never share frpc.toml or frpc.pid, and the stray
+/// frpc reap (`frpc -c <dir>/frpc.toml`) never matches the other's tunnel.
+pub fn runtime_leaf() -> String {
+    runtime_leaf_for(crate::paths::HOME_DIR_NAME)
+}
+
+/// `<home without its leading dot>-runtime`: `k2-runtime` for `.k2`,
+/// `k5-preview-runtime` for `.k5-preview`.
+pub fn runtime_leaf_for(home_dir_name: &str) -> String {
+    let stem = home_dir_name.strip_prefix('.').unwrap_or(home_dir_name);
+    format!("{stem}-runtime")
+}
 
 /// The env marker every test daemon harness sets (the agent-spawn guard's
 /// shim dir; see `terminal::agent_spawn_guard::SHIM_DIR_ENV`).
@@ -172,13 +189,13 @@ fn candidates(is_test: bool) -> Vec<PathBuf> {
         #[cfg(target_os = "macos")]
         {
             if let Some(t) = env_path("TMPDIR") {
-                candidates.push(t.join("k2-runtime"));
+                candidates.push(t.join(runtime_leaf()));
             }
         }
         // Windows: the per-user temp dir (TMP / TEMP, under the profile's
         // AppData\Local), owner-only like macOS's $TMPDIR/k2-runtime.
         #[cfg(windows)]
-        candidates.push(std::env::temp_dir().join("k2-runtime"));
+        candidates.push(std::env::temp_dir().join(runtime_leaf()));
         candidates
     }
 }
@@ -350,13 +367,13 @@ pub fn real_runtime_dirs() -> Vec<PathBuf> {
     #[cfg(target_os = "macos")]
     {
         if let Some(t) = darwin_user_temp_dir() {
-            v.push(t.join("k2-runtime"));
+            v.push(t.join(runtime_leaf()));
         }
     }
     #[cfg(windows)]
     {
         if let Some(t) = windows_user_temp_dir() {
-            v.push(t.join("k2-runtime"));
+            v.push(t.join(runtime_leaf()));
         }
     }
     v
@@ -760,7 +777,20 @@ mod tests {
         let _o = crate::test_env::EnvVar::remove(RUNTIME_DIR_ENV);
         let _r = crate::test_env::EnvVar::set(SYSTEMD_RUNTIME_DIRECTORY_ENV, "/run/k2");
         let t = env_path("TMPDIR").expect("macOS sets TMPDIR");
-        assert_eq!(candidates(false), vec![t.join("k2-runtime")]);
+        assert_eq!(candidates(false), vec![t.join(runtime_leaf())]);
+    }
+
+    /// K2's runtime dir keeps its name; the preview's (its own home) is
+    /// another dir, so the two brands never share one.
+    #[test]
+    fn each_brand_home_has_its_own_runtime_dir() {
+        assert_eq!(runtime_leaf_for(".k2"), "k2-runtime");
+        assert_eq!(runtime_leaf_for(".k5-preview"), "k5-preview-runtime");
+        assert_ne!(runtime_leaf_for(".k2"), runtime_leaf_for(".k5-preview"));
+        assert_eq!(runtime_leaf(), runtime_leaf_for(crate::paths::HOME_DIR_NAME));
+        if k2_brand::BRAND_ID == "k2" {
+            assert_eq!(runtime_leaf(), "k2-runtime", "brand/k2's dir is today's");
+        }
     }
 
     #[test]
@@ -919,6 +949,6 @@ mod tests {
     fn the_real_macos_runtime_dir_comes_from_confstr() {
         let t = darwin_user_temp_dir().expect("confstr user temp dir");
         assert!(t.is_dir(), "{}", t.display());
-        assert_eq!(real_runtime_dirs(), vec![t.join("k2-runtime")]);
+        assert_eq!(real_runtime_dirs(), vec![t.join(runtime_leaf())]);
     }
 }

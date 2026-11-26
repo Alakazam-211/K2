@@ -21,6 +21,36 @@ fn stray_frpc_pattern_matches_only_our_config() {
     assert!(pat.starts_with("frpc -c "));
 }
 
+/// `pkill -f`'s match, for the characters these patterns hold: an extended
+/// regex found anywhere in the command line, where `.` is any character
+/// and every other character is itself.
+fn pkill_finds(pattern: &str, cmdline: &str) -> bool {
+    let (p, c) = (pattern.as_bytes(), cmdline.as_bytes());
+    assert!(
+        p.iter().all(|b| b.is_ascii_alphanumeric() || b" /._-".contains(b)),
+        "a pattern with other regex characters needs a real matcher: {pattern}"
+    );
+    c.len() >= p.len()
+        && (0..=c.len() - p.len()).any(|at| p.iter().zip(&c[at..]).all(|(pb, cb)| *pb == b'.' || pb == cb))
+}
+
+/// Two brands with their own homes run their tunnels from their own
+/// runtime dirs, and each one's stray-frpc reap matches only its own frpc:
+/// a preview's stop never kills K2's tunnel, nor K2's the preview's.
+#[test]
+fn the_stray_frpc_reap_never_matches_another_brands_frpc() {
+    let tmp = Path::new("/var/folders/ab/xyz/T");
+    let cfg = |home: &str| tmp.join(crate::runtime_dir::runtime_leaf_for(home)).join("frpc.toml");
+    let (k2, preview) = (cfg(".k2"), cfg(".k5-preview"));
+    assert_eq!(k2, tmp.join("k2-runtime/frpc.toml"), "K2's config path is today's");
+    let line = |c: &Path| format!("/Applications/K2.app/Contents/MacOS/frpc -c {}", c.display());
+    for (mine, theirs) in [(&k2, &preview), (&preview, &k2)] {
+        let pat = stray_frpc_pattern(mine);
+        assert!(pkill_finds(&pat, &line(mine)), "{pat} finds its own frpc");
+        assert!(!pkill_finds(&pat, &line(theirs)), "{pat} must not find {}", line(theirs));
+    }
+}
+
 #[test]
 fn resolve_frpc_explicit_missing_errors_clearly() {
     let err = resolve_frpc(&FrpcBinary::Explicit(PathBuf::from(

@@ -29,7 +29,7 @@ import { ChangesCard } from '@/components/SessionView/ChangesCard'
 import { ApprovalCard, coerceApproval } from '@/components/SessionView/ApprovalCard'
 import { NoticeCard, coerceNotice } from '@/components/SessionView/NoticeCard'
 import type { HandoffDecideBody, HandoffDecideResult } from '@/components/Settings/sections/handoff-api'
-import { coerceChanges, coerceHandoff, sameThreadItem, type OverlayStashOffer, type OverlayThreadItem, type ThreadAnswerPayload } from '@/components/SessionView/overlayThread'
+import { CARD_TIERS_FEATURE, coerceChanges, coerceHandoff, isSampleChoice, sameThreadItem, type OverlayStashOffer, type OverlayThreadItem, type ThreadAnswerPayload } from '@/components/SessionView/overlayThread'
 import { cardAnswererLabel, isAgentThreadPost, type ThreadViewer } from '@/lib/thread-viewer'
 import { daemonErrorText } from '@/lib/daemon-error'
 import { zenBubbleShield } from '@/lib/zen/zen-style-shield'
@@ -877,6 +877,8 @@ export const ThreadBubble = memo(function ThreadBubble({
           onDismiss={onVoid}
           closedAs={item.doc.choice.closedAs ?? null}
           closeReason={item.doc.choice.closeReason ?? null}
+          adminTag={!!source && source.scope.serverSupports(CARD_TIERS_FEATURE)}
+          sample={isSampleChoice(item.doc.choice)}
           error={pickError}
           onPick={(label) => {
             // A refusal (not the owner, already answered, the folder

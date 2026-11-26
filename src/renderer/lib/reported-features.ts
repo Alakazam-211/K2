@@ -180,6 +180,17 @@ export const REPORTED_FEATURES = {
    *  and draws PermissionCard; without it nothing is asked and a permission
    *  card is the daemon's fallback (an ordinary card or line). */
   'permission-cards-v1': 'permission-cards-v1',
+  /** prd-permission-card-tiers-v1 §8.3: listed while the server's
+   *  `cardTiers` build switch is on. Settings → Access → Permission Cards
+   *  draws "Two kinds of card" and the card answer record, and each
+   *  agent's Permissions tab draws "Can ask its person" above "Can ask for
+   *  admin permission"; without it, today's single rows. */
+  'card-tiers-v1': 'card-tiers-v1',
+  /** `cardTiers` and the server's `generalCards` are both on: agents may
+   *  ask their own person (choices, secrets) on a card. */
+  'cards-general-v1': 'cards-general-v1',
+  /** The card answer record's read routes (`/cli/cards/answers*`) answer. */
+  'card-answers-v1': 'card-answers-v1',
   /** thread-context-v1 (0.46.3 r10): `POST /cli/thread/post` takes the
    *  Board context chip (`context: {text, origin}`) on the person's own
    *  compose post, stores it as the doc's own `context` and gives the agent

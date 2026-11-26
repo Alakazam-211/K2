@@ -12,7 +12,7 @@ import type { ServerScope } from '@/kessel/server-scope'
 import { useState, type JSX } from 'react'
 import { CardDismiss } from './CardDismiss'
 import { cardExpiryLabel, closedCardLine, type CardClosedAs } from './overlayThread'
-import { PermissionBatchCard, PermissionCard } from './PermissionCard'
+import { CardWordTag, PermissionBatchCard, PermissionCard } from './PermissionCard'
 import type { PermissionCardActions, PermissionCardData } from './permissionCardView'
 import { CHAMFER_CUT, chamferCutFor, chamferVars } from '@/components/Thread/chamfer'
 
@@ -41,7 +41,7 @@ export function ChoiceCard(props: ChoiceCardProps): JSX.Element {
     const onDismiss = props.status === 'pending' && actions && p.view.viewer.canAnswer ? props.onDismiss : undefined
     const card =
       p.view.kind === 'batch' ? (
-        <PermissionBatchCard view={p.view} from={from} actions={actions} nowSec={props.nowSec} onDismiss={onDismiss} />
+        <PermissionBatchCard view={p.view} from={from} actions={actions} nowSec={props.nowSec} onDismiss={onDismiss} adminTag={props.adminTag} />
       ) : (
         <PermissionCard
           view={p.view}
@@ -51,6 +51,7 @@ export function ChoiceCard(props: ChoiceCardProps): JSX.Element {
           options={props.options}
           nowSec={props.nowSec}
           onDismiss={onDismiss}
+          adminTag={props.adminTag}
         />
       )
     return card
@@ -96,6 +97,12 @@ export interface ChoiceCardProps {
   /** How a `voided` card closed (`closedAs`) and why (`closeReason`). */
   closedAs?: CardClosedAs | null
   closeReason?: string | null
+  /** Two kinds of card: the server lists `card-tiers-v1`, so a permission
+   *  card (an admin card) wears an "Admin" tag. General cards: no tag. */
+  adminTag?: boolean
+  /** A QA sample an agent raised in its own room (`choice.origin ===
+   *  "sample"`): a "Sample card" tag, otherwise an ordinary choice card. */
+  sample?: boolean
 }
 
 function PlainChoiceCard({
@@ -115,6 +122,7 @@ function PlainChoiceCard({
   closedAs,
   closeReason,
   from,
+  sample,
 }: ChoiceCardProps): JSX.Element {
   const pending = status === 'pending'
   // "Dismissed by You" / "Withdrawn by sales", then ": why" when given.
@@ -141,6 +149,11 @@ function PlainChoiceCard({
       style={chamferVars({ cut: CHAMFER_CUT.surface, fill: 'var(--thread-card-bg,var(--color-bg))', edge: CARD_EDGE, border: 1 })}
       className="mt-1 w-full box-border flex flex-col gap-1.5 rounded-[var(--thread-card-radius,0px)] border border-[var(--thread-card-border,var(--color-border))] bg-[var(--thread-card-bg,var(--color-bg))] px-2 py-1.5"
     >
+      {sample && (
+        <div className="flex items-center gap-1.5">
+          <CardWordTag label="Sample card" testId="thread-choice-sample-tag" />
+        </div>
+      )}
       {options.map((opt, i) => {
           const selected = answer === opt.label
           const letter = choiceLetter(i)

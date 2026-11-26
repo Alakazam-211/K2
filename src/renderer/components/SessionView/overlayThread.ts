@@ -42,6 +42,11 @@ import { coerceLinkPreview, linkPreviewInText, type LinkPreview } from '@/lib/li
 
 /** The `/boot-status` feature a server lists while its switch is on. */
 export const PERMISSION_CARDS_FEATURE = 'permission-cards-v1'
+
+/** prd-permission-card-tiers-v1 §8.3: the server has two kinds of card
+ *  (its `cardTiers` switch is on). A permission card then wears an
+ *  "Admin" tag; general cards (a plain choice, a secret) look as before. */
+export const CARD_TIERS_FEATURE = 'card-tiers-v1' as const
 /** The card contract this client draws (`cards=2`). */
 export const THREAD_CARDS_CONTRACT = 2
 
@@ -206,6 +211,17 @@ export interface OverlayChoice {
   closedAs?: CardClosedAs
   /** The one-line reason given with the dismiss or withdraw. */
   closeReason?: string
+  /** Where the card came from: `"sample"` for a QA sample an agent raised
+   *  in its own room (`k2 thread card-sample <kind>`). */
+  origin?: string
+  /** Two kinds of card: a general kind's own data (`{kind, sample?}`),
+   *  reserved for the new general kinds. */
+  general?: { kind: string; sample?: boolean }
+}
+
+/** A QA sample card (`choice.origin === "sample"`). */
+export function isSampleChoice(choice: Pick<OverlayChoice, 'origin'> | null | undefined): boolean {
+  return choice?.origin === 'sample'
 }
 
 /** `closedAs` (prd-popup-close-and-card-dismiss-v1 B1). */
@@ -1553,7 +1569,20 @@ function coerceChoice(raw: unknown): OverlayChoice | null {
     ...closedExtras(c),
     ...actionResultMessage(c),
     ...permissionExtra(c),
+    ...generalExtras(c),
   }
+}
+
+/** `origin` and `general` when the daemon sent them (left off otherwise). */
+function generalExtras(c: Record<string, unknown>): Pick<OverlayChoice, 'origin' | 'general'> {
+  const out: Pick<OverlayChoice, 'origin' | 'general'> = {}
+  if (typeof c.origin === 'string' && c.origin) out.origin = c.origin
+  const g = c.general
+  if (g && typeof g === 'object' && !Array.isArray(g) && typeof (g as { kind?: unknown }).kind === 'string') {
+    const kind = (g as { kind: string }).kind
+    out.general = (g as { sample?: unknown }).sample === true ? { kind, sample: true } : { kind }
+  }
+  return out
 }
 
 /** `permission` when the choice is a permission card with a `cards=2` view

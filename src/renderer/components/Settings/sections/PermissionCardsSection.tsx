@@ -66,6 +66,14 @@ import {
   type PermissionViewerRole,
 } from './permission-cards-api'
 import { CLI_NAME, PRODUCT_NAME } from '@/lib/brand'
+import { useCardTiers } from './card-tiers-api'
+import {
+  ADMIN_AGENT_LABEL,
+  ADMIN_SERVER_LABEL,
+  AgentGeneralCardsRow,
+  CardAnswerRecord,
+  GeneralCardsServerRow,
+} from './CardTiersRows'
 
 export const PERMISSION_CARDS_MANIFEST: SettingEntry[] = [
   {
@@ -76,6 +84,20 @@ export const PERMISSION_CARDS_MANIFEST: SettingEntry[] = [
     description:
       'Let agents ask, with a card in their Thread, for a setting you would otherwise change in Settings. Owner only; on by default',
     keywords: ['permission cards', 'permission', 'cards', 'ask', 'request', 'approve', 'allow', 'deny', 'beta', `${CLI_NAME} permission`],
+  },
+  {
+    id: 'permission-cards.general',
+    section: 'permission-cards',
+    label: 'Agents can ask their person',
+    description: 'Choices, secrets and similar questions agents ask their own person about their own things. Owner only; on by default. Shown while this server has two kinds of card',
+    keywords: ['general cards', 'two kinds of card', 'ask their person', 'choice', 'secret', 'generalCards', `${CLI_NAME} permission general`],
+  },
+  {
+    id: 'permission-cards.answers',
+    section: 'permission-cards',
+    label: 'Card answer record',
+    description: 'Every answer to an agent’s card: who answered, what and where, and Check the record. Shown while this server has two kinds of card',
+    keywords: ['card answer record', 'answers', 'record', 'check the record', 'verify', 'history', `${CLI_NAME} permission answers`],
   },
   {
     id: 'permission-cards.approvers',
@@ -325,7 +347,29 @@ export function AskedChip({ row }: { row: string }): React.JSX.Element | null {
 export function AgentPermissionCardsRow({ project }: { project: { id: string; name?: string } }): React.JSX.Element | null {
   const ctx = useContext(AsksContext)
   if (!ctx) throw new Error('AgentPermissionCardsRow must sit inside PermissionAsksProvider')
+  const tiers = useCardTiers()
+  if (!tiers.on) return <AdminPermissionCardsRow project={project} ctx={ctx} tiers={false} />
+  // Two kinds of card (prd-permission-card-tiers-v1 §8.2): the agent's
+  // general switch first, then today's switch under its admin name.
+  return (
+    <>
+      <AgentGeneralCardsRow project={project} role={ctx.role} nonce={tiers.nonce + ctx.nonce} />
+      <AdminPermissionCardsRow project={project} ctx={ctx} tiers />
+    </>
+  )
+}
+
+function AdminPermissionCardsRow({
+  project,
+  ctx,
+  tiers,
+}: {
+  project: { id: string; name?: string }
+  ctx: AsksContextValue
+  tiers: boolean
+}): React.JSX.Element | null {
   const { show, canFlip } = agentPermissionRowVisibility(ctx.role, ctx.serverOn)
+  const label = tiers ? ADMIN_AGENT_LABEL : 'Let this agent ask for permission'
   const [on, setOn] = useState<boolean | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const save = useSaveStatus()
@@ -385,7 +429,7 @@ export function AgentPermissionCardsRow({ project }: { project: { id: string; na
           <Toggle
             checked={checked}
             onChange={() => void toggle()}
-            aria-label="Let this agent ask for permission"
+            aria-label={label}
             disabled={busy || !canFlip || on === null}
             data-settings-id="projects.agents-can-request-permissions"
             title={
@@ -400,7 +444,7 @@ export function AgentPermissionCardsRow({ project }: { project: { id: string; na
       }
     >
       <div className={SETTING_ROW_LABEL}>
-        Let this agent ask for permission
+        {label}
         <BetaTag className="ml-2" />
       </div>
       <div className={SETTING_ROW_HINT}>
@@ -437,6 +481,7 @@ type Notice = { tone: 'ok'; text: string } | { tone: 'error'; text: string; deta
 
 export function PermissionCardsSection(): React.JSX.Element {
   const { server, role, nonce, setOn, retry } = useServerState()
+  const tiers = useCardTiers()
   const [globalBusy, setGlobalBusy] = useState(false)
   // The owner's click paints the switch at once; the agents and "Waiting on
   // you" load only once the daemon has stored it (the family is absent while
@@ -672,7 +717,8 @@ export function PermissionCardsSection(): React.JSX.Element {
   } else {
     body = (
       <>
-        <SettingsGroup title="On this server" card>
+        <SettingsGroup title={tiers.on ? 'Two kinds of card' : 'On this server'} card>
+          {tiers.on ? <GeneralCardsServerRow role={role} nonce={nonce + tiers.nonce} /> : null}
           <SettingSwitchRow
             settingId="permission-cards.switch"
             control={
@@ -682,13 +728,20 @@ export function PermissionCardsSection(): React.JSX.Element {
                   checked={shownOn}
                   onChange={(v) => flipGlobal(v)}
                   disabled={!canFlipGlobal || globalBusy}
-                  aria-label="Let agents ask with permission cards"
+                  aria-label={tiers.on ? ADMIN_SERVER_LABEL : 'Let agents ask with permission cards'}
                   title={canFlipGlobal ? undefined : 'Only this server’s owner can turn this on or off'}
                 />
               </>
             }
           >
-            <div className={SETTING_ROW_LABEL}>Let agents ask with permission cards</div>
+            {tiers.on ? (
+              <div className={SETTING_ROW_LABEL}>
+                {ADMIN_SERVER_LABEL}
+                <BetaTag className="ml-2" />
+              </div>
+            ) : (
+              <div className={SETTING_ROW_LABEL}>Let agents ask with permission cards</div>
+            )}
             <div className={SETTING_ROW_HINT}>
               {shownOn
                 ? manages(role)
@@ -722,7 +775,7 @@ export function PermissionCardsSection(): React.JSX.Element {
             title="Agents that can ask"
             card
             state={
-              <SettingsLoadState kind="empty" title="Permission cards are off" testId="permission-cards-off">
+              <SettingsLoadState kind="empty" title={tiers.on ? 'Admin permission cards are off' : 'Permission cards are off'} testId="permission-cards-off">
                 {canFlipGlobal
                   ? 'Turn them on above, then choose which agents can ask.'
                   : 'When the owner turns them on, you can choose which agents can ask.'}
@@ -769,6 +822,7 @@ export function PermissionCardsSection(): React.JSX.Element {
                       name={agentName(p.agent)}
                       now={now}
                       busy={answering === p.requestId}
+                      adminTag={tiers.on}
                       onAllow={() => setAllowing(p)}
                       onDeny={() => void answer(p, 'Deny')}
                       onOpen={() => openCard(p.agent)}
@@ -854,6 +908,8 @@ export function PermissionCardsSection(): React.JSX.Element {
             ) : null}
           </>
         ) : null}
+
+        {tiers.on && manages(role) ? <CardAnswerRecord nonce={nonce + tiers.nonce} /> : null}
       </>
     )
   }
@@ -1053,6 +1109,7 @@ function PendingRow({
   name,
   now,
   busy,
+  adminTag,
   onAllow,
   onDeny,
   onOpen,
@@ -1061,6 +1118,8 @@ function PendingRow({
   name: string
   now: number
   busy: boolean
+  /** Two kinds of card: every request here is an admin card. */
+  adminTag?: boolean
   onAllow: () => void
   onDeny: () => void
   onOpen: () => void
@@ -1070,7 +1129,14 @@ function PendingRow({
     <div className={`px-4 py-3 ${SETTING_LIST_ROW_HOVER}`} data-testid={`permission-pending-${p.requestId}`}>
       <div className="flex items-start justify-between gap-6">
         <div className="flex-1 min-w-0">
-          <div className={SETTING_ROW_LABEL}>{p.whatChanges || p.setting}</div>
+          <div className={SETTING_ROW_LABEL}>
+            {p.whatChanges || p.setting}
+            {adminTag ? (
+              <Tag tone="warn" data-case="as-written" className="ml-2 align-middle" data-testid="permission-pending-admin-tag">
+                Admin
+              </Tag>
+            ) : null}
+          </div>
           <div className={SETTING_ROW_HINT}>
             {name} asked {formatRelativeTime(p.createdAt, now)}
             {p.askedFor ? `, while working with ${p.askedFor}` : ''}. Setting: {p.setting}.{' '}

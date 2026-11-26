@@ -142,6 +142,21 @@ function DirectionTag({ direction }: { direction: 'loosen' | 'tighten' }): JSX.E
   )
 }
 
+/** A word tag in a card's header ("Admin", "Sample card"): the word says
+ *  it, never colour alone (prd-permission-card-tiers-v1, K2 Design 3). */
+export function CardWordTag({ label, testId }: { label: string; testId: string }): JSX.Element {
+  return (
+    <span
+      data-testid={testId}
+      data-chamfer=""
+      className={`inline-flex items-center px-2 text-[10px] font-medium ${CARD_CONTROL_RADIUS}`}
+      style={{ ...chipBox(`color-mix(in srgb, ${TEXT2} 45%, ${FILL})`), color: TEXT2, lineHeight: '16px' }}
+    >
+      {label}
+    </span>
+  )
+}
+
 /** The request's facts: headline, setting · scope · how long, values, what it does. */
 function ItemFacts({ item, headline = true, postal }: { item: PermissionItem; headline?: boolean; postal?: PostalPairFriend | null }): JSX.Element {
   const meta = [item.setting, item.scope, item.duration].filter(Boolean).join(' · ')
@@ -726,10 +741,12 @@ export interface PermissionCardProps {
   /** 0.46.11: the card's Dismiss (ChoiceCard gives it to a person who may
    *  answer, while the card waits); drawn in the card's last row. */
   onDismiss?: (reason?: string) => unknown
+  /** Two kinds of card (`card-tiers-v1`): an "Admin" tag in the header. */
+  adminTag?: boolean
 }
 
 /** One permission request (`action.id = "permission"`). */
-export function PermissionCard({ view, resultMessage, from, actions, options, nowSec, onDismiss }: PermissionCardProps): JSX.Element {
+export function PermissionCard({ view, resultMessage, from, actions, options, nowSec, onDismiss, adminTag }: PermissionCardProps): JSX.Element {
   // The daemon draws the options per viewer; no label offered, no button.
   const offered = options === undefined || options.length > 0
   const now = nowSec ?? Math.floor(Date.now() / 1000)
@@ -748,6 +765,7 @@ export function PermissionCard({ view, resultMessage, from, actions, options, no
         <span className="text-[10px] font-semibold uppercase tracking-wide" style={{ color: MUTED }}>
           Permission
         </span>
+        {adminTag && <CardWordTag label="Admin" testId="permission-admin-tag" />}
         <DirectionTag direction={view.direction} />
         {view.state === 'already_done' && (
           <span data-testid="permission-already-on" className="text-[10px] font-medium" style={{ color: OK }}>
@@ -788,10 +806,12 @@ export interface PermissionBatchCardProps {
   /** 0.46.11: the card's Dismiss (ChoiceCard gives it to a person who may
    *  answer, while the card waits); drawn in the card's last row. */
   onDismiss?: (reason?: string) => unknown
+  /** Two kinds of card (`card-tiers-v1`): an "Admin" tag in the header. */
+  adminTag?: boolean
 }
 
 /** Several requests from one agent at once (`permission.batch`, §4.5). */
-export function PermissionBatchCard({ view, from, actions, nowSec, onDismiss }: PermissionBatchCardProps): JSX.Element {
+export function PermissionBatchCard({ view, from, actions, nowSec, onDismiss, adminTag }: PermissionBatchCardProps): JSX.Element {
   const now = nowSec ?? Math.floor(Date.now() / 1000)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -817,6 +837,7 @@ export function PermissionBatchCard({ view, from, actions, nowSec, onDismiss }: 
         <span className="text-[10px] font-semibold uppercase tracking-wide" style={{ color: MUTED }}>
           Permissions
         </span>
+        {adminTag && <CardWordTag label="Admin" testId="permission-admin-tag" />}
       </div>
       <div data-testid="permission-batch-headline" className="text-[12px] font-medium" style={{ color: TEXT }}>
         {agent} asks for {view.items.length} permissions.

@@ -281,6 +281,13 @@ describe('Settings → Access → Permission Cards with two kinds of card', () =
     expect(second.textContent).toContain('dana')
     expect(second.textContent).toContain('Thread, desktop')
     expect(within(second).getByText('General')).toBeTruthy()
+    // A list of rows the reader can name; the tier is a word on the shared
+    // Tag, Admin neutral (a kind of card, not an alarm).
+    expect(within(record).getByRole('list', { name: 'Card answer record, newest first' })).toBeTruthy()
+    expect(within(first).getByText('Admin').getAttribute('data-tone')).toBe('neutral')
+    expect(within(second).getByText('General').getAttribute('data-tone')).toBe('muted')
+    expect(first.querySelector('time')?.getAttribute('datetime')).toBe(new Date((1764000000 + 2) * 1000).toISOString())
+    expect(screen.getByRole('radiogroup', { name: 'Which cards to show' })).toBeTruthy()
   })
 
   it('the filter asks the daemon for one tier', async () => {
@@ -323,6 +330,7 @@ describe('Settings → Access → Permission Cards with two kinds of card', () =
     const out = await screen.findByTestId('card-answers-check')
     expect(out.textContent).toContain('The record checks out: 12 rows')
     expect(out.textContent).toContain('3 rows are newer than the last vault anchor, so they are self-reported.')
+    expect(out.getAttribute('role')).toBe('status')
   })
 
   it('Check the record goes on from where an incomplete check stopped, then names the first broken row', async () => {
@@ -336,6 +344,8 @@ describe('Settings → Access → Permission Cards with two kinds of card', () =
     fireEvent.click(screen.getByRole('button', { name: 'Check the record' }))
     const out = await screen.findByTestId('card-answers-check')
     expect(out.textContent).toContain('broken at row 12345')
+    // A broken record is announced at once; a passing check is a status.
+    expect(out.getAttribute('role')).toBe('alert')
     expect(h.get).toHaveBeenCalledWith(expect.anything(), 'cards/answers/verify', { after_seq: 10000 })
   })
 
@@ -355,6 +365,7 @@ describe('Settings → Access → Permission Cards with two kinds of card', () =
     render(<PermissionCardsSection />)
     const pending = await screen.findByTestId('permission-pending-pr_1')
     expect(within(pending).getByTestId('permission-pending-admin-tag').textContent).toBe('Admin')
+    expect(within(pending).getByTestId('permission-pending-admin-tag').getAttribute('data-tone')).toBe('neutral')
   })
 
   it('a member sees no record', async () => {
@@ -383,7 +394,7 @@ describe('an agent’s Permissions tab with two kinds of card', () => {
     const sw = await screen.findByRole('switch', { name: 'Can ask its person' })
     await waitFor(() => expect((sw as HTMLButtonElement).disabled).toBe(false))
     expect(sw.getAttribute('aria-checked')).toBe('true')
-    expect(screen.getByText('Choices, secrets and similar questions')).toBeTruthy()
+    expect(screen.getByText('Choices, secrets and similar questions about its person’s own things.')).toBeTruthy()
     expect(h.get).toHaveBeenCalledWith(expect.anything(), 'cards/agents', { workspace: 'p-billing' })
     expect(screen.queryByRole('switch', { name: 'Can ask for admin permission' })).toBeNull()
     fireEvent.click(sw)

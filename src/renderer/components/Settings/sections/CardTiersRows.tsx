@@ -26,7 +26,7 @@ import {
   useSaveStatus,
 } from '../controls/SettingControls'
 import { Button, Callout, Segmented, Tag, Toggle } from '@/components/ui'
-import { formatRelativeTime } from '@/lib/format-relative-time'
+import { localWhen, localWhenFull } from '../shared/local-time'
 import { daemonErrorOf } from '@/lib/daemon-error'
 import { useProjectsStore } from '@/stores/projects'
 import { PRODUCT_NAME } from '@/lib/brand'
@@ -58,7 +58,7 @@ function serverReason(err: unknown): string {
 export const GENERAL_SERVER_LABEL = 'Agents can ask their person'
 export const GENERAL_SERVER_HINT = 'Choices, secrets and similar questions about your own things.'
 export const GENERAL_AGENT_LABEL = 'Can ask its person'
-export const GENERAL_AGENT_HINT = 'Choices, secrets and similar questions'
+export const GENERAL_AGENT_HINT = 'Choices, secrets and similar questions about its person’s own things.'
 export const ADMIN_SERVER_LABEL = 'Admin permission cards'
 export const ADMIN_AGENT_LABEL = 'Can ask for admin permission'
 export const ANSWER_RECORD_TITLE = 'Card answer record'
@@ -124,7 +124,7 @@ export function GeneralCardsServerRow({ role, nonce }: { role: Role | null; nonc
             onChange={(v) => void flip(v)}
             disabled={!canFlip || busy || on === null}
             aria-label={GENERAL_SERVER_LABEL}
-            title={canFlip ? undefined : 'Only this server’s owner can turn this on or off'}
+            title={canFlip ? undefined : 'This server’s owner turns this on or off'}
           />
         </>
       }
@@ -252,6 +252,31 @@ export function AgentGeneralCardsRow({
 
 type TierFilter = 'all' | CardTier
 
+/** A row's tier, as its tag says it: Admin neutral (a kind, not an alarm),
+ *  General quieter still, anything newer as the server wrote it. */
+function TierTag({ tier }: { tier: string }): React.JSX.Element {
+  return (
+    <Tag tone={tier === 'admin' ? 'neutral' : 'muted'} data-case="as-written" data-tier={tier} className="ml-2 align-middle">
+      {tier === 'admin' ? 'Admin' : tier === 'general' ? 'General' : tier}
+    </Tag>
+  )
+}
+
+/** When a row was answered, as the Logs pages write it ("Nov 10, 5:39 PM"),
+ *  with the full stamp on hover. `at` is unix seconds. */
+function AnsweredAt({ at }: { at: number }): React.JSX.Element {
+  const ms = Number.isFinite(at) ? at * 1000 : null
+  return (
+    <time
+      dateTime={ms === null ? undefined : new Date(ms).toISOString()}
+      title={ms === null ? undefined : localWhenFull(ms)}
+      className="type-hint text-[var(--color-text-secondary)] tabular-nums whitespace-nowrap flex-shrink-0"
+    >
+      {localWhen(ms)}
+    </time>
+  )
+}
+
 const TIER_FILTERS: readonly { value: TierFilter; label: string }[] = [
   { value: 'all', label: 'All' },
   { value: 'general', label: 'General' },
@@ -340,7 +365,6 @@ export function CardAnswerRecord({ nonce }: { nonce: number }): React.JSX.Elemen
     return p?.name ?? p?.handle ?? r.askedByWorkspaceId
   }
 
-  const now = Math.floor(Date.now() / 1000)
   const result = check.kind === 'done' ? chainCheckText(check.check) : null
 
   return (
@@ -353,7 +377,7 @@ export function CardAnswerRecord({ nonce }: { nonce: number }): React.JSX.Elemen
       action={
         <div className="flex flex-wrap items-center gap-2">
           <Segmented<TierFilter>
-            aria-label="Show"
+            aria-label="Which cards to show"
             value={tier}
             onChange={setTier}
             options={TIER_FILTERS.map((f) => ({ value: f.value, label: f.label, buttonProps: { 'data-testid': `card-answers-filter-${f.value}` } }))}
@@ -387,7 +411,7 @@ export function CardAnswerRecord({ nonce }: { nonce: number }): React.JSX.Elemen
     >
       {check.kind === 'done' && result ? (
         <div className="px-4 py-3">
-          <Callout tone={result.tone} role="status" data-testid="card-answers-check" className="type-row">
+          <Callout tone={result.tone} role={result.tone === 'error' ? 'alert' : 'status'} data-testid="card-answers-check" className="type-row">
             {result.text}
           </Callout>
         </div>
@@ -398,26 +422,26 @@ export function CardAnswerRecord({ nonce }: { nonce: number }): React.JSX.Elemen
           </Callout>
         </div>
       ) : null}
-      {rows.kind === 'ready'
-        ? rows.rows.map((r) => (
-            <div key={r.rowId} className={`px-4 py-3 ${SETTING_LIST_ROW_HOVER}`} data-testid={`card-answer-${r.rowId}`}>
+      {rows.kind === 'ready' && rows.rows.length > 0 ? (
+        <ul aria-label={`${ANSWER_RECORD_TITLE}, newest first`} className="divide-y divide-[var(--color-border)]">
+          {rows.rows.map((r) => (
+            <li key={r.rowId} className={`px-4 py-3 ${SETTING_LIST_ROW_HOVER}`} data-testid={`card-answer-${r.rowId}`}>
               <div className="flex items-start justify-between gap-6">
                 <div className="flex-1 min-w-0">
-                  <div className={SETTING_ROW_LABEL}>
+                  <div className={`${SETTING_ROW_LABEL} break-words`}>
                     {cardKindLabel(r)} &middot; {decisionLabel(r.decision)}
+                    <TierTag tier={r.tier} />
                   </div>
-                  <div className={SETTING_ROW_HINT}>
-                    {agentName(r)} asked &middot; {answeredByLabel(r)} &middot; {whereLabel(r)} &middot;{' '}
-                    {formatRelativeTime(r.at, now)}
+                  <div className={`${SETTING_ROW_HINT} break-words`}>
+                    {agentName(r)} asked &middot; answered by {answeredByLabel(r)} &middot; {whereLabel(r)}
                   </div>
                 </div>
-                <Tag tone={r.tier === 'admin' ? 'warn' : 'muted'} data-case="as-written" className="mt-0.5">
-                  {r.tier === 'admin' ? 'Admin' : r.tier === 'general' ? 'General' : r.tier}
-                </Tag>
+                <AnsweredAt at={r.at} />
               </div>
-            </div>
-          ))
-        : null}
+            </li>
+          ))}
+        </ul>
+      ) : null}
       {rows.kind === 'ready' && rows.rows.length === 0 && check.kind !== 'idle' ? (
         <p className={`px-4 py-3 ${SETTING_ROW_HINT}`}>No answers yet.</p>
       ) : null}

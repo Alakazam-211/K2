@@ -107,7 +107,7 @@ pub async fn window_open_call(app: AppHandle, frame: Option<CallWindowFrame>) ->
     let placed = call_window_placement(frame, &logical_monitors(&app));
     let webview_url = crate::k2_app_window::k2_app_webview_url(&app, Some("call"));
     let builder = crate::k2_app_window::k2_app_window_builder(&app, CALL_WINDOW_LABEL, webview_url)
-        .title("K2 | Call")
+        .title(format!("{} | Call", k2_client::brand::PRODUCT_NAME))
         .inner_size(placed.width, placed.height)
         .min_inner_size(CALL_WINDOW_MIN.0, CALL_WINDOW_MIN.1)
         .resizable(true);

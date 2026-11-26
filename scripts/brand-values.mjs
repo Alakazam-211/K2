@@ -516,6 +516,25 @@ export function resourcesWithoutShell(conf) {
   return list.filter((r) => !SHELL_CLI_RESOURCES.includes(r))
 }
 
+/** `conf`'s app.windows with each title `<product> | <rest>` for this
+ *  brand's product, or null when every title already is (brand/k2). Each
+ *  title must have that form: another stops the build rather than ship a
+ *  window named for K2. */
+export function windowsWithTitles(conf, product) {
+  const list = conf?.app?.windows
+  if (!Array.isArray(list)) throw new Error(`${shown(TAURI_CONF)}: app.windows is not a list`)
+  let changed = false
+  const out = list.map((w) => {
+    const at = typeof w.title === 'string' ? w.title.indexOf(' | ') : -1
+    if (at < 1) throw new Error(`${shown(TAURI_CONF)}: window ${w.label} has no "<product> | <name>" title`)
+    const title = `${product}${w.title.slice(at)}`
+    if (title === w.title) return w
+    changed = true
+    return { ...w, title }
+  })
+  return changed ? out : null
+}
+
 /** The Tauri config overlay (a JSON merge patch onto tauri.conf.json). A
  *  merge patch replaces a list whole, so a no-bash brand's overlay restates
  *  the base's resources less the shell CLI's files, beside the bundle's
@@ -534,10 +553,13 @@ export function tauriOverlay(brand, conf = null) {
     bundle: { shortDescription: shortDescription(brand), homepage: brand.site },
     plugins,
   }
-  if (brand.noBash) {
-    const base = conf ?? JSON.parse(readFileSync(TAURI_CONF, 'utf8'))
-    overlay.bundle.resources = resourcesWithoutShell(base)
-  }
+  const base = conf ?? JSON.parse(readFileSync(TAURI_CONF, 'utf8'))
+  if (brand.noBash) overlay.bundle.resources = resourcesWithoutShell(base)
+  // The windows' titles (`<product> | local`). A merge patch replaces the
+  // list whole, so a brand whose title differs restates it; brand/k2's is
+  // the file's, and its overlay has no windows key.
+  const windows = windowsWithTitles(base, brand.product)
+  if (windows) overlay.app = { windows }
   return overlay
 }
 

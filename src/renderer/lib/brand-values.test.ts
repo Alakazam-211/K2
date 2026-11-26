@@ -291,6 +291,7 @@ describe('the packaging values', () => {
         homepage: 'https://acme.example',
         resources: conf.bundle.resources.filter((r: string) => r !== '../cli/k2' && r !== '../cli/k2so'),
       },
+      app: { windows: conf.app.windows.map((w: { title: string }) => ({ ...w, title: w.title.replace(/^K2 \| /, 'Acme Desk | ') })) },
       plugins: {
         updater: {
           endpoints: ['https://updates.example/acme/latest.json'],
@@ -415,6 +416,15 @@ describe('the app identity made from bundle_id', () => {
     expect(o.plugins['deep-link']).toEqual({ desktop: { schemes: ['k5preview'] } })
     // brand/k2 registers none, as tauri.conf.json does today.
     expect(JSON.parse(run(['tauri'])).plugins['deep-link']).toBeUndefined()
+  })
+
+  it('a window is titled for the brand\'s product; brand/k2\'s overlay leaves the windows as they are', () => {
+    const conf = JSON.parse(readFileSync(join(ROOT, 'src-tauri/tauri.conf.json'), 'utf8'))
+    expect(conf.app.windows[0].title).toBe('K2 | local')
+    expect(JSON.parse(run(['tauri'])).app).toBeUndefined()
+    const o = JSON.parse(run(['tauri', '--brand', 'brand/k5-preview']))
+    expect(o.app.windows.map((w: { title: string }) => w.title)).toEqual(['K5 Preview | local'])
+    expect(o.app.windows[0]).toEqual({ ...conf.app.windows[0], title: 'K5 Preview | local' })
   })
 
   it('the Info.plist is src-tauri/Info.plist byte for byte for brand/k2, and names the preview in its usage strings', () => {

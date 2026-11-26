@@ -36,8 +36,10 @@ use crate::brand::PRODUCT_NAME;
 #[cfg(target_os = "linux")]
 use crate::product_name;
 
-/// K2's own adb server (the default 5037 may be the person's).
-pub const ADB_SERVER_PORT: u16 = 5137;
+/// K2's own adb server (the default 5037 may be the person's), moved by the
+/// brand's port offset (0 in brand/k2), so a preview beside K2 runs its
+/// own server and never stops or reuses K2's.
+pub const ADB_SERVER_PORT: u16 = 5137 + crate::brand::machine::PORT_OFFSET;
 /// Emulator console ports are even, 5554–5682 (adb = console + 1).
 const CONSOLE_PORTS: std::ops::RangeInclusive<u16> = 5554..=5682;
 const GRPC_BASE: u16 = 8554;

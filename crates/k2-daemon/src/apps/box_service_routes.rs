@@ -126,6 +126,11 @@ pub(crate) fn port_refusal(port: u16, daemon: &[u16]) -> Option<String> {
     if let Some(why) = k2_root_proto::apps::box_port_refusal(port) {
         return Some(why.to_string());
     }
+    // This build's box router: 38472 plus the brand's port offset (the
+    // static list above has 38472, which is this one in brand/k2).
+    if port == k2_core::skin_door::LOOPBACK_PORT {
+        return Some("the box router's loopback listener (it reaches the daemon and every App)".into());
+    }
     if daemon.contains(&port) {
         return Some(concat!("this ", product_name!(), " daemon's own port (an App reaches ", product_name!(), " through its gateway link, K2_GATEWAY_URL)").into());
     }

@@ -381,7 +381,7 @@ pub fn window_open_ticket(app: AppHandle, ticket_id: String) -> Result<(), Strin
     let fragment = format!("ticket={id}");
     let webview_url = crate::k2_app_window::k2_app_webview_url(&app, Some(&fragment));
     let builder = crate::k2_app_window::k2_app_window_builder(&app, &label, webview_url)
-        .title("K2 | Ticket")
+        .title(format!("{} | Ticket", k2_client::brand::PRODUCT_NAME))
         .inner_size(1100.0, 860.0)
         .min_inner_size(600.0, 400.0);
     #[cfg(target_os = "macos")]
@@ -399,7 +399,7 @@ pub fn open_new_window(app: &AppHandle) -> Result<(), tauri::Error> {
     let webview_url = crate::k2_app_window::k2_app_webview_url(app, None);
     let (width, height) = crate::window::new_window_logical_size(app);
     let builder = crate::k2_app_window::k2_app_window_builder(app, &label, webview_url)
-        .title("K2 | local")
+        .title(format!("{} | local", k2_client::brand::PRODUCT_NAME))
         .inner_size(width, height)
         .min_inner_size(
             crate::window::MIN_WIDTH as f64,

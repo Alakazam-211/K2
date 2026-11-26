@@ -232,3 +232,15 @@ fn denying_releases_the_held_rows() {
     assert!(get("/cli/app/box-service", &a, &[("app", "hearth")]).unwrap()["services"].as_array().unwrap().is_empty());
     assert!(forwards_for("hearth", 41_000).0.is_empty());
 }
+
+/// The box router's loopback port is never a box service, where the
+/// brand's port offset puts it (a preview's own router too), as well as
+/// brand/k2's 38472.
+#[test]
+fn the_box_routers_own_port_is_refused_wherever_it_is() {
+    let own = k2_core::skin_door::LOOPBACK_PORT;
+    let why = port_refusal(own, &[]).expect("the router's port is refused");
+    assert!(why.contains("box router"), "{why}");
+    assert!(port_refusal(38472, &[]).is_some(), "38472 stays refused");
+    assert!(port_refusal(40123, &[]).is_none(), "an ordinary port is allowed");
+}

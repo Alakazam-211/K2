@@ -40,7 +40,7 @@
 //!
 //! [`Github::get`] is `_app_update_get`: `mktemp -d` makes the folder
 //! for curl's stderr and the body (`${TMPDIR:-/tmp}/k2-update.XXXXXX`;
-//! when it fails, its own words and [`MKTEMP_FAILED`], exit 1); then
+//! when it fails, its own words and [`mktemp_failed`], exit 1); then
 //! `_k2_github_curl`: `curl --no-location --proto =https -fsS
 //! --connect-timeout 10 --max-time 30 -H "Accept: …" -o <folder>/body -w
 //! %{redirect_url} <url>`, its stdout read as where a redirect points.
@@ -204,18 +204,27 @@ pub const MKTEMP: &str = "mktemp";
 pub const MKTEMP_DIR: &str = "-d";
 /// That folder's name, in `${TMPDIR:-/tmp}`.
 pub const TEMP_NAME: &str = "k2-update.XXXXXX";
-/// The line when mktemp fails.
-pub const MKTEMP_FAILED: &str = if OURS {
-    "Error: couldn't make a temp file to ask GitHub"
-} else {
-    concat!("Error: couldn't make a temp file to ask ", product_name!(), "'s update feed")
-};
-/// The line when curl fails, up to its code.
-pub const UNREACHABLE_HEAD: &str = if OURS {
-    "Error: couldn't reach GitHub (curl exit "
-} else {
-    concat!("Error: couldn't reach ", product_name!(), "'s update feed (curl exit ")
-};
+/// Who a fetch of `url` asks, as its error lines name it
+/// (`_k2_asked_name`): `GitHub` for a URL on GitHub's hosts when the brand
+/// is ours, else the URL's host (a brand that isn't ours: its own feed's
+/// host, never GitHub).
+pub fn asked(url: &str) -> String {
+    if OURS && url_on(&GITHUB_HOSTS, url.as_bytes()) {
+        return "GitHub".to_string();
+    }
+    let rest = url.split_once("://").map_or(url, |(_, r)| r);
+    rest.split(['/', '?', '#']).next().unwrap_or_default().to_string()
+}
+
+/// The line when mktemp fails, for a fetch of `url`.
+pub fn mktemp_failed(url: &str) -> String {
+    format!("Error: couldn't make a temp file to ask {}", asked(url))
+}
+
+/// The line when curl fails fetching `url`, up to its code.
+pub fn unreachable_head(url: &str) -> String {
+    format!("Error: couldn't reach {} (curl exit ", asked(url))
+}
 
 /// The form a command line asks for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -531,9 +540,10 @@ pub fn curl_message(stderr: &[u8]) -> Vec<u8> {
     substituted(line)
 }
 
-/// The line when curl ended with `rc`, with its message `msg`.
-pub fn unreachable_line(rc: i32, msg: &[u8]) -> Vec<u8> {
-    let mut line = format!("{UNREACHABLE_HEAD}{rc}").into_bytes();
+/// The line when curl fetching `url` ended with `rc`, with its message
+/// `msg`.
+pub fn unreachable_line(url: &str, rc: i32, msg: &[u8]) -> Vec<u8> {
+    let mut line = format!("{}{rc}", unreachable_head(url)).into_bytes();
     if !msg.is_empty() {
         line.extend_from_slice(b": ");
         line.extend_from_slice(msg);
@@ -555,6 +565,11 @@ pub fn hosts() -> &'static [&'static str] {
 /// `_k2_github_url_ok`: `url` is https on one of [`hosts`] ([`GITHUB_HOSTS`]
 /// for ours), with no name before an `@` and no port.
 pub fn github_url_ok(url: &[u8]) -> bool {
+    url_on(hosts(), url)
+}
+
+/// `url` is https on one of `on`, with no name before an `@` and no port.
+fn url_on(on: &[&str], url: &[u8]) -> bool {
     let Some(rest) = url.strip_prefix(b"https://") else {
         return false;
     };
@@ -563,7 +578,7 @@ pub fn github_url_ok(url: &[u8]) -> bool {
         .position(|b| matches!(*b, b'/' | b'?' | b'#'))
         .unwrap_or(rest.len());
     let host = &rest[..end];
-    hosts().iter().any(|h| h.as_bytes() == host)
+    on.iter().any(|h| h.as_bytes() == host)
 }
 
 /// `_k2_github_where`: `url`'s scheme and host, for an error line, with
@@ -738,7 +753,7 @@ impl Github {
     /// once its line is printed.
     pub fn get(&self, url: &str) -> Result<Vec<u8>, Exit> {
         let Some(tmp) = self.temp_dir() else {
-            out::stderr_line(MKTEMP_FAILED);
+            out::stderr_line(&mktemp_failed(url));
             return Err(Exit::Error);
         };
         let (body, errf) = (under(&tmp, "/body"), under(&tmp, "/err"));
@@ -758,7 +773,7 @@ impl Github {
             .unwrap_or_default();
         if let Err(Stopped::Code(rc)) = followed {
             let _ = std::fs::remove_dir_all(&tmp);
-            stderr_bytes_line(&unreachable_line(rc, &msg));
+            stderr_bytes_line(&unreachable_line(url, rc, &msg));
             return Err(Exit::Error);
         }
         // curl makes no file for an empty body.
@@ -1024,9 +1039,10 @@ mod tests {
             "    rest=\"${1#https://}\"\n    host=\"${rest%%[/?#]*}\"\n    for h in $_K2_GITHUB_HOSTS; do\n        [ \"$host\" = \"$h\" ] && return 0\n    done\n".to_string(),
             "        *://*) scheme=\"${1%%://*}\"; rest=\"${1#*://}\"; rest=\"${scheme}://${rest%%[/?#]*}\" ;;\n        *) rest=\"${1%%[/?#]*}\" ;;\n    esac\n    printf '%s' \"$rest\" | LC_ALL=C tr -cd '[:graph:]'\n".to_string(),
             "    if [ -n \"$_K2_GITHUB_REFUSED\" ]; then\n        rm -rf \"$tmp\"\n        echo \"Error: $_K2_GITHUB_REFUSED\" >&2\n        return 1\n    fi\n    msg=$(head -n 1 \"$tmp/err\" | sed 's/^curl: ([0-9]*) //')\n".to_string(),
-            format!("    tmp=$({MKTEMP} {MKTEMP_DIR} \"${{TMPDIR:-/tmp}}/{TEMP_NAME}\") || {{\n        echo \"{MKTEMP_FAILED}\" >&2\n        return 1\n    }}\n"),
+            format!("    asked=$(_k2_asked_name \"$1\")\n    tmp=$({MKTEMP} {MKTEMP_DIR} \"${{TMPDIR:-/tmp}}/{TEMP_NAME}\") || {{\n        echo \"Error: couldn't make a temp file to ask $asked\" >&2\n        return 1\n    }}\n"),
+            "_k2_asked_name() {\n    if _k2_github_url_ok \"$1\"; then\n        echo GitHub\n        return 0\n    fi\n    local rest=\"${1#*://}\"\n    printf '%s\\n' \"${rest%%[/?#]*}\"\n}\n".to_string(),
             "    if [ \"$rc\" -ne 0 ]; then\n        rm -rf \"$tmp\"\n".to_string(),
-            format!("        echo \"{UNREACHABLE_HEAD}$rc${{msg:+: $msg}})\" >&2\n        return 1\n    fi\n    # curl makes no file for an empty body.\n    if [ -f \"$tmp/body\" ]; then cat \"$tmp/body\"; fi\n    rm -rf \"$tmp\"\n"),
+            format!("        echo \"Error: couldn't reach $asked (curl exit $rc${{msg:+: $msg}})\" >&2\n        return 1\n    fi\n    # curl makes no file for an empty body.\n    if [ -f \"$tmp/body\" ]; then cat \"$tmp/body\"; fi\n    rm -rf \"$tmp\"\n"),
             format!("        releases=$(_app_update_get \"{LIST_URL}\") || exit 1\n        echo \"{LIST_HEAD}\"\n        printf '%s' \"$releases\" | python3 -c \""),
             format!("    echo \"{CHECKING}\"\n    local latest\n    latest=$(_app_update_get \"{LATEST_URL}\") || exit 1\n"),
             "    tag=$(echo \"$latest\" | python3 -c \"import json,sys; print(json.loads(sys.stdin.read()).get('tag_name','unknown'))\" 2>/dev/null)\n".to_string(),
@@ -1037,9 +1053,14 @@ mod tests {
         }
         assert_eq!(ACCEPT, "Accept: application/vnd.github.v3+json");
         assert_eq!(
-            unreachable_line(7, b"x y"),
+            unreachable_line(LATEST_URL, 7, b"x y"),
             b"Error: couldn't reach GitHub (curl exit 7: x y)".to_vec()
         );
+        // `_k2_asked_name`, both ways.
+        assert_eq!(mktemp_failed(LATEST_URL), "Error: couldn't make a temp file to ask GitHub");
+        assert_eq!(asked("https://api.github.com/repos/x"), "GitHub");
+        assert_eq!(asked("https://dl.example/a?b#c"), "dl.example");
+        assert_eq!(asked("http://github.com/x"), "github.com", "not https: not GitHub's");
         let echoed = |text: &str| {
             for line in text.lines() {
                 let want = if line.is_empty() {
@@ -1107,23 +1128,23 @@ mod tests {
     #[test]
     fn the_lines_when_github_is_out_of_reach() {
         assert_eq!(
-            unreachable_line(22, b""),
-            format!("{UNREACHABLE_HEAD}22)").into_bytes()
+            unreachable_line(LATEST_URL, 22, b""),
+            format!("{}22)", unreachable_head(LATEST_URL)).into_bytes()
         );
         if !OURS {
             return;
         }
         assert_eq!(
-            unreachable_line(22, b"The requested URL returned error: 404"),
+            unreachable_line(LATEST_URL, 22, b"The requested URL returned error: 404"),
             b"Error: couldn't reach GitHub (curl exit 22: The requested URL returned error: 404)"
                 .to_vec()
         );
         assert_eq!(
-            unreachable_line(22, b""),
+            unreachable_line(LATEST_URL, 22, b""),
             b"Error: couldn't reach GitHub (curl exit 22)".to_vec()
         );
         assert_eq!(
-            unreachable_line(141, b"\xff"),
+            unreachable_line(LATEST_URL, 141, b"\xff"),
             b"Error: couldn't reach GitHub (curl exit 141: \xff)".to_vec()
         );
     }
@@ -1560,7 +1581,8 @@ exit "$(cat "$d/rc")"
             refusal(1, b"http://updates.example.invalid/x").expect("plain http"),
             refusal(1, b"https://github.com/x").expect("github.com"),
         ];
-        for text in [LATEST_URL, LIST_URL, ACCEPT, MKTEMP_FAILED, UNREACHABLE_HEAD, SOURCE, lines.as_str()] {
+        let (mk, head) = (mktemp_failed(LATEST_URL), unreachable_head(LATEST_URL));
+        for text in [LATEST_URL, LIST_URL, ACCEPT, mk.as_str(), head.as_str(), SOURCE, lines.as_str()] {
             assert!(!names_ours(text), "{text}");
         }
         for text in &refused[..2] {
@@ -1576,7 +1598,12 @@ exit "$(cat "$d/rc")"
         for bad in [&br#"{"tag_name":"v1"}"#[..], br#"{"version":""}"#, br#"{"version":5}"#, b"[1]", b"", b"<html>"] {
             assert_eq!(feed_tag(bad), None, "{:?}", String::from_utf8_lossy(bad));
         }
+        // The error lines name the feed's host, even for a URL on GitHub.
+        assert_eq!(asked("https://github.com/x"), "github.com");
+        assert!(!mk.contains("GitHub") && !head.contains("GitHub"), "{mk} / {head}");
         if k2_client::brand::BRAND_ID == "xy" {
+            assert_eq!(mk, "Error: couldn't make a temp file to ask updates.example.invalid");
+            assert_eq!(head, "Error: couldn't reach updates.example.invalid (curl exit ");
             assert_eq!(LATEST_URL, "https://updates.example.invalid/latest.json");
             assert_eq!(hosts(), &["updates.example.invalid"]);
         }

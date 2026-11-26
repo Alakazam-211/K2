@@ -516,10 +516,7 @@ impl HelperState {
 /// installer and the helper binary are release assets of the same tag, so
 /// the helper always matches the daemon that asks for it.
 pub fn install_command_for(version: &str) -> String {
-    format!(
-        "curl -fsSL {} | sudo bash -s -- --version {version}",
-        k2_core::brand::release_file_url(version, "install-root-helper.sh")
-    )
+    format!("{} | sudo bash -s -- --version {version}", k2_core::brand::root_helper_install_fetch(version))
 }
 
 /// [`install_command_for`] this build's version.
@@ -2227,7 +2224,8 @@ mod tests {
         let cmd = install_command();
         assert!(
             cmd.starts_with(&format!(
-                "curl -fsSL {RELEASE_DOWNLOAD_BASE}/v{v}/install-root-helper.sh | sudo bash -s -- --version {v} --user "
+                "{} | sudo bash -s -- --version {v} --user ",
+                k2_core::brand::root_helper_install_fetch(v)
             )),
             "{cmd}"
         );

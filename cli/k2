@@ -60406,7 +60406,7 @@ cmd_schema() {
     {
       "name": "hostmail enable",
       "usage": "k2 hostmail enable --hostname <name> [--json]",
-      "description": "Provision / start the hosted mail server. POSTs {\"hostname\":...} to /cli/mail/server/enable. Empty body is 400. Not k2 db enable (that POSTs {}). Healthy second enable is a no-op — it does not rotate leftover recovery admin (use k2 hostmail rotate-admin). Needs the root helper /usr/local/libexec/k2-root-helper: without it enable stops with 409 mail_helper_missing whose hint is the one root command (curl -fsSL https://github.com/Alakazam-211/K2/releases/download/v<version>/install-root-helper.sh | sudo bash -s -- --version <version>). k2 hostmail status prints helper: installed | missing | not allowed by sudoers.",
+      "description": "Provision / start the hosted mail server. POSTs {\"hostname\":...} to /cli/mail/server/enable. Empty body is 400. Not k2 db enable (that POSTs {}). Healthy second enable is a no-op — it does not rotate leftover recovery admin (use k2 hostmail rotate-admin). Needs the root helper /usr/local/libexec/k2-root-helper: without it enable stops with 409 mail_helper_missing whose hint is the one root command (curl -fsSL --proto '=https' --proto-redir '=https' https://github.com/Alakazam-211/K2/releases/download/v<version>/install-root-helper.sh | sudo bash -s -- --version <version>). k2 hostmail status prints helper: installed | missing | not allowed by sudoers.",
       "args": [],
       "flags": [
         {"name": "--hostname", "arg": "name", "description": "Mail hostname (e.g. mail.acme.dev). Required."},
@@ -78660,6 +78660,17 @@ _k2_github_get() {
     return "$rc"
 }
 
+# `_k2_asked_name <url>`: who a fetch of <url> asks, for its error lines:
+# GitHub for a URL on GitHub's hosts, else the URL's host.
+_k2_asked_name() {
+    if _k2_github_url_ok "$1"; then
+        echo GitHub
+        return 0
+    fi
+    local rest="${1#*://}"
+    printf '%s\n' "${rest%%[/?#]*}"
+}
+
 # `_app_update_get <url>`: GET a GitHub API URL, the body on stdout. It
 # follows GitHub's own redirects (a moved repository answers its old path
 # with a 301) and refuses any other with one line on stderr and returns 1
@@ -78668,9 +78679,10 @@ _k2_github_get() {
 # code and message, and returns 1. Before, under set -e the failed curl
 # stopped the command with curl's code and no word.
 _app_update_get() {
-    local tmp rc=0 msg
+    local tmp rc=0 msg asked
+    asked=$(_k2_asked_name "$1")
     tmp=$(mktemp -d "${TMPDIR:-/tmp}/k2-update.XXXXXX") || {
-        echo "Error: couldn't make a temp file to ask GitHub" >&2
+        echo "Error: couldn't make a temp file to ask $asked" >&2
         return 1
     }
     _K2_GITHUB_REFUSED=""
@@ -78684,7 +78696,7 @@ _app_update_get() {
     msg=$(head -n 1 "$tmp/err" | sed 's/^curl: ([0-9]*) //')
     if [ "$rc" -ne 0 ]; then
         rm -rf "$tmp"
-        echo "Error: couldn't reach GitHub (curl exit $rc${msg:+: $msg})" >&2
+        echo "Error: couldn't reach $asked (curl exit $rc${msg:+: $msg})" >&2
         return 1
     fi
     # curl makes no file for an empty body.
@@ -102860,7 +102872,7 @@ Linux: `helper:` is the root door enable and cert restarts use —
 installed | missing | not allowed by sudoers. When it is not installed,
 `fix:` prints the one command for root to run on the box (an admin SSH
 session, never a K2 terminal; `k2 root-helper install-command`):
-  curl -fsSL https://github.com/Alakazam-211/K2/releases/download/v<version>/install-root-helper.sh | sudo bash -s -- --version <version>
+  curl -fsSL --proto '=https' --proto-redir '=https' https://github.com/Alakazam-211/K2/releases/download/v<version>/install-root-helper.sh | sudo bash -s -- --version <version>
 
 USAGE
   k2 hostmail status [flags]
@@ -103747,7 +103759,7 @@ Needs the root helper /usr/local/libexec/k2-root-helper (user k2 runs it
 with `sudo -n`; the agent never gets a root shell; `k2 root-helper status`).
 Without it enable stops before any download with error mail_helper_missing,
 whose hint is the command an admin runs once per box:
-  curl -fsSL https://github.com/Alakazam-211/K2/releases/download/v<version>/install-root-helper.sh | sudo bash -s -- --version <version>
+  curl -fsSL --proto '=https' --proto-redir '=https' https://github.com/Alakazam-211/K2/releases/download/v<version>/install-root-helper.sh | sudo bash -s -- --version <version>
 Never create /usr/local/bin/stalwart by hand.
 
 Enable never changes an installed Stalwart version. When the installed

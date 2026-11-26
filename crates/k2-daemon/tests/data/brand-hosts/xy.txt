@@ -20,7 +20,7 @@ core.product_feedback.has_service()	false
 core.app_updates.DL_BASE	(none)
 daemon.apps.relay_claims.UPGRADE_URL	(none)
 daemon.apps.engine_install.release_url(x86_64)	https://updates.example.invalid/download/v<version>/k2-app-engine-linux-x86_64
-daemon.root_helper.install_command_for(<version>, zoe, k2-daemon.service, system)	curl -fsSL https://updates.example.invalid/download/v<version>/install-root-helper.sh | sudo bash -s -- --version <version> --user zoe --unit k2-daemon.service --scope system
-daemon.mail.helper.install_command_for(<version>)	curl -fsSL https://updates.example.invalid/download/v<version>/install-root-helper.sh | sudo bash -s -- --version <version>
+daemon.root_helper.install_command_for(<version>, zoe, k2-daemon.service, system)	curl -fsS --proto '=https' https://updates.example.invalid/download/v<version>/install-root-helper.sh | sudo bash -s -- --version <version> --user zoe --unit k2-daemon.service --scope system
+daemon.mail.helper.install_command_for(<version>)	curl -fsS --proto '=https' https://updates.example.invalid/download/v<version>/install-root-helper.sh | sudo bash -s -- --version <version>
 daemon.compute_local.node_release_url(x86_64)	https://updates.example.invalid/download/v<version>/k2-node-linux-x86_64
 root_proto.podman.MIRROR_BASES	https://mirror.alakazamlabs.com:8443

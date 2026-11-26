@@ -191,10 +191,10 @@ fn too_big_reason(st: &RootHelperState, want: Semver, size: usize, cap: usize, b
     format!(
         "the signed v{want} helper update is {size} bytes, over the {cap} bytes the installed helper (v{have}) \
          takes by self-update ({mib} MiB), so it can't update itself: install with install-root-helper.sh as root \
-         (curl -fsSL {base}/v{want}/install-root-helper.sh | sudo bash -s -- --version {want})",
+         ({fetch} | sudo bash -s -- --version {want})",
         have = st.version.as_deref().unwrap_or("?"),
         mib = cap / (1024 * 1024),
-        base = base_url.trim_end_matches('/'),
+        fetch = k2_core::brand::root_helper_install_fetch_at(base_url, &want.to_string()),
     )
 }
 

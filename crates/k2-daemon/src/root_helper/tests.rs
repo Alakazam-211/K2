@@ -580,6 +580,7 @@ fn heal_sends_a_pre_0_46_18_helper_nothing_over_its_8_mib_cap() {
     let Outcome::Retry { reason } = &out else { panic!("{out:?}") };
     assert!(reason.contains("install-root-helper.sh as root"), "{reason}");
     assert!(reason.contains("/v0.46.17/install-root-helper.sh"), "{reason}");
+    assert!(reason.contains(&format!("({} | sudo bash", k2_core::brand::root_helper_install_fetch_at(&plan_for("0.46.17").base_url, "0.46.17"))), "{reason}");
     assert!(reason.contains(&CAP_SELF_UPDATE_LEGACY.to_string()), "{reason}");
     assert!(reason.contains("(v0.46.16)"), "{reason}");
     assert!(f.updates.borrow().is_empty(), "no self-update was sent");

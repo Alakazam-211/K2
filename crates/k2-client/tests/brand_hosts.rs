@@ -92,6 +92,7 @@ fn dump() -> String {
         ("brand.RELEASES_LATEST_API".into(), opt(brand::RELEASES_LATEST_API)),
         ("brand.RELEASES_LIST_API".into(), opt(brand::RELEASES_LIST_API)),
         ("brand.app_update_hosts()".into(), list(brand::app_update_hosts())),
+        (format!("brand.root_helper_install_fetch({VERSION})"), brand::root_helper_install_fetch(VERSION)),
     ];
     let mut out = String::new();
     for (name, value) in rows {

@@ -149,6 +149,25 @@ pub fn release_file_url_at(base: &str, version: &str, file: &str) -> String {
     format!("{}/v{version}/{file}", base.trim_end_matches('/'))
 }
 
+/// The curl a printed root-helper install line runs, up to the URL. Ours
+/// follows the release repo's redirect to GitHub's asset host (`-L`), and
+/// only over https, the first request and every redirect. A brand that
+/// isn't ours fetches from its own downloads, which need no redirect: no
+/// `-L`, https only.
+pub const INSTALL_CURL: &str =
+    if IS_OURS { "curl -fsSL --proto '=https' --proto-redir '=https'" } else { "curl -fsS --proto '=https'" };
+
+/// The fetch half of the printed root-helper install line under `base`:
+/// [`INSTALL_CURL`] and `<base>/v<version>/install-root-helper.sh`.
+pub fn root_helper_install_fetch_at(base: &str, version: &str) -> String {
+    format!("{INSTALL_CURL} {}", release_file_url_at(base, version, "install-root-helper.sh"))
+}
+
+/// [`root_helper_install_fetch_at`] under [`RELEASE_DOWNLOAD_BASE`].
+pub fn root_helper_install_fetch(version: &str) -> String {
+    root_helper_install_fetch_at(RELEASE_DOWNLOAD_BASE, version)
+}
+
 /// The prefix every release page and release file URL starts with.
 pub const RELEASES_URL_PREFIX: &str = concat!("https://github.com/", release_repo!(), "/releases/");
 
@@ -570,6 +589,36 @@ mod tests {
         }
         assert_eq!(release_file_url_at("https://dl.example/r/", v, "f"), "https://dl.example/r/v0.46.20/f");
         assert_eq!(release_file_url_at("https://dl.example/r", v, "f"), "https://dl.example/r/v0.46.20/f");
+    }
+
+    /// The printed root-helper install line's fetch, exactly, per brand:
+    /// ours keeps -L and holds the first request and every redirect to
+    /// https; a brand that isn't ours follows no redirect and asks https.
+    #[test]
+    fn the_root_helper_install_fetch_is_each_brand_s_exact_form() {
+        let v = "0.46.20";
+        let url = release_file_url(v, "install-root-helper.sh");
+        if IS_OURS {
+            assert_eq!(root_helper_install_fetch(v), format!("curl -fsSL --proto '=https' --proto-redir '=https' {url}"));
+        } else {
+            assert_eq!(root_helper_install_fetch(v), format!("curl -fsS --proto '=https' {url}"));
+            assert!(!INSTALL_CURL.contains('L'), "a partner's fetch follows no redirect: {INSTALL_CURL}");
+        }
+        if k2() {
+            assert_eq!(
+                root_helper_install_fetch(v),
+                format!(
+                    "curl -fsSL --proto '=https' --proto-redir '=https' https://github.com/{RELEASE_REPO}/releases/download/v{v}/install-root-helper.sh"
+                )
+            );
+        }
+        if BRAND_ID == "xy" {
+            assert_eq!(
+                root_helper_install_fetch(v),
+                "curl -fsS --proto '=https' https://updates.example.invalid/download/v0.46.20/install-root-helper.sh"
+            );
+        }
+        assert_eq!(root_helper_install_fetch_at("https://dl.example/r/", v), format!("{INSTALL_CURL} https://dl.example/r/v{v}/install-root-helper.sh"));
     }
 
     /// Partner test: the update feeds are the brand file's, and a brand

@@ -9,7 +9,7 @@ Needs the root helper /usr/local/libexec/k2-root-helper (user k2 runs it
 with `sudo -n`; the agent never gets a root shell; `k2 root-helper status`).
 Without it enable stops before any download with error mail_helper_missing,
 whose hint is the command an admin runs once per box:
-  curl -fsSL https://github.com/Alakazam-211/K2/releases/download/v<version>/install-root-helper.sh | sudo bash -s -- --version <version>
+  curl -fsSL --proto '=https' --proto-redir '=https' https://github.com/Alakazam-211/K2/releases/download/v<version>/install-root-helper.sh | sudo bash -s -- --version <version>
 Never create /usr/local/bin/stalwart by hand.
 
 Enable never changes an installed Stalwart version. When the installed

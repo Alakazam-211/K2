@@ -21,6 +21,17 @@
 #   k2-same: <N> forms, <D> differ; tauri same; shell same; renderer same; catalog same
 # and exits 1 on any difference, naming the first few files that differ.
 #
+# An intended change for brand k2 is listed, never let through quietly:
+# K2_SAME_EXPECT=<file> holds one `<old text><TAB><new text>` row per
+# change (# comments and blank lines skipped). Each row is applied to a copy
+# of the base's outputs, every place it occurs, before the comparison; a row
+# that changes nothing in the base is stale and fails the run. Before the
+# summary it prints, per row, the lines it changed and in which files, and
+# how many forms differed before the rows were applied:
+#   k2-same: expected row <n>: <L> lines in <F> files (<file>, ...)
+#   k2-same: expected: <R> rows; before them <X> forms differed, and <files>
+# so the summary's "0 differ" means only the listed lines moved.
+#
 # The base's outputs depend only on its commit, so they are kept under
 # $K2_SAME_CACHE/<base sha> (default $K2_JOB_CACHE/k2-same in a compute job,
 # else a folder under $TMPDIR that goes with the run) and reused by the next
@@ -125,6 +136,58 @@ fi
 HEAD_OUT="$W/head"
 outputs "$ROOT" "$HEAD_OUT"
 echo "k2-same: head ${head_sha:0:12}, the working tree ($dirty)"
+
+# The intended changes, applied to a copy of the base's outputs.
+if [ -n "${K2_SAME_EXPECT:-}" ]; then
+    [ -f "$K2_SAME_EXPECT" ] || { echo "k2-same: K2_SAME_EXPECT names no file: $K2_SAME_EXPECT" >&2; exit 2; }
+    raw="$(diff -rq "$BASE/corpus" "$HEAD_OUT/corpus" 2>/dev/null | grep -c . || true)"
+    others=""
+    for f in tauri.json shell.txt renderer.ts catalog.json; do
+        cmp -s "$BASE/$f" "$HEAD_OUT/$f" || others="$others $f"
+    done
+    rm -rf "$W/expected-base"
+    cp -R "$BASE/." "$W/expected-base"
+    python3 -I - "$K2_SAME_EXPECT" "$W/expected-base" <<'PY' || exit 1
+import os, sys
+rows_file, root = sys.argv[1], sys.argv[2]
+rows = []
+for n, line in enumerate(open(rows_file, encoding="utf-8").read().split("\n"), 1):
+    if not line.strip() or line.startswith("#"):
+        continue
+    parts = line.split("\t")
+    if len(parts) != 2 or not parts[0] or parts[0] == parts[1]:
+        sys.exit(f"k2-same: {rows_file}:{n}: not <old><TAB><new> with two different texts")
+    rows.append(parts)
+files = []
+for d, _, names in os.walk(root):
+    for name in names:
+        if name != "done":
+            files.append(os.path.join(d, name))
+stale = False
+for i, (old, new) in enumerate(rows, 1):
+    lines = 0
+    hit = []
+    for f in sorted(files):
+        try:
+            text = open(f, encoding="utf-8").read()
+        except UnicodeDecodeError:
+            continue
+        c = text.count(old)
+        if c:
+            lines += sum(1 for l in text.split("\n") if old in l)
+            hit.append(os.path.relpath(f, root))
+            open(f, "w", encoding="utf-8").write(text.replace(old, new))
+    if not hit:
+        print(f"k2-same: expected row {i} is stale: its old text is nowhere in the base: {old!r}", file=sys.stderr)
+        stale = True
+        continue
+    print(f"k2-same: expected row {i}: {lines} lines in {len(hit)} files ({', '.join(hit)})")
+if stale:
+    sys.exit(1)
+PY
+    echo "k2-same: expected: $(grep -cv -e '^#' -e '^[[:space:]]*$' "$K2_SAME_EXPECT") rows; before them $raw corpus files differed, and${others:- no other output}"
+    BASE="$W/expected-base"
+fi
 
 fail=0
 # The corpus: a form is its .out and .err files, by name.

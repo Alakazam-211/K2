@@ -108,6 +108,17 @@ _k2_github_get() {
     return "$rc"
 }
 
+# `_k2_asked_name <url>`: who a fetch of <url> asks, for its error lines:
+# GitHub for a URL on GitHub's hosts, else the URL's host.
+_k2_asked_name() {
+    if _k2_github_url_ok "$1"; then
+        echo GitHub
+        return 0
+    fi
+    local rest="${1#*://}"
+    printf '%s\n' "${rest%%[/?#]*}"
+}
+
 # `_app_update_get <url>`: GET a GitHub API URL, the body on stdout. It
 # follows GitHub's own redirects (a moved repository answers its old path
 # with a 301) and refuses any other with one line on stderr and returns 1
@@ -116,9 +127,10 @@ _k2_github_get() {
 # code and message, and returns 1. Before, under set -e the failed curl
 # stopped the command with curl's code and no word.
 _app_update_get() {
-    local tmp rc=0 msg
+    local tmp rc=0 msg asked
+    asked=$(_k2_asked_name "$1")
     tmp=$(mktemp -d "${TMPDIR:-/tmp}/k2-update.XXXXXX") || {
-        echo "Error: couldn't make a temp file to ask GitHub" >&2
+        echo "Error: couldn't make a temp file to ask $asked" >&2
         return 1
     }
     _K2_GITHUB_REFUSED=""
@@ -132,7 +144,7 @@ _app_update_get() {
     msg=$(head -n 1 "$tmp/err" | sed 's/^curl: ([0-9]*) //')
     if [ "$rc" -ne 0 ]; then
         rm -rf "$tmp"
-        echo "Error: couldn't reach GitHub (curl exit $rc${msg:+: $msg})" >&2
+        echo "Error: couldn't reach $asked (curl exit $rc${msg:+: $msg})" >&2
         return 1
     fi
     # curl makes no file for an empty body.

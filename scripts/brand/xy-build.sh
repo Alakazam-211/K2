@@ -27,6 +27,8 @@
 #    (scripts/brand/output-judges.py). Every form must print, less the rows
 #    named in scripts/brand/collect-outputs-unprinted.txt: the count must
 #    match exactly.
+#    Its update family names its own feed's host in its error lines,
+#    never GitHub (scripts/brand/check-update-output.sh).
 # 4. A bite: the same corpus with `Run k2 msg k2 hi` planted fails judges a
 #    and b, with `XY` planted fails judge c, with an unfilled `{cli}` slot
 #    planted fails judge d (an unfilled `{company}` too), and with our sign-in
@@ -165,6 +167,9 @@ if [ -n "${XY_BUILD_OUT:-}" ]; then
     python3 scripts/brand/output-judges.py --brand brand/xy --write-debt "$W/corpus" > "$XY_BUILD_OUT/xy-debt.txt" 2>/dev/null || true
     echo "review files in $XY_BUILD_OUT: corpus.tgz, fell-through.txt, xy-debt.txt ($(wc -l < "$XY_BUILD_OUT/xy-debt.txt" | tr -d ' ') rows)"
 fi
+
+step "the update family names its own feed's host, never GitHub"
+bash scripts/brand/check-update-output.sh "$BIN" brand/xy
 
 step "the output judges"
 python3 scripts/brand/output-judges.py --brand brand/xy "$W/corpus"

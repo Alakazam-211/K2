@@ -8,7 +8,12 @@
 //! just runs; off, it gets [`NEEDS_PERSON`], which the walls teach as the
 //! `chat.refresh` card (`permission::actions::chat_refresh`). A sidecar has
 //! its own chat, so it is refused ([`MAIN_ONLY`]), and so is a sandboxed
-//! session. Another workspace's chat: `other_workspace` (later work).
+//! session. Another workspace's chat: [`OTHER_WORKSPACE`], unless the asker
+//! manages it ([`manages`]: it hired it, or "Let this agent manage agents" is
+//! on) and its permission cards are on; then [`NEEDS_PERSON_OTHER`], which
+//! the walls teach as the `chat.refresh-other` card
+//! (`permission::actions::chat_refresh_other`, prd-permission-card-tiers-v1
+//! §6.2). Main session or sidecar, never a sandboxed one.
 //!
 //! **What a refresh keeps** (`pinned_chat::run_swap`, which treats any swap
 //! onto the same harness as a refresh):
@@ -58,6 +63,45 @@ pub const NEEDS_PERSON: &str = "chat_refresh_needs_person";
 pub const MAIN_ONLY: &str = "chat_refresh_main_only";
 /// The last refresh's new chat has no id yet.
 pub const SETTLING: &str = "chat_refresh_settling";
+/// Another workspace's chat, for an agent that can't ask for it.
+pub const OTHER_WORKSPACE: &str = "other_workspace";
+/// Another workspace's chat, for an agent that manages it (admin cards on):
+/// a person allows it on the `chat.refresh-other` card.
+pub const NEEDS_PERSON_OTHER: &str = "chat_refresh_other_needs_person";
+/// The card action that refusal's walls teach.
+pub const OTHER_CARD_ACTION: &str = "chat.refresh-other";
+
+/// Why an agent may ask to refresh another workspace's chat.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Manages {
+    /// Its agent hired that workspace (the hire record; a shell tab's hire,
+    /// or one made before hires were recorded, doesn't count).
+    Hired,
+    /// "Let this agent manage agents" is on for it.
+    MayManageAgents,
+}
+
+/// Does the agent of `asker` manage `target`? Never its own.
+pub(crate) fn manages(asker: &str, target: &str) -> Option<Manages> {
+    if asker.is_empty() || asker == target {
+        return None;
+    }
+    let hired = {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        k2_core::hire::ledger::hired_by_agent(&conn, asker, target)
+    };
+    if hired {
+        return Some(Manages::Hired);
+    }
+    k2_core::workspace::settings::agents_can_manage_agents(asker).then_some(Manages::MayManageAgents)
+}
+
+/// May this passport ask a person to refresh `target` (another workspace)?
+/// Not sandboxed, it manages `target`, and its admin cards are on.
+fn may_ask_for_other(agent: &AgentCaller, target: &str) -> bool {
+    !agent.sandboxed && k2_core::permission::gate::enabled_for(&agent.project_id) && manages(&agent.project_id, target).is_some()
+}
 
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -103,6 +147,9 @@ pub(crate) fn agent_gate(agent: &AgentCaller, project_id: &str, project_path: &s
     if agent_may_refresh(agent, project_id)? {
         return Ok(());
     }
+    if agent.project_id != project_id {
+        return Err(needs_person_other(agent, project_id, project_path, notes, mode));
+    }
     Err(needs_person(project_id, project_path, notes, mode))
 }
 
@@ -116,13 +163,27 @@ pub(crate) fn is_main_session(agent: &AgentCaller, project_id: &str) -> bool {
 }
 
 /// `Ok(true)` it may run, `Ok(false)` a person has to allow it, `Err` it can't
-/// ask at all.
+/// ask at all. Another workspace's chat is never `Ok(true)`: a manager with
+/// its admin cards on gets `Ok(false)` (the `chat.refresh-other` card); every
+/// other agent, and a manager whose admin cards are off, `other_workspace`
+/// with nothing to ask with.
 fn agent_may_refresh(agent: &AgentCaller, project_id: &str) -> Result<bool, CliResponse> {
     if agent.project_id != project_id {
+        if may_ask_for_other(agent, project_id) {
+            return Ok(false);
+        }
         return Err(refused(
             "403 Forbidden",
-            "other_workspace",
-            concat!("an agent can't refresh another workspace's pinned chat; a person runs `", cli_name!(), " agent refresh <workspace>` from a terminal outside ", product_name!()),
+            OTHER_WORKSPACE,
+            concat!(
+                "an agent can't refresh another workspace's pinned chat; a person runs `",
+                cli_name!(),
+                " agent refresh <workspace>` from a terminal outside ",
+                product_name!(),
+                ". An agent that hired that workspace's agent, or that may manage agents, asks a person on a card when its permission cards are on (an agent hired before ",
+                product_name!(),
+                " recorded who hired whom counts only through \"Let this agent manage agents\")."
+            ),
         ));
     }
     if !is_main_session(agent, project_id) {
@@ -164,6 +225,36 @@ fn needs_person(project_id: &str, project_path: &str, notes: &str, mode: &str) -
         if mode == "full" {
             error["mode"] = json!("full");
         }
+    }
+    CliResponse {
+        status: "403 Forbidden",
+        content_type: "application/json",
+        body: json!({ "error": error, "refreshed": false, "swapped": false }).to_string(),
+    }
+}
+
+/// The refusal a managing agent (admin cards on) gets for another
+/// workspace's chat: its note is kept in **that** workspace's folder (the
+/// one the new chat reads) and named by hash, so the printed `Ask with:` line
+/// carries it (`/error/workspace`, `/error/notes`, `/error/mode`).
+fn needs_person_other(agent: &AgentCaller, target_id: &str, target_path: &str, notes: &str, mode: &str) -> CliResponse {
+    let target = agent_name(target_id);
+    let hint = format!(
+        "Refreshing {target}'s pinned chat ends its current chat at once (anything it's doing stops) and starts a new one, so a person \
+         allows it. Ask with the line below: {PRODUCT_NAME} keeps your note for {target}'s new chat, and the person sees it on the card. \
+         Don't run `{CLI_NAME} agent refresh {target}` again: the card does it. Allowed, {target}'s new chat gets a summary of the old one \
+         and your note; either way a `[permission:]` line comes to you. The card is once: there is no standing switch for \
+         refreshing another agent."
+    );
+    let mut error = json!({ "code": NEEDS_PERSON_OTHER, "hint": hint, "workspace": target });
+    if !notes.trim().is_empty() {
+        match store_refresh_note(target_path, notes.trim()) {
+            Ok(sha) => error["notes"] = json!(sha),
+            Err(e) => return refused("500 Internal Server Error", "notes_not_saved", format!("could not keep your note for the card: {e}")),
+        }
+    }
+    if mode == "full" {
+        error["mode"] = json!("full");
     }
     CliResponse {
         status: "403 Forbidden",
@@ -218,6 +309,10 @@ pub fn handle(body: &[u8], caller: &Caller, ingress: &str) -> CliResponse {
                     return r;
                 }
                 Ok(false) if req.dry_run => needs_a_person = true,
+                Ok(false) if agent.project_id != target.id => {
+                    audit(caller, "refused:other_needs_person", ingress);
+                    return needs_person_other(agent, &target.id, &target.path, &req.notes, mode);
+                }
                 Ok(false) => {
                     audit(caller, "refused", ingress);
                     return needs_person(&target.id, &target.path, &req.notes, mode);

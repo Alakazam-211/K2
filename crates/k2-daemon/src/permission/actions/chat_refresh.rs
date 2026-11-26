@@ -176,6 +176,12 @@ pub(crate) fn gate_ask(action: &str, workspace_id: &str, session_id: &str, filed
             ),
         ));
     }
+    // A managing agent's `chat.refresh-other` for this chat is open: one at a
+    // time, from any asker (card tiers §6.2).
+    let others = super::chat_refresh_other::open_for_target(workspace_id).map_err(|e| refuse("500 Internal Server Error", "db", e))?;
+    if let Some(other) = others.iter().find(|r| r.action == super::chat_refresh_other::REFRESH_OTHER.id) {
+        return Err(super::chat_refresh_other::already_asked(other, &crate::permission::present::workspace_handle(workspace_id)));
+    }
     Ok(())
 }
 

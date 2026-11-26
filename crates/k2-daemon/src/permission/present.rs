@@ -167,6 +167,7 @@ fn words_raw(spec: &ActionSpec, ctx: &Ctx) -> Words {
         .or_else(|| super::actions::mail_stop::with_computed(spec.id, ctx))
         .or_else(|| super::actions::box_login_grant::with_computed(spec.id, ctx))
         .or_else(|| super::actions::chat_refresh::with_computed(spec.id, ctx))
+        .or_else(|| super::actions::chat_refresh_other::with_computed(spec.id, ctx))
         .or_else(|| super::actions::compute::with_computed(spec.id, ctx))
         .or_else(|| super::actions::vault_incoming::with_computed(spec.id, ctx))
         .or_else(|| super::actions::vault_send::with_computed(spec.id, ctx))
@@ -345,7 +346,7 @@ pub(crate) fn item_view(req: &PermissionRequest, spec: &ActionSpec) -> ItemView 
     let floor = floor_of(&req.floor);
     let mut values = vec![KeyValue { key: "workspace".into(), value: ctx.workspace_handle.clone() }];
     for p in spec.params {
-        if super::actions::chat_refresh::hides_value(spec.id, p.key) {
+        if super::actions::chat_refresh::hides_value(spec.id, p.key) || super::actions::chat_refresh_other::hides_value(spec.id, p.key) {
             continue;
         }
         if let Some(v) = ctx.params.get(p.key) {
@@ -413,12 +414,13 @@ pub(crate) fn item_view(req: &PermissionRequest, spec: &ActionSpec) -> ItemView 
 /// shows its approver a secret (one `forYou` per answer; PR-A4).
 pub(crate) fn batchable(r: &Registered) -> bool {
     // A box login's access is read card by card: never under "Allow all".
-    // Nor a chat refresh: it stops what the agent is doing, so it's answered
-    // on its own.
+    // Nor a chat refresh (its own or another agent's): it stops what the
+    // agent is doing, so it's answered on its own.
     r.spec.proof.batchable()
         && !super::actions::password_reset::is_reveal(r.spec.id)
         && r.spec.id != super::actions::box_login_grant::ACTION
         && r.spec.id != super::actions::chat_refresh::REFRESH.id
+        && r.spec.id != super::actions::chat_refresh_other::REFRESH_OTHER.id
         && !super::actions::compute::never_batched(r.spec.id)
 }
 

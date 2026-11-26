@@ -111,6 +111,13 @@ const fn code(status: u16, code: &'static str) -> WallMatch {
 const CHAT_REFRESH_PARAMS: &[(&str, &[ParamFrom])] =
     &[("notes", &[ParamFrom::Response("/error/notes")]), ("mode", &[ParamFrom::Response("/error/mode")])];
 
+/// `chat.refresh-other`: the workspace the refusal names, and its note.
+const CHAT_REFRESH_OTHER_PARAMS: &[(&str, &[ParamFrom])] = &[
+    ("target", &[ParamFrom::Response("/error/workspace")]),
+    ("notes", &[ParamFrom::Response("/error/notes")]),
+    ("mode", &[ParamFrom::Response("/error/mode")]),
+];
+
 /// `mail.address-cap` from `k2 hostmail config`'s body (0.46.18).
 const MAIL_ADDRESS_CAP_PARAMS: &[(&str, &[ParamFrom])] =
     &[("target", &[ParamFrom::Body("/workspace")]), ("cap", &[ParamFrom::Body("/addressCap")])];
@@ -238,6 +245,9 @@ pub(crate) const V1_ACTIONS: &[&str] = &[
     // 0.46.6 (Rosson): move the agent's own pinned chat to another harness.
     "agent.harness-switch",
     "chat.refresh",
+    // Card tiers S5: a person refreshes another agent's pinned chat for the
+    // agent that manages it (prd-permission-card-tiers-v1 §6.2).
+    "chat.refresh-other",
     // 0.46.6 (Rosson 2026-10-28): let the agent read one of its own
     // workspace's secrets as a file or env (a handed-over or person-given
     // secret it may not widen itself).
@@ -823,6 +833,15 @@ pub(crate) const ROWS: &[Row] = &[
         params: CHAT_REFRESH_PARAMS,
         optional: &["notes", "mode"],
         ..row(ask("chat.refresh", Floor::Admin), code(403, "chat_refresh_needs_person"), "/cli/workspace/swap-canonical", POST)
+    },
+    // `k2 agent refresh <another workspace>` by an agent that manages it,
+    // with its admin cards on (card tiers S5): the refusal names the
+    // workspace and the kept note's hash. Everyone else's `other_workspace`
+    // there has no row: it can't be requested.
+    Row {
+        params: CHAT_REFRESH_OTHER_PARAMS,
+        optional: &["notes", "mode"],
+        ..row(ask("chat.refresh-other", Floor::Admin), code(403, "chat_refresh_other_needs_person"), "/cli/agent/refresh", POST)
     },
     // `k2 heartbeat disable|enable <n> --workspace <another>` (0.46.6): the
     // refusal names the workspace and the heartbeat; `enabled=` (the CLI
@@ -1535,7 +1554,7 @@ fn walled_status(code: u16, path: Option<&str>) -> bool {
 }
 
 /// The whole wrapper for one answer: `None` = send `body` unchanged.
-fn teach(
+pub(crate) fn teach(
     status: &str,
     method: &str,
     path: &str,
@@ -1886,6 +1905,8 @@ mod tests {
             // 0.46.8: an agent refreshing its own pinned chat (both doors).
             (403, "POST", "/cli/agent/refresh", vec![], Some(json!({"notes":"n"})), json!({"error":{"code":"chat_refresh_needs_person","notes":"ab"},"refreshed":false}), "chat.refresh"),
             (403, "POST", "/cli/workspace/swap-canonical", vec![], Some(json!({"project":"/x","provider":"codex"})), json!({"error":{"code":"chat_refresh_needs_person"},"swapped":false}), "chat.refresh"),
+            // Card tiers S5: a managing agent refreshing another agent's chat.
+            (403, "POST", "/cli/agent/refresh", vec![], Some(json!({"workspace":"sales","notes":"n"})), json!({"error":{"code":"chat_refresh_other_needs_person","workspace":"sales","notes":"ab"},"refreshed":false}), "chat.refresh-other"),
             // 0.46.6: `k2 vault delivery NAME env` on a secret the agent can't widen.
             (403, "POST", "/cli/vault/policy", vec![], Some(json!({"name":"RIG12_ENROLL_CODE","delivery":"env"})), json!({"error":{"code":"vault_owner_confirm_required","hint":"x","secret":"RIG12_ENROLL_CODE","delivery":"env"}}), "vault.delivery"),
             // `k2 app grant add … --kind app` by the App's own agent.
@@ -2601,7 +2622,7 @@ mod tests {
                 "{code} is machine-only and can't also be a wall"
             );
         }
-        assert_eq!(V1_ACTIONS.len(), 91);
+        assert_eq!(V1_ACTIONS.len(), 92);
         let mut seen = std::collections::HashSet::new();
         for a in V1_ACTIONS {
             assert!(seen.insert(*a), "{a} is listed twice in V1_ACTIONS");

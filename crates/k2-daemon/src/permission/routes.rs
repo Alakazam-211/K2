@@ -423,6 +423,9 @@ fn request_as(workspace_id: &str, session_id: &str, body: &Map<String, Value>, a
     if let Err(r) = super::actions::chat_refresh::gate_ask(spec.id, workspace_id, session_id, audit_as.is_some(), &params_hash(&values)) {
         return r;
     }
+    if let Err(r) = super::actions::chat_refresh_other::gate_ask(spec.id, workspace_id, &values, &params_hash(&values)) {
+        return r;
+    }
     match (registered.check)(&ctx) {
         super::actions::Check::AlreadyDone => {
             return ok(json!({

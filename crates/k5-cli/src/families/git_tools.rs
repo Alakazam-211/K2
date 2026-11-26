@@ -52,8 +52,9 @@ pub const RECHECK: &str = "/cli/git-tools/recheck";
 pub const MAX_TIME: Duration = Duration::from_secs(120);
 
 pub const UNREACHABLE: &str = concat!(cli_name!(), " git-tools: daemon unreachable");
-/// The daemon's text answers start with this (`git_tools_routes.rs`
-/// writes it; in the default brand it is the command's name).
+/// The daemon's text answers start with this (`refused` in
+/// `crates/k2-daemon/src/git_tools_routes.rs` writes it with the brand's
+/// command, as this build names it).
 pub const DAEMON_TEXT: &str = concat!(cli_name!(), " git-tools: ");
 
 /// What the words ask for.
@@ -291,5 +292,24 @@ mod tests {
         let text = std::fs::read_to_string(p).unwrap();
         assert!(text.contains(UNREACHABLE));
         assert!(text.contains(&format!("\"{DAEMON_TEXT}\"*)")));
+    }
+
+    /// The daemon's text answer starts with [`DAEMON_TEXT`]: the daemon
+    /// names the brand's command there, as the binary does, so the binary
+    /// knows the answer in every brand.
+    #[test]
+    fn the_daemon_s_text_starts_as_the_binary_reads_it() {
+        let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../k2-daemon/src/git_tools_routes.rs");
+        let text =
+            std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("read {}: {e}", p.display()));
+        assert!(
+            text.contains("format!(\"{CLI_NAME} git-tools: {message}\\n\")"),
+            "the daemon's text no longer starts with its brand's command and git-tools:"
+        );
+        assert_eq!(
+            DAEMON_TEXT,
+            format!("{} git-tools: ", k2_client::brand::CLI_NAME)
+        );
     }
 }

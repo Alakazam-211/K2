@@ -193,3 +193,41 @@ fn git_tools_help_never_acts() {
         });
     }
 }
+
+/// The daemon's text answer is printed as it came in every brand: the
+/// daemon starts it with the brand's command and `git-tools: `, and the
+/// binary knows it by those words. A body that starts with another
+/// command's words is not the daemon's: the brand's own error line. Runs
+/// under the xy brand too (its name says brand).
+#[test]
+fn the_daemon_s_text_is_read_by_the_brand_s_name() {
+    let cli = k2_client::brand::CLI_NAME;
+    let rig = Rig::new(VERB, "brand");
+    for (body, want) in [
+        (
+            format!("{cli} git-tools: already running\n"),
+            format!("{cli} git-tools: already running\n"),
+        ),
+        (
+            "zz git-tools: already running\n".to_string(),
+            format!("{cli} git-tools: error: HTTP 409\n"),
+        ),
+    ] {
+        let c = case(
+            "the daemon's own text",
+            &["install"],
+            &[],
+            vec![Reply::Answer(409, body.clone())],
+            owner_and_port,
+            1,
+            1,
+        );
+        let (out, log) = rig.binary(&c, false);
+        assert_eq!(
+            (out.code, out.stdout.as_str(), out.stderr.as_str()),
+            (Some(1), "", want.as_str()),
+            "{body:?}"
+        );
+        assert_eq!(log.len(), 1, "{body:?}: {log:?}");
+    }
+}

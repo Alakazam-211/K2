@@ -1058,3 +1058,40 @@ fn remote_session_on_another_server() {
         rig.check(&c);
     }
 }
+
+/// A daemon hint that already teaches the grant gets no second line, in
+/// every brand: the daemon names the brand's command in its hints, and the
+/// binary reads the hint by that name. A hint that does not gets the
+/// brand's own teach line. Runs under the xy brand too (its name says
+/// brand).
+#[test]
+fn the_daemon_s_hint_is_read_by_the_brand_s_name() {
+    let cli = k2_client::brand::CLI_NAME;
+    let rig = Rig::new(VERB, "brand");
+    let taught = format!("Grant expired. Mint a new one: {cli} remote-session grant [--ttl 30m]");
+    for (hint, want) in [
+        (taught.clone(), format!("Error: {taught}\n")),
+        (
+            "Grant expired.".to_string(),
+            format!("Error: Grant expired.\n  \u{2192} {taught}\n"),
+        ),
+    ] {
+        let body = format!(r#"{{"error":{{"code":"GRANT_EXPIRED","hint":"{hint}"}}}}"#);
+        let c = case(
+            "write: expired",
+            &["write", "s1", "x"],
+            &[],
+            vec![Reply::Answer(403, body)],
+            owner_and_port,
+            3,
+            1,
+        );
+        let (out, log) = rig.binary(&c, false);
+        assert_eq!(
+            (out.code, out.stdout.as_str(), out.stderr.as_str()),
+            (Some(3), "", want.as_str()),
+            "{hint:?}"
+        );
+        assert_eq!(log.len(), 1, "{hint:?}: {log:?}");
+    }
+}

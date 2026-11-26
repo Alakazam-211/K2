@@ -87,6 +87,20 @@ export const GROUP_TITLE: Record<string, string> = {
   build: 'What agents build',
 }
 
+/** Who looks after a check, as the owner column says it. The card keeps
+ *  its own values; a value not listed here shows as it comes. */
+export const OWNER_LABEL_TEXT: Record<string, string> = {
+  platform: 'Software',
+  operator: 'You',
+  inherited: 'Data centre',
+  client: 'You',
+  alakazam: 'Hosting provider',
+}
+
+export function ownerLabelText(value: string): string {
+  return Object.hasOwn(OWNER_LABEL_TEXT, value) ? OWNER_LABEL_TEXT[value] : value
+}
+
 export const EVIDENCE_BUTTON = 'Evidence'
 export const FIX_PREFIX = 'Fix:'
 
@@ -127,7 +141,7 @@ export const DRAWER_COLLECTED = 'Collected'
 export const DRAWER_FROM = 'From'
 export const DRAWER_COLLECTOR = 'Collector'
 export const DRAWER_QUERY = 'Query'
-export const DRAWER_LABEL = 'Label'
+export const DRAWER_LABEL = 'Basis'
 export const DRAWER_FACTS = 'Facts'
 export const DRAWER_RAW = 'Raw'
 export const VIEW_RAW = 'View raw'

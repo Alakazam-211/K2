@@ -48,6 +48,7 @@ import {
   checkingText,
   collectorsFailedText,
   lastRunText,
+  ownerLabelText,
   passCountText,
   readinessHeading,
 } from './compliance-copy'
@@ -134,9 +135,9 @@ function StatusCell({ status, onOpen }: { status: ComplianceStatus; onOpen: () =
         className="inline-flex items-center gap-1.5 no-drag cursor-pointer outline-none"
         style={{ color: COMPLIANCE_STATUS_TEXT_COLOR[status] }}
       >
-        <ComplianceStatusGlyph status={status} />
         {/* The shape in the status colour (3:1 is enough for a shape); the
             word in the same hue's readable -soft ink. */}
+        <ComplianceStatusGlyph status={status} />
         <span data-status-word="" className="type-row" style={{ color: COMPLIANCE_STATUS_TEXT_COLOR[status] }}>
           {status}
         </span>
@@ -253,7 +254,7 @@ function Row({
         </span>
         {ownerShown ? (
           <span data-cell="owner" className="min-w-0 type-hint text-[var(--color-text-secondary)] break-words">
-            {owner ?? ''}
+            {owner ? ownerLabelText(owner) : ''}
           </span>
         ) : null}
         <span data-cell="evidence" className="flex justify-end">

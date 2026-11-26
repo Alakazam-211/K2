@@ -20,7 +20,7 @@ import {
 } from './compliance-fixtures'
 import type { ComplianceClient, ComplianceStatus } from './compliance-api'
 import { useComplianceLocation } from './compliance-location'
-import { COMPLIANCE_BANNER, MEMBER_HEADER, MEMBER_NO_AGENTS, MEMBER_NO_AGENTS_TITLE, STATUS_MEANING, staleLine } from './compliance-copy'
+import { COMPLIANCE_BANNER, MEMBER_HEADER, MEMBER_NO_AGENTS, MEMBER_NO_AGENTS_TITLE, STATUS_MEANING, ownerLabelText, staleLine } from './compliance-copy'
 import { whenWithAge } from './EvidenceDrawer'
 import { useConnectHostStore } from '@/stores/connect-host'
 import { useSettingsStore } from '@/stores/settings'
@@ -259,11 +259,32 @@ describe('owner column', () => {
     fireEvent.click(line(rows().find((r) => r.getAttribute('aria-label') === 'Set-up')!))
     const cells = Array.from(document.querySelectorAll<HTMLElement>('[data-cell="owner"]'))
     expect(cells.length).toBeGreaterThan(0)
-    expect(cells.map((c) => c.textContent)).toContain('platform')
-    expect(cells.map((c) => c.textContent)).toContain('client')
+    expect(cells.map((c) => c.textContent)).toContain('Software')
+    expect(cells.map((c) => c.textContent)).toContain('You')
     for (const r of rows()) expect(line(r).style.gridTemplateColumns).toBe(rowColumns(true))
     const isolation = line(screen.getByTestId('compliance-check-agents.isolation'))
-    expect(isolation.querySelector('[data-cell="owner"]')!.textContent).toBe('client')
+    expect(isolation.querySelector('[data-cell="owner"]')!.textContent).toBe('You')
+  })
+
+  it('says who looks after a check in plain words; the card’s own values never show', async () => {
+    const fx = await loadComplianceFixture('expected-current-build')
+    fx.card.ownerSplit = 'hosted'
+    for (const a of fx.card.areas) for (const c of a.checks) c.ownerLabel = a.area === 'access' ? 'alakazam' : 'platform'
+    const container = await show(fx)
+    expandAll()
+    const words = new Set(Array.from(document.querySelectorAll<HTMLElement>('[data-cell="owner"]')).map((c) => c.textContent))
+    expect(words).toContain('Software')
+    expect(words).toContain('Hosting provider')
+    expect(container.textContent!.toLowerCase()).not.toContain('alakazam')
+  })
+
+  it('an owner value it doesn’t know shows as it comes', () => {
+    expect(ownerLabelText('platform')).toBe('Software')
+    expect(ownerLabelText('client')).toBe('You')
+    expect(ownerLabelText('operator')).toBe('You')
+    expect(ownerLabelText('inherited')).toBe('Data centre')
+    expect(ownerLabelText('someone-new')).toBe('someone-new')
+    expect(ownerLabelText('toString')).toBe('toString')
   })
 })
 
@@ -390,6 +411,8 @@ describe('evidence drawer', () => {
     await waitFor(() => expect(within(drawer).getByTestId('compliance-drawer-collected').textContent).toBe(whenWithAge(ev.collectedAt, Date.parse(fx.now))))
     expect(within(drawer).getByTestId('compliance-drawer-collected').textContent).toMatch(/\(\d+m ago\)$/)
     expect(within(drawer).getByTestId('compliance-drawer-from').textContent).toBe(ev.source.ref)
+    // The record's basis (an unsigned snapshot, or self-reported) under its own name.
+    expect(within(drawer).getByText('Basis').tagName).toBe('DT')
     const link = drawer.querySelector<HTMLElement>('[data-fix-link]')!
     expect(link.textContent).toBe('Settings → Agents')
     useSettingsStore.setState({ activeSection: 'compliance' })

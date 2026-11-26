@@ -283,7 +283,7 @@ fn a_claim_without_an_ops_name_returns_no_ops_fields() {
 /// dashboard's signature) and then the claim. `Err` is the door's refusal.
 fn door_and_claim(signer: &EdgeSigner, body: &[u8]) -> Result<CliResponse, String> {
     let h = signed(signer, SUB, body);
-    admit(Ingress::Tunnel, true, &Opener::here(), Some(&h), PATH, body, SUB, k2_core::edge_attest::now_unix())
+    admit(Ingress::TUNNEL_UPSTREAM, true, &Opener::here(), Some(&h), PATH, body, SUB, k2_core::edge_attest::now_unix())
         .map(|att| handle(body, &format!("edge:{}", att.kid)))
 }
 

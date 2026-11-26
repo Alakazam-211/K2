@@ -134,9 +134,8 @@ export const NO_MATCH_COPY = 'No checks match this filter.'
 
 // ── Evidence drawer ───────────────────────────────────────────────
 
-export function evidenceTitle(id: string | null): string {
-  return id ? `Evidence ${id}` : 'Evidence'
-}
+/** The drawer's title. The evidence id goes on its own small line under it. */
+export const DRAWER_TITLE = 'Evidence'
 export const DRAWER_COLLECTED = 'Collected'
 export const DRAWER_FROM = 'From'
 export const DRAWER_COLLECTOR = 'Collector'

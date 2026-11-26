@@ -25,8 +25,8 @@ import {
   DRAWER_RAW,
   FACTS_NONE,
   SELF_REPORTED_WHY,
+  DRAWER_TITLE,
   VIEW_RAW,
-  evidenceTitle,
   staleLine,
 } from './compliance-copy'
 import { isStale, staleHours } from './compliance-model'
@@ -63,6 +63,38 @@ function size(bytes: number | null): string {
   if (bytes === null) return ''
   if (bytes < 1024) return `${bytes} B`
   return `${(bytes / 1024).toFixed(1)} KB`
+}
+
+/** A JSON value that reads as one line of text. */
+function isPlain(v: unknown): v is string | number | boolean | null {
+  return v === null || typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean'
+}
+
+const FACT_PRE = 'font-mono whitespace-pre-wrap break-words'
+
+/** The facts a collector recorded. An object reads as a label and value
+ *  list, the drawer's own two columns; a value that is itself an object or
+ *  a list keeps the pretty-printed block, in its row. Anything else (a
+ *  list at the top, a bare value) is the block as before. */
+export function Facts({ facts }: { facts: unknown }): React.JSX.Element {
+  if (facts === null || facts === undefined) return <>{FACTS_NONE}</>
+  if (typeof facts !== 'object' || Array.isArray(facts)) {
+    return isPlain(facts) ? <>{String(facts)}</> : <pre className={FACT_PRE}>{JSON.stringify(facts, null, 2)}</pre>
+  }
+  const entries = Object.entries(facts as Record<string, unknown>)
+  if (entries.length === 0) return <>{FACTS_NONE}</>
+  return (
+    <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5" data-testid="compliance-drawer-facts">
+      {entries.map(([k, v]) => (
+        <React.Fragment key={k}>
+          <dt className={`${DIALOG_MUTED} font-mono`}>{k}</dt>
+          <dd className="min-w-0 break-words" data-fact={k}>
+            {isPlain(v) ? String(v) : <pre className={FACT_PRE}>{JSON.stringify(v, null, 2)}</pre>}
+          </dd>
+        </React.Fragment>
+      ))}
+    </dl>
+  )
 }
 
 function Field({ label, children, testId }: { label: string; children: React.ReactNode; testId?: string }): React.JSX.Element {
@@ -120,8 +152,18 @@ export function EvidenceDrawer({
 
   return (
     <AccessSheet
-      title={evidenceTitle(id)}
-      intro={target.item ? `${target.check.title} · ${target.item.subjectName}` : target.check.title}
+      title={DRAWER_TITLE}
+      intro={
+        <>
+          {/* The id is for matching a record, not for reading: small, muted, in the code face. */}
+          {id ? (
+            <span className="block font-mono text-[var(--color-text-muted)]" data-testid="compliance-drawer-id">
+              {id}
+            </span>
+          ) : null}
+          <span className="block">{target.item ? `${target.check.title} · ${target.item.subjectName}` : target.check.title}</span>
+        </>
+      }
       onClose={onClose}
       testId="compliance-evidence-drawer"
       footer={
@@ -165,11 +207,7 @@ export function EvidenceDrawer({
               {ev.selfReported ? `${ev.label} · ${SELF_REPORTED_WHY}` : ev.label}
             </Field>
             <Field label={DRAWER_FACTS}>
-              {ev.facts === null || ev.facts === undefined ? (
-                FACTS_NONE
-              ) : (
-                <pre className="font-mono whitespace-pre-wrap break-words">{JSON.stringify(ev.facts, null, 2)}</pre>
-              )}
+              <Facts facts={ev.facts} />
             </Field>
             <Field label={DRAWER_RAW} testId="compliance-drawer-raw">
               {ev.rawSha256 ? `sha256 ${shortHash(ev.rawSha256)} · ${size(ev.rawSize)}` : null}

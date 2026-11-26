@@ -1292,2843 +1292,2858 @@ F	commit-merge --help	69
 F	commit-merge -h	69
 F	companion --help	70
 F	companion -h	70
-F	compute access --help	71
-F	compute access -h	71
-F	compute access off --help	71
-F	compute access off -h	71
-F	compute access on --help	71
-F	compute access on -h	71
-F	compute allow-nodes --help	71
-F	compute allow-nodes -h	71
-F	compute attach --help	71
-F	compute attach -h	71
-F	compute cache --help	71
-F	compute cache -h	71
-F	compute cache clear --help	71
-F	compute cache clear -h	71
-F	compute cache list --help	71
-F	compute cache list -h	71
-F	compute cache ls --help	71
-F	compute cache ls -h	71
-F	compute cache rm --help	71
-F	compute cache rm -h	71
-F	compute cancel --help	71
-F	compute cancel -h	71
-F	compute events --help	71
-F	compute events -h	71
-F	compute fetch --help	71
-F	compute fetch -h	71
-F	compute get --help	71
-F	compute get -h	71
-F	compute git-access grant --help	72
-F	compute git-access grant -h	72
-F	compute git-access list --help	72
-F	compute git-access list -h	72
-F	compute git-access revoke --help	72
-F	compute git-access revoke -h	72
-F	compute git-access setup --help	72
-F	compute git-access setup -h	72
-F	compute grant --help	71
-F	compute grant -h	71
-F	compute grants --help	71
-F	compute grants -h	71
-F	compute help	71
-F	compute info --help	71
-F	compute info -h	71
-F	compute jobs --help	71
-F	compute jobs -h	71
-F	compute lanes --help	71
-F	compute lanes -h	71
-F	compute lanes set --help	71
-F	compute lanes set -h	71
-F	compute list --help	71
-F	compute list -h	71
-F	compute local --help	71
-F	compute local -h	71
-F	compute local disable --help	71
-F	compute local disable -h	71
-F	compute local drain --help	71
-F	compute local drain -h	71
-F	compute local enable --help	71
-F	compute local enable -h	71
-F	compute local pause --help	71
-F	compute local pause -h	71
-F	compute local policy --help	71
-F	compute local policy -h	71
-F	compute local remote-admin --help	71
-F	compute local remote-admin -h	71
-F	compute local remote-admin full --help	71
-F	compute local remote-admin full -h	71
-F	compute local remote-admin off --help	71
-F	compute local remote-admin off -h	71
-F	compute local remote-admin policy --help	71
-F	compute local remote-admin policy -h	71
-F	compute local resume --help	71
-F	compute local resume -h	71
-F	compute local status --help	71
-F	compute local status -h	71
-F	compute logs --help	71
-F	compute logs -h	71
-F	compute ls --help	71
-F	compute ls -h	71
-F	compute manage --help	71
-F	compute manage -h	71
-F	compute manage off --help	71
-F	compute manage off -h	71
-F	compute manage on --help	71
-F	compute manage on -h	71
-F	compute move --help	71
-F	compute move -h	71
-F	compute node --help	71
-F	compute node -h	71
-F	compute node add --help	71
-F	compute node add -h	71
-F	compute node admin --help	71
-F	compute node admin -h	71
-F	compute node admin approve --help	71
-F	compute node admin approve -h	71
-F	compute node admin deny --help	71
-F	compute node admin deny -h	71
-F	compute node admin help	71
-F	compute node admin list --help	71
-F	compute node admin list -h	71
-F	compute node admin ls --help	71
-F	compute node admin ls -h	71
-F	compute node admin propose --help	71
-F	compute node admin propose -h	71
-F	compute node admin withdraw --help	71
-F	compute node admin withdraw -h	71
-F	compute node alerts --help	71
-F	compute node alerts -h	71
-F	compute node confirm --help	71
-F	compute node confirm -h	71
-F	compute node drain --help	71
-F	compute node drain -h	71
-F	compute node health --help	71
-F	compute node health -h	71
-F	compute node label --help	71
-F	compute node label -h	71
-F	compute node labels --help	71
-F	compute node labels -h	71
-F	compute node packages approve --help	73
-F	compute node packages approve -h	73
-F	compute node packages deny --help	73
-F	compute node packages deny -h	73
-F	compute node packages help	73
-F	compute node packages list --help	73
-F	compute node packages list -h	73
-F	compute node packages ls --help	73
-F	compute node packages ls -h	73
-F	compute node packages policy --help	73
-F	compute node packages policy -h	73
-F	compute node packages request --help	73
-F	compute node packages request -h	73
-F	compute node packages requests --help	73
-F	compute node packages requests -h	73
-F	compute node pause --help	71
-F	compute node pause -h	71
-F	compute node pinned-only --help	71
-F	compute node pinned-only -h	71
-F	compute node pkg --help	73
-F	compute node pkg -h	73
-F	compute node policy --help	71
-F	compute node policy -h	71
-F	compute node policy n1 set --help	71
-F	compute node policy n1 set -h	71
-F	compute node policy n1 show --help	71
-F	compute node policy n1 show -h	71
-F	compute node remove --help	71
-F	compute node remove -h	71
-F	compute node rename --help	71
-F	compute node rename -h	71
-F	compute node resume --help	71
-F	compute node resume -h	71
-F	compute node retire --help	71
-F	compute node retire -h	71
-F	compute node rm --help	71
-F	compute node rm -h	71
-F	compute node rollback --help	71
-F	compute node rollback -h	71
-F	compute node rollout --help	71
-F	compute node rollout -h	71
-F	compute node rollout pause --help	71
-F	compute node rollout pause -h	71
-F	compute node rollout resume --help	71
-F	compute node rollout resume -h	71
-F	compute node rollout show --help	71
-F	compute node rollout show -h	71
-F	compute node rollout stop --help	71
-F	compute node rollout stop -h	71
-F	compute node route --help	71
-F	compute node route -h	71
-F	compute node route add --help	71
-F	compute node route add -h	71
-F	compute node route remove --help	71
-F	compute node route remove -h	71
-F	compute node route rm --help	71
-F	compute node route rm -h	71
-F	compute node routes --help	71
-F	compute node routes -h	71
-F	compute node servers --help	71
-F	compute node servers -h	71
-F	compute node servers n1 add --help	71
-F	compute node servers n1 add -h	71
-F	compute node servers n1 approve --help	71
-F	compute node servers n1 approve -h	71
-F	compute node servers n1 deny --help	71
-F	compute node servers n1 deny -h	71
-F	compute node servers n1 limits --help	71
-F	compute node servers n1 limits -h	71
-F	compute node servers n1 owner --help	71
-F	compute node servers n1 owner -h	71
-F	compute node servers n1 pause --help	71
-F	compute node servers n1 pause -h	71
-F	compute node servers n1 resume --help	71
-F	compute node servers n1 resume -h	71
-F	compute node servers n1 revoke --help	71
-F	compute node servers n1 revoke -h	71
-F	compute node take-owner --help	71
-F	compute node take-owner -h	71
-F	compute node update --help	71
-F	compute node update -h	71
-F	compute node wall --help	71
-F	compute node wall -h	71
-F	compute nodes --help	71
-F	compute nodes -h	71
-F	compute operate --help	71
-F	compute operate -h	71
-F	compute operate off --help	71
-F	compute operate off -h	71
-F	compute operate on --help	71
-F	compute operate on -h	71
-F	compute owners --help	71
-F	compute owners -h	71
-F	compute owners consent --help	71
-F	compute owners consent -h	71
-F	compute packages --help	71
-F	compute packages -h	71
-F	compute pin --help	71
-F	compute pin -h	71
-F	compute pkg --help	71
-F	compute pkg -h	71
-F	compute placement --help	71
-F	compute placement -h	71
-F	compute placement status --help	71
-F	compute placement status -h	71
-F	compute placement v1 --help	71
-F	compute placement v1 -h	71
-F	compute placement v2 --help	71
-F	compute placement v2 -h	71
-F	compute preview --help	71
-F	compute preview -h	71
-F	compute preview off --help	71
-F	compute preview off -h	71
-F	compute preview on --help	71
-F	compute preview on -h	71
-F	compute preview status --help	71
-F	compute preview status -h	71
-F	compute prewarm --help	71
-F	compute prewarm -h	71
-F	compute provenance --help	71
-F	compute provenance -h	71
-F	compute prune --help	71
-F	compute prune -h	71
-F	compute queue --help	71
-F	compute queue -h	71
-F	compute receipt --help	71
-F	compute receipt -h	71
-F	compute retention --help	71
-F	compute retention -h	71
-F	compute retention set --help	71
-F	compute retention set -h	71
-F	compute retier --help	71
-F	compute retier -h	71
-F	compute retry --help	71
-F	compute retry -h	71
-F	compute revoke --help	71
-F	compute revoke -h	71
-F	compute rightsize --help	71
-F	compute rightsize -h	71
-F	compute roster --help	71
-F	compute roster -h	71
-F	compute roster attest --help	71
-F	compute roster attest -h	71
-F	compute roster key --help	71
-F	compute roster key -h	71
-F	compute roster publish --help	71
-F	compute roster publish -h	71
-F	compute roster retire --help	71
-F	compute roster retire -h	71
-F	compute roster revoke --help	71
-F	compute roster revoke -h	71
-F	compute roster set --help	71
-F	compute roster set -h	71
-F	compute roster show --help	71
-F	compute roster show -h	71
-F	compute run --help	71
-F	compute run -h	71
-F	compute seats --help	71
-F	compute seats -h	71
-F	compute seats end --help	71
-F	compute seats end -h	71
-F	compute seats list --help	71
-F	compute seats list -h	71
-F	compute seats offer --help	71
-F	compute seats offer -h	71
-F	compute seats request --help	71
-F	compute seats request -h	71
-F	compute seats resume --help	71
-F	compute seats resume -h	71
-F	compute seats suspend --help	71
-F	compute seats suspend -h	71
-F	compute stats --help	71
-F	compute stats -h	71
-F	compute status --help	71
-F	compute status -h	71
-F	compute test --help	71
-F	compute test -h	71
-F	compute tier --help	71
-F	compute tier -h	71
-F	compute trust --help	71
-F	compute trust -h	71
-F	compute trust approve --help	71
-F	compute trust approve -h	71
-F	compute trust deny --help	71
-F	compute trust deny -h	71
-F	compute trust list --help	71
-F	compute trust list -h	71
-F	compute trust ls --help	71
-F	compute trust ls -h	71
-F	compute trust requests --help	71
-F	compute trust requests -h	71
-F	compute trust withdraw --help	71
-F	compute trust withdraw -h	71
-F	compute unpin --help	71
-F	compute unpin -h	71
-F	compute usage --help	71
-F	compute usage -h	71
-F	compute verify --help	71
-F	compute verify -h	71
-F	compute wait --help	71
-F	compute wait -h	71
-F	connect help	74
-F	connect login --help	74
-F	connect login -h	74
-F	connect logout --help	74
-F	connect logout -h	74
-F	connect publish --help	74
-F	connect publish -h	74
-F	connect status --help	74
-F	connect status -h	74
-F	connect subdomain --help	74
-F	connect subdomain -h	74
-F	connections add --help	75
-F	connections add -h	75
-F	connections help	75
-F	connections list --help	75
-F	connections list -h	75
-F	connections remove --help	75
-F	connections remove -h	75
-F	context --help	76
-F	context -h	76
-F	daemon --help	77
-F	daemon -h	77
-F	daemon install --help	78
-F	daemon install -h	78
-F	daemon log --help	77
-F	daemon log -h	77
-F	daemon logs --help	77
-F	daemon logs -h	77
-F	daemon restart --help	77
-F	daemon restart -h	77
-F	daemon start --help	77
-F	daemon start -h	77
-F	daemon status --help	77
-F	daemon status -h	77
-F	daemon stop --help	77
-F	daemon stop -h	77
-F	daemon survive --help	79
-F	daemon survive -h	79
-F	daemon survive help	79
-F	daemon survive off --help	79
-F	daemon survive off -h	79
-F	daemon survive on --help	79
-F	daemon survive on -h	79
-F	daemon survive status --help	79
-F	daemon survive status -h	79
-F	daemon uninstall --help	77
-F	daemon uninstall -h	77
-F	db bind --help	80
-F	db bind -h	80
-F	db browse --help	80
-F	db browse -h	80
-F	db cap --help	80
-F	db cap -h	80
-F	db cap help	80
-F	db cluster --help	80
-F	db cluster -h	80
-F	db cluster archive --help	80
-F	db cluster archive -h	80
-F	db cluster backups --help	80
-F	db cluster backups -h	80
-F	db cluster basebackup --help	80
-F	db cluster basebackup -h	80
-F	db cluster create --help	80
-F	db cluster create -h	80
-F	db cluster drop-drill --help	80
-F	db cluster drop-drill -h	80
-F	db cluster restart --help	80
-F	db cluster restart -h	80
-F	db cluster restore --help	80
-F	db cluster restore -h	80
-F	db cluster restore-drill --help	80
-F	db cluster restore-drill -h	80
-F	db cluster switch --help	80
-F	db cluster switch -h	80
-F	db clusters --help	80
-F	db clusters -h	80
-F	db create --help	80
-F	db create -h	80
-F	db creds --help	80
-F	db creds -h	80
-F	db default-major --help	80
-F	db default-major -h	80
-F	db disable --help	80
-F	db disable -h	80
-F	db doctor --help	80
-F	db doctor -h	80
-F	db drop --help	80
-F	db drop -h	80
-F	db dsn --help	80
-F	db dsn -h	80
-F	db dump --help	80
-F	db dump -h	80
-F	db enable --help	80
-F	db enable -h	80
-F	db grant --help	80
-F	db grant -h	80
-F	db home --help	80
-F	db home -h	80
-F	db home help	80
-F	db import --help	80
-F	db import -h	80
-F	db list --help	80
-F	db list -h	80
-F	db migrate --help	80
-F	db migrate -h	80
-F	db request-read --help	80
-F	db request-read -h	80
-F	db requests --help	80
-F	db requests -h	80
-F	db restore --help	80
-F	db restore -h	80
-F	db revoke --help	80
-F	db revoke -h	80
-F	db run --help	80
-F	db run -h	80
-F	db status --help	80
-F	db status -h	80
-F	db uninstall --help	80
-F	db uninstall -h	80
-F	db upgrade --help	80
-F	db upgrade -h	80
-F	db versions-access --help	80
-F	db versions-access -h	80
-F	db versions-access off --help	80
-F	db versions-access off -h	80
-F	db versions-access on --help	80
-F	db versions-access on -h	80
-F	delegate --help	81
-F	delegate -h	81
-F	desktop allow --help	82
-F	desktop allow -h	82
-F	desktop allow off --help	82
-F	desktop allow off -h	82
-F	desktop allow on --help	82
-F	desktop allow on -h	82
-F	desktop allow status --help	82
-F	desktop allow status -h	82
-F	desktop ask --help	82
-F	desktop ask -h	82
-F	desktop audit --help	82
-F	desktop audit -h	82
-F	desktop close --help	82
-F	desktop close -h	82
-F	desktop disable --help	82
-F	desktop disable -h	82
-F	desktop displays --help	82
-F	desktop displays -h	82
-F	desktop enable --help	82
-F	desktop enable -h	82
-F	desktop env --help	82
-F	desktop env -h	82
-F	desktop grant --help	82
-F	desktop grant -h	82
-F	desktop grants --help	82
-F	desktop grants -h	82
-F	desktop help	82
-F	desktop kick --help	82
-F	desktop kick -h	82
-F	desktop list --help	82
-F	desktop list -h	82
-F	desktop off --help	82
-F	desktop off -h	82
-F	desktop on --help	82
-F	desktop on -h	82
-F	desktop open --help	82
-F	desktop open -h	82
-F	desktop policy --help	82
-F	desktop policy -h	82
-F	desktop revoke --help	82
-F	desktop revoke -h	82
-F	desktop setup --help	82
-F	desktop setup -h	82
-F	desktop start --help	82
-F	desktop start -h	82
-F	desktop status --help	82
-F	desktop status -h	82
-F	desktop stop --help	82
-F	desktop stop -h	82
-F	desktop viewers --help	82
-F	desktop viewers -h	82
-F	dns record del --help	83
-F	dns record del -h	83
-F	dns record delete --help	83
-F	dns record delete -h	83
-F	dns record rm --help	83
-F	dns record rm -h	83
-F	doc --help	84
-F	doc -h	84
-F	doc activity --help	84
-F	doc activity -h	84
-F	doc append --help	84
-F	doc append -h	84
-F	doc apply --help	84
-F	doc apply -h	84
-F	doc approvals --help	84
-F	doc approvals -h	84
-F	doc approve --help	84
-F	doc approve -h	84
-F	doc attrib --help	84
-F	doc attrib -h	84
-F	doc av --help	84
-F	doc av -h	84
-F	doc av read --help	84
-F	doc av read -h	84
-F	doc av summary --help	84
-F	doc av summary -h	84
-F	doc blame --help	84
-F	doc blame -h	84
-F	doc block --help	84
-F	doc block -h	84
-F	doc cad --help	84
-F	doc cad -h	84
-F	doc cat --help	84
-F	doc cat -h	84
-F	doc claim --help	84
-F	doc claim -h	84
-F	doc clip --help	84
-F	doc clip -h	84
-F	doc collection --help	84
-F	doc collection -h	84
-F	doc comment --help	84
-F	doc comment -h	84
-F	doc comments --help	84
-F	doc comments -h	84
-F	doc cursor --help	84
-F	doc cursor -h	84
-F	doc decline --help	84
-F	doc decline -h	84
-F	doc delete --help	84
-F	doc delete -h	84
-F	doc diff --help	84
-F	doc diff -h	84
-F	doc entity --help	84
-F	doc entity -h	84
-F	doc erase-participant --help	84
-F	doc erase-participant -h	84
-F	doc export --help	84
-F	doc export -h	84
-F	doc feature --help	84
-F	doc feature -h	84
-F	doc flush --help	84
-F	doc flush -h	84
-F	doc follow --help	84
-F	doc follow -h	84
-F	doc grep --help	84
-F	doc grep -h	84
-F	doc head --help	84
-F	doc head -h	84
-F	doc help	84
-F	doc hole --help	84
-F	doc hole -h	84
-F	doc insert --help	84
-F	doc insert -h	84
-F	doc layer --help	84
-F	doc layer -h	84
-F	doc lease --help	84
-F	doc lease -h	84
-F	doc leave --help	84
-F	doc leave -h	84
-F	doc lock --help	84
-F	doc lock -h	84
-F	doc log --help	84
-F	doc log -h	84
-F	doc marker --help	84
-F	doc marker -h	84
-F	doc media --help	84
-F	doc media -h	84
-F	doc mv --help	84
-F	doc mv -h	84
-F	doc node --help	84
-F	doc node -h	84
-F	doc object --help	84
-F	doc object -h	84
-F	doc open --help	84
-F	doc open -h	84
-F	doc outline --help	84
-F	doc outline -h	84
-F	doc patch --help	84
-F	doc patch -h	84
-F	doc purge-comments --help	84
-F	doc purge-comments -h	84
-F	doc reanchor --help	84
-F	doc reanchor -h	84
-F	doc redo --help	84
-F	doc redo -h	84
-F	doc replace --help	84
-F	doc replace -h	84
-F	doc replace-section notes.md --help	84
-F	doc replace-section notes.md -h	84
-F	doc reply --help	84
-F	doc reply -h	84
-F	doc resolve --help	84
-F	doc resolve -h	84
-F	doc restore --help	84
-F	doc restore -h	84
-F	doc revert --help	84
-F	doc revert -h	84
-F	doc say --help	84
-F	doc say -h	84
-F	doc scene --help	84
-F	doc scene -h	84
-F	doc sed --help	84
-F	doc sed -h	84
-F	doc share --help	84
-F	doc share -h	84
-F	doc shares --help	84
-F	doc shares -h	84
-F	doc show --help	84
-F	doc show -h	84
-F	doc status --help	84
-F	doc status -h	84
-F	doc tail --help	84
-F	doc tail -h	84
-F	doc text --help	84
-F	doc text -h	84
-F	doc timeline --help	84
-F	doc timeline -h	84
-F	doc track --help	84
-F	doc track -h	84
-F	doc undo --help	84
-F	doc undo -h	84
-F	doc unlock --help	84
-F	doc unlock -h	84
-F	doc unshare --help	84
-F	doc unshare -h	84
-F	doc version --help	84
-F	doc version -h	84
-F	doc versions --help	84
-F	doc versions -h	84
-F	doc view --help	84
-F	doc view -h	84
-F	doc watch --help	84
-F	doc watch -h	84
-F	doc wc --help	84
-F	doc wc -h	84
-F	doc who --help	84
-F	doc who -h	84
-F	doc write --help	84
-F	doc write -h	84
-F	docs --help	84
-F	docs -h	84
-F	domain check --help	85
-F	domain check -h	85
-F	domain del --help	86
-F	domain del -h	86
-F	domain delete --help	86
-F	domain delete -h	86
-F	domain name del --help	87
-F	domain name del -h	87
-F	domain name delete --help	87
-F	domain name delete -h	87
-F	domain name rm --help	87
-F	domain name rm -h	87
-F	domain rm --help	86
-F	domain rm -h	86
-F	fed --help	88
-F	fed -h	88
-F	fed confirm --help	88
-F	fed confirm -h	88
-F	fed disable --help	88
-F	fed disable -h	88
-F	fed enable --help	88
-F	fed enable -h	88
-F	fed outbox --help	88
-F	fed outbox -h	88
-F	fed pair-finish --help	88
-F	fed pair-finish -h	88
-F	fed pair-join --help	88
-F	fed pair-join -h	88
-F	fed pair-request --help	88
-F	fed pair-request -h	88
-F	fed pair-start --help	88
-F	fed pair-start -h	88
-F	fed pair-verify --help	88
-F	fed pair-verify -h	88
-F	fed peers --help	88
-F	fed peers -h	88
-F	fed pubkey --help	88
-F	fed pubkey -h	88
-F	fed send --help	88
-F	fed send -h	88
-F	fed status --help	88
-F	fed status -h	88
-F	feed --help	89
-F	feed -h	89
-F	firewall close --help	90
-F	firewall close -h	90
-F	firewall guard --help	90
-F	firewall guard -h	90
-F	firewall help	90
-F	firewall open --help	90
-F	firewall open -h	90
-F	firewall ports --help	90
-F	firewall ports -h	90
-F	firewall rules --help	90
-F	firewall rules -h	90
-F	firewall ssh --help	90
-F	firewall ssh -h	90
-F	firewall ssh allow --help	90
-F	firewall ssh allow -h	90
-F	firewall ssh any --help	90
-F	firewall ssh any -h	90
-F	firewall ssh port --help	90
-F	firewall ssh port -h	90
-F	firewall status --help	90
-F	firewall status -h	90
-F	firewall upstream --help	90
-F	firewall upstream -h	90
-F	focus-group add --help	91
-F	focus-group add -h	91
-F	focus-group create --help	91
-F	focus-group create -h	91
-F	focus-group list --help	91
-F	focus-group list -h	91
-F	focus-group ls --help	91
-F	focus-group ls -h	91
-F	focus-group remove --help	91
-F	focus-group remove -h	91
-F	focus-group rename --help	91
-F	focus-group rename -h	91
-F	focus-group rm --help	91
-F	focus-group rm -h	91
-F	focus-groups --help	91
-F	focus-groups -h	91
-F	front disable --help	92
-F	front disable -h	92
-F	front enable --help	92
-F	front enable -h	92
-F	front help	92
-F	front http --help	92
-F	front http -h	92
-F	front http off --help	92
-F	front http off -h	92
-F	front http on --help	92
-F	front http on -h	92
-F	front passthrough --help	92
-F	front passthrough -h	92
-F	front passthrough add --help	92
-F	front passthrough add -h	92
-F	front passthrough list --help	92
-F	front passthrough list -h	92
-F	front passthrough ls --help	92
-F	front passthrough ls -h	92
-F	front passthrough remove --help	92
-F	front passthrough remove -h	92
-F	front passthrough rm --help	92
-F	front passthrough rm -h	92
-F	front status --help	92
-F	front status -h	92
-F	git-tools help	93
-F	git-tools install --help	93
-F	git-tools install -h	93
-F	git-tools recheck --help	93
-F	git-tools recheck -h	93
-F	git-tools status --help	93
-F	git-tools status -h	93
-F	heartbeat 0 --help	94
-F	heartbeat 0 -h	94
-F	heartbeat 1 --help	94
-F	heartbeat 1 -h	94
-F	heartbeat action --help	94
-F	heartbeat action -h	94
-F	heartbeat add --help	94
-F	heartbeat add -h	94
-F	heartbeat archive --help	94
-F	heartbeat archive -h	94
-F	heartbeat disable --help	94
-F	heartbeat disable -h	94
-F	heartbeat edit --help	94
-F	heartbeat edit -h	94
-F	heartbeat enable --help	94
-F	heartbeat enable -h	94
-F	heartbeat false --help	94
-F	heartbeat false -h	94
-F	heartbeat fire --help	94
-F	heartbeat fire -h	94
-F	heartbeat force --help	94
-F	heartbeat force -h	94
-F	heartbeat get --help	94
-F	heartbeat get -h	94
-F	heartbeat help	94
-F	heartbeat list --help	94
-F	heartbeat list -h	94
-F	heartbeat list-archived --help	94
-F	heartbeat list-archived -h	94
-F	heartbeat log --help	94
-F	heartbeat log -h	94
-F	heartbeat noop --help	94
-F	heartbeat noop -h	94
-F	heartbeat off --help	94
-F	heartbeat off -h	94
-F	heartbeat on --help	94
-F	heartbeat on -h	94
-F	heartbeat remind --help	95
-F	heartbeat remind -h	95
-F	heartbeat remind cancel --help	95
-F	heartbeat remind cancel -h	95
-F	heartbeat remind help	95
-F	heartbeat remind list --help	95
-F	heartbeat remind list -h	95
-F	heartbeat remind show --help	95
-F	heartbeat remind show -h	95
-F	heartbeat remind snooze --help	95
-F	heartbeat remind snooze -h	95
-F	heartbeat reminders --help	95
-F	heartbeat reminders -h	95
-F	heartbeat remove --help	94
-F	heartbeat remove -h	94
-F	heartbeat rename --help	94
-F	heartbeat rename -h	94
-F	heartbeat restart --help	94
-F	heartbeat restart -h	94
-F	heartbeat schedule --help	94
-F	heartbeat schedule -h	94
-F	heartbeat schedule add --help	94
-F	heartbeat schedule add -h	94
-F	heartbeat schedule archive --help	94
-F	heartbeat schedule archive -h	94
-F	heartbeat schedule daily --help	94
-F	heartbeat schedule daily -h	94
-F	heartbeat schedule disable --help	94
-F	heartbeat schedule disable -h	94
-F	heartbeat schedule edit --help	94
-F	heartbeat schedule edit -h	94
-F	heartbeat schedule enable --help	94
-F	heartbeat schedule enable -h	94
-F	heartbeat schedule hourly --help	94
-F	heartbeat schedule hourly -h	94
-F	heartbeat schedule list --help	94
-F	heartbeat schedule list -h	94
-F	heartbeat schedule monthly --help	94
-F	heartbeat schedule monthly -h	94
-F	heartbeat schedule off --help	94
-F	heartbeat schedule off -h	94
-F	heartbeat schedule remove --help	94
-F	heartbeat schedule remove -h	94
-F	heartbeat schedule rename --help	94
-F	heartbeat schedule rename -h	94
-F	heartbeat schedule unarchive --help	94
-F	heartbeat schedule unarchive -h	94
-F	heartbeat schedule weekly --help	94
-F	heartbeat schedule weekly -h	94
-F	heartbeat schedule yearly --help	94
-F	heartbeat schedule yearly -h	94
-F	heartbeat session --help	94
-F	heartbeat session -h	94
-F	heartbeat set --help	94
-F	heartbeat set -h	94
-F	heartbeat show --help	94
-F	heartbeat show -h	94
-F	heartbeat signal --help	94
-F	heartbeat signal -h	94
-F	heartbeat signal check --help	94
-F	heartbeat signal check -h	94
-F	heartbeat signal fire --help	94
-F	heartbeat signal fire -h	94
-F	heartbeat signal wake --help	94
-F	heartbeat signal wake -h	94
-F	heartbeat signal wakeup --help	94
-F	heartbeat signal wakeup -h	94
-F	heartbeat status --help	94
-F	heartbeat status -h	94
-F	heartbeat true --help	94
-F	heartbeat true -h	94
-F	heartbeat unarchive --help	94
-F	heartbeat unarchive -h	94
-F	heartbeat use-pinned-session --help	94
-F	heartbeat use-pinned-session -h	94
-F	heartbeat use-pinned-session 0 --help	94
-F	heartbeat use-pinned-session 0 -h	94
-F	heartbeat use-pinned-session 1 --help	94
-F	heartbeat use-pinned-session 1 -h	94
-F	heartbeat use-pinned-session false --help	94
-F	heartbeat use-pinned-session false -h	94
-F	heartbeat use-pinned-session off --help	94
-F	heartbeat use-pinned-session off -h	94
-F	heartbeat use-pinned-session on --help	94
-F	heartbeat use-pinned-session on -h	94
-F	heartbeat use-pinned-session true --help	94
-F	heartbeat use-pinned-session true -h	94
-F	heartbeat wake --help	94
-F	heartbeat wake -h	94
-F	heartbeat wakeup --help	94
-F	heartbeat wakeup -h	94
-F	hooks install --help	96
-F	hooks install -h	96
-F	hooks status --help	96
-F	hooks status -h	96
-F	hooks uninstall --help	96
-F	hooks uninstall -h	96
-F	hostchat act-as --help	97
-F	hostchat act-as -h	97
-F	hostchat adopt --help	98
-F	hostchat adopt -h	98
+F	compliance check --help	71
+F	compliance check -h	71
+F	compliance evidence --help	71
+F	compliance evidence -h	71
+F	compliance help	71
+F	compliance purge --help	71
+F	compliance purge -h	71
+F	compliance report --help	71
+F	compliance report -h	71
+F	compliance run --help	71
+F	compliance run -h	71
+F	compliance runs --help	71
+F	compliance runs -h	71
+F	compliance settings --help	71
+F	compliance settings -h	71
+F	compute access --help	72
+F	compute access -h	72
+F	compute access off --help	72
+F	compute access off -h	72
+F	compute access on --help	72
+F	compute access on -h	72
+F	compute allow-nodes --help	72
+F	compute allow-nodes -h	72
+F	compute attach --help	72
+F	compute attach -h	72
+F	compute cache --help	72
+F	compute cache -h	72
+F	compute cache clear --help	72
+F	compute cache clear -h	72
+F	compute cache list --help	72
+F	compute cache list -h	72
+F	compute cache ls --help	72
+F	compute cache ls -h	72
+F	compute cache rm --help	72
+F	compute cache rm -h	72
+F	compute cancel --help	72
+F	compute cancel -h	72
+F	compute events --help	72
+F	compute events -h	72
+F	compute fetch --help	72
+F	compute fetch -h	72
+F	compute get --help	72
+F	compute get -h	72
+F	compute git-access grant --help	73
+F	compute git-access grant -h	73
+F	compute git-access list --help	73
+F	compute git-access list -h	73
+F	compute git-access revoke --help	73
+F	compute git-access revoke -h	73
+F	compute git-access setup --help	73
+F	compute git-access setup -h	73
+F	compute grant --help	72
+F	compute grant -h	72
+F	compute grants --help	72
+F	compute grants -h	72
+F	compute help	72
+F	compute info --help	72
+F	compute info -h	72
+F	compute jobs --help	72
+F	compute jobs -h	72
+F	compute lanes --help	72
+F	compute lanes -h	72
+F	compute lanes set --help	72
+F	compute lanes set -h	72
+F	compute list --help	72
+F	compute list -h	72
+F	compute local --help	72
+F	compute local -h	72
+F	compute local disable --help	72
+F	compute local disable -h	72
+F	compute local drain --help	72
+F	compute local drain -h	72
+F	compute local enable --help	72
+F	compute local enable -h	72
+F	compute local pause --help	72
+F	compute local pause -h	72
+F	compute local policy --help	72
+F	compute local policy -h	72
+F	compute local remote-admin --help	72
+F	compute local remote-admin -h	72
+F	compute local remote-admin full --help	72
+F	compute local remote-admin full -h	72
+F	compute local remote-admin off --help	72
+F	compute local remote-admin off -h	72
+F	compute local remote-admin policy --help	72
+F	compute local remote-admin policy -h	72
+F	compute local resume --help	72
+F	compute local resume -h	72
+F	compute local status --help	72
+F	compute local status -h	72
+F	compute logs --help	72
+F	compute logs -h	72
+F	compute ls --help	72
+F	compute ls -h	72
+F	compute manage --help	72
+F	compute manage -h	72
+F	compute manage off --help	72
+F	compute manage off -h	72
+F	compute manage on --help	72
+F	compute manage on -h	72
+F	compute move --help	72
+F	compute move -h	72
+F	compute node --help	72
+F	compute node -h	72
+F	compute node add --help	72
+F	compute node add -h	72
+F	compute node admin --help	72
+F	compute node admin -h	72
+F	compute node admin approve --help	72
+F	compute node admin approve -h	72
+F	compute node admin deny --help	72
+F	compute node admin deny -h	72
+F	compute node admin help	72
+F	compute node admin list --help	72
+F	compute node admin list -h	72
+F	compute node admin ls --help	72
+F	compute node admin ls -h	72
+F	compute node admin propose --help	72
+F	compute node admin propose -h	72
+F	compute node admin withdraw --help	72
+F	compute node admin withdraw -h	72
+F	compute node alerts --help	72
+F	compute node alerts -h	72
+F	compute node confirm --help	72
+F	compute node confirm -h	72
+F	compute node drain --help	72
+F	compute node drain -h	72
+F	compute node health --help	72
+F	compute node health -h	72
+F	compute node label --help	72
+F	compute node label -h	72
+F	compute node labels --help	72
+F	compute node labels -h	72
+F	compute node packages approve --help	74
+F	compute node packages approve -h	74
+F	compute node packages deny --help	74
+F	compute node packages deny -h	74
+F	compute node packages help	74
+F	compute node packages list --help	74
+F	compute node packages list -h	74
+F	compute node packages ls --help	74
+F	compute node packages ls -h	74
+F	compute node packages policy --help	74
+F	compute node packages policy -h	74
+F	compute node packages request --help	74
+F	compute node packages request -h	74
+F	compute node packages requests --help	74
+F	compute node packages requests -h	74
+F	compute node pause --help	72
+F	compute node pause -h	72
+F	compute node pinned-only --help	72
+F	compute node pinned-only -h	72
+F	compute node pkg --help	74
+F	compute node pkg -h	74
+F	compute node policy --help	72
+F	compute node policy -h	72
+F	compute node policy n1 set --help	72
+F	compute node policy n1 set -h	72
+F	compute node policy n1 show --help	72
+F	compute node policy n1 show -h	72
+F	compute node remove --help	72
+F	compute node remove -h	72
+F	compute node rename --help	72
+F	compute node rename -h	72
+F	compute node resume --help	72
+F	compute node resume -h	72
+F	compute node retire --help	72
+F	compute node retire -h	72
+F	compute node rm --help	72
+F	compute node rm -h	72
+F	compute node rollback --help	72
+F	compute node rollback -h	72
+F	compute node rollout --help	72
+F	compute node rollout -h	72
+F	compute node rollout pause --help	72
+F	compute node rollout pause -h	72
+F	compute node rollout resume --help	72
+F	compute node rollout resume -h	72
+F	compute node rollout show --help	72
+F	compute node rollout show -h	72
+F	compute node rollout stop --help	72
+F	compute node rollout stop -h	72
+F	compute node route --help	72
+F	compute node route -h	72
+F	compute node route add --help	72
+F	compute node route add -h	72
+F	compute node route remove --help	72
+F	compute node route remove -h	72
+F	compute node route rm --help	72
+F	compute node route rm -h	72
+F	compute node routes --help	72
+F	compute node routes -h	72
+F	compute node servers --help	72
+F	compute node servers -h	72
+F	compute node servers n1 add --help	72
+F	compute node servers n1 add -h	72
+F	compute node servers n1 approve --help	72
+F	compute node servers n1 approve -h	72
+F	compute node servers n1 deny --help	72
+F	compute node servers n1 deny -h	72
+F	compute node servers n1 limits --help	72
+F	compute node servers n1 limits -h	72
+F	compute node servers n1 owner --help	72
+F	compute node servers n1 owner -h	72
+F	compute node servers n1 pause --help	72
+F	compute node servers n1 pause -h	72
+F	compute node servers n1 resume --help	72
+F	compute node servers n1 resume -h	72
+F	compute node servers n1 revoke --help	72
+F	compute node servers n1 revoke -h	72
+F	compute node take-owner --help	72
+F	compute node take-owner -h	72
+F	compute node update --help	72
+F	compute node update -h	72
+F	compute node wall --help	72
+F	compute node wall -h	72
+F	compute nodes --help	72
+F	compute nodes -h	72
+F	compute operate --help	72
+F	compute operate -h	72
+F	compute operate off --help	72
+F	compute operate off -h	72
+F	compute operate on --help	72
+F	compute operate on -h	72
+F	compute owners --help	72
+F	compute owners -h	72
+F	compute owners consent --help	72
+F	compute owners consent -h	72
+F	compute packages --help	72
+F	compute packages -h	72
+F	compute pin --help	72
+F	compute pin -h	72
+F	compute pkg --help	72
+F	compute pkg -h	72
+F	compute placement --help	72
+F	compute placement -h	72
+F	compute placement status --help	72
+F	compute placement status -h	72
+F	compute placement v1 --help	72
+F	compute placement v1 -h	72
+F	compute placement v2 --help	72
+F	compute placement v2 -h	72
+F	compute preview --help	72
+F	compute preview -h	72
+F	compute preview off --help	72
+F	compute preview off -h	72
+F	compute preview on --help	72
+F	compute preview on -h	72
+F	compute preview status --help	72
+F	compute preview status -h	72
+F	compute prewarm --help	72
+F	compute prewarm -h	72
+F	compute provenance --help	72
+F	compute provenance -h	72
+F	compute prune --help	72
+F	compute prune -h	72
+F	compute queue --help	72
+F	compute queue -h	72
+F	compute receipt --help	72
+F	compute receipt -h	72
+F	compute retention --help	72
+F	compute retention -h	72
+F	compute retention set --help	72
+F	compute retention set -h	72
+F	compute retier --help	72
+F	compute retier -h	72
+F	compute retry --help	72
+F	compute retry -h	72
+F	compute revoke --help	72
+F	compute revoke -h	72
+F	compute rightsize --help	72
+F	compute rightsize -h	72
+F	compute roster --help	72
+F	compute roster -h	72
+F	compute roster attest --help	72
+F	compute roster attest -h	72
+F	compute roster key --help	72
+F	compute roster key -h	72
+F	compute roster publish --help	72
+F	compute roster publish -h	72
+F	compute roster retire --help	72
+F	compute roster retire -h	72
+F	compute roster revoke --help	72
+F	compute roster revoke -h	72
+F	compute roster set --help	72
+F	compute roster set -h	72
+F	compute roster show --help	72
+F	compute roster show -h	72
+F	compute run --help	72
+F	compute run -h	72
+F	compute seats --help	72
+F	compute seats -h	72
+F	compute seats end --help	72
+F	compute seats end -h	72
+F	compute seats list --help	72
+F	compute seats list -h	72
+F	compute seats offer --help	72
+F	compute seats offer -h	72
+F	compute seats request --help	72
+F	compute seats request -h	72
+F	compute seats resume --help	72
+F	compute seats resume -h	72
+F	compute seats suspend --help	72
+F	compute seats suspend -h	72
+F	compute stats --help	72
+F	compute stats -h	72
+F	compute status --help	72
+F	compute status -h	72
+F	compute test --help	72
+F	compute test -h	72
+F	compute tier --help	72
+F	compute tier -h	72
+F	compute trust --help	72
+F	compute trust -h	72
+F	compute trust approve --help	72
+F	compute trust approve -h	72
+F	compute trust deny --help	72
+F	compute trust deny -h	72
+F	compute trust list --help	72
+F	compute trust list -h	72
+F	compute trust ls --help	72
+F	compute trust ls -h	72
+F	compute trust requests --help	72
+F	compute trust requests -h	72
+F	compute trust withdraw --help	72
+F	compute trust withdraw -h	72
+F	compute unpin --help	72
+F	compute unpin -h	72
+F	compute usage --help	72
+F	compute usage -h	72
+F	compute verify --help	72
+F	compute verify -h	72
+F	compute wait --help	72
+F	compute wait -h	72
+F	connect help	75
+F	connect login --help	75
+F	connect login -h	75
+F	connect logout --help	75
+F	connect logout -h	75
+F	connect publish --help	75
+F	connect publish -h	75
+F	connect status --help	75
+F	connect status -h	75
+F	connect subdomain --help	75
+F	connect subdomain -h	75
+F	connections add --help	76
+F	connections add -h	76
+F	connections help	76
+F	connections list --help	76
+F	connections list -h	76
+F	connections remove --help	76
+F	connections remove -h	76
+F	context --help	77
+F	context -h	77
+F	daemon --help	78
+F	daemon -h	78
+F	daemon install --help	79
+F	daemon install -h	79
+F	daemon log --help	78
+F	daemon log -h	78
+F	daemon logs --help	78
+F	daemon logs -h	78
+F	daemon restart --help	78
+F	daemon restart -h	78
+F	daemon start --help	78
+F	daemon start -h	78
+F	daemon status --help	78
+F	daemon status -h	78
+F	daemon stop --help	78
+F	daemon stop -h	78
+F	daemon survive --help	80
+F	daemon survive -h	80
+F	daemon survive help	80
+F	daemon survive off --help	80
+F	daemon survive off -h	80
+F	daemon survive on --help	80
+F	daemon survive on -h	80
+F	daemon survive status --help	80
+F	daemon survive status -h	80
+F	daemon uninstall --help	78
+F	daemon uninstall -h	78
+F	db bind --help	81
+F	db bind -h	81
+F	db browse --help	81
+F	db browse -h	81
+F	db cap --help	81
+F	db cap -h	81
+F	db cap help	81
+F	db cluster --help	81
+F	db cluster -h	81
+F	db cluster archive --help	81
+F	db cluster archive -h	81
+F	db cluster backups --help	81
+F	db cluster backups -h	81
+F	db cluster basebackup --help	81
+F	db cluster basebackup -h	81
+F	db cluster create --help	81
+F	db cluster create -h	81
+F	db cluster drop-drill --help	81
+F	db cluster drop-drill -h	81
+F	db cluster restart --help	81
+F	db cluster restart -h	81
+F	db cluster restore --help	81
+F	db cluster restore -h	81
+F	db cluster restore-drill --help	81
+F	db cluster restore-drill -h	81
+F	db cluster switch --help	81
+F	db cluster switch -h	81
+F	db clusters --help	81
+F	db clusters -h	81
+F	db create --help	81
+F	db create -h	81
+F	db creds --help	81
+F	db creds -h	81
+F	db default-major --help	81
+F	db default-major -h	81
+F	db disable --help	81
+F	db disable -h	81
+F	db doctor --help	81
+F	db doctor -h	81
+F	db drop --help	81
+F	db drop -h	81
+F	db dsn --help	81
+F	db dsn -h	81
+F	db dump --help	81
+F	db dump -h	81
+F	db enable --help	81
+F	db enable -h	81
+F	db grant --help	81
+F	db grant -h	81
+F	db home --help	81
+F	db home -h	81
+F	db home help	81
+F	db import --help	81
+F	db import -h	81
+F	db list --help	81
+F	db list -h	81
+F	db migrate --help	81
+F	db migrate -h	81
+F	db request-read --help	81
+F	db request-read -h	81
+F	db requests --help	81
+F	db requests -h	81
+F	db restore --help	81
+F	db restore -h	81
+F	db revoke --help	81
+F	db revoke -h	81
+F	db run --help	81
+F	db run -h	81
+F	db status --help	81
+F	db status -h	81
+F	db uninstall --help	81
+F	db uninstall -h	81
+F	db upgrade --help	81
+F	db upgrade -h	81
+F	db versions-access --help	81
+F	db versions-access -h	81
+F	db versions-access off --help	81
+F	db versions-access off -h	81
+F	db versions-access on --help	81
+F	db versions-access on -h	81
+F	delegate --help	82
+F	delegate -h	82
+F	desktop allow --help	83
+F	desktop allow -h	83
+F	desktop allow off --help	83
+F	desktop allow off -h	83
+F	desktop allow on --help	83
+F	desktop allow on -h	83
+F	desktop allow status --help	83
+F	desktop allow status -h	83
+F	desktop ask --help	83
+F	desktop ask -h	83
+F	desktop audit --help	83
+F	desktop audit -h	83
+F	desktop close --help	83
+F	desktop close -h	83
+F	desktop disable --help	83
+F	desktop disable -h	83
+F	desktop displays --help	83
+F	desktop displays -h	83
+F	desktop enable --help	83
+F	desktop enable -h	83
+F	desktop env --help	83
+F	desktop env -h	83
+F	desktop grant --help	83
+F	desktop grant -h	83
+F	desktop grants --help	83
+F	desktop grants -h	83
+F	desktop help	83
+F	desktop kick --help	83
+F	desktop kick -h	83
+F	desktop list --help	83
+F	desktop list -h	83
+F	desktop off --help	83
+F	desktop off -h	83
+F	desktop on --help	83
+F	desktop on -h	83
+F	desktop open --help	83
+F	desktop open -h	83
+F	desktop policy --help	83
+F	desktop policy -h	83
+F	desktop revoke --help	83
+F	desktop revoke -h	83
+F	desktop setup --help	83
+F	desktop setup -h	83
+F	desktop start --help	83
+F	desktop start -h	83
+F	desktop status --help	83
+F	desktop status -h	83
+F	desktop stop --help	83
+F	desktop stop -h	83
+F	desktop viewers --help	83
+F	desktop viewers -h	83
+F	dns record del --help	84
+F	dns record del -h	84
+F	dns record delete --help	84
+F	dns record delete -h	84
+F	dns record rm --help	84
+F	dns record rm -h	84
+F	doc --help	85
+F	doc -h	85
+F	doc activity --help	85
+F	doc activity -h	85
+F	doc append --help	85
+F	doc append -h	85
+F	doc apply --help	85
+F	doc apply -h	85
+F	doc approvals --help	85
+F	doc approvals -h	85
+F	doc approve --help	85
+F	doc approve -h	85
+F	doc attrib --help	85
+F	doc attrib -h	85
+F	doc av --help	85
+F	doc av -h	85
+F	doc av read --help	85
+F	doc av read -h	85
+F	doc av summary --help	85
+F	doc av summary -h	85
+F	doc blame --help	85
+F	doc blame -h	85
+F	doc block --help	85
+F	doc block -h	85
+F	doc cad --help	85
+F	doc cad -h	85
+F	doc cat --help	85
+F	doc cat -h	85
+F	doc claim --help	85
+F	doc claim -h	85
+F	doc clip --help	85
+F	doc clip -h	85
+F	doc collection --help	85
+F	doc collection -h	85
+F	doc comment --help	85
+F	doc comment -h	85
+F	doc comments --help	85
+F	doc comments -h	85
+F	doc cursor --help	85
+F	doc cursor -h	85
+F	doc decline --help	85
+F	doc decline -h	85
+F	doc delete --help	85
+F	doc delete -h	85
+F	doc diff --help	85
+F	doc diff -h	85
+F	doc entity --help	85
+F	doc entity -h	85
+F	doc erase-participant --help	85
+F	doc erase-participant -h	85
+F	doc export --help	85
+F	doc export -h	85
+F	doc feature --help	85
+F	doc feature -h	85
+F	doc flush --help	85
+F	doc flush -h	85
+F	doc follow --help	85
+F	doc follow -h	85
+F	doc grep --help	85
+F	doc grep -h	85
+F	doc head --help	85
+F	doc head -h	85
+F	doc help	85
+F	doc hole --help	85
+F	doc hole -h	85
+F	doc insert --help	85
+F	doc insert -h	85
+F	doc layer --help	85
+F	doc layer -h	85
+F	doc lease --help	85
+F	doc lease -h	85
+F	doc leave --help	85
+F	doc leave -h	85
+F	doc lock --help	85
+F	doc lock -h	85
+F	doc log --help	85
+F	doc log -h	85
+F	doc marker --help	85
+F	doc marker -h	85
+F	doc media --help	85
+F	doc media -h	85
+F	doc mv --help	85
+F	doc mv -h	85
+F	doc node --help	85
+F	doc node -h	85
+F	doc object --help	85
+F	doc object -h	85
+F	doc open --help	85
+F	doc open -h	85
+F	doc outline --help	85
+F	doc outline -h	85
+F	doc patch --help	85
+F	doc patch -h	85
+F	doc purge-comments --help	85
+F	doc purge-comments -h	85
+F	doc reanchor --help	85
+F	doc reanchor -h	85
+F	doc redo --help	85
+F	doc redo -h	85
+F	doc replace --help	85
+F	doc replace -h	85
+F	doc replace-section notes.md --help	85
+F	doc replace-section notes.md -h	85
+F	doc reply --help	85
+F	doc reply -h	85
+F	doc resolve --help	85
+F	doc resolve -h	85
+F	doc restore --help	85
+F	doc restore -h	85
+F	doc revert --help	85
+F	doc revert -h	85
+F	doc say --help	85
+F	doc say -h	85
+F	doc scene --help	85
+F	doc scene -h	85
+F	doc sed --help	85
+F	doc sed -h	85
+F	doc share --help	85
+F	doc share -h	85
+F	doc shares --help	85
+F	doc shares -h	85
+F	doc show --help	85
+F	doc show -h	85
+F	doc status --help	85
+F	doc status -h	85
+F	doc tail --help	85
+F	doc tail -h	85
+F	doc text --help	85
+F	doc text -h	85
+F	doc timeline --help	85
+F	doc timeline -h	85
+F	doc track --help	85
+F	doc track -h	85
+F	doc undo --help	85
+F	doc undo -h	85
+F	doc unlock --help	85
+F	doc unlock -h	85
+F	doc unshare --help	85
+F	doc unshare -h	85
+F	doc version --help	85
+F	doc version -h	85
+F	doc versions --help	85
+F	doc versions -h	85
+F	doc view --help	85
+F	doc view -h	85
+F	doc watch --help	85
+F	doc watch -h	85
+F	doc wc --help	85
+F	doc wc -h	85
+F	doc who --help	85
+F	doc who -h	85
+F	doc write --help	85
+F	doc write -h	85
+F	docs --help	85
+F	docs -h	85
+F	domain check --help	86
+F	domain check -h	86
+F	domain del --help	87
+F	domain del -h	87
+F	domain delete --help	87
+F	domain delete -h	87
+F	domain name del --help	88
+F	domain name del -h	88
+F	domain name delete --help	88
+F	domain name delete -h	88
+F	domain name rm --help	88
+F	domain name rm -h	88
+F	domain rm --help	87
+F	domain rm -h	87
+F	fed --help	89
+F	fed -h	89
+F	fed confirm --help	89
+F	fed confirm -h	89
+F	fed disable --help	89
+F	fed disable -h	89
+F	fed enable --help	89
+F	fed enable -h	89
+F	fed outbox --help	89
+F	fed outbox -h	89
+F	fed pair-finish --help	89
+F	fed pair-finish -h	89
+F	fed pair-join --help	89
+F	fed pair-join -h	89
+F	fed pair-request --help	89
+F	fed pair-request -h	89
+F	fed pair-start --help	89
+F	fed pair-start -h	89
+F	fed pair-verify --help	89
+F	fed pair-verify -h	89
+F	fed peers --help	89
+F	fed peers -h	89
+F	fed pubkey --help	89
+F	fed pubkey -h	89
+F	fed send --help	89
+F	fed send -h	89
+F	fed status --help	89
+F	fed status -h	89
+F	feed --help	90
+F	feed -h	90
+F	firewall close --help	91
+F	firewall close -h	91
+F	firewall guard --help	91
+F	firewall guard -h	91
+F	firewall help	91
+F	firewall open --help	91
+F	firewall open -h	91
+F	firewall ports --help	91
+F	firewall ports -h	91
+F	firewall rules --help	91
+F	firewall rules -h	91
+F	firewall ssh --help	91
+F	firewall ssh -h	91
+F	firewall ssh allow --help	91
+F	firewall ssh allow -h	91
+F	firewall ssh any --help	91
+F	firewall ssh any -h	91
+F	firewall ssh port --help	91
+F	firewall ssh port -h	91
+F	firewall status --help	91
+F	firewall status -h	91
+F	firewall upstream --help	91
+F	firewall upstream -h	91
+F	focus-group add --help	92
+F	focus-group add -h	92
+F	focus-group create --help	92
+F	focus-group create -h	92
+F	focus-group list --help	92
+F	focus-group list -h	92
+F	focus-group ls --help	92
+F	focus-group ls -h	92
+F	focus-group remove --help	92
+F	focus-group remove -h	92
+F	focus-group rename --help	92
+F	focus-group rename -h	92
+F	focus-group rm --help	92
+F	focus-group rm -h	92
+F	focus-groups --help	92
+F	focus-groups -h	92
+F	front disable --help	93
+F	front disable -h	93
+F	front enable --help	93
+F	front enable -h	93
+F	front help	93
+F	front http --help	93
+F	front http -h	93
+F	front http off --help	93
+F	front http off -h	93
+F	front http on --help	93
+F	front http on -h	93
+F	front passthrough --help	93
+F	front passthrough -h	93
+F	front passthrough add --help	93
+F	front passthrough add -h	93
+F	front passthrough list --help	93
+F	front passthrough list -h	93
+F	front passthrough ls --help	93
+F	front passthrough ls -h	93
+F	front passthrough remove --help	93
+F	front passthrough remove -h	93
+F	front passthrough rm --help	93
+F	front passthrough rm -h	93
+F	front status --help	93
+F	front status -h	93
+F	git-tools help	94
+F	git-tools install --help	94
+F	git-tools install -h	94
+F	git-tools recheck --help	94
+F	git-tools recheck -h	94
+F	git-tools status --help	94
+F	git-tools status -h	94
+F	heartbeat 0 --help	95
+F	heartbeat 0 -h	95
+F	heartbeat 1 --help	95
+F	heartbeat 1 -h	95
+F	heartbeat action --help	95
+F	heartbeat action -h	95
+F	heartbeat add --help	95
+F	heartbeat add -h	95
+F	heartbeat archive --help	95
+F	heartbeat archive -h	95
+F	heartbeat disable --help	95
+F	heartbeat disable -h	95
+F	heartbeat edit --help	95
+F	heartbeat edit -h	95
+F	heartbeat enable --help	95
+F	heartbeat enable -h	95
+F	heartbeat false --help	95
+F	heartbeat false -h	95
+F	heartbeat fire --help	95
+F	heartbeat fire -h	95
+F	heartbeat force --help	95
+F	heartbeat force -h	95
+F	heartbeat get --help	95
+F	heartbeat get -h	95
+F	heartbeat help	95
+F	heartbeat list --help	95
+F	heartbeat list -h	95
+F	heartbeat list-archived --help	95
+F	heartbeat list-archived -h	95
+F	heartbeat log --help	95
+F	heartbeat log -h	95
+F	heartbeat noop --help	95
+F	heartbeat noop -h	95
+F	heartbeat off --help	95
+F	heartbeat off -h	95
+F	heartbeat on --help	95
+F	heartbeat on -h	95
+F	heartbeat remind --help	96
+F	heartbeat remind -h	96
+F	heartbeat remind cancel --help	96
+F	heartbeat remind cancel -h	96
+F	heartbeat remind help	96
+F	heartbeat remind list --help	96
+F	heartbeat remind list -h	96
+F	heartbeat remind show --help	96
+F	heartbeat remind show -h	96
+F	heartbeat remind snooze --help	96
+F	heartbeat remind snooze -h	96
+F	heartbeat reminders --help	96
+F	heartbeat reminders -h	96
+F	heartbeat remove --help	95
+F	heartbeat remove -h	95
+F	heartbeat rename --help	95
+F	heartbeat rename -h	95
+F	heartbeat restart --help	95
+F	heartbeat restart -h	95
+F	heartbeat schedule --help	95
+F	heartbeat schedule -h	95
+F	heartbeat schedule add --help	95
+F	heartbeat schedule add -h	95
+F	heartbeat schedule archive --help	95
+F	heartbeat schedule archive -h	95
+F	heartbeat schedule daily --help	95
+F	heartbeat schedule daily -h	95
+F	heartbeat schedule disable --help	95
+F	heartbeat schedule disable -h	95
+F	heartbeat schedule edit --help	95
+F	heartbeat schedule edit -h	95
+F	heartbeat schedule enable --help	95
+F	heartbeat schedule enable -h	95
+F	heartbeat schedule hourly --help	95
+F	heartbeat schedule hourly -h	95
+F	heartbeat schedule list --help	95
+F	heartbeat schedule list -h	95
+F	heartbeat schedule monthly --help	95
+F	heartbeat schedule monthly -h	95
+F	heartbeat schedule off --help	95
+F	heartbeat schedule off -h	95
+F	heartbeat schedule remove --help	95
+F	heartbeat schedule remove -h	95
+F	heartbeat schedule rename --help	95
+F	heartbeat schedule rename -h	95
+F	heartbeat schedule unarchive --help	95
+F	heartbeat schedule unarchive -h	95
+F	heartbeat schedule weekly --help	95
+F	heartbeat schedule weekly -h	95
+F	heartbeat schedule yearly --help	95
+F	heartbeat schedule yearly -h	95
+F	heartbeat session --help	95
+F	heartbeat session -h	95
+F	heartbeat set --help	95
+F	heartbeat set -h	95
+F	heartbeat show --help	95
+F	heartbeat show -h	95
+F	heartbeat signal --help	95
+F	heartbeat signal -h	95
+F	heartbeat signal check --help	95
+F	heartbeat signal check -h	95
+F	heartbeat signal fire --help	95
+F	heartbeat signal fire -h	95
+F	heartbeat signal wake --help	95
+F	heartbeat signal wake -h	95
+F	heartbeat signal wakeup --help	95
+F	heartbeat signal wakeup -h	95
+F	heartbeat status --help	95
+F	heartbeat status -h	95
+F	heartbeat true --help	95
+F	heartbeat true -h	95
+F	heartbeat unarchive --help	95
+F	heartbeat unarchive -h	95
+F	heartbeat use-pinned-session --help	95
+F	heartbeat use-pinned-session -h	95
+F	heartbeat use-pinned-session 0 --help	95
+F	heartbeat use-pinned-session 0 -h	95
+F	heartbeat use-pinned-session 1 --help	95
+F	heartbeat use-pinned-session 1 -h	95
+F	heartbeat use-pinned-session false --help	95
+F	heartbeat use-pinned-session false -h	95
+F	heartbeat use-pinned-session off --help	95
+F	heartbeat use-pinned-session off -h	95
+F	heartbeat use-pinned-session on --help	95
+F	heartbeat use-pinned-session on -h	95
+F	heartbeat use-pinned-session true --help	95
+F	heartbeat use-pinned-session true -h	95
+F	heartbeat wake --help	95
+F	heartbeat wake -h	95
+F	heartbeat wakeup --help	95
+F	heartbeat wakeup -h	95
+F	hooks install --help	97
+F	hooks install -h	97
+F	hooks status --help	97
+F	hooks status -h	97
+F	hooks uninstall --help	97
+F	hooks uninstall -h	97
+F	hostchat act-as --help	98
+F	hostchat act-as -h	98
+F	hostchat adopt --help	99
+F	hostchat adopt -h	99
 M	hostchat agent --help	63	64
 M	hostchat agent -h	63	64
 M	hostchat agents --help	63	64
 M	hostchat agents -h	63	64
-F	hostchat app-space --help	98
-F	hostchat app-space -h	98
-F	hostchat app-space bind --help	98
-F	hostchat app-space bind -h	98
-F	hostchat app-space governance --help	98
-F	hostchat app-space governance -h	98
-F	hostchat app-space list --help	98
-F	hostchat app-space list -h	98
-F	hostchat app-space recording --help	99
-F	hostchat app-space recording -h	99
-F	hostchat app-space recording-lock --help	99
-F	hostchat app-space recording-lock -h	99
-F	hostchat app-space unbind --help	98
-F	hostchat app-space unbind -h	98
-F	hostchat app-spaces --help	98
-F	hostchat app-spaces -h	98
-F	hostchat app-url --help	98
-F	hostchat app-url -h	98
-F	hostchat app-url clear --help	98
-F	hostchat app-url clear -h	98
-F	hostchat app-url set --help	98
-F	hostchat app-url set -h	98
-F	hostchat app-url show --help	98
-F	hostchat app-url show -h	98
-F	hostchat approvals approve --help	98
-F	hostchat approvals approve -h	98
-F	hostchat approvals deny --help	98
-F	hostchat approvals deny -h	98
-F	hostchat approvals list --help	98
-F	hostchat approvals list -h	98
-F	hostchat backup --help	98
-F	hostchat backup -h	98
-F	hostchat backups --help	98
-F	hostchat backups -h	98
-F	hostchat behalf --help	98
-F	hostchat behalf -h	98
-F	hostchat config --help	98
-F	hostchat config -h	98
-F	hostchat config set --help	98
-F	hostchat config set -h	98
-F	hostchat config set approvals.by --help	98
-F	hostchat config set approvals.by -h	98
-F	hostchat config set approvals_by --help	98
-F	hostchat config set approvals_by -h	98
-F	hostchat config set chat.default_space --help	98
-F	hostchat config set chat.default_space -h	98
-F	hostchat config set default-space --help	98
-F	hostchat config set default-space -h	98
-F	hostchat config set default_space --help	98
-F	hostchat config set default_space -h	98
-F	hostchat config set public_url --help	98
-F	hostchat config set public_url -h	98
-F	hostchat config set server.public_url --help	98
-F	hostchat config set server.public_url -h	98
-F	hostchat deliveries --help	98
-F	hostchat deliveries -h	98
-F	hostchat deliveries list --help	98
-F	hostchat deliveries list -h	98
-F	hostchat deliveries reset --help	98
-F	hostchat deliveries reset -h	98
-F	hostchat deliveries set --help	98
-F	hostchat deliveries set -h	98
-F	hostchat delivery --help	98
-F	hostchat delivery -h	98
-F	hostchat disable --help	98
-F	hostchat disable -h	98
-F	hostchat doctor --help	98
-F	hostchat doctor -h	98
-F	hostchat enable --help	98
-F	hostchat enable -h	98
-F	hostchat help	98
-F	hostchat home --help	98
-F	hostchat home -h	98
-F	hostchat home app --help	98
-F	hostchat home app -h	98
-F	hostchat home client --help	98
-F	hostchat home client -h	98
-F	hostchat home show --help	100
-F	hostchat home show -h	100
-F	hostchat job --help	98
-F	hostchat job -h	98
-F	hostchat log --help	98
-F	hostchat log -h	98
-F	hostchat media install --help	98
-F	hostchat media install -h	98
-F	hostchat media preflight --help	98
-F	hostchat media preflight -h	98
-F	hostchat media probe --help	98
-F	hostchat media probe -h	98
-F	hostchat media rebind --help	98
-F	hostchat media rebind -h	98
-F	hostchat media renew --help	98
-F	hostchat media renew -h	98
-F	hostchat media status --help	98
-F	hostchat media status -h	98
-F	hostchat media tier --help	98
-F	hostchat media tier -h	98
-F	hostchat media tier direct --help	98
-F	hostchat media tier direct -h	98
-F	hostchat media tier tunnel --help	98
-F	hostchat media tier tunnel -h	98
-F	hostchat media uninstall --help	98
-F	hostchat media uninstall -h	98
-F	hostchat media url --help	98
-F	hostchat media url -h	98
-F	hostchat meet --help	98
-F	hostchat meet -h	98
-F	hostchat meet bind --help	98
-F	hostchat meet bind -h	98
-F	hostchat meet help	98
-F	hostchat meet unbind --help	98
-F	hostchat meet unbind -h	98
-F	hostchat mirror --help	98
-F	hostchat mirror -h	98
-F	hostchat on-behalf --help	98
-F	hostchat on-behalf -h	98
-F	hostchat on-behalf approve --help	98
-F	hostchat on-behalf approve -h	98
-F	hostchat on-behalf decline --help	98
-F	hostchat on-behalf decline -h	98
-F	hostchat on-behalf list --help	98
-F	hostchat on-behalf list -h	98
-F	hostchat open --help	98
-F	hostchat open -h	98
-F	hostchat owner-session --help	101
-F	hostchat owner-session -h	101
-F	hostchat owner-sessions --help	101
-F	hostchat owner-sessions -h	101
-F	hostchat owner-sessions end --help	101
-F	hostchat owner-sessions end -h	101
-F	hostchat owner-sessions list --help	101
-F	hostchat owner-sessions list -h	101
-F	hostchat owner-sessions revoke --help	101
-F	hostchat owner-sessions revoke -h	101
-F	hostchat pass-keys --help	98
-F	hostchat pass-keys -h	98
-F	hostchat pass-keys drop-previous --help	98
-F	hostchat pass-keys drop-previous -h	98
-F	hostchat pass-keys rotate --help	98
-F	hostchat pass-keys rotate -h	98
-F	hostchat people add --help	98
-F	hostchat people add -h	98
-F	hostchat people grant --help	98
-F	hostchat people grant -h	98
-F	hostchat people list --help	98
-F	hostchat people list -h	98
-F	hostchat people remove --help	98
-F	hostchat people remove -h	98
-F	hostchat people revoke --help	98
-F	hostchat people revoke -h	98
-F	hostchat people set --help	98
-F	hostchat people set -h	98
-F	hostchat people update --help	98
-F	hostchat people update -h	98
-F	hostchat preflight --help	98
-F	hostchat preflight -h	98
-F	hostchat purge --help	98
-F	hostchat purge -h	98
-F	hostchat reconfigure --help	98
-F	hostchat reconfigure -h	98
-F	hostchat recording disable --help	99
-F	hostchat recording disable -h	99
-F	hostchat recording enable --help	99
-F	hostchat recording enable -h	99
-F	hostchat recording help	99
-F	hostchat recording install --help	99
-F	hostchat recording install -h	99
-F	hostchat recording policies --help	99
-F	hostchat recording policies -h	99
-F	hostchat recording policy --help	99
-F	hostchat recording policy -h	99
-F	hostchat recording policy set --help	99
-F	hostchat recording policy set -h	99
-F	hostchat recording preflight --help	99
-F	hostchat recording preflight -h	99
-F	hostchat recording status --help	99
-F	hostchat recording status -h	99
-F	hostchat recording uninstall --help	99
-F	hostchat recording uninstall -h	99
-F	hostchat recovery-key --help	98
-F	hostchat recovery-key -h	98
-F	hostchat restart --help	98
-F	hostchat restart -h	98
-F	hostchat restore --help	98
-F	hostchat restore -h	98
-F	hostchat rollback --help	98
-F	hostchat rollback -h	98
-F	hostchat rotate-master --help	98
-F	hostchat rotate-master -h	98
-F	hostchat ship --help	98
-F	hostchat ship -h	98
-F	hostchat ship box-backup --help	98
-F	hostchat ship box-backup -h	98
-F	hostchat ship dir --help	98
-F	hostchat ship dir -h	98
-F	hostchat ship none --help	98
-F	hostchat ship none -h	98
-F	hostchat status --help	98
-F	hostchat status -h	98
-F	hostchat uninstall --help	98
-F	hostchat uninstall -h	98
-F	hostchat upgrade --help	98
-F	hostchat upgrade -h	98
-F	hostchat user --help	98
-F	hostchat user -h	98
-F	hostchat users --help	98
-F	hostchat users -h	98
-F	hostchat users help	98
-F	hostchat users invite --help	98
-F	hostchat users invite -h	98
-F	hostchat users list --help	98
-F	hostchat users list -h	98
-F	hostchat users owner --help	98
-F	hostchat users owner -h	98
-F	hostchat users reactivate --help	98
-F	hostchat users reactivate -h	98
-F	hostchat users reset --help	98
-F	hostchat users reset -h	98
-F	hostchat users revoke --help	98
-F	hostchat users revoke -h	98
-F	hostchat users role --help	98
-F	hostchat users role -h	98
-F	hostmail acl grant --help	102
-F	hostmail acl grant -h	102
-F	hostmail acl revoke --help	102
-F	hostmail acl revoke -h	102
-F	hostmail acl show --help	102
-F	hostmail acl show -h	102
-F	hostmail approvals approve --help	103
-F	hostmail approvals approve -h	103
-F	hostmail approvals deny --help	103
-F	hostmail approvals deny -h	103
-F	hostmail approvals list --help	103
-F	hostmail approvals list -h	103
-F	hostmail approvals save --help	103
-F	hostmail approvals save -h	103
-F	hostmail approvals show --help	103
-F	hostmail approvals show -h	103
-F	hostmail autoconfig apply --help	104
-F	hostmail autoconfig apply -h	104
-F	hostmail autoconfig show --help	104
-F	hostmail autoconfig show -h	104
-F	hostmail calendar create --help	105
-F	hostmail calendar create -h	105
-F	hostmail calendar rename --help	105
-F	hostmail calendar rename -h	105
-F	hostmail calendar shares --help	105
-F	hostmail calendar shares -h	105
-F	hostmail calendar sharing --help	105
-F	hostmail calendar sharing -h	105
-F	hostmail calendar unshare --help	105
-F	hostmail calendar unshare -h	105
-F	hostmail cert names issue --help	106
-F	hostmail cert names issue -h	106
-F	hostmail cert names list --help	106
-F	hostmail cert names list -h	106
-F	hostmail cert names renew --help	106
-F	hostmail cert names renew -h	106
-F	hostmail domain add --help	107
-F	hostmail domain add -h	107
-F	hostmail domain check --help	107
-F	hostmail domain check -h	107
-F	hostmail domain list --help	107
-F	hostmail domain list -h	107
-F	hostmail domain remove --help	107
-F	hostmail domain remove -h	107
-F	hostmail domain show --help	107
-F	hostmail domain show -h	107
-F	hostmail group add --help	108
-F	hostmail group add -h	108
-F	hostmail group create --help	108
-F	hostmail group create -h	108
-F	hostmail group delete --help	108
-F	hostmail group delete -h	108
-F	hostmail group list --help	108
-F	hostmail group list -h	108
-F	hostmail group remove --help	108
-F	hostmail group remove -h	108
-F	hostmail group show --help	108
-F	hostmail group show -h	108
-F	hostmail list create --help	109
-F	hostmail list create -h	109
-F	hostmail list delete --help	109
-F	hostmail list delete -h	109
-F	hostmail list members --help	109
-F	hostmail list members -h	109
-F	hostmail list members add --help	109
-F	hostmail list members add -h	109
-F	hostmail list members remove --help	109
-F	hostmail list members remove -h	109
-F	hostmail list show --help	109
-F	hostmail list show -h	109
-F	hostmail outbound dane --help	110
-F	hostmail outbound dane -h	110
-F	hostmail outbound dane on --help	110
-F	hostmail outbound dane on -h	110
-F	hostmail outbound show --help	110
-F	hostmail outbound show -h	110
-F	hostmail queue drop --help	111
-F	hostmail queue drop -h	111
-F	hostmail queue list --help	111
-F	hostmail queue list -h	111
-F	hostmail queue retry --help	111
-F	hostmail queue retry -h	111
-F	hostmail spam allow --help	112
-F	hostmail spam allow -h	112
-F	hostmail spam block --help	112
-F	hostmail spam block -h	112
-F	hostmail spam ham --help	112
-F	hostmail spam ham -h	112
-F	hostmail spam quarantine --help	112
-F	hostmail spam quarantine -h	112
-F	hostmail spam quarantine discard --help	112
-F	hostmail spam quarantine discard -h	112
-F	hostmail spam quarantine list --help	112
-F	hostmail spam quarantine list -h	112
-F	hostmail spam quarantine release --help	112
-F	hostmail spam quarantine release -h	112
-F	hostmail spam spam --help	112
-F	hostmail spam spam -h	112
-F	inbox archive --help	113
-F	inbox archive -h	113
-F	inbox compose --help	113
-F	inbox compose -h	113
-F	inbox delete --help	113
-F	inbox delete -h	113
-F	inbox folders --help	113
-F	inbox folders -h	113
-F	inbox list --help	113
-F	inbox list -h	113
-F	inbox move --help	113
-F	inbox move -h	113
-F	inbox read --help	113
-F	inbox read -h	113
-F	inbox respond --help	113
-F	inbox respond -h	113
-F	inbox search --help	113
-F	inbox search -h	113
-F	job add --help	114
-F	job add -h	114
-F	job delete --help	114
-F	job delete -h	114
-F	job disable --help	114
-F	job disable -h	114
-F	job edit --help	114
-F	job edit -h	114
-F	job enable --help	114
-F	job enable -h	114
-F	job help	114
-F	job kill --help	114
-F	job kill -h	114
-F	job list --help	114
-F	job list -h	114
-F	job log --help	114
-F	job log -h	114
-F	job logs --help	114
-F	job logs -h	114
-F	job ls --help	114
-F	job ls -h	114
-F	job pause --help	114
-F	job pause -h	114
-F	job remove --help	114
-F	job remove -h	114
-F	job resume --help	114
-F	job resume -h	114
-F	job rm --help	114
-F	job rm -h	114
-F	job run --help	114
-F	job run -h	114
-F	job run-now --help	114
-F	job run-now -h	114
-F	job show --help	114
-F	job show -h	114
-F	jobs --help	114
-F	jobs -h	114
-F	llm account --help	115
-F	llm account -h	115
-F	llm accounts --help	115
-F	llm accounts -h	115
-F	llm help	115
-F	llm token --help	115
-F	llm token -h	115
-F	llm tokens --help	115
-F	llm tokens -h	115
-F	llm tokens add --help	115
-F	llm tokens add -h	115
-F	llm tokens add-key --help	115
-F	llm tokens add-key -h	115
-F	llm tokens auto-next --help	115
-F	llm tokens auto-next -h	115
-F	llm tokens auto-rotate --help	115
-F	llm tokens auto-rotate -h	115
-F	llm tokens clear-default --help	115
-F	llm tokens clear-default -h	115
-F	llm tokens for --help	115
-F	llm tokens for -h	115
-F	llm tokens help	115
-F	llm tokens list --help	115
-F	llm tokens list -h	115
-F	llm tokens login --help	115
-F	llm tokens login -h	115
-F	llm tokens ls --help	115
-F	llm tokens ls -h	115
-F	llm tokens next --help	115
-F	llm tokens next -h	115
-F	llm tokens pin --help	115
-F	llm tokens pin -h	115
-F	llm tokens pins --help	115
-F	llm tokens pins -h	115
-F	llm tokens refresh --help	115
-F	llm tokens refresh -h	115
-F	llm tokens remove --help	115
-F	llm tokens remove -h	115
-F	llm tokens rename --help	115
-F	llm tokens rename -h	115
-F	llm tokens rm --help	115
-F	llm tokens rm -h	115
-F	llm tokens status --help	115
-F	llm tokens status -h	115
-F	llm tokens storage --help	115
-F	llm tokens storage -h	115
-F	llm tokens storage files --help	115
-F	llm tokens storage files -h	115
-F	llm tokens storage vault --help	115
-F	llm tokens storage vault -h	115
-F	llm tokens switch --help	115
-F	llm tokens switch -h	115
-F	llm tokens unpin --help	115
-F	llm tokens unpin -h	115
-F	llm tokens usage --help	115
-F	llm tokens usage -h	115
-F	llm tokens use --help	115
-F	llm tokens use -h	115
-F	mail access grant --help	116
-F	mail access grant -h	116
-F	mail access level --help	116
-F	mail access level -h	116
-F	mail access manage --help	116
-F	mail access manage -h	116
-F	mail access primary --help	116
-F	mail access primary -h	116
-F	mail access revoke --help	116
-F	mail access revoke -h	116
-F	mail addresses --help	117
-F	mail addresses -h	117
-F	mail archive --help	118
-F	mail archive -h	118
-F	mail create --help	119
-F	mail create -h	119
-F	mail external --help	120
-F	mail external -h	120
-F	mail external add --help	120
-F	mail external add -h	120
-F	mail external calendars --help	120
-F	mail external calendars -h	120
-F	mail external grant --help	120
-F	mail external grant -h	120
-F	mail external list --help	120
-F	mail external list -h	120
-F	mail external relink --help	120
-F	mail external relink -h	120
-F	mail external remove --help	120
-F	mail external remove -h	120
-F	mail external revoke --help	120
-F	mail external revoke -h	120
-F	mail external upgrade --help	120
-F	mail external upgrade -h	120
-F	mail flag --help	118
-F	mail flag -h	118
-F	mail folder --help	118
-F	mail folder -h	118
-F	mail folder create --help	118
-F	mail folder create -h	118
-F	mail folder list --help	118
-F	mail folder list -h	118
-F	mail folder rename --help	118
-F	mail folder rename -h	118
-F	mail forward add --help	121
-F	mail forward add -h	121
-F	mail forward pause --help	121
-F	mail forward pause -h	121
-F	mail forward resume --help	121
-F	mail forward resume -h	121
-F	mail forward rm --help	121
-F	mail forward rm -h	121
-F	mail forward set --help	121
-F	mail forward set -h	121
-F	mail forward show --help	121
-F	mail forward show -h	121
-F	mail forward unset --help	121
-F	mail forward unset -h	121
-F	mail link add --help	120
-F	mail link add -h	120
-F	mail link calendars --help	120
-F	mail link calendars -h	120
-F	mail link grant --help	120
-F	mail link grant -h	120
-F	mail link list --help	120
-F	mail link list -h	120
-F	mail link relink --help	120
-F	mail link relink -h	120
-F	mail link remove --help	120
-F	mail link remove -h	120
-F	mail link revoke --help	120
-F	mail link revoke -h	120
-F	mail link upgrade --help	120
-F	mail link upgrade -h	120
-F	mail list --help	117
-F	mail list -h	117
-F	mail move --help	118
-F	mail move -h	118
-F	mail oauth-config clear --help	122
-F	mail oauth-config clear -h	122
-F	mail oauth-config set --help	122
-F	mail oauth-config set -h	122
-F	mail oauth-config show --help	122
-F	mail oauth-config show -h	122
-F	mail outbox cancel --help	123
-F	mail outbox cancel -h	123
-F	mail reader archive --help	124
-F	mail reader archive -h	124
-F	mail reader attachment --help	124
-F	mail reader attachment -h	124
-F	mail reader delete --help	124
-F	mail reader delete -h	124
-F	mail reader draft --help	124
-F	mail reader draft -h	124
-F	mail reader draft-discard --help	124
-F	mail reader draft-discard -h	124
-F	mail reader draft-save --help	124
-F	mail reader draft-save -h	124
-F	mail reader draft-send --help	124
-F	mail reader draft-send -h	124
-F	mail reader draft-show --help	124
-F	mail reader draft-show -h	124
-F	mail reader drafts --help	124
-F	mail reader drafts -h	124
-F	mail reader flag --help	124
-F	mail reader flag -h	124
-F	mail reader folders --help	124
-F	mail reader folders -h	124
-F	mail reader help	124
-F	mail reader inboxes --help	124
-F	mail reader inboxes -h	124
-F	mail reader log --help	124
-F	mail reader log -h	124
-F	mail reader messages --help	124
-F	mail reader messages -h	124
-F	mail reader move --help	124
-F	mail reader move -h	124
-F	mail reader reply --help	124
-F	mail reader reply -h	124
-F	mail reader send --help	124
-F	mail reader send -h	124
-F	mail reader show --help	124
-F	mail reader show -h	124
-F	mail reader thread --help	124
-F	mail reader thread -h	124
-F	migrate approve --help	125
-F	migrate approve -h	125
-F	migrate export-secrets --help	126
-F	migrate export-secrets -h	126
-F	migrate help	126
-F	migrate import-secrets --help	126
-F	migrate import-secrets -h	126
-F	migrate import-secrets begin --help	126
-F	migrate import-secrets begin -h	126
-F	migrate status --help	126
-F	migrate status -h	126
-F	mode --help	127
-F	mode -h	127
-F	msg verify --help	128
-F	msg verify -h	128
-F	msg who --help	129
-F	msg who -h	129
-F	notifications email --help	130
-F	notifications email -h	130
-F	notifications email address --help	130
-F	notifications email address -h	130
-F	notifications email address help	130
-F	notifications email address remove --help	130
-F	notifications email address remove -h	130
-F	notifications email address rm --help	130
-F	notifications email address rm -h	130
-F	notifications email address set --help	130
-F	notifications email address set -h	130
-F	notifications email address show --help	130
-F	notifications email address show -h	130
-F	notifications email agent --help	130
-F	notifications email agent -h	130
-F	notifications email agent list --help	130
-F	notifications email agent list -h	130
-F	notifications email agent ls --help	130
-F	notifications email agent ls -h	130
-F	notifications email agent off --help	130
-F	notifications email agent off -h	130
-F	notifications email agent on --help	130
-F	notifications email agent on -h	130
-F	notifications email agents --help	130
-F	notifications email agents -h	130
-F	notifications email help	130
-F	notifications email log --help	130
-F	notifications email log -h	130
-F	notifications email relay --help	130
-F	notifications email relay -h	130
-F	notifications email relay add --help	130
-F	notifications email relay add -h	130
-F	notifications email relay list --help	130
-F	notifications email relay list -h	130
-F	notifications email relay ls --help	130
-F	notifications email relay ls -h	130
-F	notifications email relay remove --help	130
-F	notifications email relay remove -h	130
-F	notifications email relay rm --help	130
-F	notifications email relay rm -h	130
-F	notifications email relay test --help	130
-F	notifications email relay test -h	130
-F	notifications email relays --help	130
-F	notifications email relays -h	130
-F	notifications email sender --help	130
-F	notifications email sender -h	130
-F	notifications email sender add --help	130
-F	notifications email sender add -h	130
-F	notifications email sender check --help	130
-F	notifications email sender check -h	130
-F	notifications email sender list --help	130
-F	notifications email sender list -h	130
-F	notifications email sender ls --help	130
-F	notifications email sender ls -h	130
-F	notifications email sender remove --help	130
-F	notifications email sender remove -h	130
-F	notifications email sender resume --help	130
-F	notifications email sender resume -h	130
-F	notifications email sender rm --help	130
-F	notifications email sender rm -h	130
-F	notifications email sender set --help	130
-F	notifications email sender set -h	130
-F	notifications email settings --help	130
-F	notifications email settings -h	130
-F	notifications email status --help	130
-F	notifications email status -h	130
-F	notifications email suppression --help	130
-F	notifications email suppression -h	130
-F	notifications email suppressions --help	130
-F	notifications email suppressions -h	130
-F	notifications email suppressions add --help	130
-F	notifications email suppressions add -h	130
-F	notifications email suppressions list --help	130
-F	notifications email suppressions list -h	130
-F	notifications email suppressions ls --help	130
-F	notifications email suppressions ls -h	130
-F	notifications email suppressions remove --help	130
-F	notifications email suppressions remove -h	130
-F	notifications email suppressions rm --help	130
-F	notifications email suppressions rm -h	130
-F	notifications email system-sender --help	130
-F	notifications email system-sender -h	130
-F	notifications email system-sender clear --help	130
-F	notifications email system-sender clear -h	130
-F	notifications email system-sender set --help	130
-F	notifications email system-sender set -h	130
-F	notifications email system-sender show --help	130
-F	notifications email system-sender show -h	130
-F	notifications email system-sender test --help	130
-F	notifications email system-sender test -h	130
-F	notifications help	130
-F	notify email --help	131
-F	notify email -h	131
-F	notify email help	131
-F	notify email mute --help	131
-F	notify email mute -h	131
-F	notify email off --help	131
-F	notify email off -h	131
-F	notify email unmute --help	131
-F	notify email unmute -h	131
-F	notify help	131
-F	onboarding adopt --help	132
-F	onboarding adopt -h	132
-F	onboarding defer --help	132
-F	onboarding defer -h	132
-F	onboarding fresh --help	132
-F	onboarding fresh -h	132
-F	onboarding later --help	132
-F	onboarding later -h	132
-F	onboarding scan --help	132
-F	onboarding scan -h	132
-F	onboarding start-fresh --help	132
-F	onboarding start-fresh -h	132
-F	organization add --help	133
-F	organization add -h	133
-F	organization arrange --help	133
-F	organization arrange -h	133
-F	organization ask --help	133
-F	organization ask -h	133
-F	organization bulletin --help	133
-F	organization bulletin -h	133
-F	organization bulletin read --help	133
-F	organization bulletin read -h	133
-F	organization bulletin set --help	133
-F	organization bulletin set -h	133
-F	organization bulletin show --help	133
-F	organization bulletin show -h	133
-F	organization chart --help	133
-F	organization chart -h	133
-F	organization create --help	133
-F	organization create -h	133
-F	organization delete --help	133
-F	organization delete -h	133
-F	organization head --help	133
-F	organization head -h	133
-F	organization help	133
-F	organization layout --help	133
-F	organization layout -h	133
-F	organization link --help	133
-F	organization link -h	133
-F	organization list --help	133
-F	organization list -h	133
-F	organization mine --help	133
-F	organization mine -h	133
-F	organization move --help	133
-F	organization move -h	133
-F	organization night --help	133
-F	organization night -h	133
-F	organization place --help	133
-F	organization place -h	133
-F	organization position --help	133
-F	organization position -h	133
-F	organization purpose --help	133
-F	organization purpose -h	133
-F	organization reach --help	133
-F	organization reach -h	133
-F	organization remove --help	133
-F	organization remove -h	133
-F	organization rename --help	133
-F	organization rename -h	133
-F	organization show --help	133
-F	organization show -h	133
-F	organization status --help	133
-F	organization status -h	133
-F	organization unlink --help	133
-F	organization unlink -h	133
-F	organization update --help	133
-F	organization update -h	133
-F	organization updates --help	133
-F	organization updates -h	133
-F	postal --help	134
-F	postal -h	134
-F	postal accept --help	134
-F	postal accept -h	134
-F	postal admins-may-accept --help	134
-F	postal admins-may-accept -h	134
-F	postal admins-may-accept off --help	134
-F	postal admins-may-accept off -h	134
-F	postal admins-may-accept on --help	134
-F	postal admins-may-accept on -h	134
-F	postal adopt --help	134
-F	postal adopt -h	134
-F	postal block --help	134
-F	postal block -h	134
-F	postal claim --help	134
-F	postal claim -h	134
-F	postal code --help	134
-F	postal code -h	134
-F	postal disable --help	134
-F	postal disable -h	134
-F	postal enable --help	134
-F	postal enable -h	134
-F	postal friends --help	134
-F	postal friends -h	134
-F	postal help	134
-F	postal invite --help	134
-F	postal invite -h	134
-F	postal link --help	134
-F	postal link -h	134
-F	postal link-p5 --help	134
-F	postal link-p5 -h	134
-F	postal owner-link --help	134
-F	postal owner-link -h	134
-F	postal reject --help	134
-F	postal reject -h	134
-F	postal remove --help	134
-F	postal remove -h	134
-F	postal route --help	134
-F	postal route -h	134
-F	postal send --help	134
-F	postal send -h	134
-F	postal settings --help	134
-F	postal settings -h	134
-F	postal status --help	134
-F	postal status -h	134
-F	preset list --help	135
-F	preset list -h	135
-F	preset remove --help	135
-F	preset remove -h	135
-F	preset show --help	135
-F	preset show -h	135
-F	project access off --help	136
-F	project access off -h	136
-F	project access on --help	136
-F	project access on -h	136
-F	project pin off --help	137
-F	project pin off -h	137
-F	project pin on --help	137
-F	project pin on -h	137
-F	publish client-ip --help	138
-F	publish client-ip -h	138
-F	publish env --help	139
-F	publish env -h	139
-F	publish expose --help	138
-F	publish expose -h	138
-F	publish frame --help	138
-F	publish frame -h	138
-F	publish help	138
-F	publish list --help	138
-F	publish list -h	138
-F	publish logs --help	138
-F	publish logs -h	138
-F	publish ls --help	138
-F	publish ls -h	138
-F	publish open --help	138
-F	publish open -h	138
-F	publish ps --help	138
-F	publish ps -h	138
-F	publish rm --help	138
-F	publish rm -h	138
-F	publish run --help	138
-F	publish run -h	138
-F	publish secret add --help	140
-F	publish secret add -h	140
-F	publish secret help	140
-F	publish secret list --help	140
-F	publish secret list -h	140
-F	publish secret ls --help	140
-F	publish secret ls -h	140
-F	publish secret remove --help	140
-F	publish secret remove -h	140
-F	publish secret rm --help	140
-F	publish secret rm -h	140
-F	publish secrets --help	140
-F	publish secrets -h	140
-F	publish sessions --help	138
-F	publish sessions -h	138
-F	publish start --help	138
-F	publish start -h	138
-F	publish stop --help	138
-F	publish stop -h	138
-F	publish subdomain --help	138
-F	publish subdomain -h	138
-F	publish subdomain claim --help	138
-F	publish subdomain claim -h	138
-F	publish subdomain create --help	138
-F	publish subdomain create -h	138
-F	publish subdomain delete --help	138
-F	publish subdomain delete -h	138
-F	publish subdomain point --help	138
-F	publish subdomain point -h	138
-F	publish subdomain remove --help	138
-F	publish subdomain remove -h	138
-F	publish subdomain rm --help	138
-F	publish subdomain rm -h	138
-F	publish subdomain target --help	138
-F	publish subdomain target -h	138
-F	publish subdomain unclaim --help	138
-F	publish subdomain unclaim -h	138
-F	publish visibility --help	138
-F	publish visibility -h	138
-F	push device --help	141
-F	push device -h	141
-F	push device e2e --help	141
-F	push device e2e -h	141
-F	push device remove --help	141
-F	push device remove -h	141
-F	push device rm --help	141
-F	push device rm -h	141
-F	push devices --help	141
-F	push devices -h	141
-F	push e2e --help	141
-F	push e2e -h	141
-F	push e2e off --help	141
-F	push e2e off -h	141
-F	push e2e sealed-only --help	141
-F	push e2e sealed-only -h	141
-F	push e2e sealed-when-supported --help	141
-F	push e2e sealed-when-supported -h	141
-F	push help	141
-F	push log --help	141
-F	push log -h	141
-F	push ls --help	141
-F	push ls -h	141
-F	read --help	142
-F	read -h	142
-F	remind cancel --help	95
-F	remind cancel -h	95
-F	remind help	95
-F	remind list --help	95
-F	remind list -h	95
-F	remind show --help	95
-F	remind show -h	95
-F	remind snooze --help	95
-F	remind snooze -h	95
-F	reminders --help	95
-F	reminders -h	95
-F	remote --help	143
-F	remote -h	143
-F	remote help	143
-F	remote logout --help	143
-F	remote logout -h	143
-F	remote-session disable --help	144
-F	remote-session disable -h	144
-F	remote-session enable --help	144
-F	remote-session enable -h	144
-F	remote-session grant --help	144
-F	remote-session grant -h	144
-F	remote-session grants --help	144
-F	remote-session grants -h	144
-F	remote-session help	144
-F	remote-session read --help	144
-F	remote-session read -h	144
-F	remote-session revoke --help	144
-F	remote-session revoke -h	144
-F	remote-session shell --help	144
-F	remote-session shell -h	144
-F	remote-session status --help	144
-F	remote-session status -h	144
-F	remote-session write --help	144
-F	remote-session write -h	144
-F	respond --help	145
-F	respond -h	145
-F	review --help	146
-F	review -h	146
-F	review approve --help	146
-F	review approve -h	146
-F	review feedback --help	146
-F	review feedback -h	146
-F	review reject --help	146
-F	review reject -h	146
-F	root-helper help	147
-F	root-helper install-command --help	147
-F	root-helper install-command -h	147
-F	root-helper rollback --help	147
-F	root-helper rollback -h	147
-F	root-helper status --help	147
-F	root-helper status -h	147
-F	root-helper update --help	147
-F	root-helper update -h	147
-F	roster --help	148
-F	roster -h	148
-F	send-feedback cancel --help	149
-F	send-feedback cancel -h	149
-F	send-feedback help	149
-F	send-feedback list --help	149
-F	send-feedback list -h	149
-F	send-feedback retry --help	149
-F	send-feedback retry -h	149
-F	send-feedback settings --help	149
-F	send-feedback settings -h	149
-F	send-feedback show --help	149
-F	send-feedback show -h	149
-F	sessions archives --help	150
-F	sessions archives -h	150
-F	sessions compact --help	150
-F	sessions compact -h	150
-F	sessions help	150
-F	sessions list --help	150
-F	sessions list -h	150
-F	sessions live --help	150
-F	sessions live -h	150
-F	sessions ls --help	150
-F	sessions ls -h	150
-F	sessions main --help	150
-F	sessions main -h	150
-F	sessions main set --help	150
-F	sessions main set -h	150
-F	sessions new --help	150
-F	sessions new -h	150
-F	sessions open --help	150
-F	sessions open -h	150
-F	sessions past --help	150
-F	sessions past -h	150
-F	sessions set-label --help	150
-F	sessions set-label -h	150
-F	sessions show --help	150
-F	sessions show -h	150
-F	sessions spawn --help	151
-F	sessions spawn -h	151
-F	sessions stop --help	150
-F	sessions stop -h	150
-F	settings set --help	152
-F	settings set -h	152
-F	setup agent-reports --help	153
-F	setup agent-reports -h	153
-F	setup chief-of-staff --help	153
-F	setup chief-of-staff -h	153
-F	setup dismiss-offer --help	153
-F	setup dismiss-offer -h	153
-F	setup help	153
-F	setup hide --help	153
-F	setup hide -h	153
-F	setup kessel --help	153
-F	setup kessel -h	153
-F	setup kessel-welcome --help	153
-F	setup kessel-welcome -h	153
-F	setup restart --help	153
-F	setup restart -h	153
-F	setup show --help	153
-F	setup show -h	153
-F	setup skip --help	153
-F	setup skip -h	153
-F	sidecar access --help	154
-F	sidecar access -h	154
-F	sidecar access off --help	154
-F	sidecar access off -h	154
-F	sidecar access on --help	154
-F	sidecar access on -h	154
-F	sidecar access status --help	154
-F	sidecar access status -h	154
-F	sidecar archive --help	154
-F	sidecar archive -h	154
-F	sidecar help	154
-F	sidecar interrupt --help	154
-F	sidecar interrupt -h	154
-F	sidecar land --help	154
-F	sidecar land -h	154
-F	sidecar list --help	154
-F	sidecar list -h	154
-F	sidecar ls --help	154
-F	sidecar ls -h	154
-F	sidecar new --help	154
-F	sidecar new -h	154
-F	sidecar retire --help	154
-F	sidecar retire -h	154
-F	sidecar review --help	154
-F	sidecar review -h	154
-F	sidecar stop --help	154
-F	sidecar stop -h	154
-F	signal --help	155
-F	signal -h	155
-F	sim appearance --help	156
-F	sim appearance -h	156
-F	sim boot --help	156
-F	sim boot -h	156
-F	sim button --help	156
-F	sim button -h	156
-F	sim devices --help	156
-F	sim devices -h	156
-F	sim erase --help	156
-F	sim erase -h	156
-F	sim help	156
-F	sim install --help	156
-F	sim install -h	156
-F	sim key --help	156
-F	sim key -h	156
-F	sim kill --help	156
-F	sim kill -h	156
-F	sim launch --help	156
-F	sim launch -h	156
-F	sim list-devices --help	156
-F	sim list-devices -h	156
-F	sim location --help	156
-F	sim location -h	156
-F	sim log --help	156
-F	sim log -h	156
-F	sim logs --help	156
-F	sim logs -h	156
-F	sim open --help	156
-F	sim open -h	156
-F	sim open-url --help	156
-F	sim open-url -h	156
-F	sim rotate --help	156
-F	sim rotate -h	156
-F	sim screenshot --help	156
-F	sim screenshot -h	156
-F	sim shot --help	156
-F	sim shot -h	156
-F	sim start --help	156
-F	sim start -h	156
-F	sim status --help	156
-F	sim status -h	156
-F	sim stop --help	156
-F	sim stop -h	156
-F	sim swipe --help	156
-F	sim swipe -h	156
-F	sim swipe down --help	156
-F	sim swipe down -h	156
-F	sim swipe left --help	156
-F	sim swipe left -h	156
-F	sim swipe right --help	156
-F	sim swipe right -h	156
-F	sim swipe up --help	156
-F	sim swipe up -h	156
-F	sim tap --help	156
-F	sim tap -h	156
-F	sim terminate --help	156
-F	sim terminate -h	156
-F	sim tree --help	156
-F	sim tree -h	156
-F	sim type --help	156
-F	sim type -h	156
-F	sim wait --help	156
-F	sim wait -h	156
-F	skills --help	157
-F	skills -h	157
-F	skills create --help	157
-F	skills create -h	157
-F	skills delete --help	157
-F	skills delete -h	157
-F	skills list --help	157
-F	skills list -h	157
-F	skills profile --help	157
-F	skills profile -h	157
-F	skills regenerate --help	157
-F	skills regenerate -h	157
-F	skills remove --help	157
-F	skills remove -h	157
-C	skin --help	158	159
-C	skin -h	158	159
-C	skin front-door --help	158	159
-C	skin front-door -h	158	159
-C	skin front-door connect --help	158	159
-C	skin front-door connect -h	158	159
-C	skin front-door direct --help	158	159
-C	skin front-door direct -h	158	159
-C	skin frontdoor --help	158	159
-C	skin frontdoor -h	158	159
-C	skin grant --help	158	159
-C	skin grant -h	158	159
-C	skin grant add --help	158	159
-C	skin grant add -h	158	159
-C	skin grant copy-host --help	158	159
-C	skin grant copy-host -h	158	159
-C	skin grant copyhost --help	158	159
-C	skin grant copyhost -h	158	159
-C	skin grant create --help	158	159
-C	skin grant create -h	158	159
-C	skin grant delete --help	158	159
-C	skin grant delete -h	158	159
-C	skin grant hook --help	158	159
-C	skin grant hook -h	158	159
-C	skin grant hooks --help	158	159
-C	skin grant hooks -h	158	159
-C	skin grant hooks log --help	158	159
-C	skin grant hooks log -h	158	159
-C	skin grant hooks reconcile --help	158	159
-C	skin grant hooks reconcile -h	158	159
-C	skin grant hooks retry --help	158	159
-C	skin grant hooks retry -h	158	159
-C	skin grant hooks skip --help	158	159
-C	skin grant hooks skip -h	158	159
-C	skin grant hooks status --help	158	159
-C	skin grant hooks status -h	158	159
-C	skin grant hooks target --help	158	159
-C	skin grant hooks target -h	158	159
-C	skin grant list --help	158	159
-C	skin grant list -h	158	159
-C	skin grant remove --help	158	159
-C	skin grant remove -h	158	159
-C	skin grant revoke --help	158	159
-C	skin grant revoke -h	158	159
-C	skin grant rm --help	158	159
-C	skin grant rm -h	158	159
-C	skin grant role --help	158	159
-C	skin grant role -h	158	159
-C	skin grant set --help	158	159
-C	skin grant set -h	158	159
-C	skin grant update --help	158	159
-C	skin grant update -h	158	159
-C	skin grants --help	158	159
-C	skin grants -h	158	159
-C	skin hydra --help	158	159
-C	skin hydra -h	158	159
-C	skin hydra off --help	158	159
-C	skin hydra off -h	158	159
-C	skin hydra on --help	158	159
-C	skin hydra on -h	158	159
-C	skin role --help	158	159
-C	skin role -h	158	159
-C	skin role add --help	158	159
-C	skin role add -h	158	159
-C	skin role create --help	158	159
-C	skin role create -h	158	159
-C	skin role folders --help	158	159
-C	skin role folders -h	158	159
-C	skin role list --help	158	159
-C	skin role list -h	158	159
-C	skin role paths --help	158	159
-C	skin role paths -h	158	159
-C	skin role remove --help	158	159
-C	skin role remove -h	158	159
-C	skin role rm --help	158	159
-C	skin role rm -h	158	159
-C	skin role room --help	158	159
-C	skin role room -h	158	159
-C	skin role suggest --help	158	159
-C	skin role suggest -h	158	159
-C	skin role suggestions --help	158	159
-C	skin role suggestions -h	158	159
-C	skin role templates --help	158	159
-C	skin role templates -h	158	159
-C	skin role update --help	158	159
-C	skin role update -h	158	159
-C	skin roles --help	158	159
-C	skin roles -h	158	159
-C	skin user --help	158	159
-C	skin user -h	158	159
-C	skin user add --help	158	159
-C	skin user add -h	158	159
-C	skin user agent --help	158	159
-C	skin user agent -h	158	159
-C	skin user chat --help	158	159
-C	skin user chat -h	158	159
-C	skin user email --help	158	159
-C	skin user email -h	158	159
-C	skin user full-name --help	158	159
-C	skin user full-name -h	158	159
-C	skin user fullname --help	158	159
-C	skin user fullname -h	158	159
-C	skin user image --help	158	159
-C	skin user image -h	158	159
-C	skin user import --help	158	159
-C	skin user import -h	158	159
-C	skin user invite --help	158	159
-C	skin user invite -h	158	159
-C	skin user list --help	158	159
-C	skin user list -h	158	159
-C	skin user meta --help	158	159
-C	skin user meta -h	158	159
-C	skin user password --help	158	159
-C	skin user password -h	158	159
-C	skin user remove --help	158	159
-C	skin user remove -h	158	159
-C	skin user reset --help	158	159
-C	skin user reset -h	158	159
-C	skin user rm --help	158	159
-C	skin user rm -h	158	159
-C	skin user role --help	158	159
-C	skin user role -h	158	159
-C	skin user rooms --help	158	159
-C	skin user rooms -h	158	159
-C	skin user rooms-ok --help	158	159
-C	skin user rooms-ok -h	158	159
-C	skin user sessions --help	158	159
-C	skin user sessions -h	158	159
-C	skin user show --help	158	159
-C	skin user show -h	158	159
-C	skin user unassign --help	158	159
-C	skin user unassign -h	158	159
-C	skin user unlock --help	158	159
-C	skin user unlock -h	158	159
-C	skin users --help	158	159
-C	skin users -h	158	159
-F	skin-token --help	160
-F	skin-token -h	160
-F	skin-token create --help	160
-F	skin-token create -h	160
-F	skin-token list --help	160
-F	skin-token list -h	160
-F	skin-token revoke --help	160
-F	skin-token revoke -h	160
-F	skin-token rooms --help	160
-F	skin-token rooms -h	160
-F	source --help	161
-F	source -h	161
-F	sources access --help	161
-F	sources access -h	161
-F	sources access off --help	161
-F	sources access off -h	161
-F	sources access on --help	161
-F	sources access on -h	161
-F	sources add --help	162
-F	sources add -h	162
-F	sources approve --help	161
-F	sources approve -h	161
-F	sources edit --help	163
-F	sources edit -h	163
-F	sources help	161
-F	sources list --help	164
-F	sources list -h	164
-F	sources ls --help	161
-F	sources ls -h	161
-F	sources mute --help	161
-F	sources mute -h	161
-F	sources pause --help	161
-F	sources pause -h	161
-F	sources pin --help	161
-F	sources pin -h	161
-F	sources propose --help	165
-F	sources propose -h	165
-F	sources refresh --help	161
-F	sources refresh -h	161
-F	sources remove --help	161
-F	sources remove -h	161
-F	sources resume --help	161
-F	sources resume -h	161
-F	sources rm --help	161
-F	sources rm -h	161
-F	sources secret --help	161
-F	sources secret -h	161
-F	sources show --help	164
-F	sources show -h	164
-F	sources simulate --help	161
-F	sources simulate -h	161
-F	sources status --help	161
-F	sources status -h	161
-F	sources trigger --help	161
-F	sources trigger -h	161
-F	sources trigger add --help	161
-F	sources trigger add -h	161
-F	sources trigger approve --help	161
-F	sources trigger approve -h	161
-F	sources trigger edit --help	161
-F	sources trigger edit -h	161
-F	sources trigger help	166
-F	sources trigger list --help	161
-F	sources trigger list -h	161
-F	sources trigger log --help	161
-F	sources trigger log -h	161
-F	sources trigger ls --help	161
-F	sources trigger ls -h	161
-F	sources trigger pause --help	161
-F	sources trigger pause -h	161
-F	sources trigger propose --help	161
-F	sources trigger propose -h	161
-F	sources trigger remove --help	161
-F	sources trigger remove -h	161
-F	sources trigger resume --help	161
-F	sources trigger resume -h	161
-F	sources trigger rm --help	161
-F	sources trigger rm -h	161
-F	sources trigger show --help	161
-F	sources trigger show -h	161
-F	sources trigger test --help	161
-F	sources trigger test -h	161
-F	sources triggers --help	161
-F	sources triggers -h	161
-F	sources try --help	167
-F	sources try -h	167
-F	sources unmute --help	161
-F	sources unmute -h	161
-F	sources unpin --help	161
-F	sources unpin -h	161
-F	state --help	168
-F	state -h	168
-F	status --help	169
-F	status -h	169
-F	store batch --help	170
-F	store batch -h	170
-F	store blob --help	170
-F	store blob -h	170
-F	store changes --help	170
-F	store changes -h	170
-F	store create --help	170
-F	store create -h	170
-F	store delete --help	170
-F	store delete -h	170
-F	store drop --help	170
-F	store drop -h	170
-F	store export --help	170
-F	store export -h	170
-F	store get --help	170
-F	store get -h	170
-F	store grant --help	170
-F	store grant -h	170
-F	store grants --help	170
-F	store grants -h	170
-F	store history --help	170
-F	store history -h	170
-F	store list --help	170
-F	store list -h	170
-F	store ls --help	170
-F	store ls -h	170
-F	store patch --help	170
-F	store patch -h	170
-F	store put --help	170
-F	store put -h	170
-F	store query --help	170
-F	store query -h	170
-F	store restore --help	170
-F	store restore -h	170
-F	store revoke --help	170
-F	store revoke -h	170
-F	store rm --help	170
-F	store rm -h	170
-F	store snapshot --help	170
-F	store snapshot -h	170
-F	terminal --help	171
-F	terminal -h	171
-F	terminal read --help	172
-F	terminal read -h	172
-F	terminal spawn --help	173
-F	terminal spawn -h	173
-F	terminal write --help	174
-F	terminal write -h	174
-F	thread ask --help	175
-F	thread ask -h	175
-F	thread delete --help	175
-F	thread delete -h	175
-F	thread dismiss --help	175
-F	thread dismiss -h	175
-F	thread export --help	175
-F	thread export -h	175
-F	thread import --help	175
-F	thread import -h	175
-F	thread imports --help	175
-F	thread imports -h	175
-F	thread void --help	175
-F	thread void -h	175
-F	thread withdraw --help	175
-F	thread withdraw -h	175
-F	tickets --help	176
-F	tickets -h	176
-F	tunnel boot-status --help	177
-F	tunnel boot-status -h	177
-F	tunnel boot-status compat --help	177
-F	tunnel boot-status compat -h	177
-F	tunnel boot-status ghost --help	177
-F	tunnel boot-status ghost -h	177
-F	tunnel disable --help	177
-F	tunnel disable -h	177
-F	tunnel enable --help	177
-F	tunnel enable -h	177
-F	tunnel forget --help	177
-F	tunnel forget -h	177
-F	tunnel help	177
-F	tunnel release --help	177
-F	tunnel release -h	177
-F	tunnel start --help	177
-F	tunnel start -h	177
-F	tunnel status --help	177
-F	tunnel status -h	177
-F	tunnel stop --help	177
-F	tunnel stop -h	177
-F	tunnel subdomains --help	177
-F	tunnel subdomains -h	177
-F	tunnel switch --help	177
-F	tunnel switch -h	177
-F	update --help	178
-F	update -h	178
-F	usage help	179
-F	usage limits --help	179
-F	usage limits -h	179
-F	usage tokens --help	179
-F	usage tokens -h	179
-F	usage turns --help	179
-F	usage turns -h	179
-F	users add --help	180
-F	users add -h	180
-F	users audit --help	180
-F	users audit -h	180
-F	users help	180
-F	users list --help	180
-F	users list -h	180
-F	users pair-phone --help	180
-F	users pair-phone -h	180
-F	users phones --help	180
-F	users phones -h	180
-F	users set-can-clone --help	180
-F	users set-can-clone -h	180
-F	users set-password --help	180
-F	users set-password -h	180
-F	users set-role --help	180
-F	users set-role -h	180
-F	users share --help	180
-F	users share -h	180
-F	users shares --help	180
-F	users shares -h	180
-F	users unlock --help	180
-F	users unlock -h	180
-F	users unpair-phone --help	180
-F	users unpair-phone -h	180
-F	vault accept-from --help	181
-F	vault accept-from -h	181
-F	vault accept-from add --help	181
-F	vault accept-from add -h	181
-F	vault accept-from list --help	181
-F	vault accept-from list -h	181
-F	vault accept-from remove --help	181
-F	vault accept-from remove -h	181
-F	vault ask --help	181
-F	vault ask -h	181
-F	vault asks --help	181
-F	vault asks -h	181
-F	vault backup key --help	182
-F	vault backup key -h	182
-F	vault carry export --help	183
-F	vault carry export -h	183
-F	vault carry import --help	183
-F	vault carry import -h	183
-F	vault confirm-password set --help	184
-F	vault confirm-password set -h	184
-F	vault enable --help	185
-F	vault enable -h	185
-F	vault help	186
-F	vault incoming --help	181
-F	vault incoming -h	181
-F	vault incoming accept --help	181
-F	vault incoming accept -h	181
-F	vault incoming decline --help	181
-F	vault incoming decline -h	181
-F	vault kek rotate --help	187
-F	vault kek rotate -h	187
-F	vault ls --help	188
-F	vault ls -h	188
-F	vault placement add --help	189
-F	vault placement add -h	189
-F	vault placement done --help	189
-F	vault placement done -h	189
-F	vault placement list --help	189
-F	vault placement list -h	189
-F	vault placement remove --help	189
-F	vault placement remove -h	189
-F	vault placement rm --help	189
-F	vault placement rm -h	189
-F	vault placements --help	189
-F	vault placements -h	189
-F	vault recovery rotate --help	190
-F	vault recovery rotate -h	190
-F	vault recovery show-once --help	190
-F	vault recovery show-once -h	190
-F	vault recovery status --help	190
-F	vault recovery status -h	190
-F	vault rekey --help	187
-F	vault rekey -h	187
-F	vault send-allow --help	181
-F	vault send-allow -h	181
-F	vault send-allow add --help	181
-F	vault send-allow add -h	181
-F	vault send-allow list --help	181
-F	vault send-allow list -h	181
-F	vault send-allow remove --help	181
-F	vault send-allow remove -h	181
-F	vault sent --help	181
-F	vault sent -h	181
-F	vault unsend --help	181
-F	vault unsend -h	181
-F	voice close --help	191
-F	voice close -h	191
-F	voice consent --help	191
-F	voice consent -h	191
-F	voice deafen --help	191
-F	voice deafen -h	191
-F	voice help	191
-F	voice join --help	191
-F	voice join -h	191
-F	voice kick --help	191
-F	voice kick -h	191
-F	voice leave --help	191
-F	voice leave -h	191
-F	voice list --help	191
-F	voice list -h	191
-F	voice mute --help	191
-F	voice mute -h	191
-F	voice recordings --help	191
-F	voice recordings -h	191
-F	voice rename --help	191
-F	voice rename -h	191
-F	voice repair --help	191
-F	voice repair -h	191
-F	voice rooms --help	191
-F	voice rooms -h	191
-F	voice set --help	191
-F	voice set -h	191
-F	voice set rooms --help	191
-F	voice set rooms -h	191
-F	voice settings --help	191
-F	voice settings -h	191
-F	voice status --help	191
-F	voice status -h	191
-F	voice transcript --help	191
-F	voice transcript -h	191
-F	voice transcripts --help	191
-F	voice transcripts -h	191
-F	voice transcripts list --help	191
-F	voice transcripts list -h	191
-F	voice transcripts reads --help	191
-F	voice transcripts reads -h	191
-F	voice transcripts subscribe --help	191
-F	voice transcripts subscribe -h	191
-F	voice transcripts unsubscribe --help	191
-F	voice transcripts unsubscribe -h	191
-F	voice undeafen --help	191
-F	voice undeafen -h	191
-F	voice unmute --help	191
-F	voice unmute -h	191
-F	whatsnew --help	192
-F	whatsnew -h	192
-F	who --help	193
-F	who -h	193
-F	wiki chat --help	194
-F	wiki chat -h	194
-F	wiki chat 0 --help	194
-F	wiki chat 0 -h	194
-F	wiki chat 1 --help	194
-F	wiki chat 1 -h	194
-F	wiki chat disable --help	194
-F	wiki chat disable -h	194
-F	wiki chat enable --help	194
-F	wiki chat enable -h	194
-F	wiki chat false --help	194
-F	wiki chat false -h	194
-F	wiki chat help	195
-F	wiki chat off --help	194
-F	wiki chat off -h	194
-F	wiki chat on --help	194
-F	wiki chat on -h	194
-F	wiki chat true --help	194
-F	wiki chat true -h	194
-F	wiki help	194
-F	wiki index --help	194
-F	wiki index -h	194
-F	wiki location --help	194
-F	wiki location -h	194
-F	wiki note --help	194
-F	wiki note -h	194
-F	wiki publish --help	194
-F	wiki publish -h	194
-F	wiki seed --help	194
-F	wiki seed -h	194
-F	wiki serve --help	194
-F	wiki serve -h	194
-F	wiki serve 0 --help	194
-F	wiki serve 0 -h	194
-F	wiki serve 1 --help	194
-F	wiki serve 1 -h	194
-F	wiki serve false --help	194
-F	wiki serve false -h	194
-F	wiki serve help	196
-F	wiki serve off --help	194
-F	wiki serve off -h	194
-F	wiki serve on --help	194
-F	wiki serve on -h	194
-F	wiki serve start --help	194
-F	wiki serve start -h	194
-F	wiki serve stop --help	194
-F	wiki serve stop -h	194
-F	wiki serve true --help	194
-F	wiki serve true -h	194
-F	wiki status --help	194
-F	wiki status -h	194
-F	wiki unpublish --help	194
-F	wiki unpublish -h	194
-F	work create --help	197
-F	work create -h	197
-F	work done --help	198
-F	work done -h	198
-F	work inbox --help	199
-F	work inbox -h	199
-F	work move --help	200
-F	work move -h	200
-F	work send --help	201
-F	work send -h	201
-F	workspace agent-name --help	202
-F	workspace agent-name -h	202
-F	workspace api-guest-policy --help	202
-F	workspace api-guest-policy -h	202
-F	workspace api-guest-policy get --help	202
-F	workspace api-guest-policy get -h	202
-F	workspace api-guest-policy help	203
-F	workspace api-guest-policy set --help	202
-F	workspace api-guest-policy set -h	202
-F	workspace api-host-session-cap --help	202
-F	workspace api-host-session-cap -h	202
-F	workspace api-key --help	202
-F	workspace api-key -h	202
-F	workspace api-skip-permissions --help	202
-F	workspace api-skip-permissions -h	202
-F	workspace api-skip-permissions get --help	202
-F	workspace api-skip-permissions get -h	202
-F	workspace api-skip-permissions help	204
-F	workspace api-skip-permissions set --help	202
-F	workspace api-skip-permissions set -h	202
-F	workspace cleanup --help	202
-F	workspace cleanup -h	202
-F	workspace create --help	202
-F	workspace create -h	202
-F	workspace default-model --help	202
-F	workspace default-model -h	202
-F	workspace default-model get --help	202
-F	workspace default-model get -h	202
-F	workspace default-model help	205
-F	workspace default-model set --help	202
-F	workspace default-model set -h	202
-F	workspace design-mode --help	206
-F	workspace design-mode -h	206
-F	workspace design-tab get --help	206
-F	workspace design-tab get -h	206
-F	workspace design-tab help	207
-F	workspace design-tab set --help	206
-F	workspace design-tab set -h	206
-F	workspace force-model-on-resume --help	202
-F	workspace force-model-on-resume -h	202
-F	workspace force-model-on-resume get --help	202
-F	workspace force-model-on-resume get -h	202
-F	workspace force-model-on-resume help	208
-F	workspace force-model-on-resume set --help	202
-F	workspace force-model-on-resume set -h	202
-F	workspace host-session-cell-cap --help	202
-F	workspace host-session-cell-cap -h	202
-F	workspace host-session-cell-cap get --help	202
-F	workspace host-session-cell-cap get -h	202
-F	workspace host-session-cell-cap help	209
-F	workspace host-session-cell-cap set --help	202
-F	workspace host-session-cell-cap set -h	202
-F	workspace launch --help	202
-F	workspace launch -h	202
-F	workspace list --help	202
-F	workspace list -h	202
-F	workspace mobile-tab get --help	210
-F	workspace mobile-tab get -h	210
-F	workspace mobile-tab help	211
-F	workspace mobile-tab set --help	210
-F	workspace mobile-tab set -h	210
-F	workspace open --help	202
-F	workspace open -h	202
-F	workspace preview --help	202
-F	workspace preview -h	202
-F	workspace profile --help	202
-F	workspace profile -h	202
-F	workspace remove --help	202
-F	workspace remove -h	202
-F	workspace resources --help	202
-F	workspace resources -h	202
-F	workspace resources add --help	202
-F	workspace resources add -h	202
-F	workspace resources list --help	202
-F	workspace resources list -h	202
-F	workspace resources remove --help	202
-F	workspace resources remove -h	202
-F	workspace resume-chat-args --help	202
-F	workspace resume-chat-args -h	202
-F	workspace set-agent-identity --help	202
-F	workspace set-agent-identity -h	202
-F	workspace set-agent-name --help	202
-F	workspace set-agent-name -h	202
-F	workspace set-handle --help	202
-F	workspace set-handle -h	202
-F	workspace swap-canonical --help	202
-F	workspace swap-canonical -h	202
-F	workspace triage --help	202
-F	workspace triage -h	202
-F	workspace trust forget --help	212
-F	workspace trust forget -h	212
-F	workspace trust help	212
-F	workspace trust request --help	212
-F	workspace trust request -h	212
-F	workspace trust reset --help	212
-F	workspace trust reset -h	212
-F	workspace trust status --help	212
-F	workspace trust status -h	212
-F	workspace update --help	202
-F	workspace update -h	202
-Z	zen --help	213
-Z	zen -h	213
-Z	zen agents-order --help	214
-Z	zen agents-order -h	214
-Z	zen allow --help	213
-Z	zen allow -h	213
-Z	zen data --help	215
-Z	zen data -h	215
-Z	zen data admin --help	215
-Z	zen data admin -h	215
-Z	zen data delete --help	215
-Z	zen data delete -h	215
-Z	zen data export --help	215
-Z	zen data export -h	215
-Z	zen data grant --help	215
-Z	zen data grant -h	215
-Z	zen data help	215
-Z	zen data import --help	215
-Z	zen data import -h	215
-Z	zen data list --help	215
-Z	zen data list -h	215
-Z	zen data ls --help	215
-Z	zen data ls -h	215
-Z	zen data move --help	215
-Z	zen data move -h	215
-Z	zen data mv --help	215
-Z	zen data mv -h	215
-Z	zen data restore --help	215
-Z	zen data restore -h	215
-Z	zen data revoke --help	215
-Z	zen data revoke -h	215
-Z	zen data rm --help	215
-Z	zen data rm -h	215
-Z	zen data show --help	215
-Z	zen data show -h	215
-Z	zen data unadmin --help	215
-Z	zen data unadmin -h	215
-Z	zen doctor --help	213
-Z	zen doctor -h	213
-Z	zen garden --help	213
-Z	zen garden -h	213
-Z	zen garden access --help	213
-Z	zen garden access -h	213
-Z	zen garden access g1 add --help	213
-Z	zen garden access g1 add -h	213
-Z	zen garden access g1 ask --help	213
-Z	zen garden access g1 ask -h	213
-Z	zen garden delete --help	213
-Z	zen garden delete -h	213
-Z	zen garden help	213
-Z	zen garden history --help	213
-Z	zen garden history -h	213
-Z	zen garden list --help	213
-Z	zen garden list -h	213
-Z	zen garden lock --help	213
-Z	zen garden lock -h	213
-Z	zen garden new --help	213
-Z	zen garden new -h	213
-Z	zen garden put --help	213
-Z	zen garden put -h	213
-Z	zen garden rename --help	213
-Z	zen garden rename -h	213
-Z	zen garden reorder --help	213
-Z	zen garden reorder -h	213
-Z	zen garden template --help	213
-Z	zen garden template -h	213
-Z	zen garden unlock --help	213
-Z	zen garden unlock -h	213
-Z	zen gardens --help	213
-Z	zen gardens -h	213
-Z	zen grant --help	213
-Z	zen grant -h	213
-Z	zen grants --help	213
-Z	zen grants -h	213
-Z	zen guide --help	216
-Z	zen guide -h	216
-Z	zen guide example --help	216
-Z	zen guide example -h	216
-Z	zen guide examples --help	216
-Z	zen guide examples -h	216
-Z	zen help	213
-Z	zen history --help	213
-Z	zen history -h	213
-Z	zen inspect --help	213
-Z	zen inspect -h	213
-Z	zen links --help	217
-Z	zen links -h	217
-Z	zen links forget --help	217
-Z	zen links forget -h	217
-Z	zen news --help	213
-Z	zen news -h	213
-Z	zen news seen --help	213
-Z	zen news seen -h	213
-Z	zen pages --help	213
-Z	zen pages -h	213
-Z	zen path --help	213
-Z	zen path -h	213
-Z	zen proposal --help	213
-Z	zen proposal -h	213
-Z	zen proposals --help	213
-Z	zen proposals -h	213
-Z	zen proposals approve --help	213
-Z	zen proposals approve -h	213
-Z	zen proposals list --help	213
-Z	zen proposals list -h	213
-Z	zen proposals reject --help	213
-Z	zen proposals reject -h	213
-Z	zen proposals show --help	213
-Z	zen proposals show -h	213
-Z	zen reload --help	213
-Z	zen reload -h	213
-Z	zen reset --help	213
-Z	zen reset -h	213
-Z	zen sync --help	213
-Z	zen sync -h	213
-Z	zen sync g1 keep-previous --help	213
-Z	zen sync g1 keep-previous -h	213
-Z	zen sync g1 on --help	213
-Z	zen sync g1 on -h	213
-Z	zen sync g1 preview --help	213
-Z	zen sync g1 preview -h	213
-Z	zen sync g1 undo --help	213
-Z	zen sync g1 undo -h	213
-Z	zen theme --help	213
-Z	zen theme -h	213
-Z	zen theme help	213
-Z	zen theme list --help	213
-Z	zen theme list -h	213
-Z	zen theme new --help	213
-Z	zen theme new -h	213
-Z	zen theme next --help	213
-Z	zen theme next -h	213
-Z	zen theme prev --help	213
-Z	zen theme prev -h	213
-Z	zen theme set --help	213
-Z	zen theme set -h	213
-Z	zen themes --help	213
-Z	zen themes -h	213
-Z	zen validate --help	218
-Z	zen validate -h	218
-Z	zen widget --help	213
-Z	zen widget -h	213
-Z	zen widget allow --help	213
-Z	zen widget allow -h	213
-Z	zen widget apply --help	219
-Z	zen widget apply -h	219
-Z	zen widget claim --help	213
-Z	zen widget claim -h	213
-Z	zen widget delete --help	220
-Z	zen widget delete -h	220
-Z	zen widget errors --help	221
-Z	zen widget errors -h	221
-Z	zen widget grant --help	213
-Z	zen widget grant -h	213
-Z	zen widget help	213
-Z	zen widget history --help	213
-Z	zen widget history -h	213
-Z	zen widget list --help	213
-Z	zen widget list -h	213
-Z	zen widget new --help	213
-Z	zen widget new -h	213
-Z	zen widget preview --help	222
-Z	zen widget preview -h	222
-Z	zen widget put --help	219
-Z	zen widget put -h	219
-Z	zen widget revoke --help	213
-Z	zen widget revoke -h	213
-Z	zen widget show --help	223
-Z	zen widget show -h	223
-Z	zen widget sign --help	213
-Z	zen widget sign -h	213
-Z	zen widgets --help	213
-Z	zen widgets -h	213
+F	hostchat app-space --help	99
+F	hostchat app-space -h	99
+F	hostchat app-space bind --help	99
+F	hostchat app-space bind -h	99
+F	hostchat app-space governance --help	99
+F	hostchat app-space governance -h	99
+F	hostchat app-space list --help	99
+F	hostchat app-space list -h	99
+F	hostchat app-space recording --help	100
+F	hostchat app-space recording -h	100
+F	hostchat app-space recording-lock --help	100
+F	hostchat app-space recording-lock -h	100
+F	hostchat app-space unbind --help	99
+F	hostchat app-space unbind -h	99
+F	hostchat app-spaces --help	99
+F	hostchat app-spaces -h	99
+F	hostchat app-url --help	99
+F	hostchat app-url -h	99
+F	hostchat app-url clear --help	99
+F	hostchat app-url clear -h	99
+F	hostchat app-url set --help	99
+F	hostchat app-url set -h	99
+F	hostchat app-url show --help	99
+F	hostchat app-url show -h	99
+F	hostchat approvals approve --help	99
+F	hostchat approvals approve -h	99
+F	hostchat approvals deny --help	99
+F	hostchat approvals deny -h	99
+F	hostchat approvals list --help	99
+F	hostchat approvals list -h	99
+F	hostchat backup --help	99
+F	hostchat backup -h	99
+F	hostchat backups --help	99
+F	hostchat backups -h	99
+F	hostchat behalf --help	99
+F	hostchat behalf -h	99
+F	hostchat config --help	99
+F	hostchat config -h	99
+F	hostchat config set --help	99
+F	hostchat config set -h	99
+F	hostchat config set approvals.by --help	99
+F	hostchat config set approvals.by -h	99
+F	hostchat config set approvals_by --help	99
+F	hostchat config set approvals_by -h	99
+F	hostchat config set chat.default_space --help	99
+F	hostchat config set chat.default_space -h	99
+F	hostchat config set default-space --help	99
+F	hostchat config set default-space -h	99
+F	hostchat config set default_space --help	99
+F	hostchat config set default_space -h	99
+F	hostchat config set public_url --help	99
+F	hostchat config set public_url -h	99
+F	hostchat config set server.public_url --help	99
+F	hostchat config set server.public_url -h	99
+F	hostchat deliveries --help	99
+F	hostchat deliveries -h	99
+F	hostchat deliveries list --help	99
+F	hostchat deliveries list -h	99
+F	hostchat deliveries reset --help	99
+F	hostchat deliveries reset -h	99
+F	hostchat deliveries set --help	99
+F	hostchat deliveries set -h	99
+F	hostchat delivery --help	99
+F	hostchat delivery -h	99
+F	hostchat disable --help	99
+F	hostchat disable -h	99
+F	hostchat doctor --help	99
+F	hostchat doctor -h	99
+F	hostchat enable --help	99
+F	hostchat enable -h	99
+F	hostchat help	99
+F	hostchat home --help	99
+F	hostchat home -h	99
+F	hostchat home app --help	99
+F	hostchat home app -h	99
+F	hostchat home client --help	99
+F	hostchat home client -h	99
+F	hostchat home show --help	101
+F	hostchat home show -h	101
+F	hostchat job --help	99
+F	hostchat job -h	99
+F	hostchat log --help	99
+F	hostchat log -h	99
+F	hostchat media install --help	99
+F	hostchat media install -h	99
+F	hostchat media preflight --help	99
+F	hostchat media preflight -h	99
+F	hostchat media probe --help	99
+F	hostchat media probe -h	99
+F	hostchat media rebind --help	99
+F	hostchat media rebind -h	99
+F	hostchat media renew --help	99
+F	hostchat media renew -h	99
+F	hostchat media status --help	99
+F	hostchat media status -h	99
+F	hostchat media tier --help	99
+F	hostchat media tier -h	99
+F	hostchat media tier direct --help	99
+F	hostchat media tier direct -h	99
+F	hostchat media tier tunnel --help	99
+F	hostchat media tier tunnel -h	99
+F	hostchat media uninstall --help	99
+F	hostchat media uninstall -h	99
+F	hostchat media url --help	99
+F	hostchat media url -h	99
+F	hostchat meet --help	99
+F	hostchat meet -h	99
+F	hostchat meet bind --help	99
+F	hostchat meet bind -h	99
+F	hostchat meet help	99
+F	hostchat meet unbind --help	99
+F	hostchat meet unbind -h	99
+F	hostchat mirror --help	99
+F	hostchat mirror -h	99
+F	hostchat on-behalf --help	99
+F	hostchat on-behalf -h	99
+F	hostchat on-behalf approve --help	99
+F	hostchat on-behalf approve -h	99
+F	hostchat on-behalf decline --help	99
+F	hostchat on-behalf decline -h	99
+F	hostchat on-behalf list --help	99
+F	hostchat on-behalf list -h	99
+F	hostchat open --help	99
+F	hostchat open -h	99
+F	hostchat owner-session --help	102
+F	hostchat owner-session -h	102
+F	hostchat owner-sessions --help	102
+F	hostchat owner-sessions -h	102
+F	hostchat owner-sessions end --help	102
+F	hostchat owner-sessions end -h	102
+F	hostchat owner-sessions list --help	102
+F	hostchat owner-sessions list -h	102
+F	hostchat owner-sessions revoke --help	102
+F	hostchat owner-sessions revoke -h	102
+F	hostchat pass-keys --help	99
+F	hostchat pass-keys -h	99
+F	hostchat pass-keys drop-previous --help	99
+F	hostchat pass-keys drop-previous -h	99
+F	hostchat pass-keys rotate --help	99
+F	hostchat pass-keys rotate -h	99
+F	hostchat people add --help	99
+F	hostchat people add -h	99
+F	hostchat people grant --help	99
+F	hostchat people grant -h	99
+F	hostchat people list --help	99
+F	hostchat people list -h	99
+F	hostchat people remove --help	99
+F	hostchat people remove -h	99
+F	hostchat people revoke --help	99
+F	hostchat people revoke -h	99
+F	hostchat people set --help	99
+F	hostchat people set -h	99
+F	hostchat people update --help	99
+F	hostchat people update -h	99
+F	hostchat preflight --help	99
+F	hostchat preflight -h	99
+F	hostchat purge --help	99
+F	hostchat purge -h	99
+F	hostchat reconfigure --help	99
+F	hostchat reconfigure -h	99
+F	hostchat recording disable --help	100
+F	hostchat recording disable -h	100
+F	hostchat recording enable --help	100
+F	hostchat recording enable -h	100
+F	hostchat recording help	100
+F	hostchat recording install --help	100
+F	hostchat recording install -h	100
+F	hostchat recording policies --help	100
+F	hostchat recording policies -h	100
+F	hostchat recording policy --help	100
+F	hostchat recording policy -h	100
+F	hostchat recording policy set --help	100
+F	hostchat recording policy set -h	100
+F	hostchat recording preflight --help	100
+F	hostchat recording preflight -h	100
+F	hostchat recording status --help	100
+F	hostchat recording status -h	100
+F	hostchat recording uninstall --help	100
+F	hostchat recording uninstall -h	100
+F	hostchat recovery-key --help	99
+F	hostchat recovery-key -h	99
+F	hostchat restart --help	99
+F	hostchat restart -h	99
+F	hostchat restore --help	99
+F	hostchat restore -h	99
+F	hostchat rollback --help	99
+F	hostchat rollback -h	99
+F	hostchat rotate-master --help	99
+F	hostchat rotate-master -h	99
+F	hostchat ship --help	99
+F	hostchat ship -h	99
+F	hostchat ship box-backup --help	99
+F	hostchat ship box-backup -h	99
+F	hostchat ship dir --help	99
+F	hostchat ship dir -h	99
+F	hostchat ship none --help	99
+F	hostchat ship none -h	99
+F	hostchat status --help	99
+F	hostchat status -h	99
+F	hostchat uninstall --help	99
+F	hostchat uninstall -h	99
+F	hostchat upgrade --help	99
+F	hostchat upgrade -h	99
+F	hostchat user --help	99
+F	hostchat user -h	99
+F	hostchat users --help	99
+F	hostchat users -h	99
+F	hostchat users help	99
+F	hostchat users invite --help	99
+F	hostchat users invite -h	99
+F	hostchat users list --help	99
+F	hostchat users list -h	99
+F	hostchat users owner --help	99
+F	hostchat users owner -h	99
+F	hostchat users reactivate --help	99
+F	hostchat users reactivate -h	99
+F	hostchat users reset --help	99
+F	hostchat users reset -h	99
+F	hostchat users revoke --help	99
+F	hostchat users revoke -h	99
+F	hostchat users role --help	99
+F	hostchat users role -h	99
+F	hostmail acl grant --help	103
+F	hostmail acl grant -h	103
+F	hostmail acl revoke --help	103
+F	hostmail acl revoke -h	103
+F	hostmail acl show --help	103
+F	hostmail acl show -h	103
+F	hostmail approvals approve --help	104
+F	hostmail approvals approve -h	104
+F	hostmail approvals deny --help	104
+F	hostmail approvals deny -h	104
+F	hostmail approvals list --help	104
+F	hostmail approvals list -h	104
+F	hostmail approvals save --help	104
+F	hostmail approvals save -h	104
+F	hostmail approvals show --help	104
+F	hostmail approvals show -h	104
+F	hostmail autoconfig apply --help	105
+F	hostmail autoconfig apply -h	105
+F	hostmail autoconfig show --help	105
+F	hostmail autoconfig show -h	105
+F	hostmail calendar create --help	106
+F	hostmail calendar create -h	106
+F	hostmail calendar rename --help	106
+F	hostmail calendar rename -h	106
+F	hostmail calendar shares --help	106
+F	hostmail calendar shares -h	106
+F	hostmail calendar sharing --help	106
+F	hostmail calendar sharing -h	106
+F	hostmail calendar unshare --help	106
+F	hostmail calendar unshare -h	106
+F	hostmail cert names issue --help	107
+F	hostmail cert names issue -h	107
+F	hostmail cert names list --help	107
+F	hostmail cert names list -h	107
+F	hostmail cert names renew --help	107
+F	hostmail cert names renew -h	107
+F	hostmail domain add --help	108
+F	hostmail domain add -h	108
+F	hostmail domain check --help	108
+F	hostmail domain check -h	108
+F	hostmail domain list --help	108
+F	hostmail domain list -h	108
+F	hostmail domain remove --help	108
+F	hostmail domain remove -h	108
+F	hostmail domain show --help	108
+F	hostmail domain show -h	108
+F	hostmail group add --help	109
+F	hostmail group add -h	109
+F	hostmail group create --help	109
+F	hostmail group create -h	109
+F	hostmail group delete --help	109
+F	hostmail group delete -h	109
+F	hostmail group list --help	109
+F	hostmail group list -h	109
+F	hostmail group remove --help	109
+F	hostmail group remove -h	109
+F	hostmail group show --help	109
+F	hostmail group show -h	109
+F	hostmail list create --help	110
+F	hostmail list create -h	110
+F	hostmail list delete --help	110
+F	hostmail list delete -h	110
+F	hostmail list members --help	110
+F	hostmail list members -h	110
+F	hostmail list members add --help	110
+F	hostmail list members add -h	110
+F	hostmail list members remove --help	110
+F	hostmail list members remove -h	110
+F	hostmail list show --help	110
+F	hostmail list show -h	110
+F	hostmail outbound dane --help	111
+F	hostmail outbound dane -h	111
+F	hostmail outbound dane on --help	111
+F	hostmail outbound dane on -h	111
+F	hostmail outbound show --help	111
+F	hostmail outbound show -h	111
+F	hostmail queue drop --help	112
+F	hostmail queue drop -h	112
+F	hostmail queue list --help	112
+F	hostmail queue list -h	112
+F	hostmail queue retry --help	112
+F	hostmail queue retry -h	112
+F	hostmail spam allow --help	113
+F	hostmail spam allow -h	113
+F	hostmail spam block --help	113
+F	hostmail spam block -h	113
+F	hostmail spam ham --help	113
+F	hostmail spam ham -h	113
+F	hostmail spam quarantine --help	113
+F	hostmail spam quarantine -h	113
+F	hostmail spam quarantine discard --help	113
+F	hostmail spam quarantine discard -h	113
+F	hostmail spam quarantine list --help	113
+F	hostmail spam quarantine list -h	113
+F	hostmail spam quarantine release --help	113
+F	hostmail spam quarantine release -h	113
+F	hostmail spam spam --help	113
+F	hostmail spam spam -h	113
+F	inbox archive --help	114
+F	inbox archive -h	114
+F	inbox compose --help	114
+F	inbox compose -h	114
+F	inbox delete --help	114
+F	inbox delete -h	114
+F	inbox folders --help	114
+F	inbox folders -h	114
+F	inbox list --help	114
+F	inbox list -h	114
+F	inbox move --help	114
+F	inbox move -h	114
+F	inbox read --help	114
+F	inbox read -h	114
+F	inbox respond --help	114
+F	inbox respond -h	114
+F	inbox search --help	114
+F	inbox search -h	114
+F	job add --help	115
+F	job add -h	115
+F	job delete --help	115
+F	job delete -h	115
+F	job disable --help	115
+F	job disable -h	115
+F	job edit --help	115
+F	job edit -h	115
+F	job enable --help	115
+F	job enable -h	115
+F	job help	115
+F	job kill --help	115
+F	job kill -h	115
+F	job list --help	115
+F	job list -h	115
+F	job log --help	115
+F	job log -h	115
+F	job logs --help	115
+F	job logs -h	115
+F	job ls --help	115
+F	job ls -h	115
+F	job pause --help	115
+F	job pause -h	115
+F	job remove --help	115
+F	job remove -h	115
+F	job resume --help	115
+F	job resume -h	115
+F	job rm --help	115
+F	job rm -h	115
+F	job run --help	115
+F	job run -h	115
+F	job run-now --help	115
+F	job run-now -h	115
+F	job show --help	115
+F	job show -h	115
+F	jobs --help	115
+F	jobs -h	115
+F	llm account --help	116
+F	llm account -h	116
+F	llm accounts --help	116
+F	llm accounts -h	116
+F	llm help	116
+F	llm token --help	116
+F	llm token -h	116
+F	llm tokens --help	116
+F	llm tokens -h	116
+F	llm tokens add --help	116
+F	llm tokens add -h	116
+F	llm tokens add-key --help	116
+F	llm tokens add-key -h	116
+F	llm tokens auto-next --help	116
+F	llm tokens auto-next -h	116
+F	llm tokens auto-rotate --help	116
+F	llm tokens auto-rotate -h	116
+F	llm tokens clear-default --help	116
+F	llm tokens clear-default -h	116
+F	llm tokens for --help	116
+F	llm tokens for -h	116
+F	llm tokens help	116
+F	llm tokens list --help	116
+F	llm tokens list -h	116
+F	llm tokens login --help	116
+F	llm tokens login -h	116
+F	llm tokens ls --help	116
+F	llm tokens ls -h	116
+F	llm tokens next --help	116
+F	llm tokens next -h	116
+F	llm tokens pin --help	116
+F	llm tokens pin -h	116
+F	llm tokens pins --help	116
+F	llm tokens pins -h	116
+F	llm tokens refresh --help	116
+F	llm tokens refresh -h	116
+F	llm tokens remove --help	116
+F	llm tokens remove -h	116
+F	llm tokens rename --help	116
+F	llm tokens rename -h	116
+F	llm tokens rm --help	116
+F	llm tokens rm -h	116
+F	llm tokens status --help	116
+F	llm tokens status -h	116
+F	llm tokens storage --help	116
+F	llm tokens storage -h	116
+F	llm tokens storage files --help	116
+F	llm tokens storage files -h	116
+F	llm tokens storage vault --help	116
+F	llm tokens storage vault -h	116
+F	llm tokens switch --help	116
+F	llm tokens switch -h	116
+F	llm tokens unpin --help	116
+F	llm tokens unpin -h	116
+F	llm tokens usage --help	116
+F	llm tokens usage -h	116
+F	llm tokens use --help	116
+F	llm tokens use -h	116
+F	mail access grant --help	117
+F	mail access grant -h	117
+F	mail access level --help	117
+F	mail access level -h	117
+F	mail access manage --help	117
+F	mail access manage -h	117
+F	mail access primary --help	117
+F	mail access primary -h	117
+F	mail access revoke --help	117
+F	mail access revoke -h	117
+F	mail addresses --help	118
+F	mail addresses -h	118
+F	mail archive --help	119
+F	mail archive -h	119
+F	mail create --help	120
+F	mail create -h	120
+F	mail external --help	121
+F	mail external -h	121
+F	mail external add --help	121
+F	mail external add -h	121
+F	mail external calendars --help	121
+F	mail external calendars -h	121
+F	mail external grant --help	121
+F	mail external grant -h	121
+F	mail external list --help	121
+F	mail external list -h	121
+F	mail external relink --help	121
+F	mail external relink -h	121
+F	mail external remove --help	121
+F	mail external remove -h	121
+F	mail external revoke --help	121
+F	mail external revoke -h	121
+F	mail external upgrade --help	121
+F	mail external upgrade -h	121
+F	mail flag --help	119
+F	mail flag -h	119
+F	mail folder --help	119
+F	mail folder -h	119
+F	mail folder create --help	119
+F	mail folder create -h	119
+F	mail folder list --help	119
+F	mail folder list -h	119
+F	mail folder rename --help	119
+F	mail folder rename -h	119
+F	mail forward add --help	122
+F	mail forward add -h	122
+F	mail forward pause --help	122
+F	mail forward pause -h	122
+F	mail forward resume --help	122
+F	mail forward resume -h	122
+F	mail forward rm --help	122
+F	mail forward rm -h	122
+F	mail forward set --help	122
+F	mail forward set -h	122
+F	mail forward show --help	122
+F	mail forward show -h	122
+F	mail forward unset --help	122
+F	mail forward unset -h	122
+F	mail link add --help	121
+F	mail link add -h	121
+F	mail link calendars --help	121
+F	mail link calendars -h	121
+F	mail link grant --help	121
+F	mail link grant -h	121
+F	mail link list --help	121
+F	mail link list -h	121
+F	mail link relink --help	121
+F	mail link relink -h	121
+F	mail link remove --help	121
+F	mail link remove -h	121
+F	mail link revoke --help	121
+F	mail link revoke -h	121
+F	mail link upgrade --help	121
+F	mail link upgrade -h	121
+F	mail list --help	118
+F	mail list -h	118
+F	mail move --help	119
+F	mail move -h	119
+F	mail oauth-config clear --help	123
+F	mail oauth-config clear -h	123
+F	mail oauth-config set --help	123
+F	mail oauth-config set -h	123
+F	mail oauth-config show --help	123
+F	mail oauth-config show -h	123
+F	mail outbox cancel --help	124
+F	mail outbox cancel -h	124
+F	mail reader archive --help	125
+F	mail reader archive -h	125
+F	mail reader attachment --help	125
+F	mail reader attachment -h	125
+F	mail reader delete --help	125
+F	mail reader delete -h	125
+F	mail reader draft --help	125
+F	mail reader draft -h	125
+F	mail reader draft-discard --help	125
+F	mail reader draft-discard -h	125
+F	mail reader draft-save --help	125
+F	mail reader draft-save -h	125
+F	mail reader draft-send --help	125
+F	mail reader draft-send -h	125
+F	mail reader draft-show --help	125
+F	mail reader draft-show -h	125
+F	mail reader drafts --help	125
+F	mail reader drafts -h	125
+F	mail reader flag --help	125
+F	mail reader flag -h	125
+F	mail reader folders --help	125
+F	mail reader folders -h	125
+F	mail reader help	125
+F	mail reader inboxes --help	125
+F	mail reader inboxes -h	125
+F	mail reader log --help	125
+F	mail reader log -h	125
+F	mail reader messages --help	125
+F	mail reader messages -h	125
+F	mail reader move --help	125
+F	mail reader move -h	125
+F	mail reader reply --help	125
+F	mail reader reply -h	125
+F	mail reader send --help	125
+F	mail reader send -h	125
+F	mail reader show --help	125
+F	mail reader show -h	125
+F	mail reader thread --help	125
+F	mail reader thread -h	125
+F	migrate approve --help	126
+F	migrate approve -h	126
+F	migrate export-secrets --help	127
+F	migrate export-secrets -h	127
+F	migrate help	127
+F	migrate import-secrets --help	127
+F	migrate import-secrets -h	127
+F	migrate import-secrets begin --help	127
+F	migrate import-secrets begin -h	127
+F	migrate status --help	127
+F	migrate status -h	127
+F	mode --help	128
+F	mode -h	128
+F	msg verify --help	129
+F	msg verify -h	129
+F	msg who --help	130
+F	msg who -h	130
+F	notifications email --help	131
+F	notifications email -h	131
+F	notifications email address --help	131
+F	notifications email address -h	131
+F	notifications email address help	131
+F	notifications email address remove --help	131
+F	notifications email address remove -h	131
+F	notifications email address rm --help	131
+F	notifications email address rm -h	131
+F	notifications email address set --help	131
+F	notifications email address set -h	131
+F	notifications email address show --help	131
+F	notifications email address show -h	131
+F	notifications email agent --help	131
+F	notifications email agent -h	131
+F	notifications email agent list --help	131
+F	notifications email agent list -h	131
+F	notifications email agent ls --help	131
+F	notifications email agent ls -h	131
+F	notifications email agent off --help	131
+F	notifications email agent off -h	131
+F	notifications email agent on --help	131
+F	notifications email agent on -h	131
+F	notifications email agents --help	131
+F	notifications email agents -h	131
+F	notifications email help	131
+F	notifications email log --help	131
+F	notifications email log -h	131
+F	notifications email relay --help	131
+F	notifications email relay -h	131
+F	notifications email relay add --help	131
+F	notifications email relay add -h	131
+F	notifications email relay list --help	131
+F	notifications email relay list -h	131
+F	notifications email relay ls --help	131
+F	notifications email relay ls -h	131
+F	notifications email relay remove --help	131
+F	notifications email relay remove -h	131
+F	notifications email relay rm --help	131
+F	notifications email relay rm -h	131
+F	notifications email relay test --help	131
+F	notifications email relay test -h	131
+F	notifications email relays --help	131
+F	notifications email relays -h	131
+F	notifications email sender --help	131
+F	notifications email sender -h	131
+F	notifications email sender add --help	131
+F	notifications email sender add -h	131
+F	notifications email sender check --help	131
+F	notifications email sender check -h	131
+F	notifications email sender list --help	131
+F	notifications email sender list -h	131
+F	notifications email sender ls --help	131
+F	notifications email sender ls -h	131
+F	notifications email sender remove --help	131
+F	notifications email sender remove -h	131
+F	notifications email sender resume --help	131
+F	notifications email sender resume -h	131
+F	notifications email sender rm --help	131
+F	notifications email sender rm -h	131
+F	notifications email sender set --help	131
+F	notifications email sender set -h	131
+F	notifications email settings --help	131
+F	notifications email settings -h	131
+F	notifications email status --help	131
+F	notifications email status -h	131
+F	notifications email suppression --help	131
+F	notifications email suppression -h	131
+F	notifications email suppressions --help	131
+F	notifications email suppressions -h	131
+F	notifications email suppressions add --help	131
+F	notifications email suppressions add -h	131
+F	notifications email suppressions list --help	131
+F	notifications email suppressions list -h	131
+F	notifications email suppressions ls --help	131
+F	notifications email suppressions ls -h	131
+F	notifications email suppressions remove --help	131
+F	notifications email suppressions remove -h	131
+F	notifications email suppressions rm --help	131
+F	notifications email suppressions rm -h	131
+F	notifications email system-sender --help	131
+F	notifications email system-sender -h	131
+F	notifications email system-sender clear --help	131
+F	notifications email system-sender clear -h	131
+F	notifications email system-sender set --help	131
+F	notifications email system-sender set -h	131
+F	notifications email system-sender show --help	131
+F	notifications email system-sender show -h	131
+F	notifications email system-sender test --help	131
+F	notifications email system-sender test -h	131
+F	notifications help	131
+F	notify email --help	132
+F	notify email -h	132
+F	notify email help	132
+F	notify email mute --help	132
+F	notify email mute -h	132
+F	notify email off --help	132
+F	notify email off -h	132
+F	notify email unmute --help	132
+F	notify email unmute -h	132
+F	notify help	132
+F	onboarding adopt --help	133
+F	onboarding adopt -h	133
+F	onboarding defer --help	133
+F	onboarding defer -h	133
+F	onboarding fresh --help	133
+F	onboarding fresh -h	133
+F	onboarding later --help	133
+F	onboarding later -h	133
+F	onboarding scan --help	133
+F	onboarding scan -h	133
+F	onboarding start-fresh --help	133
+F	onboarding start-fresh -h	133
+F	organization add --help	134
+F	organization add -h	134
+F	organization arrange --help	134
+F	organization arrange -h	134
+F	organization ask --help	134
+F	organization ask -h	134
+F	organization bulletin --help	134
+F	organization bulletin -h	134
+F	organization bulletin read --help	134
+F	organization bulletin read -h	134
+F	organization bulletin set --help	134
+F	organization bulletin set -h	134
+F	organization bulletin show --help	134
+F	organization bulletin show -h	134
+F	organization chart --help	134
+F	organization chart -h	134
+F	organization create --help	134
+F	organization create -h	134
+F	organization delete --help	134
+F	organization delete -h	134
+F	organization head --help	134
+F	organization head -h	134
+F	organization help	134
+F	organization layout --help	134
+F	organization layout -h	134
+F	organization link --help	134
+F	organization link -h	134
+F	organization list --help	134
+F	organization list -h	134
+F	organization mine --help	134
+F	organization mine -h	134
+F	organization move --help	134
+F	organization move -h	134
+F	organization night --help	134
+F	organization night -h	134
+F	organization place --help	134
+F	organization place -h	134
+F	organization position --help	134
+F	organization position -h	134
+F	organization purpose --help	134
+F	organization purpose -h	134
+F	organization reach --help	134
+F	organization reach -h	134
+F	organization remove --help	134
+F	organization remove -h	134
+F	organization rename --help	134
+F	organization rename -h	134
+F	organization show --help	134
+F	organization show -h	134
+F	organization status --help	134
+F	organization status -h	134
+F	organization unlink --help	134
+F	organization unlink -h	134
+F	organization update --help	134
+F	organization update -h	134
+F	organization updates --help	134
+F	organization updates -h	134
+F	postal --help	135
+F	postal -h	135
+F	postal accept --help	135
+F	postal accept -h	135
+F	postal admins-may-accept --help	135
+F	postal admins-may-accept -h	135
+F	postal admins-may-accept off --help	135
+F	postal admins-may-accept off -h	135
+F	postal admins-may-accept on --help	135
+F	postal admins-may-accept on -h	135
+F	postal adopt --help	135
+F	postal adopt -h	135
+F	postal block --help	135
+F	postal block -h	135
+F	postal claim --help	135
+F	postal claim -h	135
+F	postal code --help	135
+F	postal code -h	135
+F	postal disable --help	135
+F	postal disable -h	135
+F	postal enable --help	135
+F	postal enable -h	135
+F	postal friends --help	135
+F	postal friends -h	135
+F	postal help	135
+F	postal invite --help	135
+F	postal invite -h	135
+F	postal link --help	135
+F	postal link -h	135
+F	postal link-p5 --help	135
+F	postal link-p5 -h	135
+F	postal owner-link --help	135
+F	postal owner-link -h	135
+F	postal reject --help	135
+F	postal reject -h	135
+F	postal remove --help	135
+F	postal remove -h	135
+F	postal route --help	135
+F	postal route -h	135
+F	postal send --help	135
+F	postal send -h	135
+F	postal settings --help	135
+F	postal settings -h	135
+F	postal status --help	135
+F	postal status -h	135
+F	preset list --help	136
+F	preset list -h	136
+F	preset remove --help	136
+F	preset remove -h	136
+F	preset show --help	136
+F	preset show -h	136
+F	project access off --help	137
+F	project access off -h	137
+F	project access on --help	137
+F	project access on -h	137
+F	project pin off --help	138
+F	project pin off -h	138
+F	project pin on --help	138
+F	project pin on -h	138
+F	publish client-ip --help	139
+F	publish client-ip -h	139
+F	publish env --help	140
+F	publish env -h	140
+F	publish expose --help	139
+F	publish expose -h	139
+F	publish frame --help	139
+F	publish frame -h	139
+F	publish help	139
+F	publish list --help	139
+F	publish list -h	139
+F	publish logs --help	139
+F	publish logs -h	139
+F	publish ls --help	139
+F	publish ls -h	139
+F	publish open --help	139
+F	publish open -h	139
+F	publish ps --help	139
+F	publish ps -h	139
+F	publish rm --help	139
+F	publish rm -h	139
+F	publish run --help	139
+F	publish run -h	139
+F	publish secret add --help	141
+F	publish secret add -h	141
+F	publish secret help	141
+F	publish secret list --help	141
+F	publish secret list -h	141
+F	publish secret ls --help	141
+F	publish secret ls -h	141
+F	publish secret remove --help	141
+F	publish secret remove -h	141
+F	publish secret rm --help	141
+F	publish secret rm -h	141
+F	publish secrets --help	141
+F	publish secrets -h	141
+F	publish sessions --help	139
+F	publish sessions -h	139
+F	publish start --help	139
+F	publish start -h	139
+F	publish stop --help	139
+F	publish stop -h	139
+F	publish subdomain --help	139
+F	publish subdomain -h	139
+F	publish subdomain claim --help	139
+F	publish subdomain claim -h	139
+F	publish subdomain create --help	139
+F	publish subdomain create -h	139
+F	publish subdomain delete --help	139
+F	publish subdomain delete -h	139
+F	publish subdomain point --help	139
+F	publish subdomain point -h	139
+F	publish subdomain remove --help	139
+F	publish subdomain remove -h	139
+F	publish subdomain rm --help	139
+F	publish subdomain rm -h	139
+F	publish subdomain target --help	139
+F	publish subdomain target -h	139
+F	publish subdomain unclaim --help	139
+F	publish subdomain unclaim -h	139
+F	publish visibility --help	139
+F	publish visibility -h	139
+F	push device --help	142
+F	push device -h	142
+F	push device e2e --help	142
+F	push device e2e -h	142
+F	push device remove --help	142
+F	push device remove -h	142
+F	push device rm --help	142
+F	push device rm -h	142
+F	push devices --help	142
+F	push devices -h	142
+F	push e2e --help	142
+F	push e2e -h	142
+F	push e2e off --help	142
+F	push e2e off -h	142
+F	push e2e sealed-only --help	142
+F	push e2e sealed-only -h	142
+F	push e2e sealed-when-supported --help	142
+F	push e2e sealed-when-supported -h	142
+F	push help	142
+F	push log --help	142
+F	push log -h	142
+F	push ls --help	142
+F	push ls -h	142
+F	read --help	143
+F	read -h	143
+F	remind cancel --help	96
+F	remind cancel -h	96
+F	remind help	96
+F	remind list --help	96
+F	remind list -h	96
+F	remind show --help	96
+F	remind show -h	96
+F	remind snooze --help	96
+F	remind snooze -h	96
+F	reminders --help	96
+F	reminders -h	96
+F	remote --help	144
+F	remote -h	144
+F	remote help	144
+F	remote logout --help	144
+F	remote logout -h	144
+F	remote-session disable --help	145
+F	remote-session disable -h	145
+F	remote-session enable --help	145
+F	remote-session enable -h	145
+F	remote-session grant --help	145
+F	remote-session grant -h	145
+F	remote-session grants --help	145
+F	remote-session grants -h	145
+F	remote-session help	145
+F	remote-session read --help	145
+F	remote-session read -h	145
+F	remote-session revoke --help	145
+F	remote-session revoke -h	145
+F	remote-session shell --help	145
+F	remote-session shell -h	145
+F	remote-session status --help	145
+F	remote-session status -h	145
+F	remote-session write --help	145
+F	remote-session write -h	145
+F	respond --help	146
+F	respond -h	146
+F	review --help	147
+F	review -h	147
+F	review approve --help	147
+F	review approve -h	147
+F	review feedback --help	147
+F	review feedback -h	147
+F	review reject --help	147
+F	review reject -h	147
+F	root-helper help	148
+F	root-helper install-command --help	148
+F	root-helper install-command -h	148
+F	root-helper rollback --help	148
+F	root-helper rollback -h	148
+F	root-helper status --help	148
+F	root-helper status -h	148
+F	root-helper update --help	148
+F	root-helper update -h	148
+F	roster --help	149
+F	roster -h	149
+F	send-feedback cancel --help	150
+F	send-feedback cancel -h	150
+F	send-feedback help	150
+F	send-feedback list --help	150
+F	send-feedback list -h	150
+F	send-feedback retry --help	150
+F	send-feedback retry -h	150
+F	send-feedback settings --help	150
+F	send-feedback settings -h	150
+F	send-feedback show --help	150
+F	send-feedback show -h	150
+F	sessions archives --help	151
+F	sessions archives -h	151
+F	sessions compact --help	151
+F	sessions compact -h	151
+F	sessions help	151
+F	sessions list --help	151
+F	sessions list -h	151
+F	sessions live --help	151
+F	sessions live -h	151
+F	sessions ls --help	151
+F	sessions ls -h	151
+F	sessions main --help	151
+F	sessions main -h	151
+F	sessions main set --help	151
+F	sessions main set -h	151
+F	sessions new --help	151
+F	sessions new -h	151
+F	sessions open --help	151
+F	sessions open -h	151
+F	sessions past --help	151
+F	sessions past -h	151
+F	sessions set-label --help	151
+F	sessions set-label -h	151
+F	sessions show --help	151
+F	sessions show -h	151
+F	sessions spawn --help	152
+F	sessions spawn -h	152
+F	sessions stop --help	151
+F	sessions stop -h	151
+F	settings set --help	153
+F	settings set -h	153
+F	setup agent-reports --help	154
+F	setup agent-reports -h	154
+F	setup chief-of-staff --help	154
+F	setup chief-of-staff -h	154
+F	setup dismiss-offer --help	154
+F	setup dismiss-offer -h	154
+F	setup help	154
+F	setup hide --help	154
+F	setup hide -h	154
+F	setup kessel --help	154
+F	setup kessel -h	154
+F	setup kessel-welcome --help	154
+F	setup kessel-welcome -h	154
+F	setup restart --help	154
+F	setup restart -h	154
+F	setup show --help	154
+F	setup show -h	154
+F	setup skip --help	154
+F	setup skip -h	154
+F	sidecar access --help	155
+F	sidecar access -h	155
+F	sidecar access off --help	155
+F	sidecar access off -h	155
+F	sidecar access on --help	155
+F	sidecar access on -h	155
+F	sidecar access status --help	155
+F	sidecar access status -h	155
+F	sidecar archive --help	155
+F	sidecar archive -h	155
+F	sidecar help	155
+F	sidecar interrupt --help	155
+F	sidecar interrupt -h	155
+F	sidecar land --help	155
+F	sidecar land -h	155
+F	sidecar list --help	155
+F	sidecar list -h	155
+F	sidecar ls --help	155
+F	sidecar ls -h	155
+F	sidecar new --help	155
+F	sidecar new -h	155
+F	sidecar retire --help	155
+F	sidecar retire -h	155
+F	sidecar review --help	155
+F	sidecar review -h	155
+F	sidecar stop --help	155
+F	sidecar stop -h	155
+F	signal --help	156
+F	signal -h	156
+F	sim appearance --help	157
+F	sim appearance -h	157
+F	sim boot --help	157
+F	sim boot -h	157
+F	sim button --help	157
+F	sim button -h	157
+F	sim devices --help	157
+F	sim devices -h	157
+F	sim erase --help	157
+F	sim erase -h	157
+F	sim help	157
+F	sim install --help	157
+F	sim install -h	157
+F	sim key --help	157
+F	sim key -h	157
+F	sim kill --help	157
+F	sim kill -h	157
+F	sim launch --help	157
+F	sim launch -h	157
+F	sim list-devices --help	157
+F	sim list-devices -h	157
+F	sim location --help	157
+F	sim location -h	157
+F	sim log --help	157
+F	sim log -h	157
+F	sim logs --help	157
+F	sim logs -h	157
+F	sim open --help	157
+F	sim open -h	157
+F	sim open-url --help	157
+F	sim open-url -h	157
+F	sim rotate --help	157
+F	sim rotate -h	157
+F	sim screenshot --help	157
+F	sim screenshot -h	157
+F	sim shot --help	157
+F	sim shot -h	157
+F	sim start --help	157
+F	sim start -h	157
+F	sim status --help	157
+F	sim status -h	157
+F	sim stop --help	157
+F	sim stop -h	157
+F	sim swipe --help	157
+F	sim swipe -h	157
+F	sim swipe down --help	157
+F	sim swipe down -h	157
+F	sim swipe left --help	157
+F	sim swipe left -h	157
+F	sim swipe right --help	157
+F	sim swipe right -h	157
+F	sim swipe up --help	157
+F	sim swipe up -h	157
+F	sim tap --help	157
+F	sim tap -h	157
+F	sim terminate --help	157
+F	sim terminate -h	157
+F	sim tree --help	157
+F	sim tree -h	157
+F	sim type --help	157
+F	sim type -h	157
+F	sim wait --help	157
+F	sim wait -h	157
+F	skills --help	158
+F	skills -h	158
+F	skills create --help	158
+F	skills create -h	158
+F	skills delete --help	158
+F	skills delete -h	158
+F	skills list --help	158
+F	skills list -h	158
+F	skills profile --help	158
+F	skills profile -h	158
+F	skills regenerate --help	158
+F	skills regenerate -h	158
+F	skills remove --help	158
+F	skills remove -h	158
+C	skin --help	159	160
+C	skin -h	159	160
+C	skin front-door --help	159	160
+C	skin front-door -h	159	160
+C	skin front-door connect --help	159	160
+C	skin front-door connect -h	159	160
+C	skin front-door direct --help	159	160
+C	skin front-door direct -h	159	160
+C	skin frontdoor --help	159	160
+C	skin frontdoor -h	159	160
+C	skin grant --help	159	160
+C	skin grant -h	159	160
+C	skin grant add --help	159	160
+C	skin grant add -h	159	160
+C	skin grant copy-host --help	159	160
+C	skin grant copy-host -h	159	160
+C	skin grant copyhost --help	159	160
+C	skin grant copyhost -h	159	160
+C	skin grant create --help	159	160
+C	skin grant create -h	159	160
+C	skin grant delete --help	159	160
+C	skin grant delete -h	159	160
+C	skin grant hook --help	159	160
+C	skin grant hook -h	159	160
+C	skin grant hooks --help	159	160
+C	skin grant hooks -h	159	160
+C	skin grant hooks log --help	159	160
+C	skin grant hooks log -h	159	160
+C	skin grant hooks reconcile --help	159	160
+C	skin grant hooks reconcile -h	159	160
+C	skin grant hooks retry --help	159	160
+C	skin grant hooks retry -h	159	160
+C	skin grant hooks skip --help	159	160
+C	skin grant hooks skip -h	159	160
+C	skin grant hooks status --help	159	160
+C	skin grant hooks status -h	159	160
+C	skin grant hooks target --help	159	160
+C	skin grant hooks target -h	159	160
+C	skin grant list --help	159	160
+C	skin grant list -h	159	160
+C	skin grant remove --help	159	160
+C	skin grant remove -h	159	160
+C	skin grant revoke --help	159	160
+C	skin grant revoke -h	159	160
+C	skin grant rm --help	159	160
+C	skin grant rm -h	159	160
+C	skin grant role --help	159	160
+C	skin grant role -h	159	160
+C	skin grant set --help	159	160
+C	skin grant set -h	159	160
+C	skin grant update --help	159	160
+C	skin grant update -h	159	160
+C	skin grants --help	159	160
+C	skin grants -h	159	160
+C	skin hydra --help	159	160
+C	skin hydra -h	159	160
+C	skin hydra off --help	159	160
+C	skin hydra off -h	159	160
+C	skin hydra on --help	159	160
+C	skin hydra on -h	159	160
+C	skin role --help	159	160
+C	skin role -h	159	160
+C	skin role add --help	159	160
+C	skin role add -h	159	160
+C	skin role create --help	159	160
+C	skin role create -h	159	160
+C	skin role folders --help	159	160
+C	skin role folders -h	159	160
+C	skin role list --help	159	160
+C	skin role list -h	159	160
+C	skin role paths --help	159	160
+C	skin role paths -h	159	160
+C	skin role remove --help	159	160
+C	skin role remove -h	159	160
+C	skin role rm --help	159	160
+C	skin role rm -h	159	160
+C	skin role room --help	159	160
+C	skin role room -h	159	160
+C	skin role suggest --help	159	160
+C	skin role suggest -h	159	160
+C	skin role suggestions --help	159	160
+C	skin role suggestions -h	159	160
+C	skin role templates --help	159	160
+C	skin role templates -h	159	160
+C	skin role update --help	159	160
+C	skin role update -h	159	160
+C	skin roles --help	159	160
+C	skin roles -h	159	160
+C	skin user --help	159	160
+C	skin user -h	159	160
+C	skin user add --help	159	160
+C	skin user add -h	159	160
+C	skin user agent --help	159	160
+C	skin user agent -h	159	160
+C	skin user chat --help	159	160
+C	skin user chat -h	159	160
+C	skin user email --help	159	160
+C	skin user email -h	159	160
+C	skin user full-name --help	159	160
+C	skin user full-name -h	159	160
+C	skin user fullname --help	159	160
+C	skin user fullname -h	159	160
+C	skin user image --help	159	160
+C	skin user image -h	159	160
+C	skin user import --help	159	160
+C	skin user import -h	159	160
+C	skin user invite --help	159	160
+C	skin user invite -h	159	160
+C	skin user list --help	159	160
+C	skin user list -h	159	160
+C	skin user meta --help	159	160
+C	skin user meta -h	159	160
+C	skin user password --help	159	160
+C	skin user password -h	159	160
+C	skin user remove --help	159	160
+C	skin user remove -h	159	160
+C	skin user reset --help	159	160
+C	skin user reset -h	159	160
+C	skin user rm --help	159	160
+C	skin user rm -h	159	160
+C	skin user role --help	159	160
+C	skin user role -h	159	160
+C	skin user rooms --help	159	160
+C	skin user rooms -h	159	160
+C	skin user rooms-ok --help	159	160
+C	skin user rooms-ok -h	159	160
+C	skin user sessions --help	159	160
+C	skin user sessions -h	159	160
+C	skin user show --help	159	160
+C	skin user show -h	159	160
+C	skin user unassign --help	159	160
+C	skin user unassign -h	159	160
+C	skin user unlock --help	159	160
+C	skin user unlock -h	159	160
+C	skin users --help	159	160
+C	skin users -h	159	160
+F	skin-token --help	161
+F	skin-token -h	161
+F	skin-token create --help	161
+F	skin-token create -h	161
+F	skin-token list --help	161
+F	skin-token list -h	161
+F	skin-token revoke --help	161
+F	skin-token revoke -h	161
+F	skin-token rooms --help	161
+F	skin-token rooms -h	161
+F	source --help	162
+F	source -h	162
+F	sources access --help	162
+F	sources access -h	162
+F	sources access off --help	162
+F	sources access off -h	162
+F	sources access on --help	162
+F	sources access on -h	162
+F	sources add --help	163
+F	sources add -h	163
+F	sources approve --help	162
+F	sources approve -h	162
+F	sources edit --help	164
+F	sources edit -h	164
+F	sources help	162
+F	sources list --help	165
+F	sources list -h	165
+F	sources ls --help	162
+F	sources ls -h	162
+F	sources mute --help	162
+F	sources mute -h	162
+F	sources pause --help	162
+F	sources pause -h	162
+F	sources pin --help	162
+F	sources pin -h	162
+F	sources propose --help	166
+F	sources propose -h	166
+F	sources refresh --help	162
+F	sources refresh -h	162
+F	sources remove --help	162
+F	sources remove -h	162
+F	sources resume --help	162
+F	sources resume -h	162
+F	sources rm --help	162
+F	sources rm -h	162
+F	sources secret --help	162
+F	sources secret -h	162
+F	sources show --help	165
+F	sources show -h	165
+F	sources simulate --help	162
+F	sources simulate -h	162
+F	sources status --help	162
+F	sources status -h	162
+F	sources trigger --help	162
+F	sources trigger -h	162
+F	sources trigger add --help	162
+F	sources trigger add -h	162
+F	sources trigger approve --help	162
+F	sources trigger approve -h	162
+F	sources trigger edit --help	162
+F	sources trigger edit -h	162
+F	sources trigger help	167
+F	sources trigger list --help	162
+F	sources trigger list -h	162
+F	sources trigger log --help	162
+F	sources trigger log -h	162
+F	sources trigger ls --help	162
+F	sources trigger ls -h	162
+F	sources trigger pause --help	162
+F	sources trigger pause -h	162
+F	sources trigger propose --help	162
+F	sources trigger propose -h	162
+F	sources trigger remove --help	162
+F	sources trigger remove -h	162
+F	sources trigger resume --help	162
+F	sources trigger resume -h	162
+F	sources trigger rm --help	162
+F	sources trigger rm -h	162
+F	sources trigger show --help	162
+F	sources trigger show -h	162
+F	sources trigger test --help	162
+F	sources trigger test -h	162
+F	sources triggers --help	162
+F	sources triggers -h	162
+F	sources try --help	168
+F	sources try -h	168
+F	sources unmute --help	162
+F	sources unmute -h	162
+F	sources unpin --help	162
+F	sources unpin -h	162
+F	state --help	169
+F	state -h	169
+F	status --help	170
+F	status -h	170
+F	store batch --help	171
+F	store batch -h	171
+F	store blob --help	171
+F	store blob -h	171
+F	store changes --help	171
+F	store changes -h	171
+F	store create --help	171
+F	store create -h	171
+F	store delete --help	171
+F	store delete -h	171
+F	store drop --help	171
+F	store drop -h	171
+F	store export --help	171
+F	store export -h	171
+F	store get --help	171
+F	store get -h	171
+F	store grant --help	171
+F	store grant -h	171
+F	store grants --help	171
+F	store grants -h	171
+F	store history --help	171
+F	store history -h	171
+F	store list --help	171
+F	store list -h	171
+F	store ls --help	171
+F	store ls -h	171
+F	store patch --help	171
+F	store patch -h	171
+F	store put --help	171
+F	store put -h	171
+F	store query --help	171
+F	store query -h	171
+F	store restore --help	171
+F	store restore -h	171
+F	store revoke --help	171
+F	store revoke -h	171
+F	store rm --help	171
+F	store rm -h	171
+F	store snapshot --help	171
+F	store snapshot -h	171
+F	terminal --help	172
+F	terminal -h	172
+F	terminal read --help	173
+F	terminal read -h	173
+F	terminal spawn --help	174
+F	terminal spawn -h	174
+F	terminal write --help	175
+F	terminal write -h	175
+F	thread ask --help	176
+F	thread ask -h	176
+F	thread delete --help	176
+F	thread delete -h	176
+F	thread dismiss --help	176
+F	thread dismiss -h	176
+F	thread export --help	176
+F	thread export -h	176
+F	thread import --help	176
+F	thread import -h	176
+F	thread imports --help	176
+F	thread imports -h	176
+F	thread void --help	176
+F	thread void -h	176
+F	thread withdraw --help	176
+F	thread withdraw -h	176
+F	tickets --help	177
+F	tickets -h	177
+F	tunnel boot-status --help	178
+F	tunnel boot-status -h	178
+F	tunnel boot-status compat --help	178
+F	tunnel boot-status compat -h	178
+F	tunnel boot-status ghost --help	178
+F	tunnel boot-status ghost -h	178
+F	tunnel disable --help	178
+F	tunnel disable -h	178
+F	tunnel enable --help	178
+F	tunnel enable -h	178
+F	tunnel forget --help	178
+F	tunnel forget -h	178
+F	tunnel help	178
+F	tunnel release --help	178
+F	tunnel release -h	178
+F	tunnel start --help	178
+F	tunnel start -h	178
+F	tunnel status --help	178
+F	tunnel status -h	178
+F	tunnel stop --help	178
+F	tunnel stop -h	178
+F	tunnel subdomains --help	178
+F	tunnel subdomains -h	178
+F	tunnel switch --help	178
+F	tunnel switch -h	178
+F	update --help	179
+F	update -h	179
+F	usage help	180
+F	usage limits --help	180
+F	usage limits -h	180
+F	usage tokens --help	180
+F	usage tokens -h	180
+F	usage turns --help	180
+F	usage turns -h	180
+F	users add --help	181
+F	users add -h	181
+F	users audit --help	181
+F	users audit -h	181
+F	users help	181
+F	users list --help	181
+F	users list -h	181
+F	users pair-phone --help	181
+F	users pair-phone -h	181
+F	users phones --help	181
+F	users phones -h	181
+F	users set-can-clone --help	181
+F	users set-can-clone -h	181
+F	users set-password --help	181
+F	users set-password -h	181
+F	users set-role --help	181
+F	users set-role -h	181
+F	users share --help	181
+F	users share -h	181
+F	users shares --help	181
+F	users shares -h	181
+F	users unlock --help	181
+F	users unlock -h	181
+F	users unpair-phone --help	181
+F	users unpair-phone -h	181
+F	vault accept-from --help	182
+F	vault accept-from -h	182
+F	vault accept-from add --help	182
+F	vault accept-from add -h	182
+F	vault accept-from list --help	182
+F	vault accept-from list -h	182
+F	vault accept-from remove --help	182
+F	vault accept-from remove -h	182
+F	vault ask --help	182
+F	vault ask -h	182
+F	vault asks --help	182
+F	vault asks -h	182
+F	vault backup key --help	183
+F	vault backup key -h	183
+F	vault carry export --help	184
+F	vault carry export -h	184
+F	vault carry import --help	184
+F	vault carry import -h	184
+F	vault confirm-password set --help	185
+F	vault confirm-password set -h	185
+F	vault enable --help	186
+F	vault enable -h	186
+F	vault help	187
+F	vault incoming --help	182
+F	vault incoming -h	182
+F	vault incoming accept --help	182
+F	vault incoming accept -h	182
+F	vault incoming decline --help	182
+F	vault incoming decline -h	182
+F	vault kek rotate --help	188
+F	vault kek rotate -h	188
+F	vault ls --help	189
+F	vault ls -h	189
+F	vault placement add --help	190
+F	vault placement add -h	190
+F	vault placement done --help	190
+F	vault placement done -h	190
+F	vault placement list --help	190
+F	vault placement list -h	190
+F	vault placement remove --help	190
+F	vault placement remove -h	190
+F	vault placement rm --help	190
+F	vault placement rm -h	190
+F	vault placements --help	190
+F	vault placements -h	190
+F	vault recovery rotate --help	191
+F	vault recovery rotate -h	191
+F	vault recovery show-once --help	191
+F	vault recovery show-once -h	191
+F	vault recovery status --help	191
+F	vault recovery status -h	191
+F	vault rekey --help	188
+F	vault rekey -h	188
+F	vault send-allow --help	182
+F	vault send-allow -h	182
+F	vault send-allow add --help	182
+F	vault send-allow add -h	182
+F	vault send-allow list --help	182
+F	vault send-allow list -h	182
+F	vault send-allow remove --help	182
+F	vault send-allow remove -h	182
+F	vault sent --help	182
+F	vault sent -h	182
+F	vault unsend --help	182
+F	vault unsend -h	182
+F	voice close --help	192
+F	voice close -h	192
+F	voice consent --help	192
+F	voice consent -h	192
+F	voice deafen --help	192
+F	voice deafen -h	192
+F	voice help	192
+F	voice join --help	192
+F	voice join -h	192
+F	voice kick --help	192
+F	voice kick -h	192
+F	voice leave --help	192
+F	voice leave -h	192
+F	voice list --help	192
+F	voice list -h	192
+F	voice mute --help	192
+F	voice mute -h	192
+F	voice recordings --help	192
+F	voice recordings -h	192
+F	voice rename --help	192
+F	voice rename -h	192
+F	voice repair --help	192
+F	voice repair -h	192
+F	voice rooms --help	192
+F	voice rooms -h	192
+F	voice set --help	192
+F	voice set -h	192
+F	voice set rooms --help	192
+F	voice set rooms -h	192
+F	voice settings --help	192
+F	voice settings -h	192
+F	voice status --help	192
+F	voice status -h	192
+F	voice transcript --help	192
+F	voice transcript -h	192
+F	voice transcripts --help	192
+F	voice transcripts -h	192
+F	voice transcripts list --help	192
+F	voice transcripts list -h	192
+F	voice transcripts reads --help	192
+F	voice transcripts reads -h	192
+F	voice transcripts subscribe --help	192
+F	voice transcripts subscribe -h	192
+F	voice transcripts unsubscribe --help	192
+F	voice transcripts unsubscribe -h	192
+F	voice undeafen --help	192
+F	voice undeafen -h	192
+F	voice unmute --help	192
+F	voice unmute -h	192
+F	whatsnew --help	193
+F	whatsnew -h	193
+F	who --help	194
+F	who -h	194
+F	wiki chat --help	195
+F	wiki chat -h	195
+F	wiki chat 0 --help	195
+F	wiki chat 0 -h	195
+F	wiki chat 1 --help	195
+F	wiki chat 1 -h	195
+F	wiki chat disable --help	195
+F	wiki chat disable -h	195
+F	wiki chat enable --help	195
+F	wiki chat enable -h	195
+F	wiki chat false --help	195
+F	wiki chat false -h	195
+F	wiki chat help	196
+F	wiki chat off --help	195
+F	wiki chat off -h	195
+F	wiki chat on --help	195
+F	wiki chat on -h	195
+F	wiki chat true --help	195
+F	wiki chat true -h	195
+F	wiki help	195
+F	wiki index --help	195
+F	wiki index -h	195
+F	wiki location --help	195
+F	wiki location -h	195
+F	wiki note --help	195
+F	wiki note -h	195
+F	wiki publish --help	195
+F	wiki publish -h	195
+F	wiki seed --help	195
+F	wiki seed -h	195
+F	wiki serve --help	195
+F	wiki serve -h	195
+F	wiki serve 0 --help	195
+F	wiki serve 0 -h	195
+F	wiki serve 1 --help	195
+F	wiki serve 1 -h	195
+F	wiki serve false --help	195
+F	wiki serve false -h	195
+F	wiki serve help	197
+F	wiki serve off --help	195
+F	wiki serve off -h	195
+F	wiki serve on --help	195
+F	wiki serve on -h	195
+F	wiki serve start --help	195
+F	wiki serve start -h	195
+F	wiki serve stop --help	195
+F	wiki serve stop -h	195
+F	wiki serve true --help	195
+F	wiki serve true -h	195
+F	wiki status --help	195
+F	wiki status -h	195
+F	wiki unpublish --help	195
+F	wiki unpublish -h	195
+F	work create --help	198
+F	work create -h	198
+F	work done --help	199
+F	work done -h	199
+F	work inbox --help	200
+F	work inbox -h	200
+F	work move --help	201
+F	work move -h	201
+F	work send --help	202
+F	work send -h	202
+F	workspace agent-name --help	203
+F	workspace agent-name -h	203
+F	workspace api-guest-policy --help	203
+F	workspace api-guest-policy -h	203
+F	workspace api-guest-policy get --help	203
+F	workspace api-guest-policy get -h	203
+F	workspace api-guest-policy help	204
+F	workspace api-guest-policy set --help	203
+F	workspace api-guest-policy set -h	203
+F	workspace api-host-session-cap --help	203
+F	workspace api-host-session-cap -h	203
+F	workspace api-key --help	203
+F	workspace api-key -h	203
+F	workspace api-skip-permissions --help	203
+F	workspace api-skip-permissions -h	203
+F	workspace api-skip-permissions get --help	203
+F	workspace api-skip-permissions get -h	203
+F	workspace api-skip-permissions help	205
+F	workspace api-skip-permissions set --help	203
+F	workspace api-skip-permissions set -h	203
+F	workspace cleanup --help	203
+F	workspace cleanup -h	203
+F	workspace create --help	203
+F	workspace create -h	203
+F	workspace default-model --help	203
+F	workspace default-model -h	203
+F	workspace default-model get --help	203
+F	workspace default-model get -h	203
+F	workspace default-model help	206
+F	workspace default-model set --help	203
+F	workspace default-model set -h	203
+F	workspace design-mode --help	207
+F	workspace design-mode -h	207
+F	workspace design-tab get --help	207
+F	workspace design-tab get -h	207
+F	workspace design-tab help	208
+F	workspace design-tab set --help	207
+F	workspace design-tab set -h	207
+F	workspace force-model-on-resume --help	203
+F	workspace force-model-on-resume -h	203
+F	workspace force-model-on-resume get --help	203
+F	workspace force-model-on-resume get -h	203
+F	workspace force-model-on-resume help	209
+F	workspace force-model-on-resume set --help	203
+F	workspace force-model-on-resume set -h	203
+F	workspace host-session-cell-cap --help	203
+F	workspace host-session-cell-cap -h	203
+F	workspace host-session-cell-cap get --help	203
+F	workspace host-session-cell-cap get -h	203
+F	workspace host-session-cell-cap help	210
+F	workspace host-session-cell-cap set --help	203
+F	workspace host-session-cell-cap set -h	203
+F	workspace launch --help	203
+F	workspace launch -h	203
+F	workspace list --help	203
+F	workspace list -h	203
+F	workspace mobile-tab get --help	211
+F	workspace mobile-tab get -h	211
+F	workspace mobile-tab help	212
+F	workspace mobile-tab set --help	211
+F	workspace mobile-tab set -h	211
+F	workspace open --help	203
+F	workspace open -h	203
+F	workspace preview --help	203
+F	workspace preview -h	203
+F	workspace profile --help	203
+F	workspace profile -h	203
+F	workspace remove --help	203
+F	workspace remove -h	203
+F	workspace resources --help	203
+F	workspace resources -h	203
+F	workspace resources add --help	203
+F	workspace resources add -h	203
+F	workspace resources list --help	203
+F	workspace resources list -h	203
+F	workspace resources remove --help	203
+F	workspace resources remove -h	203
+F	workspace resume-chat-args --help	203
+F	workspace resume-chat-args -h	203
+F	workspace set-agent-identity --help	203
+F	workspace set-agent-identity -h	203
+F	workspace set-agent-name --help	203
+F	workspace set-agent-name -h	203
+F	workspace set-handle --help	203
+F	workspace set-handle -h	203
+F	workspace swap-canonical --help	203
+F	workspace swap-canonical -h	203
+F	workspace triage --help	203
+F	workspace triage -h	203
+F	workspace trust forget --help	213
+F	workspace trust forget -h	213
+F	workspace trust help	213
+F	workspace trust request --help	213
+F	workspace trust request -h	213
+F	workspace trust reset --help	213
+F	workspace trust reset -h	213
+F	workspace trust status --help	213
+F	workspace trust status -h	213
+F	workspace update --help	203
+F	workspace update -h	203
+Z	zen --help	214
+Z	zen -h	214
+Z	zen agents-order --help	215
+Z	zen agents-order -h	215
+Z	zen allow --help	214
+Z	zen allow -h	214
+Z	zen data --help	216
+Z	zen data -h	216
+Z	zen data admin --help	216
+Z	zen data admin -h	216
+Z	zen data delete --help	216
+Z	zen data delete -h	216
+Z	zen data export --help	216
+Z	zen data export -h	216
+Z	zen data grant --help	216
+Z	zen data grant -h	216
+Z	zen data help	216
+Z	zen data import --help	216
+Z	zen data import -h	216
+Z	zen data list --help	216
+Z	zen data list -h	216
+Z	zen data ls --help	216
+Z	zen data ls -h	216
+Z	zen data move --help	216
+Z	zen data move -h	216
+Z	zen data mv --help	216
+Z	zen data mv -h	216
+Z	zen data restore --help	216
+Z	zen data restore -h	216
+Z	zen data revoke --help	216
+Z	zen data revoke -h	216
+Z	zen data rm --help	216
+Z	zen data rm -h	216
+Z	zen data show --help	216
+Z	zen data show -h	216
+Z	zen data unadmin --help	216
+Z	zen data unadmin -h	216
+Z	zen doctor --help	214
+Z	zen doctor -h	214
+Z	zen garden --help	214
+Z	zen garden -h	214
+Z	zen garden access --help	214
+Z	zen garden access -h	214
+Z	zen garden access g1 add --help	214
+Z	zen garden access g1 add -h	214
+Z	zen garden access g1 ask --help	214
+Z	zen garden access g1 ask -h	214
+Z	zen garden delete --help	214
+Z	zen garden delete -h	214
+Z	zen garden help	214
+Z	zen garden history --help	214
+Z	zen garden history -h	214
+Z	zen garden list --help	214
+Z	zen garden list -h	214
+Z	zen garden lock --help	214
+Z	zen garden lock -h	214
+Z	zen garden new --help	214
+Z	zen garden new -h	214
+Z	zen garden put --help	214
+Z	zen garden put -h	214
+Z	zen garden rename --help	214
+Z	zen garden rename -h	214
+Z	zen garden reorder --help	214
+Z	zen garden reorder -h	214
+Z	zen garden template --help	214
+Z	zen garden template -h	214
+Z	zen garden unlock --help	214
+Z	zen garden unlock -h	214
+Z	zen gardens --help	214
+Z	zen gardens -h	214
+Z	zen grant --help	214
+Z	zen grant -h	214
+Z	zen grants --help	214
+Z	zen grants -h	214
+Z	zen guide --help	217
+Z	zen guide -h	217
+Z	zen guide example --help	217
+Z	zen guide example -h	217
+Z	zen guide examples --help	217
+Z	zen guide examples -h	217
+Z	zen help	214
+Z	zen history --help	214
+Z	zen history -h	214
+Z	zen inspect --help	214
+Z	zen inspect -h	214
+Z	zen links --help	218
+Z	zen links -h	218
+Z	zen links forget --help	218
+Z	zen links forget -h	218
+Z	zen news --help	214
+Z	zen news -h	214
+Z	zen news seen --help	214
+Z	zen news seen -h	214
+Z	zen pages --help	214
+Z	zen pages -h	214
+Z	zen path --help	214
+Z	zen path -h	214
+Z	zen proposal --help	214
+Z	zen proposal -h	214
+Z	zen proposals --help	214
+Z	zen proposals -h	214
+Z	zen proposals approve --help	214
+Z	zen proposals approve -h	214
+Z	zen proposals list --help	214
+Z	zen proposals list -h	214
+Z	zen proposals reject --help	214
+Z	zen proposals reject -h	214
+Z	zen proposals show --help	214
+Z	zen proposals show -h	214
+Z	zen reload --help	214
+Z	zen reload -h	214
+Z	zen reset --help	214
+Z	zen reset -h	214
+Z	zen sync --help	214
+Z	zen sync -h	214
+Z	zen sync g1 keep-previous --help	214
+Z	zen sync g1 keep-previous -h	214
+Z	zen sync g1 on --help	214
+Z	zen sync g1 on -h	214
+Z	zen sync g1 preview --help	214
+Z	zen sync g1 preview -h	214
+Z	zen sync g1 undo --help	214
+Z	zen sync g1 undo -h	214
+Z	zen theme --help	214
+Z	zen theme -h	214
+Z	zen theme help	214
+Z	zen theme list --help	214
+Z	zen theme list -h	214
+Z	zen theme new --help	214
+Z	zen theme new -h	214
+Z	zen theme next --help	214
+Z	zen theme next -h	214
+Z	zen theme prev --help	214
+Z	zen theme prev -h	214
+Z	zen theme set --help	214
+Z	zen theme set -h	214
+Z	zen themes --help	214
+Z	zen themes -h	214
+Z	zen validate --help	219
+Z	zen validate -h	219
+Z	zen widget --help	214
+Z	zen widget -h	214
+Z	zen widget allow --help	214
+Z	zen widget allow -h	214
+Z	zen widget apply --help	220
+Z	zen widget apply -h	220
+Z	zen widget claim --help	214
+Z	zen widget claim -h	214
+Z	zen widget delete --help	221
+Z	zen widget delete -h	221
+Z	zen widget errors --help	222
+Z	zen widget errors -h	222
+Z	zen widget grant --help	214
+Z	zen widget grant -h	214
+Z	zen widget help	214
+Z	zen widget history --help	214
+Z	zen widget history -h	214
+Z	zen widget list --help	214
+Z	zen widget list -h	214
+Z	zen widget new --help	214
+Z	zen widget new -h	214
+Z	zen widget preview --help	223
+Z	zen widget preview -h	223
+Z	zen widget put --help	220
+Z	zen widget put -h	220
+Z	zen widget revoke --help	214
+Z	zen widget revoke -h	214
+Z	zen widget show --help	224
+Z	zen widget show -h	224
+Z	zen widget sign --help	214
+Z	zen widget sign -h	214
+Z	zen widgets --help	214
+Z	zen widgets -h	214

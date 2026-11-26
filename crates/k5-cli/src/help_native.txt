@@ -15,6 +15,7 @@
 --help cert|cert|out|0
 --help changes|changes|out|0
 --help ci|ci|out|0
+--help compliance|compliance|out|0
 --help compute|compute|out|0
 --help connect|connect|err|0
 --help db|db|out|0
@@ -68,6 +69,7 @@
 -h cert|cert|out|0
 -h changes|changes|out|0
 -h ci|ci|out|0
+-h compliance|compliance|out|0
 -h compute|compute|out|0
 -h connect|connect|err|0
 -h db|db|out|0
@@ -216,6 +218,8 @@ ci --help|ci|out|0
 ci -h|ci|out|0
 clone --help|clone|out|0
 clone -h|clone|out|0
+compliance --help|compliance|out|0
+compliance -h|compliance|out|0
 compute --help|compute|out|0
 compute -h|compute|out|0
 compute git-access --help|compute/git-access|out|0
@@ -309,6 +313,7 @@ help capabilities|capabilities|out|0
 help cert|cert|out|0
 help changes|changes|out|0
 help ci|ci|out|0
+help compliance|compliance|out|0
 help compute|compute|out|0
 help connect|connect|err|0
 help db|db|out|0

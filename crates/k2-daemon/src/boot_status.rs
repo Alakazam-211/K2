@@ -1092,6 +1092,14 @@ pub const FEATURE_APP_MOBILE_ACCESS: &str = "app-mobile-access-v1";
 /// migration (the Connect session file carries the device binding).
 pub const FEATURE_COMPANION_PAIRING: &str = "companion-pairing-v1";
 
+/// 0.46.19: pairing a phone takes a person's own check. A phone paired from
+/// the owner token without it gets 403 `phone_pair_again` from Home chat,
+/// calls and remote desktop until the person pairs again or the owner keeps
+/// it (`POST /cli/auth/device/keep`); `GET /cli/auth/devices` says
+/// `pairedWithPresence`, `pairAgain`, `grandfathered` and `lastUsedAt`, and
+/// `pairAs.needsConfirm` for the owner token.
+pub const FEATURE_DEVICE_PAIR_CHECK: &str = "device-pair-check-v1";
+
 /// K2 Companion (2026-11-17): a login that must change its password sets
 /// its new one from a phone with web access off. `POST
 /// /cli/auth/device/password-ticket {username, password}` (public) answers
@@ -1408,6 +1416,7 @@ pub fn features() -> Vec<&'static str> {
     // once (`refreshing`, then `subscription_usage_changed`).
     out.push(crate::subscription_usage::FEATURE_REFRESH_ASYNC);
     out.push(FEATURE_COMPANION_PAIRING);
+    out.push(FEATURE_DEVICE_PAIR_CHECK);
     out.push(FEATURE_COMPANION_PASSWORD_TICKET);
     out.push(FEATURE_FILES_DOWNLOAD);
     // 0.46.9: resumable uploads, download tokens and the transfer door.

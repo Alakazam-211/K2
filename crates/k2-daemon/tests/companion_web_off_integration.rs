@@ -958,6 +958,126 @@ fn error_of(r: &Resp) -> String {
     }
 }
 
+/// A phone paired the way a v0.46.18 server did it (no marker): the code
+/// made by `by`, redeemed in this process. Its device session token.
+fn old_phone(user: &str, by: &str, device: &str) -> String {
+    let code = k2_core::connect_device_pairing::mint(user, by).unwrap_or_else(|e| panic!("mint for {user}: {e:?}"));
+    k2_core::connect_device_pairing::redeem(&code.code, device, device).expect("store").expect("the code pairs").token
+}
+
+fn device_row(port: u16, device_id: &str) -> Value {
+    let r = http(port, "GET", &format!("/cli/auth/devices?token={OWNER_TOKEN}"), None, &[]);
+    assert_eq!(r.status, 200, "{}", r.body);
+    r.json()["devices"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+        .into_iter()
+        .find(|d| d["deviceId"] == device_id)
+        .unwrap_or_else(|| panic!("{device_id} listed: {}", r.body))
+}
+
+/// 0.46.19 update (Steward): a store from v0.46.18 with phones paired from
+/// the owner token. The first start keeps the owner's own linked login's
+/// phone working (grandfathered) and lists it, with another login's phone
+/// still waiting, in one owner notice (name, login, paired, last used).
+/// Keep and a review phone's removal take this computer's own check, the
+/// owner token only (a login or an agent passport is refused), and are
+/// audited. A second start does nothing more.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_update_keeps_the_owners_phone_and_the_owner_keeps_or_removes_the_rest() {
+    let _g = lock();
+    let _home = HomeEnv::set();
+    let d = test_harness::start(OWNER_TOKEN).await;
+    let port = d.port;
+    let boss = add_login("up_boss", Role::Admin);
+    let mate = add_login("up_mate", Role::Member);
+    k2_core::app_settings::update(serde_json::json!({ "ownerAccounts": ["up_boss"] })).expect("link");
+    let boss_phone = old_phone("up_boss", "owner-token", "up-boss-phone");
+    let mate_phone = old_phone("up_mate", "owner-token", "up-mate-phone");
+    let gone_phone = old_phone("up_mate", "owner-token", "up-mate-old");
+    for t in [&boss_phone, &mate_phone, &gone_phone] {
+        assert!(connect_users::device_session_needs_own_pairing(t), "unchecked before the first start");
+    }
+
+    // The first start of this version.
+    k2_daemon::connect_device_routes::review_at_boot();
+    let boss_row = device_row(port, "up-boss-phone");
+    assert_eq!((boss_row["grandfathered"].clone(), boss_row["pairAgain"].clone()), (Value::from(true), Value::from(false)), "{boss_row}");
+    assert!(boss_row["lastUsedAt"].as_str().is_some_and(|t| !t.is_empty()), "{boss_row}");
+    assert!(!connect_users::device_session_needs_own_pairing(&boss_phone), "the owner's own phone keeps working");
+    let mate_row = device_row(port, "up-mate-phone");
+    assert_eq!((mate_row["grandfathered"].clone(), mate_row["pairAgain"].clone()), (Value::from(false), Value::from(true)), "{mate_row}");
+    let mate_id = mate_row["id"].as_str().expect("id").to_string();
+    let gone_id = device_row(port, "up-mate-old")["id"].as_str().expect("id").to_string();
+
+    // One owner notice lists both kinds.
+    let tickets = http(port, "GET", &format!("/cli/feedback/list-all?token={OWNER_TOKEN}"), None, &[]);
+    assert_eq!(tickets.status, 200, "{}", tickets.body);
+    assert_eq!(tickets.body.matches("Paired phones to review (3)").count(), 1, "{}", tickets.body);
+    for want in ["kept automatically after this update", "needs Keep", "up_boss", "up_mate", "up-boss-phone", "up-mate-phone", "last used about", "keep <id>"] {
+        assert!(tickets.body.contains(want), "the notice says {want:?}: {}", tickets.body);
+    }
+
+    // Keep: never a login, never an agent passport, never without the check.
+    let keep_body = serde_json::json!({ "id": mate_id }).to_string();
+    let passport = k2_daemon::session_token::mint_session_token(
+        &k2_core::session::SessionId::new(),
+        "pane-keep",
+        k2_daemon::session_token::HookPrincipal { workspace_uuid: "ws-keep".into(), agent_address: "agent-keep".into() },
+        k2_daemon::session_token::CredMode::ApiKey,
+        k2_daemon::session_token::Provider::Anthropic,
+    );
+    for (who, cred) in [("the person's own login", mate.clone()), ("an Admin login", boss.clone()), ("an agent passport", passport.clone())] {
+        let r = http(port, "POST", "/cli/auth/device/keep", Some(&keep_body), &[&bearer(&cred)]);
+        assert!(r.status == 403 || r.status == 401, "{who} keeping: {} {}", r.status, r.body);
+        if r.status == 403 && r.code() == "owner_check_required" {
+            assert!(r.json()["error"]["hint"].as_str().is_some_and(|h| h.contains("It can't be requested.")), "{}", r.body);
+        }
+    }
+    for (answer, code) in [("none", "vault_presence_required"), ("decline", "confirm_failed")] {
+        std::env::set_var("K2_TEST_PRESENCE", answer);
+        let r = http(port, "POST", &format!("/cli/auth/device/keep?token={OWNER_TOKEN}"), Some(&keep_body), &[]);
+        std::env::remove_var("K2_TEST_PRESENCE");
+        assert_code(&r, 403, code, &format!("keep with the check {answer}"));
+        if answer == "none" {
+            assert_eq!(r.json()["confirm"]["secretId"], format!("keep:{mate_id}"), "{}", r.body);
+        }
+    }
+    assert!(connect_users::device_session_needs_own_pairing(&mate_phone), "still waiting after every refusal");
+    let r = http(port, "GET", &format!("/cli/auth/device/keep?token={OWNER_TOKEN}"), None, &[]);
+    assert_eq!(r.status, 405, "keep is POST only: {}", r.body);
+    let r = http(port, "POST", &format!("/cli/auth/device/keep?token={OWNER_TOKEN}"), Some(&keep_body), &[]);
+    assert_eq!(r.status, 200, "approved at this computer: {}", r.body);
+    assert_eq!((r.json()["kept"].clone(), r.json()["username"].clone()), (Value::from(mate_id.clone()), Value::from("up_mate")), "{}", r.body);
+    assert!(!connect_users::device_session_needs_own_pairing(&mate_phone), "kept");
+    let keeps = audit_rows(port, "device-keep");
+    assert!(keeps.iter().any(|e| e["outcome"] == "ok" && e["user"] == "up_mate" && e["actor"] == "owner-token"), "{keeps:?}");
+    assert!(keeps.iter().filter(|e| e["outcome"].as_str().is_some_and(|o| o.starts_with("refused"))).count() >= 4, "refusals are audited: {keeps:?}");
+
+    // Removing a phone on the review list takes the same check.
+    let rm = serde_json::json!({ "id": gone_id }).to_string();
+    std::env::set_var("K2_TEST_PRESENCE", "none");
+    let r = http(port, "POST", &format!("/cli/auth/device/revoke?token={OWNER_TOKEN}"), Some(&rm), &[]);
+    std::env::remove_var("K2_TEST_PRESENCE");
+    assert_code(&r, 403, "vault_presence_required", "removing a review phone without the check");
+    assert_eq!(r.json()["confirm"]["secretId"], format!("remove:{gone_id}"), "{}", r.body);
+    assert!(connect_users::token_state(&gone_phone) == connect_users::TokenState::Live, "not removed without the check");
+    let r = http(port, "POST", &format!("/cli/auth/device/revoke?token={OWNER_TOKEN}"), Some(&rm), &[]);
+    assert_eq!(r.status, 200, "{}", r.body);
+    let r = http(port, "GET", &format!("/cli/auth/whoami?token={gone_phone}"), None, &[]);
+    assert_code(&r, 403, "device_session_ended", "removed");
+    assert!(audit_rows(port, "device-revoke").iter().any(|e| e["user"] == "up_mate" && e["actor"] == "owner-token"), "removal audited");
+
+    // A second start: nothing more (no second notice, nothing re-stamped).
+    k2_core::app_settings::update(serde_json::json!({ "ownerAccounts": ["up_boss", "up_mate"] })).expect("link later");
+    let late_phone = old_phone("up_mate", "owner-token", "up-mate-late");
+    k2_daemon::connect_device_routes::review_at_boot();
+    assert!(connect_users::device_session_needs_own_pairing(&late_phone), "a login linked later grandfathers nothing");
+    let tickets = http(port, "GET", &format!("/cli/feedback/list-all?token={OWNER_TOKEN}"), None, &[]);
+    assert_eq!(tickets.body.matches("Paired phones to review").count(), 1, "one notice: {}", tickets.body);
+}
+
 /// Item 4: a pairing 409 for a login that must change its password names
 /// that login (the owner named its own linked login, or the code was made
 /// for it).

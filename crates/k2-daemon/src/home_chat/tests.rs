@@ -394,6 +394,53 @@ fn a_phone_paired_without_a_persons_check_is_nobody_for_home_chat_and_calls() {
     assert_eq!((r.status, r.code.as_str()), want);
 }
 
+/// 0.46.19 update: after the first start's review, the owner's own linked
+/// login's phone paired from the owner token (a v0.46.18 store) keeps Home
+/// chat, calls and the chat pass; another login's owner-token phone is
+/// refused for all three until the owner keeps it.
+#[test]
+fn after_the_update_the_owners_phone_keeps_chat_calls_and_the_pass_and_another_waits_for_keep() {
+    let _g = SERIAL.lock().unwrap_or_else(|p| p.into_inner());
+    let _home = k2_core::test_env::TempHome::new();
+    const OWNER: &str = "owner-token-for-the-update-review";
+    k2_core::connect_users::add_user("upboss", "a-long-password-3").expect("add_user");
+    k2_core::connect_users::set_role("upboss", Role::Admin).expect("admin");
+    k2_core::connect_users::add_user("upmate", "a-long-password-3").expect("add_user");
+    k2_core::app_settings::update(json!({ "ownerAccounts": ["upboss"] })).expect("link");
+    let pair = |user: &str, dev: &str| {
+        let code = k2_core::connect_device_pairing::mint(user, "owner-token").unwrap_or_else(|e| panic!("mint: {e:?}"));
+        k2_core::connect_device_pairing::redeem(&code.code, dev, dev).expect("store").expect("the code pairs").token
+    };
+    let boss = pair("upboss", "boss-phone");
+    let mate = pair("upmate", "mate-phone");
+    crate::connect_device_routes::review_at_boot();
+    let ok = |tok: &str, login: &str, role: Role| -> Vec<String> {
+        let mut refused = Vec::new();
+        if let Err(r) = people::caller(&format!("token={tok}"), None, OWNER) {
+            refused.push(format!("home chat: {}", r.code));
+        }
+        if let Err(r) = crate::voice::bff::person_of_login(tok, login, role, OWNER) {
+            refused.push(format!("calls: {}", r.code));
+        }
+        if crate::chat_pass::identity::classify(tok, OWNER).is_err() {
+            refused.push("chat pass".to_string());
+        }
+        refused
+    };
+    assert_eq!(ok(&boss, "upboss", Role::Admin), Vec::<String>::new(), "the owner's own phone keeps everything");
+    assert_eq!(
+        ok(&mate, "upmate", Role::Member),
+        vec![
+            format!("home chat: {}", crate::connect_device_routes::PAIR_AGAIN),
+            format!("calls: {}", crate::connect_device_routes::PAIR_AGAIN),
+            "chat pass".to_string()
+        ]
+    );
+    let id = k2_core::connect_users::device_sessions(Some("upmate")).expect("list")[0].id.clone();
+    k2_core::connect_users::keep_device_session(&id).expect("keep");
+    assert_eq!(ok(&mate, "upmate", Role::Member), Vec::<String>::new(), "kept: everything again");
+}
+
 /// §13: the owner token, agents and App sessions are refused with exact codes.
 #[test]
 fn only_a_persons_own_login_may_chat() {

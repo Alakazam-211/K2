@@ -1312,3 +1312,26 @@ fn a_phone_paired_without_a_persons_check_gets_no_ticket_until_it_pairs_again() 
     let claim = ticket::redeem(v["ticket"].as_str().expect("ticket")).expect("redeems");
     assert_eq!(claim.session_token, own);
 }
+
+/// 0.46.19 update: after the first start's review the owner's own linked
+/// login's phone paired from the owner token keeps its desktop ticket;
+/// another login's (an Admin the owner didn't link) gets none until kept.
+#[test]
+fn after_the_update_the_owners_phone_keeps_its_desktop_ticket() {
+    let _e = env();
+    let boss = login("upboss", Role::Owner);
+    let ada = login("upada", Role::Admin);
+    k2_core::app_settings::update(json!({ "ownerAccounts": ["upboss"] })).expect("link");
+    store::enable(CONSOLE, true, "owner").unwrap();
+    let boss_phone = paired_phone("upboss", "owner-token");
+    let ada_phone = paired_phone("upada", "owner-token");
+    crate::connect_device_routes::review_at_boot();
+    let (s, v) = call_tok(&boss, "/cli/desktop/ticket", json!({}), &boss_phone);
+    assert_eq!(s, 200, "the owner's own phone: {v}");
+    let (s, v) = call_tok(&ada, "/cli/desktop/ticket", json!({}), &ada_phone);
+    assert_eq!((s, code(&v)), (403, crate::connect_device_routes::PAIR_AGAIN), "{v}");
+    let id = connect_users::device_sessions(Some("upada")).expect("list")[0].id.clone();
+    connect_users::keep_device_session(&id).expect("keep");
+    let (s, v) = call_tok(&ada, "/cli/desktop/ticket", json!({}), &ada_phone);
+    assert_eq!(s, 200, "kept: {v}");
+}

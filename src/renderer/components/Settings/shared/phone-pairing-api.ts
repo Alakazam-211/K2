@@ -29,6 +29,10 @@ export interface PairedPhone {
   /** 0.46.19: paired from the owner token without this computer's own
    *  check: chat, calls and remote desktop refuse it until it pairs again. */
   pairAgain: boolean
+  /** 0.46.19: the owner's own phone, kept automatically at the update. */
+  grandfathered: boolean
+  /** About when the phone last used its sign-in (within a day). */
+  lastUsedAt: string
   current: boolean
 }
 
@@ -115,6 +119,8 @@ export function parseDevices(body: unknown): DevicesView {
       pairedBy: typeof r.pairedBy === 'string' ? r.pairedBy : null,
       pairedWithPresence: r.pairedWithPresence !== false,
       pairAgain: r.pairAgain === true,
+      grandfathered: r.grandfathered === true,
+      lastUsedAt: str(r.lastUsedAt),
       current: r.current === true,
     })
   }
@@ -259,11 +265,24 @@ export async function confirmOwnerLogin(opts: {
   return { ok: true, value: tok }
 }
 
-export async function revokePairedPhone(id: string, scope: ServerScope): Promise<Result<string>> {
+export async function revokePairedPhone(id: string, scope: ServerScope, confirmToken?: string): Promise<Result<string>> {
   const { status, body } = await call(scope, '/cli/auth/device/revoke', {}, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ id }),
+    body: JSON.stringify(confirmToken ? { id, confirmToken } : { id }),
+  })
+  if (status !== 200) return { ok: false, error: parseError(body, status) }
+  return { ok: true, value: id }
+}
+
+/** 0.46.19: the owner keeps a phone paired from the owner token (the
+ *  daemon runs this computer's own check on the request, or takes
+ *  `confirmToken` from {@link confirmOwnerLogin} on a Linux server). */
+export async function keepPairedPhone(id: string, scope: ServerScope, confirmToken?: string): Promise<Result<string>> {
+  const { status, body } = await call(scope, '/cli/auth/device/keep', {}, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(confirmToken ? { id, confirmToken } : { id }),
   })
   if (status !== 200) return { ok: false, error: parseError(body, status) }
   return { ok: true, value: id }

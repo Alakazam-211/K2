@@ -115,11 +115,13 @@ contains "the matrix is drawn with half blocks" "$want_mid" "$out"
 stub_port_file="$SANDBOX_HOME/stub2.port"
 python3 - "$stub_port_file" <<'PY' &
 import http.server, json, sys
-dev = lambda i, u, n, by, again: {"id": i, "username": u, "deviceId": "d-" + i, "name": n, "createdAt": "2026-11-01T10:00:00Z",
+dev = lambda i, u, n, by, again, gf=False: {"id": i, "username": u, "deviceId": "d-" + i, "name": n, "createdAt": "2026-11-01T10:00:00Z",
                                  "expiresAt": "2026-12-01T10:00:00Z", "maxExpiresAt": "2027-04-30T10:00:00Z", "pairedBy": by,
-                                 "pairedWithPresence": not again, "pairAgain": again, "current": False}
+                                 "pairedWithPresence": not again, "pairAgain": again, "grandfathered": gf,
+                                 "lastUsedAt": "2026-11-20T10:00:00Z", "current": False}
 body = json.dumps({"ok": True, "pairAs": {"user": None, "needsPassword": False},
                    "devices": [dev("s-old", "ada", "Old phone", "owner-token", True),
+                               dev("s-boss", "boss", "Boss phone", "owner-token", False, True),
                                dev("s-own", "bob", "Own phone", "user:bob", False)]}).encode()
 class H(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
@@ -135,9 +137,15 @@ stub_pid=$!
 for _ in $(seq 1 50); do [ -s "$stub_port_file" ] && break; sleep 0.1; done
 out="$(HOME="$SANDBOX_HOME" K2SO_PORT="$(cat "$stub_port_file")" K2SO_TOKEN="$K2SO_TOKEN" "$K2" users phones)"
 wait "$stub_pid" || true
-contains "the review line counts them" "1 phone(s) paired from the owner token without this computer's own user check" "$out"
-contains "the review names the phone" "  s-old  ada  Old phone" "$out"
-if grep -Fq "  s-own  bob  Own phone" <<<"$out"; then bad "a login's own pairing is in the review: $out"; else pass "only the unchecked phone is listed for review"; fi
+contains "the review line counts them" "2 phone(s) paired from the owner token before this update, to review:" "$out"
+contains "the review lists the kept phone" "  s-boss  boss  Boss phone  paired 2026-11-01  last used about 2026-11-20  kept automatically after this update" "$out"
+contains "the review lists the waiting phone" "  s-old  ada  Old phone  paired 2026-11-01  last used about 2026-11-20  needs keep for chat, calls and remote desktop" "$out"
+contains "the review says how" "Keep one: k2 users phones keep <id>." "$out"
+if grep -Fq "  s-own  bob  Own phone" <<<"$out"; then bad "a login's own pairing is in the review: $out"; else pass "a login's own pairing is not in the review"; fi
+set +e
+k2 users phones keep >/dev/null 2>&1; rc=$?
+set -e
+[ "$rc" = 2 ] && pass "phones keep without an id is usage (2)" || bad "keep usage exit $rc"
 
 [ "$fail" = 0 ] || { echo "users_pair_phone: FAILED" >&2; exit 1; }
 echo "users_pair_phone: OK"

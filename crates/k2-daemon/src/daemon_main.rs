@@ -2013,6 +2013,14 @@ async fn async_main() {
         log_debug!("[app-pairing] WARN: boot snapshot join: {e}");
     }
 
+    // 0.46.19, once per session store: phones paired from the owner token
+    // before the pairing check existed. The owner's own linked logins'
+    // phones keep working; the owner gets one notice listing every such
+    // phone (Keep / remove). Before any phone's request is served.
+    if let Err(e) = tokio::task::spawn_blocking(crate::connect_device_routes::review_at_boot).await {
+        log_debug!("[pairing] WARN: phone review join: {e}");
+    }
+
     // Email Notifications (prd-email-notifications-core-v1 §5.2, E5, E22):
     // scheduled sends every 15 s; sender-mailbox sweep, log retention,
     // idempotency keys and retired addresses hourly. Headless.

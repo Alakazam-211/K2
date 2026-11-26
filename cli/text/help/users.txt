@@ -109,11 +109,17 @@ USAGE
                                 pairing --help.
   k2 users phones [--json]      Paired phones (the owner sees everyone's)
                                 and the login a new code pairs as. Lists
-                                phones paired from the owner token without
-                                this computer's own check for review: chat,
-                                calls and remote desktop refuse them until
-                                they pair again from the person's own
-                                sign-in.
+                                the phones paired from the owner token
+                                before 0.46.19 for review: the owner's own
+                                (kept automatically) and anyone else's
+                                (chat, calls and remote desktop wait until
+                                the owner keeps it or the person pairs
+                                again from their own sign-in).
+  k2 users phones keep <id> [--json]
+                                Keep one of those phones (the owner, with
+                                this computer's own check: Touch ID or the
+                                Mac's password; on a Linux server an owner
+                                login's password).
   k2 users unpair-phone <id> [--json]
                                 End one paired phone (ids: k2 users phones).
                                 A paired phone also ends after 30 days

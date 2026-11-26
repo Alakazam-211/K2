@@ -50,8 +50,16 @@
 //!   says `pairedWithPresence`; `pairAgain` marks a phone paired without a
 //!   person's own check (Home chat, calls and remote desktop refuse it
 //!   until it pairs again from the person's own sign-in).
-//! - `POST /cli/auth/device/revoke {id}`: end one paired phone (the owner
-//!   token or an Owner login: anyone's; any other login: its own).
+//! - `POST /cli/auth/device/revoke {id, confirmToken?}`: end one paired
+//!   phone (the owner token or an Owner login: anyone's; any other login:
+//!   its own). With the owner token, a phone on the 0.46.19 review list
+//!   (kept automatically, or waiting for Keep) takes this computer's own
+//!   user check first (`remove:<id>`).
+//! - `POST /cli/auth/device/keep {id, confirmToken?}` (0.46.19): the owner
+//!   token keeps a phone paired from the owner token without the check,
+//!   after this computer's own user check (`keep:<id>`); it may use Home
+//!   chat, calls and remote desktop again. Nobody else may. Audited
+//!   (`device-keep`).
 //! - `POST /cli/auth/device/password-ticket {username, password}` (Public,
 //!   K2 Companion 2026-11-17): a login that must change its password (no
 //!   code is made for it, and with web access off its password sign-in
@@ -94,6 +102,9 @@ pub const PAIR: &str = "/cli/auth/device/pair";
 pub const PAIR_CHECK: &str = "/cli/auth/device/pair/check";
 pub const DEVICES: &str = "/cli/auth/devices";
 pub const REVOKE: &str = "/cli/auth/device/revoke";
+/// 0.46.19: the owner keeps a phone paired from the owner token without
+/// the check (POST `{id, confirmToken?}`).
+pub const KEEP: &str = "/cli/auth/device/keep";
 /// One code's state, for its minter (GET, `?id=<codeId>`).
 pub const CODE_STATUS: &str = "/cli/auth/device/pair-code/status";
 /// A login that must change its password trades its temporary password for
@@ -312,9 +323,9 @@ pub const PAIR_AGAIN: &str = "phone_pair_again";
 /// [`PAIR_AGAIN`]'s words: what the person does next. Agents can't do it
 /// for them.
 pub const PAIR_AGAIN_HINT: &str = concat!(
-    "This phone was paired from the server's owner token, so it can't use chat, calls or remote desktop. Pair it again from your own sign-in: sign in as yourself on the desktop app (or a browser), open Settings → Network → Companion → Pair a phone, and scan the new code (or run ",
+    "This phone was paired from the server's owner token, so it can't use chat, calls or remote desktop yet. Pair it again from your own sign-in: sign in as yourself on the desktop app (or a browser), open Settings → Network → Companion → Pair a phone, and scan the new code (or run ",
     cli_name!(),
-    " users pair-phone signed in as yourself). It can't be requested."
+    " users pair-phone signed in as yourself). Or ask the server's owner to keep it (Settings → Network → Companion → Paired phones). It can't be requested."
 );
 
 /// [`PAIR_AGAIN`] as a route answer.
@@ -349,6 +360,129 @@ pub fn parse_pair_code_body(body: &[u8]) -> Result<PairCodeBody, CliResponse> {
     let user = text(&v, "user").or_else(|| text(&v, "username")).map(str::to_string);
     let confirm_token = text(&v, "confirmToken").map(str::to_string);
     Ok(PairCodeBody { user, password, confirm_token })
+}
+
+/// Every Owner or Admin login the owner linked to themselves
+/// (`ownerAccounts`) that exists and is enabled: the logins whose phones
+/// paired from the owner token before 0.46.19 stay working.
+pub fn owner_linked_admin_logins() -> Vec<String> {
+    let mut out: Vec<String> = k2_core::app_settings::load()
+        .owner_accounts
+        .iter()
+        .filter_map(|l| connect_users::normalize_username(l).ok())
+        .filter(|n| connect_users::live_user_epoch(n).is_some())
+        .filter(|n| matches!(connect_users::role_for_user(n), Some(connect_users::Role::Owner | connect_users::Role::Admin)))
+        .collect();
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// One phone on the owner's review list, for the notice: name, login,
+/// when paired, about when last used, and what it needs.
+fn review_line(d: &connect_users::DeviceSessionView) -> String {
+    let day = |t: &str| t.get(..10).unwrap_or(t).to_string();
+    let what = if d.grandfathered {
+        "kept automatically after this update"
+    } else {
+        "needs Keep (or a new pairing from the person's own sign-in) for chat, calls and remote desktop"
+    };
+    format!(
+        "- \"{}\" for **{}**: paired {}, last used about {}; {} (id `{}`)",
+        notice_safe(&d.name),
+        d.username,
+        day(&d.created_at),
+        day(&d.last_used_at),
+        what,
+        d.id
+    )
+}
+
+/// The owner's notice for the 0.46.19 review: every phone kept
+/// automatically and every phone waiting for Keep. `None` when there is
+/// nothing to list.
+pub fn review_notice(review: &connect_users::OwnerPhoneReview, phones: &[connect_users::DeviceSessionView]) -> Option<(String, String)> {
+    let pick = |ids: &[String]| -> Vec<String> {
+        phones.iter().filter(|d| ids.contains(&d.id)).map(review_line).collect()
+    };
+    let kept = pick(&review.grandfathered);
+    let waiting = pick(&review.unchecked);
+    if kept.is_empty() && waiting.is_empty() {
+        return None;
+    }
+    let title = format!("Paired phones to review ({})", kept.len() + waiting.len());
+    let mut body = String::from("After this update, phones paired from this server's owner key are listed here once.\n\n");
+    if !kept.is_empty() {
+        body.push_str("**Kept automatically** (your own login):\n");
+        body.push_str(&kept.join("\n"));
+        body.push_str("\n\n");
+    }
+    if !waiting.is_empty() {
+        body.push_str("**Waiting for you** (chat, calls and remote desktop are off on them until you keep them or the person pairs again from their own sign-in):\n");
+        body.push_str(&waiting.join("\n"));
+        body.push_str("\n\n");
+    }
+    body.push_str(&format!(
+        "Keep or remove each in Settings → Network → Companion → Paired phones, or with `{CLI_NAME} users phones keep <id>` / `{CLI_NAME} users unpair-phone <id>`. Both ask for this computer's own check (Touch ID or the Mac's password; on a Linux server an owner login's password)."
+    ));
+    Some((title, body))
+}
+
+/// 0.46.19, at the daemon's start: the one-time review
+/// ([`connect_users::review_owner_token_phones`]) and, when it listed any
+/// phone, the owner's notice (Tickets, owners only). A second start does
+/// nothing.
+pub fn review_at_boot() {
+    let review = match connect_users::review_owner_token_phones(&owner_linked_admin_logins()) {
+        Ok(Some(r)) => r,
+        Ok(None) => return,
+        Err(e) => {
+            k2_core::log_debug!("[pairing] phone review: {e}");
+            return;
+        }
+    };
+    k2_core::log_debug!("[pairing] phone review: {} kept automatically, {} waiting for Keep", review.grandfathered.len(), review.unchecked.len());
+    let phones = connect_users::device_sessions(None).unwrap_or_default();
+    if let Some((title, body)) = review_notice(&review, &phones) {
+        if let Err(e) = crate::feedback_routes::file_owners_only_notice(k2_core::db::AUDIT_SENTINEL_IDS[0], "k2-security", &title, &body) {
+            k2_core::log_debug!("[pairing] phone review notice: {e}");
+        }
+    }
+}
+
+/// 0.46.19: refused, for anyone but the owner token (an agent passport, an
+/// App pass, a login): keeping a phone is the owner's step at this computer.
+pub fn keep_owner_only() -> CliResponse {
+    refusal(
+        "403 Forbidden",
+        "owner_check_required",
+        concat!(
+            "keeping a phone is the server owner's step at this computer: Settings → Network → Companion → Paired phones → Keep this phone, or ",
+            cli_name!(),
+            " users phones keep <id>, with Touch ID or the Mac's password (on a Linux server an owner login's password). It can't be requested."
+        ),
+    )
+}
+
+/// `{id, confirmToken}` from a keep or revoke body (`None`: no usable id;
+/// the handler answers it).
+pub fn id_and_token(body: &[u8]) -> Option<(String, Option<String>)> {
+    let v = json_body(body).ok()?;
+    let id = text(&v, "id")?.to_string();
+    Some((id, text(&v, "confirmToken").map(str::to_string)))
+}
+
+/// `POST /cli/auth/device/keep {id}` after the owner's check: mark the
+/// phone kept. 404 `no_such_device` for an id with no paired phone.
+pub fn handle_keep(body: &[u8]) -> (CliResponse, Option<String>) {
+    let Some((id, _)) = id_and_token(body) else {
+        return (usage("send {id} (from GET /cli/auth/devices)"), None);
+    };
+    match connect_users::keep_device_session(&id) {
+        Ok(Some(user)) => (CliResponse::ok_json(json!({ "ok": true, "kept": id, "username": user }).to_string()), Some(user)),
+        Ok(None) => (refusal("404 Not Found", "no_such_device", "no paired phone with that id"), None),
+        Err(e) => (CliResponse::internal_error(e), None),
+    }
 }
 
 /// The owner-token mint's binding for this computer's own user check.
@@ -842,6 +976,9 @@ pub fn handle_devices(caller: &Caller, current: Option<&str>, mine: bool) -> Cli
                         // Home chat, calls and remote desktop refuse it
                         // until it pairs again from the person's own sign-in.
                         "pairAgain": !d.paired_with_presence,
+                        // 0.46.19: kept automatically at the update.
+                        "grandfathered": d.grandfathered,
+                        "lastUsedAt": d.last_used_at,
                         "current": current == Some(d.id.as_str()),
                     })
                 })

@@ -600,6 +600,53 @@ mod tests {
         });
     }
 
+    /// 0.46.19 update: a store as v0.46.18 wrote it (phones with no marker).
+    /// The first review keeps the owner's own linked login's owner-token
+    /// phone working and leaves another login's owner-token phone unchecked
+    /// until the owner keeps it; a login's own pairing was never in doubt.
+    /// The review runs once: a login linked afterwards grandfathers nothing.
+    #[test]
+    fn the_update_keeps_the_owners_own_phones_and_reviews_once() {
+        with_temp_home(|| {
+            for u in ["boss", "teammate", "later"] {
+                connect_users::add_user(u, "password123").expect("add");
+            }
+            let pair = |u: &str, by: &str, dev: &str| redeem(&mint(u, by).expect("mint").code, dev, dev).expect("store").expect("pairs").token;
+            let boss_phone = pair("boss", "owner-token", "boss-phone");
+            let mate_phone = pair("teammate", "owner-token", "mate-phone");
+            let own_phone = pair("teammate", "user:teammate", "mate-own");
+            let later_phone = pair("later", "owner-token", "later-phone");
+            let stored = std::fs::read_to_string(connect_users::sessions_store_path()).expect("store");
+            assert!(!stored.contains("paired_with_presence") && !stored.contains("grandfathered"), "v0.46.18-shaped: {stored}");
+            for t in [&boss_phone, &mate_phone, &later_phone] {
+                assert!(connect_users::device_session_needs_own_pairing(t), "unchecked before the review");
+            }
+            let r = connect_users::review_owner_token_phones(&["Boss".to_string()]).expect("review").expect("first run");
+            let id_of = |name: &str| {
+                connect_users::device_sessions(None).expect("list").into_iter().find(|d| d.name == name).map(|d| d.id).expect("listed")
+            };
+            assert_eq!(r.grandfathered, vec![id_of("boss-phone")]);
+            let mut unchecked = r.unchecked.clone();
+            unchecked.sort();
+            let mut want = vec![id_of("mate-phone"), id_of("later-phone")];
+            want.sort();
+            assert_eq!(unchecked, want);
+            assert!(!connect_users::device_session_needs_own_pairing(&boss_phone), "the owner's own phone keeps working");
+            assert!(!connect_users::device_session_needs_own_pairing(&own_phone));
+            assert!(connect_users::device_session_needs_own_pairing(&mate_phone), "another login's owner-token phone waits for Keep");
+            let listed = connect_users::device_sessions(None).expect("list");
+            let boss = listed.iter().find(|d| d.name == "boss-phone").expect("boss");
+            assert!(boss.grandfathered && boss.paired_with_presence && !boss.last_used_at.is_empty());
+            // Once: linking `later` afterwards grandfathers nothing.
+            assert_eq!(connect_users::review_owner_token_phones(&["boss".to_string(), "later".to_string()]).expect("review"), None);
+            assert!(connect_users::device_session_needs_own_pairing(&later_phone), "a login linked later stays unchecked");
+            // Keep: the owner's step for the teammate's phone.
+            assert_eq!(connect_users::keep_device_session(&id_of("mate-phone")).expect("keep"), Some("teammate".to_string()));
+            assert!(!connect_users::device_session_needs_own_pairing(&mate_phone), "kept");
+            assert_eq!(connect_users::keep_device_session("no-such-id").expect("keep"), None);
+        });
+    }
+
     #[test]
     fn a_login_that_must_change_its_password_gets_no_code_and_no_redeem() {
         with_temp_home(|| {

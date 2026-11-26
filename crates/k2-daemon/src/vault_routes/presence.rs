@@ -76,7 +76,7 @@ pub const COMPLIANCE_SETTING: &str = "compliance-setting";
 pub const COMPLIANCE_SETTING_KEYS: &[&str] = &["enabled", "osPatchDays", "retentionDays"];
 /// The `secretId` kinds of an [`OWNER_LOGIN`] step besides
 /// [`COMPLIANCE_SETTING`] (read on its own: see [`binding`]).
-pub const OWNER_LOGIN_KINDS: &[&str] = &["role", "password", "principal", "pair", "desktop"];
+pub const OWNER_LOGIN_KINDS: &[&str] = &["role", "password", "principal", "pair", "desktop", "keep", "remove"];
 /// The desktops a `desktop:` step names (`k2_core::desktop` switch ids).
 pub const DESKTOP_SWITCHES: &[&str] = &[k2_core::desktop::CONSOLE, k2_core::desktop::virtual_desktop::VIRTUAL];
 /// Agent Isolation M2 B4: turning on a root-owned scope for every agent
@@ -137,6 +137,10 @@ pub fn reason(action: &str, secret: Option<&str>) -> String {
                 format!("change the compliance settings: {change}")
             } else if let Some(u) = s.strip_prefix("pair:") {
                 format!("pair a phone that signs in as your login {u}")
+            } else if let Some(id) = s.strip_prefix("keep:") {
+                format!("keep the paired phone {} for chat, calls and remote desktop", phone_label(id))
+            } else if let Some(id) = s.strip_prefix("remove:") {
+                format!("remove the paired phone {}", phone_label(id))
             } else if s == "desktop:virtual" {
                 "turn on Remote desktop for this server's virtual desktops".into()
             } else if s.starts_with("desktop:") {
@@ -146,6 +150,15 @@ pub fn reason(action: &str, secret: Option<&str>) -> String {
             }
         }
     }
+}
+
+/// A paired phone as the prompt names it: "<name>" of <login>, else its id.
+fn phone_label(id: &str) -> String {
+    k2_core::connect_users::device_sessions(None)
+        .ok()
+        .and_then(|l| l.into_iter().find(|d| d.id == id))
+        .map(|d| format!("\"{}\" of {}", shown(&d.name), d.username))
+        .unwrap_or_else(|| shown(id))
 }
 
 /// The prompt's whole text: the step, and who asks where known.
@@ -165,7 +178,7 @@ fn step(action: &str) -> &'static str {
         BOX_MOVE_EXPORT => "a box-move export of the vault before a recovery key is confirmed",
         BACKUP_KEY_ADD => "adding a vault backup key before a recovery key is confirmed",
         ISOLATION_LAYOUT => "turning on a root-owned scope for every agent session",
-        _ => "this change with the owner token (making a login an owner, setting a login's password, setting the person an agent acts for, changing the compliance settings, pairing a phone for your own login, or turning on Remote desktop)",
+        _ => "this change with the owner token (making a login an owner, setting a login's password, setting the person an agent acts for, changing the compliance settings, pairing, keeping or removing a phone, or turning on Remote desktop)",
     }
 }
 
@@ -336,7 +349,7 @@ pub fn binding(action: &str, secret_id: Option<&str>) -> Result<Option<String>, 
         ISOLATION_LAYOUT if sid == ISOLATION_LAYOUT_BINDING => Ok(Some(ISOLATION_LAYOUT_BINDING.to_string())),
         ISOLATION_LAYOUT => Err(bad("secretId is layout:on")),
         _ => {
-            const SHAPE: &str = "secretId is role:<username>, password:<username>, principal:<workspace id>, compliance-setting:<key=value,...>, pair:<username> or desktop:console|virtual";
+            const SHAPE: &str = "secretId is role:<username>, password:<username>, principal:<workspace id>, compliance-setting:<key=value,...>, pair:<username>, keep:<phone id>, remove:<phone id> or desktop:console|virtual";
             let (kind, user) = sid.split_once(':').ok_or_else(|| bad(SHAPE))?;
             if kind == COMPLIANCE_SETTING {
                 let change = compliance_setting_pairs(user).map_err(bad)?;

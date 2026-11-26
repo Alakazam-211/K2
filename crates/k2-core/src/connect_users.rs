@@ -1980,14 +1980,22 @@ struct DeviceBinding {
     /// record written before the field.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     paired_with_presence: bool,
+    /// 0.46.19: a phone paired from the owner token before the check
+    /// existed, to the owner's own linked login (an Owner or Admin login in
+    /// `ownerAccounts` at the first start of this version), kept working by
+    /// [`review_owner_token_phones`]. Stamped once; never for a login linked
+    /// later.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    grandfathered: bool,
 }
 
 impl DeviceBinding {
-    /// Paired with a person's own check (`paired_with_presence`). A
+    /// Paired with a person's own check (`paired_with_presence`), kept by
+    /// the owner, or kept automatically at the update (`grandfathered`). A
     /// login's own pairing always counts (a login pairs only itself, with
     /// its password), records from before the field included.
     fn with_presence(&self) -> bool {
-        self.paired_with_presence || self.paired_by.as_deref().is_some_and(|p| p.starts_with("user:"))
+        self.paired_with_presence || self.grandfathered || self.paired_by.as_deref().is_some_and(|p| p.starts_with("user:"))
     }
 }
 
@@ -2032,6 +2040,9 @@ struct SessionStore {
     /// those tokens then answer as unknown, never as live.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     ended_devices: Vec<EndedDevice>,
+    /// 0.46.19: [`review_owner_token_phones`] ran on this store (once).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    owner_phones_reviewed: bool,
 }
 
 impl Default for SessionStore {
@@ -2041,6 +2052,7 @@ impl Default for SessionStore {
             sessions: Vec::new(),
             locks: HashMap::new(),
             ended_devices: Vec::new(),
+            owner_phones_reviewed: false,
         }
     }
 }
@@ -2858,8 +2870,15 @@ pub struct DeviceSessionView {
     /// 0.46.19: paired with a person's own check (the login's own pairing,
     /// or the owner token after this computer's own user check). `false`:
     /// Home chat, calls and remote desktop refuse this phone until it is
-    /// paired again from the person's own sign-in.
+    /// paired again from the person's own sign-in, or the owner keeps it.
     pub paired_with_presence: bool,
+    /// 0.46.19: kept automatically at the update (the owner's own phone
+    /// paired from the owner token before the check existed).
+    pub grandfathered: bool,
+    /// About when the phone last used its sign-in (its sliding expiry less
+    /// [`DEVICE_SESSION_TTL_DAYS`]; the expiry moves at most once a day, so
+    /// this is within a day).
+    pub last_used_at: String,
 }
 
 /// The current `token_epoch` of an existing, enabled user; `None` when the
@@ -2910,6 +2929,7 @@ pub fn create_device_session(
             name: device_name.to_string(),
             paired_by: Some(paired_by.to_string()),
             paired_with_presence: with_presence,
+            grandfathered: false,
         }),
     };
     let ended = update_sessions(|store| {
@@ -2963,6 +2983,79 @@ pub fn device_session_needs_own_pairing(token: &str) -> bool {
         return false;
     }
     validate_session_record(token).and_then(|v| v.device).is_some_and(|d| !d.with_presence())
+}
+
+/// What [`review_owner_token_phones`] did: `None` when it had run on this
+/// store before (it runs once).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct OwnerPhoneReview {
+    /// Session ids kept automatically: the owner's own linked logins'.
+    pub grandfathered: Vec<String>,
+    /// Session ids left needing the owner's Keep or a new pairing.
+    pub unchecked: Vec<String>,
+}
+
+/// 0.46.19, once per session store (the first start of this version): a
+/// phone paired from the owner token before the check existed (no marker)
+/// is kept working when its login is one of `owner_logins` (the Owner or
+/// Admin logins the owner linked to themselves, `ownerAccounts`, read by
+/// the caller now); every other such phone stays unchecked until the owner
+/// keeps it ([`keep_device_session`]) or the person pairs again. `None`:
+/// it ran before, nothing changed (a login linked later never grandfathers
+/// an old phone).
+pub fn review_owner_token_phones(owner_logins: &[String]) -> Result<Option<OwnerPhoneReview>, String> {
+    let owners: Vec<String> = owner_logins.iter().filter_map(|l| normalize_username(l).ok()).collect();
+    update_sessions(|store| {
+        if store.owner_phones_reviewed {
+            return Ok(None);
+        }
+        store.owner_phones_reviewed = true;
+        let mut out = OwnerPhoneReview::default();
+        for rec in store.sessions.iter_mut() {
+            let Some(dev) = rec.device.as_mut() else { continue };
+            if dev.with_presence() {
+                continue;
+            }
+            if owners.contains(&rec.username) && dev.paired_by.as_deref() == Some("owner-token") {
+                dev.grandfathered = true;
+                out.grandfathered.push(rec.session_id.clone());
+            } else {
+                out.unchecked.push(rec.session_id.clone());
+            }
+        }
+        Ok(Some(out))
+    })
+}
+
+/// 0.46.19: the owner keeps one phone that was paired from the owner token
+/// without the check (the route ran this computer's own user check first):
+/// it may use Home chat, calls and remote desktop again. Returns the
+/// phone's login, or `None` when no live device session has that id.
+pub fn keep_device_session(id: &str) -> Result<Option<String>, String> {
+    let id = id.trim();
+    if id.is_empty() {
+        return Ok(None);
+    }
+    update_sessions(|store| {
+        let Some(rec) = store.sessions.iter_mut().find(|s| s.device.is_some() && s.session_id == id) else {
+            return Ok(None);
+        };
+        if let Some(dev) = rec.device.as_mut() {
+            dev.paired_with_presence = true;
+        }
+        Ok(Some(rec.username.clone()))
+    })
+}
+
+/// 0.46.19: a phone on the owner's review list: kept automatically at the
+/// update (`grandfathered`), or still waiting for the owner's Keep or a new
+/// pairing. Removing one with the owner token takes the owner's own check.
+pub fn device_session_in_review(id: &str) -> bool {
+    let Ok(store) = load_sessions() else { return false };
+    store
+        .sessions
+        .iter()
+        .any(|s| s.session_id == id && s.device.as_ref().is_some_and(|d| d.grandfathered || !d.with_presence()))
 }
 
 /// [`device_session_needs_own_pairing`] for a session named by its chat-pass
@@ -3047,6 +3140,8 @@ pub fn device_sessions(username: Option<&str>) -> Result<Vec<DeviceSessionView>,
             max_expires_at: (rec.created_at + Duration::days(DEVICE_SESSION_MAX_DAYS)).to_rfc3339(),
             paired_by: dev.paired_by.clone(),
             paired_with_presence: dev.with_presence(),
+            grandfathered: dev.grandfathered,
+            last_used_at: (rec.expires_at - Duration::days(DEVICE_SESSION_TTL_DAYS)).max(rec.created_at).to_rfc3339(),
         });
     }
     out.sort_by(|a, b| a.username.cmp(&b.username).then(a.created_at.cmp(&b.created_at)));

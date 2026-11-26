@@ -413,6 +413,81 @@ describe('PhonePairing in the profile modal (mode="mine")', () => {
     expect(document.querySelector('[data-pair-device="new"] [data-pair-again]')).toBeNull()
   })
 
+  it('after the update: the owner phone says kept, and Keep this phone keeps another one (Mac: the daemon asks Touch ID)', async () => {
+    let devices = [
+      { ...PHONE, id: 'gf', name: 'Boss phone', grandfathered: true, pairAgain: false, lastUsedAt: '2026-11-20T10:00:00Z' },
+      { ...PHONE, id: 'wait', name: 'Mate phone', username: 'mate', pairedWithPresence: false, pairAgain: true },
+    ]
+    handler = (url, init) => {
+      if (url.includes('/cli/auth/devices')) return { status: 200, body: { ok: true, devices, pairAs: CONFIRMING(['local-auth']) } }
+      if (url.includes('/cli/auth/device/keep')) {
+        expect(body(init)).toEqual({ id: 'wait' })
+        devices = devices.map((d) => (d.id === 'wait' ? { ...d, pairAgain: false, pairedWithPresence: true } : d))
+        return { status: 200, body: { ok: true, kept: 'wait', username: 'mate' } }
+      }
+      throw new Error(`unexpected ${url}`)
+    }
+    render(<PhonePairing scope={SCOPE} mode="all" />)
+    await waitFor(() => expect(document.querySelector('[data-pair-device="gf"] [data-pair-kept]')?.textContent).toContain('Kept automatically after this update'))
+    expect(document.querySelector('[data-pair-device="gf"]')?.textContent).not.toContain('Keep this phone')
+    const row = document.querySelector('[data-pair-device="wait"]') as HTMLElement
+    fireEvent.click(within(row).getByRole('button', { name: 'Keep this phone' }))
+    await waitFor(() => expect(document.querySelector('[data-pair-device="wait"] [data-pair-again]')).toBeNull())
+    expect(calls.some((c) => c.url.includes('vault/confirm')), 'the daemon asks Touch ID itself').toBe(false)
+  })
+
+  it('on a Linux server Keep and a review phone Remove trade the owner login password for a confirm first', async () => {
+    let devices = [{ ...PHONE, id: 'wait', name: 'Mate phone', username: 'mate', pairedWithPresence: false, pairAgain: true }]
+    const finishes: unknown[] = []
+    handler = (url, init) => {
+      if (url.includes('/cli/auth/devices')) return { status: 200, body: { ok: true, devices, pairAs: CONFIRMING(['owner-login-password'], 'rosa') } }
+      if (url.includes('/cli/vault/confirm/finish')) {
+        finishes.push(body(init))
+        return { status: 200, body: { token: `k2vc_${finishes.length}`, expiresIn: 60 } }
+      }
+      if (url.includes('/cli/auth/device/keep')) {
+        expect(body(init)).toEqual({ id: 'wait', confirmToken: 'k2vc_1' })
+        devices = [{ ...devices[0], pairAgain: false, grandfathered: false, pairedWithPresence: true }]
+        return { status: 200, body: { ok: true, kept: 'wait', username: 'mate' } }
+      }
+      throw new Error(`unexpected ${url}`)
+    }
+    render(<PhonePairing scope={SCOPE} mode="all" />)
+    const row = await waitFor(() => {
+      const el = document.querySelector('[data-pair-device="wait"]')
+      if (!el) throw new Error('no row yet')
+      return el as HTMLElement
+    })
+    fireEvent.click(within(row).getByRole('button', { name: 'Keep this phone' }))
+    fireEvent.change(await screen.findByLabelText('Owner login password to keep this phone'), { target: { value: 'rosas pw' } })
+    fireEvent.click(within(row).getByRole('button', { name: 'Keep this phone' }))
+    await waitFor(() => expect(document.querySelector('[data-pair-device="wait"] [data-pair-again]')).toBeNull())
+    expect(finishes).toEqual([{ action: 'owner-login', secretId: 'keep:wait', method: 'owner-login-password', username: 'rosa', password: 'rosas pw' }])
+  })
+
+  it('removing a review phone on a Linux server confirms with the owner login password first', async () => {
+    let devices = [{ ...PHONE, id: 'gf', name: 'Boss phone', grandfathered: true, pairAgain: false, lastUsedAt: '' }]
+    handler = (url, init) => {
+      if (url.includes('/cli/auth/devices')) return { status: 200, body: { ok: true, devices, pairAs: CONFIRMING(['owner-login-password'], 'rosa') } }
+      if (url.includes('/cli/vault/confirm/finish')) {
+        expect(body(init)).toEqual({ action: 'owner-login', secretId: 'remove:gf', method: 'owner-login-password', username: 'rosa', password: 'rosas pw' })
+        return { status: 200, body: { token: 'k2vc_rm', expiresIn: 60 } }
+      }
+      if (url.includes('/cli/auth/device/revoke')) {
+        expect(body(init)).toEqual({ id: 'gf', confirmToken: 'k2vc_rm' })
+        devices = []
+        return { status: 200, body: { ok: true, revoked: 'gf', username: 'rosson' } }
+      }
+      throw new Error(`unexpected ${url}`)
+    }
+    render(<PhonePairing scope={SCOPE} mode="all" />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove Boss phone…' }))
+    const dialog = await screen.findByTestId('pair-remove-dialog')
+    fireEvent.change(within(dialog).getByLabelText('Owner login password to remove this phone'), { target: { value: 'rosas pw' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Remove phone' }))
+    await waitFor(() => expect(screen.getByText('No phones paired yet')).toBeTruthy())
+  })
+
   it('an unreachable server is an answer, not a crash', async () => {
     handler = () => {
       throw new Error('connection refused')

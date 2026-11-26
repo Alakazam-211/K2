@@ -5879,6 +5879,38 @@ async fn handle_one_request(
             };
             super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
         }
+        // POST /cli/auth/device/keep {id, confirmToken?} (0.46.19) — the
+        // owner token keeps a phone paired from the owner token without the
+        // check, after this computer's own user check (`keep:<id>`). Anyone
+        // else (a login, an agent passport, an App pass) is refused.
+        // Audited, refusals included.
+        p if p == crate::connect_device_routes::KEEP => {
+            if !super::http::require_post(&mut *stream, &mut buf, is_post).await { return DispatchOutcome::Done; }
+            let body_bytes = super::http::read_post_body(&mut *stream, &mut buf).await;
+            let ip = client_ip_for(ingress, stream).map(|i| i.to_string()).unwrap_or_else(|| "-".to_string());
+            let caller = device_caller(&query, state.token.as_str());
+            let actor = caller.as_ref().map(|c| c.actor()).unwrap_or_else(|| "not-owner".to_string());
+            let (r, kept_for, target) = if caller != Some(crate::connect_device_routes::Caller::OwnerToken) {
+                (crate::connect_device_routes::keep_owner_only(), None, String::new())
+            } else {
+                tokio::task::spawn_blocking(move || {
+                    let Some((id, token)) = crate::connect_device_routes::id_and_token(&body_bytes) else {
+                        return (crate::connect_device_routes::handle_keep(&body_bytes).0, None, String::new());
+                    };
+                    if let Err(r) = crate::connect_users_routes::owner_login_gate("keep", &id, token.as_deref()) {
+                        return (r, None, id);
+                    }
+                    let (r, user) = crate::connect_device_routes::handle_keep(&body_bytes);
+                    (r, user, id)
+                })
+                .await
+                .unwrap_or_else(|e| (crate::cli_response::CliResponse::internal_error(format!("worker join: {e}")), None, String::new()))
+            };
+            let outcome = if kept_for.is_some() { "ok".to_string() } else { format!("refused:{}", r.status.split_whitespace().next().unwrap_or("?")) };
+            let who = kept_for.clone().unwrap_or(target);
+            device_audit("device-keep", &who, &outcome, ingress, &ip, web_client_header, Some(&actor));
+            super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
+        }
         // POST /cli/auth/device/revoke {id} — end one paired phone (the
         // owner: anyone's; a login: its own). Audited.
         p if p == crate::connect_device_routes::REVOKE => {
@@ -5889,6 +5921,18 @@ async fn handle_one_request(
             let (r, ended_for) = match caller {
                 None => (crate::connect_device_routes::login_required(), None),
                 Some(caller) => tokio::task::spawn_blocking(move || {
+                    // 0.46.19: with the owner token, a phone on the review
+                    // list (kept automatically, or waiting for Keep) is
+                    // removed only after this computer's own user check.
+                    if caller == crate::connect_device_routes::Caller::OwnerToken {
+                        if let Some((id, token)) = crate::connect_device_routes::id_and_token(&body_bytes) {
+                            if k2_core::connect_users::device_session_in_review(&id) {
+                                if let Err(r) = crate::connect_users_routes::owner_login_gate("remove", &id, token.as_deref()) {
+                                    return (r, None);
+                                }
+                            }
+                        }
+                    }
                     crate::connect_device_routes::handle_revoke(&caller, &body_bytes)
                 })
                 .await

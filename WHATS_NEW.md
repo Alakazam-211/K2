@@ -38,7 +38,7 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 - A new agent's main chat is always shown when it opens, so its cards and setup steps can be reached; before, a new agent on a slow connection could open with only a side chat.
 
 ### Phones
-- Phones paired from the server's owner token need to be paired again from the person's own sign-in for chat, calls and remote desktop.
+- Some phones paired from the server's owner token for another person's login need a step before they can use chat, calls and remote desktop again: the owner keeps each one (Settings → Network → Companion → Paired phones → Keep this phone, or `k2 users phones keep <id>`), or the person pairs it again from their own sign-in. After the update the owner gets one notice listing the phones to review; the owner's own phones keep working.
 - Pairing a phone for your own login from Settings → Network → Companion or `k2 users pair-phone` asks for Touch ID or your Mac's password first (on a Linux server, an owner login's password).
 
 ## 0.46.19 — Jobs in the app, voice on partner domains, and git repos for new agents

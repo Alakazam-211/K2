@@ -54,6 +54,7 @@ import {
   confirmOwnerLogin,
   fetchPairCodeStatus,
   fetchPairedPhones,
+  keepPairedPhone,
   makePairCode,
   revokePairedPhone,
   secondsLeft,
@@ -190,6 +191,8 @@ function usePhonePairing(mode: PhonePairingMode, scope: ServerScope, nowMs: () =
           pairedBy: null,
           pairedWithPresence: true,
           pairAgain: false,
+          grandfathered: false,
+          lastUsedAt: '',
           current: false,
         }
         return { ...v, devices: [row, ...v.devices] }
@@ -302,8 +305,36 @@ function usePhonePairing(mode: PhonePairingMode, scope: ServerScope, nowMs: () =
 
   /** Remove a phone; the answer says whether it worked. The list is read
    *  again either way. */
-  const revoke = async (id: string): Promise<DaemonError | null> => {
-    const r = await revokePairedPhone(id, scope)
+  /** 0.46.19: a token from this computer's own check for an owner step on
+   *  a Linux server (an owner login's password); none needed on a Mac or a
+   *  Windows PC, where the daemon asks on the request itself. */
+  const ownerToken = async (secretId: string, pw: string): Promise<{ ok: true; value?: string } | { ok: false; error: DaemonError }> => {
+    if (!asksOwnerPassword) return { ok: true }
+    return confirmOwnerLogin({ secretId, username: ownerLoginName || undefined, password: pw, scope })
+  }
+
+  /** Remove a phone; the answer says whether it worked. The list is read
+   *  again either way. A phone on the 0.46.19 review list takes the owner's
+   *  check (`pw`: the owner login's password on a Linux server). */
+  const revoke = async (id: string, pw = ''): Promise<DaemonError | null> => {
+    const phone = view?.devices.find((d) => d.id === id)
+    const review = mode === 'all' && pairAs?.needsConfirm === true && !!phone && (phone.pairAgain || phone.grandfathered)
+    let tok: string | undefined
+    if (review) {
+      const c = await ownerToken(`remove:${id}`, pw)
+      if (!c.ok) return c.error
+      tok = c.value
+    }
+    const r = await revokePairedPhone(id, scope, tok)
+    await reload()
+    return r.ok ? null : r.error
+  }
+
+  /** 0.46.19: the owner keeps a phone paired from the owner token. */
+  const keep = async (id: string, pw = ''): Promise<DaemonError | null> => {
+    const c = await ownerToken(`keep:${id}`, pw)
+    if (!c.ok) return c.error
+    const r = await keepPairedPhone(id, scope, c.value)
     await reload()
     return r.ok ? null : r.error
   }
@@ -355,6 +386,7 @@ function usePhonePairing(mode: PhonePairingMode, scope: ServerScope, nowMs: () =
     needsPassword,
     pair,
     revoke,
+    keep,
     hideCode,
     again,
     canPair,
@@ -377,6 +409,15 @@ export function PhonePairing({
 }): React.JSX.Element {
   const p = usePhonePairing(mode, scope, nowMs)
   return mode === 'all' ? <PairingCards p={p} /> : <PairingCompact p={p} />
+}
+
+/** 0.46.19: the owner's own phone, kept automatically at the update. */
+function KeptNote({ lastUsedAt }: { lastUsedAt: string }): React.JSX.Element {
+  return (
+    <p className="m-0 type-hint text-[var(--color-text-secondary)]" data-pair-kept="">
+      Kept automatically after this update{lastUsedAt ? ` · last used about ${fmtDay(lastUsedAt)}` : ''}.
+    </p>
+  )
 }
 
 /** 0.46.19: a phone paired from the owner key without this computer's own
@@ -428,6 +469,11 @@ function CodePanel({ code, left, onHide }: { code: PairCode; left: number; onHid
 
 function PairingCards({ p }: { p: Pairing }): React.JSX.Element {
   const [confirming, setConfirming] = useState<PairedPhone | null>(null)
+  const [removePw, setRemovePw] = useState('')
+  const [keeping, setKeeping] = useState<string | null>(null)
+  const [keepPw, setKeepPw] = useState('')
+  const [keepBusy, setKeepBusy] = useState(false)
+  const [keepError, setKeepError] = useState<DaemonError | null>(null)
   const [removing, setRemoving] = useState(false)
   const [removeError, setRemoveError] = useState<DaemonError | null>(null)
   const [removed, setRemoved] = useState<string | null>(null)
@@ -442,7 +488,8 @@ function PairingCards({ p }: { p: Pairing }): React.JSX.Element {
     setRemoving(true)
     setRemoveError(null)
     try {
-      const err = await p.revoke(confirming.id)
+      const err = await p.revoke(confirming.id, removePw)
+      setRemovePw('')
       if (err) {
         setRemoveError(err)
       } else {
@@ -713,8 +760,52 @@ function PairingCards({ p }: { p: Pairing }): React.JSX.Element {
                   {d.username} · paired {fmtDay(d.createdAt)}
                   {d.expiresAt ? ` · signs out if unused by ${fmtDay(d.expiresAt)}` : ''}
                 </p>
+                {d.grandfathered && <KeptNote lastUsedAt={d.lastUsedAt} />}
                 {d.pairAgain && <PairAgainNote username={d.username} />}
+                {d.pairAgain && keeping === d.id && p.asksOwnerPassword && (
+                  <div className="mt-2 flex items-center gap-2" data-pair-keep-ask="">
+                    <Input
+                      type="password"
+                      aria-label="Owner login password to keep this phone"
+                      autoComplete="current-password"
+                      className={`${SETTING_FIELD_WIDTH} type-control`}
+                      value={keepPw}
+                      onChange={(e) => setKeepPw(e.target.value)}
+                    />
+                  </div>
+                )}
+                {keeping === d.id && keepError && (
+                  <p className="mt-1 type-hint text-[var(--color-status-error-soft)]" role="alert" data-pair-keep-error="">
+                    Couldn&apos;t keep it: {keepError.hint.replace(/[.\s]+$/, '')}.
+                  </p>
+                )}
               </div>
+              {d.pairAgain && p.pairAs?.needsConfirm && (
+                <Button
+                  className="flex-shrink-0"
+                  disabled={keepBusy || (keeping === d.id && p.asksOwnerPassword && keepPw === '')}
+                  onClick={() => {
+                    if (p.asksOwnerPassword && keeping !== d.id) {
+                      setKeeping(d.id)
+                      setKeepError(null)
+                      return
+                    }
+                    setKeeping(d.id)
+                    setKeepBusy(true)
+                    setKeepError(null)
+                    void p
+                      .keep(d.id, keepPw)
+                      .then((err) => {
+                        setKeepPw('')
+                        if (err) setKeepError(err)
+                        else setKeeping(null)
+                      })
+                      .finally(() => setKeepBusy(false))
+                  }}
+                >
+                  {keepBusy && keeping === d.id ? (p.asksHere ? 'Confirm on this computer…' : 'Keeping…') : 'Keep this phone'}
+                </Button>
+              )}
               <Button
                 variant="danger-quiet"
                 className="flex-shrink-0"
@@ -753,6 +844,16 @@ function PairingCards({ p }: { p: Pairing }): React.JSX.Element {
           <p className={DIALOG_MUTED}>
             It&apos;s signed out of this server right away. To use {PRODUCT_NAME} on it again, pair it with a new code.
           </p>
+          {p.asksOwnerPassword && p.pairAs?.needsConfirm && (confirming.pairAgain || confirming.grandfathered) && (
+            <Input
+              type="password"
+              aria-label="Owner login password to remove this phone"
+              autoComplete="current-password"
+              className="w-full type-control"
+              value={removePw}
+              onChange={(e) => setRemovePw(e.target.value)}
+            />
+          )}
           {removeError && (
             <FailedNote what="Couldn't remove this phone." next="It's still paired. Try again." detail={removeError.hint} />
           )}

@@ -96,6 +96,7 @@ features:
   llm-account-for-v1
   usage-refresh-async
   companion-pairing-v1
+  device-pair-check-v1
   companion-password-ticket-v1
   files-download-v1
   transfers-v1

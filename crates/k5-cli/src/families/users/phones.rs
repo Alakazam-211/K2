@@ -25,6 +25,8 @@ use k2_client::{cli_name, product_name};
 pub const PAIR_CODE: &str = "/cli/auth/device/pair-code";
 pub const DEVICES: &str = "/cli/auth/devices";
 pub const REVOKE: &str = "/cli/auth/device/revoke";
+/// 0.46.19: the owner keeps a phone paired from the owner token.
+pub const KEEP: &str = "/cli/auth/device/keep";
 
 /// The daemon's words when a login must type its password again.
 pub const AGAIN: &[u8] = b"type your password again to make a pairing code";
@@ -45,6 +47,11 @@ pub enum Form {
         json: bool,
     },
     Unpair {
+        id: String,
+        json: bool,
+    },
+    /// `phones keep <id>` (0.46.19).
+    Keep {
         id: String,
         json: bool,
     },
@@ -98,6 +105,41 @@ pub fn parse(verb: &str, rest: &[&str]) -> Result<Form, Stop> {
                 i += 1;
             }
             Ok(Form::Pair { user, json, invert })
+        }
+        "phones" if rest.first() == Some(&"keep") => {
+            let mut id = String::new();
+            for w in &rest[1..] {
+                match *w {
+                    "--json" => json = true,
+                    "--help" | "-h" => return Err(help()),
+                    _ if w.starts_with('-') => {
+                        return Err(Stop {
+                            lines: vec![format!("Error: unknown flag '{w}'")],
+                            page: false,
+                            exit: Exit::Usage,
+                        })
+                    }
+                    _ if id.is_empty() => id = w.to_string(),
+                    _ => {
+                        return Err(Stop {
+                            lines: vec![format!("Error: unexpected argument '{w}'")],
+                            page: false,
+                            exit: Exit::Usage,
+                        })
+                    }
+                }
+            }
+            if id.is_empty() {
+                return Err(Stop {
+                    lines: vec![format!(
+                        "Usage: {cli} users phones keep <id> [--json]   (ids: {cli} users phones)",
+                        cli = cli_name!()
+                    )],
+                    page: false,
+                    exit: Exit::Usage,
+                });
+            }
+            Ok(Form::Keep { id, json })
         }
         "phones" => {
             for w in rest {
@@ -194,7 +236,12 @@ pub fn answer(u: &mut Users<'_>, form: Form, decode: Decode) -> Result<Exit, Exi
         Form::List { .. } => u.held(DEVICES, Call::Request(&[]))?,
         Form::Unpair { id, .. } => {
             let body = crate::confirm::dumps(&crate::confirm::object(vec![("id", s(id))]));
-            u.held(REVOKE, Call::PostJson(body.as_bytes()))?
+            // 0.46.19: a phone on the review list takes this computer's own check.
+            u.post_checked(REVOKE, &body)?
+        }
+        Form::Keep { id, .. } => {
+            let body = crate::confirm::dumps(&crate::confirm::object(vec![("id", s(id))]));
+            u.post_checked(KEEP, &body)?
         }
     };
     if resp.is_empty() {
@@ -205,6 +252,7 @@ pub fn answer(u: &mut Users<'_>, form: Form, decode: Decode) -> Result<Exit, Exi
         Form::Pair { json, invert, .. } => read(&resp, |d, o| pair_lines(d, o, json, invert)),
         Form::List { json } => read(&resp, |d, o| list_lines(d, o, json)),
         Form::Unpair { json, .. } => read(&resp, |d, o| unpair_lines(d, o, json)),
+        Form::Keep { json, .. } => read(&resp, |d, o| keep_lines(d, o, json)),
     };
     Ok(shown.print())
 }
@@ -246,7 +294,7 @@ pub fn read(raw: &[u8], lines: impl Fn(&Value, &mut Out) -> Result<(), Raise>) -
     }
 }
 
-const REFUSED: [&str; 13] = [
+const REFUSED: [&str; 14] = [
     "login_required",
     "owner_token_required",
     "owner_login_not_linked",
@@ -260,6 +308,7 @@ const REFUSED: [&str; 13] = [
     "device_session_ended",
     "no_such_device",
     "role_required",
+    "owner_check_required",
 ];
 
 /// `fail`'s error branch: its line, then exit 3 for a refusal, else 1.
@@ -555,26 +604,59 @@ pub fn list_lines(d: &Value, o: &mut Out, as_json: bool) -> Result<(), Raise> {
         let cells: Vec<String> = r.iter().enumerate().map(|(i, c)| ljust(c, w[i])).collect();
         o.out(cells.join("  ").trim_end_matches(py_space));
     }
-    // 0.46.19: phones paired from the owner token without this computer's
-    // own user check, for review.
-    let mut again = Vec::new();
-    for x in py_iter(&devices, 24)? {
-        if py_get(&x, "pairAgain", 24)?.is_some_and(py::truthy) {
-            again.push(x);
+    // 0.46.19: phones paired from the owner token before this update, for
+    // review: kept automatically first, then the ones waiting for keep.
+    let mut review = Vec::new();
+    for key in ["grandfathered", "pairAgain"] {
+        for x in py_iter(&devices, 24)? {
+            if py_get(&x, key, 24)?.is_some_and(py::truthy) {
+                review.push(x);
+            }
         }
     }
-    if !again.is_empty() {
+    if !review.is_empty() {
         o.out("");
-        o.out(&format!(
-            "{} phone(s) paired from the owner token without this computer's own user check. Chat, calls and remote desktop refuse them until each person pairs again from their own sign-in (Settings > Network > Companion > Pair a phone). Review them, and remove any you don't know with {} users unpair-phone <id>:",
-            again.len(),
-            cli_name!()
-        ));
-        for x in &again {
-            let at = |k: &str| py_get(x, k, 28);
-            o.out(&format!("  {}  {}  {}", safe(at("id")?), safe(at("username")?), safe(at("name")?)));
+        o.out(&format!("{} phone(s) paired from the owner token before this update, to review:", review.len()));
+        let first10 = |t: String| t.chars().take(10).collect::<String>();
+        for x in &review {
+            let at = |k: &str| py_get(x, k, 29);
+            let what = if at("grandfathered")?.is_some_and(py::truthy) {
+                "kept automatically after this update"
+            } else {
+                "needs keep for chat, calls and remote desktop"
+            };
+            o.out(&format!(
+                "  {}  {}  {}  paired {}  last used about {}  {}",
+                safe(at("id")?),
+                safe(at("username")?),
+                safe(at("name")?),
+                first10(safe(at("createdAt")?)),
+                first10(safe(at("lastUsedAt")?)),
+                what
+            ));
         }
+        o.out(&format!(
+            "Keep one: {cli} users phones keep <id>. Remove one you don't know: {cli} users unpair-phone <id>. Both ask for this computer's own check.",
+            cli = cli_name!()
+        ));
     }
+    Ok(())
+}
+
+/// `phones keep`'s line (0.46.19).
+pub fn keep_lines(d: &Value, o: &mut Out, as_json: bool) -> Result<(), Raise> {
+    if as_json {
+        dumped(d, o);
+        return Ok(());
+    }
+    let Value::Object(p) = d else {
+        return Ok(());
+    };
+    o.out(&format!(
+        "Kept phone {} ({}): it can use chat, calls and remote desktop.",
+        safe(get(p, "kept")),
+        safe(get(p, "username"))
+    ));
     Ok(())
 }
 

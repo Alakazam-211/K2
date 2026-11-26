@@ -152,6 +152,9 @@ pub(super) const ROWS: &[Route] = &[
     // (the username and password are the credential).
     post("/cli/auth/device/password-ticket", Public),
     post("/cli/auth/device/revoke", Member),
+    // 0.46.19: the owner keeps a phone (the handler takes the owner token
+    // only, after this computer's own user check).
+    post("/cli/auth/device/keep", Member),
     get("/cli/auth/devices", Member),
     post("/cli/auth/login", Public),
     post("/cli/auth/logout", VoiceChat),

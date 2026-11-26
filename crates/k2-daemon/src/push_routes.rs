@@ -1378,6 +1378,43 @@ mod home_chat_phone_tests {
         kept.sort();
         assert_eq!(kept, vec!["hcp-own".to_string(), "hcp-untied".to_string()]);
     }
+
+    /// 0.46.19 update: the owner's own phone paired from the owner token
+    /// keeps its Home chat pushes after the first start's review; another
+    /// login's gets none until the owner keeps it.
+    #[test]
+    fn after_the_update_the_owners_phone_keeps_its_pushes() {
+        let _home = crate::test_support::TempHome::new();
+        let _db = k2_core::db::scoped_for_test();
+        connect_users::add_user("pushboss", "a-long-password-3").expect("add_user");
+        connect_users::set_role("pushboss", connect_users::Role::Owner).expect("owner");
+        connect_users::add_user("pushmate", "a-long-password-3").expect("add_user");
+        k2_core::app_settings::update(serde_json::json!({ "ownerAccounts": ["pushboss"] })).expect("link");
+        let pair = |user: &str| {
+            let code = pairing::mint(user, "owner-token").unwrap_or_else(|e| panic!("mint: {e:?}"));
+            pairing::redeem(&code.code, &format!("dev-{user}"), "Phone").expect("store").expect("pairs").token
+        };
+        let boss = pair("pushboss");
+        let mate = pair("pushmate");
+        crate::connect_device_routes::review_at_boot();
+        for (id, tok, user) in [("up-boss", &boss, "pushboss"), ("up-mate", &mate, "pushmate")] {
+            let sid = connect_users::session_sid(tok);
+            push_devices::upsert_device_for_session(id, "apns", &format!("tok-{id}"), user, None, Some(&sid)).expect("register");
+        }
+        let phones = |users: &[&str]| -> Vec<String> {
+            let names: Vec<String> = users.iter().map(|u| u.to_string()).collect();
+            let mut v: Vec<String> = super::home_chat_phones(push_devices::list_devices_for_usernames(&names).expect("list"))
+                .into_iter()
+                .map(|d| d.device_id)
+                .collect();
+            v.sort();
+            v
+        };
+        assert_eq!(phones(&["pushboss", "pushmate"]), vec!["up-boss".to_string()]);
+        let id = connect_users::device_sessions(Some("pushmate")).expect("list")[0].id.clone();
+        connect_users::keep_device_session(&id).expect("keep");
+        assert_eq!(phones(&["pushboss", "pushmate"]), vec!["up-boss".to_string(), "up-mate".to_string()]);
+    }
 }
 
 #[cfg(test)]

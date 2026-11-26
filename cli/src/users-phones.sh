@@ -26,7 +26,7 @@ def fail(raw):
     sys.stderr.write("Error: %s%s\n" % (hint, (" (" + code + ")") if code else ""))
     refused = code in ("login_required", "owner_token_required", "owner_login_not_linked", "password_invalid", "own_sign_in_required",
                        "password_change_required", "device_pairing_not_from_browser", "rate_limited", "vault_presence_required", "confirm_failed",
-                       "device_session_ended", "no_such_device", "role_required") or "token" in hint.lower()
+                       "device_session_ended", "no_such_device", "role_required", "owner_check_required") or "token" in hint.lower()
     sys.exit(3 if refused else 1)
 def safe(s):
     return "".join(c if c.isprintable() else "?" for c in str(s or ""))
@@ -127,6 +127,13 @@ print("A paired phone stays signed in while used (30 days unused or 180 days in 
 
 _users_phones() {
     local as_json=0
+    # 0.46.19: `k2 users phones keep <id>`: the owner keeps a phone paired
+    # from the owner token (after this computer's own check).
+    if [ "${1:-}" = "keep" ]; then
+        shift
+        _users_phone_keep "$@"
+        return $?
+    fi
     while [ $# -gt 0 ]; do
         case "$1" in
             --json) as_json=1; shift ;;
@@ -164,12 +171,47 @@ for x in devices:
 w = [max(len(r[i]) for r in rows) for i in range(len(rows[0]))]
 for r in rows:
     print("  ".join(c.ljust(w[i]) for i, c in enumerate(r)).rstrip())
-again = [x for x in devices if x.get("pairAgain")]
-if again:
+review = [x for x in devices if x.get("grandfathered")] + [x for x in devices if x.get("pairAgain")]
+if review:
     print()
-    print("%d phone(s) paired from the owner token without this computer'"'"'s own user check. Chat, calls and remote desktop refuse them until each person pairs again from their own sign-in (Settings > Network > Companion > Pair a phone). Review them, and remove any you don'"'"'t know with k2 users unpair-phone <id>:" % len(again))
-    for x in again:
-        print("  %s  %s  %s" % (safe(x.get("id")), safe(x.get("username")), safe(x.get("name"))))
+    print("%d phone(s) paired from the owner token before this update, to review:" % len(review))
+    for x in review:
+        what = "kept automatically after this update" if x.get("grandfathered") else "needs keep for chat, calls and remote desktop"
+        print("  %s  %s  %s  paired %s  last used about %s  %s" % (safe(x.get("id")), safe(x.get("username")), safe(x.get("name")),
+              safe(x.get("createdAt"))[:10], safe(x.get("lastUsedAt"))[:10], what))
+    print("Keep one: k2 users phones keep <id>. Remove one you don'"'"'t know: k2 users unpair-phone <id>. Both ask for this computer'"'"'s own check.")
+'
+}
+
+_users_phone_keep() {
+    local id="" as_json=0
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --json) as_json=1; shift ;;
+            --help|-h) _users_usage; return 0 ;;
+            -*) echo "Error: unknown flag '$1'" >&2; return 2 ;;
+            *) if [ -z "$id" ]; then id="$1"; shift; else echo "Error: unexpected argument '$1'" >&2; return 2; fi ;;
+        esac
+    done
+    if [ -z "$id" ]; then
+        echo "Usage: k2 users phones keep <id> [--json]   (ids: k2 users phones)" >&2
+        return 2
+    fi
+    local body resp
+    body=$(ID="$id" python3 -c 'import json, os; print(json.dumps({"id": os.environ["ID"]}))')
+    resp=$(_users_post_checked "/cli/auth/device/keep" "$body") || resp=""
+    if [ -z "$resp" ]; then
+        echo "Error: empty response from daemon (is it running?)" >&2
+        return 1
+    fi
+    printf '%s' "$resp" | AS_JSON="$as_json" python3 -c "$_users_device_error_py"'
+import os
+raw = sys.stdin.read()
+d = fail(raw)
+if os.environ.get("AS_JSON") == "1":
+    print(json.dumps(d, ensure_ascii=False))
+    sys.exit(0)
+print("Kept phone %s (%s): it can use chat, calls and remote desktop." % (safe(d.get("kept")), safe(d.get("username"))))
 '
 }
 
@@ -189,7 +231,8 @@ _users_unpair_phone() {
     fi
     local body resp
     body=$(ID="$id" python3 -c 'import json, os; print(json.dumps({"id": os.environ["ID"]}))')
-    resp=$(cli_send cli_post_json "/cli/auth/device/revoke" "$body") || resp=""
+    # 0.46.19: a phone on the review list takes this computer's own check.
+    resp=$(_users_post_checked "/cli/auth/device/revoke" "$body") || resp=""
     if [ -z "$resp" ]; then
         echo "Error: empty response from daemon (is it running?)" >&2
         return 1

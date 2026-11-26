@@ -151,7 +151,9 @@ fn the_folder_fence() {
             "off; a null appliesTo; an empty word first",
             &["isolation", "", "qa", "off"],
             &[],
-            vec![ok(r#"{"ok":true,"workspace":"qa","fence":false,"appliesTo":null}"#)],
+            vec![ok(
+                r#"{"ok":true,"workspace":"qa","fence":false,"appliesTo":null}"#,
+            )],
             owner_and_port,
             0,
             1,
@@ -180,7 +182,8 @@ fn the_folder_fence() {
             &[],
             vec![Reply::Answer(
                 403,
-                r#"{"error":{"code":"fence_unavailable","hint":"this kernel has no Landlock"}}"#.into(),
+                r#"{"error":{"code":"fence_unavailable","hint":"this kernel has no Landlock"}}"#
+                    .into(),
             )],
             owner_and_port,
             3,
@@ -199,7 +202,10 @@ fn the_folder_fence() {
             "a bad request",
             &["isolation", "qa", "fence"],
             &[],
-            vec![Reply::Answer(400, r#"{"error":"unknown workspace qa"}"#.into())],
+            vec![Reply::Answer(
+                400,
+                r#"{"error":"unknown workspace qa"}"#.into(),
+            )],
             owner_and_port,
             2,
             1,
@@ -208,7 +214,10 @@ fn the_folder_fence() {
             "not found",
             &["isolation", "qa", "fence"],
             &[],
-            vec![Reply::Answer(404, r#"{"error":{"code":"not_found"}}"#.into())],
+            vec![Reply::Answer(
+                404,
+                r#"{"error":{"code":"not_found"}}"#.into(),
+            )],
             owner_and_port,
             3,
             1,
@@ -443,7 +452,9 @@ fn whois() {
             "no workspace, no cgroup",
             &["whois", "1"],
             &[],
-            vec![ok(r#"{"ok":true,"pid":1,"who":"not an agent","cgroup":null,"identity":false}"#)],
+            vec![ok(
+                r#"{"ok":true,"pid":1,"who":"not an agent","cgroup":null,"identity":false}"#,
+            )],
             owner_and_port,
             0,
             1,
@@ -482,7 +493,8 @@ fn whois() {
             &[],
             vec![Reply::Answer(
                 403,
-                r#"{"error":{"code":"owner_only","hint":"the owner, from a terminal outside K2"}}"#.into(),
+                r#"{"error":{"code":"owner_only","hint":"the owner, from a terminal outside K2"}}"#
+                    .into(),
             )],
             owner_and_port,
             3,
@@ -492,7 +504,10 @@ fn whois() {
             "no such process",
             &["whois", "99999999"],
             &[],
-            vec![Reply::Answer(404, r#"{"error":{"code":"no_such_pid"}}"#.into())],
+            vec![Reply::Answer(
+                404,
+                r#"{"error":{"code":"no_such_pid"}}"#.into(),
+            )],
             owner_and_port,
             3,
             1,
@@ -599,7 +614,9 @@ fn layout_on_asks_the_owner_check_over_the_vault_socket() {
         "the check over the vault socket, then on with its token",
         vec![Reply::Answer(403, PRESENCE.into()), applied.clone()],
         vec![
-            ok(r#"{"methods":["terminal"],"confirmText":"turn on a root-owned scope for every agent session on this server"}"#),
+            ok(
+                r#"{"methods":["terminal"],"confirmText":"turn on a root-owned scope for every agent session on this server"}"#,
+            ),
             ok(&format!(r#"{{"token":"{TOKEN}","expiresIn":60}}"#)),
         ],
         0,
@@ -620,9 +637,15 @@ fn layout_on_asks_the_owner_check_over_the_vault_socket() {
         "the token refused: the second answer's line",
         vec![
             Reply::Answer(403, PRESENCE.into()),
-            Reply::Answer(403, r#"{"error":{"code":"confirm_invalid","hint":"try again"}}"#.into()),
+            Reply::Answer(
+                403,
+                r#"{"error":{"code":"confirm_invalid","hint":"try again"}}"#.into(),
+            ),
         ],
-        vec![ok(r#"{"methods":["terminal"]}"#), ok(&format!(r#"{{"token":"{TOKEN}"}}"#))],
+        vec![
+            ok(r#"{"methods":["terminal"]}"#),
+            ok(&format!(r#"{{"token":"{TOKEN}"}}"#)),
+        ],
         3,
     );
     let check_refused = layout_on(
@@ -650,7 +673,14 @@ fn layout_on_asks_the_owner_check_over_the_vault_socket() {
         ("K2_HOOK_SOCK", "{sock}".to_string()),
         ("K2_HOOK_TOKEN", PASSPORT.to_string()),
     ];
-    for c in [asked, json, refused_again, check_refused, no_method, k2_terminal] {
+    for c in [
+        asked,
+        json,
+        refused_again,
+        check_refused,
+        no_method,
+        k2_terminal,
+    ] {
         rig.check(&c);
     }
 }

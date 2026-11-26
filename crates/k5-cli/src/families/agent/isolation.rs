@@ -417,10 +417,7 @@ fn status_lines(o: &mut Out, v: &Value) -> Result<(), Raise> {
         ));
     }
     if has(v, "openAgents", 26)? {
-        o.line(&format!(
-            "  {}",
-            py::str_of(&p::idx(v, "openAgents", 27)?)
-        ));
+        o.line(&format!("  {}", py::str_of(&p::idx(v, "openAgents", 27)?)));
     }
     let sb = p::dget(v, "sockblock", 28)?;
     if let Value::Object(_) = &sb {
@@ -463,7 +460,10 @@ mod tests {
             }
         );
         assert!(matches!(parse_isolation(&["qa"]), Ask::Usage(_)));
-        assert!(matches!(parse_isolation(&["qa", "fence", "x"]), Ask::Usage(_)));
+        assert!(matches!(
+            parse_isolation(&["qa", "fence", "x"]),
+            Ask::Usage(_)
+        ));
         assert_eq!(
             parse_isolation(&["qa", "maybe"]),
             Ask::Usage("Error: the mode is fence or off (got 'maybe')\n".into())
@@ -535,7 +535,10 @@ mod tests {
             "pid 12: agent qa\n  workspace: /srv/qa (folder fence on)\n  cgroup: unknown\n  identity on this box: True\n"
         );
         let r = fence_reader(br#"{"fence":false,"workspace":"qa"}"#);
-        assert_eq!(r.stdout, "Folder fence is off for qa: its next terminals.\n");
+        assert_eq!(
+            r.stdout,
+            "Folder fence is off for qa: its next terminals.\n"
+        );
         let r = fence_reader(br#"{"fence":true,"workspace":"qa","appliesTo":null}"#);
         assert_eq!(r.stdout, "Folder fence is on for qa: None.\n");
     }

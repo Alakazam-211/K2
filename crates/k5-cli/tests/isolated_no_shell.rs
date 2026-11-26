@@ -132,7 +132,10 @@ fn an_isolated_session_s_passport_call_runs_natively_or_is_refused_with_no_shell
             && head.contains("\r\nX-K2-Via-Tcp: 1\r\n")
             && head.contains(&format!("\r\nAuthorization: Bearer {PASSPORT}\r\n"))
     });
-    assert!(marked, "no marked passport request on the session socket: {log:?}");
+    assert!(
+        marked,
+        "no marked passport request on the session socket: {log:?}"
+    );
     assert_ne!(r.code, Some(70), "{}", r.stderr);
     assert_ne!(r.code, Some(69), "{}", r.stderr);
     assert!(!r.stderr.contains("isolated agent session"), "{}", r.stderr);
@@ -156,7 +159,11 @@ fn an_isolated_session_s_passport_call_runs_natively_or_is_refused_with_no_shell
     if k2_client::brand::CLI_NO_BASH {
         assert_eq!(line, isolated_line("compute"));
     }
-    assert_eq!(stub.take_log(), Vec::new(), "the hand-off's call reached the daemon");
+    assert_eq!(
+        stub.take_log(),
+        Vec::new(),
+        "the hand-off's call reached the daemon"
+    );
     let _ = std::fs::remove_dir_all(home.join(".k2"));
     assert_eq!(
         tree(&proj),

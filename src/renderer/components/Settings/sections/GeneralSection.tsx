@@ -58,6 +58,7 @@ import { jittered } from '@/lib/backoff'
 // daemon-settings client instead so the toggle works against any daemon.
 import { settingsGet, settingsUpdate } from '@/lib/daemon-settings'
 import { useSettingsStore } from '@/stores/settings'
+import { ComplianceHomeChip } from './compliance/ComplianceHomeChip'
 import { useUpdateStore } from '@/stores/update'
 import { checkForUpdate } from '@/hooks/useUpdateChecker'
 import {
@@ -193,11 +194,15 @@ export function GeneralSection(): React.JSX.Element {
   return (
     <div className="w-full h-full min-h-0 flex flex-col p-6">
       <div className={`flex-shrink-0 w-full space-y-4 ${width}`}>
-        <div className="min-w-0">
-          <h2 className="type-title text-[var(--color-text-primary)]">General</h2>
-          <p className="type-hint text-[var(--color-text-secondary)] mt-0.5">
-            Updates and preferences for {PRODUCT_NAME} on this computer, and the server it runs.
-          </p>
+        <div className="min-w-0 flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h2 className="type-title text-[var(--color-text-primary)]">General</h2>
+            <p className="type-hint text-[var(--color-text-secondary)] mt-0.5">
+              Updates and preferences for {PRODUCT_NAME} on this computer, and the server it runs.
+            </p>
+          </div>
+          {/* build-k5-report-card-r0-v1 §7.5: only with at least one gap. */}
+          <ComplianceHomeChip />
         </div>
 
         <div

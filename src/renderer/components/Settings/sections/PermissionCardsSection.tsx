@@ -436,7 +436,9 @@ function AdminPermissionCardsRow({
               !canFlip
                 ? 'Checking that you are the owner or an admin of this server'
                 : checked
-                  ? 'This agent may ask you for setting changes with a card in its Thread'
+                  ? tiers
+                    ? 'This agent may ask for setting changes with a card in its Thread'
+                    : 'This agent may ask you for setting changes with a card in its Thread'
                   : 'This agent asks the usual way, in its own words'
             }
           />
@@ -449,7 +451,7 @@ function AdminPermissionCardsRow({
       </div>
       <div className={SETTING_ROW_HINT}>
         It can post a card in its Thread when it needs a setting changed, saying what and why.
-        Nothing changes until you or an admin allow it.
+        {tiers ? ' Nothing changes until the owner or an admin allows it.' : ' Nothing changes until you or an admin allow it.'}
       </div>
       {loadError ? (
         <p role="alert" className="type-hint text-[var(--color-status-error-soft)] mt-1 leading-relaxed max-w-[75ch]" data-testid="agent-permission-cards-load-error">
@@ -1132,7 +1134,7 @@ function PendingRow({
           <div className={SETTING_ROW_LABEL}>
             {p.whatChanges || p.setting}
             {adminTag ? (
-              <Tag tone="warn" data-case="as-written" className="ml-2 align-middle" data-testid="permission-pending-admin-tag">
+              <Tag tone="neutral" data-case="as-written" className="ml-2 align-middle" data-testid="permission-pending-admin-tag">
                 Admin
               </Tag>
             ) : null}

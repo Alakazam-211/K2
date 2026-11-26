@@ -283,8 +283,6 @@
 1 glued crates/k2-core/src/hire/root.rs keeper: stored; the default hire root's folder under $HOME (<command>-agents, k2-agents in ours), where a fresh box makes its agents and the daemon finds them; an upgraded box keeps the old k2-agents
 1 glued crates/k2-core/src/workspace/skill_regen.rs keeper: stored; the CLI reference skill's name and folder under .k2/skills (<command>-cli in a brand that isn't ours), which the harnesses load the skill by
 1 glued crates/k2-daemon/src/mail/routes_external.rs keeper: prose; a person reads "a draft on a <product>-hosted inbox" in the mail draft refusal, built from the brand, not a token
-1 value src/renderer/components/Settings/sections/CardTiersRows.tsx keeper: wire; the card answer record's asked_by_kind (k2 = the server itself) from /cli/cards/answers
-1 value src/renderer/components/Settings/sections/card-tiers-api.ts keeper: wire; the card answer record's approver_kind (k2 = the server itself) from /cli/cards/answers
 1 glued crates/k5-cli/src/families/domain/dom.rs keeper: prose; a person reads "<product>-hosted DNS" in the domain list, built from the brand, not a token
 1 glued crates/k5-cli/src/families/hostchat/apps.rs keeper: wire; the Sew home answer's sew.k2ManagedAvatar flag (sew/home.rs:342), as the shell's Python reads it
 1 glued crates/k5-cli/src/families/hostmail/admin.rs keeper: prose; a person reads "no <product>-planted certificate yet" in hostmail status, built from the brand, not a token

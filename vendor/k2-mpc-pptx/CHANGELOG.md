@@ -1,5 +1,22 @@
 # Changelog
 
+## v0.1.12: pairs with kit v0.25.0 and k2-mpc-ooxml v0.1.2
+
+**Requires `k2-mpc-base` v0.25.0 and `k2-mpc-ooxml` v0.1.2**, each checked out beside this repo.
+The crate version is `0.1.12`; `Cargo.lock` and `fuzz/Cargo.lock` record k2-mpc-base 0.25.0 and
+k2-mpc-opc 0.1.2. As for v0.1.11, the tag is a cut commit that leaves out `fuzz/`. Decks behave
+as in v0.1.11.
+
+- Pairs with kit v0.25.0. Its one pack API addition is opt-in: a live size cap
+  (`Pack::max_file_bytes`; default none). Its other changes are the host's (a symbolic link
+  below a document root is refused, `MPC-E411`; a multi-step undo or redo is one change; with
+  grouped commits, a doc waits for its own reload after a failed commit; the engine switch's
+  host calls, off unless a host calls them) and the native engine's (off).
+- Tools: `scripts/release-cut.sh` makes the public cut and marks it; the fuzz format check, the
+  mutants run and the fuzz build aren't skipped; `scripts/targets.txt` accounts for every test
+  target; the licence check is the kit's `mpc-tools`.
+- `Cargo.toml`'s kit pin and `README.md` name v0.25.0 and its cut.
+
 ## v0.1.11: pairs with kit v0.24.0 and k2-mpc-ooxml v0.1.2
 
 **Requires `k2-mpc-base` v0.24.0** (its row format 3: `DraftNode::own`,

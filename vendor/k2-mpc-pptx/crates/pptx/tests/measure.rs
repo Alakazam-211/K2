@@ -116,7 +116,7 @@ fn mib(b: usize) -> f64 {
 }
 
 #[test]
-#[ignore = "a measurement: run on a node, release build"]
+#[ignore = "a measurement (release build, on a node): scripts/measure.sh runs it"]
 fn measure_heap_verb_p99_and_slide_show() {
     let n_slides = slides();
     let bytes = deck();

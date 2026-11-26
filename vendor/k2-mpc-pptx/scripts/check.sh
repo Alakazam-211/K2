@@ -6,7 +6,8 @@
 # exact versions, the licence files, and no internal hostnames. Run
 # on a build node, with the kit and the package layer checked out beside this repo (README,
 # "Tests and checks"). The external checkers are their own step (docs/checkers.md). The fuzz
-# crate is checked when the tree has one.
+# crate's targets are built; only a release's public cut (scripts/release-cut.sh, which writes
+# PUBLIC-CUT) leaves the fuzz crate out. The measurements run apart, by scripts/measure.sh.
 #
 # The script's exit is the checks' exit: every step runs under `set -e`, no step's output goes
 # through a pipe, and the last line, `repo checks: ok`, prints only when all of them passed.
@@ -15,8 +16,24 @@
 # where they are.
 set -eu
 cd "$(dirname "$0")/.."
+# The fuzz crate is missing only from a public cut, which the PUBLIC-CUT marker names: missing
+# without the marker fails (at its first line below), and the marker beside the fuzz crate fails
+# here (a cut's marker on a tree that isn't a cut).
+FUZZ=1
+if [ -f PUBLIC-CUT ]; then
+  if [ -f fuzz/Cargo.toml ]; then
+    echo "check: PUBLIC-CUT and fuzz/Cargo.toml are both here: the marker belongs to a release cut only" >&2
+    exit 1
+  fi
+  echo "SKIPPED: fuzz/Cargo.toml: a release cut leaves the fuzz crate out"
+  FUZZ=0
+fi
+# every test target, feature and #[ignore] accounted for, and the scan's self-test (text only;
+# CHECK_TARGETS_LANDING=1, the mode for landing a change, refuses pending rows)
+sh scripts/check-targets.sh
+sh scripts/test-check-targets.sh
 cargo fmt -p k2-mpc-pptx -- --check
-if [ -f fuzz/Cargo.toml ]; then cargo fmt --manifest-path fuzz/Cargo.toml -- --check; fi
+[ "$FUZZ" = 0 ] || cargo fmt --manifest-path fuzz/Cargo.toml -- --check
 # The kit's pack-template check (docs/PACK_TEMPLATE.md in k2-mpc-base): this pack keeps a
 # carrier, so a test under tests/ must call `test_support::carrier_judge` over its corpus.
 sh ../k2-mpc-base/scripts/pack-checks/carrier-row.sh .
@@ -26,12 +43,12 @@ cargo clippy -q --locked -p k2-mpc-pptx --all-targets -- -D warnings
 cargo clippy -q --locked -p k2-mpc-pptx --features mutants --all-targets -- -D warnings
 cargo test -q --locked -p k2-mpc-pptx --all-targets
 cargo test -q --locked -p k2-mpc-pptx --doc
-if [ -f crates/pptx/tests/mutants.rs ]; then
-  # --nocapture: each plant's line and the summary ("every mutant caught: true") are printed;
-  # the exit is the test's own
-  cargo test -q --locked -p k2-mpc-pptx --features mutants --test mutants -- --nocapture
-fi
-if [ -f fuzz/Cargo.toml ]; then
+# the mutants (crates/pptx/tests/mutants.rs): a missing file fails here
+# --nocapture: each plant's line and the summary ("every mutant caught: true") are printed;
+# the exit is the test's own
+cargo test -q --locked -p k2-mpc-pptx --features mutants --test mutants -- --nocapture
+# the fuzz targets build (cargo fuzz runs them)
+if [ "$FUZZ" = 1 ]; then
   cargo build -q --locked --manifest-path fuzz/Cargo.toml --bins
   echo "fuzz targets: built"
 fi

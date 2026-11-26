@@ -136,7 +136,7 @@ today, a save both sides changed is a whole-file conflict** (Stated limits, the 
 
 Every check runs with cargo and a stable Rust toolchain (1.88 or later), with the kit and the
 package layer checked out beside this repo, where `Cargo.toml`'s path dependencies point:
-`../k2-mpc-base` at the kit's v0.24.0 (`1ddeb73b`, its public cut) and `../k2-mpc-ooxml` at
+`../k2-mpc-base` at the kit's v0.25.0 (`8d6dc53e`, its public cut) and `../k2-mpc-ooxml` at
 its v0.1.2 (`306d3938`, its cut).
 
 ```sh

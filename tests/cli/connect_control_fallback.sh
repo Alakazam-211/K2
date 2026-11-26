@@ -39,10 +39,16 @@ K2_HOME="$HOME/.k2"
 mkdir -p "$K2_HOME"
 SETTINGS="$K2_HOME/settings.json"
 
-# Stubs for what connect.sh calls from other parts.
+# connect.sh runs _envn_into at the top: stub it before sourcing the part.
 _envn_into() { :; }
+# shellcheck source=/dev/null
+. "$PART"
+K2_CONNECT_BASE="https://connect.k2.dev"
+
+# Stubs, defined after the part so they replace its own definitions
+# (_connect_curl_daemon and _connect_bearer_token live in connect.sh).
 _k2_refuse_if_airgap() { :; }
-_connect_curl_daemon() { return 10; }
+_connect_curl_daemon() { return "$_CONNECT_NO_DAEMON"; }
 _connect_bearer_token() { echo "tok-cfallback"; }
 _k2_cfg_add() { _K2_CFG="${_K2_CFG}${1} = \"${2}\""$'\n'; }
 # The stub curl: logs the URL it was given, then answers by host from
@@ -66,10 +72,6 @@ _k2_curl() {
         http:*) printf '{"from":"%s"}\n%s' "$url" "${how#http:}" ;;
     esac
 }
-
-# shellcheck source=/dev/null
-. "$PART"
-K2_CONNECT_BASE="https://connect.k2.dev"
 
 bases() { _connect_bases | paste -sd' ' -; }
 urls() { if [ -f "$WORK/urls" ]; then paste -sd' ' - <"$WORK/urls"; fi; }

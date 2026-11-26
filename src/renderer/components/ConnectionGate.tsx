@@ -93,6 +93,7 @@ import {
 import { setConnectedAirgap } from '@/lib/airgap'
 import { RemoteSignIn } from './RemoteSignIn'
 import { StatusPill } from './StatusPill'
+import { Button } from '@/components/ui'
 import { AppErrorBoundary } from './AppErrorBoundary'
 import GateChrome from './TopBar/GateChrome'
 import { noteServerVersion, primaryScope } from '@/kessel/server-scope'
@@ -1820,8 +1821,12 @@ function RecoveryBanner({
     // the states with a button below accept input.
     <StatusPill tone={needsUser ? 'error' : 'warn'} interactive={needsUser}>
       <span>{recoveryStatusText(host.label, recovery)}</span>
+      {/* The shared Button at its small size, so each look draws it: round
+          in Glass, cut or square in Terminal. */}
       {recovery.kind === 'wedged' && (
-        <button
+        <Button
+          variant="accent"
+          size="sm"
           onClick={() => {
             // User-initiated ONLY. restart_app rides the proven
             // helper-script relaunch (settings.rs) so the .app bundle
@@ -1829,38 +1834,22 @@ function RecoveryBanner({
             // the one thing that evicts the poisoned pool.
             void import('@tauri-apps/api/core').then(({ invoke }) => invoke('restart_app'))
           }}
-          style={{
-            padding: '0.15rem 0.6rem',
-            fontSize: '0.75rem',
-            borderRadius: 0,
-            border: '1px solid var(--color-border)',
-            background: 'var(--color-accent)',
-            color: 'var(--color-on-accent)',
-            cursor: 'pointer',
-          }}
         >
           Restart {PRODUCT_NAME}
-        </button>
+        </Button>
       )}
       {recovery.kind === 'signin-required' && (
-        <button
+        <Button
+          variant="accent"
+          size="sm"
           onClick={() => {
             // Route straight to the login surface for THIS host — the one
             // state that legitimately needs the user.
             useConnectHostStore.getState().requestSignIn(host)
           }}
-          style={{
-            padding: '0.15rem 0.6rem',
-            fontSize: '0.75rem',
-            borderRadius: 0,
-            border: '1px solid var(--color-border)',
-            background: 'var(--color-accent)',
-            color: 'var(--color-on-accent)',
-            cursor: 'pointer',
-          }}
         >
           Sign in
-        </button>
+        </Button>
       )}
     </StatusPill>
   )

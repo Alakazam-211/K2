@@ -35,6 +35,27 @@ describe('status pills', () => {
     }
   })
 
+  it('the reconnect pill’s Restart and Sign in are the shared Button, small, with no hand-drawn style', () => {
+    const src = body('RecoveryBanner')
+    expect(src).not.toContain('<button')
+    expect(src.match(/<Button\b/g)).toHaveLength(2)
+    expect(src.match(/variant="accent"/g)).toHaveLength(2)
+    expect(src.match(/size="sm"/g)).toHaveLength(2)
+    expect(src).not.toMatch(/style=\{/)
+    expect(src).toContain('Restart {PRODUCT_NAME}')
+    expect(src).toContain('Sign in')
+  })
+
+  it('the pill names no font: it inherits the look’s font token, as the toast does', () => {
+    render(
+      <StatusPill tone="warn" attrs={{ 'data-testid': 'pill' }}>
+        <span>Reconnecting…</span>
+      </StatusPill>,
+    )
+    const pill = screen.getByTestId('pill').querySelector<HTMLElement>('[data-status-pill]')!
+    expect(pill.style.fontFamily).toBe('')
+  })
+
   it('the pill is the toast surface: raised material, elevated fill, primary text, the shared shadow', () => {
     render(
       <StatusPill tone="warn" attrs={{ 'data-testid': 'pill' }}>

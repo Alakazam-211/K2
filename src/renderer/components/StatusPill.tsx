@@ -67,7 +67,8 @@ export function StatusPill({
           alignItems: 'center',
           gap: '0.5rem',
           padding: '0.4rem 0.85rem',
-          fontFamily: 'system-ui, -apple-system, sans-serif',
+          // No font of its own: it inherits the look's --font-ui (monospaced
+          // in Terminal), as the toast does.
           fontSize: '0.8rem',
           userSelect: 'none',
           WebkitUserSelect: 'none',

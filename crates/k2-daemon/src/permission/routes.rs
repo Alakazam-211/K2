@@ -413,7 +413,7 @@ fn request_as(workspace_id: &str, session_id: &str, body: &Map<String, Value>, a
     let asks = super::approvers::for_new(named, floor);
     // Before the state check: that one tells the MAIN session it may run the
     // command itself, which a sidecar can't.
-    if let Err(r) = super::actions::chat_refresh::gate_ask(spec.id, workspace_id, session_id, &params_hash(&values)) {
+    if let Err(r) = super::actions::chat_refresh::gate_ask(spec.id, workspace_id, session_id, audit_as.is_some(), &params_hash(&values)) {
         return r;
     }
     match (registered.check)(&ctx) {

@@ -401,3 +401,41 @@ async fn a_shell_tab_is_a_person_at_the_route_so_its_ask_is_not_refused() {
     assert_eq!(v["status"], "pending", "{v}");
     end(&key);
 }
+
+/// An empty session id is never the main session. A passport whose session
+/// is unknown classifies as an agent with no map key
+/// (`sidecar_routes::caller_from_session`), so a `Who::Agent` with an empty
+/// session id can exist; its ask is refused by the session rule like any
+/// agent that isn't the main session. Only K2's own hire card
+/// (`routes::raise_hire_card`, which files with an audit actor) passes it
+/// without a passport.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_empty_session_id_is_refused_and_only_the_daemons_hire_card_files_without_one() {
+    let _db = k2_core::db::scoped_for_test();
+    let home = crate::test_support::TempHome::new();
+    k2_core::db::init_for_tests();
+    let _shim = shims(&home);
+    let (ws, _path) = seed_dir(&home, "cre");
+
+    // What an empty passport session classifies as: an agent, not the main
+    // session (no map key), never a shell.
+    match caller_of(&ws, "") {
+        Caller::Agent(a) => assert!(!crate::chat_refresh::is_main_session(&a, &ws.id), "{a:?}"),
+        c => panic!("an unknown session is an agent that isn't the main session: {c:?}"),
+    }
+
+    // Through the request route with an empty session id: refused.
+    let (s, v) = ask_from(&ws, "", json!({ "notes": "a short note" }));
+    assert_eq!(s, "403 Forbidden", "{v}");
+    assert_eq!(v["error"]["code"], crate::chat_refresh::MAIN_ONLY, "{v}");
+
+    // The gate itself: emptiness alone never passes; the daemon's marker does.
+    let empty = gate_ask(ACTION, &ws.id, "", false, "h").expect_err("an empty session id is refused");
+    assert_eq!(empty.status, "403 Forbidden", "{}", empty.body);
+    assert!(empty.body.contains(crate::chat_refresh::MAIN_ONLY), "{}", empty.body);
+    assert!(gate_ask(ACTION, &ws.id, "", true, "h").is_ok(), "K2's own hire card asks on the hire's behalf");
+
+    // K2's own hire card, end to end: not refused by the session rule.
+    let (s, v) = crate::permission::routes::raise_hire_card(&ws.id, ACTION, "a new hire", "owner", "test-template");
+    assert_ne!(v["error"]["code"], crate::chat_refresh::MAIN_ONLY, "{s} {v}");
+}

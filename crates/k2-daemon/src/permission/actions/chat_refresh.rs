@@ -133,7 +133,13 @@ pub(crate) fn hides_value(action: &str, key: &str) -> bool {
 /// (fail closed, as the route's gate). Neither can a second ask with
 /// another note while one is open. Same id rule as the route: the
 /// passport's, never `K2_SESSION_ID`.
-pub(crate) fn gate_ask(action: &str, workspace_id: &str, session_id: &str, params_hash: &str) -> Result<(), CliResponse> {
+///
+/// `filed_by_daemon` is the one way past the session rule: K2 files the card
+/// itself for a new hire (`routes::raise_hire_card`, the only caller that
+/// sets an audit actor), asking a person on the hire's behalf. An empty
+/// `session_id` alone never counts as that: a passport whose session is
+/// unknown is an agent that isn't the main session (fail closed).
+pub(crate) fn gate_ask(action: &str, workspace_id: &str, session_id: &str, filed_by_daemon: bool, params_hash: &str) -> Result<(), CliResponse> {
     if action != ACTION {
         return Ok(());
     }
@@ -143,16 +149,14 @@ pub(crate) fn gate_ask(action: &str, workspace_id: &str, session_id: &str, param
         body: json!({ "ok": false, "error": { "code": code, "hint": hint } }).to_string(),
     };
     let principal = crate::session_token::HookPrincipal { workspace_uuid: workspace_id.to_string(), agent_address: String::new() };
-    // No passport: the daemon files it itself for a new hire
-    // (`routes::raise_hire_card`), asking a person on the hire's behalf.
-    let main = session_id.is_empty() || match crate::sidecar_routes::caller_from_session(session_id, &principal) {
+    let main = filed_by_daemon || (!session_id.is_empty() && match crate::sidecar_routes::caller_from_session(session_id, &principal) {
         crate::sidecar_routes::Caller::Agent(a) => crate::chat_refresh::is_main_session(&a, workspace_id),
         // A plain shell's passport is a person typing in a K2 tab, and the
         // route takes it as one (`chat_refresh::handle`'s last caller arm),
         // so the card asks for what the route would do for it.
         crate::sidecar_routes::Caller::Shell { .. } => true,
         _ => false,
-    };
+    });
     if !main {
         return Err(refuse(
             "403 Forbidden",

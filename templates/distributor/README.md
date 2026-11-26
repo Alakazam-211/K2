@@ -99,10 +99,14 @@ the build, naming it.
 | `package.bundle_id`, `desktop_id`, `gui_binary` | the app's ids on macOS and Linux | **must** for app builds |
 | `package.update_feed` | the desktop app's update manifest | **must**, your own |
 | `update.keys` | the update keys your build trusts, primary first; never K5's. They sign your daemon, so they are also the trust root of the Sew pins it carries (there is no separate Sew signer). The template's key is a test-only placeholder that `--hosted` refuses | **must**, your own |
-| `zones.label` | the zone your boxes are named under, `<subdomain>.<label>`: their only name (no second name under K5's own zone) | **must**, your own |
-| `control.connect`, `cert`, `push`, `relay`, `relay_list`, `web_api` | Connect, the certificate broker, the push gateway, the relays, the website's API | leave out: they are ours. A brand that sets `[control]` sets all six |
+| `zones.label` | the zone your boxes are named under, `<subdomain>.<label>`: their only name (no second name under K5's own zone). Under your own domain, never k2.dev or k5.dev; never your site's host; your site and mail addresses are never under it | **must**, your own |
+| `zones.app` | your sign-in edge's zone, `<subdomain>.<app>`, where your users type their passwords: a zone of its own beside `zones.label`, under your own domain, never k2.dev or k5.dev, with the same site and mail rules | **must**, your own |
+| `zones.nameservers` | the nameservers that serve both zones, two or more (ours: `ns1.k5.dev`, `ns2.k5.dev`) | **must**, any value but k2.dev |
+| `zones.edge_keys` | your sign-in edge's public keys (`{ kid, pubkey }`, Ed25519 in base64): the trust root for password logins. The private halves are generated on our relays, one per app zone, and never leave them: never in a repo, a CI log, a command's arguments or a message. Rotation adds the new kid, then removes the old. The template's key is a test-only placeholder that `--hosted` refuses | **must**, your own |
+| `control.connect`, `cert`, `push`, `relay`, `relay_list`, `web_api` | Connect, the certificate broker, the push gateway, the relays, the list of relays, the website's API: our shared services, under their k5.dev names | **must**, all six; none may name k2.dev |
 | `feeds.daemon` | the headless daemon's update manifest | **must**, your own |
 | `feeds.downloads` | the folder a release's files are downloaded from | **must**, your own |
+| `feeds.app_updates` | where your Apps' updates are hosted, https, or `""` (App update hosting off) | **must**, any value but k2.dev |
 | `machine.home`, `binary_prefix`, `unit_prefix` | the home folder (`.k2`), what programs and systemd units are named after (`k2-daemon`, `k2-daemon.service`); ops scripts find your boxes by these | leave out: a brand may not rename them yet |
 | `look.icons` | your icons folder, inside your brand folder | **must (--hosted)**; the build asks for it once something reads it |
 | `look.accent` | your accent colour | may (left out: the style's own) |

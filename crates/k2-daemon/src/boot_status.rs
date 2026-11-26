@@ -1093,7 +1093,8 @@ pub const FEATURE_APP_MOBILE_ACCESS: &str = "app-mobile-access-v1";
 pub const FEATURE_COMPANION_PAIRING: &str = "companion-pairing-v1";
 
 /// 0.46.19: pairing a phone takes a person's own check. A phone paired from
-/// the owner token without it gets 403 `phone_pair_again` from Home chat,
+/// the owner token without it gets 403 `device_session_ended` with
+/// `error.details.reason` `owner_keep_required` from Home chat,
 /// calls and remote desktop until the person pairs again or the owner keeps
 /// it (`POST /cli/auth/device/keep`); `GET /cli/auth/devices` says
 /// `pairedWithPresence`, `pairAgain`, `grandfathered` and `lastUsedAt`, and

@@ -377,8 +377,9 @@ async fn owner_token_is_never_restricted() {
 // (c) seed-users file: consumed once, roles+flags applied, skips existing
 // ─────────────────────────────────────────────────────────────────────
 
-/// An owner row needs the server's first start: once K2's database is
-/// there, a seed file can't make an owner login (other rows still apply).
+/// An owner or (0.46.19) admin row needs the server's first start: once
+/// K2's database is there, a seed file can't make an owner or admin login
+/// (Member rows still apply).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn seed_file_owner_row_only_on_first_start() {
     let _g = lock();
@@ -391,7 +392,8 @@ async fn seed_file_owner_row_only_on_first_start() {
             dir.join("seed-users.json"),
             r#"[
                 {"username":"late_owner","password":"seed-pass-1","role":"owner"},
-                {"username":"late_ops","password":"seed-pass-2","role":"admin"}
+                {"username":"late_ops","password":"seed-pass-2","role":"admin"},
+                {"username":"late_crew","password":"seed-pass-3","role":"member"}
             ]"#,
         )
         .expect("write seed file");
@@ -400,11 +402,13 @@ async fn seed_file_owner_row_only_on_first_start() {
             results,
             vec![
                 ("late_owner".to_string(), SeedOutcome::Failed(seed_users::OWNER_ROW_AFTER_FIRST_START.to_string())),
-                ("late_ops".to_string(), SeedOutcome::Created),
+                ("late_ops".to_string(), SeedOutcome::Failed(seed_users::OWNER_ROW_AFTER_FIRST_START.to_string())),
+                ("late_crew".to_string(), SeedOutcome::Created),
             ]
         );
         assert_eq!(connect_users::role_for_user("late_owner"), None, "no owner login made");
-        assert_eq!(connect_users::role_for_user("late_ops"), Some(Role::Admin));
+        assert_eq!(connect_users::role_for_user("late_ops"), None, "no admin login made");
+        assert_eq!(connect_users::role_for_user("late_crew"), Some(Role::Member));
         assert!(!dir.join("seed-users.json").exists(), "still consumed");
     });
 }

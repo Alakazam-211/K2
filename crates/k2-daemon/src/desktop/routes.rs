@@ -444,7 +444,7 @@ pub fn handle(who: &Who, req: &Req<'_>) -> CliResponse {
     // own user check is no proof of its person: no ticket, no management,
     // until it pairs again from the person's own sign-in.
     if matches!(p, Principal::Login { .. }) && k2_core::connect_users::device_session_needs_own_pairing(req.token) {
-        return refuse(403, crate::connect_device_routes::PAIR_AGAIN, crate::connect_device_routes::PAIR_AGAIN_HINT);
+        return crate::connect_device_routes::pair_again();
     }
     let body = if req.is_post {
         match body_json(req.body) {

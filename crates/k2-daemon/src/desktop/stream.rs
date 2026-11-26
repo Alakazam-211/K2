@@ -404,17 +404,23 @@ pub struct Refused {
     pub hint: String,
     /// The machine's state, for `desktop_unavailable`.
     pub state: Option<&'static str>,
+    /// `error.details` (0.46.19: the reason on a phone paired without the
+    /// check).
+    pub details: Option<Value>,
 }
 
 impl Refused {
     fn new(status: u16, code: &'static str, hint: impl Into<String>) -> Self {
-        Refused { status, code, hint: hint.into(), state: None }
+        Refused { status, code, hint: hint.into(), state: None, details: None }
     }
 
     pub fn body(&self) -> String {
         let mut e = json!({"code": self.code, "hint": self.hint});
         if let Some(s) = self.state {
             e["state"] = json!(s);
+        }
+        if let Some(d) = &self.details {
+            e["details"] = d.clone();
         }
         json!({"ok": false, "error": e, "code": self.code}).to_string()
     }
@@ -471,7 +477,9 @@ pub fn admit(params: &HashMap<String, String>, ingress: &str) -> Result<Admitted
     // checks again (a ticket made before the check existed, or any other
     // door).
     if connect_users::device_session_needs_own_pairing(&claim.session_token) {
-        return Err(Refused::new(403, crate::connect_device_routes::PAIR_AGAIN, crate::connect_device_routes::PAIR_AGAIN_HINT));
+        let mut r = Refused::new(403, crate::connect_device_routes::PAIR_AGAIN, crate::connect_device_routes::PAIR_AGAIN_HINT);
+        r.details = Some(crate::connect_device_routes::pair_again_details());
+        return Err(r);
     }
     let facts = match grants::user_facts(&username) {
         Ok(Some(f)) if !f.disabled => f,
@@ -497,7 +505,7 @@ pub fn admit(params: &HashMap<String, String>, ingress: &str) -> Result<Admitted
     }
     let backend = super::deskd::for_desktop(&claim.desktop);
     let state = backend.state();
-    let unavailable = |state: &MachineState, hint: String| Refused { status: 409, code: "desktop_unavailable", hint, state: Some(state.as_wire()) };
+    let unavailable = |state: &MachineState, hint: String| Refused { status: 409, code: "desktop_unavailable", hint, state: Some(state.as_wire()), details: None };
     let Some(deskd) = backend.stream() else {
         return Err(unavailable(&state, state.message()));
     };
@@ -1020,7 +1028,7 @@ pub(crate) async fn serve_with(stream: &mut TcpStream, req: StreamReq, limits: L
     match served {
         Ok(()) => {}
         Err(ServeError::Join(JoinError::Open(e))) | Err(ServeError::Join(JoinError::Thread(e))) | Err(ServeError::Task(e)) => {
-            let r = Refused { status: 409, code: "desktop_unavailable", hint: format!("K2 Screen isn't streaming: {e}"), state: None };
+            let r = Refused { status: 409, code: "desktop_unavailable", hint: format!("K2 Screen isn't streaming: {e}"), state: None, details: None };
             crate::routes::http::send_response(stream, r.status_line(), "application/json", &r.body()).await;
         }
     }

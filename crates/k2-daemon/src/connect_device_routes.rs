@@ -318,19 +318,37 @@ pub fn pair_browser_refused() -> CliResponse {
 /// 0.46.19: the refusal code for a phone paired from the owner token
 /// without this computer's own user check (Home chat, calls, remote
 /// desktop).
-pub const PAIR_AGAIN: &str = "phone_pair_again";
+///
+/// Phone compatibility: the code every Companion already handles as "pair
+/// again" (`device_session_ended`), with `error.details.reason`
+/// [`PAIR_AGAIN_REASON`] so a newer phone can say "ask the owner to keep
+/// this phone, or pair again". The phone's sign-in stays live for
+/// everything else.
+pub const PAIR_AGAIN: &str = "device_session_ended";
+/// `error.details.reason` on a [`PAIR_AGAIN`] refusal for a phone paired
+/// without the check (a real ended session carries no reason).
+pub const PAIR_AGAIN_REASON: &str = "owner_keep_required";
+
+/// [`PAIR_AGAIN`]'s `error.details`.
+pub fn pair_again_details() -> Value {
+    json!({ "reason": PAIR_AGAIN_REASON })
+}
 
 /// [`PAIR_AGAIN`]'s words: what the person does next. Agents can't do it
 /// for them.
 pub const PAIR_AGAIN_HINT: &str = concat!(
-    "This phone was paired from the server's owner token, so it can't use chat, calls or remote desktop yet. Pair it again from your own sign-in: sign in as yourself on the desktop app (or a browser), open Settings → Network → Companion → Pair a phone, and scan the new code (or run ",
+    "This phone needs one step before it can use chat, calls or remote desktop: ask the server's owner to keep it (Settings → Network → Companion → Paired phones), or pair it again. Pair it again from your own sign-in: sign in as yourself on the desktop app (or a browser), open Settings → Network → Companion → Pair a phone, and scan the new code (or run ",
     cli_name!(),
-    " users pair-phone signed in as yourself). Or ask the server's owner to keep it (Settings → Network → Companion → Paired phones). It can't be requested."
+    " users pair-phone signed in as yourself). It can't be requested."
 );
 
 /// [`PAIR_AGAIN`] as a route answer.
 pub fn pair_again() -> CliResponse {
-    refusal("403 Forbidden", PAIR_AGAIN, PAIR_AGAIN_HINT)
+    CliResponse {
+        status: "403 Forbidden",
+        content_type: "application/json",
+        body: json!({ "ok": false, "error": { "code": PAIR_AGAIN, "hint": PAIR_AGAIN_HINT, "details": pair_again_details() } }).to_string(),
+    }
 }
 
 /// Every route's answer for a token whose device session ended.

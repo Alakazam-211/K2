@@ -4745,7 +4745,47 @@ async fn handle_one_request(
                 None => return DispatchOutcome::Done,
             };
             let body_bytes = super::http::read_post_body(&mut *stream, &mut buf).await;
-            let r = crate::connect_users_routes::handle_set_disabled(actor_role, &body_bytes);
+            // 0.46.19: turning an Owner or Admin login back on with the
+            // owner token runs this computer's own user check (up to two
+            // minutes on a prompt): off the accept loop, and audited.
+            let by_owner_token = super::http::token_is_owner(&query, state.token.as_str());
+            let actor_for_audit = if by_owner_token {
+                "owner-token".to_string()
+            } else {
+                super::http::extract_token(&query)
+                    .and_then(k2_core::connect_users::validate_session)
+                    .map(|u| format!("user:{u}"))
+                    .unwrap_or_else(|| "-".to_string())
+            };
+            let target_for_audit = crate::connect_users_routes::login_body_username(&body_bytes);
+            let turning_on = serde_json::from_slice::<serde_json::Value>(&body_bytes)
+                .ok()
+                .and_then(|v| v.get("disabled").and_then(serde_json::Value::as_bool))
+                .map(|d| !d);
+            let r = tokio::task::spawn_blocking(move || {
+                crate::connect_users_routes::handle_set_disabled_as(actor_role, by_owner_token, &body_bytes)
+            })
+            .await
+            .unwrap_or_else(|e| crate::cli_response::CliResponse::internal_error(format!("worker join: {e}")));
+            let outcome = if r.status.starts_with("200") {
+                match turning_on {
+                    Some(true) => "enabled".to_string(),
+                    _ => "disabled".to_string(),
+                }
+            } else {
+                format!("rejected:{}", r.status.split_whitespace().next().unwrap_or("?"))
+            };
+            k2_core::auth_audit::record(
+                &k2_core::auth_audit::AuditEvent::new(
+                    "set-disabled",
+                    &target_for_audit,
+                    outcome,
+                    ingress.as_str(),
+                    "-",
+                    if web_client_header { "web" } else { "api" },
+                )
+                .with_actor(&actor_for_audit),
+            );
             super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
         }
         // POST /cli/users/set-role — CHANGE-ROLES is OWNER-ONLY (K2SO #629).

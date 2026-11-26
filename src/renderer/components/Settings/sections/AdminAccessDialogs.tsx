@@ -38,6 +38,7 @@ import {
   passwordProblem,
   policyWords,
   userPost,
+  userPostChecked,
   usernameProblem,
   type PasswordPolicy,
 } from './admin-access-api'
@@ -134,7 +135,7 @@ export function AddPersonDialog({
       // users/add makes a Member or a Voice & Chat only login; Admin and
       // Owner are set right after, through the same route as the list.
       if (canSetHigherRoles && (role === 'admin' || role === 'owner')) {
-        const roleRes = await userPost('/set-role', { username: name, role })
+        const roleRes = await userPostChecked('/set-role', { username: name, role })
         if (!roleRes.ok) {
           roleNote = `${name} was added as a Member: ${PRODUCT_NAME} couldn’t make them ${role === 'owner' ? 'an Owner' : 'an Admin'} (${(await errText(roleRes)).replace(/[.\s]+$/, '')}). Change their role in the list.`
         }
@@ -373,7 +374,7 @@ export function ResetPasswordDialog({
         // Your own login is never temporary; someone else's is unless the
         // box is ticked. The daemon's answer says which it did.
         const temporary = !ownLogin && !keep
-        const res = await userPost('/set-password', { username: who, password: pw, mustChangePassword: temporary })
+        const res = await userPostChecked('/set-password', { username: who, password: pw, mustChangePassword: temporary })
         if (!res.ok) throw new Error(await errText(res))
         return { password: pw, temporary: await answeredTemporary(res, temporary) }
       }}

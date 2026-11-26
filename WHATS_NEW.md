@@ -41,6 +41,9 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 - Some phones paired from the server's owner token for another person's login need a step before they can use chat, calls and remote desktop again: the owner keeps each one (Settings → Network → Companion → Paired phones → Keep this phone, or `k2 users phones keep <id>`), or the person pairs it again from their own sign-in. After the update the owner gets one notice listing the phones to review; the owner's own phones keep working.
 - Pairing a phone for your own login from Settings → Network → Companion or `k2 users pair-phone` asks for Touch ID or your Mac's password first (on a Linux server, an owner login's password).
 
+### People
+- Creating or promoting an admin login from the owner token now needs the same check, as do turning a disabled admin or owner login back on and setting a login's password.
+
 ## 0.46.19 — Jobs in the app, voice on partner domains, and git repos for new agents
 
 ### Desktop app

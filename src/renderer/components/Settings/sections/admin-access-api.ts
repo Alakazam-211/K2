@@ -16,6 +16,7 @@ import { getDaemonWs, getLocalDaemonWs, daemonHttpBase, invalidateDaemonWs } fro
 import { withRemoteRetry } from '@/lib/remote-retry'
 import { primaryScope } from '@/kessel/server-scope'
 import { PRODUCT_NAME } from '@/lib/brand'
+import { vaultConfirmOn } from './vault-api'
 
 async function send(path: string, init: RequestInit): Promise<Response> {
   return withRemoteRetry(async () => {
@@ -26,6 +27,10 @@ async function send(path: string, init: RequestInit): Promise<Response> {
     }
     const res = await once()
     if (res.status !== 403) return res
+    // 0.46.19: a refusal from this computer's own check is the answer, not
+    // a stale token: sending it again would ask Touch ID twice.
+    const text = await res.clone().text().catch(() => '')
+    if (/vault_presence_required|confirm_failed/.test(text)) return res
     invalidateDaemonWs()
     return once()
   }, { onRetry: invalidateDaemonWs })
@@ -43,6 +48,49 @@ export function userPost(suffix: string, body?: unknown): Promise<Response> {
     headers: body !== undefined ? { 'Content-Type': 'application/json' } : undefined,
     body: body !== undefined ? JSON.stringify(body) : undefined,
   })
+}
+
+/** What the owner types for this computer's own check on a server with no
+ *  prompt of its own (a Linux server): an owner login's sign-in password,
+ *  and its name when the server has more than one. `null`: cancelled. */
+export type OwnerCheckAsk = (q: { secretId: string; login: string | null }) => Promise<{ username?: string; password: string } | null>
+
+let ownerCheckAsk: OwnerCheckAsk | null = null
+
+/** The Settings panel that shows the owner-check sheet registers it here
+ *  (and `null` when it goes away). */
+export function setOwnerCheckAsk(ask: OwnerCheckAsk | null): void {
+  ownerCheckAsk = ask
+}
+
+/** 0.46.19: POST /cli/users<suffix> for a change that, from the owner key,
+ *  takes this computer's own check (making an admin or an owner, enabling
+ *  one again, setting a password). On a Mac or a Windows PC the daemon asks
+ *  on the request itself. On a Linux server it answers
+ *  `vault_presence_required` with the step's `confirm`; this asks the owner
+ *  for an owner login's password, trades it for a one-time confirm and sends
+ *  the request again with it. Any other answer comes back as it is. */
+export async function userPostChecked(suffix: string, body: Record<string, unknown>): Promise<Response> {
+  const res = await userPost(suffix, body)
+  if (res.status !== 403 && res.status !== 409) return res
+  const parsed = (await res.clone().json().catch(() => null)) as { error?: { code?: unknown }; confirm?: { action?: unknown; secretId?: unknown } } | null
+  const c = parsed?.confirm
+  if (parsed?.error?.code !== 'vault_presence_required' || c?.action !== 'owner-login' || typeof c.secretId !== 'string') return res
+  const ask = ownerCheckAsk
+  if (!ask) return res
+  const confirm = vaultConfirmOn(primaryScope())
+  const started = await confirm.start('owner-login', c.secretId)
+  if (!started.methods.includes('owner-login-password')) return res
+  const answer = await ask({ secretId: c.secretId, login: started.login ?? null })
+  if (!answer) return res
+  const { token } = await confirm.finish({
+    action: 'owner-login',
+    secretId: c.secretId,
+    method: 'owner-login-password',
+    username: answer.username || started.login || undefined,
+    password: answer.password,
+  })
+  return userPost(suffix, { ...body, confirmToken: token })
 }
 
 /** GET /cli/auth/whoami on the window's server. */

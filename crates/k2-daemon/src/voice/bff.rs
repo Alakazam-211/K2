@@ -603,6 +603,7 @@ pub fn person_of_login(token: &str, login: &str, role: Role, owner_token: &str) 
 /// until they pair it again from their own sign-in.
 pub fn phone_pair_again() -> Refusal {
     Refusal::new(403, crate::connect_device_routes::PAIR_AGAIN, crate::connect_device_routes::PAIR_AGAIN_HINT)
+        .details(crate::connect_device_routes::pair_again_details())
 }
 
 /// A paired phone whose device session ended (revoked, unpaired, signed

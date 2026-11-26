@@ -76,7 +76,7 @@ pub const COMPLIANCE_SETTING: &str = "compliance-setting";
 pub const COMPLIANCE_SETTING_KEYS: &[&str] = &["enabled", "osPatchDays", "retentionDays"];
 /// The `secretId` kinds of an [`OWNER_LOGIN`] step besides
 /// [`COMPLIANCE_SETTING`] (read on its own: see [`binding`]).
-pub const OWNER_LOGIN_KINDS: &[&str] = &["role", "password", "principal", "pair", "desktop", "keep", "remove"];
+pub const OWNER_LOGIN_KINDS: &[&str] = &["role", "admin", "enable", "password", "principal", "pair", "desktop", "keep", "remove"];
 /// The desktops a `desktop:` step names (`k2_core::desktop` switch ids).
 pub const DESKTOP_SWITCHES: &[&str] = &[k2_core::desktop::CONSOLE, k2_core::desktop::virtual_desktop::VIRTUAL];
 /// Agent Isolation M2 B4: turning on a root-owned scope for every agent
@@ -129,6 +129,10 @@ pub fn reason(action: &str, secret: Option<&str>) -> String {
         _ => {
             if let Some(u) = s.strip_prefix("role:") {
                 format!("make login {u} an owner of this server")
+            } else if let Some(u) = s.strip_prefix("admin:") {
+                format!("make login {u} an admin of this server")
+            } else if let Some(u) = s.strip_prefix("enable:") {
+                format!("turn the admin login {u} back on")
             } else if let Some(u) = s.strip_prefix("password:") {
                 format!("set a new password for login {u}")
             } else if let Some(ws) = s.strip_prefix("principal:") {
@@ -178,7 +182,7 @@ fn step(action: &str) -> &'static str {
         BOX_MOVE_EXPORT => "a box-move export of the vault before a recovery key is confirmed",
         BACKUP_KEY_ADD => "adding a vault backup key before a recovery key is confirmed",
         ISOLATION_LAYOUT => "turning on a root-owned scope for every agent session",
-        _ => "this change with the owner token (making a login an owner, setting a login's password, setting the person an agent acts for, changing the compliance settings, pairing, keeping or removing a phone, or turning on Remote desktop)",
+        _ => "this change with the owner token (making a login an owner or an admin, turning one back on, setting a login's password, setting the person an agent acts for, changing the compliance settings, pairing, keeping or removing a phone, or turning on Remote desktop)",
     }
 }
 
@@ -349,7 +353,7 @@ pub fn binding(action: &str, secret_id: Option<&str>) -> Result<Option<String>, 
         ISOLATION_LAYOUT if sid == ISOLATION_LAYOUT_BINDING => Ok(Some(ISOLATION_LAYOUT_BINDING.to_string())),
         ISOLATION_LAYOUT => Err(bad("secretId is layout:on")),
         _ => {
-            const SHAPE: &str = "secretId is role:<username>, password:<username>, principal:<workspace id>, compliance-setting:<key=value,...>, pair:<username>, keep:<phone id>, remove:<phone id> or desktop:console|virtual";
+            const SHAPE: &str = "secretId is role:<username>, admin:<username>, enable:<username>, password:<username>, principal:<workspace id>, compliance-setting:<key=value,...>, pair:<username>, keep:<phone id>, remove:<phone id> or desktop:console|virtual";
             let (kind, user) = sid.split_once(':').ok_or_else(|| bad(SHAPE))?;
             if kind == COMPLIANCE_SETTING {
                 let change = compliance_setting_pairs(user).map_err(bad)?;
@@ -784,6 +788,8 @@ mod tests {
             (OWNER_LOGIN, Some("password:eve".to_string()), "set a new password for login eve".to_string()),
             (OWNER_LOGIN, Some("principal:5e2c9a10-0000-4000-8000-00000000b007".to_string()), "set the person agent 5e2c9a10-0000-4000-8000-00000000b007 acts for".to_string()),
             (OWNER_LOGIN, Some("compliance-setting:enabled=false,retentionDays=365".to_string()), "change the compliance settings: enabled=false,retentionDays=365".to_string()),
+            (OWNER_LOGIN, Some("admin:eve".to_string()), "make login eve an admin of this server".to_string()),
+            (OWNER_LOGIN, Some("enable:eve".to_string()), "turn the admin login eve back on".to_string()),
             (OWNER_LOGIN, Some("pair:eve".to_string()), "pair a phone that signs in as your login eve".to_string()),
             (OWNER_LOGIN, Some("desktop:console".to_string()), "turn on Remote desktop: people you allow can watch and control this computer's screen".to_string()),
         ];

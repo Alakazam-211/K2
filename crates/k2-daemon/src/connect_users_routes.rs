@@ -339,6 +339,12 @@ pub fn owner_login_gate(kind: &str, username: &str, token: Option<&str>) -> Resu
     })
 }
 
+/// The login exists and is disabled now.
+fn login_is_disabled(username: &str) -> bool {
+    let Ok(u) = connect_users::normalize_username(username) else { return false };
+    connect_users::list_users().unwrap_or_default().into_iter().any(|v| v.username == u && v.disabled)
+}
+
 /// Who is calling `POST /cli/users/set-password` (R1). Resolved by the
 /// dispatcher from the credential; the handler applies the target rules.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -526,6 +532,10 @@ pub fn handle_audit_tail(tail_param: Option<&str>) -> CliResponse {
 struct SetDisabledReq {
     username: String,
     disabled: bool,
+    /// 0.46.19, the owner token turning an Owner or Admin login back on: a
+    /// token from this computer's own user check for `enable:<username>`.
+    #[serde(default, rename = "confirmToken")]
+    confirm_token: Option<String>,
 }
 
 /// `POST /cli/users/set-disabled` `{username,disabled}` →
@@ -534,6 +544,13 @@ struct SetDisabledReq {
 /// Like `handle_remove`, `actor_role` enforces `can_act_on` so an Admin
 /// cannot enable/disable an Owner-role user (403). (K2SO #629)
 pub fn handle_set_disabled(actor_role: connect_users::Role, body: &[u8]) -> CliResponse {
+    handle_set_disabled_as(actor_role, false, body)
+}
+
+/// [`handle_set_disabled`] knowing whether the caller is the owner token
+/// (0.46.19): turning a disabled Owner or Admin login back on with it takes
+/// this computer's own user check (`enable:<username>`).
+pub fn handle_set_disabled_as(actor_role: connect_users::Role, by_owner_token: bool, body: &[u8]) -> CliResponse {
     let req: SetDisabledReq = match serde_json::from_slice(body) {
         Ok(r) => r,
         Err(e) => return CliResponse::bad_request(format!("invalid JSON body: {e}")),
@@ -541,6 +558,11 @@ pub fn handle_set_disabled(actor_role: connect_users::Role, body: &[u8]) -> CliR
     if let Some(target_role) = connect_users::role_for_user(&req.username) {
         if !connect_users::can_act_on(actor_role, target_role) {
             return CliResponse::forbidden();
+        }
+        if by_owner_token && !req.disabled && target_role >= connect_users::Role::Admin && login_is_disabled(&req.username) {
+            if let Err(r) = owner_login_gate("enable", &req.username, req.confirm_token.as_deref()) {
+                return r;
+            }
         }
     }
     // Turning off the last active Owner login is refused (in the write).
@@ -625,9 +647,20 @@ pub fn handle_set_role_audited(
             None,
         );
     }
-    if by_owner_token && role == connect_users::Role::Owner && from != connect_users::Role::Owner {
-        if let Err(r) = owner_login_gate("role", &req.username, req.confirm_token.as_deref()) {
-            return (r, None);
+    // With the owner token, raising a login to Owner (`role:<login>`) or,
+    // since 0.46.19, to Admin (`admin:<login>`) takes this computer's own
+    // user check, bound to that login and that role. Lowering, and Member
+    // <-> Voice & Chat only, don't.
+    if by_owner_token {
+        let kind = match role {
+            connect_users::Role::Owner if from != connect_users::Role::Owner => Some("role"),
+            connect_users::Role::Admin if from < connect_users::Role::Admin => Some("admin"),
+            _ => None,
+        };
+        if let Some(kind) = kind {
+            if let Err(r) = owner_login_gate(kind, &req.username, req.confirm_token.as_deref()) {
+                return (r, None);
+            }
         }
     }
     // L9: the rule is checked again inside the store write, against the
@@ -1902,6 +1935,77 @@ mod tests {
                 presence::fake::last_prompt().as_deref(),
                 Some(format!("{}: set a new password for login chk_mem", k2_core::brand::PRODUCT_NAME).as_str())
             );
+        });
+    }
+
+    /// 0.46.19: with the owner token, raising a login to Admin (as to
+    /// Owner) and turning a disabled Owner or Admin login back on take this
+    /// computer's own user check, bound to that login and step. Member and
+    /// Voice & Chat only changes, lowering, disabling, and an Owner login's
+    /// own session don't.
+    #[test]
+    fn owner_token_admin_steps_need_this_computers_check() {
+        use crate::vault_routes::presence;
+        with_temp_home(|| {
+            for u in ["adm_new", "adm_low", "adm_off", "mem_off"] {
+                connect_users::add_user(u, "password1").expect("add");
+            }
+            let status = |r: &CliResponse| r.status[..3].parse::<u16>().expect("status");
+            let v = |r: &CliResponse| serde_json::from_str::<serde_json::Value>(&r.body).expect("json");
+            {
+                let _c = Check::answers(None, false);
+                let r = handle_set_role(connect_users::Role::Owner, true, br#"{"username":"adm_new","role":"admin"}"#);
+                assert_eq!((status(&r), v(&r)["error"]["code"].clone()), (403, serde_json::json!(presence::CODE)), "{}", r.body);
+                assert_eq!(v(&r)["confirm"]["secretId"], "admin:adm_new", "{}", r.body);
+                assert_eq!(connect_users::role_for_user("adm_new"), Some(connect_users::Role::Member), "not raised");
+                // Member <-> Voice & Chat only: no check.
+                let r = handle_set_role(connect_users::Role::Owner, true, br#"{"username":"adm_low","role":"voice_chat"}"#);
+                assert_eq!(status(&r), 200, "{}", r.body);
+                // An Owner login's own session (it signed in with its password): no check.
+                let r = handle_set_role(connect_users::Role::Owner, false, br#"{"username":"adm_new","role":"admin"}"#);
+                assert_eq!(status(&r), 200, "{}", r.body);
+                // Lowering: no check.
+                let r = handle_set_role(connect_users::Role::Owner, true, br#"{"username":"adm_new","role":"member"}"#);
+                assert_eq!(status(&r), 200, "{}", r.body);
+            }
+            {
+                let _c = Check::answers(Some(presence::LOCAL_AUTH), false);
+                let r = handle_set_role(connect_users::Role::Owner, true, br#"{"username":"adm_new","role":"admin"}"#);
+                assert_eq!(status(&r), 403, "declined: {}", r.body);
+                assert_eq!(connect_users::role_for_user("adm_new"), Some(connect_users::Role::Member));
+            }
+            {
+                let _c = Check::answers(Some(presence::LOCAL_AUTH), true);
+                let r = handle_set_role(connect_users::Role::Owner, true, br#"{"username":"adm_new","role":"admin"}"#);
+                assert_eq!(status(&r), 200, "approved: {}", r.body);
+                assert_eq!(connect_users::role_for_user("adm_new"), Some(connect_users::Role::Admin));
+                assert_eq!(
+                    presence::fake::last_prompt().as_deref(),
+                    Some(format!("{}: make login adm_new an admin of this server", k2_core::brand::PRODUCT_NAME).as_str())
+                );
+            }
+            // Turning a disabled Admin login back on.
+            connect_users::set_role("adm_off", connect_users::Role::Admin).expect("admin");
+            connect_users::set_disabled("adm_off", true).expect("disable");
+            connect_users::set_disabled("mem_off", true).expect("disable");
+            {
+                let _c = Check::answers(None, false);
+                let r = handle_set_disabled_as(connect_users::Role::Owner, true, br#"{"username":"adm_off","disabled":false}"#);
+                assert_eq!(status(&r), 403, "{}", r.body);
+                assert_eq!(v(&r)["confirm"]["secretId"], "enable:adm_off", "{}", r.body);
+                assert!(login_is_disabled("adm_off"), "still off");
+                // A Member: no check. Disabling: no check.
+                let r = handle_set_disabled_as(connect_users::Role::Owner, true, br#"{"username":"mem_off","disabled":false}"#);
+                assert_eq!(status(&r), 200, "{}", r.body);
+                let r = handle_set_disabled_as(connect_users::Role::Owner, true, br#"{"username":"adm_new","disabled":true}"#);
+                assert_eq!(status(&r), 200, "{}", r.body);
+            }
+            {
+                let _c = Check::answers(Some(presence::LOCAL_AUTH), true);
+                let r = handle_set_disabled_as(connect_users::Role::Owner, true, br#"{"username":"adm_off","disabled":false}"#);
+                assert_eq!(status(&r), 200, "{}", r.body);
+                assert!(!login_is_disabled("adm_off"));
+            }
         });
     }
 

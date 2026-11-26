@@ -145,8 +145,9 @@ FLAGS
 
 SECURITY
   Password is NEVER accepted on the command line (no --password flag).
-  With the owner token, making a login an owner, setting any login's
-  password and pairing a phone for your own login take
+  With the owner token, making a login an owner or an admin, turning one
+  back on, setting any login's password and pairing a phone for your own
+  login take
   this computer's own user check (Touch ID or the Mac's password, Windows
   Hello, or on a Linux server an owner login's password; a server's first
   owner login is made from a terminal outside K2). The owner runs it in

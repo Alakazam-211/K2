@@ -892,7 +892,14 @@ fn a_phone_paired_without_a_persons_check_never_opens_the_stream() {
             .token
     };
     let unchecked = pair("owner-token");
-    assert_eq!(refused(admit(&tk(&ticket_for("olive", &unchecked)), "lan")), (403, crate::connect_device_routes::PAIR_AGAIN));
+    match admit(&tk(&ticket_for("olive", &unchecked)), "lan") {
+        Ok(a) => panic!("let in: {}", a.username),
+        Err(r) => {
+            assert_eq!((r.status, r.code), (403, "device_session_ended"));
+            let body: Value = serde_json::from_str(&r.body()).expect("json");
+            assert_eq!(body["error"]["details"]["reason"], "owner_keep_required", "{body}");
+        }
+    }
     let own = pair("user:olive");
     let a = admit(&tk(&ticket_for("olive", &own)), "lan").expect("the person's own pairing is let in");
     assert_eq!(a.username, "olive");

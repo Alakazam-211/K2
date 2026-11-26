@@ -377,9 +377,12 @@ fn a_phone_paired_without_a_persons_check_is_nobody_for_home_chat_and_calls() {
     let want = (403, crate::connect_device_routes::PAIR_AGAIN);
     let r = people::caller(&format!("token={unchecked}"), None, OWNER).expect_err("Home chat refuses it");
     assert_eq!((r.status, r.code.as_str()), want, "{}", r.hint);
+    assert_eq!(r.code, "device_session_ended", "the code every phone already handles");
+    assert_eq!(r.details, Some(json!({ "reason": "owner_keep_required" })), "the reason a newer phone reads");
     assert!(r.hint.contains("Pair it again from your own sign-in"), "{}", r.hint);
     let r = crate::voice::bff::person_of_login(&unchecked, "hcphone", Role::Member, OWNER).expect_err("calls refuse it");
     assert_eq!((r.status, r.code.as_str()), want, "{}", r.hint);
+    assert_eq!(r.details, Some(json!({ "reason": "owner_keep_required" })));
     assert!(
         matches!(crate::chat_pass::identity::classify(&unchecked, OWNER), Err(crate::chat_pass::identity::Refusal::PairAgain { .. })),
         "no chat pass for it either"

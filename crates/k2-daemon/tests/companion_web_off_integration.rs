@@ -1078,6 +1078,42 @@ async fn the_update_keeps_the_owners_phone_and_the_owner_keeps_or_removes_the_re
     assert_eq!(tickets.body.matches("Paired phones to review").count(), 1, "one notice: {}", tickets.body);
 }
 
+/// 0.46.19: over the wire, making an Admin and turning an Admin login back
+/// on with the owner token take this computer's own check, and every
+/// attempt is in the access audit, refusals included.
+#[tokio::test(flavor = "multi_thread")]
+async fn owner_token_admin_steps_are_checked_and_audited() {
+    let _g = lock();
+    let _home = HomeEnv::set();
+    let d = test_harness::start(OWNER_TOKEN).await;
+    let port = d.port;
+    connect_users::add_user("adm_wire", PW).expect("add");
+    let post = |path: &str, body: &str| http(port, "POST", &format!("{path}?token={OWNER_TOKEN}"), Some(body), &[]);
+    std::env::set_var("K2_TEST_PRESENCE", "none");
+    let r = post("/cli/users/set-role", r#"{"username":"adm_wire","role":"admin"}"#);
+    std::env::remove_var("K2_TEST_PRESENCE");
+    assert_code(&r, 403, "vault_presence_required", "making an Admin without the check");
+    assert_eq!(r.json()["confirm"]["secretId"], "admin:adm_wire", "{}", r.body);
+    let r = post("/cli/users/set-role", r#"{"username":"adm_wire","role":"admin"}"#);
+    assert_eq!(r.status, 200, "approved: {}", r.body);
+    let roles = audit_rows(port, "set-role");
+    assert!(roles.iter().any(|e| e["user"] == "adm_wire" && e["outcome"] == "rejected:403" && e["actor"] == "owner-token"), "{roles:?}");
+    assert!(roles.iter().any(|e| e["user"] == "adm_wire" && e["outcome"] == "member->admin"), "{roles:?}");
+
+    let r = post("/cli/users/set-disabled", r#"{"username":"adm_wire","disabled":true}"#);
+    assert_eq!(r.status, 200, "turning it off needs no check: {}", r.body);
+    std::env::set_var("K2_TEST_PRESENCE", "decline");
+    let r = post("/cli/users/set-disabled", r#"{"username":"adm_wire","disabled":false}"#);
+    std::env::remove_var("K2_TEST_PRESENCE");
+    assert_code(&r, 403, "confirm_failed", "turning an Admin back on, declined");
+    let r = post("/cli/users/set-disabled", r#"{"username":"adm_wire","disabled":false}"#);
+    assert_eq!(r.status, 200, "approved: {}", r.body);
+    let rows = audit_rows(port, "set-disabled");
+    for want in ["disabled", "rejected:403", "enabled"] {
+        assert!(rows.iter().any(|e| e["user"] == "adm_wire" && e["outcome"] == want && e["actor"] == "owner-token"), "{want}: {rows:?}");
+    }
+}
+
 /// Item 4: a pairing 409 for a login that must change its password names
 /// that login (the owner named its own linked login, or the code was made
 /// for it).

@@ -1302,7 +1302,8 @@ fn a_phone_paired_without_a_persons_check_gets_no_ticket_until_it_pairs_again() 
     let unchecked = paired_phone("rosson", "owner-token");
     for path in ["/cli/desktop/ticket", "/cli/desktop/status", "/cli/desktop/disable"] {
         let (s, v) = call_tok(&owner, path, json!({}), &unchecked);
-        assert_eq!((s, code(&v)), (403, crate::connect_device_routes::PAIR_AGAIN), "{path}: {v}");
+        assert_eq!((s, code(&v)), (403, "device_session_ended"), "{path}: {v}");
+        assert_eq!(v["error"]["details"]["reason"], "owner_keep_required", "{path}: {v}");
         assert!(v["error"]["hint"].as_str().is_some_and(|h| h.contains("Pair it again from your own sign-in")), "{v}");
     }
     assert!(store::is_enabled(CONSOLE).unwrap(), "nothing changed");

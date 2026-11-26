@@ -135,7 +135,7 @@ pub fn consume_seed_file() -> Vec<(String, SeedOutcome)> {
 
 /// The text of an owner row on a server that has started before.
 pub const OWNER_ROW_AFTER_FIRST_START: &str =
-    concat!("an owner login from the seed file is made only on the server's first start; the owner adds one in person (", cli_name!(), " users set-role asks for this computer's own user check)");
+    concat!("an owner or admin login from the seed file is made only on the server's first start; the owner adds one in person (", cli_name!(), " users set-role asks for this computer's own user check)");
 
 /// This server's first start: the K2 database isn't there yet (it is
 /// opened right after the seed file is read).
@@ -148,7 +148,8 @@ fn apply_row(row: &SeedUser, first_start: bool) -> SeedOutcome {
         Ok(r) => r,
         Err(e) => return SeedOutcome::Failed(e),
     };
-    if role == Role::Owner && !first_start {
+    // 0.46.19: an Admin row too (a file in ~/.k2 is no person's check).
+    if matches!(role, Role::Owner | Role::Admin) && !first_start {
         return SeedOutcome::Failed(OWNER_ROW_AFTER_FIRST_START.to_string());
     }
     // Existing user → skip, never modify. role_for_user resolves any

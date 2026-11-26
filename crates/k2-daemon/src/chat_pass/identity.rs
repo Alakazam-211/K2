@@ -142,7 +142,8 @@ pub enum Refusal {
     /// its manifest, and this person's App role holds none of them that
     /// the owner approved for the App. Never an uncapped pass instead.
     NoChatCaps { actor: String },
-    /// 403 `phone_pair_again` (0.46.19): a paired phone whose code the
+    /// 403 `device_session_ended`, reason `owner_keep_required` (0.46.19):
+    /// a paired phone whose code the
     /// owner token made without this computer's own user check (phones
     /// paired before the check existed included). It is no proof that the
     /// person paired it, so no chat or call as them until the person pairs

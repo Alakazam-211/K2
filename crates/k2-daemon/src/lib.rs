@@ -328,6 +328,9 @@ pub mod agent_principal;
 // SOC 2 report card B-4: the `/cli/compliance/*` routes, the role filter,
 // the Owner's setting and the purge; the engine and scheduler at boot.
 pub mod compliance_routes;
+// … and what its collectors read from this daemon, in-process (the vault's
+// metadata and snapshot chain check, /boot-status, the update cache).
+pub mod compliance_reads;
 // … the daemon unit's delegation and the bus policy (kernel rows 1c, 2, P4).
 pub mod agent_isolation_delegation;
 // … the agents table, stage 1 (log-only): `agents nft` (root helper protocol 20).

@@ -2258,6 +2258,13 @@ pub fn read_latest_known() -> Option<LatestKnown> {
 /// checkedAt, newer} | null}`. Never fetches; `latestKnown` is null until
 /// a check (or the daily background refresh) has run.
 pub fn handle_latest_known() -> CliResponse {
+    CliResponse::ok_json(latest_known_value().to_string())
+}
+
+/// [`handle_latest_known`]'s body as JSON. Never fetches: memory, else
+/// `latest-known.json`. The SOC 2 report card reads it in-process
+/// (`compliance_reads::LiveReads`).
+pub fn latest_known_value() -> serde_json::Value {
     let current = current_version();
     let latest = read_latest_known().map(|k| {
         serde_json::json!({
@@ -2266,14 +2273,11 @@ pub fn handle_latest_known() -> CliResponse {
             "newer": compare_versions(&k.version, current) == std::cmp::Ordering::Greater,
         })
     });
-    CliResponse::ok_json(
-        serde_json::json!({
-            "current": current,
-            "installKind": crate::boot_status::install_kind(),
-            "latestKnown": latest,
-        })
-        .to_string(),
-    )
+    serde_json::json!({
+        "current": current,
+        "installKind": crate::boot_status::install_kind(),
+        "latestKnown": latest,
+    })
 }
 
 /// When the next background refresh is due, from the last `latestKnown`.

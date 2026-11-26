@@ -204,8 +204,7 @@ pub(crate) fn body_for(view: View, settings: &k2_core::app_settings::AppSettings
         // and only with the dev switch on (default body byte-identical).
         // 0.46.4 (update continuity R7/R8): `appEngine` (installed vs
         // running vs this K2, linger) only when an App engine is installed.
-        View::Full => crate::apps::engine_heal::decorate_boot_status(crate::ptyd_status::decorate_boot_status(full_body(settings)))
-            .to_string(),
+        View::Full => full_view_value(settings).to_string(),
         View::FullNoRestartDetail => crate::apps::engine_heal::decorate_boot_status(crate::ptyd_status::without_restart_detail(
             crate::ptyd_status::decorate_boot_status(full_body(settings)),
         ))
@@ -224,6 +223,13 @@ pub(crate) fn ping_body(view: View) -> &'static str {
 
 /// The ghost `/ping` banner (no version).
 pub const PING_GHOST: &str = "k2-daemon";
+
+/// The [`View::Full`] body as JSON, exactly what `body_for(View::Full, …)`
+/// sends. The SOC 2 report card reads it in-process
+/// (`compliance_reads::LiveReads`), never over HTTP (R-10).
+pub(crate) fn full_view_value(settings: &k2_core::app_settings::AppSettings) -> serde_json::Value {
+    crate::apps::engine_heal::decorate_boot_status(crate::ptyd_status::decorate_boot_status(full_body(settings)))
+}
 
 /// Today's full body plus `view: "full"` and `protocolMin` (nothing
 /// removed). Loopback and authed callers only.

@@ -753,6 +753,13 @@ pub fn ensure_test_vault() -> Arc<LocalVault> {
     v.clone()
 }
 
+/// Tests: the vault as a daemon sees it when it isn't open (locked). A
+/// later [`ensure_test_vault`] opens it again.
+#[cfg(test)]
+pub fn close_for_test() {
+    *cell().write() = Err(VaultError::new("vault_not_open", 503, "the vault isn't open yet"));
+}
+
 // ── workspace helpers ───────────────────────────────────────────────
 
 /// Workspace token (name, handle, path or id) → projects.id.

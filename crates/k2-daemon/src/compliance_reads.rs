@@ -1,0 +1,203 @@
+//! What the SOC 2 report card reads from this daemon (build pack
+//! `build-k5-report-card-r0-v1` §2.5 R-1 and R-10, §3.8). Everything is
+//! read in this process, with the functions the routes use: never over
+//! HTTP, never with the owner token. Collectors put every JSON body through
+//! their own field allow-lists.
+//!
+//! - [`LiveReads`] ([`DaemonReads`]): the full `/boot-status` body, the
+//!   cached update check (never fetches), the vault doctor (as the Owner
+//!   sees it), the tunnel's booleans (the trait's default) and the daemon
+//!   user's own non-root `sudo -n -l`. K2's card answers check stays the
+//!   trait's default (unavailable) until `card_answers` lands (0.46.19).
+//! - [`LiveVaultMeta`] ([`VaultMetaReader`]): the vault's key home, tamper
+//!   yes / no and lock state, and grant metadata. No decrypt, no key, no
+//!   value: it never holds the vault past one call.
+//! - [`LiveVaultChain`] ([`VaultChainCheck`]): `k2-vault`'s bounded verify
+//!   on a read-only snapshot; only its result crosses. **[Steward]**
+//! - A vault that isn't open (locked, or failed to open) reads unknown:
+//!   status says `locked`, the chain is `unknown (locked)`, grants and the
+//!   doctor are `vault_locked`.
+//! - Fence: the framework's `NoFenceSource` until K2's per-session
+//!   `FenceState` record lands (0.46.19), so the fence state reads unknown
+//!   and never fenced.
+
+use std::sync::{Arc, Mutex};
+use std::time::Instant;
+
+use k2_core::compliance::{
+    BreakKind, ChainCheck, ChainUnknown, CollectError, DaemonReads, ErrorCode, GrantMeta, SudoListOutput, SudoRequest,
+    VaultChainCheck, VaultMetaReader, VaultStatusMeta,
+};
+use k2_vault::vault::{AuditBreak, AuditChainCheck, WAL_WARN_BYTES};
+use k2_vault::{Actor, Consumer, ConsumerKind, ListFilter, LocalVault, SecretStore, Selector};
+use serde_json::Value;
+
+/// The in-process daemon reads (R-10).
+pub struct LiveReads;
+
+impl DaemonReads for LiveReads {
+    fn boot_status(&self) -> Result<Value, CollectError> {
+        Ok(crate::boot_status::full_view_value(&k2_core::app_settings::load()))
+    }
+
+    fn update_latest(&self) -> Result<Value, CollectError> {
+        Ok(crate::update_routes::latest_known_value())
+    }
+
+    fn vault_doctor(&self) -> Result<Value, CollectError> {
+        let vault = open_vault()?;
+        crate::vault_routes::doctor_for_compliance(&vault)
+            .map_err(|_| CollectError::new(ErrorCode::ReadFailed, "the vault doctor couldn't run"))
+    }
+
+    fn sudo_list(&self, req: &SudoRequest) -> Result<SudoListOutput, CollectError> {
+        sudo_list(req)
+    }
+}
+
+#[cfg(not(test))]
+fn sudo_list(req: &SudoRequest) -> Result<SudoListOutput, CollectError> {
+    k2_core::compliance::sudo_list_in_daemon(req)
+}
+
+/// Tests never run a real `sudo`: a test sets the output it wants here.
+#[cfg(test)]
+pub(crate) static FAKE_SUDO: Mutex<Option<SudoListOutput>> = Mutex::new(None);
+
+#[cfg(test)]
+fn sudo_list(_req: &SudoRequest) -> Result<SudoListOutput, CollectError> {
+    FAKE_SUDO
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .clone()
+        .ok_or(CollectError::unavailable("no sudo output in this test"))
+}
+
+fn open_vault() -> Result<Arc<LocalVault>, CollectError> {
+    crate::vault::get().map_err(|_| CollectError::new(ErrorCode::VaultLocked, "the vault is locked"))
+}
+
+// ── the vault [Steward] ─────────────────────────────────────────────────
+
+/// Vault status and grant metadata (R-1). Add metadata methods only.
+pub struct LiveVaultMeta;
+
+impl VaultMetaReader for LiveVaultMeta {
+    fn status(&self) -> Result<VaultStatusMeta, CollectError> {
+        Ok(match crate::vault::get() {
+            Ok(v) => status_meta(&v.status()),
+            Err(_) => VaultStatusMeta { key_home: None, tamper: None, locked: true },
+        })
+    }
+
+    fn grants(&self) -> Result<Vec<GrantMeta>, CollectError> {
+        grant_meta(&open_vault()?)
+    }
+}
+
+/// The status fields a collector may keep (R-10): key home, tamper yes /
+/// no, lock state. Never the tamper text.
+pub(crate) fn status_meta(st: &k2_vault::VaultStatus) -> VaultStatusMeta {
+    VaultStatusMeta { key_home: Some(st.key_home.clone()), tamper: Some(st.tamper != "ok"), locked: false }
+}
+
+/// Every grant the Owner can see, as metadata (R-1): ids, consumer,
+/// delivery, who and when. Grants carry no value; nothing is decrypted.
+/// One unreadable secret's grants fail the whole read (unknown), so a
+/// partial list never hides a standing grant.
+pub(crate) fn grant_meta(v: &LocalVault) -> Result<Vec<GrantMeta>, CollectError> {
+    let failed = |_| CollectError::new(ErrorCode::ReadFailed, "the vault's grants couldn't be read");
+    let filter = ListFilter { include_system: true, scope: None, include_destroyed: false };
+    let mut out = Vec::new();
+    for m in v.list(&filter, &Actor::Owner).map_err(failed)? {
+        for g in v.grants(&Selector::Id(m.id.clone()), &Actor::Owner).map_err(failed)? {
+            out.push(GrantMeta {
+                consumer: consumer_label(&g.consumer),
+                delivery: g.delivery.as_str().to_string(),
+                // Vault rows always write RFC 3339; an unreadable time
+                // reads as the oldest possible, never as new.
+                granted_at: text_ts_ms(&g.granted_at).unwrap_or(0),
+                expires_at: g.expires_at.as_deref().and_then(text_ts_ms),
+                grant_id: g.id,
+                secret_id: g.secret_id,
+                granted_by: g.granted_by,
+            });
+        }
+    }
+    Ok(out)
+}
+
+/// A workspace consumer is its `projects.id` (how the Access and Agents
+/// collectors key workspaces); any other is `kind:id` (`app:…`,
+/// `published_service:…`).
+fn consumer_label(c: &Consumer) -> String {
+    match c.kind {
+        ConsumerKind::Workspace => c.id.clone(),
+        _ => c.label(),
+    }
+}
+
+/// A vault TEXT timestamp as unix ms: RFC 3339 (what the vault writes),
+/// or SQLite's `YYYY-MM-DD HH:MM:SS` in UTC.
+pub(crate) fn text_ts_ms(s: &str) -> Option<i64> {
+    let s = s.trim();
+    if let Ok(t) = chrono::DateTime::parse_from_rfc3339(s) {
+        return Some(t.timestamp_millis());
+    }
+    chrono::NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M:%S").ok().map(|t| t.and_utc().timestamp_millis())
+}
+
+/// The vault audit chain check (§3.8): `k2-vault`'s snapshot verify. The
+/// key and the rows stay in `k2-vault`; this sees only the result.
+pub struct LiveVaultChain;
+
+impl VaultChainCheck for LiveVaultChain {
+    fn verify_audit_chain_at(&self, deadline: Instant) -> ChainCheck {
+        let Ok(vault) = crate::vault::get() else { return ChainCheck::Unknown { why: ChainUnknown::Locked } };
+        let r = vault.verify_audit_chain_at(deadline);
+        note_wal(vault.audit_wal_bytes(), k2_core::compliance::now_ms());
+        chain_check(r)
+    }
+}
+
+/// `k2-vault`'s result as the framework's.
+pub(crate) fn chain_check(r: AuditChainCheck) -> ChainCheck {
+    match r {
+        AuditChainCheck::Ok { rows } => ChainCheck::Ok { rows },
+        AuditChainCheck::BrokenAt { seq, kind } => ChainCheck::BrokenAt {
+            seq,
+            kind: match kind {
+                AuditBreak::Gap => BreakKind::Gap,
+                AuditBreak::Changed => BreakKind::Changed,
+            },
+        },
+        AuditChainCheck::Incomplete { checked, total } => ChainCheck::Incomplete { checked, total },
+        AuditChainCheck::ReadFailed => ChainCheck::Unknown { why: ChainUnknown::ReadFailed },
+    }
+}
+
+// ── the vault `-wal` warning (§3.8) ─────────────────────────────────────
+
+/// The last-run line's warning when the vault's `-wal` file was over
+/// 256 MiB during the run. Never a check's status.
+pub const WAL_WARNING: &str = "The vault's write-ahead log is over 256 MiB.";
+
+/// The vault `-wal` size the last chain check saw, and when (unix ms).
+static WAL_SEEN: Mutex<Option<(u64, i64)>> = Mutex::new(None);
+
+pub(crate) fn note_wal(bytes: u64, at_ms: i64) {
+    *WAL_SEEN.lock().unwrap_or_else(|p| p.into_inner()) = Some((bytes, at_ms));
+}
+
+/// [`WAL_WARNING`] for a run that started at `started_ms` (and finished at
+/// `finished_ms`, when it has), if its chain check saw a `-wal` over
+/// 256 MiB. Kept in memory: a restart forgets it until the next run.
+pub fn wal_warning(started_ms: i64, finished_ms: Option<i64>) -> Option<&'static str> {
+    let (bytes, at) = (*WAL_SEEN.lock().unwrap_or_else(|p| p.into_inner()))?;
+    let in_run = at >= started_ms && finished_ms.is_none_or(|f| at <= f);
+    (bytes > WAL_WARN_BYTES && in_run).then_some(WAL_WARNING)
+}
+
+#[cfg(test)]
+#[path = "compliance_reads_tests.rs"]
+mod tests;

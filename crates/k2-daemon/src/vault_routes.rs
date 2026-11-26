@@ -1005,6 +1005,13 @@ pub fn downgrade_finding(b: &k2_vault::vault::DowngradeBlockers) -> Option<Value
     }))
 }
 
+/// The doctor as the Owner sees it (every workspace), for the SOC 2 report
+/// card's in-process reads (`compliance_reads::LiveReads`). Collectors keep
+/// only each finding's level and code (and path, made relative).
+pub(crate) fn doctor_for_compliance(vault: &LocalVault) -> Result<Value, VaultError> {
+    doctor(vault, &VaultCaller { actor: Actor::Owner, channel: Channel::Plain, session_id: None })
+}
+
 fn doctor(vault: &LocalVault, c: &VaultCaller) -> Result<Value, VaultError> {
     let st = vault.status();
     let mut findings: Vec<Value> = vec![];

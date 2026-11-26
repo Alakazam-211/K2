@@ -5,9 +5,10 @@
 //!   (T-RED-5). It is not the daemon's `LocalVault` handle.
 //! - [`VaultChainCheck`]: the audit-chain verify that runs inside `k2-vault`
 //!   on a read-only WAL snapshot, in bounded, resumable passes, and returns
-//!   only a result ([`ChainCheck`]): never a row, never the key. The real
-//!   `k2-vault` call (`verify_audit_chain_at`) is a later item; until it is
-//!   wired, [`NoVaultChainCheck`] reads unknown.
+//!   only a result ([`ChainCheck`]): never a row, never the key. The daemon
+//!   wires `k2-vault`'s `LocalVault::verify_audit_chain_at`
+//!   (`k2_daemon::compliance_reads`); a build without it keeps
+//!   [`NoVaultChainCheck`], which reads unknown.
 //!
 //! A collector can't decrypt through the reader:
 //!

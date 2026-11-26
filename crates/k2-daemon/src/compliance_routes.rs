@@ -137,12 +137,11 @@ pub fn is_route(path: &str) -> bool {
 
 // ── wiring ──────────────────────────────────────────────────────────────
 
-/// The collectors the report card runs. Empty until the R0 collectors
-/// land: the merge replaces this body with
-/// `k2_core::compliance::collectors::r0_collectors(...)`. Nothing else in
-/// the daemon names a collector.
+/// The collectors the report card runs: every R0 collector, reading this
+/// daemon in-process through [`crate::compliance_reads::LiveReads`].
+/// Nothing else in the daemon names a collector.
 pub fn compliance_collectors() -> Vec<Arc<dyn Collector>> {
-    Vec::new()
+    cc::r0_collectors(Arc::new(crate::compliance_reads::LiveReads))
 }
 
 static ENGINE: OnceLock<Arc<Engine>> = OnceLock::new();
@@ -164,14 +163,21 @@ fn daemon_started_at_ms() -> Option<i64> {
     chrono::DateTime::parse_from_rfc3339(crate::boot_status::started_at()).ok().map(|t| t.timestamp_millis())
 }
 
-/// What the daemon hands the engine: the real server id, owner-split mode
-/// and start time. The vault and fence readers stay the framework's
-/// `No*` stubs until their sources exist.
+/// What the daemon hands the engine: this daemon's version, the real
+/// server id, the owner-split mode (so a rented server shows its hosted
+/// owner labels), the start time, and the vault's metadata reader and
+/// snapshot chain check (`compliance_reads`).
 pub fn run_env() -> RunEnv {
     let mut env = RunEnv::new(k2_core::paths::k2_home());
+    env.k2_version = env!("CARGO_PKG_VERSION").to_string();
     env.server_id = crate::boot_status::server_id().unwrap_or_default();
     env.owner_mode = owner_mode();
     env.daemon_started_at_ms = daemon_started_at_ms();
+    env.vault_meta = Arc::new(crate::compliance_reads::LiveVaultMeta);
+    env.vault_chain = Arc::new(crate::compliance_reads::LiveVaultChain);
+    // TODO(0.46.19): K2's per-session `FenceState` record. Until it lands
+    // the fence source stays the framework's `NoFenceSource`: the fence
+    // state reads unknown, never fenced.
     env
 }
 
@@ -697,7 +703,9 @@ fn last_run_json(engine: &Engine, store: Option<&Store>, server: bool) -> Result
     if server {
         let ev = store.run_evidence(&r.run_id).map_err(|_| store_unavailable())?;
         v["failedCollectors"] = json!(failed_collectors(&ev));
-        v["warnings"] = json!(run_warnings(r.note.as_deref()));
+        let mut warnings = run_warnings(r.note.as_deref());
+        warnings.extend(crate::compliance_reads::wal_warning(r.started_at, r.finished_at).map(str::to_string));
+        v["warnings"] = json!(warnings);
     }
     Ok(v)
 }

@@ -2439,6 +2439,45 @@ The vault (`crates/k2-vault`) embeds two data files:
 | **BIP-39 English word list** | `crates/k2-vault/data/bip39-english.txt`, from [bitcoin/bips](https://github.com/bitcoin/bips/blob/master/bip-0039/english.txt), MIT (per BIP-0039). Used for the 24-word vault recovery phrase. |
 | **K2 code** | Is **MIT**. |
 
+## Third-party: Rust crates under MPL-2.0 (cssparser, cssparser-macros, selectors, dtoa-short, option-ext)
+
+Five crates in K2's Rust dependencies (six versions: cssparser twice) are
+under the Mozilla Public License 2.0. Each is the crate as published on
+crates.io, at the version below: `Cargo.lock` pins each one by its
+crates.io checksum, and no `[patch]` replaces any of them. Each crate's Source Code Form (MPL-2.0 section 3.2) is its published source
+at the crates.io page below; its upstream repository is named beside it,
+with the commit the crate was published from. The MPL-2.0 text is in
+THIRD-PARTY-NOTICES.md (part 5), once, with the Public Suffix List.
+
+- **cssparser 0.38.0** (MPL-2.0)
+  - Source Code Form: https://crates.io/crates/cssparser/0.38.0
+  - Upstream repository: https://github.com/servo/rust-cssparser (published from commit `d128a90e1203fc4afb959420d6dc5e24f77a3191`)
+  - K2 uses cssparser 0.38.0 unmodified.
+- **cssparser 0.37.0** (MPL-2.0)
+  - Source Code Form: https://crates.io/crates/cssparser/0.37.0
+  - Upstream repository: https://github.com/servo/rust-cssparser (published from commit `4c49486494fb24dc01390e3baca9698ef1744c71`)
+  - K2 uses cssparser 0.37.0 unmodified.
+- **cssparser-macros 0.7.1** (MPL-2.0)
+  - Source Code Form: https://crates.io/crates/cssparser-macros/0.7.1
+  - Upstream repository: https://github.com/servo/rust-cssparser (its `macros` folder; published from commit `d128a90e1203fc4afb959420d6dc5e24f77a3191`)
+  - K2 uses cssparser-macros 0.7.1 unmodified.
+- **selectors 0.38.0** (MPL-2.0)
+  - Source Code Form: https://crates.io/crates/selectors/0.38.0
+  - Upstream repository: https://github.com/servo/stylo (its `selectors` folder; published from commit `572ecba2d1600e7c3d490586692a209faf703baa`)
+  - The published crate carries no licence file; its `Cargo.toml` declares `license = "MPL-2.0"`.
+  - K2 uses selectors 0.38.0 unmodified.
+- **dtoa-short 0.3.5** (MPL-2.0)
+  - Source Code Form: https://crates.io/crates/dtoa-short/0.3.5
+  - Upstream repository: https://github.com/upsuper/dtoa-short (published from commit `2d905cdb8b2e08163dc0d015f529877fe657b4ef`)
+  - K2 uses dtoa-short 0.3.5 unmodified.
+- **option-ext 0.2.0** (MPL-2.0)
+  - Source Code Form: https://crates.io/crates/option-ext/0.2.0
+  - Upstream repository: https://github.com/soc/option-ext (published from commit `272f22fc9ea1ac6b08f01704af52c4ac338df4e2`)
+  - K2 uses option-ext 0.2.0 unmodified.
+
+K2 code is **MIT**. These crates keep their own licence and do **not**
+relicense K2.
+
 ## Third-party: CLDR Windows time-zone mappings (Unicode-3.0)
 
 The calendar code turns the Windows time-zone names Microsoft 365 sends
@@ -2670,7 +2709,14 @@ regular expressions into shorter forms (`[0-9a-fA-F]` becomes `\h`, for
 example). For the three MPL-2.0 grammars, the Source Code Form (MPL-2.0
 section 3.2) is the upstream file at the URL and commit in the table, which
 anyone can get there; it also ships in the app under `resources/notices/`,
-byte for byte (the file and its sha256 in the row). Each grammar's licence
+byte for byte (the file and its sha256 in the row). Both that upstream
+original and tm-grammars' converted form are also in K2's public source
+tree at each release's tag, at the K2 links in the row (a release build
+fills in its own version as the tag). The app takes the three grammars from
+the npm package `@shikijs/langs` 4.0.2
+(https://www.npmjs.com/package/@shikijs/langs/v/4.0.2): `dist/bird2.mjs`,
+`dist/hcl.mjs` and `dist/terraform.mjs`, which the app's build bundles and
+minifies. Each grammar's licence
 text ships in the app under `resources/notices/` too, byte for byte from its
 repository at that commit (the file and its sha256 below). The grammars whose
 licences don't allow shipping are left out of the bundle:
@@ -2686,9 +2732,9 @@ licences don't allow shipping are left out of the bundle:
 | `po` | [textmate/gettext.tmbundle/Syntaxes/Gettext.tmLanguage](https://github.com/textmate/gettext.tmbundle/blob/08bb69558d82ada8d4f36b8869f871ce69014749/Syntaxes/Gettext.tmLanguage) at `08bb69558d82ada8d4f36b8869f871ce69014749` | TextMate bundle grant: `README.mdown`, its License section to the end of the file | `shiki-po-LICENSE` | `192c2900d6b509c3f962c377e0c46b0bb39e8615c2b97170bb6607904c2f1ff5` |
 | `ssh-config` | [textmate/ssh-config.tmbundle/Syntaxes/SSH-Config.tmLanguage](https://github.com/textmate/ssh-config.tmbundle/blob/212a0000c50e0c877303b2c4fcead539d2af2670/Syntaxes/SSH-Config.tmLanguage) at `212a0000c50e0c877303b2c4fcead539d2af2670` | TextMate bundle grant: `README.mdown`, its License section to the end of the file | `shiki-ssh-config-LICENSE` | `192c2900d6b509c3f962c377e0c46b0bb39e8615c2b97170bb6607904c2f1ff5` |
 | `toml` | [textmate/toml.tmbundle/Syntaxes/TOML.tmLanguage](https://github.com/textmate/toml.tmbundle/blob/e82b64c1e86396220786846201e9aa3f0a2d9ca2/Syntaxes/TOML.tmLanguage) at `e82b64c1e86396220786846201e9aa3f0a2d9ca2` | TextMate bundle grant: `README.mdown`, its License section to the end of the file | `shiki-toml-LICENSE` | `192c2900d6b509c3f962c377e0c46b0bb39e8615c2b97170bb6607904c2f1ff5` |
-| `bird2` | [bird-chinese-community/BIRD-tm-language-grammar/grammars/bird2.tmLanguage.json](https://github.com/bird-chinese-community/BIRD-tm-language-grammar/blob/1aa378ed0add766bee2271acece94d5068cf3de9/grammars/bird2.tmLanguage.json) at `1aa378ed0add766bee2271acece94d5068cf3de9` | MPL-2.0: `LICENSE` (the repository's `LICENSE.sample`, an MIT text, is not the grammar's licence); the Source Code Form, `grammars/bird2.tmLanguage.json` at that commit, ships as `shiki-bird2-SOURCE.tmLanguage.json` (sha256 `e84a57ccc9f5b6236e9d3f7fa82c62e89dea37b8cb94d02db7eb907a46412e7b`); tm-grammars' converted form, the one the app is built from (`grammars/bird2.json` in the npm package `tm-grammars@1.31.6`, integrity `sha512-V2nz1Z09xiUjpN2ILRw8jlpOoIN1ZtAfAqXawRZi/aPbA1Q3IEl9VnjCKOHLqCPxXv/HAL6zBml2OcxWa2wd6A==`; its home is [shikijs/textmate-grammars-themes](https://github.com/shikijs/textmate-grammars-themes)), ships as `shiki-bird2-CONVERTED-tm-grammars-1.31.6.json` (sha256 `c78f5a4801bd647434f0dbb90fa4075aa8a8fabe17c9af8155baa052147e75cc`) | `shiki-bird2-LICENSE` | `9ee744951d725ad1911f95d1021b37f5713e94e9fffc84448dc1ffd597ad17aa` |
-| `hcl` | [hashicorp/syntax/syntaxes/hcl.tmGrammar.json](https://github.com/hashicorp/syntax/blob/2ec7cd10c9d6134e836bf85eb0f5aa010512bff4/syntaxes/hcl.tmGrammar.json) at `2ec7cd10c9d6134e836bf85eb0f5aa010512bff4` | MPL-2.0: `LICENSE`, the same file at both hashicorp/syntax commits; the Source Code Form, `syntaxes/hcl.tmGrammar.json` at that commit, ships as `shiki-hcl-SOURCE.tmGrammar.json` (sha256 `5a2e52e505fc3e4a87a34bfb39cb42e7306f00f60d0ae2521755591e70526e93`); tm-grammars' converted form, the one the app is built from (`grammars/hcl.json` in the npm package `tm-grammars@1.31.6`, integrity `sha512-V2nz1Z09xiUjpN2ILRw8jlpOoIN1ZtAfAqXawRZi/aPbA1Q3IEl9VnjCKOHLqCPxXv/HAL6zBml2OcxWa2wd6A==`; its home is [shikijs/textmate-grammars-themes](https://github.com/shikijs/textmate-grammars-themes)), ships as `shiki-hcl-CONVERTED-tm-grammars-1.31.6.json` (sha256 `8ad2847f1765adbe564202c7bf0226ffa7a11c3e14c3cf9ff79812c69d250a1b`) | `shiki-hcl-LICENSE` | `eeee9e927d8039479976f714644a09bb4db8e23c3ac287d75446e5ebdb9b25c3` |
-| `terraform` | [hashicorp/syntax/syntaxes/terraform.tmGrammar.json](https://github.com/hashicorp/syntax/blob/cc2b4d4fe389f14b8a13937f4e0d7b2811b57588/syntaxes/terraform.tmGrammar.json) at `cc2b4d4fe389f14b8a13937f4e0d7b2811b57588` | MPL-2.0: `LICENSE`, the same file at both hashicorp/syntax commits; the Source Code Form, `syntaxes/terraform.tmGrammar.json` at that commit, ships as `shiki-terraform-SOURCE.tmGrammar.json` (sha256 `63b2c259398559c41e6479ef016a85eb345eab0bcee207064d06ae4332961344`); tm-grammars' converted form, the one the app is built from (`grammars/terraform.json` in the npm package `tm-grammars@1.31.6`, integrity `sha512-V2nz1Z09xiUjpN2ILRw8jlpOoIN1ZtAfAqXawRZi/aPbA1Q3IEl9VnjCKOHLqCPxXv/HAL6zBml2OcxWa2wd6A==`; its home is [shikijs/textmate-grammars-themes](https://github.com/shikijs/textmate-grammars-themes)), ships as `shiki-terraform-CONVERTED-tm-grammars-1.31.6.json` (sha256 `3c4984f932c6c9d672505b737e75fb6612b1849ca32cffd62efaf731babb6c6e`) | `shiki-terraform-LICENSE` | `eeee9e927d8039479976f714644a09bb4db8e23c3ac287d75446e5ebdb9b25c3` |
+| `bird2` | [bird-chinese-community/BIRD-tm-language-grammar/grammars/bird2.tmLanguage.json](https://github.com/bird-chinese-community/BIRD-tm-language-grammar/blob/1aa378ed0add766bee2271acece94d5068cf3de9/grammars/bird2.tmLanguage.json) at `1aa378ed0add766bee2271acece94d5068cf3de9` | MPL-2.0: `LICENSE` (the repository's `LICENSE.sample`, an MIT text, is not the grammar's licence); the Source Code Form, `grammars/bird2.tmLanguage.json` at that commit, ships as `shiki-bird2-SOURCE.tmLanguage.json` (sha256 `e84a57ccc9f5b6236e9d3f7fa82c62e89dea37b8cb94d02db7eb907a46412e7b`); tm-grammars' converted form, the one the app is built from (`grammars/bird2.json` in the npm package `tm-grammars@1.31.6`, integrity `sha512-V2nz1Z09xiUjpN2ILRw8jlpOoIN1ZtAfAqXawRZi/aPbA1Q3IEl9VnjCKOHLqCPxXv/HAL6zBml2OcxWa2wd6A==`; its home is [shikijs/textmate-grammars-themes](https://github.com/shikijs/textmate-grammars-themes)), ships as `shiki-bird2-CONVERTED-tm-grammars-1.31.6.json` (sha256 `c78f5a4801bd647434f0dbb90fa4075aa8a8fabe17c9af8155baa052147e75cc`); both in K2's source tree at the release's tag: `https://github.com/Alakazam-211/K2/tree/v<version>/resources/notices/shiki-bird2-SOURCE.tmLanguage.json` and `https://github.com/Alakazam-211/K2/tree/v<version>/resources/notices/shiki-bird2-CONVERTED-tm-grammars-1.31.6.json` | `shiki-bird2-LICENSE` | `9ee744951d725ad1911f95d1021b37f5713e94e9fffc84448dc1ffd597ad17aa` |
+| `hcl` | [hashicorp/syntax/syntaxes/hcl.tmGrammar.json](https://github.com/hashicorp/syntax/blob/2ec7cd10c9d6134e836bf85eb0f5aa010512bff4/syntaxes/hcl.tmGrammar.json) at `2ec7cd10c9d6134e836bf85eb0f5aa010512bff4` | MPL-2.0: `LICENSE`, the same file at both hashicorp/syntax commits; the Source Code Form, `syntaxes/hcl.tmGrammar.json` at that commit, ships as `shiki-hcl-SOURCE.tmGrammar.json` (sha256 `5a2e52e505fc3e4a87a34bfb39cb42e7306f00f60d0ae2521755591e70526e93`); tm-grammars' converted form, the one the app is built from (`grammars/hcl.json` in the npm package `tm-grammars@1.31.6`, integrity `sha512-V2nz1Z09xiUjpN2ILRw8jlpOoIN1ZtAfAqXawRZi/aPbA1Q3IEl9VnjCKOHLqCPxXv/HAL6zBml2OcxWa2wd6A==`; its home is [shikijs/textmate-grammars-themes](https://github.com/shikijs/textmate-grammars-themes)), ships as `shiki-hcl-CONVERTED-tm-grammars-1.31.6.json` (sha256 `8ad2847f1765adbe564202c7bf0226ffa7a11c3e14c3cf9ff79812c69d250a1b`); both in K2's source tree at the release's tag: `https://github.com/Alakazam-211/K2/tree/v<version>/resources/notices/shiki-hcl-SOURCE.tmGrammar.json` and `https://github.com/Alakazam-211/K2/tree/v<version>/resources/notices/shiki-hcl-CONVERTED-tm-grammars-1.31.6.json` | `shiki-hcl-LICENSE` | `eeee9e927d8039479976f714644a09bb4db8e23c3ac287d75446e5ebdb9b25c3` |
+| `terraform` | [hashicorp/syntax/syntaxes/terraform.tmGrammar.json](https://github.com/hashicorp/syntax/blob/cc2b4d4fe389f14b8a13937f4e0d7b2811b57588/syntaxes/terraform.tmGrammar.json) at `cc2b4d4fe389f14b8a13937f4e0d7b2811b57588` | MPL-2.0: `LICENSE`, the same file at both hashicorp/syntax commits; the Source Code Form, `syntaxes/terraform.tmGrammar.json` at that commit, ships as `shiki-terraform-SOURCE.tmGrammar.json` (sha256 `63b2c259398559c41e6479ef016a85eb345eab0bcee207064d06ae4332961344`); tm-grammars' converted form, the one the app is built from (`grammars/terraform.json` in the npm package `tm-grammars@1.31.6`, integrity `sha512-V2nz1Z09xiUjpN2ILRw8jlpOoIN1ZtAfAqXawRZi/aPbA1Q3IEl9VnjCKOHLqCPxXv/HAL6zBml2OcxWa2wd6A==`; its home is [shikijs/textmate-grammars-themes](https://github.com/shikijs/textmate-grammars-themes)), ships as `shiki-terraform-CONVERTED-tm-grammars-1.31.6.json` (sha256 `3c4984f932c6c9d672505b737e75fb6612b1849ca32cffd62efaf731babb6c6e`); both in K2's source tree at the release's tag: `https://github.com/Alakazam-211/K2/tree/v<version>/resources/notices/shiki-terraform-SOURCE.tmGrammar.json` and `https://github.com/Alakazam-211/K2/tree/v<version>/resources/notices/shiki-terraform-CONVERTED-tm-grammars-1.31.6.json` | `shiki-terraform-LICENSE` | `eeee9e927d8039479976f714644a09bb4db8e23c3ac287d75446e5ebdb9b25c3` |
 
 K2 code is **MIT**. These grammars do **not** relicense the product.
 
@@ -2998,6 +3044,7 @@ whole.
 | **Upstream** | [liberationfonts/liberation-fonts](https://github.com/liberationfonts/liberation-fonts), release 2.1.5 (`liberation-fonts-ttf-2.1.5.tar.gz`, sha256 `7191c669bf38899f73a2094ed00f7b800553364f90e2637010a69c0e268f25d0`) |
 | **Copyright** | Digitized data copyright (c) 2010 Google Corporation, with Reserved Font Arimo, Tinos and Cousine. Copyright (c) 2012 Red Hat, Inc., with Reserved Font Name Liberation. |
 | **License** | **SIL Open Font License, Version 1.1**, full text in `vendor/deckcraft/crates/fonts/liberation-fonts-ttf-2.1.5/LICENSE` and below. The fonts are not renamed, subset or modified; "Liberation" is a Reserved Font Name |
+| **FONTLOG** | No FONTLOG is provided by the font's authors. Upstream's `AUTHORS` is beside the fonts and in THIRD-PARTY-NOTICES.md (part 5); its change history is `ChangeLog`, beside the fonts |
 | **K2 code** | Is **MIT**. The font files keep their own licence and do **not** relicense the product. |
 
 <details>
@@ -3117,17 +3164,19 @@ DEALINGS IN THE FONT SOFTWARE.
 no subsetting, no WOFF2, no renaming, no table edits. `crates/k2-deckrender/fonts/manifest.tsv` lists
 each file with its sha256, and `tests/fonts.rs` checks every file against it. Any other font is reviewed
 for its licence before it ships. The OFL text is above (Liberation Sans) and beside each family as
-shipped (`OFL.txt`, Liberation's `LICENSE`).
+shipped (`OFL.txt`, Liberation's `LICENSE`). Each family's `OFL.txt` and its author and copyright
+files (and its FONTLOG, where the font's authors publish one) are also copied into
+THIRD-PARTY-NOTICES.md (part 5), so they ship in every package.
 
-| Family | Copyright and Reserved Font Names | Licence files beside the fonts |
+| Family | Copyright and Reserved Font Names | Licence files beside the fonts, and FONTLOG |
 |---|---|---|
-| Liberation Sans, Serif, Mono 2.1.5 | Digitized data copyright (c) 2010 Google Corporation, with Reserved Font Arimo, Tinos and Cousine. Copyright (c) 2012 Red Hat, Inc., with Reserved Font Name Liberation. | `LICENSE` (OFL-1.1), `AUTHORS`, `ChangeLog` |
-| Carlito 1.104 | Copyright 2013 The Carlito Project Authors (https://github.com/googlefonts/carlito), with Reserved Font Name "Carlito". | `OFL.txt` |
-| Caladea 1.001 | Copyright 2012 The Caladea Project Authors (https://github.com/huertatipografica/Caladea). No Reserved Font Name. | `OFL.txt`, `AUTHOR.txt`, `CONTRIBUTORS.txt` |
-| Gelasio 1.008 | Copyright 2022 The Gelasio Project Authors (https://github.com/SorkinType/Gelasio). No Reserved Font Name. | `OFL.txt` |
-| Roboto 3.015 | Copyright 2011 The Roboto Project Authors (https://github.com/googlefonts/roboto-classic). No Reserved Font Name. | `OFL.txt` |
-| Poppins 4.004 | Copyright 2020 The Poppins Project Authors (https://github.com/itfoundry/Poppins). No Reserved Font Name. | `OFL.txt` |
-| Noto Sans 2.015, Noto Serif 2.015, Noto Sans Mono 2.014, Noto Sans Symbols 2.003, Noto Sans Symbols 2 2.008, Noto Sans Math 3.000 | Copyright 2022 The Noto Project Authors (https://github.com/notofonts/latin-greek-cyrillic, …/symbols, …/math). No Reserved Font Name. | `OFL.txt` |
+| Liberation Sans, Serif, Mono 2.1.5 | Digitized data copyright (c) 2010 Google Corporation, with Reserved Font Arimo, Tinos and Cousine. Copyright (c) 2012 Red Hat, Inc., with Reserved Font Name Liberation. | `LICENSE` (OFL-1.1), `AUTHORS`, `ChangeLog`; no FONTLOG is provided by the font's authors |
+| Carlito 1.104 | Copyright 2013 The Carlito Project Authors (https://github.com/googlefonts/carlito), with Reserved Font Name "Carlito". | `OFL.txt`; no FONTLOG is provided by the font's authors |
+| Caladea 1.001 | Copyright 2012 The Caladea Project Authors (https://github.com/huertatipografica/Caladea). No Reserved Font Name. | `OFL.txt`, `AUTHOR.txt`, `CONTRIBUTORS.txt`; no FONTLOG is provided by the font's authors |
+| Gelasio 1.008 | Copyright 2022 The Gelasio Project Authors (https://github.com/SorkinType/Gelasio). No Reserved Font Name. | `OFL.txt`; no FONTLOG is provided by the font's authors |
+| Roboto 3.015 | Copyright 2011 The Roboto Project Authors (https://github.com/googlefonts/roboto-classic). No Reserved Font Name. | `OFL.txt`, `FONTLOG.txt` (upstream's, from googlefonts/roboto-classic at commit `91d5d3e5b81efa04a77925cc609fdcdd7ee663d1`, tag `v3.015`) |
+| Poppins 4.004 | Copyright 2020 The Poppins Project Authors (https://github.com/itfoundry/Poppins). No Reserved Font Name. | `OFL.txt`; no FONTLOG is provided by the font's authors |
+| Noto Sans 2.015, Noto Serif 2.015, Noto Sans Mono 2.014, Noto Sans Symbols 2.003, Noto Sans Symbols 2 2.008, Noto Sans Math 3.000 | Copyright 2022 The Noto Project Authors (https://github.com/notofonts/latin-greek-cyrillic, …/symbols, …/math). No Reserved Font Name. | `OFL.txt`; no FONTLOG is provided by the font's authors |
 
 Every file (name, family and style, version, sha256, source):
 
@@ -4793,10 +4842,12 @@ with its header. The list is its own Source Code Form:
   (about the list: https://publicsuffix.org/)
 - the copy a release embeds, in K2's source tree at that release's tag:
   `https://github.com/Alakazam-211/K2/blob/v<version>/crates/k2-vault/data/public_suffix_list.dat`
-  (for example `v0.46.18` for K2 0.46.18)
+  (a release build fills in its own version as the tag)
 
 This file holds the Mozilla Public License 2.0 text once, below; the shiki
-grammars under MPL-2.0 (NOTICE.md) are under the same licence. The list's
+grammars under MPL-2.0 and the five Rust crates under MPL-2.0 (cssparser,
+cssparser-macros, selectors, dtoa-short and option-ext; both in NOTICE.md,
+above) are under the same licence. The list's
 header's licence lines:
 
 <!-- BEGIN FILE lines=1-3: crates/k2-vault/data/public_suffix_list.dat -->
@@ -9103,7 +9154,7 @@ SOFTWARE.
 
 `NOTICE.md` also gives this text inline; this is the file it names.
 
-<!-- BEGIN FILE: vendor/deckcraft/crates/fonts/liberation-fonts-ttf-2.1.5/LICENSE -->
+<!-- BEGIN FILE: vendor/deckcraft/crates/fonts/liberation-fonts-ttf-2.1.5/LICENSE crates/k2-deckrender/fonts/liberation-fonts-ttf-2.1.5/LICENSE -->
 ~~~~text
 Digitized data copyright (c) 2010 Google Corporation
 	with Reserved Font Arimo, Tinos and Cousine.
@@ -9207,6 +9258,900 @@ DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM OTHER
 DEALINGS IN THE FONT SOFTWARE.
 
+~~~~
+<!-- END FILE -->
+
+### The .pptx renderer's font families (`crates/k2-deckrender/fonts/`)
+
+Each family's licence (`OFL.txt`; Liberation's `LICENSE`, above, which the
+copy in `crates/k2-deckrender/fonts/liberation-fonts-ttf-2.1.5/` shares byte
+for byte) and its author and copyright files, as they sit beside the fonts.
+The SIL Open Font License asks authors to keep a FONTLOG; where the font's
+authors publish one it is here too, and where they don't, this says so.
+
+#### Liberation Sans, Serif and Mono 2.1.5
+
+No FONTLOG is provided by the font's authors (liberation-fonts 2.1.5 has
+none; its change history is `ChangeLog`, beside the fonts). Upstream's
+`AUTHORS`:
+
+<!-- BEGIN FILE: vendor/deckcraft/crates/fonts/liberation-fonts-ttf-2.1.5/AUTHORS crates/k2-deckrender/fonts/liberation-fonts-ttf-2.1.5/AUTHORS -->
+~~~~text
+AUTHORS
+
+Current Contributors (sorted alphabetically):
+  
+  - Vishal Vijayraghavan  <vishalvvr at fedoraproject dot org>
+      Project Owner/ Maintainer (Current)
+      Red Hat, Inc.
+
+Previous Contributors
+  - Pravin Satpute  <psatpute at redhat dot com>
+      Project Owner/ Maintainer 
+      Red Hat, Inc.
+      
+  - Steve Matteson
+      Original Designer
+      Ascender, Inc.
+~~~~
+<!-- END FILE -->
+
+#### Carlito 1.104
+
+No FONTLOG is provided by the font's authors.
+
+<!-- BEGIN FILE: crates/k2-deckrender/fonts/carlito-1.104/OFL.txt -->
+~~~~text
+Copyright 2013 The Carlito Project Authors (https://github.com/googlefonts/carlito), with Reserved Font Name "Carlito"
+
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+This license is copied below, and is also available with a FAQ at:
+https://scripts.sil.org/OFL
+
+
+-----------------------------------------------------------
+SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
+-----------------------------------------------------------
+
+PREAMBLE
+The goals of the Open Font License (OFL) are to stimulate worldwide
+development of collaborative font projects, to support the font creation
+efforts of academic and linguistic communities, and to provide a free and
+open framework in which fonts may be shared and improved in partnership
+with others.
+
+The OFL allows the licensed fonts to be used, studied, modified and
+redistributed freely as long as they are not sold by themselves. The
+fonts, including any derivative works, can be bundled, embedded, 
+redistributed and/or sold with any software provided that any reserved
+names are not used by derivative works. The fonts and derivatives,
+however, cannot be released under any other type of license. The
+requirement for fonts to remain under this license does not apply
+to any document created using the fonts or their derivatives.
+
+DEFINITIONS
+"Font Software" refers to the set of files released by the Copyright
+Holder(s) under this license and clearly marked as such. This may
+include source files, build scripts and documentation.
+
+"Reserved Font Name" refers to any names specified as such after the
+copyright statement(s).
+
+"Original Version" refers to the collection of Font Software components as
+distributed by the Copyright Holder(s).
+
+"Modified Version" refers to any derivative made by adding to, deleting,
+or substituting -- in part or in whole -- any of the components of the
+Original Version, by changing formats or by porting the Font Software to a
+new environment.
+
+"Author" refers to any designer, engineer, programmer, technical
+writer or other person who contributed to the Font Software.
+
+PERMISSION & CONDITIONS
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of the Font Software, to use, study, copy, merge, embed, modify,
+redistribute, and sell modified and unmodified copies of the Font
+Software, subject to the following conditions:
+
+1) Neither the Font Software nor any of its individual components,
+in Original or Modified Versions, may be sold by itself.
+
+2) Original or Modified Versions of the Font Software may be bundled,
+redistributed and/or sold with any software, provided that each copy
+contains the above copyright notice and this license. These can be
+included either as stand-alone text files, human-readable headers or
+in the appropriate machine-readable metadata fields within text or
+binary files as long as those fields can be easily viewed by the user.
+
+3) No Modified Version of the Font Software may use the Reserved Font
+Name(s) unless explicit written permission is granted by the corresponding
+Copyright Holder. This restriction only applies to the primary font name as
+presented to the users.
+
+4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font
+Software shall not be used to promote, endorse or advertise any
+Modified Version, except to acknowledge the contribution(s) of the
+Copyright Holder(s) and the Author(s) or with their explicit written
+permission.
+
+5) The Font Software, modified or unmodified, in part or in whole,
+must be distributed entirely under this license, and must not be
+distributed under any other license. The requirement for fonts to
+remain under this license does not apply to any document created
+using the Font Software.
+
+TERMINATION
+This license becomes null and void if any of the above conditions are
+not met.
+
+DISCLAIMER
+THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT
+OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE
+COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
+DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
+OTHER DEALINGS IN THE FONT SOFTWARE.
+~~~~
+<!-- END FILE -->
+
+#### Caladea 1.001
+
+No FONTLOG is provided by the font's authors. Its licence, `AUTHOR.txt` and `CONTRIBUTORS.txt`:
+
+<!-- BEGIN FILE: crates/k2-deckrender/fonts/caladea-1.001/OFL.txt -->
+~~~~text
+Copyright 2012 The Caladea Project Authors (https://github.com/huertatipografica/Caladea)
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+This license is copied below, and is also available with a FAQ at:
+http://scripts.sil.org/OFL
+
+
+-----------------------------------------------------------
+SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
+-----------------------------------------------------------
+
+PREAMBLE
+The goals of the Open Font License (OFL) are to stimulate worldwide
+development of collaborative font projects, to support the font creation
+efforts of academic and linguistic communities, and to provide a free and
+open framework in which fonts may be shared and improved in partnership
+with others.
+
+The OFL allows the licensed fonts to be used, studied, modified and
+redistributed freely as long as they are not sold by themselves. The
+fonts, including any derivative works, can be bundled, embedded, 
+redistributed and/or sold with any software provided that any reserved
+names are not used by derivative works. The fonts and derivatives,
+however, cannot be released under any other type of license. The
+requirement for fonts to remain under this license does not apply
+to any document created using the fonts or their derivatives.
+
+DEFINITIONS
+"Font Software" refers to the set of files released by the Copyright
+Holder(s) under this license and clearly marked as such. This may
+include source files, build scripts and documentation.
+
+"Reserved Font Name" refers to any names specified as such after the
+copyright statement(s).
+
+"Original Version" refers to the collection of Font Software components as
+distributed by the Copyright Holder(s).
+
+"Modified Version" refers to any derivative made by adding to, deleting,
+or substituting -- in part or in whole -- any of the components of the
+Original Version, by changing formats or by porting the Font Software to a
+new environment.
+
+"Author" refers to any designer, engineer, programmer, technical
+writer or other person who contributed to the Font Software.
+
+PERMISSION & CONDITIONS
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of the Font Software, to use, study, copy, merge, embed, modify,
+redistribute, and sell modified and unmodified copies of the Font
+Software, subject to the following conditions:
+
+1) Neither the Font Software nor any of its individual components,
+in Original or Modified Versions, may be sold by itself.
+
+2) Original or Modified Versions of the Font Software may be bundled,
+redistributed and/or sold with any software, provided that each copy
+contains the above copyright notice and this license. These can be
+included either as stand-alone text files, human-readable headers or
+in the appropriate machine-readable metadata fields within text or
+binary files as long as those fields can be easily viewed by the user.
+
+3) No Modified Version of the Font Software may use the Reserved Font
+Name(s) unless explicit written permission is granted by the corresponding
+Copyright Holder. This restriction only applies to the primary font name as
+presented to the users.
+
+4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font
+Software shall not be used to promote, endorse or advertise any
+Modified Version, except to acknowledge the contribution(s) of the
+Copyright Holder(s) and the Author(s) or with their explicit written
+permission.
+
+5) The Font Software, modified or unmodified, in part or in whole,
+must be distributed entirely under this license, and must not be
+distributed under any other license. The requirement for fonts to
+remain under this license does not apply to any document created
+using the Font Software.
+
+TERMINATION
+This license becomes null and void if any of the above conditions are
+not met.
+
+DISCLAIMER
+THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT
+OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE
+COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
+DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
+OTHER DEALINGS IN THE FONT SOFTWARE.
+~~~~
+<!-- END FILE -->
+
+<!-- BEGIN FILE: crates/k2-deckrender/fonts/caladea-1.001/AUTHOR.txt -->
+~~~~text
+# This is the official list of project authors for copyright purposes.
+# This file is distinct from the CONTRIBUTORS.txt file.
+# See the latter for an explanation.
+# 
+# Names should be added to this file as:
+# Name or Organization <email address>
+
+Carolina Giovagnoli <caro@huertatipografica.com>
+Andrés Torresi <andres@huertatipografica.com>
+~~~~
+<!-- END FILE -->
+
+<!-- BEGIN FILE: crates/k2-deckrender/fonts/caladea-1.001/CONTRIBUTORS.txt -->
+~~~~text
+# This is the list of people who have contributed to this project,
+# and includes those not listed in AUTHORS.txt because they are not
+# copyright authors. For example, company employees may be listed
+# here because their company holds the copyright and is listed there.
+#
+# When adding J Random Contributor's name to this file, either J's
+# name or J's organization's name should be added to AUTHORS.txt
+#
+# Names should be added to this file as:
+# Name <email address>
+
+Carolina Giovagnoli <caro@huertatipografica.com>
+Andrés Torresi <andres@huertatipografica.com>
+~~~~
+<!-- END FILE -->
+
+#### Gelasio 1.008
+
+No FONTLOG is provided by the font's authors.
+
+<!-- BEGIN FILE: crates/k2-deckrender/fonts/gelasio-1.008/OFL.txt -->
+~~~~text
+Copyright 2022 The Gelasio Project Authors (https://github.com/SorkinType/Gelasio)
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+This license is copied below, and is also available with a FAQ at:
+https://openfontlicense.org
+
+
+-----------------------------------------------------------
+SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
+-----------------------------------------------------------
+
+PREAMBLE
+The goals of the Open Font License (OFL) are to stimulate worldwide
+development of collaborative font projects, to support the font creation
+efforts of academic and linguistic communities, and to provide a free and
+open framework in which fonts may be shared and improved in partnership
+with others.
+
+The OFL allows the licensed fonts to be used, studied, modified and
+redistributed freely as long as they are not sold by themselves. The
+fonts, including any derivative works, can be bundled, embedded, 
+redistributed and/or sold with any software provided that any reserved
+names are not used by derivative works. The fonts and derivatives,
+however, cannot be released under any other type of license. The
+requirement for fonts to remain under this license does not apply
+to any document created using the fonts or their derivatives.
+
+DEFINITIONS
+"Font Software" refers to the set of files released by the Copyright
+Holder(s) under this license and clearly marked as such. This may
+include source files, build scripts and documentation.
+
+"Reserved Font Name" refers to any names specified as such after the
+copyright statement(s).
+
+"Original Version" refers to the collection of Font Software components as
+distributed by the Copyright Holder(s).
+
+"Modified Version" refers to any derivative made by adding to, deleting,
+or substituting -- in part or in whole -- any of the components of the
+Original Version, by changing formats or by porting the Font Software to a
+new environment.
+
+"Author" refers to any designer, engineer, programmer, technical
+writer or other person who contributed to the Font Software.
+
+PERMISSION & CONDITIONS
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of the Font Software, to use, study, copy, merge, embed, modify,
+redistribute, and sell modified and unmodified copies of the Font
+Software, subject to the following conditions:
+
+1) Neither the Font Software nor any of its individual components,
+in Original or Modified Versions, may be sold by itself.
+
+2) Original or Modified Versions of the Font Software may be bundled,
+redistributed and/or sold with any software, provided that each copy
+contains the above copyright notice and this license. These can be
+included either as stand-alone text files, human-readable headers or
+in the appropriate machine-readable metadata fields within text or
+binary files as long as those fields can be easily viewed by the user.
+
+3) No Modified Version of the Font Software may use the Reserved Font
+Name(s) unless explicit written permission is granted by the corresponding
+Copyright Holder. This restriction only applies to the primary font name as
+presented to the users.
+
+4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font
+Software shall not be used to promote, endorse or advertise any
+Modified Version, except to acknowledge the contribution(s) of the
+Copyright Holder(s) and the Author(s) or with their explicit written
+permission.
+
+5) The Font Software, modified or unmodified, in part or in whole,
+must be distributed entirely under this license, and must not be
+distributed under any other license. The requirement for fonts to
+remain under this license does not apply to any document created
+using the Font Software.
+
+TERMINATION
+This license becomes null and void if any of the above conditions are
+not met.
+
+DISCLAIMER
+THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT
+OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE
+COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
+DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
+OTHER DEALINGS IN THE FONT SOFTWARE.
+~~~~
+<!-- END FILE -->
+
+#### Roboto 3.015
+
+Its licence, and the FONTLOG its authors publish (`FONTLOG.txt` from
+googlefonts/roboto-classic at tag `v3.015`, commit
+`91d5d3e5b81efa04a77925cc609fdcdd7ee663d1`, the commit google/fonts built
+these files from), byte for byte:
+
+<!-- BEGIN FILE: crates/k2-deckrender/fonts/roboto-3.015/OFL.txt -->
+~~~~text
+Copyright 2011 The Roboto Project Authors (https://github.com/googlefonts/roboto-classic)
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+This license is copied below, and is also available with a FAQ at:
+https://openfontlicense.org
+
+
+-----------------------------------------------------------
+SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
+-----------------------------------------------------------
+
+PREAMBLE
+The goals of the Open Font License (OFL) are to stimulate worldwide
+development of collaborative font projects, to support the font creation
+efforts of academic and linguistic communities, and to provide a free and
+open framework in which fonts may be shared and improved in partnership
+with others.
+
+The OFL allows the licensed fonts to be used, studied, modified and
+redistributed freely as long as they are not sold by themselves. The
+fonts, including any derivative works, can be bundled, embedded, 
+redistributed and/or sold with any software provided that any reserved
+names are not used by derivative works. The fonts and derivatives,
+however, cannot be released under any other type of license. The
+requirement for fonts to remain under this license does not apply
+to any document created using the fonts or their derivatives.
+
+DEFINITIONS
+"Font Software" refers to the set of files released by the Copyright
+Holder(s) under this license and clearly marked as such. This may
+include source files, build scripts and documentation.
+
+"Reserved Font Name" refers to any names specified as such after the
+copyright statement(s).
+
+"Original Version" refers to the collection of Font Software components as
+distributed by the Copyright Holder(s).
+
+"Modified Version" refers to any derivative made by adding to, deleting,
+or substituting -- in part or in whole -- any of the components of the
+Original Version, by changing formats or by porting the Font Software to a
+new environment.
+
+"Author" refers to any designer, engineer, programmer, technical
+writer or other person who contributed to the Font Software.
+
+PERMISSION & CONDITIONS
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of the Font Software, to use, study, copy, merge, embed, modify,
+redistribute, and sell modified and unmodified copies of the Font
+Software, subject to the following conditions:
+
+1) Neither the Font Software nor any of its individual components,
+in Original or Modified Versions, may be sold by itself.
+
+2) Original or Modified Versions of the Font Software may be bundled,
+redistributed and/or sold with any software, provided that each copy
+contains the above copyright notice and this license. These can be
+included either as stand-alone text files, human-readable headers or
+in the appropriate machine-readable metadata fields within text or
+binary files as long as those fields can be easily viewed by the user.
+
+3) No Modified Version of the Font Software may use the Reserved Font
+Name(s) unless explicit written permission is granted by the corresponding
+Copyright Holder. This restriction only applies to the primary font name as
+presented to the users.
+
+4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font
+Software shall not be used to promote, endorse or advertise any
+Modified Version, except to acknowledge the contribution(s) of the
+Copyright Holder(s) and the Author(s) or with their explicit written
+permission.
+
+5) The Font Software, modified or unmodified, in part or in whole,
+must be distributed entirely under this license, and must not be
+distributed under any other license. The requirement for fonts to
+remain under this license does not apply to any document created
+using the Font Software.
+
+TERMINATION
+This license becomes null and void if any of the above conditions are
+not met.
+
+DISCLAIMER
+THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT
+OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE
+COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
+DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
+OTHER DEALINGS IN THE FONT SOFTWARE.
+~~~~
+<!-- END FILE -->
+
+<!-- BEGIN FILE: crates/k2-deckrender/fonts/roboto-3.015/FONTLOG.txt -->
+~~~~text
+FONTLOG for the Roboto font
+
+~~~~
+<!-- END FILE -->
+
+#### Poppins 4.004
+
+No FONTLOG is provided by the font's authors.
+
+<!-- BEGIN FILE: crates/k2-deckrender/fonts/poppins-4.004/OFL.txt -->
+~~~~text
+Copyright 2020 The Poppins Project Authors (https://github.com/itfoundry/Poppins)
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+This license is copied below, and is also available with a FAQ at:
+http://scripts.sil.org/OFL
+
+
+-----------------------------------------------------------
+SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
+-----------------------------------------------------------
+
+PREAMBLE
+The goals of the Open Font License (OFL) are to stimulate worldwide
+development of collaborative font projects, to support the font creation
+efforts of academic and linguistic communities, and to provide a free and
+open framework in which fonts may be shared and improved in partnership
+with others.
+
+The OFL allows the licensed fonts to be used, studied, modified and
+redistributed freely as long as they are not sold by themselves. The
+fonts, including any derivative works, can be bundled, embedded, 
+redistributed and/or sold with any software provided that any reserved
+names are not used by derivative works. The fonts and derivatives,
+however, cannot be released under any other type of license. The
+requirement for fonts to remain under this license does not apply
+to any document created using the fonts or their derivatives.
+
+DEFINITIONS
+"Font Software" refers to the set of files released by the Copyright
+Holder(s) under this license and clearly marked as such. This may
+include source files, build scripts and documentation.
+
+"Reserved Font Name" refers to any names specified as such after the
+copyright statement(s).
+
+"Original Version" refers to the collection of Font Software components as
+distributed by the Copyright Holder(s).
+
+"Modified Version" refers to any derivative made by adding to, deleting,
+or substituting -- in part or in whole -- any of the components of the
+Original Version, by changing formats or by porting the Font Software to a
+new environment.
+
+"Author" refers to any designer, engineer, programmer, technical
+writer or other person who contributed to the Font Software.
+
+PERMISSION & CONDITIONS
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of the Font Software, to use, study, copy, merge, embed, modify,
+redistribute, and sell modified and unmodified copies of the Font
+Software, subject to the following conditions:
+
+1) Neither the Font Software nor any of its individual components,
+in Original or Modified Versions, may be sold by itself.
+
+2) Original or Modified Versions of the Font Software may be bundled,
+redistributed and/or sold with any software, provided that each copy
+contains the above copyright notice and this license. These can be
+included either as stand-alone text files, human-readable headers or
+in the appropriate machine-readable metadata fields within text or
+binary files as long as those fields can be easily viewed by the user.
+
+3) No Modified Version of the Font Software may use the Reserved Font
+Name(s) unless explicit written permission is granted by the corresponding
+Copyright Holder. This restriction only applies to the primary font name as
+presented to the users.
+
+4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font
+Software shall not be used to promote, endorse or advertise any
+Modified Version, except to acknowledge the contribution(s) of the
+Copyright Holder(s) and the Author(s) or with their explicit written
+permission.
+
+5) The Font Software, modified or unmodified, in part or in whole,
+must be distributed entirely under this license, and must not be
+distributed under any other license. The requirement for fonts to
+remain under this license does not apply to any document created
+using the Font Software.
+
+TERMINATION
+This license becomes null and void if any of the above conditions are
+not met.
+
+DISCLAIMER
+THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT
+OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE
+COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
+DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
+OTHER DEALINGS IN THE FONT SOFTWARE.
+~~~~
+<!-- END FILE -->
+
+#### Noto Sans 2.015, Noto Serif 2.015 and Noto Sans Mono 2.014
+
+No FONTLOG is provided by the font's authors.
+
+<!-- BEGIN FILE: crates/k2-deckrender/fonts/noto-sans-2.015/OFL.txt crates/k2-deckrender/fonts/noto-serif-2.015/OFL.txt crates/k2-deckrender/fonts/noto-sans-mono-2.014/OFL.txt -->
+~~~~text
+Copyright 2022 The Noto Project Authors (https://github.com/notofonts/latin-greek-cyrillic)
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+This license is copied below, and is also available with a FAQ at:
+https://scripts.sil.org/OFL
+
+
+-----------------------------------------------------------
+SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
+-----------------------------------------------------------
+
+PREAMBLE
+The goals of the Open Font License (OFL) are to stimulate worldwide
+development of collaborative font projects, to support the font creation
+efforts of academic and linguistic communities, and to provide a free and
+open framework in which fonts may be shared and improved in partnership
+with others.
+
+The OFL allows the licensed fonts to be used, studied, modified and
+redistributed freely as long as they are not sold by themselves. The
+fonts, including any derivative works, can be bundled, embedded, 
+redistributed and/or sold with any software provided that any reserved
+names are not used by derivative works. The fonts and derivatives,
+however, cannot be released under any other type of license. The
+requirement for fonts to remain under this license does not apply
+to any document created using the fonts or their derivatives.
+
+DEFINITIONS
+"Font Software" refers to the set of files released by the Copyright
+Holder(s) under this license and clearly marked as such. This may
+include source files, build scripts and documentation.
+
+"Reserved Font Name" refers to any names specified as such after the
+copyright statement(s).
+
+"Original Version" refers to the collection of Font Software components as
+distributed by the Copyright Holder(s).
+
+"Modified Version" refers to any derivative made by adding to, deleting,
+or substituting -- in part or in whole -- any of the components of the
+Original Version, by changing formats or by porting the Font Software to a
+new environment.
+
+"Author" refers to any designer, engineer, programmer, technical
+writer or other person who contributed to the Font Software.
+
+PERMISSION & CONDITIONS
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of the Font Software, to use, study, copy, merge, embed, modify,
+redistribute, and sell modified and unmodified copies of the Font
+Software, subject to the following conditions:
+
+1) Neither the Font Software nor any of its individual components,
+in Original or Modified Versions, may be sold by itself.
+
+2) Original or Modified Versions of the Font Software may be bundled,
+redistributed and/or sold with any software, provided that each copy
+contains the above copyright notice and this license. These can be
+included either as stand-alone text files, human-readable headers or
+in the appropriate machine-readable metadata fields within text or
+binary files as long as those fields can be easily viewed by the user.
+
+3) No Modified Version of the Font Software may use the Reserved Font
+Name(s) unless explicit written permission is granted by the corresponding
+Copyright Holder. This restriction only applies to the primary font name as
+presented to the users.
+
+4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font
+Software shall not be used to promote, endorse or advertise any
+Modified Version, except to acknowledge the contribution(s) of the
+Copyright Holder(s) and the Author(s) or with their explicit written
+permission.
+
+5) The Font Software, modified or unmodified, in part or in whole,
+must be distributed entirely under this license, and must not be
+distributed under any other license. The requirement for fonts to
+remain under this license does not apply to any document created
+using the Font Software.
+
+TERMINATION
+This license becomes null and void if any of the above conditions are
+not met.
+
+DISCLAIMER
+THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT
+OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE
+COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
+DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
+OTHER DEALINGS IN THE FONT SOFTWARE.
+~~~~
+<!-- END FILE -->
+
+#### Noto Sans Symbols 2.003 and Noto Sans Symbols 2 2.008
+
+No FONTLOG is provided by the font's authors.
+
+<!-- BEGIN FILE: crates/k2-deckrender/fonts/noto-sans-symbols-2.003/OFL.txt crates/k2-deckrender/fonts/noto-sans-symbols-2-2.008/OFL.txt -->
+~~~~text
+Copyright 2022 The Noto Project Authors (https://github.com/notofonts/symbols)
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+This license is copied below, and is also available with a FAQ at:
+https://scripts.sil.org/OFL
+
+
+-----------------------------------------------------------
+SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
+-----------------------------------------------------------
+
+PREAMBLE
+The goals of the Open Font License (OFL) are to stimulate worldwide
+development of collaborative font projects, to support the font creation
+efforts of academic and linguistic communities, and to provide a free and
+open framework in which fonts may be shared and improved in partnership
+with others.
+
+The OFL allows the licensed fonts to be used, studied, modified and
+redistributed freely as long as they are not sold by themselves. The
+fonts, including any derivative works, can be bundled, embedded, 
+redistributed and/or sold with any software provided that any reserved
+names are not used by derivative works. The fonts and derivatives,
+however, cannot be released under any other type of license. The
+requirement for fonts to remain under this license does not apply
+to any document created using the fonts or their derivatives.
+
+DEFINITIONS
+"Font Software" refers to the set of files released by the Copyright
+Holder(s) under this license and clearly marked as such. This may
+include source files, build scripts and documentation.
+
+"Reserved Font Name" refers to any names specified as such after the
+copyright statement(s).
+
+"Original Version" refers to the collection of Font Software components as
+distributed by the Copyright Holder(s).
+
+"Modified Version" refers to any derivative made by adding to, deleting,
+or substituting -- in part or in whole -- any of the components of the
+Original Version, by changing formats or by porting the Font Software to a
+new environment.
+
+"Author" refers to any designer, engineer, programmer, technical
+writer or other person who contributed to the Font Software.
+
+PERMISSION & CONDITIONS
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of the Font Software, to use, study, copy, merge, embed, modify,
+redistribute, and sell modified and unmodified copies of the Font
+Software, subject to the following conditions:
+
+1) Neither the Font Software nor any of its individual components,
+in Original or Modified Versions, may be sold by itself.
+
+2) Original or Modified Versions of the Font Software may be bundled,
+redistributed and/or sold with any software, provided that each copy
+contains the above copyright notice and this license. These can be
+included either as stand-alone text files, human-readable headers or
+in the appropriate machine-readable metadata fields within text or
+binary files as long as those fields can be easily viewed by the user.
+
+3) No Modified Version of the Font Software may use the Reserved Font
+Name(s) unless explicit written permission is granted by the corresponding
+Copyright Holder. This restriction only applies to the primary font name as
+presented to the users.
+
+4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font
+Software shall not be used to promote, endorse or advertise any
+Modified Version, except to acknowledge the contribution(s) of the
+Copyright Holder(s) and the Author(s) or with their explicit written
+permission.
+
+5) The Font Software, modified or unmodified, in part or in whole,
+must be distributed entirely under this license, and must not be
+distributed under any other license. The requirement for fonts to
+remain under this license does not apply to any document created
+using the Font Software.
+
+TERMINATION
+This license becomes null and void if any of the above conditions are
+not met.
+
+DISCLAIMER
+THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT
+OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE
+COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
+DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
+OTHER DEALINGS IN THE FONT SOFTWARE.
+~~~~
+<!-- END FILE -->
+
+#### Noto Sans Math 3.000
+
+No FONTLOG is provided by the font's authors.
+
+<!-- BEGIN FILE: crates/k2-deckrender/fonts/noto-sans-math-3.000/OFL.txt -->
+~~~~text
+Copyright 2022 The Noto Project Authors (https://github.com/notofonts/math)
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+This license is copied below, and is also available with a FAQ at:
+https://scripts.sil.org/OFL
+
+
+-----------------------------------------------------------
+SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
+-----------------------------------------------------------
+
+PREAMBLE
+The goals of the Open Font License (OFL) are to stimulate worldwide
+development of collaborative font projects, to support the font creation
+efforts of academic and linguistic communities, and to provide a free and
+open framework in which fonts may be shared and improved in partnership
+with others.
+
+The OFL allows the licensed fonts to be used, studied, modified and
+redistributed freely as long as they are not sold by themselves. The
+fonts, including any derivative works, can be bundled, embedded, 
+redistributed and/or sold with any software provided that any reserved
+names are not used by derivative works. The fonts and derivatives,
+however, cannot be released under any other type of license. The
+requirement for fonts to remain under this license does not apply
+to any document created using the fonts or their derivatives.
+
+DEFINITIONS
+"Font Software" refers to the set of files released by the Copyright
+Holder(s) under this license and clearly marked as such. This may
+include source files, build scripts and documentation.
+
+"Reserved Font Name" refers to any names specified as such after the
+copyright statement(s).
+
+"Original Version" refers to the collection of Font Software components as
+distributed by the Copyright Holder(s).
+
+"Modified Version" refers to any derivative made by adding to, deleting,
+or substituting -- in part or in whole -- any of the components of the
+Original Version, by changing formats or by porting the Font Software to a
+new environment.
+
+"Author" refers to any designer, engineer, programmer, technical
+writer or other person who contributed to the Font Software.
+
+PERMISSION & CONDITIONS
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of the Font Software, to use, study, copy, merge, embed, modify,
+redistribute, and sell modified and unmodified copies of the Font
+Software, subject to the following conditions:
+
+1) Neither the Font Software nor any of its individual components,
+in Original or Modified Versions, may be sold by itself.
+
+2) Original or Modified Versions of the Font Software may be bundled,
+redistributed and/or sold with any software, provided that each copy
+contains the above copyright notice and this license. These can be
+included either as stand-alone text files, human-readable headers or
+in the appropriate machine-readable metadata fields within text or
+binary files as long as those fields can be easily viewed by the user.
+
+3) No Modified Version of the Font Software may use the Reserved Font
+Name(s) unless explicit written permission is granted by the corresponding
+Copyright Holder. This restriction only applies to the primary font name as
+presented to the users.
+
+4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font
+Software shall not be used to promote, endorse or advertise any
+Modified Version, except to acknowledge the contribution(s) of the
+Copyright Holder(s) and the Author(s) or with their explicit written
+permission.
+
+5) The Font Software, modified or unmodified, in part or in whole,
+must be distributed entirely under this license, and must not be
+distributed under any other license. The requirement for fonts to
+remain under this license does not apply to any document created
+using the Font Software.
+
+TERMINATION
+This license becomes null and void if any of the above conditions are
+not met.
+
+DISCLAIMER
+THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT
+OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE
+COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
+DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
+OTHER DEALINGS IN THE FONT SOFTWARE.
 ~~~~
 <!-- END FILE -->
 

@@ -603,6 +603,15 @@ pub fn handle_settings_update_as(body: &[u8], actor: SettingsActor, by: &str) ->
             crate::cli_beta_routes::PATH
         ));
     }
+    // SOC 2 report card (§1.4): compliance is off by default and only the
+    // Owner turns it on or off, through its own audited route; never a plain
+    // settings write, of any role, the owner token included.
+    if partial.get("compliance").is_some() {
+        return forbidden(format!(
+            "\"compliance\" changes only through POST {} (the Owner)",
+            crate::compliance_routes::ROUTE_SETTINGS
+        ));
+    }
     if actor != SettingsActor::Owner {
         if let Some(gated) = OWNER_ONLY_KEYS.iter().find(|k| partial.get(**k).is_some() && !admin_turns_on(actor, **k, &partial)) {
             if actor == SettingsActor::Admin && ADMIN_MAY_TURN_ON.contains(gated) {
@@ -694,6 +703,9 @@ pub fn handle_settings_update_as(body: &[u8], actor: SettingsActor, by: &str) ->
             }
             sync_permission_cards(merged.permission_cards, actor.audit_user());
             sync_garden_access(merged.garden_access, actor.audit_user());
+            // The compliance scheduler follows the settings (a no-op here:
+            // this route never changes `compliance`).
+            crate::compliance_routes::settings_changed(&merged.compliance);
             k2_core::deploy::set_enabled(merged.apps);
             k2_core::deploy::set_process_engine(merged.apps_process_engine);
             let auto_was = k2_core::deploy::auto_prepare_enabled();
@@ -761,8 +773,12 @@ pub fn handle_settings_reset_as(actor: SettingsActor, by: &str) -> CliResponse {
         return forbidden("resetting settings requires the Owner role".to_string());
     }
     let k5_cli_was = k2_core::app_settings::k5_cli_beta();
+    let compliance_was = k2_core::app_settings::load().compliance;
     match k2_core::app_settings::reset() {
         Ok(defaults) => {
+            // Compliance back to its default (off): audited as the Owner's
+            // `compliance-setting` change; the scheduler stops.
+            crate::compliance_routes::after_settings_reset(&compliance_was, &defaults.compliance, by);
             // The new k5 command is off again: the script goes back on the links.
             crate::cli_beta_routes::after_reset(k5_cli_was);
             // Saved LLM logins back to the default store (files in 0.46.6);

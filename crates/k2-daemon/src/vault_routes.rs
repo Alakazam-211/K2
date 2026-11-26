@@ -2618,6 +2618,10 @@ const CONFIRM_ACTIONS: &[&str] = &[
     // The owner answering their own terminal's vault confirm from the phone
     // (0.46.17, the `vault.owner-confirm` card): bound to the request id.
     phone::CARD_CONFIRM,
+    // SOC 2 report card B-4 (§2.7): purging compliance evidence, bound to
+    // the stored pending purge (`secretId` = its `cp_…` id). Every caller,
+    // the owner token included (agents can read it).
+    crate::compliance_routes::PURGE_CONFIRM_ACTION,
 ];
 
 fn confirm_start(vault: &LocalVault, c: &VaultCaller, body: &[u8], ingress: &str) -> Result<Value, VaultError> {
@@ -2679,6 +2683,11 @@ fn confirm_start_here(vault: &LocalVault, c: &VaultCaller, action: &str, b: &Con
     let text = match (action, b.systemd_cred.as_ref(), b.rollback_plan.as_ref()) {
         (crate::vault_systemd_routes::CONFIRM_ACTION, Some(plan), _) => Some(crate::vault_systemd_routes::confirm_binding(vault, c, plan)?.1),
         ("rollback", _, Some(plan)) => crate::vault_systemd_routes::rollback_binding(vault, c, plan)?.map(|(_, t)| t),
+        // A compliance purge: the stored pending purge's words (§2.7).
+        (crate::compliance_routes::PURGE_CONFIRM_ACTION, _, _) => match crate::compliance_routes::confirm_reason(action, b.secret_id.as_deref()) {
+            Some(r) => Some(r.map_err(|m| err("bad_secret_id", 400, m))?),
+            None => None,
+        },
         _ => None,
     };
     let (server, login) = confirm_identity(c);
@@ -2854,6 +2863,13 @@ fn bound_step(vault: &LocalVault, c: &VaultCaller, action: &str, b: &ConfirmBody
         // waiting under that id gets no token.
         let reason = reason.map_err(|m| err("bad_secret_id", 400, m))?;
         (b.secret_id.clone(), reason)
+    } else if let Some(reason) = crate::compliance_routes::confirm_reason(action, b.secret_id.as_deref()) {
+        // A compliance purge (§2.7): the sheet says what is removed, how
+        // much, the reason code and who asked, from the stored pending
+        // purge, never the client's label or the note. No pending purge
+        // under that id gets no token.
+        let reason = reason.map_err(|m| err("bad_secret_id", 400, m))?;
+        (b.secret_id.as_deref().map(|s| s.trim().to_string()), reason)
     } else {
         let label = b.label.as_deref().map(|l| format!(" {}", l.chars().take(64).collect::<String>())).unwrap_or_default();
         (b.secret_id.clone(), format!("{}{label}", action.replace('-', " ")))

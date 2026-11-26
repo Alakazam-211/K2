@@ -1,0 +1,1031 @@
+//! B-4: the `/cli/compliance/*` routes. The §10.3 role tests (T-ROLE-*),
+//! the Owner-only setting, the generic settings write, the on-demand run
+//! that saves nothing, the agent denylist and the purge's in-person confirm.
+
+use std::sync::atomic::{AtomicI64, Ordering};
+
+use k2_core::compliance::{
+    CheckDef, CheckResult, CollectCtx, CollectError, Collected, EvalCtx, OwnerLabel, SourceKind, Subject,
+};
+use serde_json::{json, Value};
+
+use super::*;
+
+const WS_SALES: &str = "ws-0000-sales";
+const WS_OPS: &str = "ws-0000-ops";
+const WS_LOOSE: &str = "ws-0000-loose";
+const SALES: &str = "sales-agent";
+const OPS: &str = "ops-agent";
+const LOOSE: &str = "loose-agent";
+/// Weak-spot words only the Owner and Admins may read.
+const WEAK: &[&str] = &["owner token", "NOPASSWD", "sudo", "nft"];
+
+const AGENTS_CHECK: &str = "agents.test_isolation";
+const SERVER_CHECK: &str = "encryption.test_firewall";
+
+static AGENT_CHECKS: &[CheckDef] = &[CheckDef {
+    id: AGENTS_CHECK,
+    area: Area::Agents,
+    group: Some("setup"),
+    title: "Agents run isolated",
+    criteria: &["CC6.1"],
+    owner_self: OwnerLabel::Platform,
+    owner_hosted: OwnerLabel::Alakazam,
+    fix: "Turn on isolation for each agent.",
+}];
+
+static SERVER_CHECKS: &[CheckDef] = &[CheckDef {
+    id: SERVER_CHECK,
+    area: Area::Encryption,
+    group: None,
+    title: "The firewall drops what it doesn't allow",
+    criteria: &["CC6.6"],
+    owner_self: OwnerLabel::Platform,
+    owner_hosted: OwnerLabel::Alakazam,
+    fix: "Set the input policy to drop.",
+}];
+
+/// A collector that reports fixed lines.
+struct Fixture {
+    id: &'static str,
+    area: Area,
+    checks: &'static [CheckDef],
+    facts: Value,
+}
+
+impl Collector for Fixture {
+    fn id(&self) -> &'static str {
+        self.id
+    }
+    fn version(&self) -> u32 {
+        1
+    }
+    fn area(&self) -> Area {
+        self.area
+    }
+    fn checks(&self) -> &'static [CheckDef] {
+        self.checks
+    }
+    fn collect(&self, _ctx: &CollectCtx) -> Result<Collected, CollectError> {
+        Ok(Collected {
+            raw: self.facts.to_string().into_bytes(),
+            media_type: "application/json",
+            query: format!("SELECT subject FROM {}", self.id.replace('.', "_")),
+            source_kind: SourceKind::Constant,
+            source_ref: "test".into(),
+            facts: self.facts.clone(),
+            redactions: Vec::new(),
+            window: None,
+        })
+    }
+    fn evaluate(&self, facts: &Value, _ctx: &EvalCtx) -> Vec<CheckResult> {
+        let mut out = Vec::new();
+        for l in facts["lines"].as_array().expect("fixture lines") {
+            let check = self.checks.iter().find(|c| Some(c.id) == l["check"].as_str()).expect("a fixture check").id;
+            let status = l["status"].as_str().and_then(Status::from_wire).expect("a status");
+            let reason = l["reason"].as_str().expect("a reason");
+            let subject = match l["kind"].as_str() {
+                Some("server") => Subject::server(),
+                _ => Subject::new(
+                    SubjectKind::Agent,
+                    l["id"].as_str().expect("an id"),
+                    l["name"].as_str().expect("a name"),
+                    l["owner"].as_str().map(str::to_string),
+                ),
+            };
+            out.push(CheckResult::item(check, subject, status, reason));
+        }
+        out
+    }
+}
+
+fn collectors(member_id: &str, other_id: &str) -> Vec<Arc<dyn Collector>> {
+    let agents = Fixture {
+        id: "agents.fixture",
+        area: Area::Agents,
+        checks: AGENT_CHECKS,
+        facts: json!({ "lines": [
+            { "check": AGENTS_CHECK, "kind": "server", "status": "gap", "reason": "sudo: daemon ALL=(ALL) NOPASSWD: ALL" },
+            { "check": AGENTS_CHECK, "kind": "agent", "id": WS_SALES, "name": SALES, "owner": member_id, "status": "gap", "reason": "sales-agent can read the owner token" },
+            { "check": AGENTS_CHECK, "kind": "agent", "id": WS_OPS, "name": OPS, "owner": other_id, "status": "pass", "reason": "ops-agent runs fenced" },
+            { "check": AGENTS_CHECK, "kind": "agent", "id": WS_LOOSE, "name": LOOSE, "owner": null, "status": "gap", "reason": "loose-agent can read the owner token" },
+        ]}),
+    };
+    let server = Fixture {
+        id: "encryption.fixture",
+        area: Area::Encryption,
+        checks: SERVER_CHECKS,
+        facts: json!({ "lines": [
+            { "check": SERVER_CHECK, "kind": "server", "status": "gap", "reason": "nft input policy is accept" },
+        ]}),
+    };
+    vec![Arc::new(agents), Arc::new(server)]
+}
+
+fn add_login(name: &str, role: Role) -> String {
+    k2_core::connect_users::add_user(name, "a password 12345").expect("add the login");
+    k2_core::connect_users::set_role(name, role).expect("its role");
+    k2_core::connect_users::user_uuid(name).expect("read").expect("an id")
+}
+
+struct Env {
+    engine: Arc<Engine>,
+    _db: k2_core::db::TestDbGuard,
+    _home: crate::test_support::TempHome,
+    clock: Arc<AtomicI64>,
+}
+
+impl Env {
+    /// Logins `member-one` (principal of the sales agent) and `member-two`
+    /// (of the ops agent); compliance off; nothing run.
+    fn new() -> Self {
+        let home = crate::test_support::TempHome::new();
+        let db = k2_core::db::scoped_for_test();
+        let member_id = add_login("member-one", Role::Member);
+        let other_id = add_login("member-two", Role::Member);
+        let clock = Arc::new(AtomicI64::new(k2_core::compliance::now_ms()));
+        let mut env = RunEnv::new(k2_core::paths::k2_home());
+        let c = Arc::clone(&clock);
+        env.now = Arc::new(move || c.load(Ordering::SeqCst));
+        env.server_id = "0123456789abcdef".into();
+        let engine = Arc::new(Engine::new(env, collectors(&member_id, &other_id)));
+        Env { engine, _db: db, _home: home, clock }
+    }
+
+    /// Compliance on, one saved run.
+    fn with_run() -> Self {
+        let e = Env::new();
+        set_enabled(true);
+        e.engine.run_now(RunRequest::manual("test", RunScope::All)).expect("a saved run");
+        e
+    }
+
+    fn ctx(&self) -> Ctx<'_> {
+        Ctx { engine: &self.engine, scheduler: None, vault: Some(crate::vault::ensure_test_vault()) }
+    }
+
+    fn store(&self) -> Store {
+        Store::open_existing(&self.engine.env().store_root).expect("open").expect("the store exists")
+    }
+
+    /// The evidence id a collector wrote last.
+    fn evidence_of(&self, collector: &str) -> String {
+        self.store().latest_ok_evidence(collector).expect("read").expect("its evidence").id
+    }
+
+    fn advance_ms(&self, ms: i64) {
+        self.clock.fetch_add(ms, Ordering::SeqCst);
+    }
+}
+
+fn set_enabled(on: bool) {
+    k2_core::app_settings::update(json!({ "compliance": { "enabled": on } })).expect("set compliance");
+}
+
+fn owner_login() -> Viewer {
+    Viewer::Login { username: "owner-one".into(), role: Role::Owner }
+}
+fn admin() -> Viewer {
+    Viewer::Login { username: "admin-one".into(), role: Role::Admin }
+}
+fn member() -> Viewer {
+    Viewer::Login { username: "member-one".into(), role: Role::Member }
+}
+fn member_two() -> Viewer {
+    Viewer::Login { username: "member-two".into(), role: Role::Member }
+}
+fn agent(ws: &str) -> Viewer {
+    Viewer::Agent { workspace_id: ws.into() }
+}
+fn shell(ws: &str) -> Viewer {
+    Viewer::Shell { workspace_id: ws.into() }
+}
+
+fn status_of(r: &CliResponse) -> u16 {
+    r.status.split(' ').next().and_then(|c| c.parse().ok()).unwrap_or_else(|| panic!("status line {}", r.status))
+}
+
+fn json_of(r: &CliResponse) -> Value {
+    serde_json::from_str(&r.body).unwrap_or_else(|e| panic!("{e}: {}", r.body))
+}
+
+fn get(ctx: &Ctx, path: &str, viewer: Viewer, params: &[(&str, &str)]) -> CliResponse {
+    let params: HashMap<String, String> = params.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+    handle_with(ctx, path, viewer, false, b"", &params, "test")
+}
+
+fn post(ctx: &Ctx, path: &str, viewer: Viewer, body: Value) -> CliResponse {
+    handle_with(ctx, path, viewer, true, body.to_string().as_bytes(), &HashMap::new(), "test")
+}
+
+/// Every check id on a card body.
+fn check_ids(card: &Value) -> Vec<String> {
+    card["areas"]
+        .as_array()
+        .expect("areas")
+        .iter()
+        .flat_map(|a| a["checks"].as_array().expect("checks").iter())
+        .map(|c| c["id"].as_str().expect("id").to_string())
+        .collect()
+}
+
+/// Every item subject id on a card body.
+fn item_ids(card: &Value) -> Vec<String> {
+    card["areas"]
+        .as_array()
+        .expect("areas")
+        .iter()
+        .flat_map(|a| a["checks"].as_array().expect("checks").iter())
+        .flat_map(|c| c["items"].as_array().expect("items").iter())
+        .map(|i| i["subjectId"].as_str().expect("subjectId").to_string())
+        .collect()
+}
+
+fn assert_no_weak_spots(body: &str) {
+    for w in WEAK {
+        assert!(!body.contains(w), "weak-spot detail \"{w}\" leaked: {body}");
+    }
+    for other in [OPS, WS_OPS, LOOSE, WS_LOOSE] {
+        assert!(!body.contains(other), "another agent ({other}) leaked: {body}");
+    }
+}
+
+// ── T-ROLE: the card ────────────────────────────────────────────────────
+
+/// T-ROLE-1, T-ROLE-2: the owner token, the Owner and an Admin see every
+/// area and item with full reasons.
+#[test]
+fn t_role_1_2_owner_and_admin_see_everything() {
+    let e = Env::with_run();
+    let ctx = e.ctx();
+    for (viewer, role) in [(Viewer::OwnerToken, "owner"), (owner_login(), "owner"), (admin(), "admin")] {
+        let r = get(&ctx, ROUTE_CARD, viewer, &[]);
+        assert_eq!(status_of(&r), 200, "{}", r.body);
+        let v = json_of(&r);
+        assert_eq!(v["viewer"]["role"], role);
+        assert_eq!(v["viewer"]["scope"], "server");
+        // Card order: Encryption comes before Agents.
+        assert_eq!(check_ids(&v), vec![SERVER_CHECK.to_string(), AGENTS_CHECK.to_string()]);
+        let mut items = item_ids(&v);
+        items.sort();
+        assert_eq!(items, vec![WS_LOOSE.to_string(), WS_OPS.to_string(), WS_SALES.to_string()]);
+        assert!(r.body.contains("owner token"), "full reasons: {}", r.body);
+        assert!(r.body.contains("NOPASSWD"), "the server line: {}", r.body);
+        assert_eq!(v["summary"], json!({ "pass": 0, "gap": 2, "unknown": 0 }));
+        assert_eq!(v["banner"], BANNER);
+        assert_eq!(v["enabled"], true);
+        assert_eq!(v["ownerSplit"], "self");
+        assert_eq!(v["serverId"], "0123456789abcdef");
+        assert_eq!(v["lastRun"]["persisted"], true);
+        assert_eq!(v["lastRun"]["collectorsTotal"], 2);
+        assert!(v["lastRun"]["failedCollectors"].as_array().expect("failedCollectors").is_empty());
+    }
+}
+
+/// T-ROLE-3, T-ROLE-9: a Member sees only the items whose principal is
+/// their login id; no server-level check; the summary counts only those;
+/// an agent with no principal is never shown.
+#[test]
+fn t_role_3_9_member_sees_only_own_items() {
+    let e = Env::with_run();
+    let ctx = e.ctx();
+    let r = get(&ctx, ROUTE_CARD, member(), &[]);
+    assert_eq!(status_of(&r), 200, "{}", r.body);
+    let v = json_of(&r);
+    assert_eq!(v["viewer"], json!({ "role": "member", "scope": "own" }));
+    assert_eq!(check_ids(&v), vec![AGENTS_CHECK.to_string()]);
+    assert_eq!(item_ids(&v), vec![WS_SALES.to_string()]);
+    assert_eq!(v["summary"], json!({ "pass": 0, "gap": 1, "unknown": 0 }));
+    assert!(v["lastRun"].get("failedCollectors").is_none(), "no server detail for a Member: {}", v["lastRun"]);
+    assert_no_weak_spots(&r.body);
+    // The other Member sees only the ops agent; keyed by login id.
+    let r = get(&ctx, ROUTE_CARD, member_two(), &[]);
+    assert_eq!(item_ids(&json_of(&r)), vec![WS_OPS.to_string()]);
+    // A Member with no login on record sees nothing.
+    let r = get(&ctx, ROUTE_CARD, Viewer::Login { username: "nobody-here".into(), role: Role::Member }, &[]);
+    assert_eq!(status_of(&r), 200, "{}", r.body);
+    assert!(check_ids(&json_of(&r)).is_empty(), "{}", r.body);
+}
+
+/// T-ROLE-4: a Member's evidence read: facts and raw null with the note for
+/// an id their own items cite; the unknown-id 404 for one they don't.
+#[test]
+fn t_role_4_member_evidence_is_facts_null_or_404() {
+    let e = Env::with_run();
+    let ctx = e.ctx();
+    let own = e.evidence_of("agents.fixture");
+    let server = e.evidence_of("encryption.fixture");
+    let r = get(&ctx, ROUTE_EVIDENCE, member(), &[("id", own.as_str()), ("raw", "1")]);
+    assert_eq!(status_of(&r), 200, "{}", r.body);
+    let v = json_of(&r);
+    assert_eq!(v["facts"], Value::Null);
+    assert_eq!(v["raw"], Value::Null);
+    assert_eq!(v["rawNote"], RAW_NOTE);
+    assert_no_weak_spots(&r.body);
+    let unknown = get(&ctx, ROUTE_EVIDENCE, member(), &[("id", "ev_does_not_exist")]);
+    let hidden = get(&ctx, ROUTE_EVIDENCE, member(), &[("id", server.as_str())]);
+    assert_eq!(status_of(&hidden), 404, "{}", hidden.body);
+    assert_eq!((hidden.status, hidden.body.clone()), (unknown.status, unknown.body.clone()), "one body for hidden and unknown");
+}
+
+/// T-ROLE-5, T-ROLE-7, T-ROLE-23 (run part): a Member, an agent and a shell
+/// tab can't run the checks; nothing new is written.
+#[test]
+fn t_role_5_7_run_is_refused_below_admin() {
+    let e = Env::with_run();
+    let ctx = e.ctx();
+    let before = e.store().runs(200).expect("runs").len();
+    for viewer in [member(), agent(WS_SALES), shell(WS_SALES), Viewer::ApiKey, Viewer::PassportOffVerb] {
+        let label = viewer.label();
+        let r = post(&ctx, ROUTE_RUN, viewer, json!({}));
+        assert_eq!(status_of(&r), 403, "{label}: {}", r.body);
+    }
+    assert_eq!(e.store().runs(200).expect("runs").len(), before, "nothing ran");
+    for viewer in [member(), agent(WS_SALES)] {
+        let r = get(&ctx, ROUTE_RUNS, viewer, &[]);
+        assert_eq!(status_of(&r), 403, "{}", r.body);
+    }
+    let r = get(&ctx, ROUTE_RUNS, admin(), &[("limit", "5")]);
+    assert_eq!(status_of(&r), 200, "{}", r.body);
+    assert_eq!(json_of(&r)["runs"].as_array().expect("runs").len(), 1);
+}
+
+/// T-ROLE-6: an agent's passport sees only its own lines; no raw.
+#[test]
+fn t_role_6_agent_sees_own_lines_and_no_raw() {
+    let e = Env::with_run();
+    let ctx = e.ctx();
+    let r = get(&ctx, ROUTE_CARD, agent(WS_SALES), &[]);
+    assert_eq!(status_of(&r), 200, "{}", r.body);
+    let v = json_of(&r);
+    assert_eq!(v["viewer"], json!({ "role": "agent", "scope": "own" }));
+    assert_eq!(item_ids(&v), vec![WS_SALES.to_string()]);
+    assert_no_weak_spots(&r.body);
+    let own = e.evidence_of("agents.fixture");
+    let r = get(&ctx, ROUTE_EVIDENCE, agent(WS_SALES), &[("id", own.as_str()), ("raw", "1")]);
+    assert_eq!(status_of(&r), 200, "{}", r.body);
+    let v = json_of(&r);
+    assert_eq!((v["raw"].clone(), v["facts"].clone()), (Value::Null, Value::Null));
+    // An agent with no lines of its own sees an empty card.
+    let r = get(&ctx, ROUTE_CARD, agent("ws-0000-elsewhere"), &[]);
+    assert!(check_ids(&json_of(&r)).is_empty(), "{}", r.body);
+}
+
+/// T-ROLE-8, T-ROLE-16–T-ROLE-19: a Voice & Chat login, an App pass, an API
+/// key, an API cell passport, a remote-session grant, a passport off its
+/// verbs and an unknown credential are each refused on every read.
+#[test]
+fn t_role_8_16_19_other_callers_are_refused() {
+    let e = Env::with_run();
+    let ctx = e.ctx();
+    let callers = [
+        Viewer::Login { username: "voice-one".into(), role: Role::VoiceChat },
+        Viewer::AppPass,
+        Viewer::ApiKey,
+        Viewer::ApiPassport,
+        Viewer::RemoteGrant,
+        Viewer::PassportOffVerb,
+        Viewer::Unrecognised,
+    ];
+    for viewer in callers {
+        for path in [ROUTE_CARD, ROUTE_CHECK, ROUTE_EVIDENCE, ROUTE_LEDGER] {
+            let r = get(&ctx, path, viewer.clone(), &[("id", AGENTS_CHECK)]);
+            assert_eq!(status_of(&r), 403, "{} on {path}: {}", viewer.label(), r.body);
+            assert!(!r.body.contains(SALES), "{}", r.body);
+        }
+    }
+}
+
+/// T-ROLE-11: a GET on each POST route is 405, in the handler and in the
+/// route table (before any auth).
+#[test]
+fn t_role_11_get_on_every_compliance_post_route_is_405() {
+    let e = Env::with_run();
+    let ctx = e.ctx();
+    for path in POST_ROUTES {
+        let r = get(&ctx, path, Viewer::OwnerToken, &[]);
+        assert_eq!(status_of(&r), 405, "{path}: {}", r.body);
+        assert!(crate::routes::route_policy::get_refused_params(path, &HashMap::new()), "{path}: the table refuses a GET");
+    }
+    for path in [ROUTE_CARD, ROUTE_CHECK, ROUTE_EVIDENCE, ROUTE_RUNS] {
+        assert!(!crate::routes::route_policy::get_refused_params(path, &HashMap::new()), "{path} is a read");
+        let r = handle_with(&ctx, path, Viewer::OwnerToken, true, b"{}", &HashMap::new(), "test");
+        assert_eq!(status_of(&r), 405, "a POST to the read {path}: {}", r.body);
+    }
+}
+
+/// T-ROLE-12, T-ROLE-13: a server-level check or evidence id is a 404 for a
+/// Member and an agent, with the same body as an unknown id: no title,
+/// status, time or facts.
+#[test]
+fn t_role_12_13_server_level_ids_are_404_like_unknown_ids() {
+    let e = Env::with_run();
+    let ctx = e.ctx();
+    let server_ev = e.evidence_of("encryption.fixture");
+    for viewer in [member(), agent(WS_SALES), shell(WS_SALES)] {
+        let unknown = get(&ctx, ROUTE_CHECK, viewer.clone(), &[("id", "encryption.no_such_check")]);
+        let hidden = get(&ctx, ROUTE_CHECK, viewer.clone(), &[("id", SERVER_CHECK)]);
+        assert_eq!(status_of(&hidden), 404, "{}", hidden.body);
+        assert_eq!((hidden.status, hidden.body.clone()), (unknown.status, unknown.body.clone()));
+        assert!(!hidden.body.contains("firewall"), "{}", hidden.body);
+        let unknown = get(&ctx, ROUTE_EVIDENCE, viewer.clone(), &[("id", "ev_no_such_item")]);
+        let hidden = get(&ctx, ROUTE_EVIDENCE, viewer.clone(), &[("id", server_ev.as_str())]);
+        assert_eq!(status_of(&hidden), 404, "{}", hidden.body);
+        assert_eq!((hidden.status, hidden.body.clone()), (unknown.status, unknown.body.clone()));
+    }
+    // The Owner reads both.
+    let r = get(&ctx, ROUTE_CHECK, Viewer::OwnerToken, &[("id", SERVER_CHECK)]);
+    assert_eq!(status_of(&r), 200, "{}", r.body);
+    let r = get(&ctx, ROUTE_EVIDENCE, admin(), &[("id", server_ev.as_str()), ("raw", "1")]);
+    assert_eq!(status_of(&r), 200, "{}", r.body);
+    let v = json_of(&r);
+    assert!(v["raw"].as_str().expect("raw for an Admin").contains("nft input policy"), "{}", r.body);
+    assert!(v["facts"]["lines"].is_array(), "{}", r.body);
+}
+
+/// T-ROLE-14: own lines lose weak-spot detail; the server line is left out;
+/// a check the filter empties is left out, never shown as a pass.
+#[test]
+fn t_role_14_own_lines_have_no_weak_spot_detail() {
+    let e = Env::with_run();
+    let ctx = e.ctx();
+    for viewer in [member(), agent(WS_SALES)] {
+        let r = get(&ctx, ROUTE_CHECK, viewer.clone(), &[("id", AGENTS_CHECK)]);
+        assert_eq!(status_of(&r), 200, "{}", r.body);
+        let v = json_of(&r);
+        assert_eq!(v["status"], "gap");
+        assert_eq!(v["reason"], own_line(Status::Gap).0);
+        assert_eq!(v["fix"], own_line(Status::Gap).1.expect("a gap has a fix"));
+        let items = v["items"].as_array().expect("items");
+        assert_eq!(items.len(), 1, "{}", r.body);
+        assert_eq!(items[0]["reason"], own_line(Status::Gap).0);
+        assert_no_weak_spots(&r.body);
+        let card = json_of(&get(&ctx, ROUTE_CARD, viewer, &[]));
+        assert!(!check_ids(&card).contains(&SERVER_CHECK.to_string()), "an emptied check is left out: {card}");
+        assert!(card["areas"].as_array().expect("areas").iter().all(|a| a["area"] != "encryption"), "{card}");
+    }
+}
+
+/// T-ROLE-15: a shell tab started at a workspace root sees exactly what that
+/// workspace's agent sees; a tab with no workspace is refused with the same
+/// body as an unknown passport; no tab is the Owner.
+#[test]
+fn t_role_15_shell_tabs_see_their_workspace_or_nothing() {
+    let e = Env::with_run();
+    let ctx = e.ctx();
+    let tab = json_of(&get(&ctx, ROUTE_CARD, shell(WS_SALES), &[]));
+    let agent_view = json_of(&get(&ctx, ROUTE_CARD, agent(WS_SALES), &[]));
+    assert_eq!(tab["areas"], agent_view["areas"]);
+    assert_eq!(tab["summary"], agent_view["summary"]);
+    assert_eq!(tab["viewer"], json!({ "role": "agent", "scope": "own" }));
+    let unknown = get(&ctx, ROUTE_CARD, Viewer::Unrecognised, &[]);
+    for viewer in [shell(""), shell("  "), agent("")] {
+        let r = get(&ctx, ROUTE_CARD, viewer, &[]);
+        assert_eq!((r.status, r.body.clone()), (unknown.status, unknown.body.clone()));
+    }
+    for path in [ROUTE_RUN, ROUTE_SETTINGS, ROUTE_PURGE] {
+        let r = post(&ctx, path, shell(WS_SALES), json!({}));
+        assert_eq!(status_of(&r), 403, "{path}: a shell tab is never the Owner: {}", r.body);
+    }
+}
+
+/// The source of `fn name(` up to its closing brace at column 0.
+fn fn_source(name: &str) -> String {
+    let src = include_str!("compliance_routes.rs");
+    let start = src.find(&format!("fn {name}(")).unwrap_or_else(|| panic!("fn {name} not found"));
+    let end = src[start..].find("\n}\n").map(|e| start + e).unwrap_or_else(|| panic!("fn {name} has no end"));
+    src[start..end].to_string()
+}
+
+/// T-ROLE-20: the caller match has no wildcard arm and names every caller
+/// kind; T-ROLE-28: nothing in the filter reads an agent's switches, so an
+/// Admin-tier switch can never widen a passport's view.
+#[test]
+fn t_role_20_28_the_compliance_filter_names_every_caller_and_reads_no_switch() {
+    let body = fn_source("scope_for");
+    assert!(!body.contains("_ =>") && !body.contains("_ if"), "scope_for must not have a wildcard arm:\n{body}");
+    for kind in [
+        "Viewer::OwnerToken",
+        "Role::Owner",
+        "Role::Admin",
+        "Role::Member",
+        "Role::VoiceChat",
+        "Viewer::Agent",
+        "Viewer::Shell",
+        "Viewer::AppPass",
+        "Viewer::ApiKey",
+        "Viewer::ApiPassport",
+        "Viewer::RemoteGrant",
+        "Viewer::PassportOffVerb",
+        "Viewer::Unrecognised",
+    ] {
+        assert!(body.contains(kind), "scope_for must place {kind}");
+    }
+    let src = include_str!("compliance_routes.rs");
+    let prod = src.split("#[cfg(test)]").next().expect("source");
+    assert!(!prod.contains("agents_can_"), "the role filter reads no agent switch");
+    // The same passport sees the same lines whatever else is true of it:
+    // the scope is only its workspace id.
+    assert_eq!(scope_for(&agent(WS_SALES)).ok(), Some(Scope::Workspace { workspace_id: WS_SALES.into() }));
+}
+
+/// T-ROLE-21: an agent passport is refused on run, runs, settings and purge:
+/// the exact paths, with a query string, and longer paths; only the three
+/// reads are agent verbs (exact).
+#[test]
+fn t_role_21_compliance_agent_denylist_exact_query_and_prefix_forms() {
+    let e = Env::with_run();
+    let ctx = e.ctx();
+    for path in AGENT_ROUTES {
+        assert!(crate::session_token::is_agent_verb(path), "{path}");
+        assert!(!crate::session_token::is_agent_verb(&format!("{path}/x")), "{path}/x");
+    }
+    let denied = [ROUTE_RUN, ROUTE_RUNS, ROUTE_SETTINGS, ROUTE_PURGE];
+    let mut forms = Vec::new();
+    for p in denied {
+        forms.push(p.to_string());
+        forms.push(format!("{p}?id=x"));
+        forms.push(format!("{p}/x"));
+    }
+    forms.push(format!("{ROUTE_CHECK}/run"));
+    forms.push("/cli/compliance/".to_string());
+    for f in &forms {
+        assert!(!crate::session_token::is_agent_verb(f), "{f} must not be an agent verb");
+    }
+    // Over TCP a passport on those paths is a passport off its verbs.
+    let passport = crate::session_token::mint_session_token(
+        &k2_core::session::SessionId::new(),
+        "pane-compliance",
+        crate::session_token::HookPrincipal { workspace_uuid: WS_SALES.into(), agent_address: SALES.into() },
+        crate::session_token::CredMode::ApiKey,
+        crate::session_token::Provider::Anthropic,
+    );
+    let q = format!("token={passport}");
+    assert_eq!(viewer_from_tcp(ROUTE_CARD, &q, None, "the-owner-token"), agent(WS_SALES));
+    for p in denied {
+        let v = viewer_from_tcp(p, &q, None, "the-owner-token");
+        assert_eq!(v, Viewer::PassportOffVerb, "{p}");
+        let r = handle_with(&ctx, p, v, p != ROUTE_RUNS, b"{}", &HashMap::new(), "test");
+        assert_eq!(status_of(&r), 403, "{p}: {}", r.body);
+        // Even classified as an agent, the handler refuses it.
+        let r = handle_with(&ctx, p, agent(WS_SALES), p != ROUTE_RUNS, b"{}", &HashMap::new(), "test");
+        assert_eq!(status_of(&r), 403, "{p}: {}", r.body);
+    }
+    // The other credentials classify as themselves.
+    assert_eq!(viewer_from_tcp(ROUTE_CARD, "token=the-owner-token", None, "the-owner-token"), Viewer::OwnerToken);
+    assert_eq!(viewer_from_tcp(ROUTE_CARD, "", Some("k2sk_abc"), "the-owner-token"), Viewer::ApiKey);
+    assert_eq!(viewer_from_tcp(ROUTE_CARD, "token=k2rs_abc", None, "the-owner-token"), Viewer::RemoteGrant);
+    assert_eq!(viewer_from_tcp(ROUTE_CARD, "token=k2skn_abc", None, "the-owner-token"), Viewer::AppPass);
+    assert_eq!(viewer_from_tcp(ROUTE_CARD, "token=not-a-thing", None, "the-owner-token"), Viewer::Unrecognised);
+    assert_eq!(viewer_from_tcp(ROUTE_CARD, "", None, "the-owner-token"), Viewer::Unrecognised);
+}
+
+/// The policy rows: exact paths, the §5.1 floors.
+#[test]
+fn compliance_policy_rows_have_the_pack_floors() {
+    use crate::routes::route_policy::{lookup, Floor};
+    for p in [ROUTE_CARD, ROUTE_CHECK, ROUTE_EVIDENCE, ROUTE_LEDGER, ROUTE_AUDITORS, ROUTE_DEVICES] {
+        let r = lookup(p).unwrap_or_else(|| panic!("{p} has no row"));
+        assert_eq!((r.get, r.post), (Some(Floor::Member), None), "{p}");
+    }
+    let r = lookup(ROUTE_RUNS).expect("runs row");
+    assert_eq!((r.get, r.post), (Some(Floor::Admin), None));
+    let r = lookup(ROUTE_RUN).expect("run row");
+    assert_eq!((r.get, r.post), (None, Some(Floor::Admin)));
+    for p in [ROUTE_SETTINGS, ROUTE_PURGE] {
+        let r = lookup(p).expect("row");
+        assert_eq!((r.get, r.post), (None, Some(Floor::Owner)), "{p}");
+    }
+    for p in ROUTES {
+        assert!(lookup(p).is_some(), "{p}");
+    }
+    assert!(lookup("/cli/compliance/check/agents.isolation").is_none(), "no path-parameter rows");
+}
+
+// ── reads ───────────────────────────────────────────────────────────────
+
+#[test]
+fn compliance_card_filters_and_not_available_views() {
+    let e = Env::with_run();
+    let ctx = e.ctx();
+    let v = json_of(&get(&ctx, ROUTE_CARD, admin(), &[("area", "agents")]));
+    assert_eq!(check_ids(&v), vec![AGENTS_CHECK.to_string()]);
+    let v = json_of(&get(&ctx, ROUTE_CARD, admin(), &[("status", "pass")]));
+    assert!(check_ids(&v).is_empty(), "{v}");
+    assert_eq!(status_of(&get(&ctx, ROUTE_CARD, admin(), &[("status", "n/a")])), 400);
+    assert_eq!(status_of(&get(&ctx, ROUTE_CARD, admin(), &[("area", "orgs")])), 400);
+    assert_eq!(status_of(&get(&ctx, ROUTE_CHECK, admin(), &[])), 400);
+    for path in [ROUTE_LEDGER, ROUTE_AUDITORS, ROUTE_DEVICES] {
+        for viewer in [Viewer::OwnerToken, admin(), member()] {
+            let r = get(&ctx, path, viewer, &[]);
+            assert_eq!(json_of(&r), json!({ "available": false }), "{path}");
+        }
+        assert_eq!(status_of(&get(&ctx, path, agent(WS_SALES), &[])), 403, "{path}");
+    }
+}
+
+/// Off by default: with no store every check reads "haven't run yet", the
+/// card says `enabled: false`, and reading creates nothing.
+#[test]
+fn compliance_card_while_off_reads_without_creating_the_store() {
+    let e = Env::new();
+    let ctx = e.ctx();
+    let r = get(&ctx, ROUTE_CARD, admin(), &[]);
+    assert_eq!(status_of(&r), 200, "{}", r.body);
+    let v = json_of(&r);
+    assert_eq!(v["enabled"], false);
+    assert_eq!(v["lastRun"], Value::Null);
+    assert_eq!(v["summary"], json!({ "pass": 0, "gap": 0, "unknown": 2 }));
+    assert!(!e.engine.env().store_root.exists(), "reading never creates ~/.k2/compliance");
+    let r = get(&ctx, ROUTE_RUNS, admin(), &[]);
+    assert_eq!(json_of(&r), json!({ "runs": [] }));
+    assert!(!e.engine.env().store_root.exists());
+}
+
+// ── run ─────────────────────────────────────────────────────────────────
+
+/// §1.4: while off, a run is on demand and saves nothing, whatever
+/// `persist` says; the answer carries the card.
+#[test]
+fn compliance_ephemeral_run_persists_nothing() {
+    let e = Env::new();
+    let ctx = e.ctx();
+    for body in [json!({ "persist": false }), json!({}), json!({ "persist": true })] {
+        let r = post(&ctx, ROUTE_RUN, admin(), body.clone());
+        assert_eq!(status_of(&r), 200, "{body}: {}", r.body);
+        let v = json_of(&r);
+        assert_eq!(v["persisted"], false, "{body}");
+        assert_eq!(v["card"]["enabled"], false);
+        assert_eq!(v["card"]["lastRun"]["persisted"], false);
+        assert_eq!(v["card"]["lastRun"]["collectorsTotal"], 2);
+        assert_eq!(check_ids(&v["card"]).len(), 2, "{}", r.body);
+        assert_eq!(v["card"]["summary"], json!({ "pass": 0, "gap": 2, "unknown": 0 }));
+        assert!(!e.engine.env().store_root.exists(), "{body}: nothing written to ~/.k2/compliance");
+    }
+    // One check only.
+    let r = post(&ctx, ROUTE_RUN, Viewer::OwnerToken, json!({ "check": SERVER_CHECK, "persist": false }));
+    assert_eq!(status_of(&r), 200, "{}", r.body);
+    assert_eq!(json_of(&r)["scope"], SERVER_CHECK);
+    let r = post(&ctx, ROUTE_RUN, admin(), json!({ "check": "no.such_check" }));
+    assert_eq!(status_of(&r), 404, "{}", r.body);
+    let r = post(&ctx, ROUTE_RUN, admin(), json!({ "extra": 1 }));
+    assert_eq!(status_of(&r), 400, "{}", r.body);
+    assert!(!e.engine.env().store_root.exists());
+}
+
+/// While on, a run is saved and answers 202 with its id; `persist: false`
+/// still asks for an on-demand run.
+#[test]
+fn compliance_saved_run_answers_202_and_is_logged() {
+    let e = Env::new();
+    set_enabled(true);
+    let ctx = e.ctx();
+    let r = post(&ctx, ROUTE_RUN, admin(), json!({}));
+    assert_eq!(status_of(&r), 202, "{}", r.body);
+    let v = json_of(&r);
+    assert_eq!(v["persisted"], true);
+    assert_eq!(v["state"], "running");
+    let id = v["runId"].as_str().expect("runId").to_string();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while e.engine.running_run_id().is_some() {
+        assert!(std::time::Instant::now() < deadline, "the run didn't finish");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let runs = json_of(&get(&ctx, ROUTE_RUNS, Viewer::OwnerToken, &[]));
+    assert_eq!(runs["runs"][0]["runId"], id.as_str());
+    assert_eq!(runs["runs"][0]["triggeredBy"], "login:admin-one");
+    let r = post(&ctx, ROUTE_RUN, admin(), json!({ "persist": false }));
+    assert_eq!(status_of(&r), 200, "{}", r.body);
+    assert_eq!(json_of(&r)["persisted"], false);
+    assert_eq!(json_of(&get(&ctx, ROUTE_RUNS, admin(), &[]))["runs"].as_array().expect("runs").len(), 1, "the on-demand run isn't logged");
+}
+
+// ── the Owner's setting ─────────────────────────────────────────────────
+
+fn setting_lines() -> Vec<(String, String)> {
+    k2_core::auth_audit::read_all()
+        .expect("the audit log")
+        .into_iter()
+        .filter(|l| l["event"] == SETTING_EVENT)
+        .map(|l| (l["user"].as_str().expect("user").to_string(), l["outcome"].as_str().expect("outcome").to_string()))
+        .collect()
+}
+
+/// §1.4: only the Owner turns compliance on or off and sets its days; each
+/// change is one `compliance-setting` line.
+#[test]
+fn compliance_setting_is_owner_only_and_audited() {
+    let e = Env::new();
+    let ctx = e.ctx();
+    for viewer in [admin(), member(), agent(WS_SALES), shell(WS_SALES), Viewer::ApiKey, Viewer::PassportOffVerb] {
+        let label = viewer.label();
+        let r = post(&ctx, ROUTE_SETTINGS, viewer, json!({ "enabled": true }));
+        assert_eq!(status_of(&r), 403, "{label}: {}", r.body);
+        assert!(!k2_core::app_settings::load().compliance.enabled, "{label} turned compliance on");
+    }
+    assert_eq!(status_of(&post(&ctx, ROUTE_SETTINGS, Viewer::Unrecognised, json!({ "enabled": true }))), 403);
+    assert!(setting_lines().iter().all(|(_, o)| o.starts_with("refused")), "{:?}", setting_lines());
+    let r = post(&ctx, ROUTE_SETTINGS, owner_login(), json!({ "enabled": true }));
+    assert_eq!(status_of(&r), 200, "{}", r.body);
+    assert_eq!(json_of(&r)["enabled"], true);
+    assert!(k2_core::app_settings::load().compliance.enabled);
+    assert!(
+        setting_lines().contains(&("login:owner-one".to_string(), "ok enabled false -> true".to_string())),
+        "{:?}",
+        setting_lines()
+    );
+    let r = post(&ctx, ROUTE_SETTINGS, Viewer::OwnerToken, json!({ "retentionDays": 400, "osPatchDays": 7 }));
+    assert_eq!(status_of(&r), 200, "{}", r.body);
+    let s = k2_core::app_settings::load().compliance;
+    assert_eq!((s.enabled, s.retention_days, s.os_patch_days), (true, 400, 7));
+    assert!(setting_lines().iter().any(|(u, o)| u == "owner-token" && o.contains("retentionDays 365 -> 400")), "{:?}", setting_lines());
+    // Unchanged: no line.
+    let n = setting_lines().len();
+    assert_eq!(json_of(&post(&ctx, ROUTE_SETTINGS, Viewer::OwnerToken, json!({ "enabled": true })))["changed"], false);
+    assert_eq!(setting_lines().len(), n);
+    // Bad input changes nothing.
+    for body in [json!({ "retentionDays": 10 }), json!({ "osPatchDays": 0 }), json!({ "enabled": "yes" }), json!({ "other": 1 }), json!({})] {
+        let r = post(&ctx, ROUTE_SETTINGS, Viewer::OwnerToken, body.clone());
+        assert_eq!(status_of(&r), 400, "{body}: {}", r.body);
+    }
+    let s = k2_core::app_settings::load().compliance;
+    assert_eq!((s.enabled, s.retention_days, s.os_patch_days), (true, 400, 7));
+}
+
+/// §1.4: the scheduler doesn't run by default, starts when the Owner turns
+/// compliance on and stops when it's turned off.
+#[test]
+fn compliance_setting_starts_and_stops_the_scheduler() {
+    let e = Env::new();
+    let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build().expect("a runtime");
+    let sched = Scheduler::new(Arc::clone(&e.engine), rt.handle().clone());
+    sched.apply(&k2_core::app_settings::load().compliance);
+    assert!(!sched.is_running(), "off by default");
+    assert!(!e.engine.env().store_root.exists(), "nothing written while off");
+    let ctx = Ctx { engine: &e.engine, scheduler: Some(&sched), vault: None };
+    assert_eq!(status_of(&post(&ctx, ROUTE_SETTINGS, Viewer::OwnerToken, json!({ "enabled": true }))), 200);
+    assert!(sched.is_running(), "turning on starts the scheduler");
+    assert_eq!(status_of(&post(&ctx, ROUTE_SETTINGS, Viewer::OwnerToken, json!({ "enabled": false }))), 200);
+    assert!(!sched.is_running(), "turning off stops it");
+}
+
+/// The generic settings write can't change `compliance` (any role, the
+/// owner token included); a reset to defaults is audited.
+#[test]
+fn compliance_generic_settings_update_cannot_change_compliance() {
+    let _e = Env::new();
+    use crate::settings_routes::{handle_settings_reset_as, handle_settings_update_as, SettingsActor};
+    for (actor, by) in [(SettingsActor::Owner, "owner-token"), (SettingsActor::Admin, "user:admin-one")] {
+        for body in [json!({ "compliance": { "enabled": true } }), json!({ "compliance": { "retentionDays": 400 } }), json!({ "compliance": null })] {
+            let r = handle_settings_update_as(body.to_string().as_bytes(), actor, by);
+            assert_eq!(status_of(&r), 403, "{by} {body}: {}", r.body);
+        }
+    }
+    let s = k2_core::app_settings::load().compliance;
+    assert_eq!(s, ComplianceSettings::default(), "nothing changed");
+    // A reset (the Owner) that turns it off is one compliance-setting line.
+    set_enabled(true);
+    let r = handle_settings_reset_as(SettingsActor::Owner, "owner-token");
+    assert_eq!(status_of(&r), 200, "{}", r.body);
+    assert!(!k2_core::app_settings::load().compliance.enabled);
+    assert!(setting_lines().iter().any(|(u, o)| u == "owner-token" && o.contains("reset to defaults: enabled true -> false")), "{:?}", setting_lines());
+}
+
+// ── purge [Steward] ─────────────────────────────────────────────────────
+
+fn purge_lines() -> Vec<(String, String)> {
+    k2_core::auth_audit::read_all()
+        .expect("the audit log")
+        .into_iter()
+        .filter(|l| l["event"] == PURGE_EVENT)
+        .map(|l| (l["user"].as_str().expect("user").to_string(), l["outcome"].as_str().expect("outcome").to_string()))
+        .collect()
+}
+
+/// Ask for a purge of `ids`; its id.
+fn ask_purge(ctx: &Ctx, viewer: Viewer, ids: &[&str], note: &str) -> (String, Value) {
+    let r = post(ctx, ROUTE_PURGE, viewer, json!({ "evidenceIds": ids, "reasonCode": "typed_password", "note": note }));
+    assert_eq!(status_of(&r), 202, "{}", r.body);
+    let v = json_of(&r);
+    assert_eq!(v["state"], "awaiting_confirmation");
+    assert_eq!(v["confirmAction"], PURGE_CONFIRM_ACTION);
+    (v["purgeId"].as_str().expect("purgeId").to_string(), v)
+}
+
+fn mint(action: &str, purge_id: &str, stamp: &str) -> String {
+    crate::vault::ensure_test_vault().confirm.mint(action, Some(purge_id), stamp, "local-auth")
+}
+
+fn has_evidence(e: &Env, id: &str) -> bool {
+    e.store().evidence(id).expect("read").is_some()
+}
+
+/// T-ROLE-23: an Admin, a Member, an agent and a shell tab can't purge;
+/// nothing is deleted and no purge is stored.
+#[test]
+fn t_role_23_purge_is_refused_below_the_owner() {
+    let e = Env::with_run();
+    let ctx = e.ctx();
+    let ev = e.evidence_of("agents.fixture");
+    for viewer in [admin(), member(), agent(WS_SALES), shell(WS_SALES), Viewer::ApiKey] {
+        let label = viewer.label();
+        let r = post(&ctx, ROUTE_PURGE, viewer, json!({ "evidenceIds": [ev], "reasonCode": "other" }));
+        assert_eq!(status_of(&r), 403, "{label}: {}", r.body);
+    }
+    assert!(has_evidence(&e, &ev));
+    assert!(purge_lines().iter().all(|(_, o)| o.starts_with("refused")), "{:?}", purge_lines());
+}
+
+/// T-ROLE-24: the Owner (login and owner token): nothing is deleted until
+/// a fresh confirm bound to that purge id; then it is, with the record.
+#[test]
+fn t_role_24_purge_deletes_only_after_a_fresh_confirm() {
+    for (viewer, stamp) in [(owner_login(), "connect:owner-one"), (Viewer::OwnerToken, "owner")] {
+        let e = Env::with_run();
+        let ctx = e.ctx();
+        let ev = e.evidence_of("agents.fixture");
+        let (pid, _) = ask_purge(&ctx, viewer.clone(), &[&ev], "found in a record");
+        assert!(has_evidence(&e, &ev), "nothing deleted on the request");
+        let r = post(&ctx, ROUTE_PURGE, viewer.clone(), json!({ "purgeId": pid }));
+        assert_eq!(status_of(&r), 403, "{}", r.body);
+        assert_eq!(json_of(&r)["error"]["code"], "vault_confirm_required");
+        assert!(has_evidence(&e, &ev));
+        assert_eq!(e.store().purge(&pid).expect("read").expect("stored").state, PurgeState::AwaitingConfirmation);
+        e.advance_ms(1_000);
+        let r = post(&ctx, ROUTE_PURGE, viewer.clone(), json!({ "purgeId": pid, "confirmToken": mint(PURGE_CONFIRM_ACTION, &pid, stamp) }));
+        assert_eq!(status_of(&r), 200, "{}", r.body);
+        let v = json_of(&r);
+        assert_eq!(v["state"], "done");
+        assert_eq!(v["evidenceIds"], json!([ev]));
+        assert_eq!(v["notReached"], json!(PURGE_NOT_REACHED));
+        assert!(!has_evidence(&e, &ev), "deleted after the confirm");
+        assert!(has_evidence(&e, &e.evidence_of("encryption.fixture")), "only the stored scope");
+        // The check now reads unknown, "removed by a purge".
+        let c = json_of(&get(&ctx, ROUTE_CHECK, Viewer::OwnerToken, &[("id", AGENTS_CHECK)]));
+        assert_eq!(c["status"], "unknown", "{c}");
+    }
+}
+
+/// T-ROLE-30: with the vault closed the purge is a 503 at either step, with
+/// no Owner-only fallback; nothing is deleted.
+#[test]
+fn t_role_30_purge_with_the_vault_closed_is_503() {
+    let e = Env::with_run();
+    let open = e.ctx();
+    let ev = e.evidence_of("agents.fixture");
+    let closed = Ctx { engine: &e.engine, scheduler: None, vault: None };
+    let r = post(&closed, ROUTE_PURGE, Viewer::OwnerToken, json!({ "evidenceIds": [ev], "reasonCode": "other" }));
+    assert_eq!(status_of(&r), 503, "{}", r.body);
+    assert_eq!(json_of(&r)["error"]["code"], "vault_closed");
+    let (pid, _) = ask_purge(&open, Viewer::OwnerToken, &[&ev], "");
+    let r = post(&closed, ROUTE_PURGE, Viewer::OwnerToken, json!({ "purgeId": pid, "confirmToken": mint(PURGE_CONFIRM_ACTION, &pid, "owner") }));
+    assert_eq!(status_of(&r), 503, "{}", r.body);
+    assert!(has_evidence(&e, &ev));
+}
+
+/// T-ROLE-31: a reused token, an expired one, one bound to another purge
+/// id, another action or another person are each refused; nothing deleted.
+#[test]
+fn t_role_31_purge_confirm_tokens_are_single_use_and_bound() {
+    let e = Env::with_run();
+    let ctx = e.ctx();
+    let ev = e.evidence_of("agents.fixture");
+    let other_ev = e.evidence_of("encryption.fixture");
+    let (pid, _) = ask_purge(&ctx, Viewer::OwnerToken, &[&ev], "");
+    let (other_pid, _) = ask_purge(&ctx, Viewer::OwnerToken, &[&other_ev], "");
+    let confirm = |token: String| post(&ctx, ROUTE_PURGE, Viewer::OwnerToken, json!({ "purgeId": pid, "confirmToken": token }));
+    for (why, token) in [
+        ("another purge id", mint(PURGE_CONFIRM_ACTION, &other_pid, "owner")),
+        ("another action", mint("reveal", &pid, "owner")),
+        ("another person", mint(PURGE_CONFIRM_ACTION, &pid, "connect:owner-one")),
+        ("not a token", "k2vc_nothing".to_string()),
+    ] {
+        let r = confirm(token);
+        assert_eq!(status_of(&r), 403, "{why}: {}", r.body);
+        assert!(has_evidence(&e, &ev), "{why}");
+    }
+    let t = mint(PURGE_CONFIRM_ACTION, &pid, "owner");
+    crate::vault::ensure_test_vault().confirm.expire_all();
+    assert_eq!(status_of(&confirm(t)), 403, "older than 60 s");
+    assert!(has_evidence(&e, &ev));
+    let t = mint(PURGE_CONFIRM_ACTION, &pid, "owner");
+    assert_eq!(status_of(&confirm(t.clone())), 200);
+    assert!(!has_evidence(&e, &ev));
+    assert_eq!(status_of(&confirm(t)), 403, "single use");
+    assert!(has_evidence(&e, &other_ev), "the other purge is still waiting");
+}
+
+/// T-ROLE-32: a purge left unconfirmed past 10 minutes ends `expired`,
+/// deletes nothing, and a later confirm (or a confirm sheet) is refused.
+#[test]
+fn t_role_32_unconfirmed_purges_expire() {
+    let e = Env::with_run();
+    let ctx = e.ctx();
+    let ev = e.evidence_of("agents.fixture");
+    let (pid, _) = ask_purge(&ctx, Viewer::OwnerToken, &[&ev], "");
+    e.advance_ms(k2_core::compliance::store::PURGE_TTL_MS + 1_000);
+    let now = (e.engine.env().now)();
+    assert!(confirm_reason_at(&e.engine.env().store_root, now, Some(&pid)).is_err(), "no confirm sheet for an expired purge");
+    let r = post(&ctx, ROUTE_PURGE, Viewer::OwnerToken, json!({ "purgeId": pid, "confirmToken": mint(PURGE_CONFIRM_ACTION, &pid, "owner") }));
+    assert_eq!(status_of(&r), 410, "{}", r.body);
+    assert_eq!(e.store().purge(&pid).expect("read").expect("stored").state, PurgeState::Expired);
+    assert!(has_evidence(&e, &ev));
+}
+
+/// T-ROLE-33: a purge asked for with the owner token says so in the confirm
+/// text, and its record has `via_owner_token`.
+#[test]
+fn t_role_33_owner_token_purges_are_flagged() {
+    let e = Env::with_run();
+    let ctx = e.ctx();
+    let ev = e.evidence_of("agents.fixture");
+    let (pid, v) = ask_purge(&ctx, Viewer::OwnerToken, &[&ev], "");
+    let text = v["confirmText"].as_str().expect("confirmText");
+    assert!(text.contains("Asked with the owner token, which an agent may hold. Confirm only if you asked for it."), "{text}");
+    assert_eq!(v["viaOwnerToken"], true);
+    assert!(e.store().purge(&pid).expect("read").expect("stored").via_owner_token);
+    let (_, v) = ask_purge(&ctx, owner_login(), &[&ev], "");
+    let text = v["confirmText"].as_str().expect("confirmText");
+    assert!(text.ends_with("Asked by login owner-one."), "{text}");
+    assert_eq!(v["viaOwnerToken"], false);
+}
+
+/// T-ROLE-34: a confirm call that sends anything but `purgeId` and
+/// `confirmToken` is a 400 and deletes nothing; a correct confirm then
+/// deletes only the stored scope.
+#[test]
+fn t_role_34_purge_confirm_scope_is_only_the_stored_purge() {
+    let e = Env::with_run();
+    let ctx = e.ctx();
+    let ev = e.evidence_of("agents.fixture");
+    let other_ev = e.evidence_of("encryption.fixture");
+    let (pid, _) = ask_purge(&ctx, Viewer::OwnerToken, &[&ev], "");
+    for extra in [
+        json!({ "evidenceIds": [other_ev] }),
+        json!({ "collector": "encryption.fixture" }),
+        json!({ "reasonCode": "other" }),
+        json!({ "note": "more" }),
+        json!({ "label": "anything" }),
+    ] {
+        let mut body = json!({ "purgeId": pid, "confirmToken": mint(PURGE_CONFIRM_ACTION, &pid, "owner") });
+        for (k, v) in extra.as_object().expect("object") {
+            body[k] = v.clone();
+        }
+        let r = post(&ctx, ROUTE_PURGE, Viewer::OwnerToken, body.clone());
+        assert_eq!(status_of(&r), 400, "{body}: {}", r.body);
+        assert!(has_evidence(&e, &ev) && has_evidence(&e, &other_ev), "{body}: nothing deleted");
+    }
+    let r = post(&ctx, ROUTE_PURGE, Viewer::OwnerToken, json!({ "purgeId": pid, "confirmToken": mint(PURGE_CONFIRM_ACTION, &pid, "owner") }));
+    assert_eq!(status_of(&r), 200, "{}", r.body);
+    assert!(!has_evidence(&e, &ev));
+    assert!(has_evidence(&e, &other_ev), "only the stored scope");
+}
+
+/// T-ROLE-35: the confirm text (the route's reply and the vault sheet) is
+/// built from the stored purge only: what, counts, reason code, who; no
+/// client text, no note.
+#[test]
+fn t_role_35_purge_confirm_text_comes_from_the_stored_purge() {
+    let e = Env::with_run();
+    let ctx = e.ctx();
+    let ev = e.evidence_of("agents.fixture");
+    let r = post(&ctx, ROUTE_PURGE, owner_login(), json!({ "evidenceIds": [ev], "reasonCode": "secret_value", "label": "CLIENT-LABEL" }));
+    assert_eq!(status_of(&r), 400, "a request with client text is refused: {}", r.body);
+    let (pid, v) = ask_purge(&ctx, owner_login(), &[&ev], "NOTE-TEXT-in-the-request");
+    let text = v["confirmText"].as_str().expect("confirmText").to_string();
+    assert!(!text.contains("NOTE-TEXT"), "{text}");
+    assert!(text.starts_with(&format!("Remove 1 evidence item ({ev};")), "{text}");
+    assert!(text.contains("Reason: typed_password."), "{text}");
+    assert!(text.contains("1 blob"), "{text}");
+    let now = (e.engine.env().now)();
+    assert_eq!(confirm_reason_at(&e.engine.env().store_root, now, Some(&pid)).expect("pending"), text);
+    // The vault's chain reads the daemon's own store: the same words.
+    assert_eq!(confirm_reason(PURGE_CONFIRM_ACTION, Some(&pid)).expect("our action").expect("pending"), text);
+    assert!(confirm_reason("reveal", Some(&pid)).is_none(), "other actions aren't ours");
+    assert!(confirm_reason(PURGE_CONFIRM_ACTION, Some("cp_nothing")).expect("our action").is_err(), "no token for a purge that isn't pending");
+}
+
+/// T-ROLE-36: a confirmed purge's `compliance-purge` line has the purge id,
+/// who, the owner-token flag, the reason code and the counts; its note is
+/// in neither `auth-audit.jsonl` nor `.1`.
+#[test]
+fn t_role_36_purge_note_never_reaches_auth_audit() {
+    let e = Env::with_run();
+    let ctx = e.ctx();
+    let ev = e.evidence_of("agents.fixture");
+    let canary = "CANARY-7f3a91-purge-note";
+    let (pid, _) = ask_purge(&ctx, owner_login(), &[&ev], canary);
+    let r = post(&ctx, ROUTE_PURGE, owner_login(), json!({ "purgeId": pid, "confirmToken": mint(PURGE_CONFIRM_ACTION, &pid, "connect:owner-one") }));
+    assert_eq!(status_of(&r), 200, "{}", r.body);
+    let lines = purge_lines();
+    let done = lines.iter().find(|(_, o)| o.starts_with("done ")).unwrap_or_else(|| panic!("no done line: {lines:?}"));
+    assert_eq!(done.0, "login:owner-one");
+    for part in [pid.as_str(), "viaOwnerToken=false", "reason=typed_password", "evidence=1", "blobs=1", "results="] {
+        assert!(done.1.contains(part), "{part} in {}", done.1);
+    }
+    for path in [k2_core::auth_audit::path(), k2_core::auth_audit::rotated_path()] {
+        let text = std::fs::read_to_string(&path).unwrap_or_default();
+        assert!(!text.contains(canary), "{} holds the note", path.display());
+    }
+    assert_eq!(e.store().purge(&pid).expect("read").expect("stored").note.as_deref(), Some(canary), "the note stays in compliance_purges");
+}

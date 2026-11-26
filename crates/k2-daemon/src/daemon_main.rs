@@ -1798,6 +1798,10 @@ async fn async_main() {
     // Postal (Beta): the network loop, once the DB and vault are up; it
     // idles while the switch is off.
     crate::postal_net::start();
+    // SOC 2 report card (B-4): the compliance engine and its scheduler. Off
+    // by default: nothing starts and nothing is written until the Owner
+    // turns compliance on (`POST /cli/compliance/settings`).
+    crate::compliance_routes::boot();
     boot_status::set_ready();
     boot_clock.ready();
     // R1 slice 10: the k5 CLI's usage counts reach their table every 60 s

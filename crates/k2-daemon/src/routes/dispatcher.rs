@@ -8692,6 +8692,8 @@ async fn handle_one_request(
         p if p == crate::kit_explain_route::ROUTE => if crate::kit_explain_route::serve_tcp(&mut *stream, &mut buf, is_post, &path, &query, bearer_token.as_deref(), state.token.as_str()).await { return DispatchOutcome::Done; },
         // SOC 2 report card B-7: the person an agent acts for (`crate::agent_principal::serve_tcp`; POST only, never a passport or shell tab).
         p if p == crate::agent_principal::ROUTE => if crate::agent_principal::serve_tcp(&mut *stream, &mut buf, is_post, &query, bearer_token.as_deref(), state.token.as_str()).await { return DispatchOutcome::Done; },
+        // SOC 2 report card B-4: `/cli/compliance/*` (`crate::compliance_routes::serve_tcp`; the role filter and the purge's in-person confirm live in the handler).
+        p if crate::compliance_routes::is_route(p) => if crate::compliance_routes::serve_tcp(&mut *stream, &mut buf, is_post, p, &query, bearer_token.as_deref(), state.token.as_str()).await { return DispatchOutcome::Done; },
         // Agent Isolation M2 B4: `k2 agent isolation layout on|off|status` (`crate::agent_isolation_layout::serve_tcp`).
         p if p == crate::agent_isolation_layout::ROUTE => if crate::agent_isolation_layout::serve_tcp(&mut *stream, &mut buf, is_post, &path, &query, bearer_token.as_deref(), state.token.as_str()).await { return DispatchOutcome::Done; },
         // App runtime stage 1 (prd-k2-app-runtime-v1 §8.5). Dark (404) until

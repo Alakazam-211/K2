@@ -238,6 +238,8 @@ pub const VOICE_CHAT_PUBLIC: &[&str] = &[
 // path. Add a row in its area's file.
 #[path = "policy/app.rs"]
 mod rows_app;
+#[path = "policy/compliance.rs"]
+mod rows_compliance;
 #[path = "policy/compute.rs"]
 mod rows_compute;
 #[path = "policy/core.rs"]
@@ -263,8 +265,8 @@ mod rows_zen;
 /// compiled: a row out of order in its file, or a path listed twice, fails
 /// the build.
 pub const ROUTES: &[Route] = &MERGED;
-const PARTS: &[&[Route]] = &[rows_app::ROWS, rows_compute::ROWS, rows_core::ROWS, rows_home_chat::ROWS, rows_mail::ROWS, rows_postal::ROWS, rows_sew::ROWS, rows_skin::ROWS, rows_vault::ROWS, rows_zen::ROWS];
-const TOTAL: usize = rows_app::ROWS.len() + rows_compute::ROWS.len() + rows_core::ROWS.len() + rows_home_chat::ROWS.len() + rows_mail::ROWS.len() + rows_postal::ROWS.len() + rows_sew::ROWS.len() + rows_skin::ROWS.len() + rows_vault::ROWS.len() + rows_zen::ROWS.len();
+const PARTS: &[&[Route]] = &[rows_app::ROWS, rows_compliance::ROWS, rows_compute::ROWS, rows_core::ROWS, rows_home_chat::ROWS, rows_mail::ROWS, rows_postal::ROWS, rows_sew::ROWS, rows_skin::ROWS, rows_vault::ROWS, rows_zen::ROWS];
+const TOTAL: usize = rows_app::ROWS.len() + rows_compliance::ROWS.len() + rows_compute::ROWS.len() + rows_core::ROWS.len() + rows_home_chat::ROWS.len() + rows_mail::ROWS.len() + rows_postal::ROWS.len() + rows_sew::ROWS.len() + rows_skin::ROWS.len() + rows_vault::ROWS.len() + rows_zen::ROWS.len();
 const MERGED: [Route; TOTAL] = merge_rows(PARTS);
 
 /// The row files merged into one table sorted by path.

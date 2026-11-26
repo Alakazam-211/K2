@@ -1021,6 +1021,17 @@ mod unix_impl {
                 let who = crate::compute_routes::who_from_cell(this_session_id, principal);
                 from_cli(crate::capabilities::handle(who, params))
             }
+            // SOC 2 report card B-4: the card, one check and one evidence
+            // item, this passport's own lines only (the role filter in
+            // `compliance_routes`). Reads: GET only. `run`, `runs`,
+            // `settings` and `purge` are not agent verbs and have no arm.
+            p if crate::compliance_routes::AGENT_ROUTES.contains(&p) => {
+                if is_post {
+                    return from_cli(crate::cli_response::CliResponse::method_not_allowed());
+                }
+                let viewer = crate::compliance_routes::viewer_from_cell(this_session_id, principal);
+                from_cli(crate::compliance_routes::handle(p, viewer, false, b"", params, "cell"))
+            }
             // 0.46.17: `k2 explain <kit id>` from a K2 terminal, the Markdown
             // kit's page. A read: GET only, Board files on or off.
             p if p == crate::kit_explain_route::ROUTE => {
@@ -2753,6 +2764,42 @@ mod unix_impl {
             assert!(!unserved, "a served handler's answer ({status} {body}) must not count as 'no handler ran'");
             let ((_, _, _), unserved) = dispatch_cell_verb_flagged("GET", "/cli/capabilities", &none, b"", &principal(), "sid-t2");
             assert!(!unserved, "the flag never leaks from an earlier call on this thread");
+        }
+
+        /// SOC 2 report card B-4 (T-ROLE-21): the three compliance reads are
+        /// served on the cell socket; `run`, `runs`, `settings` and `purge`
+        /// (exact, with a query, or as a longer path) are neither agent
+        /// verbs nor served here.
+        #[test]
+        fn cell_serves_only_the_three_compliance_reads() {
+            let _home = crate::test_support::TempHome::new();
+            let _db = k2_core::db::scoped_for_test();
+            let none = HashMap::new();
+            for path in crate::compliance_routes::AGENT_ROUTES {
+                assert!(crate::session_token::is_agent_verb(path), "{path}");
+                let ((status, _, body), unserved) = dispatch_cell_verb_flagged("GET", path, &none, b"", &principal(), "sid-compliance");
+                assert!(!unserved, "{path}: {status} {body}");
+                assert!(!body.contains(NOT_SERVED_HERE), "{path}: {status} {body}");
+                let ((status, _, _), _) = dispatch_cell_verb_flagged("POST", path, &none, b"{}", &principal(), "sid-compliance");
+                assert_eq!(status, "405 Method Not Allowed", "{path}");
+            }
+            for path in [
+                crate::compliance_routes::ROUTE_RUN,
+                crate::compliance_routes::ROUTE_RUNS,
+                crate::compliance_routes::ROUTE_SETTINGS,
+                crate::compliance_routes::ROUTE_PURGE,
+            ] {
+                for form in [path.to_string(), format!("{path}/x"), format!("{path}?scope=all")] {
+                    assert!(!crate::session_token::is_agent_verb(&form), "{form} must not be an agent verb");
+                    for method in ["GET", "POST"] {
+                        let ((status, _, body), unserved) = dispatch_cell_verb_flagged(method, &form, &none, b"{}", &principal(), "sid-compliance");
+                        // A GET to a POST-only row is the socket's own 405,
+                        // before any handler; everything else is unserved.
+                        let refused_get = method == "GET" && status == "405 Method Not Allowed" && body.contains("POST required");
+                        assert!(unserved || refused_get, "{method} {form} must not be served on the cell socket: {status} {body}");
+                    }
+                }
+            }
         }
 
         // ── awareness body re-stamp (identity from principal, not body) ──

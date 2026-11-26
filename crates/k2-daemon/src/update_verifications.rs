@@ -71,6 +71,28 @@ pub(crate) fn login_actor(username: &str) -> String {
     }
 }
 
+/// Why a start job's check didn't pass: its `update_verifications` result,
+/// the signing key when the signature had verified, and the job's error.
+pub(crate) struct CheckFailed {
+    pub(crate) result: &'static str,
+    pub(crate) key_id: Option<String>,
+    pub(crate) error: String,
+}
+
+pub(crate) fn check_failed(result: &'static str, key_id: Option<String>, error: impl Into<String>) -> CheckFailed {
+    CheckFailed { result, key_id, error: error.into() }
+}
+
+/// Write the row for one outcome of a start job's check
+/// (`update_routes::run_download_stage_with`), before the job moves on or
+/// fails: `ok` with the signing key, or the failure's own result.
+pub(crate) fn record_check(job_id: &str, version: &str, checked: &Result<(Vec<u8>, String), CheckFailed>) {
+    match checked {
+        Ok((_, key_id)) => record_start(job_id, version, store::RESULT_OK, Some(key_id.as_str())),
+        Err(f) => record_start(job_id, version, f.result, f.key_id.as_deref()),
+    }
+}
+
 /// Write the start job's row for `job_id` (`result` is one of the store's
 /// `start_job` results). Who started it and when come from the job.
 pub(crate) fn record_start(job_id: &str, version: &str, result: &str, sig_key_id: Option<&str>) {
@@ -116,7 +138,7 @@ pub fn after_db_open() {
 /// Set `applied_at` on the rows of the jobs that came back `done` on
 /// `running`. Returns how many rows were set.
 pub(crate) fn mark_done_jobs_applied(running: &str) -> usize {
-    let ids = crate::update_routes::done_job_ids(running);
+    let ids = done_job_ids(running);
     if ids.is_empty() {
         return 0;
     }
@@ -133,6 +155,19 @@ pub(crate) fn mark_done_jobs_applied(running: &str) -> usize {
         }
     }
     n
+}
+
+/// The jobs read back after the restart as `done` on `running` (the
+/// update they started is the version now running).
+pub(crate) fn done_job_ids(running: &str) -> Vec<String> {
+    use crate::update_routes::{jobs, Phase};
+    jobs()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .values()
+        .filter(|j| j.phase == Phase::Done && j.target_known && j.target_version == running)
+        .map(|j| j.job_id.clone())
+        .collect()
 }
 
 #[cfg(target_os = "macos")]

@@ -441,7 +441,7 @@ impl Job {
 
 /// Process-wide job registry. Keyed by `job_id`. A single in-flight
 /// update at a time is the expected use, but the map supports more.
-fn jobs() -> &'static StdMutex<std::collections::HashMap<String, Job>> {
+pub(crate) fn jobs() -> &'static StdMutex<std::collections::HashMap<String, Job>> {
     static JOBS: OnceLock<StdMutex<std::collections::HashMap<String, Job>>> = OnceLock::new();
     JOBS.get_or_init(|| StdMutex::new(std::collections::HashMap::new()))
 }
@@ -471,18 +471,6 @@ pub fn staged_target_version() -> Option<String> {
         .filter_map(|j| Semver::parse(&j.target_version).map(|v| (v, j.target_version.clone())))
         .max_by(|a, b| a.0.cmp(&b.0))
         .map(|(_, v)| v)
-}
-
-/// B-6: the jobs read back after the restart as `done` on `running` (the
-/// update they started is the version now running).
-pub(crate) fn done_job_ids(running: &str) -> Vec<String> {
-    jobs()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .values()
-        .filter(|j| j.phase == Phase::Done && j.target_known && j.target_version == running)
-        .map(|j| j.job_id.clone())
-        .collect()
 }
 
 /// Snapshot a job's state for the status route.
@@ -1303,18 +1291,6 @@ fn run_download_stage(job_id: &str, artifact: &Artifact, version: &str) {
     run_download_stage_with(k2_release_keys::UPDATER_KEYS, &fetch_bytes, job_id, artifact, version)
 }
 
-/// Why a start job's check didn't pass: its `update_verifications` result,
-/// the signing key when the signature had verified, and the job's error.
-struct CheckFailed {
-    result: &'static str,
-    key_id: Option<String>,
-    error: String,
-}
-
-fn check_failed(result: &'static str, key_id: Option<String>, error: impl Into<String>) -> CheckFailed {
-    CheckFailed { result, key_id, error: error.into() }
-}
-
 /// Download the binary and its `.sig2`, verify the signature with `keys`
 /// (MANDATORY), then the SHA-256. `Ok((binary, signing key id))` only when
 /// both pass.
@@ -1324,7 +1300,8 @@ fn fetch_and_verify(
     job_id: &str,
     artifact: &Artifact,
     version: &str,
-) -> Result<(Vec<u8>, String), CheckFailed> {
+) -> Result<(Vec<u8>, String), crate::update_verifications::CheckFailed> {
+    use crate::update_verifications::check_failed;
     use k2_core::update_verifications as uv;
     // SS4: only the U2/U3 signature counts. A manifest without `sig2` is a
     // release before 0.46.6 (or a broken publish): refuse before
@@ -1381,15 +1358,11 @@ pub(crate) fn run_download_stage_with(
     artifact: &Artifact,
     version: &str,
 ) {
-    let bin = match fetch_and_verify(keys, fetch, job_id, artifact, version) {
-        Ok((bin, key_id)) => {
-            crate::update_verifications::record_start(job_id, version, k2_core::update_verifications::RESULT_OK, Some(&key_id));
-            bin
-        }
-        Err(f) => {
-            crate::update_verifications::record_start(job_id, version, f.result, f.key_id.as_deref());
-            return fail_job(job_id, f.error);
-        }
+    let checked = fetch_and_verify(keys, fetch, job_id, artifact, version);
+    crate::update_verifications::record_check(job_id, version, &checked);
+    let bin = match checked {
+        Ok((bin, _)) => bin,
+        Err(f) => return fail_job(job_id, f.error),
     };
 
     // Write the verified binary into the job stage dir (0755).

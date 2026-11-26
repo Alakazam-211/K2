@@ -230,3 +230,136 @@ fn sample_cards_live_in_the_agents_own_room_and_only_write_the_record() {
     let bad = post_json(crate::card_sample::ROUTE, &passport_params(&project_id, &handle), serde_json::json!({ "kind": "payment" }));
     assert_error_code(&bad, "400 Bad Request", "usage");
 }
+
+fn guest_pass(project_id: &str, principal: &str) -> SkinPass {
+    SkinPass {
+        id: format!("t-{}", uuid::Uuid::new_v4()),
+        principal_id: Some(principal.to_string()),
+        username: "dana-guest".into(),
+        caps: vec![k2_core::skin::CAP_THREAD_READ.into(), k2_core::skin::CAP_THREAD_POST.into()],
+        rooms: vec![project_id.to_string()],
+        session: true,
+        room_policy: [(project_id.to_string(), vec![k2_core::skin::CAP_THREAD_READ.to_string(), k2_core::skin::CAP_THREAD_POST.to_string()])]
+            .into_iter()
+            .collect(),
+        app: "shop".into(),
+        room_paths: Default::default(),
+        expires_at: None,
+        chat: false,
+    }
+}
+
+fn settings_card(project_id: &str, conv: &str) -> String {
+    let action = overlay::CardAction {
+        id: "folder.trust".into(),
+        params: serde_json::json!({ "path": "/srv/hidden-folder-name" }),
+        dedupe: format!("d-{}", uuid::Uuid::new_v4()),
+        result: None,
+        view: None,
+    };
+    let db = k2_core::db::shared();
+    let conn = db.lock();
+    let (item, _) = overlay::post_choice_with_action(&conn, conv, project_id, "k2", "k2", "Trust the folder hidden-folder-name?", vec!["Trust".into(), "Not now".into()], false, None, Some(action))
+        .expect("post a K2 settings card");
+    item.id
+}
+
+/// T-APP-1, T-APP-2, T-APP-3, T-APP-5: a guest with `cards=3` sees a
+/// general card it may answer and answers it (an `app_user` row, no name);
+/// an admin card in the same room reaches it as the stub (no prompt, names
+/// or options), and without `cards=3` is dropped as before; answering the
+/// admin card's id is 403 `action_card_person_only` with `required:
+/// "admin"`; `cards.pending` lists only this guest's waiting general cards.
+#[test]
+fn app_users_answer_general_cards_and_see_admin_cards_as_a_stub() {
+    let _home_lock = crate::test_support::lock_home();
+    let handle = format!("tierapp{}", &uuid::Uuid::new_v4().to_string()[..8]);
+    let (project_id, _) = seed(&handle);
+    let conv = uuid::Uuid::new_v4().to_string();
+    pin(&project_id, &conv);
+    let pass = guest_pass(&project_id, "p-guest-1");
+    let general = json_body(&ask(&project_id, &handle))["id"].as_str().expect("id").to_string();
+    let admin = settings_card(&project_id, &conv);
+
+    let page = |cards: &str| {
+        let mut p = params_of(&[("addr", handle.as_str())]);
+        if !cards.is_empty() {
+            p.insert("cards".into(), cards.into());
+        }
+        with_request_skin(Some(pass.clone()), || json_body(&dispatch("/cli/thread", &p).expect("GET thread")))
+    };
+    let v3 = page("3");
+    let items = v3["items"].as_array().expect("items");
+    let g = items.iter().find(|i| i["id"] == general.as_str()).expect("the general card");
+    assert_eq!((g["doc"]["cardTier"].as_str(), g["doc"]["cardKind"].as_str(), g["doc"]["canAnswer"].as_bool()), (Some("general"), Some("choose"), Some(true)), "{g}");
+    let a = items.iter().find(|i| i["id"] == admin.as_str()).expect("the admin card's place");
+    let stub = a["doc"].to_string();
+    assert_eq!(a["doc"]["kind"], crate::card_view::STUB_KIND, "{stub}");
+    for leak in ["hidden-folder-name", "Trust", "folder.trust", handle.as_str()] {
+        assert!(!stub.contains(leak), "the stub leaks {leak}: {stub}");
+    }
+    let old = page("");
+    assert!(old["items"].as_array().expect("items").iter().all(|i| i["id"] != admin.as_str()), "without cards=3 the admin card is dropped as before");
+
+    // cards.pending: this guest's waiting general card, never the admin one.
+    let pending = crate::cards_routes::pending(&crate::compute_routes::Who::Wrong, Some(&pass));
+    let pv = json_body(&pending);
+    let ids: Vec<&str> = pv["cards"].as_array().expect("cards").iter().filter_map(|c| c["id"].as_str()).collect();
+    assert!(ids.contains(&general.as_str()) && !ids.contains(&admin.as_str()), "{pv}");
+
+    // The admin card's id: refused, saying who answers it.
+    let r = with_request_skin(Some(pass.clone()), || post_json("/cli/thread/answer", &HashMap::new(), serde_json::json!({ "addr": handle, "id": admin, "answer": "Trust" })));
+    assert_error_code(&r, "403 Forbidden", "action_card_person_only");
+    assert_eq!(json_body(&r)["error"]["required"], "admin");
+
+    // The general card: answered by the App user, one row, no name.
+    let shown = g["doc"]["shownSha256"].as_str().expect("shown").to_string();
+    let r = with_request_skin(Some(pass.clone()), || {
+        post_json("/cli/thread/answer", &HashMap::new(), serde_json::json!({ "addr": handle, "id": general, "answer": "Ship", "shownSha256": shown, "client": "app" }))
+    });
+    assert_eq!(r.status, "200 OK", "{}", r.body);
+    let rows = rows_for(&general);
+    assert_eq!(rows.len(), 1);
+    let d = &rows[0].data;
+    assert_eq!((d.approver_kind.as_str(), d.approver_id.as_str(), d.approver_name.as_deref()), ("app_user", "app:shop:p-guest-1", None));
+    assert_eq!((d.auth_method.as_str(), d.surface.as_str(), d.surface_source.as_str(), d.place.as_str(), d.shown_confirmed), ("app_session", "app", "observed", "app", 1));
+}
+
+/// T-AUD-7 (direct form, K5's addition): a person's direct switch ON
+/// writes `set_directly` (until revoked); OFF writes `revoked` naming that
+/// row; the original row is never touched (byte-compare). A card's own
+/// apply writes no direct row.
+#[test]
+fn direct_switch_changes_write_set_directly_then_revoked() {
+    let _home_lock = crate::test_support::lock_home();
+    let (_handle, project_id) = room("tiersw");
+    let set = |on: bool, ingress: &str| {
+        crate::sidecar_routes::handle(
+            "/cli/agent-access/set",
+            crate::sidecar_routes::Caller::Owner,
+            serde_json::json!({ "workspace": project_id, "toggle": "chat_refresh", "value": on }).to_string().as_bytes(),
+            &HashMap::new(),
+            ingress,
+        )
+    };
+    let mine = |all: Vec<ca::Row>| -> Vec<ca::Row> { all.into_iter().filter(|r| r.data.target_workspace_id.as_deref() == Some(project_id.as_str())).collect() };
+    let r = set(true, "loopback");
+    assert_eq!(r.status, "200 OK", "{}", r.body);
+    let rows = mine(all_rows());
+    assert_eq!(rows.len(), 1, "one set_directly row");
+    let on_row = rows[0].clone();
+    assert_eq!((on_row.data.event.as_str(), on_row.data.grant.as_str(), on_row.data.action.as_deref()), ("set_directly", "until_revoked", Some("chat.refresh")));
+    assert_eq!(on_row.data.approver_kind, "owner_token");
+    let r = set(false, "loopback");
+    assert_eq!(r.status, "200 OK", "{}", r.body);
+    let rows = mine(all_rows());
+    assert_eq!(rows.len(), 2);
+    let off = &rows[1].data;
+    assert_eq!((off.event.as_str(), off.revokes_row_id.as_deref(), off.revoke_via.as_deref()), ("revoked", Some(on_row.row_id.as_str()), Some("settings")));
+    assert_eq!((off.revoked_at, off.revoked_by.as_deref()), (Some(off.at), Some("owner")));
+    assert_eq!(serde_json::to_string(&rows[0]).expect("json"), serde_json::to_string(&on_row).expect("json"), "the original row is untouched");
+    let n = all_rows().len();
+    let r = set(true, "permission-card");
+    assert_eq!(r.status, "200 OK", "{}", r.body);
+    assert_eq!(all_rows().len(), n, "a card's own apply is recorded by the card's row");
+}

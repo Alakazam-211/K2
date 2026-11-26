@@ -493,7 +493,25 @@ fn both(out: &mut Out, view_name: &str, state: &str, doc: &OverlayDoc, viewer: &
     assert!(doc.is_action_card(), "a permission card is an action card (every guest path drops it)");
     let c2 = view::project(doc, viewer, k2_core::permission::CARDS_CONTRACT);
     out.put(view_name, state, "cards2", "doc", doc_json(&c2, real, fixed, answered));
+    // cards=3 (prd-permission-card-tiers-v1 §9.2): the cards=2 doc plus the
+    // tier fields, or the stub for a person below Admin (on the fixed clock).
+    let looker = crate::card_view::Looker::Person(viewer);
+    let c3 = if crate::card_view::stubbed(doc, looker) {
+        stub_sample(doc, real, fixed)
+    } else {
+        let mut v = doc_json(&c2, real, fixed, answered);
+        crate::card_view::decorate_at(&mut v, doc, looker, T0);
+        v
+    };
+    out.put(view_name, state, "cards3", "doc", c3);
     fallback(out, view_name, state, doc, viewer, real, fixed, answered);
+}
+
+/// The admin-card stub on the fixed clock and ids.
+fn stub_sample(doc: &OverlayDoc, real: &str, fixed: &str) -> Value {
+    let mut s = crate::card_view::stub_at(doc, T0);
+    s["createdAt"] = json!(T0);
+    fix_ids(s, real, fixed)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -506,7 +524,9 @@ fn response(out: &mut Out, case: &str, status: u16, body: Value, real: &str, fix
     out.put("answer", case, "response", "http", json!({ "status": status, "body": fix_ids(body, real, fixed) }));
 }
 
-fn guest_hidden(out: &mut Out, state: &str) {
+fn guest_hidden(out: &mut Out, state: &str, doc: &OverlayDoc, real: &str, fixed: &str) {
+    // With cards=3 an App user gets the stub in the card's place.
+    out.put("guest", state, "cards3", "doc", stub_sample(doc, real, fixed));
     out.put(
         "guest",
         state,
@@ -516,8 +536,8 @@ fn guest_hidden(out: &mut Out, state: &str) {
             "doc": null,
             "rule": "App guests never receive a permission card on any path: not on GET /cli/thread (page, delta), \
                      POST /cli/thread/catchup, WS /cli/overlay/events, WS /cli/thread/stream or \
-                     GET /cli/thread/latest, whatever `cards` they send. The item is left out (a seq gap), \
-                     never drawn as text.",
+                     GET /cli/thread/latest. Without cards=3 the item is left out (a seq gap), never drawn as \
+                     text; with cards=3 a stub that names nothing takes its place (guest__<state>__cards3.json).",
         }),
     );
 }
@@ -601,7 +621,7 @@ fn click_samples(out: &mut Out) {
     both(out, "asker", "pending", &d, &dana(), &card, CARD_ID, at);
     both(out, "member", "pending", &d, &lee(), &card, CARD_ID, at);
     fallback(out, "agent", "pending", &d, &agent(&w), &card, CARD_ID, at);
-    guest_hidden(out, "pending");
+    guest_hidden(out, "pending", &d, &card, CARD_ID);
     frames(out, &w, &card, "pending");
     drop(w);
 
@@ -618,7 +638,7 @@ fn click_samples(out: &mut Out) {
     both(out, "asker", "approved", &d, &dana(), &card, CARD_ID, at);
     both(out, "member", "approved", &d, &lee(), &card, CARD_ID, at);
     fallback(out, "agent", "approved", &d, &agent(&w), &card, CARD_ID, at);
-    guest_hidden(out, "approved");
+    guest_hidden(out, "approved", &d, &card, CARD_ID);
     frames(out, &w, &card, "approved");
     drop(w);
 
@@ -984,38 +1004,38 @@ fn permission_samples_match_the_golden_files() {
 /// its view says.
 fn check_coverage(produced: &BTreeMap<String, String>) {
     for (view, state, forms) in [
-        ("approver-click", "pending", &["cards2", "fallback", "item", "ws"][..]),
-        ("approver-click", "approved", &["cards2", "fallback", "item", "ws"][..]),
-        ("approver-confirm", "pending", &["cards2", "fallback"][..]),
-        ("approver-confirm", "approved", &["cards2", "fallback"][..]),
-        ("asker", "pending", &["cards2", "fallback"][..]),
-        ("asker", "approved", &["cards2", "fallback"][..]),
-        ("member", "pending", &["cards2", "fallback"][..]),
-        ("member", "approved", &["cards2", "fallback"][..]),
-        ("approver-admin", "pending", &["cards2", "fallback"][..]),
-        ("owner-token", "pending", &["cards2", "fallback"][..]),
-        ("approver-click", "already_done", &["cards2", "fallback"][..]),
-        ("approver-click", "already_done-closed", &["cards2", "fallback"][..]),
-        ("approver-click", "denied", &["cards2", "fallback"][..]),
-        ("approver-click", "expired", &["cards2", "fallback"][..]),
-        ("approver-click", "stale", &["cards2", "fallback"][..]),
-        ("approver-click", "failed", &["cards2", "fallback"][..]),
-        ("approver-click", "closed", &["cards2", "fallback"][..]),
-        ("approver-click", "cancelled", &["cards2", "fallback"][..]),
-        ("batch-approver", "pending", &["cards2", "fallback"][..]),
-        ("batch-approver", "done", &["cards2", "fallback"][..]),
-        ("guest", "pending", &["hidden"][..]),
-        ("guest", "approved", &["hidden"][..]),
+        ("approver-click", "pending", &["cards2", "cards3", "fallback", "item", "ws"][..]),
+        ("approver-click", "approved", &["cards2", "cards3", "fallback", "item", "ws"][..]),
+        ("approver-confirm", "pending", &["cards2", "cards3", "fallback"][..]),
+        ("approver-confirm", "approved", &["cards2", "cards3", "fallback"][..]),
+        ("asker", "pending", &["cards2", "cards3", "fallback"][..]),
+        ("asker", "approved", &["cards2", "cards3", "fallback"][..]),
+        ("member", "pending", &["cards2", "cards3", "fallback"][..]),
+        ("member", "approved", &["cards2", "cards3", "fallback"][..]),
+        ("approver-admin", "pending", &["cards2", "cards3", "fallback"][..]),
+        ("owner-token", "pending", &["cards2", "cards3", "fallback"][..]),
+        ("approver-click", "already_done", &["cards2", "cards3", "fallback"][..]),
+        ("approver-click", "already_done-closed", &["cards2", "cards3", "fallback"][..]),
+        ("approver-click", "denied", &["cards2", "cards3", "fallback"][..]),
+        ("approver-click", "expired", &["cards2", "cards3", "fallback"][..]),
+        ("approver-click", "stale", &["cards2", "cards3", "fallback"][..]),
+        ("approver-click", "failed", &["cards2", "cards3", "fallback"][..]),
+        ("approver-click", "closed", &["cards2", "cards3", "fallback"][..]),
+        ("approver-click", "cancelled", &["cards2", "cards3", "fallback"][..]),
+        ("batch-approver", "pending", &["cards2", "cards3", "fallback"][..]),
+        ("batch-approver", "done", &["cards2", "cards3", "fallback"][..]),
+        ("guest", "pending", &["hidden", "cards3"][..]),
+        ("guest", "approved", &["hidden", "cards3"][..]),
         ("agent", "pending", &["fallback"][..]),
         ("push", "permission", &["legacy", "sealed-plaintext"][..]),
         // K2's own Garden cards (prd-garden-access-v1 Appendix C).
-        ("garden-access", "pending", &["cards2", "fallback"][..]),
-        ("garden-access", "approved", &["cards2", "fallback"][..]),
-        ("garden-access", "denied", &["cards2", "fallback"][..]),
-        ("garden-access-admin", "pending", &["cards2", "fallback"][..]),
-        ("garden-delete", "pending", &["cards2", "fallback"][..]),
-        ("garden-delete", "approved", &["cards2", "fallback"][..]),
-        ("garden-delete", "denied", &["cards2", "fallback"][..]),
+        ("garden-access", "pending", &["cards2", "cards3", "fallback"][..]),
+        ("garden-access", "approved", &["cards2", "cards3", "fallback"][..]),
+        ("garden-access", "denied", &["cards2", "cards3", "fallback"][..]),
+        ("garden-access-admin", "pending", &["cards2", "cards3", "fallback"][..]),
+        ("garden-delete", "pending", &["cards2", "cards3", "fallback"][..]),
+        ("garden-delete", "approved", &["cards2", "cards3", "fallback"][..]),
+        ("garden-delete", "denied", &["cards2", "cards3", "fallback"][..]),
     ] {
         for form in forms {
             let name = format!("{view}__{state}__{form}.json");
@@ -1031,6 +1051,16 @@ fn check_coverage(produced: &BTreeMap<String, String>) {
         assert_eq!(state_of(&format!("approver-click__{s}__cards2.json")), json!(s), "approver-click {s}");
     }
     assert_eq!(state_of("approver-click__already_done-closed__cards2.json"), json!("already_done"));
+    // cards=3: the approver's card carries the tier fields; a member, the
+    // asker below Admin and an App user get the stub.
+    let v3 = |name: &str| -> Value { serde_json::from_str(&produced[name]).expect("JSON") };
+    let a = v3("approver-click__pending__cards3.json");
+    assert_eq!((a["cardTier"].as_str(), a["cardKind"].as_str(), a["canAnswer"].as_bool()), (Some("admin"), Some("permission"), Some(true)), "{a}");
+    assert_eq!(a["choice"]["action"]["view"]["tier"], json!("admin"));
+    for name in ["member__pending__cards3.json", "guest__pending__cards3.json", "guest__approved__cards3.json"] {
+        assert_eq!(v3(name)["kind"], json!(crate::card_view::STUB_KIND), "{name}");
+    }
+    assert_eq!(v3("guest__approved__cards3.json")["state"], json!("done"));
     assert_eq!(state_of("approver-confirm__approved__cards2.json"), json!("approved"));
     let v: Value = serde_json::from_str(&produced["batch-approver__pending__cards2.json"]).expect("JSON");
     assert_eq!(v["choice"]["action"]["view"]["viewer"]["canAnswerAll"], json!(false), "a confirm item blocks Allow all: {v}");

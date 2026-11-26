@@ -69,6 +69,11 @@ pub(crate) fn tier_kind(doc: &OverlayDoc) -> Option<(&'static str, String)> {
 
 /// The card's own state: `pending`, or why it can't be answered.
 fn closed_why(doc: &OverlayDoc) -> Option<&'static str> {
+    closed_why_at(doc, k2_core::overlay::now_secs())
+}
+
+/// [`closed_why`] on a given clock (the samples' fixed clock).
+fn closed_why_at(doc: &OverlayDoc, now: i64) -> Option<&'static str> {
     let status = doc
         .choice
         .as_ref()
@@ -77,7 +82,6 @@ fn closed_why(doc: &OverlayDoc) -> Option<&'static str> {
         .or(doc.handoff.as_ref().map(|h| h.status.as_str()))
         .or(doc.approval.as_ref().map(|a| a.status.as_str()))
         .unwrap_or("pending");
-    let now = k2_core::overlay::now_secs();
     match status {
         "pending" | "waiting" if !doc.is_due(now) => None,
         "answered" | "set" | "landed" | "approved" | "declined" | "signed" => Some("answered"),
@@ -95,7 +99,12 @@ fn is_admin(viewer: &Viewer) -> bool {
 
 /// `(canAnswer, canAnswerWhy)` for this looker.
 pub(crate) fn can_answer(doc: &OverlayDoc, tier: &str, kind: &str, looker: Looker<'_>) -> (bool, Option<&'static str>) {
-    if let Some(why) = closed_why(doc) {
+    can_answer_at(doc, tier, kind, looker, k2_core::overlay::now_secs())
+}
+
+/// [`can_answer`] on a given clock.
+pub(crate) fn can_answer_at(doc: &OverlayDoc, tier: &str, kind: &str, looker: Looker<'_>, now: i64) -> (bool, Option<&'static str>) {
+    if let Some(why) = closed_why_at(doc, now) {
         return (false, Some(why));
     }
     match (tier, looker) {
@@ -128,7 +137,12 @@ pub(crate) fn stubbed(doc: &OverlayDoc, looker: Looker<'_>) -> bool {
 
 /// The stub doc: the same `id`, nothing that names anything.
 pub(crate) fn stub(doc: &OverlayDoc) -> Value {
-    let done = closed_why(doc).is_some();
+    stub_at(doc, k2_core::overlay::now_secs())
+}
+
+/// [`stub`] on a given clock.
+pub(crate) fn stub_at(doc: &OverlayDoc, now: i64) -> Value {
+    let done = closed_why_at(doc, now).is_some();
     json!({
         "id": doc.id,
         "kind": STUB_KIND,
@@ -146,8 +160,13 @@ pub(crate) fn stub(doc: &OverlayDoc) -> Value {
 /// `doc` is the source of truth; `out` is its JSON, possibly already
 /// projected for `cards=2`). Not a card: untouched.
 pub(crate) fn decorate(out: &mut Value, doc: &OverlayDoc, looker: Looker<'_>) {
+    decorate_at(out, doc, looker, k2_core::overlay::now_secs());
+}
+
+/// [`decorate`] on a given clock.
+pub(crate) fn decorate_at(out: &mut Value, doc: &OverlayDoc, looker: Looker<'_>, now: i64) {
     let Some((tier, kind)) = tier_kind(doc) else { return };
-    let (can, why) = can_answer(doc, tier, &kind, looker);
+    let (can, why) = can_answer_at(doc, tier, &kind, looker, now);
     let Some(o) = out.as_object_mut() else { return };
     o.insert("cardTier".into(), json!(tier));
     o.insert("cardKind".into(), json!(kind));

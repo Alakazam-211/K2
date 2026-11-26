@@ -45,18 +45,23 @@ case "$line" in
 esac
 
 echo "k2-same-self: 2. a planted byte in k2-brand's build script, its file time old"
-python3 -B - "$SCRIPT" <<'PY'
+# The plant is written to a file of this run's own and moved over the build
+# script, so its time can be set (a job may not set the time of a file in
+# the checkout it does not own).
+python3 -B - "$SCRIPT" "$T/build.rs.planted" <<'PY'
 import sys
-p = sys.argv[1]
+p, out = sys.argv[1], sys.argv[2]
 s = open(p).read()
 old = "brand_file::render(&brand)"
 new = 'brand_file::render(&brand).replacen("macro_rules! product_name {\\n    () => {\\n        \\"", "macro_rules! product_name {\\n    () => {\\n        \\"~", 1)'
 if s.count(old) != 1:
     sys.exit("k2-same-self: the plant's anchor is not in build.rs once")
-open(p, "w").write(s.replace(old, new))
+open(out, "w").write(s.replace(old, new))
 PY
+touch -d '2000-01-01 00:00:00' "$T/build.rs.planted"
+mv -f "$T/build.rs.planted" "$SCRIPT"
 cmp -s "$T/build.rs.saved" "$SCRIPT" && die "the plant did not change build.rs (NOT RUN)"
-touch -d '2000-01-01 00:00:00' "$SCRIPT"
+[ "$(date -r "$SCRIPT" +%Y)" = 2000 ] || die "the planted build.rs did not keep its old time (NOT RUN)"
 rc=0
 bash "$HERE/scripts/brand/k2-same.sh" HEAD > "$T/two.log" 2>&1 || rc=$?
 line="$(grep '^k2-same: [0-9]* forms, ' "$T/two.log" | tail -n 1 || true)"

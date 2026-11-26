@@ -156,11 +156,12 @@ function ageText(iso: string | null | undefined, now: number): string {
 // ── Status cell ──────────────────────────────────────────────────────────
 
 /** Shape and word, focusable, on the word's baseline (the shape centres on
- *  the word's line), so both sit on the row's text line. With the status's meaning in the Segmented
- *  tooltip pattern (role="tooltip", floatMaterial('popover'),
- *  aria-describedby), shown on hover and on keyboard focus. The tip opens
- *  on the status's right, over the wide reason column, so the narrow title
- *  column never pushes it past the card's cut edge. Opens the evidence. */
+ *  the word's line), so both sit on the row's text line. With the status's
+ *  meaning in the Segmented tooltip pattern (role="tooltip",
+ *  floatMaterial('popover'), aria-describedby), shown on hover and on
+ *  keyboard focus. The tip opens on the status's right, over the reason
+ *  column, so the title column never pushes it past the card's cut edge.
+ *  Opens the evidence. */
 function StatusCell({ status, onOpen }: { status: ComplianceStatus; onOpen: () => void }): React.JSX.Element {
   const tipId = useId()
   const [tip, setTip] = useState(false)

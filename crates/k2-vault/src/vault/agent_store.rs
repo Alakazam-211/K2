@@ -384,6 +384,17 @@ impl LocalVault {
         self.audit_checks.record_full(FullAuditCheck { started, outcome });
     }
 
+    /// Is the audit log whole against its MAC'd header (the row count and
+    /// range, the marked row, the tail's MACs and links, ending at the
+    /// header's `audit_mac`)? Unlike [`Self::verify_audit_chain`], which
+    /// walks only the rows that are there, a tail cut fails here. The card
+    /// answer record checks it before it trusts its anchors.
+    pub fn audit_log_checked(&self) -> bool {
+        let keys = self.keys.read();
+        let conn = self.conn.lock();
+        self.audit_log_whole(&conn, &keys)
+    }
+
     /// Tests: how many audit rows the checks have MAC-verified.
     #[cfg(any(test, feature = "test-util"))]
     pub fn audit_rows_verified_for_tests(&self) -> u64 {

@@ -11,11 +11,13 @@ fn mem() -> Connection {
     conn
 }
 
-/// A test vault: anchors kept in memory; `locked` refuses writes and reads.
+/// A test vault: anchors kept in memory; `locked` refuses writes and reads;
+/// `broken` is a vault whose own audit log fails its header check.
 #[derive(Default)]
 struct TestVault {
     anchors: Mutex<Vec<(i64, String)>>,
     locked: std::sync::atomic::AtomicBool,
+    broken: std::sync::atomic::AtomicBool,
 }
 
 impl AnchorSink for TestVault {
@@ -26,11 +28,14 @@ impl AnchorSink for TestVault {
         self.anchors.lock().push((seq, hash.to_string()));
         Ok(())
     }
-    fn read(&self) -> Option<Vec<(i64, String)>> {
+    fn read(&self) -> AnchorRead {
         if self.locked.load(Ordering::SeqCst) {
-            return None;
+            return AnchorRead::Unavailable;
         }
-        Some(self.anchors.lock().clone())
+        if self.broken.load(Ordering::SeqCst) {
+            return AnchorRead::Broken;
+        }
+        AnchorRead::Anchors(self.anchors.lock().clone())
     }
 }
 
@@ -267,9 +272,41 @@ fn unanchored_rows_are_counted_while_the_vault_is_locked() {
     assert_eq!(anchor_head(&conn), Some(3), "the head is anchored at unlock");
     let after = verify(&conn, 0, Budget::default());
     assert_eq!((after.last_anchor_seq, after.unanchored_rows), (Some(3), 0), "{after:?}");
-    // Each anchor also wrote a jsonl line.
+    // Each head got one jsonl line (the head the tick anchored was tried
+    // already when it was appended).
     let lines = crate::auth_audit::read_all().unwrap().into_iter().filter(|l| l["event"] == AUDIT_ANCHOR).count();
-    assert_eq!(lines, 4, "one jsonl line per anchor attempt (3 appends + the head)");
+    assert_eq!(lines, 3, "one jsonl line per head: 3 appends");
+}
+
+/// The Steward's header check: a vault whose own audit log fails it (a
+/// cut tail) makes the record's check FAIL (`anchors_broken`), never
+/// `unavailable` and never `ok`.
+#[test]
+fn a_broken_vault_log_fails_the_check() {
+    let f = fixture();
+    let conn = mem();
+    for i in 1..=3 {
+        append(&conn, &sample(i)).expect("append");
+    }
+    assert_eq!(verify(&conn, 0, Budget::default()).kind, "ok");
+    f.vault.broken.store(true, Ordering::SeqCst);
+    let v = verify(&conn, 0, Budget::default());
+    assert_eq!((v.kind.as_str(), v.anchors.as_str(), v.unanchored_rows), ("anchors_broken", "broken", 3), "{v:?}");
+}
+
+/// F6: a vault that stays locked writes the anchor's jsonl line once per
+/// head, not once a minute.
+#[test]
+fn a_locked_vault_logs_each_head_once() {
+    let f = fixture();
+    let conn = mem();
+    f.vault.locked.store(true, Ordering::SeqCst);
+    append(&conn, &sample(1)).expect("append");
+    for _ in 0..5 {
+        assert_eq!(anchor_head(&conn), None, "the vault is locked");
+    }
+    let lines = crate::auth_audit::read_all().unwrap().into_iter().filter(|l| l["event"] == AUDIT_ANCHOR).count();
+    assert_eq!(lines, 1, "one line for the one head, however often the tick tries");
 }
 
 /// T-AUD-5: the walk stops at its budget with `incomplete` and resumes to

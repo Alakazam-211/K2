@@ -24,8 +24,10 @@
 //!    anchor is `truncated`.
 //!
 //! **Honest limit.** The record is tamper-evident up to the last vault
-//! anchor; later rows are self-reported. Anything that can write `k2.db`
-//! and use the vault's keys could rewrite both.
+//! anchor; later rows are self-reported. Anything running as the server's
+//! user can change the record (its database and the vault's files are that
+//! user's): the chain and the anchors make a change detectable by a check,
+//! never impossible.
 //!
 //! **Never stored:** message bodies, card text, the agent's why, notes,
 //! secrets, payload bytes, signature records, device names, IPs, App users'
@@ -457,14 +459,26 @@ pub fn record(row: &NewRow) -> Option<RowRef> {
 
 // ── Anchors ──────────────────────────────────────────────────────────
 
+/// What the anchor store answered.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AnchorRead {
+    /// Every anchor written, in order (the vault's audit log is whole).
+    Anchors(Vec<(i64, String)>),
+    /// The vault is locked, off or unreachable now.
+    Unavailable,
+    /// The vault's own audit log fails its check against its MAC'd header
+    /// (a row cut from its end, an edit): the anchors can't be trusted.
+    Broken,
+}
+
 /// Where anchors go and come back from: the daemon's vault (its MAC'd
-/// audit chain, `vault.audit_note`). `None`/`Err` = the vault is locked,
-/// off or unreachable now.
+/// audit chain, `vault.audit_note`). `Err` = the vault is locked, off or
+/// unreachable now.
 pub trait AnchorSink: Send + Sync {
     /// Write `"<seq>:<hash>"` into the vault's chain.
     fn write(&self, seq: i64, hash: &str) -> Result<(), String>;
-    /// Every anchor written, in order; `None` when the vault can't be read.
-    fn read(&self) -> Option<Vec<(i64, String)>>;
+    /// Every anchor written, after the vault's header-checked audit check.
+    fn read(&self) -> AnchorRead;
 }
 
 fn sink_cell() -> &'static RwLock<Option<Arc<dyn AnchorSink>>> {
@@ -480,25 +494,42 @@ pub fn set_anchor_sink(sink: Option<Arc<dyn AnchorSink>>) {
 /// The newest seq anchored in this process (0 = none yet).
 static LAST_ANCHORED: AtomicI64 = AtomicI64::new(0);
 
-/// Anchor the head `(seq, hash)`: one vault note and one `auth-audit.jsonl`
-/// line. With no sink, or the vault locked, the jsonl line is still written
-/// and the next append (or [`anchor_head`]) anchors the newer head.
+/// The newest seq an anchor was tried for (its jsonl line is written once).
+static LAST_TRIED: AtomicI64 = AtomicI64::new(0);
+
+/// Whether the last anchor write reached the vault (logged once per change).
+static VAULT_TOOK_LAST: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// Anchor the head `(seq, hash)`: one vault note, and one `auth-audit.jsonl`
+/// line the first time this seq is tried. With no sink, or the vault
+/// locked, the jsonl line is still written and the next append (or
+/// [`anchor_head`]) anchors the newer head. A vault that stops or starts
+/// taking anchors is logged once per change, never once a minute.
 pub fn anchor(seq: i64, hash: &str) {
-    crate::auth_audit::record(&crate::auth_audit::AuditEvent::new(
-        AUDIT_ANCHOR,
-        SELF,
-        format!("{AUDIT_ANCHOR} {seq} {hash}"),
-        "-",
-        "-",
-        "cli",
-    ));
+    if LAST_TRIED.fetch_max(seq, Ordering::SeqCst) < seq {
+        crate::auth_audit::record(&crate::auth_audit::AuditEvent::new(
+            AUDIT_ANCHOR,
+            SELF,
+            format!("{AUDIT_ANCHOR} {seq} {hash}"),
+            "-",
+            "-",
+            "cli",
+        ));
+    }
     let sink = sink_cell().read().clone();
     let Some(sink) = sink else { return };
     match sink.write(seq, hash) {
         Ok(()) => {
             LAST_ANCHORED.fetch_max(seq, Ordering::SeqCst);
+            if !VAULT_TOOK_LAST.swap(true, Ordering::SeqCst) {
+                crate::log_debug!("[card-answers] the vault takes anchors again (head {seq})");
+            }
         }
-        Err(e) => crate::log_debug!("[card-answers] anchor {seq} waits for the vault: {e}"),
+        Err(e) => {
+            if VAULT_TOOK_LAST.swap(false, Ordering::SeqCst) {
+                crate::log_debug!("[card-answers] anchors wait for the vault: {e}");
+            }
+        }
     }
 }
 
@@ -535,8 +566,10 @@ impl Default for Budget {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ChainCheck {
     /// `ok` | `broken` | `anchor_mismatch` | `truncated` (the table ends
-    /// below the last vault anchor) | `incomplete` (the budget ran out:
-    /// call again with `resume_after_seq`) | `unavailable`.
+    /// below the last vault anchor) | `anchors_broken` (the vault's own
+    /// audit log fails its header check, a cut tail or an edit) |
+    /// `incomplete` (the budget ran out: call again with
+    /// `resume_after_seq`) | `unavailable`.
     pub kind: String,
     /// Rows walked in this call.
     pub rows: u64,
@@ -551,7 +584,7 @@ pub struct ChainCheck {
     /// Rows after the last vault anchor: self-reported until anchored.
     pub unanchored_rows: u64,
     /// `checked` | `none` (no anchor written yet) | `unavailable` (the
-    /// vault is locked or off now).
+    /// vault is locked or off now) | `broken` (see `anchors_broken`).
     pub anchors: String,
     /// For `incomplete`: pass it back as `after_seq` to resume.
     pub resume_after_seq: Option<i64>,
@@ -618,11 +651,15 @@ fn read_new_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<(i64, i64, String, Ne
 /// then (once the walk reaches the end) check every vault anchor.
 pub fn verify(conn: &Connection, after_seq: i64, budget: Budget) -> ChainCheck {
     let anchors = sink_cell().read().clone().map(|s| s.read());
+    let mut vault_broken = false;
     let (anchor_list, anchors_state) = match anchors {
-        None => (None, "unavailable"),
-        Some(None) => (None, "unavailable"),
-        Some(Some(a)) if a.is_empty() => (Some(a), "none"),
-        Some(Some(a)) => (Some(a), "checked"),
+        None | Some(AnchorRead::Unavailable) => (None, "unavailable"),
+        Some(AnchorRead::Broken) => {
+            vault_broken = true;
+            (None, "broken")
+        }
+        Some(AnchorRead::Anchors(a)) if a.is_empty() => (Some(a), "none"),
+        Some(AnchorRead::Anchors(a)) => (Some(a), "checked"),
     };
     let last_anchor_seq = anchor_list.as_ref().and_then(|a| a.iter().map(|x| x.0).max());
     let mut out = ChainCheck {
@@ -643,6 +680,14 @@ pub fn verify(conn: &Connection, after_seq: i64, budget: Budget) -> ChainCheck {
     let Ok(total) = conn.query_row("SELECT COUNT(*) FROM card_answers", [], |r| r.get::<_, i64>(0)) else {
         return unavailable(out);
     };
+    // The vault's own log fails its header check: the anchors can't be
+    // trusted, so the record's check fails (never "unavailable").
+    if vault_broken {
+        out.total = total as u64;
+        out.unanchored_rows = total as u64;
+        out.kind = "anchors_broken".into();
+        return out;
+    }
     out.total = total as u64;
     let unanchored: i64 = conn
         .query_row("SELECT COUNT(*) FROM card_answers WHERE seq > ?1", [last_anchor_seq.unwrap_or(0)], |r| r.get(0))

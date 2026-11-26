@@ -1729,6 +1729,8 @@ mod tests {
                 "connect-db-guard-v1",
                 // 0.46.19: the Jobs UI's data.
                 "jobs-ui-v1",
+                // Card tiers: the cards=3 view, whatever the tier switch says.
+                "cards-v3",
                 "boot-status-views-v1"
             ];
         // Virtual desktops (prd-linux-virtual-desktop-v1 LD-16): Linux only,

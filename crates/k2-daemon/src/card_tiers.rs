@@ -126,31 +126,42 @@ impl k2_core::card_answers::AnchorSink for VaultAnchors {
             .map_err(|e| e.to_string())
     }
 
-    fn read(&self) -> Option<Vec<(i64, String)>> {
-        let vault = crate::vault::get().ok()?;
-        let rows = vault
-            .audit_consumers(k2_core::card_answers::ANCHOR_ACTION, &k2_vault::Actor::System(ANCHOR_ACTOR.into()))
-            .ok()?;
-        Some(
-            rows.iter()
-                .filter_map(|c| {
-                    let (seq, hash) = c.split_once(':')?;
-                    Some((seq.parse().ok()?, hash.to_string()))
-                })
-                .collect(),
-        )
+    fn read(&self) -> k2_core::card_answers::AnchorRead {
+        use k2_core::card_answers::AnchorRead;
+        let Ok(vault) = crate::vault::get() else { return AnchorRead::Unavailable };
+        // The header-checking path: a vault audit log cut at its end fails
+        // here (`verify_audit_chain` walks only the rows that are there).
+        if !vault.audit_log_checked() {
+            return AnchorRead::Broken;
+        }
+        match vault.audit_consumers(k2_core::card_answers::ANCHOR_ACTION, &k2_vault::Actor::System(ANCHOR_ACTOR.into())) {
+            Ok(rows) => AnchorRead::Anchors(
+                rows.iter()
+                    .filter_map(|c| {
+                        let (seq, hash) = c.split_once(':')?;
+                        Some((seq.parse().ok()?, hash.to_string()))
+                    })
+                    .collect(),
+            ),
+            Err(e) if e.code == "tamper" || e.code.contains("tamper") => AnchorRead::Broken,
+            Err(_) => AnchorRead::Unavailable,
+        }
     }
 }
 
 /// Daemon boot: install the vault anchor sink, and a tick that anchors
 /// the head when an append couldn't (the vault was locked or not open
-/// yet). Every append anchors on its own; the tick only catches up.
+/// yet). Every append anchors on its own; the tick only catches up, and
+/// only while the card tiers are on.
 pub fn start_anchors() {
     k2_core::card_answers::set_anchor_sink(Some(std::sync::Arc::new(VaultAnchors)));
     std::thread::Builder::new()
         .name("card-answers-anchor".into())
         .spawn(|| loop {
             std::thread::sleep(std::time::Duration::from_secs(60));
+            if !gate::tiers_on() {
+                continue;
+            }
             if let Some(db) = k2_core::db::try_shared() {
                 let conn = db.lock();
                 k2_core::card_answers::anchor_head(&conn);

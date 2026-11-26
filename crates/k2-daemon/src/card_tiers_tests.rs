@@ -128,6 +128,58 @@ fn t_pay_1_no_card_moves_money_and_the_catalog_is_admin_only() {
     }
 }
 
+/// The Steward's header check, end to end on a real vault: anchors go into
+/// the vault's MAC'd audit log; a row cut from that log's end with plain
+/// SQL (outside the vault) makes the record's check FAIL
+/// (`anchors_broken`), not `unavailable` and not `ok` (bite: read the
+/// anchors through `verify_audit_chain`, which walks only what is there).
+#[test]
+fn a_cut_vault_audit_tail_fails_the_record_check() {
+    let _home = k2_core::test_env::TempHome::new();
+    let _ = k2_core::db::init_for_tests();
+    let vault = crate::vault::ensure_test_vault();
+    k2_core::card_answers::set_anchor_sink(Some(std::sync::Arc::new(VaultAnchors)));
+    let row = |i: i64| k2_core::card_answers::NewRow {
+        event: "answered".into(),
+        at: 1_790_000_000 + i,
+        tier: "general".into(),
+        kind: "choose".into(),
+        asked_by_kind: "agent".into(),
+        on_behalf_of_source: "none".into(),
+        approver_kind: "owner_token".into(),
+        approver_id: "owner".into(),
+        auth_method: "owner_token".into(),
+        proof: "click".into(),
+        surface: "cli".into(),
+        surface_source: "observed".into(),
+        place: "cli".into(),
+        decision: "answered".into(),
+        shown_sha256: k2_core::card_answers::sha256_hex(b"x"),
+        scope_kind: "thing".into(),
+        grant: "none".into(),
+        outcome: "none".into(),
+        ..Default::default()
+    };
+    {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        for i in 1..=2 {
+            k2_core::card_answers::append(&conn, &row(i)).expect("append");
+        }
+        let ok = k2_core::card_answers::verify(&conn, 0, Default::default());
+        assert_eq!((ok.kind.as_str(), ok.anchors.as_str()), ("ok", "checked"), "{ok:?}");
+    }
+    let c = rusqlite::Connection::open(vault.dir().join("vault.db")).expect("open the vault's database");
+    let cut = c.execute("DELETE FROM audit WHERE seq = (SELECT MAX(seq) FROM audit)", []).expect("cut the tail");
+    assert_eq!(cut, 1, "one row cut");
+    drop(c);
+    let db = k2_core::db::shared();
+    let conn = db.lock();
+    let v = k2_core::card_answers::verify(&conn, 0, Default::default());
+    k2_core::card_answers::set_anchor_sink(None);
+    assert_eq!((v.kind.as_str(), v.anchors.as_str()), ("anchors_broken", "broken"), "{v:?}");
+}
+
 /// T-GATE-6 (keys): nothing while the tiers are off; with them on
 /// `card-tiers-v1`, `cards-general-v1` while general is on, and
 /// `card-answers-v1`. A flip publishes (sync reports it).

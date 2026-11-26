@@ -42,6 +42,7 @@
 //!   that; it only keeps passports from using the front door.
 //! - `.k2/agent/template.lock` (agent-writable) never sets it.
 
+use k2_core::product_name;
 use serde_json::{json, Value};
 
 use crate::cli_response::CliResponse;
@@ -105,7 +106,13 @@ fn audit(user: &str, outcome: impl Into<String>, ingress: &str) {
     k2_core::auth_audit::record(&k2_core::auth_audit::AuditEvent::new(AUDIT_EVENT, user, outcome, ingress, "-", "cli"));
 }
 
-const PERSON_ONLY: &str = "the person an agent acts for is set by the server's owner or an admin, from their own login or a terminal outside K2 (Settings → Workspaces / Agents → <agent>). Never from an agent's session or a shell tab inside K2: an agent started there carries the same passport";
+const PERSON_ONLY: &str = concat!(
+    "the person an agent acts for is set by the server's owner or an admin, from their own login or a terminal outside ",
+    product_name!(),
+    " (Settings → Workspaces / Agents → <agent>). Never from an agent's session or a shell tab inside ",
+    product_name!(),
+    ": an agent started there carries the same passport"
+);
 
 /// The caller, at its current role. Every caller kind is named (no
 /// wildcard): a new kind fails to compile until it is placed here.

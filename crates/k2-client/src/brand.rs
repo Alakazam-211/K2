@@ -172,9 +172,9 @@ pub fn fill_names(template: &str) -> String {
 // The app's identity, from the brand file's `[package] bundle_id` (the
 // bundle and helper ids, launchd labels, keychain services, the power
 // helper's paths, the URL scheme), what the build may set up beside itself
-// (`install`), whether it updates itself (`package`), and the command's
-// bash hand-off switch. Code names these, never `dev.k2.*`.
-pub use k2_brand::{ids, install, machine, package, CLI_NO_BASH};
+// (`install`) and whether it updates itself (`package`). Code names these,
+// never `dev.k2.*`. (The bash hand-off switch, CLI_NO_BASH, is above.)
+pub use k2_brand::{ids, install, machine, package};
 
 /// A keychain service as this brand names it. Code (and the renderer,
 /// through the Tauri secret commands) spells the default brand's names:

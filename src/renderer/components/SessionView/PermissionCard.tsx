@@ -77,7 +77,7 @@ import {
   type RevealMode,
 } from './permissionCardView'
 import { PRODUCT_NAME } from '@/lib/brand'
-import { Tag } from '@/components/ui'
+import { Tag, type TagTone } from '@/components/ui'
 
 const EDGE = CARD_EDGE
 const FILL = CARD_FILL
@@ -128,33 +128,44 @@ function chipBox(edge: string): CSSProperties {
   return { ...chamferVars({ cut: chamferCutFor(18), fill: FILL, edge, border: 1 }), border: `1px solid ${edge}` }
 }
 
-/** "Loosens access" (amber) or "Tightens access". */
-function DirectionTag({ direction }: { direction: 'loosen' | 'tighten' }): JSX.Element {
-  const c = direction === 'loosen' ? WARN : OK
+/** A tag in the card's header, as the shared Tag (as written): its ink and
+ *  edge from the card's tokens (a Garden's palette too), its corner the card
+ *  controls' (cut in the square Style by the Thread's chamfer), so every tag
+ *  in a header has one height, size, padding and centre. */
+function CardTag({ tone, ink, testId, direction, children }: { tone: TagTone; ink: string; testId: string; direction?: string; children: ReactNode }): JSX.Element {
+  const edge = `color-mix(in srgb, ${ink} 45%, ${FILL})`
+  const tokens = { '--k2-tag-ink': ink, '--k2-tag-edge': edge, borderRadius: CARD_CONTROL_CORNER }
   return (
-    <span
-      data-testid="permission-direction"
+    <Tag
+      tone={tone}
+      data-case="as-written"
+      data-testid={testId}
       data-direction={direction}
       data-chamfer=""
-      className={`inline-flex items-center px-2 text-[10px] font-medium ${CARD_CONTROL_RADIUS}`}
-      style={{ ...chipBox(`color-mix(in srgb, ${c} 45%, ${FILL})`), color: c, lineHeight: '16px' }}
+      style={{ ...chipBox(edge), ...tokens } as CSSProperties}
     >
-      {direction === 'loosen' ? 'Loosens access' : 'Tightens access'}
-    </span>
+      {children}
+    </Tag>
   )
 }
 
-/** A word tag in a card's header ("Admin", "Sample card"): the shared Tag,
- *  neutral and as written, so the word says it and never colour alone. Its
- *  ink and edge come from the card's tokens (a Garden's palette too) and its
- *  corner is the card controls' (cut in the square Style, as DirectionTag's). */
-export function CardWordTag({ label, testId }: { label: string; testId: string }): JSX.Element {
-  const edge = `color-mix(in srgb, ${TEXT2} 45%, ${FILL})`
-  const tokens = { '--k2-tag-ink': TEXT2, '--k2-tag-edge': edge, borderRadius: CARD_CONTROL_CORNER }
+/** "Loosens access" (warn) or "Tightens access" (ok). */
+function DirectionTag({ direction }: { direction: 'loosen' | 'tighten' }): JSX.Element {
+  const loosen = direction === 'loosen'
   return (
-    <Tag tone="neutral" data-case="as-written" data-testid={testId} data-chamfer="" style={{ ...chipBox(edge), ...tokens } as CSSProperties}>
+    <CardTag tone={loosen ? 'warn' : 'ok'} ink={loosen ? WARN : OK} testId="permission-direction" direction={direction}>
+      {loosen ? 'Loosens access' : 'Tightens access'}
+    </CardTag>
+  )
+}
+
+/** A word tag in a card's header ("Admin", "Sample card"): neutral, so the
+ *  word says it and never colour alone. */
+export function CardWordTag({ label, testId }: { label: string; testId: string }): JSX.Element {
+  return (
+    <CardTag tone="neutral" ink={TEXT2} testId={testId}>
       {label}
-    </Tag>
+    </CardTag>
   )
 }
 

@@ -72,6 +72,19 @@ describe('the Admin tag', () => {
     expect(tag.classList.contains('k2-tag')).toBe(true)
     expect(tag.getAttribute('data-tone')).toBe('neutral')
     expect(tag.getAttribute('data-case')).toBe('as-written')
+    // The direction tag beside it is the same shared Tag, in the card's
+    // corner and chamfer, keeping its own words and warn tone.
+    const direction = screen.getByTestId('permission-direction')
+    expect(direction.textContent).toBe('Loosens access')
+    expect(direction.classList.contains('k2-tag')).toBe(true)
+    expect(direction.getAttribute('data-tone')).toBe('warn')
+    for (const el of [tag, direction]) {
+      expect(el.getAttribute('data-chamfer')).toBe('')
+      expect(el.getAttribute('data-case')).toBe('as-written')
+      expect(el.className).toBe(tag.className)
+      expect(el.getAttribute('style') ?? '').toContain('--k2-tag-ink')
+      expect(el.getAttribute('style') ?? '').toContain('--thread-card-control-radius')
+    }
   })
 
   it('a batch card wears it too', () => {

@@ -144,7 +144,10 @@ print(json.dumps({"label":sys.argv[1],"subdomain":sys.argv[2],"baseUrl":sys.argv
 t = sys.stdin.read().strip()
 want = {"pair-join": ("k2pair1:", "offer"), "pair-finish": ("k2pair2:", "answer"), "pair-verify": ("k2pair3:", "reveal")}[sys.argv[1]]
 if not t.startswith(want[0]):
-    sys.stderr.write("k2 fed %s: expected a %s... token (got %s...)\n" % (sys.argv[1], want[0], t[:8])); sys.exit(2)
+    # What was typed is never shown: only another step prefix, no part of a secret.
+    other = next((p for p in ("k2pair1:", "k2pair2:", "k2pair3:") if t.startswith(p)), None)
+    got = ("a %s... token" % other) if other else "text that isn" + chr(39) + "t a pairing token; not shown"
+    sys.stderr.write("k2 fed %s: expected a %s... token (got %s)\n" % (sys.argv[1], want[0], got)); sys.exit(2)
 raw = t[len(want[0]):]
 raw += "=" * (-len(raw) % 4)
 try:

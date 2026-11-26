@@ -116,10 +116,21 @@ fn a_token_as_the_shell_s_python_reads_it() {
     assert_eq!(
         e.stderr,
         format!(
-            "{} fed pair-finish: expected a k2pair2:... token (got k2pair1:...)\n",
+            "{} fed pair-finish: expected a k2pair2:... token (got a k2pair1:... token)\n",
             cli_name!()
         )
     );
+    assert_eq!(e.exit, Exit::Usage);
+    // A mistyped token: none of what was typed is shown.
+    let e = err("pair-join", "  s3cretXYZ-mistyped\n");
+    assert_eq!(
+        e.stderr,
+        format!(
+            "{} fed pair-join: expected a k2pair1:... token (got text that isn't a pairing token; not shown)\n",
+            cli_name!()
+        )
+    );
+    assert!(!e.stderr.contains("s3cret"), "{}", e.stderr);
     assert_eq!(e.exit, Exit::Usage);
     let e = err("pair-verify", "k2pair3:YWJjZ");
     assert_eq!(

@@ -120,12 +120,21 @@ pub fn token_body(step: &str, token: &[u32]) -> Result<String, Shown> {
     };
     let p: Vec<u32> = prefix.chars().map(u32::from).collect();
     if !t.starts_with(&p) {
-        let head = &t[..t.len().min(8)];
+        // What was typed is never shown: only another step's prefix,
+        // which is no part of a secret.
+        let other = ["pair-join", "pair-finish", "pair-verify"]
+            .iter()
+            .filter_map(|s| want(s))
+            .map(|(o, _)| o)
+            .find(|o| t.starts_with(&o.chars().map(u32::from).collect::<Vec<_>>()));
+        let got = match other {
+            Some(o) => format!("a {o}... token"),
+            None => "text that isn't a pairing token; not shown".to_string(),
+        };
         return Err(Shown::err(
             format!(
-                "{} fed {step}: expected a {prefix}... token (got {}...)\n",
-                cli_name!(),
-                shown(head)
+                "{} fed {step}: expected a {prefix}... token (got {got})\n",
+                cli_name!()
             ),
             Exit::Usage,
         ));

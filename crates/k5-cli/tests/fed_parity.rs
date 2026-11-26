@@ -479,6 +479,15 @@ fn fed_answers_as_the_shell_does() {
             0,
         ),
         case(
+            "pair-join: a mistyped token (none of it shown)",
+            &["pair-join", "s3cretXYZ-mistyped"],
+            &[],
+            vec![],
+            fed_owner,
+            2,
+            0,
+        ),
+        case(
             "pair-join: a token with a bad length",
             &["pair-join", "k2pair1:abcde"],
             &[],

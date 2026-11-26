@@ -426,8 +426,8 @@ pub fn is_k2_made(repo: &gix::Repository) -> bool {
 #[cfg(any(test, feature = "test-util"))]
 pub fn record_k2_made_as_is_for_tests(workdir: &Path) {
     let repo = crate::gitx::open(workdir).expect("open the repo to record");
-    let list = made_list().expect("a K2 home");
-    assert!(test_home_guard(&list), "a test records only into a temp K2 home");
+    let list = made_list().expect("a home folder");
+    assert!(test_home_guard(&list), "a test records only into a temp home folder");
     let path = canonical(repo.common_dir());
     let fp = settings_fingerprint(&repo).expect("fingerprint");
     let mut lines: Vec<String> = std::fs::read_to_string(&list)

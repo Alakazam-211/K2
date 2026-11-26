@@ -5649,8 +5649,7 @@ pub(crate) fn record_inject_chatter(
         "accepted",
         delivery_id,
         summary,
-        shown.raw.as_deref(),
-        shown.kind,
+        overlay::ChatterSenderMeta { from_raw: shown.raw.as_deref(), kind: shown.kind, api_key_id: shown.api_key_id.as_deref() },
     ) {
         Ok((doc, links)) => crate::overlay_ws::emit_links(&links, &doc),
         Err(e) => k2_core::log_debug!("[overlay] record chatter failed: {e}"),

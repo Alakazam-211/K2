@@ -429,11 +429,18 @@ impl Sender {
     /// The Chatter sender of a line sent as `from`: only the owner token
     /// sends as the owner; anyone else falls back to its audit actor.
     pub(crate) fn chatter<'a>(&'a self, from: &'a str) -> ChatterFrom<'a> {
-        if self.via == "owner" && self.actor == "owner-token" {
+        if let Some(id) = self.api_key_id() {
+            ChatterFrom::ApiKey { from, id }
+        } else if self.via == "owner" && self.actor == "owner-token" {
             ChatterFrom::Owner(from)
         } else {
             ChatterFrom::Caller { from, identity: &self.actor }
         }
+    }
+
+    /// The API key's id, when an API key sent it (`api-key:<id>`).
+    pub(crate) fn api_key_id(&self) -> Option<&str> {
+        (self.via == "api-key").then(|| self.actor.strip_prefix("api-key:")).flatten()
     }
 }
 
@@ -549,9 +556,14 @@ fn deliver_recorded_inner(
         let conn = db.lock();
         k2_core::workspace::agent_identity::resolve_project_id(&conn, &path)
     });
-    let label = match postal {
-        Some(address) => address.to_string(),
-        None => crate::workspace_msg::humanize_from(from),
+    // What the recipient sees after `[from` and the sender `msg who` shows: an
+    // API key's line always says it came through the key.
+    let label = match (postal, sender.api_key_id()) {
+        (Some(address), _) => address.to_string(),
+        (None, Some(key)) => {
+            crate::overlay_routes::sender::api_key_label(from, key, &crate::workspace_msg::resolve_owner_from())
+        }
+        (None, None) => crate::workspace_msg::humanize_from(from),
     };
     let id = k2_core::hire::deliveries::new_id();
     let recorded = {

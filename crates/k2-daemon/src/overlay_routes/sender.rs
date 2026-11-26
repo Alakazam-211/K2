@@ -40,6 +40,9 @@ pub(crate) enum ChatterFrom<'a> {
     /// a login, a Postal address, a daemon stamp); `identity` is who the
     /// credential says it is, shown when `from` would read as the owner.
     Caller { from: &'a str, identity: &'a str },
+    /// An API key (`/v1`), with `from` as its request said: shown as
+    /// [`api_key_label`], the key's id kept in `apiKeyId`.
+    ApiKey { from: &'a str, id: &'a str },
 }
 
 impl<'a> ChatterFrom<'a> {
@@ -61,22 +64,41 @@ impl<'a> ChatterFrom<'a> {
         }
     }
 
-    /// What the line was sent as, for finding the sender's own mailbox.
+    /// What the line was sent as, for finding the sender's own mailbox. An
+    /// API key has none: its `from` is a label, never a workspace.
     pub(super) fn sent(self) -> Option<&'a str> {
         match self {
             ChatterFrom::Owner(from) | ChatterFrom::Caller { from, .. } => Some(from),
-            ChatterFrom::Server => None,
+            ChatterFrom::Server | ChatterFrom::ApiKey { .. } => None,
         }
     }
 }
 
+/// What people see for a line an API key sent as `from`:
+/// `<from> (via API key <key name>)`, the key's name being its label, else
+/// its id. A `from` that reads as the owner (empty, the reserved default,
+/// `owner` or the owner's own name; `/v1` fills an empty one with the
+/// owner's name) is left out: `API key <key name>`. Never the bare `from`,
+/// so a key can label its lines but never pass as an agent or a person.
+pub(crate) fn api_key_label(from: &str, id: &str, owner_name: &str) -> String {
+    let name = k2_core::api_keys::key_label(id).map(|l| l.trim().to_string()).filter(|l| !l.is_empty());
+    let name = name.as_deref().unwrap_or(id);
+    let t = from.trim();
+    if is_owner_default_sender(t) || t.eq_ignore_ascii_case(owner_name.trim()) {
+        format!("API key {name}")
+    } else {
+        format!("{t} (via API key {name})")
+    }
+}
+
 /// A Chatter line's sender as stored: `from` for people, the value as
-/// sent when that differs (`fromRaw`), and `senderKind`.
+/// sent when that differs (`fromRaw`), `senderKind`, and `apiKeyId`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct ShownSender {
     pub from: String,
     pub raw: Option<String>,
     pub kind: Option<&'static str>,
+    pub api_key_id: Option<String>,
 }
 
 /// [`ChatterFrom`] as stored. Only [`ChatterFrom::Owner`] is ever shown
@@ -88,25 +110,31 @@ pub(super) fn shown_sender(from: ChatterFrom<'_>, owner_name: impl FnOnce() -> S
         ChatterFrom::Owner(raw) => {
             let t = raw.trim();
             if is_owner_default_sender(t) {
-                ShownSender { from: owner_name(), raw: Some(t.to_string()), kind: None }
+                ShownSender { from: owner_name(), raw: Some(t.to_string()), kind: None, api_key_id: None }
             } else {
-                ShownSender { from: t.to_string(), raw: None, kind: None }
+                ShownSender { from: t.to_string(), raw: None, kind: None, api_key_id: None }
             }
         }
         ChatterFrom::Server => {
-            ShownSender { from: PRODUCT_NAME.to_string(), raw: Some(SERVER_SENDER.to_string()), kind: Some(AUTHOR_SYSTEM) }
+            ShownSender { from: PRODUCT_NAME.to_string(), raw: Some(SERVER_SENDER.to_string()), kind: Some(AUTHOR_SYSTEM), api_key_id: None }
         }
         ChatterFrom::Caller { from, identity } => {
             let owner = owner_name();
             let reads_as_owner = |s: &str| is_owner_default_sender(s) || s.eq_ignore_ascii_case(owner.trim());
             let t = from.trim();
             if !reads_as_owner(t) {
-                return ShownSender { from: t.to_string(), raw: None, kind: None };
+                return ShownSender { from: t.to_string(), raw: None, kind: None, api_key_id: None };
             }
             let id = identity.trim();
             let shown = if reads_as_owner(id) { AUTHOR_UNKNOWN } else { id };
-            ShownSender { from: shown.to_string(), raw: Some(t.to_string()), kind: None }
+            ShownSender { from: shown.to_string(), raw: Some(t.to_string()), kind: None, api_key_id: None }
         }
+        ChatterFrom::ApiKey { from, id } => ShownSender {
+            from: api_key_label(from, id, &owner_name()),
+            raw: Some(from.trim().to_string()),
+            kind: None,
+            api_key_id: Some(id.to_string()),
+        },
     }
 }
 

@@ -813,6 +813,30 @@ fn msg_who_names_a_login_never_the_owner_token() {
     }
 }
 
+/// An API key's line says it came through the key wherever `msg who` and
+/// the recipient see it: `<from> (via API key <key name>)`, and the key's
+/// id in the actor. A `from` that reads as the owner is left out. The
+/// request is what it always was.
+#[test]
+fn an_api_key_s_line_says_it_came_through_the_key() {
+    let _home = k2_core::test_env::TempHome::new();
+    let to = receiver();
+    let (key, _raw) = k2_core::api_keys::create_api_key("Shop", None, Some("*"), None, None, None).expect("key");
+    let sender = Sender { workspace_id: None, via: "api-key", actor: format!("api-key:{key}"), on_behalf_of: None };
+    let send = |from: &str| -> Value {
+        let (_resp, id) = deliver_recorded(&to, "hello", from, "", false, std::time::Duration::from_secs(1), "v1", &sender);
+        who_of(&id.expect("recorded"))
+    };
+    let w = send("billing-bot");
+    assert_eq!(w["sender"]["label"], "billing-bot (via API key Shop)", "{w}");
+    assert_eq!(w["actor"], format!("api-key:{key}"), "{w}");
+    assert_eq!(w["via"], "api-key", "{w}");
+    let w = send(&to);
+    assert_eq!(w["sender"]["label"], format!("{to} (via API key Shop)"), "an agent's name is still the key's: {w}");
+    let w = send(&crate::workspace_msg::resolve_owner_from());
+    assert_eq!(w["sender"]["label"], "API key Shop", "never the owner's name: {w}");
+}
+
 // ── agent templates (prd-agent-templates-v1 T1/T2) ──────────────────
 
 fn cli(path: &str, who: Who, post: bool, body: Value, q: &[(&str, &str)]) -> (u16, Value) {

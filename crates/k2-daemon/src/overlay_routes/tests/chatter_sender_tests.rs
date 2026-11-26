@@ -7,6 +7,8 @@
 //!   API key, a paired server, Postal, an App guest, a door that does not
 //!   say who called) is ever shown as the owner: a `from` that reads as the
 //!   owner is replaced by its credential's identity, else `unknown`.
+//! - An API key's line always says it came through the key:
+//!   `<from> (via API key <key name>)`, the key's id in `apiKeyId`.
 //! - A note the daemon writes itself is the product's name, marked
 //!   `senderKind: system`, never a person's name.
 
@@ -151,8 +153,8 @@ fn no_caller_but_the_owner_is_shown_as_the_owner() {
         ("passport stamped k2", passport_k2.chatter(RESERVED_SENDER), "unknown", Some(RESERVED_SENDER)),
         ("passport", passport.chatter(&agent), agent.as_str(), None),
         ("unclassified door", unclassified.chatter("owner"), "unknown", Some("owner")),
-        ("API key", api_key.chatter(RESERVED_SENDER), "api-key:key1", Some(RESERVED_SENDER)),
-        ("API key as the owner's name", api_key.chatter("Zoe"), "api-key:key1", Some("Zoe")),
+        ("API key", api_key.chatter(RESERVED_SENDER), "API key key1", Some(RESERVED_SENDER)),
+        ("API key as the owner's name", api_key.chatter("Zoe"), "API key key1", Some("Zoe")),
         ("paired server", peer_server.chatter(""), "federation:sales::other.example", Some("")),
         ("Postal, App guest or a daemon stamp", ChatterFrom::as_sent("owner"), "unknown", Some("owner")),
         ("a daemon stamp", ChatterFrom::as_sent("heartbeat"), "heartbeat", None),
@@ -173,4 +175,34 @@ fn no_caller_but_the_owner_is_shown_as_the_owner() {
         let as_owner = i < 4;
         assert_eq!(doc["from"] == "zoe", as_owner, "{who}: only the owner is shown as the owner: {doc}");
     }
+}
+
+/// An API key's line is stored and served (`/cli/chatter`, the chatterlog)
+/// with the daemon's suffix in `from`, the value as sent in `fromRaw` and
+/// the key's id in `apiKeyId`, so every client shows it as is. A `from`
+/// naming an agent is still the key's; it is never filed as that agent's.
+#[test]
+fn an_api_key_line_is_stored_with_the_key() {
+    let _home = crate::test_support::TempHome::new();
+    let _db = k2_core::db::scoped_for_test();
+    let (key, _raw) = k2_core::api_keys::create_api_key("Shop", None, Some("*"), None, None, None).expect("key");
+    let handle = mailbox("ovlkey");
+    let agent = mailbox("ovlkeyagent");
+    record_inject_chatter(&handle, ChatterFrom::ApiKey { from: "billing-bot", id: &key }, "row 0", "v1", None, None);
+    record_inject_chatter(&handle, ChatterFrom::ApiKey { from: &agent, id: &key }, "row 1", "v1", None, None);
+
+    let docs = chatter_docs(&handle);
+    assert_eq!(docs.len(), 2, "{docs:?}");
+    for (doc, sent) in docs.iter().zip(["billing-bot", agent.as_str()]) {
+        assert_eq!(doc["from"], format!("{sent} (via API key Shop)"), "{doc}");
+        assert_eq!(doc["fromRaw"], sent, "{doc}");
+        assert_eq!(doc["apiKeyId"], key.as_str(), "{doc}");
+    }
+    assert!(chatter_docs(&agent).is_empty(), "a key naming an agent is not that agent's line");
+    let log = json_body(&dispatch("/cli/chatterlog", &HashMap::new()).expect("chatterlog"));
+    let first = docs[0]["id"].as_str().expect("id");
+    let logged: Vec<_> = log["items"].as_array().expect("log items").iter().filter(|i| i["id"] == first).collect();
+    assert_eq!(logged.len(), 1, "{log}");
+    assert_eq!(logged[0]["doc"]["from"], "billing-bot (via API key Shop)");
+    assert_eq!(logged[0]["doc"]["apiKeyId"], key.as_str());
 }

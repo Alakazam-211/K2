@@ -662,6 +662,12 @@ pub struct OverlayDoc {
     /// None on every other doc and on docs from before it.
     #[serde(default, rename = "senderKind", skip_serializing_if = "Option::is_none")]
     pub sender_kind: Option<String>,
+    /// Chatter only: the id of the API key that sent this line, whose
+    /// `from` then says `(via API key <name>)` so a key can label its
+    /// lines but never pass as an agent or a person. None on every other
+    /// doc and on docs from before it.
+    #[serde(default, rename = "apiKeyId", skip_serializing_if = "Option::is_none")]
+    pub api_key_id: Option<String>,
 }
 
 /// [`OverlayDoc::reply_to`]: what a reply points at. `seq` is the target's
@@ -1064,6 +1070,7 @@ impl OverlayDoc {
             link_preview: None,
             from_raw: None,
             sender_kind: None,
+            api_key_id: None,
         }
     }
 
@@ -1126,6 +1133,7 @@ impl OverlayDoc {
             link_preview: None,
             from_raw: None,
             sender_kind: None,
+            api_key_id: None,
         }
     }
 
@@ -1190,6 +1198,7 @@ impl OverlayDoc {
             link_preview: None,
             from_raw: None,
             sender_kind: None,
+            api_key_id: None,
         }
     }
 
@@ -1236,6 +1245,7 @@ impl OverlayDoc {
             link_preview: None,
             from_raw: None,
             sender_kind: None,
+            api_key_id: None,
         }
     }
 
@@ -1304,6 +1314,7 @@ impl OverlayDoc {
             link_preview: None,
             from_raw: None,
             sender_kind: None,
+            api_key_id: None,
         }
     }
 
@@ -1374,6 +1385,7 @@ impl OverlayDoc {
             reply_to: None,
             from_raw: self.from_raw.clone(),
             sender_kind: self.sender_kind.clone(),
+            api_key_id: self.api_key_id.clone(),
             client_msg_id: self.client_msg_id.clone(),
             deleted: true,
             deleted_at: Some(at),

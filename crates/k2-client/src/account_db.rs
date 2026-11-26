@@ -18,6 +18,12 @@
 //!   string `version` and a non-empty string `name` (`description`, when
 //!   present, a string).
 //!
+//! What the check is for, and what it is not: it catches a base that is
+//! not our account server (a typo, an expired domain, a parked page, the
+//! wildcard's 404). It is NOT proof against a hostile server: anyone can
+//! send that header and that body. Authenticity rests on TLS plus the exact
+//! allow-list for a served base, and on the owner for an override.
+//!
 //! A failed check is an error naming the host and what failed
 //! ([`refusal`]); nothing falls back to another host. A client checks
 //! again when the database answers 401 or 403 ([`recheck_refusal`]).

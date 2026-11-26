@@ -18,6 +18,13 @@
 //! served base. There is NO automatic fallback between hosts: whatever this
 //! resolves to is the one host every account call goes to.
 //!
+//! The check catches a base that is not our account server (a typo, an
+//! expired domain, a parked page); it is NOT proof against a hostile
+//! server, which can send the same header and body. Authenticity rests on
+//! TLS plus the exact allow-list (served bases), and on the owner for an
+//! override. The served base lives in memory: after a restart the daemon
+//! uses the default until its first relay-list fetch.
+//!
 //! 0.46.19, the check (`connect-db-guard-v1`): before any token is sent to
 //! a base that is not the Supabase project, the daemon asks `GET
 //! <base>/auth/v1/health` and needs a 200 from that very host (redirects
@@ -457,11 +464,28 @@ pub fn status_json() -> serde_json::Value {
     })
 }
 
+/// How long one route check's verdict answers every `?check=1` caller for
+/// that base (Steward, 0.46.19): any login may ask, so the daemon makes at
+/// most one outbound check per base per this long, shared by all callers.
+pub const ROUTE_CHECK_EVERY: Duration = Duration::from_secs(60);
+
+/// The route's last verdict per base: when, and the refusal line (`None`:
+/// it passed). Held while a check runs, so callers that arrive meanwhile
+/// wait for that one check instead of starting their own.
+fn route_verdicts() -> std::sync::MutexGuard<'static, HashMap<String, (Instant, Option<String>)>> {
+    static M: OnceLock<Mutex<HashMap<String, (Instant, Option<String>)>>> = OnceLock::new();
+    M.get_or_init(|| Mutex::new(HashMap::new()))
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+}
+
 /// `GET /cli/tunnel/account-db`: [`status_json`], and with `run_check`
-/// the check of that base now (a fresh one, never a cached pass):
-/// `check: {ok, needed, error}`. `needed: false` for a base that is not
-/// checked (the Supabase project, a plain-http stand-in on this
-/// computer). Blocking: the route runs it off the async workers.
+/// the check of that base: `check: {ok, needed, error}`. `needed: false`
+/// for a base that is not checked (the Supabase project, a plain-http
+/// stand-in on this computer). A verdict younger than
+/// [`ROUTE_CHECK_EVERY`] is answered again without a request; otherwise a
+/// fresh check (never the lease's cached pass). Blocking: the route runs
+/// it off the async workers.
 pub fn view(run_check: bool) -> serde_json::Value {
     view_with(run_check, check)
 }
@@ -474,13 +498,24 @@ pub fn view_with(run_check: bool, check: impl Fn(&str) -> Result<(), Failed>) ->
         v["check"] = if !guard_applies(&url) {
             serde_json::json!({ "ok": true, "needed": false, "error": null })
         } else {
-            match ensure_with(&url, true, check) {
-                Ok(()) => serde_json::json!({ "ok": true, "needed": true, "error": null }),
-                Err(e) => serde_json::json!({ "ok": false, "needed": true, "error": e }),
-            }
+            let mut verdicts = route_verdicts();
+            let error = match verdicts.get(&url) {
+                Some((at, error)) if at.elapsed() < ROUTE_CHECK_EVERY => error.clone(),
+                _ => {
+                    let error = ensure_with(&url, true, check).err();
+                    verdicts.insert(url.clone(), (Instant::now(), error.clone()));
+                    error
+                }
+            };
+            serde_json::json!({ "ok": error.is_none(), "needed": true, "error": error })
         };
     }
     v
+}
+
+/// Forget the route's verdicts (tests).
+pub fn forget_route_verdicts_for_test() {
+    route_verdicts().clear();
 }
 
 #[cfg(test)]
@@ -595,6 +630,7 @@ mod tests {
             let env = crate::test_env::EnvVar::remove(ENV_VAR);
             set_served_for_test(None);
             passed().clear();
+            forget_route_verdicts_for_test();
             set_check_for_test(None);
             Served { _home: home, _env: env }
         }
@@ -746,6 +782,7 @@ mod tests {
         assert!(view_with(false, never).get("check").is_none());
 
         assert_eq!(offer_served_with(Some(K2DB), passes), Offer::Adopted(K2DB.into()));
+        forget_route_verdicts_for_test();
         let v = view_with(true, fails);
         assert_eq!((v["url"].as_str(), v["source"].as_str(), v["kind"].as_str()), (Some(K2DB), Some("served"), Some("served")));
         assert_eq!(v["guardRequired"], true);
@@ -754,7 +791,43 @@ mod tests {
             v["check"]["error"],
             "the account server db.k2.dev failed its check: its answer has no X-K2-DB: 1 header. Nothing was sent to it."
         );
+        // Within a minute the verdict is answered again, whatever the check
+        // would say now.
+        assert_eq!(view_with(true, passes)["check"]["ok"], false);
+        forget_route_verdicts_for_test();
         assert_eq!(view_with(true, passes)["check"]["ok"], true);
+    }
+
+    /// Steward (0.46.19): `?check=1` makes at most one outbound check per
+    /// base per minute, shared by every caller; the others get that
+    /// verdict.
+    #[test]
+    fn route_checks_are_one_per_base_per_minute_for_every_caller() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static OUT: AtomicUsize = AtomicUsize::new(0);
+        fn outbound(_: &str) -> Result<(), Failed> {
+            OUT.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        }
+        let _s = Served::new();
+        OUT.store(0, Ordering::SeqCst);
+        assert_eq!(offer_served_with(Some(K2DB), passes), Offer::Adopted(K2DB.into()));
+        // Two callers at once (two Member calls), then a third later.
+        let a = std::thread::spawn(|| view_with(true, outbound));
+        let b = std::thread::spawn(|| view_with(true, outbound));
+        for v in [a.join().expect("caller a"), b.join().expect("caller b")] {
+            assert_eq!(v["check"], serde_json::json!({ "ok": true, "needed": true, "error": null }), "{v}");
+        }
+        assert_eq!(view_with(true, outbound)["check"]["ok"], true);
+        assert_eq!(OUT.load(Ordering::SeqCst), 1, "one outbound check for three callers within a minute");
+        // Another base has its own minute.
+        let _env = crate::test_env::EnvVar::set(ENV_VAR, "https://db.example.test");
+        assert_eq!(view_with(true, outbound)["url"], "https://db.example.test");
+        assert_eq!(OUT.load(Ordering::SeqCst), 2);
+        // A minute on, the next caller checks again.
+        route_verdicts().get_mut("https://db.example.test").expect("verdict kept").0 -= ROUTE_CHECK_EVERY;
+        view_with(true, outbound);
+        assert_eq!(OUT.load(Ordering::SeqCst), 3);
     }
 
     /// A loopback stand-in for the account server: answers each connection

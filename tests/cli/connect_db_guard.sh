@@ -100,10 +100,15 @@ class H(http.server.BaseHTTPRequestHandler):
                 headers["X-K2-DB"] = "1"
                 body = json.dumps(HEALTH).encode()
         elif path == "/rest/v1/subdomains":
-            if open(os.path.join(d, "list")).read().strip() == "401":
+            listed = open(os.path.join(d, "list")).read().strip()
+            if listed == "401":
                 status, body = 401, b'{"message":"JWT expired"}'
+            elif listed == "row":
+                body = b'[{"label":"acme","status":"active","tunnel_token":"tun-guard-test"}]'
             else:
                 body = b"[]"
+        elif path == "/rest/v1/rpc/claim_subdomain":
+            status, body = 401, b'{"message":"JWT expired"}'
         self.send_response(status)
         for k, v in headers.items():
             self.send_header(k, v)
@@ -238,6 +243,20 @@ expect "a 401, then a failed check: the line" "$LAST" "Error: the account server
 expect "a 401, then a failed check: the requests" "$(cat "$W/acct.log")" "GET /auth/v1/health AUTH=none
 GET /rest/v1/subdomains AUTH=set
 GET /auth/v1/health AUTH=none"
+
+# A 401 from the claim RPC checks again too; its failure is the line, and
+# nothing is bound (the daemon stand-in is reachable, so the claim is made).
+echo row >"$W/list"
+echo '{}' >"$W/daemon.json"
+run ok-then-404 K2_PORT="$DPORT" K2_HOOK_TOKEN=tok-guard-test K2_CONNECT_DB_URL="$DB" -- connect login --token-stdin --subdomain acme
+echo 200 >"$W/list"
+expect "a claim 401, then a failed check: exit" "$RC" 1
+expect "a claim 401, then a failed check: the line" "$LAST" "Error: the account server 127.0.0.1:$P refused the request and now fails its check: it answered HTTP 404, not 200."
+expect "a claim 401, then a failed check: the requests" "$(cat "$W/acct.log")" "GET /auth/v1/health AUTH=none
+GET /rest/v1/subdomains AUTH=set
+POST /rest/v1/rpc/claim_subdomain AUTH=set
+GET /auth/v1/health AUTH=none"
+expect "a claim 401, then a failed check: nothing asked of the daemon" "$(cat "$W/daemon.log")" ""
 
 # A password is never asked for (nor sent) when the check fails.
 run 404 K2_CONNECT_DB_URL="$DB" -- connect login --email me@example.test --subdomain acme

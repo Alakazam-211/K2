@@ -13,6 +13,11 @@
 //!   daemon, silent: `None` when there is no daemon here to ask (no port or
 //!   token, another computer, no answer, an answer that is not one).
 //!
+//! The check catches a base that isn't our account server (a typo, an
+//! expired domain, a parked page); it is NOT proof against a hostile
+//! server, which can send the same header and body. Authenticity rests on
+//! TLS plus the exact allow-list (and the owner for an override).
+//!
 //! `tests/cli/connect_db_guard.sh` runs the same table against the shell
 //! and the binary.
 

@@ -58,7 +58,11 @@ export async function accountDbBase(): Promise<string> {
 // daemon runs the check, not this window: the header is not readable across
 // origins here, and the daemon is the one truth for the base. A failed check
 // is an error naming the host; nothing is sent anywhere else. A 401 or 403
-// from the account server runs the check again.
+// from the account server runs the check again. The check catches a base that
+// isn't our account server (a typo, an expired domain, a parked page); it is
+// NOT proof against a hostile server, which can send the same header and body.
+// Authenticity rests on TLS plus the daemon's exact allow-list (and the owner
+// for an override).
 
 /** The daemon's answer to `GET /cli/tunnel/account-db?check=1`. */
 export interface AccountDbCheck {

@@ -143,7 +143,11 @@ if isinstance(url, str) and url.strip() and "\t" not in url and "\n" not in url 
 # 0.46.19 (connect-db-guard-v1): before a password or token goes to an
 # account server that is not the Supabase project, it must prove it is
 # ours: GET <base>/auth/v1/health answered 200 by that very host (no
-# redirect followed), with `X-K2-DB: 1` and a GoTrue health body. The words
+# redirect followed), with `X-K2-DB: 1` and a GoTrue health body. It
+# catches a base that isn't our account server (a typo, an expired domain,
+# a parked page); it is NOT proof against a hostile server, which can send
+# the same header and body: authenticity rests on TLS plus the exact
+# allow-list (and the owner for an override). The words
 # are k2_client::account_db's, which the daemon and the binary use;
 # tests/cli/connect_db_guard.sh holds the table. A plain-http base is only
 # ever this computer (a stand-in the owner set) and is not checked.
@@ -501,10 +505,11 @@ _connect_claim_subdomain() {
     local access="$1" label="$2" device_id="$3" device_label="$4"
     # The access token reaches python on stdin, never argv or the environment.
     printf '%s' "$access" | LABEL="$label" DID="$device_id" DLBL="$device_label" \
-    SUPA_URL="${_K2_CONNECT_DB_URL_RESOLVED:-$_K2_SUPABASE_URL}" SUPA_KEY="$_K2_SUPABASE_ANON_KEY" K2_UA="$_K2_CONNECT_UA" _K2_PY_TLS="$_K2_PY_TLS" _K5_PY_HTTP="$_K5_PY_HTTP" _K5_PY_HEADERS="" python3 -c '
+    SUPA_URL="${_K2_CONNECT_DB_URL_RESOLVED:-$_K2_SUPABASE_URL}" SUPA_KEY="$_K2_SUPABASE_ANON_KEY" K2_UA="$_K2_CONNECT_UA" _K2_PY_TLS="$_K2_PY_TLS" _K5_PY_HTTP="$_K5_PY_HTTP" _K5_PY_HEADERS="" _K2_DB_GUARD_PY="$_K2_DB_GUARD_PY" python3 -c '
 import json, os, sys, urllib.request, urllib.error
 exec(os.environ.pop("_K5_PY_HTTP"))
 exec(os.environ.pop("_K2_PY_TLS")); k2_tls_install()
+exec(os.environ.pop("_K2_DB_GUARD_PY"))
 access = sys.stdin.read()
 url = os.environ["SUPA_URL"].rstrip("/") + "/rest/v1/rpc/claim_subdomain"
 body = json.dumps({
@@ -529,6 +534,14 @@ except Exception as e:
     sys.stderr.write("Warning: claim_subdomain failed (%s) — continuing bind.\n" % e)
     sys.exit(0)
 if status < 200 or status >= 300:
+    # 0.46.19: a 401 or 403 runs the account server check again; its
+    # failure stops here (the claim is otherwise best-effort).
+    base = os.environ["SUPA_URL"].rstrip("/")
+    if status in (401, 403) and k2db_applies(base):
+        why = k2db_check(base, os.environ["SUPA_KEY"], os.environ.get("K2_UA") or "k2-cli")
+        if why:
+            sys.stderr.write("Error: %s\n" % k2db_recheck_refusal(base, why))
+            sys.exit(1)
     sys.stderr.write("Warning: claim_subdomain HTTP %s — continuing bind.\n" % status)
     sys.exit(0)
 try:

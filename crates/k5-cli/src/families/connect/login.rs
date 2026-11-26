@@ -789,6 +789,9 @@ fn claim(acc: &Account, access: &str, label: &str, did: &str, dlbl: &str) -> Res
         Got::Raised(r) => return Err(raise(&r)),
     };
     if !(200..300).contains(&status) {
+        // 0.46.19: a 401 or 403 runs the account server check again; its
+        // failure stops here (the claim is otherwise best-effort).
+        acc.recheck(status)?;
         out::stderr_line(&format!(
             "Warning: claim_subdomain HTTP {status} \u{2014} continuing bind."
         ));

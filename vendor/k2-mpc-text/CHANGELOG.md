@@ -1,5 +1,29 @@
 # Changelog
 
+## v0.2.31: pairs with kit v0.25.0
+
+**Requires `k2-mpc-base` v0.25.0**. A live text doc is held to the file size its type's decode
+opens.
+
+- **A live edit past the file's size limit is refused (`MPC-E910`).** The pack gives the kit its cap
+  (`Pack::max_file_bytes`, this file type's own: 4 MiB by default, 1 MiB for logs), the one its
+  decode refuses a larger file at, and the kit holds a live doc to it: a change that would make the
+  file larger is refused with nothing applied, and one landing at exactly the cap applies. Outside
+  saves are decided by the decode, as at open. Needs kit v0.25.0.
+- **Agent parity: the engine switch row.** Kit v0.25.0 adds a person action, switching a
+  text doc's engine (the standard engine, the native engine, a Beta) and confirming or reverting the
+  switch, owner only. Its row is live through the kit's host calls (`engine_info`,
+  `switch_to_native`, `switch_to_standard`, `confirm_switch`, `revert_switch`): the parity list
+  (`parity_row`'s exhaustive `match`), `docs/PARITY.md` and `tests/agent_parity.rs` (29 live rows)
+  map it, and the kit's harness runs its cases on this pack. No pack verb or behaviour changes.
+- Pairs with kit v0.25.0. Its one pack API addition is opt-in: a live size cap
+  (`Pack::max_file_bytes`; default none). Its other changes are the host's (a symbolic link
+  below a document root is refused, `MPC-E411`; a multi-step undo or redo is one change; with
+  grouped commits, a doc waits for its own reload after a failed commit; the engine switch's
+  host calls, off unless a host calls them) and the native engine's (off).
+- Tools: the licence check and the target scan are the kit's `mpc-tools` (no Python).
+- `Cargo.lock`: k2-mpc-base 0.25.0; the crate version.
+
 ## v0.2.30: pairs with kit v0.24.0
 
 **Requires `k2-mpc-base` v0.24.0**. This pack's behaviour is unchanged from v0.2.29.

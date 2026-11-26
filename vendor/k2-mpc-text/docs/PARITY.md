@@ -54,6 +54,7 @@ Rights: **R** read · **E** edit · **H** history · **C** comment · **O** owne
 | P30 | See which edits are waiting for my approval | `log --pending --on-behalf-of me` | H | `log(LogQuery::pending().on_behalf_of(..))` (a tab: `approvals`) | live |
 | P31 | Reverse one specific change, even days later, inside the revert window (older: `restore --version`) | `revert <change> [--partial]` (too old: exit 8) | E (author, the `on_behalf_of` person, or owner) | `revert` | live |
 | P35–P44 | The grid tier's own actions: insert, move or delete rows; insert, move, delete or rename columns; sort; bring back a deleted row or column; remove deleted rows to free space | `row …`, `col …`, `sort`, `rows drop-deleted` (a grid pack's and the kit's grid verbs) | — | — | N/A: a text doc has no rows or columns (kit v0.10.0: `PersonAction` gained these rows; mapped N/A in the same bump) |
+| P45 | Switch the doc's engine (the standard engine, the native engine, a Beta), see its engine and a pending switch, then confirm or revert the switch (owner only) | `engine_info`, `switch_to_native`, `switch_to_standard`, `confirm_switch`, `revert_switch` (the kit's host calls; the host checks the owner; the native engine only while its Beta is on) | O | `SessionManager::engine_info`, `switch_to_native`, `switch_to_standard`, `confirm_switch`, `revert_switch` | live |
 
 ## Line endings and the BOM in verbs
 

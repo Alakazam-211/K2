@@ -108,6 +108,12 @@ impl Pack for TextPack {
         }
     }
 
+    /// This file type's own cap (its [`Settings::max_bytes`]), the one [`Pack::decode`] refuses a
+    /// larger file at: the kit holds a live doc to it.
+    fn max_file_bytes(&self) -> Option<usize> {
+        Some(self.ty.settings.max_bytes)
+    }
+
     fn normalize_input<'a>(&self, _root: &str, text: &'a str) -> Cow<'a, str> {
         codec::normalize_input(text)
     }

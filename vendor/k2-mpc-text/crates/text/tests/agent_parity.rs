@@ -34,7 +34,10 @@ fn agent_parity() {
             .unwrap_or_else(|f| panic!("{what}: {}", parity::render(&f)));
         let rows = parity();
         let live = rows.iter().filter(|r| r.status == RowStatus::Live).count();
-        assert_eq!(live, 28, "the Export row is live since kit v0.9.7");
+        assert_eq!(
+            live, 29,
+            "the Export row since kit v0.9.7, the engine switch row since the kit's switch"
+        );
         assert!(report.not_applicable.is_empty());
         let deferred: Vec<PersonAction> = report.deferred.iter().map(|d| d.0).collect();
         assert_eq!(
@@ -163,12 +166,15 @@ fn every_pack_has_a_table() {
     let numbers: Vec<u8> = rows.iter().map(|r| r.0).collect();
     assert_eq!(
         numbers,
-        (1..=31).collect::<Vec<u8>>(),
-        "PARITY.md has the text tier's 31 rows, in order"
+        (1..=31).chain([45]).collect::<Vec<u8>>(),
+        "PARITY.md has the text tier's 32 rows, in order"
     );
     for row in parity() {
         let ParityRow { action, verbs, .. } = row;
-        let (_, cell) = rows[usize::from(action.number()) - 1];
+        let (_, cell) = *rows
+            .iter()
+            .find(|r| r.0 == action.number())
+            .unwrap_or_else(|| panic!("{action}: no row in PARITY.md"));
         let spans: Vec<&str> = cell.split('`').skip(1).step_by(2).collect();
         for v in verbs {
             assert!(

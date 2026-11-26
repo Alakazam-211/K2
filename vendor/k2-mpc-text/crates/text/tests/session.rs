@@ -1029,3 +1029,62 @@ fn the_same_shapes_by_write_base_conflict_and_apply_nothing() {
         json_ok(&got).unwrap();
     }
 }
+
+// ---------- the live size limit: each type's own cap ----------
+
+/// A live edit landing the file `name` at exactly its type's cap (`cap`, bytes on disk) is
+/// applied; one byte more is refused `MPC-E910` (exit 2), nothing applied. The file size is the
+/// write-back's (`read`'s bytes), before and after each step.
+fn live_edits_stop_at_the_types_cap(name: &str, cap: usize) {
+    use k2_mpc_base::text::diff::Hunk;
+    use k2_mpc_base::Edit;
+    let pack = TextPack::for_path(name).expect("a text name");
+    assert_eq!(pack.settings().max_bytes, cap, "{name}: the type's cap");
+    let f = fx("live-cap");
+    let mut body = "abcdefghi\n".repeat((cap - 10) / 10);
+    body.push_str(&"x".repeat(cap - 10 - body.len()));
+    f.write(name, body.as_bytes());
+    let s = f.open(name);
+    let c = f.join(&s, "agent-a");
+    let size = |s: &Session| s.read(c).unwrap().bytes.len();
+    let at_end = |s: &Session, t: &str| {
+        let end = s.read(c).unwrap().text_by_root[0].1.len();
+        s.edit(
+            c,
+            vec![Edit::Text {
+                root: ROOT.into(),
+                hunks: vec![Hunk {
+                    start: end,
+                    end,
+                    insert: t.into(),
+                }],
+            }],
+            None,
+        )
+    };
+    assert_eq!(size(&s), cap - 10, "{name}: the size before");
+    at_end(&s, "0123456789").unwrap_or_else(|e| panic!("{name}: applied at exactly the cap: {e}"));
+    assert_eq!(size(&s), cap, "{name}: applied at exactly the cap");
+    let v = s.read(c).unwrap().version;
+    match at_end(&s, "!") {
+        Err(e) => assert!(
+            e.report().id() == "MPC-E910" && k2_mpc_base::tools::session_exit(&e) == 2,
+            "{name}: refused past the cap: {e:?}"
+        ),
+        Ok(_) => panic!("{name}: refused past the cap, but it applied"),
+    }
+    assert_eq!(s.read(c).unwrap().version, v, "{name}: nothing applied");
+    assert_eq!(size(&s), cap, "{name}: the size after");
+}
+
+/// The default cap (4 MiB): a `.txt` file.
+#[test]
+fn a_live_edit_stops_at_the_default_types_cap() {
+    live_edits_stop_at_the_types_cap("notes.txt", 4 << 20);
+}
+
+/// The log type's own cap (1 MiB), not the default: a `.log` file.
+#[test]
+fn a_live_edit_stops_at_the_log_types_cap() {
+    live_edits_stop_at_the_types_cap("server.log", 1 << 20);
+}

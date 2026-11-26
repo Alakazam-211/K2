@@ -184,7 +184,7 @@ const EDGE_KEY_KEYS: &[&str] = &["kid", "pubkey"];
 
 /// The rule for `zones.edge_keys`, in the refusals that name it and in
 /// scripts/brand/lint.py (the same text).
-pub const EDGE_KEYS_RULE: &str = "zones.edge_keys is the trust root for password logins: a box takes a password login only when the sign-in edge signed it with one of these keys. Each private half is generated where the edge runs (our relays, for a brand that isn't ours), one key per app zone; it is never put in a repo, a CI log, a command's arguments or a message, and only the edge proxy's user can read it. Its custody is recorded: who generated it, where, and how it rotates. A rotation adds the new kid first and removes the old one after. Each key is the brand's own: never one of ours, never another brand's";
+pub const EDGE_KEYS_RULE: &str = "zones.edge_keys is the trust root for password logins: a box takes a password login only when the sign-in edge signed it with one of these keys. Each private half is generated on the machine where the edge runs (our relays, for a brand that isn't ours), one key per app zone; it is never put in a repo, a CI log, a command's arguments or a message, and only the edge proxy's user can read it. Its custody is recorded: who generated it, where, and how it rotates. A rotation adds the new kid first and removes the old one after. Each key is the brand's own: never one of ours, never another brand's";
 
 /// The fields a brand that isn't ours must set to a value of its own: each
 /// one's default names us or reaches us (our company, our sign-in name,
@@ -1731,11 +1731,12 @@ pub mod zones {{
     pub const NAMESERVERS: &[&str] = &[{nameservers}];
     /// The sign-in edge's public keys: the trust root for password logins.
     /// A box takes a password login only when the edge signed it with one
-    /// of these. Each private half is generated where the edge runs (our
-    /// relays, for a brand that isn't ours), one key per app zone, and is
-    /// never in a repo, a CI log, a command's arguments or a message; only
-    /// the edge proxy's user can read it, and its custody is recorded. A
-    /// rotation adds the new kid first and removes the old one after.
+    /// of these. Each private half is generated on the machine where the
+    /// edge runs (our relays, for a brand that isn't ours), one key per app
+    /// zone, and is never in a repo, a CI log, a command's arguments or a
+    /// message; only the edge proxy's user can read it, and its custody is
+    /// recorded. A rotation adds the new kid first and removes the old one
+    /// after.
     pub const EDGE_KEYS: &[crate::EdgeKey] = &[{edge_keys}];
 }}
 

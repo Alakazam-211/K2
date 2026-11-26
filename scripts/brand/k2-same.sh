@@ -29,7 +29,11 @@
 # at the end), the base in its base/ folder and the head in its head/: the
 # two trees' crates share cargo's ids, and cargo trusts file times, so one
 # folder for both would hand the head the base's build (its build scripts
-# too) whenever the head's files are older than the base's build.
+# too) whenever the head's files are older than the base's build. The
+# head's folder is emptied before each build for the same reason: a kept
+# one would hand this run an earlier run's head. tests/garden/k2-same-self.sh
+# plants a byte in k2-brand's build script with an old file time and checks
+# that this run sees it.
 #
 # Runs cargo and the CLI: on K2 Compute (Linux) only.
 set -euo pipefail
@@ -72,6 +76,8 @@ outputs() {
     mkdir -p "$out"
     echo "k2-same: building k5-cli for brand/k2 in $tree"
     local target="$TARGET/$(basename "$out")"
+    # The head is always built fresh (see the notes at the top).
+    if [ "$(basename "$out")" = head ]; then rm -rf "${TARGET:?}/head"; fi
     (cd "$tree" && K2_BRAND_DIR=brand/k2 CARGO_TARGET_DIR="$target" cargo build --locked -p k5-cli --bin k5-cli)
     cp "$target/debug/k5-cli" "$out/k5-cli"
     if ! bash "$tree/scripts/brand/collect-outputs.sh" "$out/k5-cli" "$tree/brand/k2" "$out/corpus" > "$out/collect.log"; then

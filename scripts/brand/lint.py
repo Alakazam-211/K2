@@ -408,7 +408,7 @@ SETS_ON_PURPOSE = ("mail.postal", "phone.bundle_id", "phone.team_id", "phone.pus
 OUR_ZONES = ("k2.dev", "k5.dev")
 # The rule for zones.edge_keys, word for word as crates/k2-brand's
 # EDGE_KEYS_RULE (its test reads this line).
-EDGE_KEYS_RULE = "zones.edge_keys is the trust root for password logins: a box takes a password login only when the sign-in edge signed it with one of these keys. Each private half is generated where the edge runs (our relays, for a brand that isn't ours), one key per app zone; it is never put in a repo, a CI log, a command's arguments or a message, and only the edge proxy's user can read it. Its custody is recorded: who generated it, where, and how it rotates. A rotation adds the new kid first and removes the old one after. Each key is the brand's own: never one of ours, never another brand's"
+EDGE_KEYS_RULE = "zones.edge_keys is the trust root for password logins: a box takes a password login only when the sign-in edge signed it with one of these keys. Each private half is generated on the machine where the edge runs (our relays, for a brand that isn't ours), one key per app zone; it is never put in a repo, a CI log, a command's arguments or a message, and only the edge proxy's user can read it. Its custody is recorded: who generated it, where, and how it rotates. A rotation adds the new kid first and removes the old one after. Each key is the brand's own: never one of ours, never another brand's"
 # A value that names k2.dev: the name itself or a name under it, in any case.
 NAMES_K2_DEV = re.compile(r"(?<![a-z0-9-])k2\.dev(?![a-z0-9-])(?!\.[a-z0-9-])", re.IGNORECASE)
 # What a hosted box of a brand (not ours) needs set. The links in

@@ -109,10 +109,10 @@ keys = [
 #
 # edge_keys: your sign-in edge's public keys, the trust root for password
 # logins: a box takes a password login only when the edge signed it with
-# one of these. Each private half is generated where the edge runs (our
-# relays), one key per app zone; it is never put in a repo, a CI log, a
-# command's arguments or a message, and only the edge proxy's user can
-# read it. Its custody is recorded: who generated it, where, and how it
+# one of these. Each private half is generated on the machine where the
+# edge runs (our relays), one key per app zone; it is never put in a repo,
+# a CI log, a command's arguments or a message, and only the edge proxy's
+# user can read it. Its custody is recorded: who generated it, where, and how it
 # rotates. A rotation adds the new kid first and removes the old one
 # after. Never one of K5's keys or another brand's (the build and the
 # lint refuse that). This one is a placeholder made only for tests: its

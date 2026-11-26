@@ -501,6 +501,11 @@ fn both(out: &mut Out, view_name: &str, state: &str, doc: &OverlayDoc, viewer: &
     } else {
         let mut v = doc_json(&c2, real, fixed, answered);
         crate::card_view::decorate_at(&mut v, doc, looker, T0);
+        // The hash covers the request's real values (ids minted per run),
+        // so the sample pins its shape, not its bytes.
+        let h = v["shownSha256"].as_str().unwrap_or_else(|| panic!("{view_name} {state}: no shownSha256: {v}")).to_string();
+        assert!(h.len() == 64 && h.bytes().all(|b| b.is_ascii_hexdigit()), "{view_name} {state}: shownSha256 is a sha256: {h}");
+        v["shownSha256"] = json!("<sha256 of what the card shows: echo it, never compute it>");
         v
     };
     out.put(view_name, state, "cards3", "doc", c3);

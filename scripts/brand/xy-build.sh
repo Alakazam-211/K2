@@ -99,6 +99,8 @@ export CARGO_PROFILE_DEV_DEBUG=0
 cp scripts/brand/check-no-mpl-touch.py "$W/check-no-mpl-touch.py"
 python3 "$W/check-no-mpl-touch.py" before --tree "$ROOT" --list "$ROOT/scripts/brand/mpl-files.tsv" \
     --state "$W/mpl-before.json"
+# The record's sha256 stays in this shell, out of the build's reach.
+MPL_STATE_SHA="$(python3 -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' "$W/mpl-before.json")"
 
 step "cargo check, K2_BRAND_DIR=brand/xy"
 cargo check --locked -p k2-core -p k2-client -p k2-daemon -p k2-node-proto -p k2-node \
@@ -210,7 +212,7 @@ k2-daemon|the shell CLI's first two lines, as text"
 fi
 
 step "the xy build wrote or changed no MPL-covered file (scripts/brand/mpl-files.tsv)"
-python3 "$W/check-no-mpl-touch.py" check --tree "$ROOT" --state "$W/mpl-before.json" \
+python3 "$W/check-no-mpl-touch.py" check --tree "$ROOT" --state "$W/mpl-before.json" --state-sha256 "$MPL_STATE_SHA" \
     --target-dir "$XY_TARGET" --require-built cssparser,dtoa-short,option-ext
 
 step_done 0

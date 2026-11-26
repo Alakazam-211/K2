@@ -23,6 +23,7 @@ cargo:option-ext@0.2.0	MPL-2.0	dirs-sys (k2-core, k2-client, k2-daemon, k5-cli, 
 # The Public Suffix List, embedded in k2-vault (src/hosts.rs include_str!),
 # so in the daemon.
 crates/k2-vault/data/public_suffix_list.dat	MPL-2.0	the Public Suffix List, compiled into the daemon
+crates/k2-vault/src/hosts.rs	MPL-2.0 (its include_str! of the list)	the line that embeds the list: pointed at another file, the build compiles another list
 # The three MPL shiki grammars. The app bundles them from @shikijs/langs
 # (vite, the code viewer), and ships their Source Code Form and tm-grammars'
 # converted form under resources/notices (tauri.conf.json bundle.resources,

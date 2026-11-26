@@ -18,7 +18,11 @@
 #    other CARGO_HOME copy that rustc compiled, a crate the build must
 #    have compiled and didn't, a commit made during the step, a changed
 #    list or check, a linked folder, a .git folder in a crate, an npm
-#    package at another version or with nothing matching.
+#    package at another version or with nothing matching, a vendored build
+#    script of a crate whose name has a hyphen, a crate copy put inside the
+#    target dir, a source compiled from outside the tree, the registry and
+#    OUT_DIR, a tracked source with other bytes, and a record rewritten
+#    during the step (its sha256 is held by the caller).
 #
 # No cargo, no build, no network: the crate archive and dep-info are made
 # here.
@@ -41,6 +45,7 @@ mkdir -p "$T/run"
 RUN="$T/run/check-no-mpl-touch.py"
 cp "$C" "$RUN"
 runc() { rc=0; out="$(python3 "$RUN" "$@" 2>&1)" || rc=$?; }
+sha() { python3 -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' "$1"; }
 gitrepo() { # gitrepo <dir>: commit everything in it
     git -C "$1" init -q
     git -C "$1" config user.email t@example.invalid
@@ -82,7 +87,7 @@ ok
 # against the recorded commit.
 S="$T/tree"
 mkdir -p "$S"
-(cd "$HERE" && git ls-files -z -- .gitattributes crates/k2-vault/data resources/notices src/renderer/zen-lib \
+(cd "$HERE" && git ls-files -z -- .gitattributes crates/k2-vault/data crates/k2-vault/src/hosts.rs resources/notices src/renderer/zen-lib \
     src/renderer/public/vendor/mermaid.min.js Cargo.lock scripts/brand-values.mjs brand \
     scripts/brand/check-no-mpl-touch.py scripts/brand/mpl-files.tsv \
     crates/k2-release-keys/src/lib.rs src-tauri/tauri.conf.json src/renderer/lib/brand.generated.ts |
@@ -98,10 +103,11 @@ brand_step() { # the brand step's own writers, for brand/xy, inside the scratch 
 }
 runc before --tree "$S" --list "$SL" --state "$T/st.json" --commit "$(git -C "$S" rev-parse HEAD)"
 [ "$rc" = 0 ] || die "before on the scratch copy: $out"
+ST_SHA="$(sha "$T/st.json")"
 brand_step
 git -C "$S" diff --quiet -- src/renderer/lib/brand.generated.ts && die "the brand step did not rewrite brand.generated.ts for xy"
 [ -s "$S/src-tauri/tauri.brand.json" ] || die "the brand step wrote no tauri overlay"
-runc check --tree "$S" --state "$T/st.json"
+runc check --tree "$S" --state "$T/st.json" --state-sha256 "$ST_SHA"
 [ "$rc" = 0 ] && [[ "$out" == *"no MPL-covered file was written or changed"* ]] \
     && [[ "$out" == *"cargo:cssparser@0.38.0: no copy under $CARGO_HOME/registry/src: not built here"* ]] \
     && [[ "$out" == *"npm:@shikijs/langs@4.0.2/dist/bird2.mjs: not installed in this tree: not built here"* ]] \
@@ -110,11 +116,11 @@ ok
 # s_bite <the refusal text> <a command that touches> <a command that restores>
 s_bite() {
     eval "$2"
-    runc check --tree "$S" --state "$T/st.json"
+    runc check --tree "$S" --state "$T/st.json" --state-sha256 "$ST_SHA"
     [ "$rc" = 1 ] && [[ "$out" == *"$1"* ]] && [[ "$out" == *"REFUSED"* ]] \
         || { eval "$3"; die "not refused for '$1': $out"; }
     eval "$3"
-    runc check --tree "$S" --state "$T/st.json"
+    runc check --tree "$S" --state "$T/st.json" --state-sha256 "$ST_SHA"
     [ "$rc" = 0 ] || die "restored after '$1', and still refused: $out"
     ok
 }
@@ -131,6 +137,10 @@ s_bite "resources/notices/shiki-hcl-CONVERTED-tm-grammars-9.9.9.json: written (a
 # The list in the tree, rewritten by the step (a row dropped).
 s_bite "$SL: changed or removed since \`before\` read it" \
     'cp "$SL" "$T/sl.keep"; grep -v "^crates/k2-vault" "$T/sl.keep" > "$SL"' 'cp "$T/sl.keep" "$SL"'
+# The include_str! that embeds the list, pointed at an edited list elsewhere.
+s_bite "check-no-mpl-touch: crates/k2-vault/src/hosts.rs: changed (its bytes are not the recorded commit's)" \
+    'sed -i.bak "s#\.\./data/public_suffix_list\.dat#/tmp/an-edited-list.dat#" "$S/crates/k2-vault/src/hosts.rs"; rm -f "$S/crates/k2-vault/src/hosts.rs.bak"; grep -q an-edited-list "$S/crates/k2-vault/src/hosts.rs" || die "the include_str! line was not changed: the bite proves nothing"' \
+    'git -C "$S" checkout -q -- crates/k2-vault/src/hosts.rs'
 s_bite "scripts/brand/check-no-mpl-touch.py: changed (its bytes are not the recorded commit's)" \
     'echo "# brand" >> "$S/scripts/brand/check-no-mpl-touch.py"' 'git -C "$S" checkout -q -- scripts/brand/check-no-mpl-touch.py'
 
@@ -146,14 +156,16 @@ printf '* text=auto eol=lf\n' > "$M/.gitattributes"
 printf 'export default "made-up grammar"\n' > "$NPMD/dist/one.mjs"
 printf '{"name": "@acme/grammars", "version": "1.0.0"}\n' > "$NPMD/package.json"
 printf 'node_modules/\n' > "$M/.gitignore"
+mkdir -p "$M/src"
+printf 'const LIST: &str = include_str!("../data/list.dat");\n' > "$M/src/hosts.rs"
 export CARGO_HOME="$T/cargo"
 IDX="index.example-0000"
 mkcrate() { # mkcrate <cargo home> [lock file]: the made-up crate's archive (the same bytes each time) and unpacked copy
     python3 - "$1" "$IDX" "${2:-}" <<'PY'
 import gzip, hashlib, io, os, sys, tarfile
 home, idx, lock = sys.argv[1:]
-name = "mplcrate-1.0.0"
-files = {"Cargo.toml": b'[package]\nname = "mplcrate"\nversion = "1.0.0"\nlicense = "MPL-2.0"\n',
+name = "mpl-crate-1.0.0"
+files = {"Cargo.toml": b'[package]\nname = "mpl-crate"\nversion = "1.0.0"\nlicense = "MPL-2.0"\n',
          "src/lib.rs": b"// This Source Code Form is subject to the terms of the MPL 2.0.\npub fn f() {}\n"}
 buf = io.BytesIO()
 with tarfile.open(fileobj=buf, mode="w") as tar:
@@ -171,38 +183,65 @@ for rel, data in files.items():
     open(p, "wb").write(data)
 open(f"{home}/registry/src/{idx}/{name}/.cargo-ok", "w").write('{"v":1}')
 if lock:
-    open(lock, "w").write('version = 4\n\n[[package]]\nname = "mplcrate"\nversion = "1.0.0"\n'
+    open(lock, "w").write('version = 4\n\n[[package]]\nname = "mpl-crate"\nversion = "1.0.0"\n'
                           'source = "registry+https://github.com/rust-lang/crates.io-index"\n'
                           f'checksum = "{hashlib.sha256(crate).hexdigest()}"\n')
 PY
 }
 mkcrate "$CARGO_HOME" "$M/Cargo.lock"
-printf 'data/*.dat\tMPL-2.0\tmade-up data\ncargo:mplcrate@1.0.0\tMPL-2.0\ta made-up crate\nnpm:@acme/grammars@1.0.0/dist/*.mjs\tMPL-2.0\ta made-up grammar\n' > "$T/made.tsv"
+printf 'data/*.dat\tMPL-2.0\tmade-up data\ncargo:mpl-crate@1.0.0\tMPL-2.0\ta made-up crate\nnpm:@acme/grammars@1.0.0/dist/*.mjs\tMPL-2.0\ta made-up grammar\n' > "$T/made.tsv"
 gitrepo "$M"
 BASE="$(git -C "$M" rev-parse HEAD)"
-CR="$CARGO_HOME/registry/src/$IDX/mplcrate-1.0.0"
+CR="$CARGO_HOME/registry/src/$IDX/mpl-crate-1.0.0"
 # A target dir whose dep-info says rustc compiled the crate from $1.
 TD="$T/target"
 depinfo() {
     rm -rf "$TD"
     mkdir -p "$TD/debug/deps"
-    printf '%s/debug/deps/libmplcrate-0123456789abcdef.rmeta: %s\n\n%s:\n' "$TD" "$1" "$1" \
-        > "$TD/debug/deps/mplcrate-0123456789abcdef.d"
+    printf '%s/debug/deps/libmpl_crate-0123456789abcdef.rmeta: %s\n\n%s:\n' "$TD" "$1" "$1" \
+        > "$TD/debug/deps/mpl_crate-0123456789abcdef.d"
 }
-mk() { runc "$1" --tree "$M" --list "$T/made.tsv" --state "$T/made.json" "${@:2}"; }
+# The build script of the crate, compiled from $1 (its folder keeps the
+# package's hyphen), beside the deps file above.
+depinfo_build() {
+    local b="$TD/debug/build/mpl-crate-0123456789abcdef"
+    mkdir -p "$b"
+    printf '%s/build_script_build-fedcba9876543210: %s\n\n%s:\n' "$b" "$1" "$1" > "$b/build_script_build-fedcba9876543210.d"
+}
+# Another crate's dep-info (not a row's), listing $@.
+OTHER_D="$TD/debug/deps/other_crate-0123456789abcdef.d"
+depinfo_other() {
+    printf '%s/debug/deps/libother_crate-0123456789abcdef.rmeta: %s\n' "$TD" "$*" > "$OTHER_D"
+}
+mk() {
+    if [ "$1" = check ]; then
+        runc check --tree "$M" --state "$T/made.json" --state-sha256 "$MADE_SHA" "${@:2}"
+    else
+        runc "$1" --tree "$M" --list "$T/made.tsv" --state "$T/made.json" "${@:2}"
+    fi
+}
 mk before --commit "$BASE"
 [ "$rc" = 0 ] && [[ "$out" == *"recorded commit $BASE, 3 rows and 1 installed npm file(s)"* ]] || die "before on the made-up tree: $out"
 ok
 mk before --commit 0000000000000000000000000000000000000000
 [ "$rc" = 2 ] && [[ "$out" == *"is at $BASE, not 0000000000000000000000000000000000000000"* ]] || die "before at another commit: $out"
 mk before --commit "$BASE"
+MADE_SHA="$(sha "$T/made.json")"
 mkdir -p "$M/out" && echo generated > "$M/out/brand.rs"
 mk check
 [ "$rc" = 0 ] && [[ "$out" == *"no MPL-covered file was written or changed (3 rows)"* ]] || die "a clean made-up step: $out"
 ok
 depinfo "$CR/src/lib.rs"
-mk check --target-dir "$TD" --require-built mplcrate
+mk check --target-dir "$TD" --require-built mpl-crate
 [ "$rc" = 0 ] || die "a build that compiled the proved registry copy: $out"
+ok
+# Another crate compiled from a tracked tree file and its own OUT_DIR: fine.
+OUTF="$TD/debug/build/other-crate-0123456789abcdef/out/gen.rs"
+mkdir -p "$(dirname "$OUTF")" && echo "// generated" > "$OUTF"
+depinfo_other "$M/src/hosts.rs" "$OUTF"
+mk check --target-dir "$TD" --require-built mpl-crate
+[ "$rc" = 0 ] || die "a tracked tree source and an OUT_DIR file: $out"
+rm "$OTHER_D"
 ok
 # made_bite <the refusal text> <a command that touches> <a command that restores> [check args]
 made_bite() {
@@ -241,30 +280,30 @@ made_bite "check-no-mpl-touch: $CR/.git/x: written (a file the crate archive doe
 made_bite "check-no-mpl-touch: data/linked.dat: written (a new file the row covers)" \
     'mkdir -p "$T/elsewhere" && ln -s "$T/elsewhere" "$M/data/linked.dat"' 'rm "$M/data/linked.dat"'
 # An archive that is not the one Cargo.lock names proves nothing.
-cp "$CARGO_HOME/registry/cache/$IDX/mplcrate-1.0.0.crate" "$T/crate.keep"
-made_bite "check-no-mpl-touch: $CARGO_HOME/registry/cache/$IDX/mplcrate-1.0.0.crate: is not the archive Cargo.lock names" \
-    'printf x >> "$CARGO_HOME/registry/cache/$IDX/mplcrate-1.0.0.crate"' \
-    'cp "$T/crate.keep" "$CARGO_HOME/registry/cache/$IDX/mplcrate-1.0.0.crate"'
+cp "$CARGO_HOME/registry/cache/$IDX/mpl-crate-1.0.0.crate" "$T/crate.keep"
+made_bite "check-no-mpl-touch: $CARGO_HOME/registry/cache/$IDX/mpl-crate-1.0.0.crate: is not the archive Cargo.lock names" \
+    'printf x >> "$CARGO_HOME/registry/cache/$IDX/mpl-crate-1.0.0.crate"' \
+    'cp "$T/crate.keep" "$CARGO_HOME/registry/cache/$IDX/mpl-crate-1.0.0.crate"'
 # Cargo configs that swap where crates come from.
 made_bite "check-no-mpl-touch: $M/.cargo/config.toml: sets cargo's [source]" \
     'mkdir -p "$M/.cargo" && printf "[source.crates-io]\nreplace-with = \"vendored\"\n\n[source.vendored]\ndirectory = \"vendor\"\n" > "$M/.cargo/config.toml"' \
     'rm -rf "$M/.cargo"'
 made_bite "check-no-mpl-touch: $CARGO_HOME/config.toml: sets cargo's paths" \
-    'printf "paths = [\"vendor/mplcrate\"]\n" > "$CARGO_HOME/config.toml"' 'rm "$CARGO_HOME/config.toml"'
+    'printf "paths = [\"vendor/mpl-crate\"]\n" > "$CARGO_HOME/config.toml"' 'rm "$CARGO_HOME/config.toml"'
 # rustc compiled a vendored copy: refused, though the registry copy is fine.
-mkdir -p "$M/vendor/mplcrate/src" && cp "$T/lib.rs.keep" "$M/vendor/mplcrate/src/lib.rs"
-made_bite "check-no-mpl-touch: $M/vendor/mplcrate/src/lib.rs: compiled into the build as mplcrate, but not from a registry copy this check proves" \
-    'depinfo "$M/vendor/mplcrate/src/lib.rs"' 'depinfo "$CR/src/lib.rs"' --target-dir "$TD" --require-built mplcrate
+mkdir -p "$M/vendor/mpl-crate/src" && cp "$T/lib.rs.keep" "$M/vendor/mpl-crate/src/lib.rs"
+made_bite "check-no-mpl-touch: $M/vendor/mpl-crate/src/lib.rs: compiled into the build as mpl-crate, but not from a registry copy this check proves" \
+    'depinfo "$M/vendor/mpl-crate/src/lib.rs"' 'depinfo "$CR/src/lib.rs"' --target-dir "$TD" --require-built mpl-crate
 # rustc compiled a changed copy from another CARGO_HOME.
 mkcrate "$T/cargo2"
-CR2="$T/cargo2/registry/src/$IDX/mplcrate-1.0.0"
+CR2="$T/cargo2/registry/src/$IDX/mpl-crate-1.0.0"
 echo "// brand" >> "$CR2/src/lib.rs"
 made_bite "check-no-mpl-touch: $CR2/src/lib.rs: changed (its bytes are not the crate archive's)" \
-    'depinfo "$CR2/src/lib.rs"' 'depinfo "$CR/src/lib.rs"' --target-dir "$TD" --require-built mplcrate
+    'depinfo "$CR2/src/lib.rs"' 'depinfo "$CR/src/lib.rs"' --target-dir "$TD" --require-built mpl-crate
 # A crate the build must have compiled, with no dep-info naming it: never
 # "not built here".
-made_bite "check-no-mpl-touch: cargo:mplcrate: the build must have compiled it, but no dep-info under $TD names a registry copy of it" \
-    'rm -rf "$TD" && mkdir -p "$TD/debug/deps"' 'depinfo "$CR/src/lib.rs"' --target-dir "$TD" --require-built mplcrate
+made_bite "check-no-mpl-touch: cargo:mpl-crate: the build must have compiled it, but no dep-info under $TD names a registry copy of it" \
+    'rm -rf "$TD" && mkdir -p "$TD/debug/deps"' 'depinfo "$CR/src/lib.rs"' --target-dir "$TD" --require-built mpl-crate
 NPMF="node_modules/@acme/grammars/dist/one.mjs"
 cp "$M/$NPMF" "$T/one.keep"
 made_bite "check-no-mpl-touch: $NPMF: changed (its bytes are not the ones recorded before the brand step)" \
@@ -276,6 +315,27 @@ made_bite "check-no-mpl-touch: node_modules/@acme/grammars/package.json: says ve
     'sed "s/1.0.0/9.9.9/" "$T/pj.keep" > "$NPMD/package.json"' 'cp "$T/pj.keep" "$NPMD/package.json"'
 made_bite "check-no-mpl-touch: npm:@acme/grammars@1.0.0/dist/*.mjs: matches no file of the installed package" \
     'mv "$M/$NPMF" "$NPMD/dist/one.js"' 'mv "$NPMD/dist/one.js" "$M/$NPMF"'
+# A vendored build script of a crate whose name has a hyphen: its build/
+# folder says mpl-crate, its deps file mpl_crate.
+made_bite "check-no-mpl-touch: $M/vendor/mpl-crate/build.rs: compiled into the build as mpl-crate, but not from a registry copy" \
+    'echo "fn main() {}" > "$M/vendor/mpl-crate/build.rs"; depinfo_build "$M/vendor/mpl-crate/build.rs"' \
+    'rm -rf "$TD/debug/build/mpl-crate-0123456789abcdef"' --target-dir "$TD" --require-built mpl-crate
+# A copy of the crate put inside the target dir, outside any OUT_DIR.
+made_bite "check-no-mpl-touch: $TD/debug/vend/mpl-crate/src/lib.rs: compiled into the build as mpl-crate, but not from a registry copy" \
+    'depinfo "$TD/debug/vend/mpl-crate/src/lib.rs"; mkdir -p "$TD/debug/vend/mpl-crate/src"; cp "$T/lib.rs.keep" "$TD/debug/vend/mpl-crate/src/lib.rs"' \
+    'depinfo "$CR/src/lib.rs"' --target-dir "$TD" --require-built mpl-crate
+# Another crate compiled a file from outside the tree, the registry and OUT_DIR.
+mkdir -p "$T/outside" && echo "// an edited list" > "$T/outside/list.dat"
+made_bite "check-no-mpl-touch: $T/outside/list.dat: compiled into the build from outside the tree, the registry copies and OUT_DIR" \
+    'depinfo_other "$M/src/hosts.rs" "$T/outside/list.dat"' 'rm "$OTHER_D"' --target-dir "$TD" --require-built mpl-crate
+# Another crate compiled a tracked tree file whose bytes changed.
+made_bite "check-no-mpl-touch: src/hosts.rs: compiled into the build, but its bytes are not the recorded commit's" \
+    'echo "// changed" >> "$M/src/hosts.rs"; depinfo_other "$M/src/hosts.rs"' \
+    'git -C "$M" checkout -q -- src/hosts.rs; rm "$OTHER_D"' --target-dir "$TD" --require-built mpl-crate
+# The record rewritten during the step: before run again after an npm change.
+made_bite "check-no-mpl-touch: $T/made.json: is not the state \`before\` wrote" \
+    'cp "$T/made.json" "$T/made.json.keep"; echo "// brand" >> "$M/$NPMF"; mk before --commit "$BASE"; [ "$rc" = 0 ] || die "before again: $out"' \
+    'cp "$T/one.keep" "$M/$NPMF"; cp "$T/made.json.keep" "$T/made.json"'
 # The list and the check, changed after before.
 cp "$T/made.tsv" "$T/made.keep"
 made_bite "check-no-mpl-touch: $T/made.tsv: changed or removed since \`before\` read it" \
@@ -283,7 +343,7 @@ made_bite "check-no-mpl-touch: $T/made.tsv: changed or removed since \`before\` 
 made_bite "check-no-mpl-touch: $RUN: is not the check \`before\` ran" \
     'echo "# brand" >> "$RUN"' 'cp "$C" "$RUN"'
 # A state file from another tree is a usage error.
-runc check --tree "$S" --state "$T/made.json"
+runc check --tree "$S" --state "$T/made.json" --state-sha256 "$MADE_SHA"
 [ "$rc" = 2 ] && [[ "$out" == *"was recorded for $M, not $S"* ]] || die "a state from another tree: $out"
 ok
 

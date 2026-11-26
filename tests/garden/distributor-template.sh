@@ -223,7 +223,8 @@ grep -qxF '        --commit "$K5_SHA" --state "$WORK/mpl-before.json" \' <<< "$s
     || die "step 6 does not pin the record to the tag's commit"
 # The check call, exactly: three lines, the last of them the refusal, and
 # nothing that lets a failure through.
-want='    python3 "$WORK/check-no-mpl-touch.py" check --tree "$K5" --state "$WORK/mpl-before.json" \
+grep -qF '    MPL_STATE_SHA="$(python3 -c' <<< "$step6" || die "step 6 does not keep the record's sha256 in the driver's shell"
+want='    python3 "$WORK/check-no-mpl-touch.py" check --tree "$K5" --state "$WORK/mpl-before.json" --state-sha256 "$MPL_STATE_SHA" \
         --target-dir "${CARGO_TARGET_DIR:-$K5/target}" --require-built cssparser,dtoa-short,option-ext \
         || refuse "the build wrote or changed an MPL-covered file (above)"'
 [ "$(grep -A2 -F 'check-no-mpl-touch.py" check' <<< "$step7")" = "$want" ] \

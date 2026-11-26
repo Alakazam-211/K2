@@ -315,6 +315,8 @@ cmd_build() { # cmd_build <tag> <sha> <out> <dry>
     python3 "$WORK/check-no-mpl-touch.py" before --tree "$K5" --list "$K5/scripts/brand/mpl-files.tsv" \
         --commit "$K5_SHA" --state "$WORK/mpl-before.json" \
         || refuse "can't record the MPL-covered files (above)"
+    # The record's sha256 stays in this shell, out of the build's reach.
+    MPL_STATE_SHA="$(python3 -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' "$WORK/mpl-before.json")"
     export K2_BRAND_DIR="$BRAND"
     build_linux "$C_target" "$out" "$dry"
 
@@ -341,7 +343,7 @@ cmd_build() { # cmd_build <tag> <sha> <out> <dry>
     # The tag's own list of MPL-covered files: none may be written or
     # changed by a brand build (the crates against their archives).
     # The MPL crates this build compiles must be among the ones proved.
-    python3 "$WORK/check-no-mpl-touch.py" check --tree "$K5" --state "$WORK/mpl-before.json" \
+    python3 "$WORK/check-no-mpl-touch.py" check --tree "$K5" --state "$WORK/mpl-before.json" --state-sha256 "$MPL_STATE_SHA" \
         --target-dir "${CARGO_TARGET_DIR:-$K5/target}" --require-built cssparser,dtoa-short,option-ext \
         || refuse "the build wrote or changed an MPL-covered file (above)"
 

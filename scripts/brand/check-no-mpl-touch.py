@@ -8,11 +8,12 @@ keeps them where they are (source at the version we name).
         Before the brand step: record the tree's commit (it must be SHA
         when given), the list (its rows and sha256), this script's sha256,
         and what the rows' installed npm files hold, in FILE.
-    check-no-mpl-touch.py check --state FILE [--tree DIR] [--target-dir DIR]
-                                [--require-built CRATE[,CRATE...]]
+    check-no-mpl-touch.py check --state FILE --state-sha256 HEX [--tree DIR]
+                                [--target-dir DIR] [--require-built CRATE[,CRATE...]]
         After the brand step: refuse, naming each file, when the step
         wrote, changed or removed a file a row covers. The rows are the
-        ones FILE recorded.
+        ones FILE recorded; FILE must still have the sha256 the caller
+        took right after `before` and kept in its own shell.
     check-no-mpl-touch.py rows [--tree DIR] [--list FILE]
         The list itself: every row still names something that is there,
         so the list can't rot (tests/garden/no-mpl-touch.sh runs it).
@@ -39,7 +40,13 @@ licence, and why it is on the list. A path is one of:
                               dep-info files, deps/*.d and build/*/*.d):
                               a compiled file of the crate that is not in a
                               registry copy (a vendored or patched source)
-                              is refused. --require-built names crates the
+                              is refused. Every other source rustc compiled
+                              must be in the tree (a file the recorded
+                              commit holds must have its bytes), in a
+                              registry copy Cargo.lock names, in a cargo
+                              git checkout, or in an OUT_DIR
+                              (<target>/**/build/<pkg>-<hash>/out).
+                              --require-built names crates the
                               build must have compiled from a proved copy.
                               A cargo config with [source] or paths (in the
                               tree, its parents or $CARGO_HOME) is refused.
@@ -341,7 +348,9 @@ def remaps():
 
 def depinfo_sources(target):
     """{crate name with underscores: set of source paths} from the dep-info
-    files rustc wrote under the target dir."""
+    files rustc wrote under the target dir. A deps/ file names the crate
+    with underscores, a build/<pkg>-<hash>/ folder with the package's own
+    hyphens: both are keyed the same way (cargo's rule: - and _ match)."""
     out = {}
     for dirpath, dirnames, filenames in os.walk(target):
         dirnames[:] = [d for d in dirnames if d not in ("incremental", ".fingerprint", "out")]
@@ -368,8 +377,53 @@ def depinfo_sources(target):
                         continue
                     for p in re.split(r"(?<!\\) ", parts[1].strip()):
                         if p:
-                            out.setdefault(m[1], set()).add(p.replace("\\ ", " "))
+                            out.setdefault(crate_key(m[1]), set()).add(p.replace("\\ ", " "))
     return out
+
+
+def crate_key(name):
+    return name.replace("-", "_")
+
+
+def out_dir_path(real, troot):
+    """True when real is inside an OUT_DIR under the target dir:
+    <target>[/<triple>]/<profile>/build/<pkg>-<hash>/out/..."""
+    if not real.startswith(troot + os.sep):
+        return False
+    parts = os.path.relpath(real, troot).split(os.sep)
+    return any(parts[i] == "build" and parts[i + 2] == "out" for i in range(len(parts) - 2))
+
+
+def check_depinfo_sources(tree, sources, troot, pairs, files, pkgs, problems):
+    """Every source rustc compiled, any crate: in the tree (a tracked one
+    with the recorded commit's bytes), a registry copy Cargo.lock names, a
+    cargo git checkout, or an OUT_DIR. Anything else is refused."""
+    row = {"licence": "MPL-2.0", "why": "rustc compiled it; it must be the tree's, the registry's or the build's own output"}
+    real_tree = os.path.realpath(tree)
+    locked = {f"{p.get('name')}-{p.get('version')}" for p in pkgs}
+    reg = re.compile(r"/registry/src/[^/]+/([^/]+)/")
+    tracked = []
+    for p in sorted({p for paths in sources.values() for p in paths}):
+        ap = unremap(p if os.path.isabs(p) else os.path.join(tree, p), pairs)
+        real = os.path.realpath(ap)
+        if out_dir_path(real, troot):
+            continue
+        if not os.path.exists(real):
+            problems.append((ap, "compiled into the build, but not on disk", row))
+        elif real.startswith(real_tree + os.sep):
+            rel = os.path.relpath(real, real_tree).replace(os.sep, "/")
+            if rel in files:
+                tracked.append(rel)
+        elif (m := reg.search(real)) and m[1] in locked:
+            continue
+        elif "/git/checkouts/" in real:
+            continue
+        else:
+            problems.append((ap, "compiled into the build from outside the tree, the registry copies and OUT_DIR", row))
+    plain = [p for p in tracked if not os.path.islink(os.path.join(real_tree, p))]
+    for p, h in zip(plain, blobs_unfiltered(real_tree, plain)):
+        if h != files[p][1]:
+            problems.append((p, "compiled into the build, but its bytes are not the recorded commit's", row))
 
 
 def unremap(path, pairs):
@@ -383,7 +437,7 @@ def unremap(path, pairs):
     return path
 
 
-def check_cargo_rows(tree, rows, problems, notes, target=None, require=()):
+def check_cargo_rows(tree, rows, problems, notes, target=None, require=(), files=None):
     cargo_config_problems(tree, problems)
     pkgs = lock_packages(tree)
     reg = os.path.join(cargo_home(), "registry")
@@ -404,14 +458,15 @@ def check_cargo_rows(tree, rows, problems, notes, target=None, require=()):
         sources = depinfo_sources(target)
         pairs = remaps()
         troot = os.path.realpath(target)
+        check_depinfo_sources(tree, sources, troot, pairs, files or {}, pkgs, problems)
         by_crate = {}
         for row in rows:
             by_crate.setdefault(row["crate"], []).append(row)
         for crate, crows in by_crate.items():
             pat = re.compile(r"^(.*/registry/src/[^/]+)/" + re.escape(crate) + r"-([0-9][^/]*)/")
-            for p in sorted(sources.get(crate.replace("-", "_"), ())):
+            for p in sorted(sources.get(crate_key(crate), ())):
                 ap = unremap(p if os.path.isabs(p) else os.path.join(tree, p), pairs)
-                if os.path.realpath(ap).startswith(troot + os.sep):
+                if out_dir_path(os.path.realpath(ap), troot):
                     continue  # made by the build (OUT_DIR), not the crate's source
                 m = pat.match(ap)
                 if not m:
@@ -614,6 +669,7 @@ def main(argv):
     ap.add_argument("--tree", default=DEFAULT_TREE)
     ap.add_argument("--list", default=DEFAULT_LIST)
     ap.add_argument("--state")
+    ap.add_argument("--state-sha256")
     ap.add_argument("--commit")
     ap.add_argument("--target-dir")
     ap.add_argument("--require-built", default="")
@@ -650,6 +706,12 @@ def main(argv):
             n = sum(len(v["files"]) for v in snap.values() if v)
             print(f"{NAME}: recorded commit {head}, {len(rows)} rows and {n} installed npm file(s), in {a.state}")
             return 0
+        if not a.state_sha256:
+            raise Usage("check needs --state-sha256 HEX (the state's sha256, taken right after before)")
+        if sha256_file(a.state) != a.state_sha256:
+            print(f"{NAME}: {a.state}: is not the state `before` wrote (its sha256 is not {a.state_sha256})", file=sys.stderr)
+            print(f"{NAME}: REFUSED: the record changed during the brand step", file=sys.stderr)
+            return 1
         with open(a.state, encoding="utf-8") as f:
             state = json.load(f)
         if state.get("tree") != tree:
@@ -665,7 +727,8 @@ def main(argv):
         check_self(tree, state, files, problems)
         check_file_rows(tree, [r for r in rows if r["kind"] == "file"], files, problems)
         check_cargo_rows(tree, [r for r in rows if r["kind"] == "cargo"], problems, notes,
-                         target=os.path.abspath(a.target_dir) if a.target_dir else None, require=require)
+                         target=os.path.abspath(a.target_dir) if a.target_dir else None, require=require,
+                         files=files)
         check_npm_rows(tree, [r for r in rows if r["kind"] == "npm"], state.get("npm", {}), problems, notes)
     except Usage as e:
         print(f"{NAME}: {e}", file=sys.stderr)

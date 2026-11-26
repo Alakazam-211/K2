@@ -24,7 +24,8 @@
 //!   a finding is a gap at the row it names. It covers rows *changed*
 //!   after the walk read them (a changed row breaks the MAC chain);
 //!   deleted or truncated newest rows are caught by the walk's own
-//!   end-of-chain read against the header. Anything else (none yet, one
+//!   end-of-chain read against the header (a plain tail cut by the vault's
+//!   minute check too). Anything else (none yet, one
 //!   that started before the walk finished, one that couldn't read) is
 //!   unknown, "Checking: waiting for the vault's own check to confirm.",
 //!   and the collector asks for a follow-up of this check
@@ -33,6 +34,17 @@
 //!   [`MAX_FOLLOW_UPS`] follow-ups that didn't confirm, the line stays
 //!   unknown ("didn't confirm"), never a pass. A walk that broke, didn't
 //!   finish or couldn't read is reported as before and needs no follow-up.
+//!
+//! **Known limit (stated on the pass, [`VAULT_KNOWN_LIMIT`]).** A plain
+//! tail cut is caught twice: by the walk's end-of-chain read against the
+//! header and by the vault's own minute check (`verify_audit_full` checks
+//! that the chain ends at the header's signed head). So with S-1 the one
+//! case still open is a header rollback: someone running as the server's
+//! user who saved an earlier copy of `vault.db`'s header (still validly
+//! MAC'd) can put it back with the newest rows cut, and the chain then
+//! ends where that header says. It closes once K2's vault fix lands; then
+//! this collector also compares the head against the KeyStore anchor. That
+//! is a later item, not built here.
 
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -76,6 +88,13 @@ static RETENTION_CHECKS: [CheckDef; 1] = [RETENTION];
 
 /// App audit days checked (the last 30, as `GET /cli/app/audit?verify=1`).
 pub const APP_AUDIT_DAYS: i64 = 30;
+
+/// The vault line's known limit, on its pass (Steward-approved wording).
+pub const VAULT_KNOWN_LIMIT: &str = concat!(
+    "Someone running as the server's user who saved an earlier copy of the vault's header can roll back its newest record entries to that point, and this check won't see it until a later ",
+    product_name!(),
+    " release."
+);
 
 /// S-1: a walk that passed, waiting for the vault's own check.
 pub const CHECKING_REASON: &str = "Checking: waiting for the vault's own check to confirm.";
@@ -161,7 +180,7 @@ fn confirmed_vault_item(id: &'static str, rows: u64, confirm: &Value) -> CheckRe
             id,
             subject,
             Status::Pass,
-            format!("The vault record's chain checks out ({rows} rows), and the vault's own full check after it agrees."),
+            format!("The vault record's chain checks out ({rows} rows), and the vault's own full check after it agrees. {VAULT_KNOWN_LIMIT}"),
         ),
         Some("tamper") => {
             let seq = confirm.get("seq").and_then(Value::as_i64).unwrap_or(0);
@@ -363,7 +382,7 @@ impl Collector for Chains {
 
         let status = crate::compliance::rollup(items.iter().map(|r| r.status));
         let reason = match status {
-            Status::Pass => "Every audit record verifies. These are MAC chains, so only the key holder can check them.".to_string(),
+            Status::Pass => format!("Every audit record verifies. These are MAC chains, so only the key holder can check them. {VAULT_KNOWN_LIMIT}"),
             _ => items.iter().find(|r| r.status == status).map(|r| r.reason.clone()).unwrap_or_default(),
         };
         let mut server = CheckResult::server(id, status, reason);

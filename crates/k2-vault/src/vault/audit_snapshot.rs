@@ -51,7 +51,13 @@
 //!   check to cover rows *changed* after the walk read them (a changed row
 //!   breaks the MAC chain), at most about a minute later, without a second
 //!   walk. Deleted or truncated newest rows (and a missing row 1) are
-//!   caught by this walk's own end-of-chain read against the header.
+//!   caught by this walk's own end-of-chain read against the header; a
+//!   plain tail cut is also caught by the vault's own minute check
+//!   (`verify_audit_full` checks that the chain ends at the header's
+//!   signed head). Still open: a header rollback (an earlier, validly
+//!   MAC'd header put back with the newest rows cut), until K2's vault fix
+//!   lands and the report card also compares against the KeyStore anchor
+//!   (a later item).
 //! - At most once per check, before a pass, a `-wal` file past
 //!   [`WAL_CHECKPOINT_BYTES`] gets a passive checkpoint on a short-lived
 //!   connection of its own (never the vault's, so still no vault lock).

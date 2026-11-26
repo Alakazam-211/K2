@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use super::logging::{CHECKING_REASON, UNCONFIRMED_REASON};
+use super::logging::{CHECKING_REASON, UNCONFIRMED_REASON, VAULT_KNOWN_LIMIT};
 use super::tests::{evidence, head, rows, FullFake, Rig};
 use crate::app_settings::AppSettings;
 use crate::compliance::follow_up::FOLLOW_UP_DELAY;
@@ -49,13 +49,27 @@ fn follow_up_runs(engine: &Engine) -> usize {
     }
 }
 
-/// Walk ok, the vault's own check after it clean: pass.
+/// Walk ok, the vault's own check after it clean: pass, stating the known
+/// limit (a header rollback).
 #[test]
 fn a_walk_passes_once_the_vault_check_after_it_is_clean() {
     let rig = Rig::new();
     let out = rig.run();
     let v = vault_item(&out);
     assert_eq!(v.status, Status::Pass, "{}", v.reason);
+    // The known limit, on the pass, in the Steward's words.
+    assert!(v.reason.ends_with(VAULT_KNOWN_LIMIT), "{}", v.reason);
+    let (st, why) = head(&out, CHECK);
+    if st == Status::Pass {
+        assert!(why.ends_with(VAULT_KNOWN_LIMIT), "{why}");
+    }
+    assert_eq!(
+        VAULT_KNOWN_LIMIT,
+        format!(
+            "Someone running as the server's user who saved an earlier copy of the vault's header can roll back its newest record entries to that point, and this check won't see it until a later {} release.",
+            crate::brand::PRODUCT_NAME
+        )
+    );
     let f = &evidence(&out, "logging.chains").facts["vault"]["confirm"];
     assert_eq!(f["state"], "clean", "{f}");
     assert!(out.follow_ups.is_empty(), "nothing to follow up");

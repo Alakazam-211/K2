@@ -72,9 +72,9 @@ export interface TicketPatch {
 export const TICKET_DRAWER_THREAD_PX = 500
 export const TICKET_DRAWER_MIN_PX = 140
 
-/** Room between the newest message and the list's foot (px): the newest
- *  message rests clear of the foot's fade (globals.css, 48px with the list's
- *  own 8px), where Jump to bottom sits. */
+/** Room between the newest message and the list's foot (px), while the
+ *  quick answers show: the newest message rests clear of the foot's fade
+ *  (globals.css, 48px with the list's own 8px), where Jump to bottom sits. */
 export const TICKET_REST_GAP_PX = 40
 
 export interface TicketThreadPaneProps {
@@ -162,9 +162,11 @@ function TicketThreadBody({
       mapItem: ticketThreadItem,
       turn,
       onPosted,
-      restGapPx: TICKET_REST_GAP_PX,
-      // The quick answers and the box sit below the thread, never over it.
-      footInFlow: true,
+      // While the quick answers show, they and the box sit below the
+      // thread, never over it, and the newest message rests clear of the
+      // list's foot fade. Without them the box floats over the list's foot
+      // as in an agent chat (its fade, Jump to bottom docked on it).
+      ...(quick.shown ? { restGapPx: TICKET_REST_GAP_PX, footInFlow: true } : {}),
       // Glass: the agent chat's heavier header band, so a blue bubble or a
       // picture scrolled under the header reads as dimmed, not a smear.
       headerBlur: 'heavy',
@@ -176,7 +178,13 @@ function TicketThreadBody({
     // Not the tile's foot clip (a clip-path): under one, the Thread's frosted
     // bands lose their fade and end in a hard line. globals.css rounds the
     // pane's foot with a plain overflow clip instead.
-    <div className="relative flex-1 min-h-0 flex flex-col" data-testid="ticket-thread-pane" data-ticket-thread-pane="" data-ticket-thread-addr={addr}>
+    <div
+      className="relative flex-1 min-h-0 flex flex-col"
+      data-testid="ticket-thread-pane"
+      data-ticket-thread-pane=""
+      data-ticket-thread-addr={addr}
+      data-ticket-foot-in-flow={quick.shown ? '' : undefined}
+    >
       <TicketThreadHeader
         name={agentName}
         addr={agentHandle ?? addr}

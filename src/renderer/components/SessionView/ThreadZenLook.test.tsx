@@ -1010,10 +1010,13 @@ describe('frosted glass behind the message box', () => {
     // top of the list the first message sits below it, then the usual 14px.
     expect(css).toContain('> [data-ticket-thread-header] > .thread-float-scrim { inset: calc(100% + 1px) 0 auto 0; height: 12px; }')
     expect(css).toContain('[data-zen-root] [data-ticket-thread-pane] { --thread-list-top-extra: 12px; }')
-    // Its foot below the list: a hairline in Terminal, and a 48px fade at the list's foot.
+    // While its quick answers show, its foot sits below the list: a hairline
+    // in Terminal, and a 48px fade at the list's foot (only then).
     expect(css).toContain('html:not([data-style="glass"]) [data-ticket-thread-pane] [data-thread-foot-in-flow],')
-    expect(css).toMatch(/\[data-ticket-thread-pane\] \[data-testid="thread-overlay-list-frame"\]::after \{[^}]*height: 48px;/)
-    // A ticket's discussion has no band over its foot: the foot sits below the list.
+    expect(css).toMatch(/\[data-ticket-thread-pane\]\[data-ticket-foot-in-flow\] \[data-testid="thread-overlay-list-frame"\]::after \{[^}]*height: 48px;/)
+    expect(css).not.toMatch(/\[data-ticket-thread-pane\] \[data-testid="thread-overlay-list-frame"\]::after/)
+    // No ticket-only band over its foot: below the list it needs none, and
+    // floating it takes the agent chat's own.
     expect(css).not.toMatch(/\[data-ticket-thread-pane\][^{]*\.thread-footer-fade/)
     expect(rules.some((l) => l.includes('[data-palette='))).toBe(false)
     const bodies = rules.map((l) => (l.includes('{ background') ? l : css.slice(css.indexOf(l) + l.length).split('}')[0]))

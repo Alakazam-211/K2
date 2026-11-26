@@ -3051,15 +3051,17 @@ html:not([data-style="glass"]) [data-ticket-thread-pane] > [data-ticket-thread-h
    12px fade, then the usual 14px (ThreadOverlayPane's top padding). */
 html:not([data-style="glass"]) [data-ticket-thread-pane],
 [data-zen-root] [data-ticket-thread-pane] { --thread-list-top-extra: 12px; }
-/* Its quick answers and box sit below the thread (footInFlow), on the pane's
-   own background: Terminal draws a hairline between them, as under the
-   header; Glass leaves the space. The list's foot fades out over 48px, so
-   Jump to bottom never sits on legible text, and the newest message rests
-   just above the fade (TICKET_REST_GAP_PX and the list's 8px). */
+/* While its quick answers show, they and the box sit below the thread
+   (footInFlow), on the pane's own background: Terminal draws a hairline
+   between them, as under the header; Glass leaves the space. The list's foot
+   fades out over 48px, so Jump to bottom never sits on legible text, and the
+   newest message rests just above the fade (TICKET_REST_GAP_PX and the list's
+   8px). Without them the box floats over the list as in an agent chat, with
+   the bar's own fade. */
 [data-ticket-thread-pane] [data-thread-foot-in-flow] { background: var(--color-bg); }
 html:not([data-style="glass"]) [data-ticket-thread-pane] [data-thread-foot-in-flow],
 [data-zen-root] [data-ticket-thread-pane] [data-thread-foot-in-flow] { border-top: 1px solid var(--color-border); }
-[data-ticket-thread-pane] [data-testid="thread-overlay-list-frame"]::after {
+[data-ticket-thread-pane][data-ticket-foot-in-flow] [data-testid="thread-overlay-list-frame"]::after {
   content: '';
   position: absolute;
   inset: auto 0 0 0;

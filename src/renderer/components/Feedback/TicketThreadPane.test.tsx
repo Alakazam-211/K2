@@ -8,6 +8,8 @@
 //   - the message box keeps the ticket's quick answers above it (a pick is
 //     the answer) and its closed line, has no "/" commands, and its draft is
 //     the ticket's, never the agent's own chat's;
+//   - while the quick answers show, they and the box sit below the list;
+//     without them the box floats over the list as in an agent chat;
 //   - Resolve still works;
 //   - Zen's Tickets view has no terminal;
 //   - an older server keeps the old column.
@@ -35,12 +37,18 @@ vi.mock('@/kessel-term/TerminalPane', () => ({ TerminalPane: () => <div data-tes
 vi.mock('@/components/Thread/ThreadSenderAvatars', () => ({ AgentAvatar: () => null }))
 // The Thread's list is the agent chat's own (its tests cover it); this
 // stand-in records where it reads from and draws the real message box.
-const column = vi.hoisted(() => ({ props: [] as Array<{ addr: string; conversationId: string | null }>, live: [] as boolean[] }))
+const column = vi.hoisted(() => ({
+  props: [] as Array<{ addr: string; conversationId: string | null }>,
+  live: [] as boolean[],
+  extras: [] as Array<Record<string, unknown> | null>,
+}))
 vi.mock('@/components/SessionView/ThreadOverlayColumn', async () => {
   const { useIsTabVisible } = await import('@/contexts/TabVisibilityContext')
+  const { useThreadComposeExtras } = await import('@/components/SessionView/threadComposeExtras')
   return { ThreadOverlayColumn: (p: { addr: string; conversationId: string | null; composeBar: React.ReactNode }) => {
     column.props.push({ addr: p.addr, conversationId: p.conversationId })
     column.live.push(useIsTabVisible())
+    column.extras.push(useThreadComposeExtras() as Record<string, unknown> | null)
     return (
       <div data-testid="stub-thread-column" data-addr={p.addr}>
         {p.composeBar}
@@ -52,6 +60,7 @@ vi.mock('@/components/SessionView/ThreadOverlayColumn', async () => {
 import type React from 'react'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { TicketAgentRail, TicketRailTerminalContext } from './TicketAgentRail'
+import { TICKET_REST_GAP_PX } from './TicketThreadPane'
 import type { FeedbackShow, QuickAnswerOption } from './feedback-api'
 import { primaryScope } from '@/kessel/server-scope'
 import { PageLiveContext } from '@/contexts/TabVisibilityContext'
@@ -147,6 +156,7 @@ beforeEach(() => {
   ticketAnswer = { status: 'answered', answered: true, delivered: true, deliveryReason: null }
   column.props = []
   column.live = []
+  column.extras = []
   features = new Set([TICKET_THREAD_FEATURE])
   vi.spyOn(primaryScope(), 'serverSupports').mockImplementation((f) => features.has(f))
   cli.post.mockReset()
@@ -312,6 +322,52 @@ describe('ticket-thread-v1 on', () => {
     expect(post).toMatchObject({ addr: `ticket:${TICKET}`, text: 'Bold the per-seat line, please.', via: 'compose' })
     expect(post.optionPick).toBeUndefined()
     expect(onChanged).not.toHaveBeenCalled()
+  })
+
+  it('while the quick answers show, they and the box sit below the list, the newest message clear of its foot fade', () => {
+    rail()
+    expect(screen.getAllByTestId('ticket-quick-answer')).toHaveLength(2)
+    expect(column.extras.at(-1)).toMatchObject({ footInFlow: true, restGapPx: TICKET_REST_GAP_PX })
+    expect(screen.getByTestId('ticket-thread-pane').hasAttribute('data-ticket-foot-in-flow')).toBe(true)
+  })
+
+  it('without quick answers the box floats over the list as in an agent chat (no foot band, no extra gap)', () => {
+    for (const item of [{ ...ITEM, status: 'needs_discussion' as const }, { ...ITEM, status: 'resolved' as const }]) {
+      cleanup()
+      column.extras = []
+      rail({ item, live: false })
+      expect(screen.queryByTestId('ticket-quick-answer')).toBeNull()
+      expect(column.extras.at(-1)?.footInFlow).toBeUndefined()
+      expect(column.extras.at(-1)?.restGapPx).toBeUndefined()
+      expect(screen.getByTestId('ticket-thread-pane').hasAttribute('data-ticket-foot-in-flow')).toBe(false)
+    }
+  })
+
+  it('resolving the ticket (its quick answers go) lets the box float; reopening puts it back below the list', async () => {
+    const view = render(
+      <TicketAgentRail
+        feedbackId={TICKET} item={ITEM} error={null} nowSec={NOW} options={OPTIONS} optionsLive
+        onChanged={() => {}} projectId="p1" projectPath="/ws" sessionId={null} sessionKind={null} canonicalSessionId={null}
+      />,
+    )
+    expect(column.extras.at(-1)?.footInFlow).toBe(true)
+    view.rerender(
+      <TicketAgentRail
+        feedbackId={TICKET} item={{ ...ITEM, status: 'resolved' }} error={null} nowSec={NOW} options={OPTIONS} optionsLive={false}
+        onChanged={() => {}} projectId="p1" projectPath="/ws" sessionId={null} sessionKind={null} canonicalSessionId={null}
+      />,
+    )
+    expect(column.extras.at(-1)?.footInFlow).toBeUndefined()
+    expect(column.extras.at(-1)?.restGapPx).toBeUndefined()
+    expect(screen.getByTestId('ticket-thread-pane').hasAttribute('data-ticket-foot-in-flow')).toBe(false)
+    view.rerender(
+      <TicketAgentRail
+        feedbackId={TICKET} item={{ ...ITEM, status: 'needs_discussion' }} error={null} nowSec={NOW} options={OPTIONS} optionsLive
+        onChanged={() => {}} projectId="p1" projectPath="/ws" sessionId={null} sessionKind={null} canonicalSessionId={null}
+      />,
+    )
+    expect(column.extras.at(-1)).toMatchObject({ footInFlow: true, restGapPx: TICKET_REST_GAP_PX })
+    expect(screen.getByTestId('ticket-thread-pane').hasAttribute('data-ticket-foot-in-flow')).toBe(true)
   })
 
   it('a closed ticket says a reply reopens it, and takes no pick', () => {

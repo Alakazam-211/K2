@@ -180,6 +180,14 @@ pub fn check_node_download(bin: &[u8], sig: &str, keys: &[k2_root_proto::keys::T
     Ok(())
 }
 
+/// Where a compute node's release file for `arch` and this daemon's
+/// version is: `<base>/v<version>/k2-node-linux-<arch>`, the base
+/// `K2_NODE_RELEASE_BASE` when set, else the brand's `feeds.downloads`.
+pub fn node_release_url(arch: &str) -> String {
+    let base = std::env::var("K2_NODE_RELEASE_BASE").unwrap_or_else(|_| k2_core::brand::RELEASE_DOWNLOAD_BASE.into());
+    k2_core::brand::release_file_url_at(&base, env!("CARGO_PKG_VERSION"), &format!("k2-node-linux-{arch}"))
+}
+
 /// Linux: `k2-node-linux-<arch>` for this daemon's version, signature
 /// checked with the root-helper key ([`check_node_download`]), into
 /// `~/.k2/bin/k2-node`.
@@ -196,8 +204,7 @@ pub fn download_binary() -> Result<PathBuf, String> {
         "aarch64" => "aarch64",
         a => return Err(format!("no k2-node release for {a}")),
     };
-    let base = std::env::var("K2_NODE_RELEASE_BASE").unwrap_or_else(|_| k2_core::brand::RELEASE_DOWNLOAD_BASE.into());
-    let url = format!("{}/v{}/k2-node-linux-{arch}", base.trim_end_matches('/'), env!("CARGO_PKG_VERSION"));
+    let url = node_release_url(arch);
     let client = reqwest::blocking::Client::builder()
         .connect_timeout(Duration::from_secs(15))
         .timeout(Duration::from_secs(300))
@@ -733,6 +740,23 @@ fn audit(by: &str, kind: &str, detail: serde_json::Value) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A compute node comes from the brand's downloads, this version, its
+    /// own file name; `K2_NODE_RELEASE_BASE` moves only the base.
+    #[test]
+    fn the_node_s_release_url_is_the_brand_s_download() {
+        let _env = k2_core::test_env::lock();
+        let v = env!("CARGO_PKG_VERSION");
+        let _off = k2_core::test_env::EnvVar::remove("K2_NODE_RELEASE_BASE");
+        let url = node_release_url("x86_64");
+        assert_eq!(url, format!("{}/v{v}/k2-node-linux-x86_64", k2_core::brand::RELEASE_DOWNLOAD_BASE));
+        assert_eq!(url, k2_core::brand::release_file_url(v, "k2-node-linux-x86_64"));
+        if k2_core::brand::BRAND_ID == "k2" {
+            assert_eq!(url, format!("https://github.com/{}/releases/download/v{v}/k2-node-linux-x86_64", k2_core::brand::RELEASE_REPO));
+        }
+        let _on = k2_core::test_env::EnvVar::set("K2_NODE_RELEASE_BASE", "http://127.0.0.1:9/r/");
+        assert_eq!(node_release_url("aarch64"), format!("http://127.0.0.1:9/r/v{v}/k2-node-linux-aarch64"));
+    }
 
     #[test]
     fn quoting_survives_hostile_values() {

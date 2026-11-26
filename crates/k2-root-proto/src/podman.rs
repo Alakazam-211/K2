@@ -54,7 +54,14 @@ pub const BUNDLE_VERSION: &str = "5.8.8";
 /// the backup `E9C2D2CAD052297A` is accepted and flagged). Air-gapped
 /// boxes skip the mirror: `k2 app box prepare --podman-from <folder>`
 /// (the folder holds the tarball and its `.minisig`).
-pub const MIRROR_BASES: &[&str] = &["https://mirror.alakazamlabs.com:8443", "https://mirror.akzm.k2.dev"];
+///
+/// A brand that isn't ours tries the custom domain alone: akzm's K2 name
+/// is under k2.dev, which a partner build never contacts. The pin and the
+/// signature checks are the same in every brand.
+pub const MIRROR_BASES: &[&str] = if k2_brand::IS_OURS { MIRROR_BASES_OURS } else { MIRROR_BASES_OURS.split_at(1).0 };
+/// Every mirror, in the order ours tries them ([`MIRROR_BASES`] is these
+/// for ours).
+pub const MIRROR_BASES_OURS: &[&str] = &["https://mirror.alakazamlabs.com:8443", "https://mirror.akzm.k2.dev"];
 /// The first mirror (the default; [`MIRROR_BASES`] is the fallback list).
 pub const MIRROR_BASE: &str = MIRROR_BASES[0];
 /// The bundle's folder on the mirror: `<MIRROR_BASE>/podman/v<version>/`.
@@ -591,9 +598,14 @@ mod tests {
             // Rosson 2026-10-17: K2's own mirror, never upstream.
             assert!(download_url(a).starts_with("https://mirror.alakazamlabs.com:8443/podman/v5.8.8/podman-linux-"), "{}", download_url(a));
             let all = download_urls(a);
-            assert_eq!(all.len(), 2);
             assert_eq!(all[0], download_url(a));
-            assert!(all[1].starts_with("https://mirror.akzm.k2.dev/podman/v5.8.8/podman-linux-"), "{all:?}");
+            if k2_brand::IS_OURS {
+                assert_eq!(all.len(), 2);
+                assert!(all[1].starts_with("https://mirror.akzm.k2.dev/podman/v5.8.8/podman-linux-"), "{all:?}");
+            } else {
+                assert_eq!(all.len(), 1, "a brand that isn't ours leaves the k2.dev mirror out: {all:?}");
+                assert!(all.iter().all(|u| !u.contains("k2.dev")), "{all:?}");
+            }
             assert!(!download_url(a).contains("github.com"));
             assert!(upstream_url(a).starts_with("https://github.com/mgoltzsche/podman-static/releases/download/v5.8.8/podman-linux-"));
             assert!(a.size > 1_000_000 && (a.size as usize) < CAP_BUNDLE, "{arch}");

@@ -29,10 +29,56 @@ use std::time::Duration;
 
 use k2_vault::hosts::{canonical_ip, is_blocked_ip, is_lan_ip};
 
-/// The default `User-Agent` on every egress client. Some APIs (GitHub)
+/// The default `User-Agent` on every egress client:
+/// `<names.short without spaces>/<version> (+<links.site>)` from the brand
+/// file ("K2/<version> (+https://k2.dev)" in brand k2). Some APIs (GitHub)
 /// answer 403 to a request without one. A header set on the request (a
 /// source's own `User-Agent`, an LLM CLI's through the proxy) wins.
-pub const USER_AGENT: &str = concat!("K2/", env!("CARGO_PKG_VERSION"), " (+https://k2.dev)");
+pub const USER_AGENT: &str = match std::str::from_utf8(&UA_BYTES) {
+    Ok(ua) => ua,
+    Err(_) => panic!("the User-Agent is not UTF-8"),
+};
+
+/// The User-Agent's parts; the first loses its spaces.
+const UA_PARTS: [&str; 5] = [k2_core::brand::SHORT_NAME, "/", env!("CARGO_PKG_VERSION"), " (+", k2_core::brand::PUBLIC_SITE];
+
+/// Its length: the parts less the first part's spaces, and the `)`.
+const UA_LEN: usize = {
+    let mut n = 1;
+    let mut i = 0;
+    while i < UA_PARTS.len() {
+        let b = UA_PARTS[i].as_bytes();
+        let mut j = 0;
+        while j < b.len() {
+            if !(i == 0 && b[j] == b' ') {
+                n += 1;
+            }
+            j += 1;
+        }
+        i += 1;
+    }
+    n
+};
+
+const UA_BYTES: [u8; UA_LEN] = {
+    let mut out = [0u8; UA_LEN];
+    let mut n = 0;
+    let mut i = 0;
+    while i < UA_PARTS.len() {
+        let b = UA_PARTS[i].as_bytes();
+        let mut j = 0;
+        while j < b.len() {
+            if !(i == 0 && b[j] == b' ') {
+                out[n] = b[j];
+                n += 1;
+            }
+            j += 1;
+        }
+        i += 1;
+    }
+    out[n] = b')';
+    out
+};
 
 /// Who is asking. Sets the connect timeout and the log label.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -562,6 +608,23 @@ fn windows_own_addresses() -> Vec<IpAddr> {
         return out;
     }
     out
+}
+
+/// The User-Agent is the brand's short name less its spaces, the version
+/// and the site, in any brand; brand k2's bytes are what they were.
+#[cfg(test)]
+mod user_agent_tests {
+    use super::USER_AGENT;
+
+    #[test]
+    fn the_user_agent_is_the_brand_s() {
+        let version = env!("CARGO_PKG_VERSION");
+        let short = k2_core::brand::SHORT_NAME.replace(' ', "");
+        assert_eq!(USER_AGENT, format!("{short}/{version} (+{})", k2_core::brand::PUBLIC_SITE));
+        if k2_core::brand::BRAND_ID == "k2" {
+            assert_eq!(USER_AGENT, format!("K2/{version} (+https://k2.dev)"));
+        }
+    }
 }
 
 #[cfg(test)]

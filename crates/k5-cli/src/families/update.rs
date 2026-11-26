@@ -65,6 +65,13 @@
 //! didn't answer (`--cli`), or exits 127 once GitHub has answered
 //! (`--app`, `--list`).
 //!
+//! A brand that isn't ours has no shell CLI and no GitHub releases: the
+//! App and list forms ask its own app feed (the brand file's
+//! `[package] update_feed`, latest.json, its `version`) the same way, with
+//! redirects followed only to its own release hosts
+//! ([`k2_client::brand::release_hosts`]), and never name the release repo
+//! ([`OURS`]).
+//!
 //! Where this can differ from the shell: a NUL in what curl or the daemon
 //! sends is dropped here as bash drops it, but bash 4.4 and later also
 //! print a warning of their own; an answer that is not UTF-8 is read as
@@ -86,8 +93,10 @@ use crate::passport;
 use crate::prelude::{self, Gate};
 use crate::python;
 use crate::transport::skew;
-use k2_client::brand::{CLI_NAME, RELEASES_LATEST_API, RELEASES_URL_PREFIX};
-use k2_client::{product_name, release_repo};
+use k2_client::brand::{
+    APP_FEED_URL, CLI_NAME, PUBLIC_SITE, RELEASES_LATEST_API, RELEASES_LIST_API, RELEASES_URL_PREFIX,
+};
+use k2_client::product_name;
 use std::ffi::{OsStr, OsString};
 use std::fs::File;
 use std::path::{Path, PathBuf};
@@ -116,16 +125,46 @@ pub const LIST_NATIVE: bool = true;
 
 /// What the daemon's version is read from.
 pub const BOOT_STATUS: &str = "/boot-status";
-/// The header both GitHub calls send.
-pub const ACCEPT: &str = "Accept: application/vnd.github.v3+json";
-/// GitHub's newest release.
-pub const LATEST_URL: &str = RELEASES_LATEST_API;
-/// GitHub's ten newest releases.
-pub const LIST_URL: &str = concat!(
-    "https://api.github.com/repos/",
-    release_repo!(),
-    "/releases?per_page=10"
-);
+/// Whether this build's brand is ours: ours asks GitHub for the release
+/// repo's releases, as the shell does; a brand that isn't ours asks its
+/// own app feed and never the release repo.
+pub const OURS: bool = k2_client::brand::IS_OURS;
+/// Who the App and list forms ask, as their lines name it.
+pub const SOURCE: &str = if OURS {
+    "GitHub"
+} else {
+    concat!(product_name!(), "'s update feed")
+};
+/// What a redirect that is refused for its host is not.
+const NOT_SOURCE: &str = if OURS {
+    "GitHub"
+} else {
+    "one of its update hosts"
+};
+/// The header both calls send.
+pub const ACCEPT: &str = if OURS {
+    "Accept: application/vnd.github.v3+json"
+} else {
+    "Accept: application/json"
+};
+/// The newest release: GitHub's (ours), else the brand's app feed (""
+/// when it has none: [`NO_FEED`]).
+pub const LATEST_URL: &str = match RELEASES_LATEST_API {
+    Some(u) => u,
+    None => match APP_FEED_URL {
+        Some(u) => u,
+        None => "",
+    },
+};
+/// The ten newest releases: GitHub's (ours), else the brand's app feed,
+/// which names the newest only.
+pub const LIST_URL: &str = match RELEASES_LIST_API {
+    Some(u) => u,
+    None => LATEST_URL,
+};
+/// The App and list forms' line in a build that isn't ours and has no
+/// app feed (the desktop's words).
+pub const NO_FEED: &str = "This build doesn't update itself. Install a newer build by hand.";
 /// The program both GitHub calls run.
 pub const CURL: &str = "curl";
 /// GitHub's own hosts (`_K2_GITHUB_HOSTS`, `cli/src/update.sh`): the only
@@ -166,9 +205,17 @@ pub const MKTEMP_DIR: &str = "-d";
 /// That folder's name, in `${TMPDIR:-/tmp}`.
 pub const TEMP_NAME: &str = "k2-update.XXXXXX";
 /// The line when mktemp fails.
-pub const MKTEMP_FAILED: &str = "Error: couldn't make a temp file to ask GitHub";
+pub const MKTEMP_FAILED: &str = if OURS {
+    "Error: couldn't make a temp file to ask GitHub"
+} else {
+    concat!("Error: couldn't make a temp file to ask ", product_name!(), "'s update feed")
+};
 /// The line when curl fails, up to its code.
-pub const UNREACHABLE_HEAD: &str = "Error: couldn't reach GitHub (curl exit ";
+pub const UNREACHABLE_HEAD: &str = if OURS {
+    "Error: couldn't reach GitHub (curl exit "
+} else {
+    concat!("Error: couldn't reach ", product_name!(), "'s update feed (curl exit ")
+};
 
 /// The form a command line asks for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -303,9 +350,30 @@ pub fn latest_tag(latest: &[u8]) -> Option<String> {
     Some(printed(&tag))
 }
 
+/// The newest version a brand's app feed names (latest.json's `version`,
+/// a string with something in it), as a tag (`v` before it, once); `None`
+/// when the body is not such a feed (the command then ends with 1).
+pub fn feed_tag(latest: &[u8]) -> Option<String> {
+    let latest = substituted(latest);
+    let text = std::str::from_utf8(&latest).ok()?;
+    let Ok(Value::Object(pairs)) = json::parse(text) else {
+        return None;
+    };
+    let Some(Value::Str(v)) = super::get(&pairs, "version") else {
+        return None;
+    };
+    let v = v.as_str()?.trim();
+    let v = v.strip_prefix('v').unwrap_or(v);
+    (!v.is_empty()).then(|| format!("v{v}"))
+}
+
 /// `cmd_app_update`'s lines after the first, for the CLI's version `ours`
-/// and the tag.
+/// and the tag. A brand that isn't ours sends people to its site, and
+/// lists the newest release only.
 pub fn app_lines(ours: &str, tag: &str) -> String {
+    if !OURS {
+        return format!("  Current: v{ours}\n  Latest:  {tag}\n\nTo update the app, download from:\n  {PUBLIC_SITE}\n");
+    }
     format!(
         "  Current: v{ours}\n  Latest:  {tag}\n\n\
          To update the app, download from:\n  {RELEASES_URL_PREFIX}tag/{tag}\n\n\
@@ -474,8 +542,18 @@ pub fn unreachable_line(rc: i32, msg: &[u8]) -> Vec<u8> {
     line
 }
 
-/// `_k2_github_url_ok`: `url` is https on one of [`GITHUB_HOSTS`], with
-/// no name before an `@` and no port.
+/// The hosts a fetch follows a redirect to: [`GITHUB_HOSTS`] for ours, the
+/// brand's own release hosts for a brand that isn't.
+pub fn hosts() -> &'static [&'static str] {
+    if OURS {
+        &GITHUB_HOSTS
+    } else {
+        k2_client::brand::release_hosts()
+    }
+}
+
+/// `_k2_github_url_ok`: `url` is https on one of [`hosts`] ([`GITHUB_HOSTS`]
+/// for ours), with no name before an `@` and no port.
 pub fn github_url_ok(url: &[u8]) -> bool {
     let Some(rest) = url.strip_prefix(b"https://") else {
         return false;
@@ -485,7 +563,7 @@ pub fn github_url_ok(url: &[u8]) -> bool {
         .position(|b| matches!(*b, b'/' | b'?' | b'#'))
         .unwrap_or(rest.len());
     let host = &rest[..end];
-    GITHUB_HOSTS.iter().any(|h| h.as_bytes() == host)
+    hosts().iter().any(|h| h.as_bytes() == host)
 }
 
 /// `_k2_github_where`: `url`'s scheme and host, for an error line, with
@@ -520,17 +598,17 @@ pub fn refusal(hops: usize, next: &[u8]) -> Option<String> {
     let at = github_where(next);
     if hops > MAX_REDIRS {
         return Some(format!(
-            "GitHub redirected more than {MAX_REDIRS} times (the last to {at}); stopped there"
+            "{SOURCE} redirected more than {MAX_REDIRS} times (the last to {at}); stopped there"
         ));
     }
     if !next.starts_with(b"https://") {
         return Some(format!(
-            "GitHub redirected to {at}, which is not https; nothing was sent there"
+            "{SOURCE} redirected to {at}, which is not https; nothing was sent there"
         ));
     }
     if !github_url_ok(next) {
         return Some(format!(
-            "GitHub redirected to {at}, which is not GitHub; nothing was sent there"
+            "{SOURCE} redirected to {at}, which is not {NOT_SOURCE}; nothing was sent there"
         ));
     }
     None
@@ -775,6 +853,10 @@ fn app(ours: &str, github: &Github) -> Exit {
     if let Some(exit) = github.refuse() {
         return exit;
     }
+    if LATEST_URL.is_empty() {
+        out::stderr_line(NO_FEED);
+        return Exit::Error;
+    }
     if let Err(e) = out::stdout_line(CHECKING) {
         return out::after_stdout_error(&e);
     }
@@ -782,7 +864,8 @@ fn app(ours: &str, github: &Github) -> Exit {
         Ok(body) => body,
         Err(exit) => return exit,
     };
-    match latest_tag(&latest) {
+    let tag = if OURS { latest_tag(&latest) } else { feed_tag(&latest) };
+    match tag {
         Some(tag) => print(&app_lines(ours, &tag), Exit::Ok),
         None => Exit::Error,
     }
@@ -793,6 +876,10 @@ fn list(github: &Github) -> Exit {
     if let Some(exit) = github.refuse() {
         return exit;
     }
+    if LIST_URL.is_empty() {
+        out::stderr_line(NO_FEED);
+        return Exit::Error;
+    }
     let releases = match github.get(LIST_URL) {
         Ok(body) => body,
         Err(exit) => return exit,
@@ -800,7 +887,15 @@ fn list(github: &Github) -> Exit {
     if let Err(e) = out::stdout_line(LIST_HEAD) {
         return out::after_stdout_error(&e);
     }
-    let (lines, ok) = list_lines(&releases);
+    let (lines, ok) = if OURS {
+        list_lines(&releases)
+    } else {
+        // The feed names the newest release only.
+        match feed_tag(&releases) {
+            Some(tag) => (format!("  {tag}\n"), true),
+            None => (String::new(), false),
+        }
+    };
     let exit = if ok { Exit::Ok } else { Exit::Error };
     if lines.is_empty() {
         return exit;
@@ -898,9 +993,13 @@ mod tests {
         }
     }
 
-    /// The URLs, the programs' arguments and every line are the shell's.
+    /// The URLs, the programs' arguments and every line are the shell's
+    /// (brand k2: the shell CLI is ours and prints our names).
     #[test]
     fn the_texts_are_the_shell_s() {
+        if k2_client::brand::BRAND_ID != "k2" {
+            return;
+        }
         let s = source();
         let (head, tail) = CURL_ARGS.split_at(5);
         for want in [
@@ -1008,6 +1107,13 @@ mod tests {
     #[test]
     fn the_lines_when_github_is_out_of_reach() {
         assert_eq!(
+            unreachable_line(22, b""),
+            format!("{UNREACHABLE_HEAD}22)").into_bytes()
+        );
+        if !OURS {
+            return;
+        }
+        assert_eq!(
             unreachable_line(22, b"The requested URL returned error: 404"),
             b"Error: couldn't reach GitHub (curl exit 22: The requested URL returned error: 404)"
                 .to_vec()
@@ -1045,11 +1151,16 @@ mod tests {
     }
 
     /// A refused redirect names GitHub and where it pointed, never the
-    /// brand's command or product; the list's head names the product.
+    /// brand's command or product (ours); the list's head names the
+    /// product.
     #[test]
     fn the_redirect_lines_say_github_never_the_brand_s_name() {
         let cli = k2_client::brand::CLI_NAME;
         let product = k2_client::brand::PRODUCT_NAME;
+        assert_eq!(LIST_HEAD, format!("Available {product} releases:"));
+        if !OURS {
+            return;
+        }
         for (hops, next) in [
             (MAX_REDIRS + 1, "https://github.com/x"),
             (1, "http://api.github.com/x"),
@@ -1064,9 +1175,12 @@ mod tests {
         assert_eq!(LIST_HEAD, format!("Available {product} releases:"));
     }
 
-    /// `_k2_github_url_ok`: https on one of GitHub's hosts, exactly.
+    /// `_k2_github_url_ok`: https on one of GitHub's hosts, exactly (ours).
     #[test]
     fn only_github_s_hosts_over_https_are_followed() {
+        if !OURS {
+            return;
+        }
         for (url, want) in [
             (
                 "https://api.github.com/repositories/42/releases/latest",
@@ -1127,9 +1241,14 @@ mod tests {
         }
     }
 
-    /// `_k2_github_curl`'s checks, in its order: the cap, https, the host.
+    /// `_k2_github_curl`'s checks, in its order: the cap, https, the host
+    /// (ours; a brand that isn't ours is in
+    /// `partner_update_reads_the_brand_feed_and_never_the_release_repo`).
     #[test]
     fn a_redirect_is_followed_or_refused_as_the_shell_does() {
+        if !OURS {
+            return;
+        }
         assert_eq!(refusal(1, b"https://api.github.com/repositories/1"), None);
         assert_eq!(refusal(MAX_REDIRS, b"https://github.com/x"), None);
         assert_eq!(
@@ -1251,16 +1370,18 @@ exit "$(cat "$d/rc")"
         );
         assert_eq!(left(), 0, "a temp file left");
         // A moved repository: the 301 to the new path is followed.
-        let moved = "https://api.github.com/repositories/42/releases/latest";
+        let moved_at = format!("https://{}/repositories/42/releases/latest", hosts()[0]);
+        let moved = moved_at.as_str();
         assert_eq!(
             call(&g, &[(LATEST_URL, moved)], "{\"tag_name\":\"v2\"}", "", 0),
             Ok(b"{\"tag_name\":\"v2\"}".to_vec())
         );
         assert_eq!(logged(), format!("{}{}", hop(LATEST_URL), hop(moved)));
         assert_eq!(left(), 0, "a temp file left");
-        // Five hops through GitHub's hosts: followed; a sixth: refused.
+        // Five hops through the hosts (GitHub's, for ours): followed; a
+        // sixth: refused.
         let chain: Vec<String> = (0..7)
-            .map(|i| format!("https://{}/c/{i}", GITHUB_HOSTS[i % 4]))
+            .map(|i| format!("https://{}/c/{i}", hosts()[i % hosts().len()]))
             .collect();
         let mut hops: Vec<(&str, &str)> = vec![(LATEST_URL, chain[0].as_str())];
         for i in 0..4 {
@@ -1277,8 +1398,9 @@ exit "$(cat "$d/rc")"
         );
         assert!(!logged().contains(&chain[5]));
         assert_eq!(left(), 0, "a temp file left");
-        // Off GitHub, or plain http: refused, never asked.
-        for to in ["https://evil.example/x", "http://api.github.com/x"] {
+        // Off the hosts, or plain http: refused, never asked.
+        let plain = format!("http://{}/x", hosts()[0]);
+        for to in ["https://evil.example/x", plain.as_str()] {
             assert_eq!(
                 call(&g, &[(LATEST_URL, to)], "x", "", 0),
                 Err(Exit::Error),
@@ -1396,6 +1518,67 @@ exit "$(cat "$d/rc")"
         }
         for c in ['\0', '\u{1b}', 'a', '\u{200b}', '\u{feff}'] {
             assert!(!py_space(c), "{c:?}");
+        }
+    }
+
+    /// Whether `text` names GitHub, the release repo or k2.dev.
+    fn names_ours(text: &str) -> bool {
+        let lower = text.to_ascii_lowercase();
+        lower.contains("github")
+            || k2_client::brand::RELEASE_REPO_NAMES
+                .iter()
+                .any(|n| lower.contains(&n.to_ascii_lowercase()))
+            || lower.contains("k2.dev")
+    }
+
+    /// Partner test: `<cli> update` and `--list` ask GitHub for the release
+    /// repo when the brand is ours (byte for byte as before), and the
+    /// brand's own app feed when it isn't: nothing it asks, follows or
+    /// prints names GitHub, the release repo or k2.dev, a redirect to
+    /// github.com is refused and one to the feed's host followed.
+    #[test]
+    fn partner_update_reads_the_brand_feed_and_never_the_release_repo() {
+        if OURS {
+            let r = k2_client::brand::RELEASE_REPO;
+            assert_eq!(LATEST_URL, format!("https://api.github.com/repos/{r}/releases/latest"));
+            assert_eq!(LIST_URL, format!("https://api.github.com/repos/{r}/releases?per_page=10"));
+            assert_eq!(SOURCE, "GitHub");
+            assert_eq!(hosts(), &GITHUB_HOSTS);
+            return;
+        }
+        let feed = APP_FEED_URL.expect("a brand that isn't ours here has an app feed");
+        assert_eq!(LATEST_URL, feed);
+        assert_eq!(LIST_URL, feed);
+        assert_eq!(hosts(), k2_client::brand::release_hosts());
+        let lines = app_lines("1.0.0", "v2.0.0");
+        assert_eq!(
+            lines,
+            format!("  Current: v1.0.0\n  Latest:  v2.0.0\n\nTo update the app, download from:\n  {PUBLIC_SITE}\n")
+        );
+        let refused = [
+            refusal(MAX_REDIRS + 1, feed.as_bytes()).expect("past the cap"),
+            refusal(1, b"http://updates.example.invalid/x").expect("plain http"),
+            refusal(1, b"https://github.com/x").expect("github.com"),
+        ];
+        for text in [LATEST_URL, LIST_URL, ACCEPT, MKTEMP_FAILED, UNREACHABLE_HEAD, SOURCE, lines.as_str()] {
+            assert!(!names_ours(text), "{text}");
+        }
+        for text in &refused[..2] {
+            assert!(!names_ours(text), "{text}");
+        }
+        assert!(refused[2].starts_with(&format!("{SOURCE} redirected to https://github.com, which is not")), "{}", refused[2]);
+        assert!(!github_url_ok(b"https://github.com/x"), "github.com is not this brand's");
+        assert!(!github_url_ok(b"https://api.github.com/x"));
+        assert!(github_url_ok(feed.as_bytes()), "{feed}");
+        assert_eq!(refusal(1, feed.as_bytes()), None, "a redirect to the feed's host is followed");
+        assert_eq!(feed_tag(br#"{"version":"0.46.20","platforms":{}}"#).as_deref(), Some("v0.46.20"));
+        assert_eq!(feed_tag(br#"{"version":"v0.46.20"}"#).as_deref(), Some("v0.46.20"));
+        for bad in [&br#"{"tag_name":"v1"}"#[..], br#"{"version":""}"#, br#"{"version":5}"#, b"[1]", b"", b"<html>"] {
+            assert_eq!(feed_tag(bad), None, "{:?}", String::from_utf8_lossy(bad));
+        }
+        if k2_client::brand::BRAND_ID == "xy" {
+            assert_eq!(LATEST_URL, "https://updates.example.invalid/latest.json");
+            assert_eq!(hosts(), &["updates.example.invalid"]);
         }
     }
 

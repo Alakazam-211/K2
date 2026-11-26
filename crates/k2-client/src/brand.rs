@@ -66,6 +66,10 @@ pub const PRODUCT_LOCKUP: &str = k2_brand::names::LOCKUP;
 /// brand's ("https://k2.dev" in ours).
 pub const PUBLIC_SITE: &str = k2_brand::links::SITE;
 
+/// The product's short name: the brand file's `names.short` ("K2" in
+/// ours). The daemon's User-Agent is built from it, less its spaces.
+pub const SHORT_NAME: &str = k2_brand::names::SHORT;
+
 /// The zone boxes are named under (`<label>.k2.dev`): the hosts module's
 /// primary zone, under the name this module gives it.
 pub const INFRA_ZONE: &str = crate::hosts::PRIMARY_ZONE;
@@ -126,22 +130,110 @@ pub fn is_release_repo_url(url: &str) -> bool {
 /// The repo's page.
 pub const RELEASE_REPO_URL: &str = concat!("https://github.com/", release_repo!());
 
-/// Where a release's files are downloaded from: `<this>/v<version>/<asset>`.
-pub const RELEASE_DOWNLOAD_BASE: &str = concat!("https://github.com/", release_repo!(), "/releases/download");
+/// Where a release's files are downloaded from: `<this>/v<version>/<asset>`
+/// ([`release_file_url`]). The brand file's `feeds.downloads`: in brand k2
+/// the release repo's GitHub releases, byte for byte; a brand that isn't
+/// ours names its own.
+pub const RELEASE_DOWNLOAD_BASE: &str = k2_brand::feeds::DOWNLOADS;
+
+/// One release file: `<RELEASE_DOWNLOAD_BASE>/v<version>/<file>`, the one
+/// shape every release download takes (the App engine, the root helper's
+/// installer, a compute node, the daemon's and the app's packages).
+pub fn release_file_url(version: &str, file: &str) -> String {
+    release_file_url_at(RELEASE_DOWNLOAD_BASE, version, file)
+}
+
+/// [`release_file_url`] under another base (an env override): a `/` at
+/// the base's end is dropped.
+pub fn release_file_url_at(base: &str, version: &str, file: &str) -> String {
+    format!("{}/v{version}/{file}", base.trim_end_matches('/'))
+}
 
 /// The prefix every release page and release file URL starts with.
 pub const RELEASES_URL_PREFIX: &str = concat!("https://github.com/", release_repo!(), "/releases/");
 
-/// GitHub's API answer for the newest release.
-pub const RELEASES_LATEST_API: &str = concat!("https://api.github.com/repos/", release_repo!(), "/releases/latest");
+/// GitHub's API answer for the newest release, when the brand is ours.
+/// None for a brand that isn't: it asks its app feed ([`APP_FEED_URL`],
+/// latest.json's `version`) and never the release repo.
+pub const RELEASES_LATEST_API: Option<&str> =
+    if IS_OURS { Some(concat!("https://api.github.com/repos/", release_repo!(), "/releases/latest")) } else { None };
+
+/// GitHub's API answer for the ten newest releases, when the brand is
+/// ours; None for a brand that isn't, as [`RELEASES_LATEST_API`].
+pub const RELEASES_LIST_API: Option<&str> =
+    if IS_OURS { Some(concat!("https://api.github.com/repos/", release_repo!(), "/releases?per_page=10")) } else { None };
 
 /// The desktop app's update feed (also `plugins.updater.endpoints` in
-/// `src-tauri/tauri.conf.json`).
-pub const APP_FEED_URL: &str = concat!("https://github.com/", release_repo!(), "/releases/latest/download/latest.json");
+/// `src-tauri/tauri.conf.json`): the brand file's `[package] update_feed`.
+/// None: the build doesn't update itself.
+pub const APP_FEED_URL: Option<&str> = package::UPDATE_FEED;
 
-/// The headless daemon's update feed.
-pub const DAEMON_FEED_URL: &str =
-    concat!("https://github.com/", release_repo!(), "/releases/latest/download/daemon-latest.json");
+/// The headless daemon's update feed: the brand file's `feeds.daemon`.
+pub const DAEMON_FEED_URL: &str = k2_brand::feeds::DAEMON;
+
+/// GitHub's hosts its release downloads redirect to, taken with
+/// `github.com` when a feed is there.
+const GITHUB_ASSET_HOSTS: [&str; 2] = ["objects.githubusercontent.com", "release-assets.githubusercontent.com"];
+
+/// The host of an https URL, or `None`.
+fn https_host(url: &str) -> Option<String> {
+    let u = url::Url::parse(url).ok()?;
+    if u.scheme() != "https" {
+        return None;
+    }
+    u.host_str().map(str::to_string)
+}
+
+/// The hosts of `urls`, each once, in order, and GitHub's asset hosts when
+/// one is `github.com`.
+fn hosts_of(urls: &[&'static str]) -> Vec<&'static str> {
+    let mut out: Vec<&'static str> = Vec::new();
+    for url in urls {
+        if let Some(h) = https_host(url) {
+            if !out.iter().any(|o| *o == h) {
+                out.push(Box::leak(h.into_boxed_str()));
+            }
+        }
+    }
+    if out.contains(&"github.com") {
+        out.extend(GITHUB_ASSET_HOSTS);
+    }
+    out
+}
+
+/// The hosts an app update may be downloaded from: the hosts of
+/// [`APP_FEED_URL`] and [`RELEASE_DOWNLOAD_BASE`], in that order, and
+/// GitHub's asset hosts when one of them is `github.com` (brand k2:
+/// github.com and its two asset hosts, as before). A brand that isn't ours
+/// gets its own hosts only.
+pub fn app_update_hosts() -> &'static [&'static str] {
+    static HOSTS: std::sync::OnceLock<Vec<&'static str>> = std::sync::OnceLock::new();
+    HOSTS.get_or_init(|| {
+        let urls: Vec<&'static str> = APP_FEED_URL.into_iter().chain([RELEASE_DOWNLOAD_BASE]).collect();
+        hosts_of(&urls)
+    })
+}
+
+/// The hosts the release feeds and files are on: [`app_update_hosts`]'s,
+/// with [`DAEMON_FEED_URL`]'s after the app feed's. What a brand that
+/// isn't ours follows a redirect to when it asks its own feeds.
+pub fn release_hosts() -> &'static [&'static str] {
+    static HOSTS: std::sync::OnceLock<Vec<&'static str>> = std::sync::OnceLock::new();
+    HOSTS.get_or_init(|| {
+        let urls: Vec<&'static str> = APP_FEED_URL.into_iter().chain([DAEMON_FEED_URL, RELEASE_DOWNLOAD_BASE]).collect();
+        hosts_of(&urls)
+    })
+}
+
+/// Whether an app update may be fetched from `url`: https, no port, on
+/// one of [`app_update_hosts`]. Anything else, a redirect elsewhere
+/// included, is refused before a byte is read.
+pub fn app_update_url_allowed(url: &str) -> bool {
+    let Ok(u) = url::Url::parse(url) else {
+        return false;
+    };
+    u.scheme() == "https" && u.port().is_none() && u.host_str().is_some_and(|h| app_update_hosts().contains(&h))
+}
 
 /// The page of one release: `…/releases/tag/v<version>`. A leading `v` on
 /// `version` is not doubled; nothing else is trimmed.
@@ -215,6 +307,12 @@ mod tests {
     use super::*;
     use crate::{cli_name, product_name};
 
+    /// Whether this is brand k2, the default build: the literal values
+    /// below are pinned only there; the relations hold in every brand.
+    fn k2() -> bool {
+        BRAND_ID == "k2"
+    }
+
     /// brand/k2 maps every name to itself; any brand maps the default's
     /// names onto its own services and nothing else.
     #[test]
@@ -251,9 +349,13 @@ mod tests {
         assert_eq!(fill_names("no names {here}"), "no names {here}");
     }
 
-    /// The values, spelled out: a change to one is a rename people see.
+    /// The values of brand k2, spelled out: a change to one is a rename
+    /// people see.
     #[test]
     fn brand_names_are_what_they_were() {
+        if !k2() {
+            return;
+        }
         assert_eq!(PRODUCT_NAME, "K2");
         assert_eq!(COMPANY_NAME, "Alakazam Labs");
         assert_eq!(PRODUCT_LOCKUP, "K2 by Alakazam Labs");
@@ -268,8 +370,8 @@ mod tests {
         assert!(RELEASE_REPO_NAMES.contains(&RELEASE_REPO), "the repo releases come from is one of its names");
     }
 
-    /// Drift: the brand file's fields that have a const here today hold
-    /// the same values (the default brand's file; these tests run on it).
+    /// Drift: the brand file's fields that have a const here hold the same
+    /// values, in any brand.
     #[test]
     fn brand_file_fields_are_these_consts() {
         assert_eq!(k2_brand::names::COMPANY, COMPANY_NAME);
@@ -279,6 +381,7 @@ mod tests {
         assert_eq!(k2_brand::links::CONTACT_EMAIL, CONTACT_EMAIL);
         assert_eq!(k2_brand::feeds::DAEMON, DAEMON_FEED_URL);
         assert_eq!(k2_brand::feeds::DOWNLOADS, RELEASE_DOWNLOAD_BASE);
+        assert_eq!(k2_brand::package::UPDATE_FEED, APP_FEED_URL);
         assert_eq!(k2_brand::zones::LABEL, INFRA_ZONE);
         assert_eq!(HOSTED_ZONES, &[k2_brand::zones::LABEL]);
     }
@@ -338,10 +441,14 @@ mod tests {
     /// the release URLs' `release_repo!()` is its `owner/name`, so a move
     /// (Alakazam-211/K2 to AlakazamLabs/K5) changes both or this fails.
     /// The bash, release and signer copies are held to `release_repo!()`
-    /// by src/renderer/lib/brand.test.ts. The default brand's file (these
-    /// tests run on it).
+    /// by src/renderer/lib/brand.test.ts. Ours only: a brand that isn't
+    /// ours names its own repo page.
     #[test]
     fn brand_repo_link_is_the_release_repo() {
+        if !IS_OURS {
+            assert!(!is_release_repo_url(REPO_URL), "{REPO_URL}");
+            return;
+        }
         assert_eq!(k2_brand::links::REPO, RELEASE_REPO_URL);
         assert_eq!(REPO_URL, format!("https://github.com/{}", release_repo!()));
     }
@@ -384,35 +491,144 @@ mod tests {
         assert_eq!(PRODUCT_LOCKUP, k2_brand::names::LOCKUP);
     }
 
-    /// Boxes are served under k2.dev alone; k5.dev is a zone of ours for
-    /// refusals only, and is not hosted.
+    /// Boxes are served under the brand's box zone alone (k2.dev in brand
+    /// k2); k5.dev is a zone of ours for refusals only, and is not hosted.
     #[test]
     fn brand_hosted_zones_are_the_primary_zone_alone() {
-        assert_eq!(HOSTED_ZONES, &["k2.dev"]);
-        assert_eq!(HOSTED_ZONES[0], crate::hosts::PRIMARY_ZONE);
+        assert_eq!(HOSTED_ZONES, &[crate::hosts::PRIMARY_ZONE]);
+        if k2() {
+            assert_eq!(HOSTED_ZONES, &["k2.dev"]);
+        }
         assert!(HOSTED_ZONES.iter().all(|z| crate::hosts::ZONES.contains(z)), "every hosted zone is a zone of ours");
         assert!(!HOSTED_ZONES.contains(&"k5.dev"));
     }
 
-    /// Every release URL's shape, spelled out around the repo's name:
-    /// installed copies fetch these.
+    /// Every release URL's shape in brand k2, spelled out around the
+    /// repo's name: installed copies fetch these.
     #[test]
     fn brand_release_urls_are_what_they_were() {
         let r = RELEASE_REPO;
         assert_eq!(RELEASE_REPO_URL, format!("https://github.com/{r}"));
-        assert_eq!(RELEASE_DOWNLOAD_BASE, format!("https://github.com/{r}/releases/download"));
         assert_eq!(RELEASES_URL_PREFIX, format!("https://github.com/{r}/releases/"));
-        assert_eq!(RELEASES_LATEST_API, format!("https://api.github.com/repos/{r}/releases/latest"));
-        assert_eq!(APP_FEED_URL, format!("https://github.com/{r}/releases/latest/download/latest.json"));
-        assert_eq!(DAEMON_FEED_URL, format!("https://github.com/{r}/releases/latest/download/daemon-latest.json"));
         assert_eq!(release_tag_url("0.46.14"), format!("https://github.com/{r}/releases/tag/v0.46.14"));
         assert_eq!(release_tag_url("v0.46.14"), format!("https://github.com/{r}/releases/tag/v0.46.14"));
+        if IS_OURS {
+            assert_eq!(RELEASES_LATEST_API, Some(format!("https://api.github.com/repos/{r}/releases/latest").as_str()));
+            assert_eq!(RELEASES_LIST_API, Some(format!("https://api.github.com/repos/{r}/releases?per_page=10").as_str()));
+        }
+        if !k2() {
+            return;
+        }
+        assert_eq!(RELEASE_DOWNLOAD_BASE, format!("https://github.com/{r}/releases/download"));
+        assert_eq!(APP_FEED_URL, Some(format!("https://github.com/{r}/releases/latest/download/latest.json").as_str()));
+        assert_eq!(DAEMON_FEED_URL, format!("https://github.com/{r}/releases/latest/download/daemon-latest.json"));
+        assert_eq!(release_file_url("0.46.14", "x.sh"), format!("https://github.com/{r}/releases/download/v0.46.14/x.sh"));
+        assert_eq!(app_update_hosts(), &["github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com"]);
     }
 
-    /// The desktop app's feed is the same URL its Tauri config names.
+    /// The desktop app's feed in brand k2 is the URL its Tauri config
+    /// names (another brand's comes from scripts/brand-values.mjs).
     #[test]
     fn brand_app_feed_matches_the_tauri_config() {
+        if !k2() {
+            return;
+        }
+        let feed = APP_FEED_URL.expect("brand k2 has an app feed");
         let conf = include_str!("../../../src-tauri/tauri.conf.json");
-        assert!(conf.contains(&format!("\"{APP_FEED_URL}\"")), "tauri.conf.json names another feed");
+        assert!(conf.contains(&format!("\"{feed}\"")), "tauri.conf.json names another feed");
+    }
+
+    /// The file names the release downloads ask for: the App engine, the
+    /// root helper's installer and a compute node (the daemon builds these
+    /// URLs with [`release_file_url`]).
+    const RELEASE_FILES: [&str; 3] = ["k2-app-engine-linux-x86_64", "install-root-helper.sh", "k2-node-linux-x86_64"];
+
+    /// Whether `url` names GitHub, the release repo or k2.dev.
+    fn names_ours(url: &str) -> bool {
+        let lower = url.to_ascii_lowercase();
+        lower.contains("github")
+            || RELEASE_REPO_NAMES.iter().any(|n| lower.contains(&n.to_ascii_lowercase()))
+            || lower.contains("k2.dev")
+    }
+
+    /// Partner test: the App engine URL, the root helper's install URL and
+    /// a compute node's release file are each exactly
+    /// `<feeds.downloads>/v<version>/<file>`, in any brand; for a brand
+    /// that isn't ours none names github.com, the release repo or k2.dev.
+    #[test]
+    fn partner_release_downloads_are_the_brand_s_own() {
+        let v = "0.46.20";
+        for file in RELEASE_FILES {
+            let url = release_file_url(v, file);
+            assert_eq!(url, format!("{}/v{v}/{file}", k2_brand::feeds::DOWNLOADS));
+            if !IS_OURS {
+                assert!(!names_ours(&url), "{url} names GitHub, the release repo or k2.dev");
+            }
+            if BRAND_ID == "xy" {
+                assert_eq!(url, format!("https://updates.example.invalid/download/v{v}/{file}"));
+            }
+        }
+        assert_eq!(release_file_url_at("https://dl.example/r/", v, "f"), "https://dl.example/r/v0.46.20/f");
+        assert_eq!(release_file_url_at("https://dl.example/r", v, "f"), "https://dl.example/r/v0.46.20/f");
+    }
+
+    /// Partner test: the update feeds are the brand file's, and a brand
+    /// that isn't ours asks its own feed for the newest release, never
+    /// GitHub's API for the release repo.
+    #[test]
+    fn partner_update_feeds_never_name_the_release_repo() {
+        assert_eq!(APP_FEED_URL, k2_brand::package::UPDATE_FEED);
+        assert_eq!(DAEMON_FEED_URL, k2_brand::feeds::DAEMON);
+        if IS_OURS {
+            assert!(RELEASES_LATEST_API.is_some() && RELEASES_LIST_API.is_some());
+            return;
+        }
+        assert_eq!(RELEASES_LATEST_API, None);
+        assert_eq!(RELEASES_LIST_API, None);
+        for url in APP_FEED_URL.into_iter().chain([DAEMON_FEED_URL, RELEASE_DOWNLOAD_BASE]) {
+            assert!(!names_ours(url), "{url} names GitHub, the release repo or k2.dev");
+        }
+        if BRAND_ID == "xy" {
+            assert_eq!(APP_FEED_URL, Some("https://updates.example.invalid/latest.json"));
+            assert_eq!(DAEMON_FEED_URL, "https://updates.example.invalid/daemon-latest.json");
+        }
+    }
+
+    /// Partner test: the hosts an app update may come from are exactly
+    /// those of the brand's update feed and downloads (GitHub's asset hosts
+    /// only beside github.com); a download from the feed's host is allowed
+    /// and one from github.com is refused when the brand isn't ours.
+    #[test]
+    fn partner_app_update_hosts_are_the_brand_s_feed_hosts() {
+        let mut want: Vec<String> = Vec::new();
+        for url in APP_FEED_URL.into_iter().chain([RELEASE_DOWNLOAD_BASE]) {
+            let h = url::Url::parse(url).expect("an https URL").host_str().expect("a host").to_string();
+            if !want.contains(&h) {
+                want.push(h);
+            }
+        }
+        if want.iter().any(|h| h == "github.com") {
+            want.extend(GITHUB_ASSET_HOSTS.map(str::to_string));
+        }
+        assert_eq!(app_update_hosts(), want.iter().map(String::as_str).collect::<Vec<_>>().as_slice());
+        for h in app_update_hosts() {
+            assert!(app_update_url_allowed(&format!("https://{h}/v1/file")), "{h}");
+            assert!(!app_update_url_allowed(&format!("http://{h}/v1/file")), "{h}: http");
+            assert!(!app_update_url_allowed(&format!("https://{h}:8443/v1/file")), "{h}: a port");
+            assert!(!app_update_url_allowed(&format!("https://{h}.evil.example/v1/file")), "{h}: a longer host");
+        }
+        assert!(!app_update_url_allowed("https://evil.example/x"));
+        assert!(!app_update_url_allowed("not a url"));
+        if !IS_OURS {
+            for h in app_update_hosts() {
+                assert!(!names_ours(h), "{h} is GitHub or k2.dev");
+            }
+            assert!(!app_update_url_allowed("https://github.com/x"), "github.com is refused");
+            assert!(!app_update_url_allowed("https://release-assets.githubusercontent.com/x"));
+        }
+        if BRAND_ID == "xy" {
+            assert_eq!(app_update_hosts(), &["updates.example.invalid"]);
+            assert!(app_update_url_allowed("https://updates.example.invalid/download/v1/Globex.app.tar.gz"));
+        }
     }
 }

@@ -277,7 +277,8 @@ describe('the packaging values', () => {
     const feed = JSON.parse(run(['tauri'])).plugins.updater.endpoints
     expect(feed).toEqual([`https://github.com/${RELEASE_REPO}/releases/latest/download/latest.json`])
     const rust = readFileSync(join(ROOT, 'crates/k2-client/src/brand.rs'), 'utf8')
-    expect(rust).toContain('pub const APP_FEED_URL: &str = concat!("https://github.com/", release_repo!(), "/releases/latest/download/latest.json");')
+    // k2-client reads the same field: brand/k2's [package] update_feed.
+    expect(rust).toContain('pub const APP_FEED_URL: Option<&str> = package::UPDATE_FEED;')
   })
 
   it('a brand of its own gets its own overlay, with no shell CLI in its resources', () => {

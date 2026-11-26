@@ -5,12 +5,14 @@ const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 // RELEASE_REPO default). The old Alakazam-211/K2SO repo is archived — point
 // the desktop "Check for updates" path here so every update channel (this,
 // the Tauri auto-updater's latest.json, and the daemon's daemon-latest.json)
-// reads from the same K2 repo.
-const GITHUB_RELEASES_URL: &str = k2_client::brand::RELEASES_LATEST_API;
-// Same endpoint as `plugins.updater.endpoints` in tauri.conf.json.
-// GitHub 302s this to release-assets.githubusercontent.com, which the
-// webview CSP does not allow, so the app process fetches it.
-const LATEST_JSON_URL: &str = k2_client::brand::APP_FEED_URL;
+// reads from the same K2 repo. A brand that isn't ours has none: its
+// "Check for updates" reads its own feed (LATEST_JSON_URL) instead.
+const GITHUB_RELEASES_URL: Option<&str> = k2_client::brand::RELEASES_LATEST_API;
+// Same endpoint as `plugins.updater.endpoints` in tauri.conf.json (the
+// brand's `[package] update_feed`). GitHub 302s ours to
+// release-assets.githubusercontent.com, which the webview CSP does not
+// allow, so the app process fetches it. None: no feed.
+const LATEST_JSON_URL: Option<&str> = k2_client::brand::APP_FEED_URL;
 /// What the update commands answer in a build whose brand has no update
 /// feed (`[package] update_feed = ""`, brand/k5-preview). brand/k2 has one.
 const NO_UPDATE_FEED: &str = "This build doesn't update itself. Install a newer build by hand.";
@@ -149,8 +151,12 @@ fn is_package_install(kind: &str) -> bool {
     kind == "arch" || kind == "linux-package"
 }
 
-/// deb/rpm: the release page lists every package for that version.
+/// deb/rpm: the release page lists every package for that version. A
+/// brand that isn't ours has no release page here: its site.
 fn linux_release_page_url(version: &str) -> String {
+    if !k2_client::brand::IS_OURS {
+        return k2_client::brand::PUBLIC_SITE.to_string();
+    }
     let version = version.trim().trim_start_matches('v');
     k2_client::brand::release_tag_url(version)
 }
@@ -219,9 +225,10 @@ fn decide_install_update(
 }
 
 fn fetch_latest_manifest() -> Result<String, String> {
+    let url = LATEST_JSON_URL.ok_or_else(|| NO_UPDATE_FEED.to_string())?;
     let client = update_http_client()?;
     let response = client
-        .get(LATEST_JSON_URL)
+        .get(url)
         .send()
         .map_err(|e: reqwest::Error| e.to_string())?;
     let response = response
@@ -245,10 +252,22 @@ pub async fn check_for_update() -> Result<UpdateInfo, String> {
         if k2_client::airgap::enabled_for_client() {
             return Err(k2_client::airgap::TEACHING.to_string());
         }
+        // A brand that isn't ours: its own feed's version, and its site to
+        // download from. Never the release repo.
+        let Some(releases_url) = GITHUB_RELEASES_URL else {
+            let latest = manifest_version(&fetch_latest_manifest()?)?;
+            let tag = latest.trim_start_matches('v').to_string();
+            return Ok(UpdateInfo {
+                current_version: CURRENT_VERSION.to_string(),
+                has_update: is_newer(CURRENT_VERSION, &tag),
+                latest_version: tag,
+                download_url: k2_client::brand::PUBLIC_SITE.to_string(),
+            });
+        };
         let client = update_http_client()?;
 
         let body = client
-            .get(GITHUB_RELEASES_URL)
+            .get(releases_url)
             .send()
             .map_err(|e: reqwest::Error| e.to_string())?
             .text()
@@ -377,16 +396,16 @@ fn app_update_has_trusted_signature(raw_json: &serde_json::Value, download_url: 
     }
 }
 
-/// Hosts an app update may be downloaded from (GitHub releases and the CDN
-/// it redirects to). Anything else, including a redirect elsewhere, is
-/// refused before any byte is read.
-const APP_UPDATE_HOSTS: &[&str] = &["github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com"];
+// The hosts an app update may be downloaded from are the brand's update
+// feed's and downloads' hosts (k2_client::brand::app_update_hosts; brand
+// k2: GitHub releases and the CDN it redirects to). Anything else,
+// including a redirect elsewhere, is refused before any byte is read.
 
 /// The largest app update K2 downloads (today's bundles are ~100-200 MB).
 const APP_UPDATE_MAX_BYTES: u64 = 768 * 1024 * 1024;
 
 fn app_update_url_allowed(url: &reqwest::Url) -> bool {
-    url.scheme() == "https" && url.host_str().is_some_and(|h| APP_UPDATE_HOSTS.contains(&h)) && url.port().is_none()
+    k2_client::brand::app_update_url_allowed(url.as_str())
 }
 
 fn download_app_update(app: &tauri::AppHandle, url: &str) -> Result<Vec<u8>, String> {
@@ -543,8 +562,27 @@ pub fn broadcast_sync(
 mod tests {
     use super::*;
 
+    /// A brand that isn't ours downloads from its own feed's host, never
+    /// from github.com; brand k2 from GitHub, as below.
+    #[test]
+    fn app_update_downloads_only_from_the_brand_s_update_hosts() {
+        let ok = |u: &str| app_update_url_allowed(&reqwest::Url::parse(u).expect("url"));
+        for h in k2_client::brand::app_update_hosts() {
+            assert!(ok(&format!("https://{h}/v0.46.4/App.app.tar.gz")), "{h}");
+        }
+        if !k2_client::brand::IS_OURS {
+            assert!(!ok("https://github.com/x/releases/download/v0.46.4/App.app.tar.gz"));
+            assert!(!ok("https://release-assets.githubusercontent.com/x/y"));
+            assert!(GITHUB_RELEASES_URL.is_none(), "a brand that isn't ours never asks the release repo");
+            assert!(linux_release_page_url("0.46.4") == k2_client::brand::PUBLIC_SITE);
+        }
+    }
+
     #[test]
     fn app_update_downloads_only_from_k2_release_hosts() {
+        if k2_client::brand::BRAND_ID != "k2" {
+            return;
+        }
         let ok = |u: &str| app_update_url_allowed(&reqwest::Url::parse(u).expect("url"));
         for name in k2_client::brand::RELEASE_REPO_NAMES {
             assert!(ok(&format!("https://github.com/{name}/releases/download/v0.46.4/K2.app.tar.gz")), "{name}");

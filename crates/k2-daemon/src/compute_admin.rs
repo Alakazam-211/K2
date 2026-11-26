@@ -1485,7 +1485,7 @@ fn fetch_release(asset: &str, version: &str, sig: bool) -> R<Vec<u8>> {
             return Err(missing());
         }
         let base = std::env::var("K2_NODE_RELEASE_BASE").unwrap_or_else(|_| k2_core::brand::RELEASE_DOWNLOAD_BASE.into());
-        let url = format!("{}/v{version}/{name}", base.trim_end_matches('/'));
+        let url = k2_core::brand::release_file_url_at(&base, version, &name);
         let client = reqwest::blocking::Client::builder()
             .connect_timeout(Duration::from_secs(15))
             .timeout(Duration::from_secs(300))

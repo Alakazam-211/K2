@@ -75,6 +75,12 @@ fn fetch(url: &str) -> Result<Vec<u8>, String> {
     r.bytes().map(|b| b.to_vec()).map_err(|e| format!("{url}: {e}"))
 }
 
+/// The App engine's release file for `arch`, this daemon's version:
+/// `<feeds.downloads>/v<version>/k2-app-engine-linux-<arch>`.
+pub fn release_url(arch: &str) -> String {
+    k2_core::brand::release_file_url(env!("CARGO_PKG_VERSION"), &asset_name(arch))
+}
+
 /// The binary and its signature: from `from` (a folder holding
 /// `k2-app-engine-linux-<arch>` and `.sig`) or the release.
 fn obtain(from: Option<&str>, arch: &str) -> Result<(Vec<u8>, String), String> {
@@ -91,7 +97,7 @@ fn obtain(from: Option<&str>, arch: &str) -> Result<(Vec<u8>, String), String> {
     if k2_core::airgap::enabled() {
         return Err(format!("air-gapped: copy {name} and {name}.sig from the release into a folder and run {CLI_NAME} app engine install --from <folder>"));
     }
-    let url = format!("{}/v{}/{name}", root_helper::RELEASE_DOWNLOAD_BASE, env!("CARGO_PKG_VERSION"));
+    let url = release_url(arch);
     let bin = fetch(&url)?;
     let sig = String::from_utf8(fetch(&format!("{url}.sig"))?).map_err(|_| "the signature isn't text".to_string())?;
     Ok((bin, sig))
@@ -218,6 +224,20 @@ mod tests {
     use super::*;
     use k2_root_proto::engine::{format_marker, trusted_comment};
     use k2_root_proto::testsign::{fake_elf, sign_with_test_key};
+
+    /// The engine comes from the brand's downloads, this version, its own
+    /// file name: `<feeds.downloads>/v<version>/<file>` (brand k2: the
+    /// release repo's GitHub releases, as before).
+    #[test]
+    fn the_engine_s_release_url_is_the_brand_s_download() {
+        let v = env!("CARGO_PKG_VERSION");
+        let url = release_url("x86_64");
+        assert_eq!(url, format!("{}/v{v}/{}", k2_core::brand::RELEASE_DOWNLOAD_BASE, asset_name("x86_64")));
+        assert_eq!(url, k2_core::brand::release_file_url(v, &asset_name("x86_64")));
+        if k2_core::brand::BRAND_ID == "k2" {
+            assert_eq!(url, format!("https://github.com/{}/releases/download/v{v}/k2-app-engine-linux-x86_64", k2_core::brand::RELEASE_REPO));
+        }
+    }
 
     #[test]
     fn only_this_versions_signed_build_passes() {

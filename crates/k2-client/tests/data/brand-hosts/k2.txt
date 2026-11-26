@@ -26,3 +26,18 @@ brand.HOSTED_ZONES	k2.dev
 brand.PUBLIC_SITE	https://k2.dev
 k2_brand.links.DASHBOARD	https://k2.dev/dashboard
 k2_brand.links.FEEDBACK	https://feedback.akzm.k2.dev
+hosts.APP_ZONE	app.k2.dev
+hosts.PLATFORM_ZONE	k2.dev
+hosts.NAMESERVERS	ns1.k2.dev,ns2.k2.dev
+hosts.app_host(alex)	alex.app.k2.dev
+hosts.turn_host(alex)	turn-alex.k2.dev
+hosts.voice_host(alex)	voice.alex.k2.dev
+brand.RELEASE_DOWNLOAD_BASE	https://github.com/Alakazam-211/K2/releases/download
+brand.release_file_url(<version>, k2-app-engine-linux-x86_64)	https://github.com/Alakazam-211/K2/releases/download/v<version>/k2-app-engine-linux-x86_64
+brand.release_file_url(<version>, install-root-helper.sh)	https://github.com/Alakazam-211/K2/releases/download/v<version>/install-root-helper.sh
+brand.release_file_url(<version>, k2-node-linux-x86_64)	https://github.com/Alakazam-211/K2/releases/download/v<version>/k2-node-linux-x86_64
+brand.APP_FEED_URL	https://github.com/Alakazam-211/K2/releases/latest/download/latest.json
+brand.DAEMON_FEED_URL	https://github.com/Alakazam-211/K2/releases/latest/download/daemon-latest.json
+brand.RELEASES_LATEST_API	https://api.github.com/repos/Alakazam-211/K2/releases/latest
+brand.RELEASES_LIST_API	https://api.github.com/repos/Alakazam-211/K2/releases?per_page=10
+brand.app_update_hosts()	github.com,objects.githubusercontent.com,release-assets.githubusercontent.com

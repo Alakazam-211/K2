@@ -1,28 +1,43 @@
 brand.BRAND_ID	xy
 brand.IS_OURS	false
 k2_brand.zones.LABEL	box.desk.example.invalid
-hosts.ZONES	k2.dev,k5.dev
-hosts.PRIMARY_ZONE	k2.dev
-hosts.ZONE	k2.dev
-hosts.ZONE_SUFFIX	.k2.dev
-hosts.box_host(alex)	alex.k2.dev
-hosts.WEB_APP_HOST_SUFFIX	.app.k2.dev
-app host: alex + hosts.WEB_APP_HOST_SUFFIX	alex.app.k2.dev
+hosts.ZONES	k2.dev,k5.dev,box.desk.example.invalid,app.desk.example.invalid
+hosts.PRIMARY_ZONE	box.desk.example.invalid
+hosts.ZONE	box.desk.example.invalid
+hosts.ZONE_SUFFIX	.box.desk.example.invalid
+hosts.box_host(alex)	alex.box.desk.example.invalid
+hosts.WEB_APP_HOST_SUFFIX	.app.desk.example.invalid
+app host: alex + hosts.WEB_APP_HOST_SUFFIX	alex.app.desk.example.invalid
 hosts.RELAY_HOST	relay.k5.dev
 hosts.RELAY_LIST_URL	https://k5.dev/api/tunnel/relays
 hosts.CONNECT_BASE	https://connect.k5.dev
 hosts.CERT_BROKER_URL	https://cert.k5.dev/cert
 hosts.PUSH_GATEWAY_URL	https://push.k5.dev
 hosts.WEB_API_BASE	https://k5.dev
-hosts.DL_BASE	https://dl.k2.dev
-hosts.FEEDBACK_ENDPOINT	https://feedback.akzm.k2.dev
-hosts.DASHBOARD_URL	https://k2.dev/dashboard
+hosts.DL_BASE	(none)
+hosts.FEEDBACK_ENDPOINT	(none)
+hosts.DASHBOARD_URL	(none)
 hosts.CONNECT_FALLBACKS	(empty)
 hosts.CERT_BROKER_FALLBACKS	(empty)
 hosts.PUSH_GATEWAY_FALLBACKS	(empty)
 hosts.RELAY_HOST_FALLBACKS	(empty)
-brand.INFRA_ZONE	k2.dev
-brand.HOSTED_ZONES	k2.dev
+brand.INFRA_ZONE	box.desk.example.invalid
+brand.HOSTED_ZONES	box.desk.example.invalid
 brand.PUBLIC_SITE	https://desk.example.invalid
 k2_brand.links.DASHBOARD	(none)
 k2_brand.links.FEEDBACK	(none)
+hosts.APP_ZONE	app.desk.example.invalid
+hosts.PLATFORM_ZONE	(none)
+hosts.NAMESERVERS	ns1.k5.dev,ns2.k5.dev
+hosts.app_host(alex)	alex.app.desk.example.invalid
+hosts.turn_host(alex)	turn-alex.box.desk.example.invalid
+hosts.voice_host(alex)	voice.alex.box.desk.example.invalid
+brand.RELEASE_DOWNLOAD_BASE	https://updates.example.invalid/download
+brand.release_file_url(<version>, k2-app-engine-linux-x86_64)	https://updates.example.invalid/download/v<version>/k2-app-engine-linux-x86_64
+brand.release_file_url(<version>, install-root-helper.sh)	https://updates.example.invalid/download/v<version>/install-root-helper.sh
+brand.release_file_url(<version>, k2-node-linux-x86_64)	https://updates.example.invalid/download/v<version>/k2-node-linux-x86_64
+brand.APP_FEED_URL	https://updates.example.invalid/latest.json
+brand.DAEMON_FEED_URL	https://updates.example.invalid/daemon-latest.json
+brand.RELEASES_LATEST_API	(none)
+brand.RELEASES_LIST_API	(none)
+brand.app_update_hosts()	updates.example.invalid

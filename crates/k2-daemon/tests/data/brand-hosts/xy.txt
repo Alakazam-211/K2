@@ -1,13 +1,26 @@
 brand.BRAND_ID	xy
-core.tunnel.config.SUBDOMAIN_HOST	k2.dev
-core.tunnel.render.voice_turn_host(alex)	turn.alex.k2.dev
+core.tunnel.config.SUBDOMAIN_HOST	box.desk.example.invalid
+core.tunnel.render.voice_turn_host(alex)	turn.alex.box.desk.example.invalid
 core.federation.dial.resolve_peer_base_url(alex, "")	https://alex.k2.dev
 daemon.sew.voice.turn_host(alex)	turn-alex.k2.dev
 daemon.sew.voice.default_voice_url(alex)	wss://voice.alex.k2.dev
 daemon.routes.dispatcher.app_web_root_location(alex)	https://alex.app.k2.dev/
-daemon.domains.acme.ACME_NAMESERVERS	ns1.k2.dev,ns2.k2.dev
-daemon.egress.USER_AGENT	K2/<version> (+https://k2.dev)
+daemon.domains.acme.ACME_NAMESERVERS	ns1.k5.dev,ns2.k5.dev
+daemon.egress.USER_AGENT	Globex/<version> (+https://desk.example.invalid)
 vault.hosts.public_suffix_labels(k2.dev)	2
 vault.hosts.public_suffix_labels(app.k2.dev)	3
 vault.hosts.public_suffix_labels(k5.dev)	2
 vault.hosts.public_suffix_labels(app.k5.dev)	3
+vault.hosts.public_suffix_labels(box.desk.example.invalid)	4
+vault.hosts.public_suffix_labels(app.box.desk.example.invalid)	4
+vault.hosts.public_suffix_labels(app.desk.example.invalid)	4
+vault.hosts.public_suffix_labels(app.app.desk.example.invalid)	4
+core.product_feedback.DEFAULT_ENDPOINT	(none)
+core.product_feedback.has_service()	false
+core.app_updates.DL_BASE	(none)
+daemon.apps.relay_claims.UPGRADE_URL	(none)
+daemon.apps.engine_install.release_url(x86_64)	https://updates.example.invalid/download/v<version>/k2-app-engine-linux-x86_64
+daemon.root_helper.install_command_for(<version>, zoe, k2-daemon.service, system)	curl -fsSL https://updates.example.invalid/download/v<version>/install-root-helper.sh | sudo bash -s -- --version <version> --user zoe --unit k2-daemon.service --scope system
+daemon.mail.helper.install_command_for(<version>)	curl -fsSL https://updates.example.invalid/download/v<version>/install-root-helper.sh | sudo bash -s -- --version <version>
+daemon.compute_local.node_release_url(x86_64)	https://updates.example.invalid/download/v<version>/k2-node-linux-x86_64
+root_proto.podman.MIRROR_BASES	https://mirror.alakazamlabs.com:8443

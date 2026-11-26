@@ -8,10 +8,10 @@
 12 crates/k2-daemon/src/tunnel_tls_listener.rs
 9 crates/k2-core/src/tunnel/failover.rs
 7 crates/k2-daemon/src/sew/voice.rs
-5 crates/k2-daemon/src/domains/acme.rs
 4 crates/k2-core/src/federation/pairing.rs
 4 crates/k2-core/src/skin.rs
 4 crates/k2-daemon/src/apps/custom_domain_flow.rs
+4 crates/k2-daemon/src/domains/acme.rs
 4 crates/k2-daemon/src/domains/pending_watch.rs
 4 crates/k2-daemon/src/domains/routes.rs
 4 crates/k2-node/src/main_unix.rs
@@ -56,7 +56,6 @@
 1 crates/k2-daemon/src/compute_admin.rs
 1 crates/k2-daemon/src/connect_device_routes.rs
 1 crates/k2-daemon/src/domains/renew.rs
-1 crates/k2-daemon/src/egress.rs
 1 crates/k2-daemon/src/mail/doctor.rs
 1 crates/k2-daemon/src/mail/profile.rs
 1 crates/k2-daemon/src/push_routes.rs

@@ -2,9 +2,10 @@
 //! brand, one `name<TAB>value` line each, compared with
 //! `tests/data/brand-hosts/<brand id>.txt`.
 //!
-//! A later change that makes these values follow the brand file must
-//! leave brand k2's golden byte for byte as it is, and changes another
-//! brand's golden on purpose, where a reviewer sees it. The test builds
+//! A change that makes these values follow the brand file must leave
+//! brand k2's lines byte for byte as they are (a new value adds a line),
+//! and changes another brand's golden on purpose, where a reviewer sees
+//! it. The test builds
 //! for the brand in `K2_BRAND_DIR` (brand/k2 when unset), so run it once
 //! per brand:
 //!
@@ -26,6 +27,13 @@ use k2_client::{brand, hosts};
 
 /// The sample label the derived hosts are built for.
 const LABEL: &str = "alex";
+
+/// The version and the release files the release URLs are built for: the
+/// App engine, the root helper's installer and a compute node.
+const VERSION: &str = "<version>";
+const ENGINE: &str = "k2-app-engine-linux-x86_64";
+const ROOT_HELPER: &str = "install-root-helper.sh";
+const NODE: &str = "k2-node-linux-x86_64";
 
 fn list(v: &[&str]) -> String {
     if v.is_empty() {
@@ -57,9 +65,9 @@ fn dump() -> String {
         ("hosts.CERT_BROKER_URL".into(), hosts::CERT_BROKER_URL.into()),
         ("hosts.PUSH_GATEWAY_URL".into(), hosts::PUSH_GATEWAY_URL.into()),
         ("hosts.WEB_API_BASE".into(), hosts::WEB_API_BASE.into()),
-        ("hosts.DL_BASE".into(), hosts::DL_BASE.into()),
-        ("hosts.FEEDBACK_ENDPOINT".into(), hosts::FEEDBACK_ENDPOINT.into()),
-        ("hosts.DASHBOARD_URL".into(), hosts::DASHBOARD_URL.into()),
+        ("hosts.DL_BASE".into(), opt(hosts::DL_BASE)),
+        ("hosts.FEEDBACK_ENDPOINT".into(), opt(hosts::FEEDBACK_ENDPOINT)),
+        ("hosts.DASHBOARD_URL".into(), opt(hosts::DASHBOARD_URL)),
         ("hosts.CONNECT_FALLBACKS".into(), list(hosts::CONNECT_FALLBACKS)),
         ("hosts.CERT_BROKER_FALLBACKS".into(), list(hosts::CERT_BROKER_FALLBACKS)),
         ("hosts.PUSH_GATEWAY_FALLBACKS".into(), list(hosts::PUSH_GATEWAY_FALLBACKS)),
@@ -69,6 +77,21 @@ fn dump() -> String {
         ("brand.PUBLIC_SITE".into(), brand::PUBLIC_SITE.into()),
         ("k2_brand.links.DASHBOARD".into(), opt(k2_brand::links::DASHBOARD)),
         ("k2_brand.links.FEEDBACK".into(), opt(k2_brand::links::FEEDBACK)),
+        ("hosts.APP_ZONE".into(), hosts::APP_ZONE.into()),
+        ("hosts.PLATFORM_ZONE".into(), opt(hosts::PLATFORM_ZONE)),
+        ("hosts.NAMESERVERS".into(), list(hosts::NAMESERVERS)),
+        (format!("hosts.app_host({LABEL})"), hosts::app_host(LABEL)),
+        (format!("hosts.turn_host({LABEL})"), hosts::turn_host(LABEL)),
+        (format!("hosts.voice_host({LABEL})"), hosts::voice_host(LABEL)),
+        ("brand.RELEASE_DOWNLOAD_BASE".into(), brand::RELEASE_DOWNLOAD_BASE.into()),
+        (format!("brand.release_file_url({VERSION}, {ENGINE})"), brand::release_file_url(VERSION, ENGINE)),
+        (format!("brand.release_file_url({VERSION}, {ROOT_HELPER})"), brand::release_file_url(VERSION, ROOT_HELPER)),
+        (format!("brand.release_file_url({VERSION}, {NODE})"), brand::release_file_url(VERSION, NODE)),
+        ("brand.APP_FEED_URL".into(), opt(brand::APP_FEED_URL)),
+        ("brand.DAEMON_FEED_URL".into(), brand::DAEMON_FEED_URL.into()),
+        ("brand.RELEASES_LATEST_API".into(), opt(brand::RELEASES_LATEST_API)),
+        ("brand.RELEASES_LIST_API".into(), opt(brand::RELEASES_LIST_API)),
+        ("brand.app_update_hosts()".into(), list(brand::app_update_hosts())),
     ];
     let mut out = String::new();
     for (name, value) in rows {

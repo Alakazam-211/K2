@@ -11,3 +11,12 @@ vault.hosts.public_suffix_labels(k2.dev)	2
 vault.hosts.public_suffix_labels(app.k2.dev)	3
 vault.hosts.public_suffix_labels(k5.dev)	2
 vault.hosts.public_suffix_labels(app.k5.dev)	3
+core.product_feedback.DEFAULT_ENDPOINT	https://feedback.akzm.k2.dev
+core.product_feedback.has_service()	true
+core.app_updates.DL_BASE	https://dl.k2.dev
+daemon.apps.relay_claims.UPGRADE_URL	https://k2.dev/dashboard
+daemon.apps.engine_install.release_url(x86_64)	https://github.com/Alakazam-211/K2/releases/download/v<version>/k2-app-engine-linux-x86_64
+daemon.root_helper.install_command_for(<version>, zoe, k2-daemon.service, system)	curl -fsSL https://github.com/Alakazam-211/K2/releases/download/v<version>/install-root-helper.sh | sudo bash -s -- --version <version> --user zoe --unit k2-daemon.service --scope system
+daemon.mail.helper.install_command_for(<version>)	curl -fsSL https://github.com/Alakazam-211/K2/releases/download/v<version>/install-root-helper.sh | sudo bash -s -- --version <version>
+daemon.compute_local.node_release_url(x86_64)	https://github.com/Alakazam-211/K2/releases/download/v<version>/k2-node-linux-x86_64
+root_proto.podman.MIRROR_BASES	https://mirror.alakazamlabs.com:8443,https://mirror.akzm.k2.dev

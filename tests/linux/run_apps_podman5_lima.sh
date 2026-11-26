@@ -140,7 +140,7 @@ echo "$SHA  $IT/podman/podman-linux-$A.tar.gz" | sha256sum -c -
 # the release keys k2-root-proto pins, over the exact trusted comment,
 # before the run. No mirror or no good signature: no run.
 K=crates/k2-root-proto/src/keys.rs
-BASES="$(sed -n 's/^pub const MIRROR_BASES: &\[&str\] = &\[\(.*\)\];$/\1/p' "$P" | tr -d '" ' | tr ',' ' ')"
+BASES="$(sed -n 's/^pub const MIRROR_BASES_OURS: &\[&str\] = &\[\(.*\)\];$/\1/p' "$P" | tr -d '" ' | tr ',' ' ')"
 MDIR="$(sed -n 's/^pub const MIRROR_PODMAN_DIR: &str = "\(.*\)";/\1/p' "$P")"
 KEYS="$(sed -n '/^pub const RELEASE_KEYS/,/^];/s/.*public_key_b64: "\(.*\)",/\1/p' "$K")"
 [ -n "$BASES" ] && [ -n "$MDIR" ] && [ -n "$KEYS" ] || { echo "FATAL: no mirror bases, folder or release keys in k2-root-proto" >&2; exit 1; }

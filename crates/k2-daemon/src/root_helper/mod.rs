@@ -559,8 +559,9 @@ pub fn parse_own_unit(cgroup: &str) -> Option<(String, String)> {
 /// a K2 terminal.
 pub fn install_command_for(version: &str, user: &str, unit: &str, scope: &str) -> String {
     format!(
-        "curl -fsSL {RELEASE_DOWNLOAD_BASE}/v{version}/install-root-helper.sh | sudo bash -s -- \
-         --version {version} --user {user} --unit {unit} --scope {scope}"
+        "curl -fsSL {} | sudo bash -s -- \
+         --version {version} --user {user} --unit {unit} --scope {scope}",
+        k2_core::brand::release_file_url(version, "install-root-helper.sh")
     )
 }
 

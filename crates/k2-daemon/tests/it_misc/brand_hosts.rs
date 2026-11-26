@@ -24,6 +24,10 @@ use k2_core::{brand, hosts};
 /// The sample label the derived hosts are built for.
 const LABEL: &str = "alex";
 
+fn opt(v: Option<&str>) -> String {
+    v.map_or_else(|| "(none)".to_string(), str::to_string)
+}
+
 fn dump() -> String {
     let version = env!("CARGO_PKG_VERSION");
     let ua = k2_daemon::egress::USER_AGENT;
@@ -53,6 +57,31 @@ fn dump() -> String {
             rows.push((format!("vault.hosts.public_suffix_labels({name})"), n.to_string()));
         }
     }
+    // The services and release files the brand names (each a line, after
+    // the zones'), with this version as <version>.
+    rows.extend(vec![
+        ("core.product_feedback.DEFAULT_ENDPOINT".into(), opt(k2_core::product_feedback::DEFAULT_ENDPOINT)),
+        ("core.product_feedback.has_service()".into(), k2_core::product_feedback::has_service().to_string()),
+        ("core.app_updates.DL_BASE".into(), opt(k2_core::app_updates::DL_BASE)),
+        ("daemon.apps.relay_claims.UPGRADE_URL".into(), opt(k2_daemon::apps::relay_claims::UPGRADE_URL)),
+        (
+            "daemon.apps.engine_install.release_url(x86_64)".into(),
+            k2_daemon::apps::engine_install::release_url("x86_64").replace(version, "<version>"),
+        ),
+        (
+            "daemon.root_helper.install_command_for(<version>, zoe, k2-daemon.service, system)".into(),
+            k2_daemon::root_helper::install_command_for("<version>", "zoe", "k2-daemon.service", "system"),
+        ),
+        (
+            "daemon.mail.helper.install_command_for(<version>)".into(),
+            k2_daemon::mail::helper::install_command_for("<version>"),
+        ),
+        (
+            "daemon.compute_local.node_release_url(x86_64)".into(),
+            k2_daemon::compute_local::node_release_url("x86_64").replace(version, "<version>"),
+        ),
+        ("root_proto.podman.MIRROR_BASES".into(), k2_root_proto::podman::MIRROR_BASES.join(",")),
+    ]);
     let mut out = String::new();
     for (name, value) in rows {
         assert!(!name.contains(['\t', '\n']) && !value.contains(['\t', '\n']), "{name:?} {value:?}");
@@ -83,6 +112,9 @@ fn brand_hosts_match_the_golden() {
     // resolve_peer_base_url asks whether air-gap is on; the env answers
     // first, so no settings file is read.
     std::env::set_var(k2_core::airgap::ENV_VAR, "0");
+    // The compiled-in values, not an override.
+    std::env::remove_var(k2_core::product_feedback::ENDPOINT_ENV);
+    std::env::remove_var("K2_NODE_RELEASE_BASE");
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("tests/data/brand-hosts")
         .join(format!("{}.txt", brand::BRAND_ID));

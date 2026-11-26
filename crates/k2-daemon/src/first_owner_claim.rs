@@ -299,16 +299,18 @@ pub fn marker_notice(why: &str) -> (String, String) {
     let why: String = why.chars().take(300).collect();
     (
         "The hosted-claim marker is still on this server".to_string(),
-        format!(
-            "This server's first owner was claimed from the k2.dev dashboard, but the root helper didn't remove the hosted-claim marker {MARKER_PATH} ({why}). The claim can't be used again (it is recorded as used), but the marker should go: update the root helper ({cli} root-helper update), or remove that file as root.",
-            cli = k2_core::brand::CLI_NAME
-        ),
+        {
+            use k2_core::brand::CLI_NAME;
+            format!(
+                "This server's first owner was claimed from the hosting dashboard, but the root helper didn't remove the hosted-claim marker {MARKER_PATH} ({why}). The claim can't be used again (it is recorded as used), but the marker should go: update the root helper ({CLI_NAME} root-helper update), or remove that file as root."
+            )
+        },
     )
 }
 
 /// The real owner notice ([`crate::feedback_routes::file_owner_notice`]).
 fn file_marker_notice(title: &str, body: &str) {
-    if let Err(e) = crate::feedback_routes::file_owner_notice(k2_core::db::AUDIT_SENTINEL_IDS[0], "k2", title, body) {
+    if let Err(e) = crate::feedback_routes::file_owner_notice(k2_core::db::AUDIT_SENTINEL_IDS[0], k2_core::brand::CLI_NAME, title, body) {
         k2_core::log_debug!("[first-owner-claim] WARN owner notice '{title}': {e}");
     }
 }

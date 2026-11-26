@@ -1,7 +1,9 @@
-//! The renewer against a stub cert broker that speaks the agreed wire:
-//! one `/cert` POST per zone (CSR in, chain out), 409 with `names` and
-//! `missing` (each with a reason and maybe `retryAfter`), and revoke by
-//! serial when the control plane releases a name. The stub lives here, in
+//! The renewer against a stub cert broker that speaks the merged broker's
+//! wire: one `/cert` POST per zone with `names` (the CSR's SANs, primary
+//! first; no zone field, all SANs in one zone), 200 `{cert, names,
+//! namesVersion}`, 409 `names_refused` `{error, detail, names, missing,
+//! namesVersion}` with each reason's `retryAfter`, and revoke by serial when
+//! the control plane releases a name. The stub lives here, in
 //! test code only; it signs with a test CA made per test and never makes a
 //! key for the box.
 
@@ -18,8 +20,9 @@ const TOKEN: &str = "k2c_zone_test";
 struct StubState {
     /// Names assigned to this box.
     assigned: BTreeSet<String>,
-    /// Names refused with a reason and maybe `retryAfter`, until cleared.
-    refuse: BTreeMap<String, (String, Option<u64>)>,
+    /// Names refused with a reason (its `retryAfter` is the broker's), until
+    /// cleared.
+    refuse: BTreeMap<String, String>,
     /// Put a private key in every answer (the bite).
     return_key: bool,
     /// Validity of issued leaves, in days around today.
@@ -111,20 +114,43 @@ fn read_request(sock: &mut std::net::TcpStream) -> Option<serde_json::Value> {
     }
 }
 
-/// The agreed wire: every SAN checked first; any refused is a 409 with what
-/// would issue and why not; else the chain, its names and the version.
+/// The broker's `retryAfter` for a retried reason (none for the others).
+fn retry_after_of(reason: &str) -> Option<u64> {
+    match reason {
+        "pending_dns" => Some(60),
+        "rate_limited" => Some(3600),
+        "challenge_failed" => Some(300),
+        "timeout" => Some(30),
+        _ => None,
+    }
+}
+
+/// The merged wire: `names` must be the CSR's SANs, primary first, all in
+/// one zone; every SAN is checked first; any refused is a 409
+/// `names_refused` with what would issue and why not, nothing issued; else
+/// the full chain as `cert`, its names and the version.
 fn answer(st: &Mutex<StubState>, ca: &TestCa, req: &serde_json::Value) -> (u16, String) {
     let mut s = st.lock().unwrap();
     s.requests.push(req.clone());
     if req["token"] != TOKEN {
         return (401, r#"{"error":"invalid_token","detail":"stub"}"#.into());
     }
-    let (_, sans, pk) = TestCa::read_csr(req["csr"].as_str().unwrap_or(""));
+    if req.get("zone").is_some() {
+        return (400, r#"{"error":"bad_request","detail":"no zone field"}"#.into());
+    }
+    let (cn, sans, pk) = TestCa::read_csr(req["csr"].as_str().unwrap_or(""));
+    if req["names"] != serde_json::json!(sans) || sans.first() != Some(&cn) {
+        return (403, r#"{"error":"san_mismatch","detail":"names must be the CSR's SANs, primary first"}"#.into());
+    }
+    let zone_of = |n: &str| n.trim_start_matches("*.").splitn(2, '.').nth(1).unwrap_or("").to_string();
+    if sans.iter().any(|n| zone_of(n) != zone_of(&cn)) {
+        return (403, r#"{"error":"san_mismatch","detail":"one zone per request"}"#.into());
+    }
     let mut missing = Vec::new();
     for n in &sans {
-        if let Some((reason, after)) = s.refuse.get(n) {
+        if let Some(reason) = s.refuse.get(n) {
             let mut m = serde_json::json!({ "name": n, "reason": reason });
-            if let Some(a) = after {
+            if let Some(a) = retry_after_of(reason) {
                 m["retryAfter"] = serde_json::json!(a);
             }
             missing.push(m);
@@ -136,7 +162,13 @@ fn answer(st: &Mutex<StubState>, ca: &TestCa, req: &serde_json::Value) -> (u16, 
     if !missing.is_empty() {
         let refused: Vec<&str> = missing.iter().filter_map(|m| m["name"].as_str()).collect();
         let would: Vec<&String> = sans.iter().filter(|n| !refused.contains(&n.as_str())).collect();
-        let mut v = serde_json::json!({ "names": would, "missing": missing });
+        let mut v = serde_json::json!({
+            "error": "names_refused",
+            "detail": "some names cannot be issued",
+            "names": would,
+            "missing": missing,
+            "namesVersion": s.names_version,
+        });
         if let Some(k) = key {
             v["key"] = serde_json::json!(k);
         }
@@ -145,7 +177,7 @@ fn answer(st: &Mutex<StubState>, ca: &TestCa, req: &serde_json::Value) -> (u16, 
     let serial = s.issued.len() as u64 + 1000;
     let chain = ca.sign_valid(&sans, pk, s.valid.0, s.valid.1, serial);
     s.issued.push((serial, sans.clone()));
-    let mut v = serde_json::json!({ "chain": chain, "names": sans, "missing": [], "namesVersion": s.names_version });
+    let mut v = serde_json::json!({ "cert": chain, "names": sans, "namesVersion": s.names_version });
     if let Some(k) = key {
         v["privateKey"] = serde_json::json!(k);
     }
@@ -160,7 +192,6 @@ fn fast() -> Schedule {
     Schedule {
         check_every: Duration::from_secs(600),
         debounce: Duration::from_secs(600),
-        dns_retry: Duration::from_secs(120),
         backoff: vec![Duration::from_secs(60)],
     }
 }
@@ -197,10 +228,6 @@ fn now() -> i64 {
     k2_core::tunnel::cert_broker::now_unix()
 }
 
-fn live(_: &str) -> bool {
-    true
-}
-
 /// Two zones, one box key: each zone is asked once (zone, label, version,
 /// token; CN and SANs its own), each is served, and a second pass asks
 /// nothing.
@@ -208,7 +235,7 @@ fn live(_: &str) -> bool {
 fn each_zone_is_asked_once_and_served() {
     let r = rig(&["alice.partner.example", "alice.globex.example"]);
     hold(&names_body(&["partner.example", "globex.example"], "partner.example", 1));
-    let steps = tick(now(), &fast(), &live);
+    let steps = tick(now(), &fast());
     assert_eq!(steps["partner.example"], Step::Issued(zone_names("alice.partner.example")));
     assert_eq!(steps["globex.example"], Step::Issued(zone_names("alice.globex.example")));
     assert_eq!(crate::tunnel_zone_certs::served_zones(), vec!["globex.example", "partner.example"]);
@@ -227,7 +254,7 @@ fn each_zone_is_asked_once_and_served() {
         }
         assert_eq!(keys.len(), 1, "every zone's CSR is from the one box key");
     }
-    let again = tick(now(), &fast(), &live);
+    let again = tick(now(), &fast());
     assert!(again.values().all(|s| *s == Step::Fresh), "{again:?}");
     assert_eq!(r.stub.st().requests.len(), 2, "a fresh zone asks nothing");
 }
@@ -242,49 +269,127 @@ fn a_409_trims_the_wildcard_and_the_box_asks_again() {
     let r = rig(&[]);
     r.stub.st().assigned.insert("alice.partner.example".into());
     hold(&names_body(&["partner.example"], "partner.example", 1));
-    let steps = tick(now(), &fast(), &live);
+    let steps = tick(now(), &fast());
     assert_eq!(steps["partner.example"], Step::Issued(vec!["alice.partner.example".to_string()]));
     let asked: Vec<Vec<String>> =
         r.stub.st().requests.iter().map(|q| TestCa::read_csr(q["csr"].as_str().unwrap()).1).collect();
     assert_eq!(asked, vec![zone_names("alice.partner.example"), vec!["alice.partner.example".to_string()]]);
-    assert_eq!(tick(now() + 86_400, &fast(), &live)["partner.example"], Step::Blocked);
+    assert_eq!(tick(now() + 86_400, &fast())["partner.example"], Step::Blocked);
     assert_eq!(r.stub.st().requests.len(), 2);
     crate::tunnel_zone_certs::reset_for_test();
     assert_eq!(crate::tunnel_zone_certs::load_installed(), vec!["partner.example"]);
 }
 
-/// `retryAfter` is honoured: nothing is asked before it, and the zone is
-/// asked again after it.
+/// `retryAfter` is honoured (the broker's 60 for `pending_dns`): nothing
+/// is asked before it, and the zone is asked again after it. The box does
+/// no DNS check of its own.
 #[test]
 fn retry_after_is_honoured() {
     let r = rig(&["alice.partner.example"]);
-    r.stub.st().refuse.insert("alice.partner.example".into(), ("pending_dns".into(), Some(300)));
+    r.stub.st().refuse.insert("alice.partner.example".into(), "pending_dns".into());
     hold(&names_body(&["partner.example"], "partner.example", 1));
     let t0 = now();
-    assert!(matches!(&tick(t0, &fast(), &live)["partner.example"], Step::Refused(m) if m[0].reason == zone_broker::Reason::PendingDns));
-    assert_eq!(tick(t0 + 100, &fast(), &live)["partner.example"], Step::Waiting("retry"));
+    assert!(matches!(&tick(t0, &fast())["partner.example"], Step::Refused(m) if m[0].reason == zone_broker::Reason::PendingDns && m[0].retry_after == Some(60)));
+    assert_eq!(tick(t0 + 59, &fast())["partner.example"], Step::Waiting("retry"));
     assert_eq!(r.stub.st().requests.len(), 1);
     r.stub.st().refuse.clear();
-    assert_eq!(tick(t0 + 301, &fast(), &live)["partner.example"], Step::Issued(zone_names("alice.partner.example")));
+    assert_eq!(tick(t0 + 61, &fast())["partner.example"], Step::Issued(zone_names("alice.partner.example")));
     assert_eq!(r.stub.st().requests.len(), 2);
 }
 
-/// `challenge_failed` is retried once after the backoff, then shown and
-/// left until the list changes; a new version asks again.
+/// Each retried reason waits the broker's `retryAfter` (pending_dns 60,
+/// rate_limited 3600, challenge_failed 300, timeout 30); each reason that
+/// is not retried leaves the zone without another request.
+#[test]
+fn each_reason_waits_its_retry_after_or_stops() {
+    for (reason, wait) in [("pending_dns", Some(60)), ("rate_limited", Some(3600)), ("challenge_failed", Some(300)), ("timeout", Some(30)), ("not_assigned", None), ("zone_not_delegated", None), ("caa_forbidden", None), ("tier_required", None)] {
+        let r = rig(&["alice.partner.example"]);
+        r.stub.st().refuse.insert("alice.partner.example".into(), reason.into());
+        hold(&names_body(&["partner.example"], "partner.example", 1));
+        let t0 = now();
+        assert!(matches!(&tick(t0, &fast())["partner.example"], Step::Refused(m) if m[0].retry_after == wait), "{reason}");
+        match wait {
+            Some(w) => {
+                assert_eq!(tick(t0 + w as i64 - 1, &fast())["partner.example"], Step::Waiting("retry"), "{reason}");
+                assert!(matches!(tick(t0 + w as i64 + 1, &fast())["partner.example"], Step::Refused(_)), "{reason}");
+                assert_eq!(r.stub.st().requests.len(), 2, "{reason}");
+            }
+            None => {
+                assert_eq!(tick(t0 + 86_400, &fast())["partner.example"], Step::Blocked, "{reason}");
+                assert_eq!(r.stub.st().requests.len(), 1, "{reason}: never asked again");
+            }
+        }
+        drop(r);
+    }
+}
+
+/// A retried reason that somehow comes without `retryAfter` waits the
+/// box's own 60 s.
+#[test]
+fn a_retried_reason_without_retry_after_waits_sixty_seconds() {
+    let missing = vec![zone_broker::Missing { name: "a".into(), reason: zone_broker::Reason::Timeout, retry_after: None }];
+    let mut st = ZoneState::default();
+    plan_retry(&mut st, &missing, 1, 1000, &fast());
+    assert_eq!(st.next_try, 1060);
+    assert_eq!(st.blocked_at, None);
+}
+
+/// A reason outside the closed set: no retry, and the zone stops until the
+/// list changes; the box asks nothing more, not even the re-ask.
+#[test]
+fn a_reason_outside_the_set_stops_the_zone() {
+    let r = rig(&["alice.partner.example"]);
+    r.stub.st().refuse.insert("*.alice.partner.example".into(), "moon_phase".into());
+    hold(&names_body(&["partner.example"], "partner.example", 1));
+    let t0 = now();
+    assert!(matches!(&tick(t0, &fast())["partner.example"], Step::Refused(m) if m[0].reason == zone_broker::Reason::Other("moon_phase".into())));
+    assert_eq!(tick(t0 + 86_400, &fast())["partner.example"], Step::Blocked);
+    assert_eq!(r.stub.st().requests.len(), 1);
+}
+
+/// The 409 is `names_refused` with its version, and a 200 carries `cert`
+/// and no `missing`, as the stub (the merged broker's wire) answers.
+#[test]
+fn the_stub_speaks_the_merged_wire() {
+    let r = rig(&["alice.partner.example"]);
+    hold(&names_body(&["partner.example"], "partner.example", 1));
+    assert!(matches!(tick(now(), &fast())["partner.example"], Step::Issued(_)));
+    let req = r.stub.st().requests[0].clone();
+    assert!(req.get("zone").is_none(), "{req}");
+    assert_eq!(req["names"], serde_json::json!(zone_names("alice.partner.example")));
+    let ca = TestCa::new();
+    let (status, body) = answer(&r.stub.state, &ca, &req);
+    let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(status, 200);
+    assert!(v["cert"].as_str().is_some_and(|c| c.contains("BEGIN CERTIFICATE")) && v.get("missing").is_none() && v.get("chain").is_none(), "{v}");
+    r.stub.st().refuse.insert("*.alice.partner.example".into(), "not_assigned".into());
+    let (status, body) = answer(&r.stub.state, &ca, &req);
+    let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(status, 409);
+    assert_eq!(v["error"], "names_refused");
+    assert_eq!(v["names"], serde_json::json!(["alice.partner.example"]));
+    assert_eq!(v["missing"][0]["reason"], "not_assigned");
+    assert!(v["missing"][0].get("retryAfter").is_none());
+    assert_eq!(v["namesVersion"], 1);
+}
+
+/// `challenge_failed` is retried once after its 300 s, then left until the
+/// list changes; a new version asks again.
 #[test]
 fn challenge_failed_is_retried_once_then_left() {
     let r = rig(&["alice.partner.example"]);
-    r.stub.st().refuse.insert("alice.partner.example".into(), ("challenge_failed".into(), Some(60)));
+    r.stub.st().refuse.insert("alice.partner.example".into(), "challenge_failed".into());
     hold(&names_body(&["partner.example"], "partner.example", 1));
     let t0 = now();
-    assert!(matches!(tick(t0, &fast(), &live)["partner.example"], Step::Refused(_)));
-    assert!(matches!(tick(t0 + 61, &fast(), &live)["partner.example"], Step::Refused(_)));
-    assert_eq!(tick(t0 + 100_000, &fast(), &live)["partner.example"], Step::Blocked);
+    assert!(matches!(tick(t0, &fast())["partner.example"], Step::Refused(_)));
+    assert_eq!(tick(t0 + 299, &fast())["partner.example"], Step::Waiting("retry"));
+    assert!(matches!(tick(t0 + 301, &fast())["partner.example"], Step::Refused(_)));
+    assert_eq!(tick(t0 + 100_000, &fast())["partner.example"], Step::Blocked);
     assert_eq!(r.stub.st().requests.len(), 2);
     r.stub.st().refuse.clear();
     hold(&names_body(&["partner.example"], "partner.example", 2));
     reset_debounce();
-    assert_eq!(tick(t0 + 100_001, &fast(), &live)["partner.example"], Step::Issued(zone_names("alice.partner.example")));
+    assert_eq!(tick(t0 + 100_001, &fast())["partner.example"], Step::Issued(zone_names("alice.partner.example")));
 }
 
 fn reset_debounce() {
@@ -298,7 +403,7 @@ fn an_answer_with_a_key_is_refused() {
     let r = rig(&["alice.partner.example"]);
     r.stub.st().return_key = true;
     hold(&names_body(&["partner.example"], "partner.example", 1));
-    let step = tick(now(), &fast(), &live);
+    let step = tick(now(), &fast());
     assert!(matches!(&step["partner.example"], Step::Failed(e) if e.contains("private key")), "{step:?}");
     assert!(crate::tunnel_zone_certs::served_zones().is_empty());
     assert_eq!(zone_certs::installed("partner.example"), None);
@@ -312,30 +417,27 @@ fn renewal_at_two_thirds_and_a_version_bump_with_the_same_names() {
     let r = rig(&["alice.partner.example"]);
     hold(&names_body(&["partner.example"], "partner.example", 1));
     let t0 = now();
-    assert!(matches!(tick(t0, &fast(), &live)["partner.example"], Step::Issued(_)));
+    assert!(matches!(tick(t0, &fast())["partner.example"], Step::Issued(_)));
     hold(&names_body(&["partner.example"], "partner.example", 2));
     reset_debounce();
-    assert_eq!(tick(t0 + 30 * 86_400, &fast(), &live)["partner.example"], Step::Fresh);
+    assert_eq!(tick(t0 + 30 * 86_400, &fast())["partner.example"], Step::Fresh);
     assert_eq!(zone_broker::read_meta("partner.example").map(|m| m.names_version), Some(2));
     assert_eq!(r.stub.st().requests.len(), 1);
-    assert!(matches!(tick(t0 + 61 * 86_400, &fast(), &live)["partner.example"], Step::Issued(_)));
+    assert!(matches!(tick(t0 + 61 * 86_400, &fast())["partner.example"], Step::Issued(_)));
     assert_eq!(r.stub.st().requests.len(), 2);
 }
 
-/// A new zone in the list waits out the debounce, then for its name to
-/// resolve, then is asked.
+/// A new zone in the list waits out the debounce, then is asked.
 #[test]
-fn a_new_zone_waits_for_the_debounce_and_dns() {
+fn a_new_zone_waits_for_the_debounce() {
     let r = rig(&["alice.partner.example", "alice.globex.example"]);
     hold(&names_body(&["partner.example"], "partner.example", 1));
     let t0 = now();
-    assert!(matches!(tick(t0, &fast(), &live)["partner.example"], Step::Issued(_)));
+    assert!(matches!(tick(t0, &fast())["partner.example"], Step::Issued(_)));
     hold(&names_body(&["partner.example", "globex.example"], "partner.example", 2));
-    assert_eq!(tick(t0 + 10, &fast(), &live)["globex.example"], Step::Waiting("debounce"));
-    let dead: &dyn Fn(&str) -> bool = &|_| false;
-    assert_eq!(tick(t0 + 700, &fast(), dead)["globex.example"], Step::Waiting("dns"));
+    assert_eq!(tick(t0 + 10, &fast())["globex.example"], Step::Waiting("debounce"));
     assert_eq!(r.stub.st().requests.len(), 1);
-    assert!(matches!(tick(t0 + 900, &fast(), &live)["globex.example"], Step::Issued(_)));
+    assert!(matches!(tick(t0 + 700, &fast())["globex.example"], Step::Issued(_)));
 }
 
 /// A3b: the control plane releases a name (the broker revokes its serial).
@@ -348,7 +450,7 @@ async fn a_released_name_stops_being_served_at_once() {
     let r = rig(&["alice.partner.example", "alice.globex.example", "alice.initech.example"]);
     hold(&names_body(&["partner.example", "globex.example", "initech.example"], "partner.example", 1));
     let t0 = now();
-    let steps = tokio::task::spawn_blocking(move || tick(t0, &fast(), &live)).await.unwrap();
+    let steps = tokio::task::spawn_blocking(move || tick(t0, &fast())).await.unwrap();
     assert!(steps.values().all(|s| matches!(s, Step::Issued(_))), "{steps:?}");
 
     let shared = Arc::new(arc_swap::ArcSwap::from_pointee(
@@ -383,7 +485,7 @@ async fn a_released_name_stops_being_served_at_once() {
     }
     assert!(served_names(port, "alice.partner.example").await.is_some());
 
-    let steps = tokio::task::spawn_blocking(move || tick(t0 + 700, &fast(), &live)).await.unwrap();
+    let steps = tokio::task::spawn_blocking(move || tick(t0 + 700, &fast())).await.unwrap();
     assert_eq!(steps.get("globex.example"), Some(&Step::Issued(zone_names("alice2.globex.example"))));
     assert_eq!(steps.get("initech.example"), None, "a zone gone from the list is not asked");
     assert_eq!(
@@ -397,6 +499,6 @@ async fn a_released_name_stops_being_served_at_once() {
 fn nothing_is_asked_while_the_switch_is_off() {
     let r = rig(&["alice.partner.example"]);
     hold(&names_body(&[k2_core::hosts::PRIMARY_ZONE, "partner.example"], k2_core::hosts::PRIMARY_ZONE, 1));
-    assert!(tick(now(), &fast(), &live).is_empty());
+    assert!(tick(now(), &fast()).is_empty());
     assert!(r.stub.st().requests.is_empty());
 }

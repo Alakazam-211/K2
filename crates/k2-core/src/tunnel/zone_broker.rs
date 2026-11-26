@@ -7,26 +7,32 @@
 //! goes through here.
 //!
 //! **Request** (JSON): `csr`, `subdomain` (the label, as the k2.dev request
-//! sends it), `token`, `zone`, `namesVersion` (the list version the CSR was
-//! built from).
+//! sends it), `token`, `names` (the zone's names, primary first, exactly the
+//! CSR's SANs) and `namesVersion` (the list version the CSR was built from).
+//! There is no zone field: the broker takes the zone from the SANs, which
+//! are all in one zone. `names` is what selects the per-zone path; a
+//! request without it is the k2.dev contract, which never goes through here.
 //!
 //! **Answers:**
-//! - 200: `chain`, `names` (what the chain covers, primary first),
-//!   `missing`, `namesVersion`. Never a key: an answer that carries one, in
-//!   any status, is refused and nothing is installed.
-//! - 409: nothing issued. `names` (what the broker would issue) and
-//!   `missing` (`[{name, reason, retryAfter?}]`). The box makes a fresh CSR
-//!   from `names` with the same key and asks once more, unless `names`
-//!   leaves out the zone's own name (then nothing is asked: a wildcard
-//!   alone is never requested).
+//! - 200: `cert` (the full chain, leaf first, the k2.dev field's name),
+//!   `names` (what it covers) and `namesVersion`. Never `missing`: if any
+//!   name is refused, nothing is issued.
+//! - 409 `names_refused`: nothing issued; `names` (what would issue),
+//!   `missing` (`[{name, reason, retryAfter?}]`) and `namesVersion`. The box
+//!   makes a fresh CSR from exactly `names`, with the same key, and asks once
+//!   more, unless `names` leaves out the zone's own name (a wildcard alone is
+//!   never requested) or a reason is outside the set.
 //! - Anything else: the structured `{error, detail}` of the k2.dev path.
+//! - Never a key: an answer that carries one, in any status, is refused and
+//!   nothing is installed.
 //!
 //! **Reasons** (a closed set): retried after `retryAfter` are
-//! `rate_limited`, `pending_dns` and `timeout`; `challenge_failed` is
-//! retried once, then shown; `not_assigned`, `zone_not_delegated`,
-//! `caa_forbidden` and `tier_required` are never retried (until the names
-//! list changes). A reason outside the set is kept by name and never
-//! retried.
+//! `rate_limited` (3600), `pending_dns` (60) and `timeout` (30);
+//! `challenge_failed` (300) is retried once, then left; `not_assigned`,
+//! `zone_not_delegated`, `caa_forbidden` and `tier_required` are not
+//! retried (until the names list changes). A reason outside the set stops
+//! the zone the same way. Only a retried reason that somehow comes without
+//! `retryAfter` waits the box's own 60 s.
 
 use rcgen::KeyPair;
 use serde_json::Value;
@@ -150,22 +156,26 @@ impl std::fmt::Display for ZoneBrokerError {
     }
 }
 
-/// The request body for one zone.
-pub fn request_body(csr: &str, label: &str, token: &str, zone: &str, names_version: u64) -> String {
+/// The request body for one zone: `names` are the CSR's SANs, primary
+/// first.
+pub fn request_body(csr: &str, label: &str, token: &str, names: &[String], names_version: u64) -> String {
     serde_json::json!({
         "csr": csr,
         "subdomain": label,
         "token": token,
-        "zone": zone,
+        "names": names,
         "namesVersion": names_version,
     })
     .to_string()
 }
 
+/// The 409 code for a per-zone request whose names were not all issuable.
+pub const NAMES_REFUSED: &str = "names_refused";
+
 /// One parsed answer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Answer {
-    Issued { chain: String, names: Vec<String>, missing: Vec<Missing>, names_version: Option<u64> },
+    Issued { chain: String, names: Vec<String>, names_version: Option<u64> },
     Conflict { names: Vec<String>, missing: Vec<Missing> },
 }
 
@@ -234,18 +244,20 @@ pub fn parse_answer(status: u16, body: &str) -> Result<Answer, ZoneBrokerError> 
     match status {
         200..=299 => {
             let chain = v
-                .get("chain")
+                .get("cert")
                 .and_then(Value::as_str)
                 .filter(|c| !c.trim().is_empty())
-                .ok_or_else(|| ZoneBrokerError::Protocol("200 without a chain".into()))?;
+                .ok_or_else(|| ZoneBrokerError::Protocol("200 without a cert".into()))?;
+            if !missing_of(v.get("missing"))?.is_empty() {
+                return Err(ZoneBrokerError::Protocol("a 200 that names missing names".into()));
+            }
             Ok(Answer::Issued {
                 chain: chain.to_string(),
                 names: names_of(v.get("names"), "names")?,
-                missing: missing_of(v.get("missing"))?,
                 names_version: v.get("namesVersion").and_then(Value::as_u64),
             })
         }
-        409 => Ok(Answer::Conflict {
+        409 if v.get("error").and_then(Value::as_str) == Some(NAMES_REFUSED) => Ok(Answer::Conflict {
             names: names_of(v.get("names"), "names")?,
             missing: missing_of(v.get("missing"))?,
         }),
@@ -278,10 +290,10 @@ pub fn request_zone(
     let mut carried: Vec<Missing> = Vec::new();
     for round in 0..2 {
         let csr = zone_certs::csr_with(&asking, key).map_err(ZoneBrokerError::Cert)?;
-        let body = request_body(&csr, label, token, &asking.zone, names_version);
+        let body = request_body(&csr, label, token, &asking.names, names_version);
         let (status, text) = post(&body).map_err(ZoneBrokerError::Broker)?;
         match parse_answer(status, &text)? {
-            Answer::Issued { chain, names, missing, names_version: v } => {
+            Answer::Issued { chain, names, names_version: v } => {
                 let as_set = |l: &[String]| l.iter().cloned().collect::<std::collections::BTreeSet<_>>();
                 if !names.is_empty() && as_set(&names) != as_set(&asking.names) {
                     return Err(ZoneBrokerError::Protocol(format!(
@@ -291,7 +303,6 @@ pub fn request_zone(
                 }
                 let checked = zone_certs::check_chain(&asking, &chain, key, now_unix)
                     .map_err(ZoneBrokerError::Cert)?;
-                carried.extend(missing);
                 return Ok(ZoneOutcome::Issued(Issued {
                     chain,
                     checked,
@@ -303,8 +314,15 @@ pub fn request_zone(
             Answer::Conflict { names, missing } => {
                 let would: Vec<String> =
                     asking.names.iter().filter(|n| names.contains(n)).cloned().collect();
+                if names.iter().any(|n| !asking.names.contains(n)) {
+                    return Err(ZoneBrokerError::Protocol(format!(
+                        "409 names {names:?} that were not asked for {:?}",
+                        asking.names
+                    )));
+                }
                 carried = missing;
-                if round == 1 || !would.contains(&asking.primary) {
+                let outside = carried.iter().any(|m| matches!(m.reason, Reason::Other(_)));
+                if round == 1 || outside || !would.contains(&asking.primary) {
                     return Ok(ZoneOutcome::Refused(carried));
                 }
                 if would == asking.names {
@@ -476,9 +494,10 @@ mod tests {
     #[test]
     fn a_key_in_any_answer_is_refused() {
         let key = KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap().serialize_pem();
-        let pem_in_200 = serde_json::json!({ "chain": "x", "names": [], "missing": [], "extra": key }).to_string();
-        let field_in_200 = r#"{"chain":"x","names":[],"privateKey":"redacted"}"#;
-        let pem_in_409 = serde_json::json!({ "names": [], "missing": [], "key": key }).to_string();
+        let pem_in_200 = serde_json::json!({ "cert": "x", "names": [], "extra": key }).to_string();
+        let field_in_200 = r#"{"cert":"x","names":[],"privateKey":"redacted"}"#;
+        let pem_in_409 =
+            serde_json::json!({ "error": "names_refused", "names": [], "missing": [], "key": key }).to_string();
         for (status, body) in [(200, pem_in_200.as_str()), (200, field_in_200), (409, pem_in_409.as_str())] {
             assert_eq!(
                 parse_answer(status, body),
@@ -492,7 +511,7 @@ mod tests {
     fn answers_parse_to_the_agreed_shapes() {
         let a = parse_answer(
             409,
-            r#"{"names":["Alice.partner.example."],"missing":[{"name":"*.alice.partner.example","reason":"not_assigned"},{"name":"x","reason":"rate_limited","retryAfter":120}]}"#,
+            r#"{"error":"names_refused","detail":"d","names":["Alice.partner.example."],"missing":[{"name":"*.alice.partner.example","reason":"not_assigned"},{"name":"x","reason":"rate_limited","retryAfter":120}],"namesVersion":3}"#,
         )
         .unwrap();
         assert_eq!(
@@ -506,18 +525,42 @@ mod tests {
             }
         );
         assert!(matches!(parse_answer(200, r#"{"names":[]}"#), Err(ZoneBrokerError::Protocol(_))));
+        assert!(
+            matches!(parse_answer(200, r#"{"chain":"x","names":[]}"#), Err(ZoneBrokerError::Protocol(_))),
+            "the agreed field is cert, not chain"
+        );
+        assert_eq!(
+            parse_answer(200, r#"{"cert":"x","names":["a.partner.example"],"namesVersion":4}"#),
+            Ok(Answer::Issued { chain: "x".into(), names: vec!["a.partner.example".into()], names_version: Some(4) })
+        );
+        assert!(
+            matches!(
+                parse_answer(200, r#"{"cert":"x","names":[],"missing":[{"name":"a","reason":"timeout"}]}"#),
+                Err(ZoneBrokerError::Protocol(_))
+            ),
+            "a 200 never carries missing"
+        );
+        assert!(
+            matches!(parse_answer(409, r#"{"error":"conflict","detail":"d"}"#), Err(ZoneBrokerError::Broker(_))),
+            "a 409 that is not names_refused is the k2.dev error mapping"
+        );
         assert!(matches!(
             parse_answer(403, r#"{"error":"subdomain_not_owned","detail":"d"}"#),
             Err(ZoneBrokerError::Broker(BrokerError::SubdomainNotOwned(_)))
         ));
         assert!(matches!(parse_answer(409, "nope"), Err(ZoneBrokerError::Protocol(_))));
-        assert!(matches!(parse_answer(409, r#"{"missing":[{"name":"a"}]}"#), Err(ZoneBrokerError::Protocol(_))));
+        assert!(matches!(
+            parse_answer(409, r#"{"error":"names_refused","missing":[{"name":"a"}]}"#),
+            Err(ZoneBrokerError::Protocol(_))
+        ));
     }
 
     #[test]
-    fn the_body_carries_the_zone_the_label_and_the_version() {
-        let b: Value = serde_json::from_str(&request_body("CSR", "alice", "tok", "partner.example", 7)).unwrap();
-        assert_eq!(b["zone"], "partner.example");
+    fn the_body_carries_the_names_the_label_and_the_version_and_no_zone() {
+        let names = vec!["alice.partner.example".to_string(), "*.alice.partner.example".to_string()];
+        let b: Value = serde_json::from_str(&request_body("CSR", "alice", "tok", &names, 7)).unwrap();
+        assert_eq!(b["names"], serde_json::json!(names));
+        assert!(b.get("zone").is_none(), "the broker takes the zone from the SANs");
         assert_eq!(b["subdomain"], "alice");
         assert_eq!(b["namesVersion"], 7);
         assert_eq!(b["csr"], "CSR");
@@ -531,7 +574,7 @@ mod tests {
         let mut calls = 0;
         let out = request_zone(&target(), "alice", "tok", 1, &key, 0, &mut |_| {
             calls += 1;
-            Ok((409, r#"{"names":["*.alice.partner.example"],"missing":[{"name":"alice.partner.example","reason":"pending_dns","retryAfter":60}]}"#.into()))
+            Ok((409, r#"{"error":"names_refused","names":["*.alice.partner.example"],"missing":[{"name":"alice.partner.example","reason":"pending_dns","retryAfter":60}]}"#.into()))
         })
         .unwrap();
         assert_eq!(calls, 1);
@@ -545,6 +588,40 @@ mod tests {
         );
     }
 
+    /// A reason outside the closed set stops the zone: no second request,
+    /// even when the issuable names hold the primary.
+    #[test]
+    fn a_reason_outside_the_set_stops_without_asking_again() {
+        let key = KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap();
+        let mut calls = 0;
+        let out = request_zone(&target(), "alice", "tok", 1, &key, 0, &mut |_| {
+            calls += 1;
+            Ok((409, r#"{"error":"names_refused","names":["alice.partner.example"],"missing":[{"name":"*.alice.partner.example","reason":"moon_phase"}]}"#.into()))
+        })
+        .unwrap();
+        assert_eq!(calls, 1);
+        assert!(matches!(&out, ZoneOutcome::Refused(m) if m[0].reason == Reason::Other("moon_phase".into())), "{out:?}");
+    }
+
+    /// The re-ask carries exactly the 409's names, as the CSR's SANs and as
+    /// `names`, primary first.
+    #[test]
+    fn the_reask_sends_exactly_the_issuable_names() {
+        let key = KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap();
+        let mut bodies: Vec<Value> = Vec::new();
+        let _ = request_zone(&target(), "alice", "tok", 1, &key, 0, &mut |b| {
+            bodies.push(serde_json::from_str(b).unwrap());
+            if bodies.len() == 1 {
+                Ok((409, r#"{"error":"names_refused","names":["alice.partner.example"],"missing":[{"name":"*.alice.partner.example","reason":"not_assigned"}]}"#.into()))
+            } else {
+                Ok((500, r#"{"error":"issuance_failed","detail":"stop here"}"#.into()))
+            }
+        });
+        assert_eq!(bodies.len(), 2);
+        assert_eq!(bodies[0]["names"], serde_json::json!(["alice.partner.example", "*.alice.partner.example"]));
+        assert_eq!(bodies[1]["names"], serde_json::json!(["alice.partner.example"]));
+    }
+
     /// A 409 that would issue everything asked for is not the agreed wire:
     /// an error, never a loop.
     #[test]
@@ -553,7 +630,7 @@ mod tests {
         let mut calls = 0;
         let out = request_zone(&target(), "alice", "tok", 1, &key, 0, &mut |_| {
             calls += 1;
-            Ok((409, r#"{"names":["alice.partner.example","*.alice.partner.example"],"missing":[]}"#.into()))
+            Ok((409, r#"{"error":"names_refused","names":["alice.partner.example","*.alice.partner.example"],"missing":[]}"#.into()))
         });
         assert!(matches!(out, Err(ZoneBrokerError::Protocol(_))), "{out:?}");
         assert_eq!(calls, 1);

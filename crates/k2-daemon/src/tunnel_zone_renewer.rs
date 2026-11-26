@@ -17,11 +17,12 @@
 //!      names only updates the recorded version;
 //!    - a zone with no chain, or whose names changed, waits about ten minutes
 //!      after the last list change (so a list that is still settling is not
-//!      chased), then until its name resolves (a name not live yet would
-//!      spend the CA's failed-validation budget), then asks;
+//!      chased), then asks. The box does no DNS check of its own: a name not
+//!      live yet comes back `pending_dns` with `retryAfter`;
 //!    - a refusal is retried per its reason ([`zone_broker::Reason::retry`]),
-//!      after the broker's `retryAfter` or this box's backoff; a reason that
-//!      is never retried leaves the zone until the list changes.
+//!      after the broker's `retryAfter` (the box's own 60 s only when a
+//!      retried reason comes without one); a reason that is not retried, or
+//!      one outside the set, leaves the zone until the list changes.
 //!
 //! Off, shadow, no list or a revoked list: nothing here runs (acting on a
 //! revoked list is a later step's).
@@ -41,8 +42,6 @@ pub struct Schedule {
     pub check_every: Duration,
     /// How long after a list change a zone whose names changed waits.
     pub debounce: Duration,
-    /// How long a zone waits for its name to resolve before it looks again.
-    pub dns_retry: Duration,
     /// The waits after failed requests with no `retryAfter` (the last one
     /// repeats).
     pub backoff: Vec<Duration>,
@@ -53,7 +52,6 @@ impl Schedule {
         Schedule {
             check_every: Duration::from_secs(10 * 60),
             debounce: Duration::from_secs(10 * 60),
-            dns_retry: Duration::from_secs(2 * 60),
             backoff: [60, 300, 900, 3600].into_iter().map(Duration::from_secs).collect(),
         }
     }
@@ -102,7 +100,7 @@ pub enum Step {
     Issued(Vec<String>),
     /// Asked; nothing issued.
     Refused(Vec<Missing>),
-    /// Not asked yet: `retry`, `debounce` or `dns`.
+    /// Not asked yet: `retry` or `debounce`.
     Waiting(&'static str),
     /// Left until the list changes (a reason that is never retried).
     Blocked,
@@ -158,12 +156,6 @@ pub fn issued_target(target: &ZoneTarget) -> ZoneTarget {
     }
 }
 
-/// Whether a name resolves (the system resolver).
-pub fn dns_live(name: &str) -> bool {
-    use std::net::ToSocketAddrs;
-    (name, 443).to_socket_addrs().is_ok_and(|mut a| a.next().is_some())
-}
-
 /// When to renew a chain valid from `not_before` to `not_after`: at 2/3 of
 /// its lifetime.
 pub fn renew_at(not_before: i64, not_after: i64) -> i64 {
@@ -193,9 +185,8 @@ fn plan_retry(st: &mut ZoneState, missing: &[Missing], version: u64, now: i64, s
     }
 }
 
-/// One pass at `now` (Unix seconds). `dns` says whether a name resolves.
-/// Blocking: the broker call runs here.
-pub fn tick(now: i64, schedule: &Schedule, dns: &dyn Fn(&str) -> bool) -> BTreeMap<String, Step> {
+/// One pass at `now` (Unix seconds). Blocking: the broker call runs here.
+pub fn tick(now: i64, schedule: &Schedule) -> BTreeMap<String, Step> {
     let mut out = BTreeMap::new();
     if k2_core::airgap::enabled() {
         return out;
@@ -221,7 +212,7 @@ pub fn tick(now: i64, schedule: &Schedule, dns: &dyn Fn(&str) -> bool) -> BTreeM
     };
     let last_change = renewer().last_change;
     for target in zone_certs::targets_in(mode, Some(&list)) {
-        let step = zone_step(&target, &cfg, list.version, &key, now, last_change, schedule, dns);
+        let step = zone_step(&target, &cfg, list.version, &key, now, last_change, schedule);
         if !matches!(step, Step::Fresh | Step::Waiting(_) | Step::Blocked) {
             k2_core::log_debug!("[daemon/e2e] zone certificate for {}: {step:?}", target.zone);
         }
@@ -230,7 +221,6 @@ pub fn tick(now: i64, schedule: &Schedule, dns: &dyn Fn(&str) -> bool) -> BTreeM
     out
 }
 
-#[allow(clippy::too_many_arguments)]
 fn zone_step(
     target: &ZoneTarget,
     cfg: &k2_core::tunnel::config::TunnelConfig,
@@ -239,7 +229,6 @@ fn zone_step(
     now: i64,
     last_change: Option<i64>,
     schedule: &Schedule,
-    dns: &dyn Fn(&str) -> bool,
 ) -> Step {
     let issued = issued_target(target);
     let meta = zone_broker::read_meta(&target.zone);
@@ -270,11 +259,6 @@ fn zone_step(
     }
     if names_changed && last_change.is_some_and(|t| now < t + schedule.debounce.as_secs() as i64) {
         return Step::Waiting("debounce");
-    }
-    let new_name = !issued.names.contains(&target.primary) || checked.is_none();
-    if names_changed && new_name && !dns(&target.primary) {
-        renewer().zones.entry(target.zone.clone()).or_default().next_try = now + schedule.dns_retry.as_secs() as i64;
-        return Step::Waiting("dns");
     }
     let result = zone_broker::provision(target, cfg, version);
     let mut r = renewer();
@@ -339,7 +323,7 @@ pub fn start() {
         loop {
             let s = schedule.clone();
             let pass = tokio::task::spawn_blocking(move || {
-                tick(k2_core::tunnel::cert_broker::now_unix(), &s, &dns_live);
+                tick(k2_core::tunnel::cert_broker::now_unix(), &s);
             })
             .await;
             if let Err(e) = pass {

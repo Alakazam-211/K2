@@ -55,14 +55,22 @@ function firstLine(text: string): string {
  *  brand. */
 const RESERVED_SENDER = 'k2'
 
+/** What a message sent from no workspace on this server carries (the
+ *  command run outside any folder this server knows). */
+const OUTSIDE_SENDER = 'external'
+const OUTSIDE_SENDER_LABEL = 'outside this server'
+
 /** A Chatter line's sender as the desktop shows it. The daemon stores the
  *  owner's name in place of the reserved default sender; a server from
  *  before that stored it as sent, and it reads as the product's name here,
- *  never as the bare reserved value. */
+ *  never as the bare reserved value. The bare word for a sender from no
+ *  workspace reads as where it came from. */
 export function chatterFrom(doc: Pick<OverlayDoc, 'from'>): string {
   const from = (doc.from ?? '').trim()
   if (!from) return 'unknown'
-  return from.toLowerCase() === RESERVED_SENDER ? PRODUCT_NAME : from
+  const folded = from.toLowerCase()
+  if (folded === RESERVED_SENDER) return PRODUCT_NAME
+  return folded === OUTSIDE_SENDER ? OUTSIDE_SENDER_LABEL : from
 }
 
 /** Sender → recipient, as the rest of K2 writes it. */

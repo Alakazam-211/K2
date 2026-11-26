@@ -85,6 +85,12 @@ describe('chatter rows', () => {
     expect(PRODUCT_NAME).not.toBe('k2')
   })
 
+  it('a sender from no workspace reads as outside this server, never the bare word', () => {
+    expect(chatterRoute(chatter(1, { from: 'external' }).doc).from).toBe('outside this server')
+    expect(chatterRoute(chatter(1, { from: ' External ' }).doc).from).toBe('outside this server')
+    expect(chatterRoute(chatter(1, { from: 'sales/external' }).doc).from).toBe('sales/external')
+  })
+
   it('oldest first, so the newest is at the bottom', () => {
     const order = chatterInOrder([chatter(3), chatter(1), chatter(2)]).map((i) => i.seq)
     expect(order).toEqual([1, 2, 3])

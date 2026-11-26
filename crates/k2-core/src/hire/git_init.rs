@@ -15,7 +15,7 @@
 //!   never nested, and a parent's is never touched;
 //! - this server's git isn't usable yet (no Command Line Tools on a Mac).
 //!
-//! `git init` itself is [`crate::git::init_repo_on`] (no hooks, the
+//! `git init` itself is [`crate::git::init_repo_on`] (no hooks, no template, the
 //! repo marked K2-made), the one way K2 makes a repository.
 
 use std::path::{Path, PathBuf};

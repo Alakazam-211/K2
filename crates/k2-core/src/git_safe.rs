@@ -2,8 +2,8 @@
 //! SS15).
 //!
 //! K2 runs plain `git` inside workspace folders: worktree list/add/prune,
-//! rev-parse, init + the first commit, status and diff for `k2 compute run
-//! --dirty`, the retire guard. A workspace folder is outside content (a
+//! rev-parse, init + the first commit, K2's own writes, the AI-commit
+//! context, the worktree sidecar's log and refs. A workspace folder is outside content (a
 //! clone, a copied or unpacked folder), and its `.git/config` can name
 //! programs git runs on its own: `core.fsmonitor` on every status/diff,
 //! hooks (`post-checkout` on `worktree add`, `pre-commit`/`commit-msg` on
@@ -27,13 +27,26 @@
 //! credentials, LFS filters, signing). It never sets `safe.directory`, so
 //! git's own refusal of a repo owned by another user still applies.
 //!
-//! What it doesn't stop: **smudge/clean filters** still run when
-//! `worktree add` checks files out. A filter from the person's global
-//! config (e.g. LFS) is theirs and fine; a repo-local `filter.*` in
-//! `.git/config` is outside code, which the risky-folder scanner
-//! (`cli_folder_trust::scan`, SS8) reports. K2's worktree create needs the
-//! checkout, so it can't use `--no-checkout` today; once the folder-trust
-//! gate (SS9) exists, an undecided folder gets `--no-checkout`.
+//! What [`git`] alone doesn't stop: the other programs a repository's own
+//! config can name (filters, merge drivers, pagers…). Those are covered
+//! where K2 runs git:
+//!
+//! - **writes**, including `worktree add` (its checkout runs smudge
+//!   filters) and Land's cherry-pick: [`run_write`] and
+//!   `git::create_worktree_from` / `git::checkout_worktree` first ask
+//!   [`crate::git_write_guard::check`], which refuses
+//!   (`git_config_runs_programs`) in a workspace nobody trusted whose
+//!   repository's own config names a program. K2 refuses rather than
+//!   checking out with `--no-checkout`: a worktree with no files is no use
+//!   to the sidecar that asked for it.
+//! - **reads**: status and diffs read the repository with gix
+//!   ([`crate::gitx`], which runs no program). A read that still runs git
+//!   uses [`read`]: in such a workspace each program key the repository's
+//!   config names (includes followed) is set to a value that runs
+//!   nothing, for that one process, and every transport is off.
+//!
+//! A filter from the person's global config (e.g. LFS) is theirs and keeps
+//! working: only names the repository's own config uses are overridden.
 //!
 //! Hooks are off only for K2's own calls. Agents' own `git` in their
 //! terminal is unchanged.
@@ -65,8 +78,10 @@ const NULL_HOOKS: &str = "core.hooksPath=NUL";
 #[cfg(not(windows))]
 const NULL_HOOKS: &str = "core.hooksPath=/dev/null";
 
-/// The `-c` pairs every K2-run git gets, in order.
-pub fn harden_args() -> [&'static str; 8] {
+/// The `-c` pairs every K2-run git gets, in order: no fsmonitor, no hooks,
+/// no `ext::` or K2-side `file://` transport, and no signature check on
+/// `log` (a repository's `log.showSignature` would run a program).
+pub fn harden_args() -> [&'static str; 10] {
     [
         "-c",
         "core.fsmonitor=false",
@@ -76,6 +91,8 @@ pub fn harden_args() -> [&'static str; 8] {
         "protocol.ext.allow=never",
         "-c",
         "protocol.file.allow=user",
+        "-c",
+        "log.showSignature=false",
     ]
 }
 
@@ -102,6 +119,50 @@ pub fn git(dir: impl AsRef<Path>) -> Command {
     c
 }
 
+// ── K2's own reads that still run git ────────────────────────
+
+/// A hardened `git` for one of K2's own reads, set up by [`read`].
+pub struct ReadGit {
+    pub command: Command,
+    /// The repository's own program keys were turned off for this process
+    /// (a workspace nobody trusted).
+    pub neutralised: bool,
+}
+
+/// After `status` or `diff` in EVERY K2 read: compare a submodule's
+/// commit only, never run git inside it. A submodule's own config
+/// (`.git/modules/<name>/config`) names its own programs, which neither the
+/// repository-side walk nor the overrides here cover, whether or not the
+/// top-level config names any.
+pub const SUBMODULES_HEAD_ONLY: &str = "--ignore-submodules=dirty";
+
+/// The `-c` arguments for a K2 read in `dir`
+/// ([`crate::git_write_guard::read_overrides`]), and whether there are any.
+/// `Err` (`git_config_runs_programs: …`): don't run git there.
+pub fn read_args(dir: &Path) -> Result<(Vec<String>, bool), String> {
+    let pairs = crate::git_write_guard::read_overrides(dir)?;
+    let neutralised = !pairs.is_empty();
+    let mut args = Vec::with_capacity(pairs.len() * 2);
+    for (k, v) in pairs {
+        args.push("-c".to_string());
+        args.push(format!("{k}={v}"));
+    }
+    Ok((args, neutralised))
+}
+
+/// A hardened `git` in `dir` for one of K2's own reads: [`git`], plus the
+/// [`read_args`] that turn off every program the repository's own config
+/// names (unless the workspace is trusted or K2 made it), and no pager.
+/// `Err` (`git_config_runs_programs: …`) when K2 can't tell what that config
+/// names; nothing runs then.
+pub fn read(dir: impl AsRef<Path>) -> Result<ReadGit, String> {
+    let dir = dir.as_ref();
+    let (args, neutralised) = read_args(dir)?;
+    let mut c = git(dir);
+    c.args(args).env("GIT_PAGER", "cat").env("PAGER", "cat");
+    Ok(ReadGit { command: c, neutralised })
+}
+
 // ── K2's own writes (0.46.18: libgit2 → the person's git) ──────────────
 
 /// The `-c` pairs K2's own writes add on top of [`harden_args`]: no commit
@@ -109,9 +170,11 @@ pub fn git(dir: impl AsRef<Path>) -> Command {
 /// daemon), no rerere (it would resolve conflicts quietly), conflict
 /// markers in git's plain `merge` style (what libgit2 wrote), identity
 /// from config only (libgit2 refused without `user.name`/`user.email`;
-/// git would invent one from the host name), and no background `gc` or
-/// maintenance started from a daemon.
-pub fn write_args() -> [&'static str; 14] {
+/// git would invent one from the host name), no background `gc` or
+/// maintenance started from a daemon, and never into a submodule (a
+/// repository's `submodule.recurse` would check submodules out, with
+/// their own config's programs).
+pub fn write_args() -> [&'static str; 16] {
     [
         "-c",
         "commit.gpgSign=false",
@@ -127,6 +190,8 @@ pub fn write_args() -> [&'static str; 14] {
         "gc.auto=0",
         "-c",
         "maintenance.auto=false",
+        "-c",
+        "submodule.recurse=false",
     ]
 }
 
@@ -538,6 +603,9 @@ pub(crate) mod tests {
     /// T13: a repo whose own config names an fsmonitor program, a
     /// post-checkout hook, a textconv driver and an external diff runs none
     /// of them through K2's `rev-parse`, `status`, `diff` and `worktree add`.
+    /// The rest of T13 (filters, merge drivers, pagers,
+    /// `core.sshCommand`, through every K2 step, with bites) is in
+    /// `git_read_programs_tests.rs`.
     #[cfg(unix)]
     #[test]
     fn repo_config_programs_do_not_run_through_git_safe() {
@@ -546,7 +614,7 @@ pub(crate) mod tests {
         std::fs::create_dir_all(&repo).expect("mkdir repo");
         fixture_git(&repo, &["init", "-q"]);
         std::fs::write(repo.join("a.bin"), "one\n").expect("write a.bin");
-        std::fs::write(repo.join(".gitattributes"), "*.bin diff=evil\n").expect("write attrs");
+        std::fs::write(repo.join(".gitattributes"), "*.bin diff=canary\n").expect("write attrs");
         fixture_git(&repo, &["add", "."]);
         fixture_git(&repo, &["commit", "-q", "-m", "base"]);
         std::fs::write(repo.join("a.bin"), "two\n").expect("change a.bin");
@@ -564,7 +632,7 @@ pub(crate) mod tests {
         let hooks = repo.join(".git/hooks");
         write_exec(&hooks.join("post-checkout"), &format!("#!/bin/sh\ntouch '{}'\n", marks.join("post-checkout").display()));
         fixture_git(&repo, &["config", "core.fsmonitor", fsmon.to_str().expect("utf8")]);
-        fixture_git(&repo, &["config", "diff.evil.textconv", textconv.to_str().expect("utf8")]);
+        fixture_git(&repo, &["config", "diff.canary.textconv", textconv.to_str().expect("utf8")]);
         fixture_git(&repo, &["config", "diff.external", extdiff.to_str().expect("utf8")]);
 
         // The fixture is armed: plain git runs the hook on worktree add and
@@ -623,8 +691,10 @@ pub(crate) mod tests {
         let _c = crate::test_env::EnvVar::set("GIT_AUTHOR_NAME", "Someone Else");
         let c = write_command("/tmp");
         let args: Vec<String> = c.get_args().map(|a| a.to_string_lossy().to_string()).collect();
-        assert_eq!(&args[..8], &harden_args().map(String::from)[..]);
-        assert_eq!(&args[8..22], &write_args().map(String::from)[..]);
+        let (h, w) = (harden_args().len(), write_args().len());
+        assert_eq!(&args[..h], &harden_args().map(String::from)[..]);
+        assert_eq!(&args[h..h + w], &write_args().map(String::from)[..]);
+        assert!(args.iter().any(|a| a == "submodule.recurse=false"), "never into a submodule: {args:?}");
         assert!(args.iter().any(|a| a == NULL_HOOKS), "hooks off: {args:?}");
         assert!(!args.iter().any(|a| a.starts_with("safe.directory")), "never safe.directory: {args:?}");
         let envs: Vec<(String, Option<String>)> = c
@@ -642,7 +712,8 @@ pub(crate) mod tests {
     fn command_carries_the_hardening_flags_first() {
         let c = git("/tmp");
         let args: Vec<String> = c.get_args().map(|a| a.to_string_lossy().to_string()).collect();
-        assert_eq!(&args[..8], &harden_args().map(String::from)[..]);
+        assert_eq!(&args[..harden_args().len()], &harden_args().map(String::from)[..]);
+        assert!(args.iter().any(|a| a == "log.showSignature=false"), "{args:?}");
         assert_eq!(c.get_current_dir(), Some(Path::new("/tmp")));
         let envs: Vec<(String, Option<String>)> = c
             .get_envs()
@@ -1079,3 +1150,7 @@ pub(crate) mod tests {
         assert!(std::panic::catch_unwind(|| non_test_lines(Path::new("y.rs"), never)).is_err(), "an unclosed module panics");
     }
 }
+
+#[cfg(all(test, unix))]
+#[path = "git_read_programs_tests.rs"]
+mod read_programs_tests;

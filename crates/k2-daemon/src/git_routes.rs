@@ -307,6 +307,11 @@ struct CreateWorktreeBody {
 }
 
 pub fn handle_git_create_worktree(body: &[u8]) -> CliResponse {
+    // A fenced agent's worktrees are its own, made in its own terminal
+    // however the request got here.
+    if let Some(r) = crate::agent_isolation::fenced_passport_refusal(None, "a worktree") {
+        return r;
+    }
     let b: CreateWorktreeBody = match parse_body(body) {
         Ok(v) => v,
         Err(r) => return r,
@@ -323,6 +328,11 @@ pub fn handle_git_create_worktree(body: &[u8]) -> CliResponse {
     };
     let result = match result {
         Ok(r) => r,
+        // An untrusted workspace whose repository names a program the
+        // checkout would run: 409 with the trust card.
+        Err(e) if git::refusal::code_of(&e) == Some(git::refusal::GIT_CONFIG_RUNS_PROGRAMS) => {
+            return crate::folder_trust::git_programs_response(&e, &b.project_path, Some(&b.project_id), None);
+        }
         Err(e) => return CliResponse::bad_request(e),
     };
 

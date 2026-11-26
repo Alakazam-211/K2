@@ -1092,7 +1092,8 @@ pub(crate) fn init_and_first_commit(path: &str, branch_name: &str, unattended: b
 
     let init_output = crate::git_safe::git(path)
         .args(no_sign)
-        .args(["init", &format!("--initial-branch={}", branch_name)])
+        // `--template=`: no global `init.templateDir` hooks or config.
+        .args(["init", "--template=", &format!("--initial-branch={}", branch_name)])
         .output()
         .map_err(|e| format!("Failed to run git init: {}", e))?;
     if !init_output.status.success() {

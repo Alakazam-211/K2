@@ -408,6 +408,11 @@ pub fn handle_agents_delegate(
     if file.is_empty() {
         return CliResponse::bad_request("missing file param");
     }
+    // A fenced agent's worktrees are its own: the delegate makes
+    // one, so a fenced passport is refused before anything is made.
+    if let Some(r) = crate::agent_isolation::fenced_passport_refusal(Some(params), "a worktree for the work item") {
+        return r;
+    }
 
     #[allow(deprecated)] // deprecated-but-live delegate seam (Phase 2.1 PRD A23)
     let launch_info = match k2_core::deprecated::delegate::k2_agents_delegate(
@@ -416,6 +421,11 @@ pub fn handle_agents_delegate(
         file.clone(),
     ) {
         Ok(v) => v,
+        // The worktree needs a trusted workspace (its repository names a
+        // program the checkout would run): 409 with the trust card.
+        Err(e) if k2_core::git::refusal::code_of(&e) == Some(k2_core::git::refusal::GIT_CONFIG_RUNS_PROGRAMS) => {
+            return crate::folder_trust::git_programs_response(&e, project_path, None, None);
+        }
         Err(e) => return CliResponse::bad_request(format!("delegate failed: {e}")),
     };
 

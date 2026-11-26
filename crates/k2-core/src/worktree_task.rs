@@ -12,11 +12,20 @@
 //! Trash through the guarded [`crate::git::remove_worktree`], and its branch
 //! deleted only when every commit landed or the person discarded it.
 //!
-//! Everything here is git CLI through [`crate::git_safe`] (hooks off, no
-//! external diff). Land never force-checks-out and never resets: on a
-//! conflict it runs `git cherry-pick --abort`, which puts the main checkout
-//! back exactly as it was (main had no tracked changes, checked first), and
-//! reports the conflicted files. One Land per repository at a time.
+//! Status and the branch's changed files are read with gix
+//! ([`crate::gitx`], which runs no program a repository's config names);
+//! refs and the log are git CLI through [`crate::git_safe::read`] (hooks
+//! off, no external diff, and in a workspace nobody trusted every program
+//! the repository's own config names turned off). Making the worktree and
+//! Land run git's checkout and cherry-pick, which run the repository's
+//! filters and merge drivers: both are refused (`git_config_runs_programs`)
+//! in a workspace nobody trusted whose repository's own config names a
+//! program ([`crate::git_write_guard`]), and Land runs through the guarded
+//! [`crate::git_safe::run_write`]. Land never force-checks-out and never
+//! resets: on a conflict it runs `git cherry-pick --abort`, which puts the
+//! main checkout back exactly as it was (main had no tracked changes,
+//! checked first), and reports the conflicted files. One Land per
+//! repository at a time.
 //!
 //! The durable columns (migration 0251) are in [`store`]; the inbox state a
 //! row shows is [`task_state`].
@@ -57,6 +66,10 @@ pub mod codes {
     pub const UNLANDED_WORK: &str = "unlanded_work";
     /// git itself failed (the hint carries its message).
     pub const GIT_FAILED: &str = "git_failed";
+    /// The workspace isn't trusted and its repository's own git settings
+    /// name a program that making a worktree or Land would run
+    /// (`crate::git::refusal::GIT_CONFIG_RUNS_PROGRAMS`). Trust it first.
+    pub const GIT_CONFIG_RUNS_PROGRAMS: &str = crate::git::refusal::GIT_CONFIG_RUNS_PROGRAMS;
 }
 
 /// One commit: full sha and subject line.
@@ -119,9 +132,11 @@ pub fn dir_for(slug: &str) -> String {
 
 // ── git plumbing ─────────────────────────────────────────────────────
 
-/// Run hardened git in `dir`: `Ok(stdout)` on success, `Err(stderr)`.
+/// Run one of K2's hardened git reads in `dir` ([`crate::git_safe::read`]):
+/// `Ok(stdout)` on success, `Err(stderr)`.
 fn git(dir: &Path, args: &[&str]) -> Result<String, String> {
-    let out = crate::git_safe::git(dir)
+    let out = crate::git_safe::read(dir)?
+        .command
         .args(args)
         .output()
         .map_err(|e| format!("could not run git: {e}"))?;
@@ -134,7 +149,22 @@ fn git(dir: &Path, args: &[&str]) -> Result<String, String> {
 }
 
 fn git_failed(what: &str, e: String) -> WtError {
+    if crate::git::refusal::code_of(&e) == Some(crate::git::refusal::GIT_CONFIG_RUNS_PROGRAMS) {
+        return needs_trust(e);
+    }
     WtError::new(codes::GIT_FAILED, 500, format!("{what}: {e}"))
+}
+
+/// `git_config_runs_programs` (409) from the guard's text.
+fn needs_trust(e: String) -> WtError {
+    let hint = e.strip_prefix(&format!("{}: ", codes::GIT_CONFIG_RUNS_PROGRAMS)).map(str::to_string).unwrap_or(e);
+    WtError::new(codes::GIT_CONFIG_RUNS_PROGRAMS, 409, hint)
+}
+
+/// `Ok` when K2 may run git's checkout or cherry-pick in `root`
+/// ([`crate::git_write_guard::check`]).
+fn guard(root: &Path) -> Result<(), WtError> {
+    crate::git_write_guard::check(root).map_err(needs_trust)
 }
 
 /// The commit `rev` names, or `None`.
@@ -180,25 +210,15 @@ fn is_repo(root: &Path) -> bool {
     git(root, &["rev-parse", "--is-inside-work-tree"]).is_ok_and(|s| s.trim() == "true")
 }
 
-/// `git status --porcelain -z` paths (renames: the new path). Untracked
-/// files count when `untracked`; ignored files never do.
+/// The paths `git status` lists (renames: the new path), read with gix
+/// (`git status` ran the repository's filters). Untracked files
+/// count when `untracked` (each file); ignored files never do.
 fn status_paths(dir: &Path, untracked: bool) -> Result<Vec<String>, WtError> {
-    let mode = if untracked { "--untracked-files=all" } else { "--untracked-files=no" };
-    let raw = git(dir, &["status", "--porcelain=v1", "-z", mode]).map_err(|e| git_failed("git status", e))?;
-    let mut out = Vec::new();
-    let mut parts = raw.split('\0').filter(|p| !p.is_empty());
-    while let Some(entry) = parts.next() {
-        if entry.len() < 4 {
-            continue;
-        }
-        let (xy, path) = entry.split_at(3);
-        let xy = xy.as_bytes();
-        // A rename / copy is followed by its source path.
-        if matches!(xy[0], b'R' | b'C') || matches!(xy[1], b'R' | b'C') {
-            parts.next();
-        }
-        out.push(path.to_string());
-    }
+    use crate::gitx::status::{statuses, Options, Untracked};
+    let repo = crate::gitx::discover(dir).map_err(|e| git_failed("read status", e.to_string()))?;
+    let opts = Options { untracked: if untracked { Untracked::Files } else { Untracked::None }, staged_renames: true, submodules: true };
+    let rows = statuses(&repo, opts).map_err(|e| git_failed("read status", e))?;
+    let mut out: Vec<String> = rows.into_iter().map(|r| r.path).collect();
     out.sort();
     out.dedup();
     Ok(out)
@@ -241,18 +261,33 @@ pub fn unlanded_commits(root: &Path, onto: &str, branch: &str) -> Result<Vec<Com
         .collect())
 }
 
-/// The files `branch` changes against its merge base with `onto`.
+/// The files `branch` changes against its merge base with `onto` (`git
+/// diff --no-renames --name-status onto...branch`), read with gix.
 pub fn changed_files(root: &Path, onto: &str, branch: &str) -> Result<Vec<FileChange>, WtError> {
-    let mut args = vec!["diff"];
-    args.extend(crate::git_safe::NO_EXT_DIFF);
-    let r = range(onto, branch);
-    args.extend(["--no-renames", "--name-status", "-z", r.as_str(), "--"]);
-    let raw = git(root, &args).map_err(|e| git_failed("git diff", e))?;
-    let parts: Vec<&str> = raw.split('\0').filter(|p| !p.is_empty()).collect();
-    Ok(parts
-        .chunks(2)
-        .filter(|c| c.len() == 2)
-        .map(|c| FileChange { status: c[0].chars().next().map(String::from).unwrap_or_default(), path: c[1].to_string() })
+    use crate::gitx::diff::ChangeKind;
+    let repo = crate::gitx::discover(root).map_err(|e| git_failed("read the branch", e.to_string()))?;
+    let tip = |b: &str| crate::gitx::local_branch_tip(&repo, b).ok_or_else(|| git_failed("read the branch", format!("no branch {b}")));
+    let (onto_tip, branch_tip) = (tip(onto)?, tip(branch)?);
+    let base = crate::gitx::merge_base(&repo, onto_tip, branch_tip)
+        .ok_or_else(|| git_failed("read the branch", format!("{onto} and {branch} share no history")))?;
+    let changes = crate::gitx::diff::tree_to_tree(
+        &repo,
+        crate::gitx::commit_tree_id(&repo, base),
+        crate::gitx::commit_tree_id(&repo, branch_tip),
+    )
+    .map_err(|e| git_failed("read the branch", e))?;
+    Ok(changes
+        .into_iter()
+        .map(|c| FileChange {
+            status: match c.kind {
+                ChangeKind::Added => "A",
+                ChangeKind::Deleted => "D",
+                ChangeKind::Typechange => "T",
+                _ => "M",
+            }
+            .to_string(),
+            path: c.path,
+        })
         .collect())
 }
 
@@ -309,6 +344,9 @@ pub struct Created {
 /// workspace at `root`. Refuses an existing branch or folder.
 pub fn create(root: &Path, slug: &str, base: Option<&str>) -> Result<Created, WtError> {
     let base = resolve_base(root, base)?;
+    // The checkout runs the repository's filters: refused before anything
+    // is made in a workspace nobody trusted whose repository names one.
+    guard(root)?;
     let branch = branch_for(slug);
     let dir = dir_for(slug);
     if local_branch_exists(root, &branch) {
@@ -369,6 +407,8 @@ pub fn review(root: &Path, worktree: Option<&Path>, onto: &str, branch: &str) ->
     let main_dirty = tracked_changes(root)?;
     let blocked = if onto_head.is_none() || tip.is_none() {
         Some(codes::STALE)
+    } else if guard(root).is_err() {
+        Some(codes::GIT_CONFIG_RUNS_PROGRAMS)
     } else if main_branch.as_deref() != Some(onto) {
         Some(codes::WRONG_BRANCH)
     } else if operation_in_progress(root) {
@@ -434,6 +474,8 @@ pub fn land(root: &Path, onto: &str, branch: &str, expect_onto: Option<&str>, ex
     if !is_repo(root) {
         return Err(WtError::new(codes::NOT_A_REPO, 409, format!("{} is not a git repository", root.display())));
     }
+    // The cherry-pick runs the repository's filters and merge drivers.
+    guard(root)?;
     let onto_head = rev_parse(root, &format!("refs/heads/{onto}"))
         .ok_or_else(|| WtError::new(codes::STALE, 409, format!("branch {onto} no longer exists")))?;
     let tip = rev_parse(root, &format!("refs/heads/{branch}"))
@@ -497,13 +539,15 @@ pub fn land(root: &Path, onto: &str, branch: &str, expect_onto: Option<&str>, ex
 
     let mut args: Vec<&str> = vec!["cherry-pick"];
     args.extend(commits.iter().map(|c| c.sha.as_str()));
-    if let Err(stderr) = git(root, &args) {
-        let conflicted: Vec<String> = git(root, &["diff", "--name-only", "-z", "--diff-filter=U"])
-            .map(|s| s.split('\0').filter(|p| !p.is_empty()).map(str::to_string).collect())
+    if let Err(stderr) = write(root, &args) {
+        // The conflicted paths from the index, read with gix (no git diff).
+        let conflicted: Vec<String> = crate::gitx::open(root)
+            .ok()
+            .and_then(|r| r.index_or_empty().ok().map(|i| crate::gitx::conflicted_paths(&i)))
             .unwrap_or_default();
         let picking = rev_parse(root, "CHERRY_PICK_HEAD").is_some() || operation_in_progress(root);
         if picking {
-            if let Err(e) = git(root, &["cherry-pick", "--abort"]) {
+            if let Err(e) = write(root, &["cherry-pick", "--abort"]) {
                 return Err(git_failed(
                     "the cherry-pick failed and `git cherry-pick --abort` failed too; the main checkout needs a person (git status)",
                     format!("{stderr} / abort: {e}"),
@@ -534,6 +578,19 @@ pub fn land(root: &Path, onto: &str, branch: &str, expect_onto: Option<&str>, ex
     }
     let to = rev_parse(root, "HEAD").ok_or_else(|| git_failed("read HEAD after landing", "no HEAD".into()))?;
     Ok(Landed { onto: onto.to_string(), from: onto_head, to, commits })
+}
+
+/// One of Land's writes (the cherry-pick and its abort) through the guarded
+/// writer ([`crate::git_safe::run_write`]: the guard, no hooks, no signing
+/// prompt, identity from config): `Ok(stdout)`, else the refusal or git's
+/// words.
+fn write(root: &Path, args: &[&str]) -> Result<String, String> {
+    let o = crate::git_safe::run_write(root, args)?;
+    if o.ok() {
+        Ok(o.stdout)
+    } else {
+        Err(o.said())
+    }
 }
 
 /// Delete branch `branch` (always `k2/…`) in the repository at `root`.

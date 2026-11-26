@@ -47,6 +47,9 @@ fn trash_dir_override() -> Option<PathBuf> {
 
 /// Move a folder this hire created to the Trash (or the override dir).
 pub fn trash_created_folder(path: &Path) -> Result<(), String> {
+    // Its repo (the hire's git-init) stops counting as K2-made: a later
+    // repository at this path never inherits the record.
+    crate::git_write_guard::forget_k2_made(path);
     if !path.exists() {
         return Ok(());
     }

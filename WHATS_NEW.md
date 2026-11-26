@@ -9,7 +9,7 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 - Your phone stays one device for encrypted calls: K2 renews its Sew session instead of signing in again, also across restarts, so phones no longer pile up devices until calls are refused.
 
 ### Agents
-- **Hiring an agent now gives its folder a git repo (skip it with --no-git); K2's private files are kept out of it.** The repo starts on `main` with no commit, and a starting `.gitignore` (only if the folder has none) leaves out the agent's inbox and downloads, session transcripts, secrets and K2's temporary files, while its charter, wiki, context and skills stay in. A folder already inside a repo is left as it is, and the hire says so. In the app, Create an agent has a **Make its folder a git repo** box, on by default; the hire API takes `"git": false`.
+- **Hiring an agent now gives its folder a git repo (skip it with --no-git); K2's private files are kept out of it.** The repo starts on `main` with no commit, and a starting `.gitignore` (only if the folder has none) leaves out the agent's inbox and downloads, session transcripts, secrets, the AGENTS.md files K2 writes (they list this server's folders and other servers' addresses), common secret files (.env, .pem, .key) and K2's temporary files, while its charter, wiki, context and skills stay in. A folder already inside a repo is left as it is, and the hire says so. In the app, Create an agent has a **Make its folder a git repo** box, on by default; the hire API takes `"git": false`.
 - **Refresh-chat cards now come only from the main session.** A sidecar, a heartbeat's own session or a sandboxed session that asks to refresh the workspace's chat is refused, as `k2 agent refresh` already refuses it.
 - **Messages sent with an API key now show the key's name next to the sender.**
 
@@ -29,6 +29,12 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 
 ### Apps
 - For App builders: a person's wallet sign-in (`wallet:self`) never installs anything on the server. When the AI tool is missing there, it is refused with `cli_not_installed` ("The App's owner needs to install <tool> first."). Treat any sign-in state you don't know as in progress.
+### Workspaces
+- **Worktrees, Land and K2's own git status and diff in a folder you haven't trusted no longer run programs named in that repository's settings; trust the folder first.** New worktree (the Changes tab, `k2 sidecar new --worktree`, delegating a work item) and Land answer `git_config_runs_programs` and put the folder's trust card in front of you, before anything is made. K2's status and diffs (`k2 compute run --dirty`, the Land sheet, retire, the AI-commit context) now read the repository without running git. Your own global git settings, such as Git LFS, keep working, and a trusted folder or one K2 made works as before.
+- If an agent's repo settings name a program (for example a credential helper or hooks folder), K2 asks you to trust the folder before it stages, commits or makes a worktree there. CI's watch asks the same before it fetches.
+- An agent whose folder fence is on runs git itself, in its own terminal: K2 doesn't stage, commit, make worktrees, Land, gather the commit context or fetch for CI for it.
+- Land makes its commits with the name and email in your git config, and doesn't sign them.
+- Retiring an agent whose folder's .git points to another repository now asks first.
 
 ## 0.46.18 — Supabase-compatible Apps, files in Home chats, and call recording
 

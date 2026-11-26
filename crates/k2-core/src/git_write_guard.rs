@@ -12,6 +12,11 @@
 //! ([`crate::cli_folder_trust::gate`]) or K2 made the repository on this
 //! machine ([`mark_k2_made`]). A clone from another server is never
 //! K2-made: the record lives in this machine's K2 home, not in the repo.
+//! The record holds only while the repository's own settings
+//! (its config files and `info/attributes`) are byte for byte what they
+//! were when K2 made it, so a program named in them afterwards (by an
+//! agent in its own repo, say) is checked like in any other repository;
+//! the record goes when the folder is retired or a hire rolls back.
 //!
 //! The config is read with gix-config, as git reads it (any bytes, a BOM,
 //! quoted subsections), and the guard fails closed: a config file or
@@ -19,6 +24,16 @@
 //! a repository it can't open (one git may still open) is refused too.
 //!
 //! The refusal names the keys, never their values, and nothing runs.
+//!
+//! **Reads.** K2's own reads that still run git (the AI-commit
+//! context, the worktree sidecar's log and refs, `k2 compute run`'s refs)
+//! don't refuse: [`read_overrides`] walks the same repository-side config
+//! and, unless the workspace is trusted or K2-made, returns one `-c`
+//! setting per program key it found that turns that key off for that one
+//! git process ([`neutral`]), plus every transport off. Global and system
+//! config keep working: only the names the repository's own config uses
+//! are overridden. A config the walk can't read, a key with no neutral
+//! form, or a repository K2 can't open is refused (fail closed).
 
 use std::path::{Path, PathBuf};
 
@@ -144,11 +159,50 @@ fn bytes_path(v: &BStr) -> Result<PathBuf, ()> {
 /// can't be read or parsed, an include K2 can't resolve, and one past
 /// git's depth each push an entry, so the guard refuses. A missing file is
 /// skipped, as git skips it.
+/// The most of one config file the walk reads; a bigger one can't be read.
+pub const MAX_CONFIG_FILE: u64 = 1 << 20;
+
+/// One settings file's bytes: `Ok(None)` when it isn't there, `Err` when it
+/// is there but isn't a regular file (a folder, a FIFO, a device such as
+/// `/dev/zero`), is over [`MAX_CONFIG_FILE`], or can't be read. It is
+/// opened without blocking (a FIFO swapped in after the check can't hang
+/// the guard) and checked again once open.
+pub(crate) fn read_settings_file(path: &Path) -> Result<Option<Vec<u8>>, ()> {
+    use std::io::Read;
+    match std::fs::metadata(path) {
+        Ok(m) if m.is_file() && m.len() <= MAX_CONFIG_FILE => {}
+        Ok(_) => return Err(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(_) => return Err(()),
+    }
+    let mut opts = std::fs::OpenOptions::new();
+    opts.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.custom_flags(libc::O_NONBLOCK);
+    }
+    let f = match opts.open(path) {
+        Ok(f) => f,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(_) => return Err(()),
+    };
+    if !f.metadata().is_ok_and(|m| m.is_file()) {
+        return Err(());
+    }
+    let mut bytes = Vec::new();
+    f.take(MAX_CONFIG_FILE + 1).read_to_end(&mut bytes).map_err(|_| ())?;
+    if bytes.len() as u64 > MAX_CONFIG_FILE {
+        return Err(());
+    }
+    Ok(Some(bytes))
+}
+
 fn read_file(path: &Path, label: &str, depth: usize, out: &mut Vec<String>) {
-    let bytes = match std::fs::read(path) {
-        Ok(b) => b,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return,
-        Err(_) => {
+    let bytes = match read_settings_file(path) {
+        Ok(Some(b)) => b,
+        Ok(None) => return,
+        Err(()) => {
             out.push(format!("{label} (can't be read)"));
             return;
         }
@@ -246,38 +300,164 @@ fn canonical(p: &Path) -> String {
     dunce::canonicalize(p).unwrap_or_else(|_| p.to_path_buf()).to_string_lossy().to_string()
 }
 
-/// Record that K2 made the repository whose git dir holds `workdir` (its
-/// `git init`, on this machine). Errors are logged and ignored: a missing
-/// record only means the guard asks for trust.
-pub fn mark_k2_made(workdir: &Path) {
-    let Ok(repo) = crate::gitx::open(workdir) else { return };
-    let Some(list) = made_list() else { return };
+/// The repository-side files whose bytes decide what git may run: its
+/// config files (as [`program_keys`] reads them) and `info/attributes`.
+fn settings_files(repo: &gix::Repository) -> Vec<PathBuf> {
+    let common = repo.common_dir().to_path_buf();
+    let git_dir = repo.git_dir().to_path_buf();
+    let mut files: Vec<PathBuf> = Vec::new();
+    for f in [
+        common.join("config"),
+        git_dir.join("config"),
+        git_dir.join("config.worktree"),
+        common.join("config.worktree"),
+        common.join("info").join("attributes"),
+        git_dir.join("info").join("attributes"),
+    ] {
+        if !files.contains(&f) {
+            files.push(f);
+        }
+    }
+    files
+}
+
+/// A fingerprint of [`settings_files`] as they are now (a missing file
+/// counts as missing; one that can't be read gives `None`).
+fn settings_fingerprint(repo: &gix::Repository) -> Option<String> {
+    use sha2::{Digest, Sha256};
+    let mut h = Sha256::new();
+    for f in settings_files(repo) {
+        h.update(f.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default().as_bytes());
+        h.update([0u8]);
+        match read_settings_file(&f) {
+            Ok(Some(b)) => {
+                h.update(b"present\0");
+                h.update((b.len() as u64).to_le_bytes());
+                h.update(&b);
+            }
+            Ok(None) => h.update(b"missing\0"),
+            Err(()) => return None,
+        }
+    }
+    Some(format!("{:x}", h.finalize()))
+}
+
+/// Does the repository's own config include another file? An included
+/// file can change without the config's bytes changing, so such a
+/// repository is never recorded as K2-made.
+fn has_include(repo: &gix::Repository) -> bool {
+    settings_files(repo).iter().filter(|f| f.file_name().is_some_and(|n| n != "attributes")).any(|f| match read_settings_file(f) {
+        Ok(Some(b)) => config_entries(&b).map(|e| e.iter().any(|(k, _)| is_include(k))).unwrap_or(true),
+        Ok(None) => false,
+        Err(()) => true,
+    })
+}
+
+fn test_home_guard(list: &Path) -> bool {
     // A test never writes into the developer's real K2 home.
     #[cfg(any(test, feature = "test-util"))]
     if !list.starts_with(std::env::temp_dir())
         && !list.starts_with(dunce::canonicalize(std::env::temp_dir()).unwrap_or_else(|_| std::env::temp_dir()))
     {
-        return;
+        return false;
     }
-    let entry = canonical(repo.common_dir());
-    let mut lines: Vec<String> = std::fs::read_to_string(&list).unwrap_or_default().lines().map(str::to_string).collect();
-    if lines.contains(&entry) {
-        return;
-    }
-    lines.push(entry);
+    let _ = list;
+    true
+}
+
+fn write_list(list: &Path, lines: &[String]) {
     if let Some(dir) = list.parent() {
         let _ = std::fs::create_dir_all(dir);
     }
-    if let Err(e) = crate::fs_atomic::atomic_write_str(&list, &(lines.join("\n") + "\n")) {
+    let body = if lines.is_empty() { String::new() } else { lines.join("\n") + "\n" };
+    if let Err(e) = crate::fs_atomic::atomic_write_str(list, &body) {
         log_debug!("[git] couldn't record a repository made by {}: {e}", crate::brand::PRODUCT_NAME);
     }
 }
 
-/// Did K2 make this repository on this machine?
+/// Record that K2 made the repository whose git dir holds `workdir` (its
+/// `git init`, on this machine), with a fingerprint of the repository's
+/// own settings as they are now ([`settings_fingerprint`]): the record
+/// holds only while those settings are unchanged. A fresh repository names
+/// no program, so it passes; any later edit to its config or
+/// `info/attributes` (an agent's own, say) loses the record, and the guard
+/// checks the repository like any other. Not recorded: a repository whose
+/// config already names a program or includes another file. Errors are
+/// logged and ignored: a missing record only means the guard checks.
+pub fn mark_k2_made(workdir: &Path) {
+    let Ok(repo) = crate::gitx::open(workdir) else { return };
+    let Some(list) = made_list() else { return };
+    if !test_home_guard(&list) {
+        return;
+    }
+    if !program_keys(&repo).is_empty() || has_include(&repo) {
+        return;
+    }
+    let Some(fp) = settings_fingerprint(&repo) else { return };
+    let path = canonical(repo.common_dir());
+    let mut lines: Vec<String> = std::fs::read_to_string(&list)
+        .unwrap_or_default()
+        .lines()
+        .filter(|l| l.split('\t').next() != Some(path.as_str()))
+        .map(str::to_string)
+        .collect();
+    lines.push(format!("{path}\t{fp}"));
+    write_list(&list, &lines);
+}
+
+/// Did K2 make this repository on this machine, and are its own settings
+/// still exactly as they were then? A record without a fingerprint (from
+/// 0.46.18) never counts.
 pub fn is_k2_made(repo: &gix::Repository) -> bool {
     let Some(list) = made_list() else { return false };
-    let entry = canonical(repo.common_dir());
-    std::fs::read_to_string(list).unwrap_or_default().lines().any(|l| l == entry)
+    let path = canonical(repo.common_dir());
+    let Some(fp) = std::fs::read_to_string(list)
+        .unwrap_or_default()
+        .lines()
+        .find_map(|l| l.split_once('\t').filter(|(p, _)| *p == path).map(|(_, f)| f.to_string()))
+    else {
+        return false;
+    };
+    settings_fingerprint(repo).is_some_and(|now| now == fp)
+}
+
+/// Tests' bite only: record the repository at `workdir` as K2-made with
+/// its settings as they are now, whatever they name.
+#[cfg(any(test, feature = "test-util"))]
+pub fn record_k2_made_as_is_for_tests(workdir: &Path) {
+    let repo = crate::gitx::open(workdir).expect("open the repo to record");
+    let list = made_list().expect("a K2 home");
+    assert!(test_home_guard(&list), "a test records only into a temp K2 home");
+    let path = canonical(repo.common_dir());
+    let fp = settings_fingerprint(&repo).expect("fingerprint");
+    let mut lines: Vec<String> = std::fs::read_to_string(&list)
+        .unwrap_or_default()
+        .lines()
+        .filter(|l| l.split('\t').next() != Some(path.as_str()))
+        .map(str::to_string)
+        .collect();
+    lines.push(format!("{path}\t{fp}"));
+    write_list(&list, &lines);
+}
+
+/// Forget every K2-made record for a repository at or under `folder` (an
+/// agent retired and archived, a hire rolled back): a later repository at
+/// the same path is never K2-made by inheritance.
+pub fn forget_k2_made(folder: &Path) {
+    let Some(list) = made_list() else { return };
+    if !test_home_guard(&list) {
+        return;
+    }
+    let Ok(text) = std::fs::read_to_string(&list) else { return };
+    let root = PathBuf::from(canonical(folder));
+    let lines: Vec<String> = text
+        .lines()
+        .filter(|l| !Path::new(l.split('\t').next().unwrap_or_default()).starts_with(&root))
+        .map(str::to_string)
+        .collect();
+    if lines.len() != text.lines().count() {
+        write_list(&list, &lines);
+    }
 }
 
 /// Has a person trusted the workspace at `workdir` (folder trust)?
@@ -322,14 +502,175 @@ pub fn check(dir: &Path) -> Result<(), String> {
     if is_trusted(&workdir) {
         return Ok(());
     }
+    Err(refusal(&workdir, &what))
+}
+
+/// The `git_config_runs_programs: …` text for the repository at `workdir`.
+fn refusal(workdir: &Path, what: &str) -> String {
     let folder = workdir.to_string_lossy().to_string();
-    Err(format!(
+    format!(
         "{}: this repository's own git settings may run programs ({what}), and this workspace isn't trusted, so {} won't run git here. \
          Trust the workspace first: on its trust card, or {}",
         crate::git::refusal::GIT_CONFIG_RUNS_PROGRAMS,
         crate::brand::PRODUCT_NAME,
         gate::decide_hint(&folder)
-    ))
+    )
+}
+
+// ── K2's own reads ────────────────────────────────────────────
+
+/// `core.hooksPath`'s neutral value (as in [`crate::git_safe`]).
+#[cfg(windows)]
+const NULL_HOOKS_PATH: &str = "NUL";
+#[cfg(not(windows))]
+const NULL_HOOKS_PATH: &str = "/dev/null";
+
+/// Every transport off for one K2 read: git can't reach a remote, so
+/// nothing that only runs while talking to one (`core.sshCommand`,
+/// `core.gitProxy`, `remote.<x>.uploadpack`, credential helpers, askpass)
+/// can start. The named protocols are listed too, because a repository's
+/// own `protocol.<name>.allow` outranks `protocol.allow`.
+pub const NO_TRANSPORT: [(&str, &str); 7] = [
+    ("protocol.allow", "never"),
+    ("protocol.file.allow", "never"),
+    ("protocol.git.allow", "never"),
+    ("protocol.ssh.allow", "never"),
+    ("protocol.http.allow", "never"),
+    ("protocol.https.allow", "never"),
+    ("protocol.ext.allow", "never"),
+];
+
+/// The settings that turn one program key (a [`names_program`] key as
+/// [`program_keys`] lists it: section and name lowercase, subsection as
+/// written) off for one git process, given on the command line where they
+/// outrank the repository's own config. `None`: no neutral form (the caller
+/// refuses). Each value is one git treats as "nothing to run":
+///
+/// - `filter.<x>.clean|smudge|process` empty, and `filter.<x>.required`
+///   false so the empty filter isn't an error;
+/// - `merge.<x>.driver`, `diff.<x>.command|textconv`, `diff.external`
+///   empty (K2's diffs also pass `--no-ext-diff --no-textconv`);
+/// - `core.fsmonitor` false; `core.hooksPath` the null device;
+/// - `core.pager` `cat` and `pager.<cmd>` false (K2's git has no terminal
+///   and runs with `GIT_PAGER=cat` too); `core.editor`, `sequence.editor`
+///   `:` (git's "no editor");
+/// - `credential[.<url>].helper` empty (clears the list), `core.askPass`,
+///   `core.alternateRefsCommand`, `gpg[.<fmt>].defaultKeyCommand`,
+///   `interactive.diffFilter`, `trailer.<x>.command|cmd`,
+///   `difftool|mergetool.<x>.cmd` empty; `gpg[.<fmt>].program` git's own
+///   default; `core.sshCommand` `ssh`, `core.gitProxy` `none`,
+///   `remote.<x>.uploadpack|receivepack` git's own programs (and
+///   [`NO_TRANSPORT`] keeps every transport off anyway).
+///
+/// A legacy `[section.Sub]` header names the lowercase subsection to git,
+/// so a subsection with capitals is set in both spellings.
+pub fn neutral(key: &str) -> Option<Vec<(String, String)>> {
+    let first = key.find('.')?;
+    let last = key.rfind('.')?;
+    let section = key[..first].to_ascii_lowercase();
+    let name = key[last + 1..].to_ascii_lowercase();
+    let sub = (last > first).then(|| &key[first + 1..last]);
+    // A key git's `-c` can't carry exactly (it splits at the first `=`).
+    if key.contains('=') || key.contains('\n') || key.contains('\0') || name.is_empty() {
+        return None;
+    }
+    let subs: Vec<String> = match sub {
+        Some(s) if s.to_ascii_lowercase() != s => vec![s.to_string(), s.to_ascii_lowercase()],
+        Some(s) => vec![s.to_string()],
+        None => Vec::new(),
+    };
+    let in_sub = |n: &str, v: &str| -> Vec<(String, String)> {
+        subs.iter().map(|s| (format!("{section}.{s}.{n}"), v.to_string())).collect()
+    };
+    let plain = |k: &str, v: &str| vec![(k.to_string(), v.to_string())];
+    let out = match (section.as_str(), name.as_str(), sub.is_some()) {
+        ("filter", "clean" | "smudge" | "process", true) => {
+            let mut v = in_sub(&name, "");
+            v.extend(in_sub("required", "false"));
+            v
+        }
+        ("merge", "driver", true) => in_sub("driver", ""),
+        ("diff", "command" | "textconv", true) => in_sub(&name, ""),
+        ("diff", "external", false) => plain("diff.external", ""),
+        ("core", "fsmonitor", false) => plain("core.fsmonitor", "false"),
+        ("core", "hookspath", false) => plain("core.hooksPath", NULL_HOOKS_PATH),
+        ("core", "pager", false) => plain("core.pager", "cat"),
+        ("core", "editor", false) => plain("core.editor", ":"),
+        ("sequence", "editor", false) => plain("sequence.editor", ":"),
+        ("core", "askpass", false) => plain("core.askPass", ""),
+        ("core", "sshcommand", false) => plain("core.sshCommand", "ssh"),
+        ("core", "gitproxy", false) => plain("core.gitProxy", "none"),
+        ("core", "alternaterefscommand", false) => plain("core.alternateRefsCommand", ""),
+        ("credential", "helper", false) => plain("credential.helper", ""),
+        ("credential", "helper", true) => in_sub("helper", ""),
+        ("gpg", "program", false) => plain("gpg.program", "gpg"),
+        ("gpg", "program", true) => {
+            let default = match sub.map(str::to_ascii_lowercase).as_deref() {
+                Some("ssh") => "ssh-keygen",
+                Some("x509") => "gpgsm",
+                _ => "gpg",
+            };
+            in_sub("program", default)
+        }
+        ("gpg", "defaultkeycommand", false) => plain("gpg.defaultKeyCommand", ""),
+        ("gpg", "defaultkeycommand", true) => in_sub("defaultKeyCommand", ""),
+        ("interactive", "difffilter", false) => plain("interactive.diffFilter", ""),
+        ("pager", cmd, false) => plain(&format!("pager.{cmd}"), "false"),
+        ("trailer", "command" | "cmd", true) => in_sub(&name, ""),
+        ("difftool" | "mergetool", "cmd", true) => in_sub("cmd", ""),
+        ("remote", "uploadpack", true) => in_sub("uploadpack", "git-upload-pack"),
+        ("remote", "receivepack", true) => in_sub("receivepack", "git-receive-pack"),
+        _ => return None,
+    };
+    Some(out)
+}
+
+/// What K2's own git read in `dir` must add on the command line: nothing
+/// for a folder outside any repository, a repository whose own config names
+/// no program, or one the person trusted or K2 made; otherwise the
+/// [`neutral`] settings for every program key [`program_keys`] found
+/// (includes followed), then [`NO_TRANSPORT`]. `Err` (`git_config_runs_programs`)
+/// when the walk fails closed (a config file or include it can't read,
+/// parse or follow), a key has no neutral form, or K2 can't open the
+/// repository git would use; the caller doesn't run git then.
+pub fn read_overrides(dir: &Path) -> Result<Vec<(String, String)>, String> {
+    let repo = match find(dir) {
+        Found::NotARepo => return Ok(Vec::new()),
+        Found::Unopenable(folder) => {
+            if is_trusted(&folder) {
+                return Ok(Vec::new());
+            }
+            return Err(refusal(&folder, &format!("{} can't open this repository to read them", crate::brand::PRODUCT_NAME)));
+        }
+        Found::Repo(repo) => repo,
+    };
+    let keys = program_keys(&repo);
+    if keys.is_empty() || is_k2_made(&repo) {
+        return Ok(Vec::new());
+    }
+    let workdir = repo.workdir().map(Path::to_path_buf).unwrap_or_else(|| dir.to_path_buf());
+    if is_trusted(&workdir) {
+        return Ok(Vec::new());
+    }
+    let mut out: Vec<(String, String)> = Vec::new();
+    let mut stuck: Vec<String> = Vec::new();
+    for k in &keys {
+        match neutral(k) {
+            Some(pairs) => {
+                for p in pairs {
+                    if !out.contains(&p) {
+                        out.push(p);
+                    }
+                }
+            }
+            None => stuck.push(k.clone()),
+        }
+    }
+    if !stuck.is_empty() {
+        return Err(refusal(&workdir, &stuck.join(", ")));
+    }
+    out.extend(NO_TRANSPORT.iter().map(|(k, v)| (k.to_string(), v.to_string())));
+    Ok(out)
 }
 
 #[cfg(test)]
@@ -410,6 +751,41 @@ mod tests {
         }
     }
 
+    /// Every key the walk counts as a program has a neutral form (else a
+    /// read refuses), keyed as git reads `-c`; a key `-c` can't carry, and
+    /// one the walk lists as unreadable, have none.
+    #[test]
+    fn every_program_key_has_a_neutral_form() {
+        for k in [
+            "filter.x.clean", "filter.x.smudge", "filter.x.process", "merge.x.driver", "diff.x.command", "diff.x.textconv",
+            "diff.external", "core.sshcommand", "core.gitproxy", "core.askpass", "core.editor", "core.pager", "core.hookspath",
+            "credential.helper", "credential.https://example.com.helper", "gpg.program", "gpg.ssh.program", "gpg.x509.program",
+            "sequence.editor", "gpg.ssh.defaultkeycommand", "core.alternaterefscommand", "interactive.difffilter", "pager.log",
+            "trailer.sign.command", "trailer.sign.cmd", "difftool.x.cmd", "mergetool.x.cmd", "remote.origin.uploadpack",
+            "remote.origin.receivepack", "filter.a]b.clean", "filter.a.b.clean", "core.fsmonitor",
+        ] {
+            assert!(names_program(k, "/some/program"), "{k} is a program key");
+            let n = super::neutral(k).unwrap_or_else(|| panic!("{k} has no neutral form"));
+            assert!(!n.is_empty(), "{k}");
+        }
+        let kv = |k: &str| super::neutral(k).expect("neutral");
+        assert_eq!(
+            kv("filter.Canary.clean"),
+            vec![
+                ("filter.Canary.clean".to_string(), String::new()),
+                ("filter.canary.clean".to_string(), String::new()),
+                ("filter.Canary.required".to_string(), "false".to_string()),
+                ("filter.canary.required".to_string(), "false".to_string()),
+            ]
+        );
+        assert_eq!(kv("core.fsmonitor"), vec![("core.fsmonitor".to_string(), "false".to_string())]);
+        assert_eq!(kv("pager.log"), vec![("pager.log".to_string(), "false".to_string())]);
+        assert_eq!(kv("merge.x.driver"), vec![("merge.x.driver".to_string(), String::new())]);
+        assert!(super::neutral("filter.a=b.clean").is_none(), "-c splits at '='");
+        assert!(super::neutral("include.path (can't be read)").is_none());
+        assert!(super::neutral("config (can't be parsed)").is_none());
+    }
+
     fn entries(bytes: &[u8]) -> Vec<(String, String)> {
         super::config_entries(bytes).expect("parses").into_iter().map(|(k, v)| (k, v.to_string())).collect()
     }
@@ -471,6 +847,20 @@ mod tests {
         assert_eq!(with(b"[includeIf \"onbranch:never\"]\n\tpath = f.cfg\n"), vec!["filter.x.smudge"]);
         std::fs::write(d.join(".git/loop.cfg"), b"[include]\n\tpath = loop.cfg\n").expect("loop");
         assert_eq!(with(b"[include]\n\tpath = loop.cfg\n"), vec!["include.path (too deep)"]);
+        // Only regular files up to 1 MiB are read: a device (it would grow
+        // memory), a FIFO (it would hang every check) and a big file can't
+        // be read, and nothing waits on them.
+        #[cfg(unix)]
+        {
+            assert_eq!(with(b"[include]\n\tpath = /dev/zero\n"), vec!["include.path (can't be read)"]);
+            let fifo = d.join(".git/fifo.cfg");
+            let c = std::ffi::CString::new(fifo.to_str().expect("utf8")).expect("cstring");
+            // SAFETY: a valid C string.
+            assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0, "mkfifo");
+            assert_eq!(with(b"[include]\n\tpath = fifo.cfg\n"), vec!["include.path (can't be read)"]);
+        }
+        std::fs::write(d.join(".git/big.cfg"), vec![b'#'; (super::MAX_CONFIG_FILE + 1) as usize]).expect("big");
+        assert_eq!(with(b"[include]\n\tpath = big.cfg\n"), vec!["include.path (can't be read)"]);
         std::fs::write(&cfg, &base).expect("restore");
         std::fs::write(d.join(".git/config.worktree"), b"[core]\n\tfsmonitor = ./w\n").expect("worktree config");
         assert_eq!(super::program_keys(&repo), vec!["core.fsmonitor"]);

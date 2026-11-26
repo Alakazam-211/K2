@@ -275,11 +275,18 @@ pub fn create_worktree(
 /// [`create_worktree`] with the new branch cut from `base` (a ref or a
 /// commit the caller has resolved; Workbench W1 passes the base commit,
 /// never whatever HEAD happens to be). `base` must not start with `-`.
+///
+/// The checkout runs the repository's filters, so in a workspace nobody
+/// trusted (and K2 didn't make) whose repository's own config names a
+/// program, it is refused (`git_config_runs_programs`,
+/// [`crate::git_write_guard::check`]) before `.worktrees` or `.gitignore`
+/// is touched.
 pub fn create_worktree_from(
     project_path: &str,
     branch_name: &str,
     base: &str,
 ) -> Result<WorktreeCreateResult, String> {
+    crate::git_write_guard::check(Path::new(project_path))?;
     if base.is_empty() || base.starts_with('-') || branch_name.is_empty() || branch_name.starts_with('-') {
         return Err(format!("git worktree add refused: bad branch '{branch_name}' or base '{base}'"));
     }
@@ -356,10 +363,18 @@ pub struct WorktreeCreateResult {
 
 // ── Checkout Existing Branch as Worktree ─────────────────────────────
 
+/// Check out an existing branch as a worktree. Refused like
+/// [`create_worktree_from`] in an untrusted workspace whose repository's
+/// own config names a program, and for a branch name git would read as an
+/// option.
 pub fn checkout_worktree(
     project_path: &str,
     branch_name: &str,
 ) -> Result<WorktreeCreateResult, String> {
+    crate::git_write_guard::check(Path::new(project_path))?;
+    if branch_name.is_empty() || branch_name.starts_with('-') {
+        return Err(format!("git worktree add refused: bad branch '{branch_name}'"));
+    }
     let worktrees_dir = Path::new(project_path).join(".worktrees");
 
     // Create worktrees directory if needed
@@ -878,7 +893,15 @@ pub fn init_repo_on(path: &str, branch: Option<&str>) -> Result<(), String> {
     if !crate::gitx::valid_branch_name(&branch) {
         return Err(format!("git init {path}: init.defaultBranch \"{branch}\" isn't a valid branch name"));
     }
-    crate::git_safe::run_write_ok(dir, &format!("git init {path}"), &["init", "-q"])?;
+    // `--template=` (empty): no template folder, so a global
+    // `init.templateDir` brings no hooks or config into the new repo.
+    crate::git_safe::run_write_ok(dir, &format!("git init {path}"), &["init", "-q", "--template="])?;
+    // What git made must be a real `.git` folder here (not a file or a
+    // link something put in its place since the check above) before K2
+    // writes into it or records it as K2-made.
+    if !std::fs::symlink_metadata(dir.join(".git")).is_ok_and(|m| m.is_dir()) {
+        return Err(format!("git init {path}: .git isn't a folder git made here"));
+    }
     crate::git_safe::run_write_ok(dir, &format!("git init {path}"), &["symbolic-ref", "HEAD", &format!("refs/heads/{branch}")])?;
     crate::git_write_guard::mark_k2_made(dir);
     Ok(())
@@ -1171,62 +1194,130 @@ pub fn delete_branch(repo_path: &str, branch_name: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Collect a JSON snapshot of the repo's current state for the AI
-/// commit workflow. Runs a few tiny `git` subprocesses with a 5-second
-/// per-command timeout — gix would need 5 separate code paths for
-/// the same info, and the AI-commit terminal wants the raw CLI output
-/// anyway. Returns an empty object-fields if `project_path` isn't a
-/// repo or if a command times out.
+/// Collect a JSON snapshot of the repo's current state for the AI commit
+/// workflow: the branch, a short status, the unstaged and staged diff
+/// stats and the last five commits, in the shapes `git rev-parse
+/// --abbrev-ref HEAD`, `git status --short`, `git diff --stat`, `git diff
+/// --cached --stat` and `git log --oneline -5` print. Read with gix
+/// (no git runs), so nothing a repository's config or a
+/// submodule's config names runs either. Empty fields when `project_path`
+/// isn't a repository.
 pub fn gather_git_context(project_path: &str) -> serde_json::Value {
-    use std::io::Read;
-
-    let run = |args: &[&str]| -> String {
-        let mut child = match crate::git_safe::git(project_path)
-            .args(args)
-            .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::null())
-            .spawn()
-        {
-            Ok(c) => c,
-            Err(_) => return String::new(),
-        };
-
-        let start = std::time::Instant::now();
-        loop {
-            match child.try_wait() {
-                Ok(Some(status)) => {
-                    if !status.success() {
-                        return String::new();
-                    }
-                    return child
-                        .stdout
-                        .take()
-                        .and_then(|mut out| {
-                            let mut buf = String::new();
-                            out.read_to_string(&mut buf).ok()?;
-                            Some(buf.trim().to_string())
-                        })
-                        .unwrap_or_default();
-                }
-                Ok(None) => {
-                    if start.elapsed() > std::time::Duration::from_secs(5) {
-                        let _ = child.kill();
-                        return String::new();
-                    }
-                    std::thread::sleep(std::time::Duration::from_millis(10));
-                }
-                Err(_) => return String::new(),
-            }
-        }
-    };
-
+    let empty = serde_json::json!({ "branch": "", "status": "", "diffStat": "", "stagedStat": "", "recentLog": "" });
+    let Ok(repo) = crate::gitx::discover(project_path) else { return empty };
+    if repo.workdir().is_none() {
+        return empty;
+    }
     serde_json::json!({
-        "branch": run(&["rev-parse", "--abbrev-ref", "HEAD"]),
-        "status": run(&["status", "--short"]),
-        "diffStat": run(&["diff", "--no-ext-diff", "--no-textconv", "--stat"]),
-        "stagedStat": run(&["diff", "--no-ext-diff", "--no-textconv", "--cached", "--stat"]),
-        "recentLog": run(&["log", "--oneline", "-5"]),
+        "branch": crate::gitx::head_shorthand(&repo).unwrap_or_default(),
+        "status": context_status(&repo),
+        "diffStat": crate::gitx::diff::index_to_worktree(&repo).map(|c| context_stat(&repo, &c)).unwrap_or_default(),
+        "stagedStat": crate::gitx::diff::tree_to_index(&repo, crate::gitx::head_tree_id(&repo), true)
+            .map(|c| context_stat(&repo, &c))
+            .unwrap_or_default(),
+        "recentLog": context_log(&repo, 5),
     })
+}
+
+/// `git status --short` lines (`XY path`, `R  old -> new`, `?? path`).
+fn context_status(repo: &gix::Repository) -> String {
+    use crate::gitx::status::{statuses, Flags, Options, Untracked};
+    let opts = Options { untracked: Untracked::Collapsed, staged_renames: true, submodules: true };
+    let Ok(rows) = statuses(repo, opts) else { return String::new() };
+    let mut lines = Vec::new();
+    for r in rows {
+        let f = r.flags;
+        if f.contains(Flags::CONFLICTED) {
+            lines.push(format!("UU {}", r.path));
+            continue;
+        }
+        if f.contains(Flags::WT_NEW) && !f.intersects(Flags::INDEX_ANY) {
+            lines.push(format!("?? {}", r.path));
+            continue;
+        }
+        let x = if f.contains(Flags::INDEX_NEW) {
+            'A'
+        } else if f.contains(Flags::INDEX_RENAMED) {
+            'R'
+        } else if f.contains(Flags::INDEX_DELETED) {
+            'D'
+        } else if f.contains(Flags::INDEX_TYPECHANGE) {
+            'T'
+        } else if f.contains(Flags::INDEX_MODIFIED) {
+            'M'
+        } else {
+            ' '
+        };
+        let y = if f.contains(Flags::WT_DELETED) {
+            'D'
+        } else if f.contains(Flags::WT_TYPECHANGE) {
+            'T'
+        } else if f.contains(Flags::WT_MODIFIED) {
+            'M'
+        } else {
+            ' '
+        };
+        match &r.renamed_from {
+            Some(from) => lines.push(format!("{x}{y} {from} -> {}", r.path)),
+            None => lines.push(format!("{x}{y} {}", r.path)),
+        }
+    }
+    lines.join("\n")
+}
+
+/// `git diff --stat` lines and its summary line for `changes`.
+fn context_stat(repo: &gix::Repository, changes: &[crate::gitx::diff::FileChange]) -> String {
+    const MAX: u64 = 4 * 1024 * 1024;
+    let Some(mut reader) = crate::gitx::diff::WorktreeReader::new(repo) else { return String::new() };
+    let (mut adds_total, mut dels_total) = (0u64, 0u64);
+    let mut lines = Vec::new();
+    for c in changes {
+        let (adds, dels, binary) = crate::gitx::diff::change_stats(repo, &mut reader, c, MAX);
+        let name = match &c.old_path {
+            Some(from) => format!("{from} => {}", c.path),
+            None => c.path.clone(),
+        };
+        if binary || adds.is_none() {
+            lines.push(format!(" {name} | Bin"));
+            continue;
+        }
+        let (a, d) = (adds.unwrap_or(0) as u64, dels.unwrap_or(0) as u64);
+        adds_total += a;
+        dels_total += d;
+        let bar = |n: u64, ch: &str| ch.repeat(n.min(40) as usize);
+        lines.push(format!(" {name} | {} {}{}", a + d, bar(a, "+"), bar(d, "-")));
+    }
+    if lines.is_empty() {
+        return String::new();
+    }
+    let n = lines.len();
+    let mut summary = format!(" {n} file{} changed", if n == 1 { "" } else { "s" });
+    if adds_total > 0 {
+        summary.push_str(&format!(", {adds_total} insertion{}(+)", if adds_total == 1 { "" } else { "s" }));
+    }
+    if dels_total > 0 {
+        summary.push_str(&format!(", {dels_total} deletion{}(-)", if dels_total == 1 { "" } else { "s" }));
+    }
+    lines.push(summary);
+    lines.join("\n")
+}
+
+/// `git log --oneline -<n>` from HEAD (newest first).
+fn context_log(repo: &gix::Repository, n: usize) -> String {
+    let Some(head) = crate::gitx::head_info(repo).oid else { return String::new() };
+    let Ok(walk) = repo.rev_walk([head]).all() else { return String::new() };
+    let mut out = Vec::new();
+    for info in walk.take(n) {
+        let Ok(info) = info else { break };
+        let id = info.id;
+        let summary = repo
+            .find_commit(id)
+            .ok()
+            .and_then(|c| c.message().ok().map(|m| m.summary().to_string()))
+            .unwrap_or_default();
+        out.push(format!("{} {summary}", id.to_hex_with_len(7)));
+    }
+    out.join("\n")
 }
 
 #[cfg(test)]

@@ -639,9 +639,21 @@ fn add_monitor(who: &Who, ws: &Ws, m: k2_core::ci_monitors::Monitor) -> R<serde_
 /// `k2 ci run [<rev>] [--check a,b] [--ref B] [--tier ci|standard]`: one
 /// run now, the same engine as the watcher. `dir` (the caller's repo top
 /// level) resolves `HEAD` in a git worktree of the workspace.
+/// CI fetches from the workspace's repo on the daemon's own schedule; for
+/// a workspace whose folder fence is on that is never K2's:
+/// 403 `fenced_agent_git`, whoever asks. The engine checks again before
+/// each fetch.
+fn fenced_workspace(ws: &Ws) -> R<()> {
+    if crate::agent_isolation::is_fenced(&ws.id) {
+        return Err(no(crate::agent_isolation::FENCED_GIT, 403, crate::agent_isolation::fenced_git_hint("CI's fetches")));
+    }
+    Ok(())
+}
+
 fn run(who: &Who, body: &[u8]) -> R<serde_json::Value> {
     let v = json_body(body)?;
     let ws = reader(who, s(&v, "workspace"))?;
+    fenced_workspace(&ws)?;
     let rev = s(&v, "rev").unwrap_or("HEAD");
     if rev.starts_with('-') || rev.len() > 256 {
         return Err(no("bad_request", 400, "a revision: a commit, a branch or HEAD"));
@@ -726,6 +738,7 @@ fn watch(who: &Who, body: &[u8], mgr: Option<&Manager>) -> R<serde_json::Value> 
         let row = ci::workspace(&conn, &ws.id);
         return Ok(serde_json::json!({ "workspace": ws.handle, "watch": watch_view(row.as_ref()), "changed": changed }));
     }
+    fenced_workspace(&ws)?;
     let o = engine::ops();
     let root = o.repo_root(Path::new(&ws.path)).map_err(|e| not_a_repo(&ws, &e))?;
     let from_file = file_watch(&root)?;
@@ -897,4 +910,38 @@ fn freeze(who: &Who, body: &[u8], mgr: Option<&Manager>) -> R<serde_json::Value>
     let conn = db.lock();
     let row = ci::workspace(&conn, &ws.id);
     Ok(serde_json::json!({ "workspace": ws.handle, "freeze": freeze_view(row.as_ref(), at) }))
+}
+
+#[cfg(test)]
+mod fence_tests {
+    use super::*;
+
+    /// `k2 ci watch on` and `k2 ci run` ask [`fenced_workspace`] before
+    /// anything: a fenced workspace is refused (403 `fenced_agent_git`),
+    /// whoever asks; an unfenced one goes on (the bite). A person's watch
+    /// on a fenced workspace is refused the same way.
+    #[test]
+    fn a_fenced_workspace_gets_no_ci_watch_or_run() {
+        let _db = k2_core::db::scoped_for_test();
+        let (off, on) = (uuid::Uuid::new_v4().to_string(), uuid::Uuid::new_v4().to_string());
+        {
+            let db = k2_core::db::shared();
+            let conn = db.lock();
+            for (id, mode) in [(&off, "off"), (&on, "fence")] {
+                conn.execute("INSERT INTO projects (id, name, path) VALUES (?1, ?2, ?3)", rusqlite::params![id, format!("ci-{mode}"), format!("/fixture/{id}")]).unwrap();
+                conn.execute("UPDATE projects SET isolation_mode = ?1 WHERE id = ?2", rusqlite::params![mode, id]).unwrap();
+            }
+        }
+        let ws = |id: &str| crate::compute_routes::ws_by_id(id).expect("ws");
+        let e = fenced_workspace(&ws(&on)).expect_err("fenced: refused");
+        assert_eq!((e.code, e.status), (crate::agent_isolation::FENCED_GIT, 403), "{}", e.hint);
+        assert!(fenced_workspace(&ws(&off)).is_ok(), "unfenced: goes on");
+        // The watch route itself, as the owner, on the fenced workspace.
+        let body = serde_json::json!({ "workspace": on, "on": true }).to_string();
+        let e = watch(&Who::Owner, body.as_bytes(), None).expect_err("refused");
+        assert_eq!(e.code, crate::agent_isolation::FENCED_GIT, "{}", e.hint);
+        let body = serde_json::json!({ "workspace": on }).to_string();
+        let e = run(&Who::Owner, body.as_bytes()).expect_err("refused");
+        assert_eq!(e.code, crate::agent_isolation::FENCED_GIT, "{}", e.hint);
+    }
 }

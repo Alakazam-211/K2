@@ -747,6 +747,62 @@ pub fn spawn_failed_response(e: &str) -> CliResponse {
     refusal_response(e).unwrap_or_else(|| CliResponse::bad_request(format!("spawn failed: {e}")))
 }
 
+// ── Git steps that need trust ──────────────────────────────
+
+/// Making a worktree was refused with `git_config_runs_programs` (the
+/// workspace isn't trusted and its repository's own git settings name a
+/// program the checkout would run): ask the owner on the folder's trust
+/// card, as a spawn does. Only an ask: no grant is written or removed.
+/// Returns what the ask did (`state`, `card` or `ticket`, `decide`).
+pub fn ask_for_git_programs(path: &str, project_id: Option<&str>, caller: Option<String>) -> J {
+    let actor = Actor {
+        project_id: project_id.map(str::to_string),
+        by: "git-worktree".into(),
+        why: Some(format!(
+            "{PRODUCT_NAME} was asked to make a git worktree here, and this repository's own git settings name programs its checkout would run"
+        )),
+        caller,
+        ..Default::default()
+    };
+    gate::request(path, &actor).to_json()
+}
+
+/// One sentence about the ask [`ask_for_git_programs`] made, for a hint.
+pub fn asked_line(asked: &J) -> String {
+    if asked["card"].as_str().is_some_and(|c| !c.is_empty()) {
+        " The owner has a trust card for this folder.".to_string()
+    } else if asked["ticket"].as_str().is_some_and(|t| !t.is_empty()) {
+        " The owner has a ticket to decide on this folder.".to_string()
+    } else {
+        String::new()
+    }
+}
+
+/// The 409 for a `git_config_runs_programs` worktree refusal: the code,
+/// the guard's text (keys named, never their values) and the trust ask.
+pub fn git_programs_response(e: &str, path: &str, project_id: Option<&str>, caller: Option<String>) -> CliResponse {
+    let asked = ask_for_git_programs(path, project_id, caller);
+    // Where the ask went and how to decide; never the findings (they quote
+    // the repository's settings, which the card shows the owner).
+    let mut trust = serde_json::Map::new();
+    for k in ["state", "card", "ticket", "decide"] {
+        if let Some(v) = asked.get(k).filter(|v| !v.is_null()) {
+            trust.insert(k.to_string(), v.clone());
+        }
+    }
+    let trust = J::Object(trust);
+    CliResponse {
+        status: "409 Conflict",
+        content_type: "application/json",
+        body: json!({
+            "error": format!("{e}{}", asked_line(&trust)),
+            "code": k2_core::git::refusal::GIT_CONFIG_RUNS_PROGRAMS,
+            "trust": trust,
+        })
+        .to_string(),
+    }
+}
+
 // ── The card's answer (action_cards::run) ────────────────────────────
 
 /// A person tapped an option on a `folder.trust` card (already checked to

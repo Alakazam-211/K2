@@ -15,11 +15,18 @@ use super::proto::crypto::{self, Sha256Stream};
 use crate::brand::PRODUCT_NAME;
 
 /// Hardened (no hooks, no fsmonitor, no ext diff: [`crate::git_safe`]),
-/// with `-C` so a missing folder is git's own error message.
-fn git(dir: &Path) -> Command {
+/// with `-C` so a missing folder is git's own error message. In a
+/// workspace nobody trusted, every program the repository's own config
+/// names is turned off for the call ([`crate::git_safe::read_args`]);
+/// `Err` when K2 can't tell what that config names.
+fn git(dir: &Path) -> Result<Command, String> {
     let mut c = crate::git_safe::command();
+    if dir.is_dir() {
+        let (args, _) = crate::git_safe::read_args(dir)?;
+        c.args(args);
+    }
     c.arg("-C").arg(dir);
-    c
+    Ok(c)
 }
 
 fn run(mut c: Command, what: &str) -> Result<String, String> {
@@ -33,7 +40,7 @@ fn run(mut c: Command, what: &str) -> Result<String, String> {
 
 /// The repo's top-level directory for `dir`.
 pub fn repo_root(dir: &Path) -> Result<PathBuf, String> {
-    let mut c = git(dir);
+    let mut c = git(dir)?;
     c.args(["rev-parse", "--show-toplevel"]);
     run(c, "find the repo").map(PathBuf::from)
 }
@@ -111,14 +118,14 @@ fn first_link_in(dir: &Path) -> Option<PathBuf> {
 
 /// The repo's own git dir (`.git`, or the folder a `.git` file names).
 pub(crate) fn git_dir(root: &Path) -> Result<PathBuf, String> {
-    let mut c = git(root);
+    let mut c = git(root)?;
     c.args(["rev-parse", "--absolute-git-dir"]);
     run(c, "find the git dir").map(PathBuf::from)
 }
 
 /// The shared git dir (a worktree's `.git` is a file pointing here).
 pub(crate) fn common_dir(root: &Path) -> Result<PathBuf, String> {
-    let mut c = git(root);
+    let mut c = git(root)?;
     c.args(["rev-parse", "--path-format=absolute", "--git-common-dir"]);
     run(c, "find the git dir").map(PathBuf::from)
 }
@@ -257,35 +264,64 @@ pub fn resolve_commit(root: &Path, rev: &str) -> Result<String, String> {
         return Err(format!("bad revision '{rev}'"));
     }
     crate::git::refuse_message_search_revspec(rev)?;
-    let mut c = git(root);
+    let mut c = git(root)?;
     c.args(["rev-parse", "--verify", "--quiet", "--end-of-options", &format!("{rev}^{{commit}}")]);
     run(c, &format!("resolve '{rev}'"))
 }
 
 /// The tree of `commit`.
 pub fn tree_of(root: &Path, commit: &str) -> Result<String, String> {
-    let mut c = git(root);
+    let mut c = git(root)?;
     c.args(["rev-parse", "--verify", &format!("{commit}^{{tree}}")]);
     run(c, "read the tree")
 }
 
-/// True when the working tree has changes against HEAD (tracked or untracked).
+/// The repository at `root`, opened through [`crate::gitx`]: status and
+/// the `--dirty` diff are read with gix, which runs no program a
+/// repository's config names (`git status` and `git diff` ran
+/// its filters).
+fn open_repo(root: &Path) -> Result<gix::Repository, String> {
+    crate::gitx::discover(root).map_err(|e| format!("read status: {e}"))
+}
+
+/// True when the working tree has changes against HEAD (tracked or
+/// untracked, ignored files never).
 pub fn is_dirty(root: &Path) -> Result<bool, String> {
-    let mut c = git(root);
-    c.args(["status", "--porcelain", "--untracked-files=normal"]);
-    run(c, "read status").map(|s| !s.is_empty())
+    let repo = open_repo(root)?;
+    let opts = crate::gitx::status::Options {
+        untracked: crate::gitx::status::Untracked::Collapsed,
+        staged_renames: false,
+        submodules: true,
+    };
+    crate::gitx::status::statuses(&repo, opts).map(|rows| !rows.is_empty()).map_err(|e| format!("read status: {e}"))
+}
+
+/// Untracked, not-ignored files under `repo`'s work tree (each file, as
+/// `git ls-files --others --exclude-standard` lists them; a folder that
+/// holds its own repository ends with `/`), never under a `.k2/` folder.
+fn untracked_files(repo: &gix::Repository) -> Result<Vec<String>, String> {
+    let opts = crate::gitx::status::Options {
+        untracked: crate::gitx::status::Untracked::Files,
+        staged_renames: false,
+        submodules: false,
+    };
+    let rows = crate::gitx::status::statuses(repo, opts).map_err(|e| format!("list untracked files: {e}"))?;
+    Ok(rows
+        .into_iter()
+        .filter(|r| r.flags.contains(crate::gitx::status::Flags::WT_NEW))
+        .map(|r| r.path)
+        .filter(|p| !in_k2_dir(p.trim_end_matches('/')))
+        .collect())
 }
 
 /// What `--dirty` sends from `root`: (tracked files changed against HEAD,
 /// untracked files not ignored). The same lists [`create_dirty_blob`] reads.
 pub fn dirty_counts(root: &Path) -> Result<(usize, usize), String> {
-    let mut c = git(root);
-    c.args(["diff", "--no-ext-diff", "--no-textconv", "--name-only", "HEAD"]);
-    let changed = run(c, "list changed files")?.lines().filter(|l| !l.is_empty()).count();
-    let mut c = git(root);
-    c.args(["ls-files", "--others", "--exclude-standard"]);
-    let untracked = run(c, "list untracked files")?.lines().filter(|l| !l.is_empty() && !in_k2_dir(l)).count();
-    Ok((changed, untracked))
+    let repo = open_repo(root)?;
+    let mut changed: Vec<String> =
+        crate::gitx::patch::worktree_changes(&repo).map_err(|e| format!("list changed files: {e}"))?.into_iter().map(|c| c.path).collect();
+    changed.dedup();
+    Ok((changed.len(), untracked_files(&repo)?.len()))
 }
 
 /// An untracked path under a `.k2/` folder: K2's private state (notes,
@@ -340,7 +376,7 @@ pub fn fetchable_remote(url: &str) -> Option<String> {
 
 /// The origin's fetchable URL, if any.
 pub fn origin_url(root: &Path) -> Option<String> {
-    let mut c = git(root);
+    let mut c = git(root).ok()?;
     c.args(["remote", "get-url", "origin"]);
     run(c, "read origin").ok().and_then(|u| fetchable_remote(&u))
 }
@@ -386,7 +422,7 @@ const BUNDLE_TAGS_MAX: usize = 1000;
 /// reach them), newest first: `(object, refs/tags/…)`. Best effort: a
 /// listing that fails leaves the bundle without tags, never fails it.
 fn tags_into(root: &Path, commit: &str) -> Vec<(String, String)> {
-    let mut c = git(root);
+    let Ok(mut c) = git(root) else { return Vec::new() };
     c.args(["for-each-ref", "--merged", commit, "--sort=-creatordate", "--format=%(objectname) %(refname)", "refs/tags/"]);
     let Ok(out) = run(c, "list the tags") else { return Vec::new() };
     out.lines()
@@ -476,37 +512,26 @@ pub fn file_sha256(path: &Path) -> Result<(String, u64), String> {
     Ok((h.finish_hex(), n_total))
 }
 
-/// The `--dirty` blob: a tar with `k2-dirty/patch.diff` (`git diff
-/// --binary HEAD`, possibly empty) and `k2-dirty/untracked/<path>` for
-/// every untracked, not-ignored file. Refuses over `cap` bytes of input.
-/// Returns `(sha256, bytes)` of the tar.
+/// The `--dirty` blob: a tar with `k2-dirty/patch.diff` (the work tree
+/// against HEAD as `git diff --binary HEAD` writes it, possibly empty; made
+/// on gix by [`crate::gitx::patch`], so no program the repository's config
+/// names runs) and `k2-dirty/untracked/<path>` for every untracked,
+/// not-ignored file. Refuses over `cap` bytes of input. Returns
+/// `(sha256, bytes)` of the tar.
 pub fn create_dirty_blob(root: &Path, out: &Path, cap: u64) -> Result<(String, u64), String> {
     let staging = out.with_extension("staging");
     let _ = std::fs::remove_dir_all(&staging);
     let result = (|| {
         let base = staging.join("k2-dirty");
         std::fs::create_dir_all(base.join("untracked")).map_err(|e| format!("staging: {e}"))?;
-        let mut c = git(root);
-        c.args(["diff", "--no-ext-diff", "--no-textconv", "--binary", "HEAD"]);
-        let diff = c.output().map_err(|e| format!("git diff: {e}"))?;
-        if !diff.status.success() {
-            return Err(format!("git diff: {}", String::from_utf8_lossy(&diff.stderr).trim()));
-        }
-        let mut total = diff.stdout.len() as u64;
-        std::fs::write(base.join("patch.diff"), &diff.stdout).map_err(|e| format!("write patch: {e}"))?;
-        let mut c = git(root);
-        c.args(["ls-files", "--others", "--exclude-standard", "-z"]);
-        let list = c.output().map_err(|e| format!("git ls-files: {e}"))?;
-        if !list.status.success() {
-            return Err(format!("git ls-files: {}", String::from_utf8_lossy(&list.stderr).trim()));
-        }
-        for rel in list.stdout.split(|b| *b == 0).filter(|p| !p.is_empty()) {
-            let rel = std::str::from_utf8(rel).map_err(|_| "an untracked path isn't UTF-8".to_string())?;
+        let repo = open_repo(root)?;
+        let patch = crate::gitx::patch::worktree_patch(&repo, cap)?;
+        let mut total = patch.len() as u64;
+        std::fs::write(base.join("patch.diff"), &patch).map_err(|e| format!("write patch: {e}"))?;
+        for rel in untracked_files(&repo)? {
+            let rel = rel.as_str();
             if rel.split('/').any(|p| p == ".." || p.is_empty()) || rel.starts_with('/') {
                 return Err(format!("unsafe untracked path '{rel}'"));
-            }
-            if in_k2_dir(rel) {
-                continue;
             }
             let src = root.join(rel);
             let dst = base.join("untracked").join(rel);

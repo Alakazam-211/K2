@@ -253,6 +253,21 @@ pub(crate) fn err(code: &'static str, status: u16, hint: impl Into<String>) -> S
     SidecarError::new(code, status, hint)
 }
 
+/// A git step K2 would run for a fenced agent's passport (`what`: a
+/// worktree for `sidecar new --worktree`, Land): 403 `fenced_agent_git`,
+/// never a card. A person, or an agent without the fence, goes
+/// on to the usual checks.
+pub(crate) fn fenced_agent_refusal(caller: &Caller, what: &str) -> Option<SidecarError> {
+    let Caller::Agent(a) = caller else { return None };
+    crate::agent_isolation::is_fenced(&a.project_id)
+        .then(|| err(crate::agent_isolation::FENCED_GIT, 403, crate::agent_isolation::fenced_git_hint(what)))
+}
+
+/// [`fenced_agent_refusal`] for `sidecar new --worktree`.
+pub(crate) fn fenced_worktree_refusal(caller: &Caller) -> Option<SidecarError> {
+    fenced_agent_refusal(caller, "a worktree")
+}
+
 /// 413 for an over-cap body; the caller closes the socket (SC42).
 pub fn too_large(path: &str) -> CliResponse {
     let limit = if path == "/cli/sidecar/new" {
@@ -866,6 +881,13 @@ fn handle_new(
         ));
     }
     let make_worktree = want_worktree && matches!(plan, Plan::New);
+    // A fenced agent's worktrees are its own, made in its own terminal:
+    // K2 doesn't run git's checkout for it.
+    if make_worktree {
+        if let Some(e) = fenced_worktree_refusal(caller) {
+            return Err(e);
+        }
+    }
     if make_worktree {
         let open = {
             let db = k2_core::db::shared();
@@ -911,7 +933,7 @@ fn handle_new(
     // git. Rolled back (worktree to the Trash, branch, row and name gone)
     // if anything fails before the sidecar runs.
     let mut new_wt = if make_worktree {
-        Some(crate::sidecar_worktree::NewWorktree::create(&ws, &slug, base.as_deref())?)
+        Some(crate::sidecar_worktree::NewWorktree::create(&ws, &slug, base.as_deref(), Some(caller.display()))?)
     } else {
         None
     };
@@ -2609,6 +2631,32 @@ mod archive_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `sidecar new --worktree` from a fenced agent's passport is refused
+    /// (`fenced_agent_git`, 403); an unfenced agent and a person go on (the
+    /// bite: the fence is what refuses it).
+    #[test]
+    fn a_fenced_agents_worktree_sidecar_is_refused() {
+        let _db = k2_core::db::scoped_for_test();
+        let (off, on) = (uuid::Uuid::new_v4().to_string(), uuid::Uuid::new_v4().to_string());
+        {
+            let db = k2_core::db::shared();
+            let conn = db.lock();
+            for (id, mode) in [(&off, "off"), (&on, "fence")] {
+                conn.execute("INSERT INTO projects (id, name, path) VALUES (?1, ?2, ?3)", rusqlite::params![id, format!("wt-{mode}"), format!("/fixture/{id}")]).unwrap();
+                conn.execute("UPDATE projects SET isolation_mode = ?1 WHERE id = ?2", rusqlite::params![mode, id]).unwrap();
+            }
+        }
+        let agent = |id: &str| Caller::Agent(AgentCaller { project_id: id.to_string(), map_key: None, args: Vec::new(), sandboxed: false });
+        let e = fenced_worktree_refusal(&agent(&on)).expect("a fenced agent's worktree is refused");
+        assert_eq!((e.code, e.status), (crate::agent_isolation::FENCED_GIT, 403), "{}", e.hint);
+        assert!(fenced_worktree_refusal(&agent(&off)).is_none(), "an unfenced agent goes on");
+        assert!(fenced_worktree_refusal(&Caller::Owner).is_none(), "a person goes on");
+        // Land (handle_land asks the same before its land_needs_person card).
+        let e = fenced_agent_refusal(&agent(&on), "Land").expect("a fenced agent's Land is refused");
+        assert_eq!((e.code, e.status), (crate::agent_isolation::FENCED_GIT, 403), "{}", e.hint);
+        assert!(fenced_agent_refusal(&agent(&off), "Land").is_none(), "unfenced: the land_needs_person card, as before");
+    }
 
     #[test]
     fn created_by_display_forms() {

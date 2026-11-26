@@ -345,6 +345,35 @@ fn agent_routes_are_scoped_to_the_own_workspace() {
     assert!(!crate::session_token::is_agent_verb("/cli/git/merge-branch"));
 }
 
+/// A hired agent's repo is K2-made only while its settings are what K2
+/// made. A filter named afterwards in its own `.git/config` (with a
+/// `.gitattributes`), then a stage through its passport: refused (409
+/// `git_config_runs_programs`), nothing runs. Bite: with a record that
+/// holds whatever the config says, the same stage runs it.
+#[cfg(unix)]
+#[test]
+fn a_program_named_later_in_a_hired_repo_is_refused_on_the_agents_stage() {
+    let _home = k2_core::test_env::TempHome::new();
+    k2_core::db::init_for_tests();
+    let d = tmp("hired");
+    std::fs::write(d.join("a.txt"), "a\n").expect("a");
+    let step = k2_core::hire::git_init::run(&s(&d), false, true);
+    assert_eq!(step.status, "done", "{step:?}");
+    let mark = tmp("hired-marks").join("ran");
+    git(&d, &["config", "filter.x.clean", &format!("touch '{}'; cat", mark.display())]);
+    std::fs::write(d.join(".gitattributes"), "*.txt filter=x\n").expect("attrs");
+    let own = s(&d);
+    let r = handle_agent_route("/cli/git/stage", true, &params(&[]), br#"{"filePath":"a.txt"}"#, &own);
+    assert_eq!(r.status, "409 Conflict", "{}", r.body);
+    assert_eq!(json(&r)["code"], "git_config_runs_programs", "{}", r.body);
+    assert!(!mark.exists(), "the filter named afterwards never ran");
+
+    k2_core::git_write_guard::record_k2_made_as_is_for_tests(&d);
+    let r = handle_agent_route("/cli/git/stage", true, &params(&[]), br#"{"filePath":"a.txt"}"#, &own);
+    assert_eq!(r.status, "200 OK", "bite: {}", r.body);
+    assert!(mark.exists(), "bite: under a record that ignores the settings the filter ran");
+}
+
 #[test]
 fn cell_git_routes_take_only_a_branch_tag_or_commit_id_for_base() {
     let d = repo("agent-base");
@@ -589,6 +618,49 @@ fn create_worktree_route_needs_its_own_workspace() {
     assert!(Path::new(&path).join("a.txt").is_file(), "worktree checked out");
 }
 
+/// A fenced agent's passport never gets a worktree from K2: the
+/// create-worktree route (new branch and existing branch) and the
+/// work-item delegate answer 403 `fenced_agent_git` before anything is
+/// made. Bite: the same requests from an unfenced passport get the answer
+/// they always got.
+#[test]
+fn a_fenced_passport_gets_no_worktree_from_the_route_or_the_delegate() {
+    let fenced = repo("fenced-wt");
+    let fenced_id = register(&fenced);
+    let open = repo("open-wt");
+    let open_id = register(&open);
+    {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        conn.execute("UPDATE projects SET isolation_mode = 'fence' WHERE id = ?1", rusqlite::params![fenced_id]).expect("fence on");
+        conn.execute("UPDATE projects SET isolation_mode = 'off' WHERE id = ?1", rusqlite::params![open_id]).expect("fence off");
+    }
+    let as_passport = |ws: &str, f: &dyn Fn() -> CliResponse| {
+        let p = crate::session_token::HookPrincipal { workspace_uuid: ws.to_string(), agent_address: "a".into() };
+        crate::caller_workspace::with_request_principal(Some(p), f)
+    };
+    for (branch, existing) in [("feature/f", false), ("side", true)] {
+        let body = serde_json::json!({ "projectPath": s(&fenced), "branch": branch, "projectId": fenced_id, "existingBranch": existing });
+        let r = as_passport(&fenced_id, &|| post("/cli/git/create-worktree", body.clone()));
+        assert_eq!(r.status, "403 Forbidden", "{branch}: {}", r.body);
+        assert_eq!(code(&r), crate::agent_isolation::FENCED_GIT);
+    }
+    assert!(!fenced.join(".worktrees").exists() && !fenced.join(".gitignore").exists(), "nothing was made");
+    let r = as_passport(&open_id, &|| {
+        post("/cli/git/create-worktree", serde_json::json!({ "projectPath": s(&open), "branch": "feature/o", "projectId": open_id }))
+    });
+    assert_eq!(r.status, "200 OK", "bite: unfenced, the route answers as always: {}", r.body);
+
+    // The delegate (params stamped with the passport's workspace).
+    let stamped = |ws: &str| params(&[("target", "worker"), ("file", "/nowhere/task.md"), ("project_id", ws), (crate::caller_workspace::PRINCIPAL_BOUND_KEY, "1")]);
+    let r = crate::agents_routes::handle_agents_delegate(&stamped(&fenced_id), &s(&fenced));
+    assert_eq!(r.status, "403 Forbidden", "{}", r.body);
+    assert_eq!(code(&r), crate::agent_isolation::FENCED_GIT);
+    let r = crate::agents_routes::handle_agents_delegate(&stamped(&open_id), &s(&open));
+    assert_eq!(r.status, "400 Bad Request", "bite: unfenced, the delegate answers as always: {}", r.body);
+    assert!(r.body.contains("delegate failed"), "{}", r.body);
+}
+
 // ── workspace rows: only this workspace's worktree rows ─────────────
 
 /// A worktree row for `project_id` at `path` (which need not exist).
@@ -706,6 +778,23 @@ fn repo_programs_need_trust_on_the_wire() {
         assert!(r.body.contains("filter.x.smudge") && !r.body.contains("secret-value"), "{route}: {}", r.body);
     }
     assert_eq!(std::fs::read_to_string(d.join("a.txt")).expect("a"), "one\nTWO\n", "nothing was discarded");
+
+    // A new worktree (new branch or an existing one) is refused
+    // the same way, before `.worktrees` or `.gitignore` is touched, and the
+    // answer carries the folder's trust ask.
+    let id = register(&d);
+    for (branch, existing) in [("feature/z", false), ("side", true)] {
+        let r = post(
+            "/cli/git/create-worktree",
+            serde_json::json!({ "projectPath": ws, "branch": branch, "projectId": id, "existingBranch": existing }),
+        );
+        assert_eq!(r.status, "409 Conflict", "create-worktree {branch}: {}", r.body);
+        let j = json(&r);
+        assert_eq!(j["code"], "git_config_runs_programs", "{}", r.body);
+        assert!(r.body.contains("filter.x.smudge") && !r.body.contains("secret-value"), "{}", r.body);
+        assert!(j["trust"].is_object(), "the trust ask rides along: {}", r.body);
+    }
+    assert!(!d.join(".worktrees").exists() && !d.join(".gitignore").exists(), "nothing was made");
 }
 
 #[test]

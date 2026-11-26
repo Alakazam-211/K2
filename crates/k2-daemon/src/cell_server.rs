@@ -918,8 +918,8 @@ mod unix_impl {
             // comes from the passport, never the request; the handler
             // refuses a path (or repo) outside it with 403.
             p if crate::git_routes::is_agent_route(p) => {
-                let own = match crate::caller_workspace::resolve_caller_workspace(Some(principal), None) {
-                    Ok(c) => c.path,
+                let caller = match crate::caller_workspace::resolve_caller_workspace(Some(principal), None) {
+                    Ok(c) => c,
                     Err(e) => {
                         return (
                             "403 Forbidden".to_string(),
@@ -928,6 +928,14 @@ mod unix_impl {
                         )
                     }
                 };
+                // A fenced agent's git writes are its own, in its own
+                // terminal: K2 doesn't run them for it.
+                if is_post {
+                    if let Some(r) = crate::agent_isolation::fenced_git_write_refusal(p, &caller.workspace_uuid) {
+                        return from_cli(r);
+                    }
+                }
+                let own = caller.path;
                 let actor = crate::routes::http::agent_actor_label(principal);
                 from_cli(crate::git_routes::handle_agent_route_as(p, is_post, params, body, &own, &actor))
             }

@@ -27,6 +27,7 @@
 use std::path::{Path, PathBuf};
 
 pub mod diff;
+pub mod patch;
 pub mod status;
 
 /// Why a repository couldn't be opened.

@@ -1,5 +1,5 @@
 # Written by {product} when this agent was hired. It keeps {product}'s private and
-# temporary files out of the repo; the agent's own work (.k2/agent/ROLE.md,
+# temporary files, and common secret files, out of the repo; the agent's own work (.k2/agent/ROLE.md,
 # .k2/wiki/, .k2/context/, .k2/skills/, .k2/heartbeats/, PROJECT.md) stays
 # in. Edit it as you like: {product} never writes it again.
 
@@ -25,6 +25,15 @@
 
 # Live lists of the people, connections and heartbeats on this server
 /.k2/context/catalog/*-roster.md
+# {product} writes these from the rosters too (local folders, other servers' addresses)
+/AGENTS.md
+/.k2/AGENTS.md
+
+# Common secret files
+.env*
+!.env.example
+*.pem
+*.key
 
 # {product}'s temporary and runtime files
 /.k2/tmp/

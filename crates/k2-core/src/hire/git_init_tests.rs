@@ -45,6 +45,14 @@ const PRIVATE: &[&str] = &[
     ".k2/.unification-0.37.0-done",
     ".k2/agent/.ROLE.md.k2-tmp.1.2.3",
     ".k2/.AGENTS.md.k2-tmp.1.2.3",
+    // The composed AGENTS.md files hold the rosters (local folders,
+    // other servers' addresses); common secret files.
+    ".k2/AGENTS.md",
+    "AGENTS.md",
+    ".env",
+    ".env.local",
+    "certs/server.pem",
+    "deploy/id.key",
 ];
 
 /// The agent's own work, and what K2 makes from it, which stay in.
@@ -59,9 +67,8 @@ const KEPT: &[&str] = &[
     ".k2/heartbeats/digest/WAKEUP.md",
     ".k2/db/migrations/0001_init.sql",
     ".k2/PROJECT.md",
-    ".k2/AGENTS.md",
     ".k2/ci.toml",
-    "AGENTS.md",
+    ".env.example",
     "notes.md",
 ];
 
@@ -291,4 +298,40 @@ fn the_dry_runs_plan_the_step_and_write_nothing() {
     r2.no_git = false;
     r2.dry_run = true;
     assert_eq!(row(&apply(&r2, &HireCaller::Owner).expect("dry run")), ("skip", Some(ALREADY_A_WORKSPACE.into())));
+}
+
+/// A hire's repo is made with no template (`--template=`: no
+/// hooks copied from a global `init.templateDir`) and recorded as K2-made;
+/// a rollback forgets the record, so a repo made at the same path later
+/// (even byte for byte the same) never inherits it. Bite: a folder removed
+/// without forgetting leaves the record for the next repo there.
+#[test]
+fn a_rollback_forgets_the_k2_made_record_and_no_template_is_used() {
+    let home = setup();
+    let tpl = home.path().join("tpl");
+    fs::create_dir_all(tpl.join("hooks")).expect("template");
+    fs::write(tpl.join("hooks").join("post-checkout"), "#!/bin/sh\nexit 0\n").expect("hook");
+    fs::write(home.path().join(".gitconfig"), format!("[init]\n\ttemplateDir = {}\n", tpl.display())).expect("global");
+    let path = home.path().join("agents").join(uniq("rollback"));
+    fs::create_dir_all(&path).expect("mkdir");
+    assert_eq!(run(&s(&path), false, true).status, "done");
+    assert!(!path.join(".git").join("hooks").join("post-checkout").exists(), "no template copied");
+    let k2_made = |p: &Path| crate::git_write_guard::is_k2_made(&crate::gitx::open(p).expect("open"));
+    assert!(k2_made(&path));
+    let plain_init = |p: &Path| {
+        fs::create_dir_all(p).expect("mkdir");
+        fx::git(p, &["init", "-q", "--template=", "-b", "main"]);
+    };
+
+    crate::hire::apply::trash_created_folder(&path).expect("rollback");
+    plain_init(&path);
+    assert!(!k2_made(&path), "a later repo at the same path isn't K2-made");
+
+    // Bite: removed without forgetting, the record carries over.
+    let other = home.path().join("agents").join(uniq("bite"));
+    fs::create_dir_all(&other).expect("mkdir");
+    assert_eq!(run(&s(&other), false, true).status, "done");
+    fs::remove_dir_all(&other).expect("rm");
+    plain_init(&other);
+    assert!(k2_made(&other), "bite: without forgetting, the next repo there inherits the record");
 }

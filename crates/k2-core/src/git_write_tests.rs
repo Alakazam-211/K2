@@ -503,12 +503,31 @@ fn clean_and_k2_made_repos_need_no_trust_but_a_copy_does() {
     write(&made, ".gitattributes", "*.txt filter=x\n");
     write(&made, "a.txt", "a\n");
     init_repo(s(&made)).expect("K2's own init");
-    fx::git(&made, &["config", "user.name", "K2 Test"]);
-    fx::git(&made, &["config", "user.email", "k2-test@example.com"]);
+    assert!(crate::git_write_guard::is_k2_made(&crate::gitx::open(&made).expect("open")), "K2 made it");
+    stage_file(s(&made), "a.txt").expect("K2 made this repo here, naming no program");
+
+    // A program named in a K2-made repo's config afterwards (by an agent in
+    // its own hired repo) loses the record: refused, nothing runs.
     let marks = fx::tmp("guard-made-marks");
     let prog = marker_prog(&marks, "filter");
     fx::git(&made, &["config", "filter.x.clean", &prog]);
-    stage_file(s(&made), "a.txt").expect("K2 made this repo here");
+    write(&made, "a.txt", "changed\n");
+    assert!(!crate::git_write_guard::is_k2_made(&crate::gitx::open(&made).expect("open")), "its settings changed");
+    let e = stage_file(s(&made), "a.txt").expect_err("a program named afterwards in a K2-made repo needs trust");
+    assert_needs_trust(&e, &["filter.x.clean"], &prog);
+    assert!(ran(&marks).is_empty(), "nothing ran: {:?}", ran(&marks));
+    // A fresh mark never covers a config that names a program.
+    crate::git_write_guard::mark_k2_made(&made);
+    assert!(stage_file(s(&made), "a.txt").is_err(), "re-marking doesn't cover it");
+    assert!(ran(&marks).is_empty());
+    // Bite: a record that holds whatever the config says now lets the
+    // program run.
+    crate::git_write_guard::record_k2_made_as_is_for_tests(&made);
+    stage_file(s(&made), "a.txt").expect("a record that ignores the settings lets it through");
+    assert!(!ran(&marks).is_empty(), "bite: the filter ran under a record that ignores the settings");
+    // Retire / rollback forget the record.
+    crate::git_write_guard::forget_k2_made(&made);
+    assert!(!crate::git_write_guard::is_k2_made(&crate::gitx::open(&made).expect("open")), "forgotten");
 
     let copy = fx::tmp("guard-copy").join("repo");
     let out = std::process::Command::new("cp").arg("-R").arg(&made).arg(&copy).output().expect("cp");

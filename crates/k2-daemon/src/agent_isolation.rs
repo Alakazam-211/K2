@@ -43,6 +43,67 @@ pub const WHOIS_ROUTE: &str = "/cli/agent-whois";
 /// The CLI's mark on a request it used to send over loopback TCP.
 pub const VIA_TCP_HEADER: &str = "x-k2-via-tcp";
 
+// ── git a fenced agent asks K2 to run ───────────────────────
+
+/// The refusal code when a fenced agent's passport asks K2 to run git in
+/// its workspace (a write, a worktree, the commit context). It can't be
+/// requested: the agent runs git itself, in its own terminal, inside its
+/// fence.
+pub const FENCED_GIT: &str = "fenced_agent_git";
+
+/// The words of [`FENCED_GIT`] for `what` (`stage`, `a worktree` …).
+pub fn fenced_git_hint(what: &str) -> String {
+    format!(
+        "this agent's folder fence is on, so {} doesn't run git for it ({what}); run git in the agent's own terminal, inside its fence",
+        k2_core::brand::PRODUCT_NAME
+    )
+}
+
+/// Is `ws` (a passport's workspace) fenced? An unreadable fence counts as
+/// fenced ([`workspace_and_fence`]).
+pub fn is_fenced(ws: &str) -> bool {
+    workspace_and_fence(ws).1
+}
+
+/// The cell socket's git routes K2 answers by running git in the
+/// workspace: every write (stage, unstage, stage-all, commit, discard,
+/// init). Reads (snapshot, diff) are gix; notes and open-changes run no git.
+pub const AGENT_GIT_WRITES: &[&str] =
+    &["/cli/git/stage", "/cli/git/unstage", "/cli/git/stage-all", "/cli/git/commit", "/cli/git/discard", "/cli/git/init"];
+
+/// 403 [`FENCED_GIT`] when a fenced agent's passport (workspace `ws`)
+/// asks for one of [`AGENT_GIT_WRITES`]; `None` otherwise.
+pub fn fenced_git_write_refusal(path: &str, ws: &str) -> Option<crate::cli_response::CliResponse> {
+    if !AGENT_GIT_WRITES.contains(&path) || !is_fenced(ws) {
+        return None;
+    }
+    let what = path.trim_start_matches("/cli/git/");
+    Some(fenced_git_response(what))
+}
+
+/// 403 [`FENCED_GIT`] when this request carries a fenced agent's passport
+/// (the request-bound principal, else the server's stamp on `params`):
+/// for routes a person reaches but a passport might too (the commit
+/// context, the create-worktree route, the work-item delegate). `None`:
+/// a person's request, or an unfenced agent's.
+pub fn fenced_passport_refusal(params: Option<&std::collections::HashMap<String, String>>, what: &str) -> Option<crate::cli_response::CliResponse> {
+    let ws = crate::caller_workspace::request_principal().map(|p| p.workspace_uuid).or_else(|| {
+        params
+            .filter(|p| p.contains_key(crate::caller_workspace::PRINCIPAL_BOUND_KEY))
+            .and_then(|p| p.get("project_id").cloned())
+    })?;
+    is_fenced(&ws).then(|| fenced_git_response(what))
+}
+
+/// The 403 body for [`FENCED_GIT`].
+pub fn fenced_git_response(what: &str) -> crate::cli_response::CliResponse {
+    crate::cli_response::CliResponse {
+        status: "403 Forbidden",
+        content_type: "application/json",
+        body: serde_json::json!({ "error": fenced_git_hint(what), "code": FENCED_GIT }).to_string(),
+    }
+}
+
 // ── spawn ─────────────────────────────────────────────────────────────
 
 /// The agent's workspace folder and whether its owner turned the folder
@@ -1082,6 +1143,35 @@ mod tests {
             for reads in ["adopt_survivors(", "workspace_and_fence(", "fence_for_adopt(", "db::shared(", "db::try_shared("] {
                 assert!(!b.contains(reads), "{f} runs before the database opens and must not call {reads}");
             }
+        }
+    }
+
+    /// A fenced agent's passport never gets K2's git: its git writes on the
+    /// cell socket, the commit context (`/cli/commit`, before any card)
+    /// are refused (`fenced_agent_git`); its reads are not. Unfenced, the
+    /// same requests go on as before (the bite: the fence is what stops
+    /// them).
+    #[test]
+    fn a_fenced_passport_gets_no_git_from_k2() {
+        let _db = k2_core::db::scoped_for_test();
+        let (off, on) = (uuid::Uuid::new_v4().to_string(), uuid::Uuid::new_v4().to_string());
+        {
+            let db = k2_core::db::shared();
+            let conn = db.lock();
+            for (id, mode) in [(&off, "off"), (&on, "fence")] {
+                conn.execute("INSERT INTO projects (id, name, path) VALUES (?1, ?2, ?3)", rusqlite::params![id, format!("git-{mode}"), format!("/fixture/{id}")]).unwrap();
+                conn.execute("UPDATE projects SET isolation_mode = ?1 WHERE id = ?2", rusqlite::params![mode, id]).unwrap();
+            }
+        }
+        for w in AGENT_GIT_WRITES {
+            let r = fenced_git_write_refusal(w, &on).unwrap_or_else(|| panic!("{w}: a fenced passport's git write is refused"));
+            assert_eq!(r.status, "403 Forbidden");
+            let v: serde_json::Value = serde_json::from_str(&r.body).unwrap();
+            assert_eq!(v["code"], FENCED_GIT, "{}", r.body);
+            assert!(fenced_git_write_refusal(w, &off).is_none(), "{w}: unfenced goes on as before");
+        }
+        for read in ["/cli/git/snapshot", "/cli/git/diff-file", "/cli/git/open-changes", "/cli/git/notes/resolve"] {
+            assert!(fenced_git_write_refusal(read, &on).is_none(), "{read} runs no git");
         }
     }
 

@@ -209,6 +209,19 @@ pub(crate) fn key_hire_door(p: &k2_core::api_keys::ApiPrincipal) -> KeyHireDoor 
     KeyHireDoor { limits, legacy }
 }
 
+/// A `git-init` skip that names the repository holding the hire folder,
+/// without the path (for an API key's answer).
+fn redact_repo_path(mut s: k2_core::hire::converge::StepReport) -> k2_core::hire::converge::StepReport {
+    if s.step == k2_core::hire::git_init::STEP {
+        if let Some(r) = s.reason.as_deref() {
+            if r.starts_with("already inside a repo at ") || r.starts_with("a git repository holds ") {
+                s.reason = Some("already inside a repo".to_string());
+            }
+        }
+    }
+    s
+}
+
 /// `POST /v1/w` — create or converge a workspace on the shared hire core.
 /// Does not spawn a PTY.
 ///
@@ -288,6 +301,13 @@ pub(crate) fn handle_v1_hire(principal: &V1Principal, body: &[u8]) -> CliRespons
     } else {
         crate::charter_compose_watch::resync_watches();
     }
+    // An API key's answer never names the repository above the hire
+    // folder (a path on this server outside the hire): only that one sat
+    // there. The owner sees the path.
+    let steps: Vec<k2_core::hire::converge::StepReport> = match principal {
+        V1Principal::Owner => out.steps.clone(),
+        V1Principal::Api(_) => out.steps.iter().cloned().map(redact_repo_path).collect(),
+    };
     let mut body = serde_json::json!({
         "ok": true,
         "path": out.path,
@@ -297,7 +317,7 @@ pub(crate) fn handle_v1_hire(principal: &V1Principal, body: &[u8]) -> CliRespons
         "changed": out.changed,
         // Each step done or skipped, with why (0.46.19: `git-init` says
         // when the folder already sat in a repo, or `git: false`).
-        "steps": out.steps,
+        "steps": steps,
     });
     if !out.wiki_notes.is_empty() {
         body["wiki"] = serde_json::json!({ "notes": out.wiki_notes });
@@ -519,6 +539,18 @@ pub(crate) fn handle_v1_context_regen(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An API key's answer says the hire folder sat in a repo,
+    /// never where that repo is; other reasons pass as they are.
+    #[test]
+    fn an_api_keys_git_init_skip_names_no_path() {
+        use k2_core::hire::converge::StepReport;
+        let step = |reason: &str| StepReport { step: k2_core::hire::git_init::STEP, status: "skipped", reason: Some(reason.into()) };
+        for r in ["already inside a repo at /home/me/big-repo", "a git repository holds /srv/x or a folder above it"] {
+            assert_eq!(redact_repo_path(step(r)).reason.as_deref(), Some("already inside a repo"), "{r}");
+        }
+        assert_eq!(redact_repo_path(step("no-git")).reason.as_deref(), Some("no-git"));
+    }
     use crate::routes::http::V1Principal;
     use std::fs;
     use std::path::PathBuf;

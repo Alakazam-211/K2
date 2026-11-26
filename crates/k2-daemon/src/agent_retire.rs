@@ -128,46 +128,57 @@ impl GitGuard {
     }
 }
 
-fn run_git(dir: &str, args: &[&str]) -> Option<String> {
-    k2_core::git_safe::command()
-        .arg("-C")
-        .arg(dir)
-        .args(args)
-        .output()
-        .ok()
-        .and_then(|o| {
-            if o.status.success() {
-                Some(String::from_utf8_lossy(&o.stdout).trim().to_string())
-            } else {
-                None
-            }
-        })
+/// The lines `git status --porcelain` would print for the repository at
+/// `path`, read with gix (`git status` ran the repository's
+/// filters), and how far HEAD is ahead of its upstream (`None`: detached,
+/// unborn, no upstream, or unreadable). `None` overall when the
+/// repository can't be read.
+fn read_git_state(path: &str) -> Option<(usize, Option<usize>)> {
+    use k2_core::gitx;
+    let repo = gitx::discover(path).ok()?;
+    let opts = gitx::status::Options { untracked: gitx::status::Untracked::Collapsed, staged_renames: true, submodules: true };
+    let lines = gitx::status::statuses(&repo, opts).ok()?.len();
+    let head = gitx::head_info(&repo);
+    let ahead = match (head.branch.as_deref(), head.oid, head.detached || head.unborn) {
+        (Some(branch), Some(oid), false) => {
+            gitx::upstream_of(&repo, branch).and_then(|(_, up)| gitx::ahead_behind(&repo, oid, up)).map(|(ahead, _)| ahead)
+        }
+        _ => None,
+    };
+    Some((lines, ahead))
 }
 
 fn evaluate_git_guard(path: &str) -> GitGuard {
     if !Path::new(path).join(".git").exists() {
         return GitGuard::default(); // not a repo — no git guard
     }
-    let status = run_git(path, &["status", "--porcelain"]);
-    let uncommitted_files = status
-        .as_deref()
-        .map(|out| out.lines().filter(|l| !l.trim().is_empty()).count())
-        .unwrap_or(0);
-    // `.git` exists but `git status` itself failed → we can't prove
+    let state = read_git_state(path);
+    let uncommitted_files = state.map(|(n, _)| n).unwrap_or(0);
+    // `.git` exists but the status itself failed → we can't prove
     // anything about the tree; bias to refusal via the unknown-unpushed
-    // channel (None). Otherwise ask how far ahead of upstream we are —
-    // any failure there (detached / no upstream / unborn HEAD) is the
+    // channel (None). Otherwise how far ahead of upstream we are — any
+    // failure there (detached / no upstream / unborn HEAD) is the
     // documented unknown ⇒ refuse case.
-    let unpushed_commits = if status.is_some() {
-        run_git(path, &["rev-list", "--count", "@{upstream}..HEAD"])
-            .and_then(|out| out.parse::<usize>().ok())
-    } else {
-        None
-    };
-    // Fail closed: a repo that can't be opened, or whose remotes can't be
-    // listed, is guarded.
-    let k2_made = k2_core::gitx::open(path).is_ok_and(|r| k2_core::git_write_guard::is_k2_made(&r));
-    let local_only = k2_made && run_git(path, &["remote"]).is_some_and(|out| out.trim().is_empty());
+    // The repo is read from the folder's own `.git` directory only. A `.git`
+    // file or link points anywhere (another repo with nothing unpushed, or
+    // one K2 made), so its unpushed count is unknown (guarded), and it is
+    // never local-only.
+    let own_git_dir = std::fs::symlink_metadata(Path::new(path).join(".git")).is_ok_and(|m| m.is_dir());
+    let unpushed_commits = if own_git_dir { state.and_then(|(_, ahead)| ahead) } else { None };
+    // Fail closed: a repo that can't be opened is guarded. Its remotes are
+    // read from its config with gix (the names `git remote` lists).
+    let want = dunce::canonicalize(Path::new(path).join(".git")).ok();
+    let local_only = k2_core::gitx::open(path).is_ok_and(|r| {
+        if !own_git_dir || want.is_none() || dunce::canonicalize(r.common_dir()).ok() != want {
+            return false;
+        }
+        let has_remote = r
+            .config_snapshot()
+            .plumbing()
+            .sections_by_name("remote")
+            .is_some_and(|mut it| it.any(|sec| sec.header().subsection_name().is_some()));
+        k2_core::git_write_guard::is_k2_made(&r) && !has_remote
+    });
     GitGuard {
         present: true,
         uncommitted_files,
@@ -567,6 +578,9 @@ pub fn handle_agent_retire(body: &[u8]) -> CliResponse {
     // 5. Archive move — LAST, so a failure here leaves a fully
     //    deregistered agent with its folder intact in place.
     if actions[4]["status"] == "pending" {
+        // A repo K2 made here stops counting as K2-made: whatever is at
+        // this path later never inherits the record.
+        k2_core::git_write_guard::forget_k2_made(Path::new(&path));
         let move_res = (|| -> Result<(), String> {
             if let Some(parent) = dest.parent() {
                 std::fs::create_dir_all(parent)
@@ -724,6 +738,37 @@ mod tests {
         assert!(dir.is_dir());
 
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// A `.git` file pointing at another repo (one K2 made, with
+    /// no remote) never makes the folder local-only, and its unpushed
+    /// count is unknown: the retire is held.
+    #[test]
+    fn retire_git_guard_reads_only_the_folders_own_git_dir() {
+        let _home = k2_core::test_env::TempHome::new();
+        let name = unique_name("gitptr");
+        let (path, dir) = temp_workspace("gitptr");
+        let _id = insert_project(&name, &path);
+        let (other, other_dir) = temp_workspace("gitptr-target");
+        k2_core::git::init_repo_on(&other, Some("main")).expect("K2's own git init");
+        std::fs::write(dir.join(".git"), format!("gitdir: {}\n", other_dir.join(".git").display())).unwrap();
+        std::fs::write(dir.join("notes.md"), "wip").unwrap();
+        let resp = handle_agent_retire(&body(&name, false, true, ""));
+        assert_eq!(resp.status, "409 Conflict", "a pointer is guarded: {}", resp.body);
+        let v: serde_json::Value = serde_json::from_str(&resp.body).unwrap();
+        assert_eq!(v["guards"]["git"]["localOnly"], false, "{v}");
+        assert!(v["guards"]["git"]["unpushedCommits"].is_null(), "{v}");
+        // Bite: through the pointer, the repo is one K2 made with no remote,
+        // so a check of "K2-made and no remote, wherever `.git` leads" would
+        // let this retire through.
+        let through = k2_core::gitx::open(&path).expect("the pointer opens the other repo");
+        assert!(k2_core::git_write_guard::is_k2_made(&through), "bite: the pointer leads to a K2-made repo");
+        assert!(
+            through.config_snapshot().plumbing().sections_by_name("remote").is_none(),
+            "bite: with no remote: that check would call it local-only"
+        );
+        std::fs::remove_dir_all(&dir).ok();
+        std::fs::remove_dir_all(&other_dir).ok();
     }
 
     /// 0.46.19: a hire's own repo (K2 made it, no remote) doesn't hold a

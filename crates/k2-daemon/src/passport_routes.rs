@@ -353,6 +353,12 @@ pub(crate) const COMMIT_NEEDS_PERSON: &str = "commit_needs_person";
 /// A merge is `Some(403 merge_needs_person)`, naming the branch. Each
 /// refusal is taught by its permission card, which a person allows.
 fn needs_person(path: &str, params: &HashMap<String, String>, principal: &HookPrincipal) -> Option<CliResponse> {
+    // A fenced agent's commit is its own, in its own terminal: K2 doesn't
+    // gather the commit context or start the commit for it, and a person
+    // can't allow it on a card.
+    if matches!(path, "/cli/commit" | "/cli/commit-merge") && crate::agent_isolation::is_fenced(&principal.workspace_uuid) {
+        return Some(crate::agent_isolation::fenced_git_response("the commit context"));
+    }
     let error = match path {
         "/cli/commit" => serde_json::json!({
             "code": COMMIT_NEEDS_PERSON,
@@ -848,6 +854,34 @@ fn own_only(hint: &str) -> CliResponse {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A fenced agent's `k2 commit` is refused before any card
+    /// (`fenced_agent_git`: K2 doesn't gather the commit context for it);
+    /// unfenced it is the person's step it always was (the bite).
+    #[test]
+    fn a_fenced_passports_commit_is_refused_before_any_card() {
+        let _db = k2_core::db::scoped_for_test();
+        let (off, on) = (uuid::Uuid::new_v4().to_string(), uuid::Uuid::new_v4().to_string());
+        {
+            let db = k2_core::db::shared();
+            let conn = db.lock();
+            for (id, mode) in [(&off, "off"), (&on, "fence")] {
+                conn.execute("INSERT INTO projects (id, name, path) VALUES (?1, ?2, ?3)", rusqlite::params![id, format!("commit-{mode}"), format!("/fixture/{id}")]).unwrap();
+                conn.execute("UPDATE projects SET isolation_mode = ?1 WHERE id = ?2", rusqlite::params![mode, id]).unwrap();
+            }
+        }
+        let code = |ws: &str, path: &str| -> String {
+            let p = HookPrincipal { workspace_uuid: ws.to_string(), agent_address: "a".into() };
+            let r = needs_person(path, &HashMap::new(), &p).expect("refused");
+            let v: serde_json::Value = serde_json::from_str(&r.body).unwrap();
+            v["code"].as_str().or_else(|| v["error"]["code"].as_str()).unwrap_or_default().to_string()
+        };
+        for path in ["/cli/commit", "/cli/commit-merge"] {
+            assert_eq!(code(&on, path), crate::agent_isolation::FENCED_GIT, "{path}");
+        }
+        assert_eq!(code(&off, "/cli/commit"), COMMIT_NEEDS_PERSON, "unfenced: a person's step, as before");
+        assert_eq!(code(&off, "/cli/commit-merge"), MERGE_NEEDS_PERSON);
+    }
 
     #[test]
     fn routes_are_sorted_unique_and_classified() {

@@ -150,7 +150,7 @@ FLAGS
                           A folder already inside a repo is skipped by itself
                           (git-init: already inside a repo at <path>); a re-run
                           on an existing agent never adds one.
-  --fanout               Plant leftover harness names (CLAUDE.md, GEMINI.md,
+  --fanout                Plant leftover harness names (CLAUDE.md, GEMINI.md,
                           AGENT.md, …). Off by default.
   --launch                Start the agent's session after provisioning. A
                           template agent says hello on its Thread the first

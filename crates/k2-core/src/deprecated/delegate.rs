@@ -174,8 +174,15 @@ pub fn k2_agents_delegate(
     let full_slug = item.filename.trim_end_matches(".md");
     let task_slug = shorten_slug(full_slug, 40);
     let branch_name = format!("agent/{}/{}", target_agent, task_slug);
-    let worktree = crate::git::create_worktree(&project_path, &branch_name)
-        .map_err(|e| format!("Failed to create worktree: {}", e))?;
+    // A typed refusal (`git_config_runs_programs`: trust the workspace
+    // first) keeps its code at the front, so the route can answer it.
+    let worktree = crate::git::create_worktree(&project_path, &branch_name).map_err(|e| {
+        if crate::git::refusal::code_of(&e).is_some() {
+            e
+        } else {
+            format!("Failed to create worktree: {}", e)
+        }
+    })?;
 
     // Register the worktree as a workspace in the DB so it appears
     // in the sidebar. Matches the git_create_worktree schema used by

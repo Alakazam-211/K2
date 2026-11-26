@@ -83,7 +83,10 @@ pub struct Options {
     /// renames only: libgit2's `find_similar` default).
     pub staged_renames: bool,
     /// Look inside submodules (a dirty submodule is WT_MODIFIED, as
-    /// configured by `submodule.<name>.ignore`); off skips them.
+    /// configured by `submodule.<name>.ignore`); off skips them. A
+    /// submodule's own work tree is read through [`crate::gitx`] too (its
+    /// filter and diff drivers removed), never by gix's built-in submodule
+    /// status, which would open it with its own config's drivers.
     pub submodules: bool,
 }
 
@@ -124,7 +127,12 @@ pub fn statuses_against(
     } else {
         gix::status::tree_index::TrackRenames::Disabled
     };
-    let submodules = opts.submodules.then_some(gix::status::Submodule::AsConfigured { check_dirty: true });
+    // gix compares a submodule's checked-out commit only (`Dirty`): its
+    // built-in look inside opens the submodule with its own config, filter
+    // drivers and all. K2 looks inside through the door below.
+    let submodules = opts
+        .submodules
+        .then_some(gix::status::Submodule::Given { ignore: gix::submodule::config::Ignore::Dirty, check_dirty: true });
     let mut platform = repo
         .status(gix::progress::Discard)
         .map_err(|e| e.to_string())?
@@ -199,7 +207,44 @@ pub fn statuses_against(
             gix::status::Item::IndexWorktree(Wt::Rewrite { .. }) => {}
         }
     }
+    if opts.submodules {
+        for path in dirty_submodules(repo, &by_path) {
+            let e = by_path.entry(path.clone()).or_insert(PathStatus { path, flags: Flags::default(), renamed_from: None });
+            e.flags.insert(Flags::WT_MODIFIED);
+        }
+    }
     Ok(by_path.into_values().collect())
+}
+
+/// Submodules (checked out, at the commit the index records) whose own work
+/// tree has changes, read through [`crate::gitx::open`] (no driver runs), as
+/// `submodule.<name>.ignore` says: `all` and `dirty` never look inside,
+/// `untracked` skips untracked files. Ones already reported are skipped.
+fn dirty_submodules(repo: &gix::Repository, seen: &BTreeMap<String, PathStatus>) -> Vec<String> {
+    use gix::submodule::config::Ignore;
+    let Some(workdir) = repo.workdir() else { return Vec::new() };
+    let Ok(Some(subs)) = repo.submodules() else { return Vec::new() };
+    let mut out = Vec::new();
+    for sm in subs {
+        let Ok(path) = sm.path() else { continue };
+        let rel = slash(path.as_ref());
+        if seen.get(&rel).is_some_and(|s| s.flags.contains(Flags::WT_MODIFIED)) {
+            continue;
+        }
+        let ignore = sm.ignore().ok().flatten().unwrap_or_default();
+        if matches!(ignore, Ignore::All | Ignore::Dirty) || !matches!(sm.index_id(), Ok(Some(_))) {
+            continue;
+        }
+        let rel_bstr: &gix::bstr::BStr = path.as_ref();
+        let Ok(sub_dir) = gix::path::from_bstr(rel_bstr) else { continue };
+        let Ok(inner) = super::open(workdir.join(sub_dir)) else { continue };
+        let untracked = if ignore == Ignore::Untracked { Untracked::None } else { Untracked::Collapsed };
+        let opts = Options { untracked, staged_renames: false, submodules: true };
+        if statuses(&inner, opts).is_ok_and(|rows| !rows.is_empty()) {
+            out.push(rel);
+        }
+    }
+    out
 }
 
 /// [`statuses_against`] HEAD.

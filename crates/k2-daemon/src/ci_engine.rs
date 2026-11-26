@@ -328,12 +328,28 @@ pub fn poll(o: &dyn Ops, w: &ci::WorkspaceRow, now: i64) {
             return;
         }
     }
+    // A fenced workspace's watch fetches nothing: it says why.
+    if crate::agent_isolation::is_fenced(&ws.id) {
+        let db = db();
+        let conn = db.lock();
+        let why = format!("{}: {}", crate::agent_isolation::FENCED_GIT, crate::agent_isolation::fenced_git_hint("CI's fetches"));
+        ci::set_polled(&conn, &ws.id, now, Some(&one_line(&why)));
+        return;
+    }
     let tips = match o.repo_root(Path::new(&ws.path)).and_then(|root| o.ls_remote(&root, &w.remote).map(|out| (root, out))) {
         Ok((root, out)) => (root, ci::tips_from_ls_remote(&out, &w.branches)),
         Err(e) => {
+            let said = one_line(&e);
+            // The repository names a program its transport would run: the
+            // watch says so, and the owner gets the folder's trust card
+            // (asked once per new refusal, not on every poll).
+            let needs_trust = k2_core::git::refusal::code_of(&e) == Some(k2_core::git::refusal::GIT_CONFIG_RUNS_PROGRAMS);
+            if needs_trust && w.last_error.as_deref() != Some(said.as_str()) {
+                let _ = crate::folder_trust::ask_for_git_programs(&ws.path, Some(&ws.id), Some("CI watch".to_string()));
+            }
             let db = db();
             let conn = db.lock();
-            ci::set_polled(&conn, &ws.id, now, Some(&one_line(&e)));
+            ci::set_polled(&conn, &ws.id, now, Some(&said));
             return;
         }
     };
@@ -485,7 +501,11 @@ pub struct Prepared {
 
 /// The commit here (fetched when missing), `.k2/ci.toml` at it, the checks
 /// asked for, and the statuses target.
-pub(crate) fn prepare(o: &dyn Ops, _ws: &Ws, root: &Path, s: &Start<'_>) -> Result<Prepared, Problem> {
+pub(crate) fn prepare(o: &dyn Ops, ws: &Ws, root: &Path, s: &Start<'_>) -> Result<Prepared, Problem> {
+    // A fenced workspace's repo is never fetched or read by K2's CI.
+    if crate::agent_isolation::is_fenced(&ws.id) {
+        return Err(problem(crate::agent_isolation::FENCED_GIT, 403, crate::agent_isolation::fenced_git_hint("CI's fetches")));
+    }
     if !ci::is_sha(s.sha) {
         return Err(problem(codes::NO_COMMIT, 400, format!("{} is not a full commit id", s.sha)));
     }
@@ -862,6 +882,33 @@ fn git(root: &Path) -> std::process::Command {
     k2_core::git_safe::git(root)
 }
 
+/// Before git talks to a remote from the workspace's repo (`ls-remote`,
+/// `fetch`): a transport runs what the repository's own config names
+/// (`core.sshCommand`, `remote.<x>.uploadpack`, a credential helper…), so
+/// in a workspace nobody trusted whose config names a program it is
+/// refused (`git_config_runs_programs`, [`k2_core::git_write_guard`]).
+fn transport_guard(root: &Path) -> Result<(), String> {
+    // A fenced workspace's repo is never fetched by K2, whoever
+    // turned the watch on or started the run.
+    let canonical = dunce::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+    let fenced = [root.to_path_buf(), canonical].iter().any(|p| {
+        crate::folder_trust::project_for_path(&p.to_string_lossy()).is_some_and(|(id, _)| crate::agent_isolation::is_fenced(&id))
+    });
+    if fenced {
+        return Err(format!(
+            "{}: {}",
+            crate::agent_isolation::FENCED_GIT,
+            crate::agent_isolation::fenced_git_hint("CI's fetches")
+        ));
+    }
+    k2_core::git_write_guard::check(root)
+}
+
+/// Before `fetch`: never into a submodule. A submodule's own config
+/// (`.git/modules/<name>/config`) names its own programs, which the
+/// repository-side check above doesn't read.
+const NO_SUBMODULE_FETCH_CONFIG: [&str; 4] = ["-c", "fetch.recurseSubmodules=false", "-c", "submodule.recurse=false"];
+
 impl Ops for Real {
     fn repo_root(&self, ws_path: &Path) -> Result<PathBuf, String> {
         k2_core::compute::sync::repo_root(ws_path)
@@ -871,6 +918,7 @@ impl Ops for Real {
         if !ci::valid_remote(remote) {
             return Err(format!("'{remote}' is not a git remote name"));
         }
+        transport_guard(root)?;
         let mut c = git(root);
         c.args(["ls-remote", "--heads", remote]);
         run_git(c, &format!("git ls-remote {remote}"))
@@ -890,8 +938,9 @@ impl Ops for Real {
         if !ci::valid_remote(remote) || !ok_what {
             return Err(format!("won't fetch '{what}' from '{remote}'"));
         }
+        transport_guard(root)?;
         let mut c = git(root);
-        c.args(["fetch", "--quiet", "--no-tags", "--no-write-fetch-head", remote, what]);
+        c.args(NO_SUBMODULE_FETCH_CONFIG).args(["fetch", "--no-recurse-submodules", "--quiet", "--no-tags", "--no-write-fetch-head", remote, what]);
         run_git(c, &format!("git fetch {remote}")).map(|_| ())
     }
 
@@ -955,8 +1004,10 @@ impl Ops for Real {
             return Err(format!("won't check '{sha}' on '{remote}' '{branch}'"));
         }
         let own = format!("refs/k2-ci/{branch}");
+        transport_guard(root)?;
         let mut c = git(root);
-        c.args(["fetch", "--quiet", "--no-tags", "--no-write-fetch-head", remote, &format!("+refs/heads/{branch}:{own}")]);
+        c.args(NO_SUBMODULE_FETCH_CONFIG)
+            .args(["fetch", "--no-recurse-submodules", "--quiet", "--no-tags", "--no-write-fetch-head", remote, &format!("+refs/heads/{branch}:{own}")]);
         run_git(c, &format!("git fetch {remote} {branch}"))?;
         let mut c = git(root);
         c.args(["merge-base", "--is-ancestor", sha, &own]);
@@ -1097,6 +1148,123 @@ impl Ops for Real {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// CI's own transports (`ls-remote`, `fetch`, the trusted
+    /// branch check) never run a program the workspace repo's own config
+    /// names (here `core.sshCommand`) while nobody trusted the folder: each
+    /// is refused (`git_config_runs_programs`), nothing runs. Bite: the same
+    /// `ls-remote` as plain hardened git runs the program.
+    #[cfg(unix)]
+    #[test]
+    fn a_repo_named_transport_program_never_runs_from_ci() {
+        let _home = k2_core::test_env::TempHome::new();
+        k2_core::db::init_for_tests();
+        let d = k2_core::git_fixture::init("ci-transport");
+        k2_core::git_fixture::write(&d, "a.txt", "a\n");
+        k2_core::git_fixture::commit_all(&d, "base");
+        let marks = k2_core::git_fixture::tmp("ci-transport-marks");
+        let mark = marks.join("ran");
+        let prog = marks.join("ssh.sh");
+        k2_core::test_env::write_executable(&prog, &format!("#!/bin/sh\n: > '{}'\nexit 1\n", mark.display()));
+        k2_core::git_fixture::git(&d, &["config", "remote.origin.url", "ssh://example.invalid/x.git"]);
+        k2_core::git_fixture::git(&d, &["config", "core.sshCommand", prog.to_str().expect("utf8")]);
+        let refused = |r: Result<(), String>| {
+            let e = r.expect_err("refused");
+            assert_eq!(k2_core::git::refusal::code_of(&e), Some(k2_core::git::refusal::GIT_CONFIG_RUNS_PROGRAMS), "{e}");
+        };
+        refused(Real.ls_remote(&d, "origin").map(|_| ()));
+        refused(Real.fetch(&d, "origin", "refs/heads/main"));
+        refused(Real.remote_branch_has(&d, "origin", &"a".repeat(40), "main").map(|_| ()));
+        assert!(!mark.exists(), "the repository's ssh program never ran");
+        // Bite: what CI ran before the guard.
+        let _ = k2_core::git_safe::git(&d).args(["ls-remote", "--heads", "origin"]).output();
+        assert!(mark.exists(), "bite: plain hardened ls-remote runs the repository's ssh program");
+    }
+
+    /// A workspace whose repo has a checked-out submodule; the submodule's
+    /// own config (`.git/modules/sub/config`) names an ssh program and an
+    /// ssh remote, the top-level config names none. Upstream moved the
+    /// submodule's commit, so a fetch that recursed would fetch the
+    /// submodule over its ssh remote. Returns (workspace, mark).
+    #[cfg(unix)]
+    fn workspace_with_a_moved_submodule(tag: &str) -> (PathBuf, PathBuf) {
+        use k2_core::git_fixture as fx;
+        let sub = fx::init(&format!("{tag}-sub"));
+        fx::write(&sub, "s.txt", "one\n");
+        fx::commit_all(&sub, "sub one");
+        let up = fx::init(&format!("{tag}-up"));
+        fx::write(&up, "a.txt", "a\n");
+        fx::commit_all(&up, "base");
+        fx::git(&up, &["-c", "protocol.file.allow=always", "submodule", "add", "-q", sub.to_str().expect("utf8"), "sub"]);
+        fx::commit_all(&up, "add sub");
+        let ws = fx::tmp(&format!("{tag}-ws")).join("ws");
+        fx::git(ws.parent().expect("parent"), &["-c", "protocol.file.allow=always", "clone", "-q", "--recurse-submodules", up.to_str().expect("utf8"), "ws"]);
+        let marks = fx::tmp(&format!("{tag}-marks"));
+        let mark = marks.join("ran");
+        let prog = marks.join("ssh.sh");
+        k2_core::test_env::write_executable(&prog, &format!("#!/bin/sh\n: > '{}'\nexit 1\n", mark.display()));
+        fx::git(&ws.join("sub"), &["config", "remote.origin.url", "ssh://example.invalid/sub.git"]);
+        fx::git(&ws.join("sub"), &["config", "core.sshCommand", prog.to_str().expect("utf8")]);
+        // Upstream moves the submodule's commit.
+        fx::write(&sub, "s.txt", "two\n");
+        fx::commit_all(&sub, "sub two");
+        fx::git(&up.join("sub"), &["-c", "protocol.file.allow=always", "pull", "-q", "--no-rebase", "origin", "main"]);
+        fx::commit_all(&up, "move sub");
+        assert!(k2_core::git_write_guard::program_keys(&k2_core::gitx::open(&ws).expect("open")).is_empty(), "the top config names nothing");
+        (ws, mark)
+    }
+
+    /// CI's fetches never recurse into a submodule (whose own config the
+    /// repo-side check doesn't read). Bite: the same fetch as plain
+    /// hardened git fetches the submodule and runs its ssh program.
+    #[cfg(unix)]
+    #[test]
+    fn ci_fetches_never_go_into_a_submodule() {
+        let _home = k2_core::test_env::TempHome::new();
+        k2_core::db::init_for_tests();
+        let (ws, mark) = workspace_with_a_moved_submodule("ci-sub");
+        Real.fetch(&ws, "origin", "refs/heads/main").expect("the fetch itself works");
+        let _ = Real.remote_branch_has(&ws, "origin", &"a".repeat(40), "main");
+        assert!(!mark.exists(), "the submodule's ssh program never ran");
+        let (ws2, mark2) = workspace_with_a_moved_submodule("ci-sub-bite");
+        let _ = k2_core::git_safe::git(&ws2).args(["fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "origin", "refs/heads/main"]).output();
+        assert!(mark2.exists(), "bite: a plain fetch goes into the moved submodule and runs its ssh program");
+    }
+
+    /// A fenced workspace's repo is never fetched by CI, whoever turned the
+    /// watch on: the poll records `fenced_agent_git` without asking the
+    /// remote, and a run is refused before any fetch. Bite: with the fence
+    /// off the same watch asks the remote.
+    #[test]
+    fn a_fenced_workspace_is_never_fetched_by_ci() {
+        let _db = k2_core::db::scoped_for_test();
+        let f = Fake::default();
+        let ws = seed_ws();
+        watch(&ws, 2);
+        let fence = |mode: &str| {
+            let db = db();
+            let conn = db.lock();
+            conn.execute("UPDATE projects SET isolation_mode = ?1 WHERE id = ?2", rusqlite::params![mode, ws.id]).unwrap();
+        };
+        fence("fence");
+        *f.ls_fails.lock().unwrap() = Some("ls-remote ran".into());
+        tick(&f, 100);
+        let last_error = || {
+            let db = db();
+            let conn = db.lock();
+            ci::workspace(&conn, &ws.id).unwrap().last_error.unwrap_or_default()
+        };
+        assert!(last_error().starts_with(crate::agent_isolation::FENCED_GIT), "{}", last_error());
+        assert!(runs(&ws).is_empty());
+        let a = sha('a');
+        let s = Start { sha: &a, git_ref: Some("main"), trigger: "manual", by: "owner", tier: "ci", remote: "origin", only: &[] };
+        let e = prepare(&f, &ws, &PathBuf::from(&ws.path), &s).err().expect("a fenced run is refused");
+        assert_eq!(e.code, crate::agent_isolation::FENCED_GIT);
+        // Bite: unfenced, the same watch asks the remote.
+        fence("off");
+        tick(&f, 1000);
+        assert_eq!(last_error(), "ls-remote ran", "bite: unfenced, the poll reaches ls-remote");
+    }
     use std::collections::{BTreeMap, HashMap};
 
     /// A fake compute + forge + git. Jobs are submitted into a map the test

@@ -246,8 +246,11 @@ fn sidecar_dir(row: &sessions::SessionRow, ws_path: &str) -> String {
 
 // ── git helpers ───────────────────────────────────────────────────────
 
+/// One of K2's git reads ([`k2_core::git_safe::read`]: in a workspace
+/// nobody trusted, every program the repository's own config names, such
+/// as a signature program `git log` would run, is turned off).
 fn git_out(dir: &str, args: &[&str]) -> Option<String> {
-    let out = k2_core::git_safe::git(dir).args(args).output().ok()?;
+    let out = k2_core::git_safe::read(dir).ok()?.command.args(args).output().ok()?;
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 
@@ -339,7 +342,8 @@ fn status_json(t: &Target, base: &str) -> Result<J, CliResponse> {
 fn log_commits(dir: &str, base: &str, limit: usize) -> Result<Vec<J>, CliResponse> {
     let range = format!("{base}..HEAD");
     let n = format!("-n{limit}");
-    let out = k2_core::git_safe::git(dir)
+    let mut cmd = k2_core::git_safe::read(dir).map_err(|e| no(409, k2_core::git::refusal::GIT_CONFIG_RUNS_PROGRAMS, e))?.command;
+    let out = cmd
         .args(["log", "--no-color", n.as_str(), "--format=%H%x1f%h%x1f%s%x1f%an%x1f%at", range.as_str(), "--"])
         .output()
         .map_err(|e| no(500, "failed", format!("git log: {e}")))?;

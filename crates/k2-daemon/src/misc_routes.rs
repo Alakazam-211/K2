@@ -869,6 +869,11 @@ pub fn dispatch(path: &str, params: &HashMap<String, String>) -> Option<CliRespo
         // — Tauri-side sink spawns the commit terminal. Daemon has no PTY
         // of its own to spawn, so emission is the whole job.
         "/cli/commit" | "/cli/commit-merge" => match need_project(params) {
+            // A fenced agent's passport (request-bound or stamped): its
+            // commit is its own, in its own terminal.
+            Ok(_) if crate::agent_isolation::fenced_passport_refusal(Some(params), "the commit context").is_some() => {
+                crate::agent_isolation::fenced_git_response("the commit context")
+            }
             Ok(p) => {
                 let include_merge = path == "/cli/commit-merge";
                 let message = str_param(params, "message");

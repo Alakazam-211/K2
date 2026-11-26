@@ -146,8 +146,18 @@ pub(crate) struct KeptWorktree {
 
 impl NewWorktree {
     /// `git worktree add` + the `workspaces` row + the Changes watch.
-    pub(crate) fn create(ws: &Workspace, slug: &str, base: Option<&str>) -> Result<Self, SidecarError> {
-        let created = wt::create(Path::new(&ws.path), slug, base).map_err(|e| err(e.code, e.status, e.hint))?;
+    /// An untrusted workspace whose repository's own git settings name a
+    /// program the checkout would run is refused (409
+    /// `git_config_runs_programs`) and the owner gets the folder's trust
+    /// card, asked for by `caller` (who the card names).
+    pub(crate) fn create(ws: &Workspace, slug: &str, base: Option<&str>, caller: Option<String>) -> Result<Self, SidecarError> {
+        let created = wt::create(Path::new(&ws.path), slug, base).map_err(|e| {
+            if e.code == wt::codes::GIT_CONFIG_RUNS_PROGRAMS {
+                let asked = crate::folder_trust::ask_for_git_programs(&ws.path, Some(&ws.id), caller);
+                return err(e.code, e.status, format!("{}{}", e.hint, crate::folder_trust::asked_line(&asked)));
+            }
+            err(e.code, e.status, e.hint)
+        })?;
         let ws_row_id = uuid::Uuid::new_v4().to_string();
         let mut me = Self {
             root: ws.path.clone(),
@@ -545,6 +555,10 @@ fn handle_land(caller: &Caller, body: &[u8]) -> Result<Value, Refused> {
     let ws = target_workspace(caller, str_field(&v, "workspace"))?;
     let s = resolve_sidecar(&ws, str_field(&v, "name"))?;
     let meta = s.worktree()?.clone();
+    // A fenced agent's Land is never K2's (no card): 403 fenced_agent_git.
+    if let Some(e) = crate::sidecar_routes::fenced_agent_refusal(caller, "Land") {
+        return Err(e.into());
+    }
     if let Caller::Agent(_) = caller {
         return Err(Refused::new(LAND_NEEDS_PERSON, 403, ASK_A_PERSON.replace("{address}", &s.address))
             .set("sidecar", json!(s.handle))
@@ -778,4 +792,50 @@ fn retire_locked(ws: &Workspace, s: &Sidecar, discard: bool, keep_branch: bool) 
         "discardedCommits": if discard { json!(unlanded) } else { json!([]) },
         "discardedFiles": if discard { json!(dirty) } else { json!([]) },
     }))
+}
+
+#[cfg(test)]
+#[cfg(unix)]
+mod tests {
+    use super::*;
+    use std::process::Command;
+
+    fn git(dir: &Path, args: &[&str]) -> String {
+        let out = Command::new("git")
+            .args(["-c", "user.name=K2 Test", "-c", "user.email=k2-test@example.com", "-c", "init.defaultBranch=main", "-c", "commit.gpgsign=false"])
+            .args(args)
+            .current_dir(dir)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .output()
+            .expect("spawn git");
+        assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+        String::from_utf8_lossy(&out.stdout).trim().to_string()
+    }
+
+    /// `k2 sidecar new --worktree` in a workspace nobody trusted
+    /// whose repository's own config names a program the checkout would
+    /// run is refused (409 `git_config_runs_programs`, the trust ask made)
+    /// before any worktree, branch or row exists.
+    #[test]
+    fn a_worktree_sidecar_in_an_untrusted_repo_that_names_a_program_is_refused() {
+        let _home = k2_core::test_env::TempHome::new();
+        k2_core::db::init_for_tests();
+        let d = std::env::temp_dir().join(format!("k2-wt-sidecar-trust-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&d).expect("mkdir");
+        git(&d, &["init", "-q"]);
+        std::fs::write(d.join(".gitattributes"), "*.txt filter=x\n").expect("attrs");
+        std::fs::write(d.join("a.txt"), "a\n").expect("a");
+        git(&d, &["add", "-A"]);
+        git(&d, &["commit", "-q", "-m", "base"]);
+        let marks = d.join("marks");
+        git(&d, &["config", "filter.x.smudge", &format!("touch {}; cat", marks.display())]);
+        let ws = Workspace { id: "p-trust".into(), path: d.to_string_lossy().into_owned(), handle: "trust".into() };
+        let e = NewWorktree::create(&ws, "one", None, Some("the owner".into())).map(|_| ()).expect_err("refused");
+        assert_eq!((e.code, e.status), (wt::codes::GIT_CONFIG_RUNS_PROGRAMS, 409), "{}", e.hint);
+        assert!(e.hint.contains("filter.x.smudge") && e.hint.contains("Trust the workspace first"), "{}", e.hint);
+        assert!(!d.join(".worktrees").exists() && !d.join(".gitignore").exists(), "nothing was made");
+        assert!(!marks.exists(), "the filter never ran");
+        assert!(git(&d, &["branch", "--list", "k2/one"]).is_empty(), "no branch made");
+    }
 }

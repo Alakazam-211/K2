@@ -1393,6 +1393,56 @@ async fn a_missing_cli_is_installed_then_its_sign_in_starts() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn two_sign_ins_for_one_missing_cli_share_one_install() {
+    let env = setup();
+    let d = futures_block(test_harness::start(OWNER));
+    reset_wallet_tables();
+    let port = d.port;
+    let (shim, src) = take_claude_away(&env);
+    let go = env.home.join("install-go");
+    let runs = env.home.join("install-runs");
+    // Each run adds a line; it waits (at most 20 s) for the test to say go.
+    let script = format!(
+        "echo run >> {runs}; i=0; while [ ! -f {go} ] && [ $i -lt 200 ]; do /bin/sleep 0.1; i=$((i+1)); done; \
+         /bin/cp {src} {dst} && /bin/chmod 755 {dst}",
+        runs = sq(&runs),
+        go = sq(&go),
+        src = sq(&src),
+        dst = sq(&shim.join("claude")),
+    );
+    let _fake = FakeInstaller::set(shim.clone(), script);
+
+    let mut logins = Vec::new();
+    for label in ["One", "Two"] {
+        let r = post(port, "/cli/llm/accounts/add", OWNER, json!({"tool":"claude","label":label,"mode":"other_device"}));
+        assert_eq!(r.status, 200, "{}", r.body);
+        let v = js(&r);
+        assert_eq!(v["login"]["state"], "installing", "{v}");
+        logins.push(v["login"]["loginId"].as_str().unwrap().to_string());
+    }
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while !runs.exists() {
+        assert!(Instant::now() < deadline, "the installer never ran");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    std::thread::sleep(Duration::from_millis(500));
+    for id in &logins {
+        assert_eq!(poll_login(port, id, |_| true)["state"], "installing");
+    }
+    std::fs::write(&go, "").unwrap();
+    for id in &logins {
+        let st = poll_login(port, id, |l| l["state"] == "waiting_for_code");
+        assert_eq!(st["url"], "https://claude.example.test/oauth/authorize?state=s1", "{st}");
+    }
+    assert_eq!(std::fs::read_to_string(&runs).unwrap().lines().count(), 1, "one installer for both sign-ins");
+    for id in &logins {
+        let r = post(port, "/cli/llm/accounts/login/cancel", OWNER, json!({"loginId": id}));
+        assert_eq!(r.status, 200, "{}", r.body);
+        assert_eq!(poll_login(port, id, |l| l["done"] == true)["state"], "cancelled");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_failed_install_ends_the_sign_in_with_plain_words() {
     let env = setup();
     let d = futures_block(test_harness::start(OWNER));

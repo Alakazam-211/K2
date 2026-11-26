@@ -942,25 +942,82 @@ fn after_install(login_id: &str, tool: Tool, spec: LaunchSpec, outcome: Result<(
 /// `Err` holding the words a login shows ([`install_failed_words`]: plain
 /// words only; the installer's own output goes to the daemon log, as it
 /// may name the home folder, the user or a proxy host).
-/// Server and person sign-ins both start their installs here. Counted
-/// with the sign-in watchers, so a test waiting for quiet waits for it.
-pub(crate) fn install_in_background<F>(thread_name: String, tool: Tool, program: String, then: F) -> std::io::Result<()>
+///
+/// One installer per program at a time: a sign-in that asks while that
+/// program's install runs joins it, and every sign-in waiting on it goes
+/// on from its one result. At most [`MAX_INSTALLS`] installers run at
+/// once; one over the cap waits for a turn (its sign-in reads
+/// `installing` meanwhile), and the installer's own 180 s limit bounds
+/// the wait. Counted with the sign-in watchers, so a test waiting for
+/// quiet waits for it.
+fn install_in_background<F>(thread_name: String, tool: Tool, program: String, then: F) -> std::io::Result<()>
 where
     F: FnOnce(Result<(), String>) + Send + 'static,
 {
+    let mut running = lock_installs();
+    if let Some(waiting) = running.get_mut(&program) {
+        waiting.push(Box::new(then));
+        return Ok(());
+    }
+    running.insert(program.clone(), vec![Box::new(then)]);
     WATCHERS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    let prog = program.clone();
     let spawned = std::thread::Builder::new().name(thread_name).spawn(move || {
-        let outcome = install_cli(&program).map_err(|e| {
-            log_install_failure(tool, &program, &e);
-            install_failed_words(tool)
-        });
-        then(outcome);
+        let outcome = {
+            let _turn = InstallTurn::wait();
+            install_cli(&prog).map_err(|e| {
+                log_install_failure(tool, &prog, &e);
+                install_failed_words(tool)
+            })
+        };
+        let waiting = lock_installs().remove(&prog).unwrap_or_default();
+        for then in waiting {
+            then(outcome.clone());
+        }
         WATCHERS.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
     });
     if spawned.is_err() {
+        running.remove(&program);
         WATCHERS.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
     }
     spawned.map(|_| ())
+}
+
+/// How many CLI installers may run at once.
+pub const MAX_INSTALLS: usize = 2;
+
+/// What a sign-in does once the install it waits on ends.
+type InstallDone = Box<dyn FnOnce(Result<(), String>) + Send>;
+
+/// The installs running now, by program, with the sign-ins waiting on each.
+fn lock_installs() -> std::sync::MutexGuard<'static, HashMap<String, Vec<InstallDone>>> {
+    static RUNNING: OnceLock<Mutex<HashMap<String, Vec<InstallDone>>>> = OnceLock::new();
+    RUNNING.get_or_init(|| Mutex::new(HashMap::new())).lock().unwrap_or_else(|p| p.into_inner())
+}
+
+static INSTALLS_RUNNING: Mutex<usize> = Mutex::new(0);
+static INSTALL_TURN_FREE: std::sync::Condvar = std::sync::Condvar::new();
+
+/// One of the [`MAX_INSTALLS`] turns, held while an installer runs.
+struct InstallTurn;
+
+impl InstallTurn {
+    fn wait() -> InstallTurn {
+        let mut n = INSTALLS_RUNNING.lock().unwrap_or_else(|p| p.into_inner());
+        while *n >= MAX_INSTALLS {
+            n = INSTALL_TURN_FREE.wait(n).unwrap_or_else(|p| p.into_inner());
+        }
+        *n += 1;
+        InstallTurn
+    }
+}
+
+impl Drop for InstallTurn {
+    fn drop(&mut self) {
+        let mut n = INSTALLS_RUNNING.lock().unwrap_or_else(|p| p.into_inner());
+        *n = n.saturating_sub(1);
+        INSTALL_TURN_FREE.notify_one();
+    }
 }
 
 /// Is the tool's CLI ready for its login terminal?
@@ -2967,6 +3024,81 @@ mod tests {
         assert!(adopted_notice(&adopted(false, "live")).is_none(), "an existing token of that account: no second notice");
         let (_, body) = adopted_notice(&adopted(true, "slot")).unwrap();
         assert!(body.contains("found in the token \"Default\", which needs signing in again"), "{body}");
+    }
+
+    /// Puts the real installer back when a test ends (even on a panic).
+    struct RealInstaller;
+
+    impl Drop for RealInstaller {
+        fn drop(&mut self) {
+            set_cli_installer_for_tests(None);
+        }
+    }
+
+    #[test]
+    fn one_install_per_program_at_a_time_and_at_most_two_at_once() {
+        use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+        use std::sync::{mpsc, Condvar};
+        let runs: Arc<Mutex<HashMap<String, usize>>> = Arc::default();
+        let live = Arc::new(AtomicUsize::new(0));
+        let peak = Arc::new(AtomicUsize::new(0));
+        let gate: Arc<(Mutex<bool>, Condvar)> = Arc::default();
+        {
+            let (runs, live, peak, gate) = (runs.clone(), live.clone(), peak.clone(), gate.clone());
+            set_cli_installer_for_tests(Some(Arc::new(move |program: &str| {
+                *runs.lock().unwrap().entry(program.to_string()).or_default() += 1;
+                let now = live.fetch_add(1, SeqCst) + 1;
+                peak.fetch_max(now, SeqCst);
+                let (open, cv) = &*gate;
+                let g = open.lock().unwrap();
+                let _g = cv.wait_timeout_while(g, Duration::from_secs(20), |o| !*o).unwrap();
+                live.fetch_sub(1, SeqCst);
+                if program == "codex" { Err("installer exited 6: /home/someone/.local".into()) } else { Ok(()) }
+            })));
+        }
+        let _real = RealInstaller;
+        let (tx, rx) = mpsc::channel::<(&'static str, Result<(), String>)>();
+        for (tag, tool) in [("claude-1", Tool::Claude), ("claude-2", Tool::Claude), ("codex", Tool::Codex), ("grok", Tool::Grok)] {
+            let tx = tx.clone();
+            install_in_background(format!("t-{tag}"), tool, tool.program().to_string(), move |r| {
+                let _ = tx.send((tag, r));
+            })
+            .unwrap();
+        }
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while live.load(SeqCst) < MAX_INSTALLS {
+            assert!(Instant::now() < deadline, "the installers never started");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        std::thread::sleep(Duration::from_millis(300));
+        assert_eq!(live.load(SeqCst), MAX_INSTALLS, "the third program waits for a turn");
+        assert!(rx.try_recv().is_err(), "nothing ends before the installers do");
+
+        {
+            let (open, cv) = &*gate;
+            *open.lock().unwrap() = true;
+            cv.notify_all();
+        }
+        let mut got: HashMap<&str, Result<(), String>> = HashMap::new();
+        for _ in 0..4 {
+            let (tag, r) = rx.recv_timeout(Duration::from_secs(20)).expect("every sign-in hears back");
+            got.insert(tag, r);
+        }
+        assert_eq!(got["claude-1"], Ok(()));
+        assert_eq!(got["claude-2"], Ok(()), "the second sign-in goes on from the first one's install");
+        assert_eq!(got["grok"], Ok(()));
+        assert_eq!(got["codex"], Err(install_failed_words(Tool::Codex)));
+        let runs = runs.lock().unwrap().clone();
+        assert_eq!(runs.get("claude"), Some(&1), "one installer for both Claude sign-ins: {runs:?}");
+        assert_eq!(runs.get("codex"), Some(&1), "{runs:?}");
+        assert_eq!(runs.get("grok"), Some(&1), "{runs:?}");
+        assert!(peak.load(SeqCst) <= MAX_INSTALLS, "at most {MAX_INSTALLS} at once: {}", peak.load(SeqCst));
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while login_watchers() > 0 {
+            assert!(Instant::now() < deadline, "the install threads never ended");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(lock_installs().is_empty());
     }
 
     #[test]

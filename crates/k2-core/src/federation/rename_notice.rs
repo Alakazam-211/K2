@@ -258,11 +258,10 @@ pub fn apply_to_connections(
     n: &RenameNotice,
 ) -> Result<RenameApplied, RenameRefusal> {
     let rows = WorkspaceRemoteConnection::list_all(conn).map_err(|e| RenameRefusal::Store(e.to_string()))?;
-    let bound_to = |r: &WorkspaceRemoteConnection| {
-        r.remote_workspace_id.as_deref().map(str::trim) == Some(n.workspace_id.as_str())
-    };
-    let (mine, others): (Vec<&WorkspaceRemoteConnection>, Vec<&WorkspaceRemoteConnection>) =
-        rows.iter().filter(|r| bound_to(*r)).partition(|r| scope.owns_row(&r.host, r.peer_fingerprint.as_deref()));
+    let (mine, others): (Vec<&WorkspaceRemoteConnection>, Vec<&WorkspaceRemoteConnection>) = rows
+        .iter()
+        .filter(|r| r.remote_workspace_id.as_deref().map(str::trim) == Some(n.workspace_id.as_str()))
+        .partition(|r| scope.owns_row(&r.host, r.peer_fingerprint.as_deref()));
     if mine.is_empty() {
         if !others.is_empty() {
             return Err(RenameRefusal::NotYourWorkspace);

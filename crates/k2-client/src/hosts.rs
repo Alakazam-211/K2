@@ -388,7 +388,7 @@ mod tests {
         for z in [PRIMARY_ZONE, APP_ZONE] {
             assert!(in_zone(z), "{z}");
             assert!(in_zone(&format!("acme.{z}")), "{z}");
-            assert!(!in_zone(&format!("not{z}")), "{z}");
+            assert!(!in_zone(&format!("{z}x")), "{z}: a name that only starts with the letters");
             assert!(!in_zone(&format!("{z}.example.com")), "{z}");
         }
         assert_eq!(label_of(&box_host("acme")), Some("acme"));

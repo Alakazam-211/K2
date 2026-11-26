@@ -41,19 +41,18 @@ impl Account {
     }
 }
 
-/// The logins, keyed by lower-case name and by id. Unreadable: empty and
-/// `readable = false`, so no login rates as an approver (the safe side).
+/// The logins, keyed by lower-case name and by id. Unreadable: empty, so
+/// no login rates as an approver (the safe side).
 #[derive(Clone, Debug, Default)]
 pub(super) struct Accounts {
     by_name: HashMap<String, Account>,
     by_id: HashMap<String, Account>,
-    pub readable: bool,
 }
 
 impl Accounts {
     pub fn read(home: &Path) -> Self {
         let Ok(Some(v)) = read_json(&home.join(super::access::USERS_FILE)) else { return Self::default() };
-        let mut out = Self { readable: true, ..Self::default() };
+        let mut out = Self::default();
         for u in v.get("users").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]) {
             let name = s(u, "username").unwrap_or("").trim().to_string();
             if name.is_empty() {

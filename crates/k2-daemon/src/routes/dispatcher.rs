@@ -9310,6 +9310,35 @@ async fn handle_one_request(
             .unwrap_or_else(|e| crate::cli_response::CliResponse::internal_error(format!("worker join: {e}")));
             super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
         }
+        // Link previews (prd-link-previews-v1 §4.1): people only (owner
+        // token, Connect logins at the Member floor); the handler refuses
+        // passports and App passes. POST-only: a GET is 405 and consumed
+        // (keep-alive). The body is at most 8 KiB, refused before it is
+        // buffered. A 429 carries Retry-After.
+        p if crate::link_preview::routes::is_route(p) => {
+            if !is_post {
+                let _ = super::http::require_post(&mut *stream, &mut buf, is_post).await;
+                return DispatchOutcome::KeepAlive;
+            }
+            let body_bytes = match super::http::read_post_body_capped(&mut *stream, &mut buf, crate::link_preview::routes::MAX_BODY).await {
+                Ok(b) => b,
+                Err(refused) => {
+                    let r = crate::link_preview::routes::too_large();
+                    super::http::refuse_body_too_large(&mut *stream, &refused, r.status, r.content_type, &r.body).await;
+                    return DispatchOutcome::Done;
+                }
+            };
+            let who = crate::compute_routes::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
+            let a = tokio::task::spawn_blocking(move || crate::link_preview::routes::handle_fetch(true, who, &body_bytes))
+                .await
+                .unwrap_or_else(|e| crate::cli_response::CliResponse::internal_error(format!("worker join: {e}")).into());
+            match a.retry_after {
+                Some(secs) => {
+                    super::http::send_response_with_headers(&mut *stream, a.resp.status, a.resp.content_type, &a.resp.body, &format!("Retry-After: {secs}\r\n")).await
+                }
+                None => super::http::send_response(&mut *stream, a.resp.status, a.resp.content_type, &a.resp.body).await,
+            }
+        }
         p if crate::home_avatar_routes::is_route(p) => {
             let is_post_row = crate::home_avatar_routes::POST_ROUTES.contains(&p);
             if is_post_row && !is_post {

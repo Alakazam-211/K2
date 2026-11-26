@@ -176,6 +176,9 @@ const OWNER_ONLY_KEYS: &[&str] = &[
     // §7). Owner only.
     "homeChatPush",
     "homeChatPushPreviews",
+    // Link previews (prd-link-previews-v1): whether this server fetches
+    // pages to build link cards. Owner only, on by default.
+    "linkPreviews",
     // Board files preview (prd-board-tab-v1). Dogfood only: it doesn't turn on
     // for customers until held edits survive a restart.
     "boardFilePreview",

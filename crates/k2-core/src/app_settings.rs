@@ -562,6 +562,13 @@ pub struct AppSettings {
     /// and the text is sealed to the person's own phone.
     #[serde(default = "default_true")]
     pub home_chat_push_previews: bool,
+    /// Link previews (prd-link-previews-v1): whether this server fetches a
+    /// page once to build the card for a link a person or agent sends.
+    /// The owner's switch for the whole box. Default ON; off, the fetch
+    /// route answers `previews_off` and a post's `"auto"` adds nothing.
+    /// Wire name `linkPreviews`.
+    #[serde(default = "default_true")]
+    pub link_previews: bool,
     /// Board files preview (prd-board-tab-v1): the `/cli/board/file/*` routes
     /// and the `board-file-v1` feature. Owner only, off by default. Dogfood
     /// only: it doesn't turn on for customers until held edits survive a restart.
@@ -1394,6 +1401,7 @@ impl Default for AppSettings {
             home_chat: false,
             home_chat_push: false,
             home_chat_push_previews: true,
+            link_previews: true,
             board_file_preview: false,
             k5_cli_beta: false,
             setup_checklist: false,

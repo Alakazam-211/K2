@@ -1292,6 +1292,11 @@ pub fn features() -> Vec<&'static str> {
     // (a message's or card's seq in that Thread) and stores `replyTo {seq,
     // cardId?}` on the reply, beside its visible `↩ #N <from>:` header.
     out.push(crate::overlay_routes::reply_to::FEATURE);
+    // link-preview-v1 (prd-link-previews-v1): Thread docs may carry
+    // `linkPreview`, `POST /cli/link-preview/fetch` fetches one for a
+    // person, and `GET /cli/thread/link-preview-image` serves its picture.
+    // Additive: an older client ignores the field.
+    out.push(k2_core::overlay::link_preview::FEATURE);
     out.push(FEATURE_PROJECT_CHAT_PAGING);
     out.push(FEATURE_APP_PROJECT_CHAT);
     out.push(FEATURE_APP_MOBILE_ACCESS);
@@ -1585,6 +1590,7 @@ mod tests {
                 "thread-system-notice-v1",
                 "thread-author-agent-v1",
                 "thread-reply-to-v1",
+                "link-preview-v1",
                 "project-chat-paging-v1",
                 "app-project-chat-v1",
                 "app-mobile-access-v1",

@@ -738,6 +738,11 @@ pub(super) const ROWS: &[Route] = &[
     // its error ids. Documentation, so a read at the Member floor that any
     // agent's passport may make too (`kit_explain_route`).
     get("/cli/kit/explain", Member),
+    // Link previews (prd-link-previews-v1 §4.1): a person asks this server
+    // to fetch a link's page once. Not on the passport allowlist (an agent
+    // asks with linkPreview "auto" on its own post) and no App catalog row;
+    // the handler refuses both again, and checks the owner's switch.
+    post("/cli/link-preview/fetch", Member),
     // LLM login wallet (Settings → LLMs, `k2 llm accounts`): the
     // `/cli/agents/*` floor. Passports are read-only in the handler.
     // Changing the server default (switch / next) is Admin and above

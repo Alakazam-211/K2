@@ -1,10 +1,10 @@
 //! The cert broker for a zone other than k2.dev (multi-zone A3): CSR in,
 //! chain out, one request per zone.
 //!
-//! The same `/cert` endpoint as the k2.dev path ([`super::cert_broker::broker_url`],
-//! never hard-coded here), the same tunnel bearer, a CSR from the same box
-//! key ([`super::zone_certs`]). The k2.dev request is unchanged and never
-//! goes through here.
+//! The same `/cert` endpoints as the k2.dev path, in the same order
+//! ([`super::cert_broker::broker_urls`], never hard-coded here), the same
+//! tunnel bearer, a CSR from the same box key ([`super::zone_certs`]). The
+//! k2.dev request is unchanged and never goes through here.
 //!
 //! **Request** (JSON): `csr`, `subdomain` (the label, as the k2.dev request
 //! sends it), `token`, `names` (the zone's names, primary first, exactly the
@@ -355,33 +355,44 @@ fn same_names(a: &[String], b: &[String]) -> bool {
     set(a) == set(b)
 }
 
-/// The real transport: POST `body` to [`cert_broker::broker_url`] on a
-/// fresh thread (the blocking client must not run inside a runtime),
-/// with the k2.dev path's timeout and header. The status and the body.
+/// The real transport: POST `body` to the broker list
+/// ([`cert_broker::broker_urls`]) on a fresh thread (the blocking client
+/// must not run inside a runtime), with the k2.dev path's client, timeout
+/// and header. The status and the body.
 pub fn http_post(body: &str) -> Result<(u16, String), BrokerError> {
     let body = body.to_string();
     std::thread::Builder::new()
         .name("k2-zone-cert-broker".to_string())
-        .spawn(move || {
-            let url = cert_broker::broker_url();
-            let client = cert_broker::http_client()?;
-            let resp = client
+        .spawn(move || post_in_order(&cert_broker::broker_urls(), &body))
+        .map_err(|e| BrokerError::Protocol(format!("spawn cert-broker thread: {e}")))?
+        .join()
+        .map_err(|_| BrokerError::Protocol("cert-broker request thread panicked".to_string()))?
+}
+
+/// POST `body` to each broker in `urls` in turn
+/// ([`crate::control_hosts::InOrder::send`]): the next one only when a
+/// send failed to connect. Any HTTP answer, a 409 or a 500 too, is the
+/// answer, read from the broker that gave it.
+fn post_in_order(urls: &crate::control_hosts::InOrder, body: &str) -> Result<(u16, String), BrokerError> {
+    let client = cert_broker::http_client()?;
+    let mut url = String::new();
+    let resp = urls
+        .send(|u| {
+            url = u.to_string();
+            client
                 .post(&url)
                 .header("Content-Type", "application/json")
                 .header(
                     cert_broker::CERT_CLIENT_TIMEOUT_HEADER,
                     cert_broker::CERT_ISSUE_TIMEOUT.as_secs().to_string(),
                 )
-                .body(body)
+                .body(body.to_string())
                 .send()
-                .map_err(|e| BrokerError::Unreachable(format!("POST {url}: {e}")))?;
-            let status = resp.status().as_u16();
-            let text = cert_broker::read_answer(resp)?;
-            Ok((status, text))
         })
-        .map_err(|e| BrokerError::Protocol(format!("spawn cert-broker thread: {e}")))?
-        .join()
-        .map_err(|_| BrokerError::Protocol("cert-broker request thread panicked".to_string()))?
+        .map_err(|e| BrokerError::Unreachable(format!("POST {url}: {e}")))?;
+    let status = resp.status().as_u16();
+    let text = cert_broker::read_answer(resp)?;
+    Ok((status, text))
 }
 
 /// What the box recorded about a zone's installed chain.
@@ -796,5 +807,103 @@ mod tests {
         let e = ZoneBrokerError::Broker(BrokerError::Unreachable("connect refused".into())).to_string();
         assert!(e.contains("zone certificate") && e.contains("asked again later"), "{e}");
         assert!(!e.contains("refusing to start"), "{e}");
+    }
+
+    /// A loopback URL nothing listens on: a connect there is refused.
+    fn closed() -> String {
+        let l = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let url = format!("http://127.0.0.1:{}/cert", l.local_addr().unwrap().port());
+        drop(l);
+        url
+    }
+
+    fn list<S: AsRef<str>>(urls: &[S]) -> crate::control_hosts::InOrder {
+        crate::control_hosts::InOrder::new(urls.iter().map(|u| u.as_ref().to_string()).collect())
+    }
+
+    fn hits(h: &std::sync::Arc<std::sync::atomic::AtomicUsize>) -> usize {
+        h.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// The zone request asks k2's broker first and its twin only when k2's
+    /// failed to connect; the twin's answer is then the answer.
+    #[test]
+    fn the_zone_request_tries_k2_first_and_the_twin_only_on_a_failed_connect() {
+        let ok = r#"{"cert":"x","names":[]}"#;
+        let (first, first_hits) = serve(http("200 OK", "", ok));
+        let (second, second_hits) = serve(http("200 OK", "", r#"{"cert":"twin","names":[]}"#));
+        let got = post_in_order(&list(&[&first, &second]), "{}").expect("k2's broker answers");
+        assert_eq!(got, (200, ok.to_string()));
+        assert_eq!((hits(&first_hits), hits(&second_hits)), (1, 0), "the twin is not asked when k2 answers");
+
+        let (second, second_hits) = serve(http("200 OK", "", ok));
+        let got = post_in_order(&list(&[&closed(), &second]), "{}").expect("the twin answers");
+        assert_eq!(got, (200, ok.to_string()));
+        assert_eq!(hits(&second_hits), 1);
+
+        match post_in_order(&list(&[&closed(), &closed()]), "{}") {
+            Err(BrokerError::Unreachable(d)) => assert!(d.starts_with("POST http://127.0.0.1:"), "{d}"),
+            other => panic!("nothing connects: {other:?}"),
+        }
+    }
+
+    /// An HTTP answer from k2's broker is the answer, an error status too:
+    /// the twin is never asked.
+    #[test]
+    fn an_http_error_from_k2_s_broker_is_not_failed_over() {
+        for status in [
+            "400 Bad Request",
+            "401 Unauthorized",
+            "404 Not Found",
+            "409 Conflict",
+            "500 Internal Server Error",
+            "503 Service Unavailable",
+        ] {
+            let body = format!(r#"{{"error":"from_k2","detail":"{status}"}}"#);
+            let (first, first_hits) = serve(http(status, "", &body));
+            let (second, second_hits) = serve(http("200 OK", "", r#"{"cert":"twin","names":[]}"#));
+            let got = post_in_order(&list(&[&first, &second]), "{}").expect("k2's broker answers");
+            assert_eq!(got, (status[..3].parse::<u16>().unwrap(), body), "{status}");
+            assert_eq!(hits(&first_hits), 1, "{status}");
+            assert_eq!(hits(&second_hits), 0, "{status}: the twin must not be asked");
+        }
+    }
+
+    /// A 409 `names_refused` from k2's broker reaches the 409 logic from
+    /// that broker: the re-ask goes to it again, and the twin is never asked.
+    #[test]
+    fn a_409_from_k2_s_broker_reaches_the_409_logic_from_k2() {
+        let key = KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap();
+        let refused = r#"{"error":"names_refused","names":["alice.partner.example"],"missing":[{"name":"*.alice.partner.example","reason":"pending_dns","retryAfter":60}]}"#;
+        let (first, first_hits) = serve(http("409 Conflict", "", refused));
+        let (second, second_hits) = serve(http("200 OK", "", r#"{"cert":"twin","names":[]}"#));
+        let urls = list(&[&first, &second]);
+        let out = request_zone(&target(), "alice", "tok", 1, &key, 0, None, &mut |b| post_in_order(&urls, b))
+            .expect("a 409 is an outcome");
+        assert!(matches!(&out, ZoneOutcome::Refused(m) if m.len() == 1 && m[0].reason == Reason::PendingDns), "{out:?}");
+        assert_eq!(hits(&first_hits), 2, "the first ask and the re-ask both go to k2's broker");
+        assert_eq!(hits(&second_hits), 0, "the twin must not be asked");
+    }
+
+    /// The switch off: the zone request's list is k2's broker alone, so k5
+    /// is never dialled. On: k2, then k5. An override is used alone either
+    /// way, and the zone transport sends to it once.
+    #[test]
+    fn the_switch_off_is_one_host_and_no_k5_dial() {
+        use crate::control_hosts::SWITCH_ENV;
+        let _no_url = crate::test_env::EnvVar::remove(cert_broker::BROKER_URL_ENV);
+        let off = crate::test_env::EnvVar::set(SWITCH_ENV, "0");
+        assert_eq!(cert_broker::broker_urls().all(), [cert_broker::DEFAULT_BROKER_URL]);
+        assert_eq!(cert_broker::DEFAULT_BROKER_URL, "https://cert.k2.dev/cert");
+        drop(off);
+        let _on = crate::test_env::EnvVar::set(SWITCH_ENV, "1");
+        assert_eq!(cert_broker::broker_urls().all(), ["https://cert.k2.dev/cert", "https://cert.k5.dev/cert"]);
+
+        let (url, url_hits) = serve(http("500 Internal Server Error", "", r#"{"error":"x","detail":"y"}"#));
+        let _url = crate::test_env::EnvVar::set(cert_broker::BROKER_URL_ENV, &url);
+        assert_eq!(cert_broker::broker_urls().all(), [url.as_str()], "an override is alone");
+        let got = http_post("{}").expect("the override answers");
+        assert_eq!(got.0, 500);
+        assert_eq!(hits(&url_hits), 1);
     }
 }

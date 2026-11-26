@@ -3,7 +3,8 @@
 //! runs on the same asset):
 //! - an ELF64 little-endian file for the arch;
 //! - exactly one `K2_DAEMON_BUILD v=<version> os=linux arch=<arch>;` marker;
-//! - no test-keys or test-pins flag from any K2 crate;
+//! - no test-keys or test-pins flag from any K2 crate, and no test-build
+//!   flag (k2-core's `test-util`);
 //! - k2-ptyd embedded: an ELF for the same arch inside the daemon whose
 //!   sha256 hex the daemon also carries.
 //!
@@ -19,6 +20,8 @@ const TEST_FLAGS: &[&[u8]] = &[
     b"K2_NODE_TEST_KEYS_ENABLED",
     b"K2_APP_ENGINE_TEST_KEYS_ENABLED",
     b"K2_SEW_TEST_PINS_ENABLED",
+    // k2-core's test-util (a daemon built by `cargo test`).
+    b"K2_DAEMON_TEST_BUILD_ENABLED",
 ];
 
 /// The arch of a K2 Linux daemon asset name, if it is one.
@@ -235,6 +238,12 @@ mod tests {
         let mut t = d.clone();
         t.extend_from_slice(b"K2_NODE_TEST_KEYS_ENABLED");
         assert!(problems(&t, "x86_64", "0.47.1").iter().any(|p| p.contains("test build")));
+        // A daemon built with k2-core's test-util (by `cargo test`).
+        let mut tb = d.clone();
+        tb.extend_from_slice(b"\0K2_DAEMON_TEST_BUILD_ENABLED\0");
+        let ps = problems(&tb, "x86_64", "0.47.1");
+        assert_eq!(ps, vec!["carries K2_DAEMON_TEST_BUILD_ENABLED (a test build) — refusing to sign".to_string()], "{ps:?}");
+        assert!(check("k2-daemon-linux-x86_64", &tb, "0.47.1").is_err());
         let mut two = d.clone();
         two.extend_from_slice(b"\0K2_DAEMON_BUILD v=0.47.1 os=linux arch=x86_64;");
         assert!(problems(&two, "x86_64", "0.47.1").iter().any(|p| p.contains("found 2")));

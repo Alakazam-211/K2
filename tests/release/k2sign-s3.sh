@@ -178,7 +178,7 @@ printf 'int main(void){return 0;}\n' > "$tmp/p.c"
 cc -arch arm64 -o "$tmp/ptyd" "$tmp/p.c"
 codesign -f -s - -i dev.k2.app.ptyd "$tmp/ptyd" 2>/dev/null
 cc -arch arm64 -o "$tmp/outer" "$tmp/p.c"
-mkmac() { # <out> <marker version|none> [no-ptyd]
+mkmac() { # <out> <marker version|none> [no-ptyd] [testbuild]
     python3 -I - "$tmp/outer" "$tmp/ptyd" "$@" <<'PY'
 import hashlib, sys
 outer, ptyd, out, mv = sys.argv[1:5]
@@ -188,6 +188,8 @@ if "no-ptyd" not in sys.argv[5:]:
     b += b"\0" * (16 - len(b) % 16) + p + hashlib.sha256(p).hexdigest().encode()
 if mv != "none":
     b += b"\0K2_DAEMON_BUILD v=%s os=macos arch=aarch64;" % mv.encode()
+if "testbuild" in sys.argv[5:]:
+    b += b"\0K2_DAEMON_TEST_BUILD_ENABLED\0"
 open(out, "wb").write(b)
 PY
 }
@@ -198,6 +200,7 @@ signs "the macOS daemon with its evidence (test anchor for the ad hoc ptyd)" "$t
 mkmac "$tmp/md-none" none; refuses "no build marker" "$tmp/md-none" u2 k2-daemon-macos-aarch64 "$V3" "must carry exactly one build marker"
 mkmac "$tmp/md-old" 0.46.19; refuses "a marker for another version" "$tmp/md-old" u2 k2-daemon-macos-aarch64 "$V3" "found 0.46.19/macos/aarch64"
 mkmac "$tmp/md-np" "$V3" no-ptyd; refuses "no embedded k2-ptyd" "$tmp/md-np" u2 k2-daemon-macos-aarch64 "$V3" "embeds no k2-ptyd"
+mkmac "$tmp/md-tb" "$V3" testbuild; refuses "a test build (k2-core test-util)" "$tmp/md-tb" u2 k2-daemon-macos-aarch64 "$V3" "carries K2_DAEMON_TEST_BUILD_ENABLED (a test build)"
 cp "$tmp/lx" "$tmp/elf-as-mac"; refuses "an ELF offered as the macOS daemon" "$tmp/elf-as-mac" u2 k2-daemon-macos-aarch64 "$V3" "is not an arm64 Mach-O"
 
 echo "== K2.app.tar.gz: team, notarized, version, nested helpers (k2-ptyd, K2 Screen) =="

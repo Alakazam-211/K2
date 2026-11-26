@@ -1182,6 +1182,12 @@ def mac_daemon_evidence(ctx, pol, version, path, d):
     if markers != [want]:
         raise Refused("%s must carry exactly one build marker v=%s os=macos arch=aarch64 (found %s)"
                       % (MAC_DAEMON, version, ", ".join("%s/%s/%s" % tuple(x.decode() for x in m) for m in markers) or "none"))
+    # A test build (test keys, test pins, k2-core's test-util): the same list
+    # as the Linux daemons', from the pinned check-daemon-asset.py.
+    rc, out, err = run([sys.executable, "-I", os.path.join(ctx.libexec, "check-daemon-asset.py"), "--test-flags", path])
+    if rc != 0:
+        msg = "; ".join((out + err).decode(errors="replace").strip().splitlines()).replace(path + ": ", "").replace(path, "the file")
+        raise Refused("%s: %s" % (MAC_DAEMON, msg[:300]))
     ptyd = embedded_signed_macho(b)
     if ptyd is None:
         raise Refused("%s embeds no k2-ptyd (with its sha256)" % MAC_DAEMON)

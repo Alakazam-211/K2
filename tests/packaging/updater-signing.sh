@@ -432,6 +432,8 @@ if "two-markers" in flags:
     body += b"\0" + marker
 if "testkeys" in flags:
     body += b"\0K2_SEW_TEST_PINS_ENABLED"
+if "testbuild" in flags:
+    body += b"\0K2_DAEMON_TEST_BUILD_ENABLED"
 if "no-oauth" not in flags:
     body += b"\0" + os.environ["K2_GMAIL_CLIENT_ID"].encode() + b"\0" + os.environ["K2_GMAIL_CLIENT_SECRET"].encode()
 open(out, "wb").write(body)
@@ -548,6 +550,7 @@ t_two() { mkdaemon "$1/k2-daemon-linux-x86_64" x86_64 "$V" two-markers; }
 t_none() { mkdaemon "$1/k2-daemon-linux-x86_64" x86_64 "$V" no-marker; }
 t_ver() { mkdaemon "$1/k2-daemon-linux-x86_64" x86_64 9.9.8; }
 t_test() { mkdaemon "$1/k2-daemon-linux-aarch64" aarch64 "$V" testkeys; }
+t_testbuild() { mkdaemon "$1/k2-daemon-linux-x86_64" x86_64 "$V" testbuild; }
 t_ptyd() { mkdaemon "$1/k2-daemon-linux-x86_64" x86_64 "$V" no-ptyd; }
 t_oauth() { mkdaemon "$1/k2-daemon-linux-x86_64" x86_64 "$V" no-oauth; }
 t_missing() { rm "$1/k2-daemon-linux-aarch64.sha256"; }
@@ -561,6 +564,7 @@ refuse two-markers "exactly one K2_DAEMON_BUILD marker, found 2" t_two
 refuse no-marker "exactly one K2_DAEMON_BUILD marker, found 0" t_none
 refuse old-version "built as v9.9.8" t_ver
 refuse test-pins "K2_SEW_TEST_PINS_ENABLED" t_test
+refuse test-build "K2_DAEMON_TEST_BUILD_ENABLED" t_testbuild
 refuse no-ptyd "does not embed k2-ptyd" t_ptyd
 refuse placeholder-oauth "OAuth bake check failed" t_oauth
 refuse missing-sha "not in" t_missing

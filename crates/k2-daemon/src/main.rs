@@ -67,5 +67,9 @@ fn main() {
         all(target_os = "macos", target_arch = "aarch64")
     ))]
     std::hint::black_box(BUILD_MARKER);
+    // A test build carries K2's test-build flag (k2-core `test-util`, which
+    // only dev-dependencies turn on); the release byte checks refuse it.
+    // Referenced here so the linker keeps it in the binary.
+    std::hint::black_box(k2_core::test_build_flag());
     k2_daemon::daemon_main::run();
 }

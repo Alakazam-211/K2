@@ -738,6 +738,29 @@ mod path_enrichment_tests {
 /// this, not on an env var a release build could be handed.
 pub const TEST_BUILD: bool = cfg!(any(test, feature = "test-util"));
 
+/// Present only in a test build ([`TEST_BUILD`]): a fixed string the
+/// release byte checks refuse (`TEST_FLAGS` in
+/// `scripts/lib/check-daemon-asset.py`, its port in k2-signer, and k2sign's
+/// macOS daemon check, beside the crates' test-keys flags). The daemon
+/// binary references it through [`test_build_flag`], so a test build of
+/// the daemon carries it and can't be signed as a release.
+#[cfg(any(test, feature = "test-util"))]
+#[used]
+pub static TEST_BUILD_FLAG: &str = "K2_DAEMON_TEST_BUILD_ENABLED";
+
+/// [`TEST_BUILD_FLAG`] in a test build, `None` otherwise (the string is
+/// then in no binary at all).
+pub fn test_build_flag() -> Option<&'static str> {
+    #[cfg(any(test, feature = "test-util"))]
+    {
+        Some(TEST_BUILD_FLAG)
+    }
+    #[cfg(not(any(test, feature = "test-util")))]
+    {
+        None
+    }
+}
+
 // K2 test rules (2026-10-06): tests panic when they can reach the
 // production daemon (inherited session env, or the real home's port/token).
 #[cfg(any(test, feature = "test-util"))]

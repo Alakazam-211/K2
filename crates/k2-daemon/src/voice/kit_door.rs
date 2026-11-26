@@ -403,7 +403,7 @@ fn app_pass(bearer: &str) -> Result<String, Refusal> {
 fn live_session(p: &KitPerson, fresh: bool) -> Result<String, Refusal> {
     match &p.who {
         Who::Login(person) => bff::person_session(person, fresh),
-        Who::AppSession { bearer } => bff::cached_session(&p.sid, fresh, &bff::deps(), || app_pass(bearer)),
+        Who::AppSession { bearer } => bff::cached_session(&p.sid, fresh, &bff::deps(), "", || app_pass(bearer)),
         Who::StandIn => Err(Refusal::new(503, "voice_unavailable", "no login behind this person")),
     }
 }

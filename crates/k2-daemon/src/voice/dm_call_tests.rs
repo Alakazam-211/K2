@@ -88,6 +88,7 @@ fn bff_deps(sew: Arc<LoginSew>) -> Arc<bff::Deps> {
         lane_hold: Duration::from_millis(200),
         member_wait: Duration::from_millis(100),
         presence: Arc::new(|_: &ExternalId| Presence { feed: "off".into(), listed: None }),
+        store: Arc::new(crate::chat_pass::held_sessions::MemoryStore::default()),
     })
 }
 
@@ -591,6 +592,7 @@ fn fake_feed(reads: Vec<(u16, Value)>) -> Arc<Mutex<Vec<(u64, u64)>>> {
         devices: Arc::new(|ext: &str| (ext == SAM_EXT).then(|| ("sam".to_string(), vec!["sam".to_string()]))),
         push_flags: base.push_flags.clone(),
         mgmt: base.mgmt.clone(),
+        store: base.store.clone(),
     })));
     asked
 }

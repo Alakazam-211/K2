@@ -82,6 +82,9 @@ pub struct Deps {
     pub push_flags: Arc<dyn Fn() -> k2_core::tool_hook::features::HomePushFeatures + Send + Sync>,
     /// Mgmt calls the push path makes (the feed head, a person's level).
     pub mgmt: Arc<MgmtFn>,
+    /// Where held sessions outlive a restart, so a restart renews a lineage
+    /// instead of signing in ([`crate::chat_pass::held_sessions`]).
+    pub store: Arc<dyn crate::chat_pass::held_sessions::HeldStore>,
 }
 
 fn live_mint(ext: &str, sid: &str) -> Result<String, String> {
@@ -102,6 +105,7 @@ impl Deps {
             devices: Arc::new(call_push::live_devices),
             push_flags: Arc::new(|| k2_core::tool_hook::sew_home_push_features().unwrap_or_default()),
             mgmt: Arc::new(call_push::live_mgmt),
+            store: Arc::new(crate::chat_pass::held_sessions::FileStore),
         }
     }
 }

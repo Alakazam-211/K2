@@ -245,6 +245,7 @@ fn deps(sew: Arc<FakeSew>) -> Deps {
         member_wait: Duration::from_millis(100),
         // No feed: presence is unknown, so leaves always reach Sew.
         presence: Arc::new(|_: &ExternalId| Presence { feed: "off".into(), listed: None }),
+        store: Arc::new(crate::chat_pass::held_sessions::MemoryStore::default()),
     }
 }
 

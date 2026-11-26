@@ -26,6 +26,12 @@
 //! - ANY 401 from renew (`session_expired`: renewed already or expired;
 //!   `unauthenticated`: a pass that doesn't match) falls back to a fresh
 //!   `POST /api/v1/auth/k2`.
+//!
+//! **One lineage.** `auth/k2` starts a new Sew lineage and `auth/renew`
+//! keeps it. The held session is kept across daemon restarts
+//! ([`crate::chat_pass::held_sessions`], key `home:<external id>`), so a
+//! restart picks it up (and the follower renews it) instead of signing in.
+//! It is forgotten when its lineage ends: a 401, an expiry, a release.
 
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -72,6 +78,35 @@ impl Session {
 pub fn sid_for(ext: &str) -> String {
     let hex: String = Sha256::digest(ext.as_bytes()).iter().map(|b| format!("{b:02x}")).collect();
     format!("{SID_PREFIX}{}", &hex[..32])
+}
+
+/// The held session's key in [`crate::chat_pass::held_sessions`].
+pub fn store_key(ext: &str) -> String {
+    format!("home:{ext}")
+}
+
+/// Keep `s` for `ext` across a restart.
+pub fn persist(ext: &str, s: &Session) {
+    deps().store.save(
+        &store_key(ext),
+        &crate::chat_pass::held_sessions::HeldSession {
+            token: s.token.clone(),
+            expires_at: s.expires_at,
+            member_id: s.member_id.clone(),
+            sub: ext.to_string(),
+        },
+    );
+}
+
+/// The session K2 held for `ext` before a restart, if any.
+pub fn restored(ext: &str) -> Option<Session> {
+    let h = deps().store.load(&store_key(ext))?;
+    Some(Session { token: h.token, expires_at: h.expires_at, member_id: h.member_id })
+}
+
+/// Forget `ext`'s kept session (its lineage ended).
+pub fn unpersist(ext: &str) {
+    deps().store.forget(&store_key(ext));
 }
 
 /// Only box people get a held session.

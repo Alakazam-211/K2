@@ -924,6 +924,7 @@ mod phone {
             lane_hold: Duration::from_millis(200),
             member_wait: Duration::from_millis(100),
             presence: Arc::new(bff::live_presence),
+            store: Arc::new(k2_daemon::chat_pass::held_sessions::MemoryStore::default()),
         })));
 
         // ada's desktop login and her paired phone.
@@ -1066,6 +1067,7 @@ mod phone {
             lane_hold: Duration::from_millis(200),
             member_wait: Duration::from_millis(100),
             presence: Arc::new(bff::live_presence),
+            store: Arc::new(k2_daemon::chat_pass::held_sessions::MemoryStore::default()),
         })));
         let tok = connect_users::create_session("revvc");
         match Caller::from_tcp("", Some(&tok), OWNER_TOKEN) {

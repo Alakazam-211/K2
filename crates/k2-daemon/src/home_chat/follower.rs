@@ -139,13 +139,22 @@ impl Held {
         g.as_ref().is_some_and(|tx| tx.send(json!({"op": op, "d": d}).to_string()).is_ok())
     }
 
-    /// The held session's token, signing in first when none is held or it
-    /// expired.
+    /// The held session's token: the one held, else the one K2 held before
+    /// a restart (the follower renews it: same lineage), signing in first
+    /// only when neither is live.
     pub fn token(&self) -> Result<String, Refusal> {
         let now = now_secs();
         {
-            let g = self.session.lock().unwrap_or_else(|p| p.into_inner());
+            let mut g = self.session.lock().unwrap_or_else(|p| p.into_inner());
+            if g.is_none() {
+                *g = sessions::restored(&self.ext);
+            }
             if let Some(s) = g.as_ref().filter(|s| !s.expired(now + 5)) {
+                if let Ok(mut st) = self.state.lock() {
+                    if st.me.is_empty() && !s.member_id.is_empty() {
+                        st.me = s.member_id.clone();
+                    }
+                }
                 return Ok(s.token.clone());
             }
         }
@@ -156,6 +165,7 @@ impl Held {
                 st.me = s.member_id.clone();
             }
         }
+        sessions::persist(&self.ext, &s);
         *self.session.lock().unwrap_or_else(|p| p.into_inner()) = Some(s);
         Ok(t)
     }
@@ -186,13 +196,16 @@ impl Held {
             Err(r) => return Err(r),
         };
         let t = s.token.clone();
+        sessions::persist(&self.ext, &s);
         *self.session.lock().unwrap_or_else(|p| p.into_inner()) = Some(s);
         Ok(t)
     }
 
-    /// Drop the held session (Sew answered 401 with it).
+    /// Drop the held session (Sew answered 401 with it, it expired, or Sew's
+    /// data was reset): its lineage is over, here and after a restart.
     pub fn forget_session(&self) {
         *self.session.lock().unwrap_or_else(|p| p.into_inner()) = None;
+        sessions::unpersist(&self.ext);
     }
 
     fn set_status(&self, s: &'static str) {
@@ -248,6 +261,7 @@ pub fn release(ext: &str) {
     if let Some(h) = h {
         h.halt();
         h.publish(&[json!({"type": "status", "chat": "ended"})]);
+        sessions::unpersist(ext);
         sessions::revoke(ext);
         k2_core::log_debug!("[home-chat] {ext}: held session dropped and revoked");
     }
@@ -258,6 +272,13 @@ pub fn held_people() -> Vec<String> {
     let mut v: Vec<String> = held().lock().unwrap_or_else(|p| p.into_inner()).keys().cloned().collect();
     v.sort();
     v
+}
+
+/// Tests: forget every held person the way a daemon restart does (no
+/// release, no revoke: the kept sessions stay in the store).
+#[cfg(test)]
+pub(crate) fn drop_all_as_a_restart() {
+    held().lock().unwrap_or_else(|p| p.into_inner()).clear();
 }
 
 /// Drop everyone (Home chat turned off, tests).

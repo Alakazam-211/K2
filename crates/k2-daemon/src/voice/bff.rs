@@ -4,10 +4,18 @@
 //! **Why the daemon holds it.** A chat pass never goes to a browser or over
 //! the tunnel (`chat_pass::mint`). The daemon mints the person's pass
 //! itself, trades it for a Sew session on Sew's loopback client listener
-//! (`POST /api/v1/auth/k2`), keeps that session in memory keyed by the
-//! login session's `sid`, and hands the client only what it needs to
-//! connect: Sew's join answer (signalling URL, media token, e2ee init and
-//! the media policy, `media.relay_only` included).
+//! (`POST /api/v1/auth/k2`), holds that session keyed by the login
+//! session's `sid`, and hands the client only what it needs to connect:
+//! Sew's join answer (signalling URL, media token, e2ee init and the media
+//! policy, `media.relay_only` included).
+//!
+//! **One lineage per login session.** `auth/k2` starts a new Sew lineage;
+//! `auth/renew` keeps it. A phone's e2ee device scope hashes the install
+//! and the lineage, so a new lineage means another enrolled device (Sew
+//! caps them at 20). The held session is renewed before it expires (by the
+//! request that finds it due, and by [`keep_lineages`] for idle ones),
+//! kept across restarts ([`crate::chat_pass::held_sessions`]), and traded
+//! for a new one only when its lineage has ended ([`cached_session`]).
 //!
 //! **Whose session.** Only a person's own login on this server: a Connect
 //! login (`k2:connect:<uuid>`), or the owner's linked login (`k2:owner`).
@@ -55,13 +63,17 @@ use k2_core::tool_hook::sew_wire::{self, ExternalId};
 use k2_core::tool_hook::ConnectChatGate;
 
 use super::occupancy::{self, Occupant};
-use crate::chat_pass::identity::{PassIdentity, Provenance, Refusal as IdRefusal};
+use crate::chat_pass::held_sessions::{HeldSession, HeldStore};
+use crate::chat_pass::identity::{PassIdentity, Provenance, Refusal as IdRefusal, SewRole, OWNER_SUB};
 use k2_core::brand::{CLI_NAME, PRODUCT_NAME};
 use k2_core::{cli_name, product_name};
 
 /// Sew's client routes the BFF calls (Sew 0.6.0 `sew-proto::routes`).
 pub mod paths {
     pub const AUTH_K2: &str = "/api/v1/auth/k2";
+    /// Renew a session: a new token, the SAME lineage (`auth/k2` starts a
+    /// new one).
+    pub const AUTH_RENEW: &str = "/api/v1/auth/renew";
     pub const ME_VOICE_LEAVE: &str = "/api/v1/me/voice/leave";
     pub const ME_VOICE_STATE: &str = "/api/v1/me/voice/state";
     pub const ME_VOICE_STATS: &str = "/api/v1/me/voice/stats";
@@ -142,8 +154,9 @@ pub mod ended {
     /// Sew lists the person in another room now.
     pub const IN_ANOTHER_ROOM: &str = "in_another_room";
 }
-/// A cached Sew session is renewed this close to its expiry.
-const RENEW_BEFORE_SECS: i64 = 60;
+/// A held Sew session is renewed this close to its expiry (by the request
+/// that finds it so, or by [`keep_lineages`]); Sew's sessions last an hour.
+pub const RENEW_BEFORE_SECS: i64 = 300;
 /// A session whose answer names no expiry is kept this long.
 const DEFAULT_SESSION_SECS: i64 = 600;
 
@@ -479,6 +492,9 @@ pub struct Deps {
     pub member_wait: Duration,
     /// Where Sew lists a person now ([`live_presence`]).
     pub presence: Arc<PresenceFn>,
+    /// Where held Sew sessions outlive a restart
+    /// ([`crate::chat_pass::held_sessions`]).
+    pub store: Arc<dyn HeldStore>,
 }
 
 fn live_mint(ident: &PassIdentity) -> Result<String, String> {
@@ -497,6 +513,7 @@ impl Deps {
             lane_hold: super::lane::HOLD_MAX,
             member_wait: Duration::from_secs(8),
             presence: Arc::new(live_presence),
+            store: Arc::new(crate::chat_pass::held_sessions::FileStore),
         }
     }
 }
@@ -593,12 +610,6 @@ pub fn device_session_ended() -> Refusal {
 // ── Sew sessions and calls ───────────────────────────────────────────
 
 #[derive(Debug, Clone)]
-struct Sess {
-    token: String,
-    expires_at: i64,
-}
-
-#[derive(Debug, Clone)]
 struct Call {
     sid: String,
     /// The person's external id (one call per person in Sew).
@@ -619,9 +630,20 @@ struct Ended {
     at: Instant,
 }
 
-fn sessions() -> &'static Mutex<HashMap<String, Sess>> {
-    static S: OnceLock<Mutex<HashMap<String, Sess>>> = OnceLock::new();
+/// The held Sew sessions by login session `sid` (the cache; the store keeps
+/// them across a restart).
+fn sessions() -> &'static Mutex<HashMap<String, HeldSession>> {
+    static S: OnceLock<Mutex<HashMap<String, HeldSession>>> = OnceLock::new();
     S.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// One sign-in or renew at a time per login session: two at once would
+/// renew the same session twice (Sew refuses the second) or sign in twice
+/// (two lineages).
+fn sid_lock(sid: &str) -> Arc<Mutex<()>> {
+    static L: OnceLock<Mutex<HashMap<String, Arc<Mutex<()>>>>> = OnceLock::new();
+    let mut g = L.get_or_init(Default::default).lock().unwrap_or_else(|p| p.into_inner());
+    g.entry(sid.to_string()).or_default().clone()
 }
 
 fn calls() -> &'static Mutex<HashMap<String, Call>> {
@@ -670,7 +692,8 @@ pub fn counts() -> (usize, usize) {
     (s, c)
 }
 
-/// Drop every session and call (tests; the preview turned off).
+/// Drop every cached session and call (tests: with the same deps' store
+/// kept, a daemon restart; the preview turned off).
 pub fn forget_all() {
     sessions().lock().unwrap_or_else(|p| p.into_inner()).clear();
     calls().lock().unwrap_or_else(|p| p.into_inner()).clear();
@@ -710,9 +733,10 @@ fn member_gate(p: &Person, d: &Deps) -> Result<(), Refusal> {
     }
 }
 
-/// The person's Sew session token: cached, or a fresh pass traded for one.
+/// The person's Sew session token: held (and renewed), or a fresh pass
+/// traded for one when no lineage is live ([`cached_session`]).
 fn session(p: &Person, d: &Deps, fresh: bool) -> Result<String, Refusal> {
-    cached_session(&p.ident.sid, fresh, d, || {
+    cached_session(&p.ident.sid, fresh, d, &p.ident.sub, || {
         member_gate(p, d)?;
         (d.mint)(&p.ident).map_err(|e| {
             k2_core::log_debug!("[voice-rooms] pass for {}: {e}", p.ident.actor);
@@ -721,44 +745,55 @@ fn session(p: &Person, d: &Deps, fresh: bool) -> Result<String, Refusal> {
     })
 }
 
-/// The person's Sew session for the kit door (`kit_door`): the same cached
+/// The person's Sew session for the kit door (`kit_door`): the same held
 /// session their call join uses, so both have one scope.
 pub fn person_session(p: &Person, fresh: bool) -> Result<String, Refusal> {
     session(p, &deps(), fresh)
 }
 
-/// Drop the Sew session cached under `sid` (Sew answered 401 with it).
+/// Drop the Sew session held under `sid` (Sew answered 401 with it: its
+/// lineage is over).
 pub fn forget_session(sid: &str) {
-    sessions().lock().unwrap_or_else(|e| e.into_inner()).remove(sid);
+    drop_held(sid, &deps());
 }
 
-/// The Sew session cached under login session `sid`, or a fresh one from
-/// the pass `mint` makes (`fresh` drops the cached one first). Keys are
-/// login session ids (`cu_…`, `skn_…`), so a box login and an App login
-/// never share an entry.
-pub fn cached_session(sid: &str, fresh: bool, d: &Deps, mint: impl FnOnce() -> Result<String, Refusal>) -> Result<String, Refusal> {
+fn store_key(sid: &str) -> String {
+    format!("voice:{sid}")
+}
+
+fn drop_held(sid: &str, d: &Deps) {
+    sessions().lock().unwrap_or_else(|e| e.into_inner()).remove(sid);
+    d.store.forget(&store_key(sid));
+}
+
+fn remember(sid: &str, s: &HeldSession, d: &Deps) {
     let now = now_secs();
-    {
-        let mut g = sessions().lock().unwrap_or_else(|e| e.into_inner());
-        if fresh {
-            g.remove(sid);
-        } else if let Some(s) = g.get(sid) {
-            if s.expires_at > now + RENEW_BEFORE_SECS {
-                return Ok(s.token.clone());
-            }
-        }
+    let mut g = sessions().lock().unwrap_or_else(|e| e.into_inner());
+    g.retain(|_, x| x.expires_at > now);
+    g.insert(sid.to_string(), s.clone());
+    drop(g);
+    d.store.save(&store_key(sid), s);
+}
+
+/// The session held under `sid`: the cache, else the store (after a
+/// restart).
+fn held(sid: &str, d: &Deps) -> Option<HeldSession> {
+    if let Some(s) = sessions().lock().unwrap_or_else(|e| e.into_inner()).get(sid).cloned() {
+        return Some(s);
     }
-    let pass = mint()?;
-    let a = d.sew.post(None, paths::AUTH_K2, &json!({ "pass": pass })).map_err(unreachable)?;
-    if !a.ok() {
-        return Err(sew_refusal(&a));
-    }
+    let s = d.store.load(&store_key(sid))?;
+    sessions().lock().unwrap_or_else(|e| e.into_inner()).insert(sid.to_string(), s.clone());
+    Some(s)
+}
+
+fn session_of(a: &SewAnswer, sub: &str, member_fallback: &str, what: &str) -> Result<HeldSession, Refusal> {
+    let now = now_secs();
     let token = a
         .body
         .get("token")
         .and_then(Value::as_str)
         .filter(|t| !t.is_empty())
-        .ok_or_else(|| unreachable("auth/k2 answered without a session token".into()))?
+        .ok_or_else(|| unreachable(format!("{what} answered without a session token")))?
         .to_string();
     let expires_at = a
         .body
@@ -767,13 +802,208 @@ pub fn cached_session(sid: &str, fresh: bool, d: &Deps, mint: impl FnOnce() -> R
         .and_then(|t| chrono::DateTime::parse_from_rfc3339(t).ok())
         .map(|t| t.timestamp())
         .unwrap_or(now + DEFAULT_SESSION_SECS);
-    let mut g = sessions().lock().unwrap_or_else(|e| e.into_inner());
-    g.retain(|_, s| s.expires_at > now);
-    g.insert(sid.to_string(), Sess { token: token.clone(), expires_at });
-    Ok(token)
+    let member_id = match &a.body["member"]["id"] {
+        Value::String(s) => s.clone(),
+        Value::Number(n) => n.to_string(),
+        _ => member_fallback.to_string(),
+    };
+    Ok(HeldSession { token, expires_at, member_id, sub: sub.to_string() })
 }
 
-/// One Sew call as the person; a 401 (the session ran out) renews once.
+/// `POST /api/v1/auth/k2`: a sign-in, the start of a NEW lineage.
+fn sign_in(d: &Deps, sub: &str, pass: &str) -> Result<HeldSession, Refusal> {
+    let a = d.sew.post(None, paths::AUTH_K2, &json!({ "pass": pass })).map_err(unreachable)?;
+    if !a.ok() {
+        return Err(sew_refusal(&a));
+    }
+    session_of(&a, sub, "", "auth/k2")
+}
+
+/// What a renew came to.
+enum Renewed {
+    /// A new token on the same lineage.
+    Yes(HeldSession),
+    /// Sew answered 401: the lineage is over (revoked, signed out, expired).
+    Ended,
+}
+
+/// `POST /api/v1/auth/renew` with the current token and a fresh pass for
+/// the same `sub` and `sid`: a new token, the same lineage. A network error
+/// is retried once with the same `Idempotency-Key` (and pass), so a renew
+/// Sew did apply gets the same answer.
+fn renew(d: &Deps, cur: &HeldSession, pass: &str) -> Result<Renewed, Refusal> {
+    let key = format!("k2vb-renew-{}", uuid::Uuid::new_v4().simple());
+    let body = json!({ "pass": pass });
+    let a = match d.sew.post_keyed(Some(&cur.token), paths::AUTH_RENEW, &body, &key) {
+        Ok(a) => a,
+        Err(e) => {
+            k2_core::log_debug!("[voice-rooms] renew: {e}; retrying with the same key");
+            d.sew.post_keyed(Some(&cur.token), paths::AUTH_RENEW, &body, &key).map_err(unreachable)?
+        }
+    };
+    if a.status == 401 {
+        return Ok(Renewed::Ended);
+    }
+    if !a.ok() {
+        return Err(sew_refusal(&a));
+    }
+    Ok(Renewed::Yes(session_of(&a, &cur.sub, &cur.member_id, "auth/renew")?))
+}
+
+/// The Sew session held under login session `sid`, keeping ONE lineage:
+/// - a held session not due for renewal is used as is;
+/// - one due for renewal (or found so after a restart) is renewed
+///   (`auth/renew`: same lineage); if the renew fails for any reason but a
+///   401 while the token still works, the token is used and the next
+///   request renews;
+/// - only when no lineage is live (none held, expired, Sew's 401 on a call
+///   (`fresh`) or on the renew) does the pass `mint` makes go to `auth/k2`
+///   for a new one.
+///
+/// `sub` is the pass `sub` (kept so [`keep_lineages`] can renew it; empty
+/// when K2 can't mint alone, as for an App session). Keys are login session
+/// ids (`cu_…`, `skn_…`), so a box login and an App login never share an
+/// entry.
+pub fn cached_session(sid: &str, fresh: bool, d: &Deps, sub: &str, mint: impl Fn() -> Result<String, Refusal>) -> Result<String, Refusal> {
+    let one = sid_lock(sid);
+    let _one = one.lock().unwrap_or_else(|e| e.into_inner());
+    if fresh {
+        drop_held(sid, d);
+    }
+    let now = now_secs();
+    if let Some(cur) = held(sid, d) {
+        if cur.expires_at > now + RENEW_BEFORE_SECS {
+            return Ok(cur.token);
+        }
+        if cur.expires_at > now {
+            match renew(d, &cur, &mint()?) {
+                Ok(Renewed::Yes(s)) => {
+                    remember(sid, &s, d);
+                    return Ok(s.token);
+                }
+                Ok(Renewed::Ended) => k2_core::log_debug!("[voice-rooms] {sid}: renew answered 401; signing in again"),
+                Err(r) => {
+                    k2_core::log_debug!("[voice-rooms] {sid}: renew failed ({} {}); the current token still works", r.code, r.hint);
+                    return Ok(cur.token);
+                }
+            }
+        }
+        drop_held(sid, d);
+    }
+    let s = sign_in(d, sub, &mint()?)?;
+    remember(sid, &s, d);
+    Ok(s.token)
+}
+
+/// What one pass of [`keep_lineages`] did.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Kept {
+    pub renewed: usize,
+    /// Dropped: the login ended, the session expired, or Sew's renew said
+    /// 401. Never signed in again here (only a request does that).
+    pub dropped: usize,
+}
+
+/// Renew the held sessions of live login sessions (`cu_…` in `live`)
+/// before they expire, so a person who doesn't call for hours keeps their
+/// lineage (and their phone its one device). A session whose login ended,
+/// that expired, or that Sew no longer renews is dropped. App sessions
+/// (no `sub`) renew on their own requests only.
+pub fn keep_lineages(d: &Deps, now: i64, live: &std::collections::HashSet<String>) -> Kept {
+    let mut sids: std::collections::BTreeSet<String> = sessions().lock().unwrap_or_else(|e| e.into_inner()).keys().cloned().collect();
+    sids.extend(d.store.keys("voice:").into_iter().filter_map(|k| k.strip_prefix("voice:").map(str::to_string)));
+    let mut kept = Kept::default();
+    for sid in sids {
+        let one = sid_lock(&sid);
+        let _one = one.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(cur) = held(&sid, d) else { continue };
+        if cur.sub.is_empty() || !sid.starts_with("cu_") {
+            continue;
+        }
+        if !live.contains(&sid) || cur.expires_at <= now {
+            drop_held(&sid, d);
+            kept.dropped += 1;
+            continue;
+        }
+        if cur.expires_at > now + RENEW_BEFORE_SECS {
+            continue;
+        }
+        let pass = match (d.mint)(&renew_identity(&cur.sub, &sid)) {
+            Ok(p) => p,
+            Err(e) => {
+                k2_core::log_debug!("[voice-rooms] {sid}: no renew pass: {e}");
+                continue;
+            }
+        };
+        match renew(d, &cur, &pass) {
+            Ok(Renewed::Yes(s)) => {
+                remember(&sid, &s, d);
+                kept.renewed += 1;
+            }
+            Ok(Renewed::Ended) => {
+                drop_held(&sid, d);
+                kept.dropped += 1;
+            }
+            Err(r) => k2_core::log_debug!("[voice-rooms] {sid}: renew failed ({} {}); trying again", r.code, r.hint),
+        }
+    }
+    kept
+}
+
+/// The identity a background renew mints for: the lineage's own `sub` and
+/// login `sid` (all a pass carries for a person's login).
+fn renew_identity(sub: &str, sid: &str) -> PassIdentity {
+    PassIdentity {
+        sub: sub.to_string(),
+        sid: sid.to_string(),
+        actor: "voice-renew".into(),
+        provenance: Provenance::ConnectLogin,
+        sew_role: if sub == OWNER_SUB { SewRole::InstallOwner } else { SewRole::Member },
+        caps: Vec::new(),
+        app: None,
+    }
+}
+
+/// How often [`spawn_keeper`] looks for sessions to renew.
+pub const KEEP_EVERY: Duration = Duration::from_secs(60);
+
+/// Start the renew keeper once: every [`KEEP_EVERY`], while voice rooms or
+/// Home chat is on, [`keep_lineages`] for the live login sessions.
+pub fn spawn_keeper() -> Option<std::thread::JoinHandle<()>> {
+    static STARTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if STARTED.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        return None;
+    }
+    match std::thread::Builder::new().name("voice-sessions".into()).spawn(keeper_loop) {
+        Ok(h) => Some(h),
+        Err(e) => {
+            k2_core::log_debug!("[voice-rooms] renew keeper didn't start: {e}");
+            None
+        }
+    }
+}
+
+fn keeper_loop() {
+    loop {
+        std::thread::sleep(KEEP_EVERY);
+        if !k2_core::voice_preview::enabled() && !k2_core::home_chat::enabled() {
+            continue;
+        }
+        let live = match k2_core::connect_users::live_push_session_sids() {
+            Ok(l) => l,
+            Err(e) => {
+                k2_core::log_debug!("[voice-rooms] renew keeper: live sessions unreadable: {e}");
+                continue;
+            }
+        };
+        let k = keep_lineages(&deps(), now_secs(), &live);
+        if k != Kept::default() {
+            k2_core::log_debug!("[voice-rooms] renew keeper: {} renewed, {} dropped", k.renewed, k.dropped);
+        }
+    }
+}
+
+/// One Sew call as the person; a 401 (the lineage ended) signs in again once.
 /// The person's plain user session for this login (never act-as): room
 /// joins and every DM call route (`dm_call`) go through it, so Sew sees one
 /// session lineage and one device scope for the person's calls.
@@ -1219,7 +1449,7 @@ pub mod perms {
     pub const MANAGE_CHANNELS: u64 = 1 << 32;
 }
 
-/// One GET as the person; a 401 (the session ran out) renews once.
+/// One GET as the person; a 401 (the lineage ended) signs in again once.
 pub(crate) fn get_as_person(p: &Person, d: &Deps, path: &str) -> Result<SewAnswer, Refusal> {
     let tok = session(p, d, false)?;
     let a = d.sew.get(Some(&tok), path).map_err(unreachable)?;

@@ -2181,6 +2181,10 @@ async fn async_main() {
     // Voice rooms (preview): the SW-3 occupancy follower. Headless; idle
     // (holds nothing, sends nothing) while voice_rooms_preview is off.
     let _voice_occupancy_handle = crate::voice::occupancy::spawn();
+    // The voice BFF's held Sew sessions: renewed before they expire, so a
+    // login keeps one lineage (one e2ee device on a phone). Idle while
+    // voice rooms and Home chat are both off.
+    let _voice_sessions_handle = crate::voice::bff::spawn_keeper();
 
     // People and channels on Home: the held person sessions and their
     // followers. Idle (holds nothing) while the homeChat switch is off.

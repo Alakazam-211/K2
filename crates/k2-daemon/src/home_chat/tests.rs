@@ -215,6 +215,7 @@ pub(crate) fn deps_with(api: Arc<FakeApi>, gateway: String, flags: HomeChatFeatu
         devices: Arc::new(|_| None),
         push_flags: Arc::new(Default::default),
         mgmt: Arc::new(|_, p, _| Err(format!("no mgmt in this test: {p}"))),
+        store: Arc::new(crate::chat_pass::held_sessions::MemoryStore::default()),
     })
 }
 

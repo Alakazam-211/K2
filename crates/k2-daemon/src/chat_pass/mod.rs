@@ -28,6 +28,7 @@
 //! this one.
 
 pub mod handoff;
+pub mod held_sessions;
 pub mod identity;
 pub mod keyring;
 pub mod link;

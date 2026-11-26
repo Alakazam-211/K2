@@ -37,6 +37,9 @@ pub mod transcripts;
 #[cfg(test)]
 mod tests;
 
+#[cfg(test)]
+mod lineage_tests;
+
 use serde::Serialize;
 
 use k2_core::tool_hook::admin_space::{SpaceRow, SPACE_BLOCKED, SPACE_READY};

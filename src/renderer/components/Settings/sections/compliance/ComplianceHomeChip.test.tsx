@@ -9,7 +9,7 @@ import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/re
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async () => null) }))
 vi.mock('@tauri-apps/api/event', () => ({ emit: vi.fn(async () => {}), listen: vi.fn(async () => () => {}) }))
 
-import { ComplianceHomeChip } from './ComplianceHomeChip'
+import { CHIP_HOVER, ComplianceHomeChip } from './ComplianceHomeChip'
 import { fixtureComplianceClient, loadComplianceFixture, type ComplianceFixtureName } from './compliance-fixtures'
 import { useComplianceLocation, useComplianceSource } from './compliance-location'
 import { useConnectHostStore } from '@/stores/connect-host'
@@ -45,6 +45,11 @@ describe('Settings home chip', () => {
     // A count in a sentence keeps its case; the chip takes the shared focus ring.
     expect(tag.getAttribute('data-case')).toBe('as-written')
     expect(chip.hasAttribute('data-k2-focus')).toBe(true)
+    // Hover and press fill the tag with the shared row band, not a new value.
+    expect(chip.classList.contains('group')).toBe(true)
+    for (const c of CHIP_HOVER.split(' ')) expect(tag.classList.contains(c)).toBe(true)
+    expect(CHIP_HOVER).toContain('group-hover:[--k2-tag-fill:var(--color-row-hover)]')
+    expect(CHIP_HOVER).toContain('group-active:[--k2-tag-fill:var(--color-row-hover)]')
     expect(tag.textContent).toBe('SOC 2 readiness: 7 gaps')
     expect(tag.firstElementChild!.getAttribute('data-compliance-glyph')).toBe('gap')
     fireEvent.click(chip)

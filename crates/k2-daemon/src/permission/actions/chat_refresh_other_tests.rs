@@ -338,6 +338,27 @@ fn t_ro_5_one_open_ask_per_target() {
     assert_eq!(v["error"]["open"], own["id"], "{v}");
 }
 
+/// F10: with the tiers off, chat.refresh-other is as before it existed: the
+/// route answers `other_workspace` (no note kept, no Ask-with line) and the
+/// action can't be asked for by hand. Bites: drop the tiers check in
+/// `may_ask_for_other`, or `tier_only` in the request route.
+#[test]
+fn with_the_tiers_off_there_is_no_refresh_other() {
+    let _db = k2_core::db::scoped_for_test();
+    let home = crate::test_support::TempHome::new();
+    k2_core::db::init_for_tests();
+    let (a, _) = seed_dir(&home, "roa");
+    let (b, b_path) = seed_dir(&home, "rob");
+    let _cards = cards_on(&a);
+    hire(&a, &b, &b_path);
+    let (s, v) = refresh_from(&main_session(&a), &b, "a note");
+    assert_eq!((s.as_str(), &v["error"]["code"]), ("403 Forbidden", &json!(crate::chat_refresh::OTHER_WORKSPACE)), "{v}");
+    assert!(v["error"].get("notes").is_none(), "{v}");
+    let (s, v) = ask(&a, ACTION, json!({ "target": b.handle, "notes": "a note" }));
+    assert_eq!((s.as_str(), &v["error"]["code"]), ("400 Bad Request", &json!("bad_action")), "{v}");
+    assert!(open_for_target(&b.id).expect("open").is_empty(), "no card");
+}
+
 /// F11: a sandboxed asker is refused on the card path as the route refuses
 /// it, and a secret-shaped note is refused at the ask (it would be hidden
 /// on the card and still delivered). Bites: drop either check.

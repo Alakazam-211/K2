@@ -49722,9 +49722,9 @@ RELAYS (which relay this box dials)
   sends, else "off". primary_zone = the zone of the primary name (null
   with no list); a zone other than the product's own means the provider
   manages the address.
-  names_mode in tunnel.json: set by the product's rollout on boxes named
-  under its own zone; don't edit it by hand. A box whose address its
-  provider manages ignores it.
+  names_mode in tunnel.json: "off" by default only on boxes named under
+  the product's own zone, set by its rollout; don't edit it by hand. A box
+  whose address its provider manages runs "on" by itself and ignores it.
   Timing: Relays: shows any change (a new list, the switch) at once. Every
   minute the running tunnel compares that list with the one it uses: if
   its relay is still listed it takes the new list with no reconnect; if

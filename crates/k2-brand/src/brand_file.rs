@@ -30,9 +30,8 @@
 //! value byte for byte (the tests spell them).
 //!
 //! The few fields that have no name in them, only a setting (the URL
-//! scheme, `machine.port_offset`, `cli.no_bash`, the `[install]`
-//! switches), have a fixed default when the brand leaves them out: none,
-//! 0, false and on. Those are what the code does today, so brand/k2's
+//! scheme, `machine.port_offset`, the `[install]` switches), have a fixed
+//! default when the brand leaves them out: none, 0 and on. Those are what the code does today, so brand/k2's
 //! file does not spell them.
 //!
 //! A brand that isn't ours ([`ours::is_ours`]: not k2 or k5 in this
@@ -101,7 +100,7 @@ const TABLE_KEYS: &[(&str, &[&str])] = &[
     ("control", CONTROL_KEYS),
     ("feeds", &["daemon", "downloads"]),
     ("update", &["keys"]),
-    ("machine", &["home", "binary_prefix", "unit_prefix", "port_offset"]),
+    ("machine", &["home", "binary_prefix", "unit_prefix", "port_offset", "env_prefix"]),
     (
         "package",
         &[
@@ -150,7 +149,7 @@ const CONTROL_KEYS: &[&str] = &["relay", "relay_list", "connect", "cert", "push"
 /// side-by-side build (brand/k5-preview) turns them off. (The table names
 /// no `root_helper` key: such keys are refused, so the root helper and the
 /// power helper are `system_helpers`.)
-const INSTALL_KEYS: &[&str] = &["agent_hooks", "system_helpers", "takeover"];
+const INSTALL_KEYS: &[&str] = &["agent_hooks", "system_helpers", "takeover", "path_links"];
 
 /// The fixed ports `machine.port_offset` moves (the air-gap LAN front
 /// 38471, the loopback Caddy 38472, the :443 front's Caddy 38473 and App
@@ -262,6 +261,12 @@ pub struct Fields {
     /// `machine.port_offset`: added to the fixed ports (0, or 4 to
     /// [`PORT_OFFSET_MAX`]). Default 0.
     pub port_offset: u16,
+    /// `machine.env_prefix`: the prefix of the names a session hands its
+    /// programs (`<PREFIX>_PORT`, `<PREFIX>_HOOK_TOKEN`, ...). None (the
+    /// default): the registry's own names, `K5_`, `K2_` and `K2SO_`. A
+    /// build beside another sets its own, so neither app's command finds
+    /// the other's daemon through a terminal's environment.
+    pub env_prefix: Option<String>,
     /// `package.bundle_id`: the app's bundle id; every other id is made
     /// from it ([`Ids::from_bundle`]).
     pub bundle_id: String,
@@ -271,9 +276,6 @@ pub struct Fields {
     /// `package.url_scheme`: the URL scheme the app registers. Default none
     /// (today's app registers none).
     pub url_scheme: Option<String>,
-    /// `cli.no_bash`: the command never hands a verb to the shell CLI.
-    /// Default false.
-    pub no_bash: bool,
     /// `install.agent_hooks`: the daemon installs agent hooks (it writes
     /// `~/.claude/settings.json` and friends). Default on.
     pub agent_hooks: bool,
@@ -283,6 +285,11 @@ pub struct Fields {
     /// `install.takeover`: the build may take another app's place on first
     /// launch and move the home (C3, I3). Default on.
     pub takeover: bool,
+    /// `install.path_links`: the app puts the command on PATH (the links in
+    /// `~/.local/bin` and `/usr/local/bin`, and the PATH block). Default
+    /// on. Off, the command runs only in the app's own terminals, and the
+    /// app makes, changes and removes no link of any other build's.
+    pub path_links: bool,
     /// `look.icons`: the icons folder, from the brand folder. None: the
     /// app's own icons.
     pub icons: Option<String>,
@@ -842,6 +849,7 @@ fn parse_fields(doc: &toml::Table, product: &str, base: Option<&Fields>) -> Resu
         ));
     }
     let port_offset = port_offset as u16;
+    let env_prefix = get_opt(doc, "machine", "env_prefix", check_env_prefix)?.flatten();
     let bundle_id = inherit(
         get_str(doc, "package", "bundle_id", check_reverse_dns)?,
         b(|f| &f.bundle_id),
@@ -863,10 +871,10 @@ fn parse_fields(doc: &toml::Table, product: &str, base: Option<&Fields>) -> Resu
             ));
         }
     }
-    let no_bash = get_bool(doc, "cli", "no_bash")?.unwrap_or(false);
     let agent_hooks = get_bool(doc, "install", "agent_hooks")?.unwrap_or(true);
     let system_helpers = get_bool(doc, "install", "system_helpers")?.unwrap_or(true);
     let takeover = get_bool(doc, "install", "takeover")?.unwrap_or(true);
+    let path_links = get_bool(doc, "install", "path_links")?.unwrap_or(true);
     let icons = get_str(doc, "look", "icons", check_rel_path)?;
     let accent = get_str(doc, "look", "accent", check_colour)?;
     let site = inherit(
@@ -952,10 +960,10 @@ fn parse_fields(doc: &toml::Table, product: &str, base: Option<&Fields>) -> Resu
         bundle_id,
         update_feed,
         url_scheme,
-        no_bash,
         agent_hooks,
         system_helpers,
         takeover,
+        path_links,
         icons,
         accent,
         site,
@@ -1253,6 +1261,23 @@ fn check_home(v: &str, field: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// An environment prefix of a brand's own: `^[A-Z][A-Z0-9]{1,11}$`, and
+/// not one of the registry's (K5, K2, K2SO), which every K2 build reads.
+fn check_env_prefix(v: &str, field: &str) -> Result<(), String> {
+    let shape = (2..=12).contains(&v.len())
+        && v.starts_with(|c: char| c.is_ascii_uppercase())
+        && v.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit());
+    if !shape {
+        return Err(format!("{field} {v:?} must match ^[A-Z][A-Z0-9]{{1,11}}$"));
+    }
+    if ["K5", "K2", "K2SO"].contains(&v) {
+        return Err(format!(
+            "{field} {v:?} is one of the registry's own prefixes (K5, K2, K2SO): leave it out to read those"
+        ));
+    }
+    Ok(())
+}
+
 fn check_prefix(v: &str, field: &str) -> Result<(), String> {
     if !is_command_name(v) {
         return Err(format!("{field} {v:?} must match ^[a-z][a-z0-9]{{1,11}}$"));
@@ -1497,6 +1522,8 @@ pub mod install {{
     /// The build may take another app's place on first launch and move the
     /// home.
     pub const TAKEOVER: bool = {takeover};
+    /// The app puts the command on PATH (links and the PATH block).
+    pub const PATH_LINKS: bool = {path_links};
 }}
 ",
         app = ids.app,
@@ -1521,6 +1548,7 @@ pub mod install {{
         agent_hooks = f.agent_hooks,
         system_helpers = f.system_helpers,
         takeover = f.takeover,
+        path_links = f.path_links,
     )
 }
 
@@ -1587,10 +1615,10 @@ pub mod machine {{
     pub const UNIT_PREFIX: &str = {unit_prefix:?};
     /// Added to the fixed ports (38471-38474); 0 in the default brand.
     pub const PORT_OFFSET: u16 = {port_offset};
+    /// The prefix of the names a session hands its programs; "" reads and
+    /// hands the registry's own (K5_, K2_, K2SO_), as the default brand does.
+    pub const ENV_PREFIX: &str = {env_prefix:?};
 }}
-
-/// `cli.no_bash`: the command never hands a verb to the shell CLI.
-pub const CLI_NO_BASH: bool = {no_bash};
 
 /// `[look]`: icons and colours.
 pub mod look {{
@@ -1667,7 +1695,7 @@ pub mod sew {{
         binary_prefix = f.binary_prefix,
         unit_prefix = f.unit_prefix,
         port_offset = f.port_offset,
-        no_bash = f.no_bash,
+        env_prefix = f.env_prefix.clone().unwrap_or_default(),
         icons = opt(&f.icons),
         accent = opt(&f.accent),
         site = f.site,
@@ -2551,11 +2579,13 @@ url_scheme = "hubdesk"
 agent_hooks = false
 system_helpers = false
 takeover = false
+path_links = false
 [machine]
 home = ".hub"
 binary_prefix = "hub"
 unit_prefix = "hubd"
 port_offset = 100
+env_prefix = "HUB"
 [zones]
 label = "boxes.example.invalid"
 [control]
@@ -2638,13 +2668,14 @@ call_name = "Hub Calls"
             binary_prefix: s("hub"),
             unit_prefix: s("hubd"),
             port_offset: 100,
+            env_prefix: Some(s("HUB")),
             bundle_id: s("com.example.hub.desk"),
             update_feed: None,
             url_scheme: Some(s("hubdesk")),
-            no_bash: true,
             agent_hooks: false,
             system_helpers: false,
             takeover: false,
+            path_links: false,
             icons: Some(s("assets/icons")),
             accent: Some(s("#3A6FF7")),
             site: s("https://example.invalid"),
@@ -2685,6 +2716,7 @@ call_name = "Hub Calls"
             "    pub const HOME_DIR_NAME: &str = \".hub\";\n",
             "    pub const UNIT_PREFIX: &str = \"hubd\";\n",
             "    pub const PORT_OFFSET: u16 = 100;\n",
+            "    pub const ENV_PREFIX: &str = \"HUB\";\n",
             "pub const CLI_NO_BASH: bool = true;\n",
             "    pub const APP: &str = \"com.example.hub.desk\";\n",
             "    pub const PREFIX: &str = \"com.example.hub.desk\";\n",
@@ -2698,6 +2730,7 @@ call_name = "Hub Calls"
             "    pub const AGENT_HOOKS: bool = false;\n",
             "    pub const SYSTEM_HELPERS: bool = false;\n",
             "    pub const TAKEOVER: bool = false;\n",
+            "    pub const PATH_LINKS: bool = false;\n",
         ] {
             assert!(out.contains(line), "{line:?} in:\n{out}");
         }
@@ -2981,8 +3014,8 @@ call_name = "Hub Calls"
         ] {
             assert_eq!(f.url_scheme, None);
             assert_eq!(f.port_offset, 0);
-            assert!(!f.no_bash);
-            assert!(f.agent_hooks && f.system_helpers && f.takeover);
+            assert_eq!(f.env_prefix, None);
+            assert!(f.agent_hooks && f.system_helpers && f.takeover && f.path_links);
         }
         for (i, (from, to, want)) in [
             ("no_bash = true", "no_bash = 1", "cli.no_bash must be true or false"),
@@ -2991,6 +3024,10 @@ call_name = "Hub Calls"
             ("update_feed = \"\"", "update_feed = \"http://x.example.invalid/l.json\"", "package.update_feed \"http://x.example.invalid/l.json\" must be an https URL"),
             ("bundle_id = \"com.example.hub.desk\"", "bundle_id = \"Hub\"", "package.bundle_id \"Hub\" must be a reverse-DNS id"),
             ("takeover = false", "takeover = \"no\"", "install.takeover must be true or false"),
+            ("path_links = false", "path_links = 0", "install.path_links must be true or false"),
+            ("env_prefix = \"HUB\"", "env_prefix = \"hub\"", "machine.env_prefix \"hub\" must match"),
+            ("env_prefix = \"HUB\"", "env_prefix = \"K2\"", "machine.env_prefix \"K2\" is one of the registry's own prefixes"),
+            ("env_prefix = \"HUB\"", "env_prefix = \"K2SO\"", "machine.env_prefix \"K2SO\" is one of the registry's own prefixes"),
             ("takeover = false", "takeover = false\nroot = false", "[install] holds a key it does not know: root"),
             ("url_scheme = ", "scheme = ", "[package] holds a key it does not know: scheme"),
         ]
@@ -3065,12 +3102,14 @@ call_name = "Hub Calls"
             "    pub const WIN_RUN_VALUE: &str = \"K2 Daemon\";\n",
             "    pub const K2SO_LEGACY: bool = true;\n",
             "    pub const PORT_OFFSET: u16 = 0;\n",
+            "    pub const ENV_PREFIX: &str = \"\";\n",
             "pub const CLI_NO_BASH: bool = false;\n",
             "    pub const UPDATE_FEED: Option<&str> = Some(\"https://github.com/Alakazam-211/K2/releases/latest/download/latest.json\");\n",
             "    pub const AUTO_UPDATE: bool = true;\n",
             "    pub const AGENT_HOOKS: bool = true;\n",
             "    pub const SYSTEM_HELPERS: bool = true;\n",
             "    pub const TAKEOVER: bool = true;\n",
+            "    pub const PATH_LINKS: bool = true;\n",
             "    pub const HOME_DIR_NAME: &str = \".k2\";\n",
             "    pub const BINARY_PREFIX: &str = \"k2\";\n",
             "    pub const UNIT_PREFIX: &str = \"k2\";\n",
@@ -3135,9 +3174,10 @@ call_name = "Hub Calls"
         assert_eq!(f.home, ".k5-preview");
         assert_eq!(f.url_scheme.as_deref(), Some("k5preview"));
         assert_eq!(f.update_feed, None);
-        assert!(f.no_bash);
-        assert!(!f.agent_hooks && !f.system_helpers && !f.takeover);
+        assert!(b.no_bash);
+        assert!(!f.agent_hooks && !f.system_helpers && !f.takeover && !f.path_links);
         assert!(f.port_offset > 0);
+        assert_eq!(f.env_prefix.as_deref(), Some("K5P"), "its own names for what a session hands its programs");
         assert!(b.aliases.is_empty(), "an alias would take another brand's command");
         let k2 = default_fields();
         assert_ne!(b.cli_name, "k2");

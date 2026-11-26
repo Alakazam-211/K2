@@ -79,12 +79,19 @@ home = ".k5-preview"
 binary_prefix = "k2"
 unit_prefix = "k2"
 port_offset = 100
+# Its own names for what a session hands its programs (K5P_PORT,
+# K5P_HOOK_TOKEN, ...): k5p in a K2 terminal never finds K2's daemon, and
+# k2 in a preview terminal never finds the preview's.
+env_prefix = "K5P"
 
 # What it may set up on the machine beside itself: nothing.
 [install]
 agent_hooks = false
 system_helpers = false
 takeover = false
+# The app puts no command on PATH: k5p runs in its own terminals only, and
+# it never makes, changes or removes the k2 or k5 links of the K2 beside it.
+path_links = false
 
 [look]
 

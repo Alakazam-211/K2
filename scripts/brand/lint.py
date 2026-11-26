@@ -342,8 +342,8 @@ TABLES = {
     "zones": ("label",),
     "control": ("connect", "cert", "push", "relay", "relay_list", "web_api"),
     "feeds": ("daemon", "downloads"),
-    "machine": ("home", "binary_prefix", "unit_prefix", "port_offset"),
-    "install": ("agent_hooks", "system_helpers", "takeover"),
+    "machine": ("home", "binary_prefix", "unit_prefix", "port_offset", "env_prefix"),
+    "install": ("agent_hooks", "system_helpers", "takeover", "path_links"),
     "look": ("icons", "accent"),
     "links": ("site", "support_email", "contact_email", "repo", "support_url", "terms", "privacy",
               "dashboard", "feedback"),
@@ -361,8 +361,9 @@ FIELD_SHAPES = {
     "feeds.daemon": "url", "feeds.downloads": "url",
     "update.keys": "keys",
     "machine.home": "home", "machine.binary_prefix": "prefix", "machine.unit_prefix": "prefix",
-    "machine.port_offset": "offset",
+    "machine.port_offset": "offset", "machine.env_prefix": "envprefix",
     "install.agent_hooks": "bool", "install.system_helpers": "bool", "install.takeover": "bool",
+    "install.path_links": "bool",
     "look.icons": "path", "look.accent": "colour",
     "links.site": "url", "links.support_email": "email", "links.contact_email": "email",
     "links.repo": "url", "links.support_url": "url?",
@@ -484,6 +485,10 @@ def shape_problem(shape, v, ours):
         return "a string"
     if shape == "url?" and v == "":
         return None
+    if shape == "envprefix":
+        if v in ("K5", "K2", "K2SO"):
+            return "a prefix of the brand's own (K5, K2 and K2SO are the registry's: leave it out to read those)"
+        return None if re.fullmatch(r"[A-Z][A-Z0-9]{1,11}", v) else "^[A-Z][A-Z0-9]{1,11}$"
     if v == "":
         return "not empty"
     if shape == "name":

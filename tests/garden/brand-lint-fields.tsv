@@ -61,10 +61,15 @@ machine.port_offset	100	ok
 machine.port_offset	0	ok
 machine.port_offset	2	shape
 machine.port_offset	"100"	shape
+machine.env_prefix	"K5P"	ok
+machine.env_prefix	"k5p"	shape
+machine.env_prefix	"K2"	shape
 install.agent_hooks	false	ok
 install.system_helpers	false	ok
 install.takeover	true	ok
 install.takeover	"no"	shape
+install.path_links	false	ok
+install.path_links	"no"	shape
 install.root	false	unknown
 look.icons	"assets/icons"	ok
 look.icons	"../icons"	shape

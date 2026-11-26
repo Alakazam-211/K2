@@ -73,6 +73,88 @@ pub fn enabled_for(workspace_id: &str) -> bool {
     server_on() && agent_switch_on(workspace_id)
 }
 
+// ── Card tiers (prd-permission-card-tiers-v1 §3) ─────────────────────
+//
+// The admin tier is exactly the pair above. The general tier (an agent
+// asks its own person about the person's own things) has its own pair:
+// the server's `generalCards` (default on) and each agent's
+// `projects.agents_can_ask_person` (0339, default 1). Both are read only
+// while the `cardTiers` build switch is on; off, every general ask passes
+// as before the tiers ([`general_ask_allowed`]).
+
+static TIERS_SETTING: AtomicBool = AtomicBool::new(false);
+/// `generalCards` defaults on, so a process that never synced reads on.
+static GENERAL_SETTING: AtomicBool = AtomicBool::new(true);
+
+/// Sync the persisted `cardTiers` setting (boot and every settings
+/// update/reset).
+pub fn set_tiers_switch(on: bool) {
+    TIERS_SETTING.store(on, Ordering::Relaxed);
+}
+
+/// Sync the persisted `generalCards` setting (boot and every settings
+/// update/reset).
+pub fn set_general_switch(on: bool) {
+    GENERAL_SETTING.store(on, Ordering::Relaxed);
+}
+
+#[cfg(any(test, feature = "test-util"))]
+pub(crate) fn tiers_setting_raw() -> bool {
+    TIERS_SETTING.load(Ordering::Relaxed)
+}
+
+#[cfg(any(test, feature = "test-util"))]
+pub(crate) fn general_setting_raw() -> bool {
+    GENERAL_SETTING.load(Ordering::Relaxed)
+}
+
+/// The tiers build switch: `K2_CARD_TIERS` = `1`/`true`/`yes`/`on`, or the
+/// persisted `cardTiers` setting (default off).
+pub fn tiers_on() -> bool {
+    let env = std::env::var(super::ENV_TIERS_FORCE_ON)
+        .map(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes" | "on"))
+        .unwrap_or(false);
+    env || TIERS_SETTING.load(Ordering::Relaxed)
+}
+
+/// The server's general-tier switch (`generalCards`, default on).
+pub fn general_server_on() -> bool {
+    GENERAL_SETTING.load(Ordering::Relaxed)
+}
+
+/// One agent's general-tier switch (`projects.agents_can_ask_person`,
+/// 0339, default 1). Unknown workspace, a database before 0339 or any read
+/// error → `false` (fail closed).
+pub fn general_agent_on(workspace_id: &str) -> bool {
+    let Some(db) = crate::db::try_shared() else { return false };
+    let conn = db.lock();
+    general_agent_on_conn(&conn, workspace_id)
+}
+
+/// [`general_agent_on`] on a connection the caller already holds.
+pub fn general_agent_on_conn(conn: &rusqlite::Connection, workspace_id: &str) -> bool {
+    conn.query_row(
+        "SELECT agents_can_ask_person FROM projects WHERE id = ?1",
+        rusqlite::params![workspace_id],
+        |row| row.get::<_, i64>(0),
+    )
+    .map(|v| v == 1)
+    .unwrap_or(false)
+}
+
+/// Both general switches on for this workspace.
+pub fn general_enabled_for(workspace_id: &str) -> bool {
+    general_server_on() && general_agent_on(workspace_id)
+}
+
+/// Whether an agent's general ask (`k2 thread ask|secret`, a signature to
+/// its own person) may go out: always while the tiers are off (as before
+/// the tiers), else [`general_enabled_for`]. People's own asks are never
+/// tier-gated; callers check this for agent passports only.
+pub fn general_ask_allowed(workspace_id: &str) -> bool {
+    !tiers_on() || general_enabled_for(workspace_id)
+}
+
 /// The feature's own routes (PRD §2.4, vs-live C1): the `/cli/permission/`
 /// family plus the two Thread routes that exist only for permission cards
 /// (the asker's note and "Turn off again"). While the global switch is off
@@ -136,6 +218,59 @@ mod tests {
         assert!(server_on(), "the setting turns it on");
         set_server_switch(false);
         assert!(!server_on());
+    }
+
+    #[test]
+    fn tiers_default_off_and_general_defaults_on() {
+        let _env = crate::test_env::lock();
+        let _unset = crate::test_env::EnvVar::remove(super::super::ENV_TIERS_FORCE_ON);
+        assert!(!tiers_on(), "the build switch starts off");
+        assert!(general_server_on(), "generalCards defaults on");
+        {
+            let _on = crate::test_env::EnvVar::set(super::super::ENV_TIERS_FORCE_ON, "1");
+            assert!(tiers_on(), "the env forces it on");
+        }
+        set_tiers_switch(true);
+        assert!(tiers_on());
+        set_tiers_switch(false);
+        assert!(!tiers_on());
+    }
+
+    /// T-GATE-2's core (bite: "let the admin switch also gate general
+    /// verbs"): general reads only its own pair, and only with tiers on.
+    #[test]
+    fn general_ask_follows_both_general_switches_only_with_tiers_on() {
+        let _env = crate::test_env::lock();
+        let _unset = crate::test_env::EnvVar::remove(super::super::ENV_TIERS_FORCE_ON);
+        let _unset2 = crate::test_env::EnvVar::remove(super::super::ENV_FORCE_ON);
+        let _ = crate::db::init_for_tests();
+        let id = uuid::Uuid::new_v4().to_string();
+        {
+            let db = crate::db::shared();
+            let conn = db.lock();
+            conn.execute(
+                "INSERT INTO projects (id, name, path) VALUES (?1, 'pc-general', ?2)",
+                rusqlite::params![id, format!("/tmp/pc-general-{id}")],
+            )
+            .expect("insert project");
+        }
+        assert!(general_agent_on(&id), "0339 default is ON");
+        assert!(!general_agent_on("no-such-workspace"), "unknown workspace fails closed");
+        // The admin pair is off: general does not read it.
+        assert!(!enabled_for(&id));
+        set_tiers_switch(true);
+        assert!(general_ask_allowed(&id), "general on, admin off: the agent may ask its person");
+        set_general_switch(false);
+        assert!(!general_ask_allowed(&id), "server general off refuses");
+        set_general_switch(true);
+        {
+            let db = crate::db::shared();
+            let conn = db.lock();
+            conn.execute("UPDATE projects SET agents_can_ask_person = 0 WHERE id = ?1", rusqlite::params![id]).expect("set");
+        }
+        assert!(!general_ask_allowed(&id), "agent general off refuses");
+        set_tiers_switch(false);
+        assert!(general_ask_allowed(&id), "tiers off: as before the tiers, every general ask passes");
     }
 
     #[test]

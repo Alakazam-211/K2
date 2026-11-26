@@ -555,6 +555,7 @@ pub mod garden_access;
 // Permission cards on by default (0.46.11): the boot pass and the owner's
 // one notice.
 pub mod permission_default;
+pub mod card_tiers;
 pub mod gardens_manage;
 pub mod zen_agent_routes;
 pub mod zen_agents_order_routes;

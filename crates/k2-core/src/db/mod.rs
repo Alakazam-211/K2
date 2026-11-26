@@ -2211,6 +2211,12 @@ const MIGRATIONS_BY_HAND: &[(&str, &str)] = &[
         // and `principal_set_at`; written only by POST
         // /cli/agent-principal/set (never a passport or a shell tab).
         ("0338_agent_principal", include_str!("../../drizzle_sql/0338_agent_principal.sql")),
+        // 0339 — permission card tiers (prd-permission-card-tiers-v1):
+        // `projects.agents_can_ask_person` (each agent's general-tier
+        // switch, DEFAULT 1: the move-over writes no data) and the
+        // append-only, hash-chained `card_answers` record (stable contract
+        // `k2.cards.answers` schema 1); store: `crate::card_answers`.
+        ("0339_card_tiers", include_str!("../../drizzle_sql/0339_card_tiers.sql")),
     ];
 
 /// [`run_migrations`], stopping after `last` when given (tests build an
@@ -2994,7 +3000,7 @@ mod tests {
             )
             .unwrap();
         assert_eq!(
-            last_name, "0338_agent_principal",
+            last_name, "0339_card_tiers",
             "unexpected last migration name: {last_name}"
         );
     }
@@ -3315,6 +3321,8 @@ mod tests {
                 "0337_update_verifications",
                 // the person an agent acts for (B-7).
                 "0338_agent_principal",
+                // Permission card tiers: the general switch and the answer record.
+                "0339_card_tiers",
             ],
             "tail migrations out of order: {names:?}"
         );
@@ -3571,6 +3579,8 @@ mod tests {
                 "0337_update_verifications",
                 // the person an agent acts for (B-7).
                 "0338_agent_principal",
+                // Permission card tiers: the general switch and the answer record.
+                "0339_card_tiers",
             ],
             "0.46.0 tail on a 0.45.7 database: {tail:?}"
         );
@@ -3830,6 +3840,45 @@ mod tests {
         assert!(!table_names(&conn).iter().any(|n| n == "sew_server_0268"), "the copy is renamed into place");
     }
 
+    /// T-MIG-5 (prd-permission-card-tiers-v1 §3.2): 0339 on a database
+    /// with two agents, one with the admin switch on and one off: both get
+    /// the general switch ON, and no other column of either row changes
+    /// (bite: "default 0339's column to 0"). The answer record starts empty
+    /// and refuses UPDATE and DELETE.
+    #[test]
+    fn t_mig_5_0339_turns_general_on_for_every_agent_and_changes_nothing_else() {
+        let conn = fresh_memory();
+        run_migrations_through(&conn, Some("0331_project_chat_threads")).unwrap();
+        conn.execute("INSERT INTO projects (id, name, path, agents_can_request_permissions) VALUES ('p-on', 'on', '/tmp/p-on', 1)", []).unwrap();
+        conn.execute("INSERT INTO projects (id, name, path, agents_can_request_permissions) VALUES ('p-off', 'off', '/tmp/p-off', 0)", []).unwrap();
+        let cols: Vec<String> = {
+            let mut st = conn.prepare("SELECT name FROM pragma_table_info('projects') ORDER BY cid").unwrap();
+            st.query_map([], |r| r.get(0)).unwrap().map(|r| r.unwrap()).collect()
+        };
+        let snapshot = |conn: &Connection, id: &str| -> Vec<String> {
+            cols.iter()
+                .map(|c| conn.query_row(&format!("SELECT quote(\"{c}\") FROM projects WHERE id = ?1"), [id], |r| r.get::<_, String>(0)).unwrap())
+                .collect()
+        };
+        let before_on = snapshot(&conn, "p-on");
+        let before_off = snapshot(&conn, "p-off");
+        run_migrations(&conn).unwrap();
+        for (id, admin, before) in [("p-on", 1, before_on), ("p-off", 0, before_off)] {
+            let (a, g): (i64, i64) = conn
+                .query_row("SELECT agents_can_request_permissions, agents_can_ask_person FROM projects WHERE id = ?1", [id], |r| {
+                    Ok((r.get(0)?, r.get(1)?))
+                })
+                .unwrap();
+            assert_eq!((a, g), (admin, 1), "{id}: admin unchanged, general on");
+            assert_eq!(snapshot(&conn, id), before, "{id}: no other column changed");
+        }
+        conn.execute("INSERT INTO projects (id, name, path) VALUES ('p-new', 'new', '/tmp/p-new')", []).unwrap();
+        let g: i64 = conn.query_row("SELECT agents_can_ask_person FROM projects WHERE id = 'p-new'", [], |r| r.get(0)).unwrap();
+        assert_eq!(g, 1, "a new agent's general switch is on");
+        let n: i64 = conn.query_row("SELECT COUNT(*) FROM card_answers", [], |r| r.get(0)).unwrap();
+        assert_eq!(n, 0, "the answer record starts empty");
+    }
+
     /// 0217 (box usage trends, prd-app-resources-disk-guard-v1 Slice B) on a
     /// 0.46.3 database (last migration 0219): it applies after 0219 and 0220, adds one
     /// empty table that refuses an unknown subject or resolution, keeps the
@@ -3843,7 +3892,7 @@ mod tests {
 
         run_migrations(&conn).unwrap();
         let top: String = conn.query_row("SELECT name FROM _migrations ORDER BY id DESC LIMIT 1", [], |r| r.get(0)).unwrap();
-        assert_eq!(top, "0338_agent_principal", "0338 (agent principal) runs last, after 0337 (update verifications), after 0343 (wake-when heartbeats' checks), after 0342 (job run stop and slot), after 0331 (project chat threads), after 0332 (the hello a template hire wrote), after 0330 (a hire's held permission records), after 0323 (isolation mode), after 0328 (App cron), after 0326 (compat layer), after 0333 (compute userns grant), after 0322 (ticket threads), 0321 (draft kind and key), 0320 (VoIP token), 0308 (k5 CLI usage counts), 0314 (LLM auto-rotate), 0318 (permission request approvers), 0316 (calendar S1), 0319 (hiring restored, 0.46.16), 0311 (Postal friends), 0310 (delivery badges), 0315 (Claude sign-in warnings), 0313 (compute job env), 0312 (compute_jobs indexes), 0307 (Home chat rows apart), 0306 (Home chat rows), 0305 (Home groups), 0303 (signed approvals), 0302 (0.46.13), 0299 (0.46.12) and 0295 (CI test history)");
+        assert_eq!(top, "0339_card_tiers", "0339 (card tiers) runs last, after 0338 (agent principal), after 0337 (update verifications), after 0343 (wake-when heartbeats' checks), after 0342 (job run stop and slot), after 0331 (project chat threads), after 0332 (the hello a template hire wrote), after 0330 (a hire's held permission records), after 0323 (isolation mode), after 0328 (App cron), after 0326 (compat layer), after 0333 (compute userns grant), after 0322 (ticket threads), 0321 (draft kind and key), 0320 (VoIP token), 0308 (k5 CLI usage counts), 0314 (LLM auto-rotate), 0318 (permission request approvers), 0316 (calendar S1), 0319 (hiring restored, 0.46.16), 0311 (Postal friends), 0310 (delivery badges), 0315 (Claude sign-in warnings), 0313 (compute job env), 0312 (compute_jobs indexes), 0307 (Home chat rows apart), 0306 (Home chat rows), 0305 (Home groups), 0303 (signed approvals), 0302 (0.46.13), 0299 (0.46.12) and 0295 (CI test history)");
         let last: String = conn
             .query_row("SELECT name FROM _migrations WHERE name < '0224' ORDER BY id DESC LIMIT 1", [], |r| r.get(0))
             .unwrap();
@@ -3985,8 +4034,10 @@ mod tests {
                 "0337_update_verifications",
                 // the person an agent acts for (B-7).
                 "0338_agent_principal",
+                // Permission card tiers: the general switch and the answer record.
+                "0339_card_tiers",
             ],
-            "0217 runs after 0220 and 0221 on a 0.46.3 database (then 0223, 0222, 0225, 0.46.5's 0226, 0227, 0230 and 0231, 0.46.6's 0233, 0232, 0234, 0240, 0241, 0242, 0244, 0245, 0246, 0247, 0248, then 0.46.7's 0250, 0251, 0252, 0253, 0254, 0255, 0256 and 0257, then 0.46.8's 0258, 0259, 0260 and 0262, then 0.46.9's 0268, 0269, 0270 and 0271, then 0.46.9's 0272, then 0.46.10's 0273, 0274 and 0275, then 0.46.11's 0276, 0277, 0278, 0279, 0280, 0281, 0282, 0283, 0284, 0285, 0286, 0287, 0288 and 0289, then the setup checklist's 0290, then 0292, then the K5 seat's 0293, then 0294, then 0295, 0296, 0297, 0299 and 0300, then 0.46.12's 0301, then 0302 and 0303, then suite Apps' 0304, then 0305, then 0306, then 0307, then 0.46.15's 0312, 0313 and 0315, then 0310, 0311 and 0319, then 0.46.17's 0316, 0318 and 0314, then 0308, then 0320, then 0321, then 0322, then 0333, then 0326, then 0328, then 0323, then 0330, then 0332, then 0331, then 0342, then 0343, then 0337, then 0338)"
+            "0217 runs after 0220 and 0221 on a 0.46.3 database (then 0223, 0222, 0225, 0.46.5's 0226, 0227, 0230 and 0231, 0.46.6's 0233, 0232, 0234, 0240, 0241, 0242, 0244, 0245, 0246, 0247, 0248, then 0.46.7's 0250, 0251, 0252, 0253, 0254, 0255, 0256 and 0257, then 0.46.8's 0258, 0259, 0260 and 0262, then 0.46.9's 0268, 0269, 0270 and 0271, then 0.46.9's 0272, then 0.46.10's 0273, 0274 and 0275, then 0.46.11's 0276, 0277, 0278, 0279, 0280, 0281, 0282, 0283, 0284, 0285, 0286, 0287, 0288 and 0289, then the setup checklist's 0290, then 0292, then the K5 seat's 0293, then 0294, then 0295, 0296, 0297, 0299 and 0300, then 0.46.12's 0301, then 0302 and 0303, then suite Apps' 0304, then 0305, then 0306, then 0307, then 0.46.15's 0312, 0313 and 0315, then 0310, 0311 and 0319, then 0.46.17's 0316, 0318 and 0314, then 0308, then 0320, then 0321, then 0322, then 0333, then 0326, then 0328, then 0323, then 0330, then 0332, then 0331, then 0342, then 0343, then 0337, then 0338, then 0339)"
         );
         let n: i64 = conn.query_row("SELECT COUNT(*) FROM app_resource_samples", [], |r| r.get(0)).unwrap();
         assert_eq!(n, 0, "the trends table starts empty");

@@ -1468,6 +1468,10 @@ pub fn features() -> Vec<&'static str> {
     if k2_core::permission::gate::server_on() {
         out.push(k2_core::permission::FEATURE_KEY);
     }
+    // Card tiers (prd-permission-card-tiers-v1 §8.3): `card-tiers-v1` and
+    // `cards-general-v1` follow their switches (each flip publishes a
+    // settings frame, `card_tiers::sync`); `card-answers-v1` always.
+    out.extend(crate::card_tiers::feature_keys());
     // Mobile dev (prd-mobile-dev-v1 M-A13, 0.46.6): `mobile-sim-v1` only
     // while at least one device lane can run here (probes cached at boot;
     // `/cli/sim/status` lists the lanes). Clients hide + → Mobile and ⌘⇧M

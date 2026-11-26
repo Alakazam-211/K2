@@ -47,6 +47,19 @@ pub const SKILL_DIR: &str = "k2-permissions";
 /// The env force-on for the global switch (the `K2_COMPUTE` pattern).
 pub const ENV_FORCE_ON: &str = "K2_PERMISSION_CARDS";
 
+/// The env force-on for the card tiers build switch (`cardTiers`).
+pub const ENV_TIERS_FORCE_ON: &str = "K2_CARD_TIERS";
+
+/// `/boot-status` keys of the card tiers (prd-permission-card-tiers-v1 §8.3).
+/// Listed while `cardTiers` is on.
+pub const TIERS_FEATURE_KEY: &str = "card-tiers-v1";
+/// Listed while `cardTiers` and `generalCards` are on.
+pub const GENERAL_FEATURE_KEY: &str = "cards-general-v1";
+/// Listed always once 0339 exists: `/cli/cards/answers*` answer.
+pub const ANSWERS_FEATURE_KEY: &str = "card-answers-v1";
+/// Listed while the daemon serves `cards=3` (while `cardTiers` is on).
+pub const CARDS_V3_FEATURE_KEY: &str = "cards-v3";
+
 /// The family's route prefix. While the global switch is off the route
 /// tables skip it, so it answers as an unknown route (PRD §2.4; lane B).
 pub const ROUTE_PREFIX: &str = "/cli/permission/";

@@ -62,6 +62,8 @@ thread_local! {
 struct Switches {
     garden_access: bool,
     permission_cards: bool,
+    card_tiers: bool,
+    general_cards: bool,
     federation: bool,
     compute: bool,
     compute_ci: bool,
@@ -80,6 +82,8 @@ impl Switches {
     const PRISTINE: Switches = Switches {
         garden_access: false,
         permission_cards: false,
+        card_tiers: false,
+        general_cards: true,
         federation: false,
         compute: false,
         compute_ci: false,
@@ -97,6 +101,8 @@ impl Switches {
         Switches {
             garden_access: crate::zen::garden_access::enabled(),
             permission_cards: crate::permission::gate::setting_raw(),
+            card_tiers: crate::permission::gate::tiers_setting_raw(),
+            general_cards: crate::permission::gate::general_setting_raw(),
             federation: crate::federation::setting_raw(),
             compute: crate::compute::setting_raw(),
             compute_ci: crate::compute::ci_setting_raw(),
@@ -114,6 +120,8 @@ impl Switches {
     fn write(self) {
         crate::zen::garden_access::set_switch(self.garden_access);
         crate::permission::gate::set_server_switch(self.permission_cards);
+        crate::permission::gate::set_tiers_switch(self.card_tiers);
+        crate::permission::gate::set_general_switch(self.general_cards);
         crate::federation::set_enabled(self.federation);
         crate::compute::set_enabled(self.compute);
         crate::compute::set_ci_enabled(self.compute_ci);

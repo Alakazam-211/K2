@@ -507,7 +507,9 @@ async fn async_main() {
     // forces it on). The owner's notice waits for the database (below).
     // Must run before migrate_legacy_apps_switch, whose save writes the
     // whole struct.
-    let permission_cards_default = crate::permission_default::boot();
+    // Card tiers (prd-permission-card-tiers-v1 §3.2, PT-A11): after the
+    // 0.46.11 pass and the admin sync, read `cardTiers` and `generalCards`.
+    let (permission_cards_default, _tiers) = crate::card_tiers::boot_sequence();
     // Agent templates (prd-agent-templates-v1 AT6): the loader checks each
     // template's `suggest` against the V1 action catalog, which lives here.
     crate::hire_routes::install_template_action_check();

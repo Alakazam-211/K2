@@ -7,7 +7,8 @@
 # go in the first workspace member, and the unselected one reuses its first integration-test row.
 # Landing mode (CHECK_TARGETS_LANDING=1): a planted pending row is allowed in the normal mode and
 # is a finding in landing mode, where every finding is a pending one.
-# POSIX sh, git, tar, sed, grep and cmp; python3 for the check itself and to read the manifests.
+# POSIX sh, git, tar, sed, grep and cmp; the kit's mpc-tools (its checkout beside this repo's, or
+# MPC_KIT) for the check itself and to read the manifests.
 #
 #   scripts/test-check-targets.sh     exit 0: the control clean, every plant refused; 1: not
 set -eu
@@ -29,16 +30,7 @@ mkdir -p "$C"
 KINDS='new|stale|unselected|feature|ignore|pending|format|unreadable'
 
 # the first workspace member: its directory and package name
-set -- $(python3 -I - "$C" <<'PY'
-import glob, os, sys, tomllib
-root = sys.argv[1]
-with open(os.path.join(root, "Cargo.toml"), "rb") as f:
-    members = tomllib.load(f)["workspace"]["members"]
-d = sorted(glob.glob(os.path.join(root, members[0])))[0]
-with open(os.path.join(d, "Cargo.toml"), "rb") as f:
-    print(os.path.relpath(d, root), tomllib.load(f)["package"]["name"])
-PY
-)
+set -- $(cd "$ROOT" && sh "${MPC_KIT:-../k2-mpc-base}/tools/mpc-tools.sh" targets "$C" --first-member)
 [ $# -eq 2 ] || { echo "test-check-targets: can't read the first workspace member" >&2; exit 2; }
 DIR=$1; PKG=$2
 # its first integration test with a row of no features, and that row's first part

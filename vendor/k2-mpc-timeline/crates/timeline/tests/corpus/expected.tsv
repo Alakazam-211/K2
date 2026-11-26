@@ -1,4 +1,4 @@
-# file	timeline	counts (scripts/corpus-expected.py; see its header)
+# file	timeline	counts (tools/corpus-expected; see its header)
 04_sequence.prproj	1	6	1	0	0
 05_features.prproj	1	6	1	0	1
 06_api.prproj	1	6	2	0	4

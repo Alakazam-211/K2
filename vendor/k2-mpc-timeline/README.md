@@ -32,8 +32,8 @@ The pack takes the kit by path: `crates/timeline/Cargo.toml` names
 release `CHANGELOG.md` names. A host vendors both side by side: the kit at `vendor/k2-mpc-base`,
 this pack at `vendor/k2-mpc-timeline`. `Cargo.lock` is committed. A public reader gets the kit
 from K2's repository, https://github.com/Alakazam-211/K2, where it is vendored at
-`vendor/k2-mpc-base`: check that folder out beside this repo as `k2-mpc-base`. Kit v0.24.0, the
-release this pack pairs with, is vendored there from the K2 release that vendors kit v0.24.0.
+`vendor/k2-mpc-base`: check that folder out beside this repo as `k2-mpc-base`. Kit v0.25.0, the
+release this pack pairs with, is vendored there from the K2 release that vendors kit v0.25.0.
 
 Build and test: `scripts/check.sh`. One of its steps, `scripts/check-private.sh`, **fails without
 private patterns** (exit 2, fail closed): it looks for the names of a host's own build machines,
@@ -45,8 +45,11 @@ in `~/.config/k2-mpc/private-patterns.txt`; a pattern that matches nothing (say
 The public corpus tests need the files first, so the gate leaves them out (`#[ignore]`d; each
 fails without `TIMELINE_PUBLIC_CORPUS`):
 `scripts/public-corpus.sh [DIR]` fetches them (`scripts/fetch-corpus.sh`) and runs the tests, each
-by name. `python3 -I scripts/corpus-expected.py DIR` reproduces
-`crates/timeline/tests/corpus/expected.tsv`, an independent count used as a test checker.
+by name. `tools/corpus-expected` (its own workspace, sharing no code with the readers:
+`cargo run -q --locked --manifest-path tools/corpus-expected/Cargo.toml -- DIR`) reproduces
+`crates/timeline/tests/corpus/expected.tsv`, an independent count used as a test checker;
+`scripts/public-corpus.sh` runs its `--check`, which compares it with the committed file byte for
+byte.
 
 ## Licence
 

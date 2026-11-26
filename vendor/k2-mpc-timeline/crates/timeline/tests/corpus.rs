@@ -2,7 +2,7 @@
 //! folder `TIMELINE_PUBLIC_CORPUS` names; it fails when that is unset, and scripts/public-corpus.sh
 //! runs it): every file reads, keeps the fuzz properties, indexes into a well-formed draft, and
 //! holds what an independent count says it holds (`tests/corpus/expected.tsv`, from
-//! `scripts/corpus-expected.py`, a Python test checker that shares no code with the readers).
+//! the repo's `tools/corpus-expected`, a test checker that shares no code with the readers).
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;

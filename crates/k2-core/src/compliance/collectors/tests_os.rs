@@ -100,7 +100,7 @@ fn os_updates_unknown_when_the_os_cant_be_queried() {
         fake(&mut rig, &APT_SIMULATE, bad);
         let out = rig.run();
         assert_eq!(head(&out, PATCH).0, Status::Unknown);
-        assert_eq!(out.collectors_failed, 0, "never a collector error");
+        assert!(evidence(&out, "patch.os").error.is_none(), "never a collector error");
     }
     // Not Linux or macOS.
     let mut rig = Rig::new();
@@ -405,7 +405,7 @@ fn disk_filevault() {
     rig.reads.os.clear();
     let out = rig.run();
     assert_eq!(head(&out, DISK_ID).0, Status::Unknown, "T-ENC-11: command missing");
-    assert_eq!(out.collectors_failed, 0);
+    assert!(evidence(&out, "host.disk_encryption").error.is_none(), "unknown, not a collector error");
 }
 
 const LSBLK_CRYPT: &str = r#"{"blockdevices": [
@@ -464,7 +464,7 @@ fn disk_linux_lsblk() {
     let rig = Rig::new();
     let out = rig.run();
     assert_eq!(head(&out, DISK_ID).0, Status::Unknown, "no mountinfo");
-    assert_eq!(out.collectors_failed, 0);
+    assert!(evidence(&out, "host.disk_encryption").error.is_none(), "unknown, not a collector error");
 
     // A link to the device (`/dev/mapper/x` → `/dev/dm-0`) matches lsblk's KNAME.
     let mut rig = Rig::new();
@@ -580,7 +580,7 @@ fn firewall_helper_problems_read_unknown() {
         rig.reads.nft = read;
         let out = rig.run();
         assert_eq!(head(&out, FW), (Status::Unknown, want.to_string()));
-        assert_eq!(out.collectors_failed, 0);
+        assert!(evidence(&out, "net.firewall").error.is_none(), "unknown, not a collector error");
     }
 }
 

@@ -198,7 +198,7 @@ export function failedCollectors(card: ComplianceCard | null): string[] {
 }
 
 /** The Settings home chip's count: gaps in the viewer's card, only while
- *  collection is on (§7.5; off by default, Rosson 11-25). */
+ *  collection is on (§7.5; off by default). */
 export function chipGapCount(card: ComplianceCard | null, now: number): number {
   if (!card || collectionOff(card)) return 0
   return countStatuses(cardView(card, now)).gap

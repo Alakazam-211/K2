@@ -123,7 +123,7 @@ export interface ComplianceRun {
    *  256 MiB; §2.6, §3.8). Added for B-10. */
   warnings?: string[]
   /** False for an on-demand run while collection is off: the results were
-   *  not saved (Rosson 11-25, off by default). Absent = saved. */
+   *  not saved (off by default). Absent = saved. */
   persisted?: boolean
 }
 
@@ -140,7 +140,7 @@ export interface ComplianceCard {
   asOf: string
   banner: string
   /** Whether this server collects and keeps compliance evidence. Off by
-   *  default (Rosson 11-25). Absent from an older body = on. */
+   *  default. Absent from an older body = on. */
   enabled?: boolean
   viewer: ComplianceViewer
   ownerSplit: 'self' | 'hosted'

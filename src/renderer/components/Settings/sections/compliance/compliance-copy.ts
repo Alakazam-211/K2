@@ -1,6 +1,6 @@
 // Every fixed string the Compliance page shows (build-k5-report-card-r0-v1
 // §7.7). One place, so the copy tests (T-UI-10, T-COPY-1) read them all and
-// K2 Design can tune them.
+// the design pass can tune them.
 //
 // Rules kept here: never spell the product name (PRODUCT_NAME instead);
 // never "compliant", "certified" or a release promise; "unknown" says what
@@ -28,7 +28,7 @@ export const NOT_AVAILABLE_COPY = 'Not available in this version.'
 export const COMPLIANCE_BANNER =
   "Readiness view. A SOC 2 report is issued only by an independent CPA firm. 'Pass' means evidence was found when this check last ran; it is not an audit opinion."
 
-/** The off state (Rosson 11-25: off by default). Placeholder wording: the
+/** The off state (off by default). Placeholder wording: the
  *  copy shown when someone turns it on is decided later with onboarding.
  *  Replace it here. */
 export const COMPLIANCE_OFF_COPY = `${PRODUCT_NAME} isn't collecting compliance evidence on this server.`

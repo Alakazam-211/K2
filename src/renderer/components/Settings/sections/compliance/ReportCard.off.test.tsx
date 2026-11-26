@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Compliance is off by default (Rosson 11-25). The page still shows: an off
+// Compliance is off by default. The page still shows: an off
 // Callout, Turn on for the Owner, and Run checks as an on-demand check whose
 // results aren't saved.
 

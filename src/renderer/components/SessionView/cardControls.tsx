@@ -41,8 +41,11 @@ export const CARD_PLACEHOLDER_CLASS = 'placeholder:text-[var(--thread-card-muted
 /** The strong danger fill (as the confirm dialog's destructive button) and its label. */
 export const CARD_DANGER_FILL = `var(--thread-card-danger-fill,${CARD_DANGER})`
 export const CARD_ON_DANGER = 'var(--thread-card-on-danger,var(--color-on-danger))'
-/** A control's corner: a button, a field or a tag. */
+/** A control's corner: a button, a field or a tag. The class is written out
+ *  in full so Tailwind finds it; the value is for an inline style that must
+ *  beat a shared class (keep the two the same). */
 export const CARD_CONTROL_RADIUS = 'rounded-[var(--thread-card-control-radius,var(--thread-card-radius,var(--radius-field)))]'
+export const CARD_CONTROL_CORNER = 'var(--thread-card-control-radius,var(--thread-card-radius,var(--radius-field)))'
 
 /** A card's one-line field: cut corners in the square Style (the box draws
  *  the edge, which turns the accent while the field has focus), the

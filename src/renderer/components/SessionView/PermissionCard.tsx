@@ -27,6 +27,7 @@ import { cardExpiryLabel } from './overlayThread'
 import { PermissionReveal } from './PermissionReveal'
 import { CardDismiss } from './CardDismiss'
 import {
+  CARD_CONTROL_CORNER,
   CARD_CONTROL_RADIUS,
   CARD_DANGER_TEXT,
   CARD_EDGE,
@@ -76,6 +77,7 @@ import {
   type RevealMode,
 } from './permissionCardView'
 import { PRODUCT_NAME } from '@/lib/brand'
+import { Tag } from '@/components/ui'
 
 const EDGE = CARD_EDGE
 const FILL = CARD_FILL
@@ -142,18 +144,17 @@ function DirectionTag({ direction }: { direction: 'loosen' | 'tighten' }): JSX.E
   )
 }
 
-/** A word tag in a card's header ("Admin", "Sample card"): the word says
- *  it, never colour alone (prd-permission-card-tiers-v1, K2 Design 3). */
+/** A word tag in a card's header ("Admin", "Sample card"): the shared Tag,
+ *  neutral and as written, so the word says it and never colour alone. Its
+ *  ink and edge come from the card's tokens (a Garden's palette too) and its
+ *  corner is the card controls' (cut in the square Style, as DirectionTag's). */
 export function CardWordTag({ label, testId }: { label: string; testId: string }): JSX.Element {
+  const edge = `color-mix(in srgb, ${TEXT2} 45%, ${FILL})`
+  const tokens = { '--k2-tag-ink': TEXT2, '--k2-tag-edge': edge, borderRadius: CARD_CONTROL_CORNER }
   return (
-    <span
-      data-testid={testId}
-      data-chamfer=""
-      className={`inline-flex items-center px-2 text-[10px] font-medium ${CARD_CONTROL_RADIUS}`}
-      style={{ ...chipBox(`color-mix(in srgb, ${TEXT2} 45%, ${FILL})`), color: TEXT2, lineHeight: '16px' }}
-    >
+    <Tag tone="neutral" data-case="as-written" data-testid={testId} data-chamfer="" style={{ ...chipBox(edge), ...tokens } as CSSProperties}>
       {label}
-    </span>
+    </Tag>
   )
 }
 

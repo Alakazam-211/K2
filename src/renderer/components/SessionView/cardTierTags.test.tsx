@@ -68,6 +68,10 @@ describe('the Admin tag', () => {
     // In the header row, beside the card's name, before what it changes.
     expect(tag.parentElement?.textContent).toContain('Permission')
     expect(screen.getByTestId('permission-headline').textContent).toContain('compute')
+    // The shared Tag, neutral and as written: a kind of card, not an alarm.
+    expect(tag.classList.contains('k2-tag')).toBe(true)
+    expect(tag.getAttribute('data-tone')).toBe('neutral')
+    expect(tag.getAttribute('data-case')).toBe('as-written')
   })
 
   it('a batch card wears it too', () => {
@@ -96,6 +100,7 @@ describe('the Sample card tag', () => {
     expect(c.general).toEqual({ kind: 'accept', sample: true })
     render(<ChoiceCard options={c.options} allowCustom={false} status="pending" sample={isSampleChoice(c)} onPick={(l) => picks.push(l)} />)
     expect(screen.getByTestId('thread-choice-sample-tag').textContent).toBe('Sample card')
+    expect(screen.getByTestId('thread-choice-sample-tag').classList.contains('k2-tag')).toBe(true)
     const chips = screen.getAllByTestId('thread-choice-chip')
     expect(chips.map((x) => x.getAttribute('data-label'))).toEqual(['Accept', 'Decline'])
     fireEvent.click(chips[0])

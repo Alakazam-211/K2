@@ -38,12 +38,13 @@ fn removes_the_marker_and_nothing_else_then_answers_absent() {
     // Already absent is success; a second call changes nothing.
     let v = cli_json(&remove(&t));
     assert_eq!(v["result"], "absent", "{v}");
-    // No folder at all (a box the provisioner never marked): absent too.
-    std::fs::remove_file(t.p(DAEMON_TOML)).unwrap();
-    std::fs::remove_dir(t.p(CONFIG_DIR)).unwrap();
-    assert_eq!(cli_json(&remove(&t))["result"], "absent");
     // No process was run for any of it.
     assert!(t.non_query_calls().is_empty(), "{:?}", t.non_query_calls());
+    // No folder at all: absent too. (The verb itself: without daemon.toml,
+    // which lives in that folder, the caller check refuses first.)
+    std::fs::remove_file(t.p(DAEMON_TOML)).unwrap();
+    std::fs::remove_dir(t.p(CONFIG_DIR)).unwrap();
+    assert_eq!(crate::hosted_claim::remove(&t.ctx).expect("absent")["result"], "absent");
 }
 
 #[test]
@@ -120,12 +121,15 @@ fn an_unsafe_marker_folder_is_refused() {
         assert!(marker(&t).is_file());
     }
     std::fs::set_permissions(t.p(CONFIG_DIR), std::fs::Permissions::from_mode(0o755)).unwrap();
-    // The folder itself a link to a look-alike: never followed.
+    // The folder itself a link to a look-alike: never followed. (The verb
+    // itself: through the link the caller check can't read daemon.toml and
+    // refuses first.)
     let real = t.p("/etc/k2-root-helper-real");
     std::fs::rename(t.p(CONFIG_DIR), &real).unwrap();
     symlink(&real, t.p(CONFIG_DIR)).unwrap();
-    let o = remove(&t);
-    assert_eq!(o.code, exit::STATE, "{}", o.stderr);
+    let f = crate::hosted_claim::remove(&t.ctx).expect_err("a linked folder");
+    assert_eq!(f.code, exit::STATE, "{}", f.msg);
+    assert!(f.msg.contains("symlink") || f.msg.contains("not a directory"), "{}", f.msg);
     assert!(real.join("hosted-claim").is_file(), "nothing behind the link is removed");
 }
 

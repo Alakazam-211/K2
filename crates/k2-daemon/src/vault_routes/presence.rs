@@ -6,8 +6,9 @@
 //!   vault, and adding a vault backup key;
 //! - with the owner token: making a login an owner, setting a new
 //!   password for an owner login (`/cli/users/set-role`,
-//!   `/cli/users/set-password`), and setting the person an agent acts for
-//!   (`/cli/agent-principal/set`).
+//!   `/cli/users/set-password`), setting the person an agent acts for
+//!   (`/cli/agent-principal/set`), and changing the compliance settings
+//!   (`/cli/compliance/settings`).
 //!
 //! Each vault step takes a single-use token from `/cli/vault/confirm/finish`
 //! with the step's action and its folder or key, minted only by one of
@@ -59,8 +60,14 @@ pub const BACKUP_KEY_ADD: &str = "backup-key-add";
 /// With the owner token: making a login an owner (`role:<username>`),
 /// setting an owner login's password (`password:<username>`), or setting
 /// the person an agent acts for (`principal:<workspace id>`; SOC 2 report
-/// card B-7, `agent_principal`).
+/// card B-7, `agent_principal`), or changing the compliance settings
+/// (`compliance-setting:<key=value,...>`, the canonical change: see
+/// [`compliance_setting_pairs`]; SOC 2 report card B-4).
 pub const OWNER_LOGIN: &str = "owner-login";
+/// The `owner-login` binding kind of a compliance settings change.
+pub const COMPLIANCE_SETTING: &str = "compliance-setting";
+/// The compliance settings keys a change may name, in canonical order.
+pub const COMPLIANCE_SETTING_KEYS: &[&str] = &["enabled", "osPatchDays", "retentionDays"];
 /// Agent Isolation M2 B4: turning on a root-owned scope for every agent
 /// session on this server (`k2 agent isolation layout on`); `secretId` =
 /// [`ISOLATION_LAYOUT_BINDING`]. The owner token or an owner login.
@@ -115,6 +122,8 @@ pub fn reason(action: &str, secret: Option<&str>) -> String {
                 format!("set a new password for owner login {u}")
             } else if let Some(ws) = s.strip_prefix("principal:") {
                 format!("set the person agent {ws} acts for")
+            } else if let Some(change) = s.strip_prefix("compliance-setting:") {
+                format!("change the compliance settings: {change}")
             } else {
                 "change an owner login".into()
             }
@@ -139,7 +148,7 @@ fn step(action: &str) -> &'static str {
         BOX_MOVE_EXPORT => "a box-move export of the vault before a recovery key is confirmed",
         BACKUP_KEY_ADD => "adding a vault backup key before a recovery key is confirmed",
         ISOLATION_LAYOUT => "turning on a root-owned scope for every agent session",
-        _ => "making a login an owner, setting an owner login's password, or setting the person an agent acts for, with the owner token",
+        _ => "making a login an owner, setting an owner login's password, setting the person an agent acts for, or changing the compliance settings, with the owner token",
     }
 }
 
@@ -151,7 +160,7 @@ fn command(action: &str) -> &'static str {
         BOX_MOVE_EXPORT => concat!(cli_name!(), " migrate export-secrets"),
         BACKUP_KEY_ADD => concat!(cli_name!(), " vault backup key <age1…>"),
         ISOLATION_LAYOUT => concat!(k2_core::cli_name!(), " agent isolation layout on"),
-        _ => concat!("the ", cli_name!(), " users command (or the agent principal change)"),
+        _ => concat!("the ", cli_name!(), " users command (or the agent principal or compliance settings change)"),
     }
 }
 
@@ -303,14 +312,51 @@ pub fn binding(action: &str, secret_id: Option<&str>) -> Result<Option<String>, 
         ISOLATION_LAYOUT if sid == ISOLATION_LAYOUT_BINDING => Ok(Some(ISOLATION_LAYOUT_BINDING.to_string())),
         ISOLATION_LAYOUT => Err(bad("secretId is layout:on")),
         _ => {
-            let (kind, user) = sid.split_once(':').ok_or_else(|| bad("secretId is role:<username>, password:<username> or principal:<workspace id>"))?;
+            const KINDS: &str = "secretId is role:<username>, password:<username>, principal:<workspace id> or compliance-setting:<key=value,...>";
+            let (kind, user) = sid.split_once(':').ok_or_else(|| bad(KINDS))?;
+            if kind == COMPLIANCE_SETTING {
+                let change = compliance_setting_pairs(user).map_err(bad)?;
+                return Ok(Some(format!("{COMPLIANCE_SETTING}:{change}")));
+            }
             if !matches!(kind, "role" | "password" | "principal") {
-                return Err(bad("secretId is role:<username>, password:<username> or principal:<workspace id>"));
+                return Err(bad(KINDS));
             }
             let user = k2_core::connect_users::normalize_username(user).map_err(|e| bad(&e))?;
             Ok(Some(format!("{kind}:{user}")))
         }
     }
+}
+
+/// The canonical form of a compliance settings change (what an owner-token
+/// change on `/cli/compliance/settings` is bound to): `key=value` pairs
+/// joined by `,`, sorted by key, each key once, from
+/// [`COMPLIANCE_SETTING_KEYS`]; `enabled` is `true` or `false` and the days
+/// are whole numbers (`enabled=false,retentionDays=365`).
+pub fn compliance_setting_pairs(raw: &str) -> Result<String, &'static str> {
+    const BAD: &str = "a compliance settings change is key=value pairs: enabled=true|false, osPatchDays=<days>, retentionDays=<days>";
+    let mut pairs: Vec<(&'static str, String)> = Vec::new();
+    for part in raw.split(',') {
+        let (k, v) = part.split_once('=').ok_or(BAD)?;
+        let key = COMPLIANCE_SETTING_KEYS.iter().copied().find(|c| *c == k.trim()).ok_or(BAD)?;
+        if pairs.iter().any(|(seen, _)| *seen == key) {
+            return Err(BAD);
+        }
+        let v = v.trim();
+        let value = if key == "enabled" {
+            match v {
+                "true" | "false" => v.to_string(),
+                _ => return Err(BAD),
+            }
+        } else {
+            if v.is_empty() || !v.chars().all(|ch| ch.is_ascii_digit()) {
+                return Err(BAD);
+            }
+            v.parse::<u32>().map_err(|_| BAD)?.to_string()
+        };
+        pairs.push((key, value));
+    }
+    pairs.sort_by_key(|(k, _)| *k);
+    Ok(pairs.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join(","))
 }
 
 /// What a token is bound to beyond the step: the caller, and (for the
@@ -690,6 +736,7 @@ mod tests {
             (OWNER_LOGIN, Some("role:eve".to_string()), "make login eve an owner of this server".to_string()),
             (OWNER_LOGIN, Some("password:eve".to_string()), "set a new password for owner login eve".to_string()),
             (OWNER_LOGIN, Some("principal:5e2c9a10-0000-4000-8000-00000000b007".to_string()), "set the person agent 5e2c9a10-0000-4000-8000-00000000b007 acts for".to_string()),
+            (OWNER_LOGIN, Some("compliance-setting:enabled=false,retentionDays=365".to_string()), "change the compliance settings: enabled=false,retentionDays=365".to_string()),
         ];
         for (a, s, want) in cases {
             assert_eq!(reason(a, s.as_deref()), want, "{a}");
@@ -713,6 +760,19 @@ mod tests {
         assert_eq!(binding(OWNER_LOGIN, Some("admin:eve")).expect_err("kind").code, "bad_secret_id");
         assert_eq!(binding(OWNER_LOGIN, Some("principal:5E2C9A10-0000-4000-8000-00000000B007")).expect("workspace"), Some("principal:5e2c9a10-0000-4000-8000-00000000b007".into()));
         assert_eq!(binding(BACKUP_EXPORT_INITIAL, Some("/no/such/folder/k2")).expect_err("folder").code, "bad_secret_id");
+        // A compliance settings change: sorted by key, numbers re-read, case
+        // kept; anything else is refused.
+        assert_eq!(
+            binding(OWNER_LOGIN, Some("compliance-setting:retentionDays=0365, enabled=false")).expect("change"),
+            Some("compliance-setting:enabled=false,retentionDays=365".into())
+        );
+        assert_eq!(
+            binding(OWNER_LOGIN, Some("compliance-setting:osPatchDays=7,retentionDays=400,enabled=true")).expect("change"),
+            Some("compliance-setting:enabled=true,osPatchDays=7,retentionDays=400".into())
+        );
+        for bad in ["", "enabled", "enabled=yes", "Enabled=true", "retentionDays=-1", "retentionDays=", "enabled=true,enabled=false", "other=1", "retentionDays=99999999999"] {
+            assert_eq!(binding(OWNER_LOGIN, Some(&format!("compliance-setting:{bad}"))).expect_err(bad).code, "bad_secret_id", "{bad}");
+        }
     }
 
     /// A Mac with no one at its screen (an SSH-only session): 409 with the

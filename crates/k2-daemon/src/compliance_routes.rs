@@ -21,7 +21,14 @@
 //!   does an on-demand run that isn't saved and answers with the card.
 //!   Only the Owner turns it on or off, through `settings` (an audited
 //!   `compliance-setting` line); the generic settings write refuses the
-//!   `compliance` key.
+//!   `compliance` key, and a settings reset leaves it as it is.
+//! - **The owner token takes this computer's own user check** on every
+//!   `settings` change (Steward F-2): any unfenced agent can read the owner
+//!   token. It passes `connect_users_routes::owner_login_gate` (kind
+//!   `compliance-setting`, bound to the exact change in its canonical form,
+//!   `compliance-setting:enabled=false,retentionDays=365`: see
+//!   `presence::compliance_setting_pairs`); its changes are audited as
+//!   `owner-token+presence`. An Owner login doesn't take it.
 //! - **Role filter** (§5.2): one function, [`filter_for`], from the caller
 //!   the daemon validated, never from anything the caller sends. Every
 //!   caller kind is named and the match has no wildcard arm, so a new kind
@@ -35,7 +42,12 @@
 //!   sends `{purgeId, confirmToken}` (a fresh vault confirm for the
 //!   `compliance-purge` action, bound to that purge id, single use, 60 s).
 //!   No fallback while the vault is closed. The note never reaches
-//!   `auth-audit.jsonl`.
+//!   `auth-audit.jsonl`. The confirm text starts with who asked and names
+//!   no evidence id, so the 160-character sheet and phone card always
+//!   show the owner-token warning (Steward F-1).
+//! - **Evidence reads** for a Member or an agent are an allow-list:
+//!   `{id, collector, collectedAt, staleAfter, outcome, selfReported,
+//!   facts: null, raw: null, rawNote}`; nothing else of the row.
 //! - **Agents** read the three GET routes (`session_token` `ALLOW_EXACT`,
 //!   exact arms on the cell socket). `run`, `runs`, `settings` and `purge`
 //!   are not agent verbs, and the handlers refuse a passport on them too.
@@ -54,6 +66,8 @@ use serde_json::{json, Map, Value};
 
 use crate::cli_response::CliResponse;
 use crate::sidecar_routes::Caller;
+use crate::vault_routes::presence;
+use k2_core::product_name;
 
 pub const ROUTE_CARD: &str = "/cli/compliance/card";
 pub const ROUTE_CHECK: &str = "/cli/compliance/check";
@@ -93,6 +107,12 @@ pub const PURGE_CONFIRM_ACTION: &str = "compliance-purge";
 pub const PURGE_EVENT: &str = "compliance-purge";
 /// `auth-audit.jsonl` event of the Owner's setting change.
 pub const SETTING_EVENT: &str = "compliance-setting";
+/// Who changed a setting with the owner token: only after this computer's
+/// own user check.
+pub const OWNER_TOKEN_PRESENCE: &str = crate::agent_principal::OWNER_TOKEN_PRESENCE;
+/// The longest confirm text the vault's Touch ID sheet and the phone card
+/// show whole.
+pub const CONFIRM_SHOWN_CHARS: usize = 160;
 
 /// Request bodies here are small.
 pub const MAX_BODY: usize = 16 * 1024;
@@ -176,8 +196,9 @@ pub fn boot() {
     sched.apply(&k2_core::app_settings::load().compliance);
 }
 
-/// After every settings change (`/cli/settings/{update,reset}` and the
-/// Owner's own route): start or stop the scheduler to match.
+/// After a settings change (`/cli/settings/update`, which never changes
+/// `compliance`, and the Owner's own route): start or stop the scheduler to
+/// match. A reset leaves `compliance` as it is.
 pub fn settings_changed(settings: &ComplianceSettings) {
     if let Some(s) = SCHEDULER.get() {
         s.apply(settings);
@@ -766,6 +787,28 @@ fn evidence_json(e: &cc::EvidenceRow) -> Value {
     })
 }
 
+/// The keys a Member or an agent gets of an evidence row: an allow-list,
+/// so a field added to the row later never reaches them.
+pub const OWN_EVIDENCE_KEYS: &[&str] = &["id", "collector", "collectedAt", "staleAfter", "outcome", "selfReported", "facts", "raw", "rawNote"];
+
+/// A Member's or an agent's evidence body: exactly [`OWN_EVIDENCE_KEYS`].
+/// The query, the source, the error, the label, the redactions and the raw
+/// hash and size are left out. Facts are one blob per collector about every
+/// subject: never trimmed to "their part" (that would leak). Raw never.
+fn own_evidence_json(e: &cc::EvidenceRow) -> Value {
+    json!({
+        "id": e.id,
+        "collector": format!("{}@{}", e.collector_id, e.collector_version),
+        "collectedAt": rfc3339(e.collected_at),
+        "staleAfter": rfc3339(e.stale_after),
+        "outcome": e.outcome.as_str(),
+        "selfReported": e.self_reported,
+        "facts": Value::Null,
+        "raw": Value::Null,
+        "rawNote": RAW_NOTE,
+    })
+}
+
 /// `GET /cli/compliance/evidence?id=[&raw=1]`.
 fn evidence(ctx: &Ctx, viewer: &Viewer, params: &HashMap<String, String>) -> CliResponse {
     if let Err(r) = scope_for(viewer) {
@@ -794,24 +837,19 @@ fn evidence(ctx: &Ctx, viewer: &Viewer, params: &HashMap<String, String>) -> Cli
         Ok(None) => return evidence_not_found(),
         Err(_) => return store_unavailable(),
     };
+    if !scope.is_server() {
+        return answer(200, own_evidence_json(&row));
+    }
     let mut v = evidence_json(&row);
-    if scope.is_server() {
-        if want_raw {
-            let raw = match row.raw_sha256.as_deref() {
-                Some(h) => match store.read_blob(h) {
-                    Ok(b) => b.map(|b| String::from_utf8_lossy(&b).into_owned()),
-                    Err(_) => return store_unavailable(),
-                },
-                None => None,
-            };
-            v["raw"] = json!(raw);
-        }
-    } else {
-        // Facts are one blob per collector about every subject: never
-        // trimmed to "their part" (that would leak). Raw never.
-        v["facts"] = Value::Null;
-        v["raw"] = Value::Null;
-        v["rawNote"] = json!(RAW_NOTE);
+    if want_raw {
+        let raw = match row.raw_sha256.as_deref() {
+            Some(h) => match store.read_blob(h) {
+                Ok(b) => b.map(|b| String::from_utf8_lossy(&b).into_owned()),
+                Err(_) => return store_unavailable(),
+            },
+            None => None,
+        };
+        v["raw"] = json!(raw);
     }
     answer(200, v)
 }
@@ -952,10 +990,21 @@ fn runs(ctx: &Ctx, viewer: &Viewer, params: &HashMap<String, String>) -> CliResp
 
 // ── the Owner's setting ─────────────────────────────────────────────────
 
-/// `POST /cli/compliance/settings {enabled?, retentionDays?, osPatchDays?}`.
-/// The Owner only (the owner token or an Owner login); never an Admin, a
-/// Member, a shell tab or an agent. Each change is one `compliance-setting`
-/// line in `auth-audit.jsonl`; the scheduler follows at once.
+/// The canonical change a settings body names (what the owner token's check
+/// is bound to): `key=value` pairs sorted by key, joined by `,`.
+pub fn setting_change(partial: &Map<String, Value>) -> String {
+    let mut pairs: Vec<String> = partial.iter().map(|(k, v)| format!("{k}={v}")).collect();
+    pairs.sort();
+    pairs.join(",")
+}
+
+/// `POST /cli/compliance/settings {enabled?, retentionDays?, osPatchDays?,
+/// confirmToken?}`. The Owner only (the owner token or an Owner login);
+/// never an Admin, a Member, a shell tab or an agent. The owner token takes
+/// this computer's own user check first (`owner_login_gate`, kind
+/// `compliance-setting`, bound to the exact change); its refusal is
+/// returned unchanged. Each change is one `compliance-setting` line in
+/// `auth-audit.jsonl`; the scheduler follows at once.
 fn settings(ctx: &Ctx, viewer: &Viewer, is_post: bool, body: &[u8], ingress: &str) -> CliResponse {
     if !is_post {
         return CliResponse::method_not_allowed();
@@ -966,14 +1015,23 @@ fn settings(ctx: &Ctx, viewer: &Viewer, is_post: bool, body: &[u8], ingress: &st
         }
         return match viewer {
             Viewer::Unrecognised => not_a_credential(),
-            _ => refuse(403, "owner_only", "only the server's Owner turns compliance on or off and sets its days, from their own login or a terminal outside K2"),
+            _ => refuse(
+                403,
+                "owner_only",
+                concat!("only the server's Owner turns compliance on or off and sets its days, from their own login or a terminal outside ", product_name!()),
+            ),
         };
     }
     let v: Value = match serde_json::from_slice(body) {
         Ok(v @ Value::Object(_)) => v,
         _ => return refuse(400, "bad_request", "the body is JSON: {\"enabled\": true|false, \"retentionDays\": n, \"osPatchDays\": n}"),
     };
-    let obj = v.as_object().cloned().unwrap_or_default();
+    let mut obj = v.as_object().cloned().unwrap_or_default();
+    let confirm_token = match obj.remove("confirmToken") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(t)) => Some(t),
+        Some(_) => return refuse(400, "bad_request", "confirmToken is the token from this computer's own user check"),
+    };
     if obj.is_empty() {
         return refuse(400, "bad_request", "send enabled, retentionDays or osPatchDays");
     }
@@ -985,14 +1043,40 @@ fn settings(ctx: &Ctx, viewer: &Viewer, is_post: bool, body: &[u8], ingress: &st
                 partial.insert(k.clone(), json!(b));
             }
             "retentionDays" | "osPatchDays" => {
+                let (lo, hi) = if k == "retentionDays" {
+                    k2_core::app_settings::COMPLIANCE_RETENTION_DAYS_RANGE
+                } else {
+                    k2_core::app_settings::COMPLIANCE_OS_PATCH_DAYS_RANGE
+                };
                 let Some(n) = val.as_u64().filter(|n| *n <= u64::from(u32::MAX)) else {
                     return refuse(400, "bad_request", format!("{k} is a whole number of days"));
                 };
+                if !(u64::from(lo)..=u64::from(hi)).contains(&n) {
+                    return refuse(400, "bad_request", format!("{k} is {lo} to {hi} days"));
+                }
                 partial.insert(k.clone(), json!(n));
             }
-            other => return refuse(400, "bad_request", format!("unknown field \"{other}\"; send enabled, retentionDays or osPatchDays")),
+            other => {
+                return refuse(400, "bad_request", format!("unknown field \"{other}\"; send enabled, retentionDays or osPatchDays (and confirmToken)"))
+            }
         }
     }
+    // The owner token: this computer's own user check for this exact change
+    // first (Steward F-2). Any unfenced agent can read the owner token.
+    let by = if matches!(viewer, Viewer::OwnerToken) {
+        let change = setting_change(&partial);
+        if let Err(r) = crate::connect_users_routes::owner_login_gate(presence::COMPLIANCE_SETTING, &change, confirm_token.as_deref()) {
+            let code = serde_json::from_str::<Value>(&r.body)
+                .ok()
+                .and_then(|b| b.pointer("/error/code").and_then(Value::as_str).map(str::to_string))
+                .unwrap_or_else(|| "presence".to_string());
+            audit(SETTING_EVENT, &viewer.label(), format!("refused: {code} {}:{change}", presence::COMPLIANCE_SETTING), ingress);
+            return r;
+        }
+        OWNER_TOKEN_PRESENCE.to_string()
+    } else {
+        viewer.label()
+    };
     let before = k2_core::app_settings::load().compliance;
     let merged = match k2_core::app_settings::update(json!({ "compliance": Value::Object(partial) })) {
         Ok(m) => m,
@@ -1016,7 +1100,7 @@ fn settings(ctx: &Ctx, viewer: &Viewer, is_post: bool, body: &[u8], ingress: &st
     }
     let changed = !changes.is_empty();
     if changed {
-        audit(SETTING_EVENT, &viewer.label(), format!("ok {}", changes.join(", ")), ingress);
+        audit(SETTING_EVENT, &by, format!("ok {}", changes.join(", ")), ingress);
     }
     answer(
         200,
@@ -1030,52 +1114,49 @@ fn settings(ctx: &Ctx, viewer: &Viewer, is_post: bool, body: &[u8], ingress: &st
     )
 }
 
-/// `/cli/settings/reset` restored the defaults: when that turned compliance
-/// off (or changed its days), it is one `compliance-setting` line too, and
-/// the scheduler follows.
-pub fn after_settings_reset(before: &ComplianceSettings, after: &ComplianceSettings, by: &str) {
-    if before != after {
-        audit(
-            SETTING_EVENT,
-            by,
-            format!(
-                "ok reset to defaults: enabled {} -> {}, retentionDays {} -> {}, osPatchDays {} -> {}",
-                before.enabled, after.enabled, before.retention_days, after.retention_days, before.os_patch_days, after.os_patch_days
-            ),
-            "cli",
-        );
-    }
-    settings_changed(after);
-}
-
 // ── purge [Steward] ─────────────────────────────────────────────────────
 
-/// The confirm text, built only from the stored pending purge (what, how
-/// many, the reason code, who asked); never from client text or the note.
+/// The owner token's warning, first in every confirm text it asks for.
+pub const OWNER_TOKEN_ASKED: &str = "Asked with the owner token, which an agent may hold.";
+/// The longest login name and collector id a confirm text shows whole
+/// (longer ones end in `…`), so the text never passes
+/// [`CONFIRM_SHOWN_CHARS`].
+const CONFIRM_LOGIN_CHARS: usize = 32;
+const CONFIRM_COLLECTOR_CHARS: usize = 24;
+
+/// At most `max` characters of `s`, without control characters; a longer
+/// one ends in `…`.
+fn clip(s: &str, max: usize) -> String {
+    let s: String = s.chars().filter(|c| !c.is_control()).collect();
+    if s.chars().count() <= max {
+        return s;
+    }
+    let mut out: String = s.chars().take(max.saturating_sub(1)).collect();
+    out.push('…');
+    out
+}
+
+/// The confirm text, built only from the stored pending purge: who asked
+/// (first, so the 160-character Touch ID sheet and phone card always show
+/// the owner token's warning), how many items from where, and the reason
+/// code. Never an evidence id, client text or the note (Steward F-1); the
+/// ids are in the route's JSON. At most [`CONFIRM_SHOWN_CHARS`] characters.
 pub fn purge_confirm_text(rec: &PurgeRecord) -> String {
-    let plural = |n: u64, one: &str, many: &str| if n == 1 { format!("1 {one}") } else { format!("{n} {many}") };
-    let extent = format!("{}, {}", plural(rec.counts.blobs, "blob", "blobs"), plural(rec.counts.results, "result", "results"));
-    let what = match &rec.collector_id {
-        Some(c) => format!(
-            "Remove every evidence item of collector {c} ({}; {extent}) from the compliance store.",
-            plural(rec.counts.evidence, "item", "items")
-        ),
-        None => {
-            let shown: Vec<&str> = rec.evidence_ids.iter().take(5).map(String::as_str).collect();
-            let more = rec.evidence_ids.len().saturating_sub(shown.len());
-            let ids = if more > 0 { format!("{} and {more} more", shown.join(", ")) } else { shown.join(", ") };
-            format!(
-                "Remove {} ({ids}; {extent}) from the compliance store.",
-                plural(rec.counts.evidence, "evidence item", "evidence items")
-            )
+    let who = if rec.via_owner_token {
+        OWNER_TOKEN_ASKED.to_string()
+    } else {
+        match rec.by.strip_prefix("login:") {
+            Some(name) => format!("Asked by login {}.", clip(name, CONFIRM_LOGIN_CHARS)),
+            None => format!("Asked by {}.", clip(&rec.by, CONFIRM_LOGIN_CHARS)),
         }
     };
-    let who = if rec.via_owner_token {
-        "Asked with the owner token, which an agent may hold. Confirm only if you asked for it.".to_string()
-    } else {
-        format!("Asked by {}.", rec.by.replacen("login:", "login ", 1))
+    let n = rec.counts.evidence;
+    let items = if n == 1 { "1 evidence item".to_string() } else { format!("{n} evidence items") };
+    let from = match &rec.collector_id {
+        Some(c) => format!("collector {}", clip(c, CONFIRM_COLLECTOR_CHARS)),
+        None => "the compliance store".to_string(),
     };
-    format!("{what} Reason: {}. {who}", rec.reason.as_str())
+    format!("{who} Delete {items} from {from}. Reason: {}.", rec.reason.as_str())
 }
 
 /// The vault confirm sheet's words for a `compliance-purge` confirm
@@ -1181,19 +1262,29 @@ fn purge(ctx: &Ctx, viewer: &Viewer, is_post: bool, body: &[u8], ingress: &str) 
         Ok(Value::Object(o)) => o,
         _ => return refuse(400, "bad_request", "the body is JSON: {\"evidenceIds\": [...] | \"collector\": \"<id>\", \"reasonCode\": \"...\", \"note\": \"...\"}, then {\"purgeId\": \"...\", \"confirmToken\": \"...\"}"),
     };
+    // A field that doesn't belong is a 400 before the vault is looked at
+    // (a closed vault is a 503 only for a well-formed call).
+    let confirming = obj.contains_key("purgeId");
+    if confirming {
+        // The scope is only the stored purge's: any field but these two is
+        // refused before anything is checked or taken.
+        if let Some(k) = obj.keys().find(|k| !matches!(k.as_str(), "purgeId" | "confirmToken")) {
+            return refuse(400, "extra_field", format!("a purge confirm sends purgeId and confirmToken only (got \"{k}\"); its scope is the stored purge's"));
+        }
+    } else if let Some(k) = obj.keys().find(|k| !matches!(k.as_str(), "evidenceIds" | "collector" | "reasonCode" | "note")) {
+        return refuse(400, "bad_request", format!("unknown field \"{k}\"; send evidenceIds or collector, reasonCode and note"));
+    }
     let Some(vault) = ctx.vault.clone() else {
         return refuse(503, "vault_closed", "the vault isn't open, so a purge can't be confirmed in person; nothing was removed");
     };
-    if obj.contains_key("purgeId") {
+    if confirming {
         return purge_confirm(ctx, viewer, &obj, &vault, ingress);
     }
     purge_request(ctx, viewer, &obj, ingress)
 }
 
+/// The request step (its fields already checked by [`purge`]).
 fn purge_request(ctx: &Ctx, viewer: &Viewer, obj: &Map<String, Value>, ingress: &str) -> CliResponse {
-    if let Some(k) = obj.keys().find(|k| !matches!(k.as_str(), "evidenceIds" | "collector" | "reasonCode" | "note")) {
-        return refuse(400, "bad_request", format!("unknown field \"{k}\"; send evidenceIds or collector, reasonCode and note"));
-    }
     let scope = match (obj.get("evidenceIds"), obj.get("collector")) {
         (Some(_), Some(_)) => return refuse(400, "bad_request", "name evidenceIds or a collector, not both"),
         (Some(Value::Array(ids)), None) => {
@@ -1250,12 +1341,9 @@ fn purge_request(ctx: &Ctx, viewer: &Viewer, obj: &Map<String, Value>, ingress: 
     )
 }
 
+/// The confirm step: `{purgeId, confirmToken}` only ([`purge`] refused
+/// any other field).
 fn purge_confirm(ctx: &Ctx, viewer: &Viewer, obj: &Map<String, Value>, vault: &k2_vault::LocalVault, ingress: &str) -> CliResponse {
-    // The scope is only the stored purge's: any field but these two is
-    // refused before anything is checked or taken.
-    if let Some(k) = obj.keys().find(|k| !matches!(k.as_str(), "purgeId" | "confirmToken")) {
-        return refuse(400, "extra_field", format!("a purge confirm sends purgeId and confirmToken only (got \"{k}\"); its scope is the stored purge's"));
-    }
     let Some(purge_id) = obj.get("purgeId").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()) else {
         return refuse(400, "bad_request", "purgeId is the id the purge request answered with");
     };

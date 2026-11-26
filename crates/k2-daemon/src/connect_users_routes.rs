@@ -310,9 +310,19 @@ struct SetPasswordReq {
 /// Owner logins' passwords are then always ones a person chose, which is
 /// what the vault's own checks rely on. An owner login's own session (a
 /// person who signed in with its password) doesn't need it.
+///
+/// Kind `compliance-setting` (`/cli/compliance/settings`) binds the check to
+/// the change itself: `username` is then its `key=value` pairs, kept in the
+/// canonical form
+/// ([`crate::vault_routes::presence::compliance_setting_pairs`]), case
+/// included.
 pub fn owner_login_gate(kind: &str, username: &str, token: Option<&str>) -> Result<(), CliResponse> {
     use crate::vault_routes::presence;
-    let user = connect_users::normalize_username(username).unwrap_or_else(|_| username.trim().to_ascii_lowercase());
+    let user = if kind == presence::COMPLIANCE_SETTING {
+        presence::compliance_setting_pairs(username).unwrap_or_else(|_| username.trim().to_string())
+    } else {
+        connect_users::normalize_username(username).unwrap_or_else(|_| username.trim().to_ascii_lowercase())
+    };
     let binding = format!("{kind}:{user}");
     presence::owner_login_change(&binding, token, "users").map_err(|e| CliResponse {
         status: crate::vault_routes::status_line(e.status),

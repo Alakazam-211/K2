@@ -773,12 +773,10 @@ pub fn handle_settings_reset_as(actor: SettingsActor, by: &str) -> CliResponse {
         return forbidden("resetting settings requires the Owner role".to_string());
     }
     let k5_cli_was = k2_core::app_settings::k5_cli_beta();
-    let compliance_was = k2_core::app_settings::load().compliance;
+    // `compliance` is left as it is (Steward F-2): only the Owner's own
+    // route changes it, with this computer's check for the owner token.
     match k2_core::app_settings::reset() {
         Ok(defaults) => {
-            // Compliance back to its default (off): audited as the Owner's
-            // `compliance-setting` change; the scheduler stops.
-            crate::compliance_routes::after_settings_reset(&compliance_was, &defaults.compliance, by);
             // The new k5 command is off again: the script goes back on the links.
             crate::cli_beta_routes::after_reset(k5_cli_was);
             // Saved LLM logins back to the default store (files in 0.46.6);

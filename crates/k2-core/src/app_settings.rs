@@ -2199,9 +2199,14 @@ pub fn server_default_model(command: &str) -> Option<String> {
 /// Restore defaults: write `AppSettings::default()` over the on-disk
 /// file and delete the old Companion password hash from the macOS
 /// Keychain if an older install left one there.
+///
+/// `compliance` is kept as it is (SOC 2 report card, Steward F-2): only the
+/// Owner's own route (`/cli/compliance/settings`) changes it, and with the
+/// owner token only after this computer's own user check.
 pub fn reset() -> Result<AppSettings, String> {
     let _guard = settings_lock().lock();
-    let defaults = AppSettings::default();
+    let mut defaults = AppSettings::default();
+    defaults.compliance = load().compliance;
     save(&defaults)?;
 
     // Best-effort Keychain delete. The helper swallows its own errors

@@ -1,6 +1,7 @@
 //! B-4: the `/cli/compliance/*` routes. The §10.3 role tests (T-ROLE-*),
-//! the Owner-only setting, the generic settings write, the on-demand run
-//! that saves nothing, the agent denylist and the purge's in-person confirm.
+//! the Owner-only setting (the owner token with this computer's own user
+//! check), the generic settings write and reset, the on-demand run that
+//! saves nothing, the agent denylist and the purge's in-person confirm.
 
 use std::sync::atomic::{AtomicI64, Ordering};
 
@@ -10,6 +11,25 @@ use k2_core::compliance::{
 use serde_json::{json, Value};
 
 use super::*;
+use crate::vault_routes::presence::{self, fake as seam};
+
+/// This computer's owner check for the test thread (the presence module's
+/// seam: no real prompt), cleared on drop.
+struct Presence;
+
+impl Presence {
+    /// The person at this computer approves its prompt.
+    fn approving() -> Self {
+        seam::set(Some(seam::Fake { method: Some(presence::LOCAL_AUTH), approve: true }));
+        Presence
+    }
+}
+
+impl Drop for Presence {
+    fn drop(&mut self) {
+        seam::set(None);
+    }
+}
 
 const WS_SALES: &str = "ws-0000-sales";
 const WS_OPS: &str = "ws-0000-ops";
@@ -328,6 +348,43 @@ fn t_role_4_member_evidence_is_facts_null_or_404() {
     assert_eq!((hidden.status, hidden.body.clone()), (unknown.status, unknown.body.clone()), "one body for hidden and unknown");
 }
 
+/// Steward note: a Member's and an agent's evidence body is an allow-list,
+/// exactly `{id, collector, collectedAt, staleAfter, outcome, selfReported,
+/// facts: null, raw: null, rawNote}`; the query, the source, the error, the
+/// label, the redactions and the raw hash and size never reach them. The
+/// Owner's and an Admin's body is unchanged.
+#[test]
+fn member_and_agent_evidence_bodies_are_the_allow_list() {
+    let e = Env::with_run();
+    let ctx = e.ctx();
+    let own = e.evidence_of("agents.fixture");
+    let mut want: Vec<&str> = OWN_EVIDENCE_KEYS.to_vec();
+    want.sort_unstable();
+    assert_eq!(want, vec!["collectedAt", "collector", "facts", "id", "outcome", "raw", "rawNote", "selfReported", "staleAfter"]);
+    for viewer in [member(), agent(WS_SALES), shell(WS_SALES)] {
+        for raw in ["0", "1"] {
+            let r = get(&ctx, ROUTE_EVIDENCE, viewer.clone(), &[("id", own.as_str()), ("raw", raw)]);
+            assert_eq!(status_of(&r), 200, "{}", r.body);
+            let v = json_of(&r);
+            let mut keys: Vec<&str> = v.as_object().expect("an object").keys().map(String::as_str).collect();
+            keys.sort_unstable();
+            assert_eq!(keys, want, "{}: {}", viewer.label(), r.body);
+            assert_eq!(v["id"], json!(own));
+            assert_eq!(v["collector"], "agents.fixture@1");
+            assert_eq!((v["facts"].clone(), v["raw"].clone(), v["rawNote"].clone()), (Value::Null, Value::Null, json!(RAW_NOTE)));
+            assert!(!r.body.contains("SELECT"), "no query: {}", r.body);
+        }
+    }
+    // The Owner's and an Admin's body keeps every field.
+    for viewer in [Viewer::OwnerToken, admin()] {
+        let v = json_of(&get(&ctx, ROUTE_EVIDENCE, viewer, &[("id", own.as_str())]));
+        for k in ["runId", "query", "source", "error", "label", "rawSha256", "rawSize", "rawMediaType", "redactions", "facts"] {
+            assert!(v.as_object().expect("an object").contains_key(k), "{k}: {v}");
+        }
+        assert!(v["query"].as_str().expect("query").starts_with("SELECT"), "{v}");
+    }
+}
+
 /// T-ROLE-5, T-ROLE-7, T-ROLE-23 (run part): a Member, an agent and a shell
 /// tab can't run the checks; nothing new is written.
 #[test]
@@ -487,6 +544,91 @@ fn t_role_15_shell_tabs_see_their_workspace_or_nothing() {
         let r = post(&ctx, path, shell(WS_SALES), json!({}));
         assert_eq!(status_of(&r), 403, "{path}: a shell tab is never the Owner: {}", r.body);
     }
+}
+
+/// Steward note (T-ROLE-15 over the wire): a real shell-tab passport (a
+/// live session K2 recorded as a person's shell tab, its passport minted for
+/// the sales workspace) goes through `viewer_from_tcp` and the classifier:
+/// it reads as that workspace's shell tab and sees what the sales agent
+/// sees; off the three reads it is a passport off its verbs; a tab
+/// with no workspace is refused like an unknown credential.
+#[cfg(unix)]
+#[test]
+fn a_real_shell_tab_passport_goes_through_the_classifier() {
+    use k2_core::session::SessionId;
+    use k2_core::terminal::{DaemonPtyConfig, LabelSource};
+    let e = Env::with_run();
+    let ctx = e.ctx();
+    let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build().expect("tokio");
+    let _enter = rt.enter();
+    let spawn = || {
+        k2_core::test_env::spawn_plain_pty(DaemonPtyConfig {
+            session_id: SessionId::new(),
+            cols: 80,
+            rows: 24,
+            cwd: Some(std::path::PathBuf::from("/tmp")),
+            program: Some("bash".to_string()),
+            args: vec!["--norc".to_string(), "--noprofile".to_string()],
+            durable_args: None,
+            env: Default::default(),
+            drain_on_exit: true,
+            label: String::new(),
+            label_source: LabelSource::Pty,
+            sandbox: k2_core::terminal::SandboxSpec::Passthrough,
+            cell_uid: None,
+            overlay: None,
+            survive: false,
+            ptyd_meta: None,
+            isolation: None,
+        })
+        .expect("spawn a shell")
+    };
+    let owner = "the-owner-token";
+    let mut keys = Vec::new();
+    let mut sessions = Vec::new();
+    let mut passport_for = |workspace: &str| {
+        let session = spawn();
+        crate::session_origin::record(session.session_id, crate::session_origin::SessionOrigin::PersonShellTab);
+        let key = format!("tab-shell-{}", uuid::Uuid::new_v4().simple());
+        crate::v2_session_map::register(key.clone(), session.clone());
+        let passport = crate::session_token::mint_session_token(
+            &session.session_id,
+            "pane-shell-tab",
+            crate::session_token::HookPrincipal { workspace_uuid: workspace.into(), agent_address: "shell-tab".into() },
+            crate::session_token::CredMode::ApiKey,
+            crate::session_token::Provider::Anthropic,
+        );
+        keys.push(key);
+        sessions.push(session);
+        passport
+    };
+    let tab = passport_for(WS_SALES);
+    let loose_tab = passport_for("");
+    let q = format!("token={tab}");
+    let classified = viewer_from_tcp(ROUTE_CARD, &q, None, owner);
+    let bearer = viewer_from_tcp(ROUTE_CARD, "", Some(tab.as_str()), owner);
+    let off_verb: Vec<(String, Viewer)> = [ROUTE_RUN, ROUTE_RUNS, ROUTE_SETTINGS, ROUTE_PURGE].iter().map(|p| (p.to_string(), viewer_from_tcp(p, &q, None, owner))).collect();
+    let loose = viewer_from_tcp(ROUTE_CARD, &format!("token={loose_tab}"), None, owner);
+    for key in &keys {
+        crate::v2_session_map::unregister(key);
+    }
+    for s in &sessions {
+        s.kill();
+    }
+    assert_eq!(classified, shell(WS_SALES), "a person's shell tab, not an agent and never the owner");
+    assert_eq!(bearer, shell(WS_SALES), "the same as a bearer");
+    let tab_card = json_of(&get(&ctx, ROUTE_CARD, classified, &[]));
+    let agent_card = json_of(&get(&ctx, ROUTE_CARD, agent(WS_SALES), &[]));
+    assert_eq!(tab_card["viewer"], json!({ "role": "agent", "scope": "own" }));
+    assert_eq!((tab_card["areas"].clone(), tab_card["summary"].clone()), (agent_card["areas"].clone(), agent_card["summary"].clone()));
+    assert_eq!(item_ids(&tab_card), vec![WS_SALES.to_string()]);
+    for (p, v) in off_verb {
+        assert_eq!(v, Viewer::PassportOffVerb, "{p}");
+    }
+    assert_eq!(loose, shell(""), "a tab with no workspace");
+    let r = get(&ctx, ROUTE_CARD, loose, &[]);
+    let unknown = get(&ctx, ROUTE_CARD, Viewer::Unrecognised, &[]);
+    assert_eq!((r.status, r.body.clone()), (unknown.status, unknown.body));
 }
 
 /// The source of `fn name(` up to its closing brace at column 0.
@@ -712,7 +854,8 @@ fn setting_lines() -> Vec<(String, String)> {
 }
 
 /// §1.4: only the Owner turns compliance on or off and sets its days; each
-/// change is one `compliance-setting` line.
+/// change is one `compliance-setting` line. An Owner login does it as
+/// itself; bad input is a 400 before any check.
 #[test]
 fn compliance_setting_is_owner_only_and_audited() {
     let e = Env::new();
@@ -723,6 +866,9 @@ fn compliance_setting_is_owner_only_and_audited() {
         assert_eq!(status_of(&r), 403, "{label}: {}", r.body);
         assert!(!k2_core::app_settings::load().compliance.enabled, "{label} turned compliance on");
     }
+    let r = post(&ctx, ROUTE_SETTINGS, admin(), json!({ "enabled": true }));
+    let hint = json_of(&r)["error"]["hint"].as_str().expect("a hint").to_string();
+    assert!(hint.ends_with(&format!("a terminal outside {}", k2_core::brand::PRODUCT_NAME)), "{hint}");
     assert_eq!(status_of(&post(&ctx, ROUTE_SETTINGS, Viewer::Unrecognised, json!({ "enabled": true }))), 403);
     assert!(setting_lines().iter().all(|(_, o)| o.starts_with("refused")), "{:?}", setting_lines());
     let r = post(&ctx, ROUTE_SETTINGS, owner_login(), json!({ "enabled": true }));
@@ -734,22 +880,99 @@ fn compliance_setting_is_owner_only_and_audited() {
         "{:?}",
         setting_lines()
     );
-    let r = post(&ctx, ROUTE_SETTINGS, Viewer::OwnerToken, json!({ "retentionDays": 400, "osPatchDays": 7 }));
+    let r = post(&ctx, ROUTE_SETTINGS, owner_login(), json!({ "retentionDays": 400, "osPatchDays": 7 }));
     assert_eq!(status_of(&r), 200, "{}", r.body);
     let s = k2_core::app_settings::load().compliance;
     assert_eq!((s.enabled, s.retention_days, s.os_patch_days), (true, 400, 7));
-    assert!(setting_lines().iter().any(|(u, o)| u == "owner-token" && o.contains("retentionDays 365 -> 400")), "{:?}", setting_lines());
     // Unchanged: no line.
     let n = setting_lines().len();
-    assert_eq!(json_of(&post(&ctx, ROUTE_SETTINGS, Viewer::OwnerToken, json!({ "enabled": true })))["changed"], false);
+    assert_eq!(json_of(&post(&ctx, ROUTE_SETTINGS, owner_login(), json!({ "enabled": true })))["changed"], false);
     assert_eq!(setting_lines().len(), n);
-    // Bad input changes nothing.
-    for body in [json!({ "retentionDays": 10 }), json!({ "osPatchDays": 0 }), json!({ "enabled": "yes" }), json!({ "other": 1 }), json!({})] {
-        let r = post(&ctx, ROUTE_SETTINGS, Viewer::OwnerToken, body.clone());
-        assert_eq!(status_of(&r), 400, "{body}: {}", r.body);
+    // Bad input changes nothing, and the owner token gets its 400 before
+    // any check.
+    for viewer in [owner_login(), Viewer::OwnerToken] {
+        for body in [
+            json!({ "retentionDays": 10 }),
+            json!({ "osPatchDays": 0 }),
+            json!({ "enabled": "yes" }),
+            json!({ "other": 1 }),
+            json!({}),
+            json!({ "confirmToken": "k2vc_x" }),
+            json!({ "enabled": true, "confirmToken": 7 }),
+        ] {
+            let r = post(&ctx, ROUTE_SETTINGS, viewer.clone(), body.clone());
+            assert_eq!(status_of(&r), 400, "{} {body}: {}", viewer.label(), r.body);
+        }
     }
     let s = k2_core::app_settings::load().compliance;
     assert_eq!((s.enabled, s.retention_days, s.os_patch_days), (true, 400, 7));
+}
+
+/// Steward F-2: the owner token changes the setting only after this
+/// computer's own user check (`owner_login_gate`, kind
+/// `compliance-setting`, bound to the exact change). Without it the answer
+/// is exactly the gate's 403 and nothing changes; a token minted for
+/// another change is refused; with the check it goes through and is
+/// audited as `owner-token+presence`.
+#[test]
+fn compliance_setting_with_the_owner_token_takes_this_computers_check() {
+    let e = Env::new();
+    let ctx = e.ctx();
+    let change = |v: Value| setting_change(v.as_object().expect("an object"));
+    assert_eq!(change(json!({ "retentionDays": 365, "enabled": false })), "enabled=false,retentionDays=365");
+    assert_eq!(change(json!({ "retentionDays": 400, "osPatchDays": 7, "enabled": true })), "enabled=true,osPatchDays=7,retentionDays=400");
+    assert_eq!(presence::compliance_setting_pairs("retentionDays=365,enabled=false"), Ok("enabled=false,retentionDays=365".to_string()));
+    assert_eq!(presence::compliance_setting_pairs(&change(json!({ "osPatchDays": 7, "enabled": true }))).as_deref(), Ok("enabled=true,osPatchDays=7"));
+
+    // No check on this computer and no token: the gate's own refusal.
+    let body = json!({ "retentionDays": 400, "enabled": true });
+    let r = post(&ctx, ROUTE_SETTINGS, Viewer::OwnerToken, body.clone());
+    let gate = crate::connect_users_routes::owner_login_gate(presence::COMPLIANCE_SETTING, "retentionDays=400,enabled=true", None).expect_err("no check here");
+    assert_eq!(status_of(&r), 403, "{}", r.body);
+    assert_eq!((r.status, r.content_type, r.body.clone()), (gate.status, gate.content_type, gate.body.clone()), "exactly the gate's answer");
+    let v = json_of(&r);
+    assert_eq!(v["error"]["code"], presence::CODE);
+    assert_eq!(v["confirm"], json!({ "action": presence::OWNER_LOGIN, "secretId": "compliance-setting:enabled=true,retentionDays=400" }));
+    assert_eq!(k2_core::app_settings::load().compliance, ComplianceSettings::default(), "nothing changed");
+    assert_eq!(
+        setting_lines(),
+        vec![("owner-token".to_string(), "refused: vault_presence_required compliance-setting:enabled=true,retentionDays=400".to_string())]
+    );
+
+    // A token from this computer's check is bound to the exact change.
+    let vault = crate::vault::ensure_test_vault();
+    let token_for = |binding: &str| vault.confirm.mint(presence::OWNER_LOGIN, Some(binding), "owner", presence::TERMINAL);
+    let mut with_token = body.clone();
+    with_token["confirmToken"] = json!(token_for("compliance-setting:enabled=true,retentionDays=401"));
+    let r = post(&ctx, ROUTE_SETTINGS, Viewer::OwnerToken, with_token);
+    assert_eq!((status_of(&r), json_of(&r)["error"]["code"].clone()), (403, json!(presence::CODE)), "{}", r.body);
+    assert_eq!(k2_core::app_settings::load().compliance, ComplianceSettings::default(), "nothing changed");
+    let mut with_token = body.clone();
+    with_token["confirmToken"] = json!(token_for("compliance-setting:enabled=true,retentionDays=400"));
+    let r = post(&ctx, ROUTE_SETTINGS, Viewer::OwnerToken, with_token);
+    assert_eq!(status_of(&r), 200, "{}", r.body);
+    let s = k2_core::app_settings::load().compliance;
+    assert_eq!((s.enabled, s.retention_days), (true, 400));
+    assert_eq!(
+        setting_lines().last(),
+        Some(&("owner-token+presence".to_string(), "ok enabled false -> true, retentionDays 365 -> 400".to_string()))
+    );
+
+    // This computer's prompt, approved: through, audited as
+    // owner-token+presence, and the prompt names the change.
+    let _p = Presence::approving();
+    let r = post(&ctx, ROUTE_SETTINGS, Viewer::OwnerToken, json!({ "enabled": false, "retentionDays": 365 }));
+    assert_eq!(status_of(&r), 200, "{}", r.body);
+    assert_eq!(k2_core::app_settings::load().compliance, ComplianceSettings::default());
+    assert_eq!(
+        seam::last_prompt().as_deref(),
+        Some(format!("{}: change the compliance settings: enabled=false,retentionDays=365", k2_core::brand::PRODUCT_NAME).as_str())
+    );
+    assert_eq!(
+        setting_lines().last(),
+        Some(&("owner-token+presence".to_string(), "ok enabled true -> false, retentionDays 400 -> 365".to_string()))
+    );
+    assert!(setting_lines().iter().all(|(u, o)| u != "owner-token" || o.starts_with("refused: ")), "the owner token's changes all read owner-token+presence: {:?}", setting_lines());
 }
 
 /// §1.4: the scheduler doesn't run by default, starts when the Owner turns
@@ -763,18 +986,18 @@ fn compliance_setting_starts_and_stops_the_scheduler() {
     assert!(!sched.is_running(), "off by default");
     assert!(!e.engine.env().store_root.exists(), "nothing written while off");
     let ctx = Ctx { engine: &e.engine, scheduler: Some(&sched), vault: None };
-    assert_eq!(status_of(&post(&ctx, ROUTE_SETTINGS, Viewer::OwnerToken, json!({ "enabled": true }))), 200);
+    assert_eq!(status_of(&post(&ctx, ROUTE_SETTINGS, owner_login(), json!({ "enabled": true }))), 200);
     assert!(sched.is_running(), "turning on starts the scheduler");
-    assert_eq!(status_of(&post(&ctx, ROUTE_SETTINGS, Viewer::OwnerToken, json!({ "enabled": false }))), 200);
+    assert_eq!(status_of(&post(&ctx, ROUTE_SETTINGS, owner_login(), json!({ "enabled": false }))), 200);
     assert!(!sched.is_running(), "turning off stops it");
 }
 
 /// The generic settings write can't change `compliance` (any role, the
-/// owner token included); a reset to defaults is audited.
+/// owner token included).
 #[test]
 fn compliance_generic_settings_update_cannot_change_compliance() {
     let _e = Env::new();
-    use crate::settings_routes::{handle_settings_reset_as, handle_settings_update_as, SettingsActor};
+    use crate::settings_routes::{handle_settings_update_as, SettingsActor};
     for (actor, by) in [(SettingsActor::Owner, "owner-token"), (SettingsActor::Admin, "user:admin-one")] {
         for body in [json!({ "compliance": { "enabled": true } }), json!({ "compliance": { "retentionDays": 400 } }), json!({ "compliance": null })] {
             let r = handle_settings_update_as(body.to_string().as_bytes(), actor, by);
@@ -783,12 +1006,31 @@ fn compliance_generic_settings_update_cannot_change_compliance() {
     }
     let s = k2_core::app_settings::load().compliance;
     assert_eq!(s, ComplianceSettings::default(), "nothing changed");
-    // A reset (the Owner) that turns it off is one compliance-setting line.
-    set_enabled(true);
+}
+
+/// Steward F-2: `/cli/settings/reset` (the owner token, no check) leaves
+/// `compliance` as it is, on or off, with its days, and writes no
+/// `compliance-setting` line; the other settings go back to their defaults.
+#[test]
+fn compliance_settings_reset_leaves_compliance_alone() {
+    let _e = Env::new();
+    use crate::settings_routes::{handle_settings_reset_as, SettingsActor};
+    k2_core::app_settings::update(json!({ "compliance": { "enabled": true, "retentionDays": 400, "osPatchDays": 7 }, "defaultAgent": "codex" }))
+        .expect("set compliance and another key");
+    let kept = k2_core::app_settings::load().compliance;
+    assert_eq!((kept.enabled, kept.retention_days, kept.os_patch_days), (true, 400, 7));
     let r = handle_settings_reset_as(SettingsActor::Owner, "owner-token");
     assert_eq!(status_of(&r), 200, "{}", r.body);
-    assert!(!k2_core::app_settings::load().compliance.enabled);
-    assert!(setting_lines().iter().any(|(u, o)| u == "owner-token" && o.contains("reset to defaults: enabled true -> false")), "{:?}", setting_lines());
+    let after = k2_core::app_settings::load();
+    assert_eq!(after.compliance, kept, "reset keeps compliance unchanged");
+    assert_eq!(after.default_agent, k2_core::app_settings::AppSettings::default().default_agent, "the rest is reset");
+    assert!(setting_lines().is_empty(), "a reset writes no compliance-setting line: {:?}", setting_lines());
+    // Off stays off too.
+    set_enabled(false);
+    let r = handle_settings_reset_as(SettingsActor::Owner, "owner-token");
+    assert_eq!(status_of(&r), 200, "{}", r.body);
+    let s = k2_core::app_settings::load().compliance;
+    assert_eq!((s.enabled, s.retention_days, s.os_patch_days), (false, 400, 7));
 }
 
 // ── purge [Steward] ─────────────────────────────────────────────────────
@@ -881,6 +1123,12 @@ fn t_role_30_purge_with_the_vault_closed_is_503() {
     let r = post(&closed, ROUTE_PURGE, Viewer::OwnerToken, json!({ "purgeId": pid, "confirmToken": mint(PURGE_CONFIRM_ACTION, &pid, "owner") }));
     assert_eq!(status_of(&r), 503, "{}", r.body);
     assert!(has_evidence(&e, &ev));
+    // A field that doesn't belong is the 400 first, vault closed or not.
+    let r = post(&closed, ROUTE_PURGE, Viewer::OwnerToken, json!({ "purgeId": pid, "confirmToken": "k2vc_x", "collector": "encryption.fixture" }));
+    assert_eq!((status_of(&r), json_of(&r)["error"]["code"].clone()), (400, json!("extra_field")), "{}", r.body);
+    let r = post(&closed, ROUTE_PURGE, Viewer::OwnerToken, json!({ "evidenceIds": [ev], "reasonCode": "other", "label": "x" }));
+    assert_eq!((status_of(&r), json_of(&r)["error"]["code"].clone()), (400, json!("bad_request")), "{}", r.body);
+    assert!(has_evidence(&e, &ev));
 }
 
 /// T-ROLE-31: a reused token, an expired one, one bound to another purge
@@ -941,13 +1189,112 @@ fn t_role_33_owner_token_purges_are_flagged() {
     let ev = e.evidence_of("agents.fixture");
     let (pid, v) = ask_purge(&ctx, Viewer::OwnerToken, &[&ev], "");
     let text = v["confirmText"].as_str().expect("confirmText");
-    assert!(text.contains("Asked with the owner token, which an agent may hold. Confirm only if you asked for it."), "{text}");
+    assert_eq!(text, "Asked with the owner token, which an agent may hold. Delete 1 evidence item from the compliance store. Reason: typed_password.");
     assert_eq!(v["viaOwnerToken"], true);
     assert!(e.store().purge(&pid).expect("read").expect("stored").via_owner_token);
     let (_, v) = ask_purge(&ctx, owner_login(), &[&ev], "");
     let text = v["confirmText"].as_str().expect("confirmText");
-    assert!(text.ends_with("Asked by login owner-one."), "{text}");
+    assert_eq!(text, "Asked by login owner-one. Delete 1 evidence item from the compliance store. Reason: typed_password.");
     assert_eq!(v["viaOwnerToken"], false);
+}
+
+/// The first [`CONFIRM_SHOWN_CHARS`] characters of a confirm text: what the
+/// vault's Touch ID sheet and the phone card show.
+fn shown_on_the_sheet(text: &str) -> String {
+    text.chars().take(CONFIRM_SHOWN_CHARS).collect()
+}
+
+/// Steward F-1: the owner token's warning is in the first 160 characters
+/// the Touch ID sheet and the phone card show, for 5 evidence ids and for
+/// a collector scope, through the route and the vault's chain; the text
+/// names no evidence id and is never cut.
+#[test]
+fn purge_confirm_text_shows_who_asked_within_160_characters() {
+    let e = Env::with_run();
+    let ctx = e.ctx();
+    for _ in 0..2 {
+        e.advance_ms(60_000);
+        e.engine.run_now(RunRequest::manual("test", RunScope::All)).expect("another saved run");
+    }
+    let store = e.store();
+    let mut ids: Vec<String> = Vec::new();
+    for r in store.runs(200).expect("runs") {
+        ids.extend(store.run_evidence(&r.run_id).expect("its evidence").into_iter().map(|row| row.id));
+    }
+    ids.sort();
+    ids.dedup();
+    assert!(ids.len() >= 5, "{ids:?}");
+    let five: Vec<&str> = ids.iter().take(5).map(String::as_str).collect();
+    let (pid, v) = ask_purge(&ctx, Viewer::OwnerToken, &five, "");
+    let by_ids = v["confirmText"].as_str().expect("confirmText").to_string();
+    let r = post(&ctx, ROUTE_PURGE, Viewer::OwnerToken, json!({ "collector": "agents.fixture", "reasonCode": "customer_data" }));
+    assert_eq!(status_of(&r), 202, "{}", r.body);
+    let by_collector = json_of(&r)["confirmText"].as_str().expect("confirmText").to_string();
+    assert_eq!(by_ids, "Asked with the owner token, which an agent may hold. Delete 5 evidence items from the compliance store. Reason: typed_password.");
+    assert!(
+        by_collector.starts_with("Asked with the owner token, which an agent may hold. Delete ") && by_collector.ends_with(" evidence items from collector agents.fixture. Reason: customer_data."),
+        "{by_collector}"
+    );
+    for text in [&by_ids, &by_collector] {
+        assert!(text.chars().count() <= CONFIRM_SHOWN_CHARS, "{} characters: {text}", text.chars().count());
+        assert!(shown_on_the_sheet(text).starts_with(OWNER_TOKEN_ASKED), "{text}");
+        assert_eq!(&shown_on_the_sheet(text), text, "never cut");
+        for id in &ids {
+            assert!(!text.contains(id.as_str()), "no evidence id on the sheet: {text}");
+        }
+    }
+    // The sheet's own words: the same text, from the stored purge.
+    let now = (e.engine.env().now)();
+    assert_eq!(confirm_reason_at(&e.engine.env().store_root, now, Some(&pid)).expect("pending"), by_ids);
+    // The ids are still in the route's JSON (counts), never in the text.
+    assert_eq!(v["counts"]["evidence"], json!(5));
+}
+
+/// Steward F-1: the longest confirm text (the owner token, the largest
+/// count, the longest reason code, a 64-character collector id or 200
+/// 64-character ids, a long login name) stays within 160 characters, with
+/// who asked first.
+#[test]
+fn purge_confirm_text_longest_case_is_within_160_characters() {
+    let rec = |via_owner_token: bool, by: String, collector: Option<String>, ids: Vec<String>, evidence: u64, reason: PurgeReason| PurgeRecord {
+        purge_id: "cp_0000".into(),
+        at: 0,
+        by,
+        via_owner_token,
+        reason,
+        note: Some("a note that never shows".into()),
+        collector_id: collector,
+        evidence_ids: ids,
+        blob_sha256: Vec::new(),
+        counts: cc::PurgeCounts { evidence, blobs: u64::MAX, results: u64::MAX },
+        state: PurgeState::AwaitingConfirmation,
+        expires_at: 0,
+        done_at: None,
+        run_id: None,
+    };
+    let long_ids: Vec<String> = (0..PURGE_MAX_IDS).map(|i| format!("ev_{i:061}")).collect();
+    let mut longest = 0;
+    for reason in [PurgeReason::SecretValue, PurgeReason::TypedPassword, PurgeReason::CustomerData, PurgeReason::Other] {
+        for (via, by) in [(true, "owner-token".to_string()), (false, format!("login:{}", "a".repeat(200)))] {
+            for (collector, ids, n) in [
+                (Some("c".repeat(64)), Vec::new(), u64::MAX),
+                (None, long_ids.clone(), PURGE_MAX_IDS as u64),
+                (None, long_ids[..5].to_vec(), 5),
+                (None, long_ids[..1].to_vec(), 1),
+            ] {
+                let text = purge_confirm_text(&rec(via, by.clone(), collector, ids, n, reason));
+                let count = text.chars().count();
+                longest = longest.max(count);
+                assert!(count <= CONFIRM_SHOWN_CHARS, "{count} characters: {text}");
+                let first = if via { OWNER_TOKEN_ASKED.to_string() } else { "Asked by login ".to_string() };
+                assert!(text.starts_with(&first), "who asked first: {text}");
+                assert!(!text.contains("ev_0"), "no evidence id: {text}");
+                assert!(!text.contains("note"), "{text}");
+                assert!(!text.chars().any(char::is_control), "{text}");
+            }
+        }
+    }
+    assert!(longest > 120, "the longest case is really long: {longest}");
 }
 
 /// T-ROLE-34: a confirm call that sends anything but `purgeId` and
@@ -982,8 +1329,8 @@ fn t_role_34_purge_confirm_scope_is_only_the_stored_purge() {
 }
 
 /// T-ROLE-35: the confirm text (the route's reply and the vault sheet) is
-/// built from the stored purge only: what, counts, reason code, who; no
-/// client text, no note.
+/// built from the stored purge only: who, how many from where, the reason
+/// code; no evidence id, no client text, no note.
 #[test]
 fn t_role_35_purge_confirm_text_comes_from_the_stored_purge() {
     let e = Env::with_run();
@@ -994,9 +1341,8 @@ fn t_role_35_purge_confirm_text_comes_from_the_stored_purge() {
     let (pid, v) = ask_purge(&ctx, owner_login(), &[&ev], "NOTE-TEXT-in-the-request");
     let text = v["confirmText"].as_str().expect("confirmText").to_string();
     assert!(!text.contains("NOTE-TEXT"), "{text}");
-    assert!(text.starts_with(&format!("Remove 1 evidence item ({ev};")), "{text}");
-    assert!(text.contains("Reason: typed_password."), "{text}");
-    assert!(text.contains("1 blob"), "{text}");
+    assert_eq!(text, "Asked by login owner-one. Delete 1 evidence item from the compliance store. Reason: typed_password.");
+    assert!(!text.contains(&ev), "no evidence id: {text}");
     let now = (e.engine.env().now)();
     assert_eq!(confirm_reason_at(&e.engine.env().store_root, now, Some(&pid)).expect("pending"), text);
     // The vault's chain reads the daemon's own store: the same words.

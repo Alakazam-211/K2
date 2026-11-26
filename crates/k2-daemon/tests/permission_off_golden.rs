@@ -74,6 +74,9 @@
 //! One `/boot-status` key was added on purpose (0.46.17, Agent Isolation M1):
 //! `agentIsolation` (the per-agent cgroup identity and the Landlock ABI;
 //! nothing about permission cards), so `boot_status.txt` lists it.
+//! One more `/boot-status` key was added on purpose (SOC 2 report card
+//! B-8): `startedAt` (the daemon's start time on the full views; nothing
+//! about permission cards), so `boot_status.txt` lists it.
 //!
 //! No vault, keychain, real `~/.k2` or running daemon is touched: `$HOME` is
 //! a short temp dir under /tmp (Unix socket paths are length-capped).

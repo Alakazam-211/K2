@@ -43,10 +43,13 @@
 #    chat's usage and the unknown command (a retired verb's line, or
 #    `Unknown command` and the tier) are the binary's too, with no
 #    passport (cards off, nothing asked). Forms bash keeps (the card pages, other pieces, a
-#    form that is not exactly a row) must fail that way. So must any help
-#    with no port or no token (the connection gate), and a family's help
-#    with K2_HOOK_SOCK set and a CODEX_ setting (bash looks for a shared
-#    Codex server). An agent's
+#    form that is not exactly a row) must fail that way. So must a family's
+#    help with K2_HOOK_SOCK set and a CODEX_ setting (bash looks for a
+#    shared Codex server). With no port or no token, a page's line is put
+#    to the shell's gates by the binary (crates/k5-cli/src/front_gate.rs):
+#    a line the connection gate stops is the binary's own `Cannot
+#    connect`, the same bytes and exit as bash; a line that skips the gate
+#    (chat's own forms) still goes to bash. An agent's
 #    terminal (a passport, K2_PORT and K2_HOOK_SOCK a live socket) gets
 #    every row from the binary too; with K2_HOOK_SOCK set and no passport,
 #    an id tool's help is refused the same way (exit 3) by both. (The
@@ -436,14 +439,19 @@ if [ "$NEW" != "$CLI_BASH_SOURCE" ]; then
     native "${AGENT[@]}" -- help chat
     EMPTY="HOME=$SANDBOX/empty-home"
     mkdir -p "$SANDBOX/empty-home"
-    handed "$EMPTY" -- help mail
-    handed "$EMPTY" --
-    handed "$EMPTY" -- --help
-    handed "$EMPTY" "K2_PORT=1" -- help
-    handed "$EMPTY" "K2_HOOK_TOKEN=sessT.notreal1" --
-    handed "$EMPTY" -- mail send --help
-    handed "$EMPTY" "K2_PORT=1" -- help mail
-    handed "$EMPTY" "K2_HOOK_TOKEN=sessT.notreal1" -- help mail
+    # No port or no token: the connection gate stops these in bash, and the
+    # binary prints the same gate itself (front_gate.rs).
+    native "$EMPTY" -- help mail
+    native "$EMPTY" --
+    native "$EMPTY" -- --help
+    native "$EMPTY" "K2_PORT=1" -- help
+    native "$EMPTY" "K2_HOOK_TOKEN=sessT.notreal1" --
+    native "$EMPTY" -- mail send --help
+    native "$EMPTY" "K2_PORT=1" -- help mail
+    native "$EMPTY" "K2_HOOK_TOKEN=sessT.notreal1" -- help mail
+    native "$EMPTY" -- help-deprecated
+    native "$EMPTY" -- nope
+    native "$EMPTY" -- who
     native "$EMPTY" "K2_PORT=1" "K2_HOOK_TOKEN=sessT.notreal1" -- help mail
     native "$EMPTY" "K2_PORT=1" "K2_HOOK_TOKEN=sessT.notreal1" -- mail send --help
     handed "SHELLOPTS=xtrace" -- mail send --help
@@ -452,9 +460,6 @@ if [ "$NEW" != "$CLI_BASH_SOURCE" ]; then
     # chat's own forms skip the gate in bash: with no port and no token the
     # binary hands them over.
     handed "$EMPTY" -- chat --help
-    handed "$EMPTY" -- help-deprecated
-    handed "$EMPTY" -- nope
-    handed "$EMPTY" -- who
     echo "  $((pass - before)) binary checks passed ($rows forms, each also in an agent's terminal)"
 fi
 

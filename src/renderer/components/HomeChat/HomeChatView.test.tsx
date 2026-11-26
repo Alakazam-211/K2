@@ -37,7 +37,7 @@ vi.mock('@/lib/home-chat/events-socket', async (orig) => ({
   },
 }))
 
-import { act, cleanup, createEvent, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, createEvent, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import HomeChatView, { HOME_CHAT_NO_FILES } from './HomeChatView'
 import { resetHomeChatForTests } from '@/stores/home-chat'
 import { clearCallTileRest, setCallTileRest } from '@/stores/call-tile-place'
@@ -430,6 +430,77 @@ describe('Home chat view', () => {
 // text only (`home-chat/send` takes no files; attachments are later, D19):
 // a pasted image or file says so at once instead of vanishing, nothing is
 // uploaded or sent, and text pastes as before.
+// A DM is headed as the agent Thread is (Thread view's floating header): the
+// other person's picture over their name, centred, with the Thread's band
+// behind it, and only a DM's own objects either side. A channel keeps its bar.
+describe("a DM's header is the agent Thread's", () => {
+  const DM: HomeChatTarget = { kind: 'person', hostKey: 'local', ext: 'k2:connect:a', address: 'k2:connect:a::local' }
+  function serveDm(): void {
+    h.post.mockImplementation(async (_s, route) => (route === 'home-chat/dm' ? { ok: true, conv: '600' } : { ok: true }))
+    h.get.mockImplementation(async (_s, route) => {
+      if (route === 'home-chat/messages') return { ok: true, conv: '600', page: { items: [m('39', ALEX, 'see you there')], has_more: false } }
+      if (route === 'home-chat/status') return { ok: true, on: true, reason: null, flags: {} }
+      if (route === 'home-chat/summary') return { ok: true, chat: 'live', convs: [] }
+      if (route === 'home-chat/people') return { ok: true, me: { ext: 'k2:connect:me', memberId: ME }, people: [{ ext: 'k2:connect:a', username: 'alex', displayName: 'Alex', ready: true, memberId: ALEX }] }
+      throw new Error(`unexpected GET ${route}`)
+    })
+  }
+  const was = document.documentElement.getAttribute('data-style')
+  afterEach(() => {
+    if (was === null) document.documentElement.removeAttribute('data-style')
+    else document.documentElement.setAttribute('data-style', was)
+  })
+
+  for (const look of ['glass', 'terminal'] as const) {
+    it(`${look}: their picture over their name, centred, in the Thread's floating header, with the band behind it`, async () => {
+      document.documentElement.setAttribute('data-style', look)
+      serveDm()
+      render(<HomeChatView target={DM} />)
+      await screen.findByText('see you there')
+      const header = screen.getByTestId('home-chat-header')
+      // The Thread view's floating header: its grid, its scrim and merge.
+      expect(header.hasAttribute('data-thread-floats')).toBe(true)
+      expect(header.querySelector('.thread-float-scrim')).not.toBeNull()
+      // The name is the page's heading, in the middle column.
+      const heading = await screen.findByRole('heading', { name: 'Alex' })
+      const centre = screen.getByTestId('home-chat-header-centre')
+      expect(centre.contains(heading)).toBe(true)
+      const [left, mid, right] = [...header.children].filter((c) => !c.matches('.thread-float-scrim, .thread-float-merge'))
+      expect(mid).toBe(centre)
+      expect(left).toBe(screen.getByTestId('home-chat-header-left'))
+      expect(right).toBe(screen.getByTestId('home-chat-header-right'))
+      // Their picture (the person's avatar, not an agent's) sits above the name.
+      const identity = within(centre).getByTestId('thread-view-identity')
+      const picture = within(identity).getByTestId('thread-view-picture')
+      expect(picture.querySelector('[data-home-chat-avatar]')).not.toBeNull()
+      expect(identity.firstElementChild).toBe(picture)
+      // The list scrolls under it: its host holds the band and pads the list.
+      const host = header.parentElement as HTMLElement
+      expect(host.hasAttribute('data-thread-floats-host')).toBe(true)
+      expect(host.querySelector('.k2-header-blur')).not.toBeNull()
+      expect(screen.getByTestId('home-chat-thread').querySelector<HTMLElement>('[data-zen-conversation-body]')?.style.paddingTop).toContain('--thread-float-inset')
+      // Call at the right, with the app's phone glyph; none of the agent's controls.
+      const call = within(right as HTMLElement).getByRole('button', { name: 'Call' })
+      expect(call.getAttribute('data-k2-float')).toBe('round')
+      expect(call.querySelector('[data-k2-icon="phone"]')).not.toBeNull()
+      expect(within(header).getAllByRole('button')).toEqual([call])
+      expect(screen.queryByTestId('sidecar-session-header')).toBeNull()
+    })
+  }
+
+  it('a channel keeps its bar: glyph, name, Members; no floating header, picture or band', async () => {
+    await open()
+    const header = screen.getByTestId('home-chat-header')
+    expect(header.hasAttribute('data-thread-floats')).toBe(false)
+    expect(header.contains(screen.getByTestId('home-chat-header-glyph'))).toBe(true)
+    expect(screen.getByTestId('home-chat-title').textContent).toBe('design')
+    expect(within(header).getByTestId('home-chat-members-button')).toBeTruthy()
+    expect(within(header).queryByTestId('thread-view-identity')).toBeNull()
+    expect(screen.getByTestId('home-chat-view').querySelector('.k2-header-blur')).toBeNull()
+    expect(screen.getByTestId('home-chat-thread').querySelector('[data-zen-conversation-body]')?.getAttribute('style')).not.toContain('--thread-float-inset')
+  })
+})
+
 describe('pasting into a DM or channel box', () => {
   function paste(clip: { files?: File[]; items?: File[]; text?: string }): boolean {
     const box = screen.getByTestId('home-chat-input')
@@ -567,7 +638,7 @@ describe('a DM whose person has left', () => {
     render(<HomeChatView target={GONE} />)
     await screen.findByText('bye for now')
     await screen.findByTestId('home-chat-readonly')
-    expect(screen.getByTestId('home-chat-title').textContent).toBe('Ana Ruiz')
+    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('Ana Ruiz')
   })
 
   it('is headed "Former member" when K2 never saw their name', async () => {
@@ -575,7 +646,7 @@ describe('a DM whose person has left', () => {
     serve()
     render(<HomeChatView target={GONE} />)
     await screen.findByTestId('home-chat-readonly')
-    expect(screen.getByTestId('home-chat-title').textContent).toBe('Former member')
+    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('Former member')
     expect(document.body.textContent).not.toMatch(/this person|Someone/)
   })
 })

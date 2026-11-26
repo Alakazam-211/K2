@@ -281,6 +281,12 @@ describe('the Notify menu in the chat view', () => {
     const dm: HomeChatTarget = { kind: 'person', hostKey: 'local', ext: 'k2:connect:a', address: 'k2:connect:a::local' }
     h.post.mockImplementation(async (_s, route) => (route === 'home-chat/dm' ? { ok: true, conv: '600' } : { ok: true }))
     await open(dm)
+    // A DM's header floats (the agent Thread's): a round object with the app's bell.
+    const bell = screen.getByTestId('home-chat-notify-button')
+    expect(bell.getAttribute('data-k2-float')).toBe('round')
+    expect(bell.getAttribute('aria-label')).toBe(`Notify: ${DM_ALWAYS_NOTIFIES}`)
+    expect(bell.querySelector('svg path[d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"]')).not.toBeNull()
+    expect(bell.textContent).toBe('')
     const rows = await menu()
     expect(rows.find((r) => r.label === DM_ALWAYS_NOTIFIES)).toBeTruthy()
     expect(rows.some((r) => r.id.startsWith('level:'))).toBe(false)

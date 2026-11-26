@@ -25,7 +25,8 @@ import { Button } from '@/components/ui/Button'
 import { floatMaterial } from '@/components/ui/float-material'
 import { HomeChatPersonAvatar } from './HomeChatGlyphs'
 import type { DmCallRecording } from '@/lib/home-chat/recordings'
-import { RecordIcon, StopRecordIcon } from '@/components/icons/K2Icons'
+import { RecordIcon, StopRecordIcon, VoiceRoomsIcon } from '@/components/icons/K2Icons'
+import { floatProps } from '@/components/SessionView/threadFloats'
 import { RECORD_LABEL, STOP_RECORDING_LABEL } from '@/components/Voice/CallControls'
 import { RecordingBadge } from '@/components/Voice/RecordingBadge'
 
@@ -275,6 +276,12 @@ export function HomeChatCallRecord({
 /** The header button's state: `calling` while you ring them, `in-call`
  *  while you are in this DM's call (here or on another device). */
 export type CallButtonState = 'idle' | 'calling' | 'in-call'
+
+/** The call glyph's size: the Thread header's bell's (BellIcons, 14px). */
+const CALL_GLYPH_PX = 14
+
+/** A DM header's Call, one of its floating objects (the Thread header's
+ *  look), with the app's phone glyph (the voice rooms' button's). */
 export function HomeChatCallButton({
   disabledReason,
   state = 'idle',
@@ -292,28 +299,32 @@ export function HomeChatCallButton({
     return (
       <button
         type="button"
-        className="k2-focus rounded-[var(--radius-field)] bg-[var(--color-row-hover)] px-2 py-1 text-[11px] text-[var(--color-text-primary)]"
+        {...floatProps(true, 'pill')}
+        className="k2-focus gap-1.5 text-[var(--color-text-primary)]"
         data-testid="home-chat-call-button"
         data-state={state}
         aria-pressed="true"
+        aria-label={label}
         disabled
         title={state === 'calling' ? 'You are calling' : 'You are in this call'}
       >
-        📞 {label}
+        <VoiceRoomsIcon size={CALL_GLYPH_PX} live />
+        <span data-k2-float-label="">{label}</span>
       </button>
     )
   }
   return (
     <button
       type="button"
-      className="k2-focus rounded-[var(--radius-field)] px-2 py-1 text-[11px] text-[var(--color-text-secondary)] hover:bg-[var(--color-row-hover)] disabled:opacity-50"
+      {...floatProps(true, 'round')}
+      className="k2-focus text-[var(--color-text-primary)] disabled:opacity-50"
       data-testid="home-chat-call-button"
       disabled={disabledReason !== null}
       title={disabledReason ?? 'Call'}
       aria-label={disabledReason ? `Call (${disabledReason})` : 'Call'}
       onClick={onCall}
     >
-      📞 Call
+      <VoiceRoomsIcon size={CALL_GLYPH_PX} />
     </button>
   )
 }

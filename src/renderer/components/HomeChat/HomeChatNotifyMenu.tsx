@@ -15,9 +15,11 @@
 // and writes them, and its `notify` frame keeps every device in step
 // (`stores/home-chat.ts`).
 
-import { useCallback, useEffect, type JSX } from 'react'
+import { useCallback, useEffect, type JSX, type MouseEvent } from 'react'
 import { BellIcon } from 'lucide-react'
 import { K2_ICON_STROKE } from '@/components/icons/K2Icons'
+import { BellIcon as SharedBellIcon } from '@/components/common/BellIcons'
+import { floatProps } from '@/components/SessionView/threadFloats'
 import { useContextMenuStore, type ContextMenuItemDef } from '@/stores/context-menu'
 import { useToastStore } from '@/stores/toast'
 import { daemonErrorText } from '@/lib/daemon-error'
@@ -75,11 +77,15 @@ export function HomeChatNotifyMenu({
   hostKey,
   conv,
   kind,
+  floating = false,
 }: {
   hostKey: string
   /** The conversation (null while a DM is still being opened). */
   conv: string | null
   kind: 'dm' | 'channel'
+  /** A DM's floating header: a round object with the app's bell (the
+   *  Thread header's), the menu's state in its label and tooltip. */
+  floating?: boolean
 }): JSX.Element {
   const notify = useHomeChatStore((s) => (conv && kind === 'channel' ? (s.byHost[hostKey]?.notify[conv] ?? null) : null))
 
@@ -137,6 +143,27 @@ export function HomeChatNotifyMenu({
   )
 
   const label = kind === 'dm' ? DM_ALWAYS_NOTIFIES : notify?.level === 'none' ? NOTIFY_OFF_ELSEWHERE : notify?.level === 'all' ? 'All messages' : notify ? '@mentions only' : 'Notify'
+  const onClick = (e: MouseEvent<HTMLButtonElement>): void => {
+    const r = e.currentTarget.getBoundingClientRect()
+    void open(r.left, r.bottom)
+  }
+  if (floating) {
+    return (
+      <button
+        type="button"
+        {...floatProps(true, 'round')}
+        className="k2-focus text-[var(--color-text-primary)] disabled:opacity-50"
+        data-testid="home-chat-notify-button"
+        aria-haspopup="menu"
+        aria-label={`Notify: ${label}`}
+        title={`Notify: ${label}`}
+        disabled={kind === 'channel' && !conv}
+        onClick={onClick}
+      >
+        <SharedBellIcon />
+      </button>
+    )
+  }
   return (
     <button
       type="button"
@@ -146,10 +173,7 @@ export function HomeChatNotifyMenu({
       aria-label={`Notify: ${label}`}
       title={`Notify: ${label}`}
       disabled={kind === 'channel' && !conv}
-      onClick={(e) => {
-        const r = e.currentTarget.getBoundingClientRect()
-        void open(r.left, r.bottom)
-      }}
+      onClick={onClick}
     >
       <BellIcon size={13} strokeWidth={K2_ICON_STROKE} aria-hidden="true" />
       Notify

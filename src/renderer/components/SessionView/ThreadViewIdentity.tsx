@@ -1,5 +1,5 @@
-import { lazy, Suspense, useLayoutEffect, useRef, useState, type JSX } from 'react'
-import { useRoom } from '@/components/Room/RoomContext'
+import { lazy, Suspense, useLayoutEffect, useRef, useState, type JSX, type ReactNode } from 'react'
+import { useOptionalRoom, useRoom } from '@/components/Room/RoomContext'
 import { THREAD_FLOATS_GRID_ATTR, floatProps, threadFloatsHostOf } from './threadFloats'
 
 // As ThreadOverlayPane: the avatar pulls in the projects and Home avatar stores.
@@ -20,6 +20,10 @@ const AgentAvatar = lazy(() =>
 // way, in this order (`identityFit`): its padding tightens, the server line
 // shortens (when it is the longer line), and last of all the name, never
 // below IDENTITY_NAME_MIN_PX, with the whole name on hover.
+//
+// A DM with a person (Home chat) draws the same header: their picture in
+// place of the agent's (`picture`), the server line when the DM is on
+// another server (`server`), and the name as the page's heading.
 
 export const IDENTITY_PICTURE_PX = 36
 export const IDENTITY_PICTURE_COMPACT_PX = 20
@@ -82,21 +86,35 @@ export function identityFit({
   }
 }
 
-/** The agent's picture, round, lifted over what is under it (and edged in
- *  Terminal), from the room's server. The header draws it at 36px; an empty
- *  Thread draws it larger over its message box (ThreadEmptyStart). */
+/** The agent's picture, from the room's server. */
+function AgentPicture({ name, addr, size }: { name: string; addr: string; size: number }): JSX.Element {
+  const room = useRoom()
+  return (
+    <Suspense fallback={null}>
+      <AgentAvatar addr={addr} label={name} host={room.scope.isPrimary ? null : room.scope.hostKey} size={size} />
+    </Suspense>
+  )
+}
+
+/** Draws someone's picture at `size` px: a person's, in place of the agent's. */
+export type ThreadViewPictureOf = (size: number) => ReactNode
+
+/** The agent's picture (or `picture`'s), round, lifted over what is under
+ *  it (and edged in Terminal). The header draws it at 36px; an empty Thread
+ *  draws it larger over its message box (ThreadEmptyStart). */
 export function ThreadViewPicture({
   name,
   addr,
   size,
   testId = 'thread-view-picture',
+  picture,
 }: {
   name: string
   addr: string
   size: number
   testId?: string
+  picture?: ThreadViewPictureOf
 }): JSX.Element {
-  const room = useRoom()
   return (
     <span
       data-testid={testId}
@@ -105,9 +123,7 @@ export function ThreadViewPicture({
       className="flex-shrink-0 block"
       style={{ width: size, height: size, overflow: 'hidden', borderRadius: 'var(--radius-pill)' }}
     >
-      <Suspense fallback={null}>
-        <AgentAvatar addr={addr} label={name} host={room.scope.isPrimary ? null : room.scope.hostKey} size={size} />
-      </Suspense>
+      {picture ? picture(size) : <AgentPicture name={name} addr={addr} size={size} />}
     </span>
   )
 }
@@ -133,9 +149,26 @@ function objectsWidth(group: Element | null): number {
   return kids.reduce((n, k) => n + k.offsetWidth, 0) + gap * (kids.length - 1)
 }
 
-/** `bar`: split view's bar, always the one-line pill. */
-export function ThreadViewIdentity({ name, addr, bar = false }: { name: string; addr: string; bar?: boolean }): JSX.Element {
-  const room = useRoom()
+/** `bar`: split view's bar, always the one-line pill. A person's DM passes
+ *  `picture` (theirs), `server` (the DM's server line; null for none) and
+ *  `heading` (the name is the page's heading). Without `server` the line is
+ *  the room's server when it isn't this one. */
+export function ThreadViewIdentity({
+  name,
+  addr,
+  bar = false,
+  picture,
+  server: serverLine,
+  heading = false,
+}: {
+  name: string
+  addr: string
+  bar?: boolean
+  picture?: ThreadViewPictureOf
+  server?: string | null
+  heading?: boolean
+}): JSX.Element {
+  const room = useOptionalRoom()
   const rootRef = useRef<HTMLDivElement>(null)
   const plateRef = useRef<HTMLDivElement>(null)
   const nameRef = useRef<HTMLSpanElement>(null)
@@ -164,7 +197,7 @@ export function ThreadViewIdentity({ name, addr, bar = false }: { name: string; 
     return () => ro.disconnect()
   }, [bar])
 
-  const server = room.scope.isPrimary ? null : room.scope.label
+  const server = serverLine !== undefined ? serverLine : room && !room.scope.isPrimary ? room.scope.label : null
 
   // The fit (identityFit), in the floats' row only. Written to the DOM here,
   // not React state: it follows a window resize every frame, and nothing it
@@ -259,10 +292,11 @@ export function ThreadViewIdentity({ name, addr, bar = false }: { name: string; 
 
   const size = compact ? IDENTITY_PICTURE_COMPACT_PX : IDENTITY_PICTURE_PX
 
-  const picture = <ThreadViewPicture name={name} addr={addr} size={size} />
+  const pictureEl = <ThreadViewPicture name={name} addr={addr} size={size} picture={picture} />
   const nameLine = (
     <span
       ref={nameRef}
+      {...(heading ? { role: 'heading', 'aria-level': 2 } : {})}
       data-testid="thread-view-name"
       className="min-w-0 max-w-full truncate font-semibold text-[var(--color-text-primary)]"
       style={{ fontSize: 'var(--type-lg)', lineHeight: 1.2 }}
@@ -283,13 +317,13 @@ export function ThreadViewIdentity({ name, addr, bar = false }: { name: string; 
       title={compact && server ? server : undefined}
       className={`min-w-0 max-w-full flex items-center justify-center text-center ${compact ? 'flex-row' : 'flex-col'}`}
     >
-      {compact ? null : picture}
+      {compact ? null : pictureEl}
       <div
         ref={plateRef}
         {...floatProps(true, 'name')}
         className={`min-w-0 max-w-full flex items-center ${compact ? 'flex-row gap-1.5' : 'flex-col'}`}
       >
-        {compact ? picture : null}
+        {compact ? pictureEl : null}
         {nameLine}
         {server && !compact ? (
           <span

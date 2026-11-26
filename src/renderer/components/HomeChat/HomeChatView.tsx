@@ -116,7 +116,9 @@ import { registerLocalFileDropTarget } from '@/lib/local-file-drop-targets'
 import { HomeChatMessageRow, JUMP_WASH_MS, type HomeChatRowActions } from './HomeChatMessageRow'
 import { HomeChatMembersSheet } from './HomeChatMembersSheet'
 import { HomeChatTyping } from './HomeChatTyping'
-import { HomeChatChannelGlyph, HomeChatPersonAvatar } from './HomeChatGlyphs'
+import { HomeChatChannelGlyph } from './HomeChatGlyphs'
+import { DM_LIST_PAD_TOP, DM_LIST_SCROLL_PAD_TOP, HomeChatDmHeader } from './HomeChatDmHeader'
+import { ProgressiveHeaderBlur } from '@/components/ui'
 import { EyeIcon } from 'lucide-react'
 import { K2_ICON_STROKE } from '@/components/icons/K2Icons'
 import { HomeChatCallButton, HomeChatCallRecord } from './HomeChatCall'
@@ -661,19 +663,17 @@ export default function HomeChatView({ target }: { target: HomeChatTarget }): JS
 
   return (
     <div className="relative flex h-full w-full flex-1 flex-col overflow-hidden" data-testid="home-chat-view" data-kind={target.kind}>
+      {/* A DM's header is the agent Thread's (HomeChatDmHeader), floating
+          over the conversation below; a channel keeps its bar. */}
+      {!dm && (
       <div className="flex items-center gap-2 border-b border-[var(--color-border)] px-4 py-2.5" data-testid="home-chat-header">
-        {dm ? (
-          <HomeChatPersonAvatar username={person?.username ?? title} name={title} picture={person?.picture ?? null} size={22} />
-        ) : (
-          // The row's glyph: `#` open, a lock invite-only.
-          <span className="inline-flex text-[var(--color-text-secondary)]" data-testid="home-chat-header-glyph">
-            <HomeChatChannelGlyph inviteOnly={channel ? !channel.open : homeChatRowInviteOnly(host, target)} size={15} />
-          </span>
-        )}
+        {/* The row's glyph: `#` open, a lock invite-only. */}
+        <span className="inline-flex text-[var(--color-text-secondary)]" data-testid="home-chat-header-glyph">
+          <HomeChatChannelGlyph inviteOnly={channel ? !channel.open : homeChatRowInviteOnly(host, target)} size={15} />
+        </span>
         <span className="truncate text-sm text-[var(--color-text-primary)]" data-testid="home-chat-title">
           {title}
         </span>
-        {liveRec ? <HomeChatRecordingChip title={liveRec.title} /> : null}
         {place !== null && <MachineChip place={place} />}
         {channel && channel.agents.length > 0 && (
           <span className="inline-flex items-center gap-1 type-hint text-[var(--color-text-secondary)]" data-testid="home-chat-agent-eye" title="Agents with access can read this channel">
@@ -682,8 +682,7 @@ export default function HomeChatView({ target }: { target: HomeChatTarget }): JS
           </span>
         )}
         <div className="flex-1" />
-        {pushes && !chatOff && <HomeChatNotifyMenu hostKey={hostKey} conv={conv} kind={dm ? 'dm' : 'channel'} />}
-        {dm && <HomeChatCallButton disabledReason={callBlocked} state={dmCallButtonState(dmCall)} onCall={dmCall.call} />}
+        {pushes && !chatOff && <HomeChatNotifyMenu hostKey={hostKey} conv={conv} kind="channel" />}
         {target.kind === 'channel' && (
           <button
             type="button"
@@ -695,12 +694,30 @@ export default function HomeChatView({ target }: { target: HomeChatTarget }): JS
           </button>
         )}
       </div>
+      )}
       {dm && <HomeChatDmCallBars view={dmCall} name={title} hostKey={hostKey} conv={conv} />}
       {membersOpen && target.kind === 'channel' && (
         <HomeChatMembersSheet target={target} onClose={() => setMembersOpen(false)} onChanged={reloadChannel} />
       )}
 
-      <div ref={setPaneEl} className="flex min-h-0 flex-1">
+      <div ref={setPaneEl} className={dm ? 'relative flex min-h-0 flex-1' : 'flex min-h-0 flex-1'}>
+      {dm && (
+        <HomeChatDmHeader
+          name={title}
+          address={target.address}
+          username={person?.username ?? title}
+          picture={person?.picture ?? null}
+          server={place}
+          left={
+            <>
+              {pushes && !chatOff && <HomeChatNotifyMenu hostKey={hostKey} conv={conv} kind="dm" floating />}
+              {liveRec ? <HomeChatRecordingChip title={liveRec.title} /> : null}
+            </>
+          }
+          right={<HomeChatCallButton disabledReason={callBlocked} state={dmCallButtonState(dmCall)} onCall={dmCall.call} />}
+        />
+      )}
+      {dm && <ProgressiveHeaderBlur />}
       <ThreadAttachmentSourceProvider value={filesFeature ? fileSource : null}>
       <ThreadChatScope
         className="flex min-h-0 min-w-0 flex-1 flex-col"
@@ -714,7 +731,12 @@ export default function HomeChatView({ target }: { target: HomeChatTarget }): JS
             ref={scrollRef}
             className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden"
             data-zen-conversation-body=""
-            style={{ padding: THREAD_LIST_PADDING, paddingBottom: Math.max(8, tileInset), overflowAnchor: 'none' }}
+            style={{
+              padding: THREAD_LIST_PADDING,
+              ...(dm ? { paddingTop: DM_LIST_PAD_TOP, scrollPaddingTop: DM_LIST_SCROLL_PAD_TOP } : {}),
+              paddingBottom: Math.max(8, tileInset),
+              overflowAnchor: 'none',
+            }}
             onScroll={(e) => {
               const el = e.currentTarget
               if (el.clientHeight > 0) followingRef.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 32

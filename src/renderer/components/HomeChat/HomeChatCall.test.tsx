@@ -186,7 +186,9 @@ describe('DM call pieces', () => {
     expect(call).not.toHaveBeenCalled()
     rerender(<HomeChatCallButton disabledReason={null} state="idle" onCall={call} />)
     b = screen.getByTestId('home-chat-call-button') as HTMLButtonElement
-    expect(b.textContent).toContain('Call')
+    expect(b.getAttribute('aria-label')).toBe('Call')
+    expect(b.getAttribute('data-k2-float')).toBe('round')
+    expect(b.querySelector('[data-k2-icon="phone"]')).not.toBeNull()
     expect(b.hasAttribute('aria-pressed')).toBe(false)
   })
 

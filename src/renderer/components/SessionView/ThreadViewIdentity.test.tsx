@@ -5,7 +5,7 @@
 // header has none). The name keeps its size: its object grows and gives way
 // around it, in the phone's order (identityFit).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, screen } from '@testing-library/react'
+import { act, cleanup, render, screen } from '@testing-library/react'
 
 const avatar = vi.hoisted(() => ({
   calls: [] as Array<{ addr: string; label: string; host: string | null; size?: number }>,
@@ -191,6 +191,39 @@ describe('ThreadViewIdentity', () => {
     renderInRoom(remote, framed('Sales', 'sales'))
     expect(screen.getByTestId('thread-view-identity').hasAttribute('data-compact')).toBe(false)
     expect(screen.getByTestId('thread-view-server').textContent).toBe('Office box')
+  })
+
+  it("a person's DM: their picture in place of the agent's, the given server line, the name as a heading, outside any room", () => {
+    render(
+      <div data-testid="pane">
+        <div data-session-header="">
+          <ThreadViewIdentity
+            name="Alex"
+            addr="k2:connect:a::local"
+            server="Office box"
+            heading
+            picture={(size) => <span data-testid="person-picture" data-size={size} />}
+          />
+        </div>
+      </div>,
+    )
+    expect(screen.getByTestId('person-picture').dataset.size).toBe('36')
+    expect(screen.getByTestId('thread-view-picture').contains(screen.getByTestId('person-picture'))).toBe(true)
+    expect(avatar.calls).toHaveLength(0)
+    expect(screen.getByRole('heading', { level: 2, name: 'Alex' })).toBe(screen.getByTestId('thread-view-name'))
+    expect(screen.getByTestId('thread-view-server').textContent).toBe('Office box')
+  })
+
+  it("an agent's name is not a heading, and `server={null}` drops the room's line", () => {
+    renderInRoom(remote, (
+      <div data-testid="pane">
+        <div data-session-header="">
+          <ThreadViewIdentity name="Sales" addr="sales" server={null} />
+        </div>
+      </div>
+    ))
+    expect(screen.queryByRole('heading')).toBeNull()
+    expect(screen.queryByTestId('thread-view-server')).toBeNull()
   })
 
   it('follows a renamed agent', async () => {

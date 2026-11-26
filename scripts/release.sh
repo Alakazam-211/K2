@@ -1169,6 +1169,10 @@ _rt_step 0.5 "Pre-flight gates (cargo, typecheck, vitest, vite:build:web)"
 if [ "$SKIP_BUILD" = 0 ]; then
 echo ""
 echo "Step 0.5: Pre-flight gates (cargo -D warnings, typecheck:web (tsc-rs), vitest, vite:build:web)..."
+# No private name in what the CLI prints; the release needs the list
+# (K2_PRIVATE_NAMES_FILE, default ~/.k2-release/private-names.salted).
+if k2dry_on; then echo "  [dry] would: K2_PRIVATE_NAMES_REQUIRED=1 bash scripts/private-docs-gate.sh"
+else K2_PRIVATE_NAMES_REQUIRED=1 bash scripts/private-docs-gate.sh || { echo "FATAL: the private-names gate failed (above)." >&2; exit 1; }; fi
 # The local commands (k2rg_local in scripts/lib/release-gates.sh) use the
 # same mac build env as the release build (scripts/lib/build-binaries.sh):
 # SDKROOT from xcrun, the cmake policy floor, and no half-configured cmake
@@ -2108,6 +2112,9 @@ _rt_step 8.9 "Release commit, tree check, push + tag"
 # BEFORE publishing — safer than the old after-the-fact state.
 echo ""
 echo "Step 8.9: Committing version bump + pushing tag ${TAG}..."
+# The private-names gate once more on the final tree, before the tag.
+if k2dry_on; then echo "  [dry] would: K2_PRIVATE_NAMES_REQUIRED=1 bash scripts/private-docs-gate.sh"
+else K2_PRIVATE_NAMES_REQUIRED=1 bash scripts/private-docs-gate.sh || { echo "FATAL: the private-names gate failed (above)." >&2; exit 1; }; fi
 if k2dry_on; then
     # The release commit as a commit object only (HEAD's tree plus the
     # bumped files, as `git add` + `git commit` below would make it): no

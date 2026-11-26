@@ -101,7 +101,7 @@ import {
 import { insertStashBelow, stashBody, type StashRecord } from '@/lib/prompt-stash/record'
 import { usePromptStashStore } from '@/stores/prompt-stash'
 import { useToastStore } from '@/stores/toast'
-import { ThreadRoundButton } from '@/components/Thread/ThreadZenKit'
+import { ComposeAttachButton } from '@/components/Thread/ComposeAttach'
 import { WorkspaceFileLinks } from '@/components/common/WorkspaceFileLinks'
 import { newClientMsgId, POST_IDEMPOTENCY_FEATURE } from '@/components/SessionView/threadOutbox'
 import { clientToCssPx } from '@/lib/app-zoom'
@@ -679,13 +679,16 @@ export default function ProjectChatPanel({ show }: { show: ProjectGroupShow }): 
               }
             }}
             tools={
-              <ThreadRoundButton
+              // The other chats' "+" (Home chat, the Thread box): the same
+              // button at the shared tool size, so the box rests as tall
+              // as theirs.
+              <ComposeAttachButton
                 label="Save to stash"
                 title="Save to stash"
                 disabled={chatState !== null}
-                lightable
                 menuOpen={plusMenu.menuOpen}
                 buttonRef={plusRef}
+                testId="project-chat-plus"
                 onClick={() =>
                   plusMenu.open(plusRef.current, {
                     canStash: !stash.saving && (draftApi.current?.get() ?? '').trim().length > 0,
@@ -693,10 +696,7 @@ export default function ProjectChatPanel({ show }: { show: ProjectGroupShow }): 
                     onStash: () => void stashDraft(),
                   })
                 }
-                data={{ 'data-testid': 'project-chat-plus', 'aria-haspopup': 'menu', 'aria-expanded': plusMenu.menuOpen }}
-              >
-                +
-              </ThreadRoundButton>
+              />
             }
             above={
               sendError ? (

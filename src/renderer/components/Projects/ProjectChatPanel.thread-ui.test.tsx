@@ -46,6 +46,8 @@ import { __resetUnreadForTests, useUnreadStore } from '@/stores/unread'
 import { __resetActivityForTests, __seedActivityForTests, type ActivityRow } from '@/stores/activity'
 import { usePromptStashStore } from '@/stores/prompt-stash'
 import { TILE_FOOT_CLIP } from '@/components/ui/Surface'
+import { COMPOSE_TOOL } from '@/components/Thread/ComposeAttach'
+import { THREAD_CHAT_SEND_SIZE } from '@/components/Thread/ThreadChat'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -189,6 +191,28 @@ describe('project chat in the Thread look', () => {
       for (const el of [body, field]) expect([style, el.matches(TERMINAL_CHAMFER)]).toEqual([style, style === 'terminal'])
       // The old chat-row look is gone.
       expect(root.querySelector('.chat-message')).toBeNull()
+    })
+  }
+
+  // The box rests as tall as the other chats' (Home chat, the Thread box):
+  // its "+" is their shared button at the shared tool height, as is Send,
+  // so nothing in the row is taller than the one-line field.
+  for (const style of ['glass', 'terminal'] as const) {
+    it(`the box's "+" and Send are the other chats' size, so it rests as tall as theirs (${style})`, async () => {
+      document.documentElement.setAttribute('data-style', style)
+      await mount()
+      const box = screen.getByTestId('project-chat-compose').querySelector('[data-zen-compose-box]') as HTMLElement
+      const plus = screen.getByTestId('project-chat-plus')
+      expect(plus.getAttribute('data-compose-attach')).toBe('plus')
+      expect(plus.getAttribute('aria-label')).toBe('Save to stash')
+      expect(plus.style.height).toBe(`${COMPOSE_TOOL.height}px`)
+      expect(plus.style.padding).toBe(`0px ${COMPOSE_TOOL.pad}px`)
+      expect(screen.getByTestId('project-chat-send').style.height).toBe(`${THREAD_CHAT_SEND_SIZE}px`)
+      expect(THREAD_CHAT_SEND_SIZE).toBe(COMPOSE_TOOL.height)
+      // No control in the row stands taller than the shared tool height.
+      for (const b of Array.from(box.querySelectorAll<HTMLElement>('button'))) {
+        expect([b.getAttribute('aria-label'), parseFloat(b.style.height) <= COMPOSE_TOOL.height]).toEqual([b.getAttribute('aria-label'), true])
+      }
     })
   }
 

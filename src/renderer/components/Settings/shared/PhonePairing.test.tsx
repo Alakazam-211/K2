@@ -447,7 +447,7 @@ describe('PhonePairing in the profile modal (mode="mine")', () => {
       }
       if (url.includes('/cli/auth/device/keep')) {
         expect(body(init)).toEqual({ id: 'wait', confirmToken: 'k2vc_1' })
-        devices = [{ ...devices[0], pairAgain: false, grandfathered: false, pairedWithPresence: true }]
+        devices = [{ ...devices[0], pairAgain: false, pairedWithPresence: true }]
         return { status: 200, body: { ok: true, kept: 'wait', username: 'mate' } }
       }
       throw new Error(`unexpected ${url}`)

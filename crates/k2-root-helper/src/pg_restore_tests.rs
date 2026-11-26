@@ -125,7 +125,8 @@ fn created_clusters(t: &T) -> Vec<String> {
 fn version_announces_pgrestore() {
     let t = box_root();
     let v: serde_json::Value = serde_json::from_slice(&t.call(&["helper", "version"]).stdout).unwrap();
-    assert_eq!(v["protocol"], k2_root_proto::version::PGRESTORE_MIN_PROTOCOL);
+    // Protocols are additive: 19 brought these verbs; later helpers keep them.
+    assert!(v["protocol"].as_u64().expect("protocol") >= u64::from(k2_root_proto::version::PGRESTORE_MIN_PROTOCOL), "{v}");
     assert_eq!(v["namespaces"]["pgrestore"], true, "{v}");
 }
 

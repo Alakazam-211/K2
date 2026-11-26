@@ -1775,6 +1775,18 @@ pub fn generate_k2_permissions_skill() -> String {
     K2_PERMISSIONS_SKILL_BODY.to_string()
 }
 
+/// Frontmatter description of the `k2-admin-agent` skill.
+pub const K2_ADMIN_AGENT_SKILL_DESCRIPTION: &str =
+    "You are an admin agent: what you do yourself, what you recommend on a card, and what only a person does";
+
+/// The `k2-admin-agent` skill body: the same file as `k2 study
+/// admin-agent` (`cli/text/study/_admin-agent.txt`), so the two are one
+/// text. Written to `.k2/skills/k2-admin-agent/SKILL.md` only for an admin
+/// agent, and only while the server switch reads on
+/// (`workspace::skill_regen::admin_agent_on_for`).
+pub const K2_ADMIN_AGENT_SKILL_BODY: &str =
+    include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../cli/text/study/_admin-agent.txt"));
+
 #[cfg(test)]
 mod tests {
     //! Phase 2 Tier 2.2 snapshot-style coverage for the 4 SKILL.md

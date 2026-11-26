@@ -123,7 +123,10 @@ same() {
 echo "== the CLI prints cli/text/study =="
 ids="$(topics "$NEW")"
 [ "$(printf '%s\n' "$ids" | wc -l | tr -d ' ')" -gt 50 ] || { echo "FAIL: only these topics: $ids" >&2; exit 1; }
-seen=" _catalog _usage $CARDS_ONLY $TIERS_ONLY "
+# _admin-agent: `k2 study admin-agent`, a topic only inside a K2 cell while
+# the server's admin-agent switch reads on (off in this build; its skill is
+# the same file, checked in k2-core).
+seen=" _catalog _usage $CARDS_ONLY $TIERS_ONLY _admin-agent "
 for id in $ids; do
     got="$SANDBOX/out/page"
     run "$NEW" "$got" study "$id"

@@ -463,6 +463,13 @@ fn compose_agents_md(project_path: &str) -> String {
             AGENTS_MD_PERMISSIONS_POINTER_NO_REPORTS
         }));
     }
+    // The K5 Admin Agent: the pointer only for an admin agent, only while
+    // the server switch reads on. Off (every server in this build) reads
+    // nothing and adds nothing: today's bytes.
+    if admin_agent_on_for(project_path) {
+        out.push('\n');
+        out.push_str(&teach(AGENTS_MD_ADMIN_AGENT_POINTER));
+    }
     // The Org Chart (prd-org-chart-v1 §6.3): only while it is on. Off =
     // no block, today's bytes. It names the verb, never today's text.
     if crate::org_chart::enabled() {
@@ -607,6 +614,78 @@ pub fn permission_cards_on(project_path: &str) -> bool {
         .ok()
     };
     id.is_some_and(|id| crate::permission::gate::enabled_for(&id))
+}
+
+/// Folder of the K5 Admin Agent's skill (`.k2/skills/k2-admin-agent/`).
+pub const ADMIN_AGENT_SKILL_DIR: &str = "k2-admin-agent";
+
+/// The AGENTS.md pointer to the `k2-admin-agent` skill, composed only for
+/// an admin agent while the server switch reads on.
+pub const AGENTS_MD_ADMIN_AGENT_POINTER: &str = concat!("\
+## You are an admin agent\n\
+\n\
+The owner made you a ", product_name!(), " Admin Agent: you manage this server's other agents' \
+permissions. You tighten on your own and recommend each loosening on a card a person approves; \
+you never act on yourself or on another admin agent. Load the **k2-admin-agent** skill \
+(`.k2/skills/k2-admin-agent/SKILL.md`, or `", cli_name!(), " study admin-agent`) for the rules.\n");
+
+/// Is the workspace at `project_path` an admin agent now (the server switch
+/// reads on and its own switch is on)? Reads nothing while the server
+/// switch is off, which it is on every server in this build.
+pub fn admin_agent_on_for(project_path: &str) -> bool {
+    if !crate::admin_agent::server_on() {
+        return false;
+    }
+    let Some(db) = crate::db::try_shared() else { return false };
+    let want = project_path.trim_end_matches('/');
+    let conn = db.lock();
+    let id: Option<String> = conn
+        .query_row(
+            "SELECT id FROM projects WHERE path = ?1 OR path = ?2 LIMIT 1",
+            rusqlite::params![want, format!("{want}/")],
+            |row| row.get::<_, String>(0),
+        )
+        .ok();
+    id.is_some_and(|id| crate::admin_agent::actor_is_admin_with(&conn, &id))
+}
+
+/// Write the `k2-admin-agent` skill for an admin agent; remove the folder
+/// (K2's own) from any other. With the switch off and no folder this
+/// touches nothing.
+fn sync_admin_agent_skill(project_path: &str, dot: &Path) {
+    use crate::skills::version::{ensure_skill_up_to_date, SKILL_VERSION_ADMIN_AGENT};
+    let dir = dot.join("skills").join(ADMIN_AGENT_SKILL_DIR);
+    if admin_agent_on_for(project_path) {
+        let _ = ensure_skill_up_to_date(
+            &dir.join("SKILL.md"),
+            ADMIN_AGENT_SKILL_DIR,
+            SKILL_VERSION_ADMIN_AGENT,
+            &crate::agent_cli::teach_as(crate::skills::content::K2_ADMIN_AGENT_SKILL_BODY, crate::agent_cli::name()),
+            Some(&format!("name: {ADMIN_AGENT_SKILL_DIR}\ndescription: {}", crate::skills::content::K2_ADMIN_AGENT_SKILL_DESCRIPTION)),
+        );
+    } else if dir.exists() {
+        if let Err(e) = fs::remove_dir_all(&dir) {
+            log_debug!("[skill_regen] remove {}: {e}", dir.display());
+        }
+    }
+}
+
+/// An admin-agent switch flipped (one agent's, or the server's): recompose
+/// the workspace's AGENTS.md and its `k2-admin-agent` skill.
+pub fn sync_admin_agent_teaching(project_path: &str) {
+    recompose_agents_md(project_path);
+    sync_admin_agent_skill(project_path, &crate::workspace_dot_dir(project_path));
+}
+
+/// [`sync_admin_agent_teaching`] for every registered workspace.
+pub fn sync_admin_agent_teaching_everywhere() -> usize {
+    let Ok(projects) = crate::projects_ops::projects_list() else {
+        return 0;
+    };
+    for p in &projects {
+        sync_admin_agent_teaching(&p.path);
+    }
+    projects.len()
 }
 
 /// Write the `k2-permissions` skill while both switches are on; remove the
@@ -1227,6 +1306,8 @@ fn ensure_compose_sidecar_skills(dot: &Path) {
     // Permission cards (Beta): only while both switches are on.
     if let Some(project_path) = dot.parent().and_then(|p| p.to_str()) {
         sync_permissions_skill(project_path, dot);
+        // The K5 Admin Agent's skill: only for an admin agent.
+        sync_admin_agent_skill(project_path, dot);
     }
 }
 

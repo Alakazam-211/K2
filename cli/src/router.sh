@@ -1039,6 +1039,11 @@ case "${1:-help}" in
         # switches are on (cmd_permission decides; BEGIN_CLI_PERMISSION).
         shift; cmd_permission "$@"
         ;;
+    admin-agent)
+        # K5 Admin Agent: unknown, exactly as today, unless its server
+        # switch reads on (cmd_admin_agent decides; BEGIN_CLI_ADMIN_AGENT).
+        shift; cmd_admin_agent "$@"
+        ;;
     help|--help|-h)
         # Guard against `set -u` when no trailing args.
         if [ $# -gt 0 ]; then shift; fi

@@ -105,6 +105,7 @@ _study_title() {
         docs) echo "Live docs: edit Markdown, code and text with people and agents" ;;
         design) echo "Design notes: what a Design tab sends you" ;;
         permissions) echo "Permission cards: ask a person to allow what K2 refused you" ;;
+        admin-agent) echo "An agent that manages your other agents' permissions" ;;
         garden-access) echo "Garden access: who may edit a Garden" ;;
         garden-changes) echo "What changed for Gardens in 0.46.3" ;;
         k5-move) echo "Getting ready for the move to K5" ;;
@@ -128,6 +129,9 @@ _study_topic_ids_all() {
     local ids="$_STUDY_TOPIC_IDS"
     if _permission_cli_enabled; then ids="$ids permissions"; fi
     if _k5_bridge_on; then ids="$ids k5-move"; fi
+    # K5 Admin Agent: a topic only while its server switch reads on
+    # (admin-agent.sh); off, the list is today's.
+    if _admin_agent_study_on; then ids="$ids admin-agent"; fi
     printf '%s\n' "$ids"
 }
 
@@ -142,6 +146,9 @@ _study_usage_all() {
     fi
     if _k5_bridge_on; then
         echo "  k5-move"
+    fi
+    if _admin_agent_study_on; then
+        echo "  admin-agent"
     fi
 }
 
@@ -164,6 +171,9 @@ _study_catalog_all() {
             cat
         fi
     }
+    if _admin_agent_study_on; then
+        echo "  admin-agent         An agent that manages your other agents' permissions"
+    fi
 }
 
 _study_catalog() {
@@ -261,6 +271,7 @@ _study_page() {
         design) _study_page_design ;;
         permissions) _study_page_permissions; _study_page_permissions_tiers ;;
         k5-move) _study_page_k5_move ;;
+        admin-agent) _study_page_admin_agent ;;
         garden-access) _study_page_garden_access ;;
         garden-changes) _study_page_garden_changes ;;
         box-move) _study_page_box_move ;;

@@ -452,6 +452,12 @@ pub const SKILL_VERSION_WORKSPACE: u32 = 70;
 /// v31 = 0.46.20: "A secret for your compute jobs" (`vault.grant-compute`).
 pub const SKILL_VERSION_PERMISSIONS: u32 = 31;
 
+/// The `k2-admin-agent` skill (the K5 Admin Agent): its own constant, so no
+/// other skill moves when it changes. Written only for an admin agent while
+/// the server switch reads on.
+/// v1: the first text.
+pub const SKILL_VERSION_ADMIN_AGENT: u32 = 1;
+
 // ── Content checksumming ─────────────────────────────────────────────
 
 /// 64-bit FNV-1a hex. Deterministic across Rust versions (unlike

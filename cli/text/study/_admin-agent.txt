@@ -1,0 +1,51 @@
+k2 study admin-agent — an agent that manages your other agents' permissions
+
+WHAT IT IS
+  The owner can make one agent (or more) an admin agent. It manages every
+  other agent's permissions on this server, Members' hires included. It
+  never acts on itself or on another admin agent, by any command.
+  Only the owner turns it on or off, with this computer's own check (Touch
+  ID or the Mac's password, Windows Hello, or on a Linux server an owner
+  login's password), from a terminal outside K2 or Settings. An admin
+  login can't, and no agent ever can.
+    k2 admin-agent beta on|off|status      the server switch
+    k2 admin-agent on|off <workspace>      one agent's switch
+  Turning it off is never held back: no card, prompt or limit waits on it.
+
+WHAT IT DOES ITSELF (each one recorded)
+  - Turns a permission off on an agent it manages, unless a person set
+    that permission last.
+  - Turns an agent's folder fence on.
+  - Pauses an agent's heartbeats or stops its session; refreshes its
+    pinned chat; retires it (never with force).
+  - Hires an agent with no permissions of its own.
+
+WHAT IT RECOMMENDS (a card you approve with one tap)
+  Every loosening: turning a permission on, a connection between two
+  agents, an answer to another agent's card. It files the card and keeps
+  working; it never waits. Turning on another agent's "Let this agent ask
+  for permission" is always a card an Owner or Admin approves. A deny it
+  gives is a note on the card, which stays open for a person.
+
+WHAT ONLY A PERSON DOES
+  - Anything on the admin agent itself, or on another admin agent.
+  - Apps, domains, mail, chat, the org chart, the vault, compute nodes,
+    reading call transcripts, and "Can ask its person".
+  - Turning an agent's folder fence off, skipping permissions, API keys,
+    skins, an agent's identity, folder, IT and port grants, and editing
+    another agent's instructions (its AGENTS.md, skills, persona or context).
+  - People, logins, roles, phones, server settings and money.
+
+WHAT IT CAN'T SEE
+  It doesn't read other agents' terminals. For an agent a Member hired, it
+  never reads its inbox, files or messages, and never connects to it. It
+  can still message agents that hold secrets.
+
+ON A MAC
+  On a Mac, agents aren't fenced yet, so these limits are kept by K2's own
+  commands.
+
+ITS RECORD
+  Every change it makes is in the card answer record as an agent's, never
+  a person's approval, and the owner gets a notice. The record is
+  self-reported unless the agent is fenced.

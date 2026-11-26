@@ -332,3 +332,68 @@ fn migration_0341_changes_no_existing_row() {
     after.remove("_migrations");
     assert_eq!(before, after, "every pre-existing table and row is byte-identical");
 }
+
+// ── teaching: the skill and the AGENTS.md pointer ───────────────────
+
+/// Only an admin agent, only while the server switch reads on, gets the
+/// pointer and the `k2-admin-agent` skill; off (this build) adds nothing
+/// and the skill goes when the switch does. The skill and `k2 study
+/// admin-agent` are one file. Bite: drop `admin_agent_on_for`'s server
+/// check and the off half goes red.
+#[test]
+fn only_an_admin_agent_is_taught_and_only_while_on() {
+    use crate::workspace::skill_regen::{
+        admin_agent_on_for, compose_agents_md_public, sync_admin_agent_teaching, ADMIN_AGENT_SKILL_DIR,
+        AGENTS_MD_ADMIN_AGENT_POINTER,
+    };
+    let _db = crate::db::scoped_for_test();
+    let home = crate::test_env::TempHome::new();
+    crate::db::init_for_tests();
+    let dir = home.path().join("kessel");
+    std::fs::create_dir_all(dir.join(".k2")).expect("workspace");
+    let path = dir.to_string_lossy().to_string();
+    {
+        let db = crate::db::shared();
+        let conn = db.lock();
+        conn.execute("INSERT INTO projects (id, name, path) VALUES ('w-kes', 'kessel', ?1)", params![path]).expect("project");
+        set_server(&conn, true, "test", 1).expect("server");
+        set_agent(&conn, "w-kes", true, "test", 1, &[]).expect("agent");
+    }
+    let heading = "## You are an admin agent";
+    assert!(AGENTS_MD_ADMIN_AGENT_POINTER.starts_with(heading));
+    let skill = dir.join(".k2/skills").join(ADMIN_AGENT_SKILL_DIR).join("SKILL.md");
+    // The rules missing (this build): nothing, whatever is stored.
+    assert!(!admin_agent_on_for(&path));
+    assert!(!compose_agents_md_public(&path).contains(heading));
+    sync_admin_agent_teaching(&path);
+    assert!(!skill.exists(), "no skill while off");
+    {
+        let _on = prereqs::forced::set(true);
+        assert!(admin_agent_on_for(&path));
+        assert!(compose_agents_md_public(&path).contains(heading), "the pointer while on");
+        sync_admin_agent_teaching(&path);
+        let text = std::fs::read_to_string(&skill).expect("the skill while on");
+        assert!(text.contains("WHAT ONLY A PERSON DOES"), "{text}");
+        assert!(text.contains("On a Mac, agents aren't fenced yet"), "{text}");
+        let db = crate::db::shared();
+        set_agent(&db.lock(), "w-kes", false, "test", 2, &[]).expect("off");
+    }
+    let _on = prereqs::forced::set(true);
+    assert!(!compose_agents_md_public(&path).contains(heading), "not for an agent whose switch is off");
+    sync_admin_agent_teaching(&path);
+    assert!(!skill.exists(), "the skill goes with the switch");
+}
+
+/// C-3.3 / C-5.5 / C-12.3: the page says the Mac line once, that it can
+/// still message agents that hold secrets, and "self-reported unless the
+/// agent is fenced"; never "tamper-proof", and no release numbers.
+#[test]
+fn the_study_page_says_what_it_must_once() {
+    let page = crate::skills::content::K2_ADMIN_AGENT_SKILL_BODY;
+    let flat = page.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert_eq!(flat.matches("On a Mac, agents aren't fenced yet, so these limits are kept by").count(), 1);
+    assert!(flat.contains("It can still message agents that hold secrets."), "{flat}");
+    assert!(flat.contains("self-reported unless the agent is fenced"), "{flat}");
+    assert!(!flat.to_lowercase().contains("tamper-proof"));
+    assert!(!flat.contains("0.46"), "no release numbers");
+}

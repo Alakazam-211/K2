@@ -45166,7 +45166,7 @@ _vault_confirm_token() {
     login="$(printf '%s' "$_SC_BODY" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("login") or "")')"
     local body
     local first_setup=0
-    case "$action" in vault-password-set|recovery-setup|backup-export-initial|box-move-export|backup-key-add|owner-login|isolation-layout|kernel-checks) first_setup=1 ;; esac
+    case "$action" in vault-password-set|recovery-setup|backup-export-initial|box-move-export|backup-key-add|owner-login|isolation-layout|kernel-checks|admin-agent|admin-agents) first_setup=1 ;; esac
     local text
     text="$(printf '%s' "$_SC_BODY" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("confirmText") or "")')"
     [ "$first_setup" = 1 ] && [ -n "$text" ] && echo "You are approving: $text" >&2
@@ -70869,6 +70869,7 @@ _study_title() {
         docs) echo "Live docs: edit Markdown, code and text with people and agents" ;;
         design) echo "Design notes: what a Design tab sends you" ;;
         permissions) echo "Permission cards: ask a person to allow what K2 refused you" ;;
+        admin-agent) echo "An agent that manages your other agents' permissions" ;;
         garden-access) echo "Garden access: who may edit a Garden" ;;
         garden-changes) echo "What changed for Gardens in 0.46.3" ;;
         k5-move) echo "Getting ready for the move to K5" ;;
@@ -70892,6 +70893,9 @@ _study_topic_ids_all() {
     local ids="$_STUDY_TOPIC_IDS"
     if _permission_cli_enabled; then ids="$ids permissions"; fi
     if _k5_bridge_on; then ids="$ids k5-move"; fi
+    # K5 Admin Agent: a topic only while its server switch reads on
+    # (admin-agent.sh); off, the list is today's.
+    if _admin_agent_study_on; then ids="$ids admin-agent"; fi
     printf '%s\n' "$ids"
 }
 
@@ -70906,6 +70910,9 @@ _study_usage_all() {
     fi
     if _k5_bridge_on; then
         echo "  k5-move"
+    fi
+    if _admin_agent_study_on; then
+        echo "  admin-agent"
     fi
 }
 
@@ -70928,6 +70935,9 @@ _study_catalog_all() {
             cat
         fi
     }
+    if _admin_agent_study_on; then
+        echo "  admin-agent         An agent that manages your other agents' permissions"
+    fi
 }
 
 _study_catalog() {
@@ -71124,6 +71134,7 @@ _study_page() {
         design) _study_page_design ;;
         permissions) _study_page_permissions; _study_page_permissions_tiers ;;
         k5-move) _study_page_k5_move ;;
+        admin-agent) _study_page_admin_agent ;;
         garden-access) _study_page_garden_access ;;
         garden-changes) _study_page_garden_changes ;;
         box-move) _study_page_box_move ;;
@@ -81087,7 +81098,8 @@ print(json.dumps({"topics": topics}, separators=(",", ":")))
     # What people call heartbeats, so a search lands on the right page.
     case "$topic" in routines|routine|reminders|reminder|cron) topic="heartbeats" ;; esac
     if ! _study_is_topic "$topic" && ! { [ "$topic" = permissions ] && _permission_cli_enabled; } \
-        && ! { [ "$topic" = k5-move ] && _k5_bridge_on; }; then
+        && ! { [ "$topic" = k5-move ] && _k5_bridge_on; } \
+        && ! { [ "$topic" = admin-agent ] && _admin_agent_study_on; }; then
         echo "Error: unknown study topic '$topic'" >&2
         _study_usage_all >&2
         exit 2
@@ -125925,6 +125937,298 @@ cmd_organization() {
 }
 # END_CLI_ORGANIZATION
 
+# BEGIN_CLI_ADMIN_AGENT
+# ── `k2 admin-agent` — the K5 Admin Agent's switches (people) ────────
+# An agent the owner lets manage other agents' permissions, never another
+# admin agent and never itself. The daemon owns every rule; these are the
+# people's verbs, over /cli/admin-agent/{beta,switch,list}.
+#
+# Hidden while off. With the server switch off (every server today: the
+# rules it needs aren't in this build) every surface prints today's bytes:
+# `k2 admin-agent …` is an unknown command, `k2 help` has no line for it,
+# `k2 study admin-agent` is an unknown topic, and it is not in
+# `k2 --schema`. Where the CLI learns it:
+#   - `beta`: one GET /cli/admin-agent/beta. A 200 means the switch can be
+#     turned on here; anything else (409 admin_agents_not_available, no
+#     daemon) is today's unknown command.
+#   - every other verb, the help and the study page: /boot-status lists
+#     admin-agents-v1 (the switch reads on), --max-time 1, cached per
+#     process. Any failure = off.
+#
+# Owner only, both ways, from a terminal outside K2: on a Mac or Windows
+# PC the daemon asks this computer's own check at once; otherwise it
+# answers vault_presence_required with the check to get, which is asked
+# here (the vault socket) and the verb is sent again with its token.
+
+_K2_ADMIN_AGENTS_BOOT=""
+
+# /boot-status lists admin-agents-v1 (cell socket inside a K2 cell, else TCP).
+_admin_agents_listed() {
+    if [ -z "$_K2_ADMIN_AGENTS_BOOT" ]; then
+        _K2_ADMIN_AGENTS_BOOT=0
+        local sock out="" _K2_CFG=""
+        sock="$(_hook_sock)"
+        if [ -n "${SCOPED_TOKEN:-}" ] && [ -n "$sock" ] && [ -S "$sock" ] && ! _cli_skip_uds; then
+            out="$(_K2_CURL_TRIES=1 _k2_curl "$_K2_CFG" -s -G --unix-socket "$sock" "http://localhost/boot-status" \
+                --connect-timeout 1 --max-time 1 2>/dev/null)" || out=""
+        elif [ -n "${PORT:-}" ]; then
+            local base
+            _k2_cfg_auth "${TOKEN:-}"
+            _k2_daemon_base base; out="$(_K2_CURL_TRIES=1 _k2_curl "$_K2_CFG" -s -G "${base}/boot-status" \
+                --connect-timeout 1 --max-time 1 2>/dev/null)" || out=""
+        fi
+        if [ -n "$out" ] && printf '%s' "$out" | python3 -c '
+import json, sys
+try:
+    v = json.load(sys.stdin)
+except Exception:
+    sys.exit(1)
+f = v.get("features") if isinstance(v, dict) else None
+sys.exit(0 if isinstance(f, list) and "admin-agents-v1" in f else 1)
+' 2>/dev/null; then
+            _K2_ADMIN_AGENTS_BOOT=1
+        fi
+    fi
+    [ "$_K2_ADMIN_AGENTS_BOOT" = 1 ]
+}
+
+# `beta`: the server switch can be turned on here (its status answers 200).
+_admin_agents_available() {
+    [ -n "${PORT:-}" ] || return 1
+    local raw
+    raw="$(_compute_send GET /cli/admin-agent/beta "" tcp 2>/dev/null)" || return 1
+    _compute_split "$raw"
+    [ "$_CP_STATUS" = "200" ]
+}
+
+_admin_agent_usage() {
+    cat <<'EOF'
+Usage: k2 admin-agent <command>
+
+An admin agent manages your other agents' permissions: it tightens on its
+own and recommends each loosening on a card you approve with one tap. It
+never acts on itself or on another admin agent. Only the owner turns it on
+or off, with this computer's own check, from a terminal outside K2.
+
+People (the owner, a terminal outside K2):
+  k2 admin-agent beta on|off|status [--json]   the server switch; off is never held back
+  k2 admin-agent on <workspace> [--json]       make an agent an admin agent
+  k2 admin-agent off <workspace> [--json]      turn one agent's switch off
+  k2 admin-agent list [--json]                 the admin agents (an admin may read it)
+
+Rules: k2 study admin-agent
+EOF
+}
+
+# The people's verbs never run from inside a K2 terminal (an agent's
+# session never carries the owner's check).
+_admin_agent_people_only() {
+    if [ -n "${SCOPED_TOKEN:-}" ] || _envn_any HOOK_SOCK HOOK_TOKEN; then
+        echo "admin_agent_person_only: the owner does this from a terminal outside K2 (or Settings → Workspaces / Agents → <agent> → Permissions). Agents: don't run it; tell your owner." >&2
+        exit 3
+    fi
+}
+
+# POST a switch body; on vault_presence_required for an admin-agent step,
+# take this computer's check over the vault socket and send it again.
+_admin_agent_send_checked() {
+    local path="$1" body="$2" raw sid act tok
+    raw="$(_compute_send POST "$path" "$body" tcp)"
+    _compute_split "$raw"
+    if [ "$_CP_STATUS" != "200" ]; then
+        read -r act sid < <(printf '%s' "$_CP_BODY" | python3 -c '
+import json, sys
+try:
+    d = json.loads(sys.stdin.read() or "{}")
+except Exception:
+    d = {}
+e = d.get("error") if isinstance(d, dict) else None
+c = d.get("confirm") if isinstance(d, dict) else None
+ok = isinstance(e, dict) and e.get("code") == "vault_presence_required" and isinstance(c, dict) and c.get("action") in ("admin-agent", "admin-agents")
+print((c.get("action") + " " + (c.get("secretId") or "")) if ok else "")')
+        if [ -n "${act:-}" ] && [ -n "${sid:-}" ] && [ -S "$(_vault_sock)" ]; then
+            tok="$(_vault_confirm_token "$act" "$sid" "")" || exit 3
+            body="$(printf '%s' "$body" | K2_AA_TOK="$tok" python3 -c '
+import json, os, sys
+v = json.load(sys.stdin)
+v["confirmToken"] = os.environ["K2_AA_TOK"]
+print(json.dumps(v))')"
+            tok=""
+            raw="$(_compute_send POST "$path" "$body" tcp)"
+            body=""
+            _compute_split "$raw"
+        fi
+    fi
+    [ "$_CP_STATUS" = "200" ] || _compute_fail "$_CP_STATUS" "$_CP_BODY"
+}
+
+# k2 admin-agent beta on|off|status [--json]
+_admin_agent_beta() {
+    local mode="" json_out=0
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            -h|--help) _admin_agent_usage; return 0 ;;
+            --json) json_out=1; shift ;;
+            -*) echo "Unknown flag: $1" >&2; _admin_agent_usage >&2; exit 2 ;;
+            *) if [ -z "$mode" ]; then mode="$1"; else _admin_agent_usage >&2; exit 2; fi; shift ;;
+        esac
+    done
+    case "${mode:-status}" in
+        status) _compute_call GET /cli/admin-agent/beta "" tcp ;;
+        on|off) _admin_agent_people_only; _admin_agent_send_checked /cli/admin-agent/beta "$(_compute_json K2_CJ_mode="$mode")" ;;
+        *) echo "Error: the switch is on, off or status (got '$mode')" >&2; exit 2 ;;
+    esac
+    if [ "$json_out" = 1 ]; then printf '%s\n' "$_CP_BODY"; return 0; fi
+    printf '%s' "$_CP_BODY" | python3 -c '
+import json, sys
+v = json.load(sys.stdin)
+state = "on" if v.get("on") else "off"
+if "changed" in v and not v["changed"]:
+    print("Admin agents were already %s on this server." % state)
+else:
+    print("Admin agents are %s on this server." % state)'
+}
+
+# k2 admin-agent on|off <workspace> [--json]
+_admin_agent_switch() {
+    local mode="$1" ws="" json_out=0
+    shift
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            -h|--help) _admin_agent_usage; return 0 ;;
+            --json) json_out=1; shift ;;
+            -*) echo "Unknown flag: $1" >&2; _admin_agent_usage >&2; exit 2 ;;
+            *) if [ -z "$ws" ]; then ws="$1"; else _admin_agent_usage >&2; exit 2; fi; shift ;;
+        esac
+    done
+    [ -n "$ws" ] || { _admin_agent_usage >&2; exit 2; }
+    _admin_agent_people_only
+    _admin_agent_send_checked /cli/admin-agent/switch "$(_compute_json K2_CJ_workspace="$ws" K2_CJ_mode="$mode")"
+    if [ "$json_out" = 1 ]; then printf '%s\n' "$_CP_BODY"; return 0; fi
+    printf '%s' "$_CP_BODY" | K2_AA_WS="$ws" python3 -c '
+import json, os, sys
+v = json.load(sys.stdin)
+ws = os.environ["K2_AA_WS"]
+if not v.get("changed"):
+    print("%s was already %s." % (ws, "an admin agent" if v.get("on") else "not an admin agent"))
+elif v.get("on"):
+    print("%s is an admin agent now. It recommends every loosening on a card you approve." % ws)
+else:
+    print("%s is not an admin agent any more." % ws)'
+}
+
+# k2 admin-agent list [--json]
+_admin_agent_list() {
+    local json_out=0
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            -h|--help) _admin_agent_usage; return 0 ;;
+            --json) json_out=1; shift ;;
+            *) echo "Unknown argument: $1" >&2; _admin_agent_usage >&2; exit 2 ;;
+        esac
+    done
+    _compute_call GET /cli/admin-agent/list "" tcp
+    if [ "$json_out" = 1 ]; then printf '%s\n' "$_CP_BODY"; return 0; fi
+    printf '%s' "$_CP_BODY" | python3 -c '
+import json, sys
+v = json.load(sys.stdin)
+agents = v.get("agents") or []
+print("Admin agents: %s on this server; %d agent(s)." % ("on" if v.get("on") else "off", len(agents)))
+for a in agents:
+    print("  %s" % a.get("workspace"))'
+}
+
+_study_page_admin_agent() {
+    cat <<'EOF'
+k2 study admin-agent — an agent that manages your other agents' permissions
+
+WHAT IT IS
+  The owner can make one agent (or more) an admin agent. It manages every
+  other agent's permissions on this server, Members' hires included. It
+  never acts on itself or on another admin agent, by any command.
+  Only the owner turns it on or off, with this computer's own check (Touch
+  ID or the Mac's password, Windows Hello, or on a Linux server an owner
+  login's password), from a terminal outside K2 or Settings. An admin
+  login can't, and no agent ever can.
+    k2 admin-agent beta on|off|status      the server switch
+    k2 admin-agent on|off <workspace>      one agent's switch
+  Turning it off is never held back: no card, prompt or limit waits on it.
+
+WHAT IT DOES ITSELF (each one recorded)
+  - Turns a permission off on an agent it manages, unless a person set
+    that permission last.
+  - Turns an agent's folder fence on.
+  - Pauses an agent's heartbeats or stops its session; refreshes its
+    pinned chat; retires it (never with force).
+  - Hires an agent with no permissions of its own.
+
+WHAT IT RECOMMENDS (a card you approve with one tap)
+  Every loosening: turning a permission on, a connection between two
+  agents, an answer to another agent's card. It files the card and keeps
+  working; it never waits. Turning on another agent's "Let this agent ask
+  for permission" is always a card an Owner or Admin approves. A deny it
+  gives is a note on the card, which stays open for a person.
+
+WHAT ONLY A PERSON DOES
+  - Anything on the admin agent itself, or on another admin agent.
+  - Apps, domains, mail, chat, the org chart, the vault, compute nodes,
+    reading call transcripts, and "Can ask its person".
+  - Turning an agent's folder fence off, skipping permissions, API keys,
+    skins, an agent's identity, folder, IT and port grants, and editing
+    another agent's instructions (its AGENTS.md, skills, persona or context).
+  - People, logins, roles, phones, server settings and money.
+
+WHAT IT CAN'T SEE
+  It doesn't read other agents' terminals. For an agent a Member hired, it
+  never reads its inbox, files or messages, and never connects to it. It
+  can still message agents that hold secrets.
+
+ON A MAC
+  On a Mac, agents aren't fenced yet, so these limits are kept by K2's own
+  commands.
+
+ITS RECORD
+  Every change it makes is in the card answer record as an agent's, never
+  a person's approval, and the owner gets a notice. The record is
+  self-reported unless the agent is fenced.
+EOF
+}
+
+# For `k2 study`: the topic exists only inside a K2 cell (as the
+# permissions topic: outside one, `k2 study` sends no request) and only
+# while the switch reads on.
+_admin_agent_study_on() {
+    [ -n "${SCOPED_TOKEN:-}" ] && _admin_agents_listed
+}
+
+cmd_admin_agent() {
+    local sub="${1:-}"
+    case "$sub" in
+        beta)
+            if ! _admin_agents_listed && ! _admin_agents_available; then
+                echo "Unknown command: admin-agent" >&2
+                cmd_help
+                exit 1
+            fi
+            shift
+            _admin_agent_beta "$@"
+            ;;
+        *)
+            if ! _admin_agents_listed; then
+                echo "Unknown command: admin-agent" >&2
+                cmd_help
+                exit 1
+            fi
+            case "$sub" in
+                ''|-h|--help|help) _admin_agent_usage ;;
+                on|off) shift; _admin_agent_switch "$sub" "$@" ;;
+                list) shift; _admin_agent_list "$@" ;;
+                *) echo "Unknown admin-agent command: $sub" >&2; _admin_agent_usage >&2; exit 2 ;;
+            esac
+            ;;
+    esac
+}
+# END_CLI_ADMIN_AGENT
 # ── Router ───────────────────────────────────────────────────────────
 # First, the word the case below dispatches on, as typed (an alias stays
 # the alias) and never what follows it: every daemon request of a call
@@ -126965,6 +127269,11 @@ case "${1:-help}" in
         # Permission cards (Beta): unknown, exactly as today, unless the
         # switches are on (cmd_permission decides; BEGIN_CLI_PERMISSION).
         shift; cmd_permission "$@"
+        ;;
+    admin-agent)
+        # K5 Admin Agent: unknown, exactly as today, unless its server
+        # switch reads on (cmd_admin_agent decides; BEGIN_CLI_ADMIN_AGENT).
+        shift; cmd_admin_agent "$@"
         ;;
     help|--help|-h)
         # Guard against `set -u` when no trailing args.

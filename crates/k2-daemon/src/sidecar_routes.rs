@@ -1861,6 +1861,7 @@ fn set_fence(caller: &Caller, ws: &Workspace, on: bool) -> Result<(serde_json::V
                 "-",
                 "cli",
             ));
+            crate::admin_agent::routes::teach(&ws.id);
         }
     }
     k2_core::auth_audit::record(&k2_core::auth_audit::AuditEvent::new(

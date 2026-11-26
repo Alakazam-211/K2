@@ -227,6 +227,13 @@ fn set_server(who: &Who, on: bool, ingress: Ingress) -> Result<CliResponse, CliR
         core::set_server(&conn, on, &who.audit_user(), now()).map_err(|e| CliResponse::internal_error(format!("the switch can't be written: {e}")))?;
     }
     audit(who, &format!("server {}", if on { "on" } else { "off" }), ingress);
+    // What admin agents read follows the switch (their AGENTS.md pointer
+    // and skill), off the request's thread.
+    if !cfg!(test) {
+        let _ = std::thread::Builder::new().name("admin-agent-teaching".into()).spawn(|| {
+            k2_core::workspace::skill_regen::sync_admin_agent_teaching_everywhere();
+        });
+    }
     Ok(ok(json!({ "ok": true, "on": on, "changed": true })))
 }
 
@@ -296,7 +303,31 @@ fn set_agent(who: &Who, ws: &str, on: bool, ticks: &[String], ingress: Ingress) 
         core::set_agent(&conn, ws, on, &who.audit_user(), now(), ticks).map_err(|e| CliResponse::internal_error(format!("the switch can't be written: {e}")))?;
     }
     audit(who, &format!("agent {ws} {}", if on { "on" } else { "off" }), ingress);
+    teach(ws);
     Ok(ok(json!({ "ok": true, "workspace": ws, "on": on, "changed": true, "direct": ticks })))
+}
+
+/// The agent's AGENTS.md pointer and skill follow its switch, off the
+/// request's thread.
+/// Safe to call while holding the database lock: the lookup runs on the
+/// new thread.
+pub(crate) fn teach(ws: &str) {
+    // Unit tests run on a per-thread database; a thread of its own would
+    // write another one (k2-core tests the teaching itself).
+    if cfg!(test) {
+        return;
+    }
+    let ws = ws.to_string();
+    let _ = std::thread::Builder::new().name("admin-agent-teaching".into()).spawn(move || {
+        let path = {
+            let db = k2_core::db::shared();
+            let conn = db.lock();
+            conn.query_row("SELECT path FROM projects WHERE id = ?1", [&ws], |r| r.get::<_, String>(0)).ok()
+        };
+        if let Some(path) = path {
+            k2_core::workspace::skill_regen::sync_admin_agent_teaching(&path);
+        }
+    });
 }
 
 fn list() -> Result<CliResponse, CliResponse> {

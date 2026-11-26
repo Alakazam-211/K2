@@ -187,4 +187,5 @@ changes-notes.sh
 sim.sh
 doc.sh
 permission.sh
+admin-agent.sh
 router.sh

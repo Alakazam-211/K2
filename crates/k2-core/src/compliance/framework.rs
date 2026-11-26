@@ -213,6 +213,13 @@ pub trait Collector: Send + Sync {
     /// check in [`Collector::checks`] must get at least one result; a check
     /// left without one reads unknown.
     fn evaluate(&self, facts: &Value, ctx: &EvalCtx) -> Vec<CheckResult>;
+    /// An item whose owner label differs from its check's, e.g. the
+    /// `k2cloud` login on a hosted server (§4.1: labelled `alakazam` while
+    /// `access.named_logins` is `client`). Derived from the binary's rules
+    /// on every read, never stored. Default: none.
+    fn item_owner(&self, _check_id: &str, _kind: SubjectKind, _subject_name: &str, _mode: OwnerMode) -> Option<OwnerLabel> {
+        None
+    }
 }
 
 /// What a collector may read (§3.1). One per collector per run; it carries

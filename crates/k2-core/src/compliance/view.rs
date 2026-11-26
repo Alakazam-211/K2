@@ -60,6 +60,10 @@ pub struct ItemView {
     pub self_reported: bool,
     #[serde(skip)]
     pub evidence_id: Option<String>,
+    /// Set only when this item's owner label differs from its check's
+    /// ([`Collector::item_owner`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub owner_label: Option<OwnerLabel>,
 }
 
 /// One check, as §3.5 shows it.
@@ -150,6 +154,7 @@ pub fn build_check_view(
             fix: if *s == Status::Gap { fix_for(*s, &r.fix) } else { None },
             self_reported: r.self_reported,
             evidence_id: r.evidence_id.clone(),
+            owner_label: None,
         })
         .collect();
     CheckView {
@@ -192,7 +197,13 @@ pub fn build_card(
                 v.fix = Some(def.fix.to_string());
                 out.push(v);
             } else {
-                out.push(build_check_view(def, c.id(), c.version(), &mine, now_ms, mode));
+                let mut v = build_check_view(def, c.id(), c.version(), &mine, now_ms, mode);
+                let check_label = v.owner_label;
+                for item in &mut v.items {
+                    item.owner_label =
+                        c.item_owner(def.id, item.subject_kind, &item.subject_name, mode).filter(|l| *l != check_label);
+                }
+                out.push(v);
             }
         }
     }

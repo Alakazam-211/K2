@@ -22,6 +22,8 @@
 //! - [`fence`]: live fence state and the self-reported rule (§3.6).
 //! - [`vault`]: the metadata-only vault reader and the vault chain-check
 //!   interface (§3.8); the real `k2-vault` calls are a later item.
+//! - [`collectors`]: the R0 collectors (§4, B-3) and [`r0_collectors`], the
+//!   one list the daemon registers.
 //! - [`redact`]: framework-level redaction (§2.5): JSON allow-lists, home
 //!   paths as `~/…`, whole-component path matching, the `SELECT *` lint.
 //!
@@ -29,6 +31,7 @@
 //! nothing here makes a compliance claim. R0 evidence is an
 //! [`LABEL_UNSIGNED`] snapshot.
 
+pub mod collectors;
 pub mod fence;
 pub mod framework;
 pub mod redact;
@@ -42,6 +45,7 @@ pub mod view;
 mod tests;
 
 pub use crate::app_settings::ComplianceSettings;
+pub use collectors::{r0_collectors, DaemonReads, NoDaemonReads, TunnelFlags};
 pub use fence::{AgentFence, FenceSnapshot, FenceSource, FenceState, LiveSession, NoFenceSource, SessionKind};
 pub use framework::{
     CheckDef, CheckResult, CollectCtx, CollectError, Collected, Collector, ErrorCode, EvalCtx, Platform, Subject,

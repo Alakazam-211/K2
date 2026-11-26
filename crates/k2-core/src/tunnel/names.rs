@@ -1751,6 +1751,7 @@ mod tests {
             let stored = fs::read_to_string(store_path()).expect("stored");
             assert!(stored.contains("\"revokedFrom\": \"partner.example\""), "{stored}");
             reset_for_test(); // a daemon restart
+            sync(&c); // the first relay refresh (or released()) loads the store
             assert_eq!(mode_for(&c), Mode::On, "read back from the store");
             assert_eq!(apply(&none(4), &c), ApplyOutcome::Replaced);
             assert_eq!(mode_for(&c), Mode::On, "a second none keeps the zone");

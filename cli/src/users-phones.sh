@@ -24,8 +24,8 @@ def fail(raw):
     else:
         code, hint = "", str(err)
     sys.stderr.write("Error: %s%s\n" % (hint, (" (" + code + ")") if code else ""))
-    refused = code in ("login_required", "owner_token_required", "owner_login_not_linked", "password_invalid",
-                       "password_change_required", "device_pairing_not_from_browser", "rate_limited",
+    refused = code in ("login_required", "owner_token_required", "owner_login_not_linked", "password_invalid", "own_sign_in_required",
+                       "password_change_required", "device_pairing_not_from_browser", "rate_limited", "vault_presence_required", "confirm_failed",
                        "device_session_ended", "no_such_device", "role_required") or "token" in hint.lower()
     sys.exit(3 if refused else 1)
 def safe(s):
@@ -52,7 +52,11 @@ if os.environ.get("USER_ARG"):
     b["user"] = os.environ["USER_ARG"]
 print(json.dumps(b))
 ')
-    resp=$(cli_send cli_post_json "/cli/auth/device/pair-code" "$body") || resp=""
+    # The owner token (0.46.19) pairs only its own linked login, after this
+    # computer's own user check: a Mac asks right away; a Linux server's
+    # check (an owner login's password) is asked here, from a terminal
+    # outside K2, and the request sent again with its token.
+    resp=$(_users_post_checked "/cli/auth/device/pair-code" "$body") || resp=""
     # A login (not the owner token) must type its password again.
     if printf '%s' "$resp" | grep -q 'type your password again to make a pairing code'; then
         local pw=""
@@ -160,6 +164,12 @@ for x in devices:
 w = [max(len(r[i]) for r in rows) for i in range(len(rows[0]))]
 for r in rows:
     print("  ".join(c.ljust(w[i]) for i, c in enumerate(r)).rstrip())
+again = [x for x in devices if x.get("pairAgain")]
+if again:
+    print()
+    print("%d phone(s) paired from the owner token without this computer'"'"'s own user check. Chat, calls and remote desktop refuse them until each person pairs again from their own sign-in (Settings > Network > Companion > Pair a phone). Review them, and remove any you don'"'"'t know with k2 users unpair-phone <id>:" % len(again))
+    for x in again:
+        print("  %s  %s  %s" % (safe(x.get("id")), safe(x.get("username")), safe(x.get("name"))))
 '
 }
 

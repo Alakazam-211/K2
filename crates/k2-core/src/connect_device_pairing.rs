@@ -4,10 +4,15 @@
 //! ([`crate::connect_users::create_device_session`]), the credential that
 //! lets a paired phone through the "web access off" wall.
 //!
-//! - **Minted** by `POST /cli/auth/device/pair-code`: the owner token for
-//!   any Connect login, or a login for itself after typing its password
-//!   again (security review F1/F2), and never on a request that looks like
-//!   a browser (the daemon route checks all of that, and audits it).
+//! - **Minted** by `POST /cli/auth/device/pair-code`: a login for itself
+//!   after typing its password again (security review F1/F2), or (0.46.19)
+//!   the owner token for the owner's own linked login after this
+//!   computer's own user check; never on a request that looks like a
+//!   browser (the daemon route checks all of that, and audits it).
+//! - Each code says whether it was made with a person's own check
+//!   ([`mint_with`]); the device session keeps it
+//!   (`paired_with_presence`), and Home chat, calls and remote desktop
+//!   refuse a phone paired without one.
 //! - At most [`MAX_PENDING_PER_LOGIN`] outstanding per login (the oldest
 //!   goes) and [`MAX_OUTSTANDING`] in all (F4). The minting actor rides on
 //!   the code into the device session and the `device-pair` audit row.
@@ -88,6 +93,8 @@ pub struct Paired {
     pub minted_by: String,
     /// The redeemed code's id.
     pub code_id: String,
+    /// The code was made with a person's own check (0.46.19).
+    pub with_presence: bool,
 }
 
 /// Why a redeem did not pair. One wire answer for all of them (no oracle);
@@ -120,6 +127,7 @@ struct Pending {
     id: String,
     username: String,
     minted_by: String,
+    with_presence: bool,
     epoch: u64,
     created_at: DateTime<Utc>,
     expires_at: DateTime<Utc>,
@@ -369,8 +377,18 @@ pub enum MintError {
 /// Mint a code for an existing, enabled Connect user that need not change
 /// its password. `minted_by` is the acting caller (`owner-token` /
 /// `user:<name>`). Authorisation (who may mint for whom, the password
-/// re-check, not from a browser, throttles) is the route's job.
+/// re-check, this computer's own user check, not from a browser,
+/// throttles) is the route's job. A login's own code counts as made with
+/// a person's check; the owner token's does not ([`mint_with`] says so).
 pub fn mint(username: &str, minted_by: &str) -> Result<PairCode, MintError> {
+    mint_with(username, minted_by, minted_by.starts_with("user:"))
+}
+
+/// [`mint`], saying whether the code was made with a person's own check
+/// (`with_presence`: the login typed its password again, or the owner
+/// token passed this computer's own user check). The paired phone keeps
+/// it.
+pub fn mint_with(username: &str, minted_by: &str, with_presence: bool) -> Result<PairCode, MintError> {
     let username = connect_users::normalize_username(username).map_err(MintError::NoSuchLogin)?;
     let Some(epoch) = connect_users::live_user_epoch(&username) else {
         return Err(MintError::NoSuchLogin(format!("no enabled login named {username:?}")));
@@ -409,6 +427,7 @@ pub fn mint(username: &str, minted_by: &str) -> Result<PairCode, MintError> {
                 id: code_id.clone(),
                 username: username.clone(),
                 minted_by: minted_by.to_string(),
+                with_presence,
                 epoch,
                 created_at: now,
                 expires_at,
@@ -476,7 +495,7 @@ pub fn redeem(raw: &str, device_id: &str, device_name: &str) -> Result<Result<Pa
         return Ok(Err(Refused::PasswordChangeRequired { username }));
     }
     let name = clean_device_name(device_name);
-    let made = connect_users::create_device_session(&p.username, p.epoch, device_id, &name, &p.minted_by).and_then(
+    let made = connect_users::create_device_session(&p.username, p.epoch, device_id, &name, &p.minted_by, p.with_presence).and_then(
         |token| match connect_users::validate_device_session(&token) {
             Some((username, session_id)) => Ok((token, username, session_id)),
             None => Err("the new device session did not validate".to_string()),
@@ -489,9 +508,9 @@ pub fn redeem(raw: &str, device_id: &str, device_name: &str) -> Result<Result<Pa
             return Err(e);
         }
     };
-    let (code_id, minted_by) = (p.id.clone(), p.minted_by.clone());
+    let (code_id, minted_by, with_presence) = (p.id.clone(), p.minted_by.clone(), p.with_presence);
     finish(vec![finished_status(p, CodeState::Paired { device_name: name.clone(), session_id: session_id.clone() })]);
-    Ok(Ok(Paired { token, username, session_id, device_name: name, minted_by, code_id }))
+    Ok(Ok(Paired { token, username, session_id, device_name: name, minted_by, code_id, with_presence }))
 }
 
 /// Test seam: how many codes are outstanding (expired ones included until
@@ -545,6 +564,39 @@ mod tests {
             assert_eq!(paired.minted_by, "user:capped");
             let list = connect_users::device_sessions(Some("capped")).expect("list");
             assert_eq!(list[0].paired_by.as_deref(), Some("user:capped"));
+        });
+    }
+
+    /// 0.46.19: a code says whether a person's own check made it, and the
+    /// paired phone keeps it: a login's own code and an owner-token code
+    /// made after this computer's check count; a bare owner-token code
+    /// does not, and its phone is the one Home chat, calls and remote
+    /// desktop refuse.
+    #[test]
+    fn a_phone_keeps_whether_its_code_was_made_with_a_persons_check() {
+        with_temp_home(|| {
+            connect_users::add_user("marked", "password123").expect("add");
+            let own = redeem(&mint("marked", "user:marked").expect("mint").code, "own", "Own").expect("store").expect("pairs");
+            assert!(own.with_presence, "a login's own code");
+            let checked = redeem(&mint_with("marked", "owner-token", true).expect("mint").code, "chk", "Checked")
+                .expect("store")
+                .expect("pairs");
+            assert!(checked.with_presence, "the owner token after this computer's check");
+            let bare = redeem(&mint("marked", "owner-token").expect("mint").code, "bare", "Bare").expect("store").expect("pairs");
+            assert!(!bare.with_presence, "the owner token alone");
+            assert!(!connect_users::device_session_needs_own_pairing(&own.token));
+            assert!(!connect_users::device_session_needs_own_pairing(&checked.token));
+            assert!(connect_users::device_session_needs_own_pairing(&bare.token), "the bare owner-token phone pairs again");
+            let plain = connect_users::create_session("marked");
+            assert!(!connect_users::device_session_needs_own_pairing(&plain), "a password sign-in is no phone");
+            let by_name: std::collections::HashMap<String, bool> = connect_users::device_sessions(Some("marked"))
+                .expect("list")
+                .into_iter()
+                .map(|d| (d.name, d.paired_with_presence))
+                .collect();
+            assert_eq!(by_name.get("Own"), Some(&true));
+            assert_eq!(by_name.get("Checked"), Some(&true));
+            assert_eq!(by_name.get("Bare"), Some(&false));
         });
     }
 

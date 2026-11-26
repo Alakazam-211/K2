@@ -76,6 +76,10 @@ USAGE
                                 (Settings → General → Your account), which
                                 keeps it with no flag. --keep-password:
                                 the person keeps the password you typed.
+                                With the owner token it asks this
+                                computer's own check first (Touch ID or
+                                the Mac's password; on a Linux server an
+                                owner login's password).
   k2 users audit [--tail N] [--json]
                                 Last N auth-audit records (login,
                                 change-password, logout, set-password,
@@ -90,16 +94,26 @@ USAGE
                                 the password. Exit 0 when no lock is there.
   k2 users pair-phone [--user <login>] [--json] [--invert]
                                 Make a one-time code (10 minutes) and QR that
-                                pair the K2 Companion phone app. The owner
-                                token pairs as --user, else as the login
+                                pair the K2 Companion phone app. A login
+                                pairs as itself and types its password
+                                again. The owner token pairs only the login
                                 linked to the owner (Settings → General →
-                                Your account); a login pairs as itself and
-                                types its password again. --invert for
-                                light-background terminals. For a custom
-                                App's own phone app (its users, its QR on
-                                its web page): k2 app pairing --help.
+                                Your account; --user may name it) and asks
+                                this computer's own check first (Touch ID
+                                or the Mac's password; on a Linux server an
+                                owner login's password). Anyone else pairs
+                                their own phone from their own sign-in.
+                                --invert for light-background terminals.
+                                For a custom App's own phone app (its
+                                users, its QR on its web page): k2 app
+                                pairing --help.
   k2 users phones [--json]      Paired phones (the owner sees everyone's)
-                                and the login a new code pairs as.
+                                and the login a new code pairs as. Lists
+                                phones paired from the owner token without
+                                this computer's own check for review: chat,
+                                calls and remote desktop refuse them until
+                                they pair again from the person's own
+                                sign-in.
   k2 users unpair-phone <id> [--json]
                                 End one paired phone (ids: k2 users phones).
                                 A paired phone also ends after 30 days
@@ -125,7 +139,8 @@ FLAGS
 
 SECURITY
   Password is NEVER accepted on the command line (no --password flag).
-  Making a login an owner, and setting an owner login's password, take
+  With the owner token, making a login an owner, setting any login's
+  password and pairing a phone for your own login take
   this computer's own user check (Touch ID or the Mac's password, Windows
   Hello, or on a Linux server an owner login's password; a server's first
   owner login is made from a terminal outside K2). The owner runs it in

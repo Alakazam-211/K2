@@ -500,7 +500,7 @@ fn phones_are_each_logins_own_and_the_owners_are_every_linked_logins() {
     }
     let pair = |name: &str, dev: &str| {
         let epoch = crate::connect_users::live_user_epoch(name).expect("epoch");
-        crate::connect_users::create_device_session(name, epoch, dev, "iPhone", "owner-token").expect("pair");
+        crate::connect_users::create_device_session(name, epoch, dev, "iPhone", "owner-token", true).expect("pair");
     };
     let unlinked = People::load().expect("people");
     assert_eq!(phones_for(&unlinked, OWNER).expect("owner"), 0, "the owner token with no linked login: todo");

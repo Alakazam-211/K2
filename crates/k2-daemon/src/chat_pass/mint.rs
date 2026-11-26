@@ -491,6 +491,10 @@ pub fn handle_pass_with(req: &PassRequest<'_>, d: &Deps<'_>) -> Reply {
                     )
                     .into();
                 }
+                Err(Refusal::PairAgain { actor }) => {
+                    audit("chat-pass", &actor, crate::connect_device_routes::PAIR_AGAIN, req.ingress, req.ip);
+                    return error(403, crate::connect_device_routes::PAIR_AGAIN, crate::connect_device_routes::PAIR_AGAIN_HINT, None).into();
+                }
                 Err(Refusal::NoChatCaps { actor }) => {
                     audit("chat-pass", &actor, "no_chat_caps", req.ingress, req.ip);
                     return error(

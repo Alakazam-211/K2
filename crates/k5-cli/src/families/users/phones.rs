@@ -152,7 +152,9 @@ pub fn answer(u: &mut Users<'_>, form: Form, decode: Decode) -> Result<Exit, Exi
     let resp = match &form {
         Form::Pair { user, .. } => {
             let body = user_body(user, None);
-            let mut resp = u.held(PAIR_CODE, Call::PostJson(body.as_bytes()))?;
+            // 0.46.19: the owner token pairs only its own linked login,
+            // after this computer's own user check (`_users_post_checked`).
+            let mut resp = u.post_checked(PAIR_CODE, &body)?;
             if contains(&resp, AGAIN) {
                 // Typed or piped: never over plain http to another computer.
                 if !crate::prelude::plain_http::password_transport_ok() {
@@ -244,14 +246,17 @@ pub fn read(raw: &[u8], lines: impl Fn(&Value, &mut Out) -> Result<(), Raise>) -
     }
 }
 
-const REFUSED: [&str; 10] = [
+const REFUSED: [&str; 13] = [
     "login_required",
     "owner_token_required",
     "owner_login_not_linked",
     "password_invalid",
+    "own_sign_in_required",
     "password_change_required",
     "device_pairing_not_from_browser",
     "rate_limited",
+    "vault_presence_required",
+    "confirm_failed",
     "device_session_ended",
     "no_such_device",
     "role_required",
@@ -549,6 +554,26 @@ pub fn list_lines(d: &Value, o: &mut Out, as_json: bool) -> Result<(), Raise> {
     for r in &rows {
         let cells: Vec<String> = r.iter().enumerate().map(|(i, c)| ljust(c, w[i])).collect();
         o.out(cells.join("  ").trim_end_matches(py_space));
+    }
+    // 0.46.19: phones paired from the owner token without this computer's
+    // own user check, for review.
+    let mut again = Vec::new();
+    for x in py_iter(&devices, 24)? {
+        if py_get(&x, "pairAgain", 24)?.is_some_and(py::truthy) {
+            again.push(x);
+        }
+    }
+    if !again.is_empty() {
+        o.out("");
+        o.out(&format!(
+            "{} phone(s) paired from the owner token without this computer's own user check. Chat, calls and remote desktop refuse them until each person pairs again from their own sign-in (Settings > Network > Companion > Pair a phone). Review them, and remove any you don't know with {} users unpair-phone <id>:",
+            again.len(),
+            cli_name!()
+        ));
+        for x in &again {
+            let at = |k: &str| py_get(x, k, 28);
+            o.out(&format!("  {}  {}  {}", safe(at("id")?), safe(at("username")?), safe(at("name")?)));
+        }
     }
     Ok(())
 }

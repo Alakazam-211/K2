@@ -930,7 +930,7 @@ mod phone {
         // ada's desktop login and her paired phone.
         let desk = connect_users::create_session("ada");
         let epoch = connect_users::live_user_epoch("ada").expect("ada's epoch");
-        let phone = connect_users::create_device_session("ada", epoch, "ios-install-1", "Ada's iPhone", "user:ada").expect("pair the phone");
+        let phone = connect_users::create_device_session("ada", epoch, "ios-install-1", "Ada's iPhone", "user:ada", true).expect("pair the phone");
         assert_eq!(connect_users::token_state(&phone), TokenState::Live);
         for t in [&desk, &phone] {
             match Caller::from_tcp("", Some(t), OWNER_TOKEN) {

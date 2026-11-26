@@ -2209,6 +2209,52 @@ fn an_owner_token_caller_cannot_create_a_login_that_passes_the_presence_check() 
     }
 }
 
+/// 0.46.19: the owner token's code for its own login, and turning Remote
+/// desktop on, take an owner-login token bound to `pair:<login>` /
+/// `desktop:<switch>` (on a Linux server: an owner login's password). It
+/// works once, for that step only; a token for another step or login never
+/// stands in for it; a wrong password mints nothing.
+#[test]
+fn a_pairing_or_desktop_confirm_is_bound_to_its_step_and_works_once() {
+    use k2_core::connect_users::{self as cu, Role as R};
+    let _home = crate::test_support::TempHome::new();
+    let t = vault();
+    cu::add_user("rosa", "rosas own pw 12").expect("rosa");
+    cu::set_role("rosa", R::Owner).expect("owner");
+    let _p = Presence::offers(Some(presence::OWNER_LOGIN_PASSWORD), false);
+    let finish = |sid: &str| -> String {
+        let (s, v) = call(
+            &t,
+            CONFIRM_FINISH,
+            &owner_tty(),
+            json!({ "action": presence::OWNER_LOGIN, "secretId": sid, "method": presence::OWNER_LOGIN_PASSWORD, "password": "rosas own pw 12" }),
+        );
+        assert_eq!(s, 200, "{sid}: {v}");
+        v["token"].as_str().expect("token").to_string()
+    };
+    let change = |binding: &str, tok: &str| presence::owner_login_change_on(Some(&t.v), binding, Some(tok), "test");
+    let tok = finish("pair:Rosa");
+    change("pair:rosa", &tok).expect("the pairing confirm");
+    assert_eq!(change("pair:rosa", &tok).expect_err("works once").code, presence::CODE);
+    let tok = finish("password:rosa");
+    assert_eq!(change("pair:rosa", &tok).expect_err("another step's token").code, presence::CODE);
+    let tok = finish("pair:rosa");
+    assert_eq!(change("pair:eve", &tok).expect_err("another login").code, presence::CODE);
+    let tok = finish("desktop:console");
+    assert_eq!(change("desktop:virtual", &tok).expect_err("another desktop").code, presence::CODE);
+    let tok = finish("desktop:console");
+    change("desktop:console", &tok).expect("the desktop confirm");
+    let (s, v) = call(
+        &t,
+        CONFIRM_FINISH,
+        &owner_tty(),
+        json!({ "action": presence::OWNER_LOGIN, "secretId": "pair:rosa", "method": presence::OWNER_LOGIN_PASSWORD, "password": "not rosas pw" }),
+    );
+    assert_eq!((s, code(&v)), (403, "confirm_failed"), "{v}");
+    let (s, v) = call(&t, CONFIRM_FINISH, &owner_tty(), json!({ "action": presence::OWNER_LOGIN, "secretId": "desktop:other", "method": presence::OWNER_LOGIN_PASSWORD, "password": "rosas own pw 12" }));
+    assert_eq!((s, code(&v)), (400, "bad_secret_id"), "{v}");
+}
+
 #[test]
 fn ending_owner_chat_sessions_takes_a_confirm_bound_to_its_sid_or_all() {
     let t = vault();

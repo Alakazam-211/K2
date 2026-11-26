@@ -11,14 +11,22 @@
 //! `routes::http::device_session_passes_web_wall`.
 //!
 //! Routes (the dispatcher resolves the caller, throttles and audits):
-//! - `POST /cli/auth/device/pair-code {user?, password?}`: mint a code.
-//!   - The owner token: `user` names any login; without `user` the code
-//!     pairs as the Owner/Admin login the owner linked to themselves (`ownerAccounts`,
-//!     Settings → General → Your account), else 409
-//!     `owner_login_not_linked` (Rosson 2026-10-24).
+//! - `POST /cli/auth/device/pair-code {user?, password?, confirmToken?}`:
+//!   mint a code.
 //!   - A login: for itself only, and only with its `password` typed again
 //!     (F1, argon2 behind the login limiter). Naming anyone else is 403
-//!     `owner_token_required` for every login role (F2).
+//!     `own_sign_in_required` for every login role (F2).
+//!   - The owner token (0.46.19): only for the Owner/Admin login the owner
+//!     linked to themselves (`ownerAccounts`, Settings → General → Your
+//!     account; `user` may name it), else 409 `owner_login_not_linked`, and
+//!     only after this computer's own user check
+//!     (`connect_users_routes::owner_login_gate`, bound to
+//!     `pair:<login>`: Touch ID or the Mac's password right there, or a
+//!     `confirmToken`; on a Linux server an owner login's password). Naming
+//!     anyone else's login is 403 `own_sign_in_required`: that person pairs
+//!     their own phone from their own sign-in.
+//!   - Each code says whether it was made with a person's own check (both
+//!     ways above are); the phone keeps it (`paired_with_presence`).
 //!   - Never for a browser-shaped request (403
 //!     `device_pairing_not_from_browser`), a login that must change its
 //!     password (409 `password_change_required`), or past the mint
@@ -37,7 +45,11 @@
 //!   audited (`device-pair-check`).
 //! - `GET /cli/auth/devices`: live paired phones (the owner token or an
 //!   Owner login: everyone's; any other login: its own) plus `pairAs`, the
-//!   login a new code from this caller would pair as.
+//!   login a new code from this caller would pair as (with the owner
+//!   token: `needsConfirm` and the `confirm` checks it can use). Each phone
+//!   says `pairedWithPresence`; `pairAgain` marks a phone paired without a
+//!   person's own check (Home chat, calls and remote desktop refuse it
+//!   until it pairs again from the person's own sign-in).
 //! - `POST /cli/auth/device/revoke {id}`: end one paired phone (the owner
 //!   token or an Owner login: anyone's; any other login: its own).
 //! - `POST /cli/auth/device/password-ticket {username, password}` (Public,
@@ -292,6 +304,24 @@ pub fn pair_browser_refused() -> CliResponse {
     )
 }
 
+/// 0.46.19: the refusal code for a phone paired from the owner token
+/// without this computer's own user check (Home chat, calls, remote
+/// desktop).
+pub const PAIR_AGAIN: &str = "phone_pair_again";
+
+/// [`PAIR_AGAIN`]'s words: what the person does next. Agents can't do it
+/// for them.
+pub const PAIR_AGAIN_HINT: &str = concat!(
+    "This phone was paired from the server's owner token, so it can't use chat, calls or remote desktop. Pair it again from your own sign-in: sign in as yourself on the desktop app (or a browser), open Settings → Network → Companion → Pair a phone, and scan the new code (or run ",
+    cli_name!(),
+    " users pair-phone signed in as yourself). It can't be requested."
+);
+
+/// [`PAIR_AGAIN`] as a route answer.
+pub fn pair_again() -> CliResponse {
+    refusal("403 Forbidden", PAIR_AGAIN, PAIR_AGAIN_HINT)
+}
+
 /// Every route's answer for a token whose device session ended.
 pub fn device_session_ended() -> CliResponse {
     refusal(
@@ -306,6 +336,10 @@ pub fn device_session_ended() -> CliResponse {
 pub struct PairCodeBody {
     pub user: Option<String>,
     pub password: Option<String>,
+    /// The owner token: a token from this computer's own user check for
+    /// `pair:<login>` (else the check runs on the request, where this
+    /// computer has its own prompt).
+    pub confirm_token: Option<String>,
 }
 
 pub fn parse_pair_code_body(body: &[u8]) -> Result<PairCodeBody, CliResponse> {
@@ -313,7 +347,28 @@ pub fn parse_pair_code_body(body: &[u8]) -> Result<PairCodeBody, CliResponse> {
     // The password is taken as sent (no trim): it is checked, never stored.
     let password = v.get("password").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string);
     let user = text(&v, "user").or_else(|| text(&v, "username")).map(str::to_string);
-    Ok(PairCodeBody { user, password })
+    let confirm_token = text(&v, "confirmToken").map(str::to_string);
+    Ok(PairCodeBody { user, password, confirm_token })
+}
+
+/// The owner-token mint's binding for this computer's own user check.
+pub fn pair_binding(target: &str) -> String {
+    format!("pair:{target}")
+}
+
+/// 403 `own_sign_in_required`: a code for someone else's login. That person
+/// pairs their own phone from their own sign-in (their password typed
+/// again). Agents meet this too: it can't be requested.
+pub fn own_sign_in_required() -> CliResponse {
+    refusal(
+        "403 Forbidden",
+        "own_sign_in_required",
+        concat!(
+            "a phone pairs as a login only from that person's own sign-in: they sign in (the desktop app or a browser on this server) and pair from Settings → Network → Companion, or run ",
+            cli_name!(),
+            " users pair-phone signed in as themselves. The owner token pairs only the owner's own linked login, after this computer's own user check. It can't be requested."
+        ),
+    )
 }
 
 /// The login the owner linked to themselves (`ownerAccounts`): the first
@@ -387,18 +442,24 @@ fn password_change_required(user: &str) -> CliResponse {
 }
 
 /// What a new code from `caller` pairs as. `Err` is the refusal.
+///
+/// 0.46.19: the owner token pairs only the owner's own linked login (the
+/// one Settings → General → Your account names; `asked` may name it). Any
+/// other login pairs from its own sign-in ([`own_sign_in_required`]).
 pub fn pair_target(caller: &Caller, asked: Option<&str>) -> Result<String, CliResponse> {
     match (caller, asked) {
-        (Caller::OwnerToken, Some(u)) => connect_users::normalize_username(u).map_err(|e| refusal("400 Bad Request", "no_such_login", &e)),
         (Caller::OwnerToken, None) => owner_linked_login().map_err(not_linked),
+        (Caller::OwnerToken, Some(u)) => {
+            let n = connect_users::normalize_username(u).map_err(|e| refusal("400 Bad Request", "no_such_login", &e))?;
+            match owner_linked_login() {
+                Ok(linked) if linked == n => Ok(linked),
+                _ => Err(own_sign_in_required()),
+            }
+        }
         (Caller::Login { username, .. }, None) => Ok(username.clone()),
         (Caller::Login { username, .. }, Some(u)) => match connect_users::normalize_username(u) {
             Ok(n) if n == *username => Ok(username.clone()),
-            _ => Err(refusal(
-                "403 Forbidden",
-                "owner_token_required",
-                concat!("only the owner token (the desktop app or the ", cli_name!(), " CLI on the server) can make a pairing code for another login"),
-            )),
+            _ => Err(own_sign_in_required()),
         },
     }
 }
@@ -423,10 +484,12 @@ pub fn pair_url(host: &str, code: &str) -> String {
     format!("https://{host}/pair#{code}")
 }
 
-/// Mint for `target` (all checks done) and answer.
+/// Mint for `target` (all checks done, a person's own check among them:
+/// the login's password, or this computer's own user check for the owner
+/// token) and answer.
 pub fn mint_response(target: &str, actor: &str, host: Option<&str>) -> CliResponse {
     install_event_listener();
-    match pairing::mint(target, actor) {
+    match pairing::mint_with(target, actor, true) {
         Ok(code) => {
             let mut body = json!({
                 "ok": true,
@@ -732,17 +795,23 @@ pub fn handle_devices(caller: &Caller, current: Option<&str>, mine: bool) -> Cli
             json!({ "user": Value::Null, "needsPassword": caller.login().is_some(), "error": err["error"].clone() })
         }
     };
-    // F2: only the owner token may pick another login; it gets the enabled
-    // logins to choose from (Settings → K2 Companion).
+    // 0.46.19: the owner token pairs only its own linked login, after this
+    // computer's own user check; the client shows which check it asks for
+    // (`local-auth` / `windows-hello`: right on the request; an owner
+    // login's password on a Linux server, sent to /cli/vault/confirm/finish
+    // first). Nobody picks another person's login any more.
+    pair_as["needsConfirm"] = json!(*caller == Caller::OwnerToken);
     if *caller == Caller::OwnerToken {
-        let mut choices: Vec<String> = connect_users::list_users()
-            .unwrap_or_default()
-            .into_iter()
-            .filter(|u| !u.disabled)
-            .map(|u| u.username)
-            .collect();
-        choices.sort();
-        pair_as["choices"] = json!(choices);
+        let methods = crate::vault_routes::presence::owner_token_methods();
+        let owners = crate::vault_routes::presence::owner_logins();
+        let login = (owners.len() == 1).then(|| owners[0].clone());
+        pair_as["confirm"] = json!({
+            "action": crate::vault_routes::presence::OWNER_LOGIN,
+            "secretId": target.as_deref().ok().map(pair_binding),
+            "methods": methods,
+            "login": login,
+            "ownerLogins": owners.len(),
+        });
     }
     // `mine=1` (the profile modal): only the phones of the login a new code
     // from this caller pairs as (a login: itself; the owner token: its
@@ -769,6 +838,10 @@ pub fn handle_devices(caller: &Caller, current: Option<&str>, mine: bool) -> Cli
                         "expiresAt": d.expires_at,
                         "maxExpiresAt": d.max_expires_at,
                         "pairedBy": d.paired_by,
+                        "pairedWithPresence": d.paired_with_presence,
+                        // Home chat, calls and remote desktop refuse it
+                        // until it pairs again from the person's own sign-in.
+                        "pairAgain": !d.paired_with_presence,
                         "current": current == Some(d.id.as_str()),
                     })
                 })
@@ -840,6 +913,33 @@ mod tests {
     }
 
     #[test]
+    fn the_owner_token_pairs_only_its_own_linked_login() {
+        crate::test_support::with_temp_home(|| {
+            connect_users::add_user("own_admin", "password123").expect("add");
+            connect_users::set_role("own_admin", connect_users::Role::Admin).expect("admin");
+            connect_users::add_user("own_other", "password123").expect("add");
+            connect_users::set_role("own_other", connect_users::Role::Owner).expect("owner");
+            connect_users::add_user("own_member", "password123").expect("add");
+            // Nothing linked: no login to pair as, and naming one is refused.
+            assert!(pair_target(&Caller::OwnerToken, None).expect_err("none linked").body.contains("owner_login_not_linked"));
+            for other in ["own_admin", "own_other", "own_member"] {
+                let r = pair_target(&Caller::OwnerToken, Some(other)).expect_err("someone else's login");
+                assert!(r.status.starts_with("403") && r.body.contains("own_sign_in_required"), "{other}: {}", r.body);
+                assert!(r.body.contains("It can't be requested."), "{}", r.body);
+            }
+            k2_core::app_settings::update(json!({ "ownerAccounts": ["own_admin"] })).expect("link");
+            assert_eq!(pair_target(&Caller::OwnerToken, None).expect("linked"), "own_admin");
+            assert_eq!(pair_target(&Caller::OwnerToken, Some("OWN_ADMIN")).expect("named linked"), "own_admin");
+            for other in ["own_other", "own_member"] {
+                assert!(
+                    pair_target(&Caller::OwnerToken, Some(other)).expect_err("still someone else's").body.contains("own_sign_in_required"),
+                    "{other}"
+                );
+            }
+        });
+    }
+
+    #[test]
     fn notice_names_are_escaped() {
         assert_eq!(notice_safe("[x](http://e)"), "\\[x\\]\\(http://e\\)");
         assert_eq!(notice_safe("Rosson's iPhone"), "Rosson's iPhone");
@@ -851,7 +951,7 @@ mod tests {
         for owner_role in [false, true] {
             let me = Caller::Login { username: "ada".into(), owner_role };
             match pair_target(&me, Some("bob")) {
-                Err(r) => assert!(r.body.contains("owner_token_required"), "{}", r.body),
+                Err(r) => assert!(r.body.contains("own_sign_in_required"), "{}", r.body),
                 Ok(t) => panic!("a login minted for {t}"),
             }
             for asked in [Some("ADA"), None] {

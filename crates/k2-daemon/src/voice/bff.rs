@@ -585,6 +585,7 @@ pub fn person_of_login(token: &str, login: &str, role: Role, owner_token: &str) 
         Err(IdRefusal::Unavailable(e)) => {
             return Err(Refusal::new(503, "voice_unavailable", format!("{PRODUCT_NAME}'s user store is unavailable: {e}")).retry(RETRY_SECS))
         }
+        Err(IdRefusal::PairAgain { .. }) => return Err(phone_pair_again()),
         Err(_) if k2_core::connect_users::token_state(token) == k2_core::connect_users::TokenState::DeviceEnded => {
             return Err(device_session_ended())
         }
@@ -595,6 +596,13 @@ pub fn person_of_login(token: &str, login: &str, role: Role, owner_token: &str) 
     }
     let ext = ExternalId::parse(&ident.sub).map_err(|e| Refusal::new(503, "voice_unavailable", format!("identity: {e}")))?;
     Ok(Person { ident, ext, login: login.to_string(), role, client: Client::Login })
+}
+
+/// 0.46.19: a phone paired from the owner token without this computer's
+/// own user check: no Home chat, calls or remote desktop as the person
+/// until they pair it again from their own sign-in.
+pub fn phone_pair_again() -> Refusal {
+    Refusal::new(403, crate::connect_device_routes::PAIR_AGAIN, crate::connect_device_routes::PAIR_AGAIN_HINT)
 }
 
 /// A paired phone whose device session ended (revoked, unpaired, signed

@@ -240,8 +240,9 @@ fn device_audit(event: &str, user: &str, outcome: &str, ingress: Ingress, ip: &s
 
 /// `POST /cli/auth/device/pair-code` (see `crate::connect_device_routes`):
 /// the caller, the browser refusal, the target rule, a login's password
-/// re-check behind the login limiter (F1), the mint throttle (F4), the
-/// mint, and one audit row naming actor and target (F2).
+/// re-check behind the login limiter (F1), the owner token's own user
+/// check at this computer (0.46.19), the mint throttle (F4), the mint, and
+/// one audit row naming actor and target (F2).
 #[allow(clippy::too_many_arguments)]
 async fn device_pair_code(
     limiter: &crate::login_throttle::LoginLimiter,
@@ -316,6 +317,22 @@ async fn device_pair_code(
             audit(username, why);
             tokio::time::sleep(Duration::from_millis(500)).await;
             return dev::password_invalid();
+        }
+    }
+    if caller == crate::connect_device_routes::Caller::OwnerToken {
+        // 0.46.19: the owner token (which agents on this computer can read)
+        // pairs the owner's own login only after this computer's own user
+        // check: Touch ID or the Mac's password right here, or a token from
+        // it (an owner login's password on a Linux server).
+        let (binding_user, token) = (target.clone(), req.confirm_token.clone());
+        let gate = tokio::task::spawn_blocking(move || {
+            crate::connect_users_routes::owner_login_gate("pair", &binding_user, token.as_deref())
+        })
+        .await
+        .unwrap_or_else(|e| Err(crate::cli_response::CliResponse::internal_error(format!("worker join: {e}"))));
+        if let Err(r) = gate {
+            audit(&target, "refused_confirm");
+            return r;
         }
     }
     if limiter.check_and_record_with_limit(&format!("pair-code:{target}"), dev::MINT_LIMIT, limiter.now())

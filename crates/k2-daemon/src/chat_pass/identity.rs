@@ -142,6 +142,13 @@ pub enum Refusal {
     /// its manifest, and this person's App role holds none of them that
     /// the owner approved for the App. Never an uncapped pass instead.
     NoChatCaps { actor: String },
+    /// 403 `phone_pair_again` (0.46.19): a paired phone whose code the
+    /// owner token made without this computer's own user check (phones
+    /// paired before the check existed included). It is no proof that the
+    /// person paired it, so no chat or call as them until the person pairs
+    /// it again from their own sign-in
+    /// (`connect_users::device_session_needs_own_pairing`).
+    PairAgain { actor: String },
     /// 503 `chat_unavailable` (a store failed).
     Unavailable(String),
 }
@@ -360,6 +367,11 @@ pub fn classify_with(bearer: &str, owner_token: &str, owner_connect_is_k2_owner:
         return Err(Refusal::NotAllowed { hint: "agents never get chat passes", actor: "agent".into() });
     }
     if let Some(username) = k2_core::connect_users::validate_session(tok) {
+        // 0.46.19: a phone paired from the owner token alone isn't the
+        // person (any reader of the owner token could have paired it).
+        if k2_core::connect_users::device_session_needs_own_pairing(tok) {
+            return Err(Refusal::PairAgain { actor: format!("user:{username}") });
+        }
         let role = k2_core::connect_users::role_for_user(&username).ok_or(Refusal::Unauthenticated)?;
         let uuid = match k2_core::connect_users::user_uuid(&username) {
             Ok(Some(u)) if !u.is_empty() => u,

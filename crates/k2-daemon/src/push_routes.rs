@@ -962,12 +962,28 @@ pub(crate) fn deliver_home_chat(event: PushEvent) {
         let principal = h.principal.clone();
         let logins = h.device_usernames.clone();
         std::thread::spawn(move || {
-            let devices = push_devices::list_devices_for_usernames(&logins).unwrap_or_default();
+            let devices = home_chat_phones(push_devices::list_devices_for_usernames(&logins).unwrap_or_default());
             if let Err(e) = cloud.dispatch_rechecked(&event, &k2_core::read_state::badge_key_for_shared(&principal), &devices) {
                 k2_core::log_debug!("[push] home chat dispatch failed ({}): {}", cloud.label(), push_error_class(&e));
             }
         });
     }
+}
+
+/// 0.46.19: the phones a Home chat push goes to: every registered phone but
+/// one whose sign-in is a phone paired from the owner token without this
+/// computer's own check (Home chat refuses that phone, so its pushes stop
+/// too, until the person pairs it again from their own sign-in).
+pub(crate) fn home_chat_phones(devices: Vec<push_devices::PushDevice>) -> Vec<push_devices::PushDevice> {
+    devices
+        .into_iter()
+        .filter(|d| {
+            !push_devices::device_session_sid(&d.device_id)
+                .ok()
+                .flatten()
+                .is_some_and(|sid| k2_core::connect_users::device_sid_needs_own_pairing(&sid))
+        })
+        .collect()
 }
 
 /// A dispatch error as a log line may hold it: its class and status, never
@@ -1330,6 +1346,39 @@ pub(crate) mod test_push_capture {
 // Mirrors feedback_routes' test module: `db::shared()` auto-inits the
 // PROCESS-GLOBAL in-memory DB shared across the test binary — every
 // test uses its own unique device/token ids.
+
+#[cfg(test)]
+mod home_chat_phone_tests {
+    use k2_core::{connect_device_pairing as pairing, connect_users, push_devices};
+
+    /// 0.46.19: a Home chat push skips a phone whose sign-in was paired from
+    /// the owner token without this computer's own check; the person's own
+    /// pairing, and a registration with no sign-in tied to it, still get it.
+    #[test]
+    fn home_chat_pushes_skip_a_phone_paired_without_a_persons_check() {
+        let _home = crate::test_support::TempHome::new();
+        let _db = k2_core::db::scoped_for_test();
+        connect_users::add_user("pushphone", "a-long-password-3").expect("add_user");
+        let pair = |by: &str| {
+            let code = pairing::mint("pushphone", by).unwrap_or_else(|e| panic!("mint: {e:?}"));
+            pairing::redeem(&code.code, &format!("dev-{}", by.replace(':', "-")), "Phone").expect("store").expect("pairs").token
+        };
+        let unchecked = pair("owner-token");
+        let own = pair("user:pushphone");
+        for (id, sid) in [
+            ("hcp-unchecked", Some(connect_users::session_sid(&unchecked))),
+            ("hcp-own", Some(connect_users::session_sid(&own))),
+            ("hcp-untied", None),
+        ] {
+            push_devices::upsert_device_for_session(id, "apns", &format!("tok-{id}"), "pushphone", None, sid.as_deref()).expect("register");
+        }
+        let all = push_devices::list_devices_for_usernames(&["pushphone".to_string()]).expect("list");
+        assert_eq!(all.len(), 3);
+        let mut kept: Vec<String> = super::home_chat_phones(all).into_iter().map(|d| d.device_id).collect();
+        kept.sort();
+        assert_eq!(kept, vec!["hcp-own".to_string(), "hcp-untied".to_string()]);
+    }
+}
 
 #[cfg(test)]
 mod tests {

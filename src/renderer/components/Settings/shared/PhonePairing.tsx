@@ -12,6 +12,14 @@
 //     types its password first (F1); the local owner key does not (the
 //     daemon says which with `pairAs.needsPassword`).
 //
+// 0.46.19: the local owner key pairs only the owner's own linked login, and
+// only after this computer's own check (`pairAs.needsConfirm`): on a Mac or
+// a Windows PC the daemon shows Touch ID / Windows Hello while the request
+// waits (one tap); on a Linux server the panel asks for an owner login's
+// password and trades it for a one-time confirm first. A phone paired from
+// the owner key without that check (`pairAgain`) is marked in the list:
+// chat, calls and remote desktop refuse it until its person pairs again.
+//
 // Everything shown comes from the daemon (daemon-first): who a code pairs
 // as, the choices, the password need, the link and every refusal hint. The
 // QR is drawn here from the daemon's `pairUrl` (uqr, as the Companion
@@ -43,6 +51,7 @@ import {
 } from '../controls/SettingControls'
 import { AccessSheet, DIALOG_MUTED, FailedNote } from '../sections/AccessDialogs'
 import {
+  confirmOwnerLogin,
   fetchPairCodeStatus,
   fetchPairedPhones,
   makePairCode,
@@ -54,7 +63,7 @@ import {
   type PairCodeStatus,
   type PairedPhone,
 } from './phone-pairing-api'
-import { PRODUCT_NAME } from '@/lib/brand'
+import { CLI_NAME, PRODUCT_NAME } from '@/lib/brand'
 
 /** How often the status fallback is read while a code shows. */
 export const PAIR_STATUS_POLL_MS = 3000
@@ -135,6 +144,8 @@ function usePhonePairing(mode: PhonePairingMode, scope: ServerScope, nowMs: () =
   const [code, setCode] = useState<PairCode | null>(null)
   const [codeError, setCodeError] = useState<DaemonError | null>(null)
   const [password, setPassword] = useState('')
+  const [ownerPw, setOwnerPw] = useState('')
+  const [ownerLogin, setOwnerLogin] = useState('')
   const [picked, setPicked] = useState<string>('')
   const [busy, setBusy] = useState(false)
   const [now, setNow] = useState(nowMs())
@@ -177,6 +188,8 @@ function usePhonePairing(mode: PhonePairingMode, scope: ServerScope, nowMs: () =
           expiresAt: '',
           maxExpiresAt: '',
           pairedBy: null,
+          pairedWithPresence: true,
+          pairAgain: false,
           current: false,
         }
         return { ...v, devices: [row, ...v.devices] }
@@ -245,6 +258,13 @@ function usePhonePairing(mode: PhonePairingMode, scope: ServerScope, nowMs: () =
   const choices = mode === 'all' ? pairAs?.choices ?? null : null
   const target = choices ? picked || pairAs?.user || '' : pairAs?.user ?? ''
   const needsPassword = pairAs?.needsPassword === true
+  // 0.46.19: the owner key's check at this computer before a code.
+  const confirmMethods = pairAs?.needsConfirm ? (pairAs.confirm?.methods ?? []) : []
+  const asksHere = confirmMethods.includes('local-auth') || confirmMethods.includes('windows-hello')
+  const asksOwnerPassword = pairAs?.needsConfirm === true && !asksHere && confirmMethods.includes('owner-login-password')
+  const noCheckHere = pairAs?.needsConfirm === true && !asksHere && !asksOwnerPassword
+  const confirmWord = confirmMethods.includes('windows-hello') ? 'Windows Hello or your Windows password' : 'Touch ID or your Mac’s password'
+  const ownerLoginName = pairAs?.confirm?.login ?? ownerLogin.trim()
 
   const pair = async (): Promise<void> => {
     setBusy(true)
@@ -252,7 +272,22 @@ function usePhonePairing(mode: PhonePairingMode, scope: ServerScope, nowMs: () =
     setOutcome(null)
     try {
       const sendUser = choices && target && target !== pairAs?.user ? target : undefined
-      const r = await makePairCode({ password: needsPassword ? password : undefined, user: sendUser, scope })
+      let confirmToken: string | undefined
+      if (asksOwnerPassword) {
+        const c = await confirmOwnerLogin({
+          secretId: pairAs?.confirm?.secretId ?? `pair:${target}`,
+          username: ownerLoginName || undefined,
+          password: ownerPw,
+          scope,
+        })
+        setOwnerPw('')
+        if (!c.ok) {
+          setCodeError(c.error)
+          return
+        }
+        confirmToken = c.value
+      }
+      const r = await makePairCode({ password: needsPassword ? password : undefined, user: sendUser, confirmToken, scope })
       setPassword('')
       if (r.ok) {
         setNow(nowMs())
@@ -278,13 +313,19 @@ function usePhonePairing(mode: PhonePairingMode, scope: ServerScope, nowMs: () =
     void reload()
   }
 
-  /** "Make a new code" after one ran out: a login types its password again. */
+  /** "Make a new code" after one ran out: a login (or the owner login's
+   *  password on a Linux server) is typed again. */
   const again = (): void => {
-    if (needsPassword || target === '') setOutcome(null)
+    if (needsPassword || asksOwnerPassword || target === '') setOutcome(null)
     else void pair()
   }
 
-  const canPair = target !== '' && !busy && (!needsPassword || password !== '')
+  const canPair =
+    target !== '' &&
+    !busy &&
+    !noCheckHere &&
+    (!needsPassword || password !== '') &&
+    (!asksOwnerPassword || (ownerPw !== '' && ownerLoginName !== ''))
 
   return {
     view,
@@ -294,6 +335,14 @@ function usePhonePairing(mode: PhonePairingMode, scope: ServerScope, nowMs: () =
     codeError,
     password,
     setPassword,
+    ownerPw,
+    setOwnerPw,
+    ownerLogin,
+    setOwnerLogin,
+    asksHere,
+    asksOwnerPassword,
+    noCheckHere,
+    confirmWord,
     setPicked,
     busy,
     left,
@@ -328,6 +377,17 @@ export function PhonePairing({
 }): React.JSX.Element {
   const p = usePhonePairing(mode, scope, nowMs)
   return mode === 'all' ? <PairingCards p={p} /> : <PairingCompact p={p} />
+}
+
+/** 0.46.19: a phone paired from the owner key without this computer's own
+ *  check. The daemon refuses it for chat, calls and remote desktop. */
+function PairAgainNote({ username }: { username: string }): React.JSX.Element {
+  return (
+    <p className="m-0 type-hint text-[var(--color-status-warn-text)]" data-pair-again="">
+      Paired from the owner key without a check: chat, calls and remote desktop are off on this phone until{' '}
+      {username} pairs it again from their own sign-in.
+    </p>
+  )
 }
 
 // ── Settings → K2 Companion: two cards ────────────────────────────────
@@ -498,9 +558,46 @@ function PairingCards({ p }: { p: Pairing }): React.JSX.Element {
             />
           </SettingRow>
         )}
+        {target !== '' && p.asksOwnerPassword && !pairAs?.confirm?.login && (
+          <SettingRow label="Owner login" hint="This server has more than one owner login: name the one you sign in with." field>
+            <Input
+              aria-label="Owner login"
+              autoComplete="username"
+              className="w-full type-control"
+              value={p.ownerLogin}
+              onChange={(e) => p.setOwnerLogin(e.target.value)}
+            />
+          </SettingRow>
+        )}
+        {target !== '' && p.asksOwnerPassword && (
+          <SettingRow
+            label="Owner login password"
+            hint={`This server confirms each new code for your own login with an owner login’s sign-in password${pairAs?.confirm?.login ? ` (${pairAs.confirm.login})` : ''}.`}
+            field
+          >
+            <Input
+              type="password"
+              aria-label="Owner login password"
+              autoComplete="current-password"
+              className="w-full type-control"
+              value={p.ownerPw}
+              onChange={(e) => p.setOwnerPw(e.target.value)}
+            />
+          </SettingRow>
+        )}
         <SettingRow
           label="Pairing code"
-          hint={`A one-time code and QR that sign the ${PRODUCT_NAME} app in on your phone. It works once, for 10 minutes.`}
+          hint={
+            <>
+              {`A one-time code and QR that sign the ${PRODUCT_NAME} app in on your phone. It works once, for 10 minutes.`}
+              {p.asksHere && <span data-pair-confirm-here="">{` This computer asks for ${p.confirmWord} first.`}</span>}
+              {p.noCheckHere && (
+                <span data-pair-no-check="">
+                  {` This server has no check of its own for the owner key, so it can’t make a code here. Sign in with your own login and pair from there, or run ${CLI_NAME} users pair-phone from a terminal outside ${PRODUCT_NAME}.`}
+                </span>
+              )}
+            </>
+          }
           below={
             p.codeError ? (
               <Callout tone="error" role="alert" className="type-hint space-y-0.5" data-pair-code-error="">
@@ -511,7 +608,7 @@ function PairingCards({ p }: { p: Pairing }): React.JSX.Element {
           }
         >
           <Button variant="accent" className="flex-shrink-0" disabled={!p.canPair} onClick={() => void p.pair()}>
-            {p.busy ? 'Making a code…' : 'Pair a phone'}
+            {p.busy ? (p.asksHere ? 'Confirm on this computer…' : 'Making a code…') : 'Pair a phone'}
           </Button>
         </SettingRow>
       </>
@@ -616,6 +713,7 @@ function PairingCards({ p }: { p: Pairing }): React.JSX.Element {
                   {d.username} · paired {fmtDay(d.createdAt)}
                   {d.expiresAt ? ` · signs out if unused by ${fmtDay(d.expiresAt)}` : ''}
                 </p>
+                {d.pairAgain && <PairAgainNote username={d.username} />}
               </div>
               <Button
                 variant="danger-quiet"
@@ -746,9 +844,43 @@ function PairingCompact({ p }: { p: Pairing }): React.JSX.Element {
               />
             </label>
           )}
+          {target !== '' && p.asksOwnerPassword && !pairAs.confirm?.login && (
+            <label className="flex items-center gap-2 type-hint text-[var(--color-text-secondary)]">
+              Owner login
+              <Input
+                autoComplete="username"
+                className={`${SETTING_FIELD_WIDTH} type-control`}
+                value={p.ownerLogin}
+                onChange={(e) => p.setOwnerLogin(e.target.value)}
+              />
+            </label>
+          )}
+          {target !== '' && p.asksOwnerPassword && (
+            <label className="flex items-center gap-2 type-hint text-[var(--color-text-secondary)]">
+              Owner login password
+              <Input
+                type="password"
+                autoComplete="current-password"
+                className={`${SETTING_FIELD_WIDTH} type-control`}
+                value={p.ownerPw}
+                onChange={(e) => p.setOwnerPw(e.target.value)}
+              />
+            </label>
+          )}
+          {target !== '' && p.asksHere && (
+            <p className="m-0 type-hint text-[var(--color-text-secondary)]" data-pair-confirm-here="">
+              This computer asks for {p.confirmWord} first.
+            </p>
+          )}
+          {target !== '' && p.noCheckHere && (
+            <p className="m-0 type-hint text-[var(--color-text-secondary)]" data-pair-no-check="">
+              This server has no check of its own for the owner key, so it can’t make a code here. Sign in with your
+              own login and pair from there.
+            </p>
+          )}
           {target !== '' && (
             <Button variant="accent" disabled={!p.canPair} onClick={() => void p.pair()}>
-              {p.busy ? 'Making a code…' : 'Pair a phone'}
+              {p.busy ? (p.asksHere ? 'Confirm on this computer…' : 'Making a code…') : 'Pair a phone'}
             </Button>
           )}
         </div>
@@ -811,6 +943,7 @@ function PairingCompact({ p }: { p: Pairing }): React.JSX.Element {
                     paired {fmtDay(d.createdAt)}
                     {d.expiresAt ? ` · signs out if unused by ${fmtDay(d.expiresAt)}` : ''}
                   </div>
+                  {d.pairAgain && <PairAgainNote username={d.username} />}
                 </div>
                 {asking === d.id ? (
                   <div className="flex items-center gap-2 flex-shrink-0" data-pair-remove-ask="">

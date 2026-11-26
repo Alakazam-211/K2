@@ -1973,6 +1973,22 @@ struct DeviceBinding {
     /// before the field.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     paired_by: Option<String>,
+    /// 0.46.19: the pairing code was made with a person's own check: the
+    /// login itself (its password typed again), or the owner token after
+    /// this computer's own user check (Touch ID or the Mac's password; an
+    /// owner login's password on a Linux server). Absent (false) on every
+    /// record written before the field.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    paired_with_presence: bool,
+}
+
+impl DeviceBinding {
+    /// Paired with a person's own check (`paired_with_presence`). A
+    /// login's own pairing always counts (a login pairs only itself, with
+    /// its password), records from before the field included.
+    fn with_presence(&self) -> bool {
+        self.paired_with_presence || self.paired_by.as_deref().is_some_and(|p| p.starts_with("user:"))
+    }
 }
 
 /// A device session that ended (revoked, signed out, expired, its login's
@@ -2839,6 +2855,11 @@ pub struct DeviceSessionView {
     pub max_expires_at: String,
     /// Who made the pairing code (`owner-token` / `user:<name>`).
     pub paired_by: Option<String>,
+    /// 0.46.19: paired with a person's own check (the login's own pairing,
+    /// or the owner token after this computer's own user check). `false`:
+    /// Home chat, calls and remote desktop refuse this phone until it is
+    /// paired again from the person's own sign-in.
+    pub paired_with_presence: bool,
 }
 
 /// The current `token_epoch` of an existing, enabled user; `None` when the
@@ -2857,13 +2878,15 @@ pub fn live_user_epoch(username: &str) -> Option<u64> {
 /// loses the least recently used one. `expected_epoch` (stamped on the
 /// pairing code) must still be the user's epoch. Unlike [`create_session`],
 /// a store write failure is an error: a phone credential that would not
-/// survive a restart is not handed out.
+/// survive a restart is not handed out. `with_presence`: the code was made
+/// with a person's own check ([`DeviceSessionView::paired_with_presence`]).
 pub fn create_device_session(
     username: &str,
     expected_epoch: u64,
     device_id: &str,
     device_name: &str,
     paired_by: &str,
+    with_presence: bool,
 ) -> Result<String, String> {
     let username = normalize_username(username)?;
     match live_user_epoch(&username) {
@@ -2886,6 +2909,7 @@ pub fn create_device_session(
             id: device_id.to_string(),
             name: device_name.to_string(),
             paired_by: Some(paired_by.to_string()),
+            paired_with_presence: with_presence,
         }),
     };
     let ended = update_sessions(|store| {
@@ -2925,6 +2949,32 @@ pub fn create_device_session(
 pub fn validate_device_session(token: &str) -> Option<(String, String)> {
     let v = validate_session_record(token)?;
     v.device.map(|_| (v.username, v.session_id))
+}
+
+/// 0.46.19: `true` when `token` is a live device session whose pairing was
+/// made without a person's own check (the owner token with no confirm,
+/// phones paired before the check existed included). Home chat, calls and
+/// remote desktop refuse such a phone until it pairs again from the
+/// person's own sign-in. `false` for every other credential (a password
+/// login's session, a phone paired with the check, the owner token, an
+/// unknown token).
+pub fn device_session_needs_own_pairing(token: &str) -> bool {
+    if !looks_like_session_token(token) {
+        return false;
+    }
+    validate_session_record(token).and_then(|v| v.device).is_some_and(|d| !d.with_presence())
+}
+
+/// [`device_session_needs_own_pairing`] for a session named by its chat-pass
+/// sid (`cu_…`, [`session_sid`]): a push registration keeps the sid, never
+/// the token. `false` for a sid no live device session has (a password
+/// login's, a registration from the owner token, an ended phone).
+pub fn device_sid_needs_own_pairing(sid: &str) -> bool {
+    let Ok(store) = load_sessions() else { return false };
+    store
+        .sessions
+        .iter()
+        .any(|s| sid_from_digest(&s.token_digest) == sid && s.device.as_ref().is_some_and(|d| !d.with_presence()))
 }
 
 /// [`validate_device_session`] with the phone's install id, for audit
@@ -2996,6 +3046,7 @@ pub fn device_sessions(username: Option<&str>) -> Result<Vec<DeviceSessionView>,
             expires_at: rec.expires_at.to_rfc3339(),
             max_expires_at: (rec.created_at + Duration::days(DEVICE_SESSION_MAX_DAYS)).to_rfc3339(),
             paired_by: dev.paired_by.clone(),
+            paired_with_presence: dev.with_presence(),
         });
     }
     out.sort_by(|a, b| a.username.cmp(&b.username).then(a.created_at.cmp(&b.created_at)));

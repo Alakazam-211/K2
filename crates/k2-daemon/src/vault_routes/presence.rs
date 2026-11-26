@@ -4,11 +4,13 @@
 //! - while no recovery key is confirmed: setting the first vault password,
 //!   showing the recovery words, a vault backup, a box-move export of the
 //!   vault, and adding a vault backup key;
-//! - with the owner token: making a login an owner, setting a new
-//!   password for an owner login (`/cli/users/set-role`,
-//!   `/cli/users/set-password`), setting the person an agent acts for
-//!   (`/cli/agent-principal/set`), and changing the compliance settings
-//!   (`/cli/compliance/settings`).
+//! - with the owner token: making a login an owner, setting a new password
+//!   for any login (`/cli/users/set-role`, `/cli/users/set-password`;
+//!   any login since 0.46.19), setting the person an agent acts for
+//!   (`/cli/agent-principal/set`), changing the compliance settings
+//!   (`/cli/compliance/settings`), and (0.46.19) pairing a phone for the
+//!   owner's own linked login (`/cli/auth/device/pair-code`) and turning
+//!   remote desktop on (`/cli/desktop/enable`).
 //!
 //! Each vault step takes a single-use token from `/cli/vault/confirm/finish`
 //! with the step's action and its folder or key, minted only by one of
@@ -60,16 +62,23 @@ pub const BOX_MOVE_EXPORT: &str = "box-move-export";
 /// `secretId` = `add:<age1… recipient>`.
 pub const BACKUP_KEY_ADD: &str = "backup-key-add";
 /// With the owner token: making a login an owner (`role:<username>`),
-/// setting an owner login's password (`password:<username>`), or setting
-/// the person an agent acts for (`principal:<workspace id>`; SOC 2 report
-/// card B-7, `agent_principal`), or changing the compliance settings
+/// setting a login's password (`password:<username>`), setting the person
+/// an agent acts for (`principal:<workspace id>`; SOC 2 report card B-7,
+/// `agent_principal`), changing the compliance settings
 /// (`compliance-setting:<key=value,...>`, the canonical change: see
-/// [`compliance_setting_pairs`]; SOC 2 report card B-4).
+/// [`compliance_setting_pairs`]; SOC 2 report card B-4), pairing a phone for
+/// the owner's own linked login (`pair:<username>`, 0.46.19), or turning
+/// remote desktop on (`desktop:console` / `desktop:virtual`, 0.46.19).
 pub const OWNER_LOGIN: &str = "owner-login";
 /// The `owner-login` binding kind of a compliance settings change.
 pub const COMPLIANCE_SETTING: &str = "compliance-setting";
 /// The compliance settings keys a change may name, in canonical order.
 pub const COMPLIANCE_SETTING_KEYS: &[&str] = &["enabled", "osPatchDays", "retentionDays"];
+/// The `secretId` kinds of an [`OWNER_LOGIN`] step besides
+/// [`COMPLIANCE_SETTING`] (read on its own: see [`binding`]).
+pub const OWNER_LOGIN_KINDS: &[&str] = &["role", "password", "principal", "pair", "desktop"];
+/// The desktops a `desktop:` step names (`k2_core::desktop` switch ids).
+pub const DESKTOP_SWITCHES: &[&str] = &[k2_core::desktop::CONSOLE, k2_core::desktop::virtual_desktop::VIRTUAL];
 /// Agent Isolation M2 B4: turning on a root-owned scope for every agent
 /// session on this server (`k2 agent isolation layout on`); `secretId` =
 /// [`ISOLATION_LAYOUT_BINDING`]. The owner token or an owner login.
@@ -121,11 +130,17 @@ pub fn reason(action: &str, secret: Option<&str>) -> String {
             if let Some(u) = s.strip_prefix("role:") {
                 format!("make login {u} an owner of this server")
             } else if let Some(u) = s.strip_prefix("password:") {
-                format!("set a new password for owner login {u}")
+                format!("set a new password for login {u}")
             } else if let Some(ws) = s.strip_prefix("principal:") {
                 format!("set the person agent {ws} acts for")
             } else if let Some(change) = s.strip_prefix("compliance-setting:") {
                 format!("change the compliance settings: {change}")
+            } else if let Some(u) = s.strip_prefix("pair:") {
+                format!("pair a phone that signs in as your login {u}")
+            } else if s == "desktop:virtual" {
+                "turn on Remote desktop for this server's virtual desktops".into()
+            } else if s.starts_with("desktop:") {
+                "turn on Remote desktop: people you allow can watch and control this computer's screen".into()
             } else {
                 "change an owner login".into()
             }
@@ -150,7 +165,7 @@ fn step(action: &str) -> &'static str {
         BOX_MOVE_EXPORT => "a box-move export of the vault before a recovery key is confirmed",
         BACKUP_KEY_ADD => "adding a vault backup key before a recovery key is confirmed",
         ISOLATION_LAYOUT => "turning on a root-owned scope for every agent session",
-        _ => "making a login an owner, setting an owner login's password, setting the person an agent acts for, or changing the compliance settings, with the owner token",
+        _ => "this change with the owner token (making a login an owner, setting a login's password, setting the person an agent acts for, changing the compliance settings, pairing a phone for your own login, or turning on Remote desktop)",
     }
 }
 
@@ -162,7 +177,7 @@ fn command(action: &str) -> &'static str {
         BOX_MOVE_EXPORT => concat!(cli_name!(), " migrate export-secrets"),
         BACKUP_KEY_ADD => concat!(cli_name!(), " vault backup key <age1…>"),
         ISOLATION_LAYOUT => concat!(k2_core::cli_name!(), " agent isolation layout on"),
-        _ => concat!("the ", cli_name!(), " users command (or the agent principal or compliance settings change)"),
+        _ => concat!("the ", cli_name!(), " users or ", cli_name!(), " desktop command, the agent principal or compliance settings change (or the ", k2_core::product_name!(), " app's Settings)"),
     }
 }
 
@@ -249,6 +264,13 @@ pub fn methods(c: &VaultCaller, action: &str) -> Vec<&'static str> {
     }
 }
 
+/// The checks the owner token (not a terminal) can use for an
+/// [`OWNER_LOGIN`] step here: what a client shows before it asks (`[]`: none,
+/// so the step is refused).
+pub fn owner_token_methods() -> Vec<&'static str> {
+    methods(&VaultCaller { actor: Actor::Owner, channel: Channel::Plain, session_id: None }, OWNER_LOGIN)
+}
+
 /// This computer's own check for the owner at it.
 fn os_method() -> Option<&'static str> {
     #[cfg(test)]
@@ -314,14 +336,18 @@ pub fn binding(action: &str, secret_id: Option<&str>) -> Result<Option<String>, 
         ISOLATION_LAYOUT if sid == ISOLATION_LAYOUT_BINDING => Ok(Some(ISOLATION_LAYOUT_BINDING.to_string())),
         ISOLATION_LAYOUT => Err(bad("secretId is layout:on")),
         _ => {
-            const KINDS: &str = "secretId is role:<username>, password:<username>, principal:<workspace id> or compliance-setting:<key=value,...>";
-            let (kind, user) = sid.split_once(':').ok_or_else(|| bad(KINDS))?;
+            const SHAPE: &str = "secretId is role:<username>, password:<username>, principal:<workspace id>, compliance-setting:<key=value,...>, pair:<username> or desktop:console|virtual";
+            let (kind, user) = sid.split_once(':').ok_or_else(|| bad(SHAPE))?;
             if kind == COMPLIANCE_SETTING {
                 let change = compliance_setting_pairs(user).map_err(bad)?;
                 return Ok(Some(format!("{COMPLIANCE_SETTING}:{change}")));
             }
-            if !matches!(kind, "role" | "password" | "principal") {
-                return Err(bad(KINDS));
+            if !OWNER_LOGIN_KINDS.contains(&kind) {
+                return Err(bad(SHAPE));
+            }
+            if kind == "desktop" {
+                let id = user.trim().to_ascii_lowercase();
+                return if DESKTOP_SWITCHES.contains(&id.as_str()) { Ok(Some(format!("desktop:{id}"))) } else { Err(bad(SHAPE)) };
             }
             let user = k2_core::connect_users::normalize_username(user).map_err(|e| bad(&e))?;
             Ok(Some(format!("{kind}:{user}")))
@@ -489,8 +515,10 @@ pub fn take(vault: &LocalVault, c: &VaultCaller, action: &str, secret: Option<&s
     }
 }
 
-/// With the owner token: making a login an owner, or setting an owner
-/// login's password (`binding` = `role:<user>` / `password:<user>`). A
+/// With the owner token: making a login an owner, setting a login's
+/// password, pairing a phone for the owner's own login, or turning remote
+/// desktop on (`binding` = `role:<user>` / `password:<user>` /
+/// `pair:<user>` / `desktop:<switch>`). A
 /// token from `/cli/vault/confirm/finish` (the CLI, any Linux server), or,
 /// with none, this computer's own prompt right now (a Mac or a Windows PC:
 /// the K2 app needs nothing more).
@@ -740,9 +768,11 @@ mod tests {
             (BOX_MOVE_EXPORT, Some("export:ab12cd".to_string()), "export your vault to another server (move key ab12cd)".to_string()),
             (BACKUP_KEY_ADD, Some(format!("add:{}", r.encode())), format!("add a vault backup key ({})", r.fingerprint())),
             (OWNER_LOGIN, Some("role:eve".to_string()), "make login eve an owner of this server".to_string()),
-            (OWNER_LOGIN, Some("password:eve".to_string()), "set a new password for owner login eve".to_string()),
+            (OWNER_LOGIN, Some("password:eve".to_string()), "set a new password for login eve".to_string()),
             (OWNER_LOGIN, Some("principal:5e2c9a10-0000-4000-8000-00000000b007".to_string()), "set the person agent 5e2c9a10-0000-4000-8000-00000000b007 acts for".to_string()),
             (OWNER_LOGIN, Some("compliance-setting:enabled=false,retentionDays=365".to_string()), "change the compliance settings: enabled=false,retentionDays=365".to_string()),
+            (OWNER_LOGIN, Some("pair:eve".to_string()), "pair a phone that signs in as your login eve".to_string()),
+            (OWNER_LOGIN, Some("desktop:console".to_string()), "turn on Remote desktop: people you allow can watch and control this computer's screen".to_string()),
         ];
         for (a, s, want) in cases {
             assert_eq!(reason(a, s.as_deref()), want, "{a}");
@@ -765,6 +795,10 @@ mod tests {
         assert_eq!(binding(OWNER_LOGIN, Some("role:Eve")).expect("login"), Some("role:eve".into()));
         assert_eq!(binding(OWNER_LOGIN, Some("admin:eve")).expect_err("kind").code, "bad_secret_id");
         assert_eq!(binding(OWNER_LOGIN, Some("principal:5E2C9A10-0000-4000-8000-00000000B007")).expect("workspace"), Some("principal:5e2c9a10-0000-4000-8000-00000000b007".into()));
+        assert_eq!(binding(OWNER_LOGIN, Some("pair:Eve")).expect("pair"), Some("pair:eve".into()));
+        assert_eq!(binding(OWNER_LOGIN, Some("desktop:Console")).expect("desktop"), Some("desktop:console".into()));
+        assert_eq!(binding(OWNER_LOGIN, Some("desktop:virtual")).expect("virtual"), Some("desktop:virtual".into()));
+        assert_eq!(binding(OWNER_LOGIN, Some("desktop:other")).expect_err("no such desktop").code, "bad_secret_id");
         assert_eq!(binding(BACKUP_EXPORT_INITIAL, Some("/no/such/folder/k2")).expect_err("folder").code, "bad_secret_id");
         // A compliance settings change: sorted by key, numbers re-read, case
         // kept; anything else is refused.

@@ -42,7 +42,7 @@ fn link(users: &[&str]) {
 /// A device session for `user` (what `POST /cli/auth/device/pair` mints).
 fn pair(user: &str, device: &str) -> String {
     let epoch = cu::live_user_epoch(user).expect("a live login");
-    cu::create_device_session(user, epoch, device, "Test phone", "owner-token").expect("device session")
+    cu::create_device_session(user, epoch, device, "Test phone", "owner-token", true).expect("device session")
 }
 
 fn passport() -> String {

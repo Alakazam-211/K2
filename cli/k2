@@ -34257,6 +34257,21 @@ k2 study desktop.
 EOF
 }
 
+# The owner-login check's secret id in a refusal body (0.46.19: turning
+# Remote desktop on with the owner token), else nothing.
+_desktop_confirm_sid() {
+    printf '%s' "${1:-}" | python3 -c '
+import json, sys
+try:
+    d = json.loads(sys.stdin.read() or "{}")
+except Exception:
+    d = {}
+e = d.get("error") if isinstance(d, dict) else None
+c = d.get("confirm") if isinstance(d, dict) else None
+ok = isinstance(e, dict) and e.get("code") == "vault_presence_required" and isinstance(c, dict) and c.get("action") == "owner-login"
+print((c.get("secretId") or "") if ok else "")'
+}
+
 _desktop_render() {
     # _desktop_render <as_json> <verb> <raw "body\ncode">
     local as_json="$1" verb="$2" raw="$3" code body
@@ -34686,7 +34701,18 @@ cmd_desktop() {
             return 0 ;;
         enable|on)
             sub=enable
-            raw="$(_sidecar_send POST /cli/desktop/enable "$(_desktop_body "{}" "$desk")")" ;;
+            body="$(_desktop_body "{}" "$desk")"
+            raw="$(_sidecar_send POST /cli/desktop/enable "$body")"
+            # 0.46.19: with the owner token, turning it on takes this
+            # computer's own user check. A Mac asks right away; otherwise
+            # the answer names the check, asked here (a terminal outside
+            # K2), and the request goes again with its token.
+            qs="$(_desktop_confirm_sid "${raw%$'\n'*}")"
+            if [ -n "$qs" ] && ! _envn_any HOOK_SOCK HOOK_TOKEN && [ -S "$(_vault_sock)" ]; then
+                qs="$(_vault_confirm_token owner-login "$qs" "")" || exit 3
+                raw="$(_sidecar_send POST /cli/desktop/enable "$(_with_confirm_token "$body" "$qs")")"
+                qs=""
+            fi ;;
         ask)
             [ "${#args[@]}" -eq 0 ] || { echo "usage: k2 desktop ask [--open screen|accessibility | --check]" >&2; exit 2; }
             if [ -n "$pane" ] && [ "$check" = 1 ]; then
@@ -54349,6 +54375,10 @@ USAGE
                                 (Settings → General → Your account), which
                                 keeps it with no flag. --keep-password:
                                 the person keeps the password you typed.
+                                With the owner token it asks this
+                                computer's own check first (Touch ID or
+                                the Mac's password; on a Linux server an
+                                owner login's password).
   k2 users audit [--tail N] [--json]
                                 Last N auth-audit records (login,
                                 change-password, logout, set-password,
@@ -54363,16 +54393,26 @@ USAGE
                                 the password. Exit 0 when no lock is there.
   k2 users pair-phone [--user <login>] [--json] [--invert]
                                 Make a one-time code (10 minutes) and QR that
-                                pair the K2 Companion phone app. The owner
-                                token pairs as --user, else as the login
+                                pair the K2 Companion phone app. A login
+                                pairs as itself and types its password
+                                again. The owner token pairs only the login
                                 linked to the owner (Settings → General →
-                                Your account); a login pairs as itself and
-                                types its password again. --invert for
-                                light-background terminals. For a custom
-                                App's own phone app (its users, its QR on
-                                its web page): k2 app pairing --help.
+                                Your account; --user may name it) and asks
+                                this computer's own check first (Touch ID
+                                or the Mac's password; on a Linux server an
+                                owner login's password). Anyone else pairs
+                                their own phone from their own sign-in.
+                                --invert for light-background terminals.
+                                For a custom App's own phone app (its
+                                users, its QR on its web page): k2 app
+                                pairing --help.
   k2 users phones [--json]      Paired phones (the owner sees everyone's)
-                                and the login a new code pairs as.
+                                and the login a new code pairs as. Lists
+                                phones paired from the owner token without
+                                this computer's own check for review: chat,
+                                calls and remote desktop refuse them until
+                                they pair again from the person's own
+                                sign-in.
   k2 users unpair-phone <id> [--json]
                                 End one paired phone (ids: k2 users phones).
                                 A paired phone also ends after 30 days
@@ -54398,7 +54438,8 @@ FLAGS
 
 SECURITY
   Password is NEVER accepted on the command line (no --password flag).
-  Making a login an owner, and setting an owner login's password, take
+  With the owner token, making a login an owner, setting any login's
+  password and pairing a phone for your own login take
   this computer's own user check (Touch ID or the Mac's password, Windows
   Hello, or on a Linux server an owner login's password; a server's first
   owner login is made from a terminal outside K2). The owner runs it in
@@ -55209,8 +55250,8 @@ def fail(raw):
     else:
         code, hint = "", str(err)
     sys.stderr.write("Error: %s%s\n" % (hint, (" (" + code + ")") if code else ""))
-    refused = code in ("login_required", "owner_token_required", "owner_login_not_linked", "password_invalid",
-                       "password_change_required", "device_pairing_not_from_browser", "rate_limited",
+    refused = code in ("login_required", "owner_token_required", "owner_login_not_linked", "password_invalid", "own_sign_in_required",
+                       "password_change_required", "device_pairing_not_from_browser", "rate_limited", "vault_presence_required", "confirm_failed",
                        "device_session_ended", "no_such_device", "role_required") or "token" in hint.lower()
     sys.exit(3 if refused else 1)
 def safe(s):
@@ -55237,7 +55278,11 @@ if os.environ.get("USER_ARG"):
     b["user"] = os.environ["USER_ARG"]
 print(json.dumps(b))
 ')
-    resp=$(cli_send cli_post_json "/cli/auth/device/pair-code" "$body") || resp=""
+    # The owner token (0.46.19) pairs only its own linked login, after this
+    # computer's own user check: a Mac asks right away; a Linux server's
+    # check (an owner login's password) is asked here, from a terminal
+    # outside K2, and the request sent again with its token.
+    resp=$(_users_post_checked "/cli/auth/device/pair-code" "$body") || resp=""
     # A login (not the owner token) must type its password again.
     if printf '%s' "$resp" | grep -q 'type your password again to make a pairing code'; then
         local pw=""
@@ -55345,6 +55390,12 @@ for x in devices:
 w = [max(len(r[i]) for r in rows) for i in range(len(rows[0]))]
 for r in rows:
     print("  ".join(c.ljust(w[i]) for i, c in enumerate(r)).rstrip())
+again = [x for x in devices if x.get("pairAgain")]
+if again:
+    print()
+    print("%d phone(s) paired from the owner token without this computer'"'"'s own user check. Chat, calls and remote desktop refuse them until each person pairs again from their own sign-in (Settings > Network > Companion > Pair a phone). Review them, and remove any you don'"'"'t know with k2 users unpair-phone <id>:" % len(again))
+    for x in again:
+        print("  %s  %s  %s" % (safe(x.get("id")), safe(x.get("username")), safe(x.get("name"))))
 '
 }
 
@@ -61956,10 +62007,10 @@ cmd_schema() {
     {
       "name": "users pair-phone",
       "usage": "k2 users pair-phone [--user <login>] [--json] [--invert]",
-      "description": "Make a one-time pairing code (10 minutes) plus a QR for the K2 Companion phone app (POST /cli/auth/device/pair-code). The owner token pairs as --user, else as the login linked to the owner; a login pairs only as itself and types its password again. Never from a browser. Exit 3 when refused.",
+      "description": "Make a one-time pairing code (10 minutes) plus a QR for the K2 Companion phone app (POST /cli/auth/device/pair-code). A login pairs only as itself and types its password again. The owner token pairs only the login linked to the owner, after this computer's own user check (Touch ID or the Mac's password; on a Linux server an owner login's password); anyone else pairs from their own sign-in (own_sign_in_required). Never from a browser. Exit 3 when refused.",
       "args": [],
       "flags": [
-        {"name": "--user", "arg": "login", "description": "The login the phone signs in as (owner token only)."},
+        {"name": "--user", "arg": "login", "description": "The login the phone signs in as: your own (a login), or the owner's linked login (the owner token)."},
         {"name": "--json", "arg": null, "description": "Print the daemon body {ok,code,user,expiresAt,expiresInSecs,host,pairUrl,qr}."},
         {"name": "--invert", "arg": null, "description": "Draw the QR for a light-background terminal."}
       ]
@@ -61967,7 +62018,7 @@ cmd_schema() {
     {
       "name": "users phones",
       "usage": "k2 users phones [--json]",
-      "description": "List paired phones (GET /cli/auth/devices): the owner token or an Owner login sees everyone's, any other login its own. Also shows the login a new code pairs as.",
+      "description": "List paired phones (GET /cli/auth/devices): the owner token or an Owner login sees everyone's, any other login its own. Also shows the login a new code pairs as, and lists for review the phones paired from the owner token without this computer's own user check (pairAgain: chat, calls and remote desktop refuse them until they pair again from the person's own sign-in).",
       "args": [],
       "flags": [
         {"name": "--json", "arg": null, "description": "Print the daemon body {ok,devices[],pairAs}."}

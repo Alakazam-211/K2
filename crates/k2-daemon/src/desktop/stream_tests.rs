@@ -876,3 +876,24 @@ fn the_vp8_rate_follows_the_displays_height() {
 #[cfg(target_os = "linux")]
 #[path = "stream_live_tests.rs"]
 mod live;
+
+/// 0.46.19: a phone paired from the owner token without this computer's own
+/// check never opens the stream, even with a ticket made for it; the same
+/// login's phone paired from its own sign-in does.
+#[test]
+fn a_phone_paired_without_a_persons_check_never_opens_the_stream() {
+    let _e = env();
+    let _ = login("olive", Role::Owner);
+    let pair = |by: &str| {
+        let code = k2_core::connect_device_pairing::mint("olive", by).unwrap_or_else(|e| panic!("mint: {e:?}"));
+        k2_core::connect_device_pairing::redeem(&code.code, &format!("dev-{}", by.replace(':', "-")), "Phone")
+            .expect("session store")
+            .expect("the code pairs")
+            .token
+    };
+    let unchecked = pair("owner-token");
+    assert_eq!(refused(admit(&tk(&ticket_for("olive", &unchecked)), "lan")), (403, crate::connect_device_routes::PAIR_AGAIN));
+    let own = pair("user:olive");
+    let a = admit(&tk(&ticket_for("olive", &own)), "lan").expect("the person's own pairing is let in");
+    assert_eq!(a.username, "olive");
+}

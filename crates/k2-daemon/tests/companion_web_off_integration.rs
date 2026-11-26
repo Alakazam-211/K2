@@ -12,9 +12,11 @@
 //! - web off + a forged header with no valid device session → refused;
 //! - web off: the phone's first sign-in (`POST /cli/auth/device/pair`)
 //!   works, and the App device sign-in refresh is not walled;
-//! - who may mint for whom: the owner token for a named login or its linked
-//!   login (409 `owner_login_not_linked` without one); a login only for
-//!   itself and only with its password again; never from a browser;
+//! - who may mint for whom: a login only for itself and only with its
+//!   password again; the owner token only for its own linked login (409
+//!   `owner_login_not_linked` without one) and only after this computer's
+//!   own user check (0.46.19), never for another person's login (403
+//!   `own_sign_in_required`); never from a browser;
 //! - an ended device session answers 403 `device_session_ended`, sockets
 //!   included; audit rows name the actor; the pair notice is filed;
 //! - the `/pair` page and the iOS app-site-association file;
@@ -171,16 +173,13 @@ fn add_login(name: &str, role: Role) -> String {
     connect_users::create_session(name)
 }
 
-/// Owner token (loopback, no web markers) mints a code for `user`.
-fn owner_code(port: u16, user: &str) -> String {
-    let r = http(
-        port,
-        "POST",
-        &format!("/cli/auth/device/pair-code?token={OWNER_TOKEN}"),
-        Some(&format!(r#"{{"user":"{user}"}}"#)),
-        &[],
-    );
-    assert_eq!(r.status, 200, "owner pair-code: {}", r.body);
+/// `user` makes a code for itself from its own sign-in (loopback, no web
+/// markers), its password typed again: since 0.46.19 the owner token pairs
+/// only its own linked login.
+fn own_code(port: u16, user: &str) -> String {
+    let session = connect_users::create_session(user);
+    let r = http(port, "POST", "/cli/auth/device/pair-code", Some(&format!(r#"{{"password":"{PW}"}}"#)), &[&bearer(&session)]);
+    assert_eq!(r.status, 200, "own pair-code: {}", r.body);
     let v = r.json();
     assert_eq!(v["user"], user, "{}", r.body);
     assert_eq!(v["expiresInSecs"], 600, "{}", r.body);
@@ -226,7 +225,7 @@ async fn web_off_lets_a_paired_phone_through_and_keeps_browsers_out() {
     connect_users::add_user("other_user", PW).expect("add other_user");
 
     // ── web ON: pair a phone the normal way, through the edge ──────────
-    let code = owner_code(port, "phone_user");
+    let code = own_code(port, "phone_user");
     let paired = pair_through_edge(port, &code, "ios-install-a");
     let device = paired["token"].as_str().expect("token").to_string();
     assert_eq!(paired["username"], "phone_user");
@@ -255,7 +254,9 @@ async fn web_off_lets_a_paired_phone_through_and_keeps_browsers_out() {
     assert_eq!(list.len(), 1, "{}", r.body);
     assert_eq!(list[0]["deviceId"], "ios-install-a");
     assert_eq!(list[0]["current"], true, "the caller's own phone is marked: {}", r.body);
-    assert_eq!(list[0]["pairedBy"], "owner-token", "{}", r.body);
+    assert_eq!(list[0]["pairedBy"], "user:phone_user", "{}", r.body);
+    assert_eq!(list[0]["pairedWithPresence"], true, "a login's own pairing: {}", r.body);
+    assert_eq!(list[0]["pairAgain"], false, "{}", r.body);
     assert_eq!(v["pairAs"]["user"], "phone_user", "{}", r.body);
     assert_eq!(v["pairAs"]["source"], "self", "{}", r.body);
     assert_eq!(v["pairAs"]["needsPassword"], true, "a login types its password: {}", r.body);
@@ -306,8 +307,8 @@ async fn web_off_lets_a_paired_phone_through_and_keeps_browsers_out() {
     assert_code(&r, 403, "device_pairing_not_from_browser", "a browser calling the direct host");
 
     // 5. The phone's FIRST sign-in works with web off: a code from the
-    //    desktop (owner token), redeemed through the edge.
-    let second = pair_through_edge(port, &owner_code(port, "phone_user"), "android-install-b");
+    //    person's own sign-in on the desktop, redeemed through the edge.
+    let second = pair_through_edge(port, &own_code(port, "phone_user"), "android-install-b");
     let device_b = second["token"].as_str().expect("token").to_string();
     let r = http(port, "GET", "/cli/auth/whoami", None, &refs(&with(EDGE, &[&bearer(&device_b)])));
     assert_eq!(r.status, 200, "a phone paired while web is off: {}", r.body);
@@ -323,9 +324,16 @@ async fn web_off_lets_a_paired_phone_through_and_keeps_browsers_out() {
     assert_eq!(r.json()["user"], "phone_user", "{}", r.body);
     assert_eq!(r.json()["pairUrl"], Value::Null, "no public host on this test box: {}", r.body);
     let r = http(port, "POST", "/cli/auth/device/pair-code", Some(r#"{"user":"other_user","password":"password123"}"#), &[&bearer(&device)]);
-    assert_code(&r, 403, "owner_token_required", "a login can't name someone else");
-    let r = http(port, "POST", &format!("/cli/auth/device/pair-code?token={OWNER_TOKEN}"), Some(r#"{"user":"nobody"}"#), &[]);
-    assert_code(&r, 400, "no_such_login", "unknown login");
+    assert_code(&r, 403, "own_sign_in_required", "a login can't name someone else");
+    // 0.46.19: nor can the owner token: that person pairs from their own
+    // sign-in (an unknown name gets the same answer).
+    for who in ["other_user", "phone_user", "nobody"] {
+        let r = http(port, "POST", &format!("/cli/auth/device/pair-code?token={OWNER_TOKEN}"), Some(&format!(r#"{{"user":"{who}"}}"#)), &[]);
+        assert_code(&r, 403, "own_sign_in_required", &format!("the owner token naming {who}"));
+        assert!(r.json()["error"]["hint"].as_str().is_some_and(|h| h.contains("It can't be requested.")), "{}", r.body);
+    }
+    let r = http(port, "POST", &format!("/cli/auth/device/pair-code?token={OWNER_TOKEN}"), Some(r#"{"user":"bad name!"}"#), &[]);
+    assert_code(&r, 400, "no_such_login", "a malformed name");
     let r = http(port, "POST", "/cli/auth/device/pair-code", Some(r#"{"user":"phone_user"}"#), &[]);
     assert_code(&r, 401, "login_required", "no credential at all");
 
@@ -337,12 +345,13 @@ async fn web_off_lets_a_paired_phone_through_and_keeps_browsers_out() {
         "self mint row: {mints:?}"
     );
     assert!(
-        mints.iter().any(|e| e["outcome"] == "ok" && e["user"] == "phone_user" && e["actor"] == "owner-token"),
-        "owner mint row: {mints:?}"
+        mints.iter().any(|e| e["outcome"] == "refused" && e["user"] == "other_user" && e["actor"] == "owner-token"),
+        "the owner token's refused mint row: {mints:?}"
     );
+    assert!(!mints.iter().any(|e| e["outcome"] == "ok" && e["actor"] == "owner-token"), "no owner-token code was made: {mints:?}");
     assert!(mints.iter().any(|e| e["outcome"] == "bad_creds" && e["actor"] == "user:phone_user"), "bad password row: {mints:?}");
     let pairs = audit_rows(port, "device-pair");
-    assert!(pairs.iter().any(|e| e["outcome"] == "ok" && e["actor"] == "owner-token"), "pair row: {pairs:?}");
+    assert!(pairs.iter().any(|e| e["outcome"] == "ok" && e["actor"] == "user:phone_user"), "pair row: {pairs:?}");
     // Review L1: off the tunnel the rows carry the socket peer, not "-".
     assert!(mints.iter().any(|e| e["actor"] == "owner-token" && e["ip"] == "127.0.0.1"), "mint row ip: {mints:?}");
     assert!(pairs.iter().all(|e| e["ip"] == "127.0.0.1"), "pair row ip: {pairs:?}");
@@ -356,7 +365,7 @@ async fn web_off_lets_a_paired_phone_through_and_keeps_browsers_out() {
     // Bad redeems: one answer, no oracle.
     let r = http(port, "POST", "/cli/auth/device/pair", Some(r#"{"code":"K2P-00000-00000-00000-00000","device":{"id":"d","name":"D"}}"#), EDGE);
     assert_code(&r, 401, "pair_code_invalid", "unknown code");
-    let code = owner_code(port, "phone_user");
+    let code = own_code(port, "phone_user");
     let r = http(port, "POST", "/cli/auth/device/pair", Some(&format!(r#"{{"code":"{code}"}}"#)), EDGE);
     assert_code(&r, 400, "usage", "device is required");
     let r = http(port, "POST", "/cli/auth/device/pair", Some(&format!(r#"{{"code":"{code}","device":{{"id":"bad id!","name":"x"}}}}"#)), EDGE);
@@ -426,10 +435,11 @@ async fn web_off_lets_a_paired_phone_through_and_keeps_browsers_out() {
     assert_code(&r, 403, "device_pairing_not_from_browser", "web on: the web app can't mint");
 }
 
-/// Which login a code pairs as (Rosson 2026-10-24): a login → itself; the
-/// owner token with `user` → that login; the owner token alone → the login
-/// linked to the owner, else 409 `owner_login_not_linked`. Owner and Admin
-/// LOGINS can't mint for anyone else (F2).
+/// Which login a code pairs as (Rosson 2026-10-24; 0.46.19): a login →
+/// itself; the owner token → only the login linked to the owner (named or
+/// not), else 409 `owner_login_not_linked`, and only after this computer's
+/// own user check; anyone else's login → 403 `own_sign_in_required`, for
+/// the owner token and for Owner and Admin LOGINS alike (F2).
 #[tokio::test(flavor = "multi_thread")]
 async fn who_a_pairing_code_signs_in_as() {
     let _g = lock();
@@ -459,15 +469,46 @@ async fn who_a_pairing_code_signs_in_as() {
     let r = http(port, "GET", &format!("/cli/auth/devices?token={OWNER_TOKEN}"), None, &[]);
     let pa = r.json()["pairAs"].clone();
     assert_eq!((pa["user"].clone(), pa["source"].clone(), pa["needsPassword"].clone()), (Value::from("deputy"), Value::from("owner-linked"), Value::from(false)), "{}", r.body);
-    assert_eq!(pa["choices"], serde_json::json!(["boss", "crew", "deputy"]), "the owner token may pick any enabled login: {}", r.body);
+    assert_eq!(pa.get("choices"), None, "the owner token picks nobody else's login (0.46.19): {}", r.body);
+    assert_eq!(pa["needsConfirm"], true, "{}", r.body);
+    assert_eq!(pa["confirm"]["action"], "owner-login", "{}", r.body);
+    assert_eq!(pa["confirm"]["secretId"], "pair:deputy", "{}", r.body);
+    assert_eq!(pa["confirm"]["methods"], serde_json::json!(["local-auth"]), "this test computer's check: {}", r.body);
     let r = http(port, "GET", "/cli/auth/devices", None, &[&bearer(&owner_login)]);
     assert_eq!(r.json()["pairAs"].get("choices"), None, "a login gets no choices (F2): {}", r.body);
+    assert_eq!(r.json()["pairAs"]["needsConfirm"], false, "a login types its password instead: {}", r.body);
+
+    // 0.46.19: the owner token's code for its own login needs this
+    // computer's own user check. Declined, or no check here: no code.
+    for (answer, status, code) in [("decline", 403, "confirm_failed"), ("none", 403, "vault_presence_required")] {
+        std::env::set_var("K2_TEST_PRESENCE", answer);
+        let r = http(port, "POST", &format!("/cli/auth/device/pair-code?token={OWNER_TOKEN}"), Some("{}"), &[]);
+        std::env::remove_var("K2_TEST_PRESENCE");
+        assert_code(&r, status, code, &format!("the owner token's code with the check {answer}"));
+        if answer == "none" {
+            assert_eq!(r.json()["confirm"]["action"], "owner-login", "{}", r.body);
+            assert_eq!(r.json()["confirm"]["secretId"], "pair:deputy", "{}", r.body);
+            assert!(r.json()["error"]["hint"].as_str().is_some_and(|h| h.contains("Agents: don't run it")), "{}", r.body);
+        }
+    }
+    let refused = audit_rows(port, "device-pair-code");
+    assert_eq!(
+        refused.iter().filter(|e| e["outcome"] == "refused_confirm" && e["user"] == "deputy" && e["actor"] == "owner-token").count(),
+        2,
+        "{refused:?}"
+    );
+    // Approved at this computer: the code pairs as the linked login, and
+    // the phone counts as paired with a person's check.
     let r = http(port, "POST", &format!("/cli/auth/device/pair-code?token={OWNER_TOKEN}"), Some("{}"), &[]);
     assert_eq!(r.status, 200, "{}", r.body);
     assert_eq!(r.json()["user"], "deputy", "{}", r.body);
     let paired = pair_through_edge(port, r.json()["code"].as_str().expect("code"), "linked-1");
     assert_eq!(paired["username"], "deputy");
-    let crew_phone = pair_through_edge(port, &owner_code(port, "crew"), "crew-1");
+    let r = http(port, "GET", &format!("/cli/auth/devices?token={OWNER_TOKEN}"), None, &[]);
+    let linked = r.json()["devices"].as_array().cloned().unwrap_or_default().into_iter().find(|d| d["deviceId"] == "linked-1");
+    let linked = linked.unwrap_or_else(|| panic!("the linked phone is listed: {}", r.body));
+    assert_eq!((linked["pairedBy"].clone(), linked["pairedWithPresence"].clone()), (Value::from("owner-token"), Value::from(true)), "{linked}");
+    let crew_phone = pair_through_edge(port, &own_code(port, "crew"), "crew-1");
     assert_eq!(crew_phone["username"], "crew");
     // mine=1 (the profile modal): the owner token sees its linked login's
     // phones only; without it, everyone's.
@@ -477,36 +518,40 @@ async fn who_a_pairing_code_signs_in_as() {
     let r = http(port, "GET", &format!("/cli/auth/devices?token={OWNER_TOKEN}"), None, &[]);
     assert_eq!(r.json()["devices"].as_array().map(Vec::len), Some(2), "{}", r.body);
 
-    // Owner token naming a login → that login.
-    let named = http(port, "POST", &format!("/cli/auth/device/pair-code?token={OWNER_TOKEN}"), Some(r#"{"user":"crew"}"#), &[]);
-    assert_eq!(named.json()["user"], "crew", "{}", named.body);
+    // Owner token naming a login: only its own linked login.
+    let named = http(port, "POST", &format!("/cli/auth/device/pair-code?token={OWNER_TOKEN}"), Some(r#"{"user":"Deputy"}"#), &[]);
+    assert_eq!((named.status, named.json()["user"].clone()), (200, Value::from("deputy")), "{}", named.body);
+    for who in ["crew", "boss"] {
+        let r = http(port, "POST", &format!("/cli/auth/device/pair-code?token={OWNER_TOKEN}"), Some(&format!(r#"{{"user":"{who}"}}"#)), &[]);
+        assert_code(&r, 403, "own_sign_in_required", &format!("the owner token naming {who}"));
+    }
 
     // Owner and Admin LOGINS: themselves only.
     for (who, tok) in [("boss", &owner_login), ("deputy", &admin_login)] {
         let r = http(port, "POST", "/cli/auth/device/pair-code", Some(r#"{"user":"crew","password":"password123"}"#), &[&bearer(tok)]);
-        assert_code(&r, 403, "owner_token_required", &format!("{who} minting for crew"));
+        assert_code(&r, 403, "own_sign_in_required", &format!("{who} minting for crew"));
         let r = http(port, "POST", "/cli/auth/device/pair-code", Some(r#"{"password":"password123"}"#), &[&bearer(tok)]);
         assert_eq!(r.status, 200, "{who} for itself: {}", r.body);
         assert_eq!(r.json()["user"], who, "{}", r.body);
     }
 
+    // Pending codes per login are capped at 3: the oldest stops working.
+    let codes: Vec<String> = (0..4).map(|_| own_code(port, "boss")).collect();
+    let body = format!(r#"{{"code":"{}","device":{{"id":"cap-0","name":"C"}}}}"#, codes[0]);
+    let r = http(port, "POST", "/cli/auth/device/pair", Some(&body), EDGE);
+    assert_code(&r, 401, "pair_code_invalid", "the 4th code evicted the 1st");
+    pair_through_edge(port, &codes[3], "cap-3");
+
     // A login that must change its password gets no code (409).
-    connect_users::set_must_change_password("crew", true).expect("flag crew");
-    let r = http(port, "POST", &format!("/cli/auth/device/pair-code?token={OWNER_TOKEN}"), Some(r#"{"user":"crew"}"#), &[]);
-    assert_code(&r, 409, "password_change_required", "owner token naming a must-change login");
+    connect_users::set_must_change_password("deputy", true).expect("flag deputy");
+    let r = http(port, "POST", &format!("/cli/auth/device/pair-code?token={OWNER_TOKEN}"), Some("{}"), &[]);
+    assert_code(&r, 409, "password_change_required", "owner token for a must-change linked login");
     assert_eq!(
         r.json()["error"]["hint"],
         "This password is temporary. Sign in on the desktop and choose a new one, then pair from Settings → Network → Companion with a QR code.",
         "{}",
         r.body
     );
-
-    // Pending codes per login are capped at 3: the oldest stops working.
-    let codes: Vec<String> = (0..4).map(|_| owner_code(port, "boss")).collect();
-    let body = format!(r#"{{"code":"{}","device":{{"id":"cap-0","name":"C"}}}}"#, codes[0]);
-    let r = http(port, "POST", "/cli/auth/device/pair", Some(&body), EDGE);
-    assert_code(&r, 401, "pair_code_invalid", "the 4th code evicted the 1st");
-    pair_through_edge(port, &codes[3], "cap-3");
 }
 
 /// The landing page and the iOS app-site-association file: exact content,
@@ -569,7 +614,7 @@ async fn pair_check_never_uses_a_code_and_is_throttled_like_a_pair() {
     let port = d.port;
     connect_users::add_user("checked", PW).expect("add");
     set_web(port, false);
-    let code = owner_code(port, "checked");
+    let code = own_code(port, "checked");
     let check_body = format!(r#"{{"code":"{code}"}}"#);
     for _ in 0..3 {
         let r = http(port, "POST", "/cli/auth/device/pair/check", Some(&check_body), EDGE);
@@ -634,6 +679,8 @@ async fn a_code_comes_with_its_pair_link_and_qr() {
     let d = test_harness::start(OWNER_TOKEN).await;
     let port = d.port;
     connect_users::add_user("linked", PW).expect("add");
+    connect_users::set_role("linked", Role::Admin).expect("admin");
+    k2_core::app_settings::update(serde_json::json!({ "ownerAccounts": ["linked"] })).expect("link");
     let r = http(port, "POST", &format!("/cli/auth/device/pair-code?token={OWNER_TOKEN}"), Some(r#"{"user":"linked"}"#), &[]);
     assert_eq!(r.status, 200, "{}", r.body);
     let v = r.json();
@@ -656,9 +703,9 @@ async fn a_password_change_ends_paired_phones_and_voids_codes() {
     let port = d.port;
     connect_users::add_user("rotating_user", PW).expect("add");
     set_web(port, false);
-    let paired = pair_through_edge(port, &owner_code(port, "rotating_user"), "ios-1");
+    let paired = pair_through_edge(port, &own_code(port, "rotating_user"), "ios-1");
     let device = paired["token"].as_str().expect("token").to_string();
-    let pending = owner_code(port, "rotating_user");
+    let pending = own_code(port, "rotating_user");
     let r = http(port, "GET", "/cli/auth/whoami", None, &refs(&with(EDGE, &[&bearer(&device)])));
     assert_eq!(r.status, 200, "{}", r.body);
 
@@ -754,6 +801,9 @@ async fn a_redeem_and_an_expiry_reach_only_the_minters_sockets_without_secrets()
     let d = test_harness::start(OWNER_TOKEN).await;
     let port = d.port;
     connect_users::add_user("ps_phone", PW).expect("add ps_phone");
+    // The owner token pairs only its own linked login (0.46.19).
+    connect_users::set_role("ps_phone", Role::Admin).expect("admin");
+    k2_core::app_settings::update(serde_json::json!({ "ownerAccounts": ["ps_phone"] })).expect("link");
     // An Owner-role login the owner did NOT link: its own person.
     let other = add_login("ps_other", Role::Owner);
     let mut owner_ws = events_socket(port, OWNER_TOKEN).await;
@@ -903,7 +953,8 @@ fn error_of(r: &Resp) -> String {
 }
 
 /// Item 4: a pairing 409 for a login that must change its password names
-/// that login (the owner named it, or the code was made for it).
+/// that login (the owner named its own linked login, or the code was made
+/// for it).
 #[tokio::test(flavor = "multi_thread")]
 async fn the_pairing_409_names_the_login_that_must_change_its_password() {
     let _g = lock();
@@ -911,6 +962,8 @@ async fn the_pairing_409_names_the_login_that_must_change_its_password() {
     let d = test_harness::start(OWNER_TOKEN).await;
     let port = d.port;
     temp_login("tp_named");
+    connect_users::set_role("tp_named", Role::Admin).expect("admin");
+    k2_core::app_settings::update(serde_json::json!({ "ownerAccounts": ["tp_named"] })).expect("link");
     connect_users::add_user("tp_late", PW).expect("add");
     set_web(port, false);
 
@@ -920,7 +973,7 @@ async fn the_pairing_409_names_the_login_that_must_change_its_password() {
     assert_eq!(r.json()["error"]["ticketPath"], "/cli/auth/device/password-ticket", "{}", r.body);
 
     // A code made before the flag: check and redeem name the code's login.
-    let code = owner_code(port, "tp_late");
+    let code = own_code(port, "tp_late");
     connect_users::set_must_change_password("tp_late", true).expect("flag");
     let r = http(port, "POST", "/cli/auth/device/pair/check", Some(&format!(r#"{{"code":"{code}"}}"#)), EDGE);
     assert_code(&r, 409, "password_change_required", "check");
@@ -1012,7 +1065,7 @@ async fn a_ticket_sets_the_new_password_with_web_off_and_opens_nothing_else() {
     assert_code(&ask_ticket(port, "tp_phone", NEW_PW), 401, "password_invalid", "no ticket once changed");
     assert_code(&ask_ticket(port, "tp_phone", TEMP_PW), 401, "password_invalid", "nor for the old temporary one");
     // Now the owner can pair a phone to it.
-    pair_through_edge(d.port, &owner_code(d.port, "tp_phone"), "tp-phone-1");
+    pair_through_edge(d.port, &own_code(d.port, "tp_phone"), "tp-phone-1");
 }
 
 /// Item 1: a ticket expires, and dies when someone else sets the password.
@@ -1129,7 +1182,9 @@ async fn a_temporary_owner_with_web_off_sets_its_password_with_a_ticket_then_sig
     assert_code(&r, 403, "WEB_CLIENT_DISABLED", "the temporary Owner's sign-in through the edge");
     let walled = audit_rows(d.port, "login");
     assert!(walled.iter().any(|e| e["user"] == "tp_owner" && e["outcome"] == "web_client_disabled"), "{walled:?}");
-    // No pairing code for it yet; the 409 names the way out.
+    // No pairing code for it yet (the owner token, whose own login it is);
+    // the 409 names the way out.
+    k2_core::app_settings::update(serde_json::json!({ "ownerAccounts": ["tp_owner"] })).expect("link");
     let r = http(d.port, "POST", &format!("/cli/auth/device/pair-code?token={OWNER_TOKEN}"), Some(r#"{"user":"tp_owner"}"#), &[]);
     assert_code(&r, 409, "password_change_required", "a code for the temporary Owner");
     let e = r.json()["error"].clone();

@@ -6,6 +6,8 @@
 //   POST /cli/auth/device/revoke     → {revoked, username}
 //   GET  /cli/auth/device/pair-code/status?id= → {codeId, state, user, deviceName, sessionId}
 //        (0.46.6; the fallback for the `pair_code_changed` frame)
+//   POST /cli/vault/confirm/finish   → {token} (0.46.19: the owner token's
+//        code on a Linux server, confirmed with an owner login's password)
 // The daemon decides who a code pairs as, which logins the owner may pick,
 // whether a password is needed, and every refusal; this only carries it.
 
@@ -22,6 +24,11 @@ export interface PairedPhone {
   expiresAt: string
   maxExpiresAt: string
   pairedBy: string | null
+  /** 0.46.19: paired with a person's own check (true from an older server). */
+  pairedWithPresence: boolean
+  /** 0.46.19: paired from the owner token without this computer's own
+   *  check: chat, calls and remote desktop refuse it until it pairs again. */
+  pairAgain: boolean
   current: boolean
 }
 
@@ -30,14 +37,29 @@ export interface DaemonError {
   hint: string
 }
 
+/** The owner token's check before a code (0.46.19): the checks this
+ *  computer offers (`local-auth` / `windows-hello`: asked on the request
+ *  itself; `owner-login-password`: an owner login's password, sent first). */
+export interface PairConfirm {
+  action: string
+  secretId: string | null
+  methods: string[]
+  /** The owner login to name, when the server has exactly one. */
+  login: string | null
+  ownerLogins: number
+}
+
 /** Who a new code pairs as (the daemon's answer), or why there is none. */
 export interface PairAs {
   user: string | null
   source: string | null
   needsPassword: boolean
-  /** Logins the caller may pick instead (the owner token only). */
+  /** Logins the caller may pick instead (an older server's owner token). */
   choices: string[] | null
   error: DaemonError | null
+  /** 0.46.19: the owner token runs this computer's own check first. */
+  needsConfirm: boolean
+  confirm: PairConfirm | null
 }
 
 export interface DevicesView {
@@ -91,12 +113,24 @@ export function parseDevices(body: unknown): DevicesView {
       expiresAt: str(r.expiresAt),
       maxExpiresAt: str(r.maxExpiresAt),
       pairedBy: typeof r.pairedBy === 'string' ? r.pairedBy : null,
+      pairedWithPresence: r.pairedWithPresence !== false,
+      pairAgain: r.pairAgain === true,
       current: r.current === true,
     })
   }
   const pa = (b.pairAs && typeof b.pairAs === 'object' ? b.pairAs : {}) as Record<string, unknown>
   const err = pa.error && typeof pa.error === 'object' ? (pa.error as Record<string, unknown>) : null
   const choices = Array.isArray(pa.choices) ? pa.choices.filter((c): c is string => typeof c === 'string') : null
+  const c = pa.confirm && typeof pa.confirm === 'object' ? (pa.confirm as Record<string, unknown>) : null
+  const confirm: PairConfirm | null = c
+    ? {
+        action: str(c.action) || 'owner-login',
+        secretId: typeof c.secretId === 'string' && c.secretId ? c.secretId : null,
+        methods: Array.isArray(c.methods) ? c.methods.filter((m): m is string => typeof m === 'string') : [],
+        login: typeof c.login === 'string' && c.login ? c.login : null,
+        ownerLogins: typeof c.ownerLogins === 'number' ? c.ownerLogins : 0,
+      }
+    : null
   return {
     devices,
     pairAs: {
@@ -105,6 +139,8 @@ export function parseDevices(body: unknown): DevicesView {
       needsPassword: pa.needsPassword === true,
       choices,
       error: err ? { code: str(err.code), hint: str(err.hint) } : null,
+      needsConfirm: pa.needsConfirm === true,
+      confirm,
     },
   }
 }
@@ -179,11 +215,14 @@ export async function fetchPairedPhones(opts: { mine: boolean; scope: ServerScop
 export async function makePairCode(opts: {
   password?: string
   user?: string
+  /** 0.46.19: the owner token's check, from {@link confirmOwnerLogin}. */
+  confirmToken?: string
   scope: ServerScope
 }): Promise<Result<PairCode>> {
   const payload: Record<string, string> = {}
   if (opts.password) payload.password = opts.password
   if (opts.user) payload.user = opts.user
+  if (opts.confirmToken) payload.confirmToken = opts.confirmToken
   const { status, body } = await call(opts.scope, '/cli/auth/device/pair-code', {}, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -191,6 +230,33 @@ export async function makePairCode(opts: {
   })
   if (status !== 200) return { ok: false, error: parseError(body, status) }
   return { ok: true, value: parsePairCode(body) }
+}
+
+/** 0.46.19, a server with no prompt of its own (Linux): the owner token's
+ *  check before a code is an owner login's sign-in password, traded for a
+ *  one-time token bound to this code's login (`secretId`, `pair:<login>`). */
+export async function confirmOwnerLogin(opts: {
+  secretId: string
+  username?: string
+  password: string
+  scope: ServerScope
+}): Promise<Result<string>> {
+  const payload: Record<string, string> = {
+    action: 'owner-login',
+    secretId: opts.secretId,
+    method: 'owner-login-password',
+    password: opts.password,
+  }
+  if (opts.username) payload.username = opts.username
+  const { status, body } = await call(opts.scope, '/cli/vault/confirm/finish', {}, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+  if (status !== 200) return { ok: false, error: parseError(body, status) }
+  const tok = body && typeof body === 'object' ? str((body as Record<string, unknown>).token) : ''
+  if (!tok) return { ok: false, error: { code: 'bad_answer', hint: 'the server sent no confirm token' } }
+  return { ok: true, value: tok }
 }
 
 export async function revokePairedPhone(id: string, scope: ServerScope): Promise<Result<string>> {

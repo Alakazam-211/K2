@@ -467,6 +467,12 @@ pub fn admit(params: &HashMap<String, String>, ingress: &str) -> Result<Admitted
     if username != claim.username {
         return Err(Refused::new(401, wire::reason::AUTH_REVOKED, "the login behind that ticket changed"));
     }
+    // 0.46.19: the ticket route refuses such a phone already; the stream
+    // checks again (a ticket made before the check existed, or any other
+    // door).
+    if connect_users::device_session_needs_own_pairing(&claim.session_token) {
+        return Err(Refused::new(403, crate::connect_device_routes::PAIR_AGAIN, crate::connect_device_routes::PAIR_AGAIN_HINT));
+    }
     let facts = match grants::user_facts(&username) {
         Ok(Some(f)) if !f.disabled => f,
         Ok(_) => return Err(Refused::new(401, wire::reason::AUTH_REVOKED, "that login is gone or disabled")),

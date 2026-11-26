@@ -352,6 +352,48 @@ fn typing_only_for_viewed_conversations() {
     assert!(st.apply_event("typing_started", &json!({"channel_id": "900", "member_id": "41"}), false).is_empty());
 }
 
+/// 0.46.19: a phone paired from the owner token without this computer's own
+/// check is no proof of its person: Home chat, calls (the voice BFF's
+/// person rule) and the chat pass refuse it, phones paired before the
+/// check existed included (their record carries no marker, as this one
+/// doesn't); the same login's phone paired from its own sign-in is its
+/// person.
+#[test]
+fn a_phone_paired_without_a_persons_check_is_nobody_for_home_chat_and_calls() {
+    let _g = SERIAL.lock().unwrap_or_else(|p| p.into_inner());
+    let _home = k2_core::test_env::TempHome::new();
+    const OWNER: &str = "owner-token-for-the-pairing-check";
+    k2_core::connect_users::add_user("hcphone", "a-long-password-3").expect("add_user");
+    let pair = |by: &str| {
+        let code = k2_core::connect_device_pairing::mint("hcphone", by).unwrap_or_else(|e| panic!("mint: {e:?}"));
+        k2_core::connect_device_pairing::redeem(&code.code, &format!("dev-{}", by.replace(':', "-")), "Phone")
+            .expect("session store")
+            .expect("the code pairs")
+            .token
+    };
+    let unchecked = pair("owner-token");
+    let stored = std::fs::read_to_string(k2_core::connect_users::sessions_store_path()).expect("the session store");
+    assert!(stored.contains("owner-token") && !stored.contains("paired_with_presence"), "stored as an older phone is: {stored}");
+    let want = (403, crate::connect_device_routes::PAIR_AGAIN);
+    let r = people::caller(&format!("token={unchecked}"), None, OWNER).expect_err("Home chat refuses it");
+    assert_eq!((r.status, r.code.as_str()), want, "{}", r.hint);
+    assert!(r.hint.contains("Pair it again from your own sign-in"), "{}", r.hint);
+    let r = crate::voice::bff::person_of_login(&unchecked, "hcphone", Role::Member, OWNER).expect_err("calls refuse it");
+    assert_eq!((r.status, r.code.as_str()), want, "{}", r.hint);
+    assert!(
+        matches!(crate::chat_pass::identity::classify(&unchecked, OWNER), Err(crate::chat_pass::identity::Refusal::PairAgain { .. })),
+        "no chat pass for it either"
+    );
+    // The person pairs again from their own sign-in: that phone is them.
+    let own = pair("user:hcphone");
+    let c = people::caller(&format!("token={own}"), None, OWNER).unwrap_or_else(|r| panic!("caller refused: {} {}", r.code, r.hint));
+    assert_eq!(c.login, "hcphone");
+    crate::voice::bff::person_of_login(&own, "hcphone", Role::Member, OWNER).unwrap_or_else(|r| panic!("calls refused: {} {}", r.code, r.hint));
+    // The older phone stays refused until it is paired again itself.
+    let r = people::caller(&format!("token={unchecked}"), None, OWNER).expect_err("still refused");
+    assert_eq!((r.status, r.code.as_str()), want);
+}
+
 /// §13: the owner token, agents and App sessions are refused with exact codes.
 #[test]
 fn only_a_persons_own_login_may_chat() {

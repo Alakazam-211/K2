@@ -8,6 +8,21 @@ _desktop_usage() {
 EOF
 }
 
+# The owner-login check's secret id in a refusal body (0.46.19: turning
+# Remote desktop on with the owner token), else nothing.
+_desktop_confirm_sid() {
+    printf '%s' "${1:-}" | python3 -c '
+import json, sys
+try:
+    d = json.loads(sys.stdin.read() or "{}")
+except Exception:
+    d = {}
+e = d.get("error") if isinstance(d, dict) else None
+c = d.get("confirm") if isinstance(d, dict) else None
+ok = isinstance(e, dict) and e.get("code") == "vault_presence_required" and isinstance(c, dict) and c.get("action") == "owner-login"
+print((c.get("secretId") or "") if ok else "")'
+}
+
 _desktop_render() {
     # _desktop_render <as_json> <verb> <raw "body\ncode">
     local as_json="$1" verb="$2" raw="$3" code body
@@ -437,7 +452,18 @@ cmd_desktop() {
             return 0 ;;
         enable|on)
             sub=enable
-            raw="$(_sidecar_send POST /cli/desktop/enable "$(_desktop_body "{}" "$desk")")" ;;
+            body="$(_desktop_body "{}" "$desk")"
+            raw="$(_sidecar_send POST /cli/desktop/enable "$body")"
+            # 0.46.19: with the owner token, turning it on takes this
+            # computer's own user check. A Mac asks right away; otherwise
+            # the answer names the check, asked here (a terminal outside
+            # K2), and the request goes again with its token.
+            qs="$(_desktop_confirm_sid "${raw%$'\n'*}")"
+            if [ -n "$qs" ] && ! _envn_any HOOK_SOCK HOOK_TOKEN && [ -S "$(_vault_sock)" ]; then
+                qs="$(_vault_confirm_token owner-login "$qs" "")" || exit 3
+                raw="$(_sidecar_send POST /cli/desktop/enable "$(_with_confirm_token "$body" "$qs")")"
+                qs=""
+            fi ;;
         ask)
             [ "${#args[@]}" -eq 0 ] || { echo "usage: k2 desktop ask [--open screen|accessibility | --check]" >&2; exit 2; }
             if [ -n "$pane" ] && [ "$check" = 1 ]; then

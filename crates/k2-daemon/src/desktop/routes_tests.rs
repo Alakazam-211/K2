@@ -1206,3 +1206,109 @@ fn people_only_carries_feedback_only_while_agents_may_report() {
     save(&s).unwrap();
     assert_eq!(body(super::people_only()).get("feedback"), None, "a person said no");
 }
+
+// ── 0.46.19: a person's own check ────────────────────────────────────
+
+/// This computer's own user check for the test thread (never a real
+/// prompt), cleared on drop.
+struct Check;
+
+impl Check {
+    fn answers(method: Option<&'static str>, approve: bool) -> Check {
+        crate::vault_routes::presence::fake::set(Some(crate::vault_routes::presence::fake::Fake { method, approve }));
+        Check
+    }
+}
+
+impl Drop for Check {
+    fn drop(&mut self) {
+        crate::vault_routes::presence::fake::set(None);
+    }
+}
+
+/// A phone paired for `user`, its code made by `by` (`owner-token` or
+/// `user:<name>`); its device session token.
+fn paired_phone(user: &str, by: &str) -> String {
+    let code = k2_core::connect_device_pairing::mint(user, by).unwrap_or_else(|e| panic!("mint for {user}: {e:?}"));
+    k2_core::connect_device_pairing::redeem(&code.code, &format!("dev-{}", by.replace(':', "-")), "Phone")
+        .expect("session store")
+        .expect("the code pairs")
+        .token
+}
+
+/// [`call`] with the request's credential set to `token`.
+fn call_tok(who: &Who, path: &str, body: Value, token: &str) -> (u16, Value) {
+    let raw = body.to_string();
+    let params: HashMap<String, String> = HashMap::new();
+    let req = Req { path, is_post: is_post_route(path), body: raw.as_bytes(), params: &params, ingress: "tunnel", ip: "203.0.113.7", token };
+    let r = handle(who, &req);
+    let code: u16 = r.status.split_whitespace().next().unwrap().parse().unwrap();
+    (code, serde_json::from_str(&r.body).unwrap_or_else(|e| panic!("{path}: body is not JSON ({e}): {}", r.body)))
+}
+
+/// Turning Remote desktop on with the owner token takes this computer's own
+/// user check, bound to `desktop:console`: none here, or declined, and the
+/// switch stays off (the refusal is in the access log); approved, it turns
+/// on. On already, off, or from an Owner login: no check.
+#[test]
+fn the_owner_token_turns_it_on_only_after_this_computers_check() {
+    use crate::vault_routes::presence;
+    let e = env();
+    {
+        let _c = Check::answers(None, false);
+        let (s, v) = call_at(&Who::Owner, "/cli/desktop/enable", json!({}), "loopback");
+        assert_eq!((s, code(&v)), (403, presence::CODE), "{v}");
+        assert_eq!((v["confirm"]["action"].as_str(), v["confirm"]["secretId"].as_str()), (Some(presence::OWNER_LOGIN), Some("desktop:console")), "{v}");
+        assert!(v["error"]["hint"].as_str().is_some_and(|h| h.contains("Agents: don't run it")), "{v}");
+        assert!(!store::is_enabled(CONSOLE).unwrap(), "still off");
+        assert!(e.fake.calls.lock().unwrap().is_empty(), "K2 Screen never started");
+        let lines = audit::read(None, 10).unwrap();
+        assert_eq!((lines[0]["event"].as_str(), lines[0]["outcome"].as_str()), (Some("enable"), Some("refused_confirm")), "{lines:?}");
+    }
+    {
+        let _c = Check::answers(Some(presence::LOCAL_AUTH), false);
+        let (s, v) = call_at(&Who::Owner, "/cli/desktop/enable", json!({}), "loopback");
+        assert_eq!((s, code(&v)), (403, "confirm_failed"), "{v}");
+        assert!(!store::is_enabled(CONSOLE).unwrap(), "declined: still off");
+    }
+    {
+        let _c = Check::answers(Some(presence::LOCAL_AUTH), true);
+        let (s, v) = call_at(&Who::Owner, "/cli/desktop/enable", json!({}), "loopback");
+        assert_eq!(s, 200, "{v}");
+        assert!(store::is_enabled(CONSOLE).unwrap());
+        assert!(presence::fake::last_prompt().is_some_and(|p| p.contains("turn on Remote desktop")), "{:?}", presence::fake::last_prompt());
+    }
+    {
+        let _c = Check::answers(None, false);
+        let (s, v) = call_at(&Who::Owner, "/cli/desktop/enable", json!({}), "loopback");
+        assert_eq!((s, v["changed"].as_bool()), (200, Some(false)), "already on: no check: {v}");
+        let (s, v) = call_at(&Who::Owner, "/cli/desktop/disable", json!({}), "loopback");
+        assert_eq!(s, 200, "off needs no check: {v}");
+        let owner = login("rosson", Role::Owner);
+        let (s, v) = call(&owner, "/cli/desktop/enable", json!({}));
+        assert_eq!(s, 200, "an Owner login signed in with its password: {v}");
+    }
+}
+
+/// A phone paired from the owner token without this computer's own check
+/// gets no ticket and manages nothing, phones paired before the check
+/// existed included (their record has no marker); the same login's phone
+/// paired from its own sign-in gets its ticket.
+#[test]
+fn a_phone_paired_without_a_persons_check_gets_no_ticket_until_it_pairs_again() {
+    let _e = env();
+    let owner = login("rosson", Role::Owner);
+    store::enable(CONSOLE, true, "owner").unwrap();
+    let unchecked = paired_phone("rosson", "owner-token");
+    for path in ["/cli/desktop/ticket", "/cli/desktop/status", "/cli/desktop/disable"] {
+        let (s, v) = call_tok(&owner, path, json!({}), &unchecked);
+        assert_eq!((s, code(&v)), (403, crate::connect_device_routes::PAIR_AGAIN), "{path}: {v}");
+        assert!(v["error"]["hint"].as_str().is_some_and(|h| h.contains("Pair it again from your own sign-in")), "{v}");
+    }
+    assert!(store::is_enabled(CONSOLE).unwrap(), "nothing changed");
+    let own = paired_phone("rosson", "user:rosson");
+    let (s, v) = call_tok(&owner, "/cli/desktop/ticket", json!({}), &own);
+    assert_eq!(s, 200, "the person's own pairing: {v}");
+    let claim = ticket::redeem(v["ticket"].as_str().expect("ticket")).expect("redeems");
+    assert_eq!(claim.session_token, own);
+}

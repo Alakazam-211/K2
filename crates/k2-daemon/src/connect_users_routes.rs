@@ -6,9 +6,9 @@
 //! - **`/cli/users/*`** (management — owner OR an Admin|Owner session at
 //!   the gate; K2SO #629): provision + manage username+password accounts.
 //!   `set-role` is Owner-only; `set-password`/`policy` stay owner-only.
-//!   With the owner token, making a login an owner and setting an owner
-//!   login's password also take this computer's own user check
-//!   ([`owner_login_gate`]).
+//!   With the owner token, making a login an owner and setting any login's
+//!   password (0.46.19: not only an owner login's) also take this
+//!   computer's own user check ([`owner_login_gate`]).
 //!   Bodies carry credentials so they stay out of URL logs.
 //! - **`/cli/auth/login`** (PUBLIC — no token at the gate): how a remote
 //!   connect-user trades username+password for a session token. On failure
@@ -298,18 +298,22 @@ struct SetPasswordReq {
     /// login is never temporary, whatever this says (0.46.18).
     #[serde(default)]
     must_change_password: Option<bool>,
-    /// The owner token on an owner login: a token from this computer's own
-    /// user check for `password:<username>` (else the check runs here).
+    /// The owner token (0.46.19: on any login): a token from this
+    /// computer's own user check for `password:<username>` (else the check
+    /// runs here).
     #[serde(default)]
     confirm_token: Option<String>,
 }
 
-/// With the owner token, a change that makes or re-keys an owner login
-/// takes this computer's own user check (`presence::OWNER_LOGIN`, bound to
-/// `<kind>:<username>`): its token, or this computer's prompt right now.
-/// Owner logins' passwords are then always ones a person chose, which is
-/// what the vault's own checks rely on. An owner login's own session (a
-/// person who signed in with its password) doesn't need it.
+/// With the owner token, a change that makes an owner login, sets a
+/// login's password, pairs a phone for the owner's own login or turns
+/// remote desktop on takes this computer's own user check
+/// (`presence::OWNER_LOGIN`, bound to `<kind>:<username>` or
+/// `desktop:<switch>`): its token, or this computer's prompt right now.
+/// Logins' passwords are then always ones a person chose or approved at
+/// this computer, which is what the vault's own checks rely on. An owner
+/// login's own session (a person who signed in with its password) doesn't
+/// need it. Agents can't pass it and can't request it.
 ///
 /// Kind `compliance-setting` (`/cli/compliance/settings`) binds the check to
 /// the change itself: `username` is then its `key=value` pairs, kept in the
@@ -427,7 +431,10 @@ pub fn set_password_reply(actor: &SetPasswordActor, body: &[u8]) -> SetPasswordR
             .to_string(),
         });
     }
-    if matches!(actor, SetPasswordActor::OwnerToken) && target_role == connect_users::Role::Owner {
+    // 0.46.19: every login, not only an owner login. A password the owner
+    // token set is one the token's holder knows, and a login's password
+    // passes the vault's own checks and pairs that login's phone.
+    if matches!(actor, SetPasswordActor::OwnerToken) {
         if let Err(r) = owner_login_gate("password", &target, req.confirm_token.as_deref()) {
             return refused(r);
         }
@@ -1840,8 +1847,68 @@ mod tests {
         });
     }
 
+    /// This computer's own user check for the test thread (never a real
+    /// prompt), cleared on drop.
+    struct Check;
+
+    impl Check {
+        fn answers(method: Option<&'static str>, approve: bool) -> Self {
+            crate::vault_routes::presence::fake::set(Some(crate::vault_routes::presence::fake::Fake { method, approve }));
+            Check
+        }
+    }
+
+    impl Drop for Check {
+        fn drop(&mut self) {
+            crate::vault_routes::presence::fake::set(None);
+        }
+    }
+
+    /// 0.46.19: the owner token setting ANY login's password (a Member's, an
+    /// Admin's, the owner's own linked login's) takes this computer's own
+    /// user check: refused with nothing changed when it is declined or
+    /// unavailable, applied when it is approved.
+    #[test]
+    fn owner_token_reset_of_any_login_needs_this_computers_check() {
+        use crate::vault_routes::presence;
+        with_temp_home(|| {
+            connect_users::add_user("chk_mem", "password1").expect("add");
+            connect_users::add_user("chk_adm", "password1").expect("add");
+            connect_users::set_role("chk_adm", connect_users::Role::Admin).expect("admin");
+            let status = |r: &CliResponse| r.status[..3].parse::<u16>().expect("status");
+            let v = |r: &CliResponse| serde_json::from_str::<serde_json::Value>(&r.body).expect("json");
+            for (who, declined_or_none) in [("chk_mem", Some(presence::LOCAL_AUTH)), ("chk_adm", None)] {
+                let _c = Check::answers(declined_or_none, false);
+                let body = format!(r#"{{"username":"{who}","password":"another pw 123","mustChangePassword":false}}"#);
+                let r = handle_set_password_as(&SetPasswordActor::OwnerToken, body.as_bytes());
+                assert_eq!(status(&r), 403, "{who}: {}", r.body);
+                let code = v(&r)["error"]["code"].as_str().unwrap_or_default().to_string();
+                assert!(code == presence::CODE || code == "confirm_failed", "{who}: {}", r.body);
+                if declined_or_none.is_none() {
+                    assert_eq!(v(&r)["confirm"]["action"], presence::OWNER_LOGIN, "{}", r.body);
+                    assert_eq!(v(&r)["confirm"]["secretId"], format!("password:{who}"), "{}", r.body);
+                    assert!(v(&r)["error"]["hint"].as_str().unwrap_or_default().contains("Agents: don't run it"), "{}", r.body);
+                }
+                assert!(matches!(connect_users::check_and_record(who, "password1"), connect_users::LoginOutcome::Ok), "{who}'s password is unchanged");
+            }
+            let _c = Check::answers(Some(presence::LOCAL_AUTH), true);
+            let r = handle_set_password_as(
+                &SetPasswordActor::OwnerToken,
+                br#"{"username":"chk_mem","password":"another pw 123","mustChangePassword":false}"#,
+            );
+            assert_eq!(status(&r), 200, "{}", r.body);
+            assert!(matches!(connect_users::check_and_record("chk_mem", "another pw 123"), connect_users::LoginOutcome::Ok));
+            assert_eq!(
+                presence::fake::last_prompt().as_deref(),
+                Some(format!("{}: set a new password for login chk_mem", k2_core::brand::PRODUCT_NAME).as_str())
+            );
+        });
+    }
+
     #[test]
     fn owner_token_reset_is_temporary_except_on_the_owners_own_login() {
+        // The owner at this computer approves each change (0.46.19).
+        let _c = Check::answers(Some(crate::vault_routes::presence::LOCAL_AUTH), true);
         with_temp_home(|| {
             connect_users::add_user("rst_other", "password1").expect("add");
             connect_users::add_user("rst_me", "password1").expect("add");

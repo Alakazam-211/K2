@@ -440,6 +440,12 @@ pub fn handle(who: &Who, req: &Req<'_>) -> CliResponse {
     if matches!(p, Principal::Login { role: Role::VoiceChat, .. }) {
         return refuse(403, "role_required", "Remote desktop isn't for a Voice & Chat only login");
     }
+    // 0.46.19: a phone paired from the owner token without this computer's
+    // own user check is no proof of its person: no ticket, no management,
+    // until it pairs again from the person's own sign-in.
+    if matches!(p, Principal::Login { .. }) && k2_core::connect_users::device_session_needs_own_pairing(req.token) {
+        return refuse(403, crate::connect_device_routes::PAIR_AGAIN, crate::connect_device_routes::PAIR_AGAIN_HINT);
+    }
     let body = if req.is_post {
         match body_json(req.body) {
             Ok(b) => b,
@@ -482,7 +488,10 @@ pub fn handle(who: &Who, req: &Req<'_>) -> CliResponse {
             "/cli/desktop/kick" | "/cli/desktop/viewers" => "Seeing and closing viewers",
             _ => "The Remote desktop access log",
         }),
-        "/cli/desktop/enable" => set_switch(&p, true, req, &desktop),
+        "/cli/desktop/enable" => match enable_check(&p, &body, req, &desktop) {
+            Ok(()) => set_switch(&p, true, req, &desktop),
+            Err(r) => r,
+        },
         "/cli/desktop/ask" => ask(&p, &body, req, &desktop),
         "/cli/desktop/disable" => set_switch(&p, false, req, &desktop),
         "/cli/desktop/policy" => set_policy(&p, &body, req),
@@ -546,6 +555,31 @@ fn status(p: &Principal, a: &Access, desktop: &str) -> CliResponse {
         v["viewers"] = json!(viewers::list(desktop));
     }
     ok(v)
+}
+
+/// 0.46.19: turning Remote desktop on with the owner token (which agents on
+/// this computer can read) takes this computer's own user check, bound to
+/// `desktop:<switch>`: Touch ID or the Mac's password right here, or a
+/// `confirmToken` from it (an owner login's password on a Linux server).
+/// An Owner login signed in with its password needs none; turning it off,
+/// or on again while it is on, needs none either.
+fn enable_check(p: &Principal, body: &Value, req: &Req<'_>, desktop: &str) -> Result<(), CliResponse> {
+    if *p != Principal::OwnerToken {
+        return Ok(());
+    }
+    let switch = vd::switch_id(desktop);
+    match store::is_enabled(switch) {
+        Ok(true) => return Ok(()),
+        Ok(false) => {}
+        Err(e) => return Err(refuse(500, "store_error", e)),
+    }
+    let token = str_field(body, "confirmToken");
+    crate::connect_users_routes::owner_login_gate("desktop", switch, token).map_err(|r| {
+        if let Err(a) = audit_first(&line(Event::Enable, switch, p, req).outcome("refused_confirm")) {
+            return a;
+        }
+        r
+    })
 }
 
 fn set_switch(p: &Principal, on: bool, req: &Req<'_>, desktop: &str) -> CliResponse {

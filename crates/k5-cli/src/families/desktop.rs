@@ -622,6 +622,13 @@ fn run_with(
             payload,
             verb,
         } => match send(&mut client, get, &path, &payload) {
+            Ok((status, body)) if verb == "enable" => {
+                match enable_checked(&mut client, &settings.home, &path, &payload, &body) {
+                    Ok(Some((status, body))) => render(ask.json, verb, &status, &body).print(),
+                    Ok(None) => render(ask.json, verb, &status, &body).print(),
+                    Err(exit) => exit,
+                }
+            }
             Ok((status, body)) => render(ask.json, verb, &status, &body).print(),
             Err(exit) => exit,
         },
@@ -631,6 +638,37 @@ fn run_with(
         },
         Request::Env(body) => env_loop(&mut client, ask, &body),
     }
+}
+
+/// 0.46.19, `enable`: turning Remote desktop on with the owner token takes
+/// this computer's own user check. On a Mac the daemon asks right away;
+/// otherwise it answers `vault_presence_required` with the check to get,
+/// which is asked here (a terminal outside K2, with the vault socket
+/// there) and the request sent again with its token. `Ok(None)`: the
+/// first answer stands. `Err`: the check failed (its line was printed),
+/// exit 3.
+fn enable_checked(
+    client: &mut Client,
+    home: &Path,
+    path: &str,
+    payload: &str,
+    body: &[u8],
+) -> Result<Option<(String, Vec<u8>)>, Exit> {
+    let sid = super::users::read::presence_secret(body);
+    let sock = crate::confirm::sock_path(home);
+    if sid.is_empty() || crate::confirm::in_k2_terminal() || !super::live_socket(Some(&sock)) {
+        return Ok(None);
+    }
+    let passport = client.passport().is_some();
+    let mut closing = prelude::Closing::default();
+    let mut c = crate::confirm::Confirm { client: &mut *client, sock: &sock, closing: &mut closing, passport };
+    let Some(tok) = crate::confirm::confirm_token(&mut c, super::users::OWNER_LOGIN, &sid, "") else {
+        return Err(Exit::Refused);
+    };
+    let Some(again) = crate::confirm::with_confirm_token(payload, &tok, None) else {
+        return Err(Exit::Refused);
+    };
+    send(client, false, path, &again).map(Some)
 }
 
 /// `_sidecar_send` and `_sidecar_split`: the status (`000` for none) and

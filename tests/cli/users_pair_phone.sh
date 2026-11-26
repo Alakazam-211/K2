@@ -39,11 +39,24 @@ set -e
 contains "the hint says how to link a login" "Your account" "$out"
 contains "the code is named" "owner_login_not_linked" "$out"
 
-# 2. --user: a code, no link/QR on a box without a public host.
-out="$(k2 users pair-phone --user mobile)"
+# 2. 0.46.19: the owner token can't pair someone else's login: refused,
+#    exit 3, and the hint says the person pairs from their own sign-in.
+set +e
+out="$(k2 users pair-phone --user mobile 2>&1)"; rc=$?
+set -e
+[ "$rc" = 3 ] && pass "the owner token naming another login exits 3" || bad "owner token --user exit $rc: $out"
+contains "the refusal is named" "own_sign_in_required" "$out"
+contains "the hint says it can't be requested" "It can't be requested." "$out"
+
+#    The login pairs itself from its own sign-in (its password typed
+#    again): a code, no link/QR on a box without a public host.
+session="$(curl -sS -X POST "http://127.0.0.1:${K2SO_PORT}/cli/auth/login" -H 'Content-Type: application/json' \
+    --data-raw '{"username":"mobile","password":"password123"}' | python3 -c 'import json,sys; print(json.load(sys.stdin)["token"])')"
+km() { HOME="$SANDBOX_HOME" K2SO_PORT="$K2SO_PORT" K2SO_TOKEN="$session" "$K2" "$@"; }
+out="$(printf 'password123\n' | km users pair-phone)"
 contains "prints the code" "Pairing code for mobile: K2P-" "$out"
 contains "no public host" "no public host" "$out"
-json="$(k2 users pair-phone --user mobile --json)"
+json="$(printf 'password123\n' | km users pair-phone --json)"
 code="$(python3 -c 'import json,sys; d=json.loads(sys.argv[1]); assert d["ok"] is True and d["user"]=="mobile", d; print(d["code"])' "$json")"
 
 # 3. Redeem it like the phone would, then list and unpair.
@@ -54,7 +67,8 @@ python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["ok"] is T
 out="$(k2 users phones)"
 contains "phones lists it" "Badname" "$out"
 contains "phones names the login" "mobile" "$out"
-contains "phones names the minter" "owner-token" "$out"
+contains "phones names the minter" "user:mobile" "$out"
+if grep -Fq "paired from the owner token" <<<"$out"; then bad "a login's own pairing is listed for review: $out"; else pass "a login's own pairing needs no review"; fi
 id="$(k2 users phones --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["devices"][0]["id"])')"
 out="$(k2 users unpair-phone "$id")"
 contains "unpair-phone ends it" "Unpaired phone $id" "$out"
@@ -98,6 +112,35 @@ contains "prints the link" "Link: https://rosson.k2.dev/pair#K2P-AAAAA-BBBBB-CCC
 # terminal): row pair 0 (quiet) full; row pair 1 = rows 0,1 of the matrix.
 want_mid="$(printf '\xe2\x96\x88\xe2\x96\x88\xe2\x96\x84\xe2\x96\x80\xe2\x96\x88\xe2\x96\x88')"
 contains "the matrix is drawn with half blocks" "$want_mid" "$out"
+
+# 5. 0.46.19: phones paired from the owner token without this computer's
+#    own check are listed for review (a stub answers the list).
+stub_port_file="$SANDBOX_HOME/stub2.port"
+python3 - "$stub_port_file" <<'PY' &
+import http.server, json, sys
+dev = lambda i, u, n, by, again: {"id": i, "username": u, "deviceId": "d-" + i, "name": n, "createdAt": "2026-11-01T10:00:00Z",
+                                 "expiresAt": "2026-12-01T10:00:00Z", "maxExpiresAt": "2027-04-30T10:00:00Z", "pairedBy": by,
+                                 "pairedWithPresence": not again, "pairAgain": again, "current": False}
+body = json.dumps({"ok": True, "pairAs": {"user": None, "needsPassword": False},
+                   "devices": [dev("s-old", "ada", "Old phone", "owner-token", True),
+                               dev("s-own", "bob", "Own phone", "user:bob", False)]}).encode()
+class H(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200); self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
+    def log_message(self, *a):
+        pass
+s = http.server.HTTPServer(("127.0.0.1", 0), H)
+open(sys.argv[1], "w").write(str(s.server_address[1]))
+s.handle_request()
+PY
+stub_pid=$!
+for _ in $(seq 1 50); do [ -s "$stub_port_file" ] && break; sleep 0.1; done
+out="$(HOME="$SANDBOX_HOME" K2SO_PORT="$(cat "$stub_port_file")" K2SO_TOKEN="$K2SO_TOKEN" "$K2" users phones)"
+wait "$stub_pid" || true
+contains "the review line counts them" "1 phone(s) paired from the owner token without this computer's own user check" "$out"
+contains "the review names the phone" "  s-old  ada  Old phone" "$out"
+if grep -Fq "  s-own  bob  Own phone" <<<"$out"; then bad "a login's own pairing is in the review: $out"; else pass "only the unchecked phone is listed for review"; fi
 
 [ "$fail" = 0 ] || { echo "users_pair_phone: FAILED" >&2; exit 1; }
 echo "users_pair_phone: OK"

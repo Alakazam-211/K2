@@ -333,6 +333,7 @@ fn identity_refusal(r: IdRefusal) -> Refusal {
             Refusal::new(403, "tied_pending_reset", crate::chat_pass::mint::TIED_PENDING_RESET_MESSAGE)
         }
         IdRefusal::NoChatCaps { .. } => Refusal::new(403, "no_chat_caps", "this person's App role holds no chat cap the App may hand out"),
+        IdRefusal::PairAgain { .. } => super::bff::phone_pair_again(),
         IdRefusal::Unavailable(e) => Refusal::new(503, "chat_unavailable", format!("{PRODUCT_NAME}'s user store is unavailable: {e}")).retry(RETRY_SECS),
     }
 }

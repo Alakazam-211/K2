@@ -98,7 +98,17 @@ describe('phone-pairing-api parsers', () => {
       pairAs: { user: 'rosson', source: 'owner-linked', needsPassword: false, choices: ['ada', 7, 'rosson'] },
     })
     expect(v.devices).toHaveLength(1)
-    expect(v.pairAs).toEqual({ user: 'rosson', source: 'owner-linked', needsPassword: false, choices: ['ada', 'rosson'], error: null })
+    expect(v.pairAs).toEqual({
+      user: 'rosson',
+      source: 'owner-linked',
+      needsPassword: false,
+      choices: ['ada', 'rosson'],
+      error: null,
+      needsConfirm: false,
+      confirm: null,
+    })
+    expect(v.devices[0].pairedWithPresence, 'an older server says nothing: no warning').toBe(true)
+    expect(v.devices[0].pairAgain).toBe(false)
     const none = parseDevices({ devices: [], pairAs: { user: null, error: { code: 'owner_login_not_linked', hint: 'Link one' } } })
     expect(none.pairAs.user).toBeNull()
     expect(none.pairAs.choices).toBeNull()
@@ -303,6 +313,104 @@ describe('PhonePairing in the profile modal (mode="mine")', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Pair a phone' }))
     await waitFor(() => expect(document.querySelector('[data-pair-code-text]')?.textContent).toBe(CODE.code))
     expect(body(calls.find((c) => c.url.includes('pair-code'))?.init)).toEqual({})
+  })
+
+  // 0.46.19: the owner key pairs its own login only after this computer's
+  // own check.
+  const CONFIRMING = (methods: string[], login: string | null = null) => ({
+    user: 'rosson',
+    source: 'owner-linked',
+    needsPassword: false,
+    needsConfirm: true,
+    confirm: { action: 'owner-login', secretId: 'pair:rosson', methods, login, ownerLogins: login ? 1 : 2 },
+  })
+
+  it('on a Mac the owner key says Touch ID comes first and sends the plain request', async () => {
+    handler = (url) => {
+      if (url.includes('/cli/auth/devices')) return { status: 200, body: { ok: true, devices: [], pairAs: CONFIRMING(['local-auth']) } }
+      if (url.includes('/cli/auth/device/pair-code')) return { status: 200, body: CODE }
+      throw new Error(`unexpected ${url}`)
+    }
+    render(<PhonePairing scope={SCOPE} mode="all" />)
+    await waitFor(() => expect(document.querySelector('[data-pair-confirm-here]')?.textContent).toContain('Touch ID'))
+    expect(screen.queryByLabelText('Owner login password')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Pair a phone' }))
+    await waitFor(() => expect(document.querySelector('[data-pair-code-text]')?.textContent).toBe(CODE.code))
+    expect(body(calls.find((c) => c.url.includes('pair-code'))?.init)).toEqual({})
+    expect(calls.some((c) => c.url.includes('vault/confirm')), 'the daemon asks Touch ID itself').toBe(false)
+  })
+
+  it('on a Linux server the owner key types an owner login password, traded for a confirm first', async () => {
+    handler = (url, init) => {
+      if (url.includes('/cli/auth/devices')) return { status: 200, body: { ok: true, devices: [], pairAs: CONFIRMING(['owner-login-password'], 'rosa') } }
+      if (url.includes('/cli/vault/confirm/finish')) {
+        expect(body(init)).toEqual({ action: 'owner-login', secretId: 'pair:rosson', method: 'owner-login-password', username: 'rosa', password: 'rosas pw' })
+        return { status: 200, body: { token: 'k2vc_tok', expiresIn: 60 } }
+      }
+      if (url.includes('/cli/auth/device/pair-code')) return { status: 200, body: CODE }
+      throw new Error(`unexpected ${url}`)
+    }
+    render(<PhonePairing scope={SCOPE} mode="all" />)
+    const pw = (await screen.findByLabelText('Owner login password')) as HTMLInputElement
+    expect(screen.queryByLabelText('Owner login'), 'one owner login: named by the server').toBeNull()
+    const button = screen.getByRole('button', { name: 'Pair a phone' }) as HTMLButtonElement
+    expect(button.disabled, 'waits for the password').toBe(true)
+    fireEvent.change(pw, { target: { value: 'rosas pw' } })
+    fireEvent.click(button)
+    await waitFor(() => expect(document.querySelector('[data-pair-code-text]')?.textContent).toBe(CODE.code))
+    const order = calls.map((c) => (c.url.includes('vault/confirm/finish') ? 'confirm' : c.url.includes('pair-code') ? 'code' : 'other'))
+    expect(order.filter((o) => o !== 'other')).toEqual(['confirm', 'code'])
+    expect(body(calls.find((c) => c.url.includes('pair-code'))?.init)).toEqual({ confirmToken: 'k2vc_tok' })
+  })
+
+  it('a refused owner confirm shows the reason and makes no code', async () => {
+    handler = (url) => {
+      if (url.includes('/cli/auth/devices')) return { status: 200, body: { ok: true, devices: [], pairAs: CONFIRMING(['owner-login-password'], 'rosa') } }
+      if (url.includes('/cli/vault/confirm/finish')) return { status: 403, body: { error: { code: 'confirm_failed', hint: 'that isn’t the sign-in password for login rosa' } } }
+      throw new Error(`unexpected ${url}`)
+    }
+    render(<PhonePairing scope={SCOPE} mode="all" />)
+    fireEvent.change(await screen.findByLabelText('Owner login password'), { target: { value: 'wrong' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Pair a phone' }))
+    await waitFor(() => expect(document.querySelector('[data-pair-code-error]')?.textContent).toContain('sign-in password for login rosa'))
+    expect(calls.some((c) => c.url.includes('pair-code')), 'no code without the confirm').toBe(false)
+  })
+
+  it('with no check on this server the owner key cannot make a code and says how', async () => {
+    handler = (url) => {
+      if (url.includes('/cli/auth/devices')) return { status: 200, body: { ok: true, devices: [], pairAs: CONFIRMING([]) } }
+      throw new Error(`unexpected ${url}`)
+    }
+    render(<PhonePairing scope={SCOPE} mode="all" />)
+    await waitFor(() => expect(document.querySelector('[data-pair-no-check]')?.textContent).toContain('own login'))
+    expect((screen.getByRole('button', { name: 'Pair a phone' }) as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('marks a phone paired from the owner key without a check', async () => {
+    handler = (url) => {
+      if (url.includes('/cli/auth/devices')) {
+        return {
+          status: 200,
+          body: {
+            ok: true,
+            devices: [
+              { ...PHONE, id: 'old', name: 'Old phone', username: 'ada', pairedWithPresence: false, pairAgain: true },
+              { ...PHONE, id: 'new', name: 'New phone', pairedBy: 'user:rosson', pairedWithPresence: true, pairAgain: false },
+            ],
+            pairAs: CONFIRMING(['local-auth']),
+          },
+        }
+      }
+      throw new Error(`unexpected ${url}`)
+    }
+    render(<PhonePairing scope={SCOPE} mode="all" />)
+    const old = await waitFor(() => {
+      const el = document.querySelector('[data-pair-device="old"]')
+      if (!el) throw new Error('no row yet')
+      return el as HTMLElement
+    })
+    expect(old.querySelector('[data-pair-again]')?.textContent).toContain('until ada pairs it again from their own sign-in')
+    expect(document.querySelector('[data-pair-device="new"] [data-pair-again]')).toBeNull()
   })
 
   it('an unreachable server is an answer, not a crash', async () => {

@@ -751,9 +751,13 @@ pub fn person_session(p: &Person, fresh: bool) -> Result<String, Refusal> {
     session(p, &deps(), fresh)
 }
 
-/// Drop the Sew session held under `sid` (Sew answered 401 with it: its
-/// lineage is over).
+/// Drop the Sew session held under login session `sid`, cached and kept,
+/// at once: the login ended or changed
+/// ([`crate::chat_pass::held_sessions::logins_ended`]; k2-core queues
+/// Sew's revoke of the `cu_` sid itself). The next call signs in afresh.
 pub fn forget_session(sid: &str) {
+    let one = sid_lock(sid);
+    let _one = one.lock().unwrap_or_else(|e| e.into_inner());
     drop_held(sid, &deps());
 }
 

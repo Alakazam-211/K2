@@ -1092,7 +1092,7 @@ pub fn remove_user(username: &str) -> Result<(), String> {
         }
         Ok(())
     })?;
-    revoke_user_sessions(&username);
+    revoke_user_sessions_of(&username, Some(gone_id.clone()).filter(|i| !i.is_empty()));
     // Sew S27: the login's chat grant goes, which deprovisions its
     // `k2:connect:<id>` member (as a removed App user's does).
     if !gone_id.is_empty() {
@@ -1362,6 +1362,7 @@ pub fn set_role_from(username: &str, role: Role) -> Result<Role, String> {
         if ended > 0 {
             crate::log_debug!("[connect_users] {username} is Voice & Chat only: {ended} paired phone(s) ended");
         }
+        logins_ended(&user_session_digests(&username), Some(ended_person(&username, None)));
     }
     // Voice rooms (V13): a role change is a level sync in the K2 Admin
     // Space (Owner/Admin → moderator, Member → member). The sweep plans it.
@@ -1406,6 +1407,7 @@ fn after_role_change(username: &str, before: Role, role: Role) {
         if ended > 0 {
             crate::log_debug!("[connect_users] {username} is Voice & Chat only: {ended} paired phone(s) ended");
         }
+        logins_ended(&user_session_digests(username), Some(ended_person(username, None)));
     }
     if crate::voice_preview::enabled() {
         crate::tool_hook::kick_reconcile();
@@ -2761,7 +2763,7 @@ pub fn create_device_session(
         store.sessions.push(record);
         Ok(ended)
     })?;
-    queue_sew_revokes(&ended);
+    logins_ended(&ended, (!ended.is_empty()).then(|| ended_person(&username, None)));
     Ok(token)
 }
 
@@ -2846,7 +2848,7 @@ pub fn revoke_device_session(id: &str, only_user: Option<&str>) -> Result<Option
         Ok(pos.map(|i| store.sessions.remove(i)))
     })?;
     Ok(removed.map(|rec| {
-        queue_sew_revokes(std::slice::from_ref(&rec.token_digest));
+        logins_ended(std::slice::from_ref(&rec.token_digest), Some(ended_person(&rec.username, None)));
         rec.username
     }))
 }
@@ -2859,6 +2861,12 @@ pub fn revoke_device_session(id: &str, only_user: Option<&str>) -> Result<Option
 /// delete is ever raced). Returns how many records were deleted (the
 /// kick route reports it as `revokedSessions`).
 pub fn revoke_user_sessions(username: &str) -> usize {
+    revoke_user_sessions_of(username, None)
+}
+
+/// [`revoke_user_sessions`] with the account's id when the caller knows it
+/// (a removed account's row is already gone).
+fn revoke_user_sessions_of(username: &str, user_id: Option<String>) -> usize {
     let target = normalize_username(username).unwrap_or_else(|_| username.to_string());
     let removed: Vec<String> = update_sessions_because(PushReason::Revoked, |store, _| {
         let mut gone = Vec::new();
@@ -2873,8 +2881,10 @@ pub fn revoke_user_sessions(username: &str) -> usize {
         Ok(gone)
     })
     .unwrap_or_default();
-    // K8: every ended session's chat passes (`cu_…`) end in Sew too.
-    queue_sew_revokes(&removed);
+    // K8: every ended session's chat passes (`cu_…`) end in Sew too, and
+    // the daemon drops the person's held chat sessions at once.
+    let person = ended_person(&target, user_id);
+    logins_ended(&removed, Some(person));
     removed.len()
 }
 
@@ -2907,6 +2917,65 @@ fn queue_sew_revokes(digests: &[String]) {
     }
 }
 
+/// Login sessions that ended (a logout, a revoke, a phone re-paired or
+/// unpaired) or a login that changed (removed, disabled, password set,
+/// role changed, made Voice & Chat only): what the daemon's held chat
+/// sessions must drop at once ([`set_logins_ended_hook`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LoginsEnded {
+    /// The chat-pass sids (`cu_…`) of the sessions concerned.
+    pub sids: Vec<String>,
+    /// The person, when the change is theirs (not a single logout): their
+    /// per-person held session goes too.
+    pub person: Option<EndedPerson>,
+}
+
+/// Whose login ended or changed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EndedPerson {
+    pub username: String,
+    /// The account's stable id (`k2:connect:<id>`), when it has one.
+    pub user_id: Option<String>,
+}
+
+/// The daemon's handler for [`LoginsEnded`].
+pub type LoginsEndedHook = fn(&LoginsEnded);
+
+static LOGINS_ENDED_HOOK: std::sync::RwLock<Option<LoginsEndedHook>> = std::sync::RwLock::new(None);
+
+/// Install (or clear) the handler every login end and change calls, in
+/// the same call (never on a later sweep).
+pub fn set_logins_ended_hook(f: Option<LoginsEndedHook>) {
+    *LOGINS_ENDED_HOOK.write().unwrap_or_else(|p| p.into_inner()) = f;
+}
+
+fn ended_person(username: &str, user_id: Option<String>) -> EndedPerson {
+    let user_id = user_id.or_else(|| {
+        let store = load_store().ok()?;
+        store.users.iter().find(|u| u.username == username).map(|u| u.id.clone()).filter(|i| !i.is_empty())
+    });
+    EndedPerson { username: username.to_string(), user_id }
+}
+
+/// The token digests of `username`'s stored sessions (read-only).
+fn user_session_digests(username: &str) -> Vec<String> {
+    load_sessions().map(|s| s.sessions.iter().filter(|r| r.username == username).map(|r| r.token_digest.clone()).collect()).unwrap_or_default()
+}
+
+/// Every login end and change goes through here: Sew ends the ended
+/// sessions' chat passes (K8), and the daemon's hook drops the held chat
+/// sessions of those sessions and, for a person's change, the person's own.
+fn logins_ended(digests: &[String], person: Option<EndedPerson>) {
+    queue_sew_revokes(digests);
+    if digests.is_empty() && person.is_none() {
+        return;
+    }
+    let hook = *LOGINS_ENDED_HOOK.read().unwrap_or_else(|p| p.into_inner());
+    if let Some(h) = hook {
+        h(&LoginsEnded { sids: digests.iter().map(|d| sid_from_digest(d)).collect(), person });
+    }
+}
+
 /// Log out the single session identified by `token`: delete ITS persisted
 /// record (a per-device logout). Returns the owning username when a record
 /// was actually removed, else `None` (unknown/expired token). Does NOT bump
@@ -2936,7 +3005,7 @@ pub fn logout_session(token: &str) -> Option<String> {
     .unwrap_or(None);
     if r.is_some() {
         // K8: this session's chat passes end in Sew too.
-        queue_sew_revokes(&[presented]);
+        logins_ended(&[presented], None);
     }
     r
 }

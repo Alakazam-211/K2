@@ -170,6 +170,21 @@ fn voice_deps(sew: Arc<LineageSew>, store: Arc<MemoryStore>) -> Arc<Deps> {
     })
 }
 
+fn home_deps(sew: Arc<LineageSew>, store: Arc<MemoryStore>) -> Arc<crate::home_chat::Deps> {
+    Arc::new(crate::home_chat::Deps {
+        sew,
+        mint: Arc::new(|ext: &str, sid: &str| Ok(format!("pass:{ext}:{sid}"))),
+        gateway_addr: Arc::new(|| "127.0.0.1:9".to_string()),
+        flags: Arc::new(HomeChatFeatures::default),
+        platform_ok: true,
+        feed: Arc::new(|_, _, _| Err("no feed in this test".to_string())),
+        devices: Arc::new(|_| None),
+        push_flags: Arc::new(Default::default),
+        mgmt: Arc::new(|_, p, _| Err(format!("no mgmt in this test: {p}"))),
+        store,
+    })
+}
+
 fn rooms() -> Vec<RoomRow> {
     vec![RoomRow {
         n: 1,
@@ -222,6 +237,9 @@ fn setup() -> Setup {
     let l = lane::test_lock();
     let home = crate::test_support::TempHome::new();
     lane::publish(lane::LaneState::not_applicable());
+    // A test that failed half way may have left these set.
+    k2_core::connect_users::set_logins_ended_hook(None);
+    bff::set_deps(None);
     bff::forget_all();
     follower::drop_all_as_a_restart();
     Setup { _g: g, _l: l, _home: home }
@@ -357,18 +375,7 @@ fn home_chat_keeps_its_lineage_across_a_restart() {
     let _s = setup();
     let sew = LineageSew::new(3600);
     let store = Arc::new(MemoryStore::default());
-    crate::home_chat::set_deps(Some(Arc::new(crate::home_chat::Deps {
-        sew: sew.clone(),
-        mint: Arc::new(|ext: &str, sid: &str| Ok(format!("pass:{ext}:{sid}"))),
-        gateway_addr: Arc::new(|| "127.0.0.1:9".to_string()),
-        flags: Arc::new(HomeChatFeatures::default),
-        platform_ok: true,
-        feed: Arc::new(|_, _, _| Err("no feed in this test".to_string())),
-        devices: Arc::new(|_| None),
-        push_flags: Arc::new(Default::default),
-        mgmt: Arc::new(|_, p, _| Err(format!("no mgmt in this test: {p}"))),
-        store: store.clone(),
-    })));
+    crate::home_chat::set_deps(Some(home_deps(sew.clone(), store.clone())));
     let ext = rae().ext.to_string();
     let t1 = follower::hold(&ext).token().expect("sign in");
     let t2 = follower::hold(&ext).renew_now(now()).expect("renew");
@@ -392,4 +399,99 @@ fn home_chat_keeps_its_lineage_across_a_restart() {
     assert_eq!(sew.lineages(), 2);
     teardown();
     crate::home_chat::set_deps(None);
+}
+
+// ── a held session ends with its login ───────────────────────────────
+
+const PHONE: &str = "ios-lena-1";
+
+/// Lena (a Member) on her paired phone: her voice session (`voice:<sid>`)
+/// and her Home chat session (`home:<ext>`) are held and kept. `change`
+/// ends or changes her login; both go AT ONCE (in the same call, not on
+/// the keeper's next pass), and the next call of each signs in afresh.
+fn a_login_change_drops_both_held_sessions(change: impl FnOnce()) {
+    use k2_core::connect_users;
+    let _s = setup();
+    crate::chat_pass::held_sessions::install_logins_ended_hook();
+    let sew = LineageSew::new(3600);
+    let vstore = Arc::new(MemoryStore::default());
+    let hstore = Arc::new(MemoryStore::default());
+    let d = voice_deps(sew.clone(), vstore.clone());
+    bff::set_deps(Some(d.clone()));
+    crate::home_chat::set_deps(Some(home_deps(sew.clone(), hstore.clone())));
+
+    connect_users::add_user("lena", "password123").expect("lena");
+    let id = connect_users::user_uuid("lena").expect("store").expect("an id");
+    let epoch = connect_users::live_user_epoch("lena").expect("her epoch");
+    let phone = connect_users::create_device_session("lena", epoch, PHONE, "Lena's phone", "user:lena").expect("pair");
+    let ident = crate::chat_pass::identity::connect_identity("lena", Role::Member, &id, &phone, false);
+    let ext = format!("k2:connect:{id}");
+    let lena = Person { ext: ExternalId::parse(&ident.sub).unwrap(), ident, login: "lena".into(), role: Role::Member, client: Client::Phone { name: "Lena's phone".into() } };
+    let vkey = format!("voice:{}", lena.ident.sid);
+    let hkey = format!("home:{ext}");
+
+    bff::join(&lena, "room-1", &json!({}), &rooms(), &d).expect("her room join");
+    follower::hold(&ext).token().expect("her Home chat session");
+    assert!(vstore.load(&vkey).is_some() && hstore.load(&hkey).is_some(), "both held and kept");
+    assert_eq!(sew.lineages(), 2);
+
+    change();
+    let (v, h) = (vstore.load(&vkey), hstore.load(&hkey));
+
+    // The next call of each signs in afresh (never the old token).
+    bff::join(&lena, "room-1", &json!({}), &rooms(), &d).expect("a join after");
+    follower::hold(&ext).token().expect("a Home chat call after");
+    let lineages = sew.lineages();
+    connect_users::set_logins_ended_hook(None);
+    bff::set_deps(None);
+    crate::home_chat::set_deps(None);
+    teardown();
+    assert!(v.is_none(), "voice:<sid> is gone at once");
+    assert!(h.is_none(), "home:<ext> is gone at once");
+    assert_eq!(lineages, 4, "each signed in afresh");
+}
+
+#[test]
+fn disabling_a_login_ends_its_held_sessions() {
+    a_login_change_drops_both_held_sessions(|| k2_core::connect_users::set_disabled("lena", true).expect("disable"));
+}
+
+#[test]
+fn removing_a_login_ends_its_held_sessions() {
+    a_login_change_drops_both_held_sessions(|| k2_core::connect_users::remove_user("lena").expect("remove"));
+}
+
+#[test]
+fn making_a_login_voice_and_chat_only_ends_its_held_sessions() {
+    a_login_change_drops_both_held_sessions(|| {
+        k2_core::connect_users::set_role_from("lena", Role::VoiceChat).expect("demote");
+    });
+}
+
+#[test]
+fn a_password_reset_ends_its_held_sessions() {
+    a_login_change_drops_both_held_sessions(|| k2_core::connect_users::set_password("lena", "another-password-456").expect("reset"));
+}
+
+#[test]
+fn revoking_a_logins_sessions_ends_its_held_sessions() {
+    a_login_change_drops_both_held_sessions(|| {
+        assert!(k2_core::connect_users::revoke_user_sessions("lena") >= 1);
+    });
+}
+
+#[test]
+fn re_pairing_the_phone_ends_its_held_sessions() {
+    a_login_change_drops_both_held_sessions(|| {
+        let epoch = k2_core::connect_users::live_user_epoch("lena").expect("epoch");
+        k2_core::connect_users::create_device_session("lena", epoch, PHONE, "Lena's phone", "user:lena").expect("pair again");
+    });
+}
+
+#[test]
+fn unpairing_the_phone_ends_its_held_sessions() {
+    a_login_change_drops_both_held_sessions(|| {
+        let id = k2_core::connect_users::device_sessions(Some("lena")).expect("devices")[0].id.clone();
+        assert_eq!(k2_core::connect_users::revoke_device_session(&id, Some("lena")).expect("unpair").as_deref(), Some("lena"));
+    });
 }

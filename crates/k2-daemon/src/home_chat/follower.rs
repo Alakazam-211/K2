@@ -274,6 +274,24 @@ pub fn held_people() -> Vec<String> {
     v
 }
 
+/// A login of `ext` ended or changed
+/// ([`crate::chat_pass::held_sessions::logins_ended`]): the person's held
+/// session goes at once, cached and kept, and Sew ends it (by its `hc_`
+/// sid). A follower still running (another live login) signs in afresh
+/// when it next needs a session; the supervisor releases it otherwise.
+pub fn end_held(ext: &str) {
+    let had = get(ext).is_some_and(|h| {
+        let had = h.session.lock().unwrap_or_else(|p| p.into_inner()).is_some();
+        h.forget_session();
+        had
+    });
+    let kept = sessions::restored(ext).is_some();
+    sessions::unpersist(ext);
+    if had || kept {
+        sessions::revoke(ext);
+    }
+}
+
 /// Tests: forget every held person the way a daemon restart does (no
 /// release, no revoke: the kept sessions stay in the store).
 #[cfg(test)]

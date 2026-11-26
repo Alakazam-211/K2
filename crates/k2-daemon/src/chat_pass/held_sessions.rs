@@ -19,6 +19,12 @@
 //! hour each, renewed), so it is private like K2's other stores. Entries
 //! expired for [`PRUNE_AFTER_SECS`] are dropped on every write.
 //!
+//! **Ends with its login.** Every login end or change in k2-core (logout,
+//! revoke, re-pair, unpair, removal, disable, password set, role change,
+//! Voice & Chat only) calls [`logins_ended`] in the same call: the held
+//! sessions concerned go from the cache and from here at once, and Sew
+//! ends them.
+//!
 //! **Best effort:** a failed read or write is logged and the session is
 //! still used; the cost is one more sign-in after a restart.
 
@@ -157,6 +163,46 @@ impl HeldStore for FileStore {
         let _g = FILE_LOCK.lock().unwrap_or_else(|p| p.into_inner());
         read_file().map(|m| m.into_keys().filter(|k| k.starts_with(prefix)).collect()).unwrap_or_default()
     }
+}
+
+/// A held session ends with the K2 login behind it. k2-core calls this
+/// ([`k2_core::connect_users::set_logins_ended_hook`]) in the same call as
+/// every login end or change: a logout, a revoke, a phone re-paired or
+/// unpaired, a login removed, disabled, given a new password, a new role,
+/// or made Voice & Chat only. It drops at once (not on the keeper's next
+/// pass) the voice BFF's session of each login session concerned
+/// (`voice:<sid>`; k2-core has queued Sew's revoke of each `cu_` sid) and,
+/// for a person's change, the Home chat follower's session of the person
+/// (`home:<ext>`, revoked in Sew by its `hc_` sid). The next call signs in
+/// afresh.
+pub fn logins_ended(e: &k2_core::connect_users::LoginsEnded) {
+    for sid in &e.sids {
+        crate::voice::bff::forget_session(sid);
+    }
+    if let Some(p) = &e.person {
+        for ext in person_exts(p) {
+            crate::home_chat::follower::end_held(&ext);
+        }
+    }
+}
+
+/// The external ids a person's held Home chat session can be under: their
+/// account's `k2:connect:<id>`, and `k2:owner` when the login is the
+/// owner's linked account.
+fn person_exts(p: &k2_core::connect_users::EndedPerson) -> Vec<String> {
+    let mut v = Vec::new();
+    if let Some(id) = p.user_id.as_deref().filter(|i| !i.is_empty()) {
+        v.push(format!("k2:connect:{id}"));
+    }
+    if k2_core::app_settings::load().owner_accounts.iter().any(|l| l.eq_ignore_ascii_case(&p.username)) {
+        v.push(crate::chat_pass::identity::OWNER_SUB.to_string());
+    }
+    v
+}
+
+/// Daemon boot: every login end and change drops its held sessions.
+pub fn install_logins_ended_hook() {
+    k2_core::connect_users::set_logins_ended_hook(Some(logins_ended));
 }
 
 /// An in-memory store (tests; a "restart" keeps it and drops the caches).

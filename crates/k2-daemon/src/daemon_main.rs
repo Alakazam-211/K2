@@ -756,6 +756,11 @@ async fn async_main() {
     // the scanner reads `db::shared()` at once.
     crate::apps::disk_watch::spawn();
 
+    // A held Sew session ends with its K2 login: every logout, revoke,
+    // re-pair, removal, disable, password set and role change drops it at
+    // once. Before anything below can end a login.
+    crate::chat_pass::held_sessions::install_logins_ended_hook();
+
     // Viewer role removal (prd-remove-viewer-role-v1.md RV3): rewrite any
     // stored `"role":"viewer"` account as a DISABLED Member flagged
     // `was_viewer`, bump its token epoch, and audit it. Loading already

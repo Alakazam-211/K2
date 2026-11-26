@@ -492,7 +492,9 @@ fn import(words: &[&str]) -> Result<Ask, Stop> {
 fn key_secret_name(secret: &str) -> Result<(), Stop> {
     let looks_like_key = ["eyJ", "sk_", "sb_"].iter().any(|p| secret.starts_with(p));
     let name_rule = secret.len() <= 64
-        && secret.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-'));
+        && secret
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-'));
     if !looks_like_key && name_rule {
         return Ok(());
     }

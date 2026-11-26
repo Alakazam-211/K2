@@ -750,6 +750,10 @@ mod tests {
                 // 0.46.4: a verb K2 retired answers this until its removal
                 // (k2.sources.ask until 0.47.0).
                 "retired",
+                // Card tiers (catalog v57): a changed card, and an admin
+                // card's refusal of an App user.
+                "card_changed",
+                "action_card_person_only",
                 // 0.46.4 (prd-app-caps-0464-v1 AC24/AC28): only a person
                 // answers a card.
                 "card_person_only",

@@ -14465,6 +14465,7 @@
           "title": "args",
           "type": "object",
           "properties": {},
+          "required": [],
           "additionalProperties": false
         }
       ],
@@ -14492,13 +14493,15 @@
                   "description": "choose, secret, or a sample's kind."
                 },
                 "createdAt": {
-                  "type": "integer"
+                  "type": "integer",
+                  "description": "Seconds since the epoch."
                 },
                 "expiresAt": {
                   "type": [
                     "integer",
                     "null"
-                  ]
+                  ],
+                  "description": "Seconds since the epoch; null when the card is open until answered."
                 },
                 "shownSha256": {
                   "type": [

@@ -5272,6 +5272,9 @@ mod tests {
                 // 0.46.17: calendar S1 (IF NOT EXISTS: runs again as a no-op).
                 "0316_calendar_link_s1",
                 "0318_permission_request_approvers",
+                // Card tiers (IF NOT EXISTS, and the column re-add is
+                // skipped as a duplicate: runs again as a no-op).
+                "0339_card_tiers",
             ] {
                 conn.execute("DELETE FROM _migrations WHERE name = ?1", params![m]).unwrap();
             }

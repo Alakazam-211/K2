@@ -48,9 +48,13 @@ keys = [
 # that isn't ours sets every field that names us or reaches us, and
 # [mail] postal and [phone] (the build refuses one left out). Left out on
 # purpose, so they are brand/k2's (ours): [control] (the control
-# endpoints stay ours) and [machine] (a brand may not rename those yet).
+# endpoints stay ours). [machine] home is its own (with its own bundle id
+# above, so its ids are its own); the program and unit names stay ours.
 [zones]
 label = "desk.example.invalid"
+
+[machine]
+home = ".globex-desk"
 
 [feeds]
 daemon = "https://updates.example.invalid/daemon-latest.json"

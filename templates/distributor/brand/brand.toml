@@ -102,6 +102,11 @@ keys = [
 [zones]
 label = "studio.example.invalid"
 
+# Your app's home folder in each person's home (~/.globex-studio): never
+# ours, so your app and ours never share one.
+[machine]
+home = ".globex-studio"
+
 # Where your updates come from, besides [package] update_feed: the
 # headless daemon's manifest, and the folder a release's files are in.
 [feeds]
@@ -156,5 +161,5 @@ call_name = "Globex Studio"
 
 # Left out, so they are K5's own: [control] (Connect, the certificate
 # broker, push and the relays are ours; a brand that sets [control] sets
-# all six) and [machine] (the home folder, program and unit names: a
-# brand may not rename them yet).
+# all six) and [machine]'s program and unit names. [machine] home (above)
+# is yours, like the bundle id: a brand that isn't ours sets both.

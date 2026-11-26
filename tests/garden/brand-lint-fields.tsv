@@ -48,14 +48,14 @@ update.keys	[{ role = "backup", key_id = "25B77D84DA3C24B8", pubkey = "RWS4JDzah
 update.keys	[{ role = "spare", key_id = "25B77D84DA3C24B8", pubkey = "RWS4JDzahH23JaLG/sJZ6ECPc58g2hi5jkdAVvOH/XPJXUPnFf/6A99m" }]	shape
 update.keys	[{ role = "primary", key_id = "25B77D84DA3C24B8", pubkey = "RWS4JDzahH23JaLG/sJZ6ECPc58g2hi5jkdAVvOH/XPJXUPnFf/6A99m", why = "x" }]	shape
 update.keys	[]	shape
-machine.home	".k2"	ok
-machine.home	".gy"	machine
+machine.home	".k2"	ours
+machine.home	".gy"	ok
 machine.home	"k2"	shape
 machine.binary_prefix	"k2"	ok
 machine.binary_prefix	"gy"	ok
 machine.unit_prefix	"k2"	ok
 machine.unit_prefix	"gyd"	ok
-machine.home	".gy-preview"	machine
+machine.home	".gy-preview"	ok
 machine.home	".gy-"	shape
 machine.port_offset	100	ok
 machine.port_offset	0	ok

@@ -378,6 +378,7 @@ FIELD_SHAPES = {
 # ruling, B7). look.icons joins SETS_ON_PURPOSE once something reads it;
 # until then only --hosted asks for it.
 SETS_ITS_OWN = (
+    "package.bundle_id", "machine.home",
     "names.company", "names.login", "zones.label", "links.site", "links.support_email",
     "links.contact_email", "links.repo", "links.dashboard", "links.feedback", "feeds.daemon",
     "feeds.downloads",
@@ -658,7 +659,8 @@ def field_findings(doc, ours, hosted, default):
             _, own_app = field_value(doc, "package.bundle_id")
             _, our_app = field_value(default, "package.bundle_id")
             prefix = lambda b: b[: -len(".app")] if isinstance(b, str) and b.endswith(".app") else b
-            if v != want and prefix(own_app or our_app) == prefix(our_app):
+            # A bundle id left out is its own finding (required), not this.
+            if v != want and own_app is not None and prefix(own_app) == prefix(our_app):
                 out.append((field, "machine", f"is its own ({v!r}) but [package] bundle_id makes the default brand's ids: "
                             "two homes would share launchd labels and keychain items"))
     out += control_findings(doc, doc.get("id"), ours, default.get("id"))

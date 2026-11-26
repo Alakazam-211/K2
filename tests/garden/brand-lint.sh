@@ -89,7 +89,11 @@ daemon = "https://updates.example.invalid/q8/daemon-latest.json"
 downloads = "https://updates.example.invalid/q8/download"
 
 [package]
+bundle_id = "invalid.example.q8.app"
 update_feed = "https://updates.example.invalid/q8/latest.json"
+
+[machine]
+home = ".q8"
 
 [update]
 keys = [{ role = "primary", key_id = "25B77D84DA3C24B8", pubkey = "RWS4JDzahH23JaLG/sJZ6ECPc58g2hi5jkdAVvOH/XPJXUPnFf/6A99m" }]
@@ -110,7 +114,7 @@ bundle_id = "invalid.example.q8"
 team_id = "ABCDE12345"
 push_topic = "invalid.example.q8"
 '
-REQUIRED_OWN="names.company names.login zones.label links.site links.support_email links.contact_email links.repo links.dashboard links.feedback feeds.daemon feeds.downloads package.update_feed update.keys"
+REQUIRED_OWN="package.bundle_id machine.home names.company names.login zones.label links.site links.support_email links.contact_email links.repo links.dashboard links.feedback feeds.daemon feeds.downloads package.update_feed update.keys"
 REQUIRED_SET="mail.postal phone.bundle_id phone.team_id phone.push_topic"
 brand() { # brand <folder> <id> <command> <product> [<alias>...]: names and the fields above
     bare "$@"
@@ -293,7 +297,7 @@ for f in $REQUIRED_SET; do
     [[ "$out" == *"field $f: required: is missing: a brand that isn't ours sets it on purpose (the default brand's is ours)"* ]] \
         || die "a bare brand names $f: $out"
 done
-[ "$(printf '%s\n' "$out" | grep -c ': required: ')" = 17 ] || die "a bare brand: 17 fields: $out"
+[ "$(printf '%s\n' "$out" | grep -c ': required: ')" = 19 ] || die "a bare brand: 19 fields: $out"
 [[ "$out" != *": hosted: "* ]] || die "without --hosted the hosted fields are not asked for: $out"; ok
 lint "$T/h-bare" --hosted
 [ "$rc" = 1 ] || die "a bare brand --hosted: $out"
@@ -301,7 +305,7 @@ for f in look.icons links.support_url links.terms links.privacy; do
     [[ "$out" == *"field $f: hosted: a hosted box needs it set"* ]] || die "a bare brand --hosted names $f: $out"
 done
 [ "$(printf '%s\n' "$out" | grep -c ': hosted: ')" = 4 ] || die "a bare brand --hosted: 4 more fields: $out"
-[ "$(printf '%s\n' "$out" | grep -c ': required: ')" = 17 ] || die "a bare brand --hosted: each required field once: $out"; ok
+[ "$(printf '%s\n' "$out" | grep -c ': required: ')" = 19 ] || die "a bare brand --hosted: each required field once: $out"; ok
 # System mail has no fleet-wide sender: left out, it is noreply@{server}.
 [[ "$out" != *"mail.system_from"* ]] || die "mail.system_from is not asked of a hosted brand: $out"; ok
 # A link that may not be none, and a value that is the default brand's own.
@@ -352,8 +356,10 @@ for f in $REQUIRED_OWN; do
     brand "n-ours-$i" q8 q8 "Initech Hub"
     set_field "$T/n-ours-$i/brand.toml" "${f%%.*}" "${f#*.}" "$v"
     lint "$T/n-ours-$i"
+    # Our bundle id with a home of its own also shares our ids (machine).
+    n=1; [ "$f" = package.bundle_id ] && n=2
     [ "$rc" = 1 ] && [[ "$out" == *"field $f: ours: is the default brand's own value $v: a brand that isn't ours sets its own"* ]] \
-        && [[ "$out" == *"REFUSED (1 finding(s))"* ]] || die "a brand that keeps our $f: $out"
+        && [[ "$out" == *"REFUSED ($n finding(s))"* ]] || die "a brand that keeps our $f: $out"
 done
 ok
 k2key="$(sed -n 's/.*role = "primary", key_id = "\([0-9A-F]*\)", pubkey = "\([^"]*\)".*/\1 \2/p' "$HERE/brand/k2/brand.toml")"

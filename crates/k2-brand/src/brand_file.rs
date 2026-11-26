@@ -164,8 +164,12 @@ const KEY_KEYS: &[&str] = &["role", "key_id", "pubkey"];
 /// one's default names us or reaches us (our company, our sign-in name,
 /// our zone, our site, our support and contact addresses, our source
 /// repo, our account page, our feedback form, our update feeds, our update
-/// keys). A link here may be `""` (none), which is not ours.
+/// keys), and the app's identity: its bundle id (the ids made from it:
+/// helpers, launchd labels, keychain services) and its home folder. A link
+/// here may be `""` (none), which is not ours.
 pub const SETS_ITS_OWN: &[&str] = &[
+    "package.bundle_id",
+    "machine.home",
     "names.company",
     "names.login",
     "zones.label",
@@ -575,6 +579,13 @@ fn parse(
         Some(toml::Value::Boolean(b)) => *b,
         Some(_) => return Err("cli.no_bash must be true or false".into()),
     };
+    let ours = ours_by_id(&id);
+    // A brand that isn't ours names every field it must set before any
+    // value is read: a field left out would otherwise take ours and be
+    // refused for that, not for being missing.
+    if let (Some(_), false) = (base, ours) {
+        check_not_ours_sets(&doc)?;
+    }
     let fields = parse_fields(&doc, &product, base.map(|b| &b.fields))?;
     // [package] and [update] are read by their own readers
     // (scripts/brand-values.mjs, crates/k2-release-keys; the update keys
@@ -584,7 +595,6 @@ fn parse(
     // `""` is no feed (a build that never updates itself): None here too.
     let update_feed = get_opt(&doc, "package", "update_feed", check_https)?.flatten();
     let update_keys = check_key_list(&doc, "update", "keys")?;
-    let ours = ours_by_id(&id);
     let brand = Brand {
         id,
         product,
@@ -597,7 +607,7 @@ fn parse(
         fields,
     };
     if let (Some(base), false) = (base, ours) {
-        check_not_ours(&doc, &brand, base)?;
+        check_not_ours(&brand, base)?;
     }
     Ok(brand)
 }
@@ -608,10 +618,9 @@ fn is_set(doc: &toml::Table, field: &str) -> bool {
     matches!(doc.get(table), Some(toml::Value::Table(t)) if t.contains_key(key))
 }
 
-/// A brand that isn't ours sets every field in [`SETS_ITS_OWN`] to a value
-/// that is not the default brand's (`base`), and every field in
-/// [`SETS_ON_PURPOSE`]. The first one it doesn't is named.
-fn check_not_ours(doc: &toml::Table, b: &Brand, base: &Brand) -> Result<(), String> {
+/// A brand that isn't ours sets every field in [`SETS_ITS_OWN`] and
+/// [`SETS_ON_PURPOSE`]. The first one it leaves out is named.
+fn check_not_ours_sets(doc: &toml::Table) -> Result<(), String> {
     for field in SETS_ITS_OWN {
         if !is_set(doc, field) {
             return Err(format!(
@@ -626,6 +635,13 @@ fn check_not_ours(doc: &toml::Table, b: &Brand, base: &Brand) -> Result<(), Stri
             ));
         }
     }
+    Ok(())
+}
+
+/// A brand that isn't ours sets every field in [`SETS_ITS_OWN`] to a value
+/// that is not the default brand's (`base`). The first one it doesn't is
+/// named.
+fn check_not_ours(b: &Brand, base: &Brand) -> Result<(), String> {
     let (f, o) = (&b.fields, &base.fields);
     let same = |mine: &str, theirs: &str| (mine == theirs).then(|| mine.to_string());
     let same_link = |mine: &Option<String>, theirs: &Option<String>| match (mine, theirs) {
@@ -633,6 +649,8 @@ fn check_not_ours(doc: &toml::Table, b: &Brand, base: &Brand) -> Result<(), Stri
         _ => None,
     };
     for (field, theirs) in [
+        ("package.bundle_id", same(&f.bundle_id, &o.bundle_id)),
+        ("machine.home", same(&f.home, &o.home)),
         ("names.company", same(&f.company, &o.company)),
         ("names.login", same(&f.login, &o.login)),
         ("zones.label", same(&f.label_zone, &o.label_zone)),
@@ -1918,7 +1936,10 @@ label = "ab.example.invalid"
 daemon = "https://updates.example.invalid/ab/daemon-latest.json"
 downloads = "https://updates.example.invalid/ab/download"
 [package]
+bundle_id = "invalid.example.ab.app"
 update_feed = "https://updates.example.invalid/ab/latest.json"
+[machine]
+home = ".ab"
 [update]
 keys = [{ role = "primary", key_id = "25B77D84DA3C24B8", pubkey = "RWS4JDzahH23JaLG/sJZ6ECPc58g2hi5jkdAVvOH/XPJXUPnFf/6A99m" }]
 [links]
@@ -2761,6 +2782,8 @@ call_name = "Hub Calls"
             daemon_feed: s("https://updates.example.invalid/ab/daemon-latest.json"),
             downloads: s("https://updates.example.invalid/ab/download"),
             update_feed: Some(s("https://updates.example.invalid/ab/latest.json")),
+            bundle_id: s("invalid.example.ab.app"),
+            home: s(".ab"),
             site: s("https://ab.example.invalid"),
             support_email: s("help@ab.example.invalid"),
             contact_email: s("hello@ab.example.invalid"),
@@ -2970,40 +2993,45 @@ call_name = "Hub Calls"
         .iter()
         .enumerate()
         {
-            refused(
-                &format!("machine-{i}"),
-                &format!("{GOOD}[machine]\n{key} = {other}\n"),
-                want,
-            );
+            let text = if *key == "home" {
+                good_setting("machine.home", Some(other))
+            } else {
+                good_with("[machine]\nhome = \".ab\"\n", &format!("[machine]\nhome = \".ab\"\n{key} = {other}\n"))
+            };
+            let text = if want.contains("makes the default brand's ids") {
+                text.replacen("bundle_id = \"invalid.example.ab.app\"", &format!("bundle_id = {:?}", base.bundle_id), 1)
+            } else {
+                text
+            };
+            refused(&format!("machine-{i}"), &text, want);
         }
         // A bundle id that only adds to ours still makes our prefix
         // (dev.k2.app and dev.k2 give the same labels): refused too.
         refused(
             "machine-k2-prefix",
-            &format!("{}[machine]\nhome = \".gy\"\n", GOOD.replacen("[package]\n", "[package]\nbundle_id = \"dev.k2\"\n", 1)),
+            &good_setting("machine.home", Some("\".gy\"")).replacen("bundle_id = \"invalid.example.ab.app\"", "bundle_id = \"dev.k2\"", 1),
             "makes the default brand's ids (dev.k2.*)",
         );
         // Its own home with its own ids loads, every machine name its own.
         let t = TempBrand::new(
             "machine-own",
-            Some(&format!(
-                "{}[machine]\nhome = \".gy\"\nbinary_prefix = \"gy\"\nunit_prefix = \"gyd\"\nport_offset = 4\n",
-                GOOD.replacen("[package]\n", "[package]\nbundle_id = \"com.example.gy\"\n", 1)
-            )),
+            Some(
+                &good_with("[machine]\nhome = \".ab\"\n", "[machine]\nhome = \".gy\"\nbinary_prefix = \"gy\"\nunit_prefix = \"gyd\"\nport_offset = 4\n")
+                    .replacen("bundle_id = \"invalid.example.ab.app\"", "bundle_id = \"com.example.gy\"", 1),
+            ),
         );
         let f = load(&t.file(), &default_file()).expect("loads").fields;
         assert_eq!(
             (f.home.as_str(), f.binary_prefix.as_str(), f.unit_prefix.as_str(), f.port_offset),
             (".gy", "gy", "gyd", 4)
         );
-        // The default's own values pass, with the default's ids.
-        let t = TempBrand::new(
+        // A brand that isn't ours may not keep the default's home with
+        // the default's ids either: both are ours (SETS_ITS_OWN).
+        refused(
             "machine-same",
-            Some(&format!("{GOOD}[machine]\nhome = {:?}\n", base.home)),
-        );
-        assert_eq!(
-            load(&t.file(), &default_file()).expect("loads").fields.home,
-            base.home
+            &good_setting("machine.home", Some(&format!("{:?}", base.home)))
+                .replacen("bundle_id = \"invalid.example.ab.app\"", &format!("bundle_id = {:?}", base.bundle_id), 1),
+            &format!("package.bundle_id is the default brand's own value {:?}", base.bundle_id),
         );
     }
 
@@ -3368,19 +3396,24 @@ call_name = "Hub Calls"
     /// `GOOD` with the line that sets `field` (`table.key`) taken out, or
     /// set to `value` (as TOML) when given.
     fn good_setting(field: &str, value: Option<&str>) -> String {
-        let key = field.split_once('.').expect("table.key").1;
+        let (table, key) = field.split_once('.').expect("table.key");
         let head = format!("{key} = ");
-        let line = GOOD
+        let at = GOOD.find(&format!("[{table}]\n")).unwrap_or_else(|| panic!("GOOD has [{table}]"));
+        let body = &GOOD[at..];
+        let end = body[1..].find("\n[").map(|e| e + 2).unwrap_or(body.len());
+        let in_table = &body[..end];
+        let line = in_table
             .lines()
             .find(|l| l.starts_with(&head))
             .unwrap_or_else(|| panic!("GOOD sets {field}"));
         assert_eq!(
-            GOOD.lines().filter(|l| l.starts_with(&head)).count(),
+            in_table.lines().filter(|l| l.starts_with(&head)).count(),
             1,
-            "GOOD has one {key} line"
+            "GOOD has one {key} line in [{table}]"
         );
         let to = value.map(|v| format!("{key} = {v}\n")).unwrap_or_default();
-        good_with(&format!("{line}\n"), &to)
+        let line_at = at + in_table.find(&format!("{line}\n")).expect("the line");
+        format!("{}{}{}", &GOOD[..line_at], to, &GOOD[line_at + line.len() + 1..])
     }
 
     /// A brand that isn't ours leaves out none of the fields that name us
@@ -3415,6 +3448,28 @@ call_name = "Hub Calls"
         );
     }
 
+    /// brand/xy (a partner's stand-in) sets its own bundle id and home, and
+    /// is refused without either, naming the field.
+    #[test]
+    fn a_partner_brand_sets_its_own_bundle_id_and_home() {
+        let xy_text = std::fs::read_to_string(repo("brand/xy/brand.toml")).expect("read brand/xy");
+        let xy = load(&repo("brand/xy/brand.toml"), &default_file()).expect("brand/xy loads");
+        let base = default_fields();
+        assert_ne!(xy.fields.bundle_id, base.bundle_id);
+        assert_ne!(xy.fields.home, base.home);
+        for (field, line) in [
+            ("package.bundle_id", format!("bundle_id = {:?}\n", xy.fields.bundle_id)),
+            ("machine.home", format!("home = {:?}\n", xy.fields.home)),
+        ] {
+            assert_eq!(xy_text.matches(&line).count(), 1, "brand/xy spells {field} once");
+            refused(
+                &format!("xy-without-{field}"),
+                &xy_text.replacen(&line, "", 1),
+                &format!("{field} is missing: a brand that isn't ours sets its own"),
+            );
+        }
+    }
+
     /// A brand that isn't ours may not set a field of SETS_ITS_OWN to the
     /// default brand's own value, nor carry one of its update keys. The
     /// fields of SETS_ON_PURPOSE may be ours when the brand writes them.
@@ -3435,9 +3490,17 @@ call_name = "Hub Calls"
             }
             let v = ours(field);
             assert!(!v.is_empty(), "brand/k2's {field} is a value of ours");
+            // Our bundle id with a home of its own is refused for sharing
+            // our ids (parse_fields) before this check: give it our home too.
+            let text = good_setting(field, Some(&format!("{v:?}")));
+            let text = if *field == "package.bundle_id" {
+                text.replacen("home = \".ab\"", &format!("home = {:?}", ours("machine.home")), 1)
+            } else {
+                text
+            };
             refused(
                 &format!("not-ours-ours-{i}"),
-                &good_setting(field, Some(&format!("{v:?}"))),
+                &text,
                 &format!("{field} is the default brand's own value {v:?}: a brand that isn't ours sets its own"),
             );
         }

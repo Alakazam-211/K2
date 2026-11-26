@@ -39,7 +39,9 @@
 #               no binary carries a copy of the shell CLI, as text,
 #               packed or by its hash (scripts/brand/check-no-bash.py),
 #               and the build wrote or changed no MPL-covered file
-#               (scripts/brand/check-no-mpl-touch.py, recorded before step 6)
+#               (scripts/brand/check-no-mpl-touch.py, recorded before step 6
+#               at the tag's commit and run from a copy taken then; every
+#               crate rustc compiled is proved, from the build's dep-info)
 #   8 keys      a report: the build trusts your update key and none of K5's
 #   9 check     the output is a real build of your brand, unchanged; with
 #               publish = on, step 8's report must pass
@@ -308,7 +310,10 @@ cmd_build() { # cmd_build <tag> <sha> <out> <dry>
     step 6 "build K5 $tag as $id ($C_target)"
     # The MPL-covered files as they are before your brand touches the tree;
     # step 7 refuses the build if any was written or changed.
-    python3 "$K5/scripts/brand/check-no-mpl-touch.py" before --tree "$K5" --state "$WORK/mpl-before.json" \
+    # The check runs from a copy taken now, outside the tree.
+    cp "$K5/scripts/brand/check-no-mpl-touch.py" "$WORK/check-no-mpl-touch.py"
+    python3 "$WORK/check-no-mpl-touch.py" before --tree "$K5" --list "$K5/scripts/brand/mpl-files.tsv" \
+        --commit "$K5_SHA" --state "$WORK/mpl-before.json" \
         || refuse "can't record the MPL-covered files (above)"
     export K2_BRAND_DIR="$BRAND"
     build_linux "$C_target" "$out" "$dry"
@@ -335,7 +340,9 @@ cmd_build() { # cmd_build <tag> <sha> <out> <dry>
         || refuse "a binary carries a copy of the shell CLI (above)"
     # The tag's own list of MPL-covered files: none may be written or
     # changed by a brand build (the crates against their archives).
-    python3 "$K5/scripts/brand/check-no-mpl-touch.py" check --tree "$K5" --state "$WORK/mpl-before.json" \
+    # The MPL crates this build compiles must be among the ones proved.
+    python3 "$WORK/check-no-mpl-touch.py" check --tree "$K5" --state "$WORK/mpl-before.json" \
+        --target-dir "${CARGO_TARGET_DIR:-$K5/target}" --require-built cssparser,dtoa-short,option-ext \
         || refuse "the build wrote or changed an MPL-covered file (above)"
 
     step 8 "which update keys the build trusts"

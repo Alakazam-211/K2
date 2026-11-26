@@ -28,7 +28,10 @@
 #    name planted fails judge e.
 # 5. No MPL-covered file was written or changed by any of it
 #    (scripts/brand/check-no-mpl-touch.py, its list in
-#    scripts/brand/mpl-files.tsv): recorded before step 1, checked last.
+#    scripts/brand/mpl-files.tsv): recorded before step 1 at this commit,
+#    checked last from a copy taken then, with every crate rustc compiled
+#    (the xy target's dep-info) proved, and the MPL crates this build uses
+#    required among them.
 #
 # The target folder (K2's ruling): the xy build gets a folder of its own,
 # made for this run under the node's temp directory ($TMPDIR), never the
@@ -92,7 +95,10 @@ export CARGO_TARGET_DIR="$XY_TARGET"
 export CARGO_PROFILE_DEV_DEBUG=0
 # What the MPL list's installed files hold before any brand step runs (the
 # check at the end proves the rest against git and the crate archives).
-python3 scripts/brand/check-no-mpl-touch.py before --tree "$ROOT" --state "$W/mpl-before.json"
+# The check runs from a copy taken now, outside the tree.
+cp scripts/brand/check-no-mpl-touch.py "$W/check-no-mpl-touch.py"
+python3 "$W/check-no-mpl-touch.py" before --tree "$ROOT" --list "$ROOT/scripts/brand/mpl-files.tsv" \
+    --state "$W/mpl-before.json"
 
 step "cargo check, K2_BRAND_DIR=brand/xy"
 cargo check --locked -p k2-core -p k2-client -p k2-daemon -p k2-node-proto -p k2-node \
@@ -204,7 +210,8 @@ k2-daemon|the shell CLI's first two lines, as text"
 fi
 
 step "the xy build wrote or changed no MPL-covered file (scripts/brand/mpl-files.tsv)"
-python3 scripts/brand/check-no-mpl-touch.py check --tree "$ROOT" --state "$W/mpl-before.json"
+python3 "$W/check-no-mpl-touch.py" check --tree "$ROOT" --state "$W/mpl-before.json" \
+    --target-dir "$XY_TARGET" --require-built cssparser,dtoa-short,option-ext
 
 step_done 0
 STEP_N=0

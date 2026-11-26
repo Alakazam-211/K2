@@ -213,14 +213,24 @@ for f in scripts/brand/check-no-mpl-touch.py scripts/brand/mpl-files.tsv; do
         || die "step 2's TOOLS has no $f"
 done
 step6="$(sed -n '/^    step 6 /,/^    step 7 /p' "$D")"
-[ "$(grep -n 'check-no-mpl-touch.py" before --tree "$K5" --state "$WORK/mpl-before.json"' <<< "$step6" | cut -d: -f1)" \
+grep -qxF '    cp "$K5/scripts/brand/check-no-mpl-touch.py" "$WORK/check-no-mpl-touch.py"' <<< "$step6" \
+    || die "step 6 does not take a copy of the check before the build"
+[ "$(grep -n 'python3 "$WORK/check-no-mpl-touch.py" before --tree "$K5" --list "$K5/scripts/brand/mpl-files.tsv"' <<< "$step6" | cut -d: -f1)" \
     -lt "$(grep -n 'export K2_BRAND_DIR=' <<< "$step6" | cut -d: -f1)" ] \
     || die "step 6 does not record the MPL-covered files before the brand is set"
 step7="$(sed -n '/^    step 7 /,/^    step 8 /p' "$D")"
-grep -qF 'check-no-mpl-touch.py" check --tree "$K5" --state "$WORK/mpl-before.json"' <<< "$step7" \
-    || die "step 7 does not run the no-MPL-touch check"
-grep -qF '|| refuse "the build wrote or changed an MPL-covered file (above)"' <<< "$step7" \
-    || die "step 7 does not refuse when an MPL-covered file changed"
+grep -qxF '        --commit "$K5_SHA" --state "$WORK/mpl-before.json" \' <<< "$step6" \
+    || die "step 6 does not pin the record to the tag's commit"
+# The check call, exactly: three lines, the last of them the refusal, and
+# nothing that lets a failure through.
+want='    python3 "$WORK/check-no-mpl-touch.py" check --tree "$K5" --state "$WORK/mpl-before.json" \
+        --target-dir "${CARGO_TARGET_DIR:-$K5/target}" --require-built cssparser,dtoa-short,option-ext \
+        || refuse "the build wrote or changed an MPL-covered file (above)"'
+[ "$(grep -A2 -F 'check-no-mpl-touch.py" check' <<< "$step7")" = "$want" ] \
+    || die "step 7 does not run the no-MPL-touch check and refuse on it, exactly as written"
+if sed -n '/^    step 6 /,/^    step 8 /p' "$D" | grep -F -A3 'check-no-mpl-touch.py' | grep -qE '\|\| *(true|:)|; *true'; then
+    die "a no-MPL-touch call in steps 6 to 7 lets its failure through"
+fi
 ok
 drv check v0.47.0
 [ "$rc" = 1 ] && [[ "$out" == *"ceiling-zero: REFUSED"* ]] && [[ "$out" == *"REFUSED at step 4"* ]] \

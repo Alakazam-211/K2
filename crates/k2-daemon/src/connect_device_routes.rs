@@ -928,8 +928,8 @@ mod tests {
                 assert!(r.body.contains("It can't be requested."), "{}", r.body);
             }
             k2_core::app_settings::update(json!({ "ownerAccounts": ["own_admin"] })).expect("link");
-            assert_eq!(pair_target(&Caller::OwnerToken, None).expect("linked"), "own_admin");
-            assert_eq!(pair_target(&Caller::OwnerToken, Some("OWN_ADMIN")).expect("named linked"), "own_admin");
+            assert_eq!(pair_target(&Caller::OwnerToken, None).unwrap_or_else(|r| panic!("linked: {}", r.body)), "own_admin");
+            assert_eq!(pair_target(&Caller::OwnerToken, Some("OWN_ADMIN")).unwrap_or_else(|r| panic!("named linked: {}", r.body)), "own_admin");
             for other in ["own_other", "own_member"] {
                 assert!(
                     pair_target(&Caller::OwnerToken, Some(other)).expect_err("still someone else's").body.contains("own_sign_in_required"),

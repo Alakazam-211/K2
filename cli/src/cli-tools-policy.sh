@@ -1286,11 +1286,16 @@ _cli_codex_ancestry() {
         esac
     fi
     if [ "$r_ps" = 0 ] || [ "${r_py:-3}" = 0 ]; then
-        if printf '%s\n' "$rows" | _cli_ancestry_has_shared_codex_server "$$"; then
-            _K2_ANC_STATE=shared
-        else
-            _K2_ANC_STATE=clear
-        fi
+        # The matcher exits 0 for a shared server and 1 for none. Any other
+        # exit (no awk on PATH: 127, or awk failing) means the chain was
+        # never read: broken, never clear.
+        rc=0
+        printf '%s\n' "$rows" | _cli_ancestry_has_shared_codex_server "$$" || rc=$?
+        case "$rc" in
+            0) _K2_ANC_STATE=shared ;;
+            1) _K2_ANC_STATE=clear ;;
+            *) _K2_ANC_STATE=broken ;;
+        esac
     elif [ "$r_ps" = 2 ] && [ "$r_py" = 2 ]; then
         _K2_ANC_STATE=blind
     else

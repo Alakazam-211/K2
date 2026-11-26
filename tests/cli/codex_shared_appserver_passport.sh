@@ -50,6 +50,9 @@
 #      processes with the same walk: a shared server seen only by the
 #      walk, every way refused, or an unreadable walk is refused; a plain
 #      shell is allowed.
+#  13. No awk on PATH: the chain is never read, so the walk is broken (a
+#      refusal), with a shared server above and with a clean chain, with
+#      the switch on and off.
 #
 # No daemon build; HTTP is a tiny python stub. HOME is sandboxed.
 # bash-only: reads cli/k2 as source; the parity gate skips it for the binary.
@@ -838,6 +841,57 @@ run_codex "${OFFCALL[@]}" -- msg cortana hello
 assert_absent "switch off, plain shell, real tree: no shared-server refusal" "$(cat "$WORK/err")" "shared Codex app-server"
 assert_absent "switch off, plain shell, real tree: no unchecked refusal" "$(cat "$WORK/err")" "couldn't read the processes"
 assert_contains "switch off, plain shell, real tree: sent" "$(requests)" "Bearer $SCOPED"
+
+# ── 13. No awk on PATH: the walk reads as broken ─────────────────────
+# The shell reads the chain with awk. Without it the chain was never
+# read, so the walk is broken (a refusal) even when python3 walks: with a
+# shared server above, and with a clean chain too.
+echo "== no awk on PATH =="
+mkdir -p "$WORK/noawk"
+IFS=: read -r -a path_dirs <<<"$PATH"
+for d in "${path_dirs[@]}"; do
+    [ -d "$d" ] || continue
+    for f in "$d"/*; do
+        n="${f##*/}"
+        if [ "$n" != awk ] && [ -x "$f" ] && [ ! -e "$WORK/noawk/$n" ]; then
+            ln -s "$f" "$WORK/noawk/$n"
+        fi
+    done
+done
+NOAWK_PATH="$WORK/bin:$WORK/noawk"
+assert_eq "no awk: none on that PATH" "$(PATH="$NOAWK_PATH" command -v awk || true)" ""
+assert_contains "no awk: python3 is there" "$(PATH="$NOAWK_PATH" command -v python3 || true)" "$WORK/noawk/python3"
+# A shared server above, the tab's own marker: refused, nothing sent.
+reset_logs
+set +e
+cell "${CODEX_ENV[@]}" "${CONFIRMED[@]}" PATH="$NOAWK_PATH" K2="$K2_CLI" \
+    bash -c 'exec -a "codex app-server --listen unix://" bash -c "\"\$K2\" msg cortana hello; exit \$?"' \
+    >"$WORK/out" 2>"$WORK/err"
+rc=$?
+set -e
+assert_refused "no awk, shared server above"
+assert_contains "no awk, shared server above: says it can't rule it out" "$(cat "$WORK/err")" "couldn't read the processes above this call"
+# A clean chain: still refused as broken.
+run_codex "${CONFIRMED[@]}" PATH="$NOAWK_PATH" -- msg cortana hello
+assert_refused "no awk, clean chain"
+assert_contains "no awk, clean chain: says it can't rule it out" "$(cat "$WORK/err")" "couldn't read the processes above this call"
+assert_eq "no awk, clean chain: no marker-only note" "$(note_lines)" "0"
+# The switch off: the id-tool check walks the same way and refuses.
+reset_logs
+set +e
+cell "${CODEX_ENV[@]}" "${OFFCALL[@]}" PATH="$NOAWK_PATH" K2="$K2_CLI" \
+    bash -c 'exec -a "codex app-server --listen unix://" bash -c "\"\$K2\" msg cortana hello; exit \$?"' \
+    >"$WORK/out" 2>"$WORK/err"
+rc=$?
+set -e
+assert_eq "switch off, no awk, shared server above: exit 3" "$rc" "3"
+assert_contains "switch off, no awk, shared server above: says it can't rule it out" "$(cat "$WORK/err")" "couldn't read the processes above this Codex call"
+assert_eq "switch off, no awk, shared server above: nothing sent" "$(requests)" ""
+run_codex "${OFFCALL[@]}" PATH="$NOAWK_PATH" -- msg cortana hello
+assert_eq "switch off, no awk, clean chain: exit 3" "$rc" "3"
+assert_contains "switch off, no awk, clean chain: says it can't rule it out" "$(cat "$WORK/err")" "couldn't read the processes above this Codex call"
+assert_eq "switch off, no awk, clean chain: nothing sent" "$(requests)" ""
+assert_absent "switch off, no awk, clean chain: owner token never sent" "$(requests)" "$OWNER"
 
 echo
 echo "codex_shared_appserver_passport: $pass passed, $fail failed"

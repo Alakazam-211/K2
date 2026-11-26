@@ -4,7 +4,7 @@
 
 import React, { useEffect, useState } from 'react'
 import type { SettingEntry } from '../../searchManifest'
-import { SettingDropdown, SettingsLoadState } from '../../controls/SettingControls'
+import { SETTING_ROW_HINT, SettingDropdown, SettingsLoadState } from '../../controls/SettingControls'
 import {
   COMPLIANCE_MANIFEST_DESCRIPTION,
   COMPLIANCE_PAGE_HINT,
@@ -67,7 +67,7 @@ export function ComplianceSection(): React.JSX.Element {
       <header className="min-w-0 flex flex-wrap items-start justify-between gap-3" data-settings-id="logs.compliance">
         <div className="min-w-0">
           <h2 className="type-title text-[var(--color-text-primary)]">{COMPLIANCE_PAGE_TITLE}</h2>
-          <p className="type-hint text-[var(--color-text-secondary)] mt-1 leading-relaxed max-w-[75ch]">{COMPLIANCE_PAGE_HINT}</p>
+          <p className={SETTING_ROW_HINT}>{COMPLIANCE_PAGE_HINT}</p>
         </div>
         {import.meta.env.DEV ? <DevFixturePicker /> : null}
       </header>

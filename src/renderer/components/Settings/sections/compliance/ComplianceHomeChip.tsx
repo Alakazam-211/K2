@@ -42,9 +42,11 @@ export function ComplianceHomeChip({ client: given }: { client?: ComplianceClien
         useComplianceLocation.getState().go(complianceHref({ filter: 'gap', collectors: null }))
         useSettingsStore.getState().setSection('compliance')
       }}
-      className="no-drag cursor-pointer"
+      data-k2-focus=""
+      className="flex-shrink-0 no-drag cursor-pointer outline-none"
     >
-      <Tag tone="warn" className="inline-flex items-center gap-1">
+      {/* A count in a sentence, so it keeps its case (not the tag's capitals). */}
+      <Tag tone="warn" data-case="as-written" className="gap-1">
         <ComplianceStatusGlyph status="gap" />
         {chipText(gaps)}
       </Tag>

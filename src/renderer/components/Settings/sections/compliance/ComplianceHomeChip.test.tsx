@@ -42,6 +42,9 @@ describe('Settings home chip', () => {
     expect(chip.tagName).toBe('BUTTON')
     const tag = chip.querySelector('.k2-tag')!
     expect(tag.getAttribute('data-tone')).toBe('warn')
+    // A count in a sentence keeps its case; the chip takes the shared focus ring.
+    expect(tag.getAttribute('data-case')).toBe('as-written')
+    expect(chip.hasAttribute('data-k2-focus')).toBe(true)
     expect(tag.textContent).toBe('SOC 2 readiness: 7 gaps')
     expect(tag.firstElementChild!.getAttribute('data-compliance-glyph')).toBe('gap')
     fireEvent.click(chip)

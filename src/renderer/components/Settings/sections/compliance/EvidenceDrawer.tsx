@@ -6,7 +6,7 @@
 import React, { useEffect, useState } from 'react'
 import { Button } from '@/components/ui'
 import { formatRelativeTime } from '@/lib/format-relative-time'
-import { AccessSheet } from '../AccessDialogs'
+import { AccessSheet, DIALOG_MUTED } from '../AccessDialogs'
 import { localWhen } from '../../shared/local-time'
 import type { ComplianceCheck, ComplianceClient, ComplianceEvidence, ComplianceItem, ComplianceViewerRole } from './compliance-api'
 import {
@@ -44,6 +44,9 @@ type Load =
   | { kind: 'not-found' }
   | { kind: 'error' }
   | { kind: 'ok'; evidence: ComplianceEvidence }
+
+/** A drawer line in the error ink: the read failed, or the collector did. */
+const ERROR_LINE = 'type-hint text-[var(--color-status-error-soft)] leading-relaxed'
 
 /** "26 Nov 03:12 (11h ago)": local time, age from formatRelativeTime. */
 export function whenWithAge(iso: string, now: number): string {
@@ -121,25 +124,33 @@ export function EvidenceDrawer({
       intro={target.item ? `${target.check.title} · ${target.item.subjectName}` : target.check.title}
       onClose={onClose}
       testId="compliance-evidence-drawer"
-      footer={<Button onClick={onClose}>{CLOSE}</Button>}
+      footer={
+        <Button variant="ghost" size="md" onClick={onClose}>
+          {CLOSE}
+        </Button>
+      }
     >
-      {load.kind === 'loading' ? <p className="type-hint text-[var(--color-text-secondary)]">{DRAWER_LOADING}</p> : null}
-      {load.kind === 'none' ? <p className="type-hint text-[var(--color-text-secondary)]">{DRAWER_NONE}</p> : null}
-      {load.kind === 'not-found' ? <p className="type-hint text-[var(--color-text-secondary)]">{DRAWER_NOT_FOUND}</p> : null}
-      {load.kind === 'error' ? <p className="type-hint text-[var(--color-status-error-text)]">{DRAWER_ERROR}</p> : null}
+      {load.kind === 'loading' ? <p className={DIALOG_MUTED}>{DRAWER_LOADING}</p> : null}
+      {load.kind === 'none' ? <p className={DIALOG_MUTED}>{DRAWER_NONE}</p> : null}
+      {load.kind === 'not-found' ? <p className={DIALOG_MUTED}>{DRAWER_NOT_FOUND}</p> : null}
+      {load.kind === 'error' ? (
+        <p className={ERROR_LINE} role="alert">
+          {DRAWER_ERROR}
+        </p>
+      ) : null}
       {ev ? (
         <div className="space-y-3">
           {ev.outcome !== 'ok' ? (
-            <p className="type-hint text-[var(--color-status-error-text)]" data-testid="compliance-drawer-failed">
+            <p className={ERROR_LINE} data-testid="compliance-drawer-failed">
               {ev.error ?? ev.outcome}. {COLLECTOR_DOWN}
             </p>
           ) : null}
           {stale ? (
-            <p className="type-hint text-[var(--color-text-primary)]" data-testid="compliance-drawer-stale">
+            <p className="type-hint text-[var(--color-text-primary)] leading-relaxed" data-testid="compliance-drawer-stale">
               {staleLine(stale.age, stale.limit)}
             </p>
           ) : null}
-          <dl className="grid grid-cols-[6rem_minmax(0,1fr)] gap-x-4 gap-y-1.5">
+          <dl className="grid grid-cols-[6rem_minmax(0,1fr)] gap-x-4 gap-y-1">
             <Field label={DRAWER_COLLECTED} testId="compliance-drawer-collected">
               {whenWithAge(ev.collectedAt, now)}
             </Field>
@@ -170,13 +181,13 @@ export function EvidenceDrawer({
                   </Button>
                 </>
               ) : null}
-              {!elevated && ev.rawNote ? <span className="block text-[var(--color-text-secondary)]">{ev.rawNote}</span> : null}
+              {!elevated && ev.rawNote ? <span className="block text-[var(--color-text-secondary)] mt-0.5">{ev.rawNote}</span> : null}
               {raw !== null ? <pre className="mt-1 font-mono whitespace-pre-wrap break-words" data-testid="compliance-raw">{raw}</pre> : null}
             </Field>
           </dl>
         </div>
       ) : null}
-      {fix ? <FixLine fix={fix} indent={0} /> : null}
+      {fix ? <FixLine fix={fix} /> : null}
     </AccessSheet>
   )
 }

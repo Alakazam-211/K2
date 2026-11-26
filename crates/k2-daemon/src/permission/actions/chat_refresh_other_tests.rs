@@ -359,14 +359,17 @@ fn t_ro_7_no_from_now_on_is_ever_offered() {
     let _db = k2_core::db::scoped_for_test();
     let home = crate::test_support::TempHome::new();
     k2_core::db::init_for_tests();
+    // Two askers, one card each (one asker's asks share a card in the batch
+    // window).
     let (a, _) = seed_dir(&home, "rua");
+    let (a2, _) = seed_dir(&home, "rud");
     let (b, b_path) = seed_dir(&home, "rub");
     let (b2, b2_path) = seed_dir(&home, "ruc");
     hire(&a, &b, &b_path);
-    hire(&a, &b2, &b2_path);
-    for (target, b_switch) in [(&b, false), (&b2, true)] {
+    hire(&a2, &b2, &b2_path);
+    for (a, target, b_switch) in [(&a, &b, false), (&a2, &b2, true)] {
         k2_core::workspace::settings::set_agents_can_refresh_chat(&target.id, b_switch).expect("the target's switch");
-        let asked = ask_ok(&a, ACTION, json!({ "target": target.handle, "notes": "a note" }));
+        let asked = ask_ok(a, ACTION, json!({ "target": target.handle, "notes": "a note" }));
         let id = id_of(&asked);
         let card = card_of(&asked);
         let req = row(&id);
@@ -375,12 +378,12 @@ fn t_ro_7_no_from_now_on_is_ever_offered() {
         let doc = serde_json::to_value(k2_core::overlay::get_thread_doc(&a.conv, &card).expect("read").expect("card")).expect("json");
         assert_eq!(doc["choice"]["options"], json!([{ "label": label::ALLOW }, { "label": label::DENY }]), "{doc}");
         for always in [label::ALWAYS, label::ALWAYS_CHAT_REFRESH] {
-            let (s, v) = answer_as("owner", &a, &card, json!({ "answer": always }));
+            let (s, v) = answer_as("owner", a, &card, json!({ "answer": always }));
             assert_eq!(s, "400 Bad Request", "{always}: {v}");
         }
         assert_eq!(row(&id).state, RequestState::Pending);
+        assert!(!k2_core::workspace::settings::agents_can_manage_agents(&a.id), "nothing standing was turned on");
     }
-    assert!(!k2_core::workspace::settings::agents_can_manage_agents(&a.id), "nothing standing was turned on");
 }
 
 /// The check: the asker no longer manages B (its hire retired), B is the

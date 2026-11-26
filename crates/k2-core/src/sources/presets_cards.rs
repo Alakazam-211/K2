@@ -56,7 +56,7 @@ fn box_host(b: &str) -> Result<String, SpecError> {
         && !b.contains("..")
         && b.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-' || c == b'.');
     if !ok {
-        return Err(bad(format!("'{b}' isn't a box name (a k2.dev label like ohana, or a host name)")));
+        return Err(bad(format!("'{b}' isn't a box name (a k2.dev label like node-1, or a host name)")));
     }
     Ok(if b.contains('.') { b } else { format!("{b}.{}", crate::tunnel::config::SUBDOMAIN_HOST) })
 }
@@ -96,7 +96,7 @@ fn build(name: &str, args: &BTreeMap<String, String>) -> Result<SourceSpec, Spec
                 targets.push(json!({"key": key, "url": format!("https://{host}/boot-status")}));
             }
             if targets.is_empty() {
-                return Err(bad("boxes lists at least one box: boxes=ohana,larkspur"));
+                return Err(bad("boxes lists at least one box: boxes=node-1,node-2"));
             }
             if targets.len() > super::MAX_TARGETS_PER_SOURCE {
                 return Err(bad(format!("at most {} boxes per source", super::MAX_TARGETS_PER_SOURCE)));

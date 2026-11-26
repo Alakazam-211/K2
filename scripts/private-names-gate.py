@@ -25,7 +25,8 @@ listed name (or, in the salted form, whose hash is listed) is a hit.
 The default paths are the CLI's text and everything copied from it:
 cli/text, the k5 CLI's help tables (crates/k5-cli/src/help_captured.txt,
 help_native.txt) and the CLI explorer's catalog
-(src/shared/cli-catalog.generated.json). PATH arguments (files or
+(src/shared/cli-catalog.generated.json), and WHATS_NEW.md, which the app
+shows in What's new. PATH arguments (files or
 folders, such as a brand's collected corpus) replace them.
 
 A listed name that is also a public term the CLI must print (a wire
@@ -48,7 +49,7 @@ import sys
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 DEFAULT_LIST = "~/.k2-release/private-names.salted"
 DEFAULT_PATHS = ("cli/text", "crates/k5-cli/src/help_captured.txt", "crates/k5-cli/src/help_native.txt",
-                 "src/shared/cli-catalog.generated.json")
+                 "src/shared/cli-catalog.generated.json", "WHATS_NEW.md")
 ALLOW = os.path.join(ROOT, "scripts", "private-names-allow.txt")
 SKIP_DIRS = {".git", "node_modules", "target"}
 SALTED_HEADER = re.compile(r"# k2 private names: sha256, salt ([0-9a-f]{32,})$")

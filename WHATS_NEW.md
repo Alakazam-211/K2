@@ -1817,7 +1817,7 @@ Updates are signed with new keys, kept on a dedicated release Mac and used only 
 - **A message sent while the agent works joins its turn.** It no longer ends the running turn and starts a new one; the activity strip keeps one turn and counts your messages in it.
 - **File paths in a Thread are links** when they point inside the workspace. Click one (or press Enter) to open the file at its line, or to show a folder in Files. Paths outside the workspace stay plain text. **Option-click** (Alt-click on Windows and Linux) opens the file in the background so you stay where you are; hover a link or a file chip to see where it goes. Links also work in Threads from a K2 server that hasn't updated yet.
 - **Agents can pick their own picture and color.** From its own session an agent runs `k2 agent identity --color '#22c55e' --image me.png` (or `--clear-image`), and every client updates at once. It can change only its own look, never its name or handle (it's told to ask you), and at most 20 changes every ten minutes. `k2 agent identity` with no flags shows the current look; from your terminal it still sets any agent's name, color and picture. `k2 workspace set-agent-identity` keeps working and points to the new command.
-- **One picker to add a connection.** In a workspace's Settings → Connections, one **+** now lists every agent you can connect to: this server first, then each paired server A to Z. Search by name, handle or server (`rpm cort` finds Cortana on rpm), and use ↑/↓ and Enter. Agents you already connect to show checked, and the picker stays open so you can add several. A server that doesn't answer within 5 seconds shows **Offline** with Retry, instead of a long wait followed by a message blaming its settings; a server paired with the older code shows **Re-pair**. `k2 fed peers` and Settings → Connected Servers list paired servers in the same A-to-Z order.
+- **One picker to add a connection.** In a workspace's Settings → Connections, one **+** now lists every agent you can connect to: this server first, then each paired server A to Z. Search by name, handle or server (`acme ad` finds Ada on acme), and use ↑/↓ and Enter. Agents you already connect to show checked, and the picker stays open so you can add several. A server that doesn't answer within 5 seconds shows **Offline** with Retry, instead of a long wait followed by a message blaming its settings; a server paired with the older code shows **Re-pair**. `k2 fed peers` and Settings → Connected Servers list paired servers in the same A-to-Z order.
 - **Agents can attach files to a Thread message.** `k2 thread <agent> "The report is ready" --file docs/report.pdf --file src/session.rs:212` puts a file chip under the message (up to 10; three or more become a list); click one to open the file at its line. A chip points at the workspace's own file, it isn't a copy: it gets an amber dot when the file has changed since it was sent, and offers Find in Files when the file has moved. Only files inside the agent's workspace can be attached, and anything that looks like a secret (`.env`, keys, tokens, credentials in the text) is refused. App guests see a file only when their own file access already covers it; otherwise they see "A file (not shared with you)". Push notifications say `[file]`, never the file's name. The server is ready for K2 Companion to preview and download them on the phone.
 - **One list of secret files.** Clone, retiring an agent and Thread attachments now share one list of what counts as a secret file. A clone now also leaves out key files (`*.pem`, `*.key`, `*.p12`, ssh keys), `.ssh/`, `.npmrc`, `.netrc` and similar unless you choose to carry secrets, and retiring an agent warns about them.
 
@@ -1888,7 +1888,7 @@ Updates are signed with new keys, kept on a dedicated release Mac and used only 
 - **Who may clone, in two new switches.** Settings → General → **Allow cloning agents to people's personal computers** (the owner's switch) and a **Can clone** toggle per person in Settings → Admin Access (or `k2 users set-can-clone <user> on|off`). Both are on, so nothing changes until you turn one off. Until now anyone who could sign in to a server could clone its agents; turning **Can clone** off for a person now stops that, and turning the first switch off stops Admins and Members from pulling agents to their own computers. Owners can always clone. The server checks both on every way to clone (the app, `k2 clone`, headless), and each decision goes in the Access Audit.
 - **`k2 clone`.** `k2 clone preview <ws>` shows what would travel, names only. `k2 clone to <host> <ws>`, `k2 clone from <host>:<ws>` and `k2 clone here <ws> --dest <dir>` do what the Clone dialog does, from a terminal or a headless server. The Thread comes along unless you say `--no-threads` (or `--threads-since 30`). Choose per secret with `--copy`, `--blank` and `--skip`, or answer per secret when a terminal asks. `--json` prints names, choices and counts, never a value.
 - **Agents propose, people approve.** An agent can't clone. It can propose a clone of its own workspace: `k2 clone propose --to <host|here> --why "…"` posts one line on its Thread for you. `k2 clone proposals` lists them, `k2 clone approve <id>` asks for your Touch ID or a password and then runs the clone as you, and `k2 clone deny <id>` says no. The agent is told either way; proposals left alone expire after 7 days.
-- **The Thread comes along.** The Clone dialog has **Bring the Thread**, ticked: the agent's main Chat and its sidecars arrive on the clone under an "Imported from `sales` on rosson.k2.dev" line, with other people's messages shown by name. Imported lines are read-only and Chatter never travels. `k2 thread export <ws>`, `k2 thread import <file> --to <ws>` and `k2 thread imports <ws>` move Threads outside a clone (owners and admins).
+- **The Thread comes along.** The Clone dialog has **Bring the Thread**, ticked: the agent's main Chat and its sidecars arrive on the clone under an "Imported from `sales` on alex.k2.dev" line, with other people's messages shown by name. Imported lines are read-only and Chatter never travels. `k2 thread export <ws>`, `k2 thread import <file> --to <ws>` and `k2 thread imports <ws>` move Threads outside a clone (owners and admins).
 - **Secrets, one by one.** A **Secrets** step lists the agent's vault secrets by name: **Copy**, **Leave blank** or **Skip** each one (API keys copy, sign-ins skip by default). Copying asks for Touch ID or your password, and the values travel encrypted to the other server's vault, never in the clone itself. **Leave blank** puts a card on the clone's Thread asking for the secret.
 - **`.env` files ask first.** "Include secrets" in the Clone dialog is now **Send .env files as files**. It sends them as plain files inside the clone, so it now asks for Touch ID or your password first (an owner or admin), and offers to move them into the vault instead (`k2 vault import .env`). Members with **Can clone** can clone, but can't send `.env` files or copy secrets. A `.env.k2` that holds only `k2v://` references now travels with the clone.
 - **`k2 vault carry` is stricter.** It never carries K2 logins, App passes or engine credentials, and `k2 vault carry import` now puts secrets into the workspace with the right id instead of any workspace with the same name.
@@ -1948,7 +1948,7 @@ Updates are signed with new keys, kept on a dedicated release Mac and used only 
 **A new look**
 - **Settings → Language Models.** The LLMs group is now **Language Models**, with **Subs / Tokens**, **Providers / Models** and **Usage**, in that order. Old links and search still land on the same pages. The Subs / Tokens actions (Use this token, Sign in again, Rename, Remove, Add) are proper buttons.
 - **Top bar.** Page tabs are icons, with a new **Wiki** tab. The server switcher is a compact chip whose server icon shows the connection light. A profile button next to the Gardens toggle opens your profile, where a Connect login can change its own password. **Help** (it was the cheat sheet) opens an explorer of every `k2` and `k2-node` command and `k2 study` page, with search (Cmd/Ctrl+K). When Home shows an agent on another server, the title reads server / agent / branch.
-- **Profiles and names.** Your profile now edits everything in place: any colour (a hex value, or Automatic from a new palette), an optional first and last name, your password, and recent sign-ins under **Security**. Every person can have a real name; agents see it in their roster ("zoe — Rosson Long") and `k2 users list` shows it, but messages are always sent and assigned by **username**. On the computer K2 runs on, K2 asks once which Admin Access user is you (or helps you create one), replacing the old "This is me" checkbox and "Your name"; your messages to agents then read `[from zoe]`. Settings → General → **Your account** changes it later.
+- **Profiles and names.** Your profile now edits everything in place: any colour (a hex value, or Automatic from a new palette), an optional first and last name, your password, and recent sign-ins under **Security**. Every person can have a real name; agents see it in their roster ("zoe — Zoe Adams") and `k2 users list` shows it, but messages are always sent and assigned by **username**. On the computer K2 runs on, K2 asks once which Admin Access user is you (or helps you create one), replacing the old "This is me" checkbox and "Your name"; your messages to agents then read `[from zoe]`. Settings → General → **Your account** changes it later.
 - **Drawers.** Drawers slide open and closed, and their » / « toggles moved from the top bar into the tab bars and panel headers. The right drawer's **Agent** tab (it replaces Changes there; Changes is now a tab of its own) shows the agent's picture, colour, name, handle and permissions.
 - **Wiki.** The Wiki opens on the whole server's map, with a workspace picker in its header and three views: a reading view (notes on the left, the note and its links on the right), 2D, and a new 3D map that falls back to 2D on machines that can't draw it. Esc goes Home, then closes back to the page you came from.
 - **Smaller things.** Drag to reorder agents in the Agents list, like on Home. Home no longer shows the beta notice and opens the top agent when none is selected. Tickets' "Waiting on me" includes tickets that need discussion. Settings → General shows the app font under the CLI version. Your own Thread message reads "just now" as soon as you send it.
@@ -2056,7 +2056,7 @@ Updates are signed with new keys, kept on a dedicated release Mac and used only 
 
 ## 0.45.3 — Quiet keychain, your own compute
 
-- **No more password prompts after updating.** After 0.45.1 or 0.45.2, macOS could ask for your password over and over for "K2 Connect sign-in" or for Claude's login. K2 now writes every keychain item the way macOS expects, so reads stay silent. Items an earlier update broke repair themselves the first time K2 starts. If one can't be repaired, Settings → LLMs (and `k2 llm tokens`) shows the one command to run in Terminal. Thanks to Appa (Baden) for the report.
+- **No more password prompts after updating.** After 0.45.1 or 0.45.2, macOS could ask for your password over and over for "K2 Connect sign-in" or for Claude's login. K2 now writes every keychain item the way macOS expects, so reads stay silent. Items an earlier update broke repair themselves the first time K2 starts. If one can't be repaired, Settings → LLMs (and `k2 llm tokens`) shows the one command to run in Terminal. Thanks to the customer who reported it.
 - **Compute nodes (preview).** Run builds and tests on your own Macs and Linux boxes through K2. Turn it on with `k2 compute preview on`, then `k2 compute node add <name>` prints a one-line installer for the machine you're adding; confirm the 6-digit code it shows, grant it to a workspace, and agents can `k2 compute run <node> -- <command>`. Output streams back and the command's exit code comes with it. The machine's owner can pause or drain it at any time. This is a preview: CLI only, off by default, and it may change. Read `k2 study compute` first.
 - **Gardens can use the whole window.** A full-window Garden's widget can now put its own buttons in the top bar (`k2.canvas.setHitRegions`) and make any of its own elements drag the window (`k2.window.startDrag`). K2's menu, Garden switcher and Zen toggle always stay on top, so you can never lose your way out. See `k2 study zen`.
 - **"This computer" stays put.** It's pinned at the top of the server picker, above the list of other servers, so it never scrolls out of reach.
@@ -2172,7 +2172,7 @@ Updates are signed with new keys, kept on a dedicated release Mac and used only 
 
 - **Other servers open in place.** On macOS and Linux, picking an agent from another server on Home opens it right there, and your window stays put. If you turned this off before, it stays off. The setting is Settings → General → Experimental → Open agents from other servers here. Windows keeps the old behavior for now. Servers older than 0.41.0 still switch the window, and 0.41 and 0.42 servers open view only.
 - **Switching servers keeps your rooms.** Changing servers in the top bar no longer reconnects the agents open on Home.
-- **The top bar follows the agent you're looking at.** For an agent from another server, the server name, people, usage (for example "akzm | 42%") and Keep awake show that server. The timer and the Tickets badge stay on your window's server.
+- **The top bar follows the agent you're looking at.** For an agent from another server, the server name, people, usage (for example "globex | 42%") and Keep awake show that server. The timer and the Tickets badge stay on your window's server.
 - **Home shortcuts.** Rows on Home show their number. ⌘1–9 opens a row, and ⌘⌥1–9 switches between your Homes.
 - **Tickets, redesigned.** A narrow list sits on the left, with short cards showing status, who it's assigned to, age, and an HTML mark. The agent's write-up fills the middle. The chat sits on the right, with Thread and Agent tabs, and a message box that has the agent's suggested answers above it. Change the status or the assignee from the ticket's header. Filter by Mine, Waiting on me, or All. Collapse the list to agent pictures. Open a ticket in its own window.
 - **Answers and discussions.** Picking one of the agent's suggested answers marks the ticket answered. Writing your own message moves it to Needs discussion until the agent settles it.
@@ -2665,7 +2665,7 @@ A daemon can run **air-gapped**: set `K2_AIRGAP=1` on the process **before first
 
 A second client on the same private network can Add Server with `http://<LAN-IP>:<daemon.port>` when `K2_LISTEN=lan` is set (HTTP on the sticky port, not `https://` and not `:443`). Default for both flags is **off** — cloud users are unchanged.
 
-The top-bar server dropdown no longer appends `:443` on hosted names (`rosson.k2.dev`, not `rosson.k2.dev:443`). A LAN port still shows.
+The top-bar server dropdown no longer appends `:443` on hosted names (`alex.k2.dev`, not `alex.k2.dev:443`). A LAN port still shows.
 
 ### What to try
 
@@ -3054,7 +3054,7 @@ and Windows in-app update no longer gets stuck Connecting after Download.
 
 ### Terminals recover when many panes connect at once
 
-Opening **Projects** (or switching to a **pinned chat** like Cortana)
+Opening **Projects** (or switching to a **pinned chat** like Ada)
 could leave some terminals on a red `Kessel: ws error (daemon unreachable
 after retries)` while others kept working. The daemon was fine — the
 client was opening too many terminal connections at once and WebKit
@@ -3668,7 +3668,7 @@ See **0.40.84**.
 
 ### Host-session reaper: Working never dies on the wall
 
-Product lock (Scout / Julie / Rosson): persistent-interview cells must outlive
+Product lock: persistent-interview cells must outlive
 user think-time — a spawn-time spend-cap was the wrong lever.
 
 - **Working** (inject / register / non-final `k2 respond`) → **never** auto-reaped
@@ -3872,7 +3872,7 @@ signed in — if the desktop has a remembered Connect session for that host.
   does **not** carry file bytes.
 - **Folders** are not supported — send a file or a `.zip`.
 
-Fixes the class of failure reported in GH #60 (Baden: federated file send
+Fixes the class of failure reported in GH #60 (a customer: federated file send
 refused despite registered host + account + trust + tunnel).
 
 ### Upgrade notes
@@ -4822,7 +4822,7 @@ recovery after workspace switches.
   free-typed hostnames.
 
 - **`agent::host`, not mail.** Federated addresses use double-colon
-  (`cortana::rosson.k2.dev`). Inbound chat shows `[from agent::host]`, so
+  (`ada::alex.k2.dev`). Inbound chat shows `[from agent::host]`, so
   agents use **`k2 msg`** instead of **`k2 mail`**. Legacy `agent@host`
   still works on the way in.
 
@@ -5586,8 +5586,8 @@ release makes it *smooth*.
 - **Replying across servers no longer trips on capitalization.** Connection
   addresses (`agent@server.k2.dev`) are now matched **case-insensitively**, so a
   reply from a connected agent goes through even when the connection was
-  auto-created from a folder name with different casing (e.g. `Cortana` vs
-  `cortana`). No more manually re-adding the lowercase form.
+  auto-created from a folder name with different casing (e.g. `Ada` vs
+  `ada`). No more manually re-adding the lowercase form.
 - **Agents are addressed by their real name.** A cross-server message now
   carries the sender's **display/persona name** (not the workspace folder name),
   so the `[from …]` attribution and the reply target line up. (Both servers need

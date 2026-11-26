@@ -81,7 +81,7 @@ More than one K2 server (0.46.3; the machine owner, at this machine):
   sudo k2-node servers owner --resume                    finish an owner change that stopped
   sudo k2-node servers owner --abort                     undo an owner change stuck before the node's swap (after it: --resume)
   sudo k2-node servers prune                             promote confirmed adds, drop stale ones, wipe due slots now
-  (<server> is a label, e.g. baden.k2.dev, or slot:<n>; the new server mints CODE.FP
+  (<server> is a label, e.g. node-1.k2.dev, or slot:<n>; the new server mints CODE.FP
    with `k2 compute node add <this node>`; then read it the SAS that `servers` shows)
   k2-node install-files --os linux|macos --binary PATH --home DIR --config-dir DIR --user NAME --group NAME --out DIR
   k2-node check-home <dir>        (installer: refuse a home that runs K2)
@@ -673,7 +673,7 @@ fn cmd_servers(a: &Args) -> Result<(), String> {
             Err(format!("servers {what} changes root's records (tenant users, the wipe schedule): run it with sudo"))
         }
     };
-    let server = || a.positional.get(2).cloned().ok_or("give a server: its label (baden.k2.dev) or slot:<n>");
+    let server = || a.positional.get(2).cloned().ok_or("give a server: its label (node-1.k2.dev) or slot:<n>");
     let show = |v: serde_json::Value| -> Result<(), String> {
         println!("{}", serde_json::to_string_pretty(&v).map_err(|e| e.to_string())?);
         Ok(())

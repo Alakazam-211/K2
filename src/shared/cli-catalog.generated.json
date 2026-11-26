@@ -5269,7 +5269,7 @@
    },
    {
     "noun": "servers",
-    "usage": "sudo k2-node servers prune (<server> is a label, e.g. baden.k2.dev, or slot:<n>; the new server mints CODE.FP with `k2 compute node add <this node>`; then read it the SAS that `servers` shows)",
+    "usage": "sudo k2-node servers prune (<server> is a label, e.g. node-1.k2.dev, or slot:<n>; the new server mints CODE.FP with `k2 compute node add <this node>`; then read it the SAS that `servers` shows)",
     "note": "promote confirmed adds, drop stale ones, wipe due slots now",
     "section": "More than one K2 server"
    },

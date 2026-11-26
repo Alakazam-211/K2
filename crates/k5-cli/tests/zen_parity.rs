@@ -2666,3 +2666,47 @@ fn zen_person_and_session_lines_answer_as_the_shell_does() {
         }
     }
 }
+
+/// An error the daemon already points at a guide with (`<command> zen
+/// guide …`: the daemon names the brand's command) gets no guide line of
+/// the binary's, in every brand: the binary reads the daemon's message by
+/// the brand's name. One that points nowhere gets the brand's own guide
+/// line. Runs under the xy brand too (its name says brand).
+#[test]
+fn the_daemon_s_guide_pointer_is_read_by_the_brand_s_name() {
+    let cli = k2_client::brand::CLI_NAME;
+    let rig = Rig::new("zen", "brand");
+    let body = |message: &str| {
+        format!(
+            r#"{{"ok":false,"files":["gardens/g1.toml"],"errors":[{{"file":"gardens/g1.toml","line":4,"col":2,"message":"{message}"}}]}}"#
+        )
+    };
+    let run = |message: &str| {
+        let c = case(
+            "validate, an error",
+            &["validate"],
+            &[],
+            vec![ok(leak(body(message)))],
+            owner_and_port,
+            1,
+            1,
+        );
+        let (out, log) = rig.binary(&c, false);
+        assert_eq!(out.code, Some(1), "{message:?}: {out:?}");
+        assert_eq!(log.len(), 1, "{message:?}: {log:?}");
+        format!("{}{}", out.stdout, out.stderr)
+    };
+    let pointed = run(&format!(
+        "unknown slot 'x' in band (see {cli} zen guide bands)"
+    ));
+    assert_eq!(
+        pointed.matches("zen guide").count(),
+        1,
+        "the binary added a guide line under the daemon's own: {pointed}"
+    );
+    let bare = run("unknown slot 'x' in band");
+    assert!(
+        bare.contains(&format!("{cli} zen guide")),
+        "no guide line in the brand's name: {bare}"
+    );
+}

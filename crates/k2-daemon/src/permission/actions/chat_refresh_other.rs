@@ -185,9 +185,18 @@ pub(crate) fn already_asked(other: &PermissionRequest, target: &str) -> CliRespo
 /// One open ask per target: a second `chat.refresh-other` for B, from any
 /// asker, with anything but the very same ask (the request route then answers
 /// `already_pending` with it), or while B's own `chat.refresh` is open.
-pub(crate) fn gate_ask(action: &str, workspace_id: &str, values: &Map<String, Value>, params_hash: &str) -> Result<(), CliResponse> {
+pub(crate) fn gate_ask(action: &str, workspace_id: &str, session_id: &str, values: &Map<String, Value>, params_hash: &str) -> Result<(), CliResponse> {
     if action != ACTION {
         return Ok(());
+    }
+    // The route refuses a sandboxed asker (`may_ask_for_other`); so does
+    // its card (F11).
+    if crate::chat_refresh::session_sandboxed(session_id) {
+        return Err(crate::permission::answer::named_err(
+            403,
+            crate::chat_refresh::MAIN_ONLY,
+            "a sandboxed session can't ask to refresh another workspace's chat: ask from the agent's main session",
+        ));
     }
     // A target that doesn't resolve is the check's to refuse (bad_params).
     let Ok(target) = target_of(values) else {
@@ -225,6 +234,7 @@ fn check(ctx: &Ctx) -> Check {
         return Check::Moved(format!("{} runs on {current}, a custom program, so there is no chat to refresh", target.handle));
     }
     match note_of(ctx, &target.path) {
+        Ok(Some(n)) if crate::permission::routes::secret_shaped(&n) => Check::Moved(super::chat_refresh::note_holds_secret(&ctx.workspace_handle)),
         Ok(_) => Check::Needed,
         Err(why) => Check::Moved(why),
     }

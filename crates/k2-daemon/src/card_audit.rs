@@ -504,7 +504,15 @@ pub(crate) fn switch_set_directly(caller: &crate::sidecar_routes::Caller, body: 
     let Some(ws) = v.get("workspace").and_then(Value::as_str).and_then(crate::permission::routes::workspace_id_of) else { return };
     let approver = match caller {
         crate::sidecar_routes::Caller::Owner => Approver::owner_token(),
-        crate::sidecar_routes::Caller::Login { username } => Approver::login(username),
+        // A direct switch's login: `password` only when its bound session
+        // says how it signed in; else `unknown` (the Steward's review).
+        crate::sidecar_routes::Caller::Login { username } => {
+            let mut a = Approver::login(username);
+            if bound_session().filter(|s| &s.username == username).is_none() {
+                a.auth_method = "unknown";
+            }
+            a
+        }
         crate::sidecar_routes::Caller::Shell { project_id } => Approver {
             kind: "shell",
             id: format!("shell:{project_id}"),

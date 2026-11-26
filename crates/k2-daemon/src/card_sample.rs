@@ -42,6 +42,10 @@ pub(crate) fn kind_of(choice: &k2_core::overlay::doc::ChoiceBody) -> Option<Stri
 }
 
 pub(crate) fn handle(params: &HashMap<String, String>) -> CliResponse {
+    // Only with the card tiers on (F10): off, an unknown path, as before.
+    if !k2_core::permission::gate::tiers_on() {
+        return CliResponse::not_found();
+    }
     let Some(principal) = crate::caller_workspace::principal_from_params(params) else {
         return refuse("403 Forbidden", "card_sample_agent_only", "an agent raises a sample card in its own room; a person answers it");
     };

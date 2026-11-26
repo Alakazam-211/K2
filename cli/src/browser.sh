@@ -1069,10 +1069,15 @@ if not as_json:
 cmd_thread_secret() {
     local target="" json="false" explicit_from="" name="" prompt="" dest=""
     local v_scope="" v_for="" v_delivery="" v_kind="" v_ttl="" v_once=""
-    local v_inject_dst="" v_inject_header="" v_inject_format=""
+    local v_inject_dst="" v_inject_header="" v_inject_format="" v_person=""
     while [[ $# -gt 0 ]]; do
         case "$1" in
             secret) shift ;;
+            # Card tiers: the one person (a login, or app:<app>:<id>) who
+            # may answer it. `--for` here is the site, as before.
+            --person)
+                [[ $# -ge 2 ]] || { echo "Error: --person requires a value" >&2; exit 1; }
+                v_person="$2"; shift 2 ;;
             # prd-secret-card-injection-v1: how K2 sends it (fetch only).
             # The same flags and checks as `k2 vault set`.
             --inject-dst|--inject-header|--inject-format)
@@ -1134,8 +1139,10 @@ cmd_thread_secret() {
     local from
     from="$(_thread_sender_from "$explicit_from")"
     local body
-    body=$(ADDR="$target" NAME="$name" FROM="$from" PROMPT="$prompt" V_SCOPE="$v_scope" V_FOR="$v_for" V_DELIVERY="$v_delivery" V_KIND="$v_kind" V_TTL="$v_ttl" V_ONCE="$v_once" V_IDST="$v_inject_dst" V_IFMT="$v_inject_format" python3 -c 'import json,os
+    body=$(ADDR="$target" NAME="$name" FROM="$from" PROMPT="$prompt" V_SCOPE="$v_scope" V_FOR="$v_for" V_DELIVERY="$v_delivery" V_KIND="$v_kind" V_TTL="$v_ttl" V_ONCE="$v_once" V_IDST="$v_inject_dst" V_IFMT="$v_inject_format" V_PERSON="$v_person" python3 -c 'import json,os
 obj={"addr":os.environ["ADDR"],"name":os.environ["NAME"],"from":os.environ.get("FROM","k2"),"dest":"vault"}
+if os.environ.get("V_PERSON"):
+    obj["card_for"]=os.environ["V_PERSON"]
 p=os.environ.get("PROMPT") or ""
 if p:
     obj["prompt"]=p

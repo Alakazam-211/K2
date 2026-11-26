@@ -31044,10 +31044,15 @@ if not as_json:
 cmd_thread_secret() {
     local target="" json="false" explicit_from="" name="" prompt="" dest=""
     local v_scope="" v_for="" v_delivery="" v_kind="" v_ttl="" v_once=""
-    local v_inject_dst="" v_inject_header="" v_inject_format=""
+    local v_inject_dst="" v_inject_header="" v_inject_format="" v_person=""
     while [[ $# -gt 0 ]]; do
         case "$1" in
             secret) shift ;;
+            # Card tiers: the one person (a login, or app:<app>:<id>) who
+            # may answer it. `--for` here is the site, as before.
+            --person)
+                [[ $# -ge 2 ]] || { echo "Error: --person requires a value" >&2; exit 1; }
+                v_person="$2"; shift 2 ;;
             # prd-secret-card-injection-v1: how K2 sends it (fetch only).
             # The same flags and checks as `k2 vault set`.
             --inject-dst|--inject-header|--inject-format)
@@ -31109,8 +31114,10 @@ cmd_thread_secret() {
     local from
     from="$(_thread_sender_from "$explicit_from")"
     local body
-    body=$(ADDR="$target" NAME="$name" FROM="$from" PROMPT="$prompt" V_SCOPE="$v_scope" V_FOR="$v_for" V_DELIVERY="$v_delivery" V_KIND="$v_kind" V_TTL="$v_ttl" V_ONCE="$v_once" V_IDST="$v_inject_dst" V_IFMT="$v_inject_format" python3 -c 'import json,os
+    body=$(ADDR="$target" NAME="$name" FROM="$from" PROMPT="$prompt" V_SCOPE="$v_scope" V_FOR="$v_for" V_DELIVERY="$v_delivery" V_KIND="$v_kind" V_TTL="$v_ttl" V_ONCE="$v_once" V_IDST="$v_inject_dst" V_IFMT="$v_inject_format" V_PERSON="$v_person" python3 -c 'import json,os
 obj={"addr":os.environ["ADDR"],"name":os.environ["NAME"],"from":os.environ.get("FROM","k2"),"dest":"vault"}
+if os.environ.get("V_PERSON"):
+    obj["card_for"]=os.environ["V_PERSON"]
 p=os.environ.get("PROMPT") or ""
 if p:
     obj["prompt"]=p
@@ -122872,7 +122879,9 @@ if os.environ["K2_PJ"] == "1":
     sys.exit(0 if k == "ok" and not miss else 1)
 rows, total = v.get("rows", 0), v.get("total", 0)
 un = v.get("unanchored_rows") or 0
-if k == "ok":
+if k == "ok" and v.get("anchors") != "checked":
+    print("Checked without the vault anchors (%s): %s rows, each linked to the one before, all self-reported." % ("none saved yet" if v.get("anchors") == "none" else "the vault is locked or off", rows))
+elif k == "ok":
     print("The record checks out: %s rows, each linked to the one before." % rows)
 elif k == "broken":
     print("BROKEN at row %s: that row or one before it was changed." % v.get("broken_at"))
@@ -122880,6 +122889,8 @@ elif k == "anchor_mismatch":
     print("ANCHOR MISMATCH at row %s: the record does not match what the vault kept." % (v.get("broken_at") or v.get("last_anchor_seq")))
 elif k == "truncated":
     print("TRUNCATED: rows are missing from the end (the vault kept a later row).")
+elif k == "anchors_broken":
+    print("VAULT LOG BROKEN: the vault audit log fails its check (rows were cut or changed), so the record cannot be checked against it.")
 elif k == "incomplete":
     print("Checked %s of %s rows before the time ran out; run it again." % (rows, total))
 elif k == "unavailable":
@@ -122888,7 +122899,7 @@ else:
     print("Unknown result: %s" % k)
 if v.get("last_anchor_seq") is not None:
     print("Last vault anchor: row %s. Tamper-evident up to it; %s later row%s self-reported." % (v["last_anchor_seq"], un, " is" if un == 1 else "s are"))
-elif v.get("anchors") == "none":
+elif v.get("anchors") == "none" and k != "ok":
     print("No vault anchor yet: every row is self-reported.")
 if miss:
     print("%s answer%s could not be written to the record." % (miss, "" if miss == 1 else "s"))

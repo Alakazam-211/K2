@@ -277,8 +277,12 @@ async fn a_note_changed_after_the_ask_or_a_chat_moved_makes_the_card_stale() {
     assert!(v["error"]["hint"].as_str().expect("hint").contains("gone"), "{v}");
 }
 
+/// F11 (the Steward's review): a note that looks like it holds a secret
+/// can't be shown on the card, so it is refused at the ask (it was hidden
+/// on the card and still delivered to the new chat). Bite: drop the
+/// `secret_shaped` arm in `check` and the ask makes a card.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_secret_shaped_note_stays_off_the_card() {
+async fn a_secret_shaped_note_is_refused_at_the_ask() {
     let _db = k2_core::db::scoped_for_test();
     let home = crate::test_support::TempHome::new();
     k2_core::db::init_for_tests();
@@ -286,11 +290,33 @@ async fn a_secret_shaped_note_stays_off_the_card() {
     let (ws, path) = seed_dir(&home, "crx");
     live_main(&ws, &path);
     let sha = k2_core::workspace::canonical_swap::store_refresh_note(&path, "the key is ghp_abcdefghijklmnopqrstuvwxyz0123456789").expect("kept");
-    let asked = ask_ok(&ws, json!({ "notes": sha }));
-    let vw = view(&ws, &card_of(&asked));
-    let cons = vw["consequences"].as_str().expect("c");
-    assert!(cons.contains("may hold a secret"), "{cons}");
-    assert!(!vw.to_string().contains("ghp_"), "{vw}");
+    let (s, v) = ask(&ws, json!({ "notes": sha }));
+    assert_eq!((s.as_str(), &v["error"]["code"]), ("400 Bad Request", &json!("bad_params")), "{v}");
+    assert!(v["error"]["hint"].as_str().expect("hint").contains("looks like it holds a secret"), "{v}");
+    assert!(!v.to_string().contains("ghp_"), "{v}");
+    assert!(crate::permission::store::open(Some(&ws.id)).expect("open").is_empty(), "no card");
+    end_chat(&ws);
+}
+
+/// F11: a sandboxed session is refused on the card path as the route
+/// refuses it (`chat_refresh_main_only`), with the tiers off as on. Bite:
+/// drop the `session_sandboxed` check in `gate_ask`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_sandboxed_session_cant_ask() {
+    let _db = k2_core::db::scoped_for_test();
+    let home = crate::test_support::TempHome::new();
+    k2_core::db::init_for_tests();
+    let _shim = shims(&home);
+    let (ws, path) = seed_dir(&home, "crs");
+    let sess = live_main(&ws, &path);
+    crate::chat_refresh::SANDBOXED_FOR_TESTS.with(|s| s.borrow_mut().push(sess.clone()));
+    let (s, v) = ask_from(&ws, &sess, json!({}));
+    crate::chat_refresh::SANDBOXED_FOR_TESTS.with(|s| s.borrow_mut().clear());
+    assert_eq!((s.as_str(), &v["error"]["code"]), ("403 Forbidden", &json!(crate::chat_refresh::MAIN_ONLY)), "{v}");
+    assert!(crate::permission::store::open(Some(&ws.id)).expect("open").is_empty(), "no card");
+    // The same session, not sandboxed: the ask is made.
+    ask_ok(&ws, json!({}));
+    end_chat(&ws);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

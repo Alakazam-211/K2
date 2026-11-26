@@ -135,8 +135,9 @@ pub fn run(args: &[OsString]) -> Option<Exit> {
     if crate::dashdash::wants_help(&words) {
         return None;
     }
-    // `k2 thread ask --for` (a card for one person): the shell's.
-    if words.first() == Some(&"ask") && words.contains(&"--for") {
+    // `k2 thread ask --for` and `k2 thread secret --person` (a card for
+    // one person): the shell's.
+    if (words.first() == Some(&"ask") && words.contains(&"--for")) || (words.first() == Some(&"secret") && words.contains(&"--person")) {
         return None;
     }
     if !python::family_native(python::here()) {

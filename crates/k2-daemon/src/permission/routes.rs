@@ -384,7 +384,10 @@ fn request_as(workspace_id: &str, session_id: &str, body: &Map<String, Value>, a
             format!("{action_id} is {}'s own card for the owner's terminal; an agent never asks for it. It can't be requested.", k2_core::brand::PRODUCT_NAME),
         );
     }
-    let Some(registered) = present::find_action(action_id) else {
+    // `chat.refresh-other` is a card tier action: with the tiers off it is
+    // asked for as before it existed (F10).
+    let tier_only = action_id == super::actions::chat_refresh_other::REFRESH_OTHER.id && !k2_core::permission::gate::tiers_on();
+    let Some(registered) = present::find_action(action_id).filter(|_| !tier_only) else {
         if let Some(r) = not_cardable(action_id) {
             return r;
         }
@@ -423,7 +426,7 @@ fn request_as(workspace_id: &str, session_id: &str, body: &Map<String, Value>, a
     if let Err(r) = super::actions::chat_refresh::gate_ask(spec.id, workspace_id, session_id, audit_as.is_some(), &params_hash(&values)) {
         return r;
     }
-    if let Err(r) = super::actions::chat_refresh_other::gate_ask(spec.id, workspace_id, &values, &params_hash(&values)) {
+    if let Err(r) = super::actions::chat_refresh_other::gate_ask(spec.id, workspace_id, session_id, &values, &params_hash(&values)) {
         return r;
     }
     match (registered.check)(&ctx) {

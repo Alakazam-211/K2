@@ -110,6 +110,8 @@ fn kept_note(path: &str, sha: &str) -> std::path::PathBuf {
 #[test]
 fn the_action_is_admin_once_by_click_with_one_wall() {
     let _db = k2_core::db::scoped_for_test();
+    // A card tier action (F10).
+    let _tiers = k2_core::test_env::EnvVar::set(k2_core::permission::ENV_TIERS_FORCE_ON, "1");
     let r = super::super::find(ACTION).expect("registered");
     k2_core::permission::catalog::validate(r.spec).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(ACTION, "chat.refresh-other");
@@ -132,6 +134,8 @@ fn the_action_is_admin_once_by_click_with_one_wall() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn t_ro_1_a_hirer_asks_and_an_admin_allow_refreshes_the_hire() {
     let _db = k2_core::db::scoped_for_test();
+    // A card tier action (F10).
+    let _tiers = k2_core::test_env::EnvVar::set(k2_core::permission::ENV_TIERS_FORCE_ON, "1");
     let home = crate::test_support::TempHome::new();
     k2_core::db::init_for_tests();
     let _shim = shims(&home);
@@ -193,6 +197,8 @@ async fn t_ro_1_a_hirer_asks_and_an_admin_allow_refreshes_the_hire() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn t_ro_2_an_agent_that_may_manage_agents_asks_the_same_way() {
     let _db = k2_core::db::scoped_for_test();
+    // A card tier action (F10).
+    let _tiers = k2_core::test_env::EnvVar::set(k2_core::permission::ENV_TIERS_FORCE_ON, "1");
     let home = crate::test_support::TempHome::new();
     k2_core::db::init_for_tests();
     let _shim = shims(&home);
@@ -233,6 +239,8 @@ async fn t_ro_2_an_agent_that_may_manage_agents_asks_the_same_way() {
 #[test]
 fn t_ro_3_a_non_manager_or_a_manager_without_admin_cards_cant_ask() {
     let _db = k2_core::db::scoped_for_test();
+    // A card tier action (F10).
+    let _tiers = k2_core::test_env::EnvVar::set(k2_core::permission::ENV_TIERS_FORCE_ON, "1");
     let home = crate::test_support::TempHome::new();
     k2_core::db::init_for_tests();
     let (a, _) = seed_dir(&home, "rna");
@@ -277,6 +285,8 @@ fn t_ro_3_a_non_manager_or_a_manager_without_admin_cards_cant_ask() {
 #[test]
 fn t_ro_4_a_member_cant_allow_it() {
     let _db = k2_core::db::scoped_for_test();
+    // A card tier action (F10).
+    let _tiers = k2_core::test_env::EnvVar::set(k2_core::permission::ENV_TIERS_FORCE_ON, "1");
     let home = crate::test_support::TempHome::new();
     k2_core::db::init_for_tests();
     let (a, _) = seed_dir(&home, "rqa");
@@ -296,6 +306,8 @@ fn t_ro_4_a_member_cant_allow_it() {
 #[test]
 fn t_ro_5_one_open_ask_per_target() {
     let _db = k2_core::db::scoped_for_test();
+    // A card tier action (F10).
+    let _tiers = k2_core::test_env::EnvVar::set(k2_core::permission::ENV_TIERS_FORCE_ON, "1");
     let home = crate::test_support::TempHome::new();
     k2_core::db::init_for_tests();
     let (a, _) = seed_dir(&home, "rsa");
@@ -326,11 +338,42 @@ fn t_ro_5_one_open_ask_per_target() {
     assert_eq!(v["error"]["open"], own["id"], "{v}");
 }
 
+/// F11: a sandboxed asker is refused on the card path as the route refuses
+/// it, and a secret-shaped note is refused at the ask (it would be hidden
+/// on the card and still delivered). Bites: drop either check.
+#[test]
+fn a_sandboxed_asker_or_a_secret_note_cant_ask() {
+    let _db = k2_core::db::scoped_for_test();
+    // A card tier action (F10).
+    let _tiers = k2_core::test_env::EnvVar::set(k2_core::permission::ENV_TIERS_FORCE_ON, "1");
+    let home = crate::test_support::TempHome::new();
+    k2_core::db::init_for_tests();
+    let (a, _) = seed_dir(&home, "rza");
+    let (b, b_path) = seed_dir(&home, "rzb");
+    hire(&a, &b, &b_path);
+    let sess = format!("sess-{}", &a.id[..8]);
+    crate::chat_refresh::SANDBOXED_FOR_TESTS.with(|s| s.borrow_mut().push(sess.clone()));
+    let (s, v) = ask(&a, ACTION, json!({ "target": b.handle, "notes": "a plain note" }));
+    crate::chat_refresh::SANDBOXED_FOR_TESTS.with(|s| s.borrow_mut().clear());
+    assert_eq!((s.as_str(), &v["error"]["code"]), ("403 Forbidden", &json!(crate::chat_refresh::MAIN_ONLY)), "{v}");
+
+    // The kept note (a hash on the card), as `k2 agent refresh` keeps it.
+    let sha = k2_core::workspace::canonical_swap::store_refresh_note(&b_path, "the key is ghp_abcdefghijklmnopqrstuvwxyz0123456789").expect("kept");
+    let (s, v) = ask(&a, ACTION, json!({ "target": b.handle, "notes": sha }));
+    assert_eq!((s.as_str(), &v["error"]["code"]), ("400 Bad Request", &json!("bad_params")), "{v}");
+    assert!(v["error"]["hint"].as_str().expect("hint").contains("looks like it holds a secret"), "{v}");
+    assert!(!v.to_string().contains("ghp_"), "{v}");
+    assert!(open_for_target(&b.id).expect("open").is_empty(), "no card");
+    ask_ok(&a, ACTION, json!({ "target": b.handle, "notes": "a plain note" }));
+}
+
 /// T-RO-6: B's kept note changed after the ask: stale at the click, nothing
 /// restarted.
 #[test]
 fn t_ro_6_a_changed_note_makes_the_card_stale() {
     let _db = k2_core::db::scoped_for_test();
+    // A card tier action (F10).
+    let _tiers = k2_core::test_env::EnvVar::set(k2_core::permission::ENV_TIERS_FORCE_ON, "1");
     let home = crate::test_support::TempHome::new();
     k2_core::db::init_for_tests();
     let _shim = shims(&home);
@@ -357,6 +400,8 @@ fn t_ro_6_a_changed_note_makes_the_card_stale() {
 #[test]
 fn t_ro_7_no_from_now_on_is_ever_offered() {
     let _db = k2_core::db::scoped_for_test();
+    // A card tier action (F10).
+    let _tiers = k2_core::test_env::EnvVar::set(k2_core::permission::ENV_TIERS_FORCE_ON, "1");
     let home = crate::test_support::TempHome::new();
     k2_core::db::init_for_tests();
     // Two askers, one card each (one asker's asks share a card in the batch
@@ -391,6 +436,8 @@ fn t_ro_7_no_from_now_on_is_ever_offered() {
 #[test]
 fn the_check_follows_the_manager_and_the_target() {
     let _db = k2_core::db::scoped_for_test();
+    // A card tier action (F10).
+    let _tiers = k2_core::test_env::EnvVar::set(k2_core::permission::ENV_TIERS_FORCE_ON, "1");
     let home = crate::test_support::TempHome::new();
     k2_core::db::init_for_tests();
     let (a, _) = seed_dir(&home, "rva");

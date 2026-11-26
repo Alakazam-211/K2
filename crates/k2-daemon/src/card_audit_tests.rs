@@ -41,6 +41,7 @@ fn shown_hashes_are_the_canonical_objects() {
         once: false,
         closed_as: None,
         close_reason: None,
+        card_for: None,
     };
     assert_eq!(
         shown_secret(&s),
@@ -123,4 +124,24 @@ fn t_aud_11_how_the_approver_signed_in() {
     let g = Approver::guest(&pass);
     assert_eq!((g.kind, g.id.as_str(), g.name.as_deref(), g.auth_method), ("app_user", "app:shop:p-77", None, "app_session"));
     assert_eq!(surface(None, &g), ("app".to_string(), "observed"));
+
+    // A direct switch change by a login: `password` with its bound
+    // session, `unknown` without one (never a guessed `password`).
+    let ws = uuid::Uuid::new_v4().to_string();
+    {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        conn.execute("INSERT INTO projects (id, name, path, handle) VALUES (?1, 'swauth', '/tmp/swauth', 'swauth')", rusqlite::params![ws]).expect("seed");
+    }
+    let caller = crate::sidecar_routes::Caller::Login { username: "dana".into() };
+    let body = serde_json::json!({ "workspace": ws, "toggle": "chat_refresh", "value": true }).to_string();
+    let last = || {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        k2_core::card_answers::page(&conn, &k2_core::card_answers::Filter { limit: 500, workspace: Some(ws.clone()), ..Default::default() }).expect("page").pop().expect("a row").data
+    };
+    switch_set_directly(&caller, body.as_bytes(), &HashMap::new());
+    assert_eq!((last().event.as_str(), last().auth_method.as_str()), ("set_directly", "unknown"));
+    with_presented_token(Some(password.as_str()), || switch_set_directly(&caller, body.as_bytes(), &HashMap::new()));
+    assert_eq!(last().auth_method, "password");
 }

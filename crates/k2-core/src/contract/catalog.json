@@ -13037,7 +13037,7 @@
             "cards": {
               "type": "integer",
               "minimum": 0,
-              "description": "3: the card tiers view (cardTier, cardKind, shownSha256, cardFor, canAnswer; an admin card as a stub that names nothing). Without it, cards as before."
+              "description": "3: the card tiers view (cardTier, cardKind, shownSha256, cardFor, canAnswer; an admin card as a stub that names nothing). A card with no cardFor can be answered by anyone in the room who may answer cards. Without it, cards as before."
             }
           },
           "required": [
@@ -14802,7 +14802,7 @@
             "cards": {
               "type": "integer",
               "minimum": 0,
-              "description": "3: the card tiers view (cardTier, cardKind, shownSha256, cardFor, canAnswer; an admin card as a stub that names nothing). Without it, cards as before."
+              "description": "3: the card tiers view (cardTier, cardKind, shownSha256, cardFor, canAnswer; an admin card as a stub that names nothing). A card with no cardFor can be answered by anyone in the room who may answer cards. Without it, cards as before."
             }
           },
           "required": [
@@ -15185,7 +15185,7 @@
             "cards": {
               "type": "integer",
               "minimum": 0,
-              "description": "3: the card tiers view (cardTier, cardKind, shownSha256, cardFor, canAnswer; an admin card as a stub that names nothing). Without it, cards as before."
+              "description": "3: the card tiers view (cardTier, cardKind, shownSha256, cardFor, canAnswer; an admin card as a stub that names nothing). A card with no cardFor can be answered by anyone in the room who may answer cards. Without it, cards as before."
             }
           },
           "required": [
@@ -16117,7 +16117,7 @@
             "cards": {
               "type": "integer",
               "minimum": 0,
-              "description": "3: the card tiers view (cardTier, cardKind, shownSha256, cardFor, canAnswer; an admin card as a stub that names nothing). Without it, cards as before."
+              "description": "3: the card tiers view (cardTier, cardKind, shownSha256, cardFor, canAnswer; an admin card as a stub that names nothing). A card with no cardFor can be answered by anyone in the room who may answer cards. Without it, cards as before."
             }
           },
           "required": [

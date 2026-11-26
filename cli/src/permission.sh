@@ -313,7 +313,9 @@ if os.environ["K2_PJ"] == "1":
     sys.exit(0 if k == "ok" and not miss else 1)
 rows, total = v.get("rows", 0), v.get("total", 0)
 un = v.get("unanchored_rows") or 0
-if k == "ok":
+if k == "ok" and v.get("anchors") != "checked":
+    print("Checked without the vault anchors (%s): %s rows, each linked to the one before, all self-reported." % ("none saved yet" if v.get("anchors") == "none" else "the vault is locked or off", rows))
+elif k == "ok":
     print("The record checks out: %s rows, each linked to the one before." % rows)
 elif k == "broken":
     print("BROKEN at row %s: that row or one before it was changed." % v.get("broken_at"))
@@ -321,6 +323,8 @@ elif k == "anchor_mismatch":
     print("ANCHOR MISMATCH at row %s: the record does not match what the vault kept." % (v.get("broken_at") or v.get("last_anchor_seq")))
 elif k == "truncated":
     print("TRUNCATED: rows are missing from the end (the vault kept a later row).")
+elif k == "anchors_broken":
+    print("VAULT LOG BROKEN: the vault audit log fails its check (rows were cut or changed), so the record cannot be checked against it.")
 elif k == "incomplete":
     print("Checked %s of %s rows before the time ran out; run it again." % (rows, total))
 elif k == "unavailable":
@@ -329,7 +333,7 @@ else:
     print("Unknown result: %s" % k)
 if v.get("last_anchor_seq") is not None:
     print("Last vault anchor: row %s. Tamper-evident up to it; %s later row%s self-reported." % (v["last_anchor_seq"], un, " is" if un == 1 else "s are"))
-elif v.get("anchors") == "none":
+elif v.get("anchors") == "none" and k != "ok":
     print("No vault anchor yet: every row is self-reported.")
 if miss:
     print("%s answer%s could not be written to the record." % (miss, "" if miss == 1 else "s"))

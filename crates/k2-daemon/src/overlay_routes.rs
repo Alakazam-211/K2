@@ -2299,7 +2299,7 @@ fn handle_ask(params: &HashMap<String, String>, session_author: &str) -> CliResp
         return e;
     }
     // `--for` (prd-permission-card-tiers-v1 §5): one person, checked now.
-    let card_for = match opt_param(params, "for") {
+    let card_for = match opt_param(params, "for").filter(|_| k2_core::permission::gate::tiers_on()) {
         Some(f) => match crate::card_for::resolve(&f, &resolved.project_id) {
             Ok(cf) => Some(cf),
             Err(r) => return r,
@@ -2409,6 +2409,16 @@ fn handle_secret(params: &HashMap<String, String>, session_author: &str) -> CliR
     card_names(&vault, &resolved, session_id.as_deref(), name.trim(), &mut proposal);
     if let Some(r) = refuse_if_imported(&resolved, None) {
         return r;
+    }
+    // A secret card for one person (`card_for`, prd-permission-card-tiers-v1
+    // §5; the route's `for` is the site): only with the card tiers on.
+    if k2_core::permission::gate::tiers_on() {
+        if let Some(f) = opt_param(params, "card_for") {
+            match crate::card_for::resolve(&f, &resolved.project_id) {
+                Ok(cf) => proposal.card_for = Some(cf),
+                Err(r) => return r,
+            }
+        }
     }
     let principal = crate::caller_workspace::principal_from_params(params);
     // From the credential, never the body ([`thread_sender`]).
@@ -3219,6 +3229,18 @@ fn answer_secret_card(params: &HashMap<String, String>, resolved: &ResolvedOverl
         Ok(c) => c,
         Err(r) => return r,
     };
+    // A secret card for one person is answered by them only (P2).
+    if let Some(cf) = before.as_ref().and_then(|d| d.secret.as_ref()).and_then(|s| s.card_for.as_ref()) {
+        let skin = request_skin();
+        let viewer = crate::permission::view::viewer_of_login(if crate::session_author::is_owner_token(session_author) { "owner" } else { session_author });
+        let looker = match skin.as_ref() {
+            Some(p) => crate::card_view::Looker::Guest { pass: p, room: &resolved.project_id },
+            None => crate::card_view::Looker::Person(&viewer),
+        };
+        if !crate::card_for::matches(cf, looker) {
+            return crate::card_for::not_for_you();
+        }
+    }
     // The Thread moved with its cards (a provider picked its own id) when the
     // card is in this Thread under another key: it is this chat's card.
     let in_this_thread = req.conversation == resolved.conversation_id || overlay::card_is_secret(&resolved.conversation_id, card_id).unwrap_or(false);
@@ -3391,6 +3413,11 @@ fn answer_secret_card(params: &HashMap<String, String>, resolved: &ResolvedOverl
             None => crate::card_audit::asked_by_agent(&mut row, &resolved.project_id),
         }
         row.asked_by_session_id = req.session_id.clone();
+        if let Some(cf) = before.as_ref().and_then(|d| d.secret.as_ref()).and_then(|s| s.card_for.as_ref()) {
+            let (k, id) = crate::card_for::asked_for(cf);
+            row.asked_for_kind = Some(k.into());
+            row.asked_for_id = Some(id);
+        }
         row.card_id = Some(card_id.to_string());
         row.request_id = Some(card_id.to_string());
         row.conversation_id = Some(resolved.conversation_id.clone());
@@ -5675,7 +5702,9 @@ pub fn dispatch(path: &str, params: &HashMap<String, String>) -> Option<CliRespo
         "/cli/chatter" => handle_get_chatter(params),
         "/cli/chatterlog" => handle_get_chatterlog(params),
         "/cli/thread/post" | "/cli/thread/ask" | "/cli/thread/secret" | "/cli/thread/answer"
-        | "/cli/thread/void" | crate::card_sample::ROUTE | catchup::ROUTE | message_delete::ROUTE | notice_resend::ROUTE => CliResponse::method_not_allowed(),
+        | "/cli/thread/void" | catchup::ROUTE | message_delete::ROUTE | notice_resend::ROUTE => CliResponse::method_not_allowed(),
+        // A card tier route (F10): off, unknown as before.
+        crate::card_sample::ROUTE if k2_core::permission::gate::tiers_on() => CliResponse::method_not_allowed(),
         _ => return None,
     };
     Some(resp)

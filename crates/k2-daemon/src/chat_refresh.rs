@@ -100,7 +100,11 @@ pub(crate) fn manages(asker: &str, target: &str) -> Option<Manages> {
 /// May this passport ask a person to refresh `target` (another workspace)?
 /// Not sandboxed, it manages `target`, and its admin cards are on.
 fn may_ask_for_other(agent: &AgentCaller, target: &str) -> bool {
-    !agent.sandboxed && k2_core::permission::gate::enabled_for(&agent.project_id) && manages(&agent.project_id, target).is_some()
+    // A card tier action (F10): with the tiers off, `other_workspace` as before.
+    k2_core::permission::gate::tiers_on()
+        && !agent.sandboxed
+        && k2_core::permission::gate::enabled_for(&agent.project_id)
+        && manages(&agent.project_id, target).is_some()
 }
 
 #[derive(serde::Deserialize)]
@@ -194,6 +198,26 @@ fn agent_may_refresh(agent: &AgentCaller, project_id: &str) -> Result<bool, CliR
         ));
     }
     Ok(k2_core::workspace::settings::agents_can_refresh_chat(project_id))
+}
+
+/// Is this session a microVM sandbox? The card paths ask it of the asking
+/// session, as the route asks it of the passport's (a sandboxed session
+/// is refused both ways, F11). A session no longer in the map can't be a
+/// live sandbox (as `vault_run_routes` reads it).
+pub(crate) fn session_sandboxed(session_id: &str) -> bool {
+    #[cfg(test)]
+    if SANDBOXED_FOR_TESTS.with(|s| s.borrow().iter().any(|x| x == session_id)) {
+        return true;
+    }
+    k2_core::session::SessionId::parse(session_id)
+        .and_then(|id| crate::v2_session_map::lookup_by_session_id(&id))
+        .is_some_and(|s| matches!(s.sandbox, k2_core::terminal::SandboxSpec::Microvm))
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Tests: session ids that read as sandboxed on this thread.
+    pub(crate) static SANDBOXED_FOR_TESTS: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
 /// The refusal an agent gets with the switch off. With cards on for it, its

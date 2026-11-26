@@ -104,7 +104,7 @@ pub(crate) fn can_answer_at(doc: &OverlayDoc, tier: &str, kind: &str, looker: Lo
         return (false, Some(why));
     }
     // `--for`: one person (or a room's App users) answers it.
-    if let Some(cf) = doc.choice.as_ref().and_then(|c| c.card_for.as_ref()) {
+    if let Some(cf) = card_for_of(doc) {
         if !crate::card_for::matches(cf, looker) {
             return (false, Some("not_for_you"));
         }
@@ -135,6 +135,11 @@ pub(crate) fn stubbed(doc: &OverlayDoc, looker: Looker<'_>) -> bool {
         (Some(("admin", _)), Looker::Person(v)) => !is_admin(v),
         _ => false,
     }
+}
+
+/// Who a card is for (a choice's or a secret's `for`), if anyone.
+pub(crate) fn card_for_of(doc: &OverlayDoc) -> Option<&k2_core::overlay::doc::CardFor> {
+    doc.choice.as_ref().and_then(|c| c.card_for.as_ref()).or_else(|| doc.secret.as_ref().and_then(|s| s.card_for.as_ref()))
 }
 
 /// The stub doc: the same `id`, nothing that names anything.
@@ -173,7 +178,7 @@ pub(crate) fn decorate_at(out: &mut Value, doc: &OverlayDoc, looker: Looker<'_>,
     o.insert("cardTier".into(), json!(tier));
     o.insert("cardKind".into(), json!(kind));
     o.insert("shownSha256".into(), json!(crate::card_audit::shown_of_doc(doc)));
-    o.insert("cardFor".into(), json!(doc.choice.as_ref().and_then(|c| c.card_for.as_ref())));
+    o.insert("cardFor".into(), json!(card_for_of(doc)));
     o.insert("canAnswer".into(), json!(can));
     if let Some(w) = why {
         o.insert("canAnswerWhy".into(), json!(w));

@@ -185,6 +185,10 @@ pub struct SecretBody {
     /// As [`ChoiceBody::close_reason`].
     #[serde(default, rename = "closeReason", skip_serializing_if = "Option::is_none")]
     pub close_reason: Option<String>,
+    /// As [`ChoiceBody::card_for`]: the one person who may answer it
+    /// (`k2 thread secret --person`), listed only to them.
+    #[serde(default, rename = "for", skip_serializing_if = "Option::is_none")]
+    pub card_for: Option<CardFor>,
 }
 
 /// How a secret card says K2 sends the secret: the vault's injection
@@ -213,6 +217,8 @@ pub struct SecretProposal {
     /// `--once`: a one-time code, read once with `k2 vault file`, then
     /// deleted (prd-vault-for-agents-v1 §3.5).
     pub once: bool,
+    /// The one person the card is for ([`SecretBody::card_for`]).
+    pub card_for: Option<CardFor>,
 }
 
 /// A Thread post a Garden widget sent for the person (prd-zen-user-widgets-v2
@@ -1224,6 +1230,7 @@ impl OverlayDoc {
                 once: proposal.once,
                 closed_as: None,
                 close_reason: None,
+                card_for: proposal.card_for,
             }),
             widget: None,
             design: None,

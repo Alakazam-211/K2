@@ -164,6 +164,14 @@ pub(crate) fn gate_ask(action: &str, workspace_id: &str, session_id: &str, filed
             concat!("only the workspace's main session can ask to refresh the chat. A new sidecar knows nothing of this chat, so write a handover to a file first, then ask your main session (`", cli_name!(), " msg <workspace>`) to stop you and open a sidecar under a new name with `--brief <file>`. `", cli_name!(), " sidecar new` on the same name resumes this chat.").to_string(),
         ));
     }
+    // The route refuses a sandboxed session; so does its card (F11).
+    if crate::chat_refresh::session_sandboxed(session_id) {
+        return Err(refuse(
+            "403 Forbidden",
+            crate::chat_refresh::MAIN_ONLY,
+            "a sandboxed session can't refresh a chat, on a card or itself: ask from the agent's main session".to_string(),
+        ));
+    }
     let open = crate::permission::store::open(Some(workspace_id)).map_err(|e| refuse("500 Internal Server Error", "db", e))?;
     if let Some(other) = open.iter().find(|r| r.action == ACTION && r.params_hash != params_hash) {
         return Err(refuse(
@@ -200,10 +208,18 @@ fn check(ctx: &Ctx) -> Check {
         return Check::Moved(format!("{} runs on {current}, a custom program, so there is no chat to refresh", ctx.workspace_handle));
     }
     match note_of(ctx, &path) {
+        Ok(Some(n)) if crate::permission::routes::secret_shaped(&n) => Check::Moved(note_holds_secret(&ctx.workspace_handle)),
         Ok(_) => Check::Needed,
         Err(why) => Check::Moved(why),
     }
 }
+
+/// A note that looks like it holds a secret: the card can't show it, so a
+/// person can't agree to it, and it never reaches a new chat (F11).
+pub(crate) fn note_holds_secret(handle: &str) -> String {
+    format!("{handle}'s note for the new chat looks like it holds a secret, which never goes on a card or into a new chat: write the note without it (keep the secret in the vault) and ask again")
+}
+
 
 /// Through the route's own entry, as the person who clicked.
 fn apply(ctx: &Ctx, who: &Answerer, _confirm: Option<&str>) -> Applied {

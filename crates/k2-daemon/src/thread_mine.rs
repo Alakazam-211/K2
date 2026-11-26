@@ -147,11 +147,10 @@ fn load_viewer(viewer: &Viewer) -> Option<(People, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use k2_core::connect_users::ConnectUserView;
     use serde_json::json;
 
     fn people(linked: &[&str]) -> People {
-        People { users: Vec::<ConnectUserView>::new(), linked: linked.iter().map(|s| s.to_string()).collect() }
+        People::with_linked_admins(linked)
     }
 
     fn login(user: &str) -> Viewer {

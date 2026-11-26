@@ -1102,7 +1102,7 @@ mod tests {
         assert_eq!(item(&conn, &owner(), KIND_THREAD, &c, now).expect("owner").unread, 3);
         assert_eq!(item(&conn, &alice(), KIND_THREAD, &c, now).expect("alice").unread, 3);
         // A linked login is the owner person: alice's post is the owner's own.
-        let linked = People { users: Vec::new(), linked: vec!["alice".into()] };
+        let linked = People::with_linked_admins(&["alice"]);
         let owner_linked = Person::of_login(&linked, "owner");
         assert_eq!(Person::of_login(&linked, "alice"), owner_linked, "one person");
         assert_eq!(item(&conn, &owner_linked, KIND_THREAD, &c, now).expect("linked").unread, 2);
@@ -1567,7 +1567,7 @@ mod tests {
             assert_ne!(k, owner, "a different person, a different key");
             assert!(!k.contains(name) && !k.contains("owner"), "{k}");
         }
-        let linked = People { users: Vec::new(), linked: vec!["zoe".into()] };
+        let linked = People::with_linked_admins(&["zoe"]);
         assert_eq!(
             badge_key_for(&conn, &linked.person_key("zoe")).expect("linked"),
             owner,

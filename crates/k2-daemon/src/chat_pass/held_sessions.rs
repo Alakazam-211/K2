@@ -194,6 +194,8 @@ fn person_exts(p: &k2_core::connect_users::EndedPerson) -> Vec<String> {
     if let Some(id) = p.user_id.as_deref().filter(|i| !i.is_empty()) {
         v.push(format!("k2:connect:{id}"));
     }
+    // The raw list on purpose: the login may be gone already (its role with
+    // it), and dropping one held session too many only makes it reconnect.
     if k2_core::app_settings::load().owner_accounts.iter().any(|l| l.eq_ignore_ascii_case(&p.username)) {
         v.push(crate::chat_pass::identity::OWNER_SUB.to_string());
     }

@@ -259,6 +259,26 @@ pub fn list(desktop: &str) -> Result<Vec<Grant>, String> {
     list_with(&conn, desktop, &|id: &str| facts.iter().find(|f| f.id == id).cloned())
 }
 
+/// Every live grant on every desktop (the console and each virtual one),
+/// stale ones deleted on the way. For the 0.46.19 one-time review.
+pub fn list_all() -> Result<Vec<Grant>, String> {
+    let facts = all_user_facts()?;
+    let db = crate::db::shared();
+    let conn = db.lock();
+    let desktops: Vec<String> = {
+        let mut stmt = conn
+            .prepare("SELECT DISTINCT desktop_id FROM desktop_grants ORDER BY desktop_id")
+            .map_err(|e| format!("desktop_grants read: {e}"))?;
+        let rows = stmt.query_map([], |r| r.get::<_, String>(0)).map_err(|e| format!("desktop_grants read: {e}"))?;
+        rows.collect::<Result<_, _>>().map_err(|e| format!("desktop_grants row: {e}"))?
+    };
+    let mut out = Vec::new();
+    for d in desktops {
+        out.extend(list_with(&conn, &d, &|id: &str| facts.iter().find(|f| f.id == id).cloned())?);
+    }
+    Ok(out)
+}
+
 /// [`live_grant_with`] for a login, by name.
 pub fn live_grant(desktop: &str, username: &str) -> Result<Option<Grant>, String> {
     let Some(facts) = user_facts(username)? else { return Ok(None) };

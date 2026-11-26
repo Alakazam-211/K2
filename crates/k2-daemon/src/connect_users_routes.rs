@@ -234,10 +234,9 @@ pub fn add_password_flags(role: connect_users::Role, must: Option<bool>, fixed: 
 /// password reset on one of them is the owner changing their own
 /// password, so it is not temporary.
 fn is_owner_linked_login(username: &str) -> bool {
-    k2_core::app_settings::load()
-        .owner_accounts
-        .iter()
-        .any(|l| l.trim().eq_ignore_ascii_case(username))
+    // 0.46.19: the one link rule (listed AND an Owner or Admin login).
+    k2_core::notify_prefs::People { users: Vec::new(), linked: k2_core::app_settings::load().owner_accounts }
+        .is_linked(username)
 }
 
 #[derive(serde::Deserialize)]
@@ -2016,8 +2015,20 @@ mod tests {
         with_temp_home(|| {
             connect_users::add_user("rst_other", "password1").expect("add");
             connect_users::add_user("rst_me", "password1").expect("add");
-            k2_core::app_settings::update(serde_json::json!({ "ownerAccounts": ["rst_me"] }))
+            connect_users::set_role("rst_me", connect_users::Role::Admin).expect("the owner's admin login");
+            connect_users::add_user("rst_mem", "password1").expect("add");
+            k2_core::app_settings::update(serde_json::json!({ "ownerAccounts": ["rst_me", "rst_mem"] }))
                 .expect("link the owner's login");
+
+            // 0.46.19: a linked Member is not the owner's own login (the one
+            // link rule): its reset is temporary like anyone else's.
+            let r = handle_set_password_as(
+                &SetPasswordActor::OwnerToken,
+                br#"{"username":"rst_mem","password":"newpass123"}"#,
+            );
+            assert_eq!(r.status, "200 OK", "body: {}", r.body);
+            let v: serde_json::Value = serde_json::from_str(&r.body).expect("json");
+            assert_eq!((v["mustChangePassword"].clone(), v["ownLogin"].clone()), (serde_json::json!(true), serde_json::json!(false)), "{v}");
 
             // Someone else: absent → temporary.
             let r = handle_set_password_as(

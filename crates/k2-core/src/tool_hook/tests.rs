@@ -2075,3 +2075,29 @@ fn s0_a_later_box_login_moves_the_app_user_off_the_plain_handle() {
         serde_json::json!(chat::suffixed_username("cara", &pc.to_string()))
     );
 }
+
+/// 0.46.19 (R1): the chat and Admin Space facts read the owner link with
+/// no user rows; a linked Admin login is still the owner there (never a
+/// separate member), a linked Member is only itself.
+#[test]
+fn the_owners_linked_admin_login_stays_the_owner_in_chat_facts() {
+    let _env = setup();
+    for (name, role) in [("cf_adm", crate::connect_users::Role::Admin), ("cf_mem", crate::connect_users::Role::Member)] {
+        crate::connect_users::add_user(name, "password123").expect("add_user");
+        if role != crate::connect_users::Role::Member {
+            crate::connect_users::set_role(name, role).expect("set_role");
+        }
+    }
+    let mut s = crate::app_settings::load();
+    s.owner_accounts = vec!["cf_adm".to_string(), "cf_mem".to_string()];
+    crate::app_settings::save(&s).expect("save settings");
+    let ids: HashMap<String, String> =
+        crate::connect_users::admin_space_facts().expect("facts").into_iter().map(|(id, u, _, _)| (u, id)).collect();
+    let chat = connect_facts().expect("connect facts");
+    assert!(chat[&ids["cf_adm"]].owner_linked, "{chat:?}");
+    assert!(!chat[&ids["cf_mem"]].owner_linked, "{chat:?}");
+    let space = super::admin_space::Facts::load_connect().expect("admin space");
+    let linked = |id: &str| space.iter().find(|p| p.id == id).expect("listed").owner_linked;
+    assert!(linked(&ids["cf_adm"]), "{space:?}");
+    assert!(!linked(&ids["cf_mem"]), "{space:?}");
+}

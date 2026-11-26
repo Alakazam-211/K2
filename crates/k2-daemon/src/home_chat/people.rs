@@ -83,7 +83,8 @@ pub struct Login {
 
 /// Every Connect login with its id, name, role and state.
 pub fn logins() -> Result<Vec<Login>, String> {
-    let linked = k2_core::app_settings::load().owner_accounts;
+    // 0.46.19: the one link rule (listed AND an Owner or Admin login).
+    let linked = k2_core::notify_prefs::People { users: Vec::new(), linked: k2_core::app_settings::load().owner_accounts };
     let names: std::collections::HashMap<String, String> = k2_core::connect_users::list_users()?
         .into_iter()
         .map(|u| {
@@ -96,7 +97,7 @@ pub fn logins() -> Result<Vec<Login>, String> {
         .into_iter()
         .map(|(id, username, role, disabled)| Login {
             display_name: names.get(&username).cloned().unwrap_or_else(|| username.clone()),
-            owner_linked: linked.iter().any(|l| l.eq_ignore_ascii_case(&username)),
+            owner_linked: role >= Role::Admin && linked.is_linked(&username),
             id,
             username,
             role,

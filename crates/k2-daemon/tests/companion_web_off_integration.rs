@@ -999,6 +999,18 @@ async fn the_update_keeps_the_owners_phone_and_the_owner_keeps_or_removes_the_re
     for t in [&boss_phone, &mate_phone, &gone_phone] {
         assert!(connect_users::device_session_needs_own_pairing(t), "unchecked before the first start");
     }
+    // Member desktop grants from before the update: from the owner key, a
+    // terminal tab, and a person's own sign-in (the review lists the first
+    // two only).
+    add_login("up_view", Role::Member);
+    add_login("up_seen", Role::Member);
+    {
+        use k2_core::desktop::{grants, wire::Mode, CONSOLE};
+        grants::grant(CONSOLE, "up_mate", Mode::View, "owner").expect("grant from the owner key");
+        grants::grant("dv_up1", "up_mate", Mode::View, "owner").expect("grant on a virtual desktop");
+        grants::grant(CONSOLE, "up_view", Mode::View, "shell").expect("grant from a terminal tab");
+        grants::grant(CONSOLE, "up_seen", Mode::View, "login:up_boss").expect("grant from a sign-in");
+    }
 
     // The first start of this version.
     k2_daemon::connect_device_routes::review_at_boot();
@@ -1014,7 +1026,7 @@ async fn the_update_keeps_the_owners_phone_and_the_owner_keeps_or_removes_the_re
     // One owner notice lists both kinds.
     let tickets = http(port, "GET", &format!("/cli/feedback/list-all?token={OWNER_TOKEN}"), None, &[]);
     assert_eq!(tickets.status, 200, "{}", tickets.body);
-    assert_eq!(tickets.body.matches("Paired phones to review (3)").count(), 1, "{}", tickets.body);
+    assert_eq!(tickets.body.matches("Owner-key access to review (7)").count(), 1, "{}", tickets.body);
     for want in ["kept automatically after this update", "needs Keep", "**up_boss**", "**up_mate**", "last used about", "keep <id>"] {
         assert!(tickets.body.contains(want), "the notice says {want:?}: {}", tickets.body);
     }
@@ -1024,6 +1036,22 @@ async fn the_update_keeps_the_owners_phone_and_the_owner_keeps_or_removes_the_re
     }
     assert_eq!(tickets.body.matches("kept automatically after this update").count(), 1, "{}", tickets.body);
     assert_eq!(tickets.body.matches("needs Keep").count(), 2, "{}", tickets.body);
+    // The desktop grants from the owner key and a terminal tab, each with
+    // its revoke line; not the one a person made from their own sign-in.
+    let cli = k2_core::brand::CLI_NAME;
+    for want in [
+        "**up_mate** may watch this computer's screen (view): granted ".to_string(),
+        format!("from the owner key; revoke with `{cli} desktop revoke up_mate`"),
+        "**up_mate** may watch the virtual desktop `dv_up1` (view)".to_string(),
+        format!("revoke with `{cli} desktop revoke up_mate --desktop dv_up1`"),
+        "**up_view** may watch this computer's screen (view)".to_string(),
+        "from a terminal tab on this computer".to_string(),
+        // The links to the owner, so a link to someone else's login shows.
+        "**up_boss** (Admin login) counts as you, the owner".to_string(),
+    ] {
+        assert!(tickets.body.contains(&want), "the notice says {want:?}: {}", tickets.body);
+    }
+    assert!(!tickets.body.contains("up_seen"), "a grant made from a sign-in isn't listed: {}", tickets.body);
 
     // Keep: never a login, never an agent passport, never without the check.
     let keep_body = serde_json::json!({ "id": mate_id }).to_string();
@@ -1081,7 +1109,7 @@ async fn the_update_keeps_the_owners_phone_and_the_owner_keeps_or_removes_the_re
     k2_daemon::connect_device_routes::review_at_boot();
     assert!(connect_users::device_session_needs_own_pairing(&late_phone), "a login linked later grandfathers nothing");
     let tickets = http(port, "GET", &format!("/cli/feedback/list-all?token={OWNER_TOKEN}"), None, &[]);
-    assert_eq!(tickets.body.matches("Paired phones to review").count(), 1, "one notice: {}", tickets.body);
+    assert_eq!(tickets.body.matches("Owner-key access to review").count(), 1, "one notice: {}", tickets.body);
 }
 
 /// 0.46.19: over the wire, making an Admin and turning an Admin login back

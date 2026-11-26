@@ -424,20 +424,61 @@ fn review_line(d: &connect_users::DeviceSessionView) -> String {
     )
 }
 
+/// What the 0.46.19 review lists beside the phones: Member desktop grants
+/// made from the owner key or a terminal tab (they keep working), and the
+/// logins linked to the owner (each acts as the owner).
+#[derive(Debug, Clone, Default)]
+pub struct ReviewExtras {
+    pub grants: Vec<k2_core::desktop::grants::Grant>,
+    /// `(login, role)`, each an Owner or Admin login on `ownerAccounts`.
+    pub links: Vec<(String, connect_users::Role)>,
+}
+
+/// The grants the review lists: made by the owner token or a terminal tab
+/// (`granted_by` `owner` / `shell`), never by a person's own sign-in.
+pub fn owner_key_grants(all: Vec<k2_core::desktop::grants::Grant>) -> Vec<k2_core::desktop::grants::Grant> {
+    all.into_iter().filter(|g| matches!(g.granted_by.as_str(), "owner" | "shell")).collect()
+}
+
+fn grant_line(g: &k2_core::desktop::grants::Grant) -> String {
+    let day = chrono::DateTime::from_timestamp(g.granted_at, 0).map(|t| t.format("%Y-%m-%d").to_string()).unwrap_or_else(|| "-".into());
+    let by = if g.granted_by == "shell" { "a terminal tab on this computer" } else { "the owner key" };
+    let console = g.desktop == k2_core::desktop::CONSOLE;
+    let on = if console { "this computer's screen".to_string() } else { format!("the virtual desktop `{}`", g.desktop) };
+    let revoke = if console {
+        format!("`{CLI_NAME} desktop revoke {}`", g.user)
+    } else {
+        format!("`{CLI_NAME} desktop revoke {} --desktop {}`", g.user, g.desktop)
+    };
+    format!("- **{}** may watch {} ({}): granted {} from {}; revoke with {}", g.user, on, g.mode.as_str(), day, by, revoke)
+}
+
+fn link_line((login, role): &(String, connect_users::Role)) -> String {
+    format!("- **{login}** ({} login) counts as you, the owner, in chat, calls and notifications", role.label())
+}
+
 /// The owner's notice for the 0.46.19 review: every phone kept
-/// automatically and every phone waiting for Keep. `None` when there is
-/// nothing to list.
-pub fn review_notice(review: &connect_users::OwnerPhoneReview, phones: &[connect_users::DeviceSessionView]) -> Option<(String, String)> {
+/// automatically and every phone waiting for Keep, the desktop grants made
+/// from the owner key, and the logins linked to the owner. `None` when
+/// there is nothing to list.
+pub fn review_notice(
+    review: &connect_users::OwnerPhoneReview,
+    phones: &[connect_users::DeviceSessionView],
+    extras: &ReviewExtras,
+) -> Option<(String, String)> {
     let pick = |ids: &[String]| -> Vec<String> {
         phones.iter().filter(|d| ids.contains(&d.id)).map(review_line).collect()
     };
     let kept = pick(&review.grandfathered);
     let waiting = pick(&review.unchecked);
-    if kept.is_empty() && waiting.is_empty() {
+    let grants: Vec<String> = extras.grants.iter().map(grant_line).collect();
+    let links: Vec<String> = extras.links.iter().map(link_line).collect();
+    let n = kept.len() + waiting.len() + grants.len() + links.len();
+    if n == 0 {
         return None;
     }
-    let title = format!("Paired phones to review ({})", kept.len() + waiting.len());
-    let mut body = String::from("After this update, phones paired from this server's owner key are listed here once.\n\n");
+    let title = format!("Owner-key access to review ({n})");
+    let mut body = String::from("After this update, what was set up from this server's owner key is listed here once.\n\n");
     if !kept.is_empty() {
         body.push_str("**Kept automatically** (your own login):\n");
         body.push_str(&kept.join("\n"));
@@ -448,10 +489,38 @@ pub fn review_notice(review: &connect_users::OwnerPhoneReview, phones: &[connect
         body.push_str(&waiting.join("\n"));
         body.push_str("\n\n");
     }
-    body.push_str(&format!(
-        "Keep or remove each in Settings → Network → Companion → Paired phones, or with `{CLI_NAME} users phones keep <id>` / `{CLI_NAME} users unpair-phone <id>`. Both ask for this computer's own check (Touch ID or the Mac's password; on a Linux server an owner login's password)."
-    ));
-    Some((title, body))
+    if !kept.is_empty() || !waiting.is_empty() {
+        body.push_str(&format!(
+            "Keep or remove each phone in Settings → Network → Companion → Paired phones, or with `{CLI_NAME} users phones keep <id>` / `{CLI_NAME} users unpair-phone <id>`. Both ask for this computer's own check (Touch ID or the Mac's password; on a Linux server an owner login's password).\n\n"
+        ));
+    }
+    if !grants.is_empty() {
+        body.push_str("**Remote desktop grants made from the owner key** (they keep working; revoke any you didn't mean):\n");
+        body.push_str(&grants.join("\n"));
+        body.push_str("\n\n");
+    }
+    if !links.is_empty() {
+        body.push_str("**Logins linked to you** (if one isn't yours, pick another or None in Settings → General → You → Your account):\n");
+        body.push_str(&links.join("\n"));
+        body.push_str("\n\n");
+    }
+    Some((title, body.trim_end().to_string()))
+}
+
+/// The grants and links for the review (read once, at the first start).
+fn review_extras() -> ReviewExtras {
+    let grants = match k2_core::desktop::grants::list_all() {
+        Ok(all) => owner_key_grants(all),
+        Err(e) => {
+            k2_core::log_debug!("[pairing] review: desktop grants: {e}");
+            Vec::new()
+        }
+    };
+    let links = owner_linked_admin_logins()
+        .into_iter()
+        .filter_map(|l| connect_users::role_for_user(&l).map(|r| (l, r)))
+        .collect();
+    ReviewExtras { grants, links }
 }
 
 /// 0.46.19, at the daemon's start: the one-time review
@@ -467,9 +536,16 @@ pub fn review_at_boot() {
             return;
         }
     };
-    k2_core::log_debug!("[pairing] phone review: {} kept automatically, {} waiting for Keep", review.grandfathered.len(), review.unchecked.len());
+    let extras = review_extras();
+    k2_core::log_debug!(
+        "[pairing] phone review: {} kept automatically, {} waiting for Keep; {} desktop grants from the owner key, {} linked logins",
+        review.grandfathered.len(),
+        review.unchecked.len(),
+        extras.grants.len(),
+        extras.links.len()
+    );
     let phones = connect_users::device_sessions(None).unwrap_or_default();
-    if let Some((title, body)) = review_notice(&review, &phones) {
+    if let Some((title, body)) = review_notice(&review, &phones, &extras) {
         if let Err(e) = crate::feedback_routes::file_owners_only_notice(k2_core::db::AUDIT_SENTINEL_IDS[0], "k2-security", &title, &body) {
             k2_core::log_debug!("[pairing] phone review notice: {e}");
         }

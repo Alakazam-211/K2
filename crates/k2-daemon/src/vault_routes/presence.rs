@@ -161,12 +161,28 @@ pub fn reason(action: &str, secret: Option<&str>) -> String {
 }
 
 /// A paired phone as the prompt names it: "<name>" of <login>, else its id.
+/// The name comes from the phone, so it is cut to [`PHONE_NAME_MAX`].
 fn phone_label(id: &str) -> String {
     k2_core::connect_users::device_sessions(None)
         .ok()
         .and_then(|l| l.into_iter().find(|d| d.id == id))
-        .map(|d| format!("\"{}\" of {}", shown(&d.name), d.username))
-        .unwrap_or_else(|| shown(id))
+        .map(|d| format!("\"{}\" of {}", cut(&shown(&d.name), PHONE_NAME_MAX), d.username))
+        .unwrap_or_else(|| cut(&shown(id), PHONE_NAME_MAX))
+}
+
+/// How much of a phone's name (or id) a prompt shows (0.46.19).
+pub const PHONE_NAME_MAX: usize = 40;
+/// The longest prompt text this computer shows.
+pub const PROMPT_MAX: usize = 240;
+
+/// `s` cut to `max` characters, with "…" when it was longer.
+fn cut(s: &str, max: usize) -> String {
+    if s.chars().count() <= max {
+        return s.to_string();
+    }
+    let mut out: String = s.chars().take(max.saturating_sub(1)).collect();
+    out.push('…');
+    out
 }
 
 /// The prompt's whole text: the step, and who asks where known.
@@ -179,8 +195,11 @@ pub fn prompt(action: &str, secret: Option<&str>) -> String {
         None if action == OWNER_LOGIN => ASKED_BY_OWNER_KEY.to_string(),
         None => String::new(),
     };
-    let t = format!("{what}: {}{asker}", reason(action, secret));
-    t.chars().filter(|ch| !ch.is_control()).take(240).collect()
+    // The step is cut, never the asker, so the warning always shows whole.
+    let clean = |t: &str| -> String { t.chars().filter(|ch| !ch.is_control()).collect() };
+    let (head, asker) = (clean(&format!("{what}: ")), clean(&asker));
+    let room = PROMPT_MAX.saturating_sub(head.chars().count() + asker.chars().count());
+    format!("{head}{}{asker}", cut(&clean(&reason(action, secret)), room))
 }
 
 /// The step in a refusal ("setting the first vault password needs …").
@@ -632,14 +651,32 @@ pub const PROMPT_LIMIT: usize = 3;
 pub const ASKED_BY_OWNER_KEY: &str = " (asked by a program using the owner key; decline if you didn't just ask)";
 pub const PROMPT_WINDOW_SECS: u64 = 60;
 
-/// Take one prompt slot, or refuse (429 `rate_limited`). Called right
-/// before this computer's real prompt shows (never for a test's fake check).
+/// Which prompt bucket this request's asker counts against: one per caller
+/// kind, so a program holding the owner key can't use up the prompts of a
+/// person's own sign-in or of a terminal on this computer. The owner key
+/// over TCP says nothing about which program presents it, so every such
+/// caller (the desktop app included) shares `owner-key`.
+pub fn prompt_bucket() -> &'static str {
+    let b = request_peer::bind();
+    if b.starts_with("@login:") {
+        "login"
+    } else if b.starts_with("@sid:") {
+        "terminal"
+    } else {
+        "owner-key"
+    }
+}
+
+/// Take one prompt slot in this asker's bucket, or refuse (429
+/// `rate_limited`). Called right before this computer's real prompt shows
+/// (never for a test's fake check).
 #[cfg_attr(test, allow(dead_code))]
 fn prompt_slot() -> Result<(), VaultError> {
+    use std::collections::HashMap;
     use std::sync::{Mutex, OnceLock};
-    static SLOTS: OnceLock<Mutex<Vec<std::time::Instant>>> = OnceLock::new();
-    let mut g = SLOTS.get_or_init(|| Mutex::new(Vec::new())).lock().unwrap_or_else(|p| p.into_inner());
-    take_slot(&mut g, std::time::Instant::now())
+    static SLOTS: OnceLock<Mutex<HashMap<&'static str, Vec<std::time::Instant>>>> = OnceLock::new();
+    let mut g = SLOTS.get_or_init(|| Mutex::new(HashMap::new())).lock().unwrap_or_else(|p| p.into_inner());
+    take_slot(g.entry(prompt_bucket()).or_default(), std::time::Instant::now())
 }
 
 /// [`prompt_slot`] on a given list of recent prompts.
@@ -920,6 +957,41 @@ mod tests {
         assert_eq!((e.code, e.status), ("rate_limited", 429));
         assert!(e.hint.contains("Agents: don't retry"), "{}", e.hint);
         take_slot(&mut g, start + std::time::Duration::from_secs(PROMPT_WINDOW_SECS + 1)).expect("a minute later");
+    }
+
+    /// 0.46.19 (R4): each caller kind has its own prompt bucket: a full
+    /// owner-key bucket leaves a person's sign-in and a terminal theirs.
+    #[test]
+    fn each_caller_kind_has_its_own_prompt_bucket() {
+        use request_peer::{scoped, Peer};
+        let kind = |bind: &str| scoped(Peer { bind: bind.into(), asker: None }, prompt_bucket);
+        assert_eq!(prompt_bucket(), "owner-key", "the owner key over TCP: nothing more known");
+        assert_eq!(kind(""), "owner-key");
+        assert_eq!(kind("@login:0123456789abcdef"), "login");
+        assert_eq!(kind("@sid:42"), "terminal");
+        let start = std::time::Instant::now();
+        let mut buckets: std::collections::HashMap<&str, Vec<std::time::Instant>> = std::collections::HashMap::new();
+        for i in 0..PROMPT_LIMIT {
+            take_slot(buckets.entry(kind("")).or_default(), start + std::time::Duration::from_secs(i as u64)).expect("owner-key slot");
+        }
+        assert!(take_slot(buckets.entry(kind("")).or_default(), start).is_err(), "the owner-key bucket is full");
+        take_slot(buckets.entry(kind("@login:aa")).or_default(), start).expect("a person's own sign-in still gets its prompt");
+        take_slot(buckets.entry(kind("@sid:7")).or_default(), start).expect("a terminal still gets its prompt");
+    }
+
+    /// 0.46.19 (R4): a long phone name (or id) is cut, never the warning:
+    /// the whole prompt fits this computer's limit and ends with it.
+    #[test]
+    fn a_long_phone_name_never_cuts_the_owner_key_warning() {
+        let _home = k2_core::test_env::TempHome::new();
+        let long = "p".repeat(300);
+        for secret in [format!("keep:{long}"), format!("remove:{long}"), format!("role:{long}")] {
+            let p = prompt(OWNER_LOGIN, Some(&secret));
+            assert!(p.ends_with(ASKED_BY_OWNER_KEY), "{p}");
+            assert!(p.chars().count() <= PROMPT_MAX, "{} chars: {p}", p.chars().count());
+        }
+        let p = prompt(OWNER_LOGIN, Some(&format!("keep:{long}")));
+        assert!(p.contains(&format!("{}…", "p".repeat(PHONE_NAME_MAX - 1))), "the phone is cut to its limit: {p}");
     }
 
     /// 0.46.19 (S3): over TCP with the owner key the prompt says a program

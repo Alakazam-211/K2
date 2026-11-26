@@ -312,13 +312,14 @@ pub fn release_all() {
 pub fn wanted_people() -> BTreeSet<String> {
     let mut out = BTreeSet::new();
     let Ok(live) = k2_core::connect_users::live_session_usernames() else { return out };
-    let linked = k2_core::app_settings::load().owner_accounts;
+    let linked = k2_core::notify_prefs::People { users: Vec::new(), linked: k2_core::app_settings::load().owner_accounts };
     let Ok(users) = k2_core::connect_users::admin_space_facts() else { return out };
-    for (id, username, _role, disabled) in users {
+    for (id, username, role, disabled) in users {
         if disabled || !live.contains(&username) {
             continue;
         }
-        if linked.iter().any(|l| l.eq_ignore_ascii_case(&username)) {
+        // 0.46.19: the one link rule (listed AND an Owner or Admin login).
+        if role >= k2_core::connect_users::Role::Admin && linked.is_linked(&username) {
             out.insert("k2:owner".to_string());
         } else if !id.is_empty() && matches!(k2_core::tool_hook::connect_chat_gate(&id, &username), Ok(k2_core::tool_hook::ConnectChatGate::Ready)) {
             out.insert(format!("k2:connect:{id}"));

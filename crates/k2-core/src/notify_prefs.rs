@@ -59,13 +59,42 @@ impl People {
     /// `ownerAccounts` AND (0.46.19) an Owner or Admin login. A Member (or a
     /// Voice & Chat only login) on the list is just itself: it never chats,
     /// moderates or acts as the owner.
+    ///
+    /// The role comes from this list's row for the login; callers that only
+    /// need the link pass no users, so then it comes from the login store
+    /// (no such login: not linked).
     pub fn is_linked(&self, login: &str) -> bool {
         let login = login.trim();
-        self.linked.iter().any(|l| l.trim().eq_ignore_ascii_case(login))
-            && self
-                .users
-                .iter()
-                .any(|u| u.username.eq_ignore_ascii_case(login) && u.role >= crate::connect_users::Role::Admin)
+        if !self.linked.iter().any(|l| l.trim().eq_ignore_ascii_case(login)) {
+            return false;
+        }
+        let role = match self.user(login) {
+            Some(u) => Some(u.role),
+            None => crate::connect_users::role_for_user(login),
+        };
+        role.is_some_and(|r| r >= Role::Admin)
+    }
+
+    /// Test helper: `linked` are owner-linked Admin logins (rows included),
+    /// the shape a real server has.
+    #[cfg(any(test, feature = "test-util"))]
+    pub fn with_linked_admins(linked: &[&str]) -> Self {
+        let users = linked
+            .iter()
+            .map(|n| ConnectUserView {
+                username: n.to_string(),
+                created_at: chrono::Utc::now(),
+                disabled: false,
+                role: Role::Admin,
+                was_viewer: false,
+                can_clone: true,
+                color: None,
+                first_name: None,
+                last_name: None,
+                display_name: n.to_string(),
+            })
+            .collect();
+        Self { users, linked: linked.iter().map(|s| s.to_string()).collect() }
     }
 
     /// Every Connect login that resolves to the `owner` person: the linked
@@ -547,6 +576,30 @@ mod tests {
             }
         }
         (g, a, b)
+    }
+
+    /// 0.46.19 (R1): with no user rows (the Sew Admin Space and chat facts
+    /// pass none) the role comes from the login store: a linked Admin login
+    /// is still the owner, a linked Member or an unknown name is not.
+    #[test]
+    fn a_link_with_no_user_rows_reads_the_role_from_the_store() {
+        let _home = crate::test_env::TempHome::new();
+        for (name, role) in [("lk_adm", Role::Admin), ("lk_own", Role::Owner), ("lk_mem", Role::Member)] {
+            crate::connect_users::add_user(name, "password123").expect("add_user");
+            if role != Role::Member {
+                crate::connect_users::set_role(name, role).expect("set_role");
+            }
+        }
+        let p = People { users: Vec::new(), linked: vec!["lk_adm".into(), "LK_OWN".into(), "lk_mem".into(), "lk_gone".into()] };
+        assert!(p.is_linked("lk_adm"), "a linked Admin login");
+        assert!(p.is_linked("lk_own"), "a linked Owner login, any case");
+        assert!(!p.is_linked("lk_mem"), "a linked Member is only itself");
+        assert!(!p.is_linked("lk_gone"), "no such login");
+        assert!(!p.is_linked("lk_other"), "not on the list");
+        assert_eq!(p.person_key("lk_adm"), OWNER);
+        // A row in the list wins over the store.
+        let rows = People { users: vec![user("lk_adm", Role::Member, false)], linked: vec!["lk_adm".into()] };
+        assert!(!rows.is_linked("lk_adm"), "the list's row says Member");
     }
 
     #[test]

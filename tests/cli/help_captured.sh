@@ -29,9 +29,13 @@
 #     marker, the second prints none) and with the home as it (no hint).
 # (crates/k5-cli/tests/help_captured_parity.rs runs the binary on every
 # form in both terminals against the list; help_native.sh proves the list
-# is bash's.) With no port and no token the binary hands a form to bash
-# (the connection gate): a few such forms must fail with the hand-over
-# broken. On bash alone there is nothing to compare: it says so and passes.
+# is bash's.) Every 200th form also runs with no port and no token (an
+# empty home): where bash stops it at the connection gate, the binary
+# prints the same gate itself (crates/k5-cli/src/front_gate.rs), compared
+# byte for byte; a form that skips the gate, and a C row (the skin
+# family's code takes those, and hands them to bash), must fail with the
+# hand-over broken. On bash alone there is nothing to compare: it says so
+# and passes.
 #
 # Each run gets a scratch HOME and no K2_/K5_ settings from the caller
 # (env -i); curl, launchctl, systemctl, sudo, security, open, osascript,
@@ -168,6 +172,33 @@ handed() {
     else
         bad "k2 $* (${set[*]:-}) did not go to bash (exit $(cat "$SANDBOX/out/bin.code"))"
     fi
+}
+
+# The connection gate's lines, as bash prints them (cli-tools-policy.sh).
+GATE="$SANDBOX/gate.err"
+printf '%s\n' "Error: Cannot connect to K2." \
+    "Either run this from a K2 terminal, or ensure K2 is running." \
+    "(Connection details: ~/.k2/heartbeat.port and ~/.k2/heartbeat.token)" > "$GATE"
+
+# no_port <kind> <args...>: the form with no port and no token. Where bash
+# stops it at the connection gate (exit 1, stdout empty, the gate's lines
+# on stderr), the binary's own answer must be the same bytes; else (or a C
+# row) the binary hands it to bash.
+gated=0
+no_gate=0
+no_port() {
+    local kind="$1"; shift
+    if [ "$kind" != C ]; then
+        run "$CLI_BASH_SOURCE" "$SANDBOX/out/bash" "$EMPTY" -- "$@"
+        if [ "$(cat "$SANDBOX/out/bash.code")" = 1 ] && [ ! -s "$SANDBOX/out/bash" ] \
+            && cmp -s "$SANDBOX/out/bash.err" "$GATE"; then
+            gated=$((gated + 1))
+            native "$EMPTY" -- "$@"
+            return
+        fi
+    fi
+    no_gate=$((no_gate + 1))
+    handed "$EMPTY" -- "$@"
 }
 
 # cards <on|off> <args...>: native in an agent's terminal whose daemon
@@ -311,7 +342,7 @@ while IFS=$'\t' read -r kind argv p1 p2; do
     fi
     if [ $((n % 200)) = 0 ]; then
         # shellcheck disable=SC2086
-        handed "$EMPTY" -- $argv
+        no_port "$kind" $argv
     fi
 done < "$LIST"
 [ "$n" -gt 1000 ] || bad "only $n forms in $LIST"
@@ -319,10 +350,12 @@ done < "$LIST"
 [ "$nm" -gt 20 ] || bad "only $nm forms that print chat's usage in $LIST"
 [ "$ran_pairs" -gt 30 ] || bad "only $ran_pairs forms with two pages run"
 [ "$nz" -gt 100 ] || bad "only $nz zen forms (the Garden changes hint) in $LIST"
+{ [ "$gated" -gt 0 ] && [ "$no_gate" -gt 0 ]; } \
+    || bad "with no port: $gated forms the gate stops, $no_gate handed (want some of each)"
 for cmd in "agent team help x" "app nope --help" "zen nope --help" "agent team --help x"; do
     # shellcheck disable=SC2086
     handed -- $cmd
 done
 
-echo "help_captured: $pass passed, $fail failed ($n forms: $nc the cards answer decides, $nm print chat's usage; $ran_pairs of those run each way; $nz zen forms after the hint)"
+echo "help_captured: $pass passed, $fail failed ($n forms: $nc the cards answer decides, $nm print chat's usage; $ran_pairs of those run each way; $nz zen forms after the hint; with no port, $gated the gate stops, $no_gate handed)"
 [ "$fail" = 0 ]

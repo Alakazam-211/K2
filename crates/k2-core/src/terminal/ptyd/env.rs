@@ -97,6 +97,9 @@ pub fn child_env(
     for (k, v) in config_env {
         env.insert(k.clone(), v.clone());
     }
+    // A brand with its own env prefix (a preview beside K2): the session's
+    // settings under its own names only, none the daemon inherited.
+    crate::env_names::rename_hand_offs(&mut env, config_env, crate::env_names::BRAND_PREFIX);
     env.remove("XDG_ACTIVATION_TOKEN");
     env.remove("DESKTOP_STARTUP_ID");
     env.into_iter().collect()

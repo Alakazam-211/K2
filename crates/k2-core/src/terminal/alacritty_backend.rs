@@ -553,6 +553,31 @@ impl TerminalManager {
             }
         }
 
+        // A brand with its own env prefix (a preview beside K2) hands the
+        // session its own names (K5P_PORT, ...) and blanks the registry's
+        // names it inherited, as the v2 path does (`ptyd::env::child_env`,
+        // `env_names::rename_hand_offs`). Nothing changes without one.
+        let prefix = crate::env_names::BRAND_PREFIX;
+        if !prefix.is_empty() {
+            let set_here: Vec<(String, String)> = pty_options
+                .env
+                .iter()
+                .filter(|(k, _)| crate::env_names::is_hand_off(k))
+                .map(|(k, v)| (k.clone(), v.clone()))
+                .collect();
+            for (k, v) in set_here {
+                pty_options.env.remove(&k);
+                if let Some(own) = crate::env_names::hand_off_name(&k, prefix) {
+                    pty_options.env.insert(own, v);
+                }
+            }
+            for (key, _) in std::env::vars() {
+                if crate::env_names::is_hand_off(&key) {
+                    pty_options.env.insert(key, String::new());
+                }
+            }
+        }
+
         let window_size = WindowSize {
             num_lines: r as u16,
             num_cols: c as u16,

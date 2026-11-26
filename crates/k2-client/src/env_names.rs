@@ -228,6 +228,85 @@ pub const ALL: &[&[&str]] = &[
 /// The prefixes a name can have, newest first.
 pub const PREFIXES: &[&str] = &["K5_", "K2_", "K2SO_"];
 
+// ── The brand's own names ───────────────────────────────────────────────
+
+/// The brand's `[machine] env_prefix`: "" in every brand but one that runs
+/// beside another on one machine (brand/k5-preview's `K5P`). With one, a
+/// setting is read ONLY under `<PREFIX>_<X>` ([`names_under`]), never
+/// under the registry's `K5_`, `K2_` or `K2SO_` names, and what the daemon
+/// hands a session's programs is renamed the same way ([`hand_off_name`]).
+/// So the preview's command inside a K2 terminal never finds K2's daemon,
+/// and K2's command inside a preview terminal never finds the preview's.
+pub const BRAND_PREFIX: &str = k2_brand::machine::ENV_PREFIX;
+
+/// The names a setting is read under for a brand with env prefix `prefix`:
+/// `names` itself when `prefix` is "", else the one name `<prefix>_<X>`.
+pub fn names_under(names: &[&'static str], prefix: &str) -> Vec<&'static str> {
+    if prefix.is_empty() {
+        return names.to_vec();
+    }
+    match names.first() {
+        Some(first) => vec![own_name(stem(first), prefix)],
+        None => Vec::new(),
+    }
+}
+
+/// `K2_PORT`, `K5_PORT` and `K2SO_PORT` are all `PORT`.
+fn stem(name: &str) -> &str {
+    PREFIXES.iter().find_map(|p| name.strip_prefix(p)).unwrap_or(name)
+}
+
+/// `<prefix>_<stem>`, made once per name and kept for the process's life
+/// (the readers hand back the name a value was read under, for messages).
+fn own_name(stem: &str, prefix: &str) -> &'static str {
+    static MADE: std::sync::Mutex<Vec<&'static str>> = std::sync::Mutex::new(Vec::new());
+    let want = format!("{prefix}_{stem}");
+    let mut made = MADE.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(n) = made.iter().find(|n| **n == want) {
+        return n;
+    }
+    let n: &'static str = Box::leak(want.into_boxed_str());
+    made.push(n);
+    n
+}
+
+/// A name the daemon hands a session's programs (one of [`CLI`]'s, under
+/// any of the registry's prefixes) as this brand hands it: `<prefix>_<X>`
+/// for a brand with an env prefix, `None` (keep it) otherwise.
+pub fn hand_off_name(name: &str, prefix: &str) -> Option<String> {
+    if prefix.is_empty() || !is_hand_off(name) {
+        return None;
+    }
+    Some(format!("{prefix}_{}", stem(name)))
+}
+
+/// `name` is one of [`CLI`]'s names under a registry prefix: a session's
+/// setting that a brand with its own prefix neither reads nor passes on.
+pub fn is_hand_off(name: &str) -> bool {
+    let s = stem(name);
+    s.len() < name.len() && CLI.iter().any(|names| names.iter().any(|n| stem(n) == s))
+}
+
+/// A session's environment as this brand hands it on: with an env
+/// `prefix`, every [`is_hand_off`] name in `env` is renamed to
+/// `<prefix>_<X>` (a name the daemon set itself) or dropped (one it
+/// inherited: another app's, never this one's). Unchanged when `prefix` is "".
+pub fn rename_hand_offs(
+    env: &mut std::collections::BTreeMap<String, String>,
+    set_here: &std::collections::HashMap<String, String>,
+    prefix: &str,
+) {
+    if prefix.is_empty() {
+        return;
+    }
+    env.retain(|k, _| !is_hand_off(k));
+    for (k, v) in set_here {
+        if let Some(own) = hand_off_name(k, prefix) {
+            env.insert(own, v.clone());
+        }
+    }
+}
+
 // ── The reader ──────────────────────────────────────────────────────────
 
 /// The value of the first of `names` that is set, with the name it was
@@ -240,7 +319,7 @@ pub fn first_set(names: &[&'static str]) -> Option<(&'static str, String)> {
 /// [`first_set`] over any lookup, so the rule can be tested without
 /// touching the process environment.
 pub fn first_set_in(names: &[&'static str], lookup: impl Fn(&str) -> Option<String>) -> Option<(&'static str, String)> {
-    names.iter().find_map(|name| lookup(name).map(|v| (*name, v)))
+    names_under(names, BRAND_PREFIX).into_iter().find_map(|name| lookup(name).map(|v| (name, v)))
 }
 
 /// [`first_set`] for a value that need not be UTF-8 (a path).
@@ -253,7 +332,7 @@ pub fn first_set_os_in(
     names: &[&'static str],
     lookup: impl Fn(&str) -> Option<OsString>,
 ) -> Option<(&'static str, OsString)> {
-    names.iter().find_map(|name| lookup(name).map(|v| (*name, v)))
+    names_under(names, BRAND_PREFIX).into_iter().find_map(|name| lookup(name).map(|v| (name, v)))
 }
 
 /// The command line's reader: the value of the first of `names` that is
@@ -273,12 +352,22 @@ pub fn first_nonempty_os_in(
     names: &[&'static str],
     lookup: impl Fn(&str) -> Option<OsString>,
 ) -> Option<(&'static str, OsString)> {
-    names.iter().find_map(|name| lookup(name).filter(|v| !v.is_empty()).map(|v| (*name, v)))
+    first_nonempty_os_under(names, BRAND_PREFIX, lookup)
+}
+
+/// [`first_nonempty_os_in`] for a brand with env prefix `prefix`
+/// ([`names_under`]).
+pub fn first_nonempty_os_under(
+    names: &[&'static str],
+    prefix: &str,
+    lookup: impl Fn(&str) -> Option<OsString>,
+) -> Option<(&'static str, OsString)> {
+    names_under(names, prefix).into_iter().find_map(|name| lookup(name).filter(|v| !v.is_empty()).map(|v| (name, v)))
 }
 
 /// [`first_nonempty_os`]'s rule over a lookup of `String`s.
 pub fn first_nonempty_in(names: &[&'static str], lookup: impl Fn(&str) -> Option<String>) -> Option<(&'static str, String)> {
-    names.iter().find_map(|name| lookup(name).filter(|v| !v.is_empty()).map(|v| (*name, v)))
+    names_under(names, BRAND_PREFIX).into_iter().find_map(|name| lookup(name).filter(|v| !v.is_empty()).map(|v| (name, v)))
 }
 
 /// A setting that is set but can't be used: the name it was read under,
@@ -451,5 +540,81 @@ mod tests {
                 assert!(seen.insert(*name), "{name} is in two entries");
             }
         }
+    }
+
+    /// What a K2 terminal hands its programs: K2's port, passport and
+    /// session socket under the registry's names.
+    const K2_TERMINAL: &[(&str, &str)] = &[
+        ("K2_PORT", "4100"),
+        ("K2SO_PORT", "4100"),
+        ("K5_PORT", "4100"),
+        ("K2_HOST", "127.0.0.1"),
+        ("K2_HOOK_TOKEN", "sess.k2-passport"),
+        ("K2_HOOK_SOCK", "/k2-home/run/cells/s.sock"),
+        ("K2_SECRETS_DIR", "/k2-home/secrets"),
+        ("K2_NO_OWNER_FALLBACK", "1"),
+    ];
+
+    /// The preview's command (env prefix K5P) run inside a K2 terminal
+    /// reads none of K2's hand-offs, so it can't find K2's daemon or use
+    /// K2's passport; under its own names it reads its own. With no prefix
+    /// (K2) the registry's names are read, as before.
+    #[test]
+    fn a_brand_with_its_own_prefix_ignores_a_k2_terminals_hand_offs() {
+        let k2_terminal = env_os(K2_TERMINAL);
+        for names in CLI {
+            assert_eq!(first_nonempty_os_under(names, "K5P", &k2_terminal), None, "{names:?}");
+        }
+        assert_eq!(names_under(PORT, "K5P"), vec!["K5P_PORT"]);
+        let own = env_os(&[("K2_PORT", "4100"), ("K5P_PORT", "4200")]);
+        assert_eq!(first_nonempty_os_under(PORT, "K5P", own), Some(("K5P_PORT", OsString::from("4200"))));
+        assert_eq!(
+            first_nonempty_os_under(PORT, "", &k2_terminal),
+            Some(("K5_PORT", OsString::from("4100"))),
+            "no prefix: the registry's names, newest first"
+        );
+        assert_eq!(names_under(PORT, ""), PORT.to_vec());
+        if BRAND_PREFIX.is_empty() {
+            assert_eq!(first_nonempty_os_in(HOOK_SOCK, &k2_terminal).map(|(n, _)| n), Some("K2_HOOK_SOCK"));
+        }
+    }
+
+    /// The daemon of a brand with its own prefix hands a session its own
+    /// names (K5P_PORT, ...) and drops the registry's names it inherited,
+    /// so K2's command in a preview terminal finds nothing of the
+    /// preview's either. Other settings and names pass through; with no
+    /// prefix nothing changes.
+    #[test]
+    fn a_brand_with_its_own_prefix_hands_off_under_its_own_names() {
+        let inherited: std::collections::BTreeMap<String, String> =
+            [("K2_PORT", "4100"), ("K2_HOOK_TOKEN", "sess.k2"), ("PATH", "/bin"), ("K2_TAB_ID", "t")]
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect();
+        let set_here: std::collections::HashMap<String, String> =
+            [("K2_PORT", "4200"), ("K2SO_PORT", "4200"), ("K2_HOOK_TOKEN", "sess.preview")]
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect();
+        let mut env = inherited.clone();
+        env.extend(set_here.clone());
+        let as_k2 = env.clone();
+        rename_hand_offs(&mut env, &set_here, "K5P");
+        let want: std::collections::BTreeMap<String, String> = [
+            ("K5P_PORT", "4200"),
+            ("K5P_HOOK_TOKEN", "sess.preview"),
+            ("PATH", "/bin"),
+            ("K2_TAB_ID", "t"),
+        ]
+        .iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect();
+        assert_eq!(env, want);
+        let mut k2 = as_k2.clone();
+        rename_hand_offs(&mut k2, &set_here, "");
+        assert_eq!(k2, as_k2, "no prefix: unchanged");
+        assert_eq!(hand_off_name("K2_HOOK_SOCK", "K5P").as_deref(), Some("K5P_HOOK_SOCK"));
+        assert_eq!(hand_off_name("K2_HOOK_SOCK", ""), None);
+        assert_eq!(hand_off_name("PATH", "K5P"), None);
     }
 }

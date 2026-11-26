@@ -1668,7 +1668,7 @@ cmd_settings() {
 # on POST /cli/settings/update (settings_routes OWNER_ONLY_KEYS); the daemon
 # refuses agents and every other login, so this CLI decides nothing but the
 # allowlist and the value. Order = the order help prints them.
-_K2_SETTINGS_SET_KEYS=(voiceRoomsPreview voiceTunnelPreview computePreview ciPreview boardFilePreview videoRoomsPreview usageSingleRecord agentProcessNames homeChat homeChatPush)
+_K2_SETTINGS_SET_KEYS=(voiceRoomsPreview voiceTunnelPreview computePreview ciPreview boardFilePreview videoRoomsPreview usageSingleRecord agentProcessNames homeChat homeChatPush linkPreviews)
 
 _settings_set_keys_line() {
     local IFS=","
@@ -1745,6 +1745,7 @@ nxt = {
     "agentProcessNames": "Claude Code sessions started from now on show their agent name in Activity Monitor (ps -c shows it too). Running sessions keep theirs until they restart.",
     "homeChat": "People and channels on Home (needs chat on this server: k2 hostchat status). The K2 app and the phone show them once they reconnect.",
     "homeChatPush": "Phones get Home chat DMs, @mentions and replies (needs homeChat on). Message text is sealed to each phone; the owner turns it off with homeChatPushPreviews in the K2 app'"'"'s Settings.",
+    "linkPreviews": "Posts that ask for a link card get one again (k2 thread --link-preview, the app'"'"'s Show preview); false stops every fetch at once.",
 }
 if want:
     print("Next: " + nxt[key])

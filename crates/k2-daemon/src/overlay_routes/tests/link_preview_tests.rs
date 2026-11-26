@@ -363,3 +363,26 @@ fn a_post_without_a_preview_is_unchanged() {
     assert!(doc.get("linkPreview").is_none(), "{doc}");
     assert!(answer.get("linkPreviewRefused").is_none() && answer.get("linkPreviewImageDropped").is_none());
 }
+
+#[test]
+fn an_agents_read_labels_the_card_as_untrusted_page_text() {
+    let _a = AirgapEnv::set(false);
+    let (handle, project_id) = room("lplabel");
+    let answer = ok_body(&post_json(
+        "/cli/thread/post",
+        &HashMap::new(),
+        serde_json::json!({ "addr": handle, "text": "see https://example.com/l", "linkPreview": {"url": "https://example.com/l", "title": "Page words"} }),
+    ));
+    let id = answer["id"].as_str().expect("id").to_string();
+    assert!(doc_of(&handle, &id)["linkPreview"].get("untrusted").is_none(), "a person's read is unchanged");
+    let principal = crate::session_token::HookPrincipal { workspace_uuid: project_id.clone(), agent_address: handle.clone() };
+    let page = crate::caller_workspace::with_request_principal(Some(principal), || {
+        let mut q = passport_params(&project_id, &handle);
+        q.insert("addr".into(), handle.clone());
+        q.insert("limit".into(), "0".into());
+        json_body(&dispatch("/cli/thread", &q).expect("agent GET"))
+    });
+    let doc = page["items"].as_array().expect("items").iter().find(|i| i["id"] == id.as_str()).expect("item")["doc"].clone();
+    assert_eq!(doc["linkPreview"]["untrusted"], link_preview_post::UNTRUSTED_NOTE, "{doc}");
+    assert_eq!(doc["linkPreview"]["title"], "Page words");
+}

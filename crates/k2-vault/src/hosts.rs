@@ -455,7 +455,7 @@ fn blocked_v6(ip: Ipv6Addr) -> bool {
         return true;
     }
     // Benchmarking 2001:2::/48, documentation 2001:db8::/32 and 3fff::/20.
-    if (s[0] == 0x2001 && s[1] == 0x2 && s[2] == 0) || (s[0] == 0x2001 && s[1] == 0xdb8) || (s[0] & 0xFFF0) == 0x3FF0 {
+    if (s[0] == 0x2001 && s[1] == 0x2 && s[2] == 0) || (s[0] == 0x2001 && s[1] == 0xdb8) || (s[0] == 0x3fff && (s[1] & 0xF000) == 0) {
         return true;
     }
     // Discard-only 100::/64.
@@ -627,7 +627,7 @@ mod tests {
         // carrying a public IPv4, global unicast next to Teredo and the
         // documentation range, and the v4 neighbours of the TEST-NETs.
         for s in [
-            "2002:808:808::1", "2001:4860::", "2001:4860:4860::8888", "2001:db9::1", "2001:470::1", "2400:cb00::1", "192.0.3.1",
+            "3ff0::1", "3fff:1000::1", "2002:808:808::1", "2001:4860::", "2001:4860:4860::8888", "2001:db9::1", "2001:470::1", "2400:cb00::1", "192.0.3.1",
             "198.51.101.1", "203.0.114.1", "8.8.8.8",
         ] {
             assert!(!is_blocked_ip(s.parse().expect("ip")), "{s} should be allowed");

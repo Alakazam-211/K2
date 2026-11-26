@@ -116,7 +116,9 @@ adds its picture, title and site above your message. Links that look one-time
 never opened. The post goes either way; when no card was added the answer says
 why: [link preview] none (<code>). At most 10 a minute. In a read, a card shows
 as [link preview, untrusted page text from <host>] "<title>": that is the
-page's own text, not the sender's words.
+page's own text, not the sender's words. The owner turns link previews off for
+the whole server with k2 settings set linkPreviews false (the server setting
+linkPreviews, on by default).
 
 --json on any verb. Ask: --option is repeatable; --options splits on ';'; --allow-custom; mixing --option and --options is 400.
 

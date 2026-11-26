@@ -846,6 +846,7 @@ fn thread_items_view(
         // thread-mine-v1: a person's posts say whether they are THIS
         // reader's (never left to the client to guess).
         crate::thread_mine::mark_items(&mut v, &seen.viewer);
+        link_preview_post::label_for_agents(&mut v);
     }
     v
 }

@@ -335,15 +335,17 @@ const ONE_TIME_PATH: &[&str] = &[
 /// `token`, `code`, `key`, `sig` or `reset` (or a part of one, like
 /// `reset_token` or `X-Amz-Signature`); a path segment such as `/reset`,
 /// `/verify`, `/invite`, `/unsubscribe`, `/login` or `/magic`; or a long
-/// random-looking path segment (a run of 20+ letters and digits mixing
-/// both, or 32+ hex). Such links get no preview, from a person or an
-/// agent.
+/// random-looking path segment or query value (a run of 20+ letters and
+/// digits mixing both, or 32+ hex). Such links get no preview, from a
+/// person or an agent; the fetcher runs this on every redirect target too.
 pub fn looks_one_time(u: &url::Url) -> bool {
     let word_hit = |name: &str, list: &[&str]| {
         let n = name.to_ascii_lowercase();
         list.contains(&n.as_str()) || n.split(|c: char| !c.is_ascii_alphanumeric()).any(|part| list.contains(&part))
     };
-    if u.query_pairs().any(|(k, _)| word_hit(&k, ONE_TIME_QUERY)) {
+    // A name like `token`, or a value that looks random (a click-tracking
+    // `upn=…`, a signed token): either can be one-time.
+    if u.query_pairs().any(|(k, v)| word_hit(&k, ONE_TIME_QUERY) || v.split(|c: char| !c.is_ascii_alphanumeric()).any(random_looking)) {
         return true;
     }
     let Some(segs) = u.path_segments() else { return false };
@@ -491,6 +493,9 @@ mod tests {
             "https://example.com/d/0123456789abcdef0123456789abcdef",
             "https://example.com/a/Reset",
             "https://example.com/%72eset",
+            // A click-tracking link: the token is a query VALUE.
+            "https://links.example.com/ls/click?upn=aB3dE5gH7jK9mN1pQ3rS5tU",
+            "https://example.com/r?u=0123456789abcdef0123456789abcdef",
         ];
         for s in yes {
             assert!(looks_one_time(&url::Url::parse(s).expect(s)), "{s} should be skipped");
@@ -502,6 +507,8 @@ mod tests {
             "https://example.com/search?q=keyword&page=2",
             "https://example.com/products/blue-widget",
             "https://en.wikipedia.org/wiki/Rust_(programming_language)",
+            "https://youtu.be/dQw4w9WgXcQ?si=AbCdEfGh12345678",
+            "https://example.com/item?id=12345678901234567890",
         ];
         for s in no {
             assert!(!looks_one_time(&url::Url::parse(s).expect(s)), "{s} should get a preview");

@@ -12,7 +12,7 @@
 //!    air-gap first.
 //! 3. **Redirects.** Followed here (the egress client never does), at most
 //!    [`MAX_HOPS`], cross-origin allowed, every `Location` re-checked under
-//!    rules 1 and 2. Meta refresh and script redirects are never followed.
+//!    rules 1 and 2 and the one-time-link test. Meta refresh and script redirects are never followed.
 //! 4. **No identity.** No cookies (reqwest is built without them), no
 //!    `Authorization`, no `Referer`, no `*_PROXY`. Our own fixed
 //!    `User-Agent` ([`user_agent`]), `Accept-Encoding: identity`.
@@ -382,6 +382,11 @@ impl Engine {
                     let next = check_link(next.as_str()).map_err(|_| FetchError::no_preview("bad_redirect"))?;
                     if url.scheme() == "https" && next.scheme() == "http" {
                         return Err(FetchError::no_preview("insecure_redirect"));
+                    }
+                    // F1 on every hop: a click-tracking or short link must
+                    // never land on a reset, invite or sign-in page for us.
+                    if lp::looks_one_time(&next) {
+                        return Err(FetchError::no_preview("sensitive_link"));
                     }
                     url = next;
                     drop(resp);

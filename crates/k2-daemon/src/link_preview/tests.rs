@@ -306,6 +306,29 @@ fn one_time_links_are_never_opened() {
     assert_eq!(test_dns::lookups(), before, "refused before any lookup");
 }
 
+/// M1: a short or click-tracking link that redirects to a reset page is
+/// stopped at the redirect (the reset page is never contacted), and a
+/// token in a query VALUE is never opened at all.
+#[test]
+fn a_redirect_to_a_one_time_link_is_never_followed() {
+    let _a = AirgapEnv::set(false);
+    let (e, _) = engine();
+    let reset = Fake::start(|_| page("<title>Password reset done</title>"));
+    let target = format!("http://reset.test:{}/reset/abc123", reset.port);
+    let short = Fake::start(move |_| http("302 Found", &[("Location", &target)], b""));
+    let _ports = test_ports::allow(&[short.port, reset.port]);
+    let _p1 = test_dns::pin("short.test", vec![test_dns::public(LOOP)]);
+    let _p2 = test_dns::pin("reset.test", vec![test_dns::public(LOOP)]);
+    let x = err(&e, &format!("http://short.test:{}/ls/click", short.port));
+    assert_eq!((x.code, x.reason.as_deref()), ("no_preview", Some("sensitive_link")));
+    assert_eq!(short.conns(), 1);
+    assert_eq!(reset.conns(), 0, "the one-time target was never opened");
+    // A random-looking query value on the link itself: never opened.
+    let x = err(&e, &format!("http://short.test:{}/ls/click?upn=aB3dE5gH7jK9mN1pQ3rS5tU", short.port));
+    assert_eq!((x.code, x.reason.as_deref()), ("no_preview", Some("sensitive_link")));
+    assert_eq!(short.conns(), 1, "refused before any connect");
+}
+
 // ── B9–B11: size, time, DNS ──────────────────────────────────────────
 
 #[test]

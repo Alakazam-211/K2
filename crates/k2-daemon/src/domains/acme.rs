@@ -26,6 +26,10 @@ use k2_core::cli_name;
 const PROD_DIR: &str = "https://acme-v02.api.letsencrypt.org/directory";
 const STAGING_DIR: &str = "https://acme-staging-v02.api.letsencrypt.org/directory";
 
+/// The two authoritative nameservers a DNS-01 TXT record must show on
+/// before the public resolvers are asked (`wait_acme_txt_visible`).
+pub const ACME_NAMESERVERS: [&str; 2] = ["ns1.k2.dev", "ns2.k2.dev"];
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ChallengeKind {
     Dns01,
@@ -730,8 +734,8 @@ fn wait_acme_txt_visible(binding: &DomainBinding, hostname: &str, value: &str) -
     let budget = dns_wait_secs().max(90);
     let deadline = std::time::Instant::now() + Duration::from_secs(budget);
     while std::time::Instant::now() < deadline {
-        let n1 = txt_has_at_ns("ns1.k2.dev", &fqdn, value);
-        let n2 = txt_has_at_ns("ns2.k2.dev", &fqdn, value);
+        let n1 = txt_has_at_ns(ACME_NAMESERVERS[0], &fqdn, value);
+        let n2 = txt_has_at_ns(ACME_NAMESERVERS[1], &fqdn, value);
         if n1 && n2 {
             let g = txt_has_google(&fqdn, value);
             let c = txt_has_cloudflare(&fqdn, value);

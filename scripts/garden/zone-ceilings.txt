@@ -8,7 +8,7 @@
 12 crates/k2-daemon/src/tunnel_tls_listener.rs
 9 crates/k2-core/src/tunnel/failover.rs
 7 crates/k2-daemon/src/sew/voice.rs
-6 crates/k2-daemon/src/domains/acme.rs
+5 crates/k2-daemon/src/domains/acme.rs
 4 crates/k2-core/src/federation/pairing.rs
 4 crates/k2-core/src/skin.rs
 4 crates/k2-daemon/src/apps/custom_domain_flow.rs

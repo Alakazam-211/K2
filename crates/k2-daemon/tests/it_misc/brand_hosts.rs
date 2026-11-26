@@ -1,0 +1,109 @@
+//! The host golden for the values k2-client can't reach: k2-core's, the
+//! daemon's and the vault's, one `name<TAB>value` line each for this
+//! build's brand, compared with `tests/data/brand-hosts/<brand id>.txt`.
+//! k2-client's own values have their golden in
+//! crates/k2-client/tests/brand_hosts.rs, which says what the goldens are
+//! for.
+//!
+//!   cargo nextest run -p k2-daemon --test it_misc -E 'test(brand_hosts::)'
+//!   K2_BRAND_DIR=brand/xy cargo nextest run -p k2-daemon --test it_misc -E 'test(brand_hosts::)'
+//!
+//! A brand with no golden fails. `BRAND_HOSTS_BLESS=1` writes the golden
+//! for the brand being built instead of comparing; read the diff before
+//! committing it.
+//!
+//! The vault keeps its list of our shared suffixes private, so the golden
+//! asks the vault how many labels the public suffix of each of our zones
+//! (`hosts::ZONES`) and its `app.` name has: a name on that list is a
+//! suffix of its own.
+
+use std::path::PathBuf;
+
+use k2_core::{brand, hosts};
+
+/// The sample label the derived hosts are built for.
+const LABEL: &str = "alex";
+
+fn dump() -> String {
+    let version = env!("CARGO_PKG_VERSION");
+    let ua = k2_daemon::egress::USER_AGENT;
+    assert_eq!(ua.matches(version).count(), 1, "the User-Agent {ua:?} carries the version {version} once");
+    let mut rows: Vec<(String, String)> = vec![
+        ("brand.BRAND_ID".into(), brand::BRAND_ID.into()),
+        ("core.tunnel.config.SUBDOMAIN_HOST".into(), k2_core::tunnel::config::SUBDOMAIN_HOST.into()),
+        (format!("core.tunnel.render.voice_turn_host({LABEL})"), k2_core::tunnel::render::voice_turn_host(LABEL)),
+        (
+            format!("core.federation.dial.resolve_peer_base_url({LABEL}, \"\")"),
+            k2_core::federation::dial::resolve_peer_base_url(LABEL, ""),
+        ),
+        (format!("daemon.sew.voice.turn_host({LABEL})"), k2_daemon::sew::voice::turn_host(LABEL)),
+        (format!("daemon.sew.voice.default_voice_url({LABEL})"), k2_daemon::sew::voice::default_voice_url(LABEL)),
+        (
+            format!("daemon.routes.dispatcher.app_web_root_location({LABEL})"),
+            k2_daemon::routes::dispatcher::app_web_root_location(LABEL)
+                .unwrap_or_else(|| panic!("no app web root for the label {LABEL}")),
+        ),
+        ("daemon.domains.acme.ACME_NAMESERVERS".into(), k2_daemon::domains::acme::ACME_NAMESERVERS.join(",")),
+        ("daemon.egress.USER_AGENT".into(), ua.replace(version, "<version>")),
+    ];
+    // Each of our zones and its `app.` name.
+    for z in hosts::ZONES {
+        for name in [z.to_string(), format!("app.{z}")] {
+            let n = k2_vault::hosts::public_suffix_labels(&name);
+            rows.push((format!("vault.hosts.public_suffix_labels({name})"), n.to_string()));
+        }
+    }
+    let mut out = String::new();
+    for (name, value) in rows {
+        assert!(!name.contains(['\t', '\n']) && !value.contains(['\t', '\n']), "{name:?} {value:?}");
+        out.push_str(&format!("{name}\t{value}\n"));
+    }
+    out
+}
+
+/// The lines only one side has (`-` the golden's, `+` this build's).
+fn line_diff(want: &str, have: &str) -> String {
+    let w: Vec<&str> = want.lines().collect();
+    let h: Vec<&str> = have.lines().collect();
+    let mut diff = String::new();
+    for l in w.iter().filter(|l| !h.contains(*l)) {
+        diff.push_str(&format!("- {l}\n"));
+    }
+    for l in h.iter().filter(|l| !w.contains(*l)) {
+        diff.push_str(&format!("+ {l}\n"));
+    }
+    if diff.is_empty() {
+        diff.push_str("(the same lines in another order, or another line ending)\n");
+    }
+    diff
+}
+
+#[test]
+fn brand_hosts_match_the_golden() {
+    // resolve_peer_base_url asks whether air-gap is on; the env answers
+    // first, so no settings file is read.
+    std::env::set_var(k2_core::airgap::ENV_VAR, "0");
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/data/brand-hosts")
+        .join(format!("{}.txt", brand::BRAND_ID));
+    let have = dump();
+    if std::env::var("BRAND_HOSTS_BLESS").as_deref() == Ok("1") {
+        std::fs::write(&path, &have).unwrap_or_else(|e| panic!("can't write {}: {e}", path.display()));
+        eprintln!("brand_hosts: wrote {}", path.display());
+        return;
+    }
+    let want = std::fs::read_to_string(&path).unwrap_or_else(|e| {
+        panic!(
+            "no host golden for brand {} at {} ({e}); write it with BRAND_HOSTS_BLESS=1 and review it",
+            brand::BRAND_ID,
+            path.display()
+        )
+    });
+    assert!(
+        have == want,
+        "the host values for brand {} are not {} (- golden, + this build):\n{}\nthis build's values:\n{have}",
+        brand::BRAND_ID,
+        path.display(),
+        line_diff(&want, &have)
+    );
+}

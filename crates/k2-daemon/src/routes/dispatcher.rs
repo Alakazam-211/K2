@@ -622,7 +622,7 @@ const REQUEST_HEAD_MAX: usize = 16 * 1024;
 /// PRD connect-login-edge-only §4.1 G1: `https://<sub>.app.k2.dev/` for a
 /// tunnel label, or `None` when the label is unusable. The label must be
 /// `^[a-z0-9-]+$` after trim + lowercase and must not be `app` / `www`.
-pub(crate) fn app_web_root_location(subdomain: &str) -> Option<String> {
+pub fn app_web_root_location(subdomain: &str) -> Option<String> {
     let sub = subdomain.trim().to_ascii_lowercase();
     if sub.is_empty()
         || sub == "app"

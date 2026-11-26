@@ -1,0 +1,13 @@
+brand.BRAND_ID	xy
+core.tunnel.config.SUBDOMAIN_HOST	k2.dev
+core.tunnel.render.voice_turn_host(alex)	turn.alex.k2.dev
+core.federation.dial.resolve_peer_base_url(alex, "")	https://alex.k2.dev
+daemon.sew.voice.turn_host(alex)	turn-alex.k2.dev
+daemon.sew.voice.default_voice_url(alex)	wss://voice.alex.k2.dev
+daemon.routes.dispatcher.app_web_root_location(alex)	https://alex.app.k2.dev/
+daemon.domains.acme.ACME_NAMESERVERS	ns1.k2.dev,ns2.k2.dev
+daemon.egress.USER_AGENT	K2/<version> (+https://k2.dev)
+vault.hosts.public_suffix_labels(k2.dev)	2
+vault.hosts.public_suffix_labels(app.k2.dev)	3
+vault.hosts.public_suffix_labels(k5.dev)	2
+vault.hosts.public_suffix_labels(app.k5.dev)	3

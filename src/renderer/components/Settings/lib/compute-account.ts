@@ -22,11 +22,28 @@ import { AIRGAP_TEACHING, isAirgap } from '@/lib/airgap'
 import { listSubdomains, supabaseRestGet, type K2Subdomain } from './k2-account'
 import { PRODUCT_NAME } from '@/lib/brand'
 import { CONNECT_BASE } from '@/lib/hosts'
-import { connectUrls, controlHostFallbackOn, fetchInOrder } from '@/lib/control-hosts'
+import { connectUrls, controlHostFallbackOn } from '@/lib/control-hosts'
 
 /** Connect control plane route that mints compute enroll tickets. */
 export const COMPUTE_ENROLL_TICKET_PATH = '/compute/enroll-ticket'
 export const COMPUTE_ENROLL_TICKET_URL = `${CONNECT_BASE}${COMPUTE_ENROLL_TICKET_PATH}`
+
+/** `fetch` each URL in turn until one answers; that answer is returned,
+ *  whatever its status (a 4xx or 5xx too). The next URL only when a fetch
+ *  rejects: the browser's network failure (the name, the connect, TLS). A
+ *  CORS refusal also rejects and so also moves on; the twin serves the same
+ *  answer. The last URL's rejection is thrown as it is. */
+export async function fetchInOrder(urls: readonly string[], init: RequestInit): Promise<Response> {
+  if (urls.length === 0) throw new Error('fetchInOrder: no URL to fetch')
+  for (let i = 0; i < urls.length - 1; i++) {
+    try {
+      return await fetch(urls[i], init)
+    } catch {
+      // Didn't connect: the next URL.
+    }
+  }
+  return fetch(urls[urls.length - 1], init)
+}
 
 /** Where an enroll-ticket call goes, in order: connect.k2.dev, then (the
  *  control-host fallback switch on) connect.k5.dev when it fails to connect. */

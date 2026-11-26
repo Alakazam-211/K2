@@ -661,6 +661,16 @@ pub fn dispatch(path: &str, params: &HashMap<String, String>) -> Option<CliRespo
                         .map(|s| s == "1" || s.eq_ignore_ascii_case("true"))
                         .unwrap_or(false)
                 };
+                // K5 Admin Agent (C-5.3, C-7.8): an admin agent never connects
+                // to (or disconnects) an admin agent, itself included, and
+                // never connects to a Member's agent.
+                if is_agent {
+                    if let (Some(pr), Some(t)) = (crate::caller_workspace::principal_from_params(params), target.as_deref()) {
+                        if let Some(r) = crate::admin_agent::ordinary::connection_refusal(&pr.workspace_uuid, t, &action) {
+                            return Some(r);
+                        }
+                    }
+                }
                 // 0.46.18 papercut 8: an add's note, checked before the add.
                 let note = if action == "add" {
                     match crate::connection_note::checked(params.get("note").map(String::as_str)) {

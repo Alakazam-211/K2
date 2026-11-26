@@ -1849,6 +1849,19 @@ fn set_fence(caller: &Caller, ws: &Workspace, on: bool) -> Result<(serde_json::V
         if n == 0 {
             return Err(err("workspace_not_found", 404, format!("no workspace '{}'", ws.handle)));
         }
+        // K5 Admin Agent (C-3.1): its fence off turns its admin switch off
+        // in the same step.
+        if !on && k2_core::admin_agent::agent_flag(&conn, &ws.id).unwrap_or(false) {
+            k2_core::admin_agent::set_agent(&conn, &ws.id, false, &caller.audit_user(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0), &[]).map_err(|e| err("store_unavailable", 503, e.to_string()))?;
+            k2_core::auth_audit::record(&k2_core::auth_audit::AuditEvent::new(
+                "admin_agent.switch",
+                &caller.audit_user(),
+                format!("agent {} off: its fence went off", ws.id),
+                "-",
+                "-",
+                "cli",
+            ));
+        }
     }
     k2_core::auth_audit::record(&k2_core::auth_audit::AuditEvent::new(
         "agent.fence_switch",

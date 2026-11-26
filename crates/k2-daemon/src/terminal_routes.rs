@@ -228,6 +228,11 @@ pub(crate) fn may_read_session(
     if workspaces.is_empty() {
         return Err(unplaced_session());
     }
+    // K5 Admin Agent (C-5.2): it reads no other agent's screen, whatever
+    // connections it holds.
+    if let Some(resp) = crate::admin_agent::ordinary::terminal_read_refusal(&principal.workspace_uuid, workspaces) {
+        return Err(resp);
+    }
     for ws in workspaces {
         match crate::comms::gate_cross_workspace(Some(&principal), ws) {
             Ok(()) => {}

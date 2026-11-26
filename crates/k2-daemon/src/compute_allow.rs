@@ -109,6 +109,10 @@ pub(crate) fn manages(asker: &str, target: &str) -> Option<Manages> {
     if asker.is_empty() || asker == target {
         return None;
     }
+    // K5 Admin Agent (C-5.3): no hirer right reaches an admin agent.
+    if crate::admin_agent::ordinary::withholds(asker, target) {
+        return None;
+    }
     let hired = {
         let db = k2_core::db::shared();
         let conn = db.lock();

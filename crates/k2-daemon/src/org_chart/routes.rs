@@ -301,6 +301,10 @@ pub fn handle(method: &str, path: &str, params: &HashMap<String, String>, body: 
     let m = body_map(body, params);
     if MANAGE_ROUTES.contains(&path) {
         if let OrgCaller::Agent { project_id, .. } = caller {
+            // K5 Admin Agent (C-5.4): people only while one exists.
+            if let Some(r) = crate::admin_agent::ordinary::org_manage_refusal() {
+                return r;
+            }
             let on = {
                 let db = k2_core::db::shared();
                 let conn = db.lock();
@@ -488,6 +492,12 @@ fn bulletin_set(caller: &OrgCaller, m: &Map<String, Value>, now: i64) -> R {
         }
         (None, OrgCaller::Person { .. }) => return Err(usage("name the org: --org <org>")),
     };
+    // K5 Admin Agent (C-5.3): never a bulletin to another admin agent.
+    if let OrgCaller::Agent { project_id, .. } = caller {
+        if let Some(r) = crate::admin_agent::ordinary::bulletin_refusal(project_id, &org.id) {
+            return Err(r);
+        }
+    }
     let b = or_fail(db!(conn, store::set_bulletin(&conn, &org.id, &caller.actor(), &parts, now)))?;
     let n = b.lines.len();
     Ok(wrote(

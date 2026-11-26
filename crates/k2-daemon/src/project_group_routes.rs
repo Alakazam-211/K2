@@ -720,6 +720,16 @@ pub fn dispatch_post_as(
             }
         }
     }
+    // K5 Admin Agent (C-5.3): its membership changes never touch an admin agent.
+    if matches!(path, "/cli/project-group/add-member" | "/cli/project-group/remove-member" | "/cli/project-group/set-poc") {
+        if let Caller::Agent(a) = caller {
+            if let Ok((_, ws, _)) = parse_member_body(body) {
+                if let Some(r) = crate::admin_agent::ordinary::member_refusal(&a.project_id, &ws) {
+                    return refuse(r);
+                }
+            }
+        }
+    }
     if is_admin_only(path) {
         if let Caller::Login { username } = caller {
             use k2_core::connect_users::Role;

@@ -51,6 +51,10 @@ fn gate_scoped_inbox_target(
     let Some(resolved) = crate::workspace_msg::resolve_workspace_allowing_handle(target) else {
         return Err(crate::workspace_routes::workspace_not_found_response(target));
     };
+    // K5 Admin Agent (C-7.8): never a Member's agent's inbox.
+    if let Some(resp) = crate::admin_agent::ordinary::inbox_read_refusal(&principal.workspace_uuid, &resolved) {
+        return Err(resp);
+    }
     match crate::comms::gate_cross_workspace(Some(&principal), &resolved) {
         Ok(()) => Ok(PathBuf::from(resolved)),
         Err(Some(resp)) => Err(resp),

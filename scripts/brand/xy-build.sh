@@ -7,6 +7,8 @@
 # 0. The name policy on brand/xy (scripts/brand.sh lint).
 # 1. cargo check of the workspace's crates (rust-check's list, and the k5
 #    binary) with K2_BRAND_DIR=brand/xy, every target, -D warnings.
+#    Then k2-client's and k2-brand's tests (cargo test) for xy: the
+#    hosts and the release and update URLs follow the brand file.
 # 2. cargo build of every program a brand's Linux build ships, for xy
 #    (scripts/brand/shipped-bins-linux.txt): k5's pages and its --schema
 #    are rewritten to the command xy when building (crates/k5-cli/build.rs),
@@ -121,6 +123,12 @@ step "the root helper's canned texts name no brand, K2_BRAND_DIR=brand/xy"
 # k2-root-proto is built into our root helper and into a partner's daemon:
 # its canned texts must not carry this build's names (brand_free_text_tests).
 cargo test --locked -p k2-root-proto --lib brand_free_text_tests
+
+step "k2-client's and k2-brand's tests, K2_BRAND_DIR=brand/xy"
+# The hosts, the release and update URLs and the host golden follow the
+# brand file: every one of the two crates' tests holds for xy too (the
+# literal values are pinned only for brand k2).
+cargo test --locked -p k2-client -p k2-brand
 
 # The programs a brand's Linux build ships, from their one list. Each is
 # built on its own (`-p <crate> --bin <program>`): one cargo call with

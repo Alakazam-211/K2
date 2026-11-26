@@ -3,7 +3,8 @@
 # fuzz crate's build under the fuzzing cfg, licences, no internal hostnames, names a Windows
 # checkout can hold, no host's private forms, no kit dependency, and Board's credit wherever it's
 # owed. The bridge (bridge/, its own workspace) is formatted, linted and tested here too: it needs
-# the kit's checkout beside this repo's (bridge/README.md).
+# the kit's checkout beside this repo's (bridge/README.md). So is the mutant sweep (tools/sweep/,
+# its own workspace too), with its tests: the catch rule's self-test and its mutant list's shape.
 set -eu
 cd "$(dirname "$0")/.."
 # every test target, feature and #[ignore] accounted for, and the scan's self-test (text only;
@@ -21,6 +22,9 @@ cargo test -q --locked --doc   # the doc examples: --all-targets leaves them out
 RUSTFLAGS="--cfg fuzzing" CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-target}/fuzz-check" cargo check -q --locked --manifest-path fuzz/Cargo.toml --lib --bins
 cargo clippy -q --locked --all-targets --manifest-path bridge/Cargo.toml -- -D warnings
 cargo test -q --locked --all-targets --manifest-path bridge/Cargo.toml
+cargo fmt --manifest-path tools/sweep/Cargo.toml -- --check
+cargo clippy -q --locked --all-targets --manifest-path tools/sweep/Cargo.toml -- -D warnings
+cargo test -q --locked --all-targets --manifest-path tools/sweep/Cargo.toml
 ./scripts/check-licences.sh
 sh scripts/test-licences.sh
 sh scripts/check-private.sh

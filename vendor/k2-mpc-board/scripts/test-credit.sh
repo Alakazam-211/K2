@@ -1,5 +1,6 @@
 #!/bin/sh
-# check-credit.sh's self-test: a tree with every credit passes, and each missing credit fails and
+# check-credit.sh's self-test (the kit's `mpc-tools pack-check credit` with this repo's
+# settings): a tree with every credit passes, and each missing credit fails and
 # names its file. Each case builds a small tree from the good one with one change.
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)

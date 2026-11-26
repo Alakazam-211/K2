@@ -1,10 +1,14 @@
 #!/bin/sh
-# check-no-kit.sh's self-test: the crate alone passes; a kit package, an engine, the bridge in the
+# check-no-kit.sh's self-test (the kit's `mpc-tools pack-check deps` with this repo's settings):
+# the crate alone passes; a kit package, an engine, the bridge in the
 # lock, the bridge as a workspace member, or the crate depending on the bridge, each fail, and each
 # says why, so a case names the rule that fired, not only the exit.
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
 CHECK=$HERE/check-no-kit.sh
+# the check runs the kit's tools: its checkout as an absolute path, so a copy of the check run
+# from another folder (the last case) finds it too
+MPC_KIT=$(cd "$HERE/.." && cd "${MPC_KIT:-../k2-mpc-base}" && pwd); export MPC_KIT
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 fails=0; n=0

@@ -1,0 +1,74 @@
+{
+  "classify": [
+    {"what": "assert_eq", "path": "crates/board/tests/file.rs", "source": "    @@assert_eq!(a, b, \"same\");", "kind": "assert", "why": ""},
+    {"what": "assert", "path": "crates/board/tests/file.rs", "source": "    @@assert!(ok);", "kind": "assert", "why": ""},
+    {"what": "assert_ne", "path": "crates/board/tests/file.rs", "source": "    @@assert_ne!(a, b);", "kind": "assert", "why": ""},
+    {"what": "assert of matches", "path": "crates/board/tests/file.rs", "source": "    @@assert!(matches!(e, Conflict::Changed { .. }), \"{e:?}\");", "kind": "assert", "why": ""},
+    {"what": "debug_assert", "path": "crates/board/tests/file.rs", "source": "    @@debug_assert_eq!(a, b);", "kind": "assert", "why": ""},
+    {"what": "expect_err", "path": "crates/board/tests/file.rs", "source": "    let e = f.@@expect_err(\"stale\");", "kind": "expect_err", "why": ""},
+    {"what": "expect_err on its own line", "path": "crates/board/tests/file.rs", "source": "        .@@expect_err(\"refused\");", "kind": "expect_err", "why": ""},
+    {"what": "panic with a literal", "path": "crates/board/tests/file.rs", "source": "    @@panic!(\"wanted a refusal for {name}\");", "kind": "panic", "why": ""},
+    {"what": "panic with arguments", "path": "crates/board/tests/file.rs", "source": "    @@panic!(\"wanted {}, got {:?}\", a, b);", "kind": "panic", "why": ""},
+    {"what": "panic, the literal below", "path": "crates/board/tests/file.rs", "source": "    @@panic!(\n        \"wanted a refusal, got {e:?}\"\n    );", "kind": "panic", "why": ""},
+    {"what": "expect with the check prefix", "path": "crates/board/tests/file.rs", "source": "    f.@@expect(\"check: a clean merge\");", "kind": "check", "why": ""},
+    {"what": "a raw literal with the prefix", "path": "crates/board/tests/file.rs", "source": "    f.@@expect(r\"check: it saves\");", "kind": "check", "why": ""},
+    {"what": "a plain expect", "path": "crates/board/tests/file.rs", "source": "    let f = open().@@expect(\"it opens\");", "kind": null, "why": "expect"},
+    {"what": "unwrap", "path": "crates/board/tests/file.rs", "source": "    let f = open().@@unwrap();", "kind": null, "why": "not a check"},
+    {"what": "an index", "path": "crates/board/tests/file.rs", "source": "    let x = @@c.extra[0].name;", "kind": null, "why": "not a check"},
+    {"what": "arithmetic", "path": "crates/board/tests/file.rs", "source": "    let n = @@a - b;", "kind": null, "why": "not a check"},
+    {"what": "an expect with no literal", "path": "crates/board/tests/file.rs", "source": "    f.@@expect(&format!(\"{name}\"));", "kind": null, "why": "not a check"},
+    {"what": "a panic with no literal", "path": "crates/board/tests/file.rs", "source": "    @@panic!(msg);", "kind": null, "why": "not a check"},
+    {"what": "an expect_err with no literal", "path": "crates/board/tests/file.rs", "source": "    f.@@expect_err(msg);", "kind": null, "why": "not a check"},
+    {"what": "library source", "path": "crates/board/src/zip.rs", "source": "    @@assert_eq!(crc, want);", "kind": null, "why": "library"},
+    {"what": "library source above its tests", "path": "crates/board/src/zip.rs", "source": "    @@assert_eq!(crc, want);\nfn f() {}\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn t() {\n    }\n}", "kind": null, "why": "library"},
+    {"what": "a unit test in library source", "path": "crates/board/src/zip.rs", "source": "fn f() {}\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn t() {\n        @@assert_eq!(crc, want);\n    }\n}", "kind": "assert", "why": ""},
+    {"what": "a plain expect in a unit test", "path": "crates/board/src/zip.rs", "source": "fn f() {}\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn t() {\n        x.@@expect(\"it reads\");\n    }\n}", "kind": null, "why": "expect"},
+    {"what": "a file that is not test code", "path": "tools/catch.py", "source": "    @@assert_eq!(a, b);", "kind": null, "why": "not test code"},
+    {"what": "support: an assert", "path": "crates/board/tests/support/verbs.rs", "source": "    @@assert_eq!(a, b);", "kind": "assert", "why": ""},
+    {"what": "support: the check prefix", "path": "crates/board/tests/support/verbs.rs", "source": "    p.@@expect(\"check: it plans\");", "kind": "check", "why": ""},
+    {"what": "support: a panic", "path": "crates/board/tests/support/verbs.rs", "source": "    .unwrap_or_else(|e| @@panic!(\"the inverse failed: {e:?}\"))", "kind": null, "why": "support"},
+    {"what": "support: an expect_err", "path": "crates/board/tests/support/verbs.rs", "source": "    f.@@expect_err(\"refused\");", "kind": null, "why": "support"},
+    {"what": "support: a plain expect", "path": "crates/board/tests/support/verbs.rs", "source": "    p.@@expect(\"it applies\");", "kind": null, "why": "support"},
+    {"what": "no such line", "path": "crates/board/tests/file.rs", "source": null, "kind": null, "why": "no such line"},
+    {"what": "bridge: an assert", "path": "bridge/tests/keys.rs", "source": "    @@assert_eq!(r.id(), want);", "kind": "assert", "why": ""},
+    {"what": "bridge: a panic with a literal", "path": "bridge/tests/keys.rs", "source": "    @@panic!(\"{want}: a host bug: {bug}\");", "kind": "panic", "why": ""},
+    {"what": "bridge: the check prefix", "path": "bridge/tests/keys.rs", "source": "    r.@@expect(\"check: the kit holds the row\");", "kind": "check", "why": ""},
+    {"what": "bridge: a plain expect", "path": "bridge/tests/keys.rs", "source": "    r.@@expect(\"it reports\");", "kind": null, "why": "expect"},
+    {"what": "bridge support: an assert", "path": "bridge/tests/support/mod.rs", "source": "    @@assert!(ok);", "kind": "assert", "why": ""},
+    {"what": "bridge support: an expect_err", "path": "bridge/tests/support/mod.rs", "source": "    p.@@expect_err(\"the verb refuses\");", "kind": null, "why": "support"},
+    {"what": "bridge support: the check prefix", "path": "bridge/tests/support/mod.rs", "source": "    p.@@expect(\"check: it plans\");", "kind": "check", "why": ""},
+    {"what": "bridge library source", "path": "bridge/src/report.rs", "source": "    @@assert_eq!(a, b);", "kind": null, "why": "library"},
+    {"what": "a unit test in bridge source", "path": "bridge/src/report.rs", "source": "fn f() {}\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn t() {\n        @@assert_eq!(a, b);\n    }\n}", "kind": "assert", "why": ""},
+    {"what": "a bridge file that is not test code", "path": "bridge/README.md", "source": "    @@assert_eq!(a, b);", "kind": null, "why": "not test code"}
+  ],
+  "script_case": [
+    {"what": "a script names its case", "line": "FAILED vectors/widget/a.json: wanted exit 1, got 0: {}", "case": "vectors/widget/a.json"},
+    {"what": "the checker names its case", "line": "FAILED bad-ids-past-cap: bad ids differ: {}", "case": "bad-ids-past-cap"},
+    {"what": "a case with spaces", "line": "FAILED main a MPL-2.0: wanted exit 1, got 0", "case": "main a MPL-2.0"},
+    {"what": "a bare FAILED line", "line": "FAILED the fidelity layer did not run", "case": null},
+    {"what": "a bare FAILED with a colon at the end", "line": "FAILED nothing here:", "case": null},
+    {"what": "not a FAILED line", "line": "ok   vectors/widget/a.json exit 1", "case": null}
+  ],
+  "locations": [
+    {"what": "locations: both failures, in order", "log": "thread 'a_test' panicked at crates/board/tests/merge.rs:52:40:\nwanted a clean merge\nthread 'other' (12) panicked at crates/board/src/zip.rs:743:9:\nkept\n", "under": "", "found": [["a_test", "crates/board/tests/merge.rs", 52, 40], ["other", "crates/board/src/zip.rs", 743, 9]]},
+    {"what": "locations under bridge/: relative paths put back under it, the others kept", "log": "thread 'k' panicked at tests/keys.rs:24:9:\nmissing\nthread 's' panicked at tests/support/mod.rs:91:37:\nsetup\nthread 'b' panicked at /node/src/k2-mpc-board/crates/board/src/ops.rs:10:5:\nlib\nthread 'p' panicked at bridge/src/rows.rs:3:1:\nprefixed\n", "under": "bridge/", "found": [["k", "bridge/tests/keys.rs", 24, 9], ["s", "bridge/tests/support/mod.rs", 91, 37], ["b", "/node/src/k2-mpc-board/crates/board/src/ops.rs", 10, 5], ["p", "bridge/src/rows.rs", 3, 1]]},
+    {"what": "locations with no folder: paths as printed", "log": "thread 'k' panicked at tests/keys.rs:24:9:\nmissing\nthread 's' panicked at tests/support/mod.rs:91:37:\nsetup\nthread 'b' panicked at /node/src/k2-mpc-board/crates/board/src/ops.rs:10:5:\nlib\nthread 'p' panicked at bridge/src/rows.rs:3:1:\nprefixed\n", "under": "", "found": [["k", "tests/keys.rs", 24, 9], ["s", "tests/support/mod.rs", 91, 37], ["b", "/node/src/k2-mpc-board/crates/board/src/ops.rs", 10, 5], ["p", "bridge/src/rows.rs", 3, 1]]}
+  ],
+  "verdict": [
+    {"what": "verdict-clean", "counts": [["caught", 2], ["survived", 0]], "problems": [], "lines": ["mutants result: total=2 caught=2 survived=0", "needs a look: []", "mutants finished"], "code": 0},
+    {"what": "verdict-problems", "counts": [["caught", 1], ["survived", 1]], "problems": ["m"], "lines": ["mutants result: total=2 caught=1 survived=1", "needs a look: ['m']"], "code": 4},
+    {"what": "verdict-none-ran", "counts": [["caught", 0], ["survived", 0]], "problems": [], "lines": ["mutants result: none ran"], "code": 3}
+  ],
+  "run_lines": [
+    {"what": "mutated-lines: read against the run's own source", "path": "crates/board/tests/file.rs", "mutated": {"crates/board/tests/file.rs": "fn t() {\n    assert!(a == 2);\n}"}, "disk": ["fn t() {", "    let a = 1;", "    assert!(a == 2);", "}"], "lines": ["fn t() {", "    assert!(a == 2);", "}"], "line": 2, "col": 5, "kind": "assert", "why": ""},
+    {"what": "mutated-lines: another file is read from the disk", "path": "crates/board/tests/support/verbs.rs", "mutated": {"crates/board/tests/file.rs": "fn t() {\n    assert!(a == 2);\n}"}, "disk": ["from disk"], "lines": ["from disk"], "line": null, "col": null, "kind": null, "why": ""}
+  ],
+  "guard": [
+    {"what": "guard-test-file", "path": "crates/board/tests/file.rs", "text": "a\nb\n", "old": "b\n", "new": "", "moves": true},
+    {"what": "guard-same-count", "path": "crates/board/tests/file.rs", "text": "a\nb\n", "old": "b\n", "new": "c\n", "moves": false},
+    {"what": "guard-test-data", "path": "crates/board/tests/data/x.json", "text": "a\nb\n", "old": "b\n", "new": "", "moves": false},
+    {"what": "guard-unit-tests", "path": "crates/board/src/zip.rs", "text": "fn f() {}\nfn f() {}\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn t() {\n    }\n}", "old": "fn f() {}\n", "new": "", "moves": true},
+    {"what": "guard-library", "path": "crates/board/src/zip.rs", "text": "fn f() {}\nfn g() {}\n", "old": "fn f() {}\n", "new": "", "moves": false},
+    {"what": "guard-bridge-test", "path": "bridge/tests/keys.rs", "text": "a\nb\n", "old": "b\n", "new": "", "moves": true}
+  ]
+}

@@ -200,7 +200,7 @@ dependencies = [
 
 [[package]]
 name = "k2-mpc-base"
-version = "0.24.0"
+version = "0.25.0"
 dependencies = [
  "libc",
  "redb",
@@ -211,7 +211,7 @@ dependencies = [
 
 [[package]]
 name = "k2-mpc-board"
-version = "0.1.18"
+version = "0.1.19"
 dependencies = [
  "miniz_oxide",
  "sha2",
@@ -219,7 +219,7 @@ dependencies = [
 
 [[package]]
 name = "k2-mpc-board-bridge"
-version = "0.1.18"
+version = "0.1.19"
 dependencies = [
  "k2-mpc-base",
  "k2-mpc-board",

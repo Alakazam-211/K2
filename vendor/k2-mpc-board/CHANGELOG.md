@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.1.19
+
+Pairs with kit v0.25.0 (its public cut). The bridge's lock moves to it; the pack's code doesn't
+change. The kit's one pack API addition is opt-in (a live size cap, `Pack::max_file_bytes`),
+and its other changes are the host's and the native engine's (off); the bridge uses none of them.
+
+- The board crate and the bridge 0.1.19 (`Cargo.lock`, `bridge/Cargo.lock`, `fuzz/Cargo.lock`);
+  `bridge/Cargo.lock`: k2-mpc-base 0.25.0. `bridge/Cargo.toml`'s pin comment and
+  `bridge/README.md`'s kit line name v0.25.0 and its cut.
+- Tools: the mutant sweep and its catch rule are Rust (`tools/sweep`), the no-kit and credit
+  checks are the kit's `mpc-tools pack-check deps` and `credit`, and the licence check and the
+  target scan are the kit's `mpc-tools` (no Python).
+
 ## v0.1.18
 
 Pairs with kit v0.24.0 (its public cut). The bridge's lock moves to it; the pack's code doesn't

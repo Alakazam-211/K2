@@ -6,7 +6,8 @@
 # when:
 #
 # 1. The identifier drifts: K2_K5_CLI_IDENTIFIER is set once, in the helper
-#    script, to dev.k2.app.k5-cli, and nothing else under scripts/ or
+#    script, to the brand's K2RN_ID_CLI with dev.k2.app.k5-cli when that is
+#    unset (K2's), and nothing else under scripts/ or
 #    .github/ sets it. Any dev.k2.app.k5... string there (a comment, the
 #    signer's policy) is exactly that identifier.
 # 2. k2_k5_cli_sign stops signing it as itself: its one codesign command
@@ -50,6 +51,7 @@ import os, re, sys
 
 root, helper, trees, callers = sys.argv[1], sys.argv[2], sys.argv[3].split(), sys.argv[4:]
 WANT = "dev.k2.app.k5-cli"
+WANT_SET = 'K2_K5_CLI_IDENTIFIER="${K2RN_ID_CLI:-' + WANT + '}"'
 problems = []
 
 def bad(msg):
@@ -104,8 +106,8 @@ if h is not None:
     if len(sets) != 1:
         bad(f"IDENTIFIER: {helper} sets K2_K5_CLI_IDENTIFIER {len(sets)} times, want once")
     for n, t in sets:
-        if t != f'K2_K5_CLI_IDENTIFIER="{WANT}"':
-            bad(f"IDENTIFIER: {helper}:{n}: {t} (want K2_K5_CLI_IDENTIFIER=\"{WANT}\")")
+        if t != WANT_SET:
+            bad(f"IDENTIFIER: {helper}:{n}: {t} (want {WANT_SET})")
 for tree in trees:
     top = os.path.join(root, tree)
     if not os.path.isdir(top):
@@ -290,7 +292,7 @@ pass=$((pass + 1))
 
 H="$HELPER"
 # Rule 1: the identifier.
-edit "$H" 's.replace("K2_K5_CLI_IDENTIFIER=\"dev.k2.app.k5-cli\"", "K2_K5_CLI_IDENTIFIER=\"dev.k2.app.k5cli\"")'
+edit "$H" 's.replace(":-dev.k2.app.k5-cli}", ":-dev.k2.app.k5cli}")'
 expect_fail "a renamed identifier" "IDENTIFIER: $H:"
 fresh "$H"
 echo 'K2_K5_CLI_IDENTIFIER="dev.k2.app.k5-cli"' >>"$T/$H"

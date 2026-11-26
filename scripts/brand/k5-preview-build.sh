@@ -30,9 +30,9 @@
 #   - scripts/lib/build-binaries.sh and the helper checks still look for
 #     "K2.app" (C8, lane L8: the release path from the brand). Until that
 #     lands the bundle check below stops the build, naming the app it found.
-#   - k5-cli is still signed as dev.k2.app.k5-cli, not dev.k5.preview.cli (pinned
-#     by tests/packaging/k5_cli_signing_pins.sh; moving it to K2RN_ID_CLI is
-#     a sign-off change with that test).
+#   - k5-cli is signed as K2RN_ID_CLI (dev.k5.preview.cli here; the helper
+#     script's default stays dev.k2.app.k5-cli for K2, pinned by
+#     tests/packaging/k5_cli_signing_pins.sh). A sign-off item.
 #   - The bundle ids must be registered under our Apple team (the owner).
 set -euo pipefail
 

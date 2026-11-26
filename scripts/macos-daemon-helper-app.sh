@@ -848,7 +848,9 @@ k2_daemon_helper_verify_signed() {
 # is never the daemon's identity. Notarized with the app (it is inside the
 # zip Step 4 submits).
 K2_K5_CLI_EXE="k5-cli"
-K2_K5_CLI_IDENTIFIER="dev.k2.app.k5-cli"
+# The brand's (release-names.sh K2RN_ID_CLI: <bundle id>.cli); unset, and
+# under K2's own bundle id, it is dev.k2.app.k5-cli, what K2 has shipped.
+K2_K5_CLI_IDENTIFIER="${K2RN_ID_CLI:-dev.k2.app.k5-cli}"
 
 k2_k5_cli_path() {
     printf '%s/Contents/MacOS/%s' "$1" "$K2_K5_CLI_EXE"

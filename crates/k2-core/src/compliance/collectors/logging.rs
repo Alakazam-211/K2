@@ -25,7 +25,10 @@
 //!   after the walk read them (a changed row breaks the MAC chain);
 //!   deleted or truncated newest rows are caught by the walk's own
 //!   end-of-chain read against the header (a plain tail cut by the vault's
-//!   minute check too). Anything else (none yet, one
+//!   minute check too). A middle row deleted after the walk read it is
+//!   caught by the vault's own full check, which S-1 waits for; tested by
+//!   `k2_daemon::compliance_reads::tests::compliance_vault_middle_row_deleted_after_the_walk_is_a_gap_at_its_seq`.
+//!   Anything else (none yet, one
 //!   that started before the walk finished, one that couldn't read) is
 //!   unknown, "Checking: waiting for the vault's own check to confirm.",
 //!   and the collector asks for a follow-up of this check

@@ -363,6 +363,70 @@ fn compliance_vault_full_check_confirms_or_names_the_row() {
     assert_eq!(confirm_walk(walk_finished, found), Confirmation::Tamper { seq: 3 });
 }
 
+/// S-1 on a real vault, through the daemon's own wiring (Steward): a
+/// middle row deleted after the walk read it. The walk reads the whole
+/// chain clean, so the line is "checking" and waits. The row is then
+/// deleted with plain SQL; the walk's end-of-chain read can't see that (it
+/// already ran). The vault's own full check (`verify_audit_full`, run by
+/// the minute tick), started after the walk, walks the whole chain against
+/// the header and names the missing seq itself: it expects `mid` and finds
+/// `mid + 1`, so the first bad row is `mid`, not the row after it. The
+/// follow-up confirms the kept walk and the stored result is a gap at
+/// `mid`, never a pass.
+#[test]
+fn compliance_vault_middle_row_deleted_after_the_walk_is_a_gap_at_its_seq() {
+    let f = Fixture::new();
+    for i in 0..4 {
+        f.vault.audit_note("test-note", &Actor::Owner, &format!("consumer-{i}")).expect("note");
+    }
+    let db = || rusqlite::Connection::open(f.vault.dir().join("vault.db")).expect("db");
+    let n = db().query_row("SELECT MAX(seq) FROM audit", [], |r| r.get::<_, i64>(0)).expect("the newest seq");
+    let mid = n / 2;
+    assert!(mid > 1 && mid < n, "a middle row: {mid} of {n}");
+
+    // The walk reads the whole chain clean; the line waits.
+    let engine = f.engine();
+    let out = f.run(&engine);
+    let walk_done = Instant::now();
+    let ev = evidence(&out, "logging.chains");
+    assert_eq!(ev.facts["vault"]["chain"]["result"], "ok", "{}", ev.facts);
+    assert!(ev.facts["vault"]["chain"]["rows"].as_i64().is_some_and(|r| r >= n), "every row, {mid} too: {}", ev.facts);
+    assert_eq!(ev.facts["vault"]["confirm"]["state"], "waiting", "{}", ev.facts);
+    assert_eq!(out.follow_ups.len(), 1, "one follow-up asked for");
+
+    // After the walk: a middle row deleted.
+    assert_eq!(db().execute("DELETE FROM audit WHERE seq = ?1", [mid]).expect("delete"), 1);
+
+    // The vault's own full check, started after the walk, names that seq.
+    let _ = f.vault.tick();
+    let check = f.vault.last_full_audit_check().expect("the tick ran the full check");
+    assert!(check.started > walk_done, "the full check started after the walk");
+    assert_eq!(check.outcome, FullAuditOutcome::Tamper { seq: mid });
+
+    // The follow-up confirms the kept walk: a gap at that seq.
+    let out = engine.run_now(RunRequest::follow_up("logging.chains_verify", 1)).expect("the follow-up");
+    let ev = evidence(&out, "logging.chains");
+    assert_eq!(ev.facts["vault"]["confirm"]["state"], "tamper", "{}", ev.facts);
+    assert_eq!(ev.facts["vault"]["confirm"]["seq"], mid, "{}", ev.facts);
+    assert_eq!(ev.facts["vault"]["confirm"]["walkReused"], true, "{}", ev.facts);
+    let stored = engine
+        .existing_store()
+        .expect("store")
+        .expect("a store")
+        .latest_results()
+        .expect("results")
+        .into_iter()
+        .find(|r| r.check_id == "logging.chains_verify" && r.subject_id == "vault")
+        .expect("the stored vault item");
+    assert_ne!(stored.status, k2_core::compliance::Status::Pass, "never a pass");
+    assert_eq!(stored.status, k2_core::compliance::Status::Gap, "{}", stored.reason);
+    assert_eq!(stored.reason, format!("The vault's own full check found that row {mid} doesn't verify."));
+    assert!(stored.fix.as_deref().is_some_and(|x| x.contains(&format!("from row {mid}"))), "{:?}", stored.fix);
+    let (card, _) = f.get(&engine, ROUTE_CARD, &[]);
+    let chains = card_check(&card, "logging.chains_verify");
+    assert_eq!(item(chains, "vault")["status"], "gap", "{chains}");
+}
+
 /// A vault that isn't open reads unknown: status says locked, grants and
 /// the doctor are refused, the chain is unknown (locked), and the card's
 /// vault lines read unknown.

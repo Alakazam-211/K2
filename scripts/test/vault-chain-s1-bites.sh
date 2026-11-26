@@ -5,15 +5,16 @@
 # compute node from a clean checkout of the branch:
 #   bash scripts/test/vault-chain-s1-bites.sh
 # BITES=<word> runs only the bites whose name holds it (before, nowait,
-# promote).
+# promote, midclean).
 set -uo pipefail
 cd "$(dirname "$0")/../.."
 export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-4}"
 pass=0; fail=0
 
-# bite <name> <file> <python replace: old> <new> <nextest filter regex>
+# bite <name> <file> <python replace: old> <new> <nextest filter regex> [package]
+# (the package's library tests; k2-core by default)
 bite() {
-    local name="$1" file="$2" old="$3" new="$4" filter="$5"
+    local name="$1" file="$2" old="$3" new="$4" filter="$5" pkg="${6:-k2-core}"
     case "$name" in *"${BITES:-}"*) ;; *) return ;; esac
     cp "$file" "/tmp/bite.bak"
     if ! python3 - "$file" "$old" "$new" <<'PY'
@@ -27,7 +28,7 @@ PY
     then
         echo "BITE $name: the line to break wasn't found (stale bite)"; fail=$((fail + 1)); cp /tmp/bite.bak "$file"; return
     fi
-    if cargo nextest run -p k2-core --lib --no-fail-fast -E "test(/$filter/)" >/tmp/bite.log 2>&1; then
+    if cargo nextest run -p "$pkg" --lib --no-fail-fast -E "test(/$filter/)" >/tmp/bite.log 2>&1; then
         echo "BITE $name: NOT caught (the tests still pass)"; fail=$((fail + 1))
     elif grep -q "error\[E" /tmp/bite.log; then
         echo "BITE $name: didn't compile"; grep -E -A6 "error\[E" /tmp/bite.log | head -20; fail=$((fail + 1))
@@ -48,6 +49,9 @@ bite "promote: exhausted follow-ups store a pass" "$C/collectors/logging.rs" \
     "Some(\"unconfirmed\") => CheckResult::item(id, subject, Status::Unknown, UNCONFIRMED_REASON)," \
     "Some(\"unconfirmed\") => CheckResult::item(id, subject, Status::Pass, UNCONFIRMED_REASON)," \
     "exhausted_follow_ups_never_store_a_pass"
+bite "midclean: the vault's full check that found a deleted middle row reads clean" "$C/vault.rs" \
+    "FullCheckOutcome::Tamper { seq } => Confirmation::Tamper { seq }," "FullCheckOutcome::Tamper { .. } => Confirmation::Clean," \
+    "compliance_vault_middle_row_deleted_after_the_walk_is_a_gap_at_its_seq" k2-daemon
 
 echo "bites: $pass caught, $fail not"
 [ "$fail" = 0 ]

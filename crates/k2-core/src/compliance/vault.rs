@@ -17,7 +17,9 @@
 //!   reads "checking"; if that check found a row, the line is a gap at it.
 //!   That check covers rows *changed* after the walk read them; deleted or
 //!   truncated newest rows are caught by the walk's own end-of-chain read
-//!   against the header.
+//!   against the header. A middle row deleted after the walk read it is
+//!   caught by the vault's own full check, which S-1 waits for; tested by
+//!   `k2_daemon::compliance_reads::tests::compliance_vault_middle_row_deleted_after_the_walk_is_a_gap_at_its_seq`.
 //!
 //! A collector can't decrypt through the reader:
 //!

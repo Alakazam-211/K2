@@ -355,9 +355,9 @@ fn ticked(v: &LocalVault) -> FullAuditCheck {
 /// S-1: the full check records when it started and what it found. A row
 /// changed after the walk read it is the walk's `Ok`, and the next full
 /// check (started after the walk finished) names that row. (S-1 relies on
-/// it for changed rows only; truncation is the walk's own end-of-chain
-/// read. The rows-deleted cases below pin what the record says when its
-/// walk meets them.) The record is `Copy` metadata: an instant and
+/// it for changed rows and a deleted middle row, the first missing seq;
+/// truncation is the walk's own end-of-chain read. The rows-deleted cases
+/// below pin what the record says when its walk meets them.) The record is `Copy` metadata: an instant and
 /// integers.
 #[test]
 fn full_audit_check_records_its_start_and_the_row_it_found() {

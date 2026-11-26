@@ -226,7 +226,7 @@ print((v.get("login") or {}).get("loginId") or "")
         exit 1
     fi
     _LLMA_LOGIN_ID="$login_id"
-    trap '_llma_post login/cancel "$(_llma_json loginId "$_LLMA_LOGIN_ID")" >/dev/null 2>&1; echo "cancelled" >&2; exit 130' INT TERM
+    trap '_llma_post login/cancel "$(_llma_json loginId "$_LLMA_LOGIN_ID")" >/dev/null 2>&1; echo "cancelled" >&2; [ "${shown_install:-0}" = "1" ] && echo "Cancelling stops the sign-in; an install that already started finishes on its own." >&2; exit 130' INT TERM
     local poll
     _envn_into poll LLMA_POLL_SECS 2
     local shown_url="" shown_code="" shown_banner="" prompted=0 shown_install=0

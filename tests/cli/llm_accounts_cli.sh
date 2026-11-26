@@ -281,6 +281,8 @@ class H(BaseHTTPRequestHandler):
                             error="The server could not install Claude. Ask an Admin to check the server log.")
             elif state["label"] == "needs-install" and state["polls"] <= 2:
                 out = login("installing")
+            elif state["label"] == "slow-install":
+                out = login("installing")
             elif state["input"] is not None:
                 out = login("signed_in", done=True, offerMakeActive=True)
             elif state["polls"] == 1:
@@ -531,6 +533,21 @@ assert_eq "install then sign-in: exit 0" "$rc" "0"
 assert_contains "says it is installing" "$out" "Installing claude... this can take a few minutes."
 assert_eq "the installing line is printed once" "$(printf '%s\n' "$out" | grep -c 'Installing claude')" "1"
 assert_contains "then the sign-in page" "$out" "Open this page to sign in: https://signin.example.test/authorize?x=1"
+
+echo "== add: stopping while the server installs says the install goes on =="
+env HOME="$HOME2" K2_HOST=127.0.0.1 K2_PORT="$STUB_PORT" K2_LLMA_POLL_SECS=0.1 "$K2_CLI" llm tokens add claude slow-install --device \
+    </dev/null >"$WORK/slow.out" 2>"$WORK/slow.err" &
+slow_pid=$!
+for _ in $(seq 1 100); do grep -q 'Installing claude' "$WORK/slow.out" 2>/dev/null && break; sleep 0.1; done
+assert_contains "installing shown first" "$(cat "$WORK/slow.out")" "Installing claude... this can take a few minutes."
+kill -TERM "$slow_pid"
+set +e
+wait "$slow_pid"; rc=$?
+set -e
+assert_eq "stopped: exit 130" "$rc" "130"
+assert_contains "says cancelled" "$(cat "$WORK/slow.err")" "cancelled"
+assert_contains "the install goes on" "$(cat "$WORK/slow.err")" "Cancelling stops the sign-in; an install that already started finishes on its own."
+assert_eq "cancel was posted" "$(last path)" "/cli/llm/accounts/login/cancel"
 
 echo "== add: a failed install prints the server's words =="
 set +e

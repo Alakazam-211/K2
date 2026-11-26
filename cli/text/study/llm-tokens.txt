@@ -52,6 +52,12 @@ ADDING A SUBSCRIPTION
   code. This works from the web app and a phone against a headless box.
   Over SSH: k2 llm tokens add <tool> <label> [--device]; paste the code
   at the prompt (read from stdin, never an argument).
+  When the tool is missing on this server, K2 installs it with its
+  maker's own installer first (Claude Code and Codex; Grok on macOS and
+  Linux). Only an Admin or the Owner starts an install; anyone else is
+  asked to ask an Admin. A failed install says so in plain words; the
+  installer's own output is in the server log. Cancelling stops the
+  sign-in; an install that already started finishes on its own.
   The sign-in goes into its own folder, so the server default is not
   touched. If a tool can't do that, K2 signs in through the tool's live
   store, saves the new subscription, and puts the previous one back; a

@@ -799,12 +799,17 @@ fn cancel(cx: &mut Cx, login_id: &str) -> Result<(), Exit> {
     }
 }
 
-/// The trap's own words: cancel the sign-in, say so, exit 130.
-fn stopped(cx: &mut Cx, login_id: &str) -> Exit {
+/// The trap's own words: cancel the sign-in, say so (and, once the
+/// server said it was installing the tool, that the install goes on),
+/// exit 130.
+fn stopped(cx: &mut Cx, login_id: &str, shown_install: bool) -> Exit {
     if let Err(e) = cancel(cx, login_id) {
         return e;
     }
     out::stderr_line("cancelled");
+    if shown_install {
+        out::stderr_line("Cancelling stops the sign-in; an install that already started finishes on its own.");
+    }
     Exit::Interrupted
 }
 
@@ -858,11 +863,12 @@ fn follow(cx: &mut Cx, login_id: &str) -> Done {
     let (mut shown_url, mut shown_code, mut shown_banner) =
         (String::new(), String::new(), String::new());
     let mut prompted = false;
+    let mut shown_install = false;
     let deadline = Instant::now() + Duration::from_secs(1200);
     loop {
         let s = cx.get("login/status", &format!("loginId={}", quote(login_id)))?;
         if STOPPED.load(Ordering::SeqCst) {
-            return Err(stopped(cx, login_id));
+            return Err(stopped(cx, login_id, shown_install));
         }
         let f = match render::login_fields(&s.body) {
             Ok(f) => f,
@@ -905,6 +911,13 @@ fn follow(cx: &mut Cx, login_id: &str) -> Done {
                 kessel_hint(cx);
                 return Ok(Exit::Ok);
             }
+            // The server installs the tool first; the sign-in starts after.
+            "installing" => {
+                if !shown_install {
+                    shown_install = true;
+                    say(&[format!("Installing {}... this can take a few minutes.", f.tool)])?;
+                }
+            }
             "failed" | "timed_out" | "cancelled" => {
                 let err = if f.err.is_empty() {
                     String::new()
@@ -923,7 +936,7 @@ fn follow(cx: &mut Cx, login_id: &str) -> Done {
                     prompt::read_line(prompt::Echo::Shown, prompt::AtEof::Drop)
                 };
                 if STOPPED.load(Ordering::SeqCst) {
-                    return Err(stopped(cx, login_id));
+                    return Err(stopped(cx, login_id, shown_install));
                 }
                 if pasted.expose().is_empty() {
                     cancel(cx, login_id)?;
@@ -964,7 +977,7 @@ fn follow(cx: &mut Cx, login_id: &str) -> Done {
         let until = Instant::now() + poll;
         while Instant::now() < until {
             if STOPPED.load(Ordering::SeqCst) {
-                return Err(stopped(cx, login_id));
+                return Err(stopped(cx, login_id, shown_install));
             }
             std::thread::sleep((until - Instant::now()).min(Duration::from_millis(50)));
         }

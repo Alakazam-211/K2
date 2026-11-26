@@ -42,6 +42,10 @@ running sessions pick up the new token.
 add/login print the sign-in page and any device code; when the tool asks
 for a code, paste it at the prompt (it is read from stdin, never an argument).
 --device signs in from another device (device code where the tool has one).
+When the tool is missing on this server, K2 installs it with its maker's
+own installer first (Admin or Owner; anyone else is asked to ask an Admin).
+Cancelling stops the sign-in; an install that already started finishes on
+its own.
 Which token a chat uses: its own token > its workspace's token > Server
 default. A chat's own token (--session <key>: the pinned chat's key is its
 workspace id, a tab's is tab-<id>; or conversation:<id>) applies every time

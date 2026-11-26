@@ -13,7 +13,7 @@ use std::sync::OnceLock;
 
 use serde_json::{json, Value as J};
 
-use k2_core::brand::CLI_NAME;
+use k2_core::brand::{CLI_NAME, PRODUCT_NAME};
 use k2_core::overlay;
 use k2_core::tunnel::unpair::ReleaseMode;
 
@@ -23,13 +23,21 @@ pub(crate) const CARD_ACTION: &str = "tunnel.names-released";
 pub(crate) const UNPAIR: &str = "Unpair this server";
 const DEDUPE: &str = "tunnel-names-released";
 /// The ticket's title when no workspace has a Thread.
-const TICKET_TITLE: &str = "This server's names were released by its provider";
+const TICKET_TITLE: &str = "The provider withdrew this server's names";
 
 /// What the card says.
-pub(crate) const PROMPT: &str = "This server's provider released its names, so its tunnel \
-     is stopped and nothing is served under them. Nothing was deleted: if the names come \
-     back, the tunnel starts again by itself. To leave the provider for good, unpair this \
-     server. Unpairing deletes its tunnel identity and can't be undone.";
+pub(crate) const PROMPT: &str = "The provider withdrew this server's names, so it stopped \
+     serving them. Nothing was deleted: its settings, tunnel token, key and certificate are \
+     all kept, and it starts serving again on its own if the names return. To leave the \
+     provider for good, unpair this server; unpairing deletes its tunnel identity and can't \
+     be undone.";
+
+/// The owner ticket's body when no workspace has a Thread.
+pub(crate) fn ticket_body() -> String {
+    format!(
+        "{PROMPT}\n\nTo unpair: Settings → Network → Tunnel → Unpair in {PRODUCT_NAME}, or {CLI_NAME} tunnel release --confirm."
+    )
+}
 
 /// The daemon's port, for the release (set once at boot by [`install`]).
 static DAEMON_PORT: OnceLock<u16> = OnceLock::new();
@@ -79,10 +87,7 @@ pub(crate) fn present() {
     }
     let ws = k2_core::db::AUDIT_SENTINEL_IDS[0];
     if open_tickets(ws).is_empty() {
-        let body = format!(
-            "{PROMPT}\n\nTo unpair: Settings → Network → Tunnel → Unpair, or {CLI_NAME} tunnel release --confirm."
-        );
-        if let Err(e) = crate::feedback_routes::file_owner_notice(ws, "Tunnel", TICKET_TITLE, &body) {
+        if let Err(e) = crate::feedback_routes::file_owner_notice(ws, "Tunnel", TICKET_TITLE, &ticket_body()) {
             k2_core::log_debug!("[names-card] owner ticket: {e}");
         }
     }
@@ -244,11 +249,22 @@ mod tests {
     }
 
     /// The card offers exactly one thing: unpair. Never a way to keep
-    /// serving.
+    /// serving. Its words, and the ticket's, say what happened, that
+    /// nothing was deleted, and that serving comes back on its own.
     #[test]
-    fn the_card_offers_only_unpair() {
+    fn the_card_offers_only_unpair_and_says_what_happened() {
         assert_eq!(UNPAIR, "Unpair this server");
-        assert!(PROMPT.contains("Nothing was deleted"), "{PROMPT}");
-        assert!(!PROMPT.to_ascii_lowercase().contains("keep serving"), "{PROMPT}");
+        for text in [PROMPT.to_string(), ticket_body()] {
+            for words in [
+                "The provider withdrew this server's names, so it stopped serving them.",
+                "Nothing was deleted: its settings, tunnel token, key and certificate are all kept",
+                "it starts serving again on its own if the names return",
+            ] {
+                assert!(text.contains(words), "{words:?} missing from {text:?}");
+            }
+            assert!(!text.to_ascii_lowercase().contains("keep serving"), "{text}");
+        }
+        let body = ticket_body();
+        assert!(body.contains(&format!("in {PRODUCT_NAME}, or {CLI_NAME} tunnel release --confirm")), "{body}");
     }
 }

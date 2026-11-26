@@ -3705,13 +3705,17 @@ mod tests {
     async fn released_names_get_no_renewal() {
         let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
         let _home = crate::test_support::TempHome::new();
-        let old = cert_signed_by_tunnel_key("rosson", 10);
-        k2_core::tunnel::cert_broker::install_cert(&old).expect("install old cert");
         let broker = FakeBroker::start(vec![broker_issuance_failed()]);
         let _env = seed_e2e_config(&broker.url);
         let _on = k2_core::test_env::EnvVar::set(k2_core::tunnel::names::MODE_ENV, "on");
         k2_core::tunnel::names::reset_for_test();
         let cfg = k2_core::tunnel::config::load().expect("load");
+        // The label the helper seeded: the cert, the listener and the
+        // config agree whatever it is.
+        let label = cfg.subdomain.clone();
+        assert!(!label.is_empty(), "the helper seeds a label");
+        let old = cert_signed_by_tunnel_key(&label, 10);
+        k2_core::tunnel::cert_broker::install_cert(&old).expect("install old cert");
         let none = r#"{"names":[],"namesVersion":3,"namesStatus":"none"}"#;
         assert_eq!(
             k2_core::tunnel::names::apply_json_for_test(none, &cfg),
@@ -3720,7 +3724,7 @@ mod tests {
         assert!(k2_core::tunnel::names_release::released(&cfg));
         retire_any();
 
-        spawn_listener_with(1, "rosson".to_string(), fast_schedule())
+        spawn_listener_with(1, label, fast_schedule())
             .await
             .expect("the listener starts on the old cert");
         // Unreleased, the renewer would have asked at least twice by now

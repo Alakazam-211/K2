@@ -49725,6 +49725,8 @@ RELAYS (which relay this box dials)
   names_released = true when the provider released this box's names: the
   tunnel is stopped and stays stopped until they come back; nothing is
   deleted, and unpairing is the owner's choice.
+  When the provider withdraws this box's names, the box stops serving them:
+  a name it no longer holds must not keep answering.
   names_mode in tunnel.json: "off" by default only on boxes named under
   the product's own zone, set by its rollout; don't edit it by hand. A box
   whose address its provider manages runs "on" by itself and ignores it.

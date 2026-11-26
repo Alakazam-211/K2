@@ -185,9 +185,9 @@ pub(super) const ROWS: &[Route] = &[
     // The card answer record (prd-permission-card-tiers-v1 §7.5): the
     // owner token or an Owner/Admin login; the handler refuses passports
     // (`cards_people_only`).
+    get("/cli/cards/agents", Admin),
     get("/cli/cards/answers", Admin),
     get("/cli/cards/answers/verify", Admin),
-    get("/cli/cards/agents", Admin),
     // cards.pending (App SDK): an App user's own pass; people at Admin.
     get("/cli/cards/pending", Member),
     get("/cli/certs", Member),
@@ -1309,14 +1309,14 @@ pub(super) const ROWS: &[Route] = &[
     // KV10: the handler 405s a GET; the row says so.
     post("/cli/thread/answer", Member),
     post("/cli/thread/ask", Member),
-    // Sample cards (App QA, prd-permission-card-tiers-v1): agent sessions
-    // only, in their own rooms (the handler checks).
-    post("/cli/thread/card-sample", Member),
     // thread-attachments-v1: previews and ranged downloads of a Thread
     // message's file objects (Thread rights + the caller's file rights).
     get("/cli/thread/attachment", Member),
     // 0.46.9: a download token for one attachment (the save's rights).
     post("/cli/thread/attachment/token", Member),
+    // Sample cards (App QA, prd-permission-card-tiers-v1): agent sessions
+    // only, in their own rooms (the handler checks).
+    post("/cli/thread/card-sample", Member),
     // inbox-catchup-v1 (0.46.3): a read with a JSON body (200 cursors
     // don't fit in a URL), so POST only; a GET is 405 before auth.
     post("/cli/thread/catchup", Member),

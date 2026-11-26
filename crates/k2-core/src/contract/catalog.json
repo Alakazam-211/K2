@@ -334,6 +334,8 @@
     {"code": "duplicate_label", "doc": "The person already has an item with that label for that provider."},
     {"code": "needs_editor", "doc": "Garden access lists on: this widget version isn't signed by the person, K2 or an agent on this Garden's list, so only its own store and save keyspace and widget.self answer. Someone who edits this Garden has to sign this version."},
     {"code": "retired", "doc": "K2 retired this verb: it answers this until a later release removes it (the message says which)."},
+    {"code": "card_changed", "doc": "The card changed since it was drawn (the shownSha256 sent is not the card's now): nothing was decided. The answer carries the current card and its hash; draw it again and let the person answer again."},
+    {"code": "action_card_person_only", "doc": "An admin card: only a server Owner or Admin answers it, on their own surfaces (error.required says who). An App user never can, whatever their App role."},
     {"code": "card_person_only", "doc": "Only a person answers a card (the Thread tab, the phone, an App's sign-in with the guest's own pass). An agent, a K2 terminal, an App's own pass or a platform pass never can; an agent closes its own card with k2 thread void."},
     {"code": "edit_off", "doc": "The App (or this server) doesn't let people change that part of their profile; the error names the field."},
     {"code": "type_refused", "doc": "A picture type K2 doesn't take (only PNG, JPEG or WebP; never SVG or GIF)."},
@@ -14520,7 +14522,10 @@
           "cards"
         ],
         "additionalProperties": false
-      }
+      },
+      "errors": ["pass_required", "pass_invalid", "pass_wrong_link", "cap_not_granted", "card_person_only", "failed"],
+      "doc": "The cards waiting on this App user across the rooms its pass may read: choices and secrets it may answer now. For a badge or an inbox; draw one with thread.page and cards: 3.",
+      "example": "const {cards} = await k2.cards.pending({})"
     },
     {
       "verb": "thread.answerCard",

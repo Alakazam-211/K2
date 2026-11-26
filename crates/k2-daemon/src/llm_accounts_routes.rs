@@ -1294,7 +1294,8 @@ fn handle_post(path: &str, body: &[u8], key: String, may_install: bool, ingress:
                 Err(r) => return r,
             };
             match rt::cancel(&id, &key) {
-                Ok(v) => ok(json!({"login": rt::login_json(&v)})),
+                Ok((v, None)) => ok(json!({"login": rt::login_json(&v)})),
+                Ok((v, Some(note))) => ok(json!({"login": rt::login_json(&v), "note": note})),
                 Err((code, c, hint)) => refuse(code, c, hint),
             }
         }

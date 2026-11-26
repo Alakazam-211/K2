@@ -876,7 +876,7 @@ fn launch(login_id: &str, spec: LaunchSpec, db_wait: Duration) -> Result<(), Wal
     let events = pty.subscribe_events();
     let mut pty = Some(pty);
     let mut ticket = ticket;
-    if let Some(l) = lock_logins().get_mut(login_id) {
+    if let Some(l) = lock_logins().get_mut(login_id).filter(|l| !is_done(&l.state)) {
         l.pty = pty.take();
         l.ticket = ticket.take();
         // The 15 minutes are the sign-in's, not the installer's.
@@ -886,7 +886,8 @@ fn launch(login_id: &str, spec: LaunchSpec, db_wait: Duration) -> Result<(), Wal
         }
     }
     if let Some(p) = pty {
-        // The login is gone (pruned): stop what was just started.
+        // The login is gone (pruned) or ended (cancelled while it was
+        // installing): stop what was just started.
         p.kill();
         undo(&ticket);
         return Err(WalletError::NotFound(login_id.to_string()));
@@ -908,15 +909,19 @@ fn launch(login_id: &str, spec: LaunchSpec, db_wait: Duration) -> Result<(), Wal
     Ok(())
 }
 
-/// After the installer: start the sign-in, or end the login failed (the
-/// installer's own words) or cancelled.
+/// After the installer: start the sign-in, or end the login failed (plain
+/// words) or cancelled. A login cancelled while it was installing has
+/// already ended ([`cancel`]): nothing is started for it.
 fn after_install(login_id: &str, tool: Tool, spec: LaunchSpec, outcome: Result<(), String>) {
-    let Some((cancelled, account_id, prev_state, new_entry)) = lock_logins()
+    let Some((cancelled, done, account_id, prev_state, new_entry)) = lock_logins()
         .get(login_id)
-        .map(|l| (l.cancel, l.account_id.clone(), l.prev_state.clone(), l.new_entry))
+        .map(|l| (l.cancel, is_done(&l.state), l.account_id.clone(), l.prev_state.clone(), l.new_entry))
     else {
         return;
     };
+    if done {
+        return;
+    }
     if cancelled {
         restore_entry_state(&account_id, tool, &prev_state, new_entry);
         finish(login_id, "cancelled", None, false);
@@ -927,6 +932,8 @@ fn after_install(login_id: &str, tool: Tool, spec: LaunchSpec, outcome: Result<(
         Ok(()) => launch(login_id, spec, LOGIN_TOOL_WAIT).err().map(|e| e.to_string()),
     };
     match failed {
+        // Cancelled while its terminal was starting: the cancel ended it.
+        Some(_) if lock_logins().get(login_id).is_none_or(|l| is_done(&l.state)) => {}
         Some(words) => {
             restore_entry_state(&account_id, tool, &prev_state, new_entry);
             finish(login_id, "failed", Some(words), false);
@@ -1146,14 +1153,29 @@ pub fn input(login_id: &str, text: &str, who: &StarterKey) -> Result<(), (u16, &
     Ok(())
 }
 
-pub fn cancel(login_id: &str, who: &StarterKey) -> Result<LoginView, (u16, &'static str, String)> {
-    let mut map = lock_logins();
-    let l = map.get_mut(login_id).ok_or((404, "not_found", "no such login".to_string()))?;
-    if !may_see(l, who) {
-        return Err((403, "forbidden", "only the person who started this sign-in can cancel it".into()));
-    }
-    l.cancel = true;
-    Ok(view_of(l, true))
+/// Said with a cancel that came while the CLI was still installing.
+pub const CANCEL_INSTALL_NOTE: &str = "Cancelling stops the sign-in; an install that already started finishes on its own.";
+
+/// Cancel a sign-in. One still `installing` ends at once (its token is put
+/// back as it was); the installer itself is not stopped, and finishes on
+/// its own: the second value is then [`CANCEL_INSTALL_NOTE`].
+pub fn cancel(login_id: &str, who: &StarterKey) -> Result<(LoginView, Option<&'static str>), (u16, &'static str, String)> {
+    let (account_id, tool, prev_state, new_entry) = {
+        let mut map = lock_logins();
+        let l = map.get_mut(login_id).ok_or((404, "not_found", "no such login".to_string()))?;
+        if !may_see(l, who) {
+            return Err((403, "forbidden", "only the person who started this sign-in can cancel it".into()));
+        }
+        l.cancel = true;
+        if l.state != "installing" {
+            return Ok((view_of(l, true), None));
+        }
+        (l.account_id.clone(), l.tool, l.prev_state.clone(), l.new_entry)
+    };
+    restore_entry_state(&account_id, tool, &prev_state, new_entry);
+    finish(login_id, "cancelled", None, false);
+    let v = view(login_id, who).ok_or((404, "not_found", "no such login".to_string()))?;
+    Ok((v, Some(CANCEL_INSTALL_NOTE)))
 }
 
 // ── Watcher ─────────────────────────────────────────────────────────

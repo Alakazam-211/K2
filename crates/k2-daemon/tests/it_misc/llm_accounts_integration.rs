@@ -1443,6 +1443,61 @@ async fn two_sign_ins_for_one_missing_cli_share_one_install() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn cancelling_while_installing_ends_the_sign_in_and_the_install_finishes_alone() {
+    let env = setup();
+    let d = futures_block(test_harness::start(OWNER));
+    reset_wallet_tables();
+    let port = d.port;
+    let (shim, src) = take_claude_away(&env);
+    let go = env.home.join("install-go");
+    let ran = env.home.join("install-ran");
+    let finished = env.home.join("install-finished");
+    let script = format!(
+        "printf x > {ran}; i=0; while [ ! -f {go} ] && [ $i -lt 200 ]; do /bin/sleep 0.1; i=$((i+1)); done; \
+         /bin/cp {src} {dst} && /bin/chmod 755 {dst} && printf x > {finished}",
+        ran = sq(&ran),
+        go = sq(&go),
+        src = sq(&src),
+        dst = sq(&shim.join("claude")),
+        finished = sq(&finished),
+    );
+    let _fake = FakeInstaller::set(shim.clone(), script);
+
+    let r = post(port, "/cli/llm/accounts/add", OWNER, json!({"tool":"claude","label":"Gone","mode":"other_device"}));
+    assert_eq!(r.status, 200, "{}", r.body);
+    let login_id = js(&r)["login"]["loginId"].as_str().unwrap().to_string();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while !ran.exists() {
+        assert!(Instant::now() < deadline, "the installer never ran");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let r = post(port, "/cli/llm/accounts/login/cancel", OWNER, json!({"loginId": login_id}));
+    assert_eq!(r.status, 200, "{}", r.body);
+    let v = js(&r);
+    assert_eq!(v["login"]["state"], "cancelled", "ends at once: {v}");
+    assert_eq!(v["login"]["done"], true, "{v}");
+    assert_eq!(v["note"], k2_daemon::llm_accounts_runtime::CANCEL_INSTALL_NOTE, "{v}");
+    let list = js(&get(port, "/cli/llm/accounts/list", OWNER));
+    assert!(tool_doc(&list, "claude")["accounts"].as_array().unwrap().is_empty(), "the half-made token is gone: {list}");
+
+    std::fs::write(&go, "").unwrap();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while !finished.exists() {
+        assert!(Instant::now() < deadline, "the install never finished");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while k2_daemon::llm_accounts_runtime::login_watchers() > 0 {
+        assert!(Instant::now() < deadline, "the install thread never ended");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert_eq!(poll_login(port, &login_id, |_| true)["state"], "cancelled", "stays cancelled");
+    assert_eq!(claude_argv_runs(&env), 0, "no sign-in starts after a cancelled install");
+    let list = js(&get(port, "/cli/llm/accounts/list", OWNER));
+    assert_eq!(tool_doc(&list, "claude")["installed"], true, "the install finished on its own: {list}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_failed_install_ends_the_sign_in_with_plain_words() {
     let env = setup();
     let d = futures_block(test_harness::start(OWNER));

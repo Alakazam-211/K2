@@ -453,3 +453,44 @@ fn compliance_update_read_never_fetches() {
     let _ = crate::update_routes::manifest_cached(Duration::ZERO);
     assert_eq!(hits.load(Ordering::SeqCst), 1, "a real fetch reaches the fake");
 }
+
+// ── B-11 reads ──────────────────────────────────────────────────────────
+
+/// The provider firewall record: who applies the list, K2 Web's apply note
+/// in unix seconds, and the same public-view hash `GET
+/// /cli/firewall/ports` answers. The helper read asks nothing of a helper
+/// the probe didn't find as `Root` (the seam: missing), and no OS command
+/// runs in a test.
+#[test]
+fn compliance_b11_reads_match_the_routes_and_run_nothing() {
+    let f = Fixture::new();
+    crate::apps::custom_domain_flow::set_test_box_ips(Some(Vec::new()));
+    let v = LiveReads.firewall_view().expect("the firewall view");
+    assert_eq!(v["managedBy"], "owner", "{v}");
+    assert_eq!(v["upstream"], Value::Null, "{v}");
+    let port = crate::apps::box_service_routes::daemon_ports().first().copied().unwrap_or(0);
+    assert_eq!(v["viewHash"], json!(crate::firewall::view(port).expect("the route's view").hash));
+
+    // With K2 Web's apply note: kept as unix seconds.
+    let mut cfg = k2_core::firewall::load_checked().expect("firewall settings");
+    cfg.upstream = Some(k2_core::firewall::UpstreamAck {
+        hash: "sha256:feed".into(),
+        provider: "hetzner".into(),
+        applied_at: 1_790_000_000,
+        recorded_at: 1_790_000_060,
+        by: "login:owner-one".into(),
+    });
+    write(&f.k2.join("firewall.json"), &serde_json::to_string(&cfg).expect("json"));
+    let v = LiveReads.firewall_view().expect("the firewall view");
+    assert_eq!(v["managedBy"], "k2", "{v}");
+    assert_eq!(
+        v["upstream"],
+        json!({"hash": "sha256:feed", "provider": "hetzner", "appliedAt": 1_790_000_000, "recordedAt": 1_790_000_060, "by": "login:owner-one"})
+    );
+
+    assert!(matches!(LiveReads.nft_input_policy(), NftRead::NoHelper), "no helper is probed in a test");
+    for cmd in k2_core::compliance::collectors::os_reads::ALL_OS_COMMANDS {
+        assert_eq!(LiveReads.os_command(cmd).err().map(|e| e.code), Some(ErrorCode::SourceMissing));
+    }
+    assert_eq!(LiveReads.system_root(), PathBuf::from("/"));
+}

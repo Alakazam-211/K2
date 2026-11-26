@@ -7,8 +7,13 @@
 //! - [`LiveReads`] ([`DaemonReads`]): the full `/boot-status` body, the
 //!   cached update check (never fetches), the vault doctor (as the Owner
 //!   sees it), the tunnel's booleans (the trait's default) and the daemon
-//!   user's own non-root `sudo -n -l`. K2's card answers check stays the
-//!   trait's default (unavailable) until `card_answers` lands (0.46.19).
+//!   user's own non-root `sudo -n -l`; for B-11, the fixed OS read commands
+//!   (the daemon's user, never root), the root helper's `compliance
+//!   nft-input-policy` (only through a helper probed as `Root`; never on
+//!   macOS) and the provider firewall record with the current public
+//!   view's hash. `system_root` keeps the trait's default (`/`). K2's card
+//!   answers check stays the trait's default (unavailable) until
+//!   `card_answers` lands (0.46.19).
 //! - [`LiveVaultMeta`] ([`VaultMetaReader`]): the vault's key home, tamper
 //!   yes / no and lock state, and grant metadata. No decrypt, no key, no
 //!   value: it never holds the vault past one call.
@@ -25,12 +30,12 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use k2_core::compliance::{
-    BreakKind, ChainCheck, ChainUnknown, CollectError, DaemonReads, ErrorCode, GrantMeta, SudoListOutput, SudoRequest,
-    VaultChainCheck, VaultMetaReader, VaultStatusMeta,
+    BreakKind, ChainCheck, ChainUnknown, CollectError, DaemonReads, ErrorCode, GrantMeta, NftRead, OsCommand, OsOutput,
+    SudoListOutput, SudoRequest, VaultChainCheck, VaultMetaReader, VaultStatusMeta,
 };
 use k2_vault::vault::{AuditBreak, AuditChainCheck, WAL_WARN_BYTES};
 use k2_vault::{Actor, Consumer, ConsumerKind, ListFilter, LocalVault, SecretStore, Selector};
-use serde_json::Value;
+use serde_json::{json, Value};
 
 /// The in-process daemon reads (R-10).
 pub struct LiveReads;
@@ -53,6 +58,51 @@ impl DaemonReads for LiveReads {
     fn sudo_list(&self, req: &SudoRequest) -> Result<SudoListOutput, CollectError> {
         sudo_list(req)
     }
+
+    fn os_command(&self, cmd: &OsCommand) -> Result<OsOutput, CollectError> {
+        os_command(cmd)
+    }
+
+    /// Only a helper the probe found as `Root` is asked; the probe's own
+    /// `helper version` JSON says whether it has the op. In unit tests the
+    /// probe is the root helper's seam (missing), so nothing is called.
+    fn nft_input_policy(&self) -> NftRead {
+        let st = crate::root_helper::state();
+        let version = (st.kind == crate::root_helper::Kind::Root).then_some(st.version_json.as_ref()).flatten();
+        k2_core::compliance::nft_input_policy_via_helper(version, |argv| crate::root_helper::call(argv, None))
+    }
+
+    /// As `GET /cli/firewall/ports` reads it: who applies the list, K2
+    /// Web's apply note (unix seconds), and the current public view's hash.
+    fn firewall_view(&self) -> Result<Value, CollectError> {
+        let cfg = k2_core::firewall::load_checked()
+            .map_err(|_| CollectError::new(ErrorCode::ReadFailed, "the firewall settings couldn't be read"))?;
+        let port = crate::apps::box_service_routes::daemon_ports().first().copied().unwrap_or(0);
+        let view_hash = crate::firewall::public_view_hash(port)
+            .map_err(|_| CollectError::new(ErrorCode::ReadFailed, "the firewall view couldn't be built"))?;
+        let upstream = cfg.upstream.as_ref().map(|a| {
+            json!({
+                "hash": a.hash,
+                "provider": a.provider,
+                "appliedAt": a.applied_at,
+                "recordedAt": a.recorded_at,
+                "by": a.by,
+            })
+        });
+        Ok(json!({ "managedBy": cfg.managed_by(), "upstream": upstream, "viewHash": view_hash }))
+    }
+}
+
+#[cfg(not(test))]
+fn os_command(cmd: &OsCommand) -> Result<OsOutput, CollectError> {
+    k2_core::compliance::os_command_in_daemon(cmd)
+}
+
+/// Tests never run a real OS command: every one reads as not installed
+/// (`source_missing`), so its check reads unknown.
+#[cfg(test)]
+fn os_command(_cmd: &OsCommand) -> Result<OsOutput, CollectError> {
+    Err(CollectError::unavailable("no OS commands in this test"))
 }
 
 #[cfg(not(test))]

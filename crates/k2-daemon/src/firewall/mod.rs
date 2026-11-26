@@ -249,6 +249,13 @@ fn label_in_zone(name: &str, zone_suffix: &str) -> Option<String> {
 /// when the owner's firewall file can't be read (never a silent default:
 /// the view would drop their SSH narrowing or ports).
 pub fn gather(daemon_port: u16) -> Result<Inputs, String> {
+    gather_with(daemon_port, true)
+}
+
+/// [`gather`]; without `box_info` the box's label, public IPs and NAT
+/// verdict are left empty (the IP lookup can reach the network). They are
+/// not in the hash, which covers the public entries only.
+fn gather_with(daemon_port: u16, box_info: bool) -> Result<Inputs, String> {
     let cfg = k2_core::firewall::load_checked()?;
     let front_cfg = k2_core::front443::load();
     let mail_status = if k2_core::db::try_shared().is_some() { crate::mail::supervisor::row_field("status") } else { None };
@@ -267,13 +274,23 @@ pub fn gather(daemon_port: u16) -> Result<Inputs, String> {
         voice_installed: voice.installed && crate::sew::voice::tier(&voice) != crate::sew::voice::TIER_TUNNEL,
         voice_tier_direct: crate::sew::voice::tier(&voice) != crate::sew::voice::TIER_PASSTHROUGH,
         lan_port: k2_core::listen::lan_bound().then_some(daemon_port),
-        label: box_label(),
-        public_ips: crate::apps::custom_domain_flow::box_ips().iter().map(|ip| ip.to_string()).collect(),
-        behind_nat: crate::apps::custom_domain_flow::behind_nat(),
+        label: if box_info { box_label() } else { None },
+        public_ips: if box_info {
+            crate::apps::custom_domain_flow::box_ips().iter().map(|ip| ip.to_string()).collect()
+        } else {
+            Vec::new()
+        },
+        behind_nat: if box_info { crate::apps::custom_domain_flow::behind_nat() } else { None },
         os: os_name(),
         daemon: env!("CARGO_PKG_VERSION").to_string(),
         now: chrono::Utc::now().timestamp(),
     })
+}
+
+/// The current public view's hash, as [`view`] computes it, without the
+/// box's IP lookup (the SOC 2 report card's `firewall_view`, in-process).
+pub fn public_view_hash(daemon_port: u16) -> Result<String, String> {
+    gather_with(daemon_port, false).map(|i| compute(&i).hash)
 }
 
 /// `GET /cli/firewall/ports`.

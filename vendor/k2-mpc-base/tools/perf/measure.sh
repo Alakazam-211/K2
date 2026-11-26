@@ -26,7 +26,8 @@
 # folder, and the cell fails without it. They print counts and sizes only, never a path, a
 # file's name or its content.
 settings CELL EDIT_COST_SIZES PERF_SIZES MPC_TIMING_WRITES MPC_TIMING_SEED MPC_PW_LAT_N VS_EDITS VS_MIN_FILE
-# the person-writer measurements' features: the native engine's leg runs with them
+# the person-writer measurements' features: the native engine's leg runs with them (its docs
+# are built in memory by relaying a state: the replica side, feature native-replicas)
 PW=""
 # one CELL: TARGET TEST (TARGET a test binary's name, or --lib)
 case ${CELL:?CELL: blame-sizes, blame-check, edit-sizes, chunked-timing, removal, perf-kit, carry, writers-bytes, writers-latency, zip-shape, vs-dir or vs-samples} in

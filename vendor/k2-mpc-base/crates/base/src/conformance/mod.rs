@@ -18,14 +18,16 @@
 
 /// (rule id, why [`crate::Doc`]'s engine deviates). Empty for a conforming engine.
 ///
-/// Sixteen entries today. Text: the two YATA orders, three delivery rules, `core.authorship`,
-/// `core.steady_plain`, a change
-/// record without the author's kind (`prov.record`), and `undo --steps N` committed as N
-/// batches.
+/// Fifteen entries today. Text: the two YATA orders, three delivery rules, `core.authorship`
+/// and `core.steady_plain`. (`prov.record` left the list: the change record names the author's
+/// kind, `ChangeInfo::author_kind`; this release reads and keeps it and records it from the
+/// next, so the rule awaits on the kit, and its strict check runs on a test config with the
+/// recording on.)
 /// Structured kinds (CSV seam design §5.3): concurrent register writes ordered by client ID
 /// (`mlist.move_lww`, `map.lww`, `table.cell_lww`), a set surviving a concurrent delete
 /// (`map.delete_vs_set`), overwrite stubs (`map.steady_bounded`), YATA's order of list slots
-/// (`mlist.yata_separating_case`), and no write identity for a merged removal
+/// (`mlist.yata_separating_case`), a dropped key the list forgets (`mlist.drop_key_retired`: the
+/// kit's minters keep it from coming back), and no write identity for a merged removal
 /// (`stream.merged_writes`). None of the structured ones reaches production on the interim:
 /// a structured doc has no CRDT path there (every change is the kit's, applied by key in
 /// daemon order), so they show only in this suite. An earlier entry, `text.no_interleave_backward_multi`, was wrong: its expectation (three
@@ -70,20 +72,6 @@ pub const KNOWN_DEVIATIONS: &[(&str, &str)] = &[
         "Pinned on Yrs: the budget is the native engine's target.",
     ),
     (
-        "prov.record",
-        "the kit's change record (`ChangeInfo`, one per change: the author's pid, on whose \
-         behalf, host time, the change's kind and surface) doesn't say whether the author \
-         is a person or an agent: the host knows that from the pid. Interface r1.7's typed \
-         core carries it (review C9).",
-    ),
-    (
-        "hist.undo_atomic",
-        "a session applies `undo --steps N` (and redo) as N engine batches, N versions and N \
-         log entries, committed together in one store transaction under the session lock; \
-         the rule asks one batch (one log append). A single step over several roots is one \
-         batch attributed to the undoer, as asserted.",
-    ),
-    (
         "mlist.move_lww",
         "a move writes the element's position register, a yrs map entry, and yrs orders \
          concurrent writes of one map entry by client ID (YATA's tie-break), not by \
@@ -95,6 +83,15 @@ pub const KNOWN_DEVIATIONS: &[(&str, &str)] = &[
         "the list's slots are a yrs array, so YATA orders them: the separating script gives \
          [lb p f a e rb], splitting one writer's run `f e`; FugueMax gives [lb a p f e rb] \
          (as text.yata_separating_case). Wire-format bound.",
+    ),
+    (
+        "mlist.drop_key_retired",
+        "the list forgets a dropped key (its registers leave the doc), so an insert of it in \
+         a later change is accepted as a new element; only the dropping change itself refuses \
+         it (key_exists). The kit's minters keep a dropped key from coming back: a table's \
+         counters, the retired marks of tagged keys, and a version restore or an outside save \
+         re-keying what the live doc dropped. The native engine keeps the dropped key and \
+         refuses it.",
     ),
     (
         "map.lww",
@@ -142,7 +139,13 @@ pub mod replica {
     /// A relative position in a text root, from [`anchor`]: valid on every replica of the
     /// doc. Opaque.
     #[derive(Debug, Clone, PartialEq, Eq)]
-    pub struct Anchor(crate::engine::Sticky);
+    pub struct Anchor(At);
+
+    /// The engine's own relative position.
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    enum At {
+        Yrs(crate::engine::Sticky),
+    }
 
     /// Which character an [`Anchor`] follows.
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -188,13 +191,24 @@ pub mod replica {
         at: usize,
         stick: Stick,
     ) -> Result<Option<Anchor>, DocError> {
-        Ok(doc.sticky(root, at, stick == Stick::Right)?.map(Anchor))
+        Ok(doc
+            .sticky(root, at, stick == Stick::Right)?
+            .map(|s| Anchor(At::Yrs(s))))
     }
 
     /// Where `anchor` is now in text root `root`, as a byte offset. A deleted character's
-    /// anchor resolves to the gap where it was.
+    /// anchor resolves to the gap where it was. An anchor made on a doc on another engine is
+    /// refused (`DocError::Malformed`).
     pub fn resolve(doc: &Doc, root: &str, anchor: &Anchor) -> Result<Option<usize>, DocError> {
-        doc.resolve_sticky(root, &anchor.0)
+        let other = || {
+            Err(DocError::Malformed(
+                "an anchor made on a doc on another engine".into(),
+            ))
+        };
+        match &anchor.0 {
+            At::Yrs(s) if !doc.is_native() => doc.resolve_sticky(root, s),
+            _ => other(),
+        }
     }
 
     /// Deliver everything `from` has that `to` lacks. Both docs are this kit's: the diff is

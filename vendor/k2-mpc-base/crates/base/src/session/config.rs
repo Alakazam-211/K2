@@ -456,6 +456,15 @@ pub struct Config {
     /// those free stays with the allocator until something returns it, and a Yrs doc makes
     /// no cut that would. 0: never. Default 30 s. Listed as `release_after_write_ms`.
     pub release_after_write_ms: u64,
+
+    // --- the kit's own switches (not host settings) ---
+    /// Whether a session records each change's author kind (`ChangeInfo::author_kind`, the
+    /// store's `change_author_kinds`). Internal, and off: this release reads, keeps and carries
+    /// the kinds a store holds, and a later release turns recording on, once the release a host
+    /// would roll back to keeps them through its rewrites (a release that doesn't know the
+    /// table refuses a store's rewrite, and so a purge or an erasure). Not listed. Tests turn
+    /// it on through `Config::record_author_kinds_for_tests`.
+    pub(crate) record_author_kinds: bool,
 }
 
 /// When the host-wide cut queue runs a native doc's cut ([`Config::native_cut_queue`]). Made
@@ -912,6 +921,17 @@ impl KeyedLimit {
 }
 
 impl Config {
+    /// Test builds only (`test-support`, `conformance`): this config with the session's
+    /// recording of each change's author kind on (off in every host's config this release;
+    /// see `ChangeInfo::author_kind`). The kit's own tests and its conformance suite run the
+    /// recording with it, so a later release only changes the default.
+    #[cfg(any(test, feature = "test-support", feature = "conformance"))]
+    #[doc(hidden)]
+    pub fn record_author_kinds_for_tests(mut self) -> Self {
+        self.record_author_kinds = true;
+        self
+    }
+
     /// The live size limit of a keyed doc of `pack`'s type that isn't a table, and where it came
     /// from. The host owns it:
     /// 1. the host's limit for this type, [`Config::keyed_max_entries_by_pack`] under the
@@ -1041,6 +1061,8 @@ impl Config {
             store,
             release,
             release_after_write_ms,
+            // the kit's own switch, not a host setting
+            record_author_kinds: _,
         } = self;
         let grouped = match store.commit_durability() {
             crate::store::CommitDurability::Grouped {
@@ -1289,6 +1311,7 @@ impl Default for Config {
             store: crate::store::StoreSettings::DEFAULT,
             release: None,
             release_after_write_ms: 30_000,
+            record_author_kinds: false,
         }
     }
 }

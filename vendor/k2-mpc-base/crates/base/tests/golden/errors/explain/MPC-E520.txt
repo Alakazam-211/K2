@@ -15,7 +15,7 @@ status:   live
   "next": "The stored doc was written by another engine than this build runs (a build on another engine, or one rolled back from it), so it was not loaded. Nothing changed. Open it with a build that runs that engine, or ask the host's operator to migrate it; don't retry.",
   "rule": "K-FMT-2, K-FMT-4",
   "verbs": ["*"],
-  "returned_by": ["open", "leave", "cat", "wc", "head", "tail", "sed", "view", "grep", "who", "activity", "claim", "claim --renew", "claim --release", "follow", "cursor", "insert", "replace", "delete", "sed -i", "patch", "apply", "append", "write", "undo", "redo", "undo --drop", "undo --partial", "status", "flush", "watch", "tail -f", "log", "diff --version", "show --version", "export", "export --version", "diff", "blame", "restore", "version --name", "mv", "approve", "decline", "log --pending", "approvals", "revert", "lease", "lease --renew", "lease --release", "lease --break"],
+  "returned_by": ["open", "leave", "cat", "wc", "head", "tail", "sed", "view", "grep", "who", "activity", "claim", "claim --renew", "claim --release", "follow", "cursor", "insert", "replace", "delete", "sed -i", "patch", "apply", "append", "write", "undo", "redo", "undo --drop", "undo --partial", "status", "flush", "watch", "tail -f", "log", "diff --version", "show --version", "export", "export --version", "diff", "blame", "restore", "version --name", "mv", "approve", "decline", "log --pending", "approvals", "revert", "engine_info", "switch_to_native", "switch_to_standard", "confirm_switch", "revert_switch", "lease", "lease --renew", "lease --release", "lease --break"],
   "status": "live",
   "since_or_until": null
 }

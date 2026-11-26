@@ -9,7 +9,9 @@
 //! - the file's sync state, as tier 0 keeps it;
 //! - the **live log**: one row per change the text doc logged, in `demoted_changes`, with its
 //!   summary (kind, author, via, time, lines added and removed, the person it was made for,
-//!   its turn and pack verb) and its approval record. No row holds doc content.
+//!   its turn and pack verb) and its approval record, and, where the text doc's row had one,
+//!   its author kind in `demoted_author_kinds` (`author_kinds.rs`; the row keeps its version-1
+//!   bytes). No row holds doc content.
 //!
 //! and erases the text doc's own rows: its log, snapshot, clients, versions (now blob
 //! versions), approvals and summaries (now `demoted_changes` rows), revert records, sync
@@ -67,6 +69,7 @@ pub(super) const KEPT: &[&str] = &[
     "annot_thread_log",
     "annot_changed",
     "demoted_changes",
+    "demoted_author_kinds",
     // the chunked versions a doc kept from an earlier life at tier 0
     "doc_chunk_keys",
     "doc_chunks",
@@ -100,6 +103,7 @@ pub(super) const ERASED: &[&str] = &[
     "live_copies",
     "change_turns",
     "change_verbs",
+    "change_author_kinds",
     "live_carriers",
     "version_carriers",
     "carrier_pairings",
@@ -108,6 +112,9 @@ pub(super) const ERASED: &[&str] = &[
     // goes with the rest)
     "native_records",
     "native_gens",
+    // a pending engine switch's old copy: the old engine's rows of the text doc, which go with
+    // the rest (the table with its last row)
+    "engine_switch",
 ];
 
 /// One change of a demoted doc's live log ([`DocStore::demoted_changes`]): its summary as the
@@ -249,6 +256,7 @@ impl DocStore {
             // a native doc's engine store went with them: the store's last one takes the
             // native bit with it (as a delete does)
             super::features::clear_native_if_none(&w)?;
+            super::engine_switch::drop_table_if_empty(&w)?;
             // the blob doc
             w.open_table(DOCS)?
                 .insert(id, enc_meta(p.meta).as_slice())?;
@@ -280,6 +288,15 @@ impl DocStore {
                 for c in p.changes {
                     n += 1;
                     t.insert((id, n), enc_row(c).as_slice())?;
+                    // its author kind, when the text doc's row had one
+                    // (`author_kinds.rs`): to a table of its own, so the row keeps its bytes
+                    super::author_kinds::put_in(
+                        &w,
+                        super::author_kinds::DEMOTED_AUTHOR_KINDS,
+                        id,
+                        n,
+                        c.info.author_kind,
+                    )?;
                 }
             }
             vids
@@ -303,9 +320,13 @@ impl DocStore {
             Err(redb::TableError::TableDoesNotExist(_)) => return Ok(Vec::new()),
             Err(e) => return Err(e.into()),
         };
+        let kinds = super::turns::open_read(&r, super::author_kinds::DEMOTED_AUTHOR_KINDS)?;
         let mut out = Vec::new();
         for kv in t.range((id, 0)..=(id, u64::MAX))? {
-            out.push(dec_row(kv?.1.value())?);
+            let (k, v) = kv?;
+            let mut c = dec_row(v.value())?;
+            c.info.author_kind = super::author_kinds::get(&kinds, id, k.value().1)?;
+            out.push(c);
         }
         Ok(out)
     }
@@ -434,5 +455,27 @@ mod tests {
             dec_row(&other).is_err(),
             "another record version is refused"
         );
+    }
+
+    /// A row's bytes don't hold the author kind (it goes to `demoted_author_kinds`): a row with
+    /// one is version 1, byte for byte the row without it, so the previous release reads it.
+    #[test]
+    fn demoted_change_rows_keep_their_bytes_with_a_kind() {
+        let mut info = ChangeInfo::new(ChangeKind::Edit, "agent", "cli", 42);
+        info.seq = 7;
+        info.on_behalf_of = Some("ann".into());
+        let without = DemotedChange {
+            info: info.clone(),
+            approval: None,
+        };
+        info.author_kind = Some(crate::store::AuthorKind::Agent);
+        let with = DemotedChange {
+            info,
+            approval: None,
+        };
+        let b = enc_row(&with);
+        assert_eq!(b, enc_row(&without), "the kind changes no byte of the row");
+        assert_eq!(b[0], 1, "record version 1");
+        assert_eq!(dec_row(&b).unwrap(), without, "decoded: no kind in the row");
     }
 }

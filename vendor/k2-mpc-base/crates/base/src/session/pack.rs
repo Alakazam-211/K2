@@ -247,6 +247,22 @@ pub trait Pack: Send + Sync {
     /// [`Pack::decode`]). An untouched file must round-trip byte for byte.
     fn encode(&self, content: &[(String, Neutral)], codec: &[u8]) -> Result<Vec<u8>, PackError>;
 
+    /// The largest file, in bytes on disk, this pack opens live (its decode refuses a larger
+    /// one `too_large`). Default `None`: no live cap.
+    ///
+    /// A pack opts in by giving the cap its [`Pack::decode`] applies. The kit then holds a live
+    /// doc to it too: a change that would make the file the doc writes back larger than this is
+    /// refused ([`super::SessionError::LiveFileCap`], `MPC-E910`, exit 2), nothing applied and
+    /// nothing already in the doc dropped, on either engine. The size is what the write-back
+    /// would write for this doc, from its own codec settings (its byte-order mark and line
+    /// ending). A change that leaves the doc at or under the cap applies, and so does one that
+    /// doesn't grow it (deletes on a doc already over it). An outside save is the person's file
+    /// and is never refused here: the pack's decode decides it, as at open. The kit keeps the
+    /// cap live for a pack whose schema is one text root; any other pack's is read at open only.
+    fn max_file_bytes(&self) -> Option<usize> {
+        None
+    }
+
     /// Whether the kit keeps this pack's **carrier**: for a format the pack models only in
     /// part (a deck: slides and shapes modelled, the rest of the file opaque), the bytes the kit
     /// last read from the file or wrote to it, so that the doc is written back by splicing its
@@ -962,6 +978,10 @@ impl Pack for TextFilePack {
                 Self::ROOT
             ))),
         }
+    }
+
+    fn max_file_bytes(&self) -> Option<usize> {
+        Some(self.limit)
     }
 
     fn normalize_input<'a>(&self, _root: &str, text: &'a str) -> Cow<'a, str> {

@@ -1002,6 +1002,105 @@ pub(super) fn p21_agent(a: &mut Agent<'_>) -> R {
     })
 }
 
+// SwitchEngine: a text doc's engine (host calls on the owner's word). A switch or a revert closes the
+// doc's session: the harness rejoins before it compares (`Stage::rejoin`), and the doc's engine
+// is compared with the rest.
+
+/// What a switch shows (its counts hold writer ids, which differ between the worlds).
+fn switched_out(sw: crate::session::Switched) -> Output {
+    Output::value((sw.from, sw.to, sw.already))
+}
+fn confirmed_out(c: crate::session::Confirmed) -> Output {
+    Output::value(c.already)
+}
+fn reverted_out(r: crate::session::Reverted) -> Output {
+    Output::value((r.from, r.to, r.carried_changes))
+}
+fn engine_info_out(i: crate::session::EngineInfo) -> Output {
+    Output::value((
+        i.engine,
+        i.pending
+            .map(|p| (p.from, p.by, p.head_at_switch, p.changes_since, p.verified)),
+    ))
+}
+
+/// Setup: the doc switched to the native engine by the host (pending), its tabs rejoined. A
+/// build without the native engine has its Beta off: nothing to switch.
+fn switched_setup(st: &mut Stage) -> Result<(), String> {
+    match st.host_switch(true) {
+        Ok(_) => st.rejoin(),
+        Err(SessionError::EngineSwitchBetaOff) if !crate::engine::NATIVE_BUILD => Ok(()),
+        Err(e) => Err(format!("switch: {e}")),
+    }
+}
+/// Setup: [`switched_setup`], then an edit by another person (a revert carries it).
+fn switched_edited_setup(st: &mut Stage) -> Result<(), String> {
+    switched_setup(st)?;
+    st.edit_as("bo", |t| format!("{t}bo's line after the switch\n"))?;
+    Ok(())
+}
+/// Setup: [`switched_setup`], confirmed: the doc on the native engine, nothing pending.
+fn native_setup(st: &mut Stage) -> Result<(), String> {
+    switched_setup(st)?;
+    st.host_confirm().map_err(|e| format!("confirm: {e}"))?;
+    Ok(())
+}
+pub(super) fn p45_native_person(p: &mut Person<'_>) -> R {
+    // the owner's tab is open (the agent's verb joins), then the host acts on their word
+    p.conn()?;
+    person_step(p.stage().host_switch(true), switched_out)
+}
+pub(super) fn p45_native_agent(a: &mut Agent<'_>) -> R {
+    agent_step(a.verb(&["switch_to_native"], b"")?, |o| match &o.value {
+        VerbValue::Switched(sw) => switched_out(sw.clone()),
+        v => Output::value(v),
+    })
+}
+pub(super) fn p45_standard_person(p: &mut Person<'_>) -> R {
+    // the owner's tab is open (the agent's verb joins), then the host acts on their word
+    p.conn()?;
+    person_step(p.stage().host_switch(false), switched_out)
+}
+pub(super) fn p45_standard_agent(a: &mut Agent<'_>) -> R {
+    agent_step(a.verb(&["switch_to_standard"], b"")?, |o| match &o.value {
+        VerbValue::Switched(sw) => switched_out(sw.clone()),
+        v => Output::value(v),
+    })
+}
+pub(super) fn p45_confirm_person(p: &mut Person<'_>) -> R {
+    // the owner's tab is open (the agent's verb joins), then the host acts on their word
+    p.conn()?;
+    person_step(p.stage().host_confirm(), confirmed_out)
+}
+pub(super) fn p45_confirm_agent(a: &mut Agent<'_>) -> R {
+    agent_step(a.verb(&["confirm_switch"], b"")?, |o| match &o.value {
+        VerbValue::Confirmed(c) => confirmed_out(c.clone()),
+        v => Output::value(v),
+    })
+}
+pub(super) fn p45_revert_person(p: &mut Person<'_>) -> R {
+    // the owner's tab is open (the agent's verb joins), then the host acts on their word
+    p.conn()?;
+    person_step(p.stage().host_revert(), reverted_out)
+}
+pub(super) fn p45_revert_agent(a: &mut Agent<'_>) -> R {
+    agent_step(a.verb(&["revert_switch"], b"")?, |o| match &o.value {
+        VerbValue::Reverted(r) => reverted_out(r.clone()),
+        v => Output::value(v),
+    })
+}
+pub(super) fn p45_info_person(p: &mut Person<'_>) -> R {
+    // the owner's tab is open (the agent's verb joins), then the host acts on their word
+    p.conn()?;
+    person_step(p.stage().engine_info(), engine_info_out)
+}
+pub(super) fn p45_info_agent(a: &mut Agent<'_>) -> R {
+    agent_step(a.verb(&["engine_info"], b"")?, |o| match &o.value {
+        VerbValue::EngineInfo(i) => engine_info_out(i.clone()),
+        v => Output::value(v),
+    })
+}
+
 /// What an export observes, the bytes it wrote, the doc version and the codec flag.
 fn exported(
     name: &str,
@@ -1713,6 +1812,47 @@ pub fn kit_cases(action: PersonAction) -> Vec<Case> {
                 p22_agent,
             )
             .setup(blame_no_history_setup),
+        ],
+        P::SwitchEngine => vec![
+            c(
+                action,
+                "switch_to_native",
+                "to the native engine (a Beta; refused where it is off)",
+                p45_native_person,
+                p45_native_agent,
+            ),
+            c(
+                action,
+                "switch_to_standard",
+                "back to the standard engine",
+                p45_standard_person,
+                p45_standard_agent,
+            )
+            .setup(native_setup),
+            c(
+                action,
+                "confirm_switch",
+                "the old copy dropped",
+                p45_confirm_person,
+                p45_confirm_agent,
+            )
+            .setup(switched_setup),
+            c(
+                action,
+                "revert_switch",
+                "back on the old engine, an edit since carried",
+                p45_revert_person,
+                p45_revert_agent,
+            )
+            .setup(switched_edited_setup),
+            c(
+                action,
+                "engine_info",
+                "the engine and the pending switch",
+                p45_info_person,
+                p45_info_agent,
+            )
+            .setup(switched_setup),
         ],
         // not bound by the kit yet: the pack's list marks these deferred
         P::Annotate | P::Mention | P::Purge => Vec::new(),

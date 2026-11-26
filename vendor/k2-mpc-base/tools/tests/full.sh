@@ -99,10 +99,13 @@ case ${PART:?PART: base-a1, base-a2, base-b, base-c, base-d, errors, spec-undo, 
             an_oracle_panic_ends_every_enumerator_mode_as_a_violation d1_mutants_are_caught_by_the_traces"
           if [ "$NEXTEST" = 0 ]; then timed mutants passed "$M" tests -p k2-mpc-spec-undo --features mutants --test mutants
           else timed mutants passed "$M" cargo nextest run --profile mutants -p k2-mpc-spec-undo --features mutants --test mutants; fi ;;
-  wire-guard) . tools/tests/wire-guard.sh ;;
+  wire-guard) . tools/tests/wire-guard.sh
+    ;;
   # each plant alone, after a control of its suite (tools/tests/plants.sh): ROWS are the rows
   # the plant must fail, AT and MSG where and how each fails (its own assertion)
   plants) . tools/tests/plants.sh
+          # the harness's own cases first (canned logs, no build): a wrong verdict fails the part
+          timed plants_selftest plants_selftest
           # planted-device-bugs: every connection of a person shows the most active one's caret
           # ("first connection only"), so the rows of tests/roster.rs that read each device's
           # caret fail (a consumer ignoring `client` reads the person's caret, which the plant
@@ -189,6 +192,16 @@ case ${PART:?PART: base-a1, base-a2, base-b, base-c, base-d, errors, spec-undo, 
              k2-mpc-base/store::cache_tests::an_open_with_a_wait_applies_the_cache_size' \
             crates/base/src/store/cache_tests.rs '(evictions 0)' MPC_STORE_PLANT=store-cache-ignored \
             -- tests -p k2-mpc-base --lib store::cache_tests
+          # a change's author kind not written with it (MPC_STORE_PLANT, the kit's lib, with the
+          # session's switch for recording kinds on): the three rows that read recorded kinds fail,
+          # each at its "recorded kind" assert
+          timed control_author_kinds control author-kinds -- tests -p k2-mpc-base --lib author_kind
+          timed plant_kind_not_recorded plant kind-not-recorded \
+            'k2-mpc-base/session::author_kind_tests::every_change_has_its_author_kind
+             k2-mpc-base/session::author_kind_tests::a_store_keeps_its_author_kinds_through_purge_erasure_and_rewrite
+             k2-mpc-base/session::author_kind_tests::a_demotion_carries_the_author_kinds' \
+            crates/base/src/session/author_kind_tests.rs 'recorded kind' MPC_STORE_PLANT=kind-not-recorded \
+            -- tests -p k2-mpc-base --lib author_kind
           # the person-writer row's retired bit (MPC_BETA_PLANT, the kit's lib): written without it,
           # the codec row fails at its retired round trip (the previous release's side of the same
           # plant is tools/n1/n1.sh node-retired's)
@@ -223,6 +236,56 @@ case ${PART:?PART: base-a1, base-a2, base-b, base-c, base-d, errors, spec-undo, 
             'k2-mpc-base/store::verbs::tests::a_rewrite_keeps_every_blob_verbs_row_byte_for_byte' \
             crates/base/src/store/verbs.rs 'byte for byte' MPC_STORE_PLANT=rewrite-drops-blob-verbs-row \
             -- tests -p k2-mpc-base --lib store::verbs::tests
+          # switching a doc's engine, the store's half (MPC_BETA_PLANT, the kit's lib): each plant
+          # alone fails the rows of store/engine_switch_tests.rs named, each at a row assert (its
+          # message holds "row:"): a split switch at the rows after each interruption, a switch
+          # reported before durable at the power cut, a changed row at the read-back, nothing
+          # parked at the restore (and every row that needs the parked rows), a confirm that keeps
+          # the copy at its parked rows (and the erasure, the last-table and the E195 rows), a second switch
+          # let through, the table off the sweep, a split revert, and an erasure that keeps the copy
+          timed control_engine_switch_store control engine-switch-store -- tests -p k2-mpc-base --lib store::engine_switch_tests
+          timed plant_switch_split_commit plant switch-split-commit \
+            'k2-mpc-base/store::engine_switch_tests::switch_commit_is_one_transaction' \
+            crates/base/src/store/engine_switch_tests.rs 'row:' MPC_BETA_PLANT=switch-split-commit \
+            -- tests -p k2-mpc-base --lib store::engine_switch_tests
+          timed plant_switch_no_barrier plant switch-no-barrier \
+            'k2-mpc-base/store::engine_switch_tests::switch_power_loss' \
+            crates/base/src/store/engine_switch_tests.rs 'row:' MPC_BETA_PLANT=switch-no-barrier \
+            -- tests -p k2-mpc-base --lib store::engine_switch_tests
+          timed plant_switch_writes_rebuilt_rows plant switch-writes-rebuilt-rows \
+            'k2-mpc-base/store::engine_switch_tests::switch_read_back_catches_rebuilt_rows' \
+            crates/base/src/store/engine_switch_tests.rs 'row:' MPC_BETA_PLANT=switch-writes-rebuilt-rows \
+            -- tests -p k2-mpc-base --lib store::engine_switch_tests
+          timed plant_switch_drops_old_copy plant switch-drops-old-copy \
+            'k2-mpc-base/store::engine_switch_tests::switch_restore_raw_is_byte_equal
+             k2-mpc-base/store::engine_switch_tests::switch_confirm_drops_the_old_copy
+             k2-mpc-base/store::engine_switch_tests::delete_while_pending
+             k2-mpc-base/store::engine_switch_tests::switch_revert_writes_the_carry' \
+            crates/base/src/store/engine_switch_tests.rs 'row:' MPC_BETA_PLANT=switch-drops-old-copy \
+            -- tests -p k2-mpc-base --lib store::engine_switch_tests
+          timed plant_confirm_keeps_old_copy plant confirm-keeps-old-copy \
+            'k2-mpc-base/store::engine_switch_tests::switch_confirm_drops_the_old_copy
+             k2-mpc-base/store::engine_switch_tests::erasure_while_pending_confirms_first
+             k2-mpc-base/store::engine_switch_tests::delete_while_pending
+             k2-mpc-base/store::engine_switch_tests::switch_restore_needs_the_engine_e195' \
+            crates/base/src/store/engine_switch_tests.rs 'row:' MPC_BETA_PLANT=confirm-keeps-old-copy \
+            -- tests -p k2-mpc-base --lib store::engine_switch_tests
+          timed plant_pending_unchecked plant pending-unchecked \
+            'k2-mpc-base/store::engine_switch_tests::switch_second_commit_refused_e193' \
+            crates/base/src/store/engine_switch_tests.rs 'row:' MPC_BETA_PLANT=pending-unchecked \
+            -- tests -p k2-mpc-base --lib store::engine_switch_tests
+          timed plant_switch_table_not_additive plant switch-table-not-additive \
+            'k2-mpc-base/store::engine_switch_tests::delete_while_pending' \
+            crates/base/src/store/engine_switch_tests.rs 'row:' MPC_BETA_PLANT=switch-table-not-additive \
+            -- tests -p k2-mpc-base --lib store::engine_switch_tests
+          timed plant_revert_split_commit plant revert-split-commit \
+            'k2-mpc-base/store::engine_switch_tests::confirm_and_revert_interrupted' \
+            crates/base/src/store/engine_switch_tests.rs 'row:' MPC_BETA_PLANT=revert-split-commit \
+            -- tests -p k2-mpc-base --lib store::engine_switch_tests
+          timed plant_erasure_keeps_old_copy plant erasure-keeps-old-copy \
+            'k2-mpc-base/store::engine_switch_tests::erasure_while_pending_confirms_first' \
+            crates/base/src/store/engine_switch_tests.rs 'row:' MPC_BETA_PLANT=erasure-keeps-old-copy \
+            -- tests -p k2-mpc-base --lib store::engine_switch_tests
           # grouped commits (MPC_BETA_PLANT, the kit's lib): each plant alone fails its row of
           # session/grouped_commit_tests.rs at that row's own assertion
           timed control_grouped control grouped -- tests -p k2-mpc-base --lib session::grouped_commit_tests
@@ -250,6 +313,20 @@ case ${PART:?PART: base-a1, base-a2, base-b, base-c, base-d, errors, spec-undo, 
             'k2-mpc-base/session::grouped_commit_tests::a_failed_durable_commit_reloads_every_live_doc' \
             crates/base/src/session/grouped_commit_tests.rs 'left RolledBack' MPC_BETA_PLANT=rollback-skips-yrs \
             -- tests -p k2-mpc-base --lib session::grouped_commit_tests::a_failed_durable_commit_reloads_every_live_doc
+          # the tier-0 sessions closed before the reopen: closing them after the reloads (as
+          # before) fails the tier-0 window row at the window read's refusal (the read served the
+          # version the store lost)
+          timed plant_g_rollback_closes_blobs_late plant rollback-closes-blobs-late \
+            'k2-mpc-base/session::grouped_commit_tests::a_tier0_write_between_the_reopen_and_the_reload_is_refused' \
+            crates/base/src/session/grouped_commit_tests.rs 'the tier-0 read in the window is refused' MPC_BETA_PLANT=rollback-closes-blobs-late \
+            -- tests -p k2-mpc-base --lib session::grouped_commit_tests::a_tier0_write_between_the_reopen_and_the_reload_is_refused
+          # the rollback epoch: a change between the store's reopen and the doc's reload is
+          # refused until the reload; checking the reopen alone fails the Yrs row (and, with the
+          # native engine, the native row) at the window's refusal
+          timed plant_g_rollback_epoch_skipped plant rollback-epoch-skipped \
+            'k2-mpc-base/session::grouped_commit_tests::a_change_between_the_reopen_and_the_reload_is_refused_yrs' \
+            crates/base/src/session/grouped_commit_tests.rs 'the edit in the window is refused' MPC_BETA_PLANT=rollback-epoch-skipped \
+            -- tests -p k2-mpc-base --lib session::grouped_commit_tests::a_change_between_the_reopen_and_the_reload_is_refused_yrs
           timed plant_g_no_rotation_after_recovery plant no-rotation-after-recovery \
             'k2-mpc-base/session::grouped_commit_tests::a_lost_version_is_refused_and_no_id_is_reissued' \
             crates/base/src/session/grouped_commit_tests.rs 'writer after the loss is fresh' MPC_BETA_PLANT=no-rotation-after-recovery \
@@ -310,6 +387,29 @@ case ${PART:?PART: base-a1, base-a2, base-b, base-c, base-d, errors, spec-undo, 
             'k2-mpc-base/session::grouped_commit_tests::a_switch_racing_edits_loses_and_tears_nothing' \
             crates/base/src/session/grouped_commit_tests.rs 'every switch leaves every commit before it durable' MPC_BETA_PLANT=durability-switch-mid-group \
             -- tests -p k2-mpc-base --lib session::grouped_commit_tests::a_switch_racing_edits_loses_and_tears_nothing
+          # the switch in its caller's lane again (an agent's): it waits behind every person's
+          # edit queued ahead at each release, so it goes in past K commits, caught at the row's
+          # assert
+          timed plant_g_durability_switch_agent_lane plant durability-switch-agent-lane \
+            'k2-mpc-base/session::grouped_commit_tests::a_durability_switch_waits_a_bounded_number_of_commits' \
+            crates/base/src/session/grouped_commit_tests.rs 'a durability switch waited' MPC_BETA_PLANT=durability-switch-agent-lane \
+            -- tests -p k2-mpc-base --lib session::grouped_commit_tests::a_durability_switch_waits_a_bounded_number_of_commits
+          # files under a doc root are opened without following links (session/beneath.rs): the
+          # module opening with link-following (the folders by a plain openat, the file without
+          # O_NOFOLLOW) reads a folder swapped for a link to a folder outside the root, caught at
+          # the deterministic row's outside-byte assert
+          timed control_open_beneath control open-beneath -- tests -p k2-mpc-base --lib session::open_beneath_tests session::beneath::tests
+          timed plant_beneath_follows_links plant beneath-follows-links \
+            'k2-mpc-base/session::open_beneath_tests::a_folder_swapped_for_a_link_before_the_first_read_is_refused' \
+            crates/base/src/session/open_beneath_tests.rs 'an outside byte was read' MPC_BETA_PLANT=beneath-follows-links \
+            -- tests -p k2-mpc-base --lib session::open_beneath_tests::a_folder_swapped_for_a_link_before_the_first_read_is_refused
+          # only the path from the root to the file is checked: the module refusing a folder that
+          # holds any link (the whole folder checked) refuses the documents of a root holding a
+          # host's own links, caught at the guard row's first open
+          timed plant_beneath_refuses_folder_links plant beneath-refuses-folder-links \
+            'k2-mpc-base/session::open_beneath_tests::unrelated_links_in_the_root_refuse_no_document' \
+            crates/base/src/session/open_beneath_tests.rs 'refused by a link elsewhere in the root' MPC_BETA_PLANT=beneath-refuses-folder-links \
+            -- tests -p k2-mpc-base --lib session::open_beneath_tests::unrelated_links_in_the_root_refuse_no_document
           # the native Beta's plants that run without the engine (MPC_BETA_PLANT, the kit's lib):
           # the cut cadence's settings and rules (session/native_beta_tests.rs), the cut queue
           # (session/cut_queue_tests.rs), a native refusal's exit (errors/tests.rs) and the memory
@@ -371,6 +471,65 @@ case ${PART:?PART: base-a1, base-a2, base-b, base-c, base-d, errors, spec-undo, 
             'k2-mpc-base/memory::tests::freed_memory_leaves_the_process' \
             crates/base/src/memory.rs 'the freed memory left the process' MPC_BETA_PLANT=release-skipped \
             -- tests -p k2-mpc-base --lib memory::tests
+          # undo --steps N as one change (undo spec v1.15; MPC_BETA_PLANT, the kit's lib):
+          # session/undo_atomic_tests.rs, each plant alone over its module. A request's steps
+          # committed one change each fails the one-change asserts (and the differential row's,
+          # which sees no insertion a later step deleted left out); the merge dropping a hunk fails
+          # the comparison with the steps one by one, and giving one restored character a wrong
+          # root fails it and the first row's roots; the provenance map indexing a change hunk by
+          # hunk fails I1 in its own row
+          timed control_undo_atomic control undo-atomic -- tests -p k2-mpc-base --lib session::undo_atomic_tests
+          timed plant_steps_applied_separately plant steps-applied-separately \
+            'k2-mpc-base/session::undo_atomic_tests::undo_and_redo_steps_are_one_change
+             k2-mpc-base/session::undo_atomic_tests::merged_change_matches_steps_one_by_one
+             k2-mpc-base/session::undo_atomic_tests::a_request_over_a_pre_format_5_revert_is_one_change' \
+            crates/base/src/session/undo_atomic_tests.rs 'one change' MPC_BETA_PLANT=steps-applied-separately \
+            -- tests -p k2-mpc-base --lib session::undo_atomic_tests
+          timed plant_merge_drops_hunk plant merge-drops-hunk \
+            'k2-mpc-base/session::undo_atomic_tests::merged_change_matches_steps_one_by_one' \
+            crates/base/src/session/undo_atomic_tests.rs 'differs from the steps one by one' MPC_BETA_PLANT=merge-drops-hunk \
+            -- tests -p k2-mpc-base --lib session::undo_atomic_tests
+          timed plant_merge_wrong_root plant merge-wrong-root \
+            'k2-mpc-base/session::undo_atomic_tests::undo_and_redo_steps_are_one_change
+             k2-mpc-base/session::undo_atomic_tests::merged_change_matches_steps_one_by_one
+             k2-mpc-base/session::undo_atomic_tests::a_request_over_a_pre_format_5_revert_is_one_change' \
+            crates/base/src/session/undo_atomic_tests.rs 'differs' MPC_BETA_PLANT=merge-wrong-root \
+            -- tests -p k2-mpc-base --lib session::undo_atomic_tests
+          timed control_prov control prov -- tests -p k2-mpc-base --lib session::prov::tests
+          timed plant_apply_runs_insert_before_remove plant apply-runs-insert-before-remove \
+            'k2-mpc-base/session::prov::tests::a_change_moving_a_root_right_keeps_i1' \
+            crates/base/src/session/prov.rs 'I1' MPC_BETA_PLANT=apply-runs-insert-before-remove \
+            -- tests -p k2-mpc-base --lib session::prov::tests
+          # the live size limit (Pack::max_file_bytes; MPC_BETA_PLANT, the kit's lib):
+          # session/live_cap_tests.rs, each plant alone over its module. The check bypassed fails
+          # every row that asserts a refusal past the cap (each write path, the fills, the doc
+          # over the cap); the size counted as the text alone fails the CRLF rows with a BOM; a doc
+          # at exactly the cap counted as past it fails the rows that land at exactly the cap
+          timed control_live_cap control live-cap -- tests -p k2-mpc-base --lib session::live_cap_tests
+          timed plant_live_cap_skipped plant live-cap-skipped \
+            'k2-mpc-base/session::live_cap_tests::lf_a_change_one_byte_over_the_cap_is_refused
+             k2-mpc-base/session::live_cap_tests::crlf_bom_a_change_one_byte_over_the_cap_is_refused
+             k2-mpc-base/session::live_cap_tests::lf_filled_to_the_cap_reopens_live_with_its_file_at_the_cap
+             k2-mpc-base/session::live_cap_tests::crlf_bom_filled_to_the_cap_reopens_live_with_its_file_at_the_cap
+             k2-mpc-base/session::live_cap_tests::edit_at_base_past_the_cap_is_refused
+             k2-mpc-base/session::live_cap_tests::an_agent_verb_past_the_cap_is_refused
+             k2-mpc-base/session::live_cap_tests::a_write_base_merge_past_the_cap_is_refused
+             k2-mpc-base/session::live_cap_tests::an_undo_past_the_cap_is_refused
+             k2-mpc-base/session::live_cap_tests::a_doc_over_the_cap_keeps_what_it_holds_and_can_shrink' \
+            crates/base/src/session/live_cap_tests.rs 'refused past the cap' MPC_BETA_PLANT=live-cap-skipped \
+            -- tests -p k2-mpc-base --lib session::live_cap_tests
+          timed plant_live_cap_measures_text plant live-cap-measures-text \
+            'k2-mpc-base/session::live_cap_tests::crlf_bom_a_change_one_byte_over_the_cap_is_refused
+             k2-mpc-base/session::live_cap_tests::crlf_bom_filled_to_the_cap_reopens_live_with_its_file_at_the_cap' \
+            crates/base/src/session/live_cap_tests.rs 'refused past the cap' MPC_BETA_PLANT=live-cap-measures-text \
+            -- tests -p k2-mpc-base --lib session::live_cap_tests
+          timed plant_live_cap_at_the_cap_refused plant live-cap-at-the-cap-refused \
+            'k2-mpc-base/session::live_cap_tests::lf_a_change_to_exactly_the_cap_is_applied
+             k2-mpc-base/session::live_cap_tests::crlf_bom_a_change_to_exactly_the_cap_is_applied
+             k2-mpc-base/session::live_cap_tests::lf_filled_to_the_cap_reopens_live_with_its_file_at_the_cap
+             k2-mpc-base/session::live_cap_tests::crlf_bom_filled_to_the_cap_reopens_live_with_its_file_at_the_cap' \
+            crates/base/src/session/live_cap_tests.rs 'exactly the cap' MPC_BETA_PLANT=live-cap-at-the-cap-refused \
+            -- tests -p k2-mpc-base --lib session::live_cap_tests
           # the agent-result plants (differential::ErgoMutant, MPC_ERGO_MUTANT): each fails the rows
           # of tests/agent_results.rs that read what it breaks, at their own assertions. The
           # result written though not asked for changes every row's text, so its run is the one
@@ -858,6 +1017,62 @@ case ${PART:?PART: base-a1, base-a2, base-b, base-c, base-d, errors, spec-undo, 
             'k2-mpc-base::opened/text_clash_from_opened_reports_kept_pairs' \
             crates/base/tests/opened.rs 'kept pairs: the live line' MPC_OPENED_MUTANT=kept-pairs-dropped \
             -- tests -p k2-mpc-base --test opened
+          # switching a doc's engine, the re-mint (MPC_BETA_PLANT, the kit's lib): run lengths
+          # taken as bytes put the target's IDs where its engine didn't, refused by the re-mint's
+          # own ID check, at the Unicode row's re-mint (ASCII rows have bytes = units); one client
+          # for all the text, or no provenance rows rebuilt, fail every row's attribution (each
+          # row has several authors and restored text); the carry leaving a run out is refused by
+          # its decode check as text; two runs' owners swapped in the rebuilt clients rows, or a
+          # stand-in root's span naming the wrong change, keep every ID well formed (the ID check
+          # passes) and fail the rows at their attribution asserts
+          timed control_remint control remint -- tests -p k2-mpc-base --lib session::live::remint_tests
+          timed plant_switch_units_as_bytes plant switch-units-as-bytes \
+            'k2-mpc-base/session::live::remint_tests::remint_round_trip_unicode' \
+            crates/base/src/session/live/remint_tests.rs 'the re-mint failed' MPC_BETA_PLANT=switch-units-as-bytes \
+            -- tests -p k2-mpc-base --lib session::live::remint_tests
+          timed plant_switch_blames_import plant switch-blames-import \
+            'k2-mpc-base/session::live::remint_tests::remint_round_trip_plain
+             k2-mpc-base/session::live::remint_tests::remint_round_trip_unicode
+             k2-mpc-base/session::live::remint_tests::remint_round_trip_large
+             k2-mpc-base/session::live::remint_tests::remint_carry_turns_the_restored_copy_into_the_current_text' \
+            crates/base/src/session/live/remint_tests.rs 'attribution' MPC_BETA_PLANT=switch-blames-import \
+            -- tests -p k2-mpc-base --lib session::live::remint_tests
+          timed plant_switch_drops_provenance plant switch-drops-provenance \
+            'k2-mpc-base/session::live::remint_tests::remint_round_trip_plain
+             k2-mpc-base/session::live::remint_tests::remint_round_trip_unicode
+             k2-mpc-base/session::live::remint_tests::remint_round_trip_large
+             k2-mpc-base/session::live::remint_tests::remint_carry_turns_the_restored_copy_into_the_current_text' \
+            crates/base/src/session/live/remint_tests.rs 'attribution' MPC_BETA_PLANT=switch-drops-provenance \
+            -- tests -p k2-mpc-base --lib session::live::remint_tests
+          timed plant_revert_carry_drops_run plant revert-carry-drops-run \
+            'k2-mpc-base/session::live::remint_tests::remint_carry_turns_the_restored_copy_into_the_current_text' \
+            crates/base/src/session/live/remint_tests.rs "the carry's decode check passes" MPC_BETA_PLANT=revert-carry-drops-run \
+            -- tests -p k2-mpc-base --lib session::live::remint_tests
+          timed plant_switch_swaps_run_authors plant switch-swaps-run-authors \
+            'k2-mpc-base/session::live::remint_tests::remint_round_trip_plain
+             k2-mpc-base/session::live::remint_tests::remint_round_trip_unicode
+             k2-mpc-base/session::live::remint_tests::remint_round_trip_large
+             k2-mpc-base/session::live::remint_tests::remint_carry_turns_the_restored_copy_into_the_current_text' \
+            crates/base/src/session/live/remint_tests.rs 'attribution' MPC_BETA_PLANT=switch-swaps-run-authors \
+            -- tests -p k2-mpc-base --lib session::live::remint_tests
+          timed plant_switch_stand_in_wrong_change plant switch-stand-in-wrong-change \
+            'k2-mpc-base/session::live::remint_tests::remint_round_trip_plain
+             k2-mpc-base/session::live::remint_tests::remint_round_trip_unicode
+             k2-mpc-base/session::live::remint_tests::remint_round_trip_large
+             k2-mpc-base/session::live::remint_tests::remint_carry_turns_the_restored_copy_into_the_current_text' \
+            crates/base/src/session/live/remint_tests.rs 'attribution' MPC_BETA_PLANT=switch-stand-in-wrong-change \
+            -- tests -p k2-mpc-base --lib session::live::remint_tests
+          # the targets check's model (MPC_TOOLS_PLANT, the tools binary's unit tests, src/
+          # targets.rs): a test or bench target a command names (--test NAME, --bench NAME)
+          # counted as only built when its `test` flag is off (the old rule) fails the two
+          # named rows at their asserts; the unnamed `cargo test` row reads built either way.
+          # The tools binary is its own workspace: --no-fail-fast (its own nextest settings)
+          timed control_tools_targets control tools-targets -- tests --manifest-path tools/mpc-tools/Cargo.toml --lib targets::tests --no-fail-fast
+          timed plant_named_test_false_as_build plant named-test-false-as-build \
+            'mpc-tools/targets::tests::a_test_false_target_named_by_test_is_run
+             mpc-tools/targets::tests::a_bench_false_target_named_by_bench_is_run' \
+            src/targets.rs "is run" MPC_TOOLS_PLANT=named-test-false-as-build \
+            -- tests --manifest-path tools/mpc-tools/Cargo.toml --lib targets::tests --no-fail-fast
           plants_summary ;;
   # scripts/check.sh's fmt and clippy, on a node (--needs rust@stable+clippy+rustfmt on k2-node
   # 0.46.7, else tools/job.sh's job-local toolchain); a --repo job only (the whole workspace)
@@ -867,6 +1082,10 @@ case ${PART:?PART: base-a1, base-a2, base-b, base-c, base-d, errors, spec-undo, 
           timed lint_guard sh tools/lint-guard.sh .
           timed fmt lint cargo fmt -p k2-mpc-base -p k2-mpc-spec-undo -- --check
           timed clippy lint cargo clippy -p k2-mpc-base -p k2-mpc-spec-undo --all-targets -- -D warnings
+          # the kit alone with every target and no feature a workspace member turns on (the
+          # conformance crate's turn on the native engine above): a host builds the kit without
+          # it, so test-only code a native row alone uses shows as dead code here
+          timed clippy_base_alone lint cargo clippy -p k2-mpc-base --all-targets -- -D warnings
           timed clippy_mutants lint cargo clippy -p k2-mpc-spec-undo --all-targets --features mutants -- -D warnings
           # the kit's lib alone, as a host builds it: no test cfg and no feature a workspace member
           # turns on, so a value read only by a test-build counter shows as dead code here

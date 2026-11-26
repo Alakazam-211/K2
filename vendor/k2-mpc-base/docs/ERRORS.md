@@ -2,7 +2,7 @@
 
 <!-- Generated from crates/base/src/errors/registry.rs by `errors_markdown()`; don't edit by hand. Regenerate: MPC_BLESS=1 cargo test -p k2-mpc-base --test error_ids. -->
 
-Every refusal the kit returns has a stable id, `MPC-Ennn` (the engine's are `MPCE-Ennn`). An id is never reused and never changes its exit code; a retired id stays listed here. Each entry names the rule it enforces: a requirement key (`K-…`, a stable key for the requirement), undo spec rules (`U…`, `docs/SPEC-UNDO.md`), conformance rules (`hist.…`, the conformance suite's rule names), or the rule in words.
+Every refusal the kit returns has a stable id, `MPC-Ennn` (the engine's have their own prefix, as `MPCE-E199`). An id is never reused and never changes its exit code; a retired id stays listed here. Each entry names the rule it enforces: a requirement key (`K-…`, a stable key for the requirement), undo spec rules (`U…`, `docs/SPEC-UNDO.md`), conformance rules (`hist.…`, the conformance suite's rule names), or the rule in words.
 
 A host prints a refusal as **plain text**, the error's own wording with the id appended (`doc changed since 12 (now 14) (MPC-E110)`), or with `--json` as one object:
 
@@ -151,11 +151,11 @@ A host prints a refusal as **plain text**, the error's own wording with the id a
 | `MPC-E153` | `bad_root_name` | 2 | K-SCH-1 | `(host)` | live |
 | `MPC-E154` | `malformed_doc` | 2 | K-SEC-5 | `*` | live |
 | `MPC-E160` | `unknown_error_id` | 4 | the catalog (docs/ERRORS.md) | `explain` | live |
-| `MPC-E161` | `engine_unlisted` | 2 | the MPCE seam (stable codes) | `*` | reserved |
+| `MPC-E161` | `engine_unlisted` | 2 | the native engine's seam (stable codes) | `*` | reserved |
 | `MPC-E162` | `root_kind_not_native` | 2 | the native engine: text roots only | `(host)` | live |
-| `MPC-E163` | `replica_lagging` | 2 | the MPCE seam (stable codes): one host, one engine version | `(sync)` | live |
-| `MPC-E164` | `vector_needs_parts` | 2 | the MPCE seam (stable codes): a vector is never sent smaller or empty | `(sync)` | live |
-| `MPC-E165` | `needs_state_transfer` | 2 | the MPCE seam (stable codes): a replica behind a cut | `(sync)` | live |
+| `MPC-E163` | `replica_lagging` | 2 | the native engine's seam (stable codes): one host, one engine version | `(sync)` | live |
+| `MPC-E164` | `vector_needs_parts` | 2 | the native engine's seam (stable codes): a vector is never sent smaller or empty | `(sync)` | live |
+| `MPC-E165` | `needs_state_transfer` | 2 | the native engine's seam (stable codes): a replica behind a cut | `(sync)` | live |
 | `MPC-E166` | `native_one_replica` | 2 | the native engine (a Beta): one replica, the host's | `(sync)` | live |
 | `MPC-E167` | `native_beta_off` | 2 | the native engine (a Beta): off by default, chosen only when a doc is made | `(host)` | live |
 | `MPC-E168` | `native_no_yjs` | 2 | the native engine (a Beta): no Yjs sync | `(sync)` | live |
@@ -172,6 +172,12 @@ A host prints a refusal as **plain text**, the error's own wording with the id a
 | `MPC-E181` | `opened_version_gone` | 8 | outside saves: the version the app opened | `(host)` | live |
 | `MPC-E182` | `opened_no_file` | 2 | outside saves: the version the app opened | `(host)` | live |
 | `MPC-E183` | `native_equivocation` | 2 | the native engine (a Beta): one line per writer | `(sync)` | live |
+| `MPC-E191` | `engine_switch_busy` | 1 | switching a doc's engine: under the doc's lock, alone | `switch_to_native`, `switch_to_standard`, `revert_switch`, `(host)` | live |
+| `MPC-E192` | `engine_switch_mismatch` | 2 | switching a doc's engine: checked before it counts | `switch_to_native`, `switch_to_standard`, `revert_switch`, `(host)` | live |
+| `MPC-E193` | `engine_switch_pending` | 2 | switching a doc's engine: the old copy stays until confirmed | `switch_to_native`, `switch_to_standard`, `(host)` | live |
+| `MPC-E194` | `engine_switch_none_pending` | 2 | switching a doc's engine: a revert needs a pending switch | `revert_switch`, `(host)` | live |
+| `MPC-E195` | `engine_switch_needs_engine` | 6 | switching a doc's engine: a build without the native engine can't restore its copy | `revert_switch`, `(host)` | live |
+| `MPC-E196` | `engine_switch_beta_off` | 2 | switching a doc's engine: to the native engine (a Beta) only with the Beta on | `switch_to_native`, `(host)` | live |
 
 ### MPC-E101 `forbidden_read`
 
@@ -520,9 +526,9 @@ A host prints a refusal as **plain text**, the error's own wording with the id a
 
 - **Message:** `the engine refused this ({code}), and this build's catalog doesn't list the code`
 - **Next:** A newer engine refused something this kit build can't explain. Nothing was applied. Report the code; the engine's own docs describe it.
-- **Rule:** the MPCE seam (stable codes)
+- **Rule:** the native engine's seam (stable codes)
 - **Exit:** 2
-- **Status:** reserved for the native engine (its own MPCE ranges); nothing returns it yet
+- **Status:** reserved for the native engine (its own code ranges); nothing returns it yet
 
 ### MPC-E162 `root_kind_not_native`
 
@@ -536,7 +542,7 @@ A host prints a refusal as **plain text**, the error's own wording with the id a
 
 - **Message:** `this replica's engine refused the host's merge: it is behind the host's engine`
 - **Next:** The host relayed a change this replica's engine can't take (MPCE-E995 from the host): this replica runs an older engine than the host. Nothing was applied. Upgrade this replica, then resync it from the host; don't treat the host as hostile.
-- **Rule:** the MPCE seam (stable codes): one host, one engine version
+- **Rule:** the native engine's seam (stable codes): one host, one engine version
 - **Exit:** 2
 - **Reached by:** a replica behind the host's engine (feature native)
 
@@ -544,7 +550,7 @@ A host prints a refusal as **plain text**, the error's own wording with the id a
 
 - **Message:** `the version vector ({entries} writers) doesn't fit one frame: send it in parts`
 - **Next:** Nothing was sent. The doc's version vector is too large for one frame: send it as parts (the kit's state_vector_parts), and the peer answers each with diff parts. Never send a smaller or empty vector.
-- **Rule:** the MPCE seam (stable codes): a vector is never sent smaller or empty
+- **Rule:** the native engine's seam (stable codes): a vector is never sent smaller or empty
 - **Exit:** 2
 - **Reached by:** a native doc with about 10,000 writers or more (feature native)
 
@@ -552,7 +558,7 @@ A host prints a refusal as **plain text**, the error's own wording with the id a
 
 - **Message:** `the peer's history is compacted past this doc's state: it needs a state transfer`
 - **Next:** Nothing was applied. The peer has compacted the history this doc asked for, so no diff can bring it up to date: it needs the peer's state (a state transfer). Don't retry the catch-up and don't close the peer: it isn't at fault.
-- **Rule:** the MPCE seam (stable codes): a replica behind a cut
+- **Rule:** the native engine's seam (stable codes): a replica behind a cut
 - **Exit:** 2
 - **Reached by:** a native replica behind a peer's cut (feature native)
 
@@ -677,6 +683,58 @@ A host prints a refusal as **plain text**, the error's own wording with the id a
 - **Rule:** the native engine (a Beta): one line per writer
 - **Exit:** 2
 - **Reached by:** a native update re-emitting a known change with other content (feature native)
+
+### MPC-E191 `engine_switch_busy`
+
+- **Message:** `this doc's engine can't be switched now: {why}; nothing changed`
+- **Next:** Nothing changed, and the doc carries on on its engine: another live instance holds the doc, its cut or purge is running, or its file couldn't be written. Retry the switch shortly.
+- **Next step:** `engine_info`. the doc's engine and any pending switch; then the same call again.
+- **Rule:** switching a doc's engine: under the doc's lock, alone
+- **Exit:** 1
+- **Reached by:** a switch of a doc another live instance holds, or whose file can't be written (the session's rows)
+
+### MPC-E192 `engine_switch_mismatch`
+
+- **Message:** `the engine switch was checked and found a difference ({check}); nothing changed`
+- **Next:** The doc stays on its engine, whole and usable: the switch was checked against the doc before it counted, and the check named in details.check (with details.root when one root differed) found a difference, so it was undone. This is a kit bug: report it with the check's name, never the doc's content. Don't retry.
+- **Next step:** `engine_info`. the doc is on its engine, unchanged.
+- **Rule:** switching a doc's engine: checked before it counts
+- **Exit:** 2
+- **Reached by:** a switch whose check finds a difference (a test's corrupted target)
+
+### MPC-E193 `engine_switch_pending`
+
+- **Message:** `this doc's last engine switch isn't confirmed yet: confirm it or revert it first`
+- **Next:** Nothing changed. The doc's last engine switch keeps the old engine's copy until its owner confirms the switch (which drops that copy) or reverts it (which puts the doc back on its old engine, with the edits made since). Do one of those, then switch again.
+- **Next step:** `confirm_switch`. confirm the last switch (or revert it), then switch again.
+- **Rule:** switching a doc's engine: the old copy stays until confirmed
+- **Exit:** 2
+- **Reached by:** a second switch while one is pending (the session's rows)
+
+### MPC-E194 `engine_switch_none_pending`
+
+- **Message:** `this doc has no engine switch to revert`
+- **Next:** Nothing changed. The doc has no pending engine switch: it was confirmed, reverted, or never made. The doc's engine info shows the engine it is on.
+- **Next step:** `engine_info`. the engine the doc is on.
+- **Rule:** switching a doc's engine: a revert needs a pending switch
+- **Exit:** 2
+
+### MPC-E195 `engine_switch_needs_engine`
+
+- **Message:** `this doc's old copy is on the native engine (format {stored_format}), which this build doesn't have: it can't be reverted here`
+- **Next:** Nothing changed. Revert the switch with a build that has the native engine, or confirm it here, which drops the old copy and keeps the doc on the standard engine.
+- **Next step:** `confirm_switch`. keep the doc on the standard engine, the old copy dropped.
+- **Rule:** switching a doc's engine: a build without the native engine can't restore its copy
+- **Exit:** 6
+- **Reached by:** a revert to the native engine on a build without it (the store's rows)
+
+### MPC-E196 `engine_switch_beta_off`
+
+- **Message:** `the native engine (a Beta) is off on this host: a doc can't be switched to it`
+- **Next:** Nothing changed: the doc stays on the standard engine. Ask the host's owner to turn the native engine Beta on, then switch again. Switching a doc back to the standard engine is never refused for this.
+- **Next step:** `engine_info`. the doc stays on the standard engine.
+- **Rule:** switching a doc's engine: to the native engine (a Beta) only with the Beta on
+- **Exit:** 2
 
 ## 2xx: history and undo
 
@@ -922,7 +980,7 @@ A host prints a refusal as **plain text**, the error's own wording with the id a
 ### MPC-E411 `bad_path`
 
 - **Message:** `bad path: {reason}`
-- **Next:** The path isn't a regular file inside the workspace (a folder, a link pointing outside it...). Use a path to a regular file inside the workspace.
+- **Next:** The path isn't a regular file inside the workspace (a folder, a link on its path...). Use the file's own path inside the workspace, with no link on the way.
 - **Rule:** K-SEC-6, K-DISK-14
 - **Exit:** 2
 
@@ -1918,6 +1976,7 @@ It covers structured file types too, a board's own verbs included (MPC-E830 to E
 | `MPC-E907` | `annotation_cap` | 2 | K-ANN-1 (annot_* limits) | `comment`, `reply`, `resolve`, `resolve --reopen`, `reanchor` | live |
 | `MPC-E908` | `writers_doc_cap` | 2 | writers (writers_max) | `@change` | live |
 | `MPC-E909` | `native_text_cap` | 2 | the native engine (a Beta): a doc's live text | `@change` | live |
+| `MPC-E910` | `live_file_cap` | 2 | a file type's live size limit (Pack::max_file_bytes) | `@change` | live |
 
 ### MPC-E901 `rate_limited`
 
@@ -1981,7 +2040,15 @@ It covers structured file types too, a board's own verbs included (MPC-E830 to E
 - **Exit:** 2
 - **Reached by:** an edit past a native doc's live-text cap (feature native)
 
-## Engine ids (MPCE-Ennn)
+### MPC-E910 `live_file_cap`
+
+- **Message:** `this doc's file would be {would_be} bytes, past the {limit} bytes this file type can be to edit it live`
+- **Next:** Nothing was applied, and nothing in the doc was dropped. This file type is edited live up to details.limit bytes on disk, the size it opens live at. To go on editing live, delete text or split the content into another file; or edit the file outside, where it becomes a single-person file at the next open.
+- **Next step:** `wc`. The doc is at its file type's live size limit; delete text or split the content into another file to go on editing live, or edit the file outside, where it becomes a single-person file at the next open.
+- **Rule:** a file type's live size limit (Pack::max_file_bytes)
+- **Exit:** 2
+
+## Engine ids
 
 Reserved for the engine, which allocates its ranges (decode, admission and security, schema, history, store) itself. Its codes cross the seam as these strings, never as enum ordinals; a code this build doesn't list is reported as `MPC-E161` with `details.code`.
 

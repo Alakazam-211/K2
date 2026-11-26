@@ -23,6 +23,10 @@ mod demote;
 mod edit_check;
 mod elem_claims;
 mod elem_presence;
+mod engine_switch;
+#[cfg(test)]
+mod engine_switch_tests;
+mod file_cap;
 mod grid;
 mod grid_presence;
 #[cfg(test)]
@@ -39,6 +43,9 @@ mod native_purge;
 mod next_change_tests;
 mod opened;
 mod purge;
+mod remint;
+#[cfg(test)]
+mod remint_tests;
 mod removed;
 mod render_net;
 mod text_cap;
@@ -58,6 +65,11 @@ pub use blame::CharBlame;
 pub use blame::{Blame, BlameLine};
 pub(crate) use demote::{planted_merges_by_line, DemoteFile};
 pub use demote::{Demotion, DEMOTED};
+pub(crate) use engine_switch::engine_of;
+pub use engine_switch::{
+    Confirmed, EngineInfo, PendingSwitch, Reverted, SwitchOptions, Switched, ENGINE_SWITCHED,
+    SWITCH_RESTORE_PID,
+};
 pub use grid::{
     AuditReport, AuditViolation, CellBlame, ElemBlame, FacetConflict, GridConflict, GridWrite,
     GridWriteOptions, GridWriteReport, HiddenCellWrite, PlaceBlame, StructureBlame,
@@ -88,7 +100,7 @@ use super::participant::{
 };
 use super::position::{self, At, Bias, Cursor, LineRange};
 use super::presence::{self, Presence};
-use super::prov::{coalesce_with, ElemId, Ids, Inserted, Prov};
+use super::prov::{coalesce_with, ElemId, IdRun, Ids, Inserted, Prov};
 use super::ratelimit::Bucket;
 use super::roster::{self, RosterEvent, RosterHub, Who};
 use super::summary;
@@ -1015,6 +1027,11 @@ struct State {
     /// The last version of the doc's newest lost range (grouped commits, `store/seq_floor.rs`;
     /// 0 when none): its next version is past it and past [`State::version`].
     lost_through: Seq,
+    /// The store's rollback epoch when the doc was loaded (grouped commits,
+    /// [`DocStore::rollback_epoch`]): read before the load's reads. Behind the store's, the
+    /// doc may hold changes the store's reopen dropped, and it is refused until it is loaded
+    /// again ([`Session::open_only`], [`Session::reload`]).
+    store_epoch: u64,
     /// The person-device writers the session knows ([`Config::reuse_person_writers`]): read
     /// from the store at load (when on), kept as leases come and go (`live/writers.rs`).
     writers: writers::Writers,
@@ -1039,6 +1056,9 @@ struct State {
     blames: u64,
     /// Of those, the ones sampled for the check.
     blame_checks: u64,
+    /// Of those, the ones whose copy of the doc couldn't be made
+    /// ([`AuditEvent::BlameCheckRefused`], v0.25).
+    blame_check_refusals: u64,
     read_bases: VecDeque<ReadBase>,
     read_base_bytes: usize,
     /// A keyed doc's live view (not a table's), kept in step by every change
@@ -1164,6 +1184,8 @@ struct State {
     /// The session's texts are the doc's only copy (v0.24, a Yrs text doc): edits are planned
     /// on them and the engine keeps none ([`Doc::set_session_texts`]). Taken at the load.
     texts_owned: bool,
+    /// The live size limit's kept measure (`live/file_cap.rs`).
+    file_cap: file_cap::FileCap,
     /// The pin when the plant `OpenedInMemory` keeps it in memory only (test-only use).
     opened_mem: Option<crate::store::OpenedRec>,
 }
@@ -1220,9 +1242,10 @@ const OWN_WRITES_KEPT: usize = 8;
 
 /// Disk sync for a session opened with a file.
 struct Disk {
-    /// As the host gave it (symlinks are resolved on every read and write).
+    /// As the host gave it (opened beneath the root on every read and write: no link
+    /// followed below the root, `beneath.rs`).
     path: PathBuf,
-    /// Canonical; the file must resolve inside it.
+    /// Canonical; the file must be under it.
     root: PathBuf,
     /// The doc as the file holds it: its text is the file's text, the base an outside save
     /// is three-way merged onto the live text from (v0.9.5: its text only, never its
@@ -1834,6 +1857,15 @@ fn neutral(texts: &[(&'static str, SharedText)]) -> Vec<(String, Neutral)> {
 }
 
 impl Session {
+    /// A change's author kind as its record gets it: `kind` with the session's switch for
+    /// recording kinds on (`Config::record_author_kinds`, off this release), else none.
+    pub(super) fn author_kind(
+        &self,
+        kind: crate::store::AuthorKind,
+    ) -> Option<crate::store::AuthorKind> {
+        self.config.record_author_kinds.then_some(kind)
+    }
+
     // ----- loading (crate-private; see SessionManager) -----
 
     fn build(
@@ -1853,6 +1885,7 @@ impl Session {
             state_bytes,
             authors,
             now,
+            epoch,
         } = init;
         let schema = pack.schema();
         let texts = texts_of(&doc, &schema)?;
@@ -1901,6 +1934,7 @@ impl Session {
                 owners: None,
                 reusable_clients,
                 lost_through,
+                store_epoch: epoch,
                 writers,
                 writers_told: false,
                 hist: HashMap::new(),
@@ -1912,6 +1946,7 @@ impl Session {
                 prov: None,
                 blames: 0,
                 blame_checks: 0,
+                blame_check_refusals: 0,
                 read_bases: VecDeque::new(),
                 read_base_bytes: 0,
                 live_view: None,
@@ -1958,11 +1993,14 @@ impl Session {
                 outside_without_identity: false,
                 group_hint: None,
                 opened_mem: None,
+                file_cap: file_cap::FileCap::default(),
             }),
         })
     }
 
-    /// Load a stored doc, on the engine its stamp names (`live/native.rs`).
+    /// Load a stored doc, on the engine its stamp names (`live/native.rs`). A doc whose engine
+    /// switch wasn't verified (an abrupt stop between its commit and its check) is restored first,
+    /// its edits since carried (`live/engine_switch.rs`): it is never served unverified.
     pub(crate) fn load(
         host: Arc<dyn Host>,
         config: Arc<Config>,
@@ -1971,7 +2009,23 @@ impl Session {
         doc_id: DocId,
         keys: &KeysSource,
     ) -> Result<Self> {
+        engine_switch::restore_on_open(&host, &config, &pack, &store, doc_id, keys)?;
+        Self::load_raw(host, config, pack, store, doc_id, keys)
+    }
+
+    /// [`Session::load`] as the store holds the doc, a switch not yet verified as it is: an
+    /// engine switch's own checks and restore read the doc so.
+    pub(crate) fn load_raw(
+        host: Arc<dyn Host>,
+        config: Arc<Config>,
+        pack: Arc<dyn Pack>,
+        store: Arc<DocStore>,
+        doc_id: DocId,
+        keys: &KeysSource,
+    ) -> Result<Self> {
         timed!(Load);
+        // before any read: a commit that fails at the disk during the load leaves it behind
+        let epoch = store.rollback_epoch();
         let schema = pack.schema();
         let meta = store.meta(doc_id)?;
         if meta.pack != schema.name {
@@ -1998,6 +2052,7 @@ impl Session {
             state_bytes,
             authors,
             now,
+            epoch,
         };
         Self::build(host, config, pack, store, init, keys)
     }
@@ -2016,6 +2071,8 @@ impl Session {
         keys: &KeysSource,
         engine: super::DocEngine,
     ) -> Result<Self> {
+        // before any write: a commit that fails at the disk during the create leaves it behind
+        let epoch = store.rollback_epoch();
         let schema = pack.schema();
         let structured = schema.roots.iter().any(|(_, k)| *k != Kind::Text);
         let content = pack.decode(bytes).map_err(SessionError::Declined)?;
@@ -2101,6 +2158,9 @@ impl Session {
                     .map(|t| t.lines().count() as u64)
                     .sum(),
                 elems: counts,
+                author_kind: config
+                    .record_author_kinds
+                    .then_some(crate::store::AuthorKind::Import),
                 ..ChangeInfo::new(ChangeKind::Import, IMPORT_PID, "disk", now)
             },
             record: RevertRecord {
@@ -2199,6 +2259,7 @@ impl Session {
             state_bytes,
             authors,
             now,
+            epoch,
         };
         Self::build(host, config, pack, store, init, keys)
     }
@@ -2221,9 +2282,16 @@ impl Session {
         }
         // grouped commits: a commit failed at the disk, and the doc holds changes the store
         // lost until the session manager's next tick or flush reloads it; nothing reads or
-        // writes it meanwhile (`MPC-E526`, retry)
-        if g.store.as_ref().is_some_and(|s| s.rollback_pending()) {
-            return Err(crate::store::StoreError::Recovering.into());
+        // writes it meanwhile (`MPC-E526`, retry). That holds from the failure to the doc's own
+        // reload: the store takes transactions again once it is reopened, before the manager
+        // has reloaded every doc, so a doc loaded at an earlier rollback epoch is refused too
+        // (`store/group.rs`). The plant `rollback-epoch-skipped` checks the reopen alone
+        if let Some(s) = g.store.as_ref() {
+            let behind = s.rollback_epoch() != g.store_epoch
+                && !crate::beta_plant::planted("rollback-epoch-skipped");
+            if s.rollback_pending() || behind {
+                return Err(crate::store::StoreError::Recovering.into());
+            }
         }
         Ok(g)
     }
@@ -4172,29 +4240,61 @@ impl Session {
         } else {
             ChangeKind::Redo
         };
+        // the request is **one change** (U13): its steps, planned one by one above,
+        // composed into one edit per root (`undo::merge_steps`); still one redo (or undo)
+        // entry per step, each naming that change
+        let one = n > 1 && !undo::steps_applied_separately();
         let mut skipped = Vec::new();
         let mut inverses = Vec::with_capacity(n);
-        let commit_steps: Vec<Step> = steps
-            .into_iter()
-            .map(|p| {
+        let commit_steps: Vec<Step> = if one {
+            let merged = undo::merge_steps(st.doc.units(), &st.texts, &steps);
+            for p in steps {
                 skipped.extend(p.skipped);
                 inverses.push(p.inverse);
-                Step {
-                    edits: p.edits,
-                    kind,
-                    of: None,
-                    restores: Some(p.restores),
-                    elem_restores: grid::ElemRestores::default(),
-                }
-            })
-            .collect();
+            }
+            vec![Step {
+                edits: merged.edits,
+                kind,
+                of: None,
+                restores: Some(merged.restores),
+                elem_restores: grid::ElemRestores::default(),
+            }]
+        } else {
+            steps
+                .into_iter()
+                .map(|p| {
+                    skipped.extend(p.skipped);
+                    inverses.push(p.inverse);
+                    Step {
+                        edits: p.edits,
+                        kind,
+                        of: None,
+                        restores: Some(p.restores),
+                        elem_restores: grid::ElemRestores::default(),
+                    }
+                })
+                .collect()
+        };
         st.next_turn = req.turn;
         st.next_view.result = req.view;
         let (result, done) = self.commit(st, i, commit_steps, now, Vec::new())?;
+        let seqs: Vec<Seq> = match one {
+            true => {
+                let seq = done
+                    .first()
+                    .and_then(|d| d.as_ref().map(|x| x.0))
+                    .unwrap_or(st.version);
+                vec![seq; n]
+            }
+            false => done
+                .into_iter()
+                .map(|d| d.map_or(st.version, |x| x.0))
+                .collect(),
+        };
         let consumed = Self::take_batches(st, &pid, origin, &picked[..n]);
-        for ((inv, d), b) in inverses.into_iter().zip(done).zip(consumed) {
+        for ((inv, seq), b) in inverses.into_iter().zip(seqs).zip(consumed) {
             let batch = Batch {
-                seq: d.map_or(st.version, |x| x.0),
+                seq,
                 on_behalf_of: b.on_behalf_of,
                 regions: inv,
                 touched: false,
@@ -4677,6 +4777,9 @@ impl Session {
         let pid = st.members[i].p.pid.clone();
         let m = &st.members[i];
         let (client, via, obo) = (m.client, m.p.via.clone(), m.p.on_behalf_of.clone());
+        // the author's kind as the host stamped it at join (an agent for a person is an agent),
+        // recorded only with the session's switch on (`Config::record_author_kinds`)
+        let author_kind = self.author_kind(m.p.kind.into());
         let mut entries = Vec::with_capacity(applied.len());
         let mut changes = Vec::with_capacity(applied.len());
         // the updates the disk replica's catch-up takes once the commit lands, beside the
@@ -4740,6 +4843,7 @@ impl Session {
                     elems: a.counts.clone(),
                     turn,
                     verb: pack_verb.map(str::to_owned),
+                    author_kind,
                     ..ChangeInfo::new(a.kind, &pid, &via, now)
                 },
                 record: RevertRecord {
@@ -4777,7 +4881,14 @@ impl Session {
         let seqs = match appended {
             Ok(s) => s,
             Err(e) => {
-                self.recover(st, &e.to_string());
+                // the doc is loaded again as its store holds it: a native doc's pending records
+                // go with the old instance, so none is written out of step with the store. The
+                // plant `native-commit-skips-recover` keeps a native doc as the failure left it
+                if !(crate::beta_plant::planted("native-commit-skips-recover")
+                    && st.doc.is_native())
+                {
+                    self.recover(st, &e.to_string());
+                }
                 return Err(e);
             }
         };
@@ -5194,6 +5305,15 @@ impl Session {
         }
         // a native doc's live text stays within its cap (`live/native.rs`), nothing applied
         text_cap::check_text_cap(&st.doc, &st.texts, &canon)?;
+        // the file stays within its pack's live size limit (`live/file_cap.rs`), nothing applied
+        let breaks = file_cap::check(
+            &*self.pack,
+            &self.schema,
+            &st.codec,
+            &st.texts,
+            &canon,
+            &mut st.file_cap,
+        )?;
         let clock_before = st.doc.clock_of(client);
         let made = match st.texts_owned {
             true => match st
@@ -5276,17 +5396,28 @@ impl Session {
                     .filter(|r| !h.insert.is_empty() && !r.is_empty());
                 let inserted = match &put_back {
                     Some(r) => {
+                        // a fresh piece (a merged request's: `undo::merge_steps`) is its own
+                        // root: named by the IDs the engine gave it, with no provenance row
+                        let mut roots = Ids::default();
                         let mut off = 0u64;
                         for run in r.runs() {
-                            a.prov_rows.push(ProvRow {
-                                client,
-                                start: id.clock + off,
-                                end: id.clock + off + run.units,
-                                root: (run.start.client, run.start.clock),
-                            });
+                            if run.is_fresh() {
+                                roots.push(IdRun {
+                                    start: id.plus(off),
+                                    ..*run
+                                });
+                            } else {
+                                a.prov_rows.push(ProvRow {
+                                    client,
+                                    start: id.clock + off,
+                                    end: id.clock + off + run.units,
+                                    root: (run.start.client, run.start.clock),
+                                });
+                                roots.push(*run);
+                            }
                             off += run.units;
                         }
-                        r.clone()
+                        roots
                     }
                     None => Ids::fresh(prov.units(), &h.insert, id),
                 };
@@ -5350,6 +5481,9 @@ impl Session {
             }
             st.texts[ti].1 = after;
             a.roots.push((root, told));
+        }
+        if let Some(n) = breaks {
+            st.file_cap.record(&self.schema, &st.texts, n);
         }
         st.prov = Some(prov);
         prof!("session.revert_stage");
@@ -5415,7 +5549,7 @@ impl Session {
     /// changes were committed.
     pub(super) fn prov_from(
         doc_id: DocId,
-        doc: &Doc,
+        doc: &impl crate::doc::BlameSource,
         texts: &[(&'static str, SharedText)],
         store: &DocStore,
     ) -> Result<Prov> {
@@ -5672,8 +5806,9 @@ impl Session {
     /// ([`Session::recover`]), and [`AuditEvent::RolledBack`] raised. A doc whose reload fails
     /// closes.
     pub(crate) fn reload_rolled_back(&self) {
-        let Ok(mut st) = self.lock() else { return };
-        if st.closed.is_some() {
+        // not [`Session::lock`]: the doc is behind the store's rollback epoch, which it refuses
+        let Ok(mut st) = self.lock_any() else { return };
+        if st.closed.is_some() || st.store.as_ref().is_some_and(|s| s.rollback_pending()) {
             return;
         }
         // the plant: a native doc alone is reloaded
@@ -5712,6 +5847,8 @@ impl Session {
     fn reload(&self, st: &mut State, why: Reload<'_>) {
         let reloaded = (|| -> Result<_> {
             let store = self.store(st)?;
+            // before any read, as at the load (`State::store_epoch`)
+            let epoch = store.rollback_epoch();
             let meta = store.meta(self.doc_id)?;
             // on the engine its stamp names; a native doc's records the store holds (its
             // pending ones, never committed, are dropped with the old instance)
@@ -5724,11 +5861,12 @@ impl Session {
                 &self.keys,
             )?;
             let texts = texts_of(&loaded.doc, &self.schema)?;
-            Ok((texts, loaded))
+            Ok((texts, loaded, epoch))
         })();
         match reloaded {
-            Ok((texts, loaded)) => {
+            Ok((texts, loaded, epoch)) => {
                 let version = loaded.version;
+                st.store_epoch = epoch;
                 st.doc = loaded.doc;
                 let owned = st.texts_owned;
                 st.doc.set_session_texts(owned);
@@ -6564,8 +6702,12 @@ impl Session {
     /// a host keys sessions by it as well as by the path. `None` without a file, when the
     /// file is gone, or where the platform has none.
     pub fn file_identity(&self) -> Result<Option<super::disk::FileIdentity>> {
-        let path = self.lock()?.disk.as_ref().map(|d| d.path.clone());
-        Ok(path.and_then(|p| super::disk::file_identity(&p).ok().flatten()))
+        let at = self
+            .lock()?
+            .disk
+            .as_ref()
+            .map(|d| (d.path.clone(), d.root.clone()));
+        Ok(at.and_then(|(p, r)| super::disk::identity_beneath(&p, &r)))
     }
 
     /// The file this session syncs with, as the host gave it.
@@ -6961,14 +7103,9 @@ impl Session {
         // a text-only replica has no updates to catch up with: a write-back takes the texts
         let text_replica = replica.is_text();
         let key = st.hash_key;
-        let on_disk = match disk::probe(path, root) {
-            Ok(Probe::File { real, .. }) => {
-                disk::clean_temps(&real);
-                match disk::read(&real, self.config.disk_read_max_bytes) {
-                    Ok(ReadFile::Bytes(b, _)) => Some(b),
-                    _ => None,
-                }
-            }
+        disk::clean_temps(path, root);
+        let on_disk = match disk::open_read(path, root, self.config.disk_read_max_bytes) {
+            Ok(Ok(ReadFile::Bytes(b, _))) => Some(b),
             _ => None,
         };
         // the file as last synced is the carrier, before anything renders the doc
@@ -7267,15 +7404,24 @@ impl Session {
         };
         d.last_check_ms = now;
         let (path, root) = (d.path.clone(), d.root.clone());
-        let (real, stat) = match disk::probe(&path, &root) {
-            Ok(Probe::File { real, stat, .. }) => (real, stat),
+        let stat = match disk::probe(&path, &root) {
+            Ok(Probe::File { stat, .. }) => stat,
             Ok(_) => return Ok(self.set_missing(st)),
             Err(e) => return Err(self.disk_error(st, &path.display().to_string(), e)),
         };
         if !force && !d.missing && d.stat.is_some_and(|s| s.vouches_for(stat)) {
             return Ok(DiskCheck::Unchanged);
         }
-        let (bytes, stat) = match disk::read(&real, self.config.disk_read_max_bytes) {
+        // read through a handle opened beneath the root: a link put on the path since the
+        // look above is refused (gone), never followed
+        let mut f = match disk::open(&path, &root) {
+            Ok(Ok(f)) => f,
+            Ok(Err(_)) => return Ok(self.set_missing(st)),
+            Err(e) => return Err(self.disk_error(st, &path.display().to_string(), e)),
+        };
+        let real = f.real.clone();
+        let d = st.disk.as_mut().expect("has disk");
+        let (bytes, stat) = match disk::read(&mut f, self.config.disk_read_max_bytes) {
             Ok(ReadFile::Bytes(b, s)) => (b, s),
             Ok(ReadFile::TooLarge(n)) => {
                 d.stat = Some(disk::Seen::now(stat));
@@ -7851,6 +7997,7 @@ impl Session {
                 .map_or_else(|| hunks.to_vec(), |(_, h)| h.clone())
         };
         let mut info = ChangeInfo::new(ChangeKind::External, EXTERNAL_PID, "disk", now);
+        info.author_kind = self.author_kind(crate::store::AuthorKind::External);
         let mut record = Vec::new();
         for (root, hunks) in &root_hunks {
             let old = &before.iter().find(|(r, _)| r == root).expect("a root").1;
@@ -8335,14 +8482,15 @@ impl Session {
         // state that doesn't decode fails the write-back here, before anything is written,
         // with the error opening the doc gave before v0.9.8 (a native doc's is its texts)
         d.replica.ensure()?;
-        let real = match disk::probe(&d.path, &d.root) {
+        let (path, root) = (d.path.clone(), d.root.clone());
+        let real = match disk::probe(&path, &root) {
             Ok(Probe::File { real, .. }) => real,
             Ok(_) => {
                 self.set_missing(st);
                 return Ok(false);
             }
             Err(e) => {
-                let p = d.path.display().to_string();
+                let p = path.display().to_string();
                 return Err(self.disk_error(st, &p, e));
             }
         };
@@ -8370,14 +8518,21 @@ impl Session {
         let written = {
             prof!("wb.atomic_write");
             timed!(WriteBackFile);
-            disk::atomic_write(&real, &bytes)
+            // beneath the root, through the folder's handle: a link put on the path since the
+            // look above refuses it (gone), and nothing is written
+            disk::atomic_write(&path, &root, &bytes)
         };
         let stat = match written {
-            Ok((stat, dir_sync)) => {
+            Ok(Ok((stat, dir_sync))) => {
                 if let Some(e) = dir_sync {
                     self.disk_error(st, "fsync of the file's folder", e);
                 }
                 stat
+            }
+            Ok(Err(_)) => {
+                let _ = store.clear_pending_sync(self.doc_id);
+                self.set_missing(st);
+                return Ok(false);
             }
             Err(e) => {
                 let _ = store.clear_pending_sync(self.doc_id);
@@ -8578,16 +8733,16 @@ impl Session {
     }
 }
 
-fn probe_problem(path: &Path, p: &Probe) -> String {
+pub(crate) fn probe_problem(path: &Path, p: &Probe) -> String {
     match p {
         Probe::File { .. } => format!("{} is a file", path.display()),
         Probe::Missing => format!("{} does not exist", path.display()),
         Probe::NotFile => format!("{} is not a regular file", path.display()),
-        Probe::Outside(r) => format!(
-            "{} resolves to {}, outside the root",
-            path.display(),
-            r.display()
+        Probe::Link => format!(
+            "{} has a link on its path (links under the root are never followed)",
+            path.display()
         ),
+        Probe::Outside => format!("{} is outside the root", path.display()),
     }
 }
 
@@ -8610,6 +8765,8 @@ struct Init {
     state_bytes: u64,
     authors: VecDeque<(Seq, String)>,
     now: u64,
+    /// The store's rollback epoch, read before the load's (or the create's) first read.
+    epoch: u64,
 }
 
 /// One change for [`Session::commit`].

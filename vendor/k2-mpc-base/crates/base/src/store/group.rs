@@ -35,6 +35,14 @@
 //! ([`crate::session::SessionManager::tick`], [`crate::session::SessionManager::flush`]). At
 //! `Immediate` a failed commit lost nothing acknowledged, and the store behaves as it always
 //! has.
+//!
+//! **The rollback epoch** ([`super::DocStore::rollback_epoch`]). The reopen and the reloads
+//! are not one step: the store takes transactions again once it is reopened, before the session
+//! manager has reloaded every live doc. A doc not yet reloaded still holds what the store lost,
+//! and a change made on it then would commit on top of a store that has dropped what the
+//! change was made on. So each failure moves the store's epoch on, each live doc remembers the
+//! epoch it was loaded at, and a doc whose epoch is behind the store's is refused (`MPC-E526`,
+//! retry) until its reload, the store reopened or not.
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, Weak};
@@ -63,6 +71,8 @@ pub(crate) struct Commits {
     clock: Mutex<Option<Weak<Clock>>>,
     /// A grouped commit failed at the disk: the store waits to be reopened (module docs).
     failed: AtomicBool,
+    /// How many times a grouped commit failed at the disk ([`Commits::epoch`]).
+    epoch: AtomicU64,
     /// The commit being made raised a doc's seq floor (`seq_floor.rs`): it waits for the disk.
     floor_raised: AtomicBool,
     /// The store holds lost versions (`seq_floor.rs`): reads of a version check them.
@@ -174,9 +184,18 @@ impl Commits {
         self.lost_known.load(Ordering::SeqCst)
     }
 
-    /// A grouped commit failed at the disk (module docs).
+    /// A grouped commit failed at the disk (module docs): the rollback epoch moves on too.
     pub(super) fn fail(&self) {
+        self.epoch.fetch_add(1, Ordering::SeqCst);
         self.failed.store(true, Ordering::SeqCst);
+    }
+
+    /// The rollback epoch: how many times a grouped commit failed at the disk since the store
+    /// was opened. A live doc loaded at an earlier epoch may hold changes the store's reopen
+    /// dropped, so it is refused until it is loaded again, even once the store takes
+    /// transactions again (module docs).
+    pub(super) fn epoch(&self) -> u64 {
+        self.epoch.load(Ordering::SeqCst)
     }
 
     pub(super) fn failed(&self) -> bool {

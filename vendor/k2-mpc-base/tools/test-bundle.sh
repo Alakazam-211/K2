@@ -73,6 +73,8 @@ YRS=0
 if [ -d "$EXPORT/vendor/yrs/src" ]; then
   YRS=1
   rm -rf "$EXPORT/vendor/yrs/src" "$EXPORT/vendor/yrs/tests" "$EXPORT/vendor/yrs/benches" "$EXPORT/vendor/yrs/README.md"
+else
+  echo "SKIPPED: vendor/yrs/src: not among the paths this bundle ships, so nothing is rebuilt from the upstream crate"
 fi
 # STRIP_DOCS (doc comments blanked to fit) is gone with its Python stripper: sources travel
 # whole. A part over a job's limit runs as a --repo job (the default), not as a bundle.
@@ -84,8 +86,11 @@ fi
 MEMBERS=""
 if [ -f "$EXPORT/Cargo.toml" ]; then
   for m in $(sed -n 's/^members = \[\(.*\)\]$/\1/p' "$EXPORT/Cargo.toml" | tr -d '",'); do
-    [ -d "$EXPORT/$m" ] && MEMBERS="$MEMBERS${MEMBERS:+, }\"$m\""
+    if [ -d "$EXPORT/$m" ]; then MEMBERS="$MEMBERS${MEMBERS:+, }\"$m\""
+    else echo "SKIPPED: $m: a workspace member this bundle doesn't ship, so the job's members line leaves it out"; fi
   done
+else
+  echo "SKIPPED: Cargo.toml: not among the paths this bundle ships, so no workspace members line to narrow"
 fi
 ( cd "$EXPORT" && { COPYFILE_DISABLE=1 tar --no-mac-metadata --no-xattrs -cf "$OUT/bundle.tar" . 2>/dev/null \
   || COPYFILE_DISABLE=1 tar -cf "$OUT/bundle.tar" .; } )

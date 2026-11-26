@@ -24,7 +24,7 @@ use k2_mpc_base::parity::{PersonAction, Registry, Tier};
 use k2_mpc_base::session::{
     AnyFile, ApprovalState, AuditEvent, Config, ConnId, DiskCheck, EditOptions, Host, LineRange,
     LogQuery, Pack, Participant, ParticipantKind, Rights, Session, SessionError, SessionManager,
-    Stay, TextFilePack, UndoMode, UndoRequest,
+    Stay, SwitchOptions, TextFilePack, UndoMode, UndoRequest,
 };
 use k2_mpc_base::store::{DocKey, DocStore};
 use k2_mpc_base::text::diff::Hunk;
@@ -1080,7 +1080,19 @@ fn walk() -> Seen {
     let s = f.open("wc.md", b"1\n");
     let x = f.agent(&s, "x", Rights::editor());
     seen.res(s.replace_text(x, ROOT, "2\n")); // E908
-                                              // the rate limit
+                                              // a change past the file type's live size limit
+    let f = fx("filecap", |_| {});
+    let s = f
+        .mgr
+        .open(
+            Arc::new(TextFilePack::new("markdown", 8)),
+            &key("fc.md"),
+            Some(b"1234567\n"),
+        )
+        .unwrap();
+    let x = f.agent(&s, "x", Rights::editor());
+    seen.res(s.replace_text(x, ROOT, "123456789\n")); // E910
+                                                      // the rate limit
     let f = fx("rate", |c| {
         c.edit_rate_per_s = 1;
         c.edit_burst = 1;
@@ -1475,6 +1487,15 @@ fn walk() -> Seen {
     verb_walk(&mut seen);
     // ---- comment threads (116, 117, 320, 321, 906)
     annot_walk(&mut seen);
+    // ---- switching a doc's engine (194, 196; 191 and 193 need the native engine): host calls
+    let f = fx("switch", |_| {});
+    let k = key("sw.md");
+    f.open("sw.md", b"one\n");
+    seen.res(f.mgr.revert_switch(Arc::new(MD), &k, "own")); // E194
+    seen.res(
+        f.mgr
+            .switch_to_native(Arc::new(MD), &k, "own", &SwitchOptions::new()),
+    ); // E196: the Beta off (and always, without the native engine)
     seen
 }
 

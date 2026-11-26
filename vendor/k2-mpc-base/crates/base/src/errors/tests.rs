@@ -39,38 +39,46 @@ fn store_errors_with(x: &str) -> Vec<StoreError> {
         S::NativeWithoutEngine,
         S::RewriteNewer { found: 8 },
         S::ForeignEngine {
-            stored: "mpce-0.1".into(),
+            stored: format!("{}-0.1", crate::engine::NATIVE_ENGINE_NAME),
             stored_format: 1,
         },
         S::NativeEngineMissing {
-            stored: "mpce".into(),
+            stored: crate::engine::NATIVE_ENGINE_NAME.into(),
             stored_format: 1,
         },
         S::NonceReused { doc: 3 },
         S::PurgeDocOpen { doc: 3 },
         S::CutPendingRecords { doc: 3, changes: 2 },
         S::CutDocOpen { doc: 3 },
+        S::SwitchPending { doc: 3 },
+        S::SwitchNonePending { doc: 3 },
+        S::SwitchSaltMade { doc: 3 },
+        S::SwitchNeedsEngine {
+            doc: 3,
+            stored: crate::engine::NATIVE_ENGINE_NAME.into(),
+            stored_format: 1,
+        },
         S::NativeFormatUnread {
-            stored: "mpce".into(),
+            stored: crate::engine::NATIVE_ENGINE_NAME.into(),
             found: 2,
             oldest: 1,
             newest: 1,
         },
         S::NativeSnapshotRefused {
             doc: 3,
-            stored: "mpce".into(),
+            stored: crate::engine::NATIVE_ENGINE_NAME.into(),
             stored_format: 1,
         },
         S::EntryEngineRefused {
             doc: 3,
             entry: "Yrs",
-            stored: "mpce".into(),
+            stored: crate::engine::NATIVE_ENGINE_NAME.into(),
             stored_format: 1,
         },
         S::EngineStampRefused {
             doc: 3,
             entry: "Yrs",
-            asked: "mpce".into(),
+            asked: crate::engine::NATIVE_ENGINE_NAME.into(),
             asked_format: 1,
         },
         S::NewerData {
@@ -217,13 +225,33 @@ fn session_errors_with(x: &str) -> Vec<SessionError> {
             engine_format: 2,
         },
         S::NativeEngineMissing {
-            stored: "mpce".into(),
+            stored: crate::engine::NATIVE_ENGINE_NAME.into(),
             stored_format: 1,
         },
         S::NativeBetaOff,
+        S::EngineSwitchBusy { why: x.into() },
+        S::EngineSwitchMismatch {
+            check: crate::store::SwitchCheck::Text,
+            root: Some(x.into()),
+        },
+        S::EngineSwitchMismatch {
+            check: crate::store::SwitchCheck::Commit,
+            root: None,
+        },
+        S::EngineSwitchPending,
+        S::EngineSwitchNonePending,
+        S::EngineSwitchNeedsEngine {
+            stored: crate::engine::NATIVE_ENGINE_NAME.into(),
+            stored_format: 1,
+        },
+        S::EngineSwitchBetaOff,
         S::NativeTextCap {
             limit: 4 << 20,
             would_be: (4 << 20) + 4,
+        },
+        S::LiveFileCap {
+            limit: 4 << 20,
+            would_be: (4 << 20) + 1,
         },
         S::NativeNoTier0 { verb: "demote" },
         S::NativeNoTier0 { verb: "promote" },
@@ -777,7 +805,7 @@ fn native_refusals_exit_as_their_standard_twins() {
         ),
         (
             S::NativeEngineMissing {
-                stored: "mpce".into(),
+                stored: crate::engine::NATIVE_ENGINE_NAME.into(),
                 stored_format: 1,
             },
             Ok(S::EngineMismatch {
@@ -790,7 +818,7 @@ fn native_refusals_exit_as_their_standard_twins() {
         ),
         (
             S::Store(St::NativeEngineMissing {
-                stored: "mpce".into(),
+                stored: crate::engine::NATIVE_ENGINE_NAME.into(),
                 stored_format: 1,
             }),
             Ok(S::Store(St::ForeignEngine {
@@ -801,7 +829,7 @@ fn native_refusals_exit_as_their_standard_twins() {
         ),
         (
             S::Store(St::NativeFormatUnread {
-                stored: "mpce".into(),
+                stored: crate::engine::NATIVE_ENGINE_NAME.into(),
                 found: 2,
                 oldest: 1,
                 newest: 1,
@@ -812,7 +840,7 @@ fn native_refusals_exit_as_their_standard_twins() {
         (
             S::Store(St::NativeSnapshotRefused {
                 doc: 3,
-                stored: "mpce".into(),
+                stored: crate::engine::NATIVE_ENGINE_NAME.into(),
                 stored_format: 1,
             }),
             Ok(S::Store(St::ForeignEngine {
@@ -840,6 +868,36 @@ fn native_refusals_exit_as_their_standard_twins() {
             S::Store(St::CutDocOpen { doc: 3 }),
             Err(6),
             "the native cut's own",
+        ),
+        (
+            S::EngineSwitchBetaOff,
+            Ok(S::NativeBetaOff),
+            "a switch the host's Beta switch refuses, as a new doc's make",
+        ),
+        (
+            S::EngineSwitchNeedsEngine {
+                stored: crate::engine::NATIVE_ENGINE_NAME.into(),
+                stored_format: 1,
+            },
+            Ok(S::EngineMismatch {
+                stored: "loro-1.0".into(),
+                stored_format: 1,
+                engine: "yrs-0.28".into(),
+                engine_format: 2,
+            }),
+            "an old copy this build's engine can't read",
+        ),
+        (
+            S::Store(St::SwitchNeedsEngine {
+                doc: 3,
+                stored: crate::engine::NATIVE_ENGINE_NAME.into(),
+                stored_format: 1,
+            }),
+            Ok(S::Store(St::ForeignEngine {
+                stored: "loro-1.0".into(),
+                stored_format: 1,
+            })),
+            "an old copy this build's engine can't read, at the store",
         ),
         (
             S::NativeTextCap {
@@ -1046,7 +1104,7 @@ fn engine_codes_cross_as_strings() {
     assert_eq!(r.id(), "MPCE-E199");
     assert!(
         ENGINE.iter().all(|e| e.is_engine()),
-        "the engine's table holds only MPCE ids (the engine allocates its own ranges)"
+        "the engine's table holds only engine ids (the engine allocates its own ranges)"
     );
 }
 

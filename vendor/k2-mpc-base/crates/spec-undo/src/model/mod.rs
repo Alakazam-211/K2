@@ -1165,11 +1165,12 @@ impl Model {
             let regions = blocked.unwrap_or_default();
             return (Outcome::Blocked { regions }, hits);
         }
-        *self = work;
+        self.commit_request(pid, obo, &work, &picked[..done], redo);
         // hist.undo_own_only (enforced; U10a by root, v1.8; over applied regions, v1.9)
         hits.foreign_deleted = foreign;
         hits.own_roots = own_all;
-        // I1 after every step applied (v1.9); the last step's state is `self`
+        // I1 after every step applied (v1.9), judged in the plan; the request's one change
+        // leaves the last step's text and roots
         debug_assert!(
             self.i1() || i1_failed,
             "the last step's state is the request's"
@@ -1189,6 +1190,127 @@ impl Model {
             },
             hits,
         )
+    }
+
+    /// The request as **one change** (U13; spec v1.15). `work` holds its steps
+    /// committed one by one, each planned and judged on the state the steps before it left
+    /// (O4a per step, I1 after each): the oracle's own composition of them, at element
+    /// identity, is committed here as one change on the state before the request, which
+    /// carries every region held through it once. An element a step inserted and a later step
+    /// deleted is never made. The request's new stack entries (`work`'s last `steps.len()` on
+    /// the opposite stack, in order) replace the batches it consumed (`steps`, newest first),
+    /// each pushed as the kit pushes it, with the step changes' element names renamed to the
+    /// one change's (and an element that is never made to a name no element has).
+    fn commit_request(
+        &mut self,
+        pid: &str,
+        obo: Option<&str>,
+        work: &Model,
+        steps: &[usize],
+        redo: bool,
+    ) {
+        let head0 = self.head;
+        let id = head0 + 1;
+        let mut change: Change = Vec::new();
+        let mut rename: BTreeMap<Prov, Prov> = BTreeMap::new();
+        let mut ord: u32 = 0;
+        for root in 0..self.texts.len() {
+            let (text, els) = (&self.texts[root], &self.elems[root]);
+            let at: Vec<usize> = text
+                .char_indices()
+                .map(|(i, _)| i)
+                .chain([text.len()])
+                .collect();
+            let index: BTreeMap<Prov, usize> =
+                els.iter().enumerate().map(|(i, e)| (e.id, i)).collect();
+            let (mut es, mut ps) = (Vec::new(), Vec::new());
+            let (mut next, mut ins, mut ip) = (0usize, String::new(), Vec::new());
+            for (w, ch) in work.elems[root].iter().zip(work.texts[root].chars()) {
+                match index.get(&w.id) {
+                    // a survivor: what was deleted or inserted since the last one is a hunk
+                    Some(&i) => {
+                        if i > next || !ins.is_empty() {
+                            es.push(Edit {
+                                start: at[next],
+                                end: at[i],
+                                insert: std::mem::take(&mut ins),
+                            });
+                            ps.push(std::mem::take(&mut ip));
+                        }
+                        next = i + 1;
+                    }
+                    // a new element: its own root (renamed), or the root a step put back
+                    None => {
+                        let me = Prov(id, ord);
+                        ord += 1;
+                        rename.insert(w.id, me);
+                        ins.push(ch);
+                        ip.push(if w.prov == w.id { me } else { w.prov });
+                    }
+                }
+            }
+            if next < els.len() || !ins.is_empty() {
+                es.push(Edit {
+                    start: at[next],
+                    end: text.len(),
+                    insert: ins,
+                });
+                ps.push(ip);
+            }
+            if !es.is_empty() {
+                change.push((root, es, Some(ps)));
+            }
+        }
+        self.commit(pid, obo, change);
+        debug_assert_eq!(
+            self.texts, work.texts,
+            "the one change leaves the steps' text"
+        );
+        // the step changes' names: a made element's, the one change's; any other, none
+        let mut spare = u32::MAX;
+        let made_by_steps = |p: &Prov| p.0 > head0 && p.0 <= work.head;
+        let mut name = |p: &mut Prov| {
+            if made_by_steps(p) {
+                *p = *rename.entry(*p).or_insert_with(|| {
+                    spare -= 1;
+                    Prov(id, spare)
+                });
+            }
+        };
+        let fresh: Vec<Batch> = {
+            let st = &work.stacks[pid];
+            let to = if redo { &st.undo } else { &st.redo };
+            to[to.len().saturating_sub(steps.len())..].to_vec()
+        };
+        // consumed: `steps` is newest first, so removing one moves none still to come
+        {
+            let st = self
+                .stacks
+                .get_mut(pid)
+                .expect("the request's pid has stacks");
+            st.cleared = false;
+            let from = if redo { &mut st.redo } else { &mut st.undo };
+            for &idx in steps {
+                from.remove(idx);
+            }
+        }
+        for mut b in fresh {
+            for r in &mut b.regions {
+                r.before_roots.iter_mut().for_each(&mut name);
+                r.after_roots.iter_mut().for_each(&mut name);
+                r.after_ids.iter_mut().for_each(&mut name);
+            }
+            let st = self
+                .stacks
+                .get_mut(pid)
+                .expect("the request's pid has stacks");
+            if redo {
+                st.undo.push(b);
+            } else {
+                st.redo.push(b);
+            }
+            self.bound(pid);
+        }
     }
 
     /// `revert <change>` (U22): the record's regions merged as one undo step (R8); a new

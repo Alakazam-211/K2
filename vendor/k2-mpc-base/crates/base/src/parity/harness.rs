@@ -330,7 +330,13 @@ impl Stage {
             rights: Mutex::new(HashMap::new()),
         });
         let store = DocStore::open(dir.0.join("docs.redb")).map_err(|e| format!("store: {e}"))?;
-        let mgr = SessionManager::new(Arc::new(store), host.clone(), Config::default());
+        // the native engine's Beta on where the build has it (a doc's engine switch); a new
+        // doc is still made on the standard engine
+        let config = Config {
+            native_beta: crate::engine::NATIVE_BUILD,
+            ..Config::default()
+        };
+        let mgr = SessionManager::new(Arc::new(store), host.clone(), config);
         let root_dir = dir.0.join("docs");
         let file = root_dir.join(path);
         std::fs::write(&file, initial).map_err(|e| format!("write doc: {e}"))?;
@@ -587,6 +593,79 @@ impl Stage {
         self.file = new_file;
         self.key = new_key;
         Ok(d)
+    }
+
+    /// The host switches the doc's engine (`to_native`: to the native engine), on the actor's
+    /// word: `SessionManager::switch_to_native` or `switch_to_standard`. A switch closes the
+    /// doc's session: [`Stage::rejoin`] opens it again.
+    pub fn host_switch(
+        &mut self,
+        to_native: bool,
+    ) -> Result<crate::session::Switched, SessionError> {
+        let opts = crate::session::SwitchOptions::new();
+        if to_native {
+            self.mgr
+                .switch_to_native(self.pack.clone(), &self.key, ACTOR, &opts)
+        } else {
+            self.mgr
+                .switch_to_standard(self.pack.clone(), &self.key, ACTOR, &opts)
+        }
+    }
+
+    /// The host confirms the doc's pending engine switch, on the actor's word.
+    pub fn host_confirm(&mut self) -> Result<crate::session::Confirmed, SessionError> {
+        self.mgr.confirm_switch(&self.key, ACTOR)
+    }
+
+    /// The host reverts the doc's pending engine switch, on the actor's word (the session
+    /// closes, as on a switch).
+    pub fn host_revert(&mut self) -> Result<crate::session::Reverted, SessionError> {
+        self.mgr.revert_switch(self.pack.clone(), &self.key, ACTOR)
+    }
+
+    /// The doc's engine and its pending switch (no load).
+    pub fn engine_info(&self) -> Result<crate::session::EngineInfo, SessionError> {
+        self.mgr.engine_info(&self.key)
+    }
+
+    /// After the doc's session closed (an engine switch or its revert: every connection is
+    /// gone with it), its tabs rejoin as a host's do: the doc opened again, on the engine it
+    /// is on now, its file attached, and the observer and the others joined again. Nothing to
+    /// do while the session is open.
+    pub fn rejoin(&mut self) -> Result<(), String> {
+        match self.session.status() {
+            Err(SessionError::Closed { .. }) => {}
+            _ => return Ok(()),
+        }
+        self.session = self
+            .mgr
+            .open_file(self.pack.clone(), &self.key, &self.file, &self.root_dir)
+            .map_err(|e| format!("rejoin: {e}"))?;
+        self.observer = self
+            .session
+            .join(
+                Participant::new(
+                    OBSERVER,
+                    "Observer",
+                    "#888888",
+                    ParticipantKind::Person,
+                    "tab",
+                ),
+                Stay::Held,
+            )
+            .map_err(|e| format!("observer rejoin: {e}"))?
+            .conn;
+        let others: Vec<String> = self.others.keys().cloned().collect();
+        self.others.clear();
+        for pid in others {
+            let kind = if pid.starts_with("agent") {
+                ParticipantKind::Agent
+            } else {
+                ParticipantKind::Person
+            };
+            self.other(&pid, kind)?;
+        }
+        Ok(())
     }
 
     /// Another program writes the file; the host's watcher reports it.
@@ -861,6 +940,14 @@ pub enum VerbValue {
         version: u64,
         codec: crate::session::FileCodec,
     },
+    /// `switch_to_native`, `switch_to_standard`.
+    Switched(crate::session::Switched),
+    /// `confirm_switch`.
+    Confirmed(crate::session::Confirmed),
+    /// `revert_switch`.
+    Reverted(crate::session::Reverted),
+    /// `engine_info`.
+    EngineInfo(crate::session::EngineInfo),
 }
 
 /// The export a host's `export` verb (and a person's export menu) runs: the file's bytes
@@ -1304,6 +1391,32 @@ impl Agent<'_> {
                 used.push(Api::NameVersion);
                 v(VerbValue::Version(s.name_version(c, &name, vid)?))
             }
+            // a text doc's engine (host calls): a switch or a revert closes the doc's session,
+            // the agent's connection with it
+            "switch_to_native" | "switch_to_standard" => {
+                self.join(Stay::UntilIdle, used)?;
+                used.push(Api::SwitchEngine);
+                let sw = self.stage.host_switch(form == "switch_to_native")?;
+                self.conn = None;
+                v(VerbValue::Switched(sw))
+            }
+            "confirm_switch" => {
+                self.join(Stay::UntilIdle, used)?;
+                used.push(Api::ConfirmSwitch);
+                v(VerbValue::Confirmed(self.stage.host_confirm()?))
+            }
+            "revert_switch" => {
+                self.join(Stay::UntilIdle, used)?;
+                used.push(Api::RevertSwitch);
+                let r = self.stage.host_revert()?;
+                self.conn = None;
+                v(VerbValue::Reverted(r))
+            }
+            "engine_info" => {
+                self.join(Stay::UntilIdle, used)?;
+                used.push(Api::EngineInfo);
+                v(VerbValue::EngineInfo(self.stage.engine_info()?))
+            }
             "mv" => {
                 let to = positional(args).ok_or("mv needs a new path")?.clone();
                 self.join(Stay::UntilIdle, used)?;
@@ -1723,6 +1836,8 @@ pub struct Observation {
     pub approvals: Vec<(Seq, ApprovalState, Option<String>)>,
     /// The actor in the roster (`None`: not present).
     pub actor: Option<PresenceObs>,
+    /// The doc's engine after the path (a switch moves it), and whether a switch is pending.
+    pub engine: (Option<crate::session::DocEngine>, bool),
     pub exit: u8,
     pub output: Output,
 }
@@ -1739,7 +1854,15 @@ pub(super) fn mark(stage: &Stage) -> Result<Mark, String> {
     })
 }
 
-fn observe(stage: &Stage, m: &Mark, step: Step, via: &str) -> Result<Observation, String> {
+fn observe(stage: &mut Stage, m: &Mark, step: Step, via: &str) -> Result<Observation, String> {
+    // a path that closed the doc's session (an engine switch): its tabs rejoin, and what is
+    // compared is the doc as it is now, on its engine now
+    stage.rejoin()?;
+    let info = stage
+        .engine_info()
+        .map_err(|e| format!("engine info: {e}"))?;
+    let engine = (info.engine, info.pending.is_some());
+    let stage = &*stage;
     let s = &stage.session;
     let o = stage.observer;
     let status = s.status().map_err(|e| e.to_string())?;
@@ -1824,6 +1947,7 @@ fn observe(stage: &Stage, m: &Mark, step: Step, via: &str) -> Result<Observation
         versions,
         approvals,
         actor,
+        engine,
         exit: step.exit,
         output: step.output,
     })
@@ -1841,7 +1965,9 @@ fn differences(p: &Observation, a: &Observation) -> Vec<String> {
             }
         )*};
     }
-    cmp!(text, key, file, disk, declined, changes, versions, approvals, actor, exit, output);
+    cmp!(
+        text, key, file, disk, declined, changes, versions, approvals, actor, engine, exit, output
+    );
     d
 }
 
@@ -2023,7 +2149,7 @@ pub fn run_case(pack: &Arc<dyn Pack>, registry: &Registry, case: &Case) -> Vec<F
             };
             let step = (case.person)(&mut p);
             drop(p);
-            match step.and_then(|s| observe(&st, &m, s, PERSON_VIA)) {
+            match step.and_then(|s| observe(&mut st, &m, s, PERSON_VIA)) {
                 Ok(o) => o,
                 Err(e) => return fail(Side::Person, e),
             }
@@ -2043,7 +2169,7 @@ pub fn run_case(pack: &Arc<dyn Pack>, registry: &Registry, case: &Case) -> Vec<F
             let step = (case.agent)(&mut a);
             let problems = std::mem::take(&mut a.problems);
             drop(a);
-            match step.and_then(|s| observe(&st, &m, s, AGENT_VIA)) {
+            match step.and_then(|s| observe(&mut st, &m, s, AGENT_VIA)) {
                 Ok(o) => (o, problems),
                 Err(e) => {
                     let mut f = problems;

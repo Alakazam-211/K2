@@ -43,9 +43,29 @@ builds it with `cargo build --locked` in a target folder of its own, on Linux on
 
 - `licences`: every package of every tracked `Cargo.lock` against the allow-list
   (`scripts/check-licences.sh`);
+- `targets ROOT --rows PATH (--runner PATH | --part NAME=PATH...) [--extra PATH]...
+  [--fuzz-key KEY] [--landing L] [--template FILE --self-test FILE]`: the target scan
+  (`tools/check-targets.sh`, and a pack's `scripts/check-targets.sh`; "What each part runs: the
+  target scan" below), for the kit's part runner or a pack's part scripts; where the two shapes
+  differ is in `tools/mpc-tools/src/targets.rs`'s header. `targets ROOT --first-member` prints
+  the first workspace member's folder and package (a pack's self-test);
 - `undo ck-from-log LOG`: the dfs runs' checkpoint files from a job's log (`tools/undo/g1.sh`);
+- `undo statediff TLC_DUMP ENUM_DUMP [PIDS] [RESTARTS]`: TLC's state set against the
+  enumerator's, state by state (`tools/undo/diff.sh`);
+- `quint lint FILE.qnt...` and `quint export-check FILE.qnt MODULE...`: the Quint export guard
+  (`tools/quint/lint.sh`; exit 2 is a tool error there, as `tools/undo/job.sh` reads it);
+- `gnu-parity [CORPUS]`: the golden tool corpus's `gnu: same` cases against the real GNU tools
+  (`tools/tests/gnu-parity.sh`, Linux);
 - `pack-check engine-free|carrier-row [ROOT]`: the pack template's checks
   (`scripts/pack-checks/`);
+- `pack-check deps [ROOT] --config FILE [--metadata FILE]` and `pack-check credit [ROOT]
+  --config FILE`: two checks a pack sets up with its own settings (`-` reads them from stdin):
+  a crate's direct dependencies are only the allowed ones, no package in the lock starts with a
+  forbidden prefix, and a crate kept in a workspace of its own stays out of both; and a credit
+  owed to a source travels with what came from it (ported files' headers, generated files, the
+  licence notice and the file pointing to it, and every source file naming the source is on
+  the ported list). The settings, the output and the exit codes are in
+  `tools/mpc-tools/src/pack_check.rs`'s header;
 - `unzip ZIP MEMBER OUT` and `unzip ZIP --all DIR`: our own zip reader;
 - `edit replace-once FILE FIND REPLACE`: one exact match replaced, or refused
   (`tools/n1/n1.sh node-both`);
@@ -67,6 +87,12 @@ twice, byte-equal, and writes a table; the Rust test reads the table (it never r
 a row floor, and lists every row that differs. The old tool goes once a named run of those rows
 is green; the generator with it, the table stays. The `tools` part of `tools/tests/full.sh` runs
 them, the `lint` part lints the crate.
+
+**A Python-compatible random generator** (`mpc_tools::pyrandom::PyRandom`, a library module, no
+subcommand): CPython's `random.Random(seed)` for integer seeds (MT19937 and the module's
+`random`, `getrandbits`, `randrange`, `randint`, `choice`, `uniform`), so a generator ported
+from Python writes the bytes the Python one wrote. `tests/data/pyrandom/pyrandom.tsv` pins it
+against CPython's own outputs on fixed seeds.
 
 ## Test jobs
 
@@ -122,8 +148,8 @@ k2 compute run <node> --repo <repo> [--sha REV] --needs rust@stable,cargo-nextes
 tests, doc examples, bins, integration tests, examples, fuzz targets), every feature of their
 manifests, and each `#[ignore]` still waiting on a runner: `PACKAGE|KIND|NAME|FEATURES|PARTS`,
 the parts of `tests/full.sh` that run each target with those features, or why none does
-(`built-only:PART: ...`, `excluded: ...`). `tools/check-targets.sh` (text only: no cargo, no
-build) reads the manifests, the sources and `full.sh`'s commands and fails on a target or
+(`built-only:PART: ...`, `excluded: ...`). `tools/check-targets.sh` (`mpc-tools targets`;
+text only: it builds nothing) reads the manifests, the sources and `full.sh`'s commands and fails on a target or
 feature with no row, a row with no target, a part that doesn't run (or build) what its row
 says, a test-only feature no named part turns on, and an `#[ignore]` whose reason names no
 runner: a script (`tools/.../x.sh`) that names the test, or `run by name: PATH`, a file that
@@ -194,7 +220,7 @@ gate.
 |---|---|---|---|
 | `tests/full.sh` | `tools/tests/full-paths.sh $PART` | ≈ 1–4 min a part (build included; [Build settings](#build-settings)) | the workspace's tests (debug; under nextest when the node has it) in ten parts, `--env PART=`: `base-a1` (the kit's unit tests and doctests; the `disk`, `if_version` and `blame` integration tests were here from the first exports work, when base-a2 reached 117,788 of a job's 120,000 inline characters, until the v0.9.7 merge put base-a1 at 130,240: they are base-d's now) and `base-a2` (every other integration test but tier 0's, base-c's, base-d's and errors', `client_vectors` among them; on the kit without its unit-test modules): one part, `base-a`, until the v0.9.5 merge put it over a job's limit, `base-b` (tier 0's, promotion's, both parity harnesses and erasure; live_edit since v0.9.8), `base-c` (the soak's CI variant, `edit_paths`, `edit_cost`, history, presence, sessions, roster, app_view, participants past the cap; v0.9.3), `base-d` (disk, `if_version`, blame, `blame_incremental` (v0.9.7), `blame_cost`, and `position_index` with its planted engine bugs; v0.9.7), `errors` (`error_ids`, `tools_session`, `pack_verbs`, the `mpc` example; v0.10), `conformance` and `spec-undo` (with its mutant tests; both `INLINE=120000` since v0.10, `STRIP_DOCS=1` since v0.9.7; `base-c` too since v0.9.7, when the `run_tool` test for App viewers put it 600 characters past 120,000 inline), `evidence` (`tools/evidence/`'s self-test and check of `docs/evidence/`; Python, no cargo), `wire-guard` (`tools/tests/wire-guard.sh`, v0.9.8: the `untrusted-wire` feature refused without `--cfg k2_mpc_untrusted_wire_ack`, in the repo and as a host builds; `docs/HOST-WIRE.md`). The whole workspace is over one job's limit (about 61 of 64 chunks a part) |
 | `tests/soak.sh` | `tools/tests/full-paths.sh soak` | `SOAK_SECS` + build (default 10 min) | the 32-participant soak in release (`crates/base/tests/soak.rs`: progress every 30 s, a summary with peak memory), then its CI variant (`soak_short`), then the D1 replay regression (`soak_replay_seed_3_no_d1`: seed 3, 27,000 calls, no known D1 violation; about a minute) |
-| `tests/gnu-parity.sh` | `scripts/gnu-parity.py crates/base/tests/golden` | < 1 min | the golden corpus's `gnu: same` cases against the real GNU tools; needs python3 and the GNU tools, no Rust |
+| `tests/gnu-parity.sh` | `tools/mpc-tools.sh tools/mpc-tools crates/base/tests/golden` | < 1 min (and the tools binary's build) | the golden corpus's `gnu: same` cases against the real GNU tools (`mpc-tools gnu-parity`); needs the GNU tools and Rust |
 | `n1/n1.sh <tag> <dir>` | `old` (the tag's kit) and `n1` (`n1/consumer` + two stores this build wrote) | < 2 min | store format 6's N−1 check: the previous release opens, reads, writes, reverts and rewrites a store this build used for text docs only, and refuses one holding a grid doc with one line (`N-1 OK`) |
 | `n1/n1.sh layout-refs <tag> <dir>`, then `node-refs <dir>` | `old` (the tag's kit) and `refs` (`n1/consumer-refs` + a store this build wrote) | < 3 min | the blob references' N−1 check: the previous release's gc keeps a blob this build took a reference on (`HELD`), collects one named only by a value it wrote (`LIMIT`, the documented limit), refuses a rewrite and leaves rows on a delete; this build's open gives those back and a load takes a hold on what's still there (`N-1 REFS OK`) |
 | `n1/n1.sh layout-index <tag> <dir>`, then `node-index <dir>` | `old` (the tag's kit) and `index-consumer` (`n1/consumer-index`) + the stores this build and the previous release write | < 3 min | the structure index's row format 2 (the view items), both ways: the previous release reads this build's format-1 rows, finds a doc indexed only under a pack's bumped format pending (it never reads that format-2 row), indexes it under its own and writes a store of its own; this build reads both stores, every format-1 row with its view items absent, and indexes them again (`N-1 INDEX OK`) |
@@ -229,7 +255,7 @@ and the seed-3 replay), never `soak_32` alone by hand. v0.9.7 and v0.9.7.1's soa
 `soak_32` only, so the replay's stale expectation (its D1 violation, gone since v0.9.7) went
 unseen until a later full run.
 
-The GNU parity job is the same with `tools/tests/gnu-parity.sh` and `--needs python@3.12`.
+The GNU parity job is the same with `tools/tests/gnu-parity.sh` and `--needs rust@stable`.
 `--needs cargo-nextest` has the node install nextest into its own toolchain home before the
 job starts, cached for the next job (no `cargo install` in the job; 0.9.150 on 10-28;
 Apache-2.0 OR MIT); without it the part runs under `cargo test`. The JUnit
@@ -275,13 +301,16 @@ merged into main:** main merges the pre-cut commit (`tag^`), which keeps everyth
 
 | Script | What it does |
 |---|---|
-| `public-cut.sh [--no-commit] [--lock FILE] [--hold FILE] [--trailer TEXT]...` | Run at the root of a clean checkout of the release branch (never main): removes every `vendor/mpce*` but the allowlist's, the crates the allowlist drops (the conformance suite), the engine-only features (`native`, and every feature derived from removed ones, to a fixed point), engine dependencies from every dependency table, the trees in `DROPPED_TREES` (tooling no host builds or runs, and the evidence run records, `docs/evidence/runs`: main keeps and checks them; the conformance matrix document, which main keeps with its suite, and the person-writer reuse plan in `docs/design/`, which main keeps), the code under cfgs on removed features, the tooling's parts for them, what `public-cut: drop` marker lines enclose in a Markdown file or a `Cargo.toml`, and the lockfile's removed packages (removals only); then runs `check-public-cut.sh` and commits. Idempotent: on a cut tree it changes nothing and commits nothing. `--no-commit` is a dry run (allowed detached and on a dirty tree). `--hold FILE` (or `PUBLIC_CUT_HOLD`) reads an external hold list, kept outside the tree: paths named in it are taken from the given ref, and a patch after them is applied, before the cut's own steps; without one nothing of it runs. The guarded paths (`HOLD_GUARDED` in the script: `vendor/README.md`, the text about the vendored engine trees) must be taken: every line of each must be a line of its taken ref's copy or a line the hold patch adds to it, else the cut stops, naming line numbers only. The cut's gate makes the cut again from the pre-cut commit with the same list in its environment. Its header has the rules; a case it can't decide (a feature mixing engine parts with an optional dependency, an unknown cfg form) stops it, to decide by hand |
+| `public-cut.sh [--no-commit] [--lock FILE] [--hold FILE] [--trailer TEXT]...` | Run at the root of a clean checkout of the release branch (never main): removes every vendored engine directory but the allowlist's, the crates the allowlist drops (the conformance suite), the engine-only features (`native`, and every feature derived from removed ones, to a fixed point), engine dependencies from every dependency table, the trees in `DROPPED_TREES` (tooling no host builds or runs, and the evidence run records, `docs/evidence/runs`: main keeps and checks them; the conformance matrix document, which main keeps with its suite, and the person-writer reuse plan in `docs/design/`, which main keeps), the code under cfgs on removed features, the tooling's parts for them, what `public-cut: drop` marker lines enclose in a Markdown file or a `Cargo.toml`, and the lockfile's removed packages (removals only); then runs `check-public-cut.sh` and commits. Idempotent: on a cut tree it changes nothing and commits nothing. `--no-commit` is a dry run (allowed detached and on a dirty tree). `--hold FILE` (or `PUBLIC_CUT_HOLD`) reads an external hold list, kept outside the tree: paths named in it are taken from the given ref, and a patch after them is applied, before the cut's own steps; without one nothing of it runs. The guarded paths (`HOLD_GUARDED` in the script: `vendor/README.md`, the text about the vendored engine trees) must be taken: every line of each must be a line of its taken ref's copy or a line the hold patch adds to it, else the cut stops, naming line numbers only. The cut's gate makes the cut again from the pre-cut commit with the same list in its environment. Its header has the rules; a case it can't decide (a feature mixing engine parts with an optional dependency, an unknown cfg form) stops it, to decide by hand |
 | `check-public-cut.sh [ROOT]` | Fails closed (exit 1, naming every offending path or entry) unless the tree may be a public cut: both licence files; no engine path, manifest entry, lock entry or engine identifier outside `PUBLIC_ENGINE_CRATES`; no engine-only feature declared, requested or left enabled; every cfg names a declared feature; no dropped crate or engine feature in the tooling; every pinned regression present; no file under `DROPPED_TREES` and no reference to one (`DROPPED_REFS`, in any kept text file but a CHANGELOG, `vendor/` or the two cut scripts); no line added since the previous host release uses a term in `TEXT_TERMS`, unless reviewed (below; a file renamed with at least 75% of its text the same counts only its changed lines); no kept text file holds an internal label (`LABEL_PATTERNS`: a requirement id outside the error registry's rule column, an ask label, a plan slice, a numbered contract gap, a `KC` item, a pointer to an unpublished requirements document; in prose, `LABEL_PROSE_PATTERNS`: a release-line name, an amendment label, an unnumbered plan slice, an engine-answer label, a plan stage, a parity-row or plan-item label (a table row's first cell may hold a parity row's id), a finding label, a run label; the rule column holds no release-line or amendment label; anywhere, a branch name and an engine code with no entry in the public registry; `LABEL_EXEMPT` names the files read as data); every `k2-mpc-NAME` a public repo or crate name (`PUBLIC_REPO_NAMES`); no commit-like hash in a test-data folder's prose (`tests/data/`: a table's `#` lines, every line of a generator or note); `check-private.sh` clean. The native engine's method and mechanism words the labels rule refuses are kept outside the tree, as `check-private.sh`'s patterns are (`MPC_ENGINE_PROSE_WORDS`, `MPC_ENGINE_PROSE_WORDS_FILE` or `~/.config/k2-mpc/engine-prose-words.txt`; lines `ident NAME` or `phrase TEXT`): with none (a public cut's copy) that part of the rule is off and a `check-public-cut (note):` line says so, and `MPC_ENGINE_PROSE_REQUIRED=1`, as the release gates set it, makes none an error The allowlist (`PUBLIC_ENGINE_CRATES`, `NATIVE_FEATURES`, `DROPPED_CRATES`, `DROPPED_FILES`, `LICENCE_FILES`, `DROPPED_TREES`, `DROPPED_REFS`, `TEXT_TERMS`, `LABEL_PATTERNS`, `LABEL_PROSE_PATTERNS`, `LABEL_EXEMPT`, `PUBLIC_REPO_NAMES`) is at its top, the one place to change it; `--print-config` prints it |
 | `public-text-base` | The text rule's base: the previous host release's pre-cut commit (`tag^`), one full sha. Missing, not tracked or not an ancestor of HEAD blocks the tag. A job's checkout has the history and no tags, so a sha it is |
 | `public-text-exceptions.txt` | The lines the text rule found and a person reviewed and kept, one `PATH: TEXT` each (the whole added line, trimmed). An entry covers that exact text in that file, so a changed line or another line of the file still blocks, and a moved one needs no update. Line numbers would go stale with each edit above them, and a hash would hide what was reviewed. An entry matching no added line blocks too, so none outlives its base |
 | `public-cut-regressions.txt` | The pinned regression tests of the host's earlier tags, which every cut must still carry (a hotfix line is cherry-picked, not an ancestor, so they are checked by name). One per line: `NAME` (a Rust `fn NAME` with a test attribute, not `#[ignore]`d) or `PATH IDENT` (the word in that file). **At each hotfix tag, append its regression tests** under a comment naming the tag and the fix |
 | `tests/public-cut-gate.sh` | The cut's gate: a commands file for `job.sh`, run at the cut commit, one part per job (`--env PART=`): `full.sh`'s parts on the cut (`lint`, `base-a1` to `base-d`, `errors`, `spec-undo`, `wire-guard`, `evidence` with oss), `licence`, `lockproof` (cargo's own resolution leaves the pruned lock unchanged), `checker` (the cut is clean; planted copies of it are blocked), `checker-precut` (the pre-cut commit is blocked; the script on planted copies drops derived features and stops on a mixed one) and `reproduce` (the script run on the node makes exactly the cut's tree: the node's awk gates, other awks are informational). Planted and reproduced trees are `git archive` copies beside the checkout, never a worktree of its repository. Each part ends with `=== RESULT <part>: GREEN` or `RED` |
+| `tests/public-cut-gate.sh`, its checker in groups | The `checker` part's plants run in N groups, one job a group (`CHECKER_GROUPS=N CHECKER_GROUP=k`: plant i of the part's list is group ((i - 1) mod N) + 1), each plant's line printed as it starts; `CHECKER_LIST=1` lists a group's plants. The part `checker-groups` (N from `CHECKER_GROUPS`, default 4) fails unless every plant is in exactly one group and no group is empty. A release runs the checker as 4 jobs. |
 | `tests/public-cut-dryrun.sh` | A public cut's dry run at a pre-cut commit, for `job.sh`: `public-cut.sh --no-commit`, then `check-public-cut.sh` on the staged tree, in a shared clone; each step's failure is the job's exit (`=== RESULT dry run: GREEN` or `RED`) |
+| `tests/public-cut-lint.sh` | A public cut's lint at a pre-cut commit, for `job.sh`, in two parts (`CUT_LINT=fmt`, `CUT_LINT=clippy`): the tree `public-cut.sh --no-commit` leaves, in a shared clone, held to `cargo fmt --check` and to `cargo clippy -D warnings` (default features; every feature the cut keeps, `--all-features`, the list printed from the cut's manifest; the undo spec's mutants; `CUT_LINT_PLANT=feature-gated-lint` plants a finding behind a kept feature that only the features run catches). The cut removes native-only items, fields and statements, and what it leaves must be rustfmt's and clippy's form; a main-line gate runs both parts (`=== RESULT cut fmt: GREEN`, `=== RESULT cut clippy: GREEN`). |
+| `tests/kit-doc.sh` | The kit's rustdoc, for `job.sh`, in two parts (`KIT_DOC=main`, `KIT_DOC=cut`): `cargo doc -D warnings` of the workspace and of `k2-mpc-base` with every test-only feature and the native engine, then the same in the tree `public-cut.sh --no-commit` leaves (the features the cut keeps, `--all-features`, the list printed); `RUSTDOCFLAGS` carries the untrusted-wire acknowledgement. A main-line gate runs both parts (`=== RESULT doc main: GREEN`, `=== RESULT doc cut: GREEN`). |
 
 The procedure for a release:
 
@@ -416,12 +445,12 @@ medians (the build's whole process tree; the largest single process 600–830 MB
 **The Quint export guard** (`tools/quint/`, v0.9.3): a guard against a Quint→TLA+ export
 issue, where the exported TLA+ can say something other than the Quint source. Every Quint job
 runs it in `spec/quint/` **before anything else touches the model**, any TLC run included:
-`lint.sh undo.qnt` (a source lint: `qnt_lint.py`, Quint's parser, no Java), then `lint.sh
---export` on an instance of `undo.qnt` (`export_check.py`: the model compiled to TLA+, read
-back and compared with the Quint IR, definition by definition). A finding (exit 1) or a tool
+`lint.sh undo.qnt` (a source lint: `mpc-tools quint lint`, Quint's parser, no Java), then
+`lint.sh --export` on an instance of `undo.qnt` (`mpc-tools quint export-check`: the model
+compiled to TLA+, read back and compared with the Quint IR, definition by definition). A finding (exit 1) or a tool
 error (exit 2) **stops the job**; `tools/undo/tlc.sh` refuses to run TLC unless the check
-passed. Needs Python 3 on the node (stdlib only; `--needs python@3.12`). The three files are
-self-contained (POSIX sh, Python 3 stdlib) and kept as received: update them as a set.
+passed. `lint.sh` runs the kit's tools binary (`tools/mpc-tools.sh`, built in the job with the
+`rust@stable` it has for the enumerator).
 
 **The Apalache servers' JVM options** (`tools/quint-jvm/`): Apalache reads a request's
 configuration, which carries the whole Quint IR as one JSON string, with Jackson's default
@@ -441,7 +470,7 @@ Commands files (in `tools/undo/`):
 | `smoke.sh` | ≤ 15 min | Quint typecheck; tiny simulator runs exported as ITF and replayed into `spec_undo::model` (one bound with a restart), and the ITF regression traces (`undo/itf-regress/`, each must replay clean); TLC's exact count at a tiny bound against the enumerator's; every mutant on TLC and on the enumerator (the restart mutant at its own bound) |
 | `counts.sh` | ≤ 15 min per `PART` (`a`, `b`, `m`; v1.8: all three don't fit one job; `m` about 18 min since 2026-11-04) | TLC's exact distinct-state counts at the small bounds (one with a restart, one where restorations meet) against `undo_enum bfs`; ITF replay of 1,000 traces at 2 × 1 + 1 undo + 1 revert and 1,000 at 2 × 1 + 2 undos + 1 revert, and the ITF regression traces (`PART=a`); every mutant on TLC (one worker) and on the enumerator, the audit's four (2026-11-04) with each counterexample printed (`TLC_TRACE`), and the independent checks `O5doc`, `U17doc` alone under the mutants they restate (`PART=m`: about 18 min since then, 8 of them TLC's one-worker run of `i1-per-request` to its depth 5) |
 | `debug.sh` (an `enum` job) | about 12 min on 4 threads | **debug assertions on**: `undo_enum` rebuilt with `CARGO_PROFILE_RELEASE_DEBUG_ASSERTIONS=true` in its own target dir (`target-dbg`; the release binaries every other file uses are built without them, so the oracle's own `debug_assert!`s never run there), then the oracle of record at the seven exact bounds (the counts must be `counts.sh`'s, no rule violated; a failed assertion is the enumerator's abort pseudo-rule) and random walks at the full bound with and without a restart (`WALKS`, default 100,000 each; `THREADS`, default 4). Part of every release's model suite since 2026-11-04 |
-| `diff.sh` | ≤ 10 min | the exact state-set comparison: TLC's `-dump` against `undo_enum bfs --dump`, by `statediff.py` (it found the one count mismatch, `docs/MODEL-CHECK.md`) |
+| `diff.sh` | ≤ 10 min | the exact state-set comparison: TLC's `-dump` against `undo_enum bfs --dump`, by `mpc-tools undo statediff` (it found the one count mismatch, `docs/MODEL-CHECK.md`) |
 | `g1-smoke.sh` | ≤ 10 min | the full bound, sampled: Quint simulator traces replayed, random walks, mutant walks |
 | `g1.sh` | about 1 h (`LONG=1`: hours more; see `docs/MODEL-CHECK.md`) | exhaustive at the smaller bounds of the full bound's shape that fit, with checkpoints; random walks at the full bound (and with one restart), per-class coverage in the summary; `PART=walks` is over a 2 h job on 8 threads, so it also runs as `walks-main`, `walks-mutants` and `walks-restart`; `walks-bias` runs walks weighted toward `redo_after_partial` (`undo_enum walk --bias`), with every mutant again. **Launched only after review**, never from a smoke run |
 
@@ -468,7 +497,7 @@ intact (unset `K2_*`/`K2SO_*` only around cargo, never around `k2`). **Every run
 explicit `--mem`** (a job without one gets a small default and is stopped above it):
 
 ```sh
-k2 compute run "$NODE" --needs node@22,java@21,rust@stable,python@3.12 --mem 12G \
+k2 compute run "$NODE" --needs node@22,java@21,rust@stable --mem 12G \
   --timeout 15m --env CARGO_BUILD_JOBS=6 --wait --max-wait 9m \
   -- sh tools/undo/job.sh quint tools/undo/smoke.sh
 ```

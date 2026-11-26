@@ -24,6 +24,7 @@
 //!   coalesced deltas ([`RosterEvent`]).
 
 mod awareness;
+mod beneath;
 mod carry;
 mod config;
 mod cut_queue;
@@ -109,6 +110,10 @@ pub use live::{
     UndoRequest, ViewAt, ViewUnit, WriteOptions, WriteOutcome, WriteReport, WriterLease, DEMOTED,
     DEVICE_KEY_MAX,
 };
+pub use live::{
+    Confirmed, EngineInfo, PendingSwitch, Reverted, SwitchOptions, Switched, ENGINE_SWITCHED,
+    SWITCH_RESTORE_PID,
+};
 pub(crate) use live::{Shown, VerbRefused};
 pub use manager::{
     DocEngine, NativeCut, NativeCutOutcome, NativeCutWhy, OpenOptions, PoolStats, SessionManager,
@@ -142,6 +147,8 @@ pub use undo::{ConflictKind, ConflictRegion};
 pub use view::View;
 
 #[cfg(test)]
+mod author_kind_tests;
+#[cfg(test)]
 mod blob_ref_tests;
 #[cfg(test)]
 mod cut_queue_tests;
@@ -154,6 +161,8 @@ mod fair_lock_tests;
 #[cfg(test)]
 mod grouped_commit_tests;
 #[cfg(test)]
+mod live_cap_tests;
+#[cfg(test)]
 mod manager_tests;
 #[cfg(test)]
 mod n1_retired_tests;
@@ -161,12 +170,16 @@ mod n1_retired_tests;
 mod native_beta_tests;
 #[cfg(test)]
 mod one_writer_tests;
+#[cfg(all(test, unix))]
+mod open_beneath_tests;
 #[cfg(test)]
 mod promote_crash_tests;
 #[cfg(test)]
 mod release_tests;
 #[cfg(test)]
 mod tier0_crash_tests;
+#[cfg(test)]
+mod undo_atomic_tests;
 #[cfg(test)]
 mod undo_budget_tests;
 #[cfg(test)]

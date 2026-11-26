@@ -563,6 +563,35 @@ pub enum AuditEvent {
         changes: u64,
         kept_both: bool,
     },
+    /// A doc's engine was switched, by `by` (the acting pid; the host checked the owner)
+    /// ([`crate::session::SessionManager::switch_to_standard`], `switch_to_native`): the old
+    /// engine's copy is kept until the switch is confirmed or reverted. Its session closed:
+    /// `connections` were in it and are gone (each roster subscription got
+    /// [`crate::session::RosterEvent::Closed`] with reason `engine_switched`, each claim ended
+    /// as `left`); tell those tabs to open the doc again.
+    EngineSwitched {
+        key: DocKey,
+        from: crate::session::DocEngine,
+        to: crate::session::DocEngine,
+        by: String,
+        connections: Vec<(ConnId, String)>,
+    },
+    /// A doc's pending engine switch was confirmed by `by`: its old copy (`dropped_bytes`) is
+    /// gone ([`crate::session::SessionManager::confirm_switch`]).
+    EngineSwitchConfirmed {
+        key: DocKey,
+        by: String,
+        dropped_bytes: u64,
+    },
+    /// A doc's pending engine switch was reverted by `by` (the kit's own
+    /// [`crate::session::SWITCH_RESTORE_PID`] when an open restored a switch that wasn't
+    /// verified): the doc is back on its old engine, `carried_changes` changes made since the
+    /// switch carried onto it ([`crate::session::SessionManager::revert_switch`]).
+    EngineSwitchReverted {
+        key: DocKey,
+        by: String,
+        carried_changes: u64,
+    },
     /// The edit path's runtime check (v0.9.3, [`crate::session::Config::edit_check_every`])
     /// found that change `change`'s update, made on the doc as `client`, differed from the
     /// same edit made through a throwaway replica. The replica's update was applied (never
@@ -622,6 +651,18 @@ pub enum AuditEvent {
         key: DocKey,
         version: Seq,
         what: String,
+    },
+    /// Blame's sampled check ([`super::Config::blame_check_every`]) couldn't make its copy of
+    /// the doc at version `version` (v0.25): a native doc's copy is its records loaded again by
+    /// the engine under the doc's keys, and the engine refused it (`code`: the refusal's id, as
+    /// [`crate::errors::ErrorReport::id`] gives it). Not a mismatch: nothing was compared, the
+    /// kept map stands, and the blame call returned the refusal instead of an unchecked blame.
+    /// Metadata only. Keys that don't open the doc's own records are a host or store fault:
+    /// report it.
+    BlameCheckRefused {
+        key: DocKey,
+        version: Seq,
+        code: &'static str,
     },
     /// The outside-edit check ([`crate::session::Config::edit_check_every`]): the change an
     /// outside save made to `root` at change `change`, taken from the merge's own hunks, was

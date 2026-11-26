@@ -1,5 +1,5 @@
-k2-mpc-base 0.24.0
-Error ids: MPC-Ennn (the kit), MPCE-Ennn (the engine). `explain <ID>` says what one means and what to do next; `--json` makes any output machine-readable.
+k2-mpc-base 0.25.0
+Error ids: MPC-Ennn (the kit), and the engine's own (as MPCE-E199). `explain <ID>` says what one means and what to do next; `--json` makes any output machine-readable.
 
 Exit codes (never change):
   0  ok                success (diff, grep: no difference, a match)

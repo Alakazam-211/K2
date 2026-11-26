@@ -190,7 +190,12 @@ pub fn session_exit(e: &SessionError) -> u8 {
         | SessionError::KeySpaceFull { .. }
         | SessionError::OpenedNoFile
         | SessionError::NativeBetaOff
+        | SessionError::EngineSwitchMismatch { .. }
+        | SessionError::EngineSwitchPending
+        | SessionError::EngineSwitchNonePending
+        | SessionError::EngineSwitchBetaOff
         | SessionError::NativeTextCap { .. }
+        | SessionError::LiveFileCap { .. }
         | SessionError::Doc(_) => exit::USAGE,
         SessionError::Held { .. } | SessionError::ClaimContended { .. } => exit::HELD,
         SessionError::Leased { .. }
@@ -200,9 +205,9 @@ pub fn session_exit(e: &SessionError) -> u8 {
         | SessionError::HoldUnindexable { .. } => exit::LEASED,
         SessionError::IndexRead(r) => r.exit(),
         SessionError::Store(e) | SessionError::Blob(BlobError::Store(e)) => store_exit(e),
-        SessionError::EngineMismatch { .. } | SessionError::NativeEngineMissing { .. } => {
-            exit::STORE
-        }
+        SessionError::EngineMismatch { .. }
+        | SessionError::NativeEngineMissing { .. }
+        | SessionError::EngineSwitchNeedsEngine { .. } => exit::STORE,
         SessionError::RevertTooOld { .. }
         | SessionError::BaseExpired { .. }
         | SessionError::OpenedGone { .. } => exit::TOO_OLD,
@@ -222,6 +227,7 @@ pub fn session_exit(e: &SessionError) -> u8 {
         | SessionError::Unloaded
         | SessionError::Released
         | SessionError::Closed { .. }
+        | SessionError::EngineSwitchBusy { .. }
         | SessionError::Broken(_) => exit::NO,
     }
 }
@@ -240,10 +246,14 @@ fn store_exit(e: &crate::store::StoreError) -> u8 {
         | S::NoBlob(_)
         | S::BlobRefUnknown(_)
         | S::PurgedVersion(..) => exit::NOT_FOUND,
-        S::CurrentVersion(..) => exit::USAGE,
+        // an engine switch's refusals at the store: the session's own exits
+        S::CurrentVersion(..) | S::SwitchPending { .. } | S::SwitchNonePending { .. } => {
+            exit::USAGE
+        }
         S::MarksLost(_) => exit::TOO_OLD,
-        // grouped commits: the store is reopened at the next tick or flush; retry
-        S::Recovering => exit::NO,
+        // grouped commits: the store is reopened at the next tick or flush; retry (and a
+        // switch whose store's salt was made meanwhile)
+        S::Recovering | S::SwitchSaltMade { .. } => exit::NO,
         S::Db(_)
         | S::Newer { .. }
         | S::NeverWritten { .. }
@@ -252,6 +262,7 @@ fn store_exit(e: &crate::store::StoreError) -> u8 {
         | S::RewriteNewer { .. }
         | S::ForeignEngine { .. }
         | S::NativeEngineMissing { .. }
+        | S::SwitchNeedsEngine { .. }
         | S::NativeFormatUnread { .. }
         | S::NativeSnapshotRefused { .. }
         | S::EntryEngineRefused { .. }
@@ -378,6 +389,42 @@ mod tests {
                 2,
             ),
             (SessionError::BadClaim("x".into()), 2),
+            // switching a doc's engine (MPC-E191 to E196): busy is a retry; a refusal of the
+            // call as asked is usage; an old copy this build can't restore is the store's
+            (
+                SessionError::EngineSwitchBusy {
+                    why: "another live instance holds the doc".into(),
+                },
+                1,
+            ),
+            (
+                SessionError::EngineSwitchMismatch {
+                    check: crate::store::SwitchCheck::Commit,
+                    root: None,
+                },
+                2,
+            ),
+            (SessionError::EngineSwitchPending, 2),
+            (SessionError::EngineSwitchNonePending, 2),
+            (
+                SessionError::EngineSwitchNeedsEngine {
+                    stored: "native".into(),
+                    stored_format: 1,
+                },
+                6,
+            ),
+            (SessionError::EngineSwitchBetaOff, 2),
+            (SessionError::Store(S::SwitchPending { doc: 3 }), 2),
+            (SessionError::Store(S::SwitchNonePending { doc: 3 }), 2),
+            (SessionError::Store(S::SwitchSaltMade { doc: 3 }), 1),
+            (
+                SessionError::Store(S::SwitchNeedsEngine {
+                    doc: 3,
+                    stored: "native".into(),
+                    stored_format: 1,
+                }),
+                6,
+            ),
         ];
         for (e, code) in cases {
             assert_eq!(session_exit(&e), code, "{e:?}");
@@ -422,11 +469,11 @@ mod tests {
             S::NativeWithoutEngine,
             S::RewriteNewer { found: 8 },
             S::ForeignEngine {
-                stored: "mpce-0.1".into(),
+                stored: format!("{}-0.1", crate::engine::NATIVE_ENGINE_NAME),
                 stored_format: 1,
             },
             S::NativeEngineMissing {
-                stored: "mpce".into(),
+                stored: crate::engine::NATIVE_ENGINE_NAME.into(),
                 stored_format: 1,
             },
             S::NonceReused { doc: 3 },
@@ -434,26 +481,26 @@ mod tests {
             S::CutPendingRecords { doc: 3, changes: 2 },
             S::CutDocOpen { doc: 3 },
             S::NativeFormatUnread {
-                stored: "mpce".into(),
+                stored: crate::engine::NATIVE_ENGINE_NAME.into(),
                 found: 2,
                 oldest: 1,
                 newest: 1,
             },
             S::NativeSnapshotRefused {
                 doc: 3,
-                stored: "mpce".into(),
+                stored: crate::engine::NATIVE_ENGINE_NAME.into(),
                 stored_format: 1,
             },
             S::EntryEngineRefused {
                 doc: 3,
                 entry: "Yrs",
-                stored: "mpce".into(),
+                stored: crate::engine::NATIVE_ENGINE_NAME.into(),
                 stored_format: 1,
             },
             S::EngineStampRefused {
                 doc: 3,
                 entry: "Yrs",
-                asked: "mpce".into(),
+                asked: crate::engine::NATIVE_ENGINE_NAME.into(),
                 asked_format: 1,
             },
             S::Corrupt("log entry"),

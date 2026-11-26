@@ -1153,8 +1153,10 @@ pub(super) fn restore_edits(
 /// Spec v1.10 S12: a version's rows and columns the live table no longer knows (`drop-deleted`
 /// removed them) come back under **fresh keys**, minted from the live counters, with their
 /// cells, names and quote exceptions re-keyed and the counters written past them: a key is
-/// never reused in its causal past (native's per-op check refuses it). Returns the
-/// mapping, old key to fresh key.
+/// never reused in its causal past. The native engine refuses such an insert per op; the
+/// standard engine's list has forgotten a dropped key and would take it as a new element
+/// (pinned, `mlist.drop_key_retired`), so this re-keying is what keeps it out there. Returns
+/// the mapping, old key to fresh key.
 fn rekey_dropped(live: &KeyedState, content: &mut [(String, Neutral)]) -> Result<Vec<(Key, Key)>> {
     let mut t = Table::from_keyed(live).map_err(|e| SessionError::BadEdit(e.to_string()))?;
     let mut rows: HashMap<Key, Key> = HashMap::new();
@@ -3411,6 +3413,7 @@ impl Session {
                     .and_then(|s| infos.get(&s))
                     .map(|i| i.author.clone()),
                 restored_in: restoring,
+                author_kind: info.and_then(|i| i.author_kind),
             });
         }
         Ok(out)
@@ -4035,6 +4038,7 @@ impl Session {
             ));
         }
         let mut info = ChangeInfo::new(ChangeKind::External, EXTERNAL_PID, "disk", now);
+        info.author_kind = self.author_kind(crate::store::AuthorKind::External);
         info.elems = a.counts.clone();
         let note_plan =
             self.plan_overrides(st, &overridden, "an outside save", before_seq, seq, now);
@@ -4338,6 +4342,10 @@ impl Session {
             Ok(Probe::File { real, .. }) => real,
             _ => return Ok((None, None)),
         };
+        // the file beneath its root: the copy is placed beneath it too
+        let Ok(file) = crate::session::beneath::Beneath::new(&d.root, &real) else {
+            return Ok((None, None));
+        };
         let file_name = real
             .file_name()
             .and_then(|n| n.to_str())
@@ -4346,7 +4354,7 @@ impl Session {
         let placed = super::super::tier0::place_conflict_copy(
             &*self.host,
             &crate::session::conflict_copy_name,
-            &real,
+            &file,
             &file_name,
             &who,
             now,

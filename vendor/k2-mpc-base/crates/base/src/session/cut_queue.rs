@@ -176,14 +176,13 @@ impl<K: Clone + Eq + Hash> CutQueue<K> {
         // the plant: every entry runs as if idle
         let idle = now_ms.saturating_sub(last_native_commit_ms) >= self.settings.idle_ms()
             || planted("idle-ignored");
+        let forced_waits = planted("forced-waits-for-idle");
         let running = self.running.as_ref().map(|r| &r.key);
         let (key, e) = self
             .entries
             .iter()
             .filter(|(k, e)| {
-                // the plant: a forced entry waits for idle like any other
-                Some(*k) != running
-                    && (idle || (e.why == CutWhy::Forced && !planted("forced-waits-for-idle")))
+                Some(*k) != running && (idle || (e.why == CutWhy::Forced && !forced_waits))
             })
             .min_by_key(|(_, e)| {
                 (

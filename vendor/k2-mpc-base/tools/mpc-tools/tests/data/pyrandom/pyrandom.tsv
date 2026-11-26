@@ -1,0 +1,5210 @@
+# seed	op	args	result
+# Python's random.Random on fixed seeds and a fixed call script (generated twice, byte-equal)
+0	random	-	0x1.b0580f98a7dbep-1
+0	random	-	0x1.84129978f9c1ap-1
+0	random	-	0x1.aeaa51052e978p-2
+0	random	-	0x1.092178fb945a6p-2
+0	random	-	0x1.05c5ccdf19707p-1
+0	random	-	0x1.9ea70df588b3cp-2
+0	random	-	0x1.914e0c751c4f5p-1
+0	random	-	0x1.36979c7be0decp-2
+0	getrandbits	1	0
+0	getrandbits	2	1
+0	getrandbits	5	18
+0	getrandbits	8	228
+0	getrandbits	16	59514
+0	getrandbits	31	469102188
+0	getrandbits	32	2167613558
+0	getrandbits	33	598176026
+0	getrandbits	48	212738920309039
+0	getrandbits	53	5569769831322660
+0	getrandbits	63	2310513166811243937
+0	getrandbits	64	16781856329856517315
+0	randbelow	1	0
+0	randbelow	2	1
+0	randbelow	3	0
+0	randbelow	5	0
+0	randbelow	10	5
+0	randbelow	64	60
+0	randbelow	100	71
+0	randbelow	1000	103
+0	randbelow	65537	46372
+0	randbelow	2147483648	1864753826
+0	randbelow	2147483649	1358054485
+0	randbelow	4294967295	2623739577
+0	randbelow	4294967296	2373071108
+0	randbelow	8589934599	6534164122
+0	randbelow	9007199254740993	252956033064265
+0	randbelow	9223372036854775808	7356995792987502545
+0	randbelow	18446744073709551615	15215704140632238870
+0	randrange1	1	0
+0	randrange1	2	1
+0	randrange1	3	1
+0	randrange1	5	1
+0	randrange1	10	5
+0	randrange1	64	8
+0	randrange1	100	24
+0	randrange1	1000	939
+0	randrange1	65537	29059
+0	randrange1	2147483648	1024847607
+0	randrange1	2147483649	612008755
+0	randrange1	4294967295	3449629565
+0	randrange1	4294967296	2332124097
+0	randrange1	8589934599	391769539
+0	randrange1	9007199254740993	5765594133808286
+0	randrange1	9223372036854775808	2011762206806500866
+0	randrange1	18446744073709551615	10169085864922815979
+0	randrange2	0 1	0
+0	randrange2	0 10	1
+0	randrange2	-5 5	3
+0	randrange2	3 4	3
+0	randrange2	10 1000	844
+0	randrange2	-1099511627776 1099511627776	855933970446
+0	randrange2	7 8589934592	4688524148
+0	randrange3	0 10 3	9
+0	randrange3	5 100 7	40
+0	randrange3	-10 10 4	6
+0	randrange3	0 4294967296 1048576	2079326208
+0	randrange3	1 2 1	1
+0	randint	0 0	0
+0	randint	0 1	0
+0	randint	1 6	2
+0	randint	-3 3	-3
+0	randint	0 255	133
+0	randint	100 999	587
+0	randint	0 4294967296	296718909
+0	randint	-1125899906842624 1125899906842624	636340995211275
+0	choice	1	0
+0	choice	2	0
+0	choice	3	0
+0	choice	7	5
+0	choice	26	18
+0	choice	100	53
+0	choice	1000	593
+0	uniform	0x0.0p+0 0x1.0000000000000p+0	0x1.19d0dd39ac0d4p-2
+0	uniform	-0x1.0000000000000p+0 0x1.0000000000000p+0	-0x1.e1562adf45180p-7
+0	uniform	0x1.0000000000000p-1 0x1.8000000000000p-1	0x1.5212bccff0ac1p-1
+0	uniform	0x1.4000000000000p+3 0x1.4000000000000p+4	0x1.10093cca56bd3p+4
+0	uniform	-0x1.e848000000000p+19 0x1.e848000000000p+19	0x1.d72718ac3768ap+19
+0	uniform	0x1.8000000000000p+1 0x1.8000000000000p+1	0x1.8000000000000p+1
+0	uniform	0x1.0000000000000p+1 -0x1.0000000000000p+1	0x1.67c8606320a58p-1
+0	randint	0 9	1
+0	choice	1	0
+0	random	-	0x1.2c950e2854558p-1
+0	randrange1	3	1
+0	randint	0 9	3
+0	choice	2	0
+0	random	-	0x1.099195da17040p-6
+0	randrange1	4	2
+0	randint	0 9	1
+0	choice	3	2
+0	random	-	0x1.c380d05f3f560p-3
+0	randrange1	5	1
+0	randint	0 9	5
+0	choice	4	3
+0	random	-	0x1.a1bf5c83faf61p-1
+0	randrange1	6	0
+0	randint	0 9	2
+0	choice	5	1
+0	random	-	0x1.728eb744bb2f0p-5
+0	randrange1	7	4
+0	randint	0 9	8
+0	choice	6	4
+0	random	-	0x1.5c762dc4bc5d7p-1
+0	randrange1	8	0
+0	randint	0 9	1
+0	choice	7	5
+0	random	-	0x1.8217199b38fe8p-3
+0	randrange1	9	1
+0	randint	0 9	6
+0	choice	8	1
+0	random	-	0x1.7b05f6eabb6a0p-2
+0	randrange1	10	1
+0	randint	0 9	0
+0	choice	9	0
+0	random	-	0x1.8e85b3f606254p-3
+0	randrange1	11	2
+0	randint	0 9	1
+0	choice	10	7
+0	random	-	0x1.af42bcba26d84p-3
+0	randrange1	12	0
+0	randint	0 9	0
+0	choice	11	8
+0	random	-	0x1.b3d56c4f6fd1ep-2
+0	randrange1	13	1
+0	randint	0 9	4
+0	choice	12	1
+0	random	-	0x1.c44223126cbc8p-3
+0	randrange1	14	10
+0	randint	0 9	4
+0	choice	13	5
+0	random	-	0x1.be88c79714a82p-2
+0	randrange1	15	0
+0	randint	0 9	8
+0	choice	14	7
+0	random	-	0x1.42972262ccf10p-5
+0	randrange1	16	3
+0	randint	0 9	6
+0	choice	15	3
+0	random	-	0x1.0a605f2de523cp-2
+0	randrange1	17	15
+0	randint	0 9	9
+0	choice	16	5
+0	random	-	0x1.65388ceb0c8b0p-1
+0	randrange1	18	6
+0	randint	0 9	0
+0	choice	17	5
+0	random	-	0x1.b0db7e0a5d749p-1
+0	randrange1	19	10
+0	randint	0 9	8
+0	choice	18	8
+0	random	-	0x1.e01a93318ea40p-4
+0	randrange1	20	14
+0	randint	0 9	2
+0	choice	19	0
+0	random	-	0x1.e2f1c5d734348p-2
+0	randrange1	21	13
+0	randint	0 9	9
+0	choice	20	16
+0	random	-	0x1.d5c40493eebb3p-1
+0	randrange1	22	20
+0	randint	0 9	5
+0	choice	21	12
+0	random	-	0x1.ace1ecea16624p-1
+0	randrange1	23	8
+0	randint	0 9	2
+0	choice	22	17
+0	random	-	0x1.61b38540cbc1bp-1
+0	randrange1	24	14
+0	randint	0 9	1
+0	choice	23	10
+0	random	-	0x1.7a605202ecb0fp-1
+0	randrange1	25	17
+0	randint	0 9	4
+0	choice	24	4
+0	random	-	0x1.ebc97dc31d5a8p-3
+0	randrange1	26	15
+0	randint	0 9	5
+0	choice	25	19
+0	random	-	0x1.26c977d63215ap-2
+0	randrange1	27	11
+0	randint	0 9	9
+0	choice	26	20
+0	random	-	0x1.b521ea67bfb91p-1
+0	randrange1	28	4
+0	randint	0 9	4
+0	choice	27	12
+0	random	-	0x1.7f398a9a85d30p-1
+0	randrange1	29	26
+0	randint	0 9	1
+0	choice	28	0
+0	random	-	0x1.306c630c4eccap-1
+0	randrange1	30	22
+0	randint	0 9	5
+0	choice	29	5
+0	random	-	0x1.ea52ea391cf04p-3
+0	randrange1	31	20
+0	randint	0 9	7
+0	choice	30	12
+0	random	-	0x1.6bb2fdf806efdp-1
+0	randrange1	32	26
+0	randint	0 9	0
+0	choice	31	12
+0	random	-	0x1.be4dea2ceac6cp-1
+0	randrange1	33	26
+0	randint	0 9	0
+0	choice	32	10
+0	random	-	0x1.c80a67882d6d2p-2
+0	randrange1	34	16
+0	randint	0 9	2
+0	choice	33	28
+0	random	-	0x1.0e1e10b8a2f27p-1
+0	randrange1	35	31
+0	randint	0 9	8
+0	choice	34	0
+0	random	-	0x1.c48b48c27d812p-1
+0	randrange1	36	31
+0	randint	0 9	5
+0	choice	35	19
+0	random	-	0x1.acebd7dde18ffp-1
+0	randrange1	37	3
+0	randint	0 9	6
+0	choice	36	12
+0	random	-	0x1.18dd207ff680cp-1
+0	randrange1	38	5
+0	randint	0 9	2
+0	choice	37	0
+0	random	-	0x1.9b75de798ac60p-2
+0	randrange1	39	26
+0	randint	0 9	5
+0	choice	38	0
+0	random	-	0x1.b54c6b03a8984p-3
+0	randrange1	40	0
+0	randint	0 9	8
+0	choice	39	6
+0	random	-	0x1.860fdb1e707c4p-3
+0	randrange1	41	38
+0	randint	0 9	3
+0	choice	40	19
+0	random	-	0x1.1eb3cbd822142p-2
+0	randrange1	42	11
+1	random	-	0x1.132d8f91b7584p-3
+1	random	-	0x1.b1e2d5b3584f8p-1
+1	random	-	0x1.870d778409f13p-1
+1	random	-	0x1.0530d08f17f5cp-2
+1	random	-	0x1.fb5355e16737ap-2
+1	random	-	0x1.cc4762bc72882p-2
+1	random	-	0x1.4d9d98184b9dap-1
+1	random	-	0x1.93d38c0d6fe64p-1
+1	getrandbits	1	0
+1	getrandbits	2	1
+1	getrandbits	5	0
+1	getrandbits	8	228
+1	getrandbits	16	54772
+1	getrandbits	31	837108038
+1	getrandbits	32	1858720390
+1	getrandbits	33	6903893622
+1	getrandbits	48	596000403801
+1	getrandbits	53	4011691421604440
+1	getrandbits	63	6655032168230567235
+1	getrandbits	64	4219918144720109109
+1	randbelow	1	0
+1	randbelow	2	1
+1	randbelow	3	0
+1	randbelow	5	0
+1	randbelow	10	0
+1	randbelow	64	1
+1	randbelow	100	48
+1	randbelow	1000	702
+1	randbelow	65537	28390
+1	randbelow	2147483648	1812976885
+1	randbelow	2147483649	124729223
+1	randbelow	4294967295	2266151100
+1	randbelow	4294967296	1001090105
+1	randbelow	8589934599	4387264885
+1	randbelow	9007199254740993	1801445186561875
+1	randbelow	9223372036854775808	5467437777444762813
+1	randbelow	18446744073709551615	13708636251789370608
+1	randrange1	1	0
+1	randrange1	2	1
+1	randrange1	3	2
+1	randrange1	5	1
+1	randrange1	10	4
+1	randrange1	64	36
+1	randrange1	100	75
+1	randrange1	1000	996
+1	randrange1	65537	65452
+1	randrange1	2147483648	1689440956
+1	randrange1	2147483649	148287319
+1	randrange1	4294967295	2062559164
+1	randrange1	4294967296	3424825176
+1	randrange1	8589934599	5038028440
+1	randrange1	9007199254740993	1557661693544847
+1	randrange1	9223372036854775808	1990980354791980309
+1	randrange1	18446744073709551615	3019700541753656291
+1	randrange2	0 1	0
+1	randrange2	0 10	5
+1	randrange2	-5 5	2
+1	randrange2	3 4	3
+1	randrange2	10 1000	490
+1	randrange2	-1099511627776 1099511627776	253589846956
+1	randrange2	7 8589934592	7315970371
+1	randrange3	0 10 3	9
+1	randrange3	5 100 7	75
+1	randrange3	-10 10 4	-6
+1	randrange3	0 4294967296 1048576	1448083456
+1	randrange3	1 2 1	1
+1	randint	0 0	0
+1	randint	0 1	0
+1	randint	1 6	5
+1	randint	-3 3	3
+1	randint	0 255	118
+1	randint	100 999	514
+1	randint	0 4294967296	2206632489
+1	randint	-1125899906842624 1125899906842624	465104490093646
+1	choice	1	0
+1	choice	2	1
+1	choice	3	2
+1	choice	7	4
+1	choice	26	19
+1	choice	100	93
+1	choice	1000	5
+1	uniform	0x0.0p+0 0x1.0000000000000p+0	0x1.88e5ef644ed08p-2
+1	uniform	-0x1.0000000000000p+0 0x1.0000000000000p+0	0x1.6d84126905aeap-1
+1	uniform	0x1.0000000000000p-1 0x1.8000000000000p-1	0x1.7a31d99e2dcaap-1
+1	uniform	0x1.4000000000000p+3 0x1.4000000000000p+4	0x1.362749f2cf60ap+4
+1	uniform	-0x1.e848000000000p+19 0x1.e848000000000p+19	0x1.869f79dcb3e40p+14
+1	uniform	0x1.8000000000000p+1 0x1.8000000000000p+1	0x1.8000000000000p+1
+1	uniform	0x1.0000000000000p+1 -0x1.0000000000000p+1	-0x1.1c0e01c7da930p+0
+1	randint	0 9	3
+1	choice	1	0
+1	random	-	0x1.e6419a8397862p-1
+1	randrange1	3	1
+1	randint	0 9	5
+1	choice	2	0
+1	random	-	0x1.e1cc85e04d571p-1
+1	randrange1	4	3
+1	randint	0 9	7
+1	choice	3	1
+1	random	-	0x1.a85ee6ac4c480p-2
+1	randrange1	5	0
+1	randint	0 9	8
+1	choice	4	2
+1	random	-	0x1.d5246f4cc80e0p-2
+1	randrange1	6	0
+1	randint	0 9	3
+1	choice	5	1
+1	random	-	0x1.19fcb9a567ce9p-1
+1	randrange1	7	1
+1	randint	0 9	1
+1	choice	6	4
+1	random	-	0x1.981d2bf67b45fp-1
+1	randrange1	8	4
+1	randint	0 9	0
+1	choice	7	6
+1	random	-	0x1.e31ba3eb144acp-1
+1	randrange1	9	1
+1	randint	0 9	1
+1	choice	8	0
+1	random	-	0x1.cfdeea01dd19ep-2
+1	randrange1	10	4
+1	randint	0 9	3
+1	choice	9	4
+1	random	-	0x1.c077259836180p-4
+1	randrange1	11	9
+1	randint	0 9	2
+1	choice	10	5
+1	random	-	0x1.29404b08e5e14p-2
+1	randrange1	12	2
+1	randint	0 9	2
+1	choice	11	4
+1	random	-	0x1.0e04cdbcecdfcp-1
+1	randrange1	13	2
+1	randint	0 9	4
+1	choice	12	10
+1	random	-	0x1.6c5583d2d8f83p-1
+1	randrange1	14	7
+1	randint	0 9	5
+1	choice	13	7
+1	random	-	0x1.e5243a8e9dcc8p-2
+1	randrange1	15	0
+1	randint	0 9	4
+1	choice	14	6
+1	random	-	0x1.5f952b35e0a9cp-2
+1	randrange1	16	6
+1	randint	0 9	4
+1	choice	15	1
+1	random	-	0x1.038a88732d40ap-2
+1	randrange1	17	16
+1	randint	0 9	3
+1	choice	16	13
+1	random	-	0x1.a25305fe6f77ap-1
+1	randrange1	18	0
+1	randint	0 9	3
+1	choice	17	0
+1	random	-	0x1.96d9d712bf422p-2
+1	randrange1	19	1
+1	randint	0 9	2
+1	choice	18	14
+1	random	-	0x1.68c211a0675f2p-1
+1	randrange1	20	13
+1	randint	0 9	8
+1	choice	19	7
+1	random	-	0x1.f43637fe7023fp-1
+1	randrange1	21	20
+1	randint	0 9	8
+1	choice	20	14
+1	random	-	0x1.c91ade861e02cp-3
+1	randrange1	22	20
+1	randint	0 9	0
+1	choice	21	12
+1	random	-	0x1.598cd4a4daa90p-1
+1	randrange1	23	10
+1	randint	0 9	6
+1	choice	22	1
+1	random	-	0x1.799335d31c5c2p-1
+1	randrange1	24	4
+1	randint	0 9	3
+1	choice	23	1
+1	random	-	0x1.39bd6a090d940p-2
+1	randrange1	25	2
+1	randint	0 9	4
+1	choice	24	9
+1	random	-	0x1.7cd8dfca2011ep-1
+1	randrange1	26	13
+1	randint	0 9	9
+1	choice	25	8
+1	random	-	0x1.0b0a81022bc30p-3
+1	randrange1	27	17
+1	randint	0 9	0
+1	choice	26	18
+1	random	-	0x1.a38a3f0ded000p-1
+1	randrange1	28	18
+1	randint	0 9	7
+1	choice	27	5
+1	random	-	0x1.a7e43bb789b99p-1
+1	randrange1	29	27
+1	randint	0 9	9
+1	choice	28	16
+1	random	-	0x1.329281830a430p-5
+1	randrange1	30	6
+1	randint	0 9	5
+1	choice	29	3
+1	random	-	0x1.a5666b92c9354p-3
+1	randrange1	31	21
+1	randint	0 9	6
+1	choice	30	18
+1	random	-	0x1.8d8e137e0ab2cp-3
+1	randrange1	32	6
+1	randint	0 9	6
+1	choice	31	9
+1	random	-	0x1.021a5c5ffcb8dp-1
+1	randrange1	33	1
+1	randint	0 9	5
+1	choice	32	25
+1	random	-	0x1.cca2a15201aaap-1
+1	randrange1	34	1
+1	randint	0 9	2
+1	choice	33	12
+1	random	-	0x1.b70f0e54f9b42p-1
+1	randrange1	35	8
+1	randint	0 9	5
+1	choice	34	27
+1	random	-	0x1.b448f7443baacp-3
+1	randrange1	36	6
+1	randint	0 9	6
+1	choice	35	22
+1	random	-	0x1.d432167879215p-1
+1	randrange1	37	34
+1	randint	0 9	7
+1	choice	36	34
+1	random	-	0x1.e08b2a10b8fe0p-3
+1	randrange1	38	2
+1	randint	0 9	1
+1	choice	37	8
+1	random	-	0x1.5b889a2aa3300p-3
+1	randrange1	39	34
+1	randint	0 9	3
+1	choice	38	17
+1	random	-	0x1.84aae05543503p-1
+1	randrange1	40	38
+1	randint	0 9	8
+1	choice	39	16
+1	random	-	0x1.78f14dab5f7d0p-2
+1	randrange1	41	21
+1	randint	0 9	1
+1	choice	40	18
+1	random	-	0x1.e1ab09de0f398p-3
+1	randrange1	42	38
+2	random	-	0x1.e97d52f73d2eep-1
+2	random	-	0x1.e549a4f656ebfp-1
+2	random	-	0x1.cf44d05dc8670p-5
+2	random	-	0x1.5ba2bcb8dc860p-4
+2	random	-	0x1.abc6824ad2441p-1
+2	random	-	0x1.78d10ef3c608bp-1
+2	random	-	0x1.56e6e736a538fp-1
+2	random	-	0x1.3b881fa033e1ap-2
+2	getrandbits	1	1
+2	getrandbits	2	0
+2	getrandbits	5	19
+2	getrandbits	8	9
+2	getrandbits	16	38089
+2	getrandbits	31	1462965050
+2	getrandbits	32	680249217
+2	getrandbits	33	4293759541
+2	getrandbits	48	110769948777359
+2	getrandbits	53	6512316333770707
+2	getrandbits	63	9175590954583258393
+2	getrandbits	64	17513255379609468550
+2	randbelow	1	0
+2	randbelow	2	1
+2	randbelow	3	2
+2	randbelow	5	2
+2	randbelow	10	0
+2	randbelow	64	3
+2	randbelow	100	46
+2	randbelow	1000	476
+2	randbelow	65537	41741
+2	randbelow	2147483648	1632151663
+2	randbelow	2147483649	1819395238
+2	randbelow	4294967295	3830206549
+2	randbelow	4294967296	762083711
+2	randbelow	8589934599	990430947
+2	randbelow	9007199254740993	5857253818991950
+2	randbelow	9223372036854775808	2521621763183366174
+2	randbelow	18446744073709551615	9411968725937703124
+2	randrange1	1	0
+2	randrange1	2	0
+2	randrange1	3	1
+2	randrange1	5	3
+2	randrange1	10	8
+2	randrange1	64	46
+2	randrange1	100	75
+2	randrange1	1000	362
+2	randrange1	65537	47433
+2	randrange1	2147483648	1914563131
+2	randrange1	2147483649	692282802
+2	randrange1	4294967295	4101406502
+2	randrange1	4294967296	3238422834
+2	randrange1	8589934599	2277860467
+2	randrange1	9007199254740993	5027858325015923
+2	randrange1	9223372036854775808	9187685595651099491
+2	randrange1	18446744073709551615	9507308057746939577
+2	randrange2	0 1	0
+2	randrange2	0 10	7
+2	randrange2	-5 5	2
+2	randrange2	3 4	3
+2	randrange2	10 1000	591
+2	randrange2	-1099511627776 1099511627776	1041342957737
+2	randrange2	7 8589934592	2829890842
+2	randrange3	0 10 3	6
+2	randrange3	5 100 7	96
+2	randrange3	-10 10 4	-6
+2	randrange3	0 4294967296 1048576	2302672896
+2	randrange3	1 2 1	1
+2	randint	0 0	0
+2	randint	0 1	1
+2	randint	1 6	6
+2	randint	-3 3	3
+2	randint	0 255	208
+2	randint	100 999	419
+2	randint	0 4294967296	3139319916
+2	randint	-1125899906842624 1125899906842624	-786439083176104
+2	choice	1	0
+2	choice	2	0
+2	choice	3	0
+2	choice	7	5
+2	choice	26	3
+2	choice	100	7
+2	choice	1000	588
+2	uniform	0x0.0p+0 0x1.0000000000000p+0	0x1.4e4a35c32157fp-1
+2	uniform	-0x1.0000000000000p+0 0x1.0000000000000p+0	-0x1.d0b1166886540p-2
+2	uniform	0x1.0000000000000p-1 0x1.8000000000000p-1	0x1.1d01c53aeb6dbp-1
+2	uniform	0x1.4000000000000p+3 0x1.4000000000000p+4	0x1.2c141e4e511b1p+4
+2	uniform	-0x1.e848000000000p+19 0x1.e848000000000p+19	-0x1.8081811c55f1cp+19
+2	uniform	0x1.8000000000000p+1 0x1.8000000000000p+1	0x1.8000000000000p+1
+2	uniform	0x1.0000000000000p+1 -0x1.0000000000000p+1	-0x1.6a7009220715ap+0
+2	randint	0 9	3
+2	choice	1	0
+2	random	-	0x1.e31d0b385b739p-1
+2	randrange1	3	0
+2	randint	0 9	6
+2	choice	2	0
+2	random	-	0x1.d146b5730db00p-5
+2	randrange1	4	2
+2	randint	0 9	2
+2	choice	3	0
+2	random	-	0x1.5874b6418015cp-1
+2	randrange1	5	0
+2	randint	0 9	1
+2	choice	4	0
+2	random	-	0x1.9f3f7053b60c0p-6
+2	randrange1	6	5
+2	randint	0 9	0
+2	choice	5	2
+2	random	-	0x1.05d39d105b542p-2
+2	randrange1	7	6
+2	randint	0 9	2
+2	choice	6	5
+2	random	-	0x1.784c0d85e9518p-3
+2	randrange1	8	0
+2	randint	0 9	6
+2	choice	7	4
+2	random	-	0x1.61932b2d37bb0p-5
+2	randrange1	9	3
+2	randint	0 9	2
+2	choice	8	0
+2	random	-	0x1.12ff0b03b1d00p-8
+2	randrange1	10	9
+2	randint	0 9	1
+2	choice	9	4
+2	random	-	0x1.594e913e8fb8ap-2
+2	randrange1	11	0
+2	randint	0 9	4
+2	choice	10	7
+2	random	-	0x1.1a5ea4f105a6cp-1
+2	randrange1	12	9
+2	randint	0 9	0
+2	choice	11	4
+2	random	-	0x1.82e62659b7f9cp-1
+2	randrange1	13	9
+2	randint	0 9	2
+2	choice	12	7
+2	random	-	0x1.eae5be0e6f0b3p-1
+2	randrange1	14	1
+2	randint	0 9	5
+2	choice	13	1
+2	random	-	0x1.8c8e339523a00p-6
+2	randrange1	15	12
+2	randint	0 9	2
+2	choice	14	8
+2	random	-	0x1.2b7f5031fce18p-1
+2	randrange1	16	12
+2	randint	0 9	7
+2	choice	15	8
+2	random	-	0x1.4fd4f5926900ep-2
+2	randrange1	17	10
+2	randint	0 9	4
+2	choice	16	8
+2	random	-	0x1.364fd8fe1fae2p-1
+2	randrange1	18	13
+2	randint	0 9	0
+2	choice	17	4
+2	random	-	0x1.5753cf43a24ccp-1
+2	randrange1	19	8
+2	randint	0 9	0
+2	choice	18	4
+2	random	-	0x1.4a10e22bb3b34p-3
+2	randrange1	20	3
+2	randint	0 9	7
+2	choice	19	7
+2	random	-	0x1.043a8c3aa643ap-1
+2	randrange1	21	1
+2	randint	0 9	3
+2	choice	20	7
+2	random	-	0x1.6d80099c75ec5p-1
+2	randrange1	22	2
+2	randint	0 9	4
+2	choice	21	2
+2	random	-	0x1.2eb6a94e9ae1ap-1
+2	randrange1	23	19
+2	randint	0 9	9
+2	choice	22	11
+2	random	-	0x1.06c495d79faeap-2
+2	randrange1	24	13
+2	randint	0 9	4
+2	choice	23	16
+2	random	-	0x1.8058d7004f0c9p-1
+2	randrange1	25	4
+2	randint	0 9	0
+2	choice	24	12
+2	random	-	0x1.a2892d94829aep-2
+2	randrange1	26	3
+2	randint	0 9	8
+2	choice	25	23
+2	random	-	0x1.67b75c7b52b98p-4
+2	randrange1	27	3
+2	randint	0 9	1
+2	choice	26	0
+2	random	-	0x1.743ea0c02659cp-3
+2	randrange1	28	7
+2	randint	0 9	1
+2	choice	27	6
+2	random	-	0x1.906d3c2a77d20p-6
+2	randrange1	29	21
+2	randint	0 9	7
+2	choice	28	14
+2	random	-	0x1.3d28d4c48c5b4p-2
+2	randrange1	30	20
+2	randint	0 9	6
+2	choice	29	6
+2	random	-	0x1.5e8f3e7a051f7p-1
+2	randrange1	31	24
+2	randint	0 9	3
+2	choice	30	23
+2	random	-	0x1.9cb67cdbc24bbp-1
+2	randrange1	32	27
+2	randint	0 9	8
+2	choice	31	0
+2	random	-	0x1.2982d565d88fdp-1
+2	randrange1	33	3
+2	randint	0 9	6
+2	choice	32	11
+2	random	-	0x1.d75b0606009a4p-1
+2	randrange1	34	30
+2	randint	0 9	5
+2	choice	33	1
+2	random	-	0x1.09d5da3d7b9dcp-1
+2	randrange1	35	7
+2	randint	0 9	9
+2	choice	34	23
+2	random	-	0x1.2887dc585eda6p-2
+2	randrange1	36	23
+2	randint	0 9	4
+2	choice	35	1
+2	random	-	0x1.bfaa692bdc214p-1
+2	randrange1	37	26
+2	randint	0 9	1
+2	choice	36	6
+2	random	-	0x1.3943b61964e34p-2
+2	randrange1	38	1
+2	randint	0 9	7
+2	choice	37	3
+2	random	-	0x1.a487d2d192e04p-2
+2	randrange1	39	31
+2	randint	0 9	7
+2	choice	38	13
+2	random	-	0x1.c7720965adffcp-1
+2	randrange1	40	39
+2	randint	0 9	1
+2	choice	39	0
+2	random	-	0x1.232f190317158p-2
+2	randrange1	41	23
+2	randint	0 9	4
+2	choice	40	4
+2	random	-	0x1.c0d9b9c146a38p-3
+2	randrange1	42	31
+7	random	-	0x1.4b9ad0f953a6ep-2
+7	random	-	0x1.34f0696513270p-3
+7	random	-	0x1.4d474883171ffp-1
+7	random	-	0x1.28b2f3a47e100p-4
+7	random	-	0x1.125f2046063a0p-1
+7	random	-	0x1.767727ca98cc2p-2
+7	random	-	0x1.db208fa389760p-5
+7	random	-	0x1.03ce9dcdbd9d7p-1
+7	getrandbits	1	0
+7	getrandbits	2	0
+7	getrandbits	5	13
+7	getrandbits	8	107
+7	getrandbits	16	4578
+7	getrandbits	31	516819858
+7	getrandbits	32	389609433
+7	getrandbits	33	2366729934
+7	getrandbits	48	232735941713334
+7	getrandbits	53	1115109082632911
+7	getrandbits	63	2059016035965341789
+7	getrandbits	64	11574100089835139896
+7	randbelow	1	0
+7	randbelow	2	1
+7	randbelow	3	0
+7	randbelow	5	1
+7	randbelow	10	0
+7	randbelow	64	17
+7	randbelow	100	37
+7	randbelow	1000	429
+7	randbelow	65537	18907
+7	randbelow	2147483648	505913792
+7	randbelow	2147483649	1324919352
+7	randbelow	4294967295	2406286680
+7	randbelow	4294967296	776213899
+7	randbelow	8589934599	2744112455
+7	randbelow	9007199254740993	1755152869847555
+7	randbelow	9223372036854775808	9157231070389319135
+7	randbelow	18446744073709551615	9808507260218814804
+7	randrange1	1	0
+7	randrange1	2	1
+7	randrange1	3	1
+7	randrange1	5	4
+7	randrange1	10	7
+7	randrange1	64	46
+7	randrange1	100	38
+7	randrange1	1000	254
+7	randrange1	65537	23562
+7	randrange1	2147483648	1048386555
+7	randrange1	2147483649	351564607
+7	randrange1	4294967295	2467131055
+7	randrange1	4294967296	1927728186
+7	randrange1	8589934599	314395342
+7	randrange1	9007199254740993	7532232374618044
+7	randrange1	9223372036854775808	2803619777439922222
+7	randrange1	18446744073709551615	9019777130605235170
+7	randrange2	0 1	0
+7	randrange2	0 10	0
+7	randrange2	-5 5	-4
+7	randrange2	3 4	3
+7	randrange2	10 1000	358
+7	randrange2	-1099511627776 1099511627776	441072935055
+7	randrange2	7 8589934592	2552799188
+7	randrange3	0 10 3	9
+7	randrange3	5 100 7	12
+7	randrange3	-10 10 4	-10
+7	randrange3	0 4294967296 1048576	2318401536
+7	randrange3	1 2 1	1
+7	randint	0 0	0
+7	randint	0 1	0
+7	randint	1 6	6
+7	randint	-3 3	2
+7	randint	0 255	158
+7	randint	100 999	762
+7	randint	0 4294967296	1914012528
+7	randint	-1125899906842624 1125899906842624	611550586268498
+7	choice	1	0
+7	choice	2	0
+7	choice	3	1
+7	choice	7	2
+7	choice	26	5
+7	choice	100	78
+7	choice	1000	119
+7	uniform	0x0.0p+0 0x1.0000000000000p+0	0x1.f98aa8078bd18p-2
+7	uniform	-0x1.0000000000000p+0 0x1.0000000000000p+0	-0x1.208e241daa8aap-1
+7	uniform	0x1.0000000000000p-1 0x1.8000000000000p-1	0x1.24ca91c211c71p-1
+7	uniform	0x1.4000000000000p+3 0x1.4000000000000p+4	0x1.16235d30f3c9cp+4
+7	uniform	-0x1.e848000000000p+19 0x1.e848000000000p+19	-0x1.8ed6524acb49cp+17
+7	uniform	0x1.8000000000000p+1 0x1.8000000000000p+1	0x1.8000000000000p+1
+7	uniform	0x1.0000000000000p+1 -0x1.0000000000000p+1	0x1.c9dfbad7c1900p-7
+7	randint	0 9	2
+7	choice	1	0
+7	random	-	0x1.9b48a1c6540c0p-2
+7	randrange1	3	1
+7	randint	0 9	2
+7	choice	2	1
+7	random	-	0x1.ba5c2c2336cc1p-1
+7	randrange1	4	2
+7	randint	0 9	6
+7	choice	3	1
+7	random	-	0x1.5d8de078969d8p-1
+7	randrange1	5	3
+7	randint	0 9	3
+7	choice	4	1
+7	random	-	0x1.53e7c25a39358p-4
+7	randrange1	6	1
+7	randint	0 9	3
+7	choice	5	1
+7	random	-	0x1.8b4847c268440p-7
+7	randrange1	7	6
+7	randint	0 9	9
+7	choice	6	1
+7	random	-	0x1.0d0d7324164e4p-2
+7	randrange1	8	0
+7	randint	0 9	2
+7	choice	7	3
+7	random	-	0x1.11b5e817a1d9bp-1
+7	randrange1	9	5
+7	randint	0 9	2
+7	choice	8	0
+7	random	-	0x1.d39a697323e5cp-2
+7	randrange1	10	8
+7	randint	0 9	6
+7	choice	9	6
+7	random	-	0x1.988de83272864p-2
+7	randrange1	11	1
+7	randint	0 9	7
+7	choice	10	6
+7	random	-	0x1.fdef24c32f250p-5
+7	randrange1	12	1
+7	randint	0 9	3
+7	choice	11	7
+7	random	-	0x1.4c659d1c2442cp-3
+7	randrange1	13	5
+7	randint	0 9	9
+7	choice	12	0
+7	random	-	0x1.a358ca001e938p-4
+7	randrange1	14	9
+7	randint	0 9	2
+7	choice	13	8
+7	random	-	0x1.9f9919e5dc9c8p-4
+7	randrange1	15	5
+7	randint	0 9	9
+7	choice	14	0
+7	random	-	0x1.200339bfa87e0p-4
+7	randrange1	16	6
+7	randint	0 9	9
+7	choice	15	6
+7	random	-	0x1.303b3ca268aa8p-3
+7	randrange1	17	8
+7	randint	0 9	5
+7	choice	16	11
+7	random	-	0x1.e587f60fb94b4p-2
+7	randrange1	18	3
+7	randint	0 9	7
+7	choice	17	14
+7	random	-	0x1.ebecb1bdee4b4p-2
+7	randrange1	19	9
+7	randint	0 9	1
+7	choice	18	4
+7	random	-	0x1.a28f7b7fd5428p-4
+7	randrange1	20	10
+7	randint	0 9	4
+7	choice	19	15
+7	random	-	0x1.a85fbb6c4aa87p-1
+7	randrange1	21	5
+7	randint	0 9	8
+7	choice	20	0
+7	random	-	0x1.a447c3f373ca4p-3
+7	randrange1	22	16
+7	randint	0 9	5
+7	choice	21	4
+7	random	-	0x1.615089e2c3564p-1
+7	randrange1	23	0
+7	randint	0 9	8
+7	choice	22	9
+7	random	-	0x1.f4fe1d69258dap-1
+7	randrange1	24	2
+7	randint	0 9	4
+7	choice	23	16
+7	random	-	0x1.7780267441d0ep-2
+7	randrange1	25	5
+7	randint	0 9	5
+7	choice	24	7
+7	random	-	0x1.10aff362a9092p-1
+7	randrange1	26	24
+7	randint	0 9	8
+7	choice	25	10
+7	random	-	0x1.45dbb74e46509p-1
+7	randrange1	27	19
+7	randint	0 9	3
+7	choice	26	25
+7	random	-	0x1.ea4415d17e448p-3
+7	randrange1	28	12
+7	randint	0 9	3
+7	choice	27	6
+7	random	-	0x1.0907f15f89bcdp-1
+7	randrange1	29	11
+7	randint	0 9	0
+7	choice	28	0
+7	random	-	0x1.9489d711e1fe4p-1
+7	randrange1	30	15
+7	randint	0 9	4
+7	choice	29	6
+7	random	-	0x1.62923c66ba990p-1
+7	randrange1	31	30
+7	randint	0 9	5
+7	choice	30	14
+7	random	-	0x1.9dfc543bf827cp-1
+7	randrange1	32	22
+7	randint	0 9	5
+7	choice	31	2
+7	random	-	0x1.c381c01a26f88p-3
+7	randrange1	33	14
+7	randint	0 9	7
+7	choice	32	12
+7	random	-	0x1.59d7da9a28e80p-2
+7	randrange1	34	30
+7	randint	0 9	9
+7	choice	33	0
+7	random	-	0x1.eafb14f460a3ap-2
+7	randrange1	35	22
+7	randint	0 9	1
+7	choice	34	7
+7	random	-	0x1.d1ce4f18ddc50p-1
+7	randrange1	36	12
+7	randint	0 9	7
+7	choice	35	11
+7	random	-	0x1.bc56dae50263cp-2
+7	randrange1	37	21
+7	randint	0 9	1
+7	choice	36	25
+7	random	-	0x1.da46c1b360a4ap-2
+7	randrange1	38	5
+7	randint	0 9	2
+7	choice	37	10
+7	random	-	0x1.fc79390821658p-1
+7	randrange1	39	1
+7	randint	0 9	2
+7	choice	38	37
+7	random	-	0x1.cf48c61dc85bap-1
+7	randrange1	40	9
+7	randint	0 9	9
+7	choice	39	38
+7	random	-	0x1.f5eaa91e5bdd2p-1
+7	randrange1	41	22
+7	randint	0 9	2
+7	choice	40	35
+7	random	-	0x1.18b8e288620a1p-1
+7	randrange1	42	1
+42	random	-	0x1.4762f307200c5p-1
+42	random	-	0x1.99c6b5eeb2060p-6
+42	random	-	0x1.19a1491f589dcp-2
+42	random	-	0x1.c922b623b8c1cp-3
+42	random	-	0x1.7912c1468f47ep-1
+42	random	-	0x1.5a785aef6719ap-1
+42	random	-	0x1.c8cbc2a2e7490p-1
+42	random	-	0x1.6419f92e55088p-4
+42	getrandbits	1	0
+42	getrandbits	2	0
+42	getrandbits	5	0
+42	getrandbits	8	23
+42	getrandbits	16	14328
+42	getrandbits	31	499635468
+42	getrandbits	32	2170484433
+42	getrandbits	33	2585650756
+42	getrandbits	48	55970129363366
+42	getrandbits	53	5853639772802993
+42	getrandbits	63	5026198035345574028
+42	getrandbits	64	4066411678297073316
+42	randbelow	1	0
+42	randbelow	2	1
+42	randbelow	3	0
+42	randbelow	5	1
+42	randbelow	10	6
+42	randbelow	64	43
+42	randbelow	100	35
+42	randbelow	1000	159
+42	randbelow	65537	28221
+42	randbelow	2147483648	1445662585
+42	randbelow	2147483649	438989805
+42	randbelow	4294967295	398340369
+42	randbelow	4294967296	1631775357
+42	randbelow	8589934599	8256195745
+42	randbelow	9007199254740993	825497307995602
+42	randbelow	9223372036854775808	4203981122503740825
+42	randbelow	18446744073709551615	5338265626327109258
+42	randrange1	1	0
+42	randrange1	2	0
+42	randrange1	3	0
+42	randrange1	5	3
+42	randrange1	10	4
+42	randrange1	64	58
+42	randrange1	100	81
+42	randrange1	1000	854
+42	randrange1	65537	47819
+42	randrange1	2147483648	698594025
+42	randrange1	2147483649	1589915144
+42	randrange1	4294967295	1525876051
+42	randrange1	4294967296	2783290795
+42	randrange1	8589934599	3131575764
+42	randrange1	9007199254740993	8327336698363631
+42	randrange1	9223372036854775808	4979658421178727927
+42	randrange1	18446744073709551615	17070454183419799270
+42	randrange2	0 1	0
+42	randrange2	0 10	5
+42	randrange2	-5 5	-5
+42	randrange2	3 4	3
+42	randrange2	10 1000	851
+42	randrange2	-1099511627776 1099511627776	662779824124
+42	randrange2	7 8589934592	1149938341
+42	randrange3	0 10 3	3
+42	randrange3	5 100 7	68
+42	randrange3	-10 10 4	-2
+42	randrange3	0 4294967296 1048576	1825570816
+42	randrange3	1 2 1	1
+42	randint	0 0	0
+42	randint	0 1	1
+42	randint	1 6	2
+42	randint	-3 3	-1
+42	randint	0 255	71
+42	randint	100 999	352
+42	randint	0 4294967296	2314889832
+42	randint	-1125899906842624 1125899906842624	672839197944304
+42	choice	1	0
+42	choice	2	0
+42	choice	3	0
+42	choice	7	4
+42	choice	26	15
+42	choice	100	11
+42	choice	1000	773
+42	uniform	0x0.0p+0 0x1.0000000000000p+0	0x1.81fa3371c4f60p-5
+42	uniform	-0x1.0000000000000p+0 0x1.0000000000000p+0	-0x1.8fb8236c6fb22p-1
+42	uniform	0x1.0000000000000p-1 0x1.8000000000000p-1	0x1.505026e28f494p-1
+42	uniform	0x1.4000000000000p+3 0x1.4000000000000p+4	0x1.1ebb921d9c105p+4
+42	uniform	-0x1.e848000000000p+19 0x1.e848000000000p+19	-0x1.3010087fd0df4p+17
+42	uniform	0x1.8000000000000p+1 0x1.8000000000000p+1	0x1.8000000000000p+1
+42	uniform	0x1.0000000000000p+1 -0x1.0000000000000p+1	0x1.e4e32ccee7b68p-2
+42	randint	0 9	7
+42	choice	1	0
+42	random	-	0x1.f1312f63680d9p-1
+42	randrange1	3	0
+42	randint	0 9	1
+42	choice	2	1
+42	random	-	0x1.8985c5e90584ap-1
+42	randrange1	4	2
+42	randint	0 9	1
+42	choice	3	1
+42	random	-	0x1.bd331a143e836p-2
+42	randrange1	5	3
+42	randint	0 9	0
+42	choice	4	2
+42	random	-	0x1.f19b5120099a5p-1
+42	randrange1	6	1
+42	randint	0 9	8
+42	choice	5	0
+42	random	-	0x1.bdb49c2804eb1p-1
+42	randrange1	7	2
+42	randint	0 9	8
+42	choice	6	4
+42	random	-	0x1.975eb42720794p-3
+42	randrange1	8	5
+42	randint	0 9	2
+42	choice	7	4
+42	random	-	0x1.e8311e71d5042p-1
+42	randrange1	9	8
+42	randint	0 9	0
+42	choice	8	5
+42	random	-	0x1.f4550e027e36cp-2
+42	randrange1	10	1
+42	randint	0 9	5
+42	choice	9	4
+42	random	-	0x1.ea65f90ed42f0p-3
+42	randrange1	11	3
+42	randint	0 9	9
+42	choice	10	1
+42	random	-	0x1.5ed62776bc978p-4
+42	randrange1	12	7
+42	randint	0 9	1
+42	choice	11	8
+42	random	-	0x1.881b73480c75dp-1
+42	randrange1	13	2
+42	randint	0 9	7
+42	choice	12	8
+42	random	-	0x1.522e1543dac04p-3
+42	randrange1	14	8
+42	randint	0 9	9
+42	choice	13	6
+42	random	-	0x1.edc0f98d8e1a0p-1
+42	randrange1	15	14
+42	randint	0 9	8
+42	choice	14	12
+42	random	-	0x1.75b9866c26ca9p-1
+42	randrange1	16	6
+42	randint	0 9	4
+42	choice	15	6
+42	random	-	0x1.fd84376afceb4p-1
+42	randrange1	17	11
+42	randint	0 9	7
+42	choice	16	14
+42	random	-	0x1.efa2187eed7c0p-4
+42	randrange1	18	7
+42	randint	0 9	1
+42	choice	17	10
+42	random	-	0x1.58a014b4db320p-6
+42	randrange1	19	17
+42	randint	0 9	3
+42	choice	18	7
+42	random	-	0x1.d742424593480p-8
+42	randrange1	20	1
+42	randint	0 9	3
+42	choice	19	2
+42	random	-	0x1.cf93364202ab7p-1
+42	randrange1	21	10
+42	randint	0 9	1
+42	choice	20	16
+42	random	-	0x1.e76ef9474a490p-3
+42	randrange1	22	21
+42	randint	0 9	7
+42	choice	21	6
+42	random	-	0x1.1416784877cc1p-1
+42	randrange1	23	18
+42	randint	0 9	9
+42	choice	22	15
+42	random	-	0x1.f1a889c8dcd18p-3
+42	randrange1	24	15
+42	randint	0 9	6
+42	choice	23	6
+42	random	-	0x1.825bc431a0ea0p-4
+42	randrange1	25	21
+42	randint	0 9	6
+42	choice	24	11
+42	random	-	0x1.b1be98349effcp-2
+42	randrange1	26	14
+42	randint	0 9	0
+42	choice	25	21
+42	random	-	0x1.4e91b7befc901p-1
+42	randrange1	27	20
+42	randint	0 9	1
+42	choice	26	1
+42	random	-	0x1.9c48c0dd361a4p-2
+42	randrange1	28	10
+42	randint	0 9	1
+42	choice	27	7
+42	random	-	0x1.88606030b187cp-3
+42	randrange1	29	17
+42	randint	0 9	7
+42	choice	28	4
+42	random	-	0x1.b001bd977c892p-2
+42	randrange1	30	8
+42	randint	0 9	7
+42	choice	29	7
+42	random	-	0x1.bfbc9f7b16c89p-1
+42	randrange1	31	2
+42	randint	0 9	7
+42	choice	30	25
+42	random	-	0x1.b902bff6c8295p-1
+42	randrange1	32	6
+42	randint	0 9	0
+42	choice	31	20
+42	random	-	0x1.ffa1f3a298fe2p-1
+42	randrange1	33	0
+42	randint	0 9	1
+42	choice	32	15
+42	random	-	0x1.549aeb680ac04p-3
+42	randrange1	34	31
+42	randint	0 9	7
+42	choice	33	13
+42	random	-	0x1.bab374d9aaa4ep-1
+42	randrange1	35	3
+42	randint	0 9	2
+42	choice	34	24
+42	random	-	0x1.1a827f0f4cd00p-9
+42	randrange1	36	24
+42	randint	0 9	4
+42	choice	35	29
+42	random	-	0x1.24185fb6251bep-2
+42	randrange1	37	35
+42	randint	0 9	7
+42	choice	36	9
+42	random	-	0x1.84e92c4bf50b4p-3
+42	randrange1	38	13
+42	randint	0 9	0
+42	choice	37	34
+42	random	-	0x1.f35d4afded4e0p-5
+42	randrange1	39	20
+42	randint	0 9	0
+42	choice	38	3
+42	random	-	0x1.2b19535e83b3fp-1
+42	randrange1	40	32
+42	randint	0 9	8
+42	choice	39	10
+42	random	-	0x1.d1f51fd7d66c0p-5
+42	randrange1	41	32
+42	randint	0 9	1
+42	choice	40	11
+42	random	-	0x1.18a9d330a8710p-4
+42	randrange1	42	4
+4180	random	-	0x1.d0b1ed9ba3c2ap-1
+4180	random	-	0x1.9ffdd132260c2p-1
+4180	random	-	0x1.60ec27f494dbap-2
+4180	random	-	0x1.8825752071238p-1
+4180	random	-	0x1.9e2d731476252p-2
+4180	random	-	0x1.5db8f47d1f066p-2
+4180	random	-	0x1.b5e599205bfb0p-2
+4180	random	-	0x1.c6939a4709628p-1
+4180	getrandbits	1	0
+4180	getrandbits	2	0
+4180	getrandbits	5	20
+4180	getrandbits	8	188
+4180	getrandbits	16	16049
+4180	getrandbits	31	1351588050
+4180	getrandbits	32	1923376477
+4180	getrandbits	33	3564098856
+4180	getrandbits	48	145449416068371
+4180	getrandbits	53	3053157091305618
+4180	getrandbits	63	1389040493122694471
+4180	getrandbits	64	7476744475053719383
+4180	randbelow	1	0
+4180	randbelow	2	1
+4180	randbelow	3	1
+4180	randbelow	5	0
+4180	randbelow	10	3
+4180	randbelow	64	49
+4180	randbelow	100	47
+4180	randbelow	1000	123
+4180	randbelow	65537	47405
+4180	randbelow	2147483648	1050541548
+4180	randbelow	2147483649	1227097431
+4180	randbelow	4294967295	3062960925
+4180	randbelow	4294967296	3307368716
+4180	randbelow	8589934599	6686874919
+4180	randbelow	9007199254740993	220483251879558
+4180	randbelow	9223372036854775808	7429760642650194684
+4180	randbelow	18446744073709551615	2589945085198880390
+4180	randrange1	1	0
+4180	randrange1	2	0
+4180	randrange1	3	2
+4180	randrange1	5	2
+4180	randrange1	10	9
+4180	randrange1	64	50
+4180	randrange1	100	79
+4180	randrange1	1000	354
+4180	randrange1	65537	14873
+4180	randrange1	2147483648	194412517
+4180	randrange1	2147483649	1841336366
+4180	randrange1	4294967295	28132500
+4180	randrange1	4294967296	703383409
+4180	randrange1	8589934599	4036730150
+4180	randrange1	9007199254740993	1281111786082296
+4180	randrange1	9223372036854775808	6614853564408441931
+4180	randrange1	18446744073709551615	335979326477488443
+4180	randrange2	0 1	0
+4180	randrange2	0 10	4
+4180	randrange2	-5 5	-2
+4180	randrange2	3 4	3
+4180	randrange2	10 1000	24
+4180	randrange2	-1099511627776 1099511627776	-458805576973
+4180	randrange2	7 8589934592	3376545958
+4180	randrange3	0 10 3	0
+4180	randrange3	5 100 7	54
+4180	randrange3	-10 10 4	2
+4180	randrange3	0 4294967296 1048576	2340421632
+4180	randrange3	1 2 1	1
+4180	randint	0 0	0
+4180	randint	0 1	0
+4180	randint	1 6	4
+4180	randint	-3 3	0
+4180	randint	0 255	158
+4180	randint	100 999	814
+4180	randint	0 4294967296	1359369820
+4180	randint	-1125899906842624 1125899906842624	773837456811829
+4180	choice	1	0
+4180	choice	2	1
+4180	choice	3	0
+4180	choice	7	1
+4180	choice	26	18
+4180	choice	100	1
+4180	choice	1000	764
+4180	uniform	0x0.0p+0 0x1.0000000000000p+0	0x1.6271edb98cfbbp-1
+4180	uniform	-0x1.0000000000000p+0 0x1.0000000000000p+0	-0x1.d0bc5453a845ep-1
+4180	uniform	0x1.0000000000000p-1 0x1.8000000000000p-1	0x1.606a20b0a2805p-1
+4180	uniform	0x1.4000000000000p+3 0x1.4000000000000p+4	0x1.9bba5818bedb6p+3
+4180	uniform	-0x1.e848000000000p+19 0x1.e848000000000p+19	0x1.8086ce2e87142p+19
+4180	uniform	0x1.8000000000000p+1 0x1.8000000000000p+1	0x1.8000000000000p+1
+4180	uniform	0x1.0000000000000p+1 -0x1.0000000000000p+1	0x1.6471aa0b50fcap+0
+4180	randint	0 9	8
+4180	choice	1	0
+4180	random	-	0x1.77ed3e02a2ce4p-3
+4180	randrange1	3	1
+4180	randint	0 9	1
+4180	choice	2	1
+4180	random	-	0x1.8439a8327c542p-2
+4180	randrange1	4	0
+4180	randint	0 9	7
+4180	choice	3	0
+4180	random	-	0x1.92cbec31f9eb5p-1
+4180	randrange1	5	1
+4180	randint	0 9	5
+4180	choice	4	0
+4180	random	-	0x1.9ff926c244cf0p-4
+4180	randrange1	6	3
+4180	randint	0 9	1
+4180	choice	5	0
+4180	random	-	0x1.78cfdca5d4284p-3
+4180	randrange1	7	6
+4180	randint	0 9	7
+4180	choice	6	0
+4180	random	-	0x1.d4622ab745f92p-2
+4180	randrange1	8	1
+4180	randint	0 9	4
+4180	choice	7	4
+4180	random	-	0x1.f7e8aed150a94p-1
+4180	randrange1	9	7
+4180	randint	0 9	8
+4180	choice	8	7
+4180	random	-	0x1.e8c093d795ad2p-2
+4180	randrange1	10	9
+4180	randint	0 9	9
+4180	choice	9	1
+4180	random	-	0x1.5c60dbd2e9021p-1
+4180	randrange1	11	5
+4180	randint	0 9	4
+4180	choice	10	3
+4180	random	-	0x1.a79168e2ba84ap-2
+4180	randrange1	12	2
+4180	randint	0 9	0
+4180	choice	11	8
+4180	random	-	0x1.f1c36fccc3260p-4
+4180	randrange1	13	0
+4180	randint	0 9	3
+4180	choice	12	2
+4180	random	-	0x1.7a923921b6cfep-1
+4180	randrange1	14	11
+4180	randint	0 9	5
+4180	choice	13	9
+4180	random	-	0x1.81ba7ba5962d0p-4
+4180	randrange1	15	4
+4180	randint	0 9	6
+4180	choice	14	10
+4180	random	-	0x1.49efc9a5c394dp-1
+4180	randrange1	16	14
+4180	randint	0 9	4
+4180	choice	15	10
+4180	random	-	0x1.28fa9e500aac0p-2
+4180	randrange1	17	16
+4180	randint	0 9	9
+4180	choice	16	5
+4180	random	-	0x1.6fa8fdb7d52c2p-1
+4180	randrange1	18	1
+4180	randint	0 9	7
+4180	choice	17	5
+4180	random	-	0x1.8e75cbc253874p-3
+4180	randrange1	19	10
+4180	randint	0 9	8
+4180	choice	18	16
+4180	random	-	0x1.9ae150d45db90p-3
+4180	randrange1	20	19
+4180	randint	0 9	9
+4180	choice	19	4
+4180	random	-	0x1.41792b5eb7125p-1
+4180	randrange1	21	7
+4180	randint	0 9	6
+4180	choice	20	8
+4180	random	-	0x1.f159674d5c516p-1
+4180	randrange1	22	17
+4180	randint	0 9	2
+4180	choice	21	3
+4180	random	-	0x1.21b4dc7f54eb0p-5
+4180	randrange1	23	20
+4180	randint	0 9	8
+4180	choice	22	21
+4180	random	-	0x1.4f16f144684f1p-1
+4180	randrange1	24	12
+4180	randint	0 9	9
+4180	choice	23	6
+4180	random	-	0x1.583e84d7a6f00p-1
+4180	randrange1	25	0
+4180	randint	0 9	7
+4180	choice	24	19
+4180	random	-	0x1.6c44602420280p-7
+4180	randrange1	26	25
+4180	randint	0 9	0
+4180	choice	25	15
+4180	random	-	0x1.72af77eaf6690p-5
+4180	randrange1	27	15
+4180	randint	0 9	9
+4180	choice	26	1
+4180	random	-	0x1.a1827f9db814ap-1
+4180	randrange1	28	18
+4180	randint	0 9	3
+4180	choice	27	5
+4180	random	-	0x1.e9ab24769a77ep-2
+4180	randrange1	29	13
+4180	randint	0 9	8
+4180	choice	28	27
+4180	random	-	0x1.5bdeb2b87acd8p-1
+4180	randrange1	30	20
+4180	randint	0 9	7
+4180	choice	29	5
+4180	random	-	0x1.e5a20db66fd51p-1
+4180	randrange1	31	25
+4180	randint	0 9	7
+4180	choice	30	16
+4180	random	-	0x1.b1c1524357b10p-2
+4180	randrange1	32	14
+4180	randint	0 9	6
+4180	choice	31	15
+4180	random	-	0x1.6729fc62f8076p-2
+4180	randrange1	33	7
+4180	randint	0 9	3
+4180	choice	32	13
+4180	random	-	0x1.53affd488cb5cp-1
+4180	randrange1	34	17
+4180	randint	0 9	4
+4180	choice	33	31
+4180	random	-	0x1.6b7b23d19816ap-1
+4180	randrange1	35	7
+4180	randint	0 9	0
+4180	choice	34	17
+4180	random	-	0x1.d46b864ec26f4p-3
+4180	randrange1	36	20
+4180	randint	0 9	0
+4180	choice	35	0
+4180	random	-	0x1.f01be7aeb7004p-2
+4180	randrange1	37	12
+4180	randint	0 9	8
+4180	choice	36	9
+4180	random	-	0x1.c7f624d0a79c1p-1
+4180	randrange1	38	25
+4180	randint	0 9	2
+4180	choice	37	0
+4180	random	-	0x1.26e398982ebb0p-5
+4180	randrange1	39	35
+4180	randint	0 9	0
+4180	choice	38	32
+4180	random	-	0x1.46bf6b6981360p-5
+4180	randrange1	40	20
+4180	randint	0 9	2
+4180	choice	39	9
+4180	random	-	0x1.ecf19ee6e01d3p-1
+4180	randrange1	41	15
+4180	randint	0 9	8
+4180	choice	40	22
+4180	random	-	0x1.7c707ce977f3ap-1
+4180	randrange1	42	28
+1000	random	-	0x1.8e01b09b745dfp-1
+1000	random	-	0x1.56f36030a9ebep-1
+1000	random	-	0x1.961368c987188p-4
+1000	random	-	0x1.69711a080e6a2p-2
+1000	random	-	0x1.df23351537986p-2
+1000	random	-	0x1.11c2113ea4035p-1
+1000	random	-	0x1.f4e4ecdbff999p-1
+1000	random	-	0x1.0ae2c638c92c4p-3
+1000	getrandbits	1	1
+1000	getrandbits	2	0
+1000	getrandbits	5	11
+1000	getrandbits	8	173
+1000	getrandbits	16	32036
+1000	getrandbits	31	2105725966
+1000	getrandbits	32	871930799
+1000	getrandbits	33	7219762326
+1000	getrandbits	48	64082486069634
+1000	getrandbits	53	4125873566778531
+1000	getrandbits	63	375597828579028949
+1000	getrandbits	64	17972474529166179821
+1000	randbelow	1	0
+1000	randbelow	2	0
+1000	randbelow	3	1
+1000	randbelow	5	3
+1000	randbelow	10	3
+1000	randbelow	64	2
+1000	randbelow	100	97
+1000	randbelow	1000	853
+1000	randbelow	65537	61406
+1000	randbelow	2147483648	936991130
+1000	randbelow	2147483649	756696234
+1000	randbelow	4294967295	3858919325
+1000	randbelow	4294967296	467531723
+1000	randbelow	8589934599	4983294789
+1000	randbelow	9007199254740993	18692096504063
+1000	randbelow	9223372036854775808	4735663955356350134
+1000	randbelow	18446744073709551615	9566216307859261163
+1000	randrange1	1	0
+1000	randrange1	2	0
+1000	randrange1	3	1
+1000	randrange1	5	3
+1000	randrange1	10	5
+1000	randrange1	64	29
+1000	randrange1	100	29
+1000	randrange1	1000	365
+1000	randrange1	65537	63673
+1000	randrange1	2147483648	514111928
+1000	randrange1	2147483649	1261891182
+1000	randrange1	4294967295	1615173287
+1000	randrange1	4294967296	1967974671
+1000	randrange1	8589934599	5499225740
+1000	randrange1	9007199254740993	984634188809575
+1000	randrange1	9223372036854775808	8296961558954976514
+1000	randrange1	18446744073709551615	13141272195255237256
+1000	randrange2	0 1	0
+1000	randrange2	0 10	3
+1000	randrange2	-5 5	-1
+1000	randrange2	3 4	3
+1000	randrange2	10 1000	943
+1000	randrange2	-1099511627776 1099511627776	531971973171
+1000	randrange2	7 8589934592	542820890
+1000	randrange3	0 10 3	3
+1000	randrange3	5 100 7	75
+1000	randrange3	-10 10 4	6
+1000	randrange3	0 4294967296 1048576	2841640960
+1000	randrange3	1 2 1	1
+1000	randint	0 0	0
+1000	randint	0 1	1
+1000	randint	1 6	6
+1000	randint	-3 3	0
+1000	randint	0 255	103
+1000	randint	100 999	992
+1000	randint	0 4294967296	3543032315
+1000	randint	-1125899906842624 1125899906842624	741667534134708
+1000	choice	1	0
+1000	choice	2	0
+1000	choice	3	2
+1000	choice	7	4
+1000	choice	26	22
+1000	choice	100	21
+1000	choice	1000	101
+1000	uniform	0x0.0p+0 0x1.0000000000000p+0	0x1.f1dda4b438bd4p-2
+1000	uniform	-0x1.0000000000000p+0 0x1.0000000000000p+0	0x1.cbcc57cefff9cp-1
+1000	uniform	0x1.0000000000000p-1 0x1.8000000000000p-1	0x1.3bedaf9602476p-1
+1000	uniform	0x1.4000000000000p+3 0x1.4000000000000p+4	0x1.beebe7bcc548cp+3
+1000	uniform	-0x1.e848000000000p+19 0x1.e848000000000p+19	0x1.98fda641e75bap+19
+1000	uniform	0x1.8000000000000p+1 0x1.8000000000000p+1	0x1.8000000000000p+1
+1000	uniform	0x1.0000000000000p+1 -0x1.0000000000000p+1	-0x1.c1bdd172ac1a0p+0
+1000	randint	0 9	0
+1000	choice	1	0
+1000	random	-	0x1.b883310ce87d1p-1
+1000	randrange1	3	0
+1000	randint	0 9	1
+1000	choice	2	1
+1000	random	-	0x1.999457e1eda9cp-3
+1000	randrange1	4	1
+1000	randint	0 9	1
+1000	choice	3	0
+1000	random	-	0x1.10ebd18c8287cp-3
+1000	randrange1	5	2
+1000	randint	0 9	3
+1000	choice	4	2
+1000	random	-	0x1.a31a477404300p-4
+1000	randrange1	6	1
+1000	randint	0 9	0
+1000	choice	5	1
+1000	random	-	0x1.3d7fafc426924p-3
+1000	randrange1	7	5
+1000	randint	0 9	5
+1000	choice	6	4
+1000	random	-	0x1.b721c54ac9487p-1
+1000	randrange1	8	1
+1000	randint	0 9	7
+1000	choice	7	2
+1000	random	-	0x1.6fc987ce632cap-1
+1000	randrange1	9	3
+1000	randint	0 9	4
+1000	choice	8	0
+1000	random	-	0x1.3d9d458145452p-1
+1000	randrange1	10	3
+1000	randint	0 9	2
+1000	choice	9	8
+1000	random	-	0x1.0b5642dc13896p-1
+1000	randrange1	11	3
+1000	randint	0 9	7
+1000	choice	10	2
+1000	random	-	0x1.917640d0eb240p-1
+1000	randrange1	12	8
+1000	randint	0 9	6
+1000	choice	11	0
+1000	random	-	0x1.4e742678196d1p-1
+1000	randrange1	13	0
+1000	randint	0 9	7
+1000	choice	12	11
+1000	random	-	0x1.36499383f9da0p-1
+1000	randrange1	14	10
+1000	randint	0 9	6
+1000	choice	13	1
+1000	random	-	0x1.fefda0acd227bp-1
+1000	randrange1	15	7
+1000	randint	0 9	4
+1000	choice	14	11
+1000	random	-	0x1.46c379cdfdbb2p-1
+1000	randrange1	16	0
+1000	randint	0 9	6
+1000	choice	15	1
+1000	random	-	0x1.bb800d387a7bfp-1
+1000	randrange1	17	9
+1000	randint	0 9	3
+1000	choice	16	10
+1000	random	-	0x1.a42ccd8ebd268p-1
+1000	randrange1	18	10
+1000	randint	0 9	3
+1000	choice	17	0
+1000	random	-	0x1.c94df0ef28254p-3
+1000	randrange1	19	18
+1000	randint	0 9	9
+1000	choice	18	4
+1000	random	-	0x1.38e4ca2e3a070p-5
+1000	randrange1	20	15
+1000	randint	0 9	7
+1000	choice	19	4
+1000	random	-	0x1.bf8f7e7e33bc8p-1
+1000	randrange1	21	20
+1000	randint	0 9	9
+1000	choice	20	4
+1000	random	-	0x1.734830ad53f89p-1
+1000	randrange1	22	12
+1000	randint	0 9	6
+1000	choice	21	6
+1000	random	-	0x1.34430aa693914p-1
+1000	randrange1	23	7
+1000	randint	0 9	5
+1000	choice	22	3
+1000	random	-	0x1.04ae3fa80b78ap-2
+1000	randrange1	24	12
+1000	randint	0 9	5
+1000	choice	23	15
+1000	random	-	0x1.bc0fda4ee965ap-2
+1000	randrange1	25	6
+1000	randint	0 9	2
+1000	choice	24	4
+1000	random	-	0x1.293775de4c1dcp-2
+1000	randrange1	26	20
+1000	randint	0 9	6
+1000	choice	25	9
+1000	random	-	0x1.fe8bc187b1ad0p-4
+1000	randrange1	27	8
+1000	randint	0 9	2
+1000	choice	26	14
+1000	random	-	0x1.40d04619ef6a7p-1
+1000	randrange1	28	5
+1000	randint	0 9	7
+1000	choice	27	7
+1000	random	-	0x1.0dfe43e9b44b4p-2
+1000	randrange1	29	27
+1000	randint	0 9	4
+1000	choice	28	17
+1000	random	-	0x1.36608eb115238p-4
+1000	randrange1	30	23
+1000	randint	0 9	8
+1000	choice	29	25
+1000	random	-	0x1.0bc67876d0c7dp-1
+1000	randrange1	31	2
+1000	randint	0 9	2
+1000	choice	30	4
+1000	random	-	0x1.7d1d6f9ea34f4p-1
+1000	randrange1	32	28
+1000	randint	0 9	8
+1000	choice	31	22
+1000	random	-	0x1.6890cba2afe6ap-1
+1000	randrange1	33	9
+1000	randint	0 9	3
+1000	choice	32	8
+1000	random	-	0x1.8c54161b13fc8p-1
+1000	randrange1	34	27
+1000	randint	0 9	0
+1000	choice	33	19
+1000	random	-	0x1.eec8056d1bbddp-1
+1000	randrange1	35	4
+1000	randint	0 9	1
+1000	choice	34	25
+1000	random	-	0x1.53509b3330ab7p-1
+1000	randrange1	36	33
+1000	randint	0 9	8
+1000	choice	35	13
+1000	random	-	0x1.d65df8afd1130p-2
+1000	randrange1	37	24
+1000	randint	0 9	8
+1000	choice	36	33
+1000	random	-	0x1.a4413abb06dcap-2
+1000	randrange1	38	0
+1000	randint	0 9	7
+1000	choice	37	18
+1000	random	-	0x1.cab997249d84ep-2
+1000	randrange1	39	12
+1000	randint	0 9	3
+1000	choice	38	4
+1000	random	-	0x1.6cc6eba50bfa6p-1
+1000	randrange1	40	2
+1000	randint	0 9	0
+1000	choice	39	16
+1000	random	-	0x1.c0e4a170aa510p-1
+1000	randrange1	41	8
+1000	randint	0 9	0
+1000	choice	40	2
+1000	random	-	0x1.81182eff66b92p-1
+1000	randrange1	42	14
+1001	random	-	0x1.97e2a2bb6dfc7p-1
+1001	random	-	0x1.e0441f0ae5510p-5
+1001	random	-	0x1.853e25ccac9f2p-1
+1001	random	-	0x1.b9b44dfc757bfp-1
+1001	random	-	0x1.75dbc31c76ea0p-4
+1001	random	-	0x1.ce137d1825cebp-1
+1001	random	-	0x1.9260f7ca41193p-1
+1001	random	-	0x1.a070a25c69d78p-2
+1001	getrandbits	1	0
+1001	getrandbits	2	2
+1001	getrandbits	5	20
+1001	getrandbits	8	198
+1001	getrandbits	16	26274
+1001	getrandbits	31	1677574038
+1001	getrandbits	32	2457197700
+1001	getrandbits	33	5150015396
+1001	getrandbits	48	14280247542374
+1001	getrandbits	53	6639096153239425
+1001	getrandbits	63	6534633517618783656
+1001	getrandbits	64	17011079192972907866
+1001	randbelow	1	0
+1001	randbelow	2	0
+1001	randbelow	3	2
+1001	randbelow	5	4
+1001	randbelow	10	2
+1001	randbelow	64	2
+1001	randbelow	100	72
+1001	randbelow	1000	898
+1001	randbelow	65537	13237
+1001	randbelow	2147483648	1746482552
+1001	randbelow	2147483649	556535786
+1001	randbelow	4294967295	428025716
+1001	randbelow	4294967296	1090047490
+1001	randbelow	8589934599	1683686154
+1001	randbelow	9007199254740993	6279574216122281
+1001	randbelow	9223372036854775808	7374407858093844730
+1001	randbelow	18446744073709551615	2750234780037896784
+1001	randrange1	1	0
+1001	randrange1	2	0
+1001	randrange1	3	0
+1001	randrange1	5	3
+1001	randrange1	10	9
+1001	randrange1	64	43
+1001	randrange1	100	25
+1001	randrange1	1000	864
+1001	randrange1	65537	18061
+1001	randrange1	2147483648	1905462669
+1001	randrange1	2147483649	936418961
+1001	randrange1	4294967295	2466071674
+1001	randrange1	4294967296	165327925
+1001	randrange1	8589934599	5885484450
+1001	randrange1	9007199254740993	3915467693120285
+1001	randrange1	9223372036854775808	4315941524360032622
+1001	randrange1	18446744073709551615	10900390389728275627
+1001	randrange2	0 1	0
+1001	randrange2	0 10	7
+1001	randrange2	-5 5	-5
+1001	randrange2	3 4	3
+1001	randrange2	10 1000	66
+1001	randrange2	-1099511627776 1099511627776	-534119147347
+1001	randrange2	7 8589934592	633037589
+1001	randrange3	0 10 3	9
+1001	randrange3	5 100 7	75
+1001	randrange3	-10 10 4	-2
+1001	randrange3	0 4294967296 1048576	2220883968
+1001	randrange3	1 2 1	1
+1001	randint	0 0	0
+1001	randint	0 1	0
+1001	randint	1 6	1
+1001	randint	-3 3	0
+1001	randint	0 255	103
+1001	randint	100 999	951
+1001	randint	0 4294967296	3845846344
+1001	randint	-1125899906842624 1125899906842624	-819311793200767
+1001	choice	1	0
+1001	choice	2	1
+1001	choice	3	1
+1001	choice	7	0
+1001	choice	26	25
+1001	choice	100	59
+1001	choice	1000	258
+1001	uniform	0x0.0p+0 0x1.0000000000000p+0	0x1.9ad85b39ac8b4p-1
+1001	uniform	-0x1.0000000000000p+0 0x1.0000000000000p+0	0x1.386c1e2a42800p-1
+1001	uniform	0x1.0000000000000p-1 0x1.8000000000000p-1	0x1.3ea939064057dp-1
+1001	uniform	0x1.4000000000000p+3 0x1.4000000000000p+4	0x1.a093233418e1ep+3
+1001	uniform	-0x1.e848000000000p+19 0x1.e848000000000p+19	0x1.65d5defde4c70p+19
+1001	uniform	0x1.8000000000000p+1 0x1.8000000000000p+1	0x1.8000000000000p+1
+1001	uniform	0x1.0000000000000p+1 -0x1.0000000000000p+1	0x1.210930977489ap+0
+1001	randint	0 9	1
+1001	choice	1	0
+1001	random	-	0x1.026df280d9c88p-3
+1001	randrange1	3	0
+1001	randint	0 9	1
+1001	choice	2	0
+1001	random	-	0x1.9172577cd4008p-1
+1001	randrange1	4	2
+1001	randint	0 9	8
+1001	choice	3	1
+1001	random	-	0x1.00e70a38fb150p-4
+1001	randrange1	5	0
+1001	randint	0 9	1
+1001	choice	4	0
+1001	random	-	0x1.bd096aae51867p-1
+1001	randrange1	6	1
+1001	randint	0 9	1
+1001	choice	5	1
+1001	random	-	0x1.0671c15de2a99p-1
+1001	randrange1	7	3
+1001	randint	0 9	8
+1001	choice	6	4
+1001	random	-	0x1.bfe0e007d4766p-1
+1001	randrange1	8	7
+1001	randint	0 9	0
+1001	choice	7	1
+1001	random	-	0x1.c7b8a4d54d6f1p-1
+1001	randrange1	9	8
+1001	randint	0 9	8
+1001	choice	8	0
+1001	random	-	0x1.52b5b137b3948p-1
+1001	randrange1	10	1
+1001	randint	0 9	1
+1001	choice	9	7
+1001	random	-	0x1.ed4be433ec998p-3
+1001	randrange1	11	10
+1001	randint	0 9	7
+1001	choice	10	2
+1001	random	-	0x1.1f580398ac950p-3
+1001	randrange1	12	1
+1001	randint	0 9	5
+1001	choice	11	4
+1001	random	-	0x1.7a5cb12779baap-1
+1001	randrange1	13	4
+1001	randint	0 9	7
+1001	choice	12	10
+1001	random	-	0x1.36e14fda40210p-4
+1001	randrange1	14	12
+1001	randint	0 9	7
+1001	choice	13	1
+1001	random	-	0x1.072ea324dadf4p-2
+1001	randrange1	15	14
+1001	randint	0 9	6
+1001	choice	14	11
+1001	random	-	0x1.dd867383cd048p-2
+1001	randrange1	16	5
+1001	randint	0 9	6
+1001	choice	15	2
+1001	random	-	0x1.e3faaac31f2c0p-2
+1001	randrange1	17	8
+1001	randint	0 9	3
+1001	choice	16	3
+1001	random	-	0x1.c23e807d8a700p-1
+1001	randrange1	18	16
+1001	randint	0 9	9
+1001	choice	17	11
+1001	random	-	0x1.7168babd5b7b2p-1
+1001	randrange1	19	17
+1001	randint	0 9	8
+1001	choice	18	15
+1001	random	-	0x1.e00e3395657a2p-2
+1001	randrange1	20	16
+1001	randint	0 9	2
+1001	choice	19	6
+1001	random	-	0x1.15b01a09af834p-1
+1001	randrange1	21	8
+1001	randint	0 9	0
+1001	choice	20	8
+1001	random	-	0x1.8fa77bdaddcbcp-2
+1001	randrange1	22	0
+1001	randint	0 9	1
+1001	choice	21	19
+1001	random	-	0x1.bce1276b76e4fp-1
+1001	randrange1	23	17
+1001	randint	0 9	7
+1001	choice	22	9
+1001	random	-	0x1.d74c65268a7f4p-1
+1001	randrange1	24	8
+1001	randint	0 9	5
+1001	choice	23	2
+1001	random	-	0x1.1f7339007d2dfp-1
+1001	randrange1	25	9
+1001	randint	0 9	8
+1001	choice	24	23
+1001	random	-	0x1.6be10cfac1390p-1
+1001	randrange1	26	14
+1001	randint	0 9	2
+1001	choice	25	12
+1001	random	-	0x1.25e7824c123f8p-2
+1001	randrange1	27	5
+1001	randint	0 9	3
+1001	choice	26	0
+1001	random	-	0x1.0f89a99126938p-1
+1001	randrange1	28	23
+1001	randint	0 9	6
+1001	choice	27	11
+1001	random	-	0x1.debd3a0fe1eb6p-2
+1001	randrange1	29	19
+1001	randint	0 9	0
+1001	choice	28	19
+1001	random	-	0x1.aec9f07ac2248p-2
+1001	randrange1	30	6
+1001	randint	0 9	6
+1001	choice	29	26
+1001	random	-	0x1.a55c875bff0c8p-3
+1001	randrange1	31	23
+1001	randint	0 9	7
+1001	choice	30	3
+1001	random	-	0x1.3f084a6a4dcaep-1
+1001	randrange1	32	15
+1001	randint	0 9	6
+1001	choice	31	16
+1001	random	-	0x1.64a85db77ae10p-1
+1001	randrange1	33	28
+1001	randint	0 9	1
+1001	choice	32	0
+1001	random	-	0x1.ca9434d02a9dcp-2
+1001	randrange1	34	6
+1001	randint	0 9	7
+1001	choice	33	5
+1001	random	-	0x1.3b93dd0b768b3p-1
+1001	randrange1	35	2
+1001	randint	0 9	1
+1001	choice	34	22
+1001	random	-	0x1.a20e361548650p-5
+1001	randrange1	36	11
+1001	randint	0 9	5
+1001	choice	35	12
+1001	random	-	0x1.3c553d72b6364p-1
+1001	randrange1	37	4
+1001	randint	0 9	8
+1001	choice	36	19
+1001	random	-	0x1.2f876ec5efcc1p-1
+1001	randrange1	38	2
+1001	randint	0 9	2
+1001	choice	37	11
+1001	random	-	0x1.a475b545fd5e6p-1
+1001	randrange1	39	31
+1001	randint	0 9	5
+1001	choice	38	10
+1001	random	-	0x1.76da5894f48d8p-1
+1001	randrange1	40	18
+1001	randint	0 9	9
+1001	choice	39	6
+1001	random	-	0x1.ca1325ded74b5p-1
+1001	randrange1	41	33
+1001	randint	0 9	4
+1001	choice	40	36
+1001	random	-	0x1.f019d6d9ccb53p-1
+1001	randrange1	42	24
+1049	random	-	0x1.ff2aef2b81b82p-1
+1049	random	-	0x1.5766cca579cfdp-1
+1049	random	-	0x1.d6a4c99cf0edap-1
+1049	random	-	0x1.965fd47940e54p-1
+1049	random	-	0x1.fe9a80f3fdc50p-5
+1049	random	-	0x1.e9c38e2ac54f2p-2
+1049	random	-	0x1.cd0e77e3375ebp-1
+1049	random	-	0x1.0a94a3ca257b6p-2
+1049	getrandbits	1	0
+1049	getrandbits	2	0
+1049	getrandbits	5	0
+1049	getrandbits	8	23
+1049	getrandbits	16	7478
+1049	getrandbits	31	2020125524
+1049	getrandbits	32	1319713569
+1049	getrandbits	33	506657308
+1049	getrandbits	48	58720515022284
+1049	getrandbits	53	3123111328308177
+1049	getrandbits	63	5773657279724582145
+1049	getrandbits	64	15000076292165129099
+1049	randbelow	1	0
+1049	randbelow	2	0
+1049	randbelow	3	1
+1049	randbelow	5	4
+1049	randbelow	10	8
+1049	randbelow	64	13
+1049	randbelow	100	70
+1049	randbelow	1000	498
+1049	randbelow	65537	27967
+1049	randbelow	2147483648	472958638
+1049	randbelow	2147483649	1599950401
+1049	randbelow	4294967295	2593244001
+1049	randbelow	4294967296	4185804430
+1049	randbelow	8589934599	7403533151
+1049	randbelow	9007199254740993	2132627413063609
+1049	randbelow	9223372036854775808	2444139616396763451
+1049	randbelow	18446744073709551615	6100903508764628072
+1049	randrange1	1	0
+1049	randrange1	2	1
+1049	randrange1	3	2
+1049	randrange1	5	2
+1049	randrange1	10	9
+1049	randrange1	64	2
+1049	randrange1	100	34
+1049	randrange1	1000	162
+1049	randrange1	65537	40732
+1049	randrange1	2147483648	995924297
+1049	randrange1	2147483649	1063876346
+1049	randrange1	4294967295	1493211364
+1049	randrange1	4294967296	770789400
+1049	randrange1	8589934599	1566290083
+1049	randrange1	9007199254740993	1583346450905072
+1049	randrange1	9223372036854775808	9128518905956229497
+1049	randrange1	18446744073709551615	6442516777079149514
+1049	randrange2	0 1	0
+1049	randrange2	0 10	9
+1049	randrange2	-5 5	4
+1049	randrange2	3 4	3
+1049	randrange2	10 1000	760
+1049	randrange2	-1099511627776 1099511627776	-9696318603
+1049	randrange2	7 8589934592	4987164800
+1049	randrange3	0 10 3	3
+1049	randrange3	5 100 7	5
+1049	randrange3	-10 10 4	-2
+1049	randrange3	0 4294967296 1048576	1466957824
+1049	randrange3	1 2 1	1
+1049	randint	0 0	0
+1049	randint	0 1	1
+1049	randint	1 6	5
+1049	randint	-3 3	1
+1049	randint	0 255	10
+1049	randint	100 999	891
+1049	randint	0 4294967296	2277368617
+1049	randint	-1125899906842624 1125899906842624	580423642152246
+1049	choice	1	0
+1049	choice	2	1
+1049	choice	3	0
+1049	choice	7	4
+1049	choice	26	7
+1049	choice	100	27
+1049	choice	1000	451
+1049	uniform	0x0.0p+0 0x1.0000000000000p+0	0x1.d842d3bfe872cp-3
+1049	uniform	-0x1.0000000000000p+0 0x1.0000000000000p+0	0x1.c8df835386694p-2
+1049	uniform	0x1.0000000000000p-1 0x1.8000000000000p-1	0x1.4a2ddeabd8c58p-1
+1049	uniform	0x1.4000000000000p+3 0x1.4000000000000p+4	0x1.2fe044d47f8e3p+4
+1049	uniform	-0x1.e848000000000p+19 0x1.e848000000000p+19	0x1.650281ea499e0p+15
+1049	uniform	0x1.8000000000000p+1 0x1.8000000000000p+1	0x1.8000000000000p+1
+1049	uniform	0x1.0000000000000p+1 -0x1.0000000000000p+1	0x1.81593b322e32cp+0
+1049	randint	0 9	0
+1049	choice	1	0
+1049	random	-	0x1.1b0795ecacde8p-1
+1049	randrange1	3	2
+1049	randint	0 9	2
+1049	choice	2	1
+1049	random	-	0x1.4580a1e8b0404p-2
+1049	randrange1	4	2
+1049	randint	0 9	5
+1049	choice	3	0
+1049	random	-	0x1.efe93ffa29ddep-2
+1049	randrange1	5	0
+1049	randint	0 9	8
+1049	choice	4	1
+1049	random	-	0x1.b3395056c215cp-3
+1049	randrange1	6	0
+1049	randint	0 9	6
+1049	choice	5	1
+1049	random	-	0x1.05cb503ee335fp-1
+1049	randrange1	7	3
+1049	randint	0 9	6
+1049	choice	6	3
+1049	random	-	0x1.634c1cff19e24p-2
+1049	randrange1	8	2
+1049	randint	0 9	4
+1049	choice	7	3
+1049	random	-	0x1.7ceda2afeac40p-4
+1049	randrange1	9	7
+1049	randint	0 9	1
+1049	choice	8	5
+1049	random	-	0x1.663c0241e18d1p-1
+1049	randrange1	10	7
+1049	randint	0 9	8
+1049	choice	9	4
+1049	random	-	0x1.5d428e7ed1c40p-4
+1049	randrange1	11	10
+1049	randint	0 9	3
+1049	choice	10	2
+1049	random	-	0x1.7872feb7dd868p-2
+1049	randrange1	12	5
+1049	randint	0 9	6
+1049	choice	11	5
+1049	random	-	0x1.98e6e4a187d18p-2
+1049	randrange1	13	12
+1049	randint	0 9	7
+1049	choice	12	9
+1049	random	-	0x1.ee387bb016458p-1
+1049	randrange1	14	3
+1049	randint	0 9	5
+1049	choice	13	6
+1049	random	-	0x1.9fde7b064a7c4p-3
+1049	randrange1	15	14
+1049	randint	0 9	3
+1049	choice	14	3
+1049	random	-	0x1.44fa6f2c23f9bp-1
+1049	randrange1	16	0
+1049	randint	0 9	3
+1049	choice	15	7
+1049	random	-	0x1.6c5a2e4484178p-2
+1049	randrange1	17	5
+1049	randint	0 9	0
+1049	choice	16	13
+1049	random	-	0x1.d8e5c2a2d5c93p-1
+1049	randrange1	18	17
+1049	randint	0 9	1
+1049	choice	17	16
+1049	random	-	0x1.c4b47e772b04bp-1
+1049	randrange1	19	3
+1049	randint	0 9	0
+1049	choice	18	12
+1049	random	-	0x1.b31ed5e054392p-1
+1049	randrange1	20	16
+1049	randint	0 9	2
+1049	choice	19	14
+1049	random	-	0x1.51a0e28ad15b8p-3
+1049	randrange1	21	3
+1049	randint	0 9	3
+1049	choice	20	15
+1049	random	-	0x1.2487ff8eb5d44p-2
+1049	randrange1	22	15
+1049	randint	0 9	2
+1049	choice	21	0
+1049	random	-	0x1.789cef9aed9a6p-1
+1049	randrange1	23	10
+1049	randint	0 9	2
+1049	choice	22	17
+1049	random	-	0x1.7fc1354baebbcp-3
+1049	randrange1	24	23
+1049	randint	0 9	2
+1049	choice	23	6
+1049	random	-	0x1.811df27c15a90p-1
+1049	randrange1	25	15
+1049	randint	0 9	7
+1049	choice	24	7
+1049	random	-	0x1.eb482253beaa4p-3
+1049	randrange1	26	9
+1049	randint	0 9	4
+1049	choice	25	0
+1049	random	-	0x1.7541d481f4b22p-1
+1049	randrange1	27	16
+1049	randint	0 9	9
+1049	choice	26	24
+1049	random	-	0x1.33f9ed831e252p-2
+1049	randrange1	28	14
+1049	randint	0 9	3
+1049	choice	27	25
+1049	random	-	0x1.5b6a89267bf35p-1
+1049	randrange1	29	23
+1049	randint	0 9	3
+1049	choice	28	0
+1049	random	-	0x1.253accda8916ep-2
+1049	randrange1	30	8
+1049	randint	0 9	1
+1049	choice	29	28
+1049	random	-	0x1.9efdd05a9afd2p-2
+1049	randrange1	31	25
+1049	randint	0 9	0
+1049	choice	30	23
+1049	random	-	0x1.d250a2933933cp-1
+1049	randrange1	32	8
+1049	randint	0 9	8
+1049	choice	31	25
+1049	random	-	0x1.4b8991d12cf54p-1
+1049	randrange1	33	25
+1049	randint	0 9	9
+1049	choice	32	19
+1049	random	-	0x1.bf1f6ad918938p-1
+1049	randrange1	34	32
+1049	randint	0 9	6
+1049	choice	33	28
+1049	random	-	0x1.5c555bcd6a5f0p-5
+1049	randrange1	35	11
+1049	randint	0 9	5
+1049	choice	34	19
+1049	random	-	0x1.22d59be595e49p-1
+1049	randrange1	36	30
+1049	randint	0 9	1
+1049	choice	35	20
+1049	random	-	0x1.4642862c2f494p-3
+1049	randrange1	37	22
+1049	randint	0 9	6
+1049	choice	36	5
+1049	random	-	0x1.0cf5d4f519c00p-8
+1049	randrange1	38	14
+1049	randint	0 9	7
+1049	choice	37	35
+1049	random	-	0x1.009e8099d5d4cp-3
+1049	randrange1	39	32
+1049	randint	0 9	6
+1049	choice	38	30
+1049	random	-	0x1.e9aa982a8e915p-1
+1049	randrange1	40	36
+1049	randint	0 9	5
+1049	choice	39	13
+1049	random	-	0x1.b984147bfa43ep-1
+1049	randrange1	41	33
+1049	randint	0 9	6
+1049	choice	40	25
+1049	random	-	0x1.ea3e12a72adf0p-3
+1049	randrange1	42	29
+65535	random	-	0x1.2f7c628558d10p-5
+65535	random	-	0x1.b04cdbd1775b7p-1
+65535	random	-	0x1.c3037c5d8c76ep-2
+65535	random	-	0x1.00dd1d0eb219cp-3
+65535	random	-	0x1.d8d41ce90a600p-1
+65535	random	-	0x1.ac68ddfa70a80p-2
+65535	random	-	0x1.ca5ca29e6df78p-4
+65535	random	-	0x1.44a1ca0fe94b2p-2
+65535	getrandbits	1	0
+65535	getrandbits	2	2
+65535	getrandbits	5	11
+65535	getrandbits	8	91
+65535	getrandbits	16	5972
+65535	getrandbits	31	1542821093
+65535	getrandbits	32	3249557348
+65535	getrandbits	33	4680230926
+65535	getrandbits	48	55073049215785
+65535	getrandbits	53	6975104681769398
+65535	getrandbits	63	6061038321551450464
+65535	getrandbits	64	10781793401177477304
+65535	randbelow	1	0
+65535	randbelow	2	1
+65535	randbelow	3	1
+65535	randbelow	5	1
+65535	randbelow	10	0
+65535	randbelow	64	50
+65535	randbelow	100	53
+65535	randbelow	1000	618
+65535	randbelow	65537	51884
+65535	randbelow	2147483648	771471332
+65535	randbelow	2147483649	1997102504
+65535	randbelow	4294967295	1436935036
+65535	randbelow	4294967296	3863016551
+65535	randbelow	8589934599	3679832971
+65535	randbelow	9007199254740993	3409903327242559
+65535	randbelow	9223372036854775808	5370456862025956313
+65535	randbelow	18446744073709551615	2285806951437715229
+65535	randrange1	1	0
+65535	randrange1	2	1
+65535	randrange1	3	2
+65535	randrange1	5	2
+65535	randrange1	10	2
+65535	randrange1	64	54
+65535	randrange1	100	16
+65535	randrange1	1000	453
+65535	randrange1	65537	63399
+65535	randrange1	2147483648	1111956723
+65535	randrange1	2147483649	729848129
+65535	randrange1	4294967295	179592724
+65535	randrange1	4294967296	1793537083
+65535	randrange1	8589934599	7430227997
+65535	randrange1	9007199254740993	3458484422208573
+65535	randrange1	9223372036854775808	8016492846127672502
+65535	randrange1	18446744073709551615	5283949187787084724
+65535	randrange2	0 1	0
+65535	randrange2	0 10	4
+65535	randrange2	-5 5	-2
+65535	randrange2	3 4	3
+65535	randrange2	10 1000	239
+65535	randrange2	-1099511627776 1099511627776	837688892999
+65535	randrange2	7 8589934592	1188823258
+65535	randrange3	0 10 3	9
+65535	randrange3	5 100 7	40
+65535	randrange3	-10 10 4	-6
+65535	randrange3	0 4294967296 1048576	2110783488
+65535	randrange3	1 2 1	1
+65535	randint	0 0	0
+65535	randint	0 1	0
+65535	randint	1 6	1
+65535	randint	-3 3	0
+65535	randint	0 255	186
+65535	randint	100 999	743
+65535	randint	0 4294967296	114463757
+65535	randint	-1125899906842624 1125899906842624	1092237443411885
+65535	choice	1	0
+65535	choice	2	1
+65535	choice	3	1
+65535	choice	7	5
+65535	choice	26	23
+65535	choice	100	90
+65535	choice	1000	682
+65535	uniform	0x0.0p+0 0x1.0000000000000p+0	0x1.5fc9c7fbed8eap-2
+65535	uniform	-0x1.0000000000000p+0 0x1.0000000000000p+0	-0x1.f0bc0678a4ed4p-2
+65535	uniform	0x1.0000000000000p-1 0x1.8000000000000p-1	0x1.72d5d8cbc9ecdp-1
+65535	uniform	0x1.4000000000000p+3 0x1.4000000000000p+4	0x1.e63e93fe46bf6p+3
+65535	uniform	-0x1.e848000000000p+19 0x1.e848000000000p+19	-0x1.1b1d09d4e80b8p+19
+65535	uniform	0x1.8000000000000p+1 0x1.8000000000000p+1	0x1.8000000000000p+1
+65535	uniform	0x1.0000000000000p+1 -0x1.0000000000000p+1	-0x1.184c2ca81aa5ap+0
+65535	randint	0 9	7
+65535	choice	1	0
+65535	random	-	0x1.a4133aad4d680p-6
+65535	randrange1	3	2
+65535	randint	0 9	3
+65535	choice	2	0
+65535	random	-	0x1.c4794fa58c11ap-1
+65535	randrange1	4	3
+65535	randint	0 9	2
+65535	choice	3	0
+65535	random	-	0x1.ac06e45073eb8p-1
+65535	randrange1	5	1
+65535	randint	0 9	0
+65535	choice	4	2
+65535	random	-	0x1.f9107921de2b6p-2
+65535	randrange1	6	3
+65535	randint	0 9	2
+65535	choice	5	2
+65535	random	-	0x1.e2d496585d25ap-1
+65535	randrange1	7	3
+65535	randint	0 9	6
+65535	choice	6	0
+65535	random	-	0x1.f621d2aecc454p-3
+65535	randrange1	8	7
+65535	randint	0 9	8
+65535	choice	7	4
+65535	random	-	0x1.a1d0c451f04e0p-5
+65535	randrange1	9	5
+65535	randint	0 9	3
+65535	choice	8	6
+65535	random	-	0x1.3f5a8c82ffc5ap-1
+65535	randrange1	10	2
+65535	randint	0 9	8
+65535	choice	9	3
+65535	random	-	0x1.af9b2d83790a6p-2
+65535	randrange1	11	6
+65535	randint	0 9	8
+65535	choice	10	2
+65535	random	-	0x1.f1bae236cd78ap-1
+65535	randrange1	12	4
+65535	randint	0 9	4
+65535	choice	11	3
+65535	random	-	0x1.e049fa8db34a4p-2
+65535	randrange1	13	0
+65535	randint	0 9	9
+65535	choice	12	2
+65535	random	-	0x1.5ad8ab5d65d3dp-1
+65535	randrange1	14	12
+65535	randint	0 9	6
+65535	choice	13	11
+65535	random	-	0x1.ae92f1106b818p-2
+65535	randrange1	15	14
+65535	randint	0 9	4
+65535	choice	14	5
+65535	random	-	0x1.69f8cbc356062p-2
+65535	randrange1	16	13
+65535	randint	0 9	4
+65535	choice	15	12
+65535	random	-	0x1.26fb2c7b8647dp-1
+65535	randrange1	17	12
+65535	randint	0 9	4
+65535	choice	16	1
+65535	random	-	0x1.3ed4e4a1f9a3cp-1
+65535	randrange1	18	2
+65535	randint	0 9	4
+65535	choice	17	3
+65535	random	-	0x1.e41691ff1ee5ap-1
+65535	randrange1	19	3
+65535	randint	0 9	7
+65535	choice	18	0
+65535	random	-	0x1.a6e0164f24b48p-4
+65535	randrange1	20	16
+65535	randint	0 9	1
+65535	choice	19	6
+65535	random	-	0x1.04c5e571b11bbp-1
+65535	randrange1	21	2
+65535	randint	0 9	8
+65535	choice	20	2
+65535	random	-	0x1.e4b88c7c31140p-7
+65535	randrange1	22	21
+65535	randint	0 9	1
+65535	choice	21	1
+65535	random	-	0x1.cacd1c6654a39p-1
+65535	randrange1	23	0
+65535	randint	0 9	2
+65535	choice	22	2
+65535	random	-	0x1.f7bcacbdcbad4p-1
+65535	randrange1	24	0
+65535	randint	0 9	4
+65535	choice	23	6
+65535	random	-	0x1.c70628dacfe88p-2
+65535	randrange1	25	17
+65535	randint	0 9	7
+65535	choice	24	10
+65535	random	-	0x1.664ef27e8f8e0p-3
+65535	randrange1	26	11
+65535	randint	0 9	7
+65535	choice	25	24
+65535	random	-	0x1.71dc1b850671cp-1
+65535	randrange1	27	18
+65535	randint	0 9	7
+65535	choice	26	15
+65535	random	-	0x1.1812f09099523p-1
+65535	randrange1	28	18
+65535	randint	0 9	6
+65535	choice	27	10
+65535	random	-	0x1.72edfa4e5cf80p-1
+65535	randrange1	29	9
+65535	randint	0 9	1
+65535	choice	28	9
+65535	random	-	0x1.f5110d18ae44ap-1
+65535	randrange1	30	0
+65535	randint	0 9	1
+65535	choice	29	11
+65535	random	-	0x1.1339bed3d6ae8p-1
+65535	randrange1	31	19
+65535	randint	0 9	9
+65535	choice	30	16
+65535	random	-	0x1.f86af2b4d3d60p-3
+65535	randrange1	32	15
+65535	randint	0 9	9
+65535	choice	31	4
+65535	random	-	0x1.6ee9e6984f9bap-1
+65535	randrange1	33	32
+65535	randint	0 9	9
+65535	choice	32	1
+65535	random	-	0x1.9875ca5eff0c8p-1
+65535	randrange1	34	15
+65535	randint	0 9	3
+65535	choice	33	26
+65535	random	-	0x1.dabe26b34b9f8p-4
+65535	randrange1	35	4
+65535	randint	0 9	8
+65535	choice	34	32
+65535	random	-	0x1.4553f2de8314fp-1
+65535	randrange1	36	0
+65535	randint	0 9	9
+65535	choice	35	16
+65535	random	-	0x1.c82a8428304fep-2
+65535	randrange1	37	11
+65535	randint	0 9	1
+65535	choice	36	20
+65535	random	-	0x1.c49ef13a4eee0p-4
+65535	randrange1	38	31
+65535	randint	0 9	6
+65535	choice	37	30
+65535	random	-	0x1.c81a4e12c6c3cp-2
+65535	randrange1	39	36
+65535	randint	0 9	6
+65535	choice	38	17
+65535	random	-	0x1.57ddf51a6ae01p-1
+65535	randrange1	40	39
+65535	randint	0 9	5
+65535	choice	39	15
+65535	random	-	0x1.b789865e41866p-2
+65535	randrange1	41	33
+65535	randint	0 9	6
+65535	choice	40	22
+65535	random	-	0x1.270399d2581cfp-1
+65535	randrange1	42	37
+2147483647	random	-	0x1.45625b77e897ap-2
+2147483647	random	-	0x1.a27c5b07b407ap-1
+2147483647	random	-	0x1.921e874a55860p-3
+2147483647	random	-	0x1.c48c0dedf46e5p-1
+2147483647	random	-	0x1.543d7b00f5016p-2
+2147483647	random	-	0x1.9407a4227401dp-1
+2147483647	random	-	0x1.8bf8ad275c57cp-3
+2147483647	random	-	0x1.be9db68482d14p-3
+2147483647	getrandbits	1	0
+2147483647	getrandbits	2	1
+2147483647	getrandbits	5	20
+2147483647	getrandbits	8	175
+2147483647	getrandbits	16	40255
+2147483647	getrandbits	31	1311113686
+2147483647	getrandbits	32	3556784350
+2147483647	getrandbits	33	2780510953
+2147483647	getrandbits	48	275735008511491
+2147483647	getrandbits	53	256975844325953
+2147483647	getrandbits	63	6858080214294241032
+2147483647	getrandbits	64	1126395976184390530
+2147483647	randbelow	1	0
+2147483647	randbelow	2	1
+2147483647	randbelow	3	0
+2147483647	randbelow	5	1
+2147483647	randbelow	10	1
+2147483647	randbelow	64	24
+2147483647	randbelow	100	83
+2147483647	randbelow	1000	20
+2147483647	randbelow	65537	2202
+2147483647	randbelow	2147483648	164026650
+2147483647	randbelow	2147483649	1807943190
+2147483647	randbelow	4294967295	335492697
+2147483647	randbelow	4294967296	567441915
+2147483647	randbelow	8589934599	8367152356
+2147483647	randbelow	9007199254740993	7465459445356672
+2147483647	randbelow	9223372036854775808	8189195815104160524
+2147483647	randbelow	18446744073709551615	18103313382308315633
+2147483647	randrange1	1	0
+2147483647	randrange1	2	1
+2147483647	randrange1	3	1
+2147483647	randrange1	5	2
+2147483647	randrange1	10	5
+2147483647	randrange1	64	21
+2147483647	randrange1	100	7
+2147483647	randrange1	1000	951
+2147483647	randrange1	65537	65317
+2147483647	randrange1	2147483648	2021620045
+2147483647	randrange1	2147483649	778528483
+2147483647	randrange1	4294967295	698870151
+2147483647	randrange1	4294967296	541686900
+2147483647	randrange1	8589934599	4079327660
+2147483647	randrange1	9007199254740993	1413928196631080
+2147483647	randrange1	9223372036854775808	636450505617315951
+2147483647	randrange1	18446744073709551615	16972300161313231494
+2147483647	randrange2	0 1	0
+2147483647	randrange2	0 10	3
+2147483647	randrange2	-5 5	-2
+2147483647	randrange2	3 4	3
+2147483647	randrange2	10 1000	512
+2147483647	randrange2	-1099511627776 1099511627776	-606592750384
+2147483647	randrange2	7 8589934592	3043349723
+2147483647	randrange3	0 10 3	0
+2147483647	randrange3	5 100 7	26
+2147483647	randrange3	-10 10 4	-10
+2147483647	randrange3	0 4294967296 1048576	3822059520
+2147483647	randrange3	1 2 1	1
+2147483647	randint	0 0	0
+2147483647	randint	0 1	1
+2147483647	randint	1 6	6
+2147483647	randint	-3 3	3
+2147483647	randint	0 255	9
+2147483647	randint	100 999	967
+2147483647	randint	0 4294967296	3876146142
+2147483647	randint	-1125899906842624 1125899906842624	-5429837604438
+2147483647	choice	1	0
+2147483647	choice	2	0
+2147483647	choice	3	1
+2147483647	choice	7	2
+2147483647	choice	26	11
+2147483647	choice	100	70
+2147483647	choice	1000	9
+2147483647	uniform	0x0.0p+0 0x1.0000000000000p+0	0x1.e43f026cc08cep-1
+2147483647	uniform	-0x1.0000000000000p+0 0x1.0000000000000p+0	-0x1.26a6412820bb0p-3
+2147483647	uniform	0x1.0000000000000p-1 0x1.8000000000000p-1	0x1.2e64afb681664p-1
+2147483647	uniform	0x1.4000000000000p+3 0x1.4000000000000p+4	0x1.4c9a592d299e7p+3
+2147483647	uniform	-0x1.e848000000000p+19 0x1.e848000000000p+19	0x1.561f16ce081b2p+19
+2147483647	uniform	0x1.8000000000000p+1 0x1.8000000000000p+1	0x1.8000000000000p+1
+2147483647	uniform	0x1.0000000000000p+1 -0x1.0000000000000p+1	-0x1.11b380bc56220p-2
+2147483647	randint	0 9	2
+2147483647	choice	1	0
+2147483647	random	-	0x1.394876ab0a818p-1
+2147483647	randrange1	3	1
+2147483647	randint	0 9	0
+2147483647	choice	2	0
+2147483647	random	-	0x1.a08708db66328p-4
+2147483647	randrange1	4	2
+2147483647	randint	0 9	4
+2147483647	choice	3	2
+2147483647	random	-	0x1.99ecc52d95eb8p-3
+2147483647	randrange1	5	3
+2147483647	randint	0 9	4
+2147483647	choice	4	2
+2147483647	random	-	0x1.36628659f07dcp-1
+2147483647	randrange1	6	2
+2147483647	randint	0 9	1
+2147483647	choice	5	1
+2147483647	random	-	0x1.9c01ac380934ep-2
+2147483647	randrange1	7	1
+2147483647	randint	0 9	9
+2147483647	choice	6	1
+2147483647	random	-	0x1.bd5816b39d73ap-1
+2147483647	randrange1	8	5
+2147483647	randint	0 9	9
+2147483647	choice	7	2
+2147483647	random	-	0x1.aaf991aa51cdep-1
+2147483647	randrange1	9	2
+2147483647	randint	0 9	7
+2147483647	choice	8	1
+2147483647	random	-	0x1.b2f7f2ee32c09p-1
+2147483647	randrange1	10	3
+2147483647	randint	0 9	7
+2147483647	choice	9	4
+2147483647	random	-	0x1.26d1cc2b7f8bcp-2
+2147483647	randrange1	11	7
+2147483647	randint	0 9	6
+2147483647	choice	10	5
+2147483647	random	-	0x1.d0d8fdb5b94d9p-1
+2147483647	randrange1	12	7
+2147483647	randint	0 9	0
+2147483647	choice	11	10
+2147483647	random	-	0x1.1b1710f67921dp-1
+2147483647	randrange1	13	5
+2147483647	randint	0 9	3
+2147483647	choice	12	9
+2147483647	random	-	0x1.19590674086d8p-3
+2147483647	randrange1	14	10
+2147483647	randint	0 9	5
+2147483647	choice	13	9
+2147483647	random	-	0x1.f19a8622d572fp-1
+2147483647	randrange1	15	5
+2147483647	randint	0 9	4
+2147483647	choice	14	8
+2147483647	random	-	0x1.a3a93fb44b860p-6
+2147483647	randrange1	16	1
+2147483647	randint	0 9	0
+2147483647	choice	15	3
+2147483647	random	-	0x1.c226b8e4fa100p-3
+2147483647	randrange1	17	5
+2147483647	randint	0 9	8
+2147483647	choice	16	8
+2147483647	random	-	0x1.885ac04747d92p-1
+2147483647	randrange1	18	3
+2147483647	randint	0 9	5
+2147483647	choice	17	6
+2147483647	random	-	0x1.d36d567574c71p-1
+2147483647	randrange1	19	2
+2147483647	randint	0 9	4
+2147483647	choice	18	0
+2147483647	random	-	0x1.d1a664de74ee8p-2
+2147483647	randrange1	20	3
+2147483647	randint	0 9	3
+2147483647	choice	19	15
+2147483647	random	-	0x1.b41bd7a0ffff4p-1
+2147483647	randrange1	21	15
+2147483647	randint	0 9	7
+2147483647	choice	20	10
+2147483647	random	-	0x1.9d953ee82f314p-2
+2147483647	randrange1	22	5
+2147483647	randint	0 9	0
+2147483647	choice	21	16
+2147483647	random	-	0x1.e094ff9519ba3p-1
+2147483647	randrange1	23	2
+2147483647	randint	0 9	6
+2147483647	choice	22	21
+2147483647	random	-	0x1.ca548f6bcf940p-1
+2147483647	randrange1	24	17
+2147483647	randint	0 9	5
+2147483647	choice	23	11
+2147483647	random	-	0x1.7940d8879113dp-1
+2147483647	randrange1	25	15
+2147483647	randint	0 9	6
+2147483647	choice	24	9
+2147483647	random	-	0x1.8c62aa6954183p-1
+2147483647	randrange1	26	22
+2147483647	randint	0 9	0
+2147483647	choice	25	3
+2147483647	random	-	0x1.0a32785053c0cp-3
+2147483647	randrange1	27	26
+2147483647	randint	0 9	8
+2147483647	choice	26	4
+2147483647	random	-	0x1.7d2f432cf953bp-1
+2147483647	randrange1	28	18
+2147483647	randint	0 9	1
+2147483647	choice	27	6
+2147483647	random	-	0x1.4dc745eccf2eap-1
+2147483647	randrange1	29	26
+2147483647	randint	0 9	1
+2147483647	choice	28	16
+2147483647	random	-	0x1.317462495c93ap-2
+2147483647	randrange1	30	7
+2147483647	randint	0 9	7
+2147483647	choice	29	18
+2147483647	random	-	0x1.d6fe33986774ep-1
+2147483647	randrange1	31	8
+2147483647	randint	0 9	6
+2147483647	choice	30	12
+2147483647	random	-	0x1.e52ac5df33550p-1
+2147483647	randrange1	32	6
+2147483647	randint	0 9	9
+2147483647	choice	31	20
+2147483647	random	-	0x1.ca21e12b1923dp-1
+2147483647	randrange1	33	6
+2147483647	randint	0 9	3
+2147483647	choice	32	30
+2147483647	random	-	0x1.0017168ff6ba0p-6
+2147483647	randrange1	34	30
+2147483647	randint	0 9	3
+2147483647	choice	33	9
+2147483647	random	-	0x1.f32cd4ef1b4c0p-3
+2147483647	randrange1	35	20
+2147483647	randint	0 9	9
+2147483647	choice	34	25
+2147483647	random	-	0x1.f20ccbc14262ep-1
+2147483647	randrange1	36	14
+2147483647	randint	0 9	6
+2147483647	choice	35	22
+2147483647	random	-	0x1.0d8bae02be949p-1
+2147483647	randrange1	37	3
+2147483647	randint	0 9	4
+2147483647	choice	36	16
+2147483647	random	-	0x1.4dcaa45c4fdd8p-2
+2147483647	randrange1	38	33
+2147483647	randint	0 9	3
+2147483647	choice	37	23
+2147483647	random	-	0x1.d63fa8686184cp-3
+2147483647	randrange1	39	24
+2147483647	randint	0 9	4
+2147483647	choice	38	0
+2147483647	random	-	0x1.67e5611c86672p-2
+2147483647	randrange1	40	39
+2147483647	randint	0 9	9
+2147483647	choice	39	5
+2147483647	random	-	0x1.28e3a14ec4a14p-2
+2147483647	randrange1	41	4
+2147483647	randint	0 9	3
+2147483647	choice	40	2
+2147483647	random	-	0x1.eec11dd42329bp-1
+2147483647	randrange1	42	26
+4294967295	random	-	0x1.454d9227a7013p-1
+4294967295	random	-	0x1.a0274a3720bf8p-3
+4294967295	random	-	0x1.36f8c1616ef77p-1
+4294967295	random	-	0x1.2a53dc4d30c46p-2
+4294967295	random	-	0x1.5c30407b15d96p-2
+4294967295	random	-	0x1.864354560fc68p-2
+4294967295	random	-	0x1.608c8bb7ed6e8p-1
+4294967295	random	-	0x1.c180ac38e7d9dp-1
+4294967295	getrandbits	1	0
+4294967295	getrandbits	2	1
+4294967295	getrandbits	5	28
+4294967295	getrandbits	8	127
+4294967295	getrandbits	16	26898
+4294967295	getrandbits	31	138026333
+4294967295	getrandbits	32	931911147
+4294967295	getrandbits	33	8466335789
+4294967295	getrandbits	48	38803356251729
+4294967295	getrandbits	53	7242675759017744
+4294967295	getrandbits	63	7318616835550675797
+4294967295	getrandbits	64	6742976585327399826
+4294967295	randbelow	1	0
+4294967295	randbelow	2	0
+4294967295	randbelow	3	1
+4294967295	randbelow	5	0
+4294967295	randbelow	10	6
+4294967295	randbelow	64	56
+4294967295	randbelow	100	72
+4294967295	randbelow	1000	746
+4294967295	randbelow	65537	33611
+4294967295	randbelow	2147483648	296744983
+4294967295	randbelow	2147483649	170649
+4294967295	randbelow	4294967295	2351547149
+4294967295	randbelow	4294967296	3187331238
+4294967295	randbelow	8589934599	282800685
+4294967295	randbelow	9007199254740993	6879329155272034
+4294967295	randbelow	9223372036854775808	7741710000823055480
+4294967295	randbelow	18446744073709551615	16686615306280438487
+4294967295	randrange1	1	0
+4294967295	randrange1	2	1
+4294967295	randrange1	3	2
+4294967295	randrange1	5	0
+4294967295	randrange1	10	6
+4294967295	randrange1	64	40
+4294967295	randrange1	100	10
+4294967295	randrange1	1000	252
+4294967295	randrange1	65537	64800
+4294967295	randrange1	2147483648	1856048047
+4294967295	randrange1	2147483649	2045144039
+4294967295	randrange1	4294967295	2347882227
+4294967295	randrange1	4294967296	3032013397
+4294967295	randrange1	8589934599	7205222417
+4294967295	randrange1	9007199254740993	7160511384524793
+4294967295	randrange1	9223372036854775808	7313372739955444950
+4294967295	randrange1	18446744073709551615	8767784797963367797
+4294967295	randrange2	0 1	0
+4294967295	randrange2	0 10	8
+4294967295	randrange2	-5 5	1
+4294967295	randrange2	3 4	3
+4294967295	randrange2	10 1000	167
+4294967295	randrange2	-1099511627776 1099511627776	971631998365
+4294967295	randrange2	7 8589934592	1204044402
+4294967295	randrange3	0 10 3	9
+4294967295	randrange3	5 100 7	89
+4294967295	randrange3	-10 10 4	-2
+4294967295	randrange3	0 4294967296 1048576	182452224
+4294967295	randrange3	1 2 1	1
+4294967295	randint	0 0	0
+4294967295	randint	0 1	0
+4294967295	randint	1 6	5
+4294967295	randint	-3 3	3
+4294967295	randint	0 255	243
+4294967295	randint	100 999	974
+4294967295	randint	0 4294967296	3654403493
+4294967295	randint	-1125899906842624 1125899906842624	-66301934874658
+4294967295	choice	1	0
+4294967295	choice	2	1
+4294967295	choice	3	1
+4294967295	choice	7	2
+4294967295	choice	26	24
+4294967295	choice	100	58
+4294967295	choice	1000	853
+4294967295	uniform	0x0.0p+0 0x1.0000000000000p+0	0x1.4f37d9e891418p-1
+4294967295	uniform	-0x1.0000000000000p+0 0x1.0000000000000p+0	-0x1.30e8764fb8210p-4
+4294967295	uniform	0x1.0000000000000p-1 0x1.8000000000000p-1	0x1.12a82bc3f5578p-1
+4294967295	uniform	0x1.4000000000000p+3 0x1.4000000000000p+4	0x1.1f2ec0ff53113p+4
+4294967295	uniform	-0x1.e848000000000p+19 0x1.e848000000000p+19	0x1.00e83099374c2p+19
+4294967295	uniform	0x1.8000000000000p+1 0x1.8000000000000p+1	0x1.8000000000000p+1
+4294967295	uniform	0x1.0000000000000p+1 -0x1.0000000000000p+1	-0x1.3104b621d5012p+0
+4294967295	randint	0 9	8
+4294967295	choice	1	0
+4294967295	random	-	0x1.bcf537225c624p-1
+4294967295	randrange1	3	1
+4294967295	randint	0 9	6
+4294967295	choice	2	0
+4294967295	random	-	0x1.31653a46e9175p-1
+4294967295	randrange1	4	1
+4294967295	randint	0 9	1
+4294967295	choice	3	1
+4294967295	random	-	0x1.ee752ee416a68p-3
+4294967295	randrange1	5	4
+4294967295	randint	0 9	4
+4294967295	choice	4	1
+4294967295	random	-	0x1.5a9087df51c28p-1
+4294967295	randrange1	6	0
+4294967295	randint	0 9	6
+4294967295	choice	5	3
+4294967295	random	-	0x1.74ce5097fdc4bp-1
+4294967295	randrange1	7	4
+4294967295	randint	0 9	9
+4294967295	choice	6	1
+4294967295	random	-	0x1.019cf504ae5c6p-2
+4294967295	randrange1	8	5
+4294967295	randint	0 9	7
+4294967295	choice	7	6
+4294967295	random	-	0x1.742e5ae1606a8p-3
+4294967295	randrange1	9	7
+4294967295	randint	0 9	1
+4294967295	choice	8	3
+4294967295	random	-	0x1.1823067e7c55cp-3
+4294967295	randrange1	10	3
+4294967295	randint	0 9	3
+4294967295	choice	9	6
+4294967295	random	-	0x1.1dabf118e3ad0p-5
+4294967295	randrange1	11	3
+4294967295	randint	0 9	0
+4294967295	choice	10	7
+4294967295	random	-	0x1.c80600d1945e1p-1
+4294967295	randrange1	12	6
+4294967295	randint	0 9	7
+4294967295	choice	11	10
+4294967295	random	-	0x1.088d88a4a0742p-2
+4294967295	randrange1	13	5
+4294967295	randint	0 9	7
+4294967295	choice	12	1
+4294967295	random	-	0x1.b7e49c7aba820p-4
+4294967295	randrange1	14	2
+4294967295	randint	0 9	8
+4294967295	choice	13	5
+4294967295	random	-	0x1.27bda853c845ap-1
+4294967295	randrange1	15	9
+4294967295	randint	0 9	7
+4294967295	choice	14	10
+4294967295	random	-	0x1.95631229ac7b4p-3
+4294967295	randrange1	16	0
+4294967295	randint	0 9	6
+4294967295	choice	15	9
+4294967295	random	-	0x1.3d287ee1111f4p-2
+4294967295	randrange1	17	11
+4294967295	randint	0 9	0
+4294967295	choice	16	13
+4294967295	random	-	0x1.fa0a6b789757cp-3
+4294967295	randrange1	18	16
+4294967295	randint	0 9	2
+4294967295	choice	17	5
+4294967295	random	-	0x1.ae533def2b1cap-1
+4294967295	randrange1	19	3
+4294967295	randint	0 9	7
+4294967295	choice	18	15
+4294967295	random	-	0x1.2bff7372ea188p-4
+4294967295	randrange1	20	8
+4294967295	randint	0 9	8
+4294967295	choice	19	5
+4294967295	random	-	0x1.99afdf1d256b9p-1
+4294967295	randrange1	21	9
+4294967295	randint	0 9	2
+4294967295	choice	20	13
+4294967295	random	-	0x1.3a7991e6e971bp-1
+4294967295	randrange1	22	18
+4294967295	randint	0 9	4
+4294967295	choice	21	14
+4294967295	random	-	0x1.8d314abec7e0cp-3
+4294967295	randrange1	23	19
+4294967295	randint	0 9	3
+4294967295	choice	22	21
+4294967295	random	-	0x1.397af028c9712p-2
+4294967295	randrange1	24	10
+4294967295	randint	0 9	4
+4294967295	choice	23	15
+4294967295	random	-	0x1.2b1424496a225p-1
+4294967295	randrange1	25	5
+4294967295	randint	0 9	7
+4294967295	choice	24	16
+4294967295	random	-	0x1.02d7dd1fd23cap-1
+4294967295	randrange1	26	17
+4294967295	randint	0 9	5
+4294967295	choice	25	15
+4294967295	random	-	0x1.9c5732c6df56cp-2
+4294967295	randrange1	27	3
+4294967295	randint	0 9	3
+4294967295	choice	26	4
+4294967295	random	-	0x1.b9aadceb13740p-7
+4294967295	randrange1	28	0
+4294967295	randint	0 9	8
+4294967295	choice	27	23
+4294967295	random	-	0x1.184dcb53b0840p-7
+4294967295	randrange1	29	17
+4294967295	randint	0 9	1
+4294967295	choice	28	10
+4294967295	random	-	0x1.b90e1092bf557p-1
+4294967295	randrange1	30	6
+4294967295	randint	0 9	3
+4294967295	choice	29	21
+4294967295	random	-	0x1.15f821b6c7d24p-2
+4294967295	randrange1	31	15
+4294967295	randint	0 9	4
+4294967295	choice	30	5
+4294967295	random	-	0x1.f9d2582d55604p-3
+4294967295	randrange1	32	11
+4294967295	randint	0 9	1
+4294967295	choice	31	28
+4294967295	random	-	0x1.29de69e88d9f0p-3
+4294967295	randrange1	33	24
+4294967295	randint	0 9	6
+4294967295	choice	32	11
+4294967295	random	-	0x1.812f0a04553ecp-3
+4294967295	randrange1	34	17
+4294967295	randint	0 9	5
+4294967295	choice	33	29
+4294967295	random	-	0x1.bf39ccb414cbcp-1
+4294967295	randrange1	35	31
+4294967295	randint	0 9	5
+4294967295	choice	34	24
+4294967295	random	-	0x1.66a40c0eb9610p-1
+4294967295	randrange1	36	10
+4294967295	randint	0 9	3
+4294967295	choice	35	24
+4294967295	random	-	0x1.2e8e18a02aef8p-3
+4294967295	randrange1	37	15
+4294967295	randint	0 9	8
+4294967295	choice	36	2
+4294967295	random	-	0x1.7a799569b2c58p-3
+4294967295	randrange1	38	4
+4294967295	randint	0 9	3
+4294967295	choice	37	19
+4294967295	random	-	0x1.d0564d9740e3cp-1
+4294967295	randrange1	39	26
+4294967295	randint	0 9	7
+4294967295	choice	38	32
+4294967295	random	-	0x1.4dcd8666db93dp-1
+4294967295	randrange1	40	35
+4294967295	randint	0 9	8
+4294967295	choice	39	30
+4294967295	random	-	0x1.cba32ebc3bc9ap-1
+4294967295	randrange1	41	2
+4294967295	randint	0 9	7
+4294967295	choice	40	34
+4294967295	random	-	0x1.df970421c0110p-2
+4294967295	randrange1	42	25
+4294967296	random	-	0x1.ced31cb3df170p-4
+4294967296	random	-	0x1.abdb5477a4f26p-2
+4294967296	random	-	0x1.1139c02ebd380p-6
+4294967296	random	-	0x1.39338e3811e8ep-1
+4294967296	random	-	0x1.9c7dc430ca10dp-1
+4294967296	random	-	0x1.5377abeb3e742p-2
+4294967296	random	-	0x1.1759ef3fa9935p-1
+4294967296	random	-	0x1.cea8c101cab24p-2
+4294967296	getrandbits	1	0
+4294967296	getrandbits	2	0
+4294967296	getrandbits	5	26
+4294967296	getrandbits	8	240
+4294967296	getrandbits	16	62704
+4294967296	getrandbits	31	930205582
+4294967296	getrandbits	32	2152139213
+4294967296	getrandbits	33	1349299654
+4294967296	getrandbits	48	107330103364662
+4294967296	getrandbits	53	8353185167638867
+4294967296	getrandbits	63	1486353939633087187
+4294967296	getrandbits	64	16596047875260589873
+4294967296	randbelow	1	0
+4294967296	randbelow	2	1
+4294967296	randbelow	3	2
+4294967296	randbelow	5	1
+4294967296	randbelow	10	8
+4294967296	randbelow	64	35
+4294967296	randbelow	100	45
+4294967296	randbelow	1000	518
+4294967296	randbelow	65537	19797
+4294967296	randbelow	2147483648	781294246
+4294967296	randbelow	2147483649	628159599
+4294967296	randbelow	4294967295	2573441341
+4294967296	randbelow	4294967296	4238898924
+4294967296	randbelow	8589934599	4500620061
+4294967296	randbelow	9007199254740993	4726603003848583
+4294967296	randbelow	9223372036854775808	3064298625063573904
+4294967296	randbelow	18446744073709551615	6492349281670382008
+4294967296	randrange1	1	0
+4294967296	randrange1	2	1
+4294967296	randrange1	3	1
+4294967296	randrange1	5	1
+4294967296	randrange1	10	2
+4294967296	randrange1	64	11
+4294967296	randrange1	100	31
+4294967296	randrange1	1000	267
+4294967296	randrange1	65537	23729
+4294967296	randrange1	2147483648	1170618216
+4294967296	randrange1	2147483649	2088606931
+4294967296	randrange1	4294967295	1698865783
+4294967296	randrange1	4294967296	193866671
+4294967296	randrange1	8589934599	6302299681
+4294967296	randrange1	9007199254740993	5298851654082736
+4294967296	randrange1	9223372036854775808	3856616604050619472
+4294967296	randrange1	18446744073709551615	15187472503309851727
+4294967296	randrange2	0 1	0
+4294967296	randrange2	0 10	2
+4294967296	randrange2	-5 5	-5
+4294967296	randrange2	3 4	3
+4294967296	randrange2	10 1000	102
+4294967296	randrange2	-1099511627776 1099511627776	-557678500349
+4294967296	randrange2	7 8589934592	942934463
+4294967296	randrange3	0 10 3	6
+4294967296	randrange3	5 100 7	12
+4294967296	randrange3	-10 10 4	-6
+4294967296	randrange3	0 4294967296 1048576	3844079616
+4294967296	randrange3	1 2 1	1
+4294967296	randint	0 0	0
+4294967296	randint	0 1	0
+4294967296	randint	1 6	1
+4294967296	randint	-3 3	0
+4294967296	randint	0 255	120
+4294967296	randint	100 999	190
+4294967296	randint	0 4294967296	1068895133
+4294967296	randint	-1125899906842624 1125899906842624	611580782413677
+4294967296	choice	1	0
+4294967296	choice	2	0
+4294967296	choice	3	1
+4294967296	choice	7	2
+4294967296	choice	26	13
+4294967296	choice	100	35
+4294967296	choice	1000	797
+4294967296	uniform	0x0.0p+0 0x1.0000000000000p+0	0x1.63ae486efd65ep-2
+4294967296	uniform	-0x1.0000000000000p+0 0x1.0000000000000p+0	0x1.55f9317049e90p-4
+4294967296	uniform	0x1.0000000000000p-1 0x1.8000000000000p-1	0x1.3dcb09847b6dbp-1
+4294967296	uniform	0x1.4000000000000p+3 0x1.4000000000000p+4	0x1.6d9854600185ap+3
+4294967296	uniform	-0x1.e848000000000p+19 0x1.e848000000000p+19	-0x1.db86b9d98ab44p+19
+4294967296	uniform	0x1.8000000000000p+1 0x1.8000000000000p+1	0x1.8000000000000p+1
+4294967296	uniform	0x1.0000000000000p+1 -0x1.0000000000000p+1	0x1.3e4b42005d820p+0
+4294967296	randint	0 9	8
+4294967296	choice	1	0
+4294967296	random	-	0x1.06b7e64c96038p-3
+4294967296	randrange1	3	0
+4294967296	randint	0 9	0
+4294967296	choice	2	0
+4294967296	random	-	0x1.a23b707a98196p-1
+4294967296	randrange1	4	3
+4294967296	randint	0 9	1
+4294967296	choice	3	2
+4294967296	random	-	0x1.59b14bc487a7ep-1
+4294967296	randrange1	5	0
+4294967296	randint	0 9	3
+4294967296	choice	4	2
+4294967296	random	-	0x1.add20acba5e3cp-1
+4294967296	randrange1	6	3
+4294967296	randint	0 9	9
+4294967296	choice	5	2
+4294967296	random	-	0x1.8304746744960p-3
+4294967296	randrange1	7	1
+4294967296	randint	0 9	6
+4294967296	choice	6	3
+4294967296	random	-	0x1.59dfce077e380p-1
+4294967296	randrange1	8	1
+4294967296	randint	0 9	4
+4294967296	choice	7	6
+4294967296	random	-	0x1.3915f36cdffd0p-4
+4294967296	randrange1	9	3
+4294967296	randint	0 9	6
+4294967296	choice	8	4
+4294967296	random	-	0x1.9bd8be6ef8a36p-1
+4294967296	randrange1	10	0
+4294967296	randint	0 9	1
+4294967296	choice	9	6
+4294967296	random	-	0x1.4b4a9837e51dep-1
+4294967296	randrange1	11	4
+4294967296	randint	0 9	1
+4294967296	choice	10	9
+4294967296	random	-	0x1.bfad597d81a0ep-1
+4294967296	randrange1	12	7
+4294967296	randint	0 9	3
+4294967296	choice	11	2
+4294967296	random	-	0x1.35120c1eae4e9p-1
+4294967296	randrange1	13	0
+4294967296	randint	0 9	3
+4294967296	choice	12	11
+4294967296	random	-	0x1.cc6bdd339623cp-3
+4294967296	randrange1	14	5
+4294967296	randint	0 9	0
+4294967296	choice	13	3
+4294967296	random	-	0x1.4c67f06abaeedp-1
+4294967296	randrange1	15	3
+4294967296	randint	0 9	7
+4294967296	choice	14	4
+4294967296	random	-	0x1.af6ae95eebb56p-1
+4294967296	randrange1	16	10
+4294967296	randint	0 9	4
+4294967296	choice	15	3
+4294967296	random	-	0x1.872f677f175bcp-1
+4294967296	randrange1	17	16
+4294967296	randint	0 9	7
+4294967296	choice	16	5
+4294967296	random	-	0x1.55cff2094c791p-1
+4294967296	randrange1	18	5
+4294967296	randint	0 9	5
+4294967296	choice	17	3
+4294967296	random	-	0x1.2f2a36d7d234cp-3
+4294967296	randrange1	19	13
+4294967296	randint	0 9	2
+4294967296	choice	18	16
+4294967296	random	-	0x1.cc314a1d86f82p-1
+4294967296	randrange1	20	2
+4294967296	randint	0 9	1
+4294967296	choice	19	5
+4294967296	random	-	0x1.30c344af175a2p-2
+4294967296	randrange1	21	2
+4294967296	randint	0 9	7
+4294967296	choice	20	13
+4294967296	random	-	0x1.66d0b8215c9dep-2
+4294967296	randrange1	22	20
+4294967296	randint	0 9	2
+4294967296	choice	21	9
+4294967296	random	-	0x1.291d48c745fe0p-6
+4294967296	randrange1	23	7
+4294967296	randint	0 9	0
+4294967296	choice	22	13
+4294967296	random	-	0x1.7fe537e2b3d27p-1
+4294967296	randrange1	24	16
+4294967296	randint	0 9	2
+4294967296	choice	23	10
+4294967296	random	-	0x1.e00b604707bb0p-2
+4294967296	randrange1	25	14
+4294967296	randint	0 9	8
+4294967296	choice	24	15
+4294967296	random	-	0x1.ec192a7e05416p-1
+4294967296	randrange1	26	25
+4294967296	randint	0 9	8
+4294967296	choice	25	6
+4294967296	random	-	0x1.5ccd7d4300312p-2
+4294967296	randrange1	27	7
+4294967296	randint	0 9	6
+4294967296	choice	26	22
+4294967296	random	-	0x1.c0d65a44e915fp-1
+4294967296	randrange1	28	22
+4294967296	randint	0 9	4
+4294967296	choice	27	25
+4294967296	random	-	0x1.ab1be28edbddap-1
+4294967296	randrange1	29	21
+4294967296	randint	0 9	3
+4294967296	choice	28	9
+4294967296	random	-	0x1.57cb2979525f1p-1
+4294967296	randrange1	30	28
+4294967296	randint	0 9	3
+4294967296	choice	29	25
+4294967296	random	-	0x1.75c73b7de2903p-1
+4294967296	randrange1	31	30
+4294967296	randint	0 9	0
+4294967296	choice	30	5
+4294967296	random	-	0x1.65b7b81018ebcp-3
+4294967296	randrange1	32	2
+4294967296	randint	0 9	6
+4294967296	choice	31	3
+4294967296	random	-	0x1.fad8ec2e2297fp-1
+4294967296	randrange1	33	15
+4294967296	randint	0 9	9
+4294967296	choice	32	12
+4294967296	random	-	0x1.814d06ff92693p-1
+4294967296	randrange1	34	0
+4294967296	randint	0 9	1
+4294967296	choice	33	2
+4294967296	random	-	0x1.2b9ee02009178p-4
+4294967296	randrange1	35	11
+4294967296	randint	0 9	3
+4294967296	choice	34	18
+4294967296	random	-	0x1.04ad5c1c8cbe2p-1
+4294967296	randrange1	36	16
+4294967296	randint	0 9	0
+4294967296	choice	35	4
+4294967296	random	-	0x1.3be3e4b057d38p-1
+4294967296	randrange1	37	30
+4294967296	randint	0 9	0
+4294967296	choice	36	9
+4294967296	random	-	0x1.cdf0d15b4c087p-1
+4294967296	randrange1	38	31
+4294967296	randint	0 9	4
+4294967296	choice	37	31
+4294967296	random	-	0x1.8ab033cca445ap-2
+4294967296	randrange1	39	29
+4294967296	randint	0 9	5
+4294967296	choice	38	16
+4294967296	random	-	0x1.00025d5a06ea8p-3
+4294967296	randrange1	40	18
+4294967296	randint	0 9	1
+4294967296	choice	39	12
+4294967296	random	-	0x1.a7f5afc6b4b78p-3
+4294967296	randrange1	41	22
+4294967296	randint	0 9	4
+4294967296	choice	40	20
+4294967296	random	-	0x1.94fb2e7f039f4p-3
+4294967296	randrange1	42	28
+4294967301	random	-	0x1.4218067c49768p-3
+4294967301	random	-	0x1.21442cf1e9172p-2
+4294967301	random	-	0x1.357affb575f81p-1
+4294967301	random	-	0x1.dbe785ae59e00p-7
+4294967301	random	-	0x1.416bcbcaf6e4cp-1
+4294967301	random	-	0x1.8e22117cf64cfp-1
+4294967301	random	-	0x1.db9efab4d81ffp-1
+4294967301	random	-	0x1.5364167e5578ap-1
+4294967301	getrandbits	1	0
+4294967301	getrandbits	2	2
+4294967301	getrandbits	5	11
+4294967301	getrandbits	8	239
+4294967301	getrandbits	16	49438
+4294967301	getrandbits	31	1998212659
+4294967301	getrandbits	32	3497239160
+4294967301	getrandbits	33	1040614771
+4294967301	getrandbits	48	190064041109634
+4294967301	getrandbits	53	7198729553788964
+4294967301	getrandbits	63	8158503816255214158
+4294967301	getrandbits	64	3636395537958926523
+4294967301	randbelow	1	0
+4294967301	randbelow	2	1
+4294967301	randbelow	3	1
+4294967301	randbelow	5	4
+4294967301	randbelow	10	2
+4294967301	randbelow	64	53
+4294967301	randbelow	100	64
+4294967301	randbelow	1000	948
+4294967301	randbelow	65537	2241
+4294967301	randbelow	2147483648	488633428
+4294967301	randbelow	2147483649	1593496206
+4294967301	randbelow	4294967295	813060655
+4294967301	randbelow	4294967296	1299111150
+4294967301	randbelow	8589934599	2173907066
+4294967301	randbelow	9007199254740993	7749725354735713
+4294967301	randbelow	9223372036854775808	4562089531003807997
+4294967301	randbelow	18446744073709551615	449566418318717536
+4294967301	randrange1	1	0
+4294967301	randrange1	2	0
+4294967301	randrange1	3	1
+4294967301	randrange1	5	1
+4294967301	randrange1	10	3
+4294967301	randrange1	64	20
+4294967301	randrange1	100	57
+4294967301	randrange1	1000	931
+4294967301	randrange1	65537	2045
+4294967301	randrange1	2147483648	642609699
+4294967301	randrange1	2147483649	292749850
+4294967301	randrange1	4294967295	2777417409
+4294967301	randrange1	4294967296	4245059210
+4294967301	randrange1	8589934599	636194220
+4294967301	randrange1	9007199254740993	6902175323756522
+4294967301	randrange1	9223372036854775808	3640688451709184392
+4294967301	randrange1	18446744073709551615	9640359063964991743
+4294967301	randrange2	0 1	0
+4294967301	randrange2	0 10	6
+4294967301	randrange2	-5 5	0
+4294967301	randrange2	3 4	3
+4294967301	randrange2	10 1000	459
+4294967301	randrange2	-1099511627776 1099511627776	-684756001936
+4294967301	randrange2	7 8589934592	5016800608
+4294967301	randrange3	0 10 3	9
+4294967301	randrange3	5 100 7	33
+4294967301	randrange3	-10 10 4	6
+4294967301	randrange3	0 4294967296 1048576	241172480
+4294967301	randrange3	1 2 1	1
+4294967301	randint	0 0	0
+4294967301	randint	0 1	1
+4294967301	randint	1 6	3
+4294967301	randint	-3 3	1
+4294967301	randint	0 255	79
+4294967301	randint	100 999	937
+4294967301	randint	0 4294967296	2726563291
+4294967301	randint	-1125899906842624 1125899906842624	-675123448834561
+4294967301	choice	1	0
+4294967301	choice	2	0
+4294967301	choice	3	2
+4294967301	choice	7	4
+4294967301	choice	26	11
+4294967301	choice	100	27
+4294967301	choice	1000	354
+4294967301	uniform	0x0.0p+0 0x1.0000000000000p+0	0x1.970cdfe1a0104p-1
+4294967301	uniform	-0x1.0000000000000p+0 0x1.0000000000000p+0	0x1.c637b80d00c12p-1
+4294967301	uniform	0x1.0000000000000p-1 0x1.8000000000000p-1	0x1.5163572d721c2p-1
+4294967301	uniform	0x1.4000000000000p+3 0x1.4000000000000p+4	0x1.6104aa802b397p+3
+4294967301	uniform	-0x1.e848000000000p+19 0x1.e848000000000p+19	0x1.e5709f4a64fe0p+19
+4294967301	uniform	0x1.8000000000000p+1 0x1.8000000000000p+1	0x1.8000000000000p+1
+4294967301	uniform	0x1.0000000000000p+1 -0x1.0000000000000p+1	-0x1.e1a88a047f078p-2
+4294967301	randint	0 9	7
+4294967301	choice	1	0
+4294967301	random	-	0x1.ab2bd14c263acp-2
+4294967301	randrange1	3	0
+4294967301	randint	0 9	4
+4294967301	choice	2	0
+4294967301	random	-	0x1.470f413df4b12p-2
+4294967301	randrange1	4	1
+4294967301	randint	0 9	5
+4294967301	choice	3	2
+4294967301	random	-	0x1.2d7a126831d38p-1
+4294967301	randrange1	5	2
+4294967301	randint	0 9	6
+4294967301	choice	4	0
+4294967301	random	-	0x1.84bcfc3bcd390p-1
+4294967301	randrange1	6	0
+4294967301	randint	0 9	9
+4294967301	choice	5	2
+4294967301	random	-	0x1.b32f0360a3020p-2
+4294967301	randrange1	7	2
+4294967301	randint	0 9	8
+4294967301	choice	6	3
+4294967301	random	-	0x1.407a905ac5fdap-1
+4294967301	randrange1	8	1
+4294967301	randint	0 9	8
+4294967301	choice	7	6
+4294967301	random	-	0x1.4081b099e8ebep-2
+4294967301	randrange1	9	8
+4294967301	randint	0 9	0
+4294967301	choice	8	7
+4294967301	random	-	0x1.8c768b93139fap-2
+4294967301	randrange1	10	3
+4294967301	randint	0 9	8
+4294967301	choice	9	2
+4294967301	random	-	0x1.14f0259032428p-1
+4294967301	randrange1	11	0
+4294967301	randint	0 9	6
+4294967301	choice	10	0
+4294967301	random	-	0x1.46a3ddfdc2f50p-2
+4294967301	randrange1	12	0
+4294967301	randint	0 9	4
+4294967301	choice	11	0
+4294967301	random	-	0x1.cfd3e42482d2cp-2
+4294967301	randrange1	13	4
+4294967301	randint	0 9	1
+4294967301	choice	12	7
+4294967301	random	-	0x1.1ad70194a8a85p-1
+4294967301	randrange1	14	11
+4294967301	randint	0 9	6
+4294967301	choice	13	11
+4294967301	random	-	0x1.b2d420cda2200p-4
+4294967301	randrange1	15	9
+4294967301	randint	0 9	4
+4294967301	choice	14	2
+4294967301	random	-	0x1.a8601c6566694p-1
+4294967301	randrange1	16	9
+4294967301	randint	0 9	1
+4294967301	choice	15	3
+4294967301	random	-	0x1.8e7841c29f714p-2
+4294967301	randrange1	17	4
+4294967301	randint	0 9	4
+4294967301	choice	16	15
+4294967301	random	-	0x1.e648c2bf20874p-3
+4294967301	randrange1	18	12
+4294967301	randint	0 9	0
+4294967301	choice	17	1
+4294967301	random	-	0x1.c714aaaa3bd64p-2
+4294967301	randrange1	19	4
+4294967301	randint	0 9	2
+4294967301	choice	18	6
+4294967301	random	-	0x1.4464607a63f8cp-3
+4294967301	randrange1	20	5
+4294967301	randint	0 9	4
+4294967301	choice	19	5
+4294967301	random	-	0x1.437f2d530b7a0p-6
+4294967301	randrange1	21	20
+4294967301	randint	0 9	4
+4294967301	choice	20	0
+4294967301	random	-	0x1.2d631398b50e2p-2
+4294967301	randrange1	22	20
+4294967301	randint	0 9	1
+4294967301	choice	21	14
+4294967301	random	-	0x1.9c9957aff6148p-2
+4294967301	randrange1	23	14
+4294967301	randint	0 9	5
+4294967301	choice	22	5
+4294967301	random	-	0x1.5c95ff9a8983ap-1
+4294967301	randrange1	24	2
+4294967301	randint	0 9	2
+4294967301	choice	23	20
+4294967301	random	-	0x1.c203adfa0ae0cp-1
+4294967301	randrange1	25	5
+4294967301	randint	0 9	1
+4294967301	choice	24	16
+4294967301	random	-	0x1.c623743b9ae32p-2
+4294967301	randrange1	26	24
+4294967301	randint	0 9	7
+4294967301	choice	25	5
+4294967301	random	-	0x1.e8be16a5abec0p-3
+4294967301	randrange1	27	22
+4294967301	randint	0 9	4
+4294967301	choice	26	19
+4294967301	random	-	0x1.546e5e27c5575p-1
+4294967301	randrange1	28	20
+4294967301	randint	0 9	6
+4294967301	choice	27	14
+4294967301	random	-	0x1.180877d09a050p-5
+4294967301	randrange1	29	18
+4294967301	randint	0 9	9
+4294967301	choice	28	3
+4294967301	random	-	0x1.b1bcc3fe7d58cp-2
+4294967301	randrange1	30	13
+4294967301	randint	0 9	4
+4294967301	choice	29	5
+4294967301	random	-	0x1.f2dcfaae94788p-2
+4294967301	randrange1	31	15
+4294967301	randint	0 9	9
+4294967301	choice	30	20
+4294967301	random	-	0x1.af4f94ebf46eap-2
+4294967301	randrange1	32	6
+4294967301	randint	0 9	6
+4294967301	choice	31	21
+4294967301	random	-	0x1.71d583cbfc868p-4
+4294967301	randrange1	33	13
+4294967301	randint	0 9	1
+4294967301	choice	32	19
+4294967301	random	-	0x1.eb14070ab7640p-6
+4294967301	randrange1	34	17
+4294967301	randint	0 9	6
+4294967301	choice	33	28
+4294967301	random	-	0x1.74c665f3b978dp-1
+4294967301	randrange1	35	2
+4294967301	randint	0 9	7
+4294967301	choice	34	17
+4294967301	random	-	0x1.22a87c2f14938p-1
+4294967301	randrange1	36	27
+4294967301	randint	0 9	3
+4294967301	choice	35	16
+4294967301	random	-	0x1.2cd998b2e49b2p-2
+4294967301	randrange1	37	36
+4294967301	randint	0 9	4
+4294967301	choice	36	13
+4294967301	random	-	0x1.b7a78552e6757p-1
+4294967301	randrange1	38	25
+4294967301	randint	0 9	3
+4294967301	choice	37	23
+4294967301	random	-	0x1.1979db18d7d39p-1
+4294967301	randrange1	39	26
+4294967301	randint	0 9	4
+4294967301	choice	38	32
+4294967301	random	-	0x1.6b7c9def8be95p-1
+4294967301	randrange1	40	27
+4294967301	randint	0 9	6
+4294967301	choice	39	38
+4294967301	random	-	0x1.3b89265c3337dp-1
+4294967301	randrange1	41	16
+4294967301	randint	0 9	0
+4294967301	choice	40	34
+4294967301	random	-	0x1.f20a833535d50p-2
+4294967301	randrange1	42	32
+9007199254740995	random	-	0x1.05d4f426dadd0p-3
+9007199254740995	random	-	0x1.83fb9613ec6ecp-1
+9007199254740995	random	-	0x1.c26394fd2dc78p-4
+9007199254740995	random	-	0x1.4980d1347e600p-5
+9007199254740995	random	-	0x1.68161b124e5c0p-4
+9007199254740995	random	-	0x1.7e1cf908971e8p-2
+9007199254740995	random	-	0x1.2646ee61a0a6bp-1
+9007199254740995	random	-	0x1.ea3a79a45a8fcp-3
+9007199254740995	getrandbits	1	0
+9007199254740995	getrandbits	2	3
+9007199254740995	getrandbits	5	11
+9007199254740995	getrandbits	8	43
+9007199254740995	getrandbits	16	46103
+9007199254740995	getrandbits	31	126295371
+9007199254740995	getrandbits	32	3494274257
+9007199254740995	getrandbits	33	3675144940
+9007199254740995	getrandbits	48	266598544325544
+9007199254740995	getrandbits	53	7401858782546248
+9007199254740995	getrandbits	63	2671064240034305873
+9007199254740995	getrandbits	64	16798166035698540316
+9007199254740995	randbelow	1	0
+9007199254740995	randbelow	2	0
+9007199254740995	randbelow	3	0
+9007199254740995	randbelow	5	0
+9007199254740995	randbelow	10	2
+9007199254740995	randbelow	64	16
+9007199254740995	randbelow	100	59
+9007199254740995	randbelow	1000	685
+9007199254740995	randbelow	65537	10418
+9007199254740995	randbelow	2147483648	200078342
+9007199254740995	randbelow	2147483649	2108126496
+9007199254740995	randbelow	4294967295	2427331806
+9007199254740995	randbelow	4294967296	1034609102
+9007199254740995	randbelow	8589934599	8005277260
+9007199254740995	randbelow	9007199254740993	801941153884180
+9007199254740995	randbelow	9223372036854775808	1976040045300871715
+9007199254740995	randbelow	18446744073709551615	8953109374913136206
+9007199254740995	randrange1	1	0
+9007199254740995	randrange1	2	1
+9007199254740995	randrange1	3	2
+9007199254740995	randrange1	5	0
+9007199254740995	randrange1	10	1
+9007199254740995	randrange1	64	62
+9007199254740995	randrange1	100	26
+9007199254740995	randrange1	1000	226
+9007199254740995	randrange1	65537	27572
+9007199254740995	randrange1	2147483648	947139930
+9007199254740995	randrange1	2147483649	1589788657
+9007199254740995	randrange1	4294967295	322003720
+9007199254740995	randrange1	4294967296	1150840198
+9007199254740995	randrange1	8589934599	3575660221
+9007199254740995	randrange1	9007199254740993	5854337719109442
+9007199254740995	randrange1	9223372036854775808	8590031492559253694
+9007199254740995	randrange1	18446744073709551615	11610927383206518641
+9007199254740995	randrange2	0 1	0
+9007199254740995	randrange2	0 10	4
+9007199254740995	randrange2	-5 5	3
+9007199254740995	randrange2	3 4	3
+9007199254740995	randrange2	10 1000	452
+9007199254740995	randrange2	-1099511627776 1099511627776	1056624257194
+9007199254740995	randrange2	7 8589934592	4808361797
+9007199254740995	randrange3	0 10 3	0
+9007199254740995	randrange3	5 100 7	47
+9007199254740995	randrange3	-10 10 4	-2
+9007199254740995	randrange3	0 4294967296 1048576	3212836864
+9007199254740995	randrange3	1 2 1	1
+9007199254740995	randint	0 0	0
+9007199254740995	randint	0 1	0
+9007199254740995	randint	1 6	5
+9007199254740995	randint	-3 3	2
+9007199254740995	randint	0 255	215
+9007199254740995	randint	100 999	630
+9007199254740995	randint	0 4294967296	2324180712
+9007199254740995	randint	-1125899906842624 1125899906842624	407540098506011
+9007199254740995	choice	1	0
+9007199254740995	choice	2	1
+9007199254740995	choice	3	1
+9007199254740995	choice	7	3
+9007199254740995	choice	26	6
+9007199254740995	choice	100	8
+9007199254740995	choice	1000	243
+9007199254740995	uniform	0x0.0p+0 0x1.0000000000000p+0	0x1.30976e2882387p-1
+9007199254740995	uniform	-0x1.0000000000000p+0 0x1.0000000000000p+0	-0x1.0226f3d31e136p-1
+9007199254740995	uniform	0x1.0000000000000p-1 0x1.8000000000000p-1	0x1.70b7aaf6b3fd2p-1
+9007199254740995	uniform	0x1.4000000000000p+3 0x1.4000000000000p+4	0x1.c6f4ae4b299bbp+3
+9007199254740995	uniform	-0x1.e848000000000p+19 0x1.e848000000000p+19	0x1.cddeae67f7490p+18
+9007199254740995	uniform	0x1.8000000000000p+1 0x1.8000000000000p+1	0x1.8000000000000p+1
+9007199254740995	uniform	0x1.0000000000000p+1 -0x1.0000000000000p+1	0x1.1cb05dc7efbf8p+0
+9007199254740995	randint	0 9	4
+9007199254740995	choice	1	0
+9007199254740995	random	-	0x1.51909fc7add07p-1
+9007199254740995	randrange1	3	1
+9007199254740995	randint	0 9	2
+9007199254740995	choice	2	1
+9007199254740995	random	-	0x1.07fd9875fd92ep-1
+9007199254740995	randrange1	4	2
+9007199254740995	randint	0 9	0
+9007199254740995	choice	3	1
+9007199254740995	random	-	0x1.53b1da506e209p-1
+9007199254740995	randrange1	5	1
+9007199254740995	randint	0 9	1
+9007199254740995	choice	4	2
+9007199254740995	random	-	0x1.6a75b01302ab6p-2
+9007199254740995	randrange1	6	4
+9007199254740995	randint	0 9	9
+9007199254740995	choice	5	4
+9007199254740995	random	-	0x1.ee5a9aeecbb85p-1
+9007199254740995	randrange1	7	4
+9007199254740995	randint	0 9	6
+9007199254740995	choice	6	4
+9007199254740995	random	-	0x1.6430df730c0e4p-1
+9007199254740995	randrange1	8	3
+9007199254740995	randint	0 9	9
+9007199254740995	choice	7	2
+9007199254740995	random	-	0x1.26aa363144948p-2
+9007199254740995	randrange1	9	8
+9007199254740995	randint	0 9	0
+9007199254740995	choice	8	7
+9007199254740995	random	-	0x1.f11650d632c24p-1
+9007199254740995	randrange1	10	9
+9007199254740995	randint	0 9	1
+9007199254740995	choice	9	7
+9007199254740995	random	-	0x1.cf6565e265f46p-1
+9007199254740995	randrange1	11	1
+9007199254740995	randint	0 9	6
+9007199254740995	choice	10	3
+9007199254740995	random	-	0x1.e6d82818fa7cep-2
+9007199254740995	randrange1	12	11
+9007199254740995	randint	0 9	8
+9007199254740995	choice	11	10
+9007199254740995	random	-	0x1.0c3f437071a3ap-2
+9007199254740995	randrange1	13	10
+9007199254740995	randint	0 9	7
+9007199254740995	choice	12	9
+9007199254740995	random	-	0x1.9e7f520d024cep-1
+9007199254740995	randrange1	14	12
+9007199254740995	randint	0 9	7
+9007199254740995	choice	13	3
+9007199254740995	random	-	0x1.d63c1a87ad96dp-1
+9007199254740995	randrange1	15	9
+9007199254740995	randint	0 9	3
+9007199254740995	choice	14	2
+9007199254740995	random	-	0x1.a199f390cae6ap-2
+9007199254740995	randrange1	16	14
+9007199254740995	randint	0 9	6
+9007199254740995	choice	15	1
+9007199254740995	random	-	0x1.8c5cb539a676bp-1
+9007199254740995	randrange1	17	5
+9007199254740995	randint	0 9	6
+9007199254740995	choice	16	0
+9007199254740995	random	-	0x1.95bb704927ff8p-1
+9007199254740995	randrange1	18	6
+9007199254740995	randint	0 9	7
+9007199254740995	choice	17	11
+9007199254740995	random	-	0x1.255139803a17cp-2
+9007199254740995	randrange1	19	13
+9007199254740995	randint	0 9	2
+9007199254740995	choice	18	3
+9007199254740995	random	-	0x1.52a8896d46170p-5
+9007199254740995	randrange1	20	17
+9007199254740995	randint	0 9	9
+9007199254740995	choice	19	6
+9007199254740995	random	-	0x1.f9a6106d3ad53p-1
+9007199254740995	randrange1	21	16
+9007199254740995	randint	0 9	4
+9007199254740995	choice	20	18
+9007199254740995	random	-	0x1.e2e0968fd4d60p-5
+9007199254740995	randrange1	22	7
+9007199254740995	randint	0 9	6
+9007199254740995	choice	21	4
+9007199254740995	random	-	0x1.d33098cf4e3e8p-1
+9007199254740995	randrange1	23	15
+9007199254740995	randint	0 9	6
+9007199254740995	choice	22	18
+9007199254740995	random	-	0x1.03c060fb02368p-3
+9007199254740995	randrange1	24	17
+9007199254740995	randint	0 9	4
+9007199254740995	choice	23	14
+9007199254740995	random	-	0x1.9feba1612c34ap-2
+9007199254740995	randrange1	25	24
+9007199254740995	randint	0 9	3
+9007199254740995	choice	24	6
+9007199254740995	random	-	0x1.ef877ce6b78a5p-1
+9007199254740995	randrange1	26	10
+9007199254740995	randint	0 9	7
+9007199254740995	choice	25	24
+9007199254740995	random	-	0x1.1bde94b357da0p-3
+9007199254740995	randrange1	27	25
+9007199254740995	randint	0 9	6
+9007199254740995	choice	26	24
+9007199254740995	random	-	0x1.8a8b1d826ed92p-2
+9007199254740995	randrange1	28	16
+9007199254740995	randint	0 9	2
+9007199254740995	choice	27	17
+9007199254740995	random	-	0x1.53ab608db3522p-2
+9007199254740995	randrange1	29	14
+9007199254740995	randint	0 9	3
+9007199254740995	choice	28	14
+9007199254740995	random	-	0x1.f2dca2a88757dp-1
+9007199254740995	randrange1	30	19
+9007199254740995	randint	0 9	0
+9007199254740995	choice	29	15
+9007199254740995	random	-	0x1.33c1b9ce10255p-1
+9007199254740995	randrange1	31	27
+9007199254740995	randint	0 9	4
+9007199254740995	choice	30	4
+9007199254740995	random	-	0x1.797acec6cc490p-1
+9007199254740995	randrange1	32	4
+9007199254740995	randint	0 9	2
+9007199254740995	choice	31	22
+9007199254740995	random	-	0x1.28648d4066cb0p-4
+9007199254740995	randrange1	33	24
+9007199254740995	randint	0 9	3
+9007199254740995	choice	32	21
+9007199254740995	random	-	0x1.57b8928379238p-2
+9007199254740995	randrange1	34	13
+9007199254740995	randint	0 9	4
+9007199254740995	choice	33	16
+9007199254740995	random	-	0x1.5330d71b8005dp-1
+9007199254740995	randrange1	35	13
+9007199254740995	randint	0 9	0
+9007199254740995	choice	34	12
+9007199254740995	random	-	0x1.8abb5de898744p-3
+9007199254740995	randrange1	36	25
+9007199254740995	randint	0 9	2
+9007199254740995	choice	35	32
+9007199254740995	random	-	0x1.98d0d1c08cfc7p-1
+9007199254740995	randrange1	37	16
+9007199254740995	randint	0 9	7
+9007199254740995	choice	36	20
+9007199254740995	random	-	0x1.cd02fee7f0c8cp-1
+9007199254740995	randrange1	38	20
+9007199254740995	randint	0 9	6
+9007199254740995	choice	37	34
+9007199254740995	random	-	0x1.9a87dd6e3d0f1p-1
+9007199254740995	randrange1	39	27
+9007199254740995	randint	0 9	9
+9007199254740995	choice	38	30
+9007199254740995	random	-	0x1.3b7d47d6685b0p-2
+9007199254740995	randrange1	40	31
+9007199254740995	randint	0 9	6
+9007199254740995	choice	39	11
+9007199254740995	random	-	0x1.5f4343d97fb30p-1
+9007199254740995	randrange1	41	16
+9007199254740995	randint	0 9	1
+9007199254740995	choice	40	21
+9007199254740995	random	-	0x1.b5ad05362fee4p-3
+9007199254740995	randrange1	42	17
+18446744073709551615	random	-	0x1.659799fd7f980p-6
+18446744073709551615	random	-	0x1.5a35a94f333d8p-2
+18446744073709551615	random	-	0x1.b21c0274c09a4p-3
+18446744073709551615	random	-	0x1.3af1cb8614c45p-1
+18446744073709551615	random	-	0x1.d6d201f9a6e6fp-1
+18446744073709551615	random	-	0x1.7bf303e24d960p-2
+18446744073709551615	random	-	0x1.76d7716c83d27p-1
+18446744073709551615	random	-	0x1.7c2c83437a868p-1
+18446744073709551615	getrandbits	1	1
+18446744073709551615	getrandbits	2	0
+18446744073709551615	getrandbits	5	23
+18446744073709551615	getrandbits	8	136
+18446744073709551615	getrandbits	16	30782
+18446744073709551615	getrandbits	31	1413958202
+18446744073709551615	getrandbits	32	3773371626
+18446744073709551615	getrandbits	33	4079183629
+18446744073709551615	getrandbits	48	92834863598157
+18446744073709551615	getrandbits	53	2361040088145679
+18446744073709551615	getrandbits	63	5438719188357603980
+18446744073709551615	getrandbits	64	5794656952640601190
+18446744073709551615	randbelow	1	0
+18446744073709551615	randbelow	2	1
+18446744073709551615	randbelow	3	2
+18446744073709551615	randbelow	5	2
+18446744073709551615	randbelow	10	9
+18446744073709551615	randbelow	64	63
+18446744073709551615	randbelow	100	47
+18446744073709551615	randbelow	1000	794
+18446744073709551615	randbelow	65537	18565
+18446744073709551615	randbelow	2147483648	1519317735
+18446744073709551615	randbelow	2147483649	1024947726
+18446744073709551615	randbelow	4294967295	1016109870
+18446744073709551615	randbelow	4294967296	3586289650
+18446744073709551615	randbelow	8589934599	1393720511
+18446744073709551615	randbelow	9007199254740993	3281326971121882
+18446744073709551615	randbelow	9223372036854775808	289413472605179165
+18446744073709551615	randbelow	18446744073709551615	14703715951715426417
+18446744073709551615	randrange1	1	0
+18446744073709551615	randrange1	2	1
+18446744073709551615	randrange1	3	2
+18446744073709551615	randrange1	5	4
+18446744073709551615	randrange1	10	4
+18446744073709551615	randrange1	64	5
+18446744073709551615	randrange1	100	34
+18446744073709551615	randrange1	1000	832
+18446744073709551615	randrange1	65537	35310
+18446744073709551615	randrange1	2147483648	52128072
+18446744073709551615	randrange1	2147483649	545108278
+18446744073709551615	randrange1	4294967295	1902542195
+18446744073709551615	randrange1	4294967296	4037880744
+18446744073709551615	randrange1	8589934599	1249650903
+18446744073709551615	randrange1	9007199254740993	5774783172720507
+18446744073709551615	randrange1	9223372036854775808	91561093402207233
+18446744073709551615	randrange1	18446744073709551615	5816702727584378671
+18446744073709551615	randrange2	0 1	0
+18446744073709551615	randrange2	0 10	0
+18446744073709551615	randrange2	-5 5	1
+18446744073709551615	randrange2	3 4	3
+18446744073709551615	randrange2	10 1000	243
+18446744073709551615	randrange2	-1099511627776 1099511627776	-284986669889
+18446744073709551615	randrange2	7 8589934592	5158245945
+18446744073709551615	randrange3	0 10 3	9
+18446744073709551615	randrange3	5 100 7	75
+18446744073709551615	randrange3	-10 10 4	-6
+18446744073709551615	randrange3	0 4294967296 1048576	1918894080
+18446744073709551615	randrange3	1 2 1	1
+18446744073709551615	randint	0 0	0
+18446744073709551615	randint	0 1	0
+18446744073709551615	randint	1 6	4
+18446744073709551615	randint	-3 3	1
+18446744073709551615	randint	0 255	69
+18446744073709551615	randint	100 999	112
+18446744073709551615	randint	0 4294967296	1986693738
+18446744073709551615	randint	-1125899906842624 1125899906842624	-896375891848982
+18446744073709551615	choice	1	0
+18446744073709551615	choice	2	0
+18446744073709551615	choice	3	0
+18446744073709551615	choice	7	6
+18446744073709551615	choice	26	4
+18446744073709551615	choice	100	49
+18446744073709551615	choice	1000	133
+18446744073709551615	uniform	0x0.0p+0 0x1.0000000000000p+0	0x1.6b04318f297c0p-7
+18446744073709551615	uniform	-0x1.0000000000000p+0 0x1.0000000000000p+0	0x1.77932ed5615ecp-2
+18446744073709551615	uniform	0x1.0000000000000p-1 0x1.8000000000000p-1	0x1.7948893a14fe7p-1
+18446744073709551615	uniform	0x1.4000000000000p+3 0x1.4000000000000p+4	0x1.a97374c32f390p+3
+18446744073709551615	uniform	-0x1.e848000000000p+19 0x1.e848000000000p+19	-0x1.ab8e4c2f3d6a6p+19
+18446744073709551615	uniform	0x1.8000000000000p+1 0x1.8000000000000p+1	0x1.8000000000000p+1
+18446744073709551615	uniform	0x1.0000000000000p+1 -0x1.0000000000000p+1	-0x1.cbb37c20ed600p-4
+18446744073709551615	randint	0 9	4
+18446744073709551615	choice	1	0
+18446744073709551615	random	-	0x1.1c6ccc9c1e836p-1
+18446744073709551615	randrange1	3	2
+18446744073709551615	randint	0 9	8
+18446744073709551615	choice	2	0
+18446744073709551615	random	-	0x1.d1aee5ca1e294p-2
+18446744073709551615	randrange1	4	2
+18446744073709551615	randint	0 9	4
+18446744073709551615	choice	3	2
+18446744073709551615	random	-	0x1.afba3e86b0f56p-2
+18446744073709551615	randrange1	5	3
+18446744073709551615	randint	0 9	0
+18446744073709551615	choice	4	0
+18446744073709551615	random	-	0x1.5450a9a7f637cp-1
+18446744073709551615	randrange1	6	2
+18446744073709551615	randint	0 9	9
+18446744073709551615	choice	5	2
+18446744073709551615	random	-	0x1.e08c71597070dp-1
+18446744073709551615	randrange1	7	3
+18446744073709551615	randint	0 9	9
+18446744073709551615	choice	6	1
+18446744073709551615	random	-	0x1.a17c3faf4d3b3p-1
+18446744073709551615	randrange1	8	2
+18446744073709551615	randint	0 9	0
+18446744073709551615	choice	7	5
+18446744073709551615	random	-	0x1.a733cdb30b9a8p-3
+18446744073709551615	randrange1	9	5
+18446744073709551615	randint	0 9	2
+18446744073709551615	choice	8	4
+18446744073709551615	random	-	0x1.963cc9de54eacp-3
+18446744073709551615	randrange1	10	7
+18446744073709551615	randint	0 9	7
+18446744073709551615	choice	9	5
+18446744073709551615	random	-	0x1.07f352133cabdp-1
+18446744073709551615	randrange1	11	5
+18446744073709551615	randint	0 9	4
+18446744073709551615	choice	10	9
+18446744073709551615	random	-	0x1.da4b6fd918e8ap-2
+18446744073709551615	randrange1	12	5
+18446744073709551615	randint	0 9	6
+18446744073709551615	choice	11	1
+18446744073709551615	random	-	0x1.5cc192d899343p-1
+18446744073709551615	randrange1	13	1
+18446744073709551615	randint	0 9	9
+18446744073709551615	choice	12	9
+18446744073709551615	random	-	0x1.34003e141d678p-1
+18446744073709551615	randrange1	14	11
+18446744073709551615	randint	0 9	7
+18446744073709551615	choice	13	9
+18446744073709551615	random	-	0x1.c2aa57fe11ec7p-1
+18446744073709551615	randrange1	15	3
+18446744073709551615	randint	0 9	7
+18446744073709551615	choice	14	0
+18446744073709551615	random	-	0x1.fcdafe16a04aep-2
+18446744073709551615	randrange1	16	1
+18446744073709551615	randint	0 9	3
+18446744073709551615	choice	15	7
+18446744073709551615	random	-	0x1.7bc913d699ba7p-1
+18446744073709551615	randrange1	17	10
+18446744073709551615	randint	0 9	9
+18446744073709551615	choice	16	14
+18446744073709551615	random	-	0x1.1f177195c2480p-2
+18446744073709551615	randrange1	18	8
+18446744073709551615	randint	0 9	7
+18446744073709551615	choice	17	5
+18446744073709551615	random	-	0x1.985b6d9472994p-2
+18446744073709551615	randrange1	19	7
+18446744073709551615	randint	0 9	7
+18446744073709551615	choice	18	12
+18446744073709551615	random	-	0x1.709844002f140p-6
+18446744073709551615	randrange1	20	3
+18446744073709551615	randint	0 9	0
+18446744073709551615	choice	19	4
+18446744073709551615	random	-	0x1.bd7ff26294b7ap-2
+18446744073709551615	randrange1	21	9
+18446744073709551615	randint	0 9	6
+18446744073709551615	choice	20	18
+18446744073709551615	random	-	0x1.e5432f6b8580cp-3
+18446744073709551615	randrange1	22	12
+18446744073709551615	randint	0 9	6
+18446744073709551615	choice	21	15
+18446744073709551615	random	-	0x1.a62dd9816320ep-2
+18446744073709551615	randrange1	23	12
+18446744073709551615	randint	0 9	7
+18446744073709551615	choice	22	13
+18446744073709551615	random	-	0x1.1c752f10f4c1ap-1
+18446744073709551615	randrange1	24	1
+18446744073709551615	randint	0 9	9
+18446744073709551615	choice	23	14
+18446744073709551615	random	-	0x1.f459b2c5bad9ap-1
+18446744073709551615	randrange1	25	16
+18446744073709551615	randint	0 9	3
+18446744073709551615	choice	24	17
+18446744073709551615	random	-	0x1.b4df3a1f325f6p-1
+18446744073709551615	randrange1	26	10
+18446744073709551615	randint	0 9	7
+18446744073709551615	choice	25	13
+18446744073709551615	random	-	0x1.c414652e5fec4p-3
+18446744073709551615	randrange1	27	2
+18446744073709551615	randint	0 9	7
+18446744073709551615	choice	26	9
+18446744073709551615	random	-	0x1.424e6c528ff31p-1
+18446744073709551615	randrange1	28	2
+18446744073709551615	randint	0 9	0
+18446744073709551615	choice	27	26
+18446744073709551615	random	-	0x1.42a71ba662d92p-2
+18446744073709551615	randrange1	29	4
+18446744073709551615	randint	0 9	1
+18446744073709551615	choice	28	1
+18446744073709551615	random	-	0x1.56088532c1595p-1
+18446744073709551615	randrange1	30	4
+18446744073709551615	randint	0 9	4
+18446744073709551615	choice	29	14
+18446744073709551615	random	-	0x1.f926718b7d5b0p-2
+18446744073709551615	randrange1	31	22
+18446744073709551615	randint	0 9	2
+18446744073709551615	choice	30	14
+18446744073709551615	random	-	0x1.9f399588bba5ap-2
+18446744073709551615	randrange1	32	13
+18446744073709551615	randint	0 9	1
+18446744073709551615	choice	31	15
+18446744073709551615	random	-	0x1.0777a04a58a86p-2
+18446744073709551615	randrange1	33	22
+18446744073709551615	randint	0 9	7
+18446744073709551615	choice	32	7
+18446744073709551615	random	-	0x1.2c3f96bfa2848p-4
+18446744073709551615	randrange1	34	2
+18446744073709551615	randint	0 9	5
+18446744073709551615	choice	33	1
+18446744073709551615	random	-	0x1.269b2a5ffd266p-2
+18446744073709551615	randrange1	35	32
+18446744073709551615	randint	0 9	8
+18446744073709551615	choice	34	24
+18446744073709551615	random	-	0x1.3e031b97a4ce4p-1
+18446744073709551615	randrange1	36	10
+18446744073709551615	randint	0 9	6
+18446744073709551615	choice	35	28
+18446744073709551615	random	-	0x1.86e9523eb1ec8p-1
+18446744073709551615	randrange1	37	4
+18446744073709551615	randint	0 9	3
+18446744073709551615	choice	36	20
+18446744073709551615	random	-	0x1.ff61804dccc0cp-1
+18446744073709551615	randrange1	38	23
+18446744073709551615	randint	0 9	1
+18446744073709551615	choice	37	1
+18446744073709551615	random	-	0x1.5307bc7933cfcp-2
+18446744073709551615	randrange1	39	0
+18446744073709551615	randint	0 9	0
+18446744073709551615	choice	38	20
+18446744073709551615	random	-	0x1.dda9a99da83eap-2
+18446744073709551615	randrange1	40	32
+18446744073709551615	randint	0 9	9
+18446744073709551615	choice	39	5
+18446744073709551615	random	-	0x1.4ecee167dd688p-1
+18446744073709551615	randrange1	41	34
+18446744073709551615	randint	0 9	7
+18446744073709551615	choice	40	17
+18446744073709551615	random	-	0x1.cfc58d65954f8p-4
+18446744073709551615	randrange1	42	26
+18446744073709563961	random	-	0x1.414f8c6c06400p-11
+18446744073709563961	random	-	0x1.d1bebe9b2e437p-1
+18446744073709563961	random	-	0x1.e94f89fb44df4p-1
+18446744073709563961	random	-	0x1.377ed984d017ap-2
+18446744073709563961	random	-	0x1.5393dcff98f6ap-1
+18446744073709563961	random	-	0x1.f30b307d36bb2p-2
+18446744073709563961	random	-	0x1.4d5a635397478p-1
+18446744073709563961	random	-	0x1.07fd32fe0c81ep-1
+18446744073709563961	getrandbits	1	1
+18446744073709563961	getrandbits	2	1
+18446744073709563961	getrandbits	5	15
+18446744073709563961	getrandbits	8	119
+18446744073709563961	getrandbits	16	6377
+18446744073709563961	getrandbits	31	1699819660
+18446744073709563961	getrandbits	32	3646368465
+18446744073709563961	getrandbits	33	5056484886
+18446744073709563961	getrandbits	48	131300692494075
+18446744073709563961	getrandbits	53	6727255840877624
+18446744073709563961	getrandbits	63	8518463802190490042
+18446744073709563961	getrandbits	64	1635037116780732954
+18446744073709563961	randbelow	1	0
+18446744073709563961	randbelow	2	1
+18446744073709563961	randbelow	3	0
+18446744073709563961	randbelow	5	1
+18446744073709563961	randbelow	10	9
+18446744073709563961	randbelow	64	16
+18446744073709563961	randbelow	100	97
+18446744073709563961	randbelow	1000	3
+18446744073709563961	randbelow	65537	29335
+18446744073709563961	randbelow	2147483648	2005205669
+18446744073709563961	randbelow	2147483649	1149571453
+18446744073709563961	randbelow	4294967295	1690337391
+18446744073709563961	randbelow	4294967296	3691285956
+18446744073709563961	randbelow	8589934599	2321466750
+18446744073709563961	randbelow	9007199254740993	3561795200761502
+18446744073709563961	randbelow	9223372036854775808	3502815355341875897
+18446744073709563961	randbelow	18446744073709551615	2266758612392653840
+18446744073709563961	randrange1	1	0
+18446744073709563961	randrange1	2	1
+18446744073709563961	randrange1	3	2
+18446744073709563961	randrange1	5	1
+18446744073709563961	randrange1	10	2
+18446744073709563961	randrange1	64	20
+18446744073709563961	randrange1	100	28
+18446744073709563961	randrange1	1000	79
+18446744073709563961	randrange1	65537	57106
+18446744073709563961	randrange1	2147483648	2104142173
+18446744073709563961	randrange1	2147483649	1873920848
+18446744073709563961	randrange1	4294967295	2685785013
+18446744073709563961	randrange1	4294967296	670130677
+18446744073709563961	randrange1	8589934599	4006897074
+18446744073709563961	randrange1	9007199254740993	4176938315960490
+18446744073709563961	randrange1	9223372036854775808	277693113452355777
+18446744073709563961	randrange1	18446744073709551615	15357951223677240869
+18446744073709563961	randrange2	0 1	0
+18446744073709563961	randrange2	0 10	7
+18446744073709563961	randrange2	-5 5	-2
+18446744073709563961	randrange2	3 4	3
+18446744073709563961	randrange2	10 1000	288
+18446744073709563961	randrange2	-1099511627776 1099511627776	483520721422
+18446744073709563961	randrange2	7 8589934592	1109739152
+18446744073709563961	randrange3	0 10 3	6
+18446744073709563961	randrange3	5 100 7	40
+18446744073709563961	randrange3	-10 10 4	-10
+18446744073709563961	randrange3	0 4294967296 1048576	255852544
+18446744073709563961	randrange3	1 2 1	1
+18446744073709563961	randint	0 0	0
+18446744073709563961	randint	0 1	0
+18446744073709563961	randint	1 6	1
+18446744073709563961	randint	-3 3	1
+18446744073709563961	randint	0 255	163
+18446744073709563961	randint	100 999	224
+18446744073709563961	randint	0 4294967296	2435373040
+18446744073709563961	randint	-1125899906842624 1125899906842624	-292117301823237
+18446744073709563961	choice	1	0
+18446744073709563961	choice	2	0
+18446744073709563961	choice	3	2
+18446744073709563961	choice	7	2
+18446744073709563961	choice	26	10
+18446744073709563961	choice	100	37
+18446744073709563961	choice	1000	534
+18446744073709563961	uniform	0x0.0p+0 0x1.0000000000000p+0	0x1.8da353e6b4d52p-1
+18446744073709563961	uniform	-0x1.0000000000000p+0 0x1.0000000000000p+0	0x1.e73a4f4c86760p-5
+18446744073709563961	uniform	0x1.0000000000000p-1 0x1.8000000000000p-1	0x1.03a173ac1a7ddp-1
+18446744073709563961	uniform	0x1.4000000000000p+3 0x1.4000000000000p+4	0x1.1b8ca55062470p+4
+18446744073709563961	uniform	-0x1.e848000000000p+19 0x1.e848000000000p+19	-0x1.9b88f046e0288p+19
+18446744073709563961	uniform	0x1.8000000000000p+1 0x1.8000000000000p+1	0x1.8000000000000p+1
+18446744073709563961	uniform	0x1.0000000000000p+1 -0x1.0000000000000p+1	-0x1.3e3919555a1b0p+0
+18446744073709563961	randint	0 9	3
+18446744073709563961	choice	1	0
+18446744073709563961	random	-	0x1.ae652945a9982p-1
+18446744073709563961	randrange1	3	1
+18446744073709563961	randint	0 9	7
+18446744073709563961	choice	2	1
+18446744073709563961	random	-	0x1.c9afa4db5c130p-2
+18446744073709563961	randrange1	4	1
+18446744073709563961	randint	0 9	9
+18446744073709563961	choice	3	2
+18446744073709563961	random	-	0x1.373852940222bp-1
+18446744073709563961	randrange1	5	0
+18446744073709563961	randint	0 9	2
+18446744073709563961	choice	4	3
+18446744073709563961	random	-	0x1.9f1412e2433d8p-1
+18446744073709563961	randrange1	6	5
+18446744073709563961	randint	0 9	9
+18446744073709563961	choice	5	1
+18446744073709563961	random	-	0x1.995ab907249dcp-3
+18446744073709563961	randrange1	7	6
+18446744073709563961	randint	0 9	5
+18446744073709563961	choice	6	5
+18446744073709563961	random	-	0x1.2902ae1140ac4p-2
+18446744073709563961	randrange1	8	4
+18446744073709563961	randint	0 9	2
+18446744073709563961	choice	7	2
+18446744073709563961	random	-	0x1.0a267a6e7443cp-3
+18446744073709563961	randrange1	9	3
+18446744073709563961	randint	0 9	3
+18446744073709563961	choice	8	3
+18446744073709563961	random	-	0x1.e6c58d5ac5680p-2
+18446744073709563961	randrange1	10	4
+18446744073709563961	randint	0 9	1
+18446744073709563961	choice	9	1
+18446744073709563961	random	-	0x1.2ecbc37b95dc8p-2
+18446744073709563961	randrange1	11	6
+18446744073709563961	randint	0 9	0
+18446744073709563961	choice	10	4
+18446744073709563961	random	-	0x1.94d99bd0cc25ep-2
+18446744073709563961	randrange1	12	3
+18446744073709563961	randint	0 9	1
+18446744073709563961	choice	11	4
+18446744073709563961	random	-	0x1.a46bea0974798p-2
+18446744073709563961	randrange1	13	11
+18446744073709563961	randint	0 9	5
+18446744073709563961	choice	12	6
+18446744073709563961	random	-	0x1.3e13a736fbc1ep-1
+18446744073709563961	randrange1	14	2
+18446744073709563961	randint	0 9	7
+18446744073709563961	choice	13	12
+18446744073709563961	random	-	0x1.6ab3409c542f9p-1
+18446744073709563961	randrange1	15	2
+18446744073709563961	randint	0 9	0
+18446744073709563961	choice	14	8
+18446744073709563961	random	-	0x1.0ca7f9a7c5446p-2
+18446744073709563961	randrange1	16	8
+18446744073709563961	randint	0 9	2
+18446744073709563961	choice	15	3
+18446744073709563961	random	-	0x1.b2d03ae523520p-3
+18446744073709563961	randrange1	17	13
+18446744073709563961	randint	0 9	8
+18446744073709563961	choice	16	1
+18446744073709563961	random	-	0x1.6e1d3d75e9294p-1
+18446744073709563961	randrange1	18	15
+18446744073709563961	randint	0 9	1
+18446744073709563961	choice	17	3
+18446744073709563961	random	-	0x1.d6943017bb250p-2
+18446744073709563961	randrange1	19	3
+18446744073709563961	randint	0 9	2
+18446744073709563961	choice	18	9
+18446744073709563961	random	-	0x1.363e9ed8cd0efp-1
+18446744073709563961	randrange1	20	1
+18446744073709563961	randint	0 9	7
+18446744073709563961	choice	19	17
+18446744073709563961	random	-	0x1.7e47ee01b40a0p-4
+18446744073709563961	randrange1	21	0
+18446744073709563961	randint	0 9	1
+18446744073709563961	choice	20	5
+18446744073709563961	random	-	0x1.a1f15595dfaa2p-1
+18446744073709563961	randrange1	22	9
+18446744073709563961	randint	0 9	3
+18446744073709563961	choice	21	0
+18446744073709563961	random	-	0x1.11b9f6b4243c6p-2
+18446744073709563961	randrange1	23	7
+18446744073709563961	randint	0 9	8
+18446744073709563961	choice	22	15
+18446744073709563961	random	-	0x1.cc599105c1914p-2
+18446744073709563961	randrange1	24	3
+18446744073709563961	randint	0 9	3
+18446744073709563961	choice	23	16
+18446744073709563961	random	-	0x1.5a015ac3b8204p-2
+18446744073709563961	randrange1	25	13
+18446744073709563961	randint	0 9	3
+18446744073709563961	choice	24	4
+18446744073709563961	random	-	0x1.a3b6d18751900p-5
+18446744073709563961	randrange1	26	10
+18446744073709563961	randint	0 9	7
+18446744073709563961	choice	25	0
+18446744073709563961	random	-	0x1.e41c5d4d4daedp-1
+18446744073709563961	randrange1	27	1
+18446744073709563961	randint	0 9	4
+18446744073709563961	choice	26	25
+18446744073709563961	random	-	0x1.9fce4cdfb52fcp-2
+18446744073709563961	randrange1	28	21
+18446744073709563961	randint	0 9	1
+18446744073709563961	choice	27	6
+18446744073709563961	random	-	0x1.e17293f9226ccp-2
+18446744073709563961	randrange1	29	2
+18446744073709563961	randint	0 9	0
+18446744073709563961	choice	28	13
+18446744073709563961	random	-	0x1.bec289ae84836p-1
+18446744073709563961	randrange1	30	28
+18446744073709563961	randint	0 9	7
+18446744073709563961	choice	29	7
+18446744073709563961	random	-	0x1.8e9f1ea5f605cp-3
+18446744073709563961	randrange1	31	19
+18446744073709563961	randint	0 9	1
+18446744073709563961	choice	30	27
+18446744073709563961	random	-	0x1.18f60a9b91eb8p-3
+18446744073709563961	randrange1	32	22
+18446744073709563961	randint	0 9	4
+18446744073709563961	choice	31	13
+18446744073709563961	random	-	0x1.0211c9acef1ccp-1
+18446744073709563961	randrange1	33	20
+18446744073709563961	randint	0 9	5
+18446744073709563961	choice	32	9
+18446744073709563961	random	-	0x1.4517f0fd45b76p-1
+18446744073709563961	randrange1	34	27
+18446744073709563961	randint	0 9	3
+18446744073709563961	choice	33	29
+18446744073709563961	random	-	0x1.7242de3a837eap-2
+18446744073709563961	randrange1	35	28
+18446744073709563961	randint	0 9	1
+18446744073709563961	choice	34	21
+18446744073709563961	random	-	0x1.93b4b00fae9ccp-1
+18446744073709563961	randrange1	36	24
+18446744073709563961	randint	0 9	5
+18446744073709563961	choice	35	32
+18446744073709563961	random	-	0x1.a606b60276140p-2
+18446744073709563961	randrange1	37	19
+18446744073709563961	randint	0 9	9
+18446744073709563961	choice	36	31
+18446744073709563961	random	-	0x1.a8013436430d9p-1
+18446744073709563961	randrange1	38	9
+18446744073709563961	randint	0 9	9
+18446744073709563961	choice	37	0
+18446744073709563961	random	-	0x1.1317a24db0d34p-3
+18446744073709563961	randrange1	39	10
+18446744073709563961	randint	0 9	4
+18446744073709563961	choice	38	8
+18446744073709563961	random	-	0x1.d5952bb355ff5p-1
+18446744073709563961	randrange1	40	4
+18446744073709563961	randint	0 9	8
+18446744073709563961	choice	39	2
+18446744073709563961	random	-	0x1.9c6b558c30f9fp-1
+18446744073709563961	randrange1	41	4
+18446744073709563961	randint	0 9	9
+18446744073709563961	choice	40	22
+18446744073709563961	random	-	0x1.4ffbcf2a6d5cep-2
+18446744073709563961	randrange1	42	1
+1267650600228229401496703205383	random	-	0x1.aa06d00a8c754p-2
+1267650600228229401496703205383	random	-	0x1.4e9b7ac47a1e8p-2
+1267650600228229401496703205383	random	-	0x1.1d03ed966b06bp-1
+1267650600228229401496703205383	random	-	0x1.743c6af088736p-1
+1267650600228229401496703205383	random	-	0x1.d185c9c9c76b4p-2
+1267650600228229401496703205383	random	-	0x1.1e3f6b2ba5c27p-1
+1267650600228229401496703205383	random	-	0x1.25c475d2e8871p-1
+1267650600228229401496703205383	random	-	0x1.7496103c6031ep-1
+1267650600228229401496703205383	getrandbits	1	0
+1267650600228229401496703205383	getrandbits	2	1
+1267650600228229401496703205383	getrandbits	5	19
+1267650600228229401496703205383	getrandbits	8	30
+1267650600228229401496703205383	getrandbits	16	14559
+1267650600228229401496703205383	getrandbits	31	1038813808
+1267650600228229401496703205383	getrandbits	32	1877463708
+1267650600228229401496703205383	getrandbits	33	4860369551
+1267650600228229401496703205383	getrandbits	48	5917675326279
+1267650600228229401496703205383	getrandbits	53	776771856408226
+1267650600228229401496703205383	getrandbits	63	5245837593235398276
+1267650600228229401496703205383	getrandbits	64	2052041341020019979
+1267650600228229401496703205383	randbelow	1	0
+1267650600228229401496703205383	randbelow	2	1
+1267650600228229401496703205383	randbelow	3	2
+1267650600228229401496703205383	randbelow	5	2
+1267650600228229401496703205383	randbelow	10	4
+1267650600228229401496703205383	randbelow	64	34
+1267650600228229401496703205383	randbelow	100	12
+1267650600228229401496703205383	randbelow	1000	641
+1267650600228229401496703205383	randbelow	65537	36424
+1267650600228229401496703205383	randbelow	2147483648	1758219710
+1267650600228229401496703205383	randbelow	2147483649	713322055
+1267650600228229401496703205383	randbelow	4294967295	287139845
+1267650600228229401496703205383	randbelow	4294967296	4002489054
+1267650600228229401496703205383	randbelow	8589934599	6471966726
+1267650600228229401496703205383	randbelow	9007199254740993	61607416008818
+1267650600228229401496703205383	randbelow	9223372036854775808	7769303075858549907
+1267650600228229401496703205383	randbelow	18446744073709551615	5950803244020436922
+1267650600228229401496703205383	randrange1	1	0
+1267650600228229401496703205383	randrange1	2	1
+1267650600228229401496703205383	randrange1	3	1
+1267650600228229401496703205383	randrange1	5	2
+1267650600228229401496703205383	randrange1	10	5
+1267650600228229401496703205383	randrange1	64	58
+1267650600228229401496703205383	randrange1	100	34
+1267650600228229401496703205383	randrange1	1000	900
+1267650600228229401496703205383	randrange1	65537	36472
+1267650600228229401496703205383	randrange1	2147483648	1485410533
+1267650600228229401496703205383	randrange1	2147483649	38853843
+1267650600228229401496703205383	randrange1	4294967295	2022865542
+1267650600228229401496703205383	randrange1	4294967296	945768566
+1267650600228229401496703205383	randrange1	8589934599	3469814690
+1267650600228229401496703205383	randrange1	9007199254740993	6910121722019148
+1267650600228229401496703205383	randrange1	9223372036854775808	833798510490146828
+1267650600228229401496703205383	randrange1	18446744073709551615	12090260316272002965
+1267650600228229401496703205383	randrange2	0 1	0
+1267650600228229401496703205383	randrange2	0 10	5
+1267650600228229401496703205383	randrange2	-5 5	-2
+1267650600228229401496703205383	randrange2	3 4	3
+1267650600228229401496703205383	randrange2	10 1000	991
+1267650600228229401496703205383	randrange2	-1099511627776 1099511627776	172677009805
+1267650600228229401496703205383	randrange2	7 8589934592	8246177504
+1267650600228229401496703205383	randrange3	0 10 3	6
+1267650600228229401496703205383	randrange3	5 100 7	89
+1267650600228229401496703205383	randrange3	-10 10 4	-2
+1267650600228229401496703205383	randrange3	0 4294967296 1048576	1523580928
+1267650600228229401496703205383	randrange3	1 2 1	1
+1267650600228229401496703205383	randint	0 0	0
+1267650600228229401496703205383	randint	0 1	1
+1267650600228229401496703205383	randint	1 6	2
+1267650600228229401496703205383	randint	-3 3	-2
+1267650600228229401496703205383	randint	0 255	86
+1267650600228229401496703205383	randint	100 999	744
+1267650600228229401496703205383	randint	0 4294967296	413579122
+1267650600228229401496703205383	randint	-1125899906842624 1125899906842624	-164064673102002
+1267650600228229401496703205383	choice	1	0
+1267650600228229401496703205383	choice	2	1
+1267650600228229401496703205383	choice	3	1
+1267650600228229401496703205383	choice	7	4
+1267650600228229401496703205383	choice	26	18
+1267650600228229401496703205383	choice	100	61
+1267650600228229401496703205383	choice	1000	830
+1267650600228229401496703205383	uniform	0x0.0p+0 0x1.0000000000000p+0	0x1.ec28701739162p-1
+1267650600228229401496703205383	uniform	-0x1.0000000000000p+0 0x1.0000000000000p+0	0x1.c3c51f7f32702p-1
+1267650600228229401496703205383	uniform	0x1.0000000000000p-1 0x1.8000000000000p-1	0x1.35a4dd5a4c076p-1
+1267650600228229401496703205383	uniform	0x1.4000000000000p+3 0x1.4000000000000p+4	0x1.2fe6ca186680ep+4
+1267650600228229401496703205383	uniform	-0x1.e848000000000p+19 0x1.e848000000000p+19	-0x1.06db218862b00p+14
+1267650600228229401496703205383	uniform	0x1.8000000000000p+1 0x1.8000000000000p+1	0x1.8000000000000p+1
+1267650600228229401496703205383	uniform	0x1.0000000000000p+1 -0x1.0000000000000p+1	-0x1.beb1df62f58b8p-2
+1267650600228229401496703205383	randint	0 9	7
+1267650600228229401496703205383	choice	1	0
+1267650600228229401496703205383	random	-	0x1.9bcdb6e706df8p-2
+1267650600228229401496703205383	randrange1	3	2
+1267650600228229401496703205383	randint	0 9	0
+1267650600228229401496703205383	choice	2	0
+1267650600228229401496703205383	random	-	0x1.1a538d4cb6bdep-1
+1267650600228229401496703205383	randrange1	4	0
+1267650600228229401496703205383	randint	0 9	6
+1267650600228229401496703205383	choice	3	1
+1267650600228229401496703205383	random	-	0x1.ff61b9eb4d2d1p-1
+1267650600228229401496703205383	randrange1	5	3
+1267650600228229401496703205383	randint	0 9	1
+1267650600228229401496703205383	choice	4	3
+1267650600228229401496703205383	random	-	0x1.932e8888160a8p-2
+1267650600228229401496703205383	randrange1	6	1
+1267650600228229401496703205383	randint	0 9	4
+1267650600228229401496703205383	choice	5	3
+1267650600228229401496703205383	random	-	0x1.fab30327434cap-2
+1267650600228229401496703205383	randrange1	7	3
+1267650600228229401496703205383	randint	0 9	9
+1267650600228229401496703205383	choice	6	3
+1267650600228229401496703205383	random	-	0x1.1a22a5f7c97c8p-1
+1267650600228229401496703205383	randrange1	8	1
+1267650600228229401496703205383	randint	0 9	5
+1267650600228229401496703205383	choice	7	4
+1267650600228229401496703205383	random	-	0x1.3a30f91c02db2p-1
+1267650600228229401496703205383	randrange1	9	4
+1267650600228229401496703205383	randint	0 9	5
+1267650600228229401496703205383	choice	8	4
+1267650600228229401496703205383	random	-	0x1.a97855fbf6c26p-2
+1267650600228229401496703205383	randrange1	10	6
+1267650600228229401496703205383	randint	0 9	0
+1267650600228229401496703205383	choice	9	2
+1267650600228229401496703205383	random	-	0x1.dc0243b0db4d2p-2
+1267650600228229401496703205383	randrange1	11	0
+1267650600228229401496703205383	randint	0 9	7
+1267650600228229401496703205383	choice	10	0
+1267650600228229401496703205383	random	-	0x1.05589bdbe5032p-1
+1267650600228229401496703205383	randrange1	12	4
+1267650600228229401496703205383	randint	0 9	1
+1267650600228229401496703205383	choice	11	7
+1267650600228229401496703205383	random	-	0x1.0f2e7dfc2fa90p-5
+1267650600228229401496703205383	randrange1	13	0
+1267650600228229401496703205383	randint	0 9	4
+1267650600228229401496703205383	choice	12	4
+1267650600228229401496703205383	random	-	0x1.8605afc02ef3ap-1
+1267650600228229401496703205383	randrange1	14	9
+1267650600228229401496703205383	randint	0 9	0
+1267650600228229401496703205383	choice	13	6
+1267650600228229401496703205383	random	-	0x1.69cedd620d24dp-1
+1267650600228229401496703205383	randrange1	15	0
+1267650600228229401496703205383	randint	0 9	0
+1267650600228229401496703205383	choice	14	3
+1267650600228229401496703205383	random	-	0x1.4dc6c0b9793efp-1
+1267650600228229401496703205383	randrange1	16	0
+1267650600228229401496703205383	randint	0 9	3
+1267650600228229401496703205383	choice	15	2
+1267650600228229401496703205383	random	-	0x1.74fd1dc650a90p-4
+1267650600228229401496703205383	randrange1	17	14
+1267650600228229401496703205383	randint	0 9	6
+1267650600228229401496703205383	choice	16	3
+1267650600228229401496703205383	random	-	0x1.c42f4de0e2a9cp-3
+1267650600228229401496703205383	randrange1	18	10
+1267650600228229401496703205383	randint	0 9	7
+1267650600228229401496703205383	choice	17	9
+1267650600228229401496703205383	random	-	0x1.fe13892a6aa80p-1
+1267650600228229401496703205383	randrange1	19	12
+1267650600228229401496703205383	randint	0 9	0
+1267650600228229401496703205383	choice	18	2
+1267650600228229401496703205383	random	-	0x1.0664fa5056ea4p-3
+1267650600228229401496703205383	randrange1	20	18
+1267650600228229401496703205383	randint	0 9	4
+1267650600228229401496703205383	choice	19	0
+1267650600228229401496703205383	random	-	0x1.061e72fb61ed0p-5
+1267650600228229401496703205383	randrange1	21	7
+1267650600228229401496703205383	randint	0 9	3
+1267650600228229401496703205383	choice	20	16
+1267650600228229401496703205383	random	-	0x1.de976eea58c98p-4
+1267650600228229401496703205383	randrange1	22	1
+1267650600228229401496703205383	randint	0 9	7
+1267650600228229401496703205383	choice	21	5
+1267650600228229401496703205383	random	-	0x1.aa7594cca36e4p-1
+1267650600228229401496703205383	randrange1	23	12
+1267650600228229401496703205383	randint	0 9	2
+1267650600228229401496703205383	choice	22	3
+1267650600228229401496703205383	random	-	0x1.052c59c1a8676p-2
+1267650600228229401496703205383	randrange1	24	12
+1267650600228229401496703205383	randint	0 9	9
+1267650600228229401496703205383	choice	23	3
+1267650600228229401496703205383	random	-	0x1.c85b5e164d526p-2
+1267650600228229401496703205383	randrange1	25	2
+1267650600228229401496703205383	randint	0 9	3
+1267650600228229401496703205383	choice	24	8
+1267650600228229401496703205383	random	-	0x1.06a03f952c1ccp-2
+1267650600228229401496703205383	randrange1	26	17
+1267650600228229401496703205383	randint	0 9	6
+1267650600228229401496703205383	choice	25	7
+1267650600228229401496703205383	random	-	0x1.291b075892a70p-1
+1267650600228229401496703205383	randrange1	27	7
+1267650600228229401496703205383	randint	0 9	7
+1267650600228229401496703205383	choice	26	0
+1267650600228229401496703205383	random	-	0x1.f72c1801d198dp-1
+1267650600228229401496703205383	randrange1	28	7
+1267650600228229401496703205383	randint	0 9	4
+1267650600228229401496703205383	choice	27	15
+1267650600228229401496703205383	random	-	0x1.591af81169af9p-1
+1267650600228229401496703205383	randrange1	29	27
+1267650600228229401496703205383	randint	0 9	1
+1267650600228229401496703205383	choice	28	22
+1267650600228229401496703205383	random	-	0x1.e18d8372e9256p-1
+1267650600228229401496703205383	randrange1	30	16
+1267650600228229401496703205383	randint	0 9	9
+1267650600228229401496703205383	choice	29	25
+1267650600228229401496703205383	random	-	0x1.62a5284a6377ep-2
+1267650600228229401496703205383	randrange1	31	24
+1267650600228229401496703205383	randint	0 9	6
+1267650600228229401496703205383	choice	30	28
+1267650600228229401496703205383	random	-	0x1.8df448abc07eap-1
+1267650600228229401496703205383	randrange1	32	21
+1267650600228229401496703205383	randint	0 9	4
+1267650600228229401496703205383	choice	31	3
+1267650600228229401496703205383	random	-	0x1.908613884aaabp-1
+1267650600228229401496703205383	randrange1	33	28
+1267650600228229401496703205383	randint	0 9	6
+1267650600228229401496703205383	choice	32	27
+1267650600228229401496703205383	random	-	0x1.e563f3630f7c8p-2
+1267650600228229401496703205383	randrange1	34	28
+1267650600228229401496703205383	randint	0 9	8
+1267650600228229401496703205383	choice	33	24
+1267650600228229401496703205383	random	-	0x1.7c14da0c64cf8p-2
+1267650600228229401496703205383	randrange1	35	20
+1267650600228229401496703205383	randint	0 9	2
+1267650600228229401496703205383	choice	34	1
+1267650600228229401496703205383	random	-	0x1.f41ac292d0d10p-1
+1267650600228229401496703205383	randrange1	36	1
+1267650600228229401496703205383	randint	0 9	9
+1267650600228229401496703205383	choice	35	31
+1267650600228229401496703205383	random	-	0x1.8686736f4e662p-2
+1267650600228229401496703205383	randrange1	37	6
+1267650600228229401496703205383	randint	0 9	5
+1267650600228229401496703205383	choice	36	30
+1267650600228229401496703205383	random	-	0x1.d47998c503d7dp-1
+1267650600228229401496703205383	randrange1	38	24
+1267650600228229401496703205383	randint	0 9	1
+1267650600228229401496703205383	choice	37	3
+1267650600228229401496703205383	random	-	0x1.771ace4fd7240p-5
+1267650600228229401496703205383	randrange1	39	5
+1267650600228229401496703205383	randint	0 9	5
+1267650600228229401496703205383	choice	38	21
+1267650600228229401496703205383	random	-	0x1.993efffeb531bp-1
+1267650600228229401496703205383	randrange1	40	9
+1267650600228229401496703205383	randint	0 9	6
+1267650600228229401496703205383	choice	39	17
+1267650600228229401496703205383	random	-	0x1.df953ace2edd8p-4
+1267650600228229401496703205383	randrange1	41	40
+1267650600228229401496703205383	randint	0 9	3
+1267650600228229401496703205383	choice	40	16
+1267650600228229401496703205383	random	-	0x1.98b0dd0bcefb8p-4
+1267650600228229401496703205383	randrange1	42	39
+-1	random	-	0x1.132d8f91b7584p-3
+-1	random	-	0x1.b1e2d5b3584f8p-1
+-1	random	-	0x1.870d778409f13p-1
+-1	random	-	0x1.0530d08f17f5cp-2
+-1	random	-	0x1.fb5355e16737ap-2
+-1	random	-	0x1.cc4762bc72882p-2
+-1	random	-	0x1.4d9d98184b9dap-1
+-1	random	-	0x1.93d38c0d6fe64p-1
+-1	getrandbits	1	0
+-1	getrandbits	2	1
+-1	getrandbits	5	0
+-1	getrandbits	8	228
+-1	getrandbits	16	54772
+-1	getrandbits	31	837108038
+-1	getrandbits	32	1858720390
+-1	getrandbits	33	6903893622
+-1	getrandbits	48	596000403801
+-1	getrandbits	53	4011691421604440
+-1	getrandbits	63	6655032168230567235
+-1	getrandbits	64	4219918144720109109
+-1	randbelow	1	0
+-1	randbelow	2	1
+-1	randbelow	3	0
+-1	randbelow	5	0
+-1	randbelow	10	0
+-1	randbelow	64	1
+-1	randbelow	100	48
+-1	randbelow	1000	702
+-1	randbelow	65537	28390
+-1	randbelow	2147483648	1812976885
+-1	randbelow	2147483649	124729223
+-1	randbelow	4294967295	2266151100
+-1	randbelow	4294967296	1001090105
+-1	randbelow	8589934599	4387264885
+-1	randbelow	9007199254740993	1801445186561875
+-1	randbelow	9223372036854775808	5467437777444762813
+-1	randbelow	18446744073709551615	13708636251789370608
+-1	randrange1	1	0
+-1	randrange1	2	1
+-1	randrange1	3	2
+-1	randrange1	5	1
+-1	randrange1	10	4
+-1	randrange1	64	36
+-1	randrange1	100	75
+-1	randrange1	1000	996
+-1	randrange1	65537	65452
+-1	randrange1	2147483648	1689440956
+-1	randrange1	2147483649	148287319
+-1	randrange1	4294967295	2062559164
+-1	randrange1	4294967296	3424825176
+-1	randrange1	8589934599	5038028440
+-1	randrange1	9007199254740993	1557661693544847
+-1	randrange1	9223372036854775808	1990980354791980309
+-1	randrange1	18446744073709551615	3019700541753656291
+-1	randrange2	0 1	0
+-1	randrange2	0 10	5
+-1	randrange2	-5 5	2
+-1	randrange2	3 4	3
+-1	randrange2	10 1000	490
+-1	randrange2	-1099511627776 1099511627776	253589846956
+-1	randrange2	7 8589934592	7315970371
+-1	randrange3	0 10 3	9
+-1	randrange3	5 100 7	75
+-1	randrange3	-10 10 4	-6
+-1	randrange3	0 4294967296 1048576	1448083456
+-1	randrange3	1 2 1	1
+-1	randint	0 0	0
+-1	randint	0 1	0
+-1	randint	1 6	5
+-1	randint	-3 3	3
+-1	randint	0 255	118
+-1	randint	100 999	514
+-1	randint	0 4294967296	2206632489
+-1	randint	-1125899906842624 1125899906842624	465104490093646
+-1	choice	1	0
+-1	choice	2	1
+-1	choice	3	2
+-1	choice	7	4
+-1	choice	26	19
+-1	choice	100	93
+-1	choice	1000	5
+-1	uniform	0x0.0p+0 0x1.0000000000000p+0	0x1.88e5ef644ed08p-2
+-1	uniform	-0x1.0000000000000p+0 0x1.0000000000000p+0	0x1.6d84126905aeap-1
+-1	uniform	0x1.0000000000000p-1 0x1.8000000000000p-1	0x1.7a31d99e2dcaap-1
+-1	uniform	0x1.4000000000000p+3 0x1.4000000000000p+4	0x1.362749f2cf60ap+4
+-1	uniform	-0x1.e848000000000p+19 0x1.e848000000000p+19	0x1.869f79dcb3e40p+14
+-1	uniform	0x1.8000000000000p+1 0x1.8000000000000p+1	0x1.8000000000000p+1
+-1	uniform	0x1.0000000000000p+1 -0x1.0000000000000p+1	-0x1.1c0e01c7da930p+0
+-1	randint	0 9	3
+-1	choice	1	0
+-1	random	-	0x1.e6419a8397862p-1
+-1	randrange1	3	1
+-1	randint	0 9	5
+-1	choice	2	0
+-1	random	-	0x1.e1cc85e04d571p-1
+-1	randrange1	4	3
+-1	randint	0 9	7
+-1	choice	3	1
+-1	random	-	0x1.a85ee6ac4c480p-2
+-1	randrange1	5	0
+-1	randint	0 9	8
+-1	choice	4	2
+-1	random	-	0x1.d5246f4cc80e0p-2
+-1	randrange1	6	0
+-1	randint	0 9	3
+-1	choice	5	1
+-1	random	-	0x1.19fcb9a567ce9p-1
+-1	randrange1	7	1
+-1	randint	0 9	1
+-1	choice	6	4
+-1	random	-	0x1.981d2bf67b45fp-1
+-1	randrange1	8	4
+-1	randint	0 9	0
+-1	choice	7	6
+-1	random	-	0x1.e31ba3eb144acp-1
+-1	randrange1	9	1
+-1	randint	0 9	1
+-1	choice	8	0
+-1	random	-	0x1.cfdeea01dd19ep-2
+-1	randrange1	10	4
+-1	randint	0 9	3
+-1	choice	9	4
+-1	random	-	0x1.c077259836180p-4
+-1	randrange1	11	9
+-1	randint	0 9	2
+-1	choice	10	5
+-1	random	-	0x1.29404b08e5e14p-2
+-1	randrange1	12	2
+-1	randint	0 9	2
+-1	choice	11	4
+-1	random	-	0x1.0e04cdbcecdfcp-1
+-1	randrange1	13	2
+-1	randint	0 9	4
+-1	choice	12	10
+-1	random	-	0x1.6c5583d2d8f83p-1
+-1	randrange1	14	7
+-1	randint	0 9	5
+-1	choice	13	7
+-1	random	-	0x1.e5243a8e9dcc8p-2
+-1	randrange1	15	0
+-1	randint	0 9	4
+-1	choice	14	6
+-1	random	-	0x1.5f952b35e0a9cp-2
+-1	randrange1	16	6
+-1	randint	0 9	4
+-1	choice	15	1
+-1	random	-	0x1.038a88732d40ap-2
+-1	randrange1	17	16
+-1	randint	0 9	3
+-1	choice	16	13
+-1	random	-	0x1.a25305fe6f77ap-1
+-1	randrange1	18	0
+-1	randint	0 9	3
+-1	choice	17	0
+-1	random	-	0x1.96d9d712bf422p-2
+-1	randrange1	19	1
+-1	randint	0 9	2
+-1	choice	18	14
+-1	random	-	0x1.68c211a0675f2p-1
+-1	randrange1	20	13
+-1	randint	0 9	8
+-1	choice	19	7
+-1	random	-	0x1.f43637fe7023fp-1
+-1	randrange1	21	20
+-1	randint	0 9	8
+-1	choice	20	14
+-1	random	-	0x1.c91ade861e02cp-3
+-1	randrange1	22	20
+-1	randint	0 9	0
+-1	choice	21	12
+-1	random	-	0x1.598cd4a4daa90p-1
+-1	randrange1	23	10
+-1	randint	0 9	6
+-1	choice	22	1
+-1	random	-	0x1.799335d31c5c2p-1
+-1	randrange1	24	4
+-1	randint	0 9	3
+-1	choice	23	1
+-1	random	-	0x1.39bd6a090d940p-2
+-1	randrange1	25	2
+-1	randint	0 9	4
+-1	choice	24	9
+-1	random	-	0x1.7cd8dfca2011ep-1
+-1	randrange1	26	13
+-1	randint	0 9	9
+-1	choice	25	8
+-1	random	-	0x1.0b0a81022bc30p-3
+-1	randrange1	27	17
+-1	randint	0 9	0
+-1	choice	26	18
+-1	random	-	0x1.a38a3f0ded000p-1
+-1	randrange1	28	18
+-1	randint	0 9	7
+-1	choice	27	5
+-1	random	-	0x1.a7e43bb789b99p-1
+-1	randrange1	29	27
+-1	randint	0 9	9
+-1	choice	28	16
+-1	random	-	0x1.329281830a430p-5
+-1	randrange1	30	6
+-1	randint	0 9	5
+-1	choice	29	3
+-1	random	-	0x1.a5666b92c9354p-3
+-1	randrange1	31	21
+-1	randint	0 9	6
+-1	choice	30	18
+-1	random	-	0x1.8d8e137e0ab2cp-3
+-1	randrange1	32	6
+-1	randint	0 9	6
+-1	choice	31	9
+-1	random	-	0x1.021a5c5ffcb8dp-1
+-1	randrange1	33	1
+-1	randint	0 9	5
+-1	choice	32	25
+-1	random	-	0x1.cca2a15201aaap-1
+-1	randrange1	34	1
+-1	randint	0 9	2
+-1	choice	33	12
+-1	random	-	0x1.b70f0e54f9b42p-1
+-1	randrange1	35	8
+-1	randint	0 9	5
+-1	choice	34	27
+-1	random	-	0x1.b448f7443baacp-3
+-1	randrange1	36	6
+-1	randint	0 9	6
+-1	choice	35	22
+-1	random	-	0x1.d432167879215p-1
+-1	randrange1	37	34
+-1	randint	0 9	7
+-1	choice	36	34
+-1	random	-	0x1.e08b2a10b8fe0p-3
+-1	randrange1	38	2
+-1	randint	0 9	1
+-1	choice	37	8
+-1	random	-	0x1.5b889a2aa3300p-3
+-1	randrange1	39	34
+-1	randint	0 9	3
+-1	choice	38	17
+-1	random	-	0x1.84aae05543503p-1
+-1	randrange1	40	38
+-1	randint	0 9	8
+-1	choice	39	16
+-1	random	-	0x1.78f14dab5f7d0p-2
+-1	randrange1	41	21
+-1	randint	0 9	1
+-1	choice	40	18
+-1	random	-	0x1.e1ab09de0f398p-3
+-1	randrange1	42	38
+-4180	random	-	0x1.d0b1ed9ba3c2ap-1
+-4180	random	-	0x1.9ffdd132260c2p-1
+-4180	random	-	0x1.60ec27f494dbap-2
+-4180	random	-	0x1.8825752071238p-1
+-4180	random	-	0x1.9e2d731476252p-2
+-4180	random	-	0x1.5db8f47d1f066p-2
+-4180	random	-	0x1.b5e599205bfb0p-2
+-4180	random	-	0x1.c6939a4709628p-1
+-4180	getrandbits	1	0
+-4180	getrandbits	2	0
+-4180	getrandbits	5	20
+-4180	getrandbits	8	188
+-4180	getrandbits	16	16049
+-4180	getrandbits	31	1351588050
+-4180	getrandbits	32	1923376477
+-4180	getrandbits	33	3564098856
+-4180	getrandbits	48	145449416068371
+-4180	getrandbits	53	3053157091305618
+-4180	getrandbits	63	1389040493122694471
+-4180	getrandbits	64	7476744475053719383
+-4180	randbelow	1	0
+-4180	randbelow	2	1
+-4180	randbelow	3	1
+-4180	randbelow	5	0
+-4180	randbelow	10	3
+-4180	randbelow	64	49
+-4180	randbelow	100	47
+-4180	randbelow	1000	123
+-4180	randbelow	65537	47405
+-4180	randbelow	2147483648	1050541548
+-4180	randbelow	2147483649	1227097431
+-4180	randbelow	4294967295	3062960925
+-4180	randbelow	4294967296	3307368716
+-4180	randbelow	8589934599	6686874919
+-4180	randbelow	9007199254740993	220483251879558
+-4180	randbelow	9223372036854775808	7429760642650194684
+-4180	randbelow	18446744073709551615	2589945085198880390
+-4180	randrange1	1	0
+-4180	randrange1	2	0
+-4180	randrange1	3	2
+-4180	randrange1	5	2
+-4180	randrange1	10	9
+-4180	randrange1	64	50
+-4180	randrange1	100	79
+-4180	randrange1	1000	354
+-4180	randrange1	65537	14873
+-4180	randrange1	2147483648	194412517
+-4180	randrange1	2147483649	1841336366
+-4180	randrange1	4294967295	28132500
+-4180	randrange1	4294967296	703383409
+-4180	randrange1	8589934599	4036730150
+-4180	randrange1	9007199254740993	1281111786082296
+-4180	randrange1	9223372036854775808	6614853564408441931
+-4180	randrange1	18446744073709551615	335979326477488443
+-4180	randrange2	0 1	0
+-4180	randrange2	0 10	4
+-4180	randrange2	-5 5	-2
+-4180	randrange2	3 4	3
+-4180	randrange2	10 1000	24
+-4180	randrange2	-1099511627776 1099511627776	-458805576973
+-4180	randrange2	7 8589934592	3376545958
+-4180	randrange3	0 10 3	0
+-4180	randrange3	5 100 7	54
+-4180	randrange3	-10 10 4	2
+-4180	randrange3	0 4294967296 1048576	2340421632
+-4180	randrange3	1 2 1	1
+-4180	randint	0 0	0
+-4180	randint	0 1	0
+-4180	randint	1 6	4
+-4180	randint	-3 3	0
+-4180	randint	0 255	158
+-4180	randint	100 999	814
+-4180	randint	0 4294967296	1359369820
+-4180	randint	-1125899906842624 1125899906842624	773837456811829
+-4180	choice	1	0
+-4180	choice	2	1
+-4180	choice	3	0
+-4180	choice	7	1
+-4180	choice	26	18
+-4180	choice	100	1
+-4180	choice	1000	764
+-4180	uniform	0x0.0p+0 0x1.0000000000000p+0	0x1.6271edb98cfbbp-1
+-4180	uniform	-0x1.0000000000000p+0 0x1.0000000000000p+0	-0x1.d0bc5453a845ep-1
+-4180	uniform	0x1.0000000000000p-1 0x1.8000000000000p-1	0x1.606a20b0a2805p-1
+-4180	uniform	0x1.4000000000000p+3 0x1.4000000000000p+4	0x1.9bba5818bedb6p+3
+-4180	uniform	-0x1.e848000000000p+19 0x1.e848000000000p+19	0x1.8086ce2e87142p+19
+-4180	uniform	0x1.8000000000000p+1 0x1.8000000000000p+1	0x1.8000000000000p+1
+-4180	uniform	0x1.0000000000000p+1 -0x1.0000000000000p+1	0x1.6471aa0b50fcap+0
+-4180	randint	0 9	8
+-4180	choice	1	0
+-4180	random	-	0x1.77ed3e02a2ce4p-3
+-4180	randrange1	3	1
+-4180	randint	0 9	1
+-4180	choice	2	1
+-4180	random	-	0x1.8439a8327c542p-2
+-4180	randrange1	4	0
+-4180	randint	0 9	7
+-4180	choice	3	0
+-4180	random	-	0x1.92cbec31f9eb5p-1
+-4180	randrange1	5	1
+-4180	randint	0 9	5
+-4180	choice	4	0
+-4180	random	-	0x1.9ff926c244cf0p-4
+-4180	randrange1	6	3
+-4180	randint	0 9	1
+-4180	choice	5	0
+-4180	random	-	0x1.78cfdca5d4284p-3
+-4180	randrange1	7	6
+-4180	randint	0 9	7
+-4180	choice	6	0
+-4180	random	-	0x1.d4622ab745f92p-2
+-4180	randrange1	8	1
+-4180	randint	0 9	4
+-4180	choice	7	4
+-4180	random	-	0x1.f7e8aed150a94p-1
+-4180	randrange1	9	7
+-4180	randint	0 9	8
+-4180	choice	8	7
+-4180	random	-	0x1.e8c093d795ad2p-2
+-4180	randrange1	10	9
+-4180	randint	0 9	9
+-4180	choice	9	1
+-4180	random	-	0x1.5c60dbd2e9021p-1
+-4180	randrange1	11	5
+-4180	randint	0 9	4
+-4180	choice	10	3
+-4180	random	-	0x1.a79168e2ba84ap-2
+-4180	randrange1	12	2
+-4180	randint	0 9	0
+-4180	choice	11	8
+-4180	random	-	0x1.f1c36fccc3260p-4
+-4180	randrange1	13	0
+-4180	randint	0 9	3
+-4180	choice	12	2
+-4180	random	-	0x1.7a923921b6cfep-1
+-4180	randrange1	14	11
+-4180	randint	0 9	5
+-4180	choice	13	9
+-4180	random	-	0x1.81ba7ba5962d0p-4
+-4180	randrange1	15	4
+-4180	randint	0 9	6
+-4180	choice	14	10
+-4180	random	-	0x1.49efc9a5c394dp-1
+-4180	randrange1	16	14
+-4180	randint	0 9	4
+-4180	choice	15	10
+-4180	random	-	0x1.28fa9e500aac0p-2
+-4180	randrange1	17	16
+-4180	randint	0 9	9
+-4180	choice	16	5
+-4180	random	-	0x1.6fa8fdb7d52c2p-1
+-4180	randrange1	18	1
+-4180	randint	0 9	7
+-4180	choice	17	5
+-4180	random	-	0x1.8e75cbc253874p-3
+-4180	randrange1	19	10
+-4180	randint	0 9	8
+-4180	choice	18	16
+-4180	random	-	0x1.9ae150d45db90p-3
+-4180	randrange1	20	19
+-4180	randint	0 9	9
+-4180	choice	19	4
+-4180	random	-	0x1.41792b5eb7125p-1
+-4180	randrange1	21	7
+-4180	randint	0 9	6
+-4180	choice	20	8
+-4180	random	-	0x1.f159674d5c516p-1
+-4180	randrange1	22	17
+-4180	randint	0 9	2
+-4180	choice	21	3
+-4180	random	-	0x1.21b4dc7f54eb0p-5
+-4180	randrange1	23	20
+-4180	randint	0 9	8
+-4180	choice	22	21
+-4180	random	-	0x1.4f16f144684f1p-1
+-4180	randrange1	24	12
+-4180	randint	0 9	9
+-4180	choice	23	6
+-4180	random	-	0x1.583e84d7a6f00p-1
+-4180	randrange1	25	0
+-4180	randint	0 9	7
+-4180	choice	24	19
+-4180	random	-	0x1.6c44602420280p-7
+-4180	randrange1	26	25
+-4180	randint	0 9	0
+-4180	choice	25	15
+-4180	random	-	0x1.72af77eaf6690p-5
+-4180	randrange1	27	15
+-4180	randint	0 9	9
+-4180	choice	26	1
+-4180	random	-	0x1.a1827f9db814ap-1
+-4180	randrange1	28	18
+-4180	randint	0 9	3
+-4180	choice	27	5
+-4180	random	-	0x1.e9ab24769a77ep-2
+-4180	randrange1	29	13
+-4180	randint	0 9	8
+-4180	choice	28	27
+-4180	random	-	0x1.5bdeb2b87acd8p-1
+-4180	randrange1	30	20
+-4180	randint	0 9	7
+-4180	choice	29	5
+-4180	random	-	0x1.e5a20db66fd51p-1
+-4180	randrange1	31	25
+-4180	randint	0 9	7
+-4180	choice	30	16
+-4180	random	-	0x1.b1c1524357b10p-2
+-4180	randrange1	32	14
+-4180	randint	0 9	6
+-4180	choice	31	15
+-4180	random	-	0x1.6729fc62f8076p-2
+-4180	randrange1	33	7
+-4180	randint	0 9	3
+-4180	choice	32	13
+-4180	random	-	0x1.53affd488cb5cp-1
+-4180	randrange1	34	17
+-4180	randint	0 9	4
+-4180	choice	33	31
+-4180	random	-	0x1.6b7b23d19816ap-1
+-4180	randrange1	35	7
+-4180	randint	0 9	0
+-4180	choice	34	17
+-4180	random	-	0x1.d46b864ec26f4p-3
+-4180	randrange1	36	20
+-4180	randint	0 9	0
+-4180	choice	35	0
+-4180	random	-	0x1.f01be7aeb7004p-2
+-4180	randrange1	37	12
+-4180	randint	0 9	8
+-4180	choice	36	9
+-4180	random	-	0x1.c7f624d0a79c1p-1
+-4180	randrange1	38	25
+-4180	randint	0 9	2
+-4180	choice	37	0
+-4180	random	-	0x1.26e398982ebb0p-5
+-4180	randrange1	39	35
+-4180	randint	0 9	0
+-4180	choice	38	32
+-4180	random	-	0x1.46bf6b6981360p-5
+-4180	randrange1	40	20
+-4180	randint	0 9	2
+-4180	choice	39	9
+-4180	random	-	0x1.ecf19ee6e01d3p-1
+-4180	randrange1	41	15
+-4180	randint	0 9	8
+-4180	choice	40	22
+-4180	random	-	0x1.7c707ce977f3ap-1
+-4180	randrange1	42	28
+123456789	random	-	0x1.4865a95c4e1ddp-1
+123456789	random	-	0x1.1599d4ed6fe8fp-1
+123456789	random	-	0x1.fc817139c7508p-1
+123456789	random	-	0x1.afbebe7ab4718p-1
+123456789	random	-	0x1.9f9b96e687b64p-1
+123456789	random	-	0x1.96b4b47e76c80p-2
+123456789	random	-	0x1.dfcaee137297bp-1
+123456789	random	-	0x1.60d2101dde36cp-1
+123456789	getrandbits	1	0
+123456789	getrandbits	2	2
+123456789	getrandbits	5	11
+123456789	getrandbits	8	204
+123456789	getrandbits	16	26188
+123456789	getrandbits	31	946928303
+123456789	getrandbits	32	2343255774
+123456789	getrandbits	33	2953318766
+123456789	getrandbits	48	168928259094096
+123456789	getrandbits	53	213296619778526
+123456789	getrandbits	63	5639182951464166970
+123456789	getrandbits	64	483508310667582976
+123456789	randbelow	1	0
+123456789	randbelow	2	1
+123456789	randbelow	3	2
+123456789	randbelow	5	3
+123456789	randbelow	10	9
+123456789	randbelow	64	38
+123456789	randbelow	100	81
+123456789	randbelow	1000	968
+123456789	randbelow	65537	11713
+123456789	randbelow	2147483648	1220294721
+123456789	randbelow	2147483649	1343290142
+123456789	randbelow	4294967295	1612629875
+123456789	randbelow	4294967296	65946916
+123456789	randbelow	8589934599	7080790108
+123456789	randbelow	9007199254740993	1187612393761345
+123456789	randbelow	9223372036854775808	5634943712437803579
+123456789	randbelow	18446744073709551615	17470038877239943861
+123456789	randrange1	1	0
+123456789	randrange1	2	0
+123456789	randrange1	3	2
+123456789	randrange1	5	3
+123456789	randrange1	10	0
+123456789	randrange1	64	33
+123456789	randrange1	100	38
+123456789	randrange1	1000	251
+123456789	randrange1	65537	29572
+123456789	randrange1	2147483648	267283853
+123456789	randrange1	2147483649	1167174582
+123456789	randrange1	4294967295	2353618958
+123456789	randrange1	4294967296	2942829451
+123456789	randrange1	8589934599	5781606587
+123456789	randrange1	9007199254740993	4447029357672349
+123456789	randrange1	9223372036854775808	6644841099306885266
+123456789	randrange1	18446744073709551615	1778892663037734499
+123456789	randrange2	0 1	0
+123456789	randrange2	0 10	8
+123456789	randrange2	-5 5	0
+123456789	randrange2	3 4	3
+123456789	randrange2	10 1000	630
+123456789	randrange2	-1099511627776 1099511627776	667953144461
+123456789	randrange2	7 8589934592	5190206943
+123456789	randrange3	0 10 3	6
+123456789	randrange3	5 100 7	19
+123456789	randrange3	-10 10 4	6
+123456789	randrange3	0 4294967296 1048576	3731881984
+123456789	randrange3	1 2 1	1
+123456789	randint	0 0	0
+123456789	randint	0 1	0
+123456789	randint	1 6	3
+123456789	randint	-3 3	0
+123456789	randint	0 255	194
+123456789	randint	100 999	557
+123456789	randint	0 4294967296	1175705503
+123456789	randint	-1125899906842624 1125899906842624	-618874083839353
+123456789	choice	1	0
+123456789	choice	2	0
+123456789	choice	3	1
+123456789	choice	7	4
+123456789	choice	26	21
+123456789	choice	100	87
+123456789	choice	1000	828
+123456789	uniform	0x0.0p+0 0x1.0000000000000p+0	0x1.77989b5673e70p-5
+123456789	uniform	-0x1.0000000000000p+0 0x1.0000000000000p+0	0x1.cd355b463aba4p-2
+123456789	uniform	0x1.0000000000000p-1 0x1.8000000000000p-1	0x1.29972f120bc30p-1
+123456789	uniform	0x1.4000000000000p+3 0x1.4000000000000p+4	0x1.45397c07a32ddp+3
+123456789	uniform	-0x1.e848000000000p+19 0x1.e848000000000p+19	-0x1.aec6936d4b864p+18
+123456789	uniform	0x1.8000000000000p+1 0x1.8000000000000p+1	0x1.8000000000000p+1
+123456789	uniform	0x1.0000000000000p+1 -0x1.0000000000000p+1	-0x1.9fcea55730418p-1
+123456789	randint	0 9	4
+123456789	choice	1	0
+123456789	random	-	0x1.132e3d30df264p-2
+123456789	randrange1	3	2
+123456789	randint	0 9	3
+123456789	choice	2	0
+123456789	random	-	0x1.1cd73ae581e5ep-2
+123456789	randrange1	4	1
+123456789	randint	0 9	4
+123456789	choice	3	1
+123456789	random	-	0x1.9bc5a5be3b156p-2
+123456789	randrange1	5	2
+123456789	randint	0 9	5
+123456789	choice	4	1
+123456789	random	-	0x1.1124b953c5c84p-3
+123456789	randrange1	6	0
+123456789	randint	0 9	7
+123456789	choice	5	4
+123456789	random	-	0x1.5fe614cd597efp-1
+123456789	randrange1	7	4
+123456789	randint	0 9	8
+123456789	choice	6	0
+123456789	random	-	0x1.f2c0db0a2d220p-5
+123456789	randrange1	8	1
+123456789	randint	0 9	6
+123456789	choice	7	6
+123456789	random	-	0x1.ccb5ec77c0223p-1
+123456789	randrange1	9	6
+123456789	randint	0 9	6
+123456789	choice	8	7
+123456789	random	-	0x1.8548eeaf03ab6p-1
+123456789	randrange1	10	8
+123456789	randint	0 9	3
+123456789	choice	9	7
+123456789	random	-	0x1.6200c6611d58bp-1
+123456789	randrange1	11	3
+123456789	randint	0 9	3
+123456789	choice	10	4
+123456789	random	-	0x1.be495fe3a2c00p-4
+123456789	randrange1	12	4
+123456789	randint	0 9	0
+123456789	choice	11	6
+123456789	random	-	0x1.a134dca9cfe20p-2
+123456789	randrange1	13	9
+123456789	randint	0 9	4
+123456789	choice	12	8
+123456789	random	-	0x1.887aeff640700p-7
+123456789	randrange1	14	7
+123456789	randint	0 9	8
+123456789	choice	13	6
+123456789	random	-	0x1.3513eed67b978p-2
+123456789	randrange1	15	11
+123456789	randint	0 9	3
+123456789	choice	14	2
+123456789	random	-	0x1.c0de8a75e1398p-1
+123456789	randrange1	16	1
+123456789	randint	0 9	4
+123456789	choice	15	7
+123456789	random	-	0x1.052c0587d2604p-2
+123456789	randrange1	17	10
+123456789	randint	0 9	0
+123456789	choice	16	12
+123456789	random	-	0x1.81178c75357adp-1
+123456789	randrange1	18	8
+123456789	randint	0 9	1
+123456789	choice	17	12
+123456789	random	-	0x1.38f046510fed4p-1
+123456789	randrange1	19	7
+123456789	randint	0 9	0
+123456789	choice	18	5
+123456789	random	-	0x1.d20e86064cf38p-2
+123456789	randrange1	20	5
+123456789	randint	0 9	9
+123456789	choice	19	14
+123456789	random	-	0x1.4d48a52310930p-3
+123456789	randrange1	21	20
+123456789	randint	0 9	7
+123456789	choice	20	3
+123456789	random	-	0x1.5157552fb1248p-2
+123456789	randrange1	22	7
+123456789	randint	0 9	4
+123456789	choice	21	1
+123456789	random	-	0x1.74aa126d00e16p-2
+123456789	randrange1	23	4
+123456789	randint	0 9	4
+123456789	choice	22	14
+123456789	random	-	0x1.a26e73660db83p-1
+123456789	randrange1	24	3
+123456789	randint	0 9	7
+123456789	choice	23	8
+123456789	random	-	0x1.d749e6b322498p-1
+123456789	randrange1	25	16
+123456789	randint	0 9	0
+123456789	choice	24	5
+123456789	random	-	0x1.ee5f183f12f36p-1
+123456789	randrange1	26	4
+123456789	randint	0 9	1
+123456789	choice	25	0
+123456789	random	-	0x1.d975baa8ba544p-3
+123456789	randrange1	27	16
+123456789	randint	0 9	4
+123456789	choice	26	0
+123456789	random	-	0x1.2d8ba176c5504p-3
+123456789	randrange1	28	3
+123456789	randint	0 9	4
+123456789	choice	27	22
+123456789	random	-	0x1.e3e5cb30094b2p-2
+123456789	randrange1	29	8
+123456789	randint	0 9	9
+123456789	choice	28	8
+123456789	random	-	0x1.cd4fbe7b6ffafp-1
+123456789	randrange1	30	1
+123456789	randint	0 9	3
+123456789	choice	29	27
+123456789	random	-	0x1.f832935d6d74fp-1
+123456789	randrange1	31	10
+123456789	randint	0 9	6
+123456789	choice	30	5
+123456789	random	-	0x1.2173a25eeb42cp-2
+123456789	randrange1	32	19
+123456789	randint	0 9	6
+123456789	choice	31	7
+123456789	random	-	0x1.a230deafa11e8p-1
+123456789	randrange1	33	29
+123456789	randint	0 9	7
+123456789	choice	32	24
+123456789	random	-	0x1.35c769fbd14d8p-3
+123456789	randrange1	34	30
+123456789	randint	0 9	1
+123456789	choice	33	0
+123456789	random	-	0x1.444cca3de64cap-1
+123456789	randrange1	35	32
+123456789	randint	0 9	0
+123456789	choice	34	32
+123456789	random	-	0x1.89fd8998f0463p-1
+123456789	randrange1	36	23
+123456789	randint	0 9	7
+123456789	choice	35	9
+123456789	random	-	0x1.1dcb93cb06778p-4
+123456789	randrange1	37	23
+123456789	randint	0 9	3
+123456789	choice	36	17
+123456789	random	-	0x1.af970fd9647acp-3
+123456789	randrange1	38	8
+123456789	randint	0 9	0
+123456789	choice	37	26
+123456789	random	-	0x1.277990c024505p-1
+123456789	randrange1	39	17
+123456789	randint	0 9	3
+123456789	choice	38	21
+123456789	random	-	0x1.39ff774c2a2b4p-3
+123456789	randrange1	40	34
+123456789	randint	0 9	2
+123456789	choice	39	20
+123456789	random	-	0x1.990a0740005ccp-1
+123456789	randrange1	41	27
+123456789	randint	0 9	0
+123456789	choice	40	20
+123456789	random	-	0x1.4c853805b3302p-2
+123456789	randrange1	42	9

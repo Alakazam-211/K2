@@ -128,7 +128,7 @@ appears.
 | Invariant | Rule |
 |---|---|
 | `own_only` | `hist.undo_own_only` (U10a; by root since v1.8): every character an undo, redo or revert deletes has a root the change it reverses inserted (an undo of a batch: its inserted roots; a redo: the roots the undo put back; a revert of `c`: `c`'s inserted roots), **in the regions the step applied** (v1.9). **Enforced** (stopped at) since v1.7 |
-| `I1` | (v1.8) at most one live element per provenance root, in every state, and (v1.9) after every step of an undo or redo: each step is its own change |
+| `I1` | (v1.8) at most one live element per provenance root, in every state, and (v1.9) after every step of an undo or redo: each step is judged as its own change (v1.15: planned and judged per step; the request commits as one change, below) |
 | `RT` | restart transparency (U22a v1.6): a restart changes no revert's outcome or text, for every record, all or nothing and `--partial` (v1.7) |
 | `U9` | a tainted region is never applied (by construction; its `erased` case is not modelled: below) |
 | `U13` | a refused all-or-nothing request, or a blocked one, changes nothing |
@@ -472,12 +472,25 @@ No change to what the kit does; the rules are read more tightly and the checks f
   (`ownRoots(rs, applied)`), the enumerator (it reads the oracle's flag) and the trace
   test's kit-side check (the kit's removals against the oracle's applied-region roots, by
   the element correspondence, on top of the change-level check).
-- **I1 after every step.** The kit commits each step of an undo or redo as its own change
-  (its own change ID, log entry and revert record; `commit` takes one `Step` per planned
-  step, in one durable append), and its live-root index asserts I1 as each step's
-  restorations enter it. The oracle checks I1 after each applied step
-  (`Hits::i1_violated`), the enumerator reads it, and the Quint model flags `I1` in `viol`
-  in `commit` (every change, so every step), kept by `nextOf`.
+- **I1 after every step.** The kit plans each step of an undo or redo on scratch copies of
+  the texts and of the provenance map, after the steps before it, and judges O4a there (a
+  root live after an earlier step can't be put back again). Since spec v1.15 the request
+  then commits as **one change** (one engine change, log entry, version and revert
+  record; `undo::merge_steps` composes the steps), whose live-root index takes the change
+  whole and asserts I1 as its restorations enter it. The oracle checks I1 after each applied
+  step (`Hits::i1_violated`) and composes the request into one change itself
+  (`Model::commit_request`), the enumerator reads it, and the Quint model flags `I1` in
+  `viol` in `commit` (every change, so every step), kept by `nextOf`.
+- **What the model does not cover: commit granularity.** The Quint model judges per planned
+  step and commits each step as a change of its own: it doesn't model the request's one
+  change, so it says nothing about the merge (v1.15). The enumerator runs the oracle, which
+  commits a request as one change since v1.15, so at a bound with `--steps 2` its states can
+  differ from the Quint model's in the change records they hold; the counts above were taken
+  before v1.15 and are not retaken (no new model work). The merge is
+  covered by the kit's differential row (`session::undo_atomic_tests`: the merged change
+  against its steps one by one, on both engines), the oracle's own composition compared with
+  the kit's in the trace test, and the plants `merge-drops-hunk`, `merge-wrong-root`,
+  `steps-applied-separately` and `apply-runs-insert-before-remove`.
 - **O4a's wording**: the live text as the step merges it (after the earlier steps of the
   request), window included. The oracle and the model already read it so.
 - **Mutant (xi) `xi-no-o4a`**: O4 on (range, roots) as specified, no O4a.
@@ -761,7 +774,7 @@ symmetry; the same abstraction and the same state):
 **One mismatch found and fixed on the way** (a transcription error in the model's checks,
 not in the oracle): TLC first counted 2 states more at the revert bound and 496 more at the
 2 × 2 bound. The exact state-set diff (`tools/undo/diff.sh`: TLC's `-dump` against
-`undo_enum bfs --dump`, compared by `statediff.py`) showed TLC-only states equal to
+`undo_enum bfs --dump`, compared state by state) showed TLC-only states equal to
 enumerator states but for `own_only`; TLC's shortest path to one ended in an all-or-nothing
 `undo --steps 2` whose first step deleted another pid's letter on the scratch copy and whose
 second conflicted. The model reported the scratch copy's deletions for the refused request;

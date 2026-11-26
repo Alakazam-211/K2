@@ -1,5 +1,358 @@
 # Changelog
 
+## v0.25.0
+
+A host release on v0.24.0. The crate version is `0.25.0`; the client's is `0.25.0`, with one
+additive export (`ERR.LIVE_FILE_CAP`). The live wire stays version 3. No store needs a
+migration: `STORE_FORMAT` stays 6, `STORE_FORMAT_BASE` 5 and `STORE_FORMAT_READ` 8. Pairs with
+the pack tags of this release.
+
+**This tag's tree doesn't include the vendored native engine,** as in v0.24.0 (the release
+commit is cut by `tools/public-cut.sh`; main keeps all of it). The native engine stays off.
+
+### Breaking
+
+- **A symbolic link at any component of the path from a document root to a document is
+  refused, never followed** (a behaviour change), even one that points inside the root: before,
+  a link pointing inside was followed. At open the refusal is `BadPath` (`MPC-E411`), with
+  nothing read; an open session that finds a link on its path treats the file as gone
+  (`DiskState::Missing`) and writes nothing. A path with `..` is `BadPath` too. Only the path
+  from the root to the named file is checked: links elsewhere in the root refuse nothing, and
+  the root itself is the host's (opened by its path on each call). Every file and folder under
+  the root is opened from the root's handle, so a folder swapped for a link between a check and
+  its use can't redirect a read or a write, and a swap met inside a call is the same refusal,
+  never a raw disk error.
+- **A live doc stays within the size its file type opens live at** (a behaviour change for a
+  pack that gives its cap, `Pack::max_file_bytes`; the kit's `TextFilePack` does): a change
+  that would make the doc's file larger is refused `MPC-E910` `live_file_cap` (exit 2,
+  `SessionError::LiveFileCap`), with nothing applied. Outside saves are never refused by it.
+- **`undo --steps N` and `redo --steps N` make one change** (a behaviour change): one log entry
+  and one version for the whole request, so `result.version` moves by one. What applies, what
+  conflicts and where it stops are as before.
+- **With grouped commits, after a commit fails at the disk, a doc not yet reloaded is refused
+  `MPC-E526` `store_recovering`** (exit 1: retry after the next tick) until its own reload.
+  Nothing changes at `CommitDurability::Immediate`.
+- **`capabilities` lists more:** `MPC-E910` among the errors of the verbs that edit, the
+  engine switch's verbs (`engine_info`, `switch_to_native`, `switch_to_standard`,
+  `confirm_switch`, `revert_switch`) and their errors `MPC-E191` to `MPC-E196`, and a reworded
+  error-id line. A reader that compares it whole (a saved golden) sees the new lines.
+- **`parity::PersonAction` gains `SwitchEngine`**: the enum is exhaustive, so every
+  pack's `match` stops compiling until it maps it (a text pack live through the kit's host
+  calls, a grid pack N/A). **`parity::Observation` gains the field `engine`**: code that builds
+  one with a struct literal adds it.
+
+### What changes for K2
+
+**With no code change:**
+
+- Links at any component of the path from a document root to a document are refused
+  (above); `MPC-E411`'s advice says so.
+- A live text doc is held to its pack's cap: a typed change past it comes back refused.
+- A multi-step undo or redo is one change.
+- A change of commit durability (`SessionManager::set_commit_durability`) waits behind at most
+  the person calls already waiting when it asked, even while people type back to back.
+- A store's file keeps its size over repeated opens and closes.
+- No store migration, wire still 3. The native engine stays off.
+
+**To wire:**
+
+- **Error ids to map:** `MPC-E910` (exit 2) on any edit path: keep what was typed and show a
+  notice. The client library hands the refused change back through `onRejected` with its text
+  and `error.id` `MPC-E910`.
+- **The engine switch** (new `SessionManager` calls, below) stays off unless the host calls it,
+  and `switch_to_native` is refused while `Config::native_beta` is off. The kit doesn't check
+  who asks: a host that offers it checks the owner. Ids `MPC-E191` to `MPC-E196`.
+- **Per-change author kinds** are read and kept; none are recorded (an internal switch, off).
+- **Client 0.25.0:** `ERR.LIVE_FILE_CAP` (`MPC-E910`), additive.
+
+### Files under a document root are opened without following links
+
+- **Every file and folder the kit opens under a document root is reached from the root's
+  handle, and a link at any component of the path below the root is refused, never followed,
+  whether it points inside the root or out of it.** The root itself is the host's: it is opened
+  by its path on each call, so a link at or above the root is followed, as the host set it up.
+  This covers the first read, every reconcile, outside saves, write-backs and their temp files,
+  conflict copies and their folder, tier-0 files and the temp-file cleanup. What is read,
+  stat'ed or written goes through the handle that was opened, so a folder swapped for a link
+  between a check of the path and its use can't redirect a read or a write: a write's temp file
+  is created in the folder's handle and renamed within it.
+- **How:** on Linux, a walk that opens each folder with `O_DIRECTORY | O_NOFOLLOW` from its
+  parent's handle (one tested path: the faster `openat2` is refused where the kit's tests run,
+  so it isn't used); on macOS, `O_NOFOLLOW_ANY` (macOS 11 on; before it,
+  the same walk); on Windows, a walk that opens each component with
+  `FILE_FLAG_OPEN_REPARSE_POINT`, refuses a reparse point and holds each folder open for the
+  call. The kit's tests don't run the Windows walk (its rows run on Unix).
+  No new dependency.
+- **What changes for a host:** a symlink at any component of the path below the root is
+  refused even when it points inside the root (before, one pointing inside was followed). At
+  open the refusal is `BadPath` (`MPC-E411`), with nothing read; an open session that finds a
+  link on its path treats the file as gone (`DiskState::Missing`) and writes nothing. A path
+  with `..`, or one not under the root (lexically, or under an ancestor that resolves to the root
+  exactly), is `BadPath` too. The hard-link refusal (`MPC-E412`) is checked on the opened file's
+  own count of names, on Unix (on Windows the count isn't read, so a hard-linked file isn't
+  refused there). A conflict-copy folder the host keeps under the root is made beneath it the
+  same way. `MPC-E411`'s advice now says so.
+- **Only the path from the root to the named file is checked, never the whole root:** links
+  elsewhere in the root (a host's own, beside a document or in a folder on its way) refuse
+  nothing, and the temp-file cleanup removes only the kit's own temp files, never a link.
+- **A change met inside a call is the same refusal, never a raw disk error:** a folder on the
+  path swapped for a file or a link and back while it is opened, or a folder put at the file's
+  place before a write's rename or a removal, gives `BadPath` at open and `Missing` in an open
+  session, as a link standing there does.
+
+### A live doc stays within the size its file type opens live at
+
+- **A pack opts in by giving its cap: `Pack::max_file_bytes`** (default `None`: no live cap).
+  `TextFilePack` gives its limit. The kit then holds a live doc to the same cap its pack's decode
+  applies at open: a change that would make the file the doc writes back larger than the cap is
+  refused `MPC-E910` `live_file_cap` (`SessionError::LiveFileCap`, exit 2, `details.limit` and
+  `details.would_be`), with nothing applied and nothing already in the doc dropped. A change
+  that leaves the doc at or under the cap applies, and so does any change that doesn't grow it,
+  deletes on a doc already over the cap included. The same rule on either engine, on every
+  write path: live edits, `edit_at_base` (a client gets it as `refused` with that id), agent
+  verbs, `write --base` merges and undo.
+- **The size is the file's, not the text's:** what the write-back writes for this doc, with its
+  own byte-order mark and line endings (a CRLF line break is two bytes), kept from each change's
+  inserted and removed text. A doc filled to the cap writes a file of exactly the cap, which
+  opens live again.
+- **Outside saves are the person's file and are never refused by it.** A save past the cap is
+  declined `too_large` by the pack's decode, as at open, as before. A save within the cap that
+  merges with live edits into a doc past it is taken; the doc then only shrinks or keeps its size
+  until it is back under the cap.
+- **For hosts:** match `SessionError::LiveFileCap` (or the report's id) and keep what was typed:
+  the client library hands the refused change back through `onRejected` with the typed text and
+  `error.id` `MPC-E910`. The kit adds no warning event; a host shows its own notice. For a pack
+  repo: give `max_file_bytes` the same cap your decode refuses at, and the live doc follows it.
+
+### `undo --steps N` and `redo --steps N` are one change (a behaviour change)
+
+- **A text undo or redo of several steps is one change**: one change across every root it
+  touches, one log entry, one version, and one change record and revert record attributed to
+  the undoer (undo spec v1.15, U13). It was one change per step, all of them written together.
+  The steps are planned and judged one by one as before, so what applies, what conflicts, what
+  `--partial` skips and where it stops at a blocked step are unchanged, and the text, every
+  character's author and provenance root, and the file's bytes are what the steps applied one
+  by one leave. A character one step inserts and a later step deletes is never made. Each step
+  is still its own redo (or undo) entry, each naming that change, so `redo --steps 1` after
+  `undo --steps 2` redoes one step; `revert` of that change turns back every step of it.
+  `UndoOutcome::Applied::steps` still counts the steps; `result.version` moves by one.
+- **Conformance:** `hist.undo_atomic` passes on the standard engine; its pinned deviation is
+  gone, so the kit's doc lists fifteen. The conformance report is regenerated.
+- **A grid's `undo --steps N` stays one change per step** (a grid's stack entry is the change
+  whose record its undo, redo and revert reverse; undo spec S8 names it).
+- **Stores:** no format change. A store this build writes holds ordinary changes, so the
+  previous release opens it and reverts a multi-step undo's change like any other (a new N-1
+  mode checks it: `tools/n1/n1.sh layout-undo`, `node-undo`).
+
+### Grouped commits: after a commit fails at the disk, each doc waits for its own reload
+
+- **No change lands between the store's reopen and a doc's reload.** With grouped commits, a
+  commit that fails at the disk drops the commits not yet durable; the session manager's next
+  `tick` or `flush` reopens the store at its durable state and then reloads every live doc. The
+  store took transactions again as soon as it was reopened, so a call on a doc not yet reloaded
+  (from another thread: a doc's calls don't take the manager's lock) could commit a change made
+  on what the store had just dropped. Each failure now moves the store's rollback epoch on, and a
+  doc loaded before it is refused `MPC-E526` `store_recovering` (exit 1: retry) until its own
+  reload, on either engine. Nothing changes at `CommitDurability::Immediate`.
+- **Tier-0 docs close before the store reopens.** A tier-0 (whole-file) doc is closed by the
+  rollback and reloads at its next open; it was closed after the store's reopen and the text
+  docs' reloads, so a call in between could read or write a version the store had dropped (and
+  a close's write-back could write it to the file). The rollback now closes tier-0 docs first,
+  while the store still refuses every transaction.
+- **A change of commit durability waits a bounded time.** `SessionManager::set_commit_durability`
+  takes the store's writer turn ahead of agents, as a person's edit does, so it goes in after at
+  most the person calls already waiting when it asked. In its caller's place in line, people
+  typing back to back could keep it waiting without bound.
+- **A native doc's commit names the engine generation it was made on (feature `native`).** A
+  change's commit, an outside save's and a purge's are each refused inside their transaction,
+  with nothing written, when the doc's engine records in the store differ from the ones the
+  live doc last saw: `MPC-E508` `log_moved` at the record counts, and the doc reloads from its
+  store. The live doc also refuses a commit result that isn't exactly its pending records written
+  on top of what it last saw, and reloads. Neither happens in normal running; both stop a doc that
+  is out of step with its store from writing records out of order.
+- **Rows for a failed store commit on a native doc.** An edit whose commit fails (before the
+  store's transaction, or interrupted before or after its commit) reloads the doc from its store,
+  as a refused purge does: nothing it held pending is written later, the next edit commits, and
+  the store loads with the live text. This already held; the rows now keep it.
+
+### The store's file size
+
+- **A store's file holds its size over repeated opens and closes: after the first close it stays
+  at its size (about 3.6 MB for a small store).**
+
+### Switching a doc's engine (the standard engine and the native engine, a Beta)
+
+- **New host calls on `SessionManager`:** `switch_to_standard`, `switch_to_native` (only while
+  `Config::native_beta` is on; a build without the native engine refuses it, `MPC-E196`), `confirm_switch`, `revert_switch`,
+  `engine_info` and `pending_switches`, with `SwitchOptions`, `Switched`, `Confirmed`,
+  `Reverted`, `EngineInfo` and `PendingSwitch`. The kit doesn't check who asks: the host checks
+  the owner. `docs/SESSIONS.md`, "Switching a doc's engine", has the contract.
+- **Locked, verified, reversible.** A switch holds the doc's session lock through its check:
+  the doc is rebuilt on the other engine with its id, key, history and blame kept, written in
+  one store transaction with the old engine's copy kept, read back byte for byte, and loaded and
+  compared (text, file, blame, log, versions, approvals, next position) before it counts; a
+  difference restores the doc on its old engine (`MPC-E192`). Then its session closes with the
+  reason `engine_switched` (`ENGINE_SWITCHED`), and everyone rejoins on the new engine.
+- **The old copy stays until the switch is confirmed;** a revert puts it back, carrying the
+  edits made since, checked the same way. Every erasure drops it first. An open that finds a
+  switch not yet verified restores it before serving the doc. A demotion or a second switch
+  while one is pending is refused (`MPC-E193`).
+- **New audit events:** `AuditEvent::EngineSwitched`, `EngineSwitchConfirmed` and
+  `EngineSwitchReverted`.
+- **Store:** one additive per-doc table, `engine_switch`, created lazily and deleted with its
+  last row, with no format bump. While a switch is pending, a previous release opens and edits
+  the store, and refuses a purge or rewrite before anything changes (`MPC-E502`).
+- **Breaking for packs, the parity list:** `parity::PersonAction` gains `SwitchEngine`:
+  the enum is exhaustive, so every pack's `match` stops compiling until it maps it (a text pack
+  maps it live through the kit's host calls; a grid pack N/A, `ParityRow::not_applicable`).
+  `parity::Observation` gains the field `engine` (the doc's engine after a path, and whether a
+  switch is pending): code that builds an `Observation` with a struct literal adds it.
+
+### Per-change author kinds: read and kept; none recorded (an internal switch, off)
+
+- **A change's record can say what kind of participant made it:** `ChangeInfo::author_kind`, a
+  new `store::AuthorKind` (`person`, `agent`, `app`, `external`, `restore`, `import` or
+  `system`; `#[non_exhaustive]`). It is the author's kind as the host stamped it, so an agent
+  acting for a person is an `agent`. Blame gives it per line (`BlameLine::author_kind`) and its
+  porcelain form prints `author-kind <kind>`. All additive.
+- **This release reads and preserves the kinds a store holds; it records none.** A store holds
+  them in two new tables, `change_author_kinds` and `demoted_author_kinds`, added without a store
+  format bump. This release reads them, copies them byte for byte through a rewrite, keeps them
+  through a purge and a participant's erasure (a row holds only a kind code, no identity),
+  erases them with their doc, and carries them through a demotion to tier 0. Recording them is
+  built behind an internal switch, off in every host's config, so a store written by this
+  release holds neither table and the previous release opens, rewrites, purges and erases it as
+  before. A change without a kind
+  reads as unknown (`None`), never guessed.
+- **`prov.record` on the kit's Doc awaits a session that records author kinds** (the internal
+  switch, off); its pinned deviation is removed. Its strict check runs on a test config with the
+  recording on, and passes; on the session as this release ships it, the check is asserted to
+  still fail at the author's kind.
+
+### The conformance suite's native column covers the kit's sessions (test-only)
+
+- **The native engine's column** (the kit's Doc on the native engine)
+  now runs blame, relative positions, branches, purge and span purge on its replicas, and
+  undo (`hist.undo_atomic` included: a multi-step undo is one change), versions, history
+  purge and participant erasure through the kit's sessions on a native doc. Its deviation
+  list stays empty.
+- **The steady-state rule (`core.steady_plain`) is judged on a native doc as the kit stores and
+  reopens it,** at the point between two of its cuts where it holds the most, loaded as a
+  host's open loads it. There it is over the rule's budget today, so the rule is listed as
+  awaiting the native engine and its row still runs by name each time; the native engine's own
+  figure, never cut and outside the kit's store, is reported beside it.
+- **What the column still waits on is named:** structured roots on the native engine
+  (structured docs stay on the standard engine in the Beta); past-version reads (blame at a
+  version, a branch from one); multi-writer, for the client protocol and untrusted update
+  bytes; and the kit's write predicate, not built on either engine.
+- **`prov.record` on the native column takes the standard engine's form:** it awaits on the
+  session as it ships (its recording of author kinds off) and is asserted to still fail there
+  at its kind, and it runs strict and passes on a native doc with the recording on.
+- Test-only hooks (feature `conformance`, no host enables it): a native doc's relative
+  positions, its span purge, and a byte scan of what it keeps. No public API change.
+
+### The native engine: one replica per document, with no multi-writer calls (feature `native`)
+
+- **Blame's sampled check on a native doc compares the live doc with what its store holds.**
+  The copy it checks against is the doc as its store holds it at that version (read under the
+  session's lock in one read of the store, with the changes not yet written), loaded the way an
+  open loads it, under the doc's keys, off the lock; it was a copy made from the live doc's own
+  state. The copy shares no memory with the live doc, holds no store and writes nothing. Each
+  sampled check costs one more full load of the doc; the sample rates are unchanged.
+- **A copy the engine refuses is its own event:** `AuditEvent::BlameCheckRefused { key,
+  version, code }` (additive; `AuditEvent` is `#[non_exhaustive]`). The blame call returns the
+  refusal, typed; nothing is compared, the kept map stands, and it is never reported as a
+  `ProvenanceMismatch`.
+- **The replica side is behind a new test-only feature, `native-replicas`:** native documents
+  built in memory by relaying another document's state (`Doc::new_on` and `Doc::load_on` with
+  native keys, which move behind it), the native engine's sync calls between replicas, and the
+  kit's own catch-up. A build with `native` alone (every host's) makes no call into the native
+  engine's multi-writer surface, which the engine's published version keeps behind an unstable
+  feature; its sync calls refuse a native document as before (`MPC-E166`), and so do
+  `Doc::encode_diff`, `check_client_update` and `apply_client_update`, before the engine.
+  A check in the native engine's gate keeps those calls behind the feature (its plants first),
+  with the kit's lib rows with the feature and without it, and their clippy.
+
+### Erasing a participant on a native doc (feature `native` only)
+
+- **An owner's erasure of a participant on a native doc runs, and is logged under that
+  owner.** An erasure removes the erased person's connections, which moves the members after
+  them; the native engine's purge then took the owner by their place from before the removal.
+  So erasing a person who joined before the owner failed (that place was past the end), and
+  with another member after the owner it was logged under that member (their pid, writer and
+  surface), not the owner. The owner is now found again by their connection after the
+  removal. Docs on the standard engine weren't affected (their erasure adds no change). No
+  public API change.
+- **Two rows on both engines** (`session/native_beta_tests.rs`): the owner erases a person who
+  joined before them, alone and with an agent after the owner who wrote. Each checks that the
+  erasure runs, that the native engine's erasure change names the owner who erased, and that
+  the whole store file then holds no byte of the person's two runs or their name (it held each
+  before). A test-only plant, `erasure-stale-member-index` (the owner's place from before the
+  removal), is caught at the attribution's assert.
+
+### The native engine at a newer development version: departed authors' text in a cut (feature `native` only)
+
+- **The vendored native engine** (feature `native` only, not for hosts; the native engine stays
+  off) moves to a newer development version. In its single-replica mode a native doc's cut can
+  now set aside an author who has left: the cut keeps that author's text and its blame, but not
+  the author's change history. A purge of such an author's text rewrites the checkpoint that
+  holds it. Stores this engine writes are marked as needing an engine that reads this layout:
+  every store it creates, and every cut, carries the mark. It reads stores with the mark and
+  without it. No public API change, no new dependency, no `Cargo.lock` change. The reference
+  model (`mpce-model`, with `mpce-order` and `mpce-reg`) stays at its vendored version.
+- **A store a previous kit wrote** (v0.23.0) opens with this engine, takes an edit and a cut, and
+  reopens with its text; after the cut it carries the new mark, as the previous-release row now
+  asserts.
+- **A previous kit built with the native engine refuses a store this one wrote, typed.** It
+  meets the mark it doesn't know in the store's header and refuses the document as one a newer
+  engine wrote (a typed refusal, its next step saying so), before reading any other record, and
+  changes nothing; the store's other documents open. A new N-1 row checks it, against the
+  previous kit built with the native engine.
+
+### Tooling: a missing tracked file stops a step, it isn't skipped
+
+- **`tools/public-cut.sh` refuses a tree without its root README.md**, before any edit: the
+  cut writes its paragraph there, and a tree without one was cut with no paragraph.
+- **`tools/test-bundle.sh` says what a bundle leaves out:** a `SKIPPED: <path>: <why>` line for
+  `vendor/yrs/src`, the workspace manifest or a workspace member that isn't among the paths the
+  bundle ships.
+
+### Tools in Rust
+
+- **The model check's state-set diff is `mpc-tools undo statediff`** (`tools/undo/diff.sh`; it
+  was `tools/undo/statediff.py`): the same counts and the same first states, byte for byte.
+- **The Quint export guard is `mpc-tools quint lint` and `quint export-check`**
+  (`tools/quint/lint.sh` runs them; they were `qnt_lint.py` and `export_check.py`): the same
+  findings, verdicts and exit codes. The model-check jobs need no Python (`--needs
+  node@22,java@21,rust@stable`).
+- **The GNU parity check is `mpc-tools gnu-parity`** (`tools/tests/gnu-parity.sh`; it was
+  `scripts/gnu-parity.py`): the same cases, commands and mismatch lines. Its job needs Rust
+  (`--needs rust@stable`) in place of Python.
+- **Two checks a pack ran in Python are `mpc-tools pack-check deps` and `pack-check credit`**,
+  each set up with the pack's own settings (`--config FILE`, `-` for stdin): a crate's direct
+  dependencies are only the allowed ones, no package in the lock starts with a forbidden prefix,
+  and a crate kept in a workspace of its own stays out of both (`deps`); a credit owed to a
+  source travels with what came from it (`credit`). The same output lines and exit codes as the
+  pack's scripts they replace, pinned by `tools/mpc-tools/tests/data/pack-check-deps` and
+  `pack-check-credit`. A pack's scripts call them as `<kit>/tools/mpc-tools.sh pack-check deps
+  ...`.
+- **The target scan is `mpc-tools targets`** (`tools/check-targets.sh`; its inline Python is
+  gone): every test target, test-only feature and `#[ignore]` accounted for in
+  `tools/targets.txt`, each part running what its row says, with the same findings, summary
+  line and exit codes. The same subcommand serves a pack's `scripts/check-targets.sh` (its part
+  scripts, `--part NAME=PATH`), pinned with the kit's by `tools/mpc-tools/tests/data/targets`.
+  The check builds the tools binary (Linux; elsewhere `MPC_TOOLS` names a built one) and needs
+  no Python.
+- **The kit's and the packs' target scans read a part's commands one way** (a behaviour
+  change). The two shapes now differ only in what a part is (a runner's `case` arm or a script),
+  where a file it sources may sit, the runner's own `tests` and how a missing part is named. In
+  both, a command's `--exclude`, `--no-default-features` and a root manifest (`--manifest-path
+  Cargo.toml`) are read, and a dependency's `default-features = false` is kept (the kit's scan
+  credited a part with crates and features it doesn't run); a one-line `doc = ...` attribute
+  with no code fence and no included file is not a doc example; of the fence tags that start
+  `should_`, only rustdoc's own expected-failure tag makes a doc example, as rustdoc reads them
+  (a pack's scan counted any); a feature row may be `excluded: REASON`, and an extra manifest `PATH?PACKAGE`.
+
 ## v0.24.0
 
 A host release on v0.23.0. The crate version is `0.24.0`; the client's is `0.24.0`, with no API
@@ -4367,7 +4720,7 @@ For a host, in short (details in the sections below):
 - **`MPC-E000 not_applied`** is in the error registry (`explain MPC-E000` works): the client's
   own id for a change whose reply was lost and that the record doesn't list.
 - **The native engine** stays on main only (feature `native`, test-only); it is not in this
-  tag's tree (see above). Yrs is the engine for hosts. The engine's error codes (`MPCE-E…`)
+  tag's tree (see above). Yrs is the engine for hosts. The engine's error codes (as `MPCE-E199`)
   stay listed in `docs/ERRORS.md`: they name refusals, not engine source.
 - **Licence: MIT OR Apache-2.0** (as in kit tag v0.10.0.2), checked by `tools/oss-check.sh`.
 
@@ -4441,7 +4794,7 @@ For a host, in short (details in the sections below):
   text, version, encoded state vector and encoded state are equal to before, byte for byte,
   and it takes valid batches after. Passes on the reference model and on the kit Doc on the
   native engine; pinned on Yrs. `docs/CONFORMANCE.md` gains a "Hardening rules" table.
-- **The native adapter** (`engine/mpce.rs`, feature `native`; in no host build): hardening,
+- **The native adapter** (feature `native`; in no host build): hardening,
   with tests.
 
 ### The client: a library only (hosts own their editor UI)
@@ -6432,7 +6785,7 @@ are unchanged)
   claims, 4xx disk, 5xx store, 6xx erasure, 7xx tier 0, 8xx structured and CSV, 9xx limits):
   97 ids, 93 live, 4 reserved (`MPC-E801`–`E803` for the CSV grid refusals, `E161` for engine
   codes this build doesn't list). Each names the rule it enforces and says what to do next.
-  `MPCE-Ennn` is reserved for the engine (no ids yet); its codes cross as strings
+  The engine's own id prefix is reserved for it (no ids yet); its codes cross as strings
   (`ErrorReport::engine`).
 - **Every refusal carries its id**: `report()` on `SessionError`, `ToolError`, `ToolRunError`,
   `StoreError`, `BlobError`, `DocError`, `Declined`, `PackError` (`errors::Refusal`);

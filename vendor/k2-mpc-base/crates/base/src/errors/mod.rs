@@ -2,7 +2,7 @@
 //! with no context needs to recover from one (`docs/ERRORS.md`, generated from it).
 //!
 //! - **The registry** ([`KIT`], [`ENGINE`]): one [`ErrorEntry`] per refusal, with a stable
-//!   id (`MPC-Ennn` for the kit, `MPCE-Ennn` reserved for the engine), a short name, the exit
+//!   id (`MPC-Ennn` for the kit; the engine's own prefix, as `MPCE-E199`), a short name, the exit
 //!   code (the kit's table, [`crate::tools::exit`]; an id never changes it), a one-line
 //!   message template, what to do next, the rule it enforces, and the verbs that can return
 //!   it. Ids are grouped by [`Area`]: the hundreds digit. **Ids are stable forever**: never
@@ -44,9 +44,14 @@ pub(crate) use registry as ids;
 
 /// The kit's id prefix: `MPC-E` and three digits.
 pub const KIT_PREFIX: &str = "MPC-E";
-/// The engine's id prefix (reserved; the engine allocates its ranges): `MPCE-E` and three
-/// digits. Engine codes cross the seam as these strings, never as enum ordinals.
+/// The engine's id prefix (reserved; the engine allocates its ranges), followed by three or
+/// more digits (as `MPCE-E199`). The capabilities report gives it to hosts as `engine`; this is
+/// the one place it is written. Engine codes cross the seam as these strings, never as enum ordinals.
 pub const ENGINE_PREFIX: &str = "MPCE-E";
+
+/// The `why` of an engine switch refused busy because its store's native id salt was made
+/// meanwhile (`MPC-E191`; the store's and the session's refusal say the same).
+pub(crate) const SALT_MADE_WHY: &str = "the store's native id salt was made meanwhile; retry";
 
 /// The area an id belongs to: its hundreds digit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -189,7 +194,7 @@ impl NextStep {
 /// One refusal: the registry's row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ErrorEntry {
-    /// `MPC-Ennn` (or `MPCE-Ennn`). Stable forever.
+    /// `MPC-Ennn` (or the engine's, as `MPCE-E199`). Stable forever.
     pub id: &'static str,
     /// A short snake_case name, unique.
     pub name: &'static str,
@@ -301,7 +306,7 @@ impl ErrorEntry {
         }
     }
 
-    /// Whether it is the engine's (`MPCE-`).
+    /// Whether it is the engine's (it starts with [`ENGINE_PREFIX`]).
     pub fn is_engine(&self) -> bool {
         self.id.starts_with(ENGINE_PREFIX)
     }
@@ -313,7 +318,7 @@ pub fn entries() -> impl Iterator<Item = &'static ErrorEntry> {
 }
 
 /// The entry for `id`: `MPC-E301`, `mpc-e301`, `E301` or `301` (the last two: the kit's);
-/// `MPCE-E…` for the engine's.
+/// the engine's by their whole id (as `MPCE-E199`).
 pub fn lookup(id: &str) -> Option<&'static ErrorEntry> {
     let up = id.trim().to_ascii_uppercase();
     let full = if up.starts_with("MPC") {
@@ -405,7 +410,7 @@ impl ErrorReport {
         self
     }
 
-    /// A refusal the engine returned across the seam, by its stable code (`MPCE-E…`). A code
+    /// A refusal the engine returned across the seam, by its stable code (as `MPCE-E199`). A code
     /// this build's catalog doesn't list keeps its code in `details.code` under
     /// `engine_unlisted`.
     pub fn engine(code: &str, message: impl Into<String>) -> Self {

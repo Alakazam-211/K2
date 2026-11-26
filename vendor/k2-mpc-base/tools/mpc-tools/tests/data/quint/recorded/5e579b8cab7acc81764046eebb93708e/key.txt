@@ -1,0 +1,16 @@
+tool quint
+arg compile
+arg --target
+arg json
+arg --main=clean
+arg --init=init
+arg --step=__ec_step
+arg --invariant=inv_bound,inv_sum
+arg clean.qnt:72d52afb90206fc93b1cc39bcb914837f0c470f78a1e61f0b5b7a6c0541ef9b1
+qnt base.qnt:0e51acb7ccb4bac6253c53e72f52ebbc8bfc627e58887c889bed95421c66786e
+qnt clean.qnt:72d52afb90206fc93b1cc39bcb914837f0c470f78a1e61f0b5b7a6c0541ef9b1
+qnt inst.qnt:a220f72840e6590ac31a6e2c4fa4816a4fef2ea73263d1babb34a7cc1d4d88d5
+qnt lets.qnt:3ede6f5695873294569f11a46b9bf9a48030a2be3b382e41facbda23ab837b76
+qnt start.qnt:d10935775192adb0dfa1d380fd0013ea1918c3c2eec7d127a706f3c3ba8d662c
+qnt swallow.qnt:f44d6f6b96b7b2edb0e710a1bcae9650f616c39a20946fd9f847fe724a24f97d
+qnt twomods.qnt:d99bba2f3b2466127a143b2c6d4883ff3c442102b90be5d5cebd8decd858fdd9

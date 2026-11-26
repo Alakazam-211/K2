@@ -72,6 +72,9 @@ pub struct BlameLine {
     /// The restoring change (an undo, redo or revert), when there is one and the store
     /// recorded it.
     pub restored_in: Option<Seq>,
+    /// What kind of participant made the line's change ([`crate::store::ChangeInfo::author_kind`],
+    /// the root change's when the line was put back): `None` where its record doesn't say.
+    pub author_kind: Option<crate::store::AuthorKind>,
 }
 
 /// Returned by [`Session::blame`].
@@ -184,7 +187,8 @@ impl Blame {
 
     /// A machine-readable listing in the shape of `git blame --line-porcelain`: per line a
     /// header `<change> <line> <line> 1` (change `0` when unknown), then `author`,
-    /// `author-time` (seconds) and `author-time-ms`, `kind`, `via`, `on-behalf-of`,
+    /// `author-time` (seconds) and `author-time-ms`, `kind`, `author-kind` (when the change's
+    /// record says what kind of participant made it), `via`, `on-behalf-of`,
     /// `approval`, `erased`, `restored-by <pid>` and `restored-in <change>` when they apply,
     /// then the text after a tab. The header's change and the author are the root's (U18a).
     pub fn porcelain(&self) -> String {
@@ -198,6 +202,9 @@ impl Blame {
             }
             if let Some(k) = l.kind {
                 let _ = writeln!(out, "kind {}", kind_name(k));
+            }
+            if let Some(k) = l.author_kind {
+                let _ = writeln!(out, "author-kind {}", k.as_str());
             }
             if let Some(v) = &l.via {
                 let _ = writeln!(out, "via {v}");
@@ -246,11 +253,11 @@ pub struct CharBlame {
     pub root_change: Option<Seq>,
 }
 
-/// What blame's sampled check takes from under the lock (v0.9.7): the doc's state and texts,
-/// the kept map, and the store to read provenance rows from.
+/// What blame's sampled check takes from under the lock (v0.9.7): what a copy of the doc needs,
+/// its texts, the kept map, and the store to read provenance rows from.
 struct Check {
-    state: Vec<u8>,
-    /// What a copy of the doc needs, on its engine (a native doc's under its keys).
+    /// What a copy of the doc needs, on its engine: a Yrs doc's state; a native doc's records and
+    /// keys, loaded by the engine's own load (v0.25: no relay).
     copier: crate::doc::DocCopier,
     texts: crate::SharedTexts,
     kept: super::super::prov::Prov,
@@ -484,12 +491,19 @@ impl Session {
             self.text_of(st, root)?;
             let sampled = self.checked_prov(st)?;
             st.blame_checks += u64::from(sampled);
+            let copier = if sampled {
+                match st.doc.copier() {
+                    Ok(c) => Some(c),
+                    Err(e) => return Err(self.check_refused(st, e)),
+                }
+            } else {
+                None
+            };
             let prov = st.prov.as_ref().expect("built");
             let out = self.blame_with(st, prov, root, lines.clone())?;
-            let check = if sampled {
+            let check = if let Some(copier) = copier {
                 Some(Check {
-                    state: st.doc.encode_state()?,
-                    copier: st.doc.copier(),
+                    copier,
                     texts: st.texts.clone(),
                     kept: prov.clone(),
                     version: st.version,
@@ -504,8 +518,18 @@ impl Session {
             return Ok(out);
         };
         // the sampled check, off the session's lock (v0.9.7): the rebuild walks a copy of
-        // the doc, O(doc), while participants keep editing
-        let copy = check.copier.load(&check.state)?;
+        // the doc, O(doc), while participants keep editing. A native doc's copy is its records
+        // loaded again by the engine (v0.25), sharing no memory with the live doc: it checks the
+        // live doc's memory against what the store holds (below the last checkpoint, the
+        // checkpoint's stored runs). A copy that can't be made is reported as such
+        // (`AuditEvent::BlameCheckRefused`) and returned, never taken for a mismatch
+        let copy = match check.copier.load() {
+            Ok(c) => c,
+            Err(e) => {
+                let mut st = self.lock_for(conn)?;
+                return Err(self.check_refused(&mut st, e));
+            }
+        };
         let fresh = Self::prov_from(self.doc_id, &copy, &check.texts, &check.store)?;
         #[cfg(any(test, feature = "differential"))]
         crate::differential::blame_check_hook();
@@ -535,6 +559,27 @@ impl Session {
         self.prov(st)?;
         let st = &*st;
         self.blame_with(st, st.prov.as_ref().expect("built"), root, lines)
+    }
+
+    /// Blame's sampled check couldn't make its copy of the doc (v0.25: a native copy the engine
+    /// refused, e.g. under keys that aren't the store's): reported
+    /// ([`AuditEvent::BlameCheckRefused`], with the refusal's code) and counted, the kept map
+    /// left as it is. The error goes back to the caller: the blame isn't served unchecked.
+    fn check_refused(&self, st: &mut State, e: DocError) -> SessionError {
+        st.blame_check_refusals += 1;
+        self.emit(AuditEvent::BlameCheckRefused {
+            key: st.key.clone(),
+            version: st.version,
+            code: crate::errors::Refusal::report(&e).id(),
+        });
+        e.into()
+    }
+
+    /// Test-only (feature `differential`): how many sampled blame checks couldn't make their
+    /// copy of the doc since load ([`AuditEvent::BlameCheckRefused`]).
+    #[cfg(any(test, feature = "differential"))]
+    pub fn blame_check_refusals_for_tests(&self) -> Result<u64> {
+        Ok(self.lock()?.blame_check_refusals)
     }
 
     /// Make sure the provenance map is built, and check it (v0.9.5): on every blame, that
@@ -612,7 +657,7 @@ impl Session {
     }
 
     /// Blame `root` from the provenance map `prov` (aligned with the live texts).
-    fn blame_with(
+    pub(super) fn blame_with(
         &self,
         st: &State,
         prov: &super::super::prov::Prov,
@@ -744,6 +789,7 @@ impl Session {
                         .unwrap_or_else(|| UNKNOWN_PID.to_owned())
                 }),
                 restored_in: best.restorer.and_then(|r| r.1),
+                author_kind: info.and_then(|i| i.author_kind),
             });
         }
         Ok(out)

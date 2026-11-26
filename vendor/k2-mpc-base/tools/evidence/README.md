@@ -41,7 +41,7 @@ Record fields (null when unknown):
 |---|---|
 | `job` | the job id |
 | `run` | the run's name, unique in the job (a repeat gets `#2`, `#3`, ... in log order) |
-| `tool` | `tlc` or `enumerator` (`mpce-enum`, which prints its own `RUNREC` lines: `crates/mpce-enum/src/runrec.rs`) |
+| `tool` | `tlc` or `enumerator` (the engine repository's enumerator, which prints its own `RUNREC` lines) |
 | `status` | `COMPLETE`: the whole reachable state space, no violation: for TLC, "depth of the complete state graph search" printed and 0 states left on queue; `PARTIAL`: stopped by a cap with states still queued, so `states` is a lower bound; `VIOLATION`: an invariant or property failed; `ERROR`: the tool failed (for TLC, an exit other than 0, 10–14 or 124); `NO_RESULT` / `UNKNOWN`: no count in the log |
 | `states` | distinct states (for `PARTIAL`, the count reached when it stopped) |
 | `depth` | **One convention, TLC's:** the number of states on the longest shortest path from an initial state, the initial state counting as 1. For `COMPLETE`, TLC's "depth of the complete state graph search", or the enumerator's BFS level count (its levels include the initial state, so it is the same quantity); for `VIOLATION`, TLC's depth reached, or for the enumerator the violation's BFS depth d (d transitions from the initial state) converted to d + 1. Searches without BFS levels (sweep-line, reverse search, sampling) record null. Caveat: TLC with more than one worker is not strictly level-synchronous, so its reported depth can exceed the BFS depth, and its first violation need not be a shortest one (§4) |

@@ -1,7 +1,7 @@
 MPC-E411 bad_path (disk and outside edits)
 exit:     2
 message:  bad path: {reason}
-next:     The path isn't a regular file inside the workspace (a folder, a link pointing outside it...). Use a path to a regular file inside the workspace.
+next:     The path isn't a regular file inside the workspace (a folder, a link on its path...). Use the file's own path inside the workspace, with no link on the way.
 rule:     K-SEC-6, K-DISK-14
 verbs:    mv; a host call (no verb)
 status:   live
@@ -12,7 +12,7 @@ status:   live
   "area": "disk and outside edits",
   "exit": 2,
   "message": "bad path: {reason}",
-  "next": "The path isn't a regular file inside the workspace (a folder, a link pointing outside it...). Use a path to a regular file inside the workspace.",
+  "next": "The path isn't a regular file inside the workspace (a folder, a link on its path...). Use the file's own path inside the workspace, with no link on the way.",
   "rule": "K-SEC-6, K-DISK-14",
   "verbs": ["mv", "(host)"],
   "returned_by": ["mv"],

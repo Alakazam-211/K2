@@ -731,9 +731,9 @@ fn n1_revert_producer() {
     println!("N-1 REVERT (producer) OK");
 }
 
-/// tools/n1 `node-revert`, after the previous release read the versions (the revert's as no
-/// verb), wrote one and rewrote the store: this build reads the revert's record back whole,
-/// beside the previous release's version with none.
+/// tools/n1 `node-revert`, after the previous release read the versions (the revert's as
+/// `revert` from v0.23.0, as no verb before it), wrote one and rewrote the store: this build
+/// reads the revert's record back whole, beside the previous release's version with none.
 #[test]
 #[ignore = "tools/n1/n1.sh: reads the store the previous release's consumer left"]
 fn n1_revert_after() {

@@ -26,7 +26,7 @@ const MD: TextFilePack = TextFilePack::new("markdown", 1 << 20);
 const ROOT: &str = TextFilePack::ROOT;
 
 /// The native engine's stamp, as a build with it writes it on a native doc.
-const NATIVE: (&str, u32) = ("mpce", 1);
+const NATIVE: (&str, u32) = (crate::engine::NATIVE_ENGINE_NAME, 1);
 
 /// The engine store's tables, as a build with the native engine defines them.
 const GENS: TableDefinition<u64, &[u8]> = TableDefinition::new("native_gens");

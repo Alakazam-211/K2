@@ -1,7 +1,7 @@
 # Host errors: how a host's CLI surfaces the kit's error ids
 
 For the host team (the reference is K2's `k2 doc`). The kit gives every refusal a stable id
-(`MPC-Ennn`; the engine's will be `MPCE-Ennn`), a next step and the rule it enforces, all in
+(`MPC-Ennn`; the engine's have their own prefix, as `MPCE-E199`), a next step and the rule it enforces, all in
 one registry (`docs/ERRORS.md`, generated). This note says what a host does with them. The kit
 stays host-agnostic: everything below about `k2 doc`, permission cards and exit lines is the
 host's, and the kit doesn't know it.
@@ -118,7 +118,7 @@ section of `k2 doc --help`; the kit's part is generated, so K2 shouldn't copy it
 - **K2's own refusals are K2's**: a path outside the workspace, a vault-managed path,
   a held permission card, a link lost mid-verb (exit 7), no daemon. They are not
   `MPC-` ids. If K2 wants ids for them, a K2 prefix in K2's own catalog keeps the two apart.
-- **Engine ids** (`MPCE-Ennn`, allocated by the engine) pass through as strings:
+- **Engine ids** (as `MPCE-E199`, allocated by the engine) pass through as strings:
   `ErrorReport::engine(code, message)`; a code this kit build doesn't list prints as
   `MPC-E161` with `details.code` set.
 

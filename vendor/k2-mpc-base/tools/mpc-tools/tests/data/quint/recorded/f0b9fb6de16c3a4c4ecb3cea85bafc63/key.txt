@@ -1,0 +1,7 @@
+tool java
+arg -Xss32m
+arg -jar
+arg @JAR@
+arg parse
+arg --output=clean.parsed.json
+arg clean.tla:5cc09aff03d02d0c460eebb4c3d008b2c4d5899935e8ccd4988c864beeb872f3

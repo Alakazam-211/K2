@@ -1,7 +1,6 @@
 //! The pool of loaded sessions: open, find, rename, unload within a memory budget.
 
 use std::collections::HashMap;
-use std::fs::File;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Receiver;
@@ -21,6 +20,17 @@ use super::roster::RosterEvent;
 use super::tier0::{AnyFile, BlobPack, BlobSession, PackHints, Promotion};
 use crate::blob::{BlobError, BlobStore, CheapSet, LockWait, VersionPut};
 use crate::store::{DocKey, DocStore, Seq, VersionId, BLOB_DOC_PACK};
+
+/// The type of [`BETWEEN_REOPEN_AND_RELOAD`]'s call.
+#[cfg(test)]
+type BetweenHook = std::cell::RefCell<Option<Box<dyn FnOnce()>>>;
+
+#[cfg(test)]
+thread_local! {
+    /// Test builds only: a call the next rollback on this thread makes once its store is
+    /// reopened and before it reloads the live docs ([`SessionManager::tick`]'s `roll_back`).
+    pub(crate) static BETWEEN_REOPEN_AND_RELOAD: BetweenHook = const { std::cell::RefCell::new(None) };
+}
 
 /// The engine a new doc is made on ([`OpenOptions::engine`]). A doc's engine is chosen once,
 /// when it is made: opening a stored doc loads it on the engine its stamp names, whatever the
@@ -383,8 +393,9 @@ impl SessionManager {
     /// Like [`SessionManager::open`], for a doc that lives in a file, which the session then
     /// keeps in sync (see `docs/SESSIONS.md`, "Disk sync"). The host resolves and jails
     /// `path`; the kit checks again that it is a regular file (not a folder or a device)
-    /// that resolves, symlinks included, inside `root`, and refuses it otherwise
-    /// ([`SessionError::BadPath`]).
+    /// inside `root` with no link at any component below the root (links under the root are
+    /// never followed, wherever they point; `docs/SESSIONS.md`, "Paths under the root"), and
+    /// refuses it otherwise ([`SessionError::BadPath`]), with nothing read.
     ///
     /// - A doc not stored yet is imported from the file (it must exist).
     /// - A stored doc is loaded and reconciled: an edit made to the file while the doc
@@ -438,26 +449,25 @@ impl SessionManager {
             .ok_or_else(|| {
                 SessionError::BadPath(format!("root {} is not a folder", root.display()))
             })?;
-        let probed = disk::probe(path, &root)
-            .map_err(|e| SessionError::Disk(format!("{}: {e}", path.display())))?;
-        if matches!(probed, Probe::NotFile | Probe::Outside(_)) {
-            return Err(probe_error(path, &probed));
-        }
-        hard_linked(&probed)?;
+        // opened beneath the root, no link followed at any component: the hard-link check and
+        // the read go through this handle
+        let mut opened = open_beneath(path, &root)?;
         let s = {
             let pool = self.pool()?;
             let store = pool.store.clone().ok_or(SessionError::Released)?;
             let loaded = pool.sessions.contains_key(key) || store.find(key)?.is_some();
             drop(pool);
             if loaded {
+                drop(opened);
                 self.open_with(pack, key, None, opts)?
             } else {
                 // refused before the file is read
                 self.check_engine_choice(opts)?;
-                let Probe::File { real, .. } = &probed else {
+                let Some(f) = opened.as_mut() else {
                     return Err(SessionError::NotFound(key.clone()));
                 };
-                let bytes = match disk::read(real, self.config.disk_read_max_bytes) {
+                let real = f.real.clone();
+                let bytes = match disk::read(f, self.config.disk_read_max_bytes) {
                     Ok(ReadFile::Bytes(b, _)) => b,
                     Ok(ReadFile::TooLarge(n)) => {
                         return Err(SessionError::Declined(Declined {
@@ -724,26 +734,20 @@ impl SessionManager {
             .ok_or_else(|| {
                 SessionError::BadPath(format!("root {} is not a folder", root.display()))
             })?;
-        let probed = disk::probe(path, &root)
-            .map_err(|e| SessionError::Disk(format!("{}: {e}", path.display())))?;
-        if matches!(probed, Probe::NotFile | Probe::Outside(_)) {
-            return Err(probe_error(path, &probed));
-        }
-        hard_linked(&probed)?;
+        // opened beneath the root, no link followed at any component: the hard-link check and
+        // the import read go through this handle
+        let opened = open_beneath(path, &root)?;
         let s = match self.loaded_or_stored_blob(&pack, key)? {
             Some(s) => s,
             None => {
-                let Probe::File { real, .. } = &probed else {
+                let Some(mut f) = opened else {
                     return Err(SessionError::NotFound(key.clone()));
                 };
-                let disk_err =
-                    |e: std::io::Error| SessionError::Disk(format!("{}: {e}", real.display()));
-                let mut f = File::open(real).map_err(disk_err)?;
-                let stat = disk::FileStat::of(&f.metadata().map_err(disk_err)?);
+                let stat = f.stat;
                 let put = match blobs.put_version(
                     &key.space,
                     None,
-                    &mut f,
+                    &mut f.file,
                     LockWait::Wait,
                     &CheapSet::none(),
                     &PackHints(&*pack),
@@ -922,16 +926,8 @@ impl SessionManager {
             .ok_or_else(|| {
                 SessionError::BadPath(format!("root {} is not a folder", root.display()))
             })?;
-        let probed = disk::probe(path, &root_c)
-            .map_err(|e| SessionError::Disk(format!("{}: {e}", path.display())))?;
-        if matches!(probed, Probe::NotFile | Probe::Outside(_)) {
-            return Err(probe_error(path, &probed));
-        }
-        hard_linked(&probed)?;
-        let real = match &probed {
-            Probe::File { real, .. } => Some(real.clone()),
-            _ => None,
-        };
+        // refused before anything is opened, as `open_file` refuses it
+        probe_beneath(path, &root_c)?;
         // the planted fault "demote merges by line": the file is taken in through the text
         // doc's own disk path first (an outside save merged by lines), then demoted
         let text = if planted_merges_by_line() {
@@ -941,7 +937,14 @@ impl SessionManager {
         } else {
             self.open(pack, key, None)?
         };
-        let mut done = self.demote_loaded(key, &text, &blobs, &*to, Some(&DemoteFile { real }))?;
+        // the file as it is now, opened beneath the root: the demotion reads it through this
+        // handle
+        let file = DemoteFile {
+            root: root_c.clone(),
+            file: open_beneath(path, &root_c)?,
+        };
+        let mut done = self.demote_loaded(key, &text, &blobs, &*to, Some(&file))?;
+        drop(file);
         drop(text);
         let blob = self.open_blob_file_in(to, key, path, root)?;
         // the live state, when the file doesn't hold it yet (a failure is the session's disk
@@ -1007,6 +1010,185 @@ impl SessionManager {
         // a text doc's waiting outside-save notes mean nothing at tier 0
         pool.parked.remove(key);
         Ok(done)
+    }
+
+    /// **Switch** the text doc at `key` to the standard engine (Yrs), by `by` (the acting pid,
+    /// for attribution and audit). The kit doesn't check who asks: the host checks the owner
+    /// first. The contract is in `docs/SESSIONS.md`, "Switching a doc's engine": under the
+    /// doc's session lock (calls on the doc wait), the doc is rebuilt on the other engine with
+    /// its history and blame kept, written in one store transaction with the old engine's copy
+    /// kept, read back and checked through the ordinary load, then its session closes
+    /// ([`super::ENGINE_SWITCHED`]; [`AuditEvent::EngineSwitched`]) and the next open loads the
+    /// new engine. The old copy stays until [`SessionManager::confirm_switch`] or
+    /// [`SessionManager::revert_switch`]. A doc on the standard engine already: a no-op
+    /// ([`super::Switched`]'s `already`). Never gated by the Beta.
+    ///
+    /// Errors (nothing changed, the session open): [`SessionError::NotFound`];
+    /// [`SessionError::PackMismatch`]; [`SessionError::Declined`] `not_text` for a tier-0 doc,
+    /// a structured doc or a pack with a carrier; `MPC-E193` while a switch is pending;
+    /// `MPCE-E566` without the doc's keys; `MPC-E191` while another live instance holds the doc
+    /// or its file can't be written at its head; `MPC-E192` when the check found a difference
+    /// (the doc restored, on its old engine). A doc on the native engine needs a build with it
+    /// (`MPC-E169`).
+    pub fn switch_to_standard(
+        &self,
+        pack: Arc<dyn Pack>,
+        key: &DocKey,
+        by: &str,
+        opts: &super::SwitchOptions,
+    ) -> Result<super::Switched> {
+        self.switch_engine(pack, key, by, opts, false)
+    }
+
+    /// [`SessionManager::switch_to_standard`]'s mirror: **switch** the text doc at `key` to the
+    /// native engine (a Beta), by `by`. Only while [`Config::native_beta`] is on (`MPC-E196`
+    /// otherwise); text roots only (`MPC-E162`); its live text within the native engine's cap
+    /// (`MPC-E909`). The doc keeps its id, so its keys are the ones the host gives for it. A
+    /// build without the native engine has the Beta off: refused `MPC-E196`.
+    pub fn switch_to_native(
+        &self,
+        pack: Arc<dyn Pack>,
+        key: &DocKey,
+        by: &str,
+        opts: &super::SwitchOptions,
+    ) -> Result<super::Switched> {
+        self.switch_engine(pack, key, by, opts, true)
+    }
+
+    fn switch_engine(
+        &self,
+        pack: Arc<dyn Pack>,
+        key: &DocKey,
+        by: &str,
+        opts: &super::SwitchOptions,
+        to_native: bool,
+    ) -> Result<super::Switched> {
+        self.text_only(key)?;
+        let s = self.open(pack, key, None)?;
+        let done = s.switch_engine(to_native, by, opts)?;
+        if !done.already {
+            self.drop_switched(key, &s)?;
+        }
+        Ok(done)
+    }
+
+    /// **Revert** the pending engine switch of the text doc at `key`, by `by` (the host checks
+    /// the owner): the doc goes back to its old engine, its old copy put back byte for byte
+    /// when nothing changed since the switch, else with the changes made since carried onto it
+    /// (their blame kept), checked as a switch is. Its session closes
+    /// ([`super::ENGINE_SWITCHED`]; [`AuditEvent::EngineSwitchReverted`]) and the next open
+    /// loads the old engine. Errors (nothing changed): `MPC-E194` with nothing pending;
+    /// `MPC-E195` for an old copy on the native engine on a build without it; `MPC-E191`;
+    /// `MPC-E192` (the doc still switched, its old copy still parked); as for a switch.
+    pub fn revert_switch(
+        &self,
+        pack: Arc<dyn Pack>,
+        key: &DocKey,
+        by: &str,
+    ) -> Result<super::Reverted> {
+        self.text_only(key)?;
+        let s = self.open(pack, key, None)?;
+        let done = s.revert_engine_switch(by)?;
+        self.drop_switched(key, &s)?;
+        Ok(done)
+    }
+
+    /// **Confirm** the pending engine switch of the doc at `key`, by `by` (the host checks the
+    /// owner): its old copy is dropped, in one store transaction. Needs no load and no keys,
+    /// and works on a doc edited since the switch. A loaded doc's is done under its lock.
+    /// Nothing pending: a no-op ([`super::Confirmed::already`]).
+    /// [`SessionError::NotFound`] without a doc at `key`.
+    pub fn confirm_switch(&self, key: &DocKey, by: &str) -> Result<super::Confirmed> {
+        let pool = self.pool()?;
+        let store = pool.store.clone().ok_or(SessionError::Released)?;
+        let id = store
+            .find(key)?
+            .ok_or_else(|| SessionError::NotFound(key.clone()))?;
+        // the pool's lock is held while the doc isn't loaded: no open loads it meanwhile
+        let c = match pool.sessions.get(key).cloned() {
+            Some(s) => {
+                drop(pool);
+                s.confirm_engine_switch()?
+            }
+            None => store.switch_confirm(id)?,
+        };
+        if !c.already {
+            self.host.on_event(&AuditEvent::EngineSwitchConfirmed {
+                key: key.clone(),
+                by: by.to_owned(),
+                dropped_bytes: c.dropped_bytes,
+            });
+        }
+        Ok(super::Confirmed {
+            key: key.clone(),
+            already: c.already,
+            dropped_rows: c.dropped_rows,
+            dropped_bytes: c.dropped_bytes,
+        })
+    }
+
+    /// The engine of the doc at `key`, and its pending switch if any. No load: its meta and its
+    /// switch's marker. [`SessionError::NotFound`] without a doc at `key`.
+    pub fn engine_info(&self, key: &DocKey) -> Result<super::EngineInfo> {
+        let store = self.pool()?.store.clone().ok_or(SessionError::Released)?;
+        let id = store
+            .find(key)?
+            .ok_or_else(|| SessionError::NotFound(key.clone()))?;
+        let meta = store.meta(id)?;
+        let pending = match store.switch_marker(id)? {
+            None => None,
+            Some(m) => {
+                let mut changes_since = 0u64;
+                store.scan_changes(id, |c| {
+                    if c.seq > m.head {
+                        changes_since += 1;
+                    }
+                    c.seq > m.head
+                })?;
+                Some(super::PendingSwitch {
+                    from: super::live::engine_of(&m.from.engine, m.from.format),
+                    at_ms: m.at_ms,
+                    by: m.by,
+                    head_at_switch: m.head,
+                    changes_since,
+                    parked_bytes: m.parked_bytes,
+                    verified: m.verified,
+                })
+            }
+        };
+        Ok(super::EngineInfo {
+            engine: super::live::engine_of(&meta.engine, meta.engine_format),
+            pending,
+        })
+    }
+
+    /// The keys of every doc with a pending engine switch (Settings; the rollback runbook:
+    /// confirm or revert each before going back to an older release).
+    pub fn pending_switches(&self) -> Result<Vec<DocKey>> {
+        let store = self.pool()?.store.clone().ok_or(SessionError::Released)?;
+        Ok(store.pending_switches()?)
+    }
+
+    /// The doc at `key` is a text doc (a tier-0 doc is declined `not_text`, as a demotion of
+    /// one is); [`SessionError::NotFound`] without one.
+    fn text_only(&self, key: &DocKey) -> Result<()> {
+        if self.tier0_already(key)? {
+            return Err(SessionError::Declined(Declined {
+                code: "not_text",
+                message: "a tier-0 doc isn't live text: its engine isn't switched".into(),
+            }));
+        }
+        Ok(())
+    }
+
+    /// After a switch or a revert closed `s`: out of the pool (the next open loads the doc
+    /// again, on its engine now), and out of the cut queue.
+    fn drop_switched(&self, key: &DocKey, s: &Arc<Session>) -> Result<()> {
+        let mut pool = self.pool()?;
+        if pool.sessions.get(key).is_some_and(|x| Arc::ptr_eq(x, s)) {
+            pool.sessions.remove(key);
+        }
+        Ok(())
     }
 
     /// The loaded blob doc for `key`, if any (never loads).
@@ -1249,8 +1431,8 @@ impl SessionManager {
 
     /// Grouped commits, after a commit failed at the disk ([`DocStore::rollback_pending`]):
     /// the store reopened at its durable prefix, [`AuditEvent::StoreRolledBack`], and every
-    /// live doc reloaded from it ([`AuditEvent::RolledBack`] each; a tier-0 doc is closed and
-    /// reloads at its next open). Until then the store refuses every transaction. Nothing to do
+    /// live doc reloaded from it ([`AuditEvent::RolledBack`] each; a tier-0 doc is closed
+    /// before the reopen and reloads at its next open). Until then the store refuses every transaction. Nothing to do
     /// otherwise.
     fn roll_back(&self) -> Result<()> {
         let mut pool = self.pool()?;
@@ -1260,22 +1442,46 @@ impl SessionManager {
         if !store.rollback_pending() {
             return Ok(());
         }
+        // the tier-0 sessions close first, while the store still refuses every transaction:
+        // closed after the reopen, a call between the reopen and their close would read or
+        // write a doc that holds what the store lost (a close's write-back is refused then too,
+        // so no file is written from a lost version). The plant `rollback-closes-blobs-late`
+        // closes them after the reloads
+        let late = crate::beta_plant::planted("rollback-closes-blobs-late");
+        if !late {
+            Self::close_rolled_back_blobs(&mut pool);
+        }
         store.reopen_in_place()?;
         self.host.on_event(&AuditEvent::StoreRolledBack {
             error: "a commit failed at the disk".into(),
         });
+        // test builds: a call made between the reopen and the reloads (as another thread's
+        // can be: the docs' calls don't take the pool lock), refused by each doc's rollback
+        // epoch until its reload (`store/group.rs`)
+        #[cfg(test)]
+        if let Some(f) = BETWEEN_REOPEN_AND_RELOAD.with(|h| h.borrow_mut().take()) {
+            f();
+        }
         // the plant: the live docs keep what the store lost
         if !crate::beta_plant::planted("rollback-keeps-live-docs") {
             for s in pool.sessions.values() {
                 s.reload_rolled_back();
             }
         }
+        if late {
+            Self::close_rolled_back_blobs(&mut pool);
+        }
+        Ok(())
+    }
+
+    /// Grouped commits, a commit failed at the disk ([`SessionManager::roll_back`]): every
+    /// tier-0 session closes; its doc reloads at its next open.
+    fn close_rolled_back_blobs(pool: &mut Pool) {
         for (_, s) in pool.blob_sessions.drain() {
             s.close(SessionError::Broken(
                 "a commit failed at the disk; the doc reloads at its next open".into(),
             ));
         }
-        Ok(())
     }
 
     /// A barrier (grouped commits, [`crate::store::CommitDurability::Grouped`]): every commit
@@ -1665,16 +1871,45 @@ impl SessionManager {
 /// A file with more than one name (a hard link) isn't opened live: edits
 /// through one name would change the others unseen. [`Declined`] `hard_linked`
 /// (`MPC-E412`).
-fn hard_linked(p: &Probe) -> Result<()> {
-    match p {
-        Probe::File { links, .. } if *links > 1 => Err(SessionError::Declined(Declined {
+fn hard_linked(links: u64) -> Result<()> {
+    if links > 1 {
+        return Err(SessionError::Declined(Declined {
             code: "hard_linked",
             message: format!(
                 "the file has {links} names (hard links); live edits through one would change \
                  the others unseen"
             ),
-        })),
-        _ => Ok(()),
+        }));
+    }
+    Ok(())
+}
+
+/// The file at `path` opened for reading beneath `root` (`disk::open`: no link followed at any
+/// component), checked as `open_file` checks it, on the handle: `None` when it is missing;
+/// [`SessionError::BadPath`] (`MPC-E411`) for a link anywhere below the root, something that
+/// isn't a regular file, or a path outside the root; `Declined` `hard_linked` (`MPC-E412`) when
+/// the handle's own stat counts more than one name.
+fn open_beneath(path: &Path, root: &Path) -> Result<Option<disk::Opened>> {
+    let opened = disk::open(path, root)
+        .map_err(|e| SessionError::Disk(format!("{}: {e}", path.display())))?;
+    match opened {
+        Ok(f) => {
+            hard_linked(f.links)?;
+            Ok(Some(f))
+        }
+        Err(Probe::Missing) => Ok(None),
+        Err(p) => Err(probe_error(path, &p)),
+    }
+}
+
+/// [`open_beneath`]'s checks without opening the file (`disk::probe`).
+fn probe_beneath(path: &Path, root: &Path) -> Result<()> {
+    let probed = disk::probe(path, root)
+        .map_err(|e| SessionError::Disk(format!("{}: {e}", path.display())))?;
+    match probed {
+        Probe::File { links, .. } => hard_linked(links),
+        Probe::Missing => Ok(()),
+        p => Err(probe_error(path, &p)),
     }
 }
 

@@ -5,9 +5,10 @@
 //! its own: only a copy still holding exactly its kept version's content, never one
 //! a person edited, nor one whose version (kept, or the save's) is named or purged.
 
-use std::fs;
+use std::io::Read as _;
 
 use super::*;
+use crate::session::beneath::{Beneath, Stat};
 use crate::session::tier0::resolve_copy;
 use crate::store::{LiveCopyRow, VersionId};
 
@@ -29,6 +30,15 @@ fn copy_compared_with_encode() -> bool {
         crate::differential::keyed_mutant()
             == Some(crate::differential::KeyedMutant::CopyComparedWithEncode)
     )
+}
+
+/// The copy at `at`'s bytes, read through a handle opened beneath its root when it is still the
+/// file `seen` describes; `None` otherwise.
+fn read_copy(at: &Beneath, seen: &Stat) -> Option<Vec<u8>> {
+    let mut f = disk::open_copy(at, seen)?;
+    let mut b = Vec::new();
+    f.read_to_end(&mut b).ok()?;
+    Some(b)
 }
 
 impl Session {
@@ -78,17 +88,20 @@ impl Session {
             return Ok(());
         };
         let store = self.store(st)?.clone();
+        let root = st.disk.as_ref().map(|d| d.root.clone()).unwrap_or_default();
         let (mut removed, mut left) = (0, 0);
         for (vid, r, was) in before {
             let path = resolve_copy(&base, &r.rec);
-            let Ok(meta) = fs::symlink_metadata(&path) else {
-                continue;
+            // beneath the root (or in the host's folder), never through a link
+            let (at, seen) = match disk::look_copy(&path, &root) {
+                disk::CopyLook::Gone => continue,
+                disk::CopyLook::Other => {
+                    left += 1;
+                    continue;
+                }
+                disk::CopyLook::File(at, seen) => (at, seen),
             };
-            if !meta.is_file() {
-                left += 1;
-                continue;
-            }
-            let held = fs::read(&path).ok();
+            let held = read_copy(&at, &seen);
             let untouched = was.is_some() && held == was;
             if !untouched {
                 left += 1;
@@ -99,7 +112,7 @@ impl Session {
                 // the purge didn't touch what it holds
                 continue;
             }
-            if fs::remove_file(&path).is_ok() {
+            if disk::remove_copy(&at, &seen) {
                 store.delete_live_copy(self.doc_id, vid)?;
                 removed += 1;
             } else {
@@ -165,6 +178,7 @@ impl Session {
         let Some(base) = Self::copy_base(st) else {
             return Ok(Vec::new());
         };
+        let root = st.disk.as_ref().map(|d| d.root.clone()).unwrap_or_default();
         let infos = store.version_infos(self.doc_id)?;
         // a version that is there, not named and not purged
         let plain = |id: VersionId| {
@@ -179,16 +193,18 @@ impl Session {
                 continue;
             }
             let path = resolve_copy(&base, &r.rec);
-            let Ok(meta) = fs::symlink_metadata(&path) else {
-                // gone (moved or deleted by someone): nothing left to remove
-                store.delete_live_copy(self.doc_id, version)?;
-                st.copies_edited.remove(&path);
-                continue;
+            // beneath the root (or in the host's folder), never through a link
+            let (at, seen) = match disk::look_copy(&path, &root) {
+                disk::CopyLook::Gone => {
+                    // gone (moved or deleted by someone): nothing left to remove
+                    store.delete_live_copy(self.doc_id, version)?;
+                    st.copies_edited.remove(&path);
+                    continue;
+                }
+                disk::CopyLook::Other => continue,
+                disk::CopyLook::File(at, seen) => (at, seen),
             };
-            if !meta.is_file() {
-                continue;
-            }
-            let stat = disk::FileStat::of(&meta);
+            let stat = disk::FileStat::of_stat(&seen);
             if st
                 .copies_edited
                 .get(&path)
@@ -202,21 +218,19 @@ impl Session {
             let Some(want) = self.version_bytes(st, r.kept) else {
                 continue;
             };
-            let read = fs::read(&path)
-                .and_then(|b| Ok((b, disk::FileStat::of(&fs::symlink_metadata(&path)?))));
-            match read {
-                // unchanged while it was read: delete it
-                Ok((b, after)) if b == want && after == stat => {
-                    if fs::remove_file(&path).is_ok() {
+            match read_copy(&at, &seen) {
+                // unchanged while it was read (the removal checks its stat again): delete it
+                Some(b) if b == want => {
+                    if disk::remove_copy(&at, &seen) {
                         store.delete_live_copy(self.doc_id, version)?;
                         st.copies_edited.remove(&path);
                         removed.push(path);
                     }
                 }
-                Ok((b, _)) if b != want => {
+                Some(_) => {
                     st.copies_edited.insert(path, disk::Seen::now(stat));
                 }
-                _ => {}
+                None => {}
             }
         }
         Ok(removed)

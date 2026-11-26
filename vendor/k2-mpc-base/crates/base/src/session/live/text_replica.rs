@@ -37,7 +37,6 @@ pub(super) fn encode_texts(texts: &[(&'static str, SharedText)]) -> Vec<u8> {
 }
 
 /// Whether `bytes` are a text-only replica's stored form (by its tag).
-#[cfg(test)]
 pub(crate) fn is_text_replica(bytes: &[u8]) -> bool {
     bytes.starts_with(TEXT_REPLICA_TAG)
 }

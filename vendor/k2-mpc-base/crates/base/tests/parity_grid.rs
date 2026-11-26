@@ -95,6 +95,7 @@ fn row(a: PersonAction) -> ParityRow {
         P::Sort => ParityRow::live(a, &["sort"]),
         P::RestoreElement => ParityRow::live(a, &["row restore", "col restore"]),
         P::DropDeleted => ParityRow::live(a, &["rows drop-deleted"]),
+        P::SwitchEngine => ParityRow::not_applicable(a, &[], &[], "text docs only"),
     }
 }
 

@@ -61,8 +61,10 @@
 //!
 //! Planned here (see `docs/ARCHITECTURE.md`): sync transport.
 
-// No unsafe code, but for two allowed calls: glibc's malloc_trim (`memory.rs`) and, on Windows,
-// the OS random generator, RtlGenRandom (`hash.rs`).
+// No unsafe code, but for the allowed OS calls: glibc's malloc_trim (`memory.rs`); on Windows,
+// the OS random generator, RtlGenRandom (`hash.rs`); and on Unix, the file calls that open
+// files under a doc root without following links (`session/beneath.rs`: openat,
+// fstatat, renameat, unlinkat, mkdirat, the folder listing), each with its SAFETY note.
 #![deny(unsafe_code)]
 
 /// A profile scope (v0.9.7, test-only): with the `differential` feature (or in the kit's

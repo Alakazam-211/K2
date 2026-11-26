@@ -2,7 +2,7 @@ MPCE-E1013 stable_not_at_head (store)
 exit:     1
 message:  the engine refused a cut: the native doc's stable point isn't at its latest change
 next:     Nothing was cut. Commit the doc's pending changes (each writes its stable record with it), or reopen the doc from the store, then cut again.
-rule:     the MPCE seam (stable codes)
+rule:     the native engine's seam (stable codes)
 verbs:    a host call (no verb)
 status:   live
 --- json
@@ -13,7 +13,7 @@ status:   live
   "exit": 1,
   "message": "the engine refused a cut: the native doc's stable point isn't at its latest change",
   "next": "Nothing was cut. Commit the doc's pending changes (each writes its stable record with it), or reopen the doc from the store, then cut again.",
-  "rule": "the MPCE seam (stable codes)",
+  "rule": "the native engine's seam (stable codes)",
   "verbs": ["(host)"],
   "returned_by": [],
   "status": "live",

@@ -1,6 +1,6 @@
 [package]
 name = "k2-mpc-base"
-version = "0.24.0"
+version = "0.25.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -49,9 +49,12 @@ redb = "2"
 # leftmost-longest match ends.
 regex-automata = { version = "0.4", default-features = false, features = ["std", "syntax", "perf", "unicode", "meta", "hybrid", "nfa-pikevm", "nfa-backtrack", "dfa-onepass"] }
 
-# The allocator's call that returns freed pages to the OS after a cut (`src/memory.rs`):
-# glibc only. MIT OR Apache-2.0; already in the lock through the store library.
-[target.'cfg(all(target_os = "linux", target_env = "gnu"))'.dependencies]
+# The OS calls on Unix: files under a doc root opened without following links
+# (`src/session/beneath.rs`: openat, fstatat, renameat, ...), and the allocator's call
+# that returns freed pages to the OS after a cut (`src/memory.rs`, glibc only). MIT OR
+# Apache-2.0; already in every Unix build through the store library (its own `cfg(unix)` libc),
+# so the dependency tree gains no crate.
+[target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
 [dev-dependencies]

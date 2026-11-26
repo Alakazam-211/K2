@@ -360,11 +360,15 @@ impl Session {
     /// the doc's hash key (old sync and own-write hashes mean nothing); the in-memory doc
     /// and replica are reloaded from what was stored; then the store file is rewritten
     /// ([`crate::store::DocStore::rewrite_file`]) so no freed page keeps a purged byte.
+    /// A pending engine switch is confirmed first, in its own transaction, so its old copy
+    /// goes before the purge's transaction ([`PurgeCounts::old_copy_dropped`]).
     /// Audited as [`AuditEvent::Purged`] (metadata only).
     pub fn purge(&self, conn: ConnId, req: PurgeRequest) -> Result<PurgeOutcome> {
         let now = self.now();
         let mut st = self.lock_for(conn)?;
         let st = &mut *st;
+        // the owner's position as it is now: an erasure below removes connections, after which
+        // the owner is found again by `conn`, never by this position
         let i = self.admit(st, conn, Need::Owner, Action::Purge, now)?;
         let by = st.members[i].p.pid.clone();
         let store = self.store(st)?.clone();
@@ -665,15 +669,11 @@ impl Session {
             match (st.disk.as_mut(), stored) {
                 // the file's text stays (purge can't reach the file); its state is re-encoded
                 (Some(d), stored) => {
-                    let bytes = disk::probe(&d.path, &d.root).ok().and_then(|p| match p {
-                        Probe::File { real, .. } => {
-                            match disk::read(&real, self.config.disk_read_max_bytes) {
-                                Ok(ReadFile::Bytes(b, _)) => Some(b),
-                                _ => None,
-                            }
-                        }
+                    let max = self.config.disk_read_max_bytes;
+                    let bytes = match disk::open_read(&d.path, &d.root, max) {
+                        Ok(Ok(ReadFile::Bytes(b, _))) => Some(b),
                         _ => None,
-                    });
+                    };
                     Some(SyncState {
                         hash: bytes.map_or_else(Vec::new, |b| file_hash(&key, &b)),
                         seq: d.synced_seq,
@@ -748,6 +748,10 @@ impl Session {
         // a keyed doc's conflict copies, with what each kept version renders before the purge
         let copies = self.copies_before_purge(st)?;
         let whole_versions = purge.versions.clone();
+        // a pending engine switch's old copy first, in its own transaction: an erasure reaches
+        // every copy, and the old engine's rows hold content and names (the switch is then
+        // confirmed)
+        let old_copy = store.switch_drop_for_erasure(self.doc_id)?;
         let (mut counts, released) = match fresh {
             Some(doc) => {
                 let out = store.purge_doc(self.doc_id, &purge)?;
@@ -757,10 +761,22 @@ impl Session {
                 st.doc.set_session_texts(owned);
                 out
             }
-            None => self.purge_native_records(st, &store, i, &purge, now)?,
+            None => {
+                // the owner's connection found again, by its id: the erasure above removed the
+                // erased person's connections, which moves the members after them, so the
+                // position `admit` gave would name another member (or none)
+                let owner = if crate::beta_plant::planted("erasure-stale-member-index") {
+                    i
+                } else {
+                    Self::member(st, conn)?
+                };
+                self.purge_native_records(st, &store, owner, &purge, now)?
+            }
         };
         counts.undo_batches = undo_batches;
         counts.read_bases = read_bases;
+        counts.old_copy_rows = old_copy.dropped_rows;
+        counts.old_copy_bytes = old_copy.dropped_bytes;
         // counted again on next need (the re-encoded doc's deleted elements may differ), and
         // a keyed doc's live view read afresh (values may be erased)
         st.keyed_size = None;

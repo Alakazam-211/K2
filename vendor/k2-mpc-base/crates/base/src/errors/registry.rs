@@ -45,6 +45,17 @@ const RUN_TOOL: &[&str] = &["@run_tool"];
 const UNDO: &[&str] = &["undo", "redo", "undo --partial", "undo --drop"];
 const SYNC: &[&str] = &["(sync)"];
 const HOST: &[&str] = &["(host)"];
+/// Switching a doc's engine (190-199): host calls on the owner's word, each also an agent's
+/// verb.
+const SWITCHES: &[&str] = &["switch_to_native", "switch_to_standard", "(host)"];
+const SWITCH_OR_REVERT: &[&str] = &[
+    "switch_to_native",
+    "switch_to_standard",
+    "revert_switch",
+    "(host)",
+];
+const REVERT: &[&str] = &["revert_switch", "(host)"];
+const TO_NATIVE: &[&str] = &["switch_to_native", "(host)"];
 /// The annotation verbs that change a thread (and need the comment right).
 const ANNOT_CHANGE: &[&str] = &[
     "comment",
@@ -628,12 +639,12 @@ UNKNOWN_ID = e("MPC-E160", "unknown_error_id", Session, 4, "the catalog (docs/ER
     .step("explain", &[],
         "That id isn't in this build's catalog; list every id, or check the one you copied.");
 
-ENGINE_UNLISTED = e("MPC-E161", "engine_unlisted", Session, 2, "the MPCE seam (stable codes)",
+ENGINE_UNLISTED = e("MPC-E161", "engine_unlisted", Session, 2, "the native engine's seam (stable codes)",
     ANY,
     "the engine refused this ({code}), and this build's catalog doesn't list the code",
     "A newer engine refused something this kit build can't explain. Nothing was applied. \
      Report the code; the engine's own docs describe it.")
-    .reserved("the native engine (its own MPCE ranges)");
+    .reserved("the native engine (its own code ranges)");
 
 ROOT_KIND_NOT_NATIVE = e("MPC-E162", "root_kind_not_native", Session, 2,
     "the native engine: text roots only", &["(host)"],
@@ -644,7 +655,7 @@ ROOT_KIND_NOT_NATIVE = e("MPC-E162", "root_kind_not_native", Session, 2,
      (feature native)");
 
 REPLICA_LAGGING = e("MPC-E163", "replica_lagging", Session, 2,
-    "the MPCE seam (stable codes): one host, one engine version", SYNC,
+    "the native engine's seam (stable codes): one host, one engine version", SYNC,
     "this replica's engine refused the host's merge: it is behind the host's engine",
     "The host relayed a change this replica's engine can't take (MPCE-E995 from the host): \
      this replica runs an older engine than the host. Nothing was applied. Upgrade this \
@@ -652,7 +663,7 @@ REPLICA_LAGGING = e("MPC-E163", "replica_lagging", Session, 2,
     .indirect("a replica behind the host's engine (feature native)");
 
 VECTOR_NEEDS_PARTS = e("MPC-E164", "vector_needs_parts", Session, 2,
-    "the MPCE seam (stable codes): a vector is never sent smaller or empty", SYNC,
+    "the native engine's seam (stable codes): a vector is never sent smaller or empty", SYNC,
     "the version vector ({entries} writers) doesn't fit one frame: send it in parts",
     "Nothing was sent. The doc's version vector is too large for one frame: send it as \
      parts (the kit's state_vector_parts), and the peer answers each with diff parts. Never \
@@ -660,7 +671,7 @@ VECTOR_NEEDS_PARTS = e("MPC-E164", "vector_needs_parts", Session, 2,
     .indirect("a native doc with about 10,000 writers or more (feature native)");
 
 NEEDS_STATE_TRANSFER = e("MPC-E165", "needs_state_transfer", Session, 2,
-    "the MPCE seam (stable codes): a replica behind a cut", SYNC,
+    "the native engine's seam (stable codes): a replica behind a cut", SYNC,
     "the peer's history is compacted past this doc's state: it needs a state transfer",
     "Nothing was applied. The peer has compacted the history this doc asked for, so no \
      diff can bring it up to date: it needs the peer's state (a state transfer). Don't retry \
@@ -798,6 +809,65 @@ NATIVE_EQUIVOCATION = e("MPC-E183", "native_equivocation", Session, 2,
      copied without rotating its writers). Drop the update, keep this copy as it is, and resync \
      the sender from the host's store; don't retry the same bytes.")
     .indirect("a native update re-emitting a known change with other content (feature native)");
+
+// 190–199: switching a doc's engine (host calls: the standard engine and the native engine,
+// a Beta; docs/SESSIONS.md, "Switching a doc's engine"). 190 is left free: a switch never
+// refuses for being in progress, as callers wait on the doc's lock. Host calls on the owner's
+// word, each also an agent's verb (`switch_to_native`, `switch_to_standard`, `confirm_switch`,
+// `revert_switch`, `engine_info`), so each entry names its next step.
+
+ENGINE_SWITCH_BUSY = e("MPC-E191", "engine_switch_busy", Session, 1,
+    "switching a doc's engine: under the doc's lock, alone", SWITCH_OR_REVERT,
+    "this doc's engine can't be switched now: {why}; nothing changed",
+    "Nothing changed, and the doc carries on on its engine: another live instance holds the \
+     doc, its cut or purge is running, or its file couldn't be written. Retry the switch \
+     shortly.")
+    .step("engine_info", &[], "the doc's engine and any pending switch; then the same call again.")
+    .indirect("a switch of a doc another live instance holds, or whose file can't be written \
+     (the session's rows)");
+
+ENGINE_SWITCH_MISMATCH = e("MPC-E192", "engine_switch_mismatch", Session, 2,
+    "switching a doc's engine: checked before it counts", SWITCH_OR_REVERT,
+    "the engine switch was checked and found a difference ({check}); nothing changed",
+    "The doc stays on its engine, whole and usable: the switch was checked against the doc \
+     before it counted, and the check named in details.check (with details.root when one root \
+     differed) found a difference, so it was undone. This is a kit bug: report it with the \
+     check's name, never the doc's content. Don't retry.")
+    .step("engine_info", &[], "the doc is on its engine, unchanged.")
+    .indirect("a switch whose check finds a difference (a test's corrupted target)");
+
+ENGINE_SWITCH_PENDING = e("MPC-E193", "engine_switch_pending", Session, 2,
+    "switching a doc's engine: the old copy stays until confirmed", SWITCHES,
+    "this doc's last engine switch isn't confirmed yet: confirm it or revert it first",
+    "Nothing changed. The doc's last engine switch keeps the old engine's copy until its owner \
+     confirms the switch (which drops that copy) or reverts it (which puts the doc back on its \
+     old engine, with the edits made since). Do one of those, then switch again.")
+    .step("confirm_switch", &[], "confirm the last switch (or revert it), then switch again.")
+    .indirect("a second switch while one is pending (the session's rows)");
+
+ENGINE_SWITCH_NONE_PENDING = e("MPC-E194", "engine_switch_none_pending", Session, 2,
+    "switching a doc's engine: a revert needs a pending switch", REVERT,
+    "this doc has no engine switch to revert",
+    "Nothing changed. The doc has no pending engine switch: it was confirmed, reverted, or \
+     never made. The doc's engine info shows the engine it is on.")
+    .step("engine_info", &[], "the engine the doc is on.");
+
+ENGINE_SWITCH_NEEDS_ENGINE = e("MPC-E195", "engine_switch_needs_engine", Session, 6,
+    "switching a doc's engine: a build without the native engine can't restore its copy", REVERT,
+    "this doc's old copy is on the native engine (format {stored_format}), which this build \
+     doesn't have: it can't be reverted here",
+    "Nothing changed. Revert the switch with a build that has the native engine, or confirm it \
+     here, which drops the old copy and keeps the doc on the standard engine.")
+    .step("confirm_switch", &[], "keep the doc on the standard engine, the old copy dropped.")
+    .indirect("a revert to the native engine on a build without it (the store's rows)");
+
+ENGINE_SWITCH_BETA_OFF = e("MPC-E196", "engine_switch_beta_off", Session, 2,
+    "switching a doc's engine: to the native engine (a Beta) only with the Beta on", TO_NATIVE,
+    "the native engine (a Beta) is off on this host: a doc can't be switched to it",
+    "Nothing changed: the doc stays on the standard engine. Ask the host's owner to turn the \
+     native engine Beta on, then switch again. Switching a doc back to the standard engine is \
+     never refused for this.")
+    .step("engine_info", &[], "the doc stays on the standard engine.");
 
 // ---------------------------------------------------------------- 2xx history and undo
 
@@ -1025,8 +1095,8 @@ DISK = e("MPC-E410", "disk", Disk, 1, "K-DISK-2, K-DISK-10", &["flush", "mv", "(
 
 BAD_PATH = e("MPC-E411", "bad_path", Disk, 2, "K-SEC-6, K-DISK-14", &["mv", "(host)"],
     "bad path: {reason}",
-    "The path isn't a regular file inside the workspace (a folder, a link pointing outside \
-     it...). Use a path to a regular file inside the workspace.");
+    "The path isn't a regular file inside the workspace (a folder, a link on its path...). \
+     Use the file's own path inside the workspace, with no link on the way.");
 
 DECLINED_HARD_LINKED = e("MPC-E412", "declined_hard_linked", Disk, 4, "K-DISK-14 (hard links)",
     &["(host)"],
@@ -2028,29 +2098,42 @@ NATIVE_TEXT_CAP = e("MPC-E909", "native_text_cap", Limits, 2,
      Beta) holds at most details.limit bytes of live text, all its text together. Make the \
      change smaller or remove text first; or switch the doc back to the standard engine.")
     .indirect("an edit past a native doc's live-text cap (feature native)");
+
+LIVE_FILE_CAP = e("MPC-E910", "live_file_cap", Limits, 2,
+    "a file type's live size limit (Pack::max_file_bytes)", CHANGE,
+    "this doc's file would be {would_be} bytes, past the {limit} bytes this file type can be to \
+     edit it live",
+    "Nothing was applied, and nothing in the doc was dropped. This file type is edited live up \
+     to details.limit bytes on disk, the size it opens live at. To go on editing live, delete \
+     text or split the content into another file; or edit the file outside, where it becomes a \
+     single-person file at the next open.")
+    .step("wc", &[],
+        "The doc is at its file type's live size limit; delete text or split the content into \
+         another file to go on editing live, or edit the file outside, where it becomes a \
+         single-person file at the next open.");
 }
 
 registry! { ENGINE:
 
 // The native engine's own codes (feature `native`), as the engine allocates them; reached
-// through the adapter (`engine/mpce.rs`). Append-only, as the kit's.
+// through the kit's adapter to it. Append-only, as the kit's.
 
 REF_NOT_IN_PAST = e("MPCE-E199", "ref_not_in_past", Session, 2,
-    "the MPCE seam (stable codes); E-CORE-3", SYNC,
+    "the native engine's seam (stable codes); E-CORE-3", SYNC,
     "the engine refused the update: an op names an element outside its own causal past",
     "The update depends on content it doesn't carry or the doc doesn't hold. Nothing was \
      applied. The editor should resync.")
     .indirect("the native engine's admission (feature native)");
 
 CHANGE_TOO_LARGE = e("MPCE-E980", "change_too_large", Limits, 2,
-    "the MPCE seam (stable codes); E-CORE-10", CHANGE,
+    "the native engine's seam (stable codes); E-CORE-10", CHANGE,
     "the engine refused the change: it would pass a decoder bound",
     "The change is larger than one update may be (in events, bytes or one op's text). \
      Nothing was stored or applied. Make it in smaller changes.")
     .indirect("the native engine's local edit (feature native)");
 
 STORE_SECRET_MISSING = e("MPCE-E566", "store_secret_missing", Store, 6,
-    "the MPCE seam (stable codes)", &["(host)"],
+    "the native engine's seam (stable codes)", &["(host)"],
     "the engine refused: this store has no secret configured",
     "This store can't write a checkpoint without its secret. Nothing was written. The host \
      supplies the store's secret and keeps it outside the store; pass it on every open. Never \
@@ -2058,13 +2141,13 @@ STORE_SECRET_MISSING = e("MPCE-E566", "store_secret_missing", Store, 6,
     .indirect("the native engine's store (feature native)");
 
 CHECKPOINT_MAC = e("MPCE-E567", "checkpoint_mac", Store, 6,
-    "the MPCE seam (stable codes)", &["(host)"],
+    "the native engine's seam (stable codes)", &["(host)"],
     "the engine refused a checkpoint record: it failed its keyed check",
     "Nothing was loaded from it. Restore the doc from its log, or reload it.")
     .indirect("the native engine's store (feature native)");
 
 NATIVE_STORE_CORRUPT = e("MPCE-E561", "native_store_corrupt", Store, 6,
-    "the MPCE seam (stable codes)", &["(host)"],
+    "the native engine's seam (stable codes)", &["(host)"],
     "the engine refused a stored record: it fails the load's checks",
     "Nothing was opened past this record. If the host lowered its limits, raise them again; if \
      it releases records, check it settled their digests first. Otherwise restore the document \
@@ -2073,14 +2156,14 @@ NATIVE_STORE_CORRUPT = e("MPCE-E561", "native_store_corrupt", Store, 6,
     .indirect("the native engine's store (feature native)");
 
 CUT_PURGE_PENDING = e("MPCE-E568", "cut_purge_pending", Store, 1,
-    "the MPCE seam (stable codes)", &["(host)"],
+    "the native engine's seam (stable codes)", &["(host)"],
     "the engine didn't adopt a cut: a purge happened since its position, or a rewrite isn't \
      finished",
     "Nothing changed. Finish the rewrite, then cut again from a new fork.")
     .indirect("the native engine's store (feature native)");
 
 STORE_KEYS_WRONG = e("MPCE-E571", "store_keys_wrong", Store, 6,
-    "the MPCE seam (stable codes)", &["(host)"],
+    "the native engine's seam (stable codes)", &["(host)"],
     "the engine refused the store: it was written under another secret or digest key",
     "Nothing was read and nothing changed. Check the host's keys for this document: restore \
      its own secret and digest key from where the store came from. Never make new keys for a \
@@ -2088,7 +2171,7 @@ STORE_KEYS_WRONG = e("MPCE-E571", "store_keys_wrong", Store, 6,
     .indirect("the native engine's store (feature native)");
 
 STABLE_PART_OF_CHANGE = e("MPCE-E573", "stable_part_of_change", Store, 2,
-    "the MPCE seam (stable codes)", &["(host)"],
+    "the native engine's seam (stable codes)", &["(host)"],
     "the engine refused the stable point: it splits a change",
     "Nothing changed. Pass a stable point that is an apply-order prefix of whole changes. At \
      a load, the store holds a stable record no released writer makes: restore the document \
@@ -2096,7 +2179,7 @@ STABLE_PART_OF_CHANGE = e("MPCE-E573", "stable_part_of_change", Store, 2,
     .indirect("the native engine's stable point (feature native)");
 
 S_RECORD_MISSING = e("MPCE-E580", "s_record_missing", Store, 1,
-    "the MPCE seam (stable codes)", &["(host)"],
+    "the native engine's seam (stable codes)", &["(host)"],
     "the engine refused the write: the stable record it returned isn't in the store yet",
     "Nothing was written. Append the stable record set_stable returned, then retry. If its \
      bytes were lost before they were written, reload the document from the store and set the \
@@ -2104,14 +2187,14 @@ S_RECORD_MISSING = e("MPCE-E580", "s_record_missing", Store, 1,
     .indirect("the native engine's stable point (feature native)");
 
 CHECKPOINT_DROPS_S_RECORD = e("MPCE-E581", "checkpoint_drops_s_record", Store, 6,
-    "the MPCE seam (stable codes)", &["(host)"],
+    "the native engine's seam (stable codes)", &["(host)"],
     "the engine refused a cut: the checkpoint drops a stable record its kept records name",
     "Nothing was written: the store is as it was. This is an engine bug: report it with the \
      record index in the message.")
     .indirect("the native engine's store (feature native)");
 
 STORE_NONCE_INVALID = e("MPCE-E582", "store_nonce_invalid", Store, 6,
-    "the MPCE seam (stable codes)", &["(host)"],
+    "the native engine's seam (stable codes)", &["(host)"],
     "the engine refused the store nonce: missing, all zero, or equal to a key",
     "Nothing was created. A new store needs a fresh random 16-byte nonce, never reused and \
      never equal to its keys: the kit makes one for every store, so this is a kit bug: report \
@@ -2119,14 +2202,14 @@ STORE_NONCE_INVALID = e("MPCE-E582", "store_nonce_invalid", Store, 6,
     .indirect("the native engine's new store (feature native)");
 
 PART_CAP_BELOW_ENTRY = e("MPCE-E987", "part_cap_below_entry", Limits, 2,
-    "the MPCE seam (stable codes)", &["(host)"],
+    "the native engine's seam (stable codes)", &["(host)"],
     "the engine refused its limits: a part size is below the largest checkpoint entry",
     "Nothing was made or loaded. Raise checkpoint_part_bytes (and record_bytes) to at least \
      the largest checkpoint entry the limits admit, or lower string_bytes_per_op.")
     .indirect("the native engine's limits (feature native)");
 
 MERGE_NOT_A_FOLD = e("MPCE-E995", "merge_not_a_fold", Limits, 2,
-    "the MPCE seam (stable codes)", SYNC,
+    "the native engine's seam (stable codes)", SYNC,
     "the engine refused the update: a merge in it doesn't fold",
     "Nothing was applied. From a peer the update is malformed or forged: drop it, and if the \
      peer keeps sending such updates, close it as hostile and resync from the host. (From the \
@@ -2134,42 +2217,42 @@ MERGE_NOT_A_FOLD = e("MPCE-E995", "merge_not_a_fold", Limits, 2,
     .indirect("the native engine's admission (feature native)");
 
 CAUSAL_CHECK_OVER_LIMIT = e("MPCE-E997", "causal_check_over_limit", Limits, 2,
-    "the MPCE seam (stable codes)", SYNC,
+    "the native engine's seam (stable codes)", SYNC,
     "the engine refused the update: its causal check is over a limit",
     "Nothing was applied. Split the update at run boundaries into parts each within the \
      limits (one run always is), and send them in causal order.")
     .indirect("the native engine's admission (feature native)");
 
 OWN_LINE_PARENTS = e("MPCE-E1000", "own_line_parents", Session, 2,
-    "the MPCE seam (stable codes)", SYNC,
+    "the native engine's seam (stable codes)", SYNC,
     "the engine refused the change: it names more than one parent on one agent's line",
     "Nothing changed. Name only the latest parent on each agent's line. At a load, the store \
      holds a run no released writer makes: restore the document from another copy.")
     .indirect("the native engine's admission (feature native)");
 
 SINGLE_REPLICA_MODE = e("MPCE-E1008", "single_replica_mode", Session, 2,
-    "the MPCE seam (stable codes)", SYNC,
+    "the native engine's seam (stable codes)", SYNC,
     "the engine refused a sync call: the native doc keeps one copy, the host's",
     "Nothing changed. Edit the doc through the host's session verbs; a native doc a store \
      holds isn't synced to another copy.")
     .indirect("the native engine's single-writer mode (feature native)");
 
 STABLE_NOT_AT_HEAD = e("MPCE-E1013", "stable_not_at_head", Store, 1,
-    "the MPCE seam (stable codes)", &["(host)"],
+    "the native engine's seam (stable codes)", &["(host)"],
     "the engine refused a cut: the native doc's stable point isn't at its latest change",
     "Nothing was cut. Commit the doc's pending changes (each writes its stable record with \
      it), or reopen the doc from the store, then cut again.")
     .indirect("the native engine's single-writer mode (feature native)");
 
 CHECKPOINT_OVER_LIMIT = e("MPCE-E1010", "checkpoint_over_limit", Limits, 2,
-    "the MPCE seam (stable codes)", &["(host)"],
+    "the native engine's seam (stable codes)", &["(host)"],
     "the engine refused a cut: the native doc's checkpoint would be over a limit",
     "Nothing was written. The doc keeps working from its log as it is, more slowly as the log \
      grows; it isn't cut while the checkpoint is over the limit.")
     .indirect("the native engine's cut (feature native)");
 
 OUTBOUND_FRAME_TOO_LARGE = e("MPCE-E982", "outbound_frame_too_large", Limits, 2,
-    "the MPCE seam (stable codes)", SYNC,
+    "the native engine's seam (stable codes)", SYNC,
     "the engine refused to send an update as one frame: it is over a limit",
     "Nothing was sent or changed. The update is over frame_bytes or past a limit of the \
      receiver's causal check (details.cause; for a causal limit, details.limit, details.value \
@@ -2178,7 +2261,7 @@ OUTBOUND_FRAME_TOO_LARGE = e("MPCE-E982", "outbound_frame_too_large", Limits, 2,
     .indirect("the native engine's encoders (feature native)");
 
 REQUEST_MALFORMED = e("MPCE-E986", "request_malformed", Limits, 2,
-    "the MPCE seam (stable codes)", SYNC,
+    "the native engine's seam (stable codes)", SYNC,
     "the engine refused a request of parts: it is malformed",
     "Nothing changed. A request of parts is empty, or holds several parts outside a relay: the \
      kit made it wrong, so don't retry it as it is; drop the answer and report it.")

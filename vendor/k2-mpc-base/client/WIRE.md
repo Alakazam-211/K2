@@ -403,6 +403,11 @@ this spec, no socket.
   - `MPC-E113` (`bad_edit`): an `edit` frame over the cap ([Frame cap](#frame-cap)): as
     `MPC-E111`. The client makes this refusal itself before sending, so a host sees it only
     from another client.
+  - `MPC-E910` (`live_file_cap`): the edit would make the file larger than its file type is
+    edited live at (`details.limit`, `details.would_be`): as `MPC-E111`, so the typed text comes
+    back through `onRejected` with `error.id` `MPC-E910` (`ERR.LIVE_FILE_CAP`). It is a refusal
+    of that edit, never a lost reply (`MPC-E000`) or an `error` frame; the host shows its own
+    notice.
   - any other refusal of an `edit` (`MPC-E151`, `MPC-E901`, ...): as `MPC-E111`.
   - a refused `undo`, `redo` or `snapshot`, and every `error` frame: `onError`.
 

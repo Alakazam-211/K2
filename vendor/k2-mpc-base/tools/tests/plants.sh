@@ -13,6 +13,12 @@
 #       failure is at a location holding AT (a path: a dependency's may print in full) with a
 #       message holding MSG (any message when empty). Anything else is a FINDING, printed with each failed row's location and
 #       message; a plant whose ROWS are empty is always one (no row is named to catch it).
+#       A row with its own place: a line of ROWS of the form `ROW | AT | MSG` names one row
+#       whose own assertion is at its own AT with its own MSG (a plant that reaches rows in two
+#       files); the other rows keep the plant's AT and MSG. Every other line is plain rows.
+#   plants_selftest
+#       the harness's own cases, on canned nextest logs (no build): the plain form, the per-row
+#       form, and a per-row row caught at the wrong file, which must be a FINDING.
 #   plants_summary
 #       the part's result line.
 # Each prints `=== RESULT ...` lines and returns non-zero unless GREEN or CAUGHT, so the job
@@ -56,7 +62,24 @@ plant() {
   # a subshell exports it: CMD may be a shell function (full.sh's `tests`), which `env` can't run
   if [ -n "$pl_env" ]; then (export "$pl_env"; "$@") > "$pl_log" 2>&1; else "$@" > "$pl_log" 2>&1; fi
   pl_rc=$?
-  printf '%s\n' $pl_rows | sed '/^$/d' | sort -u > "$PL_T/want"
+  # ROWS: plain rows (whitespace-separated), or a line `ROW | AT | MSG` (a row with its own
+  # place), kept as ROW<tab>AT<tab>MSG in spec
+  : > "$PL_T/want.u"; : > "$PL_T/spec"
+  printf '%s\n' "$pl_rows" > "$PL_T/rows"
+  while IFS= read -r pl_l; do
+    case $pl_l in
+      *' | '*' | '*)
+        pl_r=${pl_l%% | *}; pl_rest=${pl_l#* | }
+        pl_ra=${pl_rest%% | *}; pl_rm=${pl_rest#* | }
+        pl_r=$(printf '%s' "$pl_r" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
+        pl_ra=$(printf '%s' "$pl_ra" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
+        pl_rm=$(printf '%s' "$pl_rm" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
+        printf '%s\n' "$pl_r" >> "$PL_T/want.u"
+        printf '%s\t%s\t%s\n' "$pl_r" "$pl_ra" "$pl_rm" >> "$PL_T/spec" ;;
+      *) printf '%s\n' $pl_l >> "$PL_T/want.u" ;;
+    esac
+  done < "$PL_T/rows"
+  sed '/^$/d' "$PL_T/want.u" | sort -u > "$PL_T/want"
   pl_failed "$pl_log" > "$PL_T/got"
   pl_bad=""
   while IFS= read -r pl_row; do
@@ -64,9 +87,15 @@ plant() {
     pl_th=${pl_row#*/}
     pl_loc=$(grep -E "$PL_FAIL_RX" "$pl_log" | grep -F "thread '$pl_th' " | tail -1 | sed -E "s/.*$PL_FAIL_RX//; s/:\$//")
     pl_m=$(awk -v t="thread '$pl_th' " -v rx="$PL_FAIL_RX" 'index($0, t) && $0 ~ rx { getline m; last = m } END { print last }' "$pl_log" | sed 's/^ *//')
+    # the row's own place when ROWS gives it one, else the plant's
+    pl_ra=$pl_at; pl_rm=$pl_msg
+    pl_sp=$(awk -F '\t' -v r="$pl_row" '$1 == r { print; exit }' "$PL_T/spec")
+    if [ -n "$pl_sp" ]; then
+      pl_ra=$(printf '%s\n' "$pl_sp" | cut -f2); pl_rm=$(printf '%s\n' "$pl_sp" | cut -f3-)
+    fi
     pl_ok=yes
-    case $pl_loc in *"$pl_at"*) ;; *) pl_ok=no ;; esac
-    if [ -n "$pl_msg" ]; then case $pl_m in *"$pl_msg"*) ;; *) pl_ok=no ;; esac; fi
+    case $pl_loc in *"$pl_ra"*) ;; *) pl_ok=no ;; esac
+    if [ -n "$pl_rm" ]; then case $pl_m in *"$pl_rm"*) ;; *) pl_ok=no ;; esac; fi
     [ "$pl_ok" = yes ] || pl_bad="$pl_bad $pl_row"
     echo "[$pl_name] failed: $pl_row | at ${pl_loc:-(no location)} | ${pl_m:-(no message)} | its own assertion: $pl_ok" | cut -c1-400
   done < "$PL_T/got"
@@ -82,6 +111,55 @@ plant() {
   PL_FINDINGS=$((PL_FINDINGS + 1))
   echo "=== RESULT plant $pl_name: FINDING (extra: ${pl_extra:-none}; missing: ${pl_missing:-none}; not at its own assertion:${pl_bad:- none}); named $pl_n, failed $pl_f, exit $pl_rc; ${pl_sum:-no Summary}"
   return 1
+}
+
+# plants_selftest: the harness on canned nextest logs (no build), each case with its expected
+# verdict. The counters and the scratch dir are the part's own again afterwards, so the cases
+# never count as plants; a case with the wrong verdict fails the step.
+pl_canned() { # pl_canned 'ROW AT MSG;...': a failing nextest log for each row, then a Summary
+  # each failure report's first line is built from PL_FAIL_RX itself (its text before the
+  # thread name and after the optional thread id), so the cases read what the harness reads
+  pl_c_pre=${PL_FAIL_RX%%'['*}; pl_c_post=${PL_FAIL_RX##*')?'}
+  printf '%s\n' "$1" | tr ';' '\n' | while IFS=' ' read -r r a m; do
+    [ -n "$r" ] || continue
+    echo "        FAIL [   0.010s] ${r%%/*} ${r#*/}"
+    echo "${pl_c_pre}${r#*/}' ${pl_c_post}$a:"
+    echo "$m"
+  done
+  echo "     Summary [   0.100s] 3 tests run: 1 passed, 2 failed, 0 skipped"
+  return 100
+}
+plants_selftest() {
+  pl_s_c=$PL_CAUGHT; pl_s_f=$PL_FINDINGS; pl_s_bad=0; pl_s_log=$PL_T/selftest.log
+  pl_case() { # pl_case WANT NAME ROWS AT MSG CANNED
+    pl_w=$1; pl_c_rows=$3; pl_c_at=$4; pl_c_msg=$5; pl_c_can=$6
+    if plant "selftest-$2" "$pl_c_rows" "$pl_c_at" "$pl_c_msg" -- pl_canned "$pl_c_can" >> "$pl_s_log" 2>&1; then pl_v=CAUGHT; else pl_v=FINDING; fi
+    if [ "$pl_v" = "$pl_w" ]; then echo "plants selftest: $2: $pl_v, as expected"
+    else echo "plants selftest: $2: $pl_v, expected $pl_w"; pl_s_bad=$((pl_s_bad + 1)); fi
+  }
+  pl_case CAUGHT plain 'b/m::t::one b/m::t::two' src/a.rs 'row: one' \
+    'b/m::t::one src/a.rs:1:1 row: one;b/m::t::two src/a.rs:2:1 row: one'
+  pl_case FINDING plain-wrong-file 'b/m::t::one' src/a.rs 'row: one' \
+    'b/m::t::one src/b.rs:1:1 row: one'
+  pl_case CAUGHT per-row 'b/m::t::one
+     b/m::t::two | src/b.rs | row: two' src/a.rs 'row: one' \
+    'b/m::t::one src/a.rs:1:1 row: one;b/m::t::two src/b.rs:9:1 row: two'
+  pl_case FINDING per-row-wrong-file 'b/m::t::one
+     b/m::t::two | src/b.rs | row: two' src/a.rs 'row: one' \
+    'b/m::t::one src/a.rs:1:1 row: one;b/m::t::two src/a.rs:9:1 row: two'
+  pl_case FINDING per-row-wrong-message 'b/m::t::one
+     b/m::t::two | src/b.rs | row: two' src/a.rs 'row: one' \
+    'b/m::t::one src/a.rs:1:1 row: one;b/m::t::two src/b.rs:9:1 row: one'
+  pl_case FINDING per-row-keeps-the-plain-place 'b/m::t::one
+     b/m::t::two | src/b.rs | row: two' src/a.rs 'row: one' \
+    'b/m::t::one src/b.rs:1:1 row: two;b/m::t::two src/b.rs:9:1 row: two'
+  pl_case FINDING per-row-missing 'b/m::t::one
+     b/m::t::two | src/b.rs | row: two' src/a.rs 'row: one' \
+    'b/m::t::one src/a.rs:1:1 row: one'
+  PL_CAUGHT=$pl_s_c; PL_FINDINGS=$pl_s_f
+  if [ "$pl_s_bad" = 0 ]; then echo "plants selftest: every case as expected"; return 0; fi
+  sed 's/^/plants selftest log: /' "$pl_s_log"
+  echo "plants selftest: $pl_s_bad case(s) not as expected"; return 1
 }
 
 plants_summary() {

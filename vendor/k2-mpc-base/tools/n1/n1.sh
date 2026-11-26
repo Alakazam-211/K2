@@ -249,11 +249,28 @@
 #   tools/n1/n1.sh node-revert <dir>             on a build node, from the repo root: this
 #                                                build's `n1_revert_producer` writes a blob doc
 #                                                with a verb's version and a revert of it; the
-#                                                previous release reads the revert's version as
-#                                                no verb, writes one and rewrites the store;
+#                                                previous release reads the revert's version
+#                                                (from v0.23.0, which knows revert records, as
+#                                                `revert`; before, as no verb), writes one and
+#                                                rewrites the store;
 #                                                this build's `n1_revert_after` reads the
 #                                                revert's record back whole. The last line is
 #                                                `N-1 REVERT OK`.
+#
+# A multi-step undo as one change (undo spec v1.15, after v0.24.0): no format change, so the
+# previous release must read such a change and revert it like any other:
+#
+#   tools/n1/n1.sh layout-undo <previous rev> <dir>  no cargo: <dir>/old is the previous
+#                                                release's kit, <dir>/undo the consumer
+#                                                (tools/n1/consumer-undo)
+#   tools/n1/n1.sh node-undo <dir>               on a build node, from the repo root: this
+#                                                build's `n1_undo_producer` writes a doc where
+#                                                a person's `undo --steps 2` is one change; the
+#                                                previous release reads the text it left, finds
+#                                                it one change of kind undo, reverts it (both
+#                                                steps back), writes and rewrites the store;
+#                                                this build's `n1_undo_after` reads what it
+#                                                left. The last line is `N-1 UNDO OK`.
 #
 # The person-writer row's retired bit (a retired writer: its row kept, marked never let again),
 # which a release before it reads as an unknown row, the other way:
@@ -286,12 +303,17 @@
 #                                                close after a change waited for its group, then
 #                                                opened again (the recovery stamps the seq floor
 #                                                bit); the previous release opens clean.redb,
-#                                                reads it and edits it, refuses stamped.redb at
-#                                                open (`MPC-E502` `store_newer`, exit 6, one
-#                                                line, its bytes unchanged) and writes and edits
-#                                                prev.redb; this build then reads that edit in
-#                                                clean.redb, opens prev.redb grouped, reads and
-#                                                edits it, and opens stamped.redb. Each check
+#                                                reads it and edits it; a release before v0.23.0
+#                                                refuses stamped.redb at open (`MPC-E502`
+#                                                `store_newer`, exit 6, one line, its bytes
+#                                                unchanged), and v0.23.0 or later (which keeps
+#                                                the seq floor) opens it, finds its lost ranges
+#                                                and gives its edits versions past them, never
+#                                                one inside; it then writes and edits prev.redb;
+#                                                this build reads that edit in clean.redb, opens
+#                                                prev.redb grouped, reads and edits it, and opens
+#                                                stamped.redb (with the previous release's edits,
+#                                                where it made them). Each check
 #                                                prints an `N1-GROUPED` line; the last line is
 #                                                `N-1 GROUPED OK`.
 #
@@ -318,6 +340,13 @@
 set -eu
 # kit_version DIR: the crate version in DIR/crates/base/Cargo.toml (the kit's own manifest)
 kit_version() { sed -n 's/^version = "\(.*\)"$/\1/p' "$1/crates/base/Cargo.toml" | head -1; }
+# ver_ge A B: A is version B or later (dotted numbers, compared field by field)
+ver_ge() {
+  awk -v a="$1" -v b="$2" 'BEGIN { na = split(a, x, "."); nb = split(b, y, "."); n = na > nb ? na : nb
+    for (i = 1; i <= n; i++) { p = x[i] + 0; q = y[i] + 0; if (p > q) exit 0; if (p < q) exit 1 }; exit 0 }'
+}
+# 1 when the previous release laid out in DIR/old is version V or later, else 0
+prev_has() { if ver_ge "$(kit_version "$1/old")" "$2"; then echo 1; else echo 0; fi; }
 # tree_of ROOT REV DEST: the tree of REV in DEST (`git archive`; for a REV other than HEAD,
 # N1_PREV_ARCHIVE's file when it is set)
 tree_of() {
@@ -327,14 +356,25 @@ tree_of() {
     git -C "$1" archive "$2" | tar -x -C "$3"
   fi
 }
-MODE=${1:?layout <tag> <dir> | node <dir> | layout-both <tag> <dir> | node-both <dir> | node-wire <dir> | layout-refs <tag> <dir> | node-refs <dir> | layout-carrier <tag> <dir> | node-carrier <dir> | layout-pairing <tag> <dir> | node-pairing <dir> | layout-index <tag> <dir> | node-index <dir> | layout-own <rev> <dir> | node-own <dir> | layout-demote <tag> <dir> | node-demote <dir> | layout-format <tag> <dir> | node-format <dir> | layout-opened <tag> <dir> | node-opened <dir> | layout-verbs <rev> <dir> | node-verbs <dir> | layout-revert <rev> <dir> | node-revert <dir> | layout-grouped <rev> <dir> | node-grouped <dir> | layout-retired <tag> <dir> | node-retired-prev <dir> | node-retired <dir>}
+# switch_sums DIR CASE: the sha-256 of DIR's store file before the consumer's refused purge,
+# after it and after its refused rewrite (the consumer's copies, store.*), one line; the job
+# fails unless the three are the same. The copies are removed after.
+switch_sums() {
+  if command -v sha256sum >/dev/null 2>&1; then sum() { sha256sum "$1" | cut -d' ' -f1; }
+  else sum() { shasum -a 256 "$1" | cut -d' ' -f1; }; fi
+  b=$(sum "$1/store.before"); p=$(sum "$1/store.after-purge"); r=$(sum "$1/store.after-rewrite")
+  echo "N-1 SWITCH $2: the store file's sha-256 before $b, after the refused purge $p, after the refused rewrite $r"
+  [ "$b" = "$p" ] && [ "$b" = "$r" ] || { echo "n1.sh: $2: the store file changed across a refusal" >&2; exit 1; }
+  rm -f "$1/store.before" "$1/store.after-purge" "$1/store.after-rewrite"
+}
+MODE=${1:?layout <tag> <dir> | node <dir> | layout-both <tag> <dir> | node-both <dir> | node-wire <dir> | layout-refs <tag> <dir> | node-refs <dir> | layout-carrier <tag> <dir> | node-carrier <dir> | layout-pairing <tag> <dir> | node-pairing <dir> | layout-index <tag> <dir> | node-index <dir> | layout-own <rev> <dir> | node-own <dir> | layout-demote <tag> <dir> | node-demote <dir> | layout-format <tag> <dir> | node-format <dir> | layout-opened <tag> <dir> | node-opened <dir> | layout-verbs <rev> <dir> | node-verbs <dir> | layout-revert <rev> <dir> | node-revert <dir> | layout-undo <rev> <dir> | node-undo <dir> | layout-grouped <rev> <dir> | node-grouped <dir> | layout-retired <tag> <dir> | node-retired-prev <dir> | node-retired <dir>}
 case $MODE in
   layout)
     TAG=${2:?previous release tag}; OUT=${3:?dir}
     ROOT=$(cd "$(dirname "$0")/../.." && pwd)
     rm -rf "$OUT"; mkdir -p "$OUT/old" "$OUT/n1"
-    # the whole tree: cargo resolves every path dependency, optional ones too (vendor/mpce-*
-    # since the native engine's seam), so a list of dirs would miss the next one
+    # the whole tree: cargo resolves every path dependency, optional ones too (the vendored
+    # engine crates since the native engine's seam), so a list of dirs would miss the next one
     tree_of "$ROOT" "$TAG" "$OUT/old"
     sed -i.bak 's|^members = .*|members = ["crates/base"]|' "$OUT/old/Cargo.toml"
     rm "$OUT/old/Cargo.toml.bak"
@@ -655,8 +695,15 @@ case $MODE in
     echo "== this build leaves a grouped store without a clean close, then opens it (the recovery)"
     (cd "$OUT/grouped-head" && cargo run -q -- unclean "$S")
     (cd "$OUT/grouped-head" && cargo run -q -- recover "$S")
-    echo "== the previous release ($PREV) opens the clean store and refuses the stamped one"
-    (cd "$OUT/grouped" && cargo run -q -- read "$S")
+    # v0.23.0 and later keep the seq floor: they open the stamped store and honour its lost
+    # ranges; a release before refuses it at open (the bit unknown)
+    KEEPS=$(prev_has "$OUT" 0.23.0)
+    if [ "$KEEPS" = 1 ]; then
+      echo "== the previous release ($PREV, keeps the seq floor) opens the clean store, and the stamped one past its lost ranges"
+    else
+      echo "== the previous release ($PREV) opens the clean store and refuses the stamped one"
+    fi
+    (cd "$OUT/grouped" && N1_PREV_KEEPS_FLOOR=$KEEPS cargo run -q -- read "$S")
     echo "== the previous release ($PREV) writes a store of its own"
     (cd "$OUT/grouped" && cargo run -q -- produce "$S")
     echo "== this build again"
@@ -723,11 +770,36 @@ case $MODE in
     OUT=$(cd "$OUT" && pwd)
     echo "== this build writes the revert's version"
     K2MB_N1_OUT="$OUT/revert" cargo test -p k2-mpc-base --test tier0_revert n1_revert_producer -- --ignored --nocapture
-    echo "== the previous release ($(kit_version "$OUT/old"))"
-    (cd "$OUT/revert" && cargo run -q)
+    # v0.23.0 and later read a revert's record (record version 2) as the revert it is; a
+    # release before reads it as no verb
+    KNOWS=$(prev_has "$OUT" 0.23.0)
+    echo "== the previous release ($(kit_version "$OUT/old"); knows revert records: $KNOWS)"
+    (cd "$OUT/revert" && N1_PREV_KNOWS_REVERT=$KNOWS cargo run -q)
     echo "== this build again"
     K2MB_N1_OUT="$OUT/revert" cargo test -p k2-mpc-base --test tier0_revert n1_revert_after -- --ignored --nocapture
     echo "N-1 REVERT OK"
+    ;;
+  layout-undo)
+    TAG=${2:?previous release rev}; OUT=${3:?dir}
+    ROOT=$(cd "$(dirname "$0")/../.." && pwd)
+    rm -rf "$OUT"; mkdir -p "$OUT/old" "$OUT/undo"
+    tree_of "$ROOT" "$TAG" "$OUT/old"
+    sed -i.bak 's|^members = .*|members = ["crates/base"]|' "$OUT/old/Cargo.toml"
+    rm "$OUT/old/Cargo.toml.bak"
+    cp -R "$ROOT/tools/n1/consumer-undo/." "$OUT/undo/"
+    cp "$OUT/old/Cargo.lock" "$OUT/undo/Cargo.lock"
+    echo "laid out: $OUT (old = $TAG)"
+    ;;
+  node-undo)
+    OUT=${2:?dir}
+    OUT=$(cd "$OUT" && pwd)
+    echo "== this build writes a multi-step undo as one change"
+    K2MB_N1_OUT="$OUT/undo" cargo test -p k2-mpc-base --test n1_undo n1_undo_producer -- --ignored --nocapture
+    echo "== the previous release ($(kit_version "$OUT/old"))"
+    (cd "$OUT/undo" && cargo run -q)
+    echo "== this build again"
+    K2MB_N1_OUT="$OUT/undo" cargo test -p k2-mpc-base --test n1_undo n1_undo_after -- --ignored --nocapture
+    echo "N-1 UNDO OK"
     ;;
   *) echo "n1.sh: unknown mode $MODE" >&2; exit 2 ;;
 esac

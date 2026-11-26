@@ -11,7 +11,7 @@
 //! - `text-mark-first` is `MarkMutant::TextMarkFirst`, caught by the `text` tests of a change that
 //!   reaches its apply and lands nothing there;
 //! - `recover-keeps-claims` is `MarkMutant::RecoverKeepsClaims`, caught by the tests of a later
-//!   step and of the store's commit.
+//!   step (a grid's: a text undo of several steps is one change) and of the store's commit.
 //!
 //! Unset, the tests run as is. Any other value stops the suite.
 
@@ -784,31 +784,38 @@ mod text {
         });
     }
 
+    /// A text undo of two steps is one change (undo spec v1.15): there is no later step to fail. With
+    /// the later-step fault planted, it lands whole, once, and its owner's claim over the lines
+    /// it touches ends as its owner's change, not by a reload. (A grid's undo is still a change
+    /// per step: the grid row of a later step above.)
     #[test]
-    fn a_later_step_that_fails_resets_the_claim() {
+    fn a_text_undo_of_two_steps_has_no_later_step() {
         under_struct_mutant(|| {
             let f = tx("t-step");
             let p = f.person("p");
             let other = f.person("other");
             f.s.edit(p, vec![edit(ROOT, 0, 3, "ONE")], None).unwrap();
             f.s.edit(p, vec![edit(ROOT, 4, 7, "TWO")], None).unwrap();
-            let before = f.bytes(p);
             let id =
                 f.s.claim(p, lines(ROOT, 1, 2), None, None, false)
                     .unwrap()
                     .id;
-            let e = with_apply_fault(ApplyFault::LaterStepRefused, || f.s.undo(p, 2))
-                .expect_err("the second step fails");
-            assert!(is_planted_refusal(&e), "{e:?}");
-            assert_eq!(f.ended(id), [ClaimEnd::Reset], "ended by the reload");
-            assert_eq!(f.bytes(p), before, "the doc is as the store has it");
-            f.s.edit(
-                other,
-                vec![edit(ROOT, before.len() - 5, before.len(), "FIVE\n")],
-                None,
-            )
-            .unwrap();
-            assert_eq!(f.ended(id), [ClaimEnd::Reset], "ended once");
+            let v = f.version();
+            match with_apply_fault(ApplyFault::LaterStepRefused, || f.s.undo(p, 2))
+                .expect("one change: no later step to refuse")
+            {
+                UndoOutcome::Applied { steps: 2, .. } => {}
+                o => panic!("undo --steps 2: {o:?}"),
+            }
+            assert_eq!(f.version(), v + 1, "undo --steps 2 is one change");
+            assert_eq!(f.bytes(p), DOC, "both steps undone");
+            assert_eq!(
+                f.ended(id),
+                [ClaimEnd::Edited],
+                "ended by its owner's change, not a reload"
+            );
+            later_change(&f, other);
+            assert_eq!(f.ended(id), [ClaimEnd::Edited], "ended once");
         });
     }
 

@@ -182,8 +182,13 @@ pub enum ListOp {
     Set { key: Key, value: Value },
     /// Remove a **deleted** element for good: its slot and registers leave the list, so it
     /// can't be restored and stops taking space (`rows drop-deleted`). Not erasure:
-    /// versions and change records keep it. Refused for a live element. Its key is retired
-    /// by whoever mints keys (a table's counters), never by the list, which forgets it.
+    /// versions and change records keep it. Refused for a live element. A dropped key is
+    /// never reused (a value naming it must never re-attach to another element): an insert of
+    /// it is refused (`key_exists`). The native engine keeps the dropped key and refuses it in
+    /// any later change. The standard engine's list forgets it and refuses it only in the
+    /// dropping change; whoever mints keys keeps it from coming back (a table's counters, the
+    /// retired marks of tagged keys, the re-keying of a version restore and an outside save):
+    /// a pinned deviation, `mlist.drop_key_retired`.
     Drop { key: Key },
 }
 

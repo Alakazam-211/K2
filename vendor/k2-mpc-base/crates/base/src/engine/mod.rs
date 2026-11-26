@@ -39,13 +39,17 @@ pub(crate) const ENGINE_FORMAT: u32 = 2;
 /// The engine's family: a stamp's name up to its first `-` (`yrs` of `yrs-0.28`).
 pub(crate) const ENGINE_FAMILY: &str = "yrs";
 
-/// A native doc's stamp name: the native engine's family alone, with no version, so a
-/// re-vendor of the engine reads the docs the previous one wrote. It is the name the engine
-/// stamps in its own records (its codec's engine name; a row holds the two equal). A doc
-/// stamped so is read only by a build with the native engine; a build without it knows the
-/// stamp (every build does) and refuses that doc alone with `MPC-E169`, while the store and its
-/// other docs work.
+/// The engine stamp stored with a native document: the native engine's family alone, with no
+/// version, so a re-vendor of the engine reads the docs the previous one wrote. The engine
+/// stores the same stamp in its own records (a row holds the two equal). Its bytes are part of
+/// the stored format and never change; this is the one place they are written. A doc stamped so
+/// is read only by a build with the native engine; a build without it knows the stamp (every
+/// build does) and refuses that doc alone with `MPC-E169`, while the store and its other docs
+/// work.
 pub(crate) const NATIVE_ENGINE_NAME: &str = "mpce";
+
+/// Whether this build has the native engine: a build without it.
+pub(crate) const NATIVE_BUILD: bool = false;
 
 /// Whether a doc stamped `engine` is a native doc, on every build: the stamp's family (the
 /// name up to its first `-`) is [`NATIVE_ENGINE_NAME`].
@@ -670,7 +674,7 @@ mod tests {
         assert!(reads_stamp("", ENGINE_FORMAT));
         // another engine, another format, a blob doc's stamp, a lookalike family
         assert!(!reads_stamp("loro-1.0", ENGINE_FORMAT));
-        assert!(!reads_stamp("mpce-0.1", 1));
+        assert!(!reads_stamp(&format!("{NATIVE_ENGINE_NAME}-0.1"), 1));
         assert!(!reads_stamp(ENGINE_NAME, 1));
         assert!(!reads_stamp(ENGINE_NAME, ENGINE_FORMAT + 1));
         assert!(!reads_stamp("none", 0));
@@ -688,6 +692,6 @@ mod tests {
         assert!(owns_stamp("", 0));
         assert!(!owns_stamp("loro-1.0", ENGINE_FORMAT));
         assert!(!owns_stamp(ENGINE_NAME, ENGINE_FORMAT + 1));
-        assert!(!owns_stamp("mpce-0.1", 1));
+        assert!(!owns_stamp(&format!("{NATIVE_ENGINE_NAME}-0.1"), 1));
     }
 }

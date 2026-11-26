@@ -623,7 +623,7 @@ Two S4 additions after the grid undo review (spec text in `docs/SPEC-UNDO.md`, a
   at its index from before the delete) and mutant (xxv) `anchor-on-nearest-live` (`b0e703d`,
   `5fb84d6`). Native follows the same rule by construction (the kit picks the anchor; native's
   `move(elem, after)` takes a live or hidden anchor) and refuses a move anchored on an element
-  whose drop is in the op's causal past (a typed MPCE refusal), a rule K2 approved.
+  whose drop is in the op's causal past (a typed engine refusal), a rule K2 approved.
 
 **The anchor, exhaustive on the native engine (v0.10.0; external citation).** K2 Engine has
 checked the anchored move-back (S4) exhaustively on its enumerator: k2-mpc-engine `main`

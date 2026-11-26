@@ -1279,5 +1279,8 @@ pub fn kit_grid_cases(action: PersonAction) -> Vec<GridCase> {
         P::Annotate | P::Mention | P::Purge => Vec::new(),
         // no such action on a grid: formatting (CSV has none), leases (tier 0's)
         P::Format | P::Lease | P::ReleaseLease | P::BreakLease => Vec::new(),
+        // a text doc's engine: a grid's roots are structured, which only the standard engine
+        // takes
+        P::SwitchEngine => Vec::new(),
     }
 }

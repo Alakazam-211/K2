@@ -279,15 +279,79 @@ fn check_schema(schema: &Schema) -> Result<(), DocError> {
 }
 
 /// A copy maker for one doc ([`Doc::copier`]): a check that walks a copy of the doc makes it
-/// off the session's lock from the state it took under the lock.
+/// off the session's lock from what it took under the lock.
 pub(crate) struct DocCopier {
     schema: Schema,
+    from: CopyFrom,
+}
+
+/// What a copy is made from: a Yrs doc's encoded state; a native doc's records and keys.
+enum CopyFrom {
+    Yrs(Vec<u8>),
 }
 
 impl DocCopier {
-    /// A doc holding `state` (the doc's [`Doc::encode_state`]), on the doc's engine.
-    pub(crate) fn load(&self, state: &[u8]) -> Result<Doc, DocError> {
-        Doc::load(self.schema, state)
+    /// The copy, on the doc's engine: a Yrs doc's state loaded; a native doc's records loaded
+    /// by the engine's own load ([`crate::engine::NativeCopier::load`]).
+    pub(crate) fn load(self) -> Result<DocCopy, DocError> {
+        match self.from {
+            CopyFrom::Yrs(state) => Ok(DocCopy(Copied::Yrs(Box::new(Doc::load(
+                self.schema,
+                &state,
+            )?)))),
+        }
+    }
+}
+
+/// A copy of a doc ([`DocCopier::load`]), read-only: it gives blame's runs and nothing else, and
+/// holds nothing to write with (a native copy holds no records and no store).
+pub(crate) struct DocCopy(Copied);
+
+enum Copied {
+    Yrs(Box<Doc>),
+}
+
+/// What a provenance build reads of a doc (the session's `prov_from`): the live doc, or a copy.
+pub(crate) trait BlameSource {
+    /// Root `root`'s blame runs ([`Doc::blame_runs`]).
+    fn blame_runs(&self, root: &str) -> Result<Vec<BlameRun>, DocError>;
+    /// What the doc's clocks count ([`Doc::units`]).
+    fn units(&self) -> crate::engine::Units;
+    /// The largest clock the doc's engine makes ([`Doc::max_clock`]).
+    fn max_clock(&self) -> u64;
+}
+
+impl BlameSource for Doc {
+    fn blame_runs(&self, root: &str) -> Result<Vec<BlameRun>, DocError> {
+        Doc::blame_runs(self, root)
+    }
+
+    fn units(&self) -> crate::engine::Units {
+        Doc::units(self)
+    }
+
+    fn max_clock(&self) -> u64 {
+        Doc::max_clock(self)
+    }
+}
+
+impl BlameSource for DocCopy {
+    fn blame_runs(&self, root: &str) -> Result<Vec<BlameRun>, DocError> {
+        match &self.0 {
+            Copied::Yrs(d) => d.blame_runs(root),
+        }
+    }
+
+    fn units(&self) -> crate::engine::Units {
+        match &self.0 {
+            Copied::Yrs(d) => d.units(),
+        }
+    }
+
+    fn max_clock(&self) -> u64 {
+        match &self.0 {
+            Copied::Yrs(d) => d.max_clock(),
+        }
     }
 }
 
@@ -902,11 +966,13 @@ impl Doc {
 
     /// What a copy of this doc needs, taken under the session's lock: the copy itself
     /// ([`DocCopier::load`]) is made off it (blame's sampled check). A Yrs doc's copy loads
-    /// its state; a native doc's under its own keys.
-    pub(crate) fn copier(&self) -> DocCopier {
-        DocCopier {
+    /// its encoded state; a native doc's, its records under its own keys, by the engine's own
+    /// load in the single-writer mode ([`crate::engine::NativeDoc::copier`]): no relay.
+    pub(crate) fn copier(&self) -> Result<DocCopier, DocError> {
+        Ok(DocCopier {
             schema: self.schema,
-        }
+            from: CopyFrom::Yrs(self.encode_state()?),
+        })
     }
 
     /// How the doc's engine numbers what a change inserts ([`crate::engine::IdOrder`]): the

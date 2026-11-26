@@ -5,7 +5,7 @@
 # plant's finding, naming it, and no finding of another kind. A plant whose edit didn't apply
 # fails the test. Landing mode (CHECK_TARGETS_LANDING=1): a planted pending row is allowed in the
 # normal mode and is a finding in landing mode, where every finding is a pending one.
-# POSIX sh, tar, sed, grep and cmp; python3 for the check itself.
+# POSIX sh, tar, sed, grep and cmp; the kit's mpc-tools for the check itself.
 #
 #   tools/test-check-targets.sh       exit 0: the control clean, every plant refused; 1: not
 set -eu

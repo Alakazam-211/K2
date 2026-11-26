@@ -664,7 +664,7 @@ fn doc_meta_v1_layout_is_frozen_with_a_native_stamp() {
             path: "a.md".into(),
         },
         pack: "markdown".into(),
-        engine: "mpce-0.1".into(),
+        engine: format!("{}-0.1", crate::engine::NATIVE_ENGINE_NAME),
         engine_format: 1,
         codec: vec![1, 2],
         created_ms: 5,
@@ -755,6 +755,83 @@ fn snapshot_seq_in_place_matches_the_copying_decoder() {
         let copied = dec_snapshot(&b);
         let in_place = dec_snapshot_ref(&b).map(|(s, v)| (s, v.to_vec()));
         assert_eq!(format!("{copied:?}"), format!("{in_place:?}"), "{b:?}");
+    }
+}
+
+/// The store's commit settings a close row runs under: the default and grouped.
+pub(super) fn close_arms() -> [(&'static str, StoreSettings); 2] {
+    [
+        ("immediate", StoreSettings::DEFAULT),
+        (
+            "grouped",
+            StoreSettings::DEFAULT
+                .with_commit_durability(CommitDurability::grouped(32, 100).unwrap()),
+        ),
+    ]
+}
+
+/// The file's size after each of `closes` opens and closes of the store at `path`; `first`
+/// runs in the first open only (it writes the store's docs).
+pub(super) fn sizes_over_closes(
+    path: &std::path::Path,
+    settings: StoreSettings,
+    closes: usize,
+    first: &dyn Fn(&std::sync::Arc<DocStore>),
+) -> Vec<u64> {
+    (0..closes)
+        .map(|i| {
+            let s = std::sync::Arc::new(DocStore::open_with(path, settings).unwrap());
+            if i == 0 {
+                first(&s);
+            }
+            drop(s);
+            std::fs::metadata(path).unwrap().len()
+        })
+        .collect()
+}
+
+/// A store's file doesn't grow or swing over opens and closes: a fresh store with one Yrs doc
+/// (64 KiB of text), opened and closed 20 times, is the same size after every close as after
+/// the first. Each close's commit saves the store library's allocator state, so the library's
+/// own drop commits nothing (`DocStore`'s `Drop`); without that, the file swung between about
+/// 3.7 and 5.8 MB from the third close on.
+#[test]
+fn a_stores_size_holds_over_opens_and_closes() {
+    for (arm, settings) in close_arms() {
+        let t = TmpDir::new(&format!("close-size-{arm}"));
+        let sizes = sizes_over_closes(&t.db(), settings, 20, &|s| {
+            let id = s.create(&meta("a.md")).unwrap();
+            s.set_client(id, 7, "import").unwrap();
+            let mut doc = Doc::new(S).unwrap();
+            let line = "abcdefghijklmnopqrstuvwxyz012345".repeat(32);
+            for i in 0..64 {
+                let at = i * line.len();
+                let u = doc
+                    .edit_as(
+                        7,
+                        &[crate::doc::Edit::Text {
+                            root: "source".into(),
+                            hunks: vec![crate::text::diff::Hunk {
+                                start: at,
+                                end: at,
+                                insert: line.clone(),
+                            }],
+                        }],
+                    )
+                    .unwrap()
+                    .unwrap();
+                s.append(id, &[entry("import", 7, u)]).unwrap();
+            }
+        });
+        println!("STORE-CLOSE-SIZE row=yrs arm={arm} sizes={sizes:?}");
+        for (i, n) in sizes.iter().enumerate() {
+            assert_eq!(
+                *n,
+                sizes[0],
+                "row: the size after close {} equals the size after the first ({arm})",
+                i + 1
+            );
+        }
     }
 }
 
@@ -1468,6 +1545,10 @@ fn every_table_is_listed_once() {
         "carrier_pairings".to_owned(),
         // a demoted doc's live log, with the first demotion
         "demoted_changes".to_owned(),
+        // a change's author kind, with the first change a session records one for (its switch
+        // on), and a demoted live log's, with the first demotion that carries one
+        "change_author_kinds".to_owned(),
+        "demoted_author_kinds".to_owned(),
         // chunked versions, with a store's first (format 8)
         "doc_chunk_keys".to_owned(),
         "doc_chunks".to_owned(),
@@ -1479,6 +1560,8 @@ fn every_table_is_listed_once() {
         "native_nonces".to_owned(),
         "native_records".to_owned(),
         "native_gens".to_owned(),
+        // a pending engine switch, with its switch (and gone with its last row)
+        "engine_switch".to_owned(),
     ];
     let eager: Vec<String> = listed
         .iter()
@@ -2797,7 +2880,7 @@ fn a_doc_of_another_engine_is_refused_whole_at_load() {
     // the native engine's, in a build without it
     {
         let native = DocMeta {
-            engine: "mpce-0.1".into(),
+            engine: format!("{}-0.1", crate::engine::NATIVE_ENGINE_NAME),
             ..foreign
         };
         // as only another build (or damage) leaves it: a Yrs log under a native stamp
@@ -2806,7 +2889,7 @@ fn a_doc_of_another_engine_is_refused_whole_at_load() {
         assert_eq!(
             e,
             StoreError::NativeEngineMissing {
-                stored: "mpce-0.1".into(),
+                stored: format!("{}-0.1", crate::engine::NATIVE_ENGINE_NAME),
                 stored_format: 1
             }
         );
@@ -2828,7 +2911,7 @@ fn a_native_doc_takes_no_snapshot() {
         let id = s.create(&meta("a.md")).unwrap();
         put_raw(&s, id, &[native_entry("a", 5, 1), native_entry("a", 5, 2)]);
         let native = DocMeta {
-            engine: "mpce".into(),
+            engine: crate::engine::NATIVE_ENGINE_NAME.into(),
             engine_format: 1,
             ..s.meta(id).unwrap()
         };
@@ -2864,7 +2947,7 @@ fn a_native_doc_takes_no_snapshot() {
             assert_eq!(
                 e,
                 StoreError::NativeEngineMissing {
-                    stored: "mpce".into(),
+                    stored: crate::engine::NATIVE_ENGINE_NAME.into(),
                     stored_format: 1,
                 },
                 "row: a native doc's snapshot is refused"

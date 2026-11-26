@@ -3,7 +3,7 @@
 //! the error's own wording.
 
 use super::ids as r;
-use super::{ErrorEntry, ErrorReport, Refusal, Value};
+use super::{ErrorEntry, ErrorReport, Refusal, Value, SALT_MADE_WHY};
 use crate::blob::BlobError;
 use crate::doc::DocError;
 use crate::index::IndexJobError;
@@ -94,7 +94,27 @@ impl Refusal for SessionError {
                 .with("stored", stored)
                 .with("stored_format", *stored_format),
             S::NativeBetaOff => rep(&r::NATIVE_BETA_OFF, msg),
+            S::EngineSwitchBusy { why } => rep(&r::ENGINE_SWITCH_BUSY, msg).with("why", why),
+            S::EngineSwitchMismatch { check, root } => {
+                let r = rep(&r::ENGINE_SWITCH_MISMATCH, msg).with("check", check.as_str());
+                match root {
+                    Some(root) => r.with("root", root),
+                    None => r,
+                }
+            }
+            S::EngineSwitchPending => rep(&r::ENGINE_SWITCH_PENDING, msg),
+            S::EngineSwitchNonePending => rep(&r::ENGINE_SWITCH_NONE_PENDING, msg),
+            S::EngineSwitchNeedsEngine {
+                stored,
+                stored_format,
+            } => rep(&r::ENGINE_SWITCH_NEEDS_ENGINE, msg)
+                .with("stored", stored)
+                .with("stored_format", *stored_format),
+            S::EngineSwitchBetaOff => rep(&r::ENGINE_SWITCH_BETA_OFF, msg),
             S::NativeTextCap { limit, would_be } => rep(&r::NATIVE_TEXT_CAP, msg)
+                .with("limit", *limit)
+                .with("would_be", *would_be),
+            S::LiveFileCap { limit, would_be } => rep(&r::LIVE_FILE_CAP, msg)
                 .with("limit", *limit)
                 .with("would_be", *would_be),
             S::NativeNoTier0 { verb } => rep(&r::NATIVE_NO_TIER0, msg).with("verb", *verb),
@@ -506,6 +526,19 @@ fn store(e: &StoreError, msg: String) -> ErrorReport {
             .with("stored", stored)
             .with("stored_format", *stored_format),
         S::NonceReused { doc } => rep(&r::STORE_NONCE_REUSED, msg).with("doc", *doc),
+        S::SwitchPending { doc } => rep(&r::ENGINE_SWITCH_PENDING, msg).with("doc", *doc),
+        S::SwitchNonePending { doc } => rep(&r::ENGINE_SWITCH_NONE_PENDING, msg).with("doc", *doc),
+        S::SwitchSaltMade { doc } => rep(&r::ENGINE_SWITCH_BUSY, msg)
+            .with("doc", *doc)
+            .with("why", SALT_MADE_WHY),
+        S::SwitchNeedsEngine {
+            doc,
+            stored,
+            stored_format,
+        } => rep(&r::ENGINE_SWITCH_NEEDS_ENGINE, msg)
+            .with("doc", *doc)
+            .with("stored", stored)
+            .with("stored_format", *stored_format),
         S::PurgeDocOpen { doc } => rep(&r::PURGE_DOC_OPEN, msg).with("doc", *doc),
         S::CutPendingRecords { doc, changes } => rep(&r::CUT_PENDING_RECORDS, msg)
             .with("doc", *doc)

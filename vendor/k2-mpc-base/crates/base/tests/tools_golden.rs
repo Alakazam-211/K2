@@ -4,7 +4,7 @@
 //! text for edit verbs), patch's report, the exit code, and for refusals the error kind.
 //! All mismatches are reported together, and the test fails loudly. The cases marked
 //! `gnu: same` are also checked against the real GNU tools on Linux by
-//! `scripts/gnu-parity.py` (not run here: this Mac has BSD tools).
+//! `mpc-tools gnu-parity` (tools/tests/gnu-parity.sh; not run here: this Mac has BSD tools).
 
 use k2_mpc_base::codec::text_file;
 use k2_mpc_base::tools::{Kind, Tool, ToolDoc, ToolError};

@@ -53,6 +53,21 @@ pub enum ParticipantKind {
     Import,
 }
 
+/// A change's author kind ([`crate::store::AuthorKind`], its record's) is its author's
+/// participant kind, variant for variant.
+impl From<ParticipantKind> for crate::store::AuthorKind {
+    fn from(k: ParticipantKind) -> Self {
+        match k {
+            ParticipantKind::Person => Self::Person,
+            ParticipantKind::Agent => Self::Agent,
+            ParticipantKind::App => Self::App,
+            ParticipantKind::External => Self::External,
+            ParticipantKind::Restore => Self::Restore,
+            ParticipantKind::Import => Self::Import,
+        }
+    }
+}
+
 /// The participant that applies changes made to the file outside the kit (another program
 /// saving it). It has its own client ID per doc, and its changes are logged `via: "disk"`.
 pub const EXTERNAL_PID: &str = "kit:external";

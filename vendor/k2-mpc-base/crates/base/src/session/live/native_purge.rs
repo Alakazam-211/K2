@@ -16,6 +16,14 @@
 //!   the staged purge is dropped by reloading the doc from its store, nothing written;
 //! - another live instance of the doc refuses it (`MPC-E523` `purge_doc_open`), nothing
 //!   written.
+//!
+//! Under the native engine's host durability contract, a purge's rewrites are durable before its
+//! marker. redb's single write transaction makes the records, rewrites, markers and the MAC'd
+//! generation row commit together, and the load reads them in one read transaction and
+//! cross-checks the row's count and bytes, so the kit's keyed load never sees a torn purge or a
+//! torn record short of a damaged file. (The purge's transaction: `DocStore::commit_native_purge`,
+//! from its `begin_barrier` to its one `commit`; the load: `DocStore::native_snapshot`, its
+//! `begin_read` and `cross_check`.)
 
 use super::*;
 use crate::store::{DocPurge, PurgeCounts};

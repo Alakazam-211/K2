@@ -75,6 +75,7 @@ fn row(a: PersonAction) -> ParityRow {
         | P::Sort
         | P::RestoreElement
         | P::DropDeleted => ParityRow::not_applicable(a, &[], &[], "grid docs only"),
+        P::SwitchEngine => ParityRow::not_applicable(a, &[], &[], "text docs only"),
     }
 }
 

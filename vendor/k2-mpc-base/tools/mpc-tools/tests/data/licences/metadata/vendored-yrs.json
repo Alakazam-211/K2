@@ -2,7 +2,7 @@
  "packages": [
   {
    "license": "MIT",
-   "manifest_path": "/w/vendor/yrs/Cargo.toml",
+   "manifest_path": "../vendor/yrs/Cargo.toml",
    "name": "yrs",
    "source": null,
    "version": "0.21.0"

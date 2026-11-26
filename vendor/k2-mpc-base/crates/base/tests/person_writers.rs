@@ -409,7 +409,8 @@ fn schedule_replay(engine: &str, new: impl Fn() -> Doc, trace: &Trace, expect: &
 }
 
 /// Every engine column at the end of a row: the store log's Yrs replay, and the writer
-/// schedule on Yrs and (feature `native`) on the native engine.
+/// schedule on Yrs and (feature `native-replicas`: a replica admitting each change, the native
+/// engine's replica side) on the native engine.
 fn engines(f: &Fx, s: &Session, conn: ConnId) {
     let t = text(s, conn);
     yrs_log_replay(&f.store(), f.doc_id(), &t);

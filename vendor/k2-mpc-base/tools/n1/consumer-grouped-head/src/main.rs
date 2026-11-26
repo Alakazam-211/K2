@@ -17,7 +17,9 @@
 //!   release's edit, takes another, and reads it back after a reopen, its floor row still
 //!   there; `prev.redb`, the previous release's own store, opens grouped, `b.md` reads as that
 //!   release edited it, takes an edit and reads it back after a reopen, a floor row now
-//!   written for it and no bit; and `stamped.redb`, refused there, opens here and reads.
+//!   written for it and no bit; and `stamped.redb` (refused by a release before v0.23.0,
+//!   edited by one that keeps the floor, which leaves `stamped-prev.txt`) opens here and
+//!   reads, as that release left it where it edited it.
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -246,11 +248,19 @@ fn after(dir: &Path) {
          b.md as that release edited it, edited it and read that back after a reopen"
     );
 
-    // the stamped store, refused by the previous release, opens here
+    // the stamped store, refused by a previous release before v0.23.0 and edited by one that
+    // keeps the floor (it left the text in stamped-prev.txt), opens here
     let (text, _, word) = read_doc(&dir.join("stamped.redb"), grouped(), "s.md");
     assert!(text.starts_with(STAMPED_START));
     assert_eq!(word & FEATURE_SEQ_FLOOR, FEATURE_SEQ_FLOOR, "the bit kept");
-    println!("N1-GROUPED stamped-after ok: this build opens the stamped store and reads s.md");
+    let prev = std::fs::read_to_string(dir.join("stamped-prev.txt")).ok();
+    if let Some(prev) = &prev {
+        assert_eq!(&text, prev, "row: s.md reads as the previous release left it");
+    }
+    println!(
+        "N1-GROUPED stamped-after ok: this build opens the stamped store and reads s.md{}",
+        if prev.is_some() { " with the previous release's edits" } else { "" }
+    );
 }
 
 fn main() {

@@ -378,7 +378,7 @@ fn index() -> String {
         }
     }
     s.push_str(&format!(
-        "\nEngine ids ({ENGINE_PREFIX}nnn): {}\n",
+        "\nEngine ids (the engine's own): {}\n",
         if super::ENGINE.is_empty() {
             "none yet (the engine allocates its ranges)".to_owned()
         } else {
@@ -729,7 +729,7 @@ fn s<'a>(v: &'a Value, k: &str) -> &'a str {
 /// The text form of [`capabilities`].
 fn capabilities_text(c: &Value) -> String {
     let mut o = format!(
-        "{} {}\nError ids: MPC-Ennn (the kit), MPCE-Ennn (the engine). `explain <ID>` says what \
+        "{} {}\nError ids: MPC-Ennn (the kit), and the engine's own (as MPCE-E199). `explain <ID>` says what \
          one means and what to do next; `--json` makes any output machine-readable.\n",
         s(c, "kit"),
         s(c, "version")
@@ -895,8 +895,8 @@ pub fn errors_markdown() -> String {
          <!-- Generated from crates/base/src/errors/registry.rs by `errors_markdown()`; \
          don't edit by hand. Regenerate: MPC_BLESS=1 cargo test -p k2-mpc-base --test \
          error_ids. -->\n\n\
-         Every refusal the kit returns has a stable id, `MPC-Ennn` (the engine's are \
-         `MPCE-Ennn`). An id is never reused and never changes its exit code; a retired id \
+         Every refusal the kit returns has a stable id, `MPC-Ennn` (the engine's have their \
+         own prefix, as `MPCE-E199`). An id is never reused and never changes its exit code; a retired id \
          stays listed here. Each entry names the rule it enforces: a requirement key (`K-…`, a \
          stable key for the requirement), undo spec rules (`U…`, `docs/SPEC-UNDO.md`), \
          conformance rules (`hist.…`, the conformance suite's rule names), or the rule in \
@@ -982,7 +982,7 @@ pub fn errors_markdown() -> String {
         }
     }
     o.push_str(&format!(
-        "\n## Engine ids ({ENGINE_PREFIX}nnn)\n\nReserved for the engine, which allocates its \
+        "\n## Engine ids\n\nReserved for the engine, which allocates its \
          ranges (decode, admission and security, schema, history, store) itself. Its \
          codes cross the seam as these strings, never as enum ordinals; a code this build \
          doesn't list is reported as `MPC-E161` with `details.code`.\n\n{}\n",

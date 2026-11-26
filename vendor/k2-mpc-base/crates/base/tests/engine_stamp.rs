@@ -25,6 +25,20 @@ use k2_mpc_base::tools::{exit, session_exit};
 const MD: TextFilePack = TextFilePack::new("markdown", 1 << 20);
 const TEXT: &str = "# Title\n\nbody\n";
 
+/// The native engine's stamp, as the kit defines it (`engine/mod.rs`'s `NATIVE_ENGINE_NAME`, a
+/// crate-private constant; read from the kit's source, so the stamp's value is written in one
+/// place only).
+fn native_stamp() -> String {
+    let src = include_str!("../src/engine/mod.rs");
+    let at = src
+        .find("const NATIVE_ENGINE_NAME: &str = \"")
+        .expect("the kit defines its native stamp");
+    let rest = &src[at..];
+    let open = rest.find('"').unwrap() + 1;
+    let len = rest[open..].find('"').unwrap();
+    rest[open..open + len].to_owned()
+}
+
 struct TestHost {
     now: AtomicU64,
     rights: Mutex<HashMap<String, Rights>>,
@@ -194,7 +208,7 @@ fn open_file_refuses_another_engines_doc() {
     let ws = f.dir.join("ws");
     std::fs::write(ws.join("b.md"), TEXT).unwrap();
     let id = f.made("b.md");
-    f.restamp(id, "mpce-0.1", 1);
+    f.restamp(id, &native_stamp(), 1);
     let mgr = f.mgr();
     let e = mgr
         .open_file(Arc::new(MD), &key("b.md"), &ws.join("b.md"), &ws)
@@ -204,7 +218,7 @@ fn open_file_refuses_another_engines_doc() {
         assert_eq!(
             e,
             SessionError::NativeEngineMissing {
-                stored: "mpce-0.1".into(),
+                stored: native_stamp(),
                 stored_format: 1,
             }
         );

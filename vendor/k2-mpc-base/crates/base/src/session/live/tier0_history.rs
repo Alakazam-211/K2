@@ -7,8 +7,6 @@
 //! Reads need history (as `log`); the purge is owner only; settling an approval is the
 //! person's (as on the blob doc). A doc never promoted has none: the listing is empty.
 
-use std::fs::{self, File};
-
 use super::*;
 use crate::blob::BlobId;
 use crate::session::tier0::{blob_log, resolve_copy, BlobApproval, BlobLogEntry, BlobRead};
@@ -29,10 +27,7 @@ impl Session {
     /// The file's folder (conflict copies recorded on tier-0 versions resolve against it).
     pub(super) fn copy_base(st: &State) -> Option<PathBuf> {
         let d = st.disk.as_ref()?;
-        match disk::probe(&d.path, &d.root) {
-            Ok(Probe::File { real, .. }) => real.parent().map(Path::to_owned),
-            _ => d.path.parent().map(Path::to_owned),
-        }
+        disk::folder_of(&d.path, &d.root).or_else(|| d.path.parent().map(Path::to_owned))
     }
 
     /// The doc's **tier-0 history**, oldest first: the blob versions a promotion from tier 0
@@ -274,15 +269,22 @@ impl Session {
             not_reached.push(NotReached::File);
             return Ok(());
         };
+        let root = st.disk.as_ref().map(|d| d.root.clone()).unwrap_or_default();
         let (mut removed, mut left) = (0, 0);
         for rec in records {
             let p = resolve_copy(&base, &rec);
-            let Ok(mut f) = File::open(&p) else { continue };
+            // beneath the root (or in the host's folder), never through a link
+            let disk::CopyLook::File(at, seen) = disk::look_copy(&p, &root) else {
+                continue;
+            };
+            let Some(mut f) = disk::open_copy(&at, &seen) else {
+                continue;
+            };
             let id = blobs.id_of(&st.key.space, &mut f).ok().map(|x| x.0);
             drop(f);
             match id {
                 Some(id) if purged.contains(&id) => {
-                    if fs::remove_file(&p).is_ok() {
+                    if disk::remove_copy(&at, &seen) {
                         removed += 1;
                     } else {
                         left += 1;

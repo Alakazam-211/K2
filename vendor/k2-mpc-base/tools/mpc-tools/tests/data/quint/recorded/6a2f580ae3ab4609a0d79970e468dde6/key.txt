@@ -1,0 +1,10 @@
+tool quint
+arg parse
+arg --out=p.json
+arg --source-map=m.json
+arg importer.qnt:dcfdbdcba01f2a53d71ff30786112a6746151bbe3fe1c2502b45bbd5eae04500
+qnt broken.qnt:87326289b82dbe4b54dc2491570f9a16892e6ac9e94d0f29e0ea85e741f7d92d
+qnt importer.qnt:dcfdbdcba01f2a53d71ff30786112a6746151bbe3fe1c2502b45bbd5eae04500
+qnt lint_cases.qnt:ae4af75fbe0b0d0fde8aba3cad58ac2d5ef7cb896dd9ceb05cc135417c6c968a
+qnt undo.qnt:f86d6a9e1ba066467757146f8999a29879711287bf365099a48888de02bfe11f
+qnt undo_diff.qnt:85540ac18f6290f2750c2bf1335c716a321ab70affcc2d4a99e98bede4111852

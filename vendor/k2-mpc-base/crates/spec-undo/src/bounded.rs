@@ -941,7 +941,7 @@ impl View {
         });
     }
 
-    /// One line of canonical JSON (`tools/undo/statediff.py` writes TLC's states the same
+    /// One line of canonical JSON (`mpc-tools undo statediff` writes TLC's states the same
     /// way, to compare the two state sets exactly).
     pub fn json(&self) -> String {
         let q = |s: &str| format!("\"{s}\"");

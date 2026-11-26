@@ -156,6 +156,9 @@ person_actions! {
     /// `rows drop-deleted`, owner only (frees the size limit; not erasure,
     /// history keeps the rows; anyone else gets exit 3).
     DropDeleted = 44, GRID, "Remove deleted rows to free space (owner only)";
+    /// Switch a text doc's engine (the standard engine, the native engine), see its engine and
+    /// its pending switch, confirm or revert the switch: owner only (the host checks).
+    SwitchEngine = 45, TEXT, "Switch the doc's engine, then confirm or revert it (owner only)";
 }
 
 impl PersonAction {
@@ -193,12 +196,17 @@ mod tests {
             assert_eq!(PersonAction::from_number(a.number()), Some(*a));
             assert!(!a.describe().is_empty());
         }
-        assert_eq!(PersonAction::ALL.len(), 44);
+        assert_eq!(PersonAction::ALL.len(), 45);
         assert!(PersonAction::ALL.iter().all(|a| !a.tiers().is_empty()));
-        assert_eq!(PersonAction::for_tier(Tier::Text).count(), 31);
+        assert_eq!(PersonAction::for_tier(Tier::Text).count(), 32);
         assert!(
-            PersonAction::for_tier(Tier::Text).all(|a| a.number() <= 31),
+            PersonAction::for_tier(Tier::Text).all(|a| a.number() <= 31 || a.number() == 45),
             "the grid rows are not text rows"
+        );
+        assert_eq!(
+            PersonAction::SwitchEngine.tiers(),
+            &[Tier::Text],
+            "a text doc's engine only"
         );
         assert_eq!(
             PersonAction::for_tier(Tier::Blob)

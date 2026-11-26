@@ -35,6 +35,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use redb::{ReadableTable, TableDefinition};
 
+use super::author_kinds::{self, AuthorKind};
 use super::enc::{R, W};
 use super::structured::{self, ElemCounts, ElemRoot};
 use super::{
@@ -43,6 +44,9 @@ use super::{
 };
 use super::{turns, verbs};
 use crate::text::diff::Hunk;
+
+/// A doc's blame and revert rows as data, for switching its engine.
+pub(super) mod switch_rows;
 
 pub(super) const CHANGES: TableDefinition<(u64, u64), &[u8]> = TableDefinition::new("changes");
 pub(super) const REVERTS: TableDefinition<(u64, u64), &[u8]> = TableDefinition::new("reverts");
@@ -247,6 +251,13 @@ pub struct ChangeInfo {
     /// restore, the import, a change made before verbs, and after an erasure of its author (or of
     /// the person it was made for), as [`ChangeInfo::turn`].
     pub verb: Option<String>,
+    /// What kind of participant made it ([`AuthorKind`]): the author's kind as the host stamped
+    /// it (an agent acting for a person is an agent), or the kit's own writer's (`import`,
+    /// `external`). `None` where it isn't known: a change made before kinds were recorded, by a
+    /// kit that doesn't record them, or while the session's switch for them is off (recording
+    /// begins in a later release; this one reads and keeps what a store holds). Never guessed.
+    /// Kept through an erasure (it names no one) and a demotion.
+    pub author_kind: Option<AuthorKind>,
 }
 
 impl ChangeInfo {
@@ -264,6 +275,7 @@ impl ChangeInfo {
             elems: Vec::new(),
             turn: None,
             verb: None,
+            author_kind: None,
         }
     }
 }
@@ -500,11 +512,12 @@ pub(crate) struct RevertWindow {
     pub max_bytes: u64,
 }
 
-/// The additive tables a change summary's read joins: `change_turns` and `change_verbs`, each
-/// `None` when the store has none.
+/// The additive tables a change summary's read joins: `change_turns`, `change_verbs` and
+/// `change_author_kinds`, each `None` when the store has none.
 struct Extras {
     turns: turns::ReadTurns,
     verbs: turns::ReadTurns,
+    kinds: turns::ReadTurns,
 }
 
 impl Extras {
@@ -512,14 +525,17 @@ impl Extras {
         Ok(Extras {
             turns: turns::open_read(r, turns::CHANGE_TURNS)?,
             verbs: turns::open_read(r, verbs::CHANGE_VERBS)?,
+            kinds: turns::open_read(r, author_kinds::CHANGE_AUTHOR_KINDS)?,
         })
     }
 }
 
-/// `info` with its turn and its verb from `x` (the additive tables, where the store has them).
+/// `info` with its turn, its verb and its author kind from `x` (the additive tables, where the
+/// store has them).
 fn with_turn(x: &Extras, id: DocId, mut info: ChangeInfo) -> Result<ChangeInfo, StoreError> {
     info.turn = turns::get(&x.turns, id, info.seq)?;
     info.verb = verbs::get(&x.verbs, id, info.seq)?;
+    info.author_kind = author_kinds::get(&x.kinds, id, info.seq)?;
     Ok(info)
 }
 
@@ -581,6 +597,7 @@ pub(super) fn dec_change(
         elems: Vec::new(),
         turn: None,
         verb: None,
+        author_kind: None,
     };
     let mut info = info;
     let mut shape = Vec::new();
@@ -805,7 +822,7 @@ pub(super) fn dec_authored(b: &[u8]) -> Result<RootHunks, StoreError> {
 
 /// A provenance row's value: `(end clock, root client, root first clock)`, three u64s,
 /// little-endian (format 5; the clocks were u32 in memory before v0.10.1, the bytes the same).
-fn enc_prov(end: u64, root: (u64, u64)) -> [u8; 24] {
+pub(super) fn enc_prov(end: u64, root: (u64, u64)) -> [u8; 24] {
     let mut out = [0u8; 24];
     out[..8].copy_from_slice(&end.to_le_bytes());
     out[8..16].copy_from_slice(&root.0.to_le_bytes());
@@ -813,7 +830,7 @@ fn enc_prov(end: u64, root: (u64, u64)) -> [u8; 24] {
     out
 }
 
-fn dec_prov(b: &[u8]) -> Result<(u64, (u64, u64)), StoreError> {
+pub(super) fn dec_prov(b: &[u8]) -> Result<(u64, (u64, u64)), StoreError> {
     if b.len() != 24 {
         return Err(StoreError::Corrupt("provenance row"));
     }
@@ -879,7 +896,7 @@ pub(super) fn enc_stats(s: &RevertStats) -> Vec<u8> {
     w.0
 }
 
-fn dec_stats(b: &[u8]) -> Result<RevertStats, StoreError> {
+pub(super) fn dec_stats(b: &[u8]) -> Result<RevertStats, StoreError> {
     let mut r = R::new(b, "revert stats");
     if r.u8()? != 1 {
         return Err(StoreError::Corrupt("revert stats version"));
@@ -996,6 +1013,16 @@ pub(super) fn put_changes(
         ct.insert((id, seq), enc_change(&c.info, &shape).as_slice())?;
         super::turns::put_in(w, super::turns::CHANGE_TURNS, id, seq, c.info.turn.as_ref())?;
         verbs::put_in(w, id, seq, c.info.verb.as_deref())?;
+        // the change's author kind, when the session gave one (its switch on)
+        if !author_kinds::planted_kind_not_recorded() {
+            author_kinds::put_in(
+                w,
+                author_kinds::CHANGE_AUTHOR_KINDS,
+                id,
+                seq,
+                c.info.author_kind,
+            )?;
+        }
         if let Some(k) = c.span.filter(|k| k.end > k.start) {
             kt.insert((id, k.client, k.start), enc_pair(k.end, seq).as_slice())?;
         }
@@ -1206,7 +1233,7 @@ impl DocStore {
         changes: &[NewChange],
         versions: &[Version],
         writers: &[(crate::doc::ClientId, String, super::PersonWriterRow)],
-        native: Option<(&GensKeyOf, &[&[u8]])>,
+        native: Option<(&GensKeyOf, &NativeGenOf, &[&[u8]])>,
     ) -> Result<(Vec<Seq>, Option<NativeGenOf>), StoreError> {
         debug_assert_eq!(entries.len(), changes.len());
         // profile scopes (test-only, perf_kit): nothing in a host's build
@@ -1249,6 +1276,28 @@ impl DocStore {
         {
             let mut t = w.open_table(CHANGES).unwrap();
             t.insert((id, seq), [0xffu8].as_slice()).unwrap();
+        }
+        w.commit().unwrap();
+    }
+
+    /// Test-only: change `seq`'s revert record as a build before store format 5 wrote it,
+    /// with no roots (a revert of it puts back fresh elements: undo spec v1.8, U22).
+    #[cfg(test)]
+    pub(crate) fn strip_revert_roots(&self, id: DocId, seq: Seq) {
+        let w = self.begin_write().unwrap();
+        {
+            let mut t = w.open_table(REVERTS).unwrap();
+            let mut rec = {
+                let v = t.get((id, seq)).unwrap().expect("the change has a record");
+                dec_record(v.value()).unwrap()
+            };
+            for r in &mut rec.roots {
+                for h in &mut r.hunks {
+                    h.roots = None;
+                }
+            }
+            t.insert((id, seq), enc_record(&rec).unwrap().as_slice())
+                .unwrap();
         }
         w.commit().unwrap();
     }
@@ -1846,6 +1895,46 @@ mod tests {
             .step_by(2)
             .map(|i| u8::from_str_radix(&h[i..i + 2], 16).unwrap())
             .collect()
+    }
+
+    /// A change record doesn't hold its author kind (it goes to `change_author_kinds`,
+    /// `author_kinds.rs`): a change with one encodes byte for byte as the change without it,
+    /// in record version 1 (these bytes) and version 2 (with element counts), so the previous
+    /// release reads every change this build writes. Decoded, the record has no kind: the
+    /// store's reads join it from its table.
+    #[test]
+    fn change_records_keep_their_bytes_with_a_kind() {
+        let mut info = ChangeInfo::new(ChangeKind::Edit, "a", "cli", 5);
+        info.on_behalf_of = Some("p".into());
+        let shape = vec![RootShape {
+            root: "t".into(),
+            hunks: vec![(1, 2, 3)],
+        }];
+        let want = unhex(
+            "010100 0000000000000000 0100000061 03000000636c69 0500000000000000
+             010100000070 0000000000000000 0000000000000000 01000000 0100000074 01000000
+             0100000000000000 0200000000000000 0300000000000000",
+        );
+        let without = enc_change(&info, &shape);
+        assert_eq!(without, want, "change record v1");
+        for kind in [AuthorKind::Person, AuthorKind::Agent, AuthorKind::System] {
+            let mut with = info.clone();
+            with.author_kind = Some(kind);
+            assert_eq!(
+                enc_change(&with, &shape),
+                want,
+                "{kind:?}: v1 bytes unchanged"
+            );
+            let (back, sh) = dec_change(0, &want, true).unwrap();
+            assert_eq!((back.author_kind, sh), (None, shape.clone()));
+            // version 2: the same with element counts
+            with.elems = vec![ElemCounts::default()];
+            let mut v2 = info.clone();
+            v2.elems = with.elems.clone();
+            let b = enc_change(&with, &shape);
+            assert_eq!(b[0], 2, "record version 2");
+            assert_eq!(b, enc_change(&v2, &shape), "{kind:?}: v2 bytes unchanged");
+        }
     }
 
     /// u64 units and clocks change no stored byte (v0.10.1): the records that hold engine

@@ -18,10 +18,15 @@ use clap::{Parser, Subcommand};
 
 pub mod edit;
 pub mod evidence;
+pub mod gnu_parity;
 pub mod licences;
 pub mod pack_check;
 pub mod py;
 pub mod pyjson;
+pub mod pyrandom;
+pub mod quint;
+pub mod statediff;
+pub mod targets;
 pub mod undo;
 pub mod unzip;
 
@@ -175,6 +180,8 @@ struct Cli {
 enum Cmd {
     /// Every dependency's licence is on the allow-list (every tracked Cargo.lock)
     Licences(licences::Args),
+    /// Every test target, test-only feature and #[ignore] accounted for in the targets list
+    Targets(targets::Args),
     /// The undo model check's tools
     Undo {
         #[command(subcommand)]
@@ -187,6 +194,13 @@ enum Cmd {
     },
     /// Take one member out of a zip, or all of them
     Unzip(unzip::Args),
+    /// Guards against Quint -> TLA+ export bugs: the source lint and the exact export check
+    Quint {
+        #[command(subcommand)]
+        cmd: quint::Cmd,
+    },
+    /// The golden tool corpus against the real GNU tools (Linux)
+    GnuParity(gnu_parity::Args),
     /// Small exact edits of a text file
     Edit {
         #[command(subcommand)]
@@ -227,10 +241,13 @@ where
     };
     let result = match cli.cmd {
         Cmd::Licences(a) => licences::run(&a, ctx),
+        Cmd::Targets(a) => targets::run(&a, ctx),
         Cmd::Undo { cmd } => undo::run(&cmd, ctx),
         Cmd::PackCheck { cmd } => pack_check::run(&cmd, ctx),
         Cmd::Unzip(a) => unzip::run(&a, ctx),
         Cmd::Edit { cmd } => edit::run(&cmd, ctx),
+        Cmd::GnuParity(a) => gnu_parity::run_corpus(&a, ctx),
+        Cmd::Quint { cmd } => quint::run(&cmd, ctx),
         Cmd::Evidence { cmd } => evidence::run(&cmd, ctx),
     };
     finish(result, cli.json)

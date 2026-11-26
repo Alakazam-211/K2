@@ -15,14 +15,18 @@
 //!   `a_switch_to_immediate_makes_the_group_durable_at_once`,
 //!   `a_switch_to_grouped_groups_the_next_changes`,
 //!   `a_switch_racing_edits_loses_and_tears_nothing` (switches racing edits from three threads,
-//!   then a power loss with the editors running) and
+//!   then a power loss with the editors running),
+//!   `a_durability_switch_waits_a_bounded_number_of_commits` (the switch goes in after at most one
+//!   waiting call per editor, under back-to-back edits) and
 //!   `a_switch_is_refused_released_or_rolling_back`.
 //!
 //! Plants (`MPC_BETA_PLANT`), one per run: `durable-claimed-early` (every commit claimed
 //! durable) caught at the kill row's durable-kept assert; `write-back-skips-barrier` (the
 //! write-back doesn't make the group durable first) at the write-back row's outside-edit assert;
 //! `durability-switch-skips-flush` at the switch-to-Immediate row's durable-at-once assert;
-//! `durability-switch-mid-group` at the race row's switch assert.
+//! `durability-switch-mid-group` at the race row's switch assert;
+//! `durability-switch-agent-lane` (the switch takes the writer turn in its caller's lane) at the
+//! bounded-switch row's assert.
 
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
@@ -860,7 +864,10 @@ fn a_failed_durable_commit_reloads_every_live_doc() {
         );
     }
     h.events.lock().unwrap().clear();
-    m.tick().unwrap();
+    // the tick's result is checked after each doc's own reload checks: a doc it didn't reload
+    // stays behind the store's rollback epoch and refuses every call, so the tick itself then
+    // reports `MPC-E526` (its idle check reaches the doc), and the docs' rows say which one
+    let ticked = m.tick();
     let events = std::mem::take(&mut *h.events.lock().unwrap());
     assert_eq!(
         events
@@ -894,6 +901,11 @@ fn a_failed_durable_commit_reloads_every_live_doc() {
             (s.clone(), again)
         })
         .collect();
+    assert!(
+        ticked.is_ok(),
+        "row: the tick reloads every live doc: {:?}",
+        ticked.err()
+    );
     for (j, (s, c)) in sessions.iter().enumerate() {
         let r = s.read(*c).unwrap();
         assert_eq!(
@@ -959,6 +971,140 @@ fn a_failed_durable_commit_reloads_every_live_doc() {
     }
     m.release().unwrap();
     let _ = std::fs::remove_dir_all(&d);
+}
+
+/// A change between the store's reopen and the doc's reload (`store/group.rs`, the rollback
+/// epoch), on the doc `opts` makes: a change is made durable, a second waits, and the next,
+/// 100 ms on, fails at the disk. The manager's tick reopens the store, then reloads the live
+/// docs; a call made in between (as another thread's can be: the docs' calls don't take the
+/// pool lock, so the test hook runs it there) is refused `MPC-E526` until the doc's reload,
+/// though the store takes transactions again. After the tick the doc holds its durable change
+/// only, the next change commits, and the store reopened from what the disk holds loads the
+/// doc with exactly the live text. Plant: `rollback-epoch-skipped` (the reopen alone is
+/// checked) caught at the window's refusal.
+fn a_change_between_the_reopen_and_the_reload(arm: &str, opts: &OpenOptions) {
+    use crate::store::power_loss::PowerLoss;
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    use std::sync::atomic::Ordering::SeqCst;
+    let d = dir(arm);
+    let layer = PowerLoss::default();
+    let h = host(1_000_000);
+    let settings = grouped_as(1024, 100);
+    let store = Arc::new(
+        DocStore::open_on_backend_for_tests(layer.clone(), d.join("docs.redb"), settings).unwrap(),
+    );
+    let m = manager(&store, &h);
+    let k = key("w.md");
+    let (s, c) = make_one(&m, &store, &k, opts);
+    // the doc's first change since the open raises its seq floor, so it is made durable
+    // (`store/seq_floor.rs`); its second waits
+    assert!(
+        append(&s, c, "kept").durable,
+        "control: {arm}: the first change is durable"
+    );
+    assert!(
+        !append(&s, c, "lost").durable,
+        "control: {arm}: the second change waits for the disk"
+    );
+    h.now.fetch_add(100, SeqCst);
+    layer.fail_next_sync();
+    let failed = try_append(&s, c, "failed");
+    assert!(
+        failed
+            .as_ref()
+            .is_err_and(|e| e.to_string().contains("planted sync failure")),
+        "control: {arm}: the change whose commit failed at the disk is refused: {:?}",
+        failed.map(|r| r.version)
+    );
+    // the call between the reopen and the reload, made by the tick's hook
+    let window: Rc<RefCell<Option<std::result::Result<EditResult, SessionError>>>> = Rc::default();
+    {
+        let (s, window) = (s.clone(), window.clone());
+        crate::session::manager::BETWEEN_REOPEN_AND_RELOAD.with(|hook| {
+            *hook.borrow_mut() = Some(Box::new(move || {
+                *window.borrow_mut() = Some(try_append(&s, c, "window"));
+            }));
+        });
+    }
+    // the window's result first: a change that landed there may leave the reloads failing
+    let ticked = m.tick();
+    let got = window.borrow_mut().take().unwrap_or_else(|| {
+        panic!("control: {arm}: the tick made the call between its reopen and its reloads")
+    });
+    let shown = got
+        .as_ref()
+        .map(|r| r.version)
+        .map_err(|e| e.report().id().to_owned());
+    println!("WINDOW-ROW {arm}: the edit in the window: {shown:?}");
+    assert!(
+        got.as_ref().is_err_and(|e| e.report().id() == "MPC-E526"),
+        "row: {arm}: the edit in the window is refused MPC-E526: {shown:?}"
+    );
+    assert!(
+        ticked.is_ok(),
+        "row: {arm}: the tick reloads the doc: {:?}",
+        ticked.err()
+    );
+    // the doc reloaded: its connection left (its writer held lost changes) and joins again
+    let c = s
+        .join(
+            Participant::new("ann", "Ann", "#123456", ParticipantKind::Person, "tab"),
+            Stay::Held,
+        )
+        .unwrap()
+        .conn;
+    assert_eq!(
+        s.read(c).unwrap().text_by_root[0].1,
+        "start\nkept\n",
+        "row: {arm}: the doc holds its durable change only"
+    );
+    let next = try_append(&s, c, "next");
+    assert!(
+        next.is_ok(),
+        "row: {arm}: the next change commits: {:?}",
+        next.err()
+    );
+    let live = s.read(c).unwrap().text_by_root[0].1.clone();
+    assert_eq!(live, "start\nkept\nnext\n", "row: {arm}: the live text");
+    m.flush().unwrap();
+    m.release().unwrap();
+    drop(s);
+    drop(m);
+    let image = layer.lose_power(0, true);
+    drop(store);
+    let store = Arc::new(
+        DocStore::open_on_backend_for_tests(
+            PowerLoss::from_image(image),
+            d.join("docs.redb"),
+            settings,
+        )
+        .unwrap(),
+    );
+    let m = manager(&store, &h);
+    let s = m
+        .open(Arc::new(MD), &k, None)
+        .unwrap_or_else(|e| panic!("row: {arm}: the store loads the doc after the rollback: {e}"));
+    let c = s
+        .join(
+            Participant::new("bob", "Bob", "#654321", ParticipantKind::Person, "tab"),
+            Stay::Held,
+        )
+        .unwrap()
+        .conn;
+    assert_eq!(
+        s.read(c).unwrap().text_by_root[0].1,
+        live,
+        "row: {arm}: the disk holds the live text"
+    );
+    m.release().unwrap();
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// [`a_change_between_the_reopen_and_the_reload`] on a Yrs doc.
+#[test]
+fn a_change_between_the_reopen_and_the_reload_is_refused_yrs() {
+    a_change_between_the_reopen_and_the_reload("window-yrs", &OpenOptions::new());
 }
 
 /// An agent's join on `s`: its connection and its writer.
@@ -1400,6 +1546,151 @@ fn a_lost_blob_version_is_refused_and_no_blob_version_is_reissued() {
         rows += 1;
     }
     assert_eq!(rows, 2, "control: both arms ran");
+}
+
+/// A tier-0 doc's call between the store's reopen and the session manager's reloads (as R1 for
+/// a text doc): a blob doc with no file, of the shared test pack; a person's write made
+/// durable (it raises the doc's blob floor), a second waiting, then the flush fails at the disk.
+/// The tick's rollback closes the tier-0 session before it reopens the store, so a read and a
+/// write made by the test hook between the reopen and the reloads are refused with the close's
+/// reason (a read there served the version the store lost; the write was refused only by the
+/// store's own version check, not by the session). The
+/// doc then reopens holding its durable version only, the next write commits, and the store
+/// reopened from what the disk holds loads the doc with exactly the live content. Plant:
+/// `rollback-closes-blobs-late` (the tier-0 sessions closed after the reloads, as before)
+/// caught at the window's refusal.
+#[test]
+fn a_tier0_write_between_the_reopen_and_the_reload_is_refused() {
+    use crate::store::power_loss::PowerLoss;
+    use std::cell::RefCell;
+    use std::io::Read as _;
+    use std::rc::Rc;
+    fn content(s: &BlobSession, c: ConnId) -> String {
+        let mut v = Vec::new();
+        s.read(c).unwrap().reader.read_to_end(&mut v).unwrap();
+        String::from_utf8(v).unwrap()
+    }
+    let d = dir("blob-window");
+    let h = host(1_000_000);
+    let settings = grouped_as(1024, 10_000);
+    let path = d.join("docs.redb");
+    let k = key("w.idx");
+    let layer = PowerLoss::default();
+    let store = Arc::new(
+        DocStore::open_on_backend_for_tests(layer.clone(), path.clone(), settings).unwrap(),
+    );
+    let m = blob_manager(&d, &store, &h);
+    let mut bytes = IDX.as_bytes();
+    let s = m.open_blob(ix_pack(), &k, Some(&mut bytes)).unwrap();
+    let ann = blob_join(&s, "ann", ParticipantKind::Person);
+    store.flush().unwrap();
+    let kept = IDX.replace("wall|-", "wall|k");
+    let lost = IDX.replace("wall|-", "wall|l");
+    let v0 = s.status().unwrap().version;
+    let v1 = s.write_bytes(ann, kept.as_bytes(), v0).unwrap().version;
+    assert_eq!(
+        store.durable_through(),
+        store.commits(),
+        "control: the doc's first write is durable (its blob floor)"
+    );
+    let v2 = s.write_bytes(ann, lost.as_bytes(), v1).unwrap().version;
+    assert!(
+        store.durable_through() < store.commits(),
+        "control: the second write waits for the disk"
+    );
+    layer.fail_next_sync();
+    assert!(m.flush().is_err(), "control: the flush failed at the disk");
+    // a read and a write between the reopen and the reloads, made by the tick's hook
+    type Got<T> = std::result::Result<T, SessionError>;
+    type Window = (
+        Got<(crate::store::VersionId, String)>,
+        Got<crate::store::VersionId>,
+    );
+    let window: Rc<RefCell<Option<Window>>> = Rc::default();
+    {
+        let (s, window) = (s.clone(), window.clone());
+        crate::session::manager::BETWEEN_REOPEN_AND_RELOAD.with(|hook| {
+            *hook.borrow_mut() = Some(Box::new(move || {
+                let read = s.read(ann).map(|mut r| {
+                    let mut v = Vec::new();
+                    r.reader.read_to_end(&mut v).unwrap();
+                    (r.version, String::from_utf8(v).unwrap())
+                });
+                let w = IDX.replace("wall|-", "wall|w");
+                let wrote = s.write_bytes(ann, w.as_bytes(), v2).map(|r| r.version);
+                *window.borrow_mut() = Some((read, wrote));
+            }));
+        });
+    }
+    let ticked = m.tick();
+    let (read, wrote) = window.borrow_mut().take().unwrap_or_else(|| {
+        panic!("control: the tick made the calls between its reopen and its reloads")
+    });
+    let closed = |r: Option<&SessionError>| matches!(r, Some(SessionError::Broken(m)) if m.contains("reloads at its next open"));
+    println!(
+        "BLOB-WINDOW-ROW: the read in the window: {:?}; the write: {wrote:?}",
+        read.as_ref().map(|(v, t)| (v, t == &lost))
+    );
+    assert!(
+        closed(read.as_ref().err()),
+        "row: the tier-0 read in the window is refused, the session closed: {:?}",
+        read.as_ref().map(|(v, t)| (v, t == &lost))
+    );
+    assert!(
+        closed(wrote.as_ref().err()),
+        "row: the tier-0 write in the window is refused, the session closed: {wrote:?}"
+    );
+    assert!(
+        ticked.is_ok(),
+        "row: the tick rolls back: {:?}",
+        ticked.err()
+    );
+    let again = m
+        .open_blob(ix_pack(), &k, None)
+        .unwrap_or_else(|e| panic!("row: the doc reopens after the rollback: {e}"));
+    assert!(
+        !Arc::ptr_eq(&s, &again),
+        "control: the rollback closed the tier-0 session"
+    );
+    let ann = blob_join(&again, "ann", ParticipantKind::Person);
+    assert_eq!(
+        content(&again, ann),
+        kept,
+        "row: the doc holds its durable version only"
+    );
+    let next = IDX.replace("wall|-", "wall|n");
+    let at = again.status().unwrap().version;
+    let wrote = again.write_bytes(ann, next.as_bytes(), at);
+    assert!(
+        wrote.is_ok(),
+        "row: the next write commits: {:?}",
+        wrote.err()
+    );
+    m.flush().unwrap();
+    m.release().unwrap();
+    drop(again);
+    drop(s);
+    drop(m);
+    let image = layer.lose_power(0, true);
+    drop(store);
+    let store = Arc::new(
+        DocStore::open_on_backend_for_tests(PowerLoss::from_image(image), path, settings).unwrap(),
+    );
+    let m = blob_manager(&d, &store, &h);
+    let s = m
+        .open_blob(ix_pack(), &k, None)
+        .unwrap_or_else(|e| panic!("row: the store loads the doc after the rollback: {e}"));
+    let bob = blob_join(&s, "bob", ParticipantKind::Person);
+    assert_eq!(
+        content(&s, bob),
+        next,
+        "row: the disk holds the live content"
+    );
+    m.release().unwrap();
+    drop(s);
+    drop(m);
+    drop(store);
+    let _ = std::fs::remove_dir_all(&d);
 }
 
 /// A file-backed Yrs text doc whose commit fails at the disk (v0.24: the disk replica holds the
@@ -1891,6 +2182,7 @@ fn a_switch_racing_edits_loses_and_tears_nothing() {
     use std::sync::Mutex;
     const EDITORS: usize = 3;
     let rounds = env("K2MB_SWITCH_ROUNDS", 4);
+    let wall = std::time::Instant::now();
     let choices = [
         CommitDurability::Immediate,
         CommitDurability::grouped(64, 10_000).unwrap(),
@@ -2076,11 +2368,120 @@ fn a_switch_racing_edits_loses_and_tears_nothing() {
         );
         let _ = std::fs::remove_dir_all(&d);
     }
+    // printed, not judged: the switch waited without bound behind people's edits before it took the
+    // writer turn in the prompt lane
+    println!(
+        "SWITCH-RACE wall {} s over {rounds} rounds",
+        wall.elapsed().as_secs()
+    );
     assert!(
         said_durable > 0 && said_waiting > 0 && found_waiting > 0 && total_switches > 0,
         "control: changes were said durable ({said_durable}) and not ({said_waiting}), and \
          switches found groups waiting ({found_waiting} of {total_switches})"
     );
+}
+
+/// A durability switch waits a bounded number of commits, whatever the writers do: under back to
+/// back edits from three people (each on a doc of their own), each of 40 switches goes in after
+/// at most K commits made between its asking for the store's writer turn and its taking it
+/// (`fair::last_wait_for_tests`: counted in the lock's queue, no clock). K = the editors (3): the
+/// switch takes the turn in the prompt lane, so the only commits ahead of it are the people's
+/// calls already waiting when it asked, one per editor at most (the call holding the turn when
+/// it asked is not counted: it went in before). Red first: in its caller's lane the switch
+/// waited behind every prompt waiter, so editors pause once a switch has waited past CAP commits
+/// (which lets it through, so the row fails at its assert instead of running on). Plant:
+/// `durability-switch-agent-lane` caught at the row's assert.
+#[test]
+fn a_durability_switch_waits_a_bounded_number_of_commits() {
+    use std::sync::atomic::AtomicBool;
+    use std::sync::atomic::Ordering::SeqCst;
+    use std::sync::Mutex;
+    const EDITORS: usize = 3;
+    const SWITCHES: usize = 40;
+    const CAP: u64 = 500;
+    let k = EDITORS as u64;
+    let d = dir("switch-bound");
+    let h = host(1_000_000);
+    let store = Arc::new(DocStore::open_with(d.join("docs.redb"), grouped_as(64, 10_000)).unwrap());
+    let m = manager(&store, &h);
+    let docs: Vec<(Arc<Session>, ConnId)> = (0..EDITORS)
+        .map(|t| {
+            make_one(
+                &m,
+                &store,
+                &key(&format!("bound{t}.md")),
+                &OpenOptions::new(),
+            )
+        })
+        .collect();
+    let choices = [
+        CommitDurability::Immediate,
+        CommitDurability::grouped(64, 10_000).unwrap(),
+        CommitDurability::grouped(4, 10_000).unwrap(),
+        CommitDurability::grouped(1, 1).unwrap(),
+    ];
+    let stop = AtomicBool::new(false);
+    // the store's commits when the pending switch asked (u64::MAX: none pending)
+    let asked = AtomicU64::new(u64::MAX);
+    let errors: Mutex<Vec<String>> = Mutex::new(Vec::new());
+    let mut waits = Vec::with_capacity(SWITCHES);
+    std::thread::scope(|sc| {
+        for (t, (s, c)) in docs.iter().enumerate() {
+            let (stop, asked, store, errors) = (&stop, &asked, &store, &errors);
+            sc.spawn(move || {
+                let mut i = 0u64;
+                while !stop.load(SeqCst) {
+                    let a = asked.load(SeqCst);
+                    if a != u64::MAX && store.commits().saturating_sub(a) > CAP {
+                        std::thread::yield_now();
+                        continue;
+                    }
+                    if let Err(e) = try_append(s, *c, &format!("c{i}")) {
+                        errors
+                            .lock()
+                            .unwrap()
+                            .push(format!("editor {t}, change {i}: {e}"));
+                        return;
+                    }
+                    i += 1;
+                }
+            });
+        }
+        for j in 0..SWITCHES {
+            // the editors under way between two switches: a few commits of theirs
+            let c0 = store.commits();
+            while store.commits() < c0 + 8 && errors.lock().unwrap().is_empty() {
+                std::thread::yield_now();
+            }
+            asked.store(store.commits(), SeqCst);
+            let switched = m.set_commit_durability(choices[j % choices.len()]);
+            let waited = crate::fair::last_wait_for_tests();
+            asked.store(u64::MAX, SeqCst);
+            if let Err(e) = switched {
+                errors.lock().unwrap().push(format!("switch {j}: {e}"));
+                break;
+            }
+            waits.push(waited);
+        }
+        stop.store(true, SeqCst);
+    });
+    let errors = errors.into_inner().unwrap();
+    assert!(
+        errors.is_empty() && waits.len() == SWITCHES,
+        "control: every edit and switch landed: {errors:?}"
+    );
+    let max = waits.iter().copied().max().unwrap_or(0);
+    println!(
+        "SWITCH-BOUND: {SWITCHES} switches under {EDITORS} people's back-to-back edits: commits \
+         let in while a switch waited for the writer turn: max {max} (K = {k}); all {waits:?}"
+    );
+    assert!(
+        max <= k,
+        "row: a durability switch waited {max} commits for the writer turn, past K = {k} (the \
+         editors' calls already waiting when it asked)"
+    );
+    m.release().unwrap();
+    let _ = std::fs::remove_dir_all(&d);
 }
 
 /// A switch refused, the setting as it was: while a commit that failed at the disk waits for

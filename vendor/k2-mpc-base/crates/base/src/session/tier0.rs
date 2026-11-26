@@ -10,17 +10,19 @@
 //! The contract is in `docs/SESSIONS.md`, "Tier 0".
 
 use std::collections::{BTreeSet, HashMap, VecDeque};
+use std::ffi::OsStr;
 use std::fs::{self, File};
-use std::io::{self, Read};
+use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
+use super::beneath::{self, Beneath, Refusal};
 use super::config::Config;
 use super::disk::{self, DiskCheck, DiskState, FileStat, FlushOutcome, Probe};
 use super::error::{Result, SessionError};
 use super::host::{Action, AuditEvent, Host, LeaseEnd, LeaveReason, Need, PurgedScope};
-use super::live::{probe_error, Joined, NotReached, PurgeOutcome};
+use super::live::{probe_error, probe_problem, Joined, NotReached, PurgeOutcome};
 use super::pack::Declined;
 use super::participant::{
     ConnId, Participant, ParticipantKind, RosterEntry, Stay, EXTERNAL_PID, IMPORT_PID,
@@ -956,30 +958,39 @@ const OWN_WRITES_KEPT: usize = 8;
 /// replaced. Returns the copy's record (its path relative to the file's folder: a plain file
 /// name when beside it), `None` when it wasn't written (no folder, no free name), or what
 /// failed, for the caller's disk error.
+///
+/// `file` is the file beneath its root. The copy's folder, and the copy, are made beneath the
+/// root (`beneath.rs`: never through a link, a link on the way refusing the copy) when the
+/// folder is under it; a folder the host keeps outside the root is its own: made as given, and
+/// only the copy's name is opened in it.
 pub(super) fn place_conflict_copy(
     host: &dyn Host,
     pack_name: &dyn Fn(&str, u64, &str) -> String,
-    real: &Path,
+    file: &Beneath,
     file_name: &str,
     who: &str,
     now: u64,
     fill: impl FnOnce(&mut File) -> io::Result<()>,
 ) -> std::result::Result<Option<String>, (String, String)> {
+    let real = file.path();
     let Some(base) = real.parent() else {
         return Ok(None);
     };
-    let dir = match host.conflict_dir(real) {
-        None => base.to_owned(),
+    let dir = match host.conflict_dir(&real) {
+        None => file.parent(),
         Some(d) => {
-            let made = fs::create_dir_all(&d).and_then(|()| fs::canonicalize(&d));
-            match made {
-                Ok(d) => d,
-                Err(e) => {
-                    return Err((
-                        format!("the conflict-copy folder {}", d.display()),
-                        e.to_string(),
-                    ))
-                }
+            let what = || format!("the conflict-copy folder {}", d.display());
+            match Beneath::new(file.root(), &d) {
+                Ok(at) => match beneath::create_dirs(&at) {
+                    Ok(Ok(())) => at,
+                    Ok(Err(r)) => return Err((what(), r.describe().to_owned())),
+                    Err(e) => return Err((what(), e.to_string())),
+                },
+                // the host's own folder, outside the root
+                Err(_) => match fs::create_dir_all(&d).and_then(|()| fs::canonicalize(&d)) {
+                    Ok(c) => Beneath::at_root(&c),
+                    Err(e) => return Err((what(), e.to_string())),
+                },
             }
         }
     };
@@ -1003,7 +1014,11 @@ pub(super) fn place_conflict_copy(
         } else {
             format!("{stem} {n}{ext}")
         };
-        if fs::symlink_metadata(dir.join(&candidate)).is_err() {
+        let free = matches!(
+            beneath::stat(&dir.child(OsStr::new(&candidate))),
+            Ok(Err(Refusal::Missing))
+        );
+        if free {
             chosen = Some(candidate);
             break;
         }
@@ -1011,15 +1026,22 @@ pub(super) fn place_conflict_copy(
     let Some(chosen) = chosen else {
         return Ok(None);
     };
-    let target = dir.join(&chosen);
-    let Some(rec) = relative_path(base, &target).to_str().map(str::to_owned) else {
+    let target = dir.child(OsStr::new(&chosen));
+    let Some(rec) = relative_path(base, &target.path())
+        .to_str()
+        .map(str::to_owned)
+    else {
         return Err((
             "the conflict copy's path".into(),
             "not UTF-8: not written".into(),
         ));
     };
-    match disk::atomic_write_with(&target, fill) {
-        Ok(_) => Ok(Some(rec)),
+    match disk::atomic_write_at(&target, fill) {
+        Ok(Ok(_)) => Ok(Some(rec)),
+        Ok(Err(p)) => Err((
+            "writing the conflict copy".into(),
+            probe_problem(&target.path(), &p),
+        )),
         Err(e) => Err(("writing the conflict copy".into(), e.to_string())),
     }
 }
@@ -2694,19 +2716,16 @@ impl BlobSession {
         let space = st.key.space.clone();
         let size = t.size;
         // the file as it is now, hashed as an outside save is
-        let on_disk = match disk::probe(&path, &root) {
-            Ok(Probe::File { real, .. }) => {
-                let hashed = File::open(&real).and_then(|mut f| {
-                    let stat = FileStat::of(&f.metadata()?);
-                    let (fid, fsize) = self.blobs.id_of(&space, &mut f).map_err(blob_io)?;
-                    Ok((fid, fsize, stat))
-                });
-                match hashed {
-                    Ok(v) => Some(v),
-                    Err(e) => return Err(self.disk_error(st, &real.display().to_string(), e)),
+        // (through a handle opened beneath the root: no link followed)
+        let on_disk = match disk::open(&path, &root) {
+            Ok(Ok(mut f)) => {
+                let stat = f.stat;
+                match self.blobs.id_of(&space, &mut f.file).map_err(blob_io) {
+                    Ok((fid, fsize)) => Some((fid, fsize, stat)),
+                    Err(e) => return Err(self.disk_error(st, &f.real.display().to_string(), e)),
                 }
             }
-            Ok(_) => None,
+            Ok(Err(_)) => None,
             Err(e) => return Err(self.disk_error(st, &path.display().to_string(), e)),
         };
         let stat = match on_disk {
@@ -3148,13 +3167,20 @@ impl BlobSession {
         // file, or in the host's folder)
         let (mut copies_removed, mut copies_left) = (0, 0);
         if let Some(base) = Self::copy_base(st) {
+            let root = Self::copy_root(st);
             for p in self.copy_paths(st, &base)? {
-                let Ok(mut f) = File::open(&p) else { continue };
+                // beneath the root (or in the host's folder), never through a link
+                let disk::CopyLook::File(at, seen) = disk::look_copy(&p, &root) else {
+                    continue;
+                };
+                let Some(mut f) = disk::open_copy(&at, &seen) else {
+                    continue;
+                };
                 let id = self.blobs.id_of(&space, &mut f).ok().map(|x| x.0);
                 drop(f);
                 match id {
                     Some(id) if purged.contains(&id) => {
-                        if fs::remove_file(&p).is_ok() {
+                        if disk::remove_copy(&at, &seen) {
                             copies_removed += 1;
                         } else {
                             copies_left += 1;
@@ -3228,13 +3254,16 @@ impl BlobSession {
 
     // ----- conflict copies -----
 
-    /// The folder recorded copies are relative to: the file's real folder.
+    /// The folder recorded copies are relative to: the file's real folder (beneath the root,
+    /// no link on the way).
     fn copy_base(st: &BState) -> Option<PathBuf> {
         let d = st.disk.as_ref()?;
-        match disk::probe(&d.path, &d.root) {
-            Ok(Probe::File { real, .. }) => real.parent().map(Path::to_owned),
-            _ => d.path.parent().map(Path::to_owned),
-        }
+        disk::folder_of(&d.path, &d.root).or_else(|| d.path.parent().map(Path::to_owned))
+    }
+
+    /// The file's root, beneath which recorded copies are looked at (empty without a file).
+    fn copy_root(st: &BState) -> PathBuf {
+        st.disk.as_ref().map(|d| d.root.clone()).unwrap_or_default()
     }
 
     /// The recorded copies (from the versions, once per session; then kept up to date).
@@ -3274,6 +3303,7 @@ impl BlobSession {
         let Some(base) = Self::copy_base(st) else {
             return Ok(Vec::new());
         };
+        let root = Self::copy_root(st);
         Ok(self
             .copy_records(st)?
             .into_iter()
@@ -3283,7 +3313,7 @@ impl BlobSession {
                 kept: r.kept,
                 at_ms: r.at_ms,
             })
-            .filter(|c| fs::symlink_metadata(&c.path).is_ok_and(|m| m.is_file()))
+            .filter(|c| matches!(disk::look_copy(&c.path, &root), disk::CopyLook::File(..)))
             .collect())
     }
 
@@ -3304,6 +3334,7 @@ impl BlobSession {
         let Some(base) = Self::copy_base(st) else {
             return Ok(Vec::new());
         };
+        let root = Self::copy_root(st);
         let store = Self::store(st)?;
         let space = st.key.space.clone();
         let mut removed = Vec::new();
@@ -3312,13 +3343,11 @@ impl BlobSession {
                 continue;
             }
             let path = resolve_copy(&base, &r.rec);
-            let Ok(meta) = fs::symlink_metadata(&path) else {
+            // beneath the root (or in the host's folder), never through a link
+            let disk::CopyLook::File(at, seen) = disk::look_copy(&path, &root) else {
                 continue;
             };
-            if !meta.is_file() {
-                continue;
-            }
-            let stat = FileStat::of(&meta);
+            let stat = FileStat::of_stat(&seen);
             if st
                 .copies_edited
                 .get(&path)
@@ -3335,23 +3364,21 @@ impl BlobSession {
             if kept.name.is_some() || saved.name.is_some() || kept.redacted {
                 continue;
             }
-            if meta.len() != kept.size {
+            if seen.len != kept.size {
                 st.copies_edited.insert(path, disk::Seen::now(stat));
                 continue;
             }
-            let hashed = File::open(&path).and_then(|mut f| {
-                let id = self.blobs.id_of(&space, &mut f).map_err(blob_io)?;
-                Ok((id.0, FileStat::of(&f.metadata()?)))
-            });
+            // hashed through a handle opened beneath the root, when it is still the file
+            // looked at
+            let hashed = disk::open_copy(&at, &seen)
+                .and_then(|mut f| self.blobs.id_of(&space, &mut f).ok().map(|x| x.0));
             match hashed {
-                // unchanged while it was hashed: delete it
-                Ok((id, after))
-                    if id == kept.blob && after == stat && fs::remove_file(&path).is_ok() =>
-                {
+                // unchanged while it was hashed (the removal checks its stat again): delete it
+                Some(id) if id == kept.blob && disk::remove_copy(&at, &seen) => {
                     st.copies_edited.remove(&path);
                     removed.push(path);
                 }
-                Ok((id, _)) if id != kept.blob => {
+                Some(id) if id != kept.blob => {
                     st.copies_edited.insert(path, disk::Seen::now(stat));
                 }
                 _ => {}
@@ -3591,8 +3618,12 @@ impl BlobSession {
     /// a host keys sessions by it as well as by the path. `None` without a file, when the
     /// file is gone, or where the platform has none.
     pub fn file_identity(&self) -> Result<Option<super::disk::FileIdentity>> {
-        let path = self.lock()?.disk.as_ref().map(|d| d.path.clone());
-        Ok(path.and_then(|p| super::disk::file_identity(&p).ok().flatten()))
+        let at = self
+            .lock()?
+            .disk
+            .as_ref()
+            .map(|d| (d.path.clone(), d.root.clone()));
+        Ok(at.and_then(|(p, r)| super::disk::identity_beneath(&p, &r)))
     }
 
     pub fn file_path(&self) -> Result<Option<PathBuf>> {
@@ -3636,20 +3667,18 @@ impl BlobSession {
             last_check_ms: now,
             hold_until: None,
         };
-        // a write-back a crash interrupted: did it land?
+        // temp files an interrupted write left beside the file, through its folder's handle
+        disk::clean_temps(path, root);
+        // a write-back that was interrupted: did it land? (hashed through a handle opened
+        // beneath the root)
         if let Some(p) = pending {
-            let landed = match disk::probe(path, root) {
-                Ok(Probe::File { real, .. }) => {
-                    disk::clean_temps(&real);
-                    File::open(&real)
-                        .ok()
-                        .and_then(|mut f| {
-                            let stat = FileStat::of(&f.metadata().ok()?);
-                            let (id, _) = self.blobs.id_of(&st.key.space, &mut f).ok()?;
-                            Some((id, stat))
-                        })
-                        .filter(|(id, _)| *id == p.blob)
-                }
+            let landed = match disk::open(path, root) {
+                Ok(Ok(mut f)) => self
+                    .blobs
+                    .id_of(&st.key.space, &mut f.file)
+                    .ok()
+                    .map(|(id, _)| (id, f.stat))
+                    .filter(|(id, _)| *id == p.blob),
                 _ => None,
             };
             match landed {
@@ -3666,8 +3695,6 @@ impl BlobSession {
                 }
                 None => store.clear_blob_pending(self.doc_id)?,
             }
-        } else if let Ok(Probe::File { real, .. }) = disk::probe(path, root) {
-            disk::clean_temps(&real);
         }
         st.disk = Some(d);
         let out = self.disk_check(st, now, false)?;
@@ -3744,23 +3771,32 @@ impl BlobSession {
         };
         d.last_check_ms = now;
         let (path, root) = (d.path.clone(), d.root.clone());
-        let (real, stat) = match disk::probe(&path, &root) {
-            Ok(Probe::File { real, stat, .. }) => (real, stat),
+        let stat = match disk::probe(&path, &root) {
+            Ok(Probe::File { stat, .. }) => stat,
             Ok(_) => return Ok(self.set_missing(st)),
             Err(e) => return Err(self.disk_error(st, &path.display().to_string(), e)),
         };
         if !force && !d.missing && d.stat.is_some_and(|s| s.vouches_for(stat)) {
             return Ok(DiskCheck::Unchanged);
         }
+        // hashed (and taken in) through a handle opened beneath the root: a link put on the
+        // path since the look above is refused (gone), never followed
+        let mut f = match disk::open(&path, &root) {
+            Ok(Ok(f)) => f,
+            Ok(Err(_)) => return Ok(self.set_missing(st)),
+            Err(e) => return Err(self.disk_error(st, &path.display().to_string(), e)),
+        };
+        let real = f.real.clone();
         let max = self.blobs.config().max_blob_bytes;
-        let hashed = File::open(&real).and_then(|mut f| {
-            let stat = FileStat::of(&f.metadata()?);
-            if f.metadata()?.len() > max {
-                return Ok(None);
-            }
-            let id = self.blobs.id_of(&st.key.space, &mut f).map_err(blob_io)?;
-            Ok(Some((id.0, stat)))
-        });
+        let hashed = if f.stat.size() > max {
+            Ok(None)
+        } else {
+            let id = self
+                .blobs
+                .id_of(&st.key.space, &mut f.file)
+                .map_err(blob_io);
+            id.map(|id| Some((id.0, f.stat)))
+        };
         let (id, stat) = match hashed {
             Ok(Some(v)) => v,
             Ok(None) => {
@@ -3820,7 +3856,7 @@ impl BlobSession {
             });
             return Ok(DiskCheck::OwnWrite);
         }
-        let out = self.ingest(st, &real, now)?;
+        let out = self.ingest(st, &mut f, now)?;
         // a person saved since the kit's recent writes: one of them coming back now is their
         // save, not an echo (v0.9.5)
         if let Some(d) = st.disk.as_mut() {
@@ -3830,15 +3866,20 @@ impl BlobSession {
     }
 
     /// Record the file's new content (another program saved it).
-    fn ingest(&self, st: &mut BState, real: &Path, now: u64) -> Result<DiskCheck> {
-        let stored = File::open(real)
+    /// `f` is the file as `disk_check` opened it beneath the root (read again from its start).
+    fn ingest(&self, st: &mut BState, f: &mut disk::Opened, now: u64) -> Result<DiskCheck> {
+        let real = f.real.clone();
+        let real = real.as_path();
+        let stored = f
+            .file
+            .seek(SeekFrom::Start(0))
             .map_err(|e| BlobError::Io(e.to_string()))
-            .and_then(|mut f| {
-                let stat = FileStat::of(&f.metadata().map_err(|e| BlobError::Io(e.to_string()))?);
+            .and_then(|_| {
+                let stat = f.stat;
                 let put = self.blobs.put_version(
                     &st.key.space,
                     Some(self.doc_id),
-                    &mut f,
+                    &mut f.file,
                     LockWait::Try,
                     &Self::cheap_set(st, None),
                     &PackHints(&*self.pack),
@@ -4052,7 +4093,7 @@ impl BlobSession {
                 .blobs
                 .read_to_vec_of(&space, self.doc_id, &info.id, max)
                 .ok(),
-            Some(_) if info.size <= max => fs::read(real).ok(),
+            Some(_) if info.size <= max => Self::read_again(st, real).ok(),
             Some(_) => None,
         };
         let Some(made_on) = theirs
@@ -4113,7 +4154,7 @@ impl BlobSession {
             if theirs.size > max {
                 return Err(BlobError::TooLarge { limit: max });
             }
-            let b = fs::read(real).map_err(|e| BlobError::Io(e.to_string()))?;
+            let b = Self::read_again(st, real).map_err(|e| BlobError::Io(e.to_string()))?;
             if self.blobs.id_of(&space, &mut &b[..])?.0 != theirs.blob {
                 return Err(BlobError::Damaged("the file changed".into()));
             }
@@ -4197,6 +4238,23 @@ impl BlobSession {
         Ok(Some(DiskCheck::Merged { version: vids[1] }))
     }
 
+    /// The file at `real` (the session's, under its root) read again, through a handle opened
+    /// beneath the root: a chunked save's bytes are the file's.
+    fn read_again(st: &BState, real: &Path) -> io::Result<Vec<u8>> {
+        let root = Self::copy_root(st);
+        match disk::open(real, &root)? {
+            Ok(mut f) => {
+                let mut b = Vec::new();
+                f.file.read_to_end(&mut b)?;
+                Ok(b)
+            }
+            Err(p) => Err(io::Error::new(
+                io::ErrorKind::NotFound,
+                probe_problem(real, &p),
+            )),
+        }
+    }
+
     /// Write `ours` as a conflict copy (atomic, never over an existing file), beside the file
     /// or in [`Host::conflict_dir`]'s folder (created if missing). Returns its record: its
     /// path relative to the file's folder (a plain file name when beside it), or `None`
@@ -4211,20 +4269,26 @@ impl BlobSession {
         now: u64,
     ) -> Option<String> {
         let space = st.key.space.clone();
-        let placed = place_conflict_copy(
-            &*self.host,
-            &|f, at, w| self.pack.conflict_copy_name(f, at, w),
-            real,
-            file_name,
-            who,
-            now,
-            |f| {
-                self.blobs
-                    .copy_to_of(&space, self.doc_id, &ours.blob, f)
-                    .map_err(blob_io)?;
-                Ok(())
-            },
-        );
+        let placed = match Beneath::new(&Self::copy_root(st), real) {
+            Ok(file) => place_conflict_copy(
+                &*self.host,
+                &|f, at, w| self.pack.conflict_copy_name(f, at, w),
+                &file,
+                file_name,
+                who,
+                now,
+                |f| {
+                    self.blobs
+                        .copy_to_of(&space, self.doc_id, &ours.blob, f)
+                        .map_err(blob_io)?;
+                    Ok(())
+                },
+            ),
+            Err(r) => Err((
+                "the conflict copy's folder".to_owned(),
+                r.describe().to_owned(),
+            )),
+        };
         match placed {
             Ok(rec) => rec,
             Err((what, e)) => {
@@ -4269,14 +4333,15 @@ impl BlobSession {
             d.dirty_since = None;
             return Ok(false);
         }
-        let real = match disk::probe(&d.path, &d.root) {
+        let (path, root) = (d.path.clone(), d.root.clone());
+        let real = match disk::probe(&path, &root) {
             Ok(Probe::File { real, .. }) => real,
             Ok(_) => {
                 self.set_missing(st);
                 return Ok(false);
             }
             Err(e) => {
-                let p = d.path.display().to_string();
+                let p = path.display().to_string();
                 return Err(self.disk_error(st, &p, e));
             }
         };
@@ -4284,18 +4349,25 @@ impl BlobSession {
         let blob = st.cur.blob;
         store.set_blob_pending(self.doc_id, &BlobSync { blob, stat: None })?;
         let space = st.key.space.clone();
-        let written = disk::atomic_write_with(&real, |f| {
+        // beneath the root, through the folder's handle: a link put on the path since the look
+        // above refuses it (gone), and nothing is written
+        let written = disk::atomic_write_with(&path, &root, |f| {
             self.blobs
                 .copy_to_of(&space, self.doc_id, &blob, f)
                 .map_err(blob_io)?;
             Ok(())
         });
         let stat = match written {
-            Ok((stat, dir_sync)) => {
+            Ok(Ok((stat, dir_sync))) => {
                 if let Some(e) = dir_sync {
                     self.disk_error(st, "fsync of the file's folder", e);
                 }
                 stat
+            }
+            Ok(Err(_)) => {
+                let _ = store.clear_blob_pending(self.doc_id);
+                self.set_missing(st);
+                return Ok(false);
             }
             Err(e) => {
                 let _ = store.clear_blob_pending(self.doc_id);

@@ -13,11 +13,12 @@
 //! longest tag (11 bytes, for [`crate::doc::MAX_KIT_CLIENT`]) leave 9 digits for `n`; [`TaggedKey::to_key`]
 //! refuses a key past that ([`MintError::TooLong`]).
 //!
-//! **Retired marks.** A drop forgets its key, so the dropper records the highest number it
-//! dropped per prefix and tag under its **own** mark key ([`mark_key`], one per dropper, in a
-//! pack's marks Map), and [`retired_mark`] reads the max over every dropper's: monotone under
-//! any concurrency. A mint only reads marks. Marks are written by the keyed drop;
-//! [`marks_for_drops`] gives the writes.
+//! **Retired marks.** The standard engine's list forgets a dropped key (a pinned deviation,
+//! `mlist.drop_key_retired`), and a mint sees only the keys the list knows, so the dropper
+//! records the highest number it dropped per prefix and tag under its **own** mark key
+//! ([`mark_key`], one per dropper, in a pack's marks Map), and [`retired_mark`] reads the max
+//! over every dropper's: monotone under any concurrency. A mint only reads marks. Marks are
+//! written by the keyed drop; [`marks_for_drops`] gives the writes.
 //!
 //! [`KeyShape`] is the looser grammar underneath: `<prefix><n>` or `<prefix><n>.<anything>`.
 //! The table counts its row and column keys with it, tagged or not.

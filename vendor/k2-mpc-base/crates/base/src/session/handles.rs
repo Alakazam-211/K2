@@ -14,6 +14,8 @@
 //! change events, log and versions): the host's turn ids are the same in every doc, so they
 //! would link an agent's run across docs where its handles can't. A change's pack verb
 //! ([`crate::store::ChangeInfo::verb`]) is shown: it names the pack's verb, not a participant.
+//! So is its author kind ([`crate::store::ChangeInfo::author_kind`]), as the roster shows each
+//! participant's kind: it names a kind, not a participant.
 
 use std::collections::HashMap;
 

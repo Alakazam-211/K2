@@ -1,5 +1,7 @@
 //! `undo`: the undo model check's tools.
 //!
+//! `undo statediff`: see [`crate::statediff`].
+//!
 //! `undo ck-from-log LOG [--out DIR]`: rebuild the checkpoint files of the `undo_enum dfs` runs
 //! in a job's log (tools/undo/g1.sh, "Resume"): for each run, its header line, then each
 //! finished seed's `ckpt seed K states N max_depth D` line as `seed K states N max_depth D viol
@@ -20,6 +22,8 @@ use crate::{Ctx, Fail, Report, ERROR, OK};
 
 #[derive(clap::Subcommand)]
 pub enum Cmd {
+    /// Compare TLC's state set (-dump) with undo_enum's (bfs --dump), state by state
+    Statediff(crate::statediff::Args),
     /// Rebuild the dfs runs' checkpoint files from a job's log
     CkFromLog {
         /// The job's log
@@ -33,6 +37,7 @@ pub enum Cmd {
 pub fn run(cmd: &Cmd, ctx: &Ctx) -> Result<Report, Fail> {
     match cmd {
         Cmd::CkFromLog { log, out } => ck_from_log(log, out.as_deref(), ctx),
+        Cmd::Statediff(a) => crate::statediff::run(a, ctx),
     }
 }
 

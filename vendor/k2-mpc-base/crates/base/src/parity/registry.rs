@@ -155,6 +155,15 @@ pub enum Api {
     IndexBlame,
     /// Tier 0, a structure index: `BlobSession::claim_nodes`.
     ClaimNodes,
+    /// `SessionManager::switch_to_standard` and `SessionManager::switch_to_native` (a host
+    /// call: the doc's session closes, its participants rejoin on the new engine).
+    SwitchEngine,
+    /// `SessionManager::confirm_switch`.
+    ConfirmSwitch,
+    /// `SessionManager::revert_switch` (the doc's session closes, as on a switch).
+    RevertSwitch,
+    /// `SessionManager::engine_info`.
+    EngineInfo,
 }
 
 /// Where a verb comes from.
@@ -890,6 +899,55 @@ pub const KIT_VERBS: &[VerbSpec] = &[
         OK01,
     )
     .on(ALL3),
+    // a text doc's engine (host calls; the host checks the owner): a switch or a revert
+    // closes the doc's session, and its participants rejoin on the engine it is on then
+    kit(
+        "engine_info",
+        R,
+        NR,
+        &[A::EngineInfo],
+        &[P::SwitchEngine],
+        "engine_info (the doc's engine, and its pending switch)",
+        OK0,
+    ),
+    kit(
+        "switch_to_native",
+        E,
+        NO_,
+        &[A::SwitchEngine],
+        &[P::SwitchEngine],
+        "switch_to_native (the native engine, a Beta: only while it is on; the old copy kept \
+         until confirm_switch or revert_switch)",
+        OK0,
+    ),
+    kit(
+        "switch_to_standard",
+        E,
+        NO_,
+        &[A::SwitchEngine],
+        &[P::SwitchEngine],
+        "switch_to_standard (the standard engine; the old copy kept until confirm_switch or \
+         revert_switch)",
+        OK0,
+    ),
+    kit(
+        "confirm_switch",
+        E,
+        NO_,
+        &[A::ConfirmSwitch],
+        &[P::SwitchEngine],
+        "confirm_switch (drops the old copy; nothing pending: a no-op)",
+        OK0,
+    ),
+    kit(
+        "revert_switch",
+        E,
+        NO_,
+        &[A::RevertSwitch],
+        &[P::SwitchEngine],
+        "revert_switch (back to the old engine, the edits since carried)",
+        OK0,
+    ),
     // grids (CSV contract §3.5, §5.5)
     kit(
         "rows drop-deleted",

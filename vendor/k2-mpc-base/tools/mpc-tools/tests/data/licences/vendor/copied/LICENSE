@@ -1,0 +1,12 @@
+Mozilla Public License Version 2.0
+==================================
+
+1. Definitions
+--------------
+
+1.1. "Contributor"
+    means each individual or legal entity that creates, contributes to
+    the creation of, or owns Covered Software.
+
+(A licence-check fixture: a copied crate whose manifest says MIT while its own licence file
+is the MPL's.)

@@ -56,6 +56,16 @@ fn row(a: PersonAction) -> ParityRow {
         P::Approve => ParityRow::live(a, &["approve", "decline"]),
         P::Pending => ParityRow::live(a, &["log --pending"]),
         P::Revert => ParityRow::live(a, &["revert"]),
+        P::SwitchEngine => ParityRow::live(
+            a,
+            &[
+                "engine_info",
+                "switch_to_native",
+                "switch_to_standard",
+                "confirm_switch",
+                "revert_switch",
+            ],
+        ),
         // tier 0 only: a text doc merges; the text list has no rows for these
         P::Lease | P::ReleaseLease | P::BreakLease => ParityRow::not_applicable(
             a,
@@ -108,7 +118,10 @@ fn agent_parity_text_pack() {
         .iter()
         .filter(|r| r.status == RowStatus::Live)
         .count();
-    assert_eq!(live, 28, "rows live (Export live since the exports work)");
+    assert_eq!(
+        live, 29,
+        "rows live (Export live since the exports work; P45, a doc's engine)"
+    );
     assert_eq!(report.not_applicable.len(), 0);
     assert_eq!(report.deferred.len(), 3);
     assert_eq!(

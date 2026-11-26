@@ -21,6 +21,7 @@
 //! process hand-offs (redb holds an exclusive lock while open).
 
 mod annot;
+mod author_kinds;
 mod blob;
 mod blob_refs;
 mod blob_struct;
@@ -28,6 +29,7 @@ mod chunks;
 mod delete;
 mod demoted;
 pub(crate) mod enc;
+mod engine_switch;
 mod features;
 mod group;
 mod history;
@@ -48,6 +50,7 @@ mod turns;
 mod verbs;
 
 pub(crate) use annot::{AnnotFail, Committed, Observed};
+pub use author_kinds::AuthorKind;
 pub use blob::{BlobReason, BlobVersion, Revert, RevertStep, BLOB_DOC_PACK};
 pub(crate) use blob::{BlobSync, PurgedBlob, SpaceKey};
 pub(crate) use blob_refs::BlobRefScan;
@@ -59,12 +62,21 @@ pub(crate) use chunks::{
 };
 pub(crate) use demoted::DemoteRows;
 pub use demoted::DemotedChange;
+pub use engine_switch::SwitchCheck;
+#[allow(unused_imports)]
+pub(crate) use engine_switch::{
+    parked_loaded, parked_meta, Differs, Marker, Mismatch, RowKey, Stamp, SwitchCommitted,
+    SwitchConfirmed, SwitchPlan, SwitchRestored, SwitchRow, PENDING_SLOT, SWITCH_VERSION_NAME,
+    SYNCED_SLOT,
+};
 pub(crate) use features::feature_names;
 pub use features::{
     FEATURE_CHUNKED, FEATURE_NATIVE, FEATURE_SEQ_FLOOR, STORE_FORMAT_FEATURES,
     STORE_FORMAT_NEVER_WRITTEN,
 };
+pub(crate) use history::switch_rows::BlameRows;
 pub use history::Redaction;
+pub(crate) use history::RevertStats;
 pub(crate) use history::{
     window_plan, Carry, ClockSpan, HunkRoots, NewChange, ProvRow, RecordHunk, RecordRoot,
     Retention, RevertRecord, RevertWindow, RootRuns, RootShape, SpanOf,
@@ -186,6 +198,13 @@ use enc::{R, W};
 ///
 ///   One more on the same terms, `blob_verbs` (the verb the kit ran to make a tier-0 version, and
 ///   a batch's calls; `verbs.rs`), created lazily by the first version a verb made.
+///
+///   Two more on the same terms (after v0.24.0), `change_author_kinds` and
+///   `demoted_author_kinds` (the kind of participant that made a live change, and the same for
+///   a demoted doc's live log; `author_kinds.rs`). This kit reads them, copies them on a
+///   rewrite, erases them with their doc and carries them through a demotion; a session writes
+///   them only with its internal switch on (off by default), so a store this build writes by
+///   default has neither. A store without them reads as "kind unknown".
 ///
 ///   One more on the same terms, `doc_blob_refs` (the blobs a doc's values name; `blob_refs.rs`),
 ///   created lazily by the first name. Its counts are in `blobs`, so an older kit's blob GC
@@ -466,7 +485,21 @@ pub(super) const ADDITIVE_TABLES: &[Additive] = &[
         on_orphan: None,
     },
     Additive {
+        rows: DocRows::Pair(author_kinds::CHANGE_AUTHOR_KINDS),
+        on_orphan: None,
+    },
+    Additive {
+        rows: DocRows::Pair(author_kinds::DEMOTED_AUTHOR_KINDS),
+        on_orphan: None,
+    },
+    Additive {
         rows: DocRows::Pair(demoted::DEMOTED_CHANGES),
+        on_orphan: None,
+    },
+    // a pending engine switch's marker and parked rows (`engine_switch.rs`); the table goes with
+    // its last row
+    Additive {
+        rows: DocRows::Pair(engine_switch::ENGINE_SWITCH),
         on_orphan: None,
     },
 ];
@@ -482,6 +515,7 @@ pub(super) fn sweep_orphans(
     w: &redb::WriteTransaction,
     tables: &[Additive],
 ) -> Result<(), StoreError> {
+    use redb::TableHandle;
     #[cfg(any(test, feature = "differential"))]
     if crate::differential::client_mutant()
         == Some(crate::differential::ClientMutant::NoOrphanSweep)
@@ -495,6 +529,12 @@ pub(super) fn sweep_orphans(
     };
     for table in walked {
         if !history::has_table(w, table.rows.name())? {
+            continue;
+        }
+        // the plant `switch-table-not-additive`: the switch's table off the list
+        if table.rows.name() == engine_switch::ENGINE_SWITCH.name()
+            && engine_switch::sweep_skips_table()
+        {
             continue;
         }
         let mut from: u64 = 0;
@@ -511,6 +551,8 @@ pub(super) fn sweep_orphans(
             from = after;
         }
     }
+    // a store with no pending engine switch holds no such table (`engine_switch.rs`)
+    engine_switch::drop_table_if_empty(w)?;
     Ok(())
 }
 
@@ -613,6 +655,14 @@ pub(super) const DOC_TABLES: &[(DocRows, Erase)] = &[
     (DocRows::Pair(live_carrier::VERSION_CARRIERS), Erase::Blob),
     (DocRows::Pair(live_carrier::CARRIER_PAIRINGS), Erase::Range),
     (DocRows::Pair(demoted::DEMOTED_CHANGES), Erase::Range),
+    (
+        DocRows::Pair(author_kinds::CHANGE_AUTHOR_KINDS),
+        Erase::Range,
+    ),
+    (
+        DocRows::Pair(author_kinds::DEMOTED_AUTHOR_KINDS),
+        Erase::Range,
+    ),
     // a native doc's engine store (`native.rs`): written only by a build with the native engine
     (DocRows::Clock(native::NATIVE_RECORDS), Erase::Range),
     (DocRows::One(native::NATIVE_GENS), Erase::Range),
@@ -623,6 +673,9 @@ pub(super) const DOC_TABLES: &[(DocRows, Erase)] = &[
     (chunks::CHUNK_TABLES[2], Erase::Blob),
     (chunks::CHUNK_TABLES[3], Erase::Blob),
     (chunks::CHUNK_TABLES[4], Erase::Blob),
+    // a pending engine switch's marker and the old engine's rows (`engine_switch.rs`): erased
+    // with the doc, the table with its last row
+    (DocRows::Pair(engine_switch::ENGINE_SWITCH), Erase::Range),
 ];
 
 /// The tables not keyed by doc id: `meta` (the store's own), `paths` (key → doc: a delete
@@ -1018,6 +1071,46 @@ pub enum StoreError {
     /// purge is refused before anything changes. `MPC-E501` `store_failed`. Exit 6.
     #[error("this build doesn't purge chunked versions; nothing was purged")]
     ChunkedPurge,
+    /// An engine switch of doc `doc` while its last one is pending (`engine_switch.rs`: its
+    /// marker row is there): refused before anything is written. A session gives it as
+    /// [`crate::session::SessionError::EngineSwitchPending`]. `MPC-E193`
+    /// `engine_switch_pending`. Exit 2.
+    #[error(
+        "doc {doc}'s last engine switch isn't confirmed yet: confirm it or revert it first; \
+         nothing was written"
+    )]
+    SwitchPending { doc: u64 },
+    /// A restore or revert of doc `doc`'s engine switch with none pending (no marker row):
+    /// nothing is written. A session gives it as
+    /// [`crate::session::SessionError::EngineSwitchNonePending`]. `MPC-E194`
+    /// `engine_switch_none_pending`. Exit 2.
+    #[error("doc {doc} has no engine switch to revert; nothing was written")]
+    SwitchNonePending { doc: u64 },
+    /// A restore or revert of doc `doc`'s engine switch whose old copy is on the native
+    /// engine (`stored`, format `stored_format`), on a build without it: nothing is read or
+    /// written (a confirm works here). A session gives it as
+    /// [`crate::session::SessionError::EngineSwitchNeedsEngine`]. `MPC-E195`
+    /// `engine_switch_needs_engine`. Exit 6.
+    #[error(
+        "doc {doc}'s old copy is on the native engine (format {stored_format}), which this \
+         build doesn't have: it can't be reverted here; nothing was written"
+    )]
+    SwitchNeedsEngine {
+        doc: u64,
+        stored: String,
+        stored_format: u32,
+    },
+    /// An engine switch of doc `doc` to the native engine on a store that had no native id
+    /// salt when the switch made one for the doc's keys, and has one at its commit (another
+    /// doc's first native open, or a parallel switch, made it meanwhile): the switch's
+    /// transaction is dropped, nothing written. A session gives it as
+    /// [`crate::session::SessionError::EngineSwitchBusy`]; the retry reads that salt.
+    /// `MPC-E191` `engine_switch_busy`. Exit 1.
+    #[error(
+        "doc {doc}'s engine switch was refused: the store's native id salt was made while it \
+         ran; switch again; nothing was written"
+    )]
+    SwitchSaltMade { doc: u64 },
 }
 
 /// Tables a newer kit adds without a format bump, with the kit that adds them (none known
@@ -1658,13 +1751,37 @@ impl Drop for DocStore {
             let _ = self.flush();
             return;
         }
-        if let Ok(w) = self.begin_write_durable() {
+        if let Ok(mut w) = self.begin_write_durable() {
+            // The close commit saves the store library's allocator state (redb's quick repair),
+            // so redb's own drop finds it current and commits nothing. Without it, redb 2.6.4's
+            // `Database::drop` makes one more commit to save that state
+            // (`ensure_allocator_state_table`, db.rs:1050-1078): a value sized by the region's
+            // capacity, not the file (a 1 MiB block), which after this commit found no free
+            // block, so a small store's file swung by 1-2 MiB at every open and close.
+            w.tx.set_quick_repair(true);
             let closed = true;
             if closed && (!grouped || seq_floor::close(&w).is_ok()) {
-                let _ = w.commit();
+                let _committed = w.commit().is_ok();
+                #[cfg(test)]
+                if _committed {
+                    AFTER_CLOSE_COMMIT.with(|h| {
+                        if let Some(f) = h.take() {
+                            f()
+                        }
+                    });
+                }
             }
         }
     }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Test builds only: run once on this thread right after a close's commit, before the
+    /// store library's own drop (a native-mode row: the disk's image at that point, as a
+    /// sudden power loss there leaves it).
+    pub(crate) static AFTER_CLOSE_COMMIT: std::cell::Cell<Option<Box<dyn FnOnce()>>> =
+        const { std::cell::Cell::new(None) };
 }
 
 /// A write transaction with the store's read guard held until it commits or drops.
@@ -2183,6 +2300,8 @@ fn barrier_skipped(name: &str) -> bool {
     {
         let plant = match name {
             "write-back" => "write-back-skips-barrier".to_owned(),
+            // an engine switch's commit (`engine_switch.rs`)
+            "switch" => "switch-no-barrier".to_owned(),
             _ => format!("barrier-skipped-{name}"),
         };
         // a purge's barrier is its commit and the rewrite after it; a demotion's, its commit
@@ -2293,6 +2412,13 @@ impl DocStore {
     /// (`group.rs`): every transaction is refused until [`DocStore::reopen_in_place`].
     pub(crate) fn rollback_pending(&self) -> bool {
         self.commit_count.failed()
+    }
+
+    /// The rollback epoch (`group.rs`): how many times a grouped commit failed at the disk
+    /// since the store was opened. A live doc loaded at an earlier one is refused until it is
+    /// loaded again, the store reopened or not.
+    pub(crate) fn rollback_epoch(&self) -> u64 {
+        self.commit_count.epoch()
     }
 
     /// The last recovery after a lost group of grouped commits, at the open or after a commit
@@ -2510,7 +2636,9 @@ impl DocStore {
     /// `commit`: at [`CommitDurability::Immediate`] each waits for the disk; grouped, the next
     /// one starts the first group under the new bounds. No transaction runs under two
     /// settings: the change waits for the one in flight, and the next begins once it took
-    /// effect. The same setting again is that one flush. The grouped open mark
+    /// effect. It waits a bounded number of commits, whatever the writers do once it asked: the
+    /// one holding the writer turn and the prompt calls already waiting (it takes the turn in
+    /// the prompt lane, `fair.rs`). The same setting again is that one flush. The grouped open mark
     /// (`seq_floor.rs`) is set in that commit when the store starts grouping, so an abrupt stop
     /// after it is a recovery, and removed when it stops, as a clean close would. Refused
     /// [`StoreError::Recovering`] while a commit that failed at the disk waits for the reopen
@@ -2527,20 +2655,33 @@ impl DocStore {
                 .unwrap_or_else(std::sync::PoisonError::into_inner) = commit;
             return Ok(());
         }
-        // the plant: an ordinary commit, the group left waiting
-        let w = if crate::beta_plant::planted("durability-switch-skips-flush") {
-            self.begin_write()?
-        } else {
-            self.begin_write_durable()?
+        // The switch takes the writer turn in the prompt lane (`fair.rs`): handed the turn ahead
+        // of agents, and among prompt callers in arrival order, so it runs after at most the
+        // commit holding the turn and the prompt calls already waiting when it asked, whatever
+        // the writers do after. In its caller's lane (an agent's, as the host's calls usually
+        // are) three people typing back to back keep a prompt waiter queued at every release,
+        // and the switch waited without bound. The plant `durability-switch-agent-lane` takes
+        // it in the caller's lane again.
+        let switch = || -> Result<(), StoreError> {
+            // the plant: an ordinary commit, the group left waiting
+            let w = if crate::beta_plant::planted("durability-switch-skips-flush") {
+                self.begin_write()?
+            } else {
+                self.begin_write_durable()?
+            };
+            seq_floor::switched(&w, self.commit_durability(), commit)?;
+            w.commit_then(|| {
+                *self
+                    .commit_now
+                    .write()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) = commit;
+            })?;
+            Ok(())
         };
-        seq_floor::switched(&w, self.commit_durability(), commit)?;
-        w.commit_then(|| {
-            *self
-                .commit_now
-                .write()
-                .unwrap_or_else(std::sync::PoisonError::into_inner) = commit;
-        })?;
-        Ok(())
+        if crate::beta_plant::planted("durability-switch-agent-lane") {
+            return switch();
+        }
+        crate::fair::in_prompt_lane(switch)
     }
 
     /// Open (or create) the store at `path`, with [`StoreSettings::DEFAULT`]
@@ -3396,7 +3537,7 @@ impl DocStore {
         versions: &[Version],
         meta: &DocMeta,
         synced: &SyncState,
-        native: Option<(&history::GensKeyOf, &[&[u8]])>,
+        native: Option<(&history::GensKeyOf, &history::NativeGenOf, &[&[u8]])>,
     ) -> Result<(Vec<Seq>, Option<history::NativeGenOf>), StoreError> {
         let w = self.begin_write()?;
         let seqs = self.append_in(&w, id, entries)?;
@@ -3793,6 +3934,8 @@ pub(crate) mod plant {
 
 #[cfg(test)]
 mod cache_tests;
+#[cfg(test)]
+pub(crate) mod engine_switch_tests;
 #[cfg(test)]
 mod features_tests;
 #[cfg(test)]

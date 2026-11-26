@@ -84,6 +84,27 @@ pub fn dumps(v: &Value, indent: Option<usize>) -> String {
     out
 }
 
+/// `json.dumps(v, sort_keys=True)`: one line, every object's keys in order.
+pub fn dumps_sorted(v: &Value) -> String {
+    dumps(&sorted(v), None)
+}
+
+fn sorted(v: &Value) -> Value {
+    match v {
+        Value::Array(a) => Value::Array(a.iter().map(sorted).collect()),
+        Value::Object(o) => {
+            let mut keys: Vec<&String> = o.keys().collect();
+            keys.sort();
+            Value::Object(
+                keys.into_iter()
+                    .map(|k| (k.clone(), sorted(&o[k])))
+                    .collect(),
+            )
+        }
+        x => x.clone(),
+    }
+}
+
 fn write(v: &Value, indent: Option<usize>, level: usize, out: &mut String) {
     match v {
         Value::Null => out.push_str("null"),

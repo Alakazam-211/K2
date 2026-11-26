@@ -11,7 +11,7 @@
 #   say:   edit verbs: stdout (patch's report)
 #   exit:  exit code
 #   err:   for exit 2: unsupported | refused | usage | limit
-#   gnu:   same (default): the expected output is GNU's, and scripts/gnu-parity.py checks
+#   gnu:   same (default): the expected output is GNU's, and `mpc-tools gnu-parity` checks
 #          it against the real tools on Linux; k2: K2-specific behaviour (verbs GNU
 #          doesn't have, refusals, all-or-nothing patch, exit 2 for usage errors where GNU
 #          uses 1, line tools on CRLF text), not compared.

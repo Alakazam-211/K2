@@ -10,7 +10,8 @@
 //! Plants (`MPC_BETA_PLANT`, `crate::beta_plant`), one per run, each caught at its row's assert:
 //! `beta-gate-open`, `create-ignores-engine`, `native-commit-drops-writers`,
 //! `replica-stores-engine-state`, `text-cap-off`, `beta-limits-changed`, `sync-path-open`,
-//! `yjs-decoded-as-native`, `copy-via-yrs`.
+//! `yjs-decoded-as-native`, `copy-via-yrs`, `erasure-stale-member-index`, `purge-skips-recover`,
+//! `native-commit-skips-recover`.
 
 use std::fs;
 use std::path::PathBuf;
@@ -25,6 +26,8 @@ use crate::tools::session_exit;
 
 struct H {
     now: AtomicU64,
+    /// Every audit event the sessions raised, in order.
+    events: std::sync::Mutex<Vec<AuditEvent>>,
 }
 
 impl Host for H {
@@ -34,7 +37,9 @@ impl Host for H {
     fn now_ms(&self) -> u64 {
         self.now.load(Ordering::SeqCst)
     }
-    fn on_event(&self, _: &AuditEvent) {}
+    fn on_event(&self, ev: &AuditEvent) {
+        self.events.lock().unwrap().push(ev.clone());
+    }
 }
 
 /// The text pack, with a file limit above the native engine's live-text cap, so the cap (not
@@ -120,6 +125,7 @@ fn fx_with(tag: &str, c: Config, blobs: bool) -> Fx {
     let store = Arc::new(DocStore::open(dir.join("docs.redb")).unwrap());
     let host = Arc::new(H {
         now: AtomicU64::new(1_000_000),
+        events: std::sync::Mutex::new(Vec::new()),
     });
     let mut mgr = manager(&store, &host, c.clone());
     if blobs {
@@ -423,7 +429,7 @@ fn person_writer_rows_ride_the_commit() {
     assert_eq!(exercised, cols().len());
 }
 
-/// The verbs K2 uses, with a person and an agent on one doc, end at the same text on both
+/// The verbs a host uses, with a person and an agent on one doc, end at the same text on both
 /// engines: live edits at a base (rebased past the other's), an agent's `write --base` merged
 /// with a person's edit since, undo per participant (each undoes only its own change), redo, a
 /// revert by the change's author, a restore of a version, and a reader's change events, which
@@ -526,40 +532,110 @@ fn the_verbs_end_alike_on_both_engines() {
 }
 
 /// Blame's sampled check (every blame, here) runs on a copy of the doc on its own engine, off
-/// the session's lock, and finds the kept map sound. A native doc's copy is built outside the
-/// engine's single-writer mode (a relay-built doc no store holds).
-/// `MPC_MPCE_PLANT=copier-in-mode` (the copy made in the mode, whose relay the engine refuses)
-/// fails at the sampled blame.
+/// the session's lock, and finds the kept map sound. A native doc's copy is its records loaded
+/// again by the engine, in the single-writer mode (v0.25: no relay, no admission).
 #[test]
 fn the_blame_check_copies_on_the_docs_engine() {
-    under_copier_plant(blame_check_copies_row);
-}
-
-fn under_copier_plant(f: fn()) {
-    f();
-}
-
-fn blame_check_copies_row() {
     for col in cols() {
-        let f = fx(
-            "blame",
-            Config {
-                blame_check_every: 1,
-                ..config(true)
-            },
-        );
+        let f = fx("blame", every_blame_checked());
         let k = key("a.md");
         let s = f.make(&k, b"one\ntwo\n", col);
         let p = s.join(person("ann"), Stay::Held).unwrap();
         let a = s.join(agent("bot"), Stay::Held).unwrap();
         edit(&s, a.conn, vec![ins(4, "bot\n")]);
         edit(&s, p.conn, vec![ins(0, "ann ")]);
+        let loads = copy_loads();
         for _ in 0..3 {
             let b = s.blame(p.conn, ROOT, None);
             assert!(b.is_ok(), "row {col:?}: a sampled blame: {b:?}");
         }
         let checks = s.blame_checks_for_tests().unwrap();
         assert!(checks >= 2, "row {col:?}: the check ran ({checks})");
+        if col.native() {
+            assert_eq!(
+                copy_loads() - loads,
+                checks,
+                "row {col:?}: each check loaded a copy from the records"
+            );
+        }
+        assert!(f.audit(is_blame_check_event).is_empty(), "row {col:?}");
+    }
+}
+
+/// Every blame sampled for the check.
+fn every_blame_checked() -> Config {
+    Config {
+        blame_check_every: 1,
+        ..config(true)
+    }
+}
+
+/// Blame's check events: a mismatch, or a copy the check couldn't make.
+fn is_blame_check_event(ev: &AuditEvent) -> bool {
+    matches!(
+        ev,
+        AuditEvent::ProvenanceMismatch { .. } | AuditEvent::BlameCheckRefused { .. }
+    )
+}
+
+impl Fx {
+    /// The audit events raised so far that `keep` keeps.
+    fn audit(&self, keep: impl Fn(&AuditEvent) -> bool) -> Vec<AuditEvent> {
+        let all = self.host.events.lock().unwrap();
+        all.iter().filter(|e| keep(e)).cloned().collect()
+    }
+}
+
+/// Copies of native docs loaded on this thread for blame's check (0 without the engine).
+fn copy_loads() -> u64 {
+    0
+}
+
+/// A planted blame divergence on every engine (restored-as-restorer: the kept map names the
+/// restorer as the restored text's root): the sampled check reports it
+/// ([`AuditEvent::ProvenanceMismatch`]) and serves the rebuild, on the native engine as on Yrs.
+#[test]
+fn the_blame_check_catches_a_planted_divergence() {
+    use crate::differential::{with_prov_mutant, ProvMutant};
+    for col in cols() {
+        let f = fx("blame-mutant", every_blame_checked());
+        let k = key("a.md");
+        let s = f.make(&k, b"", col);
+        let p = s.join(person("ann"), Stay::Held).unwrap();
+        with_prov_mutant(ProvMutant::RestoredAsRestorer, || {
+            edit(&s, p.conn, vec![ins(0, "ann wrote this\n")]);
+            // the first blame builds the map (cold): exact, and not sampled
+            let b1 = s.blame(p.conn, ROOT, None).unwrap();
+            assert_eq!(b1.lines[0].author, "ann", "row {col:?}");
+            let end = text(&s, p.conn).find('\n').unwrap() + 1;
+            edit(
+                &s,
+                p.conn,
+                vec![Hunk {
+                    start: 0,
+                    end,
+                    insert: String::new(),
+                }],
+            );
+            s.undo(p.conn, 1).unwrap();
+            // sampled: the planted map is found and the rebuild served
+            let b2 = s.blame(p.conn, ROOT, None).unwrap();
+            assert_eq!(
+                b2.lines[0].restored_by.as_deref(),
+                Some("ann"),
+                "row {col:?}: the rebuild is served"
+            );
+            assert_eq!(b2, s.blame_rebuilt_for_tests(ROOT, None).unwrap());
+        });
+        let m = f.audit(|e| matches!(e, AuditEvent::ProvenanceMismatch { .. }));
+        assert_eq!(
+            m.len(),
+            1,
+            "row {col:?}: the planted divergence is reported: {m:?}"
+        );
+        assert!(f
+            .audit(|e| matches!(e, AuditEvent::BlameCheckRefused { .. }))
+            .is_empty());
     }
 }
 
@@ -1063,7 +1139,7 @@ fn a_hosts_cut_cadence_reaches_its_native_docs() {
 /// purge is one change, logged as a change of no text by the owner (the version moves by one;
 /// on Yrs it doesn't), and the doc reopens after a restart with its live text. A second purge,
 /// with nothing deleted since, adds no change.
-/// `MPC_MPCE_PLANT=purge-leaves-deleted` (the engine erases no deleted element) fails at the
+/// `MPC_ADAPTER_PLANT=purge-leaves-deleted` (the engine erases no deleted element) fails at the
 /// records' assert.
 #[test]
 fn an_owners_purge_erases_a_native_docs_history() {
@@ -1119,6 +1195,152 @@ fn an_owners_purge_erases_a_native_docs_history() {
         }
         assert_eq!(exercised, cols().len());
     });
+}
+
+// ---------------------------------------------------------------------------------------------
+// Erasing a participant
+
+/// The erased person's pid (their name too: [`person`] names a participant by it) and the two
+/// runs they type, each a needle for the store file's scan. No 8-byte window of one is in the
+/// kept text, the other pids or the pseudonym.
+const GONE: &str = "gone-5d2e8a";
+const RUN_ONE: &str = "first run of theirs, 3f9c1a7e\n";
+const RUN_TWO: &str = "second run of theirs, b62d04c9\n";
+const PSEUDONYM: &str = "anon-71";
+
+/// Which of `needles` the whole store file holds, whole or by any 8-byte window (the store's
+/// own scan of its file).
+fn in_store(f: &Fx, needles: &[&str]) -> Vec<usize> {
+    let b: Vec<&[u8]> = needles.iter().map(|s| s.as_bytes()).collect();
+    let mut v: Vec<usize> = f
+        .store
+        .scan_for(&b)
+        .unwrap()
+        .iter()
+        .map(|x| x.needle)
+        .collect();
+    v.sort_unstable();
+    v.dedup();
+    v
+}
+
+/// One erasure on `col`'s engine: the erased person joins first and types two runs; the owner
+/// joins after them and, with `bystander`, an agent after the owner, which adds a line of its
+/// own; the owner deletes both runs and erases the person. The erasure runs; the person's
+/// connection is gone; the live text stays; on the native engine the erasure is one change,
+/// logged under the owner who erased (their pid and surface), on Yrs no change; and the whole
+/// store file then holds no byte of either run or of the person's name, which it held before
+/// (the control).
+fn erase_row(col: Col, bystander: bool) {
+    let f = fx("erase", config(true));
+    let k = key("a.md");
+    let s = f.make(&k, b"keep\n", col);
+    let gone = s.join(person(GONE), Stay::Held).unwrap();
+    let own = s.join(person("own"), Stay::Held).unwrap();
+    let ed = bystander.then(|| s.join(agent("ed"), Stay::Held).unwrap());
+    let runs = RUN_ONE.len() + RUN_TWO.len();
+    edit(&s, gone.conn, vec![ins(5, RUN_ONE)]);
+    edit(&s, gone.conn, vec![ins(5 + RUN_ONE.len(), RUN_TWO)]);
+    let mut kept = String::from("keep\n");
+    if let Some(ed) = &ed {
+        edit(&s, ed.conn, vec![ins(5 + runs, "ed's line\n")]);
+        kept.push_str("ed's line\n");
+    }
+    edit(
+        &s,
+        own.conn,
+        vec![Hunk {
+            start: 5,
+            end: 5 + runs,
+            insert: String::new(),
+        }],
+    );
+    assert_eq!(
+        text(&s, own.conn),
+        kept,
+        "control: row {col:?}: the owner deleted both runs"
+    );
+    assert_eq!(
+        in_store(&f, &[RUN_ONE, RUN_TWO, GONE]),
+        vec![0, 1, 2],
+        "control: row {col:?}: the store file holds both runs and the name before the erasure"
+    );
+    let v = s.read(own.conn).unwrap().version;
+    let out = s.purge(
+        own.conn,
+        PurgeRequest::new(PurgeScope::Participant {
+            pid: GONE.into(),
+            pseudonym: PSEUDONYM.into(),
+        }),
+    );
+    assert!(
+        out.is_ok(),
+        "row {col:?}: the owner's erasure runs: {:?}",
+        out.err()
+    );
+    assert!(
+        s.touch(gone.conn).is_err(),
+        "row {col:?}: the erased person's connection was removed"
+    );
+    assert_eq!(
+        s.read(own.conn).unwrap().version,
+        v + u64::from(col.native()),
+        "row {col:?}: on the native engine the erasure is one change, on Yrs none"
+    );
+    if col.native() {
+        let newest = s
+            .log(own.conn, &LogQuery::default())
+            .unwrap()
+            .into_iter()
+            .find_map(|i| match i {
+                LogItem::Change { info, .. } => Some(info),
+                _ => None,
+            })
+            .expect("control: the log lists changes");
+        assert_eq!(
+            (newest.seq, newest.author.as_str(), newest.via.as_str()),
+            (v + 1, "own", "tab"),
+            "row {col:?}: the erasure's change names the owner who erased"
+        );
+    }
+    assert_eq!(text(&s, own.conn), kept, "row {col:?}: the live text stays");
+    assert_eq!(
+        in_store(&f, &[RUN_ONE, RUN_TWO, GONE]),
+        Vec::<usize>::new(),
+        "row {col:?}: the store file holds no byte of the erased person's runs or name"
+    );
+    if let Some(ed) = ed {
+        assert!(s.touch(ed.conn).is_ok(), "row {col:?}: the bystander stays");
+    }
+}
+
+/// An owner erases a person who joined before them, on each engine ([`erase_row`]): the
+/// erasure removes the person's connection, which moves the owner's place among the members,
+/// and runs to the end on both engines all the same, leaving no byte of the person's runs or
+/// name in the store file.
+#[test]
+fn an_erasure_of_a_person_who_joined_before_the_owner_runs() {
+    let mut exercised = 0;
+    for col in cols() {
+        erase_row(col, false);
+        exercised += 1;
+    }
+    assert_eq!(exercised, cols().len());
+}
+
+/// As [`an_erasure_of_a_person_who_joined_before_the_owner_runs`], with an agent that joined
+/// after the owner and wrote: the erasure moves the agent into the owner's old place among the
+/// members, and the native engine's erasure is still logged under the owner who erased, never
+/// the agent. `MPC_BETA_PLANT=erasure-stale-member-index` (the owner's place from before the
+/// erasure) fails at the attribution's assert.
+#[test]
+fn an_erasure_is_logged_under_the_owner_who_erased() {
+    let mut exercised = 0;
+    for col in cols() {
+        erase_row(col, true);
+        exercised += 1;
+    }
+    assert_eq!(exercised, cols().len());
 }
 
 // ---------------------------------------------------------------------------------------------

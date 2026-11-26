@@ -1010,10 +1010,10 @@ fn a_merged_sort_is_a_minimal_set_of_moves() {
 
 // ---- the pinned Yrs deviations (CSV seam design §5.3) ----
 //
-// `mlist.move_lww`, `mlist.yata_separating_case`, `map.lww`, `table.cell_lww`,
-// `map.delete_vs_set` and `map.steady_bounded` are conformance rules now, in the kit Doc's
-// `KNOWN_DEVIATIONS` (`crate::conformance`), each asserted to still happen by the generic
-// suite (`crates/conformance`, `tests/structured.rs`).
+// `mlist.move_lww`, `mlist.yata_separating_case`, `mlist.drop_key_retired`, `map.lww`,
+// `table.cell_lww`, `map.delete_vs_set` and `map.steady_bounded` are conformance rules now, in
+// the kit Doc's `KNOWN_DEVIATIONS` (`crate::conformance`), each asserted to still happen by
+// the generic suite (`crates/conformance`, `tests/structured.rs`).
 
 /// `map.steady_bounded` (memory O(1) in overwrites of one key) deviates in memory,
 /// live and after a reload (pinned in the conformance suite, `k2-mpc-conformance`, which

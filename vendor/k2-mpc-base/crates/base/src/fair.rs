@@ -72,6 +72,21 @@ thread_local! {
     static HELD: RefCell<Vec<Arc<AtomicUsize>>> = const { RefCell::new(Vec::new()) };
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Test builds: how many calls a lock let in between this thread's last call asking for it
+    /// and that call going in (its own not counted).
+    static LAST_WAIT: Cell<u64> = const { Cell::new(0) };
+}
+
+/// Test builds: how many calls the lock this thread took last let in between its asking and its
+/// going in: for the store's writer turn, the commits made while it waited. Counted in the
+/// queue, in the same step as the call's arrival and its admission: no clock.
+#[cfg(test)]
+pub(crate) fn last_wait_for_tests() -> u64 {
+    LAST_WAIT.with(Cell::get)
+}
+
 /// The calling thread's lane now.
 pub(crate) fn current_lane() -> Lane {
     LANE.with(Cell::get)
@@ -203,6 +218,8 @@ struct Queue {
     handed_prompt: bool,
     /// The waiter woken to compete for a free lock, until it runs.
     woken: Option<u64>,
+    /// How many calls were let in so far (each a turn: a store commit for the store's lock).
+    admitted: u64,
 }
 
 struct Waiter {
@@ -250,6 +267,7 @@ impl Queue {
     /// overtaken once more.
     fn take(&mut self, a: u64) {
         self.held = true;
+        self.admitted += 1;
         for w in self.waiting.iter_mut().filter(|w| w.arrival < a) {
             w.overtaken = w.overtaken.saturating_add(1);
         }
@@ -341,6 +359,7 @@ impl<T> FairMutex<T> {
                 handed: None,
                 handed_prompt: false,
                 woken: None,
+                admitted: 0,
             }),
             data: Mutex::new(data),
             #[cfg(test)]
@@ -405,6 +424,9 @@ impl<T> FairMutex<T> {
         let mut q = self.queue();
         let me = q.next;
         q.next += 1;
+        // test builds: the calls let in before this one asked (`last_wait_for_tests`)
+        #[cfg(test)]
+        let seen = q.admitted;
         // test builds: numbered in the same step as it joins the queue; counted as let in
         // after the lock is held, in the lane it was let in by
         #[cfg(test)]
@@ -470,6 +492,8 @@ impl<T> FairMutex<T> {
                 self.prompt_waiting.fetch_sub(1, Ordering::Relaxed);
             }
         }
+        #[cfg(test)]
+        LAST_WAIT.with(|w| w.set(q.admitted - seen - 1));
         drop(q);
         let g = self.guard(true, lane);
         #[cfg(test)]

@@ -131,6 +131,45 @@ pub enum SessionError {
     /// engine open whatever the switch says. `MPC-E167` `native_beta_off`. Exit 2.
     #[error("the native engine (a Beta) is off on this host: a new doc can't be made on it")]
     NativeBetaOff,
+    /// A doc's engine switch can't run now (`why`: another live instance holds the doc, its
+    /// cut or purge is running, or its file couldn't be written): nothing changed and nothing
+    /// closed. `MPC-E191` `engine_switch_busy`. Exit 1: retry.
+    #[error("this doc's engine can't be switched now: {why}; nothing changed")]
+    EngineSwitchBusy { why: String },
+    /// A doc's engine switch was checked and found a difference (`check`; `root`, the root
+    /// that differed, when the check is per root): it was undone, and the doc is on its old
+    /// engine, whole. Never content in the details. `MPC-E192` `engine_switch_mismatch`.
+    /// Exit 2.
+    #[error(
+        "the engine switch was checked and found a difference ({}); nothing changed",
+        check.as_str()
+    )]
+    EngineSwitchMismatch {
+        check: crate::store::SwitchCheck,
+        root: Option<String>,
+    },
+    /// A switch, while the doc's last switch is pending (its old copy kept until its owner
+    /// confirms or reverts it): nothing changed. `MPC-E193` `engine_switch_pending`. Exit 2.
+    #[error("this doc's last engine switch isn't confirmed yet: confirm it or revert it first")]
+    EngineSwitchPending,
+    /// A revert, with no switch pending for the doc: nothing changed. `MPC-E194`
+    /// `engine_switch_none_pending`. Exit 2.
+    #[error("this doc has no engine switch to revert")]
+    EngineSwitchNonePending,
+    /// A revert whose old copy is on the native engine, on a build without it: nothing
+    /// changed (the switch can be confirmed here). `MPC-E195` `engine_switch_needs_engine`.
+    /// Exit 6, as [`SessionError::NativeEngineMissing`].
+    #[error(
+        "this doc's old copy is on the native engine (format {stored_format}), which this \
+         build doesn't have: it can't be reverted here"
+    )]
+    EngineSwitchNeedsEngine { stored: String, stored_format: u32 },
+    /// A switch to the native engine (a Beta) while the Beta is off
+    /// ([`super::Config::native_beta`]): nothing changed. A switch back to the standard engine
+    /// is never refused for it. `MPC-E196` `engine_switch_beta_off`. Exit 2, as
+    /// [`SessionError::NativeBetaOff`].
+    #[error("the native engine (a Beta) is off on this host: a doc can't be switched to it")]
+    EngineSwitchBetaOff,
     /// A change would grow a doc on the native engine (a Beta) past its live-text cap: its
     /// text roots together over the engine's per-change string limit (`string_bytes_per_op`,
     /// 4 MiB at the engine's default limits, which the kit never changes). Nothing applied,
@@ -141,6 +180,20 @@ pub enum SessionError {
          cap"
     )]
     NativeTextCap {
+        limit: usize,
+        /// What the change would have made it.
+        would_be: usize,
+    },
+    /// A change would make the file a live doc writes back larger than its pack opens live
+    /// ([`super::Pack::max_file_bytes`]), measured as the write-back writes it: the doc's text
+    /// with its own byte-order mark and line endings. Nothing applied, and nothing already in
+    /// the doc is dropped; a change that doesn't grow the doc is never refused. The same rule on
+    /// either engine. `MPC-E910` `live_file_cap`. Exit 2.
+    #[error(
+        "this doc's file would be {would_be} bytes, past the {limit} bytes this file type can be \
+         to edit it live"
+    )]
+    LiveFileCap {
         limit: usize,
         /// What the change would have made it.
         would_be: usize,
@@ -170,7 +223,8 @@ pub enum SessionError {
     #[error("bad approval: {0}")]
     BadApproval(String),
     /// [`super::SessionManager::open_file`] / [`super::Session::file_moved`]: the path isn't
-    /// a regular file inside the root (a folder, a symlink resolving outside it...).
+    /// a regular file inside the root (a folder, a link on its path below the root: never
+    /// followed, wherever it points...).
     #[error("bad path: {0}")]
     BadPath(String),
     /// Refused for now, not for good: `approvals_backlog` (too many pending on-behalf
@@ -466,7 +520,10 @@ pub enum SessionError {
     Doc(#[from] DocError),
     /// A store error. A native doc's refusal on a build without the native engine
     /// ([`StoreError::NativeEngineMissing`]) is never this: it converts to
-    /// [`SessionError::NativeEngineMissing`], so a host matches it as its own.
+    /// [`SessionError::NativeEngineMissing`], so a host matches it as its own. Nor is an engine
+    /// switch's refusal at the store ([`StoreError::SwitchPending`],
+    /// [`StoreError::SwitchNonePending`], [`StoreError::SwitchNeedsEngine`]): each converts to
+    /// the session's own.
     #[error(transparent)]
     Store(StoreError),
     #[error(transparent)]
@@ -660,6 +717,20 @@ impl From<StoreError> for SessionError {
                 stored,
                 stored_format,
             } => SessionError::NativeEngineMissing {
+                stored,
+                stored_format,
+            },
+            // a doc's engine switch, refused at the store: as the session's own
+            StoreError::SwitchPending { .. } => SessionError::EngineSwitchPending,
+            StoreError::SwitchNonePending { .. } => SessionError::EngineSwitchNonePending,
+            StoreError::SwitchSaltMade { .. } => SessionError::EngineSwitchBusy {
+                why: crate::errors::SALT_MADE_WHY.to_owned(),
+            },
+            StoreError::SwitchNeedsEngine {
+                stored,
+                stored_format,
+                ..
+            } => SessionError::EngineSwitchNeedsEngine {
                 stored,
                 stored_format,
             },

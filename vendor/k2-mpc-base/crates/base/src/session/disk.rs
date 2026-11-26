@@ -2,13 +2,15 @@
 //! the host reports events ([`super::Session::file_changed`]) and drives a stat backup
 //! ([`super::SessionManager::tick`]). The merge logic is in `live.rs`.
 
-use std::fs::{self, File, Metadata, OpenOptions};
+use std::ffi::OsString;
+use std::fs::{self, File, Metadata};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::store::Seq;
 
+use super::beneath::{self, Beneath, Kind, Refusal};
 use super::pack::Declined;
 
 /// Where the file stands with the doc. Part of [`super::Status`].
@@ -92,17 +94,12 @@ pub fn file_identity(path: &Path) -> io::Result<Option<FileIdentity>> {
     Ok(FileStat::of(&fs::metadata(path)?).identity())
 }
 
-/// How many names (hard links) the file has: 1 where the platform doesn't say.
-pub(crate) fn link_count(m: &fs::Metadata) -> u64 {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        m.nlink()
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = m;
-        1
+/// The identity of the file a session syncs with, looked at beneath its root (no link followed):
+/// `None` when it isn't a regular file there, or where the platform has none.
+pub(crate) fn identity_beneath(path: &Path, root: &Path) -> Option<FileIdentity> {
+    match probe(path, root) {
+        Ok(Probe::File { stat, .. }) => stat.identity(),
+        _ => None,
     }
 }
 
@@ -219,9 +216,24 @@ impl FileStat {
         (b.len() == at + 16).then_some(s)
     }
 
+    /// The size in bytes.
+    pub(crate) fn size(&self) -> u64 {
+        self.len
+    }
+
     /// The modification time in ms since the Unix epoch.
     pub(crate) fn mtime_ms(&self) -> Option<u64> {
         self.mtime_ns.map(|n| (n / 1_000_000) as u64)
+    }
+
+    /// A stat taken beneath a root (`beneath.rs`): the same fields as [`FileStat::of`]'s.
+    pub(crate) fn of_stat(s: &beneath::Stat) -> Self {
+        Self {
+            len: s.len,
+            mtime_ns: s.mtime_ns,
+            ino: s.ino,
+            dev: s.dev,
+        }
     }
 
     pub(crate) fn of(m: &Metadata) -> Self {
@@ -245,47 +257,93 @@ impl FileStat {
     }
 }
 
-/// What is at a session's path now.
+/// What is at a session's path now, looked at beneath its root (`beneath.rs`: no link
+/// followed, nothing opened).
 pub(crate) enum Probe {
-    /// A regular file, at `real` (symlinks resolved) inside the root, with its number of
-    /// names (hard links).
+    /// A regular file, at `real` inside the root (the root joined with the names below it:
+    /// no link on the way), with its number of names (hard links).
     File {
         real: PathBuf,
         stat: FileStat,
         links: u64,
     },
-    /// Nothing there (or a dangling symlink).
+    /// Nothing there (or a folder on the way is missing).
     Missing,
-    /// Something that isn't a regular file (a folder, a device, a pipe).
+    /// Something that isn't a regular file (a folder, a device, a pipe), or a folder on the way
+    /// that isn't one.
     NotFile,
-    /// A symlink resolving outside the root.
-    Outside(PathBuf),
+    /// A link (a symlink; on Windows any reparse point) at a component below the root, wherever
+    /// it points: never followed.
+    Link,
+    /// Not under the root.
+    Outside,
 }
 
-/// Look at `path` without reading it. `root` must be canonical.
+impl From<Refusal> for Probe {
+    fn from(r: Refusal) -> Self {
+        match r {
+            Refusal::Missing => Probe::Missing,
+            Refusal::NotFile => Probe::NotFile,
+            Refusal::Link => Probe::Link,
+            Refusal::Outside => Probe::Outside,
+        }
+    }
+}
+
+/// `path` under `root` (canonical), or what refuses it.
+fn beneath_of(path: &Path, root: &Path) -> Result<Beneath, Probe> {
+    Beneath::new(root, path).map_err(Probe::from)
+}
+
+/// Look at `path` without opening it. `root` must be canonical.
 pub(crate) fn probe(path: &Path, root: &Path) -> io::Result<Probe> {
-    match fs::symlink_metadata(path) {
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Probe::Missing),
-        Err(e) => return Err(e),
-        Ok(_) => {}
-    }
-    let real = match fs::canonicalize(path) {
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Probe::Missing),
-        Err(e) => return Err(e),
-        Ok(r) => r,
+    let at = match beneath_of(path, root) {
+        Ok(at) => at,
+        Err(p) => return Ok(p),
     };
-    if !real.starts_with(root) {
-        return Ok(Probe::Outside(real));
-    }
-    let m = fs::metadata(&real)?;
-    if !m.is_file() {
-        return Ok(Probe::NotFile);
-    }
-    Ok(Probe::File {
-        stat: FileStat::of(&m),
-        links: link_count(&m),
-        real,
+    Ok(match beneath::stat(&at)? {
+        Err(r) => r.into(),
+        Ok(s) if s.kind == Kind::Link => Probe::Link,
+        Ok(s) if s.kind != Kind::File => Probe::NotFile,
+        Ok(s) => Probe::File {
+            real: at.path(),
+            stat: FileStat::of_stat(&s),
+            links: s.nlink,
+        },
     })
+}
+
+/// A file opened for reading beneath its root: the handle, the handle's own stat and number
+/// of names, and its path (`Probe::File`'s `real`).
+pub(crate) struct Opened {
+    pub file: File,
+    pub stat: FileStat,
+    pub links: u64,
+    pub real: PathBuf,
+}
+
+/// Open the file at `path` for reading, beneath `root` (canonical): no link followed at any
+/// component, a link anywhere below the root refused (`Probe::Link`), anything but a regular
+/// file refused unopened. Everything after (the read, the stat, the hash) goes through the
+/// handle, so the file can't be swapped under it.
+pub(crate) fn open(path: &Path, root: &Path) -> io::Result<Result<Opened, Probe>> {
+    #[cfg(test)]
+    hook::fire(hook::Use::Read);
+    let at = match beneath_of(path, root) {
+        Ok(at) => at,
+        Err(p) => return Ok(Err(p)),
+    };
+    Ok(open_at(&at)?.map(|(file, s)| Opened {
+        file,
+        stat: FileStat::of_stat(&s),
+        links: s.nlink,
+        real: at.path(),
+    }))
+}
+
+/// [`open`] at `at`.
+fn open_at(at: &Beneath) -> io::Result<Result<(File, beneath::Stat), Probe>> {
+    Ok(beneath::open_file(at)?.map_err(Probe::from))
 }
 
 /// A file's bytes, with the stat taken from the open handle (so it matches what was read
@@ -295,18 +353,28 @@ pub(crate) enum ReadFile {
     TooLarge(u64),
 }
 
-pub(crate) fn read(real: &Path, max: u64) -> io::Result<ReadFile> {
-    let mut f = File::open(real)?;
-    let stat = FileStat::of(&f.metadata()?);
+/// Read the opened file `f`, up to `max` bytes.
+pub(crate) fn read(f: &mut Opened, max: u64) -> io::Result<ReadFile> {
+    let stat = f.stat;
     if stat.len > max {
         return Ok(ReadFile::TooLarge(stat.len));
     }
     let mut buf = Vec::with_capacity(stat.len as usize);
-    Read::by_ref(&mut f).take(max + 1).read_to_end(&mut buf)?;
+    Read::by_ref(&mut f.file)
+        .take(max + 1)
+        .read_to_end(&mut buf)?;
     if buf.len() as u64 > max {
         return Ok(ReadFile::TooLarge(buf.len() as u64));
     }
     Ok(ReadFile::Bytes(buf, stat))
+}
+
+/// [`open`], then [`read`]: the file's bytes, or what refused it.
+pub(crate) fn open_read(path: &Path, root: &Path, max: u64) -> io::Result<Result<ReadFile, Probe>> {
+    match open(path, root)? {
+        Ok(mut f) => read(&mut f, max).map(Ok),
+        Err(p) => Ok(Err(p)),
+    }
 }
 
 const TEMP_MARK: &str = ".~mp";
@@ -321,78 +389,176 @@ fn temp_prefix(name: &str) -> String {
     format!(".{name}{TEMP_MARK}")
 }
 
-/// Remove write-back temp files a crash left beside `real`. Best effort.
-pub(crate) fn clean_temps(real: &Path) {
-    let (Some(dir), Some(name)) = (real.parent(), real.file_name().and_then(|n| n.to_str())) else {
+/// Remove write-back temp files an interrupted write left beside the file at `path`, through
+/// its folder's handle beneath `root`. Best effort.
+pub(crate) fn clean_temps(path: &Path, root: &Path) {
+    let Ok(at) = Beneath::new(root, path) else {
+        return;
+    };
+    let Some(name) = at.name().and_then(|n| n.to_str()) else {
         return;
     };
     let prefix = temp_prefix(name);
-    let Ok(rd) = fs::read_dir(dir) else { return };
-    for e in rd.flatten() {
-        if let Some(n) = e.file_name().to_str() {
-            if n.starts_with(&prefix) && n.ends_with(".tmp") {
-                let _ = fs::remove_file(e.path());
-            }
-        }
-    }
+    let _ = beneath::remove_matching(&at.parent(), &|n| {
+        n.to_str()
+            .is_some_and(|n| n.starts_with(&prefix) && n.ends_with(".tmp"))
+    });
 }
 
-/// Write `bytes` to `real` atomically: a temp file in the same folder, the old file's
-/// permissions, fsync, rename over, fsync the folder. Readers see the old file or the new
-/// one, never a partial file. Returns the new file's stat, and an error from the final
-/// folder fsync, if any (the file is in place by then, so that is reported, not failed).
-pub(crate) fn atomic_write(real: &Path, bytes: &[u8]) -> io::Result<(FileStat, Option<io::Error>)> {
-    atomic_write_with(real, |f| f.write_all(bytes))
+/// A write that landed: the new file's stat, and an error from the final folder fsync, if any
+/// (the file is in place by then, so that is reported, not failed).
+pub(crate) type Wrote = (FileStat, Option<io::Error>);
+
+/// Write `bytes` to the file at `path` atomically, beneath `root` (canonical): a temp file in
+/// the same folder, the old file's permissions, fsync, rename over, fsync the folder, all
+/// through the folder's handle (`beneath::write_atomic`). Readers see the old file or the new
+/// one, never a partial file. A link at any component below the root, or a folder at the
+/// file's place, refuses it (`Err(Probe)`): nothing is written.
+pub(crate) fn atomic_write(
+    path: &Path,
+    root: &Path,
+    bytes: &[u8],
+) -> io::Result<Result<Wrote, Probe>> {
+    atomic_write_with(path, root, |f| f.write_all(bytes))
 }
 
 /// [`atomic_write`], with the content written by `fill` (streamed: a tier-0 blob is copied
 /// from the blob store, verified, without being held in memory). An error from `fill`
-/// removes the temp file and leaves `real` untouched.
+/// removes the temp file and leaves the file untouched.
 pub(crate) fn atomic_write_with(
-    real: &Path,
+    path: &Path,
+    root: &Path,
     fill: impl FnOnce(&mut File) -> io::Result<()>,
-) -> io::Result<(FileStat, Option<io::Error>)> {
+) -> io::Result<Result<Wrote, Probe>> {
+    match beneath_of(path, root) {
+        Ok(at) => atomic_write_at(&at, fill),
+        Err(p) => Ok(Err(p)),
+    }
+}
+
+/// [`atomic_write_with`] at `at` (a conflict copy: beneath the root, or in the host's own
+/// folder).
+pub(crate) fn atomic_write_at(
+    at: &Beneath,
+    fill: impl FnOnce(&mut File) -> io::Result<()>,
+) -> io::Result<Result<Wrote, Probe>> {
     static N: AtomicU64 = AtomicU64::new(0);
-    let dir = real
-        .parent()
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "path has no folder"))?;
-    let name = real
-        .file_name()
-        .and_then(|n| n.to_str())
+    #[cfg(test)]
+    hook::fire(hook::Use::Write);
+    let name = at
+        .name()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "path has no folder"))?
+        .to_str()
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "file name is not UTF-8"))?;
-    let perms = fs::metadata(real).ok().map(|m| m.permissions());
-    let (tmp, mut f) = loop {
-        let tmp = dir.join(format!(
-            "{}{}-{}.tmp",
-            temp_prefix(name),
+    let prefix = temp_prefix(name);
+    let temp = |_| {
+        OsString::from(format!(
+            "{prefix}{}-{}.tmp",
             std::process::id(),
             N.fetch_add(1, Ordering::Relaxed)
-        ));
-        match OpenOptions::new().write(true).create_new(true).open(&tmp) {
-            Ok(f) => break (tmp, f),
-            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
-            Err(e) => return Err(e),
-        }
+        ))
     };
-    let written = (|| {
-        fill(&mut f)?;
-        if let Some(p) = perms {
-            f.set_permissions(p)?;
-        }
-        f.sync_all()?;
-        let stat = FileStat::of(&f.metadata()?);
-        drop(f);
-        fs::rename(&tmp, real)?;
-        Ok(stat)
-    })();
-    match written {
-        Ok(stat) => {
-            let dir_sync = crate::hash::sync_dir(dir).err();
-            Ok((stat, dir_sync))
-        }
-        Err(e) => {
-            let _ = fs::remove_file(&tmp);
-            Err(e)
+    Ok(beneath::write_atomic(at, &temp, fill)?
+        .map(|(s, dir_sync)| (FileStat::of_stat(&s), dir_sync))
+        .map_err(Probe::from))
+}
+
+/// Where a conflict copy at `path` is opened: beneath `root` when it is under it, else in the
+/// host's own conflict folder (`Host::conflict_dir` outside the root), its folder taken as
+/// given and only the copy's own name below it.
+pub(crate) fn copy_at(path: &Path, root: &Path) -> Option<Beneath> {
+    match Beneath::new(root, path) {
+        Ok(at) => Some(at),
+        Err(_) => Some(Beneath::at_root(path.parent()?).child(path.file_name()?)),
+    }
+}
+
+/// The folder of the file at `path` as the kit addresses it beneath `root` (no link below the
+/// root, so the real folder); conflict copies recorded on its versions resolve against it.
+/// `None` when the path isn't under the root.
+pub(crate) fn folder_of(path: &Path, root: &Path) -> Option<PathBuf> {
+    Beneath::new(root, path).ok().map(|at| at.parent().path())
+}
+
+/// A recorded conflict copy as the kit finds it, never through a link.
+pub(crate) enum CopyLook {
+    /// Not there (or it can't be looked at).
+    Gone,
+    /// Something that isn't a regular file: a link (at its place or on its path), a folder.
+    Other,
+    /// A regular file: where it is, and its stat.
+    File(Beneath, beneath::Stat),
+}
+
+/// Look at the conflict copy at `path` ([`copy_at`]: beneath `root`, or in the host's folder).
+pub(crate) fn look_copy(path: &Path, root: &Path) -> CopyLook {
+    let Some(at) = copy_at(path, root) else {
+        return CopyLook::Gone;
+    };
+    match beneath::stat(&at) {
+        Ok(Ok(s)) if s.kind == Kind::File => CopyLook::File(at, s),
+        Ok(Err(Refusal::Missing)) | Err(_) => CopyLook::Gone,
+        Ok(_) => CopyLook::Other,
+    }
+}
+
+/// The copy at `at` opened for reading, when it is still the file `seen` describes (the same
+/// file, unchanged since it was looked at).
+pub(crate) fn open_copy(at: &Beneath, seen: &beneath::Stat) -> Option<File> {
+    match beneath::open_file(at) {
+        Ok(Ok((f, s))) if s == *seen => Some(f),
+        _ => None,
+    }
+}
+
+/// Remove the copy at `at` when it is still the file `seen` describes (never a link, never a
+/// file that changed or replaced it since); whether it was removed.
+pub(crate) fn remove_copy(at: &Beneath, seen: &beneath::Stat) -> bool {
+    matches!(beneath::remove_file(at, Some(seen)), Ok(Ok(true)))
+}
+
+/// Test builds only: a hook that runs once, on this thread, just before the next read or write
+/// of a file under a doc root that follows a check of its path (the rows that swap a folder for
+/// a link between the check and the use: `session/open_beneath_tests.rs`).
+#[cfg(test)]
+#[cfg_attr(not(unix), allow(dead_code))]
+pub(crate) mod hook {
+    use std::cell::RefCell;
+
+    /// The use a hook waits for.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub(crate) enum Use {
+        /// Opening the file to read it.
+        Read,
+        /// Writing the file (its temp file and the rename).
+        Write,
+    }
+
+    type Hook = (Use, Box<dyn FnOnce()>);
+
+    thread_local! {
+        static NEXT: RefCell<Option<Hook>> = const { RefCell::new(None) };
+    }
+
+    /// Run `f` once, just before this thread's next `at`.
+    pub(crate) fn before(at: Use, f: impl FnOnce() + 'static) {
+        NEXT.with(|n| *n.borrow_mut() = Some((at, Box::new(f))));
+    }
+
+    /// Run the hook waiting for `at`, if there is one.
+    pub(crate) fn fire(at: Use) {
+        let f = NEXT.with(|n| {
+            let mut n = n.borrow_mut();
+            match n.take() {
+                Some((u, f)) if u == at => Some(f),
+                other => {
+                    *n = other;
+                    None
+                }
+            }
+        });
+        if let Some(f) = f {
+            f();
         }
     }
 }

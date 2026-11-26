@@ -1,6 +1,6 @@
 {
   "kit": "k2-mpc-base",
-  "version": "0.24.0",
+  "version": "0.25.0",
   "error_ids": {
     "kit": "MPC-E",
     "engine": "MPCE-E",
@@ -1065,6 +1065,42 @@
       "status": "live"
     },
     {
+      "id": "MPC-E191",
+      "name": "engine_switch_busy",
+      "exit": 1,
+      "status": "live"
+    },
+    {
+      "id": "MPC-E192",
+      "name": "engine_switch_mismatch",
+      "exit": 2,
+      "status": "live"
+    },
+    {
+      "id": "MPC-E193",
+      "name": "engine_switch_pending",
+      "exit": 2,
+      "status": "live"
+    },
+    {
+      "id": "MPC-E194",
+      "name": "engine_switch_none_pending",
+      "exit": 2,
+      "status": "live"
+    },
+    {
+      "id": "MPC-E195",
+      "name": "engine_switch_needs_engine",
+      "exit": 6,
+      "status": "live"
+    },
+    {
+      "id": "MPC-E196",
+      "name": "engine_switch_beta_off",
+      "exit": 2,
+      "status": "live"
+    },
+    {
       "id": "MPC-E201",
       "name": "undo_conflict",
       "exit": 1,
@@ -1907,6 +1943,12 @@
     {
       "id": "MPC-E909",
       "name": "native_text_cap",
+      "exit": 2,
+      "status": "live"
+    },
+    {
+      "id": "MPC-E910",
+      "name": "live_file_cap",
       "exit": 2,
       "status": "live"
     },

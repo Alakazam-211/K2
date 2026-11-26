@@ -28,6 +28,7 @@ use std::io::Write as _;
 
 use super::*;
 use crate::blob::{BlobError, BlobId, BlobInfo, BlobStore};
+use crate::session::beneath::Beneath;
 use crate::session::tier0::{place_conflict_copy, resolve_copy, BlobPack};
 use crate::store::{
     BlobReason, BlobSync, BlobVersion, DemoteRows, DemotedChange, VersionId, BLOB_DOC_PACK,
@@ -84,9 +85,11 @@ impl Demotion {
     }
 }
 
-/// The file a demotion reconciles with: its resolved path, `None` when it is missing.
+/// The file a demotion reconciles with: its root, and the file opened beneath it for reading
+/// (`disk::open`), `None` when it is missing.
 pub(crate) struct DemoteFile {
-    pub real: Option<PathBuf>,
+    pub root: PathBuf,
+    pub file: Option<disk::Opened>,
 }
 
 /// The planted fault [`crate::differential::DemoteMutant::DropsUnwritten`].
@@ -127,6 +130,10 @@ impl Session {
         // a native doc doesn't move to tier 0 in the Beta: refused before anything is read
         if st.doc.is_native() && !crate::beta_plant::planted("native-demotes") {
             return Err(SessionError::NativeNoTier0 { verb: "demote" });
+        }
+        // a demotion would drop a pending engine switch's old copy: confirm or revert it first
+        if self.switch_pending(st)? {
+            return Err(SessionError::EngineSwitchPending);
         }
         if self.structured || self.pack.wants_carrier() {
             return Err(SessionError::Declined(Declined {
@@ -180,19 +187,17 @@ impl Session {
         };
 
         // the file as it is now, read once into the blob store
-        let theirs: Option<(BlobInfo, disk::FileStat, PathBuf)> = match file
-            .and_then(|f| f.real.as_ref())
-        {
-            None => None,
-            Some(real) => {
-                let io = |e: std::io::Error| SessionError::Disk(format!("{}: {e}", real.display()));
-                let mut f = std::fs::File::open(real).map_err(io)?;
-                let stat = disk::FileStat::of(&f.metadata().map_err(io)?);
-                let info = blobs.put(&space, &mut f).map_err(too_large)?;
-                puts.push(info.id);
-                Some((info, stat, real.clone()))
-            }
-        };
+        // (through the handle the manager opened beneath the root)
+        let theirs: Option<(BlobInfo, disk::FileStat, PathBuf)> =
+            match file.and_then(|f| f.file.as_ref()) {
+                None => None,
+                Some(opened) => {
+                    let info = blobs.put(&space, &mut &opened.file).map_err(too_large)?;
+                    puts.push(info.id);
+                    Some((info, opened.stat, opened.real.clone()))
+                }
+            };
+        let root = file.map(|f| f.root.clone());
         let file_bytes = match &theirs {
             Some((info, ..)) if info.size <= max => Some(blobs.read_to_vec(&space, &info.id, max)?),
             _ => None,
@@ -308,15 +313,22 @@ impl Session {
                 .unwrap_or("file")
                 .to_owned();
             let who = versions[live_at].author_name.clone();
-            copy = match place_conflict_copy(
-                &*self.host,
-                &|f, at, w| to.conflict_copy_name(f, at, w),
-                real,
-                &file_name,
-                &who,
-                now,
-                |f| f.write_all(&live),
-            ) {
+            let placed = match root.as_deref().map(|r| Beneath::new(r, real)) {
+                Some(Ok(at)) => place_conflict_copy(
+                    &*self.host,
+                    &|f, at, w| to.conflict_copy_name(f, at, w),
+                    &at,
+                    &file_name,
+                    &who,
+                    now,
+                    |f| f.write_all(&live),
+                ),
+                _ => Err((
+                    "the conflict copy's folder".to_owned(),
+                    "the file is not under its root".to_owned(),
+                )),
+            };
+            copy = match placed {
                 Ok(rec) => rec,
                 Err((what, e)) => {
                     self.emit(AuditEvent::DiskError {

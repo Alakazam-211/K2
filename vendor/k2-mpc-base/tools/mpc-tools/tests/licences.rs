@@ -1,4 +1,5 @@
-//! `licences` against the old copies, from tests/data/licences (gen_licences_table.py).
+//! `licences` against the old copies, from tests/data/licences (their generator is in the
+//! tables' git history).
 //!
 //! The allow-list now ruled is the `licence-gate.py` copies' (`pack-k` and `pack-l`), so every
 //! expression row must judge as the `pack-k` copy did: its first verdict for a shipped package,
@@ -108,7 +109,7 @@ fn every_metadata_fixture_flags_as_the_old_kit_check_and_the_ruling() {
             ));
         }
     }
-    report("metadata.tsv", rows.len(), 10, wrong);
+    report("metadata.tsv", rows.len(), 13, wrong);
 }
 
 #[test]

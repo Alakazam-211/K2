@@ -57,6 +57,8 @@ fn delete_in(w: &WriteTransaction, id: DocId, now: u64) -> Result<DocKey, StoreE
     blob::delete_rows(w, id, &key.space, now)?;
     // the store's last engine store gone: the native bit goes in the same transaction
     super::features::clear_native_if_none(w)?;
+    // a pending engine switch's rows went with the doc: its table with its last row
+    super::engine_switch::drop_table_if_empty(w)?;
     Ok(key)
 }
 

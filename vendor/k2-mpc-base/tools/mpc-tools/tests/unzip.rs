@@ -1,7 +1,7 @@
-//! `unzip` against Python's zipfile as the packs ran it, from tests/data/unzip
-//! (gen_unzip_table.py): `read` rows take one member out (the same bytes; a missing member is
-//! now exit 4, other failures exit 1), `extract` rows take all of them out (the same files and
-//! folders; the same exit code).
+//! `unzip` against Python's zipfile as the packs ran it, from tests/data/unzip (its generator
+//! is in the table's git history): `read` rows take one member out (the same bytes; a missing
+//! member is now exit 4, other failures exit 1), `extract` rows take all of them out (the same
+//! files and folders; the same exit code).
 
 mod common;
 use common::*;

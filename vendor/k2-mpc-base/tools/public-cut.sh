@@ -30,15 +30,16 @@
 # the checks pass).
 #
 # What it removes (the allowlist is tools/check-public-cut.sh's, read with --print-config):
-#   - every vendor/mpce* directory except PUBLIC_ENGINE_CRATES (the engine's vendored source);
+#   - every vendor directory with the engine's crate prefix (ENGINE_PFX, from PUBLIC_ENGINE_CRATES)
+#     except PUBLIC_ENGINE_CRATES (the engine's vendored source);
 #   - the crates in DROPPED_CRATES (whole: the conformance suite, which hard-depends on the
 #     engine's sync layer and core), and their workspace membership;
 #   - the trees in DROPPED_TREES (whole: tooling no host builds or runs, and the evidence run
 #     records), and the single files in DROPPED_FILES;
 #   - in every Cargo.toml outside vendor/ (the root, crates/*, tools/, any other):
-#     dependencies on non-public mpce-* crates in every dependency table ([dependencies],
+#     dependencies on non-public engine crates in every dependency table ([dependencies],
 #     [dev-dependencies], [build-dependencies], their [target.'cfg(..)'.*] forms,
-#     [workspace.dependencies], [patch.*], and `[...dependencies.mpce-x]` tables), each with
+#     [workspace.dependencies], [patch.*], and `[...dependencies.<engine crate>]` tables), each with
 #     the comment block right above it. Engine-only FEATURES are derived, to a fixed point:
 #     NATIVE_FEATURES, and any feature whose every element needs something removed (`dep:` or
 #     `x/feature` of a removed crate, a removed feature of its own crate or of another, e.g.
@@ -113,6 +114,9 @@ HOLD_GUARDED="vendor/README.md"
 TOP=$(git rev-parse --show-toplevel 2>/dev/null) || die "not in a git checkout"
 cd "$TOP"
 [ -f tools/check-public-cut.sh ] || die "no tools/check-public-cut.sh"
+# the root README.md is tracked: the cut's paragraph goes in it (step 5), so a tree without one
+# is refused here, before any edit, never cut without the paragraph
+[ -f README.md ] || die "no README.md: the cut writes its paragraph there (step 5)"
 BRANCH=$(git symbolic-ref -q --short HEAD || true)
 case $BRANCH in
   main|master) die "refusing to cut on $BRANCH: the cut lives on a release branch only" ;;
@@ -194,7 +198,7 @@ fi
 
 # ---- 1. paths -------------------------------------------------------------------------------
 ENGINE=   # the engine package names removed (for the manifests and the lock)
-for d in vendor/mpce*; do
+for d in vendor/"$ENGINE_PFX"*; do
   [ -d "$d" ] || continue
   n=${d#vendor/}
   is_public "$n" && continue
@@ -233,7 +237,7 @@ while :; do
     [ -f "$f" ] || continue
     pkg=$(pkgname "$f"); [ -n "$pkg" ] || pkg=-
     awk -v allow="$PUBLIC_ENGINE_CRATES" -v feats="$NATIVE_FEATURES" -v dropm="$DROPPATHS" -v f="$f" \
-        -v pkg="$pkg" -v rmfile="$WORK/removed" '
+        -v pkg="$pkg" -v rmfile="$WORK/removed" -v pfx="$ENGINE_PFX" '
       BEGIN {
         n = split(allow, a, " "); for (i = 1; i <= n; i++) ok[a[i]] = 1
         nf = split(feats, fa, " "); for (i = 1; i <= nf; i++) isfeat[fa[i]] = 1
@@ -241,7 +245,7 @@ while :; do
         while ((getline l < rmfile) > 0) rm[l] = 1
         close(rmfile)
       }
-      function engine(x,  u) { u = x; gsub(/_/, "-", u); return (u ~ /^mpce-/ && !(u in ok)) }
+      function engine(x,  u) { u = x; gsub(/_/, "-", u); return (u ~ ("^" pfx "-") && !(u in ok)) }
       function bal(s,  t, o, c) {
         t = s; gsub(/"([^"\\]|\\.)*"/, "", t); sub(/#.*/, "", t)
         o = gsub(/[\[{]/, "", t); c = gsub(/[\]}]/, "", t); return o - c
@@ -268,7 +272,7 @@ while :; do
           p = key
           if (match(v, /package[ \t]*=[ \t]*"[^"]*"/)) { p = substr(v, RSTART, RLENGTH); sub(/^[^"]*"/, "", p); sub(/"$/, "", p) }
           if (engine(key) || engine(p)) drop = 1
-          if (match(v, /vendor\/mpce[A-Za-z0-9_-]*/)) { x = substr(v, RSTART + 7, RLENGTH - 7); if (engine(x)) drop = 1 }
+          if (match(v, "vendor/" pfx "[A-Za-z0-9_-]*")) { x = substr(v, RSTART + 7, RLENGTH - 7); if (engine(x)) drop = 1 }
           if (!drop && match(v, /features[ \t]*=[ \t]*\[[^\]]*\]/)) {
             x = substr(v, RSTART, RLENGTH)
             while (match(x, /"[^"]*"/)) {
@@ -598,7 +602,7 @@ done
 
 # ---- 5. the README paragraph -----------------------------------------------------------------
 NOTE='**Public cut.** This tree is a release'"'"'s public cut (`tools/public-cut.sh`): the native engine'"'"'s vendored source, the kit'"'"'s adapter to it (feature `native`) and the engine-generic conformance suite (`crates/conformance`) are not in it. Docs and the CHANGELOG may still name them.'
-if [ -f README.md ] && ! grep -qF '**Public cut.**' README.md; then
+if ! grep -qF '**Public cut.**' README.md; then
   printf '\n%s\n' "$NOTE" >> README.md; echo "  edited README.md (the public-cut paragraph)"
 fi
 
@@ -644,7 +648,7 @@ declared() {   # $1: the directory of a Cargo.lock
 for lf in $(git ls-files '*Cargo.lock' | grep -v '^vendor/'); do
   [ -f "$lf" ] || continue
   DROP=
-  for n in $ENGINE $DROPPKGS $(grep -oE '^name = "mpce[-_][A-Za-z0-9_-]*"' "$lf" | sed 's/.*"\(.*\)"/\1/'); do
+  for n in $ENGINE $DROPPKGS $(grep -oE "^name = \"$ENGINE_PFX[-_][A-Za-z0-9_-]*\"" "$lf" | sed 's/.*"\(.*\)"/\1/'); do
     is_public "$n" && continue
     grep -qx "name = \"$n\"" "$lf" && DROP="$DROP $n"
   done

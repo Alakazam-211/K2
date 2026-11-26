@@ -1,0 +1,7 @@
+tool java
+arg -Xss32m
+arg -jar
+arg @JAR@
+arg parse
+arg --output=start.intended.json
+arg start.qnt.json:2c7e6df2d8eb31c9ac5524b9d765830b6bb44d471573c45ebe0f0cdb4be0da1b

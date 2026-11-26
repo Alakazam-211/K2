@@ -746,7 +746,7 @@ fn a_file_that_stops_decoding_is_declined_until_it_decodes_again() {
 
 #[cfg(unix)]
 #[test]
-fn paths_are_jailed_and_symlinks_resolved() {
+fn paths_are_jailed_and_links_never_followed() {
     let f = fx("paths");
     f.write("real.md", b"r\n");
     std::os::unix::fs::symlink(f.path("real.md"), f.path("link.md")).unwrap();
@@ -766,23 +766,30 @@ fn paths_are_jailed_and_symlinks_resolved() {
             .open_file(pack(), &key("x"), &f.path("real.md"), &f.ws.join("nope")),
         Err(SessionError::BadPath(_))
     ));
-    // a symlink inside the root: write-back goes to its target; the link stays a link
-    let s = f.open("link.md");
+    // a symlink inside the root is refused too: links under the root are never followed,
+    // wherever they point
+    assert!(matches!(open("link.md"), Err(SessionError::BadPath(_))));
+    // a file made a link later (inside or out of the root): treated as gone, never written
+    // through, and the link stays a link
+    let s = f.open("real.md");
     let c = f.join(&s, "agent");
     replace(&s, c, "r", "R");
     assert!(s.flush(c).unwrap().written);
-    assert!(fs::symlink_metadata(f.path("link.md"))
-        .unwrap()
-        .file_type()
-        .is_symlink());
     assert_eq!(f.bytes("real.md"), b"R\n");
-    assert_eq!(fs::read(&outside).unwrap(), b"o\n");
-    // re-pointed outside the root later: treated as gone, never written through
-    fs::remove_file(f.path("link.md")).unwrap();
-    std::os::unix::fs::symlink(&outside, f.path("link.md")).unwrap();
-    replace(&s, c, "R", "RR");
-    assert_eq!(s.file_changed().unwrap(), DiskCheck::Missing);
-    assert!(!s.flush(c).unwrap().written);
+    fs::rename(f.path("real.md"), f.path("kept.md")).unwrap();
+    for target in [f.path("kept.md"), outside.clone()] {
+        let _ = fs::remove_file(f.path("real.md"));
+        std::os::unix::fs::symlink(&target, f.path("real.md")).unwrap();
+        replace(&s, c, "R", "RR");
+        assert_eq!(s.file_changed().unwrap(), DiskCheck::Missing);
+        assert!(!s.flush(c).unwrap().written);
+        replace(&s, c, "RR", "R");
+        assert!(fs::symlink_metadata(f.path("real.md"))
+            .unwrap()
+            .file_type()
+            .is_symlink());
+    }
+    assert_eq!(f.bytes("kept.md"), b"R\n");
     assert_eq!(fs::read(&outside).unwrap(), b"o\n");
 }
 

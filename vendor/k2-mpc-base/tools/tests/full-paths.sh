@@ -60,7 +60,8 @@ case ${1:?part: base-a1, base-a2, base-b, base-c, base-d, errors, spec-undo, wir
   spec-undo) echo "$KIT_LIB crates/spec-undo spec/quint/undo_diff.qnt docs/SPEC-UNDO.md" ;;
   # the build-time guard, checked from inside the repo and as a host would build (no cargo
   # check of tests: the lib alone)
-  wire-guard) echo "$KIT_LIB tools/tests/wire-guard.sh" ;;
+  wire-guard) echo "$KIT_LIB tools/tests/wire-guard.sh"
+    ;;
   # fmt and clippy need every target of every crate: a --repo job only
   lint) echo "full-paths.sh: lint runs only as a --repo job (tools/README.md, \"Test jobs\")" >&2; exit 2 ;;
   # the tools binary and its pin tables (tools/mpc-tools; its own workspace)

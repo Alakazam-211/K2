@@ -171,6 +171,20 @@ pub struct PurgeCounts {
     /// A native doc's log rows reached and kept: a native row holds no content (the engine's
     /// records do, rewritten by the engine's own purge), so it is counted, never redacted.
     pub native_log_rows: u64,
+    /// A pending engine switch's old copy, dropped first (the switch confirmed, in its own
+    /// transaction, before the purge's): its rows and their bytes. An erasure reaches every
+    /// copy, and the old engine's rows hold content and authors' names. 0 when none was
+    /// pending ([`PurgeCounts::old_copy_dropped`]).
+    pub old_copy_rows: u64,
+    pub old_copy_bytes: u64,
+}
+
+impl PurgeCounts {
+    /// Whether the purge dropped a pending engine switch's old copy first (the switch is then
+    /// confirmed: there is nothing to revert).
+    pub fn old_copy_dropped(&self) -> bool {
+        self.old_copy_rows > 0
+    }
 }
 
 /// Without the native engine: never planted.

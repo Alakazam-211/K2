@@ -930,5 +930,7 @@ pub fn kit_blob_cases(action: PersonAction) -> Vec<BlobCase> {
         | P::Sort
         | P::RestoreElement
         | P::DropDeleted => Vec::new(),
+        // a text doc's engine: no engine at tier 0
+        P::SwitchEngine => Vec::new(),
     }
 }

@@ -3,6 +3,13 @@
 The client's own history. The kit's `CHANGELOG.md` has each release in full; the client ships
 with the kit's tags.
 
+## 0.25.0 (kit tag v0.25.0)
+
+Still wire 3. `ERR.LIVE_FILE_CAP` (`MPC-E910`): the kit refuses an edit that would make the file
+larger than its file type is edited live at. The client handles it as any refused edit: the
+change comes back through `onRejected` with the typed text and that `error.id`, never as a lost
+reply or an `error` frame. `WIRE.md` lists it. No other API change.
+
 ## 0.23.0 (kit tag v0.23.0)
 
 Still wire 3. A leave can say `rolled_back` (`LeaveReason::RolledBack`): a host whose store

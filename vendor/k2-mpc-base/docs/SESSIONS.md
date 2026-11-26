@@ -205,7 +205,7 @@ duties:
 - **Rotation isn't supported.**
 
 A native document the host has no keys for (`keys` gives `None`, or the manager has no
-`NativeKeysFor`) is refused with [`MPCE-E566`](ERRORS.md#engine-ids-mpce-ennn)
+`NativeKeysFor`) is refused with [`MPCE-E566`](ERRORS.md#engine-ids)
 `store_secret_missing`, and nothing is written.
 Its next step says the same: "The host supplies the store's secret and keeps it outside the
 store; pass it on every open. Never make a new secret for a store that has native records."
@@ -554,6 +554,44 @@ transaction. A content purge leaves verbs, as it leaves turns, authors and times
 `change_turns` (above): each created by the first change (or tier-0 version) a verb made, read as
 "no verb" without it; an older kit reads and writes the store as before, refuses a rewrite with
 `MPC-E502` naming the table, and leaves a deleted doc's rows for an open here to remove.
+
+### Author kinds
+
+A change's record can say **what kind of participant made it**: `ChangeInfo::author_kind`, an
+`AuthorKind` (`person`, `agent`, `app`, `external`, `restore`, `import` or `system`). It is the
+kind the host stamped on the author when they joined (`Participant::kind`), so an agent acting
+for a person is an `agent`; the kit's own writers are `import` (the doc's import) and
+`external` (an outside save). A person's restore is a `person`'s change of kind `restore`.
+
+**This release reads and keeps the kinds and records none (an internal switch, off).** A
+session records a change's kind only with an internal switch on, off by default: every host's
+config records none, so a store written by default holds no new table, and the previous release
+rewrites, purges and erases it as before. What a store already holds (written by a build with
+the switch on) is read and kept: `log` and `change` give it, blame gives it per line
+(`BlameLine::author_kind`, and `author-kind <kind>` in the porcelain form), a rewrite copies it
+byte for byte, and a demotion carries it to the live log's rows (`demoted_changes`, read as
+`DemotedChange::info`).
+
+- **Unknown is `None`, never a guess:** a change made before kinds were recorded, by a kit that
+  doesn't record them, or while the switch is off. A row this kit can't read (another version
+  or kind, a later kit's) reads as `None` too, never as damage.
+- **Where it goes:** `change_author_kinds` `(doc, seq)` → two bytes (version 1, the kind's code),
+  in the change's own transaction; `demoted_author_kinds` `(doc, n)` for a demoted doc's live
+  log. The change record itself keeps its bytes.
+- **Erasure and purge keep it.** A row holds only a kind code: no pid, no content, nothing that
+  links one doc's changes to another's. A participant's erasure renames the author to its
+  pseudonym, and the kind stays (unlike a turn, which an erasure clears because the host's turn
+  ids link an agent's run across docs).
+- **An App viewer sees it** as the roster shows each participant's kind: it names a kind, never
+  a participant.
+- **Not on the live wire yet:** `ChangeEvent` has no kind of its own.
+
+**Older kits (N−1):** both tables are additive on the terms of `change_turns` (above). A store
+written with the switch off has neither, so nothing changes for an older kit. One that holds
+them (the switch on) is read and written by an older kit as before (its changes get no rows),
+which refuses a rewrite, and so a purge or an erasure, with `MPC-E502` naming the table, and
+leaves a deleted doc's rows for an open here to remove. That is why the switch is off in every
+host's config.
 
 ## Rights
 
@@ -1718,8 +1756,8 @@ back to it, and edits made to it by other programs are merged in. The kit does t
 cheap stat backup. The three edit paths above are unchanged; disk sync sits beside them.
 
 **Opening.** The host resolves and jails `path`. The kit checks again: `root` must be a
-folder, and `path` must be a regular file (not a folder, device or pipe) resolving, symlinks
-included, **inside `root`**. Otherwise `BadPath`.
+folder, and `path` must be a regular file (not a folder, device or pipe) **inside `root`, with
+no link at any component below it** (see "Paths under the root"). Otherwise `BadPath`.
 - A new doc is imported from the file (it must exist; `Declined` as for `open`).
 - A stored doc is **reconciled**: if the file isn't what the doc last synced (`synced_hash`:
   HMAC-SHA256 under the doc's own key, never a plain content hash),
@@ -1749,8 +1787,10 @@ change, on `flush(conn)`, on unload, and on `release()`. Each write:
    write-back re-syncs first;
 3. is **atomic**: a temp file beside it (`.<name>.~mp<pid>-<n>.tmp`; `is_write_temp(name)`
    tells a watcher to ignore it), the old file's permissions, fsync, rename over, fsync the
-   folder. Symlinks are resolved, so a link stays a link and its target is written. Temp files
-   a crash left are removed on open;
+   folder, all through the folder's handle (the temp file is created in it and renamed within
+   it). A link at the file's place, or on the way to it, is never written through: nothing is
+   written and the state is `Missing`. Temp files an interrupted write left are removed on
+   open;
 4. records the new synced hash (keyed), position and state. The record is written **before**
    the rename and promoted after it, so a crash in between is recognised on the next open
    (the file matches the write in flight) instead of looking like an outside edit;
@@ -1758,10 +1798,41 @@ change, on `flush(conn)`, on unload, and on `release()`. Each write:
    for `own_write_ttl_ms` (60 s), and forgotten by a purge and by every outside save taken
    in (v0.9.5).
 
-If the file was deleted, replaced by a folder, or re-pointed outside the root, nothing is
-written: the state is `Missing`, the doc and its edits are kept, `AuditEvent::FileMissing
-{ unflushed }` is emitted, and the host decides the grace period. When the
-file comes back, it is checked like any outside edit.
+If the file was deleted, replaced by a folder, or a link was put at its place or on the way
+to it, nothing is written: the state is `Missing`, the doc and its edits are kept,
+`AuditEvent::FileMissing { unflushed }` is emitted, and the host decides the grace period.
+When the file comes back, it is checked like any outside edit.
+
+**Paths under the root.** Files under a document root are opened without following links.
+Every file or folder the kit opens, reads, stats, writes, renames, removes or lists under a
+root (the first read, every reconcile, outside saves, write-backs and their temp files,
+conflict copies, tier-0 files) is reached component by component from the root's handle, and
+a link at any component of the path below the root (a symlink; on Windows any reparse point,
+junctions included)
+is refused, never followed, whether it points inside the root or out of it. What is read,
+stat'ed or written goes through the handle opened, so a folder swapped for a link between a
+check of the path and its use can't redirect a read or a write. At open the refusal is
+`BadPath` (`MPC-E411`), with nothing read; an open session that finds a link on its path
+treats the file as gone (`Missing`). The hard-link refusal (`Declined` `hard_linked`,
+`MPC-E412`) is checked on the opened handle's own count of names, on Unix (on Windows the count
+isn't read, so a hard-linked file isn't refused there).
+- Linux: a walk that opens each folder with `O_DIRECTORY | O_NOFOLLOW` from its parent's
+  handle. The faster `openat2` is not used: the machines that run the kit's tests refuse it, and
+  one tested path is kept over an untested faster one.
+- macOS: `O_NOFOLLOW_ANY` (macOS 11 on); before it, the same walk.
+- Windows: a walk that opens each component with `FILE_FLAG_OPEN_REPARSE_POINT`, refuses a
+  reparse point, and holds each folder open without delete sharing for the whole call. The
+  kit's tests don't run this walk (its rows run on Unix).
+- The root itself is the host's; a link above it is the host's business. A host may name the
+  file through a link above the root (`/var/…` for a root resolved to `/private/var/…`); the
+  kit never resolves a link below it. A path with `..` is refused.
+- Only the path from the root to the file is checked: links elsewhere in the root (a host's
+  own, such as instruction files linked into a hidden folder) refuse nothing. A change met
+  inside a call (a folder on the path swapped and back while it is opened, a folder put at
+  the file's place before a rename or a removal) is the same refusal as a link standing there.
+- A conflict-copy folder the host keeps under the root is made and used beneath the root too;
+  one it keeps outside the root is its own (made as given; only the copy's name is opened in
+  it).
 
 **Outside edits (file → doc).** On `file_changed()`, or when `check_disk()` / `tick()` finds
 the size, mtime or inode changed (a rename-save changes the inode):
@@ -4344,6 +4415,126 @@ purge or an erasure, before changing anything (`StoreError::NewerData { table:
 "demoted_changes" }`, `MPC-E502`), and its doc delete leaves the live-log rows, which this
 kit's next open removes. A text open there is `PackMismatch { stored: "kit:blob" }`.
 `tools/n1/n1.sh layout-demote` / `node-demote` runs both ways.
+
+### Switching a doc's engine
+
+A stored text doc can move between **the standard engine** (Yrs) and **the native engine** (a
+Beta, feature `native`), keeping its id, its key, its hash key, its codec and its history. Four
+manager calls and one read, each with no participant, like `demote_text_file` and `delete_doc`.
+**The kit doesn't check who asks: the host checks the owner** first. The acting pid (`by`) is
+for attribution and audit only.
+
+- `switch_to_standard(pack, &key, by, &SwitchOptions) -> Switched`: to the standard engine.
+  Never gated by the Beta, so turning the Beta off never strands a doc.
+- `switch_to_native(pack, &key, by, &SwitchOptions) -> Switched`: to the native engine.
+  Refused `MPC-E196` while `Config::native_beta` is off (always, on a build without the native
+  engine), `MPC-E162` for a doc
+  with a structured root, `MPC-E909` when its live text is over the native engine's cap,
+  `MPCE-E566` without the doc's keys. Each refusal changes nothing.
+- `confirm_switch(&key, by) -> Confirmed`: drops the old engine's copy. Needs no load and no
+  keys, and works on a doc edited since the switch (a host may confirm on its own policy; the
+  kit never confirms by itself).
+- `revert_switch(pack, &key, by) -> Reverted`: puts the doc back on its old engine.
+- `engine_info(&key) -> EngineInfo` (no load) and `pending_switches() -> Vec<DocKey>` (for
+  Settings, and for the rollback runbook: confirm or revert every pending switch before going
+  back to an older release).
+
+A doc on the engine asked for already is a no-op (`Switched::already`). A tier-0 doc, a
+structured doc or a pack with a carrier is declined `not_text`, as a demotion is.
+
+**Locked, not live.** The switch runs under the doc's session lock, held from its first check
+until the switch is verified; it never holds the pool's lock while it works, so other docs are
+unaffected. A person's or an agent's call on the doc waits on the lock, as it waits for a purge.
+On success the doc's session closes, and everyone rejoins on the new engine: every roster
+subscription gets `RosterEvent::Closed { reason: "engine_switched" }` last (`ENGINE_SWITCHED`),
+claims end `left`, the host gets `AuditEvent::SessionClosed` and `AuditEvent::EngineSwitched {
+key, from, to, by, connections }`, and later calls on the old handle fail with
+`SessionError::Closed { reason: "engine_switched" }` (`MPC-E519`, exit 1: rejoin). On a refusal
+nothing closes: the only thing people saw was a pause. `Switched::lock_ms` reports how long the
+lock was held. `write --base V` with V the head at the switch still merges after the rejoin (the
+switch cuts a version at the head); an older base that isn't a version is `MPC-E112`, as after
+any reload. Busy (`MPC-E191`, exit 1: retry, nothing changed and nothing closed): another live
+instance holds the native doc (its cut or purge may be running there), or the file can't be
+written at the doc's head.
+
+**What a switch does, in order:**
+
+1. The checks above, and none pending (`MPC-E193`: confirm or revert the last switch first).
+   Every check that needs no keys comes first; the doc's keys are asked last.
+2. An outside save waiting is taken in (an ordinary change by `kit:external`).
+3. The doc is rebuilt on the other engine from its live text, run by run, each source writer's
+   runs by a fresh writer of the same person, so blame still tells the authors apart. The text
+   and the file are checked on a decode of exactly the state about to be written (`MPC-E192`
+   on a difference, nothing written).
+4. The live text is written back so the file is synced at the head, and a barrier makes every
+   change before the switch durable.
+5. One store transaction cuts a version at the head (named "Before the engine switch"; it stays
+   on a revert and after a confirm), keeps the old engine's rows byte for byte as the **old
+   copy**, writes the new engine's rows and stamp, and marks the switch pending, not yet
+   verified.
+6. The rows are read back by key, byte for byte, and the doc is loaded through the ordinary load
+   and compared with the doc before: every root's text, the file, blame's porcelain, the log,
+   the versions, the approvals and the next position (the head plus one). A difference restores
+   the old copy byte for byte and refuses `MPC-E192` with the check's name in `details.check`;
+   the doc stays on its old engine, its session open. Otherwise the switch is marked verified
+   and the session closes.
+
+A refused switch, confirm or revert writes nothing to the store file, except an outside save
+step 2 took in (an ordinary change, not the switch's). On a store with no native doc yet, a
+switch to the native engine makes the store's salt (the value a doc's native id, and so its
+keys, derive from) in memory, asks the host for the doc's keys under it, and writes it in the
+switch's own transaction; if another path wrote a salt meanwhile, the switch is refused busy
+(`MPC-E191`, "the store's native id salt was made meanwhile; retry"), nothing written, and the
+retry uses that salt. A revert back to the native engine asks for the doc's keys before anything
+else, and checks its carry before the write-back.
+
+An open that finds a switch not yet verified (a stop between steps 5 and 6) restores the old
+copy before it serves the doc, through the revert path below, so no edit made since is lost
+(`AuditEvent::EngineSwitchReverted` with `by` the kit's own `kit:switch-restore`).
+
+**What's kept, what's rebuilt, what's lost.**
+
+- Kept, byte for byte: the doc's id, key and hash key, its pack and codec, every version,
+  change summary, approval, turn, verb and author-kind row, and its client rows (the switch adds
+  fresh ones beside them). The native doc id a host's keys are derived from is the store's salt and the
+  doc's id, so a doc switched back to the native engine runs under the same keys.
+- Rebuilt for the live text: the engine state (a snapshot at the head on the standard engine;
+  a checkpoint and one log row at the head on the native engine, copying the head change's
+  author, writer, surface and time), blame's index, the restore roots and the revert records'
+  roots, the disk sync's state at the head. **Revert roots are mapped, not cleared:** text
+  deleted before the switch gets a stand-in on a fresh writer of the same person, with the
+  same change, so a later revert by change id acts as it would have on the old engine. Only a
+  hunk a purge redacted keeps no roots.
+- Lost, as on any close of a session: undo and redo stacks, presence, carets, claims, the
+  read-base cache and the recent-authors tail. After a confirm, the old engine's own bytes per
+  change are gone too. Neither was ever a user-facing read.
+
+**The old copy.** Kept in one additive per-doc table, `engine_switch`, created by the first
+switch and deleted with its last row, so a store with no pending switch has none. While a switch
+is pending, edits, verbs, reads, outside saves and cuts run as usual on the new engine.
+
+- `confirm_switch` drops the old copy in one transaction (a no-op, `already`, with none).
+- `revert_switch` puts it back: byte for byte when nothing changed since the switch; otherwise
+  with the changes made since **carried** onto it by the same rebuild a switch uses (the text
+  current, its blame kept, the changes' summaries kept). It keeps the switch's guarantee: the
+  carry is checked on a decode first, and after its one transaction (which keeps the rows it
+  replaced beside the old copy) the rows are read back and the doc is loaded and checked
+  against the doc as it was before the revert. A difference undoes the revert (`MPC-E192`; the
+  doc still switched, its old copy still parked). Then its session closes as a switch's does,
+  and `AuditEvent::EngineSwitchReverted { key, by, carried_changes }`. With nothing pending:
+  `MPC-E194`. An old copy on the native engine on a build without it: `MPC-E195` (confirm it
+  there instead).
+- A demotion or a second switch while one is pending is refused `MPC-E193`.
+- **Every erasure drops the old copy first**, in its own transaction, and reports it
+  (`PurgeCounts::old_copy_dropped`): a purge, a participant's erasure, deleting the doc or its
+  space. An erasure must reach every copy, and the old copy holds content and author names.
+
+**An older kit (N−1, v0.24.0, no native engine).** A doc switched to the standard engine and
+confirmed opens there as any doc. While a switch is pending, v0.24.0 opens, reads, edits and
+blames the doc, and refuses a purge or rewrite of the store before anything changes
+(`StoreError::NewerData { table: "engine_switch" }`, `MPC-E502`); back on this kit, a revert
+carries the edits it made. A doc switched to the native engine is refused there, that doc alone
+(`MPC-E169`).
 
 ## Store: history tables
 

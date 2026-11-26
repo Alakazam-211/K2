@@ -9,9 +9,17 @@
 //! E` passes only as `Apache-2.0 WITH LLVM-exception`; an expression that doesn't parse, or no
 //! licence at all, refuses.
 //!
-//! Every package is judged but our own path crates (`k2-mpc-*`, `mpce-*` with no registry
-//! source), which are MIT OR Apache-2.0 by the repos' licence and listed apart; a vendored copy
-//! of another project (a path crate by any other name) is judged by its declared licence.
+//! Every package is judged but our own path crates (with no registry source: `k2-mpc-*`, the
+//! engine's crates, by the prefix of its cleared reference crates or named in the gate's private
+//! list, and this tools crate, `mpc-tools`), which are MIT OR Apache-2.0 by the repos' licence and
+//! listed apart. The private list is the public cut guard's word list
+//! (`MPC_ENGINE_PROSE_WORDS_FILE`, or `MPC_ENGINE_PROSE_WORDS`), its `crate NAME` lines: this
+//! source names none of those crates. A vendored copy of another project (a path crate by any
+//! other name) is judged by its declared licence, and that licence must be backed by a licence
+//! file in the crate's folder (`LICENSE*`, `LICENCE*`, `COPYING*`): the expression is read again
+//! with each licence true only when one of those files carries that licence's text, so a copied
+//! crate whose manifest says MIT while its files say otherwise (or say nothing) refuses. A
+//! relative `manifest_path` (a test fixture's) is taken from the metadata file's folder.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -19,6 +27,10 @@ use std::process::Command;
 use serde_json::{json, Value};
 
 use crate::{Ctx, Fail, Report, ERROR, OK};
+
+/// This crate's own name: one of our path crates, judged like `k2-mpc-*` (its lock,
+/// tools/mpc-tools/Cargo.lock, is one the kit checks).
+const TOOLS_CRATE: &str = "mpc-tools";
 
 const ALLOWED: &[&str] = &[
     "MIT",
@@ -49,12 +61,18 @@ pub struct Args {
 
 /// Whether `expr` passes the allow-list; `fuzz`: in a fuzz lock.
 pub fn allowed(expr: &str, fuzz: bool) -> bool {
+    allowed_backed(expr, fuzz, &|_| true)
+}
+
+/// [`allowed`], with each licence also needing `backed(licence)` (a path crate's licence files).
+pub fn allowed_backed(expr: &str, fuzz: bool, backed: &dyn Fn(&str) -> bool) -> bool {
     let e = expr.replace('/', " OR ");
     let tokens = tokenize(&e);
     let mut p = Parser {
         tokens: &tokens,
         pos: 0,
         fuzz,
+        backed,
     };
     match p.or() {
         Some(v) => p.pos == tokens.len() && v,
@@ -89,6 +107,7 @@ struct Parser<'a> {
     tokens: &'a [String],
     pos: usize,
     fuzz: bool,
+    backed: &'a dyn Fn(&str) -> bool,
 }
 
 impl Parser<'_> {
@@ -126,9 +145,13 @@ impl Parser<'_> {
         if self.tokens.get(self.pos).map(String::as_str) == Some("WITH") {
             let exception = self.tokens.get(self.pos + 1)?;
             self.pos += 2;
-            return Some(t == "Apache-2.0" && exception == "LLVM-exception");
+            return Some(
+                t == "Apache-2.0"
+                    && exception == "LLVM-exception"
+                    && (self.backed)("Apache-2.0 WITH LLVM-exception"),
+            );
         }
-        Some(ALLOWED.contains(&t.as_str()) || (self.fuzz && t == "NCSA"))
+        Some((ALLOWED.contains(&t.as_str()) || (self.fuzz && t == "NCSA")) && (self.backed)(&t))
     }
 }
 
@@ -146,16 +169,111 @@ impl Refused {
     }
 }
 
-/// Judges one `cargo metadata` document: the number of packages, and those refused.
-pub fn judge(meta: &Value, fuzz: bool) -> Result<(usize, Vec<Refused>), Fail> {
+/// The licence texts in a crate's folder (`LICENSE*`, `LICENCE*`, `COPYING*`), lower case with
+/// every run of whitespace one space.
+fn licence_texts(dir: &Path) -> Vec<String> {
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for e in rd.flatten() {
+        let name = e.file_name().to_string_lossy().to_uppercase();
+        if !(name.starts_with("LICENSE")
+            || name.starts_with("LICENCE")
+            || name.starts_with("COPYING"))
+            || !e.path().is_file()
+        {
+            continue;
+        }
+        if let Ok(b) = std::fs::read(e.path()) {
+            let t = String::from_utf8_lossy(&b).to_lowercase();
+            out.push(t.split_whitespace().collect::<Vec<_>>().join(" "));
+        }
+    }
+    out
+}
+
+/// Whether one of `texts` carries licence `id`'s text (a phrase each licence's text has).
+pub fn backed_by(id: &str, texts: &[String]) -> bool {
+    let has = |all: &[&str]| texts.iter().any(|t| all.iter().all(|p| t.contains(p)));
+    let apache = ["apache license", "version 2.0"];
+    let bsd = "redistribution and use in source and binary forms";
+    match id {
+        "MIT" => has(&["permission is hereby granted, free of charge"]),
+        "Apache-2.0" => has(&apache),
+        "Apache-2.0 WITH LLVM-exception" => {
+            has(&["apache license", "version 2.0", "llvm exceptions"])
+        }
+        "BSD-2-Clause" => has(&[bsd]),
+        "BSD-3-Clause" => has(&[bsd, "neither the name"]),
+        "ISC" => has(&[
+            "permission to use, copy, modify, and",
+            "with or without fee",
+        ]),
+        "Zlib" => has(&["altered source versions must be plainly marked"]),
+        "Unicode-3.0" => has(&["unicode license v3"]),
+        "NCSA" => has(&["ncsa open source license"]),
+        _ => false,
+    }
+}
+
+/// The engine's cleared reference crates, ours by name.
+const ENGINE_PUBLIC_CRATES: &[&str] = &["mpce-model", "mpce-order", "mpce-reg"];
+
+/// The engine's other crates, ours too: the `crate NAME` lines of the gate's private list (the
+/// file in `MPC_ENGINE_PROSE_WORDS_FILE`, or `MPC_ENGINE_PROSE_WORDS` itself, lines or `;`
+/// between them). None when neither is set.
+fn private_crates() -> Vec<String> {
+    let text = match std::env::var("MPC_ENGINE_PROSE_WORDS") {
+        Ok(w) if !w.trim().is_empty() => w.replace(';', "\n"),
+        _ => std::env::var_os("MPC_ENGINE_PROSE_WORDS_FILE")
+            .and_then(|f| std::fs::read_to_string(f).ok())
+            .unwrap_or_default(),
+    };
+    text.lines()
+        .filter_map(|l| l.split('#').next())
+        .filter_map(|l| l.trim().strip_prefix("crate "))
+        .map(|n| n.trim().to_string())
+        .filter(|n| !n.is_empty())
+        .collect()
+}
+
+/// Judges one `cargo metadata` document: the number of packages, and those refused. `base`:
+/// the folder a relative `manifest_path` is taken from.
+pub fn judge(meta: &Value, fuzz: bool, base: &Path) -> Result<(usize, Vec<Refused>), Fail> {
+    judge_with(meta, fuzz, base, &private_crates())
+}
+
+/// The engine's crate prefix (`P-`), read from its cleared crates' names.
+fn engine_prefix() -> String {
+    let first = ENGINE_PUBLIC_CRATES[0];
+    format!("{}-", first.split('-').next().unwrap_or(first))
+}
+
+/// [`judge`] with the private crate names given. An engine path crate (one with the engine's
+/// prefix, read from the cleared crates' names) is ours whether `private` names it or not, as
+/// before the list existed: listed apart, never judged as a vendored copy (its folder carries
+/// no licence file; the root's cover it). The list, when given, names the same crates.
+fn judge_with(
+    meta: &Value,
+    fuzz: bool,
+    base: &Path,
+    private: &[String],
+) -> Result<(usize, Vec<Refused>), Fail> {
     let packages = meta
         .get("packages")
         .and_then(Value::as_array)
         .ok_or_else(|| Fail::error("not `cargo metadata` output: no `packages` list"))?;
     let mut refused = Vec::new();
+    let prefix = engine_prefix();
     for p in packages {
         let s = |k: &str| p.get(k).and_then(Value::as_str).unwrap_or("").to_string();
-        let ours = s("name").starts_with("k2-mpc-") || s("name").starts_with("mpce-");
+        let name = s("name");
+        let ours = name.starts_with("k2-mpc-")
+            || ENGINE_PUBLIC_CRATES.contains(&name.as_str())
+            || name.starts_with(&prefix)
+            || private.contains(&name)
+            || name == TOOLS_CRATE;
         if ours && p.get("source").map_or(true, Value::is_null) {
             continue;
         }
@@ -169,6 +287,19 @@ pub fn judge(meta: &Value, fuzz: bool) -> Result<(usize, Vec<Refused>), Fail> {
                 version: s("version"),
                 licence,
             });
+            continue;
+        }
+        if p.get("source").map_or(true, Value::is_null) {
+            // a vendored copy: its folder's licence files must say what its manifest says
+            let manifest = base.join(s("manifest_path"));
+            let texts = manifest.parent().map(licence_texts).unwrap_or_default();
+            if !allowed_backed(&licence, fuzz, &|id| backed_by(id, &texts)) {
+                refused.push(Refused {
+                    name: s("name"),
+                    version: s("version"),
+                    licence: format!("{licence} (no licence file in its folder says so)"),
+                });
+            }
         }
     }
     Ok((packages.len(), refused))
@@ -255,7 +386,15 @@ pub fn run(a: &Args, ctx: &Ctx) -> Result<Report, Fail> {
         };
         let meta: Value = serde_json::from_slice(&bytes)
             .map_err(|e| Fail::error(format!("{}: not JSON: {e}", m.display())))?;
-        let (n, refused) = judge(&meta, a.fuzz)?;
+        let base = if m.as_os_str() == "-" {
+            ctx.cwd.clone()
+        } else {
+            ctx.path(m)
+                .parent()
+                .map(Path::to_path_buf)
+                .unwrap_or_default()
+        };
+        let (n, refused) = judge(&meta, a.fuzz, &base)?;
         let label = if m.as_os_str() == "-" {
             "stdin".to_string()
         } else {
@@ -318,7 +457,7 @@ pub fn run(a: &Args, ctx: &Ctx) -> Result<Report, Fail> {
         let meta: Value = serde_json::from_slice(&out.stdout)
             .map_err(|e| Fail::error(format!("licences: cargo metadata for {lock}: {e}")))?;
         let fuzz = is_fuzz_lock(lock);
-        let (n, refused) = judge(&meta, fuzz)?;
+        let (n, refused) = judge(&meta, fuzz, &root)?;
         results.push((lock.clone(), fuzz, n, refused));
     }
     let mut report = summary(results);
@@ -420,6 +559,59 @@ mod tests {
         assert!(is_fuzz_lock(&format!("bridge/{F}/Cargo.lock")));
         assert!(!is_fuzz_lock("Cargo.lock"));
         assert!(!is_fuzz_lock(&format!("{F}y/Cargo.lock")));
+    }
+
+    #[test]
+    fn licence_files_back_their_licences() {
+        let mit = ["permission is hereby granted, free of charge, to any person".to_string()];
+        let apache = ["apache license version 2.0, january 2004".to_string()];
+        let bsd3 = ["redistribution and use in source and binary forms; neither the name".into()];
+        let both = [mit[0].clone(), apache[0].clone()];
+        assert!(backed_by("MIT", &mit));
+        assert!(!backed_by("MIT", &apache));
+        assert!(backed_by("Apache-2.0", &both));
+        assert!(!backed_by("Apache-2.0 WITH LLVM-exception", &apache));
+        assert!(backed_by("BSD-3-Clause", &bsd3));
+        assert!(backed_by("BSD-2-Clause", &bsd3));
+        assert!(!backed_by("MPL-2.0", &mit));
+        assert!(!backed_by("MIT", &[]));
+        let by_apache = |id: &str| backed_by(id, &apache);
+        assert!(allowed_backed("MIT OR Apache-2.0", false, &by_apache));
+        assert!(!allowed_backed("MIT AND Apache-2.0", false, &by_apache));
+    }
+
+    #[test]
+    fn the_tools_crate_is_ours() {
+        let path = |name: &str| {
+            json!({ "name": name, "version": "0.1.0", "license": "MIT OR Apache-2.0",
+                    "source": null, "manifest_path": format!("no-such-dir/{name}/Cargo.toml") })
+        };
+        let packages = [path("mpc-tools"), path("k2-mpc-base"), path("mpc-toolsx")];
+        let meta = json!({ "packages": packages });
+        let (n, refused) = judge(&meta, false, Path::new(".")).unwrap();
+        assert_eq!(n, 3);
+        let names: Vec<&str> = refused.iter().map(|r| r.name.as_str()).collect();
+        assert_eq!(
+            names,
+            ["mpc-toolsx"],
+            "only the other path crate needs licence files"
+        );
+    }
+
+    #[test]
+    fn an_engine_path_crate_is_ours_with_or_without_the_private_list() {
+        let name = format!("{}planted", engine_prefix());
+        let meta = json!({ "packages": [{ "name": name.clone(), "version": "0.1.0",
+            "license": "MIT OR Apache-2.0", "source": null,
+            "manifest_path": "no-such-dir/x/Cargo.toml" }] });
+        let (n, refused) = judge_with(&meta, false, Path::new("."), &[]).unwrap();
+        assert_eq!(
+            (n, refused.len()),
+            (1, 0),
+            "no list: ours by the prefix, as before"
+        );
+        let (n, refused) = judge_with(&meta, false, Path::new("."), &[name]).unwrap();
+        assert_eq!((n, refused.len()), (1, 0), "named in the list: ours");
     }
 
     #[test]

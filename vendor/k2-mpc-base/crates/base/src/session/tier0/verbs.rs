@@ -1601,7 +1601,7 @@ impl BlobSession {
     /// The planted fault [`crate::differential::Tier0VerbMutant::WritesBack`]: a dry run puts
     /// its output in the file.
     fn plant_write_back(&self, st: &BState, t: &Target, plan: &BlobPlan) {
-        let Some(path) = st.disk.as_ref().map(|d| d.path.clone()) else {
+        let Some((path, root)) = st.disk.as_ref().map(|d| (d.path.clone(), d.root.clone())) else {
             return;
         };
         let Ok(src) = self.blobs.reader_of(&t.space, self.doc_id, &t.ver.blob) else {
@@ -1612,7 +1612,8 @@ impl BlobSession {
             .read_to_end(&mut bytes)
             .is_ok()
         {
-            let _ = fs::write(path, bytes);
+            // beneath the root, as every write of the kit
+            let _ = disk::atomic_write(&path, &root, &bytes);
         }
     }
 

@@ -51,7 +51,7 @@ use std::ops::Range;
 
 use super::foreign::{self, Shape};
 use super::position::{self, transform, Bias};
-use super::prov::{coalesce_with, ElemId, IdRun, Ids, Inserted, Prov};
+use super::prov::{coalesce_with, ElemId, IdRun, Ids, Inserted, Prov, FRESH_CLIENT};
 use crate::doc::Edit;
 use crate::engine::{IdOrder, Units};
 use crate::store::Seq;
@@ -1062,6 +1062,231 @@ pub(crate) fn plan(
     }
 }
 
+/// Whether a request's steps commit one change each (test builds only): the reference the
+/// differential row compares the merged change with ([`with_steps_applied_separately`]), or
+/// the plant `steps-applied-separately`. Never in a build.
+#[cfg(test)]
+pub(crate) fn steps_applied_separately() -> bool {
+    SEPARATELY.with(std::cell::Cell::get) || crate::beta_plant::planted("steps-applied-separately")
+}
+
+/// Outside test builds: a request is always one change.
+#[cfg(not(test))]
+#[inline]
+pub(crate) fn steps_applied_separately() -> bool {
+    false
+}
+
+#[cfg(test)]
+thread_local! {
+    static SEPARATELY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Run `f` with this thread's requests committing one change per step, as before undo spec v1.15
+/// (test builds: the differential row's reference session).
+#[cfg(test)]
+pub(crate) fn with_steps_applied_separately<R>(f: impl FnOnce() -> R) -> R {
+    struct Back(bool);
+    impl Drop for Back {
+        fn drop(&mut self) {
+            SEPARATELY.with(|c| c.set(self.0));
+        }
+    }
+    let _back = Back(SEPARATELY.with(|c| c.replace(true)));
+    f()
+}
+
+/// A request's planned steps as **one change** (U13: one log append): per root,
+/// the edits [`merge_steps`] composed against the text before the request, and per edit, per
+/// hunk, the roots its inserted characters put back (`None` for an edit whose every inserted
+/// character is fresh). A run of fresh characters inside a hunk that also puts some back is a
+/// [`Ids::fresh_piece`] (a region of unknown roots beside one of known roots).
+#[derive(Debug, Default)]
+pub(crate) struct MergedSteps {
+    pub edits: Vec<Edit>,
+    pub restores: Vec<Option<Vec<Ids>>>,
+}
+
+/// One piece of a root's text while the steps are composed: a range of the text before the
+/// request (`Orig`), or text a step inserted, with the root of each of its characters
+/// (`New`; a fresh character's is a fresh piece).
+#[derive(Debug, Clone)]
+enum Seg {
+    Orig(usize, usize),
+    New(String, Ids),
+}
+
+impl Seg {
+    fn len(&self) -> usize {
+        match self {
+            Seg::Orig(a, b) => b - a,
+            Seg::New(t, _) => t.len(),
+        }
+    }
+
+    /// Bytes `lo..hi` of it (`0 <= lo < hi <= len`, on character boundaries).
+    fn cut(&self, u: Units, lo: usize, hi: usize) -> Seg {
+        match self {
+            Seg::Orig(a, _) => Seg::Orig(a + lo, a + hi),
+            Seg::New(t, ids) => Seg::New(t[lo..hi].to_owned(), ids.slice(u, t, lo, hi)),
+        }
+    }
+}
+
+/// Replace bytes `start..end` of the text `segs` spell with `with` (when given).
+fn splice_segs(u: Units, segs: &mut Vec<Seg>, start: usize, end: usize, with: Option<Seg>) {
+    let mut pre: Vec<Seg> = Vec::with_capacity(segs.len() + 2);
+    let mut post: Vec<Seg> = Vec::new();
+    let mut at = 0usize;
+    for s in segs.drain(..) {
+        let (a, b) = (at, at + s.len());
+        at = b;
+        // the part before the range, and the part after it (both, for a piece spanning it)
+        if a < start {
+            let keep = start.min(b);
+            pre.push(if keep == b {
+                s.clone()
+            } else {
+                s.cut(u, 0, keep - a)
+            });
+        }
+        if b > end {
+            let from = end.max(a);
+            post.push(if from == a {
+                s
+            } else {
+                s.cut(u, from - a, b - a)
+            });
+        }
+    }
+    pre.extend(with);
+    pre.extend(post);
+    *segs = pre;
+}
+
+/// Compose a request's planned `steps` (each one's edits canonical, in the coordinates of the
+/// text before that step) into one change on `texts` (the text before the request): per root,
+/// the canonical hunks that turn its text before the request into its text after the last
+/// step, each inserted character carrying the root its step put back, or fresh. Text one step
+/// inserts and a later step deletes is in neither (it never exists); everything else is
+/// exactly what the steps applied one by one would leave, character for character and root
+/// for root (`session::undo_atomic_tests`, the differential row).
+pub(crate) fn merge_steps(
+    u: Units,
+    texts: &[(&'static str, crate::SharedText)],
+    steps: &[StepPlan],
+) -> MergedSteps {
+    let mut out = MergedSteps::default();
+    for (name, before) in texts {
+        let touched = steps
+            .iter()
+            .any(|s| s.edits.iter().any(|e| e.root() == *name));
+        if !touched {
+            continue;
+        }
+        let mut segs = match before.is_empty() {
+            true => Vec::new(),
+            false => vec![Seg::Orig(0, before.len())],
+        };
+        for s in steps {
+            for (e, restores) in s.edits.iter().zip(&s.restores) {
+                let Edit::Text { root, hunks } = e else {
+                    unreachable!("a text step's edits are text edits")
+                };
+                if root.as_str() != *name {
+                    continue;
+                }
+                // back to front: each hunk's offsets are on the text before the step
+                for (k, h) in hunks.iter().enumerate().rev() {
+                    let with = (!h.insert.is_empty()).then(|| {
+                        let given = restores.as_ref().map(|r| &r[k]);
+                        let roots = match given {
+                            Some(r) if !r.is_empty() => {
+                                debug_assert_eq!(r.bytes(), h.insert.len(), "roots fit the insert");
+                                r.clone()
+                            }
+                            _ => Ids::fresh_piece(u, &h.insert),
+                        };
+                        Seg::New(h.insert.clone(), roots)
+                    });
+                    splice_segs(u, &mut segs, h.start, h.end, with);
+                }
+            }
+        }
+        // the hunks: between consecutive surviving pieces of the text before
+        let mut hunks: Vec<Hunk> = Vec::new();
+        let mut roots: Vec<Ids> = Vec::new();
+        let (mut pos, mut text, mut ids) = (0usize, String::new(), Ids::default());
+        let flush = |upto: usize,
+                     pos: usize,
+                     text: &mut String,
+                     ids: &mut Ids,
+                     hunks: &mut Vec<Hunk>,
+                     roots: &mut Vec<Ids>| {
+            if upto > pos || !text.is_empty() {
+                hunks.push(Hunk {
+                    start: pos,
+                    end: upto,
+                    insert: std::mem::take(text),
+                });
+                roots.push(std::mem::take(ids));
+            }
+        };
+        for s in segs {
+            match s {
+                Seg::Orig(a, b) => {
+                    flush(a, pos, &mut text, &mut ids, &mut hunks, &mut roots);
+                    pos = b;
+                }
+                Seg::New(t, r) => {
+                    text.push_str(&t);
+                    ids.extend(&r);
+                }
+            }
+        }
+        flush(
+            before.len(),
+            pos,
+            &mut text,
+            &mut ids,
+            &mut hunks,
+            &mut roots,
+        );
+        if crate::beta_plant::planted("merge-drops-hunk") && hunks.len() >= 2 {
+            hunks.pop();
+            roots.pop();
+        }
+        if crate::beta_plant::planted("merge-wrong-root") {
+            plant_wrong_root(u, &hunks, &mut roots);
+        }
+        if hunks.is_empty() {
+            continue;
+        }
+        let known = roots.iter().any(|r| r.runs().iter().any(|x| !x.is_fresh()));
+        out.edits.push(Edit::Text {
+            root: (*name).to_owned(),
+            hunks,
+        });
+        out.restores.push(known.then_some(roots));
+    }
+    out
+}
+
+/// The plant `merge-wrong-root` (test builds): the first character the merged change puts
+/// back gets a root no element has.
+fn plant_wrong_root(u: Units, hunks: &[Hunk], roots: &mut [Ids]) {
+    for (h, r) in hunks.iter().zip(roots.iter_mut()) {
+        let chars = r.chars(u, &h.insert);
+        let Some(k) = chars.iter().position(|c| c.client != FRESH_CLIENT) else {
+            continue;
+        };
+        let mut wrong = chars;
+        wrong[k] = ElemId::new(wrong[k].client, wrong[k].clock + (1 << 30));
+        *r = Ids::from_chars(u, &h.insert, &wrong);
+        return;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1117,6 +1342,82 @@ mod tests {
             }
             Plan::Conflict { conflicts, .. } => (live.to_owned(), conflicts),
         }
+    }
+
+    fn step(root: &str, hunks: Vec<Hunk>, restores: Option<Vec<Ids>>) -> StepPlan {
+        StepPlan {
+            edits: vec![Edit::Text {
+                root: root.into(),
+                hunks,
+            }],
+            restores: vec![restores],
+            inverse: Vec::new(),
+            skipped: Vec::new(),
+        }
+    }
+
+    fn h(start: usize, end: usize, insert: &str) -> Hunk {
+        Hunk {
+            start,
+            end,
+            insert: insert.into(),
+        }
+    }
+
+    /// A step of known roots (it puts back `hello ` as elements 3:0..) and, after it, a step of
+    /// unknown roots (its `WORLD` fresh) merge into one hunk on the text before both: the
+    /// restored characters keep their roots, the fresh ones are a fresh piece.
+    #[test]
+    fn merge_keeps_fresh_pieces_beside_restored() {
+        let u = Units::Utf16;
+        let restored = Ids::fresh(u, "hello ", ElemId::new(3, 0));
+        let steps = [
+            step(R, vec![h(0, 0, "hello ")], Some(vec![restored])),
+            step(R, vec![h(6, 11, "WORLD")], None),
+        ];
+        let m = merge_steps(u, &texts("world\n"), &steps);
+        assert_eq!(
+            m.edits,
+            [Edit::Text {
+                root: R.into(),
+                hunks: vec![h(0, 5, "hello WORLD")],
+            }]
+        );
+        let roots = m.restores[0]
+            .as_ref()
+            .expect("known: a character is put back");
+        let runs = roots[0].runs();
+        assert_eq!(runs.len(), 2, "{runs:?}");
+        assert_eq!((runs[0].bytes, runs[0].start), (6, ElemId::new(3, 0)));
+        assert!(runs[1].is_fresh() && runs[1].bytes == 5, "{runs:?}");
+    }
+
+    /// Text one step inserts and a later step deletes is in no hunk; a merge of steps that
+    /// leave the text as it was is no edit at all; a step's hunks far apart stay two hunks.
+    #[test]
+    fn merge_leaves_out_what_a_later_step_deleted() {
+        let u = Units::Utf16;
+        let x = Ids::fresh(u, "X", ElemId::new(9, 0));
+        let steps = [
+            step(R, vec![h(1, 1, "X")], Some(vec![x])),
+            step(R, vec![h(1, 2, "")], None),
+        ];
+        let m = merge_steps(u, &texts("ab\n"), &steps);
+        assert!(m.edits.is_empty(), "{m:?}");
+        let steps = [
+            step(R, vec![h(0, 1, "A")], None),
+            step(R, vec![h(1, 2, "Z"), h(3, 4, "C")], None),
+            step(R, vec![h(1, 2, "")], None),
+        ];
+        let m = merge_steps(u, &texts("abcd\n"), &steps);
+        assert_eq!(
+            m.edits,
+            [Edit::Text {
+                root: R.into(),
+                hunks: vec![h(0, 2, "A"), h(3, 4, "C")],
+            }]
+        );
+        assert!(m.restores[0].is_none(), "every character fresh: {m:?}");
     }
 
     #[test]

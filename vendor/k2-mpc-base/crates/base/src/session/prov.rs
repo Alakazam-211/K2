@@ -65,6 +65,10 @@ fn units(u: Units, s: &str) -> u64 {
     u.of(s)
 }
 
+/// The client of a **fresh piece** ([`Ids::fresh_piece`]): no element's client (clients are
+/// at most 2^53 - 1), so a run on it is never a root.
+pub(crate) const FRESH_CLIENT: u64 = u64::MAX;
+
 /// A run of characters: `bytes` of text (`units` engine units) whose character `k` units
 /// in has ID (or root) `start + k`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -72,6 +76,14 @@ pub(crate) struct IdRun {
     pub bytes: u32,
     pub units: u64,
     pub start: ElemId,
+}
+
+impl IdRun {
+    /// A run of fresh characters among restored ones ([`Ids::fresh_piece`]): each will be its
+    /// own root, named once the engine gives it its ID.
+    pub fn is_fresh(&self) -> bool {
+        self.start.client == FRESH_CLIENT
+    }
 }
 
 /// One ID (or root) per character of a text, as runs, normalised (two runs are joined
@@ -89,6 +101,14 @@ impl Ids {
             start,
         });
         out
+    }
+
+    /// `text`'s characters as **fresh**: elements a change inserts as their own roots, in a
+    /// list of the roots a change puts back (a merged request's hunk, when a step of unknown
+    /// roots and one of known roots meet in it: `undo::merge_steps`). Never stored, never a
+    /// root: the change applying it names these characters by their own IDs.
+    pub fn fresh_piece(u: Units, text: &str) -> Self {
+        Self::fresh(u, text, ElemId::new(FRESH_CLIENT, 0))
     }
 
     pub fn runs(&self) -> &[IdRun] {
@@ -127,6 +147,11 @@ impl Ids {
             return;
         }
         if let Some(l) = self.0.last_mut() {
+            if l.is_fresh() && r.is_fresh() {
+                l.bytes += r.bytes;
+                l.units += r.units;
+                return;
+            }
             if l.start.client == r.start.client && l.start.clock + l.units == r.start.clock {
                 l.bytes += r.bytes;
                 l.units += r.units;
@@ -747,6 +772,11 @@ impl Prov {
         };
         self.applied += 1;
         let mutant = mutant();
+        // the index takes the change whole: every root it removes leaves before any it inserts
+        // enters, so a root one hunk removes and another puts back is never live twice (I1
+        // holds between changes; the plant `apply-runs-insert-before-remove` interleaves them)
+        let interleaved = crate::beta_plant::planted("apply-runs-insert-before-remove");
+        let (mut left, mut entered): (Vec<Run>, Vec<Run>) = (Vec::new(), Vec::new());
         for (h, x) in hunks.iter().zip(ins).rev() {
             let runs = {
                 let mut v = Vec::new();
@@ -773,16 +803,27 @@ impl Prov {
             let u = self.units;
             let removed = self.texts[k].1.splice(u, before, h.start, end, &runs);
             if mutant != Some(Mutant::MissDeletionInIndex) {
-                for r in removed {
-                    if let Some(root) = r.root {
-                        self.by_root.remove(root, r.units, r.id);
-                    }
-                }
+                left.extend(removed);
             }
-            for r in runs {
-                if let Some(root) = r.root {
-                    self.by_root.insert(root, r.units, r.id);
-                }
+            entered.extend(runs);
+            if interleaved {
+                self.index_change(&mut left, &mut entered);
+            }
+        }
+        self.index_change(&mut left, &mut entered);
+    }
+
+    /// The live-root index after a change: the restored runs it removed leave, then the ones
+    /// it inserted enter (asserting I1).
+    fn index_change(&mut self, left: &mut Vec<Run>, entered: &mut Vec<Run>) {
+        for r in left.drain(..) {
+            if let Some(root) = r.root {
+                self.by_root.remove(root, r.units, r.id);
+            }
+        }
+        for r in entered.drain(..) {
+            if let Some(root) = r.root {
+                self.by_root.insert(root, r.units, r.id);
             }
         }
     }
@@ -924,7 +965,8 @@ fn new_runs(u: Units, text: &str, x: &Inserted) -> Vec<Run> {
                         bytes: r.bytes,
                         units: r.units,
                         id: x.id.plus(at),
-                        root: Some(r.start),
+                        // a fresh piece: each its own root
+                        root: (!r.is_fresh()).then_some(r.start),
                     };
                     at += r.units;
                     run
@@ -1325,5 +1367,122 @@ mod tests {
                 prop_assert_eq!(&got, &model);
             }
         }
+    }
+
+    /// A change is indexed whole (a merged request, `undo::merge_steps`): one hunk removes a
+    /// restoration of root `R` and a hunk to its right puts `R` back. Between changes `R` is
+    /// live once (I1); hunk by hunk, back to front, the insertion would meet the removal not
+    /// yet made (the plant `apply-runs-insert-before-remove` fails I1 here).
+    #[test]
+    fn a_change_moving_a_root_right_keeps_i1() {
+        let r = ElemId::new(1, 0);
+        let text = "XabY";
+        let mut p = Prov::build(
+            U,
+            vec![(
+                "r",
+                text,
+                vec![
+                    Run {
+                        bytes: 1,
+                        units: 1,
+                        id: ElemId::new(7, 0),
+                        root: Some(r),
+                    },
+                    Run {
+                        bytes: 3,
+                        units: 3,
+                        id: ElemId::new(5, 0),
+                        root: None,
+                    },
+                ],
+            )],
+        );
+        let hunks = [
+            Hunk {
+                start: 0,
+                end: 1,
+                insert: String::new(),
+            },
+            Hunk {
+                start: 4,
+                end: 4,
+                insert: "X".into(),
+            },
+        ];
+        let ins = [
+            Inserted {
+                id: ElemId::new(8, 0),
+                roots: None,
+            },
+            Inserted {
+                id: ElemId::new(8, 0),
+                roots: Some(Ids::fresh(U, "X", r)),
+            },
+        ];
+        p.apply("r", text, &hunks, &ins);
+        let after = "abYX";
+        let one = IdRun {
+            bytes: 1,
+            units: 1,
+            start: r,
+        };
+        assert!(p.any_live(&one), "root R is live again, once");
+        assert_eq!(
+            p.roots("r", after, 0, after.len()).chars(U, after),
+            [ElemId::new(5, 0), ElemId::new(5, 1), ElemId::new(5, 2), r],
+            "the map follows the change"
+        );
+    }
+
+    /// A hunk putting back two roots and inserting two fresh characters (a fresh piece, a merged
+    /// request's): the restored characters carry their roots and enter the live-root index, the
+    /// fresh ones are their own roots.
+    #[test]
+    fn a_fresh_piece_is_its_own_root() {
+        let r = ElemId::new(1, 0);
+        let mut p = Prov::build(
+            U,
+            vec![(
+                "r",
+                "z",
+                vec![Run {
+                    bytes: 1,
+                    units: 1,
+                    id: ElemId::new(5, 0),
+                    root: None,
+                }],
+            )],
+        );
+        let mut roots = Ids::fresh(U, "ab", r);
+        roots.extend(&Ids::fresh_piece(U, "cd"));
+        let ins = [Inserted {
+            id: ElemId::new(8, 0),
+            roots: Some(roots),
+        }];
+        let hunks = [Hunk {
+            start: 0,
+            end: 0,
+            insert: "abcd".into(),
+        }];
+        p.apply("r", "z", &hunks, &ins);
+        let after = "abcdz";
+        assert_eq!(
+            p.roots("r", after, 0, after.len()).chars(U, after),
+            [
+                r,
+                ElemId::new(1, 1),
+                ElemId::new(8, 2),
+                ElemId::new(8, 3),
+                ElemId::new(5, 0)
+            ],
+            "restored, restored, fresh, fresh, as it was"
+        );
+        let two = IdRun {
+            bytes: 2,
+            units: 2,
+            start: r,
+        };
+        assert!(p.any_live(&two), "the restored roots are live");
     }
 }

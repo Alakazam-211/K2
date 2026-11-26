@@ -634,6 +634,9 @@ export const ERR = {
   CLEARED_BY_PURGE: "MPC-E207",
   TOO_LARGE: "MPC-E401",
   RATE: "MPC-E901",
+  /** An edit that would make the file larger than its type is edited live at: refused, handed
+   * back through `onRejected` with what was typed (as any refused edit). */
+  LIVE_FILE_CAP: "MPC-E910",
   /** The client's own: an edit whose reply was lost and that a `since` reply doesn't list. */
   NOT_APPLIED: "MPC-E000",
 } as const;

@@ -38,6 +38,7 @@ use crate::secret::{Key32, SecretBytes};
 use crate::store::*;
 
 mod agent_store;
+mod audit_snapshot;
 mod handoff_store;
 mod deliveries;
 mod oauth_store;
@@ -45,6 +46,7 @@ mod person_given;
 mod placement_store;
 
 pub use agent_store::{AgentIdentity, AgentPolicy, AgentPolicyPatch, AgentSocket, DowngradeBlockers};
+pub use audit_snapshot::{AuditBreak, AuditChainCheck, PassLimits, PASS_LIMITS, WAL_CHECKPOINT_BYTES, WAL_WARN_BYTES};
 pub use oauth_store::{OauthCurrent, OauthStatus};
 pub use placement_store::{NewPlacement, Placement, PlacementTarget, Placements};
 

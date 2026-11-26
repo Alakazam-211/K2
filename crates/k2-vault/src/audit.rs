@@ -56,6 +56,12 @@ impl Entry {
 }
 
 pub fn row_mac(key: &Key32, seq: u64, ts: &str, e: &Entry, prev: &[u8]) -> [u8; 32] {
+    hmac(key, &row_input(seq, ts, e, prev))
+}
+
+/// The bytes an audit row's MAC covers (what [`row_mac`] signs), for a
+/// constant-time check with `crypto::hmac_verify`.
+pub(crate) fn row_input(seq: u64, ts: &str, e: &Entry, prev: &[u8]) -> Vec<u8> {
     let mut enc = Enc::new("audit");
     enc.u64(seq)
         .str(ts)
@@ -68,7 +74,7 @@ pub fn row_mac(key: &Key32, seq: u64, ts: &str, e: &Entry, prev: &[u8]) -> [u8; 
         .str(&e.outcome)
         .u64(e.count)
         .bytes(prev);
-    hmac(key, enc.finish())
+    enc.finish().to_vec()
 }
 
 #[derive(Hash, PartialEq, Eq, Clone)]

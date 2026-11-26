@@ -155,7 +155,8 @@ fn exhausted_follow_ups_never_store_a_pass() {
 /// "The vault record's header doesn't verify.", never "row 0 was changed".
 #[test]
 fn a_bad_header_reads_as_the_header() {
-    let rig = Rig { chain: ChainCheck::BrokenAt { seq: 0, kind: BreakKind::Changed }, ..Rig::new() };
+    let mut rig = Rig::new();
+    rig.chain = ChainCheck::BrokenAt { seq: 0, kind: BreakKind::Changed };
     let out = rig.run();
     let v = vault_item(&out);
     assert_eq!((v.status, v.reason.as_str()), (Status::Gap, HEADER_REASON));

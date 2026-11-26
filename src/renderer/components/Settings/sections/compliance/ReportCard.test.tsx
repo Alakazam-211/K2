@@ -20,7 +20,7 @@ import {
 } from './compliance-fixtures'
 import type { ComplianceClient, ComplianceStatus } from './compliance-api'
 import { useComplianceLocation } from './compliance-location'
-import { COMPLIANCE_BANNER, MEMBER_HEADER, MEMBER_NO_AGENTS, STATUS_MEANING, staleLine } from './compliance-copy'
+import { COMPLIANCE_BANNER, MEMBER_HEADER, MEMBER_NO_AGENTS, MEMBER_NO_AGENTS_TITLE, STATUS_MEANING, staleLine } from './compliance-copy'
 import { whenWithAge } from './EvidenceDrawer'
 import { useConnectHostStore } from '@/stores/connect-host'
 import { useSettingsStore } from '@/stores/settings'
@@ -433,6 +433,7 @@ describe('Member views', () => {
 
   it('member-no-agents: the no-agents line', async () => {
     await show('member-no-agents')
+    expect(screen.getByTestId('compliance-member-no-agents').textContent).toContain(MEMBER_NO_AGENTS_TITLE)
     expect(screen.getByTestId('compliance-member-no-agents').textContent).toContain(MEMBER_NO_AGENTS)
     expect(screen.getByTestId('compliance-member-header').textContent).toBe(MEMBER_HEADER)
     expect(screen.queryByTestId('compliance-tree')).toBeNull()

@@ -28,7 +28,9 @@ import {
   LOADING_TITLE,
   MEMBER_HEADER,
   MEMBER_NO_AGENTS,
+  MEMBER_NO_AGENTS_TITLE,
   NEVER_RUN_COPY,
+  NEVER_RUN_TITLE,
   NO_MATCH_COPY,
   NOT_SAVED_NOTE,
   OLD_SERVER_COPY,
@@ -611,11 +613,15 @@ export function ReportCard({ client }: { client: ComplianceClient }): React.JSX.
       </div>
 
       {neverRun && !off ? (
-        <SettingsLoadState kind="empty" title={NEVER_RUN_COPY} testId="compliance-never-run" />
+        <SettingsLoadState kind="empty" title={NEVER_RUN_TITLE} testId="compliance-never-run">
+          {NEVER_RUN_COPY}
+        </SettingsLoadState>
       ) : null}
 
       {!neverRun && member && areas.length === 0 ? (
-        <SettingsLoadState kind="empty" title={MEMBER_NO_AGENTS} testId="compliance-member-no-agents" />
+        <SettingsLoadState kind="empty" title={MEMBER_NO_AGENTS_TITLE} testId="compliance-member-no-agents">
+          {MEMBER_NO_AGENTS}
+        </SettingsLoadState>
       ) : null}
 
       {areas.length > 0 ? (

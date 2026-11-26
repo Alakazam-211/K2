@@ -25,12 +25,12 @@ export const NOT_AVAILABLE_COPY = 'Not available in this version.'
 
 /** The banner, shown in every state. */
 export const COMPLIANCE_BANNER =
-  "Readiness view. A SOC 2 report is issued only by an independent CPA firm. 'Pass' means evidence was found when this check last ran; it is not an audit opinion."
+  'Readiness view. A SOC 2 report is issued only by an independent CPA firm. ‘Pass’ means evidence was found when this check last ran; it is not an audit opinion.'
 
 /** The off state (off by default). Placeholder wording: the
  *  copy shown when someone turns it on is decided later with onboarding.
  *  Replace it here. */
-export const COMPLIANCE_OFF_COPY = `${PRODUCT_NAME} isn't collecting compliance evidence on this server.`
+export const COMPLIANCE_OFF_COPY = `${PRODUCT_NAME} isn’t collecting compliance evidence on this server.`
 
 /** Beside the off copy, for everyone but the Owner: what the role is for. */
 export const COMPLIANCE_OFF_WHO = 'Owners choose whether this server collects and keeps compliance evidence.'
@@ -50,8 +50,8 @@ export const REPORT_CARD_TREE_LABEL = 'SOC 2 report card'
 /** What each status means: the tooltip, and screen readers. */
 export const STATUS_MEANING: Record<ComplianceStatus, string> = {
   pass: 'Evidence was found when this check last ran.',
-  gap: `${PRODUCT_NAME} found evidence this isn't met.`,
-  unknown: "No usable evidence yet. This doesn't mean failing.",
+  gap: `${PRODUCT_NAME} found evidence this isn’t met.`,
+  unknown: 'No usable evidence yet. This doesn’t mean failing.',
 }
 
 export const SHOW_LABEL = 'Show'
@@ -90,13 +90,14 @@ export const GROUP_TITLE: Record<string, string> = {
 export const EVIDENCE_BUTTON = 'Evidence'
 export const FIX_PREFIX = 'Fix:'
 
-export const NEVER_RUN_COPY = `No evidence yet. The first check runs about 5 minutes after ${PRODUCT_NAME} starts.`
+export const NEVER_RUN_TITLE = 'No evidence yet'
+export const NEVER_RUN_COPY = `The first check runs about 5 minutes after ${PRODUCT_NAME} starts.`
 
 export const MEMBER_HEADER =
   'This page shows the checks about your agents and the tools they built. Owners and Admins use it for the whole server.'
 
-export const MEMBER_NO_AGENTS =
-  "You don't have agents on this server yet. Checks about your agents will show here."
+export const MEMBER_NO_AGENTS_TITLE = 'You don’t have agents on this server yet'
+export const MEMBER_NO_AGENTS = 'Checks about your agents will show here.'
 
 export const LOADING_TITLE = 'Loading the report card…'
 export const LOADING_COPY = 'The latest results on this server.'
@@ -108,7 +109,7 @@ export const OLD_SERVER_TITLE = 'This server can’t show a report card'
 export const OLD_SERVER_COPY = `Update ${PRODUCT_NAME} on this server, then come back here.`
 
 export const FORBIDDEN_TITLE = 'This report card is for Owners, Admins and Members'
-export const FORBIDDEN_COPY = 'Members see the checks about their own agents; Owners and Admins see the whole server.'
+export const FORBIDDEN_COPY = 'Owners and Admins use it for the whole server, and Members for their own agents.'
 
 export const ERROR_TITLE = 'The report card couldn’t load'
 export const ERROR_COPY = 'Nothing is lost. Try again in a moment.'

@@ -14,7 +14,7 @@ cargo-fuzz = true
 
 [dependencies]
 # MIT OR Apache-2.0 with libFuzzer's NCSA: test tooling only, never shipped.
-# scripts/check-licences.sh allows NCSA for this one crate in this one lock.
+# scripts/check-licences.sh allows NCSA in a fuzz lock only.
 libfuzzer-sys = "0.4"
 k2-mpc-fab = { path = "../crates/fab", features = ["fuzzing"] }
 

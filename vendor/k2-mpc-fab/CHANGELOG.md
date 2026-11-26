@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.1.4: pairs with kit v0.25.0
+
+**Requires `k2-mpc-base` v0.25.0**. Photoplot and drill files read as in v0.1.3.
+
+- Pairs with kit v0.25.0. Its one pack API addition is opt-in: a live size cap
+  (`Pack::max_file_bytes`; default none). Its other changes are the host's (a symbolic link
+  below a document root is refused, `MPC-E411`; a multi-step undo or redo is one change; with
+  grouped commits, a doc waits for its own reload after a failed commit; the engine switch's
+  host calls, off unless a host calls them) and the native engine's (off).
+- Tools: the licence check and the target scan are the kit's `mpc-tools` (no Python).
+- `Cargo.lock` and `fuzz/Cargo.lock`: k2-mpc-base 0.25.0 and the crate version 0.1.4; the kit
+  comment in `crates/fab/Cargo.toml` and `README.md`'s kit line name v0.25.0.
+
 ## v0.1.3: pairs with kit v0.24.0
 
 **Requires `k2-mpc-base` v0.24.0**. Photoplot and drill files read as in v0.1.2.

@@ -92,6 +92,7 @@ import {
 } from '@/lib/remote-path-log'
 import { setConnectedAirgap } from '@/lib/airgap'
 import { RemoteSignIn } from './RemoteSignIn'
+import { StatusPill } from './StatusPill'
 import { AppErrorBoundary } from './AppErrorBoundary'
 import GateChrome from './TopBar/GateChrome'
 import { noteServerVersion, primaryScope } from '@/kessel/server-scope'
@@ -1784,53 +1785,9 @@ export function LocalHealthNote(): React.ReactElement | null {
   const text = localHealthText(health)
   if (text === null) return null
   return (
-    <div
-      role="status"
-      aria-live="polite"
-      data-testid="local-health-note"
-      data-local-health={health.kind}
-      style={{
-        position: 'fixed',
-        left: 0,
-        right: 0,
-        bottom: '1.25rem',
-        zIndex: 9999,
-        display: 'flex',
-        justifyContent: 'center',
-        pointerEvents: 'none',
-      }}
-    >
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: '0.5rem',
-          padding: '0.4rem 0.85rem',
-          borderRadius: 'var(--radius-box, 0px)',
-          background: 'rgba(20,20,20,0.92)',
-          border: '1px solid var(--color-border, rgba(255,255,255,0.12))',
-          boxShadow: 'var(--shadow-2)',
-          color: 'var(--color-text-primary)',
-          fontFamily: 'system-ui, -apple-system, sans-serif',
-          fontSize: '0.8rem',
-          userSelect: 'none',
-          WebkitUserSelect: 'none',
-          pointerEvents: 'none',
-        }}
-      >
-        <span
-          aria-hidden
-          style={{
-            width: '8px',
-            height: '8px',
-            borderRadius: 'var(--radius-badge, 9999px)',
-            background: 'var(--color-status-warn)',
-            flexShrink: 0,
-          }}
-        />
-        <span>{text}</span>
-      </div>
-    </div>
+    <StatusPill tone="warn" attrs={{ 'data-testid': 'local-health-note', 'data-local-health': health.kind }}>
+      <span>{text}</span>
+    </StatusPill>
   )
 }
 
@@ -1859,100 +1816,53 @@ function RecoveryBanner({
   // clears it, and it is ALWAYS user-initiated, never automatic).
   const needsUser = recovery.kind === 'signin-required' || recovery.kind === 'wedged'
   return (
-    <div
-      role="status"
-      aria-live="polite"
-      style={{
-        // Non-blocking: a pill pinned to the bottom-center, well clear of
-        // the top-bar, that lets every click/keystroke fall through to the
-        // app underneath.
-        position: 'fixed',
-        left: 0,
-        right: 0,
-        bottom: '1.25rem',
-        zIndex: 9999,
-        display: 'flex',
-        justifyContent: 'center',
-        pointerEvents: 'none',
-      }}
-    >
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: '0.5rem',
-          padding: '0.4rem 0.85rem',
-          // Square by default like the rest of K2 (--radius-box is 0px in
-          // the stock theme); Styles that round boxes round this too.
-          borderRadius: 'var(--radius-box, 0px)',
-          background: 'rgba(20,20,20,0.92)',
-          border: '1px solid var(--color-border, rgba(255,255,255,0.12))',
-          boxShadow: '0 2px 12px rgba(0,0,0,0.35)',
-          color: 'var(--color-text-primary, #e0e0e0)',
-          fontFamily: 'system-ui, -apple-system, sans-serif',
-          fontSize: '0.8rem',
-          userSelect: 'none',
-          WebkitUserSelect: 'none',
-          // Only the sign-in state accepts input (its button below).
-          pointerEvents: needsUser ? 'auto' : 'none',
-        }}
-      >
-        {/* Status dot: amber = degraded-but-automatic; red = needs the user. */}
-        <span
-          aria-hidden
-          style={{
-            width: '8px',
-            height: '8px',
-            borderRadius: 'var(--radius-badge, 9999px)',
-            background: needsUser ? '#f85149' : '#f5a623',
-            flexShrink: 0,
+    // Status dot: amber = degraded-but-automatic; red = needs the user. Only
+    // the states with a button below accept input.
+    <StatusPill tone={needsUser ? 'error' : 'warn'} interactive={needsUser}>
+      <span>{recoveryStatusText(host.label, recovery)}</span>
+      {recovery.kind === 'wedged' && (
+        <button
+          onClick={() => {
+            // User-initiated ONLY. restart_app rides the proven
+            // helper-script relaunch (settings.rs) so the .app bundle
+            // reopens cleanly with a fresh WebKit networking process —
+            // the one thing that evicts the poisoned pool.
+            void import('@tauri-apps/api/core').then(({ invoke }) => invoke('restart_app'))
           }}
-        />
-        <span>{recoveryStatusText(host.label, recovery)}</span>
-        {recovery.kind === 'wedged' && (
-          <button
-            onClick={() => {
-              // User-initiated ONLY. restart_app rides the proven
-              // helper-script relaunch (settings.rs) so the .app bundle
-              // reopens cleanly with a fresh WebKit networking process —
-              // the one thing that evicts the poisoned pool.
-              void import('@tauri-apps/api/core').then(({ invoke }) => invoke('restart_app'))
-            }}
-            style={{
-              padding: '0.15rem 0.6rem',
-              fontSize: '0.75rem',
-              borderRadius: 0,
-              border: '1px solid var(--color-border, rgba(255,255,255,0.25))',
-              background: 'var(--color-accent, #2f6feb)',
-              color: 'var(--color-on-accent)',
-              cursor: 'pointer',
-            }}
-          >
-            Restart {PRODUCT_NAME}
-          </button>
-        )}
-        {recovery.kind === 'signin-required' && (
-          <button
-            onClick={() => {
-              // Route straight to the login surface for THIS host — the one
-              // state that legitimately needs the user.
-              useConnectHostStore.getState().requestSignIn(host)
-            }}
-            style={{
-              padding: '0.15rem 0.6rem',
-              fontSize: '0.75rem',
-              borderRadius: 0,
-              border: '1px solid var(--color-border, rgba(255,255,255,0.25))',
-              background: 'var(--color-accent, #2f6feb)',
-              color: 'var(--color-on-accent)',
-              cursor: 'pointer',
-            }}
-          >
-            Sign in
-          </button>
-        )}
-      </div>
-    </div>
+          style={{
+            padding: '0.15rem 0.6rem',
+            fontSize: '0.75rem',
+            borderRadius: 0,
+            border: '1px solid var(--color-border)',
+            background: 'var(--color-accent)',
+            color: 'var(--color-on-accent)',
+            cursor: 'pointer',
+          }}
+        >
+          Restart {PRODUCT_NAME}
+        </button>
+      )}
+      {recovery.kind === 'signin-required' && (
+        <button
+          onClick={() => {
+            // Route straight to the login surface for THIS host — the one
+            // state that legitimately needs the user.
+            useConnectHostStore.getState().requestSignIn(host)
+          }}
+          style={{
+            padding: '0.15rem 0.6rem',
+            fontSize: '0.75rem',
+            borderRadius: 0,
+            border: '1px solid var(--color-border)',
+            background: 'var(--color-accent)',
+            color: 'var(--color-on-accent)',
+            cursor: 'pointer',
+          }}
+        >
+          Sign in
+        </button>
+      )}
+    </StatusPill>
   )
 }
 

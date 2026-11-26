@@ -268,6 +268,7 @@
 1 value crates/k5-cli/src/families/zen/data.rs keeper: wire; the Garden access actor the daemon sends
 1 value crates/k5-cli/src/families/zen/sign.rs keeper: wire; madeBy.kind of a built-in widget in the daemon's widget sign answer (zen_routes)
 1 value src/renderer/components/Desktop/DesktopPane.tsx keeper: inert; the key router's own route name
+1 value src/renderer/components/SessionView/threadPanels.ts keeper: wire; the daemon's reserved default sender on an older server's Chatter line, shown as the product name
 1 value src/renderer/components/Settings/sections/AgentSkillsSection.tsx keeper: inert; a search keyword, the product's name for its agent skill
 1 value src/renderer/components/Settings/sections/DomainsSection.tsx keeper: wire; the firewall's managedBy from the daemon
 1 value src/renderer/components/Settings/sections/GeneralSection.tsx keeper: inert; a search keyword, the k5 program's name for the k5 beta switch

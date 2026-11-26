@@ -33,6 +33,7 @@ import { threadRunEnds, threadRunStarts, type ThreadRunInput } from '@/component
 import { useOverlayChatter } from './useOverlayChatter'
 import { useThreadSearchPane } from './useThreadSearchPane'
 import { threadZenScopeProps } from './ThreadOverlayPane'
+import { chatterFrom } from './threadPanels'
 import type { OverlayThreadItem } from './overlayThread'
 
 // The Chatter view (2026-11-10, Rosson: "update the chatter view to look nice
@@ -76,13 +77,15 @@ export interface ChatterRow {
 
 /** Who sent `item`, and to whom, from `addr`'s side of the mailbox. */
 export function chatterRow(item: OverlayThreadItem, addr: string): ChatterRow {
-  const from = item.doc.from?.trim() || 'unknown'
+  const sent = item.doc.from?.trim() ?? ''
+  const from = chatterFrom(item.doc)
   const to = (item.doc.to ?? '').trim() || null
   const mine = foldAddr(from) === foldAddr(addr) && !!addr.trim()
   return {
     id: item.id,
     mine,
-    sender: threadSender(item.doc),
+    // The sender's picture and label read `from` too: the shown name.
+    sender: threadSender(sent && from !== sent ? { ...item.doc, from } : item.doc),
     to: mine ? to : null,
     author: !mine && to && foldAddr(to) !== foldAddr(addr) ? `${from} → ${to}` : from,
     at: item.doc.created_at,

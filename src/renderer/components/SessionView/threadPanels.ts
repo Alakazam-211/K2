@@ -3,6 +3,7 @@
 // `SplitSessionColumns`): the same place, size and slide. One drawer at a
 // time: opening one closes the others.
 
+import { PRODUCT_NAME } from '@/lib/brand'
 import type { OverlayDoc, OverlayThreadItem } from './overlayThread'
 
 export type ThreadPanelKind = 'chatter' | 'heartbeats'
@@ -49,9 +50,24 @@ function firstLine(text: string): string {
   return ''
 }
 
+/** The daemon's reserved default sender: what the CLI sends when it runs
+ *  outside any session and names none. A wire value, the same in every
+ *  brand. */
+const RESERVED_SENDER = 'k2'
+
+/** A Chatter line's sender as the desktop shows it. The daemon stores the
+ *  owner's name in place of the reserved default sender; a server from
+ *  before that stored it as sent, and it reads as the product's name here,
+ *  never as the bare reserved value. */
+export function chatterFrom(doc: Pick<OverlayDoc, 'from'>): string {
+  const from = (doc.from ?? '').trim()
+  if (!from) return 'unknown'
+  return from.toLowerCase() === RESERVED_SENDER ? PRODUCT_NAME : from
+}
+
 /** Sender → recipient, as the rest of K2 writes it. */
 export function chatterRoute(doc: OverlayDoc): { from: string; to: string | null } {
-  const from = doc.from.trim() || 'unknown'
+  const from = chatterFrom(doc)
   const to = (doc.to ?? '').trim()
   return { from, to: to || null }
 }

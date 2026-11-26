@@ -23,9 +23,11 @@ import { ThreadDrawerPanel } from './ThreadDrawerPanel'
 import { SessionViewChromeContext, type SessionViewChromeValue } from './sessionViewChrome'
 import { useSessionViewTab } from './useSessionViewTab'
 import { useTerminalRevealPresence } from './threadReveal'
+import { PRODUCT_NAME } from '@/lib/brand'
 import {
   chatterInOrder,
   chatterLine,
+  chatterRoute,
   firedAtSeconds,
   heartbeatInputRows,
   threadDrawerOpen,
@@ -72,6 +74,15 @@ describe('chatter rows', () => {
     const long = chatterLine(chatter(1, { body: 'x'.repeat(400) }).doc)
     expect(long.length).toBe(140)
     expect(long.endsWith('…')).toBe(true)
+  })
+
+  it("never shows the bare reserved sender: an older server's line reads as the product's name", () => {
+    expect(chatterRoute(chatter(1, { from: 'k2' }).doc)).toEqual({ from: PRODUCT_NAME, to: 'ops' })
+    expect(chatterRoute(chatter(1, { from: ' K2 ' }).doc).from).toBe(PRODUCT_NAME)
+    expect(chatterRoute(chatter(1, { from: 'zoe' }).doc).from).toBe('zoe')
+    expect(chatterRoute(chatter(1, { from: 'sales/k2' }).doc).from).toBe('sales/k2')
+    expect(chatterRoute(chatter(1, { from: '  ' }).doc).from).toBe('unknown')
+    expect(PRODUCT_NAME).not.toBe('k2')
   })
 
   it('oldest first, so the newest is at the bottom', () => {

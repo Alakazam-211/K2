@@ -46,6 +46,7 @@ vi.mock('@/stores/settings', () => ({
 
 import { ChatterOverlayPane, chatterPaneRuns, chatterRow } from './ChatterOverlayPane'
 import { renderInRoom, testRoom } from '@/test-utils/room'
+import { PRODUCT_NAME } from '@/lib/brand'
 import { primaryScope as overlayPrimaryScope } from '@/kessel/server-scope'
 
 // Home M4: room components read their scope from their room.
@@ -227,6 +228,13 @@ describe('chatterRow / chatterPaneRuns', () => {
     expect(inbound.to).toBeNull()
     expect(inbound.author).toBe('ops')
     expect(chatterRow(msg(3, 'ops', 'billing', 'x'), 'sales').author).toBe('ops → billing')
+  })
+
+  it("an older server's reserved sender reads as the product's name, in the name line and the picture's label", () => {
+    const r = chatterRow(msg(1, 'k2', 'sales', 'x'), 'sales')
+    expect(r.author).toBe(PRODUCT_NAME)
+    expect(r.sender.label).toBe(PRODUCT_NAME)
+    expect(r.mine).toBe(false)
   })
 
   it('runs count the rows outside the window, and break on a long gap', () => {

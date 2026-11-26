@@ -87,7 +87,8 @@ impl fmt::Display for HireError {
 pub enum HireCaller {
     /// The owner daemon token.
     Owner,
-    /// A Connect login (Owner or Admin role; the route floor admits no less).
+    /// A Connect login (Member or above; what it may grant depends on its
+    /// role, see hire_permissions).
     Login { username: String },
     /// An agent passport (`k2 agent hire` inside a K2 cell). Never raises an
     /// agent switch (DB access) — the daemon-side self-grant check.

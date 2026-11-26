@@ -214,6 +214,9 @@ jobs:
       - name: No-bash check on made-up files
         run: bash tests/garden/no-bash-check.sh
 
+      - name: No-MPL-touch check, its list is current, and on made-up trees
+        run: bash tests/garden/no-mpl-touch.sh
+
       - name: Brand name policy (brand.sh lint), offline
         run: bash tests/garden/brand-lint.sh
 

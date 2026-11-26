@@ -82,7 +82,8 @@ trap cleanup EXIT
 new_vm() {
 	limactl create --name "$1" --tty=false --cpus "$VM_CPUS" --memory "$2" --disk 40 \
 		--set ".mounts=[{\"location\":\"$WORK\",\"writable\":true}]" "template:$TEMPLATE" >>"$LOGS/create.log" 2>&1
-	limactl start "$1" >>"$LOGS/create.log" 2>&1
+	# The first boot runs cloud-init and apt; Lima's 10-minute default is too short.
+	limactl start --timeout "${VM_START_TIMEOUT:-30m}" "$1" >>"$LOGS/create.log" 2>&1
 }
 
 git -C "$ROOT" archive -o "$WORK/src.tar" HEAD
@@ -163,7 +164,7 @@ cp "$WORK"/cargo-*.log "$LOGS/"
 # The daemon's extra environment (the suite puts it on the daemon's unit).
 if [ -n "$DAEMON_MIN_STACK" ]; then echo "RUST_MIN_STACK=$DAEMON_MIN_STACK"; fi >"$WORK/it/daemon.env"
 echo "== fresh boot, then the e2e as root =="
-limactl stop "$VM" >/dev/null 2>&1 && limactl start "$VM" >/dev/null 2>&1
+limactl stop "$VM" >/dev/null 2>&1 && limactl start --timeout "${VM_START_TIMEOUT:-30m}" "$VM" >/dev/null 2>&1
 SUITE="$WORK/it/tests/apps_e2e_podman5.sh"
 set +e
 limactl shell "$VM" -- sudo bash "$SUITE" "$WORK/it" 2>&1 | tee "$LOGS/e2e.log"

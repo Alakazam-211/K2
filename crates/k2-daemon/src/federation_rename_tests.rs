@@ -473,14 +473,14 @@ fn renames_delivered_out_of_order_end_at_the_newest() {
     assert_eq!(b_row_names(&p).1.as_deref(), Some("k6-gardener"));
     let older = p.b.run(|| handle_inbound(&items[0].bytes));
     assert_eq!(older.status, "200 OK", "a stale notice is answered, not retried: {}", older.body);
-    let v: serde_json::Value = serde_json::from_str(&older.body).expect("json");
-    assert_eq!(v["stale"], true, "{v}");
 
     // The row ends at the newest names.
     assert_eq!(
         b_row_names(&p),
         ("k6-gardener::rosson.k2.dev".to_string(), Some("k6-gardener".to_string()), Some("K6 Gardener".to_string()))
     );
+    let v: serde_json::Value = serde_json::from_str(&older.body).expect("json");
+    assert_eq!(v["stale"], true, "{v}");
     let audit = audit_lines(&p.b);
     assert!(
         audit.iter().any(|l| l["outcome"].as_str().is_some_and(|o| o.starts_with(&format!("stale:{}:", p.a_ws)))),

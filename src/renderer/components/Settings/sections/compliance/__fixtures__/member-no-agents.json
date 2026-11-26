@@ -1,6 +1,6 @@
 {
   "fixture": "member-no-agents",
-  "shows": "Member with no agents (§7.6): no principal is set for any agent yet.",
+  "shows": "Member with no agents: no principal is set for any agent yet.",
   "now": "2026-11-26T03:14:40Z",
   "card": {
     "server": "server-01",

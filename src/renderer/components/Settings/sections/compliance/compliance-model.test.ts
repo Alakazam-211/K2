@@ -1,5 +1,5 @@
 // The report card's view model: roll-up, staleness, filters, the location,
-// fix links (build-k5-report-card-r0-v1 §3.4, §3.5, §7.3).
+// fix links.
 
 import { describe, expect, it } from 'vitest'
 import {
@@ -46,7 +46,7 @@ function area(checks: ComplianceCheck[], status: ComplianceAreaResult['status'] 
   return { area: 'access', title: 'Access', status, why: 'server line', counts: { pass: 0, gap: 0, unknown: 0 }, checks }
 }
 
-describe('roll-up (T-ROLL-1..3 as the page shows them)', () => {
+describe('roll-up (as the page shows it)', () => {
   it('gap > unknown > pass; nothing to roll up is pass, never n/a', () => {
     expect(worstStatus(['pass', 'unknown', 'gap'])).toBe('gap')
     expect(worstStatus(['pass', 'unknown'])).toBe('unknown')
@@ -60,8 +60,8 @@ describe('roll-up (T-ROLL-1..3 as the page shows them)', () => {
   })
 })
 
-describe('staleness on read (§3.4)', () => {
-  it('a check past its window reads unknown with §3.4’s reason, and so do its items', () => {
+describe('staleness on read', () => {
+  it('a check past its window reads unknown with the staleness reason, and so do its items', () => {
     const c = check({ items: [{ subjectKind: 'grant', subjectId: 'g', subjectName: 'g', status: 'pass', reason: 'ok' }] })
     const now = T0 + 31 * H
     const e = effectiveCheck(c, now)

@@ -1,7 +1,7 @@
-// Settings → Logs → Compliance → SOC 2 report card (build-k5-report-card-r0-v1
-// §7.3, §7.6). Areas → groups → checks → items, with the status at one fixed
-// column at every depth, one filter row, the last-run line and Run checks.
-// The card is the daemon's truth, held in memory only (§2.8); this page
+// Settings → Logs → Compliance → SOC 2 report card. Areas → groups →
+// checks → items, with the status at one fixed column at every depth, one
+// filter row, the last-run line and Run checks.
+// The card is the daemon's truth, held in memory only; this page
 // renders it and sends two gestures (run the checks, turn collection on).
 
 import React, { useCallback, useEffect, useId, useMemo, useState } from 'react'
@@ -68,7 +68,7 @@ import { EvidenceDrawer, type EvidenceTarget } from './EvidenceDrawer'
 import { FixLine } from './FixLine'
 
 /** How far each depth indents its title (px). Only the title cell moves:
- *  the status column stays at one x at every depth (§7.3, T-UI-3). */
+ *  the status column stays at one x at every depth. */
 export const DEPTH_INDENT_PX = 18
 
 /** The row grid: title · status · reason · [owner] · evidence. Every row,
@@ -95,7 +95,7 @@ function ageText(iso: string | null | undefined, now: number): string {
 
 // ── Status cell ──────────────────────────────────────────────────────────
 
-/** Shape and word, focusable, with the §7.2 meaning in the Segmented
+/** Shape and word, focusable, with the status's meaning in the Segmented
  *  tooltip pattern (role="tooltip", floatMaterial('popover'),
  *  aria-describedby), shown on hover and on keyboard focus. Opens the
  *  evidence. */
@@ -260,7 +260,7 @@ export function ReportCard({ client }: { client: ComplianceClient }): React.JSX.
       if (res.kind === 'ok') setView({ kind: 'card', card: res.value })
       else if (res.kind === 'not-found') setView({ kind: 'not-found' })
       else if (res.kind === 'forbidden') setView({ kind: 'forbidden' })
-      // A card from before can't stand in for the current one (§7.6).
+      // A card from before can't stand in for the current one.
       else if (res.kind === 'unreachable') setView({ kind: 'unreachable', message: res.message })
       else setView({ kind: 'error', message: res.message })
     })()
@@ -502,7 +502,7 @@ export function ReportCard({ client }: { client: ComplianceClient }): React.JSX.
         </Callout>
       ) : null}
 
-      {/* Counts and filters: one row (§7.3). */}
+      {/* Counts and filters: one row. */}
       {!neverRun && areas.length > 0 ? (
         <div data-k2-line="" className="flex flex-wrap items-center gap-3" data-testid="compliance-filters">
           <Segmented<ComplianceFilter>

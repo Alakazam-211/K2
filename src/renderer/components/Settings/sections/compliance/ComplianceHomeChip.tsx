@@ -1,7 +1,7 @@
-// The Settings home chip (build-k5-report-card-r0-v1 §7.5): "SOC 2
-// readiness: N gaps", only when the viewer's (role-filtered) card has at
-// least one gap and collection is on. Opens Compliance → SOC 2 report card
-// filtered to gaps. A Tag (tone warn) inside a button, the gap glyph first.
+// The Settings home chip: "SOC 2 readiness: N gaps", only when the viewer's
+// (role-filtered) card has at least one gap and collection is on. Opens
+// Compliance → SOC 2 report card filtered to gaps. A Tag (tone warn) inside a
+// button, the gap glyph first.
 
 import React, { useEffect, useState } from 'react'
 import { Tag } from '@/components/ui'

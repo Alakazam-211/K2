@@ -1,6 +1,6 @@
 {
   "fixture": "running",
-  "shows": "Running (§7.6): Run checks disabled, \"Checking… 12 of 24\", the last results still shown.",
+  "shows": "Running: Run checks disabled, \"Checking… 12 of 24\", the last results still shown.",
   "now": "2026-11-26T03:14:40Z",
   "card": {
     "server": "server-01",

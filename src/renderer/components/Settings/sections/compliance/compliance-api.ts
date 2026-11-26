@@ -1,18 +1,18 @@
-// Settings → Logs → Compliance: typed bindings for `/cli/compliance/*`
-// (build-k5-report-card-r0-v1 §5.1–§5.3, check shape §3.5). Thin client: the
-// daemon collects the evidence, applies the role filter and staleness, and
+// Settings → Logs → Compliance: typed bindings for `/cli/compliance/*` and
+// the card's check shape. Thin client: the daemon collects the evidence,
+// applies the role filter and staleness, and
 // owns every status; this file reads that truth and sends the two gestures
 // (run the checks, turn collection on).
 //
 // Ids go in the query string (`check?id=`, `evidence?id=`): the daemon's
-// route policy matches exact paths only (§5.1, K2 11-25 Q4).
+// route policy matches exact paths only.
 //
 // The card is held in memory only. Nothing here writes card or evidence JSON
-// to localStorage, sessionStorage, IndexedDB or the Cache API (§2.8, T-UI-14).
+// to localStorage, sessionStorage, IndexedDB or the Cache API.
 //
 // `ComplianceClient` is the seam the page reads through: `httpComplianceClient`
 // talks to the window's server; `fixtureComplianceClient` (compliance-
-// fixtures.ts) serves the §7.8 dev fixtures with no daemon.
+// fixtures.ts) serves the dev fixtures with no daemon.
 
 import { daemonCliGet, daemonCliPost } from '@/lib/daemon-cli'
 import { httpStatusOf, errorMessage } from '@/lib/daemon-http-error'
@@ -20,7 +20,7 @@ import { primaryScope } from '@/kessel/server-scope'
 
 // ── Route JSON ───────────────────────────────────────────────────────────
 
-/** R0 has three statuses (§3.3); there is no `n/a`. */
+/** Three statuses; there is no `n/a`. */
 export type ComplianceStatus = 'pass' | 'gap' | 'unknown'
 
 export type ComplianceAreaId =
@@ -34,7 +34,7 @@ export type ComplianceAreaId =
   | 'agents'
   | 'vendors'
 
-/** Who looks after a check (§3.7). Self-hosted: every R0 check is
+/** Who looks after a check. Self-hosted: every check is
  *  `platform`; rented: `alakazam` or `client`. */
 export type ComplianceOwnerLabel = 'platform' | 'alakazam' | 'client' | 'operator' | 'inherited'
 
@@ -42,21 +42,21 @@ export type ComplianceSubjectKind = 'server' | 'login' | 'agent' | 'tool' | 'sto
 
 export type ComplianceViewerRole = 'owner' | 'admin' | 'member' | 'agent'
 
-/** One line of a check: per agent, per store, per grant (§3.5). */
+/** One line of a check: per agent, per store, per grant. */
 export interface ComplianceItem {
   subjectKind: ComplianceSubjectKind
   subjectId: string
   subjectName: string
   status: ComplianceStatus
   reason: string
-  /** Own-line fixes (§5.2) and per-item fixes; else the check's fix applies. */
+  /** Own-line fixes and per-item fixes; else the check's fix applies. */
   fix?: string | null
   selfReported?: boolean
   /** The item's own evidence when it differs from the check's. */
   evidenceId?: string | null
 }
 
-/** One check (§3.5). Times are RFC 3339 UTC with `Z`. */
+/** One check. Times are RFC 3339 UTC with `Z`. */
 export interface ComplianceCheck {
   id: string
   area: ComplianceAreaId
@@ -65,7 +65,7 @@ export interface ComplianceCheck {
   title: string
   status: ComplianceStatus
   reason: string
-  /** Every gap has one (PRD R0-4). */
+  /** Every gap has one. */
   fix: string | null
   ownerLabel: ComplianceOwnerLabel
   criteria: string[]
@@ -76,7 +76,7 @@ export interface ComplianceCheck {
   collector: string
   staleAfter: string | null
   selfReported: boolean
-  /** Always "unsigned snapshot" in R0. */
+  /** Always "unsigned snapshot" for now. */
   label: string
   items: ComplianceItem[]
 }
@@ -103,7 +103,7 @@ export interface ComplianceFailedCollector {
   error: string
 }
 
-/** The latest run (§2.2), as the card shows it. */
+/** The latest run, as the card shows it. */
 export interface ComplianceRun {
   runId: string
   trigger: 'schedule' | 'startup' | 'manual'
@@ -113,14 +113,13 @@ export interface ComplianceRun {
   collectorsOk: number
   collectorsFailed: number
   /** Collectors in this run; with `collectorsOk + collectorsFailed` it gives
-   *  "Checking… 12 of 24" while `state` is `running`. Not in §5.3's example:
-   *  added for the running state (B-10). */
+   *  "Checking… 12 of 24" while `state` is `running`. */
   collectorsTotal?: number
   /** Which collectors failed, so "1 collector failed" can filter the card
-   *  to the checks they affected (§7.3). Added for B-10. */
+   *  to the checks they affected. */
   failedCollectors?: ComplianceFailedCollector[]
   /** Run-log warnings for the last-run line (1 GiB store, `-wal` over
-   *  256 MiB; §2.6, §3.8). Added for B-10. */
+   *  256 MiB). */
   warnings?: string[]
   /** False for an on-demand run while collection is off: the results were
    *  not saved (off by default). Absent = saved. */
@@ -133,7 +132,7 @@ export interface ComplianceViewer {
   scope: 'server' | 'own'
 }
 
-/** `GET /cli/compliance/card` (§5.3). */
+/** `GET /cli/compliance/card`. */
 export interface ComplianceCard {
   server: string
   serverId: string
@@ -149,7 +148,7 @@ export interface ComplianceCard {
   areas: ComplianceAreaResult[]
 }
 
-/** `GET /cli/compliance/evidence?id=<id>[&raw=1]` (§5.3). */
+/** `GET /cli/compliance/evidence?id=<id>[&raw=1]`. */
 export interface ComplianceEvidence {
   id: string
   collector: string
@@ -159,7 +158,7 @@ export interface ComplianceEvidence {
   collectedAt: string
   staleAfter: string
   outcome: 'ok' | 'failed' | 'timeout' | 'unavailable'
-  /** Set when `outcome` isn't ok (§2.3 `error`). Added for the drawer. */
+  /** Set when `outcome` isn't ok. The drawer shows it. */
   error?: string | null
   label: string
   selfReported: boolean
@@ -167,7 +166,7 @@ export interface ComplianceEvidence {
   rawSize: number | null
   rawMediaType: string | null
   redactions: string[]
-  /** Null for a Member or agent (§5.2). */
+  /** Null for a Member or agent. */
   facts: unknown
   /** Only with `&raw=1`, Owner and Admin. */
   raw?: string | null
@@ -175,7 +174,7 @@ export interface ComplianceEvidence {
   rawNote?: string
 }
 
-/** `POST /cli/compliance/run` → 202 (§5.3). While collection is off the run
+/** `POST /cli/compliance/run` → 202. While collection is off the run
  *  is on demand and not saved (`persist: false`); the daemon answers with the
  *  results in `card`, which the page holds in memory only. */
 export interface ComplianceRunStarted {
@@ -191,7 +190,7 @@ export interface ComplianceRunStarted {
 export type ComplianceRead<T> =
   | { kind: 'ok'; value: T }
   /** 404: an older server without the routes, or an id the viewer can't see
-   *  (the same body by design, §5.1). */
+   *  (the same body by design). */
   | { kind: 'not-found' }
   | { kind: 'forbidden'; message: string }
   /** The request never got an answer: the server can't be reached. */
@@ -219,8 +218,8 @@ export const COMPLIANCE_ROUTES = {
   check: 'compliance/check',
   evidence: 'compliance/evidence',
   run: 'compliance/run',
-  // Route name to confirm: the switch's route isn't in the build pack yet
-  // (scope change 11-25, off by default). Assumed POST {"enabled": true}.
+  // Route name to confirm: the switch's route isn't settled yet (off by
+  // default). Assumed POST {"enabled": true}.
   settings: 'compliance/settings',
 } as const
 

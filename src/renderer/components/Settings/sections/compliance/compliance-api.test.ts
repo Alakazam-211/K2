@@ -1,6 +1,5 @@
-// The HTTP client for /cli/compliance/* (build-k5-report-card-r0-v1 §5.1):
-// exact paths with ids in the query string, POST bodies, and how answers
-// sort into what the page shows.
+// The HTTP client for /cli/compliance/*: exact paths with ids in the query
+// string, POST bodies, and how answers sort into what the page shows.
 
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 

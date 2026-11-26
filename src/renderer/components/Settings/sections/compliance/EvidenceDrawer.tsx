@@ -1,7 +1,7 @@
-// The evidence drawer (build-k5-report-card-r0-v1 §7.4): opens from any
-// status or [Evidence], in the shared Settings sheet (AccessSheet: title,
-// scrolling body, pinned footer, Esc to close). Always shows when the
-// evidence was collected and where from; local time with the age in brackets.
+// The evidence drawer: opens from any status or [Evidence], in the shared
+// Settings sheet (AccessSheet: title, scrolling body, pinned footer, Esc to
+// close). Always shows when the evidence was collected and where from; local
+// time with the age in brackets.
 
 import React, { useEffect, useState } from 'react'
 import { Button } from '@/components/ui'

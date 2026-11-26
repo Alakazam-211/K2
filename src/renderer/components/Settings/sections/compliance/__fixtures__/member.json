@@ -1,6 +1,6 @@
 {
   "fixture": "member",
-  "shows": "Member view (§7.6): dana sees her agents’ lines only, with plain reasons; counts are hers.",
+  "shows": "Member view: dana sees her agents’ lines only, with plain reasons; counts are hers.",
   "now": "2026-11-26T03:14:40Z",
   "card": {
     "server": "server-01",

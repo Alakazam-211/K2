@@ -1,5 +1,5 @@
 // The client the Compliance page and the home chip read through: the
-// window's server, or the dev fixture picked on the page (§7.8).
+// window's server, or the dev fixture picked on the page.
 
 import { useMemo } from 'react'
 import { httpComplianceClient, type ComplianceClient } from './compliance-api'

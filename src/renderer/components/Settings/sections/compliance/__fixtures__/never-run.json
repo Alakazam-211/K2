@@ -1,6 +1,6 @@
 {
   "fixture": "never-run",
-  "shows": "Never run (§7.6): no evidence yet; Run checks for Owner/Admin.",
+  "shows": "Never run: no evidence yet; Run checks for Owner/Admin.",
   "now": "2026-11-26T03:14:40Z",
   "card": {
     "server": "server-01",

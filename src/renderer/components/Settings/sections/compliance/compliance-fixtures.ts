@@ -1,13 +1,13 @@
-// The report card's dev fixtures (build-k5-report-card-r0-v1 §7.8), so every
-// state can be shot in the Terminal and Glass themes without a live daemon.
-// The JSON lives in `__fixtures__/` (the renderer's fixture convention, as in
-// FileViewerPane/__fixtures__); each file is one route body plus the evidence
-// it cites and the clock it was shot at. Loaded on demand: a build only
-// fetches one when a dev picks it on the page.
+// The report card's dev fixtures, so every state can be shot in the Terminal
+// and Glass themes without a live daemon. The JSON lives in `__fixtures__/`
+// (the renderer's fixture convention, as in FileViewerPane/__fixtures__);
+// each file is one route body plus the evidence it cites and the clock it was
+// shot at. Loaded on demand: a build only fetches one when a dev picks it on
+// the page.
 //
 // `fixtureComplianceClient` answers the same calls as the HTTP client from a
 // fixture held in memory. Names in fixtures are neutral (`server-01`,
-// `alex`, `dana`; §7.7 rule 12).
+// `alex`, `dana`): never a real person, host or company.
 
 import type {
   ComplianceCard,

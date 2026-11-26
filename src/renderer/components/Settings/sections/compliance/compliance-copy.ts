@@ -1,6 +1,5 @@
-// Every fixed string the Compliance page shows (build-k5-report-card-r0-v1
-// §7.7). One place, so the copy tests (T-UI-10, T-COPY-1) read them all and
-// the design pass can tune them.
+// Every fixed string the Compliance page shows. One place, so the copy tests
+// read them all and the design pass can tune them.
 //
 // Rules kept here: never spell the product name (PRODUCT_NAME instead);
 // never "compliant", "certified" or a release promise; "unknown" says what
@@ -24,7 +23,7 @@ export const COMPLIANCE_TAB_LABEL: Record<ComplianceTab, string> = {
 
 export const NOT_AVAILABLE_COPY = 'Not available in this version.'
 
-/** The banner (§7.3), shown in every state (§7.6). */
+/** The banner, shown in every state. */
 export const COMPLIANCE_BANNER =
   "Readiness view. A SOC 2 report is issued only by an independent CPA firm. 'Pass' means evidence was found when this check last ran; it is not an audit opinion."
 
@@ -48,7 +47,7 @@ export function readinessHeading(server: string, asOf: string): string {
 
 export const REPORT_CARD_TREE_LABEL = 'SOC 2 report card'
 
-/** What each status means (§7.2): the tooltip, and screen readers. */
+/** What each status means: the tooltip, and screen readers. */
 export const STATUS_MEANING: Record<ComplianceStatus, string> = {
   pass: 'Evidence was found when this check last ran.',
   gap: `${PRODUCT_NAME} found evidence this isn't met.`,
@@ -81,7 +80,7 @@ export function collectorsFailedText(n: number): string {
 export const RUN_STARTED_NOTE = 'Checks started. The card updates as each one finishes.'
 export const RUN_REFUSED = 'The checks couldn’t start.'
 
-/** Agents' groups (§7.3). The card JSON names a group by id only. */
+/** Agents' groups. The card JSON names a group by id only. */
 export const GROUP_TITLE: Record<string, string> = {
   setup: 'Set-up',
   use: `How agents use ${PRODUCT_NAME}`,
@@ -118,7 +117,7 @@ export const TRY_AGAIN = 'Try again'
 
 export const NO_MATCH_COPY = 'No checks match this filter.'
 
-// ── Evidence drawer (§7.4) ───────────────────────────────────────────────
+// ── Evidence drawer ───────────────────────────────────────────────
 
 export function evidenceTitle(id: string | null): string {
   return id ? `Evidence ${id}` : 'Evidence'
@@ -144,7 +143,7 @@ export function staleLine(ageHours: number, limitHours: number): string {
   return `Collected ${ageHours} h ago. The limit is ${limitHours} h, so this shows as unknown. Run the checks again.`
 }
 
-/** The Settings home chip (§7.5). */
+/** The Settings home chip. */
 export function chipText(gaps: number): string {
   return `SOC 2 readiness: ${gaps} ${gaps === 1 ? 'gap' : 'gaps'}`
 }

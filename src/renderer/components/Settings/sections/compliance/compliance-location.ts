@@ -1,11 +1,11 @@
 // Where the Compliance page is, as a Settings location: `compliance`,
 // `compliance?filter=gap`, `compliance?filter=unknown` or
-// `compliance?collector=<id>` (build-k5-report-card-r0-v1 §7.3: "The URL
-// carries the filter"). Settings has no address bar of its own, so the
-// location lives here, in memory: the home chip opens it filtered, and the
-// filter row writes it. Never browser storage (§2.8, T-UI-14).
+// `compliance?collector=<id>` ("The URL carries the filter"). Settings has no
+// address bar of its own, so the location lives here, in memory: the home
+// chip opens it filtered, and the filter row writes it. Never browser
+// storage.
 //
-// The data source sits beside it: the window's server, or one of the §7.8
+// The data source sits beside it: the window's server, or one of the
 // dev fixtures (dev builds pick one on the page; tests set it here).
 
 import { create } from 'zustand'

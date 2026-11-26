@@ -1,8 +1,8 @@
-// The report card's view model (build-k5-report-card-r0-v1 §7.3): pure
-// functions over the card JSON. The daemon owns every status and applies
-// staleness on read (§3.4); the page applies the same rule again against its
-// own clock, so a card left open past an item's window never shows a stale
-// pass. Area roll-ups and the filter counts follow what is shown.
+// The report card's view model: pure functions over the card JSON. The daemon
+// owns every status and applies staleness on read; the page applies the same
+// rule again against its own clock, so a card left open past an item's window
+// never shows a stale pass. Area roll-ups and the filter counts follow what
+// is shown.
 
 import type { SettingsSection } from '@/stores/settings'
 import type {
@@ -16,7 +16,7 @@ import { GROUP_TITLE } from './compliance-copy'
 
 const RANK: Record<ComplianceStatus, number> = { pass: 0, unknown: 1, gap: 2 }
 
-/** Worst of (gap > unknown > pass). Nothing to roll up reads pass (§3.5). */
+/** Worst of (gap > unknown > pass). Nothing to roll up reads pass. */
 export function worstStatus(statuses: readonly ComplianceStatus[]): ComplianceStatus {
   let worst: ComplianceStatus = 'pass'
   for (const s of statuses) if (RANK[s] > RANK[worst]) worst = s
@@ -54,7 +54,7 @@ export function staleHours(
   return { age: hours(now - c), limit: hours(s - c) }
 }
 
-/** §3.4's reason for a check past its window. */
+/** The reason a check past its window gives. */
 export function staleReason(check: Pick<ComplianceCheck, 'collectedAt' | 'staleAfter'>, now: number): string {
   const h = staleHours(check.collectedAt, check.staleAfter, now)
   return h
@@ -133,14 +133,14 @@ export function countStatuses(areas: readonly AreaView[]): ComplianceStatusCount
   return counts
 }
 
-/** The owner column shows only when the card has more than one value (§3.7). */
+/** The owner column shows only when the card has more than one value. */
 export function ownerColumnShown(card: ComplianceCard): boolean {
   const labels = new Set<string>()
   for (const a of card.areas) for (const c of a.checks) labels.add(c.ownerLabel)
   return labels.size > 1
 }
 
-// ── Filters (§7.3) ───────────────────────────────────────────────────────
+// ── Filters ───────────────────────────────────────────────────────
 
 export type ComplianceFilter = 'all' | 'gap' | 'unknown'
 
@@ -173,7 +173,7 @@ export function filterAreas(areas: readonly AreaView[], filter: CardFilter): Are
 
 // ── Rows ─────────────────────────────────────────────────────────────────
 
-/** One accessible name per row (§7.3): "Access, gap: 5 standing grants …". */
+/** One accessible name per row: "Access, gap: 5 standing grants …". */
 export function rowName(title: string, status: ComplianceStatus, reason: string): string {
   return `${title}, ${status}: ${reason}`
 }
@@ -198,13 +198,13 @@ export function failedCollectors(card: ComplianceCard | null): string[] {
 }
 
 /** The Settings home chip's count: gaps in the viewer's card, only while
- *  collection is on (§7.5; off by default). */
+ *  collection is on (off by default). */
 export function chipGapCount(card: ComplianceCard | null, now: number): number {
   if (!card || collectionOff(card)) return 0
   return countStatuses(cardView(card, now)).gap
 }
 
-// ── Fix lines that name a Settings page (§7.3, §7.4) ──────────────────────
+// ── Fix lines that name a Settings page ──────────────────────
 
 /** The pages a fix may name, by the words after "Settings →". */
 const FIX_PAGES: ReadonlyArray<{ words: RegExp; section: SettingsSection }> = [

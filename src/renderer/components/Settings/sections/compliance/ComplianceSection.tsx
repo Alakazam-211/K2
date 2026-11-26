@@ -1,6 +1,6 @@
-// Settings → Logs → Compliance (build-k5-report-card-r0-v1 §7.1): the SOC 2
-// report card, then three tabs that aren't in this version (Evidence ledger,
-// Auditors, Devices). Desktop and web share it.
+// Settings → Logs → Compliance: the SOC 2 report card, then three tabs that
+// aren't in this version (Evidence ledger, Auditors, Devices). Desktop and
+// web share it.
 
 import React, { useEffect, useState } from 'react'
 import type { SettingEntry } from '../../searchManifest'
@@ -34,7 +34,7 @@ const TABS: readonly ComplianceTab[] = ['report', 'ledger', 'auditors', 'devices
 
 const LIVE = '__live__'
 
-/** Dev builds only: show the card from a §7.8 fixture, no daemon. */
+/** Dev builds only: show the card from a dev fixture, no daemon. */
 function DevFixturePicker(): React.JSX.Element {
   const fixture = useComplianceSource((s) => s.fixture)
   const setFixture = useComplianceSource((s) => s.setFixture)

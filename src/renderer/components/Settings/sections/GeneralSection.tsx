@@ -201,7 +201,7 @@ export function GeneralSection(): React.JSX.Element {
               Updates and preferences for {PRODUCT_NAME} on this computer, and the server it runs.
             </p>
           </div>
-          {/* build-k5-report-card-r0-v1 §7.5: only with at least one gap. */}
+          {/* The SOC 2 readiness chip: only with at least one gap. */}
           <ComplianceHomeChip />
         </div>
 

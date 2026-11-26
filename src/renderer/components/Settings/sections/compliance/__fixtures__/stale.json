@@ -1,6 +1,6 @@
 {
   "fixture": "stale",
-  "shows": "Stale (§3.4, §7.6): the Access checks are past their 26 h window and read unknown; the drawer says how old they are.",
+  "shows": "Stale: the Access checks are past their 26 h window and read unknown; the drawer says how old they are.",
   "now": "2026-11-26T05:12:04Z",
   "card": {
     "server": "server-01",

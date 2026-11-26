@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
-// Settings → Logs → Compliance, the SOC 2 report card: build-k5-report-card-
-// r0-v1 §10.5 (T-UI-1 to T-UI-9, T-UI-11 to T-UI-14). Every test renders the
-// §7.8 dev fixtures through the fixture client: no daemon, no network.
+// Settings → Logs → Compliance, the SOC 2 report card. Every test renders
+// the dev fixtures through the fixture client: no daemon, no network.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { render, screen, fireEvent, cleanup, waitFor, within } from '@testing-library/react'
@@ -72,8 +71,8 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-describe('T-UI-1 status glyphs', () => {
-  it.each(THEMES)('pass, gap and unknown each draw their own §7.2 SVG at STATUS_SLOT_PX (%s)', async (theme) => {
+describe('status glyphs', () => {
+  it.each(THEMES)('pass, gap and unknown each draw their own SVG at STATUS_SLOT_PX (%s)', async (theme) => {
     setTheme(theme)
     const container = await show('expected-current-build')
     expandAll()
@@ -125,7 +124,7 @@ describe('T-UI-1 status glyphs', () => {
   })
 })
 
-describe('T-UI-2 status words', () => {
+describe('status words', () => {
   it.each(THEMES)('each word is lower case, at row text size, in its shape’s colour (%s)', async (theme) => {
     setTheme(theme)
     await show('expected-current-build')
@@ -145,7 +144,7 @@ describe('T-UI-2 status words', () => {
   })
 })
 
-describe('T-UI-3 fixed status column', () => {
+describe('fixed status column', () => {
   it.each(THEMES)('the status cell is at the same x for area, group, check and item rows; titles indent by depth (%s)', async (theme) => {
     setTheme(theme)
     await show('expected-current-build')
@@ -176,7 +175,7 @@ describe('T-UI-3 fixed status column', () => {
   })
 })
 
-describe('T-UI-4 one filter row', () => {
+describe('one filter row', () => {
   it('Segmented "Show" with All 31, Gaps 7, Unknown 15, then "9 pass" as text; Gaps sets compliance?filter=gap', async () => {
     await show('expected-current-build')
     const row = screen.getByTestId('compliance-filters')
@@ -198,7 +197,7 @@ describe('T-UI-4 one filter row', () => {
   })
 })
 
-describe('T-UI-5 owner column', () => {
+describe('owner column', () => {
   it('is hidden on a self-hosted card (every check platform)', async () => {
     await show('expected-current-build')
     expandAll()
@@ -224,7 +223,7 @@ describe('T-UI-5 owner column', () => {
   })
 })
 
-describe('T-UI-6 banner', () => {
+describe('banner', () => {
   it.each(COMPLIANCE_FIXTURE_NAMES)('%s: the banner is the existing Callout in the info tone', async (name) => {
     await show(name)
     const banner = screen.getByTestId('compliance-banner')
@@ -248,7 +247,7 @@ describe('T-UI-6 banner', () => {
   })
 })
 
-describe('T-UI-7 failed collector', () => {
+describe('failed collector', () => {
   it('"1 collector failed" shows only that collector’s checks, each unknown; All clears it', async () => {
     await show('failed-collector')
     const link = screen.getByTestId('compliance-failed-link')
@@ -270,7 +269,7 @@ describe('T-UI-7 failed collector', () => {
   })
 })
 
-describe('T-UI-8 running', () => {
+describe('running', () => {
   it('Run checks is disabled and reads "Checking… 12 of 24"; the last results stay; no spinner', async () => {
     const container = await show('running')
     const button = screen.getByTestId('compliance-run') as HTMLButtonElement
@@ -282,7 +281,7 @@ describe('T-UI-8 running', () => {
   })
 })
 
-describe('T-UI-9 screen readers', () => {
+describe('screen readers', () => {
   it('each row’s accessible name is "<title>, <status>: <reason>"; no title attributes; the meaning is a tooltip', async () => {
     await show('expected-current-build')
     const access = screen.getByRole('treeitem', { name: 'Access, gap: 5 standing grants have no expiry or review' })
@@ -319,7 +318,7 @@ describe('T-UI-9 screen readers', () => {
   })
 })
 
-describe('T-UI-11 fixtures render with no daemon', () => {
+describe('fixtures render with no daemon', () => {
   it.each(COMPLIANCE_FIXTURE_NAMES.flatMap((n) => THEMES.map((t) => [n, t] as const)))('%s in %s', async (name, theme) => {
     const net = vi.spyOn(globalThis, 'fetch').mockImplementation(() => {
       throw new Error('no network in fixture tests')
@@ -331,7 +330,7 @@ describe('T-UI-11 fixtures render with no daemon', () => {
   })
 })
 
-describe('T-UI-12 evidence drawer', () => {
+describe('evidence drawer', () => {
   it('opens as AccessSheet; local time with the age in brackets; a fix naming a Settings page links to it', async () => {
     const fx = await loadComplianceFixture('expected-current-build')
     await show(fx)
@@ -382,7 +381,7 @@ describe('T-UI-12 evidence drawer', () => {
   })
 })
 
-describe('T-UI-13 Member views', () => {
+describe('Member views', () => {
   it('member: the header line, and counts for own lines only; no Run checks', async () => {
     await show('member')
     expect(screen.getByTestId('compliance-member-header').textContent).toBe(MEMBER_HEADER)
@@ -401,7 +400,7 @@ describe('T-UI-13 Member views', () => {
   })
 })
 
-describe('T-UI-14 no browser storage', () => {
+describe('no browser storage', () => {
   it.each(COMPLIANCE_FIXTURE_NAMES)('%s: no card or evidence JSON is written to browser storage; the filter lives in the location', async (name) => {
     const local = vi.spyOn(Storage.prototype, 'setItem')
     const idb = vi.fn()

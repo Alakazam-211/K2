@@ -1,7 +1,7 @@
-// The compliance report card's three status glyphs (build-k5-report-card-r0
-// §7.2, the design review 11-25): pass, gap and unknown. They are not agent states,
-// so they don't reuse `StatusGlyph`; they share its 14px slot and its 24-unit
-// box (ink inside x/y 5–19), and draw the same shapes in every theme.
+// The compliance report card's three status glyphs: pass, gap and unknown.
+// They are not agent states, so they don't reuse `StatusGlyph`; they share
+// its 14px slot and its 24-unit box (ink inside x/y 5–19), and draw the same
+// shapes in every theme.
 //
 // Each status is a word and a shape, never colour alone:
 //   pass     filled circle with a tick        --color-status-ok

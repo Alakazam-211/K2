@@ -1,6 +1,6 @@
 {
   "fixture": "expected-current-build",
-  "shows": "The card a current build shows (build pack §9): Owner/Admin view, every check run, no collector failed.",
+  "shows": "The card a current build shows: Owner/Admin view, every check run, no collector failed.",
   "now": "2026-11-26T03:14:40Z",
   "card": {
     "server": "server-01",

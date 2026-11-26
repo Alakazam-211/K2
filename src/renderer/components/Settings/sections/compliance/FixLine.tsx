@@ -1,5 +1,5 @@
-// A fix line (build-k5-report-card-r0-v1 §7.3, §7.4): every gap has one,
-// and a fix that names a Settings page links to that page.
+// A fix line: every gap has one, and a fix that names a Settings page links
+// to that page.
 
 import React from 'react'
 import { useSettingsStore } from '@/stores/settings'

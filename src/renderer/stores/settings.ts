@@ -119,8 +119,8 @@ export type SettingsSection =
   | 'jobs'
   /** Settings → Logs → Access Audit (GET /cli/users/audit). */
   | 'access-audit'
-  /** Settings → Logs → Compliance (build-k5-report-card-r0-v1 §7.1): the SOC 2
-   *  report card over /cli/compliance/*. */
+  /** Settings → Logs → Compliance: the SOC 2 report card over
+   *  /cli/compliance/*. */
   | 'compliance'
   | 'permissions'
   | 'dictation-lab'

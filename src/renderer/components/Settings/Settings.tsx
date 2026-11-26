@@ -305,7 +305,7 @@ export function settingsNav({
         { id: 'jobs', label: 'Jobs', beta: true },
         { id: 'timer', label: 'Timer' },
         { id: 'access-audit', label: 'Access Audit' },
-        // build-k5-report-card-r0-v1 §7.1: the SOC 2 report card (no "Audit" in its name).
+        // The SOC 2 report card (no "Audit" in its name).
         { id: 'compliance', label: 'Compliance' },
       ],
     },

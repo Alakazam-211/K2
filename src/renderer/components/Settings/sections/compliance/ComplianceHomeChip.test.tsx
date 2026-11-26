@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-// The Settings home chip (build-k5-report-card-r0-v1 §7.5, T-ROLE-10): only
-// with at least one gap in the viewer's card, never for unknowns alone,
-// never while collection is off; opens the card filtered to gaps.
+// The Settings home chip: only with at least one gap in the viewer's card,
+// never for unknowns alone, never while collection is off; opens the card
+// filtered to gaps.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react'

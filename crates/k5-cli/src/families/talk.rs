@@ -255,7 +255,7 @@ pub struct Tuning {
 }
 
 /// A settle time as `sleep` takes it ([`crate::sleep::time`]: GNU
-/// sleep's number and unit, K2's ruling); `None` for anything else.
+/// sleep's number and unit); `None` for anything else.
 pub fn seconds(v: &str) -> Option<Duration> {
     crate::sleep::time(v)
 }

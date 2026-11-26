@@ -296,7 +296,7 @@ fn root_helper_help_never_acts() {
 }
 
 /// A working folder whose name is not UTF-8, one that is gone (the
-/// binary's own refusal, K2's ruling), and a `--from` folder with a
+/// binary's own refusal), and a `--from` folder with a
 /// newline in its name (`$(cd … && pwd)` keeps it; JSON escapes it).
 #[test]
 fn root_helper_in_odd_folders() {

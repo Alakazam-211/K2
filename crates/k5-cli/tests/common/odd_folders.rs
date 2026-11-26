@@ -64,7 +64,7 @@ pub fn check_bytes(rig: &Rig, c: &Case) {
 }
 
 /// The binary alone, run in a folder removed just before it starts, with
-/// the case's files and answers: K2's ruling is its own refusal, exit 1
+/// the case's files and answers: the rule is its own refusal, exit 1
 /// and one line, nothing sent, nothing on stdout, no hand-off to the
 /// shell.
 pub fn check_cwd_gone(rig: &Rig, c: &Case) {

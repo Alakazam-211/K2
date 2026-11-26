@@ -1654,7 +1654,7 @@ fn workspace_verb_lines_say_the_brand_s_name() {
 
 /// `trust status` in a working folder whose name is not UTF-8 (the
 /// project, sent as its bytes), and in one that is gone (the binary's own
-/// refusal, K2's ruling).
+/// refusal).
 #[test]
 fn trust_status_in_odd_folders() {
     use common::odd_folders::{check_bytes, check_cwd_gone, in_caf};

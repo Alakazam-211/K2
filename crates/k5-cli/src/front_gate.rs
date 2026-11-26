@@ -397,7 +397,7 @@ mod tests {
         assert_eq!(
             fnv(&text),
             PORTED_HASH,
-            "cli-tools-policy.sh's gates changed since front_gate.rs was ported ({} bytes, hash {:#x}): port the change, run tests/front_gate_bash.rs (the table against the new bash text) before merging, then set PORTED_HASH; the change goes to the Steward with its branch",
+            "cli-tools-policy.sh's gates changed since front_gate.rs was ported ({} bytes, hash {:#x}): port the change, run tests/front_gate_bash.rs (the table against the new bash text) before merging, then set PORTED_HASH; the change gets a security review with its branch",
             text.len(),
             fnv(&text)
         );

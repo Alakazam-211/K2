@@ -1,6 +1,6 @@
 //! A time as the shell's `sleep "$value"` takes it, for the settings the
 //! shell sleeps on (`K2_TALK_NAV_SETTLE`, `K2_TALK_ANSWER_SETTLE`,
-//! `K2_CI_WAIT_SECS`). K2's ruling: read it as GNU `sleep` does, a number
+//! `K2_CI_WAIT_SECS`). The rule: read it as GNU `sleep` does, a number
 //! (a fraction too) with `s`, `m`, `h` or `d` after it or nothing, here
 //! the plain form of that number only: digits, at most one `.`, one digit
 //! at least. Anything else (an exponent, a sign, a space, `inf`, two

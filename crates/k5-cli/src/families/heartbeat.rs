@@ -31,7 +31,7 @@
 //! `wakeup --edit` runs the editor (`EDITOR`, else vi) in its place, as
 //! bash's `exec` does; one it can't run (not on `PATH`, not a program, a
 //! name that is not UTF-8 and so nowhere) is the binary's line naming the
-//! editor and why, exit 127 or 126 as bash's (K2's ruling).
+//! editor and why, exit 127 or 126 as bash's.
 
 pub mod py;
 pub mod read;
@@ -845,7 +845,7 @@ fn editor() -> std::ffi::OsString {
 
 /// `exec "${EDITOR:-vi}" <file>` failed: bash's line names its script and
 /// line ("exec: <editor>: not found", 127; "cannot execute: Permission
-/// denied", 126). K2's ruling: the binary names the editor and the
+/// denied", 126). The rule: the binary names the editor and the
 /// reason, with bash's exit (the named difference
 /// `tool-not-found-prefix`).
 fn editor_failed(editor: &str, e: &std::io::Error) -> Exit {

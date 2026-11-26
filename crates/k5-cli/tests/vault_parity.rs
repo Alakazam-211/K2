@@ -268,7 +268,7 @@ fn vault_alone_sends_nothing() {
 }
 
 /// `fetch` and `import` in a working folder that is gone: the binary's own
-/// refusal (K2's ruling), before the vault is asked anything.
+/// refusal, before the vault is asked anything.
 #[test]
 fn fetch_and_import_with_the_folder_gone() {
     use common::odd_folders::check_cwd_gone;

@@ -917,7 +917,7 @@ fn talk_refuses_plain_http_to_another_machine() {
 
 /// The timing settings a person may set, which bash reads only where it
 /// sleeps or walks (a scout, the answers): a settle time with a unit as
-/// GNU sleep takes it (K2's ruling), a cap with a leading 0 (octal to
+/// GNU sleep takes it, a cap with a leading 0 (octal to
 /// bash's `[[ -ge ]]`) or past 64 bits (bash wraps it). A line that never
 /// sleeps or walks answers as with none set, natively.
 #[test]

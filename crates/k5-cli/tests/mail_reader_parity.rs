@@ -1051,7 +1051,7 @@ fn mail_retired_help_says_the_brand_s_name() {
 /// `K2_MAIL_HTTP_TIMEOUT` values urllib's socket can't take: 0 (a
 /// non-blocking connect still in progress), infinity and a time past what
 /// a socket holds (Python's overflow). The binary answers each natively
-/// with Python 3.12's Linux words (K2's ruling, the named difference
+/// with Python 3.12's Linux words (the named difference
 /// `python-version-error-text`), nothing sent; exact where the shell's
 /// python3 is 3.12 on Linux, and elsewhere the same exit, stdout and
 /// requests, with the error's text Python's own.

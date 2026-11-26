@@ -764,7 +764,7 @@ fn explain_lines_say_the_brand_s_name() {
 /// A kit id with no port anywhere (none set, no `heartbeat.port`, a K2
 /// home where the daemon never ran): bash's `_explain_kit` curls
 /// `http://127.0.0.1:/cli/kit/explain`, which curl sends to port 80, so
-/// its answer is whatever listens there. K2's ruling (the named
+/// its answer is whatever listens there. The rule (the named
 /// difference `kit-explain-no-port`): the binary refuses before anything
 /// is sent, exit 2, naming the brand's product. Where the test may listen
 /// on port 80 itself (as root, or a low unprivileged-port start), it

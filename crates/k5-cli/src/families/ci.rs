@@ -533,7 +533,7 @@ fn shell_free(a: &Ask) -> bool {
 }
 
 /// `$(_envn CI_WAIT_SECS 10)` as `sleep` reads it ([`crate::sleep::time`]:
-/// GNU sleep's number and unit, K2's ruling), in seconds. `Err`: the
+/// GNU sleep's number and unit), in seconds. `Err`: the
 /// setting's name and value, when it is no time sleep takes.
 fn wait_secs() -> Result<f64, (String, String)> {
     let names = k2_client::env_names::CI_WAIT_SECS;
@@ -547,8 +547,8 @@ fn wait_secs() -> Result<f64, (String, String)> {
         .ok_or((name, v))
 }
 
-/// The refusal for a wait setting that is no time `sleep` takes: K2's
-/// ruling, before anything is sent (bash sleeps on it only after the
+/// The refusal for a wait setting that is no time `sleep` takes,
+/// before anything is sent (bash sleeps on it only after the
 /// run started, and a sleep that fails there ends the command).
 fn wait_secs_refused(name: &str, value: &str) -> Exit {
     out::stderr_line(&format!(

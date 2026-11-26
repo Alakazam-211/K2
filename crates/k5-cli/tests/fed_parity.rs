@@ -1070,7 +1070,7 @@ fn path_without(scratch: &std::path::Path, tool: &str) -> String {
         .expect("a UTF-8 PATH")
 }
 
-/// `pubkey` where `shasum` or `awk` is missing (K2's ruling, the named
+/// `pubkey` where `shasum` or `awk` is missing (the named
 /// difference `tool-not-found-prefix`): bash's fingerprint pipeline
 /// fails with "<path>: line <n>: <tool>: command not found" and exit 127;
 /// the binary prints "<tool>: command not found", exit 127. stdout (none)

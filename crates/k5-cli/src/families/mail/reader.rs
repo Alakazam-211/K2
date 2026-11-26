@@ -330,7 +330,7 @@ fn env_key(flag: &str) -> &'static str {
 /// line (`Ok(Err(text))`): the `ValueError` of a value `float` can't
 /// read (one that is not UTF-8 is a `str` with lone surrogates to
 /// Python, never a number), and, where urllib's socket can't take the
-/// time, what Python 3.12 raises on Linux (K2's ruling: the binary words
+/// time, what Python 3.12 raises on Linux (the rule: the binary words
 /// it as 3.12 does, the named difference `python-version-error-text`):
 /// 0 is a non-blocking connect that is still in progress, and a time
 /// whose nanoseconds pass 64 bits overflows. Nothing is sent for either.

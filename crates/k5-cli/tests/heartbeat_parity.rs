@@ -2165,8 +2165,8 @@ fn remind_text_after_dashdash() {
     }
 }
 
-/// `wakeup <name> --edit` with an editor that can't run (K2's ruling,
-/// the named difference `tool-not-found-prefix`): bash's `exec` names
+/// `wakeup <name> --edit` with an editor that can't run (the named
+/// difference `tool-not-found-prefix`): bash's `exec` names
 /// its script and line ("<path>: line <n>: exec: <editor>: not found",
 /// 127; "... cannot execute: Permission denied", 126); the binary names
 /// the editor and the reason, with the same exit. The note on stdout and
@@ -2224,7 +2224,7 @@ fn wakeup_edit_with_an_editor_that_cant_run() {
 
 /// A working folder whose name is not UTF-8 (`caf\xe9`, a workspace, so
 /// it is the project, sent as its bytes), and one that is gone (the
-/// binary's own refusal, K2's ruling).
+/// binary's own refusal).
 #[test]
 fn heartbeat_list_in_odd_folders() {
     use common::odd_folders::{check_bytes, check_cwd_gone, in_caf};

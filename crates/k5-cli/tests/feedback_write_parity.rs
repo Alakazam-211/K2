@@ -1794,7 +1794,7 @@ fn caf_files(r: &Rig) {
 /// made absolute keep its bytes: `\udcXX` in the JSON), a `HOME` that is
 /// not UTF-8 (`~/…` in a file keeps it), a `PWD` that is not UTF-8 and
 /// names no folder, and a working folder that is gone (the binary's own
-/// refusal, K2's ruling).
+/// refusal).
 #[test]
 fn feedback_in_odd_folders() {
     use common::odd_folders::{check_bytes, check_cwd_gone, home_not_utf8, in_caf, pwd_not_utf8};

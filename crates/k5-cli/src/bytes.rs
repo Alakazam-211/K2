@@ -5,7 +5,7 @@
 //! `os.fsencode` of it) as `%XX`. The binary does the same here instead
 //! of handing the line to the shell.
 //!
-//! Also the working folder that is gone: K2's ruling is a refusal of the
+//! Also the working folder that is gone: the rule is a refusal of the
 //! binary's own ([`CWD_GONE`]), before anything is sent.
 
 use crate::exit::Exit;
@@ -113,9 +113,9 @@ pub fn path_of(p: &[u8]) -> PathBuf {
     PathBuf::from(String::from_utf8_lossy(p).into_owned())
 }
 
-/// The line the binary stops with when the working folder is gone (K2's
-/// ruling: bash's own lines there are its start-up noise and a `pwd`
-/// error, a named difference).
+/// The line the binary stops with when the working folder is gone
+/// (bash's own lines there are its start-up noise and a `pwd` error, a
+/// named difference).
 pub const CWD_GONE: &str = "Error: the current folder no longer exists; cd to one that does.";
 
 /// [`CWD_GONE`] on stderr, and its exit.

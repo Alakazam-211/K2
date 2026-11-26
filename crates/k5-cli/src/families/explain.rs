@@ -144,7 +144,7 @@ fn kit(args: &[OsString], id: &str, as_json: bool) -> Option<Exit> {
     let mut settings = crate::daemon::current().ok()?;
     // No port at all (none set, none on disk) and no session socket to
     // send on: bash's curl would read the empty port as port 80 and ask
-    // whatever listens there. K2's ruling: the binary refuses before it
+    // whatever listens there. The rule: the binary refuses before it
     // sends anything (the named difference `kit-explain-no-port`).
     let over_socket = matches!(
         &settings.auth,

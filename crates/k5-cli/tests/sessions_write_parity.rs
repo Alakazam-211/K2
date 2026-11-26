@@ -612,7 +612,7 @@ fn sessions_live_help_lines_print_the_help() {
 }
 
 /// `live <folder>` in a working folder that is gone: the binary's own
-/// refusal (K2's ruling), for a folder by its full path too.
+/// refusal, for a folder by its full path too.
 #[test]
 fn sessions_live_with_the_folder_gone() {
     use common::odd_folders::check_cwd_gone;

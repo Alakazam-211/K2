@@ -1675,7 +1675,7 @@ fn ci_help_forms() {
     }
 }
 
-/// `*_CI_WAIT_SECS` as GNU sleep reads it (K2's ruling): a unit is a
+/// `*_CI_WAIT_SECS` as GNU sleep reads it: a unit is a
 /// time, read only where the wait sleeps; a value sleep doesn't take is
 /// refused before anything is sent (bash would start the run, then fail
 /// at its first sleep: the named difference `ci-wait-secs-refused`).

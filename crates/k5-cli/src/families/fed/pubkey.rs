@@ -30,8 +30,8 @@ pub fn on_path(name: &str) -> Option<PathBuf> {
 
 /// The shell's fingerprint pipeline (`openssl … | shasum -a 256 | awk
 /// …`) when `shasum` or `awk` isn't on `PATH`: bash's "command not
-/// found" line for each, without its `<script>: line <n>: ` part (K2's
-/// ruling), and exit 127, as `set -o pipefail` and `set -e` end it. `None`:
+/// found" line for each, without its `<script>: line <n>: ` part, and
+/// exit 127, as `set -o pipefail` and `set -e` end it. `None`:
 /// both are there.
 pub fn missing_tools() -> Option<Exit> {
     let missing: Vec<&str> = ["shasum", "awk"]

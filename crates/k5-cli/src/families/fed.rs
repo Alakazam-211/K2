@@ -39,7 +39,7 @@
 //! pipeline fails with its "command not found" line (which names its
 //! script and line) and exit 127; the binary prints that line without the
 //! script's part, before anything is printed ([`pubkey::missing_tools`],
-//! K2's ruling; the named difference `tool-not-found-prefix`).
+//! the named difference `tool-not-found-prefix`).
 //!
 //! Still the shell's: a word that is not UTF-8, a command line with `-h`
 //! or `--help` ([`crate::front`]; the shell has no help page for `fed`:

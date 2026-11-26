@@ -3297,7 +3297,7 @@ fn set() {
 
 /// `identity` in a working folder whose name is not UTF-8 (the project:
 /// its bytes in the query, `\udcXX` in the JSON body) and in one that is
-/// gone (the binary's own refusal, K2's ruling); `list` with a `HOME`
+/// gone (the binary's own refusal); `list` with a `HOME`
 /// that is not UTF-8 (no path is shown with `~`).
 #[test]
 fn agent_in_odd_folders() {

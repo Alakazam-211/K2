@@ -143,7 +143,7 @@ fn help_never_acts() {
 
 /// A working folder whose name is not UTF-8 (`cd` and `pwd` keep its
 /// bytes, `urlencode` escapes each), and one that is gone (the binary's
-/// own refusal, K2's ruling).
+/// own refusal).
 #[test]
 fn onboarding_in_odd_folders() {
     use common::odd_folders::{check_bytes, check_cwd_gone, in_caf};

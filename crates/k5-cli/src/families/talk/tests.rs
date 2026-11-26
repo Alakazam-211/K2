@@ -119,7 +119,7 @@ fn the_words_are_read_as_cmd_talk_reads_them() {
 fn the_tuning_takes_what_sleep_and_test_take() {
     assert_eq!(seconds("0.35"), Some(Duration::from_millis(350)));
     assert_eq!(seconds("2"), Some(Duration::from_secs(2)));
-    // A unit, as GNU sleep reads it (K2's ruling).
+    // A unit, as GNU sleep reads it.
     assert_eq!(seconds("1s"), Some(Duration::from_secs(1)));
     assert_eq!(seconds("1m"), Some(Duration::from_secs(60)));
     for bad in ["", ".", "1.2.3", "1x", "-1", "1e2"] {

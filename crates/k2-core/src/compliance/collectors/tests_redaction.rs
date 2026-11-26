@@ -10,7 +10,12 @@ use serde_json::{json, Value};
 
 use super::access;
 use super::encryption;
-use super::tests::{audit_line, cert_pem, fenced, sudo_out, users_file, Rig, DAY, HOUR, ROOT_HELPER_LINE};
+use super::os_reads::{
+    NftFailure, NftRead, OsOutput, APT_SIMULATE, DNF4_SECURITY, FDESETUP_STATUS, LSBLK_DEPENDENCIES, PLUTIL_SOFTWARE_UPDATE,
+    SOCKETFILTERFW_STATE,
+};
+use super::tests::{audit_line, cert_pem, fenced, os_key, os_ok, sudo_out, users_file, Rig, DAY, HOUR, ROOT_HELPER_LINE};
+use crate::compliance::framework::Platform;
 use super::tests_agents::{agent_db, CARD_ANSWERS};
 use crate::compliance::runner::{Engine, RunOutcome, RunRequest, RunScope};
 use crate::compliance::vault::GrantMeta;
@@ -219,6 +224,12 @@ fn planted_canaries_never_reach_the_compliance_store() {
     call.at_ms += 1;
     crate::app_audit::append(&app, &[call]).expect("call");
 
+    // B-11 (stretch): a fake apt, lsblk, nft reply and provider record,
+    // each with the canary where nothing is kept (old versions, suites,
+    // notes, device names, mount options, set elements, rules, an odd
+    // table name, extra record fields).
+    plant_linux_os_canaries(&mut rig, &c);
+
     let store_root = home.join(crate::compliance::DIR_NAME);
     let run = |rig: &Rig| -> RunOutcome {
         let engine = Engine::new(rig.env(true), rig.collectors());
@@ -277,6 +288,11 @@ fn planted_canaries_never_reach_the_compliance_store() {
     rig.reads.card_verify = None;
     rig.meta.grants = None;
     rig.meta.status = None;
+    // B-11: failing commands and unreadable output, all holding the canary.
+    rig.reads.os.insert(os_key(&APT_SIMULATE), OsOutput { exit_code: Some(100), stdout: c.clone(), ..OsOutput::default() });
+    rig.reads.os.insert(os_key(&LSBLK_DEPENDENCIES), os_ok(&format!("{{\"blockdevices\": [{c}")));
+    rig.reads.nft = NftRead::Failed(NftFailure::Truncated);
+    rig.reads.firewall = None;
     let out = run(&rig);
     check(&out, "pass 2");
     assert!(out.collectors_failed > 0, "the forced failures failed");
@@ -287,6 +303,125 @@ fn planted_canaries_never_reach_the_compliance_store() {
     }
     // Pass 1's evidence is still in the store, and still clean.
     assert!(files_containing(&store_root, &c).is_empty());
+}
+
+/// The B-11 canaries on a Linux apt host (shared by the planted-secret
+/// test and the OS-only one).
+fn plant_linux_os_canaries(rig: &mut Rig, c: &str) {
+    let root = rig.reads.sys_root.clone();
+    let write = |abs: &str, body: &str| {
+        let p = root.join(abs.trim_start_matches('/'));
+        std::fs::create_dir_all(p.parent().expect("parent")).expect("dir");
+        std::fs::write(p, body).expect("write");
+    };
+    write("/usr/bin/apt-get", "#!fake");
+    write("/var/lib/apt/lists/deb.example_dists_stable_InRelease", "x");
+    write(
+        "/proc/self/mountinfo",
+        &format!("22 1 0:999 / / rw,relatime,{c} shared:1 - ext4 /dev/mapper/luks-1 rw,{c}\n30 22 0:998 / /mnt/{c} rw - xfs /dev/{c} rw\n"),
+    );
+    rig.reads.os.insert(
+        os_key(&APT_SIMULATE),
+        os_ok(&format!(
+            "NOTE: This is only a simulation! {c}\n1 upgraded, 0 newly installed, 0 to remove and 0 not upgraded.\n\
+             Inst libssl3 [{c}] (3.0.2-0ubuntu1.12 Ubuntu:22.04/jammy-security, {c}:x/y [amd64])\n\
+             Conf libssl3 ({c} Ubuntu:22.04/jammy-security [amd64])\n"
+        )),
+    );
+    rig.reads.os.insert(
+        os_key(&LSBLK_DEPENDENCIES),
+        os_ok(&format!(
+            "{{\"blockdevices\": [{{\"name\": \"/dev/mapper/luks-1\", \"kname\": \"/dev/dm-{c}\", \"type\": \"crypt\", \"children\": [{{\"name\": \"/dev/{c}p3\", \"kname\": \"/dev/{c}p3\", \"type\": \"part\"}}]}}, {{\"name\": \"/dev/{c}\", \"kname\": \"/dev/{c}\", \"type\": \"disk\"}}]}}"
+        )),
+    );
+    rig.reads.nft = NftRead::Reply(json!({
+        "chains": [
+            {"family": "inet", "table": "filter", "chain": "input", "hook": "input", "policy": "drop", "rules": [{"expr": c}]},
+            {"family": "ip6", "table": format!("t {c}"), "chain": "input", "hook": "input", "policy": "drop"},
+        ],
+        "sets": [{"name": "allow", "elem": [c]}],
+        "legacy": {"ipv4": [format!("T{c}!"), "filter"], "ipv6": []},
+        "bytes": 400,
+    }));
+    rig.reads.firewall = Some(json!({
+        "managedBy": "k2",
+        "upstream": {"hash": "sha256:1", "provider": "ovh", "appliedAt": 1, "recordedAt": 2, "by": "alex", "token": c},
+        "viewHash": "sha256:2",
+        "open": [{"port": 8443, "label": c}],
+        "ssh": {"allowFrom": [c]},
+    }));
+}
+
+/// T-RED-1 for the stretch collectors on their own: Linux (apt, lsblk,
+/// nft, the provider record), a dnf host, and macOS (plutil, fdesetup,
+/// socketfilterfw), each with canaries where nothing is kept; then forced
+/// failures. No canary reaches the store, the evidence, the results or an
+/// error column.
+#[test]
+fn os_read_canaries_never_reach_the_compliance_store() {
+    let c = canary();
+    let check = |rig: &Rig, pass: &str| {
+        let engine = Engine::new(rig.env(true), rig.collectors());
+        let out = engine.run_now(RunRequest::manual("login:alex", RunScope::All)).expect("run");
+        engine.existing_store().expect("store query").expect("store").checkpoint_truncate().expect("checkpoint");
+        assert!(!visible(&out).contains(&c), "{pass}: the canary reached the run's output");
+        let hits = files_containing(&rig.home.join(crate::compliance::DIR_NAME), &c);
+        assert!(hits.is_empty(), "{pass}: canary in {hits:?}");
+        for id in ["patch.os", "host.disk_encryption", "net.firewall"] {
+            let e = out.evidence.iter().find(|e| e.collector_id == id).expect("evidence");
+            assert!(e.error.is_none(), "{pass}: {id} failed instead of reading unknown");
+        }
+        out
+    };
+
+    // Linux, apt.
+    let mut rig = Rig::new();
+    plant_linux_os_canaries(&mut rig, &c);
+    let out = check(&rig, "linux");
+    let patch = out.evidence.iter().find(|e| e.collector_id == "patch.os").expect("patch");
+    assert_eq!(patch.facts["security"][0]["name"], "libssl3", "the read itself worked");
+
+    // A dnf host: the canary as a severity and a version.
+    let mut rig = Rig::new();
+    let root = rig.reads.sys_root.clone();
+    for (abs, body) in [("/usr/bin/dnf", "#!fake"), ("/var/cache/dnf/fedora/repodata/repomd.xml", "x")] {
+        let p = root.join(abs.trim_start_matches('/'));
+        std::fs::create_dir_all(p.parent().expect("parent")).expect("dir");
+        std::fs::write(p, body).expect("write");
+    }
+    rig.reads.os.insert(os_key(&DNF4_SECURITY), os_ok(&format!("FEDORA-2026-1 {c}/Sec. openssl-{c}-1.fc40.x86_64\n")));
+    let out = check(&rig, "dnf");
+    assert_eq!(out.evidence.iter().find(|e| e.collector_id == "patch.os").expect("patch").facts["securityCount"], 1);
+
+    // macOS: the plist, fdesetup and socketfilterfw.
+    let mut rig = Rig::new();
+    rig.platform = Platform::MacOs;
+    let plist = format!(
+        "<plist version=\"1.0\"><dict><key>LastSuccessfulDate</key><date>2026-11-25T00:00:00Z</date>\
+         <key>PrimaryLanguages</key><array><string>{c}</string></array>\
+         <key>RecommendedUpdates</key><array><dict><key>Display Name</key><string>Safari</string>\
+         <key>Identifier</key><string>{c}</string><key>Product Key</key><string>MSU_1</string><key>Notes</key><string>{c}</string></dict></array>\
+         </dict></plist>"
+    );
+    rig.reads.os.insert(os_key(&PLUTIL_SOFTWARE_UPDATE), os_ok(&plist));
+    rig.reads.os.insert(os_key(&FDESETUP_STATUS), os_ok(&format!("FileVault is On.\n{c}\n")));
+    rig.reads.os.insert(os_key(&SOCKETFILTERFW_STATE), os_ok(&format!("Firewall is enabled. (State = 1) {c}\n")));
+    check(&rig, "macos");
+
+    // Forced failures, the canary in every output.
+    let mut rig = Rig::new();
+    rig.platform = Platform::MacOs;
+    for cmd in [PLUTIL_SOFTWARE_UPDATE, FDESETUP_STATUS, SOCKETFILTERFW_STATE] {
+        rig.reads.os.insert(os_key(&cmd), os_ok(&format!("<{c}")));
+    }
+    check(&rig, "macos failures");
+    let mut rig = Rig::new();
+    plant_linux_os_canaries(&mut rig, &c);
+    rig.reads.os.insert(os_key(&APT_SIMULATE), OsOutput { exit_code: Some(1), stdout: c.clone(), ..OsOutput::default() });
+    rig.reads.os.insert(os_key(&LSBLK_DEPENDENCIES), OsOutput { timed_out: true, stdout: c.clone(), ..OsOutput::default() });
+    rig.reads.nft = NftRead::Failed(NftFailure::Other);
+    rig.reads.firewall = None;
+    check(&rig, "linux failures");
 }
 
 /// Collector sources (not tests) never name the session file, the owner

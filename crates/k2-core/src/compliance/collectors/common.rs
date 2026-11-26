@@ -8,6 +8,7 @@ use rusqlite::Connection;
 use serde_json::{json, Value};
 
 pub use super::agents_common::{sudo_list_in_daemon, SudoListOutput, SudoRequest, SUDO_REQUEST};
+pub use super::os_reads::{NftRead, OsCommand, OsOutput};
 use crate::compliance::fence::FenceSnapshot;
 use crate::compliance::framework::{CollectCtx, CollectError, Collected, ErrorCode};
 use crate::compliance::redact::allow_fields;
@@ -65,6 +66,34 @@ pub trait DaemonReads: Send + Sync {
     fn card_answers_verify(&self) -> Result<Value, CollectError> {
         Err(CollectError::unavailable("the card answers check isn't available"))
     }
+    /// B-11 (§4.5, §4.6): one of the fixed OS read commands
+    /// ([`super::os_reads::ALL_OS_COMMANDS`]), cache-only. The daemon
+    /// wiring calls [`super::os_reads::os_command_in_daemon`] with `cmd` as
+    /// it is: the daemon's own user, never root, `LC_ALL=C`, stdout capped,
+    /// stderr thrown away, killed at the timeout. No default, so a test
+    /// double never runs a real command. A missing program is
+    /// `source_missing`; the check then reads unknown.
+    fn os_command(&self, cmd: &OsCommand) -> Result<OsOutput, CollectError>;
+    /// B-11: where the fixed system paths the OS reads look (apt lists,
+    /// dnf and pacman caches, `/proc/self/mountinfo`, `/usr/bin/dnf`): `/`
+    /// in the daemon; a temp folder in tests. Metadata and small files
+    /// only; nothing is written.
+    fn system_root(&self) -> PathBuf {
+        PathBuf::from("/")
+    }
+    /// B-11 (§4.12): the root helper's `compliance nft-input-policy`. The
+    /// daemon wiring calls [`super::os_reads::nft_input_policy_via_helper`]
+    /// with the probed `helper version` JSON (`None` when there is no
+    /// usable helper; never on macOS) and `root_helper::call(argv, None)`.
+    /// No default.
+    fn nft_input_policy(&self) -> NftRead;
+    /// B-11 (§4.6, R-10, K2 Q31): the provider firewall record, read
+    /// in-daemon as `GET /cli/firewall/ports` builds it: `{managedBy:
+    /// FirewallConfig::managed_by(), upstream: {hash, provider, appliedAt,
+    /// recordedAt, by} | null, viewHash: firewall::hash(<current public
+    /// view>)}` (times in unix seconds). Kept: those fields only. No
+    /// default.
+    fn firewall_view(&self) -> Result<Value, CollectError>;
 }
 
 /// Nothing wired: every daemon read is `source_missing`, so the checks that
@@ -86,6 +115,15 @@ impl DaemonReads for NoDaemonReads {
     }
     fn sudo_list(&self, _req: &SudoRequest) -> Result<SudoListOutput, CollectError> {
         Err(CollectError::unavailable("the sudo check isn't available"))
+    }
+    fn os_command(&self, _cmd: &OsCommand) -> Result<OsOutput, CollectError> {
+        Err(CollectError::unavailable("the OS reads aren't available"))
+    }
+    fn nft_input_policy(&self) -> NftRead {
+        NftRead::Unavailable
+    }
+    fn firewall_view(&self) -> Result<Value, CollectError> {
+        Err(CollectError::unavailable("the firewall view isn't available"))
     }
 }
 
@@ -189,6 +227,28 @@ pub(super) const UPDATE_ALLOW: &[&str] =
     &["current", "installKind", "checkedAt", "latestKnown.version", "latestKnown.checkedAt", "latestKnown.previous"];
 /// The vault doctor through its allow-list (R-4): codes and levels only.
 pub(super) const DOCTOR_ALLOW: &[&str] = &["findings[].level", "findings[].code"];
+/// The provider firewall record through its allow-list (R-10, Q31).
+pub(super) const FIREWALL_ALLOW: &[&str] = &[
+    "managedBy",
+    "upstream.hash",
+    "upstream.provider",
+    "upstream.appliedAt",
+    "upstream.recordedAt",
+    "upstream.by",
+    "viewHash",
+];
+/// The root helper's nft reply through its allow-list (R-8): family,
+/// table, chain, hook and policy of input chains; legacy table names.
+pub(super) const NFT_ALLOW: &[&str] = &[
+    "chains[].family",
+    "chains[].table",
+    "chains[].chain",
+    "chains[].hook",
+    "chains[].policy",
+    "legacy.ipv4",
+    "legacy.ipv6",
+    "bytes",
+];
 
 pub(super) fn db_err(_: rusqlite::Error) -> CollectError {
     CollectError::new(ErrorCode::QueryFailed, "the database query failed")

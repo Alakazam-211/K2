@@ -3,6 +3,7 @@
 //! pack tests it covers. Fixtures use neutral names (`alex`, `dana`, `lee`,
 //! `sales`, `server-01`).
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -13,7 +14,7 @@ use serde_json::{json, Value};
 
 use super::common::SWITCH_COLUMNS;
 use super::{access, availability, backups, change, encryption, logging, patching, vendors};
-use super::{r0_collectors, DaemonReads, SudoListOutput, SudoRequest, TunnelFlags, PRIVILEGE_COLLECTOR};
+use super::{r0_collectors, DaemonReads, NftRead, OsCommand, OsOutput, SudoListOutput, SudoRequest, TunnelFlags, PRIVILEGE_COLLECTOR};
 use crate::app_settings::AppSettings;
 use crate::compliance::fence::{FenceSource, FenceState, LiveSession, SessionKind};
 use crate::compliance::framework::{CheckResult, CollectError, Collector, EvalCtx, Platform, SELF_REPORTED_RECORD};
@@ -60,6 +61,43 @@ pub(super) struct Reads {
     pub sudo: Option<SudoListOutput>,
     pub sudo_calls: Arc<Mutex<Vec<SudoRequest>>>,
     pub card_verify: Option<Value>,
+    /// Fake OS commands by `"<program> <args…>"`; a command not here is
+    /// missing (`source_missing`). Each command asked for is recorded in
+    /// `os_calls` (B-11; no real command ever runs).
+    pub os: HashMap<String, OsOutput>,
+    pub os_calls: Arc<Mutex<Vec<OsCommand>>>,
+    /// The fake system root (apt lists, dnf caches, mountinfo).
+    pub sys_root: PathBuf,
+    /// What the root helper's `compliance nft-input-policy` gives.
+    pub nft: NftRead,
+    pub nft_calls: Arc<Mutex<u32>>,
+    /// The provider firewall record (`None`: unreadable).
+    pub firewall: Option<Value>,
+}
+
+/// The key a fake OS command is found by.
+pub(super) fn os_key(cmd: &OsCommand) -> String {
+    format!("{} {}", cmd.program, cmd.args.join(" "))
+}
+
+/// A command that exited 0 with `stdout`.
+pub(super) fn os_ok(stdout: &str) -> OsOutput {
+    OsOutput { exit_code: Some(0), stdout: stdout.to_string(), ..OsOutput::default() }
+}
+
+/// The helper's reply with these `(family, table, chain, policy)` input
+/// chains and legacy table names.
+pub(super) fn nft_reply(chains: &[(&str, &str, &str, &str)], v4: &[&str], v6: &[&str]) -> NftRead {
+    let chains: Vec<Value> = chains
+        .iter()
+        .map(|(f, t, c, p)| json!({"family": f, "table": t, "chain": c, "hook": "input", "policy": p}))
+        .collect();
+    NftRead::Reply(json!({"chains": chains, "legacy": {"ipv4": v4, "ipv6": v6}, "bytes": 512}))
+}
+
+/// The provider record with no ack.
+pub(super) fn firewall_owner() -> Value {
+    json!({"managedBy": "owner", "upstream": null, "viewHash": "sha256:0000000000000000000000000000000000000000000000000000000000000000"})
 }
 
 /// `sudo -n -l` output listing `entries` (each `(run-as) TAGS: cmd`).
@@ -104,6 +142,24 @@ impl DaemonReads for Reads {
     }
     fn card_answers_verify(&self) -> Result<Value, CollectError> {
         self.card_verify.clone().ok_or(CollectError::unavailable("no card answers check in this fixture"))
+    }
+    fn os_command(&self, cmd: &OsCommand) -> Result<OsOutput, CollectError> {
+        if let Ok(mut calls) = self.os_calls.lock() {
+            calls.push(*cmd);
+        }
+        self.os.get(&os_key(cmd)).cloned().ok_or(CollectError::unavailable("no such command in this fixture"))
+    }
+    fn system_root(&self) -> PathBuf {
+        self.sys_root.clone()
+    }
+    fn nft_input_policy(&self) -> NftRead {
+        if let Ok(mut n) = self.nft_calls.lock() {
+            *n += 1;
+        }
+        self.nft.clone()
+    }
+    fn firewall_view(&self) -> Result<Value, CollectError> {
+        self.firewall.clone().ok_or(CollectError::unavailable("no firewall view in this fixture"))
     }
 }
 
@@ -154,6 +210,8 @@ pub(super) struct Rig {
     pub settings: AppSettings,
     pub now: i64,
     pub started: Option<i64>,
+    /// Linux unless a test says otherwise (the B-11 macOS reads).
+    pub platform: Platform,
 }
 
 impl Rig {
@@ -161,6 +219,8 @@ impl Rig {
         let dir = TempDir::new("compliance-collectors");
         let home = dir.0.join(".k2");
         std::fs::create_dir_all(&home).expect("home");
+        let sys_root = dir.0.join("sys");
+        std::fs::create_dir_all(&sys_root).expect("sys root");
         let now = crate::compliance::now_ms();
         Self {
             _dir: dir,
@@ -178,6 +238,12 @@ impl Rig {
                 sudo: Some(sudo_out(&[ROOT_HELPER_LINE])),
                 sudo_calls: Arc::new(Mutex::new(Vec::new())),
                 card_verify: None,
+                os: HashMap::new(),
+                os_calls: Arc::new(Mutex::new(Vec::new())),
+                sys_root,
+                nft: nft_reply(&[("inet", "filter", "input", "drop")], &[], &[]),
+                nft_calls: Arc::new(Mutex::new(0)),
+                firewall: Some(firewall_owner()),
             },
             meta: Meta {
                 status: Some(VaultStatusMeta { key_home: Some("keychain".into()), tamper: Some(false), locked: false }),
@@ -190,12 +256,13 @@ impl Rig {
             settings: AppSettings::default(),
             now,
             started: Some(now - 5 * HOUR),
+            platform: Platform::Linux,
         }
     }
 
     pub fn env(&self, enabled: bool) -> RunEnv {
         let mut env = RunEnv::new(self.home.clone());
-        env.platform = Platform::Linux;
+        env.platform = self.platform;
         env.owner_mode = self.mode;
         env.server_id = "0123456789abcdef".into();
         env.daemon_started_at_ms = self.started;
@@ -374,7 +441,10 @@ fn the_r0_list_has_every_catalogue_check_once() {
         "backups.snapshot_fresh",
         "backups.restore_drill",
         "patching.k2_version",
+        "patching.os_updates",
         "encryption.connect_tls",
+        "encryption.disk",
+        "encryption.firewall",
         "encryption.lan_http",
         "encryption.vault_kek",
         "availability.disk_free",
@@ -971,6 +1041,15 @@ impl DaemonReads for NoReads {
         Err(CollectError::unavailable("none"))
     }
     fn sudo_list(&self, _req: &SudoRequest) -> Result<SudoListOutput, CollectError> {
+        Err(CollectError::unavailable("none"))
+    }
+    fn os_command(&self, _cmd: &OsCommand) -> Result<OsOutput, CollectError> {
+        Err(CollectError::unavailable("none"))
+    }
+    fn nft_input_policy(&self) -> NftRead {
+        NftRead::Unavailable
+    }
+    fn firewall_view(&self) -> Result<Value, CollectError> {
         Err(CollectError::unavailable("none"))
     }
 }

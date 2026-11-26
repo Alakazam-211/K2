@@ -46,7 +46,9 @@ mod tests;
 
 pub use crate::app_settings::ComplianceSettings;
 pub use collectors::{
-    r0_collectors, sudo_list_in_daemon, DaemonReads, NoDaemonReads, SudoListOutput, SudoRequest, TunnelFlags, SUDO_REQUEST,
+    nft_input_policy_via_helper, os_command_in_daemon, r0_collectors, sudo_list_in_daemon, DaemonReads, NftFailure, NftRead,
+    NoDaemonReads, OsCommand, OsOutput, SudoListOutput, SudoRequest, TunnelFlags, COMPLIANCE_MIN_PROTOCOL,
+    NFT_INPUT_POLICY_ARGV, SUDO_REQUEST,
 };
 pub use fence::{AgentFence, FenceSnapshot, FenceSource, FenceState, LiveSession, NoFenceSource, SessionKind};
 pub use framework::{

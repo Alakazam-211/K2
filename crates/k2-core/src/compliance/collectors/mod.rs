@@ -14,8 +14,12 @@
 //! `sudo -n -l` (B-3h) and K2's card answers chain check (B-3i) come through
 //! it too, so tests use doubles and never run a real `sudo`.
 //!
-//! Not here: the stretch OS reads (B-11). The backup checks read unknown
-//! until `GET /cli/backup/status` exists.
+//! The stretch OS reads (B-11: `patch.os`, `host.disk_encryption`,
+//! `net.firewall`) run their fixed, cache-only commands and the root
+//! helper's `compliance nft-input-policy` through it as well
+//! ([`DaemonReads::os_command`], [`DaemonReads::nft_input_policy`],
+//! [`DaemonReads::firewall_view`]), so tests fake every output. The backup
+//! checks read unknown until `GET /cli/backup/status` exists.
 //!
 //! [`CheckDef`]: super::CheckDef
 
@@ -33,8 +37,12 @@ pub mod backups;
 pub mod change;
 mod common;
 pub mod encryption;
+pub mod encryption_host;
 pub mod logging;
+pub mod os_reads;
 pub mod patching;
+pub mod patching_os;
+mod plist_xml;
 pub mod vendors;
 
 #[cfg(test)]
@@ -42,11 +50,17 @@ mod tests;
 #[cfg(test)]
 mod tests_agents;
 #[cfg(test)]
+mod tests_os;
+#[cfg(test)]
 mod tests_redaction;
 
 pub use common::{
     sudo_list_in_daemon, tunnel_flags_in_daemon, DaemonReads, NoDaemonReads, SudoListOutput, SudoRequest, TunnelFlags,
     PRIVILEGE_COLLECTOR, SUDO_REQUEST,
+};
+pub use os_reads::{
+    nft_input_policy_via_helper, os_command_in_daemon, NftFailure, NftRead, OsCommand, OsOutput, COMPLIANCE_MIN_PROTOCOL,
+    NFT_INPUT_POLICY_ARGV,
 };
 
 /// Every R0 collector, in card order. The daemon calls this once and hands
@@ -73,10 +87,15 @@ pub fn r0_collectors(reads: Arc<dyn DaemonReads>) -> Vec<Arc<dyn Collector>> {
         Arc::new(backups::Drills),
         // B-3e Patching
         Arc::new(patching::K2Version::new(Arc::clone(&reads))),
+        // B-11 (stretch) Patching: OS updates, cache only
+        Arc::new(patching_os::OsUpdates::new(Arc::clone(&reads))),
         // B-3f Encryption
         Arc::new(encryption::Tls::new(Arc::clone(&reads))),
         Arc::new(encryption::LanMode::new(Arc::clone(&reads))),
         Arc::new(encryption::VaultConfig::new(Arc::clone(&reads))),
+        // B-11 (stretch) Encryption: disk and firewall
+        Arc::new(encryption_host::DiskEncryption::new(Arc::clone(&reads))),
+        Arc::new(encryption_host::Firewall::new(Arc::clone(&reads))),
         // B-3g Availability
         Arc::new(availability::Capacity),
         Arc::new(availability::Uptime::new(Arc::clone(&reads))),

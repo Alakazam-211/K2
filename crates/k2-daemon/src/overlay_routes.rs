@@ -2298,9 +2298,17 @@ fn handle_ask(params: &HashMap<String, String>, session_author: &str) -> CliResp
     if let Err(e) = authorize_write(principal.as_ref(), &resolved, &from) {
         return e;
     }
+    // `--for` (prd-permission-card-tiers-v1 §5): one person, checked now.
+    let card_for = match opt_param(params, "for") {
+        Some(f) => match crate::card_for::resolve(&f, &resolved.project_id) {
+            Ok(cf) => Some(cf),
+            Err(r) => return r,
+        },
+        None => None,
+    };
     let db = k2_core::db::shared();
     let conn = db.lock();
-    match overlay::post_choice_by(
+    match overlay::post_choice_for(
         &conn,
         &resolved.conversation_id,
         &resolved.project_id,
@@ -2312,6 +2320,7 @@ fn handle_ask(params: &HashMap<String, String>, session_author: &str) -> CliResp
         expires_at,
         author,
         meta,
+        card_for,
     ) {
         Ok((item, links)) => {
             crate::overlay_ws::emit_links(&links, &item.doc);
@@ -3534,6 +3543,18 @@ fn handle_answer(params: &HashMap<String, String>, session_author: &str) -> CliR
         Ok(c) => c,
         Err(r) => return r,
     };
+    // `--for` (§5): a card for one person is answered by them only.
+    if let Some(cf) = before.as_ref().and_then(|d| d.choice.as_ref()).and_then(|c| c.card_for.as_ref()) {
+        let skin = request_skin();
+        let viewer = crate::permission::view::viewer_of_login(if crate::session_author::is_owner_token(session_author) { "owner" } else { session_author });
+        let looker = match skin.as_ref() {
+            Some(p) => crate::card_view::Looker::Guest { pass: p, room: &resolved.project_id },
+            None => crate::card_view::Looker::Person(&viewer),
+        };
+        if !crate::card_for::matches(cf, looker) {
+            return crate::card_for::not_for_you();
+        }
+    }
     match overlay::answer_card(
         &resolved.conversation_id,
         &resolved.project_id,
@@ -3558,6 +3579,11 @@ fn handle_answer(params: &HashMap<String, String>, session_author: &str) -> CliR
                 }
                 row.card_id = Some(card_id.clone());
                 row.conversation_id = Some(resolved.conversation_id.clone());
+                if let Some(cf) = choice.card_for.as_ref() {
+                    let (k, id) = crate::card_for::asked_for(cf);
+                    row.asked_for_kind = Some(k.into());
+                    row.asked_for_id = Some(id);
+                }
                 let (idx, sha) = crate::card_audit::answer_index(choice, answer.as_deref().unwrap_or(""));
                 row.answer_index = idx;
                 row.answer_sha256 = sha;

@@ -688,7 +688,35 @@ pub fn post_choice_by(
     author: Option<PostAuthor>,
     meta: Option<card_meta::CardMeta>,
 ) -> Result<(OverlayItem, Vec<OverlayLink>), String> {
-    post_choice_inner(conn, conversation_id, project_id, from, to, prompt, options, allow_custom, expires_at, None, author, meta, None)
+    post_choice_inner(conn, conversation_id, project_id, from, to, prompt, options, allow_custom, expires_at, None, author, meta, ChoiceExtra::default())
+}
+
+/// [`post_choice_by`] for one person (`k2 thread ask --for`), checked by
+/// the daemon first.
+#[allow(clippy::too_many_arguments)]
+pub fn post_choice_for(
+    conn: &Connection,
+    conversation_id: &str,
+    project_id: &str,
+    from: &str,
+    to: &str,
+    prompt: &str,
+    options: Vec<String>,
+    allow_custom: bool,
+    expires_at: Option<i64>,
+    author: Option<PostAuthor>,
+    meta: Option<card_meta::CardMeta>,
+    card_for: Option<doc::CardFor>,
+) -> Result<(OverlayItem, Vec<OverlayLink>), String> {
+    post_choice_inner(conn, conversation_id, project_id, from, to, prompt, options, allow_custom, expires_at, None, author, meta, ChoiceExtra { card_for, ..Default::default() })
+}
+
+/// The daemon-only parts of a choice card ([`post_choice_inner`]).
+#[derive(Default)]
+struct ChoiceExtra {
+    origin: Option<String>,
+    general: Option<serde_json::Value>,
+    card_for: Option<doc::CardFor>,
 }
 
 /// [`post_choice_by`] with the daemon's own tags (never from a request
@@ -708,7 +736,7 @@ pub fn post_choice_tagged(
     origin: Option<String>,
     general: Option<serde_json::Value>,
 ) -> Result<(OverlayItem, Vec<OverlayLink>), String> {
-    post_choice_inner(conn, conversation_id, project_id, from, to, prompt, options, false, expires_at, None, author, None, Some((origin, general)))
+    post_choice_inner(conn, conversation_id, project_id, from, to, prompt, options, false, expires_at, None, author, None, ChoiceExtra { origin, general, card_for: None })
 }
 
 /// [`post_choice`] with an action (0.46.3, agents present settings cards):
@@ -727,7 +755,7 @@ pub fn post_choice_with_action(
     expires_at: Option<i64>,
     action: Option<CardAction>,
 ) -> Result<(OverlayItem, Vec<OverlayLink>), String> {
-    post_choice_inner(conn, conversation_id, project_id, from, to, prompt, options, allow_custom, expires_at, action, None, None, None)
+    post_choice_inner(conn, conversation_id, project_id, from, to, prompt, options, allow_custom, expires_at, action, None, None, ChoiceExtra::default())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -744,7 +772,7 @@ fn post_choice_inner(
     action: Option<CardAction>,
     author: Option<PostAuthor>,
     meta: Option<card_meta::CardMeta>,
-    tags: Option<(Option<String>, Option<serde_json::Value>)>,
+    extra: ChoiceExtra,
 ) -> Result<(OverlayItem, Vec<OverlayLink>), String> {
     let prompt = prompt.trim();
     if prompt.is_empty() {
@@ -777,10 +805,9 @@ fn post_choice_inner(
         c.expires_at = expires_at;
         c.action = action;
         c.meta = meta;
-        if let Some((origin, general)) = tags {
-            c.origin = origin;
-            c.general = general;
-        }
+        c.origin = extra.origin;
+        c.general = extra.general;
+        c.card_for = extra.card_for;
     }
     doc.author = author;
     store::commit_write(&doc, Some((conversation_id, seq)), &[], None)?;

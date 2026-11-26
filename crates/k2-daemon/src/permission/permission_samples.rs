@@ -599,6 +599,24 @@ fn general_samples(out: &mut Out) {
         c.answered_at = Some(T0 + 60);
     }
     out.put("general-choice", "answered", "cards3", "doc", draw(&answered, Looker::Person(&owner)));
+
+    // `--for` (§5): a card for one person (riley: riley may answer, maya may
+    // not) and a card for the room (any App user in it). The login's id is
+    // minted per run: the sample pins it to a fixed one.
+    let riley_id = connect_users::user_uuid(ROSSON).expect("read the cast").expect("riley has an id");
+    let mut for_person = choice.clone();
+    for_person.id = "5a3c0f1e-2b4d-4e6f-8a9b-0c1d2e3f4a53".into();
+    for_person.choice.as_mut().expect("choice").card_for =
+        Some(k2_core::overlay::doc::CardFor { kind: "person".into(), id: riley_id.clone(), name: Some(ROSSON.into()) });
+    let fixed_id = "c0ffee00-0000-4000-8000-000000000001";
+    let pin_id = |v: Value| -> Value { serde_json::from_str(&v.to_string().replace(&riley_id, fixed_id)).expect("still JSON") };
+    out.put("general-choice-for-person", "pending", "cards3", "doc", pin_id(draw(&for_person, Looker::Person(&owner))));
+    out.put("general-choice-for-person-other", "pending", "cards3", "doc", pin_id(draw(&for_person, Looker::Person(&maya()))));
+    let mut for_room = choice.clone();
+    for_room.id = "5a3c0f1e-2b4d-4e6f-8a9b-0c1d2e3f4a54".into();
+    for_room.choice.as_mut().expect("choice").card_for =
+        Some(k2_core::overlay::doc::CardFor { kind: "room".into(), id: BILLING_WS.into(), name: Some(crate::card_for::ROOM_NAME.into()) });
+    out.put("general-choice-for-room-app-user", "pending", "cards3", "doc", draw(&for_room, Looker::Guest { pass: &poster, room: BILLING_WS }));
 }
 
 fn guest_hidden(out: &mut Out, state: &str, doc: &OverlayDoc, real: &str, fixed: &str) {
@@ -1146,6 +1164,12 @@ fn check_coverage(produced: &BTreeMap<String, String>) {
     assert_eq!((r["canAnswer"].as_bool(), r["canAnswerWhy"].as_str()), (Some(false), Some("not_for_you")), "{r}");
     assert_eq!(v3("general-secret__pending__cards3.json")["cardKind"], json!("secret"));
     assert_eq!(v3("general-choice__answered__cards3.json")["canAnswerWhy"], json!("answered"));
+    let p = v3("general-choice-for-person__pending__cards3.json");
+    assert_eq!((p["cardFor"]["kind"].as_str(), p["cardFor"]["name"].as_str(), p["canAnswer"].as_bool()), (Some("person"), Some(ROSSON), Some(true)), "{p}");
+    let o = v3("general-choice-for-person-other__pending__cards3.json");
+    assert_eq!((o["canAnswer"].as_bool(), o["canAnswerWhy"].as_str()), (Some(false), Some("not_for_you")), "{o}");
+    let r = v3("general-choice-for-room-app-user__pending__cards3.json");
+    assert_eq!((r["cardFor"]["kind"].as_str(), r["canAnswer"].as_bool()), (Some("room"), Some(true)), "{r}");
     assert_eq!(state_of("approver-confirm__approved__cards2.json"), json!("approved"));
     let v: Value = serde_json::from_str(&produced["batch-approver__pending__cards2.json"]).expect("JSON");
     assert_eq!(v["choice"]["action"]["view"]["viewer"]["canAnswerAll"], json!(false), "a confirm item blocks Allow all: {v}");

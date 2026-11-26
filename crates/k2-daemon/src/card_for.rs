@@ -1,0 +1,96 @@
+//! `--for` on a choice card (prd-permission-card-tiers-v1 §5): the card is
+//! for one person, and only they answer it.
+//!
+//! - `--for <login>`: a Connect login of this server (Member or above) who
+//!   has allowed this agent to ask them, as a signature to another person
+//!   needs (`approval_ask_rules`; the person the agent works for is allowed
+//!   unless they blocked it; a block always wins: the Steward's S5).
+//! - `--for app:<app>:<principal id>`: one App user (the room's guest).
+//! - `--for room`: any App user in the room.
+//!
+//! Anyone else sees the card with `canAnswer: false` (`not_for_you`) and is
+//! refused 403 `card_not_for_you` at the answer.
+
+use k2_core::overlay::doc::CardFor;
+use k2_core::permission::card::Viewer;
+use serde_json::json;
+
+use crate::cli_response::CliResponse;
+
+pub(crate) const CODE_NOT_FOR_YOU: &str = "card_not_for_you";
+
+/// The `name` of a room card's "For <name>" line.
+pub(crate) const ROOM_NAME: &str = "Everyone in this room";
+
+fn refuse(status: &'static str, code: &str, hint: &str) -> CliResponse {
+    CliResponse { status, content_type: "application/json", body: json!({ "ok": false, "error": { "code": code, "hint": hint } }).to_string() }
+}
+
+/// Resolve `--for` for a card on `project_id`'s Thread or room.
+pub(crate) fn resolve(spec: &str, project_id: &str) -> Result<CardFor, CliResponse> {
+    let spec = spec.trim();
+    if spec.eq_ignore_ascii_case("room") {
+        return Ok(CardFor { kind: "room".into(), id: project_id.to_string(), name: Some(ROOM_NAME.into()) });
+    }
+    if let Some(rest) = spec.strip_prefix("app:") {
+        let ok = rest.split_once(':').is_some_and(|(app, principal)| !app.is_empty() && !principal.is_empty());
+        if !ok {
+            return Err(refuse("400 Bad Request", "usage", "--for app:<app>:<principal id> names one App user"));
+        }
+        return Ok(CardFor { kind: "app_user".into(), id: spec.to_string(), name: None });
+    }
+    let login = spec;
+    let Some(id) = k2_core::connect_users::user_uuid(login).ok().flatten().filter(|i| !i.is_empty()) else {
+        return Err(refuse("404 Not Found", "card_for_unknown", "--for names a login on this server, app:<app>:<principal id>, or room"));
+    };
+    if !matches!(
+        k2_core::connect_users::role_for_user(login),
+        Some(k2_core::connect_users::Role::Owner | k2_core::connect_users::Role::Admin | k2_core::connect_users::Role::Member)
+    ) {
+        return Err(refuse("403 Forbidden", "card_for_not_allowed", "that login can't answer cards"));
+    }
+    let person = crate::approve::people::id_of_login(login).unwrap_or_else(|| id.clone());
+    let works_for = crate::approve::people::works_for(login);
+    let allowed = {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        k2_core::approve_requests::may_ask(&conn, &person, project_id, works_for).unwrap_or(false)
+    };
+    if !allowed {
+        return Err(refuse(
+            "403 Forbidden",
+            "card_for_not_allowed",
+            "that person hasn't allowed this agent to ask them; they allow it on their own approvals page, or ask without --for",
+        ));
+    }
+    Ok(CardFor { kind: "person".into(), id, name: Some(login.to_string()) })
+}
+
+/// May this looker answer a card for `cf`?
+pub(crate) fn matches(cf: &CardFor, looker: crate::card_view::Looker<'_>) -> bool {
+    use crate::card_view::Looker;
+    match (cf.kind.as_str(), looker) {
+        ("person", Looker::Person(Viewer::Login { user, .. })) => {
+            k2_core::connect_users::user_uuid(user).ok().flatten().is_some_and(|id| id == cf.id)
+        }
+        ("app_user", Looker::Guest { pass, .. }) => crate::card_audit::Approver::guest(pass).id == cf.id,
+        ("room", Looker::Guest { pass, .. }) => pass.has_room(&cf.id),
+        // A room card stays answerable by the people today's rules allow.
+        ("room", Looker::Person(_)) => true,
+        _ => false,
+    }
+}
+
+/// The answer-record values for `cf`: `(asked_for_kind, asked_for_id)`.
+pub(crate) fn asked_for(cf: &CardFor) -> (&'static str, String) {
+    match cf.kind.as_str() {
+        "person" => ("login", cf.id.clone()),
+        "app_user" => ("app_user", cf.id.clone()),
+        _ => ("room", cf.id.clone()),
+    }
+}
+
+/// 403 `card_not_for_you`.
+pub(crate) fn not_for_you() -> CliResponse {
+    refuse("403 Forbidden", CODE_NOT_FOR_YOU, "this card is for someone else; only they answer it")
+}

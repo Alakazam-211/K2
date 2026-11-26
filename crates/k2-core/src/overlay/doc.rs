@@ -67,6 +67,24 @@ pub struct ChoiceBody {
     /// true}`). The prompt and options are always complete without it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub general: Option<serde_json::Value>,
+    /// Who the card is for (`k2 thread ask --for`, prd-permission-card-tiers-v1
+    /// §5): only that person answers it (403 `card_not_for_you` for anyone
+    /// else). None: anyone today's rules allow on the Thread. Set only by
+    /// the daemon after its own checks.
+    #[serde(default, rename = "for", skip_serializing_if = "Option::is_none")]
+    pub card_for: Option<CardFor>,
+}
+
+/// [`ChoiceBody::card_for`]: `kind` is `person` (a Connect login, `id` its
+/// stable account id), `app_user` (an App user, `id` `app:<app>:<principal
+/// id>`) or `room` (any App user in the room, `id` the room); `name` is for a
+/// "For <name>" line.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct CardFor {
+    pub kind: String,
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
 }
 
 /// [`ChoiceBody::closed_as`] / [`SecretBody::closed_as`]: a person the card
@@ -1139,6 +1157,7 @@ impl OverlayDoc {
                 meta: None,
                 origin: None,
                 general: None,
+                card_for: None,
             }),
             secret: None,
             widget: None,

@@ -103,6 +103,12 @@ pub(crate) fn can_answer_at(doc: &OverlayDoc, tier: &str, kind: &str, looker: Lo
     if let Some(why) = closed_why_at(doc, now) {
         return (false, Some(why));
     }
+    // `--for`: one person (or a room's App users) answers it.
+    if let Some(cf) = doc.choice.as_ref().and_then(|c| c.card_for.as_ref()) {
+        if !crate::card_for::matches(cf, looker) {
+            return (false, Some("not_for_you"));
+        }
+    }
     match (tier, looker) {
         ("admin", Looker::Person(v)) if is_admin(v) => (true, None),
         ("admin", _) => (false, Some("admin_only")),
@@ -167,7 +173,7 @@ pub(crate) fn decorate_at(out: &mut Value, doc: &OverlayDoc, looker: Looker<'_>,
     o.insert("cardTier".into(), json!(tier));
     o.insert("cardKind".into(), json!(kind));
     o.insert("shownSha256".into(), json!(crate::card_audit::shown_of_doc(doc)));
-    o.insert("cardFor".into(), Value::Null);
+    o.insert("cardFor".into(), json!(doc.choice.as_ref().and_then(|c| c.card_for.as_ref())));
     o.insert("canAnswer".into(), json!(can));
     if let Some(w) = why {
         o.insert("canAnswerWhy".into(), json!(w));

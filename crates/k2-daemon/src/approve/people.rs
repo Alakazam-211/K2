@@ -34,7 +34,7 @@ fn facts(login: &str) -> Result<Option<(String, Role, bool)>, String> {
         .map(|(id, _, role, disabled)| (id, role, disabled)))
 }
 
-fn works_for(login: &str) -> bool {
+pub(crate) fn works_for(login: &str) -> bool {
     match People::load() {
         Ok(p) => p.person_key(login) == OWNER,
         Err(e) => {

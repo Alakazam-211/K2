@@ -135,6 +135,10 @@ pub fn run(args: &[OsString]) -> Option<Exit> {
     if crate::dashdash::wants_help(&words) {
         return None;
     }
+    // `k2 thread ask --for` (a card for one person): the shell's.
+    if words.first() == Some(&"ask") && words.contains(&"--for") {
+        return None;
+    }
     if !python::family_native(python::here()) {
         return None;
     }

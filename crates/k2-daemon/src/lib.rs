@@ -561,6 +561,7 @@ pub(crate) mod card_audit;
 pub(crate) mod general_cards;
 pub(crate) mod card_sample;
 pub(crate) mod card_view;
+pub(crate) mod card_for;
 pub mod gardens_manage;
 pub mod zen_agent_routes;
 pub mod zen_agents_order_routes;

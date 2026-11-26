@@ -363,3 +363,53 @@ fn direct_switch_changes_write_set_directly_then_revoked() {
     assert_eq!(r.status, "200 OK", "{}", r.body);
     assert_eq!(all_rows().len(), n, "a card's own apply is recorded by the card's row");
 }
+
+/// T-APP-4 and §5 (`--for`): a card for one App user is not another's
+/// (`canAnswer:false`, `not_for_you`, 403 `card_not_for_you`, no row); a
+/// room card is any App user's in the room; a login the agent may not ask
+/// is refused at the ask (the Steward's S5).
+#[test]
+fn a_card_for_one_person_is_answered_by_them_only() {
+    let _home_lock = crate::test_support::lock_home();
+    let handle = format!("tierfor{}", &uuid::Uuid::new_v4().to_string()[..8]);
+    let (project_id, _) = seed(&handle);
+    let conv = uuid::Uuid::new_v4().to_string();
+    pin(&project_id, &conv);
+    let me = guest_pass(&project_id, "p-guest-1");
+    let ask_for = |f: &str| {
+        post_json(
+            "/cli/thread/ask",
+            &passport_params(&project_id, &handle),
+            serde_json::json!({ "addr": handle, "prompt": "Ready?", "options": "Yes;No", "for": f }),
+        )
+    };
+    let other = json_body(&ask_for("app:shop:p-guest-2"))["id"].as_str().expect("id").to_string();
+    let room = json_body(&ask_for("room"))["id"].as_str().expect("id").to_string();
+    let doc = overlay::get_thread_doc(&conv, &other).expect("doc").expect("card");
+    assert_eq!(doc.choice.as_ref().and_then(|c| c.card_for.clone()).map(|f| (f.kind, f.id)), Some(("app_user".to_string(), "app:shop:p-guest-2".to_string())));
+
+    let mut p = params_of(&[("addr", handle.as_str())]);
+    p.insert("cards".into(), "3".into());
+    let page = with_request_skin(Some(me.clone()), || json_body(&dispatch("/cli/thread", &p).expect("GET thread")));
+    let item = |id: &str| page["items"].as_array().expect("items").iter().find(|i| i["id"] == id).expect("item").clone();
+    let o = item(&other);
+    assert_eq!((o["doc"]["canAnswer"].as_bool(), o["doc"]["canAnswerWhy"].as_str()), (Some(false), Some("not_for_you")), "{o}");
+    assert_eq!(o["doc"]["cardFor"]["kind"], "app_user");
+    let r = item(&room);
+    assert_eq!((r["doc"]["canAnswer"].as_bool(), r["doc"]["cardFor"]["kind"].as_str()), (Some(true), Some("room")), "{r}");
+
+    let refused = with_request_skin(Some(me.clone()), || post_json("/cli/thread/answer", &HashMap::new(), serde_json::json!({ "addr": handle, "id": other, "answer": "Yes" })));
+    assert_error_code(&refused, "403 Forbidden", crate::card_for::CODE_NOT_FOR_YOU);
+    assert!(rows_for(&other).is_empty(), "a refused answer writes no row");
+    let ok = with_request_skin(Some(me.clone()), || post_json("/cli/thread/answer", &HashMap::new(), serde_json::json!({ "addr": handle, "id": room, "answer": "Yes" })));
+    assert_eq!(ok.status, "200 OK", "{}", ok.body);
+    let d = rows_for(&room)[0].data.clone();
+    assert_eq!((d.asked_for_kind.as_deref(), d.asked_for_id.as_deref()), (Some("room"), Some(project_id.as_str())));
+
+    // A Member login that never allowed this agent: refused at the ask.
+    k2_core::connect_users::add_user("tierfor-member", "correct-horse-battery-staple-1").expect("add");
+    let r = ask_for("tierfor-member");
+    assert_error_code(&r, "403 Forbidden", "card_for_not_allowed");
+    let r = ask_for("nobody-by-that-name");
+    assert_error_code(&r, "404 Not Found", "card_for_unknown");
+}

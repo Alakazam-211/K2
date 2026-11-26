@@ -773,7 +773,7 @@ cmd_thread_ask() {
     local target="" prompt="" json="false" explicit_from=""
     local options_csv="" allow_custom="false" expires="" no_expiry="false" idem_key=""
     local meta_json="" meta_json_given="0" meta_out=""
-    local option_list=() meta_list=()
+    local option_list=() meta_list=() card_for=""
     while [[ $# -gt 0 ]]; do
         case "$1" in
             ask) shift ;;
@@ -806,6 +806,9 @@ cmd_thread_ask() {
             --meta)
                 [[ $# -ge 2 ]] || { echo "Error: --meta needs key=value" >&2; exit 2; }
                 meta_list+=("$2"); shift 2 ;;
+            --for)
+                [[ $# -ge 2 ]] || { echo "Error: --for needs a login, app:<app>:<principal id>, or room" >&2; exit 2; }
+                card_for="$2"; shift 2 ;;
             --meta-json)
                 [[ $# -ge 2 ]] || { echo "Error: --meta-json needs a JSON object" >&2; exit 2; }
                 if [[ "$meta_json_given" == "1" ]]; then
@@ -871,7 +874,7 @@ cmd_thread_ask() {
     local body
     body=$(ADDR="$target" PROMPT="$prompt" FROM="$from" OPTIONS_CSV="$options_csv" \
         OPTIONS_JSON="$option_json" ALLOW="$allow_custom" EXPIRES="$expires" NO_EXPIRY="$no_expiry" \
-        IDEM_KEY="$_K2_IDEM_KEY" META="$meta_out" python3 -c 'import json,os
+        IDEM_KEY="$_K2_IDEM_KEY" META="$meta_out" CARD_FOR="$card_for" python3 -c 'import json,os
 obj={"addr":os.environ["ADDR"],"prompt":os.environ["PROMPT"],"from":os.environ.get("FROM","k2"),"idempotency_key":os.environ["IDEM_KEY"]}
 csv=os.environ.get("OPTIONS_CSV") or ""
 optj=os.environ.get("OPTIONS_JSON") or ""
@@ -887,6 +890,8 @@ if os.environ.get("NO_EXPIRY")=="true":
     obj["no_expiry"]=True
 if os.environ.get("META"):
     obj["meta"]=json.loads(os.environ["META"])
+if os.environ.get("CARD_FOR"):
+    obj["for"]=os.environ["CARD_FOR"]
 print(json.dumps(obj))
 ')
     local response

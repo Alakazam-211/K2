@@ -513,6 +513,10 @@ pub const STUDY_TITLES: &[(&str, &str)] = &[
     ("suite-apps", "One-click suite Apps (Hearth, Meet)"),
     ("postal", "Postal: friends on other machines (Beta)"),
     (
+        "compliance",
+        "The SOC 2 readiness report card: pass, gap, unknown and the evidence",
+    ),
+    (
         "permissions",
         concat!(
             "Permission cards: ask a person to allow what ",
@@ -1090,6 +1094,7 @@ pub const HELP_WORDS: &[&str] = &[
     "study",
     "explain",
     "capabilities",
+    "compliance",
     "deprecated",
     "--deprecated",
 ];

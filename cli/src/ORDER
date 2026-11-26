@@ -105,8 +105,10 @@ schema/migrate.entries
 schema/doc.entries
 schema/job.entries
 schema/postal.entries
+schema/compliance.entries
 schema-tail.sh
 explain.sh
+compliance.sh
 setup.sh
 send-feedback.sh
 study-index.sh
@@ -120,6 +122,7 @@ study-db-mail.sh
 study-app-tickets.sh
 study-tauri.sh
 study-app-storage.sh
+study-compliance.sh
 study-app-accounts.sh
 study-app-transfers-http.sh
 study-app-rest.sh

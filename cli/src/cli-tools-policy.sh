@@ -179,6 +179,11 @@ _cli_tool_id_for_verb() {
         # 0.46.7: `k2 capabilities` reads App and compute facts as the
         # caller (a passport: its own workspace's nodes and Apps).
         app|skin|skin-token|capabilities) echo "skin" ;;
+        # The SOC 2 readiness report card: an `id` tool and locked, so inside
+        # a K2 terminal it sends the session passport (an agent reads its own
+        # lines), never the owner token. Its bare line and help need none.
+        compliance)
+            case "${2:-}" in ""|help|--help|-h) echo "" ;; *) echo "compliance" ;; esac ;;
         # Remote Session owner/admin surface (Layer 0 + grants + shell PTY).
         # Locked id: cannot Open; needs owner/admin or grant token server-side.
         remote-session) echo "remote-session" ;;
@@ -230,7 +235,7 @@ _cli_tool_default_mode() {
         help|schema|whats-new|checkin|activity|read|skills|wiki|tools-policy|study|"") echo "open" ;;
         msg|inbox|respond|awareness|connections|heartbeat|sidecar|project|organization) echo "id" ;;
         mail|db|store|dns|publish|connect-account|sessions-spawn|fs|daemon-admin|users-admin|api-key|skin|remote-session) echo "id" ;;
-        browser-open|settings|llm-accounts|compute|vault|sources|agent-teams|agent-identity|agent-harness|changes|usage|hostchat|jobs|sim|desktop|chat|migrate|docs|focus-groups) echo "id" ;;
+        browser-open|settings|llm-accounts|compute|vault|sources|agent-teams|agent-identity|agent-harness|changes|usage|hostchat|jobs|sim|desktop|chat|migrate|docs|focus-groups|compliance) echo "id" ;;
         *) echo "open" ;;
     esac
 }
@@ -238,7 +243,7 @@ _cli_tool_default_mode() {
 # True when the tool is a locked production floor (cannot be set Open).
 _cli_tool_is_locked() {
     case "${1:-}" in
-        mail|db|store|dns|publish|connect-account|sessions-spawn|fs|daemon-admin|users-admin|api-key|skin|remote-session|llm-accounts|compute|vault|sources|agent-teams|agent-identity|agent-harness|changes|usage|hostchat|jobs|sim|desktop|chat|migrate|docs|focus-groups) return 0 ;;
+        mail|db|store|dns|publish|connect-account|sessions-spawn|fs|daemon-admin|users-admin|api-key|skin|remote-session|llm-accounts|compute|vault|sources|agent-teams|agent-identity|agent-harness|changes|usage|hostchat|jobs|sim|desktop|chat|migrate|docs|focus-groups|compliance) return 0 ;;
         *) return 1 ;;
     esac
 }
@@ -1684,6 +1689,12 @@ unset _k2_cli_wants_help
 # file; `k2 capabilities --help` only prints help. No daemon for either.
 [ "${1:-}" = "explain" ] && _skip_conn_gate=1
 if [ "${1:-}" = "capabilities" ]; then
+    for _a in "${@:2}"; do [ "$_a" = "--" ] && break; case "$_a" in -h|--help) _skip_conn_gate=1 ;; esac; done
+fi
+# `k2 compliance`, `k2 compliance help` and any `k2 compliance … --help`
+# only print help: no daemon.
+if [ "${1:-}" = "compliance" ]; then
+    case "${2:-}" in ""|help) _skip_conn_gate=1 ;; esac
     for _a in "${@:2}"; do [ "$_a" = "--" ] && break; case "$_a" in -h|--help) _skip_conn_gate=1 ;; esac; done
 fi
 # `k2 approve` with no args or --help only prints help; verify, show and

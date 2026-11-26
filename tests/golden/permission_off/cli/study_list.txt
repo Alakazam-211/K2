@@ -97,6 +97,7 @@ K2 is MIT-licensed open source. To change this box, `k2 feedback ask` with a bri
   agent-templates     Hire a type of agent, review first, save your own setup, upgrade safely
   isolation           Each agent's own cgroup, why a copied passport fails, the folder fence
   postal              Friends on other machines (Beta): address, cards, [postal …] mail, k2 msg verify
+  compliance          The SOC 2 readiness report card: what each status means, the evidence
 
 Usage: k2 study [list|<topic>|--json]
 --- stderr

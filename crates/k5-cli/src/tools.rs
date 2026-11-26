@@ -84,6 +84,10 @@ pub fn tool_id(verb: &str, sub: &str) -> &'static str {
         "users" => "users-admin",
         "api-key" => "api-key",
         "app" | "skin" | "skin-token" | "capabilities" => "skin",
+        "compliance" => match sub {
+            "" | "help" | "--help" | "-h" => "",
+            _ => "compliance",
+        },
         "remote-session" => "remote-session",
         "settings" => "settings",
         "browser" => "browser-open",
@@ -135,6 +139,7 @@ pub const ID_TOOLS: &[&str] = &[
     "migrate",
     "docs",
     "focus-groups",
+    "compliance",
 ];
 
 /// `_cli_tool_default_mode TOOL` is `id`.

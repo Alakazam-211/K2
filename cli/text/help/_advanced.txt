@@ -92,6 +92,13 @@ USERS (local daemon connect-user accounts)
   users pair-phone [--user <login>]             One-time code + QR to pair the K2 phone app
   users phones | users unpair-phone <id>        Paired phones; end one
 
+COMPLIANCE (the SOC 2 readiness report card; not an audit opinion)
+  compliance report [--area <a>] [--gaps]       Each area: pass, gap or unknown, and why
+  compliance check|evidence <id>                One check, its lines and fix; one evidence item
+  compliance run [<id>] | runs                  Run the checks now; the run log
+  compliance settings --enable|--disable        The Owner’s switch (off by default)
+  compliance purge … | --help                   Evidence a redaction missed: k2 compliance --help
+
 SKIN (guest list + roles + k2skn_ passes — Thread rooms, never grid)
   skin user add|list|remove|password|email|rooms Skin principals (not Connect users)
   skin user role|unassign                       Assign/clear a skin role (not Connect --role)

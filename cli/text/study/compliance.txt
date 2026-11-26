@@ -1,0 +1,71 @@
+k2 study compliance — the SOC 2 readiness report card
+
+What it is. A report card for this one server. Each check reads evidence
+the server already holds and shows pass, gap or unknown, with a link to
+that evidence. It is a readiness view: a SOC 2 report is issued only by
+an independent CPA firm, and “pass” means evidence was found when the
+check last ran. It is not an audit opinion.
+
+WHAT EACH STATUS MEANS
+  pass      evidence was found when the check last ran, and it meets the
+            check
+  gap       evidence was found, and it shows something to change; every
+            gap names its fix
+  unknown   the evidence to decide isn’t there: its source isn’t on this
+            server, its collector failed or timed out, it is older than
+            its limit, or a purge removed it
+  An area reads its worst check: one gap makes it gap, else one unknown
+  makes it unknown.
+
+WHY UNKNOWN ISN’T FAILING
+  Unknown says which evidence is missing, so you know where to look. It
+  claims nothing either way: the server couldn’t read the evidence, so it
+  doesn’t guess. A failed collector, a source this server doesn’t have
+  (no backup status, say) and evidence past its limit all read unknown,
+  each with its reason.
+
+THE EVIDENCE
+  Each status links to an evidence item: what was read (a file, a table,
+  a route), when, the SHA-256 of the raw bytes and a label. Evidence here
+  is an “unsigned snapshot”. An item about an agent that runs without its
+  folder fence says “self-reported”: that agent could have changed what
+  was read.
+  k2 compliance check <id>            the check, each line behind it, the fix
+  k2 compliance evidence <id>         what was read, when, the hash
+  k2 compliance evidence <id> --raw   the raw bytes (the Owner and Admins)
+
+OFF UNTIL THE OWNER TURNS IT ON
+  Collection is off on a new server: no schedule runs and nothing is
+  kept. k2 compliance run still checks now and prints the card; nothing is
+  saved, and it says so.
+  k2 compliance settings --enable     the Owner turns collection on
+  k2 compliance settings --disable    off again; kept evidence stays until
+                                      its retention ends
+
+WHO SEES WHAT
+  The Owner and Admins see the whole card, and run the checks and read
+  the run log. A member sees the lines of the agents they are the named
+  person for. An agent sees its own lines, so it can fix its own gaps
+  (move a plaintext secret into the vault, say) and tell its person.
+
+AN EXAMPLE (server-01, its Owner alex)
+  $ k2 compliance report --area access
+  Access  gap
+    pass     access.named_logins         Owner: alex.
+    unknown  access.mfa_admins           MFA isn’t available on this build.
+    gap      access.standing_grants      5 standing grants have no expiry or review on record.
+             Fix: Review each standing grant in Settings → Agents and turn off what isn’t needed.
+
+PURGE (the Owner)
+  For evidence that holds something it shouldn’t: a secret, a typed
+  password, customer data.
+    k2 compliance purge --evidence ev_01JDX6VA11 --reason-code typed_password --note "found in a login record"
+  The server stores the purge and prints what it will remove. Nothing is
+  removed until the Owner confirms in person (Touch ID, the login or the
+  vault password) from a terminal outside an agent session, within 10
+  minutes. The record keeps the ids, hashes, counts and reason, never the
+  content. Backups and daemon logs are not reached: check those copies
+  yourself.
+
+SEE ALSO
+  k2 compliance --help · k2 study isolation · k2 study vault

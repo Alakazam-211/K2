@@ -1840,6 +1840,7 @@ cmd_help() {
         study)                    _study_usage ;;
         explain)                  _explain_usage ;;
         capabilities)             _capabilities_usage ;;
+        compliance)               _compliance_usage ;;
         deprecated|--deprecated)  cmd_help_deprecated ;;
         '')                       cmd_help_v2_daily ;;
         *)                        cmd_help_v2_daily ;;

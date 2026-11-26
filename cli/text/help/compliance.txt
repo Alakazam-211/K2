@@ -1,0 +1,44 @@
+k2 compliance report [--area <area>] [--gaps] [--json]
+k2 compliance check <id> [--json]
+k2 compliance evidence <id> [--raw] [--json]
+k2 compliance run [<id>] [--json]
+k2 compliance runs [--limit <n>] [--json]
+k2 compliance settings [--enable|--disable] [--retention-days <n>] [--os-patch-days <n>] [--json]
+k2 compliance purge (--evidence <id>... | --collector <id>) --reason-code <code> [--note <text>]
+
+The SOC 2 readiness report card for this server: each check reads pass,
+gap or unknown, and links to the evidence behind it. It is a readiness
+view, not an audit opinion: a SOC 2 report is issued only by an
+independent CPA firm.
+
+  report     every area with its status and why. --area <area> lists
+             one area’s checks (access, change, logging, backups,
+             patching, encryption, availability, agents, vendors);
+             --gaps lists the gaps
+  check      one check with every line behind it (an agent, a store, a
+             grant) and its fix
+  evidence   one evidence item: what was read, when, its hash and label.
+             --raw writes the raw evidence to stdout (for the Owner and
+             Admins)
+  run        run every check now, or one check by its id
+  runs       the run log: each run’s trigger, state and collectors
+  settings   the Owner’s switch: turn evidence collection on or off, and
+             set the days evidence is kept and the days an OS patch may
+             wait
+  purge      for the Owner: remove evidence that holds something it
+             shouldn’t (a secret, a typed password, customer data). The
+             server prints what it will remove; nothing is removed until
+             the Owner confirms in person (Touch ID, the login or the
+             vault password) from a terminal outside an agent session.
+             The record keeps the ids, hashes and reason, never the
+             content. --reason-code is secret_value, typed_password,
+             customer_data or other
+
+Collection is off until the Owner turns it on. While it is off nothing
+is kept, and a run prints the card once without saving it.
+The Owner and Admins see the whole card; a member sees the lines of the
+agents they are the named person for; an agent sees its own lines.
+--json prints the server’s answer unchanged.
+Exit codes: 0 ok, whatever the statuses (a gap is not an error); 1 no
+usable answer; 2 bad usage; 3 refused; 4 no such check or evidence.
+More: k2 study compliance

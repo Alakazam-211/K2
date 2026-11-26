@@ -8483,6 +8483,80 @@ exit: 0
       ]
     },
     {
+      "name": "compliance report",
+      "usage": "k2 compliance report [--area <area>] [--gaps] [--json]",
+      "description": "The SOC 2 readiness report card for this server: every area (access, change, logging, backups, patching, encryption, availability, agents, vendors) with its status (pass, gap or unknown) and why, the totals and the last run. A readiness view, not an audit opinion. The Owner and Admins see the whole card; a member the lines of the agents they are the named person for; an agent its own lines. Exit 0 whatever the statuses, 1 no usable answer, 2 bad usage, 3 refused. GET /cli/compliance/card[?area=&status=gap]. More: k2 study compliance.",
+      "args": [],
+      "flags": [
+        {"name": "--area", "arg": "area", "description": "One area’s checks, each with its status, reason and fix."},
+        {"name": "--gaps", "arg": null, "description": "The gaps only, with their fixes."},
+        {"name": "--json", "arg": null, "description": "The server’s answer unchanged: {server, serverId, asOf, banner, enabled, viewer, ownerSplit, lastRun, summary, areas: [{area, title, status, why, counts, checks}]}."}
+      ]
+    },
+    {
+      "name": "compliance check",
+      "usage": "k2 compliance check <id> [--json]",
+      "description": "One check of the report card: its status, reason and fix, its evidence id, when it was collected, its label (unsigned snapshot, self-reported), its criteria, and every line behind it (an agent, a store, a grant). Exit 4 for a check id this caller has no lines for. GET /cli/compliance/check?id=<id>.",
+      "args": [{"name": "id", "required": true, "description": "A check id, e.g. access.standing_grants."}],
+      "flags": [
+        {"name": "--json", "arg": null, "description": "The server’s answer unchanged: {id, area, group, title, status, reason, fix, ownerLabel, criteria, evidenceId, collector, collectedAt, staleAfter, selfReported, label, items}."}
+      ]
+    },
+    {
+      "name": "compliance evidence",
+      "usage": "k2 compliance evidence <id> [--raw] [--json]",
+      "description": "One evidence item: its collector, when it was collected and when it goes stale, its source and query, the SHA-256 and size of the raw bytes, its label and redactions. Exit 4 for an evidence id this caller’s lines don’t cite. GET /cli/compliance/evidence?id=<id>[&raw=1].",
+      "args": [{"name": "id", "required": true, "description": "An evidence id, e.g. ev_01JDX6VA11."}],
+      "flags": [
+        {"name": "--raw", "arg": null, "description": "Write the raw evidence to stdout, as stored (the Owner and Admins; exit 1 when the answer holds none)."},
+        {"name": "--json", "arg": null, "description": "The server’s answer unchanged: {id, collector, runId, query, source, collectedAt, staleAfter, outcome, label, selfReported, rawSha256, rawSize, rawMediaType, redactions, facts, raw?, rawNote?}."}
+      ]
+    },
+    {
+      "name": "compliance run",
+      "usage": "k2 compliance run [<id>] [--json]",
+      "description": "Run every check now, or one check by its id (the Owner and Admins). With collection on, the run starts in the background and is saved (k2 compliance runs follows it). With collection off, the server checks now, saves nothing and prints the card, and this says the results weren’t saved. POST /cli/compliance/run {check?}.",
+      "args": [{"name": "id", "required": false, "description": "One check id; default every check."}],
+      "flags": [
+        {"name": "--json", "arg": null, "description": "The server’s answer unchanged: {runId, state, scope, persisted, card?}."}
+      ]
+    },
+    {
+      "name": "compliance runs",
+      "usage": "k2 compliance runs [--limit <n>] [--json]",
+      "description": "The run log, newest first (the Owner and Admins): each run’s id, trigger (schedule, startup, manual, prune, purge), state, start time and its collectors’ counts. GET /cli/compliance/runs[?limit=<n>].",
+      "args": [],
+      "flags": [
+        {"name": "--limit", "arg": "n", "description": "How many runs (default 20, at most 200)."},
+        {"name": "--json", "arg": null, "description": "The server’s answer unchanged: {runs: [{runId, trigger, triggeredBy, scope, startedAt, finishedAt, state, collectorsOk, collectorsFailed, k2Version, serverId, note}]}."}
+      ]
+    },
+    {
+      "name": "compliance settings",
+      "usage": "k2 compliance settings [--enable|--disable] [--retention-days <n>] [--os-patch-days <n>] [--json]",
+      "description": "The Owner’s switch for the report card: turn evidence collection on or off (off by default: nothing is collected or kept), and set the days evidence is kept and the days an OS patch may wait. Prints the settings after the change. POST /cli/compliance/settings {enabled?, retentionDays?, osPatchDays?}.",
+      "args": [],
+      "flags": [
+        {"name": "--enable", "arg": null, "description": "Turn collection on: the schedule starts and evidence is kept."},
+        {"name": "--disable", "arg": null, "description": "Turn collection off; kept evidence stays until its retention ends."},
+        {"name": "--retention-days", "arg": "n", "description": "Days evidence is kept (at least a year either way)."},
+        {"name": "--os-patch-days", "arg": "n", "description": "Days an OS patch may wait before it reads as a gap."},
+        {"name": "--json", "arg": null, "description": "The server’s answer unchanged: {ok, changed, enabled, retentionDays, osPatchDays}."}
+      ]
+    },
+    {
+      "name": "compliance purge",
+      "usage": "k2 compliance purge (--evidence <id>... | --collector <id>) --reason-code secret_value|typed_password|customer_data|other [--note <text>]",
+      "description": "For the Owner: remove evidence that holds something it shouldn’t (a secret, a typed password, customer data). The server stores the purge and prints what it will remove; nothing is removed until the Owner confirms in person (Touch ID, the login or the vault password, the compliance-purge confirm) from a terminal outside an agent session, within 10 minutes. The record keeps the ids, hashes, counts and reason, never the content; backups and daemon logs are not reached. POST /cli/compliance/purge, then {purgeId, confirmToken}.",
+      "args": [],
+      "flags": [
+        {"name": "--evidence", "arg": "id", "description": "An evidence id to remove (repeatable)."},
+        {"name": "--collector", "arg": "id", "description": "Every evidence item of this collector instead."},
+        {"name": "--reason-code", "arg": "code", "description": "secret_value, typed_password, customer_data or other."},
+        {"name": "--note", "arg": "text", "description": "A short note for the record (at most 200 characters; no data in it)."}
+      ]
+    },
+    {
       "name": "skills",
       "usage": "k2 skills <list|create|remove|profile|...> [...]",
       "description": "Manage skill profiles (SKILL.md) for workspaces/agents.",

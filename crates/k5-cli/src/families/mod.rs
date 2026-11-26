@@ -82,6 +82,7 @@ pub mod board;
 pub mod browser;
 pub mod calendar;
 pub mod capabilities;
+pub mod compliance;
 pub mod cert;
 pub mod changes;
 pub mod chat;

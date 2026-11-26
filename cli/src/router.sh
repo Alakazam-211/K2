@@ -1017,6 +1017,11 @@ case "${1:-help}" in
         # 0.46.7 (TC-17): what this server can do for Apps, before trying.
         shift; cmd_capabilities "$@"
         ;;
+    compliance)
+        # The SOC 2 readiness report card (compliance.sh): report, check,
+        # evidence, run, runs, the Owner's settings and purge.
+        shift; cmd_compliance "$@"
+        ;;
     send-feedback)
         # 0.46.11 (prd-k2-product-feedback-v1): feedback about K2 itself to
         # Alakazam Labs. Not `k2 feedback` (asking your own human).

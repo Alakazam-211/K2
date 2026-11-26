@@ -757,6 +757,11 @@ _cli_tool_id_for_verb() {
         # 0.46.7: `k2 capabilities` reads App and compute facts as the
         # caller (a passport: its own workspace's nodes and Apps).
         app|skin|skin-token|capabilities) echo "skin" ;;
+        # The SOC 2 readiness report card: an `id` tool and locked, so inside
+        # a K2 terminal it sends the session passport (an agent reads its own
+        # lines), never the owner token. Its bare line and help need none.
+        compliance)
+            case "${2:-}" in ""|help|--help|-h) echo "" ;; *) echo "compliance" ;; esac ;;
         # Remote Session owner/admin surface (Layer 0 + grants + shell PTY).
         # Locked id: cannot Open; needs owner/admin or grant token server-side.
         remote-session) echo "remote-session" ;;
@@ -808,7 +813,7 @@ _cli_tool_default_mode() {
         help|schema|whats-new|checkin|activity|read|skills|wiki|tools-policy|study|"") echo "open" ;;
         msg|inbox|respond|awareness|connections|heartbeat|sidecar|project|organization) echo "id" ;;
         mail|db|store|dns|publish|connect-account|sessions-spawn|fs|daemon-admin|users-admin|api-key|skin|remote-session) echo "id" ;;
-        browser-open|settings|llm-accounts|compute|vault|sources|agent-teams|agent-identity|agent-harness|changes|usage|hostchat|jobs|sim|desktop|chat|migrate|docs|focus-groups) echo "id" ;;
+        browser-open|settings|llm-accounts|compute|vault|sources|agent-teams|agent-identity|agent-harness|changes|usage|hostchat|jobs|sim|desktop|chat|migrate|docs|focus-groups|compliance) echo "id" ;;
         *) echo "open" ;;
     esac
 }
@@ -816,7 +821,7 @@ _cli_tool_default_mode() {
 # True when the tool is a locked production floor (cannot be set Open).
 _cli_tool_is_locked() {
     case "${1:-}" in
-        mail|db|store|dns|publish|connect-account|sessions-spawn|fs|daemon-admin|users-admin|api-key|skin|remote-session|llm-accounts|compute|vault|sources|agent-teams|agent-identity|agent-harness|changes|usage|hostchat|jobs|sim|desktop|chat|migrate|docs|focus-groups) return 0 ;;
+        mail|db|store|dns|publish|connect-account|sessions-spawn|fs|daemon-admin|users-admin|api-key|skin|remote-session|llm-accounts|compute|vault|sources|agent-teams|agent-identity|agent-harness|changes|usage|hostchat|jobs|sim|desktop|chat|migrate|docs|focus-groups|compliance) return 0 ;;
         *) return 1 ;;
     esac
 }
@@ -2262,6 +2267,12 @@ unset _k2_cli_wants_help
 # file; `k2 capabilities --help` only prints help. No daemon for either.
 [ "${1:-}" = "explain" ] && _skip_conn_gate=1
 if [ "${1:-}" = "capabilities" ]; then
+    for _a in "${@:2}"; do [ "$_a" = "--" ] && break; case "$_a" in -h|--help) _skip_conn_gate=1 ;; esac; done
+fi
+# `k2 compliance`, `k2 compliance help` and any `k2 compliance … --help`
+# only print help: no daemon.
+if [ "${1:-}" = "compliance" ]; then
+    case "${2:-}" in ""|help) _skip_conn_gate=1 ;; esac
     for _a in "${@:2}"; do [ "$_a" = "--" ] && break; case "$_a" in -h|--help) _skip_conn_gate=1 ;; esac; done
 fi
 # `k2 approve` with no args or --help only prints help; verify, show and
@@ -58251,6 +58262,7 @@ cmd_help() {
         study)                    _study_usage ;;
         explain)                  _explain_usage ;;
         capabilities)             _capabilities_usage ;;
+        compliance)               _compliance_usage ;;
         deprecated|--deprecated)  cmd_help_deprecated ;;
         '')                       cmd_help_v2_daily ;;
         *)                        cmd_help_v2_daily ;;
@@ -67195,6 +67207,80 @@ cmd_schema() {
       ]
     },
     {
+      "name": "compliance report",
+      "usage": "k2 compliance report [--area <area>] [--gaps] [--json]",
+      "description": "The SOC 2 readiness report card for this server: every area (access, change, logging, backups, patching, encryption, availability, agents, vendors) with its status (pass, gap or unknown) and why, the totals and the last run. A readiness view, not an audit opinion. The Owner and Admins see the whole card; a member the lines of the agents they are the named person for; an agent its own lines. Exit 0 whatever the statuses, 1 no usable answer, 2 bad usage, 3 refused. GET /cli/compliance/card[?area=&status=gap]. More: k2 study compliance.",
+      "args": [],
+      "flags": [
+        {"name": "--area", "arg": "area", "description": "One area’s checks, each with its status, reason and fix."},
+        {"name": "--gaps", "arg": null, "description": "The gaps only, with their fixes."},
+        {"name": "--json", "arg": null, "description": "The server’s answer unchanged: {server, serverId, asOf, banner, enabled, viewer, ownerSplit, lastRun, summary, areas: [{area, title, status, why, counts, checks}]}."}
+      ]
+    },
+    {
+      "name": "compliance check",
+      "usage": "k2 compliance check <id> [--json]",
+      "description": "One check of the report card: its status, reason and fix, its evidence id, when it was collected, its label (unsigned snapshot, self-reported), its criteria, and every line behind it (an agent, a store, a grant). Exit 4 for a check id this caller has no lines for. GET /cli/compliance/check?id=<id>.",
+      "args": [{"name": "id", "required": true, "description": "A check id, e.g. access.standing_grants."}],
+      "flags": [
+        {"name": "--json", "arg": null, "description": "The server’s answer unchanged: {id, area, group, title, status, reason, fix, ownerLabel, criteria, evidenceId, collector, collectedAt, staleAfter, selfReported, label, items}."}
+      ]
+    },
+    {
+      "name": "compliance evidence",
+      "usage": "k2 compliance evidence <id> [--raw] [--json]",
+      "description": "One evidence item: its collector, when it was collected and when it goes stale, its source and query, the SHA-256 and size of the raw bytes, its label and redactions. Exit 4 for an evidence id this caller’s lines don’t cite. GET /cli/compliance/evidence?id=<id>[&raw=1].",
+      "args": [{"name": "id", "required": true, "description": "An evidence id, e.g. ev_01JDX6VA11."}],
+      "flags": [
+        {"name": "--raw", "arg": null, "description": "Write the raw evidence to stdout, as stored (the Owner and Admins; exit 1 when the answer holds none)."},
+        {"name": "--json", "arg": null, "description": "The server’s answer unchanged: {id, collector, runId, query, source, collectedAt, staleAfter, outcome, label, selfReported, rawSha256, rawSize, rawMediaType, redactions, facts, raw?, rawNote?}."}
+      ]
+    },
+    {
+      "name": "compliance run",
+      "usage": "k2 compliance run [<id>] [--json]",
+      "description": "Run every check now, or one check by its id (the Owner and Admins). With collection on, the run starts in the background and is saved (k2 compliance runs follows it). With collection off, the server checks now, saves nothing and prints the card, and this says the results weren’t saved. POST /cli/compliance/run {check?}.",
+      "args": [{"name": "id", "required": false, "description": "One check id; default every check."}],
+      "flags": [
+        {"name": "--json", "arg": null, "description": "The server’s answer unchanged: {runId, state, scope, persisted, card?}."}
+      ]
+    },
+    {
+      "name": "compliance runs",
+      "usage": "k2 compliance runs [--limit <n>] [--json]",
+      "description": "The run log, newest first (the Owner and Admins): each run’s id, trigger (schedule, startup, manual, prune, purge), state, start time and its collectors’ counts. GET /cli/compliance/runs[?limit=<n>].",
+      "args": [],
+      "flags": [
+        {"name": "--limit", "arg": "n", "description": "How many runs (default 20, at most 200)."},
+        {"name": "--json", "arg": null, "description": "The server’s answer unchanged: {runs: [{runId, trigger, triggeredBy, scope, startedAt, finishedAt, state, collectorsOk, collectorsFailed, k2Version, serverId, note}]}."}
+      ]
+    },
+    {
+      "name": "compliance settings",
+      "usage": "k2 compliance settings [--enable|--disable] [--retention-days <n>] [--os-patch-days <n>] [--json]",
+      "description": "The Owner’s switch for the report card: turn evidence collection on or off (off by default: nothing is collected or kept), and set the days evidence is kept and the days an OS patch may wait. Prints the settings after the change. POST /cli/compliance/settings {enabled?, retentionDays?, osPatchDays?}.",
+      "args": [],
+      "flags": [
+        {"name": "--enable", "arg": null, "description": "Turn collection on: the schedule starts and evidence is kept."},
+        {"name": "--disable", "arg": null, "description": "Turn collection off; kept evidence stays until its retention ends."},
+        {"name": "--retention-days", "arg": "n", "description": "Days evidence is kept (at least a year either way)."},
+        {"name": "--os-patch-days", "arg": "n", "description": "Days an OS patch may wait before it reads as a gap."},
+        {"name": "--json", "arg": null, "description": "The server’s answer unchanged: {ok, changed, enabled, retentionDays, osPatchDays}."}
+      ]
+    },
+    {
+      "name": "compliance purge",
+      "usage": "k2 compliance purge (--evidence <id>... | --collector <id>) --reason-code secret_value|typed_password|customer_data|other [--note <text>]",
+      "description": "For the Owner: remove evidence that holds something it shouldn’t (a secret, a typed password, customer data). The server stores the purge and prints what it will remove; nothing is removed until the Owner confirms in person (Touch ID, the login or the vault password, the compliance-purge confirm) from a terminal outside an agent session, within 10 minutes. The record keeps the ids, hashes, counts and reason, never the content; backups and daemon logs are not reached. POST /cli/compliance/purge, then {purgeId, confirmToken}.",
+      "args": [],
+      "flags": [
+        {"name": "--evidence", "arg": "id", "description": "An evidence id to remove (repeatable)."},
+        {"name": "--collector", "arg": "id", "description": "Every evidence item of this collector instead."},
+        {"name": "--reason-code", "arg": "code", "description": "secret_value, typed_password, customer_data or other."},
+        {"name": "--note", "arg": "text", "description": "A short note for the record (at most 200 characters; no data in it)."}
+      ]
+    },
+    {
       "name": "skills",
       "usage": "k2 skills <list|create|remove|profile|...> [...]",
       "description": "Manage skill profiles (SKILL.md) for workspaces/agents.",
@@ -67506,6 +67592,457 @@ if d:
 '
 }
 
+# ── `k2 compliance`: the SOC 2 readiness report card ──
+#
+# A thin reader of /cli/compliance/* (build pack build-k5-report-card-r0
+# §6): the daemon collects the evidence, applies the role filter and
+# staleness and owns every status; this prints what it answered.
+#
+#   report [--area A] [--gaps] [--json]   GET  /cli/compliance/card[?area=&status=gap]
+#   check <id> [--json]                   GET  /cli/compliance/check?id=
+#   evidence <id> [--raw] [--json]        GET  /cli/compliance/evidence?id=[&raw=1]
+#   run [<id>] [--json]                   POST /cli/compliance/run {check?}
+#   runs [--limit N] [--json]             GET  /cli/compliance/runs[?limit=]
+#   settings [--enable|--disable] [--retention-days N] [--os-patch-days N] [--json]
+#                                         POST /cli/compliance/settings (the Owner)
+#   purge (--evidence <id>… | --collector <id>) --reason-code <code> [--note <text>]
+#                                         POST /cli/compliance/purge, then the
+#                                         vault confirm, then {purgeId, confirmToken}
+#
+# Ids go in the query string: the daemon's route policy matches exact
+# paths only. `run` sends no `persist`: while collection is off the daemon
+# runs on demand, saves nothing and answers with the card (persisted:
+# false), and this says the results weren't saved. --json prints the
+# daemon's answer unchanged. Exit: 0 whatever the statuses (a gap is not
+# an error), 1 an answer this can't read, 2 bad usage, 3 refused, 4 no
+# such check or evidence.
+#
+# The text is printed by one Python reader ($_CMP_PY), its mode first.
+# It reads every field defensively (a field of another type reads as
+# empty), so the only failure is an answer that is no JSON object: one
+# line, exit 1. The k5 binary's twin is crates/k5-cli/src/families/compliance.rs.
+
+_compliance_usage() {
+    cat <<'EOF'
+k2 compliance report [--area <area>] [--gaps] [--json]
+k2 compliance check <id> [--json]
+k2 compliance evidence <id> [--raw] [--json]
+k2 compliance run [<id>] [--json]
+k2 compliance runs [--limit <n>] [--json]
+k2 compliance settings [--enable|--disable] [--retention-days <n>] [--os-patch-days <n>] [--json]
+k2 compliance purge (--evidence <id>... | --collector <id>) --reason-code <code> [--note <text>]
+
+The SOC 2 readiness report card for this server: each check reads pass,
+gap or unknown, and links to the evidence behind it. It is a readiness
+view, not an audit opinion: a SOC 2 report is issued only by an
+independent CPA firm.
+
+  report     every area with its status and why. --area <area> lists
+             one area’s checks (access, change, logging, backups,
+             patching, encryption, availability, agents, vendors);
+             --gaps lists the gaps
+  check      one check with every line behind it (an agent, a store, a
+             grant) and its fix
+  evidence   one evidence item: what was read, when, its hash and label.
+             --raw writes the raw evidence to stdout (for the Owner and
+             Admins)
+  run        run every check now, or one check by its id
+  runs       the run log: each run’s trigger, state and collectors
+  settings   the Owner’s switch: turn evidence collection on or off, and
+             set the days evidence is kept and the days an OS patch may
+             wait
+  purge      for the Owner: remove evidence that holds something it
+             shouldn’t (a secret, a typed password, customer data). The
+             server prints what it will remove; nothing is removed until
+             the Owner confirms in person (Touch ID, the login or the
+             vault password) from a terminal outside an agent session.
+             The record keeps the ids, hashes and reason, never the
+             content. --reason-code is secret_value, typed_password,
+             customer_data or other
+
+Collection is off until the Owner turns it on. While it is off nothing
+is kept, and a run prints the card once without saving it.
+The Owner and Admins see the whole card; a member sees the lines of the
+agents they are the named person for; an agent sees its own lines.
+--json prints the server’s answer unchanged.
+Exit codes: 0 ok, whatever the statuses (a gap is not an error); 1 no
+usable answer; 2 bad usage; 3 refused; 4 no such check or evidence.
+More: k2 study compliance
+EOF
+}
+
+# The usage line of each verb, and the family's.
+_compliance_usage_line() {
+    local c="${_K2_CLI_NAME} compliance"
+    case "${1:-}" in
+        report) echo "usage: $c report [--area <area>] [--gaps] [--json]" ;;
+        check) echo "usage: $c check <id> [--json]" ;;
+        evidence) echo "usage: $c evidence <id> [--raw] [--json]" ;;
+        run) echo "usage: $c run [<id>] [--json]" ;;
+        runs) echo "usage: $c runs [--limit <n>] [--json]" ;;
+        settings) echo "usage: $c settings [--enable|--disable] [--retention-days <n>] [--os-patch-days <n>] [--json]" ;;
+        purge) echo "usage: $c purge (--evidence <id>... | --collector <id>) --reason-code secret_value|typed_password|customer_data|other [--note <text>]" ;;
+        *) echo "usage: $c report|check|evidence|run|runs|settings|purge ($c --help)" ;;
+    esac
+}
+
+_compliance_bad() {
+    _compliance_usage_line "$1" >&2
+    exit 2
+}
+
+# The reader: `python3 -c "$_CMP_PY" <mode> <cli name> <product name>`, the
+# answer on stdin. Modes: summary, detail, check, evidence, raw, run, runs,
+# settings, purge-asked, purge-id, purge-done.
+_CMP_PY='import json, re, sys
+mode, cli, product = sys.argv[1], sys.argv[2], sys.argv[3]
+try:
+    v = json.load(sys.stdin)
+except Exception:
+    v = None
+if not isinstance(v, dict):
+    print("compliance: the server’s answer isn’t one this command can read", file=sys.stderr)
+    sys.exit(1)
+def d(x):
+    return x if isinstance(x, dict) else {}
+def l(x):
+    return x if isinstance(x, list) else []
+def s(x):
+    return x if isinstance(x, str) else ""
+def n(x):
+    return x if type(x) is int else 0
+def st(x):
+    return x if x in ("pass", "gap", "unknown") else "unknown"
+def when(x):
+    x = s(x)
+    if re.match("[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}", x):
+        return x[:10] + " " + x[11:16] + " UTC"
+    return x
+def row(k, name):
+    print("  %-8s %-27s %s" % (st(k.get("status")), name, s(k.get("reason"))))
+    if st(k.get("status")) != "pass" and s(k.get("fix")):
+        print("           Fix: " + s(k.get("fix")))
+def areas(c):
+    return [d(a) for a in l(c.get("areas"))]
+def summary(c):
+    print("%s SOC 2 readiness, %s, as of %s" % (product, s(c.get("server")), when(c.get("asOf"))))
+    if s(c.get("banner")):
+        print(s(c.get("banner")))
+    if c.get("enabled") is False:
+        print("Collection is off on this server: no evidence is kept, and a run checks now without saving.")
+    aa = areas(c)
+    print()
+    if aa:
+        print("%-14s %-9s %s" % ("Area", "Status", "Why"))
+        for a in aa:
+            print("%-14s %-9s %s" % (s(a.get("title")) or s(a.get("area")), st(a.get("status")), s(a.get("why"))))
+    else:
+        print("No checks to show.")
+    m = d(c.get("summary"))
+    labels = sorted(set(s(d(k).get("label")) for a in aa for k in l(a.get("checks")) if s(d(k).get("label"))))
+    line = "%d pass, %d gap, %d unknown." % (n(m.get("pass")), n(m.get("gap")), n(m.get("unknown")))
+    if labels:
+        line += " Evidence: " + ", ".join(labels) + "."
+    r = c.get("lastRun")
+    if isinstance(r, dict):
+        notes = []
+        if r.get("state") == "running":
+            notes.append("running")
+        f = n(r.get("collectorsFailed"))
+        if f == 1:
+            notes.append("1 collector failed")
+        elif f > 1:
+            notes.append("%d collectors failed" % f)
+        if r.get("persisted") is False:
+            notes.append("not saved")
+        line += " Last run " + when(r.get("startedAt")) + ((" (" + "; ".join(notes) + ")") if notes else "") + "."
+    else:
+        line += " No run on record."
+    print()
+    print(line)
+    if isinstance(r, dict):
+        for w in l(r.get("warnings")):
+            if s(w):
+                print("Warning: " + s(w))
+    if aa:
+        print("Details: %s compliance report --area %s" % (cli, s(aa[0].get("area"))))
+if mode == "summary":
+    summary(v)
+elif mode == "detail":
+    aa = areas(v)
+    if not aa:
+        print("No checks to show.")
+    for i, a in enumerate(aa):
+        if i:
+            print()
+        print("%s  %s" % (s(a.get("title")) or s(a.get("area")), st(a.get("status"))))
+        for k in l(a.get("checks")):
+            row(d(k), s(d(k).get("id")))
+elif mode == "check":
+    print("%s  %s" % (s(v.get("id")), st(v.get("status"))))
+    for f in ("title", "reason"):
+        if s(v.get(f)):
+            print(s(v.get(f)))
+    if st(v.get("status")) != "pass" and s(v.get("fix")):
+        print("Fix: " + s(v.get("fix")))
+    print()
+    ev = s(v.get("evidenceId"))
+    if ev:
+        print("Evidence  %s (%s compliance evidence %s)" % (ev, cli, ev))
+    if s(v.get("collectedAt")):
+        print("Collected %s%s" % (when(v.get("collectedAt")), (" by " + s(v.get("collector"))) if s(v.get("collector")) else ""))
+    if s(v.get("label")):
+        print("Label     " + s(v.get("label")) + (", self-reported" if v.get("selfReported") is True else ""))
+    cr = [s(x) for x in l(v.get("criteria")) if s(x)]
+    if cr:
+        print("Criteria  " + ", ".join(cr))
+    if s(v.get("ownerLabel")):
+        print("Owner     " + s(v.get("ownerLabel")))
+    items = [d(k) for k in l(v.get("items"))]
+    if items:
+        print()
+    for k in items:
+        row(k, s(k.get("subjectName")) or s(k.get("subjectId")))
+elif mode == "evidence":
+    ev = s(v.get("id"))
+    print("%s  %s  collected %s%s" % (ev, s(v.get("collector")), when(v.get("collectedAt")), (", stale after " + when(v.get("staleAfter"))) if s(v.get("staleAfter")) else ""))
+    if s(v.get("outcome")) and v.get("outcome") != "ok":
+        print("Outcome  " + s(v.get("outcome")) + ((": " + s(v.get("error"))) if s(v.get("error")) else ""))
+    src = d(v.get("source"))
+    if s(src.get("kind")) or s(src.get("ref")):
+        print("Source   %s %s" % (s(src.get("kind")), s(src.get("ref"))))
+    if s(v.get("query")):
+        print("Query    " + s(v.get("query")))
+    if s(v.get("rawSha256")):
+        print("Raw      sha256 %s, %d bytes (%s compliance evidence %s --raw)" % (s(v.get("rawSha256")), n(v.get("rawSize")), cli, ev))
+    elif s(v.get("rawNote")):
+        print("Raw      " + s(v.get("rawNote")))
+    if s(v.get("label")):
+        print("Label    " + s(v.get("label")) + (", self-reported" if v.get("selfReported") is True else ""))
+    rd = [s(x) for x in l(v.get("redactions")) if s(x)]
+    if rd:
+        print("Redacted " + ", ".join(rd))
+    if v.get("facts") is not None:
+        print("Facts    %s compliance evidence %s --json" % (cli, ev))
+elif mode == "raw":
+    r = v.get("raw")
+    if not isinstance(r, str):
+        print(s(v.get("rawNote")) or "This answer holds no raw evidence.", file=sys.stderr)
+        sys.exit(1)
+    sys.stdout.write(r)
+elif mode == "run":
+    c = v.get("card")
+    if isinstance(c, dict):
+        summary(c)
+        print()
+    sc = s(v.get("scope"))
+    print("Run %s: %s, %s." % (s(v.get("runId")), s(v.get("state")) or "unknown", "every check" if sc in ("", "all") else sc))
+    if v.get("persisted") is False:
+        print("Not saved: collection is off on this server. The Owner turns it on with %s compliance settings --enable" % cli)
+    elif v.get("state") == "running":
+        print("It runs in the background: %s compliance runs" % cli)
+elif mode == "runs":
+    rr = [d(r) for r in l(v.get("runs"))]
+    if not rr:
+        print("No runs on record.")
+    for r in rr:
+        sc = s(r.get("scope"))
+        print("%s  %-8s %-8s %s  %d ok, %d failed%s" % (s(r.get("runId")), s(r.get("trigger")), s(r.get("state")), when(r.get("startedAt")), n(r.get("collectorsOk")), n(r.get("collectorsFailed")), "" if sc in ("", "all") else "  " + sc))
+elif mode == "settings":
+    print("Collection: %s." % ("on" if v.get("enabled") is True else "off"))
+    print("Retention: %d days. OS patch window: %d days." % (n(v.get("retentionDays")), n(v.get("osPatchDays"))))
+    if v.get("changed") is False:
+        print("Nothing changed.")
+elif mode == "purge-asked":
+    print("Purge %s: %s" % (s(v.get("purgeId")), s(v.get("confirmText"))))
+    if s(v.get("confirm")):
+        print(s(v.get("confirm")))
+    if s(v.get("expiresAt")):
+        print("It expires at %s." % when(v.get("expiresAt")))
+elif mode == "purge-id":
+    print(s(v.get("purgeId")))
+elif mode == "purge-done":
+    c = d(v.get("counts"))
+    print("Removed %d evidence items, %d blobs and %d results (purge %s, reason %s)." % (n(c.get("evidence")), n(c.get("blobs")), n(c.get("results")), s(v.get("purgeId")), s(v.get("reasonCode"))))
+    for label, key in (("Evidence ids", "evidenceIds"), ("Blob hashes", "blobSha256")):
+        xs = [s(x) for x in l(v.get(key)) if s(x)]
+        if xs:
+            print(label + ": " + ", ".join(xs))
+    if s(v.get("collector")):
+        print("Collector: " + s(v.get("collector")))
+    nr = [s(x) for x in l(v.get("notReached")) if s(x)]
+    if nr:
+        print("Not reached: " + ", ".join(nr) + ". Check those copies yourself.")
+'
+
+# _compliance_show <mode> [json]: the answer in $_CP_BODY, unchanged with
+# --json, else as the reader prints it.
+_compliance_show() {
+    if [ "${2:-0}" = 1 ]; then
+        printf '%s\n' "$_CP_BODY"
+        return 0
+    fi
+    printf '%s' "$_CP_BODY" | python3 -c "$_CMP_PY" "$1" "$_K2_CLI_NAME" "$_K2_PRODUCT_NAME"
+}
+
+# _compliance_post <path> <json> [tcp]: `_compute_call` for the two POSTs
+# whose answer may be 202 (a run that started, a purge waiting for its
+# confirm). Any status but 200 and 202 is _compute_fail's line and exit.
+_compliance_post() {
+    local raw
+    raw="$(_compute_send POST "$1" "$2" "${3:-}")"
+    _compute_split "$raw"
+    case "$_CP_STATUS" in
+        200|202) ;;
+        *) _compute_fail "$_CP_STATUS" "$_CP_BODY" ;;
+    esac
+}
+
+cmd_compliance() {
+    if _wants_help "$@"; then _compliance_usage; return 0; fi
+    local verb="${1:-}"
+    case "$verb" in
+        ""|help) _compliance_usage; return 0 ;;
+    esac
+    shift
+    local json=0 id="" q=""
+    case "$verb" in
+        report)
+            local area="" gaps=0
+            while [ $# -gt 0 ]; do
+                case "$1" in
+                    --json) json=1; shift ;;
+                    --gaps) gaps=1; shift ;;
+                    --area) [ $# -ge 2 ] || _compliance_bad report; area="$2"; shift 2 ;;
+                    *) _compliance_bad report ;;
+                esac
+            done
+            [ -n "$area" ] && q="area=$(urlencode "$area")"
+            [ "$gaps" = 1 ] && q="${q:+$q&}status=gap"
+            _compute_call GET /cli/compliance/card "$q"
+            if [ -n "$area" ] || [ "$gaps" = 1 ]; then
+                _compliance_show detail "$json"
+            else
+                _compliance_show summary "$json"
+            fi
+            ;;
+        check) _compliance_one check "$@" ;;
+        evidence) _compliance_one evidence "$@" ;;
+        run)
+            while [ $# -gt 0 ]; do
+                case "$1" in
+                    --json) json=1; shift ;;
+                    -*) _compliance_bad run ;;
+                    *) [ -z "$id" ] || _compliance_bad run; id="$1"; shift ;;
+                esac
+            done
+            _compliance_post /cli/compliance/run "$(_compute_json K2_CJ_check="$id")"
+            _compliance_show run "$json"
+            ;;
+        runs)
+            local limit=""
+            while [ $# -gt 0 ]; do
+                case "$1" in
+                    --json) json=1; shift ;;
+                    --limit) [ $# -ge 2 ] || _compliance_bad runs; limit="$2"; shift 2 ;;
+                    *) _compliance_bad runs ;;
+                esac
+            done
+            if [ -n "$limit" ]; then
+                [[ "$limit" =~ ^[0-9]+$ ]] || _compliance_bad runs
+                q="limit=$limit"
+            fi
+            _compute_call GET /cli/compliance/runs "$q"
+            _compliance_show runs "$json"
+            ;;
+        settings)
+            local on="" keep="" patch=""
+            while [ $# -gt 0 ]; do
+                case "$1" in
+                    --json) json=1; shift ;;
+                    --enable) [ "$on" != 0 ] || _compliance_bad settings; on=1; shift ;;
+                    --disable) [ "$on" != 1 ] || _compliance_bad settings; on=0; shift ;;
+                    --retention-days|--os-patch-days)
+                        [ $# -ge 2 ] && [[ "$2" =~ ^[0-9]+$ ]] || _compliance_bad settings
+                        if [ "$1" = --retention-days ]; then keep="$2"; else patch="$2"; fi
+                        shift 2 ;;
+                    *) _compliance_bad settings ;;
+                esac
+            done
+            [ -n "$on$keep$patch" ] || _compliance_bad settings
+            _compute_call POST /cli/compliance/settings "$(_compute_json K2_CJ_enabled_b="$on" K2_CJ_retentionDays_n="$keep" K2_CJ_osPatchDays_n="$patch")"
+            _compliance_show settings "$json"
+            ;;
+        purge)
+            _compliance_purge "$@"
+            ;;
+        *)
+            _compliance_bad ""
+            ;;
+    esac
+}
+
+# _compliance_one check|evidence <words>: one check or one evidence item by
+# its id (in the query string); exit 4 when the daemon has none by that id
+# for this caller.
+_compliance_one() {
+    local verb="$1" json=0 raw=0 id="" q
+    shift
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --json) json=1; shift ;;
+            --raw) [ "$verb" = evidence ] || _compliance_bad "$verb"; raw=1; shift ;;
+            -*) _compliance_bad "$verb" ;;
+            *) [ -z "$id" ] || _compliance_bad "$verb"; id="$1"; shift ;;
+        esac
+    done
+    [ -n "$id" ] || _compliance_bad "$verb"
+    q="id=$(urlencode "$id")"
+    [ "$raw" = 1 ] && q="$q&raw=1"
+    _compute_call_nf 4 GET "/cli/compliance/$verb" "$q"
+    if [ "$raw" = 1 ] && [ "$json" = 0 ]; then
+        _compliance_show raw
+    else
+        _compliance_show "$verb" "$json"
+    fi
+}
+
+# `k2 compliance purge`: the Owner asks, the server stores the purge and
+# prints what it will remove (its own text, from the stored purge), the
+# Owner confirms in person on the vault socket (`compliance-purge`, bound
+# to the purge id), and the confirm call sends only the purge id and the
+# token. Both calls go over TCP with this terminal's credential.
+_compliance_purge() {
+    local ids=() collector="" code="" note=""
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --evidence) [ $# -ge 2 ] || _compliance_bad purge; ids+=("$2"); shift 2 ;;
+            --collector) [ $# -ge 2 ] || _compliance_bad purge; collector="$2"; shift 2 ;;
+            --reason-code) [ $# -ge 2 ] || _compliance_bad purge; code="$2"; shift 2 ;;
+            --note) [ $# -ge 2 ] || _compliance_bad purge; note="$2"; shift 2 ;;
+            *) _compliance_bad purge ;;
+        esac
+    done
+    case "$code" in secret_value|typed_password|customer_data|other) ;; *) _compliance_bad purge ;; esac
+    if [ "${#ids[@]}" -gt 0 ]; then
+        [ -z "$collector" ] || _compliance_bad purge
+    else
+        [ -n "$collector" ] || _compliance_bad purge
+    fi
+    local scope=""
+    if [ "${#ids[@]}" -gt 0 ]; then
+        scope="$(python3 -c 'import json, sys; print(json.dumps(sys.argv[1:]))' "${ids[@]}")"
+    fi
+    _compliance_post /cli/compliance/purge "$(_compute_json K2_CJ_evidenceIds_j="$scope" K2_CJ_collector="$collector" K2_CJ_reasonCode="$code" K2_CJ_note="$note")" tcp
+    _compliance_show purge-asked
+    local pid tok
+    pid="$(printf '%s' "$_CP_BODY" | python3 -c "$_CMP_PY" purge-id "$_K2_CLI_NAME" "$_K2_PRODUCT_NAME")"
+    [ -n "$pid" ] || { echo "compliance: the server named no purge to confirm; nothing was removed" >&2; exit 1; }
+    tok="$(_vault_confirm_token compliance-purge "$pid" "")" || exit 3
+    _compliance_post /cli/compliance/purge "$(_compute_json K2_CJ_purgeId="$pid" K2_CJ_confirmToken="$tok")" tcp
+    tok=""
+    _compliance_show purge-done
+}
 # ── k2 setup (prd-setup-checklist-v1 C2) ────────────────────────────────
 # The setup checklist on this server: the same list the app shows, read
 # from `GET /cli/first-run/status` (each step's done state is the server's
@@ -68778,7 +69315,7 @@ if nx:
 # Static in-CLI copy. Not --help. Not a crawl of .k2/wiki or .k2/prds.
 # Runtime cannot cat sibling markdown after install — pages live here.
 
-_STUDY_TOPIC_IDS="what source map identity send human people auth errors context db mail connect-boundary apps app-deploys app-move app-api app-errors live app-heartbeats app-tickets app-identity app-surfaces app-resources app-runtime app-handover app-push app-pairing auth-pages app-profile app-account-deletion app-transfers app-transfers-http app-rest app-storage app-chat app-recording chat-voice chat-voice-rooms voice-rooms tauri tauri-voice skins feedback-loop ticket-brief zen sidecars sessions llm-tokens llm-accounts publish-framing publish-visibility publish-dev compute compute-shared ci ci-release ci-stats provenance vault notifications data-sources projects hooks agent-hire garden-data garden-access garden-changes changes docs sim design db-upgrade app-databases supabase-compat app-cron jobs heartbeats mail-watch mail-reader folder-trust isolation email-notifications box-move board chat-refresh desktop send-feedback organization agent-templates suite-apps postal"
+_STUDY_TOPIC_IDS="what source map identity send human people auth errors context db mail connect-boundary apps app-deploys app-move app-api app-errors live app-heartbeats app-tickets app-identity app-surfaces app-resources app-runtime app-handover app-push app-pairing auth-pages app-profile app-account-deletion app-transfers app-transfers-http app-rest app-storage app-chat app-recording chat-voice chat-voice-rooms voice-rooms tauri tauri-voice skins feedback-loop ticket-brief zen sidecars sessions llm-tokens llm-accounts publish-framing publish-visibility publish-dev compute compute-shared ci ci-release ci-stats provenance vault notifications data-sources projects hooks agent-hire garden-data garden-access garden-changes changes docs sim design db-upgrade app-databases supabase-compat app-cron jobs heartbeats mail-watch mail-reader folder-trust isolation email-notifications box-move board chat-refresh desktop send-feedback organization agent-templates suite-apps postal compliance"
 
 _study_usage() {
     cat <<'EOF'
@@ -68889,6 +69426,7 @@ _study_title() {
         agent-templates) echo "Agent templates: hire a type, save your own, upgrade" ;;
         isolation) echo "Agent isolation: each agent's own cgroup, passports, the folder fence" ;;
         postal) echo "Postal: friends on other machines (Beta)" ;;
+        compliance) echo "The SOC 2 readiness report card: pass, gap, unknown and the evidence" ;;
         notifications) echo "Thread posts and phone pushes" ;;
         data-sources) echo "Data sources and triggers" ;;
         projects) echo "K2 projects and who may change them" ;;
@@ -69043,6 +69581,7 @@ K2 is MIT-licensed open source. To change this box, `k2 feedback ask` with a bri
   agent-templates     Hire a type of agent, review first, save your own setup, upgrade safely
   isolation           Each agent's own cgroup, why a copied passport fails, the folder fence
   postal              Friends on other machines (Beta): address, cards, [postal …] mail, k2 msg verify
+  compliance          The SOC 2 readiness report card: what each status means, the evidence
 
 Usage: k2 study [list|<topic>|--json]
 EOF
@@ -69147,6 +69686,7 @@ _study_page() {
         agent-templates) _study_page_agent_templates ;;
         isolation) _study_page_isolation ;;
         postal) _study_page_postal ;;
+        compliance) _study_page_compliance ;;
         *) return 1 ;;
     esac
 }
@@ -74298,6 +74838,81 @@ NOT IN V1
 
 SEE ALSO
   k2 app storage --help · k2 study app-databases · k2 study vault
+EOF
+}
+_study_page_compliance() {
+    cat <<'EOF'
+k2 study compliance — the SOC 2 readiness report card
+
+What it is. A report card for this one server. Each check reads evidence
+the server already holds and shows pass, gap or unknown, with a link to
+that evidence. It is a readiness view: a SOC 2 report is issued only by
+an independent CPA firm, and “pass” means evidence was found when the
+check last ran. It is not an audit opinion.
+
+WHAT EACH STATUS MEANS
+  pass      evidence was found when the check last ran, and it meets the
+            check
+  gap       evidence was found, and it shows something to change; every
+            gap names its fix
+  unknown   the evidence to decide isn’t there: its source isn’t on this
+            server, its collector failed or timed out, it is older than
+            its limit, or a purge removed it
+  An area reads its worst check: one gap makes it gap, else one unknown
+  makes it unknown.
+
+WHY UNKNOWN ISN’T FAILING
+  Unknown says which evidence is missing, so you know where to look. It
+  claims nothing either way: the server couldn’t read the evidence, so it
+  doesn’t guess. A failed collector, a source this server doesn’t have
+  (no backup status, say) and evidence past its limit all read unknown,
+  each with its reason.
+
+THE EVIDENCE
+  Each status links to an evidence item: what was read (a file, a table,
+  a route), when, the SHA-256 of the raw bytes and a label. Evidence here
+  is an “unsigned snapshot”. An item about an agent that runs without its
+  folder fence says “self-reported”: that agent could have changed what
+  was read.
+  k2 compliance check <id>            the check, each line behind it, the fix
+  k2 compliance evidence <id>         what was read, when, the hash
+  k2 compliance evidence <id> --raw   the raw bytes (the Owner and Admins)
+
+OFF UNTIL THE OWNER TURNS IT ON
+  Collection is off on a new server: no schedule runs and nothing is
+  kept. k2 compliance run still checks now and prints the card; nothing is
+  saved, and it says so.
+  k2 compliance settings --enable     the Owner turns collection on
+  k2 compliance settings --disable    off again; kept evidence stays until
+                                      its retention ends
+
+WHO SEES WHAT
+  The Owner and Admins see the whole card, and run the checks and read
+  the run log. A member sees the lines of the agents they are the named
+  person for. An agent sees its own lines, so it can fix its own gaps
+  (move a plaintext secret into the vault, say) and tell its person.
+
+AN EXAMPLE (server-01, its Owner alex)
+  $ k2 compliance report --area access
+  Access  gap
+    pass     access.named_logins         Owner: alex.
+    unknown  access.mfa_admins           MFA isn’t available on this build.
+    gap      access.standing_grants      5 standing grants have no expiry or review on record.
+             Fix: Review each standing grant in Settings → Agents and turn off what isn’t needed.
+
+PURGE (the Owner)
+  For evidence that holds something it shouldn’t: a secret, a typed
+  password, customer data.
+    k2 compliance purge --evidence ev_01JDX6VA11 --reason-code typed_password --note "found in a login record"
+  The server stores the purge and prints what it will remove. Nothing is
+  removed until the Owner confirms in person (Touch ID, the login or the
+  vault password) from a terminal outside an agent session, within 10
+  minutes. The record keeps the ids, hashes, counts and reason, never the
+  content. Backups and daemon logs are not reached: check those copies
+  yourself.
+
+SEE ALSO
+  k2 compliance --help · k2 study isolation · k2 study vault
 EOF
 }
 _study_page_app_pairing() {
@@ -85463,6 +86078,13 @@ USERS (local daemon connect-user accounts)
                                                 Reset someone's password (owner; temporary unless --keep-password)
   users pair-phone [--user <login>]             One-time code + QR to pair the K2 phone app
   users phones | users unpair-phone <id>        Paired phones; end one
+
+COMPLIANCE (the SOC 2 readiness report card; not an audit opinion)
+  compliance report [--area <a>] [--gaps]       Each area: pass, gap or unknown, and why
+  compliance check|evidence <id>                One check, its lines and fix; one evidence item
+  compliance run [<id>] | runs                  Run the checks now; the run log
+  compliance settings --enable|--disable        The Owner’s switch (off by default)
+  compliance purge … | --help                   Evidence a redaction missed: k2 compliance --help
 
 SKIN (guest list + roles + k2skn_ passes — Thread rooms, never grid)
   skin user add|list|remove|password|email|rooms Skin principals (not Connect users)
@@ -123732,6 +124354,11 @@ case "${1:-help}" in
     capabilities)
         # 0.46.7 (TC-17): what this server can do for Apps, before trying.
         shift; cmd_capabilities "$@"
+        ;;
+    compliance)
+        # The SOC 2 readiness report card (compliance.sh): report, check,
+        # evidence, run, runs, the Owner's settings and purge.
+        shift; cmd_compliance "$@"
         ;;
     send-feedback)
         # 0.46.11 (prd-k2-product-feedback-v1): feedback about K2 itself to

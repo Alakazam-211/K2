@@ -3047,18 +3047,18 @@ exit: 0
     {
       "name": "users pair-phone",
       "usage": "k2 users pair-phone [--user <login>] [--json] [--invert]",
-      "description": "Make a one-time pairing code (10 minutes) plus a QR for the K2 Companion phone app (POST /cli/auth/device/pair-code). The owner token pairs as --user, else as the login linked to the owner; a login pairs only as itself and types its password again. Never from a browser. Exit 3 when refused.",
+      "description": "Make a one-time pairing code (10 minutes) plus a QR for the K2 Companion phone app (POST /cli/auth/device/pair-code). A login pairs only as itself and types its password again. The owner token pairs only the login linked to the owner, after this computer's own user check (Touch ID or the Mac's password; on a Linux server an owner login's password); anyone else pairs from their own sign-in (own_sign_in_required). Never from a browser. Exit 3 when refused.",
       "args": [],
       "flags": [
-        {"name": "--user", "arg": "login", "description": "The login the phone signs in as (owner token only)."},
+        {"name": "--user", "arg": "login", "description": "The login the phone signs in as: your own (a login), or the owner's linked login (the owner token)."},
         {"name": "--json", "arg": null, "description": "Print the daemon body {ok,code,user,expiresAt,expiresInSecs,host,pairUrl,qr}."},
         {"name": "--invert", "arg": null, "description": "Draw the QR for a light-background terminal."}
       ]
     },
     {
       "name": "users phones",
-      "usage": "k2 users phones [--json]",
-      "description": "List paired phones (GET /cli/auth/devices): the owner token or an Owner login sees everyone's, any other login its own. Also shows the login a new code pairs as.",
+      "usage": "k2 users phones [keep <id>] [--json]",
+      "description": "List paired phones (GET /cli/auth/devices): the owner token or an Owner login sees everyone's, any other login its own. Also shows the login a new code pairs as, and lists for review the phones paired from the owner token before 0.46.19: the owner's own, kept automatically (grandfathered), and anyone else's (pairAgain: chat, calls and remote desktop wait until the owner keeps it or the person pairs again from their own sign-in). keep <id>: the owner keeps one (POST /cli/auth/device/keep), after this computer's own user check.",
       "args": [],
       "flags": [
         {"name": "--json", "arg": null, "description": "Print the daemon body {ok,devices[],pairAs}."}

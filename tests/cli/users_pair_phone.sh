@@ -49,14 +49,11 @@ contains "the refusal is named" "own_sign_in_required" "$out"
 contains "the hint says it can't be requested" "It can't be requested." "$out"
 
 #    The login pairs itself from its own sign-in (its password typed
-#    again): a code, no link/QR on a box without a public host.
+#    again), on the daemon route the Companion and the CLI use.
 session="$(curl -sS -X POST "http://127.0.0.1:${K2SO_PORT}/cli/auth/login" -H 'Content-Type: application/json' \
     --data-raw '{"username":"mobile","password":"password123"}' | python3 -c 'import json,sys; print(json.load(sys.stdin)["token"])')"
-km() { HOME="$SANDBOX_HOME" K2SO_PORT="$K2SO_PORT" K2SO_TOKEN="$session" "$K2" "$@"; }
-out="$(printf 'password123\n' | km users pair-phone)"
-contains "prints the code" "Pairing code for mobile: K2P-" "$out"
-contains "no public host" "no public host" "$out"
-json="$(printf 'password123\n' | km users pair-phone --json)"
+json="$(curl -sS -X POST "http://127.0.0.1:${K2SO_PORT}/cli/auth/device/pair-code" -H 'Content-Type: application/json' \
+    -H "Authorization: Bearer ${session}" --data-raw '{"password":"password123"}')"
 code="$(python3 -c 'import json,sys; d=json.loads(sys.argv[1]); assert d["ok"] is True and d["user"]=="mobile", d; print(d["code"])' "$json")"
 
 # 3. Redeem it like the phone would, then list and unpair.

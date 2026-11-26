@@ -416,8 +416,8 @@ pub enum LinkedMiss {
 
 fn not_linked(miss: LinkedMiss) -> CliResponse {
     let hint = match miss {
-        LinkedMiss::None => concat!("the owner token has no login of its own to pair a phone as. Link your admin Connect login (an Owner or Admin role; Settings → General → Your account), or name one: ", cli_name!(), " users pair-phone --user <login>"),
-        LinkedMiss::MemberOnly => concat!("the login linked to the owner is a Member; a phone paired from the owner token needs an admin login (an Owner or Admin role). Link your admin Connect login (Settings → General → Your account), or name one: ", cli_name!(), " users pair-phone --user <login>"),
+        LinkedMiss::None => "the owner token has no login of its own to pair a phone as. Link your admin Connect login (an Owner or Admin role; Settings → General → Your account). Anyone else pairs their own phone from their own sign-in.",
+        LinkedMiss::MemberOnly => "the login linked to the owner is a Member; a phone paired from the owner token needs an admin login (an Owner or Admin role). Link your admin Connect login (Settings → General → Your account). Anyone else pairs their own phone from their own sign-in.",
     };
     refusal("409 Conflict", "owner_login_not_linked", hint)
 }

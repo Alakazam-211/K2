@@ -67,12 +67,8 @@ pub(crate) fn tier_kind(doc: &OverlayDoc) -> Option<(&'static str, String)> {
     None
 }
 
-/// The card's own state: `pending`, or why it can't be answered.
-fn closed_why(doc: &OverlayDoc) -> Option<&'static str> {
-    closed_why_at(doc, k2_core::overlay::now_secs())
-}
-
-/// [`closed_why`] on a given clock (the samples' fixed clock).
+/// The card's own state on the clock `now`: `None` while pending, or why
+/// it can't be answered.
 fn closed_why_at(doc: &OverlayDoc, now: i64) -> Option<&'static str> {
     let status = doc
         .choice

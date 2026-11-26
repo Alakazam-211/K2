@@ -1446,7 +1446,9 @@ mod tests {
             .expect("_STUDY_TOPIC_IDS");
         let ids: Vec<&str> = ids.split(' ').collect();
         for (key, _) in text::STUDY {
-            if ["_catalog", "_usage", CARDS_ONLY].contains(key) {
+            // `_permissions-tiers` is the permissions page's second part
+            // (the shell adds it while the card tiers are on), not a topic.
+            if ["_catalog", "_usage", CARDS_ONLY, "_permissions-tiers"].contains(key) {
                 continue;
             }
             assert!(ids.contains(key), "cli/text/study/{key}.txt is not a topic");

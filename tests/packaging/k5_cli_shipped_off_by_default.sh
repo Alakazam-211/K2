@@ -81,7 +81,7 @@ TAURI="src-tauri/tauri*.json"
 # file<TAB>a line it must still carry (fixed text, leading spaces trimmed).
 SHIPS="scripts/lib/build-binaries.sh	K2_MAC_K5_CLI_TARGETS=(aarch64-apple-darwin x86_64-apple-darwin)
 scripts/lib/build-binaries.sh	cp \"\$out/k5-universal/k5-cli\" \"\$app/Contents/MacOS/k5-cli\" || return 1
-scripts/macos-daemon-helper-app.sh	K2_K5_CLI_IDENTIFIER=\"dev.k2.app.k5-cli\"
+scripts/macos-daemon-helper-app.sh	K2_K5_CLI_IDENTIFIER=\"\${K2RN_ID_CLI:-dev.k2.app.k5-cli}\"
 scripts/macos-daemon-helper-app.sh	--identifier \"\$K2_K5_CLI_IDENTIFIER\" \\
 scripts/release.sh	k2_mac_k5_cli_targets_check || exit 1
 scripts/release.sh	k2_k5_cli_sign \"target/release/bundle/macos/K2.app\" \"\$SIGNING_IDENTITY\" || exit 1

@@ -1738,14 +1738,13 @@ mod tests {
         let bin = user_bin_dir(&home);
         fs::create_dir_all(&bin).expect("bin");
         fs::create_dir_all(&sys).expect("system bin");
-        // The installed app's links: the command at its bundled script, the
-        // k5 link at its k5 binary.
+        // The installed app's links: the command and the k5 link, both at
+        // its bundled script (K2's by their place, whatever they run).
         let app = root.join("Installed.app/Contents/Resources/_up_");
         let script = app.join("cli").join(CLI_NAME);
-        let binary = app.join(BINARY_FILE);
         for dir in [&bin, &sys] {
             std::os::unix::fs::symlink(&script, dir.join(CLI_NAME)).expect("command link");
-            std::os::unix::fs::symlink(&binary, dir.join(K5_NAME)).expect("k5 link");
+            std::os::unix::fs::symlink(&script, dir.join(K5_NAME)).expect("k5 link");
         }
         let links = |dir: &Path| [dir.join(CLI_NAME), dir.join(K5_NAME)];
         let all_there = |dir: &Path| links(dir).iter().all(|l| fs::symlink_metadata(l).is_ok());

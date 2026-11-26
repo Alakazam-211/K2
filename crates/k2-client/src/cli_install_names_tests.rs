@@ -21,6 +21,7 @@ const XY: Names = Names {
     block_end: "# <<< XY CLI <<<",
     earlier: &[],
     fish_conf: "xy-cli.fish",
+    path_links: true,
 };
 
 const K2_RETIRED: RetiredName = RetiredName {
@@ -40,6 +41,7 @@ const K5: Names = Names {
     block_end: "# <<< K5 CLI <<<",
     earlier: &[],
     fish_conf: "k5-cli.fish",
+    path_links: true,
 };
 
 /// The links run the script (the k5 switch off).
@@ -132,6 +134,7 @@ fn the_default_names_are_todays_bytes() {
             block_end: "# <<< K2 CLI <<<",
             earlier: &[],
             fish_conf: "k2-cli.fish",
+            path_links: true,
         }
     );
     assert_eq!(BLOCK_EARLIER, &[] as &[(&str, &str)], "the default brand's markers have one form");
@@ -344,6 +347,7 @@ const GD: Names = Names {
     block_end: "# <<< Globex Desk CLI <<<",
     earlier: &[("# >>> GD CLI >>>", "# <<< GD CLI <<<")],
     fish_conf: "gd-cli.fish",
+    path_links: true,
 };
 
 const GD_ZSH: &str =

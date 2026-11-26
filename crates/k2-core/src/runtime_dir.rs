@@ -788,7 +788,7 @@ mod tests {
         assert_eq!(runtime_leaf_for(".k5-preview"), "k5-preview-runtime");
         assert_ne!(runtime_leaf_for(".k2"), runtime_leaf_for(".k5-preview"));
         assert_eq!(runtime_leaf(), runtime_leaf_for(crate::paths::HOME_DIR_NAME));
-        if k2_brand::BRAND_ID == "k2" {
+        if crate::brand::BRAND_ID == "k2" {
             assert_eq!(runtime_leaf(), "k2-runtime", "brand/k2's dir is today's");
         }
     }

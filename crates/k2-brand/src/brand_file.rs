@@ -2758,6 +2758,7 @@ call_name = "Hub Calls"
             label_zone: s("ab.example.invalid"),
             daemon_feed: s("https://updates.example.invalid/ab/daemon-latest.json"),
             downloads: s("https://updates.example.invalid/ab/download"),
+            update_feed: Some(s("https://updates.example.invalid/ab/latest.json")),
             site: s("https://ab.example.invalid"),
             support_email: s("help@ab.example.invalid"),
             contact_email: s("hello@ab.example.invalid"),
@@ -2977,14 +2978,15 @@ call_name = "Hub Calls"
         // (dev.k2.app and dev.k2 give the same labels): refused too.
         refused(
             "machine-k2-prefix",
-            &format!("{GOOD}[package]\nbundle_id = \"dev.k2\"\n[machine]\nhome = \".gy\"\n"),
+            &format!("{}[machine]\nhome = \".gy\"\n", GOOD.replacen("[package]\n", "[package]\nbundle_id = \"dev.k2\"\n", 1)),
             "makes the default brand's ids (dev.k2.*)",
         );
         // Its own home with its own ids loads, every machine name its own.
         let t = TempBrand::new(
             "machine-own",
             Some(&format!(
-                "{GOOD}[package]\nbundle_id = \"com.example.gy\"\n[machine]\nhome = \".gy\"\nbinary_prefix = \"gy\"\nunit_prefix = \"gyd\"\nport_offset = 4\n"
+                "{}[machine]\nhome = \".gy\"\nbinary_prefix = \"gy\"\nunit_prefix = \"gyd\"\nport_offset = 4\n",
+                GOOD.replacen("[package]\n", "[package]\nbundle_id = \"com.example.gy\"\n", 1)
             )),
         );
         let f = load(&t.file(), &default_file()).expect("loads").fields;

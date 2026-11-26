@@ -177,8 +177,14 @@ fn add_login(name: &str, role: Role) -> String {
 /// markers), its password typed again: since 0.46.19 the owner token pairs
 /// only its own linked login.
 fn own_code(port: u16, user: &str) -> String {
+    own_code_with(port, user, PW)
+}
+
+/// [`own_code`] for a login whose password is `pw`.
+fn own_code_with(port: u16, user: &str, pw: &str) -> String {
     let session = connect_users::create_session(user);
-    let r = http(port, "POST", "/cli/auth/device/pair-code", Some(&format!(r#"{{"password":"{PW}"}}"#)), &[&bearer(&session)]);
+    let body = serde_json::json!({ "password": pw }).to_string();
+    let r = http(port, "POST", "/cli/auth/device/pair-code", Some(&body), &[&bearer(&session)]);
     assert_eq!(r.status, 200, "own pair-code: {}", r.body);
     let v = r.json();
     assert_eq!(v["user"], user, "{}", r.body);
@@ -1064,8 +1070,8 @@ async fn a_ticket_sets_the_new_password_with_web_off_and_opens_nothing_else() {
     assert_eq!((r.status, r.body.as_str()), (401, r#"{"error":"unauthorized"}"#), "a spent ticket");
     assert_code(&ask_ticket(port, "tp_phone", NEW_PW), 401, "password_invalid", "no ticket once changed");
     assert_code(&ask_ticket(port, "tp_phone", TEMP_PW), 401, "password_invalid", "nor for the old temporary one");
-    // Now the owner can pair a phone to it.
-    pair_through_edge(d.port, &own_code(d.port, "tp_phone"), "tp-phone-1");
+    // Now the person can pair a phone to it, with the password they chose.
+    pair_through_edge(d.port, &own_code_with(d.port, "tp_phone", NEW_PW), "tp-phone-1");
 }
 
 /// Item 1: a ticket expires, and dies when someone else sets the password.

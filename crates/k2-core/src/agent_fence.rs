@@ -239,14 +239,20 @@ pub fn default_view_in(i: &ViewInputs, secrets: &[PathBuf]) -> Result<FenceView,
     let ws_c = canon(i.workspace);
     let ws = ws_c.as_path();
     let (home_c, k2_c) = (canon(i.home), canon(i.k2_home));
-    if ws == home_c || under(&k2_c, ws) || under(&home_c, ws) || ws == i.home || under(i.k2_home, ws) || under(i.home, ws) {
+    // Each side both as given and resolved, every pair compared: a side
+    // that doesn't resolve (or resolves through a link, as macOS's /home,
+    // /tmp and /var do) stays as given, so one form alone could miss
+    // (0.46.18 macOS nightly: a workspace at /home resolved to
+    // /System/Volumes/Data/home and passed against /home/k2 as given).
+    let holds = |w: &Path| w == home_c || w == i.home || under(&k2_c, w) || under(&home_c, w) || under(i.k2_home, w) || under(i.home, w);
+    if holds(ws) || holds(i.workspace) {
         return Err(format!(
             "the workspace {} holds the home folder or ~/.k2, so a fence can't keep the owner's keys out; \
              give the agent its own folder first",
             ws.display()
         ));
     }
-    if under(ws, i.k2_home) || under(ws, &k2_c) {
+    if under(ws, i.k2_home) || under(ws, &k2_c) || under(i.workspace, i.k2_home) || under(i.workspace, &k2_c) {
         return Err(format!("the workspace {} is inside ~/.k2", ws.display()));
     }
     let mut v = FenceView { required: vec![s(ws)], ..FenceView::default() };
@@ -1371,6 +1377,36 @@ mod tests {
             assert!(default_view(&inputs(home, &k2, Path::new(ws), &tmp, &env)).is_err(), "{ws}");
         }
         assert!(default_view(&inputs(home, &k2, Path::new("relative/ws"), &tmp, &env)).is_err());
+    }
+
+    /// 0.46.18 macOS nightly: a workspace that resolves through a link
+    /// (macOS's /home is a link to /System/Volumes/Data/home) was compared
+    /// resolved against a home that didn't resolve, and passed. Real
+    /// folders, so it bites on Linux too: a workspace given through a
+    /// linked parent holding a home that isn't there (yet) is refused, and
+    /// so is one holding a real home, given either way.
+    #[cfg(unix)]
+    #[test]
+    fn a_workspace_holding_the_home_through_a_link_is_refused_either_way() {
+        let base = std::env::temp_dir().join(format!("k2-fence-via-{}", uuid::Uuid::new_v4().simple()));
+        let real = base.join("real");
+        std::fs::create_dir_all(real.join("someone/.k2")).unwrap();
+        std::os::unix::fs::symlink(&real, base.join("via")).unwrap();
+        let via = base.join("via");
+        let tmp = PathBuf::from("/tmp/x");
+        let env = BTreeMap::new();
+        // A home that doesn't resolve, under a workspace that does.
+        let ghost = via.join("k2");
+        let ghost_k2 = ghost.join(".k2");
+        assert_ne!(canon(&via), via, "the workspace as given runs through a link");
+        assert!(default_view(&inputs(&ghost, &ghost_k2, &via, &tmp, &env)).is_err(), "{}", via.display());
+        // A real home, given through the link; the workspace given either way.
+        let home = via.join("someone");
+        let k2 = home.join(".k2");
+        for ws in [via.clone(), real.clone(), home.clone(), k2.clone()] {
+            assert!(default_view(&inputs(&home, &k2, &ws, &tmp, &env)).is_err(), "{}", ws.display());
+        }
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     /// A home under a system rule (/tmp here; /var/lib/k2 on some boxes):

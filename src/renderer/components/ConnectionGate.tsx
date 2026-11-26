@@ -1809,8 +1809,8 @@ export function LocalHealthNote(): React.ReactElement | null {
           borderRadius: 'var(--radius-box, 0px)',
           background: 'rgba(20,20,20,0.92)',
           border: '1px solid var(--color-border, rgba(255,255,255,0.12))',
-          boxShadow: '0 2px 12px rgba(0,0,0,0.35)',
-          color: 'var(--color-text-primary, #e0e0e0)',
+          boxShadow: 'var(--shadow-2)',
+          color: 'var(--color-text-primary)',
           fontFamily: 'system-ui, -apple-system, sans-serif',
           fontSize: '0.8rem',
           userSelect: 'none',
@@ -1824,7 +1824,7 @@ export function LocalHealthNote(): React.ReactElement | null {
             width: '8px',
             height: '8px',
             borderRadius: 'var(--radius-badge, 9999px)',
-            background: '#f5a623',
+            background: 'var(--color-status-warn)',
             flexShrink: 0,
           }}
         />

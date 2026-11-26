@@ -210,7 +210,7 @@ export function ComposeImageThumb({
           aria-label="Close (Esc)"
           title="Close (Esc)"
           onClick={closePreview}
-          className="absolute top-3 right-3 h-7 w-7 flex items-center justify-center bg-black/70 text-white text-lg leading-none hover:bg-black/90"
+          className="absolute top-3 right-3 h-7 w-7 flex items-center justify-center bg-[var(--color-media-label-bg)] text-[var(--color-media-label-text)] text-lg leading-none hover:bg-[color-mix(in_srgb,var(--color-media-label-bg)_25%,black)]"
           style={{ borderRadius: 0 }}
         >
           ×
@@ -232,7 +232,7 @@ export function ComposeImageThumb({
               aria-hidden
               data-compose-chip-thumb={url ? 'image' : 'loading'}
               className="flex-shrink-0 overflow-hidden"
-              style={{ width: 20, height: 20, borderRadius: 999, background: 'var(--zen-surface)' }}
+              style={{ width: 20, height: 20, borderRadius: 'var(--zen-pill-radius, 999px)', background: 'var(--zen-surface)' }}
             >
               {url ? <img src={url} alt="" className="h-full w-full object-cover" /> : null}
             </span>
@@ -264,7 +264,7 @@ export function ComposeImageThumb({
           e.stopPropagation()
           onRemove()
         }}
-        className="absolute top-0 right-0 h-4 w-4 flex items-center justify-center bg-black/60 text-white text-[10px] leading-none hover:bg-black/80"
+        className="absolute top-0 right-0 h-4 w-4 flex items-center justify-center bg-[var(--color-media-label-bg)] text-[var(--color-media-label-text)] text-[10px] leading-none hover:bg-[color-mix(in_srgb,var(--color-media-label-bg)_50%,black)]"
       >
         ×
       </button>

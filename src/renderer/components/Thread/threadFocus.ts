@@ -31,8 +31,8 @@ const ring = (c: string): string =>
 export const THREAD_FOCUS_BUBBLE_STYLE: CSSProperties = { filter: `${ring(GAP)} ${ring(ACCENT)}` }
 /** A highlighted row with no bubble (a post that is only files). */
 export const THREAD_FOCUS_ROW_STYLE: CSSProperties = {
-  borderRadius: 20,
-  boxShadow: `0 0 0 2px ${ACCENT}`,
+  borderRadius: 'var(--zen-bubble-radius)',
+  boxShadow: 'var(--ring-focus)',
   transition: 'box-shadow .4s',
 }
 

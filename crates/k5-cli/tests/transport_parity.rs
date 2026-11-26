@@ -56,8 +56,8 @@ const REFUSED: &str = r#"{"error":"Invalid or missing auth token"}"#;
 /// names, the env reader, the
 /// healed passport, the curl config and `_k2_curl`, the socket-first
 /// senders' TCP credential, the request
-/// functions, `urlencode`, `cli_post_form`, the cell-socket arms and the
-/// compute senders.
+/// functions, `urlencode`, `cli_post_form`, the cell-socket arms, the
+/// no-port line and its check, and the compute senders.
 fn bash_lib() -> String {
     let k2 = common::cli_script();
     let next = "# Read one secret from stdin into _K2_SECRET: a hidden prompt when stdin";
@@ -94,10 +94,26 @@ fn bash_lib() -> String {
         common::block(&k2, "_compute_in_k2_tree() {", "}"),
         // `--assign`'s query on an App POST (0.46.17).
         common::block(&k2, "_compute_assign_path() {", "}"),
+        // The line `_compute_send`'s TCP leg prints with no port, and the
+        // check it asks first.
+        one_line(&k2, "_K2_NO_PORT_LINE="),
+        common::block(&k2, "_k2_base_has_port() {", "}"),
         common::block(&k2, "_compute_send() {", "}"),
         common::block(&k2, "_compute_in_session() {", "}"),
     ]
     .join("\n")
+}
+
+/// The one line of the built CLI that starts with `prefix`.
+fn one_line(k2: &str, prefix: &str) -> String {
+    let found: Vec<&str> = k2.lines().filter(|l| l.starts_with(prefix)).collect();
+    assert_eq!(
+        found.len(),
+        1,
+        "the line {prefix}... is there {} times, wanted once",
+        found.len()
+    );
+    found[0].to_string()
 }
 
 /// The prelude's two name lines (`_K2_CLI_NAME=`, `_K2_PRODUCT_NAME=`) and

@@ -33,7 +33,7 @@ aliases = [
 bundle_id = "dev.k5.app"
 update_feed = "https://dl.k5.dev/k5/releases/latest/download/latest.json"
 desktop_id = "dev.k5.app"
-gui_binary = "k5"
+gui_binary = "k5-app"
 
 # The update-signing public keys (see brand/k2; they also carry the Sew
 # pins' trust): the same keys as k2, so installs keep updating across the

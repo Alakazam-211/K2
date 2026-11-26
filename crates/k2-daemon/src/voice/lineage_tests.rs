@@ -423,7 +423,7 @@ fn a_login_change_drops_both_held_sessions(change: impl FnOnce()) {
     connect_users::add_user("lena", "password123").expect("lena");
     let id = connect_users::user_uuid("lena").expect("store").expect("an id");
     let epoch = connect_users::live_user_epoch("lena").expect("her epoch");
-    let phone = connect_users::create_device_session("lena", epoch, PHONE, "Lena's phone", "user:lena").expect("pair");
+    let phone = connect_users::create_device_session("lena", epoch, PHONE, "Lena's phone", "user:lena", true).expect("pair");
     let ident = crate::chat_pass::identity::connect_identity("lena", Role::Member, &id, &phone, false);
     let ext = format!("k2:connect:{id}");
     let lena = Person { ext: ExternalId::parse(&ident.sub).unwrap(), ident, login: "lena".into(), role: Role::Member, client: Client::Phone { name: "Lena's phone".into() } };
@@ -484,7 +484,7 @@ fn revoking_a_logins_sessions_ends_its_held_sessions() {
 fn re_pairing_the_phone_ends_its_held_sessions() {
     a_login_change_drops_both_held_sessions(|| {
         let epoch = k2_core::connect_users::live_user_epoch("lena").expect("epoch");
-        k2_core::connect_users::create_device_session("lena", epoch, PHONE, "Lena's phone", "user:lena").expect("pair again");
+        k2_core::connect_users::create_device_session("lena", epoch, PHONE, "Lena's phone", "user:lena", true).expect("pair again");
     });
 }
 

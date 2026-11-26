@@ -1,0 +1,531 @@
+{
+  "fixture": "member",
+  "shows": "Member view (§7.6): dana sees her agents’ lines only, with plain reasons; counts are hers.",
+  "now": "2026-11-26T03:14:40Z",
+  "card": {
+    "server": "server-01",
+    "serverId": "3f9a0c7d21b84e65",
+    "asOf": "2026-11-26T03:14:40Z",
+    "banner": "Readiness view. A SOC 2 report is issued only by an independent CPA firm. 'Pass' means evidence was found when this check last ran; it is not an audit opinion.",
+    "enabled": true,
+    "viewer": {
+      "role": "member",
+      "scope": "own"
+    },
+    "ownerSplit": "self",
+    "lastRun": {
+      "runId": "cr_01JDX6TZ0K",
+      "trigger": "schedule",
+      "state": "ok",
+      "startedAt": "2026-11-26T03:12:00Z",
+      "finishedAt": "2026-11-26T03:14:31Z",
+      "collectorsOk": 24,
+      "collectorsFailed": 0,
+      "collectorsTotal": 24,
+      "failedCollectors": [],
+      "warnings": []
+    },
+    "summary": {
+      "pass": 1,
+      "gap": 4,
+      "unknown": 3
+    },
+    "areas": [
+      {
+        "area": "agents",
+        "title": "Agents",
+        "status": "gap",
+        "why": "Isolation isn’t on for sales or notes.",
+        "counts": {
+          "pass": 1,
+          "gap": 4,
+          "unknown": 3
+        },
+        "checks": [
+          {
+            "id": "agents.isolation",
+            "area": "agents",
+            "group": "setup",
+            "title": "Isolation on per agent",
+            "status": "gap",
+            "reason": "Isolation isn’t on for sales or notes.",
+            "fix": "Ask an Owner or Admin to turn on isolation for sales and notes.",
+            "ownerLabel": "platform",
+            "criteria": [
+              "CC6.1",
+              "CC6.6",
+              "CC6.8"
+            ],
+            "evidenceId": "ev_01JDX6V0022",
+            "relatedEvidenceIds": [],
+            "collectedAt": "2026-11-26T03:12:04Z",
+            "collector": "agents.isolation@1",
+            "staleAfter": "2026-11-27T05:12:04Z",
+            "selfReported": false,
+            "label": "unsigned snapshot",
+            "items": [
+              {
+                "subjectKind": "agent",
+                "subjectId": "ws_sales",
+                "subjectName": "sales",
+                "status": "gap",
+                "reason": "Not fenced: isolation is off.",
+                "selfReported": false
+              },
+              {
+                "subjectKind": "agent",
+                "subjectId": "ws_notes",
+                "subjectName": "notes",
+                "status": "gap",
+                "reason": "Not fenced: isolation is off.",
+                "selfReported": false
+              }
+            ]
+          },
+          {
+            "id": "agents.named_principal",
+            "area": "agents",
+            "group": "setup",
+            "title": "Every agent has a named person it acts for",
+            "status": "unknown",
+            "reason": "1 of 2 of your agents: self-reported (isolation isn’t on).",
+            "fix": "Ask an Owner or Admin to turn on isolation for sales.",
+            "ownerLabel": "platform",
+            "criteria": [
+              "CC1.3",
+              "CC6.2"
+            ],
+            "evidenceId": "ev_01JDX6VA11",
+            "relatedEvidenceIds": [],
+            "collectedAt": "2026-11-26T03:12:04Z",
+            "collector": "agents.register@1",
+            "staleAfter": "2026-11-27T05:12:04Z",
+            "selfReported": true,
+            "label": "unsigned snapshot",
+            "items": [
+              {
+                "subjectKind": "agent",
+                "subjectId": "ws_sales",
+                "subjectName": "sales",
+                "status": "unknown",
+                "reason": "Principal dana, set by login:alex on 2026-11-18. Self-reported: sales isn’t fenced.",
+                "selfReported": true
+              },
+              {
+                "subjectKind": "agent",
+                "subjectId": "ws_notes",
+                "subjectName": "notes",
+                "status": "pass",
+                "reason": "Principal dana, set by login:alex on 2026-11-20.",
+                "selfReported": false
+              }
+            ]
+          },
+          {
+            "id": "agents.no_plaintext_secrets",
+            "area": "agents",
+            "group": "setup",
+            "title": "No secrets in plain text",
+            "status": "gap",
+            "reason": "1 plain-text secret in notes",
+            "fix": "Move the secret in notes/.env into the vault, then delete the file.",
+            "ownerLabel": "platform",
+            "criteria": [
+              "CC6.1",
+              "C1.1"
+            ],
+            "evidenceId": "ev_01JDX6V0024",
+            "relatedEvidenceIds": [],
+            "collectedAt": "2026-11-26T03:12:04Z",
+            "collector": "vault.plaintext_scan@1",
+            "staleAfter": "2026-11-27T05:12:04Z",
+            "selfReported": false,
+            "label": "unsigned snapshot",
+            "items": [
+              {
+                "subjectKind": "agent",
+                "subjectId": "ws_sales",
+                "subjectName": "sales",
+                "status": "pass",
+                "reason": "No plain-text secrets found.",
+                "selfReported": false
+              },
+              {
+                "subjectKind": "agent",
+                "subjectId": "ws_notes",
+                "subjectName": "notes",
+                "status": "gap",
+                "reason": ".env holds a key in plain text.",
+                "selfReported": false,
+                "fix": "Move the secret in .env into the vault, then delete the file."
+              }
+            ]
+          },
+          {
+            "id": "agents.no_owner_token_or_sudo",
+            "area": "agents",
+            "group": "setup",
+            "title": "No owner token or sudo",
+            "status": "gap",
+            "reason": "Isolation isn’t on for sales or notes.",
+            "fix": "Ask an Owner or Admin to turn on isolation for sales and notes.",
+            "ownerLabel": "platform",
+            "criteria": [
+              "CC6.1",
+              "CC6.3"
+            ],
+            "evidenceId": "ev_01JDX6V0025",
+            "relatedEvidenceIds": [],
+            "collectedAt": "2026-11-26T03:12:04Z",
+            "collector": "agents.privilege@1",
+            "staleAfter": "2026-11-27T05:12:04Z",
+            "selfReported": false,
+            "label": "unsigned snapshot",
+            "items": [
+              {
+                "subjectKind": "agent",
+                "subjectId": "ws_sales",
+                "subjectName": "sales",
+                "status": "gap",
+                "reason": "Isolation isn’t on for this agent.",
+                "selfReported": false
+              },
+              {
+                "subjectKind": "agent",
+                "subjectId": "ws_notes",
+                "subjectName": "notes",
+                "status": "gap",
+                "reason": "Isolation isn’t on for this agent.",
+                "selfReported": false
+              }
+            ]
+          },
+          {
+            "id": "agents.elevated_approved",
+            "area": "agents",
+            "group": "use",
+            "title": "Elevated access approved",
+            "status": "unknown",
+            "reason": "sales: an Admin-tier switch is on with no approval on record.",
+            "fix": "Ask an Owner or Admin to review the switch for sales.",
+            "ownerLabel": "platform",
+            "criteria": [
+              "CC6.3"
+            ],
+            "evidenceId": "ev_01JDX6V0027",
+            "relatedEvidenceIds": [],
+            "collectedAt": "2026-11-26T03:12:04Z",
+            "collector": "agents.behaviour@1",
+            "staleAfter": "2026-11-27T05:12:04Z",
+            "selfReported": false,
+            "label": "unsigned snapshot",
+            "items": [
+              {
+                "subjectKind": "agent",
+                "subjectId": "ws_sales",
+                "subjectName": "sales",
+                "status": "unknown",
+                "reason": "agents_can_manage_vault is on with no approval on record.",
+                "selfReported": false
+              }
+            ]
+          },
+          {
+            "id": "agents.built_tools_inventory",
+            "area": "agents",
+            "group": "build",
+            "title": "Built tools listed",
+            "status": "pass",
+            "reason": "3 tools, each with a named person",
+            "fix": null,
+            "ownerLabel": "platform",
+            "criteria": [
+              "CC6.1",
+              "CC8.1"
+            ],
+            "evidenceId": "ev_01JDX6V0028",
+            "relatedEvidenceIds": [],
+            "collectedAt": "2026-11-26T03:12:04Z",
+            "collector": "agents.built_tools@1",
+            "staleAfter": "2026-11-27T05:12:04Z",
+            "selfReported": false,
+            "label": "unsigned snapshot",
+            "items": [
+              {
+                "subjectKind": "tool",
+                "subjectId": "app_inv",
+                "subjectName": "invoices (App)",
+                "status": "pass",
+                "reason": "Built by sales; principal dana.",
+                "selfReported": false
+              },
+              {
+                "subjectKind": "tool",
+                "subjectId": "app_crm",
+                "subjectName": "crm-sync (job)",
+                "status": "pass",
+                "reason": "Built by sales; principal dana.",
+                "selfReported": false
+              },
+              {
+                "subjectKind": "tool",
+                "subjectId": "app_wiki",
+                "subjectName": "notes-site (App)",
+                "status": "pass",
+                "reason": "Built by notes; principal dana.",
+                "selfReported": false
+              }
+            ]
+          },
+          {
+            "id": "agents.built_versions_approved",
+            "area": "agents",
+            "group": "build",
+            "title": "Each built version was approved",
+            "status": "unknown",
+            "reason": "No approval on record for invoices v3.",
+            "fix": "Ask an Owner or Admin to review invoices v3.",
+            "ownerLabel": "platform",
+            "criteria": [
+              "CC8.1"
+            ],
+            "evidenceId": "ev_01JDX6V0029",
+            "relatedEvidenceIds": [],
+            "collectedAt": "2026-11-26T03:12:04Z",
+            "collector": "agents.built_tools@1",
+            "staleAfter": "2026-11-27T05:12:04Z",
+            "selfReported": false,
+            "label": "unsigned snapshot",
+            "items": [
+              {
+                "subjectKind": "tool",
+                "subjectId": "app_inv",
+                "subjectName": "invoices (App)",
+                "status": "unknown",
+                "reason": "No approval on record for v3.",
+                "selfReported": false
+              }
+            ]
+          },
+          {
+            "id": "agents.built_tools_access",
+            "area": "agents",
+            "group": "build",
+            "title": "Built tools hold only approved access",
+            "status": "gap",
+            "reason": "1 vault grant to crm-sync has no person as granter.",
+            "fix": "Ask an Owner or Admin to review the grant to crm-sync.",
+            "ownerLabel": "platform",
+            "criteria": [
+              "CC6.3",
+              "CC6.6"
+            ],
+            "evidenceId": "ev_01JDX6V0030",
+            "relatedEvidenceIds": [],
+            "collectedAt": "2026-11-26T03:12:04Z",
+            "collector": "agents.built_tools@1",
+            "staleAfter": "2026-11-27T05:12:04Z",
+            "selfReported": false,
+            "label": "unsigned snapshot",
+            "items": [
+              {
+                "subjectKind": "tool",
+                "subjectId": "app_crm",
+                "subjectName": "crm-sync (job)",
+                "status": "gap",
+                "reason": "Vault grant CRM_TOKEN was granted by agent sales.",
+                "selfReported": false
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "evidence": {
+    "ev_01JDX6V0022": {
+      "id": "ev_01JDX6V0022",
+      "collector": "agents.isolation@1",
+      "runId": "cr_01JDX6TZ0K",
+      "query": "fn agents.isolation::collect()",
+      "source": {
+        "kind": "function",
+        "ref": "collector agents.isolation@1"
+      },
+      "collectedAt": "2026-11-26T03:12:09Z",
+      "staleAfter": "2026-11-27T05:12:09Z",
+      "outcome": "ok",
+      "error": null,
+      "label": "unsigned snapshot",
+      "selfReported": false,
+      "rawSha256": "9f2c21a7b1d03e5c48f6a2b9d17e04c3a58b6d2f91e07c4a3b85d6f12e9c0a7b",
+      "rawSize": 193,
+      "rawMediaType": "application/json",
+      "redactions": [],
+      "facts": null,
+      "raw": null,
+      "rawNote": "Raw evidence covers the whole server and is for Owners and Admins."
+    },
+    "ev_01JDX6VA11": {
+      "id": "ev_01JDX6VA11",
+      "collector": "agents.register@1",
+      "runId": "cr_01JDX6TZ0K",
+      "query": "SELECT m.workspace_id, i.id, i.actor, i.on_behalf_of, i.created_at FROM agent_instance_members m JOIN agent_instances i ON i.id = m.instance_id WHERE m.status = 'live'",
+      "source": {
+        "kind": "table",
+        "ref": "k2.db:agent_instance_members, agent_instances"
+      },
+      "collectedAt": "2026-11-26T03:12:09Z",
+      "staleAfter": "2026-11-27T05:12:09Z",
+      "outcome": "ok",
+      "error": null,
+      "label": "unsigned snapshot",
+      "selfReported": true,
+      "rawSha256": "9f2c22a7b1d03e5c48f6a2b9d17e04c3a58b6d2f91e07c4a3b85d6f12e9c0a7b",
+      "rawSize": 195,
+      "rawMediaType": "application/json",
+      "redactions": [],
+      "facts": null,
+      "raw": null,
+      "rawNote": "Raw evidence covers the whole server and is for Owners and Admins."
+    },
+    "ev_01JDX6V0024": {
+      "id": "ev_01JDX6V0024",
+      "collector": "vault.plaintext_scan@1",
+      "runId": "cr_01JDX6TZ0K",
+      "query": "fn vault.plaintext_scan::collect()",
+      "source": {
+        "kind": "function",
+        "ref": "collector vault.plaintext_scan@1"
+      },
+      "collectedAt": "2026-11-26T03:12:09Z",
+      "staleAfter": "2026-11-27T05:12:09Z",
+      "outcome": "ok",
+      "error": null,
+      "label": "unsigned snapshot",
+      "selfReported": false,
+      "rawSha256": "9f2c23a7b1d03e5c48f6a2b9d17e04c3a58b6d2f91e07c4a3b85d6f12e9c0a7b",
+      "rawSize": 191,
+      "rawMediaType": "application/json",
+      "redactions": [],
+      "facts": null,
+      "raw": null,
+      "rawNote": "Raw evidence covers the whole server and is for Owners and Admins."
+    },
+    "ev_01JDX6V0025": {
+      "id": "ev_01JDX6V0025",
+      "collector": "agents.privilege@1",
+      "runId": "cr_01JDX6TZ0K",
+      "query": "fn agents.privilege::collect()",
+      "source": {
+        "kind": "function",
+        "ref": "collector agents.privilege@1"
+      },
+      "collectedAt": "2026-11-26T03:12:09Z",
+      "staleAfter": "2026-11-27T05:12:09Z",
+      "outcome": "ok",
+      "error": null,
+      "label": "unsigned snapshot",
+      "selfReported": false,
+      "rawSha256": "9f2c24a7b1d03e5c48f6a2b9d17e04c3a58b6d2f91e07c4a3b85d6f12e9c0a7b",
+      "rawSize": 266,
+      "rawMediaType": "application/json",
+      "redactions": [],
+      "facts": null,
+      "raw": null,
+      "rawNote": "Raw evidence covers the whole server and is for Owners and Admins."
+    },
+    "ev_01JDX6V0027": {
+      "id": "ev_01JDX6V0027",
+      "collector": "agents.behaviour@1",
+      "runId": "cr_01JDX6TZ0K",
+      "query": "fn agents.behaviour::collect()",
+      "source": {
+        "kind": "function",
+        "ref": "collector agents.behaviour@1"
+      },
+      "collectedAt": "2026-11-26T03:12:09Z",
+      "staleAfter": "2026-11-27T05:12:09Z",
+      "outcome": "ok",
+      "error": null,
+      "label": "unsigned snapshot",
+      "selfReported": false,
+      "rawSha256": "9f2c26a7b1d03e5c48f6a2b9d17e04c3a58b6d2f91e07c4a3b85d6f12e9c0a7b",
+      "rawSize": 69,
+      "rawMediaType": "application/json",
+      "redactions": [],
+      "facts": null,
+      "raw": null,
+      "rawNote": "Raw evidence covers the whole server and is for Owners and Admins."
+    },
+    "ev_01JDX6V0028": {
+      "id": "ev_01JDX6V0028",
+      "collector": "agents.built_tools@1",
+      "runId": "cr_01JDX6TZ0K",
+      "query": "fn agents.built_tools::collect()",
+      "source": {
+        "kind": "function",
+        "ref": "collector agents.built_tools@1"
+      },
+      "collectedAt": "2026-11-26T03:12:09Z",
+      "staleAfter": "2026-11-27T05:12:09Z",
+      "outcome": "ok",
+      "error": null,
+      "label": "unsigned snapshot",
+      "selfReported": false,
+      "rawSha256": "9f2c27a7b1d03e5c48f6a2b9d17e04c3a58b6d2f91e07c4a3b85d6f12e9c0a7b",
+      "rawSize": 305,
+      "rawMediaType": "application/json",
+      "redactions": [],
+      "facts": null,
+      "raw": null,
+      "rawNote": "Raw evidence covers the whole server and is for Owners and Admins."
+    },
+    "ev_01JDX6V0029": {
+      "id": "ev_01JDX6V0029",
+      "collector": "agents.built_tools@1",
+      "runId": "cr_01JDX6TZ0K",
+      "query": "fn agents.built_tools::collect()",
+      "source": {
+        "kind": "function",
+        "ref": "collector agents.built_tools@1"
+      },
+      "collectedAt": "2026-11-26T03:12:09Z",
+      "staleAfter": "2026-11-27T05:12:09Z",
+      "outcome": "ok",
+      "error": null,
+      "label": "unsigned snapshot",
+      "selfReported": false,
+      "rawSha256": "9f2c28a7b1d03e5c48f6a2b9d17e04c3a58b6d2f91e07c4a3b85d6f12e9c0a7b",
+      "rawSize": 77,
+      "rawMediaType": "application/json",
+      "redactions": [],
+      "facts": null,
+      "raw": null,
+      "rawNote": "Raw evidence covers the whole server and is for Owners and Admins."
+    },
+    "ev_01JDX6V0030": {
+      "id": "ev_01JDX6V0030",
+      "collector": "agents.built_tools@1",
+      "runId": "cr_01JDX6TZ0K",
+      "query": "fn agents.built_tools::collect()",
+      "source": {
+        "kind": "function",
+        "ref": "collector agents.built_tools@1"
+      },
+      "collectedAt": "2026-11-26T03:12:09Z",
+      "staleAfter": "2026-11-27T05:12:09Z",
+      "outcome": "ok",
+      "error": null,
+      "label": "unsigned snapshot",
+      "selfReported": false,
+      "rawSha256": "9f2c29a7b1d03e5c48f6a2b9d17e04c3a58b6d2f91e07c4a3b85d6f12e9c0a7b",
+      "rawSize": 73,
+      "rawMediaType": "application/json",
+      "redactions": [],
+      "facts": null,
+      "raw": null,
+      "rawNote": "Raw evidence covers the whole server and is for Owners and Admins."
+    }
+  }
+}

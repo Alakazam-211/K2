@@ -169,6 +169,7 @@ export const SECTION_LABELS: Record<SettingsSection, string> = {
   'wake-scheduler': 'Heartbeats',
   jobs: 'Jobs',
   'access-audit': 'Access Audit',
+  compliance: 'Compliance',
   permissions: 'Accessibility',
   'dictation-lab': 'Dictation Lab (dev)',
   companion: `${PRODUCT_NAME} Companion`,

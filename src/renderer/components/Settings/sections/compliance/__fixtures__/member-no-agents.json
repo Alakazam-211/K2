@@ -1,0 +1,36 @@
+{
+  "fixture": "member-no-agents",
+  "shows": "Member with no agents (§7.6): no principal is set for any agent yet.",
+  "now": "2026-11-26T03:14:40Z",
+  "card": {
+    "server": "server-01",
+    "serverId": "3f9a0c7d21b84e65",
+    "asOf": "2026-11-26T03:14:40Z",
+    "banner": "Readiness view. A SOC 2 report is issued only by an independent CPA firm. 'Pass' means evidence was found when this check last ran; it is not an audit opinion.",
+    "enabled": true,
+    "viewer": {
+      "role": "member",
+      "scope": "own"
+    },
+    "ownerSplit": "self",
+    "lastRun": {
+      "runId": "cr_01JDX6TZ0K",
+      "trigger": "schedule",
+      "state": "ok",
+      "startedAt": "2026-11-26T03:12:00Z",
+      "finishedAt": "2026-11-26T03:14:31Z",
+      "collectorsOk": 24,
+      "collectorsFailed": 0,
+      "collectorsTotal": 24,
+      "failedCollectors": [],
+      "warnings": []
+    },
+    "summary": {
+      "pass": 0,
+      "gap": 0,
+      "unknown": 0
+    },
+    "areas": []
+  },
+  "evidence": {}
+}

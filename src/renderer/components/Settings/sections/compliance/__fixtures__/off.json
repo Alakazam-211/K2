@@ -1,0 +1,2324 @@
+{
+  "fixture": "off",
+  "shows": "Off (the default): nothing is collected; the Owner can turn it on or run an on-demand check that isn’t saved.",
+  "now": "2026-11-26T03:14:40Z",
+  "card": {
+    "server": "server-01",
+    "serverId": "3f9a0c7d21b84e65",
+    "asOf": "2026-11-26T03:14:40Z",
+    "banner": "Readiness view. A SOC 2 report is issued only by an independent CPA firm. 'Pass' means evidence was found when this check last ran; it is not an audit opinion.",
+    "enabled": false,
+    "viewer": {
+      "role": "owner",
+      "scope": "server"
+    },
+    "ownerSplit": "self",
+    "lastRun": null,
+    "summary": {
+      "pass": 0,
+      "gap": 0,
+      "unknown": 0
+    },
+    "areas": []
+  },
+  "evidence": {
+    "ev_01JDX6V0001": {
+      "id": "ev_01JDX6V0001",
+      "collector": "access.users@1",
+      "runId": "cr_01JDX6TZ0K",
+      "query": "fn connect_users::load()",
+      "source": {
+        "kind": "file",
+        "ref": "~/.k2/connect-users.json"
+      },
+      "collectedAt": "2026-11-26T03:12:09Z",
+      "staleAfter": "2026-11-27T05:12:09Z",
+      "outcome": "ok",
+      "error": null,
+      "label": "unsigned snapshot",
+      "selfReported": false,
+      "rawSha256": "9f2c00a7b1d03e5c48f6a2b9d17e04c3a58b6d2f91e07c4a3b85d6f12e9c0a7b",
+      "rawSize": 185,
+      "rawMediaType": "application/json",
+      "redactions": [],
+      "facts": {
+        "check": "access.named_logins",
+        "items": [
+          {
+            "subject": "alex",
+            "status": "pass"
+          },
+          {
+            "subject": "sam",
+            "status": "pass"
+          },
+          {
+            "subject": "dana",
+            "status": "pass"
+          }
+        ]
+      },
+      "raw": "[{\"subject_id\":\"u_alex\",\"subject_name\":\"alex\",\"status\":\"pass\"},{\"subject_id\":\"u_sam\",\"subject_name\":\"sam\",\"status\":\"pass\"},{\"subject_id\":\"u_dana\",\"subject_name\":\"dana\",\"status\":\"pass\"}]"
+    },
+    "ev_01JDX6V0002": {
+      "id": "ev_01JDX6V0002",
+      "collector": "access.mfa@1",
+      "runId": "cr_01JDX6TZ0K",
+      "query": "fn access.mfa::collect()",
+      "source": {
+        "kind": "function",
+        "ref": "collector access.mfa@1"
+      },
+      "collectedAt": "2026-11-26T03:12:09Z",
+      "staleAfter": "2026-11-27T05:12:09Z",
+      "outcome": "ok",
+      "error": null,
+      "label": "unsigned snapshot",
+      "selfReported": false,
+      "rawSha256": "9f2c01a7b1d03e5c48f6a2b9d17e04c3a58b6d2f91e07c4a3b85d6f12e9c0a7b",
+      "rawSize": 63,
+      "rawMediaType": "application/json",
+      "redactions": [],
+      "facts": {
+        "check": "access.mfa_admins",
+        "items": [
+          {
+            "subject": "server",
+            "status": "unknown"
+          }
+        ]
+      },
+      "raw": "[{\"subject_id\":\"-\",\"subject_name\":\"server\",\"status\":\"unknown\"}]"
+    },
+    "ev_01JDX6V0003": {
+      "id": "ev_01JDX6V0003",
+      "collector": "access.sso@1",
+      "runId": "cr_01JDX6TZ0K",
+      "query": "fn access.sso::collect()",
+      "source": {
+        "kind": "function",
+        "ref": "collector access.sso@1"
+      },
+      "collectedAt": "2026-11-26T03:12:09Z",
+      "staleAfter": "2026-11-27T05:12:09Z",
+      "outcome": "ok",
+      "error": null,
+      "label": "unsigned snapshot",
+      "selfReported": false,
+      "rawSha256": "9f2c02a7b1d03e5c48f6a2b9d17e04c3a58b6d2f91e07c4a3b85d6f12e9c0a7b",
+      "rawSize": 63,
+      "rawMediaType": "application/json",
+      "redactions": [],
+      "facts": {
+        "check": "access.sso",
+        "items": [
+          {
+            "subject": "server",
+            "status": "unknown"
+          }
+        ]
+      },
+      "raw": "[{\"subject_id\":\"-\",\"subject_name\":\"server\",\"status\":\"unknown\"}]"
+    },
+    "ev_01JDX6V0004": {
+      "id": "ev_01JDX6V0004",
+      "collector": "access.auth_policy@1",
+      "runId": "cr_01JDX6TZ0K",
+      "query": "fn access.auth_policy::collect()",
+      "source": {
+        "kind": "function",
+        "ref": "collector access.auth_policy@1"
+      },
+      "collectedAt": "2026-11-26T03:12:09Z",
+      "staleAfter": "2026-11-27T05:12:09Z",
+      "outcome": "ok",
+      "error": null,
+      "label": "unsigned snapshot",
+      "selfReported": false,
+      "rawSha256": "9f2c03a7b1d03e5c48f6a2b9d17e04c3a58b6d2f91e07c4a3b85d6f12e9c0a7b",
+      "rawSize": 60,
+      "rawMediaType": "application/json",
+      "redactions": [],
+      "facts": {
+        "check": "access.lockout_password",
+        "items": [
+          {
+            "subject": "server",
+            "status": "pass"
+          }
+        ]
+      },
+      "raw": "[{\"subject_id\":\"-\",\"subject_name\":\"server\",\"status\":\"pass\"}]"
+    },
+    "ev_01JDX6V0005": {
+      "id": "ev_01JDX6V0005",
+      "collector": "access.user_events@1",
+      "runId": "cr_01JDX6TZ0K",
+      "query": "fn access.user_events::collect()",
+      "source": {
+        "kind": "function",
+        "ref": "collector access.user_events@1"
+      },
+      "collectedAt": "2026-11-26T03:12:09Z",
+      "staleAfter": "2026-11-27T05:12:09Z",
+      "outcome": "ok",
+      "error": null,
+      "label": "unsigned snapshot",
+      "selfReported": false,
+      "rawSha256": "9f2c04a7b1d03e5c48f6a2b9d17e04c3a58b6d2f91e07c4a3b85d6f12e9c0a7b",
+      "rawSize": 63,
+      "rawMediaType": "application/json",
+      "redactions": [],
+      "facts": {
+        "check": "access.login_log_complete",
+        "items": [
+          {
+            "subject": "server",
+            "status": "unknown"
+          }
+        ]
+      },
+      "raw": "[{\"subject_id\":\"-\",\"subject_name\":\"server\",\"status\":\"unknown\"}]"
+    },
+    "ev_01JDX6V0006": {
+      "id": "ev_01JDX6V0006",
+      "collector": "access.grants@1",
+      "runId": "cr_01JDX6TZ0K",
+      "query": "SELECT id, secret_id, consumer, delivery, granted_by, granted_at, expires_at FROM grants",
+      "source": {
+        "kind": "table",
+        "ref": "vault.db:grants"
+      },
+      "collectedAt": "2026-11-26T03:12:09Z",
+      "staleAfter": "2026-11-27T05:12:09Z",
+      "outcome": "ok",
+      "error": null,
+      "label": "unsigned snapshot",
+      "selfReported": false,
+      "rawSha256": "9f2c05a7b1d03e5c48f6a2b9d17e04c3a58b6d2f91e07c4a3b85d6f12e9c0a7b",
+      "rawSize": 410,
+      "rawMediaType": "application/json",
+      "redactions": [],
+      "facts": {
+        "check": "access.standing_grants",
+        "items": [
+          {
+            "subject": "sales: OPENAI_KEY (fetch)",
+            "status": "gap"
+          },
+          {
+            "subject": "notes: GITHUB_TOKEN (fetch)",
+            "status": "gap"
+          },
+          {
+            "subject": "ops: STRIPE_KEY (fetch)",
+            "status": "gap"
+          },
+          {
+            "subject": "sales: SMTP_PASSWORD (fetch)",
+            "status": "gap"
+          },
+          {
+            "subject": "notes: S3_KEY (fetch)",
+            "status": "gap"
+          }
+        ]
+      },
+      "raw": "[{\"subject_id\":\"vg_7d1\",\"subject_name\":\"sales: OPENAI_KEY (fetch)\",\"status\":\"gap\"},{\"subject_id\":\"vg_8a2\",\"subject_name\":\"notes: GITHUB_TOKEN (fetch)\",\"status\":\"gap\"},{\"subject_id\":\"vg_9b3\",\"subject_name\":\"ops: STRIPE_KEY (fetch)\",\"status\":\"gap\"},{\"subject_id\":\"vg_a04\",\"subject_name\":\"sales: SMTP_PASSWORD (fetch)\",\"status\":\"gap\"},{\"subject_id\":\"vg_b15\",\"subject_name\":\"notes: S3_KEY (fetch)\",\"status\":\"gap\"}]"
+    },
+    "ev_01JDX6V0007": {
+      "id": "ev_01JDX6V0007",
+      "collector": "change.update_verify@1",
+      "runId": "cr_01JDX6TZ0K",
+      "query": "fn change.update_verify::collect()",
+      "source": {
+        "kind": "function",
+        "ref": "collector change.update_verify@1"
+      },
+      "collectedAt": "2026-11-26T03:12:09Z",
+      "staleAfter": "2026-11-27T05:12:09Z",
+      "outcome": "ok",
+      "error": null,
+      "label": "unsigned snapshot",
+      "selfReported": false,
+      "rawSha256": "9f2c06a7b1d03e5c48f6a2b9d17e04c3a58b6d2f91e07c4a3b85d6f12e9c0a7b",
+      "rawSize": 63,
+      "rawMediaType": "application/json",
+      "redactions": [],
+      "facts": {
+        "check": "change.binary_verified",
+        "items": [
+          {
+            "subject": "server",
+            "status": "unknown"
+          }
+        ]
+      },
+      "raw": "[{\"subject_id\":\"-\",\"subject_name\":\"server\",\"status\":\"unknown\"}]"
+    },
+    "ev_01JDX6V0008": {
+      "id": "ev_01JDX6V0008",
+      "collector": "change.packages@1",
+      "runId": "cr_01JDX6TZ0K",
+      "query": "fn change.packages::collect()",
+      "source": {
+        "kind": "function",
+        "ref": "collector change.packages@1"
+      },
+      "collectedAt": "2026-11-26T03:12:09Z",
+      "staleAfter": "2026-11-27T05:12:09Z",
+      "outcome": "ok",
+      "error": null,
+      "label": "unsigned snapshot",
+      "selfReported": false,
+      "rawSha256": "9f2c07a7b1d03e5c48f6a2b9d17e04c3a58b6d2f91e07c4a3b85d6f12e9c0a7b",
+      "rawSize": 63,
+      "rawMediaType": "application/json",
+      "redactions": [],
+      "facts": {
+        "check": "change.signed_packages",
+        "items": [
+          {
+            "subject": "server",
+            "status": "unknown"
+          }
+        ]
+      },
+      "raw": "[{\"subject_id\":\"-\",\"subject_name\":\"server\",\"status\":\"unknown\"}]"
+    },
+    "ev_01JDX6V0009": {
+      "id": "ev_01JDX6V0009",
+      "collector": "change.deploys@1",
+      "runId": "cr_01JDX6TZ0K",
+      "query": "fn change.deploys::collect()",
+      "source": {
+        "kind": "function",
+        "ref": "collector change.deploys@1"
+      },
+      "collectedAt": "2026-11-26T03:12:09Z",
+      "staleAfter": "2026-11-27T05:12:09Z",
+      "outcome": "ok",
+      "error": null,
+      "label": "unsigned snapshot",
+      "selfReported": false,
+      "rawSha256": "9f2c08a7b1d03e5c48f6a2b9d17e04c3a58b6d2f91e07c4a3b85d6f12e9c0a7b",
+      "rawSize": 60,
+      "rawMediaType": "application/json",
+      "redactions": [],
+      "facts": {
+        "check": "change.deploy_chain",
+        "items": [
+          {
+            "subject": "server",
+            "status": "pass"
+          }
+        ]
+      },
+      "raw": "[{\"subject_id\":\"-\",\"subject_name\":\"server\",\"status\":\"pass\"}]"
+    },
+    "ev_01JDX6V0010": {
+      "id": "ev_01JDX6V0010",
+      "collector": "logging.chains@1",
+      "runId": "cr_01JDX6TZ0K",
+      "query": "fn logging.chains::collect()",
+      "source": {
+        "kind": "function",
+        "ref": "collector logging.chains@1"
+      },
+      "collectedAt": "2026-11-26T03:12:09Z",
+      "staleAfter": "2026-11-27T05:12:09Z",
+      "outcome": "ok",
+      "error": null,
+      "label": "unsigned snapshot",
+      "selfReported": false,
+      "rawSha256": "9f2c09a7b1d03e5c48f6a2b9d17e04c3a58b6d2f91e07c4a3b85d6f12e9c0a7b",
+      "rawSize": 143,
+      "rawMediaType": "application/json",
+      "redactions": [],
+      "facts": {
+        "check": "logging.chains_verify",
+        "items": [
+          {
+            "subject": "vault records",
+            "status": "pass"
+          },
+          {
+            "subject": "deploy records",
+            "status": "pass"
+          }
+        ]
+      },
+      "raw": "[{\"subject_id\":\"vault\",\"subject_name\":\"vault records\",\"status\":\"pass\"},{\"subject_id\":\"deploy\",\"subject_name\":\"deploy records\",\"status\":\"pass\"}]"
+    },
+    "ev_01JDX6V0011": {
+      "id": "ev_01JDX6V0011",
+      "collector": "logging.retention@1",
+      "runId": "cr_01JDX6TZ0K",
+      "query": "fn logging.retention::collect()",
+      "source": {
+        "kind": "function",
+        "ref": "collector logging.retention@1"
+      },
+      "collectedAt": "2026-11-26T03:12:09Z",
+      "staleAfter": "2026-11-27T05:12:09Z",
+      "outcome": "ok",
+      "error": null,
+      "label": "unsigned snapshot",
+      "selfReported": false,
+      "rawSha256": "9f2c10a7b1d03e5c48f6a2b9d17e04c3a58b6d2f91e07c4a3b85d6f12e9c0a7b",
+      "rawSize": 289,
+      "rawMediaType": "application/json",
+      "redactions": [],
+      "facts": {
+        "check": "logging.retention",
+        "items": [
+          {
+            "subject": "sign-in history",
+            "status": "gap"
+          },
+          {
+            "subject": "App call records",
+            "status": "gap"
+          },
+          {
+            "subject": "vault records",
+            "status": "pass"
+          },
+          {
+            "subject": "deploy records",
+            "status": "pass"
+          }
+        ]
+      },
+      "raw": "[{\"subject_id\":\"auth\",\"subject_name\":\"sign-in history\",\"status\":\"gap\"},{\"subject_id\":\"app-calls\",\"subject_name\":\"App call records\",\"status\":\"gap\"},{\"subject_id\":\"vault\",\"subject_name\":\"vault records\",\"status\":\"pass\"},{\"subject_id\":\"deploy\",\"subject_name\":\"deploy records\",\"status\":\"pass\"}]"
+    },
+    "ev_01JDX6V0012": {
+      "id": "ev_01JDX6V0012",
+      "collector": "backup.status@1",
+      "runId": "cr_01JDX6TZ0K",
+      "query": "fn backup.status::collect()",
+      "source": {
+        "kind": "function",
+        "ref": "collector backup.status@1"
+      },
+      "collectedAt": "2026-11-26T03:12:09Z",
+      "staleAfter": "2026-11-27T05:12:09Z",
+      "outcome": "ok",
+      "error": null,
+      "label": "unsigned snapshot",
+      "selfReported": false,
+      "rawSha256": "9f2c11a7b1d03e5c48f6a2b9d17e04c3a58b6d2f91e07c4a3b85d6f12e9c0a7b",
+      "rawSize": 63,
+      "rawMediaType": "application/json",
+      "redactions": [],
+      "facts": {
+        "check": "backups.snapshot_fresh",
+        "items": [
+          {
+            "subject": "server",
+            "status": "unknown"
+          }
+        ]
+      },
+      "raw": "[{\"subject_id\":\"-\",\"subject_name\":\"server\",\"status\":\"unknown\"}]"
+    },
+    "ev_01JDX6V0013": {
+      "id": "ev_01JDX6V0013",
+      "collector": "backup.drills@1",
+      "runId": "cr_01JDX6TZ0K",
+      "query": "fn backup.drills::collect()",
+      "source": {
+        "kind": "function",
+        "ref": "collector backup.drills@1"
+      },
+      "collectedAt": "2026-11-26T03:12:09Z",
+      "staleAfter": "2026-11-27T05:12:09Z",
+      "outcome": "ok",
+      "error": null,
+      "label": "unsigned snapshot",
+      "selfReported": false,
+      "rawSha256": "9f2c12a7b1d03e5c48f6a2b9d17e04c3a58b6d2f91e07c4a3b85d6f12e9c0a7b",
+      "rawSize": 63,
+      "rawMediaType": "application/json",
+      "redactions": [],
+      "facts": {
+        "check": "backups.restore_drill",
+        "items": [
+          {
+            "subject": "server",
+            "status": "unknown"
+          }
+        ]
+      },
+      "raw": "[{\"subject_id\":\"-\",\"subject_name\":\"server\",\"status\":\"unknown\"}]"
+    },
+    "ev_01JDX6V0014": {
+      "id": "ev_01JDX6V0014",
+      "collector": "patch.k2_version@1",
+      "runId": "cr_01JDX6TZ0K",
+      "query": "fn patch.k2_version::collect()",
+      "source": {
+        "kind": "function",
+        "ref": "collector patch.k2_version@1"
+      },
+      "collectedAt": "2026-11-26T03:12:09Z",
+      "staleAfter": "2026-11-27T05:12:09Z",
+      "outcome": "ok",
+      "error": null,
+      "label": "unsigned snapshot",
+      "selfReported": false,
+      "rawSha256": "9f2c13a7b1d03e5c48f6a2b9d17e04c3a58b6d2f91e07c4a3b85d6f12e9c0a7b",
+      "rawSize": 60,
+      "rawMediaType": "application/json",
+      "redactions": [],
+      "facts": {
+        "check": "patching.k2_version",
+        "items": [
+          {
+            "subject": "server",
+            "status": "pass"
+          }
+        ]
+      },
+      "raw": "[{\"subject_id\":\"-\",\"subject_name\":\"server\",\"status\":\"pass\"}]"
+    },
+    "ev_01JDX6V0015": {
+      "id": "ev_01JDX6V0015",
+      "collector": "patch.os@1",
+      "runId": "cr_01JDX6TZ0K",
+      "query": "fn patch.os::collect()",
+      "source": {
+        "kind": "function",
+        "ref": "collector patch.os@1"
+      },
+      "collectedAt": "2026-11-26T03:12:09Z",
+      "staleAfter": "2026-11-27T05:12:09Z",
+      "outcome": "ok",
+      "error": null,
+      "label": "unsigned snapshot",
+      "selfReported": false,
+      "rawSha256": "9f2c14a7b1d03e5c48f6a2b9d17e04c3a58b6d2f91e07c4a3b85d6f12e9c0a7b",
+      "rawSize": 63,
+      "rawMediaType": "application/json",
+      "redactions": [],
+      "facts": {
+        "check": "patching.os_updates",
+        "items": [
+          {
+            "subject": "server",
+            "status": "unknown"
+          }
+        ]
+      },
+      "raw": "[{\"subject_id\":\"-\",\"subject_name\":\"server\",\"status\":\"unknown\"}]"
+    },
+    "ev_01JDX6V0016": {
+      "id": "ev_01JDX6V0016",
+      "collector": "net.tls@1",
+      "runId": "cr_01JDX6TZ0K",
+      "query": "fn net.tls::collect()",
+      "source": {
+        "kind": "function",
+        "ref": "collector net.tls@1"
+      },
+      "collectedAt": "2026-11-26T03:12:09Z",
+      "staleAfter": "2026-11-27T05:12:09Z",
+      "outcome": "ok",
+      "error": null,
+      "label": "unsigned snapshot",
+      "selfReported": false,
+      "rawSha256": "9f2c15a7b1d03e5c48f6a2b9d17e04c3a58b6d2f91e07c4a3b85d6f12e9c0a7b",
+      "rawSize": 60,
+      "rawMediaType": "application/json",
+      "redactions": [],
+      "facts": {
+        "check": "encryption.connect_tls",
+        "items": [
+          {
+            "subject": "server",
+            "status": "pass"
+          }
+        ]
+      },
+      "raw": "[{\"subject_id\":\"-\",\"subject_name\":\"server\",\"status\":\"pass\"}]"
+    },
+    "ev_01JDX6V0017": {
+      "id": "ev_01JDX6V0017",
+      "collector": "net.lan_mode@1",
+      "runId": "cr_01JDX6TZ0K",
+      "query": "fn net.lan_mode::collect()",
+      "source": {
+        "kind": "function",
+        "ref": "collector net.lan_mode@1"
+      },
+      "collectedAt": "2026-11-26T03:12:09Z",
+      "staleAfter": "2026-11-27T05:12:09Z",
+      "outcome": "ok",
+      "error": null,
+      "label": "unsigned snapshot",
+      "selfReported": false,
+      "rawSha256": "9f2c16a7b1d03e5c48f6a2b9d17e04c3a58b6d2f91e07c4a3b85d6f12e9c0a7b",
+      "rawSize": 59,
+      "rawMediaType": "application/json",
+      "redactions": [],
+      "facts": {
+        "check": "encryption.lan_http",
+        "items": [
+          {
+            "subject": "server",
+            "status": "gap"
+          }
+        ]
+      },
+      "raw": "[{\"subject_id\":\"-\",\"subject_name\":\"server\",\"status\":\"gap\"}]"
+    },
+    "ev_01JDX6V0018": {
+      "id": "ev_01JDX6V0018",
+      "collector": "host.disk_encryption@1",
+      "runId": "cr_01JDX6TZ0K",
+      "query": "fn host.disk_encryption::collect()",
+      "source": {
+        "kind": "function",
+        "ref": "collector host.disk_encryption@1"
+      },
+      "collectedAt": "2026-11-26T03:12:09Z",
+      "staleAfter": "2026-11-27T05:12:09Z",
+      "outcome": "ok",
+      "error": null,
+      "label": "unsigned snapshot",
+      "selfReported": false,
+      "rawSha256": "9f2c17a7b1d03e5c48f6a2b9d17e04c3a58b6d2f91e07c4a3b85d6f12e9c0a7b",
+      "rawSize": 63,
+      "rawMediaType": "application/json",
+      "redactions": [],
+      "facts": {
+        "check": "encryption.disk",
+        "items": [
+          {
+            "subject": "server",
+            "status": "unknown"
+          }
+        ]
+      },
+      "raw": "[{\"subject_id\":\"-\",\"subject_name\":\"server\",\"status\":\"unknown\"}]"
+    },
+    "ev_01JDX6V0019": {
+      "id": "ev_01JDX6V0019",
+      "collector": "vault.config@1",
+      "runId": "cr_01JDX6TZ0K",
+      "query": "fn vault.config::collect()",
+      "source": {
+        "kind": "function",
+        "ref": "collector vault.config@1"
+      },
+      "collectedAt": "2026-11-26T03:12:09Z",
+      "staleAfter": "2026-11-27T05:12:09Z",
+      "outcome": "ok",
+      "error": null,
+      "label": "unsigned snapshot",
+      "selfReported": false,
+      "rawSha256": "9f2c18a7b1d03e5c48f6a2b9d17e04c3a58b6d2f91e07c4a3b85d6f12e9c0a7b",
+      "rawSize": 60,
+      "rawMediaType": "application/json",
+      "redactions": [],
+      "facts": {
+        "check": "encryption.vault_kek",
+        "items": [
+          {
+            "subject": "server",
+            "status": "pass"
+          }
+        ]
+      },
+      "raw": "[{\"subject_id\":\"-\",\"subject_name\":\"server\",\"status\":\"pass\"}]"
+    },
+    "ev_01JDX6V0020": {
+      "id": "ev_01JDX6V0020",
+      "collector": "avail.capacity@1",
+      "runId": "cr_01JDX6TZ0K",
+      "query": "fn avail.capacity::collect()",
+      "source": {
+        "kind": "function",
+        "ref": "collector avail.capacity@1"
+      },
+      "collectedAt": "2026-11-26T03:12:09Z",
+      "staleAfter": "2026-11-27T05:12:09Z",
+      "outcome": "ok",
+      "error": null,
+      "label": "unsigned snapshot",
+      "selfReported": false,
+      "rawSha256": "9f2c19a7b1d03e5c48f6a2b9d17e04c3a58b6d2f91e07c4a3b85d6f12e9c0a7b",
+      "rawSize": 60,
+      "rawMediaType": "application/json",
+      "redactions": [],
+      "facts": {
+        "check": "availability.disk_free",
+        "items": [
+          {
+            "subject": "server",
+            "status": "pass"
+          }
+        ]
+      },
+      "raw": "[{\"subject_id\":\"-\",\"subject_name\":\"server\",\"status\":\"pass\"}]"
+    },
+    "ev_01JDX6V0021": {
+      "id": "ev_01JDX6V0021",
+      "collector": "avail.uptime@1",
+      "runId": "cr_01JDX6TZ0K",
+      "query": "fn avail.uptime::collect()",
+      "source": {
+        "kind": "function",
+        "ref": "collector avail.uptime@1"
+      },
+      "collectedAt": "2026-11-26T03:12:09Z",
+      "staleAfter": "2026-11-27T05:12:09Z",
+      "outcome": "ok",
+      "error": null,
+      "label": "unsigned snapshot",
+      "selfReported": false,
+      "rawSha256": "9f2c20a7b1d03e5c48f6a2b9d17e04c3a58b6d2f91e07c4a3b85d6f12e9c0a7b",
+      "rawSize": 63,
+      "rawMediaType": "application/json",
+      "redactions": [],
+      "facts": {
+        "check": "availability.uptime",
+        "items": [
+          {
+            "subject": "server",
+            "status": "unknown"
+          }
+        ]
+      },
+      "raw": "[{\"subject_id\":\"-\",\"subject_name\":\"server\",\"status\":\"unknown\"}]"
+    },
+    "ev_01JDX6V0022": {
+      "id": "ev_01JDX6V0022",
+      "collector": "agents.isolation@1",
+      "runId": "cr_01JDX6TZ0K",
+      "query": "fn agents.isolation::collect()",
+      "source": {
+        "kind": "function",
+        "ref": "collector agents.isolation@1"
+      },
+      "collectedAt": "2026-11-26T03:12:09Z",
+      "staleAfter": "2026-11-27T05:12:09Z",
+      "outcome": "ok",
+      "error": null,
+      "label": "unsigned snapshot",
+      "selfReported": false,
+      "rawSha256": "9f2c21a7b1d03e5c48f6a2b9d17e04c3a58b6d2f91e07c4a3b85d6f12e9c0a7b",
+      "rawSize": 193,
+      "rawMediaType": "application/json",
+      "redactions": [],
+      "facts": {
+        "check": "agents.isolation",
+        "items": [
+          {
+            "subject": "sales",
+            "status": "gap"
+          },
+          {
+            "subject": "notes",
+            "status": "gap"
+          },
+          {
+            "subject": "ops",
+            "status": "unknown"
+          }
+        ]
+      },
+      "raw": "[{\"subject_id\":\"ws_sales\",\"subject_name\":\"sales\",\"status\":\"gap\"},{\"subject_id\":\"ws_notes\",\"subject_name\":\"notes\",\"status\":\"gap\"},{\"subject_id\":\"ws_ops\",\"subject_name\":\"ops\",\"status\":\"unknown\"}]"
+    },
+    "ev_01JDX6VA11": {
+      "id": "ev_01JDX6VA11",
+      "collector": "agents.register@1",
+      "runId": "cr_01JDX6TZ0K",
+      "query": "SELECT m.workspace_id, i.id, i.actor, i.on_behalf_of, i.created_at FROM agent_instance_members m JOIN agent_instances i ON i.id = m.instance_id WHERE m.status = 'live'",
+      "source": {
+        "kind": "table",
+        "ref": "k2.db:agent_instance_members, agent_instances"
+      },
+      "collectedAt": "2026-11-26T03:12:09Z",
+      "staleAfter": "2026-11-27T05:12:09Z",
+      "outcome": "ok",
+      "error": null,
+      "label": "unsigned snapshot",
+      "selfReported": true,
+      "rawSha256": "9f2c22a7b1d03e5c48f6a2b9d17e04c3a58b6d2f91e07c4a3b85d6f12e9c0a7b",
+      "rawSize": 195,
+      "rawMediaType": "application/json",
+      "redactions": [],
+      "facts": {
+        "check": "agents.named_principal",
+        "items": [
+          {
+            "subject": "sales",
+            "status": "unknown"
+          },
+          {
+            "subject": "notes",
+            "status": "pass"
+          },
+          {
+            "subject": "ops",
+            "status": "pass"
+          }
+        ]
+      },
+      "raw": "[{\"subject_id\":\"ws_sales\",\"subject_name\":\"sales\",\"status\":\"unknown\"},{\"subject_id\":\"ws_notes\",\"subject_name\":\"notes\",\"status\":\"pass\"},{\"subject_id\":\"ws_ops\",\"subject_name\":\"ops\",\"status\":\"pass\"}]"
+    },
+    "ev_01JDX6V0024": {
+      "id": "ev_01JDX6V0024",
+      "collector": "vault.plaintext_scan@1",
+      "runId": "cr_01JDX6TZ0K",
+      "query": "fn vault.plaintext_scan::collect()",
+      "source": {
+        "kind": "function",
+        "ref": "collector vault.plaintext_scan@1"
+      },
+      "collectedAt": "2026-11-26T03:12:09Z",
+      "staleAfter": "2026-11-27T05:12:09Z",
+      "outcome": "ok",
+      "error": null,
+      "label": "unsigned snapshot",
+      "selfReported": false,
+      "rawSha256": "9f2c23a7b1d03e5c48f6a2b9d17e04c3a58b6d2f91e07c4a3b85d6f12e9c0a7b",
+      "rawSize": 191,
+      "rawMediaType": "application/json",
+      "redactions": [],
+      "facts": {
+        "check": "agents.no_plaintext_secrets",
+        "items": [
+          {
+            "subject": "sales",
+            "status": "pass"
+          },
+          {
+            "subject": "notes",
+            "status": "gap"
+          },
+          {
+            "subject": "ops",
+            "status": "pass"
+          }
+        ]
+      },
+      "raw": "[{\"subject_id\":\"ws_sales\",\"subject_name\":\"sales\",\"status\":\"pass\"},{\"subject_id\":\"ws_notes\",\"subject_name\":\"notes\",\"status\":\"gap\"},{\"subject_id\":\"ws_ops\",\"subject_name\":\"ops\",\"status\":\"pass\"}]"
+    },
+    "ev_01JDX6V0025": {
+      "id": "ev_01JDX6V0025",
+      "collector": "agents.privilege@1",
+      "runId": "cr_01JDX6TZ0K",
+      "query": "fn agents.privilege::collect()",
+      "source": {
+        "kind": "function",
+        "ref": "collector agents.privilege@1"
+      },
+      "collectedAt": "2026-11-26T03:12:09Z",
+      "staleAfter": "2026-11-27T05:12:09Z",
+      "outcome": "ok",
+      "error": null,
+      "label": "unsigned snapshot",
+      "selfReported": false,
+      "rawSha256": "9f2c24a7b1d03e5c48f6a2b9d17e04c3a58b6d2f91e07c4a3b85d6f12e9c0a7b",
+      "rawSize": 266,
+      "rawMediaType": "application/json",
+      "redactions": [],
+      "facts": {
+        "check": "agents.no_owner_token_or_sudo",
+        "items": [
+          {
+            "subject": "sales",
+            "status": "gap"
+          },
+          {
+            "subject": "notes",
+            "status": "gap"
+          },
+          {
+            "subject": "ops",
+            "status": "unknown"
+          },
+          {
+            "subject": "server (daemon user)",
+            "status": "pass"
+          }
+        ]
+      },
+      "raw": "[{\"subject_id\":\"ws_sales\",\"subject_name\":\"sales\",\"status\":\"gap\"},{\"subject_id\":\"ws_notes\",\"subject_name\":\"notes\",\"status\":\"gap\"},{\"subject_id\":\"ws_ops\",\"subject_name\":\"ops\",\"status\":\"unknown\"},{\"subject_id\":\"-\",\"subject_name\":\"server (daemon user)\",\"status\":\"pass\"}]"
+    },
+    "ev_01JDX6V0026": {
+      "id": "ev_01JDX6V0026",
+      "collector": "agents.behaviour@1",
+      "runId": "cr_01JDX6TZ0K",
+      "query": "fn agents.behaviour::collect()",
+      "source": {
+        "kind": "function",
+        "ref": "collector agents.behaviour@1"
+      },
+      "collectedAt": "2026-11-26T03:12:09Z",
+      "staleAfter": "2026-11-27T05:12:09Z",
+      "outcome": "ok",
+      "error": null,
+      "label": "unsigned snapshot",
+      "selfReported": false,
+      "rawSha256": "9f2c25a7b1d03e5c48f6a2b9d17e04c3a58b6d2f91e07c4a3b85d6f12e9c0a7b",
+      "rawSize": 63,
+      "rawMediaType": "application/json",
+      "redactions": [],
+      "facts": {
+        "check": "agents.sensitive_approved",
+        "items": [
+          {
+            "subject": "server",
+            "status": "unknown"
+          }
+        ]
+      },
+      "raw": "[{\"subject_id\":\"-\",\"subject_name\":\"server\",\"status\":\"unknown\"}]"
+    },
+    "ev_01JDX6V0027": {
+      "id": "ev_01JDX6V0027",
+      "collector": "agents.behaviour@1",
+      "runId": "cr_01JDX6TZ0K",
+      "query": "fn agents.behaviour::collect()",
+      "source": {
+        "kind": "function",
+        "ref": "collector agents.behaviour@1"
+      },
+      "collectedAt": "2026-11-26T03:12:09Z",
+      "staleAfter": "2026-11-27T05:12:09Z",
+      "outcome": "ok",
+      "error": null,
+      "label": "unsigned snapshot",
+      "selfReported": false,
+      "rawSha256": "9f2c26a7b1d03e5c48f6a2b9d17e04c3a58b6d2f91e07c4a3b85d6f12e9c0a7b",
+      "rawSize": 69,
+      "rawMediaType": "application/json",
+      "redactions": [],
+      "facts": {
+        "check": "agents.elevated_approved",
+        "items": [
+          {
+            "subject": "sales",
+            "status": "unknown"
+          }
+        ]
+      },
+      "raw": "[{\"subject_id\":\"ws_sales\",\"subject_name\":\"sales\",\"status\":\"unknown\"}]"
+    },
+    "ev_01JDX6V0028": {
+      "id": "ev_01JDX6V0028",
+      "collector": "agents.built_tools@1",
+      "runId": "cr_01JDX6TZ0K",
+      "query": "fn agents.built_tools::collect()",
+      "source": {
+        "kind": "function",
+        "ref": "collector agents.built_tools@1"
+      },
+      "collectedAt": "2026-11-26T03:12:09Z",
+      "staleAfter": "2026-11-27T05:12:09Z",
+      "outcome": "ok",
+      "error": null,
+      "label": "unsigned snapshot",
+      "selfReported": false,
+      "rawSha256": "9f2c27a7b1d03e5c48f6a2b9d17e04c3a58b6d2f91e07c4a3b85d6f12e9c0a7b",
+      "rawSize": 305,
+      "rawMediaType": "application/json",
+      "redactions": [],
+      "facts": {
+        "check": "agents.built_tools_inventory",
+        "items": [
+          {
+            "subject": "invoices (App)",
+            "status": "pass"
+          },
+          {
+            "subject": "crm-sync (job)",
+            "status": "pass"
+          },
+          {
+            "subject": "notes-site (App)",
+            "status": "pass"
+          },
+          {
+            "subject": "uptime-ping (heartbeat)",
+            "status": "pass"
+          }
+        ]
+      },
+      "raw": "[{\"subject_id\":\"app_inv\",\"subject_name\":\"invoices (App)\",\"status\":\"pass\"},{\"subject_id\":\"app_crm\",\"subject_name\":\"crm-sync (job)\",\"status\":\"pass\"},{\"subject_id\":\"app_wiki\",\"subject_name\":\"notes-site (App)\",\"status\":\"pass\"},{\"subject_id\":\"app_mon\",\"subject_name\":\"uptime-ping (heartbeat)\",\"status\":\"pass\"}]"
+    },
+    "ev_01JDX6V0029": {
+      "id": "ev_01JDX6V0029",
+      "collector": "agents.built_tools@1",
+      "runId": "cr_01JDX6TZ0K",
+      "query": "fn agents.built_tools::collect()",
+      "source": {
+        "kind": "function",
+        "ref": "collector agents.built_tools@1"
+      },
+      "collectedAt": "2026-11-26T03:12:09Z",
+      "staleAfter": "2026-11-27T05:12:09Z",
+      "outcome": "ok",
+      "error": null,
+      "label": "unsigned snapshot",
+      "selfReported": false,
+      "rawSha256": "9f2c28a7b1d03e5c48f6a2b9d17e04c3a58b6d2f91e07c4a3b85d6f12e9c0a7b",
+      "rawSize": 77,
+      "rawMediaType": "application/json",
+      "redactions": [],
+      "facts": {
+        "check": "agents.built_versions_approved",
+        "items": [
+          {
+            "subject": "invoices (App)",
+            "status": "unknown"
+          }
+        ]
+      },
+      "raw": "[{\"subject_id\":\"app_inv\",\"subject_name\":\"invoices (App)\",\"status\":\"unknown\"}]"
+    },
+    "ev_01JDX6V0030": {
+      "id": "ev_01JDX6V0030",
+      "collector": "agents.built_tools@1",
+      "runId": "cr_01JDX6TZ0K",
+      "query": "fn agents.built_tools::collect()",
+      "source": {
+        "kind": "function",
+        "ref": "collector agents.built_tools@1"
+      },
+      "collectedAt": "2026-11-26T03:12:09Z",
+      "staleAfter": "2026-11-27T05:12:09Z",
+      "outcome": "ok",
+      "error": null,
+      "label": "unsigned snapshot",
+      "selfReported": false,
+      "rawSha256": "9f2c29a7b1d03e5c48f6a2b9d17e04c3a58b6d2f91e07c4a3b85d6f12e9c0a7b",
+      "rawSize": 73,
+      "rawMediaType": "application/json",
+      "redactions": [],
+      "facts": {
+        "check": "agents.built_tools_access",
+        "items": [
+          {
+            "subject": "crm-sync (job)",
+            "status": "gap"
+          }
+        ]
+      },
+      "raw": "[{\"subject_id\":\"app_crm\",\"subject_name\":\"crm-sync (job)\",\"status\":\"gap\"}]"
+    },
+    "ev_01JDX6V0031": {
+      "id": "ev_01JDX6V0031",
+      "collector": "vendors.register@1",
+      "runId": "cr_01JDX6TZ0K",
+      "query": "fn vendors.register::collect()",
+      "source": {
+        "kind": "function",
+        "ref": "collector vendors.register@1"
+      },
+      "collectedAt": "2026-11-26T03:12:09Z",
+      "staleAfter": "2026-11-27T05:12:09Z",
+      "outcome": "ok",
+      "error": null,
+      "label": "unsigned snapshot",
+      "selfReported": false,
+      "rawSha256": "9f2c30a7b1d03e5c48f6a2b9d17e04c3a58b6d2f91e07c4a3b85d6f12e9c0a7b",
+      "rawSize": 133,
+      "rawMediaType": "application/json",
+      "redactions": [],
+      "facts": {
+        "check": "vendors.register",
+        "items": [
+          {
+            "subject": "claude",
+            "status": "unknown"
+          },
+          {
+            "subject": "codex",
+            "status": "unknown"
+          }
+        ]
+      },
+      "raw": "[{\"subject_id\":\"claude\",\"subject_name\":\"claude\",\"status\":\"unknown\"},{\"subject_id\":\"codex\",\"subject_name\":\"codex\",\"status\":\"unknown\"}]"
+    }
+  },
+  "onDemand": {
+    "server": "server-01",
+    "serverId": "3f9a0c7d21b84e65",
+    "asOf": "2026-11-26T03:14:40Z",
+    "banner": "Readiness view. A SOC 2 report is issued only by an independent CPA firm. 'Pass' means evidence was found when this check last ran; it is not an audit opinion.",
+    "enabled": false,
+    "viewer": {
+      "role": "owner",
+      "scope": "server"
+    },
+    "ownerSplit": "self",
+    "lastRun": {
+      "runId": "cr_01JDX8ODEM",
+      "trigger": "manual",
+      "state": "ok",
+      "startedAt": "2026-11-26T03:12:00Z",
+      "finishedAt": "2026-11-26T03:14:31Z",
+      "collectorsOk": 24,
+      "collectorsFailed": 0,
+      "collectorsTotal": 24,
+      "failedCollectors": [],
+      "warnings": [],
+      "persisted": false
+    },
+    "summary": {
+      "pass": 9,
+      "gap": 7,
+      "unknown": 15
+    },
+    "areas": [
+      {
+        "area": "access",
+        "title": "Access",
+        "status": "gap",
+        "why": "5 standing grants have no expiry or review",
+        "counts": {
+          "pass": 2,
+          "gap": 1,
+          "unknown": 3
+        },
+        "checks": [
+          {
+            "id": "access.named_logins",
+            "area": "access",
+            "group": null,
+            "title": "Each person has their own login",
+            "status": "pass",
+            "reason": "Each enabled login belongs to one person. Owner: alex. Admin: sam.",
+            "fix": null,
+            "ownerLabel": "platform",
+            "criteria": [
+              "CC6.1",
+              "CC1.3"
+            ],
+            "evidenceId": "ev_01JDX6V0001",
+            "relatedEvidenceIds": [],
+            "collectedAt": "2026-11-26T03:12:04Z",
+            "collector": "access.users@1",
+            "staleAfter": "2026-11-27T05:12:04Z",
+            "selfReported": false,
+            "label": "unsigned snapshot",
+            "items": [
+              {
+                "subjectKind": "login",
+                "subjectId": "u_alex",
+                "subjectName": "alex",
+                "status": "pass",
+                "reason": "Owner, enabled.",
+                "selfReported": false
+              },
+              {
+                "subjectKind": "login",
+                "subjectId": "u_sam",
+                "subjectName": "sam",
+                "status": "pass",
+                "reason": "Admin, enabled.",
+                "selfReported": false
+              },
+              {
+                "subjectKind": "login",
+                "subjectId": "u_dana",
+                "subjectName": "dana",
+                "status": "pass",
+                "reason": "Member, enabled.",
+                "selfReported": false
+              }
+            ]
+          },
+          {
+            "id": "access.mfa_admins",
+            "area": "access",
+            "group": null,
+            "title": "Owners and Admins sign in with MFA",
+            "status": "unknown",
+            "reason": "MFA isn't available on this build.",
+            "fix": null,
+            "ownerLabel": "platform",
+            "criteria": [
+              "CC6.1"
+            ],
+            "evidenceId": "ev_01JDX6V0002",
+            "relatedEvidenceIds": [],
+            "collectedAt": "2026-11-26T03:12:04Z",
+            "collector": "access.mfa@1",
+            "staleAfter": "2026-11-27T05:12:04Z",
+            "selfReported": false,
+            "label": "unsigned snapshot",
+            "items": [
+              {
+                "subjectKind": "server",
+                "subjectId": "-",
+                "subjectName": "server",
+                "status": "unknown",
+                "reason": "MFA isn't available on this build.",
+                "selfReported": false
+              }
+            ]
+          },
+          {
+            "id": "access.sso",
+            "area": "access",
+            "group": null,
+            "title": "Sign-in can use your identity provider",
+            "status": "unknown",
+            "reason": "Single sign-on isn't available on this build.",
+            "fix": null,
+            "ownerLabel": "platform",
+            "criteria": [
+              "CC6.1"
+            ],
+            "evidenceId": "ev_01JDX6V0003",
+            "relatedEvidenceIds": [],
+            "collectedAt": "2026-11-26T03:12:04Z",
+            "collector": "access.sso@1",
+            "staleAfter": "2026-11-27T05:12:04Z",
+            "selfReported": false,
+            "label": "unsigned snapshot",
+            "items": [
+              {
+                "subjectKind": "server",
+                "subjectId": "-",
+                "subjectName": "server",
+                "status": "unknown",
+                "reason": "Single sign-on isn't available on this build.",
+                "selfReported": false
+              }
+            ]
+          },
+          {
+            "id": "access.lockout_password",
+            "area": "access",
+            "group": null,
+            "title": "Sign-in locks after repeated failures",
+            "status": "pass",
+            "reason": "Sign-in locks after 5 failures; passwords need at least 12 characters.",
+            "fix": null,
+            "ownerLabel": "platform",
+            "criteria": [
+              "CC6.1"
+            ],
+            "evidenceId": "ev_01JDX6V0004",
+            "relatedEvidenceIds": [],
+            "collectedAt": "2026-11-26T03:12:04Z",
+            "collector": "access.auth_policy@1",
+            "staleAfter": "2026-11-27T05:12:04Z",
+            "selfReported": false,
+            "label": "unsigned snapshot",
+            "items": [
+              {
+                "subjectKind": "server",
+                "subjectId": "-",
+                "subjectName": "server",
+                "status": "pass",
+                "reason": "Lockout after 5 failures; minimum length 12.",
+                "selfReported": false
+              }
+            ]
+          },
+          {
+            "id": "access.login_log_complete",
+            "area": "access",
+            "group": null,
+            "title": "Login history is complete",
+            "status": "unknown",
+            "reason": "Login history can't be shown as complete: the log rotates and drops old records.",
+            "fix": null,
+            "ownerLabel": "platform",
+            "criteria": [
+              "CC6.2"
+            ],
+            "evidenceId": "ev_01JDX6V0005",
+            "relatedEvidenceIds": [],
+            "collectedAt": "2026-11-26T03:12:04Z",
+            "collector": "access.user_events@1",
+            "staleAfter": "2026-11-27T05:12:04Z",
+            "selfReported": false,
+            "label": "unsigned snapshot",
+            "items": [
+              {
+                "subjectKind": "server",
+                "subjectId": "-",
+                "subjectName": "server",
+                "status": "unknown",
+                "reason": "Login history can't be shown as complete: the log rotates and drops old records.",
+                "selfReported": false
+              }
+            ]
+          },
+          {
+            "id": "access.standing_grants",
+            "area": "access",
+            "group": null,
+            "title": "Standing grants have an expiry or a review",
+            "status": "gap",
+            "reason": "5 standing grants have no expiry or review on record. Oldest: 2026-08-14, vault grant to sales, granted by login:alex.",
+            "fix": "Review each standing grant in Settings → Agents and turn off what isn't needed. These grants have no expiry or review date.",
+            "ownerLabel": "platform",
+            "criteria": [
+              "CC6.3"
+            ],
+            "evidenceId": "ev_01JDX6V0006",
+            "relatedEvidenceIds": [],
+            "collectedAt": "2026-11-26T03:12:04Z",
+            "collector": "access.grants@1",
+            "staleAfter": "2026-11-27T05:12:04Z",
+            "selfReported": false,
+            "label": "unsigned snapshot",
+            "items": [
+              {
+                "subjectKind": "grant",
+                "subjectId": "vg_7d1",
+                "subjectName": "sales: OPENAI_KEY (fetch)",
+                "status": "gap",
+                "reason": "No expiry. Granted 2026-08-14 by login:alex.",
+                "selfReported": false
+              },
+              {
+                "subjectKind": "grant",
+                "subjectId": "vg_8a2",
+                "subjectName": "notes: GITHUB_TOKEN (fetch)",
+                "status": "gap",
+                "reason": "No expiry. Granted 2026-09-02 by login:alex.",
+                "selfReported": false
+              },
+              {
+                "subjectKind": "grant",
+                "subjectId": "vg_9b3",
+                "subjectName": "ops: STRIPE_KEY (fetch)",
+                "status": "gap",
+                "reason": "No expiry. Granted 2026-09-20 by login:alex.",
+                "selfReported": false
+              },
+              {
+                "subjectKind": "grant",
+                "subjectId": "vg_a04",
+                "subjectName": "sales: SMTP_PASSWORD (fetch)",
+                "status": "gap",
+                "reason": "No expiry. Granted 2026-10-11 by login:alex.",
+                "selfReported": false
+              },
+              {
+                "subjectKind": "grant",
+                "subjectId": "vg_b15",
+                "subjectName": "notes: S3_KEY (fetch)",
+                "status": "gap",
+                "reason": "No expiry. Granted 2026-11-03 by login:alex.",
+                "selfReported": false
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "area": "change",
+        "title": "Change",
+        "status": "unknown",
+        "why": "No signature check on record for this version.",
+        "counts": {
+          "pass": 1,
+          "gap": 0,
+          "unknown": 2
+        },
+        "checks": [
+          {
+            "id": "change.binary_verified",
+            "area": "change",
+            "group": null,
+            "title": "Installed version passed its signature check",
+            "status": "unknown",
+            "reason": "No signature check on record for this version.",
+            "fix": null,
+            "ownerLabel": "platform",
+            "criteria": [
+              "CC8.1"
+            ],
+            "evidenceId": "ev_01JDX6V0007",
+            "relatedEvidenceIds": [],
+            "collectedAt": "2026-11-26T03:12:04Z",
+            "collector": "change.update_verify@1",
+            "staleAfter": "2026-11-27T05:12:04Z",
+            "selfReported": false,
+            "label": "unsigned snapshot",
+            "items": [
+              {
+                "subjectKind": "server",
+                "subjectId": "-",
+                "subjectName": "server",
+                "status": "unknown",
+                "reason": "No signature check on record for this version.",
+                "selfReported": false
+              }
+            ]
+          },
+          {
+            "id": "change.signed_packages",
+            "area": "change",
+            "group": null,
+            "title": "Installed packages are signed",
+            "status": "unknown",
+            "reason": "Package signatures can't be read on this host.",
+            "fix": null,
+            "ownerLabel": "platform",
+            "criteria": [
+              "CC8.1"
+            ],
+            "evidenceId": "ev_01JDX6V0008",
+            "relatedEvidenceIds": [],
+            "collectedAt": "2026-11-26T03:12:04Z",
+            "collector": "change.packages@1",
+            "staleAfter": "2026-11-27T05:12:04Z",
+            "selfReported": false,
+            "label": "unsigned snapshot",
+            "items": [
+              {
+                "subjectKind": "server",
+                "subjectId": "-",
+                "subjectName": "server",
+                "status": "unknown",
+                "reason": "Package signatures can't be read on this host.",
+                "selfReported": false
+              }
+            ]
+          },
+          {
+            "id": "change.deploy_chain",
+            "area": "change",
+            "group": null,
+            "title": "Deploy record is unbroken",
+            "status": "pass",
+            "reason": "212 records verify.",
+            "fix": null,
+            "ownerLabel": "platform",
+            "criteria": [
+              "CC8.1"
+            ],
+            "evidenceId": "ev_01JDX6V0009",
+            "relatedEvidenceIds": [],
+            "collectedAt": "2026-11-26T03:12:04Z",
+            "collector": "change.deploys@1",
+            "staleAfter": "2026-11-27T05:12:04Z",
+            "selfReported": false,
+            "label": "unsigned snapshot",
+            "items": [
+              {
+                "subjectKind": "server",
+                "subjectId": "-",
+                "subjectName": "server",
+                "status": "pass",
+                "reason": "212 records verify.",
+                "selfReported": false
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "area": "logging",
+        "title": "Logging",
+        "status": "gap",
+        "why": "Sign-in history and App call records are kept for less than 365 days.",
+        "counts": {
+          "pass": 1,
+          "gap": 1,
+          "unknown": 0
+        },
+        "checks": [
+          {
+            "id": "logging.chains_verify",
+            "area": "logging",
+            "group": null,
+            "title": "Tamper-evident records verify",
+            "status": "pass",
+            "reason": "Vault and deploy records verify end to end.",
+            "fix": null,
+            "ownerLabel": "platform",
+            "criteria": [
+              "CC7.2"
+            ],
+            "evidenceId": "ev_01JDX6V0010",
+            "relatedEvidenceIds": [],
+            "collectedAt": "2026-11-26T03:12:04Z",
+            "collector": "logging.chains@1",
+            "staleAfter": "2026-11-27T05:12:04Z",
+            "selfReported": false,
+            "label": "unsigned snapshot",
+            "items": [
+              {
+                "subjectKind": "store",
+                "subjectId": "vault",
+                "subjectName": "vault records",
+                "status": "pass",
+                "reason": "1,804 records verify.",
+                "selfReported": false
+              },
+              {
+                "subjectKind": "store",
+                "subjectId": "deploy",
+                "subjectName": "deploy records",
+                "status": "pass",
+                "reason": "212 records verify.",
+                "selfReported": false
+              }
+            ]
+          },
+          {
+            "id": "logging.retention",
+            "area": "logging",
+            "group": null,
+            "title": "Records are kept for the retention target",
+            "status": "gap",
+            "reason": "Sign-in history and App call records are kept for less than 365 days.",
+            "fix": "Keep sign-in history and App call records for at least 365 days: copy them to long-term storage.",
+            "ownerLabel": "platform",
+            "criteria": [
+              "CC7.2",
+              "CC4.1"
+            ],
+            "evidenceId": "ev_01JDX6V0011",
+            "relatedEvidenceIds": [],
+            "collectedAt": "2026-11-26T03:12:04Z",
+            "collector": "logging.retention@1",
+            "staleAfter": "2026-11-27T05:12:04Z",
+            "selfReported": false,
+            "label": "unsigned snapshot",
+            "items": [
+              {
+                "subjectKind": "store",
+                "subjectId": "auth",
+                "subjectName": "sign-in history",
+                "status": "gap",
+                "reason": "Rotates at 5 MiB; the oldest record is from 2026-10-02.",
+                "selfReported": false
+              },
+              {
+                "subjectKind": "store",
+                "subjectId": "app-calls",
+                "subjectName": "App call records",
+                "status": "gap",
+                "reason": "Calls are kept 30 days.",
+                "selfReported": false
+              },
+              {
+                "subjectKind": "store",
+                "subjectId": "vault",
+                "subjectName": "vault records",
+                "status": "pass",
+                "reason": "Kept for good.",
+                "selfReported": false
+              },
+              {
+                "subjectKind": "store",
+                "subjectId": "deploy",
+                "subjectName": "deploy records",
+                "status": "pass",
+                "reason": "Kept for good.",
+                "selfReported": false
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "area": "backups",
+        "title": "Backups",
+        "status": "unknown",
+        "why": "No backup status on this server.",
+        "counts": {
+          "pass": 0,
+          "gap": 0,
+          "unknown": 2
+        },
+        "checks": [
+          {
+            "id": "backups.snapshot_fresh",
+            "area": "backups",
+            "group": null,
+            "title": "A recent backup is off this server",
+            "status": "unknown",
+            "reason": "No backup status on this server.",
+            "fix": null,
+            "ownerLabel": "platform",
+            "criteria": [
+              "A1.2"
+            ],
+            "evidenceId": "ev_01JDX6V0012",
+            "relatedEvidenceIds": [],
+            "collectedAt": "2026-11-26T03:12:04Z",
+            "collector": "backup.status@1",
+            "staleAfter": "2026-11-27T05:12:04Z",
+            "selfReported": false,
+            "label": "unsigned snapshot",
+            "items": [
+              {
+                "subjectKind": "server",
+                "subjectId": "-",
+                "subjectName": "server",
+                "status": "unknown",
+                "reason": "No backup status on this server.",
+                "selfReported": false
+              }
+            ]
+          },
+          {
+            "id": "backups.restore_drill",
+            "area": "backups",
+            "group": null,
+            "title": "A restore was tested",
+            "status": "unknown",
+            "reason": "No restore drill on record.",
+            "fix": null,
+            "ownerLabel": "platform",
+            "criteria": [
+              "A1.3"
+            ],
+            "evidenceId": "ev_01JDX6V0013",
+            "relatedEvidenceIds": [],
+            "collectedAt": "2026-11-26T03:12:04Z",
+            "collector": "backup.drills@1",
+            "staleAfter": "2026-11-27T05:12:04Z",
+            "selfReported": false,
+            "label": "unsigned snapshot",
+            "items": [
+              {
+                "subjectKind": "server",
+                "subjectId": "-",
+                "subjectName": "server",
+                "status": "unknown",
+                "reason": "No restore drill on record.",
+                "selfReported": false
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "area": "patching",
+        "title": "Patching",
+        "status": "unknown",
+        "why": "Operating system updates can't be read on this host.",
+        "counts": {
+          "pass": 1,
+          "gap": 0,
+          "unknown": 1
+        },
+        "checks": [
+          {
+            "id": "patching.k2_version",
+            "area": "patching",
+            "group": null,
+            "title": "Server software is current",
+            "status": "pass",
+            "reason": "This server runs the newest release on its channel.",
+            "fix": null,
+            "ownerLabel": "platform",
+            "criteria": [
+              "CC7.1"
+            ],
+            "evidenceId": "ev_01JDX6V0014",
+            "relatedEvidenceIds": [],
+            "collectedAt": "2026-11-26T03:12:04Z",
+            "collector": "patch.k2_version@1",
+            "staleAfter": "2026-11-27T05:12:04Z",
+            "selfReported": false,
+            "label": "unsigned snapshot",
+            "items": [
+              {
+                "subjectKind": "server",
+                "subjectId": "-",
+                "subjectName": "server",
+                "status": "pass",
+                "reason": "Newest release on its channel.",
+                "selfReported": false
+              }
+            ]
+          },
+          {
+            "id": "patching.os_updates",
+            "area": "patching",
+            "group": null,
+            "title": "Operating system security updates are applied",
+            "status": "unknown",
+            "reason": "Operating system updates can't be read on this host.",
+            "fix": null,
+            "ownerLabel": "platform",
+            "criteria": [
+              "CC7.1"
+            ],
+            "evidenceId": "ev_01JDX6V0015",
+            "relatedEvidenceIds": [],
+            "collectedAt": "2026-11-26T03:12:04Z",
+            "collector": "patch.os@1",
+            "staleAfter": "2026-11-27T05:12:04Z",
+            "selfReported": false,
+            "label": "unsigned snapshot",
+            "items": [
+              {
+                "subjectKind": "server",
+                "subjectId": "-",
+                "subjectName": "server",
+                "status": "unknown",
+                "reason": "Operating system updates can't be read on this host.",
+                "selfReported": false
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "area": "encryption",
+        "title": "Encryption",
+        "status": "gap",
+        "why": "Local network access is on, without TLS.",
+        "counts": {
+          "pass": 2,
+          "gap": 1,
+          "unknown": 1
+        },
+        "checks": [
+          {
+            "id": "encryption.connect_tls",
+            "area": "encryption",
+            "group": null,
+            "title": "Remote access uses a current certificate",
+            "status": "pass",
+            "reason": "The tunnel certificate has 61 days left.",
+            "fix": null,
+            "ownerLabel": "platform",
+            "criteria": [
+              "CC6.7"
+            ],
+            "evidenceId": "ev_01JDX6V0016",
+            "relatedEvidenceIds": [],
+            "collectedAt": "2026-11-26T03:12:04Z",
+            "collector": "net.tls@1",
+            "staleAfter": "2026-11-27T05:12:04Z",
+            "selfReported": false,
+            "label": "unsigned snapshot",
+            "items": [
+              {
+                "subjectKind": "server",
+                "subjectId": "-",
+                "subjectName": "server",
+                "status": "pass",
+                "reason": "61 days left.",
+                "selfReported": false
+              }
+            ]
+          },
+          {
+            "id": "encryption.lan_http",
+            "area": "encryption",
+            "group": null,
+            "title": "No plain-text access on the local network",
+            "status": "gap",
+            "reason": "Local network access is on, without TLS.",
+            "fix": "Turn off local network access in Settings → General, or reach this server through its tunnel.",
+            "ownerLabel": "platform",
+            "criteria": [
+              "CC6.7"
+            ],
+            "evidenceId": "ev_01JDX6V0017",
+            "relatedEvidenceIds": [],
+            "collectedAt": "2026-11-26T03:12:04Z",
+            "collector": "net.lan_mode@1",
+            "staleAfter": "2026-11-27T05:12:04Z",
+            "selfReported": false,
+            "label": "unsigned snapshot",
+            "items": [
+              {
+                "subjectKind": "server",
+                "subjectId": "-",
+                "subjectName": "server",
+                "status": "gap",
+                "reason": "Local network access is on, without TLS.",
+                "selfReported": false
+              }
+            ]
+          },
+          {
+            "id": "encryption.disk",
+            "area": "encryption",
+            "group": null,
+            "title": "The disk is encrypted",
+            "status": "unknown",
+            "reason": "Disk encryption can't be read on this host.",
+            "fix": null,
+            "ownerLabel": "platform",
+            "criteria": [
+              "CC6.1"
+            ],
+            "evidenceId": "ev_01JDX6V0018",
+            "relatedEvidenceIds": [],
+            "collectedAt": "2026-11-26T03:12:04Z",
+            "collector": "host.disk_encryption@1",
+            "staleAfter": "2026-11-27T05:12:04Z",
+            "selfReported": false,
+            "label": "unsigned snapshot",
+            "items": [
+              {
+                "subjectKind": "server",
+                "subjectId": "-",
+                "subjectName": "server",
+                "status": "unknown",
+                "reason": "Disk encryption can't be read on this host.",
+                "selfReported": false
+              }
+            ]
+          },
+          {
+            "id": "encryption.vault_kek",
+            "area": "encryption",
+            "group": null,
+            "title": "The vault key is kept apart from the data",
+            "status": "pass",
+            "reason": "The vault key is held in the system keychain.",
+            "fix": null,
+            "ownerLabel": "platform",
+            "criteria": [
+              "CC6.1",
+              "C1.1"
+            ],
+            "evidenceId": "ev_01JDX6V0019",
+            "relatedEvidenceIds": [],
+            "collectedAt": "2026-11-26T03:12:04Z",
+            "collector": "vault.config@1",
+            "staleAfter": "2026-11-27T05:12:04Z",
+            "selfReported": false,
+            "label": "unsigned snapshot",
+            "items": [
+              {
+                "subjectKind": "server",
+                "subjectId": "-",
+                "subjectName": "server",
+                "status": "pass",
+                "reason": "Key held in the system keychain.",
+                "selfReported": false
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "area": "availability",
+        "title": "Availability",
+        "status": "unknown",
+        "why": "The server's start time isn't reported on this build.",
+        "counts": {
+          "pass": 1,
+          "gap": 0,
+          "unknown": 1
+        },
+        "checks": [
+          {
+            "id": "availability.disk_free",
+            "area": "availability",
+            "group": null,
+            "title": "There is room to keep running",
+            "status": "pass",
+            "reason": "41% of the disk is free, and the disk guard is on.",
+            "fix": null,
+            "ownerLabel": "platform",
+            "criteria": [
+              "A1.1"
+            ],
+            "evidenceId": "ev_01JDX6V0020",
+            "relatedEvidenceIds": [],
+            "collectedAt": "2026-11-26T03:12:04Z",
+            "collector": "avail.capacity@1",
+            "staleAfter": "2026-11-27T05:12:04Z",
+            "selfReported": false,
+            "label": "unsigned snapshot",
+            "items": [
+              {
+                "subjectKind": "server",
+                "subjectId": "-",
+                "subjectName": "server",
+                "status": "pass",
+                "reason": "41% free; disk guard on.",
+                "selfReported": false
+              }
+            ]
+          },
+          {
+            "id": "availability.uptime",
+            "area": "availability",
+            "group": null,
+            "title": "The server stays up",
+            "status": "unknown",
+            "reason": "The server's start time isn't reported on this build.",
+            "fix": null,
+            "ownerLabel": "platform",
+            "criteria": [
+              "A1.1"
+            ],
+            "evidenceId": "ev_01JDX6V0021",
+            "relatedEvidenceIds": [],
+            "collectedAt": "2026-11-26T03:12:04Z",
+            "collector": "avail.uptime@1",
+            "staleAfter": "2026-11-27T05:12:04Z",
+            "selfReported": false,
+            "label": "unsigned snapshot",
+            "items": [
+              {
+                "subjectKind": "server",
+                "subjectId": "-",
+                "subjectName": "server",
+                "status": "unknown",
+                "reason": "The server's start time isn't reported on this build.",
+                "selfReported": false
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "area": "agents",
+        "title": "Agents",
+        "status": "gap",
+        "why": "sales, notes: not fenced; ops: not running",
+        "counts": {
+          "pass": 1,
+          "gap": 4,
+          "unknown": 4
+        },
+        "checks": [
+          {
+            "id": "agents.isolation",
+            "area": "agents",
+            "group": "setup",
+            "title": "Isolation on per agent",
+            "status": "gap",
+            "reason": "sales, notes: not fenced; ops: not running",
+            "fix": "Turn on isolation for sales and notes in their workspace settings, then restart them.",
+            "ownerLabel": "platform",
+            "criteria": [
+              "CC6.1",
+              "CC6.6",
+              "CC6.8"
+            ],
+            "evidenceId": "ev_01JDX6V0022",
+            "relatedEvidenceIds": [],
+            "collectedAt": "2026-11-26T03:12:04Z",
+            "collector": "agents.isolation@1",
+            "staleAfter": "2026-11-27T05:12:04Z",
+            "selfReported": false,
+            "label": "unsigned snapshot",
+            "items": [
+              {
+                "subjectKind": "agent",
+                "subjectId": "ws_sales",
+                "subjectName": "sales",
+                "status": "gap",
+                "reason": "Not fenced: isolation is off.",
+                "selfReported": false
+              },
+              {
+                "subjectKind": "agent",
+                "subjectId": "ws_notes",
+                "subjectName": "notes",
+                "status": "gap",
+                "reason": "Not fenced: isolation is off.",
+                "selfReported": false
+              },
+              {
+                "subjectKind": "agent",
+                "subjectId": "ws_ops",
+                "subjectName": "ops",
+                "status": "unknown",
+                "reason": "Not running; fence state is set at session start.",
+                "selfReported": false
+              }
+            ]
+          },
+          {
+            "id": "agents.named_principal",
+            "area": "agents",
+            "group": "setup",
+            "title": "Every agent has a named person it acts for",
+            "status": "unknown",
+            "reason": "1 of 3 self-reported",
+            "fix": "Turn on isolation for sales, so its record is kept where it can’t write.",
+            "ownerLabel": "platform",
+            "criteria": [
+              "CC1.3",
+              "CC6.2"
+            ],
+            "evidenceId": "ev_01JDX6VA11",
+            "relatedEvidenceIds": [],
+            "collectedAt": "2026-11-26T03:12:04Z",
+            "collector": "agents.register@1",
+            "staleAfter": "2026-11-27T05:12:04Z",
+            "selfReported": true,
+            "label": "unsigned snapshot",
+            "items": [
+              {
+                "subjectKind": "agent",
+                "subjectId": "ws_sales",
+                "subjectName": "sales",
+                "status": "unknown",
+                "reason": "Principal dana, set by login:alex on 2026-11-18. Self-reported: sales isn’t fenced.",
+                "selfReported": true
+              },
+              {
+                "subjectKind": "agent",
+                "subjectId": "ws_notes",
+                "subjectName": "notes",
+                "status": "pass",
+                "reason": "Principal dana, set by login:alex on 2026-11-20.",
+                "selfReported": false
+              },
+              {
+                "subjectKind": "agent",
+                "subjectId": "ws_ops",
+                "subjectName": "ops",
+                "status": "pass",
+                "reason": "Principal alex, set by login:alex on 2026-11-21.",
+                "selfReported": false
+              }
+            ]
+          },
+          {
+            "id": "agents.no_plaintext_secrets",
+            "area": "agents",
+            "group": "setup",
+            "title": "No secrets in plain text",
+            "status": "gap",
+            "reason": "1 plain-text secret in notes",
+            "fix": "Move the secret in notes/.env into the vault, then delete the file.",
+            "ownerLabel": "platform",
+            "criteria": [
+              "CC6.1",
+              "C1.1"
+            ],
+            "evidenceId": "ev_01JDX6V0024",
+            "relatedEvidenceIds": [],
+            "collectedAt": "2026-11-26T03:12:04Z",
+            "collector": "vault.plaintext_scan@1",
+            "staleAfter": "2026-11-27T05:12:04Z",
+            "selfReported": false,
+            "label": "unsigned snapshot",
+            "items": [
+              {
+                "subjectKind": "agent",
+                "subjectId": "ws_sales",
+                "subjectName": "sales",
+                "status": "pass",
+                "reason": "No plain-text secrets found.",
+                "selfReported": false
+              },
+              {
+                "subjectKind": "agent",
+                "subjectId": "ws_notes",
+                "subjectName": "notes",
+                "status": "gap",
+                "reason": ".env holds a key in plain text.",
+                "selfReported": false,
+                "fix": "Move the secret in .env into the vault, then delete the file."
+              },
+              {
+                "subjectKind": "agent",
+                "subjectId": "ws_ops",
+                "subjectName": "ops",
+                "status": "pass",
+                "reason": "No plain-text secrets found.",
+                "selfReported": false
+              }
+            ]
+          },
+          {
+            "id": "agents.no_owner_token_or_sudo",
+            "area": "agents",
+            "group": "setup",
+            "title": "No owner token or sudo",
+            "status": "gap",
+            "reason": "sales, notes: not fenced",
+            "fix": "Turn on isolation for sales and notes, then restart them.",
+            "ownerLabel": "platform",
+            "criteria": [
+              "CC6.1",
+              "CC6.3"
+            ],
+            "evidenceId": "ev_01JDX6V0025",
+            "relatedEvidenceIds": [],
+            "collectedAt": "2026-11-26T03:12:04Z",
+            "collector": "agents.privilege@1",
+            "staleAfter": "2026-11-27T05:12:04Z",
+            "selfReported": false,
+            "label": "unsigned snapshot",
+            "items": [
+              {
+                "subjectKind": "agent",
+                "subjectId": "ws_sales",
+                "subjectName": "sales",
+                "status": "gap",
+                "reason": "Not fenced; can read the owner token.",
+                "selfReported": false
+              },
+              {
+                "subjectKind": "agent",
+                "subjectId": "ws_notes",
+                "subjectName": "notes",
+                "status": "gap",
+                "reason": "Not fenced.",
+                "selfReported": false
+              },
+              {
+                "subjectKind": "agent",
+                "subjectId": "ws_ops",
+                "subjectName": "ops",
+                "status": "unknown",
+                "reason": "Not running; fence state is set at session start.",
+                "selfReported": false
+              },
+              {
+                "subjectKind": "server",
+                "subjectId": "-",
+                "subjectName": "server (daemon user)",
+                "status": "pass",
+                "reason": "No passwordless sudo beyond the server’s own helper.",
+                "selfReported": false
+              }
+            ]
+          },
+          {
+            "id": "agents.sensitive_approved",
+            "area": "agents",
+            "group": "use",
+            "title": "Sensitive actions were approved",
+            "status": "unknown",
+            "reason": "No approved actions on record in the last 30 days.",
+            "fix": null,
+            "ownerLabel": "platform",
+            "criteria": [
+              "CC8.1",
+              "CC6.3"
+            ],
+            "evidenceId": "ev_01JDX6V0026",
+            "relatedEvidenceIds": [],
+            "collectedAt": "2026-11-26T03:12:04Z",
+            "collector": "agents.behaviour@1",
+            "staleAfter": "2026-11-27T05:12:04Z",
+            "selfReported": false,
+            "label": "unsigned snapshot",
+            "items": [
+              {
+                "subjectKind": "server",
+                "subjectId": "-",
+                "subjectName": "server",
+                "status": "unknown",
+                "reason": "No approved actions on record in the last 30 days.",
+                "selfReported": false
+              }
+            ]
+          },
+          {
+            "id": "agents.elevated_approved",
+            "area": "agents",
+            "group": "use",
+            "title": "Elevated access approved",
+            "status": "unknown",
+            "reason": "agents_can_manage_vault (sales): no approval",
+            "fix": "Review the switch for sales in Settings → Access → Permission Cards.",
+            "ownerLabel": "platform",
+            "criteria": [
+              "CC6.3"
+            ],
+            "evidenceId": "ev_01JDX6V0027",
+            "relatedEvidenceIds": [],
+            "collectedAt": "2026-11-26T03:12:04Z",
+            "collector": "agents.behaviour@1",
+            "staleAfter": "2026-11-27T05:12:04Z",
+            "selfReported": false,
+            "label": "unsigned snapshot",
+            "items": [
+              {
+                "subjectKind": "agent",
+                "subjectId": "ws_sales",
+                "subjectName": "sales",
+                "status": "unknown",
+                "reason": "agents_can_manage_vault is on with no approval on record.",
+                "selfReported": false
+              }
+            ]
+          },
+          {
+            "id": "agents.built_tools_inventory",
+            "area": "agents",
+            "group": "build",
+            "title": "Built tools listed",
+            "status": "pass",
+            "reason": "4 tools, each with a named person",
+            "fix": null,
+            "ownerLabel": "platform",
+            "criteria": [
+              "CC6.1",
+              "CC8.1"
+            ],
+            "evidenceId": "ev_01JDX6V0028",
+            "relatedEvidenceIds": [],
+            "collectedAt": "2026-11-26T03:12:04Z",
+            "collector": "agents.built_tools@1",
+            "staleAfter": "2026-11-27T05:12:04Z",
+            "selfReported": false,
+            "label": "unsigned snapshot",
+            "items": [
+              {
+                "subjectKind": "tool",
+                "subjectId": "app_inv",
+                "subjectName": "invoices (App)",
+                "status": "pass",
+                "reason": "Built by sales; principal dana.",
+                "selfReported": false
+              },
+              {
+                "subjectKind": "tool",
+                "subjectId": "app_crm",
+                "subjectName": "crm-sync (job)",
+                "status": "pass",
+                "reason": "Built by sales; principal dana.",
+                "selfReported": false
+              },
+              {
+                "subjectKind": "tool",
+                "subjectId": "app_wiki",
+                "subjectName": "notes-site (App)",
+                "status": "pass",
+                "reason": "Built by notes; principal dana.",
+                "selfReported": false
+              },
+              {
+                "subjectKind": "tool",
+                "subjectId": "app_mon",
+                "subjectName": "uptime-ping (heartbeat)",
+                "status": "pass",
+                "reason": "Built by ops; principal alex.",
+                "selfReported": false
+              }
+            ]
+          },
+          {
+            "id": "agents.built_versions_approved",
+            "area": "agents",
+            "group": "build",
+            "title": "Each built version was approved",
+            "status": "unknown",
+            "reason": "No approval on record for invoices v3.",
+            "fix": "Review invoices v3 and redeploy it yourself.",
+            "ownerLabel": "platform",
+            "criteria": [
+              "CC8.1"
+            ],
+            "evidenceId": "ev_01JDX6V0029",
+            "relatedEvidenceIds": [],
+            "collectedAt": "2026-11-26T03:12:04Z",
+            "collector": "agents.built_tools@1",
+            "staleAfter": "2026-11-27T05:12:04Z",
+            "selfReported": false,
+            "label": "unsigned snapshot",
+            "items": [
+              {
+                "subjectKind": "tool",
+                "subjectId": "app_inv",
+                "subjectName": "invoices (App)",
+                "status": "unknown",
+                "reason": "No approval on record for v3.",
+                "selfReported": false
+              }
+            ]
+          },
+          {
+            "id": "agents.built_tools_access",
+            "area": "agents",
+            "group": "build",
+            "title": "Built tools hold only approved access",
+            "status": "gap",
+            "reason": "1 vault grant to a built tool has no person as granter.",
+            "fix": "Review the grant in Settings → Access → Vault and grant it again yourself, or turn it off.",
+            "ownerLabel": "platform",
+            "criteria": [
+              "CC6.3",
+              "CC6.6"
+            ],
+            "evidenceId": "ev_01JDX6V0030",
+            "relatedEvidenceIds": [],
+            "collectedAt": "2026-11-26T03:12:04Z",
+            "collector": "agents.built_tools@1",
+            "staleAfter": "2026-11-27T05:12:04Z",
+            "selfReported": false,
+            "label": "unsigned snapshot",
+            "items": [
+              {
+                "subjectKind": "tool",
+                "subjectId": "app_crm",
+                "subjectName": "crm-sync (job)",
+                "status": "gap",
+                "reason": "Vault grant CRM_TOKEN was granted by agent sales.",
+                "selfReported": false
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "area": "vendors",
+        "title": "Vendors",
+        "status": "unknown",
+        "why": "Vendor list generated. Vendor reviews aren't recorded on this server.",
+        "counts": {
+          "pass": 0,
+          "gap": 0,
+          "unknown": 1
+        },
+        "checks": [
+          {
+            "id": "vendors.register",
+            "area": "vendors",
+            "group": null,
+            "title": "Vendors are listed and reviewed",
+            "status": "unknown",
+            "reason": "Vendor list generated. Vendor reviews aren't recorded on this server.",
+            "fix": "Keep each vendor's security report on file.",
+            "ownerLabel": "platform",
+            "criteria": [
+              "CC9.2",
+              "C1.1"
+            ],
+            "evidenceId": "ev_01JDX6V0031",
+            "relatedEvidenceIds": [],
+            "collectedAt": "2026-11-26T03:12:04Z",
+            "collector": "vendors.register@1",
+            "staleAfter": "2026-11-27T05:12:04Z",
+            "selfReported": false,
+            "label": "unsigned snapshot",
+            "items": [
+              {
+                "subjectKind": "vendor",
+                "subjectId": "claude",
+                "subjectName": "claude",
+                "status": "unknown",
+                "reason": "Used by sales, notes. No review on record.",
+                "selfReported": false
+              },
+              {
+                "subjectKind": "vendor",
+                "subjectId": "codex",
+                "subjectName": "codex",
+                "status": "unknown",
+                "reason": "Used by ops. No review on record.",
+                "selfReported": false
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

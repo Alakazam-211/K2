@@ -4,36 +4,52 @@ covered by the Mozilla Public License 2.0. Changing one would bring that
 file's MPL duties to the brand's build; leaving every one as published
 keeps them where they are (source at the version we name).
 
-    check-no-mpl-touch.py before --state FILE [--tree DIR] [--list FILE]
-        Before the brand step: record what the rows' installed npm files
-        hold now, in FILE.
-    check-no-mpl-touch.py check --state FILE [--tree DIR] [--list FILE]
+    check-no-mpl-touch.py before --state FILE [--tree DIR] [--list FILE] [--commit SHA]
+        Before the brand step: record the tree's commit (it must be SHA
+        when given), the list (its rows and sha256), this script's sha256,
+        and what the rows' installed npm files hold, in FILE.
+    check-no-mpl-touch.py check --state FILE [--tree DIR] [--target-dir DIR]
+                                [--require-built CRATE[,CRATE...]]
         After the brand step: refuse, naming each file, when the step
-        wrote, changed or removed a file a row covers.
+        wrote, changed or removed a file a row covers. The rows are the
+        ones FILE recorded.
     check-no-mpl-touch.py rows [--tree DIR] [--list FILE]
         The list itself: every row still names something that is there,
         so the list can't rot (tests/garden/no-mpl-touch.sh runs it).
+
+Run before and check from a copy of this script taken before the brand
+step, outside the tree: check refuses when the copy, the tree's own
+script or the list is not what before recorded.
 
 The list is scripts/brand/mpl-files.tsv (--list names another): one row
 per file or group, three fields split by tabs: the path or glob, the
 licence, and why it is on the list. A path is one of:
 
     <path or glob>            a file in the tree (DIR, default this repo).
-                              Proof: its bytes are the tree's HEAD commit's
-                              (git), and no file the glob matches is new.
-    cargo:<crate>@<version>   every file of that registry crate as cargo
-                              unpacked it under $CARGO_HOME/registry/src.
-                              Proof: each file is the one in the crate's
-                              archive in $CARGO_HOME/registry/cache, whose
-                              sha256 is the checksum in DIR's Cargo.lock,
-                              and nothing was added. A crate this host
-                              never unpacked was not built here.
+                              Proof: its bytes, unfiltered, are the blob of
+                              the commit `before` recorded, and no file the
+                              glob matches is new. HEAD must not have moved.
+    cargo:<crate>@<version>   every file of that registry crate.
+                              Proof: each copy of it is the crate's archive
+                              beside it (registry/cache), whose sha256 is
+                              the checksum in DIR's Cargo.lock, and nothing
+                              was added. The copies are the ones under
+                              $CARGO_HOME/registry/src and, with
+                              --target-dir, every one rustc compiled (its
+                              dep-info files, deps/*.d and build/*/*.d):
+                              a compiled file of the crate that is not in a
+                              registry copy (a vendored or patched source)
+                              is refused. --require-built names crates the
+                              build must have compiled from a proved copy.
+                              A cargo config with [source] or paths (in the
+                              tree, its parents or $CARGO_HOME) is refused.
     npm:<package>@<version>/<glob>
                               files of an installed npm package under
-                              DIR/node_modules/<package>. Proof: their
-                              bytes are the ones `before` recorded, and
-                              none is new. A package not installed in DIR
-                              was not built here.
+                              DIR/node_modules/<package>. Proof: the package
+                              is that version, the glob matches a file, and
+                              the bytes are the ones `before` recorded, with
+                              none new. A package not installed in DIR was
+                              not built here.
 
 In a glob, ** matches across folders, * and ? within one name.
 
@@ -52,6 +68,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 import tarfile
@@ -60,10 +77,12 @@ import tomllib
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_TREE = os.path.dirname(os.path.dirname(HERE))
 DEFAULT_LIST = os.path.join(HERE, "mpl-files.tsv")
+SELF_IN_TREE = "scripts/brand/check-no-mpl-touch.py"
 NAME = "check-no-mpl-touch"
 
 CARGO_ROW = re.compile(r"^cargo:([A-Za-z0-9_-]+)@([0-9][0-9A-Za-z.+-]*)$")
 NPM_ROW = re.compile(r"^npm:((?:@[^/@]+/)?[^/@]+)@([0-9][0-9A-Za-z.+-]*)/(.+)$")
+HASHED = re.compile(r"^(.+)-[0-9a-f]{16}$")
 CRATES_IO = "registry+https://github.com/rust-lang/crates.io-index"
 
 
@@ -104,14 +123,23 @@ def static_prefix(glob):
     return "/".join(parts)
 
 
-def files_under(root, rel):
-    """Every file (or link) under root/rel, as paths relative to root."""
+def files_under(root, rel, skip_root_git=False):
+    """Every entry under root/rel that is not a real folder (files, and
+    links, a link to a folder too), as paths relative to root. .git is
+    skipped only at root itself, and only when asked."""
     base = os.path.join(root, rel) if rel else root
-    if os.path.isfile(base) or os.path.islink(base):
+    if os.path.islink(base) or os.path.isfile(base):
         return [rel]
     found = []
     for dirpath, dirnames, filenames in os.walk(base):
-        dirnames[:] = [d for d in dirnames if d != ".git"]
+        keep = []
+        for d in dirnames:
+            full = os.path.join(dirpath, d)
+            if os.path.islink(full):
+                filenames.append(d)
+            elif not (skip_root_git and d == ".git" and os.path.samefile(dirpath, root)):
+                keep.append(d)
+        dirnames[:] = keep
         for f in filenames:
             found.append(os.path.relpath(os.path.join(dirpath, f), root).replace(os.sep, "/"))
     return found
@@ -125,41 +153,48 @@ def sha256_file(path):
     return h.hexdigest()
 
 
-def read_rows(path):
+def parse_rows(lines, source):
     rows = []
-    with open(path, encoding="utf-8") as f:
-        for n, line in enumerate(f, 1):
-            line = line.rstrip("\n")
-            if not line.strip() or line.lstrip().startswith("#"):
-                continue
-            fields = line.split("\t")
-            if len(fields) != 3 or not all(x.strip() for x in fields):
-                raise Usage(f"{path}:{n}: a row is three fields split by tabs (path or glob, licence, why): {line}")
-            what, licence, why = (x.strip() for x in fields)
-            if "MPL-2.0" not in licence:
-                raise Usage(f"{path}:{n}: the licence does not name MPL-2.0: {licence}")
-            if what.startswith("cargo:"):
-                m = CARGO_ROW.match(what)
-                if not m:
-                    raise Usage(f"{path}:{n}: a cargo row is cargo:<crate>@<version>: {what}")
-                rows.append({"kind": "cargo", "what": what, "crate": m[1], "version": m[2], "licence": licence, "why": why})
-            elif what.startswith("npm:"):
-                m = NPM_ROW.match(what)
-                if not m:
-                    raise Usage(f"{path}:{n}: an npm row is npm:<package>@<version>/<glob>: {what}")
-                rows.append({"kind": "npm", "what": what, "package": m[1], "version": m[2], "glob": m[3],
-                             "re": glob_re(m[3]), "licence": licence, "why": why})
-            else:
-                if what.startswith("/") or ".." in what.split("/"):
-                    raise Usage(f"{path}:{n}: a file row is a path inside the tree: {what}")
-                rows.append({"kind": "file", "what": what, "glob": what, "re": glob_re(what),
-                             "licence": licence, "why": why})
+    for n, line in enumerate(lines, 1):
+        line = line.rstrip("\n")
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        fields = line.split("\t")
+        if len(fields) != 3 or not all(x.strip() for x in fields):
+            raise Usage(f"{source}:{n}: a row is three fields split by tabs (path or glob, licence, why): {line}")
+        what, licence, why = (x.strip() for x in fields)
+        if "MPL-2.0" not in licence:
+            raise Usage(f"{source}:{n}: the licence does not name MPL-2.0: {licence}")
+        row = {"what": what, "licence": licence, "why": why}
+        if what.startswith("cargo:"):
+            m = CARGO_ROW.match(what)
+            if not m:
+                raise Usage(f"{source}:{n}: a cargo row is cargo:<crate>@<version>: {what}")
+            row.update(kind="cargo", crate=m[1], version=m[2])
+        elif what.startswith("npm:"):
+            m = NPM_ROW.match(what)
+            if not m:
+                raise Usage(f"{source}:{n}: an npm row is npm:<package>@<version>/<glob>: {what}")
+            row.update(kind="npm", package=m[1], version=m[2], glob=m[3], re=glob_re(m[3]))
+        else:
+            if what.startswith("/") or ".." in what.split("/"):
+                raise Usage(f"{source}:{n}: a file row is a path inside the tree: {what}")
+            row.update(kind="file", glob=what, re=glob_re(what))
+        rows.append(row)
     if not rows:
-        raise Usage(f"{path} lists no file")
+        raise Usage(f"{source} lists no file")
     return rows
 
 
-# ── the tree's own files, against its HEAD commit ─────────────────────
+def read_list(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return f.read().splitlines()
+    except FileNotFoundError:
+        raise Usage(f"no list at {path}")
+
+
+# ── the tree's own files, against the recorded commit ─────────────────
 
 def git(tree, *args, stdin=None):
     r = subprocess.run(["git", "-C", tree, *args], input=stdin, capture_output=True)
@@ -168,40 +203,68 @@ def git(tree, *args, stdin=None):
     return r.stdout
 
 
-def head_files(tree):
-    """{path: blob id} for every file of the tree's HEAD commit."""
+def head_of(tree):
+    return git(tree, "rev-parse", "--verify", "HEAD^{commit}").decode().strip()
+
+
+def commit_files(tree, commit):
+    """{path: (mode, blob id)} for every file of the commit."""
     out = {}
-    for rec in git(tree, "ls-tree", "-r", "-z", "--full-tree", "HEAD").split(b"\0"):
+    for rec in git(tree, "ls-tree", "-r", "-z", "--full-tree", commit).split(b"\0"):
         if not rec:
             continue
         meta, path = rec.split(b"\t", 1)
         mode, kind, blob = meta.split(b" ")
         if kind == b"blob":
-            out[path.decode()] = blob.decode()
+            out[path.decode()] = (mode.decode(), blob.decode())
     return out
 
 
-def check_file_rows(tree, rows, head, problems):
-    """Each file row: the HEAD files it matches are unchanged on disk, and
-    no file on disk it matches is new."""
+def blobs_unfiltered(tree, paths):
+    """The blob id of each file's bytes as they are on disk: no
+    .gitattributes filter, eol rule or clean driver applies."""
+    if not paths:
+        return []
+    out = git(tree, "hash-object", "--no-filters", "--stdin-paths",
+              stdin="".join(p + "\n" for p in paths).encode())
+    return out.decode().split()
+
+
+def compare_to_commit(tree, paths, files, row, problems):
+    """Each path (in files) against its blob: present, same kind, same bytes."""
+    plain = []
+    for p in paths:
+        full = os.path.join(tree, p)
+        mode = files[p][0]
+        if not os.path.lexists(full):
+            problems.append((p, "removed", row))
+        elif os.path.islink(full) != (mode == "120000"):
+            problems.append((p, "changed (a link where the commit has a file, or the other way round)", row))
+        elif mode == "120000":
+            if os.readlink(full).encode() != git(tree, "cat-file", "blob", files[p][1]):
+                problems.append((p, "changed (not the commit's link)", row))
+        elif os.path.isdir(full):
+            problems.append((p, "changed (a folder where the commit has a file)", row))
+        else:
+            plain.append(p)
+    for p, h in zip(plain, blobs_unfiltered(tree, plain)):
+        if h != files[p][1]:
+            problems.append((p, "changed (its bytes are not the recorded commit's)", row))
+
+
+def check_file_rows(tree, rows, files, problems):
+    """Each file row: the commit's files it matches are unchanged on disk,
+    and no file on disk it matches is new."""
     for row in rows:
-        tracked = sorted(p for p in head if row["re"].match(p))
+        tracked = sorted(p for p in files if row["re"].match(p))
         if not tracked:
-            problems.append((row["what"], "matches no file of the tree's HEAD commit (the list is out of date)", row))
+            problems.append((row["what"], "matches no file of the recorded commit (the list is out of date)", row))
             continue
-        present = [p for p in tracked if os.path.lexists(os.path.join(tree, p))]
-        for p in tracked:
-            if p not in present:
-                problems.append((p, "removed", row))
-        if present:
-            hashes = git(tree, "hash-object", "--stdin-paths", stdin="".join(p + "\n" for p in present).encode())
-            for p, h in zip(present, hashes.decode().split()):
-                if h != head[p]:
-                    problems.append((p, "changed (its bytes are not the HEAD commit's)", row))
+        compare_to_commit(tree, tracked, files, row, problems)
         prefix = static_prefix(row["glob"])
         if os.path.isdir(os.path.join(tree, prefix) if prefix else tree):
-            for p in files_under(tree, prefix):
-                if row["re"].match(p) and p not in head:
+            for p in files_under(tree, prefix, skip_root_git=True):
+                if row["re"].match(p) and p not in files:
                     problems.append((p, "written (a new file the row covers)", row))
 
 
@@ -221,33 +284,174 @@ def cargo_home():
     return os.environ.get("CARGO_HOME") or os.path.join(os.path.expanduser("~"), ".cargo")
 
 
-def check_cargo_rows(tree, rows, problems, notes):
+def cargo_config_problems(tree, problems):
+    """A cargo config that swaps where crates come from: [source]
+    (replace-with, a vendored or local registry) or paths overrides."""
+    row = {"licence": "MPL-2.0", "why": "a build must compile the registry crates the list names, unchanged"}
+    dirs, d = [], os.path.abspath(tree)
+    while True:
+        dirs.append(os.path.join(d, ".cargo"))
+        up = os.path.dirname(d)
+        if up == d:
+            break
+        d = up
+    dirs.append(cargo_home())
+    seen = set()
+    for folder in dirs:
+        for name in ("config.toml", "config"):
+            f = os.path.join(folder, name)
+            if f in seen or not os.path.isfile(f):
+                continue
+            seen.add(f)
+            try:
+                with open(f, "rb") as fh:
+                    doc = tomllib.load(fh)
+            except (tomllib.TOMLDecodeError, UnicodeDecodeError) as e:
+                problems.append((f, f"is a cargo config this check can't read ({e})", row))
+                continue
+            for key in ("source", "paths"):
+                if key in doc:
+                    problems.append((f, f"sets cargo's {'[source]' if key == 'source' else 'paths'}: crates may not come from the registry", row))
+    for k in sorted(os.environ):
+        if k.startswith("CARGO_SOURCE_") or k == "CARGO_PATHS":
+            problems.append((k, "is set: it swaps where cargo takes crates from", row))
+
+
+def remaps():
+    """rustc's --remap-path-prefix pairs from RUSTFLAGS, (to, from)."""
+    flags = shlex.split(os.environ.get("RUSTFLAGS", ""))
+    enc = os.environ.get("CARGO_ENCODED_RUSTFLAGS", "")
+    if enc:
+        flags += enc.split("\x1f")
+    pairs, i = [], 0
+    while i < len(flags):
+        f = flags[i]
+        v = None
+        if f.startswith("--remap-path-prefix="):
+            v = f.split("=", 1)[1]
+        elif f == "--remap-path-prefix" and i + 1 < len(flags):
+            v = flags[i + 1]
+            i += 1
+        if v and "=" in v:
+            frm, to = v.rsplit("=", 1)
+            pairs.append((to, frm))
+        i += 1
+    return pairs
+
+
+def depinfo_sources(target):
+    """{crate name with underscores: set of source paths} from the dep-info
+    files rustc wrote under the target dir."""
+    out = {}
+    for dirpath, dirnames, filenames in os.walk(target):
+        dirnames[:] = [d for d in dirnames if d not in ("incremental", ".fingerprint", "out")]
+        base = os.path.basename(dirpath)
+        parent = os.path.basename(os.path.dirname(dirpath))
+        for f in filenames:
+            if not f.endswith(".d"):
+                continue
+            if base == "deps":
+                m = HASHED.match(f[:-2])
+            elif parent == "build":
+                m = HASHED.match(base)
+            else:
+                continue
+            if not m:
+                continue
+            with open(os.path.join(dirpath, f), encoding="utf-8", errors="replace") as fh:
+                for line in fh:
+                    line = line.rstrip("\n")
+                    if not line or line.startswith("#"):
+                        continue
+                    parts = re.split(r"(?<!\\): ", line, maxsplit=1)
+                    if len(parts) != 2:
+                        continue
+                    for p in re.split(r"(?<!\\) ", parts[1].strip()):
+                        if p:
+                            out.setdefault(m[1], set()).add(p.replace("\\ ", " "))
+    return out
+
+
+def unremap(path, pairs):
+    if os.path.exists(path):
+        return path
+    for to, frm in pairs:
+        if path == to or path.startswith(to.rstrip("/") + "/"):
+            cand = frm.rstrip("/") + path[len(to.rstrip("/")):]
+            if os.path.exists(cand):
+                return cand
+    return path
+
+
+def check_cargo_rows(tree, rows, problems, notes, target=None, require=()):
+    cargo_config_problems(tree, problems)
     pkgs = lock_packages(tree)
     reg = os.path.join(cargo_home(), "registry")
-    indexes = sorted(os.listdir(os.path.join(reg, "src"))) if os.path.isdir(os.path.join(reg, "src")) else []
+    src_root = os.path.join(reg, "src")
+    indexes = sorted(os.listdir(src_root)) if os.path.isdir(src_root) else []
+    copies = {}  # (crate, version) -> set of unpacked folders to prove
     for row in rows:
-        name = f"{row['crate']}-{row['version']}"
+        key = (row["crate"], row["version"])
+        copies[key] = set()
+        for idx in indexes:
+            d = os.path.join(src_root, idx, f"{row['crate']}-{row['version']}")
+            if os.path.isdir(d):
+                copies[key].add(d)
+    compiled = set()
+    if target:
+        if not os.path.isdir(target):
+            raise Usage(f"--target-dir {target} is not a folder")
+        sources = depinfo_sources(target)
+        pairs = remaps()
+        troot = os.path.realpath(target)
+        by_crate = {}
+        for row in rows:
+            by_crate.setdefault(row["crate"], []).append(row)
+        for crate, crows in by_crate.items():
+            pat = re.compile(r"^(.*/registry/src/[^/]+)/" + re.escape(crate) + r"-([0-9][^/]*)/")
+            for p in sorted(sources.get(crate.replace("-", "_"), ())):
+                ap = unremap(p if os.path.isabs(p) else os.path.join(tree, p), pairs)
+                if os.path.realpath(ap).startswith(troot + os.sep):
+                    continue  # made by the build (OUT_DIR), not the crate's source
+                m = pat.match(ap)
+                if not m:
+                    problems.append((ap, f"compiled into the build as {crate}, but not from a registry copy this check proves (vendored, patched or remapped?)", crows[0]))
+                    continue
+                ver = m[2]
+                hit = [r for r in crows if r["version"] == ver]
+                if not hit:
+                    problems.append((ap, f"compiled into the build as {crate} {ver}, which no row lists", crows[0]))
+                    continue
+                if not os.path.exists(ap):
+                    problems.append((ap, "compiled into the build, but not on disk", hit[0]))
+                    continue
+                copies[(crate, ver)].add(os.path.join(m[1], f"{crate}-{ver}"))
+                compiled.add(crate)
+    elif require:
+        raise Usage("--require-built needs --target-dir")
+    for crate in require:
+        if crate not in {r["crate"] for r in rows}:
+            raise Usage(f"--require-built {crate}: no cargo row lists it")
+        if crate not in compiled:
+            problems.append((f"cargo:{crate}", f"the build must have compiled it, but no dep-info under {target} names a registry copy of it", {"licence": "MPL-2.0", "why": "required built"}))
+    for row in rows:
+        key = (row["crate"], row["version"])
         lock = [p for p in pkgs if p.get("name") == row["crate"] and p.get("version") == row["version"]]
         if not lock or not lock[0].get("checksum"):
             problems.append((row["what"], "is not in the tree's Cargo.lock with a checksum (the list is out of date)", row))
             continue
-        want = lock[0]["checksum"]
-        found = 0
-        for idx in indexes:
-            src = os.path.join(reg, "src", idx, name)
-            if not os.path.isdir(src):
-                continue
-            found += 1
-            archive = os.path.join(reg, "cache", idx, name + ".crate")
+        if not copies[key]:
+            notes.append(f"{row['what']}: no copy under {src_root}" + (" and none compiled" if target else "") + ": not built here")
+            continue
+        for d in sorted(copies[key]):
+            idx = os.path.basename(os.path.dirname(d))
+            archive = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(d))), "cache", idx, os.path.basename(d) + ".crate")
             if not os.path.isfile(archive):
-                problems.append((src, f"can't be proved unchanged: no archive {archive}", row))
-                continue
-            if sha256_file(archive) != want:
+                problems.append((d, f"can't be proved unchanged: no archive {archive}", row))
+            elif sha256_file(archive) != lock[0]["checksum"]:
                 problems.append((archive, "is not the archive Cargo.lock names (sha256 differs)", row))
-                continue
-            compare_crate(src, archive, name, row, problems)
-        if not found:
-            notes.append(f"{row['what']}: not unpacked under {reg}/src: not built here")
+            else:
+                compare_crate(d, archive, os.path.basename(d), row, problems)
 
 
 def compare_crate(src, archive, name, row, problems):
@@ -269,6 +473,8 @@ def compare_crate(src, archive, name, row, problems):
         elif kind == "link":
             if not os.path.islink(path) or os.readlink(path) != want:
                 problems.append((path, "changed (not the archive's link)", row))
+        elif os.path.islink(path) or not os.path.isfile(path):
+            problems.append((path, "changed (not a plain file, as the archive has it)", row))
         else:
             with open(path, "rb") as f:
                 if f.read() != want:
@@ -279,43 +485,72 @@ def compare_crate(src, archive, name, row, problems):
 
 # ── npm packages, against what `before` recorded ──────────────────────
 
-def npm_files(tree, row):
-    """The installed package's files the row matches, as tree-relative
-    paths, or None when the package is not installed in the tree."""
+def npm_installed(tree, row):
+    """(version, matching files) of the installed package, or None."""
     base = f"node_modules/{row['package']}"
+    pj = os.path.join(tree, base, "package.json")
     if not os.path.isdir(os.path.join(tree, base)):
         return None
+    version = None
+    if os.path.isfile(pj):
+        with open(pj, encoding="utf-8") as f:
+            version = json.load(f).get("version")
     under = files_under(tree, base)
-    return sorted(p for p in under if row["re"].match(p[len(base) + 1:]))
+    return version, sorted(p for p in under if row["re"].match(p[len(base) + 1:]))
 
 
 def npm_snapshot(tree, rows):
     snap = {}
     for row in rows:
-        files = npm_files(tree, row)
-        snap[row["what"]] = None if files is None else {p: sha256_file(os.path.join(tree, p)) for p in files}
+        got = npm_installed(tree, row)
+        snap[row["what"]] = None if got is None else {
+            "version": got[0], "files": {p: sha256_file(os.path.join(tree, p)) for p in got[1]}}
     return snap
 
 
 def check_npm_rows(tree, rows, before, problems, notes):
     for row in rows:
         if row["what"] not in before:
-            problems.append((row["what"], "was not recorded before the brand step (run `before` with this list)", row))
+            problems.append((row["what"], "was not recorded before the brand step", row))
             continue
         was = before[row["what"]]
-        now = npm_files(tree, row)
-        if was is None and now is None:
+        got = npm_installed(tree, row)
+        if was is None and got is None:
             notes.append(f"{row['what']}: not installed in this tree: not built here")
             continue
-        was = was or {}
-        now = now or []
-        for p in sorted(set(was) - set(now)):
+        was_files = (was or {}).get("files", {})
+        version, now = got if got else (None, [])
+        if got is not None and version != row["version"]:
+            problems.append((f"node_modules/{row['package']}/package.json",
+                             f"says version {version}, not the row's {row['version']}", row))
+        if got is not None and not now:
+            problems.append((row["what"], "matches no file of the installed package", row))
+        for p in sorted(set(was_files) - set(now)):
             problems.append((p, "removed", row))
         for p in now:
-            if p not in was:
+            if p not in was_files:
                 problems.append((p, "written (a new file the row covers)", row))
-            elif sha256_file(os.path.join(tree, p)) != was[p]:
+            elif sha256_file(os.path.join(tree, p)) != was_files[p]:
                 problems.append((p, "changed (its bytes are not the ones recorded before the brand step)", row))
+
+
+# ── the list and this script, against what `before` recorded ──────────
+
+def check_self(tree, state, files, problems):
+    row = {"licence": "MPL-2.0", "why": "the check and its list must be the recorded commit's"}
+    me = os.path.abspath(__file__)
+    if sha256_file(me) != state["script_sha256"]:
+        problems.append((me, "is not the check `before` ran (its sha256 differs)", row))
+    if SELF_IN_TREE in files:
+        if blobs_unfiltered(tree, [me])[0] != files[SELF_IN_TREE][1]:
+            problems.append((me, f"is not the recorded commit's {SELF_IN_TREE}", row))
+        compare_to_commit(tree, [SELF_IN_TREE], files, row, problems)
+    lst = state["list"]
+    if not os.path.isfile(lst) or sha256_file(lst) != state["list_sha256"]:
+        problems.append((lst, "changed or removed since `before` read it", row))
+    rel = os.path.relpath(lst, tree).replace(os.sep, "/")
+    if rel in files:
+        compare_to_commit(tree, [rel], files, row, problems)
 
 
 # ── rows: the list is current ─────────────────────────────────────────
@@ -332,9 +567,9 @@ def deny_mpl_crates(tree):
 
 def rows_problems(tree, rows):
     problems = []
-    head = head_files(tree)
+    files = commit_files(tree, head_of(tree))
     for row in (r for r in rows if r["kind"] == "file"):
-        if not any(row["re"].match(p) for p in head):
+        if not any(row["re"].match(p) for p in files):
             problems.append(f"{row['what']}: matches no file of the tree's HEAD commit")
     pkgs = lock_packages(tree)
     cargo = [r for r in rows if r["kind"] == "cargo"]
@@ -362,15 +597,13 @@ def rows_problems(tree, rows):
         for row in npm:
             if f'"{row["package"]}": ["{row["package"]}@{row["version"]}"' not in bun:
                 problems.append(f"{row['what']}: bun.lock holds no {row['package']} {row['version']}")
-            pj = os.path.join(tree, "node_modules", row["package"], "package.json")
-            if not os.path.isfile(pj):
+            got = npm_installed(tree, row)
+            if got is None:
                 problems.append(f"{row['what']}: {row['package']} is not installed in {tree}/node_modules (run bun install --frozen-lockfile first)")
                 continue
-            with open(pj, encoding="utf-8") as f:
-                have = json.load(f).get("version")
-            if have != row["version"]:
-                problems.append(f"{row['what']}: node_modules holds {row['package']} {have}")
-            if not npm_files(tree, row):
+            if got[0] != row["version"]:
+                problems.append(f"{row['what']}: node_modules holds {row['package']} {got[0]}")
+            if not got[1]:
                 problems.append(f"{row['what']}: matches no file of the installed {row['package']}")
     return problems
 
@@ -381,6 +614,9 @@ def main(argv):
     ap.add_argument("--tree", default=DEFAULT_TREE)
     ap.add_argument("--list", default=DEFAULT_LIST)
     ap.add_argument("--state")
+    ap.add_argument("--commit")
+    ap.add_argument("--target-dir")
+    ap.add_argument("--require-built", default="")
     try:
         a = ap.parse_args(argv)
     except SystemExit as e:
@@ -389,9 +625,8 @@ def main(argv):
     try:
         if a.mode in ("before", "check") and not a.state:
             raise Usage(f"{a.mode} needs --state FILE")
-        rows = read_rows(a.list)
-        by = lambda k: [r for r in rows if r["kind"] == k]
         if a.mode == "rows":
+            rows = parse_rows(read_list(a.list), a.list)
             problems = rows_problems(tree, rows)
             for p in problems:
                 print(f"{NAME}: OUT OF DATE: {p}", file=sys.stderr)
@@ -401,20 +636,37 @@ def main(argv):
             print(f"{NAME}: {len(rows)} rows, each names what is there")
             return 0
         if a.mode == "before":
-            snap = npm_snapshot(tree, by("npm"))
+            lines = read_list(a.list)
+            rows = parse_rows(lines, a.list)
+            head = head_of(tree)
+            if a.commit and a.commit != head:
+                raise Usage(f"{tree} is at {head}, not {a.commit}")
+            snap = npm_snapshot(tree, [r for r in rows if r["kind"] == "npm"])
+            lst = os.path.abspath(a.list)
+            state = {"tree": tree, "head": head, "list": lst, "list_sha256": sha256_file(lst), "rows": lines,
+                     "script_sha256": sha256_file(os.path.abspath(__file__)), "npm": snap}
             with open(a.state, "w", encoding="utf-8") as f:
-                json.dump({"tree": tree, "npm": snap}, f, indent=1, sort_keys=True)
-            n = sum(len(v) for v in snap.values() if v)
-            print(f"{NAME}: recorded {n} installed npm file(s) the list covers, in {a.state}")
+                json.dump(state, f, indent=1, sort_keys=True)
+            n = sum(len(v["files"]) for v in snap.values() if v)
+            print(f"{NAME}: recorded commit {head}, {len(rows)} rows and {n} installed npm file(s), in {a.state}")
             return 0
         with open(a.state, encoding="utf-8") as f:
             state = json.load(f)
         if state.get("tree") != tree:
             raise Usage(f"{a.state} was recorded for {state.get('tree')}, not {tree}")
+        rows = parse_rows(state["rows"], f"{a.state} (the recorded list)")
+        require = [c for c in a.require_built.split(",") if c]
         problems, notes = [], []
-        check_file_rows(tree, by("file"), head_files(tree), problems)
-        check_cargo_rows(tree, by("cargo"), problems, notes)
-        check_npm_rows(tree, by("npm"), state.get("npm", {}), problems, notes)
+        head = head_of(tree)
+        if head != state["head"]:
+            problems.append(("HEAD", f"moved from {state['head']} to {head} during the brand step",
+                             {"licence": "MPL-2.0", "why": "the files are proved against the recorded commit"}))
+        files = commit_files(tree, state["head"])
+        check_self(tree, state, files, problems)
+        check_file_rows(tree, [r for r in rows if r["kind"] == "file"], files, problems)
+        check_cargo_rows(tree, [r for r in rows if r["kind"] == "cargo"], problems, notes,
+                         target=os.path.abspath(a.target_dir) if a.target_dir else None, require=require)
+        check_npm_rows(tree, [r for r in rows if r["kind"] == "npm"], state.get("npm", {}), problems, notes)
     except Usage as e:
         print(f"{NAME}: {e}", file=sys.stderr)
         return 2

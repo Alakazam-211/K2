@@ -250,9 +250,19 @@ RUST_TOKEN_OK=(
     "crates/k2-daemon/src/apps/compat/storage_oracle.rs|1|test-only: the storage test oracle (#[cfg(test)])"
     "crates/k2-daemon/src/apps/compat/storage_real_pg.rs|1|test-only: the storage real-PG drill (#[cfg(test)])"
 )
+# Clients on RUST_OUTSIDE that guard a sign-in (they decide whether a password
+# or token may go to a host) keep TLS as the system has it: no
+# danger_accept_invalid_certs / _hostnames, no extra or replaced roots
+# (add_root_certificate, tls_built_in_root_certs, use_preconfigured_tls), and
+# redirects off (redirect::Policy::none()). Each listed file must have such a
+# client, and every client in it is held to this, so its RUST_OUTSIDE row can
+# never cover a weakened one.
+RUST_TLS_STRICT=(
+    "crates/k2-core/src/connect_db.rs|the K2 Connect account servers' health check (connect-db-guard)"
+)
 
 lint_rust() { # lint_rust <root>: one line per problem; exit 1 when any
-    python3 - "$1" ${RUST_OUTSIDE[@]+"${RUST_OUTSIDE[@]}"} "--" ${RUST_TOKEN_OK[@]+"${RUST_TOKEN_OK[@]}"} <<'PYEOF'
+    NPL_TLS_STRICT="$(printf '%s\n' ${RUST_TLS_STRICT[@]+"${RUST_TLS_STRICT[@]}"})" python3 - "$1" ${RUST_OUTSIDE[@]+"${RUST_OUTSIDE[@]}"} "--" ${RUST_TOKEN_OK[@]+"${RUST_TOKEN_OK[@]}"} <<'PYEOF'
 import glob, os, re, sys
 
 root = sys.argv[1]
@@ -265,6 +275,10 @@ def table(rows):
         t[path] = int(n)
     return t
 outside, token_ok = table(rest[:cut]), table(rest[cut + 1:])
+strict = {r.split("|", 1)[0] for r in os.environ.get("NPL_TLS_STRICT", "").split("\n") if r.strip()}
+WEAK_TLS = re.compile(r"danger_accept_invalid_certs|danger_accept_invalid_hostnames|add_root_certificate|tls_built_in_root_certs|use_preconfigured_tls")
+NO_REDIRECT = re.compile(r"redirect::Policy::none\(\)")
+strict_seen = {}
 CLIENT = re.compile(r"\b(?:Client::builder\(\)|ClientBuilder::new\(\)|Client::new\(\))|\breqwest::(?:blocking::)?get\(|\bureq::(?:get|post|put|delete|request|agent|AgentBuilder)\b|\bhyper_util::client::legacy::Client\b|\bhyper::client::")
 REQWEST_HINT = re.compile(r"\breqwest\b|\bureq\b|\bhyper(_util)?\b")
 TOKQ = re.compile(r'"[^"\n]*[?&]token=')
@@ -313,6 +327,14 @@ for f in files:
                 if w.strip() == "}":
                     break
             ruled = "proxy_rule::direct(" in "\n".join(after) and ".no_proxy()" in "\n".join(after)
+            if rel in strict:
+                strict_seen.setdefault(rel, []).append(n)
+                body = "\n".join(stmt)
+                weak = WEAK_TLS.search(body)
+                if weak:
+                    problems.append("%s:%d: a sign-in guard's client turns TLS checks off or changes its roots (%s)" % (rel, n, weak.group(0)))
+                if not NO_REDIRECT.search(body):
+                    problems.append("%s:%d: a sign-in guard's client follows redirects (it needs .redirect(reqwest::redirect::Policy::none()))" % (rel, n))
             if ".no_proxy()" not in "\n".join(stmt) and not ruled:
                 seen_client.setdefault(rel, []).append(n)
         if TOKQ.search(l):
@@ -328,6 +350,9 @@ for rel, ns in sorted(seen_client.items()):
 for rel, want in sorted(outside.items()):
     if rel not in seen_client:
         problems.append("%s: listed with %d HTTP clients without .no_proxy(), none found (update the list)" % (rel, want))
+for rel in sorted(strict):
+    if rel not in strict_seen:
+        problems.append("%s: listed in RUST_TLS_STRICT, no HTTP client found (update the list)" % rel)
 for rel, ns in sorted(seen_token.items()):
     want = token_ok.get(rel)
     if want is None:
@@ -541,10 +566,34 @@ EOF
 mkr rust_stale crates/x/src/z.rs <<'EOF'
 fn nothing() {}
 EOF
-if ! out="$(RUST_OUTSIDE=("crates/x/src/b.rs|1|fixture"); RUST_TOKEN_OK=(); lint_rust "$FIX/rust_good")"; then echo "SELF-TEST FAIL: good Rust flagged: $out" >&2; self_ok=0; fi
+mkr rust_good crates/x/src/g.rs <<'EOF'
+fn check() {
+    let client = reqwest::blocking::Client::builder()
+        .timeout(T)
+        .redirect(reqwest::redirect::Policy::none())
+        .build();
+}
+EOF
+mkr rust_bad_tls crates/x/src/g.rs <<'EOF'
+fn check() {
+    let client = reqwest::blocking::Client::builder()
+        .timeout(T)
+        .danger_accept_invalid_certs(true)
+        .redirect(reqwest::redirect::Policy::none())
+        .build();
+}
+EOF
+mkr rust_bad_redirect crates/x/src/g.rs <<'EOF'
+fn check() {
+    let client = reqwest::blocking::Client::builder()
+        .timeout(T)
+        .build();
+}
+EOF
+if ! out="$(RUST_OUTSIDE=("crates/x/src/b.rs|1|fixture" "crates/x/src/g.rs|1|fixture"); RUST_TOKEN_OK=(); RUST_TLS_STRICT=("crates/x/src/g.rs|fixture"); lint_rust "$FIX/rust_good")"; then echo "SELF-TEST FAIL: good Rust flagged: $out" >&2; self_ok=0; fi
 rust_caught() { # rust_caught <fixture> <text the problem must name> <outside row or "">
     local out
-    if out="$(if [ -n "$3" ]; then RUST_OUTSIDE=("$3"); else RUST_OUTSIDE=(); fi; RUST_TOKEN_OK=(); lint_rust "$FIX/$1")"; then
+    if out="$(if [ -n "$3" ]; then RUST_OUTSIDE=("$3"); else RUST_OUTSIDE=(); fi; RUST_TOKEN_OK=(); if [ -n "${4:-}" ]; then RUST_TLS_STRICT=("$4"); else RUST_TLS_STRICT=(); fi; lint_rust "$FIX/$1")"; then
         echo "SELF-TEST FAIL: $1 not caught" >&2; self_ok=0
     elif ! grep -q -- "$2" <<<"$out"; then
         echo "SELF-TEST FAIL: $1 caught for another reason: $out" >&2; self_ok=0
@@ -555,6 +604,9 @@ rust_caught rust_bad_cond "src-tauri/src/a.rs:2: an HTTP client without .no_prox
 rust_caught rust_bad_token "src-tauri/src/a.rs:1: a token query parameter" ""
 rust_caught rust_bad_count "2 HTTP clients without .no_proxy(), the list says 1" "crates/x/src/b.rs|1|fixture"
 rust_caught rust_stale "none found (update the list)" "crates/x/src/z.rs|1|fixture"
+rust_caught rust_bad_tls "crates/x/src/g.rs:2: a sign-in guard's client turns TLS checks off or changes its roots (danger_accept_invalid_certs)" "crates/x/src/g.rs|1|fixture" "crates/x/src/g.rs|fixture"
+rust_caught rust_bad_redirect "crates/x/src/g.rs:2: a sign-in guard's client follows redirects" "crates/x/src/g.rs|1|fixture" "crates/x/src/g.rs|fixture"
+rust_caught rust_stale "listed in RUST_TLS_STRICT, no HTTP client found" "crates/x/src/z.rs|1|fixture" "crates/x/src/q.rs|fixture"
 [ "$self_ok" = 1 ] || exit 1
 echo "self test: every broken fixture caught, the good one passes"
 
@@ -575,7 +627,7 @@ else
     exit 1
 fi
 if out="$(lint_rust "$PROJECT_ROOT")"; then
-    echo "no_proxy_lint: Rust: every HTTP client skips proxies or is on the reviewed list (${#RUST_OUTSIDE[@]} files), no token query parameter outside it (${#RUST_TOKEN_OK[@]} files)"
+    echo "no_proxy_lint: Rust: every HTTP client skips proxies or is on the reviewed list (${#RUST_OUTSIDE[@]} files), no token query parameter outside it (${#RUST_TOKEN_OK[@]} files), sign-in guards keep TLS and no redirects (${#RUST_TLS_STRICT[@]} files)"
 else
     echo "$out" >&2
     echo "no_proxy_lint: FAILED" >&2

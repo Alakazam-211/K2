@@ -1325,3 +1325,43 @@ fn use_hints_follow_the_delivery_the_copy_has() {
     assert!(!n.contains("k2 vault fetch"), "fetch only for an HTTP key with sites: {n}");
     assert!(use_hint_for(D::Fetch, "STRIPE_KEY", true).starts_with("k2 vault fetch --secret STRIPE_KEY"));
 }
+
+/// An agent's send: the copy is never wider than what the agent itself has
+/// (`held`), whatever the secret's ceiling.
+#[test]
+fn an_agents_copy_is_never_wider_than_its_own() {
+    use Delivery as D;
+    // Fetch-only with sites, asked as env: lowered to fetch, sites kept,
+    // ceiling fetch.
+    let mut it = item("STRIPE_KEY");
+    it.delivery = "fetch".into();
+    it.ceiling = "env".into();
+    it.shape_for_agent(None, Some("env"), D::Fetch).expect("lowered");
+    assert_eq!((it.delivery.as_str(), it.ceiling.as_str()), ("fetch", "fetch"));
+    assert_eq!(it.hosts, vec!["https://api.stripe.com".to_string()]);
+    assert_eq!(it.landing_delivery(), (D::Fetch, D::Fetch));
+    // Nothing asked: the ceiling is still capped.
+    let mut it = item("STRIPE_KEY");
+    it.delivery = "fetch".into();
+    it.ceiling = "env".into();
+    it.shape_for_agent(None, None, D::Fetch).expect("as is");
+    assert_eq!(it.landing_delivery(), (D::Fetch, D::Fetch));
+    // No sites: fetch is no use, so env is refused; nothing asked lands
+    // fetch, never the file a site-less fetch key used to land as.
+    assert_eq!(cli_code("PAIR_CODE").shape_for_agent(None, Some("env"), D::Fetch).expect_err("no sites").code, "send_above_own");
+    let mut it = cli_code("PAIR_CODE");
+    it.shape_for_agent(None, None, D::Fetch).expect("as is");
+    assert_eq!(it.landing_delivery(), (D::Fetch, D::Fetch));
+    // Held as file: env is lowered to file, the ceiling to file.
+    let mut it = cli_code("PAIR_CODE");
+    it.shape_for_agent(None, Some("env"), D::File).expect("lowered");
+    assert_eq!(it.landing_delivery(), (D::File, D::File));
+    // Held as env: as before.
+    let mut it = cli_code("PAIR_CODE");
+    it.shape_for_agent(None, Some("env"), D::Env).expect("env");
+    assert_eq!(it.landing_delivery(), (D::Env, D::Env));
+    // A delivery a send never takes keeps its own refusal.
+    assert_eq!(cli_code("PAIR_CODE").shape_for_agent(None, Some("api"), D::Fetch).expect_err("api").code, "bad_delivery");
+    // Not delivered to the agent at all: refused.
+    assert_eq!(item("X").shape_for_agent(None, None, D::None).expect_err("none").code, "send_above_own");
+}

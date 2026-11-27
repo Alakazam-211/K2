@@ -353,8 +353,17 @@ fn prepare_named(vault: &Arc<LocalVault>, c: &VaultCaller, b: &SendBody, as_name
     let note = handoff::check_note(&b.note, note_max, value.expose())?;
     let mut item = HandoffItem::from_meta(&meta, as_name, b.ttl_secs);
     // B (2026-10-30): the sender says what it is. Never above its own
-    // ceiling; nothing said keeps today's item.
-    item.shape_for(b.kind.as_deref(), b.delivery.as_deref())?;
+    // ceiling; nothing said keeps today's item. An agent's copy is also
+    // never wider than what the agent itself has for the secret (the value
+    // above is read as K2, so its own delivery is applied here).
+    match &c.actor {
+        Actor::Agent(a) => {
+            let who = Requester::Session { workspace_id: a.workspace_id.clone(), session_id: a.session_id.clone() };
+            let held = vault.delivery_held(&Selector::Id(meta.id.clone()), &who)?;
+            item.shape_for_agent(b.kind.as_deref(), b.delivery.as_deref(), held)?;
+        }
+        _ => item.shape_for(b.kind.as_deref(), b.delivery.as_deref())?,
+    }
     item.validate()?;
     Ok(Prepared { item, value, note, sender_ws: Some(meta.scope.id.clone()), source: Some((meta.id.clone(), meta.latest_version)) })
 }

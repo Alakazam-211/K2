@@ -2030,6 +2030,26 @@ impl LocalVault {
         Ok(out)
     }
 
+    /// The widest delivery `who` has for a secret now: its own workspace's
+    /// or chat's default and its live grants ([`Delivery::None`]: none). A
+    /// refreshing sign-in is fetch at most (§6.1). A vault send by an agent
+    /// gives the copy no more than this.
+    pub fn delivery_held(&self, sel: &Selector, who: &Requester) -> Result<Delivery> {
+        let keys = self.keys.read();
+        let conn = self.conn.lock();
+        let row = self.find_row(&conn, &keys, sel)?;
+        let mut best = Delivery::None;
+        for (d, _, _, _, _) in self.effective(&conn, &keys, &row.meta, who)? {
+            if d.level() > best.level() {
+                best = d;
+            }
+        }
+        if oauth_store::is_oauth_refresh(&row.meta) && best.level() > Delivery::Fetch.level() {
+            best = Delivery::Fetch;
+        }
+        Ok(best)
+    }
+
     fn resolve_inner(&self, sel: &Selector, use_: Use<'_>, who: &Requester) -> Result<Resolved> {
         self.resolve_checked(sel, use_, who, false, None)
     }

@@ -307,6 +307,58 @@ impl HandoffItem {
         Ok(())
     }
 
+    /// [`Self::shape_for`] for an agent's send: the copy is never wider than
+    /// what the sending agent itself has for the secret (`held`, from
+    /// `LocalVault::delivery_held`), whatever the secret's ceiling.
+    ///
+    /// - A `--delivery` above `held` is lowered to the widest of fetch,
+    ///   file and env at or below it (fetch-only stays fetch). Lowered to
+    ///   fetch with no sites, the copy couldn't be used: refused.
+    /// - The copy's delivery and ceiling are capped at `held` (fetch at
+    ///   least), so the landed copy can't be widened past it by an agent;
+    ///   the receiver's accept card and the landing read that ceiling. A
+    ///   person can still widen it.
+    /// - `held` none (the agent can't use the secret): refused.
+    pub fn shape_for_agent(&mut self, kind: Option<&str>, delivery: Option<&str>, held: Delivery) -> Result<()> {
+        if held == Delivery::None {
+            return Err(VaultError::forbidden(
+                "send_above_own",
+                format!("{} isn't delivered to you, so you can't send it; a person can", self.name),
+            ));
+        }
+        let cap = if held.level() <= Delivery::Fetch.level() { Delivery::Fetch } else { held };
+        let asked = match delivery.map(str::trim).filter(|d| !d.is_empty()) {
+            Some(d) => Some(Delivery::parse(d)?),
+            None => None,
+        };
+        // Only fetch, file and env are lowered; anything else gets
+        // `shape_for`'s own refusal.
+        let asked = match asked {
+            Some(d) if matches!(d, Delivery::Fetch | Delivery::File | Delivery::Env) && d.level() > cap.level() => {
+                let lowered = [Delivery::Env, Delivery::File, Delivery::Fetch].into_iter().find(|x| x.level() <= cap.level()).unwrap_or(Delivery::Fetch);
+                if lowered == Delivery::Fetch && self.hosts.is_empty() {
+                    return Err(VaultError::forbidden(
+                        "send_above_own",
+                        format!(
+                            "{} is delivered to you as {held}, so a copy can't be {d}, and it has no sites for fetch. If your workspace made it, raise your own copy's delivery to {d} first; otherwise a person can send it as {d}",
+                            self.name
+                        ),
+                    ));
+                }
+                Some(lowered)
+            }
+            other => other,
+        };
+        self.shape_for(kind, asked.map(|d| d.as_str()))?;
+        if Delivery::parse(&self.ceiling)?.level() > cap.level() {
+            self.ceiling = cap.as_str().to_string();
+        }
+        if Delivery::parse(&self.delivery)?.level() > cap.level() {
+            self.delivery = cap.as_str().to_string();
+        }
+        Ok(())
+    }
+
     /// Check what arrived (a peer's payload or a route body).
     pub fn validate(&self) -> Result<()> {
         crate::model::validate_name(&self.name, true)?;

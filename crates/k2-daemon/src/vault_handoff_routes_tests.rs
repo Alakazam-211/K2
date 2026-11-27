@@ -362,6 +362,60 @@ fn person_given_secrets_pend_even_from_an_allow_listed_sender() {
     });
 }
 
+/// An agent's send never gives the copy more than the agent itself has:
+/// a fetch-only secret sent with `--delivery env` lands fetch-only, with a
+/// fetch ceiling, even after a person accepts it, so the receiving agent
+/// can't widen it or take it as env. A person still can.
+#[test]
+fn an_agents_send_of_a_fetch_only_secret_lands_fetch_only() {
+    with_temp_home(|| {
+        let _db = k2_core::db::scoped_for_test();
+        let v = crate::vault::ensure_test_vault();
+        let (sales, ops) = (workspace("sales"), workspace("ops"));
+        link(&sales, &ops);
+        let secret = sentinel();
+        // The owner gave sales a fetch-only key (ceiling env).
+        put(&v, &sales, "STRIPE_KEY", &secret, &Actor::Owner);
+        let own = v.meta(&Selector::user(Scope::workspace(&sales.id), "STRIPE_KEY"), &Actor::Owner).expect("meta");
+        assert_eq!((own.default_delivery, own.delivery_ceiling), (k2_vault::Delivery::Fetch, k2_vault::Delivery::Env));
+
+        let (st, j, raw) = call(&v, SEND, &agent(&sales), json!({ "name": "STRIPE_KEY", "to": ops.name, "delivery": "env" }));
+        assert_eq!(st, 200, "{raw}");
+        assert_eq!(j["status"], "pending", "{raw}");
+        assert_eq!((j["landsAs"]["delivery"].as_str(), j["landsAs"]["ceiling"].as_str()), (Some("fetch"), Some("fetch")), "{raw}");
+        assert_eq!(j["landsAs"]["sites"], true, "it keeps its sites: {raw}");
+        let id = j["deliveryId"].as_str().expect("id").to_string();
+        let (st, _, raw) = call(&v, DECIDE, &owner(), json!({ "id": id, "action": "accept" }));
+        assert_eq!(st, 200, "{raw}");
+
+        let sel = Selector::user(Scope::workspace(&ops.id), "STRIPE_KEY");
+        let m = v.meta(&sel, &Actor::Owner).expect("landed");
+        assert_eq!((m.default_delivery, m.delivery_ceiling), (k2_vault::Delivery::Fetch, k2_vault::Delivery::Fetch), "{m:?}");
+        assert!(!m.hosts.is_empty(), "{m:?}");
+
+        // The receiving agent widens nothing.
+        let me = agent(&ops);
+        let vcall = |c: &VaultCaller, path: &str, body: Value| -> (u16, Value, String) {
+            let r = crate::vault_routes::handle_on(&v, path, Ok(c.clone()), body.to_string().as_bytes(), &HashMap::new(), "test", None);
+            let st: u16 = r.status[..3].parse().expect("status");
+            (st, serde_json::from_str(&r.body).unwrap_or_else(|_| panic!("json from {path}: {}", r.body)), r.body)
+        };
+        let (st, e, raw) = vcall(&me, crate::vault_routes::POLICY, json!({ "name": "STRIPE_KEY", "delivery": "env" }));
+        assert_eq!((st, code(&e)), (403, "vault_owner_confirm_required"), "{raw}");
+        let (st, e, raw) = vcall(&me, crate::vault_routes::POLICY, json!({ "name": "STRIPE_KEY", "ceiling": "env" }));
+        assert_eq!((st, code(&e)), (403, "vault_owner_confirm_required"), "{raw}");
+        let (st, _, raw) = vcall(&me, crate::vault_routes::GRANT, json!({ "name": "STRIPE_KEY", "to": format!("ws:{}", ops.name), "as": "env" }));
+        assert_eq!(st, 403, "{raw}");
+        let ops_session = Requester::Session { workspace_id: ops.id.clone(), session_id: Some("sess-1".into()) };
+        assert!(v.resolve(&sel, Use::Env, &ops_session).is_err(), "never readable as env");
+        assert!(!surfaces(&v, &[&sales, &ops]).contains(&secret), "the value never reached a K2 surface");
+
+        // A person still can.
+        let (st, _, raw) = vcall(&owner(), crate::vault_routes::POLICY, json!({ "id": m.id, "delivery": "env", "ceiling": "env" }));
+        assert_eq!(st, 200, "{raw}");
+    });
+}
+
 #[test]
 fn decline_clash_and_accept_from_lists() {
     with_temp_home(|| {
@@ -858,6 +912,14 @@ fn an_accepted_cli_code_is_usable_and_every_answer_says_how() {
         assert_eq!((st, code(&e)), (400, "bad_delivery"), "{raw}");
         let (st, e, raw) = call(&v, SEND, &agent(&sew), json!({ "name": "PAIR_CODE", "to": web.name, "delivery": "fetch" }));
         assert_eq!((st, code(&e)), (400, "fetch_needs_sites"), "{raw}");
+        // The copy is never wider than the sender's own (fetch here), and
+        // fetch with no sites is no use: refused, saying how.
+        let (st, e, raw) = call(&v, SEND, &agent(&sew), json!({ "name": "PAIR_CODE", "to": web.name, "kind": "generic", "delivery": "file" }));
+        assert_eq!((st, code(&e)), (403, "send_above_own"), "{raw}");
+        assert!(e["error"]["hint"].as_str().unwrap_or("").contains("raise your own copy's delivery to file first"), "{raw}");
+        // Its workspace made it, so the agent widens its own copy first.
+        let r = crate::vault_routes::handle_on(&v, crate::vault_routes::POLICY, Ok(agent(&sew)), json!({ "name": "PAIR_CODE", "delivery": "env" }).to_string().as_bytes(), &HashMap::new(), "test", None);
+        assert!(r.status.starts_with("200"), "{}", r.body);
         let (st, j, raw) = call(&v, SEND, &agent(&sew), json!({ "name": "PAIR_CODE", "to": web.name, "kind": "generic", "delivery": "file", "note": "valid 10 minutes" }));
         assert_eq!(st, 200, "{raw}");
         assert_eq!(j["status"], "pending", "{raw}");

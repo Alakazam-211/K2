@@ -347,8 +347,9 @@ async fn tuw1_widgets_round_trip_on_the_real_daemon() {
     // from any signed-in surface since permission cards (PRD rev 3.1
     // §5.2.1, §2.4 named exception 3, Rosson Q2): the owner PERSON (GP-B1),
     // so a login of any role the owner didn't link gets owner_only, an
-    // Owner-role one too; a linked one is past the gate (this empty body is
-    // then refused as a bad request).
+    // Owner-role one too; a linked Admin or Owner login is past the gate
+    // (this empty body is then refused as a bad request). Since 0.46.19 a
+    // linked Member is only itself: still owner_only.
     let mut sessions = Vec::new();
     for role in ["member", "admin", "owner"] {
         let user = format!("u-{role}");
@@ -371,7 +372,11 @@ async fn tuw1_widgets_round_trip_on_the_real_daemon() {
         let (s, v) = call(port, "POST", &format!("/cli/owner/accounts?token={tok}"), Some(&format!(r#"{{"accounts":["{user}"]}}"#)));
         assert_eq!(s, 200, "link {user}: {v}");
         let (s, v) = call(port, "POST", &format!("/cli/zen/widget/resume?token={session}"), Some("{}"));
-        assert_eq!((s, v["error"].as_str()), (400, Some("bad_request")), "{role}, linked: past the gate: {v}");
+        if *role == "member" {
+            assert_eq!((s, v["error"].as_str()), (403, Some("owner_only")), "{role}, linked: a Member is only itself: {v}");
+        } else {
+            assert_eq!((s, v["error"].as_str()), (400, Some("bad_request")), "{role}, linked: past the gate: {v}");
+        }
     }
     let (s, v) = call(port, "POST", &format!("/cli/owner/accounts?token={tok}"), Some(r#"{"accounts":[]}"#));
     assert_eq!(s, 200, "unlink: {v}");

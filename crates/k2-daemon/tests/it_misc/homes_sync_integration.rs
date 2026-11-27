@@ -236,6 +236,7 @@ async fn homes_routes_sync_one_person_across_devices_and_refuse_everyone_else() 
 
         // The phone: a Connect login the owner linked = the owner person.
         let phone = login(port, "hsphone");
+        k2_core::connect_users::set_role("hsphone", k2_core::connect_users::Role::Admin).expect("the owner's own login is an admin login");
         ok(port, "POST", &format!("/cli/owner/accounts?token={OWNER_TOKEN}"), Some(json!({ "accounts": ["hsphone"] })));
         // Gina: an unlinked login = her own person.
         let gina = login(port, "hsgina");
@@ -440,6 +441,7 @@ async fn device_removal_answers_410_and_frames_reach_only_that_person() {
         // The People group's seed has its own test below.
         let _people_off = k2_core::test_env::EnvVar::set(k2_core::homes_sync::PEOPLE_SWITCH_ENV, "off");
         let phone = login(port, "hsfphone");
+        k2_core::connect_users::set_role("hsfphone", k2_core::connect_users::Role::Admin).expect("the owner's own login is an admin login");
         ok(port, "POST", &format!("/cli/owner/accounts?token={OWNER_TOKEN}"), Some(json!({ "accounts": ["hsfphone"] })));
         let gina = login(port, "hsfgina");
         register(port, OWNER_TOKEN, "desk-1", "Desk", "macos");
@@ -530,6 +532,7 @@ async fn the_people_group_is_seeded_once_and_never_deleted() {
         assert_eq!(at("homes-people-group-v1"), at("homes-sync-v1") + 1, "listed with homes-sync-v1");
         let sid = boot["serverId"].as_str().expect("serverId").to_string();
         let phone = login(port, "hspphone");
+        k2_core::connect_users::set_role("hspphone", k2_core::connect_users::Role::Admin).expect("the owner's own login is an admin login");
         ok(port, "POST", &format!("/cli/owner/accounts?token={OWNER_TOKEN}"), Some(json!({ "accounts": ["hspphone"] })));
         let gina = login(port, "hspgina");
         register(port, OWNER_TOKEN, "desk-1", "Desk", "macos");

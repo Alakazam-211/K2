@@ -277,7 +277,8 @@ mod tests {
                 user("ada", Role::Admin, false),
                 user("dana", Role::Member, false),
                 user("gone", Role::Admin, true),
-                user("phone-owner", Role::Member, false),
+                // 0.46.19: only an Owner or Admin login counts as linked.
+                user("phone-owner", Role::Admin, false),
             ],
             linked: vec!["phone-owner".into()],
         }

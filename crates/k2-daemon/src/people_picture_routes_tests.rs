@@ -215,6 +215,8 @@ fn bad_pictures_are_refused_by_name_and_store_nothing() {
 #[test]
 fn owner_linked_logins_share_the_owners_picture() {
     let _f = fixture();
+    // 0.46.19: linking a login to the owner asks for this computer's check.
+    let _check = crate::vault_routes::presence::fake::approving();
     add("rosson", Role::Owner);
     ok(crate::notify_routes::handle(
         true,

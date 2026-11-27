@@ -325,6 +325,8 @@ async fn owner_linked_account_tickets_are_waiting_on_the_owner() {
         k2_core::app_settings::update(serde_json::json!({ "ownerDisplayName": "Rosson Link" }))
             .expect("set owner display name");
         connect_users::add_user("tlbzoe", "password123").expect("add_user");
+        // 0.46.19: only an Owner or Admin login counts as the owner's own.
+        connect_users::set_role("tlbzoe", connect_users::Role::Admin).expect("admin");
         let linked = connect_users::create_session("tlbzoe");
         let d = futures_block(test_harness::start(OWNER_TOKEN));
 

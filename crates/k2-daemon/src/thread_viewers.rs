@@ -297,6 +297,8 @@ mod tests {
     fn frames_map_logins_to_person_keys() {
         let _home = crate::test_support::TempHome::new();
         k2_core::connect_users::add_user("viewz", "password123").expect("user");
+        // 0.46.19: only an Owner or Admin login counts as the owner's own.
+        k2_core::connect_users::set_role("viewz", k2_core::connect_users::Role::Admin).expect("admin");
         k2_core::app_settings::update(serde_json::json!({ "ownerAccounts": ["viewz"] })).expect("link");
         let conv = format!("view-{}", uuid::Uuid::new_v4());
         let socket = next_socket_id();

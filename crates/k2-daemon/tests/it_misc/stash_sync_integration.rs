@@ -232,6 +232,7 @@ async fn stash_routes_sync_one_person_across_devices_and_refuse_everyone_else() 
 
         // The phone: a login the owner linked = the owner person. Gina: her own.
         let phone = login(port, "ssphone");
+        k2_core::connect_users::set_role("ssphone", k2_core::connect_users::Role::Admin).expect("the owner's own login is an admin login");
         ok(port, "POST", &format!("/cli/owner/accounts?token={OWNER_TOKEN}"), Some(json!({ "accounts": ["ssphone"] })));
         let gina = login(port, "ssgina");
 
@@ -404,6 +405,7 @@ async fn stash_changed_reaches_only_that_person_and_a_removed_device_gets_410() 
         let port = d.port;
         isolate();
         let phone = login(port, "ssfphone");
+        k2_core::connect_users::set_role("ssfphone", k2_core::connect_users::Role::Admin).expect("the owner's own login is an admin login");
         ok(port, "POST", &format!("/cli/owner/accounts?token={OWNER_TOKEN}"), Some(json!({ "accounts": ["ssfphone"] })));
         let gina = login(port, "ssfgina");
         register(port, OWNER_TOKEN, "desk-1", "Desk", "macos");

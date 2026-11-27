@@ -564,6 +564,8 @@ async fn username_conflict_uses_suffix_once() {
 fn link_owner(login: &str, first: Option<&str>, last: Option<&str>) {
     k2_core::connect_users::add_user_with_names(login, "pw-owner-long-1", first, last)
         .expect("add login");
+    // 0.46.19: only an Owner or Admin login counts as the owner's own.
+    k2_core::connect_users::set_role(login, k2_core::connect_users::Role::Admin).expect("the owner's own login is an admin login");
     k2_core::app_settings::update(serde_json::json!({ "ownerAccounts": [login] }))
         .expect("link owner account");
 }
@@ -917,6 +919,8 @@ async fn connect_pass_gate_queues_the_provision_then_lets_the_mint_through() {
 // ── the owner's linked Connect login is k2:owner (Sew 2026-10-18) ────
 
 fn link_owner_to(login: &str) {
+    // 0.46.19: only an Owner or Admin login counts as the owner's own.
+    k2_core::connect_users::set_role(login, k2_core::connect_users::Role::Admin).expect("the owner's own login is an admin login");
     k2_core::app_settings::update(serde_json::json!({ "ownerAccounts": [login] }))
         .expect("link owner account");
 }

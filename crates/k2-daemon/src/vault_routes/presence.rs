@@ -810,6 +810,25 @@ pub mod fake {
         static PROMPT: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
     }
 
+    /// Unit tests: the person at this computer approves every check on this
+    /// test thread until the guard drops.
+    #[cfg(test)]
+    #[must_use]
+    pub fn approving() -> Approving {
+        set(Some(Fake { method: Some(super::LOCAL_AUTH), approve: true }));
+        Approving
+    }
+
+    #[cfg(test)]
+    pub struct Approving;
+
+    #[cfg(test)]
+    impl Drop for Approving {
+        fn drop(&mut self) {
+            set(None);
+        }
+    }
+
     /// The text the last prompt on this test thread showed.
     #[cfg(test)]
     pub fn last_prompt() -> Option<String> {

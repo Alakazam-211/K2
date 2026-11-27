@@ -120,6 +120,16 @@ fn isolate_homes() {
         .expect("isolate homes");
 }
 
+/// The owner's own login: an Admin login (since 0.46.19 only an Owner or
+/// Admin login counts as linked to the owner). The role is set before the
+/// sign-in, since a role change ends the login's sessions.
+fn admin_login(port: u16, username: &str) -> String {
+    ok(port, "POST", &format!("/cli/users/add?token={OWNER_TOKEN}"), Some(json!({ "username": username, "password": "password123", "mustChangePassword": false })));
+    k2_core::connect_users::set_role(username, k2_core::connect_users::Role::Admin).expect("admin");
+    let r = ok(port, "POST", "/cli/auth/login", Some(json!({ "username": username, "password": "password123" })));
+    r["token"].as_str().expect("token").to_string()
+}
+
 fn login(port: u16, username: &str) -> String {
     ok(port, "POST", &format!("/cli/users/add?token={OWNER_TOKEN}"), Some(json!({ "username": username, "password": "password123", "mustChangePassword": false })));
     let r = ok(port, "POST", "/cli/auth/login", Some(json!({ "username": username, "password": "password123" })));
@@ -235,8 +245,7 @@ async fn homes_routes_sync_one_person_across_devices_and_refuse_everyone_else() 
         assert_eq!(again["serverId"], sid.as_str(), "stable across reads");
 
         // The phone: a Connect login the owner linked = the owner person.
-        let phone = login(port, "hsphone");
-        k2_core::connect_users::set_role("hsphone", k2_core::connect_users::Role::Admin).expect("the owner's own login is an admin login");
+        let phone = admin_login(port, "hsphone");
         ok(port, "POST", &format!("/cli/owner/accounts?token={OWNER_TOKEN}"), Some(json!({ "accounts": ["hsphone"] })));
         // Gina: an unlinked login = her own person.
         let gina = login(port, "hsgina");
@@ -440,8 +449,7 @@ async fn device_removal_answers_410_and_frames_reach_only_that_person() {
         isolate_homes();
         // The People group's seed has its own test below.
         let _people_off = k2_core::test_env::EnvVar::set(k2_core::homes_sync::PEOPLE_SWITCH_ENV, "off");
-        let phone = login(port, "hsfphone");
-        k2_core::connect_users::set_role("hsfphone", k2_core::connect_users::Role::Admin).expect("the owner's own login is an admin login");
+        let phone = admin_login(port, "hsfphone");
         ok(port, "POST", &format!("/cli/owner/accounts?token={OWNER_TOKEN}"), Some(json!({ "accounts": ["hsfphone"] })));
         let gina = login(port, "hsfgina");
         register(port, OWNER_TOKEN, "desk-1", "Desk", "macos");
@@ -531,8 +539,7 @@ async fn the_people_group_is_seeded_once_and_never_deleted() {
         let at = |k: &str| features.iter().position(|f| f == k).unwrap_or_else(|| panic!("{k} listed: {boot}"));
         assert_eq!(at("homes-people-group-v1"), at("homes-sync-v1") + 1, "listed with homes-sync-v1");
         let sid = boot["serverId"].as_str().expect("serverId").to_string();
-        let phone = login(port, "hspphone");
-        k2_core::connect_users::set_role("hspphone", k2_core::connect_users::Role::Admin).expect("the owner's own login is an admin login");
+        let phone = admin_login(port, "hspphone");
         ok(port, "POST", &format!("/cli/owner/accounts?token={OWNER_TOKEN}"), Some(json!({ "accounts": ["hspphone"] })));
         let gina = login(port, "hspgina");
         register(port, OWNER_TOKEN, "desk-1", "Desk", "macos");

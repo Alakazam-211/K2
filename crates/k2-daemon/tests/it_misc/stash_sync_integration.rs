@@ -121,6 +121,16 @@ fn isolate() {
         .expect("isolate stash");
 }
 
+/// The owner's own login: an Admin login (since 0.46.19 only an Owner or
+/// Admin login counts as linked to the owner). The role is set before the
+/// sign-in, since a role change ends the login's sessions.
+fn admin_login(port: u16, username: &str) -> String {
+    ok(port, "POST", &format!("/cli/users/add?token={OWNER_TOKEN}"), Some(json!({ "username": username, "password": "password123", "mustChangePassword": false })));
+    k2_core::connect_users::set_role(username, k2_core::connect_users::Role::Admin).expect("admin");
+    let r = ok(port, "POST", "/cli/auth/login", Some(json!({ "username": username, "password": "password123" })));
+    r["token"].as_str().expect("token").to_string()
+}
+
 fn login(port: u16, username: &str) -> String {
     ok(port, "POST", &format!("/cli/users/add?token={OWNER_TOKEN}"), Some(json!({ "username": username, "password": "password123", "mustChangePassword": false })));
     let r = ok(port, "POST", "/cli/auth/login", Some(json!({ "username": username, "password": "password123" })));
@@ -231,8 +241,7 @@ async fn stash_routes_sync_one_person_across_devices_and_refuse_everyone_else() 
         assert!(boot["features"].as_array().expect("features").iter().any(|f| f == "stash-sync-v1"), "{boot}");
 
         // The phone: a login the owner linked = the owner person. Gina: her own.
-        let phone = login(port, "ssphone");
-        k2_core::connect_users::set_role("ssphone", k2_core::connect_users::Role::Admin).expect("the owner's own login is an admin login");
+        let phone = admin_login(port, "ssphone");
         ok(port, "POST", &format!("/cli/owner/accounts?token={OWNER_TOKEN}"), Some(json!({ "accounts": ["ssphone"] })));
         let gina = login(port, "ssgina");
 
@@ -404,8 +413,7 @@ async fn stash_changed_reaches_only_that_person_and_a_removed_device_gets_410() 
         let d = futures_block(test_harness::start(OWNER_TOKEN));
         let port = d.port;
         isolate();
-        let phone = login(port, "ssfphone");
-        k2_core::connect_users::set_role("ssfphone", k2_core::connect_users::Role::Admin).expect("the owner's own login is an admin login");
+        let phone = admin_login(port, "ssfphone");
         ok(port, "POST", &format!("/cli/owner/accounts?token={OWNER_TOKEN}"), Some(json!({ "accounts": ["ssfphone"] })));
         let gina = login(port, "ssfgina");
         register(port, OWNER_TOKEN, "desk-1", "Desk", "macos");

@@ -240,6 +240,16 @@ fn seed_thread(prefix: &str) -> (String, String, String) {
     (id, handle, conv)
 }
 
+/// The owner's own login: an Admin login (since 0.46.19 only an Owner or
+/// Admin login counts as linked to the owner). The role is set before the
+/// sign-in, since a role change ends the login's sessions.
+fn admin_login(port: u16, username: &str) -> String {
+    ok(port, "POST", &format!("/cli/users/add?token={OWNER_TOKEN}"), Some(serde_json::json!({ "username": username, "password": "password123", "mustChangePassword": false })));
+    k2_core::connect_users::set_role(username, k2_core::connect_users::Role::Admin).expect("admin");
+    let r = ok(port, "POST", "/cli/auth/login", Some(serde_json::json!({ "username": username, "password": "password123" })));
+    r["token"].as_str().expect("token").to_string()
+}
+
 fn login(port: u16, username: &str) -> String {
     ok(port, "POST", &format!("/cli/users/add?token={OWNER_TOKEN}"), Some(serde_json::json!({ "username": username, "password": "password123", "mustChangePassword": false })));
     let r = ok(port, "POST", "/cli/auth/login", Some(serde_json::json!({ "username": username, "password": "password123" })));
@@ -536,8 +546,7 @@ async fn read_frames_reach_every_socket_of_that_person_and_nobody_else() {
         let (_ws, h, conv) = seed_thread("tr3");
         let gina = login(port, "trfgina");
         // The owner's phone: a Connect login the owner linked = the owner person.
-        let phone = login(port, "trfphone");
-        k2_core::connect_users::set_role("trfphone", k2_core::connect_users::Role::Admin).expect("the owner's own login is an admin login");
+        let phone = admin_login(port, "trfphone");
         ok(port, "POST", &format!("/cli/owner/accounts?token={OWNER_TOKEN}"), Some(serde_json::json!({ "accounts": ["trfphone"] })));
         agent_post(port, &h, "one");
         agent_post(port, &h, "two");
@@ -765,8 +774,7 @@ async fn badge_key_is_one_per_person_across_logins_and_never_a_name() {
         let d = futures_block(test_harness::start(OWNER_TOKEN));
         let port = d.port;
         isolate_read_state();
-        let phone = login(port, "trkphone");
-        k2_core::connect_users::set_role("trkphone", k2_core::connect_users::Role::Admin).expect("the owner's own login is an admin login");
+        let phone = admin_login(port, "trkphone");
         ok(port, "POST", &format!("/cli/owner/accounts?token={OWNER_TOKEN}"), Some(serde_json::json!({ "accounts": ["trkphone"] })));
         // Connect usernames are [a-z0-9_-] only; an email-like name is
         // covered by the k2-core privacy test.

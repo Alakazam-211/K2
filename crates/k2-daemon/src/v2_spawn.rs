@@ -274,68 +274,20 @@ fn default_rows() -> u16 {
 /// also sets the group (the socket leaves the group as `-1`; here we want the
 /// per-session gid so a future per-cell group bit can't leak access to another
 /// cell). Only ever called on a daemon-MINTED ephemeral path, never a caller one.
-#[cfg(unix)]
+/// A link there has its own owner changed, never its target.
 #[cfg(unix)]
 fn chown_path_to_uid(path: &std::path::Path, uid: u32) -> std::io::Result<()> {
-    use std::os::unix::ffi::OsStrExt;
-    let c_path = std::ffi::CString::new(path.as_os_str().as_bytes())
-        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidInput, e))?;
-    // SAFETY: `c_path` is a valid NUL-terminated path kept alive across the call;
-    // owner uid AND group gid are both set to the per-session id.
-    let rc = unsafe { libc::chown(c_path.as_ptr(), uid as libc::uid_t, uid as libc::gid_t) };
-    if rc != 0 {
-        return Err(std::io::Error::last_os_error());
-    }
-    Ok(())
+    crate::nofollow_chown::chown_entry(path, uid, uid)
 }
 
-/// SLICE 4 (resume/fork): a RECURSIVE `chown` of an EXISTING per-session layer to
-/// the new cell uid, so files written under a PRIOR session's uid (the restored
-/// `<id>.jsonl`, memory, /work) become readable+writable by this respawn's cell.
-/// Shallow `chown_path_to_uid` only re-owns the top inode; the tree walk re-owns
-/// every entry. Does not follow symlinked dirs (the layer is our own files).
-/// Pass 1: reclaim a (possibly foreign-owned 0700) tree to the DAEMON, TOP-DOWN.
-/// The daemon has CAP_CHOWN (chown needs no read) but NOT DAC_READ, so it must
-/// chown the dir to itself FIRST, THEN it can read_dir + recurse.
-#[cfg(unix)]
-fn chown_tree_reclaim_to_self(path: &std::path::Path) {
-    #[cfg(unix)]
-    unsafe {
-        use std::os::unix::ffi::OsStrExt;
-        if let Ok(c) = std::ffi::CString::new(path.as_os_str().as_bytes()) {
-            libc::chown(c.as_ptr(), libc::geteuid(), libc::getegid());
-        }
-    }
-    if path.is_dir() && !path.is_symlink() {
-        if let Ok(rd) = std::fs::read_dir(path) {
-            for e in rd.flatten() {
-                chown_tree_reclaim_to_self(&e.path());
-            }
-        }
-    }
-}
-
-/// Pass 2: assign a now-daemon-owned tree to the cell uid, BOTTOM-UP (recurse
-/// while we still own+read the dir, chown the dir itself last).
-#[cfg(unix)]
-fn chown_tree_assign(path: &std::path::Path, uid: u32) -> std::io::Result<()> {
-    if path.is_dir() && !path.is_symlink() {
-        for entry in std::fs::read_dir(path)? {
-            chown_tree_assign(&entry?.path(), uid)?;
-        }
-    }
-    chown_path_to_uid(path, uid)
-}
-
-/// Recursively re-own an EXISTING per-session layer to the cell uid on resume/
-/// fork. TWO passes because the daemon can neither read nor keep-readable a
-/// foreign-owned 0700 tree: (1) reclaim to the daemon (top-down) so it becomes
-/// readable, (2) assign to the cell uid (bottom-up). Fresh daemon-owned dirs
-/// pass through cheaply.
+/// SLICE 4 (resume/fork): re-own an EXISTING per-session layer to the cell uid,
+/// so files written under a PRIOR session's uid (the restored `<id>.jsonl`,
+/// memory, /work) become readable+writable by this respawn's cell. The walk
+/// never follows a link (see `nofollow_chown`): a link the previous cell left in
+/// the tree has its own owner changed, and its target is untouched.
 #[cfg(unix)]
 fn chown_tree_to_uid(path: &std::path::Path, uid: u32) -> std::io::Result<()> {
-    chown_tree_reclaim_to_self(path);
-    chown_tree_assign(path, uid)
+    crate::nofollow_chown::chown_tree_to(path, uid, uid)
 }
 
 /// Whether THIS daemon can deliver a real microVM-isolated cell: a Linux build

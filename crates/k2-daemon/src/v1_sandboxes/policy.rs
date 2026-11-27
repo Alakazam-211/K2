@@ -524,17 +524,26 @@ fn assert_contained(leaf: &std::path::Path, root: &std::path::Path) -> Result<()
 /// The spawn door later chowns the RW mirror dirs to the per-session cell uid
 /// (P4-H6); 0700 keeps them host-private atop the pivot_root jail.
 fn mkdir_0700(dir: &std::path::Path) -> Result<(), PolicyError> {
+    // A link at the folder itself is refused: the chown and chmod below would
+    // reach its target.
+    if std::fs::symlink_metadata(dir).is_ok_and(|m| m.file_type().is_symlink()) {
+        return Err(PolicyError::NoPersistentLayer(format!(
+            "{} is a link; not followed",
+            dir.display()
+        )));
+    }
     // Resume-safe: on REOPEN the dir already exists owned by the PRIOR session's
     // cell uid (the spawn door chowned it). The daemon has CAP_CHOWN but NOT
     // CAP_FOWNER, so `set_permissions` (chmod) below would EPERM. Reclaim ownership
-    // to ourselves first (CAP_CHOWN); the spawn door re-chowns to the NEW cell uid.
-    // Best-effort + only reached on the resume path (fresh dirs are already ours).
+    // to ourselves first (CAP_CHOWN, on the folder itself, never a link's target);
+    // the spawn door re-chowns to the NEW cell uid. Best-effort + only reached on
+    // the resume path (fresh dirs are already ours). The chmod needs ownership,
+    // so it can only change a file the daemon already owns.
     #[cfg(unix)]
     if dir.exists() {
-        use std::os::unix::ffi::OsStrExt;
-        if let Ok(c) = std::ffi::CString::new(dir.as_os_str().as_bytes()) {
-            unsafe { libc::chown(c.as_ptr(), libc::geteuid(), libc::getegid()); }
-        }
+        // SAFETY: geteuid/getegid have no preconditions.
+        let (uid, gid) = unsafe { (libc::geteuid(), libc::getegid()) };
+        let _ = crate::nofollow_chown::chown_entry(dir, uid, gid);
     }
     std::fs::create_dir_all(dir)
         .map_err(|e| PolicyError::NoPersistentLayer(format!("mkdir {}: {e}", dir.display())))?;
@@ -584,22 +593,13 @@ fn provision_sandbox_home(ws_slug: &str, session_id: &str) -> Result<PathBuf, Po
 /// the new cell uid. FAIL-CLOSED + path-safe (both ids + slug re-asserted).
 /// Top-down recursive `chown` of a tree to the DAEMON uid (reclaim), so the daemon
 /// can read a layer 0700-owned by a prior cell uid (e.g. to COW-copy it for a fork).
-/// Top-down: chown the dir FIRST (CAP_CHOWN needs no read), THEN read_dir + recurse.
+/// Top-down: chown the dir FIRST (CAP_CHOWN needs no read), THEN read + recurse.
+/// A link in the tree has its own owner changed, never its target.
 fn chown_tree_to_self(path: &std::path::Path) {
     #[cfg(unix)]
-    unsafe {
-        use std::os::unix::ffi::OsStrExt;
-        if let Ok(c) = std::ffi::CString::new(path.as_os_str().as_bytes()) {
-            libc::chown(c.as_ptr(), libc::geteuid(), libc::getegid());
-        }
-    }
-    if path.is_dir() && !path.is_symlink() {
-        if let Ok(rd) = std::fs::read_dir(path) {
-            for e in rd.flatten() {
-                chown_tree_to_self(&e.path());
-            }
-        }
-    }
+    crate::nofollow_chown::reclaim_tree(path);
+    #[cfg(not(unix))]
+    let _ = path;
 }
 
 pub fn fork_layer(ws_slug: &str, src_id: &str, dst_id: &str) -> Result<(), PolicyError> {
@@ -1519,5 +1519,48 @@ mod tests {
         .unwrap_or_else(|e| panic!("a folder inside home must mirror: {}", e.message()));
         assert_eq!(spawn.sandbox, Some(true));
         cleanup_mirror_ws(&ok_slug);
+    }
+}
+
+#[cfg(all(test, unix))]
+mod mkdir_link_tests {
+    use super::mkdir_0700;
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+
+    /// A link where a layer folder goes is refused, and its target keeps its
+    /// mode and change time.
+    #[test]
+    fn mkdir_0700_refuses_a_link_and_leaves_its_target_alone() {
+        let b = std::env::temp_dir().join(format!("mkdir0700-link-{}", uuid::Uuid::new_v4()));
+        let outside = b.join("outside");
+        std::fs::create_dir_all(&outside).unwrap();
+        std::fs::set_permissions(&outside, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let layer = b.join("session");
+        std::fs::create_dir(&layer).unwrap();
+        std::os::unix::fs::symlink(&outside, layer.join(".claude")).unwrap();
+        let before = std::fs::metadata(&outside).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+
+        let got = mkdir_0700(&layer.join(".claude"));
+        let after = std::fs::metadata(&outside).unwrap();
+        assert!(got.is_err(), "a link at the layer folder was accepted");
+        assert_eq!(after.mode() & 0o7777, 0o755, "the link's target mode changed");
+        assert_eq!(
+            (after.ctime(), after.ctime_nsec()),
+            (before.ctime(), before.ctime_nsec()),
+            "the link's target was changed"
+        );
+        let _ = std::fs::remove_dir_all(&b);
+    }
+
+    #[test]
+    fn mkdir_0700_makes_a_real_folder_0700() {
+        let b = std::env::temp_dir().join(format!("mkdir0700-real-{}", uuid::Uuid::new_v4()));
+        let dir = b.join("session/.claude");
+        mkdir_0700(&dir).unwrap_or_else(|e| panic!("mkdir_0700: {}", e.message()));
+        assert_eq!(std::fs::symlink_metadata(&dir).unwrap().mode() & 0o7777, 0o700);
+        // Again on an existing folder (the resume path).
+        mkdir_0700(&dir).unwrap_or_else(|e| panic!("mkdir_0700 again: {}", e.message()));
+        let _ = std::fs::remove_dir_all(&b);
     }
 }

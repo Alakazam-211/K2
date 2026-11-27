@@ -612,6 +612,9 @@ pub mod splice_guard;
 pub mod update_routes;
 pub mod v2_session_map;
 pub mod v2_spawn;
+// Re-own a cell's folder tree on resume or fork without following a link.
+#[cfg(unix)]
+pub mod nofollow_chown;
 // K2 vault V4 (prd-k2-vault-v1 KV18, VS5/VS6): the single outbound gate and
 // the fetch engine built on it.
 pub mod egress;

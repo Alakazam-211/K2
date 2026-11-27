@@ -11,8 +11,12 @@
 //!   `X-K2-DB-Base` header on `GET /api/tunnel/relays`, taken only when it
 //!   is on [`k2_client::account_db::ALLOWED_SERVED`] and the base passed
 //!   the check, at boot and at each relay refresh; [`offer_served`]);
-//! * else [`DEFAULT_URL`], the Supabase project that has always backed
-//!   k2.dev accounts.
+//! * else [`DEFAULT_URL`], the first base the brand file lists
+//!   (`control.account_db`): for ours, the Supabase project that has always
+//!   backed k2.dev accounts;
+//! * else, in a build whose brand lists none, no account server at all
+//!   ([`Source::NoServer`]: an empty base, and every token call refuses
+//!   with [`k2_client::account_db::none_set_up`] before anything is sent).
 //!
 //! The owner's override (the env var or the setting) always wins over a
 //! served base. There is NO automatic fallback between hosts: whatever this
@@ -51,15 +55,18 @@ use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 pub use k2_client::account_db::{
-    guard_applies, served_allowed, Failed, ALLOWED_SERVED, FEATURE, HEALTH_PATH, MARK_HEADER,
-    SERVED_HEADER,
+    guard_applies, none_set_up, served_allowed, served_allowed_in, Failed, ALLOWED_SERVED, FEATURE,
+    HEALTH_PATH, MARK_HEADER, SERVED_HEADER,
 };
 
-/// The Supabase project behind k2.dev accounts: the default base URL.
+/// The Supabase project behind k2.dev accounts: our brands' default base
+/// URL, and the one base the check skips.
 pub const SUPABASE_URL: &str = k2_client::account_db::SUPABASE_URL;
 
-/// The base URL used when neither the env var nor the setting names one.
-pub const DEFAULT_URL: &str = SUPABASE_URL;
+/// The base URL used when neither the env var, the setting nor a served
+/// base names one: the brand file's first account database. `None`: this
+/// build has no account server unless its owner sets one.
+pub const DEFAULT_URL: Option<&str> = k2_client::account_db::DEFAULT;
 
 /// Env override (wins over the setting).
 pub const ENV_VAR: &str = "K2_CONNECT_DB_URL";
@@ -86,6 +93,9 @@ pub enum Source {
     Served,
     Setting,
     Env,
+    /// Nothing named one and the brand file lists none: no account server
+    /// (the base is empty).
+    NoServer,
 }
 
 impl Source {
@@ -95,16 +105,18 @@ impl Source {
             Source::Served => "served",
             Source::Setting => "setting",
             Source::Env => "env",
+            Source::NoServer => "none",
         }
     }
 
-    /// `override` (the env var or the setting: the owner's), `served` or
-    /// `default`.
+    /// `override` (the env var or the setting: the owner's), `served`,
+    /// `default` or `none`.
     pub fn kind(self) -> &'static str {
         match self {
             Source::Env | Source::Setting => "override",
             Source::Served => "served",
             Source::Default => "default",
+            Source::NoServer => "none",
         }
     }
 }
@@ -162,6 +174,19 @@ pub fn normalize(raw: &str) -> Result<String, String> {
 /// skipped (and noted in `ignored`). The order is fixed; nothing here ever
 /// picks a host because another one failed.
 pub fn resolve(env: Option<&str>, setting: &str, served: Option<&str>) -> Base {
+    resolve_in(DEFAULT_URL, ALLOWED_SERVED, env, setting, served)
+}
+
+/// [`resolve`] for a brand whose default is `default` and whose bases a
+/// relay list may serve are `allowed`. With no default and nothing else
+/// named, the base is empty ([`Source::NoServer`]).
+pub fn resolve_in(
+    default: Option<&str>,
+    allowed: &[&str],
+    env: Option<&str>,
+    setting: &str,
+    served: Option<&str>,
+) -> Base {
     let mut ignored = None;
     if let Some(v) = env.map(str::trim).filter(|v| !v.is_empty()) {
         match normalize(v) {
@@ -176,16 +201,24 @@ pub fn resolve(env: Option<&str>, setting: &str, served: Option<&str>) -> Base {
             Err(e) => ignored = Some(format!("setting {SETTING_KEY} ignored: {e}")),
         }
     }
-    if let Some(url) = served.and_then(served_allowed) {
+    if let Some(url) = served.and_then(|s| served_allowed_in(allowed, s)) {
         return Base { url: url.to_string(), source: Source::Served, ignored };
     }
-    Base { url: DEFAULT_URL.to_string(), source: Source::Default, ignored }
+    match default {
+        Some(url) => Base { url: url.to_string(), source: Source::Default, ignored },
+        None => Base { url: String::new(), source: Source::NoServer, ignored },
+    }
 }
 
 /// The one log line for a resolved base: the URL and its source, never
 /// the key.
 pub fn log_line(b: &Base) -> String {
-    let mut line = format!("[connect-db] account server: {} (from {})", b.url, b.source.as_str());
+    let mut line = match b.source {
+        Source::NoServer => {
+            "[connect-db] account server: none (the brand file lists none and no override names one)".to_string()
+        }
+        _ => format!("[connect-db] account server: {} (from {})", b.url, b.source.as_str()),
+    };
     if let Some(why) = &b.ignored {
         line.push_str("; ");
         line.push_str(why);
@@ -270,10 +303,21 @@ pub fn offer_served_with(
     header: Option<&str>,
     check: impl Fn(&str) -> Result<(), Failed>,
 ) -> Offer {
+    offer_served_in(ALLOWED_SERVED, header, check)
+}
+
+/// [`offer_served_with`] for a brand whose bases a relay list may serve are
+/// `allowed`: a base not on it is never checked or taken (none is, when
+/// the list is empty).
+pub fn offer_served_in(
+    allowed: &[&str],
+    header: Option<&str>,
+    check: impl Fn(&str) -> Result<(), Failed>,
+) -> Offer {
     let Some(raw) = header.map(str::trim).filter(|v| !v.is_empty()) else {
         return Offer::Absent;
     };
-    let Some(url) = served_allowed(raw) else {
+    let Some(url) = served_allowed_in(allowed, raw) else {
         return Offer::NotAllowed(raw.chars().take(200).collect());
     };
     if served().as_deref() == Some(url) {
@@ -406,6 +450,9 @@ pub fn ensure_with(
     fresh: bool,
     check: impl Fn(&str) -> Result<(), Failed>,
 ) -> Result<(), String> {
+    if base.is_empty() {
+        return Err(none_set_up());
+    }
     if !guard_applies(base) {
         return Ok(());
     }
@@ -437,6 +484,9 @@ pub fn recheck(base: &str) -> Result<(), String> {
 /// [`recheck`] with the check given (tests).
 pub fn recheck_with(base: &str, check: impl Fn(&str) -> Result<(), Failed>) -> Result<(), String> {
     passed().remove(base);
+    if base.is_empty() {
+        return Err(none_set_up());
+    }
     if !guard_applies(base) {
         return Ok(());
     }
@@ -495,22 +545,30 @@ pub fn view_with(run_check: bool, check: impl Fn(&str) -> Result<(), Failed>) ->
     let mut v = status_json();
     if run_check {
         let url = v["url"].as_str().unwrap_or_default().to_string();
-        v["check"] = if !guard_applies(&url) {
-            serde_json::json!({ "ok": true, "needed": false, "error": null })
-        } else {
-            let mut verdicts = route_verdicts();
-            let error = match verdicts.get(&url) {
-                Some((at, error)) if at.elapsed() < ROUTE_CHECK_EVERY => error.clone(),
-                _ => {
-                    let error = ensure_with(&url, true, check).err();
-                    verdicts.insert(url.clone(), (Instant::now(), error.clone()));
-                    error
-                }
-            };
-            serde_json::json!({ "ok": error.is_none(), "needed": true, "error": error })
-        };
+        v["check"] = check_view(&url, check);
     }
     v
+}
+
+/// The `check` part of [`view_with`] for `url`. No account server (an
+/// empty base): not ok, with [`none_set_up`] as the error, and no request.
+fn check_view(url: &str, check: impl Fn(&str) -> Result<(), Failed>) -> serde_json::Value {
+    if url.is_empty() {
+        return serde_json::json!({ "ok": false, "needed": true, "error": none_set_up() });
+    }
+    if !guard_applies(url) {
+        return serde_json::json!({ "ok": true, "needed": false, "error": null });
+    }
+    let mut verdicts = route_verdicts();
+    let error = match verdicts.get(url) {
+        Some((at, error)) if at.elapsed() < ROUTE_CHECK_EVERY => error.clone(),
+        _ => {
+            let error = ensure_with(url, true, check).err();
+            verdicts.insert(url.to_string(), (Instant::now(), error.clone()));
+            error
+        }
+    };
+    serde_json::json!({ "ok": error.is_none(), "needed": true, "error": error })
 }
 
 /// Forget the route's verdicts (tests).
@@ -528,7 +586,7 @@ mod tests {
         assert_eq!(b.url, "https://ttgcalfrzzgkxnfepkiu.supabase.co");
         assert_eq!(b.source, Source::Default);
         assert_eq!(b.ignored, None);
-        assert_eq!(DEFAULT_URL, SUPABASE_URL);
+        assert_eq!(DEFAULT_URL, Some(SUPABASE_URL));
         // Blank env and blank setting are "unset", not an override.
         assert_eq!(resolve(Some("  "), "  ", None).source, Source::Default);
     }
@@ -553,7 +611,7 @@ mod tests {
         assert_eq!((b.url.as_str(), b.source), ("https://db.example.test", Source::Setting));
         assert!(b.ignored.as_deref().is_some_and(|w| w.contains(ENV_VAR)), "{b:?}");
         let b = resolve(None, "http://db.example.test", None);
-        assert_eq!((b.url.as_str(), b.source), (DEFAULT_URL, Source::Default));
+        assert_eq!((b.url.as_str(), b.source), (SUPABASE_URL, Source::Default));
         assert!(b.ignored.as_deref().is_some_and(|w| w.contains("https://")), "{b:?}");
     }
 
@@ -602,7 +660,7 @@ mod tests {
         let _home = crate::test_env::TempHome::new();
         let _env = crate::test_env::EnvVar::remove(ENV_VAR);
         assert_eq!(base().source, Source::Default);
-        assert_eq!(base_url(), DEFAULT_URL);
+        assert_eq!(base_url(), SUPABASE_URL);
         crate::app_settings::update(serde_json::json!({ SETTING_KEY: "https://db.example.test/" }))
             .expect("setting write");
         let b = base();
@@ -666,7 +724,7 @@ mod tests {
         assert_eq!((b.url.as_str(), b.source), ("https://env.example.test", Source::Env));
         // A value that is not on the allow-list never resolves.
         let b = resolve(None, "", Some("https://evil.example"));
-        assert_eq!((b.url.as_str(), b.source), (DEFAULT_URL, Source::Default));
+        assert_eq!((b.url.as_str(), b.source), (SUPABASE_URL, Source::Default));
         assert_eq!(Source::Default.kind(), "default");
     }
 
@@ -690,7 +748,7 @@ mod tests {
             Offer::Refused { url: K2DB.into(), why: Failed::NoMark }
         );
         assert_eq!(served(), None, "a base that failed its check is not taken");
-        assert_eq!(base().url, DEFAULT_URL);
+        assert_eq!(base().url, SUPABASE_URL);
 
         assert_eq!(offer_served_with(Some(" https://db.k2.dev/ "), passes), Offer::Adopted(K2DB.into()));
         let b = base();
@@ -922,5 +980,81 @@ mod tests {
         let dead_base = format!("http://{}", dead.local_addr().expect("addr"));
         drop(dead);
         assert!(matches!(check_http(&dead_base), Err(Failed::Unreachable(_))));
+    }
+
+    // ── The brand's account databases (hold in every brand) ─────────────
+
+    /// Our three account database bases.
+    const OURS: [&str; 3] = [SUPABASE_URL, K5DB, K2DB];
+
+    /// A brand that lists no account database has no account server:
+    /// nothing resolves to one of ours, a relay list that offers one of ours
+    /// is refused before any request, and a token call refuses with the
+    /// line that says none is set up. The owner's own setting still names
+    /// one. In a build of such a brand (brand/xy) the process resolution
+    /// says the same.
+    #[test]
+    fn brand_rule_no_account_db_listed_means_no_account_server() {
+        let _s = Served::new();
+        for served in [None, Some(SUPABASE_URL), Some(K5DB), Some(K2DB)] {
+            let b = resolve_in(None, &[], None, "", served);
+            assert_eq!((b.url.as_str(), b.source, b.source.kind()), ("", Source::NoServer, "none"), "{served:?}");
+            assert_eq!(b.source.as_str(), "none");
+            assert_eq!(
+                log_line(&b),
+                "[connect-db] account server: none (the brand file lists none and no override names one)"
+            );
+        }
+        for ours in OURS {
+            assert_eq!(offer_served_in(&[], Some(ours), never), Offer::NotAllowed(ours.to_string()));
+            assert_eq!(served(), None, "{ours}");
+        }
+        assert_eq!(ensure_with("", true, never), Err(none_set_up()));
+        assert_eq!(ensure_with("", false, never), Err(none_set_up()));
+        assert_eq!(recheck_with("", never), Err(none_set_up()));
+        assert_eq!(
+            check_view("", never),
+            serde_json::json!({ "ok": false, "needed": true, "error": none_set_up() })
+        );
+        let b = resolve_in(None, &[], None, "https://db.partner.example", None);
+        assert_eq!((b.url.as_str(), b.source), ("https://db.partner.example", Source::Setting));
+        if ALLOWED_SERVED.is_empty() {
+            assert_eq!(DEFAULT_URL, None);
+            let b = base();
+            assert_eq!((b.url.as_str(), b.source), ("", Source::NoServer));
+            for ours in OURS {
+                assert_eq!(offer_served_with(Some(ours), never), Offer::NotAllowed(ours.to_string()));
+            }
+            assert_eq!(base().source, Source::NoServer);
+            let v = view_with(true, never);
+            assert_eq!((v["url"].as_str(), v["source"].as_str()), (Some(""), Some("none")));
+            assert_eq!(v["check"]["ok"], false);
+            assert_eq!(v["check"]["error"], none_set_up());
+        }
+    }
+
+    /// A brand that lists its own account database uses it by default and
+    /// takes from a relay list only what it lists: one of ours it does not
+    /// list is refused unchecked, and its own is taken after the check. Our
+    /// brands keep the Supabase default.
+    #[test]
+    fn brand_rule_a_brand_s_own_account_db_is_used() {
+        let _s = Served::new();
+        let own = "https://db.partner.example";
+        let b = resolve_in(Some(own), &[own], None, "", None);
+        assert_eq!((b.url.as_str(), b.source), (own, Source::Default));
+        assert_eq!(log_line(&b), "[connect-db] account server: https://db.partner.example (from default)");
+        let b = resolve_in(Some(own), &[own], None, "", Some(K2DB));
+        assert_eq!((b.url.as_str(), b.source), (own, Source::Default), "a served base it does not list");
+        for ours in OURS {
+            assert_eq!(offer_served_in(&[own], Some(ours), never), Offer::NotAllowed(ours.to_string()));
+        }
+        assert_eq!(served(), None);
+        assert_eq!(offer_served_in(&[own, K5DB], Some(K5DB), passes), Offer::Adopted(K5DB.to_string()));
+        assert_eq!(served().as_deref(), Some(K5DB), "our shared one, listed on purpose");
+        if k2_client::brand::IS_OURS {
+            assert_eq!(DEFAULT_URL, Some(SUPABASE_URL));
+            assert_eq!(ALLOWED_SERVED, OURS);
+        }
     }
 }

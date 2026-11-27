@@ -655,6 +655,21 @@ mod tests {
         assert_eq!(guarded_base().as_deref(), Ok(crate::connect_db::SUPABASE_URL));
     }
 
+    /// With no account server (an empty base: a brand that lists none and
+    /// no override), a refresh sends nothing and says none is set up; in a
+    /// build of such a brand the renewal stops there too, never at ours.
+    #[test]
+    fn brand_rule_no_account_server_sends_no_token() {
+        let _home = crate::test_env::TempHome::new();
+        let _none = crate::test_env::EnvVar::remove(crate::connect_db::ENV_VAR);
+        crate::connect_db::set_served_for_test(None);
+        let none = crate::connect_db::none_set_up();
+        assert_eq!(refresh_access_token("", "rt-never-sent").err(), Some(none.clone()));
+        if crate::connect_db::DEFAULT_URL.is_none() {
+            assert_eq!(guarded_base(), Err(none));
+        }
+    }
+
     #[test]
     fn cadence_is_safe_for_the_shipped_constants() {
         // The constants we ship MUST satisfy the 2x-headroom invariant: a

@@ -131,7 +131,8 @@ pub struct TunnelConfigView {
     /// loop always talk to the same server.
     pub account_db_url: String,
     /// 0.46.19: where `accountDbUrl` came from: `env` | `setting` (the
-    /// owner's override) | `served` (the relay list) | `default`.
+    /// owner's override) | `served` (the relay list) | `default` | `none`
+    /// (the brand lists no account database: `accountDbUrl` is empty).
     pub account_db_source: String,
 }
 

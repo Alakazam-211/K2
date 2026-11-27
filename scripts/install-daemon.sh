@@ -120,6 +120,7 @@ daemon is not installed and the exit code is non-zero.
   --user NAME     the daemon user. As root: install the daemon for NAME
                   (files written as NAME) and the root helper for NAME.
                   Default: you. Env K2_DAEMON_USER
+                  Several K2 servers on one computer share system services, including the App engine and the database. Run several only for people who already trust each other fully with that computer.
   --unit UNIT     the daemon's systemd unit, for the helper's caller check
                   (default: k2-daemon.service, or what the box's
                   /etc/k2-root-helper/daemon.toml names for this user)

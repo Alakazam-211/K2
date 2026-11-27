@@ -1,12 +1,16 @@
 //! K2 Web's names block, as the control plane's shared names vectors say
 //! it: a byte-identical copy of the canonical file, run through this
-//! daemon's parser. A change to the copy comes from the canonical file only.
+//! daemon's parser. A change to the copy comes from the canonical file only:
+//! the control plane's names vectors, copied whole when K2 Web sends a new
+//! sha, in one change with [`VECTORS_SHA256`]. No label is added here by
+//! hand.
 
 use super::*;
 use sha2::{Digest, Sha256};
 
-/// The copy (testdata/names-vectors.json).
-const VECTORS: &[u8] = include_bytes!("testdata/names-vectors.json");
+/// The copy, kept with the brand crate (crates/k2-brand/data), whose build
+/// reads its reserved labels: one file for the parser and the label rules.
+const VECTORS: &[u8] = include_bytes!("../../../k2-brand/data/names-vectors.json");
 
 /// SHA-256 of the copy, pinned so an edit here shows up as a failure.
 const VECTORS_SHA256: &str = "19698944a3a89e96986bb535c089551345638ed68a66030a9fb7d04a33cfb649";

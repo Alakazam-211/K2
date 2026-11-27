@@ -23,6 +23,8 @@ Signer verbs (the whole surface; anything else exits 2):
   approve <nonce> [--record]            (on stdin: K2 Release Approve's DER signature, or with
                                          --record a signed-approval record)              -> session id
   sign <u1|u2> <asset> <version> raw|b64   (file bytes on stdin)           -> signature
+              (asset web-bundle-manifest-<brand>.json: the relays' web-client manifest,
+               u2 only, its content checked and its serial above the brand's last)
   status <version>                                                         -> JSON
   compute-evidence <version>   (L1+V1 signed receipts + commit object on stdin, S3b)
   compute-pins                 (the pinned controller and compute nodes)    -> JSON
@@ -571,6 +573,13 @@ def load_policy(ctx):
     for k in ("compute_aarch64_zig_sha256", "compute_aarch64_zigbuild_sha256"):
         if not FP_RE.match(pol[k]):
             raise Refused("policy: %s must be a sha256 (64 lowercase hex)" % k)
+    # A web-bundle manifest: one of the names k2sign checks, U2 only (the
+    # relays trust the update keys, never U1), never a Windows or compute asset.
+    for k in ("assets.u1", "assets.u2", "windows_assets", "compute_assets"):
+        for a in pol[k].split():
+            if a.startswith(WEB_MANIFEST_PREFIX) and (k != "assets.u2" or web_manifest_brand(a) is None):
+                raise Refused("policy: %s may not list %s (a web-bundle manifest is web-bundle-manifest-<%s>.json, "
+                              "in assets.u2 only)" % (k, a, "|".join(WEB_BRANDS)))
     for a in pol["compute_assets"].split():
         if a not in LINUX_BUILT:
             raise Refused("policy: compute_assets may list only the Linux daemons and k5-cli (not %s)" % a)
@@ -658,7 +667,7 @@ class Locked:
 
 
 def state_dirs(ctx):
-    for d in ("challenges", "sessions", "assets", "compute"):
+    for d in ("challenges", "sessions", "assets", "compute", "web"):
         mkdirs(ctx, os.path.join(ctx.state, d))
 
 
@@ -760,10 +769,19 @@ def minisign_verify(ctx, pub, path, sig_text):
     return out.decode().strip().splitlines()[-1] if out.strip() else ""
 
 
+def tc_file_name(asset):
+    """The file: field of an asset's trusted comment: the name the file is
+    fetched under. The asset name itself, except a web-bundle manifest,
+    which the relays fetch as manifest.json (k2-connect PR #86): its asset
+    name (web-bundle-manifest-<brand>.json) is what the approval names."""
+    return WEB_PUBLISHED_NAME if web_manifest_brand(asset) is not None else asset
+
+
 def sign_and_check(ctx, slot, path, asset, version):
     """Sign `path` with `slot`, then verify with the PINNED key, the way installs check."""
     ts = "timestamp:%d" % ctx.now()
-    tc = "%s\tfile:%s" % (ts, asset) if slot == "u1" else "%s\tfile:%s\tversion:%s" % (ts, asset, version)
+    f = tc_file_name(asset)
+    tc = "%s\tfile:%s" % (ts, f) if slot == "u1" else "%s\tfile:%s\tversion:%s" % (ts, f, version)
     text = minisign_sign(ctx, slot, path, tc)
     algo, key_id = sig_algo(text)
     pub = pinned_pubkey(ctx, slot)
@@ -1915,10 +1933,196 @@ def verb_compute_pins(ctx, args):
                      sort_keys=True))
 
 
+# ── web-bundle manifests (the relays' K5 web client, k2-connect PR #86) ───
+#
+# The relays serve a brand's web client from a manifest that lists every
+# file by path, sha256 and size, and they trust it only with our update
+# keys (U2 or U3, never U1): the signature, the global signature over the
+# trusted comment, and that comment exactly "timestamp:<n>\tfile:<the
+# manifest's file name>\tversion:<release>" (sign_and_check's U2 form). The
+# asset is web-bundle-manifest-<brand>.json: named in the approval like
+# every other file (the brand is in the name the person approves), but
+# published as manifest.json, so the file: field says manifest.json
+# (tc_file_name; the brand and release are inside the signed bytes, the
+# release in version: too). These are the bytes the relay's own
+# make-manifest printed; the signer checks them and signs them as they
+# came in (never re-serialised). The rules are the relay's parse_manifest,
+# so nothing is signed that a relay would refuse; and the serial only goes
+# up per brand (state/web/<brand>.json): no rollback, no reuse.
+#
+# The only evidence is the content itself: there is no build attestation
+# for a web bundle yet. What the approval adds: this release, this brand,
+# once (one sha per asset per version, REFUSED-SWAP).
+
+WEB_BRANDS = ("k2", "k5", "k5-preview")
+WEB_MANIFEST_RE = re.compile(r"^web-bundle-manifest-(k2|k5|k5-preview)\.json$")
+WEB_MANIFEST_PREFIX = "web-bundle-manifest-"
+# The name the relays fetch a manifest under (their K2BS_MANIFEST_URL's
+# basename), so the trusted comment's file: field.
+WEB_PUBLISHED_NAME = "manifest.json"
+WEB_SCHEMA = "k2-web-bundle/1"
+WEB_KEYS = {"schema", "brand", "serial", "release", "files"}
+WEB_FILE_KEYS = {"path", "sha256", "size"}
+# The relay's defaults (k2-app-edge-bundle-sync: MAX_MANIFEST_BYTES,
+# K2BS_MAX_FILES, K2BS_MAX_FILE_BYTES, K2BS_MAX_TOTAL_BYTES, the serial range).
+WEB_MANIFEST_MAX = 4 << 20
+WEB_MAX_FILES = 20000
+WEB_MAX_FILE_BYTES = 64 << 20
+WEB_MAX_TOTAL_BYTES = 1 << 30
+WEB_SERIAL_MAX = 10 ** 12
+# app-edge's segment_ok: no empty segment (so no leading "/" or "//"), and
+# none that starts with "." (so no "." or "..", nothing hidden).
+WEB_SEGMENT_RE = re.compile(r"^[A-Za-z0-9_~@+=,-][A-Za-z0-9._~@+=,-]{0,254}$")
+WEB_VERDIR_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$")
+
+
+def web_manifest_brand(asset):
+    """The brand of a web-bundle manifest asset name, else None."""
+    m = WEB_MANIFEST_RE.match(asset or "")
+    return m.group(1) if m else None
+
+
+def web_serial_path(ctx, brand):
+    return os.path.join(ctx.state, "web", brand + ".json")
+
+
+def web_last(ctx, brand):
+    """The last manifest signed for a brand ({serial, release, sha256, ...}) or None."""
+    path = web_serial_path(ctx, brand)
+    raw = read_var(ctx, path)
+    if raw is None:
+        return None
+    try:
+        rec = json.loads(raw.decode())
+    except ValueError:
+        raise Refused("state/web/%s.json is corrupt" % brand)
+    s = rec.get("serial") if isinstance(rec, dict) else None
+    if (not isinstance(s, int) or isinstance(s, bool) or not 1 <= s <= WEB_SERIAL_MAX
+            or rec.get("brand") != brand or not HEX64_RE.match(str(rec.get("sha256", "")))):
+        raise Refused("state/web/%s.json is corrupt" % brand)
+    return rec
+
+
+def web_json(raw, asset):
+    """Strict JSON: UTF-8, no repeated key, no NaN/Infinity, no floats."""
+    def pairs(kv):
+        d = {}
+        for k, v in kv:
+            if k in d:
+                raise Refused("%s: key %r appears twice" % (asset, k))
+            d[k] = v
+        return d
+
+    def nope(x):
+        raise Refused("%s: %s is not allowed" % (asset, x))
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        raise Refused("%s: not UTF-8" % asset)
+    try:
+        return json.loads(text, object_pairs_hook=pairs, parse_constant=nope, parse_float=nope)
+    except Refused:
+        raise
+    except ValueError as e:
+        raise Refused("%s: not JSON (%s)" % (asset, first_line(str(e), 120)))
+
+
+def web_manifest_evidence(ctx, asset, version, path, sha):
+    """The checks a web-bundle manifest must pass before it is signed.
+    Returns (brand, serial, number of files)."""
+    brand = web_manifest_brand(asset)
+    if brand is None:
+        raise Refused("%s: not a web-bundle manifest name" % asset)
+    if os.path.getsize(path) > WEB_MANIFEST_MAX:
+        raise Refused("%s: over %d bytes" % (asset, WEB_MANIFEST_MAX))
+    with open(path, "rb") as f:
+        m = web_json(f.read(), asset)
+    if not isinstance(m, dict):
+        raise Refused("%s: not a JSON object" % asset)
+    if set(m) != WEB_KEYS:
+        raise Refused("%s: the keys must be exactly %s (got %s)" % (asset, ", ".join(sorted(WEB_KEYS)),
+                                                                     ", ".join(sorted(m))[:200]))
+    if m["schema"] != WEB_SCHEMA:
+        raise Refused("%s: schema must be %s" % (asset, WEB_SCHEMA))
+    if m["brand"] not in WEB_BRANDS:
+        raise Refused("%s: brand %r is not one we build (%s)" % (asset, m["brand"], ", ".join(WEB_BRANDS)))
+    if m["brand"] != brand:
+        raise Refused("%s: brand is %r, the file name says %s" % (asset, m["brand"], brand))
+    if m["release"] != version:
+        raise Refused("%s: release is %r, the session is %s" % (asset, m["release"], version))
+    serial = m["serial"]
+    if not isinstance(serial, int) or isinstance(serial, bool) or not 1 <= serial <= WEB_SERIAL_MAX:
+        raise Refused("%s: serial must be an integer from 1 to %d" % (asset, WEB_SERIAL_MAX))
+    files = m["files"]
+    if not isinstance(files, list) or not files:
+        raise Refused("%s: files must be a non-empty list" % asset)
+    if len(files) > WEB_MAX_FILES:
+        raise Refused("%s: more than %d files" % (asset, WEB_MAX_FILES))
+    seen, total = set(), 0
+    for e in files:
+        if not isinstance(e, dict) or set(e) != WEB_FILE_KEYS:
+            raise Refused("%s: each file must have exactly path, sha256 and size" % asset)
+        p, h, n = e["path"], e["sha256"], e["size"]
+        if not isinstance(p, str):
+            raise Refused("%s: a path is not a string" % asset)
+        segs = p.split("/")
+        if not all(WEB_SEGMENT_RE.match(s) for s in segs):
+            raise Refused("%s: unsafe path %r (relative, no empty, '.' or '..' segment, none starting with '.')"
+                          % (asset, p[:200]))
+        if segs[0] == "loader":
+            if len(segs) != 2:
+                raise Refused("%s: loader files must be loader/<name>: %r" % (asset, p[:200]))
+        elif segs[0] == "app":
+            if len(segs) < 3 or not WEB_VERDIR_RE.match(segs[1]):
+                raise Refused("%s: app files must be app/<version>/...: %r" % (asset, p[:200]))
+        else:
+            raise Refused("%s: a path must start with loader/ or app/: %r" % (asset, p[:200]))
+        if p in seen:
+            raise Refused("%s: path %r is listed twice" % (asset, p[:200]))
+        seen.add(p)
+        if not isinstance(h, str) or not HEX64_RE.match(h):
+            raise Refused("%s: the sha256 of %r is not 64 lowercase hex" % (asset, p[:200]))
+        if not isinstance(n, int) or isinstance(n, bool) or not 0 <= n <= WEB_MAX_FILE_BYTES:
+            raise Refused("%s: the size of %r must be an integer from 0 to %d" % (asset, p[:200], WEB_MAX_FILE_BYTES))
+        total += n
+    if total > WEB_MAX_TOTAL_BYTES:
+        raise Refused("%s: the files add up to more than %d bytes" % (asset, WEB_MAX_TOTAL_BYTES))
+    for p in seen:
+        parts = p.split("/")
+        for i in range(1, len(parts)):
+            if "/".join(parts[:i]) in seen:
+                raise Refused("%s: %r is both a file and a folder" % (asset, "/".join(parts[:i])))
+    if "loader/index.html" not in seen:
+        raise Refused("%s: no loader/index.html" % asset)
+    last = web_last(ctx, brand)
+    if last is not None and serial <= last["serial"]:
+        # The same bytes again (a resumed run) re-sign; anything else at or
+        # below the last serial would be a rollback or a reused serial.
+        if not (serial == last["serial"] and sha == last["sha256"]):
+            raise Refused("%s: serial %d is not above %d, the last one signed for %s (release %s): "
+                          "a web bundle never rolls back or reuses a serial"
+                          % (asset, serial, last["serial"], brand, last.get("release")))
+    return brand, serial, len(files)
+
+
+def web_record(ctx, brand, serial, version, asset, sha):
+    """After signing: the brand's last serial (the next must be above it)."""
+    write_file(ctx, web_serial_path(ctx, brand), json.dumps(
+        {"brand": brand, "serial": serial, "release": version, "asset": asset, "sha256": sha,
+         "signed": iso(ctx.now())}, sort_keys=True))
+
+
 def check_evidence(ctx, pol, slot, asset, version, path, session, d):
-    """Every real file needs its own evidence; an approval alone never signs."""
+    """Every real file needs its own evidence; an approval alone never signs.
+    Returns (brand, serial, files) for a web-bundle manifest, else None."""
+    if web_manifest_brand(asset) is not None:
+        # Content checks only (no outside evidence to stand in for), so the
+        # test mode's K2SIGN_TEST_EVIDENCE=accept never skips them.
+        if slot != "u2":
+            raise Refused("%s: a web-bundle manifest is signed with U2 only, never %s" % (asset, slot.upper()))
+        return web_manifest_evidence(ctx, asset, version, path, sha256_file(path))
     if ctx.test_evidence_accept():
-        return
+        return None
     if asset in pol["compute_assets"].split() and compute_covers(ctx, version, asset):
         # Registered compute evidence with a build of this arch decides
         # this asset: no fallback.
@@ -3155,6 +3359,12 @@ def verb_status(ctx, args):
                         "legacy": legacy_open(ctx, pol)}
     cpath = compute_state_path(ctx, version)
     out["compute"] = read_json(cpath)["summary"] if os.path.exists(cpath) else None
+    # The last web-bundle manifest signed per brand (the next serial must be above it).
+    out["web"] = {}
+    for b in WEB_BRANDS:
+        last = web_last(ctx, b)
+        if last is not None:
+            out["web"][b] = {"serial": last["serial"], "release": last.get("release"), "sha256": last["sha256"]}
     print(json.dumps(out, sort_keys=True))
 
 
@@ -3172,6 +3382,10 @@ def verb_sign(ctx, args):
     pol = load_policy(ctx)
     if asset == SELF_TEST_ASSET:
         raise Refused("%s is signed by preflight only" % asset)
+    if web_manifest_brand(asset) is not None and slot != "u2":
+        # The relays trust the update keys only (U2, U3): a U1 signature of a
+        # manifest would be a second, older-key copy nobody should accept.
+        raise Refused("%s: a web-bundle manifest is signed with U2 only, never %s" % (asset, slot.upper()))
     if asset not in allowed_assets(pol, slot, version):
         raise Refused("asset %s is not signable" % asset)
     with Locked(ctx), Scratch(ctx) as d:
@@ -3205,18 +3419,23 @@ def verb_sign(ctx, args):
         if sess is not None and not again and sess["count"] >= sess["max_signatures"]:
             raise Refused("the session for %s reached its %d signatures" % (version, sess["max_signatures"]))
         try:
-            check_evidence(ctx, pol, slot, asset, version, path, sess, d)
+            web = check_evidence(ctx, pol, slot, asset, version, path, sess, d)
         except Refused as e:
             audit(ctx, version, "REFUSED-EVIDENCE", slot, asset, sha, detail=str(e))
             raise
         text, key_id, tc = sign_and_check(ctx, slot, path, asset, version)
+        if web is not None:
+            web_record(ctx, web[0], web[1], version, asset, sha)
         if asset not in first:
             append_text(ctx, apath, "%s\t%s\n" % (asset, sha))
         if sess is not None and not again:
             sess["count"] += 1
             sess["signed"].append(key)
             write_file(ctx, session_path(ctx, version), json.dumps(sess, sort_keys=True))
-        audit(ctx, version, "SIGNED", slot, asset, sha, key_id, tc, "re-sign, same bytes" if again else "")
+        detail = "re-sign, same bytes" if again else ""
+        if web is not None:
+            detail = "; ".join(x for x in (detail, "web bundle %s serial %d, %d files" % web) if x)
+        audit(ctx, version, "SIGNED", slot, asset, sha, key_id, tc, detail)
     if form == "b64":
         sys.stdout.write(base64.b64encode(text.encode()).decode())
     else:

@@ -48,6 +48,15 @@
 #   - GitHub Actions secrets (same names): R2_ACCOUNT_ID, R2_ACCESS_KEY_ID,
 #     R2_SECRET_ACCESS_KEY (optional R2_ENDPOINT, R2_BUCKET)
 #
+# K5 web bundle for the relays (Step 8.65), OFF unless K2_WEB_MANIFEST_K5=1:
+#   builds the K5-brand web client into out/web-bundles/k5/tree (loader/ +
+#   app/<version>/), writes manifest.json (k2-connect PR #86's format;
+#   serial from the version) and has the signer sign it with U2 in this
+#   run's approval session (Step 1.55 names it web-bundle-manifest-k5.json):
+#   manifest.json.sig2 beside it, trusted comment file:manifest.json. Needs
+#   K2_SIGNER=k2sign. Nothing is uploaded: the relays fetch both from
+#   wherever they are put. Without the switch nothing changes.
+#
 # Windows NSIS (Step 9.5), Alpha — built on K2-WIN-AX41 (ssh alias
 #   k2-win-ax41; code goes there as a git bundle of the tag), copied back
 #   here and minisigned here for latest.json. Never signed on the box.
@@ -423,6 +432,14 @@ K2_SIGNER="${K2_SIGNER:-k2sign}"
 case "$K2_SIGNER" in
     k2sign|keychain) export K2_SIGNER ;;
     *) echo "ERROR: K2_SIGNER must be k2sign or keychain (got $K2_SIGNER)" >&2; exit 1 ;;
+esac
+# The K5 web bundle's manifest (Step 8.65): only the signing user checks a
+# manifest before it signs it, so the keychain stopgap never signs one.
+K2_WEB_MANIFEST_K5="${K2_WEB_MANIFEST_K5:-0}"
+case "$K2_WEB_MANIFEST_K5" in
+    0) ;;
+    1) [ "$K2_SIGNER" = k2sign ] || { echo "ERROR: K2_WEB_MANIFEST_K5=1 needs K2_SIGNER=k2sign (the signing user checks the manifest before it signs it)" >&2; exit 1; } ;;
+    *) echo "ERROR: K2_WEB_MANIFEST_K5 must be 0 or 1 (got $K2_WEB_MANIFEST_K5)" >&2; exit 1 ;;
 esac
 # shellcheck source=scripts/lib/sign-approve.sh
 source "$PROJECT_DIR/scripts/lib/sign-approve.sh"
@@ -1375,6 +1392,10 @@ if [ "$K2_SIGNER" = k2sign ]; then
         K2_SIGN_BASE="$(git rev-parse HEAD^)"
     fi
     K2_SIGN_ASSETS=(K2.app.tar.gz k2-daemon-macos-aarch64 k2-daemon-linux-x86_64 k2-daemon-linux-aarch64 k5-cli-linux-x86_64 k5-cli-linux-aarch64)
+    if [ "${K2_WEB_MANIFEST_K5:-0}" = 1 ]; then
+        # Step 8.65's manifest: named here, so the approval covers it.
+        K2_SIGN_ASSETS+=(web-bundle-manifest-k5.json)
+    fi
     if [ "${K2_SKIP_WINDOWS_NSIS}" != "1" ]; then
         K2_SIGN_ASSETS+=(--windows setup.exe "K2_${VERSION}_x64-setup.exe")
     fi
@@ -1992,6 +2013,26 @@ else
     echo "  WARNING: web-bundle publish failed (rc=$WEB_PUBLISH_RC) — continuing desktop release." >&2
     echo "  WARNING: re-run: bash scripts/publish-web-bundles.sh ${VERSION}" >&2
     echo "  WARNING: set K2_REQUIRE_WEB_PUBLISH=1 to make this a hard gate." >&2
+fi
+
+# ── Step 8.65: K5 web bundle + its signed manifest (K2_WEB_MANIFEST_K5=1) ──
+if [ "${K2_WEB_MANIFEST_K5:-0}" = 1 ]; then
+k2dry_step 8.65 "K5 web bundle + signed manifest (placeholder signature)"
+_rt_step 8.65 "K5 web bundle + signed manifest"
+# The relays (k2-connect PR #86) serve the K5 web client from a tree listed
+# in a manifest signed with our update keys. scripts/lib/web-manifest.sh
+# builds the tree and the manifest; the signer checks the manifest (schema,
+# brand, release = this version, paths, hashes, sizes, a serial above the
+# last) and signs those exact bytes with U2, in this run's session.
+echo ""
+echo "Step 8.65: K5 web bundle and its signed manifest..."
+# shellcheck source=scripts/lib/web-manifest.sh
+source "$PROJECT_DIR/scripts/lib/web-manifest.sh"
+K2WM_OUT="$PROJECT_DIR/out/web-bundles/k5"
+k2wm_build k5 "$VERSION" "$K2WM_OUT" || exit 1
+k2u_sign u2 "$K2WM_OUT/manifest.json" web-bundle-manifest-k5.json "$VERSION" \
+    "$K2WM_OUT/manifest.json.sig2" raw || exit 1
+echo "  K5 web bundle: $K2WM_OUT/tree, manifest.json + manifest.json.sig2 (not uploaded; signed as web-bundle-manifest-k5.json, trusted comment file:manifest.json)."
 fi
 
 # ── Step 9: Create GitHub Release ──

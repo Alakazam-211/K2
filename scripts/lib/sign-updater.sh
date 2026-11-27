@@ -293,12 +293,17 @@ k2u_audit() {
 # k2u_sign <slot> <file> <asset> <version> <out> raw|b64
 k2u_sign() {
     local slot="$1" file="$2" asset="$3" version="$4" out="$5" form="$6"
-    local key svc pub want_id tc uc work got algo id backend
+    local key svc pub want_id tc uc work got algo id backend tcf
     backend="$(k2u_backend)" || return 1
     case "$form" in raw|b64) ;; *) k2u_fail "k2u_sign: form must be raw or b64 (got '$form')"; return 1 ;; esac
     [ -f "$file" ] || { k2u_fail "k2u_sign: no file $file"; return 1; }
     [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { k2u_fail "k2u_sign: bad version '$version'"; return 1; }
     [[ "$asset" =~ ^[A-Za-z0-9._-]+$ ]] || { k2u_fail "k2u_sign: bad asset name '$asset'"; return 1; }
+    # The trusted comment's file: field is the name the file is fetched
+    # under: the asset name, except a web-bundle manifest, which the relays
+    # fetch as manifest.json (k2sign.py tc_file_name).
+    tcf="$asset"
+    [[ "$asset" =~ ^web-bundle-manifest-(k2|k5|k5-preview)\.json$ ]] && tcf=manifest.json
     key="$(k2u_key_path "$slot")" && svc="$(k2u_keychain_service "$slot")" \
         || { k2u_fail "k2u_sign: unknown key slot '$slot'"; return 1; }
     if [ "$backend" = keychain ] && [ ! -f "$key" ]; then
@@ -308,11 +313,11 @@ k2u_sign() {
     want_id="$(k2u_key_id "$pub")" || return 1
     case "$slot" in
         u1)
-            tc="timestamp:$(date +%s)"$'\t'"file:$asset"
+            tc="timestamp:$(date +%s)"$'\t'"file:$tcf"
             uc="signature from tauri secret key"
             ;;
         u2)
-            tc="timestamp:$(date +%s)"$'\t'"file:$asset"$'\t'"version:$version"
+            tc="timestamp:$(date +%s)"$'\t'"file:$tcf"$'\t'"version:$version"
             uc="signature from K2 update key"
             ;;
     esac
@@ -335,7 +340,7 @@ k2u_sign() {
 import re, sys
 tc, slot, asset, version = sys.argv[1:5]
 want = r"timestamp:[0-9]+\tfile:" + re.escape(asset) + (r"\tversion:" + re.escape(version) if slot == "u2" else "")
-sys.exit(0 if re.fullmatch(want, tc) else 1)' "$tc" "$slot" "$asset" "$version"; then
+sys.exit(0 if re.fullmatch(want, tc) else 1)' "$tc" "$slot" "$tcf" "$version"; then
             k2u_fail "$asset: the signer's trusted comment '$tc' is not the expected form"; rm -rf "$work"; return 1
         fi
     elif ! (
@@ -356,7 +361,7 @@ sys.exit(0 if re.fullmatch(want, tc) else 1)' "$tc" "$slot" "$asset" "$version";
     [ "$algo" = "ED" ] || { k2u_fail "$asset: signature is not prehashed (algorithm '$algo'); installs expect ED"; rm -rf "$work"; return 1; }
     id="$(k2u_key_id "$(sed -n 2p "$work/sig")")"
     [ "$id" = "$want_id" ] || { k2u_fail "$asset: signed by key $id, expected $want_id"; rm -rf "$work"; return 1; }
-    if [ "$slot" = u2 ] && ! k2u_verify_u2 "$file" "$work/sig" "$asset" "$version"; then
+    if [ "$slot" = u2 ] && ! k2u_verify_u2 "$file" "$work/sig" "$tcf" "$version"; then
         k2u_fail "$asset: the new U2 signature fails the installers' check"; rm -rf "$work"; return 1
     fi
     if [ "$form" = "b64" ]; then

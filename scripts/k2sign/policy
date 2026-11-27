@@ -27,8 +27,11 @@ max_stdin_mb = 1024
 # What each key may sign ({version} is the release version). The Windows
 # setup signs under two names (A7): setup.exe for U1, the URL name for U2.
 # k5-cli (beside the Linux daemon) is U2 only: nothing older than 0.46.6 fetches it.
+# web-bundle-manifest-<brand>.json (the relays' web-client manifest, k2-connect
+# PR #86) is U2 only too: the relays trust the update keys (U2, U3), never U1.
+# The signer checks its content and that its serial is above the brand's last.
 assets.u1 = K2.app.tar.gz k2-daemon-macos-aarch64 k2-daemon-linux-x86_64 k2-daemon-linux-aarch64 setup.exe
-assets.u2 = K2.app.tar.gz k2-daemon-macos-aarch64 k2-daemon-linux-x86_64 k2-daemon-linux-aarch64 k5-cli-linux-x86_64 k5-cli-linux-aarch64 K2_{version}_x64-setup.exe
+assets.u2 = K2.app.tar.gz k2-daemon-macos-aarch64 k2-daemon-linux-x86_64 k2-daemon-linux-aarch64 k5-cli-linux-x86_64 k5-cli-linux-aarch64 K2_{version}_x64-setup.exe web-bundle-manifest-k2.json web-bundle-manifest-k5.json web-bundle-manifest-k5-preview.json
 # Signable only when the approval said "windows": true (A7, Q5).
 windows_assets = setup.exe K2_{version}_x64-setup.exe
 # The repository S3's GitHub checks read (attestations, tags, main), and

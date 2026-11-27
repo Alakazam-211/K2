@@ -261,7 +261,7 @@ if [ "$MODE" != test ] && [ ! -d /usr/local/libexec ]; then
 fi
 act /usr/bin/install -d ${OWN_ROOT[@]+"${OWN_ROOT[@]}"} -m 0755 "$LIBEXEC"
 act /usr/bin/install -d ${OWN_ROOT[@]+"${OWN_ROOT[@]}"} -m 0755 "$ETC"
-for d in "$VAR" "$VAR/keys" "$VAR/gh" "$VAR/state" "$VAR/state/challenges" "$VAR/state/sessions" "$VAR/state/assets" "$VAR/audit" "$VAR/tmp"; do
+for d in "$VAR" "$VAR/keys" "$VAR/gh" "$VAR/state" "$VAR/state/challenges" "$VAR/state/sessions" "$VAR/state/assets" "$VAR/state/web" "$VAR/audit" "$VAR/tmp"; do
     act /usr/bin/install -d ${OWN_SIGNER[@]+"${OWN_SIGNER[@]}"} -m 0700 "$d"
 done
 if [ "$MODE" = test ]; then

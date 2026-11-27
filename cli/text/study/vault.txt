@@ -94,9 +94,11 @@ PEOPLE ONLY
   don't run it — tell your owner.
 
 MOVING TO ANOTHER BOX
-  With "Let this agent manage server-wide secrets": new box `k2 vault recipient`;
-  old box `k2 vault carry export --recipient … --target … --workspace <ws>
-  --out carry.age`; new box `k2 vault carry import carry.age --workspace
+  Export is for people: the owner or a login with the right. An agent can
+  read the recipient and import. A person runs `k2 vault carry export
+  --recipient … --target … --workspace <ws> --out carry.age` on the old
+  box; on the new box, with "Let this agent manage server-wide secrets",
+  `k2 vault recipient` and `k2 vault carry import carry.age --workspace
   <id>` (lists first; add --apply). By workspace id, never by name; only
   that vault opens it; no recovery key. Every export is logged.
 

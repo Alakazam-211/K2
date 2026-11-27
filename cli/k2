@@ -43833,7 +43833,7 @@ k2 vault — secrets for agents, without showing them the value
   k2 vault restore --from <dir> [--holder recovery|backup] [--dry-run] [--replace]
                                            restore a backup on this box (recovery words or backup key on stdin)
 
-  Moving secrets to another box (owner, Admin, or an agent allowed to manage server-wide secrets):
+  Moving secrets to another box (export is for people: the owner or a login with the right; an agent can read the recipient and import):
   k2 vault recipient                       this vault's carry address (run it on the target box)
   k2 vault carry export --recipient <age1…> --target <vault-id> --workspace <ws> [--target-workspace <id>] [--server NAME] [--own-box-move] --out <file>
   k2 vault carry import <file> [--workspace <id>] [--apply]
@@ -45742,10 +45742,11 @@ EOF
 k2 vault carry export --recipient <age1…> --target <vault-id> --workspace <ws> [--target-workspace <id>] [--server NAME] [--own-box-move] --out <file>
 k2 vault carry import <file> [--workspace <id>] [--apply] [--json]
 
-Move secrets to another box (owner, Admin, or an agent allowed to manage
-server-wide secrets). export seals them so only the target vault opens
-them; import lists first and changes nothing until --apply. Workspace
-secrets land by workspace id on the new box, never by name.
+Move secrets to another box. export seals them so only the target vault
+opens them; import lists first and changes nothing until --apply.
+Workspace secrets land by workspace id on the new box, never by name.
+Export is for people: the owner or a login with the right. An agent can
+read the recipient and import.
 
 Example:
   new box: k2 vault recipient
@@ -64911,7 +64912,7 @@ cmd_schema() {
     {
       "name": "vault carry export",
       "usage": "k2 vault carry export --recipient <age1…> --target <vault-id> --workspace <ws> [--target-workspace <id>] [--server NAME] [--own-box-move] --out <file>",
-      "description": "Move secrets to another box: seal them so only the target vault opens them. Owner, Admin, or an agent allowed to manage server-wide secrets.",
+      "description": "Move secrets to another box: seal them so only the target vault opens them. Export is for people: the owner or a login with the right. An agent can read the recipient and import.",
       "args": [],
       "flags": [
         {"name": "--recipient", "arg": "age1…", "description": "The target vault's carry address."},
@@ -71692,9 +71693,11 @@ PEOPLE ONLY
   don't run it — tell your owner.
 
 MOVING TO ANOTHER BOX
-  With "Let this agent manage server-wide secrets": new box `k2 vault recipient`;
-  old box `k2 vault carry export --recipient … --target … --workspace <ws>
-  --out carry.age`; new box `k2 vault carry import carry.age --workspace
+  Export is for people: the owner or a login with the right. An agent can
+  read the recipient and import. A person runs `k2 vault carry export
+  --recipient … --target … --workspace <ws> --out carry.age` on the old
+  box; on the new box, with "Let this agent manage server-wide secrets",
+  `k2 vault recipient` and `k2 vault carry import carry.age --workspace
   <id>` (lists first; add --apply). By workspace id, never by name; only
   that vault opens it; no recovery key. Every export is logged.
 

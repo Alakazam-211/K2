@@ -667,7 +667,7 @@
     {
       "name": "vault carry export",
       "usage": "k2 vault carry export --recipient <age1…> --target <vault-id> --workspace <ws> [--target-workspace <id>] [--server NAME] [--own-box-move] --out <file>",
-      "description": "Move secrets to another box: seal them so only the target vault opens them. Owner, Admin, or an agent allowed to manage server-wide secrets.",
+      "description": "Move secrets to another box: seal them so only the target vault opens them. Export is for people: the owner or a login with the right. An agent can read the recipient and import.",
       "args": [],
       "flags": [
         {"name": "--recipient", "arg": "age1…", "description": "The target vault's carry address."},

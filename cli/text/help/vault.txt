@@ -54,7 +54,7 @@ k2 vault — secrets for agents, without showing them the value
   k2 vault restore --from <dir> [--holder recovery|backup] [--dry-run] [--replace]
                                            restore a backup on this box (recovery words or backup key on stdin)
 
-  Moving secrets to another box (owner, Admin, or an agent allowed to manage server-wide secrets):
+  Moving secrets to another box (export is for people: the owner or a login with the right; an agent can read the recipient and import):
   k2 vault recipient                       this vault's carry address (run it on the target box)
   k2 vault carry export --recipient <age1…> --target <vault-id> --workspace <ws> [--target-workspace <id>] [--server NAME] [--own-box-move] --out <file>
   k2 vault carry import <file> [--workspace <id>] [--apply]

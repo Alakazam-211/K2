@@ -3,6 +3,10 @@
 # stack off the reference box into versioned, sha256-manifested tarballs and
 # (optionally) publish them as GitHub release assets.
 #
+# RELEASE-BLOCKING: no dedicated-artifacts release may be published until
+# k2-vmm-worker has its launch checks. Never publish the worker built from
+# this script's current default.
+#
 # Runs ON the box that still holds the Dedicated sandbox fixture. That
 # fixture is still on AX41 (root@37.27.67.180) until it is moved. AX41 is
 # becoming the Windows CI machine; do not treat this harvest as the Linux

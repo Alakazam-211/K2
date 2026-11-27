@@ -457,8 +457,8 @@ fn load_or_provision_broker(subdomain: &str) -> Result<(String, String), String>
             // is the daemon renewer's job (it checks at once, then retries
             // with backoff). Before 0.46.2 this path called the broker
             // inline and a failed ACME order kept the tunnel and the E2E
-            // listener down for a cert with weeks left (rosson.k2.dev,
-            // 2026-10-19: 14 minutes dark).
+            // listener down for a cert with weeks left (a server was dark
+            // for 14 minutes that way).
             let left_days = super::cert_broker::cert_not_after(&cert_pem)
                 .map(|na| (na - super::cert_broker::now_unix()) / 86_400)
                 .unwrap_or(0);
@@ -575,8 +575,8 @@ mod tests {
 
     #[test]
     fn sans_cover_apex_and_wildcard() {
-        let sans = sans_for("rosson");
-        assert_eq!(sans, vec!["rosson.k2.dev", "*.rosson.k2.dev"]);
+        let sans = sans_for("myserver");
+        assert_eq!(sans, vec!["myserver.k2.dev", "*.myserver.k2.dev"]);
     }
 
     // The subdomain rename bug (a customer box): a fresh, valid cert for the OLD
@@ -621,7 +621,7 @@ mod tests {
     fn csr_carries_both_sans() {
         with_temp_home(|| {
             let kp = load_or_generate_keypair().expect("keypair");
-            let pem = build_csr_pem("rosson", &kp).expect("csr");
+            let pem = build_csr_pem("myserver", &kp).expect("csr");
             assert!(
                 pem.contains("BEGIN CERTIFICATE REQUEST"),
                 "must be a PEM CSR\n{pem}"
@@ -634,12 +634,12 @@ mod tests {
             // `x509-parser` feature in just for a test.
             let der = decode_pem_body(&pem);
             assert!(
-                contains_ascii(&der, b"rosson.k2.dev"),
-                "apex SAN `rosson.k2.dev` not encoded in CSR DER"
+                contains_ascii(&der, b"myserver.k2.dev"),
+                "apex SAN `myserver.k2.dev` not encoded in CSR DER"
             );
             assert!(
-                contains_ascii(&der, b"*.rosson.k2.dev"),
-                "wildcard SAN `*.rosson.k2.dev` not encoded in CSR DER"
+                contains_ascii(&der, b"*.myserver.k2.dev"),
+                "wildcard SAN `*.myserver.k2.dev` not encoded in CSR DER"
             );
         });
     }
@@ -777,7 +777,7 @@ mod tests {
         // boot; tests must do it too or with_single_cert panics).
         let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
         with_temp_home(|| {
-            let (cert_pem, key_pem) = with_self_signed(|| load_or_provision_cert("rosson"))
+            let (cert_pem, key_pem) = with_self_signed(|| load_or_provision_cert("myserver"))
                 .expect("provision self-signed cert");
             assert!(
                 cert_pem.contains("BEGIN CERTIFICATE"),
@@ -802,9 +802,9 @@ mod tests {
         let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
         with_temp_home(|| {
             with_self_signed(|| {
-                let (cert1, _) = load_or_provision_cert("rosson").expect("first provision");
+                let (cert1, _) = load_or_provision_cert("myserver").expect("first provision");
                 assert!(cert_path().exists(), "cert must be persisted");
-                let (cert2, _) = load_or_provision_cert("rosson").expect("second provision");
+                let (cert2, _) = load_or_provision_cert("myserver").expect("second provision");
                 assert_eq!(
                     cert1, cert2,
                     "second provision must reuse the persisted cert, not re-sign"
@@ -829,12 +829,12 @@ mod tests {
             let _broker_url = crate::test_env::EnvVar::set(super::super::cert_broker::BROKER_URL_ENV, &dead);
             super::super::config::save(&super::super::config::TunnelConfig {
                 token: "tok".to_string(),
-                subdomain: "rosson".to_string(),
+                subdomain: "myserver".to_string(),
                 ..Default::default()
             })
             .expect("seed config");
 
-            let err = load_or_provision_cert("rosson")
+            let err = load_or_provision_cert("myserver")
                 .expect_err("default path must NOT self-sign — broker is the real path");
             assert!(
                 err.contains("cert broker"),
@@ -868,7 +868,7 @@ mod tests {
         let url = crate::test_env::EnvVar::set(super::super::cert_broker::BROKER_URL_ENV, &dead);
         super::super::config::save(&super::super::config::TunnelConfig {
             token: "tok".to_string(),
-            subdomain: "rosson".to_string(),
+            subdomain: "myserver".to_string(),
             ..Default::default()
         })
         .expect("seed config");
@@ -882,8 +882,8 @@ mod tests {
         let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
         with_temp_home(|| {
             let _broker = dead_broker();
-            let installed = install_cert_valid_for("rosson", 10);
-            let (cert, key) = load_or_provision_cert("rosson")
+            let installed = install_cert_valid_for("myserver", 10);
+            let (cert, key) = load_or_provision_cert("myserver")
                 .expect("a valid cert inside the renewal window must be served");
             assert_eq!(cert, installed, "the installed cert must be served unchanged");
             server_config(&cert, &key).expect("installed cert + persisted key must build");
@@ -896,8 +896,8 @@ mod tests {
     fn expired_cert_is_not_served_when_broker_is_down() {
         with_temp_home(|| {
             let _broker = dead_broker();
-            install_cert_valid_for("rosson", -1);
-            let err = load_or_provision_cert("rosson")
+            install_cert_valid_for("myserver", -1);
+            let err = load_or_provision_cert("myserver")
                 .expect_err("an expired cert must not be served");
             assert!(err.contains("cert broker"), "expected a broker error, got: {err}");
         });

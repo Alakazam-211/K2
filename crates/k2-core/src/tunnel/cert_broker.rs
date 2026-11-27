@@ -678,7 +678,7 @@ mod tests {
             // Seed a token (required by provision_via_broker).
             super::super::config::save(&super::super::config::TunnelConfig {
                 token: "tok_live".to_string(),
-                subdomain: "rosson".to_string(),
+                subdomain: "myserver".to_string(),
                 ..Default::default()
             })
             .expect("seed config");
@@ -687,17 +687,17 @@ mod tests {
             // broker's leaf with it — mirrors the real flow where the broker
             // signs the daemon's CSR (so leaf pubkey == persisted privkey).
             let persisted = super::super::tls::load_or_generate_keypair().expect("persist key");
-            let chain = fake_broker_chain_signed_by("rosson", 90, &persisted);
+            let chain = fake_broker_chain_signed_by("myserver", 90, &persisted);
             let body = serde_json::json!({ "cert": chain }).to_string();
             let (url, rx) = spawn_mock_broker("200 OK", &body);
 
-            let (cert_pem, key_pem) = with_broker_url_ret(&url, || provision_via_broker("rosson"))
+            let (cert_pem, key_pem) = with_broker_url_ret(&url, || provision_via_broker("myserver"))
                 .expect("broker provision must succeed");
 
             // The request the broker SAW carries the CSR, subdomain, token.
             let req = rx.recv_timeout(Duration::from_secs(5)).expect("server saw a request");
             assert!(req.contains("BEGIN CERTIFICATE REQUEST"), "CSR must be POSTed\n{req}");
-            assert!(req.contains("\"subdomain\":\"rosson\""), "subdomain must be sent\n{req}");
+            assert!(req.contains("\"subdomain\":\"myserver\""), "subdomain must be sent\n{req}");
             assert!(req.contains("\"token\":\"tok_live\""), "bearer token must be sent\n{req}");
             // The broker sizes its per-request budget from this header.
             assert!(
@@ -731,7 +731,7 @@ mod tests {
     #[test]
     fn parses_leaf_first_chain_and_reads_leaf_expiry() {
         let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
-        let chain = fake_broker_chain("rosson", 90);
+        let chain = fake_broker_chain("myserver", 90);
         let na = cert_not_after(&chain).expect("leaf notAfter must parse");
         let now = now_unix();
         // Leaf is valid ~90 days out → notAfter is comfortably in the future.
@@ -746,13 +746,13 @@ mod tests {
     #[test]
     fn renewal_window_logic() {
         // notAfter exactly `now + 10 days` with a 30-day window → renew.
-        let chain_soon = fake_broker_chain("rosson", 10);
+        let chain_soon = fake_broker_chain("myserver", 10);
         assert!(
             cert_needs_renewal(&chain_soon, RENEWAL_WINDOW, now_unix()),
             "a cert 10d from expiry must renew under a 30d window"
         );
         // notAfter `now + 90 days` → outside the 30-day window → no renew.
-        let chain_fresh = fake_broker_chain("rosson", 90);
+        let chain_fresh = fake_broker_chain("myserver", 90);
         assert!(
             !cert_needs_renewal(&chain_fresh, RENEWAL_WINDOW, now_unix()),
             "a cert 90d from expiry must NOT renew under a 30d window"
@@ -774,9 +774,9 @@ mod tests {
     /// garbage) is not.
     #[test]
     fn cert_expired_only_past_not_after() {
-        let soon = fake_broker_chain("rosson", 10);
+        let soon = fake_broker_chain("myserver", 10);
         assert!(!cert_expired(&soon, now_unix()), "10d left is not expired");
-        let past = fake_broker_chain("rosson", -1);
+        let past = fake_broker_chain("myserver", -1);
         assert!(cert_expired(&past, now_unix()), "notAfter yesterday is expired");
         assert!(cert_expired("not a cert", now_unix()));
         assert!(cert_expired("", now_unix()));
@@ -789,7 +789,7 @@ mod tests {
         with_temp_home(|| {
             super::super::config::save(&super::super::config::TunnelConfig {
                 token: "tok".to_string(),
-                subdomain: "rosson".to_string(),
+                subdomain: "myserver".to_string(),
                 ..Default::default()
             })
             .expect("seed config");
@@ -797,7 +797,7 @@ mod tests {
             // test can take it meanwhile).
             let closed = crate::test_env::ClosedPort::new();
             let dead = format!("http://127.0.0.1:{}/cert", closed.port());
-            let err = with_broker_url_ret(&dead, || provision_via_broker("rosson"))
+            let err = with_broker_url_ret(&dead, || provision_via_broker("myserver"))
                 .expect_err("unreachable broker must NOT silently fall back");
             assert!(
                 matches!(err, BrokerError::Unreachable(_)),
@@ -818,17 +818,17 @@ mod tests {
         with_temp_home(|| {
             super::super::config::save(&super::super::config::TunnelConfig {
                 token: "bad".to_string(),
-                subdomain: "rosson".to_string(),
+                subdomain: "myserver".to_string(),
                 ..Default::default()
             })
             .expect("seed config");
             let body = serde_json::json!({
                 "error": "subdomain_not_owned",
-                "detail": "rosson belongs to another account",
+                "detail": "myserver belongs to another account",
             })
             .to_string();
             let (url, _rx) = spawn_mock_broker("403 Forbidden", &body);
-            let err = with_broker_url_ret(&url, || provision_via_broker("rosson"))
+            let err = with_broker_url_ret(&url, || provision_via_broker("myserver"))
                 .expect_err("error code must surface");
             assert!(
                 matches!(err, BrokerError::SubdomainNotOwned(_)),

@@ -1018,12 +1018,12 @@ fn voice_preflight_states_the_call_capacity() {
 fn brand_rule_turn_and_voice_are_under_the_brand_zone() {
     crate::test_support::with_temp_home(|| {
         k2_core::tunnel::names::reset_for_test();
-        assert_eq!(turn_host("lumon"), k2_core::hosts::turn_host("lumon"));
-        assert_eq!(default_voice_url("lumon"), format!("wss://{}", k2_core::hosts::voice_host("lumon")));
-        assert_eq!(k2_core::hosts::voice_host("lumon"), format!("{VOICE_LABEL}.{}", k2_core::hosts::box_host("lumon")));
+        assert_eq!(turn_host("zoe"), k2_core::hosts::turn_host("zoe"));
+        assert_eq!(default_voice_url("zoe"), format!("wss://{}", k2_core::hosts::voice_host("zoe")));
+        assert_eq!(k2_core::hosts::voice_host("zoe"), format!("{VOICE_LABEL}.{}", k2_core::hosts::box_host("zoe")));
         if !k2_core::brand::IS_OURS {
-            assert!(!turn_host("lumon").contains("k2.dev"), "{}", turn_host("lumon"));
-            assert!(!default_voice_url("lumon").contains("k2.dev"), "{}", default_voice_url("lumon"));
+            assert!(!turn_host("zoe").contains("k2.dev"), "{}", turn_host("zoe"));
+            assert!(!default_voice_url("zoe").contains("k2.dev"), "{}", default_voice_url("zoe"));
         }
     });
 }

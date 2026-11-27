@@ -516,19 +516,21 @@ mod tests {
             names::reset_for_test();
             let relay = RelayEndpoint { host: "relay.k2.dev".into(), port: 7000 };
             let mut cfg = sample();
+            cfg.subdomain = "zoe".into();
+            cfg.confirmed_label = Some("zoe".into());
             cfg.names_mode = Some("on".into());
-            let built = format!("customDomains = [\"turn.{}\"]", crate::hosts::box_host("rosson"));
+            let built = format!("customDomains = [\"turn.{}\"]", crate::hosts::box_host("zoe"));
             let voice = render_voice_frpc_toml(&cfg, &relay).expect("a confirmed label");
             assert!(voice.contains(&built), "no list: the built name\n{voice}");
             let zone = crate::hosts::PRIMARY_ZONE;
             let body = format!(
-                r#"{{"names":[{{"zone":"{zone}","fqdn":"rosson.{zone}","features":{{"voice":true}},"turn":"relay-turn.rosson.{zone}"}}],"primaryZone":"{zone}","namesVersion":3,"namesStatus":"ok"}}"#
+                r#"{{"names":[{{"zone":"{zone}","fqdn":"zoe.{zone}","features":{{"voice":true}},"turn":"relay-turn.zoe.{zone}"}}],"primaryZone":"{zone}","namesVersion":3,"namesStatus":"ok"}}"#
             );
             let wire: names::WireNames = serde_json::from_str(&body).expect("a names block");
             assert_eq!(names::apply(&names::parse(&wire), &cfg), names::ApplyOutcome::Replaced);
             let voice = render_voice_frpc_toml(&cfg, &relay).expect("a confirmed label");
-            assert!(voice.contains(&format!("customDomains = [\"relay-turn.rosson.{zone}\"]")), "{voice}");
-            let body = body.replace(&format!(",\"turn\":\"relay-turn.rosson.{zone}\""), "").replace("\"namesVersion\":3", "\"namesVersion\":4");
+            assert!(voice.contains(&format!("customDomains = [\"relay-turn.zoe.{zone}\"]")), "{voice}");
+            let body = body.replace(&format!(",\"turn\":\"relay-turn.zoe.{zone}\""), "").replace("\"namesVersion\":3", "\"namesVersion\":4");
             let wire: names::WireNames = serde_json::from_str(&body).expect("a names block");
             assert_eq!(names::apply(&names::parse(&wire), &cfg), names::ApplyOutcome::Replaced);
             let voice = render_voice_frpc_toml(&cfg, &relay).expect("a confirmed label");

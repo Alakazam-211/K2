@@ -11,9 +11,10 @@
 #      study form (scripts/brand/collect-outputs.sh, each tree's own copy).
 #      The two corpora must have the same files with the same bytes, and
 #      the same forms must fall through.
-#   2. scripts/brand-values.mjs for brand/k2: `tauri` and `renderer --print`
-#      byte for byte; `shell` byte for byte, or the base's lines followed by
-#      new ones only (a new key may add a BRAND_* line; no line may change).
+#   2. scripts/brand-values.mjs for brand/k2: `tauri` byte for byte;
+#      `shell` and `renderer --print` byte for byte, or the base's lines
+#      followed by new ones only (a new key may add a BRAND_* line or a
+#      constant at the end of the renderer's module; no line may change).
 #   3. src/shared/cli-catalog.generated.json as
 #      scripts/gen-cli-explorer-catalog.mjs makes it, byte for byte.
 #
@@ -221,17 +222,25 @@ same() {
     fi
 }
 tauri="$(same tauri.json)"
-renderer="$(same renderer.ts)"
 catalog="$(same catalog.json)"
-shell="$(same shell.txt)"
-# New BRAND_* lines may follow the base's; no base line may change.
-if [ "$shell" = differs ]; then
-    nb="$(wc -c < "$BASE/shell.txt" | tr -d ' ')"
-    if head -c "$nb" "$HEAD_OUT/shell.txt" | cmp -s - "$BASE/shell.txt" \
-        && { [ "$nb" = 0 ] || [ -z "$(tail -c 1 "$BASE/shell.txt")" ]; }; then
-        shell="same (+$(tail -c +"$((nb + 1))" "$HEAD_OUT/shell.txt" | wc -l | tr -d ' ') lines appended)"
+# appended <name>: the file is the base's byte for byte, or the base's
+# lines followed by new ones only (no base line changed).
+appended() {
+    local v nb
+    v="$(same "$1")"
+    if [ "$v" = differs ]; then
+        nb="$(wc -c < "$BASE/$1" | tr -d ' ')"
+        if head -c "$nb" "$HEAD_OUT/$1" | cmp -s - "$BASE/$1" \
+            && { [ "$nb" = 0 ] || [ -z "$(tail -c 1 "$BASE/$1")" ]; }; then
+            v="same (+$(tail -c +"$((nb + 1))" "$HEAD_OUT/$1" | wc -l | tr -d ' ') lines appended)"
+        fi
     fi
-fi
+    echo "$v"
+}
+# New BRAND_* lines may follow the base's, and a new brand value may add
+# its constant at the end of the renderer's module; no base line may change.
+shell="$(appended shell.txt)"
+renderer="$(appended renderer.ts)"
 for pair in "tauri:tauri.json:$tauri" "shell:shell.txt:$shell" "renderer:renderer.ts:$renderer" "catalog:catalog.json:$catalog"; do
     IFS=: read -r name file verdict <<< "$pair"
     if [ "$verdict" = differs ]; then

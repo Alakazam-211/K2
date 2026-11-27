@@ -1,12 +1,13 @@
 //! One-time mark at open: a secret a person rotated before this build is
 //! person-given.
 //!
-//! A person's rotate (or a set on an existing name) marks the secret
-//! person-given since this build (`rotate_row`). Builds before
-//! it didn't, so on the first open this marks the `user` secrets whose
-//! audit shows a person's rotate. When the audit can't tell (it has no
-//! `create` row for the secret), any write by someone other than an agent
-//! marks it: the row's creator, a version's author or an audit write.
+//! A person's rotate (or a set on an existing name), from a K2 shell tab
+//! too, marks the secret person-given since this build (`rotate_row`).
+//! Builds before it didn't, so on the first open this marks the `user`
+//! secrets whose audit shows such a rotate. When the audit can't tell (it
+//! has no `create` row for the secret), any write by someone other than an
+//! agent marks it (a shell tab's included): the row's creator, a version's
+//! author or an audit write.
 //!
 //! The vault keeps its own schema steps (`db::migrate`, `user_version`
 //! stays 1); this is a data step that needs the row key, so it runs after
@@ -24,16 +25,16 @@ const DONE_KEY: &str = "person_given_marked";
 /// Audit actions that change a secret (reads and uses are left out).
 const WRITE_ACTIONS: &[&str] = &["create", "rotate", "policy", "grant", "revoke", "disable", "enable", "rescope"];
 
-/// A person's stamp ([`Actor::stamp`] of the owner token, a login or a
-/// guest). A rollback's version author ("<person> (rollback of …)") has a
-/// space and is not one.
+/// A person's stamp ([`Actor::stamp`] of the owner token, a login, a
+/// guest or a K2 shell tab). A rollback's version author ("<person>
+/// (rollback of …)") has a space and is not one.
 fn person_stamp(s: &str) -> bool {
-    s == "owner" || ((s.starts_with("connect:") || s.starts_with("guest:")) && !s.contains(' '))
+    s == "owner" || ((s.starts_with("connect:") || s.starts_with("guest:") || s.starts_with("shell:")) && !s.contains(' '))
 }
 
-/// An agent's or a K2 shell tab's stamp.
+/// An agent's stamp (a K2 shell tab's is not one).
 fn agent_stamp(s: &str) -> bool {
-    s.starts_with("agent:") || s.starts_with("shell:")
+    s.starts_with("agent:")
 }
 
 impl LocalVault {
@@ -137,6 +138,10 @@ mod tests {
         Actor::Agent(AgentActor { workspace_id: "ws1".into(), session_id: Some("s1".into()), shell: false, vault_manage: false })
     }
 
+    fn shell() -> Actor {
+        Actor::Agent(AgentActor { workspace_id: "ws1".into(), session_id: Some("s2".into()), shell: true, vault_manage: false })
+    }
+
     fn sel(name: &str) -> Selector {
         Selector::user(Scope::workspace("ws1"), name)
     }
@@ -213,25 +218,35 @@ mod tests {
         put(&v, "ROTATED", "k2test_standin_000000001", &agent());
         let rotated = v.rotate(&sel("ROTATED"), SecretBytes::from_slice(b"k2test_person_value_0001"), &Actor::Owner).expect("rotate").meta;
         write_as_before(&v, &SecretMeta { human_given: false, ..rotated.clone() });
+        // Rotated from a K2 shell tab (a person typing): the same.
+        put(&v, "SHELL_ROTATED", "k2test_standin_000000003", &agent());
+        let by_shell = v.rotate(&sel("SHELL_ROTATED"), SecretBytes::from_slice(b"k2test_shell_value_00003"), &shell()).expect("shell rotate").meta;
+        write_as_before(&v, &SecretMeta { human_given: false, ..by_shell.clone() });
         // Rotated by the agent only: stays the agent's.
         put(&v, "AGENTS", "k2test_standin_000000002", &agent());
         v.rotate(&sel("AGENTS"), SecretBytes::from_slice(b"k2test_agent_value_00002"), &agent()).expect("agent rotate");
         forget_done_mark(&v);
         assert!(!v.meta(&sel("ROTATED"), &Actor::Owner).expect("meta").human_given, "set up as an older build left it");
+        assert!(!v.meta(&sel("SHELL_ROTATED"), &Actor::Owner).expect("meta").human_given, "set up as an older build left it");
         drop(v);
 
         let v = open(&d, &ks);
         assert_eq!(v.status().tamper, "ok", "the marked row verifies");
         assert!(v.meta(&sel("ROTATED"), &Actor::Owner).expect("meta").human_given, "a person's rotate in the audit marks it");
+        assert!(v.meta(&sel("SHELL_ROTATED"), &Actor::Owner).expect("meta").human_given, "a shell tab's rotate in the audit marks it");
         assert!(!v.meta(&sel("AGENTS"), &Actor::Owner).expect("meta").human_given, "an agent's own rotate doesn't");
-        let (hosts, delivery) = agent_widen(&v, "ROTATED");
-        assert_eq!(hosts.as_deref(), Some("vault_owner_confirm_required"));
-        assert_eq!(delivery.as_deref(), Some("vault_owner_confirm_required"));
+        for name in ["ROTATED", "SHELL_ROTATED"] {
+            let (hosts, delivery) = agent_widen(&v, name);
+            assert_eq!(hosts, Some("vault_owner_confirm_required"), "{name}: sites");
+            assert_eq!(delivery, Some("vault_owner_confirm_required"), "{name}: delivery");
+        }
         let rows = v.audit(&AuditQuery::default(), &Actor::Owner).expect("audit");
-        let marks: Vec<_> = rows.iter().filter(|r| r.outcome == "ok:person-given").collect();
-        assert_eq!(marks.len(), 1, "{marks:?}");
-        assert_eq!(marks[0].secret_id.as_deref(), Some(rotated.id.as_str()));
-        assert_eq!(marks[0].actor, "system:vault");
+        let mut marked: Vec<&str> = rows.iter().filter(|r| r.outcome == "ok:person-given").filter_map(|r| r.secret_id.as_deref()).collect();
+        marked.sort_unstable();
+        let mut want = vec![rotated.id.as_str(), by_shell.id.as_str()];
+        want.sort_unstable();
+        assert_eq!(marked, want, "one mark row each");
+        assert!(rows.iter().filter(|r| r.outcome == "ok:person-given").all(|r| r.actor == "system:vault"));
 
         // Once: a later open marks nothing, even a row set back by hand.
         write_as_before(&v, &SecretMeta { human_given: false, ..v.meta(&sel("ROTATED"), &Actor::Owner).expect("meta") });
@@ -249,10 +264,11 @@ mod tests {
         let v = open(&d, &ks);
         row_without_audit(&v, "BY_SYSTEM", "system:carry", "system:carry");
         row_without_audit(&v, "PERSON_VERSION", "agent:ws1/s1", "owner");
+        row_without_audit(&v, "BY_SHELL", "shell:ws1", "shell:ws1");
         row_without_audit(&v, "AGENT_ONLY", "agent:ws1/s1", "agent:ws1/s1");
         let marked = v.mark_person_rotated().expect("mark");
-        assert_eq!(marked.len(), 2, "{marked:?}");
-        for name in ["BY_SYSTEM", "PERSON_VERSION"] {
+        assert_eq!(marked.len(), 3, "{marked:?}");
+        for name in ["BY_SYSTEM", "PERSON_VERSION", "BY_SHELL"] {
             assert!(v.meta(&sel(name), &Actor::Owner).expect("meta").human_given, "{name}");
             // Frozen: the agent widens neither its sites nor its delivery.
             // PERSON_VERSION is the agent workspace's own, so only the

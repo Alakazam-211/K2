@@ -1422,8 +1422,9 @@ impl LocalVault {
         // A person's new value (a rotate, a set on an existing name, an
         // import or a rollback) makes the secret person-given: from then on
         // an agent can't widen its sites or delivery (§11.2). A person
-        // still can.
-        if actor.is_human() {
+        // still can. A K2 shell tab is a person typing, so its new value
+        // counts too.
+        if actor.is_human() || actor.agent().is_some_and(|a| a.shell) {
             m.human_given = true;
         }
         m.latest_version += 1;

@@ -421,6 +421,33 @@ fn a_persons_set_on_an_existing_agent_name_stops_the_agent_widening_it() {
     assert_eq!(agent_widen_codes(&v, &sel, &a), (None, None), "the agent still widens its own secret");
 }
 
+/// A K2 shell tab is a person typing: its rotate, or its set on an existing
+/// name, freezes the secret against an agent's widening too.
+#[test]
+fn a_shell_tabs_rotate_or_set_stops_the_agent_widening_it() {
+    let t = TestDir::new("shell-rotate");
+    let ks = Arc::new(FakeKeyStore::new());
+    let v = open(&t, &ks);
+    let a = agent("ws1");
+    let shell = Actor::Agent(AgentActor { workspace_id: "ws1".into(), session_id: Some("sess-2".into()), shell: true, vault_manage: false });
+    put_user(&v, Scope::workspace("ws1"), "ROTATED", "k2test_standin_0000000005", &["api.example.com"], &a);
+    let sel = Selector::user(Scope::workspace("ws1"), "ROTATED");
+    let out = v.rotate(&sel, SecretBytes::from_slice(SENTINEL.as_bytes()), &shell).expect("shell rotates");
+    assert!(out.meta.human_given, "a shell tab's rotate marks it person-given");
+    assert_eq!(
+        agent_widen_codes(&v, &sel, &a),
+        (Some("vault_owner_confirm_required"), Some("vault_owner_confirm_required")),
+        "no wider sites or delivery after a shell tab's rotate"
+    );
+    put_user(&v, Scope::workspace("ws1"), "SET", "k2test_standin_0000000006", &["api.example.com"], &a);
+    let out = put_user(&v, Scope::workspace("ws1"), "SET", SENTINEL, &[], &shell);
+    assert!(!out.created && out.meta.human_given, "a shell tab's set on an existing name marks it");
+    assert_eq!(
+        agent_widen_codes(&v, &Selector::user(Scope::workspace("ws1"), "SET"), &a),
+        (Some("vault_owner_confirm_required"), Some("vault_owner_confirm_required"))
+    );
+}
+
 #[test]
 fn agent_rotate_of_a_person_given_secret_notifies_and_keeps_destination() {
     let t = TestDir::new("vs11");

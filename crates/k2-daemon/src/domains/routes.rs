@@ -360,6 +360,23 @@ pub fn handle_refresh(params: &HashMap<String, String>) -> CliResponse {
     CliResponse::ok_json(body.to_string())
 }
 
+/// The error code for attaching one of our zones (or the brand's own box
+/// or sign-in zone) as a custom domain.
+pub const OUR_ZONE: &str = "our_zone";
+
+/// Attaching is refused for a name in one of our zones or in this brand's
+/// own box or sign-in zone (`hosts::in_zone`), before any bind call: no
+/// zone id for those can exist on a box, so no DNS writer can target them.
+fn our_zone_refusal(apex: &str) -> Option<CliResponse> {
+    k2_core::hosts::in_zone(apex).then(|| {
+        error_response(
+            "400 Bad Request",
+            OUR_ZONE,
+            &format!("{apex} is one of {PRODUCT_NAME}'s own zones or a name under one: a custom domain is a domain of your own"),
+        )
+    })
+}
+
 /// POST `/cli/domains` `{apex}` — attach (idempotent). Owner/admin.
 pub fn handle_attach(params: &HashMap<String, String>) -> CliResponse {
     let Some(raw) = body_str(params, &["apex", "domain"]) else {
@@ -369,6 +386,9 @@ pub fn handle_attach(params: &HashMap<String, String>) -> CliResponse {
         Ok(a) => a,
         Err(e) => return error_response("400 Bad Request", "invalid_domain", &e),
     };
+    if let Some(r) = our_zone_refusal(&apex) {
+        return r;
+    }
 
     let outcome = bind_apex(&apex);
     if let Some(r) = bind_error_response(&outcome, "bind_failed") {
@@ -1056,6 +1076,41 @@ mod tests {
     const PENDING_CREATED: &str = r#"{"ok":true,"zoneId":"zone-a81-pending","status":"pending_ns","nameservers":["ns1.k2.dev","ns2.k2.dev"],"dnsWrite":false,"created":true}"#;
     const FLIP_PENDING: &str = r#"{"ok":true,"zoneId":"zone-a81-flip","status":"pending_ns","nameservers":["ns1.k2.dev","ns2.k2.dev"],"dnsWrite":false,"created":true}"#;
     const FLIP_ACTIVE: &str = r#"{"ok":true,"zoneId":"zone-a81-flip","status":"active","nameservers":["ns1.k2.dev","ns2.k2.dev"],"dnsWrite":true}"#;
+
+    /// One of our zones, or this brand's own box or sign-in zone, or any
+    /// name under one, is never attached as a custom domain: refused before
+    /// the bind call (the fake sees none), nothing stored. A domain of the
+    /// owner's own still binds.
+    #[test]
+    fn attach_refuses_a_zone_of_ours() {
+        init();
+        let _g = set_fake_bind(reply(200, r#"{"ok":true,"zoneId":"zone-owner-own","status":"active","nameservers":["ns1.example.invalid","ns2.example.invalid"],"dnsWrite":true}"#));
+        let box_zone = k2_core::hosts::PRIMARY_ZONE;
+        let app_zone = k2_core::hosts::APP_ZONE;
+        for apex in [
+            box_zone.to_string(),
+            format!("box1.{box_zone}"),
+            app_zone.to_string(),
+            format!("box1.{app_zone}"),
+            "k2.dev".to_string(),
+            "alex.k2.dev".to_string(),
+            "k5.dev".to_string(),
+            "x.alex.k5.dev".to_string(),
+            "ALEX.K5.DEV".to_string(),
+        ] {
+            let resp = attach(&apex);
+            assert_eq!(resp.status, "400 Bad Request", "{apex}: {}", resp.body);
+            assert_eq!(error_code(&resp), OUR_ZONE, "{apex}");
+            let hint = json(&resp)["error"]["hint"].as_str().expect("hint").to_string();
+            assert!(hint.contains("own zones or a name under one: a custom domain is a domain of your own"), "{hint}");
+            assert!(binding(&apex.to_ascii_lowercase()).is_none(), "{apex}: nothing stored");
+            assert!(fake_bind_calls().is_empty(), "{apex}: no bind call: {:?}", fake_bind_calls());
+        }
+        let resp = attach("owner-own.example");
+        assert_eq!(resp.status, "200 OK", "{}", resp.body);
+        assert_eq!(fake_bind_calls().len(), 1, "a domain of the owner's own binds");
+        drop_binding("owner-own.example");
+    }
 
     #[test]
     fn attach_api_missing_is_503_never_502() {

@@ -40,6 +40,7 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 - **A server address with a dot is used as written.** When agents connect across servers, an address like `peer.example.com` is dialed as you typed it; only a bare name (`box1`) is taken as a K2 Connect name.
 - **Offline mode (air-gap) also refuses `*.k5.dev` hosts, and K2 Connect hosts given with a port** (such as `http://name.k2.dev:38471`). LAN, Tailscale and plain `http://` addresses work as before.
 - **Enrolling a compute node: a controller address with a dot is used as written.** A ticket for `ci.example.com` is dialed at `https://ci.example.com`, and a refusal names that address as it is.
+- **A server no longer accepts one of K2's own zones as a custom domain.** Attaching `k2.dev`, `k5.dev` or a name under either is refused at once, with a line that says why (it was refused later before).
 
 ### Language models
 - **Signing in to an AI tool installs it first when it is missing, with its maker's own installer (Claude Code and Codex; Grok on macOS and Linux), so the sign-in no longer stops with 'could not start'.**

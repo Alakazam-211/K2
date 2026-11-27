@@ -634,9 +634,10 @@ pub fn extra_name_certs_check(
         problems.push(format!(
             "{} point at this box but present no valid certificate for their own name, and \
              the zone ({}) is not K2-hosted, so {PRODUCT_NAME} cannot issue one (DNS-01 on \
-             ns1/ns2.k2.dev only). Point them elsewhere or move the zone to {PRODUCT_NAME} DNS",
+             {} only). Point them elsewhere or move the zone to {PRODUCT_NAME} DNS",
             missing_byo.join(", "),
-            byo_zones.join(", ")
+            byo_zones.join(", "),
+            k2_core::hosts::nameservers_short()
         ));
     }
     if !not_live.is_empty() {

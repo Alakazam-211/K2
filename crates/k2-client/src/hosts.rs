@@ -136,6 +136,38 @@ pub fn is_platform_zone(zone: &str) -> bool {
 /// or more): where a DNS-01 challenge is looked for first.
 pub const NAMESERVERS: &[&str] = k2_brand::zones::NAMESERVERS;
 
+/// [`NAMESERVERS`] in a sentence, short: `ns1/ns2.k2.dev` when each is one
+/// label under the same parent, else [`nameservers_listed`].
+pub fn nameservers_short() -> String {
+    nameservers_short_of(NAMESERVERS)
+}
+
+/// [`NAMESERVERS`] in a sentence, each in full: `ns1.k2.dev and
+/// ns2.k2.dev` (more: `a, b and c`).
+pub fn nameservers_listed() -> String {
+    nameservers_listed_of(NAMESERVERS)
+}
+
+fn nameservers_short_of(list: &[&str]) -> String {
+    let split: Vec<(&str, &str)> = list.iter().filter_map(|ns| ns.split_once('.')).collect();
+    let parent = split.first().map(|(_, p)| *p);
+    match parent {
+        Some(p) if split.len() == list.len() && split.iter().all(|(_, q)| *q == p) => {
+            let firsts: Vec<&str> = split.iter().map(|(f, _)| *f).collect();
+            format!("{}.{p}", firsts.join("/"))
+        }
+        _ => nameservers_listed_of(list),
+    }
+}
+
+fn nameservers_listed_of(list: &[&str]) -> String {
+    match list {
+        [] => String::new(),
+        [one] => one.to_string(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+    }
+}
+
 /// The sign-in edge's zone (`zones.app`), where a password is typed.
 pub const APP_ZONE: &str = k2_brand::zones::APP;
 
@@ -309,6 +341,22 @@ mod tests {
             assert_eq!(PRIMARY_ZONE, "k2.dev");
             assert_eq!(ZONES[0], PRIMARY_ZONE);
             assert_eq!(box_host("acme"), "acme.k2.dev");
+        }
+    }
+
+    /// The nameservers in a sentence: one parent gives the short form, and
+    /// ours read as before.
+    #[test]
+    fn the_nameservers_read_short_when_they_share_a_parent() {
+        assert_eq!(nameservers_short_of(&["ns1.k2.dev", "ns2.k2.dev"]), "ns1/ns2.k2.dev");
+        assert_eq!(nameservers_short_of(&["ns1.k5.dev", "ns2.k5.dev"]), "ns1/ns2.k5.dev");
+        assert_eq!(nameservers_short_of(&["a.x.example", "b.y.example"]), "a.x.example and b.y.example");
+        assert_eq!(nameservers_listed_of(&["ns1.k2.dev", "ns2.k2.dev"]), "ns1.k2.dev and ns2.k2.dev");
+        assert_eq!(nameservers_listed_of(&["a.example", "b.example", "c.example"]), "a.example, b.example and c.example");
+        assert_eq!(nameservers_short(), nameservers_short_of(NAMESERVERS));
+        if k2() {
+            assert_eq!(nameservers_short(), "ns1/ns2.k2.dev");
+            assert_eq!(nameservers_listed(), "ns1.k2.dev and ns2.k2.dev");
         }
     }
 

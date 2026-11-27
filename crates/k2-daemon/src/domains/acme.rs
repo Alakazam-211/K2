@@ -317,15 +317,17 @@ pub(crate) fn check_extra_name_issuable(
     if !binding.dns_write {
         return Err(format!(
             "zone {} is not K2-hosted (not attached with DNS write) — {PRODUCT_NAME} issues per-name \
-             certificates through DNS-01 on ns1/ns2.k2.dev only",
-            binding.apex
+             certificates through DNS-01 on {} only",
+            binding.apex,
+            k2_core::hosts::nameservers_short()
         ));
     }
     if binding.is_pending_ns() {
         return Err(format!(
-            "zone {} is not delegated to ns1/ns2.k2.dev yet (pending_ns) — a DNS-01 \
+            "zone {} is not delegated to {} yet (pending_ns) — a DNS-01 \
              record planted there is not visible to the CA",
-            binding.apex
+            binding.apex,
+            k2_core::hosts::nameservers_short()
         ));
     }
     Ok(())
@@ -750,10 +752,13 @@ fn wait_acme_txt_visible(binding: &DomainBinding, hostname: &str, value: &str) -
         std::thread::sleep(Duration::from_secs(3));
     }
     Err(format!(
-        "planted _acme-challenge TXT but ns1.k2.dev and ns2.k2.dev do not both have {fqdn} \
+        "planted _acme-challenge TXT but {} do not {} have {fqdn} \
 (then 8.8.8.8+1.1.1.1) after {budget}s (zone {}). Dual-syncd lag — do not query public DNS \
-until both NS have it (NXDOMAIN cache). Fresh hostname. Do not retry HTTP-01",
-        binding.zone_id.as_deref().unwrap_or("?")
+until {} NS have it (NXDOMAIN cache). Fresh hostname. Do not retry HTTP-01",
+        k2_core::hosts::nameservers_listed(),
+        if ACME_NAMESERVERS.len() == 2 { "both" } else { "all" },
+        binding.zone_id.as_deref().unwrap_or("?"),
+        if ACME_NAMESERVERS.len() == 2 { "both" } else { "all" },
     ))
 }
 

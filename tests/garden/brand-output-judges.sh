@@ -21,6 +21,10 @@ die() { echo "FAIL: $*" >&2; exit 1; }
 keep="$T/keep.txt"
 printf '# test keep file\nkeep\t(?<![A-Za-z0-9_])\\.k2(?![A-Za-z0-9_])\tthe home folder\nkeep\t\\|k2(?![A-Za-z0-9_])\ta value in a list\nkeep\t(?<![A-Za-z0-9_])k[25]\\.dev(?![A-Za-z0-9_-])\tour zones (judge f reads them)\n' > "$keep"
 
+# The repo's prose allow rows without its debt rows (those match only the
+# real corpus, so on these small ones every debt row would be stale).
+grep -v "$(printf '^debt\t')" "$HERE/scripts/brand/prose-allow.txt" > "$T/prose-repo"
+
 # run <name> <corpus text...>: the judges on a one-file corpus; sets rc,
 # out (stdout) and err (stderr).
 run() {
@@ -30,7 +34,7 @@ run() {
     mkdir -p "$c"
     printf '%s\n' "$@" > "$c/form.out"
     rc=0
-    out="$(python3 "$J" --brand "${BRAND:-$HERE/brand/xy}" --keep "$keep" --prose-allow "${PROSE:-$HERE/scripts/brand/prose-allow.txt}" "$c" 2> "$T/err")" || rc=$?
+    out="$(python3 "$J" --brand "${BRAND:-$HERE/brand/xy}" --keep "$keep" --prose-allow "${PROSE:-$T/prose-repo}" "$c" 2> "$T/err")" || rc=$?
     err="$(cat "$T/err")"
 }
 hits() { printf '%s\n' "$err" | sed -n "s/^judge $1 ([^)]*): \([0-9]*\) hit(s)$/\1/p"; }

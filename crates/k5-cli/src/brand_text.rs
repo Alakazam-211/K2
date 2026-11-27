@@ -24,6 +24,15 @@
 //! names are never read as the command. In the default brand the filled
 //! text is the text as it was before the slots, byte for byte.
 //!
+//! Our product's names in the same text's prose follow the brand too
+//! ([`rename_prose`], [`Prose`]): `K2` and `K5` become the brand's product,
+//! `K2 Connect` its sign-in service, `Alakazam Labs` its company, and the
+//! hosts under `k2.dev` its own zones and services, after the command's
+//! rewrite and before the slots are filled. Names programs read (`.k2/`,
+//! `K2_TOKEN`, `K2SO`, `X-K2-...`) stay. The default brand's text is never
+//! touched. `scripts/brand/output-judges.py` judge f checks the result with
+//! its own eyes.
+//!
 //! Used by `build.rs` (by path) and by the tests; nothing at run time.
 
 use std::collections::BTreeSet;
@@ -596,10 +605,22 @@ const LICENCE: &str = "K2 is MIT-licensed open source";
 /// private-use character, never in our text and never a word character.
 const CREDIT: char = '\u{E000}';
 
+/// Where `K2` is the upstream's name, a fact the same in every brand: the
+/// patched wry and the public repo the signer and the voice check live in.
+/// The `K2` in each stays.
+const CREDITS: &[&str] = &["K2's patched wry", "K2's public", "It is in K2's"];
+
 fn rename_line(line: &str, prose: &Prose) -> String {
-    let line = rename_hosts(line, prose);
-    let credited = format!("{} is built on {CREDIT}, which is MIT-licensed open source", SOURCE_PRODUCT);
-    let line = line.replace(LICENCE, &credited);
+    let mut line = rename_hosts(line, prose);
+    let credit = CREDIT.to_string();
+    let licence =
+        format!("{SOURCE_PRODUCT} is built on {CREDIT}, which is MIT-licensed open source");
+    line = line.replace(LICENCE, &licence);
+    for phrase in CREDITS {
+        if line.contains(phrase) {
+            line = line.replace(phrase, &phrase.replace(SOURCE_PRODUCT, &credit));
+        }
+    }
     rename_names(&line, prose).replace(CREDIT, SOURCE_PRODUCT)
 }
 
@@ -721,7 +742,8 @@ fn rename_names(line: &str, prose: &Prose) -> String {
                 // `K2-WIN-AX41`, a name; `K2-hosted` is prose.
                 Some('-') => a2.is_some_and(|c| c.is_ascii_lowercase()),
                 Some('.') => a2.is_none_or(|c| !c.is_alphanumeric()),
-                Some('/') => false,
+                // `K2/OS versions` is prose; `K2/releases` a path.
+                Some('/') => a2.is_some_and(|c| c.is_ascii_uppercase()),
                 _ => true,
             };
             if ends && !b.is_some_and(joins_before) {
@@ -903,6 +925,9 @@ mod tests {
             ("Sign in with K2 Connect, ask K2 Web", "Sign in with Globex Account, ask Globex Corporation"),
             ("Alakazam Labs reads it. K2: yes", "Globex Corporation reads it. Globex Desk: yes"),
             ("the K5 Space", "the Globex Desk Space"),
+            ("the client and the K2/OS versions", "the client and the Globex Desk/OS versions"),
+            ("K2's patched wry, in K2's public", "K2's patched wry, in K2's public"),
+            ("checks. It is in K2's", "checks. It is in K2's"),
             ("relay.k2.dev, connect.k2.dev and ns2.k2.dev", "relay.k5.dev, connect.k5.dev and ns2.k5.dev"),
             ("dl.k2.dev", "updates.example.invalid"),
             ("<app>.<box>.k2.dev and *.k2.dev.", "<app>.<box>.box.desk.example.invalid and *.box.desk.example.invalid."),

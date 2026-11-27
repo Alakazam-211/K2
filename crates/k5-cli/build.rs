@@ -41,7 +41,12 @@
 //! (`src/brand_text.rs`, `SOURCE_NAME`). In a build of a brand with
 //! another command (`K2_BRAND_DIR`, read through the `k2-brand` build
 //! dependency) each page and the manifest are rewritten to that name by
-//! the CLI name rule (`brand_text::rewrite`). Then, in every build, their
+//! the CLI name rule (`brand_text::rewrite`), and our names in their prose
+//! (K2, K5, K2 Connect, K2 Web, Alakazam Labs and the hosts under k2.dev)
+//! are spelled as the brand file spells them (`brand_text::rename_prose`;
+//! the captured help pages too, `rename_prose_escaped`; the default brand's
+//! text is never touched, and its build fails if its names drift from the
+//! sources'). Then, in every build, their
 //! `{company}`, `{login}`, `{contact_email}` and `{repo}` slots are filled
 //! with the brand's `names.company`, `names.login`, `links.contact_email`
 //! and `links.repo` (`brand_text::fill`; in the manifest, escaped for its

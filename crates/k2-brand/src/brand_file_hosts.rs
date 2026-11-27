@@ -448,27 +448,33 @@ pub(super) fn get_account_db(doc: &toml::Table, ours: bool, base: Option<&Fields
         Some(_) => return Err(format!("{F} must be a list of https origins (empty: no account server)")),
     };
     match (own, base) {
-        (Some(list), Some(b)) if !ours => {
-            for v in &list {
-                let host = url_host(v).split(':').next().unwrap_or_default();
-                if names_k2_dev(v) {
-                    return Err(format!(
-                        "{F} lists {v}, which names k2.dev: a brand that isn't ours lists its own account database, or our shared one under k5.dev"
-                    ));
-                }
-                if b.account_db.contains(v) && our_zone_of(host) != Some("k5.dev") {
-                    return Err(format!(
-                        "{F} lists {v}, the default brand's own account database: a brand that isn't ours lists its own, or our shared one under k5.dev"
-                    ));
-                }
-            }
-            Ok(list)
-        }
         (Some(list), _) => Ok(list),
         (None, Some(b)) if ours => Ok(b.account_db.clone()),
         (None, Some(_)) => Ok(Vec::new()),
         (None, None) => Err(format!("{F} is missing; the default brand file spells every field")),
     }
+}
+
+/// A brand that isn't ours lists no account database under k2.dev and
+/// none of the default brand's (`base`) but our shared one under k5.dev.
+/// Checked after the other rules for such a brand, so the password rule is
+/// still named first.
+pub(super) fn check_account_db_not_ours(f: &Fields, base: &Fields) -> Result<(), String> {
+    const F: &str = "control.account_db";
+    for v in &f.account_db {
+        let host = url_host(v).split(':').next().unwrap_or_default();
+        if names_k2_dev(v) {
+            return Err(format!(
+                "{F} lists {v}, which names k2.dev: a brand that isn't ours lists its own account database, or our shared one under k5.dev"
+            ));
+        }
+        if base.account_db.contains(v) && our_zone_of(host) != Some("k5.dev") {
+            return Err(format!(
+                "{F} lists {v}, the default brand's own account database: a brand that isn't ours lists its own, or our shared one under k5.dev"
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// The rule for `control.claim_keys`, in the refusals that name it and in

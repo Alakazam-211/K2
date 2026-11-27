@@ -76,9 +76,9 @@ pub mod ours;
 #[path = "brand_file_hosts.rs"]
 pub mod hosts;
 use hosts::{
-    check_app_zone, check_box_zones, check_claim_keys, check_control_whole, check_no_k2_dev, check_ours_hold_none,
-    get_account_db, get_claim_keys, get_edge_keys, get_nameservers, get_reserved, key_list_literal, render_zones,
-    url_host, CONTROL_TABLE_KEYS,
+    check_account_db_not_ours, check_app_zone, check_box_zones, check_claim_keys, check_control_whole, check_no_k2_dev,
+    check_ours_hold_none, get_account_db, get_claim_keys, get_edge_keys, get_nameservers, get_reserved, key_list_literal,
+    render_zones, url_host, CONTROL_TABLE_KEYS,
 };
 #[cfg(test)]
 use hosts::CONTROL_KEYS;
@@ -670,6 +670,7 @@ fn parse(
     };
     if let (Some(base), false) = (base, ours) {
         check_not_ours(&brand, base)?;
+        check_account_db_not_ours(&brand.fields, &base.fields)?;
         check_no_k2_dev(&doc)?;
     }
     Ok(brand)

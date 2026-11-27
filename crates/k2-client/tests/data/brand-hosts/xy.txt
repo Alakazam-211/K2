@@ -44,3 +44,4 @@ brand.app_update_hosts()	updates.example.invalid
 brand.root_helper_install_fetch(<version>)	curl -fsS --proto '=https' https://updates.example.invalid/download/v<version>/install-root-helper.sh
 hosts.ACCOUNT_DB	(empty)
 account_db.DEFAULT	(none)
+hosts.ACCOUNT_DB_ANON_KEY	(none)

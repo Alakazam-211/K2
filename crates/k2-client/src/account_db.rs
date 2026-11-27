@@ -60,6 +60,12 @@ pub const SUPABASE_URL: &str = "https://ttgcalfrzzgkxnfepkiu.supabase.co";
 /// brand that lists none.
 pub const ALLOWED_SERVED: &[&str] = crate::hosts::ACCOUNT_DB;
 
+/// The account server's public anon key, from the brand file's
+/// `control.account_db_anon_key`: every client sends it as `apikey`, and
+/// only it. `None` (a brand that names none): no apikey is sent at all,
+/// never ours.
+pub const ANON_KEY: Option<&str> = crate::hosts::ACCOUNT_DB_ANON_KEY;
+
 /// The default account server: the first of [`ALLOWED_SERVED`]. `None`:
 /// this build has no account server unless its owner sets one.
 pub const DEFAULT: Option<&str> = match ALLOWED_SERVED {
@@ -253,7 +259,16 @@ mod tests {
             assert_eq!(ALLOWED_SERVED, OURS);
             assert_eq!(DEFAULT, Some(SUPABASE_URL));
         }
+        assert_eq!(ANON_KEY, k2_brand::control::ACCOUNT_DB_ANON_KEY);
+        if k2_brand::IS_OURS {
+            assert_eq!(ANON_KEY, Some(OUR_ANON_KEY));
+        } else {
+            assert_ne!(ANON_KEY, Some(OUR_ANON_KEY), "a brand that isn't ours never carries our key");
+        }
     }
+
+    /// Our anon key (brand/k2's `control.account_db_anon_key`).
+    const OUR_ANON_KEY: &str = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InR0Z2NhbGZyenpna3huZmVwa2l1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODA1MDIyMzksImV4cCI6MjA5NjA3ODIzOX0.L28xgtYkPEj5eCNDGO5Zf5xxhdKQLxKD8c1CJRHNqI8";
 
     /// A brand that isn't ours never takes one of our bases from a relay
     /// list unless its brand file lists it: with none listed (brand/xy)

@@ -44,3 +44,4 @@ brand.app_update_hosts()	github.com,objects.githubusercontent.com,release-assets
 brand.root_helper_install_fetch(<version>)	curl -fsSL --proto '=https' --proto-redir '=https' https://github.com/Alakazam-211/K2/releases/download/v<version>/install-root-helper.sh
 hosts.ACCOUNT_DB	https://ttgcalfrzzgkxnfepkiu.supabase.co,https://db.k5.dev,https://db.k2.dev
 account_db.DEFAULT	https://ttgcalfrzzgkxnfepkiu.supabase.co
+hosts.ACCOUNT_DB_ANON_KEY	eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InR0Z2NhbGZyenpna3huZmVwa2l1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODA1MDIyMzksImV4cCI6MjA5NjA3ODIzOX0.L28xgtYkPEj5eCNDGO5Zf5xxhdKQLxKD8c1CJRHNqI8

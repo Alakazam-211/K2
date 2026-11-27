@@ -270,6 +270,9 @@ pub fn dashboard_link(before: &str, after: &str) -> String {
 /// (`account_db::ALLOWED_SERVED`). Exact origins. Ours: the Supabase
 /// project, then db.k5.dev and db.k2.dev; none in a brand that lists none.
 pub const ACCOUNT_DB: &[&str] = k2_brand::control::ACCOUNT_DB;
+/// Their public anon key (`control.account_db_anon_key`), sent as `apikey`.
+/// None (a brand that names none): no apikey is sent.
+pub const ACCOUNT_DB_ANON_KEY: Option<&str> = k2_brand::control::ACCOUNT_DB_ANON_KEY;
 /// What an App's edge-terminated web host ends with (`<sub>.<app zone>`).
 pub const WEB_APP_HOST_SUFFIX: &str = concat!(".", k2_brand::app_zone!());
 

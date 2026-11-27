@@ -532,7 +532,7 @@ mod tests {
         let mut labels = vec!["www", "mail", "edge", "b1", "42"];
         labels.extend(crate::hosts::RESERVED_EXTRAS.iter().copied());
         for l in labels {
-            let want = if crate::brand::IS_OURS { format!("https://{l}.{zone}") } else { String::new() };
+            let want = if crate::brand::REFUSES_RESERVED_LABELS { String::new() } else { format!("https://{l}.{zone}") };
             assert_eq!(resolve_peer_base_url(l, ""), want, "{l}");
             assert_eq!(resolve_peer_base_url(&format!("{l}.{zone}"), ""), format!("https://{l}.{zone}"), "a full host");
         }

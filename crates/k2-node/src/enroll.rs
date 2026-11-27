@@ -268,14 +268,24 @@ mod tests {
 
     #[test]
     fn ticket_urls_must_be_the_ticket_host_over_https() {
-        assert!(ticket_url_ok("https://acme.k2.dev", "acme"));
-        assert!(ticket_url_ok("https://Acme.k2.dev/", "acme"));
+        // Under this build's box zone (k2.dev in brand k2, k5.dev in k5),
+        // with a label any server can take.
+        let z = k2_brand::zones::LABEL;
+        assert!(ticket_url_ok(&format!("https://zoe.{z}"), "zoe"));
+        assert!(ticket_url_ok(&format!("https://Zoe.{z}/"), "zoe"));
         assert!(ticket_url_ok("https://box.example.com:443", "box.example.com"));
-        assert!(!ticket_url_ok("http://acme.k2.dev", "acme"));
-        assert!(!ticket_url_ok("https://evil.k2.dev", "acme"));
-        assert!(!ticket_url_ok("https://acme.k2.dev.evil.com", "acme"));
-        assert!(!ticket_url_ok("https://x@acme.k2.dev", "acme"));
-        assert!(!ticket_url_ok("https://192.168.1.5:38471", "acme"));
+        assert!(!ticket_url_ok(&format!("http://zoe.{z}"), "zoe"));
+        assert!(!ticket_url_ok(&format!("https://evil.{z}"), "zoe"));
+        assert!(!ticket_url_ok(&format!("https://zoe.{z}.evil.com"), "zoe"));
+        assert!(!ticket_url_ok(&format!("https://x@zoe.{z}"), "zoe"));
+        assert!(!ticket_url_ok("https://192.168.1.5:38471", "zoe"));
+        if k2_brand::BRAND_ID == "k2" {
+            assert!(ticket_url_ok("https://acme.k2.dev", "acme"), "brand k2 keeps k2.dev's older labels");
+        }
+        if k2_brand::BRAND_ID == "k5" {
+            assert!(!ticket_url_ok("https://zoe.k2.dev", "zoe"), "a k5 node's bare label is under k5.dev");
+            assert!(!ticket_url_ok("https://acme.k5.dev", "acme"), "acme is reserved under k5.dev");
+        }
     }
 
     /// A brand that isn't ours never takes a reserved bare label (its site,
@@ -288,8 +298,8 @@ mod tests {
         reserved.extend(k2_brand::zones::RESERVED.iter().copied());
         for l in reserved {
             let url = format!("https://{l}.{zone}");
-            assert_eq!(ticket_url_ok(&url, l), k2_brand::IS_OURS, "{l}");
-            assert_eq!(ticket_url_ok(&url, &l.to_ascii_uppercase()), k2_brand::IS_OURS, "{l} in capitals");
+            assert_eq!(ticket_url_ok(&url, l), !k2_brand::REFUSES_RESERVED_LABELS, "{l}");
+            assert_eq!(ticket_url_ok(&url, &l.to_ascii_uppercase()), !k2_brand::REFUSES_RESERVED_LABELS, "{l} in capitals");
             assert!(ticket_url_ok(&url, &format!("{l}.{zone}")), "{l} as a full host");
         }
         assert!(ticket_url_ok(&format!("https://box1.{zone}"), "box1"));

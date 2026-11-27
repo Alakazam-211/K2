@@ -525,13 +525,14 @@ lint "$T/copy/brand/k2"
 
 # ── [control] on our brands: the bash CLI's copy ──────────────────────
 # A stand-in repo: the lint, our brand folders, the template and the bash
-# CLI's part that holds the Connect address.
+# CLI's parts that hold the Connect address and the default account server.
 R2="$T/repo"
 mkdir -p "$R2/scripts" "$R2/cli/src" "$R2/templates/distributor"
 cp -R "$HERE/scripts/brand" "$R2/scripts/brand"
 cp -R "$HERE/brand" "$R2/brand"
 cp -R "$HERE/templates/distributor/brand" "$R2/templates/distributor/brand"
 cp "$HERE/cli/src/connect.sh" "$R2/cli/src/connect.sh"
+cp "$HERE/cli/src/connect-account.sh" "$R2/cli/src/connect-account.sh"
 rlint() { rc=0; out="$("$(command -v python3)" "$R2/scripts/brand/lint.py" "$@" 2>&1)" || rc=$?; }
 where="cli/src/connect.sh:$(grep -n '^_envn_into K2_CONNECT_BASE CONNECT_BASE ' "$R2/cli/src/connect.sh" | cut -d: -f1)"
 [ "$where" != "cli/src/connect.sh:" ] || die "cli/src/connect.sh has no _envn_into K2_CONNECT_BASE line"
@@ -540,6 +541,19 @@ sed -i.bak 's#^connect = .*#connect = "https://connect.example.invalid"#' "$R2/b
 rlint "$R2/brand/k2"
 [ "$rc" = 1 ] && [[ "$out" == *"field control.connect: bash: "*"is not the bash CLI's copy"*"($where)"* ]] || die "brand/k2's connect off the bash copy: $out"; ok
 cp "$HERE/brand/k2/brand.toml" "$R2/brand/k2/brand.toml"
+# brand/k2's first account database is the bash CLI's default account server.
+dbwhere="cli/src/connect-account.sh:$(grep -n '^_K2_SUPABASE_URL=' "$R2/cli/src/connect-account.sh" | cut -d: -f1)"
+[ "$dbwhere" != "cli/src/connect-account.sh:" ] || die "cli/src/connect-account.sh has no _K2_SUPABASE_URL line"
+sed -i.bak 's#^account_db = \["[^"]*"#account_db = ["https://db.example.invalid"#' "$R2/brand/k2/brand.toml" && rm -f "$R2/brand/k2/brand.toml.bak"
+grep -q '^account_db = \["https://db.example.invalid", ' "$R2/brand/k2/brand.toml" || die "the account_db edit did not apply"
+rlint "$R2/brand/k2"
+[ "$rc" = 1 ] && [[ "$out" == *"field control.account_db: bash: "*"is not the bash CLI's default account server"*"($dbwhere)"* ]] \
+    || die "brand/k2's first account database off the bash copy: $out"; ok
+cp "$HERE/brand/k2/brand.toml" "$R2/brand/k2/brand.toml"
+grep -v '^_K2_SUPABASE_URL=' "$HERE/cli/src/connect-account.sh" > "$R2/cli/src/connect-account.sh"
+rlint "$R2/brand/k2"
+[ "$rc" = 1 ] && [[ "$out" == *"the check of our [control] against the bash CLI did not run"* ]] || die "no bash account server copy: $out"; ok
+cp "$HERE/cli/src/connect-account.sh" "$R2/cli/src/connect-account.sh"
 sed -n '/^\[control\]$/,/^$/p' "$HERE/brand/k2/brand.toml" >> "$R2/brand/k5/brand.toml"
 rlint "$R2/brand/k5"
 [ "$rc" = 1 ] && [[ "$out" == *"field control: bash: our brand k5 may not set [control]"*"$where"* ]] || die "[control] on brand/k5: $out"; ok
@@ -550,7 +564,7 @@ rlint "$R2/brand/k2"
 # A brand not ours may set a whole [control]; the bash rule is not its.
 brand c-own q8 q8 "Initech Hub"
 drop_table "$T/c-own/brand.toml" control
-sed -n '/^\[control\]$/,/^$/p' "$HERE/brand/k2/brand.toml" | sed 's#k2\.dev#example.invalid#' >> "$T/c-own/brand.toml"
+sed -n '/^\[control\]$/,/^$/p' "$HERE/brand/k2/brand.toml" | grep -v '^account_db = ' | sed 's#k2\.dev#example.invalid#' >> "$T/c-own/brand.toml"
 lint "$T/c-own"; [ "$rc" = 0 ] || die "a whole [control] on a brand not ours: $out"; ok
 
 # ── --registry: the private list of reserved distributor brands ───────

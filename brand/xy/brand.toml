@@ -71,6 +71,9 @@ reserved = ["studio"]
 # against a stub daemon). claim_keys: the keys the shared control plane
 # signs a server's first-owner claim with; this one is a placeholder made
 # only for tests, its private half never kept, so nothing can sign for it.
+# account_db is left out: xy has no account server, so its builds sign in
+# nowhere (a brand's own base would go here, as in the distributor
+# template).
 [control]
 claim_keys = [{ kid = "xy-claim-test", pubkey = "omvKu6oPaAOu5vlDoRbRtEopd7+6+QhEcG3FCxHPFTU=" }]
 connect = "https://connect.k5.dev"

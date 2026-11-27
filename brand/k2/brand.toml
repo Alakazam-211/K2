@@ -79,6 +79,12 @@ push = "https://push.k2.dev"
 relay = "relay.k2.dev"
 relay_list = "https://k2.dev/api/tunnel/relays"
 web_api = "https://k2.dev"
+# account_db: the account database bases, exact https origins. The first
+# is the default account server; a relay list may serve only these. Our
+# other brands take these; a brand that isn't ours lists its own or none
+# (none: no account server). The bash CLI keeps its own copy of the first
+# (brand lint checks it).
+account_db = ["https://ttgcalfrzzgkxnfepkiu.supabase.co", "https://db.k5.dev", "https://db.k2.dev"]
 
 # Where updates come from, besides [package] update_feed (the app's):
 # the headless daemon's manifest, where a release's files are, and where

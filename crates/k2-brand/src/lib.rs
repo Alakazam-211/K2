@@ -305,6 +305,18 @@ mod tests {
                 "{k:?} is a sign-in edge key"
             );
         }
+        // The account database bases: exact origins, today's three in ours,
+        // none under k2.dev in a brand that isn't ours.
+        for v in control::ACCOUNT_DB {
+            assert!(brand_file::hosts::is_origin(v), "{v}");
+            assert!(IS_OURS || !brand_file::hosts::names_k2_dev(v), "{v}");
+        }
+        if IS_OURS {
+            assert_eq!(
+                control::ACCOUNT_DB,
+                ["https://ttgcalfrzzgkxnfepkiu.supabase.co", "https://db.k5.dev", "https://db.k2.dev"]
+            );
+        }
         assert_eq!(links::SITE_HOST, brand_file::hosts::url_host(links::SITE));
         assert!(brand_file::is_domain(links::SITE_HOST), "{}", links::SITE_HOST);
         if let Some(url) = feeds::APP_UPDATES {

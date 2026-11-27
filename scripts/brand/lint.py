@@ -125,6 +125,16 @@ reservedLabels of crates/k2-brand/data/names-vectors.json, and
 label_is_reserved keeps its rules as crates/k2-brand/src/reserved.rs does.
 One finding per field: the first rule it breaks.
 
+control.account_db (optional) is the account database bases, exact https
+origins (https://<domain>[:<port>], nothing after), none twice (shape):
+the first is the default account server and a relay list may serve only
+these. Our brands take the default brand's, whose first must be the bash
+CLI's own copy (cli/src/connect-account.sh) (bash). A brand that isn't
+ours lists its own or none (none: no account server), never inherited:
+nothing under k2.dev (k2dev) and none of the default brand's but our
+shared one under k5.dev (ours). One finding per field: the first rule it
+breaks.
+
 --hosted also checks a brand (not ours) as the brand of a hosted box: every
 other field such a box needs is set (hosted), the links that may not be
 none are not "", none of them is the default brand's own value (ours), and
@@ -372,7 +382,7 @@ TABLES = {
     "package": None,
     "update": ("keys",),
     "zones": ("label", "app", "nameservers", "edge_keys", "reserved"),
-    "control": ("connect", "cert", "push", "relay", "relay_list", "web_api", "claim_keys"),
+    "control": ("connect", "cert", "push", "relay", "relay_list", "web_api", "claim_keys", "account_db"),
     "feeds": ("daemon", "downloads", "app_updates"),
     "machine": ("home", "binary_prefix", "unit_prefix", "port_offset", "env_prefix"),
     "install": ("agent_hooks", "system_helpers", "takeover", "path_links"),
@@ -389,6 +399,7 @@ FIELD_SHAPES = {
     "names.server": "name", "names.login": "name",
     "zones.label": "domain", "zones.app": "domain", "zones.nameservers": "domains",
     "zones.edge_keys": "edgekeys", "control.claim_keys": "claimkeys", "zones.reserved": "labels",
+    "control.account_db": "origins",
     "control.connect": "url", "control.cert": "url", "control.push": "url",
     "control.relay": "domain", "control.relay_list": "url", "control.web_api": "url",
     "feeds.daemon": "url", "feeds.downloads": "url", "feeds.app_updates": "url?",
@@ -498,6 +509,9 @@ CONTROL = ("relay", "relay_list", "connect", "cert", "push", "web_api")
 # the bash CLI, so brand/k2's [control] must match it, and no other brand
 # of ours may set [control], until the bash CLI reads the brand file.
 BASH_CONNECT = ("cli/src/connect.sh", re.compile(r"^_envn_into K2_CONNECT_BASE CONNECT_BASE (\S+)$"))
+# The bash CLI's own copy of the default account server: brand/k2's first
+# control.account_db base must match it.
+BASH_ACCOUNT_DB = ("cli/src/connect-account.sh", re.compile(r'^_K2_SUPABASE_URL="([^"]+)"$'))
 # The distributor template's [update] key is made only for tests: a
 # hosted brand that ships it is refused.
 TEMPLATE_BRAND = os.path.join("templates", "distributor", "brand", "brand.toml")
@@ -509,6 +523,15 @@ def is_domain(v):
     labels = v.split(".")
     return (len(v) <= 253 and len(labels) >= 2 and all(DOMAIN_LABEL.fullmatch(l) for l in labels)
             and labels[-1].isalpha() and labels[-1].isascii())
+
+
+def is_origin(v):
+    """https://<domain>[:<port>], the domain in lower case, nothing after."""
+    if not isinstance(v, str) or not v.startswith("https://"):
+        return False
+    host, colon, port = v[len("https://"):].partition(":")
+    port_ok = not colon or (port.isdigit() and port.isascii() and not port.startswith("0") and 0 < int(port) < 65536)
+    return is_domain(host) and port_ok
 
 
 def is_url(v):
@@ -604,6 +627,13 @@ def shape_problem(shape, v, ours):
         if bad is not None:
             return f"a list of DNS labels in lower case ({bad!r} is not one)"
         return None if len(set(new)) == len(new) else "a list of labels, none twice"
+    if shape == "origins":
+        if not isinstance(v, list) or not all(isinstance(x, str) for x in v):
+            return "a list of https origins (empty: no account server)"
+        bad = next((x for x in v if not is_origin(x)), None)
+        if bad is not None:
+            return f"a list of https origins: https://<domain>[:<port>], in lower case, with nothing after it ({bad!r} is not one)"
+        return None if len(set(v)) == len(v) else "a list of https origins, none twice"
     if shape == "domains":
         if not isinstance(v, list) or len(v) < 2 or not all(isinstance(x, str) for x in v):
             return "a list of two or more domain names in lower case"
@@ -675,16 +705,20 @@ def field_value(doc, field):
     return True, t[key]
 
 
-def bash_connect():
-    """(where, url) of the bash CLI's copy of the Connect address."""
-    rel, rx = BASH_CONNECT
+def bash_copy(copy, what):
+    """(where, value) of one of the bash CLI's own copies."""
+    rel, rx = copy
     with open(os.path.join(HERE, rel), encoding="utf-8") as f:
         for n, line in enumerate(f, 1):
             m = rx.match(line.rstrip("\n"))
             if m:
                 return f"{rel}:{n}", m.group(1)
-    sys.exit(f"brand lint: no `_envn_into K2_CONNECT_BASE CONNECT_BASE <url>` line in {rel}: "
-             "the check of our [control] against the bash CLI did not run")
+    sys.exit(f"brand lint: no {what} line in {rel}: the check of our [control] against the bash CLI did not run")
+
+
+def bash_connect():
+    """(where, url) of the bash CLI's copy of the Connect address."""
+    return bash_copy(BASH_CONNECT, "`_envn_into K2_CONNECT_BASE CONNECT_BASE <url>`")
 
 
 def test_only_keys():
@@ -714,11 +748,40 @@ def control_findings(doc, brand_id, ours, default_id):
             out.append(("control", "bash",
                         f"our brand {brand_id} may not set [control]: only the default brand ({default_id}) runs "
                         f"the bash CLI, whose own copy is {where}, until it reads the brand file"))
-        elif t.get("connect") != url:
-            out.append(("control.connect", "bash",
-                        f"{t.get('connect')!r} is not the bash CLI's copy {url!r} ({where}); "
-                        "change both, or teach the bash CLI to read the brand file first"))
+        else:
+            if t.get("connect") != url:
+                out.append(("control.connect", "bash",
+                            f"{t.get('connect')!r} is not the bash CLI's copy {url!r} ({where}); "
+                            "change both, or teach the bash CLI to read the brand file first"))
+            dbs = t.get("account_db")
+            where, url = bash_copy(BASH_ACCOUNT_DB, '`_K2_SUPABASE_URL="<url>"`')
+            first = dbs[0] if isinstance(dbs, list) and dbs else None
+            if first != url:
+                out.append(("control.account_db", "bash",
+                            f"its first base {first!r} is not the bash CLI's default account server {url!r} ({where}); "
+                            "change both, or teach the bash CLI to read the brand file first"))
     return out
+
+
+def account_db_findings(doc, default):
+    """(field, rule, why) for a brand that isn't ours: its control.account_db
+    names nothing under k2.dev (k2dev) and none of the default brand's bases
+    but our shared one under k5.dev (ours), so one of ours never arrives by a
+    relay list or a default."""
+    present, dbs = field_value(doc, "control.account_db")
+    if not present or shape_problem("origins", dbs, False):
+        return []
+    _, theirs = field_value(default, "control.account_db")
+    f = "control.account_db"
+    for v in dbs:
+        if NAMES_K2_DEV.search(v):
+            return [(f, "k2dev", f"lists {v}, which names k2.dev: a brand that isn't ours lists its own account "
+                                 "database, or our shared one under k5.dev")]
+        host = v[len("https://"):].split(":")[0]
+        if v in (theirs or []) and our_zone_of(host) != "k5.dev":
+            return [(f, "ours", f"lists {v}, the default brand's own account database: a brand that isn't ours lists "
+                                "its own, or our shared one under k5.dev")]
+    return []
 
 
 def not_ours_findings(doc, default):
@@ -1081,6 +1144,7 @@ def field_findings_all(doc, ours, hosted, default, folder):
     if not ours:
         out += password_findings(doc)
         out += not_ours_findings(doc, default)
+        out += account_db_findings(doc, default)
         out += zone_findings(doc)
     out += shared_edge_key_findings(doc, folder or os.path.realpath("."))
     out += claim_key_findings(doc, ours, default, folder or os.path.realpath("."))

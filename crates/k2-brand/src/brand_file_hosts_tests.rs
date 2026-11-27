@@ -477,3 +477,112 @@ fn the_claim_key_rule_is_the_lints() {
         "scripts/brand/lint.py holds CLAIM_KEYS_RULE = the text in brand_file_hosts.rs, on one line"
     );
 }
+
+// ── control.account_db ──────────────────────────────────────────────────
+
+/// Our three account database bases, in brand/k2's order: the first is the
+/// default account server.
+const OUR_ACCOUNT_DB: [&str; 3] = ["https://ttgcalfrzzgkxnfepkiu.supabase.co", "https://db.k5.dev", "https://db.k2.dev"];
+
+/// brand/xy with `account_db = <value>` in its [control] table.
+fn xy_account_db(value: &str) -> String {
+    xy_with(XY_CLAIM, &format!("{XY_CLAIM}\naccount_db = {value}"))
+}
+
+/// Our brands keep today's bases byte for byte: brand/k2 spells them, and
+/// brand/k5 and brand/k5-preview, which leave [control] out, take them.
+#[test]
+fn our_brands_keep_today_s_account_db() {
+    assert_eq!(default_fields().account_db, OUR_ACCOUNT_DB);
+    for b in ["brand/k5/brand.toml", "brand/k5-preview/brand.toml"] {
+        let brand = load(&repo(b), &default_file()).unwrap_or_else(|e| panic!("{b}: {e}"));
+        assert!(brand.ours, "{b}");
+        assert_eq!(brand.fields.account_db, OUR_ACCOUNT_DB, "{b}");
+    }
+    let k2 = load(&default_file(), &default_file()).expect("brand/k2 loads");
+    assert!(render(&k2).contains(
+        "    pub const ACCOUNT_DB: &[&str] = &[\"https://ttgcalfrzzgkxnfepkiu.supabase.co\", \"https://db.k5.dev\", \"https://db.k2.dev\"];\n"
+    ));
+    // The default brand spells it: left out there, it is missing.
+    let text = std::fs::read_to_string(default_file()).expect("read brand/k2");
+    let line = text.lines().find(|l| l.starts_with("account_db = ")).expect("brand/k2 has an account_db line");
+    let err = parse(&text.replacen(&format!("{line}\n"), "", 1), None, &|_| true).expect_err("left out");
+    assert!(err.contains("control.account_db is missing; the default brand file spells every field"), "{err}");
+}
+
+/// A brand that isn't ours has none of ours by leaving the key out: its
+/// bases are its own, and none (left out or `[]`) is no account server.
+#[test]
+fn xy_account_db_is_its_own_or_none() {
+    let base = load(&default_file(), &default_file()).expect("brand/k2 loads");
+    let xy = load(&repo("brand/xy/brand.toml"), &default_file()).expect("brand/xy loads");
+    assert!(xy.fields.account_db.is_empty(), "brand/xy lists none: {:?}", xy.fields.account_db);
+    assert!(render(&xy).contains("    pub const ACCOUNT_DB: &[&str] = &[];\n"));
+    for (tag, value, want) in [
+        ("empty", "[]", vec![]),
+        ("own", "[\"https://db.partner.example\"]", vec!["https://db.partner.example"]),
+        (
+            "own-two",
+            "[\"https://db.partner.example:8443\", \"https://db2.partner.example\"]",
+            vec!["https://db.partner.example:8443", "https://db2.partner.example"],
+        ),
+        (
+            "shared",
+            "[\"https://db.partner.example\", \"https://db.k5.dev\"]",
+            vec!["https://db.partner.example", "https://db.k5.dev"],
+        ),
+    ] {
+        let b = parse(&xy_account_db(value), Some(&base), &|_| false).unwrap_or_else(|e| panic!("{tag}: {e}"));
+        assert_eq!(b.fields.account_db, want, "{tag}");
+    }
+    let own = parse(&xy_account_db("[\"https://db.partner.example\"]"), Some(&base), &|_| false).expect("own");
+    assert!(render(&own).contains("    pub const ACCOUNT_DB: &[&str] = &[\"https://db.partner.example\"];\n"));
+}
+
+/// A brand that isn't ours lists nothing under k2.dev and none of the
+/// default brand's bases but our shared one under k5.dev; every base is an
+/// exact https origin. Each refusal names the field.
+#[test]
+fn xy_account_db_refuses_ours_and_bad_shapes() {
+    for (i, (value, want)) in [
+        ("[\"https://db.k2.dev\"]", "control.account_db lists https://db.k2.dev, which names k2.dev"),
+        ("[\"https://db.partner.example\", \"https://acct.k2.dev\"]", "control.account_db lists https://acct.k2.dev, which names k2.dev"),
+        (
+            "[\"https://ttgcalfrzzgkxnfepkiu.supabase.co\"]",
+            "control.account_db lists https://ttgcalfrzzgkxnfepkiu.supabase.co, the default brand's own account database",
+        ),
+        ("\"https://db.partner.example\"", "control.account_db must be a list of https origins (empty: no account server)"),
+        ("[7]", "control.account_db[0] must be a string: an https origin"),
+        ("[\"http://db.partner.example\"]", "control.account_db[0] \"http://db.partner.example\" must be an https origin"),
+        ("[\"https://db.partner.example/\"]", "control.account_db[0] \"https://db.partner.example/\" must be an https origin"),
+        ("[\"https://db.partner.example/auth\"]", "must be an https origin"),
+        ("[\"https://DB.partner.example\"]", "must be an https origin"),
+        ("[\"https://db.partner.example:0\"]", "must be an https origin"),
+        ("[\"https://db.partner.example:65536\"]", "must be an https origin"),
+        ("[\"https://u@db.partner.example\"]", "must be an https origin"),
+        ("[\"https://db.partner.example\", \"https://db.partner.example\"]", "control.account_db lists https://db.partner.example twice"),
+    ]
+    .iter()
+    .enumerate()
+    {
+        refused(&format!("xy-account-db-{i}"), &xy_account_db(value), want);
+    }
+}
+
+/// The lint and this reader agree on every control.account_db row of the
+/// lint's fields table (tests/garden/brand-lint-fields.tsv): an `ok` row
+/// loads, any other is refused.
+#[test]
+fn the_lint_and_the_reader_agree_on_account_db() {
+    let table = std::fs::read_to_string(repo("tests/garden/brand-lint-fields.tsv")).expect("read the lint's table");
+    let base = load(&default_file(), &default_file()).expect("brand/k2 loads");
+    let mut rows = 0;
+    for line in table.lines().filter(|l| l.starts_with("control.account_db\t")) {
+        let cols: Vec<&str> = line.split('\t').collect();
+        assert_eq!(cols.len(), 3, "{line:?}");
+        let got = parse(&xy_account_db(cols[1]), Some(&base), &|_| false);
+        assert_eq!(got.is_ok(), cols[2] == "ok", "{line:?}: the reader says {:?}", got.map(|b| b.fields.account_db));
+        rows += 1;
+    }
+    assert!(rows >= 10, "the lint's table has {rows} control.account_db rows");
+}

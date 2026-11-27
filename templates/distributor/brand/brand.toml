@@ -154,6 +154,16 @@ reserved = []
 # never your own sign-in edge key (the build and the lint refuse both).
 # Put the kid and key you are given here:
 #   claim_keys = [{ kid = "<kid>", pubkey = "<Ed25519 key, base64>" }]
+#
+# account_db (optional): your account server's base, as an exact https
+# origin (https://<domain>, or with :<port>; nothing after it). Your
+# builds sign in there by default, and a relay list may name only the
+# bases you list. Left out or [], your builds have no account server:
+# Connect sign-in reports that none is set up, and nothing is sent to
+# K5's. You may list K5's shared one, https://db.k5.dev, on purpose; never
+# a k2.dev base or another of K5's own (the build and the lint refuse
+# both). Put your base here:
+#   account_db = ["https://db.studio.example.invalid"]
 [control]
 connect = "https://connect.k5.dev"
 cert = "https://cert.k5.dev/cert"

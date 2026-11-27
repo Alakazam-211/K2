@@ -11,8 +11,10 @@
 # is the box zone), subzone (a box zone of ours, or a site, mail or sign-in
 # zone at a name a server could take), reserved (a zones.reserved entry the
 # control plane already reserves, or edge), k2dev (a value that names
-# k2.dev), shared (another brand file's edge or claim key) or claimkeys (a
-# claim key that is ours or a sign-in edge key). The scratch brand sets
+# k2.dev), shared (another brand file's edge or claim key), claimkeys (a
+# claim key that is ours or a sign-in edge key) or ours for
+# control.account_db (one of the default brand's account databases other
+# than our shared one under k5.dev). The scratch brand sets
 # a whole [control] table; a [control] row sets the one key in it, and -
 # leaves that key out. The reader in crates/k2-brand refuses the same
 # shapes; the lint is stricter only on .. in look.icons.
@@ -83,6 +85,22 @@ control.claim_keys	[{ kid = "q8-claim-1", pubkey = "FYeIcpLWpX6Wdc5NquR99Syc6hSh
 control.claim_keys	[{ kid = "q8-claim-1", pubkey = "Zb8VH8+/olXeNGusVxNBY6bOcCn2rH3pjFf5uBNF91Y=" }]	claimkeys
 control.claim_keys	[{ kid = "q8-edge-app-test", pubkey = "J8i4X8OSmUeSz9HJfHDZZuC9IU+Tn4Q83areKyyQOB8=" }]	claimkeys
 control.claim_keys	[{ kid = "q8-claim-1", pubkey = "omvKu6oPaAOu5vlDoRbRtEopd7+6+QhEcG3FCxHPFTU=" }]	shared
+control.account_db	[]	ok
+control.account_db	["https://db.partner.example"]	ok
+control.account_db	["https://db.partner.example:8443", "https://db2.partner.example"]	ok
+control.account_db	["https://db.k5.dev"]	ok
+control.account_db	"https://db.partner.example"	shape
+control.account_db	["http://db.partner.example"]	shape
+control.account_db	["https://db.partner.example/"]	shape
+control.account_db	["https://db.partner.example/auth"]	shape
+control.account_db	["https://DB.partner.example"]	shape
+control.account_db	["https://db.partner.example:0"]	shape
+control.account_db	["https://u@db.partner.example"]	shape
+control.account_db	["https://db.partner.example", "https://db.partner.example"]	shape
+control.account_db	[7]	shape
+control.account_db	["https://db.k2.dev"]	k2dev
+control.account_db	["https://db.partner.example", "https://acct.k2.dev"]	k2dev
+control.account_db	["https://ttgcalfrzzgkxnfepkiu.supabase.co"]	ours
 zones.edge_keys	[{ kid = "q8-edge-2", pubkey = "7gwQ5YtbNB3Qqyp/Ozb5s2X0Y7wbSoiylc2vi95qkZo=" }]	shared
 control.connect	"https://connect.example.invalid"	ok
 control.relay	-	control

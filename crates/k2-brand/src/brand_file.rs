@@ -77,8 +77,8 @@ pub mod ours;
 pub mod hosts;
 use hosts::{
     check_app_zone, check_box_zones, check_claim_keys, check_control_whole, check_no_k2_dev, check_ours_hold_none,
-    get_claim_keys, get_edge_keys, get_nameservers, get_reserved, key_list_literal, render_zones, url_host,
-    CONTROL_KEYS, CONTROL_TABLE_KEYS,
+    get_account_db, get_claim_keys, get_edge_keys, get_nameservers, get_reserved, key_list_literal, render_zones,
+    url_host, CONTROL_KEYS, CONTROL_TABLE_KEYS,
 };
 
 #[cfg(test)]
@@ -291,6 +291,9 @@ pub struct Fields {
     /// `zones.reserved`: the brand's own extra reserved labels, never
     /// inherited; none in ours ([`hosts::get_reserved`]).
     pub reserved: Vec<String>,
+    /// `control.account_db`: the account database bases, the first the
+    /// default account server ([`hosts::get_account_db`]).
+    pub account_db: Vec<String>,
     /// `control.connect`: the Connect control plane.
     pub connect: String,
     /// `control.cert`: the certificate broker's endpoint.
@@ -641,7 +644,8 @@ fn parse(
     if let (Some(_), false) = (base, ours) {
         check_not_ours_sets(&doc)?;
     }
-    let fields = parse_fields(&doc, &product, base.map(|b| &b.fields))?;
+    let mut fields = parse_fields(&doc, &product, base.map(|b| &b.fields))?;
+    fields.account_db = get_account_db(&doc, ours, base.map(|b| &b.fields))?;
     check_ours_hold_none(ours, &fields)?;
     // [package] and [update] are read by their own readers
     // (scripts/brand-values.mjs, crates/k2-release-keys; the update keys
@@ -1051,6 +1055,7 @@ fn parse_fields(doc: &toml::Table, product: &str, base: Option<&Fields>) -> Resu
         edge_keys,
         claim_keys,
         reserved,
+        account_db: Vec::new(), // set by parse, which knows whether the brand is ours
         connect,
         cert,
         push,
@@ -1729,6 +1734,10 @@ pub mod control {{
     /// control plane signs, never in an env var or a file the service user
     /// can read; never one of our keys or the brand's sign-in edge key.
     pub const CLAIM_KEYS: &[crate::EdgeKey] = &[{claim_keys}];
+    /// The account database bases, exact origins: the first is the default
+    /// account server, and a relay list may serve only these. None: no
+    /// account server (a brand that isn't ours lists its own or none).
+    pub const ACCOUNT_DB: &[&str] = &[{account_db}];
 }}
 
 /// `[feeds]`: where updates come from (the app's feed is
@@ -1826,6 +1835,7 @@ pub mod sew {{
         app = f.app_zone,
         zones = render_zones(f),
         claim_keys = key_list_literal(&f.claim_keys),
+        account_db = f.account_db.iter().map(|v| format!("{v:?}")).collect::<Vec<_>>().join(", "),
         site_host = url_host(&f.site),
         app_updates = opt(&f.app_updates),
         connect = f.connect,
@@ -2824,6 +2834,7 @@ call_name = "Hub Calls"
             edge_keys: vec![(s("hub-edge-app-test"), s("Zb8VH8+/olXeNGusVxNBY6bOcCn2rH3pjFf5uBNF91Y="))],
             claim_keys: Vec::new(),
             reserved: Vec::new(),
+            account_db: Vec::new(),
             connect: s("https://connect.example.invalid"),
             cert: s("https://cert.example.invalid/cert"),
             push: s("https://push.example.invalid"),
@@ -2936,6 +2947,7 @@ call_name = "Hub Calls"
             edge_keys: vec![(s("ab-edge-app-test"), s("Zb8VH8+/olXeNGusVxNBY6bOcCn2rH3pjFf5uBNF91Y="))],
             claim_keys: Vec::new(),
             reserved: Vec::new(),
+            account_db: Vec::new(),
             connect: s("https://connect.example.invalid"),
             cert: s("https://cert.example.invalid/cert"),
             push: s("https://push.example.invalid"),

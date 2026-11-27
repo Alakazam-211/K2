@@ -395,9 +395,81 @@ pub(super) fn check_control_whole(doc: &toml::Table) -> Result<(), String> {
     Ok(())
 }
 
-/// The keys `[control]` may hold: the six endpoints, and `claim_keys`
-/// (not one of the six: it may be left out, and is never inherited).
-pub(super) const CONTROL_TABLE_KEYS: &[&str] = &["relay", "relay_list", "connect", "cert", "push", "web_api", "claim_keys"];
+/// The keys `[control]` may hold: the six endpoints, `claim_keys` and
+/// `account_db` (not among the six: each may be left out).
+pub(super) const CONTROL_TABLE_KEYS: &[&str] =
+    &["relay", "relay_list", "connect", "cert", "push", "web_api", "claim_keys", "account_db"];
+
+/// Whether `v` is an https origin: `https://<domain>[:<port>]`, the domain
+/// in lower case, nothing after it (no path, no `/` at the end).
+pub fn is_origin(v: &str) -> bool {
+    let Some(rest) = v.strip_prefix("https://") else {
+        return false;
+    };
+    let (host, port) = match rest.split_once(':') {
+        Some((h, p)) => (h, Some(p)),
+        None => (rest, None),
+    };
+    let port_ok = port.is_none_or(|p| !p.starts_with('0') && p.parse::<u16>().is_ok_and(|n| n > 0));
+    is_domain(host) && port_ok
+}
+
+/// `control.account_db`: the account database bases this build may use,
+/// exact https origins ([`is_origin`]), none twice. The first is the
+/// default account server; a relay list may serve any of them and no
+/// other. Our brands take the default brand's when they leave it out. A
+/// brand that isn't ours lists its own or none, never inherited, and none
+/// turns the account database off (no account server, nothing to sign in
+/// to). It may list our shared one under k5.dev, which it then names on
+/// purpose; never another of the default brand's, and nothing under
+/// k2.dev, so one of ours never arrives by a relay list or a default.
+pub(super) fn get_account_db(doc: &toml::Table, ours: bool, base: Option<&Fields>) -> Result<Vec<String>, String> {
+    const F: &str = "control.account_db";
+    let own = match opt_table(doc, "control")?.and_then(|t| t.get("account_db")) {
+        None => None,
+        Some(toml::Value::Array(items)) => {
+            let mut out: Vec<String> = Vec::new();
+            for (i, item) in items.iter().enumerate() {
+                let toml::Value::String(v) = item else {
+                    return Err(format!("{F}[{i}] must be a string: an https origin"));
+                };
+                if !is_origin(v) {
+                    return Err(format!(
+                        "{F}[{i}] {v:?} must be an https origin: https://<domain>[:<port>], in lower case, with nothing after it"
+                    ));
+                }
+                if out.contains(v) {
+                    return Err(format!("{F} lists {v} twice"));
+                }
+                out.push(v.clone());
+            }
+            Some(out)
+        }
+        Some(_) => return Err(format!("{F} must be a list of https origins (empty: no account server)")),
+    };
+    match (own, base) {
+        (Some(list), Some(b)) if !ours => {
+            for v in &list {
+                let host = url_host(v).split(':').next().unwrap_or_default();
+                if names_k2_dev(v) {
+                    return Err(format!(
+                        "{F} lists {v}, which names k2.dev: a brand that isn't ours lists its own account database, or our shared one under k5.dev"
+                    ));
+                }
+                if b.account_db.contains(v) && our_zone_of(host) != Some("k5.dev") {
+                    return Err(format!(
+                        "{F} lists {v}, the default brand's own account database: a brand that isn't ours lists its own, or our shared one under k5.dev"
+                    ));
+                }
+            }
+            Ok(list)
+        }
+        (Some(list), _) => Ok(list),
+        (None, Some(b)) if ours => Ok(b.account_db.clone()),
+        (None, Some(_)) => Ok(Vec::new()),
+        (None, None) => Err(format!("{F} is missing; the default brand file spells every field")),
+    }
+}
 
 /// The rule for `control.claim_keys`, in the refusals that name it and in
 /// scripts/brand/lint.py (the same text).

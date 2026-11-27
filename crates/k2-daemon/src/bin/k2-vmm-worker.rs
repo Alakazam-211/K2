@@ -14,7 +14,7 @@
 //!    the cgroup → propagate the child's exit status.
 //! 2. **Jailed child**: builds THE HOST JAIL (§B steps 1-13, exact order) —
 //!    `NO_NEW_PRIVS` → recursive-private mount → tmpfs root → overlay guest root
-//!    → workspace bind → tool-root RO binds → `/dev/kvm` node bind → cell-socket
+//!    → workspace bind (or the mirror binds) → `/dev/kvm` node bind → cell-socket
 //!    bind → `pivot_root` + detach + rmdir oldroot → fresh `/proc` → drop all
 //!    capabilities + `setgroups([kvm])` + `setgid`/`setuid` to a dedicated
 //!    unprivileged uid → verify the drop → install a seccomp-bpf allowlist LAST
@@ -918,7 +918,7 @@ mod worker {
         //     TAG and the guest-init mounts each tag at its REAL in-cell path
         //     (from `K2_WS_DIR`/`K2_HOME_DIR`/`K2_MEM_DIR`). The RO mounts are
         //     genuinely read-only: bind + a SEPARATE MS_RDONLY remount (the
-        //     tool-root pattern of step 6 — the initial bind IGNORES MS_RDONLY)
+        //     initial bind IGNORES MS_RDONLY; see bind_mirror_source)
         //     AND virtiofs `read_only=true` in run_libkrun (belt-and-braces).
         //
         //     Each source is opened like step 5's (no link at any part, bound
@@ -1069,8 +1069,8 @@ mod worker {
     /// virtiofs export. Opens the source without following a link at any part
     /// (a link is refused), mkdir the staging `dst`, bind-mounts the held folder
     /// (`MS_BIND|MS_REC`), then a SEPARATE remount applies `nosuid,nodev` (+ `MS_RDONLY` when `ro`) — the initial bind
-    /// IGNORES these flags, exactly like the tool-root (step 6) + workspace RW
-    /// (step 5) binds this MIRRORS. `label` is used only in error messages. When
+    /// IGNORES these flags, as with the workspace RW bind (step 5) this
+    /// MIRRORS. `label` is used only in error messages. When
     /// `ro`, `run_libkrun` ALSO exports the tag `read_only=true` (belt-and-braces)
     /// so the RO guarantee holds at both the host bind and the virtiofs layer.
     fn bind_mirror_source(src: &Path, dst: &Path, ro: bool, label: &str, owners: &[u32]) -> Result<(), WErr> {
@@ -1153,7 +1153,7 @@ mod worker {
             )
             .map_err(|e| format!("bind libkrunfw {name}: {e}"))?;
             // Separate remount to actually apply ro,nosuid,nodev (the initial
-            // bind ignores them) — same RO posture as the tool-root binds.
+            // bind ignores them), the same remount the RO mirror binds use.
             mount(
                 None::<&str>,
                 &target,

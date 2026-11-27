@@ -42,3 +42,5 @@ brand.RELEASES_LATEST_API	https://api.github.com/repos/Alakazam-211/K2/releases/
 brand.RELEASES_LIST_API	https://api.github.com/repos/Alakazam-211/K2/releases?per_page=10
 brand.app_update_hosts()	github.com,objects.githubusercontent.com,release-assets.githubusercontent.com
 brand.root_helper_install_fetch(<version>)	curl -fsSL --proto '=https' --proto-redir '=https' https://github.com/Alakazam-211/K2/releases/download/v<version>/install-root-helper.sh
+hosts.ACCOUNT_DB	https://ttgcalfrzzgkxnfepkiu.supabase.co,https://db.k5.dev,https://db.k2.dev
+account_db.DEFAULT	https://ttgcalfrzzgkxnfepkiu.supabase.co

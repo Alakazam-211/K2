@@ -9,7 +9,9 @@
 #    binary) with K2_BRAND_DIR=brand/xy, every target, -D warnings.
 #    Then k2-brand's tests and k2-client's hosts, brand and host golden
 #    tests (cargo test) for xy: the hosts and the release and update URLs
-#    follow the brand file. Then the Connect rules for a brand that isn't
+#    follow the brand file, and so do the account database bases (xy
+#    lists none: no default, and no served base taken). Then the Connect
+#    rules for a brand that isn't
 #    ours (the `brand_rule_` tests of k2-core and the daemon, and the host
 #    goldens of k2-node and the daemon): it refuses any names entry
 #    outside its own box zone, k2.dev above all; it never asks the legacy
@@ -140,7 +142,7 @@ step "k2-brand's tests and k2-client's hosts, brand and host golden tests, K2_BR
 # the home's migration) still have tests that assume brand k2's names;
 # they join this step as they are made brand-free.
 cargo test --locked -p k2-brand
-cargo test --locked -p k2-client --lib -- hosts:: brand::
+cargo test --locked -p k2-client --lib -- hosts:: brand:: account_db::
 cargo test --locked -p k2-client --test brand_hosts
 
 step "the Connect rules for a brand that isn't ours, K2_BRAND_DIR=brand/xy"

@@ -38,19 +38,34 @@
 //! ([`served_allowed`]), and only after the check passes. The owner's
 //! own setting always wins over a served base.
 //!
+//! Which bases a build may use come from its brand file
+//! (`control.account_db`): the first is the default ([`DEFAULT`]), and the
+//! relay list may serve only those. Our brands list the Supabase project,
+//! `https://db.k5.dev` and `https://db.k2.dev`. A brand that isn't ours
+//! lists its own or none; with none there is no default and nothing a
+//! relay list serves is taken, so a client its owner has not told a base
+//! has no account server ([`none_set_up`]) and sends nothing.
+//!
 //! The daemon (`k2_core::connect_db`) and the k5 CLI use this module, so
 //! both refuse with the same words; the bash CLI copies them
 //! (`cli/src/connect-account.sh`), and `tests/cli/connect_db_guard.sh`
 //! runs the same table against it and the binary.
 
-use crate::hosts::{ACCOUNT_DB_K2, ACCOUNT_DB_K5};
-
-/// The Supabase project that has always backed k2.dev accounts.
+/// The Supabase project that has always backed k2.dev accounts: the one
+/// base the check skips ([`guard_applies`]).
 pub const SUPABASE_URL: &str = "https://ttgcalfrzzgkxnfepkiu.supabase.co";
 
-/// The only bases the relay list may serve: exact origins, no trailing
-/// slash.
-pub const ALLOWED_SERVED: [&str; 3] = [SUPABASE_URL, ACCOUNT_DB_K5, ACCOUNT_DB_K2];
+/// The only bases the relay list may serve, from the brand file's
+/// `control.account_db`: exact origins, no trailing slash. Empty in a
+/// brand that lists none.
+pub const ALLOWED_SERVED: &[&str] = crate::hosts::ACCOUNT_DB;
+
+/// The default account server: the first of [`ALLOWED_SERVED`]. `None`:
+/// this build has no account server unless its owner sets one.
+pub const DEFAULT: Option<&str> = match ALLOWED_SERVED {
+    [first, ..] => Some(*first),
+    [] => None,
+};
 
 /// The route the check asks.
 pub const HEALTH_PATH: &str = "/auth/v1/health";
@@ -78,13 +93,28 @@ pub fn guard_applies(base: &str) -> bool {
     base != SUPABASE_URL && base.starts_with("https://")
 }
 
-/// A served base, when it is on [`ALLOWED_SERVED`]: surrounding white
-/// space and ONE trailing `/` are dropped, everything else must match
-/// exactly (case included).
+/// A served base, when it is on [`ALLOWED_SERVED`] (see
+/// [`served_allowed_in`]).
 pub fn served_allowed(raw: &str) -> Option<&'static str> {
+    served_allowed_in(ALLOWED_SERVED, raw)
+}
+
+/// A served base, when it is on `list`: surrounding white space and ONE
+/// trailing `/` are dropped, everything else must match exactly (case
+/// included). An empty list takes none.
+pub fn served_allowed_in<'a>(list: &[&'a str], raw: &str) -> Option<&'a str> {
     let t = raw.trim();
     let t = t.strip_suffix('/').unwrap_or(t);
-    ALLOWED_SERVED.iter().copied().find(|a| *a == t)
+    list.iter().copied().find(|a| *a == t)
+}
+
+/// The line a client prints (after `Error: `) when this build has no
+/// account server ([`DEFAULT`] is `None`) and its owner set none.
+pub fn none_set_up() -> String {
+    format!(
+        "{} has no account server set up, so there is nothing to sign in to. Nothing was sent anywhere.",
+        k2_brand::PRODUCT_NAME
+    )
 }
 
 /// The base's `host[:port]` as written (what every line names).
@@ -210,18 +240,54 @@ mod tests {
     const OK: &[u8] = br#"{"version":"v2.170.0","name":"GoTrue","description":"GoTrue is a user registration and authentication API"}"#;
     const BASE: &str = "https://db.example.test";
 
+    /// Our three, in order: the Supabase project is the default.
+    const OURS: [&str; 3] = ["https://ttgcalfrzzgkxnfepkiu.supabase.co", "https://db.k5.dev", "https://db.k2.dev"];
+
+    /// The allow-list and the default are the brand file's: today's three
+    /// in ours, the brand's own (or none) in another.
+    #[test]
+    fn the_allow_list_and_the_default_are_the_brand_s() {
+        assert_eq!(ALLOWED_SERVED, k2_brand::control::ACCOUNT_DB);
+        assert_eq!(DEFAULT, ALLOWED_SERVED.first().copied());
+        if k2_brand::IS_OURS {
+            assert_eq!(ALLOWED_SERVED, OURS);
+            assert_eq!(DEFAULT, Some(SUPABASE_URL));
+        }
+    }
+
+    /// A brand that isn't ours never takes one of our bases from a relay
+    /// list unless its brand file lists it: with none listed (brand/xy)
+    /// there is no default and every served base is refused.
+    #[test]
+    fn a_brand_that_isn_t_ours_takes_no_base_of_ours_it_does_not_list() {
+        for ours in OURS {
+            assert_eq!(served_allowed_in(&[], ours), None, "{ours}");
+            assert_eq!(served_allowed_in(&["https://db.partner.example"], ours), None, "{ours}");
+            if !k2_brand::IS_OURS {
+                assert_eq!(served_allowed(ours).is_some(), ALLOWED_SERVED.contains(&ours), "{ours}");
+            }
+        }
+        assert_eq!(
+            served_allowed_in(&["https://db.partner.example"], "https://db.partner.example/"),
+            Some("https://db.partner.example")
+        );
+        assert_eq!(
+            served_allowed_in(&["https://db.partner.example", "https://db.k5.dev"], "https://db.k5.dev"),
+            Some("https://db.k5.dev")
+        );
+        if ALLOWED_SERVED.is_empty() {
+            assert_eq!(DEFAULT, None);
+            assert_eq!(served_allowed("https://db.k2.dev"), None);
+        }
+        let line = none_set_up();
+        assert!(line.starts_with(&format!("{} has no account server set up", k2_brand::PRODUCT_NAME)), "{line}");
+        assert!(line.ends_with("Nothing was sent anywhere."), "{line}");
+    }
+
     #[test]
     fn the_allow_list_is_the_three_exact_origins() {
-        assert_eq!(
-            ALLOWED_SERVED,
-            [
-                "https://ttgcalfrzzgkxnfepkiu.supabase.co",
-                "https://db.k5.dev",
-                "https://db.k2.dev"
-            ]
-        );
         for ok in ["https://db.k2.dev", " https://db.k2.dev/ ", "https://db.k5.dev", SUPABASE_URL] {
-            assert!(served_allowed(ok).is_some(), "{ok:?}");
+            assert!(served_allowed_in(&OURS, ok).is_some(), "{ok:?}");
         }
         for bad in [
             "",
@@ -236,7 +302,7 @@ mod tests {
             "https://acme.k2.dev",
             "https://db.k3.dev",
         ] {
-            assert_eq!(served_allowed(bad), None, "{bad:?} must not be served");
+            assert_eq!(served_allowed_in(&OURS, bad), None, "{bad:?} must not be served");
         }
     }
 

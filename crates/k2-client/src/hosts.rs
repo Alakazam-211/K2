@@ -265,11 +265,11 @@ pub const DASHBOARD_URL: Option<&str> = k2_brand::links::DASHBOARD;
 pub fn dashboard_link(before: &str, after: &str) -> String {
     DASHBOARD_URL.map(|u| format!("{before}{u}{after}")).unwrap_or_default()
 }
-/// The K2 Connect account database once it moves off Supabase, and its
-/// k5 twin: with the Supabase project, the only account database bases the
-/// relay list may serve (`account_db::ALLOWED_SERVED`). Exact origins.
-pub const ACCOUNT_DB_K2: &str = "https://db.k2.dev";
-pub const ACCOUNT_DB_K5: &str = "https://db.k5.dev";
+/// The account database bases (`control.account_db`): the first is the
+/// default account server, and the relay list may serve only these
+/// (`account_db::ALLOWED_SERVED`). Exact origins. Ours: the Supabase
+/// project, then db.k5.dev and db.k2.dev; none in a brand that lists none.
+pub const ACCOUNT_DB: &[&str] = k2_brand::control::ACCOUNT_DB;
 /// What an App's edge-terminated web host ends with (`<sub>.<app zone>`).
 pub const WEB_APP_HOST_SUFFIX: &str = concat!(".", k2_brand::app_zone!());
 

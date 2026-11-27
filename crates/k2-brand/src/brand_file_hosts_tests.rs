@@ -142,6 +142,32 @@ fn brand_rule_an_apex_layout_brand_file_follows_the_reserved_labels() {
     }
 }
 
+/// `edge.<zone>` is the control plane's own record (every server's name
+/// points at it): never the brand's site, mail or sign-in zone, though
+/// `edge` is a reserved label, in the apex layout and under a sub-zone.
+#[test]
+fn brand_rule_the_edge_record_is_never_the_site_mail_or_sign_in_zone() {
+    let own = "a name the control plane writes itself (edge.<zone>, which every server's name points at): never the brand's site, mail or sign-in zone";
+    let site = "site = \"https://desk.example.invalid\"";
+    for (i, (from, to, want)) in [
+        (site, "site = \"https://edge.desk.example.invalid\"", format!("links.site's host \"edge.desk.example.invalid\" is \"edge\" under zones.label \"desk.example.invalid\", {own}")),
+        ("support_email = \"help@desk.example.invalid\"", "support_email = \"help@edge.desk.example.invalid\"", format!("links.support_email's domain \"edge.desk.example.invalid\" is \"edge\" under zones.label \"desk.example.invalid\", {own}")),
+        ("system_from = \"noreply@mail.desk.example.invalid\"", "system_from = \"noreply@edge.desk.example.invalid\"", format!("mail.system_from's domain \"edge.desk.example.invalid\" is \"edge\" under zones.label \"desk.example.invalid\", {own}")),
+        ("app = \"app.desk.example.invalid\"", "app = \"edge.desk.example.invalid\"", format!("zones.app \"edge.desk.example.invalid\" is \"edge\" under zones.label \"desk.example.invalid\", {own}")),
+    ]
+    .iter()
+    .enumerate()
+    {
+        refused(&format!("apex-edge-{i}"), &apex_with(from, to), want);
+    }
+    refused(
+        "xy-edge-site",
+        &xy_with(site, "site = \"https://edge.box.desk.example.invalid\""),
+        &format!("links.site's host \"edge.box.desk.example.invalid\" is \"edge\" under zones.label \"box.desk.example.invalid\", {own}"),
+    );
+    assert!(hosts::label_is_reserved_with("edge", &[]).expect("the shared list"), "edge is reserved, so only this rule keeps it out");
+}
+
 /// `zones.reserved` holds one lower-case DNS label per entry, none twice,
 /// none the control plane already reserves (its list or its rules), and
 /// never `edge`, which the control plane writes in every partner zone.

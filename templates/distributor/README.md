@@ -144,7 +144,7 @@ starting with `_`, labels of fewer than 3 characters, all-digit labels
 and the `turn-` prefix, and your own `zones.reserved`. Your site and mail
 may sit at the zone itself or at one reserved label under it
 (`www.partner.example`, `mail.partner.example`), never at a name a box
-could take. Your sign-in zone is outside the box zone or at one reserved
+could take and never at `edge`, which is ours. Your sign-in zone is outside the box zone or at one reserved
 label under it (`app.partner.example`).
 
 **Before go-live: import your existing labels.** Every name you already

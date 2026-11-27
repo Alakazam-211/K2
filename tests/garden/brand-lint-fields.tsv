@@ -55,6 +55,9 @@ links.site	"https://shop.box.q8.example.invalid"	subzone
 links.site	"https://x.www.box.q8.example.invalid"	subzone
 links.support_email	"help@mail.box.q8.example.invalid"	ok
 links.support_email	"help@box1.box.q8.example.invalid"	subzone
+links.site	"https://edge.box.q8.example.invalid"	subzone
+links.support_email	"help@edge.box.q8.example.invalid"	subzone
+zones.app	"edge.box.q8.example.invalid"	subzone
 zones.nameservers	["ns1.example.invalid", "ns2.example.invalid", "ns3.example.invalid"]	ok
 zones.nameservers	["ns1.k5.dev", "ns2.k5.dev"]	ok
 zones.nameservers	["ns1.example.invalid"]	shape

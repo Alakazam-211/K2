@@ -100,10 +100,11 @@ zones.app (the sign-in edge, where a password is typed) is not k2.dev or
 k5.dev nor under either (password); zones.label is not either; the host of
 links.site and the domains of the support and contact addresses and of
 mail.system_from are not the sign-in zone nor under it, nor ours, and in
-the box zone only the zone itself or one reserved label under it; the
-sign-in zone is outside the box zone or one reserved label under it
-(subzone); a label zones.reserved lists (the brand's own existing names) is
-never the sign-in zone nor a host of its nameservers or [control] under the
+the box zone only the zone itself or one reserved label under it, never
+edge (the control plane's own record); the sign-in zone is outside the
+box zone or one reserved label under it, never edge (subzone); a label
+zones.reserved lists (the brand's own existing names) is never the
+sign-in zone nor a host of its nameservers or [control] under the
 box zone (reserved); no value anywhere in its file names k2.dev (k2dev; its
 [control] and its nameservers may name k5.dev, our shared services). In
 every brand zones.app is not zones.label (zones), and its edge keys are no
@@ -872,7 +873,17 @@ def zone_findings(doc):
             out.append((field, "reserved", f"{host!r} is {lab!r} under zones.label, a label zones.reserved lists as the "
                                            "brand's own existing name: the control plane never serves a name the brand "
                                            "already uses"))
-    if isinstance(app, str) and isinstance(label, str) and at_or_under(app, label):
+    def own_record(host):
+        """Why `host` is a name the control plane writes itself, if it is."""
+        lab = one_label_under(host, label)
+        if lab in ZONE_OWN_LABELS:
+            return (f"{host!r} is {lab!r} under zones.label {label!r}, a name the control plane writes itself "
+                    f"({lab}.<zone>, which every server's name points at): never the brand's site, mail or sign-in zone")
+        return None
+
+    if isinstance(app, str) and own_record(app):
+        out.append(("zones.app", "subzone", own_record(app)))
+    elif isinstance(app, str) and isinstance(label, str) and at_or_under(app, label):
         lab = one_label_under(app, label)
         if lab is None or not label_is_reserved(lab, extras):
             out.append(("zones.app", "subzone", f"{app!r} is under zones.label {label!r} but is not one reserved label "
@@ -893,6 +904,8 @@ def zone_findings(doc):
             out.append((field, "subzone", f"{what} {name!r} is zones.app {app!r} or a name under it: the brand's site "
                                           "and mail never share a name with its boxes or its sign-in edge, whose zones "
                                           "hold its customers' names"))
+        elif own_record(name):
+            out.append((field, "subzone", f"{what} {own_record(name)}"))
         elif isinstance(label, str) and name != label and at_or_under(name, label):
             lab = one_label_under(name, label)
             if lab is None:

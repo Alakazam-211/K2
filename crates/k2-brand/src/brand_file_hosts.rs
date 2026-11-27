@@ -164,7 +164,16 @@ pub(super) fn check_box_zones(f: &Fields) -> Result<(), String> {
         }
     }
     let app = f.app_zone.as_str();
-    if at_or_under(app, label) && !matches!(one_label_under(app, label).map(reserved), Some(Ok(true))) {
+    // `edge.<zone>` (and any other name the control plane writes itself) is
+    // its own record: never the brand's sign-in zone, site or mail.
+    let own_record = |what: &str, host: &str| match one_label_under(host, label).filter(|l| ZONE_OWN_LABELS.contains(l)) {
+        Some(l) => Err(format!(
+            "{what} {host:?} is {l:?} under zones.label {label:?}, a name the control plane writes itself ({l}.<zone>, which every server's name points at): never the brand's site, mail or sign-in zone"
+        )),
+        None => Ok(()),
+    };
+    own_record("zones.app", app)?;
+    if at_or_under(app, label) &&!matches!(one_label_under(app, label).map(reserved), Some(Ok(true))) {
         return Err(format!(
             "zones.app {app:?} is under zones.label {label:?} but is not one reserved label under it: a server could take that name, and its names would be sign-in hosts. Put the sign-in zone outside the box zone, or at one reserved label under it (app.{label})"
         ));
@@ -188,6 +197,7 @@ pub(super) fn check_box_zones(f: &Fields) -> Result<(), String> {
                 "{what} {name:?} is zones.app {app:?} or a name under it: the brand's site and mail never share a name with its boxes or its sign-in edge, whose zones hold its customers' names"
             ));
         }
+        own_record(what.as_str(), name)?;
         if name != label && at_or_under(name, label) {
             match one_label_under(name, label) {
                 Some(l) if reserved(l)? => {}

@@ -9,7 +9,13 @@
 #    binary) with K2_BRAND_DIR=brand/xy, every target, -D warnings.
 #    Then k2-brand's tests and k2-client's hosts, brand and host golden
 #    tests (cargo test) for xy: the hosts and the release and update URLs
-#    follow the brand file.
+#    follow the brand file. Then the Connect rules for a brand that isn't
+#    ours (the `brand_rule_` tests of k2-core and the daemon, and the host
+#    goldens of k2-node and the daemon): it refuses any names entry
+#    outside its own box zone, k2.dev above all; it never asks the legacy
+#    tunnel certificate; a peer's bare label means its own zone, and a
+#    full host is dialed as given; its air-gap refusal names its own zone;
+#    and it sends no bearer to a federation peer.
 # 2. cargo build of every program a brand's Linux build ships, for xy
 #    (scripts/brand/shipped-bins-linux.txt): k5's pages and its --schema
 #    are rewritten to the command xy when building (crates/k5-cli/build.rs),
@@ -136,6 +142,16 @@ step "k2-brand's tests and k2-client's hosts, brand and host golden tests, K2_BR
 cargo test --locked -p k2-brand
 cargo test --locked -p k2-client --lib -- hosts:: brand::
 cargo test --locked -p k2-client --test brand_hosts
+
+step "the Connect rules for a brand that isn't ours, K2_BRAND_DIR=brand/xy"
+# Each `brand_rule_` test holds in every brand and asserts the partner
+# side when the brand isn't ours: these runs are the xy build fed a k2.dev
+# names block, an xy box that never asks the legacy certificate path, and
+# an xy build that sends no bearer to a federation peer.
+cargo test --locked -p k2-core --lib -- brand_rule_
+cargo test --locked -p k2-daemon --lib -- brand_rule_
+cargo test --locked -p k2-node --test brand_hosts
+cargo test --locked -p k2-daemon --test it_misc -- brand_hosts::
 
 # The programs a brand's Linux build ships, from their one list. Each is
 # built on its own (`-p <crate> --bin <program>`): one cargo call with

@@ -12,14 +12,12 @@
 6 crates/k5-cli/src/families/remote/logout.rs
 6 crates/k5-cli/src/families/tunnel/status.rs
 4 crates/k2-core/src/sources/presets_cards.rs
-4 crates/k2-daemon/src/federation_routes.rs
 4 crates/k5-cli/src/families/publish/cp.rs
 4 crates/k5-cli/src/families/tunnel.rs
 3 crates/k2-daemon/src/apps/domains.rs
 3 crates/k5-cli/src/families/fed/peers.rs
 2 crates/k2-core/src/connections.rs
 2 crates/k2-core/src/federation/address_notice.rs
-2 crates/k2-core/src/federation/dial.rs
 2 crates/k2-core/src/federation/pairing.rs
 2 crates/k2-core/src/skin_door.rs
 2 crates/k2-core/src/tunnel/identity.rs
@@ -40,6 +38,7 @@
 1 crates/k2-core/src/app_templates/mod.rs
 1 crates/k2-core/src/compute/advertise.rs
 1 crates/k2-core/src/compute/ticket.rs
+1 crates/k2-core/src/federation/dial.rs
 1 crates/k2-core/src/overlay/transfer.rs
 1 crates/k2-core/src/suite/mod.rs
 1 crates/k2-core/src/tunnel/config.rs
@@ -50,6 +49,7 @@
 1 crates/k2-daemon/src/apps/egress_proxy.rs
 1 crates/k2-daemon/src/apps/origins.rs
 1 crates/k2-daemon/src/apps/skin_move.rs
+1 crates/k2-daemon/src/federation_routes.rs
 1 crates/k2-daemon/src/firewall/mod.rs
 1 crates/k2-daemon/src/homes_routes.rs
 1 crates/k2-daemon/src/inbox_routes.rs

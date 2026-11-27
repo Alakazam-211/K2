@@ -7,11 +7,10 @@
 
 12 crates/k2-daemon/src/tunnel_tls_listener.rs
 9 crates/k2-core/src/tunnel/failover.rs
-7 crates/k2-daemon/src/sew/voice.rs
+5 crates/k2-daemon/src/sew/voice.rs
 4 crates/k2-core/src/federation/pairing.rs
 4 crates/k2-core/src/skin.rs
 4 crates/k2-daemon/src/apps/custom_domain_flow.rs
-4 crates/k2-daemon/src/domains/acme.rs
 4 crates/k2-daemon/src/domains/pending_watch.rs
 4 crates/k2-daemon/src/domains/routes.rs
 4 crates/k2-node/src/main_unix.rs
@@ -22,18 +21,14 @@
 3 crates/k2-daemon/src/mail/ptr.rs
 3 crates/k2-node-proto/src/provenance.rs
 3 crates/kessel-attest/src/statement.rs
-2 crates/k2-core/src/federation/dial.rs
 2 crates/k2-core/src/skin_door.rs
 2 crates/k2-core/src/tunnel/relay_list.rs
 2 crates/k2-core/src/tunnel/render.rs
 2 crates/k2-daemon/src/apps/domains.rs
 2 crates/k2-daemon/src/apps/process_engine.rs
 2 crates/k2-daemon/src/apps/relay_claims.rs
-2 crates/k2-daemon/src/federation_routes.rs
-2 crates/k2-daemon/src/publish_runtime.rs
 2 crates/k2-daemon/src/sew/supervisor.rs
 2 crates/k2-daemon/src/sew/voice_tunnel.rs
-2 crates/k2-node/src/enroll.rs
 1 crates/k2-core/src/app_templates/mod.rs
 1 crates/k2-core/src/push/legacy_golden.rs
 1 crates/k2-core/src/refusals/rows.rs
@@ -55,9 +50,10 @@
 1 crates/k2-daemon/src/clone_proposal_routes.rs
 1 crates/k2-daemon/src/compute_admin.rs
 1 crates/k2-daemon/src/connect_device_routes.rs
+1 crates/k2-daemon/src/domains/acme.rs
 1 crates/k2-daemon/src/domains/renew.rs
-1 crates/k2-daemon/src/mail/doctor.rs
 1 crates/k2-daemon/src/mail/profile.rs
+1 crates/k2-daemon/src/publish_runtime.rs
 1 crates/k2-daemon/src/push_routes.rs
 1 crates/k2-daemon/src/routes/dispatcher.rs
 1 crates/k2-daemon/src/sew/meet.rs

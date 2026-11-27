@@ -49,9 +49,19 @@ use std::time::{Duration, Instant};
 /// file's first account database. `None`: this build has none, and
 /// [`resolve`] gives an empty base when nothing else names one.
 pub const DEFAULT_URL: Option<&str> = k2_client::account_db::DEFAULT;
-/// Its public anon key (`_K2_SUPABASE_ANON_KEY`): not a secret, the
-/// desktop client ships it too.
-pub const ANON_KEY: &str = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InR0Z2NhbGZyenpna3huZmVwa2l1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODA1MDIyMzksImV4cCI6MjA5NjA3ODIzOX0.L28xgtYkPEj5eCNDGO5Zf5xxhdKQLxKD8c1CJRHNqI8";
+/// Its public anon key (`_K2_SUPABASE_ANON_KEY` in ours): not a secret,
+/// the desktop client ships it too. The brand's own (`control.
+/// account_db_anon_key`); `None`: no Apikey is sent, never ours.
+pub const ANON_KEY: Option<&str> = k2_client::account_db::ANON_KEY;
+
+/// `req` with the `Apikey` header when there is a `key`, without it when
+/// there is none.
+pub fn with_anon_key(req: crate::transport::urllib::Request, key: Option<&str>) -> crate::transport::urllib::Request {
+    match key {
+        Some(k) => req.header("Apikey", k),
+        None => req,
+    }
+}
 /// The setting that names the account server.
 pub const ENV_URL: &str = "K2_CONNECT_DB_URL";
 /// The route.
@@ -353,10 +363,11 @@ fn send(t: &Target, via: Option<&Proxy>, host: String, path: String, token: &str
         target: path,
         host,
         user_agent: format!("k2-cli/{}", crate::embedded::version()),
-        headers: vec![
-            ("apikey".into(), ANON_KEY.into()),
-            ("Authorization".into(), format!("Bearer {token}")),
-        ],
+        headers: ANON_KEY
+            .map(|k| ("apikey".to_string(), k.to_string()))
+            .into_iter()
+            .chain([("Authorization".to_string(), format!("Bearer {token}"))])
+            .collect(),
         body: Some(Body {
             bytes: Vec::new(),
             curl_form_type: true,

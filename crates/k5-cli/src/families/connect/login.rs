@@ -333,6 +333,9 @@ struct Account {
     ua: String,
     /// The base URL (0.46.19: the check's words name its host).
     base: String,
+    /// The anon key sent as `Apikey` ([`logout::ANON_KEY`]; none: no
+    /// Apikey).
+    key: Option<&'static str>,
 }
 
 impl Account {
@@ -353,8 +356,7 @@ impl Account {
 
 impl Account {
     fn request(&self, method: Method, route: &str) -> Request {
-        Request::new(method, format!("{}{route}", self.prefix), TIMEOUT)
-            .header("Apikey", ANON_KEY)
+        logout::with_anon_key(Request::new(method, format!("{}{route}", self.prefix), TIMEOUT), self.key)
             .header("User-Agent", self.ua.as_str())
     }
 }
@@ -1132,6 +1134,7 @@ fn login(
         prefix,
         ua: format!("k2-cli/{}", crate::embedded::version()),
         base,
+        key: ANON_KEY,
     };
     // 0.46.19: the account server proves it is ours before a password or
     // token goes to it (nothing is asked or sent when it fails).
@@ -1437,6 +1440,36 @@ mod tests {
             prefix: "/base".into(),
             ua: "k2-cli/9.9.9".into(),
             base: format!("http://127.0.0.1:{port}/base"),
+            key: Some(OUR_ANON_KEY),
+        }
+    }
+
+    /// Our anon key (brand/k2's `control.account_db_anon_key`).
+    const OUR_ANON_KEY: &str = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InR0Z2NhbGZyenpna3huZmVwa2l1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODA1MDIyMzksImV4cCI6MjA5NjA3ODIzOX0.L28xgtYkPEj5eCNDGO5Zf5xxhdKQLxKD8c1CJRHNqI8";
+
+    /// A password grant at a partner's own base carries the brand's key or
+    /// none, never ours: with none, no Apikey; with its own, that one. This
+    /// build's key is the brand's.
+    #[test]
+    fn a_sign_in_sends_the_brand_s_anon_key_or_none() {
+        let own = "eyJhbGciOiJIUzI1NiJ9.eyJyb2xlIjoiYW5vbiJ9.cGFydG5lci1rZXk";
+        for key in [None, Some(own)] {
+            let (port, h) = one_answer(
+                "HTTP/1.1 200 OK\r\nContent-Length: 80\r\n\r\n{\"access_token\":\"acc\",\"refresh_token\":null,\"user\":{\"email\":\"them@acme.example\"}}",
+            );
+            let acc = Account { key, ..account(port) };
+            sign_in(&acc, "me@acme.example", "pw").unwrap();
+            let head = String::from_utf8(h.join().unwrap()).unwrap();
+            assert!(!head.contains(OUR_ANON_KEY), "{head}");
+            assert!(!head.to_ascii_lowercase().contains("authorization"), "{head}");
+            match key {
+                Some(k) => assert!(head.contains(&format!("\r\nApikey: {k}\r\n")), "{head}"),
+                None => assert!(!head.to_ascii_lowercase().contains("apikey"), "{head}"),
+            }
+        }
+        assert_eq!(ANON_KEY, k2_client::account_db::ANON_KEY);
+        if k2_client::brand::IS_OURS {
+            assert_eq!(ANON_KEY, Some(OUR_ANON_KEY));
         }
     }
 
@@ -1454,7 +1487,7 @@ mod tests {
         assert_eq!(
             String::from_utf8(h.join().unwrap()).unwrap(),
             format!(
-                "POST /base/auth/v1/token?grant_type=password HTTP/1.1\r\nAccept-Encoding: identity\r\nContent-Length: {}\r\nHost: 127.0.0.1:{port}\r\nApikey: {ANON_KEY}\r\nUser-Agent: k2-cli/9.9.9\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{body}",
+                "POST /base/auth/v1/token?grant_type=password HTTP/1.1\r\nAccept-Encoding: identity\r\nContent-Length: {}\r\nHost: 127.0.0.1:{port}\r\nApikey: {OUR_ANON_KEY}\r\nUser-Agent: k2-cli/9.9.9\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{body}",
                 body.len()
             )
         );

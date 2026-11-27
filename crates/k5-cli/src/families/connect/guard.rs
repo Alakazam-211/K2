@@ -38,8 +38,8 @@ pub fn check(place: &Place, prefix: &str, base: &str, ua: &str) -> Result<(), Fa
         Method::Get,
         format!("{prefix}{}", account_db::HEALTH_PATH),
         Duration::from_secs(account_db::CHECK_TIMEOUT_SECS),
-    )
-    .header("Apikey", ANON_KEY)
+    );
+    let req = super::logout::with_anon_key(req, ANON_KEY)
     .header("User-Agent", ua)
     .header("Accept", "application/json");
     let (out, mark, location) = urllib::open_url_marked(place, &req);

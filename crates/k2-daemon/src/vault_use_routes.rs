@@ -1169,13 +1169,10 @@ fn may_carry(c: &VaultCaller) -> Result<(), VaultError> {
     }
 }
 
-/// H21 (Rosson 2026-10-16): an agent with "Allow managing server-wide
-/// secrets" may carry with no person, so every export is made visible,
-/// never blocked: the vault's own audit (one row per secret plus a summary,
-/// tamper-evident; `k2 vault audit`), the auth audit (Settings → Logs →
-/// Access Audit, which highlights an agent's export), and, for an agent,
-/// an owner notice on the Tickets board ([`agent_export_notice`]). Names
-/// and fingerprints only, never values.
+/// Every export is made visible (H21): the vault's own audit (one row per
+/// secret plus a summary, tamper-evident; `k2 vault audit`) and the auth
+/// audit (Settings → Logs → Access Audit). Names and fingerprints only,
+/// never values. Only people export ([`carry_export`]).
 fn record_carry_export(
     vault: &Arc<LocalVault>,
     c: &VaultCaller,
@@ -1200,55 +1197,6 @@ fn record_carry_export(
         ),
         "-",
     );
-    if let Some(a) = c.actor.agent() {
-        let label = crate::vault::workspace_label(&a.workspace_id);
-        let (title, body) = agent_export_notice(&label, c.session_id.as_deref(), names, workspaces, target_fp, target_vault_id);
-        if let Err(e) = crate::feedback_routes::file_owner_notice(&a.workspace_id, &label, &title, &body) {
-            // The audit rows above stand; the notice is best effort.
-            k2_core::log_debug!("[vault] carry export notice for {label}: {e}");
-        }
-        k2_core::agent_hooks::emit(
-            k2_core::agent_hooks::HookEvent::SyncProjects,
-            json!({ "vaultNotice": {
-                "kind": "carry-export",
-                "by": who,
-                "workspace": ws,
-                "session": c.session_id,
-                "count": names.len(),
-                "secrets": names,
-                "workspaces": workspaces,
-                "targetFingerprint": target_fp,
-                "targetVaultId": target_vault_id,
-                "at": chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
-            } }),
-        );
-    }
-}
-
-/// The owner notice for an agent's carry export: who, which secrets (names
-/// only), where to, and what to do if it wasn't expected.
-pub(crate) fn agent_export_notice(
-    agent: &str,
-    session: Option<&str>,
-    names: &[String],
-    workspaces: &[String],
-    target_fp: &str,
-    target_vault_id: &str,
-) -> (String, String) {
-    let n = names.len();
-    let title = format!("{agent} exported {n} secret{} to another vault", if n == 1 { "" } else { "s" });
-    let list = if names.is_empty() { "- (none)".to_string() } else { names.iter().map(|x| format!("- {x}")).collect::<Vec<_>>().join("\n") };
-    let from = if workspaces.is_empty() { "server secrets only".to_string() } else { workspaces.join(", ") };
-    let body = format!(
-        "Agent {agent}{} ran `{CLI_NAME} vault carry export`. It may, because \"Let this agent manage server-wide secrets\" is on for it.\n\n\
-         Secrets (names only, never values):\n{list}\n\n\
-         From: {from}\n\
-         To: vault {target_vault_id} (key {target_fp})\n\n\
-         It is also in Settings → Logs → Access Audit and in `{CLI_NAME} vault audit`. \
-         Didn't expect it? Turn that switch off for {agent} (Settings → Workspaces / Agents → {agent} → Permissions) and rotate these secrets.",
-        session.map(|s| format!(" (session {s})")).unwrap_or_default(),
-    );
-    (title, body)
 }
 
 fn recipient(vault: &Arc<LocalVault>, c: &VaultCaller) -> Result<Value, VaultError> {
@@ -1348,7 +1296,17 @@ pub(crate) fn seal_carry(
     Ok(SealedCarry { file, names, target_fingerprint: target.fingerprint(), never, ids: carried })
 }
 
+/// A carry export seals every named secret, whoever gave it and however it
+/// is delivered, to a key the caller names: people only (the owner or an
+/// Admin). Agents, with or without "Let this agent manage server-wide
+/// secrets", and K2 shell tabs are refused; they may still import.
 fn carry_export(vault: &Arc<LocalVault>, c: &VaultCaller, body: &[u8]) -> Result<Value, VaultError> {
+    if c.is_passport() {
+        return Err(VaultError::forbidden(
+            "owner_only",
+            format!("exporting secrets to another box is for a person (the owner or an Admin). Agents: don't run it; tell your owner. {NOT_REQUESTABLE}"),
+        ));
+    }
     may_carry(c)?;
     let b: CarryExportBody = serde_json::from_slice(body).map_err(|_| VaultError::bad_request("bad_json", "bad request body"))?;
     let target_id = b.target_vault_id.clone().ok_or_else(|| VaultError::bad_request("target_required", concat!("the target vault id (", cli_name!(), " vault recipient on the target)")))?;

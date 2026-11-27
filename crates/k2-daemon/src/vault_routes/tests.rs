@@ -631,129 +631,46 @@ fn every_carry_route_refuses_an_agent_without_the_switch() {
     });
 }
 
-/// H21 follow-up: an agent with the switch carries with no person and no
-/// confirm, and the owner sees who, from which workspace and session, which
-/// secrets (names only), to which key, and when: in the vault audit and in
-/// the auth audit (Settings → Access).
+/// A carry export is people only: an agent WITH "Allow managing server-wide
+/// secrets", and a K2 shell tab with it, are refused (403 owner_only, `k2`
+/// exit 3), nothing is sealed and no carry row is written. The export is no
+/// agent verb. The agent may still import a carry a person exported.
 #[test]
-fn an_agent_with_the_switch_carries_and_the_owner_sees_it() {
+fn a_carry_export_is_for_people_even_with_the_switch() {
     use crate::vault_use_routes::{CARRY_EXPORT, CARRY_IMPORT, RECIPIENT};
     crate::test_support::with_temp_home(|| {
         let src = vault();
         let dst = vault();
         set_server(&src, "STRIPE_KEY", SENTINEL);
         set_server(&src, "OPENAI_KEY", "k2test_CARRY_OPENAI_77aa66bb55cc");
-        set_server(&src, "LEFT_HOME", "k2test_CARRY_LEFT_88dd99ee00ff");
         let it = agent("ws1", true);
+        let shell_it = VaultCaller {
+            actor: Actor::Agent(AgentActor { workspace_id: "ws1".into(), session_id: Some("sess-s".into()), shell: true, vault_manage: true }),
+            channel: Channel::Plain,
+            session_id: Some("sess-s".into()),
+        };
         let (s, r) = call(&dst, RECIPIENT, &it, Value::Null);
-        assert_eq!(s, 200, "{r}");
-        let fp = r["fingerprint"].as_str().expect("fingerprint").to_string();
-        let vid = r["vaultId"].as_str().expect("vaultId").to_string();
-        let (s, ex) = call(&src, CARRY_EXPORT, &it, json!({ "targetRecipient": r["recipient"], "targetVaultId": vid, "server": ["STRIPE_KEY", "OPENAI_KEY"] }));
-        assert_eq!(s, 200, "an agent with the switch carries without a confirm: {ex}");
-        assert_eq!(ex["count"], 2, "{ex}");
-
-        // Vault audit: one row per secret plus a summary, all the agent's.
-        let ids: HashMap<String, String> = src
-            .v
-            .list(&k2_vault::ListFilter::default(), &Actor::Owner)
-            .expect("list")
-            .into_iter()
-            .map(|m| (m.name.clone(), m.id.clone()))
-            .collect();
+        assert_eq!(s, 200, "the target's recipient is still the agent's to read: {r}");
+        let body = json!({ "targetRecipient": r["recipient"], "targetVaultId": r["vaultId"], "server": ["STRIPE_KEY", "OPENAI_KEY"] });
+        for c in [it.clone(), shell_it] {
+            let (s, v) = call(&src, CARRY_EXPORT, &c, body.clone());
+            assert_eq!((s, code(&v)), (403, "owner_only"), "{:?}: {v}", c.actor);
+            assert!(v.get("carryB64").is_none(), "sealed something for {:?}: {v}", c.actor);
+            assert!(!v.to_string().contains(SENTINEL), "leaked the value: {v}");
+        }
         let rows = src.v.audit(&Default::default(), &Actor::Owner).expect("audit");
         let carry: Vec<_> = rows.iter().filter(|r| r.action == "carry-export").collect();
-        assert_eq!(carry.len(), 3, "two secrets + a summary: {carry:?}");
-        for row in &carry {
-            assert_eq!(row.actor, "agent:ws1/sess-9", "{row:?}");
-            assert_eq!(row.consumer.as_deref(), Some(format!("carry:{fp}@{vid}").as_str()), "{row:?}");
-            assert_eq!(row.outcome, "ok", "{row:?}");
-            assert!(!row.ts.is_empty(), "{row:?}");
-        }
-        let mut per: Vec<&str> = carry.iter().filter_map(|r| r.secret_id.as_deref()).collect();
-        per.sort_unstable();
-        let mut want = vec![ids["STRIPE_KEY"].as_str(), ids["OPENAI_KEY"].as_str()];
-        want.sort_unstable();
-        assert_eq!(per, want, "per-secret rows name exactly what was carried");
-        let summary: Vec<_> = carry.iter().filter(|r| r.secret_id.is_none()).collect();
-        assert_eq!(summary.len(), 1, "{carry:?}");
-        assert_eq!(summary[0].count, 2, "{:?}", summary[0]);
-        assert!(!serde_json::to_string(&rows).expect("json").contains(SENTINEL), "the audit holds a value");
+        assert!(carry.is_empty(), "a refused export wrote carry rows: {carry:?}");
+        assert!(!crate::session_token::is_agent_verb(CARRY_EXPORT), "the export is no agent verb");
+        assert!(crate::session_token::is_agent_verb(CARRY_IMPORT), "the import still is");
 
-        // Auth audit (Settings → Access): one owner-readable line.
-        let log = k2_core::auth_audit::tail(50).expect("auth audit");
-        let line = log.iter().rev().find(|e| e["event"] == "vault-carry").unwrap_or_else(|| panic!("no vault-carry event in {log:?}"));
-        let out = line["outcome"].as_str().expect("outcome");
-        for want in ["ok export 2", "STRIPE_KEY", "OPENAI_KEY", "by agent:ws1/sess-9", "(workspace ws1)", fp.as_str(), vid.as_str()] {
-            assert!(out.contains(want), "auth audit outcome lacks {want:?}: {out}");
-        }
-        assert!(!out.contains("LEFT_HOME"), "named a secret that wasn't carried: {out}");
-        assert!(!out.contains(SENTINEL), "auth audit holds a value: {out}");
-        assert!(line["ts"].as_str().is_some_and(|t| !t.is_empty()), "{line}");
-
-        // And the target box takes it from the agent too.
+        // A person exports; the agent with the switch imports it.
+        let (s, ex) = call(&src, CARRY_EXPORT, &owner(), body);
+        assert_eq!(s, 200, "{ex}");
+        assert_eq!(ex["count"], 2, "{ex}");
         let (s, v) = call(&dst, CARRY_IMPORT, &agent("ws2", true), json!({ "carryB64": ex["carryB64"], "apply": true }));
         assert_eq!(s, 200, "{v}");
         assert_eq!(dst.v.user_secret_count(), 2);
-    });
-}
-
-/// H21 follow-up (0.46.1): an agent's carry export also files a visible
-/// owner notice, an `fyi` ticket on the agent's workspace naming the
-/// agent, the secrets (names only) and the destination, with the created
-/// event the desktop and the board listen for. A person's export files
-/// none (they are the person).
-#[test]
-fn an_agents_carry_export_files_an_owner_notice_with_names_never_values() {
-    use crate::vault_use_routes::{CARRY_EXPORT, RECIPIENT};
-    crate::test_support::with_temp_home(|| {
-        crate::test_support::install_capture_sink();
-        let dir = TestDir::new("carry-notice-ws");
-        let ws = dir.path().join(format!("notice-{}", &uuid::Uuid::new_v4().simple().to_string()[..8]));
-        std::fs::create_dir_all(&ws).expect("mkdir");
-        let path = dunce::canonicalize(&ws).expect("canon").to_string_lossy().to_string();
-        let project = k2_core::projects_ops::projects_add_without_git(&path).expect("register");
-        let label = crate::vault::workspace_label(&project.id);
-        let src = vault();
-        let dst = vault();
-        set_server(&src, "STRIPE_KEY", SENTINEL);
-        set_server(&src, "OPENAI_KEY", "k2test_NOTICE_OPENAI_11aa22bb33cc");
-        let (s, r) = call(&dst, RECIPIENT, &owner(), Value::Null);
-        assert_eq!(s, 200, "{r}");
-        let fp = r["fingerprint"].as_str().expect("fingerprint").to_string();
-        let vid = r["vaultId"].as_str().expect("vaultId").to_string();
-        let body = json!({ "targetRecipient": r["recipient"], "targetVaultId": vid, "server": ["STRIPE_KEY", "OPENAI_KEY"] });
-
-        let open = |id: &str| k2_core::feedback::list_for_project(id, &k2_core::feedback::ListFilter::All).expect("list");
-        assert!(open(&project.id).is_empty());
-        // A person exports: no notice.
-        let (s, ex) = call(&src, CARRY_EXPORT, &owner(), body.clone());
-        assert_eq!(s, 200, "{ex}");
-        assert!(open(&project.id).is_empty(), "the owner's own export files no notice");
-
-        let mark = crate::test_support::event_mark();
-        let (s, ex) = call(&src, CARRY_EXPORT, &agent(&project.id, true), body);
-        assert_eq!(s, 200, "{ex}");
-        let items = open(&project.id);
-        assert_eq!(items.len(), 1, "one notice: {items:?}");
-        let n = &items[0];
-        assert_eq!(n.kind, "fyi");
-        assert_eq!(n.status, "waiting", "it waits on the board until a person dismisses it");
-        assert_eq!(n.agent_name, label);
-        assert_eq!(n.title, format!("{label} exported 2 secrets to another vault"));
-        let text = n.body.clone().expect("body");
-        for want in ["server:STRIPE_KEY", "server:OPENAI_KEY", vid.as_str(), fp.as_str(), "session sess-9", "Access Audit", "k2 vault carry export"] {
-            assert!(text.contains(want), "notice lacks {want:?}: {text}");
-        }
-        assert!(!text.contains(SENTINEL) && !text.contains("k2test_NOTICE_OPENAI"), "a value in the notice: {text}");
-        let created: Vec<_> = crate::test_support::events_since(mark)
-            .into_iter()
-            .filter(|(name, p)| name == "feedback:created" && p["id"] == json!(n.id))
-            .collect();
-        assert_eq!(created.len(), 1, "the created event the desktop listens for");
-        assert_eq!(created[0].1["kind"], "fyi");
-
-        k2_core::projects_ops::projects_delete(&project.id).expect("cleanup");
     });
 }
 

@@ -867,9 +867,9 @@ fn is_agent_verb_when(path: &str, permission_cards_on: bool) -> bool {
         "/cli/vault/placement/done",
         "/cli/vault/placement/remove",
         // Migrations (VS2): an IT agent with "Allow managing server-wide
-        // secrets" may run the carry; the handler checks the switch.
+        // secrets" may import a carry; the handler checks the switch. The
+        // export is people only (absent here, and refused in the handler).
         "/cli/vault/recipient",
-        "/cli/vault/carry/export",
         "/cli/vault/carry/import",
         // Secret handoff (prd-agent-secret-handoff-v1 §13): an agent sends
         // by name and reads its own workspace's incoming / sent and

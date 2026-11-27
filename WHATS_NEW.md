@@ -26,6 +26,7 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 - The live documents' store no longer grows when the same documents are opened and closed many times.
 
 ### Agent isolation (Linux servers)
+- The folder fence is now labelled Beta; it narrows what an agent can reach but is not yet a complete security boundary.
 - **With agent scopes on, K2 now records which agent sessions reach which ports, without blocking anything.** A new firewall table (nftables, `inet k2agents_<uid>`, one per K2 server user) counts that user's new TCP and UDP connections by where they came from: K2's own service, each App to its own ports, your logins, open agents and fenced agents. Connections from App cgroups to other Apps' ports, from unlisted places to K2's ports, and from fenced agents are also written to the kernel log as a `k2agents:` line and let through. For a fenced agent this includes connections to other local ports and the LAN; its internet connections are only counted. At most about 2 lines a second are logged per kind of connection. This stage drops nothing. It is loaded at every daemon start and when you turn scopes on, and loaded again within about a minute when something it names changes (your first login, an App starting). `k2 agent isolation layout status` and `/boot-status` say whether it is logging, stale (a slice or K2's service was made again since it loaded) or missing, or why it's off. K2 logs these connections; it doesn't refuse any yet. It needs the root helper at protocol 20.
 
 ### K2 Connect

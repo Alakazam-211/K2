@@ -83,6 +83,7 @@ LABELLED BY AGENT (on wherever the server can have it)
   status says whether this box is a server or a desktop (the rules differ).
 
 THE FOLDER FENCE (per agent, off by default, the owner's switch; experimental)
+  Beta. Narrows what an agent can reach on this computer. It is not yet a complete security boundary.
   k2 agent isolation <workspace> fence. The agent's next terminals, job runs
   and services open only their workspace, their own temp folder, their own
   harness login and the build caches, and read the system and the

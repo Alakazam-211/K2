@@ -25525,7 +25525,8 @@ USAGE
   k2 agent isolation layout on|off|status [--json]
 
 WHAT IT DOES
-  fence  The agent's next terminals, job runs and services start under a folder fence that K5 loads
+  fence  Beta. Narrows what an agent can reach on this computer. It is not yet a complete security boundary.
+         The agent's next terminals, job runs and services start under a folder fence that K5 loads
          into the standard Linux kernel (Landlock). They can open their own
          workspace, their own temp folder, their own harness login and the
          shared build caches, and read the system and the toolchains.
@@ -25681,6 +25682,7 @@ LABELLED BY AGENT (on wherever the server can have it)
   status says whether this box is a server or a desktop (the rules differ).
 
 THE FOLDER FENCE (per agent, off by default, the owner's switch; experimental)
+  Beta. Narrows what an agent can reach on this computer. It is not yet a complete security boundary.
   k2 agent isolation <workspace> fence. The agent's next terminals, job runs
   and services open only their workspace, their own temp folder, their own
   harness login and the build caches, and read the system and the

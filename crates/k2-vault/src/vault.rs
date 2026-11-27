@@ -1325,7 +1325,9 @@ impl LocalVault {
                 if let Some(x) = &req.expires_at {
                     parse_ts(x).ok_or_else(|| VaultError::bad_request("bad_expiry", "expiry must be RFC 3339"))?;
                 }
-                let human_given = req.human_given_override.unwrap_or_else(|| actor.is_human());
+                // A person's new secret starts person-given; a K2 shell tab
+                // is a person typing, so its new secret does too.
+                let human_given = req.human_given_override.unwrap_or_else(|| actor.is_human() || actor.agent().is_some_and(|a| a.shell));
                 let t = ts(now());
                 let meta = SecretMeta {
                     id: uuid::Uuid::new_v4().to_string(),

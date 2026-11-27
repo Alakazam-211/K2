@@ -448,6 +448,28 @@ fn a_shell_tabs_rotate_or_set_stops_the_agent_widening_it() {
     );
 }
 
+/// A brand-new name set from a K2 shell tab starts person-given, like a
+/// person's: an agent can't widen its sites or delivery. A new name an
+/// agent sets is still the agent's to widen.
+#[test]
+fn a_new_name_from_a_shell_tab_starts_frozen_and_an_agents_does_not() {
+    let t = TestDir::new("shell-new");
+    let ks = Arc::new(FakeKeyStore::new());
+    let v = open(&t, &ks);
+    let a = agent("ws1");
+    let shell = Actor::Agent(AgentActor { workspace_id: "ws1".into(), session_id: Some("sess-2".into()), shell: true, vault_manage: false });
+    let out = put_user(&v, Scope::workspace("ws1"), "FROM_SHELL", SENTINEL, &["api.example.com"], &shell);
+    assert!(out.created && out.meta.human_given, "a shell tab's new name starts person-given");
+    assert_eq!(
+        agent_widen_codes(&v, &Selector::user(Scope::workspace("ws1"), "FROM_SHELL"), &a),
+        (Some("vault_owner_confirm_required"), Some("vault_owner_confirm_required")),
+        "no wider sites or delivery on a shell tab's new name"
+    );
+    let out = put_user(&v, Scope::workspace("ws1"), "FROM_AGENT", "k2test_standin_0000000007", &["api.example.com"], &a);
+    assert!(out.created && !out.meta.human_given, "an agent's new name is not person-given");
+    assert_eq!(agent_widen_codes(&v, &Selector::user(Scope::workspace("ws1"), "FROM_AGENT"), &a), (None, None), "the agent widens its own");
+}
+
 #[test]
 fn agent_rotate_of_a_person_given_secret_notifies_and_keeps_destination() {
     let t = TestDir::new("vs11");

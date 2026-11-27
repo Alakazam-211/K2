@@ -1,11 +1,11 @@
 brand.BRAND_ID	k5
 core.tunnel.config.SUBDOMAIN_HOST	k5.dev
-core.tunnel.render.voice_turn_host(acme)	turn.acme.k5.dev
-core.federation.dial.resolve_peer_base_url(acme, "")	https://acme.k5.dev
-daemon.sew.voice.turn_host(acme)	turn-acme.k5.dev
-daemon.sew.voice.default_voice_url(acme)	wss://voice.acme.k5.dev
-daemon.routes.dispatcher.app_web_root_location(acme)	https://acme.app.k5.dev/
-daemon.routes.dispatcher.tunnel_root_location_for(IS_OURS, acme, box_host)	https://acme.app.k5.dev/
+core.tunnel.render.voice_turn_host(zoe)	turn.zoe.k5.dev
+core.federation.dial.resolve_peer_base_url(zoe, "")	https://zoe.k5.dev
+daemon.sew.voice.turn_host(zoe)	turn-zoe.k5.dev
+daemon.sew.voice.default_voice_url(zoe)	wss://voice.zoe.k5.dev
+daemon.routes.dispatcher.app_web_root_location(zoe)	https://zoe.app.k5.dev/
+daemon.routes.dispatcher.tunnel_root_location_for(IS_OURS, zoe, box_host)	https://zoe.app.k5.dev/
 daemon.domains.acme.ACME_NAMESERVERS	ns1.k2.dev,ns2.k2.dev
 daemon.egress.USER_AGENT	K5/<version> (+https://k2.dev)
 vault.hosts.public_suffix_labels(k2.dev)	2
@@ -22,7 +22,7 @@ daemon.mail.helper.install_command_for(<version>)	curl -fsSL --proto '=https' --
 daemon.compute_local.node_release_url(x86_64)	https://dl.k5.dev/k5/releases/download/v<version>/k2-node-linux-x86_64
 root_proto.podman.MIRROR_BASES	https://mirror.alakazamlabs.com:8443,https://mirror.akzm.k2.dev
 core.federation.dial.AIRGAP_CONNECT_REFUSE	Air-gap is on (K2_AIRGAP=1). This daemon will not dial *.k5.dev or K2 Connect.
-core.federation.dial.resolve_peer_base_url(acme.k2.dev, "")	https://acme.k2.dev
+core.federation.dial.resolve_peer_base_url(zoe.k2.dev, "")	https://zoe.k2.dev
 core.tunnel.names.TENANT_ZONE	(none)
 core.tunnel.zone_certs.needs_platform_cert_in(off, no list)	true
 core.tunnel.cert_broker.legacy_cert_refusal()	(none)

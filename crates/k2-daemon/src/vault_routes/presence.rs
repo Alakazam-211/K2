@@ -195,11 +195,17 @@ pub fn prompt(action: &str, secret: Option<&str>) -> String {
         None if action == OWNER_LOGIN => ASKED_BY_OWNER_KEY.to_string(),
         None => String::new(),
     };
-    // The step is cut, never the asker, so the warning always shows whole.
+    compose(&format!("{what}: "), &reason(action, secret), &asker)
+}
+
+/// `head` + `step` + `asker` in at most [`PROMPT_MAX`] characters, control
+/// characters dropped. The step is cut, never the asker, so the warning
+/// always shows whole.
+fn compose(head: &str, step: &str, asker: &str) -> String {
     let clean = |t: &str| -> String { t.chars().filter(|ch| !ch.is_control()).collect() };
-    let (head, asker) = (clean(&format!("{what}: ")), clean(&asker));
+    let (head, asker) = (clean(head), clean(asker));
     let room = PROMPT_MAX.saturating_sub(head.chars().count() + asker.chars().count());
-    format!("{head}{}{asker}", cut(&clean(&reason(action, secret)), room))
+    format!("{head}{}{asker}", cut(&clean(step), room))
 }
 
 /// The step in a refusal ("setting the first vault password needs …").
@@ -1011,6 +1017,11 @@ mod tests {
         }
         let p = prompt(OWNER_LOGIN, Some(&format!("keep:{long}")));
         assert!(p.contains(&format!("{}…", "p".repeat(PHONE_NAME_MAX - 1))), "the phone is cut to its limit: {p}");
+        // Whatever the step's length, the step is cut and the asker kept.
+        let step = format!("make login {} an owner of this server", "q".repeat(400));
+        let p = compose("K2: ", &step, ASKED_BY_OWNER_KEY);
+        assert!(p.starts_with("K2: make login q") && p.ends_with(&format!("q…{ASKED_BY_OWNER_KEY}")), "{p}");
+        assert_eq!(p.chars().count(), PROMPT_MAX, "{p}");
     }
 
     /// 0.46.19 (S3): over TCP with the owner key the prompt says a program

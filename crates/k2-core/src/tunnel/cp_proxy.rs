@@ -240,7 +240,7 @@ mod tests {
     fn seed_vaulted(vault: &MemTokenVault, token: &str) {
         config::save(&TunnelConfig {
             token: token.to_string(),
-            subdomain: "rosson".to_string(),
+            subdomain: "myserver".to_string(),
             ..Default::default()
         })
         .expect("seed");
@@ -298,14 +298,14 @@ mod tests {
             let vault = MemTokenVault::holding(None);
             let _v = TestTokenVault::install(vault.clone());
             seed_vaulted(&vault, "tok_from_vault_7f3");
-            let (base, rx) = fake_cp("201 Created", r#"{"host":"staging.rosson.k2.dev","status":"active"}"#);
+            let (base, rx) = fake_cp("201 Created", r#"{"host":"staging.myserver.k2.dev","status":"active"}"#);
             let _cp = crate::test_env::EnvVar::set(CONTROL_PLANE_BASE_ENV, &base);
             let _ag = crate::test_env::EnvVar::remove("K2_AIRGAP");
 
             let body = r#"{"label":"staging","target":"localhost:3000"}"#;
             let r = forward("POST", "/subdomains", Some(body)).expect("forward");
             assert_eq!(r.status, 201);
-            assert_eq!(r.body, r#"{"host":"staging.rosson.k2.dev","status":"active"}"#);
+            assert_eq!(r.body, r#"{"host":"staging.myserver.k2.dev","status":"active"}"#);
 
             let req = rx.recv_timeout(Duration::from_secs(5)).expect("control plane saw the request");
             assert!(req.starts_with("POST /subdomains "), "{req}");

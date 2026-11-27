@@ -298,9 +298,9 @@ mod tests {
             server_addr: "178.156.232.105".to_string(),
             server_port: 7000,
             token: "tok_secret".to_string(),
-            subdomain: "rosson".to_string(),
+            subdomain: "myserver".to_string(),
             local_port: Some(57839),
-            confirmed_label: Some("rosson".to_string()),
+            confirmed_label: Some("myserver".to_string()),
             ..Default::default()
         }
     }
@@ -394,15 +394,15 @@ mod tests {
         crate::tunnel::test_support::with_temp_home(|| {
             names::reset_for_test();
             let mut cfg = sample();
-            let body = r#"{"names":[{"zone":"partner.example","fqdn":"rosson.partner.example","features":{"e2e":true}}],"primaryZone":"partner.example","namesVersion":3,"namesStatus":"ok"}"#;
+            let body = r#"{"names":[{"zone":"partner.example","fqdn":"myserver.partner.example","features":{"e2e":true}}],"primaryZone":"partner.example","namesVersion":3,"namesStatus":"ok"}"#;
             let wire: names::WireNames = serde_json::from_str(body).expect("a names block");
             assert_eq!(names::apply(&names::parse(&wire), &cfg), names::ApplyOutcome::Replaced);
-            assert_eq!(names::primary_host(&cfg, "rosson"), "rosson.partner.example", "the list is held and in use");
+            assert_eq!(names::primary_host(&cfg, "myserver"), "myserver.partner.example", "the list is held and in use");
             for mode in [None, Some("off"), Some("shadow"), Some("on")] {
                 cfg.names_mode = mode.map(str::to_string);
                 for e2e in [true, false] {
                     let toml = render_frpc_toml(&cfg, 57839, e2e);
-                    assert!(toml.contains("\nsubdomain = \"rosson\"\n"), "{mode:?} e2e={e2e}\n{toml}");
+                    assert!(toml.contains("\nsubdomain = \"myserver\"\n"), "{mode:?} e2e={e2e}\n{toml}");
                     assert!(!toml.contains("partner.example"), "{mode:?} e2e={e2e}\n{toml}");
                     assert!(!toml.contains("customDomains"), "{mode:?} e2e={e2e}\n{toml}");
                 }
@@ -417,7 +417,7 @@ mod tests {
         assert!(toml.contains("[[proxies]]"), "no proxy table\n{toml}");
         assert!(toml.contains("type = \"http\""), "proxy must be http\n{toml}");
         assert!(
-            toml.contains("subdomain = \"rosson\""),
+            toml.contains("subdomain = \"myserver\""),
             "requested subdomain missing\n{toml}"
         );
         assert!(
@@ -425,7 +425,7 @@ mod tests {
             "localPort must be the exposed daemon port\n{toml}"
         );
         assert!(
-            toml.contains("name = \"k2so-rosson\""),
+            toml.contains("name = \"k2so-myserver\""),
             "proxy name must be deterministic per subdomain\n{toml}"
         );
     }
@@ -451,7 +451,7 @@ mod tests {
             !toml.contains("subdomain ="),
             "blank subdomain must not emit a subdomain key (server derives it)\n{toml}"
         );
-        assert!(toml.contains("name = \"k2so-rosson\""), "{toml}");
+        assert!(toml.contains("name = \"k2so-myserver\""), "{toml}");
         assert!(!toml.contains("k2so-daemon"), "{toml}");
     }
 
@@ -466,7 +466,7 @@ mod tests {
                 Some(v) => crate::test_env::EnvVar::set(super::super::confirmed_label::PROXY_NAME_ENV, v),
                 None => crate::test_env::EnvVar::remove(super::super::confirmed_label::PROXY_NAME_ENV),
             };
-            for confirmed in [Some("rosson"), None, Some("Not.A.Label")] {
+            for confirmed in [Some("myserver"), None, Some("Not.A.Label")] {
                 let mut cfg = sample();
                 cfg.confirmed_label = confirmed.map(str::to_string);
                 cfg.subdomain = "old-box".into();
@@ -478,9 +478,9 @@ mod tests {
                 assert_eq!(main_proxy_name(&cfg).as_deref(), Some("k2so-old-box"));
                 let voice = render_voice_frpc_toml(&cfg, &relay);
                 match confirmed {
-                    Some("rosson") => {
+                    Some("myserver") => {
                         let v = voice.expect("a confirmed label");
-                        assert!(v.contains("name = \"k2voice-rosson\"") && v.contains("turn.rosson.k2.dev"), "{v}");
+                        assert!(v.contains("name = \"k2voice-myserver\"") && v.contains("turn.myserver.k2.dev"), "{v}");
                     }
                     _ => assert_eq!(voice, None, "the requested name never reaches the voice lane"),
                 }
@@ -501,18 +501,18 @@ mod tests {
     fn stale_or_odd_subdomains_still_name_the_confirmed_label() {
         let _naming = crate::test_env::EnvVar::set(super::super::confirmed_label::PROXY_NAME_ENV, "confirmed");
         let relay = RelayEndpoint { host: "relay.k2.dev".into(), port: 7000 };
-        for requested in ["old-box", "rosson.k2.dev", "staging.rosson", "Rosson", "", "  rosson  "] {
+        for requested in ["old-box", "myserver.k2.dev", "staging.myserver", "MyServer", "", "  myserver  "] {
             let mut cfg = sample();
             cfg.subdomain = requested.to_string();
             let main = render_frpc_toml(&cfg, 57839, true);
-            assert!(main.contains("name = \"k2so-rosson\""), "{requested:?}\n{main}");
+            assert!(main.contains("name = \"k2so-myserver\""), "{requested:?}\n{main}");
             assert_eq!(main.matches("name = ").count(), 1, "{main}");
             let names = ["a.example.com".to_string()];
             let with_custom = render_frpc_toml_with(&cfg, 57839, true, &names);
-            assert!(with_custom.contains("name = \"k2-custom-rosson\""), "{requested:?}\n{with_custom}");
+            assert!(with_custom.contains("name = \"k2-custom-myserver\""), "{requested:?}\n{with_custom}");
             let voice = render_voice_frpc_toml(&cfg, &relay).expect("a confirmed label");
-            assert!(voice.contains("name = \"k2voice-rosson\""), "{requested:?}\n{voice}");
-            assert!(voice.contains("customDomains = [\"turn.rosson.k2.dev\"]"), "{voice}");
+            assert!(voice.contains("name = \"k2voice-myserver\""), "{requested:?}\n{voice}");
+            assert!(voice.contains("customDomains = [\"turn.myserver.k2.dev\"]"), "{voice}");
             assert_eq!(voice, render_voice_frpc_toml(&sample(), &relay).unwrap(), "the request never reaches the voice lane: {requested:?}");
         }
     }
@@ -524,7 +524,7 @@ mod tests {
     fn no_confirmed_label_renders_no_proxy() {
         let _naming = crate::test_env::EnvVar::set(super::super::confirmed_label::PROXY_NAME_ENV, "confirmed");
         let relay = RelayEndpoint { host: "relay.k2.dev".into(), port: 7000 };
-        for confirmed in [None, Some(""), Some("Rosson"), Some("rosson.k2.dev")] {
+        for confirmed in [None, Some(""), Some("MyServer"), Some("myserver.k2.dev")] {
             let mut cfg = sample();
             cfg.confirmed_label = confirmed.map(str::to_string);
             for e2e in [false, true] {
@@ -543,10 +543,10 @@ mod tests {
     #[test]
     fn config_naming_uses_the_subdomain_and_confirmed_naming_the_label() {
         let mut cfg = sample();
-        cfg.confirmed_label = Some("rosson".into());
+        cfg.confirmed_label = Some("myserver".into());
         cfg.subdomain = "old-box".into();
         assert_eq!(main_proxy_name_in(&cfg, true).as_deref(), Some("k2so-old-box"));
-        assert_eq!(main_proxy_name_in(&cfg, false).as_deref(), Some("k2so-rosson"));
+        assert_eq!(main_proxy_name_in(&cfg, false).as_deref(), Some("k2so-myserver"));
         cfg.subdomain = String::new();
         assert_eq!(main_proxy_name_in(&cfg, true).as_deref(), Some("k2so-daemon"));
         cfg.confirmed_label = None;
@@ -587,9 +587,9 @@ mod tests {
             "the cleartext http proxy must not get a PROXY header\n{off}"
         );
         // localPort, same proxy name — only the type differs.
-        assert!(on.contains("subdomain = \"rosson\""), "{on}");
+        assert!(on.contains("subdomain = \"myserver\""), "{on}");
         assert!(on.contains("localPort = 57839"), "{on}");
-        assert!(on.contains("name = \"k2so-rosson\""), "{on}");
+        assert!(on.contains("name = \"k2so-myserver\""), "{on}");
     }
 
     #[test]
@@ -655,9 +655,9 @@ mod tests {
                 "device_id = \"dev-abc-123\"",
                 "role = \"voice\"",
                 "[[proxies]]",
-                "name = \"k2voice-rosson\"",
+                "name = \"k2voice-myserver\"",
                 "type = \"https\"",
-                "customDomains = [\"turn.rosson.k2.dev\"]",
+                "customDomains = [\"turn.myserver.k2.dev\"]",
                 "localIP = \"127.0.0.1\"",
                 "localPort = 5349",
                 "transport.proxyProtocolVersion = \"v2\"",
@@ -721,7 +721,7 @@ mod tests {
         let names = vec!["a.example.com".to_string(), "shop.example.com".to_string()];
         let toml = render_frpc_toml_with(&cfg, 57839, true, &names);
         let custom = toml.split("[[proxies]]").nth(2).expect("a second proxy");
-        assert!(custom.contains("name = \"k2-custom-rosson\""), "{toml}");
+        assert!(custom.contains("name = \"k2-custom-myserver\""), "{toml}");
         assert!(custom.contains("type = \"https\""), "{toml}");
         assert!(custom.contains("localPort = 57839"), "same local port\n{toml}");
         assert!(custom.contains("customDomains = [\"a.example.com\", \"shop.example.com\"]"), "{toml}");

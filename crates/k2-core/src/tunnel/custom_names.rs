@@ -10,7 +10,7 @@
 //! the frpc render ([`super::render`]) adds the second proxy from it, in
 //! every per-relay render; the supervisor restarts frpc when the list
 //! changes ([`restart_due`]): a few seconds' blip for all tunnel traffic
-//! (Rosson 2026-11-01: OK). Changes that land within [`SETTLE`] of each
+//! (accepted). Changes that land within [`SETTLE`] of each
 //! other share one restart. Memory only: the daemon sets the list at boot
 //! before the tunnel starts, and on every rebuild after.
 //!
@@ -31,8 +31,8 @@ pub const PROXY_PREFIX: &str = "k2-custom-";
 /// Changes closer together than this share one frpc restart.
 pub const SETTLE: Duration = Duration::from_secs(3);
 
-/// Most names one box may carry through the relay on Pro (Rosson
-/// 2026-11-01). The control plane enforces it; the box checks first for a
+/// Most names one box may carry through the relay on Pro. The control
+/// plane enforces it; the box checks first for a
 /// good error.
 pub const MAX_PER_BOX: usize = 20;
 

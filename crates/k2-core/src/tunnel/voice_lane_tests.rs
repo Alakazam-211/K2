@@ -31,7 +31,7 @@ fn restarts_are_immediate_until_frpc_voice_keeps_dying() {
 /// Its argv stays `<sh> <…/frpc> -c <cfg>` (never `exec`s), as the adopt
 /// check expects.
 fn fake_frpc(dir: &Path) -> PathBuf {
-    fake_frpc_main_named(dir, "k2so-rosson")
+    fake_frpc_main_named(dir, "k2so-myserver")
 }
 
 /// [`fake_frpc`] with the main proxy under another name.
@@ -43,7 +43,7 @@ fn fake_frpc_main_named(dir: &Path, main_proxy: &str) -> PathBuf {
         &format!(
             "#!/bin/sh\n\
              case \"$2\" in\n\
-               *frpc-voice.toml) echo '[I] [proxy_wrapper.go:204] [x] [k2voice-rosson] start proxy success' ;;\n\
+               *frpc-voice.toml) echo '[I] [proxy_wrapper.go:204] [x] [k2voice-myserver] start proxy success' ;;\n\
                *) echo '[I] [proxy_wrapper.go:204] [x] [{main_proxy}] start proxy success' ;;\n\
              esac\n\
              while :; do sleep 1; done\n"
@@ -52,13 +52,13 @@ fn fake_frpc_main_named(dir: &Path, main_proxy: &str) -> PathBuf {
     script
 }
 
-/// An E2E tunnel for `rosson` running the fake frpc.
+/// An E2E tunnel for `myserver` running the fake frpc.
 fn start_tunnel(script: &Path) {
     config::save(&TunnelConfig {
         server_addr: "9.9.9.9".to_string(),
         server_port: 7009,
         token: "tok_voice".to_string(),
-        subdomain: "rosson".to_string(),
+        subdomain: "myserver".to_string(),
         device_id: Some("dev-1".to_string()),
         ..Default::default()
     })
@@ -130,8 +130,8 @@ fn the_lane_follows_the_tunnel_restarts_at_once_and_stops_with_it() {
             "token = \"tok_voice\"",
             "device_id = \"dev-1\"",
             "role = \"voice\"",
-            "name = \"k2voice-rosson\"",
-            "customDomains = [\"turn.rosson.k2.dev\"]",
+            "name = \"k2voice-myserver\"",
+            "customDomains = [\"turn.myserver.k2.dev\"]",
             "localPort = 5349",
             "transport.proxyProtocolVersion = \"v2\"",
         ] {
@@ -148,11 +148,11 @@ fn the_lane_follows_the_tunnel_restarts_at_once_and_stops_with_it() {
         assert_ne!(pid, main_pid, "two frpcs, two records");
         let st = status();
         assert_eq!(st.state, "up");
-        assert_eq!(st.proxy_name.as_deref(), Some("k2voice-rosson"));
-        assert_eq!(st.turn_host.as_deref(), Some("turn.rosson.k2.dev"));
+        assert_eq!(st.proxy_name.as_deref(), Some("k2voice-myserver"));
+        assert_eq!(st.turn_host.as_deref(), Some("turn.myserver.k2.dev"));
         assert_eq!((st.server_addr.as_deref(), st.server_port), (Some("9.9.9.9"), Some(7009)));
         let log = std::fs::read_to_string(voice_log_path()).expect("frpc-voice.log");
-        assert!(log.contains("[k2voice-rosson] start proxy success"), "{log}");
+        assert!(log.contains("[k2voice-myserver] start proxy success"), "{log}");
         let main_log = std::fs::read_to_string(connector::frpc_log_path()).expect("frpc.log");
         assert!(!main_log.contains("k2voice"), "frpc-voice writes its own log\n{main_log}");
 
@@ -200,8 +200,8 @@ fn the_lane_follows_the_tunnel_restarts_at_once_and_stops_with_it() {
     });
 }
 
-fn confirms_rosson(_: &TunnelConfig) -> Result<String, String> {
-    Ok("rosson".to_string())
+fn confirms_myserver(_: &TunnelConfig) -> Result<String, String> {
+    Ok("myserver".to_string())
 }
 
 fn confirms_nothing(_: &TunnelConfig) -> Result<String, String> {
@@ -247,11 +247,11 @@ fn by_default_the_main_frpc_keeps_its_name_and_the_voice_lane_gets_the_confirmed
         assert!(!voice_config_path().exists(), "no confirmed label, no voice lane");
         assert!(connector::proxy_registered(), "the main tunnel is untouched");
 
-        set_source(confirms_rosson);
+        set_source(confirms_myserver);
         wait_until("voice up on the confirmed label", 10, is_up);
         let voice = std::fs::read_to_string(voice_config_path()).expect("frpc-voice.toml");
-        assert!(voice.contains("name = \"k2voice-rosson\"") && voice.contains("turn.rosson.k2.dev"), "{voice}");
-        assert_eq!(status().proxy_name.as_deref(), Some("k2voice-rosson"));
+        assert!(voice.contains("name = \"k2voice-myserver\"") && voice.contains("turn.myserver.k2.dev"), "{voice}");
+        assert_eq!(status().proxy_name.as_deref(), Some("k2voice-myserver"));
         assert_eq!(std::fs::read_to_string(connector::frpc_config_path()).expect("frpc.toml"), rendered_before, "the main config never changed");
         connector::stop("test").expect("stop");
         disarm("test");
@@ -270,27 +270,27 @@ fn both_frpcs_are_named_from_the_confirmed_label_and_none_means_no_proxy() {
         let _naming = crate::test_env::EnvVar::set(crate::tunnel::confirmed_label::PROXY_NAME_ENV, "confirmed");
         let dir = stub_dir("voice-lane-names");
         let script = fake_frpc(&dir);
-        set_source(confirms_rosson);
+        set_source(confirms_myserver);
         config::save(&TunnelConfig {
             server_addr: "9.9.9.9".to_string(),
             server_port: 7009,
             token: "tok_names".to_string(),
-            subdomain: "staging.rosson".to_string(),
+            subdomain: "staging.myserver".to_string(),
             ..Default::default()
         })
         .expect("seed config");
         crate::tunnel::tls::publish_https_port(48217).expect("publish https port");
         connector::start(None, 57839, &FrpcBinary::Explicit(script.clone())).expect("start");
         let main = std::fs::read_to_string(connector::frpc_config_path()).expect("frpc.toml");
-        assert!(main.contains("name = \"k2so-rosson\""), "{main}");
-        assert!(main.contains("subdomain = \"staging.rosson\""), "the request still goes out\n{main}");
+        assert!(main.contains("name = \"k2so-myserver\""), "{main}");
+        assert!(main.contains("subdomain = \"staging.myserver\""), "the request still goes out\n{main}");
         assert!(!main.contains("user ="), "frp `user` stays empty\n{main}");
         wait_until("the main proxy registers", 10, connector::proxy_registered);
         crate::voice_rooms::set_tunnel_enabled(true);
         arm().expect("arm");
         wait_until("voice up", 10, is_up);
         let voice = std::fs::read_to_string(voice_config_path()).expect("frpc-voice.toml");
-        assert!(voice.contains("name = \"k2voice-rosson\"") && voice.contains("turn.rosson.k2.dev"), "{voice}");
+        assert!(voice.contains("name = \"k2voice-myserver\"") && voice.contains("turn.myserver.k2.dev"), "{voice}");
         assert!(!voice.contains("user ="), "{voice}");
         connector::stop("test").expect("stop");
         disarm("test");
@@ -313,9 +313,9 @@ fn both_frpcs_are_named_from_the_confirmed_label_and_none_means_no_proxy() {
         arm().expect("arm");
         std::thread::sleep(Duration::from_millis(600));
         assert!(!voice_config_path().exists(), "no confirmed label, no voice lane");
-        set_source(confirms_rosson);
+        set_source(confirms_myserver);
         wait_until("the retry restarts the tunnel with its proxy", 10, || {
-            std::fs::read_to_string(connector::frpc_config_path()).is_ok_and(|t| t.contains("name = \"k2so-rosson\""))
+            std::fs::read_to_string(connector::frpc_config_path()).is_ok_and(|t| t.contains("name = \"k2so-myserver\""))
         });
         wait_until("registered", 10, connector::proxy_registered);
         wait_until("voice up after the confirmation", 10, is_up);

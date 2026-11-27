@@ -1406,7 +1406,7 @@ mod tests {
     fn seed(token: &str) {
         config::save(&TunnelConfig {
             token: token.to_string(),
-            subdomain: "rosson".to_string(),
+            subdomain: "myserver".to_string(),
             e2e: false,
             ..Default::default()
         })
@@ -2044,7 +2044,7 @@ mod tests {
             seed("k2c_old");
             super::super::unpair::save(&super::super::unpair::UnpairTombstone {
                 released_at: "2026-10-15T00:00:00+00:00".to_string(),
-                subdomain: "rosson".to_string(),
+                subdomain: "myserver".to_string(),
                 token_sha256: super::super::unpair::token_fingerprint("k2c_old"),
                 upstream_reported: true,
                 ..Default::default()

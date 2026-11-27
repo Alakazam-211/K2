@@ -126,7 +126,7 @@ fn start_with_missing_frpc_surfaces_install_error() {
         // this unit context) and surface that error instead.
         config::save(&TunnelConfig {
             token: "tok".to_string(),
-            subdomain: "rosson".to_string(),
+            subdomain: "myserver".to_string(),
             e2e: false,
             ..Default::default()
         })
@@ -155,7 +155,7 @@ fn e2e_start_without_https_listener_fails_loud_not_cleartext() {
         let _e2e = crate::test_env::EnvVar::remove("K2_E2E"); // follow config (default-on)
         config::save(&TunnelConfig {
             token: "tok".to_string(),
-            subdomain: "rosson".to_string(),
+            subdomain: "myserver".to_string(),
             ..Default::default() // e2e defaults true
         })
         .expect("seed config");
@@ -181,7 +181,7 @@ fn e2e_start_resolves_https_port_when_published() {
         let _e2e = crate::test_env::EnvVar::remove("K2_E2E");
         config::save(&TunnelConfig {
             token: "tok".to_string(),
-            subdomain: "rosson".to_string(),
+            subdomain: "myserver".to_string(),
             ..Default::default()
         })
         .expect("seed config");
@@ -216,7 +216,7 @@ fn e2e_off_start_resolves_tunnel_ingress_port_via_hook() {
     with_temp_home(|| {
         config::save(&TunnelConfig {
             token: "tok".to_string(),
-            subdomain: "rosson".to_string(),
+            subdomain: "myserver".to_string(),
             e2e: false,
             ..Default::default()
         })
@@ -266,7 +266,7 @@ fn supervisor_rotates_to_second_relay_after_three_fast_failures() {
             // 0.46.3: the old-path switch — 0.46.2 rotation, end to end.
             failover: Some("legacy".to_string()),
             token: "tok".to_string(),
-            subdomain: "rosson".to_string(),
+            subdomain: "myserver".to_string(),
             e2e: false, // skip the HTTPS-listener path in this unit context
             ..Default::default()
         })
@@ -304,8 +304,8 @@ fn supervisor_rotates_to_second_relay_after_three_fast_failures() {
         // Only the server endpoint rotates — token/subdomain/proxy name
         // are byte-identical (the relays are peers).
         assert!(rotated.contains("token = \"tok\""), "{rotated}");
-        assert!(rotated.contains("subdomain = \"rosson\""), "{rotated}");
-        assert!(rotated.contains("name = \"k2so-rosson\""), "{rotated}");
+        assert!(rotated.contains("subdomain = \"myserver\""), "{rotated}");
+        assert!(rotated.contains("name = \"k2so-myserver\""), "{rotated}");
 
         stop("test").expect("stop");
         assert!(!status().running);
@@ -351,7 +351,7 @@ fn watchdog_kills_stuck_midsession_child_and_supervisor_rotates() {
                 RelayEndpoint { host: "10.0.0.2".to_string(), port: 7000 },
             ],
             token: "tok".to_string(),
-            subdomain: "rosson".to_string(),
+            subdomain: "myserver".to_string(),
             e2e: false, // skip the HTTPS-listener path in this unit context
             ..Default::default()
         })
@@ -388,8 +388,8 @@ fn watchdog_kills_stuck_midsession_child_and_supervisor_rotates() {
         // Only the server endpoint rotates — token/subdomain/proxy name
         // are byte-identical (the relays are peers).
         assert!(rotated.contains("token = \"tok\""), "{rotated}");
-        assert!(rotated.contains("subdomain = \"rosson\""), "{rotated}");
-        assert!(rotated.contains("name = \"k2so-rosson\""), "{rotated}");
+        assert!(rotated.contains("subdomain = \"myserver\""), "{rotated}");
+        assert!(rotated.contains("name = \"k2so-myserver\""), "{rotated}");
 
         // The tee contract: the stuck child's lines still landed in
         // ~/.k2/frpc.log — the watchdog reads a COPY, not the file.
@@ -418,7 +418,7 @@ fn single_relay_start_renders_legacy_endpoint_unchanged() {
             server_addr: "9.9.9.9".to_string(),
             server_port: 7009,
             token: "tok".to_string(),
-            subdomain: "rosson".to_string(),
+            subdomain: "myserver".to_string(),
             e2e: false,
             ..Default::default()
         })
@@ -464,7 +464,7 @@ fn a_legacy_tunnel_json_dials_the_relay_name() {
                 server_addr: "178.156.232.105".to_string(),
                 relays: relays.clone(),
                 token: "tok".to_string(),
-                subdomain: "rosson".to_string(),
+                subdomain: "myserver".to_string(),
                 e2e: false,
                 ..Default::default()
             })
@@ -512,7 +512,7 @@ fn status_reports_live_relay_after_failover_rotation() {
                 RelayEndpoint { host: "10.0.0.2".to_string(), port: 7000 },
             ],
             token: "tok".to_string(),
-            subdomain: "rosson".to_string(),
+            subdomain: "myserver".to_string(),
             e2e: false, // skip the HTTPS-listener path in this unit context
             ..Default::default()
         })
@@ -538,8 +538,8 @@ fn status_reports_live_relay_after_failover_rotation() {
                 // Only the relay changed — the public identity of the
                 // tunnel is untouched by a rotation.
                 assert!(now.running, "rotation must not read as a stop");
-                assert_eq!(now.public_url.as_deref(), Some("https://rosson.k2.dev"));
-                assert_eq!(now.subdomain.as_deref(), Some("rosson"));
+                assert_eq!(now.public_url.as_deref(), Some("https://myserver.k2.dev"));
+                assert_eq!(now.subdomain.as_deref(), Some("myserver"));
                 break;
             }
             if Instant::now() >= deadline {
@@ -566,7 +566,7 @@ fn seed_two_relays() {
     config::save(&TunnelConfig {
         relays: vec![ten(1), ten(2)],
         token: "tok".to_string(),
-        subdomain: "rosson".to_string(),
+        subdomain: "myserver".to_string(),
         e2e: false, // skip the HTTPS-listener path in this unit context
         ..Default::default()
     })
@@ -702,7 +702,7 @@ fn dns_supervisor_fails_back_fast_once_k2dev_points_the_name_at_the_primary() {
         config::save(&TunnelConfig {
             relays: vec![p_ep.clone(), f_ep.clone()],
             token: "tok".to_string(),
-            subdomain: "rosson".to_string(),
+            subdomain: "myserver".to_string(),
             e2e: false,
             ..Default::default()
         })
@@ -800,7 +800,7 @@ fn solo_relay_reports_no_failover() {
         config::save(&TunnelConfig {
             server_addr: "9.9.9.9".to_string(),
             token: "tok".to_string(),
-            subdomain: "rosson".to_string(),
+            subdomain: "myserver".to_string(),
             e2e: false,
             ..Default::default()
         })
@@ -856,7 +856,7 @@ fn a_dropped_relay_moves_a_running_tunnel_once_without_a_penalty() {
             server_addr: "9.9.9.9".to_string(),
             server_port: 7009,
             token: "tok".to_string(),
-            subdomain: "rosson".to_string(),
+            subdomain: "myserver".to_string(),
             e2e: false,
             ..Default::default()
         })
@@ -919,7 +919,7 @@ fn a_running_tunnel_adopts_a_reordered_list_live_then_fails_back() {
         config::save(&TunnelConfig {
             relays: vec![ep("127.0.0.1", x_port), ep("127.0.0.1", z.port())],
             token: "tok".to_string(),
-            subdomain: "rosson".to_string(),
+            subdomain: "myserver".to_string(),
             e2e: false,
             ..Default::default()
         })
@@ -966,7 +966,7 @@ fn a_solo_tunnel_becomes_multi_relay_without_a_restart() {
         config::save(&TunnelConfig {
             server_addr: "10.0.0.1".to_string(),
             token: "tok".to_string(),
-            subdomain: "rosson".to_string(),
+            subdomain: "myserver".to_string(),
             e2e: false,
             ..Default::default()
         })
@@ -1007,7 +1007,7 @@ fn an_adopted_frpc_on_the_old_ip_moves_to_the_name_with_jitter() {
         config::save(&TunnelConfig {
             server_addr: "178.156.232.105".to_string(),
             token: "tok".to_string(),
-            subdomain: "rosson".to_string(),
+            subdomain: "myserver".to_string(),
             e2e: false,
             ..Default::default()
         })
@@ -1061,7 +1061,7 @@ fn a_changed_relay_list_is_applied_at_the_next_reconnect() {
             server_addr: "9.9.9.9".to_string(),
             server_port: 7009,
             token: "tok".to_string(),
-            subdomain: "rosson".to_string(),
+            subdomain: "myserver".to_string(),
             e2e: false,
             ..Default::default()
         })
@@ -1117,7 +1117,7 @@ fn solo_dead_session_reconnects_only_when_the_list_gains_relays() {
             server_addr: "9.9.9.9".to_string(),
             server_port: 7009,
             token: "tok".to_string(),
-            subdomain: "rosson".to_string(),
+            subdomain: "myserver".to_string(),
             e2e: false,
             ..Default::default()
         })
@@ -1213,7 +1213,7 @@ fn supervisor_fails_back_to_the_primary_after_healthy_probes() {
             // The 0.45.7/0.46.2 probe-driven fail-back, end to end.
             failover: Some("legacy".to_string()),
             token: "tok".to_string(),
-            subdomain: "rosson".to_string(),
+            subdomain: "myserver".to_string(),
             e2e: false,
             ..Default::default()
         })
@@ -1259,7 +1259,7 @@ fn no_failback_probes_while_on_the_primary() {
                 RelayEndpoint { host: "127.0.0.1".to_string(), port: 9 },
             ],
             token: "tok".to_string(),
-            subdomain: "rosson".to_string(),
+            subdomain: "myserver".to_string(),
             e2e: false,
             ..Default::default()
         })
@@ -1289,7 +1289,7 @@ fn start_refuses_when_disabled_and_never_renders() {
     with_temp_home(|| {
         config::save(&TunnelConfig {
             token: "tok".to_string(),
-            subdomain: "rosson".to_string(),
+            subdomain: "myserver".to_string(),
             e2e: false,
             enabled: false,
             ..Default::default()
@@ -1331,7 +1331,7 @@ fn released_identity_cannot_rearm_connector() {
         // The planted stale backup: a fully connectable config…
         config::save(&TunnelConfig {
             token: "tok-old".to_string(),
-            subdomain: "rosson".to_string(),
+            subdomain: "myserver".to_string(),
             e2e: false,
             ..Default::default()
         })
@@ -1339,7 +1339,7 @@ fn released_identity_cannot_rearm_connector() {
         // …whose identity was RELEASED on this device.
         super::super::unpair::save(&super::super::unpair::UnpairTombstone {
             released_at: "2026-07-12T00:00:00+00:00".to_string(),
-            subdomain: "rosson".to_string(),
+            subdomain: "myserver".to_string(),
             device_id: None,
             token_sha256: super::super::unpair::token_fingerprint("tok-old"),
             upstream_reported: true,
@@ -1360,7 +1360,7 @@ fn released_identity_cannot_rearm_connector() {
         // A FRESH identity (normal re-pair) passes the gate and starts.
         config::save(&TunnelConfig {
             token: "tok-new".to_string(),
-            subdomain: "rosson".to_string(),
+            subdomain: "myserver".to_string(),
             e2e: false,
             ..Default::default()
         })
@@ -1383,7 +1383,7 @@ fn supervisor_stops_respawning_after_on_disk_disable() {
     with_temp_home(|| {
         config::save(&TunnelConfig {
             token: "tok".to_string(),
-            subdomain: "rosson".to_string(),
+            subdomain: "myserver".to_string(),
             e2e: false,
             ..Default::default()
         })
@@ -1421,7 +1421,7 @@ fn supervisor_stops_respawning_after_on_disk_disable() {
 #[test]
 fn proxy_registration_tracks_only_the_current_run() {
     let reg = ProxyRegistration::new(&TunnelConfig {
-        subdomain: "rosson".to_string(), confirmed_label: Some("rosson".to_string()),
+        subdomain: "myserver".to_string(), confirmed_label: Some("myserver".to_string()),
         ..Default::default()
     });
     assert!(!reg.is_registered(), "never spawned");
@@ -1432,28 +1432,28 @@ fn proxy_registration_tracks_only_the_current_run() {
     assert!(frpc_login_count() > logins, "a login moves the login count (Sew TURN DNS retry)");
     reg.observe_line(r1, "[I] [proxy_wrapper.go:204] [x] [k2so-other] start proxy success");
     assert!(!reg.is_registered(), "another proxy's success does not count");
-    reg.observe_line(r1, "[I] [proxy_wrapper.go:204] [x] [k2so-rosson2] start proxy success");
+    reg.observe_line(r1, "[I] [proxy_wrapper.go:204] [x] [k2so-myserver2] start proxy success");
     assert!(!reg.is_registered(), "a longer name sharing the prefix does not count");
-    reg.observe_line(r1, "[I] [proxy_wrapper.go:204] [x] [k2so-rosson] start proxy success");
+    reg.observe_line(r1, "[I] [proxy_wrapper.go:204] [x] [k2so-myserver] start proxy success");
     assert!(reg.is_registered());
     // A later refusal for our proxy (re-login, name taken) clears it.
-    reg.observe_line(r1, "[W] [proxy_wrapper.go:180] [x] [k2so-rosson] start error: proxy [k2so-rosson] already exists");
+    reg.observe_line(r1, "[W] [proxy_wrapper.go:180] [x] [k2so-myserver] start error: proxy [k2so-myserver] already exists");
     assert!(!reg.is_registered());
-    reg.observe_line(r1, "[I] [proxy_wrapper.go:204] [x] [k2so-rosson] start proxy success");
+    reg.observe_line(r1, "[I] [proxy_wrapper.go:204] [x] [k2so-myserver] start proxy success");
     assert!(reg.is_registered());
     // A respawn clears it; the previous child's late output is ignored.
     let r2 = reg.begin_run();
     assert!(!reg.is_registered(), "a new run starts unregistered");
-    reg.observe_line(r1, "[I] [proxy_wrapper.go:204] [x] [k2so-rosson] start proxy success");
+    reg.observe_line(r1, "[I] [proxy_wrapper.go:204] [x] [k2so-myserver] start proxy success");
     assert!(!reg.is_registered(), "a stale run's success must not count");
-    reg.observe_line(r2, "[I] [proxy_wrapper.go:204] [x] [k2so-rosson] start proxy success");
+    reg.observe_line(r2, "[I] [proxy_wrapper.go:204] [x] [k2so-myserver] start proxy success");
     assert!(reg.is_registered());
 }
 
 #[test]
 fn a_dead_runs_late_error_line_does_not_mark_a_healthy_run() {
     let reg = Arc::new(ProxyRegistration::new(&TunnelConfig {
-        subdomain: "rosson".to_string(), confirmed_label: Some("rosson".to_string()),
+        subdomain: "myserver".to_string(), confirmed_label: Some("myserver".to_string()),
         ..Default::default()
     }));
     let health = FrpcHealth::new();
@@ -1477,7 +1477,7 @@ fn a_dead_runs_late_error_line_does_not_mark_a_healthy_run() {
 #[test]
 fn the_registration_clears_when_the_frps_session_is_lost() {
     // Real frp 0.61 lines (from a K2 box's frpc.log, ANSI colour kept).
-    const OK: &str = "\u{1b}[0m\u{1b}[1;34m2026-06-03 16:20:11.804 [I] [client/control.go:165] [a7c3215c5a5056eb] [k2so-rosson] start proxy success";
+    const OK: &str = "\u{1b}[0m\u{1b}[1;34m2026-06-03 16:20:11.804 [I] [client/control.go:165] [a7c3215c5a5056eb] [k2so-myserver] start proxy success";
     let lost = [
         "\u{1b}[0m\u{1b}[1;33m2026-06-03 22:06:31.021 [W] [client/service.go:319] [c8e85694758a289f] connect to server error: dial tcp 178.156.232.105:7000: connect: network is unreachable",
         "\u{1b}[0m\u{1b}[1;34m2026-06-03 17:19:51.768 [I] [client/service.go:308] [b3b887f43fa3967e] try to connect to server...",
@@ -1489,7 +1489,7 @@ fn the_registration_clears_when_the_frps_session_is_lost() {
     ];
     for line in lost {
         let reg = ProxyRegistration::new(&TunnelConfig {
-            subdomain: "rosson".to_string(), confirmed_label: Some("rosson".to_string()),
+            subdomain: "myserver".to_string(), confirmed_label: Some("myserver".to_string()),
             ..Default::default()
         });
         let run = reg.begin_run();
@@ -1519,18 +1519,18 @@ fn a_respawn_clears_the_proxy_registration() {
                 "#!/bin/sh\n\
                      n=$(cat '{c}' 2>/dev/null || echo 0); n=$((n+1)); echo $n > '{c}'\n\
                      if [ \"$n\" = 1 ]; then\n\
-                     \techo '[I] [proxy_wrapper.go:204] [x] [k2so-rosson] start proxy success'\n\
+                     \techo '[I] [proxy_wrapper.go:204] [x] [k2so-myserver] start proxy success'\n\
                      \tsleep 1\n\
                      \texit 1\n\
                      fi\n\
-                     echo '[W] [proxy_wrapper.go:180] [x] [k2so-rosson] start error: proxy [k2so-rosson] already exists'\n\
+                     echo '[W] [proxy_wrapper.go:180] [x] [k2so-myserver] start error: proxy [k2so-myserver] already exists'\n\
                      exec sleep 60\n",
                 c = counter.display()
             ),
         );
         config::save(&TunnelConfig {
             token: "tok".to_string(),
-            subdomain: "rosson".to_string(),
+            subdomain: "myserver".to_string(),
             e2e: false,
             ..Default::default()
         })
@@ -1606,7 +1606,7 @@ fn supervisor_rerenders_a_deleted_config_and_status_reports_a_crash_loop() {
                      fi\n\
                      grep -q 'token = \"tok\"' \"$cfg\" || {{ echo '[E] bad config' >&2; exit 1; }}\n\
                      echo started >> '{s}'\n\
-                     echo '[I] [proxy_manager.go:173] [x] [k2so-rosson] start proxy success'\n\
+                     echo '[I] [proxy_manager.go:173] [x] [k2so-myserver] start proxy success'\n\
                      while [ -f \"$cfg\" ] || [ -f '{h}' ]; do sleep 0.1; done\n\
                      echo '[E] config vanished' >&2\n\
                      exit 1\n",
@@ -1620,7 +1620,7 @@ fn supervisor_rerenders_a_deleted_config_and_status_reports_a_crash_loop() {
         };
         config::save(&TunnelConfig {
             token: "tok".to_string(),
-            subdomain: "rosson".to_string(),
+            subdomain: "myserver".to_string(),
             e2e: false,
             ..Default::default()
         })
@@ -1829,7 +1829,7 @@ fn solo_stop_kills_long_lived_supervised_child() {
 
         config::save(&TunnelConfig {
             token: "tok".to_string(),
-            subdomain: "rosson".to_string(),
+            subdomain: "myserver".to_string(),
             e2e: false,
             ..Default::default()
         })
@@ -1927,7 +1927,7 @@ fn start_path_b_tunnel(names: Vec<String>) -> PathBTunnel {
         server_addr: "9.9.9.9".to_string(),
         server_port: 7009,
         token: "tok".to_string(),
-        subdomain: "rosson".to_string(),
+        subdomain: "myserver".to_string(),
         e2e: true,
         ..Default::default()
     })
@@ -2030,7 +2030,7 @@ fn registering_frpc(dir: &Path) -> PathBuf {
     write_stub(
         &script,
         "#!/bin/sh\n\
-             echo '[I] [proxy_wrapper.go:204] [x] [k2so-rosson] start proxy success'\n\
+             echo '[I] [proxy_wrapper.go:204] [x] [k2so-myserver] start proxy success'\n\
              while :; do sleep 1; done\n",
     );
     script
@@ -2062,7 +2062,7 @@ fn a_restarted_daemon_adopts_the_running_frpc() {
         let script = registering_frpc(&dir);
         config::save(&TunnelConfig {
             token: "tok".to_string(),
-            subdomain: "rosson".to_string(),
+            subdomain: "myserver".to_string(),
             e2e: false,
             ..Default::default()
         })
@@ -2126,7 +2126,7 @@ fn a_changed_config_is_not_adopted() {
         let script = registering_frpc(&dir);
         config::save(&TunnelConfig {
             token: "tok".to_string(),
-            subdomain: "rosson".to_string(),
+            subdomain: "myserver".to_string(),
             e2e: false,
             ..Default::default()
         })
@@ -2139,7 +2139,7 @@ fn a_changed_config_is_not_adopted() {
         // The ingress seam is first-write-wins, so move the port by
         // editing what the rendered config must match: a different
         // subdomain renders a different proxy name.
-        config::update(|c| c.subdomain = "rosson2".to_string()).expect("edit config");
+        config::update(|c| c.subdomain = "myserver2".to_string()).expect("edit config");
         start(None, 57839, &FrpcBinary::Explicit(script.clone())).expect("fresh start");
         let new = frpc_proc::read_pid_record(&frpc_config_path()).expect("record").pid;
         assert_ne!(new, old, "a changed config must spawn a fresh frpc");
@@ -2176,7 +2176,7 @@ fn supervisor_rotation_keeps_frozen_local_port() {
             // Rotation-timing independent of the DNS gate.
             failover: Some("legacy".to_string()),
             token: "tok".to_string(),
-            subdomain: "rosson".to_string(),
+            subdomain: "myserver".to_string(),
             e2e: false,
             ..Default::default()
         })
@@ -2351,8 +2351,8 @@ fn local_port_reachable_true_for_open_listener() {
 fn spec_example_toml_has_the_proxy_shape() {
     let cfg = TunnelConfig {
         token: "REDACTED".to_string(),
-        subdomain: "rosson".to_string(),
-        local_port: Some(57839), confirmed_label: Some("rosson".to_string()),
+        subdomain: "myserver".to_string(),
+        local_port: Some(57839), confirmed_label: Some("myserver".to_string()),
         ..Default::default()
     };
     let toml = super::super::render::render_frpc_toml(&cfg, 57839, false);
@@ -2360,11 +2360,11 @@ fn spec_example_toml_has_the_proxy_shape() {
     let proxy = toml.split("[[proxies]]\n").nth(1).expect("one proxy section");
     assert_eq!(
         proxy,
-        "name = \"k2so-rosson\"\n\
+        "name = \"k2so-myserver\"\n\
              type = \"http\"\n\
              localIP = \"127.0.0.1\"\n\
              localPort = 57839\n\
-             subdomain = \"rosson\"\n"
+             subdomain = \"myserver\"\n"
     );
     assert!(toml.contains("[metadatas]\ntoken = \"REDACTED\"\n"), "{toml}");
 }
@@ -2377,7 +2377,7 @@ fn spec_example_toml_has_the_proxy_shape() {
 #[test]
 #[ignore = "spawns a real frpc against the live K2 Connect server"]
 fn live_start_stop_roundtrip() {
-    let st = start(Some("rosson".to_string()), 57839, &FrpcBinary::Auto)
+    let st = start(Some("myserver".to_string()), 57839, &FrpcBinary::Auto)
         .expect("start live tunnel");
     assert!(st.running);
     std::thread::sleep(Duration::from_secs(2));
@@ -2404,12 +2404,12 @@ fn status_shows_the_names_with_and_without_a_list() {
 
         // No list: the built name.
         let st = start(None, 57839, &FrpcBinary::Explicit(true_bin())).expect("start");
-        assert_eq!(st.public_url.as_deref(), Some("https://rosson.k2.dev"));
-        assert_eq!(st.names, vec!["rosson.k2.dev".to_string()]);
+        assert_eq!(st.public_url.as_deref(), Some("https://myserver.k2.dev"));
+        assert_eq!(st.names, vec!["myserver.k2.dev".to_string()]);
         assert_eq!(st.names_mode, "off");
         assert_eq!(st.primary_zone, None);
         let v = serde_json::to_value(status()).expect("status JSON");
-        assert_eq!(v["names"], serde_json::json!(["rosson.k2.dev"]), "{v}");
+        assert_eq!(v["names"], serde_json::json!(["myserver.k2.dev"]), "{v}");
         assert_eq!(v["names_mode"], "off", "{v}");
         assert!(v["primary_zone"].is_null() && v.get("primary_zone").is_some(), "null with no list: {v}");
         stop("test").expect("stop");
@@ -2422,14 +2422,14 @@ fn status_shows_the_names_with_and_without_a_list() {
 
         // A list whose primary zone is not k2.dev: on by itself, the list's
         // names primary first.
-        let body = r#"{"names":[{"zone":"k2.dev","fqdn":"rosson.k2.dev","features":{"e2e":true}},{"zone":"partner.example","fqdn":"rosson.partner.example","features":{"e2e":true}}],"primaryZone":"partner.example","namesVersion":2,"namesStatus":"ok"}"#;
+        let body = r#"{"names":[{"zone":"k2.dev","fqdn":"myserver.k2.dev","features":{"e2e":true}},{"zone":"partner.example","fqdn":"myserver.partner.example","features":{"e2e":true}}],"primaryZone":"partner.example","namesVersion":2,"namesStatus":"ok"}"#;
         let wire: names::WireNames = serde_json::from_str(body).expect("a names block");
         assert_eq!(names::apply(&names::parse(&wire), &cfg), names::ApplyOutcome::Replaced);
         let st = start(None, 57839, &FrpcBinary::Explicit(true_bin())).expect("start again");
-        assert_eq!(st.public_url.as_deref(), Some("https://rosson.partner.example"));
+        assert_eq!(st.public_url.as_deref(), Some("https://myserver.partner.example"));
         assert_eq!(
             st.names,
-            vec!["rosson.partner.example".to_string(), "rosson.k2.dev".to_string()]
+            vec!["myserver.partner.example".to_string(), "myserver.k2.dev".to_string()]
         );
         assert_eq!(st.names_mode, "on");
         assert_eq!(st.primary_zone.as_deref(), Some("partner.example"));

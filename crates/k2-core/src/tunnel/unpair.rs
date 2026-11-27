@@ -644,7 +644,7 @@ mod tests {
             assert_eq!(load().expect("no tombstone yet"), None);
             let t = UnpairTombstone {
                 released_at: "2026-07-12T00:00:00+00:00".to_string(),
-                subdomain: "rosson".to_string(),
+                subdomain: "myserver".to_string(),
                 device_id: Some("dev-abc".to_string()),
                 token_sha256: token_fingerprint("tok"),
                 upstream_reported: false,
@@ -673,7 +673,7 @@ mod tests {
         with_temp_home(|| {
             save(&UnpairTombstone {
                 released_at: "2026-07-12T00:00:00+00:00".to_string(),
-                subdomain: "rosson".to_string(),
+                subdomain: "myserver".to_string(),
                 device_id: Some("dev-old".to_string()),
                 token_sha256: token_fingerprint("tok-old"),
                 upstream_reported: true,
@@ -685,7 +685,7 @@ mod tests {
             // The released bearer (a planted stale backup) is recognized.
             let planted = TunnelConfig {
                 token: "tok-old".to_string(),
-                subdomain: "rosson".to_string(),
+                subdomain: "myserver".to_string(),
                 ..Default::default()
             };
             assert!(identity_released(&planted).is_some(), "released token must match");
@@ -704,7 +704,7 @@ mod tests {
             let fresh = TunnelConfig {
                 token: "tok-new".to_string(),
                 device_id: Some("dev-new".to_string()),
-                subdomain: "rosson".to_string(),
+                subdomain: "myserver".to_string(),
                 ..Default::default()
             };
             assert!(identity_released(&fresh).is_none(), "fresh identity must pass");
@@ -811,10 +811,10 @@ mod tests {
     }
 
     /// frps accepted the proxy (frp's log shape: `[<proxy>] start proxy success`).
-    const PROXY_OK: &str = "[I] [proxy/proxy_wrapper.go:204] [0a1b2c3d] [k2so-rosson] start proxy success";
+    const PROXY_OK: &str = "[I] [proxy/proxy_wrapper.go:204] [0a1b2c3d] [k2so-myserver] start proxy success";
     /// frps refused it: another device registered the name first.
     const PROXY_TAKEN: &str =
-        "[W] [proxy/proxy_wrapper.go:180] [0a1b2c3d] [k2so-rosson] start error: proxy [k2so-rosson] already exists";
+        "[W] [proxy/proxy_wrapper.go:180] [0a1b2c3d] [k2so-myserver] start error: proxy [k2so-myserver] already exists";
 
     /// A fake `frpc` (named so, so `stop()`'s pattern reap matches it) that
     /// prints `line` once and then stays up.
@@ -855,7 +855,7 @@ mod tests {
     fn live_identity() -> TunnelConfig {
         TunnelConfig {
             token: "tok-live".to_string(),
-            subdomain: "rosson".to_string(),
+            subdomain: "myserver".to_string(),
             device_id: Some("dev-abc".to_string()),
             ..Default::default()
         }
@@ -872,7 +872,7 @@ mod tests {
             start_connected(live_identity());
 
             let report = perform_release().expect("release");
-            assert_eq!(report.subdomain, "rosson");
+            assert_eq!(report.subdomain, "myserver");
             assert!(report.upstream_reported, "the holder's release must be reported");
             assert!(!report.local_only && !report.queued && !report.already_released);
             assert_eq!(cp.hits(), 1, "exactly one POST /tunnel/release");
@@ -892,7 +892,7 @@ mod tests {
             // Wire contract: releasedAt is the tombstone's release time.
             let bodies = cp.bodies();
             assert_eq!(bodies.len(), 1, "{bodies:?}");
-            assert_eq!(bodies[0]["subdomain"], "rosson");
+            assert_eq!(bodies[0]["subdomain"], "myserver");
             assert_eq!(bodies[0]["deviceId"], "dev-abc");
             let sent = bodies[0]["releasedAt"]
                 .as_str()
@@ -1106,7 +1106,7 @@ mod tests {
     fn queued_holder_tombstone(token: &str) -> UnpairTombstone {
         UnpairTombstone {
             released_at: "2026-07-12T00:00:00+00:00".to_string(),
-            subdomain: "rosson".to_string(),
+            subdomain: "myserver".to_string(),
             device_id: Some("dev-abc".to_string()),
             token_sha256: token_fingerprint(token),
             upstream_reported: false,
@@ -1171,7 +1171,7 @@ mod tests {
             assert_eq!(replay_pending().expect("no tombstone"), ReplayOutcome::Nothing);
             save(&UnpairTombstone {
                 released_at: "2026-07-12T00:00:00+00:00".to_string(),
-                subdomain: "rosson".to_string(),
+                subdomain: "myserver".to_string(),
                 token_sha256: token_fingerprint("tok"),
                 upstream_reported: true,
                 holder_at_release: true,
@@ -1232,7 +1232,7 @@ mod tests {
             let req = srv.join().expect("fake relay thread");
             assert!(req.starts_with("POST /tunnel/release "), "wire contract\n{req}");
             assert!(req.contains("Bearer tok-q"), "{req}");
-            assert!(req.contains("\"subdomain\":\"rosson\""), "{req}");
+            assert!(req.contains("\"subdomain\":\"myserver\""), "{req}");
             assert!(req.contains("\"deviceId\":\"dev-abc\""), "the holder check needs the device id\n{req}");
             // A replay reports the time of the RELEASE, not of the replay.
             assert!(

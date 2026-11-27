@@ -187,9 +187,9 @@ mod tests {
     fn classifier_ignores_healthy_and_traffic_lines() {
         let healthy = [
             "2026/07/11 10:00:00 [I] [service.go:299] login to server success, get run id [abc123], server udp port [0]",
-            "2026/07/11 10:00:01 [I] [control.go:181] [k2so-rosson] start proxy success",
-            "2026/07/11 10:00:02 [I] [proxy_manager.go:150] proxy added: [k2so-rosson]",
-            "2026/07/11 10:00:03 [I] [proxy.go:204] [k2so-rosson] get a new work connection: [203.0.113.9:51442]",
+            "2026/07/11 10:00:01 [I] [control.go:181] [k2so-myserver] start proxy success",
+            "2026/07/11 10:00:02 [I] [proxy_manager.go:150] proxy added: [k2so-myserver]",
+            "2026/07/11 10:00:03 [I] [proxy.go:204] [k2so-myserver] get a new work connection: [203.0.113.9:51442]",
             "2026/07/11 10:00:04 [I] [service.go:250] start frpc service for config file [/Users/x/.k2/frpc.toml]",
             "",
         ];
@@ -207,11 +207,11 @@ mod tests {
             "[I] [service.go:299] login to server success, get run id [abc]"
         ));
         assert!(frpc_line_signals_recovery(
-            "[I] [control.go:181] [k2so-rosson] start proxy success"
+            "[I] [control.go:181] [k2so-myserver] start proxy success"
         ));
         // Adjacent-but-different lines must not read as recovery.
         assert!(!frpc_line_signals_recovery(
-            "[I] [proxy_manager.go:150] proxy added: [k2so-rosson]"
+            "[I] [proxy_manager.go:150] proxy added: [k2so-myserver]"
         ));
         assert!(!frpc_line_signals_recovery(""));
     }
@@ -232,8 +232,8 @@ mod tests {
 
     const ERR: &str = "[W] [service.go:132] connect to server error: dial tcp: i/o timeout";
     const OK_LOGIN: &str = "[I] [service.go:299] login to server success, get run id [x]";
-    const OK_PROXY: &str = "[I] [control.go:181] [k2so-rosson] start proxy success";
-    const NOISE: &str = "[I] [proxy.go:204] [k2so-rosson] get a new work connection: [1.2.3.4:5]";
+    const OK_PROXY: &str = "[I] [control.go:181] [k2so-myserver] start proxy success";
+    const NOISE: &str = "[I] [proxy.go:204] [k2so-myserver] get a new work connection: [1.2.3.4:5]";
 
     #[test]
     fn streak_of_three_errors_in_window_declares_dead_exactly_at_threshold() {

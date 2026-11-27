@@ -376,7 +376,7 @@ mod tests {
             config::save(&TunnelConfig {
                 server_addr: "178.156.232.105".to_string(),
                 token: "tok".to_string(),
-                subdomain: "rosson".to_string(),
+                subdomain: "myserver".to_string(),
                 e2e: false,
                 ..Default::default()
             })
@@ -398,7 +398,7 @@ mod tests {
         // POSTing its usual body must parse with relays = None, which
         // set_config maps to "change NOTHING" about the stored list.
         let upd: TunnelConfigUpdate =
-            serde_json::from_str(r#"{"subdomain":"rosson","token":"tok"}"#)
+            serde_json::from_str(r#"{"subdomain":"myserver","token":"tok"}"#)
                 .expect("parse legacy update body");
         assert!(upd.relays.is_none(), "absent relays must deserialize None");
     }
@@ -427,7 +427,7 @@ mod tests {
             let list = vec![ep("10.0.0.1", 7000), ep("10.0.0.2", 7000)];
             let view = set_config(TunnelConfigUpdate {
                 relays: Some(list.clone()),
-                subdomain: Some("rosson".to_string()),
+                subdomain: Some("myserver".to_string()),
                 token: Some("tok".to_string()),
                 ..Default::default()
             })
@@ -450,16 +450,16 @@ mod tests {
             config::save(&TunnelConfig {
                 relays: list.clone(),
                 token: "tok".to_string(),
-                subdomain: "rosson".to_string(),
+                subdomain: "myserver".to_string(),
                 ..Default::default()
             })
             .expect("seed multi-relay config");
             let view = set_config(TunnelConfigUpdate {
-                subdomain: Some("rosson2".to_string()),
+                subdomain: Some("myserver2".to_string()),
                 ..Default::default()
             })
             .expect("relays-less update");
-            assert_eq!(view.subdomain, "rosson2", "the update itself applied");
+            assert_eq!(view.subdomain, "myserver2", "the update itself applied");
             assert_eq!(
                 config::load().expect("load").relays,
                 list,
@@ -476,7 +476,7 @@ mod tests {
                 server_port: 7009,
                 relays: vec![ep("10.0.0.1", 7000), ep("10.0.0.2", 7000)],
                 token: "tok".to_string(),
-                subdomain: "rosson".to_string(),
+                subdomain: "myserver".to_string(),
                 ..Default::default()
             })
             .expect("seed multi-relay config");
@@ -505,7 +505,7 @@ mod tests {
             // JSON shape it always did.
             config::save(&TunnelConfig {
                 token: "tok".to_string(),
-                subdomain: "rosson".to_string(),
+                subdomain: "myserver".to_string(),
                 ..Default::default()
             })
             .expect("seed legacy config");

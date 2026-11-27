@@ -159,7 +159,7 @@ pub fn renewal_mode() -> RenewalMode {
 /// renewal loop free of config re-reads on the hot path.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LeaseTarget {
-    /// The subdomain label being held, e.g. `rosson`.
+    /// The subdomain label being held, e.g. `myserver`.
     pub label: String,
     /// Stable per-install device id — MUST match the id the renderer used
     /// for its one-shot claim so the renewal continues the SAME lease
@@ -693,7 +693,7 @@ mod tests {
         // → still no target.
         let cfg = TunnelConfig {
             token: "tok".to_string(),
-            subdomain: "rosson".to_string(),
+            subdomain: "myserver".to_string(),
             ..Default::default()
         };
         assert_eq!(LeaseTarget::from_config(&cfg), None);
@@ -703,13 +703,13 @@ mod tests {
     fn lease_target_built_when_label_and_device_present() {
         let cfg = TunnelConfig {
             token: "tok".to_string(),
-            subdomain: "  rosson  ".to_string(),
+            subdomain: "  myserver  ".to_string(),
             device_id: Some("dev-123".to_string()),
             device_label: Some("MacIntel".to_string()),
             ..Default::default()
         };
         let target = LeaseTarget::from_config(&cfg).expect("target should build");
-        assert_eq!(target.label, "rosson", "label must be trimmed");
+        assert_eq!(target.label, "myserver", "label must be trimmed");
         assert_eq!(target.device_id, "dev-123");
         assert_eq!(target.device_label.as_deref(), Some("MacIntel"));
     }
@@ -717,7 +717,7 @@ mod tests {
     #[test]
     fn lease_target_drops_blank_device_label() {
         let cfg = TunnelConfig {
-            subdomain: "rosson".to_string(),
+            subdomain: "myserver".to_string(),
             device_id: Some("dev-123".to_string()),
             device_label: Some("   ".to_string()),
             ..Default::default()
@@ -735,11 +735,11 @@ mod tests {
     fn resolves_current_renderer_blob() {
         // The EXACT shape the renderer persists (`saveAccountSession` in
         // K2ConnectSection.tsx): JSON.stringify({ refreshToken, email }).
-        let blob = r#"{"refreshToken":"rt-blob-1","email":"rosson@k2.dev"}"#;
+        let blob = r#"{"refreshToken":"rt-blob-1","email":"myserver@k2.dev"}"#;
         let sess = resolve_account_session(Some(blob), None)
             .expect("current-layout blob must resolve");
         assert_eq!(sess.refresh_token, "rt-blob-1");
-        assert_eq!(sess.email.as_deref(), Some("rosson@k2.dev"));
+        assert_eq!(sess.email.as_deref(), Some("myserver@k2.dev"));
     }
 
     #[test]
@@ -808,7 +808,7 @@ mod tests {
         // `refreshToken` a non-empty string, `email` always a string.
         let sess = AccountSession {
             refresh_token: "rt-rotated".to_string(),
-            email: Some("rosson@k2.dev".to_string()),
+            email: Some("myserver@k2.dev".to_string()),
         };
         let json = session_blob_json(&sess);
         assert_eq!(

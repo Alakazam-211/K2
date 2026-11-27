@@ -579,7 +579,7 @@ mod tests {
     /// the same common name and SANs, from the shared helper.
     #[test]
     fn the_platform_csr_params_are_unchanged() {
-        let p = super::super::tls::csr_params_for(&format!("rosson.{P}"), &super::super::tls::sans_for("rosson"))
+        let p = super::super::tls::csr_params_for(&format!("myserver.{P}"), &super::super::tls::sans_for("myserver"))
             .unwrap();
         let cn: Vec<String> = p
             .distinguished_name
@@ -589,7 +589,7 @@ mod tests {
                 other => panic!("{other:?}"),
             })
             .collect();
-        assert_eq!(cn, vec![format!("rosson.{P}")]);
+        assert_eq!(cn, vec![format!("myserver.{P}")]);
         assert_eq!(p.subject_alt_names.len(), 2);
     }
 

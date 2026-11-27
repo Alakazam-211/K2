@@ -4,7 +4,7 @@
 //! frpc) and `k2voice-<label>` (the voice lane), where `<label>` is the
 //! token's label as the control plane confirms it. `tunnel.json`'s
 //! `subdomain` is the REQUESTED label: advisory input that can be stale
-//! (`rosson` after a move), odd (`rosson.k2.dev`, `staging.rosson`, `Rosson`)
+//! (`myserver` after a move), odd (`myserver.k2.dev`, `staging.myserver`, `MyServer`)
 //! or empty. It still goes to the relay as the requested `subdomain`, but
 //! it never names a proxy.
 //!
@@ -205,10 +205,10 @@ mod tests {
 
     #[test]
     fn labels_are_single_lowercase_k2dev_labels() {
-        for ok in ["rosson", "rig1-mac", "a", "x9"] {
+        for ok in ["myserver", "rig1-mac", "a", "x9"] {
             assert!(label_ok(ok), "{ok}");
         }
-        for bad in ["", "Rosson", "rosson.k2.dev", "staging.rosson", "-a", "a-", "a_b", &"a".repeat(64)] {
+        for bad in ["", "MyServer", "myserver.k2.dev", "staging.myserver", "-a", "a-", "a_b", &"a".repeat(64)] {
             assert!(!label_ok(bad), "{bad}");
         }
     }
@@ -236,17 +236,17 @@ mod tests {
     #[test]
     fn the_voice_label_is_always_a_confirmed_one() {
         with_temp_home(|| {
-            let mut cfg = TunnelConfig { token: "tok-v".into(), subdomain: "staging.rosson".into(), ..Default::default() };
+            let mut cfg = TunnelConfig { token: "tok-v".into(), subdomain: "staging.myserver".into(), ..Default::default() };
             assert_eq!(voice_label(&cfg), None, "the request never counts");
             *TEST_SOURCE.lock().unwrap() = Some(|_| Err("the fake control plane is unreachable".into()));
             assert_eq!(voice_label_or_ask(&cfg), None);
-            *TEST_SOURCE.lock().unwrap() = Some(|_| Ok("rosson".into()));
-            assert_eq!(voice_label_or_ask(&cfg).as_deref(), Some("rosson"));
-            assert_eq!(voice_label(&cfg).as_deref(), Some("rosson"), "from the cache now");
+            *TEST_SOURCE.lock().unwrap() = Some(|_| Ok("myserver".into()));
+            assert_eq!(voice_label_or_ask(&cfg).as_deref(), Some("myserver"));
+            assert_eq!(voice_label(&cfg).as_deref(), Some("myserver"), "from the cache now");
             cfg.confirmed_label = Some("box2".into());
             assert_eq!(voice_label(&cfg).as_deref(), Some("box2"), "what the connector resolved comes first");
             cfg.confirmed_label = Some("Not.A.Label".into());
-            assert_eq!(voice_label(&cfg).as_deref(), Some("rosson"));
+            assert_eq!(voice_label(&cfg).as_deref(), Some("myserver"));
         });
     }
 
@@ -254,13 +254,13 @@ mod tests {
     fn the_cache_is_per_token_and_never_holds_the_token() {
         with_temp_home(|| {
             assert_eq!(cached("tok-a"), None);
-            remember("tok-a", "rosson");
-            assert_eq!(cached("tok-a").as_deref(), Some("rosson"));
+            remember("tok-a", "myserver");
+            assert_eq!(cached("tok-a").as_deref(), Some("myserver"));
             assert_eq!(cached("tok-b"), None, "another token has no confirmation");
             let raw = std::fs::read_to_string(cache_path()).unwrap();
             assert!(!raw.contains("tok-a"), "{raw}");
             remember("tok-a", "Bad.Label");
-            assert_eq!(cached("tok-a").as_deref(), Some("rosson"), "an invalid label is never recorded");
+            assert_eq!(cached("tok-a").as_deref(), Some("myserver"), "an invalid label is never recorded");
             #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt;

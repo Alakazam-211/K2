@@ -13,7 +13,7 @@
 //!   "server_addr": "relay.k2.dev",
 //!   "server_port": 7000,
 //!   "token": "<k2so-bearer>",
-//!   "subdomain": "rosson",
+//!   "subdomain": "myserver",
 //!   "local_port": 57839,
 //!   "auto_start": false
 //! }
@@ -880,7 +880,7 @@ mod tests {
         // A pre-auto_start tunnel.json (no field) must deserialize with
         // auto_start = false — never silently auto-dial after an upgrade.
         let cfg: TunnelConfig =
-            serde_json::from_str(r#"{"token":"tok","subdomain":"rosson"}"#)
+            serde_json::from_str(r#"{"token":"tok","subdomain":"myserver"}"#)
                 .expect("parse legacy config");
         assert!(!cfg.auto_start);
         assert_eq!(cfg.token, "tok");
@@ -898,8 +898,8 @@ mod tests {
     fn public_url_uses_k2_dev_zone() {
         let mut cfg = TunnelConfig::default();
         assert_eq!(cfg.public_url(), None, "no subdomain -> no predicted URL");
-        cfg.subdomain = "rosson".to_string();
-        assert_eq!(cfg.public_url().unwrap(), "https://rosson.k2.dev");
+        cfg.subdomain = "myserver".to_string();
+        assert_eq!(cfg.public_url().unwrap(), "https://myserver.k2.dev");
     }
 
     #[test]
@@ -921,7 +921,7 @@ mod tests {
                     RelayEndpoint { host: "5.6.7.8".to_string(), port: 7000 },
                 ],
                 token: "tok_secret".to_string(),
-                subdomain: "rosson".to_string(),
+                subdomain: "myserver".to_string(),
                 local_port: Some(57839),
                 auto_start: true,
                 device_id: Some("dev-abc".to_string()),
@@ -994,7 +994,7 @@ mod tests {
         // e2e=true — an existing user upgrades into E2E without touching
         // anything (default-on; they never have to turn it on).
         let cfg: TunnelConfig =
-            serde_json::from_str(r#"{"token":"tok","subdomain":"rosson"}"#)
+            serde_json::from_str(r#"{"token":"tok","subdomain":"myserver"}"#)
                 .expect("parse legacy config");
         assert!(cfg.e2e, "absent e2e field must deserialize true (default-on)");
     }
@@ -1005,7 +1005,7 @@ mod tests {
         // plaintext/terminating path. The explicit false must survive
         // deserialization (not be coerced back to the default).
         let cfg: TunnelConfig =
-            serde_json::from_str(r#"{"token":"tok","subdomain":"rosson","e2e":false}"#)
+            serde_json::from_str(r#"{"token":"tok","subdomain":"myserver","e2e":false}"#)
                 .expect("parse opt-out config");
         assert!(!cfg.e2e, "explicit e2e:false must deserialize false (opt-out)");
     }
@@ -1101,7 +1101,7 @@ mod tests {
         // UNCHANGED — and the effective relay list must be exactly the
         // legacy server_addr/server_port pair.
         let cfg: TunnelConfig = serde_json::from_str(
-            r#"{"server_addr":"1.2.3.4","server_port":7001,"token":"tok","subdomain":"rosson"}"#,
+            r#"{"server_addr":"1.2.3.4","server_port":7001,"token":"tok","subdomain":"myserver"}"#,
         )
         .expect("parse legacy single-endpoint config");
         assert!(cfg.relays.is_empty(), "absent relays field must stay empty");
@@ -1119,7 +1119,7 @@ mod tests {
         let cfg: TunnelConfig = serde_json::from_str(
             r#"{
                 "token": "tok",
-                "subdomain": "rosson",
+                "subdomain": "myserver",
                 "relays": [
                     {"host": "10.0.0.1", "port": 7001},
                     {"host": "10.0.0.2"}
@@ -1159,7 +1159,7 @@ mod tests {
         with_temp_home(|| {
             save(&TunnelConfig {
                 token: "tok".to_string(),
-                subdomain: "rosson".to_string(),
+                subdomain: "myserver".to_string(),
                 ..Default::default()
             })
             .expect("save legacy-shaped config");
@@ -1180,7 +1180,7 @@ mod tests {
                     RelayEndpoint { host: "10.0.0.2".to_string(), port: 7000 },
                 ],
                 token: "tok".to_string(),
-                subdomain: "rosson".to_string(),
+                subdomain: "myserver".to_string(),
                 ..Default::default()
             };
             save(&cfg).expect("save");
@@ -1196,7 +1196,7 @@ mod tests {
         // every pre-PRD tunnel.json (no field) keeps working untouched.
         assert!(TunnelConfig::default().enabled, "enabled must default true");
         let cfg: TunnelConfig =
-            serde_json::from_str(r#"{"token":"tok","subdomain":"rosson"}"#)
+            serde_json::from_str(r#"{"token":"tok","subdomain":"myserver"}"#)
                 .expect("parse legacy config");
         assert!(cfg.enabled, "absent enabled field must deserialize true");
     }
@@ -1209,7 +1209,7 @@ mod tests {
         with_temp_home(|| {
             save(&TunnelConfig {
                 token: "tok".to_string(),
-                subdomain: "rosson".to_string(),
+                subdomain: "myserver".to_string(),
                 enabled: false,
                 ..Default::default()
             })
@@ -1236,7 +1236,7 @@ mod tests {
         with_temp_home(|| {
             save(&TunnelConfig {
                 token: "tok".to_string(),
-                subdomain: "rosson".to_string(),
+                subdomain: "myserver".to_string(),
                 ..Default::default()
             })
             .expect("save enabled config");
@@ -1256,7 +1256,7 @@ mod tests {
     fn seed_vaulted(vault: &MemTokenVault, token: &str) {
         save(&TunnelConfig {
             token: token.to_string(),
-            subdomain: "rosson".to_string(),
+            subdomain: "myserver".to_string(),
             ..Default::default()
         })
         .expect("seed");
@@ -1291,7 +1291,7 @@ mod tests {
         });
         with_temp_home(|| {
             // A plaintext-token box (never vaulted) never says "locked".
-            save(&TunnelConfig { token: String::new(), subdomain: "rosson".to_string(), ..Default::default() }).expect("save");
+            save(&TunnelConfig { token: String::new(), subdomain: "myserver".to_string(), ..Default::default() }).expect("save");
             let cfg = load().expect("load");
             assert!(cfg.token_read_error.is_none());
             assert!(on_disk().token_home.is_none());
@@ -1372,7 +1372,7 @@ mod tests {
             let vault = MemTokenVault::holding(None);
             let _v = TestTokenVault::install(vault.clone());
             seed_vaulted(&vault, "tok_kept");
-            save(&TunnelConfig { subdomain: "rosson".to_string(), ..Default::default() })
+            save(&TunnelConfig { subdomain: "myserver".to_string(), ..Default::default() })
                 .expect("save without a token");
             assert_eq!(vault.stored().as_deref(), Some("tok_kept"));
             assert_eq!(load().expect("load").token, "tok_kept");
@@ -1431,12 +1431,12 @@ mod tests {
         with_temp_home(|| {
             let cfg = update(|c| {
                 c.token = "tok_a".to_string();
-                c.subdomain = "rosson".to_string();
+                c.subdomain = "myserver".to_string();
             })
             .expect("update");
             assert_eq!(cfg.token, "tok_a");
             let reloaded = load().expect("load");
-            assert_eq!(reloaded.subdomain, "rosson");
+            assert_eq!(reloaded.subdomain, "myserver");
         });
     }
 }

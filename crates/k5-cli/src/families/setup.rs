@@ -1295,7 +1295,7 @@ impl Py {
             (none(), Value::Object(Vec::new()), Value::Array(Vec::new()));
         let perms = or(dget(d, "permissions"), &empty_dict);
         let what = if sub == Sub::Kessel {
-            "Kessel"
+            k2_client::brand::SERVER_AGENT_NAME
         } else {
             "your Chief of Staff"
         };

@@ -49,17 +49,16 @@ const NO_ANSWER: &str = concat!(
 /// `"k2 explain " + id`.
 const EXPLAIN: &str = concat!(cli_name!(), " explain ");
 
-/// The App refusal registry's rows, as `_k2_refusals_json` prints them
-/// (`cli/src/study-app-api.sh`, generated from `crates/k2-core/src/refusals`).
-const REGISTRY_SOURCE: &str = include_str!("../../../../../cli/src/study-app-api.sh");
+// The App refusal registry's rows, as `_k2_refusals_json` prints them
+// (`cli/src/study-app-api.sh`, generated from `crates/k2-core/src/refusals`),
+// with this brand's command and names in their fixes (`build.rs`,
+// `refusals`): a refused `app install` or `app deploy` prints its fix.
+include!(concat!(env!("OUT_DIR"), "/refusals.rs"));
 
-/// The registry's JSON: the heredoc of `_k2_refusals_json`.
+/// The registry's JSON: the heredoc of `_k2_refusals_json`, as this build
+/// prints it.
 pub fn registry_json() -> &'static str {
-    const HEAD: &str = "_k2_refusals_json() {\n    cat <<'EOF'\n";
-    let body = REGISTRY_SOURCE
-        .split_once(HEAD)
-        .map_or("", |(_, rest)| rest);
-    body.split_once("\nEOF").map_or("", |(json, _)| json)
+    REGISTRY
 }
 
 /// What `_compute_split` made of `_compute_send`'s output.

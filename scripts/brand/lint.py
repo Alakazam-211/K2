@@ -397,6 +397,7 @@ TABLES = {
     "mail": ("system_from", "system_from_name", "postal"),
     "phone": ("bundle_id", "team_id", "push_topic"),
     "sew": ("call_name",),
+    "agent": ("server_name",),
 }
 # Each field's shape. "url?" is an https URL or "" (none).
 FIELD_SHAPES = {
@@ -421,6 +422,7 @@ FIELD_SHAPES = {
     "cli.no_bash": "bool",
     "phone.bundle_id": "rdns", "phone.team_id": "team", "phone.push_topic": "rdns",
     "sew.call_name": "name",
+    "agent.server_name": "name",
 }
 # What a brand that isn't ours sets to a value of its own, and what it sets
 # to any value: the lists crates/k2-brand/src/brand_file.rs keeps (K2's
@@ -885,6 +887,14 @@ def not_ours_findings(doc, default):
         if v != "" and v == theirs:
             out.append((field, "ours", f"is the default brand's own value {json.dumps(v)}: "
                                        "a brand that isn't ours sets its own"))
+    # The server's agent: its own name, or left out for the neutral one
+    # (crates/k2-brand NEUTRAL_SERVER_AGENT); never ours.
+    present, v = field_value(doc, "agent.server_name")
+    _, theirs = field_value(default, "agent.server_name")
+    if present and v == theirs:
+        out.append(("agent.server_name", "ours", f"is the default brand's own value {json.dumps(v)}: a brand "
+                                                 "that isn't ours names its own server agent, or leaves it out "
+                                                 "for the neutral name (Server Assistant)"))
     return out
 
 

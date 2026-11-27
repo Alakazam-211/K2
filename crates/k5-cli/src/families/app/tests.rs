@@ -147,6 +147,28 @@ fn the_registry_is_the_shell_s() {
     assert!(crate::out::json::parse(json).is_ok());
 }
 
+/// A refused `app install` or `app deploy` prints the registry's fix: it
+/// names this brand's command and product, never ours in a brand that
+/// isn't ours (the rehearsal's `k2 app list` / `k2 app --help`).
+#[test]
+fn the_registry_s_fixes_name_this_brand() {
+    let json = call::registry_json();
+    let (cli, product) = (
+        k2_client::brand::CLI_NAME,
+        k2_client::brand::PRODUCT_NAME,
+    );
+    assert!(json.contains(&format!("See what exists: {cli} app list")), "the APP_EXISTS fix");
+    assert!(json.contains(&format!("({cli} app --help shows the shape)")), "the bad-shape fix");
+    if cli != "k2" {
+        let ours = format!("{} app", "k2");
+        assert!(!json.contains(&ours), "our command in a brand's registry");
+    }
+    if product != "K2" {
+        assert!(!json.contains("K2's catalog"), "our product in a brand's registry");
+        assert!(json.contains(&format!("{product}'s catalog")), "the catalog area");
+    }
+}
+
 #[test]
 fn compute_json_as_python_prints_it() {
     assert_eq!(

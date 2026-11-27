@@ -218,13 +218,19 @@ prepare_loader() {
     return 0
   fi
   mkdir -p "$LOADER_OUT_DIR"
-  ROOT="$ROOT" LOADER_OUT_HTML="$LOADER_OUT_HTML" LOADER_OUT_DIR="$LOADER_OUT_DIR" python3 - <<'PY'
+  # The loader with the brand's product name (K2_BRAND_DIR, else brand/k2,
+  # whose files are the sources as they are): its title and its messages.
+  local branded="$LOADER_OUT_DIR/.branded"
+  rm -rf "$branded"
+  node "$ROOT/scripts/brand-values.mjs" web-loader --out "$branded"
+  ROOT="$ROOT" LOADER_OUT_HTML="$LOADER_OUT_HTML" LOADER_OUT_DIR="$LOADER_OUT_DIR" LOADER_BRANDED="$branded" python3 - <<'PY'
 import os, pathlib, re, shutil
 root = pathlib.Path(os.environ["ROOT"])
 out_path = pathlib.Path(os.environ["LOADER_OUT_HTML"])
 out_dir = pathlib.Path(os.environ["LOADER_OUT_DIR"])
-html = (root / "web/loader/index.html").read_text(encoding="utf-8")
-js = (root / "web/loader/loader.js").read_text(encoding="utf-8")
+branded = pathlib.Path(os.environ["LOADER_BRANDED"])
+html = (branded / "index.html").read_text(encoding="utf-8")
+js = (branded / "loader.js").read_text(encoding="utf-8")
 # Avoid </script> in JS breaking the HTML parse (loader source has none today).
 if "</script>" in js.lower():
     raise SystemExit("ERROR: loader.js contains </script> — cannot inline safely")
@@ -249,6 +255,7 @@ for name in ("favicon.ico", "favicon-32.png"):
         print(f"  prepared {out_dir / name} ({(out_dir / name).stat().st_size} bytes)")
     elif name == "favicon.ico":
         raise SystemExit("ERROR: missing web/loader/favicon.ico (copy from src-tauri/icons/icon.ico)")
+shutil.rmtree(branded)
 PY
 }
 

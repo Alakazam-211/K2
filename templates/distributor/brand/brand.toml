@@ -238,6 +238,12 @@ push_topic = "invalid.example.globex.studio"
 [sew]
 call_name = "Globex Studio"
 
+# The server's own agent (it runs the server's setup and hires a person's
+# Chief of Staff): its default name. Left out, it is "Server Assistant";
+# never K5's own (Kessel).
+[agent]
+server_name = "Globex Guide"
+
 # Left out, so they are K5's own: [machine]'s program and unit names.
 # [machine] home (above) is yours, like the bundle id: a brand that isn't
 # ours sets both.

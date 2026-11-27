@@ -365,6 +365,7 @@ mod tests {
             names::LOGIN,
             mail::SYSTEM_FROM_NAME,
             sew::CALL_NAME,
+            agent::SERVER_NAME,
         ] {
             assert!(!name.is_empty() && name.trim() == name, "{name:?}");
         }

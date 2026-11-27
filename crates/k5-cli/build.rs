@@ -184,6 +184,39 @@ fn main() {
     let brand = Brand::of_this_build(&manifest);
     text(&manifest, &out, &brand);
     schema(&manifest, &out, &brand);
+    refusals(&manifest, &out, &brand);
+}
+
+/// `$OUT_DIR/refusals.rs`: the App refusal registry the CLI prints a
+/// refusal's fix from (`explain`, and a refused `app` call), the JSON of
+/// `_k2_refusals_json` in `cli/src/study-app-api.sh` (contract-gen writes
+/// it from `crates/k2-core/src/refusals`, spelled for the default brand),
+/// as this build prints it: the command and our names in its prose are
+/// the brand's, as in the manifest. The default brand's bytes are the
+/// heredoc's.
+fn refusals(manifest: &Path, out: &Path, brand: &Brand) {
+    const HEAD: &str = "_k2_refusals_json() {\n    cat <<'EOF'\n";
+    let src = manifest.join("../../cli/src/study-app-api.sh");
+    println!("cargo:rerun-if-changed={}", src.display());
+    let text =
+        std::fs::read_to_string(&src).unwrap_or_else(|e| panic!("read {}: {e}", src.display()));
+    let body = text
+        .split_once(HEAD)
+        .and_then(|(_, rest)| rest.split_once("\nEOF"))
+        .map(|(json, _)| json)
+        .unwrap_or_else(|| panic!("{}: no _k2_refusals_json heredoc", src.display()));
+    let json = brand.manifest(body, &src);
+    let path = out.join("refusals.json");
+    std::fs::write(&path, json).unwrap_or_else(|e| panic!("write {}: {e}", path.display()));
+    let lit = path
+        .to_str()
+        .unwrap_or_else(|| panic!("OUT_DIR is not UTF-8: {}", path.display()));
+    let rs = format!(
+        "/// The App refusal registry, as this build prints it.\n\
+         pub static REGISTRY: &str = include_str!({lit:?});\n"
+    );
+    let rs_path = out.join("refusals.rs");
+    std::fs::write(&rs_path, rs).unwrap_or_else(|e| panic!("write {}: {e}", rs_path.display()));
 }
 
 /// The version on the `K2_CLI_VERSION="x.y.z"` line of `bytes`, read from

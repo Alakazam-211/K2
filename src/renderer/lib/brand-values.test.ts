@@ -7,6 +7,7 @@ import { generateKeyPairSync, randomBytes } from 'node:crypto'
 import { mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync, mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { afterAll, describe, expect, it } from 'vitest'
 import { BRAND_ID, CLI_ALIASES, CLI_NAME, COMPANY_NAME, CONTACT_EMAIL, PRODUCT_LOCKUP, PRODUCT_NAME, PUBLIC_SITE, RELEASE_REPO, SUPPORT_EMAIL } from './brand'
 
@@ -641,5 +642,49 @@ describe('a run through a linked path', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
+  })
+})
+
+describe('the web loader and the bundle page take the brand product name', () => {
+  const loader = (brand: string) => {
+    const dir = mkdtempSync(join(scratch, `web-loader-${brand}-`))
+    run(['web-loader', '--brand', `brand/${brand}`, '--out', dir])
+    return (name: string) => readFileSync(join(dir, name), 'utf8')
+  }
+
+  it('leaves brand k2 loader files as they are', () => {
+    const got = loader('k2')
+    for (const name of ['index.html', 'loader.js']) {
+      expect(got(name)).toBe(readFileSync(join(ROOT, 'web/loader', name), 'utf8'))
+    }
+  })
+
+  it('says K5 for brand k5 and the partner name for xy, names a program reads kept', () => {
+    const k5 = loader('k5')
+    expect(k5('index.html')).toContain('<title>K5</title>')
+    expect(k5('index.html')).toContain("' | K5'")
+    const xy = loader('xy')
+    const html = xy('index.html')
+    const js = xy('loader.js')
+    expect(html).toContain('<title>Globex Desk</title>')
+    expect(html).toContain("' | Globex Desk'")
+    expect(js).toContain("'Could not reach this Globex Desk server.")
+    expect(js).toContain('root.K2Loader = api')
+    for (const text of [html, js]) {
+      expect(text).not.toMatch(/'[^'\n]*(?<![A-Za-z0-9_.$/@-])K2(?![A-Za-z0-9_])[^'\n]*'/)
+      expect(text).not.toContain('<title>K2</title>')
+    }
+  })
+
+  it('brands the bundle page the same way (viteBrandValues transformIndexHtml)', async () => {
+    const mod = await import(pathToFileURL(SCRIPT).href)
+    const page = readFileSync(join(ROOT, 'src/renderer/index.html'), 'utf8')
+    const out = mod.brandWebText(page, { product: 'Globex Desk' })
+    expect(out).toContain('<title>Globex Desk</title>')
+    expect(out).toContain("'localhost | Globex Desk'")
+    expect(out).toContain("' | Globex Desk'")
+    expect(mod.brandWebText(page, { product: 'K2' })).toBe(page)
+    expect(mod.brandWebText("<title>K2</title> 'K2 &'", { product: "A<B'C" })).toBe("<title>A&lt;B'C</title> 'A\\x3cB\\'C &'")
+    expect(typeof mod.viteBrandValues().transformIndexHtml).toBe('function')
   })
 })

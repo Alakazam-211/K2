@@ -352,6 +352,18 @@ pub fn fill(text: &str, values: &Values) -> String {
 /// `names.product`.
 pub const SOURCE_PRODUCT: &str = "K2";
 
+/// The server's own agent's name the sources spell: the default brand's
+/// `agent.server_name`.
+pub const SOURCE_AGENT: &str = "Kessel";
+
+/// Where the sources use our agent's name only as an example of a name
+/// (project names), and what a brand whose agent has another name says
+/// there instead: a neutral word, so the example still reads as one.
+const NAME_EXAMPLES: &[(&str, &str)] = &[
+    ("(\"Kessel\" and \"kessel\"", "(\"Atlas\" and \"atlas\""),
+    ("\"Kessel Perf\"", "\"Atlas Perf\""),
+];
+
 /// The zone the sources spell for boxes, the public site and our
 /// services: the default brand's `zones.label`.
 pub const SOURCE_ZONE: &str = "k2.dev";
@@ -376,6 +388,8 @@ pub struct Prose {
     /// that runs k2.dev): `<product> Web` in our brands, the company in
     /// any other.
     pub web_team: String,
+    /// `agent.server_name`, for `Kessel`, the server's own agent.
+    pub agent: String,
     /// `zones.label`: the zone a box's name is under, for `<x>.k2.dev`
     /// and a bare `k2.dev` that names the zone.
     pub zone: String,
@@ -410,6 +424,7 @@ impl Prose {
             login: "K2 Connect".into(),
             company: "Alakazam Labs".into(),
             web_team: "K2 Web".into(),
+            agent: SOURCE_AGENT.into(),
             zone: SOURCE_ZONE.into(),
             app_zone: "app.k2.dev".into(),
             site: SOURCE_ZONE.into(),
@@ -444,6 +459,7 @@ impl Prose {
             product: product.to_string(),
             login: k2_brand::LOGIN_NAME.to_string(),
             company: k2_brand::names::COMPANY.to_string(),
+            agent: k2_brand::agent::SERVER_NAME.to_string(),
             web_team: if k2_brand::IS_OURS {
                 format!("{product} Web")
             } else {
@@ -500,6 +516,7 @@ impl Prose {
             login: e(&self.login),
             company: e(&self.company),
             web_team: e(&self.web_team),
+            agent: e(&self.agent),
             zone: e(&self.zone),
             app_zone: e(&self.app_zone),
             site: e(&self.site),
@@ -517,6 +534,7 @@ impl Prose {
             login: e(&self.login),
             company: e(&self.company),
             web_team: e(&self.web_team),
+            agent: e(&self.agent),
             zone: e(&self.zone),
             app_zone: e(&self.app_zone),
             site: e(&self.site),
@@ -612,6 +630,11 @@ const CREDITS: &[&str] = &["K2's patched wry", "K2's public", "It is in K2's"];
 
 fn rename_line(line: &str, prose: &Prose) -> String {
     let mut line = rename_hosts(line, prose);
+    if prose.agent != SOURCE_AGENT {
+        for (from, to) in NAME_EXAMPLES {
+            line = line.replace(from, to);
+        }
+    }
     let credit = CREDIT.to_string();
     let licence =
         format!("{SOURCE_PRODUCT} is built on {CREDIT}, which is MIT-licensed open source");
@@ -709,12 +732,13 @@ fn joins_before(c: char) -> bool {
 fn rename_names(line: &str, prose: &Prose) -> String {
     // The longer names first, each where it stands as words.
     let web = prose.web_team.as_str();
-    let pairs: [(&str, &str); 5] = [
+    let pairs: [(&str, &str); 6] = [
         ("K2 Connect", prose.login.as_str()),
         ("K2 Web", web),
         ("Alakazam Labs", prose.company.as_str()),
         ("K2", prose.product.as_str()),
         ("K5", prose.product.as_str()),
+        (SOURCE_AGENT, prose.agent.as_str()),
     ];
     let mut out = String::with_capacity(line.len());
     let mut i = 0;
@@ -902,6 +926,7 @@ mod tests {
             login: "Globex Account".into(),
             company: "Globex Corporation".into(),
             web_team: "Globex Corporation".into(),
+            agent: "Server Assistant".into(),
             zone: "box.desk.example.invalid".into(),
             app_zone: "app.desk.example.invalid".into(),
             site: "desk.example.invalid".into(),
@@ -925,6 +950,10 @@ mod tests {
             ("Sign in with K2 Connect, ask K2 Web", "Sign in with Globex Account, ask Globex Corporation"),
             ("Alakazam Labs reads it. K2: yes", "Globex Corporation reads it. Globex Desk: yes"),
             ("the K5 Space", "the Globex Desk Space"),
+            ("Meet Kessel, the agent that runs K2", "Meet Server Assistant, the agent that runs Globex Desk"),
+            ("It joins Kessel's Focus Group", "It joins Server Assistant's Focus Group"),
+            ("(\"Kessel\" and \"kessel\" collide)", "(\"Atlas\" and \"atlas\" collide)"),
+            ("  k2 project create \"Kessel Perf\"", "  k2 project create \"Atlas Perf\""),
             ("the client and the K2/OS versions", "the client and the Globex Desk/OS versions"),
             ("K2's patched wry, in K2's public", "K2's patched wry, in K2's public"),
             ("checks. It is in K2's", "checks. It is in K2's"),
@@ -959,7 +988,7 @@ mod tests {
             "k2 msg",
             "mk2.dev and me@k2.dev and k2.devices",
             "{login} and {company}",
-            "Kessel",
+            "kessel-welcome and --handle kessel and kesselFirstRun",
         ] {
             assert_eq!(rename_prose(line, &g), line, "{line:?}");
         }

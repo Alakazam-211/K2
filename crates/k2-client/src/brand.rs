@@ -59,6 +59,11 @@ macro_rules! release_repo {
 /// default brand's when the file leaves it out ("Alakazam Labs" in ours).
 pub const COMPANY_NAME: &str = k2_brand::names::COMPANY;
 
+/// The server's own agent's default name: the brand file's
+/// `agent.server_name` (Kessel in ours; a brand that isn't ours names its
+/// own, or gets "Server Assistant").
+pub const SERVER_AGENT_NAME: &str = k2_brand::agent::SERVER_NAME;
+
 /// The product with its maker: the brand file's `names.lockup`, or
 /// "<product> by <company>" when the file leaves it out ("K2 by Alakazam
 /// Labs" in ours). A partner names its own.

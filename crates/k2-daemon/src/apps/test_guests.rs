@@ -105,7 +105,7 @@ pub(crate) fn guest_app_for(who: &Who, raw: Option<&str>) -> R<GuestApp> {
     };
     let Some(app) = published_app(&svc)? else { return Err(first) };
     if agent_ws(who).is_some_and(|ws| ws != app.owner_workspace) {
-        return Err(no(codes::APP_NOT_FOUND, 404, format!("no App '{raw}' in your workspace (k2 app list)")));
+        return Err(no(codes::APP_NOT_FOUND, 404, format!("no App '{raw}' in your workspace ({} app list)", k2_core::brand::CLI_NAME)));
     }
     Ok(app)
 }

@@ -17,7 +17,9 @@ use rusqlite::{params, Connection, OptionalExtension};
 
 /// The seat's default name. The SQL default in 0293 is the old name; the
 /// code always writes `display_name` itself, so that default never shows.
-pub const DEFAULT_NAME: &str = "Kessel";
+/// The brand file's `agent.server_name`: Kessel in ours, the brand's own
+/// (or "Server Assistant") in any other.
+pub const DEFAULT_NAME: &str = k2_brand::agent::SERVER_NAME;
 
 /// Kessel's default handle and folder name under the hire root.
 pub const DEFAULT_HANDLE: &str = "kessel";

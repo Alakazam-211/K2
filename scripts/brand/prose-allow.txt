@@ -26,32 +26,3 @@ allow	It is in K2's$	*	the release signer is in the upstream's repo (the next li
 allow	(?<![A-Za-z0-9_-])K2-(Upload|Content)-[A-Za-z0-9*-]+	*	HTTP header names the App storage routes send and read (wire): the same in every brand
 allow	K2-SIGNED-APPROVAL-1	*	the signed-approval format's magic string, part of the bytes a person signs (wire): the same in every brand
 allow	K2:MANAGED	*	the marker the daemon finds in an agent's ROLE.md (stored): the same in every brand
-#
-# Kessel, the server's own agent, by name: its default name is ours in
-# every brand (crates/k2-core/src/orchestrator.rs DEFAULT_NAME and the
-# kessel agent template). A brand file field for it, read by the daemon and
-# the pages, moves these; until then each line is debt.
-debt	f	                        included, and the Meet Kessel offer again. The owner
-debt	f	                        server, and Kessel at first run with --kessel. A
-debt	f	xy setup kessel-welcome Kessel greets you again on its Thread and asks its
-debt	f	                        first questions. It is sent again from Kessel's
-debt	f	                        template lock only: Kessel is never made or hired
-debt	f	                        No Kessel on this server: exit 4. Owner or Admin.
-debt	f	Kessel, Globex Desk's own agent (when the owner has turned on kesselFirstRun):
-debt	f	                        meet Kessel, the agent that runs Globex Desk: its setup,
-debt	f	                        --name Kessel and --handle kessel by default (its folder
-debt	f	                        It joins Kessel's Focus Group unless --focus-group names
-debt	f	                        For Kessel only: it works from Kessel's own pinned chat, never a
-debt	f	xy setup dismiss-offer  "Not now" on the Meet Kessel offer (yours only)
-debt	f	Agents have no setup list (exit 3), except Kessel running xy setup chief-of-staff.
-debt	f	      "description": "Your setup list on this server: [x] done, [ ] to do, [-] skipped. Each step is done by doing it (the list reads what is set up, never a tick). The owner and the logins the owner linked share one list; every other login has its own. Agents have no setup list (exit 3), except Kessel running xy setup chief-of-staff.",
-debt	f	      "description": "Start your setup again: the list back, skipped steps included, and the Meet Kessel offer again. The owner or an admin also turns the setup list on for this server (and Kessel at first run with --kessel), each switch in the Access Audit with who. A Member restarts their own list while it is on; while it is off, the owner is asked on a ticket and the answer is role_required (exit 3).",
-debt	f	        {"name": "--kessel", "arg": null, "description": "Also turn on Kessel at first run (kesselFirstRun). The owner or an admin."},
-debt	f	      "description": "Kessel greets you again on its Thread and asks its first questions. The hello is sent again from Kessel's template lock only: Kessel is never made or hired again, and its notes, chats and permissions stay. No Kessel on this server: no_kessel (exit 4). Owner, Owner or Admin login.",
-debt	f	      "description": "Meet Kessel, the agent that runs Globex Desk (its setup, settings and agents); it helps you hire your Chief of Staff. Only when the owner has turned on kesselFirstRun. Owner, Owner or Admin login.",
-debt	f	        {"name": "--name", "arg": "N", "description": "Default Kessel."},
-debt	f	      "description": "Hire this person's Chief of Staff, their lead agent. It joins Kessel's Focus Group unless --focus-group names another. For Kessel only, from Kessel's own pinned chat, never a sidecar, another agent or a person (exit 3). Ask your person for all three values first.",
-debt	f	        {"name": "--focus-group", "arg": "G", "description": "A Focus Group (id or name) instead of Kessel's."},
-debt	f	      "description": "\"Not now\" on the Meet Kessel offer (yours only).",
-debt	f	Project names are unique per server, case-insensitively ("Kessel" and "kessel"
-debt	f	  xy project create "Kessel Perf"

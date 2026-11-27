@@ -103,7 +103,7 @@ pub enum Made {
 /// permission left for a card, with why: `(action, reason)`.
 pub fn render_made_text(made: Made, name: &str, handle: &str, path: &str, granted: &[String], left: &[(String, String)]) -> String {
     let what = match made {
-        Made::Kessel => "Kessel",
+        Made::Kessel => crate::orchestrator::DEFAULT_NAME,
         Made::ChiefOfStaff => "your Chief of Staff",
     };
     let mut out = vec![format!("Made {what}: {name} ({handle}) at {path}")];

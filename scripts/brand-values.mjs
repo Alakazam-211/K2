@@ -29,6 +29,11 @@
 //       brand/k2 it changes nothing: that
 //       file already holds the same values, and
 //       src/renderer/lib/brand-values.test.ts fails when they drift.
+//   node scripts/brand-values.mjs web-loader --out DIR
+//       write the web loader (web/loader/index.html and loader.js) to DIR
+//       with the brand's product name in its title and messages
+//       (brandWebText; the web bundle's index.html gets the same through
+//       viteBrandValues). For brand/k2 the files as they are.
 //   node scripts/brand-values.mjs shell
 //       print the values as shell assignments (BRAND_ID, BRAND_PRODUCT,
 //       BRAND_CLI, BRAND_CLI_ALIASES, BRAND_COMPANY, BRAND_LOCKUP,
@@ -724,6 +729,30 @@ export function writeRendererModule(brand, out = RENDERER_OUT) {
 /** The Vite hook: before a build or a dev server starts, write the
  *  renderer module for this build's brand (K2_BRAND_DIR, else brand/k2).
  *  vite.config.ts and vite.config.web.ts use it. */
+// The product's name the web pages spell (the default brand's).
+export const SOURCE_PRODUCT = 'K2'
+
+// The web loader's files (the page the relay's sign-in edge serves first;
+// scripts/publish-web-bundles.sh inlines the script into the page).
+export const WEB_LOADER_FILES = ['index.html', 'loader.js']
+
+/**
+ * A web page's or a script's text with our product's name as the brand's:
+ * in the page's <title> and in every single-quoted script string (the tab
+ * titles, `<sub> | K2`, and the loader's messages). Names a program reads
+ * stay (`K2Loader`, `K2_...`, `.k2`, `/K2/`). For brand/k2 the text itself.
+ */
+export function brandWebText(text, brand) {
+  if (brand.product === SOURCE_PRODUCT) return text
+  const word = /(?<![A-Za-z0-9_.$/@-])K2(?![A-Za-z0-9_])/g
+  const inHtml = brand.product.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+  const inJs = brand.product.replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/</g, '\\x3c')
+  // The strings first: a name put into the title may hold a quote.
+  return text
+    .replace(/'(?:[^'\\\n]|\\.)*'/g, (s) => s.replace(word, () => inJs))
+    .replace(/<title>([^<]*)<\/title>/g, (_, t) => `<title>${t.replace(word, () => inHtml)}</title>`)
+}
+
 export function viteBrandValues() {
   return {
     name: 'k2-brand-values',
@@ -732,6 +761,10 @@ export function viteBrandValues() {
       if (writeRendererModule(brand)) {
         console.log(`brand-values: wrote ${relative(ROOT, RENDERER_OUT)} for ${brand.id}`)
       }
+    },
+    // The bundle's index.html: its title and its pre-boot tab title.
+    transformIndexHtml(html) {
+      return brandWebText(html, readBrand(brandDir('')))
     },
   }
 }
@@ -793,6 +826,17 @@ function main(argv) {
     }
     return
   }
+  if (cmd === 'web-loader') {
+    if (!out) throw new Error('brand-values: web-loader needs --out DIR')
+    const dir = isAbsolute(out) ? out : join(ROOT, out)
+    mkdirSync(dir, { recursive: true })
+    for (const name of WEB_LOADER_FILES) {
+      const text = readFileSync(join(ROOT, 'web/loader', name), 'utf8')
+      writeFileSync(join(dir, name), brandWebText(text, brand))
+    }
+    console.log(`brand-values: wrote the web loader to ${shown(dir)} for ${brand.id}`)
+    return
+  }
   if (cmd === 'shell') return void process.stdout.write(shellValues(brand))
   if (cmd === 'info-plist') {
     const plist = infoPlist(brand)
@@ -816,7 +860,7 @@ function main(argv) {
     console.log(`brand-values: ${brand.id}'s update keys are its own`)
     return
   }
-  console.error('usage: brand-values.mjs renderer [--check|--print|--out FILE] | tauri [--out FILE] | shell | info-plist [--out FILE] | update-keys   [--brand DIR]')
+  console.error('usage: brand-values.mjs renderer [--check|--print|--out FILE] | tauri [--out FILE] | shell | info-plist [--out FILE] | web-loader --out DIR | update-keys   [--brand DIR]')
   process.exit(2)
 }
 

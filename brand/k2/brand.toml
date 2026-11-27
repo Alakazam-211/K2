@@ -145,3 +145,10 @@ push_topic = "com.alakazamlabs.k2so.companion"
 # What calls and chat name the service.
 [sew]
 call_name = "K2"
+
+# The server's own agent: the one that runs the server's setup and hires a
+# person's Chief of Staff. server_name: its default name. Our brands call
+# it Kessel; a brand that isn't ours names its own, or leaves it out for
+# "Server Assistant", and never says Kessel.
+[agent]
+server_name = "Kessel"

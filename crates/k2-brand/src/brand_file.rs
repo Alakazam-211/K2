@@ -112,7 +112,7 @@ const ALIAS_KEYS: &[&str] = &["name", "mode"];
 /// The top-level keys and tables a brand file may hold.
 const TOP_KEYS: &[&str] = &[
     "id", "schema", "names", "cli", "package", "update", "zones", "control", "feeds", "machine",
-    "look", "links", "mail", "phone", "sew", "install",
+    "look", "links", "mail", "phone", "sew", "agent", "install",
 ];
 
 /// The keys each table this reader checks may hold (`[cli]` has its own).
@@ -155,7 +155,13 @@ const TABLE_KEYS: &[(&str, &[&str])] = &[
     ("mail", &["system_from", "system_from_name", "postal"]),
     ("phone", &["bundle_id", "team_id", "push_topic"]),
     ("sew", &["call_name"]),
+    ("agent", &["server_name"]),
 ];
+
+/// What a brand that isn't ours calls the server's own agent when its file
+/// leaves `agent.server_name` out: a plain description, never our agent's
+/// name (Kessel).
+pub const NEUTRAL_SERVER_AGENT: &str = "Server Assistant";
 
 /// Why a brand file may name no root-helper key (K2's ruling): every
 /// brand's build ships our signed root helper.
@@ -398,6 +404,11 @@ pub struct Fields {
     /// `sew.call_name`: what calls and chat name the service. Default: the
     /// product's.
     pub sew_call_name: String,
+    /// `agent.server_name`: the server's own agent's default name (the one
+    /// that runs the server and hires the person's Chief of Staff). Ours:
+    /// Kessel. A brand that isn't ours names its own, or gets
+    /// [`NEUTRAL_SERVER_AGENT`]; never ours.
+    pub agent_server_name: String,
 }
 
 /// Another name the command answers to.
@@ -650,6 +661,11 @@ fn parse(
     }
     let mut fields = parse_fields(&doc, &product, base.map(|b| &b.fields))?;
     (fields.account_db, fields.account_db_anon_key) = get_account_db(&doc, ours, base.map(|b| &b.fields))?;
+    // A brand that isn't ours and names no server agent gets the neutral
+    // name, never ours (which it would otherwise take from the default).
+    if !ours && base.is_some() && !is_set(&doc, "agent.server_name") {
+        fields.agent_server_name = NEUTRAL_SERVER_AGENT.to_string();
+    }
     check_ours_hold_none(ours, &fields)?;
     // [package] and [update] are read by their own readers
     // (scripts/brand-values.mjs, crates/k2-release-keys; the update keys
@@ -722,6 +738,10 @@ fn check_not_ours(b: &Brand, base: &Brand) -> Result<(), String> {
         ("machine.home", same(&f.home, &o.home)),
         ("names.company", same(&f.company, &o.company)),
         ("names.login", same(&f.login, &o.login)),
+        (
+            "agent.server_name",
+            same(&f.agent_server_name, &o.agent_server_name),
+        ),
         ("zones.label", same(&f.label_zone, &o.label_zone)),
         ("zones.app", same(&f.app_zone, &o.app_zone)),
         ("links.site", same(&f.site, &o.site)),
@@ -1048,6 +1068,11 @@ fn parse_fields(doc: &toml::Table, product: &str, base: Option<&Fields>) -> Resu
     )?;
     let sew_call_name =
         get_str(doc, "sew", "call_name", check_name)?.unwrap_or_else(|| product.to_string());
+    let agent_server_name = inherit(
+        get_str(doc, "agent", "server_name", check_name)?,
+        b(|f| &f.agent_server_name),
+        "agent.server_name",
+    )?;
     Ok(Fields {
         short,
         company,
@@ -1101,6 +1126,7 @@ fn parse_fields(doc: &toml::Table, product: &str, base: Option<&Fields>) -> Resu
         phone_team_id,
         push_topic,
         sew_call_name,
+        agent_server_name,
     })
 }
 
@@ -1833,6 +1859,12 @@ pub mod sew {{
     /// What calls and chat name the service.
     pub const CALL_NAME: &str = {call_name:?};
 }}
+
+/// `[agent]`: the server's own agent.
+pub mod agent {{
+    /// Its default name (Kessel in ours).
+    pub const SERVER_NAME: &str = {server_name:?};
+}}
 ",
         short = f.short,
         company = f.company,
@@ -1878,6 +1910,7 @@ pub mod sew {{
         team_id = f.phone_team_id,
         push_topic = f.push_topic,
         call_name = f.sew_call_name,
+        server_name = f.agent_server_name,
     )
 }
 
@@ -2808,6 +2841,9 @@ team_id = "ABCDE12345"
 push_topic = "com.example.hub.push"
 [sew]
 call_name = "Hub Calls"
+
+[agent]
+server_name = "Hub Helper"
 "##;
 
     /// `FULL` with `from` replaced by `to` (once; it must be there).
@@ -2884,6 +2920,7 @@ call_name = "Hub Calls"
             phone_team_id: s("ABCDE12345"),
             push_topic: s("com.example.hub.push"),
             sew_call_name: s("Hub Calls"),
+            agent_server_name: s("Hub Helper"),
         };
         assert_eq!(b.fields, want);
         let out = render(&b);
@@ -2929,6 +2966,7 @@ call_name = "Hub Calls"
             "    pub const SYSTEM_HELPERS: bool = false;\n",
             "    pub const TAKEOVER: bool = false;\n",
             "    pub const PATH_LINKS: bool = false;\n",
+            "    pub const SERVER_NAME: &str = \"Hub Helper\";\n",
         ] {
             assert!(out.contains(line), "{line:?} in:\n{out}");
         }
@@ -2983,6 +3021,8 @@ call_name = "Hub Calls"
             phone_team_id: s("ABCDE12345"),
             push_topic: s("invalid.example.ab"),
             sew_call_name: s("AB"),
+            // Left out, and not ours: the neutral name, never Kessel.
+            agent_server_name: s(NEUTRAL_SERVER_AGENT),
             ..base.clone()
         };
         assert_eq!(got, want);

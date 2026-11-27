@@ -1782,8 +1782,8 @@ async fn handle_one_request(
     // every WebSocket upgrade included (/events, sessions events/subscribe/
     // grid/bytes, overlay, fs, activity, chat transcript, awareness, ops
     // stream) — must come from this server's own origin (same Host or
-    // X-Forwarded-Host, `https://<label>.app.k2.dev` for Host
-    // `<label>.k2.dev`, or the Tauri webview), or carry
+    // X-Forwarded-Host, `https://<label>.<zones.app>` for Host
+    // `<label>.<zones.label>` (app.k2.dev/k2.dev in brand k2, app.k5.dev/k5.dev in brand k5), or the Tauri webview), or carry
     // `Sec-Fetch-Site: same-origin|none` when it has no Origin. `k2.dev` is
     // not a public suffix, so SameSite does not stop a sibling `*.k2.dev`
     // page, and `X-K2-Client` is forged by the edge Worker. Refused BEFORE

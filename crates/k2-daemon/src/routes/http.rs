@@ -884,7 +884,8 @@ pub(crate) fn origin_allowed(origin: &str, headers_blob: &str) -> bool {
         {
             return true;
         }
-        // 2. Hosted web client: Host `<label>.k2.dev` ↔ `https://<label>.app.k2.dev`.
+        // 2. Hosted web client: Host `<label>.<zones.label>` ↔ `https://<label>.<zones.app>`
+        //    (brand k2: `<label>.k2.dev` ↔ `<label>.app.k2.dev`; brand k5: k5.dev ↔ app.k5.dev).
         if scheme == "https" {
             if let Some(label) = bare.strip_suffix(k2_core::hosts::ZONE_SUFFIX) {
                 if !label.is_empty() && !label.contains('.') {
@@ -2659,6 +2660,46 @@ mod tests {
         }
         // Neither header: not a browser → pass (documented decision).
         assert_eq!(origin_gate(true, "GET /cli/projects/list HTTP/1.1\r\nHost: x.k2.dev\r\n"), "pass");
+    }
+
+    /// The hosted web client's origin follows the brand's own zones: Host
+    /// `<label>.<zones.label>` takes Origin `https://<label>.<zones.app>`
+    /// only. Brand k2: rosson.k2.dev ↔ rosson.app.k2.dev, as before; brand
+    /// k5: rosson.k5.dev ↔ rosson.app.k5.dev, and a k2.dev app origin or a
+    /// sibling's app origin is refused; a partner, its own zones.
+    #[test]
+    fn brand_rule_the_web_client_origin_is_the_brand_s_own_app_zone() {
+        let (zone, app) = (k2_core::hosts::ZONE, k2_core::hosts::APP_ZONE);
+        let cases: Vec<(String, String, &str)> = vec![
+            (format!("Host: rosson.{zone}\r\n"), format!("https://rosson.{app}"), "pass"),
+            (format!("Host: rosson.{zone}:443\r\n"), format!("https://rosson.{app}"), "pass"),
+            (format!("Host: rosson.{zone}\r\n"), format!("https://mallory.{app}"), "403"),
+            (format!("Host: rosson.{zone}\r\n"), format!("http://rosson.{app}"), "403"),
+        ];
+        for (host, origin, want) in &cases {
+            let head = format!("POST /cli/thread/post HTTP/1.1\r\n{host}Origin: {origin}\r\n");
+            assert_eq!(origin_gate(true, &head), *want, "Origin {origin:?} with {host:?}");
+        }
+        let k5: &[(&str, &str, &str)] = &[
+            ("Host: rosson.k5.dev\r\n", "https://rosson.app.k5.dev", "pass"),
+            ("Host: rosson.k5.dev\r\n", "https://rosson.app.k2.dev", "403"),
+            ("Host: rosson.k5.dev\r\n", "https://mallory.app.k5.dev", "403"),
+            ("Host: rosson.k2.dev\r\n", "https://rosson.app.k2.dev", "403"),
+        ];
+        let k2: &[(&str, &str, &str)] = &[
+            ("Host: rosson.k2.dev\r\n", "https://rosson.app.k2.dev", "pass"),
+            ("Host: rosson.k2.dev\r\n", "https://rosson.app.k5.dev", "403"),
+            ("Host: rosson.k5.dev\r\n", "https://rosson.app.k5.dev", "403"),
+        ];
+        let pinned = match k2_core::brand::BRAND_ID {
+            "k5" => k5,
+            "k2" => k2,
+            _ => &[],
+        };
+        for (host, origin, want) in pinned {
+            let head = format!("POST /cli/thread/post HTTP/1.1\r\n{host}Origin: {origin}\r\n");
+            assert_eq!(origin_gate(true, &head), *want, "Origin {origin:?} with {host:?}");
+        }
     }
 
     #[test]

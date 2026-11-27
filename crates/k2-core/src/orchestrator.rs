@@ -22,11 +22,14 @@ use rusqlite::{params, Connection, OptionalExtension};
 pub const DEFAULT_NAME: &str = crate::brand::SERVER_AGENT_NAME;
 
 /// Kessel's default handle and folder name under the hire root.
-pub const DEFAULT_HANDLE: &str = "kessel";
+/// The brand file's `agent.server_handle` (kessel in ours). Only a new
+/// Kessel takes it: the seat names its workspace by id, so one already made
+/// keeps its own handle.
+pub const DEFAULT_HANDLE: &str = crate::brand::SERVER_AGENT_HANDLE;
 
 /// The one fallback when another workspace already holds [`DEFAULT_HANDLE`].
 /// There is no third: with both held, making Kessel needs a chosen handle.
-pub const FALLBACK_HANDLE: &str = "kessel5";
+pub const FALLBACK_HANDLE: &str = crate::brand::SERVER_AGENT_FALLBACK_HANDLE;
 
 /// True when a registered workspace holds `handle`, as its handle or one of
 /// its aliases (any case). A retired handle (a deleted workspace's) isn't

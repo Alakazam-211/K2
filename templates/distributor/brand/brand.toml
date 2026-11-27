@@ -243,6 +243,7 @@ call_name = "Globex Studio"
 # never K5's own (Kessel).
 [agent]
 server_name = "Globex Guide"
+server_handle = "guide"
 
 # Left out, so they are K5's own: [machine]'s program and unit names.
 # [machine] home (above) is yours, like the bundle id: a brand that isn't

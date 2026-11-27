@@ -64,6 +64,14 @@ pub const COMPANY_NAME: &str = k2_brand::names::COMPANY;
 /// own, or gets "Server Assistant").
 pub const SERVER_AGENT_NAME: &str = k2_brand::agent::SERVER_NAME;
 
+/// A new server agent's handle and folder name: `agent.server_handle`
+/// (kessel in ours, "assistant" in a brand that leaves it out).
+pub const SERVER_AGENT_HANDLE: &str = k2_brand::agent::SERVER_HANDLE;
+
+/// Its handle while another workspace holds [`SERVER_AGENT_HANDLE`]
+/// (kessel5 in ours).
+pub const SERVER_AGENT_FALLBACK_HANDLE: &str = k2_brand::agent::SERVER_FALLBACK_HANDLE;
+
 /// The product with its maker: the brand file's `names.lockup`, or
 /// "<product> by <company>" when the file leaves it out ("K2 by Alakazam
 /// Labs" in ours). A partner names its own.

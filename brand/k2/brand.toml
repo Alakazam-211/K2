@@ -149,6 +149,10 @@ call_name = "K2"
 # The server's own agent: the one that runs the server's setup and hires a
 # person's Chief of Staff. server_name: its default name. Our brands call
 # it Kessel; a brand that isn't ours names its own, or leaves it out for
-# "Server Assistant", and never says Kessel.
+# "Server Assistant", and never says Kessel. server_handle: the handle and
+# folder name a new one gets (its address in messages): kessel in ours,
+# "assistant" when a brand that isn't ours leaves it out, never kessel
+# there. An agent already made keeps its own.
 [agent]
 server_name = "Kessel"
+server_handle = "kessel"

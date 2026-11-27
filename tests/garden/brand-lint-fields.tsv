@@ -206,6 +206,9 @@ sew.call_name	""	shape
 agent.server_name	"Hub Helper"	ok
 agent.server_name	""	shape
 agent.server_name	"Kessel"	ours
+agent.server_handle	"hubhelper"	ok
+agent.server_handle	"Hub Helper"	shape
+agent.server_handle	"kessel"	ours
 links.website	"https://example.invalid"	unknown
 colours.accent	"#3A6FF7"	unknown
 root_helper.keys	[{ role = "primary", key_id = "25B77D84DA3C24B8", pubkey = "RWS4JDzahH23JaLG/sJZ6ECPc58g2hi5jkdAVvOH/XPJXUPnFf/6A99m" }]	roothelper

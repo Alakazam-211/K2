@@ -155,13 +155,17 @@ const TABLE_KEYS: &[(&str, &[&str])] = &[
     ("mail", &["system_from", "system_from_name", "postal"]),
     ("phone", &["bundle_id", "team_id", "push_topic"]),
     ("sew", &["call_name"]),
-    ("agent", &["server_name"]),
+    ("agent", &["server_name", "server_handle"]),
 ];
 
 /// What a brand that isn't ours calls the server's own agent when its file
 /// leaves `agent.server_name` out: a plain description, never our agent's
 /// name (Kessel).
 pub const NEUTRAL_SERVER_AGENT: &str = "Server Assistant";
+
+/// Its handle when the file leaves `agent.server_handle` out: never ours
+/// (kessel).
+pub const NEUTRAL_SERVER_HANDLE: &str = "assistant";
 
 /// Why a brand file may name no root-helper key (K2's ruling): every
 /// brand's build ships our signed root helper.
@@ -409,6 +413,11 @@ pub struct Fields {
     /// Kessel. A brand that isn't ours names its own, or gets
     /// [`NEUTRAL_SERVER_AGENT`]; never ours.
     pub agent_server_name: String,
+    /// `agent.server_handle`: the handle (and folder name) a new server
+    /// agent gets, its address in messages. Ours: kessel. A brand that
+    /// isn't ours names its own, or gets [`NEUTRAL_SERVER_HANDLE`]; never
+    /// ours. Only a new agent takes it: one already made keeps its own.
+    pub agent_server_handle: String,
 }
 
 /// Another name the command answers to.
@@ -666,6 +675,9 @@ fn parse(
     if !ours && base.is_some() && !is_set(&doc, "agent.server_name") {
         fields.agent_server_name = NEUTRAL_SERVER_AGENT.to_string();
     }
+    if !ours && base.is_some() && !is_set(&doc, "agent.server_handle") {
+        fields.agent_server_handle = NEUTRAL_SERVER_HANDLE.to_string();
+    }
     check_ours_hold_none(ours, &fields)?;
     // [package] and [update] are read by their own readers
     // (scripts/brand-values.mjs, crates/k2-release-keys; the update keys
@@ -741,6 +753,10 @@ fn check_not_ours(b: &Brand, base: &Brand) -> Result<(), String> {
         (
             "agent.server_name",
             same(&f.agent_server_name, &o.agent_server_name),
+        ),
+        (
+            "agent.server_handle",
+            same(&f.agent_server_handle, &o.agent_server_handle),
         ),
         ("zones.label", same(&f.label_zone, &o.label_zone)),
         ("zones.app", same(&f.app_zone, &o.app_zone)),
@@ -1073,6 +1089,11 @@ fn parse_fields(doc: &toml::Table, product: &str, base: Option<&Fields>) -> Resu
         b(|f| &f.agent_server_name),
         "agent.server_name",
     )?;
+    let agent_server_handle = inherit(
+        get_str(doc, "agent", "server_handle", check_prefix)?,
+        b(|f| &f.agent_server_handle),
+        "agent.server_handle",
+    )?;
     Ok(Fields {
         short,
         company,
@@ -1127,6 +1148,7 @@ fn parse_fields(doc: &toml::Table, product: &str, base: Option<&Fields>) -> Resu
         push_topic,
         sew_call_name,
         agent_server_name,
+        agent_server_handle,
     })
 }
 
@@ -1864,6 +1886,10 @@ pub mod sew {{
 pub mod agent {{
     /// Its default name (Kessel in ours).
     pub const SERVER_NAME: &str = {server_name:?};
+    /// A new one's handle and folder name (kessel in ours).
+    pub const SERVER_HANDLE: &str = {server_handle:?};
+    /// The handle it gets while another workspace holds that one.
+    pub const SERVER_FALLBACK_HANDLE: &str = {server_fallback:?};
 }}
 ",
         short = f.short,
@@ -1911,6 +1937,8 @@ pub mod agent {{
         push_topic = f.push_topic,
         call_name = f.sew_call_name,
         server_name = f.agent_server_name,
+        server_handle = f.agent_server_handle,
+        server_fallback = format!("{}5", f.agent_server_handle),
     )
 }
 
@@ -2844,6 +2872,7 @@ call_name = "Hub Calls"
 
 [agent]
 server_name = "Hub Helper"
+server_handle = "hubhelper"
 "##;
 
     /// `FULL` with `from` replaced by `to` (once; it must be there).
@@ -2921,6 +2950,7 @@ server_name = "Hub Helper"
             push_topic: s("com.example.hub.push"),
             sew_call_name: s("Hub Calls"),
             agent_server_name: s("Hub Helper"),
+            agent_server_handle: s("hubhelper"),
         };
         assert_eq!(b.fields, want);
         let out = render(&b);
@@ -2967,6 +2997,8 @@ server_name = "Hub Helper"
             "    pub const TAKEOVER: bool = false;\n",
             "    pub const PATH_LINKS: bool = false;\n",
             "    pub const SERVER_NAME: &str = \"Hub Helper\";\n",
+            "    pub const SERVER_HANDLE: &str = \"hubhelper\";\n",
+            "    pub const SERVER_FALLBACK_HANDLE: &str = \"hubhelper5\";\n",
         ] {
             assert!(out.contains(line), "{line:?} in:\n{out}");
         }
@@ -3023,6 +3055,7 @@ server_name = "Hub Helper"
             sew_call_name: s("AB"),
             // Left out, and not ours: the neutral name, never Kessel.
             agent_server_name: s(NEUTRAL_SERVER_AGENT),
+            agent_server_handle: s(NEUTRAL_SERVER_HANDLE),
             ..base.clone()
         };
         assert_eq!(got, want);

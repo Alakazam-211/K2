@@ -356,6 +356,15 @@ pub const SOURCE_PRODUCT: &str = "K2";
 /// `agent.server_name`.
 pub const SOURCE_AGENT: &str = "Kessel";
 
+/// Its default handle the sources spell: `agent.server_handle`'s.
+pub const SOURCE_AGENT_HANDLE: &str = "kessel";
+
+/// Where the sources name the agent's default handle: the text before it
+/// and after it. A brand with another handle says its own there; every
+/// other `kessel` (the `kessel` template, `setup kessel`, `kesselFirstRun`)
+/// is a name a program reads and stays.
+const HANDLE_PHRASES: &[(&str, &str)] = &[("--handle ", " by default"), ("Default ", "; its folder")];
+
 /// Where the sources use our agent's name only as an example of a name
 /// (project names), and what a brand whose agent has another name says
 /// there instead: a neutral word, so the example still reads as one.
@@ -390,6 +399,8 @@ pub struct Prose {
     pub web_team: String,
     /// `agent.server_name`, for `Kessel`, the server's own agent.
     pub agent: String,
+    /// `agent.server_handle`, for its default handle (`--handle kessel`).
+    pub agent_handle: String,
     /// `zones.label`: the zone a box's name is under, for `<x>.k2.dev`
     /// and a bare `k2.dev` that names the zone.
     pub zone: String,
@@ -425,6 +436,7 @@ impl Prose {
             company: "Alakazam Labs".into(),
             web_team: "K2 Web".into(),
             agent: SOURCE_AGENT.into(),
+            agent_handle: SOURCE_AGENT_HANDLE.into(),
             zone: SOURCE_ZONE.into(),
             app_zone: "app.k2.dev".into(),
             site: SOURCE_ZONE.into(),
@@ -460,6 +472,7 @@ impl Prose {
             login: k2_brand::LOGIN_NAME.to_string(),
             company: k2_brand::names::COMPANY.to_string(),
             agent: k2_brand::agent::SERVER_NAME.to_string(),
+            agent_handle: k2_brand::agent::SERVER_HANDLE.to_string(),
             web_team: if k2_brand::IS_OURS {
                 format!("{product} Web")
             } else {
@@ -517,6 +530,7 @@ impl Prose {
             company: e(&self.company),
             web_team: e(&self.web_team),
             agent: e(&self.agent),
+            agent_handle: e(&self.agent_handle),
             zone: e(&self.zone),
             app_zone: e(&self.app_zone),
             site: e(&self.site),
@@ -535,6 +549,7 @@ impl Prose {
             company: e(&self.company),
             web_team: e(&self.web_team),
             agent: e(&self.agent),
+            agent_handle: e(&self.agent_handle),
             zone: e(&self.zone),
             app_zone: e(&self.app_zone),
             site: e(&self.site),
@@ -633,6 +648,12 @@ fn rename_line(line: &str, prose: &Prose) -> String {
     if prose.agent != SOURCE_AGENT {
         for (from, to) in NAME_EXAMPLES {
             line = line.replace(from, to);
+        }
+    }
+    if prose.agent_handle != SOURCE_AGENT_HANDLE {
+        for (before, after) in HANDLE_PHRASES {
+            let from = format!("{before}{SOURCE_AGENT_HANDLE}{after}");
+            line = line.replace(&from, &format!("{before}{}{after}", prose.agent_handle));
         }
     }
     let credit = CREDIT.to_string();
@@ -927,6 +948,7 @@ mod tests {
             company: "Globex Corporation".into(),
             web_team: "Globex Corporation".into(),
             agent: "Server Assistant".into(),
+            agent_handle: "assistant".into(),
             zone: "box.desk.example.invalid".into(),
             app_zone: "app.desk.example.invalid".into(),
             site: "desk.example.invalid".into(),
@@ -952,6 +974,15 @@ mod tests {
             ("the K5 Space", "the Globex Desk Space"),
             ("Meet Kessel, the agent that runs K2", "Meet Server Assistant, the agent that runs Globex Desk"),
             ("It joins Kessel's Focus Group", "It joins Server Assistant's Focus Group"),
+            (
+                "--name Kessel and --handle kessel by default (its folder",
+                "--name Server Assistant and --handle assistant by default (its folder",
+            ),
+            (
+                "\"Default kessel; its folder is <hire root>/<handle>.\"",
+                "\"Default assistant; its folder is <hire root>/<handle>.\"",
+            ),
+            ("k2 setup kessel --handle h", "k2 setup kessel --handle h"),
             ("(\"Kessel\" and \"kessel\" collide)", "(\"Atlas\" and \"atlas\" collide)"),
             ("  k2 project create \"Kessel Perf\"", "  k2 project create \"Atlas Perf\""),
             ("the client and the K2/OS versions", "the client and the Globex Desk/OS versions"),

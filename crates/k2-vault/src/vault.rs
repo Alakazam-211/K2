@@ -40,6 +40,7 @@ use crate::store::*;
 mod agent_store;
 mod handoff_store;
 mod oauth_store;
+mod person_given;
 mod placement_store;
 
 pub use agent_store::{AgentIdentity, AgentPolicy, AgentPolicyPatch, AgentSocket, DowngradeBlockers};
@@ -768,6 +769,8 @@ impl LocalVault {
         v.verify_all();
         // The full audit chain, once, off the sign path (item 3).
         v.verify_audit_full();
+        // Secrets a person rotated before this build: person-given (once).
+        v.mark_person_rotated_once();
         Ok(v)
     }
 

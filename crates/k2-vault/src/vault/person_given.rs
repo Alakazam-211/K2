@@ -254,6 +254,12 @@ mod tests {
         assert_eq!(marked.len(), 2, "{marked:?}");
         for name in ["BY_SYSTEM", "PERSON_VERSION"] {
             assert!(v.meta(&sel(name), &Actor::Owner).expect("meta").human_given, "{name}");
+            // Frozen: the agent widens neither its sites nor its delivery.
+            // PERSON_VERSION is the agent workspace's own, so only the
+            // mark stops it.
+            let (hosts, delivery) = agent_widen(&v, name);
+            assert_eq!(hosts, Some("vault_owner_confirm_required"), "{name}: sites");
+            assert_eq!(delivery, Some("vault_owner_confirm_required"), "{name}: delivery");
         }
         assert!(!v.meta(&sel("AGENT_ONLY"), &Actor::Owner).expect("meta").human_given);
         assert_eq!(agent_widen(&v, "AGENT_ONLY"), (None, None), "an agent-only row stays the agent's");

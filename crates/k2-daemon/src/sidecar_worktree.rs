@@ -794,8 +794,8 @@ fn retire_locked(ws: &Workspace, s: &Sidecar, discard: bool, keep_branch: bool) 
     }))
 }
 
-#[cfg(test)]
 #[cfg(unix)]
+#[cfg(test)]
 mod tests {
     use super::*;
     use std::process::Command;

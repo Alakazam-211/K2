@@ -867,6 +867,9 @@ fn sent_printer(v: &Value, l: &mut Lines) -> R<i32> {
     if t(&get(v, "addressNote")?) {
         l.e(py::cat("note: ", &idx(v, "addressNote")?)?);
     }
+    if t(&get(v, "lowered")?) {
+        l.e(py::cat("note: ", &idx(v, "lowered")?)?);
+    }
     Ok(0)
 }
 

@@ -384,6 +384,7 @@ fn an_agents_send_of_a_fetch_only_secret_lands_fetch_only() {
         assert_eq!(j["status"], "pending", "{raw}");
         assert_eq!((j["landsAs"]["delivery"].as_str(), j["landsAs"]["ceiling"].as_str()), (Some("fetch"), Some("fetch")), "{raw}");
         assert_eq!(j["landsAs"]["sites"], true, "it keeps its sites: {raw}");
+        assert_eq!(j["lowered"], "Sent as fetch-only, the most this agent holds", "the sender hears it was lowered: {raw}");
         let id = j["deliveryId"].as_str().expect("id").to_string();
         let (st, _, raw) = call(&v, DECIDE, &owner(), json!({ "id": id, "action": "accept" }));
         assert_eq!(st, 200, "{raw}");
@@ -924,6 +925,7 @@ fn an_accepted_cli_code_is_usable_and_every_answer_says_how() {
         assert_eq!(st, 200, "{raw}");
         assert_eq!(j["status"], "pending", "{raw}");
         assert_eq!((j["landsAs"]["delivery"].as_str(), j["landsAs"]["ceiling"].as_str()), (Some("file"), Some("env")), "{raw}");
+        assert!(j["lowered"].is_null(), "file is within what the agent holds now: {raw}");
         let id = j["deliveryId"].as_str().expect("id").to_string();
 
         // A: the accept card shows the delivery and the ceiling.

@@ -217,6 +217,13 @@ pub struct HandoffItem {
     pub ttl_secs: Option<i64>,
 }
 
+/// What a sender hears when its `--delivery` was lowered to `d`, the most
+/// the sending agent itself holds.
+pub fn lowered_line(d: Delivery) -> String {
+    let how = if d.level() <= Delivery::Fetch.level() { "fetch-only".to_string() } else { d.as_str().to_string() };
+    format!("Sent as {how}, the most this agent holds")
+}
+
 impl HandoffItem {
     /// The item for a sender's secret.
     pub fn from_meta(m: &SecretMeta, as_name: Option<String>, ttl_secs: Option<i64>) -> HandoffItem {
@@ -319,7 +326,10 @@ impl HandoffItem {
     ///   the receiver's accept card and the landing read that ceiling. A
     ///   person can still widen it.
     /// - `held` none (the agent can't use the secret): refused.
-    pub fn shape_for_agent(&mut self, kind: Option<&str>, delivery: Option<&str>, held: Delivery) -> Result<()> {
+    ///
+    /// Returns the delivery a `--delivery` was lowered to, if it was
+    /// ([`lowered_line`] says so to the sender).
+    pub fn shape_for_agent(&mut self, kind: Option<&str>, delivery: Option<&str>, held: Delivery) -> Result<Option<Delivery>> {
         if held == Delivery::None {
             return Err(VaultError::forbidden(
                 "send_above_own",
@@ -345,18 +355,18 @@ impl HandoffItem {
                         ),
                     ));
                 }
-                Some(lowered)
+                Some((lowered, true))
             }
-            other => other,
+            other => other.map(|d| (d, false)),
         };
-        self.shape_for(kind, asked.map(|d| d.as_str()))?;
+        self.shape_for(kind, asked.map(|(d, _)| d.as_str()))?;
         if Delivery::parse(&self.ceiling)?.level() > cap.level() {
             self.ceiling = cap.as_str().to_string();
         }
         if Delivery::parse(&self.delivery)?.level() > cap.level() {
             self.delivery = cap.as_str().to_string();
         }
-        Ok(())
+        Ok(asked.filter(|(_, was_lowered)| *was_lowered).map(|(d, _)| d))
     }
 
     /// Check what arrived (a peer's payload or a route body).

@@ -44779,7 +44779,8 @@ print(line)
 la = v.get("landsAs") or {}
 if la.get("delivery"): print("they get it as %s (at most %s)" % (la["delivery"], la.get("ceiling")))
 if v.get("who"): print(v["who"], file=sys.stderr)
-if v.get("addressNote"): print("note: " + v["addressNote"], file=sys.stderr)'
+if v.get("addressNote"): print("note: " + v["addressNote"], file=sys.stderr)
+if v.get("lowered"): print("note: " + v["lowered"], file=sys.stderr)'
             fi
             local st
             st="$(printf '%s' "$_SC_BODY" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("status") or "")')"

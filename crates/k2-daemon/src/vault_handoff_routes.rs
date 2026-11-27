@@ -254,7 +254,7 @@ fn send_inner(vault: &Arc<LocalVault>, c: &VaultCaller, b: &SendBody, ingress: &
     if let Some(a) = &as_name {
         k2_vault::model::validate_name(a, true)?;
     }
-    let mut prep = match b.value_b64.as_deref() {
+    let (mut prep, lowered) = match b.value_b64.as_deref() {
         Some(v64) => {
             // §4.4 / H15: only a person types a value in, cross server only.
             if c.is_passport() || !c.channel.is_person() {
@@ -273,7 +273,7 @@ fn send_inner(vault: &Arc<LocalVault>, c: &VaultCaller, b: &SendBody, ingress: &
                 )
                 .into());
             }
-            prepare_stdin(b, v64, as_name.clone(), note_max)?
+            (prepare_stdin(b, v64, as_name.clone(), note_max)?, None)
         }
         None => prepare_named(vault, c, b, as_name.clone(), note_max)?,
     };
@@ -281,16 +281,21 @@ fn send_inner(vault: &Arc<LocalVault>, c: &VaultCaller, b: &SendBody, ingress: &
         return Err(VaultError::new("never_sendable", 422, concat!("that value is a ", product_name!(), " credential (an owner token, passport, login session or tunnel token); those are never sent")).into());
     }
     prep.note = crate::vault::redact_str(&prep.note);
-    match target {
-        Target::Local(token) => send_local(vault, c, &token, prep, b.reply_to.clone(), ingress),
+    let mut v = match target {
+        Target::Local(token) => send_local(vault, c, &token, prep, b.reply_to.clone(), ingress)?,
         Target::Remote { agent, host, legacy_at } => {
             let mut v = crate::federation_vault::send_remote(vault, c, &agent, &host, prep, b.reply_to.clone(), b.confirm_token.as_deref(), ingress)?;
             if legacy_at {
                 v["addressNote"] = json!(format!("{agent}@{host} is written {agent}::{host} now"));
             }
-            Ok(v)
+            v
         }
+    };
+    // The sender hears when its --delivery was lowered to what it holds.
+    if let Some(d) = lowered {
+        v["lowered"] = json!(handoff::lowered_line(d));
     }
+    Ok(v)
 }
 
 fn prepare_stdin(b: &SendBody, v64: &str, as_name: Option<String>, note_max: usize) -> Result<Prepared, VaultError> {
@@ -324,7 +329,8 @@ fn prepare_stdin(b: &SendBody, v64: &str, as_name: Option<String>, note_max: usi
     Ok(Prepared { item, value, note, sender_ws: None, source: None })
 }
 
-fn prepare_named(vault: &Arc<LocalVault>, c: &VaultCaller, b: &SendBody, as_name: Option<String>, note_max: usize) -> Result<Prepared, VaultError> {
+/// Also the delivery an agent's `--delivery` was lowered to, if it was.
+fn prepare_named(vault: &Arc<LocalVault>, c: &VaultCaller, b: &SendBody, as_name: Option<String>, note_max: usize) -> Result<(Prepared, Option<k2_vault::Delivery>), VaultError> {
     let name = b.name.as_deref().map(str::trim).filter(|s| !s.is_empty()).ok_or_else(|| VaultError::bad_request("name_required", "name the secret"))?;
     let sel = match c.workspace_id() {
         // An agent sends its own workspace's secrets (§7.1).
@@ -356,16 +362,19 @@ fn prepare_named(vault: &Arc<LocalVault>, c: &VaultCaller, b: &SendBody, as_name
     // ceiling; nothing said keeps today's item. An agent's copy is also
     // never wider than what the agent itself has for the secret (the value
     // above is read as K2, so its own delivery is applied here).
-    match &c.actor {
+    let lowered = match &c.actor {
         Actor::Agent(a) => {
             let who = Requester::Session { workspace_id: a.workspace_id.clone(), session_id: a.session_id.clone() };
             let held = vault.delivery_held(&Selector::Id(meta.id.clone()), &who)?;
-            item.shape_for_agent(b.kind.as_deref(), b.delivery.as_deref(), held)?;
+            item.shape_for_agent(b.kind.as_deref(), b.delivery.as_deref(), held)?
         }
-        _ => item.shape_for(b.kind.as_deref(), b.delivery.as_deref())?,
-    }
+        _ => {
+            item.shape_for(b.kind.as_deref(), b.delivery.as_deref())?;
+            None
+        }
+    };
     item.validate()?;
-    Ok(Prepared { item, value, note, sender_ws: Some(meta.scope.id.clone()), source: Some((meta.id.clone(), meta.latest_version)) })
+    Ok((Prepared { item, value, note, sender_ws: Some(meta.scope.id.clone()), source: Some((meta.id.clone(), meta.latest_version)) }, lowered))
 }
 
 /// The accept-from keys a local sender matches: `ws:<id>` and

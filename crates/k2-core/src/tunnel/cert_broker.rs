@@ -967,12 +967,46 @@ mod tests {
     /// build's body: brand k2 sends no zone, brand k5 sends `zone: k5.dev`.
     #[test]
     fn the_cert_request_on_the_wire_carries_this_build_s_zone() {
+        // A loopback broker that reads the whole request (headers, then
+        // Content-Length bytes of body) before it answers, so the answer
+        // never races the body.
+        let listener = TcpListener::bind(("127.0.0.1", 0)).expect("bind");
+        let url = format!("http://127.0.0.1:{}/cert", listener.local_addr().unwrap().port());
+        let (tx, seen) = mpsc::channel();
+        std::thread::spawn(move || {
+            let Ok((mut sock, _)) = listener.accept() else { return };
+            let mut got: Vec<u8> = Vec::new();
+            let mut buf = [0u8; 4096];
+            loop {
+                let n = sock.read(&mut buf).unwrap_or(0);
+                if n == 0 {
+                    break;
+                }
+                got.extend_from_slice(&buf[..n]);
+                let text = String::from_utf8_lossy(&got).into_owned();
+                if let Some((head, body)) = text.split_once("\r\n\r\n") {
+                    let len = head
+                        .lines()
+                        .find_map(|l| l.to_ascii_lowercase().strip_prefix("content-length:").map(|v| v.trim().parse::<usize>().unwrap_or(0)))
+                        .unwrap_or(0);
+                    if body.len() >= len {
+                        break;
+                    }
+                }
+            }
+            let _ = tx.send(String::from_utf8_lossy(&got).into_owned());
+            let answer = r#"{"error":"bad_zone","detail":"x"}"#;
+            let resp = format!(
+                "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{answer}",
+                answer.len()
+            );
+            let _ = sock.write_all(resp.as_bytes());
+        });
         with_temp_home(|| {
-            let (url, seen) = spawn_mock_broker("HTTP/1.1 400 Bad Request", r#"{"error":"bad_zone","detail":"x"}"#);
             let err = with_broker_url_ret(&url, || request_cert("CSR", "acme", "tok")).expect_err("400");
             assert_eq!(err.code(), "bad_zone", "the broker's new codes are surfaced: {err}");
             let req = seen.recv_timeout(Duration::from_secs(5)).expect("the broker was asked");
-            let body = req.split("\r\n\r\n").nth(1).expect("a body");
+            let body = req.split_once("\r\n\r\n").map(|(_, b)| b).expect("a body");
             let v: serde_json::Value = serde_json::from_str(body).unwrap_or_else(|e| panic!("{e}: {body}"));
             assert_eq!(v["subdomain"], "acme");
             match request_zone() {

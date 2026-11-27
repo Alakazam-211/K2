@@ -574,9 +574,19 @@ mod tests {
         assert!(!needs_platform_cert_with(Some("k2.dev"), Mode::On, Some(&own)));
         let ours = crate::brand::IS_OURS;
         assert_eq!(crate::hosts::PLATFORM_ZONE.is_some(), ours);
+        // The build's own platform zone's list (k2.dev in brand k2, k5.dev
+        // in brand k5); a brand with none, k2.dev's.
+        let pz = crate::hosts::PLATFORM_ZONE.unwrap_or("k2.dev");
+        let plat = list(vec![entry(pz, &format!("alice.{pz}"))], pz);
         for mode in [Mode::Off, Mode::Shadow, Mode::On] {
             assert_eq!(needs_platform_cert_in(mode, None), ours, "{mode:?}: no list");
-            assert_eq!(needs_platform_cert_in(mode, Some(&k2)), ours, "{mode:?}: a k2.dev list");
+            assert_eq!(needs_platform_cert_in(mode, Some(&plat)), ours, "{mode:?}: a {pz} list");
+        }
+        if crate::brand::BRAND_ID == "k5" {
+            // A k5 box needs its k5.dev certificate; a k2.dev list is another
+            // zone's to it, as a partner zone's is.
+            assert!(needs_platform_cert_in(Mode::On, Some(&plat)));
+            assert!(!needs_platform_cert_in(Mode::On, Some(&k2)));
         }
     }
 

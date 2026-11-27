@@ -1026,10 +1026,14 @@ pub fn txt_relative_name(hostname: &str, apex: &str) -> String {
 }
 
 /// Plant `_k2-domain.<host> TXT "k2-verify=<token>"` in the k2.dev zone
-/// (the apex is attached with `dns_write`). Earlier copies are removed.
-pub fn plant_txt(d: &AppDomain, binding: &k2_core::domains::DomainBinding) -> Result<(), String> {
+/// (the apex is attached with `dns_write`). Earlier copies K2 set are
+/// removed: the same value, and `earlier`'s (the token this name had before
+/// a claim gave it a new one). A record there with any other value stays.
+pub fn plant_txt(d: &AppDomain, binding: &k2_core::domains::DomainBinding, earlier: Option<&str>) -> Result<(), String> {
     let zone = binding.zone_id.as_deref().filter(|z| !z.is_empty()).ok_or("the zone has no k2.dev id")?;
-    let _ = remove_txt(d, binding);
+    let mut ours = vec![domains::verify_txt_value(&d.verify_token)];
+    ours.extend(earlier.filter(|t| *t != d.verify_token).map(domains::verify_txt_value));
+    let _ = remove_txt_holding(d, binding, &ours);
     let body = json!({
         "type": "TXT",
         "name": txt_relative_name(&d.hostname, &binding.apex),
@@ -1044,8 +1048,16 @@ pub fn plant_txt(d: &AppDomain, binding: &k2_core::domains::DomainBinding) -> Re
     Ok(())
 }
 
-/// Remove this name's `_k2-domain` TXT records from the k2.dev zone.
+/// Remove this name's `_k2-domain` TXT record K2 set from the k2.dev zone:
+/// only one holding K2's value for the name's token. A record of the same
+/// name and type with another value is the zone owner's and stays.
 pub fn remove_txt(d: &AppDomain, binding: &k2_core::domains::DomainBinding) -> Result<usize, String> {
+    remove_txt_holding(d, binding, &[domains::verify_txt_value(&d.verify_token)])
+}
+
+/// The `_k2-domain` TXT records at this name whose content is one of
+/// `ours` (quotes taken off), deleted.
+fn remove_txt_holding(d: &AppDomain, binding: &k2_core::domains::DomainBinding, ours: &[String]) -> Result<usize, String> {
     let zone = binding.zone_id.as_deref().filter(|z| !z.is_empty()).ok_or("the zone has no k2.dev id")?;
     let rel = txt_relative_name(&d.hostname, &binding.apex).to_ascii_lowercase();
     let full = domains::verify_txt_name(&d.hostname);
@@ -1056,7 +1068,9 @@ pub fn remove_txt(d: &AppDomain, binding: &k2_core::domains::DomainBinding) -> R
     for rec in recs {
         let ty = rec.get("type").and_then(J::as_str).unwrap_or("");
         let name = rec.get("name").and_then(J::as_str).unwrap_or("").trim_end_matches('.').to_ascii_lowercase();
-        if ty.eq_ignore_ascii_case("TXT") && (name == rel || name == full) {
+        let content = rec.get("content").and_then(J::as_str).unwrap_or("").trim().trim_matches('"');
+        let held = !content.is_empty() && ours.iter().any(|v| v == content);
+        if ty.eq_ignore_ascii_case("TXT") && (name == rel || name == full) && held {
             if let Some(id) = rec.get("id").and_then(J::as_str) {
                 let _ = crate::dns::proxy::proxy_request("DELETE", &format!("/api/dns/records/{id}"), Some("k2-custom-domain"), None);
                 n += 1;

@@ -358,12 +358,19 @@ pub fn handle_dkim_retire(body: &[u8]) -> CliResponse {
             format!("no DKIM selector '{selector}' on {}", row.domain),
         );
     };
+    // The value K2 planted for this selector, read before the key is gone:
+    // only a record holding it is deleted.
+    let planted_value = {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        dkim_row_for(&domains::effective_rows(&conn, &row), selector).map(|r| r.expected.clone())
+    };
     if let Err(e) = engine.dkim_destroy(&[hit.id.clone()]) {
         return engine_err(e);
     }
     let mut unplanted = false;
-    if apex_writable(&row.domain) {
-        match unplant_dkim_txt(&row.domain, selector) {
+    if let (true, Some(v)) = (apex_writable(&row.domain), planted_value.as_deref()) {
+        match unplant_dkim_txt(&row.domain, selector, v) {
             Ok(b) => unplanted = b,
             Err(_) => unplanted = false,
         }
@@ -516,7 +523,19 @@ fn plant_dkim_txt(domain: &str, selector: &str, value: &str) -> Result<bool, Str
     Ok(true)
 }
 
-fn unplant_dkim_txt(domain: &str, selector: &str) -> Result<bool, String> {
+/// Whether a TXT record's content is the DKIM value K2 planted: the same
+/// once quotes and whitespace are taken out (a DNS API may split or quote
+/// a long value), case kept (`p=` is base64).
+fn is_planted_value(content: &str, planted: &str) -> bool {
+    let norm = |s: &str| dns_verify::norm_dkim(&s.replace('"', ""));
+    !planted.trim().is_empty() && norm(content) == norm(planted)
+}
+
+/// Deletes the TXT record K2 planted for `selector`: a TXT at the
+/// selector's name whose content is `planted` (the value K2 wrote). A
+/// record of the same name and type with any other value is the domain
+/// owner's and stays.
+fn unplant_dkim_txt(domain: &str, selector: &str, planted: &str) -> Result<bool, String> {
     let (zone_id, writable, want, apex) = dkim_zone(domain, selector)?;
     if !writable {
         return Ok(false);
@@ -549,6 +568,10 @@ fn unplant_dkim_txt(domain: &str, selector: &str) -> Result<bool, String> {
             continue;
         }
         if name != want && name != want_fqdn && name != selector {
+            continue;
+        }
+        let content = rec.get("content").or_else(|| rec.get("value")).and_then(|x| x.as_str()).unwrap_or("");
+        if !is_planted_value(content, planted) {
             continue;
         }
         let Some(id) = rec.get("id").and_then(|x| x.as_str()).filter(|s| !s.is_empty()) else {
@@ -690,6 +713,48 @@ mod tests {
             .expect("sender");
         }
         assert_eq!(as_agent("x.brand.com").expect("sender domain").3, "brand.com");
+    }
+
+    /// Retiring a key deletes only the TXT record K2 planted: of the TXT
+    /// records at the selector's name, the one holding K2's value (quoted
+    /// or split by the DNS API, still K2's) goes; one of the same name and
+    /// type with another value (the domain owner's), and K2's value at
+    /// another name, stay. Through the DNS API fake: never a live zone.
+    #[test]
+    fn dkim_unplant_deletes_only_its_own_record() {
+        let _db = k2_core::db::scoped_for_test();
+        {
+            let db = k2_core::db::shared();
+            let conn = db.lock();
+            k2_core::domains::upsert_binding(&conn, "brand.com", Some("zone-brand"), true).unwrap();
+        }
+        let ours = "v=DKIM1; k=ed25519; p=edkey";
+        let zone = serde_json::json!({ "records": [
+            { "id": "r-ours", "type": "TXT", "name": "s1._domainkey", "content": ours },
+            { "id": "r-split", "type": "TXT", "name": "s1._domainkey.brand.com.", "content": "\"v=DKIM1; k=ed25519; \" \"p=edkey\"" },
+            { "id": "r-theirs", "type": "TXT", "name": "s1._domainkey", "content": "v=DKIM1; k=rsa; p=theirkey" },
+            { "id": "r-empty", "type": "TXT", "name": "s1._domainkey" },
+            { "id": "r-elsewhere", "type": "TXT", "name": "s2._domainkey", "content": ours },
+            { "id": "r-cname", "type": "CNAME", "name": "s1._domainkey", "content": ours }
+        ]})
+        .to_string();
+        let _api = crate::dns::proxy::set_fake_dns_api(move |method, path, _| {
+            let ok = |b: &str| Ok(crate::dns::proxy::DnsHttpResponse { status: 200, body: b.to_string() });
+            match (method, path) {
+                ("GET", "/api/dns/zones/zone-brand") => ok(&zone),
+                ("DELETE", p) if p.starts_with("/api/dns/records/") => ok("{}"),
+                other => panic!("unexpected DNS API call {other:?}"),
+            }
+        });
+        assert_eq!(unplant_dkim_txt("brand.com", "s1", ours), Ok(true));
+        let deleted: Vec<String> = crate::dns::proxy::fake_dns_api_calls()
+            .into_iter()
+            .filter(|(m, _)| m == "DELETE")
+            .map(|(_, p)| p)
+            .collect();
+        assert_eq!(deleted, vec!["/api/dns/records/r-ours".to_string(), "/api/dns/records/r-split".to_string()]);
+        assert!(!is_planted_value("v=DKIM1; k=rsa; p=theirkey", ours));
+        assert!(!is_planted_value("", ""), "no value planted: nothing matches");
     }
 
     #[test]

@@ -228,7 +228,7 @@ fn k2_plants_and_removes_the_txt_on_a_k2_hosted_zone() {
     let _api = crate::dns::proxy::set_fake_dns_api(move |method, path, body| {
         let ok = |b: &str| Ok(crate::dns::proxy::DnsHttpResponse { status: 200, body: b.to_string() });
         match (method, path) {
-            ("GET", "/api/dns/zones/z-initech") => ok(r#"{"records":[{"id":"r1","type":"TXT","name":"_k2-domain.initech","content":"k2-verify=old"},{"id":"r2","type":"A","name":"initech","content":"203.0.113.10"}]}"#),
+            ("GET", "/api/dns/zones/z-initech") => ok(r#"{"records":[{"id":"r1","type":"TXT","name":"_k2-domain.initech","content":"k2-verify=old"},{"id":"r2","type":"A","name":"initech","content":"203.0.113.10"},{"id":"r3","type":"TXT","name":"_k2-domain.initech","content":"k2-verify=set-by-the-zone-owner"}]}"#),
             ("DELETE", "/api/dns/records/r1") => ok("{}"),
             ("POST", "/api/dns/zones/z-initech/records") => {
                 p.borrow_mut().push(body.unwrap_or("").to_string());
@@ -247,7 +247,7 @@ fn k2_plants_and_removes_the_txt_on_a_k2_hosted_zone() {
         auto_created: false,
     };
     assert_eq!(txt_relative_name(HOST, "agentinitech.com"), "_k2-domain.initech");
-    plant_txt(&d, &binding).unwrap();
+    plant_txt(&d, &binding, Some("old")).unwrap();
     let body: J = serde_json::from_str(&posted.borrow()[0]).unwrap();
     assert_eq!(body["type"], "TXT");
     assert_eq!(body["name"], "_k2-domain.initech");
@@ -255,6 +255,49 @@ fn k2_plants_and_removes_the_txt_on_a_k2_hosted_zone() {
     let calls = crate::dns::proxy::fake_dns_api_calls();
     assert!(calls.iter().any(|(m, p)| m == "DELETE" && p == "/api/dns/records/r1"), "the old proof is replaced: {calls:?}");
     assert!(!calls.iter().any(|(_, p)| p.ends_with("/r2")), "never touches other records");
+    assert!(!calls.iter().any(|(_, p)| p.ends_with("/r3")), "a record K2 didn't set stays: {calls:?}");
+}
+
+/// Removing a name deletes only the `_k2-domain` TXT record K2 set (its
+/// value for the name's token, quoted or not): a record of the same name
+/// and type with another value, and K2's value at another name, stay.
+#[test]
+fn custom_domain_remove_txt_deletes_only_its_own_record() {
+    let _db = k2_core::db::scoped_for_test();
+    let d = setup();
+    let ours = format!("k2-verify={}", d.verify_token);
+    let zone = json!({ "records": [
+        { "id": "r-ours", "type": "TXT", "name": "_k2-domain.initech", "content": ours },
+        { "id": "r-quoted", "type": "TXT", "name": "_k2-domain.initech.agentinitech.com.", "content": format!("\"{ours}\"") },
+        { "id": "r-theirs", "type": "TXT", "name": "_k2-domain.initech", "content": "k2-verify=set-by-the-zone-owner" },
+        { "id": "r-empty", "type": "TXT", "name": "_k2-domain.initech" },
+        { "id": "r-elsewhere", "type": "TXT", "name": "_k2-domain.other", "content": ours }
+    ]})
+    .to_string();
+    let _api = crate::dns::proxy::set_fake_dns_api(move |method, path, _| {
+        let ok = |b: &str| Ok(crate::dns::proxy::DnsHttpResponse { status: 200, body: b.to_string() });
+        match (method, path) {
+            ("GET", "/api/dns/zones/z-initech") => ok(&zone),
+            ("DELETE", p) if p.starts_with("/api/dns/records/") => ok("{}"),
+            other => panic!("unexpected DNS API call {other:?}"),
+        }
+    });
+    let binding = k2_core::domains::DomainBinding {
+        apex: "agentinitech.com".into(),
+        zone_id: Some("z-initech".into()),
+        dns_write: true,
+        created_at: 0,
+        status: Some("active".into()),
+        nameservers: vec![],
+        auto_created: false,
+    };
+    assert_eq!(remove_txt(&d, &binding), Ok(2));
+    let deleted: Vec<String> = crate::dns::proxy::fake_dns_api_calls()
+        .into_iter()
+        .filter(|(m, _)| m == "DELETE")
+        .map(|(_, p)| p)
+        .collect();
+    assert_eq!(deleted, vec!["/api/dns/records/r-ours".to_string(), "/api/dns/records/r-quoted".to_string()]);
 }
 
 /// Coordinator ruling on #10: a grandfathered `external` name (bound

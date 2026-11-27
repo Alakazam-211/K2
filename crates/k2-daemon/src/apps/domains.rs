@@ -276,8 +276,9 @@ fn custom_add(who: &Who, app: &AppRow, v: &J) -> R<J> {
             "note": restart_note(&app.app_id, &host),
         }));
     }
+    let earlier = d.verify_token.clone();
     let d = claim_if_path_b(app, &d)?;
-    let planted = plant_for(caller.as_deref(), &d, &binding);
+    let planted = plant_for(caller.as_deref(), &d, &binding, Some(&earlier));
     labels::audit(&app.app_id, "custom_domain_add", &by, json!({ "host": host, "apex": binding.apex, "txt": planted }));
     crate::front443::rebuild_now();
     // The first check now (the re-check loop keeps trying every 10 min).
@@ -289,8 +290,9 @@ fn custom_add(who: &Who, app: &AppRow, v: &J) -> R<J> {
 
 /// §6: K2 plants the TXT itself on a K2-hosted zone. An agent needs
 /// `dns_manage` for that (§9.3); without it the record is shown. `null`
-/// when the zone isn't K2-hosted (the person sets it).
-fn plant_for(caller_ws: Option<&str>, d: &k2_core::domains::AppDomain, binding: &k2_core::domains::DomainBinding) -> J {
+/// when the zone isn't K2-hosted (the person sets it). `earlier`: the
+/// token the name had before a claim, whose record this one replaces.
+fn plant_for(caller_ws: Option<&str>, d: &k2_core::domains::AppDomain, binding: &k2_core::domains::DomainBinding, earlier: Option<&str>) -> J {
     if !binding.dns_write || binding.is_pending_ns() {
         return J::Null;
     }
@@ -305,7 +307,7 @@ fn plant_for(caller_ws: Option<&str>, d: &k2_core::domains::AppDomain, binding: 
     if !may {
         return json!({ "planted": false, "why": "this agent has no DNS write (dns_manage): set the TXT below, or ask the owner" });
     }
-    match super::custom_domain_flow::plant_txt(d, binding) {
+    match super::custom_domain_flow::plant_txt(d, binding, earlier) {
         Ok(()) => json!({ "planted": true }),
         Err(e) => json!({ "planted": false, "why": e }),
     }
@@ -379,8 +381,9 @@ fn set_external(who: &Who, app: &AppRow, d: &k2_core::domains::AppDomain, on: bo
         };
         if let Some(binding) = binding {
             let fresh = app_domain_of(app, &host)?;
+            let earlier = fresh.verify_token.clone();
             let fresh = claim_if_path_b(app, &fresh)?;
-            planted = plant_for(super::routes::agent_ws(who), &fresh, &binding);
+            planted = plant_for(super::routes::agent_ws(who), &fresh, &binding, Some(&earlier));
         }
         let _ = super::custom_domain_flow::check_now(&host);
     }
@@ -464,7 +467,7 @@ fn custom_check(who: &Who, body: &[u8]) -> R<J> {
             k2_core::domains::get_binding(&conn, &d.apex).map_err(db_err)?
         };
         if let Some(b) = binding {
-            let _ = plant_for(super::routes::agent_ws(who), &d, &b);
+            let _ = plant_for(super::routes::agent_ws(who), &d, &b, Some(&before.verify_token));
         }
     }
     // A name that changed state is served (or dropped) at once.

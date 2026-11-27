@@ -268,10 +268,22 @@ fn shape(p: &Path, base: &Path, want: &[Option<&str>]) -> bool {
     })
 }
 
+/// The daemon user's home from the passwd database: a plain absolute path
+/// at least two parts deep (never `/`, never relative, no `.`/`..`/`//`).
+pub fn check_daemon_home(home: &Path) -> Result<(), String> {
+    plain_absolute(home, "the daemon user's home")?;
+    let parts = home.components().filter(|c| matches!(c, Component::Normal(_))).count();
+    if parts < 2 {
+        return Err(format!("the daemon user's home {} must be at least two folders deep", home.display()));
+    }
+    Ok(())
+}
+
 /// Every host path in `req` has the one shape the daemon makes for it.
 /// `home` is the daemon user's home from the passwd database; the K2 home
 /// is `home/<home_dir_name>`.
 pub fn check_shapes(req: &Request, home: &Path, home_dir_name: &str) -> Result<(), String> {
+    check_daemon_home(home)?;
     let k2 = home.join(home_dir_name);
     let refuse = |label: &str, p: &Path| -> Result<(), String> { Err(format!("{label} {} is not a path the daemon makes", p.display())) };
     if let Some(ws) = &req.workspace_root {
@@ -519,6 +531,23 @@ mod tests {
         check_shapes(&ws, home, ".k2").unwrap();
         ws.mirror.as_mut().unwrap().canonical_memory_ro = None;
         check_shapes(&ws, home, ".k2").unwrap();
+    }
+
+    #[test]
+    fn the_daemon_home_must_be_plain_and_two_deep() {
+        check_daemon_home(Path::new("/home/zoe")).unwrap();
+        check_daemon_home(Path::new("/srv/k2/zoe")).unwrap();
+        for bad in ["/", "", "home/zoe", "zoe", "/home", "/home/../zoe", "/home/./zoe", "/home//zoe", "//home/zoe"] {
+            assert!(check_daemon_home(Path::new(bad)).is_err(), "{bad:?} must be refused");
+        }
+        assert_eq!(
+            check_daemon_home(Path::new("/home")).unwrap_err(),
+            "the daemon user's home /home must be at least two folders deep"
+        );
+        // check_shapes refuses before it looks at any source.
+        let mut r = request();
+        r.workspace_root = Some("/zoe/ws".into());
+        assert!(check_shapes(&r, Path::new("/"), ".k2").unwrap_err().contains("the daemon user's home"));
     }
 
     #[test]

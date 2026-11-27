@@ -605,18 +605,13 @@ mod worker {
             drop(kvm);
         }
 
-        // libkrunfw.so resolvable in the libkrun libdir.
-        let krunfw_present = std::fs::read_dir(LIBKRUN_LIBDIR)
-            .map_err(|e| format!("libkrun libdir {LIBKRUN_LIBDIR}: {e}"))?
-            .filter_map(|e| e.ok())
-            .any(|e| {
-                e.file_name()
-                    .to_string_lossy()
-                    .starts_with("libkrunfw.so")
-            });
-        if !krunfw_present {
-            return fail(format!("libkrunfw.so not found in {LIBKRUN_LIBDIR}"));
-        }
+        // The libkrun folder (the worker's rpath) and the libkrun and
+        // libkrunfw files in it: root's and not group/other-writable, every
+        // folder up to `/`, links only to other entries of the folder.
+        let libdir = crate::vmm_launch::open_owned_folder(Path::new(LIBKRUN_LIBDIR), 0)
+            .map_err(|e| format!("libkrun folder: {e}"))?;
+        crate::vmm_launch::check_libkrun_entries(&libdir, &[0])?;
+        drop(libdir);
 
         // The guest image (the RO overlay lowerdir): every part root-owned and
         // not group/other-writable, opened without following a link.
@@ -1119,27 +1114,11 @@ mod worker {
     fn bind_libkrunfw_into_jail(newroot: &Path) -> Result<(), WErr> {
         let libdir = Path::new(LIBKRUN_LIBDIR);
 
-        // Resolve the real shared object (follow the symlink chain to the file).
-        let real = dunce::canonicalize(&libdir.join("libkrunfw.so"))
-            .or_else(|_| {
-                // Fall back to canonicalizing any libkrunfw.so* entry.
-                std::fs::read_dir(libdir)
-                    .ok()
-                    .and_then(|rd| {
-                        rd.filter_map(|e| e.ok())
-                            .map(|e| e.path())
-                            .find(|p| {
-                                p.file_name()
-                                    .map(|n| n.to_string_lossy().starts_with("libkrunfw.so"))
-                                    .unwrap_or(false)
-                            })
-                    })
-                    .and_then(|p| dunce::canonicalize(&p).ok())
-                    .ok_or_else(|| {
-                        std::io::Error::new(std::io::ErrorKind::NotFound, "no libkrunfw.so*")
-                    })
-            })
-            .map_err(|e| format!("resolve real libkrunfw.so: {e}"))?;
+        // The real shared object: its folder opened as in preflight, the link
+        // chain followed by name inside the folder only, the file held.
+        let held = crate::vmm_launch::open_owned_folder(libdir, 0)
+            .map_err(|e| format!("libkrun folder: {e}"))?;
+        let real = crate::vmm_launch::open_libkrunfw(&held)?;
 
         // Mirror the libdir path inside the jail.
         let jail_libdir = newroot.join("usr/local/lib64");
@@ -1166,7 +1145,7 @@ mod worker {
             std::fs::File::create(&target)
                 .map_err(|e| format!("touch jail libkrunfw {name}: {e}"))?;
             mount(
-                Some(real.as_path()),
+                Some(real.mount_source().as_str()),
                 &target,
                 None::<&str>,
                 MsFlags::MS_BIND,

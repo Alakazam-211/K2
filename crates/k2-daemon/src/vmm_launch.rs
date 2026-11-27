@@ -76,8 +76,9 @@ fn sockopt_int(fd: RawFd, opt: libc::c_int) -> io::Result<libc::c_int> {
     Ok(v)
 }
 
-/// `fd` is one end of a Unix stream socketpair (its peer has no name, so
-/// it is not a connection to any listener), and its `SO_PEERCRED`.
+/// `fd` is one end of a Unix stream socketpair, and its `SO_PEERCRED`.
+/// Both ends of a socketpair are unnamed: a socket connected to a listener
+/// has a named peer, and the end a listener accepted has a name of its own.
 pub fn launch_peer(fd: RawFd) -> Result<Peer, String> {
     let ty = sockopt_int(fd, libc::SO_TYPE).map_err(|e| format!("the launch descriptor is not a socket: {e}"))?;
     let domain = sockopt_int(fd, libc::SO_DOMAIN).map_err(|e| format!("the launch descriptor is not a socket: {e}"))?;
@@ -93,6 +94,15 @@ pub fn launch_peer(fd: RawFd) -> Result<Peer, String> {
     if alen as usize != std::mem::size_of::<libc::sa_family_t>() {
         return Err("the launch socket's peer has a name: it is not the daemon's socketpair".into());
     }
+    // SAFETY: a zeroed sockaddr_un is a valid out-buffer of the stated size.
+    let mut own: libc::sockaddr_un = unsafe { std::mem::zeroed() };
+    let mut olen = std::mem::size_of::<libc::sockaddr_un>() as libc::socklen_t;
+    if unsafe { libc::getsockname(fd, (&mut own as *mut libc::sockaddr_un).cast(), &mut olen) } != 0 {
+        return Err(format!("the launch socket's own name is unknown: {}", io::Error::last_os_error()));
+    }
+    if olen as usize != std::mem::size_of::<libc::sa_family_t>() {
+        return Err("the launch socket has a name of its own: it is an accepted connection, not the daemon's socketpair".into());
+    }
     // SAFETY: a zeroed ucred is a valid out-buffer of the stated size.
     let mut cred: libc::ucred = unsafe { std::mem::zeroed() };
     let mut clen = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
@@ -105,25 +115,28 @@ pub fn launch_peer(fd: RawFd) -> Result<Peer, String> {
     Ok(Peer { pid: cred.pid, uid: cred.uid })
 }
 
-/// Hold the socket's maker: `SO_PEERPIDFD` (Linux 6.5+, the exact process
-/// that made the socket), else `pidfd_open(pid)`. The App engine's way.
-fn peer_pidfd(fd: RawFd, pid: i32) -> Option<OwnedFd> {
+/// Hold the socket's maker with `SO_PEERPIDFD`: the exact process that made
+/// the socket, never a pid reused since. Linux 6.5 or later; without it the
+/// launch is refused (no `pidfd_open(pid)` fallback).
+fn peer_pidfd(fd: RawFd) -> Result<OwnedFd, String> {
     const SO_PEERPIDFD: libc::c_int = 77;
     let mut pfd: libc::c_int = -1;
     let mut len = std::mem::size_of::<libc::c_int>() as libc::socklen_t;
     // SAFETY: valid fd, out-pointer sized for an int.
     let r = unsafe { libc::getsockopt(fd, libc::SOL_SOCKET, SO_PEERPIDFD, (&mut pfd as *mut libc::c_int).cast(), &mut len) };
+    let err = io::Error::last_os_error();
+    peer_pidfd_result(r, pfd, err)
+}
+
+/// The rule of [`peer_pidfd`] over the `getsockopt` result.
+fn peer_pidfd_result(r: libc::c_int, pfd: libc::c_int, err: io::Error) -> Result<OwnedFd, String> {
     if r == 0 && pfd >= 0 {
         // SAFETY: the kernel just gave us this fd.
-        return Some(unsafe { OwnedFd::from_raw_fd(pfd) });
+        return Ok(unsafe { OwnedFd::from_raw_fd(pfd) });
     }
-    // SAFETY: plain syscall, no pointers.
-    let p = unsafe { libc::syscall(libc::SYS_pidfd_open, pid, 0) };
-    if p < 0 {
-        return None;
-    }
-    // SAFETY: fresh fd from the kernel.
-    Some(unsafe { OwnedFd::from_raw_fd(p as RawFd) })
+    Err(format!(
+        "the launch check needs SO_PEERPIDFD (Linux 6.5 or later), which this kernel did not give ({err}); refusing"
+    ))
 }
 
 /// A pidfd polls readable once its process has exited.
@@ -139,7 +152,7 @@ fn pidfd_alive(pfd: &OwnedFd) -> bool {
 /// pidfd across the systemd lookup, so a pid reused meanwhile is refused.
 pub fn admit(fd: RawFd, real_uid: u32, q: &dyn SystemdQuery, daemons: &[DaemonEntry]) -> Result<DaemonEntry, String> {
     let peer = launch_peer(fd)?;
-    let held = peer_pidfd(fd, peer.pid).ok_or_else(|| format!("the launch socket's maker (pid {}) is gone", peer.pid))?;
+    let held = peer_pidfd(fd)?;
     let d = vmm::admit_launch(q, daemons, real_uid, peer.pid, peer.uid)?;
     if !pidfd_alive(&held) {
         return Err("the daemon process changed during the check".into());
@@ -334,6 +347,117 @@ pub fn open_socket(path: &Path, allowed: &[u32]) -> Result<HeldSocket, String> {
     Ok(HeldSocket { fd })
 }
 
+/// A file opened without following a link (`O_PATH`), held so a bind mount
+/// takes exactly it.
+pub struct HeldFile {
+    fd: OwnedFd,
+}
+
+impl HeldFile {
+    pub fn mount_source(&self) -> String {
+        format!("/proc/self/fd/{}", self.fd.as_raw_fd())
+    }
+}
+
+fn lstat_at(dir: RawFd, name: &CStr) -> io::Result<libc::stat> {
+    // SAFETY: a zeroed stat is a valid out-buffer; `dir` is live; `name` is NUL-terminated.
+    let mut st: libc::stat = unsafe { std::mem::zeroed() };
+    if unsafe { libc::fstatat(dir, name.as_ptr(), &mut st, libc::AT_SYMLINK_NOFOLLOW) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(st)
+}
+
+fn readlink_at(dir: RawFd, name: &CStr) -> io::Result<Vec<u8>> {
+    let mut buf = vec![0u8; 4096];
+    // SAFETY: `buf` is a valid out-buffer of the stated size.
+    let n = unsafe { libc::readlinkat(dir, name.as_ptr(), buf.as_mut_ptr().cast(), buf.len()) };
+    if n < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    buf.truncate(n as usize);
+    Ok(buf)
+}
+
+/// A link in the libkrun folder may only name another entry of the same
+/// folder: one plain part, no `/`, not a dot name.
+fn in_folder_name(target: &[u8]) -> bool {
+    !target.is_empty() && target.len() <= 255 && target[0] != b'.' && !target.contains(&b'/') && !target.contains(&0)
+}
+
+/// Every `libkrun*` entry of the held libkrun folder: a regular file owned
+/// by one of `owners` and not writable by group or other, or a link owned
+/// by one of `owners` naming another entry of the same folder. There must
+/// be a `libkrun.so*` and a `libkrunfw.so*`. The folder itself is checked
+/// by [`open_owned_folder`].
+pub fn check_libkrun_entries(held: &HeldDir, owners: &[u32]) -> Result<(), String> {
+    let mut saw_krun = false;
+    let mut saw_fw = false;
+    let rd = std::fs::read_dir(held.mount_source()).map_err(|e| format!("libkrun folder: {e}"))?;
+    for entry in rd {
+        let entry = entry.map_err(|e| format!("libkrun folder: {e}"))?;
+        let name = entry.file_name();
+        let b = name.as_bytes();
+        if !b.starts_with(b"libkrun") {
+            continue;
+        }
+        saw_krun |= b.starts_with(b"libkrun.so");
+        saw_fw |= b.starts_with(b"libkrunfw.so");
+        let c = cstring(&name)?;
+        let st = lstat_at(held.raw_fd(), &c).map_err(|e| format!("libkrun folder entry {}: {e}", name.to_string_lossy()))?;
+        let label = name.to_string_lossy();
+        if !owners.contains(&st.st_uid) {
+            return Err(format!("libkrun folder entry {label} is owned by uid {}, not root", st.st_uid));
+        }
+        match st.st_mode & libc::S_IFMT {
+            libc::S_IFREG if st.st_mode & 0o022 == 0 => {}
+            libc::S_IFREG => return Err(format!("libkrun folder entry {label} is writable by group or other")),
+            libc::S_IFLNK => {
+                let t = readlink_at(held.raw_fd(), &c).map_err(|e| format!("libkrun folder entry {label}: {e}"))?;
+                if !in_folder_name(&t) {
+                    return Err(format!("libkrun folder entry {label} links outside its folder"));
+                }
+            }
+            _ => return Err(format!("libkrun folder entry {label} is not a file or a link")),
+        }
+    }
+    if !saw_krun || !saw_fw {
+        return Err("the libkrun folder has no libkrun.so or no libkrunfw.so".into());
+    }
+    Ok(())
+}
+
+/// Open the real `libkrunfw.so` file in the held libkrun folder: follow
+/// links by name inside the folder only (at most 8), then open the regular
+/// file without following a link.
+pub fn open_libkrunfw(held: &HeldDir) -> Result<HeldFile, String> {
+    let mut name: Vec<u8> = b"libkrunfw.so".to_vec();
+    for _ in 0..8 {
+        let c = cstring(OsStr::from_bytes(&name))?;
+        let st = lstat_at(held.raw_fd(), &c).map_err(|e| format!("libkrunfw: {e}"))?;
+        match st.st_mode & libc::S_IFMT {
+            libc::S_IFLNK => {
+                let t = readlink_at(held.raw_fd(), &c).map_err(|e| format!("libkrunfw: {e}"))?;
+                if !in_folder_name(&t) {
+                    return Err("libkrunfw links outside its folder".into());
+                }
+                name = t;
+            }
+            libc::S_IFREG => {
+                let fd = openat(held.raw_fd(), &c, libc::O_PATH | libc::O_NOFOLLOW | libc::O_CLOEXEC, 0)
+                    .map_err(|e| format!("libkrunfw: {e}"))?;
+                let st = fstat(fd.as_raw_fd()).map_err(|e| format!("libkrunfw: {e}"))?;
+                if st.st_mode & libc::S_IFMT != libc::S_IFREG {
+                    return Err("libkrunfw changed while it was opened".into());
+                }
+                return Ok(HeldFile { fd });
+            }
+            _ => return Err("libkrunfw is not a file".into()),
+        }
+    }
+    Err("libkrunfw: too many links".into())
+}
+
 /// Open a folder whose every part is owned by `owner` (root) and not
 /// writable by group or other: the guest image.
 pub fn open_owned_folder(path: &Path, owner: u32) -> Result<HeldDir, String> {
@@ -400,6 +524,19 @@ mod tests {
         v
     }
 
+    /// A short folder directly under /tmp for a test that binds a Unix
+    /// socket: `<folder>/s.sock` stays far under the 108-byte sun_path limit
+    /// whatever the node's TMPDIR is.
+    fn socket_base() -> PathBuf {
+        let name = format!("vl{}", &uuid::Uuid::new_v4().simple().to_string()[..8]);
+        let p = k2_core::test_env::short_tmp(name);
+        std::fs::create_dir_all(&p).expect("make short test folder");
+        let p = std::fs::canonicalize(&p).expect("resolve short test folder");
+        let len = p.join("s.sock").as_os_str().len();
+        assert!(len < 100, "socket path {} is {len} bytes", p.display());
+        p
+    }
+
     fn me() -> (i32, u32) {
         // SAFETY: getpid/getuid have no preconditions.
         unsafe { (libc::getpid(), libc::getuid()) }
@@ -458,12 +595,81 @@ mod tests {
     #[test]
     fn a_connection_to_a_listener_is_not_a_launch_socket() {
         let (pid, uid) = me();
-        let b = base("listener");
+        let b = socket_base();
         let path = b.join("s.sock");
         let _l = UnixListener::bind(&path).unwrap();
         let client = UnixStream::connect(&path).unwrap();
         let e = admit(client.as_raw_fd(), uid, &Q { main_pid: pid, uid }, &daemons()).unwrap_err();
         assert_eq!(e, "the launch socket's peer has a name: it is not the daemon's socketpair");
+        let _ = std::fs::remove_dir_all(&b);
+    }
+
+    #[test]
+    fn an_accepted_connection_is_not_a_launch_socket() {
+        let (pid, uid) = me();
+        let b = socket_base();
+        let path = b.join("s.sock");
+        let l = UnixListener::bind(&path).unwrap();
+        let _client = UnixStream::connect(&path).unwrap();
+        let (accepted, _) = l.accept().unwrap();
+        let e = admit(accepted.as_raw_fd(), uid, &Q { main_pid: pid, uid }, &daemons()).unwrap_err();
+        assert_eq!(e, "the launch socket has a name of its own: it is an accepted connection, not the daemon's socketpair");
+        let _ = std::fs::remove_dir_all(&b);
+    }
+
+    #[test]
+    fn a_kernel_without_so_peerpidfd_is_refused() {
+        let e = peer_pidfd_result(-1, -1, io::Error::from_raw_os_error(libc::ENOPROTOOPT)).err().expect("refused");
+        assert!(e.starts_with("the launch check needs SO_PEERPIDFD (Linux 6.5 or later)"), "{e}");
+        let e = peer_pidfd_result(0, -1, io::Error::from_raw_os_error(0)).err().expect("no fd is refused");
+        assert!(e.contains("Linux 6.5"), "{e}");
+    }
+
+    fn krun_folder(tag: &str) -> PathBuf {
+        let b = base(tag);
+        std::fs::write(b.join("libkrun.so.1.18.0"), b"x").unwrap();
+        std::os::unix::fs::symlink("libkrun.so.1.18.0", b.join("libkrun.so")).unwrap();
+        std::fs::write(b.join("libkrunfw.so.5.1.0"), b"fw").unwrap();
+        std::os::unix::fs::symlink("libkrunfw.so.5.1.0", b.join("libkrunfw.so.5")).unwrap();
+        std::os::unix::fs::symlink("libkrunfw.so.5", b.join("libkrunfw.so")).unwrap();
+        std::fs::write(b.join("other.so"), b"y").unwrap();
+        b
+    }
+
+    #[test]
+    fn the_libkrun_folder_entries_must_be_closed_files_or_in_folder_links() {
+        use std::os::unix::fs::PermissionsExt;
+        let (_, uid) = me();
+        let b = krun_folder("krun");
+        for f in ["libkrun.so.1.18.0", "libkrunfw.so.5.1.0"] {
+            std::fs::set_permissions(b.join(f), std::fs::Permissions::from_mode(0o644)).unwrap();
+        }
+        let held = HeldDir::open(&b).unwrap();
+        check_libkrun_entries(&held, &[uid]).expect("closed files and in-folder links pass");
+        if uid != 0 {
+            let e = check_libkrun_entries(&held, &[0]).err().expect("another owner is refused");
+            assert!(e.contains(&format!("is owned by uid {uid}, not root")), "{e}");
+        }
+        std::fs::set_permissions(b.join("libkrunfw.so.5.1.0"), std::fs::Permissions::from_mode(0o664)).unwrap();
+        let e = check_libkrun_entries(&held, &[uid]).err().expect("a group-writable file is refused");
+        assert_eq!(e, "libkrun folder entry libkrunfw.so.5.1.0 is writable by group or other");
+        std::fs::set_permissions(b.join("libkrunfw.so.5.1.0"), std::fs::Permissions::from_mode(0o644)).unwrap();
+        std::fs::remove_file(b.join("libkrunfw.so.5")).unwrap();
+        std::os::unix::fs::symlink("/tmp/acme/libkrunfw.so", b.join("libkrunfw.so.5")).unwrap();
+        let e = check_libkrun_entries(&held, &[uid]).err().expect("a link out of the folder is refused");
+        assert_eq!(e, "libkrun folder entry libkrunfw.so.5 links outside its folder");
+        let _ = std::fs::remove_dir_all(&b);
+    }
+
+    #[test]
+    fn libkrunfw_is_opened_inside_its_folder() {
+        let b = krun_folder("krunfw");
+        let held = HeldDir::open(&b).unwrap();
+        let fw = open_libkrunfw(&held).expect("the chain resolves inside the folder");
+        assert_eq!(std::fs::read_link(fw.mount_source()).unwrap(), b.join("libkrunfw.so.5.1.0"));
+        std::fs::remove_file(b.join("libkrunfw.so.5")).unwrap();
+        std::os::unix::fs::symlink("../libkrunfw.so.5.1.0", b.join("libkrunfw.so.5")).unwrap();
+        assert_eq!(open_libkrunfw(&held).err().expect("refused"), "libkrunfw links outside its folder");
         let _ = std::fs::remove_dir_all(&b);
     }
 
@@ -606,7 +812,7 @@ mod tests {
 
     #[test]
     fn the_hook_socket_must_be_a_socket_not_a_link() {
-        let b = base("sock");
+        let b = socket_base();
         let sock = b.join("s.sock");
         let _l = UnixListener::bind(&sock).unwrap();
         let owners = owners_on_path(&sock);

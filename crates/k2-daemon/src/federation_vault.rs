@@ -410,14 +410,7 @@ fn peer_vault(vault: &LocalVault, peer: &FederationPeer, host: &str, refresh: bo
     };
     let bytes = sign_signal(peer, &signal)?;
     let url = format!("{base}/cli/federation/vault-recipient");
-    let resp = client(&url)?
-        .post(&url)
-        .header("Content-Type", "application/json")
-        .body(bytes)
-        .send()
-        .map_err(|e| VaultError::new("peer_unreachable", 502, format!("{host} didn't answer: {e}")))?;
-    let status = resp.status().as_u16();
-    let text = resp.text().unwrap_or_default();
+    let (status, text) = post_signed(&url, bytes, host)?;
     if status == 404 {
         return Err(too_old(host));
     }
@@ -451,16 +444,23 @@ enum Answer {
     Refused(u16, String, String),
 }
 
-fn post_handoff(base: &str, bytes: Vec<u8>, host: &str) -> Result<Answer, VaultError> {
-    let url = format!("{base}/cli/federation/vault-handoff");
-    let resp = client(&url)?
-        .post(&url)
+/// POST the signed envelope `bytes` to the peer at `url`: its status and
+/// body. The envelope is the only credential: no bearer, cookie or token
+/// header goes with it.
+pub(crate) fn post_signed(url: &str, bytes: Vec<u8>, host: &str) -> Result<(u16, String), VaultError> {
+    let resp = client(url)?
+        .post(url)
         .header("Content-Type", "application/json")
         .body(bytes)
         .send()
         .map_err(|e| VaultError::new("peer_unreachable", 502, format!("{host} didn't answer: {e}")))?;
     let status = resp.status().as_u16();
-    let text = resp.text().unwrap_or_default();
+    Ok((status, resp.text().unwrap_or_default()))
+}
+
+fn post_handoff(base: &str, bytes: Vec<u8>, host: &str) -> Result<Answer, VaultError> {
+    let url = format!("{base}/cli/federation/vault-handoff");
+    let (status, text) = post_signed(&url, bytes, host)?;
     let v: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
     if status == 200 {
         return Ok(Answer::Ok(v));

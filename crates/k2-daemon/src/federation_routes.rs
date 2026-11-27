@@ -1981,40 +1981,50 @@ pub(crate) fn handle_for_workspace_in_roster_body(body: &str, workspace_id: &str
     }
 }
 
-fn bare_host(h: &str) -> String {
+/// `h` lowercased, with a doubled zone collapsed and then this brand's box
+/// zone (`suffix`, with its dot) taken off once: `rpm` for `rpm.<zone>`. A
+/// host under any other zone keeps its full form, so a label in this
+/// brand's zone never matches a name of another brand's (or k2.dev's).
+fn bare_host_in(h: &str, suffix: &str) -> String {
     let mut h = h.trim().to_ascii_lowercase();
-    while h.ends_with(".k2.dev.k2.dev") {
-        let new_len = h.len().saturating_sub(k2_core::hosts::ZONE_SUFFIX.len());
+    let doubled = format!("{suffix}{suffix}");
+    while h.ends_with(&doubled) {
+        let new_len = h.len().saturating_sub(suffix.len());
         h.truncate(new_len);
     }
-    if h.ends_with(k2_core::hosts::ZONE_SUFFIX) {
-        let new_len = h.len().saturating_sub(k2_core::hosts::ZONE_SUFFIX.len());
+    if h.ends_with(suffix) {
+        let new_len = h.len().saturating_sub(suffix.len());
         h.truncate(new_len);
     }
     h
 }
 
 pub(crate) fn peer_matches_user_host(peer: &k2_core::federation::FederationPeer, host: &str) -> bool {
+    peer_matches_user_host_in(peer, host, k2_core::hosts::ZONE_SUFFIX)
+}
+
+/// [`peer_matches_user_host`] with the box zone given (`suffix`, with its
+/// dot): label shorthand means that zone only.
+fn peer_matches_user_host_in(peer: &k2_core::federation::FederationPeer, host: &str, suffix: &str) -> bool {
     if peer_selector_matches(peer, host) {
         return true;
     }
-    let want = bare_host(host);
+    let bare = |h: &str| bare_host_in(h, suffix);
+    let want = bare(host);
     if want.is_empty() {
         return false;
     }
-    if bare_host(&peer.subdomain) == want || bare_host(&peer.label) == want {
+    if bare(&peer.subdomain) == want || bare(&peer.label) == want {
         return true;
     }
     if !peer.base_url.is_empty() {
         let hp = federation::host_port(&peer.base_url);
-        if hp.eq_ignore_ascii_case(host) || bare_host(&hp) == want {
+        if hp.eq_ignore_ascii_case(host) || bare(&hp) == want {
             return true;
         }
     }
     let sub = peer.subdomain.to_ascii_lowercase();
-    host.eq_ignore_ascii_case(&sub)
-        || host.eq_ignore_ascii_case(&k2_core::hosts::box_host(&sub))
-        || want.eq_ignore_ascii_case(&format!("{}.k2.dev", bare_host(&peer.subdomain)))
+    host.eq_ignore_ascii_case(&sub) || host.eq_ignore_ascii_case(&format!("{sub}{suffix}"))
 }
 
 fn slugify_agent(s: &str) -> String {
@@ -3281,6 +3291,10 @@ mod tests;
 #[cfg(test)]
 #[path = "federation_reach_tests.rs"]
 mod reach_tests;
+
+#[cfg(test)]
+#[path = "federation_no_bearer_tests.rs"]
+mod no_bearer_tests;
 
 #[cfg(test)]
 #[path = "federation_retry_tests.rs"]

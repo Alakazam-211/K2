@@ -3807,3 +3807,40 @@ async fn a7_remove_by_saved_name_or_bound_handle() {
         assert!(remote_rows(&src_uuid).is_empty(), "removed as {remove_as}");
     }
 }
+
+/// Label shorthand in a `<agent>::<host>` address means this brand's own
+/// box zone only. On a partner box (zone `box.desk.example.invalid`), a
+/// peer stored by its label is never the k2.dev box of the same label; a
+/// peer the owner pinned by its full host is matched by that host.
+#[test]
+fn brand_rule_peer_match_reads_a_label_in_the_brand_zone_only() {
+    let key = rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap();
+    let by_label = FederationPeer::pin("rpm", "rpm", key.public_key_pem()).unwrap();
+    let partner = ".box.desk.example.invalid";
+    for host in [
+        "rpm",
+        "rpm.box.desk.example.invalid",
+        "RPM.box.desk.example.invalid",
+        "rpm.box.desk.example.invalid.box.desk.example.invalid",
+    ] {
+        assert!(peer_matches_user_host_in(&by_label, host, partner), "{host}");
+    }
+    for host in [
+        "rpm.k2.dev",
+        "rpm.k5.dev",
+        "rpm.app.desk.example.invalid",
+        "rpm.example.com",
+        "rpmx.box.desk.example.invalid",
+    ] {
+        assert!(!peer_matches_user_host_in(&by_label, host, partner), "{host}");
+    }
+    let mut by_host = FederationPeer::pin("teammate", "rpm.k2.dev", key.public_key_pem()).unwrap();
+    by_host.base_url = "https://rpm.k2.dev".to_string();
+    assert!(peer_matches_user_host_in(&by_host, "rpm.k2.dev", partner), "the full host the owner pinned");
+    assert!(!peer_matches_user_host_in(&by_host, "rpm.box.desk.example.invalid", partner));
+    // Ours: as before.
+    assert!(peer_matches_user_host_in(&by_label, "rpm.k2.dev", ".k2.dev"));
+    assert!(peer_matches_user_host_in(&by_label, "rpm.k2.dev.k2.dev", ".k2.dev"));
+    assert!(peer_matches_user_host_in(&by_label, "rpm", ".k2.dev"));
+    assert!(!peer_matches_user_host_in(&by_label, "rpm.box.desk.example.invalid", ".k2.dev"));
+}

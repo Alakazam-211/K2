@@ -1942,28 +1942,36 @@ fn fed_send(peer_fp: &str, kind: &str, payload: Value) -> R<Value> {
     let key = federation::identity::load_or_create().map_err(|e| no("federation_key", 500, e))?;
     let bytes = federation::seal(&signal, &key, &peer.subdomain, 8).map_err(|e| no("seal", 500, e.to_string()))?;
     let url = format!("{base}{FEDERATION_ROUTE}");
-    let mut builder = reqwest::blocking::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .timeout(std::time::Duration::from_secs(20));
-    // Loopback (127.0.0.1, ::1, localhost) and plain http never use a
-    // proxy; HTTPS to a remote K2 may use the box's proxy settings.
-    if k2_core::proxy_rule::direct(&url) {
-        builder = builder.no_proxy();
-    }
-    let client = builder.build().map_err(db_err)?;
-    let resp = client
-        .post(&url)
-        .header("Content-Type", "application/json")
-        .body(bytes)
-        .send()
-        .map_err(|e| no("peer_unreachable", 502, format!("{} didn't answer: {e}", peer.label)))?;
-    let status = resp.status().as_u16();
-    let v: Value = serde_json::from_str(&resp.text().unwrap_or_default()).unwrap_or(Value::Null);
+    let (status, text) = post_seat(&url, bytes, &peer.label)?;
+    let v: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
     if status == 200 {
         return Ok(v);
     }
     let hint = v.pointer("/error/hint").and_then(Value::as_str).unwrap_or("").to_string();
     Err(no(if status == 404 { "peer_too_old" } else { "peer_refused" }, 502, format!("{} answered {status}: {hint}", peer.label)))
+}
+
+/// POST the sealed envelope `bytes` to a peer's compute-seat route at
+/// `url`: its status and body. The envelope is the only credential: no
+/// bearer, cookie or token header goes with it.
+pub(crate) fn post_seat(url: &str, bytes: Vec<u8>, label: &str) -> R<(u16, String)> {
+    let mut builder = reqwest::blocking::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(std::time::Duration::from_secs(20));
+    // Loopback (127.0.0.1, ::1, localhost) and plain http never use a
+    // proxy; HTTPS to a remote K2 may use the box's proxy settings.
+    if k2_core::proxy_rule::direct(url) {
+        builder = builder.no_proxy();
+    }
+    let client = builder.build().map_err(db_err)?;
+    let resp = client
+        .post(url)
+        .header("Content-Type", "application/json")
+        .body(bytes)
+        .send()
+        .map_err(|e| no("peer_unreachable", 502, format!("{label} didn't answer: {e}")))?;
+    let status = resp.status().as_u16();
+    Ok((status, resp.text().unwrap_or_default()))
 }
 
 /// `POST /cli/federation/compute-seat`: a pinned, trusted peer's signed

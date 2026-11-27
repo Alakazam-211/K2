@@ -149,7 +149,7 @@ pub fn handle_address_notice(body: &[u8]) -> CliResponse {
 // ─────────────────────────────────────────────────────────────────────
 
 /// POST one signed notice to `peer` at the address this server dials it on.
-fn send_notice(peer: &FederationPeer, body: &[u8]) -> SendResult {
+pub(crate) fn send_notice(peer: &FederationPeer, body: &[u8]) -> SendResult {
     let base = match crate::federation_routes::gated_peer_base_url(peer) {
         Ok(b) => b,
         Err(e) => return SendResult::Transport(e),

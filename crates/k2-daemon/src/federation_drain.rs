@@ -473,7 +473,7 @@ fn code_or<'a>(raw: Option<&'a serde_json::Value>, fallback: &'a str, what: &str
 /// (which collapses every non-2xx into `Err`), the drain needs the status
 /// AND body to tell a terminal 4xx reject from a retryable 5xx. `Err` here
 /// means TRANSPORT failure only (unreachable / timeout).
-fn post_inbound_status(base: &str, envelope_bytes: &[u8]) -> Result<(u16, String), String> {
+pub(crate) fn post_inbound_status(base: &str, envelope_bytes: &[u8]) -> Result<(u16, String), String> {
     let url = format!("{base}/cli/federation/inbound");
     let mut builder = reqwest::blocking::Client::builder()
         // Never follow a redirect: a peer must not steer us to another host.

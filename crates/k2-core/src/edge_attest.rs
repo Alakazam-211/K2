@@ -487,7 +487,7 @@ pub fn verify_with_keys(
     // A1
     let pub_key = keys.get(&parsed.kid).ok_or(AttestError::UnknownKid)?;
     // A2
-    if (now - parsed.ts).abs() > MAX_SKEW_SECS {
+    if now.abs_diff(parsed.ts) > MAX_SKEW_SECS as u64 {
         return Err(AttestError::Stale);
     }
     // A4 — a daemon with no subdomain cannot be behind the edge.
@@ -1041,5 +1041,23 @@ mod tests {
             assert!(!kid_revoked(kid), "{kid}");
         }
         assert!(!kid_revoked("xy-claim-test"));
+    }
+
+    /// A timestamp at either end of i64 is stale, never an overflow: the
+    /// window is compared as an unsigned distance.
+    #[test]
+    fn brand_rule_an_extreme_timestamp_is_stale_without_overflow() {
+        let s = EdgeSigner::generate("xy-claim-a").unwrap();
+        let keys: HashMap<String, [u8; 32]> =
+            [(s.kid().to_string(), decode_pub(&s.public_key_b64()).expect("a key"))].into_iter().collect();
+        let body = br#"{"box":"acme.box.desk.example.invalid"}"#;
+        let path = "/cli/users/claim-first-owner";
+        for (now, ts) in [(now_unix(), i64::MIN), (now_unix(), i64::MAX), (i64::MAX, i64::MIN), (i64::MIN, i64::MAX)] {
+            let h = s.header("POST", path, "acme", ts, &random_nonce(), "-", body);
+            assert_eq!(verify_with_keys(Some(&h), "POST", path, body, "acme", now, &keys), Err(AttestError::Stale), "now {now}, ts {ts}");
+        }
+        let now = now_unix();
+        let h = s.header("POST", path, "acme", now - MAX_SKEW_SECS, &random_nonce(), "-", body);
+        assert!(verify_with_keys(Some(&h), "POST", path, body, "acme", now, &keys).is_ok(), "the window's edge is taken");
     }
 }

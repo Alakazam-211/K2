@@ -171,15 +171,106 @@ pub fn is_edge_kid(v: &str) -> bool {
 
 /// `zones.edge_keys`, when set: a list of `{ kid, pubkey }`, each pubkey an
 /// Ed25519 public key (standard base64 of 32 bytes), no kid and no key
-/// twice. As (kid, pubkey).
+/// twice, at least one. As (kid, pubkey).
 pub(super) fn get_edge_keys(doc: &toml::Table) -> Result<Option<Vec<(String, String)>>, String> {
-    let list = "zones.edge_keys";
-    let Some(t) = opt_table(doc, "zones")? else {
+    get_kid_keys(doc, "zones", "edge_keys", false)
+}
+
+/// The keys `[control]` may hold: the six endpoints, and `claim_keys`
+/// (not one of the six: it may be left out, and is never inherited).
+pub(super) const CONTROL_TABLE_KEYS: &[&str] = &["relay", "relay_list", "connect", "cert", "push", "web_api", "claim_keys"];
+
+/// The rule for `control.claim_keys`, in the refusals that name it and in
+/// scripts/brand/lint.py (the same text).
+pub const CLAIM_KEYS_RULE: &str = "control.claim_keys are the keys the shared control plane signs a server's first-owner claim with, for a brand that isn't ours: a server makes its first owner login only from a claim signed by one of these keys over its own full name. Empty, there is no claim door. Each private half is sealed (a TPM2 or a KMS) where the control plane signs; it is never in an env var, a plain file the service user can read, a repo, a CI log, a command's arguments or a message. Its custody is recorded: who generated it, where, and how it rotates. A rotation adds the new kid first and removes the old one after; a revoked kid is refused through the edge-key revocation list. Each key is the brand's own: never one of our dashboard or sign-in edge keys, never the brand's own sign-in edge key, never another brand's. Our brands hold none";
+
+/// Our brands hold no claim keys: our servers' first owner comes from our
+/// dashboard's keys.
+pub(super) fn check_ours_claim_keys(ours: bool, f: &Fields) -> Result<(), String> {
+    if ours && !f.claim_keys.is_empty() {
+        return Err(format!(
+            "control.claim_keys lists {} key(s): our brands hold none (our servers' first owner comes from our dashboard's keys). {CLAIM_KEYS_RULE}",
+            f.claim_keys.len()
+        ));
+    }
+    Ok(())
+}
+
+/// A list of (kid, pubkey) as the generated `&[crate::EdgeKey]` literal's
+/// items.
+pub(super) fn key_list_literal(keys: &[(String, String)]) -> String {
+    keys.iter()
+        .map(|(kid, pubkey)| format!("crate::EdgeKey {{ kid: {kid:?}, pubkey: {pubkey:?} }}"))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// `control.claim_keys`, when set: the same shape as `zones.edge_keys`,
+/// and the list may be empty (no first-owner claim door).
+/// [`CLAIM_KEYS_RULE`] says what they are and how they are kept.
+pub(super) fn get_claim_keys(doc: &toml::Table) -> Result<Option<Vec<(String, String)>>, String> {
+    get_kid_keys(doc, "control", "claim_keys", true)
+}
+
+/// The kid prefixes of our own edge and dashboard keys
+/// (`k2-edge-app-…`, `k2-edge-dash-…`, and the k5 twins'): a claim key
+/// never takes one.
+pub const OUR_KID_PREFIXES: &[&str] = &["k2-edge-", "k5-edge-"];
+
+/// Our dashboard's public keys (k2-core's `edge_attest::BAKED_KEYS`, the
+/// `k2-edge-dash-…` rows; its test checks the two lists agree). A claim key
+/// is never one of them.
+pub const OUR_DASHBOARD_PUBKEYS: &[&str] = &["FYeIcpLWpX6Wdc5NquR99Syc6hShaYsppFF9hMiaKVs="];
+
+/// The claim keys' own rules, in every brand: no kid of ours, none of our
+/// dashboard's keys, and none of the sign-in edge's keys (this brand's
+/// own, `edge`, or the default brand's, `base_edge`), by kid or by key: the
+/// sign-in edge's key never signs a claim.
+pub(super) fn check_claim_keys(
+    claim: &[(String, String)],
+    edge: &[(String, String)],
+    base_edge: &[(String, String)],
+) -> Result<(), String> {
+    for (kid, pubkey) in claim {
+        if let Some(p) = OUR_KID_PREFIXES.iter().find(|p| kid.starts_with(*p)) {
+            return Err(format!(
+                "control.claim_keys holds the kid {kid}, which starts with {p}, a kid of ours: {CLAIM_KEYS_RULE}"
+            ));
+        }
+        if OUR_DASHBOARD_PUBKEYS.contains(&pubkey.as_str()) {
+            return Err(format!(
+                "control.claim_keys holds {kid}, whose key is our dashboard's: {CLAIM_KEYS_RULE}"
+            ));
+        }
+        for (whose, list) in [("this brand's", edge), ("the default brand's", base_edge)] {
+            if let Some((id, _)) = list.iter().find(|(k, p)| k == kid || p == pubkey) {
+                return Err(format!(
+                    "control.claim_keys holds {kid}, which is {whose} sign-in edge key {id} (by its kid or its key): the sign-in edge's key never signs a claim. {CLAIM_KEYS_RULE}"
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// `[table] key` as a list of `{ kid, pubkey }` (see [`get_edge_keys`]);
+/// `may_be_empty`: an empty list is allowed.
+fn get_kid_keys(
+    doc: &toml::Table,
+    table: &str,
+    key: &str,
+    may_be_empty: bool,
+) -> Result<Option<Vec<(String, String)>>, String> {
+    let list = format!("{table}.{key}");
+    let Some(t) = opt_table(doc, table)? else {
         return Ok(None);
     };
-    let items = match t.get("edge_keys") {
+    let items = match t.get(key) {
         None => return Ok(None),
-        Some(toml::Value::Array(a)) if !a.is_empty() => a,
+        Some(toml::Value::Array(a)) if may_be_empty || !a.is_empty() => a,
+        Some(_) if may_be_empty => {
+            return Err(format!("{list} must be a list of {{ kid, pubkey }} tables (empty: none)"))
+        }
         Some(_) => {
             return Err(format!(
                 "{list} must be a list of {{ kid, pubkey }} tables, at least one"

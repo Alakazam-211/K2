@@ -106,7 +106,13 @@ every brand zones.app is not zones.label (zones), and its edge keys are no
 other brand file's in brand/ (shared); a brand that isn't ours carries
 none of ours (ours), and --hosted refuses the template's test-only edge key
 (testkey). EDGE_KEYS_RULE says what the edge keys are and how they are
-kept. One finding per field: the first rule it breaks.
+kept. control.claim_keys (optional, never inherited; [] is none) holds the
+keys a first-owner claim is signed with: in every brand no kid of ours
+(k2-edge-, k5-edge-), none of our dashboard's keys and none of a sign-in
+edge key (the brand's own or ours), by kid or by key (claimkeys); our
+brands hold none (ours); and no other brand file's edge or claim key
+(shared). CLAIM_KEYS_RULE says what they are and how they are kept. One
+finding per field: the first rule it breaks.
 
 --hosted also checks a brand (not ours) as the brand of a hosted box: every
 other field such a box needs is set (hosted), the links that may not be
@@ -355,7 +361,7 @@ TABLES = {
     "package": None,
     "update": ("keys",),
     "zones": ("label", "app", "nameservers", "edge_keys"),
-    "control": ("connect", "cert", "push", "relay", "relay_list", "web_api"),
+    "control": ("connect", "cert", "push", "relay", "relay_list", "web_api", "claim_keys"),
     "feeds": ("daemon", "downloads", "app_updates"),
     "machine": ("home", "binary_prefix", "unit_prefix", "port_offset", "env_prefix"),
     "install": ("agent_hooks", "system_helpers", "takeover", "path_links"),
@@ -371,7 +377,7 @@ FIELD_SHAPES = {
     "names.short": "name", "names.company": "name", "names.lockup": "name",
     "names.server": "name", "names.login": "name",
     "zones.label": "domain", "zones.app": "domain", "zones.nameservers": "domains",
-    "zones.edge_keys": "edgekeys",
+    "zones.edge_keys": "edgekeys", "control.claim_keys": "claimkeys",
     "control.connect": "url", "control.cert": "url", "control.push": "url",
     "control.relay": "domain", "control.relay_list": "url", "control.web_api": "url",
     "feeds.daemon": "url", "feeds.downloads": "url", "feeds.app_updates": "url?",
@@ -409,6 +415,13 @@ OUR_ZONES = ("k2.dev", "k5.dev")
 # The rule for zones.edge_keys, word for word as crates/k2-brand's
 # EDGE_KEYS_RULE (its test reads this line).
 EDGE_KEYS_RULE = "zones.edge_keys is the trust root for password logins: a box takes a password login only when the sign-in edge signed it with one of these keys. Each private half is generated on the machine where the edge runs (our relays, for a brand that isn't ours), one key per app zone; it is never put in a repo, a CI log, a command's arguments or a message, and only the edge proxy's user can read it. Its custody is recorded: who generated it, where, and how it rotates. A rotation adds the new kid first and removes the old one after. Each key is the brand's own: never one of ours, never another brand's"
+# The rule for control.claim_keys, word for word as crates/k2-brand's
+# CLAIM_KEYS_RULE (its test reads this line).
+CLAIM_KEYS_RULE = "control.claim_keys are the keys the shared control plane signs a server's first-owner claim with, for a brand that isn't ours: a server makes its first owner login only from a claim signed by one of these keys over its own full name. Empty, there is no claim door. Each private half is sealed (a TPM2 or a KMS) where the control plane signs; it is never in an env var, a plain file the service user can read, a repo, a CI log, a command's arguments or a message. Its custody is recorded: who generated it, where, and how it rotates. A rotation adds the new kid first and removes the old one after; a revoked kid is refused through the edge-key revocation list. Each key is the brand's own: never one of our dashboard or sign-in edge keys, never the brand's own sign-in edge key, never another brand's. Our brands hold none"
+# The kid prefixes of our own edge and dashboard keys, and our dashboard's
+# public keys (crates/k2-brand's OUR_KID_PREFIXES, OUR_DASHBOARD_PUBKEYS).
+OUR_KID_PREFIXES = ("k2-edge-", "k5-edge-")
+OUR_DASHBOARD_PUBKEYS = ("FYeIcpLWpX6Wdc5NquR99Syc6hShaYsppFF9hMiaKVs=",)
 # A value that names k2.dev: the name itself or a name under it, in any case.
 NAMES_K2_DEV = re.compile(r"(?<![a-z0-9-])k2\.dev(?![a-z0-9-])(?!\.[a-z0-9-])", re.IGNORECASE)
 # What a hosted box of a brand (not ours) needs set. The links in
@@ -499,9 +512,9 @@ def key_problem(keys):
     return None
 
 
-def edge_keys_problem(keys):
-    if not isinstance(keys, list) or not keys:
-        return "a list of { kid, pubkey } tables, at least one"
+def edge_keys_problem(keys, may_be_empty=False):
+    if not isinstance(keys, list) or not (keys or may_be_empty):
+        return "a list of { kid, pubkey } tables" + (" (empty: none)" if may_be_empty else ", at least one")
     import base64, binascii
     kids, lines = set(), set()
     for i, k in enumerate(keys):
@@ -534,6 +547,8 @@ def shape_problem(shape, v, ours):
         return key_problem(v)
     if shape == "edgekeys":
         return edge_keys_problem(v)
+    if shape == "claimkeys":
+        return edge_keys_problem(v, may_be_empty=True)
     if shape == "domains":
         if not isinstance(v, list) or len(v) < 2 or not all(isinstance(x, str) for x in v):
             return "a list of two or more domain names in lower case"
@@ -785,6 +800,46 @@ def zone_findings(doc):
     return out
 
 
+def claim_key_findings(doc, ours, default, folder):
+    """(field, rule, why) for control.claim_keys, when it is a list of the
+    right shape: ours hold none; no kid of ours, none of our dashboard's
+    keys and no sign-in edge key (this brand's, the default brand's or one
+    of our brands'); no other brand file's edge or claim key."""
+    present, keys = field_value(doc, "control.claim_keys")
+    if not present or edge_keys_problem(keys, may_be_empty=True):
+        return []
+    f = "control.claim_keys"
+    if ours and keys:
+        return [(f, "ours", f"lists {len(keys)} key(s): our brands hold none (our servers' first owner comes from "
+                            f"our dashboard's keys). {CLAIM_KEYS_RULE}")]
+    has_edge, own_edge = field_value(doc, "zones.edge_keys")
+    edge = [("this brand", k) for k in (own_edge if has_edge and isinstance(own_edge, list) else [])]
+    edge += our_edge_keys(default)
+    for k in keys:
+        p = next((p for p in OUR_KID_PREFIXES if k["kid"].startswith(p)), None)
+        if p:
+            return [(f, "claimkeys", f"holds the kid {k['kid']}, which starts with {p}, a kid of ours: {CLAIM_KEYS_RULE}")]
+        if k["pubkey"] in OUR_DASHBOARD_PUBKEYS:
+            return [(f, "claimkeys", f"holds {k['kid']}, whose key is our dashboard's: {CLAIM_KEYS_RULE}")]
+        for _, (who, o) in same_edge_keys([k], edge):
+            return [(f, "claimkeys", f"holds {k['kid']}, which is {who}'s sign-in edge key {o.get('kid')} (by its kid "
+                                     f"or its key): the sign-in edge's key never signs a claim. {CLAIM_KEYS_RULE}")]
+    top = os.path.join(HERE, "brand")
+    theirs = []
+    for d in sorted(os.listdir(top)):
+        other = os.path.join(top, d)
+        if not os.path.isfile(os.path.join(other, "brand.toml")) or os.path.realpath(other) == folder:
+            continue
+        odoc = read_doc(other)
+        for field in ("zones.edge_keys", "control.claim_keys"):
+            has, ks = field_value(odoc, field)
+            if has and isinstance(ks, list):
+                theirs += [(f"brand {d}", k) for k in ks]
+    return [(f, "shared", f"holds {who}'s key {o.get('kid')} (by its kid or its key): every brand has its own. "
+                          f"{CLAIM_KEYS_RULE}")
+            for _, (who, o) in same_edge_keys(keys, theirs)][:1]
+
+
 def shared_edge_key_findings(doc, folder):
     """Every zone has its own edge key: this brand's are no other brand
     file's in this repo's brand/ (by kid or by key)."""
@@ -888,6 +943,7 @@ def field_findings_all(doc, ours, hosted, default, folder):
         out += not_ours_findings(doc, default)
         out += zone_findings(doc)
     out += shared_edge_key_findings(doc, folder or os.path.realpath("."))
+    out += claim_key_findings(doc, ours, default, folder or os.path.realpath("."))
     if hosted and not ours:
         eids, elines = template_edge_keys()
         for k in (doc.get("zones") or {}).get("edge_keys") or []:

@@ -9,7 +9,8 @@
 # key: every build ships ours), ours (the default brand's own value),
 # password (a sign-in zone under k2.dev or k5.dev), zones (the sign-in zone
 # is the box zone), subzone (a box zone of ours), k2dev (a value that names
-# k2.dev) or shared (another brand file's edge key). The scratch brand sets
+# k2.dev), shared (another brand file's edge or claim key) or claimkeys (a
+# claim key that is ours or a sign-in edge key). The scratch brand sets
 # a whole [control] table; a [control] row sets the one key in it, and -
 # leaves that key out. The reader in crates/k2-brand refuses the same
 # shapes; the lint is stricter only on .. in look.icons.
@@ -48,6 +49,15 @@ zones.edge_keys	[{ kid = "q8-edge-2", pubkey = "z21ROO4No/gxPKKCDKfIRXVKFgAJIZ0R
 zones.edge_keys	[{ kid = "a", pubkey = "z21ROO4No/gxPKKCDKfIRXVKFgAJIZ0Rk3n3609b2kI=" }, { kid = "a", pubkey = "Zb8VH8+/olXeNGusVxNBY6bOcCn2rH3pjFf5uBNF91Y=" }]	shape
 zones.edge_keys	[{ kid = "a", pubkey = "z21ROO4No/gxPKKCDKfIRXVKFgAJIZ0Rk3n3609b2kI=" }, { kid = "b", pubkey = "z21ROO4No/gxPKKCDKfIRXVKFgAJIZ0Rk3n3609b2kI=" }]	shape
 zones.edge_keys	[{ kid = "k2-edge-app-2026-09", pubkey = "z21ROO4No/gxPKKCDKfIRXVKFgAJIZ0Rk3n3609b2kI=" }]	ours
+control.claim_keys	[]	ok
+control.claim_keys	[{ kid = "q8-claim-1", pubkey = "J8i4X8OSmUeSz9HJfHDZZuC9IU+Tn4Q83areKyyQOB8=" }]	ok
+control.claim_keys	"none"	shape
+control.claim_keys	[{ kid = "q8-claim-1", pubkey = "RWnotakey" }]	shape
+control.claim_keys	[{ kid = "k2-edge-dash-q8", pubkey = "J8i4X8OSmUeSz9HJfHDZZuC9IU+Tn4Q83areKyyQOB8=" }]	claimkeys
+control.claim_keys	[{ kid = "q8-claim-1", pubkey = "FYeIcpLWpX6Wdc5NquR99Syc6hShaYsppFF9hMiaKVs=" }]	claimkeys
+control.claim_keys	[{ kid = "q8-claim-1", pubkey = "Zb8VH8+/olXeNGusVxNBY6bOcCn2rH3pjFf5uBNF91Y=" }]	claimkeys
+control.claim_keys	[{ kid = "q8-edge-app-test", pubkey = "J8i4X8OSmUeSz9HJfHDZZuC9IU+Tn4Q83areKyyQOB8=" }]	claimkeys
+control.claim_keys	[{ kid = "q8-claim-1", pubkey = "omvKu6oPaAOu5vlDoRbRtEopd7+6+QhEcG3FCxHPFTU=" }]	shared
 zones.edge_keys	[{ kid = "q8-edge-2", pubkey = "7gwQ5YtbNB3Qqyp/Ozb5s2X0Y7wbSoiylc2vi95qkZo=" }]	shared
 control.connect	"https://connect.example.invalid"	ok
 control.relay	-	control

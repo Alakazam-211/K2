@@ -223,6 +223,18 @@ mod tests {
             assert!(brand_file::hosts::is_edge_kid(k.kid), "{k:?}");
             assert_eq!(k.pubkey.len(), 44, "{k:?} is standard base64 of 32 bytes");
         }
+        // The claim keys: none in ours; never a sign-in edge key.
+        if IS_OURS {
+            assert!(control::CLAIM_KEYS.is_empty(), "{:?}", control::CLAIM_KEYS);
+        }
+        for k in control::CLAIM_KEYS {
+            assert!(brand_file::hosts::is_edge_kid(k.kid), "{k:?}");
+            assert_eq!(k.pubkey.len(), 44, "{k:?} is standard base64 of 32 bytes");
+            assert!(
+                !zones::EDGE_KEYS.iter().any(|e| e.kid == k.kid || e.pubkey == k.pubkey),
+                "{k:?} is a sign-in edge key"
+            );
+        }
         assert_eq!(links::SITE_HOST, brand_file::hosts::url_host(links::SITE));
         assert!(brand_file::is_domain(links::SITE_HOST), "{}", links::SITE_HOST);
         if let Some(url) = feeds::APP_UPDATES {

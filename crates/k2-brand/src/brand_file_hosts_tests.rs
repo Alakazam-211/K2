@@ -210,3 +210,89 @@ fn names_k2_dev_finds_the_zone_and_names_under_it() {
         assert!(!names_k2_dev(no), "{no}");
     }
 }
+
+// ── control.claim_keys ──────────────────────────────────────────────────
+
+/// brand/xy's claim key line.
+const XY_CLAIM: &str = "claim_keys = [{ kid = \"xy-claim-test\", pubkey = \"omvKu6oPaAOu5vlDoRbRtEopd7+6+QhEcG3FCxHPFTU=\" }]";
+
+/// A claim key is read as the brand's own; `[]` and a left-out line are
+/// none (never the default brand's), and the build writes them.
+#[test]
+fn xy_claim_keys_are_its_own_or_none() {
+    let xy = load(&repo("brand/xy/brand.toml"), &default_file()).expect("brand/xy loads");
+    assert_eq!(
+        xy.fields.claim_keys,
+        vec![("xy-claim-test".to_string(), "omvKu6oPaAOu5vlDoRbRtEopd7+6+QhEcG3FCxHPFTU=".to_string())]
+    );
+    assert!(render(&xy).contains(
+        "    pub const CLAIM_KEYS: &[crate::EdgeKey] = &[crate::EdgeKey { kid: \"xy-claim-test\", pubkey: \"omvKu6oPaAOu5vlDoRbRtEopd7+6+QhEcG3FCxHPFTU=\" }];\n"
+    ));
+    let base = load(&default_file(), &default_file()).expect("brand/k2 loads");
+    for (tag, to) in [("xy-claim-empty", "claim_keys = []"), ("xy-claim-out", "")] {
+        let b = parse(&xy_with(XY_CLAIM, to), Some(&base), &|_| false).unwrap_or_else(|e| panic!("{tag}: {e}"));
+        assert!(b.fields.claim_keys.is_empty(), "{tag}");
+        assert!(render(&b).contains("    pub const CLAIM_KEYS: &[crate::EdgeKey] = &[];\n"), "{tag}");
+    }
+    assert!(default_fields().claim_keys.is_empty(), "brand/k2 holds none");
+}
+
+/// A claim key is never one of ours (by kid prefix or our dashboard's
+/// key), never a sign-in edge key (this brand's or the default brand's,
+/// by kid or by key), and has the edge keys' shape. Each refusal names
+/// the rule.
+#[test]
+fn xy_claim_keys_refuse_ours_and_the_sign_in_edge_key() {
+    let line = |kid: &str, key: &str| format!("claim_keys = [{{ kid = {kid:?}, pubkey = {key:?} }}]");
+    let own = "omvKu6oPaAOu5vlDoRbRtEopd7+6+QhEcG3FCxHPFTU=";
+    let xy = load(&repo("brand/xy/brand.toml"), &default_file()).expect("brand/xy loads");
+    let (edge_kid, edge_key) = xy.fields.edge_keys[0].clone();
+    let (k2_kid, k2_key) = default_fields().edge_keys[0].clone();
+    for (i, (to, want)) in [
+        (line("k2-edge-dash-2026-11", own), "holds the kid k2-edge-dash-2026-11, which starts with k2-edge-, a kid of ours".to_string()),
+        (line("k5-edge-claim", own), "which starts with k5-edge-, a kid of ours".to_string()),
+        (line("xy-claim-2", "FYeIcpLWpX6Wdc5NquR99Syc6hShaYsppFF9hMiaKVs="), "holds xy-claim-2, whose key is our dashboard's".to_string()),
+        (line("xy-claim-2", &edge_key), format!("which is this brand's sign-in edge key {edge_kid} (by its kid or its key): the sign-in edge's key never signs a claim")),
+        (line(&edge_kid, own), format!("which is this brand's sign-in edge key {edge_kid}")),
+        (line("xy-claim-2", &k2_key), format!("which is the default brand's sign-in edge key {k2_kid}")),
+        ("claim_keys = \"none\"".to_string(), "control.claim_keys must be a list of { kid, pubkey } tables (empty: none)".to_string()),
+        (line("xy claim", own), "control.claim_keys[0].kid \"xy claim\" must be 1 to 64 letters".to_string()),
+        (line("xy-claim-2", "RWnotakey"), "control.claim_keys[0].pubkey is not an Ed25519 public key".to_string()),
+        (
+            format!("claim_keys = [{{ kid = \"a\", pubkey = {own:?} }}, {{ kid = \"a\", pubkey = \"J8i4X8OSmUeSz9HJfHDZZuC9IU+Tn4Q83areKyyQOB8=\" }}]"),
+            "control.claim_keys lists the kid a twice".to_string(),
+        ),
+    ]
+    .iter()
+    .enumerate()
+    {
+        refused(&format!("xy-claim-bad-{i}"), &xy_with(XY_CLAIM, to), want);
+    }
+    for want in ["sign-in edge", "our dashboard", "sealed (a TPM2 or a KMS)", "never in an env var, a plain file the service user can read"] {
+        assert!(hosts::CLAIM_KEYS_RULE.contains(want), "{want}");
+    }
+}
+
+/// Our brands hold no claim keys: our servers' first owner comes from our
+/// dashboard's keys.
+#[test]
+fn ours_hold_no_claim_keys() {
+    let k2 = std::fs::read_to_string(default_file()).expect("read brand/k2");
+    let at = "web_api = \"https://k2.dev\"\n";
+    assert_eq!(k2.matches(at).count(), 1, "brand/k2's [control] ends with web_api");
+    let with = k2.replacen(at, &format!("{at}claim_keys = [{{ kid = \"ours-claim\", pubkey = \"41H3qlbW/dGRBndri8DvhCgSFDnX+JbNvKDDCbdqGco=\" }}]\n"), 1);
+    let err = parse(&with, None, &|_| true).expect_err("ours with a claim key");
+    assert!(err.contains("control.claim_keys lists 1 key(s): our brands hold none"), "{err}");
+    let empty = k2.replacen(at, &format!("{at}claim_keys = []\n"), 1);
+    assert!(parse(&empty, None, &|_| true).is_ok(), "an empty list is none");
+}
+
+/// The lint says the same claim key rule, word for word.
+#[test]
+fn the_claim_key_rule_is_the_lints() {
+    let lint = std::fs::read_to_string(repo("scripts/brand/lint.py")).expect("read the lint");
+    assert!(
+        lint.contains(&format!("CLAIM_KEYS_RULE = {:?}\n", hosts::CLAIM_KEYS_RULE)),
+        "scripts/brand/lint.py holds CLAIM_KEYS_RULE = the text in brand_file_hosts.rs, on one line"
+    );
+}

@@ -129,6 +129,16 @@ edge_keys = [{ kid = "globex-edge-app-test", pubkey = "z21ROO4No/gxPKKCDKfIRXVKF
 # push, the relays, the list of relays and the website's API, under their
 # k5.dev names. You must set all six; nothing in your file may name
 # k2.dev.
+#
+# claim_keys (optional): the keys the shared control plane signs a hosted
+# server's first-owner claim with. Left out or [], your servers have no
+# claim door and their first owner is added in person. Each private half
+# is sealed (a TPM2 or a KMS) where the control plane signs; it is never
+# in an env var, a plain file the service user can read, a repo, a CI
+# log, a command's arguments or a message. Never one of K5's keys and
+# never your own sign-in edge key (the build and the lint refuse both).
+# Put the kid and key you are given here:
+#   claim_keys = [{ kid = "<kid>", pubkey = "<Ed25519 key, base64>" }]
 [control]
 connect = "https://connect.k5.dev"
 cert = "https://cert.k5.dev/cert"

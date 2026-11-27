@@ -75,7 +75,10 @@ pub mod ours;
 
 #[path = "brand_file_hosts.rs"]
 pub mod hosts;
-use hosts::{check_app_zone, check_box_zones, check_no_k2_dev, get_edge_keys, get_nameservers, url_host};
+use hosts::{
+    check_app_zone, check_box_zones, check_claim_keys, check_no_k2_dev, check_ours_claim_keys, get_claim_keys,
+    get_edge_keys, get_nameservers, key_list_literal, url_host, CONTROL_TABLE_KEYS,
+};
 
 #[cfg(test)]
 #[path = "brand_file_hosts_tests.rs"]
@@ -116,7 +119,7 @@ const TABLE_KEYS: &[(&str, &[&str])] = &[
         &["product", "short", "company", "lockup", "server", "login"],
     ),
     ("zones", &["label", "app", "nameservers", "edge_keys"]),
-    ("control", CONTROL_KEYS),
+    ("control", CONTROL_TABLE_KEYS),
     ("feeds", &["daemon", "downloads", "app_updates"]),
     ("update", &["keys"]),
     ("machine", &["home", "binary_prefix", "unit_prefix", "port_offset", "env_prefix"]),
@@ -285,6 +288,9 @@ pub struct Fields {
     /// public key in standard base64). [`EDGE_KEYS_RULE`] says what they
     /// are and how their private halves are kept.
     pub edge_keys: Vec<(String, String)>,
+    /// `control.claim_keys` as (kid, pubkey): the brand's own or none,
+    /// never inherited ([`hosts::CLAIM_KEYS_RULE`]).
+    pub claim_keys: Vec<(String, String)>,
     /// `control.connect`: the Connect control plane.
     pub connect: String,
     /// `control.cert`: the certificate broker's endpoint.
@@ -636,6 +642,7 @@ fn parse(
         check_not_ours_sets(&doc)?;
     }
     let fields = parse_fields(&doc, &product, base.map(|b| &b.fields))?;
+    check_ours_claim_keys(ours, &fields)?;
     // [package] and [update] are read by their own readers
     // (scripts/brand-values.mjs, crates/k2-release-keys; the update keys
     // are also the trust root of the Sew pins a build carries). Here they
@@ -911,6 +918,8 @@ fn parse_fields(doc: &toml::Table, product: &str, base: Option<&Fields>) -> Resu
         base.map(|f| &f.edge_keys),
         "zones.edge_keys",
     )?;
+    let claim_keys = get_claim_keys(doc)?.unwrap_or_default(); // never inherited
+    check_claim_keys(&claim_keys, &edge_keys, base.map_or(&[][..], |f| &f.edge_keys[..]))?;
     let url = |key: &str, f: fn(&Fields) -> &String| -> Result<String, String> {
         inherit(
             get_str(doc, "control", key, check_https)?,
@@ -1061,6 +1070,7 @@ fn parse_fields(doc: &toml::Table, product: &str, base: Option<&Fields>) -> Resu
         app_zone,
         nameservers,
         edge_keys,
+        claim_keys,
         connect,
         cert,
         push,
@@ -1754,6 +1764,11 @@ pub mod control {{
     pub const RELAY_LIST: &str = {relay_list:?};
     /// The website's API base.
     pub const WEB_API: &str = {web_api:?};
+    /// The keys a first-owner claim is signed with (none in ours; none: no
+    /// claim door). Each private half is sealed (a TPM2 or a KMS) where the
+    /// control plane signs, never in an env var or a file the service user
+    /// can read; never one of our keys or the brand's sign-in edge key.
+    pub const CLAIM_KEYS: &[crate::EdgeKey] = &[{claim_keys}];
 }}
 
 /// `[feeds]`: where updates come from (the app's feed is
@@ -1855,12 +1870,8 @@ pub mod sew {{
             .map(|n| format!("{n:?}"))
             .collect::<Vec<_>>()
             .join(", "),
-        edge_keys = f
-            .edge_keys
-            .iter()
-            .map(|(kid, pubkey)| format!("crate::EdgeKey {{ kid: {kid:?}, pubkey: {pubkey:?} }}"))
-            .collect::<Vec<_>>()
-            .join(", "),
+        edge_keys = key_list_literal(&f.edge_keys),
+        claim_keys = key_list_literal(&f.claim_keys),
         site_host = url_host(&f.site),
         app_updates = opt(&f.app_updates),
         connect = f.connect,
@@ -2857,6 +2868,7 @@ call_name = "Hub Calls"
             app_zone: s("signin.example.invalid"),
             nameservers: vec![s("ns1.example.invalid"), s("ns2.example.invalid"), s("ns3.example.invalid")],
             edge_keys: vec![(s("hub-edge-app-test"), s("Zb8VH8+/olXeNGusVxNBY6bOcCn2rH3pjFf5uBNF91Y="))],
+            claim_keys: Vec::new(),
             connect: s("https://connect.example.invalid"),
             cert: s("https://cert.example.invalid/cert"),
             push: s("https://push.example.invalid"),
@@ -2967,6 +2979,7 @@ call_name = "Hub Calls"
             app_zone: s("app.ab.example.invalid"),
             nameservers: vec![s("ns1.example.invalid"), s("ns2.example.invalid")],
             edge_keys: vec![(s("ab-edge-app-test"), s("Zb8VH8+/olXeNGusVxNBY6bOcCn2rH3pjFf5uBNF91Y="))],
+            claim_keys: Vec::new(),
             connect: s("https://connect.example.invalid"),
             cert: s("https://cert.example.invalid/cert"),
             push: s("https://push.example.invalid"),

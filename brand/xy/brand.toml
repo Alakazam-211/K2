@@ -65,8 +65,11 @@ edge_keys = [{ kid = "xy-edge-app-test", pubkey = "7gwQ5YtbNB3Qqyp/Ozb5s2X0Y7wbS
 
 # Our shared services, under their k5.dev twins: a brand that isn't ours
 # names nothing under k2.dev. xy never dials them (its CLI corpus runs
-# against a stub daemon).
+# against a stub daemon). claim_keys: the keys the shared control plane
+# signs a server's first-owner claim with; this one is a placeholder made
+# only for tests, its private half never kept, so nothing can sign for it.
 [control]
+claim_keys = [{ kid = "xy-claim-test", pubkey = "omvKu6oPaAOu5vlDoRbRtEopd7+6+QhEcG3FCxHPFTU=" }]
 connect = "https://connect.k5.dev"
 cert = "https://cert.k5.dev/cert"
 push = "https://push.k5.dev"

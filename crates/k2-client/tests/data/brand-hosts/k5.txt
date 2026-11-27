@@ -1,0 +1,44 @@
+brand.BRAND_ID	k5
+brand.IS_OURS	true
+k2_brand.zones.LABEL	k5.dev
+hosts.ZONES	k2.dev,k5.dev
+hosts.PRIMARY_ZONE	k5.dev
+hosts.ZONE	k5.dev
+hosts.ZONE_SUFFIX	.k5.dev
+hosts.box_host(acme)	acme.k5.dev
+hosts.WEB_APP_HOST_SUFFIX	.app.k5.dev
+app host: acme + hosts.WEB_APP_HOST_SUFFIX	acme.app.k5.dev
+hosts.RELAY_HOST	relay.k2.dev
+hosts.RELAY_LIST_URL	https://k2.dev/api/tunnel/relays
+hosts.CONNECT_BASE	https://connect.k2.dev
+hosts.CERT_BROKER_URL	https://cert.k2.dev/cert
+hosts.PUSH_GATEWAY_URL	https://push.k2.dev
+hosts.WEB_API_BASE	https://k2.dev
+hosts.DL_BASE	https://dl.k5.dev
+hosts.FEEDBACK_ENDPOINT	https://feedback.akzm.k2.dev
+hosts.DASHBOARD_URL	https://k2.dev/dashboard
+hosts.CONNECT_FALLBACKS	https://connect.k5.dev
+hosts.CERT_BROKER_FALLBACKS	https://cert.k5.dev/cert
+hosts.PUSH_GATEWAY_FALLBACKS	https://push.k5.dev
+hosts.RELAY_HOST_FALLBACKS	relay.k5.dev
+brand.INFRA_ZONE	k5.dev
+brand.HOSTED_ZONES	k5.dev
+brand.PUBLIC_SITE	https://k2.dev
+k2_brand.links.DASHBOARD	https://k2.dev/dashboard
+k2_brand.links.FEEDBACK	https://feedback.akzm.k2.dev
+hosts.APP_ZONE	app.k5.dev
+hosts.PLATFORM_ZONE	k5.dev
+hosts.NAMESERVERS	ns1.k2.dev,ns2.k2.dev
+hosts.app_host(acme)	acme.app.k5.dev
+hosts.turn_host(acme)	turn-acme.k5.dev
+hosts.voice_host(acme)	voice.acme.k5.dev
+brand.RELEASE_DOWNLOAD_BASE	https://dl.k5.dev/k5/releases/download
+brand.release_file_url(<version>, k2-app-engine-linux-x86_64)	https://dl.k5.dev/k5/releases/download/v<version>/k2-app-engine-linux-x86_64
+brand.release_file_url(<version>, install-root-helper.sh)	https://dl.k5.dev/k5/releases/download/v<version>/install-root-helper.sh
+brand.release_file_url(<version>, k2-node-linux-x86_64)	https://dl.k5.dev/k5/releases/download/v<version>/k2-node-linux-x86_64
+brand.APP_FEED_URL	https://dl.k5.dev/k5/releases/latest/download/latest.json
+brand.DAEMON_FEED_URL	https://dl.k5.dev/k5/releases/latest/download/daemon-latest.json
+brand.RELEASES_LATEST_API	(none)
+brand.RELEASES_LIST_API	(none)
+brand.app_update_hosts()	dl.k5.dev
+brand.root_helper_install_fetch(<version>)	curl -fsSL --proto '=https' --proto-redir '=https' https://dl.k5.dev/k5/releases/download/v<version>/install-root-helper.sh

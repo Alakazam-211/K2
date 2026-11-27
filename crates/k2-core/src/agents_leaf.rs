@@ -1429,7 +1429,7 @@ mod tests {
         let user = "/user.slice/user-1000.slice/user@1000.service/app.slice/k2.service";
         assert!(setup_with(&cg, &procs, &cg.root, user, UID, "max", Guard::Subgroup).unwrap_err().contains("user-scope"));
         assert!(setup_with(&cg, &procs, &cg.root, "/system.slice/none.service", UID, "max", Guard::Subgroup).unwrap_err().contains("subtree control"));
-        let other = FakeCg { root: cg.root.clone(), uid: UID + 1 };
+        let other = FakeCg { root: cg.root.clone(), uid: UID + 1, root_owned: RefCell::new(Vec::new()) };
         assert!(setup_with(&other, &procs, &cg.root, UNIT, UID, "max", Guard::Subgroup).unwrap_err().contains("isn't delegated"));
         std::mem::forget(other);
     }
@@ -1452,7 +1452,7 @@ mod tests {
         assert!(!why.contains("box prepare"), "{why}");
         assert!(controllers(&cg, &base).is_empty(), "controllers off: a plain restart can use the unit's cgroup");
         // The unit's cgroup is root's (after a full stop and start): untouched.
-        let other = FakeCg { root: cg.root.clone(), uid: UID + 1 };
+        let other = FakeCg { root: cg.root.clone(), uid: UID + 1, root_owned: RefCell::new(Vec::new()) };
         other.write(&base.join("cgroup.subtree_control"), "+memory").unwrap();
         assert_eq!(scope_mode_with(&other, &cg.root, &self_path(Guard::Subgroup), UID), SCOPE_MODE);
         assert_eq!(controllers(&other, &base), vec!["memory".to_string()]);

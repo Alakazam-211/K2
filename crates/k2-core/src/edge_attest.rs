@@ -1013,12 +1013,12 @@ mod tests {
         let edge = EdgeSigner::generate("xy-edge-app").unwrap();
         let (cp, ep) = (claim.public_key_b64(), edge.public_key_b64());
         let set = claim_key_set(&[("xy-claim-a", cp.as_str()), ("xy-edge-app", ep.as_str())], &[("xy-edge-app", ep.as_str())], BAKED_KEYS);
-        let body = br#"{"box":"acme.box.desk.example.invalid"}"#;
+        let body = br#"{"box":"zoe.box.desk.example.invalid"}"#;
         let now = now_unix();
-        let h = edge.header("POST", "/cli/users/claim-first-owner", "acme", now, &random_nonce(), "-", body);
-        assert_eq!(verify_with_keys(Some(&h), "POST", "/cli/users/claim-first-owner", body, "acme", now, &set), Err(AttestError::UnknownKid));
-        let h = claim.header("POST", "/cli/users/claim-first-owner", "acme", now, &random_nonce(), "-", body);
-        assert_eq!(verify_with_keys(Some(&h), "POST", "/cli/users/claim-first-owner", body, "acme", now, &set).map(|a| a.kid), Ok("xy-claim-a".to_string()));
+        let h = edge.header("POST", "/cli/users/claim-first-owner", "zoe", now, &random_nonce(), "-", body);
+        assert_eq!(verify_with_keys(Some(&h), "POST", "/cli/users/claim-first-owner", body, "zoe", now, &set), Err(AttestError::UnknownKid));
+        let h = claim.header("POST", "/cli/users/claim-first-owner", "zoe", now, &random_nonce(), "-", body);
+        assert_eq!(verify_with_keys(Some(&h), "POST", "/cli/users/claim-first-owner", body, "zoe", now, &set).map(|a| a.kid), Ok("xy-claim-a".to_string()));
     }
 
     /// The brand file's reader refuses our dashboard's keys as claim keys
@@ -1050,14 +1050,14 @@ mod tests {
         let s = EdgeSigner::generate("xy-claim-a").unwrap();
         let keys: HashMap<String, [u8; 32]> =
             [(s.kid().to_string(), decode_pub(&s.public_key_b64()).expect("a key"))].into_iter().collect();
-        let body = br#"{"box":"acme.box.desk.example.invalid"}"#;
+        let body = br#"{"box":"zoe.box.desk.example.invalid"}"#;
         let path = "/cli/users/claim-first-owner";
         for (now, ts) in [(now_unix(), i64::MIN), (now_unix(), i64::MAX), (i64::MAX, i64::MIN), (i64::MIN, i64::MAX)] {
-            let h = s.header("POST", path, "acme", ts, &random_nonce(), "-", body);
-            assert_eq!(verify_with_keys(Some(&h), "POST", path, body, "acme", now, &keys), Err(AttestError::Stale), "now {now}, ts {ts}");
+            let h = s.header("POST", path, "zoe", ts, &random_nonce(), "-", body);
+            assert_eq!(verify_with_keys(Some(&h), "POST", path, body, "zoe", now, &keys), Err(AttestError::Stale), "now {now}, ts {ts}");
         }
         let now = now_unix();
-        let h = s.header("POST", path, "acme", now - MAX_SKEW_SECS, &random_nonce(), "-", body);
-        assert!(verify_with_keys(Some(&h), "POST", path, body, "acme", now, &keys).is_ok(), "the window's edge is taken");
+        let h = s.header("POST", path, "zoe", now - MAX_SKEW_SECS, &random_nonce(), "-", body);
+        assert!(verify_with_keys(Some(&h), "POST", path, body, "zoe", now, &keys).is_ok(), "the window's edge is taken");
     }
 }

@@ -1,10 +1,10 @@
 brand.BRAND_ID	xy
 core.tunnel.config.SUBDOMAIN_HOST	box.desk.example.invalid
-core.tunnel.render.voice_turn_host(acme)	turn.acme.box.desk.example.invalid
-core.federation.dial.resolve_peer_base_url(acme, "")	https://acme.box.desk.example.invalid
-daemon.sew.voice.turn_host(acme)	turn-acme.box.desk.example.invalid
-daemon.sew.voice.default_voice_url(acme)	wss://voice.acme.box.desk.example.invalid
-daemon.routes.dispatcher.app_web_root_location(acme)	https://acme.app.k2.dev/
+core.tunnel.render.voice_turn_host(zoe)	turn.zoe.box.desk.example.invalid
+core.federation.dial.resolve_peer_base_url(zoe, "")	https://zoe.box.desk.example.invalid
+daemon.sew.voice.turn_host(zoe)	turn-zoe.box.desk.example.invalid
+daemon.sew.voice.default_voice_url(zoe)	wss://voice.zoe.box.desk.example.invalid
+daemon.routes.dispatcher.app_web_root_location(zoe)	https://zoe.app.k2.dev/
 daemon.domains.acme.ACME_NAMESERVERS	ns1.k5.dev,ns2.k5.dev
 daemon.egress.USER_AGENT	Globex/<version> (+https://desk.example.invalid)
 vault.hosts.public_suffix_labels(k2.dev)	2
@@ -25,7 +25,7 @@ daemon.mail.helper.install_command_for(<version>)	curl -fsS --proto '=https' htt
 daemon.compute_local.node_release_url(x86_64)	https://updates.example.invalid/download/v<version>/k2-node-linux-x86_64
 root_proto.podman.MIRROR_BASES	https://mirror.alakazamlabs.com:8443
 core.federation.dial.AIRGAP_CONNECT_REFUSE	Air-gap is on (K2_AIRGAP=1). This daemon will not dial *.box.desk.example.invalid or Globex Account.
-core.federation.dial.resolve_peer_base_url(acme.k2.dev, "")	https://acme.k2.dev
+core.federation.dial.resolve_peer_base_url(zoe.k2.dev, "")	https://zoe.k2.dev
 core.tunnel.names.TENANT_ZONE	box.desk.example.invalid
 core.tunnel.zone_certs.needs_platform_cert_in(off, no list)	false
 core.tunnel.cert_broker.legacy_cert_refusal()	this build's servers have no platform name: their names and certificates come from the control plane's names list, never the legacy tunnel certificate

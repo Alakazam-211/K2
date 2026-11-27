@@ -22,7 +22,7 @@ use std::path::PathBuf;
 use k2_core::{brand, hosts};
 
 /// The sample label the derived hosts are built for.
-const LABEL: &str = "acme";
+const LABEL: &str = "zoe";
 
 fn opt(v: Option<&str>) -> String {
     v.map_or_else(|| "(none)".to_string(), str::to_string)
@@ -88,8 +88,8 @@ fn dump() -> String {
     rows.extend(vec![
         ("core.federation.dial.AIRGAP_CONNECT_REFUSE".into(), k2_core::federation::dial::AIRGAP_CONNECT_REFUSE.into()),
         (
-            "core.federation.dial.resolve_peer_base_url(acme.k2.dev, \"\")".into(),
-            k2_core::federation::dial::resolve_peer_base_url("acme.k2.dev", ""),
+            "core.federation.dial.resolve_peer_base_url(zoe.k2.dev, \"\")".into(),
+            k2_core::federation::dial::resolve_peer_base_url("zoe.k2.dev", ""),
         ),
         ("core.tunnel.names.TENANT_ZONE".into(), opt(k2_core::tunnel::names::TENANT_ZONE)),
         (

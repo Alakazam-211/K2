@@ -1,5 +1,5 @@
 //! The host golden for k2-node: which controller host an enrol ticket for
-//! the label `acme` accepts, one `name<TAB>value` line each for this
+//! the label `zoe` accepts, one `name<TAB>value` line each for this
 //! build's brand, compared with `tests/data/brand-hosts/<brand id>.txt`.
 //! crates/k2-client/tests/brand_hosts.rs says what the goldens are for.
 //!
@@ -7,7 +7,7 @@
 //!   K2_BRAND_DIR=brand/xy cargo nextest run -p k2-node --test brand_hosts
 //!
 //! The enrol host is built inside `enroll::ticket_url_ok`, so the golden
-//! asks it about `https://acme.<zone>` for each zone we hold and the
+//! asks it about `https://zoe.<zone>` for each zone we hold and the
 //! brand's own. A brand with no golden fails. `BRAND_HOSTS_BLESS=1` writes
 //! the golden for the brand being built instead of comparing; read the
 //! diff before committing it.
@@ -17,7 +17,7 @@ use std::path::PathBuf;
 use k2_node::enroll::ticket_url_ok;
 
 /// The sample label the derived hosts are built for.
-const LABEL: &str = "acme";
+const LABEL: &str = "zoe";
 
 fn dump() -> String {
     let mut rows: Vec<(String, String)> = vec![
@@ -33,7 +33,7 @@ fn dump() -> String {
         rows.push((format!("node.enroll.ticket_url_ok({url}, {LABEL})"), ticket_url_ok(&url, LABEL).to_string()));
     }
     // A dotted controller name is the whole host.
-    let full = "acme.example.com";
+    let full = "zoe.example.com";
     let url = format!("https://{full}");
     rows.push((format!("node.enroll.ticket_url_ok({url}, {full})"), ticket_url_ok(&url, full).to_string()));
     let mut out = String::new();

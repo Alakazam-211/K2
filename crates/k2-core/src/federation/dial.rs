@@ -124,7 +124,7 @@ pub fn is_ts_net_host(host: &str) -> bool {
 /// One of the Connect zones, or a name under one: every zone of ours
 /// (`hosts::ZONES`: k2.dev, k5.dev and this brand's own zones). Only
 /// air-gap asks, to REFUSE such a host, so a longer list fails closed. A
-/// port is not part of the name (`http://acme.k2.dev:38471` is under it).
+/// port is not part of the name (`http://zoe.k2.dev:38471` is under it).
 pub fn is_connect_zone_host(host: &str) -> bool {
     let hp = host_port(host).to_ascii_lowercase();
     let h = match hp.rsplit_once(':') {
@@ -497,12 +497,13 @@ mod tests {
         let _lock = HOME_LOCK.lock();
         let _env = AirgapEnv::set(Some("0"));
         let zone = crate::hosts::ZONE;
-        assert_eq!(resolve_peer_base_url("acme", ""), format!("https://acme.{zone}"));
-        assert_eq!(resolve_peer_base_url(" Acme ", ""), format!("https://acme.{zone}"));
+        assert!(!crate::brand::label_is_reserved("zoe"), "the sample label is a name a server can take");
+        assert_eq!(resolve_peer_base_url("zoe", ""), format!("https://zoe.{zone}"));
+        assert_eq!(resolve_peer_base_url(" Zoe ", ""), format!("https://zoe.{zone}"));
         for full in [
-            "acme.k2.dev",
-            "acme.k5.dev",
-            "acme.box.desk.example.invalid",
+            "zoe.k2.dev",
+            "zoe.k5.dev",
+            "zoe.box.desk.example.invalid",
             "peer.example.com",
             "box.ts.net",
             "peer.example.com:8443",
@@ -510,8 +511,8 @@ mod tests {
             assert_eq!(resolve_peer_base_url(full, ""), format!("https://{full}"), "{full}");
         }
         assert_eq!(
-            resolve_peer_base_url(&format!("acme.{zone}.{zone}"), ""),
-            format!("https://acme.{zone}"),
+            resolve_peer_base_url(&format!("zoe.{zone}.{zone}"), ""),
+            format!("https://zoe.{zone}"),
             "a doubled zone is collapsed, as before"
         );
         assert_eq!(resolve_peer_base_url("", ""), "");
@@ -607,12 +608,12 @@ mod tests {
         let _lock = HOME_LOCK.lock();
         let _env = AirgapEnv::set(Some("1"));
         for zone in crate::hosts::ZONES {
-            for url in [format!("https://acme.{zone}"), format!("http://acme.{zone}:38471")] {
+            for url in [format!("https://zoe.{zone}"), format!("http://zoe.{zone}:38471")] {
                 assert_eq!(assert_may_dial(&url), Err(AIRGAP_CONNECT_REFUSE.to_string()), "{url}");
             }
-            assert_eq!(resolve_peer_base_url(&format!("acme.{zone}"), ""), "", "{zone}");
+            assert_eq!(resolve_peer_base_url(&format!("zoe.{zone}"), ""), "", "{zone}");
         }
-        assert_eq!(resolve_peer_base_url("acme", ""), "");
+        assert_eq!(resolve_peer_base_url("zoe", ""), "");
     }
 
     #[test]

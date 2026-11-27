@@ -1,5 +1,5 @@
 brand.BRAND_ID	k2
 k2_brand.zones.LABEL	k2.dev
-node.enroll.ticket_url_ok(https://acme.k2.dev, acme)	true
-node.enroll.ticket_url_ok(https://acme.k5.dev, acme)	false
-node.enroll.ticket_url_ok(https://acme.example.com, acme.example.com)	true
+node.enroll.ticket_url_ok(https://zoe.k2.dev, zoe)	true
+node.enroll.ticket_url_ok(https://zoe.k5.dev, zoe)	false
+node.enroll.ticket_url_ok(https://zoe.example.com, zoe.example.com)	true

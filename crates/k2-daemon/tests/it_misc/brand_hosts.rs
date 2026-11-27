@@ -82,6 +82,25 @@ fn dump() -> String {
         ),
         ("root_proto.podman.MIRROR_BASES".into(), k2_root_proto::podman::MIRROR_BASES.join(",")),
     ]);
+    // The Connect rules a brand that isn't ours follows: the air-gap
+    // refusal, a full peer host dialed as given, the names list's tenant
+    // zone, and the legacy tunnel certificate (asked with no list held).
+    rows.extend(vec![
+        ("core.federation.dial.AIRGAP_CONNECT_REFUSE".into(), k2_core::federation::dial::AIRGAP_CONNECT_REFUSE.into()),
+        (
+            "core.federation.dial.resolve_peer_base_url(alex.k2.dev, \"\")".into(),
+            k2_core::federation::dial::resolve_peer_base_url("alex.k2.dev", ""),
+        ),
+        ("core.tunnel.names.TENANT_ZONE".into(), opt(k2_core::tunnel::names::TENANT_ZONE)),
+        (
+            "core.tunnel.zone_certs.needs_platform_cert_in(off, no list)".into(),
+            k2_core::tunnel::zone_certs::needs_platform_cert_in(k2_core::tunnel::names::Mode::Off, None).to_string(),
+        ),
+        (
+            "core.tunnel.cert_broker.legacy_cert_refusal()".into(),
+            opt(k2_core::tunnel::cert_broker::legacy_cert_refusal()),
+        ),
+    ]);
     let mut out = String::new();
     for (name, value) in rows {
         assert!(!name.contains(['\t', '\n']) && !value.contains(['\t', '\n']), "{name:?} {value:?}");

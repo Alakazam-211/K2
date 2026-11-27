@@ -20,3 +20,8 @@ daemon.root_helper.install_command_for(<version>, zoe, k2-daemon.service, system
 daemon.mail.helper.install_command_for(<version>)	curl -fsSL --proto '=https' --proto-redir '=https' https://github.com/Alakazam-211/K2/releases/download/v<version>/install-root-helper.sh | sudo bash -s -- --version <version>
 daemon.compute_local.node_release_url(x86_64)	https://github.com/Alakazam-211/K2/releases/download/v<version>/k2-node-linux-x86_64
 root_proto.podman.MIRROR_BASES	https://mirror.alakazamlabs.com:8443,https://mirror.akzm.k2.dev
+core.federation.dial.AIRGAP_CONNECT_REFUSE	Air-gap is on (K2_AIRGAP=1). This daemon will not dial *.k2.dev or K2 Connect.
+core.federation.dial.resolve_peer_base_url(alex.k2.dev, "")	https://alex.k2.dev
+core.tunnel.names.TENANT_ZONE	(none)
+core.tunnel.zone_certs.needs_platform_cert_in(off, no list)	true
+core.tunnel.cert_broker.legacy_cert_refusal()	(none)

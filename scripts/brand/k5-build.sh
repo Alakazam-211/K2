@@ -84,6 +84,7 @@ cargo test --locked -p k2-client --test brand_hosts
 cargo test --locked -p k2-core --lib -- brand_rule_ cert_broker:: tunnel::tls::csr_
 cargo test --locked -p k2-daemon --lib -- brand_rule_ app_web_root_location_tests engine_install::tests
 cargo test --locked -p k2-node --test brand_hosts
+cargo test --locked -p k2-node --lib -- enroll
 cargo test --locked -p k2-daemon --test it_misc -- brand_hosts::
 cargo test --locked -p k5-cli --lib -- families::update::
 

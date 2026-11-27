@@ -25,6 +25,8 @@ import {
   resetReportedBrandForTests,
 } from './brand'
 import * as generated from './brand.generated'
+import { ACCOUNT_DB } from './brand'
+import { DEFAULT_ACCOUNT_DB_URL } from '@/components/Settings/lib/k2-account'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const RUST = readFileSync(join(HERE, '../../../crates/k2-client/src/brand.rs'), 'utf8')
@@ -155,6 +157,15 @@ describe('the renderer brand module', () => {
     ]) {
       expect(isReleaseUrl(url), url).toBe(false)
     }
+  })
+
+  it('ACCOUNT_DB, added to the generated module, is the values the constants it replaced held', () => {
+    // Before it: k2-account.ts's DEFAULT_ACCOUNT_DB_URL was the Supabase
+    // literal, and the Rust allow-list was these three (account_db.rs).
+    expect(ACCOUNT_DB).toEqual(['https://ttgcalfrzzgkxnfepkiu.supabase.co', 'https://db.k5.dev', 'https://db.k2.dev'])
+    expect(ACCOUNT_DB[0]).toBe('https://ttgcalfrzzgkxnfepkiu.supabase.co')
+    expect(DEFAULT_ACCOUNT_DB_URL).toBe('https://ttgcalfrzzgkxnfepkiu.supabase.co')
+    expect(generated.ACCOUNT_DB).toBe(ACCOUNT_DB)
   })
 
   it('spells the values out, so a change here is seen', () => {

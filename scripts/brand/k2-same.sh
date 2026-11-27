@@ -12,9 +12,11 @@
 #      The two corpora must have the same files with the same bytes, and
 #      the same forms must fall through.
 #   2. scripts/brand-values.mjs for brand/k2: `tauri` byte for byte;
-#      `shell` and `renderer --print` byte for byte, or the base's lines
-#      followed by new ones only (a new key may add a BRAND_* line or a
-#      constant at the end of the renderer's module; no line may change).
+#      `shell` byte for byte, or the base's lines followed by new ones only
+#      (a new key may add a BRAND_* line; no line may change); `renderer
+#      --print` byte for byte, or the base's bytes followed by NEW exports
+#      only, each printed (scripts/brand/renderer-appended.py: a base line
+#      changed or taken out, or anything else appended, differs).
 #   3. src/shared/cli-catalog.generated.json as
 #      scripts/gen-cli-explorer-catalog.mjs makes it, byte for byte.
 #
@@ -223,24 +225,22 @@ same() {
 }
 tauri="$(same tauri.json)"
 catalog="$(same catalog.json)"
-# appended <name>: the file is the base's byte for byte, or the base's
-# lines followed by new ones only (no base line changed).
-appended() {
-    local v nb
-    v="$(same "$1")"
-    if [ "$v" = differs ]; then
-        nb="$(wc -c < "$BASE/$1" | tr -d ' ')"
-        if head -c "$nb" "$HEAD_OUT/$1" | cmp -s - "$BASE/$1" \
-            && { [ "$nb" = 0 ] || [ -z "$(tail -c 1 "$BASE/$1")" ]; }; then
-            v="same (+$(tail -c +"$((nb + 1))" "$HEAD_OUT/$1" | wc -l | tr -d ' ') lines appended)"
-        fi
+shell="$(same shell.txt)"
+# New BRAND_* lines may follow the base's; no base line may change.
+if [ "$shell" = differs ]; then
+    nb="$(wc -c < "$BASE/shell.txt" | tr -d ' ')"
+    if head -c "$nb" "$HEAD_OUT/shell.txt" | cmp -s - "$BASE/shell.txt" \
+        && { [ "$nb" = 0 ] || [ -z "$(tail -c 1 "$BASE/shell.txt")" ]; }; then
+        shell="same (+$(tail -c +"$((nb + 1))" "$HEAD_OUT/shell.txt" | wc -l | tr -d ' ') lines appended)"
     fi
-    echo "$v"
-}
-# New BRAND_* lines may follow the base's, and a new brand value may add
-# its constant at the end of the renderer's module; no base line may change.
-shell="$(appended shell.txt)"
-renderer="$(appended renderer.ts)"
+fi
+# The renderer's brand module may gain NEW exports at its end, and nothing
+# else; every base line stays (scripts/brand/renderer-appended.py). Each
+# appended export is printed.
+renderer_out="$(python3 -I "$ROOT/scripts/brand/renderer-appended.py" "$BASE/renderer.ts" "$HEAD_OUT/renderer.ts" || true)"
+renderer="$(printf '%s\n' "$renderer_out" | sed -n 1p)"
+case "$renderer" in same*) ;; *) renderer=differs ;; esac
+printf '%s\n' "$renderer_out" | sed -n '2,$p' | sed 's/^/k2-same: renderer /'
 for pair in "tauri:tauri.json:$tauri" "shell:shell.txt:$shell" "renderer:renderer.ts:$renderer" "catalog:catalog.json:$catalog"; do
     IFS=: read -r name file verdict <<< "$pair"
     if [ "$verdict" = differs ]; then

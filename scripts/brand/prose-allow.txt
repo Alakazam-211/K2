@@ -19,3 +19,4 @@
 allow	https://github\.com/Alakazam-211/K2/releases/download/v<version>/install-root-helper\.sh	*	our signed root helper: every brand's box installs ours, from our releases (crates/k2-client/src/brand.rs: partner builds ship our root helper)
 allow	github\.com/Alakazam-211/sew-releases	*	Sew, the chat and voice server: every brand's box installs our signed Sew build, from our releases
 allow	https://github\.com/Alakazam-211/stalwart/tree/v[0-9.]+ \(NOTICE\.md\)	*	a licence credit: the mail server's source (its AGPL source offer, NOTICE.md)
+allow	 is built on K2, which is MIT-licensed open source	*	the licence credit: a brand built on K2 says so (skill_regen::licence_line, the study pages' last line; brand_text::rename_prose writes it)

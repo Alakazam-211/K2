@@ -453,7 +453,8 @@ impl Prose {
                 .map(|(from, to)| (from.to_string(), to))
                 .collect(),
         };
-        if k2_brand::BRAND_ID == "k2" {
+        // The default brand: ours, with the command the sources spell.
+        if k2_brand::IS_OURS && k2_brand::CLI_NAME == SOURCE_NAME {
             assert!(
                 prose.is_source(),
                 "brand/k2's names are not the ones the CLI's pages spell: {prose:?} (crates/k5-cli/src/brand_text.rs, Prose::source)"
@@ -544,7 +545,7 @@ pub fn rename_prose(text: &str, prose: &Prose) -> String {
     }
     let lines: Vec<String> = text
         .split('\n')
-        .map(|line| rename_names(&rename_hosts(line, prose), prose))
+        .map(|line| rename_line(line, prose))
         .collect();
     lines.join("\n")
 }
@@ -583,6 +584,23 @@ pub fn rename_prose_escaped(text: &str, prose: &Prose) -> String {
     }
     out.push_str(&rename_prose(&piece, &prose));
     out
+}
+
+/// The licence line every study page ends with. A brand's build says what
+/// it is built on, as `skill_regen::licence_line` does in the agent files:
+/// `<product> is built on K2, which is MIT-licensed open source` (the one
+/// K2 that stays, a credit).
+const LICENCE: &str = "K2 is MIT-licensed open source";
+
+/// Stands in for the credited `K2` while the names are renamed: a
+/// private-use character, never in our text and never a word character.
+const CREDIT: char = '\u{E000}';
+
+fn rename_line(line: &str, prose: &Prose) -> String {
+    let line = rename_hosts(line, prose);
+    let credited = format!("{} is built on {CREDIT}, which is MIT-licensed open source", SOURCE_PRODUCT);
+    let line = line.replace(LICENCE, &credited);
+    rename_names(&line, prose).replace(CREDIT, SOURCE_PRODUCT)
 }
 
 fn rename_hosts(line: &str, prose: &Prose) -> String {
@@ -877,6 +895,10 @@ mod tests {
         for (line, want) in [
             ("K2 CLI — workspace orchestration for AI agents", "Globex Desk CLI — workspace orchestration for AI agents"),
             ("a folder K2 manages.", "a folder Globex Desk manages."),
+            (
+                "K2 is MIT-licensed open source. To change this box",
+                "Globex Desk is built on K2, which is MIT-licensed open source. To change this box",
+            ),
             ("K2's own agent; K2-hosted (K2).", "Globex Desk's own agent; Globex Desk-hosted (Globex Desk)."),
             ("Sign in with K2 Connect, ask K2 Web", "Sign in with Globex Account, ask Globex Corporation"),
             ("Alakazam Labs reads it. K2: yes", "Globex Corporation reads it. Globex Desk: yes"),

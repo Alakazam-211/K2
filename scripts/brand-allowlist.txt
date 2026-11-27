@@ -28,6 +28,7 @@
 8 K2 src-tauri/src/commands/linux_pkg_update.rs debt: copy that names the product; use k2_core::brand (product_name!() in a const)
 7 K2 src-tauri/src/commands/settings.rs debt: copy that names the product; use k2_core::brand (product_name!() in a const)
 7 K2 src-tauri/src/commands/updater.rs debt: copy that names the product; use k2_core::brand (product_name!() in a const)
+7 K2 crates/k5-cli/src/brand_text.rs keeper: the names the CLI's sources (cli/text, cli/src) spell in prose, which the page rename in crates/k5-cli/build.rs (brand_text::rename_prose) finds to put a brand's own in their place; the text itself in ours
 6 K2 crates/k2-daemon/src/sql/pgmove/real_move.rs debt: copy that names the product; use k2_core::brand (product_name!() in a const)
 6 K2 crates/k2-daemon/src/transfer_door.rs debt: copy that names the product; use k2_core::brand (product_name!() in a const)
 6 K2 crates/k2-root-proto/src/templates.rs keeper: our root helper writes and shows this text in every brand's build (partner builds ship ours), and the daemon reads some of it back; the brand-neutral rewrite with dual reads is its own branch after 0.46.18 (.k2 readback brief)
@@ -210,6 +211,7 @@
 1 K5 crates/k2-daemon/src/voice/occupancy.rs keeper: names the K5 Space, the server's own Sew voice Space (already K5 by design)
 1 K5 crates/k5-cli/src/families/voice.rs keeper: names the K5 Space, the server's own Sew voice Space (already K5 by design), as the shell CLI's voice lines do
 1 K5 crates/kessel-attest/src/verify.rs keeper: the repo's new name, AlakazamLabs/K5, in RENAMED_REPOS (a statement's source is compared with it; kessel-attest does not link k2-client)
+1 K5 crates/k5-cli/src/brand_text.rs keeper: the names the CLI's sources (cli/text, cli/src) spell in prose, which the page rename in crates/k5-cli/build.rs (brand_text::rename_prose) finds to put a brand's own in their place; the text itself in ours
 2 repo crates/kessel-attest/src/main.rs keeper: kessel-attest does not link k2-client; its help names the format docs in this repo
 1 repo cli/src/schema/hostmail.entries keeper: partner builds ship our root helper, and the daemon's real 409 names ours
 1 repo cli/text/help/hostmail/enable.txt keeper: partner builds ship our root helper, and the daemon's real 409 names ours
@@ -217,3 +219,4 @@
 1 repo cli/text/study/ci-release.txt keeper: where k2-signer's installer is, in K2's own repo (the upstream software every brand builds, a fact the same in every brand)
 1 repo cli/text/study/tauri-voice.txt keeper: where the voice check that tested K2's patched wry is, in K2's own repo (the upstream repo, a fact the same in every brand)
 1 repo crates/kessel-attest/src/verify.rs keeper: the repo's old name in RENAMED_REPOS (a statement's source is compared with it; kessel-attest does not link k2-client)
+2 company crates/k5-cli/src/brand_text.rs keeper: the names the CLI's sources (cli/text, cli/src) spell in prose, which the page rename in crates/k5-cli/build.rs (brand_text::rename_prose) finds to put a brand's own in their place; the text itself in ours

@@ -45,8 +45,10 @@ use k2_client::hosts::ZONE_SUFFIX;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-/// The built-in account server (`_K2_SUPABASE_URL`).
-pub const DEFAULT_URL: &str = "https://ttgcalfrzzgkxnfepkiu.supabase.co";
+/// The built-in account server (`_K2_SUPABASE_URL` in ours): the brand
+/// file's first account database. `None`: this build has none, and
+/// [`resolve`] gives an empty base when nothing else names one.
+pub const DEFAULT_URL: Option<&str> = k2_client::account_db::DEFAULT;
 /// Its public anon key (`_K2_SUPABASE_ANON_KEY`): not a secret, the
 /// desktop client ships it too.
 pub const ANON_KEY: &str = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InR0Z2NhbGZyenpna3huZmVwa2l1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODA1MDIyMzksImV4cCI6MjA5NjA3ODIzOX0.L28xgtYkPEj5eCNDGO5Zf5xxhdKQLxKD8c1CJRHNqI8";
@@ -111,6 +113,17 @@ pub fn resolve(
     settings: &Path,
     ask: impl FnOnce() -> Option<(String, String)>,
 ) -> (String, Vec<String>) {
+    resolve_in(DEFAULT_URL, env, settings, ask)
+}
+
+/// [`resolve`] for a brand whose default account server is `default`. With
+/// none, and nothing else naming one, the base is empty: no account server.
+pub fn resolve_in(
+    default: Option<&str>,
+    env: Option<String>,
+    settings: &Path,
+    ask: impl FnOnce() -> Option<(String, String)>,
+) -> (String, Vec<String>) {
     let c = cli_name!();
     let mut lines = Vec::new();
     let env = env.unwrap_or_default();
@@ -130,7 +143,7 @@ pub fn resolve(
     // base the rules take, and the line that says where it came from.
     if let Some((d_url, d_src)) = ask() {
         if d_src == "default" && !d_url.is_empty() {
-            return (DEFAULT_URL.to_string(), lines);
+            return (default.unwrap_or_default().to_string(), lines);
         }
         if let (Some(words), false) = (super::guard::source_words(&d_src), d_url.is_empty()) {
             if let Ok(url) = normalize(&d_url) {
@@ -158,7 +171,7 @@ pub fn resolve(
             Err(why) => lines.push(format!("{c} connect: setting connectDbUrl ignored: {why}")),
         }
     }
-    (DEFAULT_URL.to_string(), lines)
+    (default.unwrap_or_default().to_string(), lines)
 }
 
 /// Where the logout goes: the target, the `Host` header and the path.
@@ -248,7 +261,9 @@ pub fn run(words: &[&str], home: &Path) -> Option<Exit> {
         }
         crate::daemon::current().ok().and_then(|s| super::guard::ask_daemon(&s))
     });
-    let to = if words.is_empty() && !token.is_empty() {
+    // No account server (an empty base): nothing to tell, the saved account
+    // is only cleared.
+    let to = if words.is_empty() && !token.is_empty() && !base.is_empty() {
         let (t, host, path) = target(&base)?;
         let direct = k2_client::proxy_rule::direct(&format!("{base}{LOGOUT}"));
         let via = match &t {
@@ -354,6 +369,38 @@ fn send(t: &Target, via: Option<&Proxy>, host: String, path: String, token: &str
 mod tests {
     use super::*;
 
+    /// Our default account server (brand k2's first account database).
+    const SUPA: &str = k2_client::account_db::SUPABASE_URL;
+
+    #[test]
+    fn the_default_is_the_brand_s() {
+        assert_eq!(DEFAULT_URL, k2_client::account_db::DEFAULT);
+        if k2_client::brand::IS_OURS {
+            assert_eq!(DEFAULT_URL, Some(SUPA));
+        }
+    }
+
+    /// A brand that lists no account database: with nothing else naming
+    /// one the base is empty (login then refuses, logout only clears the
+    /// saved account), whatever the daemon calls its default; an owner's
+    /// own setting still names one.
+    #[test]
+    fn no_default_means_no_account_server() {
+        let dir = std::env::temp_dir().join(format!("k5-connect-none-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let s = dir.join("settings.json");
+        std::fs::write(&s, "{}").unwrap();
+        assert_eq!(resolve_in(None, None, &s, || None), (String::new(), vec![]));
+        assert_eq!(resolve_in(None, None, &s, || Some((SUPA.to_string(), "default".to_string()))), (String::new(), vec![]));
+        assert_eq!(resolve_in(None, None, &s, || Some((String::new(), "none".to_string()))), (String::new(), vec![]));
+        std::fs::write(&s, r#"{"connectDbUrl":"https://db.partner.example/"}"#).unwrap();
+        assert_eq!(resolve_in(None, None, &s, || None).0, "https://db.partner.example");
+        let own = "https://db.partner.example";
+        std::fs::write(&s, "{}").unwrap();
+        assert_eq!(resolve_in(Some(own), None, &s, || None), (own.to_string(), vec![]));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     #[test]
     fn the_account_server_url() {
         assert_eq!(
@@ -387,7 +434,7 @@ mod tests {
             (host.as_str(), path.as_str()),
             ("127.0.0.1:9", "/base/auth/v1/logout")
         );
-        let (t, host, path) = target(DEFAULT_URL).unwrap();
+        let (t, host, path) = target(SUPA).unwrap();
         assert!(matches!(t, Target::Tls { port: 443, .. }));
         assert_eq!(host, "ttgcalfrzzgkxnfepkiu.supabase.co");
         assert_eq!(path, LOGOUT);
@@ -405,7 +452,7 @@ mod tests {
         assert_eq!(lines.len(), 2);
         assert!(lines[0].ends_with("K2_CONNECT_DB_URL ignored: must be an https:// URL"));
         std::fs::write(&s, "[1]").unwrap();
-        assert_eq!(resolve(None, &s, || None), (DEFAULT_URL.to_string(), vec![]));
+        assert_eq!(resolve(None, &s, || None), (SUPA.to_string(), vec![]));
         // 0.46.19: the daemon's answer comes before the setting, and only
         // when the environment names no base.
         std::fs::write(&s, r#"{"connectDbUrl":"https://db.example/"}"#).unwrap();
@@ -416,8 +463,8 @@ mod tests {
         assert!(lines[0].ends_with("connect: account server https://db.k2.dev (served to the daemon by the relay list)"), "{lines:?}");
         let (url, _) = resolve(Some("https://env.example".into()), &s, || panic!("asked the daemon"));
         assert_eq!(url, "https://env.example");
-        let (url, lines) = resolve(None, &s, || Some((DEFAULT_URL.to_string(), "default".to_string())));
-        assert_eq!((url.as_str(), lines.len()), (DEFAULT_URL, 0));
+        let (url, lines) = resolve(None, &s, || Some((SUPA.to_string(), "default".to_string())));
+        assert_eq!((url.as_str(), lines.len()), (SUPA, 0));
         // An answer the rules don't take: the setting, as with no daemon.
         let (url, _) = resolve(None, &s, || Some(("ftp://x".to_string(), "served".to_string())));
         assert_eq!(url, "https://db.example");

@@ -1042,6 +1042,15 @@ pub fn run(words: &[&str], s: &Settings, would_refuse: bool) -> Option<Exit> {
     };
     let (base, notes) =
         logout::resolve(env, &s.home.join("settings.json"), || super::guard::ask_daemon(s));
+    if base.is_empty() {
+        // A brand that lists no account database, and no override: there is
+        // nothing to sign in to, and nothing is sent.
+        for n in &notes {
+            out::stderr_line(n);
+        }
+        out::stderr_line(&format!("Error: {}", k2_client::account_db::none_set_up()));
+        return Some(Exit::Error);
+    }
     let (mut place, prefix) = place(&base)?;
     let direct = k2_client::proxy_rule::direct(&format!("{base}{SUBDOMAINS}"));
     if !direct {
@@ -1295,7 +1304,7 @@ mod tests {
             (p.netloc.as_str(), p.tls, prefix.as_str()),
             ("127.0.0.1:9", false, "/base")
         );
-        let (p, prefix) = place(logout::DEFAULT_URL).unwrap();
+        let (p, prefix) = place(k2_client::account_db::SUPABASE_URL).unwrap();
         assert_eq!((p.port, p.tls, prefix.as_str()), (443, true, ""));
         assert!(place("http://[::1]:9").is_none());
     }

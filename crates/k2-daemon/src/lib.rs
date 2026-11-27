@@ -344,6 +344,10 @@ pub mod cell_egress;
 // multi-tenant fs isolation + per-session egress. Reached ONLY from the microVM
 // spawn path (linux + sandbox-microvm + K2_SANDBOX); inert otherwise.
 pub mod cell_uid_pool;
+// The microVM worker's bind sources: opened from `/` with no link at any
+// part. The worker binary includes this file; its tests run here.
+#[cfg(target_os = "linux")]
+pub mod held_dir;
 pub mod session_token;
 // 0.46.18: how K2 started a session (a person's shell tab or an agent's).
 pub mod session_origin;

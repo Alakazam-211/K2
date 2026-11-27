@@ -44,6 +44,12 @@ fn main() {
     worker::main();
 }
 
+// Opens a bind source one part at a time without following a link. The daemon
+// library builds the same file, and its tests run there.
+#[cfg(all(target_os = "linux", feature = "sandbox-microvm"))]
+#[path = "../held_dir.rs"]
+mod held_dir;
+
 // ── The real worker (linux + sandbox-microvm) ───────────────────────────────
 #[cfg(all(target_os = "linux", feature = "sandbox-microvm"))]
 mod worker {
@@ -1093,20 +1099,21 @@ mod worker {
         )
         .map_err(|e| format!("mount overlay guest root: {e}"))?;
 
-        // 5. Workspace → NEWROOT/workspace-src, RW. CANONICALIZE + assert leaf
-        //    dir first (TOCTOU). Initial bind, then a SEPARATE remount to apply
-        //    nosuid,nodev (the kernel ignores those on the first bind).
+        // 5. Workspace → NEWROOT/workspace-src, RW. The source is opened one
+        //    part at a time from `/` and a link at any part is refused; the
+        //    bind takes the held folder (/proc/self/fd/N), so a part replaced
+        //    after the walk does not change what is mounted. The fd closes at
+        //    the end of this block, before pivot_root. Initial bind, then a
+        //    SEPARATE remount to apply nosuid,nodev (the kernel ignores those
+        //    on the first bind).
         if let Some(ws) = &cfg.workspace_root {
-            let ws = dunce::canonicalize(&ws)
-                .map_err(|e| format!("canonicalize workspace: {e}"))?;
-            if !ws.is_dir() {
-                return fail("workspace-root is not a directory after canonicalize");
-            }
+            let held = crate::held_dir::HeldDir::open(ws)
+                .map_err(|e| format!("open workspace: {e}"))?;
             let dst = newroot.join("workspace-src");
             std::fs::create_dir_all(&dst)
                 .map_err(|e| format!("mkdir workspace-src: {e}"))?;
             mount(
-                Some(ws.as_path()),
+                Some(held.mount_source().as_str()),
                 &dst,
                 None::<&str>,
                 MsFlags::MS_BIND | MsFlags::MS_REC,
@@ -1138,9 +1145,9 @@ mod worker {
         //     tool-root pattern of step 6 — the initial bind IGNORES MS_RDONLY)
         //     AND virtiofs `read_only=true` in run_libkrun (belt-and-braces).
         //
-        //     P4/TOCTOU posture mirrors steps 4–6: canonicalize + is_dir-assert
-        //     every source; the sources are used ONLY as mount SOURCES (no host
-        //     dirfd retained — after pivot_root they are unreachable). The two RW
+        //     Each source is opened like step 5's (no link at any part, bound
+        //     from the held folder); the fd closes once its bind is done, so no
+        //     host dirfd is kept past pivot_root. The two RW
         //     dirs were chowned to the cell uid by the SPAWN DOOR (P4-H6); we do
         //     NOT chown them here. The RO dirs stay owned by the workspace/daemon.
         //     TAG↔PATH CONTRACT (worker staging ⇄ guest-init mount):
@@ -1301,25 +1308,20 @@ mod worker {
     }
 
     /// Sandbox v2 MIRROR (§B step 5b) — stage a host SOURCE dir under NEWROOT for
-    /// virtiofs export. Canonicalizes + asserts the source is a dir (TOCTOU),
-    /// mkdir the staging `dst`, bind-mounts it (`MS_BIND|MS_REC`), then a SEPARATE
-    /// remount applies `nosuid,nodev` (+ `MS_RDONLY` when `ro`) — the initial bind
+    /// virtiofs export. Opens the source without following a link at any part
+    /// (a link is refused), mkdir the staging `dst`, bind-mounts the held folder
+    /// (`MS_BIND|MS_REC`), then a SEPARATE remount applies `nosuid,nodev` (+ `MS_RDONLY` when `ro`) — the initial bind
     /// IGNORES these flags, exactly like the tool-root (step 6) + workspace RW
     /// (step 5) binds this MIRRORS. `label` is used only in error messages. When
     /// `ro`, `run_libkrun` ALSO exports the tag `read_only=true` (belt-and-braces)
     /// so the RO guarantee holds at both the host bind and the virtiofs layer.
     fn bind_mirror_source(src: &Path, dst: &Path, ro: bool, label: &str) -> Result<(), WErr> {
-        let src = dunce::canonicalize(&src)
-            .map_err(|e| format!("canonicalize mirror {label}: {e}"))?;
-        if !src.is_dir() {
-            return fail(format!(
-                "mirror {label} is not a directory after canonicalize"
-            ));
-        }
+        let held = crate::held_dir::HeldDir::open(src)
+            .map_err(|e| format!("open mirror {label}: {e}"))?;
         std::fs::create_dir_all(dst).map_err(|e| format!("mkdir mirror {label} dst: {e}"))?;
         // Initial bind (SILENTLY ignores MS_RDONLY/nosuid/nodev on the first bind).
         mount(
-            Some(src.as_path()),
+            Some(held.mount_source().as_str()),
             dst,
             None::<&str>,
             MsFlags::MS_BIND | MsFlags::MS_REC,

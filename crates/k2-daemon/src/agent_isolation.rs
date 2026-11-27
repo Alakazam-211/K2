@@ -312,7 +312,7 @@ pub fn for_job(run_sid: &str, ws: &str, root: &Path, env: &mut std::collections:
 /// lost) when the session's process is in its own agent's cgroup now.
 pub fn bind_from_live_cgroup(sid: &SessionId, pid: u32, ws: Option<&str>) {
     let (Some(ws), Ok(a)) = (ws.map(str::trim).filter(|w| !w.is_empty()), agent_cgroup::availability()) else { return };
-    match agent_cgroup::cgroup_of_pid(pid).map(|p| agent_cgroup::with_owner(agent_cgroup::classify(&a.agents_rel, &p), pid)) {
+    match agent_cgroup::cgroup_of_pid(pid).map(|p| agent_cgroup::with_owner(a.classify(&p), pid)) {
         Ok(peer) if peer.ws() == Some(ws) => {
             // M1b: a root-owned cgroup means the root helper placed it.
             let root_owned = matches!(peer, PeerAgent::Agent { root_owned: true, .. });
@@ -323,6 +323,31 @@ pub fn bind_from_live_cgroup(sid: &SessionId, pid: u32, ws: Option<&str>) {
         }
         Ok(peer) => log_debug!("[agents] session={sid}: re-minted passport left unbound: the session is in {}", peer.describe()),
         Err(e) => log_debug!("[agents] session={sid}: re-minted passport left unbound: {e}"),
+    }
+}
+
+/// Why a live session's `k2` calls can't work any more: its passport is
+/// bound to its agent's cgroup, but the session's program is not where that
+/// passport counts from (it was moved out, by the root helper or anything
+/// else). `None` when they work, or when it can't be told (identity off,
+/// no binding, the process gone). A heartbeat's session is started again
+/// rather than woken into a session whose every call is refused.
+pub fn identity_lost(session: &k2_core::terminal::DaemonPtySession) -> Option<String> {
+    let (ws, root_placed, scoped) = crate::session_token::agent_binding_of_session(&session.session_id.to_string())?;
+    let a = agent_cgroup::availability().ok()?;
+    let pid = u32::try_from(session.child_pid()?).ok()?;
+    let peer = agent_cgroup::with_owner(a.classify(&agent_cgroup::cgroup_of_pid(pid).ok()?), pid);
+    identity_lost_for(&ws, root_placed, scoped, &peer)
+}
+
+/// [`identity_lost`]'s decision (pure, for tests).
+pub fn identity_lost_for(ws: &str, root_placed: bool, scoped: bool, peer: &PeerAgent) -> Option<String> {
+    if matches!(peer, PeerAgent::Unknown { .. }) {
+        return None;
+    }
+    match agent_cgroup::decide(Some(agent_cgroup::Bound { ws, root_placed, scoped }), peer) {
+        Decision::Allow => None,
+        Decision::Refuse { detail } => Some(detail),
     }
 }
 
@@ -389,6 +414,31 @@ pub fn register_root_placement() {
         v["cgroup"].as_str().map(str::to_string).ok_or_else(|| format!("agents place: no cgroup in {v}"))
     }));
     log_debug!("[agents] identity on: the root helper places agent sessions in root-owned cgroups");
+    rehome_self_placed_survivors();
+}
+
+/// M1b, at a start where the root helper places sessions: sessions an
+/// earlier start placed itself (no root helper then; their passports bound
+/// to their agent) lived through the restart in K2-user-owned `a-<ws>`
+/// cgroups. The helper empties such a cgroup into the shared leaf at that
+/// agent's next placed start, and from there every `k2` call of those
+/// sessions was refused ("presented from no agent cgroup"): a heartbeat's
+/// own session, woken in place at every fire, failed every fire. They move
+/// aside into `s-<ws>` first, still their agent's (see
+/// `agent_cgroup::SURVIVOR_PREFIX`), before any spawn.
+fn rehome_self_placed_survivors() {
+    let s = k2_core::agents_leaf::rehome_self_placed();
+    if !s.moved.is_empty() {
+        let detail = format!("{} process(es) of sessions placed without the root helper moved aside into their agents' s-<ws> cgroups", s.moved.len());
+        k2_core::auth_audit::record(&k2_core::auth_audit::AuditEvent::new("agent.survivors_moved_aside", "daemon", detail.clone(), "boot", "-", "cli"));
+        log_debug!("[agents] {detail}: {:?}", s.moved);
+    }
+    if !s.failed.is_empty() {
+        // Said loudly: the root helper will empty these into the shared
+        // leaf, and those sessions' passports stop working.
+        eprintln!("k2-daemon: WARNING: agent sessions placed without the root helper could not be moved aside ({:?}); restart them", s.failed);
+        log_debug!("[agents] WARN survivors not moved aside: {:?}", s.failed);
+    }
 }
 
 /// B4: the root helper serves `agents scope` (protocol 19 and
@@ -1275,6 +1325,26 @@ mod tests {
             assert!(!is_forward_from(None, "sid-1"));
         }
         assert!(!is_forward_from(peer(40001), "sid-1"), "the record goes with the forward");
+    }
+
+    /// Both terminal spawn paths give the fence the session's own secrets
+    /// folder (review V2). spawn.rs (heartbeats, wakes, pinned chats) didn't,
+    /// so a fenced agent's heartbeat session couldn't read its own secrets.
+    /// And a start with the root helper moves aside the sessions an earlier
+    /// start placed itself before anything spawns (the 2026-11-27 report).
+    #[test]
+    fn both_spawn_paths_open_the_sessions_secrets_and_placement_moves_survivors_aside() {
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let read = |f: &str| std::fs::read_to_string(src.join(f)).unwrap_or_else(|e| panic!("{f}: {e}"));
+        for f in ["v2_spawn.rs", "spawn.rs"] {
+            assert!(read(f).contains(".secrets_dir = Some(dir.clone())"), "{f} doesn't give the fence the session's secrets folder");
+        }
+        let me = read("agent_isolation.rs");
+        let body = &me[me.find("pub fn register_root_placement()").unwrap()..];
+        let body = &body[..body.find("\n}\n").unwrap()];
+        let placer = body.find("agent_cgroup::set_placer(").expect("the placer");
+        let aside = body.find("rehome_self_placed_survivors();").expect("survivors moved aside when the root helper places");
+        assert!(aside > placer, "moved aside once the root helper places (after set_placer)");
     }
 
     /// Review F1: every place the daemon starts an agent-supplied command

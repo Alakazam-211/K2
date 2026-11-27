@@ -226,13 +226,14 @@ fn stale_step_table() {
     assert_eq!(stale_step("daily", false, None), StaleStep::Proceed);
     assert_eq!(stale_step("daily", true, None), StaleStep::Proceed);
     // The heartbeat's own session: every reason replaces it.
-    for r in [TokenChanged, WeeklyLimit, UsageLimit, SignedOut] {
+    for r in [TokenChanged, WeeklyLimit, UsageLimit, SignedOut, NotInAgentCgroup] {
         assert!(matches!(stale_step("daily", false, stale(r)), StaleStep::Replace(s) if s.reason == r), "{r:?}");
     }
     // A chosen session: a token change alone wakes it as before ...
     assert_eq!(stale_step("daily", true, stale(TokenChanged)), StaleStep::Proceed);
-    // ... a limit or sign-in error fails the fire loudly, never retargets.
-    for r in [WeeklyLimit, UsageLimit, SignedOut] {
+    // ... a limit or sign-in error, or a session whose passport can't work
+    // where it runs, fails the fire loudly, never retargets.
+    for r in [WeeklyLimit, UsageLimit, SignedOut, NotInAgentCgroup] {
         match stale_step("daily", true, stale(r)) {
             StaleStep::Fail(msg) => {
                 assert!(msg.starts_with("stuck: "), "{msg}");
@@ -241,4 +242,28 @@ fn stale_step_table() {
             other => panic!("{r:?}: {other:?}"),
         }
     }
+}
+
+/// The heartbeat report (2026-11-27): a heartbeat's own session whose
+/// passport is bound to its agent but whose program sits in the shared
+/// leaf is started again at the next fire, not woken into a fire whose
+/// every `k2` call is refused. One in its agent's cgroup is woken as before;
+/// another agent's cgroup never passes for its own.
+#[test]
+fn a_heartbeat_session_out_of_its_agents_cgroup_is_replaced() {
+    use crate::agent_isolation::identity_lost_for;
+    use k2_core::agent_cgroup::{classify, with_owner};
+    const LEAF: &str = "/k2cores.slice/k2-daemon.service/agents";
+    let in_leaf = classify(LEAF, LEAF);
+    let why = identity_lost_for("wsA", false, false, &in_leaf).expect("from the shared leaf: lost");
+    assert!(why.contains("no agent cgroup"), "{why}");
+    let own = with_owner(classify(LEAF, &format!("{LEAF}/a-wsA")), 4242);
+    assert_eq!(identity_lost_for("wsA", false, false, &own), None, "in its own cgroup: woken as before");
+    let moved = with_owner(classify(LEAF, &format!("{LEAF}/s-wsA")), 4242);
+    assert_eq!(identity_lost_for("wsA", false, false, &moved), None, "moved aside at the start: still its agent's");
+    assert!(identity_lost_for("wsB", false, false, &own).is_some(), "another agent's cgroup");
+    assert!(identity_lost_for("wsA", true, false, &moved).is_some(), "a root-placed passport from the server user's cgroup");
+    assert_eq!(identity_lost_for("wsA", false, false, &k2_core::agent_cgroup::PeerAgent::Unknown { why: "gone".into() }), None, "can't tell: no restart");
+    let step = stale_step("daily", false, Some(crate::hb_stale::Stale { reason: crate::hb_stale::StaleReason::NotInAgentCgroup, detail: why }));
+    assert!(matches!(step, StaleStep::Replace(_)), "{step:?}");
 }

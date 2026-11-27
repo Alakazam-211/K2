@@ -47,6 +47,10 @@ pub enum StaleReason {
     UsageLimit,
     /// Its last turn was a sign-in error (invalid key, run /login).
     SignedOut,
+    /// Its passport is bound to its agent's cgroup and its program is no
+    /// longer in it, so every `k2` call it makes is refused (Agent
+    /// Isolation; `agent_isolation::identity_lost`).
+    NotInAgentCgroup,
 }
 
 impl StaleReason {
@@ -57,6 +61,7 @@ impl StaleReason {
             StaleReason::WeeklyLimit => "weekly_limit",
             StaleReason::UsageLimit => "usage_limit",
             StaleReason::SignedOut => "signed_out",
+            StaleReason::NotInAgentCgroup => "not_in_agent_cgroup",
         }
     }
 
@@ -67,6 +72,7 @@ impl StaleReason {
             StaleReason::WeeklyLimit => "restarted: weekly limit",
             StaleReason::UsageLimit => "restarted: usage limit",
             StaleReason::SignedOut => "restarted: signed out",
+            StaleReason::NotInAgentCgroup => "restarted: not in its agent's cgroup",
         }
     }
 }
@@ -373,6 +379,8 @@ fn detail_for(reason: StaleReason, started: &Option<Option<String>>, fresh: &Opt
         StaleReason::WeeklyLimit => "its last turn was a weekly-limit error".to_string(),
         StaleReason::UsageLimit => "its last turn was a usage-limit error".to_string(),
         StaleReason::SignedOut => "its last turn was a sign-in error".to_string(),
+        // Set with its own detail in check_live.
+        StaleReason::NotInAgentCgroup => "its passport works only from its agent's cgroup, and it runs elsewhere".to_string(),
     }
 }
 
@@ -385,6 +393,12 @@ pub fn check_live(
     session: &k2_core::terminal::DaemonPtySession,
     saved_conversation: Option<&str>,
 ) -> Option<Stale> {
+    // Agent Isolation: a session whose passport can't work where its
+    // program runs now is started again (placed), never woken into a fire
+    // whose every `k2` call is refused (the 2026-11-27 heartbeat report).
+    if let Some(why) = crate::agent_isolation::identity_lost(session) {
+        return Some(Stale { reason: StaleReason::NotInAgentCgroup, detail: why });
+    }
     let program = session.program.as_deref();
     let conversation = k2_core::workspace::provider_resume::session_id_from_spawn_argv(program.unwrap_or(""), &session.args)
         .or_else(|| saved_conversation.map(str::trim).filter(|s| !s.is_empty()).map(str::to_string));

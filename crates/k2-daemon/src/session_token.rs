@@ -1959,6 +1959,18 @@ pub fn bound_agent_of_bearer(bearer: &str) -> Option<(String, String)> {
     validate_hook(bearer).and_then(|v| v.agent_cgroup.map(|ws| (v.session_id, ws)))
 }
 
+/// The agent a live session's passport is bound to, and how it was placed
+/// (`root_placed`, `scoped`), by session id. `None`: no valid passport for
+/// the session, or one not bound.
+pub fn agent_binding_of_session(sid: &str) -> Option<(String, bool, bool)> {
+    let g = registry().lock().unwrap_or_else(|e| e.into_inner());
+    if g.passport_state(sid) != PassportState::Valid {
+        return None;
+    }
+    let r = g.records.get(sid)?;
+    r.agent_cgroup.clone().map(|ws| (ws, r.agent_root_placed, r.agent_scoped))
+}
+
 pub fn revoke_session(session_id: &SessionId) {
     let mut g = registry().lock().unwrap_or_else(|e| e.into_inner());
     // Two teardown paths can reach one session: the second has nothing to do.

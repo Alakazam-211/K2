@@ -249,6 +249,8 @@ pub trait Cg {
     fn mkdir(&self, p: &Path) -> io::Result<()>;
     fn owner(&self, p: &Path) -> io::Result<u32>;
     fn exists(&self, p: &Path) -> bool;
+    /// Remove an empty cgroup (the kernel refuses one with processes).
+    fn rmdir(&self, p: &Path) -> io::Result<()>;
 }
 
 /// The real cgroup file system.
@@ -278,6 +280,9 @@ impl Cg for RealCg {
     }
     fn exists(&self, p: &Path) -> bool {
         p.exists()
+    }
+    fn rmdir(&self, p: &Path) -> io::Result<()> {
+        std::fs::remove_dir(p)
     }
 }
 
@@ -373,7 +378,12 @@ fn agent_groups(cg: &dyn Cg, agents: &Path) -> Vec<(PathBuf, Vec<u32>)> {
         let mut kids: Vec<PathBuf> = rd
             .flatten()
             .map(|e| e.path())
-            .filter(|p| p.is_dir() && p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with(crate::agent_cgroup::PREFIX)))
+            .filter(|p| {
+                p.is_dir()
+                    && p.file_name()
+                        .and_then(|n| n.to_str())
+                        .is_some_and(|n| n.starts_with(crate::agent_cgroup::PREFIX) || n.starts_with(crate::agent_cgroup::SURVIVOR_PREFIX))
+            })
             .collect();
         kids.sort();
         for k in kids {
@@ -425,6 +435,84 @@ pub fn sweep_with(cg: &dyn Cg, procs: &dyn Procs, l: &Leaves) -> Swept {
         }
     }
     out
+}
+
+/// Agent Isolation M1b, at a start where the root helper places agent
+/// sessions: the per-agent cgroups an earlier start made itself (no root
+/// helper then, so they are `uid`'s, not root's) that still hold sessions
+/// are emptied into the agent's moved-aside cgroup (`agents/s-<ws>`,
+/// [`crate::agent_cgroup::SURVIVOR_PREFIX`]) and removed. Otherwise the
+/// root helper, at this agent's next placed start, empties them into the
+/// shared leaf, where those sessions' passports (bound to the agent) are
+/// refused from then on. Root-owned ones are left as they are. `moved`:
+/// the processes moved; `failed`: what couldn't be (the cgroup stays).
+pub fn rehome_self_placed_with(cg: &dyn Cg, agents: &Path, uid: u32) -> Swept {
+    let mut out = Swept::default();
+    let Ok(rd) = std::fs::read_dir(agents) else { return out };
+    let mut kids: Vec<(PathBuf, String)> = rd
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.is_dir())
+        .filter_map(|p| {
+            let ws = p.file_name()?.to_str()?.strip_prefix(crate::agent_cgroup::PREFIX)?.to_string();
+            crate::agent_cgroup::valid_ws(&ws).then_some((p, ws))
+        })
+        .collect();
+    kids.sort();
+    for (dir, ws) in kids {
+        // Root's (the helper made it): nothing to do. Unreadable: leave it.
+        if cg.owner(&dir).ok() != Some(uid) {
+            continue;
+        }
+        if pids(cg, &dir).is_empty() {
+            continue;
+        }
+        let Some(name) = crate::agent_cgroup::survivor_name(&ws) else { continue };
+        let dest = agents.join(name);
+        if let Err(e) = cg.mkdir(&dest) {
+            for pid in pids(cg, &dir) {
+                out.failed.push((pid, format!("create {}: {e}", dest.display())));
+            }
+            continue;
+        }
+        // A process can fork while the list is read: a few passes.
+        for _ in 0..8 {
+            let left = pids(cg, &dir);
+            if left.is_empty() {
+                break;
+            }
+            for pid in left {
+                match cg.write(&dest.join("cgroup.procs"), &pid.to_string()) {
+                    Ok(()) => out.moved.push(pid),
+                    Err(e) if e.raw_os_error() == Some(libc::ESRCH) => {}
+                    Err(e) => {
+                        out.failed.push((pid, e.to_string()));
+                    }
+                }
+            }
+            if !out.failed.is_empty() {
+                break;
+            }
+        }
+        if pids(cg, &dir).is_empty() {
+            if let Err(e) = cg.rmdir(&dir) {
+                crate::log_debug!("[agents] {} emptied but not removed: {e}", dir.display());
+            }
+        }
+    }
+    out
+}
+
+/// [`rehome_self_placed_with`] on this daemon's own agents' leaf (a no-op
+/// without one).
+pub fn rehome_self_placed() -> Swept {
+    let Some(State { leaves: Ok(l), .. }) = STATE.get() else { return Swept::default() };
+    #[cfg(unix)]
+    // SAFETY: no arguments, no memory.
+    let uid = unsafe { libc::geteuid() };
+    #[cfg(not(unix))]
+    let uid = 0;
+    rehome_self_placed_with(&RealCg, &l.base.join(AGENTS_LEAF), uid)
 }
 
 /// Turn off every controller in the unit cgroup's `cgroup.subtree_control`
@@ -704,6 +792,15 @@ pub fn leaves() -> Result<Leaves, String> {
     }
 }
 
+/// The daemon unit's agents' leaf as a cgroup path (`/<unit>/agents`),
+/// known in scope mode too, where sessions from before scopes were turned
+/// on still run (Agent Isolation reads them as the old layout).
+pub fn unit_agents_rel() -> Option<String> {
+    let base = STATE.get()?.base.as_ref()?;
+    let rel = base.strip_prefix("/sys/fs/cgroup").ok()?;
+    Some(format!("/{}/{AGENTS_LEAF}", rel.to_string_lossy().trim_matches('/')))
+}
+
 /// Scope mode: no agents' leaf by design ([`SCOPE_MODE`]).
 pub fn scope_mode() -> bool {
     STATE.get().is_some_and(|s| s.scope_mode)
@@ -821,6 +918,8 @@ mod tests {
     struct FakeCg {
         root: PathBuf,
         uid: u32,
+        /// Directories root owns (the root helper made them); the rest are `uid`'s.
+        root_owned: RefCell<Vec<PathBuf>>,
     }
 
     fn busy() -> io::Error {
@@ -831,7 +930,7 @@ mod tests {
         fn new(uid: u32) -> FakeCg {
             let root = std::env::temp_dir().join(format!("k2-agents-leaf-{}", uuid::Uuid::new_v4().simple()));
             std::fs::create_dir_all(&root).unwrap();
-            FakeCg { root, uid }
+            FakeCg { root, uid, root_owned: RefCell::new(Vec::new()) }
         }
         fn all_dirs(&self, d: &Path, out: &mut Vec<PathBuf>) {
             out.push(d.to_path_buf());
@@ -919,11 +1018,17 @@ mod tests {
             }
             Ok(())
         }
-        fn owner(&self, _p: &Path) -> io::Result<u32> {
-            Ok(self.uid)
+        fn owner(&self, p: &Path) -> io::Result<u32> {
+            Ok(if self.root_owned.borrow().iter().any(|r| r == p) { 0 } else { self.uid })
         }
         fn exists(&self, p: &Path) -> bool {
             p.exists()
+        }
+        fn rmdir(&self, p: &Path) -> io::Result<()> {
+            if !self.procs(p).is_empty() {
+                return Err(busy());
+            }
+            std::fs::remove_dir_all(p)
         }
     }
 
@@ -1231,6 +1336,86 @@ mod tests {
                 assert!(controllers(&cg, &base.join("agents")).is_empty(), "never controllers inside agents/");
                 assert_eq!(controllers(&cg, &base), vec!["cpu", "memory", "pids"]);
             }
+        }
+    }
+
+    /// The root helper's `agents place` (k2-root-helper `ensure_root_owned`),
+    /// as far as these tests need it: a K2-user-owned `a-<ws>` is emptied
+    /// into the shared leaf and made again, root's.
+    fn helper_place(cg: &FakeCg, agents: &Path, ws: &str, pid: u32) {
+        let dir = agents.join(format!("a-{ws}"));
+        if dir.exists() && cg.owner(&dir).unwrap() != 0 {
+            for p in cg.procs(&dir) {
+                cg.write(&agents.join("cgroup.procs"), &p.to_string()).unwrap();
+            }
+            cg.rmdir(&dir).unwrap();
+        }
+        cg.mkdir(&dir).unwrap();
+        cg.root_owned.borrow_mut().push(dir.clone());
+        cg.write(&dir.join("cgroup.procs"), &pid.to_string()).unwrap();
+    }
+
+    /// The heartbeat report (2026-11-27): a start without the root helper
+    /// placed agent A's heartbeat session itself (a K2-user `a-wsA`, its
+    /// passport bound to A). The next start has the helper: the first
+    /// placed session of A had the helper empty `a-wsA` into the shared
+    /// leaf, and every `k2` call of the heartbeat session was refused from
+    /// then on. Moved aside first, the sessions stay A's.
+    #[test]
+    fn sessions_placed_without_the_root_helper_stay_their_agents_when_it_places() {
+        use crate::agent_cgroup::{classify, decide, Bound, Decision};
+        let leaf_rel = |cg: &FakeCg, p: &Path| format!("/{}", p.strip_prefix(&cg.root).unwrap().to_string_lossy());
+        for rehome in [true, false] {
+            let cg = FakeCg::new(UID);
+            let procs = FakeProcs::default();
+            let base = cg.root.join(UNIT.trim_start_matches('/'));
+            procs.add(100, 1, "k2-daemon");
+            systemd_start(&cg, Guard::Subgroup, 100).unwrap();
+            setup_with(&cg, &procs, &cg.root, &self_path(Guard::Subgroup), UID, "max", Guard::Subgroup).unwrap();
+            let agents = base.join(AGENTS_LEAF);
+            // The first start: A's heartbeat session (301, its child 303)
+            // placed itself; B's session was placed by a helper (root's).
+            let a = agents.join("a-wsA");
+            cg.mkdir(&a).unwrap();
+            cg.write(&a.join("cgroup.procs"), "301").unwrap();
+            cg.write(&a.join("cgroup.procs"), "303").unwrap();
+            let b = agents.join("a-wsB");
+            cg.mkdir(&b).unwrap();
+            cg.root_owned.borrow_mut().push(b.clone());
+            cg.write(&b.join("cgroup.procs"), "401").unwrap();
+            // The next start, with the root helper.
+            if rehome {
+                let s = rehome_self_placed_with(&cg, &agents, UID);
+                assert_eq!((sorted(s.moved.clone()), s.failed.len()), (vec![301, 303], 0));
+                assert!(!a.exists(), "the emptied K2-user a-wsA is removed");
+                assert_eq!(sorted(cg.procs(&agents.join("s-wsA"))), vec![301, 303]);
+                assert_eq!(cg.procs(&b), vec![401], "a root-owned agent cgroup is left as it is");
+                assert!(!agents.join("s-wsB").exists());
+                let again = rehome_self_placed_with(&cg, &agents, UID);
+                assert!(again.moved.is_empty() && again.failed.is_empty(), "nothing twice");
+            }
+            // A new session of A, placed by the helper.
+            helper_place(&cg, &agents, "wsA", 501);
+            let bound = Some(Bound { ws: "wsA", root_placed: false, scoped: false });
+            let peer_of = |pid: u32| {
+                let mut v = Vec::new();
+                cg.all_dirs(&agents, &mut v);
+                let dir = v.into_iter().find(|d| cg.procs(d).contains(&pid)).unwrap_or_else(|| panic!("{pid} is somewhere"));
+                classify(&leaf_rel(&cg, &agents), &leaf_rel(&cg, &dir))
+            };
+            if rehome {
+                assert_eq!(cg.procs(&agents), Vec::<u32>::new(), "nothing went into the shared leaf");
+                assert_eq!(peer_of(301).ws(), Some("wsA"));
+                assert_eq!(decide(bound, &peer_of(301)), Decision::Allow, "the heartbeat session's passport still works");
+                assert_eq!(decide(bound, &peer_of(303)), Decision::Allow, "and from its child");
+                assert!(matches!(decide(Some(Bound { ws: "wsB", root_placed: false, scoped: false }), &peer_of(301)), Decision::Refuse { .. }), "another agent's passport from A's survivors");
+            } else {
+                // Without the move: the helper emptied a-wsA into the leaf.
+                assert_eq!(sorted(cg.procs(&agents)), vec![301, 303]);
+                let Decision::Refuse { detail } = decide(bound, &peer_of(301)) else { panic!("the bite: from the shared leaf") };
+                assert!(detail.contains("no agent cgroup"), "{detail}");
+            }
+            assert_eq!(cg.procs(&agents.join("a-wsA")), vec![501], "the new session is in A's root-owned cgroup");
         }
     }
 

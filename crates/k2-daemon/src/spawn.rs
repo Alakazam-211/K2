@@ -466,7 +466,7 @@ fn spawn_agent_session_v2_with_inner(
         );
         // Agent Isolation M1: the agent's own cgroup (and fence, when its
         // owner turned it on); the passport is bound to that cgroup.
-        spawn_isolation = crate::agent_isolation::for_spawn(&session_id, &workspace_uuid, &req.cwd, true, minted);
+        let mut iso = crate::agent_isolation::for_spawn(&session_id, &workspace_uuid, &req.cwd, true, minted);
         // K2 vault (KV19): this session's file/env secrets. References in
         // owner-set env resolve as the owner's; others need a grant (R8).
         let refs_from = crate::vault::spawn::SpawnRefs {
@@ -474,6 +474,13 @@ fn spawn_agent_session_v2_with_inner(
             ..Default::default()
         };
         let delivered = crate::vault::spawn::materialize(&mut env, &workspace_uuid, &session_id.to_string(), false, &refs_from);
+        // As v2_spawn (secrets-view review V2): the fence opens the folder
+        // the vault made for this session (a heartbeat's, a wake's), never
+        // one a caller named in `env`.
+        if let (Some(dir), Some(i)) = (delivered.dir.as_ref(), iso.as_mut()) {
+            i.secrets_dir = Some(dir.clone());
+        }
+        spawn_isolation = iso;
         ptyd_meta.insert("workspace_uuid".into(), workspace_uuid.clone().into());
         if let Some(dir) = delivered.dir {
             ptyd_meta.insert("secrets_dir".into(), dir.to_string_lossy().into_owned().into());

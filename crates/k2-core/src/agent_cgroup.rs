@@ -52,6 +52,15 @@ pub const CGROUP_FS: &str = "/sys/fs/cgroup";
 pub const ENV_SWITCH: &str = "K2_AGENT_CGROUP_IDENTITY";
 /// Per-agent cgroup names: `a-<workspace id>`.
 pub const PREFIX: &str = "a-";
+/// An agent's sessions that an earlier start of the daemon placed itself
+/// (no root helper then: a K2-user-owned `a-<ws>`), moved aside before the
+/// root helper places this agent's sessions: `s-<workspace id>`. The root
+/// helper empties a K2-user-owned `a-<ws>` into the shared leaf before it
+/// makes the agent's root-owned one, which left those sessions (their
+/// passports bound to the agent) in no agent's cgroup. Always the server
+/// user's, so only a passport bound without the root helper counts from
+/// here ([`decide`]); the sessions end there, and their next start is placed.
+pub const SURVIVOR_PREFIX: &str = "s-";
 /// In an identity session's environment: its cgroup's name. The `k2` CLI
 /// sends every passport request over the session socket when it is set.
 pub const ENV_SESSION_MARK: &str = "K2_AGENT_CGROUP";
@@ -116,6 +125,11 @@ pub fn cgroup_name(ws: &str) -> Option<String> {
     valid_ws(ws.trim()).then(|| format!("{PREFIX}{}", ws.trim()))
 }
 
+/// `s-<ws>` ([`SURVIVOR_PREFIX`]), or `None` for an id that can't name one.
+pub fn survivor_name(ws: &str) -> Option<String> {
+    valid_ws(ws.trim()).then(|| format!("{SURVIVOR_PREFIX}{}", ws.trim()))
+}
+
 /// Who a process is, by its cgroup.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PeerAgent {
@@ -169,7 +183,9 @@ pub fn classify(agents_rel: &str, path: &str) -> PeerAgent {
         Some("") => PeerAgent::Leaf { cgroup: p.to_string() },
         Some(r) => {
             let first = r.split('/').next().unwrap_or("");
-            match first.strip_prefix(PREFIX).filter(|ws| valid_ws(ws)) {
+            // The agent's own cgroup, or its moved-aside survivors' one
+            // (never root's: [`with_owner`] reads it as the server user's).
+            match first.strip_prefix(PREFIX).or_else(|| first.strip_prefix(SURVIVOR_PREFIX)).filter(|ws| valid_ws(ws)) {
                 Some(ws) => PeerAgent::Agent { ws: ws.to_string(), cgroup: format!("{leaf}/{first}"), root_owned: false },
                 None => PeerAgent::Outside { cgroup: p.to_string() },
             }
@@ -375,6 +391,27 @@ pub struct Avail {
     pub agents_dir: PathBuf,
     /// The same, relative to the cgroup root (`/<unit>/agents`).
     pub agents_rel: String,
+    /// B4 scope mode only: the daemon unit's agents' leaf (`/<unit>/agents`),
+    /// where sessions from before scopes were turned on still run (the old
+    /// layout). `None` outside scope mode, where it is `agents_rel` itself.
+    pub old_agents_rel: Option<String>,
+}
+
+impl Avail {
+    /// Who a process in cgroup `path` is on this box ([`classify`]). In
+    /// scope mode an old-layout cgroup (`<unit>/agents/a-<ws>`) still names
+    /// its agent, so [`decide_in`]'s old-layout rule (a survivor listed for
+    /// its agent) is what decides, not "no agent cgroup".
+    pub fn classify(&self, path: &str) -> PeerAgent {
+        let peer = classify(&self.agents_rel, path);
+        match (&peer, self.old_agents_rel.as_deref()) {
+            (PeerAgent::Outside { .. }, Some(old)) => match classify(old, path) {
+                p @ PeerAgent::Agent { .. } => p,
+                _ => peer,
+            },
+            _ => peer,
+        }
+    }
 }
 
 /// Identity on this box, or why not ("identity unavailable").
@@ -389,7 +426,8 @@ pub fn availability() -> Result<Avail, String> {
     // daemon's unit, which then needs no delegation and no agents' leaf.
     if crate::agent_scope::scope_placement() {
         let agents_rel = format!("/{}", crate::agent_scope::TOP_SLICE);
-        return Ok(Avail { agents_dir: Path::new(CGROUP_FS).join(crate::agent_scope::TOP_SLICE), agents_rel });
+        let old_agents_rel = crate::agents_leaf::unit_agents_rel();
+        return Ok(Avail { agents_dir: Path::new(CGROUP_FS).join(crate::agent_scope::TOP_SLICE), agents_rel, old_agents_rel });
     }
     let l = crate::agents_leaf::leaves()?;
     let agents_dir = l.base.join(crate::agents_leaf::AGENTS_LEAF);
@@ -397,7 +435,7 @@ pub fn availability() -> Result<Avail, String> {
         .strip_prefix(CGROUP_FS)
         .map(|r| format!("/{}", r.to_string_lossy()))
         .map_err(|_| format!("{} isn't under {CGROUP_FS}", agents_dir.display()))?;
-    Ok(Avail { agents_dir, agents_rel })
+    Ok(Avail { agents_dir, agents_rel, old_agents_rel: None })
 }
 
 /// The agent's cgroup directory (made if missing).
@@ -601,7 +639,7 @@ pub fn peer_of_socket(fd: std::os::fd::RawFd, a: &Avail) -> (PeerAgent, Option<u
             return (PeerAgent::Unknown { why: "the calling process exited while it was checked".into() }, Some(pid), Pinned::Pidfd);
         }
         return match path {
-            Ok(p) => (with_owner(classify(&a.agents_rel, &p), pid), Some(pid), Pinned::Pidfd),
+            Ok(p) => (with_owner(a.classify(&p), pid), Some(pid), Pinned::Pidfd),
             Err(e) => (PeerAgent::Unknown { why: e }, Some(pid), Pinned::Pidfd),
         };
     }
@@ -614,7 +652,7 @@ pub fn peer_of_socket(fd: std::os::fd::RawFd, a: &Avail) -> (PeerAgent, Option<u
     }
     let pid = cred.pid as u32;
     match cgroup_of_pid(pid) {
-        Ok(p) => (with_owner(classify(&a.agents_rel, &p), pid), Some(pid), Pinned::Pid),
+        Ok(p) => (with_owner(a.classify(&p), pid), Some(pid), Pinned::Pid),
         Err(e) => (PeerAgent::Unknown { why: e }, Some(pid), Pinned::Pid),
     }
 }
@@ -625,7 +663,7 @@ pub fn whois(pid: u32) -> serde_json::Value {
     let a = availability();
     let cg = cgroup_of_pid(pid);
     let peer = match (&a, &cg) {
-        (Ok(a), Ok(p)) => with_owner(classify(&a.agents_rel, p), pid),
+        (Ok(a), Ok(p)) => with_owner(a.classify(p), pid),
         (_, Err(e)) => PeerAgent::Unknown { why: e.clone() },
         (Err(_), Ok(p)) => PeerAgent::Outside { cgroup: p.clone() },
     };
@@ -675,6 +713,21 @@ pub fn boot_scan(a: &Avail) -> (usize, usize) {
             live += 1;
         } else if std::fs::remove_dir(a.agents_dir.join(format!("{PREFIX}{ws}"))).is_ok() {
             removed += 1;
+        }
+    }
+    // Moved-aside survivors' cgroups whose sessions have all ended.
+    if let Ok(rd) = std::fs::read_dir(&a.agents_dir) {
+        for e in rd.flatten() {
+            let name = e.file_name().to_string_lossy().into_owned();
+            if !name.strip_prefix(SURVIVOR_PREFIX).is_some_and(valid_ws) {
+                continue;
+            }
+            let n = std::fs::read_to_string(e.path().join("cgroup.procs")).map(|t| t.split_whitespace().count()).unwrap_or(0);
+            if n > 0 {
+                live += 1;
+            } else if std::fs::remove_dir(e.path()).is_ok() {
+                removed += 1;
+            }
         }
     }
     (live, removed)
@@ -870,6 +923,37 @@ mod tests {
         assert!(matches!(classify(LEAF, &format!("{LEAF}/b-ws1")), PeerAgent::Outside { .. }));
         assert!(matches!(classify(LEAF, &format!("{LEAF}x/a-ws1")), PeerAgent::Outside { .. }), "a sibling unit with the same prefix");
         assert!(matches!(classify(LEAF, &format!("{LEAF}/a-")), PeerAgent::Outside { .. }));
+        // A moved-aside survivors' cgroup still names its agent.
+        assert_eq!(classify(LEAF, &format!("{LEAF}/s-ws1")), PeerAgent::Agent { ws: "ws1".into(), cgroup: format!("{LEAF}/s-ws1"), root_owned: false });
+        assert!(matches!(classify(LEAF, &format!("{LEAF}/s-")), PeerAgent::Outside { .. }));
+        assert_eq!(survivor_name("ws1").as_deref(), Some("s-ws1"));
+        assert_eq!(survivor_name("../x"), None);
+    }
+
+    /// The heartbeat report (2026-11-27): a session an earlier start placed
+    /// itself (no root helper then) keeps working once it is moved aside
+    /// into `s-<ws>`, because its passport was bound without the root
+    /// helper. A passport the root helper placed never counts from there
+    /// (`s-<ws>` is the server user's), nor does another agent's, nor does
+    /// any passport from the shared leaf the root helper empties `a-<ws>` into.
+    #[test]
+    fn a_moved_aside_survivor_keeps_its_own_passport_and_nothing_else() {
+        let moved = with_owner(classify(LEAF, &format!("{LEAF}/s-A")), 4242);
+        assert_eq!(moved, PeerAgent::Agent { ws: "A".into(), cgroup: format!("{LEAF}/s-A"), root_owned: false }, "not root's");
+        let self_placed = |ws| Some(Bound { ws, root_placed: false, scoped: false });
+        assert_eq!(decide_in(self_placed("A"), &moved, false, |_| false), Decision::Allow);
+        let Decision::Refuse { detail } = decide_in(self_placed("B"), &moved, false, |_| false) else {
+            panic!("B's passport from A's moved-aside cgroup must be refused")
+        };
+        assert!(detail.contains("agent B") && detail.contains("agent A"), "{detail}");
+        let Decision::Refuse { detail } = decide_in(Some(Bound { ws: "A", root_placed: true, scoped: false }), &moved, false, |_| false) else {
+            panic!("a passport the root helper placed never counts from the server user's s-A")
+        };
+        assert!(detail.contains("not root's"), "{detail}");
+        let Decision::Refuse { detail } = decide_in(self_placed("A"), &classify(LEAF, LEAF), false, |_| false) else {
+            panic!("the shared leaf is no agent's")
+        };
+        assert!(detail.contains("no agent cgroup"), "{detail}");
     }
 
     /// The guarantee in one table: a bound passport only from its own
@@ -909,6 +993,37 @@ mod tests {
         assert_eq!(decide(selfp, &user_a), Decision::Allow, "placed before the helper: M1's rule");
         assert_eq!(decide(selfp, &root_a), Decision::Allow);
         assert!(matches!(decide(Some(Bound { ws: "B", root_placed: true, scoped: false }), &root_a), Decision::Refuse { .. }));
+    }
+
+    /// With scopes on, the box's cgroups are read from `k2agents.slice`; a
+    /// session from before (the unit's `agents/a-<ws>`) read that way alone
+    /// was "no agent cgroup", so the old-layout rule below never applied and
+    /// every such session's passport was refused. The scope-mode reading
+    /// keeps the unit's leaf for the old layout; a scope, another agent and
+    /// the shared leaf read as before.
+    #[test]
+    fn with_scopes_on_an_old_layout_cgroup_still_names_its_agent() {
+        let scoped = Avail { agents_dir: PathBuf::from("/sys/fs/cgroup/k2agents.slice"), agents_rel: "/k2agents.slice".into(), old_agents_rel: Some(LEAF.into()) };
+        let old = format!("{LEAF}/a-A");
+        assert_eq!(scoped.classify(&old), PeerAgent::Agent { ws: "A".into(), cgroup: old.clone(), root_owned: false });
+        assert_eq!(scoped.classify(&format!("{LEAF}/s-A")).ws(), Some("A"));
+        let scope = "/k2agents.slice/k2agents-open.slice/k2-agent-A:0123456789abcdef.scope";
+        assert_eq!(scoped.classify(scope).ws(), Some("A"));
+        assert!(matches!(scoped.classify(LEAF), PeerAgent::Outside { .. }), "the shared leaf is no agent's");
+        assert!(matches!(scoped.classify("/k2cores.slice/k2-daemon.service/daemon"), PeerAgent::Outside { .. }));
+        // The bite: without the unit's leaf, the old layout is "no agent cgroup".
+        let bare = Avail { old_agents_rel: None, ..scoped.clone() };
+        assert!(matches!(bare.classify(&old), PeerAgent::Outside { .. }));
+        // The decision then follows the old-layout rule.
+        let selfp = Some(Bound { ws: "A", root_placed: false, scoped: false });
+        let listed = |w: &str| w == "A";
+        assert_eq!(decide_in(selfp, &scoped.classify(&old), true, listed), Decision::Allow, "a listed survivor");
+        let Decision::Refuse { detail } = decide_in(selfp, &scoped.classify(&old), true, |_| false) else { panic!("not listed: refused") };
+        assert!(detail.contains("outside an agent scope"), "{detail}");
+        assert!(matches!(decide_in(Some(Bound { ws: "B", root_placed: false, scoped: false }), &scoped.classify(&old), true, |_| true), Decision::Refuse { .. }));
+        assert!(matches!(decide_in(Some(Bound { ws: "A", root_placed: false, scoped: true }), &scoped.classify(&old), true, listed), Decision::Refuse { .. }), "a scoped passport counts from a scope only");
+        let Decision::Refuse { detail } = decide_in(selfp, &bare.classify(&old), true, listed) else { panic!("the bite") };
+        assert!(detail.contains("no agent cgroup"), "{detail}");
     }
 
     /// B4 review test 4: with scopes on, a session's passport counts from

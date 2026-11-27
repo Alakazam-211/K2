@@ -48,9 +48,11 @@ use std::sync::{LazyLock, Mutex};
 pub const UID_FLOOR: u32 = 30000;
 
 /// Default base of the reserved range (overridable via `K2_SANDBOX_UID_BASE`).
-const DEFAULT_UID_BASE: u32 = 60000;
+/// The setuid worker accepts only this default range, so an override makes
+/// every microVM spawn refused.
+const DEFAULT_UID_BASE: u32 = k2_root_proto::vmm::CELL_UID_BASE;
 /// Default count of the reserved range (overridable via `K2_SANDBOX_UID_COUNT`).
-const DEFAULT_UID_COUNT: u32 = 128;
+const DEFAULT_UID_COUNT: u32 = k2_root_proto::vmm::CELL_UID_COUNT;
 
 /// A pure free-list over a contiguous uid range. Unit-testable with no globals.
 #[derive(Debug)]
@@ -173,6 +175,16 @@ pub fn allocated() -> Vec<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The worker refuses a cell uid outside this pool, so a uid it accepts
+    /// is never a compute tenant's.
+    #[test]
+    fn the_cell_pool_never_meets_the_compute_tenant_range() {
+        use k2_core::compute::proto::share::{TENANT_UID_FIRST, TENANT_UID_LAST};
+        let (first, last) = (DEFAULT_UID_BASE, DEFAULT_UID_BASE + DEFAULT_UID_COUNT - 1);
+        assert!(last < TENANT_UID_FIRST || first > TENANT_UID_LAST, "pool {first}..={last}");
+        assert!(first > UID_FLOOR);
+    }
 
     #[test]
     fn alloc_hands_out_distinct_uids_in_range() {

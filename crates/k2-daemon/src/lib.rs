@@ -348,6 +348,10 @@ pub mod cell_uid_pool;
 // part. The worker binary includes this file; its tests run here.
 #[cfg(target_os = "linux")]
 pub mod held_dir;
+// The microVM worker's launch checks (its caller, its request, the cell uid
+// lease). The worker binary includes this file; its tests run here.
+#[cfg(target_os = "linux")]
+pub mod vmm_launch;
 pub mod session_token;
 // 0.46.18: how K2 started a session (a person's shell tab or an agent's).
 pub mod session_origin;

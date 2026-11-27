@@ -7,7 +7,8 @@
 //!
 //! ## What it does (linux + `sandbox-microvm` only)
 //!
-//! 1. **Supervisor (parent, still root)**: parse argv → preflight hard-gates →
+//! 1. **Supervisor (parent, still root)**: clear the environment → the caller
+//!    check and the daemon's request (`vmm_launch.rs`) → preflight hard-gates →
 //!    create+join a cgroup v2 leaf → `clone()` a child into fresh mount + PID
 //!    namespaces → forward signals → arm a cold-boot watchdog → wait → release
 //!    the cgroup → propagate the child's exit status.
@@ -50,6 +51,14 @@ fn main() {
 #[path = "../held_dir.rs"]
 mod held_dir;
 
+// The launch checks: the caller, its request, the cell uid lease, the bind
+// sources. The daemon library builds the same file, and its tests run there
+// (some of it is used only by those tests).
+#[cfg(all(target_os = "linux", feature = "sandbox-microvm"))]
+#[path = "../vmm_launch.rs"]
+#[allow(dead_code)]
+mod vmm_launch;
+
 // ── The real worker (linux + sandbox-microvm) ───────────────────────────────
 #[cfg(all(target_os = "linux", feature = "sandbox-microvm"))]
 mod worker {
@@ -63,47 +72,16 @@ mod worker {
     use nix::sys::signal::{self, Signal};
     use nix::sys::wait::{waitpid, WaitStatus};
     use nix::unistd::{
-        chdir, chown, pivot_root, setgid, setgroups, setuid, Gid, Group, Pid, Uid, User,
+        chdir, chown, pivot_root, setgid, setgroups, setuid, Gid, Group, Pid, Uid,
     };
 
     // ── Pinned constants ────────────────────────────────────────────────────
-    // Filesystem locations of the pre-staged guest base + libkrun runtime.
-    // Assembled once by the on-box bootstrap (`p2b-onbox-bootstrap.md` §5b).
-    /// Base guest image dir (the RO overlay lowerdir). Overridable via
-    /// `K2_SANDBOX_GUEST_BASE` so a box can point at a freshly-built rootfs
-    /// (e.g. `/opt/k2/guest-base-v2`) without a rebuild; defaults to the
-    /// canonical path. An empty/whitespace override falls back to the default.
-    const GUEST_BASE_DEFAULT: &str = "/opt/k2/guest-base";
-    fn guest_base() -> String {
-        std::env::var("K2_SANDBOX_GUEST_BASE")
-            .ok()
-            .filter(|s| !s.trim().is_empty())
-            .unwrap_or_else(|| GUEST_BASE_DEFAULT.to_string())
-    }
-
-    /// In-guest init wrapper: mounts the workspace virtio-fs at `/workspace`,
-    /// starts the cell-channel vsock↔UDS forwarder, then `exec "$@"`s the real
-    /// shell. The worker execs THIS (libkrun sets argv[0]) and passes the real
-    /// program+args as its argv. Overridable via `K2_SANDBOX_GUEST_INIT`; set
-    /// to empty to exec the program directly (legacy / smoke rootfs that has no
-    /// init wrapper). The guest image (Sandbox B1) installs it at this path.
-    const GUEST_INIT_DEFAULT: &str = "/usr/local/bin/k2-guest-init";
-    fn guest_init() -> Option<String> {
-        match std::env::var("K2_SANDBOX_GUEST_INIT") {
-            Ok(s) if s.trim().is_empty() => None,
-            Ok(s) => Some(s),
-            Err(_) => Some(GUEST_INIT_DEFAULT.to_string()),
-        }
-    }
-    const LIBKRUN_LIBDIR: &str = "/usr/local/lib64";
+    // The guest image folder, the guest init and the tmpfs inode cap come from
+    // the root-owned worker settings (`k2_root_proto::vmm::CONFIG_PATH`, the
+    // built-in defaults when it is absent), never from the caller's
+    // environment. The libkrun runtime lives in a fixed folder.
+    const LIBKRUN_LIBDIR: &str = k2_root_proto::vmm::LIBKRUN_LIBDIR;
     const DEV_KVM: &str = "/dev/kvm";
-    /// LEGACY shared unprivileged identity the jail drops to when the daemon did
-    /// NOT pass a per-session `--cell-uid` (P4-H6). An escape lands as THIS uid
-    /// (powerless), never as the daemon/owner. When used it must exist on the box
-    /// AND be a member of the `kvm` group (so 0660 `/dev/kvm` stays openable).
-    /// In the normal H6 path the daemon allocates a DISTINCT per-session uid and
-    /// passes it as `--cell-uid`, and this name is never resolved.
-    const UNPRIV_USER: &str = "k2cell";
     const KVM_GROUP: &str = "kvm";
 
     // libkrun virtiofs root tag — PINNED from `/opt/libkrun/include/libkrun.h`
@@ -128,31 +106,10 @@ mod worker {
     const CGROUP_PIDS_MAX: u64 = 256;
     const CPU_PERIOD_US: u64 = 100_000;
 
-    /// P4-H3 — inode ceiling for the per-cell NEWROOT tmpfs (the overlay UPPER
-    /// where ALL guest writes to the rootfs land). `size=` already caps BYTES,
-    /// but NOT inode count: an untrusted agent doing `for i in $(seq 5e6); do
-    /// :>f$i; done` exhausts the host's tmpfs inode pool (millions of empty
-    /// files fit well under the byte cap) → a DoS. tmpfs honors `nr_inodes=<N>`;
-    /// once hit, further creates fail ENOSPC and are CONTAINED to this cell.
-    ///
-    /// Cap is chosen GENEROUS so real workloads are never clipped: a fresh
-    /// `node_modules` is routinely 100k–300k files, and `claude`+`git`+a real
-    /// repo+`python` venvs add more. 1,048,576 (1Mi) inodes leaves comfortable
-    /// headroom for legitimate use while still stopping a millions-of-files
-    /// flood. Overridable via `K2_SANDBOX_TMPFS_INODES` for tuning on-box.
-    const SANDBOX_TMPFS_INODES_DEFAULT: u64 = 1_048_576;
-
-    /// Resolve the NEWROOT tmpfs inode cap (P4-H3). `K2_SANDBOX_TMPFS_INODES`
-    /// overrides the default; an unset/garbage/zero value falls back to the
-    /// documented default (a zero or unparsable cap must never silently mean
-    /// "unbounded").
-    fn sandbox_tmpfs_inodes() -> u64 {
-        std::env::var("K2_SANDBOX_TMPFS_INODES")
-            .ok()
-            .and_then(|v| v.trim().parse::<u64>().ok())
-            .filter(|&n| n > 0)
-            .unwrap_or(SANDBOX_TMPFS_INODES_DEFAULT)
-    }
+    // P4-H3: the per-cell NEWROOT tmpfs also caps its inode COUNT
+    // (`nr_inodes=`, from the settings' `tmpfs_inodes`), since `size=` caps
+    // bytes only and a flood of empty files would otherwise exhaust the host's
+    // tmpfs inode pool.
 
     /// Cold-boot watchdog. Real boot is ~100-200ms; if the child has not
     /// signaled "jail+config OK" within this window it is wedged → SIGKILL.
@@ -230,8 +187,8 @@ mod worker {
     // ── Config + errors ─────────────────────────────────────────────────────
     /// Sandbox v2 — the WORKSPACE-SCOPED **MIRROR** mount set (fs-mirror PRD,
     /// LOCKED). The worker-side mirror of `k2-core`'s `sandbox::WorkspaceMountSpec`;
-    /// each field arrives as a `--mirror-*` argv token (emitted by
-    /// `build_worker_invocation`). Only HOST SOURCE paths ride the argv — the
+    /// each field arrives in the launch request's `mirror` (built by
+    /// `build_worker_request`). Only HOST SOURCE paths ride it; the
     /// in-cell TARGET paths are the mirrored real paths, handed to the guest-init
     /// via the guest env (`K2_WS_DIR`/`K2_HOME_DIR`/`K2_MEM_DIR`, staged by the
     /// resolver). The worker STAGES each source under NEWROOT and virtiofs-exports
@@ -257,8 +214,8 @@ mod worker {
         home: PathBuf,
     }
 
-    /// Parsed worker invocation (see `build_worker_invocation` in
-    /// `k2-core/.../sandbox.rs`, the EXACT producer of our argv).
+    /// The launch request as the worker uses it (see `build_worker_request` in
+    /// `k2-core/.../sandbox.rs`, its producer).
     ///
     /// `cols`/`rows`/`drain_on_exit` are parsed now (the wire format is stable)
     /// but consumed only by a later console-geometry / drain milestone, hence
@@ -270,8 +227,8 @@ mod worker {
         ram_mib: u32,
         cols: u16,
         rows: u16,
-        /// Per-cell unique id (from `--session-id`, emitted by
-        /// `build_worker_invocation`). Used for BOTH the jail NEWROOT path and
+        /// Per-cell unique id (the request's `session_id`, from
+        /// `build_worker_request`). Used for BOTH the jail NEWROOT path and
         /// the cgroup leaf so concurrent cells never collide. MUST be derived in
         /// the supervisor (real pid), NOT in the cloned child where
         /// `getpid()==1` (every cell would otherwise share `/run/k2cell-1`).
@@ -280,8 +237,8 @@ mod worker {
         drain_on_exit: bool,
         workspace_root: Option<PathBuf>,
         /// Sandbox v2 — the WORKSPACE-SCOPED **MIRROR** mount set. `Some` ONLY for
-        /// a workspace-scoped API session (the `--mirror-*` flags); MUTUALLY
-        /// EXCLUSIVE with the legacy `workspace_root` (asserted in `parse_args`).
+        /// a workspace-scoped API session (the request's `mirror`); MUTUALLY
+        /// EXCLUSIVE with the legacy `workspace_root` (checked by the request).
         /// When present the worker mounts the workspace + canonical memory RO and
         /// the sandbox home + `/work` RW at their REAL in-cell paths, instead of
         /// the legacy single RW bind. `None` ⇒ default-OFF (ephemeral/legacy path
@@ -289,14 +246,13 @@ mod worker {
         /// DOOR (P4-H6) — NOT here; the RO dirs stay owned by the workspace.
         mirror: Option<MirrorMounts>,
         cell_socket: Option<PathBuf>,
-        tool_roots: Vec<PathBuf>,
         cwd: Option<PathBuf>,
         /// The real guest program (exec path). Required.
         program: String,
         /// Args ONLY (NOT including the program) — libkrun sets argv[0] itself.
         program_args: Vec<String>,
-        /// Guest env (NUL-delimited `KEY=VAL` arriving on fd 3). NEVER argv /
-        /// environ (would leak same-uid via /proc/<pid>/{cmdline,environ}).
+        /// Guest env, from the daemon's request on the launch socket. NEVER
+        /// argv / environ (would leak same-uid via /proc/<pid>/{cmdline,environ}).
         guest_env: Vec<(String, String)>,
 
         /// Numeric drop identity, resolved by NAME in `preflight` (as root,
@@ -310,15 +266,22 @@ mod worker {
         /// The `kvm` group's gid — supplementary group kept at drop so 0660
         /// `/dev/kvm` stays openable.
         kvm_gid: u32,
-        /// P4-H6: the daemon-allocated PER-SESSION drop uid (`--cell-uid <n>`).
-        /// When present, `preflight` uses it as BOTH `unpriv_uid` and
-        /// `unpriv_gid` (a per-session raw uid/gid — no `/etc/passwd` row needed;
-        /// chowns + setuid/setgid to a raw id work as root) instead of resolving
-        /// the shared `k2cell` user. The kvm supplementary group is still
-        /// resolved + kept independently. `None` ⇒ legacy `k2cell` fallback (hand
-        /// tests / a daemon that didn't allocate). Validated `> CELL_UID_FLOOR`
-        /// and `!= 0` fail-closed before it is ever used.
-        cell_uid: Option<u32>,
+        /// P4-H6: the daemon-allocated PER-SESSION drop uid, from the request,
+        /// checked against the cell pool and leased in `launch`. `preflight`
+        /// uses it as BOTH `unpriv_uid` and `unpriv_gid` (a raw id, no passwd
+        /// row needed). The kvm supplementary group is resolved separately.
+        cell_uid: u32,
+        /// The daemon user's uid (from the passwd database, for the caller the
+        /// launch check admitted). Bind source parts may be owned by root, this
+        /// uid or the cell uid.
+        daemon_uid: u32,
+        /// From the root-owned worker settings.
+        guest_base: PathBuf,
+        guest_init: Option<String>,
+        tmpfs_inodes: u64,
+        /// The cell uid lease the supervisor holds; the jailed child closes
+        /// its copy.
+        lease_fd: Option<RawFd>,
         /// passt virtio-net backend (replaces libkrun TSI, which deadlocks on
         /// sustained streaming — the claude API pattern). krun-side fd of the
         /// socketpair to this cell's `passt` process, launched by the supervisor
@@ -326,13 +289,6 @@ mod worker {
         /// per-session `skuid` nft policy. `None` ⇒ TSI fallback.
         passt_net_fd: Option<i32>,
     }
-
-    /// Fail-closed floor for a daemon-passed `--cell-uid`. The daemon's allocator
-    /// reserves a high range (default `60000..`), so a per-session uid is always
-    /// far above this; we refuse anything at/below it (root = 0, system/login
-    /// users) so a malformed/hostile `--cell-uid` can never make the drop land on
-    /// a real account. Mirrors the daemon-side `cell_uid_pool::UID_FLOOR`.
-    const CELL_UID_FLOOR: u32 = 30000;
 
     /// One catch-all error. We never branch on the variant — every error is
     /// fatal and fail-closed; the string is for the log only.
@@ -350,12 +306,7 @@ mod worker {
     static BOOTED: AtomicBool = AtomicBool::new(false);
 
     pub fn main() {
-        // Belt-and-braces for libkrun's runtime dlopen of libkrunfw: ensure the
-        // libkrun libdir is on the dlopen search path. The rpath baked into the
-        // worker (build.rs) already points here, and §B step 7b binds the .so
-        // into the jail at this same path; this set_var covers the dlopen search
-        // regardless. Done at the very top while still single-threaded.
-        std::env::set_var("LD_LIBRARY_PATH", LIBKRUN_LIBDIR);
+        crate::vmm_launch::scrub_env();
 
         // Deterministic umask so the structural jail dirs we create are 0755
         // (traversable by the dropped cell uid via other-x) regardless of the
@@ -363,32 +314,23 @@ mod worker {
         // jailed child. Files keep their own bind-mounted perms.
         unsafe { libc::umask(0o022) };
 
-        // Parse first so a bad invocation never touches the host.
+        // The caller check and the daemon's request, before anything acts on
+        // the host. Any refusal is one line naming why, exit 77.
         let args: Vec<String> = std::env::args().skip(1).collect();
-        let mut cfg = match parse_args(&args) {
-            Ok(c) => c,
+        let (mut cfg, lease) = match launch(&args) {
+            Ok(x) => x,
             Err(e) => {
-                eprintln!("k2-vmm-worker: bad invocation: {e}");
-                std::process::exit(2);
+                eprintln!("k2-vmm-worker: refused: {e}");
+                std::process::exit(77);
             }
         };
-        // Guest env arrives on the fd named by K2_GUEST_ENV_FD (NUL-delimited).
-        // Absent / unreadable ⇒ empty (hand tests).
-        cfg.guest_env = read_guest_env();
+        cfg.lease_fd = Some(lease.raw_fd());
 
         // SLICE 3 §G2#3 (LOAD-BEARING ENABLER). For a workspace-scoped session,
         // force the in-guest agent's HOME + CLAUDE_CONFIG_DIR into the PERSISTENT
         // writable layer so Claude's session `.jsonl` survives cell teardown →
         // `--resume`/`--fork` (slice 4) work. No-op for the ephemeral/legacy path.
         apply_durable_session_env(&mut cfg);
-
-        // Session id default (M3): if the caller didn't pass --session-id, derive
-        // it from the SUPERVISOR's REAL pid HERE (pre-clone) — never inside the
-        // cloned child, where getpid()==1 and every cell would collide on
-        // /run/k2cell-1. The daemon normally passes an explicit unique id.
-        if cfg.session_id.is_empty() {
-            cfg.session_id = std::process::id().to_string();
-        }
 
         // Preflight hard gates (each fail → nonzero exit, host untouched). Takes
         // `&mut` to cache the numeric drop ids while NSS is still reachable.
@@ -515,211 +457,104 @@ mod worker {
         std::process::exit(exit_code);
     }
 
-    // ── A1 — argv parser (hand-rolled positional scanner; NOT clap) ──────────
-    fn parse_args(args: &[String]) -> Result<WorkerConfig, WErr> {
-        let mut cfg = WorkerConfig::default();
-        let mut i = 0;
-        let mut saw_vcpus = false;
-        let mut saw_ram = false;
-        // Sandbox v2 MIRROR flags — collected into temps, assembled + validated
-        // (all-or-none for the required four) after the scan.
-        let mut m_workspace_ro: Option<PathBuf> = None;
-        let mut m_home_rw: Option<PathBuf> = None;
-        let mut m_work_rw: Option<PathBuf> = None;
-        let mut m_home: Option<PathBuf> = None;
-        let mut m_memory_ro: Option<PathBuf> = None;
-
-        // Helper: the value following a flag, or a parse error.
-        macro_rules! val {
-            ($flag:expr) => {{
-                i += 1;
-                match args.get(i) {
-                    Some(v) => v,
-                    None => return fail(format!("missing value for {}", $flag)),
-                }
-            }};
-        }
-
-        while i < args.len() {
-            let a = args[i].as_str();
-            match a {
-                "--" => {
-                    // Everything after `--` is the guest command, verbatim.
-                    i += 1;
-                    if let Some(prog) = args.get(i) {
-                        cfg.program = prog.clone();
-                        cfg.program_args = args[(i + 1)..].to_vec();
-                    }
-                    break;
-                }
-                "--vcpus" => {
-                    cfg.vcpus = val!("--vcpus")
-                        .parse()
-                        .map_err(|_| "invalid --vcpus".to_string())?;
-                    saw_vcpus = true;
-                }
-                "--ram-mib" => {
-                    cfg.ram_mib = val!("--ram-mib")
-                        .parse()
-                        .map_err(|_| "invalid --ram-mib".to_string())?;
-                    saw_ram = true;
-                }
-                "--cols" => {
-                    cfg.cols = val!("--cols")
-                        .parse()
-                        .map_err(|_| "invalid --cols".to_string())?;
-                }
-                "--rows" => {
-                    cfg.rows = val!("--rows")
-                        .parse()
-                        .map_err(|_| "invalid --rows".to_string())?;
-                }
-                "--session-id" => {
-                    let sid = val!("--session-id");
-                    // Must be a safe single path component (it names NEWROOT +
-                    // the cgroup leaf). Fail-closed on anything else.
-                    if sid.is_empty()
-                        || !sid
-                            .chars()
-                            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
-                        || sid == "."
-                        || sid == ".."
-                    {
-                        return fail("invalid --session-id (need [A-Za-z0-9._-], not . or ..)");
-                    }
-                    cfg.session_id = sid.clone();
-                }
-                "--drain-on-exit" => cfg.drain_on_exit = true,
-                "--workspace-root" => {
-                    cfg.workspace_root = Some(PathBuf::from(val!("--workspace-root")));
-                }
-                // Sandbox v2 — the WORKSPACE-SCOPED MIRROR flags. Emitted only by
-                // the workspace-scoped spawn door; validated as a complete set
-                // (all-or-none for the required four) after the scan. Only HOST
-                // SOURCE paths ride the argv.
-                "--mirror-workspace-ro" => {
-                    m_workspace_ro = Some(PathBuf::from(val!("--mirror-workspace-ro")));
-                }
-                "--mirror-home-rw" => {
-                    m_home_rw = Some(PathBuf::from(val!("--mirror-home-rw")));
-                }
-                "--mirror-work-rw" => {
-                    m_work_rw = Some(PathBuf::from(val!("--mirror-work-rw")));
-                }
-                "--mirror-home" => {
-                    m_home = Some(PathBuf::from(val!("--mirror-home")));
-                }
-                "--mirror-memory-ro" => {
-                    m_memory_ro = Some(PathBuf::from(val!("--mirror-memory-ro")));
-                }
-                "--cell-socket" => {
-                    cfg.cell_socket = Some(PathBuf::from(val!("--cell-socket")));
-                }
-                "--tool-root" => {
-                    cfg.tool_roots.push(PathBuf::from(val!("--tool-root")));
-                }
-                "--cwd" => {
-                    cfg.cwd = Some(PathBuf::from(val!("--cwd")));
-                }
-                "--cell-uid" => {
-                    // P4-H6: the daemon-allocated per-session drop uid. Parse it
-                    // here; preflight validates the floor + non-zero fail-closed
-                    // and uses it as the drop uid/gid.
-                    let raw = val!("--cell-uid");
-                    let uid: u32 = raw
-                        .parse()
-                        .map_err(|_| format!("invalid --cell-uid: {raw}"))?;
-                    cfg.cell_uid = Some(uid);
-                }
-                other => return fail(format!("unknown flag: {other}")),
-            }
-            i += 1;
-        }
-
-        // Fail-closed validation.
-        if !saw_vcpus || cfg.vcpus == 0 {
-            return fail("vcpus must be >= 1");
-        }
-        if !saw_ram || cfg.ram_mib < 256 {
-            return fail("ram-mib must be >= 256");
-        }
-        if cfg.program.is_empty() {
-            return fail("no program after `--`");
-        }
-
-        // Sandbox v2 — the MIRROR flags are an ALL-OR-NONE set for the required
-        // FOUR (workspace-ro, home-rw, work-rw, home); `--mirror-memory-ro` is
-        // OPTIONAL (skip-if-absent). If any required flag is present, all four
-        // must be (a partial set is a malformed invocation → fail-closed). And a
-        // mirror mount is mutually exclusive with the legacy `--workspace-root`
-        // (the producer sets `workspace_root = None` for a mirror session).
-        let mirror_any = m_workspace_ro.is_some()
-            || m_home_rw.is_some()
-            || m_work_rw.is_some()
-            || m_home.is_some()
-            || m_memory_ro.is_some();
-        if mirror_any {
-            match (m_workspace_ro, m_home_rw, m_work_rw, m_home) {
-                (Some(workspace_ro), Some(sandbox_home_rw), Some(work_rw), Some(home)) => {
-                    if cfg.workspace_root.is_some() {
-                        return fail(
-                            "--workspace-root and the --mirror-* flags are mutually exclusive",
-                        );
-                    }
-                    cfg.mirror = Some(MirrorMounts {
-                        workspace_ro,
-                        sandbox_home_rw,
-                        canonical_memory_ro: m_memory_ro,
-                        work_rw,
-                        home,
-                    });
-                }
-                _ => {
-                    return fail(
-                        "mirror mount needs ALL of --mirror-workspace-ro, \
-                         --mirror-home-rw, --mirror-work-rw, --mirror-home",
-                    );
-                }
-            }
-        }
-        Ok(cfg)
+    // ── A1: the launch, the caller check and then the daemon's request ──────
+    /// The worker takes nothing from argv but the launch socket's number, and
+    /// nothing from its environment. The socket must be the daemon unit's
+    /// (`vmm_launch::admit`); only then is the request read from it, checked
+    /// (bounds, the cell pool, the path shapes) and the cell uid leased.
+    fn launch(args: &[String]) -> Result<(WorkerConfig, crate::vmm_launch::Lease), WErr> {
+        use k2_root_proto::paths::DAEMON_TOML;
+        use k2_root_proto::vmm;
+        let fd = crate::vmm_launch::launch_fd(args)?;
+        // SAFETY: getuid has no preconditions.
+        let real_uid = unsafe { libc::getuid() };
+        let daemons = k2_root_proto::caller::load_daemon_toml_file(Path::new(DAEMON_TOML))
+            .map_err(|e| format!("{DAEMON_TOML}: {e}"))?;
+        let q = crate::vmm_launch::WorkerQuery { run: run_systemctl };
+        let daemon = crate::vmm_launch::admit(fd, real_uid, &q, &daemons)?;
+        let user = crate::vmm_launch::passwd_entry(&daemon.user)
+            .ok_or_else(|| format!("daemon user {} is not in the passwd database", daemon.user))?;
+        let req = crate::vmm_launch::read_request(fd)?;
+        vmm::check_cell_uid(req.cell_uid)?;
+        vmm::check_shapes(&req, &user.home, vmm::K2_HOME_DIR_NAME)?;
+        let settings = crate::vmm_launch::load_settings(Path::new(vmm::CONFIG_PATH), 0)?;
+        let lease = crate::vmm_launch::take_lease(Path::new(vmm::LEASE_PARENT), vmm::LEASE_DIR, req.cell_uid)?;
+        Ok((WorkerConfig::from_request(req, settings, user.uid), lease))
     }
 
-    /// Read NUL-delimited `KEY=VAL` pairs from the guest-env channel. The daemon
-    /// hands the channel as an inherited pipe and names its fd number in the
-    /// `K2_GUEST_ENV_FD` env var (the wiring no longer clobbers a fixed fd 3 —
-    /// that closed the daemon's tokio epoll, bug #1). Absent var / unreadable fd
-    /// ⇒ empty env (tolerated for hand tests). Malformed entries (no `=`) are
-    /// dropped, never fatal — env is not security state.
-    fn read_guest_env() -> Vec<(String, String)> {
-        use std::io::Read;
-        // Which fd carries the guest env? Set by the daemon's spawn wiring.
-        let fd: RawFd = match std::env::var("K2_GUEST_ENV_FD")
-            .ok()
-            .and_then(|s| s.parse::<RawFd>().ok())
-        {
-            Some(fd) if fd >= 0 => fd,
-            _ => return Vec::new(),
-        };
-        // Is it actually open? fcntl(F_GETFD) fails with EBADF if not.
-        if unsafe { libc::fcntl(fd, libc::F_GETFD) } < 0 {
-            return Vec::new();
+    impl WorkerConfig {
+        fn from_request(req: k2_root_proto::vmm::Request, s: k2_root_proto::vmm::Settings, daemon_uid: u32) -> Self {
+            WorkerConfig {
+                vcpus: req.vcpus,
+                ram_mib: req.ram_mib,
+                cols: req.cols,
+                rows: req.rows,
+                session_id: req.session_id,
+                drain_on_exit: req.drain_on_exit,
+                workspace_root: req.workspace_root,
+                mirror: req.mirror.map(|m| MirrorMounts {
+                    workspace_ro: m.workspace_ro,
+                    sandbox_home_rw: m.sandbox_home_rw,
+                    canonical_memory_ro: m.canonical_memory_ro,
+                    work_rw: m.work_rw,
+                    home: m.home,
+                }),
+                cell_socket: req.cell_socket,
+                cwd: req.cwd,
+                program: req.program,
+                program_args: req.args,
+                guest_env: req.guest_env,
+                cell_uid: req.cell_uid,
+                daemon_uid,
+                guest_base: s.guest_base,
+                guest_init: s.guest_init,
+                tmpfs_inodes: s.tmpfs_inodes,
+                ..WorkerConfig::default()
+            }
         }
-        // SAFETY: the daemon handed us sole ownership of this fd; wrap to read
-        // then drop (closing it — it is not needed past startup).
-        let mut f = unsafe { <std::fs::File as std::os::fd::FromRawFd>::from_raw_fd(fd) };
-        let mut buf = Vec::new();
-        if f.read_to_end(&mut buf).is_err() {
-            return Vec::new();
+    }
+
+    /// Who may own a part of a bind source: root, the daemon user, the cell.
+    fn source_owners(cfg: &WorkerConfig) -> [u32; 3] {
+        [0, cfg.daemon_uid, cfg.cell_uid]
+    }
+
+    /// `systemctl` for the caller check: an absolute path, the environment
+    /// cleared, `LC_ALL=C`, cwd `/`, run as root, at most 10 seconds.
+    fn run_systemctl(prog: &str, args: &[String]) -> Option<(i32, Vec<u8>)> {
+        use std::os::unix::process::CommandExt;
+        use std::process::{Command, Stdio};
+        // bg_proc: allow (the setuid worker asks systemd for the daemon unit's main pid; it is not the daemon)
+        let mut c = Command::new(prog);
+        c.args(args)
+            .current_dir("/")
+            .env_clear()
+            .env("PATH", k2_root_proto::vmm::WORKER_PATH)
+            .env("LC_ALL", "C")
+            .uid(0)
+            .gid(0)
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .stdout(Stdio::piped());
+        let child = c.spawn().ok()?;
+        let pid = child.id() as libc::pid_t;
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(child.wait_with_output());
+        });
+        match rx.recv_timeout(std::time::Duration::from_secs(10)) {
+            Ok(Ok(out)) => {
+                let mut stdout = out.stdout;
+                stdout.truncate(4096);
+                Some((out.status.code()?, stdout))
+            }
+            Ok(Err(_)) => None,
+            Err(_) => {
+                // SAFETY: signals the child we started; it is reaped by the waiter.
+                unsafe { libc::kill(pid, libc::SIGKILL) };
+                None
+            }
         }
-        buf.split(|b| *b == 0)
-            .filter(|s| !s.is_empty())
-            .filter_map(|s| {
-                let s = String::from_utf8_lossy(s);
-                s.split_once('=')
-                    .map(|(k, v)| (k.to_string(), v.to_string()))
-            })
-            .collect()
     }
 
     /// MIRROR model (fs-mirror PRD, LOCKED) — enforce the in-guest agent's `HOME`
@@ -744,7 +579,7 @@ mod worker {
     }
 
     /// Replace the value for `key` in the (NUL-parsed) guest env, or append it if
-    /// absent. Keeps the pair list a simple `Vec` (matching `read_guest_env`).
+    /// absent. Keeps the pair list a simple `Vec` (matching the request).
     fn upsert_env(env: &mut Vec<(String, String)>, key: &str, val: String) {
         if let Some(slot) = env.iter_mut().find(|(k, _)| k == key) {
             slot.1 = val;
@@ -783,11 +618,12 @@ mod worker {
             return fail(format!("libkrunfw.so not found in {LIBKRUN_LIBDIR}"));
         }
 
-        // Base guest image dir present (the RO overlay lowerdir).
-        let gb = guest_base();
-        if !Path::new(&gb).is_dir() {
-            return fail(format!("guest base image dir missing: {gb}"));
-        }
+        // The guest image (the RO overlay lowerdir): every part root-owned and
+        // not group/other-writable, opened without following a link.
+        drop(
+            crate::vmm_launch::open_owned_folder(&cfg.guest_base, 0)
+                .map_err(|e| format!("guest base image: {e}"))?,
+        );
 
         // The `kvm` group — its gid is the supplementary group kept at drop so
         // 0660 `/dev/kvm` stays openable. Resolved by NAME here (root, pre-pivot)
@@ -803,60 +639,16 @@ mod worker {
         }
         cfg.kvm_gid = kvm.gid.as_raw();
 
-        // P4-H6 — resolve the DROP IDENTITY. Two paths:
-        //
-        //  (a) `--cell-uid <n>` passed (the daemon allocated a PER-SESSION uid):
-        //      drop to THAT raw uid AND gid. No `/etc/passwd`/`/etc/group` row is
-        //      needed — `chown`/`setgid`/`setuid` to a raw id all work as root,
-        //      and `verify_drop`'s `setuid(0)→EPERM` holds for any non-zero uid.
-        //      This gives each cell its OWN host identity → true multi-tenant fs
-        //      isolation (cell A's guest-written files are owned by a uid cell B
-        //      can't read). Fail-closed: refuse 0 / anything at-or-below the
-        //      floor (would risk colliding with a real account).
-        //
-        //  (b) no `--cell-uid` (hand test / a daemon that didn't allocate): fall
-        //      back to the legacy shared `k2cell` user, resolved by name + its
-        //      kvm membership checked, exactly as before H6.
-        match cfg.cell_uid {
-            Some(uid) => {
-                // Fail-closed validation of the daemon-passed per-session uid.
-                if uid == 0 || uid <= CELL_UID_FLOOR {
-                    return fail(format!(
-                        "--cell-uid {uid} is 0 or <= floor {CELL_UID_FLOOR} — refusing to run"
-                    ));
-                }
-                // Per-session uid == gid (a per-session gid, raw). Documented:
-                // files written by the guest land owned uid:gid = <cell>:<cell>,
-                // and the 0700 jail/overlay dirs (chowned to the same id below)
-                // keep another cell's uid OUT even via the group bit.
-                cfg.unpriv_uid = uid;
-                cfg.unpriv_gid = uid;
-            }
-            None => {
-                // Legacy shared-uid fallback: dedicated `k2cell` user must exist
-                // and be a member of `kvm` (the H5 posture).
-                let user = User::from_name(UNPRIV_USER)
-                    .map_err(|e| format!("lookup user {UNPRIV_USER}: {e}"))?
-                    .ok_or_else(|| format!("dedicated user {UNPRIV_USER} does not exist"))?;
-                let in_kvm =
-                    user.gid == kvm.gid || kvm.mem.iter().any(|m| m == UNPRIV_USER);
-                if !in_kvm {
-                    return fail(format!(
-                        "{UNPRIV_USER} is not a member of the {KVM_GROUP} group"
-                    ));
-                }
-                // Fail-closed: the drop identity must NOT be root (a misconfigured
-                // k2cell=uid 0 would make the "drop" a no-op, leaving an escape on
-                // the owner). Reject before we ever build the jail.
-                if user.uid.as_raw() == 0 || user.gid.as_raw() == 0 {
-                    return fail(format!(
-                        "{UNPRIV_USER} resolves to uid/gid 0 — refusing to run"
-                    ));
-                }
-                cfg.unpriv_uid = user.uid.as_raw();
-                cfg.unpriv_gid = user.gid.as_raw();
-            }
+        // P4-H6: the DROP IDENTITY is the daemon-allocated per-session uid
+        // (checked against the cell pool and leased in `launch`), as both uid
+        // and gid. No passwd row is needed: chown/setgid/setuid to a raw id
+        // work as root, and `verify_drop`'s setuid(0) → EPERM holds for any
+        // non-zero uid. Each cell gets its own host identity.
+        if cfg.cell_uid == 0 {
+            return fail("cell uid unresolved; refusing to run");
         }
+        cfg.unpriv_uid = cfg.cell_uid;
+        cfg.unpriv_gid = cfg.cell_uid;
 
         // libkrun >= 1.18: there is no runtime version symbol; the link itself
         // pins it (build.rs links the installed lib, and add_virtiofs3's
@@ -864,43 +656,27 @@ mod worker {
         // TODO(on-box): assert `pkg-config --modversion libkrun >= 1.18` in
         // build.rs / bootstrap; record in /opt/k2-sandbox-versions.txt.
 
-        // Sanity: a workspace/tool/cell path that does not exist is fatal here
-        // rather than mid-jail (cleaner failure, no half-built namespace).
+        // Every bind source, opened from `/` without following a link, each part
+        // owned by root, the daemon user or the cell uid: a refusal here is
+        // cleaner than mid-jail. The jailed child opens each again to bind it.
+        let owners = source_owners(cfg);
+        let open = |label: &str, p: &Path| -> Result<(), WErr> {
+            drop(crate::vmm_launch::open_source(p, &owners).map_err(|e| format!("{label}: {e}"))?);
+            Ok(())
+        };
         if let Some(ws) = &cfg.workspace_root {
-            if !ws.is_dir() {
-                return fail(format!("workspace-root not a dir: {}", ws.display()));
-            }
+            open("workspace-root", ws)?;
         }
-        // Sandbox v2 MIRROR — the mount sources must all be real dirs (cleaner
-        // failure here than mid-jail). The workspace + memory are RO real paths;
-        // the sandbox home + work are the daemon-minted RW dirs. The canonical
-        // memory is OPTIONAL (skip-if-absent) but if the daemon named it, it must
-        // exist — a named-but-missing memory is a malformed invocation.
         if let Some(m) = &cfg.mirror {
-            if !m.workspace_ro.is_dir() {
-                return fail(format!("mirror-workspace-ro not a dir: {}", m.workspace_ro.display()));
-            }
-            if !m.sandbox_home_rw.is_dir() {
-                return fail(format!("mirror-home-rw not a dir: {}", m.sandbox_home_rw.display()));
-            }
-            if !m.work_rw.is_dir() {
-                return fail(format!("mirror-work-rw not a dir: {}", m.work_rw.display()));
-            }
+            open("mirror-workspace-ro", &m.workspace_ro)?;
+            open("mirror-home-rw", &m.sandbox_home_rw)?;
+            open("mirror-work-rw", &m.work_rw)?;
             if let Some(mem) = &m.canonical_memory_ro {
-                if !mem.is_dir() {
-                    return fail(format!("mirror-memory-ro not a dir: {}", mem.display()));
-                }
-            }
-        }
-        for t in &cfg.tool_roots {
-            if !t.exists() {
-                return fail(format!("tool-root missing: {}", t.display()));
+                open("mirror-memory-ro", mem)?;
             }
         }
         if let Some(cs) = &cfg.cell_socket {
-            if !cs.exists() {
-                return fail(format!("cell-socket missing: {}", cs.display()));
-            }
+            drop(crate::vmm_launch::open_socket(cs, &owners).map_err(|e| format!("cell-socket: {e}"))?);
         }
         Ok(())
     }
@@ -1017,6 +793,11 @@ mod worker {
     /// Returns `isize` (the clone callback contract); in practice every path
     /// either `exit()`s or libkrun blocks forever.
     fn jailed_child(cfg: &WorkerConfig, status_w: RawFd) -> isize {
+        // The supervisor holds the cell uid's lease; this copy closes so the
+        // dropped VMM can never unlock it.
+        if let Some(fd) = cfg.lease_fd {
+            let _ = close_raw(fd);
+        }
         if let Err(e) = host_jail(cfg) {
             eprintln!("k2-vmm-worker[child]: jail failed: {e}");
             // Do NOT write STATUS_OK; closing on exit gives the parent EOF.
@@ -1063,7 +844,7 @@ mod worker {
         let tmpfs_opts = format!(
             "size={}m,nr_inodes={},mode=0700",
             cfg.ram_mib,
-            sandbox_tmpfs_inodes()
+            cfg.tmpfs_inodes
         );
         mount(
             Some("tmpfs"),
@@ -1086,7 +867,7 @@ mod worker {
         }
         let ov = format!(
             "lowerdir={},upperdir={},workdir={}",
-            guest_base(),
+            cfg.guest_base.display(),
             upper.display(),
             work.display()
         );
@@ -1107,7 +888,7 @@ mod worker {
         //    SEPARATE remount to apply nosuid,nodev (the kernel ignores those
         //    on the first bind).
         if let Some(ws) = &cfg.workspace_root {
-            let held = crate::held_dir::HeldDir::open(ws)
+            let held = crate::vmm_launch::open_source(ws, &source_owners(cfg))
                 .map_err(|e| format!("open workspace: {e}"))?;
             let dst = newroot.join("workspace-src");
             std::fs::create_dir_all(&dst)
@@ -1134,8 +915,8 @@ mod worker {
         }
 
         // 5b. WORKSPACE-SCOPED **MIRROR** mounts (fs-mirror PRD, LOCKED). Present
-        //     only when the daemon emitted the `--mirror-*` flags; MUTUALLY
-        //     EXCLUSIVE with step-5's `--workspace-root` (asserted in `parse_args`,
+        //     only when the request carries a `mirror`; MUTUALLY
+        //     EXCLUSIVE with step 5's `workspace_root` (checked by the request,
         //     so this and step 5 never both run). We STAGE each host source under
         //     NEWROOT (RO workspace + RO memory, RW sandbox-home + RW `/work`),
         //     then `run_libkrun` virtiofs-exports each staging dir under a fixed
@@ -1156,50 +937,21 @@ mod worker {
         //       /mirror/mem  → tag "k2mem"  → $K2_MEM_DIR     (RO, optional)
         //       /mirror/work → tag "k2work" → /work           (RW)
         if let Some(m) = &cfg.mirror {
+            let owners = source_owners(cfg);
             let mirror_root = newroot.join("mirror");
             std::fs::create_dir_all(&mirror_root)
                 .map_err(|e| format!("mkdir NEWROOT/mirror: {e}"))?;
 
             // RO workspace mirror → NEWROOT/mirror/ws.
-            bind_mirror_source(&m.workspace_ro, &mirror_root.join("ws"), true, "workspace")?;
+            bind_mirror_source(&m.workspace_ro, &mirror_root.join("ws"), true, "workspace", &owners)?;
             // RW per-workspace sandbox home → NEWROOT/mirror/home.
-            bind_mirror_source(&m.sandbox_home_rw, &mirror_root.join("home"), false, "sandbox-home")?;
+            bind_mirror_source(&m.sandbox_home_rw, &mirror_root.join("home"), false, "sandbox-home", &owners)?;
             // RW per-session /work scratch → NEWROOT/mirror/work.
-            bind_mirror_source(&m.work_rw, &mirror_root.join("work"), false, "work")?;
+            bind_mirror_source(&m.work_rw, &mirror_root.join("work"), false, "work", &owners)?;
             // RO canonical memory → NEWROOT/mirror/mem (OPTIONAL — skip if absent).
             if let Some(mem) = &m.canonical_memory_ro {
-                bind_mirror_source(mem, &mirror_root.join("mem"), true, "memory")?;
+                bind_mirror_source(mem, &mirror_root.join("mem"), true, "memory", &owners)?;
             }
-        }
-
-        // 6. Tool roots → NEWROOT/tools/<i>, READ-ONLY. Initial bind ignores
-        //    MS_RDONLY → a SEPARATE remount actually applies ro,nosuid,nodev.
-        for (idx, root) in cfg.tool_roots.iter().enumerate() {
-            let src = dunce::canonicalize(&root)
-                .map_err(|e| format!("canonicalize tool-root {idx}: {e}"))?;
-            let dst = newroot.join(format!("tools/{idx}"));
-            std::fs::create_dir_all(&dst)
-                .map_err(|e| format!("mkdir tool dst {idx}: {e}"))?;
-            mount(
-                Some(src.as_path()),
-                &dst,
-                None::<&str>,
-                MsFlags::MS_BIND | MsFlags::MS_REC,
-                None::<&str>,
-            )
-            .map_err(|e| format!("bind tool-root {idx}: {e}"))?;
-            mount(
-                None::<&str>,
-                &dst,
-                None::<&str>,
-                MsFlags::MS_BIND
-                    | MsFlags::MS_REMOUNT
-                    | MsFlags::MS_RDONLY
-                    | MsFlags::MS_NOSUID
-                    | MsFlags::MS_NODEV,
-                None::<&str>,
-            )
-            .map_err(|e| format!("remount tool-root {idx} ro: {e}"))?;
         }
 
         // 7. /dev/kvm: mkdir NEWROOT/dev; bind ONLY the single device node
@@ -1230,10 +982,14 @@ mod worker {
         //    deferred — the in-guest forwarder + SO_PEERCRED adaptation land
         //    with the channel milestone, see §F).
         if let Some(sock) = &cfg.cell_socket {
+            // Opened without following a link (a socket, owned by root, the
+            // daemon user or the cell), and bound from the held fd.
+            let held = crate::vmm_launch::open_socket(sock, &source_owners(cfg))
+                .map_err(|e| format!("open cell socket: {e}"))?;
             let dst = newroot.join("cell.sock");
             std::fs::File::create(&dst).map_err(|e| format!("touch cell.sock: {e}"))?;
             mount(
-                Some(sock.as_path()),
+                Some(held.mount_source().as_str()),
                 &dst,
                 None::<&str>,
                 MsFlags::MS_BIND,
@@ -1299,6 +1055,13 @@ mod worker {
         // 12. VERIFY the drop actually took (fail-closed if anything is wrong).
         verify_drop(cfg)?;
 
+        // 12b. Die with the supervisor, which holds the cell uid's lease, so a
+        //      leased uid is never live without its lease. The drop cleared any
+        //      earlier parent-death signal, so it is set here.
+        if unsafe { libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL as libc::c_ulong, 0, 0, 0) } != 0 {
+            return fail("prctl(PR_SET_PDEATHSIG) failed");
+        }
+
         // 13. seccomp-bpf LAST. Defense-in-depth; steps 1-9 are the primary
         //     boundary. See build_and_apply_seccomp for the allowlist + the
         //     LOG-first → KILL on-box derivation note.
@@ -1315,8 +1078,8 @@ mod worker {
     /// (step 5) binds this MIRRORS. `label` is used only in error messages. When
     /// `ro`, `run_libkrun` ALSO exports the tag `read_only=true` (belt-and-braces)
     /// so the RO guarantee holds at both the host bind and the virtiofs layer.
-    fn bind_mirror_source(src: &Path, dst: &Path, ro: bool, label: &str) -> Result<(), WErr> {
-        let held = crate::held_dir::HeldDir::open(src)
+    fn bind_mirror_source(src: &Path, dst: &Path, ro: bool, label: &str, owners: &[u32]) -> Result<(), WErr> {
+        let held = crate::vmm_launch::open_source(src, owners)
             .map_err(|e| format!("open mirror {label}: {e}"))?;
         std::fs::create_dir_all(dst).map_err(|e| format!("mkdir mirror {label} dst: {e}"))?;
         // Initial bind (SILENTLY ignores MS_RDONLY/nosuid/nodev on the first bind).
@@ -1672,7 +1435,7 @@ mod worker {
         //    `read_only` is enforced at BOTH the host bind (step 5b) AND here. The
         //    guest-init mounts each tag at its REAL in-cell path (from the guest
         //    env). TAG↔PATH CONTRACT — see the step-5b comment + the guest-init.
-        //  - LEGACY ephemeral (`--workspace-root`): the single RW bind at
+        //  - LEGACY ephemeral (`workspace_root`): the single RW bind at
         //    `/workspace-src` under tag "workspace", exactly as before.
         if let Some(m) = &cfg.mirror {
             // DAX SHM window per mirror mount — maps host page cache directly into
@@ -1719,16 +1482,6 @@ mod worker {
             }
         }
 
-        // Tool roots = RO virtiofs, tags "tool{i}", jail-relative /tools/{i}.
-        for idx in 0..cfg.tool_roots.len() {
-            let ttag = cstr(&format!("tool{idx}"), &mut keep)?;
-            let tsrc = cstr(&format!("/tools/{idx}"), &mut keep)?;
-            let r = unsafe { krun_add_virtiofs3(ctx, ttag, tsrc, 0, true) };
-            if r < 0 {
-                return fail(format!("krun_add_virtiofs3 tool{idx}: {r}"));
-            }
-        }
-
         // Working directory inside the GUEST — the EXEC workdir libkrun chdir's to
         // BEFORE the init runs. It must already exist in the guest rootfs at exec
         // time.
@@ -1738,7 +1491,7 @@ mod worker {
         //    the exec → clean guest exit 0). The guest-init `cd`s into the real
         //    workspace itself after mounting, and `claude`'s slug comes from THAT
         //    cwd, not this exec workdir.
-        //  - LEGACY ephemeral (`--workspace-root`): `/workspace` exists in the guest image.
+        //  - LEGACY ephemeral (`workspace_root`): `/workspace` exists in the guest image.
         //  - No workspace: `/`.
         let wd: &str = if cfg.mirror.is_some() {
             "/"
@@ -1808,10 +1561,10 @@ mod worker {
 
         // Exec: run the in-guest init wrapper (mounts /workspace + starts the
         // cell-channel forwarder, then `exec "$@"`) with the real program+args
-        // as ITS argv, so the guest comes up before the shell. With
-        // K2_SANDBOX_GUEST_INIT="" we exec the program directly (legacy / smoke
-        // rootfs). libkrun sets argv[0]=exec_path and takes ARGS-ONLY here.
-        let (exec_path, exec_argv): (String, Vec<String>) = match guest_init() {
+        // as ITS argv, so the guest comes up before the shell. With the
+        // settings' `guest_init = ""` we exec the program directly (legacy /
+        // smoke rootfs). libkrun sets argv[0]=exec_path and takes ARGS-ONLY here.
+        let (exec_path, exec_argv): (String, Vec<String>) = match cfg.guest_init.clone() {
             Some(init) => {
                 let mut a = Vec::with_capacity(cfg.program_args.len() + 1);
                 a.push(cfg.program.clone());

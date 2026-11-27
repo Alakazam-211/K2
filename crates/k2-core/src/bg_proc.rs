@@ -149,9 +149,12 @@ mod tests {
              k2_client::bg_proc::command in src-tauri, or mark it `bg_proc: allow (<reason>)`):\n{}",
             bad.join("\n")
         );
-        // The one allowed line is the helper itself.
-        assert_eq!(allowed.len(), 1, "allow-listed raw Command::new lines: {allowed:?}");
-        assert!(allowed[0].replace('\\', "/").contains("k2-client/src/bg_proc.rs:"), "{allowed:?}");
+        // The allowed lines: the helper itself, and the setuid microVM worker's
+        // systemd lookup (a separate root program, never the daemon).
+        assert_eq!(allowed.len(), 2, "allow-listed raw Command::new lines: {allowed:?}");
+        let allowed: Vec<String> = allowed.iter().map(|a| a.replace('\\', "/")).collect();
+        assert!(allowed.iter().any(|a| a.contains("k2-client/src/bg_proc.rs:")), "{allowed:?}");
+        assert!(allowed.iter().any(|a| a.contains("k2-daemon/src/bin/k2-vmm-worker.rs:")), "{allowed:?}");
     }
 
     /// A child of the daemon leads its own session: a program it runs

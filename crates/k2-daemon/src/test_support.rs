@@ -125,8 +125,10 @@ pub(crate) fn stub_home_dir(tag: &str) -> std::path::PathBuf {
 #[test]
 fn no_new_raw_env_mutation_in_k2_daemon() {
     const BASELINE: &[(&str, usize, usize)] = &[
-        // Production: the VMM worker pins LD_LIBRARY_PATH while single-threaded.
-        ("bin/k2-vmm-worker.rs", 1, 0),
+        // Production: the VMM worker sets its fixed environment (PATH,
+        // LD_LIBRARY_PATH; one loop) at the top of main, single-threaded,
+        // after clearing the caller's.
+        ("vmm_launch.rs", 1, 0),
         // Production (runtime stage H): capture_process_context drops
         // NOTIFY_SOCKET and K2_HANDOFF_FD at process start, single-threaded,
         // so no child inherits the unit's notify socket or the hand-off fd.

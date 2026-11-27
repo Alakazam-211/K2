@@ -25,15 +25,21 @@ pub struct HeldDir {
 impl HeldDir {
     /// Open `path` (absolute) from `/`, refusing a link at any part.
     pub fn open(path: &Path) -> io::Result<HeldDir> {
+        Self::open_checked(path, &|_| Ok(()))
+    }
+
+    /// [`HeldDir::open`], and `check` sees each part's `stat` (`/` first,
+    /// the folder itself last) and may refuse it with a reason.
+    pub fn open_checked(path: &Path, check: &dyn Fn(&libc::stat) -> Result<(), String>) -> io::Result<HeldDir> {
         if !path.is_absolute() {
             return Err(refused(path, "not an absolute path"));
         }
-        let mut cur = open_part(libc::AT_FDCWD, &cstr(path, b"/")?, path)?;
+        let mut cur = open_part(libc::AT_FDCWD, &cstr(path, b"/")?, path, check)?;
         for part in path.components() {
             match part {
                 Component::RootDir | Component::CurDir => {}
                 Component::Normal(name) => {
-                    cur = open_part(cur.as_raw_fd(), &cstr(path, name.as_bytes())?, path)?;
+                    cur = open_part(cur.as_raw_fd(), &cstr(path, name.as_bytes())?, path, check)?;
                 }
                 Component::ParentDir | Component::Prefix(_) => {
                     return Err(refused(path, "a '..' part is not allowed"));
@@ -47,6 +53,11 @@ impl HeldDir {
     pub fn mount_source(&self) -> String {
         format!("/proc/self/fd/{}", self.fd.as_raw_fd())
     }
+
+    /// The held folder's fd, for an `*at` call below it.
+    pub fn raw_fd(&self) -> RawFd {
+        self.fd.as_raw_fd()
+    }
 }
 
 fn cstr(path: &Path, bytes: &[u8]) -> io::Result<CString> {
@@ -58,7 +69,12 @@ fn refused(path: &Path, why: &str) -> io::Error {
 }
 
 /// Open one part as a folder from `dir`, not following a link.
-fn open_part(dir: RawFd, name: &CString, path: &Path) -> io::Result<OwnedFd> {
+fn open_part(
+    dir: RawFd,
+    name: &CString,
+    path: &Path,
+    check: &dyn Fn(&libc::stat) -> Result<(), String>,
+) -> io::Result<OwnedFd> {
     // SAFETY: `dir` is AT_FDCWD or a live fd we hold; `name` is NUL-terminated.
     let fd = unsafe {
         libc::openat(
@@ -86,6 +102,7 @@ fn open_part(dir: RawFd, name: &CString, path: &Path) -> io::Result<OwnedFd> {
     if st.st_mode & libc::S_IFMT != libc::S_IFDIR {
         return Err(refused(path, "a part of this path is a link or not a folder; it is not followed"));
     }
+    check(&st).map_err(|why| refused(path, &why))?;
     Ok(fd)
 }
 
@@ -180,7 +197,8 @@ mod tests {
         let _ = std::fs::remove_dir_all(&b);
     }
 
-    /// The worker's two bind sites mount from a held folder, not from a path.
+    /// The worker's bind sites mount from a held folder or socket, not from a
+    /// path (through `vmm_launch`, which opens them with `HeldDir`).
     #[test]
     fn vmm_worker_binds_mount_held_folders() {
         let src = std::fs::read_to_string(
@@ -188,14 +206,17 @@ mod tests {
         )
         .expect("read the worker source");
         assert!(src.contains("#[path = \"../held_dir.rs\"]"), "the worker must include held_dir.rs");
-        assert!(src.contains("HeldDir::open(ws)"), "the workspace bind must open its source with HeldDir");
-        assert!(src.contains("HeldDir::open(src)"), "the mirror binds must open their source with HeldDir");
+        assert!(src.contains("crate::vmm_launch::open_source(ws, "), "the workspace bind must open its source held");
+        assert!(src.contains("crate::vmm_launch::open_source(src, owners)"), "the mirror binds must open their source held");
+        assert!(src.contains("crate::vmm_launch::open_socket(sock, "), "the cell socket bind must open its source held");
         assert_eq!(
             src.matches("Some(held.mount_source().as_str())").count(),
-            2,
-            "both bind mounts take the held folder as their source"
+            3,
+            "the workspace, mirror and cell socket binds take the held fd as their source"
         );
-        for old in ["canonicalize(&ws)", "canonicalize(&src)", "Some(ws.as_path())", "Some(src.as_path())"] {
+        let launch = include_str!("vmm_launch.rs");
+        assert!(launch.contains("HeldDir::open_checked(path, "), "vmm_launch opens sources with HeldDir");
+        for old in ["canonicalize(&ws)", "canonicalize(&src)", "Some(ws.as_path())", "Some(src.as_path())", "Some(sock.as_path())"] {
             assert!(!src.contains(old), "the worker still binds from a path: {old}");
         }
     }

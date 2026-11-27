@@ -19,7 +19,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 /// code always writes `display_name` itself, so that default never shows.
 /// The brand file's `agent.server_name`: Kessel in ours, the brand's own
 /// (or "Server Assistant") in any other.
-pub const DEFAULT_NAME: &str = k2_brand::agent::SERVER_NAME;
+pub const DEFAULT_NAME: &str = crate::brand::SERVER_AGENT_NAME;
 
 /// Kessel's default handle and folder name under the hire root.
 pub const DEFAULT_HANDLE: &str = "kessel";

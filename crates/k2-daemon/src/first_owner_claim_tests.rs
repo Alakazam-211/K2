@@ -46,7 +46,9 @@ fn only_the_tunnel_with_a_dashboard_signature_is_admitted() {
 
 /// Another brand's build, or a box without a trusted marker, is closed
 /// before any signature is looked at: a valid dashboard signature on the
-/// tunnel still gets the plain 404.
+/// tunnel still gets the plain 404. Another brand's build goes through its
+/// own door (first_owner_claim_partner_tests.rs), which this build (ours,
+/// no claim keys) shuts first.
 #[test]
 fn another_brand_or_no_trusted_marker_closes_the_door_even_signed() {
     let _home = k2_core::test_env::TempHome::new();
@@ -54,7 +56,7 @@ fn another_brand_or_no_trusted_marker_closes_the_door_even_signed() {
     dash.install_trust_file().expect("trust");
     let other_brand = Opener { ours: false, marker: Ok(()) };
     let h = signed(&dash, SUB, BODY);
-    assert_eq!(admit_with(&other_brand, Ingress::TUNNEL_UPSTREAM, true, Some(&h), BODY), Err("not_our_brand".to_string()));
+    assert_eq!(admit_with(&other_brand, Ingress::TUNNEL_UPSTREAM, true, Some(&h), BODY), Err("no_claim_keys".to_string()));
     for reason in ["no_marker", "marker_owner", "marker_mode", "marker_not_file", "marker_dir", "marker_unreadable"] {
         let closed = Opener { ours: true, marker: Err(reason) };
         let h = signed(&dash, SUB, BODY);

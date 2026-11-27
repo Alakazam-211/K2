@@ -180,12 +180,17 @@ pub(super) fn update(env: &Env, f: impl FnOnce(&mut VoiceState)) -> VoiceState {
 
 // ── names and URLs ───────────────────────────────────────────────────────
 
+/// The TURN host for `label`: the names list's `turn` when the switch is on
+/// and the list has one, else `turn-<label>.<zone>` (`hosts::turn_host`).
 pub fn turn_host(label: &str) -> String {
-    format!("turn-{label}.k2.dev")
+    k2_core::tunnel::names::this_turn_host(k2_core::hosts::turn_host(label))
 }
 
+/// The default `voice.public_url`: `wss://voice.` and this box's primary
+/// name when the switch is on and a list is held, else
+/// `wss://voice.<label>.<zone>` (`hosts::voice_host`).
 pub fn default_voice_url(label: &str) -> String {
-    format!("wss://{VOICE_LABEL}.{label}.k2.dev")
+    format!("wss://{}", k2_core::tunnel::names::this_voice_host(label))
 }
 
 fn under(host: &str, base: &str) -> bool {

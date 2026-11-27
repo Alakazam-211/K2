@@ -218,9 +218,21 @@ pub fn voice_proxy_name(label: &str) -> String {
     format!("k2voice-{label}")
 }
 
-/// The TURN host the voice lane carries for `label` (§6.6 M1/M4): a nested
-/// name under the box's label, so the relay serves it for Pro labels only.
+/// The TURN host the voice lane carries for `label` (§6.6 M1/M4): the
+/// names list's `turn` when the switch is on and the list has one, else a
+/// nested name under the box's label, so the relay serves it for Pro
+/// labels only. The switch comes from the `tunnel.json` on disk.
 pub fn voice_turn_host(label: &str) -> String {
+    super::names::this_turn_host(built_voice_turn_host(label))
+}
+
+/// [`voice_turn_host`] for `cfg`'s switch and held list.
+fn voice_turn_host_for(cfg: &TunnelConfig, label: &str) -> String {
+    super::names::turn_host_for(cfg, built_voice_turn_host(label))
+}
+
+/// `turn.<label>.<zone>`: the voice lane's TURN host built from the label.
+fn built_voice_turn_host(label: &str) -> String {
     format!("turn.{}", crate::hosts::box_host(label))
 }
 
@@ -260,7 +272,7 @@ pub fn render_voice_frpc_toml(cfg: &TunnelConfig, relay: &RelayEndpoint) -> Opti
     out.push_str("[[proxies]]\n");
     out.push_str(&format!("name = {}\n", toml_str(&voice_proxy_name(label))));
     out.push_str("type = \"https\"\n");
-    out.push_str(&format!("customDomains = [{}]\n", toml_str(&voice_turn_host(label))));
+    out.push_str(&format!("customDomains = [{}]\n", toml_str(&voice_turn_host_for(cfg, label))));
     out.push_str("localIP = \"127.0.0.1\"\n");
     out.push_str(&format!("localPort = {VOICE_LOCAL_PORT}\n"));
     out.push_str("transport.proxyProtocolVersion = \"v2\"\n");
@@ -492,6 +504,37 @@ mod tests {
                 assert!(!toml.contains("subdomain ="), "{toml}");
             }
         }
+    }
+
+    /// The voice lane carries the names list's `turn` when the switch is
+    /// on and the list has one; with a list that has none, the built
+    /// `turn.<label>.<zone>`.
+    #[test]
+    fn the_voice_lane_carries_the_list_s_turn_when_the_switch_is_on() {
+        use crate::tunnel::names;
+        crate::tunnel::test_support::with_temp_home(|| {
+            names::reset_for_test();
+            let relay = RelayEndpoint { host: "relay.k2.dev".into(), port: 7000 };
+            let mut cfg = sample();
+            cfg.names_mode = Some("on".into());
+            let built = format!("customDomains = [\"turn.{}\"]", crate::hosts::box_host("rosson"));
+            let voice = render_voice_frpc_toml(&cfg, &relay).expect("a confirmed label");
+            assert!(voice.contains(&built), "no list: the built name\n{voice}");
+            let zone = crate::hosts::PRIMARY_ZONE;
+            let body = format!(
+                r#"{{"names":[{{"zone":"{zone}","fqdn":"rosson.{zone}","features":{{"voice":true}},"turn":"relay-turn.rosson.{zone}"}}],"primaryZone":"{zone}","namesVersion":3,"namesStatus":"ok"}}"#
+            );
+            let wire: names::WireNames = serde_json::from_str(&body).expect("a names block");
+            assert_eq!(names::apply(&names::parse(&wire), &cfg), names::ApplyOutcome::Replaced);
+            let voice = render_voice_frpc_toml(&cfg, &relay).expect("a confirmed label");
+            assert!(voice.contains(&format!("customDomains = [\"relay-turn.rosson.{zone}\"]")), "{voice}");
+            let body = body.replace(&format!(",\"turn\":\"relay-turn.rosson.{zone}\""), "").replace("\"namesVersion\":3", "\"namesVersion\":4");
+            let wire: names::WireNames = serde_json::from_str(&body).expect("a names block");
+            assert_eq!(names::apply(&names::parse(&wire), &cfg), names::ApplyOutcome::Replaced);
+            let voice = render_voice_frpc_toml(&cfg, &relay).expect("a confirmed label");
+            assert!(voice.contains(&built), "a list with no turn: the built name\n{voice}");
+            names::reset_for_test();
+        });
     }
 
     /// Relay name binding (opt-in, `K2_TUNNEL_PROXY_NAME=confirmed`): the proxy

@@ -1009,3 +1009,21 @@ fn voice_preflight_states_the_call_capacity() {
     *t.ops.mem.lock().unwrap() = None;
     assert!(preflight(&t.env()).iter().all(|x| x["id"] != "capacity"), "no RAM figure, no claim");
 }
+
+/// With no names list held, Sew's TURN host and the default voice URL are
+/// built under this brand's box zone, byte for byte as `hosts` builds them,
+/// and the nested voice label is the one `hosts::voice_host` names. A
+/// brand that isn't ours names no k2.dev host here.
+#[test]
+fn brand_rule_turn_and_voice_are_under_the_brand_zone() {
+    crate::test_support::with_temp_home(|| {
+        k2_core::tunnel::names::reset_for_test();
+        assert_eq!(turn_host("lumon"), k2_core::hosts::turn_host("lumon"));
+        assert_eq!(default_voice_url("lumon"), format!("wss://{}", k2_core::hosts::voice_host("lumon")));
+        assert_eq!(k2_core::hosts::voice_host("lumon"), format!("{VOICE_LABEL}.{}", k2_core::hosts::box_host("lumon")));
+        if !k2_core::brand::IS_OURS {
+            assert!(!turn_host("lumon").contains("k2.dev"), "{}", turn_host("lumon"));
+            assert!(!default_voice_url("lumon").contains("k2.dev"), "{}", default_voice_url("lumon"));
+        }
+    });
+}

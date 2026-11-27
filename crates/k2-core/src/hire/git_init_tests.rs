@@ -300,6 +300,41 @@ fn the_dry_runs_plan_the_step_and_write_nothing() {
     assert_eq!(row(&apply(&r2, &HireCaller::Owner).expect("dry run")), ("skip", Some(ALREADY_A_WORKSPACE.into())));
 }
 
+/// macOS: one workspace, both spellings of the system temp folder. A hire
+/// registered under `/private/var/…` (or `/var/…`) and a later dry run
+/// naming it the other way find the same registration: "already a
+/// workspace", never 404 "workspace not registered" (the template steps
+/// look the path up exactly, by the row's own spelling).
+#[cfg(target_os = "macos")]
+#[test]
+fn a_hire_is_found_through_either_spelling_of_the_system_folders() {
+    let home = setup();
+    let real = canon(home.path());
+    let short = |p: &Path| -> String {
+        let p = s(p);
+        for (short, long) in [("/var", "/private/var"), ("/tmp", "/private/tmp")] {
+            if let Some(rest) = p.strip_prefix(long) {
+                return format!("{short}{rest}");
+            }
+        }
+        panic!("the test home {p} is not under /private/var or /private/tmp");
+    };
+    let row = |r: &crate::hire::template::ApplyReport| -> (&'static str, Option<String>) {
+        let g: Vec<_> = r.rows.iter().filter(|x| x.step == "git").collect();
+        assert_eq!(g.len(), 1, "one git row: {:?}", r.rows);
+        (g[0].status, g[0].reason.clone())
+    };
+    for made_short in [true, false] {
+        let leaf = real.join(uniq("agent"));
+        let (made, asked) = if made_short { (short(&leaf), s(&leaf)) } else { (s(&leaf), short(&leaf)) };
+        let out = apply(&ApplyRequest { path: Some(made.clone()), no_git: true, ..ApplyRequest::new("writer") }, &HireCaller::Owner).expect("hire");
+        assert_eq!(canon(Path::new(&out.path)), leaf, "the hire made the folder");
+        let again = ApplyRequest { path: Some(asked.clone()), dry_run: true, ..ApplyRequest::new("writer") };
+        let r = apply(&again, &HireCaller::Owner).unwrap_or_else(|e| panic!("dry run of {asked} (made as {made}): {e:?}"));
+        assert_eq!(row(&r), ("skip", Some(ALREADY_A_WORKSPACE.into())), "made as {made}, asked as {asked}");
+    }
+}
+
 /// A hire's repo is made with no template (`--template=`: no
 /// hooks copied from a global `init.templateDir`) and recorded as K2-made;
 /// a rollback forgets the record, so a repo made at the same path later

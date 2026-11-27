@@ -229,29 +229,37 @@ fn lookup_exact(path: &str) -> Option<ProjectRow> {
     .ok()
 }
 
+/// macOS's system folders and the real paths they link to. Matched by
+/// string only (a whole leading component), never by asking the disk:
+/// a link anyone else makes is never followed to match a workspace.
+const SYSTEM_ALIASES: &[(&str, &str)] = &[("/var", "/private/var"), ("/tmp", "/private/tmp"), ("/etc", "/private/etc")];
+
+/// `rest` when `path` is `prefix` or starts with `prefix/`.
+fn after_prefix<'a>(path: &'a str, prefix: &str) -> Option<&'a str> {
+    let rest = path.strip_prefix(prefix)?;
+    (rest.is_empty() || rest.starts_with('/')).then_some(rest)
+}
+
+/// `path` as typed, then its other spelling under [`SYSTEM_ALIASES`] (if
+/// it has one). No filesystem lookups and no links followed.
 fn path_lookup_candidates(path: &str) -> Vec<String> {
-    let mut out: Vec<String> = Vec::new();
-    let mut push = |p: String| {
-        if !out.iter().any(|e| e == &p) {
-            out.push(p);
+    let mut out = vec![path.to_string()];
+    for (short, real) in SYSTEM_ALIASES {
+        if let Some(rest) = after_prefix(path, real) {
+            out.push(format!("{short}{rest}"));
+        } else if let Some(rest) = after_prefix(path, short) {
+            out.push(format!("{real}{rest}"));
         }
-    };
-    push(path.to_string());
-    if let Ok(c) = dunce::canonicalize(&Path::new(path)) {
-        push(c.to_string_lossy().into_owned());
-    }
-    if let Some(rest) = path.strip_prefix("/private") {
-        if rest.starts_with('/') {
-            push(rest.to_string());
-        }
-    } else if path.starts_with('/') {
-        push(format!("/private{path}"));
     }
     out
 }
 
-/// Match a path to a registered `projects.path`, including macOS `/var` ↔
-/// `/private/var` aliasing.
+/// Match a path to a registered `projects.path`: exactly as typed, or its
+/// other spelling under macOS's fixed system aliases (`/var` ↔
+/// `/private/var`, `/tmp` ↔ `/private/tmp`, `/etc` ↔ `/private/etc`).
+/// Returns the row's own stored path with it. Never canonicalizes and
+/// never follows a link: a link inside one workspace naming another's
+/// folder does not find the other's row.
 pub fn lookup_project_row(path: &str) -> Option<(String, ProjectRow)> {
     path_lookup_candidates(path)
         .into_iter()

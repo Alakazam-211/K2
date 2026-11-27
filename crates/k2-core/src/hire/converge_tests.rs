@@ -391,3 +391,66 @@ fn a_persons_hire_makes_a_missing_hire_root_0700() {
     assert_eq!(mode_of(&root), 0o700, "the root the hire made");
     assert!(super::super::root::check_root_safe(&root).is_ok());
 }
+
+/// A registered row is found under its other spelling in macOS's fixed
+/// system aliases, by string alone (no folder needed): `/var` ↔
+/// `/private/var`, `/tmp` ↔ `/private/tmp`, `/etc` ↔ `/private/etc`, whole
+/// components only.
+#[test]
+fn lookup_matches_the_system_aliases_by_string_only() {
+    let _st = setup();
+    let id = uniq("alias");
+    let pairs = [
+        (format!("/var/{id}/a"), format!("/private/var/{id}/a")),
+        (format!("/private/tmp/{id}/b"), format!("/tmp/{id}/b")),
+        (format!("/etc/{id}/c"), format!("/private/etc/{id}/c")),
+    ];
+    {
+        let db = crate::db::shared();
+        let conn = db.lock();
+        for (i, (stored, _)) in pairs.iter().enumerate() {
+            conn.execute(
+                "INSERT INTO projects (id, name, path, handle) VALUES (?1, ?1, ?2, ?1)",
+                rusqlite::params![format!("{id}-{i}"), stored],
+            )
+            .expect("insert row");
+        }
+    }
+    for (i, (stored, other)) in pairs.iter().enumerate() {
+        let (p, row) = lookup_project_row(other).unwrap_or_else(|| panic!("{other} finds {stored}"));
+        assert_eq!((p.as_str(), row.id.as_str()), (stored.as_str(), format!("{id}-{i}").as_str()));
+        assert_eq!(lookup_project_row(stored).map(|(p, _)| p).as_deref(), Some(stored.as_str()));
+    }
+    // A whole leading component only: /variable is not /var.
+    assert!(lookup_project_row(&format!("/privateer/var/{id}/a")).is_none());
+    assert!(lookup_project_row(&format!("/variable/{id}/a")).is_none());
+    assert!(lookup_project_row(&format!("/private/variable/{id}/a")).is_none());
+}
+
+/// A link inside workspace A naming workspace B's folder does not find
+/// B's row (a fenced agent can make links in its own folder): the lookup
+/// matches strings, never the folder a link leads to.
+#[test]
+fn a_link_in_one_workspace_never_finds_another_workspaces_row() {
+    let st = setup();
+    let a = st.outside.join(uniq("ws-a"));
+    let b = st.outside.join(uniq("ws-b"));
+    for (p, tag) in [(&a, "a"), (&b, "b")] {
+        fs::create_dir_all(p).unwrap();
+        let db = crate::db::shared();
+        let conn = db.lock();
+        conn.execute(
+            "INSERT INTO projects (id, name, path, handle) VALUES (?1, ?1, ?2, ?1)",
+            rusqlite::params![uniq(tag), s(p)],
+        )
+        .expect("insert row");
+    }
+    let link = a.join("to-b");
+    symlink(&b, &link).unwrap();
+    assert!(link.canonicalize().is_ok_and(|c| c == b.canonicalize().unwrap()), "the link leads to B's folder");
+    assert!(lookup_project_row(&s(&link)).is_none(), "a link in A finds no workspace (never B's row)");
+    assert!(lookup_project_row(&s(&link.join("."))).is_none());
+    assert!(lookup_project_row(&format!("{}/", s(&link))).is_none());
+    // B is still found by its own path.
+    assert!(lookup_project_row(&s(&b)).is_some());
+}

@@ -844,6 +844,14 @@ pub fn apply_with(req: &ApplyRequest, caller: &HireCaller, auth: &ConvergeAuthor
         Some(p) => converge::expand_hire_path(p)?,
         None => default_path(req, &tpl, auth)?,
     };
+    // A registered workspace is named by its row's own spelling from here
+    // on (a row made as `/var/…` and asked for as `/private/var/…`, macOS's
+    // fixed system aliases), so the steps that look the path up exactly
+    // find it.
+    let path = match converge::lookup_project_row(&path) {
+        Some((stored, _)) => stored,
+        None => path,
+    };
     // A new workspace inside a hire root: no other user can change a
     // folder on the way to the root (converge checks it again).
     if let Some(root) = auth.new_workspace_root.as_deref() {

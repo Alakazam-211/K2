@@ -121,6 +121,18 @@ pub fn relay_list_url() -> Option<String> {
     }
 }
 
+/// The host the relay list comes from: [`relay_list_url`]'s (k2.dev in
+/// ours, the host of the brand's `control.relay_list` in another, or the
+/// override's). Text that says where the list came from names this host,
+/// never a fixed zone.
+pub fn list_source() -> String {
+    let url = relay_list_url().unwrap_or_else(|| DEFAULT_RELAY_LIST_URL.to_string());
+    match url::Url::parse(&url).ok().and_then(|u| u.host_str().map(str::to_string)) {
+        Some(host) => host,
+        None => url,
+    }
+}
+
 /// `User-Agent` on the fetch, so K2 Web can tell daemon versions apart.
 pub fn user_agent() -> String {
     format!("k2-daemon/{} (relay-list)", env!("CARGO_PKG_VERSION"))
@@ -664,7 +676,8 @@ fn record_result(result: Result<(ValidRelayList, bool), FetchError>) -> RefreshO
             st.logged_error = None;
             if wrote {
                 crate::log_debug!(
-                    "[tunnel/relays] relay list updated from k2.dev: {} (the running tunnel follows it within a minute)",
+                    "[tunnel/relays] relay list updated from {}: {} (the running tunnel follows it within a minute)",
+                    list_source(),
                     list.relays
                         .iter()
                         .map(|r| r.to_string())
@@ -973,9 +986,14 @@ fn check_default_name(cfg: &TunnelConfig) {
 
 // ── Status ────────────────────────────────────────────────────────────
 
-/// [`RelayListStatus::notice`] text after a 401 from k2.dev.
-pub const NOTICE_NOT_SERVED: &str =
-    "k2.dev does not hand out a relay list for this tunnel token; the saved list stays in use";
+/// [`RelayListStatus::notice`] text after a 401 from the list's source
+/// ([`list_source`]: k2.dev in ours).
+pub fn notice_not_served() -> String {
+    format!(
+        "{} does not hand out a relay list for this tunnel token; the saved list stays in use",
+        list_source()
+    )
+}
 
 /// Where the list on disk came from.
 pub const SOURCE_FETCHED: &str = "fetched";
@@ -1102,7 +1120,7 @@ pub fn status_for(cfg: &TunnelConfig) -> RelayListStatus {
         checked_at: st.checked_at,
         changed_at: cfg.relays_fetched_at,
         last_error: st.last_error,
-        notice: st.refused_at.map(|_| NOTICE_NOT_SERVED.to_string()),
+        notice: st.refused_at.map(|_| notice_not_served()),
         refresh_s: st.refresh.unwrap_or(DEFAULT_REFRESH).as_secs(),
         active: st
             .dns
@@ -1927,7 +1945,11 @@ mod tests {
                 // 0.46.3: a 401 is a notice (k2.dev does not list this
                 // token), never "refresh failed".
                 assert_eq!(st.last_error, None, "a 401 must not read as a failure");
-                assert_eq!(st.notice.as_deref(), Some(NOTICE_NOT_SERVED));
+                assert_eq!(st.notice, Some(notice_not_served()));
+                assert!(
+                    notice_not_served().starts_with(&format!("{} does not hand out", list_source())),
+                    "the notice names the list's own source"
+                );
             } else {
                 assert!(st.last_error.is_some(), "status must carry the error");
                 assert_eq!(st.notice, None, "only a 401 sets the notice");

@@ -1232,7 +1232,10 @@ fn skills_roster_body(project_path: &str, held: &crate::agent_cli::Held) -> Stri
     let skills = crate::skills::crud::list(project_path).unwrap_or_default();
     if skills.is_empty() {
         out.push_str("### No skills yet\n\n");
-        out.push_str("Common built-ins appear after first use (e.g. `k2-cli`, role packs).\n");
+        out.push_str(&format!(
+            "Common built-ins appear after first use (e.g. `{}`, role packs).\n",
+            crate::workspace::skill_regen::CLI_SKILL
+        ));
         out.push_str("Create or install skills under `.k2/skills/<name>/SKILL.md`.\n");
         return out;
     }
@@ -2292,7 +2295,7 @@ pub fn pinned_info(project_path: &str) -> Vec<PinnedLayer> {
     out.push(PinnedLayer {
         id: "pinned:tooling".into(),
         path: String::new(),
-        label: "Tooling (k2-cli pointer)".into(),
+        label: format!("Tooling ({} pointer)", crate::workspace::skill_regen::CLI_SKILL),
         exists: true,
         bytes: tooling.len() as u64,
         generated: true,

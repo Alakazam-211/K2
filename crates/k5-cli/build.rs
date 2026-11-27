@@ -75,6 +75,7 @@ mod version_line;
 struct Brand {
     values: brand_text::Values<'static>,
     rename: Option<Rename>,
+    prose: brand_text::Prose,
 }
 
 /// The command's name in this build (the brand file's `[cli] name`) and
@@ -109,6 +110,7 @@ impl Brand {
                 repo: k2_brand::links::REPO,
             },
             rename: Rename::of_this_build(manifest),
+            prose: brand_text::Prose::of_this_build(),
         }
     }
 
@@ -119,9 +121,11 @@ impl Brand {
         }
     }
 
-    /// A page as this build prints it: rewritten, then its slots filled.
+    /// A page as this build prints it: rewritten, our names in its prose
+    /// spelled as the brand spells them, then its slots filled.
     fn page(&self, text: &str, at: &Path) -> String {
-        filled(brand_text::fill(&self.rewrite(text), &self.values), at)
+        let text = brand_text::rename_prose(&self.rewrite(text), &self.prose);
+        filled(brand_text::fill(&text, &self.values), at)
     }
 
     /// The manifest as this build prints it: the same, with the values
@@ -138,9 +142,11 @@ impl Brand {
             contact_email: &contact_email,
             repo: &repo,
         };
-        filled(brand_text::fill(&self.rewrite(text), &escaped), at)
+        let text = brand_text::rename_prose(&self.rewrite(text), &self.prose.escaped_for_json());
+        filled(brand_text::fill(&text, &escaped), at)
     }
 }
+
 
 /// `text`, which must hold no slot now: a brand value that is itself a
 /// slot would leave one.
@@ -355,7 +361,7 @@ fn text(manifest: &Path, out: &Path, brand: &Brand) {
         file_forms.push(words.iter().map(|w| w.to_string()).collect());
     }
     rs.push_str("];\n");
-    captured(manifest, &file_forms, &mut rs);
+    captured(manifest, &file_forms, brand, &mut rs);
     let rs_path = out.join("text.rs");
     std::fs::write(&rs_path, rs).unwrap_or_else(|e| panic!("write {}: {e}", rs_path.display()));
 }
@@ -370,7 +376,7 @@ fn text(manifest: &Path, out: &Path, brand: &Brand) {
 /// `1`, then the page while it is anything else. A `Z` row is a `zen`
 /// form: the router arm's Garden changes hint runs first, then its page.
 /// Pages come first, numbered from 0 in order.
-fn captured(manifest: &Path, file_forms: &[Vec<String>], rs: &mut String) {
+fn captured(manifest: &Path, file_forms: &[Vec<String>], brand: &Brand, rs: &mut String) {
     let path = manifest.join("src/help_captured.txt");
     println!("cargo:rerun-if-changed={}", path.display());
     let list =
@@ -445,6 +451,10 @@ fn captured(manifest: &Path, file_forms: &[Vec<String>], rs: &mut String) {
     }
     rs.push_str("pub static CAPTURED: &[Captured] = &[\n");
     for (code, out, err) in &pages {
+        // Our names in their prose, as this brand spells them (the text
+        // itself in the default brand).
+        let out = brand_text::rename_prose_escaped(out, &brand.prose);
+        let err = brand_text::rename_prose_escaped(err, &brand.prose);
         writeln!(
             rs,
             "    Captured {{ code: {code}, out: {out:?}, err: {err:?} }},"

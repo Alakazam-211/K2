@@ -334,10 +334,14 @@ fn with_k2_dot_dir(rel: &str) -> String {
 pub fn is_generated(rel: &str) -> bool {
     let lower = with_k2_dot_dir(rel);
     let segs: Vec<&str> = lower.split('/').collect();
-    GENERATED.iter().any(|g| {
-        let gs: Vec<&str> = g.split('/').collect();
-        gs.len() == segs.len() && gs.iter().zip(&segs).all(|(p, s)| segment_match(p, s))
-    })
+    // The CLI reference skill's folder follows the brand's command
+    // (`k2-cli` in ours, `<cli>-cli` in a brand that isn't).
+    let cli_skill = format!(".k2/skills/{}/skill.md", k2_core::workspace::skill_regen::CLI_SKILL.to_ascii_lowercase());
+    lower == cli_skill
+        || GENERATED.iter().any(|g| {
+            let gs: Vec<&str> = g.split('/').collect();
+            gs.len() == segs.len() && gs.iter().zip(&segs).all(|(p, s)| segment_match(p, s))
+        })
 }
 
 /// True under `.k2/vault/` (or the same folder under `.k2so/`, `.k5/`).

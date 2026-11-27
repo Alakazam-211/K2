@@ -1,0 +1,21 @@
+# Judge f's reviewed allowlist (scripts/brand/output-judges.py, read its
+# header): where a brand that isn't ours may still print one of our names
+# (K2, K5, k2.dev, k5.dev, Kessel, Alakazam). Tab-separated.
+#
+#   allow<TAB><python regex><TAB><brands><TAB><why it is right there>
+#       The judge takes out every match before it looks for our names.
+#       <brands>: `*` for every brand that isn't ours, or brand ids joined
+#       by commas. A brand that chooses to say "powered by K2" adds its own
+#       row here naming itself; no row speaks for a brand that didn't ask.
+#   debt<TAB>f<TAB><the line, exactly>
+#       A line found before judge f existed (wherever the corpus prints
+#       it). Fix the line, then drop the row; a row that matches nothing
+#       any more fails the run, so the list only falls.
+#
+# Not here, because they never count as prose: a host the brand file names
+# (its [control] services and [zones] nameservers under k5.dev are its own),
+# and names programs read (K2_TOKEN, .k2/, K2SO, X-K2-...), which the
+# judge's word rule doesn't take for our names.
+allow	https://github\.com/Alakazam-211/K2/releases/download/v<version>/install-root-helper\.sh	*	our signed root helper: every brand's box installs ours, from our releases (crates/k2-client/src/brand.rs: partner builds ship our root helper)
+allow	github\.com/Alakazam-211/sew-releases	*	Sew, the chat and voice server: every brand's box installs our signed Sew build, from our releases
+allow	https://github\.com/Alakazam-211/stalwart/tree/v[0-9.]+ \(NOTICE\.md\)	*	a licence credit: the mail server's source (its AGPL source offer, NOTICE.md)

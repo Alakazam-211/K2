@@ -64,6 +64,19 @@ use super::config::RelayEndpoint;
 /// next one.
 pub const DEFAULT_FAILURE_THRESHOLD: u32 = 3;
 
+/// Where the relay list comes from, as status text names it: the list's
+/// own host ([`super::relay_list::list_source`]: k2.dev in ours, the
+/// brand's `control.relay_list` host in another).
+fn list_source() -> String {
+    super::relay_list::list_source()
+}
+
+/// The zone this box's name is under, as status text names it: the held
+/// names list's primary zone, else the brand's box zone (k2.dev in ours).
+fn name_zone() -> String {
+    super::names::held_primary_zone().unwrap_or_else(|| crate::hosts::PRIMARY_ZONE.to_string())
+}
+
 /// 0.46.3 DNS mode: how long the primary must have been down without a
 /// break before a move to a standby the relay list does not vouch for.
 /// Longer than the k2.dev DNS watcher's 2-min flip.
@@ -455,16 +468,17 @@ impl RelaySelector {
             Some(i) if i == self.current => {
                 self.hold = Some(Hold::NameHere);
                 let why = if self.current == 0 {
-                    "staying on primary, standby not active per k2.dev".to_string()
+                    format!("staying on primary, standby not active per {}", list_source())
                 } else {
                     format!(
-                        "staying on {}, k2.dev says the name points here",
-                        self.relays[self.current]
+                        "staying on {}, {src} says the name points here",
+                        self.relays[self.current],
+                        src = list_source()
                     )
                 };
                 return FailureDecision::Hold(why);
             }
-            Some(i) => (i, format!("{} is the active relay per k2.dev", self.relays[i])),
+            Some(i) => (i, format!("{} is the active relay per {}", self.relays[i], list_source())),
             None => {
                 let next = (self.current + 1) % n;
                 if next == 0 {
@@ -473,18 +487,20 @@ impl RelaySelector {
                     (
                         next,
                         format!(
-                            "primary down for {} s and k2.dev did not say where the name points",
-                            down_for.as_secs()
+                            "primary down for {} s and {src} did not say where the name points",
+                            down_for.as_secs(),
+                            src = list_source()
                         ),
                     )
                 } else {
                     self.hold = Some(Hold::WaitingForOutage);
                     return FailureDecision::Hold(format!(
-                        "staying on {}, k2.dev did not say where the name points; \
+                        "staying on {}, {src} did not say where the name points; \
                          moving only after {} s down ({} s so far)",
                         self.relays[self.current],
                         self.dns_min_outage.as_secs(),
-                        down_for.as_secs()
+                        down_for.as_secs(),
+                        src = list_source()
                     ));
                 }
             }
@@ -576,15 +592,15 @@ impl RelaySelector {
             return match self.hold {
                 Some(Hold::NameHere) => mk(
                     "waiting_for_dns",
-                    "waiting for DNS (standby inactive per k2.dev); retrying the primary"
-                        .to_string(),
+                    format!("waiting for DNS (standby inactive per {}); retrying the primary", list_source()),
                 ),
                 Some(Hold::WaitingForOutage) => mk(
                     "waiting_for_dns",
                     format!(
-                        "waiting for DNS (k2.dev did not say where the name points); \
+                        "waiting for DNS ({src} did not say where the name points); \
                          retrying the primary, moving after {} s down",
-                        self.dns_min_outage.as_secs()
+                        self.dns_min_outage.as_secs(),
+                        src = list_source()
                     ),
                 ),
                 Some(Hold::TargetUnreachable) => mk(
@@ -594,8 +610,7 @@ impl RelaySelector {
                 ),
                 None => mk(
                     "ready",
-                    "on the primary; moves to a standby only when the k2.dev name can follow"
-                        .to_string(),
+                    format!("on the primary; moves to a standby only when the {} name can follow", name_zone()),
                 ),
             };
         }
@@ -608,7 +623,7 @@ impl RelaySelector {
         if self.fallback_name_here || self.hold == Some(Hold::NameHere) {
             return mk(
                 "on_fallback",
-                "on a standby; k2.dev says the name points here, so it stays".to_string(),
+                format!("on a standby; {} says the name points here, so it stays", list_source()),
             );
         }
         mk(

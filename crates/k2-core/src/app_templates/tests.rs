@@ -703,3 +703,38 @@ fn wry_patch_is_k2s_under_either_repo_name() {
         assert!(matches!(doctor::wry_patch(&row(third)), doctor::WryPatch::Other(_)), "{third}");
     }
 }
+
+/// The templates' text names this brand: its command, product, sign-in
+/// service and site, never a slot; in ours, the words they always had.
+#[test]
+fn templates_name_this_brand() {
+    use crate::brand::{CLI_NAME, IS_OURS, LOGIN_NAME, PRODUCT_NAME};
+    let filled = text::branded("{cli} {product} {login} {site}");
+    assert!(filled.starts_with(&format!("{CLI_NAME} {PRODUCT_NAME} {LOGIN_NAME} ")), "{filled}");
+    let mut all: Vec<String> = text::node_api_files("my-api", "My").into_iter().map(|(_, c)| c).collect();
+    all.push(text::tauri_readme("my-app", "my-app.example.com"));
+    all.push(text::tauri_readme_existing("my-app", "my-app.example.com", None, None));
+    all.push(text::voice_readme("my-app.example.com"));
+    all.push(text::compute_preset());
+    for t in &all {
+        for slot in ["{cli}", "{product}", "{login}", "{site}", "{web_team}"] {
+            assert!(!t.contains(slot), "{slot} left in: {t}");
+        }
+    }
+    let readme = text::node_api_files("my-api", "My").pop().expect("a README").1;
+    assert!(
+        readme.contains(&format!("`{CLI_NAME} app init --template node-api` wrote this folder. {PRODUCT_NAME} runs")),
+        "{readme}"
+    );
+    assert!(readme.contains(&format!("after a {PRODUCT_NAME} update")), "{readme}");
+    if crate::brand::BRAND_ID == "k2" {
+        assert!(readme.contains("(needs K2 Connect with a Pro plan on this box)"), "{readme}");
+        assert!(text::tauri_readme("a", "h").contains("Ask K2 Web (the team that runs k2.dev, through your K2 contact)"));
+    }
+    if !IS_OURS {
+        let cmd = format!("{} ", "k2");
+        for t in &all {
+            assert!(!t.contains("K2") && !t.contains("k2.dev") && !t.contains(&format!("`{cmd}")), "ours in a partner's template: {t}");
+        }
+    }
+}

@@ -39,6 +39,20 @@ as text, line by line. Five judges, each on its own:
      this one's) is printed nowhere. The pages and the --schema entries
      name it by the {login} slot, so no row is left: a hit fails unless
      it is a `debt` row for judge e.
+  f  no product name of ours in a brand that isn't ours (its id is not
+     k2, k5 or k5-preview): no K2 or K5 as a word, no name under k2.dev
+     or k5.dev, no Kessel, no Alakazam (the company, and
+     github.com/Alakazam-211). Its own eyes, apart from the build's
+     rename (crates/k5-cli/src/brand_text.rs, rename_prose). A host the
+     brand file itself names (a brand that isn't ours may use our shared
+     services under k5.dev: [control], [zones] nameservers) is the
+     brand's own and passes. A line passes when the reviewed patterns of
+     the prose allowlist (scripts/brand/prose-allow.txt, `allow` rows: a
+     licence or NOTICE credit, our signed root helper's and Sew's release
+     addresses, which every brand installs; a row names the brands it is
+     for, so a brand that chooses to say "powered by K2" lists itself
+     there) take out every name, or when the line is a `debt` row for
+     judge f there. A new hit fails.
 
 Debt rows are lines found before the judges existed, each to be fixed and
 then dropped. A debt row that matches nothing any more fails (stale): the
@@ -64,6 +78,9 @@ except ImportError:  # Python before 3.11
 
 HERE = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 OURS = ("k2", "k5")
+# The brands that are ours (crates/k2-brand/src/ours.rs OUR_IDS, lint.py's):
+# judge f reads only the others.
+OUR_IDS = ("k2", "k5", "k5-preview")
 
 
 def load_flip():
@@ -83,7 +100,31 @@ def read_brand(folder):
         "name": cli["name"],
         "aliases": [a["name"] for a in cli.get("aliases", [])],
         "login": doc["names"].get("login", ""),
+        "hosts": own_hosts(doc),
     }
+
+
+HOST = re.compile(r"[A-Za-z0-9*][A-Za-z0-9.*-]*\.[A-Za-z]{2,}")
+
+
+def own_hosts(doc):
+    """Every host the brand file's string values name (a URL's host, a
+    bare host, a mail domain): the brand's own, judge f passes them."""
+    out = set()
+
+    def walk(v):
+        if isinstance(v, str):
+            for m in HOST.finditer(v):
+                out.add(m.group(0).lower().rstrip("."))
+        elif isinstance(v, dict):
+            for x in v.values():
+                walk(x)
+        elif isinstance(v, list):
+            for x in v:
+                walk(x)
+
+    walk(doc)
+    return out
 
 
 def other_names(brand, root):
@@ -140,6 +181,53 @@ def read_keep(path):
     return keeps, debts
 
 
+def read_prose_allow(path, brand_id):
+    """The prose allowlist: `allow<TAB><regex><TAB><brands><TAB><why>`
+    rows (brands: `*` for every brand, else ids joined by commas; a row for
+    other brands is skipped) and `debt<TAB>f<TAB><the line>` rows. Returns
+    the patterns for `brand_id`, the debt rows and the number of allow
+    rows."""
+    allows, debts, rows = [], {}, 0
+    with open(path, encoding="utf-8") as f:
+        for n, line in enumerate(f.read().split("\n"), 1):
+            if not line or line.startswith("#"):
+                continue
+            cols = line.split("\t")
+            if cols[0] == "allow" and len(cols) == 4 and cols[2].strip() and cols[3].strip():
+                rows += 1
+                if cols[2] == "*" or brand_id in cols[2].split(","):
+                    allows.append(re.compile(cols[1]))
+            elif cols[0] == "debt" and len(cols) == 3 and cols[1] == "f":
+                debts[("f", cols[2])] = n
+            else:
+                sys.exit(f"output-judges: {path}:{n}: not an allow or debt row: {line!r}")
+    return allows, debts, rows
+
+
+# Judge f's names: ours, as words. Its own eyes (not the build's rule).
+# Not after a path, a dot, an address or a hyphen: /K2/, .K2, X-K2-Brand
+# are names programs read. Alakazam-211 (the GitHub owner) still counts.
+OUR_WORDS = re.compile(r"(?<![A-Za-z0-9_./$@-])(K2|K5|Kessel|Alakazam)(?![A-Za-z0-9_])")
+OUR_REPO = re.compile(r"(?i:github\.com/alakazam-?(211|labs))")
+OUR_ZONE = re.compile(r"(?<![A-Za-z0-9_-])k[25]\.dev(?![A-Za-z0-9_-])")
+HOST_BEFORE = re.compile(r"[A-Za-z0-9*<>{}_.-]*$")
+
+
+def our_names(line, allows, own):
+    """The names of ours left in `line` once the allow patterns take
+    theirs out; a host the brand file names is its own and stays."""
+    rest = line
+    for a in allows:
+        rest = a.sub(" ", rest)
+    found = [m.group(1) for m in OUR_WORDS.finditer(rest)]
+    found += [m.group(0) for m in OUR_REPO.finditer(rest)]
+    for m in OUR_ZONE.finditer(rest):
+        host = (HOST_BEFORE.search(rest[:m.start()]).group(0) + m.group(0)).lower().lstrip(".")
+        if host not in own:
+            found.append(host)
+    return found
+
+
 def corpus_files(corpus):
     out = []
     for dirpath, dirnames, filenames in os.walk(corpus):
@@ -157,7 +245,7 @@ COMMAND_LEAD = re.compile(r"(^\s*|(Usage:|usage:|\brun|\bRun|\btry|\bTry|\$)\s+)
 FLAG_AFTER = re.compile(r" (--?[a-z]|<|\[|…|\.\.\.)")
 
 
-def judge(brand, corpus, keep_path, flip):
+def judge(brand, corpus, keep_path, flip, prose_path=None):
     known = flip.verbs(HERE)
     others = other_names(brand, HERE)
     words = [(n, word_re(n)) for n in others]
@@ -166,8 +254,13 @@ def judge(brand, corpus, keep_path, flip):
     variants = re.compile(r"(?<![A-Za-z0-9_])(?i:" + re.escape(brand["name"]) + r")(?![A-Za-z0-9_])")
     product = re.compile(r"(?<![\w])" + re.escape(brand["product"]) + r"(?![\w])")
     keeps, debts = read_keep(keep_path)
+    prose_on = brand["id"] not in OUR_IDS
+    allows = []
+    if prose_on:
+        allows, f_debts, _ = read_prose_allow(prose_path or PROSE_ALLOW, brand["id"])
+        debts.update(f_debts)
     seen = set()
-    hits = {"a": [], "b": [], "c": [], "d": [], "e": []}
+    hits = {"a": [], "b": [], "c": [], "d": [], "e": [], "f": []}
     logins = [re.compile(r"(?<![\w])" + re.escape(n) + r"(?![\w])") for n in other_logins(brand, HERE)]
     files = corpus_files(corpus)
     if not files:
@@ -204,6 +297,15 @@ def judge(brand, corpus, keep_path, flip):
                     seen.add(key)
                 else:
                     hits["e"].append((rel, line, f"{at}: another brand's sign-in name: {line.strip()}"))
+            # f: a product name of ours, in a brand that isn't ours.
+            if prose_on:
+                names = our_names(line, allows, brand["hosts"])
+                if names:
+                    key = ("f", line)
+                    if key in debts:
+                        seen.add(key)
+                    else:
+                        hits["f"].append((rel, line, f"{at}: ours ({', '.join(dict.fromkeys(names))}): {line.strip()}"))
             # c: the names in their places.
             why = None
             for m in variants.finditer(line):
@@ -230,8 +332,12 @@ def judge(brand, corpus, keep_path, flip):
     return hits, stale, debts
 
 
+PROSE_ALLOW = os.path.join(HERE, "scripts", "brand", "prose-allow.txt")
+
+
 def main(argv):
     brand_dir, corpus, keep, write = None, None, os.path.join(HERE, "scripts", "brand", "output-keep.txt"), False
+    prose = PROSE_ALLOW
     args = list(argv)
     while args:
         a = args.pop(0)
@@ -239,6 +345,8 @@ def main(argv):
             brand_dir = args.pop(0)
         elif a == "--keep" and args:
             keep = args.pop(0)
+        elif a == "--prose-allow" and args:
+            prose = args.pop(0)
         elif a == "--write-debt":
             write = True
         elif not a.startswith("-") and corpus is None:
@@ -248,19 +356,22 @@ def main(argv):
             brand_dir = None
             break
     if not brand_dir or not corpus or not os.path.isdir(corpus):
-        sys.exit("usage: output-judges.py --brand <brand folder> [--keep FILE] [--write-debt] <corpus folder>")
+        sys.exit("usage: output-judges.py --brand <brand folder> [--keep FILE] [--prose-allow FILE] [--write-debt] <corpus folder>")
     brand = read_brand(brand_dir)
-    hits, stale, debts = judge(brand, corpus, keep, load_flip())
+    hits, stale, debts = judge(brand, corpus, keep, load_flip(), prose)
     if write:
         rows = []
-        for j in ("b", "c", "e"):
+        for j in ("b", "c", "e", "f"):
             for _, line, _ in hits[j]:
                 if (j, line) not in rows:
                     rows.append((j, line))
         for j, line in rows:
             print(f"debt\t{j}\t{line}")
     failed = []
-    for j, title in (("a", "another name read as the command"), ("b", "a bare other name"), ("c", "a name out of its place"), ("d", "a slot not filled"), ("e", "another brand's sign-in name")):
+    judges = [("a", "another name read as the command"), ("b", "a bare other name"), ("c", "a name out of its place"), ("d", "a slot not filled"), ("e", "another brand's sign-in name")]
+    if brand["id"] not in OUR_IDS:
+        judges.append(("f", "a product name of ours in prose"))
+    for j, title in judges:
         found = [h if isinstance(h, str) else h[2] for h in hits[j]]
         print(f"judge {j} ({title}): {len(found)} hit(s)", file=sys.stderr)
         for h in found[:50]:
@@ -268,13 +379,14 @@ def main(argv):
         if found:
             failed.append(j)
     for k in stale:
-        print(f"  stale debt row ({keep}:{debts[k]}): judge {k[0]}: {k[1].strip()}", file=sys.stderr)
+        print(f"  stale debt row ({prose if k[0] == 'f' else keep}:{debts[k]}): judge {k[0]}: {k[1].strip()}", file=sys.stderr)
     if stale:
         failed.append("stale")
     if failed:
         print(f"output-judges: {brand['id']}: FAILED ({', '.join(failed)})", file=sys.stderr)
         return 1
-    print(f"output-judges: {brand['id']}: the five judges pass on {len(corpus_files(corpus))} files")
+    count = "five" if brand["id"] in OUR_IDS else "six"
+    print(f"output-judges: {brand['id']}: the {count} judges pass on {len(corpus_files(corpus))} files")
     return 0
 
 

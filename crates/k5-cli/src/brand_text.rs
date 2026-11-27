@@ -339,6 +339,387 @@ pub fn fill(text: &str, values: &Values) -> String {
     out
 }
 
+/// The product's name the sources spell in prose: the default brand's
+/// `names.product`.
+pub const SOURCE_PRODUCT: &str = "K2";
+
+/// The zone the sources spell for boxes, the public site and our
+/// services: the default brand's `zones.label`.
+pub const SOURCE_ZONE: &str = "k2.dev";
+
+/// The names a brand's build prints in prose where the sources spell ours
+/// (`K2`, `K5`, `K2 Connect`, `K2 Web`, `Alakazam Labs`, and the hosts
+/// under `k2.dev`). [`rename_prose`] reads them; [`Prose::is_source`] is
+/// true for the default brand, whose text is never touched.
+///
+/// The `.k2` folder, file and program names, env vars and other names a
+/// program reads are never prose: they keep their spelling in every brand
+/// (the home's move is its own work).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Prose {
+    /// `names.product`, for `K2` and `K5`.
+    pub product: String,
+    /// `names.login`, for `K2 Connect`.
+    pub login: String,
+    /// `names.company`, for `Alakazam Labs`.
+    pub company: String,
+    /// Who runs the site and the shared services, for `K2 Web` (the team
+    /// that runs k2.dev): `<product> Web` in our brands, the company in
+    /// any other.
+    pub web_team: String,
+    /// `zones.label`: the zone a box's name is under, for `<x>.k2.dev`
+    /// and a bare `k2.dev` that names the zone.
+    pub zone: String,
+    /// `zones.app`, for `app.k2.dev` (`<sub>.app.k2.dev`).
+    pub app_zone: String,
+    /// The host of `links.site`, for a bare `k2.dev` that names the site
+    /// or its account service (`Sign in to k2.dev`, `the k2.dev account`).
+    pub site: String,
+    /// `links.dashboard` (else `links.site`), for `https://k2.dev/dashboard`.
+    pub dashboard: String,
+    /// The host of `control.web_api`, for `https://k2.dev/api/`.
+    pub web_api: String,
+    /// Our service hosts and what this brand names in their place:
+    /// `relay.k2.dev`, `connect.k2.dev`, `cert.k2.dev`, `push.k2.dev`,
+    /// `ns1.k2.dev`, `ns2.k2.dev` and `dl.k2.dev`.
+    pub hosts: Vec<(String, String)>,
+}
+
+/// The host of a URL (`https://host/...` or a bare host), lowercase as
+/// given: what [`Prose`] names a service by.
+pub fn host_of(url: &str) -> &str {
+    let rest = url.split_once("://").map_or(url, |(_, r)| r);
+    let end = rest.find(['/', ':', '?', '#']).unwrap_or(rest.len());
+    &rest[..end]
+}
+
+impl Prose {
+    /// The default brand's names: every rename is the text itself.
+    pub fn source() -> Prose {
+        Prose {
+            product: SOURCE_PRODUCT.into(),
+            login: "K2 Connect".into(),
+            company: "Alakazam Labs".into(),
+            web_team: "K2 Web".into(),
+            zone: SOURCE_ZONE.into(),
+            app_zone: "app.k2.dev".into(),
+            site: SOURCE_ZONE.into(),
+            dashboard: "https://k2.dev/dashboard".into(),
+            web_api: SOURCE_ZONE.into(),
+            hosts: Self::service_hosts()
+                .iter()
+                .map(|h| (h.to_string(), h.to_string()))
+                .collect(),
+        }
+    }
+
+    /// This build's names in prose, from the brand file (`k2-brand`: a
+    /// build dependency of `build.rs`, a dev-dependency of the tests).
+    /// The default brand's are the sources' own: the build fails if they
+    /// drift, so its pages are never touched.
+    pub fn of_this_build() -> Prose {
+        let product = k2_brand::PRODUCT_NAME;
+        let source = Prose::service_hosts();
+        let ns = k2_brand::zones::NAMESERVERS;
+        let to = [
+            k2_brand::control::RELAY_HOST.to_string(),
+            host_of(k2_brand::control::CONNECT).to_string(),
+            host_of(k2_brand::control::CERT).to_string(),
+            host_of(k2_brand::control::PUSH).to_string(),
+            ns.first().map_or(source[4], |s| *s).to_string(),
+            ns.get(1).map_or(source[5], |s| *s).to_string(),
+            host_of(k2_brand::feeds::APP_UPDATES.unwrap_or(k2_brand::feeds::DOWNLOADS))
+                .to_string(),
+        ];
+        let prose = Prose {
+            product: product.to_string(),
+            login: k2_brand::LOGIN_NAME.to_string(),
+            company: k2_brand::names::COMPANY.to_string(),
+            web_team: if k2_brand::IS_OURS {
+                format!("{product} Web")
+            } else {
+                k2_brand::names::COMPANY.to_string()
+            },
+            zone: k2_brand::zones::LABEL.to_string(),
+            app_zone: k2_brand::zones::APP.to_string(),
+            site: host_of(k2_brand::links::SITE).to_string(),
+            dashboard: k2_brand::links::DASHBOARD
+                .unwrap_or(k2_brand::links::SITE)
+                .to_string(),
+            web_api: host_of(k2_brand::control::WEB_API).to_string(),
+            hosts: source
+                .iter()
+                .zip(to)
+                .map(|(from, to)| (from.to_string(), to))
+                .collect(),
+        };
+        if k2_brand::BRAND_ID == "k2" {
+            assert!(
+                prose.is_source(),
+                "brand/k2's names are not the ones the CLI's pages spell: {prose:?} (crates/k5-cli/src/brand_text.rs, Prose::source)"
+            );
+        }
+        prose
+    }
+
+    /// The service hosts the sources spell, in the order [`Prose::hosts`]
+    /// holds them.
+    pub fn service_hosts() -> [&'static str; 7] {
+        [
+            "relay.k2.dev",
+            "connect.k2.dev",
+            "cert.k2.dev",
+            "push.k2.dev",
+            "ns1.k2.dev",
+            "ns2.k2.dev",
+            "dl.k2.dev",
+        ]
+    }
+
+    /// Whether this is the default brand's prose (nothing to rename).
+    pub fn is_source(&self) -> bool {
+        *self == Prose::source()
+    }
+
+    /// `to` with every backslash doubled: a name as it goes into a captured
+    /// page, whose text is escaped (`\n`, `\c`, ...).
+    fn escaped_for_captured(&self) -> Prose {
+        let e = |s: &String| s.replace('\\', "\\\\");
+        Prose {
+            product: e(&self.product),
+            login: e(&self.login),
+            company: e(&self.company),
+            web_team: e(&self.web_team),
+            zone: e(&self.zone),
+            app_zone: e(&self.app_zone),
+            site: e(&self.site),
+            dashboard: e(&self.dashboard),
+            web_api: e(&self.web_api),
+            hosts: self.hosts.iter().map(|(a, b)| (a.clone(), e(b))).collect(),
+        }
+    }
+
+    /// The same, escaped for the JSON strings of the schema manifest.
+    pub fn escaped_for_json(&self) -> Prose {
+        let e = |s: &String| json_escaped(s);
+        Prose {
+            product: e(&self.product),
+            login: e(&self.login),
+            company: e(&self.company),
+            web_team: e(&self.web_team),
+            zone: e(&self.zone),
+            app_zone: e(&self.app_zone),
+            site: e(&self.site),
+            dashboard: e(&self.dashboard),
+            web_api: e(&self.web_api),
+            hosts: self.hosts.iter().map(|(a, b)| (a.clone(), e(b))).collect(),
+        }
+    }
+}
+
+/// Exact phrases where a bare `k2.dev` is the site or its account service,
+/// not the zone: the text just before it and just after it.
+const SITE_PHRASES: &[(&str, &str)] = &[
+    ("Sign in to ", ""),
+    ("sign in to ", ""),
+    ("", " account"),
+    ("runs ", ""),
+];
+
+/// A character a host is made of (with the placeholders and wildcards the
+/// pages write in one: `<box>`, `{x}`, `*`).
+fn host_char(c: char) -> bool {
+    c.is_ascii_alphanumeric() || "-_.<>*{}".contains(c)
+}
+
+/// `text` with our names in prose spelled as `prose` says: hosts first
+/// (`relay.k2.dev`, `<x>.k2.dev`, a bare `k2.dev`), then `K2 Connect`,
+/// `K2 Web`, `Alakazam Labs`, and `K2` and `K5` as words. A name inside a
+/// path, an identifier or another word (`.k2`, `K2_TOKEN`, `K2SO`,
+/// `X-K2-Brand`, `/K2/`, `K2:MANAGED`) stays. Line by line; for the
+/// default brand's prose the text itself.
+pub fn rename_prose(text: &str, prose: &Prose) -> String {
+    if prose.is_source() {
+        return text.to_string();
+    }
+    let lines: Vec<String> = text
+        .split('\n')
+        .map(|line| rename_names(&rename_hosts(line, prose), prose))
+        .collect();
+    lines.join("\n")
+}
+
+/// [`rename_prose`] for a captured page's escaped text: a `\n` or `\t`
+/// escape ends a word as a newline or a tab would, and the names put in
+/// have their backslashes escaped.
+pub fn rename_prose_escaped(text: &str, prose: &Prose) -> String {
+    if prose.is_source() {
+        return text.to_string();
+    }
+    let prose = prose.escaped_for_captured();
+    // Split at `\n` and `\t` escapes (an escaped backslash `\\` is kept
+    // with its pair), rename each piece, and join them with their escapes.
+    let mut out = String::with_capacity(text.len());
+    let mut piece = String::new();
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\\' {
+            match chars.next() {
+                Some(e @ ('n' | 't')) => {
+                    out.push_str(&rename_prose(&piece, &prose));
+                    piece.clear();
+                    out.push('\\');
+                    out.push(e);
+                }
+                Some(e) => {
+                    piece.push('\\');
+                    piece.push(e);
+                }
+                None => piece.push('\\'),
+            }
+        } else {
+            piece.push(c);
+        }
+    }
+    out.push_str(&rename_prose(&piece, &prose));
+    out
+}
+
+fn rename_hosts(line: &str, prose: &Prose) -> String {
+    let mut out = String::with_capacity(line.len());
+    let mut last = 0;
+    let mut from = 0;
+    while let Some(at) = line[from..].find(SOURCE_ZONE) {
+        let start = from + at;
+        let end = start + SOURCE_ZONE.len();
+        from = end;
+        let before = &line[..start];
+        let after = &line[end..];
+        let b = before.chars().next_back();
+        let a = after.chars().next();
+        // `k2.dev` ends a name: no label character after it (a dot after
+        // it is the end of a sentence or a rooted name).
+        if a.is_some_and(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+            || (a == Some('.')
+                && after[1..]
+                    .chars()
+                    .next()
+                    .is_some_and(|c| c.is_ascii_alphanumeric()))
+        {
+            continue;
+        }
+        // Inside another word (`mk2.dev`) or an address (`@k2.dev`).
+        if b.is_some_and(|c| c.is_ascii_alphanumeric() || "-_@".contains(c)) {
+            continue;
+        }
+        let host_start = before
+            .char_indices()
+            .rev()
+            .take_while(|(_, c)| host_char(*c))
+            .last()
+            .map_or(start, |(i, _)| i);
+        let prefix = &line[host_start..start];
+        let (from_at, to) = if b == Some('.') {
+            let label_start = prefix[..prefix.len() - 1]
+                .rfind(|c: char| !host_char(c) || c == '.')
+                .map_or(0, |i| i + 1);
+            let label = &prefix[label_start..prefix.len() - 1];
+            let service = format!("{label}.{SOURCE_ZONE}");
+            if let Some((_, to)) = prose
+                .hosts
+                .iter()
+                .find(|(h, _)| *h == service && label_start == 0)
+            {
+                (host_start, to.clone())
+            } else if label == "app" {
+                (host_start + label_start, prose.app_zone.clone())
+            } else {
+                (start, prose.zone.clone())
+            }
+        } else if before.ends_with("https://") && after.starts_with("/dashboard") {
+            let end_dash = end + "/dashboard".len();
+            out.push_str(&line[last..start - "https://".len()]);
+            out.push_str(&prose.dashboard);
+            last = end_dash;
+            from = end_dash;
+            continue;
+        } else if before.ends_with("https://") && after.starts_with("/api/") {
+            (start, prose.web_api.clone())
+        } else if SITE_PHRASES
+            .iter()
+            .any(|(b, a)| before.ends_with(b) && after.starts_with(a))
+        {
+            (start, prose.site.clone())
+        } else {
+            (start, prose.zone.clone())
+        };
+        out.push_str(&line[last..from_at]);
+        out.push_str(&to);
+        last = end;
+    }
+    out.push_str(&line[last..]);
+    out
+}
+
+/// A character that, just before a name, makes it part of something else:
+/// a word, a path, an address, an identifier or a header (`X-K2-...`).
+fn joins_before(c: char) -> bool {
+    c.is_alphanumeric() || "_$/.@-\\{".contains(c)
+}
+
+fn rename_names(line: &str, prose: &Prose) -> String {
+    // The longer names first, each where it stands as words.
+    let web = prose.web_team.as_str();
+    let pairs: [(&str, &str); 5] = [
+        ("K2 Connect", prose.login.as_str()),
+        ("K2 Web", web),
+        ("Alakazam Labs", prose.company.as_str()),
+        ("K2", prose.product.as_str()),
+        ("K5", prose.product.as_str()),
+    ];
+    let mut out = String::with_capacity(line.len());
+    let mut i = 0;
+    let mut last = 0;
+    'scan: while i < line.len() {
+        if !line.is_char_boundary(i) {
+            i += 1;
+            continue;
+        }
+        for (name, to) in pairs {
+            if !line[i..].starts_with(name) {
+                continue;
+            }
+            let before = &line[..i];
+            let after = &line[i + name.len()..];
+            let b = before.chars().next_back();
+            let mut rest = after.chars();
+            let a = rest.next();
+            let a2 = rest.next();
+            let ends = match a {
+                None => true,
+                Some(c) if c.is_alphanumeric() || c == '_' => false,
+                // `K2:MANAGED`, a marker; `K2: x` is prose.
+                Some(':') => a2.is_none_or(|c| c == ' '),
+                // `K2-WIN-AX41`, a name; `K2-hosted` is prose.
+                Some('-') => a2.is_some_and(|c| c.is_ascii_lowercase()),
+                Some('.') => a2.is_none_or(|c| !c.is_alphanumeric()),
+                Some('/') => false,
+                _ => true,
+            };
+            if ends && !b.is_some_and(joins_before) {
+                out.push_str(&line[last..i]);
+                out.push_str(to);
+                i += name.len();
+                last = i;
+                continue 'scan;
+            }
+        }
+        i += 1;
+    }
+    out.push_str(&line[last..]);
+    out
+}
+
 /// `name` as it goes inside a JSON string: the schema manifest's slots
 /// sit in its strings, and a brand's name may hold a quote or a
 /// backslash (a name is one line, so no other escape is needed).
@@ -467,6 +848,96 @@ mod tests {
         let text = "Run k2 msg\nk2 agent\n";
         assert_eq!(rewrite(text, "k2", "k2", &known()), text);
         assert_eq!(xy(text), "Run xy msg\nxy agent\n");
+    }
+
+    /// The xy brand's names (brand/xy), as a build of it reads them.
+    fn globex() -> Prose {
+        let mut hosts: Vec<(String, String)> = Prose::service_hosts()
+            .iter()
+            .map(|h| (h.to_string(), h.replace("k2.dev", "k5.dev")))
+            .collect();
+        hosts[6].1 = "updates.example.invalid".into();
+        Prose {
+            product: "Globex Desk".into(),
+            login: "Globex Account".into(),
+            company: "Globex Corporation".into(),
+            web_team: "Globex Corporation".into(),
+            zone: "box.desk.example.invalid".into(),
+            app_zone: "app.desk.example.invalid".into(),
+            site: "desk.example.invalid".into(),
+            dashboard: "https://desk.example.invalid".into(),
+            web_api: "k5.dev".into(),
+            hosts,
+        }
+    }
+
+    #[test]
+    fn our_names_in_prose_become_the_brands() {
+        let g = globex();
+        for (line, want) in [
+            ("K2 CLI — workspace orchestration for AI agents", "Globex Desk CLI — workspace orchestration for AI agents"),
+            ("a folder K2 manages.", "a folder Globex Desk manages."),
+            ("K2's own agent; K2-hosted (K2).", "Globex Desk's own agent; Globex Desk-hosted (Globex Desk)."),
+            ("Sign in with K2 Connect, ask K2 Web", "Sign in with Globex Account, ask Globex Corporation"),
+            ("Alakazam Labs reads it. K2: yes", "Globex Corporation reads it. Globex Desk: yes"),
+            ("the K5 Space", "the Globex Desk Space"),
+            ("relay.k2.dev, connect.k2.dev and ns2.k2.dev", "relay.k5.dev, connect.k5.dev and ns2.k5.dev"),
+            ("dl.k2.dev", "updates.example.invalid"),
+            ("<app>.<box>.k2.dev and *.k2.dev.", "<app>.<box>.box.desk.example.invalid and *.box.desk.example.invalid."),
+            ("x.relay.k2.dev", "x.relay.box.desk.example.invalid"),
+            ("`<sub>.app.k2.dev`", "`<sub>.app.desk.example.invalid`"),
+            ("point at k2.dev yet", "point at box.desk.example.invalid yet"),
+            ("Sign in to k2.dev (email)", "Sign in to desk.example.invalid (email)"),
+            ("the k2.dev account server", "the desk.example.invalid account server"),
+            ("the team that runs k2.dev:", "the team that runs desk.example.invalid:"),
+            ("on https://k2.dev/dashboard", "on https://desk.example.invalid"),
+            ("https://k2.dev/api/ops/fleet", "https://k5.dev/api/ops/fleet"),
+        ] {
+            assert_eq!(rename_prose(line, &g), want, "{line:?}");
+        }
+    }
+
+    #[test]
+    fn names_a_program_reads_stay() {
+        let g = globex();
+        for line in [
+            "K2_TOKEN and $K2_HOME",
+            "~/.k2/x and .k2/skills",
+            "K2SO",
+            "X-K2-Brand",
+            "github.com/Alakazam-211/K2/releases",
+            "the K2:MANAGED block",
+            "K2-WIN-AX41",
+            "MK2 and K2x",
+            "k2 msg",
+            "mk2.dev and me@k2.dev and k2.devices",
+            "{login} and {company}",
+            "Kessel",
+        ] {
+            assert_eq!(rename_prose(line, &g), line, "{line:?}");
+        }
+    }
+
+    #[test]
+    fn the_default_brand_is_the_text_itself() {
+        let text = "K2 on relay.k2.dev; Sign in to k2.dev; K2 Web; K5.";
+        assert!(Prose::source().is_source());
+        assert_eq!(rename_prose(text, &Prose::source()), text);
+        assert_eq!(rename_prose_escaped(text, &Prose::source()), text);
+    }
+
+    #[test]
+    fn a_captured_page_ends_words_at_its_escapes() {
+        let mut g = globex();
+        assert_eq!(
+            rename_prose_escaped("x\\nK2 runs\\tK2's\\\\nK2 \\pK2", &g),
+            "x\\nGlobex Desk runs\\tGlobex Desk's\\\\nK2 \\pK2"
+        );
+        g.product = "A\\B".into();
+        assert_eq!(rename_prose_escaped("K2.", &g), "A\\\\B.");
+        assert_eq!(g.escaped_for_json().product, "A\\\\B");
+        assert_eq!(host_of("https://cert.k5.dev/cert"), "cert.k5.dev");
+        assert_eq!(host_of("relay.k5.dev"), "relay.k5.dev");
     }
 
     #[test]

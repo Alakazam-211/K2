@@ -77,4 +77,7 @@ k2-brand = { path = "../k2-brand" }
 # The TLS tests mint a throwaway CA and server certificate at run time, so
 # no key is committed. ring, as the client; the version k2-core uses.
 [dev-dependencies]
+# The page tests build the same names in prose build.rs does
+# (src/brand_text.rs, Prose::of_this_build); already a build dependency.
+k2-brand = { path = "../k2-brand" }
 rcgen = { version = "0.13", default-features = false, features = ["ring", "pem"] }

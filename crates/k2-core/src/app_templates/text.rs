@@ -214,7 +214,7 @@ pub fn plist(entries: &[(String, String)]) -> String {
 
 /// `k2/README.md`'s voice section (`--voice`); `host` is the App's host.
 pub fn voice_readme(host: &str) -> String {
-    VOICE_README.replace("{{HOST}}", host)
+    branded(&VOICE_README.replace("{{HOST}}", host))
 }
 
 const VOICE_README: &str = r#"
@@ -222,7 +222,7 @@ const VOICE_README: &str = r#"
 
 Your page runs Sew's browser voice kit (`@sew/voice`: WebRTC, a noise filter
 in an AudioWorklet, WebAssembly) inside the window's webview: WKWebView on
-macOS, WebView2 on Windows. `k2 app init --template tauri --voice` wrote:
+macOS, WebView2 on Windows. `{cli} app init --template tauri --voice` wrote:
 
 - `src-tauri/Info.plist` (macOS): `NSMicrophoneUsageDescription` and
   `NSCameraUsageDescription` (without them WKWebView hides
@@ -283,7 +283,7 @@ media-src 'self' blob: mediastream:;
   CSP doesn't cover TURN or the media itself: don't set a `webrtc`
   directive.
 - Serve the kit's AudioWorklet script and its `.wasm` from your own origin
-  (your web build, not a CDN), the `.wasm` as `application/wasm` (K2's
+  (your web build, not a CDN), the `.wasm` as `application/wasm` ({product}'s
   static Apps do). `'wasm-unsafe-eval'` needs Safari 16's WebKit (macOS 13
   or newer); on macOS 12 WebAssembly needs `'unsafe-eval'`.
 - `ipc: http://ipc.localhost` only if the page calls a Tauri plugin (below).
@@ -304,7 +304,7 @@ it only through a capability that names its URL (`remote.urls`), with
 
 ### What is tested
 
-`k2 study tauri-voice` says what K2 has proven on which system, and the check
+`{cli} study tauri-voice` says what {product} has proven on which system, and the check
 to run on your own Mac. Linux webviews can't make a call.
 "#;
 
@@ -316,10 +316,10 @@ pub fn tauri_readme_existing(app_id: &str, host: &str, fallback: Option<&str>, d
         None => String::new(),
     };
     let token_for = dl_id.map(|d| format!(" ({d})")).unwrap_or_default();
-    format!(
-        r#"# The K2 side of this Tauri shell
+    branded(&format!(
+        r#"# The {{product}} side of this Tauri shell
 
-`k2 app init --template tauri --app {app_id}` wrote this. Nothing here holds a
+`{{cli}} app init --template tauri --app {app_id}` wrote this. Nothing here holds a
 secret. The shell is a window onto `{app_id}`, which already runs on your box;
 there is no web build and no second App.
 
@@ -331,40 +331,40 @@ there is no web build and no second App.
 
 1. Point the window at the live site: `app.windows[0].url` =
    `"https://{host}/"` in `src-tauri/tauri.conf.json`. The page then sends your
-   site's own Origin, so K2 and Sew treat it like a browser.
+   site's own Origin, so {{product}} and Sew treat it like a browser.
 2. Make the update signing key **on your own Mac** (the private key stays
    yours): `npx tauri signer generate -w ~/.tauri/myapp.key`
    Put the public key it prints in `plugins.updater.pubkey`.
-3. Give K2 the same public key (never the private one):
-   `k2 app updates key {app_id} --set "$(cat ~/.tauri/myapp.key.pub)"`
-4. Ask K2 Web (the team that runs k2.dev, through your K2 contact) for this
+3. Give {{product}} the same public key (never the private one):
+   `{{cli}} app updates key {app_id} --set "$(cat ~/.tauri/myapp.key.pub)"`
+4. Ask {{web_team}} (the team that runs {{site}}, through your {{product}} contact) for this
    App's download-host token{token_for}, then keep it (never on the command
-   line): `k2 app updates token {app_id} --file <file>`
+   line): `{{cli}} app updates token {app_id} --file <file>`
 5. Ship a signed update to testers, then to everyone:
-   `k2 app updates push {app_id} --channel beta --version 1.0.1 --artifact darwin-aarch64=<file>.app.tar.gz`
-   `k2 app updates promote {app_id} --from beta --to stable`
-6. See how it is doing: `k2 app status {app_id}`
+   `{{cli}} app updates push {app_id} --channel beta --version 1.0.1 --artifact darwin-aarch64=<file>.app.tar.gz`
+   `{{cli}} app updates promote {app_id} --from beta --to stable`
+6. See how it is doing: `{{cli}} app status {app_id}`
 
 ## Where the signing keys live
 
 - The updater key and your Apple Developer ID stay on **your own Mac**.
-- K2's App records hold only the updater's **public** key; a private one is
+- {{product}}'s App records hold only the updater's **public** key; a private one is
   refused.
 
-More (open-in-app links, logins per device, push, calls): `k2 study tauri`.
+More (open-in-app links, logins per device, push, calls): `{{cli}} study tauri`.
 "#
-    )
+    ))
 }
 
 /// `k2/README.md` for the Tauri template: the next commands and where the
 /// signing keys live (TC-13, TC-26).
 pub fn tauri_readme(app_id: &str, host: &str) -> String {
-    format!(
-        r#"# The K2 side of this Tauri app
+    branded(&format!(
+        r#"# The {{product}} side of this Tauri app
 
-`k2 app init --template tauri` wrote this folder. Nothing here holds a secret.
+`{{cli}} app init --template tauri` wrote this folder. Nothing here holds a secret.
 
-- `k2/web.manifest.json`: the web build as a static K2 App (`{app_id}`). K2
+- `k2/web.manifest.json`: the web build as a static {{product}} App (`{app_id}`). {{product}}
   serves the files itself: no server runs.
 - `src-tauri/tauri.conf.json`: the updater asks
   `https://{host}/_k2/updates/stable/...` for new versions, and the build
@@ -376,42 +376,46 @@ pub fn tauri_readme(app_id: &str, host: &str) -> String {
    yours): `npx tauri signer generate -w ~/.tauri/myapp.key`
    Put the public key it prints in `src-tauri/tauri.conf.json` →
    `plugins.updater.pubkey`.
-2. Create the App once, with its public URL: `k2 app install {app_id} --tunnel`
-3. Give K2 the same public key (never the private one):
-   `k2 app updates key {app_id} --set "$(cat ~/.tauri/myapp.key.pub)"`
-4. Ask K2 Web (the team that runs k2.dev, through your K2 contact) for this
+2. Create the App once, with its public URL: `{{cli}} app install {app_id} --tunnel`
+3. Give {{product}} the same public key (never the private one):
+   `{{cli}} app updates key {app_id} --set "$(cat ~/.tauri/myapp.key.pub)"`
+4. Ask {{web_team}} (the team that runs {{site}}, through your {{product}} contact) for this
    App's download-host token, then keep it (never on the command line):
-   `k2 app updates token {app_id} --file <file>`
-5. Deploy the web build: `npm run build && k2 app deploy {app_id} dist --manifest k2/web.manifest.json`
+   `{{cli}} app updates token {app_id} --file <file>`
+5. Deploy the web build: `npm run build && {{cli}} app deploy {app_id} dist --manifest k2/web.manifest.json`
 6. Ship a signed update to testers, then to everyone:
-   `k2 app updates push {app_id} --channel beta --version 1.0.1 --artifact darwin-aarch64=<file>.app.tar.gz`
-   `k2 app updates promote {app_id} --from beta --to stable`
-7. See how it is doing: `k2 app status {app_id}`
+   `{{cli}} app updates push {app_id} --channel beta --version 1.0.1 --artifact darwin-aarch64=<file>.app.tar.gz`
+   `{{cli}} app updates promote {app_id} --from beta --to stable`
+7. See how it is doing: `{{cli}} app status {app_id}`
 
 ## Where the signing keys live
 
 - The updater key and your Apple Developer ID stay on **your own Mac**: in
   your login Keychain or a key file there, used from your own terminal.
-- For unattended builds on your own Mac enrolled as your K2 compute node, the
-  key can sit in your K2 vault and is handed only to that one job as a file.
-- K2's App records hold only the updater's **public** key; a private one is
+- For unattended builds on your own Mac enrolled as your {{product}} compute node, the
+  key can sit in your {{product}} vault and is handed only to that one job as a file.
+- {{product}}'s App records hold only the updater's **public** key; a private one is
   refused.
 
 ## Uploads from the phone app
 
 Tauri's HTTP plugin holds a whole request body in memory, so send big files
 in parts of at most 16 MiB to your App's own server, which hands each part to
-K2 with `files.uploadChunk`. `k2 app init --template node-api` writes that
-server route. More: `k2 study tauri`.
+{{product}} with `files.uploadChunk`. `{{cli}} app init --template node-api` writes that
+server route. More: `{{cli}} study tauri`.
 "#
-    )
+    ))
 }
 
 /// The `tauri-linux` compute preset (compute CE-3), appended to a repo's
 /// `.k2/compute.toml` that already keeps presets.
-pub const COMPUTE_PRESET: &str = r#"
-# k2 app init --template tauri: build the Linux bundle on a compute node
-# (k2 compute run --preset tauri-linux -- npm run tauri build).
+pub fn compute_preset() -> String {
+    branded(COMPUTE_PRESET)
+}
+
+const COMPUTE_PRESET: &str = r#"
+# {cli} app init --template tauri: build the Linux bundle on a compute node
+# ({cli} compute run --preset tauri-linux -- npm run tauri build).
 [presets.tauri-linux]
 os = "linux"
 mem = "8G"
@@ -450,44 +454,72 @@ pub fn node_api_files(app_id: &str, base: &str) -> Vec<(String, String)> {
     vec![
         ("k2/api/manifest.json".into(), m),
         ("k2/api/package.json".into(), p),
-        ("k2/api/server.mjs".into(), NODE_SERVER.to_string()),
+        ("k2/api/server.mjs".into(), branded(NODE_SERVER)),
         ("k2/api/README.md".into(), node_readme(app_id)),
     ]
 }
 
 fn node_readme(app_id: &str) -> String {
-    format!(
+    branded(&format!(
         r#"# {app_id}: the App's own server
 
-`k2 app init --template node-api` wrote this folder. K2 runs `node server.mjs`
+`{{cli}} app init --template node-api` wrote this folder. {{product}} runs `node server.mjs`
 with `$HOST` and `$PORT` set and checks `GET /healthz`. The server listens on
 exactly `$HOST:$PORT` (inside the App's wall that is `0.0.0.0`; a server bound
 to `127.0.0.1` there never answers the health check).
 
-- `cd k2/api && npm install`, then `k2 app sdk add k2/api` (once, and again
-  after a K2 update): it puts `@k2/server` in `vendor/`.
-- Create the App once: `k2 app install {app_id}`
-- Deploy: `k2 app deploy {app_id} k2/api`
-- A public URL, when phones or browsers call it: `k2 app expose {app_id} --tunnel`
-  (needs K2 Connect with a Pro plan on this box)
+- `cd k2/api && npm install`, then `{{cli}} app sdk add k2/api` (once, and again
+  after a {{product}} update): it puts `@k2/server` in `vendor/`.
+- Create the App once: `{{cli}} app install {app_id}`
+- Deploy: `{{cli}} app deploy {app_id} k2/api`
+- A public URL, when phones or browsers call it: `{{cli}} app expose {app_id} --tunnel`
+  (needs {{login}} with a Pro plan on this box)
 
 ## Uploads in parts
 
 `PUT /upload/<uploadId>?room=<room>&filename=<name>&offset=<bytes>&last=1`
 with the raw bytes of one part (at most 16 MiB) as the body and the signed-in
 person's session pass as `Authorization: Bearer <pass>`. The server hands each
-part to K2 (`files.uploadChunk`) as that person, so K2 checks their rights;
+part to {{product}} (`files.uploadChunk`) as that person, so {{product}} checks their rights;
 the last part (`last=1`) lands the file in the room's `uploads/` folder.
 A phone app sends parts in order and starts again at `offset` after an error.
 "#
-    )
+    ))
+}
+
+/// A template's text with this brand's names put in for its slots: the
+/// command (`{cli}`), the product (`{product}`), the sign-in service
+/// (`{login}`), who runs the site and the shared services (`{web_team}`:
+/// `<product> Web` in ours, the company in a brand that isn't) and the
+/// site's host (`{site}`). In ours the text is what it was before the
+/// slots, byte for byte. File and folder names (`k2/`, `.k2/`,
+/// `.k2appignore`, `/_k2/`), the `k2_voice` module and the SDK's package
+/// (`@k2/server`, which Apps import) are names programs read: they stay.
+pub fn branded(text: &str) -> String {
+    use crate::brand::{COMPANY_NAME, IS_OURS, LOGIN_NAME, PRODUCT_NAME};
+    let web_team = if IS_OURS {
+        format!("{PRODUCT_NAME} Web")
+    } else {
+        COMPANY_NAME.to_string()
+    };
+    crate::brand::fill_names(text)
+        .replace("{login}", LOGIN_NAME)
+        .replace("{web_team}", &web_team)
+        .replace("{site}", site_host())
+}
+
+/// The public site's host (`links.site`'s): `k2.dev` in ours.
+fn site_host() -> &'static str {
+    let site = crate::brand::PUBLIC_SITE;
+    let rest = site.split_once("://").map_or(site, |(_, r)| r);
+    rest.split(['/', ':']).next().unwrap_or(rest)
 }
 
 /// `k2/api/server.mjs`.
-const NODE_SERVER: &str = r#"// The App's own server (k2 app init --template node-api). K2 runs it with
+const NODE_SERVER: &str = r#"// The App's own server ({cli} app init --template node-api). {product} runs it with
 // $HOST and $PORT set; GET /healthz is its health check. Listen on exactly
 // $HOST:$PORT: inside the App's wall $HOST is 0.0.0.0, and a server bound to
-// 127.0.0.1 there never answers K2.
+// 127.0.0.1 there never answers {product}.
 import http from 'node:http'
 import { fromEnv } from '@k2/server'
 
@@ -559,6 +591,6 @@ const server = http.createServer((req, res) => {
   send(res, 404, { error: 'not_found' })
 })
 
-// Outside K2 (no $HOST), only this machine reaches it.
+// Outside {product} (no $HOST), only this machine reaches it.
 server.listen(Number(process.env.PORT), process.env.HOST || '127.0.0.1')
 "#;

@@ -326,8 +326,9 @@ mod tests {
     }
 
     /// A page's bytes as this build embeds them: the file's, with the
-    /// command's name rewritten in a brand's build (`K2_BRAND_DIR`), then
-    /// the slots filled with the brand's names.
+    /// command's name rewritten in a brand's build (`K2_BRAND_DIR`), our
+    /// names in its prose spelled as the brand spells them, then the
+    /// slots filled with the brand's names.
     fn as_built(bytes: Vec<u8>) -> Vec<u8> {
         let name = k2_client::brand::CLI_NAME;
         let text = String::from_utf8(bytes).expect("a page is UTF-8");
@@ -336,6 +337,7 @@ mod tests {
         } else {
             brand_text::rewrite(&text, brand_text::SOURCE_NAME, name, verbs())
         };
+        let text = brand_text::rename_prose(&text, &brand_text::Prose::of_this_build());
         brand_text::fill(&text, &this_brand()).into_bytes()
     }
 
@@ -535,8 +537,23 @@ mod tests {
                 _ => panic!("{}: {line:?}", path.display()),
             }
         }
-        let embedded: Vec<(u8, &str, &str)> =
-            CAPTURED.iter().map(|c| (c.code, c.out, c.err)).collect();
+        // Each page as this build embeds it: our names in its prose as the
+        // brand spells them (the text itself in the default brand).
+        let prose = brand_text::Prose::of_this_build();
+        let pages: Vec<(u8, String, String)> = pages
+            .into_iter()
+            .map(|(code, out, err)| {
+                (
+                    code,
+                    brand_text::rename_prose_escaped(out, &prose),
+                    brand_text::rename_prose_escaped(err, &prose),
+                )
+            })
+            .collect();
+        let embedded: Vec<(u8, String, String)> = CAPTURED
+            .iter()
+            .map(|c| (c.code, c.out.to_string(), c.err.to_string()))
+            .collect();
         assert_eq!(pages, embedded, "a stale build of {}", path.display());
         forms.sort_by(|a, b| a.0.cmp(&b.0));
         assert_eq!(forms.len(), CAPTURED_FORMS.len(), "a stale build");

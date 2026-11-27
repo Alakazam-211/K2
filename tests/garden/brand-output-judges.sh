@@ -3,7 +3,10 @@
 # `k2 msg` fails judges a and b, a name out of its place fails judge c, a
 # keep pattern and a debt row let a line through, a stale debt row fails,
 # an unfilled {cli}, {product}, {company}, {login}, {contact_email} or
-# {repo} slot fails judge d with no way to allow it.
+# {repo} slot fails judge d with no way to allow it, and our product
+# names in prose (K2, K5, k2.dev, a k5.dev host the brand file doesn't
+# name, Kessel, Alakazam) fail judge f in a brand that isn't ours, unless
+# a reviewed allow row (for every brand, or for that brand) takes them out.
 # Text files only: no CLI, no daemon, no cargo.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -16,7 +19,7 @@ ok() { pass=$((pass + 1)); }
 die() { echo "FAIL: $*" >&2; exit 1; }
 
 keep="$T/keep.txt"
-printf '# test keep file\nkeep\t(?<![A-Za-z0-9_])\\.k2(?![A-Za-z0-9_])\tthe home folder\nkeep\t\\|k2(?![A-Za-z0-9_])\ta value in a list\n' > "$keep"
+printf '# test keep file\nkeep\t(?<![A-Za-z0-9_])\\.k2(?![A-Za-z0-9_])\tthe home folder\nkeep\t\\|k2(?![A-Za-z0-9_])\ta value in a list\nkeep\t(?<![A-Za-z0-9_])k[25]\\.dev(?![A-Za-z0-9_-])\tour zones (judge f reads them)\n' > "$keep"
 
 # run <name> <corpus text...>: the judges on a one-file corpus; sets rc,
 # out (stdout) and err (stderr).
@@ -27,14 +30,14 @@ run() {
     mkdir -p "$c"
     printf '%s\n' "$@" > "$c/form.out"
     rc=0
-    out="$(python3 "$J" --brand "$HERE/brand/xy" --keep "$keep" "$c" 2> "$T/err")" || rc=$?
+    out="$(python3 "$J" --brand "${BRAND:-$HERE/brand/xy}" --keep "$keep" --prose-allow "${PROSE:-$HERE/scripts/brand/prose-allow.txt}" "$c" 2> "$T/err")" || rc=$?
     err="$(cat "$T/err")"
 }
 hits() { printf '%s\n' "$err" | sed -n "s/^judge $1 ([^)]*): \([0-9]*\) hit(s)$/\1/p"; }
 
 run clean 'Run xy msg <addr> to send.' 'Globex Desk keeps your agents.' 'xy 0.46.17' 'Type `xy` alone.' 'See ~/.k2/inbox.'
 [ "$rc" = 0 ] || die "a clean corpus: rc $rc: $err"; ok
-case "$out" in *"the five judges pass on 1 files"*) ok ;; *) die "clean: $out" ;; esac
+case "$out" in *"the six judges pass on 1 files"*) ok ;; *) die "clean: $out" ;; esac
 
 run planted 'Run xy msg <addr>.' 'Run k2 msg k2 hi'
 [ "$rc" = 1 ] || die "a planted k2 msg passed: $err"; ok
@@ -79,15 +82,63 @@ run d-text 'Run xy app list {id}, {clients} and {products} for {cli_path}, {comp
 
 # Judge e: another brand's sign-in name (ours, K2 Connect) fails under xy;
 # xy's own (Globex Account) passes, and a debt row for e lets a line through.
+# (It says K2, so judge f fails it too.)
 run e 'Sign in with K2 Connect first.'
-[ "$rc" = 1 ] && [ "$(hits e)" = 1 ] && [ "$(hits a)" = 0 ] && [ "$(hits c)" = 0 ] || die "judge e on K2 Connect: $err"; ok
-case "$err" in *"FAILED (e)"*) ok ;; *) die "judge e's line: $err" ;; esac
-run e-own 'Sign in with Globex Account first.' 'K2 Connectors are not a name.'
+[ "$rc" = 1 ] && [ "$(hits e)" = 1 ] && [ "$(hits f)" = 1 ] && [ "$(hits a)" = 0 ] && [ "$(hits c)" = 0 ] || die "judge e on K2 Connect: $err"; ok
+case "$err" in *"FAILED (e, f)"*) ok ;; *) die "judge e's line: $err" ;; esac
+printf 'allow\tK2 Connectors\txy\ta test row\n' > "$T/prose-e"
+PROSE="$T/prose-e" run e-own 'Sign in with Globex Account first.' 'K2 Connectors are not a name.'
 [ "$rc" = 0 ] || die "xy's own sign-in name: $err"; ok
 printf 'debt\te\tSign in with K2 Connect first.\n' > "$T/keep-e"
+printf 'debt\tf\tSign in with K2 Connect first.\n' > "$T/prose-e2"
 c="$T/corpus-e2"; rm -rf "$c"; mkdir -p "$c"; printf 'Sign in with K2 Connect first.\n' > "$c/form.out"
-rc=0; python3 "$J" --brand "$HERE/brand/xy" --keep "$T/keep-e" "$c" >/dev/null 2>"$T/err" || rc=$?
+rc=0; python3 "$J" --brand "$HERE/brand/xy" --keep "$T/keep-e" --prose-allow "$T/prose-e2" "$c" >/dev/null 2>"$T/err" || rc=$?
 [ "$rc" = 0 ] || die "a debt row for judge e: $(cat "$T/err")"; ok
+
+# Judge f: our product names in prose fail in a brand that isn't ours, one
+# hit per line, judge f alone.
+for line in 'Globex Desk is built on K2.' "K2's agents" 'K2-hosted Apps' 'K5 keeps your agents.' 'the K5 Space' \
+    'boxes under acme.k2.dev' 'see k2.dev' 'write to me@k2.dev' 'our mail host mx.k5.dev' 'Ask Kessel.' \
+    'Write to Alakazam Labs.' 'the repo, github.com/Alakazam-211/K2' 'K2: yes'; do
+    run f "$line"
+    [ "$rc" = 1 ] && [ "$(hits f)" = 1 ] && [ "$(hits a)" = 0 ] && [ "$(hits b)" = 0 ] && [ "$(hits c)" = 0 ] || die "judge f on $line: $err"; ok
+    case "$err" in *"FAILED (f)"*) ok ;; *) die "judge f's line on $line: $err" ;; esac
+done
+# Names programs read are not prose, and the hosts xy's brand file names
+# (its [control] services and nameservers under k5.dev) are its own.
+run f-not-prose 'K2_TOKEN and $K2_HOME, ~/.k2/x, K2SO, X-K2-Brand, /opt/K2/bin, MK2, K2x' \
+    'relay.k5.dev, connect.k5.dev, cert.k5.dev, push.k5.dev, ns1.k5.dev and k5.dev'
+[ "$rc" = 0 ] || die "names programs read, xy's own hosts: $err"; ok
+# The repo's allow rows: our signed root helper's and Sew's release
+# addresses and a licence credit pass in every brand.
+run f-allowed \
+    "  curl -fsSL --proto '=https' --proto-redir '=https' https://github.com/Alakazam-211/K2/releases/download/v<version>/install-root-helper.sh | sudo bash" \
+    '         github.com/Alakazam-211/sew-releases into ~/.k2/cache/sew' \
+    '  source: https://github.com/Alakazam-211/stalwart/tree/v0.16.25 (NOTICE.md).'
+[ "$rc" = 0 ] || die "the repo's allow rows: $err"; ok
+# A row for another brand doesn't speak for xy; a row naming xy does.
+printf 'allow\t[Pp]owered by K2\tsomeone-else\ttheir choice\n' > "$T/prose-other"
+PROSE="$T/prose-other" run f-other 'Globex Desk, powered by K2'
+[ "$rc" = 1 ] && [ "$(hits f)" = 1 ] || die "another brand's allow row let xy through: $err"; ok
+printf 'allow\t[Pp]owered by K2\tsomeone-else,xy\tour choice\n' > "$T/prose-xy"
+PROSE="$T/prose-xy" run f-xy 'Globex Desk, powered by K2'
+[ "$rc" = 0 ] || die "xy's own allow row: $err"; ok
+# A debt row for f lets its line through; one that matches nothing fails.
+printf 'debt\tf\tAsk Kessel.\n' > "$T/prose-debt"
+PROSE="$T/prose-debt" run f-debt 'Ask Kessel.'
+[ "$rc" = 0 ] || die "a debt row for judge f: $err"; ok
+PROSE="$T/prose-debt" run f-stale 'Ask Globex.'
+[ "$rc" = 1 ] || die "a stale debt row for judge f passed: $err"; ok
+case "$err" in *"stale debt row"*"prose-debt"*"judge f: Ask Kessel."*) ok ;; *) die "f stale: $err" ;; esac
+# A bad allow row is refused.
+printf 'allow\tK2\n' > "$T/prose-bad"
+PROSE="$T/prose-bad" run f-bad 'Ask Globex.'
+[ "$rc" = 1 ] && printf '%s' "$err" | grep -q 'not an allow or debt row' || die "a bad allow row: $err"; ok
+# Our own brands say their own names: no judge f for k2.
+BRAND="$HERE/brand/k2" run f-ours 'K2 keeps your agents on k2.dev.'
+[ "$rc" = 0 ] || die "judge f ran for brand k2: $err"; ok
+case "$out" in *"the five judges pass"*) ok ;; *) die "brand k2: $out" ;; esac
+case "$err" in *"judge f"*) die "brand k2 lists judge f: $err" ;; *) ok ;; esac
 
 # A debt row lets its line through; a debt row that matches nothing fails.
 printf 'debt\tb\twhere k2 keeps it\n' >> "$keep"
@@ -116,6 +167,11 @@ rc=0; python3 "$J" --brand "$HERE/brand/xy" "$T/nope" >/dev/null 2>"$T/err" || r
 mkdir -p "$T/empty"
 rc=0; python3 "$J" --brand "$HERE/brand/xy" "$T/empty" >/dev/null 2>"$T/err" || rc=$?
 [ "$rc" = 1 ] && grep -q 'holds no files' "$T/err" || die "an empty corpus: $(cat "$T/err")"; ok
+
+# The repo's allow file reads, and its debt rows match the real corpus
+# only (here every one is stale, so the line is listed but not malformed).
+rc=0; python3 "$J" --brand "$HERE/brand/xy" "$T/corpus-clean" >/dev/null 2>"$T/err" || rc=$?
+grep -q 'not an allow or debt row' "$T/err" && die "the repo's allow file: $(cat "$T/err")"; ok
 
 # The repo's keep file reads (every row is a keep or a debt row).
 rc=0; python3 "$J" --brand "$HERE/brand/xy" "$T/corpus-clean" >/dev/null 2>"$T/err" || rc=$?

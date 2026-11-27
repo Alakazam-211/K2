@@ -124,11 +124,48 @@ and `", cli_name!(), " heartbeat schedule add` (repeating). Never your harness's
 (cron jobs, /loop, timers): those die with the session and your human can't see them. \
 ", product_name!(), "'s survive restarts and show in ", product_name!(), ".\n");
 
+/// The CLI reference skill's name, and its folder under `.k2/skills/`:
+/// the brand's command and `-cli` in a brand that isn't ours (`xy-cli` for
+/// the command `xy`); `k2-cli` in ours (k5's folder moves with the K5 home
+/// work, which also clears the old one). The workspace folder `.k2/` keeps
+/// its name in every brand: that is a data move, not a word.
+pub const CLI_SKILL: &str = if crate::brand::IS_OURS {
+    "k2-cli"
+} else {
+    concat!(cli_name!(), "-cli")
+};
+
+/// The skill's file, `<dot>/skills/<CLI_SKILL>/SKILL.md`.
+pub fn cli_skill_path(dot: &Path) -> PathBuf {
+    dot.join("skills").join(CLI_SKILL).join("SKILL.md")
+}
+
+/// `text` with the CLI skill named [`CLI_SKILL`]: the sources spell
+/// `k2-cli` (in a `concat!` const, so it can't take the brand's command);
+/// the same bytes in ours.
+fn with_cli_skill(text: std::borrow::Cow<'_, str>) -> std::borrow::Cow<'_, str> {
+    if CLI_SKILL == "k2-cli" {
+        return text;
+    }
+    std::borrow::Cow::Owned(text.replace("k2-cli", CLI_SKILL))
+}
+
 /// [`AGENTS_MD_TOOLING_SECTION`] for agents that type `cli`
 /// ([`crate::agent_cli`]): the same bytes for the brand's command; with
-/// `k5`, every command renamed and one line saying `k2` still works.
+/// `k5`, every command renamed and one line saying `k2` still works. In a
+/// brand that isn't ours the skill is [`CLI_SKILL`], and the line says
+/// that `.k2/` is the product's folder in this workspace (its name stays).
 pub fn agents_md_tooling_section_as(cli: &str) -> std::borrow::Cow<'static, str> {
-    crate::agent_cli::teach_doc_as(AGENTS_MD_TOOLING_SECTION, cli)
+    let text = with_cli_skill(crate::agent_cli::teach_doc_as(AGENTS_MD_TOOLING_SECTION, cli));
+    if crate::brand::IS_OURS {
+        return text;
+    }
+    let path = format!("`.k2/skills/{CLI_SKILL}/SKILL.md`");
+    std::borrow::Cow::Owned(text.replacen(
+        &path,
+        &format!("{path}; `.k2/` is {PRODUCT_NAME}'s folder in this workspace"),
+        1,
+    ))
 }
 
 pub fn compose_agents_md_public(project_path: &str) -> String {
@@ -419,11 +456,11 @@ pub fn sync_cli_name_teaching(project_path: &str) {
     recompose_agents_md(project_path);
     let dot = crate::workspace_dot_dir(project_path);
     let _ = refresh_skill_body(
-        &dot.join("skills/k2-cli/SKILL.md"),
-        "k2-cli",
+        &cli_skill_path(&dot),
+        CLI_SKILL,
         SKILL_VERSION_WORKSPACE,
         &k2_cli_skill_as(cli),
-        Some(K2_CLI_SKILL_FRONTMATTER),
+        Some(cli_skill_frontmatter().as_str()),
     );
     if permission_cards_on(project_path) {
         let _ = refresh_skill_body(
@@ -1072,6 +1109,11 @@ const K2_CLI_SKILL_FRONTMATTER: &str = concat!(
      Use it for remind me, reminder, alarm, follow up later, at <time>, every morning, schedule, cron"
 );
 
+/// [`K2_CLI_SKILL_FRONTMATTER`] with the skill's name, [`CLI_SKILL`].
+fn cli_skill_frontmatter() -> String {
+    with_cli_skill(std::borrow::Cow::Borrowed(K2_CLI_SKILL_FRONTMATTER)).into_owned()
+}
+
 /// The `k2-cli` skill's body for agents that type `cli`
 /// ([`crate::agent_cli`]): today's bytes for the brand's command; with
 /// `k5`, every command renamed and one line saying `k2` still works.
@@ -1081,13 +1123,13 @@ fn k2_cli_skill_as(cli: &str) -> String {
 
 fn ensure_compose_sidecar_skills(dot: &Path) {
     use crate::skills::version::{ensure_skill_up_to_date, SKILL_VERSION_CANONICAL_AGENT};
-    let cli = dot.join("skills/k2-cli/SKILL.md");
+    let cli = cli_skill_path(dot);
     let _ = ensure_skill_up_to_date(
         &cli,
-        "k2-cli",
+        CLI_SKILL,
         SKILL_VERSION_WORKSPACE,
         &k2_cli_skill_as(crate::agent_cli::name()),
-        Some(K2_CLI_SKILL_FRONTMATTER),
+        Some(cli_skill_frontmatter().as_str()),
     );
 
     let canon_skill = dot.join("skills/k2-canonical-agents/SKILL.md");

@@ -39,8 +39,10 @@
 #    never GitHub (scripts/brand/check-update-output.sh).
 # 4. A bite: the same corpus with `Run k2 msg k2 hi` planted fails judges a
 #    and b, with `XY` planted fails judge c, with an unfilled `{cli}` slot
-#    planted fails judge d (an unfilled `{company}` too), and with our sign-in
-#    name planted fails judge e. And collect-outputs with the token and the
+#    planted fails judge d (an unfilled `{company}` too), with our sign-in
+#    name planted fails judges e and f (it says K2), and with our product,
+#    zone and company in prose planted fails judge f (each on its own line,
+#    so every name is proved). And collect-outputs with the token and the
 #    port planted in ~/.k2 (not xy's own home) fails on the count.
 # 5. The k2.dev report (scripts/brand/k2dev-report.py, its classes in
 #    scripts/brand/k2dev-classes.tsv): every k2.dev string in the corpus,
@@ -193,7 +195,9 @@ step "the output judges"
 python3 scripts/brand/output-judges.py --brand brand/xy "$W/corpus"
 
 step "the bite: planted names fail the judges"
-for plant in 'Run k2 msg k2 hi' 'XY keeps your agents' 'Run {cli} app list' 'Sign in with K2 Connect' 'Tell {company} about it'; do
+for plant in 'Run k2 msg k2 hi' 'XY keeps your agents' 'Run {cli} app list' 'Sign in with K2 Connect' 'Tell {company} about it' \
+    'Globex Desk is built on K2.' 'Its boxes are named under acme.k2.dev' 'K5 keeps your agents' 'Ask Kessel' 'Write to Alakazam Labs' \
+    'Our nameservers are ns1.k5.dev and mx.k5.dev'; do
     rm -rf "$W/bite"
     cp -R "$W/corpus" "$W/bite"
     # sed reads all of sort's output: head would close the pipe early, and
@@ -205,7 +209,8 @@ for plant in 'Run k2 msg k2 hi' 'XY keeps your agents' 'Run {cli} app list' 'Sig
     case "$plant" in
         'Run k2'*) want="FAILED (a, b)" ;;
         'Run {cli}'*|'Tell {company}'*) want="FAILED (d)" ;;
-        'Sign in'*) want="FAILED (e)" ;;
+        'Sign in'*) want="FAILED (e, f)" ;;
+        'Globex'*|'Its boxes'*|'K5'*|'Ask'*|'Write'*|'Our nameservers'*) want="FAILED (f)" ;;
         *) want="FAILED (c)" ;;
     esac
     if [ "$rc" != 1 ] || ! grep -qF "$want" "$W/bite.err"; then

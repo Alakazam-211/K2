@@ -423,7 +423,7 @@ fn plan_tauri(folder: &Path, t: &Tauri, p: &mut Plan) -> Result<(), TemplateErro
             if !after.ends_with('\n') {
                 after.push('\n');
             }
-            after.push_str(text::COMPUTE_PRESET);
+            after.push_str(&text::compute_preset());
             p.files.push(FilePlan {
                 path: ".k2/compute.toml".into(),
                 action: Action::Edit,

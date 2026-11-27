@@ -373,7 +373,8 @@ fn conn_semaphore() -> &'static Arc<Semaphore> {
 pub async fn maybe_spawn(http_port: u16) -> Result<Option<u16>, String> {
     if k2_core::airgap::enabled() {
         log_debug!(
-            "[daemon/e2e] air-gap is on (K2_AIRGAP=1) — skipping maybe_spawn (no cert.k2.dev)"
+            "[daemon/e2e] air-gap is on (K2_AIRGAP=1) — skipping maybe_spawn (no {})",
+            k2_core::hosts::CERT_BROKER_URL
         );
         return Ok(None);
     }
@@ -475,9 +476,9 @@ async fn spawn_listener_with(
 
     log_debug!(
         "[daemon/e2e] {LOGIN_NAME} E2E TLS listener up on 127.0.0.1:{} \
-         (subdomain {}.k2.dev; decrypted → HTTP :{})",
+         ({}; decrypted → HTTP :{})",
         https_port,
-        subdomain,
+        k2_core::tunnel::names::this_primary_host(&subdomain),
         http_port
     );
 

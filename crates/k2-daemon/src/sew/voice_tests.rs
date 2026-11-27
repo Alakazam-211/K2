@@ -668,8 +668,8 @@ fn users_owner_invite_reset_role_revoke_go_to_sews_local_routes() {
     let t = t();
     standalone(&t);
     let env = t.env();
-    queue_mgmt(&t, "POST /mgmt/v1/local/setup-link", Ok(link_answer("rosson", "owner")));
-    let o = crate::sew::users::owner(&env, "rosson", Some("Rosson Long")).unwrap();
+    queue_mgmt(&t, "POST /mgmt/v1/local/setup-link", Ok(link_answer("acme", "owner")));
+    let o = crate::sew::users::owner(&env, "acme", Some("Zoe Acme")).unwrap();
     assert!(o["setupLink"]["url"].as_str().unwrap().contains("#token=sewpw_"));
     queue_mgmt(&t, "POST /mgmt/v1/local/users", Ok(link_answer("ana-maria", "admin")));
     let i = crate::sew::users::invite(&env, "Ana.Maria@Acme.dev", None, "admin", None).unwrap();
@@ -696,7 +696,7 @@ fn users_owner_invite_reset_role_revoke_go_to_sews_local_routes() {
         ]
     );
     let bodies: Vec<Value> = t.ops.mgmt_bodies.lock().unwrap().iter().map(|b| b.clone().unwrap()).collect();
-    assert_eq!(bodies[0], json!({"username": "rosson", "owner": true, "display_name": "Rosson Long"}));
+    assert_eq!(bodies[0], json!({"username": "acme", "owner": true, "display_name": "Zoe Acme"}));
     assert_eq!(bodies[1], json!({"username": "ana-maria", "display_name": "Ana.Maria", "install_role": "admin", "email": "ana.maria@acme.dev"}));
     assert_eq!(bodies[2], json!({"username": "bob"}));
     assert_eq!(bodies[3], json!({"username": "bob", "install_role": "admin"}));
@@ -730,7 +730,7 @@ fn users_refusals_map_and_bad_input_never_reaches_sew() {
         "POST /mgmt/v1/local/setup-link",
         Err(MgmtError::Status(409, r#"{"ok":false,"error":{"code":"conflict","hint":"x","details":{"reason":"owner_exists"}}}"#.into())),
     );
-    let f = crate::sew::users::owner(&env, "rosson", None).unwrap_err();
+    let f = crate::sew::users::owner(&env, "acme", None).unwrap_err();
     assert_eq!(f.code, "owner_exists");
     assert!(f.hint.contains("already has an owner"), "{}", f.hint);
     queue_mgmt(

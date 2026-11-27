@@ -1255,9 +1255,9 @@ mod tests {
 
     #[test]
     fn k2_dev_names_are_rejected() {
-        assert!(reject_k2_dev("rosson.k2.dev").is_err());
-        assert!(reject_k2_dev("rosson.k5.dev").is_err(), "k5.dev is ours too");
-        assert!(reject_k2_dev("mail.rosson.k5.dev").is_err());
+        assert!(reject_k2_dev("acme.k2.dev").is_err());
+        assert!(reject_k2_dev("acme.k5.dev").is_err(), "k5.dev is ours too");
+        assert!(reject_k2_dev("mail.acme.k5.dev").is_err());
         assert!(reject_k2_dev("mail.lumon.io").is_ok());
     }
 
@@ -1589,10 +1589,10 @@ mod tests {
         let err = issue_extra_name("autoconfig.example.org", &k2_hosted).expect_err("outside");
         assert!(err.contains("not a name under"), "{err}");
         let k2dev = DomainBinding {
-            apex: "rosson.k2.dev".into(),
+            apex: "acme.k2.dev".into(),
             ..k2_hosted
         };
-        let err = issue_extra_name("autoconfig.rosson.k2.dev", &k2dev).expect_err("k2.dev");
+        let err = issue_extra_name("autoconfig.acme.k2.dev", &k2dev).expect_err("k2.dev");
         assert!(err.contains("cert.k2.dev"), "{err}");
     }
 

@@ -1048,15 +1048,15 @@ mod app_web_root_location_tests {
     #[test]
     fn app_web_root_location_accepts_labels_and_rejects_everything_else() {
         assert_eq!(
-            app_web_root_location("rosson").as_deref(),
-            Some("https://rosson.app.k2.dev/")
+            app_web_root_location("acme").as_deref(),
+            Some("https://acme.app.k2.dev/")
         );
         assert_eq!(
             app_web_root_location("  Z3-Thon9 \n").as_deref(),
             Some("https://z3-thon9.app.k2.dev/")
         );
         for bad in [
-            "", "   ", "app", "APP", "www", "evil.example", "a/b", "a b", "rosson.k2.dev",
+            "", "   ", "app", "APP", "www", "evil.example", "a/b", "a b", "acme.k2.dev",
             "a_b", "a:1", "a@b", "ä",
         ] {
             assert_eq!(app_web_root_location(bad), None, "label {bad:?} must be refused");
@@ -8465,7 +8465,7 @@ async fn handle_one_request(
             .unwrap_or_else(|e| crate::cli_response::CliResponse::internal_error(format!("worker join: {e}")));
             super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
         }
-        // 0.46.0 App grace (Rosson's cross-over plan): warnings, clean mode,
+        // 0.46.0 App grace (the cross-over plan): warnings, clean mode,
         // App keys, held requests. Not behind the preview flag: they serve
         // every published --cmd service. Caller rules live in the handler.
         p if crate::apps::grace::is_route(p) => {
@@ -11503,7 +11503,7 @@ async fn handle_one_request(
         //   • the OWNER token is presented (ALWAYS allowed, 1a parity), OR
         //   • a live connect-user session with role >= Member.
         // The per-agent "Let agents on other servers message this agent"
-        // switch does NOT apply here (Rosson 2026-10-16: it covers
+        // switch does NOT apply here (it covers
         // federated agents only). Anything else → drain-then-403.
         //
         // The if-!is_post guard is enforced by the top-level 405 gate
@@ -15306,7 +15306,7 @@ async fn handle_one_request(
             // pass reads `thread/latest` for its own rooms (the handler
             // checks each addr's room and thread:read, like `GET /cli/thread`).
             // prd-daemon-activity-and-thread-working-v1 TW9: the Thread
-            // strip's catch-up. 0.46.3 (Rosson 2026-10-21): an App pass
+            // strip's catch-up. 0.46.3: an App pass
             // reads the counts-only guest projection of its room's pinned
             // Chat turn (`thread.activity`); the handler checks the room,
             // `thread:read` AND `activity:read` there. Never the owner body.
@@ -16039,7 +16039,7 @@ async fn handle_one_request(
                 super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
                 return DispatchOutcome::Done;
             }
-            // 0.46.2 (Rosson 2026-10-18): an agent passport reads only the
+            // 0.46.2: an agent passport reads only the
             // chats of projects its workspace is a member of.
             let caller = crate::sidecar_routes::caller_from_tcp(
                 p,

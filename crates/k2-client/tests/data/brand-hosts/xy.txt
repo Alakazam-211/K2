@@ -5,9 +5,9 @@ hosts.ZONES	k2.dev,k5.dev,box.desk.example.invalid,app.desk.example.invalid
 hosts.PRIMARY_ZONE	box.desk.example.invalid
 hosts.ZONE	box.desk.example.invalid
 hosts.ZONE_SUFFIX	.box.desk.example.invalid
-hosts.box_host(alex)	alex.box.desk.example.invalid
+hosts.box_host(acme)	acme.box.desk.example.invalid
 hosts.WEB_APP_HOST_SUFFIX	.app.desk.example.invalid
-app host: alex + hosts.WEB_APP_HOST_SUFFIX	alex.app.desk.example.invalid
+app host: acme + hosts.WEB_APP_HOST_SUFFIX	acme.app.desk.example.invalid
 hosts.RELAY_HOST	relay.k5.dev
 hosts.RELAY_LIST_URL	https://k5.dev/api/tunnel/relays
 hosts.CONNECT_BASE	https://connect.k5.dev
@@ -29,9 +29,9 @@ k2_brand.links.FEEDBACK	(none)
 hosts.APP_ZONE	app.desk.example.invalid
 hosts.PLATFORM_ZONE	(none)
 hosts.NAMESERVERS	ns1.k5.dev,ns2.k5.dev
-hosts.app_host(alex)	alex.app.desk.example.invalid
-hosts.turn_host(alex)	turn-alex.box.desk.example.invalid
-hosts.voice_host(alex)	voice.alex.box.desk.example.invalid
+hosts.app_host(acme)	acme.app.desk.example.invalid
+hosts.turn_host(acme)	turn-acme.box.desk.example.invalid
+hosts.voice_host(acme)	voice.acme.box.desk.example.invalid
 brand.RELEASE_DOWNLOAD_BASE	https://updates.example.invalid/download
 brand.release_file_url(<version>, k2-app-engine-linux-x86_64)	https://updates.example.invalid/download/v<version>/k2-app-engine-linux-x86_64
 brand.release_file_url(<version>, install-root-helper.sh)	https://updates.example.invalid/download/v<version>/install-root-helper.sh

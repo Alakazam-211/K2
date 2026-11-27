@@ -262,13 +262,13 @@ mod tests {
 
     #[test]
     fn ticket_urls_must_be_the_ticket_host_over_https() {
-        assert!(ticket_url_ok("https://rosson.k2.dev", "rosson"));
-        assert!(ticket_url_ok("https://Rosson.k2.dev/", "rosson"));
+        assert!(ticket_url_ok("https://acme.k2.dev", "acme"));
+        assert!(ticket_url_ok("https://Acme.k2.dev/", "acme"));
         assert!(ticket_url_ok("https://box.example.com:443", "box.example.com"));
-        assert!(!ticket_url_ok("http://rosson.k2.dev", "rosson"));
-        assert!(!ticket_url_ok("https://evil.k2.dev", "rosson"));
-        assert!(!ticket_url_ok("https://rosson.k2.dev.evil.com", "rosson"));
-        assert!(!ticket_url_ok("https://x@rosson.k2.dev", "rosson"));
-        assert!(!ticket_url_ok("https://192.168.1.5:38471", "rosson"));
+        assert!(!ticket_url_ok("http://acme.k2.dev", "acme"));
+        assert!(!ticket_url_ok("https://evil.k2.dev", "acme"));
+        assert!(!ticket_url_ok("https://acme.k2.dev.evil.com", "acme"));
+        assert!(!ticket_url_ok("https://x@acme.k2.dev", "acme"));
+        assert!(!ticket_url_ok("https://192.168.1.5:38471", "acme"));
     }
 }

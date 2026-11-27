@@ -1982,7 +1982,7 @@ pub(crate) fn handle_for_workspace_in_roster_body(body: &str, workspace_id: &str
 }
 
 /// `h` lowercased, with a doubled zone collapsed and then this brand's box
-/// zone (`suffix`, with its dot) taken off once: `rpm` for `rpm.<zone>`. A
+/// zone (`suffix`, with its dot) taken off once: `box1` for `box1.<zone>`. A
 /// host under any other zone keeps its full form, so a label in this
 /// brand's zone never matches a name of another brand's (or k2.dev's).
 fn bare_host_in(h: &str, suffix: &str) -> String {

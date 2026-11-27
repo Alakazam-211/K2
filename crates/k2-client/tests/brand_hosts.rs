@@ -26,7 +26,7 @@ use std::path::PathBuf;
 use k2_client::{brand, hosts};
 
 /// The sample label the derived hosts are built for.
-const LABEL: &str = "alex";
+const LABEL: &str = "acme";
 
 /// The version and the release files the release URLs are built for: the
 /// App engine, the root helper's installer and a compute node.

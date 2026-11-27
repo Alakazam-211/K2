@@ -1867,15 +1867,15 @@ mod tests {
     /// in the list and whatever the primary is. Its own zone alone is taken.
     #[test]
     fn brand_rule_a_partner_refuses_any_names_entry_outside_its_zone() {
-        let own = entry(TENANT, &format!("alex.{TENANT}"));
+        let own = entry(TENANT, &format!("acme.{TENANT}"));
         let foreign = [
-            ("k2.dev", "alex.k2.dev"),
-            ("k5.dev", "alex.k5.dev"),
-            ("app.desk.example.invalid", "alex.app.desk.example.invalid"),
-            ("desk.example.invalid", "alex.desk.example.invalid"),
-            ("eu.box.desk.example.invalid", "alex.eu.box.desk.example.invalid"),
-            ("box.desk.example.invalid.k2.dev", "alex.box.desk.example.invalid.k2.dev"),
-            ("partner.example", "alex.partner.example"),
+            ("k2.dev", "acme.k2.dev"),
+            ("k5.dev", "acme.k5.dev"),
+            ("app.desk.example.invalid", "acme.app.desk.example.invalid"),
+            ("desk.example.invalid", "acme.desk.example.invalid"),
+            ("eu.box.desk.example.invalid", "acme.eu.box.desk.example.invalid"),
+            ("box.desk.example.invalid.k2.dev", "acme.box.desk.example.invalid.k2.dev"),
+            ("partner.example", "acme.partner.example"),
         ];
         for (zone, fqdn) in foreign {
             let other = entry(zone, fqdn);
@@ -1892,10 +1892,10 @@ mod tests {
             }
         }
         let (n, dropped) = active(parse_for(&wire(&ok_body(4, TENANT, &[own])), Some(TENANT)));
-        assert_eq!(n.primary().fqdn, format!("alex.{TENANT}"));
+        assert_eq!(n.primary().fqdn, format!("acme.{TENANT}"));
         assert!(dropped.is_empty(), "{dropped:?}");
         // Ours take any zone: K2 Web's multi-zone names.
-        let both = [entry("k2.dev", "alex.k2.dev"), entry("partner.example", "alex.partner.example")];
+        let both = [entry("k2.dev", "acme.k2.dev"), entry("partner.example", "acme.partner.example")];
         let (n, _) = active(parse_for(&wire(&ok_body(5, "partner.example", &both)), None));
         assert_eq!(n.entries.len(), 2);
     }
@@ -1909,7 +1909,7 @@ mod tests {
         let ours = crate::brand::IS_OURS;
         assert_eq!(TENANT_ZONE, if ours { None } else { Some(crate::hosts::PRIMARY_ZONE) });
         assert_eq!(TENANT_ZONE.is_none(), crate::hosts::PLATFORM_ZONE.is_some());
-        let body = ok_body(9, "k2.dev", &[entry("k2.dev", "alex.k2.dev")]);
+        let body = ok_body(9, "k2.dev", &[entry("k2.dev", "acme.k2.dev")]);
         match parse(&wire(&body)) {
             NamesAnswer::Usable { .. } if ours => {}
             NamesAnswer::Malformed(why) if !ours => {

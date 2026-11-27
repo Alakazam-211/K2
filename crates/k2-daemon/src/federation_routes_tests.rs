@@ -12,7 +12,7 @@ fn remote_offer(sub: &str, base: &str) -> (k2_core::federation::pairing_v2::Offe
     let peer_key = rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap();
     let offer = k2_core::federation::pairing_v2::init(
         &peer_key.public_key_pem(),
-        "rosson@laptop",
+        "acme@laptop",
         sub,
         base,
         chrono::Utc::now(),
@@ -88,8 +88,8 @@ fn pair_v2_respond_then_verify_then_owner_confirm_promotes_to_trusted() {
         let peer_key = rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap();
         let offer = k2_core::federation::pairing_v2::init(
             &peer_key.public_key_pem(),
-            "rosson@laptop",
-            "rosson",
+            "acme@laptop",
+            "acme",
             "",
             chrono::Utc::now(),
         )
@@ -402,7 +402,7 @@ fn upgrade_master_opted_in_workspace_keeps_effective_switch() {
             "0",
         )
         .expect("connections off");
-        // The master is ON (as on Rosson's server); the column stays 0.
+        // The master is ON (as on a hosted server); the column stays 0.
         k2_core::app_settings::update(serde_json::json!({ "allowRemoteInstruct": true }))
             .expect("master on");
         assert!(!k2_core::workspace::settings::get_allow_remote_instruct(&ws_path));
@@ -2230,7 +2230,7 @@ fn peers_lists_pinned_peers() {
         let key = peer_key();
         let mut store = PeerStore::default();
         let fp = store.upsert(
-            FederationPeer::pin("teammate", "rosson", key.public_key_pem()).unwrap(),
+            FederationPeer::pin("teammate", "acme", key.public_key_pem()).unwrap(),
         );
         store.set_trust(&fp, PeerTrust::Trusted);
         store.grant(&fp, k2_core::federation::CAP_ROSTER);
@@ -2244,7 +2244,7 @@ fn peers_lists_pinned_peers() {
             .iter()
             .find(|p| p["fingerprint"] == fp)
             .expect("pinned peer must be listed");
-        assert_eq!(p["subdomain"], "rosson");
+        assert_eq!(p["subdomain"], "acme");
         assert_eq!(p["trust"], "trusted");
         // Secrets are NOT exposed.
         assert!(p.get("public_key_pem").is_none(), "must not leak the pinned key");
@@ -2879,7 +2879,7 @@ fn peer_base_url_airgap_never_concatenates_k2_dev() {
     with_temp_home(|| {
         let _env = AirgapEnv::set(Some("1"));
         let _inbound_base = k2_core::test_env::EnvVar::remove("K2_FEDERATION_INBOUND_BASE");
-        let url = peer_base_url_from("rpm", "");
+        let url = peer_base_url_from("box1", "");
         assert!(
             !url.contains("k2.dev"),
             "air-gap peer_base_url must not append .k2.dev; got {url:?}"
@@ -2896,7 +2896,7 @@ fn peer_base_url_connect_unchanged_when_not_airgap() {
     with_temp_home(|| {
         let _env = AirgapEnv::set(Some("0"));
         let _inbound_base = k2_core::test_env::EnvVar::remove("K2_FEDERATION_INBOUND_BASE");
-        assert_eq!(peer_base_url_from("rpm", ""), "https://rpm.k2.dev");
+        assert_eq!(peer_base_url_from("box1", ""), "https://box1.k2.dev");
     });
 }
 
@@ -3815,32 +3815,32 @@ async fn a7_remove_by_saved_name_or_bound_handle() {
 #[test]
 fn brand_rule_peer_match_reads_a_label_in_the_brand_zone_only() {
     let key = rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap();
-    let by_label = FederationPeer::pin("rpm", "rpm", key.public_key_pem()).unwrap();
+    let by_label = FederationPeer::pin("box1", "box1", key.public_key_pem()).unwrap();
     let partner = ".box.desk.example.invalid";
     for host in [
-        "rpm",
-        "rpm.box.desk.example.invalid",
-        "RPM.box.desk.example.invalid",
-        "rpm.box.desk.example.invalid.box.desk.example.invalid",
+        "box1",
+        "box1.box.desk.example.invalid",
+        "BOX1.box.desk.example.invalid",
+        "box1.box.desk.example.invalid.box.desk.example.invalid",
     ] {
         assert!(peer_matches_user_host_in(&by_label, host, partner), "{host}");
     }
     for host in [
-        "rpm.k2.dev",
-        "rpm.k5.dev",
-        "rpm.app.desk.example.invalid",
-        "rpm.example.com",
-        "rpmx.box.desk.example.invalid",
+        "box1.k2.dev",
+        "box1.k5.dev",
+        "box1.app.desk.example.invalid",
+        "box1.example.com",
+        "box1x.box.desk.example.invalid",
     ] {
         assert!(!peer_matches_user_host_in(&by_label, host, partner), "{host}");
     }
-    let mut by_host = FederationPeer::pin("teammate", "rpm.k2.dev", key.public_key_pem()).unwrap();
-    by_host.base_url = "https://rpm.k2.dev".to_string();
-    assert!(peer_matches_user_host_in(&by_host, "rpm.k2.dev", partner), "the full host the owner pinned");
-    assert!(!peer_matches_user_host_in(&by_host, "rpm.box.desk.example.invalid", partner));
+    let mut by_host = FederationPeer::pin("teammate", "box1.k2.dev", key.public_key_pem()).unwrap();
+    by_host.base_url = "https://box1.k2.dev".to_string();
+    assert!(peer_matches_user_host_in(&by_host, "box1.k2.dev", partner), "the full host the owner pinned");
+    assert!(!peer_matches_user_host_in(&by_host, "box1.box.desk.example.invalid", partner));
     // Ours: as before.
-    assert!(peer_matches_user_host_in(&by_label, "rpm.k2.dev", ".k2.dev"));
-    assert!(peer_matches_user_host_in(&by_label, "rpm.k2.dev.k2.dev", ".k2.dev"));
-    assert!(peer_matches_user_host_in(&by_label, "rpm", ".k2.dev"));
-    assert!(!peer_matches_user_host_in(&by_label, "rpm.box.desk.example.invalid", ".k2.dev"));
+    assert!(peer_matches_user_host_in(&by_label, "box1.k2.dev", ".k2.dev"));
+    assert!(peer_matches_user_host_in(&by_label, "box1.k2.dev.k2.dev", ".k2.dev"));
+    assert!(peer_matches_user_host_in(&by_label, "box1", ".k2.dev"));
+    assert!(!peer_matches_user_host_in(&by_label, "box1.box.desk.example.invalid", ".k2.dev"));
 }

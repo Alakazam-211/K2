@@ -662,7 +662,7 @@ pub fn random_nonce() -> String {
 mod tests {
     use super::*;
 
-    const SUB: &str = "rosson";
+    const SUB: &str = "acme";
 
     fn now() -> i64 {
         now_unix()
@@ -684,13 +684,13 @@ mod tests {
         let msg = signed_message(
             "POST",
             "/cli/auth/login",
-            "rosson",
+            "acme",
             1757700000,
             "00112233445566778899aabbccddeeff",
             "203.0.113.9",
             body,
         );
-        let expected = "k2-edge-v1\nPOST\n/cli/auth/login\nrosson\n1757700000\n00112233445566778899aabbccddeeff\n203.0.113.9\n270bf84dcb14ea407cf5c7d0fc096be15a5ac43afff03775642c33f4ee944718";
+        let expected = "k2-edge-v1\nPOST\n/cli/auth/login\nacme\n1757700000\n00112233445566778899aabbccddeeff\n203.0.113.9\n270bf84dcb14ea407cf5c7d0fc096be15a5ac43afff03775642c33f4ee944718";
         assert_eq!(std::str::from_utf8(&msg).unwrap(), expected);
         assert!(!msg.ends_with(b"\n"), "no trailing newline");
         // Header shape.
@@ -698,7 +698,7 @@ mod tests {
         let h = s.header(
             "POST",
             "/cli/auth/login?x=1",
-            "rosson",
+            "acme",
             1757700000,
             "00112233445566778899aabbccddeeff",
             "203.0.113.9",
@@ -840,7 +840,7 @@ mod tests {
 
             // Good.
             let h = signer.header("POST", "/cli/auth/login", SUB, t, &random_nonce(), "203.0.113.9", body);
-            let att = verify(Some(&h), "POST", "/cli/auth/login", body, "Rosson", t).expect("good sig");
+            let att = verify(Some(&h), "POST", "/cli/auth/login", body, "Acme", t).expect("good sig");
             assert_eq!(att.kid, "k2-edge-test");
             assert_eq!(att.ip, "203.0.113.9");
 
@@ -1013,12 +1013,12 @@ mod tests {
         let edge = EdgeSigner::generate("xy-edge-app").unwrap();
         let (cp, ep) = (claim.public_key_b64(), edge.public_key_b64());
         let set = claim_key_set(&[("xy-claim-a", cp.as_str()), ("xy-edge-app", ep.as_str())], &[("xy-edge-app", ep.as_str())], BAKED_KEYS);
-        let body = br#"{"box":"alex.box.desk.example.invalid"}"#;
+        let body = br#"{"box":"acme.box.desk.example.invalid"}"#;
         let now = now_unix();
-        let h = edge.header("POST", "/cli/users/claim-first-owner", "alex", now, &random_nonce(), "-", body);
-        assert_eq!(verify_with_keys(Some(&h), "POST", "/cli/users/claim-first-owner", body, "alex", now, &set), Err(AttestError::UnknownKid));
-        let h = claim.header("POST", "/cli/users/claim-first-owner", "alex", now, &random_nonce(), "-", body);
-        assert_eq!(verify_with_keys(Some(&h), "POST", "/cli/users/claim-first-owner", body, "alex", now, &set).map(|a| a.kid), Ok("xy-claim-a".to_string()));
+        let h = edge.header("POST", "/cli/users/claim-first-owner", "acme", now, &random_nonce(), "-", body);
+        assert_eq!(verify_with_keys(Some(&h), "POST", "/cli/users/claim-first-owner", body, "acme", now, &set), Err(AttestError::UnknownKid));
+        let h = claim.header("POST", "/cli/users/claim-first-owner", "acme", now, &random_nonce(), "-", body);
+        assert_eq!(verify_with_keys(Some(&h), "POST", "/cli/users/claim-first-owner", body, "acme", now, &set).map(|a| a.kid), Ok("xy-claim-a".to_string()));
     }
 
     /// The brand file's reader refuses our dashboard's keys as claim keys

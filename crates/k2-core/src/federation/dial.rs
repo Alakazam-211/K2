@@ -124,7 +124,7 @@ pub fn is_ts_net_host(host: &str) -> bool {
 /// One of the Connect zones, or a name under one: every zone of ours
 /// (`hosts::ZONES`: k2.dev, k5.dev and this brand's own zones). Only
 /// air-gap asks, to REFUSE such a host, so a longer list fails closed. A
-/// port is not part of the name (`http://alex.k2.dev:38471` is under it).
+/// port is not part of the name (`http://acme.k2.dev:38471` is under it).
 pub fn is_connect_zone_host(host: &str) -> bool {
     let hp = host_port(host).to_ascii_lowercase();
     let h = match hp.rsplit_once(':') {
@@ -134,7 +134,7 @@ pub fn is_connect_zone_host(host: &str) -> bool {
     crate::hosts::in_zone(h)
 }
 
-/// Bare Connect routing label: no dot, no colon, not a URL (e.g. `"rpm"`).
+/// Bare Connect routing label: no dot, no colon, not a URL (e.g. `"box1"`).
 pub fn is_connect_subdomain_label(hint: &str) -> bool {
     let h = hint.trim();
     if h.is_empty() || is_absolute_http_url(h) {
@@ -433,7 +433,7 @@ mod tests {
             host_port("http://192.168.1.50:38471/cli/x"),
             "192.168.1.50:38471"
         );
-        assert_eq!(host_port("https://rpm.k2.dev"), "rpm.k2.dev");
+        assert_eq!(host_port("https://box1.k2.dev"), "box1.k2.dev");
         assert_eq!(host_port("box.ts.net"), "box.ts.net");
     }
 
@@ -450,7 +450,7 @@ mod tests {
         assert!(is_connect_zone_host("https://Foo.K2.dev:443/x"));
         assert!(!is_connect_zone_host("192.168.1.50:38471"));
         assert!(!is_connect_zone_host("foo.k2.dev.example.com"));
-        assert!(is_connect_subdomain_label("rpm"));
+        assert!(is_connect_subdomain_label("box1"));
         assert!(!is_connect_subdomain_label("192.168.1.50:38471"));
         assert!(!is_connect_subdomain_label("http://x"));
         assert!(is_loopback_host("127.0.0.1:38471"));
@@ -464,7 +464,7 @@ mod tests {
         let err = assert_lan_http("https://192.168.1.50:38471").expect_err("https lan");
         assert!(err.contains("HTTP"), "got {err}");
         assert_lan_http("http://192.168.1.50:38471").expect("http lan ok");
-        assert_lan_http("https://rpm.k2.dev").expect("connect https ok");
+        assert_lan_http("https://box1.k2.dev").expect("connect https ok");
     }
 
     #[cfg(not(feature = "airgap"))]
@@ -472,13 +472,13 @@ mod tests {
     fn resolve_connect_appends_zone_when_not_airgap() {
         let _lock = HOME_LOCK.lock();
         let _env = AirgapEnv::set(Some("0"));
-        assert_eq!(resolve_peer_base_url("rpm", ""), format!("https://{}", crate::hosts::box_host("rpm")));
+        assert_eq!(resolve_peer_base_url("box1", ""), format!("https://{}", crate::hosts::box_host("box1")));
         assert_eq!(
-            resolve_peer_base_url(&crate::hosts::box_host("rpm"), ""),
-            format!("https://{}", crate::hosts::box_host("rpm"))
+            resolve_peer_base_url(&crate::hosts::box_host("box1"), ""),
+            format!("https://{}", crate::hosts::box_host("box1"))
         );
         if crate::brand::BRAND_ID == "k2" {
-            assert_eq!(resolve_peer_base_url("rpm", ""), "https://rpm.k2.dev");
+            assert_eq!(resolve_peer_base_url("box1", ""), "https://box1.k2.dev");
         }
     }
 
@@ -492,12 +492,12 @@ mod tests {
         let _lock = HOME_LOCK.lock();
         let _env = AirgapEnv::set(Some("0"));
         let zone = crate::hosts::ZONE;
-        assert_eq!(resolve_peer_base_url("alex", ""), format!("https://alex.{zone}"));
-        assert_eq!(resolve_peer_base_url(" Alex ", ""), format!("https://alex.{zone}"));
+        assert_eq!(resolve_peer_base_url("acme", ""), format!("https://acme.{zone}"));
+        assert_eq!(resolve_peer_base_url(" Acme ", ""), format!("https://acme.{zone}"));
         for full in [
-            "alex.k2.dev",
-            "alex.k5.dev",
-            "alex.box.desk.example.invalid",
+            "acme.k2.dev",
+            "acme.k5.dev",
+            "acme.box.desk.example.invalid",
             "peer.example.com",
             "box.ts.net",
             "peer.example.com:8443",
@@ -505,8 +505,8 @@ mod tests {
             assert_eq!(resolve_peer_base_url(full, ""), format!("https://{full}"), "{full}");
         }
         assert_eq!(
-            resolve_peer_base_url(&format!("alex.{zone}.{zone}"), ""),
-            format!("https://alex.{zone}"),
+            resolve_peer_base_url(&format!("acme.{zone}.{zone}"), ""),
+            format!("https://acme.{zone}"),
             "a doubled zone is collapsed, as before"
         );
         assert_eq!(resolve_peer_base_url("", ""), "");
@@ -542,7 +542,7 @@ mod tests {
     fn airgap_never_concatenates_k2_dev() {
         let _lock = HOME_LOCK.lock();
         let _env = AirgapEnv::set(Some("1"));
-        let url = resolve_peer_base_url("rpm", "");
+        let url = resolve_peer_base_url("box1", "");
         assert!(
             !url.contains("k2.dev"),
             "air-gap must not append .k2.dev; got {url:?}"
@@ -554,7 +554,7 @@ mod tests {
         let lan = resolve_peer_base_url("192.168.1.50:38471", "");
         assert_eq!(lan, "http://192.168.1.50:38471");
         assert!(!lan.contains("k2.dev"));
-        let stored = resolve_peer_base_url("rpm", "http://192.168.1.50:38471");
+        let stored = resolve_peer_base_url("box1", "http://192.168.1.50:38471");
         assert_eq!(stored, "http://192.168.1.50:38471");
         assert!(!stored.contains("k2.dev"));
     }
@@ -582,12 +582,12 @@ mod tests {
         let _lock = HOME_LOCK.lock();
         let _env = AirgapEnv::set(Some("1"));
         for zone in crate::hosts::ZONES {
-            for url in [format!("https://alex.{zone}"), format!("http://alex.{zone}:38471")] {
+            for url in [format!("https://acme.{zone}"), format!("http://acme.{zone}:38471")] {
                 assert_eq!(assert_may_dial(&url), Err(AIRGAP_CONNECT_REFUSE.to_string()), "{url}");
             }
-            assert_eq!(resolve_peer_base_url(&format!("alex.{zone}"), ""), "", "{zone}");
+            assert_eq!(resolve_peer_base_url(&format!("acme.{zone}"), ""), "", "{zone}");
         }
-        assert_eq!(resolve_peer_base_url("alex", ""), "");
+        assert_eq!(resolve_peer_base_url("acme", ""), "");
     }
 
     #[test]

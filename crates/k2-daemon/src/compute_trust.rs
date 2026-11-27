@@ -8,7 +8,7 @@
 //! (`/cli/federation/compute-seat`) is its own route, authenticated by the
 //! signed federation envelope like the vault handoff.
 //!
-//! **Who decides (interim decisions, pending Rosson; vs-live §6 items 2, 3):**
+//! **Who decides (interim decisions, pending the owner; vs-live §6 items 2, 3):**
 //! - The node-roster key is a vault engine key (`compute/node-roster`,
 //!   Ed25519). The daemon signs with it only after a **person** approved
 //!   the change: the owner or an Admin login, with a fresh vault confirm

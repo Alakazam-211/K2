@@ -899,7 +899,7 @@ mod tests {
         if !ours {
             with_temp_home(|| {
                 let (url, seen) = spawn_mock_broker("HTTP/1.1 200 OK", "{}");
-                let err = with_broker_url_ret(&url, || provision_via_broker("alex")).expect_err("no legacy cert");
+                let err = with_broker_url_ret(&url, || provision_via_broker("myserver")).expect_err("no legacy cert");
                 assert_eq!(err.code(), NO_PLATFORM_ZONE);
                 assert!(seen.recv_timeout(Duration::from_millis(500)).is_err(), "the broker was asked");
                 assert!(!super::super::tls::key_path().exists(), "no key was made");

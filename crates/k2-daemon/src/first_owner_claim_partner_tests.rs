@@ -10,8 +10,8 @@ use k2_core::tunnel::names::{NameEntry, Names};
 
 /// The stand-in partner box zone (brand/xy's) and the box in it.
 const ZONE: &str = "box.desk.example.invalid";
-const BOX: &str = "alex.box.desk.example.invalid";
-const BODY: &[u8] = br#"{"username":"alice","password":"claimed-pass-123","box":"alex.box.desk.example.invalid","account":"acct-7"}"#;
+const BOX: &str = "acme.box.desk.example.invalid";
+const BODY: &[u8] = br#"{"username":"alice","password":"claimed-pass-123","box":"acme.box.desk.example.invalid","account":"acct-7"}"#;
 
 fn names(zone: &str, fqdn: &str) -> Names {
     Names {
@@ -28,7 +28,7 @@ fn setup() -> (EdgeSigner, EdgeSigner, PartnerDoor) {
     let edge = EdgeSigner::generate("xy-edge-unit").expect("key");
     let (cp, ep) = (claim.public_key_b64(), edge.public_key_b64());
     let keys = claim_key_set(&[(claim.kid(), cp.as_str())], &[(edge.kid(), ep.as_str())], BAKED_KEYS);
-    let door = PartnerDoor { keys, names: Some(names(ZONE, BOX)), subdomain: "alex".to_string() };
+    let door = PartnerDoor { keys, names: Some(names(ZONE, BOX)), subdomain: "acme".to_string() };
     (claim, edge, door)
 }
 
@@ -46,15 +46,15 @@ fn try_door(door: &PartnerDoor, header: Option<&str>, body: &[u8]) -> Result<Str
 #[test]
 fn brand_rule_a_partner_claim_is_admitted_only_on_the_tunnel_with_the_marker() {
     let (claim, _, door) = setup();
-    assert_eq!(try_door(&door, Some(&sign(&claim, "alex", BODY)), BODY), Ok("xy-claim-unit".to_string()));
+    assert_eq!(try_door(&door, Some(&sign(&claim, "acme", BODY)), BODY), Ok("xy-claim-unit".to_string()));
     for ingress in [Ingress::Loopback, Ingress::Lan, Ingress::App] {
-        let got = admit_partner(ingress, true, Ok(()), &door, ZONE, Some(&sign(&claim, "alex", BODY)), PATH, BODY, k2_core::edge_attest::now_unix());
+        let got = admit_partner(ingress, true, Ok(()), &door, ZONE, Some(&sign(&claim, "acme", BODY)), PATH, BODY, k2_core::edge_attest::now_unix());
         assert_eq!(got.map(|a| a.kid), Err("off_tunnel".to_string()), "{ingress:?}");
     }
-    let got = admit_partner(Ingress::TUNNEL_UPSTREAM, false, Ok(()), &door, ZONE, Some(&sign(&claim, "alex", BODY)), PATH, BODY, k2_core::edge_attest::now_unix());
+    let got = admit_partner(Ingress::TUNNEL_UPSTREAM, false, Ok(()), &door, ZONE, Some(&sign(&claim, "acme", BODY)), PATH, BODY, k2_core::edge_attest::now_unix());
     assert_eq!(got.map(|a| a.kid), Err("not_post".to_string()));
     for reason in ["no_marker", "marker_owner", "marker_mode"] {
-        let got = admit_partner(Ingress::TUNNEL_UPSTREAM, true, Err(reason), &door, ZONE, Some(&sign(&claim, "alex", BODY)), PATH, BODY, k2_core::edge_attest::now_unix());
+        let got = admit_partner(Ingress::TUNNEL_UPSTREAM, true, Err(reason), &door, ZONE, Some(&sign(&claim, "acme", BODY)), PATH, BODY, k2_core::edge_attest::now_unix());
         assert_eq!(got.map(|a| a.kid), Err(reason.to_string()));
     }
 }
@@ -65,15 +65,15 @@ fn brand_rule_a_partner_claim_is_admitted_only_on_the_tunnel_with_the_marker() {
 #[test]
 fn brand_rule_a_partner_claim_needs_claim_keys_and_the_box_s_own_name() {
     let (claim, _, door) = setup();
-    let h = || sign(&claim, "alex", BODY);
+    let h = || sign(&claim, "acme", BODY);
     let no_keys = PartnerDoor { keys: Default::default(), ..setup().2 };
     assert_eq!(try_door(&no_keys, Some(&h()), BODY), Err("no_claim_keys".to_string()));
-    let no_names = PartnerDoor { names: None, keys: door.keys.clone(), subdomain: "alex".into() };
+    let no_names = PartnerDoor { names: None, keys: door.keys.clone(), subdomain: "acme".into() };
     assert_eq!(try_door(&no_names, Some(&h()), BODY), Err("no_names".to_string()));
     for (zone, fqdn, sub, want) in [
-        ("k2.dev", "alex.k2.dev", "alex", "wrong_zone"),
-        ("box.other.example.invalid", "alex.box.other.example.invalid", "alex", "wrong_zone"),
-        (ZONE, "x.alex.box.desk.example.invalid", "alex", "wrong_label"),
+        ("k2.dev", "acme.k2.dev", "acme", "wrong_zone"),
+        ("box.other.example.invalid", "acme.box.other.example.invalid", "acme", "wrong_zone"),
+        (ZONE, "x.acme.box.desk.example.invalid", "acme", "wrong_label"),
         (ZONE, BOX, "bob", "wrong_label"),
         (ZONE, BOX, "", "wrong_label"),
     ] {
@@ -88,13 +88,13 @@ fn brand_rule_a_partner_claim_needs_claim_keys_and_the_box_s_own_name() {
 #[test]
 fn brand_rule_a_partner_claim_signed_by_the_sign_in_edge_key_is_refused() {
     let (claim, edge, door) = setup();
-    assert_eq!(try_door(&door, Some(&sign(&edge, "alex", BODY)), BODY), Err("bad_attest:unknown_kid".to_string()), "the sign-in edge key");
+    assert_eq!(try_door(&door, Some(&sign(&edge, "acme", BODY)), BODY), Err("bad_attest:unknown_kid".to_string()), "the sign-in edge key");
     let dash = EdgeSigner::generate("k2-edge-dash-2026-09").expect("key");
-    assert_eq!(try_door(&door, Some(&sign(&dash, "alex", BODY)), BODY), Err("bad_attest:unknown_kid".to_string()), "our dashboard's kid");
+    assert_eq!(try_door(&door, Some(&sign(&dash, "acme", BODY)), BODY), Err("bad_attest:unknown_kid".to_string()), "our dashboard's kid");
     assert_eq!(try_door(&door, None, BODY), Err("bad_attest:missing".to_string()));
     assert_eq!(try_door(&door, Some(&sign(&claim, "bob", BODY)), BODY), Err("bad_attest:bad_sig".to_string()), "signed for another label");
-    let other = br#"{"username":"mallory","password":"claimed-pass-123","box":"alex.box.desk.example.invalid"}"#;
-    assert_eq!(try_door(&door, Some(&sign(&claim, "alex", BODY)), other), Err("bad_attest:bad_sig".to_string()), "another body");
+    let other = br#"{"username":"mallory","password":"claimed-pass-123","box":"acme.box.desk.example.invalid"}"#;
+    assert_eq!(try_door(&door, Some(&sign(&claim, "acme", BODY)), other), Err("bad_attest:bad_sig".to_string()), "another body");
     // The same key under a sign-in edge kid is never a claim key either.
     let cp = claim.public_key_b64();
     let as_edge = claim_key_set(&[("xy-claim-unit", cp.as_str())], &[("xy-edge-unit", cp.as_str())], BAKED_KEYS);
@@ -111,17 +111,17 @@ fn brand_rule_a_partner_claim_names_its_box_in_full_once() {
     let (claim, _, door) = setup();
     let bodies: [(&[u8], &str); 9] = [
         (&br#"{"username":"alice","password":"claimed-pass-123"}"#[..], "wrong_box"),
-        (&br#"{"username":"alice","password":"claimed-pass-123","box":"alex.k2.dev"}"#[..], "wrong_box"),
-        (&br#"{"username":"alice","password":"claimed-pass-123","box":"Alex.box.desk.example.invalid"}"#[..], "wrong_box"),
-        (&br#"{"username":"alice","password":"claimed-pass-123","box":"alex.box.desk.example.invalid."}"#[..], "wrong_box"),
-        (&br#"{"username":"alice","password":"claimed-pass-123","box":["alex.box.desk.example.invalid"]}"#[..], "wrong_box"),
-        (&br#"{"username":"alice","password":"claimed-pass-123","box":"alex.box.desk.example.invalid","box":"alex.box.desk.example.invalid"}"#[..], "wrong_box"),
-        (&br#"{"username":"alice","box":"x.k2.dev","password":"claimed-pass-123","box":"alex.box.desk.example.invalid"}"#[..], "wrong_box"),
-        (&br#"["box","alex.box.desk.example.invalid"]"#[..], "wrong_box"),
-        (&br#"{"username":"alice","password":"claimed-pass-123","box":"alex.box.desk.example.invalid","opsUsername":"ops"}"#[..], "ops_not_offered"),
+        (&br#"{"username":"alice","password":"claimed-pass-123","box":"acme.k2.dev"}"#[..], "wrong_box"),
+        (&br#"{"username":"alice","password":"claimed-pass-123","box":"Acme.box.desk.example.invalid"}"#[..], "wrong_box"),
+        (&br#"{"username":"alice","password":"claimed-pass-123","box":"acme.box.desk.example.invalid."}"#[..], "wrong_box"),
+        (&br#"{"username":"alice","password":"claimed-pass-123","box":["acme.box.desk.example.invalid"]}"#[..], "wrong_box"),
+        (&br#"{"username":"alice","password":"claimed-pass-123","box":"acme.box.desk.example.invalid","box":"acme.box.desk.example.invalid"}"#[..], "wrong_box"),
+        (&br#"{"username":"alice","box":"x.k2.dev","password":"claimed-pass-123","box":"acme.box.desk.example.invalid"}"#[..], "wrong_box"),
+        (&br#"["box","acme.box.desk.example.invalid"]"#[..], "wrong_box"),
+        (&br#"{"username":"alice","password":"claimed-pass-123","box":"acme.box.desk.example.invalid","opsUsername":"ops"}"#[..], "ops_not_offered"),
     ];
     for (body, want) in bodies {
-        assert_eq!(try_door(&door, Some(&sign(&claim, "alex", body)), body), Err(want.to_string()), "{}", String::from_utf8_lossy(body));
+        assert_eq!(try_door(&door, Some(&sign(&claim, "acme", body)), body), Err(want.to_string()), "{}", String::from_utf8_lossy(body));
     }
     assert_eq!(object_once(br#"{"a":1,"b":{"a":2}}"#).map(|o| o.len()), Some(2), "a key once at the top is fine");
     assert_eq!(object_once(br#"{"a":1,"a":1}"#), None);
@@ -135,7 +135,7 @@ fn brand_rule_the_zone_binding_is_the_box_field_while_headers_are_v1() {
     assert_eq!(ZONE_BINDING, "v1 header + signed body box");
     assert_eq!(BOX_FIELD, "box");
     let claim = EdgeSigner::generate("xy-claim-unit").expect("key");
-    let v1 = sign(&claim, "alex", BODY);
+    let v1 = sign(&claim, "acme", BODY);
     assert!(v1.starts_with("v1;"), "{v1}");
     let v2 = v1.replacen("v1;", "v2;", 1);
     assert!(k2_core::edge_attest::parse_header(&v2).is_err(), "a v2 header is accepted now: replace the box field and stop v1 claims");
@@ -153,7 +153,7 @@ fn brand_rule_a_partner_claim_makes_the_first_owner_once() {
     assert_eq!(connect_users::role_for_user("alice"), Some(Role::Owner));
     let rec = connect_users::first_owner_claimed().expect("store").expect("the claim is recorded");
     assert!(rec.contains("user=alice") && rec.contains("account=acct-7"), "{rec}");
-    let again = br#"{"username":"bob","password":"claimed-pass-123","box":"alex.box.desk.example.invalid"}"#;
+    let again = br#"{"username":"bob","password":"claimed-pass-123","box":"acme.box.desk.example.invalid"}"#;
     assert_eq!(handle_partner(again, "edge:xy-claim-unit").status, "409 Conflict");
     assert!(connect_users::role_for_user("bob").is_none());
 }
@@ -166,7 +166,7 @@ fn brand_rule_a_partner_claim_makes_the_first_owner_once() {
 fn brand_rule_the_compiled_partner_door_takes_no_dashboard_signature() {
     let _home = k2_core::test_env::TempHome::new();
     k2_core::tunnel::names::reset_for_test();
-    let label = "alex";
+    let label = "acme";
     let cfg = serde_json::json!({ "token": "tok_claim", "subdomain": label });
     std::fs::write(k2_core::paths::k2_home().join("tunnel.json"), cfg.to_string()).expect("tunnel.json");
     let zone = k2_core::hosts::PRIMARY_ZONE;

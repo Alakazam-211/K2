@@ -5,9 +5,9 @@ hosts.ZONES	k2.dev,k5.dev
 hosts.PRIMARY_ZONE	k2.dev
 hosts.ZONE	k2.dev
 hosts.ZONE_SUFFIX	.k2.dev
-hosts.box_host(alex)	alex.k2.dev
+hosts.box_host(acme)	acme.k2.dev
 hosts.WEB_APP_HOST_SUFFIX	.app.k2.dev
-app host: alex + hosts.WEB_APP_HOST_SUFFIX	alex.app.k2.dev
+app host: acme + hosts.WEB_APP_HOST_SUFFIX	acme.app.k2.dev
 hosts.RELAY_HOST	relay.k2.dev
 hosts.RELAY_LIST_URL	https://k2.dev/api/tunnel/relays
 hosts.CONNECT_BASE	https://connect.k2.dev
@@ -29,9 +29,9 @@ k2_brand.links.FEEDBACK	https://feedback.akzm.k2.dev
 hosts.APP_ZONE	app.k2.dev
 hosts.PLATFORM_ZONE	k2.dev
 hosts.NAMESERVERS	ns1.k2.dev,ns2.k2.dev
-hosts.app_host(alex)	alex.app.k2.dev
-hosts.turn_host(alex)	turn-alex.k2.dev
-hosts.voice_host(alex)	voice.alex.k2.dev
+hosts.app_host(acme)	acme.app.k2.dev
+hosts.turn_host(acme)	turn-acme.k2.dev
+hosts.voice_host(acme)	voice.acme.k2.dev
 brand.RELEASE_DOWNLOAD_BASE	https://github.com/Alakazam-211/K2/releases/download
 brand.release_file_url(<version>, k2-app-engine-linux-x86_64)	https://github.com/Alakazam-211/K2/releases/download/v<version>/k2-app-engine-linux-x86_64
 brand.release_file_url(<version>, install-root-helper.sh)	https://github.com/Alakazam-211/K2/releases/download/v<version>/install-root-helper.sh

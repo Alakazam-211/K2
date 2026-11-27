@@ -337,11 +337,11 @@ fn no_tunnel_never_hits_control_plane() {
 #[test]
 fn run_refuses_label_owned_by_other_workspace_before_any_write() {
     let _home = crate::test_support::TempHome::new();
-    let cfg = serde_json::json!({ "token": "tok_test", "subdomain": "rosson", "e2e": true });
+    let cfg = serde_json::json!({ "token": "tok_test", "subdomain": "acme", "e2e": true });
     fs::write(k2_core::paths::k2_home_in(_home.path()).join("tunnel.json"), cfg.to_string()).unwrap();
     let mock = start_mock_cp(
         200,
-        r#"{"subdomains":[{"label":"rosson","primary":true,"connected":true,"tier":"pro"}]}"#,
+        r#"{"subdomains":[{"label":"acme","primary":true,"connected":true,"tier":"pro"}]}"#,
         "*",
     );
     let dir_a = _home.path().join("ws-own-a");
@@ -420,11 +420,11 @@ fn run_refuses_label_owned_by_other_workspace_before_any_write() {
 #[test]
 fn run_refuses_the_daemon_port_for_everyone() {
     let _home = crate::test_support::TempHome::new();
-    let cfg = serde_json::json!({ "token": "tok_test", "subdomain": "rosson", "e2e": true });
+    let cfg = serde_json::json!({ "token": "tok_test", "subdomain": "acme", "e2e": true });
     fs::write(k2_core::paths::k2_home_in(_home.path()).join("tunnel.json"), cfg.to_string()).unwrap();
     let mock = start_mock_cp(
         200,
-        r#"{"subdomains":[{"label":"rosson","primary":true,"connected":true,"tier":"pro"}]}"#,
+        r#"{"subdomains":[{"label":"acme","primary":true,"connected":true,"tier":"pro"}]}"#,
         "*",
     );
     let hold = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
@@ -466,7 +466,7 @@ fn run_refuses_the_daemon_port_for_everyone() {
             assert!(load_row(&project_id, &name).is_none(), "no row ({caller:?})");
         }
         let err = crate::label_owner::with_caller(caller.clone(), || {
-            attach_hostname(&project_id, &name, daemon_port, "tok_test", "rosson", false)
+            attach_hostname(&project_id, &name, daemon_port, "tok_test", "acme", false)
         })
         .expect_err("attach refuses the daemon port");
         assert!(err.contains("target_is_daemon"), "{caller:?}: {err}");
@@ -481,7 +481,7 @@ fn run_refuses_the_daemon_port_for_everyone() {
 #[test]
 fn an_agent_never_repoints_an_existing_label_its_workspace_doesnt_hold() {
     let _home = crate::test_support::TempHome::new();
-    let cfg = serde_json::json!({ "token": "tok_test", "subdomain": "rosson", "e2e": true });
+    let cfg = serde_json::json!({ "token": "tok_test", "subdomain": "acme", "e2e": true });
     fs::write(k2_core::paths::k2_home_in(_home.path()).join("tunnel.json"), cfg.to_string()).unwrap();
     let mock = start_mock_cp(409, r#"{"error":"label_taken"}"#, "*");
     let dir = _home.path().join("ws-taken");
@@ -494,14 +494,14 @@ fn an_agent_never_repoints_an_existing_label_its_workspace_doesnt_hold() {
     let handmade = unique("handmade");
     assert!(!subdomains::current().targets.contains_key(&handmade), "the cached map knows nothing of it");
     let err = crate::label_owner::with_caller(crate::label_owner::Caller::Agent, || {
-        attach_hostname(&project_id, &handmade, port, "tok_test", "rosson", false)
+        attach_hostname(&project_id, &handmade, port, "tok_test", "acme", false)
     })
     .expect_err("an agent never repoints a label nobody holds");
     assert!(err.starts_with(AGENT_LABEL_EXISTS), "{err}");
     assert_eq!(mock.hits.load(AtomOrd::SeqCst), 1, "the create only, never the repoint");
     // The owner goes on to the repoint (the mock refuses that too).
     let _ = crate::label_owner::with_caller(crate::label_owner::Caller::Manager { actor: "owner".into() }, || {
-        attach_hostname(&project_id, &handmade, port, "tok_test", "rosson", false)
+        attach_hostname(&project_id, &handmade, port, "tok_test", "acme", false)
     });
     assert_eq!(mock.hits.load(AtomOrd::SeqCst), 3, "the owner's create and repoint");
     // The agent's own workspace's label goes on to the repoint too.
@@ -512,7 +512,7 @@ fn an_agent_never_repoints_an_existing_label_its_workspace_doesnt_hold() {
         SubdomainWorkspace::claim(&conn, &mine, &project_id).expect("claim");
     }
     let _ = crate::label_owner::with_caller(crate::label_owner::Caller::Agent, || {
-        attach_hostname(&project_id, &mine, port, "tok_test", "rosson", false)
+        attach_hostname(&project_id, &mine, port, "tok_test", "acme", false)
     });
     assert_eq!(mock.hits.load(AtomOrd::SeqCst), 5, "its own label: create and repoint");
 }
@@ -522,7 +522,7 @@ fn an_agent_never_repoints_an_existing_label_its_workspace_doesnt_hold() {
 #[test]
 fn rm_never_releases_another_workspaces_label() {
     let _home = crate::test_support::TempHome::new();
-    let cfg = serde_json::json!({ "token": "tok_test", "subdomain": "rosson", "e2e": true });
+    let cfg = serde_json::json!({ "token": "tok_test", "subdomain": "acme", "e2e": true });
     fs::write(k2_core::paths::k2_home_in(_home.path()).join("tunnel.json"), cfg.to_string()).unwrap();
     let mock = start_mock_cp(200, r#"{"removed":"x"}"#, "*");
     let dir_a = _home.path().join("ws-rm-a");
@@ -572,13 +572,13 @@ fn nested_without_pro_fails_before_spawn() {
     // "no token") — still no spawn.
     let cfg = serde_json::json!({
         "token": "tok_test",
-        "subdomain": "rosson",
+        "subdomain": "acme",
         "e2e": true
     });
     fs::write(k2_core::paths::k2_home_in(_home.path()).join("tunnel.json"), cfg.to_string()).unwrap();
     let _mock = start_mock_cp(
         200,
-        r#"{"subdomains":[{"label":"rosson","primary":true,"connected":true,"tier":"free"}]}"#,
+        r#"{"subdomains":[{"label":"acme","primary":true,"connected":true,"tier":"free"}]}"#,
         "GET ",
     );
     let dir = _home.path().join("ws3");
@@ -631,7 +631,7 @@ fn hostname_fail_does_not_leave_desired_running() {
     let _claim_tries = k2_core::test_env::EnvVar::set("K2_PUBLISH_CLAIM_TRIES", "2");
     let cfg = serde_json::json!({
         "token": "tok_test",
-        "subdomain": "rosson",
+        "subdomain": "acme",
         "e2e": true
     });
     fs::write(k2_core::paths::k2_home_in(_home.path()).join("tunnel.json"), cfg.to_string()).unwrap();
@@ -652,7 +652,7 @@ fn hostname_fail_does_not_leave_desired_running() {
                 let (code, body) = if req.starts_with("GET ") {
                     (
                         200,
-                        r#"{"subdomains":[{"label":"rosson","primary":true,"connected":true,"tier":"pro"}]}"#,
+                        r#"{"subdomains":[{"label":"acme","primary":true,"connected":true,"tier":"pro"}]}"#,
                     )
                 } else {
                     (403, r#"{"error":"pro_required"}"#)
@@ -864,7 +864,7 @@ fn a_dev_server_runs_in_the_live_folder_on_loopback_and_says_how_it_runs() {
     assert!(python_ok(), "python3 is required for published-service runtime tests");
     let _home = crate::test_support::TempHome::new();
     let _probe_ms = k2_core::test_env::EnvVar::set("K2_PUBLISH_PROBE_MS", "4000");
-    let cfg = serde_json::json!({ "token": "tok_test", "subdomain": "rosson", "e2e": true });
+    let cfg = serde_json::json!({ "token": "tok_test", "subdomain": "acme", "e2e": true });
     fs::write(k2_core::paths::k2_home_in(_home.path()).join("tunnel.json"), cfg.to_string()).unwrap();
     let dir = _home.path().join("ws-dev");
     fs::create_dir_all(&dir).unwrap();
@@ -882,7 +882,7 @@ fn a_dev_server_runs_in_the_live_folder_on_loopback_and_says_how_it_runs() {
     let env = fs::read_to_string(dir.join("seen-env.txt")).expect("the server ran in the folder");
     assert!(env.lines().any(|l| l == "HOST=127.0.0.1"), "{env}");
     assert!(env.lines().any(|l| l == format!("PORT={port}")), "{env}");
-    assert!(env.lines().any(|l| l == format!("K2_DEV_PUBLIC_HOST={name}.rosson.k2.dev")), "{env}");
+    assert!(env.lines().any(|l| l == format!("K2_DEV_PUBLIC_HOST={name}.acme.k2.dev")), "{env}");
     assert!(env.lines().any(|l| l == "K2_DEV_PUBLIC_PORT=443"), "{env}");
     assert!(env.lines().any(|l| l == "K2_DEV_PUBLIC_PROTOCOL=wss"), "{env}");
     let cwd = fs::read_to_string(dir.join("seen-cwd.txt")).expect("cwd");
@@ -948,7 +948,7 @@ fn dev_refuses_skin_and_no_tunnel_before_anything_starts() {
 #[test]
 fn e2e_off_refuses_a_dev_server_and_ps_says_private_isnt_enforced() {
     let _home = crate::test_support::TempHome::new();
-    let cfg = serde_json::json!({ "token": "tok_test", "subdomain": "rosson", "e2e": false });
+    let cfg = serde_json::json!({ "token": "tok_test", "subdomain": "acme", "e2e": false });
     fs::write(k2_core::paths::k2_home_in(_home.path()).join("tunnel.json"), cfg.to_string()).unwrap();
     let dir = _home.path().join("ws-e2e");
     fs::create_dir_all(&dir).unwrap();
@@ -1302,7 +1302,7 @@ fn start_pro_cp(label: &str, port: u16) -> ProCp {
     let listener = TcpListener::bind(("127.0.0.1", 0)).expect("mock cp");
     let cp_port = listener.local_addr().unwrap().port();
     let get_body = format!(
-        r#"{{"subdomains":[{{"label":"rosson","primary":true,"connected":true,"tier":"pro"}},{{"label":"{label}","target":"127.0.0.1:{port}"}}]}}"#
+        r#"{{"subdomains":[{{"label":"acme","primary":true,"connected":true,"tier":"pro"}},{{"label":"{label}","target":"127.0.0.1:{port}"}}]}}"#
     );
     thread::spawn(move || {
         listener.set_nonblocking(true).ok();
@@ -1337,7 +1337,7 @@ fn start_pro_cp(label: &str, port: u16) -> ProCp {
 }
 
 fn write_pro_tunnel(home: &Path) {
-    let cfg = serde_json::json!({ "token": "tok_test", "subdomain": "rosson", "e2e": true });
+    let cfg = serde_json::json!({ "token": "tok_test", "subdomain": "acme", "e2e": true });
     fs::write(k2_core::paths::k2_home_in(&home).join("tunnel.json"), cfg.to_string()).unwrap();
 }
 
@@ -1441,7 +1441,7 @@ fn tunnel_late_bind_publishes_hostname_after_first_answer() {
     assert_eq!(row.desired, DESIRED_RUNNING);
     assert!(cp.writes.load(AtomOrd::SeqCst) >= 1, "hostname published after the port answered");
     let json = to_json(&row);
-    assert_eq!(json.url.as_deref(), Some(format!("https://{name}.rosson.k2.dev").as_str()));
+    assert_eq!(json.url.as_deref(), Some(format!("https://{name}.acme.k2.dev").as_str()));
     cleanup(&project_id, &name);
 }
 

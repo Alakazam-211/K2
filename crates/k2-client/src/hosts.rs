@@ -15,6 +15,11 @@
 /// The zones that are ours in every brand: the start of [`ZONES`].
 const OUR_ZONES: [&str; 2] = ["k2.dev", "k5.dev"];
 
+/// Our first zone, k2.dev: the one the shared control plane's services
+/// assume when a request names no zone (the cert broker's default; its
+/// TURN modes serve it alone).
+pub const FIRST_ZONE: &str = OUR_ZONES[0];
+
 /// This brand's box zone and sign-in edge zone, in that order.
 const BRAND_ZONES: [&str; 2] = [k2_brand::zones::LABEL, k2_brand::zones::APP];
 
@@ -246,6 +251,14 @@ pub fn under_zone(host: &str) -> bool {
     label_of(host).is_some()
 }
 
+/// Whether `host` is k2.dev or k5.dev, or a name under one: our own two
+/// zones alone, never a brand's zone of its own (which [`in_zone`] also
+/// holds). For a brand that isn't ours, a host here is never its own.
+/// Bytes as given: a caller that wants any case lowers the host first.
+pub fn in_our_zones(host: &str) -> bool {
+    OUR_ZONES.iter().any(|z| is_or_under(host, z))
+}
+
 /// Whether `host` is one of our zones or a name under one. Compares
 /// bytes as given: a caller that wants any case lowers the host first.
 pub fn in_zone(host: &str) -> bool {
@@ -445,6 +458,21 @@ mod tests {
         if k2_brand::BRAND_ID == "k5" {
             assert_eq!(PLATFORM_ZONE, Some("k5.dev"));
             assert!(!is_platform_zone("k2.dev"), "a k5 box's platform zone is k5.dev alone");
+        }
+    }
+
+    /// Our two zones alone, in every brand: a brand's own zone is not one.
+    #[test]
+    fn in_our_zones_is_k2_dev_and_k5_dev_alone() {
+        for yes in ["k2.dev", "acme.k2.dev", "acme.app.k2.dev", "k5.dev", "acme.k5.dev", "acme.app.k5.dev"] {
+            assert!(in_our_zones(yes), "{yes}");
+        }
+        for no in ["notk2.dev", "k5.dev.example", "box.desk.example.invalid", "acme.box.desk.example.invalid", ""] {
+            assert!(!in_our_zones(no), "{no}");
+        }
+        if !k2_brand::IS_OURS {
+            assert!(!in_our_zones(&box_host("acme")), "a partner's own box name is not ours");
+            assert!(in_zone(&box_host("acme")), "though in_zone holds its zone for refusals");
         }
     }
 

@@ -659,7 +659,7 @@ pub fn tunnel_root_location_for(ours: bool, subdomain: &str, own_host: &dyn Fn(&
     }
     let sub = usable_label(subdomain)?;
     let host = own_host(&sub).trim().trim_end_matches('.').to_ascii_lowercase();
-    if host.is_empty() || host.contains(['/', '?', '#', '@', ' ', ':']) || k2_core::hosts::in_zone(&host) {
+    if host.is_empty() || host.contains(['/', '?', '#', '@', ' ', ':']) || k2_core::hosts::in_our_zones(&host) {
         return None;
     }
     Some(format!("https://{host}/account"))

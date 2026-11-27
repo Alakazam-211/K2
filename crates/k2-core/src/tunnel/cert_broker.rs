@@ -265,7 +265,7 @@ pub fn request_cert(
 
 /// The broker's first zone: a request that names no zone takes it, byte
 /// for byte as before the broker knew zones.
-pub const BROKER_DEFAULT_ZONE: &str = "k2.dev";
+pub const BROKER_DEFAULT_ZONE: &str = crate::hosts::FIRST_ZONE;
 
 /// The `zone` a legacy certificate request names: this build's platform
 /// zone when it is not [`BROKER_DEFAULT_ZONE`] (brand k5: `k5.dev`), else

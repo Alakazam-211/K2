@@ -22,7 +22,13 @@
 #    naming dl.k5.dev, never GitHub (scripts/brand/check-update-output.sh).
 #
 # K5_BUILD_OUT=<folder>: also copy the built programs there (the rehearsal's
-# artifacts; a compute job keeps them with --artifact).
+# artifacts; a compute job keeps them with --artifact). With K5_WEB=1 too
+# (needs node and the repo's node_modules: bun install --frozen-lockfile),
+# the K5 web client: `vite build --config vite.config.web.ts` with
+# K2_BRAND_DIR=brand/k5 (its brand-values hook writes the renderer's
+# brand.generated.ts and hosts.generated.ts for k5 first), packed as
+# k5-web.tgz from out/web; the committed brand/k2 modules are written back
+# after.
 #
 # The target folder is this run's own, under $TMPDIR, removed on every way
 # out (K5_MIN_FREE_GB, default 40, is checked first). Runs cargo: on K2
@@ -99,6 +105,13 @@ if [ -n "${K5_BUILD_OUT:-}" ]; then
     step "the rehearsal artifacts, into $K5_BUILD_OUT"
     mkdir -p "$K5_BUILD_OUT"
     for b in $SHIPPED; do cp "$K5_TARGET/debug/$b" "$K5_BUILD_OUT/"; done
+    if [ "${K5_WEB:-0}" = 1 ]; then
+        rm -rf out/web
+        npx vite build --config vite.config.web.ts
+        grep -rqF "app.k5.dev" out/web || { echo "k5 build: the web client names no app.k5.dev" >&2; exit 1; }
+        tar -C out -czf "$K5_BUILD_OUT/k5-web.tgz" web
+        K2_BRAND_DIR= node scripts/brand-values.mjs renderer
+    fi
     ls -l "$K5_BUILD_OUT"
 fi
 

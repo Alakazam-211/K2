@@ -412,13 +412,50 @@ pub fn dashboard_keys() -> HashMap<String, [u8; 32]> {
 fn dashboard_key_set(with_file: bool) -> HashMap<String, [u8; 32]> {
     let mut keys: HashMap<String, [u8; 32]> = BAKED_KEYS
         .iter()
-        .filter(|(kid, _)| kid.starts_with(DASH_KID_PREFIX))
+        .filter(|(kid, _)| kid.starts_with(DASH_KID_PREFIX) && !kid_revoked(kid))
         .filter_map(|(kid, b64)| decode_pub(b64).map(|k| ((*kid).to_string(), k)))
         .collect();
     if with_file {
         keys.extend(trusted_keys().into_iter().filter(|(kid, _)| kid.starts_with(DASH_KID_PREFIX)));
     }
     keys
+}
+
+/// Whether `kid` is revoked. The edge-key revocation list
+/// (`edge-revocations.json`) is its own later step; until it lands no kid
+/// is revoked. Every key set built here asks this (the dashboard's and
+/// the claim keys), so that step adds its reader in this one place and
+/// covers claim kids as well as edge kids.
+pub fn kid_revoked(kid: &str) -> bool {
+    let _ = kid;
+    false
+}
+
+/// The keys a first-owner claim for a brand that isn't ours is signed
+/// with: the brand file's `control.claim_keys`, baked into the build
+/// (`hosts::CLAIM_KEYS`; none in ours). Never `~/.k2/edge-keys.json`, in
+/// any build, never one of our baked keys, never one of the brand's
+/// sign-in edge keys, never a revoked kid ([`claim_key_set`]).
+pub fn claim_keys() -> HashMap<String, [u8; 32]> {
+    let pairs = |l: &[crate::hosts::EdgeKey]| l.iter().map(|k| (k.kid, k.pubkey)).collect::<Vec<_>>();
+    claim_key_set(&pairs(crate::hosts::CLAIM_KEYS), &pairs(crate::hosts::EDGE_KEYS), BAKED_KEYS)
+}
+
+/// [`claim_keys`] from the lists given (kid, standard base64): each claim
+/// key that decodes, less any that shares its kid or its key with one of
+/// `edge` (the brand's sign-in edge keys: the sign-in edge's key never
+/// signs a claim) or `baked` (our dashboard and app keys), and any revoked
+/// kid. The brand file's reader refuses such a key already; this keeps a
+/// build that slipped past it from trusting one.
+pub fn claim_key_set(claim: &[(&str, &str)], edge: &[(&str, &str)], baked: &[(&str, &str)]) -> HashMap<String, [u8; 32]> {
+    let others: Vec<(&str, Option<[u8; 32]>)> = edge.iter().chain(baked).map(|(k, p)| (*k, decode_pub(p))).collect();
+    claim
+        .iter()
+        .filter(|(kid, _)| !kid_revoked(kid))
+        .filter_map(|(kid, b64)| decode_pub(b64).map(|key| (*kid, key)))
+        .filter(|(kid, key)| !others.iter().any(|(k, p)| k == kid || *p == Some(*key)))
+        .map(|(kid, key)| (kid.to_string(), key))
+        .collect()
 }
 
 /// [`verify`] for a step only the k2.dev dashboard may sign
@@ -932,5 +969,77 @@ mod tests {
         let g = nonces().lock().unwrap();
         assert!(g.order.len() <= NONCE_CAPACITY);
         assert_eq!(g.order.len(), g.seen.len());
+    }
+
+    // ── Claim keys (a partner server's first-owner claim) ──
+
+    /// The claim key set drops a key that shares its kid or its key with a
+    /// sign-in edge key or one of our baked keys, and one that doesn't
+    /// decode: the sign-in edge's key never signs a claim.
+    #[test]
+    fn brand_rule_claim_keys_never_hold_a_baked_or_sign_in_edge_key() {
+        let claim = EdgeSigner::generate("xy-claim-a").unwrap();
+        let edge = EdgeSigner::generate("xy-edge-app").unwrap();
+        let (cp, ep) = (claim.public_key_b64(), edge.public_key_b64());
+        let dash_pub = BAKED_KEYS.iter().find(|(k, _)| k.starts_with(DASH_KID_PREFIX)).expect("a baked dashboard key").1;
+        let list = [
+            ("xy-claim-a", cp.as_str()),
+            ("xy-edge-app", cp.as_str()),
+            ("xy-claim-b", ep.as_str()),
+            ("xy-claim-c", dash_pub),
+            ("k2-edge-dash-2026-09", cp.as_str()),
+            ("xy-claim-d", "not base64"),
+        ];
+        let set = claim_key_set(&list, &[("xy-edge-app", ep.as_str())], BAKED_KEYS);
+        let kids: Vec<&str> = set.keys().map(String::as_str).collect();
+        assert_eq!(kids, vec!["xy-claim-a"], "{kids:?}");
+        // The compiled set: none in ours; never a baked or sign-in edge key.
+        let compiled = claim_keys();
+        if crate::brand::IS_OURS {
+            assert!(compiled.is_empty(), "ours hold no claim keys");
+        }
+        for kid in compiled.keys() {
+            assert!(!BAKED_KEYS.iter().any(|(k, _)| *k == kid.as_str()), "{kid}");
+            assert!(!crate::hosts::EDGE_KEYS.iter().any(|e| e.kid == kid.as_str()), "{kid}");
+        }
+        assert_eq!(compiled.len(), crate::hosts::CLAIM_KEYS.len(), "every claim key of the brand file is taken");
+    }
+
+    /// A claim signed with the brand's own sign-in edge key names a kid the
+    /// claim set does not hold: `UnknownKid`, whatever else is right.
+    #[test]
+    fn brand_rule_a_claim_signed_with_the_sign_in_edge_key_is_unknown() {
+        let claim = EdgeSigner::generate("xy-claim-a").unwrap();
+        let edge = EdgeSigner::generate("xy-edge-app").unwrap();
+        let (cp, ep) = (claim.public_key_b64(), edge.public_key_b64());
+        let set = claim_key_set(&[("xy-claim-a", cp.as_str()), ("xy-edge-app", ep.as_str())], &[("xy-edge-app", ep.as_str())], BAKED_KEYS);
+        let body = br#"{"box":"alex.box.desk.example.invalid"}"#;
+        let now = now_unix();
+        let h = edge.header("POST", "/cli/users/claim-first-owner", "alex", now, &random_nonce(), "-", body);
+        assert_eq!(verify_with_keys(Some(&h), "POST", "/cli/users/claim-first-owner", body, "alex", now, &set), Err(AttestError::UnknownKid));
+        let h = claim.header("POST", "/cli/users/claim-first-owner", "alex", now, &random_nonce(), "-", body);
+        assert_eq!(verify_with_keys(Some(&h), "POST", "/cli/users/claim-first-owner", body, "alex", now, &set).map(|a| a.kid), Ok("xy-claim-a".to_string()));
+    }
+
+    /// The brand file's reader refuses our dashboard's keys as claim keys
+    /// from its own list (`OUR_DASHBOARD_PUBKEYS` in k2-brand): it holds
+    /// every baked dashboard key.
+    #[test]
+    fn the_brand_readers_dashboard_keys_are_the_baked_ones() {
+        let src = include_str!("../../k2-brand/src/brand_file_hosts.rs");
+        let line = src.lines().find(|l| l.starts_with("pub const OUR_DASHBOARD_PUBKEYS")).expect("the list");
+        for (kid, b64) in BAKED_KEYS.iter().filter(|(k, _)| k.starts_with(DASH_KID_PREFIX)) {
+            assert!(line.contains(&format!("{b64:?}")), "{kid} is not in k2-brand's OUR_DASHBOARD_PUBKEYS");
+        }
+        assert!(BAKED_KEYS.iter().all(|(k, _)| k.starts_with("k2-edge-")), "every baked kid starts with a prefix k2-brand refuses for a claim key");
+    }
+
+    /// No kid is revoked until the revocation list lands; every set asks.
+    #[test]
+    fn no_kid_is_revoked_until_the_revocation_list_lands() {
+        for (kid, _) in BAKED_KEYS {
+            assert!(!kid_revoked(kid), "{kid}");
+        }
+        assert!(!kid_revoked("xy-claim-test"));
     }
 }

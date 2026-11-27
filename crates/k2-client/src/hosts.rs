@@ -168,6 +168,17 @@ fn nameservers_listed_of(list: &[&str]) -> String {
     }
 }
 
+/// One public key a signature names by its kid (`k2_brand::EdgeKey`).
+pub use k2_brand::EdgeKey;
+
+/// The sign-in edge's public keys (`zones.edge_keys`).
+pub const EDGE_KEYS: &[EdgeKey] = k2_brand::zones::EDGE_KEYS;
+
+/// The keys the shared control plane signs a first-owner claim with
+/// (`control.claim_keys`): none in ours, and none means no claim door.
+/// `k2_core::edge_attest::claim_keys` is the only reader.
+pub const CLAIM_KEYS: &[EdgeKey] = k2_brand::control::CLAIM_KEYS;
+
 /// The sign-in edge's zone (`zones.app`), where a password is typed.
 pub const APP_ZONE: &str = k2_brand::zones::APP;
 

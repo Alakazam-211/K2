@@ -56,12 +56,15 @@ keys = [
 # site and mail (desk.example.invalid), and never under k2.dev or k5.dev.
 # Our nameservers serve them (ns1/ns2.k5.dev). The edge key is a
 # placeholder made only for tests: its private half was never kept, so
-# nothing can sign for it.
+# nothing can sign for it. reserved: a placeholder name the brand already
+# uses in its box zone, so no server of it takes studio.box.desk.example.invalid
+# (the control plane's own list and rules reserve the rest).
 [zones]
 label = "box.desk.example.invalid"
 app = "app.desk.example.invalid"
 nameservers = ["ns1.k5.dev", "ns2.k5.dev"]
 edge_keys = [{ kid = "xy-edge-app-test", pubkey = "7gwQ5YtbNB3Qqyp/Ozb5s2X0Y7wbSoiylc2vi95qkZo=" }]
+reserved = ["studio"]
 
 # Our shared services, under their k5.dev twins: a brand that isn't ours
 # names nothing under k2.dev. xy never dials them (its CLI corpus runs

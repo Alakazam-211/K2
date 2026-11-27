@@ -90,6 +90,19 @@ include!(concat!(env!("OUT_DIR"), "/brand.rs"));
 /// The brand mark a binary carries (static data; a release reads it).
 pub mod mark;
 
+/// The reserved-label rule (`reserved.rs`), shared with the brand file's
+/// reader.
+mod reserved;
+
+/// A label no server of this brand may take, as the shared control plane
+/// decides it: the apex (`""` or `@`), a leading `_`, fewer than 3
+/// characters, all digits, the `turn-` prefix, one of the control plane's
+/// [`RESERVED_LABELS`], or one of this brand's own extras
+/// ([`zones::RESERVED`]).
+pub fn label_is_reserved(label: &str) -> bool {
+    reserved::reserved_in(label, RESERVED_LABELS, zones::RESERVED)
+}
+
 #[cfg(test)]
 mod brand_file;
 
@@ -200,6 +213,63 @@ mod tests {
             );
         }
     }
+
+    /// The reserved labels are the control plane's: the compiled list is
+    /// the names vectors' `reservedLabels`, every `reserved-` case's label
+    /// is reserved and every `-not-reserved` case's is not, every
+    /// `reservedChecks` entry gives its answer, and the rules (the apex, a
+    /// leading `_`, fewer than 3 characters, all digits, `turn-`) and the
+    /// brand's extras hold. In any brand.
+    #[test]
+    fn brand_rule_reserved_labels_follow_the_control_plane() {
+        let doc: serde_json::Value =
+            serde_json::from_str(include_str!("../data/names-vectors.json")).expect("the names vectors are JSON");
+        let list: Vec<&str> = doc["reservedLabels"]
+            .as_array()
+            .expect("a reservedLabels list")
+            .iter()
+            .map(|v| v.as_str().expect("a label"))
+            .collect();
+        assert_eq!(RESERVED_LABELS, list.as_slice());
+        let (mut yes, mut no) = (0, 0);
+        for c in doc["cases"].as_array().expect("a cases list") {
+            let name = c["name"].as_str().expect("a case name");
+            let label = || c["subdomain"]["label"].as_str().unwrap_or_else(|| panic!("{name}: no label"));
+            if name.ends_with("-not-reserved") {
+                assert!(!label_is_reserved(label()), "{name}");
+                no += 1;
+            } else if name.starts_with("reserved-") {
+                assert!(label_is_reserved(label()), "{name}");
+                yes += 1;
+            }
+        }
+        assert!(yes >= 4 && no >= 1, "the reserved cases: {yes} reserved, {no} not");
+        let checks: &[serde_json::Value] = doc.get("reservedChecks").map(|v| v.as_array().expect("reservedChecks is a list").as_slice()).unwrap_or(&[]);
+        assert_eq!(checks.len(), RESERVED_CHECKS, "the reservedChecks entries the pinned copy holds");
+        for c in checks {
+            let label = c["label"].as_str().expect("a label");
+            let want = c["reserved"].as_bool().expect("reserved is true or false");
+            assert_eq!(label_is_reserved(label), want, "reservedChecks {label:?}");
+        }
+        for l in ["", "@", "_dmarc", "_domainkey", "_x", "www", "mail", "b", "b1", "42", "2024", "turn-alice", "WWW"] {
+            assert!(label_is_reserved(l), "{l:?}");
+        }
+        for l in ["turnip", "box1", "alex", "turn"] {
+            assert!(!label_is_reserved(l) || zones::RESERVED.contains(&l), "{l:?}");
+        }
+        for e in zones::RESERVED {
+            assert!(label_is_reserved(e), "the brand's extra {e:?}");
+        }
+        assert!(reserved::reserved_in("shop", RESERVED_LABELS, &["shop"]));
+        assert!(!reserved::reserved_in("shop", RESERVED_LABELS, &[]));
+        if IS_OURS {
+            assert!(zones::RESERVED.is_empty(), "ours hold no extras: {:?}", zones::RESERVED);
+        }
+    }
+
+    /// The `reservedChecks` entries in the pinned names vectors. Moves with
+    /// the copy and its pin, in one change.
+    const RESERVED_CHECKS: usize = 0;
 
     /// The macros still work inside `concat!` in a `const`.
     #[test]

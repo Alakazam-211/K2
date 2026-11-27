@@ -99,8 +99,9 @@ the build, naming it.
 | `package.bundle_id`, `desktop_id`, `gui_binary` | the app's ids on macOS and Linux | **must** for app builds |
 | `package.update_feed` | the desktop app's update manifest | **must**, your own |
 | `update.keys` | the update keys your build trusts, primary first; never K5's. They sign your daemon, so they are also the trust root of the Sew pins it carries (there is no separate Sew signer). The template's key is a test-only placeholder that `--hosted` refuses | **must**, your own |
-| `zones.label` | the zone your boxes are named under, `<subdomain>.<label>`: their only name (no second name under K5's own zone). Under your own domain, never k2.dev or k5.dev; never your site's host; your site and mail addresses are never under it | **must**, your own |
-| `zones.app` | your sign-in edge's zone, `<subdomain>.<app>`, where your users type their passwords: a zone of its own beside `zones.label`, under your own domain, never k2.dev or k5.dev, with the same site and mail rules | **must**, your own |
+| `zones.label` | the zone your boxes are named under, `<subdomain>.<label>`: their only name (no second name under K5's own zone). Under your own domain, never k2.dev or k5.dev. By default a subzone delegated to us (`box.partner.example`); your domain itself is your choice ("Your zones and DNS" below). Your site and mail addresses inside it are only the zone itself or one reserved label under it | **must**, your own |
+| `zones.app` | your sign-in edge's zone, `<subdomain>.<app>`, where your users type their passwords: a zone of its own outside `zones.label`, or one reserved label under it (`app.partner.example`); under your own domain, never k2.dev or k5.dev. Your site and mail are never it nor under it | **must**, your own |
+| `zones.reserved` | the labels you already use directly under `zones.label`, which no box may take: imported once from your zone before go-live and recorded in the brand change ("Your zones and DNS" below). Only labels that are new: one already reserved is refused, naming it. Never `edge`. Never your sign-in zone's label, nor a host of your nameservers or `[control]` | may (left out or `[]`: none) |
 | `zones.nameservers` | the nameservers that serve both zones, two or more (ours: `ns1.k5.dev`, `ns2.k5.dev`) | **must**, any value but k2.dev |
 | `zones.edge_keys` | your sign-in edge's public keys (`{ kid, pubkey }`, Ed25519 in base64): the trust root for password logins. The private halves are generated on our relays, one per app zone, and never leave them: never in a repo, a CI log, a command's arguments or a message. Rotation adds the new kid, then removes the old. The template's key is a test-only placeholder that `--hosted` refuses | **must**, your own |
 | `control.connect`, `cert`, `push`, `relay`, `relay_list`, `web_api` | Connect, the certificate broker, the push gateway, the relays, the list of relays, the website's API: our shared services, under their k5.dev names | **must**, all six; none may name k2.dev |
@@ -127,6 +128,51 @@ the build, naming it.
 Most of these fields are read by nothing in K5 yet: K5's release notes
 say when each one starts to change what a build does. Set them now, so
 your brand is whole when they do.
+
+## Your zones and DNS
+
+**Two layouts.** The default is a subzone of your domain delegated to us:
+`box.partner.example` is served by our nameservers, and your boxes are
+`box1.box.partner.example`. Naming your boxes directly under your own
+domain (`box1.partner.example`, with `zones.label = "partner.example"`) is
+your choice, and then the rules below keep your own names yours.
+
+**Reserved labels.** No box may take a reserved label: the shared list
+(the control plane's `reservedLabels`: `www`, `mail`, `app`, `edge`,
+`autodiscover`, `autoconfig`, `mta-sts` and others), the apex, any label
+starting with `_`, labels of fewer than 3 characters, all-digit labels
+and the `turn-` prefix, and your own `zones.reserved`. Your site and mail
+may sit at the zone itself or at one reserved label under it
+(`www.partner.example`, `mail.partner.example`), never at a name a box
+could take. Your sign-in zone is outside the box zone or at one reserved
+label under it (`app.partner.example`).
+
+**Before go-live: import your existing labels.** Every name you already
+run directly under your box zone goes in `zones.reserved`, once, from
+your zone's records. Record that list in the brand change that adds your
+brand file. Leave out the ones already reserved (the lint names each one
+you repeat). If you already use `edge`, go-live stops until another name
+is picked with us: `edge` is where every box's name points.
+
+**The records we write in your zone,** exactly these, and this list is
+what you are told in writing:
+
+- `<label>.<zone>` and `*.<label>.<zone>` for each box, as CNAMEs to
+  `edge.<zone>`;
+- `edge.<zone>` itself, which points at our relays (a failover changes
+  this one record);
+- `_acme-challenge.<label>.<zone>` for each box's certificate, preferably
+  through a DNS alias (a CNAME from that name to a zone we run), so we
+  never write in your zone for it.
+
+There is never a `*.<zone>` wildcard at your domain: it would send every
+name you have not made yet to our relays. Your boxes themselves write
+nothing in your box zone: no records, no certificates for your own
+names, no custom domain or mail domain under it.
+
+**Your domain is a shared suffix.** With boxes under `partner.example`, a
+vault secret can't be bound to `*.partner.example` or to `partner.example`
+itself; a host such as `www.partner.example` is its own site.
 
 ## How a build starts
 

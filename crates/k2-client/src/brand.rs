@@ -32,10 +32,12 @@ pub mod session;
 // From the brand file: the command's name and the product's name as
 // literals for `concat!` (`cli_name!()`, `product_name!()`, at this
 // crate's root, lib.rs), as consts, the command's aliases with their modes, and the
-// brand's id.
+// brand's id. And the reserved-label rule: a label no server of this brand
+// may take (the shared control plane's list and rules, and the brand's own
+// `zones.reserved`).
 pub use k2_brand::{
-    AliasMode, BRAND_ID, CLI_ALIASES, CLI_ALIAS_MODES, CLI_NAME, CLI_NO_BASH, IS_OURS, LOGIN_NAME,
-    PRODUCT_NAME,
+    label_is_reserved, AliasMode, BRAND_ID, CLI_ALIASES, CLI_ALIAS_MODES, CLI_NAME, CLI_NO_BASH, IS_OURS,
+    LOGIN_NAME, PRODUCT_NAME,
 };
 
 /// The repo releases come from (`owner/name`), as a literal: every

@@ -419,12 +419,16 @@ zrule app-k2 zones app '"app.k2.dev"' "field zones.app: password: is k2.dev or a
 zrule app-k5 zones app '"login.k5.dev"' "field zones.app: password: is k5.dev or a name under it"
 zrule app-label zones app '"box.q8.example.invalid"' "field zones.app: zones: is zones.label ('box.q8.example.invalid'): the sign-in edge's zone is a zone of its own"
 zrule label-k5 zones label '"desk.k5.dev"' "field zones.label: subzone: is k5.dev or a name under it: a brand that isn't ours names its boxes under its own domain"
-zrule site-label links site '"https://www.box.q8.example.invalid"' "field links.site: subzone: its host 'www.box.q8.example.invalid' is zones.label 'box.q8.example.invalid' or a name under it: the brand's site and mail never share a name with its boxes"
+zrule site-label links site '"https://shop.box.q8.example.invalid"' "field links.site: subzone: its host 'shop.box.q8.example.invalid' is 'shop' under zones.label 'box.q8.example.invalid', a label a server could take: the brand's site and mail are the zone itself, one reserved label under it, or outside it. If the brand already uses 'shop', list it in zones.reserved"
+zrule site-deep links site '"https://x.www.box.q8.example.invalid"' "field links.site: subzone: its host 'x.www.box.q8.example.invalid' is more than one label under zones.label 'box.q8.example.invalid', where a server's own names are"
+zrule app-taken zones app '"xyz.box.q8.example.invalid"' "field zones.app: subzone: 'xyz.box.q8.example.invalid' is under zones.label 'box.q8.example.invalid' but is not one reserved label under it"
+zrule reserved-www zones reserved '["www"]' "field zones.reserved: reserved: zones.reserved[0] 'www' is already reserved"
+zrule reserved-edge zones reserved '["edge"]' "field zones.reserved: reserved: zones.reserved[0] 'edge' is a name the control plane writes in every partner zone (edge.<zone>, which every server's name points at): go-live stops"
 zrule site-app links site '"https://app.q8.example.invalid/x"' "field links.site: subzone: its host 'app.q8.example.invalid' is zones.app 'app.q8.example.invalid' or a name under it"
 zrule site-k5 links site '"https://q8.k5.dev"' "field links.site: subzone: its host 'q8.k5.dev' is k5.dev or a name under it: a brand that isn't ours has its site and mail under its own domain"
-zrule mail-label links support_email '"help@box.q8.example.invalid"' "field links.support_email: subzone: its domain 'box.q8.example.invalid' is zones.label"
+zrule mail-label links support_email '"help@box1.box.q8.example.invalid"' "field links.support_email: subzone: its domain 'box1.box.q8.example.invalid' is 'box1' under zones.label"
 zrule mail-app links contact_email '"hello@mail.app.q8.example.invalid"' "field links.contact_email: subzone: its domain 'mail.app.q8.example.invalid' is zones.app"
-zrule from-label mail system_from '"noreply@box.q8.example.invalid"' "field mail.system_from: subzone: its domain 'box.q8.example.invalid' is zones.label"
+zrule from-label mail system_from '"noreply@x.mail.box.q8.example.invalid"' "field mail.system_from: subzone: its domain 'x.mail.box.q8.example.invalid' is more than one label under zones.label"
 zrule feed-k2 feeds app_updates '"https://dl.k2.dev"' "field feeds.app_updates: k2dev: feeds.app_updates 'https://dl.k2.dev' names k2.dev: a brand that isn't ours names k2.dev nowhere in its file"
 zrule ns-k2 zones nameservers '["ns1.k5.dev", "ns2.k2.dev"]' "field zones.nameservers: k2dev: zones.nameservers[1] 'ns2.k2.dev' names k2.dev"
 zrule control-k2 control push '"https://push.k2.dev"' "field control.push: k2dev: control.push 'https://push.k2.dev' names k2.dev"
@@ -438,6 +442,56 @@ set_field "$T/z-k5/brand.toml" control connect '"https://connect.k5.dev"'
 set_field "$T/z-k5/brand.toml" mail system_from '"noreply@{server}"'
 set_field "$T/z-k5/brand.toml" links site '"https://k2.devices.example.invalid"'
 lint "$T/z-k5"; [ "$rc" = 0 ] || die "k5.dev twins, our nameservers and {server}: $out"; ok
+# The brand's own existing names (zones.reserved, imported once from its
+# zone before go-live) are never a name the control plane serves for it: a
+# brand file that lists a label is refused when its sign-in zone, or a host
+# of its nameservers or [control], is that label under the box zone. Not
+# listed, the same label is only a label a server could take.
+brand r-own q8 q8 "Initech Hub"
+set_field "$T/r-own/brand.toml" zones reserved '["shop", "nsi"]'
+set_field "$T/r-own/brand.toml" links site '"https://shop.box.q8.example.invalid"'
+lint "$T/r-own"; [ "$rc" = 0 ] || die "a listed label as the site: $out"; ok
+rown() { # rown <tag> <table> <key> <TOML value> <the finding, in part>
+    brand "r-$1" q8 q8 "Initech Hub"
+    set_field "$T/r-$1/brand.toml" zones reserved '["shop", "nsi"]'
+    set_field "$T/r-$1/brand.toml" "$2" "$3" "$4"
+    lint "$T/r-$1"
+    [ "$rc" = 1 ] && [[ "$out" == *"$5"* ]] && [[ "$out" == *"REFUSED (1 finding(s))"* ]] || die "a listed label, $1: $out"
+}
+own="a label zones.reserved lists as the brand's own existing name: the control plane never serves a name the brand already uses"
+rown app zones app '"shop.box.q8.example.invalid"' "field zones.app: reserved: 'shop.box.q8.example.invalid' is 'shop' under zones.label, $own"
+rown relay control relay '"nsi.box.q8.example.invalid"' "field control.relay: reserved: 'nsi.box.q8.example.invalid' is 'nsi' under zones.label, $own"
+rown push control push '"https://nsi.box.q8.example.invalid/push"' "field control.push: reserved: 'nsi.box.q8.example.invalid' is 'nsi' under zones.label"
+rown ns zones nameservers '["ns1.example.invalid", "shop.box.q8.example.invalid"]' "field zones.nameservers: reserved: 'shop.box.q8.example.invalid' is 'shop' under zones.label"
+ok
+brand r-unlisted q8 q8 "Initech Hub"
+set_field "$T/r-unlisted/brand.toml" control relay '"nsi.box.q8.example.invalid"'
+lint "$T/r-unlisted"; [ "$rc" = 0 ] || die "an unlisted label as the relay host: $out"; ok
+# Our brands hold no extras, and the lint's reserved-label rule is the
+# control plane's: every reservedLabels entry and every reservedChecks
+# answer of the names vectors.
+python3 - "$HERE/scripts/brand/lint.py" "$HERE/crates/k2-brand/data/names-vectors.json" <<'PY' || die "the reserved-label rule"
+import importlib.util, json, sys
+spec = importlib.util.spec_from_file_location("lint", sys.argv[1])
+lint = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(lint)
+doc = json.load(open(sys.argv[2], encoding="utf-8"))
+bad = [l for l in doc["reservedLabels"] if not lint.label_is_reserved(l)]
+bad += [c["label"] for c in doc.get("reservedChecks", []) if lint.label_is_reserved(c["label"]) != c["reserved"]]
+for l, want in [("", True), ("@", True), ("_dmarc", True), ("b", True), ("b1", True), ("42", True), ("turn-a", True),
+                ("WWW", True), ("turnip", False), ("box1", False), ("shop", False)]:
+    if lint.label_is_reserved(l) != want:
+        bad.append(l)
+if not lint.label_is_reserved("shop", ["shop"]):
+    bad.append("shop as an extra")
+got = lint.reserved_findings({"zones": {"reserved": ["shop"]}}, True)
+if [f[:2] for f in got] != [("zones.reserved", "ours")]:
+    bad.append(f"ours: {got}")
+for x in bad:
+    print(f"reserved rule: {x!r}", file=sys.stderr)
+sys.exit(1 if bad else 0)
+PY
+ok
 # Ours keep their own: brand/k2's site is its box zone, and that is ours.
 lint "$HERE/brand/k2"; [ "$rc" = 0 ] || die "brand/k2: $out"; ok
 k2key="$(sed -n 's/.*role = "primary", key_id = "\([0-9A-F]*\)", pubkey = "\([^"]*\)".*/\1 \2/p' "$HERE/brand/k2/brand.toml")"

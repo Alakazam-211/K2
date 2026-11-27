@@ -99,13 +99,27 @@ keys = [
 ]
 
 # Where your boxes are named: <subdomain>.<label>. That is their only
-# name: a box of yours gets no second name under K5's own zone. app: your
-# sign-in edge's zone (<subdomain>.<app>), where your users type their
-# passwords. Both are zones of their own under your domain: never under
-# k2.dev or k5.dev, never your site's host or a name above it, and your
-# site and mail addresses are never under either (those zones hold your
-# customers' names). nameservers: the nameservers that serve both zones
-# (ours: ns1/ns2.k5.dev).
+# name: a box of yours gets no second name under K5's own zone. The
+# default is a subzone of your domain delegated to us (box.<your domain>,
+# as here); boxes directly under your domain itself is your choice (the
+# README's "Your zones and DNS"). app: your sign-in edge's zone
+# (<subdomain>.<app>), where your users type their passwords: a zone of
+# its own outside label, or one reserved label under it. Never under
+# k2.dev or k5.dev. Your site and mail addresses are never the sign-in
+# zone nor under it; inside label they are only label itself or one
+# reserved label under it (www, mail, or one you list below), never a
+# name a box could take. nameservers: the nameservers that serve both
+# zones (ours: ns1/ns2.k5.dev).
+#
+# reserved: the labels you already use directly under label, which no box
+# may take. Before go-live, import them once from your zone (every name
+# directly under label that you run today) and record that list in the
+# brand change that adds this file. List only labels that are new: the
+# shared list (www, mail, app, edge and others), the apex, names starting
+# with _, labels of fewer than 3 characters, all-digit labels and turn-
+# are reserved already, and the lint names any you repeat. If you already
+# use edge, go-live stops until another name is picked with us. Example:
+#   reserved = ["shop", "status-page"]
 #
 # edge_keys: your sign-in edge's public keys, the trust root for password
 # logins: a box takes a password login only when the edge signed it with
@@ -124,6 +138,7 @@ label = "box.studio.example.invalid"
 app = "app.studio.example.invalid"
 nameservers = ["ns1.k5.dev", "ns2.k5.dev"]
 edge_keys = [{ kid = "globex-edge-app-test", pubkey = "z21ROO4No/gxPKKCDKfIRXVKFgAJIZ0Rk3n3609b2kI=" }]
+reserved = []
 
 # The shared services your boxes use: Connect, the certificate broker,
 # push, the relays, the list of relays and the website's API, under their

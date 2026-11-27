@@ -34,6 +34,8 @@ fn main() {
     let file = dir.join("brand.toml");
     println!("cargo:rerun-if-changed={}", file.display());
     println!("cargo:rerun-if-changed={}", default.display());
+    // The shared reserved labels (the reader includes this file).
+    println!("cargo:rerun-if-changed={}", manifest.join("data").join("names-vectors.json").display());
     let brand = match brand_file::load(&file, &default) {
         Ok(b) => b,
         Err(e) => {

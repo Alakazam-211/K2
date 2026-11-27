@@ -182,6 +182,11 @@ pub const CLAIM_KEYS: &[EdgeKey] = k2_brand::control::CLAIM_KEYS;
 /// The sign-in edge's zone (`zones.app`), where a password is typed.
 pub const APP_ZONE: &str = k2_brand::zones::APP;
 
+/// The brand's own extra reserved labels (`zones.reserved`: names it
+/// already uses in its box zone): none in ours. `brand::label_is_reserved`
+/// asks them with the control plane's list and rules.
+pub const RESERVED_EXTRAS: &[&str] = k2_brand::zones::RESERVED;
+
 /// `<label>.<zone>`: the label under the primary zone. The label is used
 /// as given: no trimming, no case change, and a label that already
 /// carries the zone gets it again.

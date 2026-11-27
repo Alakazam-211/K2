@@ -1,9 +1,102 @@
-//! The brand file's host rules: the shapes of `zones.nameservers` and
-//! `zones.edge_keys`, and what a brand that isn't ours may not do with its
-//! zones, its site and its mail (`brand_file.rs` calls these; the build
-//! script and this crate's tests both use them).
+//! The brand file's host rules: the shapes of `zones.nameservers`,
+//! `zones.edge_keys` and `zones.reserved`, the shared reserved list, and
+//! what a brand that isn't ours may not do with its zones, its site and its
+//! mail (`brand_file.rs` calls these; the build script and this crate's
+//! tests both use them).
 
 use super::*;
+
+#[path = "reserved.rs"]
+mod reserved;
+
+/// The control plane's canonical names vectors (one copy in this repo,
+/// data/names-vectors.json): its `reservedLabels` is the shared reserved
+/// list. Refreshed only by copying the control plane's file whole.
+const NAMES_VECTORS: &str = include_str!("../data/names-vectors.json");
+
+/// The shared reserved list: `reservedLabels` of [`NAMES_VECTORS`].
+pub fn shared_reserved() -> Result<Vec<String>, String> {
+    let doc: serde_json::Value = serde_json::from_str(NAMES_VECTORS)
+        .map_err(|e| format!("crates/k2-brand/data/names-vectors.json is not JSON: {e}"))?;
+    let list = doc["reservedLabels"]
+        .as_array()
+        .ok_or("crates/k2-brand/data/names-vectors.json has no reservedLabels list")?;
+    list.iter()
+        .map(|v| v.as_str().map(str::to_string).ok_or_else(|| format!("reservedLabels holds {v}, not a string")))
+        .collect()
+}
+
+/// Whether `label` is reserved for a brand whose own extras are `extras`:
+/// the shared list and the control plane's rules (`reserved.rs`).
+pub fn label_is_reserved_with(label: &str, extras: &[&str]) -> Result<bool, String> {
+    let shared = shared_reserved()?;
+    let shared: Vec<&str> = shared.iter().map(String::as_str).collect();
+    Ok(reserved::reserved_in(label, &shared, extras))
+}
+
+/// Labels the shared control plane itself writes directly under a
+/// partner's box zone, whatever the brand: `edge.<zone>`, which every
+/// server's name points at. A partner that already uses one stops before
+/// go-live until another name is picked with it.
+pub const ZONE_OWN_LABELS: &[&str] = &["edge"];
+
+/// `zones.reserved`: the brand's own extra labels (the names it already
+/// uses in its box zone), each one lower-case DNS label, none twice, none
+/// already reserved by the shared list or its rules. Left out: none. Never
+/// inherited.
+pub(super) fn get_reserved(doc: &toml::Table) -> Result<Vec<String>, String> {
+    let list = "zones.reserved";
+    let Some(t) = opt_table(doc, "zones")? else {
+        return Ok(Vec::new());
+    };
+    let items = match t.get("reserved") {
+        None => return Ok(Vec::new()),
+        Some(toml::Value::Array(a)) => a,
+        Some(_) => return Err(format!("{list} must be a list of labels ([\"shop\"]; empty: none)")),
+    };
+    let mut out: Vec<String> = Vec::new();
+    for (i, item) in items.iter().enumerate() {
+        let toml::Value::String(v) = item else {
+            return Err(format!("{list}[{i}] must be a string: one label"));
+        };
+        if ZONE_OWN_LABELS.contains(&v.as_str()) {
+            return Err(format!(
+                "{list}[{i}] {v:?} is a name the control plane writes in every partner zone ({v}.<zone>, which every server's name points at): go-live stops until another name is picked with the control plane"
+            ));
+        }
+        if label_is_reserved_with(v, &[])? {
+            return Err(format!(
+                "{list}[{i}] {v:?} is already reserved (the control plane's list, or its rules: the apex, a leading _, fewer than 3 characters, all digits, turn-): leave it out; the list holds only labels that are new"
+            ));
+        }
+        if !is_label(v) {
+            return Err(format!(
+                "{list}[{i}] {v:?} must be one DNS label in lower case: 1 to 63 of a-z, 0-9 and -, not starting or ending with -"
+            ));
+        }
+        if out.contains(v) {
+            return Err(format!("{list} lists {v} twice"));
+        }
+        out.push(v.clone());
+    }
+    Ok(out)
+}
+
+/// One DNS label in lower case: 1 to 63 of a-z, 0-9 and `-`, not starting
+/// or ending with `-`.
+fn is_label(v: &str) -> bool {
+    (1..=63).contains(&v.len())
+        && v.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
+        && !v.starts_with('-')
+        && !v.ends_with('-')
+}
+
+/// The label of `host` when it is exactly one label under `zone`.
+fn one_label_under<'a>(host: &'a str, zone: &str) -> Option<&'a str> {
+    host.strip_suffix(zone)
+        .and_then(|rest| rest.strip_suffix('.'))
+        .filter(|l| !l.is_empty() && !l.contains('.'))
+}
 
 /// The zones that are ours. A brand that isn't ours names no box, sign-in
 /// edge, site or mail under them (k2-client's `hosts::ZONES` holds the
@@ -41,17 +134,41 @@ pub(super) fn check_app_zone(app: &str) -> Result<(), String> {
 }
 
 /// The box zone rules, for a brand that isn't ours: its boxes are named
-/// under its own domain; its site and its mail are never its box zone or
-/// its sign-in edge's zone, nor a name under either (those zones hold its
-/// customers' names), nor one of ours.
+/// under its own domain, never ours. Its site and its mail are never its
+/// sign-in edge's zone nor a name under it, never ours, and inside its box
+/// zone only the zone itself or one reserved label under it (a name no
+/// server can take). The sign-in zone is a zone of its own outside the box
+/// zone, or one reserved label under it. A label the brand lists as its own
+/// (`zones.reserved`) is never the sign-in zone nor a host of its
+/// nameservers or `[control]`: those are names the brand already uses.
 pub(super) fn check_box_zones(f: &Fields) -> Result<(), String> {
-    if let Some(z) = our_zone_of(&f.label_zone) {
+    let label = f.label_zone.as_str();
+    if let Some(z) = our_zone_of(label) {
         return Err(format!(
-            "zones.label {:?} is {z} or a name under it: a brand that isn't ours names its boxes under its own domain, never k2.dev or k5.dev",
-            f.label_zone
+            "zones.label {label:?} is {z} or a name under it: a brand that isn't ours names its boxes under its own domain, never k2.dev or k5.dev"
         ));
     }
-    let zones = [("zones.label", f.label_zone.as_str()), ("zones.app", f.app_zone.as_str())];
+    let extras: Vec<&str> = f.reserved.iter().map(String::as_str).collect();
+    let reserved = |l: &str| label_is_reserved_with(l, &extras);
+    let mut hosts: Vec<(String, &str)> = vec![("zones.app".to_string(), f.app_zone.as_str())];
+    hosts.extend(f.nameservers.iter().map(|n| ("zones.nameservers".to_string(), n.as_str())));
+    hosts.push(("control.relay".to_string(), f.relay.as_str()));
+    for (field, url) in [("connect", &f.connect), ("cert", &f.cert), ("push", &f.push), ("relay_list", &f.relay_list), ("web_api", &f.web_api)] {
+        hosts.push((format!("control.{field}'s host"), url_host(url)));
+    }
+    for (what, host) in &hosts {
+        if let Some(l) = one_label_under(host, label).filter(|l| extras.contains(l)) {
+            return Err(format!(
+                "{what} {host:?} is {l:?} under zones.label, a label zones.reserved lists as the brand's own existing name: the control plane never serves a name the brand already uses"
+            ));
+        }
+    }
+    let app = f.app_zone.as_str();
+    if at_or_under(app, label) && !matches!(one_label_under(app, label).map(reserved), Some(Ok(true))) {
+        return Err(format!(
+            "zones.app {app:?} is under zones.label {label:?} but is not one reserved label under it: a server could take that name, and its names would be sign-in hosts. Put the sign-in zone outside the box zone, or at one reserved label under it (app.{label})"
+        ));
+    }
     let mut names = vec![("links.site's host".to_string(), url_host(&f.site))];
     for (field, addr) in [
         ("links.support_email", &f.support_email),
@@ -66,11 +183,20 @@ pub(super) fn check_box_zones(f: &Fields) -> Result<(), String> {
         }
     }
     for (what, name) in names {
-        for (field, zone) in zones {
-            if at_or_under(name, zone) {
-                return Err(format!(
-                    "{what} {name:?} is {field} {zone:?} or a name under it: the brand's site and mail never share a name with its boxes or its sign-in edge, whose zones hold its customers' names"
-                ));
+        if at_or_under(name, app) {
+            return Err(format!(
+                "{what} {name:?} is zones.app {app:?} or a name under it: the brand's site and mail never share a name with its boxes or its sign-in edge, whose zones hold its customers' names"
+            ));
+        }
+        if name != label && at_or_under(name, label) {
+            match one_label_under(name, label) {
+                Some(l) if reserved(l)? => {}
+                Some(l) => return Err(format!(
+                    "{what} {name:?} is {l:?} under zones.label {label:?}, a label a server could take: the brand's site and mail are the zone itself, one reserved label under it, or outside it. If the brand already uses {l:?}, list it in zones.reserved"
+                )),
+                None => return Err(format!(
+                    "{what} {name:?} is more than one label under zones.label {label:?}, where a server's own names are: the brand's site and mail are the zone itself, one reserved label under it, or outside it"
+                )),
             }
         }
         if let Some(z) = our_zone_of(name) {
@@ -80,6 +206,63 @@ pub(super) fn check_box_zones(f: &Fields) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// Our brands hold no claim keys (our servers' first owner comes from our
+/// dashboard's keys) and no reserved extras (the shared list is ours).
+pub(super) fn check_ours_hold_none(ours: bool, f: &Fields) -> Result<(), String> {
+    if ours && !f.reserved.is_empty() {
+        return Err(format!(
+            "zones.reserved lists {} label(s): our brands hold none (the control plane's list is ours)",
+            f.reserved.len()
+        ));
+    }
+    check_ours_claim_keys(ours, f)
+}
+
+/// `[zones]` as the generated module, and the control plane's reserved
+/// labels as `RESERVED_LABELS`, for `render`.
+pub(super) fn render_zones(f: &Fields) -> String {
+    let list = |v: &[String]| v.iter().map(|n| format!("{n:?}")).collect::<Vec<_>>().join(", ");
+    let shared = shared_reserved().expect("the reader read the names vectors");
+    format!(
+        "/// The control plane's reserved labels (`reservedLabels` of its names
+/// vectors, crates/k2-brand/data/names-vectors.json): no server takes one.
+/// [`label_is_reserved`] adds the control plane's rules and this brand's
+/// own extras ([`zones::RESERVED`]).
+pub const RESERVED_LABELS: &[&str] = &[{shared}];
+
+/// `[zones]`: where boxes are named.
+pub mod zones {{
+    /// The zone a box's name is under, `<label>.<zone>`, until the
+    /// enrolment answer names it.
+    pub const LABEL: &str = {label:?};
+    /// The sign-in edge's zone, `<label>.<app>`: where a password is
+    /// typed. A zone of its own, beside the box zone.
+    pub const APP: &str = {app:?};
+    /// The nameservers that serve the brand's zones.
+    pub const NAMESERVERS: &[&str] = &[{nameservers}];
+    /// The sign-in edge's public keys: the trust root for password logins.
+    /// A box takes a password login only when the edge signed it with one
+    /// of these. Each private half is generated on the machine where the
+    /// edge runs (our relays, for a brand that isn't ours), one key per app
+    /// zone, and is never in a repo, a CI log, a command's arguments or a
+    /// message; only the edge proxy's user can read it, and its custody is
+    /// recorded. A rotation adds the new kid first and removes the old one
+    /// after.
+    pub const EDGE_KEYS: &[crate::EdgeKey] = &[{edge_keys}];
+    /// The brand's own extra reserved labels (`zones.reserved`: names it
+    /// already uses in its box zone). None in ours.
+    pub const RESERVED: &[&str] = &[{reserved}];
+}}
+",
+        shared = list(&shared),
+        label = f.label_zone,
+        app = f.app_zone,
+        nameservers = list(&f.nameservers),
+        edge_keys = key_list_literal(&f.edge_keys),
+        reserved = list(&f.reserved),
+    )
 }
 
 /// Whether `s` names k2.dev: the name itself or a name under it, anywhere
@@ -186,7 +369,7 @@ pub const CLAIM_KEYS_RULE: &str = "control.claim_keys are the keys the shared co
 
 /// Our brands hold no claim keys: our servers' first owner comes from our
 /// dashboard's keys.
-pub(super) fn check_ours_claim_keys(ours: bool, f: &Fields) -> Result<(), String> {
+fn check_ours_claim_keys(ours: bool, f: &Fields) -> Result<(), String> {
     if ours && !f.claim_keys.is_empty() {
         return Err(format!(
             "control.claim_keys lists {} key(s): our brands hold none (our servers' first owner comes from our dashboard's keys). {CLAIM_KEYS_RULE}",

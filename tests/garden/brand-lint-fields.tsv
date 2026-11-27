@@ -8,7 +8,9 @@
 # ([control] is all six or none), roothelper (no brand names a root-helper
 # key: every build ships ours), ours (the default brand's own value),
 # password (a sign-in zone under k2.dev or k5.dev), zones (the sign-in zone
-# is the box zone), subzone (a box zone of ours), k2dev (a value that names
+# is the box zone), subzone (a box zone of ours, or a site, mail or sign-in
+# zone at a name a server could take), reserved (a zones.reserved entry the
+# control plane already reserves, or edge), k2dev (a value that names
 # k2.dev), shared (another brand file's edge or claim key) or claimkeys (a
 # claim key that is ours or a sign-in edge key). The scratch brand sets
 # a whole [control] table; a [control] row sets the one key in it, and -
@@ -33,6 +35,26 @@ zones.app	"app.k2.dev"	password
 zones.app	"k5.dev"	password
 zones.app	"box.q8.example.invalid"	zones
 zones.label	"boxes.k5.dev"	subzone
+zones.app	"signin.box.q8.example.invalid"	ok
+zones.app	"xyz.box.q8.example.invalid"	subzone
+zones.app	"app.x.box.q8.example.invalid"	subzone
+zones.reserved	["shop", "nsi"]	ok
+zones.reserved	[]	ok
+zones.reserved	["Shop"]	shape
+zones.reserved	["shop.x"]	shape
+zones.reserved	["shop", "shop"]	shape
+zones.reserved	"shop"	shape
+zones.reserved	["www"]	reserved
+zones.reserved	["shop", "_tcp"]	reserved
+zones.reserved	["x"]	reserved
+zones.reserved	["2024"]	reserved
+zones.reserved	["edge"]	reserved
+links.site	"https://box.q8.example.invalid"	ok
+links.site	"https://www.box.q8.example.invalid/home"	ok
+links.site	"https://shop.box.q8.example.invalid"	subzone
+links.site	"https://x.www.box.q8.example.invalid"	subzone
+links.support_email	"help@mail.box.q8.example.invalid"	ok
+links.support_email	"help@box1.box.q8.example.invalid"	subzone
 zones.nameservers	["ns1.example.invalid", "ns2.example.invalid", "ns3.example.invalid"]	ok
 zones.nameservers	["ns1.k5.dev", "ns2.k5.dev"]	ok
 zones.nameservers	["ns1.example.invalid"]	shape

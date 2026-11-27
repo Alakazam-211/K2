@@ -99,8 +99,12 @@ Such a brand also keeps its names apart from ours and from its own boxes:
 zones.app (the sign-in edge, where a password is typed) is not k2.dev or
 k5.dev nor under either (password); zones.label is not either; the host of
 links.site and the domains of the support and contact addresses and of
-mail.system_from are not the box zone or the sign-in zone nor under one,
-nor ours (subzone); no value anywhere in its file names k2.dev (k2dev; its
+mail.system_from are not the sign-in zone nor under it, nor ours, and in
+the box zone only the zone itself or one reserved label under it; the
+sign-in zone is outside the box zone or one reserved label under it
+(subzone); a label zones.reserved lists (the brand's own existing names) is
+never the sign-in zone nor a host of its nameservers or [control] under the
+box zone (reserved); no value anywhere in its file names k2.dev (k2dev; its
 [control] and its nameservers may name k5.dev, our shared services). In
 every brand zones.app is not zones.label (zones), and its edge keys are no
 other brand file's in brand/ (shared); a brand that isn't ours carries
@@ -111,8 +115,14 @@ keys a first-owner claim is signed with: in every brand no kid of ours
 (k2-edge-, k5-edge-), none of our dashboard's keys and none of a sign-in
 edge key (the brand's own or ours), by kid or by key (claimkeys); our
 brands hold none (ours); and no other brand file's edge or claim key
-(shared). CLAIM_KEYS_RULE says what they are and how they are kept. One
-finding per field: the first rule it breaks.
+(shared). CLAIM_KEYS_RULE says what they are and how they are kept.
+zones.reserved (optional, never inherited) lists the brand's own extra
+reserved labels: one lower-case DNS label each, none twice (shape), none
+already reserved by the control plane's list or rules and never edge
+(reserved); our brands hold none (ours). The control plane's list is
+reservedLabels of crates/k2-brand/data/names-vectors.json, and
+label_is_reserved keeps its rules as crates/k2-brand/src/reserved.rs does.
+One finding per field: the first rule it breaks.
 
 --hosted also checks a brand (not ours) as the brand of a hosted box: every
 other field such a box needs is set (hosted), the links that may not be
@@ -360,7 +370,7 @@ TABLES = {
     "cli": None,
     "package": None,
     "update": ("keys",),
-    "zones": ("label", "app", "nameservers", "edge_keys"),
+    "zones": ("label", "app", "nameservers", "edge_keys", "reserved"),
     "control": ("connect", "cert", "push", "relay", "relay_list", "web_api", "claim_keys"),
     "feeds": ("daemon", "downloads", "app_updates"),
     "machine": ("home", "binary_prefix", "unit_prefix", "port_offset", "env_prefix"),
@@ -377,7 +387,7 @@ FIELD_SHAPES = {
     "names.short": "name", "names.company": "name", "names.lockup": "name",
     "names.server": "name", "names.login": "name",
     "zones.label": "domain", "zones.app": "domain", "zones.nameservers": "domains",
-    "zones.edge_keys": "edgekeys", "control.claim_keys": "claimkeys",
+    "zones.edge_keys": "edgekeys", "control.claim_keys": "claimkeys", "zones.reserved": "labels",
     "control.connect": "url", "control.cert": "url", "control.push": "url",
     "control.relay": "domain", "control.relay_list": "url", "control.web_api": "url",
     "feeds.daemon": "url", "feeds.downloads": "url", "feeds.app_updates": "url?",
@@ -412,6 +422,40 @@ SETS_ON_PURPOSE = ("mail.postal", "phone.bundle_id", "phone.team_id", "phone.pus
 # The zones that are ours. A brand that isn't ours names no box, sign-in
 # edge, site or mail under them (crates/k2-brand's OUR_ZONES).
 OUR_ZONES = ("k2.dev", "k5.dev")
+# The control plane's canonical names vectors, the one copy in this repo:
+# its reservedLabels is the shared reserved list (crates/k2-brand reads the
+# same file).
+NAMES_VECTORS = os.path.join("crates", "k2-brand", "data", "names-vectors.json")
+# Labels the control plane writes directly under every partner box zone
+# (crates/k2-brand's ZONE_OWN_LABELS): edge.<zone>, which every server's
+# name points at.
+ZONE_OWN_LABELS = ("edge",)
+_SHARED_RESERVED = []
+
+
+def shared_reserved():
+    """The control plane's reservedLabels, from NAMES_VECTORS."""
+    if not _SHARED_RESERVED:
+        path = os.path.join(HERE, NAMES_VECTORS)
+        try:
+            with open(path, encoding="utf-8") as f:
+                labels = json.load(f)["reservedLabels"]
+        except (OSError, ValueError, KeyError, TypeError) as e:
+            sys.exit(f"brand lint: can't read reservedLabels from {NAMES_VECTORS} ({e}): the reserved-label checks did not run")
+        if not labels or not all(isinstance(x, str) for x in labels):
+            sys.exit(f"brand lint: {NAMES_VECTORS} reservedLabels is not a list of labels")
+        _SHARED_RESERVED.extend(labels)
+    return _SHARED_RESERVED
+
+
+def label_is_reserved(label, extras=()):
+    """The control plane's rule (crates/k2-brand/src/reserved.rs): the apex
+    ("" or @), a leading _, fewer than 3 characters, all digits, the turn-
+    prefix, the shared list, or one of the brand's extras. ASCII case does
+    not matter."""
+    lab = "".join(c.lower() if c.isascii() else c for c in label)
+    return (lab in ("", "@") or lab.startswith("_") or len(lab) < 3 or (lab.isascii() and lab.isdigit())
+            or lab.startswith("turn-") or lab in shared_reserved() or lab in extras)
 # The rule for zones.edge_keys, word for word as crates/k2-brand's
 # EDGE_KEYS_RULE (its test reads this line).
 EDGE_KEYS_RULE = "zones.edge_keys is the trust root for password logins: a box takes a password login only when the sign-in edge signed it with one of these keys. Each private half is generated on the machine where the edge runs (our relays, for a brand that isn't ours), one key per app zone; it is never put in a repo, a CI log, a command's arguments or a message, and only the edge proxy's user can read it. Its custody is recorded: who generated it, where, and how it rotates. A rotation adds the new kid first and removes the old one after. Each key is the brand's own: never one of ours, never another brand's"
@@ -549,6 +593,16 @@ def shape_problem(shape, v, ours):
         return edge_keys_problem(v)
     if shape == "claimkeys":
         return edge_keys_problem(v, may_be_empty=True)
+    if shape == "labels":
+        # An entry already reserved, or edge, is the reserved rule's
+        # (reserved_findings), as crates/k2-brand reads it first.
+        if not isinstance(v, list) or not all(isinstance(x, str) for x in v):
+            return 'a list of labels (["shop"]; empty: none)'
+        new = [x for x in v if x not in ZONE_OWN_LABELS and not label_is_reserved(x)]
+        bad = next((x for x in new if not DOMAIN_LABEL.fullmatch(x) or len(x) > 63), None)
+        if bad is not None:
+            return f"a list of DNS labels in lower case ({bad!r} is not one)"
+        return None if len(set(new)) == len(new) else "a list of labels, none twice"
     if shape == "domains":
         if not isinstance(v, list) or len(v) < 2 or not all(isinstance(x, str) for x in v):
             return "a list of two or more domain names in lower case"
@@ -748,12 +802,53 @@ def password_findings(doc):
                                       "that isn't ours puts its app zone under its own domain, never k2.dev or k5.dev")]
 
 
+def one_label_under(host, zone):
+    """The label of `host` when it is exactly one label under `zone`."""
+    if not isinstance(host, str) or not isinstance(zone, str) or not host.endswith("." + zone):
+        return None
+    lab = host[: -len(zone) - 1]
+    return lab if lab and "." not in lab else None
+
+
+def own_extras(doc):
+    """zones.reserved's entries, when it is a list of strings."""
+    _, v = field_value(doc, "zones.reserved")
+    return [x for x in v if isinstance(x, str)] if isinstance(v, list) else []
+
+
+def reserved_findings(doc, ours):
+    """(field, rule, why) for zones.reserved: ours hold none (ours); each
+    entry is new: never edge, never already reserved (reserved)."""
+    present, v = field_value(doc, "zones.reserved")
+    if not present or not isinstance(v, list):
+        return []
+    f = "zones.reserved"
+    if ours and v:
+        return [(f, "ours", f"lists {len(v)} label(s): our brands hold none (the control plane's list is ours)")]
+    for i, x in enumerate(v):
+        if not isinstance(x, str):
+            continue
+        if x in ZONE_OWN_LABELS:
+            return [(f, "reserved", f"{f}[{i}] {x!r} is a name the control plane writes in every partner zone "
+                                    f"({x}.<zone>, which every server's name points at): go-live stops until another "
+                                    "name is picked with the control plane")]
+        if label_is_reserved(x):
+            return [(f, "reserved", f"{f}[{i}] {x!r} is already reserved (the control plane's list, or its rules: the "
+                                    "apex, a leading _, fewer than 3 characters, all digits, turn-): leave it out; the "
+                                    "list holds only labels that are new")]
+    return []
+
+
 def zone_findings(doc):
     """(field, rule, why) for a brand that isn't ours: the box zone rules
-    (subzone: its boxes under its own domain; its site and mail never its box
-    zone or its sign-in edge's zone, nor a name under either, nor ours) and
-    any value in the file that names k2.dev (k2dev). k5.dev may stay in
-    [control] and the nameservers: our shared services."""
+    (subzone: its boxes under its own domain; its site and mail never its
+    sign-in edge's zone nor under it, nor ours, and in its box zone only the
+    zone itself or one reserved label under it; its sign-in zone outside the
+    box zone or one reserved label under it), its own existing names
+    (reserved: a label zones.reserved lists is never the sign-in zone nor a
+    host of its nameservers or [control] under the box zone) and any value
+    in the file that names k2.dev (k2dev). k5.dev may stay in [control] and
+    the nameservers: our shared services."""
     out = []
     _, label = field_value(doc, "zones.label")
     _, app = field_value(doc, "zones.app")
@@ -761,7 +856,29 @@ def zone_findings(doc):
     if z:
         out.append(("zones.label", "subzone", f"is {z} or a name under it: a brand that isn't ours names its boxes "
                                               "under its own domain, never k2.dev or k5.dev"))
-    zones = [(f, v) for f, v in (("zones.label", label), ("zones.app", app)) if isinstance(v, str)]
+    extras = own_extras(doc)
+    hosts = [("zones.app", app)]
+    _, ns = field_value(doc, "zones.nameservers")
+    hosts += [("zones.nameservers", n) for n in (ns if isinstance(ns, list) else [])]
+    _, relay = field_value(doc, "control.relay")
+    hosts.append(("control.relay", relay))
+    for k in ("connect", "cert", "push", "relay_list", "web_api"):
+        _, url = field_value(doc, f"control.{k}")
+        if isinstance(url, str) and url.startswith("https://"):
+            hosts.append((f"control.{k}", url[len("https://"):].split("/")[0]))
+    for field, host in hosts:
+        lab = one_label_under(host, label)
+        if lab is not None and lab in extras:
+            out.append((field, "reserved", f"{host!r} is {lab!r} under zones.label, a label zones.reserved lists as the "
+                                           "brand's own existing name: the control plane never serves a name the brand "
+                                           "already uses"))
+    if isinstance(app, str) and isinstance(label, str) and at_or_under(app, label):
+        lab = one_label_under(app, label)
+        if lab is None or not label_is_reserved(lab, extras):
+            out.append(("zones.app", "subzone", f"{app!r} is under zones.label {label!r} but is not one reserved label "
+                                                "under it: a server could take that name, and its names would be sign-in "
+                                                f"hosts. Put the sign-in zone outside the box zone, or at one reserved "
+                                                f"label under it (app.{label})"))
     names = []
     _, site = field_value(doc, "links.site")
     if isinstance(site, str) and site.startswith("https://"):
@@ -772,11 +889,21 @@ def zone_findings(doc):
         if isinstance(addr, str) and "@" in addr and addr.rsplit("@", 1)[1] != "{server}":
             names.append((field, "its domain", addr.rsplit("@", 1)[1]))
     for field, what, name in names:
-        hit = next(((zf, zone) for zf, zone in zones if at_or_under(name, zone)), None)
-        if hit:
-            out.append((field, "subzone", f"{what} {name!r} is {hit[0]} {hit[1]!r} or a name under it: the brand's site "
+        if isinstance(app, str) and at_or_under(name, app):
+            out.append((field, "subzone", f"{what} {name!r} is zones.app {app!r} or a name under it: the brand's site "
                                           "and mail never share a name with its boxes or its sign-in edge, whose zones "
                                           "hold its customers' names"))
+        elif isinstance(label, str) and name != label and at_or_under(name, label):
+            lab = one_label_under(name, label)
+            if lab is None:
+                out.append((field, "subzone", f"{what} {name!r} is more than one label under zones.label {label!r}, "
+                                              "where a server's own names are: the brand's site and mail are the zone "
+                                              "itself, one reserved label under it, or outside it"))
+            elif not label_is_reserved(lab, extras):
+                out.append((field, "subzone", f"{what} {name!r} is {lab!r} under zones.label {label!r}, a label a server "
+                                              "could take: the brand's site and mail are the zone itself, one reserved "
+                                              f"label under it, or outside it. If the brand already uses {lab!r}, list "
+                                              "it in zones.reserved"))
         elif our_zone_of(name):
             out.append((field, "subzone", f"{what} {name!r} is {our_zone_of(name)} or a name under it: a brand that "
                                           "isn't ours has its site and mail under its own domain"))
@@ -944,6 +1071,7 @@ def field_findings_all(doc, ours, hosted, default, folder):
         out += zone_findings(doc)
     out += shared_edge_key_findings(doc, folder or os.path.realpath("."))
     out += claim_key_findings(doc, ours, default, folder or os.path.realpath("."))
+    out += reserved_findings(doc, ours)
     if hosted and not ours:
         eids, elines = template_edge_keys()
         for k in (doc.get("zones") or {}).get("edge_keys") or []:

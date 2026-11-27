@@ -13,12 +13,16 @@ path = "src/lib.rs"
 
 # No [dependencies]: the names are written into the crate when building.
 
-# The build script reads the brand file. The same 0.8 k2-core and k2-daemon
-# use, so Cargo.lock gains no crate.
+# The build script reads the brand file, and the shared reserved labels from
+# the control plane's names vectors (data/names-vectors.json). The same toml
+# 0.8 and serde_json 1 k2-core and k2-daemon use, so Cargo.lock gains no
+# crate.
 [build-dependencies]
+serde_json = "1"
 toml = "0.8"
 
 # The tests call the build script's reader (src/brand_file.rs) on small
-# brand files.
+# brand files, and read the names vectors.
 [dev-dependencies]
+serde_json = "1"
 toml = "0.8"

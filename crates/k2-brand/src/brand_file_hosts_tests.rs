@@ -32,22 +32,26 @@ fn xy_with_a_k2_dev_app_zone_is_refused() {
     }
 }
 
-/// The box zone rules: a copy of brand/xy whose site or mail is its box
-/// zone or its sign-in edge's zone, or a name under one, or is one of
-/// ours, is refused; so is a box zone of ours. `{server}` (each box's
-/// own name) stays.
+/// The box zone rules: a copy of brand/xy whose site or mail is its sign-in
+/// edge's zone or a name under it, a name a server could take in its box
+/// zone (a label that isn't reserved, or more than one label under it), or
+/// one of ours, is refused; so is a box zone of ours. The box zone itself
+/// and one reserved label under it load. `{server}` (each box's own name)
+/// stays.
 #[test]
 fn xy_with_its_site_under_its_box_zone_is_refused() {
     let site = "site = \"https://desk.example.invalid\"";
     let shared = "the brand's site and mail never share a name with its boxes or its sign-in edge, whose zones hold its customers' names";
+    let taken = "a label a server could take: the brand's site and mail are the zone itself, one reserved label under it, or outside it";
+    let deep = "more than one label under zones.label \"box.desk.example.invalid\", where a server's own names are";
     for (i, (from, to, want)) in [
-        (site, "site = \"https://www.box.desk.example.invalid\"", format!("links.site's host \"www.box.desk.example.invalid\" is zones.label \"box.desk.example.invalid\" or a name under it: {shared}")),
-        (site, "site = \"https://box.desk.example.invalid/home\"", format!("links.site's host \"box.desk.example.invalid\" is zones.label \"box.desk.example.invalid\" or a name under it: {shared}")),
+        (site, "site = \"https://shop.box.desk.example.invalid\"", format!("links.site's host \"shop.box.desk.example.invalid\" is \"shop\" under zones.label \"box.desk.example.invalid\", {taken}. If the brand already uses \"shop\", list it in zones.reserved")),
+        (site, "site = \"https://x.www.box.desk.example.invalid/home\"", format!("links.site's host \"x.www.box.desk.example.invalid\" is {deep}")),
         (site, "site = \"https://app.desk.example.invalid\"", format!("links.site's host \"app.desk.example.invalid\" is zones.app \"app.desk.example.invalid\" or a name under it: {shared}")),
         (site, "site = \"https://desk.k5.dev\"", "links.site's host \"desk.k5.dev\" is k5.dev or a name under it: a brand that isn't ours has its site and mail under its own domain".to_string()),
-        ("support_email = \"help@desk.example.invalid\"", "support_email = \"help@box.desk.example.invalid\"", format!("links.support_email's domain \"box.desk.example.invalid\" is zones.label \"box.desk.example.invalid\" or a name under it: {shared}")),
+        ("support_email = \"help@desk.example.invalid\"", "support_email = \"help@box1.box.desk.example.invalid\"", format!("links.support_email's domain \"box1.box.desk.example.invalid\" is \"box1\" under zones.label \"box.desk.example.invalid\", {taken}")),
         ("contact_email = \"hello@desk.example.invalid\"", "contact_email = \"hello@mail.app.desk.example.invalid\"", format!("links.contact_email's domain \"mail.app.desk.example.invalid\" is zones.app \"app.desk.example.invalid\" or a name under it: {shared}")),
-        ("system_from = \"noreply@{server}\"", "system_from = \"noreply@box.desk.example.invalid\"", format!("mail.system_from's domain \"box.desk.example.invalid\" is zones.label \"box.desk.example.invalid\" or a name under it: {shared}")),
+        ("system_from = \"noreply@{server}\"", "system_from = \"noreply@x.mail.box.desk.example.invalid\"", format!("mail.system_from's domain \"x.mail.box.desk.example.invalid\" is {deep}")),
         ("label = \"box.desk.example.invalid\"", "label = \"desk.k5.dev\"", "zones.label \"desk.k5.dev\" is k5.dev or a name under it: a brand that isn't ours names its boxes under its own domain, never k2.dev or k5.dev".to_string()),
     ]
     .iter()
@@ -55,8 +59,159 @@ fn xy_with_its_site_under_its_box_zone_is_refused() {
     {
         refused(&format!("xy-subzone-{i}"), &xy_with(from, to), want);
     }
+    let base = load(&default_file(), &default_file()).expect("brand/k2 loads");
+    for (i, (from, to)) in [
+        (site, "site = \"https://box.desk.example.invalid/home\""),
+        (site, "site = \"https://www.box.desk.example.invalid\""),
+        (site, "site = \"https://studio.box.desk.example.invalid\""),
+        ("support_email = \"help@desk.example.invalid\"", "support_email = \"help@box.desk.example.invalid\""),
+        ("system_from = \"noreply@{server}\"", "system_from = \"noreply@mail.box.desk.example.invalid\""),
+    ]
+    .iter()
+    .enumerate()
+    {
+        if let Err(e) = parse(&xy_with(from, to), Some(&base), &|_| false) {
+            panic!("xy-apex-ok-{i}: {to}: {e}");
+        }
+    }
     let xy = load(&repo("brand/xy/brand.toml"), &default_file()).expect("brand/xy loads");
     assert_eq!(xy.fields.system_from, "noreply@{server}", "each box sends from its own name");
+}
+
+// ── Servers directly under the brand's own domain ──
+
+/// An apex-layout copy of brand/xy: its boxes are named directly under
+/// desk.example.invalid, its sign-in zone is app.desk.example.invalid, and
+/// its site and mail are the domain itself or a reserved label under it.
+fn xy_apex() -> String {
+    let mut xy = xy_text();
+    for (from, to) in [
+        ("label = \"box.desk.example.invalid\"", "label = \"desk.example.invalid\""),
+        ("system_from = \"noreply@{server}\"", "system_from = \"noreply@mail.desk.example.invalid\""),
+    ] {
+        assert_eq!(xy.matches(from).count(), 1, "brand/xy holds {from:?} once");
+        xy = xy.replacen(from, to, 1);
+    }
+    xy
+}
+
+/// `xy_apex()` with `from` replaced by `to` (it holds `from` once).
+fn apex_with(from: &str, to: &str) -> String {
+    let xy = xy_apex();
+    assert_eq!(xy.matches(from).count(), 1, "the apex copy holds {from:?} once");
+    xy.replacen(from, to, 1)
+}
+
+/// The apex layout loads: a site at the domain itself, mail at a reserved
+/// label, the sign-in zone at a reserved label. A site at a label a server
+/// could take is refused, and loads once the brand lists it as its own; a
+/// sign-in zone at a label that isn't reserved is refused. Under the old
+/// "never under the box zone" rule the apex copy itself is refused.
+#[test]
+fn brand_rule_an_apex_layout_brand_file_follows_the_reserved_labels() {
+    let base = load(&default_file(), &default_file()).expect("brand/k2 loads");
+    let b = parse(&xy_apex(), Some(&base), &|_| false).unwrap_or_else(|e| panic!("the apex copy: {e}"));
+    assert_eq!((b.fields.label_zone.as_str(), b.fields.app_zone.as_str()), ("desk.example.invalid", "app.desk.example.invalid"));
+    assert_eq!(b.fields.site, "https://desk.example.invalid");
+    assert_eq!(b.fields.reserved, vec!["studio".to_string()]);
+    let site = "site = \"https://desk.example.invalid\"";
+    refused(
+        "apex-shop",
+        &apex_with(site, "site = \"https://shop.desk.example.invalid\""),
+        "links.site's host \"shop.desk.example.invalid\" is \"shop\" under zones.label \"desk.example.invalid\", a label a server could take",
+    );
+    let listed = apex_with(site, "site = \"https://shop.desk.example.invalid\"").replacen("reserved = [\"studio\"]", "reserved = [\"studio\", \"shop\"]", 1);
+    let b = parse(&listed, Some(&base), &|_| false).unwrap_or_else(|e| panic!("shop listed: {e}"));
+    assert_eq!(b.fields.reserved, vec!["studio".to_string(), "shop".to_string()]);
+    assert!(render(&b).contains("    pub const RESERVED: &[&str] = &[\"studio\", \"shop\"];\n"));
+    let app = "app = \"app.desk.example.invalid\"";
+    for (i, (to, want)) in [
+        ("app = \"xyz.desk.example.invalid\"", "zones.app \"xyz.desk.example.invalid\" is under zones.label \"desk.example.invalid\" but is not one reserved label under it"),
+        ("app = \"app.x.desk.example.invalid\"", "zones.app \"app.x.desk.example.invalid\" is under zones.label \"desk.example.invalid\" but is not one reserved label under it"),
+        ("app = \"studio.desk.example.invalid\"", "zones.app \"studio.desk.example.invalid\" is \"studio\" under zones.label, a label zones.reserved lists as the brand's own existing name"),
+    ]
+    .iter()
+    .enumerate()
+    {
+        refused(&format!("apex-app-{i}"), &apex_with(app, to), want);
+    }
+    for to in ["app = \"signin.desk.example.invalid\"", "app = \"signin.example.invalid\""] {
+        if let Err(e) = parse(&apex_with(app, to), Some(&base), &|_| false) {
+            panic!("{to}: {e}");
+        }
+    }
+}
+
+/// `zones.reserved` holds one lower-case DNS label per entry, none twice,
+/// none the control plane already reserves (its list or its rules), and
+/// never `edge`, which the control plane writes in every partner zone.
+/// Left out, it is none.
+#[test]
+fn brand_rule_zones_reserved_holds_only_new_labels() {
+    let line = "reserved = [\"studio\"]";
+    for (i, (to, want)) in [
+        ("reserved = [\"Shop\"]", "zones.reserved[0] \"Shop\" must be one DNS label in lower case"),
+        ("reserved = [\"shop.x\"]", "zones.reserved[0] \"shop.x\" must be one DNS label in lower case"),
+        ("reserved = [\"-shop\"]", "zones.reserved[0] \"-shop\" must be one DNS label in lower case"),
+        ("reserved = [\"shop\", \"shop\"]", "zones.reserved lists shop twice"),
+        ("reserved = [\"www\"]", "zones.reserved[0] \"www\" is already reserved"),
+        ("reserved = [\"shop\", \"_tcp\"]", "zones.reserved[1] \"_tcp\" is already reserved"),
+        ("reserved = [\"x\"]", "zones.reserved[0] \"x\" is already reserved"),
+        ("reserved = [\"2024\"]", "zones.reserved[0] \"2024\" is already reserved"),
+        ("reserved = [\"turn-a\"]", "zones.reserved[0] \"turn-a\" is already reserved"),
+        ("reserved = [\"edge\"]", "zones.reserved[0] \"edge\" is a name the control plane writes in every partner zone (edge.<zone>, which every server's name points at): go-live stops"),
+        ("reserved = \"shop\"", "zones.reserved must be a list of labels"),
+        ("reserved = [7]", "zones.reserved[0] must be a string: one label"),
+    ]
+    .iter()
+    .enumerate()
+    {
+        refused(&format!("xy-reserved-{i}"), &xy_with(line, to), want);
+    }
+    let base = load(&default_file(), &default_file()).expect("brand/k2 loads");
+    let b = parse(&xy_with(line, ""), Some(&base), &|_| false).expect("left out");
+    assert!(b.fields.reserved.is_empty());
+    assert!(render(&b).contains("    pub const RESERVED: &[&str] = &[];\n"));
+}
+
+/// A label the brand lists as its own existing name is never a name the
+/// control plane serves for it: not the sign-in zone, and not a host of
+/// its nameservers or [control] directly under its box zone.
+#[test]
+fn brand_rule_a_listed_label_is_never_a_name_the_brand_serves_from_us() {
+    let line = "reserved = [\"studio\"]";
+    for (i, (from, to, want)) in [
+        ("app = \"app.desk.example.invalid\"", "app = \"studio.box.desk.example.invalid\"", "zones.app \"studio.box.desk.example.invalid\" is \"studio\" under zones.label"),
+        ("relay = \"relay.k5.dev\"", "relay = \"studio.box.desk.example.invalid\"", "control.relay \"studio.box.desk.example.invalid\" is \"studio\" under zones.label"),
+        ("push = \"https://push.k5.dev\"", "push = \"https://studio.box.desk.example.invalid/push\"", "control.push's host \"studio.box.desk.example.invalid\" is \"studio\" under zones.label"),
+        ("nameservers = [\"ns1.k5.dev\", \"ns2.k5.dev\"]", "nameservers = [\"ns1.k5.dev\", \"studio.box.desk.example.invalid\"]", "zones.nameservers \"studio.box.desk.example.invalid\" is \"studio\" under zones.label"),
+    ]
+    .iter()
+    .enumerate()
+    {
+        refused(&format!("xy-listed-{i}"), &xy_with(from, to), want);
+        let unlisted = xy_with(from, to).replacen(line, "", 1);
+        let base = load(&default_file(), &default_file()).expect("brand/k2 loads");
+        if let Err(e) = parse(&unlisted, Some(&base), &|_| false) {
+            assert!(!e.contains("zones.reserved lists"), "xy-listed-{i} with studio not listed: {e}");
+        }
+    }
+}
+
+/// Our brands hold no reserved extras: the control plane's list is ours.
+#[test]
+fn ours_hold_no_reserved_extras() {
+    let k2 = std::fs::read_to_string(default_file()).expect("read brand/k2");
+    let at = "[zones]\n";
+    assert_eq!(k2.matches(at).count(), 1, "brand/k2 has one [zones]");
+    let with = k2.replacen(at, &format!("{at}reserved = [\"shop\"]\n"), 1);
+    let err = parse(&with, None, &|_| true).expect_err("ours with an extra");
+    assert!(err.contains("zones.reserved lists 1 label(s): our brands hold none"), "{err}");
+    assert!(default_fields().reserved.is_empty());
+    for id in ["k2", "k5", "k5-preview"] {
+        let text = std::fs::read_to_string(repo(&format!("brand/{id}/brand.toml"))).expect("read our brand");
+        assert!(!text.contains("\nreserved = "), "brand/{id} lists no reserved extras");
+    }
 }
 
 /// `[control]` is required of a brand that isn't ours: a copy of

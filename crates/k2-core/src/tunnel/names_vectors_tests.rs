@@ -22,9 +22,34 @@ const VECTORS_SHA256: &str = "19698944a3a89e96986bb535c089551345638ed68a66030a9f
 /// the daemon's own check stays as the belt.
 const DAEMON_IS_STRICTER: &[&str] = &[];
 
+/// The `reservedChecks` entries the pinned copy holds (the copy and this
+/// count move together with [`VECTORS_SHA256`]).
+const RESERVED_CHECKS: usize = 0;
+
 #[test]
 fn the_vectors_are_the_pinned_copy() {
     assert_eq!(format!("{:x}", Sha256::digest(VECTORS)), VECTORS_SHA256);
+}
+
+/// Every shared reserved label, and every `reservedChecks` entry (a label
+/// and whether the control plane reserves it), gives the same answer
+/// through the one rule every check here uses, [`crate::brand::label_is_reserved`].
+#[test]
+fn the_reserved_labels_and_checks_answer_as_the_control_plane() {
+    let doc: Value = serde_json::from_slice(VECTORS).expect("the vectors are JSON");
+    let labels = doc["reservedLabels"].as_array().expect("a reservedLabels list");
+    assert!(!labels.is_empty());
+    for l in labels {
+        let l = l.as_str().expect("a label");
+        assert!(crate::brand::label_is_reserved(l), "reservedLabels {l:?}");
+    }
+    let checks: &[serde_json::Value] = doc.get("reservedChecks").map(|v| v.as_array().expect("reservedChecks is a list").as_slice()).unwrap_or(&[]);
+    assert_eq!(checks.len(), RESERVED_CHECKS, "the reservedChecks entries");
+    for c in checks {
+        let label = c["label"].as_str().expect("a label");
+        let want = c["reserved"].as_bool().expect("reserved is true or false");
+        assert_eq!(crate::brand::label_is_reserved(label), want, "reservedChecks {label:?}");
+    }
 }
 
 fn version_of(expect: &Value, name: &str) -> u64 {

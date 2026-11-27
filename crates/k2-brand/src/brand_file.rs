@@ -76,8 +76,9 @@ pub mod ours;
 #[path = "brand_file_hosts.rs"]
 pub mod hosts;
 use hosts::{
-    check_app_zone, check_box_zones, check_claim_keys, check_no_k2_dev, check_ours_hold_none, get_claim_keys,
-    get_edge_keys, get_nameservers, get_reserved, key_list_literal, render_zones, url_host, CONTROL_TABLE_KEYS,
+    check_app_zone, check_box_zones, check_claim_keys, check_control_whole, check_no_k2_dev, check_ours_hold_none,
+    get_claim_keys, get_edge_keys, get_nameservers, get_reserved, key_list_literal, render_zones, url_host,
+    CONTROL_KEYS, CONTROL_TABLE_KEYS,
 };
 
 #[cfg(test)]
@@ -162,10 +163,6 @@ const ROOT_HELPER_REFUSED: &str = "the root helper runs as root and is signed on
 fn names_root_helper(key: &str) -> bool {
     key.starts_with("root_helper")
 }
-
-/// `[control]`: all six or none (K2's ruling: a brand never mixes our
-/// control endpoints with its own).
-const CONTROL_KEYS: &[&str] = &["relay", "relay_list", "connect", "cert", "push", "web_api"];
 
 /// `[install]`: what a build may set up on the machine beside itself. A
 /// side-by-side build (brand/k5-preview) turns them off. (The table names
@@ -670,28 +667,6 @@ fn parse(
         check_no_k2_dev(&doc)?;
     }
     Ok(brand)
-}
-
-/// `[control]`, when set, holds all six keys (K2's ruling: a brand never
-/// mixes our control endpoints with its own). Checked before the fields a
-/// brand that isn't ours must set, so a table with a key left out is named
-/// for that.
-fn check_control_whole(doc: &toml::Table) -> Result<(), String> {
-    if let Some(t) = opt_table(doc, "control")? {
-        let missing: Vec<&str> = CONTROL_KEYS
-            .iter()
-            .copied()
-            .filter(|k| !t.contains_key(*k))
-            .collect();
-        if !missing.is_empty() {
-            return Err(format!(
-                "[control] leaves out {}: a brand that sets [control] sets all six ({}), or leaves the table out for ours",
-                missing.join(", "),
-                CONTROL_KEYS.join(", ")
-            ));
-        }
-    }
-    Ok(())
 }
 
 /// `[table] key` is in the file.

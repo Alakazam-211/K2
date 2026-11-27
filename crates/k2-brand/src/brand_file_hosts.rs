@@ -369,6 +369,32 @@ pub(super) fn get_edge_keys(doc: &toml::Table) -> Result<Option<Vec<(String, Str
     get_kid_keys(doc, "zones", "edge_keys", false)
 }
 
+/// `[control]`: all six or none (K2's ruling: a brand never mixes our
+/// control endpoints with its own).
+pub(super) const CONTROL_KEYS: &[&str] = &["relay", "relay_list", "connect", "cert", "push", "web_api"];
+
+/// `[control]`, when set, holds all six keys (K2's ruling: a brand never
+/// mixes our control endpoints with its own). Checked before the fields a
+/// brand that isn't ours must set, so a table with a key left out is named
+/// for that.
+pub(super) fn check_control_whole(doc: &toml::Table) -> Result<(), String> {
+    if let Some(t) = opt_table(doc, "control")? {
+        let missing: Vec<&str> = CONTROL_KEYS
+            .iter()
+            .copied()
+            .filter(|k| !t.contains_key(*k))
+            .collect();
+        if !missing.is_empty() {
+            return Err(format!(
+                "[control] leaves out {}: a brand that sets [control] sets all six ({}), or leaves the table out for ours",
+                missing.join(", "),
+                CONTROL_KEYS.join(", ")
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// The keys `[control]` may hold: the six endpoints, and `claim_keys`
 /// (not one of the six: it may be left out, and is never inherited).
 pub(super) const CONTROL_TABLE_KEYS: &[&str] = &["relay", "relay_list", "connect", "cert", "push", "web_api", "claim_keys"];

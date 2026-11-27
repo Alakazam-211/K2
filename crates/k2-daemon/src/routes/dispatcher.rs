@@ -621,8 +621,7 @@ const REQUEST_HEAD_MAX: usize = 16 * 1024;
 
 /// PRD connect-login-edge-only §4.1 G1: `https://<sub>.<app zone>/` for a
 /// tunnel label (`hosts::app_host`: the brand file's `zones.app`,
-/// `app.k2.dev` in brand k2 and in brand k5, whose `<sub>.k5.dev` boxes
-/// sign in through K2's edge; the edge's signature binds the label alone),
+/// `app.k2.dev` in brand k2, `app.k5.dev` in brand k5, the relays' edge),
 /// or `None` when the label is unusable. The label must be `^[a-z0-9-]+$`
 /// after trim + lowercase and must not be `app` / `www`.
 pub fn app_web_root_location(subdomain: &str) -> Option<String> {
@@ -1096,12 +1095,18 @@ mod app_web_root_location_tests {
             app_web_root_location("  Z3-Thon9 \n"),
             Some(format!("https://z3-thon9.{app}/"))
         );
-        // Brand k2 and brand k5 (a <label>.k5.dev box) both sign in through
-        // K2's edge at app.k2.dev.
-        if matches!(k2_core::brand::BRAND_ID, "k2" | "k5") {
+        // Brand k2 signs in through app.k2.dev; brand k5 (a <label>.k5.dev
+        // box) through its own edge, app.k5.dev.
+        if k2_core::brand::BRAND_ID == "k2" {
             assert_eq!(
                 app_web_root_location("acme").as_deref(),
                 Some("https://acme.app.k2.dev/")
+            );
+        }
+        if k2_core::brand::BRAND_ID == "k5" {
+            assert_eq!(
+                app_web_root_location("acme").as_deref(),
+                Some("https://acme.app.k5.dev/")
             );
         }
         if k2_core::brand::BRAND_ID == "xy" {
@@ -1138,12 +1143,12 @@ mod app_web_root_location_tests {
                 tunnel_root_location_for(true, "acme", &never).as_deref(),
                 Some("https://acme.app.k2.dev/")
             ),
-            // brand k5: an acme.k5.dev box signs in through K2's edge too.
+            // brand k5: an acme.k5.dev box signs in through its own edge.
             "k5" => {
                 assert_eq!(k2_core::hosts::box_host("acme"), "acme.k5.dev");
                 assert_eq!(
                     tunnel_root_location_for(true, "acme", &never).as_deref(),
-                    Some("https://acme.app.k2.dev/")
+                    Some("https://acme.app.k5.dev/")
                 );
             }
             _ => {}

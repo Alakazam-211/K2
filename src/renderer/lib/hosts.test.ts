@@ -60,9 +60,9 @@ describe('the renderer hosts module', () => {
       expect(BRAND_IS_OURS).toBe(true)
     }
     if (BRAND_ID === 'k5') {
-      // Our second zone: boxes under k5.dev, signing in through K2's edge.
+      // Our second zone: boxes under k5.dev, signing in through app.k5.dev.
       expect(ZONE).toBe('k5.dev')
-      expect(APP_ZONE).toBe('app.k2.dev')
+      expect(APP_ZONE).toBe('app.k5.dev')
       expect(BRAND_IS_OURS).toBe(true)
     }
     if (BRAND_ID === 'xy') {

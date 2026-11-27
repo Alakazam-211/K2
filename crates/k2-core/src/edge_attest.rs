@@ -262,12 +262,34 @@ fn decode_pub(b64: &str) -> Option<[u8; 32]> {
     raw.try_into().ok()
 }
 
+/// The baked half of [`trusted_keys`], per brand: the k2.dev dashboard's
+/// keys ([`BAKED_KEYS`] with [`DASH_KID_PREFIX`]; our shared dashboard) and
+/// this brand's own sign-in edge keys (`zones.edge_keys`,
+/// `hosts::EDGE_KEYS`). Brand k2's edge key is the baked
+/// `k2-edge-app-2026-09`, so its set is [`BAKED_KEYS`] exactly. Brand k5
+/// trusts its own edge (app.k5.dev) and never K2's `k2-edge-app-*`; a
+/// brand that isn't ours, its own.
+pub fn brand_baked_keys() -> Vec<(&'static str, &'static str)> {
+    brand_baked_keys_with(crate::hosts::EDGE_KEYS)
+}
+
+fn brand_baked_keys_with(edge: &[crate::hosts::EdgeKey]) -> Vec<(&'static str, &'static str)> {
+    let mut out: Vec<(&'static str, &'static str)> =
+        BAKED_KEYS.iter().filter(|(kid, _)| kid.starts_with(DASH_KID_PREFIX)).copied().collect();
+    for k in edge {
+        if !out.iter().any(|(kid, _)| *kid == k.kid) {
+            out.push((k.kid, k.pubkey));
+        }
+    }
+    out
+}
+
 /// The trusted `kid → raw 32-byte public key` map: baked keys, then the
 /// override file layered on top (same kid replaces, new kid extends). A
 /// malformed file is logged and IGNORED — the baked set always stands.
 pub fn trusted_keys() -> HashMap<String, [u8; 32]> {
     let mut keys: HashMap<String, [u8; 32]> = HashMap::new();
-    for (kid, b64) in BAKED_KEYS {
+    for (kid, b64) in brand_baked_keys() {
         match decode_pub(b64) {
             Some(k) => {
                 keys.insert((*kid).to_string(), k);
@@ -729,6 +751,41 @@ mod tests {
             assert!(keys.contains_key("k2-edge-app-2026-09"));
             assert!(keys.contains_key("k2-edge-dash-2026-09"));
         });
+    }
+
+    /// The baked trust set per brand: the dashboard's keys and the brand's
+    /// own sign-in edge keys. Brand k2's is BAKED_KEYS exactly; brand k5's
+    /// holds no `k2-edge-app-*` key (only its own, the placeholder that no
+    /// one can sign for until K2 Web's relay keys replace it), so an edge
+    /// signature made with K2's app key is UnknownKid on a K5 box.
+    #[test]
+    fn brand_rule_the_edge_trust_set_is_the_brand_s_own_edge() {
+        let k2_app = crate::hosts::EdgeKey { kid: "k2-edge-app-2026-09", pubkey: "fVxnKKXUpYB+h+9WIjLGPZ2yXngDYs04rUak/wQIQxk=" };
+        let mut k2_set = brand_baked_keys_with(&[k2_app]);
+        let mut baked = BAKED_KEYS.to_vec();
+        k2_set.sort();
+        baked.sort();
+        assert_eq!(k2_set, baked, "brand k2 trusts exactly what it always did");
+        let k5_edge = crate::hosts::EdgeKey { kid: "k5-edge-app-placeholder", pubkey: "SzUgRURHRSBQTEFDRUhPTERFUjogTk9UIEEgS0VZLiE=" };
+        let k5_set = brand_baked_keys_with(&[k5_edge]);
+        assert!(!k5_set.iter().any(|(k, _)| k.starts_with("k2-edge-app-")), "{k5_set:?}");
+        assert!(k5_set.iter().any(|(k, _)| *k == "k5-edge-app-placeholder"));
+        assert!(k5_set.iter().all(|(k, _)| k.starts_with(DASH_KID_PREFIX) || k.starts_with("k5-edge-app-")), "{k5_set:?}");
+        // A K2-edge signature on a K5 box: unknown kid.
+        let k2_signer = EdgeSigner::generate("k2-edge-app-2026-09").unwrap();
+        let keys: HashMap<String, [u8; 32]> =
+            k5_set.iter().filter_map(|(k, b)| decode_pub(b).map(|p| ((*k).to_string(), p))).collect();
+        let now = now_unix();
+        let h = k2_signer.header("POST", "/cli/auth/login", "acme", now, &random_nonce(), "-", b"{}");
+        assert_eq!(verify_with_keys(Some(&h), "POST", "/cli/auth/login", b"{}", "acme", now, &keys), Err(AttestError::UnknownKid));
+        match crate::brand::BRAND_ID {
+            "k2" => assert!(brand_baked_keys().iter().any(|(k, _)| *k == "k2-edge-app-2026-09")),
+            "k5" => {
+                assert!(!brand_baked_keys().iter().any(|(k, _)| k.starts_with("k2-edge-app-")));
+                assert_eq!(crate::hosts::APP_ZONE, "app.k5.dev");
+            }
+            _ => {}
+        }
     }
 
     #[test]

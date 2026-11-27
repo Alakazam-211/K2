@@ -55,11 +55,19 @@ keys = [
 # zone (k2-client hosts.rs PLATFORM_ZONE), so their legacy certificate is
 # for <label>.k5.dev and the control plane names them there. An our-brand
 # label is k2.dev or k5.dev, nothing else (the build refuses another).
-# The sign-in edge is still K2's: app, nameservers and edge_keys are
-# brand/k2's (app.k2.dev, K2's edge key), so a <label>.k5.dev box signs
-# in through <label>.app.k2.dev (the edge's signature binds the label).
+# K5's own sign-in edge: a <label>.k5.dev box signs in through
+# <label>.app.k5.dev, the relays' edge (K2 Web), never K2's app.k2.dev.
+# edge_keys: the relays' keys (kids k5-edge-app-<relay>-<YYYY-MM>), which
+# K2 Web gives at install. Until then the one entry below is a PLACEHOLDER
+# that fails closed: its "key" is the text "K5 EDGE PLACEHOLDER: NOT A
+# KEY.!" in base64, whose private half nobody has, so a K5 build accepts no
+# edge password login at all, and never K2's edge key. Replace it with the
+# relays' kids and keys before a K5 build is handed to anyone.
+# nameservers stay brand/k2's (ours serve both zones).
 [zones]
 label = "k5.dev"
+app = "app.k5.dev"
+edge_keys = [{ kid = "k5-edge-app-placeholder", pubkey = "SzUgRURHRSBQTEFDRUhPTERFUjogTk9UIEEgS0VZLiE=" }]
 
 # [control] is left out: brand/k2 spells our control endpoints, and an
 # our-brand file may not set them while the bash CLI keeps its own copy

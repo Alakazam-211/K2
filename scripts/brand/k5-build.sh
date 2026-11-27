@@ -5,14 +5,14 @@
 #   bash scripts/brand/k5-build.sh
 #
 # 0. The name policy on brand/k5 (scripts/brand.sh lint), and the renderer
-#    values it makes (box zone k5.dev, sign-in edge app.k2.dev).
+#    values it makes (box zone k5.dev, sign-in edge app.k5.dev).
 # 1. cargo check of the workspace's crates (xy-build's list) with
 #    K2_BRAND_DIR=brand/k5, every target, -D warnings.
 # 2. The tests that say what a k5 box is: k2-brand's; k2-client's hosts and
 #    brand tests and its host golden (names, cert SANs and the platform
 #    zone under k5.dev; the update feeds on dl.k5.dev); k2-core's and the
 #    daemon's `brand_rule_` tests (the cert request names zone k5.dev, TURN
-#    is never asked under it, `GET /` goes to <label>.app.k2.dev), the
+#    is never asked under it, `GET /` goes to <label>.app.k5.dev), the
 #    daemon's sign-in redirect and App engine tests, the host goldens of
 #    k2-node and the daemon, and k5's update family (its own feed, never
 #    GitHub).
@@ -43,8 +43,8 @@ bash scripts/brand.sh lint brand/k5
 hosts="$(node scripts/brand-values.mjs hosts --print --brand brand/k5)"
 printf '%s\n' "$hosts" | grep -qx "export const BOX_ZONE: string = 'k5.dev'" \
     || { echo "k5 build: brand/k5's box zone is not k5.dev" >&2; exit 1; }
-printf '%s\n' "$hosts" | grep -qx "export const APP_ZONE: string = 'app.k2.dev'" \
-    || { echo "k5 build: brand/k5's sign-in edge is not app.k2.dev" >&2; exit 1; }
+printf '%s\n' "$hosts" | grep -qx "export const APP_ZONE: string = 'app.k5.dev'" \
+    || { echo "k5 build: brand/k5's sign-in edge is not app.k5.dev" >&2; exit 1; }
 
 K5_PARENT="${TMPDIR:-/tmp}"
 free_gb="$(df -Pk "$K5_PARENT" | awk 'NR == 2 { print int($4 / 1048576) }')"
@@ -75,7 +75,7 @@ step "what a k5 box is: names, certs, sign-in, updates (tests), K2_BRAND_DIR=bra
 cargo test --locked -p k2-brand
 cargo test --locked -p k2-client --lib -- hosts:: brand::
 cargo test --locked -p k2-client --test brand_hosts
-cargo test --locked -p k2-core --lib -- brand_rule_ cert_broker::
+cargo test --locked -p k2-core --lib -- brand_rule_ cert_broker:: tunnel::tls::csr_
 cargo test --locked -p k2-daemon --lib -- brand_rule_ app_web_root_location_tests engine_install::tests
 cargo test --locked -p k2-node --test brand_hosts
 cargo test --locked -p k2-daemon --test it_misc -- brand_hosts::

@@ -76,13 +76,15 @@ describe('loginUrlFor per brand', () => {
     expect(loginUrlFor('https://acme.k5.dev')).toBe('https://acme.k5.dev/cli/auth/login')
   })
 
-  it('brand k5: a <label>.k5.dev box signs in through K2 edge at <label>.app.k2.dev', () => {
+  it('brand k5: a <label>.k5.dev box signs in through its own edge at <label>.app.k5.dev', () => {
     if (BRAND_ID !== 'k5') return
     expect(ZONE).toBe('k5.dev')
-    expect(APP_ZONE).toBe('app.k2.dev')
+    expect(APP_ZONE).toBe('app.k5.dev')
     expect(k2DevApexLabel('https://Acme.K5.dev')).toBe('acme')
-    expect(loginUrlFor('https://acme.k5.dev')).toBe('https://acme.app.k2.dev/cli/auth/login')
-    expect(loginUrlFor('https://ACME.K5.DEV/')).toBe('https://acme.app.k2.dev/cli/auth/login')
+    expect(loginUrlFor('https://acme.k5.dev')).toBe('https://acme.app.k5.dev/cli/auth/login')
+    expect(loginUrlFor('https://ACME.K5.DEV/')).toBe('https://acme.app.k5.dev/cli/auth/login')
+    // A K2 box from a K5 client is not this brand's edge apex.
+    expect(loginUrlFor('https://acme.k2.dev')).toBe('https://acme.k2.dev/cli/auth/login')
     for (const h of ['https://a.b.k5.dev', 'https://app.k5.dev', 'http://acme.k5.dev', 'https://acme.k5.dev:8443', 'https://acmek5.dev']) {
       expect(k2DevApexLabel(h), h).toBeNull()
       expect(loginUrlFor(h), h).toBe(`${h}/cli/auth/login`)

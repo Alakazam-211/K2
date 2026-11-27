@@ -644,6 +644,48 @@ mod tests {
         });
     }
 
+    /// The broker's strict parser (k2-connect #84, for zone k5.dev and the
+    /// rest): the CSR's subject CN is exactly `<label>.<zone>` (never a
+    /// library default such as rcgen's "rcgen self signed cert"), and its
+    /// SANs are exactly the two DNS names, no IP, URI or email name. The
+    /// zone is this build's box zone: k2.dev in brand k2, k5.dev in brand k5.
+    #[test]
+    fn csr_subject_and_sans_pass_the_strict_parser() {
+        use x509_parser::certification_request::X509CertificationRequest;
+        use x509_parser::extensions::{GeneralName, ParsedExtension};
+        use x509_parser::prelude::FromDer;
+        with_temp_home(|| {
+            let kp = load_or_generate_keypair().expect("keypair");
+            let pem = build_csr_pem("acme", &kp).expect("csr");
+            let der = decode_pem_body(&pem);
+            let (_, csr) = X509CertificationRequest::from_der(&der).expect("a CSR");
+            let zone = crate::hosts::ZONE;
+            let cns: Vec<&str> = csr
+                .certification_request_info
+                .subject
+                .iter_common_name()
+                .map(|cn| cn.as_str().expect("a text CN"))
+                .collect();
+            assert_eq!(cns, [format!("acme.{zone}").as_str()], "exactly one CN, the apex");
+            let mut names = Vec::new();
+            for ext in csr.requested_extensions().expect("requested extensions") {
+                if let ParsedExtension::SubjectAlternativeName(san) = ext {
+                    for g in &san.general_names {
+                        match g {
+                            GeneralName::DNSName(n) => names.push(n.to_string()),
+                            other => panic!("a SAN that isn't a DNS name: {other:?}"),
+                        }
+                    }
+                }
+            }
+            assert_eq!(names, [format!("acme.{zone}"), format!("*.acme.{zone}")]);
+            if crate::brand::BRAND_ID == "k5" {
+                assert_eq!(names, ["acme.k5.dev", "*.acme.k5.dev"]);
+                assert_eq!(cns, ["acme.k5.dev"]);
+            }
+        });
+    }
+
     /// Strip the PEM armor + whitespace and base64-decode the body to DER.
     fn decode_pem_body(pem: &str) -> Vec<u8> {
         let b64: String = pem

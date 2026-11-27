@@ -492,8 +492,15 @@ fn ours_name_boxes_under_one_of_our_zones() {
     let k5 = load(&repo("brand/k5/brand.toml"), &default_file()).unwrap_or_else(|e| panic!("{e}"));
     assert!(k5.ours);
     assert_eq!(k5.fields.label_zone, "k5.dev", "brand/k5 names its boxes under our second zone");
-    assert_eq!(k5.fields.app_zone, "app.k2.dev", "brand/k5 keeps K2's sign-in edge for now");
-    assert_eq!(k5.fields.edge_keys, default_fields().edge_keys, "and K2's edge key");
+    assert_eq!(k5.fields.app_zone, "app.k5.dev", "brand/k5 signs in through its own edge");
+    // Never K2's edge key, by kid or by key: until K2 Web's relay keys
+    // arrive, one placeholder no one can sign for (it fails closed).
+    let k2_keys = default_fields().edge_keys;
+    for (kid, key) in &k5.fields.edge_keys {
+        assert!(!k2_keys.iter().any(|(k, p)| k == kid || p == key), "{kid} is K2's");
+        assert!(kid.starts_with("k5-edge-app-"), "{kid}");
+    }
+    assert_eq!(k5.fields.edge_keys, [("k5-edge-app-placeholder".to_string(), "SzUgRURHRSBQTEFDRUhPTERFUjogTk9UIEEgS0VZLiE=".to_string())], "the placeholder, until K2 Web's keys replace it");
     assert_eq!(k5.fields.app_updates.as_deref(), Some("https://dl.k5.dev"), "Apps' updates on K5's own host");
 }
 

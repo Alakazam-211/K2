@@ -459,7 +459,7 @@ mod tests {
     }
 
     /// Brand k5 (our second zone): a box is named, served and certified
-    /// under k5.dev, while its sign-in edge stays app.k2.dev for now.
+    /// under k5.dev, and signs in through its own edge at app.k5.dev.
     #[test]
     fn brand_k5_names_its_boxes_under_k5_dev() {
         if k2_brand::BRAND_ID != "k5" {
@@ -470,9 +470,10 @@ mod tests {
         assert_eq!(box_host("acme"), "acme.k5.dev");
         assert_eq!(turn_host("acme"), "turn-acme.k5.dev");
         assert_eq!(voice_host("acme"), "voice.acme.k5.dev");
-        assert_eq!(APP_ZONE, "app.k2.dev");
-        assert_eq!(app_host("acme"), "acme.app.k2.dev");
+        assert_eq!(APP_ZONE, "app.k5.dev");
+        assert_eq!(app_host("acme"), "acme.app.k5.dev");
         assert_eq!(ZONES, &["k2.dev", "k5.dev"]);
+        assert!(EDGE_KEYS.iter().all(|k| !k.kid.starts_with("k2-edge-")), "never K2's edge key: {EDGE_KEYS:?}");
     }
 
     /// The derived hosts, built from the zones.

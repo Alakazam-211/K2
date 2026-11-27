@@ -1,27 +1,27 @@
 brand.BRAND_ID	xy
 brand.PUBLIC_SITE	https://desk.example.invalid
-brand.INFRA_ZONE	k2.dev
-brand.HOSTED_ZONES	k2.dev
-hosts.ZONE	k2.dev
-hosts.ZONE_SUFFIX	.k2.dev
-hosts.boxHost(alex)	alex.k2.dev
+brand.INFRA_ZONE	box.desk.example.invalid
+brand.HOSTED_ZONES	box.desk.example.invalid
+hosts.ZONE	box.desk.example.invalid
+hosts.ZONE_SUFFIX	.box.desk.example.invalid
+hosts.boxHost(alex)	alex.box.desk.example.invalid
 hosts.DASHBOARD_URL	https://k2.dev/dashboard
 hosts.RELAY_HOST	relay.k2.dev
 hosts.CONNECT_BASE	https://connect.k2.dev
 hosts.CONNECT_FALLBACKS	https://connect.k5.dev
-published-subdomains.SUBDOMAIN_HOST	k2.dev
+published-subdomains.SUBDOMAIN_HOST	box.desk.example.invalid
 published-subdomains.PLAN_DASHBOARD_URL	https://k2.dev/dashboard
-published-subdomains.previewHost(web, alex, null)	web.alex.k2.dev
-urls-ports.SUBDOMAIN_HOST	k2.dev
-urls-ports.nestedPublicUrl(web, alex, null)	https://web.alex.k2.dev
+published-subdomains.previewHost(web, alex, null)	web.alex.box.desk.example.invalid
+urls-ports.SUBDOMAIN_HOST	box.desk.example.invalid
+urls-ports.nestedPublicUrl(web, alex, null)	https://web.alex.box.desk.example.invalid
 compute-account.COMPUTE_ENROLL_TICKET_URL	https://connect.k2.dev/compute/enroll-ticket
 compute-machines.controllerSub(https://alex.k2.dev)	alex
 compute-machines.controllerSub(https://alex.k5.dev)	(none)
 k2-account.DEFAULT_ACCOUNT_DB_URL	(none)
-login-url.k2DevApexLabel(https://alex.k2.dev)	alex
-login-url.loginUrlFor(https://alex.k2.dev)	https://alex.app.k2.dev/cli/auth/login
-login-url.k2DevApexLabel(https://ALEX.K2.DEV)	alex
-login-url.loginUrlFor(https://ALEX.K2.DEV)	https://alex.app.k2.dev/cli/auth/login
+login-url.k2DevApexLabel(https://alex.k2.dev)	(none)
+login-url.loginUrlFor(https://alex.k2.dev)	https://alex.k2.dev/cli/auth/login
+login-url.k2DevApexLabel(https://ALEX.K2.DEV)	(none)
+login-url.loginUrlFor(https://ALEX.K2.DEV)	https://ALEX.K2.DEV/cli/auth/login
 login-url.k2DevApexLabel(https://alex.app.k2.dev)	(none)
 login-url.loginUrlFor(https://alex.app.k2.dev)	https://alex.app.k2.dev/cli/auth/login
 login-url.k2DevApexLabel(https://alex.k5.dev)	(none)

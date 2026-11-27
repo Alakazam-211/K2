@@ -1309,7 +1309,7 @@ PLAN_KEYS = {"job_id", "node_id", "workspace_id", "workspace_label", "requested_
              "src", "exclusive", "created_at", "needs", "artifacts", "stall_secs", "class", "session_id", "est_secs",
              "est_p90_secs", "ws_max_running", "secret_env", "tier", "cache", "src_path", "with", "submitter",
              "submitter_max_running", "packages", "git_access", "receipt_v", "gpu", "gpu_mem", "cache_commit",
-             "cache_ref", "setup", "cpus_burst", "provenance", "network"}
+             "cache_ref", "setup", "cpus_burst", "provenance", "network", "userns", "no_addr_filter"}
 # Plan fields the S3b path never accepts set (each refused by name in check_plan; a GPU has its own refusal).
 PLAN_KEYS_REFUSED = ("cache_commit", "cache_ref", "setup", "cpus_burst")
 TOOLCHAIN_CHANNEL_RE = re.compile(r'^\s*channel\s*=\s*"([0-9A-Za-z][0-9A-Za-z.-]{0,63})"\s*$', re.M)
@@ -1504,6 +1504,12 @@ def check_plan(label, plan, rc, pol, argv, want_needs):
     unknown = sorted(set(plan) - PLAN_KEYS)
     if unknown:
         raise Refused("%s: the plan has fields the signer doesn't know: %s" % (label, ", ".join(unknown[:5])))
+    # 0.46.18's --userns and --no-addr-filter (sent only when true): a
+    # release build makes no user namespaces and keeps its address filter.
+    for k in ("userns", "no_addr_filter"):
+        if plan.get(k) not in (None, False):
+            raise Refused("%s: the plan sets %s: a release build makes no user namespaces and keeps the "
+                          "node's address filter" % (label, k))
     if "sha256:" + hashlib.sha256(canonical_json(plan).encode("utf-8")).hexdigest() != rc.get("plan_digest"):
         raise Refused("%s: the plan does not hash to the receipt's plan_digest" % label)
     if plan.get("job_id") != rc.get("job_id"):

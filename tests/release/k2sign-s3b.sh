@@ -862,5 +862,18 @@ spec = importlib.util.spec_from_file_location("k2sign_drift", sys.argv[2])
 m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
 assert fields == m.PLAN_KEYS, (sorted(fields ^ m.PLAN_KEYS))
 PY
+python3 -I - "$TROOT/usr/local/libexec/k2sign/k2sign.py" <<'PY' && pass "a plan with --userns or --no-addr-filter set is refused by name" || fail "userns / no_addr_filter refusal"
+import importlib.util, sys
+sys.dont_write_bytecode = True
+spec = importlib.util.spec_from_file_location("k2sign_userns", sys.argv[1])
+m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+for k in ("userns", "no_addr_filter"):
+    try:
+        m.check_plan("L1", {k: True}, {}, {}, None, None)
+    except m.Refused as e:
+        assert ("the plan sets %s" % k) in str(e), str(e)
+    else:
+        raise AssertionError("%s=true was not refused" % k)
+PY
 
 finish

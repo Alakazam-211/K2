@@ -73,7 +73,9 @@
 //! 5. The box's own name from the control plane: an active names list
 //!    whose primary zone is the brand's box zone (`wrong_zone`), whose
 //!    primary name is one label under it, and that label is the tunnel's
-//!    subdomain (`wrong_label`). No list: no claim (`no_names`), never a
+//!    subdomain (`wrong_label`), and that label is not reserved
+//!    (`reserved_label`: the control plane's list and rules and the
+//!    brand's own `zones.reserved`). No list: no claim (`no_names`), never a
 //!    fallback to the subdomain alone.
 //! 6. The signature by one of the brand's claim keys only: never our
 //!    dashboard's or app keys, never the brand's own sign-in edge key,
@@ -323,6 +325,9 @@ pub fn admit_partner(
         .and_then(|l| l.strip_suffix('.'))
         .filter(|l| one_label(l) && *l == door.subdomain)
         .ok_or("wrong_label")?;
+    if k2_core::brand::label_is_reserved(label) {
+        return Err("reserved_label".to_string());
+    }
     let att = k2_core::edge_attest::verify_with_keys(header, "POST", path, body, label, now, &door.keys)
         .map_err(|e| format!("bad_attest:{}", e.reason()))?;
     let obj = object_once(body).ok_or("wrong_box")?;

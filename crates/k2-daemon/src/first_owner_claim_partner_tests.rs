@@ -82,6 +82,30 @@ fn brand_rule_a_partner_claim_needs_claim_keys_and_the_box_s_own_name() {
     }
 }
 
+/// A box zone at the partner's own domain: a claim for a server's name
+/// there (one label, not reserved) is admitted; a names list whose name is
+/// a reserved label (its site, its mail, a `_` name, a short or all-digit
+/// label, the brand's own extras) is refused (`reserved_label`), signed and
+/// bound as the control plane would sign it.
+#[test]
+fn brand_rule_a_partner_claim_for_a_reserved_label_is_refused() {
+    const APEX: &str = "partner.example";
+    let (claim, _, door) = setup();
+    let try_label = |label: &str| {
+        let fqdn = format!("{label}.{APEX}");
+        let body = format!(r#"{{"username":"alice","password":"claimed-pass-123","box":"{fqdn}"}}"#);
+        let d = PartnerDoor { names: Some(names(APEX, &fqdn)), keys: door.keys.clone(), subdomain: label.into() };
+        let h = sign(&claim, label, body.as_bytes());
+        admit_partner(Ingress::TUNNEL_UPSTREAM, true, Ok(()), &d, APEX, Some(&h), PATH, body.as_bytes(), k2_core::edge_attest::now_unix()).map(|a| a.kid)
+    };
+    assert_eq!(try_label("box1"), Ok("xy-claim-unit".to_string()));
+    let mut reserved = vec!["www", "mail", "app", "edge", "b1", "42", "turn-box1"];
+    reserved.extend(k2_core::hosts::RESERVED_EXTRAS.iter().copied());
+    for l in reserved {
+        assert_eq!(try_label(l), Err("reserved_label".to_string()), "{l}");
+    }
+}
+
 /// Only the brand's claim keys sign a claim: the brand's own sign-in edge
 /// key, a dashboard kid, any other key, or a claim signed for another
 /// label or over another body is refused.

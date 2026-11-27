@@ -217,7 +217,8 @@ pub fn assert_may_dial(url: &str) -> Result<(), String> {
 ///
 /// Prefer `base_url`. If the subdomain hint is already `http(s)://…`, use
 /// it. A full host is dialed over https as given; a bare label means this
-/// brand's box zone (`https://<label>.<zone>`). Air-gap never adds the
+/// brand's box zone (`https://<label>.<zone>`), except a reserved label in
+/// a brand that isn't ours, which is never dialed (`""`). Air-gap never adds the
 /// zone; Connect labels stay unroutable until an explicit LAN/Tailscale URL
 /// is stored.
 pub fn resolve_peer_base_url(subdomain: &str, base_url: &str) -> String {
@@ -239,6 +240,10 @@ pub fn resolve_peer_base_url(subdomain: &str, base_url: &str) -> String {
     let n = crate::connections::normalize_remote_host(hint);
     if n.is_empty() {
         n
+    } else if is_connect_subdomain_label(&n) && !crate::brand::IS_OURS && crate::brand::label_is_reserved(&n) {
+        // A reserved label is never a server of a brand that isn't ours
+        // (`www`, `mail`: the brand's own site and mail under its domain).
+        String::new()
     } else if is_connect_subdomain_label(&n) {
         format!("https://{}", crate::hosts::box_host(&n))
     } else {
@@ -510,6 +515,26 @@ mod tests {
             "a doubled zone is collapsed, as before"
         );
         assert_eq!(resolve_peer_base_url("", ""), "");
+    }
+
+    /// A reserved label is never dialed as a server of a brand that isn't
+    /// ours (its site, its mail, a label it lists as its own): the label
+    /// shorthand gives `""`. Ours dial it under the zone, as before; a full
+    /// host is dialed as given in every brand.
+    #[cfg(not(feature = "airgap"))]
+    #[test]
+    fn brand_rule_a_reserved_label_is_never_dialed() {
+        let _lock = HOME_LOCK.lock();
+        let _env = AirgapEnv::set(Some("0"));
+        let zone = crate::hosts::ZONE;
+        let mut labels = vec!["www", "mail", "edge", "b1", "42"];
+        labels.extend(crate::hosts::RESERVED_EXTRAS.iter().copied());
+        for l in labels {
+            let want = if crate::brand::IS_OURS { format!("https://{l}.{zone}") } else { String::new() };
+            assert_eq!(resolve_peer_base_url(l, ""), want, "{l}");
+            assert_eq!(resolve_peer_base_url(&format!("{l}.{zone}"), ""), format!("https://{l}.{zone}"), "a full host");
+        }
+        assert_eq!(resolve_peer_base_url("box1", ""), format!("https://box1.{zone}"));
     }
 
     /// The air-gap refusal names this brand's own box zone and sign-in name:

@@ -279,6 +279,24 @@ pub const TENANT_ZONE: Option<&str> = match crate::hosts::PLATFORM_ZONE {
     None => Some(crate::hosts::PRIMARY_ZONE),
 };
 
+/// Why a tenant's names entry is not a server's own name, if it isn't: its
+/// name is exactly one label under its zone, that label is not reserved
+/// ([`crate::brand::label_is_reserved`]: the control plane's list and rules
+/// and the brand's own extras), and its `turn` name, if any, sits under it.
+fn tenant_name_refusal(e: &NameEntry) -> Option<String> {
+    let label = e.fqdn.strip_suffix(e.zone.as_str()).and_then(|l| l.strip_suffix('.')).unwrap_or("");
+    if label.is_empty() || label.contains('.') {
+        return Some(format!("fqdn {} is not one label under {}: the names are not a server's", e.fqdn, e.zone));
+    }
+    if crate::brand::label_is_reserved(label) {
+        return Some(format!("fqdn {} is the reserved label {label}: no server takes it", e.fqdn));
+    }
+    match &e.turn {
+        Some(t) if !under_zone(t, &e.fqdn) => Some(format!("turn {t} is not under {}", e.fqdn)),
+        _ => None,
+    }
+}
+
 /// Read the names fields of one answer (or of the store), with this
 /// build's tenant check ([`TENANT_ZONE`]).
 pub(crate) fn parse(w: &WireNames) -> NamesAnswer {
@@ -349,6 +367,9 @@ fn parse_for(w: &WireNames, tenant: Option<&str>) -> NamesAnswer {
                         "zone {} is not this brand's zone {own}: the names are not this server's",
                         e.zone
                     ));
+                }
+                if let Some(why) = entries.iter().find_map(tenant_name_refusal) {
+                    return NamesAnswer::Malformed(why);
                 }
             }
             let primary = w.names_primary_zone();
@@ -1898,6 +1919,42 @@ mod tests {
         let both = [entry("k2.dev", "acme.k2.dev"), entry("partner.example", "acme.partner.example")];
         let (n, _) = active(parse_for(&wire(&ok_body(5, "partner.example", &both)), None));
         assert_eq!(n.entries.len(), 2);
+    }
+
+    /// A partner whose boxes sit directly under its own domain takes a
+    /// server's name there (one label, not reserved) and refuses the whole
+    /// block for any other: its site and mail labels, a `_` name, a label of
+    /// fewer than 3 characters, an all-digit label, a nested name, the
+    /// brand's own extras, and a `turn` name outside the server's name.
+    #[test]
+    fn brand_rule_a_partner_names_list_refuses_a_reserved_label() {
+        const APEX: &str = "partner.example";
+        let one = |fqdn: &str| ok_body(1, APEX, &[entry(APEX, fqdn)]);
+        let (n, dropped) = active(parse_for(&wire(&one("box1.partner.example")), Some(APEX)));
+        assert_eq!(n.primary().fqdn, "box1.partner.example");
+        assert!(dropped.is_empty(), "{dropped:?}");
+        let mut refused: Vec<String> = ["www", "mail", "autodiscover", "app", "edge", "_dmarc", "b1", "b", "42", "turn-box1", "x.box1"]
+            .iter()
+            .map(|l| format!("{l}.{APEX}"))
+            .collect();
+        refused.extend(crate::hosts::RESERVED_EXTRAS.iter().map(|l| format!("{l}.{APEX}")));
+        for fqdn in &refused {
+            let got = parse_for(&wire(&one(fqdn)), Some(APEX));
+            assert!(matches!(got, NamesAnswer::Malformed(_)), "{fqdn} is not a server's name: {got:?}");
+        }
+        let why = malformed(parse_for(&wire(&one("www.partner.example")), Some(APEX)));
+        assert!(why.contains("fqdn www.partner.example is the reserved label www"), "{why}");
+        let why = malformed(parse_for(&wire(&one("x.box1.partner.example")), Some(APEX)));
+        assert!(why.contains("is not one label under partner.example"), "{why}");
+        let with_turn = |turn: &str| {
+            let e = format!(r#"{{"zone":"{APEX}","fqdn":"box1.{APEX}","turn":"{turn}","features":{{"voice":true}}}}"#);
+            ok_body(2, APEX, &[e])
+        };
+        assert!(matches!(parse_for(&wire(&with_turn("turn.box1.partner.example")), Some(APEX)), NamesAnswer::Usable { .. }));
+        let why = malformed(parse_for(&wire(&with_turn("turn-box1.partner.example")), Some(APEX)));
+        assert!(why.contains("turn turn-box1.partner.example is not under box1.partner.example"), "{why}");
+        // Ours take any label: the control plane's own names.
+        assert!(matches!(parse_for(&wire(&one("www.partner.example")), None), NamesAnswer::Usable { .. }));
     }
 
     /// The compiled rule follows the brand: ours take a k2.dev names block,

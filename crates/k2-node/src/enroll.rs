@@ -72,8 +72,14 @@ pub fn ticket_host(controller_sub: &str) -> String {
 
 /// A ticket names its controller by subdomain; the URL we dial must be
 /// exactly that host over https (web TLS proves the host; there is no
-/// fingerprint prefix on this path).
+/// fingerprint prefix on this path). In a brand that isn't ours a bare
+/// label that is reserved (`k2_brand::label_is_reserved`: the brand's
+/// site, mail and other names no server takes) is never a controller.
 pub fn ticket_url_ok(url: &str, controller_sub: &str) -> bool {
+    let bare = controller_sub.to_ascii_lowercase();
+    if !k2_brand::IS_OURS && !bare.contains('.') && k2_brand::label_is_reserved(&bare) {
+        return false;
+    }
     let Some(rest) = url.trim_end_matches('/').strip_prefix("https://") else { return false };
     let host = rest.split(['/', ':']).next().unwrap_or("").to_ascii_lowercase();
     host == ticket_host(controller_sub) && !rest.contains('@')
@@ -270,5 +276,22 @@ mod tests {
         assert!(!ticket_url_ok("https://acme.k2.dev.evil.com", "acme"));
         assert!(!ticket_url_ok("https://x@acme.k2.dev", "acme"));
         assert!(!ticket_url_ok("https://192.168.1.5:38471", "acme"));
+    }
+
+    /// A brand that isn't ours never takes a reserved bare label (its site,
+    /// its mail, a label it lists as its own) as a ticket's controller; ours
+    /// do, as before. A full host is checked as given in every brand.
+    #[test]
+    fn brand_rule_enrol_refuses_a_reserved_controller_label() {
+        let zone = k2_brand::zones::LABEL;
+        let mut reserved = vec!["www", "mail", "edge", "b1", "42"];
+        reserved.extend(k2_brand::zones::RESERVED.iter().copied());
+        for l in reserved {
+            let url = format!("https://{l}.{zone}");
+            assert_eq!(ticket_url_ok(&url, l), k2_brand::IS_OURS, "{l}");
+            assert_eq!(ticket_url_ok(&url, &l.to_ascii_uppercase()), k2_brand::IS_OURS, "{l} in capitals");
+            assert!(ticket_url_ok(&url, &format!("{l}.{zone}")), "{l} as a full host");
+        }
+        assert!(ticket_url_ok(&format!("https://box1.{zone}"), "box1"));
     }
 }

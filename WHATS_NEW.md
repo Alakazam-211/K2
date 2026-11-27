@@ -3,6 +3,12 @@
 User-facing highlights of recent updates. Developer-facing per-version notes
 live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 
+## Unreleased
+
+- **A server address with a dot is used as written.** When agents connect across servers, an address like `peer.example.com` is dialed as you typed it; only a bare name (`rpm`) is taken as a K2 Connect name.
+- **Offline mode (air-gap) also refuses `*.k5.dev` hosts, and K2 Connect hosts given with a port** (such as `http://name.k2.dev:38471`). LAN, Tailscale and plain `http://` addresses work as before.
+- **Enrolling a compute node: a controller address with a dot is used as written.** A ticket for `ci.example.com` is dialed at `https://ci.example.com`, and a refusal names that address as it is.
+
 ## 0.46.19
 
 ### Voice

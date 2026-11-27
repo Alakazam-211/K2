@@ -360,6 +360,67 @@ fn agent_owned_secret_can_be_widened_by_its_workspace() {
     assert!(v.set_policy(&sel, PolicyPatch { description: Some("x".into()), ..Default::default() }, &agent("ws2")).is_err());
 }
 
+/// An agent's widening of `NAME` (one more site, then env delivery): the
+/// error codes, `None` when it was allowed.
+fn agent_widen_codes(v: &LocalVault, sel: &Selector, a: &Actor) -> (Option<&'static str>, Option<&'static str>) {
+    let hosts = v.set_policy(sel, PolicyPatch { add_hosts: vec!["other.example.com".into()], ..Default::default() }, a).err().map(|e| e.code);
+    let delivery = v.set_policy(sel, PolicyPatch { default_delivery: Some(Delivery::Env), ..Default::default() }, a).err().map(|e| e.code);
+    (hosts, delivery)
+}
+
+/// An agent makes a secret with a stand-in value, then a person rotates in
+/// the real one: the secret is the person's now, so the agent can no longer
+/// widen its sites or its delivery. A person still can.
+#[test]
+fn a_persons_rotate_of_an_agent_secret_stops_the_agent_widening_it() {
+    let t = TestDir::new("person-rotate");
+    let ks = Arc::new(FakeKeyStore::new());
+    let v = open(&t, &ks);
+    let a = agent("ws1");
+    let o = put_user(&v, Scope::workspace("ws1"), "API_KEY", "k2test_standin_0000000001", &["api.example.com"], &a);
+    assert!(!o.meta.human_given, "the agent's own value");
+    let sel = Selector::user(Scope::workspace("ws1"), "API_KEY");
+    let out = v.rotate(&sel, SecretBytes::from_slice(SENTINEL.as_bytes()), &Actor::Owner).expect("owner rotates");
+    assert!(out.meta.human_given, "a person's rotate marks it person-given");
+    assert!(v.meta(&sel, &Actor::Owner).expect("meta").human_given, "and it is stored");
+    let (hosts, delivery) = agent_widen_codes(&v, &sel, &a);
+    assert_eq!(hosts.as_deref(), Some("vault_owner_confirm_required"), "an agent adds no site after a person's rotate");
+    assert_eq!(delivery.as_deref(), Some("vault_owner_confirm_required"), "an agent raises no delivery after a person's rotate");
+    let m = v.meta(&sel, &Actor::Owner).expect("meta");
+    assert_eq!(m.hosts.len(), 1, "{:?}", m.hosts);
+    assert_eq!(m.default_delivery, Delivery::Fetch);
+    // A person still widens it.
+    v.set_policy(&sel, PolicyPatch { default_delivery: Some(Delivery::Env), ..Default::default() }, &Actor::Owner).expect("owner widens");
+}
+
+/// The same for a person's `set` on a name an agent created (a set on an
+/// existing name is a rotate), and for an Admin login. An agent's own
+/// rotate leaves its secret widenable.
+#[test]
+fn a_persons_set_on_an_existing_agent_name_stops_the_agent_widening_it() {
+    let t = TestDir::new("person-set");
+    let ks = Arc::new(FakeKeyStore::new());
+    let v = open(&t, &ks);
+    let a = agent("ws1");
+    let admin = Actor::Login { username: "lee".into(), role: Role::Admin };
+    for (name, person) in [("BY_OWNER", Actor::Owner), ("BY_ADMIN", admin)] {
+        put_user(&v, Scope::workspace("ws1"), name, "k2test_standin_0000000002", &["api.example.com"], &a);
+        let out = put_user(&v, Scope::workspace("ws1"), name, SENTINEL, &[], &person);
+        assert!(!out.created && out.new_version, "{name}: a new version of the agent's secret");
+        assert!(out.meta.human_given, "{name}: a person's set marks it person-given");
+        let sel = Selector::user(Scope::workspace("ws1"), name);
+        let (hosts, delivery) = agent_widen_codes(&v, &sel, &a);
+        assert_eq!(hosts.as_deref(), Some("vault_owner_confirm_required"), "{name}: sites");
+        assert_eq!(delivery.as_deref(), Some("vault_owner_confirm_required"), "{name}: delivery");
+    }
+    // The agent's own rotate: still its own secret.
+    put_user(&v, Scope::workspace("ws1"), "OWN", "k2test_standin_0000000003", &["api.example.com"], &a);
+    let sel = Selector::user(Scope::workspace("ws1"), "OWN");
+    let out = v.rotate(&sel, SecretBytes::from_slice(b"k2test_standin_0000000004"), &a).expect("agent rotates");
+    assert!(!out.meta.human_given, "an agent's rotate doesn't make it a person's");
+    assert_eq!(agent_widen_codes(&v, &sel, &a), (None, None), "the agent still widens its own secret");
+}
+
 #[test]
 fn agent_rotate_of_a_person_given_secret_notifies_and_keeps_destination() {
     let t = TestDir::new("vs11");

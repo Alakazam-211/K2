@@ -1416,6 +1416,13 @@ impl LocalVault {
                 }
             }
         }
+        // A person's new value (a rotate, a set on an existing name, an
+        // import or a rollback) makes the secret person-given: from then on
+        // an agent can't widen its sites or delivery (§11.2). A person
+        // still can.
+        if actor.is_human() {
+            m.human_given = true;
+        }
         m.latest_version += 1;
         m.updated_at = ts(now());
         let new_v = m.latest_version;

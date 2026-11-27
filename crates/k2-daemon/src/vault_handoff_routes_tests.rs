@@ -215,8 +215,11 @@ fn same_server_send_pends_then_lands_with_accept_from_and_rotates_on_resend() {
         assert_eq!(j["status"], "landed");
         assert_eq!(value_of(&v, &ops, "OPENAI_KEY"), other.as_bytes());
         // … and a re-send of the same secret is a new version, never a clash.
+        // The agent rotates its own secret (a person's rotate would make it
+        // person-given, and that send waits for a person).
         let newer = sentinel();
-        v.rotate(&Selector::user(Scope::workspace(&sales.id), "OPENAI_KEY"), SecretBytes::from_slice(newer.as_bytes()), &Actor::Owner).expect("rotate");
+        let sales_agent = Actor::Agent(AgentActor { workspace_id: sales.id.clone(), session_id: None, shell: false, vault_manage: false });
+        v.rotate(&Selector::user(Scope::workspace(&sales.id), "OPENAI_KEY"), SecretBytes::from_slice(newer.as_bytes()), &sales_agent).expect("rotate");
         let (_, j, raw) = call(&v, SEND, &agent(&sales), json!({ "name": "OPENAI_KEY", "to": ops.name }));
         assert_eq!(j["status"], "landed", "{raw}");
         assert_eq!(j["reason"], "new_version");

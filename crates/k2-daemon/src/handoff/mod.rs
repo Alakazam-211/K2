@@ -377,6 +377,10 @@ static HANDOFF_FD: OnceLock<Option<std::ffi::OsString>> = OnceLock::new();
 /// (after a self-update swap, `/proc/self/exe` names a deleted inode; the
 /// successor must exec the path).
 pub fn capture_process_context() {
+    // First, before any child: the login-shell PATH capture and the boot
+    // spawns all run before successor_receive takes the socketpair end.
+    #[cfg(unix)]
+    close_handoff_fd_on_exec(std::env::var_os(ENV_FD).as_deref());
     let ns = std::env::var_os("NOTIFY_SOCKET");
     if ns.is_some() {
         std::env::remove_var("NOTIFY_SOCKET");
@@ -393,6 +397,18 @@ pub fn capture_process_context() {
         std::env::remove_var(ENV_FD);
     }
     let _ = HANDOFF_FD.set(fd);
+}
+
+/// Mark the successor's socketpair end (the fd `raw` names) close-on-exec.
+/// It arrives inheritable, since the predecessor's dup2 onto `CHILD_FD`
+/// clears the flag. The fd number stays the same, so successor_receive
+/// still finds it. Does nothing when this process was not started by a
+/// hand-off.
+#[cfg(unix)]
+fn close_handoff_fd_on_exec(raw: Option<&std::ffi::OsStr>) {
+    if let Some(fd) = raw.and_then(|v| v.to_str()).and_then(|s| s.trim().parse::<i32>().ok()) {
+        fdpass::set_cloexec(fd);
+    }
 }
 
 /// The real uid, for systemd's `/run/user/<uid>` (systemd is Linux-only;

@@ -264,3 +264,46 @@ fn a_successful_hand_off_shuts_down_and_never_runs_the_after_failure_step() {
     assert!(rx.try_recv().is_ok(), "drain + exit after the successor took over");
     assert!(seen.try_recv().is_err());
 }
+
+/// Boot starts children (the login-shell PATH capture first) long before
+/// successor_receive takes the hand-off socket, so the boot step that runs
+/// before any child marks it close-on-exec: the login shell does not get it.
+/// The socket arrives inheritable, as the predecessor's dup2 leaves it.
+#[cfg(unix)]
+#[test]
+fn the_login_shell_at_boot_does_not_get_the_handoff_socket() {
+    use std::os::fd::AsRawFd;
+    use std::os::unix::net::UnixStream;
+
+    let (_ours, theirs) = UnixStream::pair().expect("socketpair");
+    let fd = theirs.as_raw_fd();
+    // SAFETY: plain fcntl on an fd this test owns.
+    unsafe {
+        let flags = libc::fcntl(fd, libc::F_GETFD);
+        assert_ne!(flags, -1, "F_GETFD");
+        assert_ne!(libc::fcntl(fd, libc::F_SETFD, flags & !libc::FD_CLOEXEC), -1, "F_SETFD");
+    }
+    let dir = k2_core::test_env::unique_temp_path("handoff-cloexec");
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let report = dir.join("report");
+    let shell = dir.join("login-shell");
+    k2_core::test_env::write_executable(
+        &shell,
+        &format!(
+            "#!/bin/sh\nif [ -e /dev/fd/{fd} ]; then s=open; else s=closed; fi\necho \"$s\" > '{}'\n",
+            report.display()
+        ),
+    );
+    let shell_sees = || {
+        let _ = std::fs::remove_file(&report);
+        let _ = k2_core::login_shell_path(&shell);
+        std::fs::read_to_string(&report).expect("the login shell ran").trim().to_string()
+    };
+    assert_eq!(shell_sees(), "open", "before the boot step a child inherits the socket");
+
+    let _env = k2_core::test_env::EnvVar::set(ENV_FD, fd.to_string());
+    capture_process_context();
+    assert_eq!(shell_sees(), "closed", "the login shell must not get the hand-off socket");
+    assert!(std::env::var_os(ENV_FD).is_none(), "the fd's name leaves the environment too");
+    let _ = std::fs::remove_dir_all(&dir);
+}

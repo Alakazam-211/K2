@@ -3,7 +3,9 @@
 // 0.46.3 (Rosson 2026-10-21): the row lives with the workspace rows (after
 // the auto-select and new-agent-view rows; Workspaces / Agents → Workspace
 // settings since 0.46.5), its search entry is in that group, and the
-// Experimental tab is gone.
+// Experimental tab is gone. Since 0.46.19 the link previews row (Show link
+// previews for links I send) sits beside Thread text width, so this row is
+// last, right after it.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { readFileSync } from 'node:fs'
@@ -34,11 +36,12 @@ function settingsIds(): Array<string | null> {
 }
 
 describe('graduated out of Experimental (0.46.3)', () => {
-  it('the row renders in Workspace settings, last, after Thread text width', () => {
+  it('the row renders in Workspace settings, last, after Thread text width and the link previews row', () => {
     render(<WorkspaceBehaviorRows />)
     const ids = settingsIds()
     expect(ids.filter((id) => id === 'general.remote-rooms-preview')).toHaveLength(1)
-    expect(ids.indexOf('general.remote-rooms-preview')).toBe(ids.indexOf('general.thread-text-width') + 1)
+    expect(ids.indexOf('general.link-previews-send')).toBe(ids.indexOf('general.thread-text-width') + 1)
+    expect(ids.indexOf('general.remote-rooms-preview')).toBe(ids.indexOf('general.link-previews-send') + 1)
     expect(ids[ids.length - 1]).toBe('general.remote-rooms-preview')
     expect(ids).toContain('general.workspace-switch-focus')
     const row = document.querySelector<HTMLElement>('[data-settings-id="general.remote-rooms-preview"]')
@@ -74,7 +77,9 @@ describe('graduated out of Experimental (0.46.3)', () => {
     expect(entry.keywords).not.toContain('experimental')
     expect(GENERAL_MANIFEST.find((e) => e.id === 'general.remote-rooms-preview')).toBeUndefined()
     const order = WORKSPACE_SETTINGS_MANIFEST.map((e) => e.id)
-    expect(order.indexOf('general.remote-rooms-preview')).toBe(order.indexOf('general.thread-text-width') + 1)
+    expect(order.indexOf('general.link-previews-send')).toBe(order.indexOf('general.thread-text-width') + 1)
+    expect(order.indexOf('general.remote-rooms-preview')).toBe(order.indexOf('general.link-previews-send') + 1)
+    expect(order[order.length - 1]).toBe('general.remote-rooms-preview')
     expect(GENERAL_MANIFEST.filter((e) => e.group === 'Experimental')).toEqual([])
   })
 

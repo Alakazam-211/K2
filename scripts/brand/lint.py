@@ -132,8 +132,11 @@ these. Our brands take the default brand's, whose first must be the bash
 CLI's own copy (cli/src/connect-account.sh) (bash). A brand that isn't
 ours lists its own or none (none: no account server), never inherited:
 nothing under k2.dev (k2dev) and none of the default brand's but our
-shared one under k5.dev (ours). One finding per field: the first rule it
-breaks.
+shared one under k5.dev (ours). control.account_db_anon_key (optional) is
+their public anon key, a JWT (shape): our brands take the default brand's,
+which must be the bash CLI's own copy (bash); a brand that isn't ours names
+its own or none, never the default brand's (ours). One finding per field:
+the first rule it breaks.
 
 --hosted also checks a brand (not ours) as the brand of a hosted box: every
 other field such a box needs is set (hosted), the links that may not be
@@ -382,7 +385,8 @@ TABLES = {
     "package": None,
     "update": ("keys",),
     "zones": ("label", "app", "nameservers", "edge_keys", "reserved"),
-    "control": ("connect", "cert", "push", "relay", "relay_list", "web_api", "claim_keys", "account_db"),
+    "control": ("connect", "cert", "push", "relay", "relay_list", "web_api", "claim_keys", "account_db",
+                "account_db_anon_key"),
     "feeds": ("daemon", "downloads", "app_updates"),
     "machine": ("home", "binary_prefix", "unit_prefix", "port_offset", "env_prefix"),
     "install": ("agent_hooks", "system_helpers", "takeover", "path_links"),
@@ -399,7 +403,7 @@ FIELD_SHAPES = {
     "names.server": "name", "names.login": "name",
     "zones.label": "domain", "zones.app": "domain", "zones.nameservers": "domains",
     "zones.edge_keys": "edgekeys", "control.claim_keys": "claimkeys", "zones.reserved": "labels",
-    "control.account_db": "origins",
+    "control.account_db": "origins", "control.account_db_anon_key": "anonkey",
     "control.connect": "url", "control.cert": "url", "control.push": "url",
     "control.relay": "domain", "control.relay_list": "url", "control.web_api": "url",
     "feeds.daemon": "url", "feeds.downloads": "url", "feeds.app_updates": "url?",
@@ -512,6 +516,7 @@ BASH_CONNECT = ("cli/src/connect.sh", re.compile(r"^_envn_into K2_CONNECT_BASE C
 # The bash CLI's own copy of the default account server: brand/k2's first
 # control.account_db base must match it.
 BASH_ACCOUNT_DB = ("cli/src/connect-account.sh", re.compile(r'^_K2_SUPABASE_URL="([^"]+)"$'))
+BASH_ANON_KEY = ("cli/src/connect-account.sh", re.compile(r'^_K2_SUPABASE_ANON_KEY="([^"]+)"$'))
 # The distributor template's [update] key is made only for tests: a
 # hosted brand that ships it is refused.
 TEMPLATE_BRAND = os.path.join("templates", "distributor", "brand", "brand.toml")
@@ -627,6 +632,10 @@ def shape_problem(shape, v, ours):
         if bad is not None:
             return f"a list of DNS labels in lower case ({bad!r} is not one)"
         return None if len(set(new)) == len(new) else "a list of labels, none twice"
+    if shape == "anonkey":
+        ok = (isinstance(v, str) and len(v) <= 4096 and len(v.split(".")) == 3
+              and all(re.fullmatch(r"[A-Za-z0-9_-]+", part) for part in v.split(".")))
+        return None if ok else "an anon key: a JWT, three base64url parts joined by dots (leave it out for none)"
     if shape == "origins":
         if not isinstance(v, list) or not all(isinstance(x, str) for x in v):
             return "a list of https origins (empty: no account server)"
@@ -760,6 +769,11 @@ def control_findings(doc, brand_id, ours, default_id):
                 out.append(("control.account_db", "bash",
                             f"its first base {first!r} is not the bash CLI's default account server {url!r} ({where}); "
                             "change both, or teach the bash CLI to read the brand file first"))
+            where, key = bash_copy(BASH_ANON_KEY, '`_K2_SUPABASE_ANON_KEY="<key>"`')
+            if t.get("account_db_anon_key") != key:
+                out.append(("control.account_db_anon_key", "bash",
+                            f"is not the bash CLI's anon key ({where}); "
+                            "change both, or teach the bash CLI to read the brand file first"))
     return out
 
 
@@ -781,6 +795,18 @@ def account_db_findings(doc, default):
         if v in (theirs or []) and our_zone_of(host) != "k5.dev":
             return [(f, "ours", f"lists {v}, the default brand's own account database: a brand that isn't ours lists "
                                 "its own, or our shared one under k5.dev")]
+    return []
+
+
+def anon_key_findings(doc, default):
+    """(field, rule, why) for a brand that isn't ours: its
+    control.account_db_anon_key is its own, never the default brand's."""
+    present, key = field_value(doc, "control.account_db_anon_key")
+    _, ours = field_value(default, "control.account_db_anon_key")
+    if present and isinstance(key, str) and key == ours:
+        return [("control.account_db_anon_key", "ours",
+                 "is the default brand's own anon key: a brand that isn't ours names its own account server's key, "
+                 "or none (left out: no apikey is sent)")]
     return []
 
 
@@ -1145,6 +1171,7 @@ def field_findings_all(doc, ours, hosted, default, folder):
         out += password_findings(doc)
         out += not_ours_findings(doc, default)
         out += account_db_findings(doc, default)
+        out += anon_key_findings(doc, default)
         out += zone_findings(doc)
     out += shared_edge_key_findings(doc, folder or os.path.realpath("."))
     out += claim_key_findings(doc, ours, default, folder or os.path.realpath("."))

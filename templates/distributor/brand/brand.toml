@@ -164,6 +164,12 @@ reserved = []
 # a k2.dev base or another of K5's own (the build and the lint refuse
 # both). Put your base here:
 #   account_db = ["https://db.studio.example.invalid"]
+#
+# account_db_anon_key (optional): your account server's public anon key,
+# the JWT it takes in its apikey header. Left out, no apikey is sent; K5's
+# own key is never sent to your server, and the build and the lint refuse
+# it here. Put your key here:
+#   account_db_anon_key = "<your anon key>"
 [control]
 connect = "https://connect.k5.dev"
 cert = "https://cert.k5.dev/cert"

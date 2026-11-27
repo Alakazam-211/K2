@@ -311,7 +311,11 @@ mod tests {
             assert!(brand_file::hosts::is_origin(v), "{v}");
             assert!(IS_OURS || !brand_file::hosts::names_k2_dev(v), "{v}");
         }
+        if let Some(k) = control::ACCOUNT_DB_ANON_KEY {
+            assert!(brand_file::hosts::is_anon_key(k), "{k}");
+        }
         if IS_OURS {
+            assert!(control::ACCOUNT_DB_ANON_KEY.is_some(), "ours carry the anon key");
             assert_eq!(
                 control::ACCOUNT_DB,
                 ["https://ttgcalfrzzgkxnfepkiu.supabase.co", "https://db.k5.dev", "https://db.k2.dev"]

@@ -296,6 +296,8 @@ pub struct Fields {
     /// `control.account_db`: the account database bases, the first the
     /// default account server ([`hosts::get_account_db`]).
     pub account_db: Vec<String>,
+    /// `control.account_db_anon_key`: their public anon key, or none.
+    pub account_db_anon_key: Option<String>,
     /// `control.connect`: the Connect control plane.
     pub connect: String,
     /// `control.cert`: the certificate broker's endpoint.
@@ -647,7 +649,7 @@ fn parse(
         check_not_ours_sets(&doc)?;
     }
     let mut fields = parse_fields(&doc, &product, base.map(|b| &b.fields))?;
-    fields.account_db = get_account_db(&doc, ours, base.map(|b| &b.fields))?;
+    (fields.account_db, fields.account_db_anon_key) = get_account_db(&doc, ours, base.map(|b| &b.fields))?;
     check_ours_hold_none(ours, &fields)?;
     // [package] and [update] are read by their own readers
     // (scripts/brand-values.mjs, crates/k2-release-keys; the update keys
@@ -1059,6 +1061,7 @@ fn parse_fields(doc: &toml::Table, product: &str, base: Option<&Fields>) -> Resu
         claim_keys,
         reserved,
         account_db: Vec::new(), // set by parse, which knows whether the brand is ours
+        account_db_anon_key: None,
         connect,
         cert,
         push,
@@ -1741,6 +1744,8 @@ pub mod control {{
     /// account server, and a relay list may serve only these. None: no
     /// account server (a brand that isn't ours lists its own or none).
     pub const ACCOUNT_DB: &[&str] = &[{account_db}];
+    /// Their public anon key, sent as `apikey`. None: no apikey is sent.
+    pub const ACCOUNT_DB_ANON_KEY: Option<&str> = {account_db_anon_key};
 }}
 
 /// `[feeds]`: where updates come from (the app's feed is
@@ -1839,6 +1844,7 @@ pub mod sew {{
         zones = render_zones(f),
         claim_keys = key_list_literal(&f.claim_keys),
         account_db = f.account_db.iter().map(|v| format!("{v:?}")).collect::<Vec<_>>().join(", "),
+        account_db_anon_key = opt(&f.account_db_anon_key),
         site_host = url_host(&f.site),
         app_updates = opt(&f.app_updates),
         connect = f.connect,
@@ -2838,6 +2844,7 @@ call_name = "Hub Calls"
             claim_keys: Vec::new(),
             reserved: Vec::new(),
             account_db: Vec::new(),
+            account_db_anon_key: None,
             connect: s("https://connect.example.invalid"),
             cert: s("https://cert.example.invalid/cert"),
             push: s("https://push.example.invalid"),
@@ -2951,6 +2958,7 @@ call_name = "Hub Calls"
             claim_keys: Vec::new(),
             reserved: Vec::new(),
             account_db: Vec::new(),
+            account_db_anon_key: None,
             connect: s("https://connect.example.invalid"),
             cert: s("https://cert.example.invalid/cert"),
             push: s("https://push.example.invalid"),

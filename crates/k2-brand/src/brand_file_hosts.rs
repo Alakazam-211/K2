@@ -395,10 +395,12 @@ pub(super) fn check_control_whole(doc: &toml::Table) -> Result<(), String> {
     Ok(())
 }
 
-/// The keys `[control]` may hold: the six endpoints, `claim_keys` and
-/// `account_db` (not among the six: each may be left out).
-pub(super) const CONTROL_TABLE_KEYS: &[&str] =
-    &["relay", "relay_list", "connect", "cert", "push", "web_api", "claim_keys", "account_db"];
+/// The keys `[control]` may hold: the six endpoints, `claim_keys`,
+/// `account_db` and `account_db_anon_key` (not among the six: each may be
+/// left out).
+pub(super) const CONTROL_TABLE_KEYS: &[&str] = &[
+    "relay", "relay_list", "connect", "cert", "push", "web_api", "claim_keys", "account_db", "account_db_anon_key",
+];
 
 /// Whether `v` is an https origin: `https://<domain>[:<port>]`, the domain
 /// in lower case, nothing after it (no path, no `/` at the end).
@@ -423,7 +425,13 @@ pub fn is_origin(v: &str) -> bool {
 /// to). It may list our shared one under k5.dev, which it then names on
 /// purpose; never another of the default brand's, and nothing under
 /// k2.dev, so one of ours never arrives by a relay list or a default.
-pub(super) fn get_account_db(doc: &toml::Table, ours: bool, base: Option<&Fields>) -> Result<Vec<String>, String> {
+///
+/// With the bases comes their anon key ([`get_anon_key`]).
+pub(super) fn get_account_db(
+    doc: &toml::Table,
+    ours: bool,
+    base: Option<&Fields>,
+) -> Result<(Vec<String>, Option<String>), String> {
     const F: &str = "control.account_db";
     let own = match opt_table(doc, "control")?.and_then(|t| t.get("account_db")) {
         None => None,
@@ -447,11 +455,40 @@ pub(super) fn get_account_db(doc: &toml::Table, ours: bool, base: Option<&Fields
         }
         Some(_) => return Err(format!("{F} must be a list of https origins (empty: no account server)")),
     };
-    match (own, base) {
-        (Some(list), _) => Ok(list),
-        (None, Some(b)) if ours => Ok(b.account_db.clone()),
-        (None, Some(_)) => Ok(Vec::new()),
-        (None, None) => Err(format!("{F} is missing; the default brand file spells every field")),
+    let list = match (own, base) {
+        (Some(list), _) => list,
+        (None, Some(b)) if ours => b.account_db.clone(),
+        (None, Some(_)) => Vec::new(),
+        (None, None) => return Err(format!("{F} is missing; the default brand file spells every field")),
+    };
+    Ok((list, get_anon_key(doc, ours, base)?))
+}
+
+/// Whether `v` has the shape of an account server's public anon key: a JWT,
+/// three dot-separated base64url parts, at most 4096 characters.
+pub fn is_anon_key(v: &str) -> bool {
+    let b64url = |p: &str| !p.is_empty() && p.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'));
+    v.len() <= 4096 && v.split('.').count() == 3 && v.split('.').all(b64url)
+}
+
+/// `control.account_db_anon_key`: the public anon key the account server
+/// (every base of `control.account_db`) takes in its `apikey` header. One
+/// key for all the bases: they are one account database, its tokens signed
+/// with one secret. Our brands take the default brand's when they leave it
+/// out; a brand that isn't ours names its own or none, never inherited, and
+/// with none no `apikey` is sent at all.
+fn get_anon_key(doc: &toml::Table, ours: bool, base: Option<&Fields>) -> Result<Option<String>, String> {
+    const F: &str = "control.account_db_anon_key";
+    match opt_table(doc, "control")?.and_then(|t| t.get("account_db_anon_key")) {
+        Some(toml::Value::String(v)) if is_anon_key(v) => Ok(Some(v.clone())),
+        Some(_) => Err(format!(
+            "{F} must be an anon key: a JWT, three base64url parts joined by dots (leave it out for none)"
+        )),
+        None => match base {
+            Some(b) if ours => Ok(b.account_db_anon_key.clone()),
+            Some(_) => Ok(None),
+            None => Err(format!("{F} is missing; the default brand file spells every field")),
+        },
     }
 }
 
@@ -473,6 +510,12 @@ pub(super) fn check_account_db_not_ours(f: &Fields, base: &Fields) -> Result<(),
                 "{F} lists {v}, the default brand's own account database: a brand that isn't ours lists its own, or our shared one under k5.dev"
             ));
         }
+    }
+    if f.account_db_anon_key.is_some() && f.account_db_anon_key == base.account_db_anon_key {
+        return Err(
+            "control.account_db_anon_key is the default brand's own anon key: a brand that isn't ours names its own account server's key, or none (left out: no apikey is sent)"
+                .to_string(),
+        );
     }
     Ok(())
 }

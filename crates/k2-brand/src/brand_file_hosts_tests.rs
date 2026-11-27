@@ -577,12 +577,69 @@ fn the_lint_and_the_reader_agree_on_account_db() {
     let table = std::fs::read_to_string(repo("tests/garden/brand-lint-fields.tsv")).expect("read the lint's table");
     let base = load(&default_file(), &default_file()).expect("brand/k2 loads");
     let mut rows = 0;
-    for line in table.lines().filter(|l| l.starts_with("control.account_db\t")) {
+    for line in table.lines().filter(|l| l.starts_with("control.account_db\t") || l.starts_with("control.account_db_anon_key\t")) {
         let cols: Vec<&str> = line.split('\t').collect();
         assert_eq!(cols.len(), 3, "{line:?}");
-        let got = parse(&xy_account_db(cols[1]), Some(&base), &|_| false);
-        assert_eq!(got.is_ok(), cols[2] == "ok", "{line:?}: the reader says {:?}", got.map(|b| b.fields.account_db));
+        let text = xy_with(XY_CLAIM, &format!("{XY_CLAIM}\n{} = {}", &cols[0]["control.".len()..], cols[1]));
+        let got = parse(&text, Some(&base), &|_| false);
+        assert_eq!(
+            got.is_ok(),
+            cols[2] == "ok",
+            "{line:?}: the reader says {:?}",
+            got.map(|b| (b.fields.account_db, b.fields.account_db_anon_key))
+        );
         rows += 1;
     }
-    assert!(rows >= 10, "the lint's table has {rows} control.account_db rows");
+    assert!(rows >= 17, "the lint's table has {rows} control.account_db and account_db_anon_key rows");
+}
+
+// ── control.account_db_anon_key ─────────────────────────────────────────
+
+/// Our account server's public anon key (brand/k2).
+const OUR_ANON_KEY: &str = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InR0Z2NhbGZyenpna3huZmVwa2l1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODA1MDIyMzksImV4cCI6MjA5NjA3ODIzOX0.L28xgtYkPEj5eCNDGO5Zf5xxhdKQLxKD8c1CJRHNqI8";
+
+/// A placeholder anon key of a partner's own account server (made up).
+const PARTNER_ANON_KEY: &str = "eyJhbGciOiJIUzI1NiJ9.eyJyb2xlIjoiYW5vbiJ9.cGFydG5lci1rZXk";
+
+/// Our brands keep today's key; brand/k5 and brand/k5-preview take it.
+#[test]
+fn our_brands_keep_today_s_anon_key() {
+    assert_eq!(default_fields().account_db_anon_key.as_deref(), Some(OUR_ANON_KEY));
+    for b in ["brand/k5/brand.toml", "brand/k5-preview/brand.toml"] {
+        let brand = load(&repo(b), &default_file()).unwrap_or_else(|e| panic!("{b}: {e}"));
+        assert_eq!(brand.fields.account_db_anon_key.as_deref(), Some(OUR_ANON_KEY), "{b}");
+    }
+    let k2 = load(&default_file(), &default_file()).expect("brand/k2 loads");
+    assert!(render(&k2).contains(&format!("    pub const ACCOUNT_DB_ANON_KEY: Option<&str> = Some({OUR_ANON_KEY:?});\n")));
+}
+
+/// A brand that isn't ours has no anon key unless its own file names one,
+/// never ours: left out, none is compiled in (and no apikey is sent); its
+/// own is taken as written; ours is refused.
+#[test]
+fn xy_anon_key_is_its_own_or_none_never_ours() {
+    let base = load(&default_file(), &default_file()).expect("brand/k2 loads");
+    let xy = load(&repo("brand/xy/brand.toml"), &default_file()).expect("brand/xy loads");
+    assert_eq!(xy.fields.account_db_anon_key, None);
+    assert!(render(&xy).contains("    pub const ACCOUNT_DB_ANON_KEY: Option<&str> = None;\n"));
+    assert!(!render(&xy).contains(OUR_ANON_KEY), "an xy build carries no key of ours");
+    let own = parse(
+        &xy_with(XY_CLAIM, &format!("{XY_CLAIM}\naccount_db = [\"https://db.partner.example\"]\naccount_db_anon_key = {PARTNER_ANON_KEY:?}")),
+        Some(&base),
+        &|_| false,
+    )
+    .expect("its own key");
+    assert_eq!(own.fields.account_db_anon_key.as_deref(), Some(PARTNER_ANON_KEY));
+    assert!(render(&own).contains(&format!("    pub const ACCOUNT_DB_ANON_KEY: Option<&str> = Some({PARTNER_ANON_KEY:?});\n")));
+    for (i, (value, want)) in [
+        (format!("{OUR_ANON_KEY:?}"), "control.account_db_anon_key is the default brand's own anon key"),
+        ("\"\"".to_string(), "control.account_db_anon_key must be an anon key: a JWT"),
+        ("\"not-a-key\"".to_string(), "control.account_db_anon_key must be an anon key"),
+        ("7".to_string(), "control.account_db_anon_key must be an anon key"),
+    ]
+    .iter()
+    .enumerate()
+    {
+        refused(&format!("xy-anon-key-{i}"), &xy_with(XY_CLAIM, &format!("{XY_CLAIM}\naccount_db_anon_key = {value}")), want);
+    }
 }

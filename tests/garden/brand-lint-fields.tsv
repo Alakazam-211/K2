@@ -14,7 +14,8 @@
 # k2.dev), shared (another brand file's edge or claim key), claimkeys (a
 # claim key that is ours or a sign-in edge key) or ours for
 # control.account_db (one of the default brand's account databases other
-# than our shared one under k5.dev). The scratch brand sets
+# than our shared one under k5.dev) and control.account_db_anon_key (the
+# default brand's own anon key). The scratch brand sets
 # a whole [control] table; a [control] row sets the one key in it, and -
 # leaves that key out. The reader in crates/k2-brand refuses the same
 # shapes; the lint is stricter only on .. in look.icons.
@@ -101,6 +102,13 @@ control.account_db	[7]	shape
 control.account_db	["https://db.k2.dev"]	k2dev
 control.account_db	["https://db.partner.example", "https://acct.k2.dev"]	k2dev
 control.account_db	["https://ttgcalfrzzgkxnfepkiu.supabase.co"]	ours
+control.account_db_anon_key	"eyJhbGciOiJIUzI1NiJ9.eyJyb2xlIjoiYW5vbiJ9.cGFydG5lci1rZXk"	ok
+control.account_db_anon_key	"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InR0Z2NhbGZyenpna3huZmVwa2l1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODA1MDIyMzksImV4cCI6MjA5NjA3ODIzOX0.L28xgtYkPEj5eCNDGO5Zf5xxhdKQLxKD8c1CJRHNqI8"	ours
+control.account_db_anon_key	""	shape
+control.account_db_anon_key	"not-a-key"	shape
+control.account_db_anon_key	"a.b.c d"	shape
+control.account_db_anon_key	"a..c"	shape
+control.account_db_anon_key	7	shape
 zones.edge_keys	[{ kid = "q8-edge-2", pubkey = "7gwQ5YtbNB3Qqyp/Ozb5s2X0Y7wbSoiylc2vi95qkZo=" }]	shared
 control.connect	"https://connect.example.invalid"	ok
 control.relay	-	control

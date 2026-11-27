@@ -82,9 +82,12 @@ web_api = "https://k2.dev"
 # account_db: the account database bases, exact https origins. The first
 # is the default account server; a relay list may serve only these. Our
 # other brands take these; a brand that isn't ours lists its own or none
-# (none: no account server). The bash CLI keeps its own copy of the first
-# (brand lint checks it).
+# (none: no account server). account_db_anon_key: the public anon key all
+# of them take as apikey; ours carry it, a brand that isn't ours names its
+# own or none (none: no apikey is sent). The bash CLI keeps its own copy of
+# the first base and of the key (brand lint checks both).
 account_db = ["https://ttgcalfrzzgkxnfepkiu.supabase.co", "https://db.k5.dev", "https://db.k2.dev"]
+account_db_anon_key = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InR0Z2NhbGZyenpna3huZmVwa2l1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODA1MDIyMzksImV4cCI6MjA5NjA3ODIzOX0.L28xgtYkPEj5eCNDGO5Zf5xxhdKQLxKD8c1CJRHNqI8"
 
 # Where updates come from, besides [package] update_feed (the app's):
 # the headless daemon's manifest, where a release's files are, and where

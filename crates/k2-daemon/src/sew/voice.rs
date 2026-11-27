@@ -354,6 +354,32 @@ pub struct TurnDns {
     pub ipv6: Option<String>,
 }
 
+/// The code a TURN certificate gets when the box's zone has none: the
+/// broker issues its TURN modes (`turn`, `turn-tunnel`) under k2.dev only
+/// (k2-connect #84 answers `mode_not_in_zone` for k5.dev).
+pub const TURN_NOT_IN_ZONE: &str = "turn_not_in_zone";
+
+/// Why no TURN certificate is asked for, or `None` when one may be: our
+/// box whose platform zone is not k2.dev (brand k5's k5.dev) is refused
+/// here, before any DNS, key or broker call, with the broker's own reason.
+/// k2.dev, and a brand with no platform zone (its TURN name comes from the
+/// names list), ask as before.
+pub fn turn_zone_refusal() -> Option<Fail> {
+    turn_zone_refusal_for(k2_core::hosts::PLATFORM_ZONE)
+}
+
+pub(super) fn turn_zone_refusal_for(platform: Option<&str>) -> Option<Fail> {
+    let zone = platform.filter(|z| *z != k2_core::tunnel::cert_broker::BROKER_DEFAULT_ZONE)?;
+    Some(no(
+        TURN_NOT_IN_ZONE,
+        409,
+        format!(
+            "TURN certificate: voice calls' TURN names are issued under {} only, and this server is named under {zone}",
+            k2_core::tunnel::cert_broker::BROKER_DEFAULT_ZONE
+        ),
+    ))
+}
+
 pub(super) fn cp_fail(step: &str, e: &CpError) -> Fail {
     let (code, status): (&'static str, u16) = match e.code.as_str() {
         "ip_unverified" => ("turn_ip_unverified", 409),
@@ -362,6 +388,8 @@ pub(super) fn cp_fail(step: &str, e: &CpError) -> Fail {
         "label_too_long" => ("turn_label_too_long", 409),
         "record_conflict" => ("turn_record_conflict", 409),
         "zone_inactive" => ("turn_zone_inactive", 409),
+        // k2-connect #84: the broker's TURN modes are k2.dev's only.
+        "mode_not_in_zone" => (TURN_NOT_IN_ZONE, 409),
         // K2 Web 11-01: broker mode `turn-tunnel` below Pro.
         "tier_required" => ("not_pro", 403),
         _ if e.status == 0 => ("connect_unreachable", 503),
@@ -492,6 +520,9 @@ fn issue_or_reuse(env: &Env, label: &str, st: &mut VoiceState, manual_ip: Option
 
 /// DNS, then a cert for the vault key. Returns (chain, key PEM, dns).
 fn issue(env: &Env, label: &str, st: &mut VoiceState, manual_ip: Option<&str>) -> R<(String, String, TurnDns)> {
+    if let Some(f) = turn_zone_refusal() {
+        return Err(f);
+    }
     let dns = turn_dns(env, label, manual_ip)?;
     let (key, new_ref) = turn_key(env, st)?;
     if let Some(r) = new_ref {

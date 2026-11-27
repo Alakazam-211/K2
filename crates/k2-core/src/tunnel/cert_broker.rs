@@ -251,7 +251,8 @@ struct ErrorResponse {
 /// side effects — pure request/response.
 ///
 /// Contract (EXACTLY the deployed broker, PRD §6):
-///   * `POST <broker_url>` JSON `{ csr, subdomain, token }`
+///   * `POST <broker_url>` JSON `{ csr, subdomain, token }`, and `zone`
+///     only when the platform zone is not k2.dev ([`request_zone`])
 ///   * 200 → `{ "cert": "<PEM chain, leaf-first>" }`
 ///   * non-2xx → `{ "error": "<code>", "detail": "<msg>" }`
 pub fn request_cert(
@@ -260,6 +261,38 @@ pub fn request_cert(
     token: &str,
 ) -> Result<String, BrokerError> {
     request_cert_at(&broker_urls(), csr_pem, subdomain, token)
+}
+
+/// The broker's first zone: a request that names no zone takes it, byte
+/// for byte as before the broker knew zones.
+pub const BROKER_DEFAULT_ZONE: &str = "k2.dev";
+
+/// The `zone` a legacy certificate request names: this build's platform
+/// zone when it is not [`BROKER_DEFAULT_ZONE`] (brand k5: `k5.dev`), else
+/// none, so brand k2 sends no zone at all (the broker's wire, k2-connect
+/// #84: absent, "" or "k2.dev" is today's path).
+pub fn request_zone() -> Option<&'static str> {
+    request_zone_for(crate::hosts::PLATFORM_ZONE)
+}
+
+fn request_zone_for(platform: Option<&'static str>) -> Option<&'static str> {
+    platform.filter(|z| *z != BROKER_DEFAULT_ZONE)
+}
+
+/// The JSON body of a legacy certificate request: `{csr, subdomain,
+/// token}`, with `zone` after them only when `zone` is given. With a zone
+/// the broker issues only for exactly `<label>.<zone>` and
+/// `*.<label>.<zone>`, the two SANs `tls::sans_for` puts in the CSR.
+pub fn request_body(csr_pem: &str, subdomain: &str, token: &str, zone: Option<&str>) -> String {
+    let mut v = serde_json::json!({
+        "csr": csr_pem,
+        "subdomain": subdomain,
+        "token": token,
+    });
+    if let Some(z) = zone {
+        v["zone"] = serde_json::Value::String(z.to_string());
+    }
+    v.to_string()
 }
 
 /// [`request_cert`] to the hosts in `urls`, in order (the next one only
@@ -274,12 +307,7 @@ pub(crate) fn request_cert_at(
 ) -> Result<String, BrokerError> {
     let client = http_client()?;
 
-    let body = serde_json::json!({
-        "csr": csr_pem,
-        "subdomain": subdomain,
-        "token": token,
-    })
-    .to_string();
+    let body = request_body(csr_pem, subdomain, token, request_zone());
 
     let mut url = String::new();
     let resp = urls
@@ -905,5 +933,55 @@ mod tests {
                 assert!(!super::super::tls::key_path().exists(), "no key was made");
             });
         }
+    }
+
+    /// The request names a zone only off k2.dev: none for k2.dev (today's
+    /// path, byte for byte), `k5.dev` for our second zone, and nothing for a
+    /// brand with no platform zone (it never asks).
+    #[test]
+    fn brand_rule_the_cert_request_names_a_zone_only_off_k2_dev() {
+        assert_eq!(request_zone_for(Some("k2.dev")), None);
+        assert_eq!(request_zone_for(Some("k5.dev")), Some("k5.dev"));
+        assert_eq!(request_zone_for(None), None);
+        let k2: serde_json::Value = serde_json::from_str(&request_body("CSR", "acme", "tok", None)).unwrap();
+        assert_eq!(k2, serde_json::json!({"csr": "CSR", "subdomain": "acme", "token": "tok"}), "no zone key at all for k2.dev");
+        assert_eq!(
+            request_body("CSR", "acme", "tok", None),
+            serde_json::json!({"csr": "CSR", "subdomain": "acme", "token": "tok"}).to_string(),
+            "brand k2's body is the one it always sent"
+        );
+        let k5: serde_json::Value = serde_json::from_str(&request_body("CSR", "acme", "tok", Some("k5.dev"))).unwrap();
+        assert_eq!(k5, serde_json::json!({"csr": "CSR", "subdomain": "acme", "token": "tok", "zone": "k5.dev"}));
+        match crate::brand::BRAND_ID {
+            "k2" => assert_eq!(request_zone(), None),
+            "k5" => {
+                assert_eq!(request_zone(), Some("k5.dev"));
+                // Exactly the two SANs the broker allows under k5.dev.
+                assert_eq!(super::super::tls::sans_for("acme"), ["acme.k5.dev", "*.acme.k5.dev"]);
+            }
+            _ => {}
+        }
+    }
+
+    /// End to end against a loopback broker: what goes on the wire is this
+    /// build's body: brand k2 sends no zone, brand k5 sends `zone: k5.dev`.
+    #[test]
+    fn the_cert_request_on_the_wire_carries_this_build_s_zone() {
+        with_temp_home(|| {
+            let (url, seen) = spawn_mock_broker("HTTP/1.1 400 Bad Request", r#"{"error":"bad_zone","detail":"x"}"#);
+            let err = with_broker_url_ret(&url, || request_cert("CSR", "acme", "tok")).expect_err("400");
+            assert_eq!(err.code(), "bad_zone", "the broker's new codes are surfaced: {err}");
+            let req = seen.recv_timeout(Duration::from_secs(5)).expect("the broker was asked");
+            let body = req.split("\r\n\r\n").nth(1).expect("a body");
+            let v: serde_json::Value = serde_json::from_str(body).unwrap_or_else(|e| panic!("{e}: {body}"));
+            assert_eq!(v["subdomain"], "acme");
+            match request_zone() {
+                None => assert!(v.get("zone").is_none(), "no zone on the wire: {v}"),
+                Some(z) => assert_eq!(v["zone"], z),
+            }
+            if crate::brand::BRAND_ID == "k5" {
+                assert_eq!(v["zone"], "k5.dev");
+            }
+        });
     }
 }

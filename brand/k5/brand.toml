@@ -51,18 +51,30 @@ keys = [
 # Where boxes are named. label: the zone a box's name is under
 # (<label>.<zone>) until the enrolment answer names it. A partner's box
 # has its partner address only, no second name under our zone.
+# K5's boxes are named under our second zone, k5.dev: it is their platform
+# zone (k2-client hosts.rs PLATFORM_ZONE), so their legacy certificate is
+# for <label>.k5.dev and the control plane names them there. An our-brand
+# label is k2.dev or k5.dev, nothing else (the build refuses another).
+# The sign-in edge is still K2's: app, nameservers and edge_keys are
+# brand/k2's (app.k2.dev, K2's edge key), so a <label>.k5.dev box signs
+# in through <label>.app.k2.dev (the edge's signature binds the label).
 [zones]
-label = "k2.dev"
+label = "k5.dev"
 
 # [control] is left out: brand/k2 spells our control endpoints, and an
 # our-brand file may not set them while the bash CLI keeps its own copy
 # (brand lint names the line).
 
 # Where updates come from, besides [package] update_feed (the app's):
-# the headless daemon's manifest, and where a release's files are.
+# the headless daemon's manifest, where a release's files are (the App
+# engine and the root helper's installer too), and where Apps' updates
+# are hosted. All on K5's own download host, dl.k5.dev, signed with the
+# same keys as K2's ([update] above; the root helper's own keys check the
+# engine).
 [feeds]
 daemon = "https://dl.k5.dev/k5/releases/latest/download/daemon-latest.json"
 downloads = "https://dl.k5.dev/k5/releases/download"
+app_updates = "https://dl.k5.dev"
 
 # The names ops scripts find on a box: the home folder, what the programs'
 # file names start with (k2-daemon), and what the systemd units' names

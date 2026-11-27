@@ -212,7 +212,34 @@ pass=$((pass + 1))
 out="$(python3 "$GATE" --area renderer)" || { echo "FAIL: the real renderer tree: $out" >&2; exit 1; }
 case "$out" in *"zone-gate: ok ("*) ;; *) echo "FAIL: the real renderer tree: $out" >&2; exit 1 ;; esac
 pass=$((pass + 1))
-grep -q "^export const ZONE = 'k2.dev'$" "$HERE/src/renderer/lib/hosts.ts" || { echo "FAIL: src/renderer/lib/hosts.ts has no ZONE" >&2; exit 1; }
+grep -q "^export const ZONE: string = BOX_ZONE$" "$HERE/src/renderer/lib/hosts.ts" && grep -q "^export const BOX_ZONE: string = 'k2.dev'$" "$HERE/src/renderer/lib/hosts.generated.ts" || { echo "FAIL: src/renderer/lib/hosts.ts has no ZONE from hosts.generated.ts (k2.dev for brand/k2)" >&2; exit 1; }
+pass=$((pass + 1))
+
+# The k5 area: our second zone. A k5.dev code line outside the modules is
+# refused when its file is not listed; comments, test modules and the hosts
+# module are not counted; a listed file holds to its ceiling.
+K5="$T/k5"
+mkdir -p "$K5/crates/a/src" "$K5/crates/k2-client/src"
+printf '# k5\n\n' > "$K5/c.txt"
+printf 'pub const OURS: [&str; 1] = ["k5.dev"];\n' > "$K5/crates/k2-client/src/hosts.rs"
+printf '// k5.dev in a comment\nfn a() -> String { format!("{l}.k5.dev") }\n#[cfg(test)]\nmod tests {\n    fn t() { let _ = "acme.k5.dev"; }\n}\n' > "$K5/crates/a/src/new.rs"
+set +e; out="$(python3 "$GATE" --root "$K5" --ceilings "$K5/c.txt" --area k5 2>&1)"; code=$?; set -e
+[ "$code" = 1 ] || { echo "FAIL: a new k5.dev line passed the k5 area: $out" >&2; exit 1; }
+case "$out" in *"crates/a/src/new.rs:2 spells out k5.dev and the file is not listed"*) ;; *) echo "FAIL: k5 area: $out" >&2; exit 1 ;; esac
+pass=$((pass + 1))
+printf '# k5\n\n1 crates/a/src/new.rs\n' > "$K5/c.txt"
+out="$(python3 "$GATE" --root "$K5" --ceilings "$K5/c.txt" --area k5)" || { echo "FAIL: k5 area at its ceiling: $out" >&2; exit 1; }
+case "$out" in *"zone-gate: ok (1 lines in 1 files still spell out k5.dev)."*) ;; *) echo "FAIL: k5 area: $out" >&2; exit 1 ;; esac
+pass=$((pass + 1))
+printf 'fn b() -> bool { h.ends_with(".k5.dev") }\n' >> "$K5/crates/a/src/new.rs"
+set +e; out="$(python3 "$GATE" --root "$K5" --ceilings "$K5/c.txt" --area k5 2>&1)"; code=$?; set -e
+[ "$code" = 1 ] || { echo "FAIL: k5 area over its ceiling passed: $out" >&2; exit 1; }
+case "$out" in *"crates/a/src/new.rs has 2 lines with k5.dev, its ceiling is 1"*) ;; *) echo "FAIL: k5 area: $out" >&2; exit 1 ;; esac
+pass=$((pass + 1))
+out="$(python3 "$GATE" --area k5)" || { echo "FAIL: the real k5 tree: $out" >&2; exit 1; }
+case "$out" in *"zone-gate: ok ("*) ;; *) echo "FAIL: the real k5 tree: $out" >&2; exit 1 ;; esac
+pass=$((pass + 1))
+awk '/^\[zones\]$/ { z = 1; next } /^\[/ { z = 0 } z && /^label = "k5\.dev"$/ { found = 1 } END { exit !found }' "$HERE/brand/k5/brand.toml" || { echo "FAIL: brand/k5/brand.toml's zones.label is not k5.dev" >&2; exit 1; }
 pass=$((pass + 1))
 
 echo "zone-gate tests: $pass passed"

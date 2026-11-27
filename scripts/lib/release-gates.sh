@@ -82,7 +82,7 @@ K2RG_GATES_ALL="vitest cargo-linux cargo-macos typecheck-web vite-build-web ratc
 # last: its "ratchet: ok." is the line the gate's log must end with. Joined
 # with &&, so a list check that fails stops the gate there even where the
 # caller has set -e switched off (k2rg_local ... || ...).
-K2RG_NO_BUILD_CHECKS="bash scripts/ci/k2-node-mac-tests.sh check && bash scripts/ci/k2-daemon-mac-tests.sh check && python3 scripts/garden/zone-gate.py && python3 scripts/garden/zone-gate.py --area renderer && python3 scripts/garden/zone-gate.py --area builders && bash scripts/garden/ratchet.sh"
+K2RG_NO_BUILD_CHECKS="bash scripts/ci/k2-node-mac-tests.sh check && bash scripts/ci/k2-daemon-mac-tests.sh check && python3 scripts/garden/zone-gate.py && python3 scripts/garden/zone-gate.py --area renderer && python3 scripts/garden/zone-gate.py --area builders && python3 scripts/garden/zone-gate.py --area k5 && bash scripts/garden/ratchet.sh"
 K2RG_STATE=""
 K2RG_SHA=""
 K2RG_KIND=""

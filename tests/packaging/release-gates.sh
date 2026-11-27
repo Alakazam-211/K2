@@ -135,7 +135,7 @@ done
     && "$(runs ok cargo-linux)" == *"--avoid k2-arch"* ]] && pass "cargo-linux: a Linux x86 node, the pinned Rust, -D warnings, never k2-arch" || fail "cargo-linux" "$(runs ok cargo-linux)"
 [[ "$(runs ok cargo-macos)" == *"--needs rust@1.98.7,cmake@3"* && "$(runs ok cargo-macos)" == *"RUSTFLAGS='-D warnings' cargo check --workspace --all-targets"* \
     && "$(runs ok cargo-macos)" == *"k2_mac_build_env"* && "$(runs ok cargo-macos)" == *"--mem 8G --env CARGO_BUILD_JOBS=1 "* ]] && pass "cargo-macos: the pinned Rust, the mac build env, -D warnings, one crate at a time in 8 GB" || fail "cargo-macos" "$(runs ok cargo-macos)"
-[[ "$(runs ok ratchet)" == *"bash scripts/ci/k2-node-mac-tests.sh check && bash scripts/ci/k2-daemon-mac-tests.sh check && python3 scripts/garden/zone-gate.py && python3 scripts/garden/zone-gate.py --area renderer && python3 scripts/garden/zone-gate.py --area builders && bash scripts/garden/ratchet.sh"* ]] \
+[[ "$(runs ok ratchet)" == *"bash scripts/ci/k2-node-mac-tests.sh check && bash scripts/ci/k2-daemon-mac-tests.sh check && python3 scripts/garden/zone-gate.py && python3 scripts/garden/zone-gate.py --area renderer && python3 scripts/garden/zone-gate.py --area builders && python3 scripts/garden/zone-gate.py --area k5 && bash scripts/garden/ratchet.sh"* ]] \
     && pass "ratchet: the two Mac test list checks, the zone gate for its three areas, then the ratchet, in one job" || fail "ratchet job's command" "$(runs ok ratchet)"
 printf '%s\n' "$out" | grep -q "Tests  12255 passed | 2 skipped (12257)" && pass "vitest's line shows its test result" || fail "vitest result" "$out"
 printf '%s\n' "$out" | grep -qE "Gates: 6 passed in [0-9]+m[0-9]{2}s wall-clock" && pass "a wall-clock summary" || fail "summary" "$out"
@@ -218,8 +218,8 @@ if me in broken or me + ":" + area in broken:
 PY
 ran() { grep '^RAN ' "$tmp/calls-$1" | cut -d' ' -f2- | tr '\n' '|' || true; }
 rc="$(lib_run loc-ok 'k2rg_local ratchet')"
-[ "$rc" = 0 ] && [ "$(ran loc-ok)" = "ci/k2-node-mac-tests.sh check|ci/k2-daemon-mac-tests.sh check|garden/zone-gate.py |garden/zone-gate.py --area renderer|garden/zone-gate.py --area builders|garden/ratchet.sh |" ] && grep -q '^ratchet: ok\.$' "$tmp/out-loc-ok" \
-    && pass "all six run, in order: the lists with 'check', the zone gate once per area" || fail "loc-ok rc=$rc ran=$(ran loc-ok)" "$(cat "$tmp/out-loc-ok")"
+[ "$rc" = 0 ] && [ "$(ran loc-ok)" = "ci/k2-node-mac-tests.sh check|ci/k2-daemon-mac-tests.sh check|garden/zone-gate.py |garden/zone-gate.py --area renderer|garden/zone-gate.py --area builders|garden/zone-gate.py --area k5|garden/ratchet.sh |" ] && grep -q '^ratchet: ok\.$' "$tmp/out-loc-ok" \
+    && pass "all seven run, in order: the lists with 'check', the zone gate once per area" || fail "loc-ok rc=$rc ran=$(ran loc-ok)" "$(cat "$tmp/out-loc-ok")"
 for broken in ci/k2-node-mac-tests.sh ci/k2-daemon-mac-tests.sh garden/zone-gate.py:rust garden/zone-gate.py:renderer garden/zone-gate.py:builders; do
     # Called the way a caller with a fallback would: set -e is off inside.
     rc="$(lib_run loc-bad 'rc=0; k2rg_local ratchet || rc=$?; exit "$rc"' STUB_BREAK="$broken")"

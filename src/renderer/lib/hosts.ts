@@ -1,18 +1,30 @@
 /**
  * The zone K2 boxes are named under, in one place for the renderer.
  *
- * The same values as `crates/k2-client/src/hosts.rs` (`k2_core::hosts`);
- * `hosts.test.ts` reads that file and fails when the two drift. The
- * daemon decides what a host means; the renderer only needs the zone to
- * show a name before the daemon has answered, and to tidy what a person
- * typed.
+ * The zone and the sign-in edge's zone are the brand file's (`zones.label`
+ * and `zones.app`), through `hosts.generated.ts`, which
+ * `scripts/brand-values.mjs` writes when building: the same values as
+ * `crates/k2-client/src/hosts.rs` (`k2_core::hosts`), which reads the same
+ * file. `hosts.test.ts` reads both and fails when they drift. The daemon
+ * decides what a host means; the renderer only needs the zone to show a
+ * name before the daemon has answered, and to tidy what a person typed.
  */
+import { APP_ZONE as BRAND_APP_ZONE, BOX_ZONE, BRAND_IS_OURS as IS_OURS } from './hosts.generated'
 
-/** The zone itself. */
-export const ZONE = 'k2.dev'
+/** The zone itself: the brand's box zone (k2.dev in brand k2, k5.dev in
+ *  brand k5). */
+export const ZONE: string = BOX_ZONE
 
 /** The zone as a suffix, with its dot: what a box's full name ends with. */
-export const ZONE_SUFFIX = '.k2.dev'
+export const ZONE_SUFFIX: string = `.${ZONE}`
+
+/** The sign-in edge's zone (`<label>.<APP_ZONE>`, where a password is
+ *  typed): app.k2.dev in brand k2 and in brand k5. */
+export const APP_ZONE: string = BRAND_APP_ZONE
+
+/** Whether this build's brand is ours (k2, k5): only ours sign in through
+ *  the sign-in edge. */
+export const BRAND_IS_OURS: boolean = IS_OURS
 
 /** Where a person manages their plan. */
 export const DASHBOARD_URL = 'https://k2.dev/dashboard'
@@ -28,7 +40,7 @@ export const CONNECT_BASE = 'https://connect.k2.dev'
  *  switch on (lib/control-hosts). */
 export const CONNECT_FALLBACKS: readonly string[] = ['https://connect.k5.dev']
 
-/** `<label>.k2.dev`. The label is used as given, as a template string
+/** `<label>.<zone>`. The label is used as given, as a template string
  *  would use it. */
 export function boxHost(label: string | null | undefined): string {
   return `${label}${ZONE_SUFFIX}`

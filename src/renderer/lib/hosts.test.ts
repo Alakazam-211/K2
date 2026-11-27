@@ -2,11 +2,13 @@ import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { CONNECT_BASE, CONNECT_FALLBACKS, DASHBOARD_URL, RELAY_HOST, ZONE, ZONE_SUFFIX, boxHost } from './hosts'
+import { APP_ZONE, BRAND_IS_OURS, CONNECT_BASE, CONNECT_FALLBACKS, DASHBOARD_URL, RELAY_HOST, ZONE, ZONE_SUFFIX, boxHost } from './hosts'
+import { BRAND_ID } from './brand'
 import { SUBDOMAIN_HOST as PUBLISHED_HOST, PLAN_DASHBOARD_URL } from './published-subdomains'
 import { SUBDOMAIN_HOST as URLS_HOST } from '@/components/WorkspacePanel/urls-ports'
 
-const RUST = join(dirname(fileURLToPath(import.meta.url)), '../../../crates/k2-client/src/hosts.rs')
+const HERE = dirname(fileURLToPath(import.meta.url))
+const RUST = join(HERE, '../../../crates/k2-client/src/hosts.rs')
 
 /** The value of `pub const NAME: &str = "...";` in the Rust hosts module,
  *  or the brand field (`k2_brand::<table>::<FIELD>`) it is read from. */
@@ -19,32 +21,60 @@ function rustConst(name: string): string {
   return m[1] !== undefined ? m[1] : rustConst(m[2])
 }
 
-/** brand/k2's `[zones] label`: the zone the Rust side reads. */
-function brandZoneLabel(): string {
-  const file = join(dirname(fileURLToPath(import.meta.url)), '../../../brand/k2/brand.toml')
-  const zones = readFileSync(file, 'utf8').split(/^\[/m).find((t) => t.startsWith('zones]'))
-  const m = zones?.match(/^label = "([^"]*)"$/m)
-  if (!m) throw new Error(`no [zones] label in ${file}`)
-  return m[1]
+/** `[zones] <key>` of brand/<id>'s file, else brand/k2's (the default
+ *  brand's value is what a brand that leaves it out takes). */
+function brandZone(id: string, key: string): string {
+  for (const dir of [id, 'k2']) {
+    const file = join(HERE, `../../../brand/${dir}/brand.toml`)
+    const zones = readFileSync(file, 'utf8').split(/^\[/m).find((t) => t.startsWith('zones]'))
+    const m = zones?.match(new RegExp(`^${key} = "([^"]*)"$`, 'm'))
+    if (m) return m[1]
+  }
+  throw new Error(`no [zones] ${key} in brand/${id} or brand/k2`)
 }
 
 describe('the renderer hosts module', () => {
-  it('holds the zone the Rust side holds', () => {
+  it('holds the zones the Rust side holds, from the brand file', () => {
     // The Rust side reads the brand file's zones.label (ZONE is
-    // PRIMARY_ZONE, and the suffix is built from the same field).
+    // PRIMARY_ZONE, and the suffix is built from the same field) and
+    // zones.app; the renderer reads the same fields through
+    // hosts.generated.ts.
     expect(rustConst('ZONE')).toBe('k2_brand::zones::LABEL')
+    expect(rustConst('APP_ZONE')).toBe('k2_brand::zones::APP')
     const src = readFileSync(RUST, 'utf8')
     expect(src).toMatch(/^pub const ZONE_SUFFIX: &str = concat!\("\.", k2_brand::box_zone!\(\)\);$/m)
-    expect(ZONE).toBe(brandZoneLabel())
-    expect(ZONE_SUFFIX).toBe(`.${brandZoneLabel()}`)
+    expect(ZONE).toBe(brandZone(BRAND_ID, 'label'))
+    expect(ZONE_SUFFIX).toBe(`.${brandZone(BRAND_ID, 'label')}`)
+    expect(APP_ZONE).toBe(brandZone(BRAND_ID, 'app'))
+    expect(APP_ZONE).not.toBe(ZONE)
   })
 
   it('spells the values out, so a change here is seen', () => {
-    expect(ZONE).toBe('k2.dev')
-    expect(ZONE_SUFFIX).toBe('.k2.dev')
     expect(ZONE_SUFFIX).toBe(`.${ZONE}`)
     expect(DASHBOARD_URL).toBe('https://k2.dev/dashboard')
     expect(RELAY_HOST).toBe('relay.k2.dev')
+    if (BRAND_ID === 'k2') {
+      expect(ZONE).toBe('k2.dev')
+      expect(ZONE_SUFFIX).toBe('.k2.dev')
+      expect(APP_ZONE).toBe('app.k2.dev')
+      expect(BRAND_IS_OURS).toBe(true)
+    }
+    if (BRAND_ID === 'k5') {
+      // Our second zone: boxes under k5.dev, signing in through K2's edge.
+      expect(ZONE).toBe('k5.dev')
+      expect(APP_ZONE).toBe('app.k2.dev')
+      expect(BRAND_IS_OURS).toBe(true)
+    }
+    if (BRAND_ID === 'xy') {
+      expect(ZONE).toBe('box.desk.example.invalid')
+      expect(BRAND_IS_OURS).toBe(false)
+    }
+  })
+
+  it('reads the zones from the generated module, not a copy', () => {
+    const src = readFileSync(join(HERE, 'hosts.ts'), 'utf8')
+    expect(src).toMatch(/^import \{ APP_ZONE as BRAND_APP_ZONE, BOX_ZONE, BRAND_IS_OURS as IS_OURS \} from '\.\/hosts\.generated'$/m)
+    expect(src).not.toMatch(/^export const ZONE = '/m)
   })
 
   it('holds Connect and its k5 twin as the Rust side does', () => {
@@ -57,10 +87,12 @@ describe('the renderer hosts module', () => {
   })
 
   it('boxHost adds the zone and nothing else', () => {
-    expect(boxHost('acme')).toBe('acme.k2.dev')
-    expect(boxHost('app.acme')).toBe('app.acme.k2.dev')
-    expect(boxHost('<sub>')).toBe('<sub>.k2.dev')
-    expect(boxHost('')).toBe('.k2.dev')
+    expect(boxHost('acme')).toBe(`acme.${ZONE}`)
+    expect(boxHost('app.acme')).toBe(`app.acme.${ZONE}`)
+    expect(boxHost('<sub>')).toBe(`<sub>.${ZONE}`)
+    expect(boxHost('')).toBe(`.${ZONE}`)
+    if (BRAND_ID === 'k2') expect(boxHost('acme')).toBe('acme.k2.dev')
+    if (BRAND_ID === 'k5') expect(boxHost('acme')).toBe('acme.k5.dev')
   })
 
   it('is where the older names take their values from', () => {

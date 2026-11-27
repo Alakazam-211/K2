@@ -14,14 +14,26 @@
 // funnel through) MUST build its URL with {@link loginUrlFor}.
 
 /**
- * Only an APEX label under `k2.dev` is a hosted tunnel host: exactly one
- * DNS label, `[a-z0-9-]`, then `.k2.dev`, no port, no path. Nested labels
+ * Only an APEX label under the brand's box zone (`zones.label`: k2.dev in
+ * brand k2, k5.dev in brand k5) is a hosted tunnel host: exactly one DNS
+ * label, `[a-z0-9-]`, then the zone, no port, no path. Nested labels
  * (`rosson.app.k2.dev`, `a.b.k2.dev`), custom domains, LAN `ip:port`, plain
- * http and any explicit port are all "everything else".
+ * http and any explicit port are all "everything else". Only our brands
+ * have a sign-in edge (`zones.app`, app.k2.dev in brand k2 and in brand k5:
+ * the edge's signature binds the label, so a `<label>.k5.dev` box signs in
+ * through `<label>.app.k2.dev`). A brand that isn't ours signs in on its
+ * box's own host: no host is an edge apex there.
  */
 import { PRODUCT_NAME } from '@/lib/brand'
+import { APP_ZONE, BRAND_IS_OURS, ZONE } from '@/lib/hosts'
 
-const K2_DEV_APEX_HTTPS = /^https:\/\/([a-z0-9-]+)\.k2\.dev$/i
+/** `s` as a RegExp source that matches it literally. */
+function literal(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')
+}
+
+/** `https://<one label>.<the brand's box zone>`, nothing more. */
+const ZONE_APEX_HTTPS = new RegExp('^https://([a-z0-9-]+)' + literal(`.${ZONE}`) + '$', 'i')
 
 /**
  * Labels that are reserved for the edge itself and never a tunnel
@@ -38,7 +50,8 @@ const RESERVED_EDGE_LABELS: ReadonlySet<string> = new Set(['app', 'www'])
  * lowercase `sub`).
  */
 export function k2DevApexLabel(hostBaseUrl: string): string | null {
-  const m = K2_DEV_APEX_HTTPS.exec(hostBaseUrl.trim().replace(/\/+$/, ''))
+  if (!BRAND_IS_OURS) return null
+  const m = ZONE_APEX_HTTPS.exec(hostBaseUrl.trim().replace(/\/+$/, ''))
   if (!m) return null
   const label = m[1].toLowerCase()
   if (RESERVED_EDGE_LABELS.has(label)) return null
@@ -62,7 +75,7 @@ export function k2DevApexLabel(hostBaseUrl: string): string | null {
 export function loginUrlFor(hostBaseUrl: string): string {
   const base = hostBaseUrl.trim().replace(/\/+$/, '')
   const label = k2DevApexLabel(base)
-  if (label) return `https://${label}.app.k2.dev/cli/auth/login`
+  if (label) return `https://${label}.${APP_ZONE}/cli/auth/login`
   return `${base}/cli/auth/login`
 }
 

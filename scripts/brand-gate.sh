@@ -29,5 +29,6 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 python3 "$HERE/scripts/garden/zone-gate.py"
 python3 "$HERE/scripts/garden/zone-gate.py" --area renderer
+python3 "$HERE/scripts/garden/zone-gate.py" --area k5
 python3 "$HERE/scripts/garden/brand-gate.py"
 python3 "$HERE/scripts/garden/k2-literal-gate.py"

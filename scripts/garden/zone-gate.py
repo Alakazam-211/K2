@@ -9,6 +9,8 @@
                                                     the default area is rust
     ... --area builders                             Rust code that builds a box's
                                                     name from its label
+    ... --area k5                                   Rust code that spells out
+                                                    k5.dev (our second zone)
 
 The zone lives in crates/k2-client/src/hosts.rs (`k2_core::hosts`). Code
 that builds a box's name or asks whether a host is ours calls that module.
@@ -45,6 +47,15 @@ that build a box's name from its label instead of asking the names seam
 files, same test rules as the rust area; the modules are hosts.rs and the
 seam itself; the ceilings are scripts/garden/zone-ceilings-builders.txt.
 
+The k5 area (--area k5) is the same rule for our second zone: Rust lines
+that spell out `k5.dev` outside a comment. Brand k5 names its boxes under
+k5.dev from its brand file (`zones.label`, read through k2_core::hosts), so
+a new hard-coded k5.dev is as wrong as a new k2.dev. Same files and test
+rules as the rust area; the modules are the same three (the hosts module
+keeps k5.dev among our zones and holds its control twins, the brand file's
+reader refuses it to a partner); the ceilings are
+scripts/garden/zone-ceilings-k5.txt.
+
 For tests: --root DIR and --ceilings FILE point it at another tree.
 """
 import os
@@ -53,6 +64,7 @@ import sys
 
 SKIP_DIRS = {"target", "node_modules", ".git", "binaries", "tests", "benches", "fuzz", "fixtures", "__tests__", "dist"}
 K2_DEV = re.compile(r"k2\.dev")
+K5_DEV = re.compile(r"k5\.dev")
 BUILDER = re.compile(r"(?<![A-Za-z0-9_])(box_host\(|SUBDOMAIN_HOST(?![A-Za-z0-9_])|ZONE_SUFFIX(?![A-Za-z0-9_]))")
 TEST_MOD = re.compile(r"\s*(pub(\([a-z]+\))? )?mod \w+")
 COMMENT_TAIL = re.compile(r"\s//.*$")
@@ -99,6 +111,19 @@ AREA_RULES = {
         "cut_at_test_mod": True,
         "pattern": BUILDER,
         "what": "a box name builder (box_host, SUBDOMAIN_HOST, ZONE_SUFFIX)",
+    },
+    "k5": {
+        "dirs": ("crates", "src-tauri/src"),
+        "ext": (".rs",),
+        "test_file": re.compile(r"(^tests\.rs$|_tests?\.rs$|^test_.*\.rs$)"),
+        "modules": ("crates/k2-client/src/hosts.rs", "crates/k2-client/src/brand.rs",
+                    "crates/k2-brand/src/brand_file_hosts.rs"),
+        "ceilings": "zone-ceilings-k5.txt",
+        "use": "k2_core::hosts (the brand file's zones)",
+        "comment": ("//",),
+        "cut_at_test_mod": True,
+        "pattern": K5_DEV,
+        "what": "k5.dev",
     },
 }
 
@@ -186,7 +211,7 @@ def main(argv):
     rules = AREA_RULES[area]
     use = rules["use"]
     what = rules["what"]
-    lines_with = "lines with k2.dev" if what == "k2.dev" else "builder lines"
+    lines_with = f"lines with {what}" if what in ("k2.dev", "k5.dev") else "builder lines"
     if ceilings is None:
         ceilings = os.path.join(root, "scripts", "garden", rules["ceilings"])
 

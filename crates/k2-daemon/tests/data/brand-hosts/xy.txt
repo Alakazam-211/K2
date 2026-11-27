@@ -4,7 +4,8 @@ core.tunnel.render.voice_turn_host(zoe)	turn.zoe.box.desk.example.invalid
 core.federation.dial.resolve_peer_base_url(zoe, "")	https://zoe.box.desk.example.invalid
 daemon.sew.voice.turn_host(zoe)	turn-zoe.box.desk.example.invalid
 daemon.sew.voice.default_voice_url(zoe)	wss://voice.zoe.box.desk.example.invalid
-daemon.routes.dispatcher.app_web_root_location(zoe)	https://zoe.app.k2.dev/
+daemon.routes.dispatcher.app_web_root_location(zoe)	https://zoe.app.desk.example.invalid/
+daemon.routes.dispatcher.tunnel_root_location_for(IS_OURS, zoe, box_host)	https://zoe.box.desk.example.invalid/account
 daemon.domains.acme.ACME_NAMESERVERS	ns1.k5.dev,ns2.k5.dev
 daemon.egress.USER_AGENT	Globex/<version> (+https://desk.example.invalid)
 vault.hosts.public_suffix_labels(k2.dev)	2

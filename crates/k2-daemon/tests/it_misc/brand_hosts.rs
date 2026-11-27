@@ -47,6 +47,11 @@ fn dump() -> String {
             k2_daemon::routes::dispatcher::app_web_root_location(LABEL)
                 .unwrap_or_else(|| panic!("no app web root for the label {LABEL}")),
         ),
+        (
+            format!("daemon.routes.dispatcher.tunnel_root_location_for(IS_OURS, {LABEL}, box_host)"),
+            k2_daemon::routes::dispatcher::tunnel_root_location_for(brand::IS_OURS, LABEL, &|l| hosts::box_host(l))
+                .unwrap_or_else(|| panic!("no tunnel root for the label {LABEL}")),
+        ),
         ("daemon.domains.acme.ACME_NAMESERVERS".into(), k2_daemon::domains::acme::ACME_NAMESERVERS.join(",")),
         ("daemon.egress.USER_AGENT".into(), ua.replace(version, "<version>")),
     ];

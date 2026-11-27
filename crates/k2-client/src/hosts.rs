@@ -98,8 +98,8 @@ const ZONE_LIST: [&str; ZONE_COUNT] = zone_list();
 /// brand's box zone and sign-in edge zone, each when it is not under one
 /// before it (ours: the first two alone). A zone goes on this list before
 /// anything is served under it, so that a name in it is never taken for
-/// someone else's domain: `k5.dev` is here for that reason, and no box
-/// answers under it yet.
+/// someone else's domain: `k5.dev` is here for that reason in every brand,
+/// and brand k5's boxes answer under it (its `zones.label`).
 ///
 /// Who should ask these: a check that REFUSES our own names (as a custom
 /// domain, a mail domain, a name to issue a certificate for here). Those
@@ -121,10 +121,31 @@ pub const ZONE_SUFFIX: &str = concat!(".", k2_brand::box_zone!());
 
 /// The platform zone: the zone of the names our control plane gives a box
 /// that may also bind a label of its own, and of the legacy tunnel
-/// certificate. `k2.dev` when the brand is ours; none for a brand that
-/// isn't, whose boxes always take their names from the control plane (the
-/// names seam's per-zone path) and never bind a label.
-pub const PLATFORM_ZONE: Option<&str> = if k2_brand::IS_OURS { Some("k2.dev") } else { None };
+/// certificate. When the brand is ours, its box zone (`zones.label`):
+/// `k2.dev` in brand k2, `k5.dev` in brand k5 (our second zone). None for
+/// a brand that isn't ours, whose boxes always take their names from the
+/// control plane (the names seam's per-zone path) and never bind a label.
+pub const PLATFORM_ZONE: Option<&str> = if k2_brand::IS_OURS { Some(PRIMARY_ZONE) } else { None };
+
+/// Whether `zone` is exactly one of [`OUR_ZONES`], in a `const`.
+const fn is_one_of_ours(zone: &str) -> bool {
+    let mut i = 0;
+    while i < OUR_ZONES.len() {
+        if zone.len() == OUR_ZONES[i].len() && is_or_under(zone, OUR_ZONES[i]) {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+// An our-brand box zone is one of our zones, never a name under one or
+// anyone else's domain: it is the platform zone, and the legacy
+// certificate path issues for it.
+const _: () = assert!(
+    !k2_brand::IS_OURS || is_one_of_ours(PRIMARY_ZONE),
+    "an our-brand zones.label is k2.dev or k5.dev"
+);
 
 /// Whether `zone` is the [`PLATFORM_ZONE`]: never, for a brand that isn't
 /// ours.
@@ -397,14 +418,20 @@ mod tests {
         }
     }
 
-    /// Ours has the platform zone k2.dev, the box zone; a brand that isn't
-    /// ours has none, so no zone is ever its platform zone.
+    /// Ours has one platform zone, its box zone (k2.dev in brand k2, k5.dev
+    /// in brand k5); a brand that isn't ours has none, so no zone is ever
+    /// its platform zone.
     #[test]
     fn the_platform_zone_is_ours_alone() {
         if k2_brand::IS_OURS {
-            assert_eq!(PLATFORM_ZONE, Some("k2.dev"));
-            assert!(is_platform_zone("k2.dev"));
-            assert!(!is_platform_zone("k5.dev") && !is_platform_zone("partner.example"));
+            assert_eq!(PLATFORM_ZONE, Some(PRIMARY_ZONE));
+            assert!(OUR_ZONES.contains(&PRIMARY_ZONE), "{PRIMARY_ZONE}");
+            assert!(is_platform_zone(PRIMARY_ZONE));
+            for z in OUR_ZONES.iter().filter(|z| **z != PRIMARY_ZONE) {
+                assert!(!is_platform_zone(z), "{z}: one platform zone per brand");
+            }
+            assert!(!is_platform_zone("partner.example"));
+            assert!(!is_platform_zone(APP_ZONE), "the sign-in edge's zone is never the platform zone");
         } else {
             assert_eq!(PLATFORM_ZONE, None);
             for z in ZONES {
@@ -412,8 +439,40 @@ mod tests {
             }
         }
         if k2() {
-            assert_eq!(PLATFORM_ZONE, Some(PRIMARY_ZONE));
+            assert_eq!(PLATFORM_ZONE, Some("k2.dev"));
+            assert!(!is_platform_zone("k5.dev"));
         }
+        if k2_brand::BRAND_ID == "k5" {
+            assert_eq!(PLATFORM_ZONE, Some("k5.dev"));
+            assert!(!is_platform_zone("k2.dev"), "a k5 box's platform zone is k5.dev alone");
+        }
+    }
+
+    /// The const check behind the compile-time guard: exactly one of our
+    /// zones, never a name under one, a longer name or someone else's.
+    #[test]
+    fn is_one_of_ours_is_exactly_k2_dev_or_k5_dev() {
+        assert!(is_one_of_ours("k2.dev") && is_one_of_ours("k5.dev"));
+        for no in ["app.k2.dev", "box.k5.dev", "notk2.dev", "k2.dev.example", "k5.devx", "desk.example.invalid", ""] {
+            assert!(!is_one_of_ours(no), "{no}");
+        }
+    }
+
+    /// Brand k5 (our second zone): a box is named, served and certified
+    /// under k5.dev, while its sign-in edge stays app.k2.dev for now.
+    #[test]
+    fn brand_k5_names_its_boxes_under_k5_dev() {
+        if k2_brand::BRAND_ID != "k5" {
+            return;
+        }
+        assert_eq!(PRIMARY_ZONE, "k5.dev");
+        assert_eq!(ZONE_SUFFIX, ".k5.dev");
+        assert_eq!(box_host("acme"), "acme.k5.dev");
+        assert_eq!(turn_host("acme"), "turn-acme.k5.dev");
+        assert_eq!(voice_host("acme"), "voice.acme.k5.dev");
+        assert_eq!(APP_ZONE, "app.k2.dev");
+        assert_eq!(app_host("acme"), "acme.app.k2.dev");
+        assert_eq!(ZONES, &["k2.dev", "k5.dev"]);
     }
 
     /// The derived hosts, built from the zones.

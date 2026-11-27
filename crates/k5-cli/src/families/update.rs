@@ -70,7 +70,8 @@
 //! `[package] update_feed`, latest.json, its `version`) the same way, with
 //! redirects followed only to its own release hosts
 //! ([`k2_client::brand::release_hosts`]), and never name the release repo
-//! ([`OURS`]).
+//! ([`OURS`]). So does brand k5, whose releases are on its own download
+//! host (dl.k5.dev), not GitHub.
 //!
 //! Where this can differ from the shell: a NUL in what curl or the daemon
 //! sends is dropped here as bash drops it, but bash 4.4 and later also
@@ -125,10 +126,12 @@ pub const LIST_NATIVE: bool = true;
 
 /// What the daemon's version is read from.
 pub const BOOT_STATUS: &str = "/boot-status";
-/// Whether this build's brand is ours: ours asks GitHub for the release
-/// repo's releases, as the shell does; a brand that isn't ours asks its
-/// own app feed and never the release repo.
-pub const OURS: bool = k2_client::brand::IS_OURS;
+/// Whether this build's releases are the release repo's GitHub releases
+/// (`k2_client::brand::RELEASES_ON_GITHUB`: brand k2): then it asks GitHub
+/// for them, as the shell does. Otherwise (brand k5, on dl.k5.dev, or a
+/// brand that isn't ours) it asks its own app feed and never the release
+/// repo. The name is older than brand k5's own feed.
+pub const OURS: bool = k2_client::brand::RELEASES_ON_GITHUB;
 /// Who the App and list forms ask, as their lines name it.
 pub const SOURCE: &str = if OURS {
     "GitHub"
@@ -1567,7 +1570,7 @@ exit "$(cat "$d/rc")"
             assert_eq!(hosts(), &GITHUB_HOSTS);
             return;
         }
-        let feed = APP_FEED_URL.expect("a brand that isn't ours here has an app feed");
+        let feed = APP_FEED_URL.expect("a brand whose releases aren't on GitHub here has an app feed");
         assert_eq!(LATEST_URL, feed);
         assert_eq!(LIST_URL, feed);
         assert_eq!(hosts(), k2_client::brand::release_hosts());
@@ -1582,11 +1585,26 @@ exit "$(cat "$d/rc")"
             refusal(1, b"https://github.com/x").expect("github.com"),
         ];
         let (mk, head) = (mktemp_failed(LATEST_URL), unreachable_head(LATEST_URL));
+        // Brand k5 is ours: its site is k2.dev today; it never names GitHub
+        // or the release repo. A brand that isn't ours names none of them.
+        let names = |text: &str| {
+            if k2_client::brand::IS_OURS {
+                text.to_ascii_lowercase().contains("github")
+            } else {
+                names_ours(text)
+            }
+        };
         for text in [LATEST_URL, LIST_URL, ACCEPT, mk.as_str(), head.as_str(), SOURCE, lines.as_str()] {
-            assert!(!names_ours(text), "{text}");
+            assert!(!names(text), "{text}");
         }
         for text in &refused[..2] {
-            assert!(!names_ours(text), "{text}");
+            assert!(!names(text), "{text}");
+        }
+        if k2_client::brand::BRAND_ID == "k5" {
+            assert_eq!(LATEST_URL, "https://dl.k5.dev/k5/releases/latest/download/latest.json");
+            assert_eq!(SOURCE, "K5's update feed");
+            assert_eq!(hosts(), &["dl.k5.dev"]);
+            assert_eq!(mk, "Error: couldn't make a temp file to ask dl.k5.dev");
         }
         assert!(refused[2].starts_with(&format!("{SOURCE} redirected to https://github.com, which is not")), "{}", refused[2]);
         assert!(!github_url_ok(b"https://github.com/x"), "github.com is not this brand's");

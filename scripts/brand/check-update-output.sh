@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# A brand that isn't ours: its update family names the host it asked (its
+# A brand whose releases are not on GitHub (one that isn't ours, or brand k5
+# on dl.k5.dev): its update family names the host it asked (its
 # own app feed's), never GitHub.
 #
 #   bash scripts/brand/check-update-output.sh <binary> <brand folder>
@@ -12,8 +13,8 @@
 # Each form must answer with its own error line, naming the feed's host
 # (so the binary answered it: nothing fell through to a shell CLI), and no
 # form's output may contain "GitHub". One line per form, then a summary;
-# exit 1 on a failure, 2 on a usage error (an ours brand among them: ours
-# asks GitHub on purpose).
+# exit 1 on a failure, 2 on a usage error (brand k2 or k5-preview among them:
+# their releases are on GitHub, which they ask on purpose).
 #
 # Runs the binary: on K2 Compute (or CI), with GNU timeout. No cargo.
 set -euo pipefail
@@ -28,8 +29,8 @@ values="$(python3 -I - "$BRAND/brand.toml" <<'PY'
 import sys, tomllib, urllib.parse
 with open(sys.argv[1], "rb") as f:
     doc = tomllib.load(f)
-if doc.get("id") in ("k2", "k5", "k5-preview"):
-    sys.exit("check-update-output: the brand is ours, which asks GitHub on purpose")
+if doc.get("id") in ("k2", "k5-preview"):
+    sys.exit("check-update-output: the brand's releases are on GitHub, which it asks on purpose (brand k5 has its own feed on dl.k5.dev and is checked)")
 feed = doc.get("package", {}).get("update_feed", "")
 host = urllib.parse.urlsplit(feed).hostname or ""
 if not host:

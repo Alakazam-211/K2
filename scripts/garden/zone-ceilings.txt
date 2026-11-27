@@ -53,7 +53,6 @@
 1 crates/k2-daemon/src/mail/profile.rs
 1 crates/k2-daemon/src/publish_runtime.rs
 1 crates/k2-daemon/src/push_routes.rs
-1 crates/k2-daemon/src/routes/dispatcher.rs
 1 crates/k2-daemon/src/sew/meet.rs
 1 crates/k2-daemon/src/sew/pro_gate.rs
 1 crates/k2-daemon/src/sql/supervisor.rs

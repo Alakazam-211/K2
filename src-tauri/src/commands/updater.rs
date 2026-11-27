@@ -152,9 +152,11 @@ fn is_package_install(kind: &str) -> bool {
 }
 
 /// deb/rpm: the release page lists every package for that version. A
-/// brand that isn't ours has no release page here: its site.
+/// build whose releases aren't the release repo's GitHub releases (brand
+/// k5 on dl.k5.dev, a brand that isn't ours) has no release page here: its
+/// site.
 fn linux_release_page_url(version: &str) -> String {
-    if !k2_client::brand::IS_OURS {
+    if !k2_client::brand::RELEASES_ON_GITHUB {
         return k2_client::brand::PUBLIC_SITE.to_string();
     }
     let version = version.trim().trim_start_matches('v');
@@ -574,6 +576,12 @@ mod tests {
             assert!(!ok("https://github.com/x/releases/download/v0.46.4/App.app.tar.gz"));
             assert!(!ok("https://release-assets.githubusercontent.com/x/y"));
             assert!(GITHUB_RELEASES_URL.is_none(), "a brand that isn't ours never asks the release repo");
+            assert!(linux_release_page_url("0.46.4") == k2_client::brand::PUBLIC_SITE);
+        }
+        if !k2_client::brand::RELEASES_ON_GITHUB {
+            // Brand k5 too: its own feed on dl.k5.dev, never GitHub.
+            assert!(!ok("https://github.com/x/releases/download/v0.46.4/App.app.tar.gz"));
+            assert!(GITHUB_RELEASES_URL.is_none(), "{} asks its own feed", k2_client::brand::BRAND_ID);
             assert!(linux_release_page_url("0.46.4") == k2_client::brand::PUBLIC_SITE);
         }
     }

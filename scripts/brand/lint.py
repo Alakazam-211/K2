@@ -1222,6 +1222,12 @@ def field_findings_all(doc, ours, hosted, default, folder):
     if isinstance(app, str) and app == label:
         out.append(("zones.app", "zones", f"is zones.label ({app!r}): the sign-in edge's zone is a zone of its own, "
                                           "beside the box zone"))
+    # An our-brand box zone is one of ours exactly (k2.dev, or k5.dev for
+    # brand k5): it is the brand's platform zone (crates/k2-brand
+    # check_ours_label, k2-client hosts.rs PLATFORM_ZONE).
+    if ours and isinstance(label, str) and label not in OUR_ZONES:
+        out.append(("zones.label", "zones", f"{label!r} is not one of our zones: an our-brand box is named under "
+                                            "k2.dev or k5.dev, its platform zone"))
     if not ours:
         out += password_findings(doc)
         out += not_ours_findings(doc, default)

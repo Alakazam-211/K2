@@ -237,6 +237,24 @@ mod tests {
         if k2_core::brand::BRAND_ID == "k2" {
             assert_eq!(url, format!("https://github.com/{}/releases/download/v{v}/k2-app-engine-linux-x86_64", k2_core::brand::RELEASE_REPO));
         }
+        if k2_core::brand::BRAND_ID == "k5" {
+            // K5's own download host; the bytes are checked with the same
+            // keys as K2's (below), whichever host served them.
+            assert_eq!(url, format!("https://dl.k5.dev/k5/releases/download/v{v}/k2-app-engine-linux-x86_64"));
+        }
+    }
+
+    /// The keys an engine is checked with are the root helper's own release
+    /// keys in every brand: the download host is the brand's, the trust is
+    /// not (a K5 engine from dl.k5.dev passes exactly what a K2 one from
+    /// GitHub passes).
+    #[test]
+    fn the_engine_is_checked_with_the_same_keys_in_every_brand() {
+        let ids = |k: &[k2_root_proto::keys::TrustedKey]| k.iter().map(|t| t.key_id.to_string()).collect::<Vec<_>>();
+        assert_eq!(ids(&keys()), ids(&k2_root_proto::keys::trusted_keys(cfg!(debug_assertions))));
+        let release = ids(k2_root_proto::keys::RELEASE_KEYS);
+        assert!(!release.is_empty());
+        assert!(release.iter().all(|r| ids(&keys()).contains(r)), "every release key is trusted");
     }
 
     #[test]

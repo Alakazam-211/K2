@@ -1027,3 +1027,24 @@ fn brand_rule_turn_and_voice_are_under_the_brand_zone() {
         }
     });
 }
+
+/// k2-connect #84: the broker's TURN modes serve k2.dev only. Our box named
+/// under another platform zone (brand k5's k5.dev) never asks for a TURN
+/// certificate (refused before any DNS, key or broker call); k2.dev and a
+/// brand with no platform zone ask as before; a `mode_not_in_zone` answer
+/// is its own code, not a generic failure.
+#[test]
+fn brand_rule_turn_is_never_asked_under_k5_dev() {
+    assert!(turn_zone_refusal_for(Some("k2.dev")).is_none());
+    assert!(turn_zone_refusal_for(None).is_none());
+    let f = turn_zone_refusal_for(Some("k5.dev")).expect("refused under k5.dev");
+    assert_eq!((f.code, f.status), (TURN_NOT_IN_ZONE, 409));
+    assert!(f.hint.contains("k5.dev") && f.hint.contains("k2.dev"), "{}", f.hint);
+    let e = CpError { status: 400, code: "mode_not_in_zone".into(), detail: "turn under k5.dev".into() };
+    assert_eq!(cp_fail("TURN certificate", &e).code, TURN_NOT_IN_ZONE);
+    match k2_core::brand::BRAND_ID {
+        "k5" => assert_eq!(turn_zone_refusal().map(|f| f.code), Some(TURN_NOT_IN_ZONE)),
+        "k2" => assert!(turn_zone_refusal().is_none(), "brand k2 asks for TURN as before"),
+        _ => {}
+    }
+}

@@ -1,0 +1,8 @@
+# Rust code lines that still spell out k5.dev, per file: `<lines> <path>`.
+# Checked by scripts/garden/zone-gate.py --area k5. A file may not go over
+# its ceiling and a file that is not here may have none. Never raise one by
+# hand: brand k5's zone is its brand file's zones.label, read through
+# k2_core::hosts (crates/k2-client/src/hosts.rs). The vault's row stays
+# for good: k2-vault may not link k2-core, and keeps our shared suffixes.
+
+1 crates/k2-vault/src/hosts.rs

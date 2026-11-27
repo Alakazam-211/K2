@@ -77,8 +77,8 @@ pub mod ours;
 pub mod hosts;
 use hosts::{
     check_account_db_not_ours, check_app_zone, check_box_zones, check_claim_keys, check_control_whole, check_no_k2_dev,
-    check_ours_hold_none, get_account_db, get_claim_keys, get_edge_keys, get_nameservers, get_reserved, key_list_literal,
-    render_zones, url_host, CONTROL_TABLE_KEYS,
+    check_ours_hold_none, check_ours_label, get_account_db, get_claim_keys, get_edge_keys, get_nameservers, get_reserved,
+    key_list_literal, render_zones, url_host, CONTROL_TABLE_KEYS,
 };
 #[cfg(test)]
 use hosts::CONTROL_KEYS;
@@ -659,6 +659,7 @@ fn parse(
     (fields.account_db, fields.account_db_anon_key) = get_account_db(&doc, ours, base.map(|b| &b.fields))?;
     agent_file::neutral_for_partner(&doc, ours, base.is_some(), &mut fields.agent);
     check_ours_hold_none(ours, &fields)?;
+    check_ours_label(ours, &fields)?;
     // [package] and [update] are read by their own readers
     // (scripts/brand-values.mjs, crates/k2-release-keys; the update keys
     // are also the trust root of the Sew pins a build carries). Here they

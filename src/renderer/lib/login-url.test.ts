@@ -4,8 +4,12 @@
 
 import { describe, it, expect } from 'vitest'
 import { k2DevApexLabel, loginUrlFor, LOGIN_404_K2DEV_MESSAGE } from './login-url'
+import { BRAND_ID } from './brand'
+import { APP_ZONE, BRAND_IS_OURS, ZONE } from './hosts'
 
-describe('loginUrlFor — mapping table', () => {
+// The tables below are brand k2's (the committed modules); the per-brand
+// rules are at the end.
+describe.runIf(BRAND_ID === 'k2')('loginUrlFor — mapping table', () => {
   const table: Array<[input: string, expected: string, why: string]> = [
     ['https://rosson.k2.dev', 'https://rosson.app.k2.dev/cli/auth/login', 'apex k2.dev → edge'],
     ['https://ROSSON.K2.DEV', 'https://rosson.app.k2.dev/cli/auth/login', 'uppercase host → lowercased edge'],
@@ -35,7 +39,7 @@ describe('loginUrlFor — mapping table', () => {
   })
 })
 
-describe('k2DevApexLabel', () => {
+describe.runIf(BRAND_ID === 'k2')('k2DevApexLabel', () => {
   it('returns the lowercase label for an apex hosted host', () => {
     expect(k2DevApexLabel('https://Rosson.k2.dev')).toBe('rosson')
     expect(k2DevApexLabel('https://my-box-01.k2.dev')).toBe('my-box-01')
@@ -55,10 +59,41 @@ describe('k2DevApexLabel', () => {
   })
 })
 
-describe('LOGIN_404_K2DEV_MESSAGE', () => {
+describe.runIf(BRAND_ID === 'k2')('LOGIN_404_K2DEV_MESSAGE', () => {
   it('is the agreed D3 copy', () => {
     expect(LOGIN_404_K2DEV_MESSAGE).toBe(
       "Sign-in through this server's web address failed (404). Make sure both K2 and the server are up to date.",
     )
+  })
+})
+
+// The rule per brand: the zone and the edge are the brand file's
+// (lib/hosts.generated.ts).
+describe('loginUrlFor per brand', () => {
+  it('brand k2: only <label>.k2.dev goes to the edge; k5.dev hosts sign in where they are', () => {
+    if (BRAND_ID !== 'k2') return
+    expect(loginUrlFor('https://acme.k2.dev')).toBe('https://acme.app.k2.dev/cli/auth/login')
+    expect(loginUrlFor('https://acme.k5.dev')).toBe('https://acme.k5.dev/cli/auth/login')
+  })
+
+  it('brand k5: a <label>.k5.dev box signs in through K2 edge at <label>.app.k2.dev', () => {
+    if (BRAND_ID !== 'k5') return
+    expect(ZONE).toBe('k5.dev')
+    expect(APP_ZONE).toBe('app.k2.dev')
+    expect(k2DevApexLabel('https://Acme.K5.dev')).toBe('acme')
+    expect(loginUrlFor('https://acme.k5.dev')).toBe('https://acme.app.k2.dev/cli/auth/login')
+    expect(loginUrlFor('https://ACME.K5.DEV/')).toBe('https://acme.app.k2.dev/cli/auth/login')
+    for (const h of ['https://a.b.k5.dev', 'https://app.k5.dev', 'http://acme.k5.dev', 'https://acme.k5.dev:8443', 'https://acmek5.dev']) {
+      expect(k2DevApexLabel(h), h).toBeNull()
+      expect(loginUrlFor(h), h).toBe(`${h}/cli/auth/login`)
+    }
+  })
+
+  it('a brand that is not ours: no host is an edge apex; sign-in stays on the box own host', () => {
+    if (BRAND_IS_OURS) return
+    for (const h of ['https://acme.k2.dev', `https://acme.${ZONE}`, 'https://acme.k5.dev']) {
+      expect(k2DevApexLabel(h), h).toBeNull()
+      expect(loginUrlFor(h), h).toBe(`${h}/cli/auth/login`)
+    }
   })
 })

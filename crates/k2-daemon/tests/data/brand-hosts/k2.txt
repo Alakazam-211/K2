@@ -5,6 +5,7 @@ core.federation.dial.resolve_peer_base_url(zoe, "")	https://zoe.k2.dev
 daemon.sew.voice.turn_host(zoe)	turn-zoe.k2.dev
 daemon.sew.voice.default_voice_url(zoe)	wss://voice.zoe.k2.dev
 daemon.routes.dispatcher.app_web_root_location(zoe)	https://zoe.app.k2.dev/
+daemon.routes.dispatcher.tunnel_root_location_for(IS_OURS, zoe, box_host)	https://zoe.app.k2.dev/
 daemon.domains.acme.ACME_NAMESERVERS	ns1.k2.dev,ns2.k2.dev
 daemon.egress.USER_AGENT	K2/<version> (+https://k2.dev)
 vault.hosts.public_suffix_labels(k2.dev)	2

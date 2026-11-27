@@ -540,6 +540,21 @@ fn check_ours_claim_keys(ours: bool, f: &Fields) -> Result<(), String> {
     Ok(())
 }
 
+/// Our brands name their boxes under one of our zones, exactly: k2.dev
+/// (brand k2) or k5.dev (brand k5, our second zone). That zone is the
+/// brand's platform zone (k2-client's `hosts::PLATFORM_ZONE`), where our
+/// control plane names its boxes and the legacy certificate path issues,
+/// so it is never a name under ours or anyone else's domain.
+pub(super) fn check_ours_label(ours: bool, f: &Fields) -> Result<(), String> {
+    if ours && !OUR_ZONES.contains(&f.label_zone.as_str()) {
+        return Err(format!(
+            "zones.label {:?} is not one of our zones: an our-brand box is named under k2.dev or k5.dev, its platform zone",
+            f.label_zone
+        ));
+    }
+    Ok(())
+}
+
 /// A list of (kid, pubkey) as the generated `&[crate::EdgeKey]` literal's
 /// items.
 pub(super) fn key_list_literal(keys: &[(String, String)]) -> String {

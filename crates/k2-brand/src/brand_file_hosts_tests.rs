@@ -468,6 +468,35 @@ fn ours_hold_no_claim_keys() {
     assert!(parse(&empty, None, &|_| true).is_ok(), "an empty list is none");
 }
 
+/// Our brands name their boxes under k2.dev or k5.dev exactly (the second
+/// is brand k5's): a name under one of ours, or anyone else's domain, is
+/// refused for ours, naming the field. brand/k5's own label is k5.dev.
+#[test]
+fn ours_name_boxes_under_one_of_our_zones() {
+    let k2 = std::fs::read_to_string(default_file()).expect("read brand/k2");
+    let at = "label = \"k2.dev\"\n";
+    assert_eq!(k2.matches(at).count(), 1, "brand/k2's zones.label is k2.dev");
+    for ok in ["k2.dev", "k5.dev"] {
+        let text = k2.replacen(at, &format!("label = \"{ok}\"\n"), 1);
+        let b = parse(&text, None, &|_| true).unwrap_or_else(|e| panic!("{ok}: {e}"));
+        assert_eq!(b.fields.label_zone, ok);
+    }
+    for no in ["box.k5.dev", "acme.k2.dev", "desk.example.invalid", "k6.dev"] {
+        let text = k2.replacen(at, &format!("label = \"{no}\"\n"), 1);
+        let err = parse(&text, None, &|_| true).expect_err(no);
+        assert!(
+            err.contains(&format!("zones.label {no:?} is not one of our zones: an our-brand box is named under k2.dev or k5.dev")),
+            "{no}: {err}"
+        );
+    }
+    let k5 = load(&repo("brand/k5/brand.toml"), &default_file()).unwrap_or_else(|e| panic!("{e}"));
+    assert!(k5.ours);
+    assert_eq!(k5.fields.label_zone, "k5.dev", "brand/k5 names its boxes under our second zone");
+    assert_eq!(k5.fields.app_zone, "app.k2.dev", "brand/k5 keeps K2's sign-in edge for now");
+    assert_eq!(k5.fields.edge_keys, default_fields().edge_keys, "and K2's edge key");
+    assert_eq!(k5.fields.app_updates.as_deref(), Some("https://dl.k5.dev"), "Apps' updates on K5's own host");
+}
+
 /// The lint says the same claim key rule, word for word.
 #[test]
 fn the_claim_key_rule_is_the_lints() {

@@ -186,16 +186,48 @@ pub fn root_helper_install_fetch(version: &str) -> String {
 /// The prefix every release page and release file URL starts with.
 pub const RELEASES_URL_PREFIX: &str = concat!("https://github.com/", release_repo!(), "/releases/");
 
-/// GitHub's API answer for the newest release, when the brand is ours.
-/// None for a brand that isn't: it asks its app feed ([`APP_FEED_URL`],
-/// latest.json's `version`) and never the release repo.
-pub const RELEASES_LATEST_API: Option<&str> =
-    if IS_OURS { Some(concat!("https://api.github.com/repos/", release_repo!(), "/releases/latest")) } else { None };
+/// `a == b`, byte for byte, in a `const`.
+const fn same_text(a: &str, b: &str) -> bool {
+    let (a, b) = (a.as_bytes(), b.as_bytes());
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut i = 0;
+    while i < a.len() {
+        if a[i] != b[i] {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
 
-/// GitHub's API answer for the ten newest releases, when the brand is
-/// ours; None for a brand that isn't, as [`RELEASES_LATEST_API`].
-pub const RELEASES_LIST_API: Option<&str> =
-    if IS_OURS { Some(concat!("https://api.github.com/repos/", release_repo!(), "/releases?per_page=10")) } else { None };
+/// Whether this build's releases are the release repo's GitHub releases:
+/// the brand is ours and its `feeds.downloads` is that repo's download
+/// base, exactly (brand k2, and k5-preview). Then the update commands ask
+/// GitHub's API for the release repo, as before. Brand k5 has its own
+/// download host (dl.k5.dev), and a brand that isn't ours has its own
+/// feeds: both ask their app feed ([`APP_FEED_URL`]) and never GitHub.
+pub const RELEASES_ON_GITHUB: bool =
+    IS_OURS && same_text(RELEASE_DOWNLOAD_BASE, concat!("https://github.com/", release_repo!(), "/releases/download"));
+
+/// GitHub's API answer for the newest release, when the releases are on
+/// GitHub ([`RELEASES_ON_GITHUB`]). None otherwise: the build asks its app
+/// feed ([`APP_FEED_URL`], latest.json's `version`) and never the release
+/// repo.
+pub const RELEASES_LATEST_API: Option<&str> = if RELEASES_ON_GITHUB {
+    Some(concat!("https://api.github.com/repos/", release_repo!(), "/releases/latest"))
+} else {
+    None
+};
+
+/// GitHub's API answer for the ten newest releases, when the releases are
+/// on GitHub; None otherwise, as [`RELEASES_LATEST_API`].
+pub const RELEASES_LIST_API: Option<&str> = if RELEASES_ON_GITHUB {
+    Some(concat!("https://api.github.com/repos/", release_repo!(), "/releases?per_page=10"))
+} else {
+    None
+};
 
 /// The desktop app's update feed (also `plugins.updater.endpoints` in
 /// `src-tauri/tauri.conf.json`): the brand file's `[package] update_feed`.
@@ -525,8 +557,11 @@ mod tests {
         assert_eq!(PRODUCT_LOCKUP, k2_brand::names::LOCKUP);
     }
 
-    /// Boxes are served under the brand's box zone alone (k2.dev in brand
-    /// k2); k5.dev is a zone of ours for refusals only, and is not hosted.
+    /// Boxes are served under the brand's box zone alone: k2.dev in brand
+    /// k2, k5.dev in brand k5 (our second zone). Every other brand keeps
+    /// k5.dev a zone of ours for refusals only, never hosted; and in every
+    /// brand k5.dev stays refused as a custom domain (`hosts::in_zone`,
+    /// what the custom-domain checks ask).
     #[test]
     fn brand_hosted_zones_are_the_primary_zone_alone() {
         assert_eq!(HOSTED_ZONES, &[crate::hosts::PRIMARY_ZONE]);
@@ -534,7 +569,40 @@ mod tests {
             assert_eq!(HOSTED_ZONES, &["k2.dev"]);
         }
         assert!(HOSTED_ZONES.iter().all(|z| crate::hosts::ZONES.contains(z)), "every hosted zone is a zone of ours");
-        assert!(!HOSTED_ZONES.contains(&"k5.dev"));
+        if BRAND_ID == "k5" {
+            assert_eq!(HOSTED_ZONES, &["k5.dev"]);
+        } else {
+            assert!(!HOSTED_ZONES.contains(&"k5.dev"), "only brand k5 hosts k5.dev");
+        }
+        for name in ["k5.dev", "shop.k5.dev", "k2.dev", "shop.k2.dev"] {
+            assert!(crate::hosts::in_zone(name), "{name} is ours, refused as a custom domain");
+        }
+    }
+
+    /// Whether the releases are on GitHub is exactly brand k2's case (and
+    /// k5-preview's, which builds from K2's releases): brand k5 asks its
+    /// own feed on dl.k5.dev, a brand that isn't ours its own.
+    #[test]
+    fn releases_are_on_github_only_where_the_downloads_are() {
+        assert_eq!(
+            RELEASES_ON_GITHUB,
+            IS_OURS && RELEASE_DOWNLOAD_BASE == format!("https://github.com/{}/releases/download", release_repo!())
+        );
+        assert_eq!(RELEASES_LATEST_API.is_some(), RELEASES_ON_GITHUB);
+        assert_eq!(RELEASES_LIST_API.is_some(), RELEASES_ON_GITHUB);
+        assert!(same_text("a", "a") && !same_text("a", "ab") && !same_text("ab", "ac") && same_text("", ""));
+        if k2() || BRAND_ID == "k5-preview" {
+            assert!(RELEASES_ON_GITHUB);
+        }
+        if BRAND_ID == "k5" || !IS_OURS {
+            assert!(!RELEASES_ON_GITHUB, "{BRAND_ID} asks its own feed");
+        }
+        if BRAND_ID == "k5" {
+            assert_eq!(APP_FEED_URL, Some("https://dl.k5.dev/k5/releases/latest/download/latest.json"));
+            assert_eq!(DAEMON_FEED_URL, "https://dl.k5.dev/k5/releases/latest/download/daemon-latest.json");
+            assert_eq!(app_update_hosts(), &["dl.k5.dev"]);
+            assert!(!app_update_url_allowed("https://github.com/Alakazam-211/K2/releases/download/v1/x"));
+        }
     }
 
     /// Every release URL's shape in brand k2, spelled out around the
@@ -546,7 +614,7 @@ mod tests {
         assert_eq!(RELEASES_URL_PREFIX, format!("https://github.com/{r}/releases/"));
         assert_eq!(release_tag_url("0.46.14"), format!("https://github.com/{r}/releases/tag/v0.46.14"));
         assert_eq!(release_tag_url("v0.46.14"), format!("https://github.com/{r}/releases/tag/v0.46.14"));
-        if IS_OURS {
+        if RELEASES_ON_GITHUB {
             assert_eq!(RELEASES_LATEST_API, Some(format!("https://api.github.com/repos/{r}/releases/latest").as_str()));
             assert_eq!(RELEASES_LIST_API, Some(format!("https://api.github.com/repos/{r}/releases?per_page=10").as_str()));
         }
@@ -643,12 +711,19 @@ mod tests {
     fn partner_update_feeds_never_name_the_release_repo() {
         assert_eq!(APP_FEED_URL, k2_brand::package::UPDATE_FEED);
         assert_eq!(DAEMON_FEED_URL, k2_brand::feeds::DAEMON);
-        if IS_OURS {
+        if RELEASES_ON_GITHUB {
             assert!(RELEASES_LATEST_API.is_some() && RELEASES_LIST_API.is_some());
             return;
         }
         assert_eq!(RELEASES_LATEST_API, None);
         assert_eq!(RELEASES_LIST_API, None);
+        if IS_OURS {
+            // Brand k5: its own feeds, on dl.k5.dev, never GitHub.
+            for url in APP_FEED_URL.into_iter().chain([DAEMON_FEED_URL, RELEASE_DOWNLOAD_BASE]) {
+                assert!(!url.to_ascii_lowercase().contains("github"), "{url}");
+            }
+            return;
+        }
         for url in APP_FEED_URL.into_iter().chain([DAEMON_FEED_URL, RELEASE_DOWNLOAD_BASE]) {
             assert!(!names_ours(url), "{url} names GitHub, the release repo or k2.dev");
         }

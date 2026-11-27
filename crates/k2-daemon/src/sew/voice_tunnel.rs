@@ -307,6 +307,10 @@ fn note_old_sew(mut f: Fail, sew: &TunnelSew) -> Fail {
 /// vault's TURN key (no DNS step: the name resolves to the relay). Records
 /// it in `st`. Returns (chain, key PEM).
 pub fn issue(env: &Env, label: &str, st: &mut VoiceState) -> R<(String, String)> {
+    // Never asked under a zone the broker's TURN modes don't serve (k5.dev).
+    if let Some(f) = voice::turn_zone_refusal() {
+        return Err(f);
+    }
     let h = host(label);
     let (key, new_ref) = voice::turn_key(env, st)?;
     if let Some(r) = new_ref {

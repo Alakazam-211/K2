@@ -487,13 +487,16 @@ fn keeper() -> std::sync::MutexGuard<'static, TokenKeeper> {
 /// `refreshSession` in the renderer. The refresh token rotates; the
 /// caller ([`TokenKeeper`]) persists the returned one.
 fn refresh_access_token(base: &str, refresh_token: &str) -> Result<Refreshed, String> {
+    refresh_access_token_with_key(base, refresh_token, crate::connect_db::ANON_KEY)
+}
+
+/// [`refresh_access_token`] sending `key` as `apikey` (none: no apikey).
+fn refresh_access_token_with_key(base: &str, refresh_token: &str, key: Option<&str>) -> Result<Refreshed, String> {
     // 0.46.19: a refresh token goes only to a base that passes the check
     // now (connect-db-guard-v1); a failure names the host and what failed.
     crate::connect_db::ensure(base, true)?;
     let client = http_client()?;
-    let resp = client
-        .post(format!("{base}/auth/v1/token?grant_type=refresh_token"))
-        .header("apikey", crate::connect_db::ANON_KEY)
+    let resp = crate::connect_db::with_anon_key(client.post(format!("{base}/auth/v1/token?grant_type=refresh_token")), key)
         .header("Content-Type", "application/json")
         .body(serde_json::json!({ "refresh_token": refresh_token }).to_string())
         .send()
@@ -539,10 +542,11 @@ fn claim_subdomain(
 ) -> Result<bool, ClaimFailure> {
     let fail = |status: Option<u16>, msg: String| ClaimFailure { status, msg };
     let client = http_client().map_err(|e| fail(None, e))?;
-    let resp = client
-        .post(format!("{base}/rest/v1/rpc/claim_subdomain"))
-        .header("apikey", crate::connect_db::ANON_KEY)
-        .header("Authorization", format!("Bearer {access_token}"))
+    let resp = crate::connect_db::with_anon_key(
+        client.post(format!("{base}/rest/v1/rpc/claim_subdomain")),
+        crate::connect_db::ANON_KEY,
+    )
+    .header("Authorization", format!("Bearer {access_token}"))
         .header("Content-Type", "application/json")
         .body(
             serde_json::json!({
@@ -658,6 +662,57 @@ mod tests {
     /// With no account server (an empty base: a brand that lists none and
     /// no override), a refresh sends nothing and says none is set up; in a
     /// build of such a brand the renewal stops there too, never at ours.
+    /// One answer on a loopback stand-in; the request's head, once it came.
+    fn stand_in(answer: &'static str) -> (String, std::sync::mpsc::Receiver<String>) {
+        use std::io::{Read, Write};
+        let l = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+        let base = format!("http://{}", l.local_addr().expect("addr"));
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let Ok((mut s, _)) = l.accept() else { return };
+            let _ = s.set_read_timeout(Some(std::time::Duration::from_secs(5)));
+            let mut buf = Vec::new();
+            let mut chunk = [0u8; 2048];
+            while !buf.windows(4).any(|w| w == b"\r\n\r\n") {
+                match s.read(&mut chunk) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => buf.extend_from_slice(&chunk[..n]),
+                }
+            }
+            let _ = tx.send(String::from_utf8_lossy(&buf).into_owned());
+            let _ = s.write_all(answer.as_bytes());
+        });
+        (base, rx)
+    }
+
+    /// A refresh at a partner's own base sends only the brand's key: with
+    /// none, no apikey and no Authorization (never ours); with its own key,
+    /// that key. This build's own refresh sends its brand's key, or none.
+    #[test]
+    fn brand_rule_a_refresh_sends_the_brand_s_anon_key_or_none() {
+        const OK: &str = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 64\r\nConnection: close\r\n\r\n{\"access_token\":\"at-1\",\"refresh_token\":\"rt-2\",\"expires_in\":3600}";
+        let ours = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InR0Z2NhbGZyenpna3huZmVwa2l1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODA1MDIyMzksImV4cCI6MjA5NjA3ODIzOX0.L28xgtYkPEj5eCNDGO5Zf5xxhdKQLxKD8c1CJRHNqI8";
+        let own = "eyJhbGciOiJIUzI1NiJ9.eyJyb2xlIjoiYW5vbiJ9.cGFydG5lci1rZXk";
+        let head_of = |key: Option<&str>| {
+            let (base, rx) = stand_in(OK);
+            let r = refresh_access_token_with_key(&base, "rt-1", key).expect("the stand-in answers a refresh");
+            assert_eq!((r.access.as_str(), r.refresh.as_str()), ("at-1", "rt-2"));
+            rx.recv_timeout(std::time::Duration::from_secs(10)).expect("the refresh reached the stand-in")
+        };
+        let head = head_of(None);
+        let low = head.to_ascii_lowercase();
+        assert!(head.starts_with("POST /auth/v1/token?grant_type=refresh_token "), "{head}");
+        assert!(!low.contains("apikey") && !low.contains("authorization"), "no key: nothing of ours: {head}");
+        assert!(!head.contains(ours), "{head}");
+        let head = head_of(Some(own));
+        assert!(head.contains(&format!("\r\napikey: {own}\r\n")) && !head.contains(ours), "its own key alone: {head}");
+        let head = head_of(crate::connect_db::ANON_KEY);
+        assert_eq!(head.to_ascii_lowercase().contains("apikey"), crate::connect_db::ANON_KEY.is_some(), "{head}");
+        if !crate::brand::IS_OURS {
+            assert!(!head.contains(ours), "{head}");
+        }
+    }
+
     #[test]
     fn brand_rule_no_account_server_sends_no_token() {
         let _home = crate::test_env::TempHome::new();

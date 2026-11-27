@@ -75,11 +75,26 @@ pub const ENV_VAR: &str = "K2_CONNECT_DB_URL";
 /// `AppSettings::connect_db_url`).
 pub const SETTING_KEY: &str = "connectDbUrl";
 
-/// Public `anon` key for the account project. Safe to embed in a client
-/// (it only authorizes the unauthenticated role; rows are RLS-scoped to the
-/// signed-in caller via the bearer access token). Identical to the value in
-/// the renderer and `cli/k2`. NEVER log it.
-pub const ANON_KEY: &str = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InR0Z2NhbGZyenpna3huZmVwa2l1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODA1MDIyMzksImV4cCI6MjA5NjA3ODIzOX0.L28xgtYkPEj5eCNDGO5Zf5xxhdKQLxKD8c1CJRHNqI8";
+/// Public `anon` key for the account project, from the brand file
+/// (`control.account_db_anon_key`). Safe to embed in a client (it only
+/// authorizes the unauthenticated role; rows are RLS-scoped to the signed-in
+/// caller via the bearer access token). Ours is the value in the renderer
+/// and `cli/k2`. `None` (a brand that names none): no apikey is sent, and
+/// never ours. NEVER log it.
+pub const ANON_KEY: Option<&str> = k2_client::account_db::ANON_KEY;
+
+/// `rb` with the `apikey` header when there is a `key`, and without it
+/// when there is none: every account call the daemon makes goes through
+/// this, with [`ANON_KEY`].
+pub fn with_anon_key(
+    rb: reqwest::blocking::RequestBuilder,
+    key: Option<&str>,
+) -> reqwest::blocking::RequestBuilder {
+    match key {
+        Some(k) => rb.header("apikey", k),
+        None => rb,
+    }
+}
 
 /// `User-Agent` for the daemon's account-server calls, so the server's
 /// logs can tell K2 traffic apart (reqwest sends none by default).
@@ -366,6 +381,11 @@ fn host_only(netloc: &str) -> String {
 /// Always the network (tests point it at a loopback stand-in); [`check`]
 /// is what the daemon calls. Blocking: call it off the async workers.
 pub fn check_http(base: &str) -> Result<(), Failed> {
+    check_http_with_key(base, ANON_KEY)
+}
+
+/// [`check_http`] sending `key` as `apikey` (none: no apikey).
+pub fn check_http_with_key(base: &str, key: Option<&str>) -> Result<(), Failed> {
     let timeout = Duration::from_secs(k2_client::account_db::CHECK_TIMEOUT_SECS);
     let client = reqwest::blocking::Client::builder()
         .timeout(timeout)
@@ -374,9 +394,7 @@ pub fn check_http(base: &str) -> Result<(), Failed> {
         .user_agent(USER_AGENT)
         .build()
         .map_err(|e| Failed::Unreachable(format!("http client: {e}")))?;
-    let resp = client
-        .get(format!("{base}{HEALTH_PATH}"))
-        .header("apikey", ANON_KEY)
+    let resp = with_anon_key(client.get(format!("{base}{HEALTH_PATH}")), key)
         .header("Accept", "application/json")
         .send()
         .map_err(|e| Failed::Unreachable(e.to_string()))?;
@@ -650,7 +668,9 @@ mod tests {
             let line = log_line(&b);
             assert!(line.contains(&b.url), "{line}");
             assert!(line.contains(b.source.as_str()), "{line}");
-            assert!(!line.contains(ANON_KEY), "the anon key leaked into the log line");
+            if let Some(key) = ANON_KEY {
+                assert!(!line.contains(key), "the anon key leaked into the log line");
+            }
             assert!(!line.contains("eyJ"), "a JWT-looking value leaked into the log line");
         }
     }
@@ -947,7 +967,7 @@ mod tests {
         assert_eq!(check_http(&s.base), Ok(()));
         let head = s.head().to_ascii_lowercase();
         assert!(head.starts_with("get /auth/v1/health http/1.1\r\n"), "{head}");
-        assert!(head.contains("\r\napikey: "), "{head}");
+        assert_eq!(head.contains("\r\napikey: "), ANON_KEY.is_some(), "{head}");
         assert!(head.contains("user-agent: k2-daemon/"), "{head}");
         assert!(!head.contains("authorization"), "the check carries no credential: {head}");
 
@@ -983,6 +1003,42 @@ mod tests {
     }
 
     // ── The brand's account databases (hold in every brand) ─────────────
+
+    /// Our anon key (brand/k2's `control.account_db_anon_key`).
+    const OUR_ANON_KEY: &str = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InR0Z2NhbGZyenpna3huZmVwa2l1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODA1MDIyMzksImV4cCI6MjA5NjA3ODIzOX0.L28xgtYkPEj5eCNDGO5Zf5xxhdKQLxKD8c1CJRHNqI8";
+
+    /// The anon key is the brand's or none, and ours never goes elsewhere:
+    /// with none (a brand that names none) the check sends no apikey and no
+    /// Authorization at all; with a brand's own key, that key alone. This
+    /// build's own check sends its brand's key, or none; a brand that isn't
+    /// ours never carries ours.
+    #[test]
+    fn brand_rule_the_anon_key_is_the_brand_s_or_none() {
+        let own = "eyJhbGciOiJIUzI1NiJ9.eyJyb2xlIjoiYW5vbiJ9.cGFydG5lci1rZXk";
+        let ok = || answer("200 OK", &["X-K2-DB: 1", "Content-Type: application/json"], HEALTH);
+        let s = StandIn::start(vec![ok()]);
+        assert_eq!(check_http_with_key(&s.base, None), Ok(()));
+        let head = s.head();
+        let low = head.to_ascii_lowercase();
+        assert!(!low.contains("apikey"), "no key: no apikey: {head}");
+        assert!(!low.contains("authorization"), "{head}");
+        assert!(!head.contains(OUR_ANON_KEY), "{head}");
+        let s = StandIn::start(vec![ok()]);
+        assert_eq!(check_http_with_key(&s.base, Some(own)), Ok(()));
+        let head = s.head();
+        assert!(head.contains(&format!("\r\napikey: {own}\r\n")), "its own key: {head}");
+        assert!(!head.contains(OUR_ANON_KEY), "{head}");
+        let s = StandIn::start(vec![ok()]);
+        assert_eq!(check_http(&s.base), Ok(()));
+        let head = s.head();
+        match ANON_KEY {
+            Some(k) => assert!(head.contains(&format!("\r\napikey: {k}\r\n")), "{head}"),
+            None => assert!(!head.to_ascii_lowercase().contains("apikey"), "{head}"),
+        }
+        if !k2_client::brand::IS_OURS {
+            assert_ne!(ANON_KEY, Some(OUR_ANON_KEY), "a brand that isn't ours carries no key of ours");
+        }
+    }
 
     /// Our three account database bases.
     const OURS: [&str; 3] = [SUPABASE_URL, K5DB, K2DB];

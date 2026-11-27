@@ -108,7 +108,7 @@ struct ClaimReq {
     password: String,
     /// The k2.dev account the dashboard signed this for (audit only; the
     /// signature is what vouches for it).
-    #[serde(default, rename = "k2Account", alias = "account")]
+    #[serde(default, rename = "k2Account")]
     k2_account: Option<String>,
     /// The website-management login (k2.dev's `k2cloud`), made an owner in
     /// the same claim with a password this server makes and returns.
@@ -502,6 +502,22 @@ pub fn handle(body: &[u8], ingress: &str) -> CliResponse {
 
 /// [`handle`] with what follows a made claim given (tests).
 pub fn handle_with(body: &[u8], ingress: &str, after: &AfterClaim<'_>) -> CliResponse {
+    handle_claim(body, ingress, after, None)
+}
+
+/// The claim for a brand that isn't ours, after [`admit_partner`]: the
+/// same as [`handle`], except that the account the audit names is the
+/// body's `account` (the shared control plane's field), read from the
+/// body's one-key-each object. Ours read only `k2Account`.
+pub fn handle_partner(body: &[u8], ingress: &str) -> CliResponse {
+    let account = object_once(body)
+        .and_then(|o| o.get("account").and_then(serde_json::Value::as_str).map(str::to_string));
+    handle_claim(body, ingress, &AfterClaim { remove_marker: &remove_marker, owner_notice: &file_marker_notice }, account)
+}
+
+/// The claim itself; `account`: the partner path's audit account, else
+/// the body's `k2Account`.
+fn handle_claim(body: &[u8], ingress: &str, after: &AfterClaim<'_>, account: Option<String>) -> CliResponse {
     let req: ClaimReq = match serde_json::from_slice(body) {
         Ok(r) => r,
         Err(e) => {
@@ -509,7 +525,7 @@ pub fn handle_with(body: &[u8], ingress: &str, after: &AfterClaim<'_>) -> CliRes
             return CliResponse::bad_request(format!("invalid JSON body: {e}"));
         }
     };
-    let account = req.k2_account.as_deref().map(str::trim).filter(|a| !a.is_empty()).unwrap_or("-").to_string();
+    let account = account.as_deref().or(req.k2_account.as_deref()).map(str::trim).filter(|a| !a.is_empty()).unwrap_or("-").to_string();
     let _g = CLAIM_LOCK.lock().unwrap_or_else(|p| p.into_inner());
     match connect_users::first_owner_claimed() {
         Ok(None) => {}

@@ -1781,10 +1781,18 @@ async fn handle_one_request(
         let body = if is_post { super::http::read_post_body(&mut *stream, &mut buf).await } else { let _ = stream.read(&mut buf).await; Vec::new() };
         let header = super::http::extract_header(&headers_blob, k2_core::edge_attest::HEADER_NAME);
         let expected_sub = k2_core::tunnel::config::load().map(|c| c.subdomain.trim().to_ascii_lowercase()).unwrap_or_default();
-        match crate::first_owner_claim::admit(ingress, is_post, &crate::first_owner_claim::Opener::here(), header, &path, &body, &expected_sub, k2_core::edge_attest::now_unix()) {
+        let opener = crate::first_owner_claim::Opener::here();
+        let partner = !opener.ours;
+        match crate::first_owner_claim::admit(ingress, is_post, &opener, header, &path, &body, &expected_sub, k2_core::edge_attest::now_unix()) {
             Ok(att) => {
                 let via = format!("edge:{}", att.kid);
-                let r = tokio::task::spawn_blocking(move || crate::first_owner_claim::handle(&body, &via))
+                let r = tokio::task::spawn_blocking(move || {
+                    if partner {
+                        crate::first_owner_claim::handle_partner(&body, &via)
+                    } else {
+                        crate::first_owner_claim::handle(&body, &via)
+                    }
+                })
                     .await
                     .unwrap_or_else(|e| crate::cli_response::CliResponse::internal_error(format!("worker join: {e}")));
                 super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;

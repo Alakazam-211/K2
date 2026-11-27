@@ -444,3 +444,23 @@ fn the_test_builds_removal_keeps_the_helpers_rules() {
     assert!(remove_marker_at(&marker, me).expect_err("dir").contains("not a regular file"));
     assert!(marker.is_dir());
 }
+
+/// Our claim body reads only `k2Account`, as before the partner door: an
+/// `account` field beside it is ignored (no 400), and `account` alone
+/// names no account.
+#[test]
+fn our_claim_reads_k2_account_only() {
+    let _home = k2_core::test_env::TempHome::new();
+    let _ = k2_core::db::init_for_tests();
+    let r = handle(br#"{"username":"alice","password":"claimed-pass-123","k2Account":"acct-7","account":"acct-9"}"#, "edge:k2-edge-dash-unit");
+    assert_eq!(status(&r), "200 OK", "{}", r.body);
+    let rec = connect_users::first_owner_claimed().expect("store").expect("the claim is recorded");
+    assert!(rec.contains("account=acct-7") && !rec.contains("acct-9"), "{rec}");
+    drop(_home);
+    let _home = k2_core::test_env::TempHome::new();
+    let _ = k2_core::db::init_for_tests();
+    let r = handle(br#"{"username":"alice","password":"claimed-pass-123","account":"acct-9"}"#, "edge:k2-edge-dash-unit");
+    assert_eq!(status(&r), "200 OK", "{}", r.body);
+    let rec = connect_users::first_owner_claimed().expect("store").expect("the claim is recorded");
+    assert!(rec.contains("account=-") && !rec.contains("acct-9"), "{rec}");
+}

@@ -142,18 +142,19 @@ fn brand_rule_the_zone_binding_is_the_box_field_while_headers_are_v1() {
 }
 
 /// A partner's claim body (with its box and account) makes the first owner
-/// once, as ours does; the account it names is in the burn record.
+/// once, as ours does; the account it names (`account`, read on the
+/// partner path only) is in the burn record.
 #[test]
 fn brand_rule_a_partner_claim_makes_the_first_owner_once() {
     let _home = k2_core::test_env::TempHome::new();
     let _ = k2_core::db::init_for_tests();
-    let r = handle(BODY, "edge:xy-claim-unit");
+    let r = handle_partner(BODY, "edge:xy-claim-unit");
     assert_eq!(r.status, "200 OK", "{}", r.body);
     assert_eq!(connect_users::role_for_user("alice"), Some(Role::Owner));
     let rec = connect_users::first_owner_claimed().expect("store").expect("the claim is recorded");
     assert!(rec.contains("user=alice") && rec.contains("account=acct-7"), "{rec}");
     let again = br#"{"username":"bob","password":"claimed-pass-123","box":"alex.box.desk.example.invalid"}"#;
-    assert_eq!(handle(again, "edge:xy-claim-unit").status, "409 Conflict");
+    assert_eq!(handle_partner(again, "edge:xy-claim-unit").status, "409 Conflict");
     assert!(connect_users::role_for_user("bob").is_none());
 }
 

@@ -10,7 +10,8 @@
 #
 # The step is cut out of the script and run alone with PATH shims (stat,
 # find, chown, chmod, zstd, mv, id, getent) against a temp tree. No root, no
-# network. The chmod shim logs the mode the step asks for and applies it
+# network. It also runs step 0's link protection check with a cat shim for
+# /proc/sys/fs. The chmod shim logs the mode the step asks for and applies it
 # without the setuid bit, so the test also runs where setting one is refused
 # (a compute job's sandbox); the logged mode is what is checked.
 # Run with: bash tests/cli/bootstrap_worker_setuid.sh
@@ -261,6 +262,68 @@ done
 ok "kernel_at_least: 6.5 and later pass, older or odd releases are refused"
 <<<"$CODE_ALL" grep -q 'kernel_at_least 6 5 "$(uname -r)"' || fail "step 0 must check the kernel"
 ok "step 0 checks the kernel"
+link_protections_on 1 1 || fail "hardlinks=1 symlinks=1 must pass"
+for v in "0 1" "1 0" "0 0" "2 1" "1 2" "unreadable 1" "1 unreadable"; do
+	if link_protections_on "${v%% *}" "${v#* }"; then fail "link protections '$v' must be refused"; fi
+done
+if link_protections_on "" 1; then fail "an empty hardlinks value must be refused"; fi
+if link_protections_on 1 ""; then fail "an empty symlinks value must be refused"; fi
+ok "link_protections_on: only both 1 passes"
+
+echo "== step 0: the kernel's link protections =="
+# The step 0 lines are cut out and run with a cat shim that answers for
+# /proc/sys/fs/protected_hardlinks and protected_symlinks from SHIM_HARDLINKS
+# and SHIM_SYMLINKS (unset = unreadable), so the box's own values never matter.
+LINKS_STEP="$(sed -n "/^log \"checking the kernel's link protections/,/^	|| die \"dedicated sandbox boxes need fs.protected_hardlinks/p" "$BOOT")"
+[ "$(printf '%s\n' "$LINKS_STEP" | wc -l)" -eq 5 ] || fail "the step 0 link protection lines are not where the test expects: $LINKS_STEP"
+<<<"$LINKS_STEP" grep -q 'cat /proc/sys/fs/protected_hardlinks' || fail "step 0 must read /proc/sys/fs/protected_hardlinks"
+<<<"$LINKS_STEP" grep -q 'cat /proc/sys/fs/protected_symlinks' || fail "step 0 must read /proc/sys/fs/protected_symlinks"
+LSHIMS="$WORK/link-shims"
+mkdir -p "$LSHIMS"
+REAL_CAT="$(command -v cat)"
+cat >"$LSHIMS/cat" <<SH
+#!/bin/sh
+case "\$1" in
+	/proc/sys/fs/protected_hardlinks) [ -n "\${SHIM_HARDLINKS+x}" ] || exit 1; echo "\$SHIM_HARDLINKS"; exit 0 ;;
+	/proc/sys/fs/protected_symlinks) [ -n "\${SHIM_SYMLINKS+x}" ] || exit 1; echo "\$SHIM_SYMLINKS"; exit 0 ;;
+esac
+exec "$REAL_CAT" "\$@"
+SH
+chmod +x "$LSHIMS/cat"
+LINKS_SH="$WORK/links.sh"
+{
+	echo 'set -euo pipefail'
+	echo 'log() { printf "[dedicated] %s\n" "$*"; }'
+	echo 'die() { printf "[dedicated] ERROR: %s\n" "$*" >&2; exit 1; }'
+	printf '%s\n' "$HELPERS"
+	printf '%s\n' "$LINKS_STEP"
+	echo 'echo "LINKS-OK"'
+} >"$LINKS_SH"
+run_links() {
+	set +e
+	out="$(PATH="$LSHIMS:$PATH" bash "$LINKS_SH" 2>&1)"
+	rc=$?
+	set -e
+}
+SHIM_HARDLINKS=1 SHIM_SYMLINKS=1 run_links
+[ "$rc" -eq 0 ] || fail "hardlinks=1 symlinks=1 must pass step 0: $out"
+<<<"$out" grep -q '^LINKS-OK$' || fail "step 0 did not run to its end: $out"
+ok "both protections 1: step 0 goes on"
+SHIM_HARDLINKS=0 SHIM_SYMLINKS=1 run_links
+[ "$rc" -ne 0 ] || fail "hardlinks=0 must stop step 0: $out"
+<<<"$out" grep -q 'this box: 0 and 1' || fail "message must give the values: $out"
+<<<"$out" grep -q '/etc/sysctl.d/' || fail "message must say how to set them: $out"
+if <<<"$out" grep -q '^LINKS-OK$'; then fail "step 0 went on after the stop: $out"; fi
+ok "fs.protected_hardlinks=0 stops it, saying how to set it"
+SHIM_HARDLINKS=1 SHIM_SYMLINKS=0 run_links
+[ "$rc" -ne 0 ] || fail "symlinks=0 must stop step 0: $out"
+<<<"$out" grep -q 'this box: 1 and 0' || fail "message must give the values: $out"
+if <<<"$out" grep -q '^LINKS-OK$'; then fail "step 0 went on after the stop: $out"; fi
+ok "fs.protected_symlinks=0 stops it"
+SHIM_SYMLINKS=1 run_links
+[ "$rc" -ne 0 ] || fail "an unreadable fs.protected_hardlinks must stop step 0: $out"
+<<<"$out" grep -q 'this box: unreadable and 1' || fail "message: $out"
+ok "an unreadable value stops it"
 root_closed_path /usr || fail "/usr is root's and closed on every Linux node"
 if root_closed_path "$WORK"; then fail "a folder of the test's own must be refused"; fi
 if root_closed_path relative/path; then fail "a relative path must be refused"; fi

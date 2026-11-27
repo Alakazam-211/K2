@@ -50,6 +50,9 @@
 # Layout facts this script encodes (from the validated reference box):
 #   - kernel: Linux 6.5 or later (the worker's launch check holds the
 #     daemon with SO_PEERPIDFD and refuses without it); step 0 checks.
+#   - kernel link protections: fs.protected_hardlinks and
+#     fs.protected_symlinks are 1 (the Linux default); step 0 checks and
+#     stops otherwise, changing nothing.
 #   - worker MUST live NEXT TO the daemon binary (k2-core sandbox.rs
 #     resolve_worker_path = current_exe sibling) → <k2 home>/.local/bin/.
 #   - worker MUST be setuid-root, runnable by the daemon's group only
@@ -123,6 +126,11 @@ kernel_at_least() {
 	case "$maj" in ''|*[!0-9]*) return 1 ;; esac
 	case "$min" in ''|*[!0-9]*) return 1 ;; esac
 	[ "$maj" -gt "$1" ] || { [ "$maj" -eq "$1" ] && [ "$min" -ge "$2" ]; }
+}
+# link_protections_on <fs.protected_hardlinks> <fs.protected_symlinks>: both
+# values are exactly 1.
+link_protections_on() {
+	[ "$1" = "1" ] && [ "$2" = "1" ]
 }
 # root_closed_path <path>: every folder from / down to the path, and the
 # path, is root's and not writable by group or other.
@@ -218,6 +226,11 @@ fi
 log "checking the kernel (dedicated sandbox boxes need Linux 6.5 or later)"
 kernel_at_least 6 5 "$(uname -r)" \
 	|| die "dedicated sandbox boxes need Linux 6.5 or later (this kernel: $(uname -r)): the sandbox worker refuses to start without SO_PEERPIDFD"
+log "checking the kernel's link protections (fs.protected_hardlinks and fs.protected_symlinks must be 1)"
+HARDLINKS="$(cat /proc/sys/fs/protected_hardlinks 2>/dev/null || echo unreadable)"
+SYMLINKS="$(cat /proc/sys/fs/protected_symlinks 2>/dev/null || echo unreadable)"
+link_protections_on "$HARDLINKS" "$SYMLINKS" \
+	|| die "dedicated sandbox boxes need fs.protected_hardlinks=1 and fs.protected_symlinks=1 (this box: $HARDLINKS and $SYMLINKS). This script changes nothing here. To set them, as root put the two lines 'fs.protected_hardlinks = 1' and 'fs.protected_symlinks = 1' in /etc/sysctl.d/10-k2-link-protections.conf, run 'sysctl --system', then re-run this script"
 
 # ── 1. Standard base first (daemon, frpc, CLI, tunnel, owner, unit) ──
 run_standard_provision

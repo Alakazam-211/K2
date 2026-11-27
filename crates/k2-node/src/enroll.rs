@@ -77,7 +77,7 @@ pub fn ticket_host(controller_sub: &str) -> String {
 /// site, mail and other names no server takes) is never a controller.
 pub fn ticket_url_ok(url: &str, controller_sub: &str) -> bool {
     let bare = controller_sub.to_ascii_lowercase();
-    if !k2_brand::IS_OURS && !bare.contains('.') && k2_brand::label_is_reserved(&bare) {
+    if k2_brand::REFUSES_RESERVED_LABELS && !bare.contains('.') && k2_brand::label_is_reserved(&bare) {
         return false;
     }
     let Some(rest) = url.trim_end_matches('/').strip_prefix("https://") else { return false };

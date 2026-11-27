@@ -103,6 +103,13 @@ pub fn label_is_reserved(label: &str) -> bool {
     reserved::reserved_in(label, RESERVED_LABELS, zones::RESERVED)
 }
 
+/// Whether a bare label that [`label_is_reserved`] holds is refused as a
+/// server (a peer to dial, a ticket's controller): in a brand that isn't
+/// ours, and in our brand whose box zone is not k2.dev (brand k5's k5.dev,
+/// a zone with no servers older than the rule). Brand k2 keeps k2.dev's
+/// labels as they were.
+pub const REFUSES_RESERVED_LABELS: bool = !IS_OURS || !zones::FIRST_ZONE;
+
 #[cfg(test)]
 mod brand_file;
 
@@ -146,6 +153,25 @@ mod tests {
         assert_eq!(site_host!(), links::SITE_HOST);
         assert!(!PRODUCT_NAME.is_empty());
         assert!(!BRAND_ID.is_empty());
+    }
+
+    /// Reserved labels are refused as servers in every brand but k2: a
+    /// partner's, and brand k5's k5.dev (a new zone); brand k2's k2.dev
+    /// keeps its older labels.
+    #[test]
+    fn brand_rule_reserved_labels_are_refused_off_k2_dev() {
+        assert_eq!(zones::FIRST_ZONE, zones::LABEL == brand_file::hosts::OUR_ZONES[0]);
+        assert_eq!(REFUSES_RESERVED_LABELS, !IS_OURS || !zones::FIRST_ZONE);
+        match BRAND_ID {
+            "k2" => assert!(!REFUSES_RESERVED_LABELS && zones::FIRST_ZONE),
+            "k5" => {
+                assert!(REFUSES_RESERVED_LABELS && !zones::FIRST_ZONE);
+                assert!(label_is_reserved("www") && label_is_reserved("app"), "k5.dev's www and app are no server's");
+                assert!(!label_is_reserved("zoe"));
+            }
+            "xy" => assert!(REFUSES_RESERVED_LABELS),
+            _ => {}
+        }
     }
 
     /// A build from this repo's own brand/<id> is ours exactly when the id

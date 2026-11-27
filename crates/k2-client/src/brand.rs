@@ -37,7 +37,7 @@ pub mod session;
 // `zones.reserved`).
 pub use k2_brand::{
     label_is_reserved, AliasMode, BRAND_ID, CLI_ALIASES, CLI_ALIAS_MODES, CLI_NAME, CLI_NO_BASH, IS_OURS,
-    LOGIN_NAME, PRODUCT_NAME,
+    LOGIN_NAME, PRODUCT_NAME, REFUSES_RESERVED_LABELS,
 };
 
 /// The repo releases come from (`owner/name`), as a literal: every

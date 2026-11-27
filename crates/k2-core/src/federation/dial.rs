@@ -240,8 +240,9 @@ pub fn resolve_peer_base_url(subdomain: &str, base_url: &str) -> String {
     let n = crate::connections::normalize_remote_host(hint);
     if n.is_empty() {
         n
-    } else if is_connect_subdomain_label(&n) && !crate::brand::IS_OURS && crate::brand::label_is_reserved(&n) {
-        // A reserved label is never a server of a brand that isn't ours
+    } else if is_connect_subdomain_label(&n) && crate::brand::REFUSES_RESERVED_LABELS && crate::brand::label_is_reserved(&n) {
+        // A reserved label is never a server of a brand that isn't ours, nor
+        // of brand k5 (k5.dev; REFUSES_RESERVED_LABELS)
         // (`www`, `mail`: the brand's own site and mail under its domain).
         String::new()
     } else if is_connect_subdomain_label(&n) {

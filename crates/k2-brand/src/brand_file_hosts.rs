@@ -267,8 +267,13 @@ pub mod zones {{
     /// The brand's own extra reserved labels (`zones.reserved`: names it
     /// already uses in its box zone). None in ours.
     pub const RESERVED: &[&str] = &[{reserved}];
+    /// Whether the box zone is our first zone, k2.dev: the one zone with
+    /// servers older than the reserved-label rule (brand k2). Brand k5's
+    /// k5.dev, and a partner's zone, are not.
+    pub const FIRST_ZONE: bool = {first};
 }}
 ",
+        first = f.label_zone == OUR_ZONES[0],
         shared = list(&shared),
         label = f.label_zone,
         app = f.app_zone,

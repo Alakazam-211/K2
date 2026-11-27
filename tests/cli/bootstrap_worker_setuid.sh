@@ -29,6 +29,7 @@ bash -n "$BOOT" || fail "bash -n"
 BLOCK="$(sed -n '/^# ── 6\. k2-vmm-worker/,/^# ── 7\./p' "$BOOT")"
 [ -n "$BLOCK" ] || fail "step 6 block not found"
 CODE="$(printf '%s\n' "$BLOCK" | grep -Ev '^[[:space:]]*#')"
+CODE_ALL="$(grep -Ev '^[[:space:]]*#' "$BOOT")"
 if <<<"$(<<<"$CODE" grep -E '^[[:space:]]*(chown|chmod)')" grep -q 'WORKER_DST'; then
 	fail "step 6 chowns/chmods the file already in the daemon user's dir"
 fi
@@ -59,11 +60,13 @@ mode_of() { "$REAL_STAT" -c '%a' "$1" 2>/dev/null || "$REAL_STAT" -f '%Mp%Lp' "$
 cat >"$SHIMS/stat" <<SH
 #!/bin/sh
 # GNU stat -c '%u' / '%d' <path>. Owner of the staging parent from
-# SHIM_PARENT_UID (default 0 = root); device 2 for SHIM_OTHER_DEV, else 1.
+# SHIM_PARENT_UID (default 0 = root); device 2 for SHIM_OTHER_DEV, else 1;
+# '%u %a' of SHIM_SETUID_PATH is a root setuid file.
 if [ "\$1" = "-c" ]; then
 	case "\$2" in
 		%u) echo "\${SHIM_PARENT_UID:-0}"; exit 0 ;;
 		%d) if [ "\$3" = "\${SHIM_OTHER_DEV:-}" ]; then echo 2; else echo 1; fi; exit 0 ;;
+		"%u %a") if [ -n "\${SHIM_SETUID_PATH:-}" ] && [ "\$4" = "\${SHIM_SETUID_PATH:-}" ]; then echo "0 4755"; exit 0; fi ;;
 	esac
 fi
 exec "$REAL_STAT" "\$@"
@@ -144,7 +147,7 @@ new_box() {
 
 run_step() {
 	set +e
-	out="$(PATH="$SHIMS:$PATH" WORK="$WORK" K2_HOME="$K2_HOME_T" BIN_DIR="$BIN" K2_RUN_USER=k2 \
+	out="$(PATH="$SHIMS:$PATH" WORK="$WORK" K2_HOME="$K2_HOME_T" BIN_DIR="$BIN" K2_RUN_USER=k2 K2_OLD_WORKER_COPIES="${SHIM_OLD_COPIES:-}" \
 		DL="$ART" WORKER_TAR="k2-vmm-worker-v1-amd64.tar.zst" bash "$STEP" 2>&1)"
 	rc=$?
 	set -e
@@ -223,6 +226,53 @@ SHIM_GROUP=root SHIM_GROUP_LINE="root:x:0:" run_step
 [ "$rc" -ne 0 ] || fail "gid 0 must be refused: $out"
 <<<"$out" grep -q "must exist and not be gid 0" || fail "message: $out"
 ok "a gid 0 group is refused"
+
+echo "== another copy of the setuid worker is refused, never touched =="
+new_box box6
+printf 'old-setuid-worker' >"$BIN/k2-vmm-worker"
+mkdir -p "$BOX/stash"
+ln "$BIN/k2-vmm-worker" "$BOX/stash/kept"
+run_step
+[ "$rc" -ne 0 ] || fail "a worker with 2 links must be refused: $out"
+<<<"$out" grep -q "k2-vmm-worker has 2 links: another copy of the setuid worker is left" || fail "message: $out"
+[ "$(cat "$BIN/k2-vmm-worker")" = "old-setuid-worker" ] || fail "a refusal must not touch the bin dir"
+ok "a worker with more than one link is refused"
+rm -f "$BOX/stash/kept"
+mkdir -p "$BOX/old"
+printf 'old' >"$BOX/old/k2-vmm-worker"
+SHIM_OLD_COPIES="$BOX/old/k2-vmm-worker" SHIM_SETUID_PATH="$BOX/old/k2-vmm-worker" run_step
+[ "$rc" -ne 0 ] || fail "a setuid copy at an old place must be refused: $out"
+<<<"$out" grep -q "a setuid copy of the worker is at $BOX/old/k2-vmm-worker" || fail "message: $out"
+ok "a setuid copy at a known old place is refused"
+SHIM_OLD_COPIES="$BOX/old/k2-vmm-worker $BOX/old/missing" run_step
+[ "$rc" -eq 0 ] || fail "a plain old copy or a missing one is fine: $out"
+ok "a plain or missing old copy is not refused"
+
+echo "== the shared checks: kernel and root-closed folders =="
+HELPERS="$(sed -n '/^# ── shared checks/,/^# ── end of the shared checks/p' "$BOOT")"
+[ -n "$HELPERS" ] || fail "the shared checks block is missing"
+eval "$HELPERS"
+for v in 6.5.0 6.5.0-1-generic 6.8.0-149-generic 6.10 7.0.1; do
+	kernel_at_least 6 5 "$v" || fail "kernel $v must pass"
+done
+for v in 6.4.16 6.1.0-18-amd64 5.15.0-91-generic 4.19 x "" 6; do
+	if kernel_at_least 6 5 "$v"; then fail "kernel '$v' must be refused"; fi
+done
+ok "kernel_at_least: 6.5 and later pass, older or odd releases are refused"
+<<<"$CODE_ALL" grep -q 'kernel_at_least 6 5 "$(uname -r)"' || fail "step 0 must check the kernel"
+ok "step 0 checks the kernel"
+root_closed_path /usr || fail "/usr is root's and closed on every Linux node"
+if root_closed_path "$WORK"; then fail "a folder of the test's own must be refused"; fi
+if root_closed_path relative/path; then fail "a relative path must be refused"; fi
+ok "root_closed_path: root's closed folders pass, others are refused"
+mkdir -p "$WORK/krun"
+printf 'x' >"$WORK/krun/libkrun.so.1"
+printf 'x' >"$WORK/krun/libkrunfw.so.5"
+if libkrun_entries_closed "$WORK/krun"; then fail "libkrun files not owned by root must be refused"; fi
+ok "libkrun_entries_closed: files not root's are refused"
+<<<"$CODE_ALL" grep -q 'root_closed_path "$LIB_DIR"' || fail "step 4 must check the libkrun folder"
+<<<"$CODE_ALL" grep -q 'libkrun_entries_closed "$LIB_DIR"' || fail "step 4 must check the libkrun files"
+ok "step 4 checks the libkrun folder and files"
 
 echo ""
 echo "PASS: bootstrap worker setuid ($pass checks)"

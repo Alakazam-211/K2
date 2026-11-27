@@ -29,6 +29,9 @@
 #   K2_GH_REPO             repo for the default base URL       (default: Alakazam-211/K2)
 #   K2_GUEST_BASE          guest rootfs install path           (default: /opt/k2/guest-base-v2)
 #   K2_CELL_USER           legacy shared cell drop-user        (default: k2cell)
+#   K2_OLD_WORKER_COPIES   other places a setuid worker may have been left
+#                          (space-separated; a setuid copy there stops the run)
+#                          (default: the build folder's debug and release workers)
 #   K2_BOOTSTRAP_SANDBOX_API  1 = also turn on the /v1 sandbox API families
 #                          (K2_SANDBOX_API in the unit). Default: off; the
 #                          sandbox stack itself (K2_SANDBOX) is on either way
@@ -45,6 +48,8 @@
 #   K2_UNIT_NAME           systemd unit name                   (default: k2-daemon)
 #
 # Layout facts this script encodes (from the validated reference box):
+#   - kernel: Linux 6.5 or later (the worker's launch check holds the
+#     daemon with SO_PEERPIDFD and refuses without it); step 0 checks.
 #   - worker MUST live NEXT TO the daemon binary (k2-core sandbox.rs
 #     resolve_worker_path = current_exe sibling) → <k2 home>/.local/bin/.
 #   - worker MUST be setuid-root, runnable by the daemon's group only
@@ -67,6 +72,7 @@ K2_RUN_USER="${K2_RUN_USER:-k2}"
 K2_UNIT_NAME="${K2_UNIT_NAME:-k2-daemon}"
 K2_CELL_USER="${K2_CELL_USER:-k2cell}"
 K2_GUEST_BASE="${K2_GUEST_BASE:-/opt/k2/guest-base-v2}"
+K2_OLD_WORKER_COPIES="${K2_OLD_WORKER_COPIES:-/opt/k2/target/debug/k2-vmm-worker /opt/k2/target/release/k2-vmm-worker}"
 K2_ARTIFACTS_VERSION="${K2_ARTIFACTS_VERSION:-v1}"
 K2_GH_REPO="${K2_GH_REPO:-Alakazam-211/K2}"
 K2_ARTIFACTS_BASE_URL="${K2_ARTIFACTS_BASE_URL:-https://github.com/${K2_GH_REPO}/releases/download/dedicated-artifacts-${K2_ARTIFACTS_VERSION}}"
@@ -104,6 +110,51 @@ k2_curl() {
 		fi
 	} | curl --config - "$@"
 }
+
+# ── shared checks (tests/cli/bootstrap_worker_setuid.sh cuts this block) ──
+# kernel_at_least <major> <minor> <release>: the release (uname -r) is at
+# least major.minor.
+kernel_at_least() {
+	local maj min rest
+	case "$3" in *.*) ;; *) return 1 ;; esac
+	maj="${3%%.*}"
+	rest="${3#*.}"
+	min="${rest%%[!0-9]*}"
+	case "$maj" in ''|*[!0-9]*) return 1 ;; esac
+	case "$min" in ''|*[!0-9]*) return 1 ;; esac
+	[ "$maj" -gt "$1" ] || { [ "$maj" -eq "$1" ] && [ "$min" -ge "$2" ]; }
+}
+# root_closed_path <path>: every folder from / down to the path, and the
+# path, is root's and not writable by group or other.
+root_closed_path() {
+	local cur="" part st
+	case "$1" in /*) ;; *) return 1 ;; esac
+	for part in "" $(printf '%s' "${1#/}" | tr '/' ' '); do
+		cur="${cur%/}/$part"
+		st="$(stat -c '%u %a' -- "$cur" 2>/dev/null)" || return 1
+		[ "${st%% *}" = "0" ] || return 1
+		[ $(( 8#${st#* } & 8#022 )) -eq 0 ] || return 1
+	done
+}
+# libkrun_entries_closed <folder>: every libkrun* entry is a root file not
+# writable by group or other, or a root link to another entry of the folder.
+libkrun_entries_closed() {
+	local f t st
+	for f in "$1"/libkrun*; do
+		{ [ -e "$f" ] || [ -L "$f" ]; } || return 1
+		st="$(stat -c '%u %a' -- "$f")" || return 1
+		[ "${st%% *}" = "0" ] || return 1
+		if [ -L "$f" ]; then
+			t="$(readlink -- "$f")"
+			case "$t" in ''|.*|*/*) return 1 ;; esac
+		elif [ -f "$f" ]; then
+			[ $(( 8#${st#* } & 8#022 )) -eq 0 ] || return 1
+		else
+			return 1
+		fi
+	done
+}
+# ── end of the shared checks ──
 
 [ "$(id -u)" = "0" ] || die "run as root"
 case "$(uname -m)" in
@@ -164,6 +215,9 @@ if [ ! -e /dev/kvm ]; then
 	modprobe kvm_amd 2>/dev/null || modprobe kvm_intel 2>/dev/null || true
 fi
 [ -c /dev/kvm ] || die "/dev/kvm missing — wrong box (Hetzner Cloud cannot serve Dedicated; check BIOS SVM/VT-x)"
+log "checking the kernel (dedicated sandbox boxes need Linux 6.5 or later)"
+kernel_at_least 6 5 "$(uname -r)" \
+	|| die "dedicated sandbox boxes need Linux 6.5 or later (this kernel: $(uname -r)): the sandbox worker refuses to start without SO_PEERPIDFD"
 
 # ── 1. Standard base first (daemon, frpc, CLI, tunnel, owner, unit) ──
 run_standard_provision
@@ -228,6 +282,16 @@ if [ ! -f /etc/ld.so.conf.d/k2-libkrun.conf ]; then
 	echo "$LIB_DIR" > /etc/ld.so.conf.d/k2-libkrun.conf
 fi
 ldconfig
+# The setuid worker loads libkrun from this folder (its rpath) and checks,
+# like here, that the folder and every folder above it are root's and not
+# group/other-writable, and that each libkrun* entry is a root file not
+# writable by group or other or a root link to another entry of the folder.
+find "$LIB_DIR" -maxdepth 1 -name 'libkrun*' -exec chown -h root:root {} +
+find "$LIB_DIR" -maxdepth 1 -name 'libkrun*' -type f -exec chmod go-w {} +
+root_closed_path "$LIB_DIR" \
+	|| die "$LIB_DIR and every folder above it must be root-owned and not group/other-writable (the setuid worker loads libkrun from it)"
+libkrun_entries_closed "$LIB_DIR" \
+	|| die "every libkrun* entry in $LIB_DIR must be a root-owned file not writable by group or other, or a root-owned link to another entry of the folder"
 
 # ── 5. guest base image → K2_GUEST_BASE (atomic swap) ────────────────
 GUEST_STAMP="${K2_GUEST_BASE}/.k2-artifact.sha"
@@ -285,6 +349,21 @@ WORKER_GROUP_OTHERS="$(
 )"
 [ -z "$WORKER_GROUP_OTHERS" ] \
 	|| die "group $WORKER_GROUP runs the setuid k2-vmm-worker, but it is not ${K2_RUN_USER}'s alone (also: $(printf '%s' "$WORKER_GROUP_OTHERS" | tr '\n' ' ')); give $K2_RUN_USER a group of its own"
+# A worker in place with more than one link means another copy of the old
+# setuid file is left somewhere (a hard link keeps its bits after the
+# rename below): stop and say how to find it. A setuid copy at a known old
+# place stops the run too. Nothing here is changed in place.
+if [ -f "$WORKER_DST" ] && [ ! -L "$WORKER_DST" ]; then
+	WORKER_LINKS="$(stat -c '%h' -- "$WORKER_DST")"
+	[ "$WORKER_LINKS" = "1" ] \
+		|| die "$WORKER_DST has $WORKER_LINKS links: another copy of the setuid worker is left (find / -xdev -samefile $WORKER_DST); remove it, then run this again"
+fi
+for old_copy in ${K2_OLD_WORKER_COPIES:-}; do
+	old_st="$(stat -c '%u %a' -- "$old_copy" 2>/dev/null)" || continue
+	case "$old_st" in
+		"0 4"???|"0 6"???) die "a setuid copy of the worker is at $old_copy; remove it, then run this again" ;;
+	esac
+done
 fetch_asset "$WORKER_TAR"
 STAGE_PARENT="$(dirname "$K2_HOME")"
 [ "$(stat -c '%u' "$STAGE_PARENT")" = "0" ] \
@@ -435,7 +514,7 @@ check "/dev/kvm present (char device)" "$OK"
 OK=0; { ldconfig -p | grep -q libkrun.so && ldconfig -p | grep -q libkrunfw.so; } || OK=1
 check "libkrun + libkrunfw visible to ldconfig" "$OK"
 
-OK=0; { [ -u "$WORKER_DST" ] && [ "$(stat -c '%U:%G %a' "$WORKER_DST")" = "root:$WORKER_GROUP 4750" ]; } || OK=1
+OK=0; { [ -u "$WORKER_DST" ] && [ "$(stat -c '%U:%G %a %h' "$WORKER_DST")" = "root:$WORKER_GROUP 4750 1" ]; } || OK=1
 check "k2-vmm-worker setuid-root, $WORKER_GROUP only (4750), next to the daemon ($WORKER_DST)" "$OK"
 
 OK=0; [ "$(stat -c '%U:%G %a' /etc/k2-vmm-worker.toml 2>/dev/null)" = "root:root 644" ] || OK=1

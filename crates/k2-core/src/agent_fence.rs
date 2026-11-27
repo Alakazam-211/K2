@@ -1193,9 +1193,27 @@ mod tests {
         // system rule such as /tmp or /var, it is open like the rest there.)
         let unnamed = ViewInputs { home: &home, k2_home: &k2, workspace: &ws, tmp_dir: &tmp, env: &env, own_secrets: None };
         let i = ViewInputs { home: &home, k2_home: &k2, workspace: &ws, tmp_dir: &tmp, env: &env, own_secrets: Some(&other) };
+        // Compared on this test's own folders: the views also list what sits
+        // beside `root` in the shared temp folder, where other tests (other
+        // processes, under nextest) make and remove their folders between
+        // the two calls. Those entries are not this test's and are left out
+        // of the comparison; everything under `root`, and every rule
+        // outside the shared temp folder, is compared as it is.
+        let shared = canon(&std::env::temp_dir());
+        let ours = |v: FenceView| -> FenceView {
+            let keep = |e: &String| {
+                let p = Path::new(e);
+                !(p.starts_with(&shared) && !p.starts_with(&root) && !root.starts_with(p))
+            };
+            FenceView {
+                rw: v.rw.into_iter().filter(|e| keep(e)).collect(),
+                ro: v.ro.into_iter().filter(|e| keep(e)).collect(),
+                required: v.required.into_iter().filter(|e| keep(e)).collect(),
+            }
+        };
         assert_eq!(
-            default_view_in(&i, &[own.clone()]).unwrap(),
-            default_view_in(&unnamed, &[own.clone()]).unwrap(),
+            ours(default_view_in(&i, &[own.clone()]).unwrap()),
+            ours(default_view_in(&unnamed, &[own.clone()]).unwrap()),
             "a folder outside every root, named as the session's own, opens nothing"
         );
         // A link in the hooks folder: the folder stays out.

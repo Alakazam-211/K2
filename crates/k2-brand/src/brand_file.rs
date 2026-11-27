@@ -78,8 +78,10 @@ pub mod hosts;
 use hosts::{
     check_app_zone, check_box_zones, check_claim_keys, check_control_whole, check_no_k2_dev, check_ours_hold_none,
     get_account_db, get_claim_keys, get_edge_keys, get_nameservers, get_reserved, key_list_literal, render_zones,
-    url_host, CONTROL_KEYS, CONTROL_TABLE_KEYS,
+    url_host, CONTROL_TABLE_KEYS,
 };
+#[cfg(test)]
+use hosts::CONTROL_KEYS;
 
 #[cfg(test)]
 #[path = "brand_file_hosts_tests.rs"]

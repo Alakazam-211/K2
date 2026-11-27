@@ -27,6 +27,7 @@ import { PRODUCT_NAME } from './brand.generated'
 
 export {
   ACCOUNT_DB,
+  ACCOUNT_DB_ANON_KEY,
   BRAND_ID,
   CLI_ALIASES,
   CLI_NAME,

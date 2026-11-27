@@ -35,3 +35,6 @@ export const CONTACT_EMAIL: string = 'hello@alakazamlabs.com'
 /** The account database bases: the first is the default account server.
  *  Empty: this build has none. */
 export const ACCOUNT_DB: readonly string[] = ['https://ttgcalfrzzgkxnfepkiu.supabase.co', 'https://db.k5.dev', 'https://db.k2.dev']
+
+/** Their public anon key, sent as apikey. null: no apikey is sent. */
+export const ACCOUNT_DB_ANON_KEY: string | null = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InR0Z2NhbGZyenpna3huZmVwa2l1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODA1MDIyMzksImV4cCI6MjA5NjA3ODIzOX0.L28xgtYkPEj5eCNDGO5Zf5xxhdKQLxKD8c1CJRHNqI8'

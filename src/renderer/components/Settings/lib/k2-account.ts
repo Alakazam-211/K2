@@ -10,7 +10,7 @@
 // row access is scoped by Supabase RLS to the signed-in caller.
 
 import { AIRGAP_TEACHING, isAirgap } from '@/lib/airgap'
-import { ACCOUNT_DB, PRODUCT_NAME } from '@/lib/brand'
+import { ACCOUNT_DB, ACCOUNT_DB_ANON_KEY, PRODUCT_NAME } from '@/lib/brand'
 
 /** The built-in account server: the brand file's first account database,
  *  the same value as `k2_core::connect_db::DEFAULT_URL` (ours: the Supabase
@@ -154,8 +154,12 @@ function refuseAirgap(): void {
   if (isAirgap()) throw new Error(AIRGAP_TEACHING)
 }
 
-const SUPABASE_ANON_KEY =
-  'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InR0Z2NhbGZyenpna3huZmVwa2l1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODA1MDIyMzksImV4cCI6MjA5NjA3ODIzOX0.L28xgtYkPEj5eCNDGO5Zf5xxhdKQLxKD8c1CJRHNqI8'
+/** The `apikey` header for every account call: the brand file's anon key
+ *  (`control.account_db_anon_key`, ACCOUNT_DB_ANON_KEY), or no header at
+ *  all when the brand names none (never ours). */
+export function anonKeyHeader(key: string | null = ACCOUNT_DB_ANON_KEY): Record<string, string> {
+  return key ? { apikey: key } : {}
+}
 
 /** A subdomain the signed-in user owns under k2.dev. */
 export interface K2Subdomain {
@@ -250,7 +254,7 @@ export async function signIn(email: string, password: string): Promise<K2Session
   const res = await fetch(`${base}/auth/v1/token?grant_type=password`, {
     method: 'POST',
     headers: {
-      apikey: SUPABASE_ANON_KEY,
+      ...anonKeyHeader(),
       'Content-Type': 'application/json',
     },
     body: JSON.stringify({ email, password }),
@@ -272,7 +276,7 @@ export async function refreshSession(refreshToken: string): Promise<K2Session> {
   const res = await fetch(`${base}/auth/v1/token?grant_type=refresh_token`, {
     method: 'POST',
     headers: {
-      apikey: SUPABASE_ANON_KEY,
+      ...anonKeyHeader(),
       'Content-Type': 'application/json',
     },
     body: JSON.stringify({ refresh_token: refreshToken }),
@@ -297,7 +301,7 @@ export async function supabaseRestGet(pathAndQuery: string, accessToken: string)
   return fetch(`${await accountDbBase()}/rest/v1/${pathAndQuery}`, {
     method: 'GET',
     headers: {
-      apikey: SUPABASE_ANON_KEY,
+      ...anonKeyHeader(),
       Authorization: `Bearer ${accessToken}`,
     },
   })
@@ -311,7 +315,7 @@ export async function listSubdomains(accessToken: string): Promise<K2Subdomain[]
     {
       method: 'GET',
       headers: {
-        apikey: SUPABASE_ANON_KEY,
+        ...anonKeyHeader(),
         Authorization: `Bearer ${accessToken}`,
       },
     },
@@ -347,7 +351,7 @@ export async function claimSubdomain(
   const res = await fetch(`${base}/rest/v1/rpc/claim_subdomain`, {
     method: 'POST',
     headers: {
-      apikey: SUPABASE_ANON_KEY,
+      ...anonKeyHeader(),
       Authorization: `Bearer ${accessToken}`,
       'Content-Type': 'application/json',
     },
@@ -377,7 +381,7 @@ export async function releaseSubdomain(
   const res = await fetch(`${await accountDbBase()}/rest/v1/rpc/release_subdomain`, {
     method: 'POST',
     headers: {
-      apikey: SUPABASE_ANON_KEY,
+      ...anonKeyHeader(),
       Authorization: `Bearer ${accessToken}`,
       'Content-Type': 'application/json',
     },
@@ -407,7 +411,7 @@ export async function signOut(accessToken: string): Promise<void> {
     await fetch(`${await accountDbBase()}/auth/v1/logout`, {
       method: 'POST',
       headers: {
-        apikey: SUPABASE_ANON_KEY,
+        ...anonKeyHeader(),
         Authorization: `Bearer ${accessToken}`,
       },
     })

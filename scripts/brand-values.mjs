@@ -394,7 +394,28 @@ export function readBrand(dir) {
   if (home !== null && typeof home !== 'string') fail(file, 'machine.home must be a string')
   const { appZone, nameservers, edgeKeys, appUpdates } = hostFields(file, doc, base)
   const accountDb = accountDbField(file, doc, base, ours)
-  return { file, id, ours, product, cli, aliases, noBash, company, lockup, site, supportEmail, contactEmail, repo, pkg, update, home, appZone, nameservers, edgeKeys, appUpdates, accountDb }
+  const accountDbAnonKey = anonKeyField(file, doc, base, ours)
+  return { file, id, ours, product, cli, aliases, noBash, company, lockup, site, supportEmail, contactEmail, repo, pkg, update, home, appZone, nameservers, edgeKeys, appUpdates, accountDb, accountDbAnonKey }
+}
+
+/** control.account_db_anon_key: the account server's public anon key, or
+ *  null. Our brands take the default brand's when they leave it out; a brand
+ *  that isn't ours names its own or none, never the default brand's
+ *  (crates/k2-brand and scripts/brand/lint.py refuse ours there too). */
+function anonKeyField(file, doc, base, ours) {
+  const control = doc.tables.control ?? {}
+  if (!('account_db_anon_key' in control)) {
+    if (!base) fail(file, 'control.account_db_anon_key is missing; the default brand file spells every field')
+    return ours ? base.accountDbAnonKey : null
+  }
+  const v = control.account_db_anon_key
+  if (typeof v !== 'string' || v.length > 4096 || !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(v)) {
+    fail(file, 'control.account_db_anon_key must be an anon key: a JWT, three base64url parts joined by dots (leave it out for none)')
+  }
+  if (base && !ours && v === base.accountDbAnonKey) {
+    fail(file, "control.account_db_anon_key is the default brand's own anon key: a brand that isn't ours names its own, or none")
+  }
+  return v
 }
 
 /** An https origin: https://<domain>[:<port>], nothing after it. */
@@ -569,6 +590,9 @@ export function rendererModule(brand) {
     '/** The account database bases: the first is the default account server.',
     ' *  Empty: this build has none. */',
     `export const ACCOUNT_DB: readonly string[] = [${brand.accountDb.map(q).join(', ')}]`,
+    '',
+    '/** Their public anon key, sent as apikey. null: no apikey is sent. */',
+    `export const ACCOUNT_DB_ANON_KEY: string | null = ${brand.accountDbAnonKey === null ? 'null' : q(brand.accountDbAnonKey)}`,
     '',
   ].join('\n')
 }

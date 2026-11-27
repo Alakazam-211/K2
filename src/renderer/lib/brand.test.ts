@@ -25,8 +25,8 @@ import {
   resetReportedBrandForTests,
 } from './brand'
 import * as generated from './brand.generated'
-import { ACCOUNT_DB } from './brand'
-import { DEFAULT_ACCOUNT_DB_URL } from '@/components/Settings/lib/k2-account'
+import { ACCOUNT_DB, ACCOUNT_DB_ANON_KEY } from './brand'
+import { DEFAULT_ACCOUNT_DB_URL, anonKeyHeader } from '@/components/Settings/lib/k2-account'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const RUST = readFileSync(join(HERE, '../../../crates/k2-client/src/brand.rs'), 'utf8')
@@ -166,6 +166,11 @@ describe('the renderer brand module', () => {
     expect(ACCOUNT_DB[0]).toBe('https://ttgcalfrzzgkxnfepkiu.supabase.co')
     expect(DEFAULT_ACCOUNT_DB_URL).toBe('https://ttgcalfrzzgkxnfepkiu.supabase.co')
     expect(generated.ACCOUNT_DB).toBe(ACCOUNT_DB)
+    // And k2-account.ts's SUPABASE_ANON_KEY literal.
+    expect(ACCOUNT_DB_ANON_KEY).toBe(
+      'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InR0Z2NhbGZyenpna3huZmVwa2l1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODA1MDIyMzksImV4cCI6MjA5NjA3ODIzOX0.L28xgtYkPEj5eCNDGO5Zf5xxhdKQLxKD8c1CJRHNqI8',
+    )
+    expect(anonKeyHeader()).toEqual({ apikey: ACCOUNT_DB_ANON_KEY })
   })
 
   it('spells the values out, so a change here is seen', () => {

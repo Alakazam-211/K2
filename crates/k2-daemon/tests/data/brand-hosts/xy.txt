@@ -29,3 +29,4 @@ core.federation.dial.resolve_peer_base_url(alex.k2.dev, "")	https://alex.k2.dev
 core.tunnel.names.TENANT_ZONE	box.desk.example.invalid
 core.tunnel.zone_certs.needs_platform_cert_in(off, no list)	false
 core.tunnel.cert_broker.legacy_cert_refusal()	this build's servers have no platform name: their names and certificates come from the control plane's names list, never the legacy tunnel certificate
+core.edge_attest.claim_keys() kids	xy-claim-test

@@ -100,6 +100,15 @@ fn dump() -> String {
             "core.tunnel.cert_broker.legacy_cert_refusal()".into(),
             opt(k2_core::tunnel::cert_broker::legacy_cert_refusal()),
         ),
+        ("core.edge_attest.claim_keys() kids".into(), {
+            let mut kids: Vec<String> = k2_core::edge_attest::claim_keys().into_keys().collect();
+            kids.sort();
+            if kids.is_empty() {
+                "(none)".to_string()
+            } else {
+                kids.join(",")
+            }
+        }),
     ]);
     let mut out = String::new();
     for (name, value) in rows {

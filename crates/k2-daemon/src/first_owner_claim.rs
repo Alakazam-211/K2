@@ -18,7 +18,7 @@
 //! made:
 //!
 //! 0. **Our own brand and the hosted-claim marker.** A build of another
-//!    brand answers a plain 404 whatever its files say. The marker is a
+//!    brand never takes this door: it has its own (below). The marker is a
 //!    file the provisioner writes as root, [`MARKER_PATH`], root-owned,
 //!    mode 0600, in a root-owned folder no group or other may write: the
 //!    daemon only looks at it (it can't read, change or remove it), and a
@@ -60,6 +60,34 @@
 //! One claim at a time (a process lock around the check and the write).
 //! Every attempt is audited (`first-owner-claim`, with the k2.dev account
 //! the dashboard names); the password never is.
+//!
+//! **A brand that isn't ours** has its own door ([`admit_partner`]): the
+//! claim comes from the shared control plane, never from our dashboard.
+//! Every one of these must hold, in this order, or the answer is the same
+//! plain 404 (audited with its reason):
+//!
+//! 1. The tunnel only. 2. POST only. 3. The same hosted-claim marker.
+//! 4. The brand has claim keys (`control.claim_keys`,
+//!    [`k2_core::edge_attest::claim_keys`]): none, no door
+//!    (`no_claim_keys`).
+//! 5. The box's own name from the control plane: an active names list
+//!    whose primary zone is the brand's box zone (`wrong_zone`), whose
+//!    primary name is one label under it, and that label is the tunnel's
+//!    subdomain (`wrong_label`). No list: no claim (`no_names`), never a
+//!    fallback to the subdomain alone.
+//! 6. The signature by one of the brand's claim keys only: never our
+//!    dashboard's or app keys, never the brand's own sign-in edge key,
+//!    never `~/.k2/edge-keys.json` (`bad_attest:<reason>`).
+//! 7. The zone, signed: the v1 message binds the label only, so the body
+//!    (under the signature's body hash) names the box in full: `box`, a
+//!    JSON string equal byte for byte to the held primary name. Missing,
+//!    not a string, different, or any key given twice: `wrong_box`. A v2
+//!    header that signs the full name replaces this field, and v1 claims
+//!    stop then ([`ZONE_BINDING`]).
+//! 8. No ops login: `opsUsername` is refused (`ops_not_offered`).
+//! 9. Then the claim itself, as for ours ([`handle`]): one at a time,
+//!    never claimed before (the burn record), no owner login at all, a new
+//!    username, the password policy, and the marker removed.
 
 use std::sync::Mutex;
 
@@ -80,7 +108,7 @@ struct ClaimReq {
     password: String,
     /// The k2.dev account the dashboard signed this for (audit only; the
     /// signature is what vouches for it).
-    #[serde(default, rename = "k2Account")]
+    #[serde(default, rename = "k2Account", alias = "account")]
     k2_account: Option<String>,
     /// The website-management login (k2.dev's `k2cloud`), made an owner in
     /// the same claim with a password this server makes and returns.
@@ -188,10 +216,131 @@ impl Opener {
     }
 }
 
+/// What a partner's door reads on this box: the brand's claim keys, the
+/// held names list and the tunnel's subdomain.
+pub struct PartnerDoor {
+    pub keys: std::collections::HashMap<String, [u8; 32]>,
+    pub names: Option<k2_core::tunnel::names::Names>,
+    pub subdomain: String,
+}
+
+impl PartnerDoor {
+    /// This build and this box, now: the stored names list is loaded for
+    /// the tunnel's token first.
+    pub fn here() -> Self {
+        let cfg = k2_core::tunnel::config::load().unwrap_or_default();
+        k2_core::tunnel::zone_certs::sync_names(&cfg);
+        PartnerDoor {
+            keys: k2_core::edge_attest::claim_keys(),
+            names: k2_core::tunnel::names::current(),
+            subdomain: cfg.subdomain.trim().to_ascii_lowercase(),
+        }
+    }
+}
+
+/// How a partner's claim binds the box's zone: the signed body's `box`
+/// field, while edge signatures are v1 (they bind the label only). When a
+/// v2 header that signs the full name lands, it replaces this, and v1
+/// claims stop (its test fails until then is decided).
+pub const ZONE_BINDING: &str = "v1 header + signed body box";
+
+/// The field of a partner's claim body that names the box in full.
+pub const BOX_FIELD: &str = "box";
+
+/// The claim body's top-level object, every key once. `None`: not a JSON
+/// object, or a key given twice (a body that says `box` twice says
+/// nothing for sure).
+pub fn object_once(body: &[u8]) -> Option<serde_json::Map<String, serde_json::Value>> {
+    struct Once(Option<serde_json::Map<String, serde_json::Value>>);
+    impl<'de> serde::Deserialize<'de> for Once {
+        fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+            struct V;
+            impl<'de> serde::de::Visitor<'de> for V {
+                type Value = Once;
+                fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                    f.write_str("a JSON object")
+                }
+                fn visit_map<A: serde::de::MapAccess<'de>>(self, mut m: A) -> Result<Once, A::Error> {
+                    let mut out = serde_json::Map::new();
+                    while let Some((k, v)) = m.next_entry::<String, serde_json::Value>()? {
+                        if out.contains_key(&k) {
+                            return Ok(Once(None));
+                        }
+                        out.insert(k, v);
+                    }
+                    Ok(Once(Some(out)))
+                }
+            }
+            d.deserialize_map(V)
+        }
+    }
+    serde_json::from_slice::<Once>(body).ok().and_then(|o| o.0)
+}
+
+/// A single DNS label in lower case: 1 to 63 of a-z, 0-9 and `-`, not
+/// starting or ending with `-`.
+fn one_label(l: &str) -> bool {
+    (1..=63).contains(&l.len())
+        && !l.starts_with('-')
+        && !l.ends_with('-')
+        && l.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
+/// The partner door's own check (steps 1 to 8 in the module comment) with
+/// the marker, the claim keys, the names, the subdomain and the brand's box
+/// zone given. `Err` carries the audit reason; the wire answer is always
+/// the same plain 404.
+#[allow(clippy::too_many_arguments)]
+pub fn admit_partner(
+    ingress: Ingress,
+    is_post: bool,
+    marker: Result<(), &'static str>,
+    door: &PartnerDoor,
+    box_zone: &str,
+    header: Option<&str>,
+    path: &str,
+    body: &[u8],
+    now: i64,
+) -> Result<k2_core::edge_attest::Attestation, String> {
+    match ingress {
+        Ingress::Tunnel { .. } => {}
+        Ingress::Loopback | Ingress::Lan | Ingress::App => return Err("off_tunnel".to_string()),
+    }
+    if !is_post {
+        return Err("not_post".to_string());
+    }
+    marker.map_err(str::to_string)?;
+    if door.keys.is_empty() {
+        return Err("no_claim_keys".to_string());
+    }
+    let names = door.names.as_ref().ok_or("no_names")?;
+    if names.primary_zone != box_zone {
+        return Err("wrong_zone".to_string());
+    }
+    let fqdn = names.primary().fqdn.as_str();
+    let label = fqdn
+        .strip_suffix(box_zone)
+        .and_then(|l| l.strip_suffix('.'))
+        .filter(|l| one_label(l) && *l == door.subdomain)
+        .ok_or("wrong_label")?;
+    let att = k2_core::edge_attest::verify_with_keys(header, "POST", path, body, label, now, &door.keys)
+        .map_err(|e| format!("bad_attest:{}", e.reason()))?;
+    let obj = object_once(body).ok_or("wrong_box")?;
+    match obj.get(BOX_FIELD) {
+        Some(serde_json::Value::String(b)) if b.as_bytes() == fqdn.as_bytes() => {}
+        _ => return Err("wrong_box".to_string()),
+    }
+    if obj.contains_key("opsUsername") {
+        return Err("ops_not_offered".to_string());
+    }
+    Ok(att)
+}
+
 /// The door's own check, before the claim is read: the tunnel, a POST, our
 /// brand, the marker, and the dashboard's signature over (`path`, `body`,
-/// `expected_sub`). `Err` carries the audit reason; the wire answer is
-/// always the same plain 404.
+/// `expected_sub`). A brand that isn't ours goes through its own door
+/// ([`admit_partner`], with this box's [`PartnerDoor`]). `Err` carries the
+/// audit reason; the wire answer is always the same plain 404.
 #[allow(clippy::too_many_arguments)]
 pub fn admit(
     ingress: Ingress,
@@ -211,7 +360,17 @@ pub fn admit(
         return Err("not_post".to_string());
     }
     if !opener.ours {
-        return Err("not_our_brand".to_string());
+        return admit_partner(
+            ingress,
+            is_post,
+            opener.marker,
+            &PartnerDoor::here(),
+            k2_core::hosts::PRIMARY_ZONE,
+            header,
+            path,
+            body,
+            now,
+        );
     }
     opener.marker.map_err(str::to_string)?;
     k2_core::edge_attest::verify_dashboard(header, "POST", path, body, expected_sub, now).map_err(|e| format!("bad_attest:{}", e.reason()))
@@ -472,3 +631,7 @@ pub fn handle_with(body: &[u8], ingress: &str, after: &AfterClaim<'_>) -> CliRes
 #[cfg(test)]
 #[path = "first_owner_claim_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "first_owner_claim_partner_tests.rs"]
+mod partner_tests;

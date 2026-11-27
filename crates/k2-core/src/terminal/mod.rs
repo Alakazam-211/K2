@@ -98,9 +98,9 @@ pub use daemon_pty::{
 };
 
 pub use sandbox::{
-    build_worker_invocation, FailClosed, Microvm, Passthrough, SandboxBackend,
+    build_worker_request, FailClosed, Microvm, Passthrough, SandboxBackend,
     SandboxSpec, ShellSpec, SpawnRequest, SpawnedChild, VmCaps,
-    WorkerInvocation, WORKER_PROGRAM,
+    WorkerMirror, WorkerRequest, WORKER_PROGRAM,
 };
 
 /// Re-export alacritty's `Dimensions` trait so daemon + Tauri

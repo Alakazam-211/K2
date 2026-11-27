@@ -34,7 +34,7 @@ sim-live-android = ["test-util"]
 
 # Session-sandboxing P2a/P2b — gates the libkrun microVM backend body in
 # `terminal::sandbox`. Default OFF: the seam scaffolding (SandboxBackend,
-# SpawnRequest, SandboxSpec::Microvm, FailClosed, build_worker_invocation)
+# SpawnRequest, SandboxSpec::Microvm, FailClosed, build_worker_request)
 # always compiles, but the real microVM `spawn` path (P2b, Linux-only) is only
 # reachable on a Linux build with this feature ON. On a default build,
 # `SandboxSpec::Microvm` resolves to the fail-closed backend — never a silent
@@ -81,6 +81,9 @@ time = { version = "0.3", features = ["std"] }
 rusqlite = { version = "0.41", features = ["bundled", "hooks", "trace"] }
 
 [dependencies]
+# The microVM worker's launch request (`k2_root_proto::vmm`): the format the
+# daemon writes and the setuid worker reads. A leaf crate already in the tree.
+k2-root-proto = { path = "../k2-root-proto" }
 # The thin client's half (paths, process bootstrap, launchd + bundle
 # layout, keychain account session, perf, …). Re-exported at the old
 # `k2_core::<module>` paths; see crates/k2-client/src/lib.rs.

@@ -384,11 +384,11 @@ pub struct DaemonPtyConfig {
     /// (instead of the shared `k2cell`). `None` for EVERY non-microVM spawn
     /// (Passthrough ignores it) → default-OFF parity. The daemon's spawn door
     /// allocates it from [`crate::cell_uid_pool`](the `k2-daemon` allocator) and
-    /// stamps it here; [`crate::terminal::sandbox::build_worker_invocation`]
-    /// emits it as `--cell-uid <n>` so the worker drops to THIS uid.
+    /// stamps it here; [`crate::terminal::sandbox::build_worker_request`]
+    /// puts it in the launch request so the worker drops to THIS uid.
     pub cell_uid: Option<u32>,
     /// Sandbox v2 — the WORKSPACE-SCOPED **MIRROR** mount spec, threaded from the
-    /// daemon's policy-resolver to `build_worker_invocation`. `Some` ONLY for a
+    /// daemon's policy-resolver to `build_worker_request`. `Some` ONLY for a
     /// workspace-scoped API session; `None` for every other spawn (default-OFF
     /// parity). When `Some`, [`DaemonPtySession::spawn`] sets the terminal
     /// [`SpawnRequest::workspace_root`] to `None` (the mirror spec supersedes the
@@ -1155,7 +1155,7 @@ impl DaemonPtySession {
             // Sandbox v2 (PRD §B): a workspace-scoped overlay session carries its
             // RW mount in `overlay` (RO base + persistent upper/work), so the
             // legacy single-dir RW `workspace_root` is suppressed — the two must
-            // never both appear (see `build_worker_invocation`). Every other
+            // never both appear (see `build_worker_request`). Every other
             // spawn keeps the historical `workspace_root = cwd` behavior.
             workspace_root: if cfg.overlay.is_some() {
                 None

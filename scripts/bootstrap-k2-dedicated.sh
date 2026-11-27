@@ -47,8 +47,9 @@
 # Layout facts this script encodes (from the validated reference box):
 #   - worker MUST live NEXT TO the daemon binary (k2-core sandbox.rs
 #     resolve_worker_path = current_exe sibling) → <k2 home>/.local/bin/.
-#   - worker MUST be setuid-root (chown root:root && chmod u+s) — it builds
-#     the jail then drops to the per-session uid.
+#   - worker MUST be setuid-root, runnable by the daemon's group only
+#     (root:<daemon group> 4750); it builds the jail then drops to the
+#     per-session uid.
 #   - daemon needs ONLY CAP_CHOWN + CAP_NET_ADMIN (AmbientCapabilities),
 #     NoNewPrivileges=false (else the setuid worker can't elevate), and
 #     SupplementaryGroups=kvm.
@@ -247,14 +248,43 @@ else
 	mv "${K2_GUEST_BASE}.new" "$K2_GUEST_BASE"
 	rm -rf "${K2_GUEST_BASE}.old"
 fi
+# The worker takes the guest image's path from a root-owned settings file,
+# never from its caller's environment, and opens it only when every folder
+# on the path is root's and not group/other-writable.
+case "$K2_GUEST_BASE" in
+	/*) ;;
+	*) die "K2_GUEST_BASE must be an absolute path (got $K2_GUEST_BASE)" ;;
+esac
+printf '%s' "$K2_GUEST_BASE" | grep -Eq '^(/[A-Za-z0-9._-]+)+$' \
+	|| die "K2_GUEST_BASE may hold only letters, digits, '.', '_', '-' and '/' (got $K2_GUEST_BASE)"
+chown root:root "$K2_GUEST_BASE"
+chmod go-w "$K2_GUEST_BASE"
+WORKER_CONF="/etc/k2-vmm-worker.toml"
+printf 'guest_base = "%s"\n' "$K2_GUEST_BASE" > "${WORKER_CONF}.new"
+chown root:root "${WORKER_CONF}.new"
+chmod 0644 "${WORKER_CONF}.new"
+mv -f "${WORKER_CONF}.new" "$WORKER_CONF"
 
 # ── 6. k2-vmm-worker → NEXT TO the daemon binary, setuid-root ────────
 # BIN_DIR belongs to the daemon user, so root never chowns or setuids a
 # file that is already there (it may not be the worker any more). Every
 # run extracts the worker from the sha-verified artifact into a root-only
-# staging directory on the same filesystem, sets root:root 4755 THERE,
-# then renames it into place (atomic; replacing it later strips the bit).
+# staging directory on the same filesystem, sets root:<the daemon user's
+# group> 4750 THERE, then renames it into place (atomic; replacing it
+# later strips the bit). Only that group may run it, so the group must be
+# the daemon user's alone: no other member, and no other user with it as
+# their primary group.
 WORKER_DST="$BIN_DIR/k2-vmm-worker"
+WORKER_GROUP="$(id -gn "$K2_RUN_USER")" || die "no primary group for $K2_RUN_USER"
+WORKER_GID="$(getent group "$WORKER_GROUP" | cut -d: -f3 || true)"
+{ [ -n "$WORKER_GID" ] && [ "$WORKER_GID" != "0" ]; } \
+	|| die "the daemon user's group $WORKER_GROUP must exist and not be gid 0"
+WORKER_GROUP_OTHERS="$(
+	getent group "$WORKER_GROUP" | cut -d: -f4 | tr ',' '\n' | grep -vx -e '' -e "$K2_RUN_USER" || true
+	getent passwd | awk -F: -v g="$WORKER_GID" -v u="$K2_RUN_USER" '$4 == g && $1 != u { print $1 }'
+)"
+[ -z "$WORKER_GROUP_OTHERS" ] \
+	|| die "group $WORKER_GROUP runs the setuid k2-vmm-worker, but it is not ${K2_RUN_USER}'s alone (also: $(printf '%s' "$WORKER_GROUP_OTHERS" | tr '\n' ' ')); give $K2_RUN_USER a group of its own"
 fetch_asset "$WORKER_TAR"
 STAGE_PARENT="$(dirname "$K2_HOME")"
 [ "$(stat -c '%u' "$STAGE_PARENT")" = "0" ] \
@@ -269,8 +299,8 @@ log "installing k2-vmm-worker at $WORKER_DST"
 zstd -dcq "$DL/$WORKER_TAR" | tar --no-same-owner -xf - -C "$WORKER_STAGE" k2-vmm-worker
 [ -f "$WORKER_STAGE/k2-vmm-worker" ] && [ ! -L "$WORKER_STAGE/k2-vmm-worker" ] \
 	|| die "worker artifact did not contain a regular k2-vmm-worker file"
-chown root:root "$WORKER_STAGE/k2-vmm-worker"
-chmod 4755 "$WORKER_STAGE/k2-vmm-worker"   # -rwsr-xr-x
+chown "root:$WORKER_GROUP" "$WORKER_STAGE/k2-vmm-worker"
+chmod 4750 "$WORKER_STAGE/k2-vmm-worker"   # -rwsr-x---: the daemon's group only
 mv -fT "$WORKER_STAGE/k2-vmm-worker" "$WORKER_DST"
 rmdir "$WORKER_STAGE"
 rm -f "$BIN_DIR/.k2-vmm-worker.sha"   # leftover stamp; no longer trusted
@@ -317,7 +347,6 @@ Environment=K2_API=1
 Environment=K2_SANDBOX=1
 ${SANDBOX_API_LINE}
 Environment=K2_HOOK_SCOPED=1
-Environment=K2_SANDBOX_GUEST_BASE=${K2_GUEST_BASE}
 Environment=RUST_LOG=info
 # The daemon's spawn door does two privileged per-session ops: chown the
 # ephemeral workspace to the cell uid (CAP_CHOWN, in-process) and install the
@@ -406,8 +435,11 @@ check "/dev/kvm present (char device)" "$OK"
 OK=0; { ldconfig -p | grep -q libkrun.so && ldconfig -p | grep -q libkrunfw.so; } || OK=1
 check "libkrun + libkrunfw visible to ldconfig" "$OK"
 
-OK=0; { [ -u "$WORKER_DST" ] && [ "$(stat -c '%U' "$WORKER_DST")" = "root" ]; } || OK=1
-check "k2-vmm-worker setuid-root next to the daemon ($WORKER_DST)" "$OK"
+OK=0; { [ -u "$WORKER_DST" ] && [ "$(stat -c '%U:%G %a' "$WORKER_DST")" = "root:$WORKER_GROUP 4750" ]; } || OK=1
+check "k2-vmm-worker setuid-root, $WORKER_GROUP only (4750), next to the daemon ($WORKER_DST)" "$OK"
+
+OK=0; [ "$(stat -c '%U:%G %a' /etc/k2-vmm-worker.toml 2>/dev/null)" = "root:root 644" ] || OK=1
+check "/etc/k2-vmm-worker.toml root:root 0644 (the guest image path)" "$OK"
 
 OK=0; getcap /usr/sbin/nft 2>/dev/null | grep -q "cap_net_admin.*ei" || OK=1
 check "nft carries cap_net_admin+ei" "$OK"

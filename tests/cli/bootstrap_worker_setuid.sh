@@ -5,8 +5,14 @@
 # there; it extracts the verified artifact into a root-only staging dir on the
 # same filesystem, sets the bits there and renames into place.
 #
+# The worker is root:<the daemon user's group> 4750, so the step refuses a
+# group that isn't the daemon user's alone.
+#
 # The step is cut out of the script and run alone with PATH shims (stat,
-# find, chown, zstd, mv) against a temp tree. No root, no network.
+# find, chown, chmod, zstd, mv, id, getent) against a temp tree. No root, no
+# network. The chmod shim logs the mode the step asks for and applies it
+# without the setuid bit, so the test also runs where setting one is refused
+# (a compute job's sandbox); the logged mode is what is checked.
 # Run with: bash tests/cli/bootstrap_worker_setuid.sh
 set -euo pipefail
 
@@ -35,6 +41,11 @@ if grep -Ev '^[[:space:]]*#' "$BOOT" | grep -q '/tmp/k2-provision'; then
 	fail "bootstrap runs the provisioner from a fixed /tmp name"
 fi
 ok "no fixed /tmp provisioner path"
+if <<<"$CODE" grep -q '4755'; then
+	fail "step 6 still makes the worker runnable by everyone (4755)"
+fi
+<<<"$CODE" grep -q 'chmod 4750 ' || fail "step 6 must set 4750"
+ok "the worker is 4750, never 4755"
 
 WORK="$(mktemp -d -t k2-bootstrap-worker-XXXXXX)"
 trap 'rm -rf "$WORK"' EXIT
@@ -42,6 +53,7 @@ SHIMS="$WORK/shims"
 mkdir -p "$SHIMS"
 REAL_STAT="$(command -v stat)"
 REAL_MV="$(command -v mv)"
+REAL_CHMOD="$(command -v chmod)"
 mode_of() { "$REAL_STAT" -c '%a' "$1" 2>/dev/null || "$REAL_STAT" -f '%Mp%Lp' "$1"; }
 
 cat >"$SHIMS/stat" <<SH
@@ -66,6 +78,14 @@ cat >"$SHIMS/chown" <<SH
 #!/bin/sh
 echo "\$*" >>"$WORK/chown.log"
 SH
+cat >"$SHIMS/chmod" <<SH
+#!/bin/sh
+# chmod <4-digit mode> <path>: log it, apply the low three digits.
+case "\$1" in
+	[0-7][0-7][0-7][0-7]) echo "\$1 \$2" >>"$WORK/chmod.log"; exec "$REAL_CHMOD" "\$(printf '%s' "\$1" | cut -c2-)" "\$2" ;;
+esac
+exec "$REAL_CHMOD" "\$@"
+SH
 cat >"$SHIMS/zstd" <<'SH'
 #!/bin/sh
 # zstd -dcq <file>: the test artifact is a plain tar.
@@ -80,6 +100,21 @@ if [ "\$1" = "-fT" ]; then
 	exec "$REAL_MV" -f "\$2" "\$3"
 fi
 exec "$REAL_MV" "\$@"
+SH
+cat >"$SHIMS/id" <<'SH'
+#!/bin/sh
+# id -gn <user>: the user's primary group.
+[ "$1" = "-gn" ] && { echo "${SHIM_GROUP:-k2}"; exit 0; }
+exit 1
+SH
+cat >"$SHIMS/getent" <<'SH'
+#!/bin/sh
+# getent group <g> / getent passwd, from SHIM_GROUP_LINE / SHIM_PASSWD.
+case "$1" in
+	group) printf '%s\n' "${SHIM_GROUP_LINE:-k2:x:1001:}" ;;
+	passwd) printf '%b' "${SHIM_PASSWD:-root:x:0:0::/root:/bin/sh\nk2:x:1001:1001::/home/k2:/bin/sh\n}" ;;
+	*) exit 2 ;;
+esac
 SH
 chmod +x "$SHIMS"/*
 
@@ -109,7 +144,7 @@ new_box() {
 
 run_step() {
 	set +e
-	out="$(PATH="$SHIMS:$PATH" WORK="$WORK" K2_HOME="$K2_HOME_T" BIN_DIR="$BIN" \
+	out="$(PATH="$SHIMS:$PATH" WORK="$WORK" K2_HOME="$K2_HOME_T" BIN_DIR="$BIN" K2_RUN_USER=k2 \
 		DL="$ART" WORKER_TAR="k2-vmm-worker-v1-amd64.tar.zst" bash "$STEP" 2>&1)"
 	rc=$?
 	set -e
@@ -119,17 +154,19 @@ echo "== a planted file + matching stamp is replaced, never chowned in place =="
 new_box box1
 printf 'attacker-binary' >"$BIN/k2-vmm-worker"
 printf 'whatever' >"$BIN/.k2-vmm-worker.sha"
-rm -f "$WORK/chown.log"
+rm -f "$WORK/chown.log" "$WORK/chmod.log"
 run_step
 [ "$rc" -eq 0 ] || fail "step exit $rc: $out"
 cmp -s "$ART/src/k2-vmm-worker" "$BIN/k2-vmm-worker" || fail "worker bytes are not the artifact's"
 ok "worker is the verified artifact, not the planted file"
-[ "$(mode_of "$BIN/k2-vmm-worker")" = "4755" ] || fail "mode $(mode_of "$BIN/k2-vmm-worker")"
-ok "worker mode 4755"
-grep -q 'root:root' "$WORK/chown.log" || fail "chown root:root never ran"
+grep -q "^4750 $BOX/home/.k2-vmm-worker\..*/k2-vmm-worker\$" "$WORK/chmod.log" || fail "chmod 4750 on the staged worker never ran: $(cat "$WORK/chmod.log")"
+if grep -q '^4755 ' "$WORK/chmod.log"; then fail "the worker was made 4755: $(cat "$WORK/chmod.log")"; fi
+[ "$(mode_of "$BIN/k2-vmm-worker")" = "750" ] || fail "mode $(mode_of "$BIN/k2-vmm-worker")"
+ok "worker mode 4750 (asked for on the staged file; 750 applied by the shim)"
+grep -q 'root:k2 ' "$WORK/chown.log" || fail "chown root:k2 never ran: $(cat "$WORK/chown.log")"
 if grep -q "$BIN/k2-vmm-worker" "$WORK/chown.log"; then fail "chowned the in-place path: $(cat "$WORK/chown.log")"; fi
 grep -q "$BOX/home/.k2-vmm-worker." "$WORK/chown.log" || fail "chown must target the staging dir: $(cat "$WORK/chown.log")"
-ok "root:root is set in the root-only staging dir, not in the daemon user's dir"
+ok "root:k2 is set in the root-only staging dir, not in the daemon user's dir"
 [ ! -e "$BIN/.k2-vmm-worker.sha" ] || fail "stamp left behind"
 [ -z "$(ls -A "$BOX/home" | grep -v '^k2$' || true)" ] || fail "staging dir left behind: $(ls -A "$BOX/home")"
 ok "stamp removed, no staging dir left"
@@ -165,6 +202,27 @@ run_step
 [ "$rc" -ne 0 ] || fail "directory at the worker path must fail: $out"
 [ -z "$(ls -A "$BIN/k2-vmm-worker")" ] || fail "worker moved into the planted directory"
 ok "a directory planted at the worker path is not followed"
+
+echo "== the daemon's group must be the daemon user's alone =="
+new_box box5
+printf 'old-binary' >"$BIN/k2-vmm-worker"
+SHIM_GROUP_LINE="k2:x:1001:k2" run_step
+[ "$rc" -eq 0 ] || fail "the daemon user listed in its own group is fine: $out"
+ok "the daemon user itself in the member list is accepted"
+printf 'old-binary' >"$BIN/k2-vmm-worker"
+SHIM_GROUP_LINE="k2:x:1001:k2,zoe" run_step
+[ "$rc" -ne 0 ] || fail "another member must be refused: $out"
+<<<"$out" grep -q "not k2's alone (also: zoe)" || fail "message: $out"
+[ "$(cat "$BIN/k2-vmm-worker")" = "old-binary" ] || fail "a refusal must not touch the bin dir"
+ok "another member of the group is refused, naming them"
+SHIM_PASSWD='k2:x:1001:1001::/home/k2:/bin/sh\nacme:x:1002:1001::/home/acme:/bin/sh\n' run_step
+[ "$rc" -ne 0 ] || fail "another user with the group as primary must be refused: $out"
+<<<"$out" grep -q "not k2's alone (also: acme)" || fail "message: $out"
+ok "another user whose primary group it is, is refused"
+SHIM_GROUP=root SHIM_GROUP_LINE="root:x:0:" run_step
+[ "$rc" -ne 0 ] || fail "gid 0 must be refused: $out"
+<<<"$out" grep -q "must exist and not be gid 0" || fail "message: $out"
+ok "a gid 0 group is refused"
 
 echo ""
 echo "PASS: bootstrap worker setuid ($pass checks)"

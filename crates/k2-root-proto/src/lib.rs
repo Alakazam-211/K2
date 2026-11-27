@@ -82,6 +82,7 @@ pub mod sig;
 pub mod stalwart;
 pub mod templates;
 pub mod verbs;
+pub mod vmm;
 pub mod version;
 pub mod words;
 

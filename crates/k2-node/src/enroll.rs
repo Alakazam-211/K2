@@ -59,15 +59,24 @@ impl Credential {
     }
 }
 
+/// The host a ticket's controller answers at: a full host as given, or a
+/// bare label under this brand's box zone (`zones.label`), lowercase.
+pub fn ticket_host(controller_sub: &str) -> String {
+    let sub = controller_sub.to_ascii_lowercase();
+    if sub.contains('.') {
+        sub
+    } else {
+        format!("{sub}.{}", k2_brand::zones::LABEL)
+    }
+}
+
 /// A ticket names its controller by subdomain; the URL we dial must be
 /// exactly that host over https (web TLS proves the host; there is no
 /// fingerprint prefix on this path).
 pub fn ticket_url_ok(url: &str, controller_sub: &str) -> bool {
     let Some(rest) = url.trim_end_matches('/').strip_prefix("https://") else { return false };
     let host = rest.split(['/', ':']).next().unwrap_or("").to_ascii_lowercase();
-    let sub = controller_sub.to_ascii_lowercase();
-    let want = if sub.contains('.') { sub } else { format!("{sub}.k2.dev") };
-    host == want && !rest.contains('@')
+    host == ticket_host(controller_sub) && !rest.contains('@')
 }
 
 pub struct Enrolled {
@@ -133,8 +142,9 @@ where
             }
             if !ticket_url_ok(controller_base, &t.controller_sub) {
                 return Err(format!(
-                    "the ticket is for {}; dial https://{}.k2.dev (got {controller_base})",
-                    t.controller_sub, t.controller_sub
+                    "the ticket is for {}; dial https://{} (got {controller_base})",
+                    t.controller_sub,
+                    ticket_host(&t.controller_sub)
                 ));
             }
             Some(t.encode()?)

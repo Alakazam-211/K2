@@ -100,7 +100,7 @@ pub(crate) fn pending(who: &Who, pass: Option<&k2_core::skin::SkinPass>) -> CliR
 
 pub(crate) const CODE_PEOPLE_ONLY: &str = "cards_people_only";
 
-/// Only with the card tiers on (F10): off, these paths are unknown, as
+/// Only with the card tiers on: off, these paths are unknown, as
 /// before the tiers (the record itself is still written).
 pub(crate) fn is_route(path: &str) -> bool {
     ROUTES.contains(&path) && k2_core::permission::gate::tiers_on()

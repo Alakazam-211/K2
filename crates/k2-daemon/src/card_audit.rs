@@ -122,7 +122,7 @@ impl Approver {
     }
 
     /// An App user (guest): `app:<app>:<principal id>`, never a name
-    /// (the Steward's A1: App account deletion never meets the record).
+    /// (so deleting an App account never touches the record).
     pub(crate) fn guest(pass: &k2_core::skin::SkinPass) -> Self {
         let app = if pass.app.is_empty() { "host" } else { pass.app.as_str() };
         let principal = pass.principal_id.clone().unwrap_or_else(|| format!("pass:{}", pass.id));
@@ -253,7 +253,7 @@ pub(crate) fn base(event: &str, tier: &str, kind: &str, a: &Approver, params: Op
 
 /// The asker of a card on `workspace_id`'s Thread: an agent asks for its
 /// person, who is the server owner for every agent until each agent has
-/// its own recorded person (the Steward's S3).
+/// its own recorded person.
 pub(crate) fn asked_by_agent(row: &mut NewRow, workspace_id: &str) {
     row.asked_by_kind = "agent".into();
     row.asked_by_workspace_id = Some(workspace_id.to_string());
@@ -438,7 +438,7 @@ pub(crate) fn check_echo(params: &HashMap<String, String>, current: &str, doc: O
 }
 
 /// The 0-based index of `answer` among the options; None for a custom
-/// answer (which is never hashed or stored: the Steward's A4).
+/// answer (which is never hashed or stored).
 pub(crate) fn answer_index(c: &ChoiceBody, answer: &str) -> (Option<i64>, Option<String>) {
     match c.options.iter().position(|o| o.label == answer) {
         Some(i) => (Some(i as i64), Some(store::sha256_hex(answer.as_bytes()))),
@@ -505,7 +505,7 @@ pub(crate) fn switch_set_directly(caller: &crate::sidecar_routes::Caller, body: 
     let approver = match caller {
         crate::sidecar_routes::Caller::Owner => Approver::owner_token(),
         // A direct switch's login: `password` only when its bound session
-        // says how it signed in; else `unknown` (the Steward's review).
+        // says how it signed in; else `unknown`.
         crate::sidecar_routes::Caller::Login { username } => {
             let mut a = Approver::login(username);
             if bound_session().filter(|s| &s.username == username).is_none() {
@@ -553,7 +553,7 @@ pub(crate) fn switch_set_directly(caller: &crate::sidecar_routes::Caller, body: 
 }
 
 /// A signed approval's row. Signatures stay admin-gated in this build
-/// (`approve.request`, Rosson 2026-11-25), so `tier admin`. Ids and the
+/// (`approve.request`), so `tier admin`. Ids and the
 /// payload's hash only: never the payload or the signature record.
 pub(crate) fn signature_row(event: &str, r: &k2_core::approve_requests::ApprovalRequest, a: &Approver) -> NewRow {
     let via: HashMap<String, String> = r.answered_via.iter().map(|v| ("client".to_string(), v.clone())).collect();

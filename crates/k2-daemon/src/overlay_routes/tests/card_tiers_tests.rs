@@ -206,7 +206,7 @@ fn a_secret_answer_writes_a_provided_row_and_never_the_value() {
 #[test]
 fn sample_cards_live_in_the_agents_own_room_and_only_write_the_record() {
     let _home_lock = crate::test_support::lock_home();
-    // Off, the route is unknown (F10).
+    // Off, the route is unknown.
     let (handle0, project0) = room("tiersamoff");
     let off = post_json(crate::card_sample::ROUTE, &passport_params(&project0, &handle0), serde_json::json!({ "kind": "consent" }));
     assert_eq!(off.status, "404 Not Found", "{}", off.body);
@@ -372,11 +372,11 @@ fn direct_switch_changes_write_set_directly_then_revoked() {
 /// T-APP-4 and §5 (`--for`): a card for one App user is not another's
 /// (`canAnswer:false`, `not_for_you`, 403 `card_not_for_you`, no row); a
 /// room card is any App user's in the room; a login the agent may not ask
-/// is refused at the ask (the Steward's S5).
+/// is refused at the ask.
 #[test]
 fn a_card_for_one_person_is_answered_by_them_only() {
     let _home_lock = crate::test_support::lock_home();
-    // `--for` is a tier feature (F10): off, the ask is as before.
+    // `--for` is a tier feature.
     k2_core::permission::gate::set_tiers_switch(true);
     let handle = format!("tierfor{}", &uuid::Uuid::new_v4().to_string()[..8]);
     let (project_id, _) = seed(&handle);
@@ -421,27 +421,110 @@ fn a_card_for_one_person_is_answered_by_them_only() {
     assert_error_code(&r, "404 Not Found", "card_for_unknown");
 }
 
-/// F10: with the tiers off, `--for` is ignored (the ask is as before: no
-/// `for` on the card, anyone who could answer still can).
+/// With the tiers off, a card for one person is refused (409
+/// `card_tiers_off`), never posted for everyone: `k2 thread ask --for` and
+/// `k2 thread secret --person` alike, and nothing lands on the Thread.
+/// Bites: drop either refusal and that ask is a 200.
 #[test]
-fn for_is_ignored_with_the_tiers_off() {
+fn a_card_for_one_person_is_refused_with_the_tiers_off() {
     let _home_lock = crate::test_support::lock_home();
+    crate::vault::ensure_test_vault();
     let handle = format!("tierforoff{}", &uuid::Uuid::new_v4().to_string()[..8]);
     let (project_id, _) = seed(&handle);
     let conv = uuid::Uuid::new_v4().to_string();
     pin(&project_id, &conv);
+    let items = || overlay::read_thread_page(&conv, None, None, 50).expect("page").items.len();
+    let before = items();
     let r = post_json(
         "/cli/thread/ask",
         &passport_params(&project_id, &handle),
         serde_json::json!({ "addr": handle, "prompt": "Ready?", "options": "Yes;No", "for": "app:shop:p-guest-2" }),
     );
+    assert_error_code(&r, "409 Conflict", crate::card_for::CODE_TIERS_OFF);
+    assert!(json_body(&r)["error"]["hint"].as_str().expect("hint").contains("per-person cards need card tiers"), "{}", r.body);
+    let s = post_json(
+        "/cli/thread/secret",
+        &passport_params(&project_id, &handle),
+        serde_json::json!({ "addr": handle, "name": "OFF_TOKEN", "for": "api.example.com", "card_for": "app:shop:p-guest-2" }),
+    );
+    assert_error_code(&s, "409 Conflict", crate::card_for::CODE_TIERS_OFF);
+    assert_eq!(items(), before, "nothing posted");
+    // Without them, both ask as before.
+    let r = post_json("/cli/thread/ask", &passport_params(&project_id, &handle), serde_json::json!({ "addr": handle, "prompt": "Ready?", "options": "Yes;No" }));
     assert_eq!(r.status, "200 OK", "{}", r.body);
-    let id = json_body(&r)["id"].as_str().expect("id").to_string();
-    let doc = overlay::get_thread_doc(&conv, &id).expect("doc").expect("card");
-    assert_eq!(doc.choice.and_then(|c| c.card_for), None);
 }
 
-/// P2 (the Steward's review): a secret card for one App user is answerable
+/// A secret card for one LOGIN: the owner token, an Admin, another login
+/// and an App guest are each refused (403 `card_not_for_you`) and save
+/// nothing; that login answers. Bite: let any login match a person card.
+#[test]
+fn a_secret_card_for_one_login_is_theirs_only() {
+    let _home_lock = crate::test_support::lock_home();
+    crate::vault::ensure_test_vault();
+    k2_core::permission::gate::set_tiers_switch(true);
+    let handle = format!("tierseclog{}", &uuid::Uuid::new_v4().to_string()[..8]);
+    let (project_id, _) = seed(&handle);
+    let conv = uuid::Uuid::new_v4().to_string();
+    pin(&project_id, &conv);
+    let login = |name: &str, role: k2_core::connect_users::Role| {
+        k2_core::connect_users::add_user(name, "correct-horse-battery-staple-1").expect("add");
+        if role != k2_core::connect_users::Role::Member {
+            k2_core::connect_users::set_role(name, role).expect("role");
+        }
+        name.to_string()
+    };
+    let tag = &uuid::Uuid::new_v4().simple().to_string()[..6];
+    let x = login(&format!("x{tag}"), k2_core::connect_users::Role::Member);
+    let admin = login(&format!("adm{tag}"), k2_core::connect_users::Role::Admin);
+    let other = login(&format!("oth{tag}"), k2_core::connect_users::Role::Member);
+    // X allowed this agent to ask them.
+    {
+        let person = crate::approve::people::id_of_login(&x).or_else(|| k2_core::connect_users::user_uuid(&x).ok().flatten()).expect("x's id");
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        k2_core::approve_requests::set_rule(&conn, &person, &project_id, Some(k2_core::approve_requests::Rule::Allow), k2_core::overlay::now_secs()).expect("allow");
+    }
+    let asker = uuid::Uuid::new_v4().to_string();
+    crate::session_liveness::note_spawning(&asker);
+    let mut params = passport_params(&project_id, &handle);
+    params.insert("cell_session_id".into(), asker.clone());
+    let posted = post_json(
+        "/cli/thread/secret",
+        &params,
+        serde_json::json!({ "addr": handle, "name": "X_LOGIN_TOKEN", "for": "api.example.com", "card_for": x }),
+    );
+    assert_eq!(posted.status, "200 OK", "{}", posted.body);
+    let id = json_body(&posted)["id"].as_str().expect("id").to_string();
+    let doc = overlay::get_thread_doc(&conv, &id).expect("doc").expect("card");
+    assert_eq!(doc.secret.as_ref().and_then(|s| s.card_for.clone()).map(|f| f.kind), Some("person".to_string()));
+
+    let body = |v: &str| serde_json::json!({ "addr": handle, "id": id, "secret": v }).to_string();
+    let still_pending = || {
+        let d = overlay::get_thread_doc(&conv, &id).expect("doc").expect("card");
+        assert_eq!(d.secret.as_ref().map(|s| s.status.as_str()), Some("pending"), "nothing saved");
+        assert!(rows_for(&id).is_empty(), "no row");
+    };
+    let owner = post_json("/cli/thread/answer", &HashMap::new(), serde_json::json!({ "addr": handle, "id": id, "secret": "by-owner" }));
+    assert_error_code(&owner, "403 Forbidden", crate::card_for::CODE_NOT_FOR_YOU);
+    still_pending();
+    for who in [&admin, &other] {
+        let r = dispatch_post_as("/cli/thread/answer", &HashMap::new(), body("by-someone-else").as_bytes(), who);
+        assert_error_code(&r, "403 Forbidden", crate::card_for::CODE_NOT_FOR_YOU);
+        still_pending();
+    }
+    let guest = with_request_skin(Some(guest_pass(&project_id, "p-guest-z")), || {
+        post_json("/cli/thread/answer", &HashMap::new(), serde_json::json!({ "addr": handle, "id": id, "secret": "by-guest" }))
+    });
+    assert_error_code(&guest, "403 Forbidden", crate::card_for::CODE_NOT_FOR_YOU);
+    still_pending();
+    let ok = dispatch_post_as("/cli/thread/answer", &HashMap::new(), body("x-login-value").as_bytes(), &x);
+    assert_eq!(ok.status, "200 OK", "{}", ok.body);
+    let rows = rows_for(&id);
+    assert_eq!(rows.len(), 1);
+    assert_eq!((rows[0].data.asked_for_kind.as_deref(), rows[0].data.approver_kind.as_str()), (Some("login"), "login"));
+}
+
+/// A secret card for one App user is answerable
 /// by that App user only, and `cards.pending` lists it only to them. Bites:
 /// drop the answer check (the other App user's answer goes through), or
 /// drop the secret's `for` from `card_for_of` (the other App user sees it
@@ -500,8 +583,8 @@ fn a_secret_card_for_one_app_user_is_theirs_only() {
     );
 }
 
-/// T-AUD-6 on the secret and the K2 settings-card paths (the Steward's
-/// MUST 4): a mismatching `shownSha256` decides nothing and writes no row;
+/// T-AUD-6 on the secret and the K2 settings-card paths: a
+/// mismatching `shownSha256` decides nothing and writes no row;
 /// a matching one writes `shown_confirmed: 1`. Bites: drop the echo check
 /// on either path and the stale answer goes through.
 #[test]

@@ -1,5 +1,5 @@
-// Permission card tiers (prd-permission-card-tiers-v1 §8.2; K2 Design's
-// notes 1, 2 and 5): the rows Settings draws only while the server lists
+// Permission card tiers (prd-permission-card-tiers-v1 §8.2): the rows
+// Settings draws only while the server lists
 // `card-tiers-v1`.
 //
 //   - GeneralCardsServerRow: "Agents can ask their person", the first row of

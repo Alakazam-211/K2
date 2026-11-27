@@ -385,7 +385,7 @@ fn request_as(workspace_id: &str, session_id: &str, body: &Map<String, Value>, a
         );
     }
     // `chat.refresh-other` is a card tier action: with the tiers off it is
-    // asked for as before it existed (F10).
+    // asked for as before it existed.
     let tier_only = action_id == super::actions::chat_refresh_other::REFRESH_OTHER.id && !k2_core::permission::gate::tiers_on();
     let Some(registered) = present::find_action(action_id).filter(|_| !tier_only) else {
         if let Some(r) = not_cardable(action_id) {

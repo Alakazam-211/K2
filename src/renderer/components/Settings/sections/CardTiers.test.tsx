@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
-// Permission card tiers (prd-permission-card-tiers-v1 §8.2, K2 Design's
-// notes 1, 2, 5): with `/boot-status` listing `card-tiers-v1`, Settings →
+// Permission card tiers (prd-permission-card-tiers-v1 §8.2): with
+// `/boot-status` listing `card-tiers-v1`, Settings →
 // Access → Permission Cards draws "Two kinds of card" (general first, then
 // the admin switch under its new name) and the card answer record, and an
 // agent's Permissions tab draws "Let this agent ask its person" above "Let
@@ -512,7 +512,7 @@ describe('parsers', () => {
     expect(chainCheckText(parseChainCheck({ kind: 'anchors_broken', rows: 0, total: 3 })).tone).toBe('error')
   })
 
-  it('verify: ok without the vault anchors never reads as a plain pass (F4)', () => {
+  it('verify: ok without the vault anchors never reads as a plain pass', () => {
     const locked = chainCheckText(parseChainCheck({ kind: 'ok', rows: 3, total: 3, anchors: 'unavailable' }))
     expect(locked.tone).toBe('warn')
     expect(locked.text).toContain('Checked without the vault anchors')

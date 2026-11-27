@@ -109,8 +109,7 @@ pub fn publish(tiers: bool, general: bool) {
     );
 }
 
-/// The vault as the answer record's anchor store (§7.2, the Steward's
-/// A2): each head goes into the vault's MAC'd audit chain as
+/// The vault as the answer record's anchor store (§7.2): each head goes into the vault's MAC'd audit chain as
 /// `card_answers_anchor` by the system actor `card_answers`, consumer
 /// `"<seq>:<hash>"`. A locked or closed vault refuses; the record counts
 /// the rows not yet anchored.

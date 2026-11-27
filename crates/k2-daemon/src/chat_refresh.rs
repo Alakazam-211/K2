@@ -100,7 +100,7 @@ pub(crate) fn manages(asker: &str, target: &str) -> Option<Manages> {
 /// May this passport ask a person to refresh `target` (another workspace)?
 /// Not sandboxed, it manages `target`, and its admin cards are on.
 fn may_ask_for_other(agent: &AgentCaller, target: &str) -> bool {
-    // A card tier action (F10): with the tiers off, `other_workspace` as before.
+    // A card tier action: with the tiers off, `other_workspace` as before.
     k2_core::permission::gate::tiers_on()
         && !agent.sandboxed
         && k2_core::permission::gate::enabled_for(&agent.project_id)
@@ -202,7 +202,7 @@ fn agent_may_refresh(agent: &AgentCaller, project_id: &str) -> Result<bool, CliR
 
 /// Is this session a microVM sandbox? The card paths ask it of the asking
 /// session, as the route asks it of the passport's (a sandboxed session
-/// is refused both ways, F11). A session no longer in the map can't be a
+/// is refused both ways). A session no longer in the map can't be a
 /// live sandbox (as `vault_run_routes` reads it).
 pub(crate) fn session_sandboxed(session_id: &str) -> bool {
     #[cfg(test)]

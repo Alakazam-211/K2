@@ -289,8 +289,7 @@ fn now() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
 }
 
-/// The rules a row must keep whoever writes it (§7.3 and the Steward's
-/// review): an App user's name is never stored; `revoked_*` only on a
+/// The rules a row must keep whoever writes it (§7.3): an App user's name is never stored; `revoked_*` only on a
 /// `revoked` row, equal to `at` and the approver.
 fn sanitize(mut r: NewRow) -> NewRow {
     if r.at == 0 {

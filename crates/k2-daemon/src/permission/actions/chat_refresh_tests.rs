@@ -277,7 +277,7 @@ async fn a_note_changed_after_the_ask_or_a_chat_moved_makes_the_card_stale() {
     assert!(v["error"]["hint"].as_str().expect("hint").contains("gone"), "{v}");
 }
 
-/// F11 (the Steward's review): a note that looks like it holds a secret
+/// A note that looks like it holds a secret
 /// can't be shown on the card, so it is refused at the ask (it was hidden
 /// on the card and still delivered to the new chat). Bite: drop the
 /// `secret_shaped` arm in `check` and the ask makes a card.
@@ -298,7 +298,7 @@ async fn a_secret_shaped_note_is_refused_at_the_ask() {
     end_chat(&ws);
 }
 
-/// F11: a sandboxed session is refused on the card path as the route
+/// A sandboxed session is refused on the card path as the route
 /// refuses it (`chat_refresh_main_only`), with the tiers off as on. Bite:
 /// drop the `session_sandboxed` check in `gate_ask`.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

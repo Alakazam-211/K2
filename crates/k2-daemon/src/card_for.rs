@@ -4,7 +4,7 @@
 //! - `--for <login>`: a Connect login of this server (Member or above) who
 //!   has allowed this agent to ask them, as a signature to another person
 //!   needs (`approval_ask_rules`; the person the agent works for is allowed
-//!   unless they blocked it; a block always wins: the Steward's S5).
+//!   unless they blocked it; a block always wins).
 //! - `--for app:<app>:<principal id>`: one App user (the room's guest).
 //! - `--for room`: any App user in the room.
 //!
@@ -18,6 +18,9 @@ use serde_json::json;
 use crate::cli_response::CliResponse;
 
 pub(crate) const CODE_NOT_FOR_YOU: &str = "card_not_for_you";
+/// A card for one person asked for while the card tiers are off: refused,
+/// never posted for everyone (a 200 would say it went to one person).
+pub(crate) const CODE_TIERS_OFF: &str = "card_tiers_off";
 
 /// The `name` of a room card's "For <name>" line.
 pub(crate) const ROOM_NAME: &str = "Everyone in this room";
@@ -88,6 +91,15 @@ pub(crate) fn asked_for(cf: &CardFor) -> (&'static str, String) {
         "app_user" => ("app_user", cf.id.clone()),
         _ => ("room", cf.id.clone()),
     }
+}
+
+/// 409 `card_tiers_off`: `--for` / `--person` while the card tiers are off.
+pub(crate) fn tiers_off() -> CliResponse {
+    refuse(
+        "409 Conflict",
+        CODE_TIERS_OFF,
+        "per-person cards need card tiers, which are off on this server: ask without it (then anyone who may answer cards in the room can answer), or ask the owner to turn on card tiers",
+    )
 }
 
 /// 403 `card_not_for_you`.

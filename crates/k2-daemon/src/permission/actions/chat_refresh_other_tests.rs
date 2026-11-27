@@ -133,7 +133,7 @@ fn kept_note(path: &str, sha: &str) -> std::path::PathBuf {
 #[test]
 fn the_action_is_admin_once_by_click_with_one_wall() {
     let _db = k2_core::db::scoped_for_test();
-    // A card tier action (F10).
+    // A card tier action.
     let _tiers = k2_core::test_env::EnvVar::set(k2_core::permission::ENV_TIERS_FORCE_ON, "1");
     let r = super::super::find(ACTION).expect("registered");
     k2_core::permission::catalog::validate(r.spec).unwrap_or_else(|e| panic!("{e}"));
@@ -157,7 +157,7 @@ fn the_action_is_admin_once_by_click_with_one_wall() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn t_ro_1_a_hirer_asks_and_an_admin_allow_refreshes_the_hire() {
     let _db = k2_core::db::scoped_for_test();
-    // A card tier action (F10).
+    // A card tier action.
     let _tiers = k2_core::test_env::EnvVar::set(k2_core::permission::ENV_TIERS_FORCE_ON, "1");
     let home = crate::test_support::TempHome::new();
     k2_core::db::init_for_tests();
@@ -220,7 +220,7 @@ async fn t_ro_1_a_hirer_asks_and_an_admin_allow_refreshes_the_hire() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn t_ro_2_an_agent_that_may_manage_agents_asks_the_same_way() {
     let _db = k2_core::db::scoped_for_test();
-    // A card tier action (F10).
+    // A card tier action.
     let _tiers = k2_core::test_env::EnvVar::set(k2_core::permission::ENV_TIERS_FORCE_ON, "1");
     let home = crate::test_support::TempHome::new();
     k2_core::db::init_for_tests();
@@ -262,7 +262,7 @@ async fn t_ro_2_an_agent_that_may_manage_agents_asks_the_same_way() {
 #[test]
 fn t_ro_3_a_non_manager_or_a_manager_without_admin_cards_cant_ask() {
     let _db = k2_core::db::scoped_for_test();
-    // A card tier action (F10).
+    // A card tier action.
     let _tiers = k2_core::test_env::EnvVar::set(k2_core::permission::ENV_TIERS_FORCE_ON, "1");
     let home = crate::test_support::TempHome::new();
     k2_core::db::init_for_tests();
@@ -308,7 +308,7 @@ fn t_ro_3_a_non_manager_or_a_manager_without_admin_cards_cant_ask() {
 #[test]
 fn t_ro_4_a_member_cant_allow_it() {
     let _db = k2_core::db::scoped_for_test();
-    // A card tier action (F10).
+    // A card tier action.
     let _tiers = k2_core::test_env::EnvVar::set(k2_core::permission::ENV_TIERS_FORCE_ON, "1");
     let home = crate::test_support::TempHome::new();
     k2_core::db::init_for_tests();
@@ -329,7 +329,7 @@ fn t_ro_4_a_member_cant_allow_it() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn t_ro_5_one_open_ask_per_target() {
     let _db = k2_core::db::scoped_for_test();
-    // A card tier action (F10).
+    // A card tier action.
     let _tiers = k2_core::test_env::EnvVar::set(k2_core::permission::ENV_TIERS_FORCE_ON, "1");
     let home = crate::test_support::TempHome::new();
     k2_core::db::init_for_tests();
@@ -364,7 +364,7 @@ async fn t_ro_5_one_open_ask_per_target() {
     assert_eq!(v["error"]["open"], own["id"], "{v}");
 }
 
-/// F10: with the tiers off, chat.refresh-other is as before it existed: the
+/// With the tiers off, chat.refresh-other is as before it existed: the
 /// route answers `other_workspace` (no note kept, no Ask-with line) and the
 /// action can't be asked for by hand. Bites: drop the tiers check in
 /// `may_ask_for_other`, or `tier_only` in the request route.
@@ -385,13 +385,13 @@ fn with_the_tiers_off_there_is_no_refresh_other() {
     assert!(open_for_target(&b.id).expect("open").is_empty(), "no card");
 }
 
-/// F11: a sandboxed asker is refused on the card path as the route refuses
+/// A sandboxed asker is refused on the card path as the route refuses
 /// it, and a secret-shaped note is refused at the ask (it would be hidden
 /// on the card and still delivered). Bites: drop either check.
 #[test]
 fn a_sandboxed_asker_or_a_secret_note_cant_ask() {
     let _db = k2_core::db::scoped_for_test();
-    // A card tier action (F10).
+    // A card tier action.
     let _tiers = k2_core::test_env::EnvVar::set(k2_core::permission::ENV_TIERS_FORCE_ON, "1");
     let home = crate::test_support::TempHome::new();
     k2_core::db::init_for_tests();
@@ -419,7 +419,7 @@ fn a_sandboxed_asker_or_a_secret_note_cant_ask() {
 #[test]
 fn t_ro_6_a_changed_note_makes_the_card_stale() {
     let _db = k2_core::db::scoped_for_test();
-    // A card tier action (F10).
+    // A card tier action.
     let _tiers = k2_core::test_env::EnvVar::set(k2_core::permission::ENV_TIERS_FORCE_ON, "1");
     let home = crate::test_support::TempHome::new();
     k2_core::db::init_for_tests();
@@ -447,7 +447,7 @@ fn t_ro_6_a_changed_note_makes_the_card_stale() {
 #[test]
 fn t_ro_7_no_from_now_on_is_ever_offered() {
     let _db = k2_core::db::scoped_for_test();
-    // A card tier action (F10).
+    // A card tier action.
     let _tiers = k2_core::test_env::EnvVar::set(k2_core::permission::ENV_TIERS_FORCE_ON, "1");
     let home = crate::test_support::TempHome::new();
     k2_core::db::init_for_tests();
@@ -483,7 +483,7 @@ fn t_ro_7_no_from_now_on_is_ever_offered() {
 #[test]
 fn the_check_follows_the_manager_and_the_target() {
     let _db = k2_core::db::scoped_for_test();
-    // A card tier action (F10).
+    // A card tier action.
     let _tiers = k2_core::test_env::EnvVar::set(k2_core::permission::ENV_TIERS_FORCE_ON, "1");
     let home = crate::test_support::TempHome::new();
     k2_core::db::init_for_tests();

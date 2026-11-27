@@ -128,7 +128,7 @@ fn t_pay_1_no_card_moves_money_and_the_catalog_is_admin_only() {
     }
 }
 
-/// The Steward's header check, end to end on a real vault: anchors go into
+/// The header check, end to end on a real vault: anchors go into
 /// the vault's MAC'd audit log; a row cut from that log's end with plain
 /// SQL (outside the vault) makes the record's check FAIL
 /// (`anchors_broken`), not `unavailable` and not `ok` (bite: read the

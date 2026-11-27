@@ -98,7 +98,7 @@ const REQ_B3: &str = "pr_a3a3a3";
 const HELD_B3: &str = "ar_23";
 
 /// The owner of the sample cast: a neutral name (never a real login).
-const ROSSON: &str = "riley";
+const OWNER_LOGIN: &str = "riley";
 const MAYA: &str = "maya";
 const DANA: &str = "dana";
 const LEE: &str = "lee";
@@ -405,8 +405,8 @@ fn login(user: &str, role: &str) -> Viewer {
     Viewer::Login { user: user.to_string(), role: role.to_string() }
 }
 
-fn rosson() -> Viewer {
-    login(ROSSON, "owner")
+fn the_owner() -> Viewer {
+    login(OWNER_LOGIN, "owner")
 }
 fn maya() -> Viewer {
     login(MAYA, "admin")
@@ -581,7 +581,7 @@ fn general_samples(out: &mut Out) {
         chat: false,
     };
     let (poster, reader) = (guest(true), guest(false));
-    let owner = rosson();
+    let owner = the_owner();
     let draw = |doc: &OverlayDoc, looker: Looker<'_>| -> Value {
         let mut v = serde_json::to_value(doc).expect("a doc serializes");
         decorate_at(&mut v, doc, looker, T0);
@@ -603,11 +603,11 @@ fn general_samples(out: &mut Out) {
     // `--for` (§5): a card for one person (riley: riley may answer, maya may
     // not) and a card for the room (any App user in it). The login's id is
     // minted per run: the sample pins it to a fixed one.
-    let riley_id = connect_users::user_uuid(ROSSON).expect("read the cast").expect("riley has an id");
+    let riley_id = connect_users::user_uuid(OWNER_LOGIN).expect("read the cast").expect("riley has an id");
     let mut for_person = choice.clone();
     for_person.id = "5a3c0f1e-2b4d-4e6f-8a9b-0c1d2e3f4a53".into();
     for_person.choice.as_mut().expect("choice").card_for =
-        Some(k2_core::overlay::doc::CardFor { kind: "person".into(), id: riley_id.clone(), name: Some(ROSSON.into()) });
+        Some(k2_core::overlay::doc::CardFor { kind: "person".into(), id: riley_id.clone(), name: Some(OWNER_LOGIN.into()) });
     let fixed_id = "c0ffee00-0000-4000-8000-000000000001";
     let pin_id = |v: Value| -> Value { serde_json::from_str(&v.to_string().replace(&riley_id, fixed_id)).expect("still JSON") };
     out.put("general-choice-for-person", "pending", "cards3", "doc", pin_id(draw(&for_person, Looker::Person(&owner))));
@@ -653,14 +653,14 @@ fn click_card(out: &mut Out, state: &str) -> (World, String, i64) {
             // The errors a phone can meet on this card, before anyone answers.
             let (s, v) = answer_as(DANA, &w, &card, json!({ "answer": "Allow", "client": "phone" }));
             response(out, "below-floor", s, v, &card, CARD_ID);
-            let (s, v) = answer_as(ROSSON, &w, &card, json!({ "answer": "Maybe", "client": "phone" }));
+            let (s, v) = answer_as(OWNER_LOGIN, &w, &card, json!({ "answer": "Maybe", "client": "phone" }));
             response(out, "not-an-option", s, v, &card, CARD_ID);
         }
         "applying" => {
             assert!(store::cas_open_to(id, RequestState::Applying).expect("cas"), "pending → applying");
         }
         "approved" => {
-            let v = answer_ok(ROSSON, &w, &card, json!({ "answer": "Allow", "client": "phone" }));
+            let v = answer_ok(OWNER_LOGIN, &w, &card, json!({ "answer": "Allow", "client": "phone" }));
             response(out, "allow", 200, v, &card, CARD_ID);
             let (s, v) = answer_as(MAYA, &w, &card, json!({ "answer": "Allow", "client": "phone" }));
             response(out, "answered-already", s, v, &card, CARD_ID);
@@ -670,11 +670,11 @@ fn click_card(out: &mut Out, state: &str) -> (World, String, i64) {
         }
         "already_done-closed" => {
             set_behaviour(Behaviour::AlreadyOn);
-            let v = answer_ok(ROSSON, &w, &card, json!({ "answer": "Close", "client": "phone" }));
+            let v = answer_ok(OWNER_LOGIN, &w, &card, json!({ "answer": "Close", "client": "phone" }));
             response(out, "close", 200, v, &card, CARD_ID);
         }
         "denied" => {
-            let v = answer_ok(ROSSON, &w, &card, json!({ "answer": "Deny", "reason": "Not this week; the minis are busy", "client": "phone" }));
+            let v = answer_ok(OWNER_LOGIN, &w, &card, json!({ "answer": "Deny", "reason": "Not this week; the minis are busy", "client": "phone" }));
             response(out, "deny", 200, v, &card, CARD_ID);
         }
         "expired" => {
@@ -684,12 +684,12 @@ fn click_card(out: &mut Out, state: &str) -> (World, String, i64) {
         }
         "stale" => {
             set_behaviour(Behaviour::Moved);
-            let v = answer_ok(ROSSON, &w, &card, json!({ "answer": "Allow", "client": "phone" }));
+            let v = answer_ok(OWNER_LOGIN, &w, &card, json!({ "answer": "Allow", "client": "phone" }));
             response(out, "allow-stale", 200, v, &card, CARD_ID);
         }
         "failed" => {
             set_behaviour(Behaviour::Refused);
-            let v = answer_ok(ROSSON, &w, &card, json!({ "answer": "Allow", "client": "phone" }));
+            let v = answer_ok(OWNER_LOGIN, &w, &card, json!({ "answer": "Allow", "client": "phone" }));
             response(out, "allow-failed", 200, v, &card, CARD_ID);
         }
         "cancelled" => {
@@ -710,7 +710,7 @@ fn click_samples(out: &mut Out) {
     // Pending: every viewer.
     let (w, card, at) = click_card(out, "pending");
     let d = doc_of(&w, &card);
-    both(out, "approver-click", "pending", &d, &rosson(), &card, CARD_ID, at);
+    both(out, "approver-click", "pending", &d, &the_owner(), &card, CARD_ID, at);
     both(out, "approver-admin", "pending", &d, &maya(), &card, CARD_ID, at);
     both(out, "owner-token", "pending", &d, &Viewer::OwnerToken, &card, CARD_ID, at);
     both(out, "asker", "pending", &d, &dana(), &card, CARD_ID, at);
@@ -722,13 +722,13 @@ fn click_samples(out: &mut Out) {
 
     let (w, card, at) = click_card(out, "applying");
     let d = doc_of(&w, &card);
-    both(out, "approver-click", "applying", &d, &rosson(), &card, CARD_ID, at);
+    both(out, "approver-click", "applying", &d, &the_owner(), &card, CARD_ID, at);
     both(out, "asker", "applying", &d, &dana(), &card, CARD_ID, at);
     drop(w);
 
     let (w, card, at) = click_card(out, "approved");
     let d = doc_of(&w, &card);
-    both(out, "approver-click", "approved", &d, &rosson(), &card, CARD_ID, at);
+    both(out, "approver-click", "approved", &d, &the_owner(), &card, CARD_ID, at);
     both(out, "approver-admin", "approved", &d, &maya(), &card, CARD_ID, at);
     both(out, "asker", "approved", &d, &dana(), &card, CARD_ID, at);
     both(out, "member", "approved", &d, &lee(), &card, CARD_ID, at);
@@ -740,7 +740,7 @@ fn click_samples(out: &mut Out) {
     for state in ["already_done", "already_done-closed", "denied", "expired", "stale", "failed", "cancelled", "closed"] {
         let (w, card, at) = click_card(out, state);
         let d = doc_of(&w, &card);
-        both(out, "approver-click", state, &d, &rosson(), &card, CARD_ID, at);
+        both(out, "approver-click", state, &d, &the_owner(), &card, CARD_ID, at);
         both(out, "asker", state, &d, &dana(), &card, CARD_ID, at);
         drop(w);
     }
@@ -751,7 +751,7 @@ fn click_samples(out: &mut Out) {
 /// `cards=2`.
 fn frames(out: &mut Out, w: &World, card: &str, state: &str) {
     let item = overlay::find_thread_item(w.conv, card).expect("read the item").unwrap_or_else(|| panic!("item {card}"));
-    let seen = view::Seen::new(rosson(), k2_core::permission::CARDS_CONTRACT);
+    let seen = view::Seen::new(the_owner(), k2_core::permission::CARDS_CONTRACT);
     let mut it = serde_json::to_value(seen.item(&item).as_ref()).expect("an item serializes");
     it["id"] = json!(CARD_ID);
     it["conversation_id"] = json!(w.conv_fixed);
@@ -783,17 +783,17 @@ fn confirm_samples(out: &mut Out) {
         let req = PermissionRequest { floor: "owner".into(), ..row(&w, REQ_CONFIRM, "apps.approve", json!({ "request": HELD }), Some(HELD), None) };
         let card = ask(&w, &req);
         if state == "pending" {
-            let (s, v) = answer_as(ROSSON, &w, &card, json!({ "answer": "Allow", "client": "phone" }));
+            let (s, v) = answer_as(OWNER_LOGIN, &w, &card, json!({ "answer": "Allow", "client": "phone" }));
             response(out, "confirm-required", s, v, &card, CONFIRM_CARD_ID);
             let (s, v) = answer_as(MAYA, &w, &card, json!({ "answer": "Allow", "client": "phone" }));
             response(out, "admin-below-owner-floor", s, v, &card, CONFIRM_CARD_ID);
         } else {
-            let v = answer_ok(ROSSON, &w, &card, json!({ "answer": "Allow", "confirmToken": "token-from-vault-confirm-finish", "client": "phone" }));
+            let v = answer_ok(OWNER_LOGIN, &w, &card, json!({ "answer": "Allow", "confirmToken": "token-from-vault-confirm-finish", "client": "phone" }));
             response(out, "allow-confirmed", 200, v, &card, CONFIRM_CARD_ID);
         }
         pin(&w, &card, ANSWERED);
         let d = doc_of(&w, &card);
-        both(out, "approver-confirm", state, &d, &rosson(), &card, CONFIRM_CARD_ID, ANSWERED);
+        both(out, "approver-confirm", state, &d, &the_owner(), &card, CONFIRM_CARD_ID, ANSWERED);
         both(out, "admin-wait-confirm", state, &d, &maya(), &card, CONFIRM_CARD_ID, ANSWERED);
         drop(w);
     }
@@ -810,14 +810,14 @@ fn batch_samples(out: &mut Out) {
         assert_eq!(ask(&w, &r2), card, "the second ask joins the first card (a batch)");
         assert_eq!(ask(&w, &r3), card, "the third ask joins the batch");
         if state != "pending" {
-            let v = answer_ok(ROSSON, &w, &card, json!({ "answer": "Allow all", "client": "phone" }));
+            let v = answer_ok(OWNER_LOGIN, &w, &card, json!({ "answer": "Allow all", "client": "phone" }));
             if state == "partial" {
                 response(out, "batch-allow-all", 200, v, &card, BATCH_CARD_ID);
             }
         }
         if state == "done" {
             let v = answer_ok(
-                ROSSON,
+                OWNER_LOGIN,
                 &w,
                 &card,
                 json!({ "item": HELD_B3, "answer": "Allow", "confirmToken": "token-from-vault-confirm-finish", "client": "phone" }),
@@ -826,7 +826,7 @@ fn batch_samples(out: &mut Out) {
         }
         pin(&w, &card, ANSWERED);
         let d = doc_of(&w, &card);
-        both(out, "batch-approver", state, &d, &rosson(), &card, BATCH_CARD_ID, ANSWERED);
+        both(out, "batch-approver", state, &d, &the_owner(), &card, BATCH_CARD_ID, ANSWERED);
         both(out, "batch-admin", state, &d, &maya(), &card, BATCH_CARD_ID, ANSWERED);
         drop(w);
     }
@@ -839,7 +839,7 @@ fn batch_samples(out: &mut Out) {
 /// sealing and padding). Fixed server stamp and seal context.
 fn push_samples(out: &mut Out) {
     let w = billing();
-    k2_core::push_devices::upsert_device("dev-riley-phone", "apns", "apns-token-sample", ROSSON).expect("register riley's phone");
+    k2_core::push_devices::upsert_device("dev-riley-phone", "apns", "apns-token-sample", OWNER_LOGIN).expect("register riley's phone");
     let mark = crate::push_routes::test_push_capture::mark();
     let req = row(&w, REQ, "compute.use", json!({}), None, Some(DANA));
     let card = ask(&w, &req);
@@ -891,7 +891,7 @@ fn garden_samples(out: &mut Out) {
         }
     }
     k2_core::zen::garden_access::set_switch(true);
-    k2_core::app_settings::update(json!({ "ownerAccounts": [ROSSON] })).expect("link riley to the owner");
+    k2_core::app_settings::update(json!({ "ownerAccounts": [OWNER_LOGIN] })).expect("link riley to the owner");
     let _on = On;
     let f = k2_core::zen::ZenFiles::local();
     f.setup().expect("zen setup");
@@ -906,17 +906,17 @@ fn garden_samples(out: &mut Out) {
         match state {
             "pending" => {}
             "approved" => {
-                let v = answer_ok(ROSSON, &w, &card, json!({ "answer": "Allow", "client": "phone" }));
+                let v = answer_ok(OWNER_LOGIN, &w, &card, json!({ "answer": "Allow", "client": "phone" }));
                 response(out, "garden-access-allow", 200, v, &card, GA_CARD_ID);
             }
             _ => {
-                let v = answer_ok(ROSSON, &w, &card, json!({ "answer": "Deny", "client": "phone" }));
+                let v = answer_ok(OWNER_LOGIN, &w, &card, json!({ "answer": "Deny", "client": "phone" }));
                 response(out, "garden-access-not-now", 200, v, &card, GA_CARD_ID);
             }
         }
         pin(&w, &card, ANSWERED);
         let d = doc_of(&w, &card);
-        both(out, "garden-access", state, &d, &rosson(), &card, GA_CARD_ID, ANSWERED);
+        both(out, "garden-access", state, &d, &the_owner(), &card, GA_CARD_ID, ANSWERED);
         if state == "pending" {
             both(out, "garden-access-admin", state, &d, &maya(), &card, GA_CARD_ID, ANSWERED);
             fallback(out, "garden-access-agent", state, &d, &agent(&w), &card, GA_CARD_ID, ANSWERED);
@@ -937,17 +937,17 @@ fn garden_samples(out: &mut Out) {
         match state {
             "pending" => {}
             "approved" => {
-                let v = answer_ok(ROSSON, &w, &card, json!({ "answer": "Allow", "client": "phone" }));
+                let v = answer_ok(OWNER_LOGIN, &w, &card, json!({ "answer": "Allow", "client": "phone" }));
                 response(out, "garden-delete-allow", 200, v, &card, GD_CARD_ID);
             }
             _ => {
-                let v = answer_ok(ROSSON, &w, &card, json!({ "answer": "Deny", "client": "phone" }));
+                let v = answer_ok(OWNER_LOGIN, &w, &card, json!({ "answer": "Deny", "client": "phone" }));
                 response(out, "garden-delete-keep-it", 200, v, &card, GD_CARD_ID);
             }
         }
         pin(&w, &card, ANSWERED);
         let d = doc_of(&w, &card);
-        both(out, "garden-delete", state, &d, &rosson(), &card, GD_CARD_ID, ANSWERED);
+        both(out, "garden-delete", state, &d, &the_owner(), &card, GD_CARD_ID, ANSWERED);
         drop(w);
     }
     assert!(f.find_garden(&old).is_none(), "the approved delete card deleted Old board");
@@ -968,7 +968,7 @@ fn garden_samples(out: &mut Out) {
 /// Every sample, as file name → pretty JSON (with a trailing newline).
 fn generate() -> BTreeMap<String, String> {
     let _home = crate::test_support::TempHome::new();
-    for (user, role) in [(ROSSON, Some(Role::Owner)), (MAYA, Some(Role::Admin)), (DANA, None), (LEE, None)] {
+    for (user, role) in [(OWNER_LOGIN, Some(Role::Owner)), (MAYA, Some(Role::Admin)), (DANA, None), (LEE, None)] {
         connect_users::add_user(user, CAST_PASSWORD).expect("add a cast login");
         if let Some(r) = role {
             connect_users::set_role(user, r).expect("set the cast role");
@@ -983,7 +983,7 @@ fn generate() -> BTreeMap<String, String> {
     garden_samples(&mut out);
     general_samples(&mut out);
 
-    let cast = [ROSSON, MAYA, DANA, LEE];
+    let cast = [OWNER_LOGIN, MAYA, DANA, LEE];
     let mut files = BTreeMap::new();
     let mut index = Vec::new();
     for (name, s) in &out.files {
@@ -1165,7 +1165,7 @@ fn check_coverage(produced: &BTreeMap<String, String>) {
     assert_eq!(v3("general-secret__pending__cards3.json")["cardKind"], json!("secret"));
     assert_eq!(v3("general-choice__answered__cards3.json")["canAnswerWhy"], json!("answered"));
     let p = v3("general-choice-for-person__pending__cards3.json");
-    assert_eq!((p["cardFor"]["kind"].as_str(), p["cardFor"]["name"].as_str(), p["canAnswer"].as_bool()), (Some("person"), Some(ROSSON), Some(true)), "{p}");
+    assert_eq!((p["cardFor"]["kind"].as_str(), p["cardFor"]["name"].as_str(), p["canAnswer"].as_bool()), (Some("person"), Some(OWNER_LOGIN), Some(true)), "{p}");
     let o = v3("general-choice-for-person-other__pending__cards3.json");
     assert_eq!((o["canAnswer"].as_bool(), o["canAnswerWhy"].as_str()), (Some(false), Some("not_for_you")), "{o}");
     let r = v3("general-choice-for-room-app-user__pending__cards3.json");

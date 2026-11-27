@@ -1,5 +1,5 @@
 //! The answer record's store (prd-permission-card-tiers-v1 §7, §11.3:
-//! T-AUD-3, 4, 5, 9, 10; the Steward's A2 unanchored count and A3 cut
+//! T-AUD-3, 4, 5, 9, 10; the unanchored count and a cut
 //! below the last anchor).
 
 use super::*;
@@ -180,7 +180,7 @@ fn t_aud_4_the_chain_catches_edits_removals_and_rewrites() {
     }
     let ok = verify(&conn, 0, Budget::default());
     assert_eq!((ok.kind.as_str(), ok.rows, ok.total, ok.anchors.as_str()), ("ok", 5, 5, "checked"), "{ok:?}");
-    assert_eq!(ok.last_anchor_seq, Some(5), "every append anchors (Steward A2)");
+    assert_eq!(ok.last_anchor_seq, Some(5), "every append anchors");
     assert_eq!(ok.unanchored_rows, 0);
     // The first row's prev_hash is the genesis and the second links to it.
     let (p1, h1, p2): (String, String, String) = conn
@@ -239,7 +239,7 @@ fn insert_raw(conn: &Connection, seq: i64, schema: i64, row_id: &str, d: &NewRow
     conn.execute(&format!("INSERT INTO card_answers VALUES ({})", marks.join(", ")), rusqlite::params_from_iter(vals)).unwrap();
 }
 
-/// Steward A3: a table cut below the last anchor is detected (`truncated`).
+/// A table cut below the last anchor is detected (`truncated`).
 #[test]
 fn a_cut_below_the_last_anchor_is_truncated() {
     let _f = fixture();
@@ -253,7 +253,7 @@ fn a_cut_below_the_last_anchor_is_truncated() {
     assert_eq!((cut.kind.as_str(), cut.broken_at, cut.total), ("truncated", Some(3), 2), "{cut:?}");
 }
 
-/// Steward A2: while the vault is locked nothing is anchored and the
+/// While the vault is locked nothing is anchored and the
 /// unanchored rows are counted; the next append after unlock anchors the
 /// newer head and covers them.
 #[test]
@@ -278,7 +278,7 @@ fn unanchored_rows_are_counted_while_the_vault_is_locked() {
     assert_eq!(lines, 3, "one jsonl line per head: 3 appends");
 }
 
-/// The Steward's header check: a vault whose own audit log fails it (a
+/// The header check: a vault whose own audit log fails it (a
 /// cut tail) makes the record's check FAIL (`anchors_broken`), never
 /// `unavailable` and never `ok`.
 #[test]
@@ -294,7 +294,7 @@ fn a_broken_vault_log_fails_the_check() {
     assert_eq!((v.kind.as_str(), v.anchors.as_str(), v.unanchored_rows), ("anchors_broken", "broken", 3), "{v:?}");
 }
 
-/// F6: a vault that stays locked writes the anchor's jsonl line once per
+/// A vault that stays locked writes the anchor's jsonl line once per
 /// head, not once a minute.
 #[test]
 fn a_locked_vault_logs_each_head_once() {
@@ -357,7 +357,7 @@ fn t_aud_10_a_write_failure_is_loud_and_counted() {
     assert_eq!(verify(&conn, 0, Budget::default()).missing_writes, before + 1);
 }
 
-/// The store's own rules: an App user's name is never stored (Steward A1);
+/// The store's own rules: an App user's name is never stored;
 /// `revoked_*` only on a revoked row.
 #[test]
 fn app_user_names_are_never_stored_and_revoked_fields_follow_the_event() {

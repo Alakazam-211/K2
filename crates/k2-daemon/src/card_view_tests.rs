@@ -44,7 +44,7 @@ fn the_admin_stub_names_nothing() {
     assert_eq!(stub(&closed)["text"], STUB_DONE);
 }
 
-/// Who gets the stub and who may answer (Companion's ruling 4: a person
+/// Who gets the stub and who may answer (a person
 /// below Admin gets the stub too; App roles never answer admin cards).
 #[test]
 fn stub_and_can_answer_by_looker() {

@@ -128,7 +128,7 @@ pub(crate) fn can_answer_at(doc: &OverlayDoc, tier: &str, kind: &str, looker: Lo
 }
 
 /// Should this looker get the stub instead of the card? An admin card
-/// for an App user, or for a person below Admin (Companion's ruling 4).
+/// for an App user, or for a person below Admin.
 pub(crate) fn stubbed(doc: &OverlayDoc, looker: Looker<'_>) -> bool {
     match (tier_kind(doc), looker) {
         (Some(("admin", _)), Looker::Guest { .. }) => true,

@@ -601,7 +601,7 @@ fn the_recipe_hire_refuses_decline_permissions_by_name() {
     assert_eq!(n, 0, "nothing made");
 }
 
-/// M3 review (SOC 2 pack): every hire door records who hired whom, from
+/// The hire record: every hire door records who hired whom, from
 /// the caller's own credential, so a hiring agent's port grants work for
 /// agents it hired with `k2 agent hire` (plain and `--template`), and for
 /// no one else.

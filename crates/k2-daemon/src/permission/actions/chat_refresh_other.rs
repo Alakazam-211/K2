@@ -190,7 +190,7 @@ pub(crate) fn gate_ask(action: &str, workspace_id: &str, session_id: &str, value
         return Ok(());
     }
     // The route refuses a sandboxed asker (`may_ask_for_other`); so does
-    // its card (F11).
+    // its card.
     if crate::chat_refresh::session_sandboxed(session_id) {
         return Err(crate::permission::answer::named_err(
             403,

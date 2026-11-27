@@ -229,7 +229,7 @@ pub(crate) fn ledger_single_hire(caller: &HireCaller, out: &ConvergeOutcome) {
 /// The hirer as the record names it. A person typing in a shell tab is not
 /// the workspace's agent: their hire is `shell:<workspace id>`, which never
 /// counts as the agent's own hire (`ledger::hired_by_agent`: no port grants,
-/// no acting for the hire from it; the Steward's B-7 ruling for the same
+/// no acting for the hire from it, for the same
 /// reason). Everyone else as their credential says.
 pub(crate) fn hire_actor(who: &Who, caller: &HireCaller) -> String {
     match who {
@@ -1147,7 +1147,7 @@ fn cli_converge(who: &Who, body: &[u8]) -> CliResponse {
             if out.changed || out.created {
                 crate::v1_hire::emit_hire_watches();
             }
-            // Who hired whom, from the caller's credential (M3 review).
+            // Who hired whom, from the caller's credential.
             if out.created {
                 ledger_hire(&caller, &hire_actor(who, &caller), &out.id, &out.handle, &out.path, "agent hire");
             }

@@ -164,7 +164,7 @@ pub(crate) fn gate_ask(action: &str, workspace_id: &str, session_id: &str, filed
             concat!("only the workspace's main session can ask to refresh the chat. A new sidecar knows nothing of this chat, so write a handover to a file first, then ask your main session (`", cli_name!(), " msg <workspace>`) to stop you and open a sidecar under a new name with `--brief <file>`. `", cli_name!(), " sidecar new` on the same name resumes this chat.").to_string(),
         ));
     }
-    // The route refuses a sandboxed session; so does its card (F11).
+    // The route refuses a sandboxed session; so does its card.
     if crate::chat_refresh::session_sandboxed(session_id) {
         return Err(refuse(
             "403 Forbidden",
@@ -215,7 +215,7 @@ fn check(ctx: &Ctx) -> Check {
 }
 
 /// A note that looks like it holds a secret: the card can't show it, so a
-/// person can't agree to it, and it never reaches a new chat (F11).
+/// person can't agree to it, and it never reaches a new chat.
 pub(crate) fn note_holds_secret(handle: &str) -> String {
     format!("{handle}'s note for the new chat looks like it holds a secret, which never goes on a card or into a new chat: write the note without it (keep the secret in the vault) and ask again")
 }

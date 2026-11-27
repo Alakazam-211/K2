@@ -3,7 +3,7 @@
 //! General kinds in this build: `choose` (`k2 thread ask`) and `secret`
 //! (`k2 thread secret`). Signatures stay as before the tiers (admin-gated
 //! by `approve.request`, off by default) until personal agents exist for
-//! Admin and App users (Rosson, 2026-11-25).
+//! Admin and App users.
 //!
 //! With `cardTiers` on, an agent session's general ask (an agent harness
 //! or a shell tab's passport, TCP or the cell socket) refuses with 403

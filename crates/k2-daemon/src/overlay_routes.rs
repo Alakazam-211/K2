@@ -2298,8 +2298,10 @@ fn handle_ask(params: &HashMap<String, String>, session_author: &str) -> CliResp
     if let Err(e) = authorize_write(principal.as_ref(), &resolved, &from) {
         return e;
     }
-    // `--for` (prd-permission-card-tiers-v1 §5): one person, checked now.
-    let card_for = match opt_param(params, "for").filter(|_| k2_core::permission::gate::tiers_on()) {
+    // `--for` (prd-permission-card-tiers-v1 §5): one person, checked now;
+    // refused while the card tiers are off (never posted for everyone).
+    let card_for = match opt_param(params, "for") {
+        Some(_) if !k2_core::permission::gate::tiers_on() => return crate::card_for::tiers_off(),
         Some(f) => match crate::card_for::resolve(&f, &resolved.project_id) {
             Ok(cf) => Some(cf),
             Err(r) => return r,
@@ -2411,13 +2413,15 @@ fn handle_secret(params: &HashMap<String, String>, session_author: &str) -> CliR
         return r;
     }
     // A secret card for one person (`card_for`, prd-permission-card-tiers-v1
-    // §5; the route's `for` is the site): only with the card tiers on.
-    if k2_core::permission::gate::tiers_on() {
-        if let Some(f) = opt_param(params, "card_for") {
-            match crate::card_for::resolve(&f, &resolved.project_id) {
-                Ok(cf) => proposal.card_for = Some(cf),
-                Err(r) => return r,
-            }
+    // §5; the route's `for` is the site): only with the card tiers on, and
+    // refused while they're off (never posted for everyone).
+    if let Some(f) = opt_param(params, "card_for") {
+        if !k2_core::permission::gate::tiers_on() {
+            return crate::card_for::tiers_off();
+        }
+        match crate::card_for::resolve(&f, &resolved.project_id) {
+            Ok(cf) => proposal.card_for = Some(cf),
+            Err(r) => return r,
         }
     }
     let principal = crate::caller_workspace::principal_from_params(params);
@@ -3229,7 +3233,7 @@ fn answer_secret_card(params: &HashMap<String, String>, resolved: &ResolvedOverl
         Ok(c) => c,
         Err(r) => return r,
     };
-    // A secret card for one person is answered by them only (P2).
+    // A secret card for one person is answered by them only.
     if let Some(cf) = before.as_ref().and_then(|d| d.secret.as_ref()).and_then(|s| s.card_for.as_ref()) {
         let skin = request_skin();
         let viewer = crate::permission::view::viewer_of_login(if crate::session_author::is_owner_token(session_author) { "owner" } else { session_author });
@@ -5703,7 +5707,7 @@ pub fn dispatch(path: &str, params: &HashMap<String, String>) -> Option<CliRespo
         "/cli/chatterlog" => handle_get_chatterlog(params),
         "/cli/thread/post" | "/cli/thread/ask" | "/cli/thread/secret" | "/cli/thread/answer"
         | "/cli/thread/void" | catchup::ROUTE | message_delete::ROUTE | notice_resend::ROUTE => CliResponse::method_not_allowed(),
-        // A card tier route (F10): off, unknown as before.
+        // A card tier route: off, unknown as before.
         crate::card_sample::ROUTE if k2_core::permission::gate::tiers_on() => CliResponse::method_not_allowed(),
         _ => return None,
     };

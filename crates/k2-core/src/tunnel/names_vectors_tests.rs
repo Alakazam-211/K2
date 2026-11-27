@@ -9,7 +9,7 @@ use sha2::{Digest, Sha256};
 const VECTORS: &[u8] = include_bytes!("testdata/names-vectors.json");
 
 /// SHA-256 of the copy, pinned so an edit here shows up as a failure.
-const VECTORS_SHA256: &str = "711af045b5d96921d492d4326b3478205c6279ea54ce9fbb3866d32fe770fdf8";
+const VECTORS_SHA256: &str = "19698944a3a89e96986bb535c089551345638ed68a66030a9fb7d04a33cfb649";
 
 /// Where the daemon would be stricter than the control plane: a case whose
 /// names are not hostnames, which the daemon never takes (the answer is
@@ -57,7 +57,7 @@ fn entries_of(expect: &Value, name: &str) -> Vec<NameEntry> {
 fn every_vector_parses_as_k2_web_means_it() {
     let doc: Value = serde_json::from_slice(VECTORS).expect("the vectors are JSON");
     let cases = doc["cases"].as_array().expect("a cases list");
-    assert_eq!(cases.len(), 55, "the 55 shared cases");
+    assert_eq!(cases.len(), 65, "the 65 shared cases");
     let (mut active, mut revoked, mut absent) = (0, 0, 0);
     let mut stricter = Vec::new();
     for c in cases {
@@ -98,5 +98,5 @@ fn every_vector_parses_as_k2_web_means_it() {
         }
     }
     assert_eq!(stricter, DAEMON_IS_STRICTER, "every stricter case is in the vectors, in order");
-    assert_eq!((active, revoked, absent), (29, 20, 6), "the cases by outcome");
+    assert_eq!((active, revoked, absent), (34, 25, 6), "the cases by outcome");
 }

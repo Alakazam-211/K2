@@ -1090,6 +1090,59 @@
         "namesStatus": "none",
         "namesVersion": 8244969387096288
       },
+      "name": "reserved-one-char",
+      "note": "1-char label (b): shorter than 3, reserved.",
+      "primaryZone": "k2.dev",
+      "subdomain": {
+        "label": "b",
+        "tier": "free",
+        "zones": [
+          "k2.dev"
+        ]
+      },
+      "zoneRows": [
+        {
+          "apex": "k2.dev",
+          "features": {
+            "apps_edge": true,
+            "e2e": true,
+            "nested": true,
+            "terminate": true,
+            "voice": true
+          },
+          "status": "active"
+        },
+        {
+          "apex": "postal.bot",
+          "features": {
+            "apps_edge": false,
+            "e2e": false,
+            "nested": false,
+            "terminate": true,
+            "voice": false
+          },
+          "status": "active"
+        },
+        {
+          "apex": "k5.dev",
+          "features": {
+            "apps_edge": true,
+            "e2e": true,
+            "nested": true,
+            "terminate": true,
+            "voice": true
+          },
+          "status": "pending"
+        }
+      ]
+    },
+    {
+      "canonical": "{\"names\":[],\"namesStatus\":\"none\",\"primaryZone\":null}",
+      "expect": {
+        "names": [],
+        "namesStatus": "none",
+        "namesVersion": 8244969387096288
+      },
       "name": "reserved-numeric",
       "note": "All-numeric label is reserved.",
       "primaryZone": "k2.dev",
@@ -1233,6 +1286,553 @@
       "primaryZone": "k2.dev",
       "subdomain": {
         "label": "turnip",
+        "tier": "pro",
+        "zones": [
+          "k2.dev"
+        ]
+      },
+      "zoneRows": [
+        {
+          "apex": "k2.dev",
+          "features": {
+            "apps_edge": true,
+            "e2e": true,
+            "nested": true,
+            "terminate": true,
+            "voice": true
+          },
+          "status": "active"
+        },
+        {
+          "apex": "postal.bot",
+          "features": {
+            "apps_edge": false,
+            "e2e": false,
+            "nested": false,
+            "terminate": true,
+            "voice": false
+          },
+          "status": "active"
+        },
+        {
+          "apex": "k5.dev",
+          "features": {
+            "apps_edge": true,
+            "e2e": true,
+            "nested": true,
+            "terminate": true,
+            "voice": true
+          },
+          "status": "pending"
+        }
+      ]
+    },
+    {
+      "canonical": "{\"names\":[],\"namesStatus\":\"none\",\"primaryZone\":null}",
+      "expect": {
+        "names": [],
+        "namesStatus": "none",
+        "namesVersion": 8244969387096288
+      },
+      "name": "reserved-autodiscover",
+      "note": "Mail autodiscover host (shared-domain zones): reserved.",
+      "primaryZone": "k2.dev",
+      "subdomain": {
+        "label": "autodiscover",
+        "tier": "pro",
+        "zones": [
+          "k2.dev"
+        ]
+      },
+      "zoneRows": [
+        {
+          "apex": "k2.dev",
+          "features": {
+            "apps_edge": true,
+            "e2e": true,
+            "nested": true,
+            "terminate": true,
+            "voice": true
+          },
+          "status": "active"
+        },
+        {
+          "apex": "postal.bot",
+          "features": {
+            "apps_edge": false,
+            "e2e": false,
+            "nested": false,
+            "terminate": true,
+            "voice": false
+          },
+          "status": "active"
+        },
+        {
+          "apex": "k5.dev",
+          "features": {
+            "apps_edge": true,
+            "e2e": true,
+            "nested": true,
+            "terminate": true,
+            "voice": true
+          },
+          "status": "pending"
+        }
+      ]
+    },
+    {
+      "canonical": "{\"names\":[],\"namesStatus\":\"none\",\"primaryZone\":null}",
+      "expect": {
+        "names": [],
+        "namesStatus": "none",
+        "namesVersion": 8244969387096288
+      },
+      "name": "reserved-autoconfig",
+      "note": "Mail autoconfig host (shared-domain zones): reserved.",
+      "primaryZone": "k2.dev",
+      "subdomain": {
+        "label": "autoconfig",
+        "tier": "pro",
+        "zones": [
+          "k2.dev"
+        ]
+      },
+      "zoneRows": [
+        {
+          "apex": "k2.dev",
+          "features": {
+            "apps_edge": true,
+            "e2e": true,
+            "nested": true,
+            "terminate": true,
+            "voice": true
+          },
+          "status": "active"
+        },
+        {
+          "apex": "postal.bot",
+          "features": {
+            "apps_edge": false,
+            "e2e": false,
+            "nested": false,
+            "terminate": true,
+            "voice": false
+          },
+          "status": "active"
+        },
+        {
+          "apex": "k5.dev",
+          "features": {
+            "apps_edge": true,
+            "e2e": true,
+            "nested": true,
+            "terminate": true,
+            "voice": true
+          },
+          "status": "pending"
+        }
+      ]
+    },
+    {
+      "canonical": "{\"names\":[],\"namesStatus\":\"none\",\"primaryZone\":null}",
+      "expect": {
+        "names": [],
+        "namesStatus": "none",
+        "namesVersion": 8244969387096288
+      },
+      "name": "reserved-mta-sts",
+      "note": "MTA-STS policy host (shared-domain zones): reserved.",
+      "primaryZone": "k2.dev",
+      "subdomain": {
+        "label": "mta-sts",
+        "tier": "pro",
+        "zones": [
+          "k2.dev"
+        ]
+      },
+      "zoneRows": [
+        {
+          "apex": "k2.dev",
+          "features": {
+            "apps_edge": true,
+            "e2e": true,
+            "nested": true,
+            "terminate": true,
+            "voice": true
+          },
+          "status": "active"
+        },
+        {
+          "apex": "postal.bot",
+          "features": {
+            "apps_edge": false,
+            "e2e": false,
+            "nested": false,
+            "terminate": true,
+            "voice": false
+          },
+          "status": "active"
+        },
+        {
+          "apex": "k5.dev",
+          "features": {
+            "apps_edge": true,
+            "e2e": true,
+            "nested": true,
+            "terminate": true,
+            "voice": true
+          },
+          "status": "pending"
+        }
+      ]
+    },
+    {
+      "canonical": "{\"names\":[],\"namesStatus\":\"none\",\"primaryZone\":null}",
+      "expect": {
+        "names": [],
+        "namesStatus": "none",
+        "namesVersion": 8244969387096288
+      },
+      "name": "underscore-smtp-sanitised-reserved",
+      "note": "_smtp sanitises to 'smtp' (explicit): no names.",
+      "primaryZone": "k2.dev",
+      "subdomain": {
+        "label": "_smtp",
+        "tier": "pro",
+        "zones": [
+          "k2.dev"
+        ]
+      },
+      "zoneRows": [
+        {
+          "apex": "k2.dev",
+          "features": {
+            "apps_edge": true,
+            "e2e": true,
+            "nested": true,
+            "terminate": true,
+            "voice": true
+          },
+          "status": "active"
+        },
+        {
+          "apex": "postal.bot",
+          "features": {
+            "apps_edge": false,
+            "e2e": false,
+            "nested": false,
+            "terminate": true,
+            "voice": false
+          },
+          "status": "active"
+        },
+        {
+          "apex": "k5.dev",
+          "features": {
+            "apps_edge": true,
+            "e2e": true,
+            "nested": true,
+            "terminate": true,
+            "voice": true
+          },
+          "status": "pending"
+        }
+      ]
+    },
+    {
+      "canonical": "{\"names\":[{\"features\":{\"apps_edge\":true,\"e2e\":true,\"mail\":false,\"nested\":true,\"voice\":true},\"fqdn\":\"user.k2.dev\",\"turn\":\"turn.user.k2.dev\",\"zone\":\"k2.dev\"}],\"namesStatus\":\"ok\",\"primaryZone\":\"k2.dev\"}",
+      "expect": {
+        "names": [
+          {
+            "features": {
+              "apps_edge": true,
+              "e2e": true,
+              "mail": false,
+              "nested": true,
+              "voice": true
+            },
+            "fqdn": "user.k2.dev",
+            "turn": "turn.user.k2.dev",
+            "zone": "k2.dev"
+          }
+        ],
+        "namesStatus": "ok",
+        "namesVersion": 1279078199527278,
+        "primaryZone": "k2.dev"
+      },
+      "name": "label-empty-becomes-user",
+      "note": "Empty label sanitises to 'user' before the reserved check (the raw apex rule is in reservedChecks).",
+      "primaryZone": "k2.dev",
+      "subdomain": {
+        "label": "",
+        "tier": "pro",
+        "zones": [
+          "k2.dev"
+        ]
+      },
+      "zoneRows": [
+        {
+          "apex": "k2.dev",
+          "features": {
+            "apps_edge": true,
+            "e2e": true,
+            "nested": true,
+            "terminate": true,
+            "voice": true
+          },
+          "status": "active"
+        },
+        {
+          "apex": "postal.bot",
+          "features": {
+            "apps_edge": false,
+            "e2e": false,
+            "nested": false,
+            "terminate": true,
+            "voice": false
+          },
+          "status": "active"
+        },
+        {
+          "apex": "k5.dev",
+          "features": {
+            "apps_edge": true,
+            "e2e": true,
+            "nested": true,
+            "terminate": true,
+            "voice": true
+          },
+          "status": "pending"
+        }
+      ]
+    },
+    {
+      "canonical": "{\"names\":[{\"features\":{\"apps_edge\":true,\"e2e\":true,\"mail\":false,\"nested\":true,\"voice\":true},\"fqdn\":\"user.k2.dev\",\"turn\":\"turn.user.k2.dev\",\"zone\":\"k2.dev\"}],\"namesStatus\":\"ok\",\"primaryZone\":\"k2.dev\"}",
+      "expect": {
+        "names": [
+          {
+            "features": {
+              "apps_edge": true,
+              "e2e": true,
+              "mail": false,
+              "nested": true,
+              "voice": true
+            },
+            "fqdn": "user.k2.dev",
+            "turn": "turn.user.k2.dev",
+            "zone": "k2.dev"
+          }
+        ],
+        "namesStatus": "ok",
+        "namesVersion": 1279078199527278,
+        "primaryZone": "k2.dev"
+      },
+      "name": "label-at-becomes-user",
+      "note": "@ sanitises to 'user' before the reserved check (the raw apex rule is in reservedChecks).",
+      "primaryZone": "k2.dev",
+      "subdomain": {
+        "label": "@",
+        "tier": "pro",
+        "zones": [
+          "k2.dev"
+        ]
+      },
+      "zoneRows": [
+        {
+          "apex": "k2.dev",
+          "features": {
+            "apps_edge": true,
+            "e2e": true,
+            "nested": true,
+            "terminate": true,
+            "voice": true
+          },
+          "status": "active"
+        },
+        {
+          "apex": "postal.bot",
+          "features": {
+            "apps_edge": false,
+            "e2e": false,
+            "nested": false,
+            "terminate": true,
+            "voice": false
+          },
+          "status": "active"
+        },
+        {
+          "apex": "k5.dev",
+          "features": {
+            "apps_edge": true,
+            "e2e": true,
+            "nested": true,
+            "terminate": true,
+            "voice": true
+          },
+          "status": "pending"
+        }
+      ]
+    },
+    {
+      "canonical": "{\"names\":[{\"features\":{\"apps_edge\":true,\"e2e\":true,\"mail\":false,\"nested\":true,\"voice\":true},\"fqdn\":\"dmarc.k2.dev\",\"turn\":\"turn.dmarc.k2.dev\",\"zone\":\"k2.dev\"}],\"namesStatus\":\"ok\",\"primaryZone\":\"k2.dev\"}",
+      "expect": {
+        "names": [
+          {
+            "features": {
+              "apps_edge": true,
+              "e2e": true,
+              "mail": false,
+              "nested": true,
+              "voice": true
+            },
+            "fqdn": "dmarc.k2.dev",
+            "turn": "turn.dmarc.k2.dev",
+            "zone": "k2.dev"
+          }
+        ],
+        "namesStatus": "ok",
+        "namesVersion": 1479584283328024,
+        "primaryZone": "k2.dev"
+      },
+      "name": "underscore-dmarc-sanitised",
+      "note": "_dmarc sanitises to 'dmarc': served; no box can hold the _dmarc name itself (raw rule in reservedChecks).",
+      "primaryZone": "k2.dev",
+      "subdomain": {
+        "label": "_dmarc",
+        "tier": "pro",
+        "zones": [
+          "k2.dev"
+        ]
+      },
+      "zoneRows": [
+        {
+          "apex": "k2.dev",
+          "features": {
+            "apps_edge": true,
+            "e2e": true,
+            "nested": true,
+            "terminate": true,
+            "voice": true
+          },
+          "status": "active"
+        },
+        {
+          "apex": "postal.bot",
+          "features": {
+            "apps_edge": false,
+            "e2e": false,
+            "nested": false,
+            "terminate": true,
+            "voice": false
+          },
+          "status": "active"
+        },
+        {
+          "apex": "k5.dev",
+          "features": {
+            "apps_edge": true,
+            "e2e": true,
+            "nested": true,
+            "terminate": true,
+            "voice": true
+          },
+          "status": "pending"
+        }
+      ]
+    },
+    {
+      "canonical": "{\"names\":[{\"features\":{\"apps_edge\":true,\"e2e\":true,\"mail\":false,\"nested\":true,\"voice\":true},\"fqdn\":\"acme-challenge.k2.dev\",\"turn\":\"turn.acme-challenge.k2.dev\",\"zone\":\"k2.dev\"}],\"namesStatus\":\"ok\",\"primaryZone\":\"k2.dev\"}",
+      "expect": {
+        "names": [
+          {
+            "features": {
+              "apps_edge": true,
+              "e2e": true,
+              "mail": false,
+              "nested": true,
+              "voice": true
+            },
+            "fqdn": "acme-challenge.k2.dev",
+            "turn": "turn.acme-challenge.k2.dev",
+            "zone": "k2.dev"
+          }
+        ],
+        "namesStatus": "ok",
+        "namesVersion": 3840845367366110,
+        "primaryZone": "k2.dev"
+      },
+      "name": "underscore-acme-sanitised",
+      "note": "_acme-challenge sanitises to 'acme-challenge': served; the raw _ rule is in reservedChecks.",
+      "primaryZone": "k2.dev",
+      "subdomain": {
+        "label": "_acme-challenge",
+        "tier": "pro",
+        "zones": [
+          "k2.dev"
+        ]
+      },
+      "zoneRows": [
+        {
+          "apex": "k2.dev",
+          "features": {
+            "apps_edge": true,
+            "e2e": true,
+            "nested": true,
+            "terminate": true,
+            "voice": true
+          },
+          "status": "active"
+        },
+        {
+          "apex": "postal.bot",
+          "features": {
+            "apps_edge": false,
+            "e2e": false,
+            "nested": false,
+            "terminate": true,
+            "voice": false
+          },
+          "status": "active"
+        },
+        {
+          "apex": "k5.dev",
+          "features": {
+            "apps_edge": true,
+            "e2e": true,
+            "nested": true,
+            "terminate": true,
+            "voice": true
+          },
+          "status": "pending"
+        }
+      ]
+    },
+    {
+      "canonical": "{\"names\":[{\"features\":{\"apps_edge\":true,\"e2e\":true,\"mail\":false,\"nested\":true,\"voice\":true},\"fqdn\":\"box1.k2.dev\",\"turn\":\"turn.box1.k2.dev\",\"zone\":\"k2.dev\"}],\"namesStatus\":\"ok\",\"primaryZone\":\"k2.dev\"}",
+      "expect": {
+        "names": [
+          {
+            "features": {
+              "apps_edge": true,
+              "e2e": true,
+              "mail": false,
+              "nested": true,
+              "voice": true
+            },
+            "fqdn": "box1.k2.dev",
+            "turn": "turn.box1.k2.dev",
+            "zone": "k2.dev"
+          }
+        ],
+        "namesStatus": "ok",
+        "namesVersion": 8745474916038206,
+        "primaryZone": "k2.dev"
+      },
+      "name": "box1-not-reserved",
+      "note": "Control: an ordinary label next to the new rules stays served.",
+      "primaryZone": "k2.dev",
+      "subdomain": {
+        "label": "box1",
         "tier": "pro",
         "zones": [
           "k2.dev"
@@ -3161,6 +3761,83 @@
       "input": "{\"names\":[],\"namesStatus\":\"none\",\"primaryZone\":null}"
     }
   ],
+  "reservedChecks": [
+    {
+      "label": "",
+      "note": "Apex (empty label).",
+      "reserved": true
+    },
+    {
+      "label": "@",
+      "note": "Apex (@).",
+      "reserved": true
+    },
+    {
+      "label": "_dmarc",
+      "note": "_ prefix: DMARC policy record.",
+      "reserved": true
+    },
+    {
+      "label": "_domainkey",
+      "note": "_ prefix: DKIM.",
+      "reserved": true
+    },
+    {
+      "label": "_acme-challenge",
+      "note": "_ prefix: ACME DNS-01 (also explicit).",
+      "reserved": true
+    },
+    {
+      "label": "_mta-sts",
+      "note": "_ prefix: MTA-STS TXT.",
+      "reserved": true
+    },
+    {
+      "label": "_smtp",
+      "note": "_ prefix as a leading label (_smtp._tls).",
+      "reserved": true
+    },
+    {
+      "label": "_tls",
+      "note": "_ prefix: TLS-RPT.",
+      "reserved": true
+    },
+    {
+      "label": "autodiscover",
+      "note": "Mail autodiscover host.",
+      "reserved": true
+    },
+    {
+      "label": "autoconfig",
+      "note": "Mail autoconfig host.",
+      "reserved": true
+    },
+    {
+      "label": "mta-sts",
+      "note": "MTA-STS policy host.",
+      "reserved": true
+    },
+    {
+      "label": "www",
+      "note": "Partner site.",
+      "reserved": true
+    },
+    {
+      "label": "mail",
+      "note": "Partner mail host.",
+      "reserved": true
+    },
+    {
+      "label": "b",
+      "note": "Shorter than 3 (1 char).",
+      "reserved": true
+    },
+    {
+      "label": "box1",
+      "note": "Control: an ordinary label stays allowed.",
+      "reserved": false
+    }
+  ],
   "reservedLabels": [
     "www",
     "app",
@@ -3192,6 +3869,14 @@
     "registry",
     "git",
     "repo",
+    "frps",
+    "frp",
+    "supabase",
+    "probe",
+    "db",
+    "db-staging",
+    "mirror",
+    "feedback",
     "ns",
     "ns1",
     "ns2",
@@ -3220,6 +3905,10 @@
     "files",
     "download",
     "downloads",
+    "dl",
+    "autodiscover",
+    "autoconfig",
+    "mta-sts",
     "acme",
     "_acme-challenge",
     "ssl",
@@ -3259,6 +3948,9 @@
     "alakazam",
     "alakazamlabs",
     "push",
+    "relay",
+    "cli",
+    "pd",
     "postal",
     "postalbot",
     "about",

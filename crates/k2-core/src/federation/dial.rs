@@ -1,16 +1,28 @@
 //! Per-peer dial URL (id vs route) + air-gap / LAN policy.
 //!
 //! F2: fingerprint is identity; the **base URL** (scheme+host+port) is the
-//! dial target. If a hint is already `http(s)://…`, dial it. Never append
-//! `.k2.dev` when air-gap is on.
+//! dial target. If a hint is already `http(s)://…`, dial it. A full host
+//! (anything with a dot, a colon or a slash) is dialed as given, never
+//! with a zone added; only a bare label is shorthand, and it means this
+//! brand's own box zone (`hosts::ZONE`). So a box of another brand (or a
+//! k2.dev box, from a partner's) is reached only by the full host the
+//! owner enters, never found from a label. Never append the zone when
+//! air-gap is on.
 //! F6: LAN v1 is HTTP; HTTPS to RFC1918 is a teaching error.
 //! F7: air-gap may dial RFC1918 / Tailscale / explicit `http://`; refuse
-//! `*.k2.dev` / Connect. No SYN on a refused URL.
-use crate::login_name;
+//! the Connect zones (every zone of ours, `hosts::ZONES`). No SYN on a
+//! refused URL.
+//!
+//! No bearer goes to a peer: every request to one is signed by this box's
+//! federation key (the envelope, or the roster query's signature) and
+//! carries no `Authorization`, cookie or token header. Trust is the
+//! pairing keys alone.
+use crate::{box_zone, login_name};
 
-/// Teaching copy when air-gap would hit the Connect zone.
+/// Teaching copy when air-gap would hit the Connect zone: this brand's box
+/// zone and sign-in name.
 pub const AIRGAP_CONNECT_REFUSE: &str =
-    concat!("Air-gap is on (K2_AIRGAP=1). This daemon will not dial *.k2.dev or ", login_name!(), ".");
+    concat!("Air-gap is on (K2_AIRGAP=1). This daemon will not dial *.", box_zone!(), " or ", login_name!(), ".");
 
 /// Teaching copy for HTTPS to a private LAN address (F6).
 pub const LAN_HTTPS_REFUSE: &str =
@@ -109,12 +121,17 @@ pub fn is_ts_net_host(host: &str) -> bool {
     h == "ts.net" || h.ends_with(".ts.net")
 }
 
-/// `k2.dev` or `*.k2.dev` (Connect zone).
-pub fn is_k2_dev_host(host: &str) -> bool {
-    let h = hostname_only(host).to_ascii_lowercase();
-    // The primary zone only, not every zone of ours: this decides how a
-    // peer is dialed, and dialing under another zone is built on purpose.
-    h == crate::hosts::ZONE || h.ends_with(crate::hosts::ZONE_SUFFIX)
+/// One of the Connect zones, or a name under one: every zone of ours
+/// (`hosts::ZONES`: k2.dev, k5.dev and this brand's own zones). Only
+/// air-gap asks, to REFUSE such a host, so a longer list fails closed. A
+/// port is not part of the name (`http://alex.k2.dev:38471` is under it).
+pub fn is_connect_zone_host(host: &str) -> bool {
+    let hp = host_port(host).to_ascii_lowercase();
+    let h = match hp.rsplit_once(':') {
+        Some((h, port)) if !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit()) => h,
+        _ => hp.as_str(),
+    };
+    crate::hosts::in_zone(h)
 }
 
 /// Bare Connect routing label: no dot, no colon, not a URL (e.g. `"rpm"`).
@@ -182,7 +199,7 @@ pub fn assert_may_dial(url: &str) -> Result<(), String> {
     if !crate::airgap::enabled() {
         return Ok(());
     }
-    if is_k2_dev_host(&url) {
+    if is_connect_zone_host(&url) {
         return Err(AIRGAP_CONNECT_REFUSE.into());
     }
     let http = scheme_of(&url) == Some("http");
@@ -199,8 +216,10 @@ pub fn assert_may_dial(url: &str) -> Result<(), String> {
 /// Resolve the dial base URL from a peer row (no env override).
 ///
 /// Prefer `base_url`. If the subdomain hint is already `http(s)://…`, use
-/// it. Air-gap never concatenates `.k2.dev`; Connect labels stay unroutable
-/// until an explicit LAN/Tailscale URL is stored.
+/// it. A full host is dialed over https as given; a bare label means this
+/// brand's box zone (`https://<label>.<zone>`). Air-gap never adds the
+/// zone; Connect labels stay unroutable until an explicit LAN/Tailscale URL
+/// is stored.
 pub fn resolve_peer_base_url(subdomain: &str, base_url: &str) -> String {
     let stored = base_url.trim();
     if !stored.is_empty() {
@@ -211,19 +230,19 @@ pub fn resolve_peer_base_url(subdomain: &str, base_url: &str) -> String {
         return trim_base(hint);
     }
     if crate::airgap::enabled() {
-        if hint.is_empty() || is_connect_subdomain_label(hint) || is_k2_dev_host(hint) {
+        if hint.is_empty() || is_connect_subdomain_label(hint) || is_connect_zone_host(hint) {
             return String::new();
         }
         // Already a host:port / RFC1918 / Tailscale MagicDNS — HTTP LAN v1.
         return format!("http://{}", hint.trim_end_matches('/'));
     }
     let n = crate::connections::normalize_remote_host(hint);
-    if n.ends_with(crate::hosts::ZONE_SUFFIX) {
-        format!("https://{n}")
-    } else if n.is_empty() {
+    if n.is_empty() {
         n
+    } else if is_connect_subdomain_label(&n) {
+        format!("https://{}", crate::hosts::box_host(&n))
     } else {
-        format!("https://{n}.k2.dev")
+        format!("https://{n}")
     }
 }
 
@@ -426,9 +445,11 @@ mod tests {
         assert!(!is_rfc1918_host("172.15.0.1"));
         assert!(is_tailscale_ip_host("100.64.0.1"));
         assert!(is_ts_net_host("box.ts.net"));
-        assert!(is_k2_dev_host("foo.k2.dev"));
-        assert!(is_k2_dev_host("https://foo.k2.dev"));
-        assert!(!is_k2_dev_host("192.168.1.50:38471"));
+        assert!(is_connect_zone_host("foo.k2.dev"));
+        assert!(is_connect_zone_host("https://foo.k2.dev"));
+        assert!(is_connect_zone_host("https://Foo.K2.dev:443/x"));
+        assert!(!is_connect_zone_host("192.168.1.50:38471"));
+        assert!(!is_connect_zone_host("foo.k2.dev.example.com"));
         assert!(is_connect_subdomain_label("rpm"));
         assert!(!is_connect_subdomain_label("192.168.1.50:38471"));
         assert!(!is_connect_subdomain_label("http://x"));
@@ -451,11 +472,58 @@ mod tests {
     fn resolve_connect_appends_zone_when_not_airgap() {
         let _lock = HOME_LOCK.lock();
         let _env = AirgapEnv::set(Some("0"));
-        assert_eq!(resolve_peer_base_url("rpm", ""), "https://rpm.k2.dev");
+        assert_eq!(resolve_peer_base_url("rpm", ""), format!("https://{}", crate::hosts::box_host("rpm")));
         assert_eq!(
-            resolve_peer_base_url("rpm.k2.dev", ""),
-            "https://rpm.k2.dev"
+            resolve_peer_base_url(&crate::hosts::box_host("rpm"), ""),
+            format!("https://{}", crate::hosts::box_host("rpm"))
         );
+        if crate::brand::BRAND_ID == "k2" {
+            assert_eq!(resolve_peer_base_url("rpm", ""), "https://rpm.k2.dev");
+        }
+    }
+
+    /// Label shorthand means this brand's own box zone, and nothing else: a
+    /// full host (a dot, a colon or a slash) is dialed as the owner gave
+    /// it, never with the zone added, in any brand. So a box of another
+    /// brand is reached only by its full host.
+    #[cfg(not(feature = "airgap"))]
+    #[test]
+    fn brand_rule_a_full_host_is_dialed_as_given_and_a_label_means_the_brand_zone() {
+        let _lock = HOME_LOCK.lock();
+        let _env = AirgapEnv::set(Some("0"));
+        let zone = crate::hosts::ZONE;
+        assert_eq!(resolve_peer_base_url("alex", ""), format!("https://alex.{zone}"));
+        assert_eq!(resolve_peer_base_url(" Alex ", ""), format!("https://alex.{zone}"));
+        for full in [
+            "alex.k2.dev",
+            "alex.k5.dev",
+            "alex.box.desk.example.invalid",
+            "peer.example.com",
+            "box.ts.net",
+            "peer.example.com:8443",
+        ] {
+            assert_eq!(resolve_peer_base_url(full, ""), format!("https://{full}"), "{full}");
+        }
+        assert_eq!(
+            resolve_peer_base_url(&format!("alex.{zone}.{zone}"), ""),
+            format!("https://alex.{zone}"),
+            "a doubled zone is collapsed, as before"
+        );
+        assert_eq!(resolve_peer_base_url("", ""), "");
+    }
+
+    /// The air-gap refusal names this brand's own box zone and sign-in name:
+    /// a brand that isn't ours never names k2.dev in it.
+    #[test]
+    fn brand_rule_the_air_gap_refusal_names_the_brand_zone() {
+        let zone = crate::hosts::ZONE;
+        assert!(AIRGAP_CONNECT_REFUSE.contains(&format!("will not dial *.{zone} or {}.", crate::brand::LOGIN_NAME)), "{AIRGAP_CONNECT_REFUSE}");
+        if !crate::brand::IS_OURS {
+            assert!(!AIRGAP_CONNECT_REFUSE.contains("k2.dev"), "{AIRGAP_CONNECT_REFUSE}");
+        }
+        if crate::brand::BRAND_ID == "k2" {
+            assert_eq!(AIRGAP_CONNECT_REFUSE, "Air-gap is on (K2_AIRGAP=1). This daemon will not dial *.k2.dev or K2 Connect.");
+        }
     }
 
     #[test]
@@ -505,6 +573,21 @@ mod tests {
             "got {err}"
         );
         assert_may_dial("").expect_err("empty");
+    }
+
+    /// Air-gap refuses every zone of ours, this brand's own included, and
+    /// a label is never routed under it.
+    #[test]
+    fn airgap_refuses_every_connect_zone() {
+        let _lock = HOME_LOCK.lock();
+        let _env = AirgapEnv::set(Some("1"));
+        for zone in crate::hosts::ZONES {
+            for url in [format!("https://alex.{zone}"), format!("http://alex.{zone}:38471")] {
+                assert_eq!(assert_may_dial(&url), Err(AIRGAP_CONNECT_REFUSE.to_string()), "{url}");
+            }
+            assert_eq!(resolve_peer_base_url(&format!("alex.{zone}"), ""), "", "{zone}");
+        }
+        assert_eq!(resolve_peer_base_url("alex", ""), "");
     }
 
     #[test]

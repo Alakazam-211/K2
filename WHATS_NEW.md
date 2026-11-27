@@ -59,6 +59,9 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 - Reading a whole message with `k2 mail read --raw` downloads it once, and repeated or overlapping reads of the same message share that one download.
 - Removing a mail domain's DNS records now deletes only the records K2 set: retiring a DKIM key, or removing an App's custom domain, leaves a TXT record of the same name that you added yourself.
 
+### Dedicated servers
+- Dedicated servers: run the dedicated bootstrap again after updating; it now writes /etc/k2-vmm-worker.toml.
+
 ## 0.46.18 — Supabase-compatible Apps, files in Home chats, and call recording
 
 ### Desktop app

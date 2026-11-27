@@ -46,6 +46,12 @@
 //! version, `names` not a list, more than [`MAX_NAMES`] entries, no valid
 //! entry left, or `primaryZone` not one of the kept zones.
 //!
+//! **The tenant check**: in a brand that isn't ours, every entry's zone
+//! must be the brand's own box zone ([`TENANT_ZONE`]). One entry in any
+//! other zone (k2.dev, k5.dev, another brand's) refuses the whole block,
+//! and the box keeps the names it had: the answer is not for this tenant.
+//! Our own brands take any zone (K2 Web's multi-zone names).
+//!
 //! **Store**: `tunnel-names.json` in the K2 home, 0600, written atomically,
 //! holding the same wire block plus the fingerprint of the tunnel token it
 //! was fetched with. It is read back through the same validator, and only
@@ -263,8 +269,25 @@ fn parse_entry(v: &Value) -> Result<NameEntry, String> {
     })
 }
 
-/// Read the names fields of one answer (or of the store).
+/// The one zone a names entry may be in, in a brand that isn't ours: the
+/// brand's box zone (`zones.label`). `None` in ours (k2 and k5), where the
+/// control plane may give a box names in any zone. Follows
+/// [`crate::hosts::PLATFORM_ZONE`]: a brand with no platform zone is a
+/// tenant of the shared control plane, and only its own zone is its.
+pub const TENANT_ZONE: Option<&str> = match crate::hosts::PLATFORM_ZONE {
+    Some(_) => None,
+    None => Some(crate::hosts::PRIMARY_ZONE),
+};
+
+/// Read the names fields of one answer (or of the store), with this
+/// build's tenant check ([`TENANT_ZONE`]).
 pub(crate) fn parse(w: &WireNames) -> NamesAnswer {
+    parse_for(w, TENANT_ZONE)
+}
+
+/// [`parse`] with the tenant zone given: `Some(zone)` refuses the whole
+/// block when any entry is in another zone; `None` takes any zone.
+fn parse_for(w: &WireNames, tenant: Option<&str>) -> NamesAnswer {
     let list = match &w.names {
         None | Some(Value::Null) => None,
         Some(Value::Array(a)) => Some(a.as_slice()),
@@ -319,6 +342,14 @@ pub(crate) fn parse(w: &WireNames) -> NamesAnswer {
                     "no valid name left ({})",
                     dropped.join("; ")
                 ));
+            }
+            if let Some(own) = tenant {
+                if let Some(e) = entries.iter().find(|e| e.zone != own) {
+                    return NamesAnswer::Malformed(format!(
+                        "zone {} is not this brand's zone {own}: the names are not this server's",
+                        e.zone
+                    ));
+                }
             }
             let primary = w.names_primary_zone();
             let Some(primary_zone) = primary.filter(|p| entries.iter().any(|e| e.zone == *p))
@@ -857,6 +888,39 @@ fn primary_host_in(mode: Mode, names: Option<&Names>, label: &str) -> String {
 fn hosts_in(mode: Mode, names: Option<&Names>, label: &str) -> Vec<String> {
     let built = vec![crate::hosts::box_host(label)];
     pick(mode, built, listed_hosts(names))
+}
+
+/// This box's TURN host for `cfg`: the primary entry's `turn` when the
+/// switch is on and the held list gives one; else `built`, the name the
+/// caller has always built from its label, byte for byte. In shadow, a
+/// list that disagrees is logged once. Memory only: the list held now.
+pub fn turn_host_for(cfg: &TunnelConfig, built: String) -> String {
+    turn_host_in(mode_for(cfg), current().as_ref(), built)
+}
+
+/// [`turn_host_for`] for a caller with no config at hand: the switch comes
+/// from the `tunnel.json` on disk ([`mode`]).
+pub fn this_turn_host(built: String) -> String {
+    turn_host_in(mode(), current().as_ref(), built)
+}
+
+/// This box's voice host: `voice.` and its primary name when the switch
+/// is on and a list is held; else `hosts::voice_host(label)`
+/// (`voice.<label>.<zone>`), byte for byte. The switch comes from the
+/// `tunnel.json` on disk ([`mode`]).
+pub fn this_voice_host(label: &str) -> String {
+    voice_host_in(mode(), current().as_ref(), label)
+}
+
+fn turn_host_in(mode: Mode, names: Option<&Names>, built: String) -> String {
+    let listed = names.and_then(|n| n.primary().turn.clone());
+    pick(mode, built, listed)
+}
+
+fn voice_host_in(mode: Mode, names: Option<&Names>, label: &str) -> String {
+    let built = crate::hosts::voice_host(label);
+    let listed = names.map(|n| format!("voice.{}", n.primary().fqdn));
+    pick(mode, built, listed)
 }
 
 /// The list's names, primary first, then the rest in list order.
@@ -1791,5 +1855,107 @@ mod tests {
             assert_eq!(mode_for(&c), Mode::Off, "a k2.dev box stays on its tunnel.json setting");
             reset_for_test();
         });
+    }
+
+    // ── The tenant check (a brand that isn't ours) ──
+
+    /// The box zone of a stand-in partner brand (brand/xy's).
+    const TENANT: &str = "box.desk.example.invalid";
+
+    /// A partner refuses ANY names entry outside its own box zone, k2.dev
+    /// above all: one such entry refuses the whole block, wherever it sits
+    /// in the list and whatever the primary is. Its own zone alone is taken.
+    #[test]
+    fn brand_rule_a_partner_refuses_any_names_entry_outside_its_zone() {
+        let own = entry(TENANT, &format!("alex.{TENANT}"));
+        let foreign = [
+            ("k2.dev", "alex.k2.dev"),
+            ("k5.dev", "alex.k5.dev"),
+            ("app.desk.example.invalid", "alex.app.desk.example.invalid"),
+            ("desk.example.invalid", "alex.desk.example.invalid"),
+            ("eu.box.desk.example.invalid", "alex.eu.box.desk.example.invalid"),
+            ("box.desk.example.invalid.k2.dev", "alex.box.desk.example.invalid.k2.dev"),
+            ("partner.example", "alex.partner.example"),
+        ];
+        for (zone, fqdn) in foreign {
+            let other = entry(zone, fqdn);
+            for body in [
+                ok_body(1, zone, std::slice::from_ref(&other)),
+                ok_body(2, TENANT, &[own.clone(), other.clone()]),
+                ok_body(3, zone, &[other.clone(), own.clone()]),
+            ] {
+                let why = malformed(parse_for(&wire(&body), Some(TENANT)));
+                assert!(
+                    why.contains(&format!("zone {zone} is not this brand's zone {TENANT}")),
+                    "{zone}: {why}"
+                );
+            }
+        }
+        let (n, dropped) = active(parse_for(&wire(&ok_body(4, TENANT, &[own])), Some(TENANT)));
+        assert_eq!(n.primary().fqdn, format!("alex.{TENANT}"));
+        assert!(dropped.is_empty(), "{dropped:?}");
+        // Ours take any zone: K2 Web's multi-zone names.
+        let both = [entry("k2.dev", "alex.k2.dev"), entry("partner.example", "alex.partner.example")];
+        let (n, _) = active(parse_for(&wire(&ok_body(5, "partner.example", &both)), None));
+        assert_eq!(n.entries.len(), 2);
+    }
+
+    /// The compiled rule follows the brand: ours take a k2.dev names block,
+    /// a brand that isn't ours refuses it, keeps nothing and writes no
+    /// store. Under `K2_BRAND_DIR=brand/xy` this is the xy build fed a
+    /// k2.dev names block.
+    #[test]
+    fn brand_rule_a_k2_dev_block_is_refused_unless_the_brand_is_ours() {
+        let ours = crate::brand::IS_OURS;
+        assert_eq!(TENANT_ZONE, if ours { None } else { Some(crate::hosts::PRIMARY_ZONE) });
+        assert_eq!(TENANT_ZONE.is_none(), crate::hosts::PLATFORM_ZONE.is_some());
+        let body = ok_body(9, "k2.dev", &[entry("k2.dev", "alex.k2.dev")]);
+        match parse(&wire(&body)) {
+            NamesAnswer::Usable { .. } if ours => {}
+            NamesAnswer::Malformed(why) if !ours => {
+                assert!(why.contains("zone k2.dev is not this brand's zone"), "{why}")
+            }
+            other => panic!("ours={ours}: a k2.dev block gave {other:?}"),
+        }
+        with_temp_home(|| {
+            reset_for_test();
+            let c = cfg("k2c_tenant");
+            let got = apply(&parse(&wire(&body)), &c);
+            if ours {
+                assert_eq!(got, ApplyOutcome::Replaced);
+            } else {
+                assert_eq!(got, ApplyOutcome::Kept, "a partner keeps what it had");
+                assert_eq!(state(), None, "nothing is held");
+                assert!(!store_path().exists(), "nothing is stored");
+            }
+            reset_for_test();
+        });
+    }
+
+    // ── TURN and voice (the names list's `turn`) ──
+
+    fn with_turn(mut n: Names, turn: &str) -> Names {
+        let primary = n.primary_zone.clone();
+        n.entries.iter_mut().find(|e| e.zone == primary).expect("primary").turn = Some(turn.to_string());
+        n
+    }
+
+    /// TURN prefers the list's `turn` only with the switch on and a list
+    /// that has one; voice is `voice.` and the list's primary name when on.
+    /// Off, in shadow or with no list: the built names, byte for byte.
+    #[test]
+    fn turn_and_voice_prefer_the_list_when_the_switch_is_on() {
+        let built = crate::hosts::turn_host("acme");
+        let p = with_turn(partner_box(), "turn.acme.partner.example");
+        assert_eq!(turn_host_in(Mode::On, Some(&p), built.clone()), "turn.acme.partner.example");
+        assert_eq!(turn_host_in(Mode::Shadow, Some(&p), built.clone()), built);
+        assert_eq!(turn_host_in(Mode::Off, Some(&p), built.clone()), built);
+        assert_eq!(turn_host_in(Mode::On, None, built.clone()), built);
+        assert_eq!(turn_host_in(Mode::On, Some(&partner_box()), built.clone()), built, "a list with no turn");
+        let voice = crate::hosts::voice_host("acme");
+        assert_eq!(voice_host_in(Mode::On, Some(&p), "acme"), "voice.acme.partner.example");
+        assert_eq!(voice_host_in(Mode::Shadow, Some(&p), "acme"), voice);
+        assert_eq!(voice_host_in(Mode::Off, Some(&p), "acme"), voice);
+        assert_eq!(voice_host_in(Mode::On, None, "acme"), voice);
     }
 }

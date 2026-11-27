@@ -36,7 +36,6 @@ const CLAIMS: RegExp[] = [
 const NO_CLAIM_NEEDED: Record<string, string> = {
   // Page-level shells: they replace the room, they do not float over it.
   'App.tsx': 'the app root frame itself',
-  'components/ConnectionGate.tsx': 'connection gate replaces the window before a room exists',
   'components/RemoteSignIn.tsx': 'sign-in screen replaces the window before a room exists',
   // Hosted web only: the web client has no native Browser pane to cover.
   'web/WebBundleBar.tsx': 'hosted-web version bar; the web client has no native Browser pane',

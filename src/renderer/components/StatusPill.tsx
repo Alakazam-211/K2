@@ -10,8 +10,9 @@
 // tile's edge, sheen and drop shadow; in Terminal it is a cut surface whose
 // wrapper carries the drop shadow, as a toast's does.
 
-import type { ReactElement, ReactNode } from 'react'
+import { useRef, type ReactElement, type ReactNode } from 'react'
 import { floatMaterial } from '@/components/ui/float-material'
+import { useBrowserOverlay } from '@/lib/browser-overlay'
 
 /** The dot before the words: amber while it retries on its own, red when it
  *  needs the user. */
@@ -39,6 +40,11 @@ export function StatusPill({
   attrs?: Record<string, string | undefined>
   children: ReactNode
 }): ReactElement {
+  // The pill floats over the live app, a Browser page included: it claims
+  // its own box (as a toast does), so the page gives way under it and never
+  // draws over it. The full-width strip around it is not claimed.
+  const pillRef = useRef<HTMLDivElement>(null)
+  useBrowserOverlay({ active: true, ref: pillRef, kind: 'toast' })
   return (
     <div
       role="status"
@@ -58,6 +64,7 @@ export function StatusPill({
       }}
     >
       <div
+        ref={pillRef}
         {...floatMaterial('toast')}
         data-k2-chamfer="surface"
         data-status-pill={tone}

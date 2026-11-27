@@ -10,6 +10,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { cleanup, render, screen } from '@testing-library/react'
 import { STATUS_PILL_SURFACE, StatusPill } from './StatusPill'
+import { overlayClaims, resetBrowserOverlaysForTest } from '@/lib/browser-overlay'
 
 const dir = dirname(fileURLToPath(import.meta.url))
 const gate = readFileSync(join(dir, 'ConnectionGate.tsx'), 'utf8')
@@ -96,5 +97,23 @@ describe('status pills', () => {
     const pill = screen.getByTestId('error').querySelector<HTMLElement>('[data-status-pill]')!
     expect(pill.style.pointerEvents).toBe('auto')
     expect(pill.querySelector<HTMLElement>('[data-status-pill-dot]')!.style.background).toBe('var(--color-status-error)')
+  })
+
+  // The pill floats over the live app, so over a Browser page too: it claims
+  // its own box in the overlay arbiter while it is shown (the page gives way
+  // under it) and lets go when it is gone.
+  it('claims its box over a Browser page while shown, and lets go when gone', () => {
+    resetBrowserOverlaysForTest()
+    const { unmount } = render(
+      <StatusPill tone="warn" attrs={{ 'data-testid': 'claim' }}>
+        x
+      </StatusPill>,
+    )
+    const pill = screen.getByTestId('claim').querySelector<HTMLElement>('[data-status-pill]')!
+    const mine = overlayClaims().filter((c) => c.kind === 'toast')
+    expect(mine).toHaveLength(1)
+    expect(mine[0].element).toBe(pill)
+    unmount()
+    expect(overlayClaims().filter((c) => c.kind === 'toast')).toEqual([])
   })
 })

@@ -24,7 +24,7 @@ const DAEMON_IS_STRICTER: &[&str] = &[];
 
 /// The `reservedChecks` entries the pinned copy holds (the copy and this
 /// count move together with [`VECTORS_SHA256`]).
-const RESERVED_CHECKS: usize = 0;
+const RESERVED_CHECKS: usize = 15;
 
 #[test]
 fn the_vectors_are_the_pinned_copy() {

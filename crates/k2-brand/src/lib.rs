@@ -269,7 +269,7 @@ mod tests {
 
     /// The `reservedChecks` entries in the pinned names vectors. Moves with
     /// the copy and its pin, in one change.
-    const RESERVED_CHECKS: usize = 0;
+    const RESERVED_CHECKS: usize = 15;
 
     /// The macros still work inside `concat!` in a `const`.
     #[test]

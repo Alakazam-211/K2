@@ -16,6 +16,11 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 - **Messages sent with an API key now show the key's name next to the sender.**
 - Heartbeats and other agent sessions that were running when the server restarted keep working.
 
+### Vault
+- A secret a person sets or replaces can't be widened by an agent afterwards.
+- Exporting secrets is for people (your own sign-in or the desktop).
+- When an agent sends a secret on, it's never more readable than the agent's own copy; the reply says when it was lowered.
+
 ### Threads
 - **Link previews in Threads.** A message with a link can carry a card above it: the page's picture, title and site, with the link's real address always on its own line. Your server fetches the page once, when you send (or when you click **Show preview** in the message box, where **×** removes the card before sending); people reading the message never contact the site. The server never opens a private or local address or a non-default port, and it skips links that look one-time (a password reset, an invite, a sign-in or unsubscribe link, a token in the address, including behind a redirect). It can't recognise every such link, so if a link must only be opened once, remove the card before sending. It uses its own fixed user agent with no cookies. The picture is re-encoded by your server (never SVG) and is deleted with the message. App guests see a card's text but not its picture. Turn sending previews off for yourself in Workspace settings (**Show link previews for links I send**); the server's owner turns them off for the whole server with `k2 settings set linkPreviews false`. Your server's K2 needs this release; older apps show the link as before.
 - **Agents can ask for a card on their own posts:** `k2 thread <addr> "…" --link-preview` (at most 10 a minute). When no card was added, the answer says why (`[link preview] none (<code>)`). An agent never writes a card's text itself, and when an agent reads a Thread, a card is labelled as untrusted page text.

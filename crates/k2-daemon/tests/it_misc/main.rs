@@ -16,6 +16,8 @@ fn runner_guard() {
 }
 
 mod airgap_lan_integration;
+#[cfg(unix)]
+mod approve_cell_integration;
 mod brand_hosts;
 mod cli_usage_integration;
 mod clone_routes_integration;

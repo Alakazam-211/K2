@@ -1378,6 +1378,16 @@ fn is_agent_verb_when(path: &str, permission_cards_on: bool) -> bool {
         "/cli/clone-proposal/new",
         "/cli/clone-proposal/list",
         "/cli/clone-proposal/withdraw",
+        // Signed approvals (prd-signed-approvals-v1 S1, `k2 approve`): an
+        // agent asks, reads, waits on and cancels its own requests. The
+        // handler (approve/routes.rs) enforces `approve.request` on ask
+        // (`approve_request_off`) and scopes status/wait/cancel to the
+        // passport's own workspace. get/pending/answer/rule (people only)
+        // and agents (Owner/Admin) are NOT here.
+        "/cli/approve/request",
+        "/cli/approve/status",
+        "/cli/approve/wait",
+        "/cli/approve/cancel",
         // The 0.46.1 door (S19, AR10): read the audit and quotas, lower a
         // quota (a raise applies with switch 2, else held), suspend
         // (narrows), list and revoke remote passes. Resume (0.46.4): only a

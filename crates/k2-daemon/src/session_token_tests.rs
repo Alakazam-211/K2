@@ -351,6 +351,23 @@ fn every_voice_route_is_an_agent_verb() {
     }
 }
 
+/// `k2 approve`: the asking agent's four verbs are agent verbs; the person's
+/// (get, pending, answer, rule) and the Owner/Admin switch (agents) never are.
+#[test]
+fn the_approve_agent_verbs_are_agent_verbs_and_the_person_routes_are_not() {
+    use crate::approve::routes;
+    for on in [false, true] {
+        for p in [routes::REQUEST, routes::STATUS, routes::WAIT, routes::CANCEL] {
+            assert!(is_agent_verb_when(p, on), "{p} (cards {on})");
+        }
+        for p in [routes::GET, routes::PENDING, routes::ANSWER, routes::RULE, routes::AGENTS] {
+            assert!(!is_agent_verb_when(p, on), "{p} admitted (cards {on})");
+        }
+        assert!(!is_agent_verb_when("/cli/approve", on));
+        assert!(!is_agent_verb_when("/cli/approve/requestx", on));
+    }
+}
+
 #[test]
 fn is_agent_verb_allows_agent_routes() {
     assert!(is_agent_verb("/hook/complete"));

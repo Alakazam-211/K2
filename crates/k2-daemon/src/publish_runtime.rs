@@ -807,15 +807,18 @@ pub(crate) fn primary_host() -> String {
         .unwrap_or_default()
 }
 
+/// `https://<name>.<this box's primary name>` for a tunnel-exposed service:
+/// the names seam's primary name (`<label>.<zone>` with the switch off or
+/// no list held, byte for byte as before; the list's primary name when on).
 fn public_url(name: &str, expose: &str) -> Option<String> {
     if expose != EXPOSE_TUNNEL {
         return None;
     }
-    let primary = primary_host();
-    if primary.is_empty() {
+    let label = primary_host();
+    if label.is_empty() {
         return None;
     }
-    Some(format!("https://{name}.{primary}.k2.dev"))
+    Some(format!("https://{name}.{}", k2_core::tunnel::names::this_primary_host(&label)))
 }
 
 fn compute_status(row: &ps::PublishedService, live: Option<&LiveChild>) -> (&'static str, Option<i64>) {

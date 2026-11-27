@@ -1612,3 +1612,29 @@ fn a_job_is_empty_when_terminate_and_wait_returns() {
     }
     child.wait().expect("reap cmd.exe");
 }
+
+/// A tunnelled service's public URL comes through the names seam: with no
+/// list held, `https://<name>.<label>.<zone>` byte for byte as before; with
+/// a list held and the switch on, under the list's primary name. Only a
+/// tunnelled service has one.
+#[test]
+fn the_public_url_follows_the_names_seam() {
+    let _home = crate::test_support::TempHome::new();
+    k2_core::tunnel::names::reset_for_test();
+    let cfg = serde_json::json!({ "token": "tok_test", "subdomain": "rosson", "names_mode": "on" });
+    fs::write(k2_core::paths::k2_home_in(_home.path()).join("tunnel.json"), cfg.to_string()).unwrap();
+    let built = format!("https://svc.{}", k2_core::hosts::box_host("rosson"));
+    assert_eq!(public_url("svc", EXPOSE_TUNNEL), Some(built));
+    let zone = k2_core::hosts::PRIMARY_ZONE;
+    let body = format!(
+        r#"{{"names":[{{"zone":"{zone}","fqdn":"desk-7.{zone}","features":{{"e2e":true}}}}],"primaryZone":"{zone}","namesVersion":2,"namesStatus":"ok"}}"#
+    );
+    let tc = k2_core::tunnel::config::TunnelConfig { token: "tok_test".into(), ..Default::default() };
+    assert_eq!(
+        k2_core::tunnel::names::apply_json_for_test(&body, &tc),
+        k2_core::tunnel::names::ApplyOutcome::Replaced
+    );
+    assert_eq!(public_url("svc", EXPOSE_TUNNEL), Some(format!("https://svc.desk-7.{zone}")));
+    assert_eq!(public_url("svc", "local"), None);
+    k2_core::tunnel::names::reset_for_test();
+}

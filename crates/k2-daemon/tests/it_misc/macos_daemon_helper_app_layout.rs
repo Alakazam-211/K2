@@ -35,13 +35,34 @@ fn helper_bundle_id_matches_build_script() {
     let body = std::fs::read_to_string(&script)
         .unwrap_or_else(|e| panic!("read {}: {e}", script.display()));
     assert!(
-        body.contains(&format!("K2_DAEMON_HELPER_BUNDLE_ID=\"{}\"", dl::DAEMON_HELPER_BUNDLE_ID)),
+        assigns(&body, "K2_DAEMON_HELPER_BUNDLE_ID", dl::DAEMON_HELPER_BUNDLE_ID),
         "scripts/macos-daemon-helper-app.sh bundle id drifted from DAEMON_HELPER_BUNDLE_ID"
     );
     assert!(
-        body.contains(&format!("K2_DAEMON_HELPER_APP=\"{}\"", dl::DAEMON_HELPER_APP_NAME)),
+        assigns(&body, "K2_DAEMON_HELPER_APP", dl::DAEMON_HELPER_APP_NAME),
         "scripts/macos-daemon-helper-app.sh app name drifted from DAEMON_HELPER_APP_NAME"
     );
+}
+
+/// A helper script sets `key` to `want`: `KEY="want"`, or, since the K5
+/// preview build, `KEY="${K2RN_…:-want}"` (a brand's release names override
+/// it; ours is the default). Either way the default is pinned to `want`.
+fn assigns(body: &str, key: &str, want: &str) -> bool {
+    body.lines().map(str::trim).any(|l| {
+        let Some(v) = l.strip_prefix(key).and_then(|r| r.strip_prefix('=')) else { return false };
+        v == format!("\"{want}\"")
+            || v.strip_prefix("\"${K2RN_").and_then(|r| r.strip_suffix("}\"")).and_then(|r| r.split_once(":-")).is_some_and(
+                |(name, default)| !name.is_empty() && name.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_') && default == want,
+            )
+    })
+}
+
+#[test]
+fn assigns_reads_both_forms_and_pins_the_default() {
+    let body = "A=\"x\"\nB=\"${K2RN_B:-y}\"\nC=\"${OTHER:-z}\"\nD=\"${K2RN_D:-wrong}\"\n  E=\"${K2RN_E:-e}\"";
+    assert!(assigns(body, "A", "x") && assigns(body, "B", "y") && assigns(body, "E", "e"));
+    assert!(!assigns(body, "A", "y") && !assigns(body, "C", "z") && !assigns(body, "D", "d") && !assigns(body, "B", "x"));
+    assert!(!assigns("AB=\"x\"", "A", "x"), "a longer key is not this key");
 }
 
 /// k2-ptyd is nested beside k2-daemon under the name the daemon looks
@@ -290,7 +311,7 @@ fn k2_screen_is_nested_beside_the_daemon_by_every_build_script() {
         ("K2_SCREEN_HELPER_EXE", k2_deskd_proto::BINARY_NAME),
         ("K2_SCREEN_DEV_MARKER", k2_deskd_proto::DEV_REQUIREMENT_MARKER),
     ] {
-        assert!(screen.contains(&format!("{key}=\"{want}\"")), "scripts/macos-screen-helper-app.sh {key} drifted from k2_deskd_proto ({want})");
+        assert!(assigns(&screen, key, want), "scripts/macos-screen-helper-app.sh {key} drifted from k2_deskd_proto ({want})");
     }
     let helper = read("scripts/macos-daemon-helper-app.sh");
     assert!(helper.contains("macos-screen-helper-app.sh"), "macos-daemon-helper-app.sh no longer sources the K2 Screen script");

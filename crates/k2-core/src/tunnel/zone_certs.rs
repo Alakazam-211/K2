@@ -257,12 +257,23 @@ pub fn sync_names(cfg: &TunnelConfig) {
     names::sync(cfg);
 }
 
-/// Whether the box needs its k2.dev certificate: always, unless the switch
-/// is on with an active list that has no k2.dev name (a partner box). Such
-/// a box serves only its zone certificates.
+/// Whether the box needs its platform certificate (the legacy tunnel
+/// certificate, `<label>.k2.dev`): always in our brands, unless the switch
+/// is on with an active list that has no platform-zone name (a partner
+/// zone's box), and never in a brand that isn't ours, which has no platform
+/// zone (`hosts::PLATFORM_ZONE` none). Such a box serves only its zone
+/// certificates and never asks the legacy certificate path.
 pub fn needs_platform_cert_in(mode: Mode, names: Option<&Names>) -> bool {
+    needs_platform_cert_with(crate::hosts::PLATFORM_ZONE, mode, names)
+}
+
+/// [`needs_platform_cert_in`] with the platform zone given.
+fn needs_platform_cert_with(platform: Option<&str>, mode: Mode, names: Option<&Names>) -> bool {
+    let Some(platform) = platform else {
+        return false;
+    };
     match (mode, names) {
-        (Mode::On, Some(n)) => n.entries.iter().any(|e| crate::hosts::is_platform_zone(&e.zone)),
+        (Mode::On, Some(n)) => n.entries.iter().any(|e| e.zone == platform),
         _ => true,
     }
 }
@@ -542,6 +553,31 @@ mod tests {
         assert!(needs_platform_cert_in(Mode::On, None));
         assert!(needs_platform_cert_in(Mode::On, Some(&both)));
         assert!(!needs_platform_cert_in(Mode::On, Some(&partner_only)));
+    }
+
+    /// A brand with no platform zone (one that isn't ours) never needs the
+    /// legacy certificate, whatever the switch and the list say; with one,
+    /// the rule above. The compiled rule follows the brand: under
+    /// `K2_BRAND_DIR=brand/xy` this is an xy box that never asks the
+    /// legacy certificate path.
+    #[test]
+    fn brand_rule_a_box_with_no_platform_zone_never_needs_the_legacy_cert() {
+        let k2 = list(vec![entry("k2.dev", "alice.k2.dev")], "k2.dev");
+        let own = list(vec![entry("box.desk.example.invalid", "alice.box.desk.example.invalid")], "box.desk.example.invalid");
+        for mode in [Mode::Off, Mode::Shadow, Mode::On] {
+            for names in [None, Some(&k2), Some(&own)] {
+                assert!(!needs_platform_cert_with(None, mode, names), "{mode:?} {names:?}");
+            }
+        }
+        assert!(needs_platform_cert_with(Some("k2.dev"), Mode::Off, None));
+        assert!(needs_platform_cert_with(Some("k2.dev"), Mode::On, Some(&k2)));
+        assert!(!needs_platform_cert_with(Some("k2.dev"), Mode::On, Some(&own)));
+        let ours = crate::brand::IS_OURS;
+        assert_eq!(crate::hosts::PLATFORM_ZONE.is_some(), ours);
+        for mode in [Mode::Off, Mode::Shadow, Mode::On] {
+            assert_eq!(needs_platform_cert_in(mode, None), ours, "{mode:?}: no list");
+            assert_eq!(needs_platform_cert_in(mode, Some(&k2)), ours, "{mode:?}: a k2.dev list");
+        }
     }
 
     /// The CSR: common name the zone's name, SANs its two names, the box

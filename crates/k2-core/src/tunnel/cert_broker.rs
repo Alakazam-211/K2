@@ -348,6 +348,24 @@ fn truncate(s: &str, max: usize) -> String {
     }
 }
 
+/// The code [`provision_via_broker`] answers, before anything is read or
+/// sent, in a build with no platform zone (a brand that isn't ours).
+pub const NO_PLATFORM_ZONE: &str = "no_platform_zone";
+
+/// Why this build never asks the broker for the legacy tunnel certificate,
+/// or `None` when it may: a brand with no platform zone
+/// (`hosts::PLATFORM_ZONE` none) takes its names, and their certificates,
+/// from the control plane's names list only.
+pub fn legacy_cert_refusal() -> Option<&'static str> {
+    legacy_cert_refusal_for(crate::hosts::PLATFORM_ZONE)
+}
+
+fn legacy_cert_refusal_for(platform: Option<&str>) -> Option<&'static str> {
+    platform.is_none().then_some(
+        "this build's servers have no platform name: their names and certificates come from the control plane's names list, never the legacy tunnel certificate",
+    )
+}
+
 /// Full broker provisioning flow: load/generate the persisted keypair, build
 /// the CSR for `subdomain`'s SANs, POST it to the broker, and install the
 /// returned chain to `~/.k2/tunnel-cert.pem` (0644). Returns the
@@ -356,6 +374,9 @@ fn truncate(s: &str, max: usize) -> String {
 /// Fails loud (typed [`BrokerError`]) on any broker/transport failure —
 /// callers on the real path MUST NOT fall back to cleartext or self-signed.
 pub fn provision_via_broker(subdomain: &str) -> Result<(String, String), BrokerError> {
+    if let Some(why) = legacy_cert_refusal() {
+        return Err(BrokerError::Other { code: NO_PLATFORM_ZONE.to_string(), detail: why.to_string() });
+    }
     let sub = subdomain.trim();
     if sub.is_empty() {
         return Err(BrokerError::Protocol(
@@ -863,5 +884,26 @@ mod tests {
     fn with_broker_url_ret<T>(url: &str, f: impl FnOnce() -> T) -> T {
         let _url = crate::test_env::EnvVar::set(BROKER_URL_ENV, url);
         f()
+    }
+
+    /// A build with no platform zone (a brand that isn't ours) never asks
+    /// the broker for the legacy tunnel certificate: the call answers
+    /// `no_platform_zone` before a key is made or a request goes out.
+    /// Under `K2_BRAND_DIR=brand/xy` this is the xy box's own path.
+    #[test]
+    fn brand_rule_the_legacy_cert_path_is_never_asked_without_a_platform_zone() {
+        assert!(legacy_cert_refusal_for(None).is_some());
+        assert_eq!(legacy_cert_refusal_for(Some("k2.dev")), None);
+        let ours = crate::brand::IS_OURS;
+        assert_eq!(legacy_cert_refusal().is_none(), ours, "ours ask it, a partner never does");
+        if !ours {
+            with_temp_home(|| {
+                let (url, seen) = spawn_mock_broker("HTTP/1.1 200 OK", "{}");
+                let err = with_broker_url_ret(&url, || provision_via_broker("alex")).expect_err("no legacy cert");
+                assert_eq!(err.code(), NO_PLATFORM_ZONE);
+                assert!(seen.recv_timeout(Duration::from_millis(500)).is_err(), "the broker was asked");
+                assert!(!super::super::tls::key_path().exists(), "no key was made");
+            });
+        }
     }
 }

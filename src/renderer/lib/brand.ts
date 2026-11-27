@@ -26,6 +26,7 @@ import { ZONE } from './hosts'
 import { PRODUCT_NAME } from './brand.generated'
 
 export {
+  ACCOUNT_DB,
   BRAND_ID,
   CLI_ALIASES,
   CLI_NAME,

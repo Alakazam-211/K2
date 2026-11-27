@@ -26,6 +26,7 @@ import { PLAN_DASHBOARD_URL, SUBDOMAIN_HOST as PUBLISHED_HOST, previewHost } fro
 import { SUBDOMAIN_HOST as URLS_HOST, nestedPublicUrl } from '@/components/WorkspacePanel/urls-ports'
 import { COMPUTE_ENROLL_TICKET_URL } from '@/components/Settings/lib/compute-account'
 import { controllerSub } from '@/components/Settings/lib/compute-machines'
+import { DEFAULT_ACCOUNT_DB_URL } from '@/components/Settings/lib/k2-account'
 
 const GOLDENS = join(dirname(fileURLToPath(import.meta.url)), '__fixtures__/brand-hosts')
 
@@ -75,6 +76,7 @@ function dump(): string {
     ['compute-account.COMPUTE_ENROLL_TICKET_URL', COMPUTE_ENROLL_TICKET_URL],
     [`compute-machines.controllerSub(https://${LABEL}.k2.dev)`, opt(controllerSub(`https://${LABEL}.k2.dev`))],
     [`compute-machines.controllerSub(https://${LABEL}.k5.dev)`, opt(controllerSub(`https://${LABEL}.k5.dev`))],
+    ['k2-account.DEFAULT_ACCOUNT_DB_URL', opt(DEFAULT_ACCOUNT_DB_URL || null)],
   ]
   for (const host of LOGIN_HOSTS) {
     rows.push([`login-url.k2DevApexLabel(${host})`, opt(k2DevApexLabel(host))])

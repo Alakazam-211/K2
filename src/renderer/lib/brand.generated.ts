@@ -31,3 +31,7 @@ export const SUPPORT_EMAIL: string = 'hello@alakazamlabs.com'
 
 /** Where people write when their server can't send feedback. */
 export const CONTACT_EMAIL: string = 'hello@alakazamlabs.com'
+
+/** The account database bases: the first is the default account server.
+ *  Empty: this build has none. */
+export const ACCOUNT_DB: readonly string[] = ['https://ttgcalfrzzgkxnfepkiu.supabase.co', 'https://db.k5.dev', 'https://db.k2.dev']

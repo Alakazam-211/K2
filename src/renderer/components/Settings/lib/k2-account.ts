@@ -10,11 +10,29 @@
 // row access is scoped by Supabase RLS to the signed-in caller.
 
 import { AIRGAP_TEACHING, isAirgap } from '@/lib/airgap'
-import { PRODUCT_NAME } from '@/lib/brand'
+import { ACCOUNT_DB, PRODUCT_NAME } from '@/lib/brand'
 
-/** The built-in account server (the Supabase project behind k2.dev
- *  accounts). Same value as `k2_core::connect_db::DEFAULT_URL`. */
-export const DEFAULT_ACCOUNT_DB_URL = 'https://ttgcalfrzzgkxnfepkiu.supabase.co'
+/** The built-in account server: the brand file's first account database,
+ *  the same value as `k2_core::connect_db::DEFAULT_URL` (ours: the Supabase
+ *  project behind k2.dev accounts). '' when the brand lists none: this
+ *  build then has no account server unless the daemon's owner sets one. */
+export const DEFAULT_ACCOUNT_DB_URL: string = ACCOUNT_DB[0] ?? ''
+
+/** The Supabase project: the one base the daemon's check skips
+ *  (`k2_client::account_db::SUPABASE_URL`). */
+const SUPABASE_ACCOUNT_DB_URL = 'https://ttgcalfrzzgkxnfepkiu.supabase.co'
+
+/** The error when there is no account server, word for word as
+ *  `k2_client::account_db::none_set_up`. */
+export function noAccountServerLine(): string {
+  return `${PRODUCT_NAME} has no account server set up, so there is nothing to sign in to. Nothing was sent anywhere.`
+}
+
+/** The built-in account server, or the no-account-server error. */
+function builtInAccountDb(): string {
+  if (!DEFAULT_ACCOUNT_DB_URL) throw new Error(noAccountServerLine())
+  return DEFAULT_ACCOUNT_DB_URL
+}
 
 // 0.46.6: the account server address can be set (the `connectDbUrl`
 // setting, or K2_CONNECT_DB_URL in the daemon's environment); the default is
@@ -35,10 +53,13 @@ export function setAccountDbBaseLoader(loader: AccountDbBaseLoader | null): void
 /** The account server base URL (no trailing slash). No loader registered
  *  (tests, a bare web build) → the built-in default. A loader that answers
  *  null (an older daemon without the field) → the built-in default too:
- *  that daemon has no override to honour. A loader that THROWS is an error
- *  for the caller — the request is not sent anywhere else. */
+ *  that daemon has no override to honour. A loader that answers '' (the
+ *  daemon has no account server: its brand lists none) or no built-in
+ *  default → the no-account-server error, and nothing is sent. A loader
+ *  that THROWS is an error for the caller — the request is not sent
+ *  anywhere else. */
 export async function accountDbBase(): Promise<string> {
-  if (!accountDbBaseLoader) return DEFAULT_ACCOUNT_DB_URL
+  if (!accountDbBaseLoader) return builtInAccountDb()
   let url: string | null
   try {
     url = await accountDbBaseLoader()
@@ -47,8 +68,9 @@ export async function accountDbBase(): Promise<string> {
       `Couldn't read the account server address from ${PRODUCT_NAME}: ${err instanceof Error ? err.message : String(err)}`,
     )
   }
+  if (url === '') throw new Error(noAccountServerLine())
   const t = (url ?? '').trim().replace(/\/+$/, '')
-  return t || DEFAULT_ACCOUNT_DB_URL
+  return t || builtInAccountDb()
 }
 
 // 0.46.19 (connect-db-guard-v1): before a password or refresh token goes to
@@ -86,7 +108,7 @@ export function setAccountDbGuard(guard: AccountDbGuard | null): void {
  *  Supabase project (a plain-http base is only ever this computer). Same rule
  *  as `k2_client::account_db::guard_applies`. */
 export function accountDbNeedsCheck(base: string): boolean {
-  return base !== DEFAULT_ACCOUNT_DB_URL && base.startsWith('https://')
+  return base !== SUPABASE_ACCOUNT_DB_URL && base.startsWith('https://')
 }
 
 function hostOf(base: string): string {

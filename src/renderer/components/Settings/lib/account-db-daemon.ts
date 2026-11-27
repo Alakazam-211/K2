@@ -14,8 +14,10 @@ import { setAccountDbBaseLoader, setAccountDbGuard, type AccountDbCheck } from '
 import { PRODUCT_NAME } from '@/lib/brand'
 
 /** Ask the local daemon which account server to use. `null` = a daemon
- *  too old to say (it has no override, so the default is right). Throws
- *  when the daemon can't be asked: the caller must not guess a host. */
+ *  too old to say (it has no override, so the default is right). `''` =
+ *  the daemon has none (`accountDbSource: none`: its brand lists no
+ *  account database and no override names one). Throws when the daemon
+ *  can't be asked: the caller must not guess a host. */
 export async function accountDbBaseFromDaemon(): Promise<string | null> {
   const res = await withRemoteRetry(async () => {
     const send = async (): Promise<Response> => {
@@ -28,7 +30,8 @@ export async function accountDbBaseFromDaemon(): Promise<string | null> {
     return send()
   }, { onRetry: invalidateDaemonWs })
   if (!res.ok) throw new Error(`${PRODUCT_NAME} answered HTTP ${res.status}`)
-  const cfg = (await res.json()) as { accountDbUrl?: unknown }
+  const cfg = (await res.json()) as { accountDbUrl?: unknown; accountDbSource?: unknown }
+  if (cfg.accountDbSource === 'none') return ''
   return typeof cfg.accountDbUrl === 'string' && cfg.accountDbUrl.trim() ? cfg.accountDbUrl : null
 }
 

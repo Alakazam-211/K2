@@ -393,7 +393,29 @@ export function readBrand(dir) {
   const home = doc.tables.machine?.home ?? null
   if (home !== null && typeof home !== 'string') fail(file, 'machine.home must be a string')
   const { appZone, nameservers, edgeKeys, appUpdates } = hostFields(file, doc, base)
-  return { file, id, ours, product, cli, aliases, noBash, company, lockup, site, supportEmail, contactEmail, repo, pkg, update, home, appZone, nameservers, edgeKeys, appUpdates }
+  const accountDb = accountDbField(file, doc, base, ours)
+  return { file, id, ours, product, cli, aliases, noBash, company, lockup, site, supportEmail, contactEmail, repo, pkg, update, home, appZone, nameservers, edgeKeys, appUpdates, accountDb }
+}
+
+/** An https origin: https://<domain>[:<port>], nothing after it. */
+const ORIGIN = /^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]+(:[1-9][0-9]{0,4})?$/
+
+/** control.account_db: the account database bases, the first the default
+ *  account server. Our brands take the default brand's when they leave it
+ *  out; a brand that isn't ours lists its own or none (none: no account
+ *  server), never the default brand's. crates/k2-brand and
+ *  scripts/brand/lint.py hold what a brand that isn't ours may list. */
+function accountDbField(file, doc, base, ours) {
+  const control = doc.tables.control ?? {}
+  if (!('account_db' in control)) {
+    if (!base) fail(file, 'control.account_db is missing; the default brand file spells every field')
+    return ours ? base.accountDb : []
+  }
+  const v = control.account_db
+  if (!Array.isArray(v) || !v.every((x) => typeof x === 'string' && ORIGIN.test(x)) || new Set(v).size !== v.length) {
+    fail(file, 'control.account_db must be a list of https origins (https://<domain>[:<port>]), none twice; [] is none')
+  }
+  return v
 }
 
 /** The app's identity made from one bundle id, as crates/k2-brand's
@@ -543,6 +565,10 @@ export function rendererModule(brand) {
     '',
     '/** Where people write when their server can\'t send feedback. */',
     `export const CONTACT_EMAIL: string = ${q(brand.contactEmail)}`,
+    '',
+    '/** The account database bases: the first is the default account server.',
+    ' *  Empty: this build has none. */',
+    `export const ACCOUNT_DB: readonly string[] = [${brand.accountDb.map(q).join(', ')}]`,
     '',
   ].join('\n')
 }

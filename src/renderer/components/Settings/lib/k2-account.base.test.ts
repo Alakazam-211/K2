@@ -4,8 +4,10 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { setConnectedAirgap } from '@/lib/airgap'
+import { ACCOUNT_DB, PRODUCT_NAME } from '@/lib/brand'
 import {
   DEFAULT_ACCOUNT_DB_URL,
+  noAccountServerLine,
   accountDbBase,
   claimSubdomain,
   listSubdomains,
@@ -84,6 +86,21 @@ describe('account server base URL', () => {
   it('an older daemon with no answer means the default', async () => {
     setAccountDbBaseLoader(async () => null)
     expect(await accountDbBase()).toBe(DEFAULT_ACCOUNT_DB_URL)
+  })
+
+  it('the built-in default is the brand file\'s first account database', () => {
+    expect(DEFAULT_ACCOUNT_DB_URL).toBe(ACCOUNT_DB[0] ?? '')
+  })
+
+  it('a daemon with no account server (its brand lists none) is an error and nothing is sent', async () => {
+    const line = noAccountServerLine()
+    expect(line).toBe(`${PRODUCT_NAME} has no account server set up, so there is nothing to sign in to. Nothing was sent anywhere.`)
+    setAccountDbBaseLoader(async () => '')
+    await expect(accountDbBase()).rejects.toThrow(line)
+    await expect(signIn('r@k2.dev', 'pw')).rejects.toThrow(line)
+    await expect(refreshSession('r')).rejects.toThrow(line)
+    await expect(listSubdomains('a')).rejects.toThrow(line)
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 
   it('a failed lookup is an error and nothing is sent anywhere', async () => {

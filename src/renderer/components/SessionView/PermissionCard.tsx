@@ -339,6 +339,7 @@ type CardConfirmAction =
   | 'voice-recording-start-level'
   | 'voice-recording-dm'
   | 'vault-owner-confirm'
+  | 'agent-access-on'
 
 /** The password-reset card's Allow, by the mode the agent asked for. */
 const REVEAL_ALLOW_LABEL: Record<RevealMode, string> = {
@@ -367,7 +368,8 @@ function confirmActionOf(action: string | undefined): CardConfirmAction | null {
     action === 'apps-recording' ||
     action === 'voice-recording-start-level' ||
     action === 'voice-recording-dm' ||
-    action === 'vault-owner-confirm'
+    action === 'vault-owner-confirm' ||
+    action === 'agent-access-on'
     ? action
     : null
 }

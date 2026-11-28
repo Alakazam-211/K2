@@ -45,6 +45,7 @@ export interface ConfirmStepProps {
     | 'voice-recording-start-level'
     | 'voice-recording-dm'
     | 'vault-owner-confirm'
+    | 'agent-access-on'
     | 'handoff-send'
   /** The source id, the batch hash, or the guest-rooms change's id. */
   secretId: string

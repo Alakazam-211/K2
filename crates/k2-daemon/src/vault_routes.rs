@@ -2449,6 +2449,12 @@ pub const HANDOFF_CONFIRM_ACTION: &str = "handoff-send";
 
 const CONFIRM_ACTIONS: &[&str] = &[
     HANDOFF_CONFIRM_ACTION,
+    // 0.46.20: loosening one of an agent's switches (`agent_access::
+    // presence`), bound to `<workspace>:<toggle>[:<core>]` or the card's
+    // request; and enrolling a phone's approver keys (bound to
+    // `<login>:<device id>`). Every caller, the owner token included.
+    crate::agent_access::presence::CONFIRM_ACTION,
+    crate::agent_access::keys::ENROL_CONFIRM,
     // Box moves (prd-box-move-carry-v1 §3.3): export, import, undo,
     // unfreeze and a held step's approval; bound to the step (or `mv_…`).
     crate::migrate_secrets_routes::CONFIRM_ACTION,
@@ -2936,6 +2942,11 @@ fn bound_step(vault: &LocalVault, c: &VaultCaller, action: &str, b: &ConfirmBody
     } else if let Some(reason) = crate::email_notify::confirm_reason(action, b.secret_id.as_deref()) {
         // Email Notifications: the daemon writes the sheet's words (the
         // address, the App's real name), never the client's label.
+        let reason = reason.map_err(|m| err("bad_secret_id", 400, m))?;
+        (b.secret_id.clone(), reason)
+    } else if let Some(reason) = crate::agent_access::presence::confirm_reason(action, b.secret_id.as_deref()) {
+        // An agent's switch, or a phone's approver keys: the sheet names
+        // the agent, the switch or the phone from this server's records.
         let reason = reason.map_err(|m| err("bad_secret_id", 400, m))?;
         (b.secret_id.clone(), reason)
     } else if let Some(reason) = crate::compute_trust::confirm_reason(action, b.secret_id.as_deref()) {

@@ -102,15 +102,19 @@ pub(crate) fn answer_at(login: &str, person_id: &str, req: &ApprovalRequest, b: 
         Some(v @ Value::Object(_)) => v.to_string(),
         _ => return refuse(400, "approval_bad_record", "an approval carries the device's record: {\"v\":1,\"payload_b64\":…,\"key_id\":…,\"alg\":…,\"sig_b64\":…}"),
     };
+    // ── the critical section: verify, re-check, burn, write, one at a
+    // time, on a clock read after the lock (an answer that waited here
+    // past answer_by is late). ──
+    let _held = APPLY.lock().unwrap_or_else(|p| p.into_inner());
+    let now = now.max(k2_core::overlay::now_secs());
     let verified = match verify(&on, req, text.as_bytes(), server_id, now) {
         Ok(v) => v,
         Err(r) => {
+            drop(_held);
             audit(login, &on, device.as_deref(), None, &format!("refused:{}", r.status));
             return r;
         }
     };
-    // ── the critical section ──
-    let _held = APPLY.lock().unwrap_or_else(|p| p.into_inner());
     let r = apply(login, &on, req, &text, &verified, &who, now);
     drop(_held);
     let outcome = if r.status.starts_with("200") { "applied".to_string() } else { format!("refused:{}", r.status) };
@@ -147,7 +151,9 @@ pub(crate) fn verify(on: &OnRequest, req: &ApprovalRequest, record: &[u8], serve
         kind: Some(AGENT_ACCESS_KIND),
         check: Check::Biometric,
         view: View::Device,
-        attest: None,
+        // Release servers take only production App Attest keys; a debug
+        // build (tests, Xcode builds of the phone app) takes development.
+        attest: if cfg!(debug_assertions) { None } else { Some(Environment::Production) },
         now,
         stored_payload: Some(&req.payload),
         nonce: Some(&on.nonce),
@@ -185,11 +191,34 @@ pub(crate) fn apply(login: &str, on: &OnRequest, req: &ApprovalRequest, record: 
         let _ = store::finish_request(&conn, &on.request_id, state::REFUSED, Some(&v.key_id), now);
         return refuse(404, "workspace_not_found", "the agent is gone; nothing changed");
     };
-    if let Err(r) = super::request_on::may_turn_on(login, &on.toggle) {
+    let refused = |r: CliResponse| {
         let conn = db.lock();
         let _ = store::finish_request(&conn, &on.request_id, state::REFUSED, Some(&v.key_id), now);
         let _ = carrier::cancel(&conn, &req.id, &req.workspace_id, now);
-        return r;
+        r
+    };
+    // The answer's own time, the key and the phone, again inside the lock.
+    if now >= req.answer_by {
+        return refused(refuse(409, codes::EXPIRED, format!("approval {} expired before it was answered; nothing changed", req.id)));
+    }
+    let key_live = {
+        let conn = db.lock();
+        store::prune(&conn).and_then(|_| store::biometric_keys(&conn, &on.person_id, &on.device_id))
+    };
+    match key_live {
+        Ok(keys) if keys.iter().any(|k| k.key_id == v.key_id) => {}
+        Ok(_) => return refused(refuse(403, "approval_unknown_key", "that phone's key is no longer enrolled (removed, or the phone unpaired); nothing changed")),
+        Err(e) => return refuse(500, "approver_store", e),
+    }
+    if let Err(r) = super::request_on::may_turn_on(login, &on.toggle) {
+        return refused(r);
+    }
+    // The loosening gate, with the verified approval as its proof.
+    let phone = super::Phone { username: login.to_string(), session_id: String::new(), device_id: on.device_id.clone() };
+    let act = super::presence::Loosening::new(&on.workspace_id, &on.toggle, on.core.as_deref());
+    let proof = super::presence::Proof::Signed(super::presence::SignedApproval::after_verify(v));
+    if let Err(r) = super::presence::require_for_loosening(&super::presence::Credential::Phone(phone), &act, proof) {
+        return refused(r);
     }
     {
         let conn = db.lock();

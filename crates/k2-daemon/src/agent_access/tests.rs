@@ -2,7 +2,8 @@
 //! daemon: the phone-vs-desktop distinction, every refusal, the signed ON
 //! (signature, server binding, bio-only, expiry, the double-answer race)
 //! and key deletion on unpair, demote and removal. Keys are made up here
-//! (P-256 generated in the test); no real key or attestation is used.
+//! (P-256 generated in the test); no real key or attestation is used. The
+//! loosening gate (presence) has its own file, `presence_tests.rs`.
 
 use k2_core::approver_keys as store;
 use k2_core::connect_users::{self as cu, Role};
@@ -12,17 +13,17 @@ use serde_json::{json, Map, Value};
 
 use super::keys::{self, Bundle, Door, Enrolled, EnrolRefusal};
 use super::request_on::{self, Server};
-use super::{answer, Phone};
+use super::{answer, presence, Phone};
 use crate::cli_response::CliResponse;
 use crate::sidecar_routes::Caller;
 
 const PASSWORD: &str = "password123";
 
-fn uniq(tag: &str) -> String {
+pub(super) fn uniq(tag: &str) -> String {
     format!("{tag}{}", &uuid::Uuid::new_v4().simple().to_string()[..6])
 }
 
-fn login(name: &str, role: Role) -> String {
+pub(super) fn login(name: &str, role: Role) -> String {
     let user = uniq(name);
     cu::add_user(&user, PASSWORD).expect("add_user");
     if role != Role::Member {
@@ -32,7 +33,7 @@ fn login(name: &str, role: Role) -> String {
 }
 
 /// A paired phone: its device session token and what the daemon sees.
-fn pair(user: &str, device: &str) -> (String, Phone) {
+pub(super) fn pair(user: &str, device: &str) -> (String, Phone) {
     let epoch = cu::live_user_epoch(user).expect("a live login");
     let token = cu::create_device_session(user, epoch, device, "Test phone", "owner-token").expect("device session");
     let phone = super::phone_of(&token).expect("a device session is a phone");
@@ -40,18 +41,18 @@ fn pair(user: &str, device: &str) -> (String, Phone) {
 }
 
 /// The person's desktop login (a password sign-in).
-fn desktop(user: &str) -> (String, Door) {
+pub(super) fn desktop(user: &str) -> (String, Door) {
     let token = cu::create_session(user);
     let door = Door::from_token(&token, "owner-token-not-this");
     (token, door)
 }
 
-struct Ws {
-    id: String,
-    handle: String,
+pub(super) struct Ws {
+    pub id: String,
+    pub handle: String,
 }
 
-fn seed(tag: &str) -> Ws {
+pub(super) fn seed(tag: &str) -> Ws {
     let db = k2_core::db::shared();
     let conn = db.lock();
     let id = uuid::Uuid::new_v4().to_string();
@@ -64,38 +65,49 @@ fn seed(tag: &str) -> Ws {
     Ws { id, handle }
 }
 
-fn hire_on(ws: &Ws) -> i64 {
+pub(super) fn hire_on(ws: &Ws) -> i64 {
     let db = k2_core::db::shared();
     let conn = db.lock();
     conn.query_row("SELECT agents_can_hire_agents FROM projects WHERE id = ?1", rusqlite::params![ws.id], |r| r.get(0)).expect("row")
 }
 
-fn set_hire(ws: &Ws, on: bool) {
+pub(super) fn set_hire(ws: &Ws, on: bool) {
     k2_core::workspace::settings::set_agents_can_hire_agents(&ws.id, on).expect("set");
 }
 
-fn body(r: &CliResponse) -> Value {
+pub(super) fn body(r: &CliResponse) -> Value {
     serde_json::from_str(&r.body).unwrap_or_else(|e| panic!("{e}: {}", r.body))
 }
 
-fn code(r: &CliResponse) -> String {
+pub(super) fn code(r: &CliResponse) -> String {
     let v = body(r);
     v["error"]["code"].as_str().map(str::to_string).or_else(|| v["error"].as_str().map(str::to_string)).unwrap_or_else(|| panic!("no code in {v}"))
 }
 
-fn assert_refused(r: &CliResponse, status: &str, want: &str) {
+pub(super) fn assert_refused(r: &CliResponse, status: &str, want: &str) {
     assert_eq!(r.status, status, "{}", r.body);
     assert_eq!(code(r), want, "{}", r.body);
 }
 
-// ── made-up phone keys ──────────────────────────────────────────────
-
-struct PhoneKeys {
-    bio: p256::ecdsa::SigningKey,
-    pass: p256::ecdsa::SigningKey,
+/// A fresh one-use confirm, as `/cli/vault/confirm/finish` mints it after
+/// a person confirmed (`stamp`: `owner` or `connect:<login>`).
+pub(super) fn confirm(action: &str, bound: &str, stamp: &str) -> String {
+    crate::vault::ensure_test_vault().confirm.mint(action, Some(bound), stamp, "local-auth")
 }
 
-fn signing_key() -> p256::ecdsa::SigningKey {
+/// A confirm for loosening `toggle` on `ws`.
+pub(super) fn loosen_token(ws: &Ws, toggle: &str, stamp: &str) -> String {
+    confirm(presence::CONFIRM_ACTION, &presence::Loosening::new(&ws.id, toggle, None).bound(), stamp)
+}
+
+// ── made-up phone keys ──────────────────────────────────────────────
+
+pub(super) struct PhoneKeys {
+    pub bio: p256::ecdsa::SigningKey,
+    pub pass: p256::ecdsa::SigningKey,
+}
+
+pub(super) fn signing_key() -> p256::ecdsa::SigningKey {
     loop {
         let mut b = [0u8; 32];
         getrandom::getrandom(&mut b).expect("random");
@@ -105,25 +117,25 @@ fn signing_key() -> p256::ecdsa::SigningKey {
     }
 }
 
-fn spki(k: &p256::ecdsa::SigningKey) -> Vec<u8> {
+pub(super) fn spki(k: &p256::ecdsa::SigningKey) -> Vec<u8> {
     k.verifying_key().to_public_key_der().expect("spki").as_bytes().to_vec()
 }
 
 impl PhoneKeys {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         PhoneKeys { bio: signing_key(), pass: signing_key() }
     }
-    fn bio_id(&self) -> String {
+    pub(super) fn bio_id(&self) -> String {
         k2_approve::keys::key_id(&spki(&self.bio))
     }
-    fn pass_id(&self) -> String {
+    pub(super) fn pass_id(&self) -> String {
         k2_approve::keys::key_id(&spki(&self.pass))
     }
 }
 
 /// The test stand-in for App Attest: the enrolment form and the challenge
 /// are checked for real (k2-approve's parser); the Apple chain is not.
-fn fake_attest(b: &Bundle, challenge: &[u8; 32], now: i64) -> Result<Enrolled, EnrolRefusal> {
+pub(super) fn fake_attest(b: &Bundle, challenge: &[u8; 32], now: i64) -> Result<Enrolled, EnrolRefusal> {
     let (c, bio, pass) = k2_approve::attest::parse_enrol_client_data(&b.client_data).map_err(|e| (keys::attestation_code(&e), e))?;
     if &c != challenge {
         return Err(("attestation_challenge_mismatch", "challenge".into()));
@@ -131,7 +143,7 @@ fn fake_attest(b: &Bundle, challenge: &[u8; 32], now: i64) -> Result<Enrolled, E
     Ok(Enrolled { biometric_spki: bio, passcode_spki: pass, environment: "development".into(), verified_at: now })
 }
 
-fn bundle(challenge: &[u8], k: &PhoneKeys) -> Value {
+pub(super) fn bundle(challenge: &[u8], k: &PhoneKeys) -> Value {
     use base64::Engine;
     let mut cd = k2_approve::attest::ENROL_PREFIX.to_vec();
     cd.extend_from_slice(challenge);
@@ -141,36 +153,59 @@ fn bundle(challenge: &[u8], k: &PhoneKeys) -> Value {
     json!({ "attest_key_id": e.encode([7u8; 32]), "client_data_b64": e.encode(&cd), "attestation_b64": e.encode(b"not an attestation") })
 }
 
-fn challenge_of(door: &Door) -> Vec<u8> {
-    let r = keys::challenge(door);
+pub(super) fn challenge_of(door: &Door, device: &str) -> Vec<u8> {
+    let r = keys::challenge(door, &json!({ "deviceId": device }));
     assert_eq!(r.status, "200 OK", "{}", r.body);
     let hex = body(&r)["challenge"].as_str().expect("challenge").to_string();
     (0..32).map(|i| u8::from_str_radix(&hex[i * 2..i * 2 + 2], 16).expect("hex")).collect()
 }
 
+/// An enrolment body with a fresh confirm for `user`'s phone `device`.
+pub(super) fn add_body(c: &[u8], k: &PhoneKeys, user: &str, device: &str) -> Value {
+    let tok = confirm(keys::ENROL_CONFIRM, &format!("{user}:{device}"), &format!("connect:{user}"));
+    json!({ "bundle": bundle(c, k), "deviceId": device, "confirmToken": tok })
+}
+
 /// Enrol `k` for `user`'s phone `device` from their desktop login.
-fn enrol(user: &str, device: &str, k: &PhoneKeys) {
+pub(super) fn enrol(user: &str, device: &str, k: &PhoneKeys) {
     let (_, door) = desktop(user);
-    let c = challenge_of(&door);
-    let r = keys::add(&door, &json!({ "bundle": bundle(&c, k), "deviceId": device }), fake_attest);
+    let c = challenge_of(&door, device);
+    let r = keys::add(&door, &add_body(&c, k, user, device), fake_attest);
     assert_eq!(r.status, "200 OK", "{}", r.body);
 }
 
-fn server() -> Server {
+pub(super) fn server() -> Server {
     Server { id: k2_core::federation::identity::server_id().expect("server id"), name: "Test Mac".into() }
 }
 
-fn ask(phone: &Phone, ws: &Ws, toggle: &str) -> Result<Value, CliResponse> {
+pub(super) fn ask(phone: &Phone, ws: &Ws, toggle: &str) -> Result<Value, CliResponse> {
     request_on::issue(phone, &json!({ "workspace": ws.handle, "toggle": toggle }), &server(), k2_core::overlay::now_secs())
 }
 
-fn carrier_row(id: &str) -> k2_core::approve_requests::ApprovalRequest {
+pub(super) fn asked(phone: &Phone, ws: &Ws, toggle: &str) -> String {
+    let v = ask(phone, ws, toggle).unwrap_or_else(|r| panic!("asked: {} {}", r.status, r.body));
+    v["id"].as_str().expect("id").to_string()
+}
+
+pub(super) fn carrier_row(id: &str) -> k2_core::approve_requests::ApprovalRequest {
     let db = k2_core::db::shared();
     let conn = db.lock();
     k2_core::approve_requests::get(&conn, id).expect("store").expect("row")
 }
 
-fn record(payload: &[u8], k: &p256::ecdsa::SigningKey) -> String {
+pub(super) fn on_row(id: &str) -> store::OnRequest {
+    let db = k2_core::db::shared();
+    let conn = db.lock();
+    store::get_request(&conn, id).expect("store").expect("row")
+}
+
+pub(super) fn burned(id: &str) -> i64 {
+    let db = k2_core::db::shared();
+    let conn = db.lock();
+    conn.query_row("SELECT COUNT(*) FROM agent_access_used_nonces WHERE request_id = ?1", rusqlite::params![id], |r| r.get(0)).expect("count")
+}
+
+pub(super) fn record(payload: &[u8], k: &p256::ecdsa::SigningKey) -> String {
     use base64::Engine;
     let sig: p256::ecdsa::Signature = k.sign(payload);
     let e = base64::engine::general_purpose::STANDARD;
@@ -184,35 +219,79 @@ fn record(payload: &[u8], k: &p256::ecdsa::SigningKey) -> String {
     .to_string()
 }
 
-fn approve_body(rec: &str) -> Map<String, Value> {
+pub(super) fn approve_body(rec: &str) -> Map<String, Value> {
     json!({ "decision": "approve", "record": rec, "device": "Test phone", "via": "phone" }).as_object().expect("obj").clone()
 }
 
-fn answer_now(user: &str, id: &str, b: &Map<String, Value>) -> CliResponse {
+pub(super) fn answer_now(user: &str, id: &str, b: &Map<String, Value>) -> CliResponse {
     let req = carrier_row(id);
     answer::answer_at(user, &req.person_id, &req, b, &server().id, k2_core::overlay::now_secs())
 }
 
-/// Owner + phone + enrolled keys + a workspace with agents_hire off.
-struct Setup {
-    _home: crate::test_support::TempHome,
-    owner: String,
-    phone: Phone,
-    phone_token: String,
-    keys: PhoneKeys,
-    ws: Ws,
+/// A waiting ON request made straight in the stores, for a rule that
+/// changed after the ask (request-on itself would refuse it now).
+pub(super) fn craft(phone: &Phone, ws: &Ws, toggle: &str, key_ids: &[String]) -> String {
+    let now = k2_core::overlay::now_secs();
+    let srv = server();
+    let nonce = uuid::Uuid::new_v4().simple().to_string();
+    let label = super::label(toggle, None).expect("a phone switch");
+    let bytes = request_on::payload_bytes(&srv, &phone.username, key_ids, &nonce, now, now + 120, &ws.handle, &ws.handle, toggle, None, &label);
+    let p = k2_approve::payload::parse(&bytes).expect("strict");
+    let person_id = cu::user_uuid(&phone.username).expect("store").expect("id");
+    let db = k2_core::db::shared();
+    let conn = db.lock();
+    let new = k2_core::approve_requests::NewRequest {
+        workspace_id: ws.id.clone(),
+        session_id: None,
+        person_id: person_id.clone(),
+        person_login: phone.username.clone(),
+        payload: bytes,
+        kind: p.kind,
+        rp: p.rp,
+        nonce: nonce.clone(),
+        answer_by: now + 120,
+    };
+    let req = k2_core::approve_requests::insert(&conn, &new, now).expect("insert");
+    store::insert_request(
+        &conn,
+        &store::OnRequest {
+            request_id: req.id.clone(),
+            person_id,
+            person_login: phone.username.clone(),
+            device_id: phone.device_id.clone(),
+            workspace_id: ws.id.clone(),
+            toggle: toggle.into(),
+            core: None,
+            nonce,
+            state: store::state::WAITING.into(),
+            key_id: None,
+            created_at: now,
+            finished_at: None,
+        },
+    )
+    .expect("on row");
+    req.id
 }
 
-fn setup() -> Setup {
+/// Owner + phone + enrolled keys + a workspace with agents_hire off.
+pub(super) struct Setup {
+    pub _home: crate::test_support::TempHome,
+    pub owner: String,
+    pub phone: Phone,
+    pub keys: PhoneKeys,
+    pub ws: Ws,
+}
+
+pub(super) fn setup() -> Setup {
     let home = crate::test_support::TempHome::new();
     let owner = login("own", Role::Owner);
     let device = uniq("dev-");
-    let (phone_token, phone) = pair(&owner, &device);
+    let (_, phone) = pair(&owner, &device);
     let keys = PhoneKeys::new();
     enrol(&owner, &device, &keys);
     let ws = seed("aaws");
     set_hire(&ws, false);
-    Setup { _home: home, owner, phone, phone_token, keys, ws }
+    Setup { _home: home, owner, phone, keys, ws }
 }
 
 // ── agent-access-write-v1 ───────────────────────────────────────────
@@ -240,6 +319,15 @@ fn on_from_a_phone_through_set_is_refused_and_off_follows_the_rules() {
     let r = super::set_route(caller.clone(), Some(s.phone.clone()), json!({ "toggle": "agents_hire", "workspace": s.ws.handle, "value": true }).to_string().as_bytes(), "tunnel");
     assert_refused(&r, "403 Forbidden", super::PHONE_ON);
     assert_eq!(hire_on(&s.ws), 0);
+    // A confirm doesn't count from a phone: only the signed approval does.
+    let tok = loosen_token(&s.ws, "agents_hire", &format!("connect:{}", s.owner));
+    let r = super::set_route(
+        caller.clone(),
+        Some(s.phone.clone()),
+        json!({ "toggle": "agents_hire", "workspace": s.ws.handle, "value": true, "confirmToken": tok }).to_string().as_bytes(),
+        "tunnel",
+    );
+    assert_refused(&r, "403 Forbidden", super::PHONE_ON);
     // One of the five route toggles, and an App core, the same.
     for b in [
         json!({ "toggle": "dns_manage", "workspace": s.ws.handle, "value": true }),
@@ -254,8 +342,9 @@ fn on_from_a_phone_through_set_is_refused_and_off_follows_the_rules() {
     assert_refused(&r, "403 Forbidden", super::DESKTOP_ONLY);
     let r = super::set_route(caller.clone(), Some(s.phone.clone()), json!({ "toggle": "fence", "workspace": s.ws.handle, "value": false }).to_string().as_bytes(), "tunnel");
     assert_refused(&r, "403 Forbidden", super::DESKTOP_ONLY);
-    // The same ON from the desktop goes through.
-    let r = super::set_route(caller.clone(), None, json!({ "toggle": "agents_hire", "workspace": s.ws.handle, "value": true }).to_string().as_bytes(), "tunnel");
+    // The same ON from the desktop, with the person present, goes through.
+    let tok = loosen_token(&s.ws, "agents_hire", &format!("connect:{}", s.owner));
+    let r = super::set_route(caller.clone(), None, json!({ "toggle": "agents_hire", "workspace": s.ws.handle, "value": true, "confirmToken": tok }).to_string().as_bytes(), "tunnel");
     assert_eq!(r.status, "200 OK", "{}", r.body);
     assert_eq!(hire_on(&s.ws), 1);
     // OFF from the phone: a tap.
@@ -284,13 +373,15 @@ fn set_takes_the_five_route_toggles_with_their_routes_rules() {
     let s = setup();
     let ws_path = format!("/tmp/aa-{}", s.ws.handle);
     let owner = Caller::Login { username: s.owner.clone() };
+    let stamp = format!("connect:{}", s.owner);
     for (toggle, column) in [
         ("remote_instruct", "allow_remote_instruct"),
         ("dns_manage", "dns_manage_enabled"),
         ("create_connections", "agents_can_create_connections"),
         ("mail_manage", "mail_manage_enabled"),
     ] {
-        let r = super::set_route(owner.clone(), None, json!({ "toggle": toggle, "workspace": s.ws.handle, "value": true }).to_string().as_bytes(), "loopback");
+        let tok = loosen_token(&s.ws, toggle, &stamp);
+        let r = super::set_route(owner.clone(), None, json!({ "toggle": toggle, "workspace": s.ws.handle, "value": true, "confirmToken": tok }).to_string().as_bytes(), "loopback");
         assert_eq!(r.status, "200 OK", "{toggle}: {}", r.body);
         assert_eq!(body(&r)["toggle"], toggle);
         let on: i64 = {
@@ -300,7 +391,8 @@ fn set_takes_the_five_route_toggles_with_their_routes_rules() {
         };
         assert_eq!(on, 1, "{toggle}");
     }
-    let r = super::set_route(owner, None, json!({ "toggle": "db_agent_create", "workspace": s.ws.handle, "value": true }).to_string().as_bytes(), "loopback");
+    let tok = loosen_token(&s.ws, "db_agent_create", &stamp);
+    let r = super::set_route(owner, None, json!({ "toggle": "db_agent_create", "workspace": s.ws.handle, "value": true, "confirmToken": tok }).to_string().as_bytes(), "loopback");
     assert_eq!(r.status, "200 OK", "{}", r.body);
     let access: String = {
         let db = k2_core::db::shared();
@@ -308,7 +400,7 @@ fn set_takes_the_five_route_toggles_with_their_routes_rules() {
         conn.query_row("SELECT db_agent_access FROM projects WHERE id = ?1", rusqlite::params![s.ws.id], |r| r.get(0)).expect("row")
     };
     assert_eq!(access, "write");
-    // A Member: the old routes' Admin floor.
+    // A Member: the old routes' Admin floor (OFF needs no confirm).
     let member = login("mem", Role::Member);
     let r = super::set_route(Caller::Login { username: member }, None, json!({ "toggle": "dns_manage", "workspace": s.ws.handle, "value": false }).to_string().as_bytes(), "loopback");
     assert_eq!(r.status, "403 Forbidden", "{}", r.body);
@@ -331,42 +423,72 @@ fn only_the_persons_own_desktop_login_enrols() {
     let user = login("en", Role::Owner);
     let (_, phone) = pair(&user, "dev-en");
     for door in [Door::Phone(phone), Door::Owner, Door::Passport, Door::Invalid] {
-        assert_refused(&keys::challenge(&door), "403 Forbidden", keys::DESKTOP_ONLY_CODE);
+        assert_refused(&keys::challenge(&door, &json!({ "deviceId": "dev-en" })), "403 Forbidden", keys::DESKTOP_ONLY_CODE);
         assert_refused(&keys::add(&door, &json!({}), fake_attest), "403 Forbidden", keys::DESKTOP_ONLY_CODE);
     }
     let member = login("enm", Role::Member);
     let (_, door) = desktop(&member);
-    assert_refused(&keys::challenge(&door), "403 Forbidden", "approver_role_required");
+    assert_refused(&keys::challenge(&door, &json!({})), "403 Forbidden", "approver_role_required");
 }
 
 #[test]
-fn a_challenge_is_for_one_login_session_once_and_short() {
+fn enrolling_needs_the_person_present() {
+    let _home = crate::test_support::TempHome::new();
+    let user = login("ep", Role::Admin);
+    pair(&user, "dev-ep");
+    let (_, door) = desktop(&user);
+    let k = PhoneKeys::new();
+    let c = challenge_of(&door, "dev-ep");
+    // No confirm: refused with the action and binding the client needs.
+    let r = keys::add(&door, &json!({ "bundle": bundle(&c, &k), "deviceId": "dev-ep" }), fake_attest);
+    assert_refused(&r, "403 Forbidden", presence::CONFIRM_REQUIRED);
+    assert_eq!(body(&r)["error"]["action"], keys::ENROL_CONFIRM);
+    assert_eq!(body(&r)["error"]["secretId"], format!("{user}:dev-ep"));
+    // A confirm for another phone doesn't count.
+    let tok = confirm(keys::ENROL_CONFIRM, &format!("{user}:dev-other"), &format!("connect:{user}"));
+    let r = keys::add(&door, &json!({ "bundle": bundle(&c, &k), "deviceId": "dev-ep", "confirmToken": tok }), fake_attest);
+    assert_refused(&r, "403 Forbidden", presence::CONFIRM_REQUIRED);
+    // The challenge wasn't spent by those refusals: with a confirm it enrols.
+    let r = keys::add(&door, &add_body(&c, &k, &user, "dev-ep"), fake_attest);
+    assert_eq!(r.status, "200 OK", "{}", r.body);
+}
+
+#[test]
+fn a_challenge_is_for_one_login_session_one_phone_once_and_short() {
     let _home = crate::test_support::TempHome::new();
     let user = login("ch", Role::Admin);
     pair(&user, "dev-ch");
+    pair(&user, "dev-ch2");
     let k = PhoneKeys::new();
     let (_, door) = desktop(&user);
-    let c = challenge_of(&door);
+    let c = challenge_of(&door, "dev-ch");
     // Another session of the same person can't use it (and it is gone).
     let (_, other) = desktop(&user);
-    let r = keys::add(&other, &json!({ "bundle": bundle(&c, &k), "deviceId": "dev-ch" }), fake_attest);
+    let r = keys::add(&other, &add_body(&c, &k, &user, "dev-ch"), fake_attest);
     assert_refused(&r, "403 Forbidden", "approver_challenge_unknown");
-    let r = keys::add(&door, &json!({ "bundle": bundle(&c, &k), "deviceId": "dev-ch" }), fake_attest);
+    let r = keys::add(&door, &add_body(&c, &k, &user, "dev-ch"), fake_attest);
     assert_refused(&r, "403 Forbidden", "approver_challenge_unknown");
+    // Made for one phone: another phone's id is refused.
+    let c = challenge_of(&door, "dev-ch");
+    let r = keys::add(&door, &add_body(&c, &k, &user, "dev-ch2"), fake_attest);
+    assert_refused(&r, "403 Forbidden", "attestation_challenge_mismatch");
     // Once.
-    let c = challenge_of(&door);
-    let ok = keys::add(&door, &json!({ "bundle": bundle(&c, &k), "deviceId": "dev-ch" }), fake_attest);
+    let c = challenge_of(&door, "dev-ch");
+    let ok = keys::add(&door, &add_body(&c, &k, &user, "dev-ch"), fake_attest);
     assert_eq!(ok.status, "200 OK", "{}", ok.body);
-    let again = keys::add(&door, &json!({ "bundle": bundle(&c, &PhoneKeys::new()), "deviceId": "dev-ch" }), fake_attest);
+    let again = keys::add(&door, &add_body(&c, &PhoneKeys::new(), &user, "dev-ch"), fake_attest);
     assert_refused(&again, "403 Forbidden", "approver_challenge_unknown");
-    // Short: an expired one is refused.
+    // The challenge is SHA-256(nonce ‖ device id).
     let Door::Desktop { username, session_id } = &door else { panic!("desktop") };
     let now = k2_core::overlay::now_secs();
-    let c = keys::issue_challenge(session_id, username, now).expect("challenge");
-    let r = keys::take_challenge(&c, session_id, username, now + keys::CHALLENGE_SECS + 1).expect_err("expired");
+    let (nonce, c) = keys::issue_challenge(session_id, username, "dev-ch", now).expect("challenge");
+    assert_eq!(c, keys::bound_challenge(&nonce, "dev-ch"));
+    assert_ne!(c, keys::bound_challenge(&nonce, "dev-ch2"));
+    // Short: an expired one is refused.
+    let r = keys::take_challenge(&c, session_id, username, "dev-ch", now + keys::CHALLENGE_SECS + 1).expect_err("expired");
     assert_eq!(r.0, "approver_challenge_expired");
     // Not one we issued.
-    assert_eq!(keys::take_challenge(&[9u8; 32], session_id, username, now).expect_err("unknown").0, "approver_challenge_unknown");
+    assert_eq!(keys::take_challenge(&[9u8; 32], session_id, username, "dev-ch", now).expect_err("unknown").0, "approver_challenge_unknown");
 }
 
 #[test]
@@ -376,12 +498,12 @@ fn the_device_must_be_a_paired_phone_and_the_attestation_is_checked() {
     pair(&user, "dev-dv");
     let (_, door) = desktop(&user);
     let k = PhoneKeys::new();
-    let c = challenge_of(&door);
-    let r = keys::add(&door, &json!({ "bundle": bundle(&c, &k), "deviceId": "not-paired" }), fake_attest);
+    assert_refused(&keys::challenge(&door, &json!({ "deviceId": "not-paired" })), "409 Conflict", "approver_device_not_paired");
+    let c = challenge_of(&door, "dev-dv");
+    let r = keys::add(&door, &add_body(&c, &k, &user, "not-paired"), fake_attest);
     assert_refused(&r, "409 Conflict", "approver_device_not_paired");
     // The real App Attest check refuses a bundle with no real attestation.
-    let c = challenge_of(&door);
-    let r = keys::add(&door, &json!({ "bundle": bundle(&c, &k), "deviceId": "dev-dv" }), keys::app_attest);
+    let r = keys::add(&door, &add_body(&c, &k, &user, "dev-dv"), keys::app_attest);
     assert_eq!(r.status, "403 Forbidden", "{}", r.body);
     assert!(code(&r).starts_with("attestation_"), "{}", r.body);
     // Android is refused by name until its verifier lands.
@@ -391,6 +513,23 @@ fn the_device_must_be_a_paired_phone_and_the_attestation_is_checked() {
     let conn = db.lock();
     let id = cu::user_uuid(&user).expect("store").expect("id");
     assert!(store::for_person(&conn, &id).expect("keys").is_empty(), "nothing was stored");
+}
+
+#[test]
+fn enrolling_a_phone_again_replaces_its_keys_and_ends_its_requests() {
+    let s = setup();
+    let id = asked(&s.phone, &s.ws, "agents_hire");
+    let fresh = PhoneKeys::new();
+    enrol(&s.owner, &s.phone.device_id, &fresh);
+    let person = cu::user_uuid(&s.owner).expect("store").expect("id");
+    let ids: Vec<String> = {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        store::for_person(&conn, &person).expect("keys").into_iter().map(|k| k.key_id).collect()
+    };
+    assert!(ids.contains(&fresh.bio_id()) && !ids.contains(&s.keys.bio_id()), "{ids:?}");
+    assert_eq!(on_row(&id).state, store::state::REFUSED);
+    assert_eq!(carrier_row(&id).state.as_str(), "cancelled");
 }
 
 #[test]
@@ -434,8 +573,9 @@ fn keys_go_when_the_person_is_demoted_or_removed() {
 }
 
 #[test]
-fn list_and_remove_are_the_persons_own() {
+fn list_and_remove_are_the_persons_own_and_removing_ends_waiting_requests() {
     let s = setup();
+    let id = asked(&s.phone, &s.ws, "agents_hire");
     let other = login("oth", Role::Admin);
     let (_, other_door) = desktop(&other);
     let r = keys::list(&other_door);
@@ -447,6 +587,8 @@ fn list_and_remove_are_the_persons_own() {
     let r = keys::remove(&Door::Phone(s.phone.clone()), &json!({ "keyId": s.keys.pass_id() }));
     assert_eq!(r.status, "200 OK", "{}", r.body);
     assert_eq!(body(&r)["removed"], 2, "a phone's pair goes together");
+    assert_eq!(on_row(&id).state, store::state::REFUSED, "its waiting request ended");
+    assert_eq!(carrier_row(&id).state.as_str(), "cancelled");
 }
 
 // ── request-on ──────────────────────────────────────────────────────
@@ -470,7 +612,7 @@ fn request_on_refusals() {
     // An unknown workspace.
     let r = request_on::issue(&s.phone, &json!({ "workspace": "nope-nope", "toggle": "agents_hire" }), &server(), 0).expect_err("ws");
     assert_refused(&r, "404 Not Found", "workspace_not_found");
-    // An Admin can't raise an owner-only switch; a Member nothing.
+    // An Admin can't raise an owner-only switch.
     let admin = login("ra", Role::Admin);
     let (_, admin_phone) = pair(&admin, "dev-ra");
     assert_refused(&ask(&admin_phone, &s.ws, "apps_build").expect_err("owner"), "403 Forbidden", "owner_only");
@@ -497,19 +639,15 @@ fn request_on_writes_the_payload_with_the_face_id_key_only() {
     assert!(txt.starts_with(&format!("Turn ON Let this agent hire agents for {} in {} on Test Mac\n", s.ws.handle, s.ws.handle)), "{txt}");
     let names: Vec<&str> = p.body.iter().map(|(k, _)| k.as_str()).collect();
     assert_eq!(names, ["server_id", "server_name", "workspace", "agent", "toggle", "label", "value"]);
-    // An agent can't ask for this kind through /cli/approve/request.
-    assert_eq!(answer::NOT_OURS, "approval_kind_reserved");
 }
 
 // ── the signed answer ───────────────────────────────────────────────
 
 #[test]
-fn a_good_signature_applies_once_audits_and_tells_the_owner() {
+fn a_good_signature_applies_once() {
     let s = setup();
-    let v = ask(&s.phone, &s.ws, "agents_hire").unwrap_or_else(|r| panic!("asked: {} {}", r.status, r.body));
-    let id = v["id"].as_str().expect("id").to_string();
-    let req = carrier_row(&id);
-    let rec = record(&req.payload, &s.keys.bio);
+    let id = asked(&s.phone, &s.ws, "agents_hire");
+    let rec = record(&carrier_row(&id).payload, &s.keys.bio);
     let r = answer_now(&s.owner, &id, &approve_body(&rec));
     assert_eq!(r.status, "200 OK", "{}", r.body);
     assert_eq!(body(&r)["applied"], true);
@@ -518,14 +656,12 @@ fn a_good_signature_applies_once_audits_and_tells_the_owner() {
     // The same record again: the nonce is spent.
     let r = answer_now(&s.owner, &id, &approve_body(&rec));
     assert_eq!(r.status, "409 Conflict", "{}", r.body);
-    let _ = &s.phone_token;
 }
 
 #[test]
 fn two_answers_never_both_apply() {
     let s = setup();
-    let v = ask(&s.phone, &s.ws, "agents_hire").unwrap_or_else(|r| panic!("asked: {} {}", r.status, r.body));
-    let id = v["id"].as_str().expect("id").to_string();
+    let id = asked(&s.phone, &s.ws, "agents_hire");
     let rec = record(&carrier_row(&id).payload, &s.keys.bio);
     let results: Vec<String> = std::thread::scope(|sc| {
         let hs: Vec<_> = (0..4)
@@ -537,45 +673,39 @@ fn two_answers_never_both_apply() {
         hs.into_iter().map(|h| h.join().expect("thread")).collect()
     });
     assert_eq!(results.iter().filter(|s| s.as_str() == "200 OK").count(), 1, "exactly one applies: {results:?}");
-    let db = k2_core::db::shared();
-    let conn = db.lock();
-    let applied: i64 = conn
-        .query_row("SELECT COUNT(*) FROM agent_access_used_nonces WHERE request_id = ?1", rusqlite::params![id], |r| r.get(0))
-        .expect("count");
-    assert_eq!(applied, 1);
+    assert_eq!(burned(&id), 1);
 }
 
 #[test]
-fn a_bad_signature_the_passcode_key_or_another_key_changes_nothing() {
+fn the_signature_check_refuses_other_bytes() {
     let s = setup();
-    let v = ask(&s.phone, &s.ws, "agents_hire").unwrap_or_else(|r| panic!("asked: {} {}", r.status, r.body));
-    let id = v["id"].as_str().expect("id").to_string();
+    let id = asked(&s.phone, &s.ws, "agents_hire");
     let payload = carrier_row(&id).payload;
-    // The signature check bites: a signature over other bytes.
     let mut other = payload.clone();
     let n = other.len() - 3;
     other[n] ^= 1;
-    let forged = record(&other, &s.keys.bio).replacen(
-        &{
-            use base64::Engine;
-            base64::engine::general_purpose::STANDARD.encode(&other)
-        },
-        &{
-            use base64::Engine;
-            base64::engine::general_purpose::STANDARD.encode(&payload)
-        },
-        1,
-    );
+    use base64::Engine;
+    let e = base64::engine::general_purpose::STANDARD;
+    let forged = record(&other, &s.keys.bio).replacen(&e.encode(&other), &e.encode(&payload), 1);
     let r = answer_now(&s.owner, &id, &approve_body(&forged));
     assert_refused(&r, "403 Forbidden", "approval_bad_signature");
-    // The bio-only rule bites: the passcode key is not trusted for ON.
+    assert_eq!(hire_on(&s.ws), 0);
+    assert_eq!(carrier_row(&id).state.as_str(), "waiting", "a refused answer changes nothing");
+}
+
+#[test]
+fn only_the_face_id_key_from_that_phone_is_trusted() {
+    let s = setup();
+    // The payload lists the passcode key too: only the store's Face ID
+    // filter stands between a passcode signature and the change.
+    let id = craft(&s.phone, &s.ws, "agents_hire", &[s.keys.bio_id(), s.keys.pass_id()]);
+    let payload = carrier_row(&id).payload;
     let r = answer_now(&s.owner, &id, &approve_body(&record(&payload, &s.keys.pass)));
     assert_refused(&r, "403 Forbidden", "approval_unknown_key");
     // A key nobody enrolled.
     let r = answer_now(&s.owner, &id, &approve_body(&record(&payload, &signing_key())));
     assert_refused(&r, "403 Forbidden", "approval_unknown_key");
     assert_eq!(hire_on(&s.ws), 0);
-    assert_eq!(carrier_row(&id).state.as_str(), "waiting", "a refused answer changes nothing");
     // A decline changes nothing either.
     let decline = json!({ "decision": "decline" }).as_object().expect("obj").clone();
     let r = answer_now(&s.owner, &id, &decline);
@@ -587,9 +717,9 @@ fn a_bad_signature_the_passcode_key_or_another_key_changes_nothing() {
 #[test]
 fn an_approval_for_another_server_is_refused() {
     let s = setup();
-    // The server binding bites: the same daemon, a payload naming another server.
     let other = Server { id: "00000000000000ff".into(), name: "Test Mac".into() };
-    let v = request_on::issue(&s.phone, &json!({ "workspace": s.ws.handle, "toggle": "agents_hire" }), &other, k2_core::overlay::now_secs()).unwrap_or_else(|r| panic!("asked: {} {}", r.status, r.body));
+    let v = request_on::issue(&s.phone, &json!({ "workspace": s.ws.handle, "toggle": "agents_hire" }), &other, k2_core::overlay::now_secs())
+        .unwrap_or_else(|r| panic!("asked: {} {}", r.status, r.body));
     let id = v["id"].as_str().expect("id").to_string();
     let rec = record(&carrier_row(&id).payload, &s.keys.bio);
     let r = answer_now(&s.owner, &id, &approve_body(&rec));
@@ -600,48 +730,77 @@ fn an_approval_for_another_server_is_refused() {
 #[test]
 fn an_expired_answer_changes_nothing() {
     let s = setup();
-    let v = ask(&s.phone, &s.ws, "agents_hire").unwrap_or_else(|r| panic!("asked: {} {}", r.status, r.body));
-    let id = v["id"].as_str().expect("id").to_string();
+    let id = asked(&s.phone, &s.ws, "agents_hire");
     let req = carrier_row(&id);
     let rec = record(&req.payload, &s.keys.bio);
     let r = answer::answer_at(&s.owner, &req.person_id, &req, &approve_body(&rec), &server().id, req.answer_by + 1);
     assert_refused(&r, "409 Conflict", k2_core::approve_requests::codes::EXPIRED);
     assert_eq!(hire_on(&s.ws), 0);
-    // And k2-approve's own clock check, at the second answer_by passes.
-    let on = {
-        let db = k2_core::db::shared();
-        let conn = db.lock();
-        store::get_request(&conn, &id).expect("store").expect("row")
-    };
-    let e = answer::verify(&on, &req, rec.as_bytes(), &server().id, req.answer_by + 1).expect_err("late");
+    let e = answer::verify(&on_row(&id), &req, rec.as_bytes(), &server().id, req.answer_by + 1).expect_err("late");
     assert_eq!(code(&e), "approval_expired");
 }
 
-#[test]
-fn the_critical_section_checks_the_role_again() {
-    let s = setup();
-    let v = ask(&s.phone, &s.ws, "agents_hire").unwrap_or_else(|r| panic!("asked: {} {}", r.status, r.body));
-    let id = v["id"].as_str().expect("id").to_string();
-    let req = carrier_row(&id);
+/// The locked step on its own: a valid, verified approval, then one thing
+/// changes before the write. Nothing applies and the nonce is not burned.
+fn verified(s: &Setup, id: &str) -> (k2_approve::verify::Verified, String) {
+    let req = carrier_row(id);
     let rec = record(&req.payload, &s.keys.bio);
-    // The signature passes, then the person is no longer an Owner or Admin
-    // by the time the change would apply: nothing changes.
-    let on = {
+    let v = answer::verify(&on_row(id), &req, rec.as_bytes(), &server().id, k2_core::overlay::now_secs())
+        .unwrap_or_else(|r| panic!("verifies: {} {}", r.status, r.body));
+    (v, rec)
+}
+
+fn apply_now(s: &Setup, id: &str, v: &k2_approve::verify::Verified, rec: &str, now: i64) -> CliResponse {
+    let who = k2_core::approve_requests::Answered { by: s.owner.clone(), via: "phone".into(), device: None };
+    answer::apply(&s.owner, &on_row(id), &carrier_row(id), rec, v, &who, now)
+}
+
+#[test]
+fn the_locked_step_checks_the_clock_again() {
+    let s = setup();
+    let id = asked(&s.phone, &s.ws, "agents_hire");
+    let (v, rec) = verified(&s, &id);
+    let r = apply_now(&s, &id, &v, &rec, carrier_row(&id).answer_by);
+    assert_refused(&r, "409 Conflict", k2_core::approve_requests::codes::EXPIRED);
+    assert_eq!((hire_on(&s.ws), burned(&id)), (0, 0));
+}
+
+#[test]
+fn the_locked_step_checks_the_key_and_the_pairing_again() {
+    let s = setup();
+    let id = asked(&s.phone, &s.ws, "agents_hire");
+    let (v, rec) = verified(&s, &id);
+    // The key goes between the verify and the write (the request is still
+    // waiting: only the locked step's own key check can stop it).
+    {
         let db = k2_core::db::shared();
         let conn = db.lock();
-        store::get_request(&conn, &id).expect("store").expect("row")
-    };
-    let now = k2_core::overlay::now_secs();
-    let v = answer::verify(&on, &req, rec.as_bytes(), &server().id, now).unwrap_or_else(|r| panic!("verifies: {} {}", r.status, r.body));
-    cu::set_role(&s.owner, Role::Member).expect("demote");
-    let who = k2_core::approve_requests::Answered { by: s.owner.clone(), via: "phone".into(), device: None };
-    let r = answer::apply(&s.owner, &on, &req, &rec, &v, &who, now);
-    assert_refused(&r, "403 Forbidden", "role_required");
-    assert_eq!(hire_on(&s.ws), 0);
-    let db = k2_core::db::shared();
-    let conn = db.lock();
-    let burned: i64 = conn.query_row("SELECT COUNT(*) FROM agent_access_used_nonces WHERE request_id = ?1", rusqlite::params![id], |r| r.get(0)).expect("count");
-    assert_eq!(burned, 0, "a refused re-check burns nothing");
+        conn.execute("DELETE FROM approver_keys WHERE device_id = ?1", rusqlite::params![s.phone.device_id]).expect("delete");
+    }
+    let r = apply_now(&s, &id, &v, &rec, k2_core::overlay::now_secs());
+    assert_refused(&r, "403 Forbidden", "approval_unknown_key");
+    assert_eq!((hire_on(&s.ws), burned(&id)), (0, 0));
+}
+
+#[test]
+fn the_locked_step_checks_the_owner_rules_again() {
+    let s = setup();
+    // An Admin's phone with keys, and a request for an owner-only raise
+    // (the rule request-on applies, as if it changed after the ask).
+    let admin = login("lk", Role::Admin);
+    let device = uniq("dev-");
+    let (_, phone) = pair(&admin, &device);
+    let k = PhoneKeys::new();
+    enrol(&admin, &device, &k);
+    let id = craft(&phone, &s.ws, "apps_build", &[k.bio_id()]);
+    let req = carrier_row(&id);
+    let rec = record(&req.payload, &k.bio);
+    let v = answer::verify(&on_row(&id), &req, rec.as_bytes(), &server().id, k2_core::overlay::now_secs())
+        .unwrap_or_else(|r| panic!("verifies: {} {}", r.status, r.body));
+    let who = k2_core::approve_requests::Answered { by: admin.clone(), via: "phone".into(), device: None };
+    let r = answer::apply(&admin, &on_row(&id), &req, &rec, &v, &who, k2_core::overlay::now_secs());
+    assert_refused(&r, "403 Forbidden", "owner_only");
+    assert_eq!(burned(&id), 0, "a refused re-check burns nothing");
 }
 
 #[test]

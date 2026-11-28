@@ -352,10 +352,14 @@ pub enum ConfirmAction {
     /// id, whose stored values name the exact step.
     #[serde(rename = "vault-owner-confirm")]
     VaultOwnerConfirm,
+    /// Turning one of an agent's switches on (0.46.20, every Agent-tab
+    /// switch card); bound to the request id.
+    #[serde(rename = "agent-access-on")]
+    AgentAccessOn,
 }
 
 impl ConfirmAction {
-    pub const ALL: [ConfirmAction; 13] = [
+    pub const ALL: [ConfirmAction; 14] = [
         ConfirmAction::AppApprove,
         ConfirmAction::NodeAdmin,
         ConfirmAction::VaultMove,
@@ -369,6 +373,7 @@ impl ConfirmAction {
         ConfirmAction::VoiceRecordingStartLevel,
         ConfirmAction::VoiceRecordingDm,
         ConfirmAction::VaultOwnerConfirm,
+        ConfirmAction::AgentAccessOn,
     ];
 
     /// The `CONFIRM_ACTIONS` string (`vaultApi.confirmStart(<this>, …)`).
@@ -387,6 +392,7 @@ impl ConfirmAction {
             ConfirmAction::VoiceRecordingStartLevel => "voice-recording-start-level",
             ConfirmAction::VoiceRecordingDm => "voice-recording-dm",
             ConfirmAction::VaultOwnerConfirm => "vault-owner-confirm",
+            ConfirmAction::AgentAccessOn => "agent-access-on",
         }
     }
 }

@@ -54,7 +54,7 @@ pub(crate) fn handle(path: &str, door: &Door, is_post: bool, body: &[u8]) -> Cli
                 "request-on is for a paired phone's sign-in; at the desktop, turn a permission on with POST /cli/agent-access/set",
             ),
         },
-        keys::CHALLENGE => keys::challenge(door),
+        keys::CHALLENGE => keys::challenge(door, &b),
         keys::ADD => keys::add(door, &b, keys::app_attest),
         keys::LIST => keys::list(door),
         _ => keys::remove(door, &b),

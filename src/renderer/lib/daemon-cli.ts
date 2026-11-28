@@ -23,6 +23,7 @@ import {
   type DaemonWsAvailable,
 } from '@/kessel/daemon-ws'
 import { isWebClient } from '@/lib/is-web'
+import { hasConfirmToken, presenceAskOf, presenceToken } from '@/lib/presence-confirm'
 import { assertScopeMayPost, type ServerScope } from '@/kessel/server-scope'
 import { assertServerScope } from '@/kessel/assert-scope'
 import type { ConnectHost } from '@/stores/connect-host'
@@ -628,6 +629,26 @@ export async function daemonCliPost<T = unknown>(
   body?: unknown,
   opts?: { timeoutMs?: number },
 ): Promise<T> {
+  try {
+    return await daemonCliPostOnce<T>(scope, route, body, opts)
+  } catch (err) {
+    // 0.46.20: turning an agent's switch on takes the person present: one
+    // confirm (`lib/presence-confirm`), then the same write once more.
+    const ask = hasConfirmToken(body) ? null : presenceAskOf(err)
+    if (!ask) throw err
+    const token = await presenceToken((r, b) => daemonCliPostOnce(scope, r, b), ask)
+    if (!token) throw err
+    const withToken = { ...(typeof body === 'object' && body !== null ? body : {}), confirmToken: token }
+    return daemonCliPostOnce<T>(scope, route, withToken, opts)
+  }
+}
+
+async function daemonCliPostOnce<T = unknown>(
+  scope: ServerScope,
+  route: string,
+  body?: unknown,
+  opts?: { timeoutMs?: number },
+): Promise<T> {
   assertServerScope(scope, 'daemonCliPost')
   // Home M4: a view-only room never writes to its server.
   assertScopeMayPost(scope, route)
@@ -710,7 +731,17 @@ export async function daemonCliPostQuery<T = unknown>(
 ): Promise<T> {
   assertServerScope(scope, 'daemonCliPostQuery')
   const { res, text } = await postQueryWithOldServerFallback(scope, route, params)
-  return parseDaemonResponse<T>(res, text)
+  try {
+    return await parseDaemonResponse<T>(res, text)
+  } catch (err) {
+    // 0.46.20: the same presence confirm as `daemonCliPost`, as a query param.
+    const ask = params && 'confirmToken' in params ? null : presenceAskOf(err)
+    if (!ask) throw err
+    const token = await presenceToken((r, b) => daemonCliPostOnce(scope, r, b), ask)
+    if (!token) throw err
+    const again = await postQueryWithOldServerFallback(scope, route, { ...(params ?? {}), confirmToken: token })
+    return parseDaemonResponse<T>(again.res, again.text)
+  }
 }
 
 /** Text-body twin of {@link daemonCliPostQuery} (mirrors `daemonCliGetText`). */

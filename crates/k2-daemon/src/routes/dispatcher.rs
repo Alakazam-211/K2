@@ -6860,6 +6860,23 @@ async fn handle_one_request(
             super::http::send_response(&mut *stream, result.status, result.content_type, &result.body)
                 .await;
         }
+        // 0.46.20: the switch routes that take ?project=&enable= go
+        // through the loosening gate (agent_access::presence).
+        p if is_post && post_allowed && crate::agent_access::presence::is_query_door(p) => {
+            let _ = super::http::read_post_body(&mut *stream, &mut buf).await;
+            if !super::http::token_ok(&query, state.token.as_str()) {
+                let r = crate::cli_response::CliResponse::forbidden();
+                super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
+                return DispatchOutcome::Done;
+            }
+            let params = super::http::parse_params(&path, &query);
+            let cred = crate::agent_access::presence::credential_from_tcp(p, &query, bearer_token.as_deref(), state.token.as_str());
+            let p_owned = p.to_string();
+            let r = tokio::task::spawn_blocking(move || crate::agent_access::presence::query_door(&cred, &p_owned, &params))
+                .await
+                .unwrap_or_else(|e| crate::cli_response::CliResponse::internal_error(format!("worker join: {e}")));
+            super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
+        }
         p if is_post && post_allowed && p == "/cli/workspace/set" => {
             if !super::http::require_post(&mut *stream, &mut buf, is_post).await {
                 return DispatchOutcome::Done;
@@ -6899,8 +6916,9 @@ async fn handle_one_request(
                     }
                 }
             }
+            let cred = crate::agent_access::presence::credential_from_tcp(p, &query, bearer_token.as_deref(), state.token.as_str());
             let result = tokio::task::spawn_blocking(move || {
-                crate::workspace_routes::handle_workspace_set(&body_bytes)
+                crate::agent_access::presence::workspace_set_door(&cred, &body_bytes, || crate::workspace_routes::handle_workspace_set(&body_bytes))
             })
             .await
             .unwrap_or_else(|e| crate::cli_response::CliResponse {
@@ -9822,8 +9840,10 @@ async fn handle_one_request(
             let answer_ingress = ingress.as_str();
             // The card answer record: how the answering login signed in.
             let presented_token = crate::card_audit::presented_token(bearer_token.as_deref(), &query);
+            // A paired phone answering: its loosening takes a signed approval.
+            let answer_phone = crate::agent_access::phone_of(crate::agent_access::presented(&query, bearer_token.as_deref()));
             let resp = tokio::task::spawn_blocking(move || {
-                crate::card_audit::with_presented_token(presented_token.as_deref(), || crate::permission::answer::with_ingress(answer_ingress, || crate::overlay_routes::with_request_skin(bound_skin, || {
+                crate::card_audit::with_presented_token(presented_token.as_deref(), || crate::agent_access::presence::with_answer_phone(answer_phone, || crate::permission::answer::with_ingress(answer_ingress, || crate::overlay_routes::with_request_skin(bound_skin, || {
                     crate::caller_workspace::with_request_principal(scoped_principal, || match catchup_ctx {
                         Some((who, key, caller)) => crate::overlay_routes::catchup::handle(
                             &params,
@@ -9839,7 +9859,7 @@ async fn handle_one_request(
                             &session_author,
                         ),
                     })
-                })))
+                }))))
             })
             .await
             .unwrap_or_else(|e| crate::cli_response::CliResponse {
@@ -11766,8 +11786,9 @@ async fn handle_one_request(
                 return DispatchOutcome::Done;
             }
             let body = super::http::read_post_body(&mut *stream, &mut buf).await;
+            let cred = crate::agent_access::presence::credential_from_tcp(p, &query, bearer_token.as_deref(), state.token.as_str());
             let r = tokio::task::spawn_blocking(move || {
-                crate::mail_routes::handle_mail_manage(&body)
+                crate::agent_access::presence::mail_manage_door(&cred, &body, || crate::mail_routes::handle_mail_manage(&body))
             })
             .await
             .unwrap_or_else(|e| crate::cli_response::CliResponse::internal_error(e));

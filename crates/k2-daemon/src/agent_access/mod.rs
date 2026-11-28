@@ -28,9 +28,12 @@
 
 pub(crate) mod answer;
 pub(crate) mod keys;
+pub(crate) mod presence;
 pub(crate) mod request_on;
 pub(crate) mod tcp;
 
+#[cfg(test)]
+mod presence_tests;
 #[cfg(test)]
 mod tests;
 
@@ -119,21 +122,6 @@ fn value_of(v: &Value) -> Option<bool> {
     }
 }
 
-/// Does this `/set` body loosen what the agent may do? The fence loosens
-/// when it goes OFF; `app_core` when any core goes on; every other switch
-/// when it goes ON.
-pub(crate) fn loosens(toggle: &str, v: &Value) -> bool {
-    if toggle == "fence" {
-        return value_of(v) == Some(false);
-    }
-    if toggle == "app_core" {
-        if let Some(Value::Object(cores)) = v.get("cores") {
-            return cores.values().any(|c| matches!(c, Value::Bool(true)) || c.as_i64() == Some(1));
-        }
-    }
-    value_of(v) == Some(true)
-}
-
 /// The server-wide masters on right now, by toggle name: with one on, the
 /// agent is allowed even while its row shows off.
 pub(crate) fn master_allows() -> Vec<&'static str> {
@@ -193,21 +181,38 @@ pub(crate) fn answerer(caller: &Caller) -> Option<Answerer> {
 }
 
 /// `POST /cli/agent-access/set` from the TCP door. `phone`: the caller's
-/// device session, when it is a paired phone.
+/// device session, when it is a paired phone. The value is read once,
+/// typed (`presence::set_body_loosenings`); a loosening goes through the
+/// gate (`presence::require_for_loosening`) before any handler runs.
 pub(crate) fn set_route(caller: Caller, phone: Option<Phone>, body: &[u8], ingress: &str) -> CliResponse {
     let v: Value = serde_json::from_slice(body).unwrap_or(Value::Null);
     let toggle = v.get("toggle").and_then(Value::as_str).unwrap_or("").to_string();
     let from_phone = phone.is_some() && matches!(caller, Caller::Login { .. });
     let ingress = if from_phone { "phone" } else { ingress };
-    if from_phone && loosens(&toggle, &v) {
-        let on = toggle != "fence";
-        let (code, hint) = if desktop_only(&toggle, on) {
-            (DESKTOP_ONLY, desktop_only_hint(&toggle))
-        } else {
-            (PHONE_ON, PHONE_ON_HINT.to_string())
+    let ws = v.get("workspace").and_then(Value::as_str).and_then(sidecar_routes::workspace_by_token);
+    if let Some(ws) = ws {
+        let looser = match presence::set_body_loosenings(&v, &ws.id) {
+            Ok(l) => l,
+            Err(r) => {
+                sidecar_routes::audit("agent-access-set", &caller, &format!("refused:{} {toggle}", presence::BAD_VALUE), ingress);
+                return r;
+            }
         };
-        sidecar_routes::audit("agent-access-set", &caller, &format!("refused:{code} {toggle}"), ingress);
-        return refuse(403, code, hint);
+        let cred = presence::Credential::of_caller(&caller, phone);
+        if looser.len() > 1 {
+            return refuse(400, "one_loosening_per_request", "turn one App core on per request (each needs its own confirm)");
+        }
+        if let Some(act) = looser.first().filter(|_| cred != presence::Credential::Other) {
+            let token = v.get("confirmToken").and_then(Value::as_str);
+            match presence::require_for_loosening(&cred, act, presence::Proof::confirm(token)) {
+                Ok(how) => sidecar_routes::audit("agent-access-presence", &caller, &format!("ok {toggle} by {how}"), ingress),
+                Err(r) => {
+                    let code = serde_json::from_str::<Value>(&r.body).ok().and_then(|b| b["error"]["code"].as_str().map(str::to_string)).unwrap_or_default();
+                    sidecar_routes::audit("agent-access-set", &caller, &format!("refused:{code} {toggle}"), ingress);
+                    return r;
+                }
+            }
+        }
     }
     if ROUTE_TOGGLES.contains(&toggle.as_str()) {
         let r = route_toggle(&caller, &toggle, &v);

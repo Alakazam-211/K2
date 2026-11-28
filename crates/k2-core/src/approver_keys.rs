@@ -123,7 +123,30 @@ pub fn get(conn: &Connection, key_id: &str) -> Result<Option<ApproverKey>, Strin
 /// pair). Returns how many rows went.
 pub fn remove(conn: &Connection, key_id: &str) -> Result<usize, String> {
     let Some(k) = get(conn, key_id)? else { return Ok(0) };
-    conn.execute("DELETE FROM approver_keys WHERE person_id = ?1 AND device_id = ?2", params![k.person_id, k.device_id]).map_err(db)
+    let n = conn.execute("DELETE FROM approver_keys WHERE person_id = ?1 AND device_id = ?2", params![k.person_id, k.device_id]).map_err(db)?;
+    cancel_pending(conn, &k.person_id, &k.device_id, now_secs())?;
+    Ok(n)
+}
+
+fn now_secs() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
+}
+
+/// A phone's keys are gone: its waiting ON requests end (`refused`) and
+/// the carrier's rows turn `cancelled`, so the phone stops showing them.
+/// Returns how many requests ended.
+pub fn cancel_pending(conn: &Connection, person_id: &str, device_id: &str, now: i64) -> Result<usize, String> {
+    conn.execute(
+        "UPDATE approval_requests SET state = 'cancelled', answered_at = ?3 WHERE state = 'waiting' AND id IN \
+         (SELECT request_id FROM agent_access_on_requests WHERE person_id = ?1 AND device_id = ?2 AND state = 'waiting')",
+        params![person_id, device_id, now],
+    )
+    .map_err(db)?;
+    conn.execute(
+        "UPDATE agent_access_on_requests SET state = 'refused', finished_at = ?3 WHERE person_id = ?1 AND device_id = ?2 AND state = 'waiting'",
+        params![person_id, device_id, now],
+    )
+    .map_err(db)
 }
 
 /// Delete every key `keep` says no to. Returns the deleted keys.
@@ -132,6 +155,7 @@ pub fn prune_with(conn: &Connection, keep: &mut dyn FnMut(&ApproverKey) -> bool)
     for k in all(conn)? {
         if !keep(&k) {
             conn.execute("DELETE FROM approver_keys WHERE key_id = ?1", params![k.key_id]).map_err(db)?;
+            cancel_pending(conn, &k.person_id, &k.device_id, now_secs())?;
             gone.push(k);
         }
     }
@@ -342,6 +366,29 @@ mod tests {
     }
 
     #[test]
+    fn removing_a_phones_keys_ends_its_waiting_requests() {
+        let c = conn();
+        add(&c, &[key("a1", "ann", "d1", KIND_BIOMETRIC), key("a2", "ann", "d1", KIND_CREDENTIAL)]).expect("add");
+        let r = OnRequest {
+            request_id: "ap_00000000000000aa".into(),
+            person_id: "id-ann".into(),
+            person_login: "ann".into(),
+            device_id: "d1".into(),
+            workspace_id: "w1".into(),
+            toggle: "agents_hire".into(),
+            core: None,
+            nonce: "000000000000000000000000000000aa".into(),
+            state: state::WAITING.into(),
+            key_id: None,
+            created_at: 5,
+            finished_at: None,
+        };
+        insert_request(&c, &r).expect("insert");
+        assert_eq!(remove(&c, "a1").expect("remove"), 2);
+        assert_eq!(get_request(&c, &r.request_id).expect("get").expect("row").state, state::REFUSED);
+    }
+
+    #[test]
     fn a_request_finishes_once_and_a_nonce_burns_once() {
         let c = conn();
         let r = OnRequest {
@@ -363,6 +410,8 @@ mod tests {
         assert!(finish_request(&c, &r.request_id, state::APPLIED, Some("a1"), 9).expect("finish"));
         assert!(!finish_request(&c, &r.request_id, state::APPLIED, Some("a1"), 9).expect("again"), "final once");
         assert!(burn_nonce(&c, &r.nonce, &r.request_id, 9).expect("burn"));
+        // A phone's keys going ends its waiting requests (this one is final).
+        assert_eq!(cancel_pending(&c, "id-ann", "d1", 10).expect("cancel"), 0);
         assert!(!burn_nonce(&c, &r.nonce, &r.request_id, 9).expect("burn again"), "a nonce burns once");
     }
 }

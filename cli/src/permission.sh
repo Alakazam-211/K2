@@ -1007,51 +1007,59 @@ _approve_keys_enrol() {
 import json, os, sys
 print(json.dumps({"username": os.environ["K2_AK_USER"], "password": sys.stdin.read()}))
 ')" "")"
-    pw=""
     _approve_keys_check "$raw"
     tok="$(printf '%s' "$_AK_BODY" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("token",""))')"
-    [ -n "$tok" ] || { echo "Error: the sign-in gave no session" >&2; exit 1; }
+    [ -n "$tok" ] || { pw=""; echo "Error: the sign-in gave no session" >&2; exit 1; }
     # Sign out of this run's session however it ends.
     _AK_TOKEN="$tok"
     trap '_approve_keys_send POST /cli/auth/logout "{}" "$_AK_TOKEN" >/dev/null 2>&1 || true' EXIT
-    _approve_keys_check "$(_approve_keys_send POST /cli/approve/keys/challenge "{}" "$tok")"
-    local ch
-    ch="$(printf '%s' "$_AK_BODY" | K2_AK_DEVICE="$device" python3 -c '
-import json, os, sys
+    if [ -z "$device" ]; then
+        _approve_keys_check "$(_approve_keys_send POST /cli/approve/keys/challenge "{}" "$tok")"
+        device="$(printf '%s' "$_AK_BODY" | python3 -c '
+import json, sys
 v = json.load(sys.stdin)
 phones = v.get("phones") or []
 safe = lambda s: "".join(c if c.isprintable() else "?" for c in str(s or ""))
-want = os.environ["K2_AK_DEVICE"]
-sys.stderr.write("Challenge (good for %d minutes, once): %s\n" % (v["expiresInSecs"] // 60, v["challenge"]))
+if len(phones) == 1:
+    print(phones[0]["deviceId"]); sys.exit(0)
+if not phones:
+    sys.stderr.write("No paired phone: pair one first (k2 users pair-phone).\n")
+else:
+    sys.stderr.write("Your paired phones (pick one with --device <id>):\n" + "".join("  %s  %s\n" % (safe(p["deviceId"]), safe(p["name"])) for p in phones))
+sys.exit(2)
+')" || { pw=""; exit 2; }
+    fi
+    _approve_keys_check "$(_approve_keys_send POST /cli/approve/keys/challenge "$(_compute_json "K2_CJ_deviceId=$device")" "$tok")"
+    printf '%s' "$_AK_BODY" | python3 -c '
+import json, sys
+v = json.load(sys.stdin)
+sys.stderr.write("Challenge for this phone (good for %d minutes, once): %s\n" % (v["expiresInSecs"] // 60, v["challenge"]))
 sys.stderr.write("On the phone: K2 -> Settings -> Approver keys -> Enrol, enter this challenge, then send the file it makes to this computer.\n")
-if not want:
-    if len(phones) == 1:
-        want = phones[0]["deviceId"]
-    else:
-        sys.stderr.write("Your paired phones:\n" + "".join("  %s  %s\n" % (safe(p["deviceId"]), safe(p["name"])) for p in phones))
-        if not phones:
-            sys.stderr.write("No paired phone: pair one first (k2 users pair-phone).\n")
-        sys.exit(2)
-elif not any(p["deviceId"] == want for p in phones):
-    sys.stderr.write("Error: %s is not one of your paired phones\n" % safe(want)); sys.exit(2)
-print(want)
-')" || exit $?
-    device="$ch"
+'
     if [ -z "$bundle" ]; then
         printf 'Path of the enrolment file the phone made: ' >&2
-        IFS= read -r bundle || bundle=""
+        IFS= read -r bundle </dev/tty 2>/dev/null || IFS= read -r bundle || bundle=""
     fi
-    [ -n "$bundle" ] && [ -f "$bundle" ] || { echo "Error: no enrolment file at '${bundle}'" >&2; exit 2; }
+    [ -n "$bundle" ] && [ -f "$bundle" ] || { pw=""; echo "Error: no enrolment file at '${bundle}'" >&2; exit 2; }
+    # You present: a one-use confirm for this phone, with the same password.
+    _approve_keys_check "$(_approve_keys_send POST /cli/vault/confirm/finish "$(printf '%s' "$pw" | K2_AK_SID="${user}:${device}" python3 -c '
+import json, os, sys
+print(json.dumps({"action": "approver-key-enrol", "secretId": os.environ["K2_AK_SID"], "method": "connect-password", "password": sys.stdin.read()}))
+')" "$tok")"
+    pw=""
+    local confirm
+    confirm="$(printf '%s' "$_AK_BODY" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("token",""))')"
     local body
-    body="$(K2_AK_FILE="$bundle" K2_AK_DEVICE="$device" python3 -c '
+    body="$(K2_AK_FILE="$bundle" K2_AK_DEVICE="$device" K2_AK_CONFIRM="$confirm" python3 -c '
 import json, os, sys
 try:
     with open(os.environ["K2_AK_FILE"], "rb") as f:
         b = json.loads(f.read(65537))
 except Exception as e:
     sys.stderr.write("Error: %s is not an enrolment file (%s)\n" % (os.environ["K2_AK_FILE"], e)); sys.exit(2)
-print(json.dumps({"bundle": b, "deviceId": os.environ["K2_AK_DEVICE"]}))
+print(json.dumps({"bundle": b, "deviceId": os.environ["K2_AK_DEVICE"], "confirmToken": os.environ["K2_AK_CONFIRM"]}))
 ')" || exit $?
+    confirm=""
     _approve_keys_check "$(_approve_keys_send POST /cli/approve/keys/add "$body" "$tok")"
     if [ "$json" = 1 ]; then printf '%s\n' "$_AK_BODY"; return 0; fi
     _approve_keys_print "$_AK_BODY" 0

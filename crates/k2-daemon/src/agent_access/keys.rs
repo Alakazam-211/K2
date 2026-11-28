@@ -43,6 +43,20 @@ pub(crate) const FORMAT_ANDROID: &str = "android-key-attestation";
 
 pub(crate) const DESKTOP_ONLY_CODE: &str = "approver_desktop_login_only";
 
+/// The vault confirm an enrolment takes (the person present), bound to
+/// `<login>:<device id>`.
+pub(crate) const ENROL_CONFIRM: &str = "approver-key-enrol";
+
+/// The challenge the phone attests over: SHA-256(nonce ‖ device id), so the
+/// attestation names the phone it is for.
+pub(crate) fn bound_challenge(nonce: &[u8; 32], device_id: &str) -> [u8; 32] {
+    use sha2::{Digest, Sha256};
+    let mut h = Sha256::new();
+    h.update(nonce);
+    h.update(device_id.as_bytes());
+    h.finalize().into()
+}
+
 /// Who calls a key route.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Door {
@@ -124,6 +138,11 @@ pub(crate) type Verifier = fn(&Bundle, &[u8; 32], i64) -> Result<Enrolled, Enrol
 pub(crate) fn app_attest(b: &Bundle, challenge: &[u8; 32], now: i64) -> Result<Enrolled, EnrolRefusal> {
     let e = k2_approve::attest::verify_enrolment(&b.attestation, &b.client_data, &b.attest_key_id, challenge, k2_approve::attest::K2_PHONE_APP_ID, now)
         .map_err(|e| (attestation_code(&e), e))?;
+    // Release servers take only the App Store / TestFlight app (production
+    // App Attest); a debug build (tests, Xcode builds) takes development.
+    if !cfg!(debug_assertions) && e.attested.environment != k2_approve::Environment::Production {
+        return Err(("attestation_untrusted_root", "this server takes the App Store or TestFlight build of the phone app only (its App Attest is production)".into()));
+    }
     Ok(Enrolled {
         biometric_spki: e.biometric_spki,
         passcode_spki: e.passcode_spki,
@@ -162,6 +181,7 @@ fn now() -> i64 {
 struct Pending {
     session_id: String,
     username: String,
+    device_id: String,
     expires: i64,
 }
 
@@ -170,24 +190,32 @@ fn pending() -> &'static Mutex<HashMap<String, Pending>> {
     P.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-/// A fresh challenge for this login session (its earlier one is void).
-pub(crate) fn issue_challenge(session_id: &str, username: &str, now: i64) -> Result<[u8; 32], String> {
-    let mut c = [0u8; 32];
-    getrandom::getrandom(&mut c).map_err(|e| format!("no randomness for a challenge: {e}"))?;
+/// A fresh challenge for this login session and phone (its earlier one is
+/// void): `(nonce, challenge)`, the challenge being [`bound_challenge`].
+pub(crate) fn issue_challenge(session_id: &str, username: &str, device_id: &str, now: i64) -> Result<([u8; 32], [u8; 32]), String> {
+    let mut nonce = [0u8; 32];
+    getrandom::getrandom(&mut nonce).map_err(|e| format!("no randomness for a challenge: {e}"))?;
+    let c = bound_challenge(&nonce, device_id);
     let mut p = pending().lock();
     p.retain(|_, v| v.expires > now && v.session_id != session_id);
-    p.insert(hex(&c), Pending { session_id: session_id.to_string(), username: username.to_string(), expires: now + CHALLENGE_SECS });
-    Ok(c)
+    p.insert(
+        hex(&c),
+        Pending { session_id: session_id.to_string(), username: username.to_string(), device_id: device_id.to_string(), expires: now + CHALLENGE_SECS },
+    );
+    Ok((nonce, c))
 }
 
 /// Use a challenge: it must be one this daemon issued to THIS login
 /// session, unexpired. Whatever happens it is gone afterwards.
-pub(crate) fn take_challenge(challenge: &[u8; 32], session_id: &str, username: &str, now: i64) -> Result<(), EnrolRefusal> {
+pub(crate) fn take_challenge(challenge: &[u8; 32], session_id: &str, username: &str, device_id: &str, now: i64) -> Result<(), EnrolRefusal> {
     let got = pending().lock().remove(&hex(challenge));
     match got {
         None => Err(("approver_challenge_unknown", format!("the enrolment's challenge is not one this server issued, or it was already used. Make a new one: {CLI_NAME} approve keys enrol"))),
         Some(p) if p.session_id != session_id || p.username != username => {
             Err(("approver_challenge_unknown", "the enrolment's challenge was made for another sign-in; make a new one from this one".to_string()))
+        }
+        Some(p) if p.device_id != device_id => {
+            Err(("attestation_challenge_mismatch", "the enrolment's challenge was made for another phone; make a new one for this phone".to_string()))
         }
         Some(p) if p.expires <= now => Err(("approver_challenge_expired", format!("the challenge expired (it lasts {} minutes); make a new one", CHALLENGE_SECS / 60))),
         Some(_) => Ok(()),
@@ -229,26 +257,34 @@ fn desktop_admin(door: &Door) -> Result<(&str, &str), CliResponse> {
     Ok((username, session_id))
 }
 
-pub(crate) fn challenge(door: &Door) -> CliResponse {
+/// `POST /cli/approve/keys/challenge {deviceId?}`: without `deviceId`, the
+/// person's paired phones (to pick one); with it, a challenge for that
+/// phone.
+pub(crate) fn challenge(door: &Door, body: &Value) -> CliResponse {
     let (username, session_id) = match desktop_admin(door) {
         Ok(v) => v,
         Err(r) => return r,
     };
-    let c = match issue_challenge(session_id, username, now()) {
-        Ok(c) => c,
+    let phones = k2_core::connect_users::device_sessions(Some(username)).unwrap_or_default();
+    let list: Vec<Value> = phones.iter().map(|d| json!({ "deviceId": d.device_id, "name": d.name })).collect();
+    let Some(device_id) = body.get("deviceId").and_then(Value::as_str).map(str::trim).filter(|d| !d.is_empty()) else {
+        return ok(json!({ "person": username, "phones": list, "next": "send deviceId: the phone to enrol" }));
+    };
+    if !phones.iter().any(|d| d.device_id == device_id) {
+        return refuse(409, "approver_device_not_paired", "deviceId must name one of your paired phones; pair the phone first");
+    }
+    let (nonce, c) = match issue_challenge(session_id, username, device_id, now()) {
+        Ok(v) => v,
         Err(e) => return refuse(500, "approver_store", e),
     };
-    let phones: Vec<Value> = k2_core::connect_users::device_sessions(Some(username))
-        .unwrap_or_default()
-        .into_iter()
-        .map(|d| json!({ "deviceId": d.device_id, "name": d.name }))
-        .collect();
     ok(json!({
         "challenge": hex(&c),
         "challengeB64": b64().encode(c),
+        "nonce": hex(&nonce),
+        "deviceId": device_id,
         "expiresInSecs": CHALLENGE_SECS,
         "person": username,
-        "phones": phones,
+        "phones": list,
     }))
 }
 
@@ -289,21 +325,43 @@ pub(crate) fn add(door: &Door, body: &Value, verify: Verifier) -> CliResponse {
     }
 }
 
+/// The enrolment's confirm is missing or spent.
+fn enrol_confirm_required(username: &str, device_id: &str) -> CliResponse {
+    CliResponse {
+        status: "403 Forbidden",
+        content_type: "application/json",
+        body: json!({ "ok": false, "error": {
+            "code": super::presence::CONFIRM_REQUIRED,
+            "hint": "enrolling a phone's approver keys needs you present: confirm it's you (your login password; a confirm works once, for this phone, within 60 seconds), then send it again with confirmToken",
+            "action": ENROL_CONFIRM,
+            "secretId": format!("{username}:{device_id}"),
+        }})
+        .to_string(),
+    }
+}
+
 fn add_inner(door: &Door, body: &Value, verify: Verifier, now: i64) -> Result<Value, CliResponse> {
     let (username, session_id) = desktop_admin(door)?;
     let bundle = bundle_of(body)?;
-    let (challenge, _, _) = k2_approve::attest::parse_enrol_client_data(&bundle.client_data)
-        .map_err(|e| refuse(400, attestation_code(&e), e))?;
-    take_challenge(&challenge, session_id, username, now).map_err(|(c, h)| refuse(403, c, h))?;
     let device_id = body.get("deviceId").and_then(Value::as_str).map(str::trim).unwrap_or("");
     let phones = k2_core::connect_users::device_sessions(Some(username)).unwrap_or_default();
-    if device_id.is_empty() || !phones.iter().any(|d| d.device_id == device_id) {
+    let Some(phone) = phones.iter().find(|d| !device_id.is_empty() && d.device_id == device_id) else {
         return Err(refuse(
             409,
             "approver_device_not_paired",
             "deviceId must name one of your paired phones (the challenge's phones list); pair the phone first",
         ));
-    }
+    };
+    // The person present: a fresh confirm bound to this login and phone.
+    let token = body.get("confirmToken").and_then(Value::as_str).map(str::trim).filter(|t| !t.is_empty());
+    let Some(token) = token else {
+        return Err(enrol_confirm_required(username, device_id));
+    };
+    super::presence::take_confirm(&format!("connect:{username}"), ENROL_CONFIRM, &format!("{username}:{device_id}"), token)
+        .map_err(|_| enrol_confirm_required(username, device_id))?;
+    let (challenge, _, _) = k2_approve::attest::parse_enrol_client_data(&bundle.client_data)
+        .map_err(|e| refuse(400, attestation_code(&e), e))?;
+    take_challenge(&challenge, session_id, username, device_id, now).map_err(|(c, h)| refuse(403, c, h))?;
     let e = verify(&bundle, &challenge, now).map_err(|(c, h)| refuse(403, c, h))?;
     let person_id = k2_core::connect_users::user_uuid(username)
         .ok()
@@ -322,9 +380,10 @@ fn add_inner(door: &Door, body: &Value, verify: Verifier, now: i64) -> Result<Va
         added_at: now,
     };
     let keys = vec![mk(&e.biometric_spki, KIND_BIOMETRIC), mk(&e.passcode_spki, KIND_CREDENTIAL)];
-    {
+    let replaced = {
         let db = k2_core::db::shared();
         let conn = db.lock();
+        let had = store::for_person(&conn, &person_id).map(|k| k.iter().any(|k| k.device_id == device_id)).unwrap_or(false);
         store::add(&conn, &keys).map_err(|e| {
             if e.starts_with("key_already_enrolled") {
                 refuse(409, "key_already_enrolled", e)
@@ -332,13 +391,37 @@ fn add_inner(door: &Door, body: &Value, verify: Verifier, now: i64) -> Result<Va
                 refuse(500, "approver_store", e)
             }
         })?;
-    }
+        if had {
+            // The phone's earlier keys went: so do their waiting requests.
+            let _ = store::cancel_pending(&conn, &person_id, device_id, now);
+        }
+        had
+    };
+    notify_owner_enrolled(username, &phone.name, replaced);
     Ok(json!({
         "person": username,
         "deviceId": device_id,
         "attestEnv": e.environment,
         "keys": keys.iter().map(view).collect::<Vec<_>>(),
     }))
+}
+
+/// The owner hears of every enrolment, in plain words.
+fn notify_owner_enrolled(username: &str, phone: &str, replaced: bool) {
+    let name = crate::connect_device_routes::notice_safe(phone);
+    let title = if replaced {
+        format!("{username} enrolled phone \"{phone}\" again: its approver keys were replaced")
+    } else {
+        format!("{username} enrolled phone \"{phone}\" to approve permissions")
+    };
+    let what = if replaced { "enrolled the phone again (its earlier keys are gone):" } else { "enrolled the phone" };
+    let body = format!(
+        "**{username}** {what} \"{name}\". It can now ask to turn agents' permissions on, approved with Face ID on that phone.\n\n\
+         Not expected? Remove its keys (`{CLI_NAME} approve keys list`, then `remove`) and unpair the phone."
+    );
+    if let Err(e) = crate::feedback_routes::file_owners_only_notice(k2_core::db::AUDIT_SENTINEL_IDS[0], "k2-security", &title, &body) {
+        k2_core::log_debug!("[approver-keys] owner notice: {e}");
+    }
 }
 
 pub(crate) fn view(k: &ApproverKey) -> Value {

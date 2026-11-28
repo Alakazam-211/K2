@@ -234,7 +234,9 @@ const fn on_spec(
         floor,
         direction: Direction::Loosen,
         grant: Grant::Standing,
-        proof: Proof::Click,
+        // 0.46.20: turning a switch on takes the person present, as
+        // Settings does (agent_access::presence).
+        proof: Proof::SettingsConfirm { action: k2_core::permission::catalog::ConfirmAction::AgentAccessOn },
         expiry: Expiry::STANDARD,
         words: Words { setting, what_changes: what, consequences, scope: "{ws}", duration: DURATION_ON, retry: RETRY },
         undo: Undo::Twin { action: off_id },
@@ -952,8 +954,34 @@ fn check_off<const I: usize>(ctx: &Ctx) -> Check {
     check(&SWITCHES[I], ctx, false)
 }
 
-fn apply_on<const I: usize>(ctx: &Ctx, who: &Answerer, _confirm: Option<&str>) -> Applied {
-    applied(&write(&SWITCHES[I], ctx, who, true), "")
+fn apply_on<const I: usize>(ctx: &Ctx, who: &Answerer, confirm: Option<&str>) -> Applied {
+    let sw = &SWITCHES[I];
+    // The loosening gate (agent_access::presence): the person's confirm
+    // for this request, never from a phone, never the desktop-only set.
+    let cred = crate::agent_access::presence::Credential::of_answerer(who, crate::agent_access::presence::answer_phone());
+    let act = crate::agent_access::presence::Loosening::new(&ctx.workspace_id, gate_toggle(&sw.writer), gate_core(sw, ctx));
+    let request = super::super::answer::current_request().unwrap_or_default();
+    let proof = crate::agent_access::presence::Proof::Card { token: confirm, request: &request };
+    if let Err(r) = crate::agent_access::presence::require_for_loosening(&cred, &act, proof) {
+        return applied(&r, "");
+    }
+    applied(&write(sw, ctx, who, true), "")
+}
+
+/// The gate's name for a switch's writer.
+fn gate_toggle(w: &Writer) -> &'static str {
+    match w {
+        Writer::Access(t) => t,
+        Writer::AppCore => "app_core",
+        Writer::Dns => "dns_manage",
+        Writer::MailManage => "mail_manage",
+        Writer::MailSendMode => "mail_agent_send",
+        Writer::DbAccess => "db_agent_create",
+    }
+}
+
+fn gate_core<'a>(sw: &Switch, ctx: &'a Ctx) -> Option<&'a str> {
+    matches!(sw.writer, Writer::AppCore).then(|| param(ctx, "core")).flatten()
 }
 
 fn apply_off<const I: usize>(ctx: &Ctx, who: &Answerer, _confirm: Option<&str>) -> Applied {

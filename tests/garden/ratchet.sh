@@ -76,6 +76,32 @@ lines 3000 "$T/crates/a/src/big.rs"
 run 0 "dropped crates/a/src/big.rs (3000 lines, under 4000)" --tighten
 [ ! -s "$T/c.txt" ] || { echo "FAIL: ceilings should be empty: $(cat "$T/c.txt")" >&2; exit 1; }
 
+# A keep row under the limit stays listed: --tighten lowers it like any other row.
+printf '3500 crates/a/src/big.rs keep\n' > "$T/c.txt"
+run 0 "crates/a/src/big.rs 3500 -> 3000" --tighten
+[ "$(cat "$T/c.txt")" = "3000 crates/a/src/big.rs keep" ] || { echo "FAIL: keep row after --tighten: $(cat "$T/c.txt")" >&2; exit 1; }
+# Beside it, a row without the mark under the limit is still dropped.
+printf '3000 crates/a/src/big.rs keep\n200 crates/a/src/small.rs\n' > "$T/c.txt"
+run 0 "dropped crates/a/src/small.rs (100 lines, under 4000)" --tighten
+[ "$(cat "$T/c.txt")" = "3000 crates/a/src/big.rs keep" ] || { echo "FAIL: ceilings after dropping the plain row: $(cat "$T/c.txt")" >&2; exit 1; }
+# A keep row still fails when its file grows, and --tighten leaves it alone then.
+lines 3001 "$T/crates/a/src/big.rs"
+run 1 "crates/a/src/big.rs has 3001 lines, its ceiling is 3000 (+1)."
+run 1 "its ceiling is 3000" --tighten
+[ "$(cat "$T/c.txt")" = "3000 crates/a/src/big.rs keep" ] || { echo "FAIL: --tighten changed a keep row on a failure: $(cat "$T/c.txt")" >&2; exit 1; }
+lines 3000 "$T/crates/a/src/big.rs"
+# A keep row whose file is gone fails in both modes; --tighten does not drop it.
+printf '3000 crates/a/src/big.rs keep\n3000 crates/a/src/gone.rs keep\n' > "$T/c.txt"
+run 1 "crates/a/src/gone.rs is a keep row but does not exist"
+run 1 "crates/a/src/gone.rs is a keep row but does not exist" --tighten
+[ "$(cat "$T/c.txt")" = "$(printf '3000 crates/a/src/big.rs keep\n3000 crates/a/src/gone.rs keep')" ] || { echo "FAIL: --tighten dropped a gone keep row: $(cat "$T/c.txt")" >&2; exit 1; }
+# Any mark but keep is refused, in both modes.
+printf '3000 crates/a/src/big.rs kept\n' > "$T/c.txt"
+run 2 "bad mark in $T/c.txt (want: <lines> <path> [keep]): 3000 crates/a/src/big.rs kept"
+run 2 "bad mark in" --tighten
+printf '3000 crates/a/src/big.rs keep extra\n' > "$T/c.txt"
+run 2 "bad mark in"
+
 # A held file skips both rules and is named with its lane on one line.
 lines 6000 "$T/crates/a/src/big.rs"
 lines 4500 "$T/crates/a/src/small.rs"

@@ -4,18 +4,22 @@
 #   scripts/garden/ratchet.sh             check; exit 1 if any file is over
 #   scripts/garden/ratchet.sh --tighten   lower each ceiling to today's count
 #                                         (never raises one) and drop rows
-#                                         for files that are gone or small
+#                                         for files that are gone or small,
+#                                         except keep rows
 #   scripts/garden/ratchet.sh --release PATH
 #                                         a held file's lane has landed: move
 #                                         it into the list at today's count
 #
 # scripts/garden/ratchet-ceilings.txt holds one "<lines> <path>" row per
-# big file. Two rules:
+# big file, or "<lines> <path> keep" for a file that stays listed under
+# LIMIT (the parts of a split file). Two rules:
 #   1. A listed file may not have more lines than its ceiling.
 #   2. A source file that is not listed may not reach LIMIT lines.
 # Test files, vendored code and generated code are not counted.
 # A "held <path> <lane>" row skips both rules for a file whose lane is
 # still adding to it. Whoever lands that lane runs --release on it.
+# --tighten lowers a keep row like any other but never drops it. A keep
+# row whose file is gone fails in both modes: fix or remove it by hand.
 #
 # Why: these files are where every lane collides. They are being split a
 # piece at a time, and a split is lost if the file grows back. When this
@@ -87,10 +91,19 @@ while IFS= read -r row || [ -n "$row" ]; do
         continue
     fi
     ceiling="${row%% *}"
-    file="${row#* }"
+    rest="${row#* }"
+    file="${rest%% *}"
+    mark=""
+    [ "$file" = "$rest" ] || mark="${rest#* }"
     case "$ceiling" in ''|*[!0-9]*) echo "ratchet: bad row in $CEILINGS: $row" >&2; exit 2 ;; esac
+    case "$mark" in ''|keep) ;; *) echo "ratchet: bad mark in $CEILINGS (want: <lines> <path> [keep]): $row" >&2; exit 2 ;; esac
+    keep="${mark:+ keep}"
     printf '%s\n' "$file" >> "$listed"
     if [ ! -f "$file" ]; then
+        if [ -n "$keep" ]; then
+            echo "ratchet: FAIL $file is a keep row but does not exist. Point the row at the file's new path or remove it by hand." >&2
+            fail=1; continue
+        fi
         if [ "$TIGHTEN" = 1 ]; then echo "ratchet: dropped $file (gone)"; continue; fi
         echo "ratchet: FAIL $file is listed but does not exist. Remove its row (or run --tighten)." >&2
         fail=1; continue
@@ -99,13 +112,13 @@ while IFS= read -r row || [ -n "$row" ]; do
     if [ "$now" -gt "$ceiling" ]; then
         echo "ratchet: FAIL $file has $now lines, its ceiling is $ceiling (+$((now - ceiling))). Put new code in a new file or the area file." >&2
         fail=1
-        [ "$TIGHTEN" = 1 ] && printf '%s %s\n' "$ceiling" "$file" >> "$next"
+        [ "$TIGHTEN" = 1 ] && printf '%s %s%s\n' "$ceiling" "$file" "$keep" >> "$next"
     elif [ "$TIGHTEN" = 1 ]; then
-        if [ "$now" -lt "$LIMIT" ]; then
+        if [ "$now" -lt "$LIMIT" ] && [ -z "$keep" ]; then
             echo "ratchet: dropped $file ($now lines, under $LIMIT)"
         else
             [ "$now" -lt "$ceiling" ] && echo "ratchet: $file $ceiling -> $now"
-            printf '%s %s\n' "$now" "$file" >> "$next"
+            printf '%s %s%s\n' "$now" "$file" "$keep" >> "$next"
         fi
     elif [ "$now" -lt "$ceiling" ]; then
         notes=$((notes + 1))

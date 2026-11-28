@@ -27,7 +27,17 @@
 //!    (`helper hosted-claim-remove`, protocol 20), so the door is shut by
 //!    the marker's absence as well as by 3 and 4. A helper that can't (older
 //!    than 20, or an error) leaves the claim standing (its logins exist): the
-//!    daemon logs it and files an owner notice that the marker is still there.
+//!    daemon logs one WARN line naming the protocol it needs, files an owner
+//!    notice, and keeps a durable "marker kept" note beside the burn record.
+//!    The removal is tried again at every daemon start and after every root
+//!    helper update until it works ([`retry_kept_marker`]); the note clears
+//!    then. A retry runs only on a claimed server (the burn record), so it
+//!    never touches the marker of a server still waiting for its claim, and
+//!    it never opens the claim again (3 and 4 refuse whatever it finds).
+//!    A daemon update on a box with a marker brings the root helper to the
+//!    target version first (`root_helper::heal::before_daemon_update`), and
+//!    `GET /cli/root-helper/status` shows Admins and the owner
+//!    `hostedClaim` ([`status_value`]) for the fleet check.
 //! 1. **The tunnel only.** Loopback, LAN and App ingress get a plain 404.
 //!    The tunnel listener itself is on 127.0.0.1, so a process on this box
 //!    can reach it; what it can't do is use it, because of 2.
@@ -486,6 +496,132 @@ pub struct AfterClaim<'a> {
     pub owner_notice: &'a dyn Fn(&str, &str),
 }
 
+/// The one WARN line when the marker stays after a claim (at the claim, or
+/// at a retry): `why` names the protocol the helper has and needs.
+fn warn_kept(why: &str) {
+    k2_core::log_debug!(
+        "[first-owner-claim] WARN the hosted-claim marker {MARKER_PATH} is still on this claimed server: {why}. The removal is retried at every daemon start and after every root helper update ({} root-helper update)",
+        k2_core::brand::CLI_NAME
+    );
+}
+
+/// The kept-marker note: when, and why (no names, no password).
+fn kept_note(why: &str) -> String {
+    let why: String = why.chars().take(300).collect();
+    format!("at={} why={why}", k2_core::edge_attest::now_unix())
+}
+
+/// Is there anything at the marker's place (a file, a link, anything)? A
+/// retry asks the helper whenever something is there; the helper's own
+/// rules decide what it removes.
+pub fn marker_present() -> bool {
+    let (path, _) = marker_location();
+    std::fs::symlink_metadata(path).is_ok()
+}
+
+/// What a retry of a kept marker did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MarkerRetry {
+    /// No claim was made here: the marker is the server's open door and is
+    /// left alone.
+    NotClaimed,
+    /// Claimed, and no marker and no note: nothing to do.
+    Clean,
+    /// Removed now (the helper's answer, `removed` or `absent`); the note
+    /// is cleared.
+    Removed(String),
+    /// Still there: why (the WARN line says it too).
+    Kept(String),
+}
+
+/// Retry a claimed server's kept marker: when the burn record is there and
+/// a marker is (`marker_present`), ask `remove`; on success drop the note,
+/// else keep (or write) it. A note with no marker left is dropped without
+/// asking. `Err`: the login store can't be read, and nothing is tried.
+pub fn retry_kept_marker_with(marker_present: bool, remove: &dyn Fn() -> Result<String, String>) -> Result<MarkerRetry, String> {
+    if connect_users::first_owner_claimed()?.is_none() {
+        return Ok(MarkerRetry::NotClaimed);
+    }
+    let noted = connect_users::first_owner_marker_kept()?.is_some();
+    if !marker_present {
+        // Gone already (removed by hand as root): only the note is left.
+        return Ok(if noted && connect_users::clear_first_owner_marker_kept()? {
+            MarkerRetry::Removed("absent".to_string())
+        } else {
+            MarkerRetry::Clean
+        });
+    }
+    match remove() {
+        Ok(r) => {
+            connect_users::clear_first_owner_marker_kept()?;
+            Ok(MarkerRetry::Removed(r))
+        }
+        Err(e) => {
+            if !noted {
+                connect_users::record_first_owner_marker_kept(&kept_note(&e))?;
+            }
+            Ok(MarkerRetry::Kept(e))
+        }
+    }
+}
+
+/// This server's retry (`when`: `start`, `root helper updated`, …): logs
+/// and audits what it did.
+pub fn retry_kept_marker(when: &str) -> MarkerRetry {
+    let out = match retry_kept_marker_with(marker_present(), &remove_marker) {
+        Ok(o) => o,
+        Err(e) => {
+            k2_core::log_debug!("[first-owner-claim] WARN kept-marker retry ({when}): the login store: {e}");
+            return MarkerRetry::Kept(format!("the login store: {e}"));
+        }
+    };
+    match &out {
+        MarkerRetry::Removed(r) => {
+            k2_core::log_debug!("[first-owner-claim] the hosted-claim marker {MARKER_PATH} is removed now ({when}: {r})");
+            audit("-", &format!("marker_retry ok marker={r} when={when}"), "daemon");
+        }
+        MarkerRetry::Kept(e) => {
+            warn_kept(e);
+            audit("-", &format!("marker_retry kept when={when}"), "daemon");
+        }
+        MarkerRetry::NotClaimed | MarkerRetry::Clean => {}
+    }
+    out
+}
+
+/// Boot: one detached retry (Unix). Anything but a claimed server with a
+/// marker or a note is two file reads; only that one asks the helper.
+pub fn spawn_kept_marker_retry() {
+    if cfg!(test) || !cfg!(unix) {
+        return;
+    }
+    let _ = std::thread::Builder::new().name("k2-claim-marker-retry".into()).spawn(|| {
+        let _ = retry_kept_marker("start");
+    });
+}
+
+/// The fleet check's read (`hostedClaim` in `GET /cli/root-helper/status`,
+/// Admin floor): was the claim made, is a marker still there, the kept
+/// note, and whether the helper `st` can remove it. No login names and no
+/// account: booleans, the note's time and reason, and protocols.
+pub fn status_value(st: &crate::root_helper::RootHelperState) -> serde_json::Value {
+    let claimed = connect_users::first_owner_claimed().map(|c| c.is_some());
+    let kept = connect_users::first_owner_marker_kept();
+    let present = marker_present();
+    let claimed_ok = claimed.as_ref().ok().copied();
+    let noted = kept.as_ref().ok().map(Option::is_some);
+    serde_json::json!({
+        "claimed": claimed_ok,
+        "markerPresent": present,
+        // The fleet's alarm: claimed, and a marker (or a kept note) still here.
+        "markerKept": claimed_ok.zip(noted).map(|(c, n)| c && (present || n)),
+        "keptNote": kept.as_ref().ok().cloned().flatten(),
+        "helperCanRemove": helper_removes_marker(st),
+        "needsProtocol": k2_root_proto::version::HOSTED_CLAIM_MIN_PROTOCOL,
+        "error": claimed.err().or(kept.err()),
+    })
+}
+
 fn json_err(status: &'static str, code: &str, message: &str) -> CliResponse {
     CliResponse {
         status,
@@ -634,7 +770,12 @@ fn handle_claim(body: &[u8], ingress: &str, after: &AfterClaim<'_>, account: Opt
     let marker_line = match (after.remove_marker)() {
         Ok(r) => format!(" marker={r}"),
         Err(e) => {
-            k2_core::log_debug!("[first-owner-claim] WARN the hosted-claim marker {MARKER_PATH} was not removed: {e}");
+            warn_kept(&e);
+            if let Err(n) = connect_users::record_first_owner_marker_kept(&kept_note(&e)) {
+                k2_core::log_debug!(
+                    "[first-owner-claim] WARN could not note the kept marker ({n}); the next start still retries (the claim is recorded and the marker is there)"
+                );
+            }
             let (title, body) = marker_notice(&e);
             (after.owner_notice)(&title, &body);
             " marker=kept".to_string()

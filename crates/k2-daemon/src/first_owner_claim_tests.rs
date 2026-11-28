@@ -464,3 +464,146 @@ fn our_claim_reads_k2_account_only() {
     let rec = connect_users::first_owner_claimed().expect("store").expect("the claim is recorded");
     assert!(rec.contains("account=-") && !rec.contains("acct-9"), "{rec}");
 }
+
+// ── A kept marker is retried (0.46.19) ──────────────────────────────────
+
+/// A protocol-19 helper: never asked, the marker stays.
+fn old_helper_remove() -> Result<String, String> {
+    remove_marker_with(&helper_state(19, true), |_| panic!("a protocol 19 helper is never asked"))
+}
+
+/// A protocol-20 helper that removes the test build's marker by the
+/// helper's rules.
+#[cfg(unix)]
+fn new_helper_remove() -> Result<String, String> {
+    remove_marker_with(&helper_state(20, true), |argv| {
+        assert_eq!(argv, REMOVE_ARGV.map(str::to_string), "the verb alone");
+        let (path, uid) = marker_location();
+        remove_marker_at(&path, uid).map(|r| format!("{{\"result\":\"{r}\"}}").into_bytes())
+    })
+}
+
+/// The Steward's case: a claim made while the helper is protocol 19 keeps
+/// the marker, notes it and says which protocol it needs; the next start
+/// with the same helper tries again and keeps it; the start after the
+/// helper is protocol 20 removes it and the note clears. The claim never
+/// opens again at any point.
+#[cfg(unix)]
+#[test]
+fn a_kept_marker_is_retried_at_every_start_until_a_protocol_20_helper_removes_it() {
+    let _home = k2_core::test_env::TempHome::new();
+    let _ = k2_core::db::init_for_tests();
+    write_test_marker();
+    let (marker, _) = marker_location();
+    let notice = |_: &str, _: &str| {};
+
+    let r = handle_with(
+        br#"{"username":"buyer","password":"initial-pass-123","k2Account":"acct-7"}"#,
+        "edge:k2-edge-dash-unit",
+        &AfterClaim { remove_marker: &old_helper_remove, owner_notice: &notice },
+    );
+    assert_eq!(status(&r), "200 OK", "{}", r.body);
+    assert!(marker.is_file(), "a protocol 19 helper can't remove it");
+    let note = connect_users::first_owner_marker_kept().expect("store").expect("the kept marker is noted");
+    assert!(note.contains("protocol 19") && note.contains("protocol 20"), "{note}");
+    assert!(!note.contains("buyer") && !note.contains("acct-7") && !note.contains("initial-pass-123"), "no names in the note: {note}");
+
+    // The next start, still on the old helper: tried, kept, the same note.
+    match retry_kept_marker_with(marker_present(), &old_helper_remove).expect("retry") {
+        MarkerRetry::Kept(why) => assert!(why.contains("it needs protocol 20"), "{why}"),
+        other => panic!("expected Kept, got {other:?}"),
+    }
+    assert!(marker.is_file());
+    assert_eq!(connect_users::first_owner_marker_kept().expect("store").as_deref(), Some(note.as_str()), "the note says since when");
+
+    // With the marker still there, the claim stays shut.
+    let again = handle_with(
+        br#"{"username":"mallory","password":"mallory-pass-123"}"#,
+        "edge:k2-edge-dash-unit",
+        &AfterClaim { remove_marker: &|| panic!("a refused claim removes nothing"), owner_notice: &notice },
+    );
+    assert_eq!(code(&again), "already_claimed");
+
+    // The start after the helper reached protocol 20: removed, note gone.
+    assert_eq!(retry_kept_marker_with(marker_present(), &new_helper_remove), Ok(MarkerRetry::Removed("removed".into())));
+    assert!(std::fs::symlink_metadata(&marker).is_err(), "the marker is gone");
+    assert_eq!(connect_users::first_owner_marker_kept().expect("store"), None, "the note cleared");
+    assert!(connect_users::first_owner_claimed().expect("store").is_some(), "the burn record stays");
+
+    // Every later start: nothing to do, the helper is never asked.
+    assert_eq!(retry_kept_marker_with(marker_present(), &|| panic!("nothing pending")), Ok(MarkerRetry::Clean));
+    assert!(Opener::here().marker.is_err(), "the door is shut by the marker's absence too");
+    assert!(connect_users::role_for_user("mallory").is_none());
+}
+
+/// A server still waiting for its claim keeps its marker: a retry never
+/// touches it. A server claimed by an older daemon (the burn record, the
+/// marker, no note) is retried like any other, and a marker removed by
+/// hand clears the note.
+#[cfg(unix)]
+#[test]
+fn a_retry_never_touches_an_unclaimed_servers_marker_and_cleans_an_older_claim() {
+    let _home = k2_core::test_env::TempHome::new();
+    let _ = k2_core::db::init_for_tests();
+    write_test_marker();
+    let (marker, _) = marker_location();
+    assert_eq!(retry_kept_marker_with(marker_present(), &|| panic!("an unclaimed server is never touched")), Ok(MarkerRetry::NotClaimed));
+    assert!(marker.is_file());
+    assert_eq!(Opener::here().marker, Ok(()), "still claimable");
+
+    // As a 0.46.18 claim left it: the burn record, no note, the marker.
+    connect_users::record_first_owner_claimed("at=1 user=buyer account=acct-7").expect("burn");
+    assert_eq!(connect_users::first_owner_marker_kept().expect("store"), None);
+    match retry_kept_marker_with(marker_present(), &old_helper_remove).expect("retry") {
+        MarkerRetry::Kept(_) => {}
+        other => panic!("expected Kept, got {other:?}"),
+    }
+    assert!(connect_users::first_owner_marker_kept().expect("store").is_some(), "noted on the first failed retry");
+    // Then removed by hand as root: the next start drops the note without
+    // asking the helper.
+    std::fs::remove_file(&marker).expect("rm marker");
+    assert_eq!(
+        retry_kept_marker_with(marker_present(), &|| panic!("nothing to remove")),
+        Ok(MarkerRetry::Removed("absent".into()))
+    );
+    assert_eq!(connect_users::first_owner_marker_kept().expect("store"), None);
+    assert_eq!(retry_kept_marker_with(marker_present(), &|| panic!("nothing pending")), Ok(MarkerRetry::Clean));
+}
+
+/// The fleet check's read: claimed + marker kept, with no login names or
+/// account, and whether the helper can remove it.
+#[cfg(unix)]
+#[test]
+fn the_fleet_read_says_claimed_and_marker_kept_without_names() {
+    let _home = k2_core::test_env::TempHome::new();
+    let _ = k2_core::db::init_for_tests();
+    let v = status_value(&helper_state(19, true));
+    assert_eq!(v["claimed"], false, "{v}");
+    assert_eq!(v["markerPresent"], false, "{v}");
+    assert_eq!(v["markerKept"], false, "{v}");
+    write_test_marker();
+    let notice = |_: &str, _: &str| {};
+    let r = handle_with(
+        br#"{"username":"buyer","password":"initial-pass-123","k2Account":"acct-7"}"#,
+        "edge:k2-edge-dash-unit",
+        &AfterClaim { remove_marker: &old_helper_remove, owner_notice: &notice },
+    );
+    assert_eq!(status(&r), "200 OK", "{}", r.body);
+    let v = status_value(&helper_state(19, true));
+    assert_eq!(v["claimed"], true, "{v}");
+    assert_eq!(v["markerPresent"], true, "{v}");
+    assert_eq!(v["markerKept"], true, "{v}");
+    assert_eq!(v["helperCanRemove"], false, "{v}");
+    assert_eq!(v["needsProtocol"], k2_root_proto::version::HOSTED_CLAIM_MIN_PROTOCOL, "{v}");
+    assert!(v["keptNote"].as_str().expect("keptNote").contains("protocol 19"), "{v}");
+    assert!(v["error"].is_null(), "{v}");
+    let text = v.to_string();
+    assert!(!text.contains("buyer") && !text.contains("acct-7") && !text.contains("initial-pass-123"), "{text}");
+    assert_eq!(status_value(&helper_state(20, true))["helperCanRemove"], true);
+    assert_eq!(retry_kept_marker_with(marker_present(), &new_helper_remove), Ok(MarkerRetry::Removed("removed".into())));
+    let v = status_value(&helper_state(20, true));
+    assert_eq!(v["claimed"], true, "{v}");
+    assert_eq!(v["markerPresent"], false, "{v}");
+    assert_eq!(v["markerKept"], false, "{v}");
+    assert!(v["keptNote"].is_null(), "{v}");
+}

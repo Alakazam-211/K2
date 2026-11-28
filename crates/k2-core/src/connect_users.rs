@@ -720,6 +720,12 @@ struct Store {
     /// doesn't touch it, so the claim never opens a second time.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     first_owner_claimed: Option<String>,
+    /// 0.46.19: the claim was made but the hosted-claim marker is still on
+    /// the server (when, and why it wasn't removed). Cleared once a later
+    /// try removes it. A note only: the claim stays shut by
+    /// `first_owner_claimed` whatever this says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    first_owner_marker_kept: Option<String>,
 }
 
 /// The hosted first-owner claim's record ([`Store::first_owner_claimed`]):
@@ -740,6 +746,32 @@ pub fn record_first_owner_claimed(note: &str) -> Result<(), String> {
         store.first_owner_claimed = Some(note.to_string());
         Ok(())
     })
+}
+
+/// The "marker still there" note ([`Store::first_owner_marker_kept`]):
+/// `Some` while a made claim's hosted-claim marker waits to be removed.
+pub fn first_owner_marker_kept() -> Result<Option<String>, String> {
+    Ok(load_store()?.first_owner_marker_kept)
+}
+
+/// Note that a made claim's marker is still on the server (`note`: when
+/// and why). Durable like the claim's own record. A note already there is
+/// kept (it says since when).
+pub fn record_first_owner_marker_kept(note: &str) -> Result<(), String> {
+    update_store_with(true, |store| {
+        if store.first_owner_marker_kept.is_none() {
+            store.first_owner_marker_kept = Some(note.to_string());
+        }
+        Ok(())
+    })
+}
+
+/// The marker is gone: drop the note. `true` when there was one.
+pub fn clear_first_owner_marker_kept() -> Result<bool, String> {
+    if load_store()?.first_owner_marker_kept.is_none() {
+        return Ok(false);
+    }
+    update_store_with(true, |store| Ok(store.first_owner_marker_kept.take().is_some()))
 }
 
 /// A fresh account id: uuid v4, not held by any account and never retired.

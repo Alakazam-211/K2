@@ -1874,6 +1874,12 @@ async fn async_main() {
     // hosted-mail busy latch. Never blocks boot.
     crate::root_helper::heal::spawn_auto_heal();
 
+    // 0.46.19: a claimed hosted server whose hosted-claim marker is still
+    // here (an older root helper at the claim) retries its removal at
+    // every start; the auto-heal retries again once it updates the helper.
+    // One detached thread; never blocks boot.
+    crate::first_owner_claim::spawn_kept_marker_retry();
+
     // prd-app-runtime-update-continuity-v1 R4: the App engine heal. Linux,
     // engine installed, Apps on, `appsEngineHeal` (default on): installs the
     // k2-app-engine that matches THIS daemon (staged by the updater or the

@@ -15,6 +15,12 @@
 //!
 //! It shares the hosted-mail busy latch (enable/upgrade) so it never runs
 //! inside a mail window.
+//!
+//! Helper first (0.46.19): on a server with a hosted-claim marker a daemon
+//! update does not wait for the post-boot heal. Its download stage brings
+//! the helper to the TARGET version before the job can be applied
+//! ([`before_daemon_update`]), and apply checks it again; a helper that
+//! can't get there fails the job and the daemon is not swapped.
 
 use std::sync::Mutex;
 
@@ -183,6 +189,78 @@ pub fn heal_with(ops: &dyn HealOps, plan: &Plan) -> Outcome {
     let out = install_window(ops, &st, want, &sig, &elf);
     ops.end_busy();
     out
+}
+
+/// The helper `st` is installed, allowed, and at `target` or newer.
+pub fn helper_at_least(st: &RootHelperState, target: &str) -> bool {
+    let (Some(have), Some(want)) = (st.version.as_deref().and_then(Semver::parse), Semver::parse(target)) else {
+        return false;
+    };
+    st.kind == Kind::Root && have >= want
+}
+
+/// Helper-first (0.46.19, the Kessel Steward's condition for the
+/// hosted-claim marker): on a server with a marker (`marker_present`), a
+/// daemon update to `plan.daemon_version` first brings the root helper to
+/// that version, so a claim made right after the hop finds a helper that
+/// can remove the marker. `Ok(None)`: no marker, nothing done.
+/// `Ok(Some(outcome))`: the helper is at the target now (updated, or it
+/// already was). `Err`: it isn't, and why; the daemon update must not go on.
+pub fn before_daemon_update(ops: &dyn HealOps, plan: &Plan, marker_present: bool) -> Result<Option<Outcome>, String> {
+    if !marker_present {
+        return Ok(None);
+    }
+    let target = plan.daemon_version.as_str();
+    let out = heal_with(ops, plan);
+    let why = match &out {
+        Outcome::UpToDate { .. } | Outcome::Updated { .. } => None,
+        Outcome::RolledBack { reason, .. } => Some(format!("the new helper answered wrong and was rolled back: {reason}")),
+        Outcome::Skipped { reason } | Outcome::NeedsRoot { reason } | Outcome::Retry { reason } => Some(reason.clone()),
+        Outcome::Deferred => Some("a hosted-mail change holds the root helper now; try again in a few minutes".to_string()),
+    };
+    let st = ops.probe();
+    match why {
+        None if helper_at_least(&st, target) => Ok(Some(out)),
+        None => Err(helper_first_refusal(target, &format!("after the update the helper answers v{}", st.version.as_deref().unwrap_or("?")))),
+        Some(why) => Err(helper_first_refusal(target, &why)),
+    }
+}
+
+/// Why a daemon update on a marked server stops before its swap.
+pub fn helper_first_refusal(target: &str, why: &str) -> String {
+    format!(
+        "this server has a hosted-claim marker, so its root helper is updated before the daemon, and the root helper could not be brought to v{target} ({why}). \
+         Update it first ({cli} root-helper update --version {target}, or install-daemon.sh as root, which installs both in that order), then update again",
+        cli = cli_name!()
+    )
+}
+
+/// [`before_daemon_update`] on this server, audited, for a daemon update
+/// to `target`. When the helper was updated, a kept marker is retried at
+/// once.
+pub fn before_daemon_update_live(target: &str) -> Result<(), String> {
+    if !(cfg!(target_os = "linux") && crate::first_owner_claim::marker_present()) {
+        return Ok(());
+    }
+    let mut plan = live_plan(None);
+    plan.daemon_version = target.to_string();
+    let got = before_daemon_update(&LiveOps, &plan, true);
+    super::invalidate();
+    match &got {
+        Ok(None) => {}
+        Ok(Some(out)) => {
+            if let Outcome::Updated { from, to } = out {
+                audit("root_helper_self_update", "daemon-update", &format!("ok {from} -> {to} (helper first)"));
+            }
+            k2_core::log_debug!("[root-helper] helper first for the daemon update to v{target}: {out:?}");
+            let _ = crate::first_owner_claim::retry_kept_marker("root helper updated before the daemon");
+        }
+        Err(e) => {
+            audit("root_helper_self_update", "daemon-update", &format!("helper first failed: {e}"));
+            k2_core::log_debug!("[root-helper] WARN daemon update to v{target} held: {e}");
+        }
+    }
+    got.map(|_| ())
 }
 
 /// Why heal won't send a payload over the installed helper's cap, and the
@@ -476,6 +554,9 @@ pub fn spawn_auto_heal() {
                 if matches!(out, Outcome::Updated { .. } | Outcome::UpToDate { .. }) {
                     let d = crate::handoff_setup::after_helper_update(true);
                     k2_core::log_debug!("[root-helper] unit drop-in after heal: {d}");
+                    // 0.46.19: a claimed server's kept hosted-claim marker
+                    // goes as soon as a helper that can remove it is here.
+                    let _ = crate::first_owner_claim::retry_kept_marker("after root helper heal");
                 }
                 let wait = match out {
                     Outcome::Deferred => 300,

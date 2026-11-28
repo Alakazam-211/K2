@@ -894,3 +894,79 @@ fn boot_status_value_reads_the_last_probe_and_never_probes() {
     }
     test_seam::set(None);
 }
+
+// ── helper first on a hosted-claim box (0.46.19) ────────────────────────
+
+/// Signed helper assets for `version` at protocol 20 (the hosted-claim verb).
+fn signed_p20_assets(version: &str) -> HashMap<String, Vec<u8>> {
+    let elf = fake_elf("x86_64", &format_marker(version, 20, "x86_64"));
+    let sig = sign_with_test_key(&elf, &trusted_comment("x86_64", version, 20));
+    let url = format!("{BASE}/v{version}/k2-root-helper-linux-x86_64");
+    HashMap::from([(url.clone(), elf), (format!("{url}.sig"), sig.into_bytes())])
+}
+
+/// The Steward's order: on a box with a hosted-claim marker, a daemon
+/// update to 0.46.19 first installs the 0.46.19 helper (protocol 20); a
+/// box without a marker is left to the post-boot heal as before.
+#[test]
+fn a_marked_box_gets_the_targets_helper_before_the_daemon_update() {
+    use super::heal::before_daemon_update;
+    // No marker: nothing fetched, nothing installed.
+    let f = fake(vec![root_at("0.46.18", 19)], signed_p20_assets("0.46.19"));
+    assert_eq!(before_daemon_update(&f, &plan_for("0.46.19"), false), Ok(None));
+    assert!(f.fetches.borrow().is_empty() && f.updates.borrow().is_empty());
+
+    // A marker and a 0.46.18 helper (protocol 19): the 0.46.19 helper goes
+    // in first, and the re-probe confirms it.
+    let f = fake(vec![root_at("0.46.18", 19), root_at("0.46.19", 20)], signed_p20_assets("0.46.19"));
+    let got = before_daemon_update(&f, &plan_for("0.46.19"), true);
+    assert_eq!(got, Ok(Some(Outcome::Updated { from: "0.46.18".into(), to: "0.46.19".into() })));
+    assert_eq!(f.updates.borrow().len(), 1, "one self-update, before the daemon is swapped");
+
+    // Already at (or past) the target: nothing fetched.
+    for have in ["0.46.19", "0.46.20"] {
+        let f = fake(vec![root_at(have, 20)], HashMap::new());
+        assert!(matches!(before_daemon_update(&f, &plan_for("0.46.19"), true), Ok(Some(Outcome::UpToDate { .. }))), "{have}");
+        assert!(f.fetches.borrow().is_empty());
+    }
+}
+
+/// A marked box whose helper can't be brought to the target holds the
+/// daemon update, and says what to run.
+#[test]
+fn a_marked_box_holds_the_daemon_update_when_the_helper_cant_go_first() {
+    use super::heal::before_daemon_update;
+    let mut latched = fake(vec![root_at("0.46.18", 19)], signed_p20_assets("0.46.19"));
+    latched.latch_free = false;
+    let mut package = root_at("0.46.18", 19);
+    package.package_owned = true;
+    let cases: Vec<(&str, FakeHeal)> = vec![
+        ("no asset (404)", fake(vec![root_at("0.46.18", 19)], HashMap::new())),
+        ("no helper", fake(vec![RootHelperState::missing()], HashMap::new())),
+        ("a legacy helper", fake(vec![root_at("0.45.0", 2)], HashMap::new())),
+        ("package-owned", fake(vec![package], HashMap::new())),
+        ("the mail latch", latched),
+        (
+            "the new helper answers wrong",
+            fake(vec![root_at("0.46.18", 19), root_at("0.46.18", 19)], signed_p20_assets("0.46.19")),
+        ),
+    ];
+    for (label, f) in cases {
+        let e = before_daemon_update(&f, &plan_for("0.46.19"), true).expect_err(label);
+        assert!(e.contains("hosted-claim marker") && e.contains("before the daemon"), "{label}: {e}");
+        assert!(e.contains("root-helper update --version 0.46.19"), "{label}: {e}");
+    }
+}
+
+#[test]
+fn helper_at_least_needs_an_installed_helper_at_the_version() {
+    use super::heal::helper_at_least;
+    assert!(helper_at_least(&root_at("0.46.19", 20), "0.46.19"));
+    assert!(helper_at_least(&root_at("0.46.20", 21), "0.46.19"));
+    assert!(!helper_at_least(&root_at("0.46.18", 19), "0.46.19"));
+    assert!(!helper_at_least(&RootHelperState::missing(), "0.46.19"));
+    let mut not_allowed = root_at("0.46.19", 20);
+    not_allowed.kind = Kind::NotAllowed;
+    assert!(!helper_at_least(&not_allowed, "0.46.19"));
+    assert!(!helper_at_least(&root_at("0.46.19", 20), "dev"));
+}

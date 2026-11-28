@@ -2,7 +2,10 @@
 //!
 //! - `GET  /cli/root-helper/status` — Member floor; agents may read it
 //!   (`is_agent_verb`). `?events=1` adds the helper's last journal lines
-//!   (`helper audit-tail`).
+//!   (`helper audit-tail`). For the Admin floor only ([`admin_floor`]) it
+//!   also carries `hostedClaim` (0.46.19, the fleet check: `claimed`,
+//!   `markerPresent`, `markerKept`, `keptNote`, `helperCanRemove`,
+//!   `needsProtocol`; `crate::first_owner_claim::status_value`).
 //! - `POST /cli/root-helper/update` — Admin; passports refused. Runs the
 //!   auto-heal now. Body `{"fromDir": "<dir>"}` installs from local signed
 //!   assets (air-gap) — the signature still gates it, no root needed.
@@ -69,6 +72,18 @@ fn human(caller: &Caller) -> Option<String> {
     }
 }
 
+/// Admin or above: the owner token, a K2 shell tab (the owner, NT5), or a
+/// Connect login whose role is Admin or Owner. Never an agent.
+pub fn admin_floor(caller: &Caller) -> bool {
+    match caller {
+        Caller::Owner | Caller::Shell { .. } => true,
+        Caller::Login { username } => {
+            k2_core::connect_users::role_for_user(username).is_some_and(|r| r >= k2_core::connect_users::Role::Admin)
+        }
+        Caller::Agent(_) | Caller::WrongCredential | Caller::Invalid => false,
+    }
+}
+
 pub fn handle(
     path: &str,
     caller: Caller,
@@ -98,12 +113,15 @@ pub fn handle(
             } else {
                 None
             };
-            ok(root_helper::status_json(
-                &st,
-                legacy_mail,
-                root_helper::legacy_pg_present(),
-                events,
-            ))
+            let mut v = root_helper::status_json(&st, legacy_mail, root_helper::legacy_pg_present(), events);
+            // 0.46.19, the fleet check: a claimed server whose hosted-claim
+            // marker is still here. Admin floor (the owner token, a K2
+            // shell tab, an Admin or Owner login); agents and Members get
+            // no `hostedClaim` key.
+            if admin_floor(&caller) {
+                v["hostedClaim"] = crate::first_owner_claim::status_value(&st);
+            }
+            ok(v)
         }
         UPDATE | ROLLBACK => {
             let Some(who) = human(&caller) else {
@@ -192,6 +210,11 @@ pub fn handle(
             // reloads systemd), rather than at the next daemon restart.
             // The answer says whether one restart is still needed.
             let dropin = crate::handoff_setup::after_helper_update(false);
+            // 0.46.19: a claimed server's kept hosted-claim marker is
+            // retried through the helper just installed.
+            if matches!(out, heal::Outcome::Updated { .. } | heal::Outcome::UpToDate { .. }) {
+                let _ = crate::first_owner_claim::retry_kept_marker("root-helper update");
+            }
             ok(
                 json!({"target": target, "warnings": warnings, "heal": out, "cli": cli, "dropin": dropin, "status": root_helper::status_json(&root_helper::state(), crate::mail::supervisor::mail_helper_legacy_state().as_str(), root_helper::legacy_pg_present(), None)}),
             )
@@ -307,6 +330,50 @@ fn parse_daemon_version_line(out: &str) -> Option<String> {
     let line = out.lines().next()?.trim();
     let v = line.strip_prefix("k2-daemon ")?.trim();
     k2_root_proto::version::Semver::parse(v).map(|sv| sv.to_string())
+}
+
+#[cfg(test)]
+mod hosted_claim_read_tests {
+    use super::*;
+    use crate::sidecar_routes::AgentCaller;
+    use k2_core::connect_users::{self, Role};
+
+    fn login(name: &str) -> Caller {
+        Caller::Login { username: name.into() }
+    }
+
+    /// The fleet check's `hostedClaim` is for the owner and Admins only:
+    /// a Member login and an agent read the status without it.
+    #[test]
+    fn the_status_carries_hosted_claim_for_the_admin_floor_only() {
+        let _home = k2_core::test_env::TempHome::new();
+        let _ = k2_core::db::init_for_tests();
+        for (name, role) in [("ada", Role::Admin), ("olga", Role::Owner), ("mo", Role::Member)] {
+            connect_users::add_user(name, "a-long-password-1").expect("add");
+            connect_users::set_role(name, role).expect("role");
+        }
+        let agent = Caller::Agent(AgentCaller { project_id: "p1".into(), map_key: None, args: vec![], sandboxed: false });
+        let params = HashMap::new();
+        for (label, caller, want) in [
+            ("the owner token", Caller::Owner, true),
+            ("a shell tab", Caller::Shell { project_id: "p1".into() }, true),
+            ("an Admin login", login("ada"), true),
+            ("an Owner login", login("olga"), true),
+            ("a Member login", login("mo"), false),
+            ("an unknown login", login("ghost"), false),
+            ("an agent", agent, false),
+        ] {
+            assert_eq!(admin_floor(&caller), want, "{label}");
+            let r = handle(STATUS, caller, b"", &params);
+            assert_eq!(r.status, "200 OK", "{label}: {}", r.body);
+            let v: Value = serde_json::from_str(&r.body).expect("json");
+            assert_eq!(v.get("hostedClaim").is_some(), want, "{label}: {v}");
+            if want {
+                assert_eq!(v["hostedClaim"]["claimed"], false, "{label}: {v}");
+                assert_eq!(v["hostedClaim"]["markerKept"], false, "{label}: {v}");
+            }
+        }
+    }
 }
 
 #[cfg(test)]

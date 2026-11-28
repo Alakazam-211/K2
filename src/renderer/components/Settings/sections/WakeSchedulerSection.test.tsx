@@ -21,11 +21,12 @@ vi.mock('@/lib/daemon-cli', () => ({
   daemonCliPostQuery: vi.fn(async (_scope: unknown, route: string, params: unknown) => {
     h.posts.push([route, params])
     if (h.enableFails) throw new Error(h.enableFails)
-    return {}
+    return h.routes[`POST ${route}`] ?? {}
   }),
 }))
 vi.mock('@/kessel/server-scope', () => ({
   primaryScope: () => ({ serverSupports: () => true }),
+  scopeMayWrite: () => true,
 }))
 vi.mock('@/stores/connect-host', () => ({
   useConnectHostStore: { getState: () => ({ activeHost: 'local' }) },
@@ -228,5 +229,99 @@ describe('WakeSchedulerSection', () => {
     expect(details.textContent).toContain('Log line')
     expect(details.textContent).toContain('error: WAKEUP.md not found')
     expect(screen.getAllByRole('button', { name: 'Edit instructions' }).length).toBeGreaterThan(0)
+  })
+})
+
+// A wake-when heartbeat (prd-heartbeat-when-v1; K2 Design §4): "Checks every
+// 5m" under the name, the When line, the check's status in place of the
+// heartbeat's, and the sheet's Check block with Try the check (dryRun=1).
+describe('a wake-when heartbeat in Settings', () => {
+  const WHEN_ROW = {
+    ...ROW,
+    id: 'hb2',
+    name: 'new-mail',
+    frequency: 'when',
+    specJson: '{"frequency":"when"}',
+    scheduleText: 'when its check finds something',
+    waitReason: 'waiting_for_check',
+    when: {
+      command: './scripts/new-mail.sh',
+      kind: 'file',
+      job: 'new-mail.when',
+      jobId: 'j1',
+      schedule: 'every 5m',
+      scheduleText: 'Checks every 5m',
+      timeoutSecs: 60,
+      cwd: '',
+      cooldownSecs: 600,
+      failAfter: 3,
+      nextCheckAt: null,
+      running: null,
+      lastCheck: { at: new Date(Date.now() - 125_000).toISOString(), result: 'nothing', exitCode: 1, durationMs: 400, runId: 'r9' },
+      lastFoundAt: null,
+      lastWokeAt: null,
+      cooldownUntil: null,
+      held: null,
+      failures: 0,
+      failingSince: null,
+      allJobsPaused: false,
+      grants: [],
+      stateFile: '',
+      status: '',
+    },
+  }
+
+  it('shows the check’s schedule, the When line and its status', async () => {
+    h.invokes.k2_heartbeat_list_all = [WHEN_ROW]
+    h.invokes.k2_heartbeat_fires_list_all = []
+    h.routes['heartbeat/scheduler-status'] = STATUS
+    render(<WakeSchedulerSection />)
+    const row = await screen.findByTestId('heartbeat-row-hb2')
+    expect(within(row).getByText(/^Checks every 5m/)).toBeTruthy()
+    expect(row.querySelector('[data-heartbeat-when]')?.textContent).toBe('When ./scripts/new-mail.sh finds something')
+    expect(row.querySelector('[data-heartbeat-when-status]')?.textContent).toBe('Checked 2m ago: nothing new')
+  })
+
+  it('the When line opens the sheet; Try the check posts dryRun=1 and shows the result', async () => {
+    h.invokes.k2_heartbeat_list_all = [WHEN_ROW]
+    h.invokes.k2_heartbeat_fires_list_all = []
+    h.routes['heartbeat/scheduler-status'] = STATUS
+    h.routes['jobs/show'] = { job: { id: 'j1', name: 'new-mail.when', runs: [] }, canManage: true, canPauseAll: true }
+    h.routes['POST heartbeat/check'] = {
+      ok: true,
+      name: 'new-mail',
+      job: 'new-mail.when',
+      runId: 'r10',
+      dryRun: true,
+      result: 'nothing',
+      exitCode: 1,
+      durationMs: 400,
+      bytes: null,
+      found: null,
+      failure: null,
+      text: [],
+    }
+    render(<WakeSchedulerSection />)
+    const row = await screen.findByTestId('heartbeat-row-hb2')
+    fireEvent.click(within(row).getByText('./scripts/new-mail.sh'))
+    const sheet = await screen.findByTestId('heartbeat-when-sheet')
+    expect(within(sheet).getByText('in atlas · Checks every 5m')).toBeTruthy()
+    fireEvent.click(await within(sheet).findByTestId('heartbeat-try-check'))
+    await waitFor(() => expect(sheet.querySelector('[data-heartbeat-try="nothing"]')?.textContent).toBe('Nothing new (exit 1, 0.4s)'))
+    expect(h.posts).toEqual([['heartbeat/check', { project: ROW.projectPath, name: 'new-mail', dryRun: 1 }]])
+  })
+
+  it('a Member reads the sheet with no Try button', async () => {
+    h.invokes.k2_heartbeat_list_all = [WHEN_ROW]
+    h.invokes.k2_heartbeat_fires_list_all = []
+    h.routes['heartbeat/scheduler-status'] = STATUS
+    h.routes['jobs/show'] = { job: { id: 'j1', name: 'new-mail.when', runs: [] }, canManage: false, canPauseAll: false }
+    render(<WakeSchedulerSection />)
+    const row = await screen.findByTestId('heartbeat-row-hb2')
+    fireEvent.click(within(row).getByText('./scripts/new-mail.sh'))
+    const sheet = await screen.findByTestId('heartbeat-when-sheet')
+    await waitFor(() => expect(within(sheet).getByText('Not checked yet.')).toBeTruthy())
+    expect(within(sheet).queryByTestId('heartbeat-try-check')).toBeNull()
+    expect(within(sheet).getByText('Last result')).toBeTruthy()
   })
 })

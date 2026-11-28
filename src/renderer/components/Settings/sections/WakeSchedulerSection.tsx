@@ -26,6 +26,9 @@ import { SETTING_LIST_ROW_HOVER, SETTING_ROW_HINT, SETTING_ROW_LABEL, SettingsGr
 import { HALVES_MIN_WIDTH, ScrollEdge, halves, useCssWidth } from '../controls/halves'
 import { HeartbeatNoMatch, HeartbeatSearchBar, Highlight, InstructionsSnippet, useHeartbeatSearch } from './heartbeat-search'
 import { PRODUCT_NAME } from '@/lib/brand'
+import { isMissing, whenOf, type HeartbeatWhen } from '@/lib/heartbeat-when'
+import { WakeWhenLines } from '@/components/HeartbeatsPanel/WakeWhenLines'
+import { WakeWhenSheet } from '@/components/HeartbeatsPanel/WakeWhenSheet'
 
 export const WAKE_SCHEDULER_MANIFEST: SettingEntry[] = [
   {
@@ -142,6 +145,16 @@ interface SystemHeartbeatRow {
   // and the daemon's label for it (older daemons omit both).
   tz?: string | null
   zoneLabel?: string | null
+  /** A wake-when heartbeat's check (`frequency: "when"`): read through
+   *  `whenOf` (lib/heartbeat-when). */
+  when?: unknown
+}
+
+/** The schedule words a row shows: a wake-when row's check ("Checks every
+ *  5m"), else the heartbeat's own. */
+function rowScheduleText(r: SystemHeartbeatRow): string {
+  const w = whenOf(r)
+  return w && !isMissing(w) ? w.scheduleText : (r.scheduleText ?? r.frequency)
 }
 
 /** Payload of `/cli/heartbeat/scheduler-status`. Heartbeat S2: the
@@ -430,6 +443,8 @@ export function WakeSchedulerSection(): React.JSX.Element {
   // view with its result.
   const rowEls = useRef<Record<string, HTMLDivElement | null>>({})
   const [noteFor, setNoteFor] = useState<{ id: string; n: number } | null>(null)
+  // A wake-when heartbeat's sheet (its Check block), and the run it opens on.
+  const [whenSheet, setWhenSheet] = useState<{ id: string; run: string | null } | null>(null)
   useEffect(() => {
     if (!noteFor) return
     rowEls.current[noteFor.id]?.scrollIntoView?.({ block: 'nearest' })
@@ -438,7 +453,7 @@ export function WakeSchedulerSection(): React.JSX.Element {
   useEffect(() => () => Object.values(noteTimers.current).forEach(clearTimeout), [])
 
   // Search over the list (heartbeat-search): kept while the page is open.
-  const scheduleText = useCallback((r: SystemHeartbeatRow) => `${r.scheduleText ?? r.frequency} ${scheduleZoneLabel(r)}`, [])
+  const scheduleText = useCallback((r: SystemHeartbeatRow) => `${rowScheduleText(r)} ${scheduleZoneLabel(r)}`, [])
   const search = useHeartbeatSearch(heartbeats, scheduleText, primaryScope)
 
   const noteRow = useCallback((id: string, note: RowNote | null) => {
@@ -664,6 +679,13 @@ export function WakeSchedulerSection(): React.JSX.Element {
     return row ? () => setEditingHeartbeat(row) : undefined
   }
 
+  // The open wake-when sheet's row, read fresh from the list each render.
+  const whenSheetFor = ((): { row: SystemHeartbeatRow; when: HeartbeatWhen } | null => {
+    const row = whenSheet ? (heartbeats ?? []).find((r) => r.id === whenSheet.id) : undefined
+    const w = row ? whenOf(row) : null
+    return row && w && !isMissing(w) ? { row, when: w } : null
+  })()
+
   const tickerDown = tickerDownMessage(schedulerStatus)
   const lastCheck = schedulerStatus?.ticker?.lastTickAt ?? schedulerStatus?.lastDaemonTickAt ?? schedulerStatus?.lastTickAt ?? null
 
@@ -831,6 +853,7 @@ export function WakeSchedulerSection(): React.JSX.Element {
         const target = deriveDeliveryTarget(row)
         const rowNote = rowNotes[row.id]
         const status = rowStatus(row)
+        const when = whenOf(row)
         return (
           <div
             key={row.id}
@@ -852,12 +875,23 @@ export function WakeSchedulerSection(): React.JSX.Element {
                   </span>
                 </p>
                 <p className={SETTING_ROW_HINT}>
-                  {row.scheduleText ?? row.frequency} {scheduleZoneLabel(row)}
+                  {rowScheduleText(row)} {scheduleZoneLabel(row)}
                 </p>
+                {when && (
+                  <WakeWhenLines
+                    when={when}
+                    heartbeat={row.name}
+                    enabled={row.enabled}
+                    size="settings"
+                    onOpen={isMissing(when) ? undefined : (run) => setWhenSheet({ id: row.id, run })}
+                    onEditInstructions={() => setEditingHeartbeat(row)}
+                  />
+                )}
                 {/* Paused by a person, or the next run, read in this page's
                     words and time format; anything else (a wait, a problem)
-                    keeps the shared formatter's line. */}
-                {status ? (
+                    keeps the shared formatter's line. A wake-when row's own
+                    line speaks for it while it's on. */}
+                {when && (row.enabled || isMissing(when)) ? null : status ? (
                   <p
                     className={`type-hint mt-0.5 ${status.tone === 'problem' ? 'text-[var(--color-status-error-soft)]' : 'text-[var(--color-text-secondary)]'}`}
                     data-heartbeat-status={status.tone}
@@ -1043,6 +1077,39 @@ export function WakeSchedulerSection(): React.JSX.Element {
           </>
         }
       />
+      {whenSheetFor && (
+        <WakeWhenSheet
+          scope={primaryScope()}
+          name={whenSheetFor.row.name}
+          workspaceId={whenSheetFor.row.projectId}
+          workspacePath={whenSheetFor.row.projectPath}
+          workspaceLabel={whenSheetFor.row.projectName}
+          when={whenSheetFor.when}
+          initialRun={whenSheet?.run ?? null}
+          onClose={() => setWhenSheet(null)}
+          footer={
+            <>
+              <span className="type-hint text-[var(--color-text-secondary)]">{whenSheetFor.row.enabled ? 'On' : 'Paused'}</span>
+              <Toggle
+                size="sm"
+                checked={whenSheetFor.row.enabled}
+                onChange={() => void handleToggleEnabled(whenSheetFor.row, !whenSheetFor.row.enabled)}
+                aria-label={`Pause ${whenSheetFor.row.name} and its check`}
+              />
+              <Button
+                variant="quiet"
+                size="md"
+                onClick={() => {
+                  setWhenSheet(null)
+                  setEditingHeartbeat(whenSheetFor.row)
+                }}
+              >
+                Edit instructions
+              </Button>
+            </>
+          }
+        />
+      )}
     </div>
   )
 }

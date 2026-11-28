@@ -29,7 +29,8 @@ vi.mock('@/stores/heartbeat-sessions', () => ({
 }))
 
 import { HeartbeatEntryRow, heartbeatToggleNeedsAdmin } from './HeartbeatEntry'
-import { daemonCliPostQuery } from '@/lib/daemon-cli'
+import { daemonCliGet, daemonCliPostQuery } from '@/lib/daemon-cli'
+import { openHeartbeatTarget } from '@/components/common/HeartbeatSessionPicker'
 import { setPoolStatusSource, type PoolHostStatus } from '@/lib/pool-hooks'
 import type { HeartbeatEntry, HeartbeatRow } from '@/stores/heartbeat-sessions'
 import { renderInRoom, testRoom } from '@/test-utils/room'
@@ -305,5 +306,92 @@ describe('the live indicator', () => {
   it('a row that isn’t live has no spinner', () => {
     const view = renderRow(entry({}))
     expect(view.container.querySelector('.braille-spinner')).toBeNull()
+  })
+})
+
+// A wake-when heartbeat (prd-heartbeat-when-v1; K2 Design §4): the check's
+// schedule words beside the name, the When line, the check's own status line
+// in place of "Next run", and View log opening the heartbeat's sheet on the
+// failed check (its runs read with checks=1).
+describe('a wake-when row', () => {
+  const at = (h: number, m: number): string => new Date(2026, 9, 7, h, m, 0).toISOString()
+  const WHEN = {
+    command: './scripts/new-mail.sh',
+    kind: 'file',
+    job: 'new-mail.when',
+    jobId: 'j1',
+    schedule: 'every 5m',
+    scheduleText: 'Checks every 5m',
+    timeoutSecs: 60,
+    cwd: '',
+    cooldownSecs: 600,
+    failAfter: 3,
+    nextCheckAt: at(14, 5),
+    running: null,
+    lastCheck: { at: at(13, 58), result: 'nothing', exitCode: 1, durationMs: 400, runId: 'r9' },
+    lastFoundAt: null,
+    lastWokeAt: null,
+    cooldownUntil: null,
+    held: null,
+    failures: 0,
+    failingSince: null,
+    allJobsPaused: false,
+    grants: [],
+    stateFile: '',
+    status: 'last check 2m ago: nothing new',
+  }
+  const wakeWhen = (over: Record<string, unknown> = {}, row: Partial<HeartbeatRow> = {}): HeartbeatEntry =>
+    entry({
+      name: 'new-mail',
+      frequency: 'when',
+      specJson: JSON.stringify({ frequency: 'when' }),
+      scheduleText: 'when its check finds something',
+      waitReason: 'waiting_for_check',
+      ...row,
+      ...({ when: { ...WHEN, ...over } } as Partial<HeartbeatRow>),
+    })
+
+  it('shows "Checks every 5m", the When line and the check’s status, not "Next run"', () => {
+    const view = renderRow(wakeWhen())
+    expect(view.getByText('Checks every 5m')).toBeTruthy()
+    expect(view.container.querySelector('[data-heartbeat-when]')?.textContent).toBe('When ./scripts/new-mail.sh finds something')
+    expect(view.container.querySelector('[data-heartbeat-when-status]')?.textContent).toBe('Checked 2m ago: nothing new · Next check 2:05 PM')
+    expect(view.container.querySelector('[data-heartbeat-status]')).toBeNull()
+  })
+
+  it('paused: the heartbeat’s own paused line, with the When line kept', () => {
+    const view = renderRow(wakeWhen({}, { enabled: false, waitReason: 'disabled:user' }))
+    expect(view.container.querySelector('[data-heartbeat-when]')).not.toBeNull()
+    expect(view.container.querySelector('[data-heartbeat-when-status]')).toBeNull()
+    expect(statusText(view)).toBe('disabled')
+  })
+
+  it('a missing check job is a problem line', () => {
+    const view = renderRow(entry({ name: 'new-mail', frequency: 'when', ...({ when: { missing: true } } as Partial<HeartbeatRow>) }))
+    expect(view.container.querySelector('[data-heartbeat-when-status]')?.textContent).toBe('Its check job (new-mail.when) is missing.')
+  })
+
+  it('View log opens the sheet on the failed check, without opening the chat', async () => {
+    const before = vi.mocked(daemonCliGet).getMockImplementation()
+    vi.mocked(openHeartbeatTarget).mockClear()
+    vi.mocked(daemonCliGet).mockImplementation(async (_s: unknown, route: string) => {
+      if (route === 'jobs/show') return { job: { id: 'j1', name: 'new-mail.when', runs: [] }, canManage: false, canPauseAll: false }
+      throw new Error(`unexpected GET ${route}`)
+    })
+    try {
+      const view = renderRow(wakeWhen({ failures: 3, lastCheck: { at: at(13, 50), result: 'failed', exitCode: 2, durationMs: 300, runId: 'r7' } }))
+      expect(view.container.querySelector('[data-heartbeat-when-status]')?.textContent).toBe(
+        'The check failed 3 times in a row (exit 2), so the agent was told. · View log',
+      )
+      await act(async () => {
+        fireEvent.click(view.getByText('View log'))
+      })
+      expect(document.querySelector('[data-testid="heartbeat-when-sheet"]')).not.toBeNull()
+      expect(vi.mocked(daemonCliGet).mock.calls[0]?.slice(1)).toEqual(['jobs/show', { workspace: 'p', name: 'new-mail.when', checks: 1, runs: 20 }])
+      expect(vi.mocked(openHeartbeatTarget)).not.toHaveBeenCalled()
+    } finally {
+      vi.mocked(daemonCliGet).mockClear()
+      if (before) vi.mocked(daemonCliGet).mockImplementation(before)
+    }
   })
 })

@@ -127,6 +127,10 @@ describe('Heartbeat S4: the drawer folder stays room-scoped', () => {
       'components/HeartbeatsPanel/HeartbeatEntry.tsx',
       'components/HeartbeatsPanel/HeartbeatsPanel.tsx',
       'components/HeartbeatsPanel/RemindersList.tsx',
+      // Wake-when heartbeats (prd-heartbeat-when-v1): the sheet takes the
+      // opener's scope as a prop, as the job sheet does.
+      'components/HeartbeatsPanel/WakeWhenLines.tsx',
+      'components/HeartbeatsPanel/WakeWhenSheet.tsx',
     ])
     const offenders: string[] = []
     for (const f of folder) {

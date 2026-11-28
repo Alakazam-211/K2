@@ -13,6 +13,9 @@ import {
 } from '@/stores/heartbeat-sessions'
 import { useToastStore } from '@/stores/toast'
 import { Toggle } from '@/components/ui'
+import { isMissing, whenOf } from '@/lib/heartbeat-when'
+import { WakeWhenLines } from './WakeWhenLines'
+import { WakeWhenSheet } from './WakeWhenSheet'
 
 /**
  * One row in the Workspace panel's Heartbeats section.
@@ -108,6 +111,11 @@ export function HeartbeatEntryRow({
   }, [busy, needsAdmin, projectPath, entry.row.name, entry.row.enabled, entry.state])
 
   const archived = entry.state === 'archived'
+  // A wake-when heartbeat (prd-heartbeat-when-v1): its check's schedule
+  // words, a When line and the check's status; the When line and View log
+  // open its sheet (the Check block).
+  const when = whenOf(entry.row)
+  const [sheetRun, setSheetRun] = useState<{ run: string | null } | null>(null)
 
   // Row is a div, not a button — the Launch button nests inside, and
   // HTML5 disallows nested interactive elements (browsers eject the
@@ -154,12 +162,22 @@ export function HeartbeatEntryRow({
         </span>
         <span className="text-[9px] text-[var(--color-text-muted)] truncate flex-1">
           {/* The daemon's schedule words (one describer in k2-core). */}
-          {entry.row.scheduleText ?? entry.row.frequency}
+          {when && !isMissing(when) ? when.scheduleText : (entry.row.scheduleText ?? entry.row.frequency)}
         </span>
       </div>
+      {when && (
+        <WakeWhenLines
+          when={when}
+          heartbeat={entry.row.name}
+          enabled={entry.row.enabled && !archived}
+          size="drawer"
+          onOpen={isMissing(when) ? undefined : (run) => setSheetRun({ run })}
+        />
+      )}
       {/* Heartbeat S4 (HB26/HB27): the daemon's next fire or the reason it
-          is waiting, through the shared formatter. No schedule math. */}
-      {!archived && (
+          is waiting, through the shared formatter. No schedule math. A
+          wake-when row's own line speaks for it while it's on. */}
+      {!archived && !(when && (entry.row.enabled || isMissing(when))) && (
         <HeartbeatStatusLine
           row={entry.row}
           nextFire={nextFire}
@@ -195,6 +213,34 @@ export function HeartbeatEntryRow({
           >
             {busy ? '…' : 'Launch'}
           </button>
+        </div>
+      )}
+      {sheetRun && when && !isMissing(when) && (
+        <div onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+          <WakeWhenSheet
+            scope={room.scope}
+            name={entry.row.name}
+            workspaceId={entry.row.projectId}
+            workspacePath={projectPath}
+            workspaceLabel={projectPath.split('/').filter(Boolean).pop() ?? projectPath}
+            when={when}
+            initialRun={sheetRun.run}
+            onClose={() => setSheetRun(null)}
+            footer={
+              archived ? undefined : (
+                <>
+                  <span className="type-hint text-[var(--color-text-secondary)]">{entry.row.enabled ? 'On' : 'Paused'}</span>
+                  <Toggle
+                    size="sm"
+                    checked={entry.row.enabled}
+                    onChange={() => void handleToggle()}
+                    disabled={busy || needsAdmin}
+                    aria-label={`Pause ${entry.row.name} and its check`}
+                  />
+                </>
+              )
+            }
+          />
         </div>
       )}
     </div>

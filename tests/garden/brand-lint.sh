@@ -248,6 +248,31 @@ while IFS=$'\t' read -r field value want; do
     fi
 done < "$HERE/tests/garden/brand-lint-fields.tsv"
 [ "$rows" -ge 60 ] || die "the fields table has only $rows rows"; ok
+
+# ── the anon key's role: made-up tokens, built here (no real key) ─────
+tok() {
+    python3 -c 'import base64, sys
+e = lambda b: base64.urlsafe_b64encode(b).rstrip(b"=").decode()
+print(e(b"{\"alg\":\"HS256\",\"typ\":\"JWT\"}") + "." + e(sys.argv[1].encode()) + "." + e(b"made-up-signature"))' "$1"
+}
+n=0
+for c in 'service_role|{"iss":"example","role":"service_role","iat":1}|anonrole' \
+    'authenticated|{"role":"authenticated"}|anonrole' 'no role|{"iss":"example","iat":1}|anonrole' \
+    'not JSON|role=anon|anonrole' 'nested|{"app":{"role":"anon"}}|anonrole' \
+    'anon|{"iss":"example","role":"anon","iat":1}|ok'; do
+    IFS='|' read -r what payload want <<< "$c"
+    n=$((n + 1))
+    brand "role$n" q8 q8 "Initech Hub"
+    set_field "$T/role$n/brand.toml" control account_db_anon_key "\"$(tok "$payload")\""
+    lint "$T/role$n"
+    if [ "$want" = ok ]; then
+        [ "$rc" = 0 ] || die "the anon key's role, $what: want ok, got: $out"
+    else
+        [ "$rc" = 1 ] && [[ "$out" == *"field control.account_db_anon_key: anonrole: this is not an anon key; never put a service_role key in a brand file"* ]] \
+            || die "the anon key's role, $what: want anonrole, got: $out"
+    fi
+    ok
+done
 # A finding names the field and says what shape it wants.
 brand f-why q8 q8 "Initech Hub"
 set_field "$T/f-why/brand.toml" links site '"http://example.invalid"'

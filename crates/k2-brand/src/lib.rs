@@ -313,6 +313,7 @@ mod tests {
         }
         if let Some(k) = control::ACCOUNT_DB_ANON_KEY {
             assert!(brand_file::hosts::is_anon_key(k), "{k}");
+            assert!(brand_file::hosts::anon_key::has_anon_role(k), "the compiled key carries the anon role");
         }
         if IS_OURS {
             assert!(control::ACCOUNT_DB_ANON_KEY.is_some(), "ours carry the anon key");

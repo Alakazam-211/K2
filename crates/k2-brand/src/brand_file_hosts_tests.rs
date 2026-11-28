@@ -643,3 +643,75 @@ fn xy_anon_key_is_its_own_or_none_never_ours() {
         refused(&format!("xy-anon-key-{i}"), &xy_with(XY_CLAIM, &format!("{XY_CLAIM}\naccount_db_anon_key = {value}")), want);
     }
 }
+
+// ── the anon key's role ─────────────────────────────────────────────────
+
+/// Base64url of `bytes`, without padding (a JWT part).
+fn b64url(bytes: &[u8]) -> String {
+    const A: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    let mut out = String::new();
+    for chunk in bytes.chunks(3) {
+        let n = chunk.iter().enumerate().fold(0u32, |n, (i, b)| n | (u32::from(*b) << (16 - 8 * i)));
+        for i in 0..=chunk.len() {
+            out.push(A[((n >> (18 - 6 * i)) & 63) as usize] as char);
+        }
+    }
+    out
+}
+
+/// A made-up token: a fixed header, `payload` as its JSON, a made-up
+/// signature. No real key and no real project.
+fn token(payload: &str) -> String {
+    format!(
+        "{}.{}.{}",
+        b64url(br#"{"alg":"HS256","typ":"JWT"}"#),
+        b64url(payload.as_bytes()),
+        b64url(b"made-up-signature")
+    )
+}
+
+/// The key compiled into every public build is the PUBLIC anon key: a
+/// payload whose role is anything but anon, that does not decode, or that
+/// has no role is refused with the one plain line; role anon is taken, and
+/// so is brand/k2's real key.
+#[test]
+fn an_anon_key_must_carry_the_anon_role() {
+    use super::hosts::anon_key::{has_anon_role, NOT_ANON};
+    let anon = token(r#"{"iss":"example","role":"anon","iat":1,"exp":2}"#);
+    assert!(has_anon_role(&anon), "{anon}");
+    assert!(has_anon_role(OUR_ANON_KEY));
+    assert!(has_anon_role(PARTNER_ANON_KEY));
+    for (what, key) in [
+        ("service_role", token(r#"{"iss":"example","role":"service_role","iat":1}"#)),
+        ("authenticated", token(r#"{"role":"authenticated"}"#)),
+        ("no role", token(r#"{"iss":"example","iat":1}"#)),
+        ("role not a string", token(r#"{"role":["anon"]}"#)),
+        ("anon only nested", token(r#"{"app":{"role":"anon"}}"#)),
+        ("not JSON", token("role=anon")),
+        ("not an object", token(r#""anon""#)),
+        ("trailing text", token(r#"{"role":"anon"} x"#)),
+        ("bad base64", format!("{}.!!!!.{}", b64url(b"{}"), b64url(b"sig"))),
+    ] {
+        assert!(!has_anon_role(&key), "{what}: {key}");
+    }
+    assert_eq!(NOT_ANON, "this is not an anon key; never put a service_role key in a brand file");
+    let lint = std::fs::read_to_string(repo("scripts/brand/lint.py")).expect("read the lint");
+    assert!(lint.contains(&format!("NOT_ANON = {NOT_ANON:?}\n")), "scripts/brand/lint.py says the same words");
+    let base = load(&default_file(), &default_file()).expect("brand/k2 loads");
+    let with = |key: &str| xy_with(XY_CLAIM, &format!("{XY_CLAIM}\naccount_db_anon_key = {key:?}"));
+    let b = parse(&with(&anon), Some(&base), &|_| false).expect("role anon is taken");
+    assert_eq!(b.fields.account_db_anon_key.as_deref(), Some(anon.as_str()));
+    for (i, payload) in [r#"{"role":"service_role"}"#, r#"{"iat":1}"#, "role=anon"].iter().enumerate() {
+        refused(
+            &format!("xy-anon-role-{i}"),
+            &with(&token(payload)),
+            "control.account_db_anon_key: this is not an anon key; never put a service_role key in a brand file",
+        );
+    }
+    // Ours too: brand/k2 with a service_role key in place of its own.
+    let k2 = std::fs::read_to_string(default_file()).expect("read brand/k2");
+    assert_eq!(k2.matches(OUR_ANON_KEY).count(), 1, "brand/k2 holds its key once");
+    let err = parse(&k2.replacen(OUR_ANON_KEY, &token(r#"{"role":"service_role"}"#), 1), None, &|_| true)
+        .expect_err("a service_role key in our brand file");
+    assert!(err.contains(NOT_ANON), "{err}");
+}

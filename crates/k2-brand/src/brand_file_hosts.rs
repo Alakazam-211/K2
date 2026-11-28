@@ -97,6 +97,9 @@ fn one_label_under<'a>(host: &'a str, zone: &str) -> Option<&'a str> {
         .and_then(|rest| rest.strip_suffix('.'))
         .filter(|l| !l.is_empty() && !l.contains('.'))
 }
+#[path = "brand_file_anon_key.rs"]
+pub mod anon_key;
+use anon_key::{has_anon_role, NOT_ANON};
 
 /// The zones that are ours. A brand that isn't ours names no box, sign-in
 /// edge, site or mail under them (k2-client's `hosts::ZONES` holds the
@@ -480,6 +483,7 @@ pub fn is_anon_key(v: &str) -> bool {
 fn get_anon_key(doc: &toml::Table, ours: bool, base: Option<&Fields>) -> Result<Option<String>, String> {
     const F: &str = "control.account_db_anon_key";
     match opt_table(doc, "control")?.and_then(|t| t.get("account_db_anon_key")) {
+        Some(toml::Value::String(v)) if is_anon_key(v) && !has_anon_role(v) => Err(format!("{F}: {NOT_ANON}")),
         Some(toml::Value::String(v)) if is_anon_key(v) => Ok(Some(v.clone())),
         Some(_) => Err(format!(
             "{F} must be an anon key: a JWT, three base64url parts joined by dots (leave it out for none)"

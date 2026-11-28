@@ -135,8 +135,9 @@ nothing under k2.dev (k2dev) and none of the default brand's but our
 shared one under k5.dev (ours). control.account_db_anon_key (optional) is
 their public anon key, a JWT (shape): our brands take the default brand's,
 which must be the bash CLI's own copy (bash); a brand that isn't ours names
-its own or none, never the default brand's (ours). One finding per field:
-the first rule it breaks.
+its own or none, never the default brand's (ours). In every brand its JWT
+payload must carry the role anon, never service_role (anonrole). One
+finding per field: the first rule it breaks.
 
 --hosted also checks a brand (not ours) as the brand of a hosted box: every
 other field such a box needs is set (hosted), the links that may not be
@@ -516,6 +517,9 @@ BASH_CONNECT = ("cli/src/connect.sh", re.compile(r"^_envn_into K2_CONNECT_BASE C
 # The bash CLI's own copy of the default account server: brand/k2's first
 # control.account_db base must match it.
 BASH_ACCOUNT_DB = ("cli/src/connect-account.sh", re.compile(r'^_K2_SUPABASE_URL="([^"]+)"$'))
+# The refusal for an anon key whose payload does not carry the role anon,
+# word for word as crates/k2-brand's NOT_ANON.
+NOT_ANON = "this is not an anon key; never put a service_role key in a brand file"
 BASH_ANON_KEY = ("cli/src/connect-account.sh", re.compile(r'^_K2_SUPABASE_ANON_KEY="([^"]+)"$'))
 # The distributor template's [update] key is made only for tests: a
 # hosted brand that ships it is refused.
@@ -796,6 +800,29 @@ def account_db_findings(doc, default):
             return [(f, "ours", f"lists {v}, the default brand's own account database: a brand that isn't ours lists "
                                 "its own, or our shared one under k5.dev")]
     return []
+
+
+def has_anon_role(key):
+    """Whether the JWT key's payload (its second part, base64url without
+    padding) is a JSON object whose role is the string anon."""
+    import base64, binascii
+    parts = key.split(".") if isinstance(key, str) else []
+    if len(parts) != 3 or not parts[1] or "=" in parts[1]:
+        return False
+    try:
+        payload = json.loads(base64.urlsafe_b64decode(parts[1] + "=" * (-len(parts[1]) % 4)).decode("utf-8"))
+    except (binascii.Error, ValueError, UnicodeDecodeError):
+        return False
+    return isinstance(payload, dict) and payload.get("role") == "anon"
+
+
+def anon_role_findings(doc):
+    """(field, rule, why) in every brand: an anon key of the right shape
+    whose payload does not carry the role anon (anonrole)."""
+    present, key = field_value(doc, "control.account_db_anon_key")
+    if not present or shape_problem("anonkey", key, False) or has_anon_role(key):
+        return []
+    return [("control.account_db_anon_key", "anonrole", NOT_ANON)]
 
 
 def anon_key_findings(doc, default):
@@ -1157,6 +1184,7 @@ def field_findings_all(doc, ours, hosted, default, folder):
             if v != want and own_app is not None and prefix(own_app) == prefix(our_app):
                 out.append((field, "machine", f"is its own ({v!r}) but [package] bundle_id makes the default brand's ids: "
                             "two homes would share launchd labels and keychain items"))
+    out += anon_role_findings(doc)
     out += control_findings(doc, doc.get("id"), ours, default.get("id"))
     # The sign-in edge's zone is its own, in every brand.
     _, app = field_value(doc, "zones.app")

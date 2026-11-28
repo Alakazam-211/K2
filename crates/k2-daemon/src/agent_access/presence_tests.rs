@@ -197,6 +197,13 @@ fn unproven(path: &str, ws: &Ws) -> CliResponse {
                 CliResponse::ok_json("{}".into())
             })
         }
+        "/cli/mail/config/set" => {
+            let b = json!({ "workspace": ws_path(ws), "agentSend": "on" });
+            presence::mail_config_door(&owner, path, b.to_string().as_bytes(), || {
+                ran.set(true);
+                CliResponse::ok_json("{}".into())
+            })
+        }
         p if presence::is_query_door(p) => {
             let params: HashMap<String, String> = [("project".to_string(), ws_path(ws)), ("enable".to_string(), "1".to_string())].into_iter().collect();
             presence::query_door(&owner, p, &params)

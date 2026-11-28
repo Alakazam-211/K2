@@ -346,7 +346,9 @@ fn an_agent_passes_on_only_what_it_holds_never_owner_switches_or_compute() {
         let conn = db.lock();
         k2_core::org_chart::store::set_agents_can_manage(&conn, &ws, true).expect("org chart on for the hirer");
     }
-    let r = crate::sidecar_routes::access_entry(&Answerer::OwnerToken, &json!({ "toggle": "compute", "workspace": ws, "value": true }));
+    let r = crate::agent_access::presence::with_person_setup(|| {
+        crate::sidecar_routes::access_entry(&Answerer::OwnerToken, &json!({ "toggle": "compute", "workspace": ws, "value": true }))
+    });
     assert!(r.status.starts_with('2'), "{}", r.body);
     assert!(crate::first_run_grants::switch_on(&ws, "org_chart_manage") && crate::first_run_grants::switch_on(&ws, "compute"));
     let caller = HireCaller::Agent { workspace_id: ws.clone() };

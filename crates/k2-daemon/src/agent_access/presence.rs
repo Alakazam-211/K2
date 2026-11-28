@@ -218,11 +218,15 @@ pub(crate) fn require_for_loosening(cred: &Credential, act: &Loosening, proof: P
 }
 
 /// A card's "Always" (a standing switch after the one-off): the gate with
-/// the card's own confirm. `toggle` None: the vault send allowlist, which
-/// is changed at the desktop only. `Err`: why the switch stays off.
+/// the card's own confirm. `toggle` None: the vault send allowlist (its
+/// card already took the person's confirm), never from a phone. `Err`: why
+/// the switch stays off.
 pub(crate) fn always_gate(toggle: Option<&str>, workspace_id: &str, who: &Answerer, token: Option<&str>, request: &str) -> Result<(), String> {
     let Some(toggle) = toggle else {
-        return Err("the vault send allowlist is changed at the desktop only (Settings → Vault)".into());
+        if answer_phone().is_some() {
+            return Err("the vault send allowlist is changed at the desktop only (Settings → Vault)".into());
+        }
+        return Ok(());
     };
     let cred = Credential::of_answerer(who, answer_phone());
     let act = Loosening::new(workspace_id, toggle, None);

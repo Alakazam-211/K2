@@ -253,7 +253,15 @@ pub(crate) fn stand_in(id: &str) -> Option<Registered> {
         "apps.approve" => (&APPS_APPROVE, sample_apply_confirm),
         _ => return None,
     };
-    let spec = actions::find(id).map(|r| r.spec).unwrap_or(spec);
+    let real = actions::find(id).map(|r| r.spec).unwrap_or(spec);
+    // The samples show a click card's wire for the switch rows: since
+    // 0.46.20 the real switch cards take a confirm (the samples keep their
+    // own confirm row, `apps.approve`, for that).
+    let spec: &'static ActionSpec = if id != "apps.approve" && real.proof != Proof::Click {
+        Box::leak(Box::new(ActionSpec { proof: Proof::Click, ..*real }))
+    } else {
+        real
+    };
     Some(Registered { spec, check: sample_check, apply })
 }
 
@@ -365,11 +373,6 @@ fn answer_as(login: &str, w: &World, card: &str, body: Value) -> (u16, Value) {
     let mut b = json!({ "addr": w.handle, "id": card });
     for (k, v) in body.as_object().expect("an answer body") {
         b[k] = v.clone();
-    }
-    // 0.46.20: an Agent-tab switch card takes the person's confirm (the
-    // stand-in apply never reads it; the answer checks one came).
-    if b.get("confirmToken").is_none() && b["answer"].as_str().is_some_and(|a| a.starts_with("Allow")) {
-        b["confirmToken"] = json!("token-from-vault-confirm-finish");
     }
     let r = crate::overlay_routes::dispatch_post_as("/cli/thread/answer", &HashMap::new(), b.to_string().as_bytes(), login);
     let status: u16 = r.status.split_whitespace().next().and_then(|s| s.parse().ok()).unwrap_or_else(|| panic!("status {}", r.status));

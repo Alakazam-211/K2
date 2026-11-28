@@ -203,17 +203,24 @@ pub fn target_of(entry: &NameEntry) -> ZoneTarget {
     }
 }
 
+/// Whether `zone` is the one the legacy tunnel certificate covers for the
+/// box holding `names`: its own platform zone
+/// ([`names::box_platform_zone_in`]: the list's primary zone when it is one
+/// of ours, so a K5 box's kept k2.dev name is covered there; else the
+/// build's). Never in a brand that isn't ours.
+pub fn is_legacy_cert_zone(names: Option<&Names>, zone: &str) -> bool {
+    names::box_platform_zone_in(names) == Some(zone)
+}
+
 /// The zones that take a certificate here: every entry of an active list
-/// but the built platform zone's (`hosts::is_built_platform_zone`: the
-/// legacy certificate covers that one; our other zone takes its own), in
-/// list order, while the switch is on. Empty
-/// otherwise.
+/// but the one the legacy certificate covers ([`is_legacy_cert_zone`]), in
+/// list order, while the switch is on. Empty otherwise.
 pub fn targets_in(mode: Mode, names: Option<&Names>) -> Vec<ZoneTarget> {
     match (mode, names) {
         (Mode::On, Some(n)) => n
             .entries
             .iter()
-            .filter(|e| !crate::hosts::is_built_platform_zone(&e.zone))
+            .filter(|e| !is_legacy_cert_zone(Some(n), &e.zone))
             .filter(|e| match check_entry(e) {
                 Ok(()) => true,
                 Err(err) => {
@@ -234,7 +241,7 @@ pub fn target_in(mode: Mode, names: Option<&Names>, zone: &str) -> Result<ZoneTa
         return Err(ZoneCertError::SwitchOff);
     }
     let n = names.ok_or(ZoneCertError::NoNames)?;
-    if crate::hosts::is_built_platform_zone(&zone) {
+    if is_legacy_cert_zone(Some(n), &zone) {
         return Err(ZoneCertError::PlatformZone(zone));
     }
     let entry = n
@@ -260,13 +267,15 @@ pub fn sync_names(cfg: &TunnelConfig) {
 }
 
 /// Whether the box needs its platform certificate (the legacy tunnel
-/// certificate, `<label>.k2.dev`): always in our brands, unless the switch
-/// is on with an active list that has no platform-zone name (a partner
-/// zone's box), and never in a brand that isn't ours, which has no platform
-/// zone (`hosts::PLATFORM_ZONE` none). Such a box serves only its zone
+/// certificate, `<label>.<box zone>`): always in our brands, unless the
+/// switch is on with an active list that has no name in the box's platform
+/// zone ([`names::box_platform_zone_in`]: a K5 box's kept k2.dev list has
+/// one, so it keeps its k2.dev certificate; a partner zone's box has none),
+/// and never in a brand that isn't ours, which has no platform zone
+/// (`hosts::PLATFORM_ZONE` none). Such a box serves only its zone
 /// certificates and never asks the legacy certificate path.
 pub fn needs_platform_cert_in(mode: Mode, names: Option<&Names>) -> bool {
-    needs_platform_cert_with(crate::hosts::PLATFORM_ZONE, mode, names)
+    needs_platform_cert_with(names::box_platform_zone_in(names), mode, names)
 }
 
 /// [`needs_platform_cert_in`] with the platform zone given.
@@ -585,42 +594,58 @@ mod tests {
             assert_eq!(needs_platform_cert_in(mode, Some(&plat)), ours, "{mode:?}: a {pz} list");
         }
         if crate::brand::BRAND_ID == "k5" {
-            // A k5 box needs its k5.dev certificate; a k2.dev list is another
-            // zone's to it, as a partner zone's is.
+            // A k5 box needs its k5.dev certificate; a k2.dev list is a K5 box
+            // that kept its k2.dev names, which needs its (k2.dev) one too.
             assert!(needs_platform_cert_in(Mode::On, Some(&plat)));
-            assert!(!needs_platform_cert_in(Mode::On, Some(&k2)));
+            assert!(needs_platform_cert_in(Mode::On, Some(&k2)));
         }
     }
 
-    /// Both of our zones are our platform zones (whose names they are), but
-    /// the legacy certificate covers the built one alone: a name in our
-    /// other zone (a K5 box's kept k2.dev name) still takes its own zone
-    /// certificate, and is never served the legacy one; the built zone's
-    /// never does. A partner's zone is never filtered out.
+    /// The legacy certificate covers the BOX's platform zone: the list's
+    /// primary zone when it is one of ours (a K5 box that kept its k2.dev
+    /// names keeps a k2.dev certificate), else the build's. That zone's entry
+    /// takes no zone certificate (the legacy one serves it) and the box
+    /// needs the legacy one; every other entry, our other zone's too, takes
+    /// its own. A partner's zone is never the legacy one's.
     #[test]
-    fn brand_rule_our_other_zone_takes_its_own_certificate() {
+    fn brand_rule_the_legacy_certificate_covers_the_box_s_own_zone() {
         let mut entries: Vec<NameEntry> =
             crate::hosts::BOX_NAME_ZONES.iter().map(|z| entry(z, &format!("alice.{z}"))).collect();
         entries.push(entry("partner.example", "alice.partner.example"));
-        let n = list(entries, P);
-        let zones: Vec<String> = targets_in(Mode::On, Some(&n)).into_iter().map(|t| t.zone).collect();
-        let mut want: Vec<String> = crate::hosts::BOX_NAME_ZONES
-            .iter()
-            .filter(|z| !crate::hosts::is_built_platform_zone(z))
-            .map(|z| z.to_string())
-            .collect();
-        want.push("partner.example".into());
-        assert_eq!(zones, want);
-        for z in crate::hosts::PLATFORM_ZONES {
-            assert!(crate::hosts::is_platform_zone(z));
-            let built = crate::hosts::is_built_platform_zone(z);
-            assert_eq!(matches!(target_in(Mode::On, Some(&n), z), Err(ZoneCertError::PlatformZone(_))), built, "{z}");
+        let mut primaries: Vec<&str> = crate::hosts::BOX_NAME_ZONES.to_vec();
+        primaries.push("partner.example");
+        for primary in primaries {
+            let n = list(entries.clone(), primary);
+            let ours = crate::hosts::is_platform_zone(primary);
+            let legacy = if ours { Some(primary) } else { crate::hosts::PLATFORM_ZONE };
+            assert_eq!(names::box_platform_zone_in(Some(&n)), legacy, "{primary}");
+            let zones: Vec<String> = targets_in(Mode::On, Some(&n)).into_iter().map(|t| t.zone).collect();
+            let want: Vec<String> =
+                n.entries.iter().map(|e| e.zone.clone()).filter(|z| Some(z.as_str()) != legacy).collect();
+            assert_eq!(zones, want, "{primary}");
+            for e in &n.entries {
+                let is_legacy = Some(e.zone.as_str()) == legacy;
+                assert_eq!(is_legacy_cert_zone(Some(&n), &e.zone), is_legacy, "{primary} {}", e.zone);
+                assert_eq!(
+                    matches!(target_in(Mode::On, Some(&n), &e.zone), Err(ZoneCertError::PlatformZone(_))),
+                    is_legacy,
+                    "{primary} {}",
+                    e.zone
+                );
+            }
+            assert_eq!(needs_platform_cert_in(Mode::On, Some(&n)), legacy.is_some(), "{primary}");
+            assert!(!is_legacy_cert_zone(Some(&n), "partner.example"));
         }
-        match crate::brand::BRAND_ID {
-            "k5" => assert_eq!(zones, ["k2.dev", "partner.example"], "a K5 box's k2.dev name keeps its own certificate"),
-            "k2" => assert_eq!(zones, ["k5.dev", "partner.example"]),
-            "xy" => assert_eq!(zones, ["box.desk.example.invalid", "partner.example"]),
-            _ => {}
+        if crate::brand::BRAND_ID == "k5" {
+            // The upgraded box: a K5 build whose names are all under k2.dev.
+            let n = list(vec![entry("k2.dev", "alice.k2.dev")], "k2.dev");
+            assert!(needs_platform_cert_in(Mode::On, Some(&n)), "its k2.dev certificate is the legacy one");
+            assert!(targets_in(Mode::On, Some(&n)).is_empty(), "no zone certificate besides it");
+            assert!(is_legacy_cert_zone(Some(&n), "k2.dev"));
+            // A k5.dev box is as before.
+            let k5 = list(vec![entry("k5.dev", "alice.k5.dev")], "k5.dev");
+            assert!(needs_platform_cert_in(Mode::On, Some(&k5)));
+            assert!(is_legacy_cert_zone(Some(&k5), "k5.dev") && !is_legacy_cert_zone(Some(&k5), "k2.dev"));
         }
     }
 
@@ -659,7 +684,7 @@ mod tests {
     /// the same common name and SANs, from the shared helper.
     #[test]
     fn the_platform_csr_params_are_unchanged() {
-        let p = super::super::tls::csr_params_for(&format!("myserver.{P}"), &super::super::tls::sans_for("myserver"))
+        let p = super::super::tls::csr_params_for(&format!("myserver.{P}"), &super::super::tls::sans_in("myserver", P))
             .unwrap();
         let cn: Vec<String> = p
             .distinguished_name

@@ -267,15 +267,17 @@ pub fn request_cert(
 /// for byte as before the broker knew zones.
 pub const BROKER_DEFAULT_ZONE: &str = crate::hosts::FIRST_ZONE;
 
-/// The `zone` a legacy certificate request names: this build's platform
-/// zone when it is not [`BROKER_DEFAULT_ZONE`] (brand k5: `k5.dev`), else
-/// none, so brand k2 sends no zone at all (the broker's wire, k2-connect
-/// #84: absent, "" or "k2.dev" is today's path).
-pub fn request_zone() -> Option<&'static str> {
-    request_zone_for(crate::hosts::PLATFORM_ZONE)
+/// The `zone` a legacy certificate request names: the BOX's platform zone
+/// (`names::box_platform_zone`: the build's, or our other zone when the
+/// held names list is there) when it is not [`BROKER_DEFAULT_ZONE`] (a k5.dev
+/// box: `k5.dev`), else none, so a k2.dev box sends no zone at all, in
+/// either brand (the broker's wire, k2-connect #84: absent, "" or
+/// "k2.dev" is today's path).
+pub fn request_zone() -> Option<String> {
+    request_zone_for(super::names::box_platform_zone().as_deref()).map(str::to_string)
 }
 
-fn request_zone_for(platform: Option<&'static str>) -> Option<&'static str> {
+fn request_zone_for(platform: Option<&str>) -> Option<&str> {
     platform.filter(|z| *z != BROKER_DEFAULT_ZONE)
 }
 
@@ -307,7 +309,7 @@ pub(crate) fn request_cert_at(
 ) -> Result<String, BrokerError> {
     let client = http_client()?;
 
-    let body = request_body(csr_pem, subdomain, token, request_zone());
+    let body = request_body(csr_pem, subdomain, token, request_zone().as_deref());
 
     let mut url = String::new();
     let resp = urls
@@ -952,15 +954,56 @@ mod tests {
         );
         let k5: serde_json::Value = serde_json::from_str(&request_body("CSR", "acme", "tok", Some("k5.dev"))).unwrap();
         assert_eq!(k5, serde_json::json!({"csr": "CSR", "subdomain": "acme", "token": "tok", "zone": "k5.dev"}));
-        match crate::brand::BRAND_ID {
-            "k2" => assert_eq!(request_zone(), None),
-            "k5" => {
-                assert_eq!(request_zone(), Some("k5.dev"));
-                // Exactly the two SANs the broker allows under k5.dev.
-                assert_eq!(super::super::tls::sans_for("acme"), ["acme.k5.dev", "*.acme.k5.dev"]);
+        with_temp_home(|| {
+            crate::tunnel::names::reset_for_test(); // no names list held: the build's zone
+            match crate::brand::BRAND_ID {
+                "k2" => assert_eq!(request_zone(), None),
+                "k5" => {
+                    assert_eq!(request_zone().as_deref(), Some("k5.dev"));
+                    // Exactly the two SANs the broker allows under k5.dev.
+                    assert_eq!(super::super::tls::sans_for("acme"), ["acme.k5.dev", "*.acme.k5.dev"]);
+                }
+                _ => {}
             }
-            _ => {}
-        }
+        });
+    }
+
+    /// The zone the request names follows the BOX's names, not only the
+    /// build: a K5 box that kept its k2.dev names asks as a k2.dev box does
+    /// (no zone; SANs under k2.dev); a K2 box moved to k5.dev names k5.dev;
+    /// a partner's list never moves the zone off the build's.
+    #[test]
+    fn brand_rule_the_cert_request_follows_the_box_s_own_zone() {
+        use crate::tunnel::names;
+        with_temp_home(|| {
+            for (i, zone) in crate::hosts::PLATFORM_ZONES.iter().chain(["partner.example"].iter()).enumerate() {
+                names::reset_for_test();
+                let cfg = crate::tunnel::config::TunnelConfig { token: format!("tok-zone-{i}"), ..Default::default() };
+                let body = format!(
+                    r#"{{"names":[{{"zone":"{zone}","fqdn":"acme.{zone}","features":{{"e2e":true}}}}],"primaryZone":"{zone}","namesVersion":{},"namesStatus":"ok"}}"#,
+                    i + 1
+                );
+                names::apply_json_for_test(&body, &cfg);
+                let ours = crate::hosts::is_platform_zone(zone);
+                let box_zone = if ours { zone.to_string() } else { crate::hosts::ZONE.to_string() };
+                assert_eq!(names::box_zone(), box_zone, "{zone}");
+                assert_eq!(super::super::tls::sans_for("acme"), [format!("acme.{box_zone}"), format!("*.acme.{box_zone}")]);
+                let want = (box_zone != BROKER_DEFAULT_ZONE && crate::hosts::PLATFORM_ZONE.is_some()).then(|| box_zone.clone());
+                assert_eq!(request_zone(), want, "{zone}");
+            }
+            if crate::brand::BRAND_ID == "k5" {
+                // The upgraded box, spelled out: a k2.dev list on a K5 build.
+                names::reset_for_test();
+                let cfg = crate::tunnel::config::TunnelConfig { token: "tok-upgraded".into(), ..Default::default() };
+                names::apply_json_for_test(
+                    r#"{"names":[{"zone":"k2.dev","fqdn":"acme.k2.dev","features":{"e2e":true}}],"primaryZone":"k2.dev","namesVersion":9,"namesStatus":"ok"}"#,
+                    &cfg,
+                );
+                assert_eq!(request_zone(), None, "a k2.dev box asks the broker's default zone");
+                assert_eq!(super::super::tls::sans_for("acme"), ["acme.k2.dev", "*.acme.k2.dev"]);
+            }
+            names::reset_for_test();
+        });
     }
 
     /// End to end against a loopback broker: what goes on the wire is this

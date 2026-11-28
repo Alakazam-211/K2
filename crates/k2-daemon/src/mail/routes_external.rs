@@ -47,7 +47,7 @@ use crate::mail::secrets::{self, FileSecretStore};
 use crate::mail::send;
 use k2_core::db::schema::MailExternalInbox;
 use k2_core::brand::{CLI_NAME, PRODUCT_NAME};
-use k2_core::cli_name;
+use k2_core::{cli_name, product_name};
 
 // ── Response helpers (the shared error contract) ────────────────────────
 
@@ -485,7 +485,7 @@ fn handle_draft_with(body: &[u8], ops: &dyn ImapOps) -> CliResponse {
                     return error_response(
                         "400 Bad Request",
                         "usage",
-                        concat!("a draft on a K2-hosted inbox takes no attachments yet — draft the text, or send \
+                        concat!("a draft on a ", product_name!(), "-hosted inbox takes no attachments yet — draft the text, or send \
                          with '", cli_name!(), " mail reply <id> --attach'"),
                     );
                 }

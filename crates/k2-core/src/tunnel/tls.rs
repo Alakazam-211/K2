@@ -234,12 +234,18 @@ pub fn ensure_https_port(http_port: u16) -> Result<u16, String> {
 /// The two SANs every K2 Connect cert covers for a subdomain `sub`:
 /// the apex `<sub>.k2.dev` and the per-user wildcard `*.<sub>.k2.dev`
 /// (so one cert covers all of the user's nested Pro subdomains).
+///
+/// The zone is the box's own ([`super::names::box_zone`]): the build's
+/// zone, or our other zone when the held names list is there (a K5 box
+/// that kept its k2.dev names keeps its k2.dev certificate).
 pub fn sans_for(subdomain: &str) -> Vec<String> {
+    sans_in(subdomain, &super::names::box_zone())
+}
+
+/// [`sans_for`] under `zone`.
+pub fn sans_in(subdomain: &str, zone: &str) -> Vec<String> {
     let sub = subdomain.trim();
-    vec![
-        format!("{sub}.{}", super::config::SUBDOMAIN_HOST),
-        format!("*.{sub}.{}", super::config::SUBDOMAIN_HOST),
-    ]
+    vec![format!("{sub}.{zone}"), format!("*.{sub}.{zone}")]
 }
 
 #[cfg(unix)]
@@ -575,8 +581,15 @@ mod tests {
 
     #[test]
     fn sans_cover_apex_and_wildcard() {
-        let sans = sans_for("myserver");
-        assert_eq!(sans, vec!["myserver.k2.dev", "*.myserver.k2.dev"]);
+        with_temp_home(|| {
+            crate::tunnel::names::reset_for_test(); // no names list held
+            let zone = crate::hosts::ZONE;
+            assert_eq!(sans_for("myserver"), [format!("myserver.{zone}"), format!("*.myserver.{zone}")]);
+            assert_eq!(sans_in("myserver", "k2.dev"), vec!["myserver.k2.dev", "*.myserver.k2.dev"]);
+            if crate::brand::BRAND_ID == "k2" {
+                assert_eq!(sans_for("myserver"), vec!["myserver.k2.dev", "*.myserver.k2.dev"]);
+            }
+        });
     }
 
     // The subdomain rename bug (a customer box): a fresh, valid cert for the OLD

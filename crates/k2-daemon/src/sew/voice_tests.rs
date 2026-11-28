@@ -1042,9 +1042,51 @@ fn brand_rule_turn_is_never_asked_under_k5_dev() {
     assert!(f.hint.contains("k5.dev") && f.hint.contains("k2.dev"), "{}", f.hint);
     let e = CpError { status: 400, code: "mode_not_in_zone".into(), detail: "turn under k5.dev".into() };
     assert_eq!(cp_fail("TURN certificate", &e).code, TURN_NOT_IN_ZONE);
+    let _home = crate::test_support::TempHome::new();
+    k2_core::tunnel::names::reset_for_test(); // no names list: the build's zone
     match k2_core::brand::BRAND_ID {
         "k5" => assert_eq!(turn_zone_refusal().map(|f| f.code), Some(TURN_NOT_IN_ZONE)),
         "k2" => assert!(turn_zone_refusal().is_none(), "brand k2 asks for TURN as before"),
         _ => {}
     }
+}
+
+/// TURN follows the BOX's zone, not the build's: a box holding a names
+/// list in one of our zones gets TURN when that zone is k2.dev (a K5 box
+/// that kept its k2.dev names: its TURN host is under k2.dev too) and is
+/// refused, plainly in the preflight row, when it is k5.dev (a known K5
+/// gap until the broker serves TURN there). A partner's list never moves it.
+#[test]
+fn brand_rule_turn_follows_the_box_s_own_zone() {
+    use k2_core::tunnel::names;
+    let _home = crate::test_support::TempHome::new();
+    for (i, zone) in k2_core::hosts::PLATFORM_ZONES.iter().enumerate() {
+        names::reset_for_test();
+        let cfg = k2_core::tunnel::config::TunnelConfig { token: format!("tok-turn-{i}"), ..Default::default() };
+        let body = format!(
+            r#"{{"names":[{{"zone":"{zone}","fqdn":"zoe.{zone}","features":{{"e2e":true}}}}],"primaryZone":"{zone}","namesVersion":{},"namesStatus":"ok"}}"#,
+            i + 1
+        );
+        names::apply_json_for_test(&body, &cfg);
+        let k2_dev = *zone == k2_core::tunnel::cert_broker::BROKER_DEFAULT_ZONE;
+        assert_eq!(turn_zone_refusal().is_none(), k2_dev, "{zone}");
+        assert_eq!(turn_zone_check().is_none(), k2_dev, "{zone}: the preflight says so");
+        if let Some(row) = turn_zone_check() {
+            assert_eq!(row["status"], "fail");
+            assert_eq!(row["detail"], TURN_NOT_IN_ZONE);
+        }
+        assert_eq!(turn_host("zoe"), format!("turn-zoe.{zone}"), "{zone}: the TURN host is under the box's zone");
+    }
+    if k2_core::brand::BRAND_ID == "k5" {
+        names::reset_for_test();
+        let cfg = k2_core::tunnel::config::TunnelConfig { token: "tok-upgraded".into(), ..Default::default() };
+        names::apply_json_for_test(
+            r#"{"names":[{"zone":"k2.dev","fqdn":"zoe.k2.dev","features":{"e2e":true}}],"primaryZone":"k2.dev","namesVersion":9,"namesStatus":"ok"}"#,
+            &cfg,
+        );
+        assert!(turn_zone_refusal().is_none(), "a K5 box that kept its k2.dev names gets TURN");
+        assert_eq!(turn_host("zoe"), "turn-zoe.k2.dev");
+        assert_eq!(k2_core::tunnel::render::voice_turn_host("zoe"), "turn.zoe.k2.dev");
+    }
+    names::reset_for_test();
 }

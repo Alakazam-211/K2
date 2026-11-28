@@ -184,7 +184,7 @@ pub fn cert_for_in(
         .iter()
         .filter(|e| names::is_or_under(sni, &e.fqdn))
         .max_by_key(|e| e.fqdn.len())?;
-    if k2_core::hosts::is_built_platform_zone(&entry.zone) {
+    if zone_certs::is_legacy_cert_zone(Some(list), &entry.zone) {
         return tunnel.cloned();
     }
     let served = served_read();

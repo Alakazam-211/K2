@@ -181,9 +181,11 @@ pub(super) fn update(env: &Env, f: impl FnOnce(&mut VoiceState)) -> VoiceState {
 // ── names and URLs ───────────────────────────────────────────────────────
 
 /// The TURN host for `label`: the names list's `turn` when the switch is on
-/// and the list has one, else `turn-<label>.<zone>` (`hosts::turn_host`).
+/// and the list has one, else `turn-<label>.<box zone>`
+/// (`names::label_in_box_zone`: `hosts::turn_host` byte for byte unless the
+/// held list is in our other zone, where the box's names are).
 pub fn turn_host(label: &str) -> String {
-    k2_core::tunnel::names::this_turn_host(k2_core::hosts::turn_host(label))
+    k2_core::tunnel::names::this_turn_host(format!("turn-{}", k2_core::tunnel::names::label_in_box_zone(label)))
 }
 
 /// The default `voice.public_url`: `wss://voice.` and this box's primary
@@ -298,7 +300,12 @@ pub fn preflight(env: &Env) -> Vec<Value> {
         Err(e) => c.push(check("pin", "fail", e, concat!("this ", product_name!(), " build pins no sew-media release for this CPU"))),
     }
     match env.ops.box_label() {
-        Some(l) => c.push(check("label", "ok", format!("{l}.{}; TURN host {}", k2_core::hosts::ZONE, turn_host(&l)), "")),
+        Some(l) => c.push(check(
+            "label",
+            "ok",
+            format!("{}; TURN host {}", k2_core::tunnel::names::this_primary_host(&l), turn_host(&l)),
+            "",
+        )),
         None => c.push(check("label", "fail", concat!("no ", login_name!(), " label"), concat!("voice needs ", login_name!(), " for the TURN host and certificate"))),
     }
     // 0.46.8 (V5): voice through the tunnel needs no public port or node IP.
@@ -306,6 +313,9 @@ pub fn preflight(env: &Env) -> Vec<Value> {
         c.extend(super::voice_tunnel::preflight(env));
         return c;
     }
+    // Said here, not first at install: a box whose zone gets no TURN
+    // certificate (a k5.dev box) fails this row.
+    c.extend(turn_zone_check());
     let media_up = env.ops.unit(UNIT_MEDIA).is_active();
     let taken: Vec<String> = PORTS
         .iter()
@@ -364,12 +374,22 @@ pub struct TurnDns {
 pub const TURN_NOT_IN_ZONE: &str = "turn_not_in_zone";
 
 /// Why no TURN certificate is asked for, or `None` when one may be: our
-/// box whose platform zone is not k2.dev (brand k5's k5.dev) is refused
-/// here, before any DNS, key or broker call, with the broker's own reason.
-/// k2.dev, and a brand with no platform zone (its TURN name comes from the
-/// names list), ask as before.
+/// box whose OWN platform zone (`names::box_platform_zone`: the held
+/// list's when it is one of ours, else the build's) is not k2.dev (a
+/// k5.dev box) is refused here, before any DNS, key or broker call, with
+/// the broker's own reason. A k2.dev box asks as before, in either brand (a
+/// K5 box that kept its k2.dev names gets TURN under k2.dev), and so does a
+/// brand with no platform zone (its TURN name comes from the names list).
+/// A k5.dev box waits for the broker to serve TURN under k5.dev.
 pub fn turn_zone_refusal() -> Option<Fail> {
-    turn_zone_refusal_for(k2_core::hosts::PLATFORM_ZONE)
+    turn_zone_refusal_for(k2_core::tunnel::names::box_platform_zone().as_deref())
+}
+
+/// The preflight row for [`turn_zone_refusal`]: `fail` with its code and
+/// hint when the box's zone gets no TURN certificate; none otherwise (the
+/// preflight reads as before).
+pub(super) fn turn_zone_check() -> Option<Value> {
+    turn_zone_refusal().map(|f| check("turn_zone", "fail", f.code, f.hint))
 }
 
 pub(super) fn turn_zone_refusal_for(platform: Option<&str>) -> Option<Fail> {

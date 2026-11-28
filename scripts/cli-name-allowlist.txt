@@ -279,6 +279,7 @@
 1 value src/renderer/lib/agent-type.ts keeper: stored; the stored agent mode (ruling 5)
 1 value src/renderer/lib/garden-data/garden-data-types.ts keeper: wire; madeBy, from the Garden data JSON
 1 glued crates/k2-core/src/workspace/skill_regen.rs keeper: stored; the CLI reference skill's name and folder under .k2/skills (<command>-cli in a brand that isn't ours), which the harnesses load the skill by
+1 glued crates/k2-daemon/src/mail/routes_external.rs keeper: prose; a person reads "a draft on a <product>-hosted inbox" in the mail draft refusal, built from the brand, not a token
 1 glued crates/k5-cli/src/families/domain/dom.rs keeper: prose; a person reads "<product>-hosted DNS" in the domain list, built from the brand, not a token
 1 glued crates/k5-cli/src/families/hostchat/apps.rs keeper: wire; the Sew home answer's sew.k2ManagedAvatar flag (sew/home.rs:342), as the shell's Python reads it
 1 glued crates/k5-cli/src/families/hostmail/admin.rs keeper: prose; a person reads "no <product>-planted certificate yet" in hostmail status, built from the brand, not a token

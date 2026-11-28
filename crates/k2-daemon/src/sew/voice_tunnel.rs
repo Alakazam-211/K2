@@ -393,6 +393,9 @@ pub fn preflight(env: &Env) -> Vec<Value> {
         Ok(()) => c.push(check("tunnel_tier", "ok", "voice through the tunnel: preview on, root helper ready, Sew relay-only".into(), "")),
         Err(f) => c.push(check("tunnel_tier", "fail", f.code.to_string(), &f.hint)),
     }
+    // A box whose zone gets no TURN certificate (a k5.dev box) is told here,
+    // not first at install.
+    c.extend(voice::turn_zone_check());
     match env.ops.confirmed_label() {
         Some(l) => c.push(check("tunnel_label", "ok", format!("TURN host {}", host(&l)), "")),
         None => c.push(check("tunnel_label", "fail", concat!("no confirmed ", login_name!(), " label").into(), concat!("the tunnel must reach the control plane once (", cli_name!(), " tunnel status)"))),

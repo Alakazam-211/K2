@@ -150,9 +150,17 @@ fn a_restart_while_released_stays_stopped() {
     });
 }
 
-/// Switch off (a k2.dev box with no setting): `none` is only recorded,
-/// byte for byte the old path. The tunnel keeps running and starts, status
-/// says nothing is released, no card.
+/// The build's own zone's list (k2.dev in brand k2, k5.dev in brand k5).
+fn own_v2() -> String {
+    let z = crate::hosts::PRIMARY_ZONE;
+    format!(r#"{{"names":[{{"zone":"{z}","fqdn":"alice.{z}","features":{{"e2e":true}}}}],"primaryZone":"{z}","namesVersion":2,"namesStatus":"ok"}}"#)
+}
+
+/// Switch off (a box in the build's zone with no setting): `none` is only
+/// recorded, byte for byte the old path. The tunnel keeps running and
+/// starts, status says nothing is released, no card. A box whose names were
+/// in our OTHER zone (a K5 box that kept k2.dev) has its switch on by
+/// itself, so its released names are acted on.
 #[test]
 fn with_the_switch_off_none_is_only_recorded() {
     with_temp_home(|| {
@@ -160,9 +168,10 @@ fn with_the_switch_off_none_is_only_recorded() {
         let _env = crate::test_env::EnvVar::remove(names::MODE_ENV);
         let cfg = seed();
         let seen = watch_hooks();
-        hold(K2_V2, &cfg);
+        let own = crate::hosts::box_host("alice");
+        hold(&own_v2(), &cfg);
         let st = connector::start(None, PORT, &frpc()).expect("start");
-        assert_eq!(st.public_url.as_deref(), Some("https://alice.k2.dev"));
+        assert_eq!(st.public_url, Some(format!("https://{own}")));
         hold(NONE_V3, &cfg);
         assert_eq!(names::state(), Some(names::BoxNames::Revoked { version: 3 }), "recorded");
         assert_eq!(names::mode_for(&cfg), names::Mode::Off);
@@ -171,11 +180,22 @@ fn with_the_switch_off_none_is_only_recorded() {
         let on = connector::status();
         assert!(on.running, "switch off: nothing stops");
         assert!(!on.names_released);
-        assert_eq!(on.public_url.as_deref(), Some("https://alice.k2.dev"));
+        assert_eq!(on.public_url, Some(format!("https://{own}")));
         assert_eq!(seen.released.load(Ordering::SeqCst), 0, "no card");
         connector::stop("test").expect("stop");
         connector::start(None, PORT, &frpc()).expect("switch off: starts as before");
         connector::stop("test").expect("stop");
+
+        // Our other zone (a K5 box that kept its k2.dev names, a K2 box
+        // moved to k5.dev): its switch is on by itself, revoked too.
+        if let Some(other) = crate::hosts::PLATFORM_ZONES.get(1) {
+            names::reset_for_test();
+            hold(&own_v2().replace(crate::hosts::PRIMARY_ZONE, other), &cfg);
+            assert_eq!(names::mode_for(&cfg), names::Mode::On, "{other}: no built name works there");
+            hold(NONE_V3, &cfg);
+            assert_eq!(names::mode_for(&cfg), names::Mode::On, "{other}: still on once revoked");
+            names::reset_for_test();
+        }
 
         // Shadow acts on nothing either.
         let _shadow = crate::test_env::EnvVar::set(names::MODE_ENV, "shadow");

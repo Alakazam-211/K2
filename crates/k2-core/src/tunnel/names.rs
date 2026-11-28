@@ -821,10 +821,51 @@ fn mode_from_zone(env: Option<&str>, stored: Option<&str>, zone: Option<&str>) -
     if let Some(m) = env.and_then(Mode::parse) {
         return m;
     }
-    if zone.is_some_and(|z| !crate::hosts::is_built_platform_zone(z)) {
-        return Mode::On;
+    if let Some(z) = zone {
+        // A provider's zone (not one of ours): its names come from the
+        // control plane alone.
+        if !crate::hosts::is_platform_zone(z) {
+            return Mode::On;
+        }
+        // Our other zone (a K5 box that kept its k2.dev names): ours, but
+        // every name built from the label is under the build's zone, so
+        // the box serves the list's names, never built ones.
+        if !crate::hosts::is_built_platform_zone(z) {
+            return Mode::On;
+        }
     }
     stored.and_then(Mode::parse).unwrap_or_default()
+}
+
+/// The zone this box's own names are under, for the paths that build a
+/// name from its label (the legacy tunnel certificate and its broker
+/// request, the TURN host): the held list's primary zone when it is one of
+/// our platform zones (`hosts::PLATFORM_ZONES`), so a K5 box that kept its
+/// k2.dev names (or a K2 box moved to k5.dev) keeps them; else the build's
+/// platform zone (`hosts::PLATFORM_ZONE`). None in a brand that isn't ours,
+/// whose names all come from the list. Memory only: the list held now.
+pub fn box_platform_zone() -> Option<String> {
+    box_platform_zone_in(current().as_ref()).map(str::to_string)
+}
+
+/// [`box_platform_zone`] for a given list.
+pub fn box_platform_zone_in(names: Option<&Names>) -> Option<&str> {
+    match names {
+        Some(n) if crate::hosts::is_platform_zone(&n.primary_zone) => Some(n.primary_zone.as_str()),
+        _ => crate::hosts::PLATFORM_ZONE,
+    }
+}
+
+/// The zone a name built from this box's label goes under:
+/// [`box_platform_zone`], else (a brand that isn't ours) its box zone.
+/// `hosts::ZONE` byte for byte unless the held list is in our other zone.
+pub fn box_zone() -> String {
+    box_platform_zone().unwrap_or_else(|| crate::hosts::ZONE.to_string())
+}
+
+/// `<label>.<box zone>` ([`box_zone`]).
+pub fn label_in_box_zone(label: &str) -> String {
+    format!("{label}.{}", box_zone())
 }
 
 /// The primary zone the switch's partner rule reads: the held list's, or,
@@ -1655,24 +1696,33 @@ mod tests {
         assert_eq!(Mode::Shadow.public_str(), "off");
     }
 
-    /// A k2.dev box is off unless tunnel.json says otherwise; a box whose
-    /// primary zone is not k2.dev is on by itself; the env var overrides
-    /// both (tests only); unknown values are ignored.
+    /// A box in the build's zone (k2.dev in brand k2, k5.dev in brand k5) is
+    /// off unless tunnel.json says otherwise; a box whose primary zone is
+    /// a partner's, or our other zone, is on by itself; the env var
+    /// overrides both (tests only); unknown values are ignored.
     #[test]
     fn the_switch_defaults_off_for_k2_dev_and_on_for_a_partner_primary() {
+        let p = crate::hosts::PRIMARY_ZONE;
+        let own_name = format!("acme.{p}");
+        let own_box = names_of(p, &[(p, own_name.as_str()), ("partner.example", "acme.partner.example")]);
         assert_eq!(mode_from(None, None, None), Mode::Off, "no list, no setting");
-        assert_eq!(mode_from(None, None, Some(&k2_box())), Mode::Off, "a k2.dev primary");
-        assert_eq!(mode_from(None, Some("shadow"), Some(&k2_box())), Mode::Shadow);
+        assert_eq!(mode_from(None, None, Some(&own_box)), Mode::Off, "a primary in the build's zone");
+        assert_eq!(mode_from(None, Some("shadow"), Some(&own_box)), Mode::Shadow);
         assert_eq!(mode_from(None, Some("on"), None), Mode::On);
-        assert_eq!(mode_from(None, Some("bogus"), Some(&k2_box())), Mode::Off);
+        assert_eq!(mode_from(None, Some("bogus"), Some(&own_box)), Mode::Off);
         assert_eq!(mode_from(None, None, Some(&partner_box())), Mode::On, "partner primary");
         assert_eq!(
             mode_from(None, Some("off"), Some(&partner_box())),
             Mode::On,
             "tunnel.json cannot turn a partner box off: it has no built name that works"
         );
-        let k5 = names_of("k5.dev", &[("k5.dev", "acme.k5.dev")]);
-        assert_eq!(mode_from(None, None, Some(&k5)), Mode::On, "only k2.dev builds");
+        let other = if p == "k2.dev" { "k5.dev" } else { "k2.dev" };
+        let other_name = format!("acme.{other}");
+        let other_box = names_of(other, &[(other, other_name.as_str())]);
+        assert_eq!(mode_from(None, None, Some(&other_box)), Mode::On, "only the build's zone builds");
+        if crate::brand::BRAND_ID == "k2" {
+            assert_eq!(mode_from(None, None, Some(&k2_box())), Mode::Off, "a k2.dev primary, as before");
+        }
         assert_eq!(mode_from(Some("off"), Some("on"), Some(&partner_box())), Mode::Off, "env wins");
         assert_eq!(mode_from(Some("shadow"), None, None), Mode::Shadow);
         assert_eq!(mode_from(Some("nope"), Some("on"), None), Mode::On, "bad env: tunnel.json");
@@ -1757,21 +1807,25 @@ mod tests {
             assert_eq!(primary_host(&c, "acme"), format!("acme.{ZONE}"));
             assert_eq!(hosts(&c, "acme"), vec![format!("acme.{ZONE}"), "acme.k2.dev".to_string()]);
 
+            // A list in the build's zone (k2.dev in brand k2, k5.dev in k5).
+            let p = crate::hosts::PRIMARY_ZONE;
+            let built = crate::hosts::box_host("acme");
+            let renamed = format!("renamed.{p}");
             reset_for_test();
-            let body = ok_body(5, "k2.dev", &[entry("k2.dev", "renamed.k2.dev")]);
+            let body = ok_body(5, p, &[entry(p, &renamed)]);
             assert_eq!(apply(&parse(&wire(&body)), &c), ApplyOutcome::Replaced);
             assert_eq!(mode_for(&c), Mode::Off);
-            assert_eq!(primary_host(&c, "acme"), "acme.k2.dev", "off: built from the label");
+            assert_eq!(primary_host(&c, "acme"), built, "off: built from the label");
             c.names_mode = Some("shadow".to_string());
-            assert_eq!(primary_host(&c, "acme"), "acme.k2.dev", "shadow: built, disagreement logged");
+            assert_eq!(primary_host(&c, "acme"), built, "shadow: built, disagreement logged");
             c.names_mode = Some("on".to_string());
-            assert_eq!(primary_host(&c, "acme"), "renamed.k2.dev", "on: the list");
+            assert_eq!(primary_host(&c, "acme"), renamed, "on: the list");
             // The public URL (status, /boot-status publicHost) follows it.
             c.subdomain = " acme ".to_string();
-            assert_eq!(c.public_url().as_deref(), Some("https://renamed.k2.dev"));
-            assert_eq!(held_primary_zone().as_deref(), Some("k2.dev"));
+            assert_eq!(c.public_url(), Some(format!("https://{renamed}")));
+            assert_eq!(held_primary_zone().as_deref(), Some(p));
             c.names_mode = Some("off".to_string());
-            assert_eq!(c.public_url().as_deref(), Some("https://acme.k2.dev"), "off: as before");
+            assert_eq!(c.public_url(), Some(format!("https://{built}")), "off: as before");
             c.subdomain = String::new();
             assert_eq!(c.public_url(), None);
             c.names_mode = Some("on".to_string());
@@ -1779,11 +1833,23 @@ mod tests {
             // this_primary_host reads the switch from tunnel.json on disk.
             crate::tunnel::config::save(&c).expect("save");
             assert_eq!(mode(), Mode::On);
-            assert_eq!(this_primary_host("acme"), "renamed.k2.dev");
+            assert_eq!(this_primary_host("acme"), renamed);
             c.names_mode = None;
             crate::tunnel::config::save(&c).expect("save");
             assert_eq!(mode(), Mode::Off);
-            assert_eq!(this_primary_host("acme"), "acme.k2.dev");
+            assert_eq!(this_primary_host("acme"), built);
+
+            // A list in our OTHER zone (a K5 box that kept k2.dev): on by
+            // itself, whatever tunnel.json says, so the box serves its list.
+            let other = if p == "k2.dev" { "k5.dev" } else { "k2.dev" };
+            reset_for_test();
+            let body = ok_body(6, other, &[entry(other, &format!("acme.{other}"))]);
+            assert_eq!(apply(&parse(&wire(&body)), &c), ApplyOutcome::Replaced);
+            assert_eq!(mode_for(&c), Mode::On, "{other}: on by itself");
+            assert_eq!(this_primary_host("acme"), format!("acme.{other}"));
+            assert!(!managed_by_provider(&c), "{other} is ours");
+            assert_eq!(box_zone(), other);
+            reset_for_test();
         });
     }
 
@@ -1848,30 +1914,54 @@ mod tests {
         with_temp_home(|| {
             reset_for_test();
             let c = cfg("k2c_both_zones");
+            assert_eq!(box_platform_zone().as_deref(), crate::hosts::PLATFORM_ZONE, "no list: the build's");
+            assert_eq!(box_zone(), crate::hosts::ZONE);
             for (i, zone) in crate::hosts::BOX_NAME_ZONES.iter().enumerate() {
-                let fqdn = format!("acme.{zone}");
+                let fqdn = format!("zoe.{zone}");
                 let list = parse(&wire(&ok_body(i as u64 + 1, zone, &[entry(zone, &fqdn)])));
                 assert_eq!(apply(&list, &c), ApplyOutcome::Replaced, "{zone}");
                 let built = *zone == crate::hosts::PRIMARY_ZONE;
                 if crate::brand::IS_OURS {
+                    // An owner's rebind is not refused as the provider's
+                    // (tunnel::identity), and names follow the box's zone.
                     assert!(!managed_by_provider(&c), "{zone} is ours in brand {}", crate::brand::BRAND_ID);
+                    assert_eq!(box_platform_zone().as_deref(), Some(*zone), "{zone}: the box's own zone");
+                    assert_eq!(box_zone(), *zone);
+                    assert_eq!(label_in_box_zone("zoe"), fqdn);
                 } else {
                     assert!(managed_by_provider(&c), "a partner's list is its provider's: {zone}");
+                    assert_eq!(box_platform_zone(), None, "a partner has no platform zone");
+                    assert_eq!(box_zone(), crate::hosts::ZONE);
                 }
                 let names = names_of(zone, &[(zone, fqdn.as_str())]);
                 let want = if built && crate::brand::IS_OURS { Mode::Off } else { Mode::On };
                 assert_eq!(mode_from(None, None, Some(&names)), want, "{zone}: the switch follows the built zone");
+                assert_eq!(mode_from(None, Some("off"), Some(&names)), want, "{zone}: tunnel.json can't turn it off");
+            }
+            // A provider's zone on one of our boxes: the provider's, and the
+            // box's own names stay in the build's zone.
+            if crate::brand::IS_OURS {
+                let list = parse(&wire(&ok_body(10, "partner.example", &[entry("partner.example", "zoe.partner.example")])));
+                assert_eq!(apply(&list, &c), ApplyOutcome::Replaced);
+                assert!(managed_by_provider(&c), "a provider's zone is never ours");
+                assert_eq!(box_platform_zone().as_deref(), crate::hosts::PLATFORM_ZONE);
+                assert_eq!(box_zone(), crate::hosts::ZONE);
             }
             match crate::brand::BRAND_ID {
                 "k5" => {
-                    assert!(crate::hosts::is_platform_zone("k2.dev"));
-                    let names = names_of("k2.dev", &[("k2.dev", "acme.k2.dev")]);
+                    // The upgraded box: a K5 build holding a k2.dev list.
+                    let list = parse(&wire(&ok_body(20, "k2.dev", &[entry("k2.dev", "zoe.k2.dev")])));
+                    assert_eq!(apply(&list, &c), ApplyOutcome::Replaced);
+                    assert!(!managed_by_provider(&c), "its owner's rebind is not refused");
+                    assert_eq!(box_zone(), "k2.dev", "its names, certificate and TURN stay under k2.dev");
+                    let names = names_of("k2.dev", &[("k2.dev", "zoe.k2.dev")]);
                     assert_eq!(mode_from(None, Some("off"), Some(&names)), Mode::On, "a k2.dev list on a K5 box serves its names");
                 }
                 "k2" => {
-                    assert!(crate::hosts::is_platform_zone("k5.dev"));
-                    let names = names_of("k5.dev", &[("k5.dev", "acme.k5.dev")]);
-                    assert_eq!(mode_from(None, Some("off"), Some(&names)), Mode::On);
+                    let list = parse(&wire(&ok_body(20, "k5.dev", &[entry("k5.dev", "zoe.k5.dev")])));
+                    assert_eq!(apply(&list, &c), ApplyOutcome::Replaced);
+                    assert!(!managed_by_provider(&c));
+                    assert_eq!(box_zone(), "k5.dev");
                 }
                 _ => {}
             }

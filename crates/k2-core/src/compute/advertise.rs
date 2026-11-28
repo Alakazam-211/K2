@@ -231,7 +231,14 @@ pub fn decide(offer: &Offer, local_status: &serde_json::Value, now: i64) -> Deci
         return Decision::Skip { ok: false, code: "bad_offer" };
     };
     let sub = t.controller_sub.trim().to_ascii_lowercase();
-    let label_ok = !sub.is_empty() && sub.len() <= 63 && sub.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
+    // The controller is named by a bare label (under this build's zone), or
+    // in full as one label under one of our box zones (`hosts::BOX_NAME_ZONES`:
+    // a k2.dev controller offering to a K5 node): the node dials that host.
+    let (label, zone) = crate::hosts::split_box_label(&sub);
+    let label_ok = !label.is_empty()
+        && label.len() <= 63
+        && label.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+        && (label == sub || sub == format!("{label}{zone}"));
     if !label_ok || !offer.controller_sub.trim().eq_ignore_ascii_case(&sub) {
         return Decision::Skip { ok: false, code: "bad_offer" };
     }
@@ -246,9 +253,10 @@ pub fn decide(offer: &Offer, local_status: &serde_json::Value, now: i64) -> Deci
     if !crate::compute::enroll::valid_name(&t.node_name) {
         return Decision::Skip { ok: false, code: "bad_offer" };
     }
-    // The controller's name (another box, from the signed ticket), so
-    // built, never from this box's names seam (A10/A13).
-    let host = crate::hosts::box_host(&sub);
+    // The controller's name (another box, from the signed ticket), never
+    // from this box's names seam (A10/A13): its full host as the ticket
+    // names it, or a bare label under this build's zone.
+    let host = format!("{label}{zone}");
     let state = node["state"].as_str().unwrap_or("unenrolled");
     if enrolled_state(state) {
         let current = node["controller"].as_str().map(host_of).unwrap_or_default();
@@ -426,6 +434,36 @@ mod tests {
         assert_eq!(decide(&mislabelled, &status("unenrolled", None), now), Decision::Skip { ok: false, code: "bad_offer" });
         let garbage = Offer { id: "x".into(), controller_sub: "rosson".into(), ticket: "!!".into(), exp: 0 };
         assert_eq!(decide(&garbage, &status("unenrolled", None), now), Decision::Skip { ok: false, code: "bad_offer" });
+    }
+
+    /// A controller named in full in one of this build's box zones (a
+    /// k2.dev controller offering to a K5 node) is dialed at that host; a
+    /// bare label under this build's zone, byte for byte as before; any
+    /// other full name is refused.
+    #[test]
+    fn brand_rule_an_offer_dials_the_controller_s_own_full_host() {
+        let now = 1_800_000_000;
+        let apply = |sub: &str| match decide(&offer(sub, ticket(sub, FP, "z13", now + 600)), &status("unenrolled", None), now) {
+            Decision::Apply { controller_url, .. } => Some(controller_url),
+            _ => None,
+        };
+        assert_eq!(apply("rosson"), Some(format!("https://rosson.{}", crate::hosts::ZONE)), "a bare label: this build's zone");
+        for z in crate::hosts::BOX_NAME_ZONES {
+            assert_eq!(apply(&format!("rosson.{z}")), Some(format!("https://rosson.{z}")), "{z}");
+            assert_eq!(apply(&format!("rosson.{z}.{z}")), None, "{z} doubled");
+            assert_eq!(apply(&format!("a.b.{z}")), None, "two labels under {z}");
+        }
+        for bad in ["rosson.example.com", "rosson.partner.example", ".k2.dev", "under_score.k2.dev"] {
+            assert_eq!(apply(bad), None, "{bad}");
+        }
+        match crate::brand::BRAND_ID {
+            "k5" => assert_eq!(apply("rosson.k2.dev").as_deref(), Some("https://rosson.k2.dev"), "a k2.dev controller, from a K5 node"),
+            "k2" => {
+                assert_eq!(apply("rosson").as_deref(), Some("https://rosson.k2.dev"), "as before");
+                assert_eq!(apply("rosson.k5.dev").as_deref(), Some("https://rosson.k5.dev"));
+            }
+            _ => {}
+        }
     }
 
     #[test]

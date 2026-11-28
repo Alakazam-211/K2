@@ -201,17 +201,18 @@ pub const PLATFORM_ZONES: &[&str] = if k2_brand::IS_OURS { &OUR_BOX_ZONES } else
 
 /// Whether `zone` is one of [`PLATFORM_ZONES`]: k2.dev or k5.dev in our
 /// brands (either brand), never in a brand that isn't ours. Asks whose a
-/// box's names are (ours, or a provider's); which certificate path serves
-/// a zone is [`is_built_platform_zone`].
+/// box's names are (ours, or a provider's). The zone a box's own names are
+/// under (its certificate, broker zone and TURN host) is
+/// `k2_core::tunnel::names::box_platform_zone`: its held list's when that
+/// is one of these, else [`PLATFORM_ZONE`].
 pub fn is_platform_zone(zone: &str) -> bool {
     PLATFORM_ZONES.contains(&zone)
 }
 
 /// Whether `zone` is [`PLATFORM_ZONE`], the zone this build names its
-/// boxes under: the one the legacy tunnel certificate (`<label>.<zone>`,
-/// `tunnel::tls::sans_for`) covers and built names (`box_host`) use. Our
-/// other zone is not: a name there takes its own zone certificate, and a
-/// box whose names are there has no built name that works.
+/// boxes under: the one built names (`box_host`) use. Our other zone is
+/// not: a box whose names are there has no built name that works, so its
+/// names switch is on by itself (`names::mode_for`).
 pub fn is_built_platform_zone(zone: &str) -> bool {
     PLATFORM_ZONE == Some(zone)
 }

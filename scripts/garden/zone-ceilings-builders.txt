@@ -17,7 +17,6 @@
 2 crates/k2-core/src/federation/address_notice.rs
 2 crates/k2-core/src/skin_door.rs
 2 crates/k2-core/src/tunnel/identity.rs
-2 crates/k2-core/src/tunnel/tls.rs
 2 crates/k2-daemon/src/app_pairing/mod.rs
 2 crates/k2-daemon/src/apps/catalog_job.rs
 2 crates/k2-daemon/src/apps/custom_domain_flow.rs
@@ -34,14 +33,12 @@
 2 crates/k5-cli/src/families/wiki/publish.rs
 2 crates/k5-cli/src/transport/remote.rs
 1 crates/k2-core/src/app_templates/mod.rs
-1 crates/k2-core/src/compute/advertise.rs
 1 crates/k2-core/src/compute/ticket.rs
 1 crates/k2-core/src/federation/dial.rs
 1 crates/k2-core/src/federation/pairing.rs
 1 crates/k2-core/src/overlay/transfer.rs
 1 crates/k2-core/src/suite/mod.rs
 1 crates/k2-core/src/tunnel/config.rs
-1 crates/k2-core/src/tunnel/render.rs
 1 crates/k2-daemon/src/app_user_invites.rs
 1 crates/k2-daemon/src/apps/auth_door.rs
 1 crates/k2-daemon/src/apps/catalog_routes.rs

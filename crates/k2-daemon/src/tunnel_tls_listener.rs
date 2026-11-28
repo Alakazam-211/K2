@@ -180,9 +180,9 @@ pub fn retire_listener(desired: Option<&str>) -> Option<Retired> {
     k2_core::tunnel::tls::clear_https_port();
     log_debug!(
         "[daemon/e2e] tunnel identity changed — stopped the E2E listener on 127.0.0.1:{} \
-         and the cert renewer for {}.k2.dev (now: {})",
+         and the cert renewer for {} (now: {})",
         l.port,
-        l.subdomain,
+        tunnel_cert_host(&l.subdomain),
         // A label in transition, so built, not from the names seam (A10/A13).
         desired.map(|d| k2_core::hosts::box_host(&d)).unwrap_or_else(|| "no listener".into())
     );
@@ -446,7 +446,7 @@ async fn spawn_listener_with(
             .map_err(|e| format!("provision tunnel cert: {e}"))?;
         e2e_server_config(&cert_pem, &key_pem)
     } else {
-        log_debug!("[daemon/e2e] no k2.dev name in this box's list; serving its zone certificates ({zones:?})");
+        log_debug!("[daemon/e2e] no platform-zone name in this box's list; serving its zone certificates ({zones:?})");
         e2e_server_config_for(None)
     }
     .map_err(|e| format!("build rustls ServerConfig: {e}"))?;
@@ -610,12 +610,12 @@ fn ensure_spawned_blocking(handle: tokio::runtime::Handle, http_port: u16) -> Re
     }
     let subdomain = cfg.subdomain.trim().to_string();
     if subdomain.is_empty() {
-        return Err(
+        return Err(format!(
             "cannot stand up the E2E HTTPS listener: no subdomain configured in \
              ~/.k2/tunnel.json — pick a subdomain under Address in Settings → Network → Tunnel \
-             first (the cert SANs need <sub>.k2.dev)"
-                .to_string(),
-        );
+             first (the cert SANs need <sub>.{})",
+            k2_core::hosts::ZONE
+        ));
     }
 
     let serves_config = |live: Option<(u16, String)>| -> Option<u16> {
@@ -644,8 +644,10 @@ fn ensure_spawned_blocking(handle: tokio::runtime::Handle, http_port: u16) -> Re
             );
         } else {
             log_debug!(
-                "[daemon/e2e] E2E listener on :{p} serves {sub}.k2.dev but the tunnel is \
-                 now {subdomain}.k2.dev — replacing it (subdomain switch)"
+                "[daemon/e2e] E2E listener on :{p} serves {} but the tunnel is \
+                 now {} — replacing it (subdomain switch)",
+                tunnel_cert_host(&sub),
+                tunnel_cert_host(&subdomain)
             );
         }
         retire_any();
@@ -814,6 +816,34 @@ impl RenewSchedule {
     }
 }
 
+/// The names the legacy tunnel certificate covers for `label`, so the names
+/// its renewer requests (the CSR) and the listener checks an installed
+/// cert against (`cert_covers`): [`k2_core::tunnel::tls::sans_for`],
+/// `<label>.<box zone>` then `*.<label>.<box zone>`. The box zone is the
+/// brand file's `zones.label` (`k2.dev` in brand k2, `k5.dev` in brand k5),
+/// never a fixed k2.dev.
+pub(crate) fn tunnel_cert_names(label: &str) -> Vec<String> {
+    k2_core::tunnel::tls::sans_for(label)
+}
+
+/// The box name the legacy tunnel certificate is for (its common name, the
+/// first of [`tunnel_cert_names`]): what the listener's and the renewer's
+/// log lines name.
+pub(crate) fn tunnel_cert_host(label: &str) -> String {
+    tunnel_cert_names(label).swap_remove(0)
+}
+
+/// The renewer's first log line: the box name it renews, and when.
+fn renewal_started_line(label: &str, schedule: &RenewSchedule) -> String {
+    format!(
+        "[daemon/e2e] cert auto-renewal started for {} (check now, then every {:?}; \
+         renew within {:?} of expiry)",
+        tunnel_cert_host(label),
+        schedule.check_every,
+        k2_core::tunnel::cert_broker::RENEWAL_WINDOW
+    )
+}
+
 /// Daemon-owned cert-renewal loop (mirrors `tunnel::lease`'s daemon-side
 /// scheduling). Checks the installed leaf's `notAfter` AT ONCE and then
 /// every `schedule.check_every`; when it's within
@@ -834,13 +864,8 @@ async fn cert_renewal_loop(
 ) {
     use k2_core::tunnel::cert_broker;
 
-    log_debug!(
-        "[daemon/e2e] cert auto-renewal started for {}.k2.dev (check now, then every {:?}; \
-         renew within {:?} of expiry)",
-        subdomain,
-        schedule.check_every,
-        cert_broker::RENEWAL_WINDOW
-    );
+    let host = tunnel_cert_host(&subdomain);
+    log_debug!("{}", renewal_started_line(&subdomain, &schedule));
 
     let mut failures: u32 = 0;
     let mut paused = false;
@@ -852,7 +877,7 @@ async fn cert_renewal_loop(
         let configured = disk.subdomain.clone();
         if !same_name(&configured, &subdomain) {
             log_debug!(
-                "[daemon/e2e] cert renewer for {subdomain}.k2.dev stopping: the tunnel now \
+                "[daemon/e2e] cert renewer for {host} stopping: the tunnel now \
                  serves {configured:?}"
             );
             return;
@@ -890,9 +915,8 @@ async fn cert_renewal_loop(
         }
 
         log_debug!(
-            "[daemon/e2e] cert for {}.k2.dev is within the renewal window — \
-             requesting a fresh chain from the broker",
-            subdomain
+            "[daemon/e2e] cert for {host} is within the renewal window — \
+             requesting a fresh chain from the broker"
         );
 
         // Re-provision via the broker. Blocking reqwest under the hood, so
@@ -911,8 +935,7 @@ async fn cert_renewal_loop(
                 shared_config.store(Arc::new(new_cfg));
                 failures = 0;
                 log_debug!(
-                    "[daemon/e2e] cert for {}.k2.dev renewed + hot-swapped (no listener restart)",
-                    subdomain
+                    "[daemon/e2e] cert for {host} renewed + hot-swapped (no listener restart)"
                 );
                 tokio::time::sleep(schedule.check_every).await;
             }
@@ -925,9 +948,8 @@ async fn cert_renewal_loop(
                     "the installed cert, still valid"
                 };
                 log_debug!(
-                    "[daemon/e2e] WARN: cert renewal for {}.k2.dev failed (attempt {failures}; \
+                    "[daemon/e2e] WARN: cert renewal for {host} failed (attempt {failures}; \
                      serving {state}; retrying in {:?}): {e}",
-                    subdomain,
                     wait
                 );
                 tokio::time::sleep(wait).await;
@@ -3567,6 +3589,8 @@ mod tests {
     struct FakeBroker {
         url: String,
         hits: Arc<std::sync::atomic::AtomicUsize>,
+        /// The body of each request served, in order.
+        bodies: Arc<std::sync::Mutex<Vec<String>>>,
     }
 
     impl FakeBroker {
@@ -3576,6 +3600,8 @@ mod tests {
             let port = l.local_addr().expect("addr").port();
             let hits = Arc::new(std::sync::atomic::AtomicUsize::new(0));
             let h = hits.clone();
+            let bodies = Arc::new(std::sync::Mutex::new(Vec::new()));
+            let seen = bodies.clone();
             std::thread::spawn(move || {
                 for sock in l.incoming() {
                     let Ok(mut sock) = sock else { return };
@@ -3604,6 +3630,9 @@ mod tests {
                             }
                         }
                     }
+                    let text = String::from_utf8_lossy(&buf).to_string();
+                    let body = text.split_once("\r\n\r\n").map(|(_, b)| b.to_string()).unwrap_or_default();
+                    seen.lock().unwrap_or_else(|p| p.into_inner()).push(body);
                     let i = h.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                     let (status, body) = script
                         .get(i)
@@ -3619,11 +3648,16 @@ mod tests {
                     let _ = sock.flush();
                 }
             });
-            Self { url: format!("http://127.0.0.1:{port}/cert"), hits }
+            Self { url: format!("http://127.0.0.1:{port}/cert"), hits, bodies }
         }
 
         fn hits(&self) -> usize {
             self.hits.load(std::sync::atomic::Ordering::SeqCst)
+        }
+
+        /// The request bodies served so far.
+        fn bodies(&self) -> Vec<String> {
+            self.bodies.lock().unwrap_or_else(|p| p.into_inner()).clone()
         }
     }
 
@@ -3645,10 +3679,14 @@ mod tests {
     /// A cert for `sub` signed by the daemon's persisted tunnel key, valid
     /// until `days` from today (negative = already expired).
     fn cert_signed_by_tunnel_key(sub: &str, days: i64) -> String {
+        cert_for_names_signed_by_tunnel_key(k2_core::tunnel::tls::sans_for(sub), days)
+    }
+
+    /// [`cert_signed_by_tunnel_key`] for the DNS names `names`.
+    fn cert_for_names_signed_by_tunnel_key(names: Vec<String>, days: i64) -> String {
         use chrono::Datelike;
         let kp = k2_core::tunnel::tls::load_or_generate_keypair().expect("tunnel keypair");
-        let mut params =
-            rcgen::CertificateParams::new(k2_core::tunnel::tls::sans_for(sub)).expect("params");
+        let mut params = rcgen::CertificateParams::new(names).expect("params");
         let ymd = |d: chrono::DateTime<chrono::Utc>| {
             rcgen::date_time_ymd(d.year(), d.month() as u8, d.day() as u8)
         };
@@ -3920,6 +3958,214 @@ mod tests {
         assert!(err.contains("issuance_failed"), "expected the broker error, got: {err}");
         assert!(live_listener().is_none(), "no listener may be recorded");
         assert_eq!(broker.hits(), 1);
+    }
+
+    // ── 0.46.19: the tunnel certificate's names are the brand's box zone ──
+    //
+    // The K5 rehearsal (brand k5, label k5rh, zone k5.dev) logged "cert
+    // auto-renewal started for k5rh.k2.dev": the renewer's lines spelled
+    // the zone out. These hold in every brand (`brand_rule_`, run by
+    // scripts/brand/k5-build.sh and xy-build.sh under K2_BRAND_DIR).
+
+    /// The other of our two zones: a box of this brand must never take a
+    /// certificate for its label there.
+    fn other_zone() -> &'static str {
+        if k2_core::hosts::ZONE == "k2.dev" { "k5.dev" } else { "k2.dev" }
+    }
+
+    /// The CN and the DNS SANs of the PEM CSR `csr`.
+    fn csr_names(csr: &str) -> (Vec<String>, Vec<String>) {
+        use x509_parser::certification_request::X509CertificationRequest;
+        use x509_parser::extensions::{GeneralName, ParsedExtension};
+        use x509_parser::prelude::FromDer;
+        let (_, pem) = x509_parser::pem::parse_x509_pem(csr.as_bytes()).expect("a PEM CSR");
+        let (_, req) = X509CertificationRequest::from_der(&pem.contents).expect("a CSR");
+        let cns = req
+            .certification_request_info
+            .subject
+            .iter_common_name()
+            .map(|cn| cn.as_str().expect("a text CN").to_string())
+            .collect();
+        let mut sans = Vec::new();
+        for ext in req.requested_extensions().expect("requested extensions") {
+            if let ParsedExtension::SubjectAlternativeName(san) = ext {
+                for g in &san.general_names {
+                    match g {
+                        GeneralName::DNSName(n) => sans.push(n.to_string()),
+                        other => panic!("a SAN that isn't a DNS name: {other:?}"),
+                    }
+                }
+            }
+        }
+        (cns, sans)
+    }
+
+    /// The names the renewer renews and logs are `<label>.<box zone>` and
+    /// `*.<label>.<box zone>`: k5.dev in brand k5 (never k2.dev), k2.dev in
+    /// brand k2 (its log line byte for byte as before), the partner's own
+    /// zone in brand xy.
+    #[test]
+    fn brand_rule_the_tunnel_cert_renewer_names_the_brand_s_box_zone() {
+        let zone = k2_core::hosts::ZONE;
+        let names = tunnel_cert_names("k5rh");
+        assert_eq!(names, [format!("k5rh.{zone}"), format!("*.k5rh.{zone}")]);
+        assert_eq!(tunnel_cert_host("k5rh"), format!("k5rh.{zone}"));
+        assert_eq!(tunnel_cert_host(" k5rh "), format!("k5rh.{zone}"), "the label is trimmed, as the CSR's is");
+        let line = renewal_started_line("k5rh", &RenewSchedule::production());
+        assert!(line.contains(&format!("started for k5rh.{zone} (")), "{line}");
+        assert!(!line.contains(&format!(".{}", other_zone())), "{line}");
+        match k2_core::brand::BRAND_ID {
+            "k2" => {
+                assert_eq!(names, ["k5rh.k2.dev", "*.k5rh.k2.dev"]);
+                assert_eq!(
+                    line,
+                    "[daemon/e2e] cert auto-renewal started for k5rh.k2.dev (check now, then every \
+                     43200s; renew within 2592000s of expiry)",
+                    "brand k2's line is the one it always logged"
+                );
+            }
+            "k5" => {
+                assert_eq!(names, ["k5rh.k5.dev", "*.k5rh.k5.dev"]);
+                assert_eq!(tunnel_cert_host("k5rh"), "k5rh.k5.dev");
+                assert!(!line.contains("k2.dev"), "a k5 box's renewer never names k2.dev: {line}");
+                assert!(line.contains("started for k5rh.k5.dev ("), "{line}");
+            }
+            "xy" => {
+                assert_eq!(names, ["k5rh.box.desk.example.invalid", "*.k5rh.box.desk.example.invalid"]);
+                assert!(!line.contains("k2.dev") && !line.contains("k5.dev"), "{line}");
+            }
+            _ => {}
+        }
+        for n in &names {
+            assert!(!n.ends_with(&format!(".{}", other_zone())), "{n}");
+        }
+    }
+
+    /// End to end: a cert inside the renewal window, the real renewer, a
+    /// loopback broker. What it asks for is the brand's names: the CSR's CN
+    /// and SANs `k5rh.<zone>` + `*.k5rh.<zone>`, `zone: k5.dev` on the wire
+    /// in brand k5 (none in brand k2), and the renewed cert serves
+    /// `k5rh.<zone>`. A brand with no platform zone (xy) has no legacy
+    /// renewer at all: its names come from the control plane.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn brand_rule_the_renewer_requests_the_brand_s_box_names() {
+        if k2_core::hosts::PLATFORM_ZONE.is_none() {
+            assert!(
+                k2_core::tunnel::cert_broker::legacy_cert_refusal().is_some(),
+                "a brand with no platform zone never asks the legacy certificate path"
+            );
+            return;
+        }
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+        let _home = crate::test_support::TempHome::new();
+        let old = cert_signed_by_tunnel_key("k5rh", 10);
+        let fresh = cert_signed_by_tunnel_key("k5rh", 90);
+        k2_core::tunnel::cert_broker::install_cert(&old).expect("install old cert");
+        let broker = FakeBroker::start(vec![broker_ok(&fresh)]);
+        let _env = seed_e2e_config(&broker.url);
+        k2_core::tunnel::config::save(&k2_core::tunnel::config::TunnelConfig {
+            token: "tok".to_string(),
+            subdomain: "k5rh".to_string(),
+            ..Default::default()
+        })
+        .expect("seed tunnel.json for k5rh");
+        retire_any();
+
+        let port = spawn_listener_with(1, "k5rh".to_string(), fast_schedule())
+            .await
+            .expect("a valid cert in the window starts the listener");
+        assert_eq!(live_renewer_subdomain().as_deref(), Some("k5rh"));
+        wait_for("the renewer's broker request", || broker.hits() >= 1).await;
+        wait_for("the renewed cert on disk", || {
+            std::fs::read_to_string(k2_core::tunnel::tls::cert_path()).ok().as_deref() == Some(fresh.as_str())
+        })
+        .await;
+
+        let bodies = broker.bodies();
+        assert_eq!(bodies.len(), 1, "one renewal request: {bodies:?}");
+        let v: serde_json::Value = serde_json::from_str(&bodies[0]).unwrap_or_else(|e| panic!("{e}: {}", bodies[0]));
+        assert_eq!(v["subdomain"], "k5rh");
+        match k2_core::tunnel::cert_broker::request_zone() {
+            None => assert!(v.get("zone").is_none(), "no zone on the wire: {v}"),
+            Some(z) => assert_eq!(v["zone"], z),
+        }
+        let (cns, sans) = csr_names(v["csr"].as_str().expect("a csr"));
+        let zone = k2_core::hosts::ZONE;
+        assert_eq!(cns, [format!("k5rh.{zone}")], "the CN is the box's own name");
+        assert_eq!(sans, tunnel_cert_names("k5rh"));
+        match k2_core::brand::BRAND_ID {
+            "k5" => {
+                assert_eq!(v["zone"], "k5.dev");
+                assert_eq!(cns, ["k5rh.k5.dev"]);
+                assert_eq!(sans, ["k5rh.k5.dev", "*.k5rh.k5.dev"]);
+                assert!(!bodies[0].contains("k2.dev"), "a k5 box's renewal never names k2.dev: {}", bodies[0]);
+            }
+            "k2" => assert_eq!(sans, ["k5rh.k2.dev", "*.k5rh.k2.dev"]),
+            _ => {}
+        }
+
+        // The hot-swapped cert serves the box's own name.
+        let host = tunnel_cert_host("k5rh");
+        let mut swapped = false;
+        for _ in 0..100 {
+            if tokio::time::timeout(Duration::from_secs(5), served_leaf_or_none(&fresh, port, &host))
+                .await
+                .expect("handshake timeout")
+                == Some(leaf_der(&fresh))
+            {
+                swapped = true;
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert!(swapped, "the renewed cert serves {host}");
+        assert_eq!(broker.hits(), 1, "a fresh cert is not asked again");
+        retire_any();
+    }
+
+    /// The check at the listener's start: a fresh cert for the label in the
+    /// OTHER of our zones (k5rh.k2.dev on a k5 box, k5rh.k5.dev on a k2
+    /// box) does not cover the box's names, so it is never served: the
+    /// broker is asked for the brand's names at once.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn brand_rule_a_cert_for_the_other_zone_is_never_reused() {
+        if k2_core::hosts::PLATFORM_ZONE.is_none() {
+            return; // no legacy certificate in a brand that isn't ours (the test above)
+        }
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+        let _home = crate::test_support::TempHome::new();
+        let other = other_zone();
+        let wrong = cert_for_names_signed_by_tunnel_key(vec![format!("k5rh.{other}"), format!("*.k5rh.{other}")], 90);
+        let fresh = cert_signed_by_tunnel_key("k5rh", 90);
+        assert!(!k2_core::tunnel::cert_broker::cert_covers(&wrong, &tunnel_cert_names("k5rh")));
+        assert!(k2_core::tunnel::cert_broker::cert_covers(&fresh, &tunnel_cert_names("k5rh")));
+        k2_core::tunnel::cert_broker::install_cert(&wrong).expect("install the other zone's cert");
+        let broker = FakeBroker::start(vec![broker_ok(&fresh)]);
+        let _env = seed_e2e_config(&broker.url);
+        k2_core::tunnel::config::save(&k2_core::tunnel::config::TunnelConfig {
+            token: "tok".to_string(),
+            subdomain: "k5rh".to_string(),
+            ..Default::default()
+        })
+        .expect("seed tunnel.json for k5rh");
+        retire_any();
+
+        let port = spawn_listener_with(1, "k5rh".to_string(), fast_schedule())
+            .await
+            .expect("the broker issues the brand's names");
+        assert_eq!(broker.hits(), 1, "the other zone's cert sent the box to the broker");
+        let (_, sans) = csr_names(
+            serde_json::from_str::<serde_json::Value>(&broker.bodies()[0]).expect("json")["csr"]
+                .as_str()
+                .expect("a csr"),
+        );
+        assert_eq!(sans, tunnel_cert_names("k5rh"));
+        assert_eq!(
+            served_leaf_or_none(&fresh, port, &tunnel_cert_host("k5rh")).await,
+            Some(leaf_der(&fresh)),
+            "the box serves its brand's names"
+        );
+        retire_any();
     }
 
     async fn served_leaf_or_none(trust_pem: &str, port: u16, sni: &str) -> Option<Vec<u8>> {

@@ -385,6 +385,10 @@ pub(crate) fn resolve_existing_prefix(path: &Path) -> PathBuf {
 }
 
 #[cfg(test)]
+#[path = "root_brand_tests.rs"]
+mod brand_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

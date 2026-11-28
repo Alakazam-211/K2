@@ -1017,7 +1017,10 @@ mod tests {
                 "and a k2 it runs refuses (exit 3)",
                 "and a xy it runs refuses (exit 3)",
             ),
-            ("since k2 nouns are reserved):", "since xy nouns are reserved):"),
+            (
+                "since k2 nouns are reserved):",
+                "since xy nouns are reserved):",
+            ),
             (
                 "Do not sudo k2 \u{2014} that is not an owner passport.",
                 "Do not sudo xy \u{2014} that is not an owner passport.",
@@ -1037,8 +1040,14 @@ mod tests {
                 "records, then k2\n    hostmail domain check.",
                 "records, then xy\n    hostmail domain check.",
             ),
-            ("key (k2\nmigrate status shows it", "key (xy\nmigrate status shows it"),
-            ("key (k2  \n  study app-chat)", "key (xy  \n  study app-chat)"),
+            (
+                "key (k2\nmigrate status shows it",
+                "key (xy\nmigrate status shows it",
+            ),
+            (
+                "key (k2  \n  study app-chat)",
+                "key (xy  \n  study app-chat)",
+            ),
             ("and k2\n--help", "and xy\n--help"),
             ("or k2\n<noun>", "or xy\n<noun>"),
         ] {

@@ -144,7 +144,7 @@ describe('Heartbeat S4: the drawer folder stays room-scoped', () => {
 describe('Jobs: the drawer folder and the sheet stay room-scoped', () => {
   it('components/JobsPanel/ and components/Jobs/ have no primaryScope() and no bare serverSupports(', () => {
     const files = SOURCE_FILES.filter((f) => f.startsWith('components/JobsPanel/') || f.startsWith('components/Jobs/'))
-    expect(files).toEqual(['components/Jobs/JobGlyph.tsx', 'components/Jobs/JobSheet.tsx', 'components/Jobs/useNow.ts', 'components/JobsPanel/JobsPanel.tsx'])
+    expect(files).toEqual(['components/Jobs/JobGlyph.tsx', 'components/Jobs/JobSheet.tsx', 'components/Jobs/useNow.ts', 'components/Jobs/useSheetFocus.ts', 'components/JobsPanel/JobsPanel.tsx'])
     const offenders: string[] = []
     for (const f of files) {
       const src = read(f)

@@ -4,7 +4,7 @@
 // Jobs section and from Settings → Logs → Jobs. A Member (`canManage` false)
 // reads the same facts, runs and logs with no controls at all.
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useStore } from 'zustand'
 import { AccessSheet } from '@/components/Settings/sections/AccessDialogs'
 import { Button, Toggle } from '@/components/ui'
@@ -13,9 +13,11 @@ import { jobErrorText, jobLog, showJob, type Job, type JobLog, type JobRun } fro
 import {
   dateTimeLabel,
   grantWords,
+  inlineSchedule,
   limitLabel,
   outcomeWord,
   removeConfirmText,
+  runNowBlocked,
   runTimeLabel,
   tookLabel,
   triggerLabel,
@@ -25,11 +27,12 @@ import { onJobsChanged } from '@/stores/session-events'
 import type { JobsStore } from '@/stores/jobs'
 import { JobGlyph } from './JobGlyph'
 import { useNow } from './useNow'
+import { useSheetFocus } from './useSheetFocus'
 
 /** Runs the sheet asks for (K2 Design: up to 20). */
 export const SHEET_RUNS = 20
 
-export const PAUSED_ALL_RUN_TIP = 'All jobs are paused, so this one can’t run now.'
+export { PAUSED_ALL_RUN_TIP } from '@/lib/job-words'
 
 function parse(iso: string | null | undefined): number | null {
   if (!iso) return null
@@ -42,14 +45,23 @@ export function rawCron(schedule: string): string | null {
   return schedule.startsWith('cron ') ? schedule.slice('cron '.length) : null
 }
 
-/** The schedule as the daemon words it; a raw cron reads in mono. */
-export function ScheduleWords({ job, className }: { job: Pick<Job, 'schedule' | 'scheduleText'>; className?: string }): React.JSX.Element {
+/** The schedule as the daemon words it; a raw cron reads in mono. `inline`:
+ *  inside a line ("in web-app · every 15m"), so the first word is lowercase. */
+export function ScheduleWords({
+  job,
+  className,
+  inline = false,
+}: {
+  job: Pick<Job, 'schedule' | 'scheduleText'>
+  className?: string
+  inline?: boolean
+}): React.JSX.Element {
   const cron = rawCron(job.schedule)
   const text = job.scheduleText ?? job.schedule
   const raw = cron !== null && text === cron
   return (
     <span className={`${raw ? 'font-mono ' : ''}${className ?? ''}`} title={cron ?? undefined} data-job-schedule="">
-      {text}
+      {inline ? inlineSchedule(text) : text}
     </span>
   )
 }
@@ -65,9 +77,10 @@ function RunRow({ run, selected, onSelect, now }: { run: JobRun; selected: boole
       disabled={!run.hasLog}
       data-job-run={run.id}
       data-selected={selected || undefined}
-      className={`w-full grid grid-cols-[7rem_6.5rem_3.5rem_minmax(0,1fr)_3.5rem] items-center gap-x-3 px-3 py-1.5 text-left type-hint no-drag ${
+      data-k2-focus=""
+      className={`relative w-full grid grid-cols-[7rem_6.5rem_3.5rem_minmax(0,1fr)_3.5rem] items-center gap-x-3 px-3 py-1.5 text-left type-hint no-drag ${
         run.hasLog ? 'cursor-pointer hover:bg-[var(--color-row-hover)]' : 'cursor-default'
-      } ${selected ? 'bg-[var(--color-wash-2)]' : ''}`}
+      } ${selected ? 'bg-[var(--color-wash-2)]' : ''} outline-none`}
     >
       <span className="flex items-center gap-1.5 min-w-0">
         {o.glyph ? <JobGlyph kind={o.glyph} size={13} /> : <span aria-hidden="true" className="braille-spinner text-[11px] text-[var(--color-accent)]" />}
@@ -116,6 +129,18 @@ export function JobSheet({
   const [log, setLog] = useState<JobLog | null>(null)
   const [logError, setLogError] = useState<string | null>(null)
   const [confirming, setConfirming] = useState(confirmRemove)
+  // Remove… swaps the footer for its confirm: focus goes to Cancel (the safe
+  // choice), and back to Remove… when the confirm closes, so the keyboard
+  // never drops to the page behind.
+  const cancelRef = useRef<HTMLButtonElement | null>(null)
+  const removeRef = useRef<HTMLButtonElement | null>(null)
+  const confirmed = useRef(confirming)
+  useEffect(() => {
+    if (confirming) cancelRef.current?.focus({ preventScroll: true })
+    else if (confirmed.current) removeRef.current?.focus({ preventScroll: true })
+    confirmed.current = confirming
+  }, [confirming])
+  useSheetFocus('job-sheet')
 
   const load = useCallback(async () => {
     try {
@@ -179,7 +204,7 @@ export function JobSheet({
         {confirm.after}
       </p>
       <div className="flex items-center gap-2 flex-shrink-0">
-        <Button variant="ghost" size="md" onClick={() => setConfirming(false)} disabled={busy}>
+        <Button ref={cancelRef} variant="ghost" size="md" onClick={() => setConfirming(false)} disabled={busy}>
           Cancel
         </Button>
         <Button
@@ -202,7 +227,7 @@ export function JobSheet({
     </div>
   ) : (
     <div className="flex-1 flex items-center justify-between gap-4">
-      <Button variant="danger-quiet" size="md" onClick={() => setConfirming(true)} disabled={busy}>
+      <Button ref={removeRef} variant="danger-quiet" size="md" onClick={() => setConfirming(true)} disabled={busy}>
         Remove…
       </Button>
       <div className="flex items-center gap-2">
@@ -211,7 +236,7 @@ export function JobSheet({
           size="sm"
           checked={job.enabled}
           disabled={busy}
-          aria-label={`Pause ${job.name}`}
+          aria-label={`Run ${job.name}`}
           onChange={() => void store.getState().setEnabled(job, !job.enabled)}
         />
         {running ? (
@@ -222,7 +247,7 @@ export function JobSheet({
           <Button
             size="md"
             disabled={busy || allPaused || !job.enabled}
-            title={allPaused ? PAUSED_ALL_RUN_TIP : undefined}
+            title={runNowBlocked(job, allPaused)}
             onClick={() => void store.getState().runNow(job).then(load)}
           >
             Run now
@@ -241,7 +266,7 @@ export function JobSheet({
       titleClassName="font-mono"
       intro={
         <>
-          in {job.workspace} · <ScheduleWords job={job} />
+          in {job.workspace} · <ScheduleWords job={job} inline />
         </>
       }
       footer={footer}

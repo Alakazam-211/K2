@@ -228,10 +228,10 @@ pub fn before_daemon_update(ops: &dyn HealOps, plan: &Plan, marker_present: bool
 
 /// Why a daemon update on a marked server stops before its swap.
 pub fn helper_first_refusal(target: &str, why: &str) -> String {
+    use k2_core::brand::CLI_NAME;
     format!(
         "this server has a hosted-claim marker, so its root helper is updated before the daemon, and the root helper could not be brought to v{target} ({why}). \
-         Update it first ({cli} root-helper update --version {target}, or install-daemon.sh as root, which installs both in that order), then update again",
-        cli = cli_name!()
+         Update it first ({CLI_NAME} root-helper update --version {target}, or install-daemon.sh as root, which installs both in that order), then update again"
     )
 }
 

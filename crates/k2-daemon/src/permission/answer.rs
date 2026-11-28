@@ -132,6 +132,7 @@ fn status_line(code: u16) -> &'static str {
         409 => "409 Conflict",
         413 => "413 Payload Too Large",
         429 => "429 Too Many Requests",
+        503 => "503 Service Unavailable",
         _ => "500 Internal Server Error",
     }
 }

@@ -123,9 +123,20 @@ pub fn projects_list(params: &HashMap<String, String>) -> CliResponse {
         Ok(rows) => rows,
         Err(e) => return CliResponse::bad_request(e),
     };
+    // agent-access-write-v1: each row names the server-wide masters that
+    // allow its agent while the row's own switch shows off.
+    let masters = serde_json::json!(crate::agent_access::master_allows());
+    let with_masters = |mut v: Value| {
+        if let Some(o) = v.as_object_mut() {
+            o.insert("masterAllows".to_string(), masters.clone());
+        }
+        v
+    };
     let body = match mode {
-        Icons::Urls => serde_json::to_string(&rows),
-        Icons::Rev => serde_json::to_string(&rows.into_iter().map(rev_row).collect::<Vec<Value>>()),
+        Icons::Urls => serde_json::to_string(
+            &rows.into_iter().map(|r| with_masters(serde_json::to_value(&r).unwrap_or(Value::Null))).collect::<Vec<Value>>(),
+        ),
+        Icons::Rev => serde_json::to_string(&rows.into_iter().map(rev_row).map(with_masters).collect::<Vec<Value>>()),
     };
     match body {
         Ok(s) => CliResponse::ok_json(s),

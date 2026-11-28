@@ -12,6 +12,9 @@ pub(super) const ROWS: &[Route] = &[
     // The Agent tab's switches, among them "Let this agent manage its
     // sidecars" (`agents_manage`) and "Let this agent hire agents"
     // (`agents_hire`, 0299).
+    // ON from a paired phone (agent-access-signed-on-v1): the handler takes
+    // only a phone's device session and checks the role and owner rules.
+    post("/cli/agent-access/request-on", Admin),
     post("/cli/agent-access/set", Admin),
     // Agent hire (0.45.6): instances list + recipe hire + teardown are
     // Admin (T7); links GET is Member (a passport sees its own workspace).
@@ -131,6 +134,13 @@ pub(super) const ROWS: &[Route] = &[
     post("/cli/approve/answer", Member),
     post("/cli/approve/cancel", NoLogin),
     get("/cli/approve/get", Member),
+    // A person's phone approver keys (agent-access-signed-on-v1): enrolled
+    // at the person's own desktop login (the handler refuses a phone, the
+    // owner token and passports); list and remove their own.
+    post("/cli/approve/keys/add", Admin),
+    post("/cli/approve/keys/challenge", Admin),
+    get("/cli/approve/keys/list", Member),
+    post("/cli/approve/keys/remove", Member),
     get("/cli/approve/pending", Member),
     post("/cli/approve/request", NoLogin),
     post("/cli/approve/rule", Member),

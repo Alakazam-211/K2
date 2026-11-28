@@ -210,7 +210,7 @@ export default function AgentPanel(): React.JSX.Element {
           <RemoteInstructToggle project={project} fetchProjects={refetchProjects} compact readOnly={ro('admin')} />
           <DnsManageToggle project={project} fetchProjects={refetchProjects} compact readOnly={ro('admin')} />
           <MailManageToggle project={project} compact readOnly={ro('admin')} />
-          <DbAgentCreateToggle project={project} compact readOnly={ro('member')} />
+          <DbAgentCreateToggle project={project} compact readOnly={ro('admin')} />
           <AgentAppsAccess project={project} compact readOnly={!editable} />
           <AgentsManageAgentsToggle project={project} compact readOnly={ro('admin')} />
           <AgentsHireAgentsToggle project={project} compact readOnly={ro('admin')} />

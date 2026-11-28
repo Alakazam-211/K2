@@ -34,6 +34,16 @@
    "name": "generic-escapes",
    "payload": "payloads/valid/generic-escapes.bin",
    "display": "payloads/valid/generic-escapes.txt"
+  },
+  {
+   "name": "agent-access",
+   "payload": "payloads/valid/agent-access.bin",
+   "display": "payloads/valid/agent-access.txt"
+  },
+  {
+   "name": "agent-access-app-core",
+   "payload": "payloads/valid/agent-access-app-core.bin",
+   "display": "payloads/valid/agent-access-app-core.txt"
   }
  ],
  "invalid": [
@@ -350,6 +360,51 @@
   {
    "name": "release-missing-replacement",
    "payload": "payloads/invalid/release-missing-replacement.bin",
+   "code": "shape"
+  },
+  {
+   "name": "access-value-false",
+   "payload": "payloads/invalid/access-value-false.bin",
+   "code": "shape"
+  },
+  {
+   "name": "access-value-string",
+   "payload": "payloads/invalid/access-value-string.bin",
+   "code": "shape"
+  },
+  {
+   "name": "access-extra-field",
+   "payload": "payloads/invalid/access-extra-field.bin",
+   "code": "shape"
+  },
+  {
+   "name": "access-missing-server-id",
+   "payload": "payloads/invalid/access-missing-server-id.bin",
+   "code": "shape"
+  },
+  {
+   "name": "access-missing-label",
+   "payload": "payloads/invalid/access-missing-label.bin",
+   "code": "shape"
+  },
+  {
+   "name": "access-server-id-not-hex",
+   "payload": "payloads/invalid/access-server-id-not-hex.bin",
+   "code": "shape"
+  },
+  {
+   "name": "access-core-without-app-core",
+   "payload": "payloads/invalid/access-core-without-app-core.bin",
+   "code": "shape"
+  },
+  {
+   "name": "access-app-core-without-core",
+   "payload": "payloads/invalid/access-app-core-without-core.bin",
+   "code": "shape"
+  },
+  {
+   "name": "access-kind-v-2",
+   "payload": "payloads/invalid/access-kind-v-2.bin",
    "code": "shape"
   }
  ]

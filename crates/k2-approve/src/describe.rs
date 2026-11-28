@@ -16,6 +16,7 @@ pub fn lines(p: &Payload) -> Vec<String> {
     let mut out = Vec::new();
     match p.kind.as_str() {
         "k2.release" => release(p, &mut out),
+        crate::payload::AGENT_ACCESS_KIND => out.push(agent_access_line(p)),
         _ => generic(p, &mut out),
     }
     out.push(String::new());
@@ -30,6 +31,34 @@ pub fn text(p: &Payload) -> String {
     let mut s = lines(p).join("\n");
     s.push('\n');
     s
+}
+
+/// The reason the phone gives its Face ID (or biometric) prompt, from the
+/// bytes alone, for the kinds that have one. Not part of the screen text.
+pub fn prompt_reason(p: &Payload) -> Option<String> {
+    match p.kind.as_str() {
+        crate::payload::AGENT_ACCESS_KIND => Some(format!("Turn ON a permission for {}", body_str(p, "agent"))),
+        _ => None,
+    }
+}
+
+fn body_str(p: &Payload, f: &str) -> String {
+    match p.body_field(f) {
+        Some(BodyValue::Str(s)) => s.clone(),
+        _ => String::new(),
+    }
+}
+
+/// k2.agent.access: one line, every word from the signed body (shape is
+/// checked by payload::check_known first).
+fn agent_access_line(p: &Payload) -> String {
+    format!(
+        "Turn ON {} for {} in {} on {}",
+        body_str(p, "label"),
+        body_str(p, "agent"),
+        body_str(p, "workspace"),
+        body_str(p, "server_name")
+    )
 }
 
 fn release(p: &Payload, out: &mut Vec<String>) {

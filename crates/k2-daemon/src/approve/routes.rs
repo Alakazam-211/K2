@@ -235,6 +235,11 @@ fn request(ws: &str, session: &str, b: &Map<String, Value>) -> CliResponse {
         Ok(v) => v,
         Err(r) => return r,
     };
+    // k2.agent.access is K2's own kind: only the daemon issues it
+    // (`agent_access::request_on`), never an agent.
+    if shape.kind == k2_approve::payload::AGENT_ACCESS_KIND {
+        return err(403, crate::agent_access::answer::NOT_OURS, "k2.agent.access is K2's own kind; an agent can't ask for it");
+    }
     let person = match people::resolve(s(b, "to")) {
         Ok(p) => p,
         Err(r) => return r,
@@ -396,6 +401,10 @@ fn answer(login: &str, person_id: &str, b: &Map<String, Value>) -> CliResponse {
     };
     if req.state.is_final() {
         return err(409, codes::NOT_WAITING, format!("approval {id} is {}, not waiting", req.state.as_str()));
+    }
+    // ON from a phone: K2 is the relying party and verifies it itself.
+    if req.kind == k2_approve::payload::AGENT_ACCESS_KIND {
+        return crate::agent_access::answer::answer(login, person_id, &req, b);
     }
     let via = match s(b, "via").unwrap_or("phone") {
         v @ ("phone" | "desktop" | "web") => v.to_string(),

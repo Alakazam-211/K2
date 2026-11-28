@@ -130,6 +130,9 @@ const ADMIN_SWITCHES = [
   'projects.allow-remote-instruct',
   'projects.dns-manage-enabled',
   'projects.mail-manage-enabled',
+  // db_agent_access: the daemon refuses a Member (workspace_routes
+  // AGENT_SWITCH_FIELDS), so the drawer locks it at Admin too.
+  'projects.db-agent-create',
   'projects.agents-can-manage-agents',
   'projects.agents-can-hire-agents',
   'projects.agents-can-manage-vault',
@@ -139,7 +142,6 @@ const ADMIN_SWITCHES = [
 ]
 const ALL_SWITCHES = [
   ...ADMIN_SWITCHES,
-  'projects.db-agent-create',
   'projects.agents-can-manage-skin',
   'projects.agents-can-operate-compute',
 ]
@@ -406,8 +408,6 @@ describe('Agent tab: roles follow the route floors', () => {
     await waitFor(() => expect(sw('projects.agents-can-manage-agents').disabled).toBe(true))
     for (const id of ADMIN_SWITCHES) expect([id, sw(id).disabled]).toEqual([id, true])
     expect(sw('projects.agents-can-manage-skin').disabled).toBe(true)
-    // workspace/set (db_agent_access) is a Member-floor route.
-    expect(sw('projects.db-agent-create').disabled).toBe(false)
     // Operate compute nodes is hidden from a Member (as in Settings).
     expect(document.querySelector('[data-settings-id="projects.agents-can-operate-compute"]')).toBeNull()
 

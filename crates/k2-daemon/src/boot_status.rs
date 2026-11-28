@@ -1481,6 +1481,11 @@ pub fn features() -> Vec<&'static str> {
     // cardFor, canAnswer; the admin-card stub for App users), served
     // whatever the tier switch says.
     out.push(k2_core::permission::CARDS_V3_FEATURE_KEY);
+    // 0.46.20: every Agent-tab switch on /cli/agent-access/set, ON refused
+    // from a phone, masterAllows on the row; and ON from a phone by a
+    // signed approval the daemon verifies itself.
+    out.push(crate::agent_access::FEATURE_WRITE);
+    out.push(crate::agent_access::FEATURE_SIGNED_ON);
     // Permission cards (Beta, prd-agent-settings-cards-v1 §2.1, §10):
     // listed only while the global switch is on (setting or env; the
     // setting defaults on from 0.46.11, `permission_default`). Its flip
@@ -1750,6 +1755,9 @@ mod tests {
                 "jobs-ui-v1",
                 // Card tiers: the cards=3 view, whatever the tier switch says.
                 "cards-v3",
+                // 0.46.20: the Agent tab's switches from every door, ON from a phone.
+                "agent-access-write-v1",
+                "agent-access-signed-on-v1",
                 "boot-status-views-v1"
             ];
         // Virtual desktops (prd-linux-virtual-desktop-v1 LD-16): Linux only,

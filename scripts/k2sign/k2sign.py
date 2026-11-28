@@ -2643,7 +2643,48 @@ def sa1_parse_payload(b):
         raise Sa1Refused("times", "answer_by must be after issued")
     if p["kind"] == "k2.release":
         sa1_check_release(p)
+    if p["kind"] == "k2.agent.access":
+        sa1_check_agent_access(p)
     return p
+
+
+# k2.agent.access v1 (agent-access-signed-on-v1, the K2 daemon is its relying
+# party): the same strict shape as crates/k2-approve's payload.rs, so every
+# reader refuses the same fixtures. k2sign never acts on this kind.
+SA1_ACCESS_FIELDS = ("server_id", "server_name", "workspace", "agent", "toggle", "core", "label", "value")
+SA1_TOGGLE_RE = re.compile(r"\A[a-z][a-z_]{0,39}\Z")
+SA1_SERVER_ID_RE = re.compile(r"\A[0-9a-f]{16,64}\Z")
+
+
+def sa1_check_agent_access(p):
+    def shape(d):
+        raise Sa1Refused("shape", "k2.agent.access: %s" % d)
+    if p["kind_v"] != 1:
+        shape("version %d is not one this reader knows (1)" % p["kind_v"])
+    b = dict(p["body"])
+    for k, _ in p["body"]:
+        if k not in SA1_ACCESS_FIELDS:
+            shape("unexpected body field %s" % k)
+    for f in ("server_id", "server_name", "workspace", "agent", "toggle", "label"):
+        if f not in b:
+            shape("body field %s is missing" % f)
+        if not isinstance(b[f], str):
+            shape("%s must be a string" % f)
+        if not 1 <= len(b[f]) <= 200:
+            shape("%s must be 1 to 200 characters" % f)
+    if not SA1_SERVER_ID_RE.match(b["server_id"]):
+        shape("server_id must be 16 to 64 lowercase hex")
+    if not SA1_TOGGLE_RE.match(b["toggle"]):
+        shape("toggle must be a switch name like agents_hire")
+    if b["toggle"] == "app_core":
+        if not isinstance(b.get("core"), str) or not SA1_TOGGLE_RE.match(b["core"]):
+            shape("toggle app_core needs core (db, files, thread, mail or sew)")
+    elif "core" in b:
+        shape("core is only for toggle app_core")
+    if "value" not in b:
+        shape("body field value is missing")
+    if b["value"] is not True:
+        shape("value must be true (turning a permission off needs no approval)")
 
 
 def sa1_check_release(p):

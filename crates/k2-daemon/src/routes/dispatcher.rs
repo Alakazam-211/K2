@@ -8763,6 +8763,7 @@ async fn handle_one_request(
             super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
         }
         // Signed approvals (prd-signed-approvals-v1 S1): the whole arm is approve/tcp.rs.
+        p if crate::agent_access::tcp::is_route(p) => crate::agent_access::tcp::serve(&mut *stream, &mut buf, is_post, p, &query, bearer_token.as_deref(), state.token.as_str()).await,
         p if crate::approve::routes::is_route(p) => crate::approve::tcp::serve(&mut *stream, &mut buf, is_post, p, &path, &query, bearer_token.as_deref(), state.token.as_str()).await,
         // The card answer record (prd-permission-card-tiers-v1 §7.5): people only, live whatever the admin switch says.
         p if crate::cards_routes::is_route(p) => crate::cards_routes::serve(&mut *stream, &mut buf, is_post, p, &path, &query, bearer_token.as_deref(), state.token.as_str()).await,
@@ -9055,7 +9056,12 @@ async fn handle_one_request(
             let params = super::http::parse_params(&path, &query);
             let p_owned = p.to_string();
             let ingress_label = ingress.as_str().to_string();
+            // agent-access-write-v1: `/set` knows a paired phone from a desktop.
+            let phone = (p == crate::agent_access::SET).then(|| crate::agent_access::phone_of(crate::agent_access::presented(&query, bearer_token.as_deref()))).flatten();
             let r = tokio::task::spawn_blocking(move || {
+                if p_owned == crate::agent_access::SET {
+                    return crate::agent_access::set_route(caller, phone, &body_bytes, &ingress_label);
+                }
                 crate::sidecar_routes::handle(&p_owned, caller, &body_bytes, &params, &ingress_label)
             })
             .await

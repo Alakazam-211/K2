@@ -7,6 +7,11 @@ payloads.json and cases.json. The expected display text for each valid
 payload is written here by hand: it IS the wording contract.
 
     python3 -I crates/k2-approve/fixtures/sa1/make_fixtures.py
+    python3 -I crates/k2-approve/fixtures/sa1/make_fixtures.py --payloads-only
+
+--payloads-only rewrites payloads/ and payloads.json alone, with the key ids
+in keys.json: payloads hold no signatures, so it needs no private key and
+leaves every key, record and case as it is.
 
 The private keys stay out of git (keys/private/*.key is ignored): verifying
 needs only the public halves. A run with no private keys makes new ones,
@@ -173,7 +178,32 @@ def valid_payloads(ids):
         "K2 has no built-in wording for this kind. Every field is shown below.\n"
         "Kind: com.example.note (version 1)\n"
         'text: café "quoted" a/b \\ 😀\n' + FOOTER)
+    # k2.agent.access v1 (agent-access-signed-on-v1): ON from a paired phone.
+    out["agent-access"] = (enc(access_obj(ids)),
+        "Turn ON Let this agent hire agents for k2-gardener in Gardener on Alex's MacBook\n" + ACCESS_FOOTER)
+    o = access_obj(ids)
+    o["body"] = access_body(toggle="app_core", core="db", label="What its Apps may use: Database")
+    out["agent-access-app-core"] = (enc(o),
+        "Turn ON What its Apps may use: Database for k2-gardener in Gardener on Alex's MacBook\n" + ACCESS_FOOTER)
     return out
+
+
+ACCESS_RP = "Alex's MacBook"
+ACCESS_FOOTER = "\nWho will act: Alex's MacBook\nAsked: alex\nAnswer by: 2026-11-11 14:02:00 UTC\n"
+
+
+def access_body(**over):
+    b = {"server_id": "0f1e2d3c4b5a6978", "server_name": "Alex's MacBook", "workspace": "Gardener",
+         "agent": "k2-gardener", "toggle": "agents_hire", "label": "Let this agent hire agents", "value": True}
+    b.update(over)
+    return b
+
+
+def access_obj(ids, **over):
+    o = payload_obj(ids, kind="k2.agent.access", rp=ACCESS_RP, answer_by="2026-11-11T14:02:00Z",
+                    body=access_body())
+    o.update(over)
+    return o
 
 
 def invalid_payloads(ids):
@@ -246,6 +276,15 @@ def invalid_payloads(ids):
         ("release-replaces-base-without-replacement", o(body=body(replaces_base=OLD_BASE)), "shape"),
         ("release-replaces-base-short", o(body=body(replacement=True, replaces_base="fedcba9")), "shape"),
         ("release-missing-replacement", o(body={k: v for k, v in body().items() if k != "replacement"}), "shape"),
+        ("access-value-false", enc(access_obj(ids, body=access_body(value=False))), "shape"),
+        ("access-value-string", enc(access_obj(ids, body=access_body(value="true"))), "shape"),
+        ("access-extra-field", enc(access_obj(ids, body=access_body(note="x"))), "shape"),
+        ("access-missing-server-id", enc(access_obj(ids, body={k: v for k, v in access_body().items() if k != "server_id"})), "shape"),
+        ("access-missing-label", enc(access_obj(ids, body={k: v for k, v in access_body().items() if k != "label"})), "shape"),
+        ("access-server-id-not-hex", enc(access_obj(ids, body=access_body(server_id="not-a-server-id!"))), "shape"),
+        ("access-core-without-app-core", enc(access_obj(ids, body=access_body(core="db"))), "shape"),
+        ("access-app-core-without-core", enc(access_obj(ids, body=access_body(toggle="app_core"))), "shape"),
+        ("access-kind-v-2", enc(access_obj(ids, kind_v=2)), "shape"),
     ]
     names = [c[0] for c in cases]
     assert len(names) == len(set(names))
@@ -268,11 +307,8 @@ def record(payload, key_id, sig, alg="ES256"):
                        "alg": alg, "sig_b64": base64.b64encode(sig).decode()}, separators=(",", ":"))
 
 
-def main():
-    ids = make_keys()
-    for d in ("payloads", "records"):
-        shutil.rmtree(os.path.join(HERE, d), ignore_errors=True)
-
+def write_payloads(ids):
+    shutil.rmtree(os.path.join(HERE, "payloads"), ignore_errors=True)
     manifest = {"valid": [], "invalid": []}
     valid = valid_payloads(ids)
     for name, (data, text) in valid.items():
@@ -284,6 +320,19 @@ def main():
         write("payloads/invalid/%s.bin" % name, data)
         manifest["invalid"].append({"name": name, "payload": "payloads/invalid/%s.bin" % name, "code": code})
     write("payloads.json", json.dumps(manifest, indent=1) + "\n")
+    return manifest, valid
+
+
+def main():
+    if sys.argv[1:] == ["--payloads-only"]:
+        ids = {n: k["key_id"] for n, k in json.load(open(os.path.join(HERE, "keys.json"))).items()}
+        manifest, _ = write_payloads(ids)
+        print("wrote %d valid and %d invalid payloads" % (len(manifest["valid"]), len(manifest["invalid"])))
+        return
+    ids = make_keys()
+    shutil.rmtree(os.path.join(HERE, "records"), ignore_errors=True)
+
+    manifest, valid = write_payloads(ids)
 
     keys_out = {name: {"key_id": kid, "words": words(kid), "trusted": KEYS[name][4],
                        "alg": "RS256" if KEYS[name][3] == "rsa" else "ES256"} for name, kid in ids.items()}

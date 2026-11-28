@@ -215,7 +215,20 @@ pub fn parse(bytes: &[u8]) -> Result<Payload> {
 /// The kinds K2 has built-in wording for. A known kind whose body does not
 /// match its shape exactly is refused (`shape`); any other kind is shown as
 /// its full field list.
-pub const KNOWN_KINDS: [&str; 1] = ["k2.release"];
+pub const KNOWN_KINDS: [&str; 2] = ["k2.release", AGENT_ACCESS_KIND];
+
+/// Turning ON one of an agent's permissions from a paired phone
+/// (agent-access-signed-on-v1): the K2 daemon is the relying party and
+/// applies the change only after it verifies this approval itself.
+pub const AGENT_ACCESS_KIND: &str = "k2.agent.access";
+
+/// k2.agent.access v1's body. `core` is there only for `toggle` app_core
+/// (which of the agent's Apps' cores); every other field always is. All
+/// strings except `value`, which is always true (OFF never needs one).
+pub const AGENT_ACCESS_FIELDS: [&str; 8] = ["server_id", "server_name", "workspace", "agent", "toggle", "core", "label", "value"];
+
+/// The longest `label`, `workspace`, `agent` or `server_name`.
+pub const AGENT_ACCESS_MAX_TEXT: usize = 200;
 
 /// k2.release v1's body, in display order.
 pub const RELEASE_FIELDS: [&str; 10] = [
@@ -243,6 +256,9 @@ pub fn asset_ok(s: &str) -> bool {
 }
 
 pub fn check_known(p: &Payload) -> Result<()> {
+    if p.kind == AGENT_ACCESS_KIND {
+        return check_agent_access(p);
+    }
     if p.kind != "k2.release" {
         return Ok(());
     }
@@ -304,6 +320,57 @@ pub fn check_known(p: &Payload) -> Result<()> {
     }
     if !s("session_until").is_some_and(|t| time::parse_utc(t).is_some()) {
         return shape("session_until must be a UTC time".into());
+    }
+    Ok(())
+}
+
+/// A `toggle` name: ^[a-z][a-z_]{0,39}$.
+fn toggle_ok(s: &str) -> bool {
+    let b = s.as_bytes();
+    !b.is_empty() && b.len() <= 40 && b[0].is_ascii_lowercase() && b.iter().all(|c| c.is_ascii_lowercase() || *c == b'_')
+}
+
+/// k2.agent.access v1: exactly its fields, each its type; `core` only for
+/// app_core; `value` true.
+fn check_agent_access(p: &Payload) -> Result<()> {
+    let shape = |d: String| -> Result<()> { refuse(Code::Shape, format!("k2.agent.access: {d}")) };
+    if p.kind_v != 1 {
+        return shape(format!("version {} is not one this reader knows (1)", p.kind_v));
+    }
+    for (k, _) in &p.body {
+        if !AGENT_ACCESS_FIELDS.contains(&k.as_str()) {
+            return shape(format!("unexpected body field {k}"));
+        }
+    }
+    let s = |f: &str| match p.body_field(f) {
+        Some(BodyValue::Str(s)) => Some(s.as_str()),
+        _ => None,
+    };
+    for f in ["server_id", "server_name", "workspace", "agent", "toggle", "label"] {
+        match p.body_field(f) {
+            None => return shape(format!("body field {f} is missing")),
+            Some(BodyValue::Str(v)) if !v.is_empty() && v.chars().count() <= AGENT_ACCESS_MAX_TEXT => {}
+            Some(BodyValue::Str(_)) => return shape(format!("{f} must be 1 to {AGENT_ACCESS_MAX_TEXT} characters")),
+            Some(_) => return shape(format!("{f} must be a string")),
+        }
+    }
+    if !s("server_id").is_some_and(|v| v.len() >= 16 && v.len() <= 64 && v.bytes().all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))) {
+        return shape("server_id must be 16 to 64 lowercase hex".into());
+    }
+    let toggle = s("toggle").unwrap_or_default();
+    if !toggle_ok(toggle) {
+        return shape("toggle must be a switch name like agents_hire".into());
+    }
+    match (toggle == "app_core", p.body_field("core")) {
+        (true, Some(BodyValue::Str(c))) if !c.is_empty() && toggle_ok(c) => {}
+        (true, _) => return shape("toggle app_core needs core (db, files, thread, mail or sew)".into()),
+        (false, None) => {}
+        (false, Some(_)) => return shape("core is only for toggle app_core".into()),
+    }
+    match p.body_field("value") {
+        Some(BodyValue::Bool(true)) => {}
+        None => return shape("body field value is missing".into()),
+        Some(_) => return shape("value must be true (turning a permission off needs no approval)".into()),
     }
     Ok(())
 }

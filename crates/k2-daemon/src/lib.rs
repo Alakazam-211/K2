@@ -228,6 +228,9 @@ mod permission;
 // Signed approvals S1 (prd-signed-approvals-v1): `/cli/approve/*`, the
 // approval card, its push and expiry.
 mod approve;
+// The Agent tab's switches from every door and ON from a paired phone by a
+// signed approval (agent-access-write-v1, agent-access-signed-on-v1).
+mod agent_access;
 pub mod pinned_chat;
 pub mod pinned_chat_choice;
 // S1 (presence/multiplayer arc): process-wide connected-users registry +

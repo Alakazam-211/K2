@@ -90,7 +90,9 @@ sew-client = { path = "../../third_party/sew-client", default-features = false, 
 k2-core = { path = "../k2-core" }
 # Signed approvals (prd-signed-approvals-v1 S1): the payload and record shape
 # checks only. The daemon never verifies a signature, so no `verify`.
-k2-approve = { path = "../k2-approve", default-features = false }
+# `verify` (aws-lc-rs, already in the tree through rustls): the daemon is
+# the relying party for ON from a phone (agent-access-signed-on-v1).
+k2-approve = { path = "../k2-approve" }
 # The root-helper contract (paths, verb catalog, Stalwart pin table,
 # templates, signed-build check). The helper binary itself is its own
 # crate (k2-root-helper) and is never linked here.

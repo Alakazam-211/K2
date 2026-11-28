@@ -3287,6 +3287,9 @@ fn logins_ended(digests: &[String], person: Option<EndedPerson>) {
     if let Some(h) = hook {
         h(&LoginsEnded { sids: digests.iter().map(|d| sid_from_digest(d)).collect(), person });
     }
+    // agent-access-signed-on-v1: a phone's approver keys go with its
+    // pairing, its login and the login's Admin role.
+    crate::approver_keys::prune_now();
 }
 
 /// Log out the single session identified by `token`: delete ITS persisted

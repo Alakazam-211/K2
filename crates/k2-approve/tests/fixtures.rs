@@ -94,6 +94,23 @@ fn key_ids_and_words_match_the_fixture_keys() {
 }
 
 #[test]
+fn agent_access_has_its_line_and_prompt_reason() {
+    let m = manifest("payloads.json");
+    let valid = arr(&m, "valid");
+    let names: Vec<&str> = valid.iter().map(|c| s(c, "name")).collect();
+    assert!(names.contains(&"agent-access") && names.contains(&"agent-access-app-core"), "{names:?}");
+    let p = payload::parse(&read("payloads/valid/agent-access.bin")).expect("valid");
+    assert_eq!(p.kind, payload::AGENT_ACCESS_KIND);
+    assert_eq!(describe::prompt_reason(&p).as_deref(), Some("Turn ON a permission for k2-gardener"));
+    let rel = payload::parse(&read("payloads/valid/release.bin")).expect("valid");
+    assert_eq!(describe::prompt_reason(&rel), None, "only kinds with built-in wording have one");
+    let invalid = arr(&m, "invalid");
+    for want in ["access-value-false", "access-extra-field", "access-missing-server-id"] {
+        assert!(invalid.iter().any(|c| s(c, "name") == want && s(c, "code") == "shape"), "{want}");
+    }
+}
+
+#[test]
 fn record_cases_reach_their_verdicts() {
     let m = manifest("cases.json");
     let trusted = keys::load_dir(&dir().join(s(&m, "keys"))).expect("key set");

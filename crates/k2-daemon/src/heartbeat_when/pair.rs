@@ -541,7 +541,9 @@ fn note(pair: &Pair, by: &str, verb: &str) -> bool {
 /// workspace has no pinned Thread yet).
 fn line(path: &str, name: &str, body: &str, verb: &str) -> bool {
     crate::vault::auth_audit(&format!("heartbeat-when-{verb}"), &crate::heartbeat_routes::request_actor().unwrap_or_else(|| "daemon".into()), &format!("ok {path} {name}"), "-");
-    match crate::overlay_routes::post_workspace_note(path, body, "k2-heartbeat", k2_core::overlay::SystemNotice::info(&format!("heartbeat.when.{verb}"))) {
+    let actor = crate::jobs::routes::notice_actor(&crate::heartbeat_routes::request_actor().unwrap_or_else(|| "daemon".into()));
+    let notice = k2_core::overlay::SystemNotice::info(&format!("heartbeat.when.{verb}")).about(&checks::job_name(name), actor);
+    match crate::overlay_routes::post_workspace_note(path, body, "k2-heartbeat", notice) {
         Ok(()) => true,
         Err(e) => {
             k2_core::log_debug!("[heartbeat-when] Thread note for {name}: {e}");

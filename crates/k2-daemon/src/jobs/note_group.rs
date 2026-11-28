@@ -131,7 +131,12 @@ pub fn summary(g: &Group) -> bool {
 pub fn summary_for(g: &Group, job: &k2_core::jobs::Job) -> bool {
     let Some(path) = crate::vault::workspace_path(&g.workspace_id) else { return false };
     let body = summary_text(g, &job.name, &job.schedule.describe(), &super::routes::argv_line(&job.argv));
-    crate::overlay_routes::post_workspace_note(&path, &body, "k2-job", k2_core::overlay::SystemNotice::info("job.changed")).is_ok()
+    crate::overlay_routes::post_workspace_note(&path, &body, "k2-job", summary_notice(g, &job.name)).is_ok()
+}
+
+/// The summary's notice: `job.changed`, the job's name, the group's actor.
+pub fn summary_notice(g: &Group, job_name: &str) -> k2_core::overlay::SystemNotice {
+    super::routes::job_notice("job.changed", job_name, &g.actor)
 }
 
 /// The summary's words.
@@ -183,6 +188,31 @@ mod tests {
         assert_eq!(gone.len(), 1, "a removal closes the job's groups (its folded change gets its summary)");
         assert_eq!(gone[0].folded, 2);
         assert!(g.due(t(60)).iter().all(|x| x.job_id != "j"));
+    }
+
+    /// Every job line's notice names the job and who did it (additive
+    /// fields for clients that group notices): add, edit, removal, and the
+    /// grouped summary.
+    #[test]
+    fn job_notices_carry_the_subject_and_the_actor() {
+        use k2_core::overlay::PostAuthor;
+        for code in ["job.added", "job.changed", "job.removed"] {
+            let n = super::super::routes::job_notice(code, "collect", "owner");
+            assert_eq!((n.code.as_str(), n.subject.as_deref(), n.actor.clone()), (code, Some("collect"), Some(PostAuthor::owner())));
+            let n = super::super::routes::job_notice(code, "collect", "connect:ann");
+            assert_eq!(n.actor, Some(PostAuthor::user("ann")), "{code}");
+        }
+        let mut g = Groups::default();
+        g.decide("ws-x", "j", "connect:ann", "ann", false, t(0));
+        g.decide("ws-x", "j", "connect:ann", "ann", false, t(1));
+        let closed = g.due(t(30));
+        let n = summary_notice(&closed[0], "collect");
+        assert_eq!((n.code.as_str(), n.subject.as_deref(), n.actor.clone()), ("job.changed", Some("collect"), Some(PostAuthor::user("ann"))));
+        let v = serde_json::to_value(&n).expect("json");
+        assert_eq!(v["subject"], "collect", "{v}");
+        assert_eq!(v["actor"], serde_json::json!({ "kind": "user", "login": "ann" }), "shaped like doneBy: {v}");
+        let plain = serde_json::to_value(k2_core::overlay::SystemNotice::info("job.added")).expect("json");
+        assert!(plain.get("subject").is_none() && plain.get("actor").is_none(), "absent when not set (old readers see nothing new)");
     }
 
     #[test]

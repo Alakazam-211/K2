@@ -452,6 +452,33 @@ fn powers(w: &Who, v: &mut Value) {
 /// The Thread line for an add / edit / removal (Q14), plus an Access
 /// Audit row (Settings → Logs) that is written even when the workspace has
 /// no pinned Thread yet.
+/// A notice's `actor` (`systemNotice.actor`, shaped like `doneBy`) from an
+/// audit stamp: the owner token (`owner`, `owner-token`), a login
+/// (`connect:<u>`, `user:<u>`), an agent or its K2 shell (`agent:<ws>[/s]`,
+/// `shell:<ws>`: `login` is the workspace's handle), K2 itself (`system:…`).
+pub(crate) fn notice_actor(stamp: &str) -> k2_core::overlay::PostAuthor {
+    use k2_core::overlay::PostAuthor;
+    if stamp == "owner" || stamp == "owner-token" {
+        return PostAuthor::owner();
+    }
+    if let Some(u) = stamp.strip_prefix("connect:").or_else(|| stamp.strip_prefix("user:")) {
+        return PostAuthor::user(u);
+    }
+    if let Some(rest) = stamp.strip_prefix("agent:").or_else(|| stamp.strip_prefix("shell:")) {
+        let ws = rest.split('/').next().unwrap_or(rest);
+        return PostAuthor::agent(&crate::vault::workspace_label(ws));
+    }
+    if stamp.starts_with("system:") || stamp == "daemon" {
+        return PostAuthor::system();
+    }
+    PostAuthor { kind: k2_core::overlay::doc::AUTHOR_UNKNOWN.to_string(), login: stamp.to_string(), name: None }
+}
+
+/// A job's notice: its code, the job's name and who did it.
+pub(crate) fn job_notice(code: &str, job_name: &str, stamp: &str) -> k2_core::overlay::SystemNotice {
+    k2_core::overlay::SystemNotice::info(code).about(job_name, notice_actor(stamp))
+}
+
 /// What became of a change's Thread line: `posted` (or not: no Thread),
 /// or `grouped` into the same actor's open group for this job
 /// (`note_group`). Every change keeps its own Access Audit row.
@@ -509,7 +536,7 @@ fn note(job: &Job, w: &Who, verb: &str, at_once: bool) -> Line {
             job.name
         ),
     };
-    match crate::overlay_routes::post_workspace_note(&path, &body, "k2-job", k2_core::overlay::SystemNotice::info(&format!("job.{verb}"))) {
+    match crate::overlay_routes::post_workspace_note(&path, &body, "k2-job", job_notice(&format!("job.{verb}"), &job.name, w.stamp())) {
         Ok(()) => Line::Posted(true),
         Err(e) => {
             k2_core::log_debug!("[jobs] Thread note for {}: {e}", job.name);
@@ -536,7 +563,7 @@ pub(crate) fn grant_note(consumer: &Consumer, secret: &str, delivery: &str, acto
     };
     let Some(path) = crate::vault::workspace_path(ws) else { return false };
     let body = format!("{PRODUCT_NAME}: secret {secret} shared with job **{}** ({delivery}) by {who}.", job.name);
-    crate::overlay_routes::post_workspace_note(&path, &body, "k2-job", k2_core::overlay::SystemNotice::info("job.granted")).is_ok()
+    crate::overlay_routes::post_workspace_note(&path, &body, "k2-job", job_notice("job.granted", &job.name, &actor.stamp())).is_ok()
 }
 
 /// The person's line when an edit's secrets wait for their confirm (it is
@@ -546,7 +573,7 @@ pub(crate) fn held_note(job: &Job, held: &[super::confirm_again::Held]) -> bool 
     crate::vault::auth_audit("job-grants-held", "jobs", &format!("ok {}/{} {}", crate::vault::workspace_label(&job.workspace_id), job.name, names.join(",")), "-");
     let Some(path) = crate::vault::workspace_path(&job.workspace_id) else { return false };
     let body = format!("{PRODUCT_NAME}: job **{}**: {}", job.name, super::confirm_again::sentence(&job.name, held));
-    crate::overlay_routes::post_workspace_note(&path, &body, "k2-job", k2_core::overlay::SystemNotice::info("job.grants_held")).is_ok()
+    crate::overlay_routes::post_workspace_note(&path, &body, "k2-job", job_notice("job.grants_held", &job.name, "system:jobs")).is_ok()
 }
 
 // ── handlers ────────────────────────────────────────────────────────

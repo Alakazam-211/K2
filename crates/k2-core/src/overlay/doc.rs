@@ -722,6 +722,15 @@ pub struct SystemNotice {
     /// The buttons it offers, in order. Empty on most notices.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub actions: Vec<NoticeAction>,
+    /// What it is about, by name (a job's notice: the job's name), so a
+    /// client can group notices without reading the words. Additive.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subject: Option<String>,
+    /// Who did it, shaped like an action's `doneBy` (`{kind, login,
+    /// name?}`, the [`PostAuthor`] kinds): the owner, a login (`user`), an
+    /// agent (`login` its handle), or K2 itself (`system`). Additive.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub actor: Option<PostAuthor>,
 }
 
 /// One button on a [`SystemNotice`].
@@ -753,7 +762,14 @@ pub struct NoticeAction {
 
 impl SystemNotice {
     pub fn new(kind: &str, code: &str) -> Self {
-        Self { kind: kind.to_string(), code: code.to_string(), actions: Vec::new() }
+        Self { kind: kind.to_string(), code: code.to_string(), actions: Vec::new(), subject: None, actor: None }
+    }
+
+    /// The same notice, naming what it is about and who did it.
+    pub fn about(mut self, subject: &str, actor: PostAuthor) -> Self {
+        self.subject = Some(subject.to_string());
+        self.actor = Some(actor);
+        self
     }
 
     /// A [`NOTICE_INFO`] notice.

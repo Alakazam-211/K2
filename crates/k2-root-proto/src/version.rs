@@ -236,7 +236,7 @@
 //!   guards `install --reconfigure` and refuses it (exit 3 `k2_managed`) on a
 //!   box whose sew.toml carries the K2-managed marker without it. The
 //!   requests and answers are unchanged. Each feature of 20 is gated on
-//!   its own flag, never the number alone. Never 21 before 20 ships.
+//!   its own flag, never the number alone. 21 ships only with or after 20.
 //! - 21 = on top of 20, in the same release (0.46.19): the SOC 2 report
 //!   card's one root read (build pack `build-k5-report-card-r0-v1` §4.12,
 //!   B-11), `compliance nft-input-policy` ([`crate::compliance`]):

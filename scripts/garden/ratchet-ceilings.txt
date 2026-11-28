@@ -18,7 +18,7 @@
 4901 crates/k2-daemon/src/project_group_routes.rs
 4896 crates/k2-daemon/src/compute_routes.rs
 4358 crates/k2-daemon/src/skin_routes.rs
-4799 crates/k2-vault/src/vault.rs
+4777 crates/k2-vault/src/vault.rs
 4483 crates/k2-daemon/src/sql/mod.rs
 4404 crates/k2-daemon/src/feedback_routes.rs
 4275 crates/k2-root-proto/src/sew.rs

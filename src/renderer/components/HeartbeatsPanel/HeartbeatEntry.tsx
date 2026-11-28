@@ -134,9 +134,10 @@ export function HeartbeatEntryRow({
     <div
       role="button"
       tabIndex={0}
+      data-k2-focus=""
       onClick={handleClick}
       onKeyDown={handleKey}
-      className="w-full px-1 py-1 flex flex-col text-left hover:bg-white/[0.04] cursor-pointer no-drag transition-colors focus:outline-none focus:bg-white/[0.04]"
+      className="relative w-full px-1 py-1 flex flex-col text-left hover:bg-white/[0.04] cursor-pointer no-drag transition-colors focus:outline-none focus:bg-white/[0.04]"
       title={`${entry.row.name} — ${entry.state}${entry.row.enabled ? '' : ' (disabled)'}`}
     >
       <div className="flex items-center gap-2">
@@ -161,8 +162,9 @@ export function HeartbeatEntryRow({
           {entry.row.name}
         </span>
         <span className="text-[9px] text-[var(--color-text-muted)] truncate flex-1">
-          {/* The daemon's schedule words (one describer in k2-core). */}
-          {when && !isMissing(when) ? when.scheduleText : (entry.row.scheduleText ?? entry.row.frequency)}
+          {/* The daemon's schedule words (one describer in k2-core). A
+              wake-when row's are its check's; none when the check is gone. */}
+          {when ? (isMissing(when) ? '' : when.scheduleText) : (entry.row.scheduleText ?? entry.row.frequency)}
         </span>
       </div>
       {when && (
@@ -209,7 +211,8 @@ export function HeartbeatEntryRow({
             onClick={handleLaunch}
             disabled={busy}
             title={launchTooltip(entry)}
-            className="px-2 py-0.5 text-[9px] font-medium text-[var(--color-on-accent)] bg-[var(--color-accent)] hover:opacity-90 transition-opacity no-drag cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed flex-shrink-0"
+            data-k2-focus=""
+            className="relative px-2 py-0.5 text-[9px] font-medium text-[var(--color-on-accent)] bg-[var(--color-accent)] hover:opacity-90 transition-opacity no-drag cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed flex-shrink-0"
           >
             {busy ? '…' : 'Launch'}
           </button>

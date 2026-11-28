@@ -150,11 +150,13 @@ interface SystemHeartbeatRow {
   when?: unknown
 }
 
-/** The schedule words a row shows: a wake-when row's check ("Checks every
- *  5m"), else the heartbeat's own. */
+/** The schedule line a row shows: a wake-when row's check ("Checks every
+ *  5m"; it has no clock, so no zone, and nothing when its check job is
+ *  gone), else the heartbeat's own words and the zone they're read in. */
 function rowScheduleText(r: SystemHeartbeatRow): string {
   const w = whenOf(r)
-  return w && !isMissing(w) ? w.scheduleText : (r.scheduleText ?? r.frequency)
+  if (w) return isMissing(w) ? '' : w.scheduleText
+  return `${r.scheduleText ?? r.frequency} ${scheduleZoneLabel(r)}`
 }
 
 /** Payload of `/cli/heartbeat/scheduler-status`. Heartbeat S2: the
@@ -453,7 +455,7 @@ export function WakeSchedulerSection(): React.JSX.Element {
   useEffect(() => () => Object.values(noteTimers.current).forEach(clearTimeout), [])
 
   // Search over the list (heartbeat-search): kept while the page is open.
-  const scheduleText = useCallback((r: SystemHeartbeatRow) => `${rowScheduleText(r)} ${scheduleZoneLabel(r)}`, [])
+  const scheduleText = useCallback((r: SystemHeartbeatRow) => rowScheduleText(r), [])
   const search = useHeartbeatSearch(heartbeats, scheduleText, primaryScope)
 
   const noteRow = useCallback((id: string, note: RowNote | null) => {
@@ -874,9 +876,7 @@ export function WakeSchedulerSection(): React.JSX.Element {
                     <Highlight text={row.projectName} words={search.words} />
                   </span>
                 </p>
-                <p className={SETTING_ROW_HINT}>
-                  {rowScheduleText(row)} {scheduleZoneLabel(row)}
-                </p>
+                {rowScheduleText(row) && <p className={SETTING_ROW_HINT}>{rowScheduleText(row)}</p>}
                 {when && (
                   <WakeWhenLines
                     when={when}

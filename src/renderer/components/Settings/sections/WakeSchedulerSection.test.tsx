@@ -277,7 +277,8 @@ describe('a wake-when heartbeat in Settings', () => {
     h.routes['heartbeat/scheduler-status'] = STATUS
     render(<WakeSchedulerSection />)
     const row = await screen.findByTestId('heartbeat-row-hb2')
-    expect(within(row).getByText(/^Checks every 5m/)).toBeTruthy()
+    // The check's schedule alone: it has no clock, so no zone.
+    expect(within(row).getByText('Checks every 5m')).toBeTruthy()
     expect(row.querySelector('[data-heartbeat-when]')?.textContent).toBe('When ./scripts/new-mail.sh finds something')
     expect(row.querySelector('[data-heartbeat-when-status]')?.textContent).toBe('Checked 2m ago: nothing new')
   })

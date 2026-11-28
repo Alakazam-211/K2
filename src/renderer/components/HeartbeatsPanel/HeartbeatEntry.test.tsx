@@ -366,9 +366,25 @@ describe('a wake-when row', () => {
     expect(statusText(view)).toBe('disabled')
   })
 
-  it('a missing check job is a problem line', () => {
-    const view = renderRow(entry({ name: 'new-mail', frequency: 'when', ...({ when: { missing: true } } as Partial<HeartbeatRow>) }))
+  it('a missing check job is a problem line, with no schedule words beside the name', () => {
+    const view = renderRow(entry({ name: 'new-mail', frequency: 'when', scheduleText: 'When', ...({ when: { missing: true } } as Partial<HeartbeatRow>) }))
     expect(view.container.querySelector('[data-heartbeat-when-status]')?.textContent).toBe('Its check job (new-mail.when) is missing.')
+    expect(view.queryByText('When')).toBeNull()
+  })
+
+  it('the row and Launch take the keyboard ring; the When line is a named link', () => {
+    const view = renderRow(wakeWhen())
+    const row = view.container.querySelector('[role="button"][tabindex="0"]')
+    expect(row?.hasAttribute('data-k2-focus')).toBe(true)
+    expect(view.getByText('Launch').hasAttribute('data-k2-focus')).toBe(true)
+    expect(view.getByRole('button', { name: 'Details for new-mail' }).hasAttribute('data-k2-focus')).toBe(true)
+  })
+
+  it('a running check: Checking now… with the live spinner', () => {
+    const view = renderRow(wakeWhen({ running: 'r10' }))
+    const st = view.container.querySelector('[data-heartbeat-when-status]')
+    expect(st?.textContent).toBe('Checking now…')
+    expect(st?.querySelector('.braille-spinner')).not.toBeNull()
   })
 
   it('View log opens the sheet on the failed check, without opening the chat', async () => {

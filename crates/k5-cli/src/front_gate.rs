@@ -141,6 +141,9 @@ pub fn conn_gate_skipped(words: &[&str]) -> bool {
     if w1 == "capabilities" && help_from(words, 2) {
         skip = true;
     }
+    if w1 == "compliance" && (matches!(w2, "" | "help") || help_from(words, 2)) {
+        skip = true;
+    }
     if w1 == "approve"
         && (matches!(
             w2,
@@ -354,7 +357,7 @@ pub fn passes(args: &[OsString], s: &crate::daemon::Settings) -> bool {
 
 /// [`tests::the_shell_text_is_the_one_ported`]'s hash of the ported text.
 #[cfg(test)]
-const PORTED_HASH: u64 = 0x77d1_3085_9efb_c416;
+const PORTED_HASH: u64 = 0x931d_3220_3329_dc90;
 
 #[cfg(test)]
 mod tests {

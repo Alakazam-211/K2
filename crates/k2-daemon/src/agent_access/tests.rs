@@ -486,7 +486,7 @@ fn request_on_refusals() {
 #[test]
 fn request_on_writes_the_payload_with_the_face_id_key_only() {
     let s = setup();
-    let v = ask(&s.phone, &s.ws, "agents_hire").expect("asked");
+    let v = ask(&s.phone, &s.ws, "agents_hire").unwrap_or_else(|r| panic!("asked: {} {}", r.status, r.body));
     assert_eq!(v["approverKeys"], json!([s.keys.bio_id()]), "the Face ID key only, never the passcode key");
     let req = carrier_row(v["id"].as_str().expect("id"));
     let p = k2_approve::payload::parse(&req.payload).expect("strict");
@@ -506,7 +506,7 @@ fn request_on_writes_the_payload_with_the_face_id_key_only() {
 #[test]
 fn a_good_signature_applies_once_audits_and_tells_the_owner() {
     let s = setup();
-    let v = ask(&s.phone, &s.ws, "agents_hire").expect("asked");
+    let v = ask(&s.phone, &s.ws, "agents_hire").unwrap_or_else(|r| panic!("asked: {} {}", r.status, r.body));
     let id = v["id"].as_str().expect("id").to_string();
     let req = carrier_row(&id);
     let rec = record(&req.payload, &s.keys.bio);
@@ -524,7 +524,7 @@ fn a_good_signature_applies_once_audits_and_tells_the_owner() {
 #[test]
 fn two_answers_never_both_apply() {
     let s = setup();
-    let v = ask(&s.phone, &s.ws, "agents_hire").expect("asked");
+    let v = ask(&s.phone, &s.ws, "agents_hire").unwrap_or_else(|r| panic!("asked: {} {}", r.status, r.body));
     let id = v["id"].as_str().expect("id").to_string();
     let rec = record(&carrier_row(&id).payload, &s.keys.bio);
     let results: Vec<String> = std::thread::scope(|sc| {
@@ -548,7 +548,7 @@ fn two_answers_never_both_apply() {
 #[test]
 fn a_bad_signature_the_passcode_key_or_another_key_changes_nothing() {
     let s = setup();
-    let v = ask(&s.phone, &s.ws, "agents_hire").expect("asked");
+    let v = ask(&s.phone, &s.ws, "agents_hire").unwrap_or_else(|r| panic!("asked: {} {}", r.status, r.body));
     let id = v["id"].as_str().expect("id").to_string();
     let payload = carrier_row(&id).payload;
     // The signature check bites: a signature over other bytes.
@@ -589,7 +589,7 @@ fn an_approval_for_another_server_is_refused() {
     let s = setup();
     // The server binding bites: the same daemon, a payload naming another server.
     let other = Server { id: "00000000000000ff".into(), name: "Test Mac".into() };
-    let v = request_on::issue(&s.phone, &json!({ "workspace": s.ws.handle, "toggle": "agents_hire" }), &other, k2_core::overlay::now_secs()).expect("asked");
+    let v = request_on::issue(&s.phone, &json!({ "workspace": s.ws.handle, "toggle": "agents_hire" }), &other, k2_core::overlay::now_secs()).unwrap_or_else(|r| panic!("asked: {} {}", r.status, r.body));
     let id = v["id"].as_str().expect("id").to_string();
     let rec = record(&carrier_row(&id).payload, &s.keys.bio);
     let r = answer_now(&s.owner, &id, &approve_body(&rec));
@@ -600,7 +600,7 @@ fn an_approval_for_another_server_is_refused() {
 #[test]
 fn an_expired_answer_changes_nothing() {
     let s = setup();
-    let v = ask(&s.phone, &s.ws, "agents_hire").expect("asked");
+    let v = ask(&s.phone, &s.ws, "agents_hire").unwrap_or_else(|r| panic!("asked: {} {}", r.status, r.body));
     let id = v["id"].as_str().expect("id").to_string();
     let req = carrier_row(&id);
     let rec = record(&req.payload, &s.keys.bio);
@@ -620,7 +620,7 @@ fn an_expired_answer_changes_nothing() {
 #[test]
 fn the_critical_section_checks_the_role_again() {
     let s = setup();
-    let v = ask(&s.phone, &s.ws, "agents_hire").expect("asked");
+    let v = ask(&s.phone, &s.ws, "agents_hire").unwrap_or_else(|r| panic!("asked: {} {}", r.status, r.body));
     let id = v["id"].as_str().expect("id").to_string();
     let req = carrier_row(&id);
     let rec = record(&req.payload, &s.keys.bio);
@@ -632,7 +632,7 @@ fn the_critical_section_checks_the_role_again() {
         store::get_request(&conn, &id).expect("store").expect("row")
     };
     let now = k2_core::overlay::now_secs();
-    let v = answer::verify(&on, &req, rec.as_bytes(), &server().id, now).expect("verifies");
+    let v = answer::verify(&on, &req, rec.as_bytes(), &server().id, now).unwrap_or_else(|r| panic!("verifies: {} {}", r.status, r.body));
     cu::set_role(&s.owner, Role::Member).expect("demote");
     let who = k2_core::approve_requests::Answered { by: s.owner.clone(), via: "phone".into(), device: None };
     let r = answer::apply(&s.owner, &on, &req, &rec, &v, &who, now);

@@ -371,6 +371,17 @@ fn runs_param(given: Option<&str>) -> Result<usize, JobError> {
     }
 }
 
+/// `list?runs=` asks for at most this many runs per job.
+const LIST_RUNS_MAX: usize = 20;
+
+/// A job view whose `runs` holds exactly its `n` newest runs (`job_json`
+/// adds the list from 2 up, so it was asked for with at least 2).
+fn with_runs(mut v: Value, n: usize) -> Value {
+    let kept: Vec<Value> = v["runs"].as_array().cloned().unwrap_or_default().into_iter().take(n).collect();
+    v["runs"] = Value::Array(kept);
+    v
+}
+
 /// What the caller may do, for clients that hide what they can't use.
 fn powers(w: &Who, v: &mut Value) {
     v["canManage"] = Value::Bool(w.can_manage());
@@ -470,12 +481,22 @@ fn dispatch(path: &str, c: &VaultCaller, body: &[u8], params: &HashMap<String, S
             // A wake-when heartbeat's check is listed with its heartbeat,
             // not here (unless `checks=1`).
             let checks = matches!(p("checks"), Some("1" | "true"));
+            // `runs=N` (1–20): each job carries its N newest runs too, so
+            // Settings → Jobs builds its Recent runs from one request.
+            let runs = match p("runs").filter(|s| !s.trim().is_empty()) {
+                Some(r) => Some(runs_param(Some(r))?.min(LIST_RUNS_MAX)),
+                None => None,
+            };
             let (jobs, paused) = {
                 let conn = db.lock();
                 (store::list(&conn, ws.as_deref())?, store::paused(&conn)?)
             };
+            let view = |j: &Job| match runs {
+                Some(n) => with_runs(job_json(j, n.max(2)), n),
+                None => job_json(j, 1),
+            };
             let mut v = json!({
-                "jobs": jobs.iter().filter(|j| checks || !crate::jobs::is_paired_check(j)).map(|j| job_json(j, 1)).collect::<Vec<_>>(),
+                "jobs": jobs.iter().filter(|j| checks || !crate::jobs::is_paired_check(j)).map(view).collect::<Vec<_>>(),
                 "paused": paused.0,
                 "pausedBy": if paused.0 { Some(paused.1) } else { None },
                 "pausedAt": if paused.0 { paused.2 } else { None },
@@ -487,10 +508,7 @@ fn dispatch(path: &str, c: &VaultCaller, body: &[u8], params: &HashMap<String, S
             let ws = workspace(&w, p("workspace"))?;
             let runs = runs_param(p("runs"))?;
             let job = find(&ws, p("name"))?;
-            // `runs` is always a list here (job_json adds it from 2 up).
-            let mut v = job_json(&job, runs.max(2));
-            let kept: Vec<Value> = v["runs"].as_array().cloned().unwrap_or_default().into_iter().take(runs).collect();
-            v["runs"] = Value::Array(kept);
+            let mut v = with_runs(job_json(&job, runs.max(2)), runs);
             v["grants"] = Value::Array(job_grants(&job));
             let mut out = json!({ "job": v });
             powers(&w, &mut out);

@@ -1037,16 +1037,16 @@ mod tests {
     fn a_name_that_ends_a_wrapped_line_reads_the_next_line() {
         for (text, want) in [
             (
-                "records, then k2\n    hostmail domain check.",
-                "records, then xy\n    hostmail domain check.",
+                "records, then k2\n    msg the owner.",
+                "records, then xy\n    msg the owner.",
             ),
             (
-                "key (k2\nmigrate status shows it",
-                "key (xy\nmigrate status shows it",
+                "key (k2\nagent list shows it",
+                "key (xy\nagent list shows it",
             ),
             (
-                "key (k2  \n  study app-chat)",
-                "key (xy  \n  study app-chat)",
+                "key (k2  \n  help msg)",
+                "key (xy  \n  help msg)",
             ),
             ("and k2\n--help", "and xy\n--help"),
             ("or k2\n<noun>", "or xy\n<noun>"),
@@ -1055,10 +1055,10 @@ mod tests {
         }
         for text in [
             "mail host \u{2014} k2\n  box: K2's issuer",
-            "the k2\n\nhostmail",
+            "the k2\n\nmsg",
             "ends with k2",
-            "k2 x\nhostmail",
-            "the k2\nHostmail",
+            "k2 x\nmsg",
+            "the k2\nMsg",
         ] {
             assert_eq!(xy(text), text, "{text:?}");
         }

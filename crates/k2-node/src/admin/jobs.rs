@@ -1129,13 +1129,75 @@ pub fn own_uid_map(map: &str) -> bool {
     !lines.is_empty() && lines != [vec!["0", "0", "4294967295"]]
 }
 
+/// One look at a job unit's main process, for [`wait_own_userns`].
+#[derive(Debug)]
+pub enum MainNs<T> {
+    /// The unit has ended: its shim needs no limit.
+    Ended,
+    /// No main process yet (`MainPID=0`), or one whose namespace couldn't
+    /// be opened (it went): why. MainPID is read again.
+    NotYet(String),
+    /// The main process (this pid) is still in the machine's own user
+    /// namespace. systemd publishes MainPID at the fork (`Type=simple`),
+    /// and the child sets up `PrivateUsers=yes` only after the unit's
+    /// cgroup and mount namespace (systemd 255: `exec_invoke`, after
+    /// `apply_mount_namespace`), so for a moment it is root's. Nothing of
+    /// the job runs then: the shim isn't exec'd yet, and it waits for the
+    /// limit itself ([`crate::jobsec::wait_for_limit`]).
+    Host(u32),
+    /// The main process is in a user namespace other than the machine's
+    /// (what the look holds: the open namespace).
+    Own(T),
+}
+
+/// What [`wait_own_userns`] found.
+#[derive(Debug, PartialEq, Eq)]
+pub enum OwnNs<T> {
+    Ready(T),
+    Ended,
+}
+
+/// 0.46.19: wait until `look` sees the unit's main process in a user
+/// namespace of its own, or the unit end, looking every `poll` (each look
+/// reads MainPID again). Past `timeout` it fails, and the caller stops the
+/// unit: never a job without its limit. 0.46.18 refused at the first
+/// MainPID, which systemd publishes before the namespace exists.
+pub fn wait_own_userns<T>(unit: &str, timeout: Duration, poll: Duration, mut look: impl FnMut() -> Result<MainNs<T>, String>) -> Result<OwnNs<T>, String> {
+    let t0 = Instant::now();
+    loop {
+        let why = match look()? {
+            MainNs::Own(t) => return Ok(OwnNs::Ready(t)),
+            MainNs::Ended => return Ok(OwnNs::Ended),
+            MainNs::NotYet(why) => why,
+            MainNs::Host(pid) => format!("{unit}'s process {pid} is still in the machine's own user namespace; its limit is never set there"),
+        };
+        if t0.elapsed() > timeout {
+            return Err(format!("{why} (after {timeout:?})"));
+        }
+        std::thread::sleep(poll);
+    }
+}
+
+/// 0.46.19: whether a unit ended after it started, for
+/// [`set_job_userns_limit`]: a loaded unit whose start job hasn't run yet
+/// is `inactive` too (systemd answers D-Bus before it runs its job queue),
+/// and it hasn't ended. `inactive_exit` is its
+/// `InactiveExitTimestampMonotonic` (0, or unreadable: it never started).
+pub fn ended_after_start(s: &UnitStatus, inactive_exit: &str) -> bool {
+    if !s.loaded || s.active_state == "failed" {
+        return true;
+    }
+    s.ended() && inactive_exit.trim().parse::<u64>().is_ok_and(|t| t > 0)
+}
+
 /// 0.46.18: set `max_user_namespaces` to 0 in a job unit's own user
 /// namespace (`PrivateUsers=yes`), as root, right after the unit starts;
 /// the shim waits for it before it runs anything. Only that namespace:
 /// the unit's main process must be in the unit's cgroup and in a user
 /// namespace other than root's own, or nothing is written (the machine's
 /// sysctl is never touched: rootless Podman for Apps and the sandbox need
-/// it). A unit whose shim already ended needs nothing.
+/// it). A unit whose shim already ended needs nothing. 0.46.19: it waits
+/// for that namespace ([`wait_own_userns`]).
 #[cfg(not(target_os = "linux"))]
 pub fn set_job_userns_limit(_unit: &str, _timeout: Duration) -> Result<(), String> {
     Err("user namespaces are Linux's".into())
@@ -1147,43 +1209,35 @@ pub fn set_job_userns_limit(unit: &str, timeout: Duration) -> Result<(), String>
     use std::os::fd::{AsRawFd, FromRawFd};
     use std::os::unix::fs::MetadataExt;
     use std::os::unix::process::CommandExt;
-    let t0 = Instant::now();
-    let pid: u32 = loop {
-        let text = systemctl(&["show", "--property=MainPID", unit])?;
-        let pid = text.lines().find_map(|l| l.strip_prefix("MainPID=")).and_then(|v| v.trim().parse::<u32>().ok()).unwrap_or(0);
-        if pid > 0 {
-            break pid;
-        }
-        if unit_status(unit).is_ok_and(|s| s.ended()) {
-            return Ok(());
-        }
-        if t0.elapsed() > timeout {
-            return Err(format!("{unit} has no main process after {}s", timeout.as_secs()));
-        }
-        std::thread::sleep(Duration::from_millis(10));
-    };
-    let ns_path = format!("/proc/{pid}/ns/user");
-    let c_ns = std::ffi::CString::new(ns_path.clone()).map_err(|e| e.to_string())?;
-    // SAFETY: open(2) on a NUL-terminated path; the fd is owned below.
-    let raw = unsafe { libc::open(c_ns.as_ptr(), libc::O_RDONLY | libc::O_CLOEXEC) };
-    if raw < 0 {
-        let e = std::io::Error::last_os_error();
-        if unit_status(unit).is_ok_and(|s| s.ended()) {
-            return Ok(());
-        }
-        return Err(format!("open {ns_path}: {e}"));
-    }
-    // SAFETY: a fresh fd from open(2), owned from here on. Held open, it
-    // names that process's namespace even if the pid goes; the checks
-    // below prove the process was the unit's and the namespace isn't
-    // root's own.
-    let ns = std::fs::File::from(unsafe { std::os::fd::OwnedFd::from_raw_fd(raw) });
-    let ns_ino = ns.metadata().map_err(|e| format!("stat {ns_path}: {e}"))?.ino();
     let own_ino = std::fs::metadata("/proc/self/ns/user").map_err(|e| format!("stat /proc/self/ns/user: {e}"))?.ino();
     let init_ino = std::fs::metadata("/proc/1/ns/user").map_err(|e| format!("stat /proc/1/ns/user: {e}"))?.ino();
-    if ns_ino == own_ino || ns_ino == init_ino {
-        return Err(format!("{unit}'s process {pid} is in the machine's own user namespace; its limit is never set there"));
-    }
+    let ended = || unit_status(unit).is_ok_and(|s| ended_after_start(&s, &systemctl(&["show", "--property=InactiveExitTimestampMonotonic", "--value", unit]).unwrap_or_default()));
+    let look =|| -> Result<MainNs<(u32, std::fs::File)>, String> {
+        let text = systemctl(&["show", "--property=MainPID", unit])?;
+        let pid = text.lines().find_map(|l| l.strip_prefix("MainPID=")).and_then(|v| v.trim().parse::<u32>().ok()).unwrap_or(0);
+        if pid == 0 {
+            return Ok(if ended() { MainNs::Ended } else { MainNs::NotYet(format!("{unit} has no main process")) });
+        }
+        let ns_path = format!("/proc/{pid}/ns/user");
+        let c_ns = std::ffi::CString::new(ns_path.clone()).map_err(|e| e.to_string())?;
+        // SAFETY: open(2) on a NUL-terminated path; the fd is owned below.
+        let raw = unsafe { libc::open(c_ns.as_ptr(), libc::O_RDONLY | libc::O_CLOEXEC) };
+        if raw < 0 {
+            let e = std::io::Error::last_os_error();
+            return Ok(if ended() { MainNs::Ended } else { MainNs::NotYet(format!("open {ns_path}: {e}")) });
+        }
+        // SAFETY: a fresh fd from open(2), owned from here on. Held open, it
+        // names that process's namespace even if the pid goes; the checks
+        // below prove the process was the unit's and the namespace isn't
+        // root's own.
+        let ns = std::fs::File::from(unsafe { std::os::fd::OwnedFd::from_raw_fd(raw) });
+        let ns_ino = ns.metadata().map_err(|e| format!("stat {ns_path}: {e}"))?.ino();
+        Ok(if ns_ino == own_ino || ns_ino == init_ino { MainNs::Host(pid) } else { MainNs::Own((pid, ns)) })
+    };
+    let (pid, ns) = match wait_own_userns(unit, timeout, Duration::from_millis(10), look)? {
+        OwnNs::Ended => return Ok(()),
+        OwnNs::Ready(x) => x,
+    };
     let cg = std::fs::read_to_string(format!("/proc/{pid}/cgroup")).map_err(|e| format!("read /proc/{pid}/cgroup: {e}"))?;
     if !cg.lines().any(|l| l.ends_with(&format!("/{unit}"))) {
         return Err(format!("process {pid} isn't {unit}'s any more"));
@@ -2571,6 +2625,62 @@ mod tests {
         assert!(TENANT_TOOLS.contains(&"unshare"));
     }
 
+    /// 0.46.19 (job 8e7a4e88 on a 0.46.18 node): systemd publishes MainPID
+    /// at the fork, before `PrivateUsers=yes` exists, so the first looks
+    /// see the machine's namespace. Root waits through them (reading
+    /// MainPID again each time) until the namespace is the job's own, or
+    /// the unit ends; a namespace that never comes fails closed.
+    #[test]
+    fn root_waits_for_the_jobs_own_namespace_and_fails_closed() {
+        use std::collections::VecDeque;
+        let poll = Duration::from_millis(1);
+        let run = |looks: Vec<MainNs<u32>>, timeout: Duration| {
+            let mut q: VecDeque<MainNs<u32>> = looks.into();
+            let mut n = 0;
+            let r = wait_own_userns("k2job-t-g1.service", timeout, poll, || {
+                n += 1;
+                Ok(q.pop_front().unwrap_or(MainNs::Host(42)))
+            });
+            (r, n)
+        };
+        // No MainPID yet, then the machine's namespace twice, then its own.
+        let (r, n) = run(vec![MainNs::NotYet("no main process".into()), MainNs::Host(42), MainNs::Host(42), MainNs::Own(7)], Duration::from_secs(5));
+        assert_eq!(r, Ok(OwnNs::Ready(7)));
+        assert_eq!(n, 4, "every look until its own namespace");
+        // A main process that went (another pid next look), then its own.
+        let (r, _) = run(vec![MainNs::Host(41), MainNs::NotYet("open /proc/41/ns/user: ENOENT".into()), MainNs::Own(9)], Duration::from_secs(5));
+        assert_eq!(r, Ok(OwnNs::Ready(9)));
+        // The unit ended first: nothing to set.
+        let (r, _) = run(vec![MainNs::Host(42), MainNs::Ended], Duration::from_secs(5));
+        assert_eq!(r, Ok(OwnNs::Ended));
+        // The machine's namespace forever: an error, never a pass.
+        let (r, n) = run(vec![], Duration::from_millis(30));
+        let e = r.unwrap_err();
+        assert!(e.contains("process 42 is still in the machine's own user namespace") && e.contains("30ms"), "{e}");
+        assert!(n > 1, "it kept looking: {n}");
+        // No main process forever: the same.
+        let (r, _) = run((0..10_000).map(|_| MainNs::NotYet("k2job-t-g1.service has no main process".into())).collect(), Duration::from_millis(30));
+        assert!(r.unwrap_err().contains("has no main process"));
+        // A look that fails (systemctl itself) stops at once.
+        let e = wait_own_userns::<u32>("u", Duration::from_secs(5), poll, || Err("systemctl: gone".into())).unwrap_err();
+        assert_eq!(e, "systemctl: gone");
+        // "Ended" only after a start: a loaded unit whose start job hasn't
+        // run yet is inactive too, and root keeps waiting for it.
+        let queued = parse_show("LoadState=loaded\nActiveState=inactive\nSubState=dead\nResult=success\nExecMainCode=0\nExecMainStatus=0\n");
+        assert!(queued.ended(), "what UnitStatus::ended alone says");
+        assert!(!ended_after_start(&queued, "0\n"));
+        assert!(!ended_after_start(&queued, ""), "unreadable: not started");
+        assert!(ended_after_start(&queued, "123456789\n"), "inactive again after it ran");
+        let exited = parse_show("LoadState=loaded\nActiveState=active\nSubState=exited\nResult=success\nExecMainCode=1\nExecMainStatus=0\n");
+        assert!(ended_after_start(&exited, "123456789"));
+        let running = parse_show("LoadState=loaded\nActiveState=active\nSubState=running\nResult=success\nExecMainCode=0\nExecMainStatus=0\n");
+        assert!(!ended_after_start(&running, "123456789"));
+        let failed = parse_show("LoadState=loaded\nActiveState=failed\nSubState=failed\nResult=exit-code\nExecMainCode=1\nExecMainStatus=3\n");
+        assert!(ended_after_start(&failed, "0"));
+        let gone = parse_show("LoadState=not-found\nActiveState=inactive\nSubState=dead\nResult=success\nExecMainCode=0\nExecMainStatus=0\n");
+        assert!(ended_after_start(&gone, ""));
+    }
+
     /// 0.46.18 `--userns` (the owner's slot only): no namespace rules, no
     /// namespace of its own, the shim told so; the denylist and
     /// `LockPersonality` stay. Without systemd ≥ 247 the denylist has no
@@ -2615,6 +2725,7 @@ mod tests {
         let t = systemd_run_argv(&team);
         assert!(t.iter().any(|x| x == TEAM_RESTRICT_NAMESPACES) && !t.iter().any(|x| x == RESTRICT_USER_NAMESPACES), "{t:?}");
         assert!(t.iter().any(|x| x == "--setenv=K2_JOB_USERNS=deny-limit"), "{t:?}");
+        assert!(t.iter().any(|x| x == "PrivateUsers=yes") && plain.iter().any(|x| x == "PrivateUsers=yes"), "team and own jobs: a namespace of their own");
         let tf: Vec<&String> = t.iter().filter(|x| x.starts_with("SystemCallFilter=")).collect();
         let pf: Vec<&String> = plain.iter().filter(|x| x.starts_with("SystemCallFilter=")).collect();
         assert_eq!(tf, pf, "the same denylist for team and own jobs");

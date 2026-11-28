@@ -957,3 +957,135 @@ CONTAINERS_CONF="$PWD/keyring-off.conf" $P run --rm --network=none --cgroups=dis
     drop(n);
 }
 
+/// 0.46.19 (job 8e7a4e88: a 0.46.18 node refused its own jobs). In real
+/// units with `PrivateUsers=yes` and the job template's mount sandbox, run
+/// by the real `job-exec` shim told `deny-limit`:
+/// - the gate: the payload (it writes the limit it sees to a marker) hasn't
+///   started 2 s in, while nobody has set the limit; root's set lets it
+///   start, and it sees 0;
+/// - root's wait: systemd publishes MainPID at the fork, before the
+///   namespace exists, so root, asked at once after each start, must wait
+///   for the job's own namespace (0.46.18 refused here);
+/// - fail closed: a unit without a namespace of its own never gets a limit
+///   (an error, nothing written), and its payload never runs.
+#[test]
+#[ignore = "root + systemd: run on a Linux box with --ignored"]
+fn a_jobs_payload_waits_for_its_limit_and_root_waits_for_its_namespace() {
+    use k2_node::admin::jobs::set_job_userns_limit;
+    use k2_node::jobsec::{ENV_USERNS, MAX_USER_NAMESPACES, USERNS_DENY_LIMIT};
+    use std::time::{Duration, Instant};
+
+    struct Gate {
+        base: PathBuf,
+        bin: PathBuf,
+        id: String,
+        units: Vec<String>,
+    }
+    impl Drop for Gate {
+        fn drop(&mut self) {
+            for u in &self.units {
+                let _ = std::process::Command::new("systemctl").args(["stop", u]).status();
+            }
+            let _ = std::fs::remove_dir_all(&self.base);
+        }
+    }
+    impl Gate {
+        /// A unit like a job's, started without waiting: (unit, marker).
+        fn start(&mut self, n: &str, private_users: bool) -> (String, PathBuf) {
+            let dir = self.base.join(n);
+            std::fs::create_dir_all(&dir).unwrap();
+            let marker = dir.join("ran");
+            let spec = k2_node::wall::ExecSpec {
+                argv: vec!["/bin/sh".into(), "-c".into(), format!("cat {MAX_USER_NAMESPACES} > {0}.tmp && mv {0}.tmp {0}", marker.display())],
+                env: vec![("PATH".into(), "/usr/bin:/bin".into())],
+                cwd: dir.clone(),
+                stdin_env: false,
+                rc_file: None,
+            };
+            let spec_path = k2_node::wall::write_exec_spec(&dir, &spec).unwrap();
+            let unit = format!("k2job-e2e-gate-{}-{n}.service", self.id);
+            let mut a: Vec<String> = vec![format!("--unit={unit}"), "--quiet".into(), "--no-block".into(), "--collect".into(), format!("--setenv={ENV_USERNS}={USERNS_DENY_LIMIT}")];
+            let mut props: Vec<String> = [
+                "NoNewPrivileges=yes",
+                "ProtectSystem=strict",
+                "ProtectHome=yes",
+                "PrivateDevices=yes",
+                "ProtectKernelTunables=yes",
+                "ProtectControlGroups=yes",
+                "TemporaryFileSystem=/dev/shm:mode=1777",
+                "PrivateNetwork=yes",
+                "RuntimeMaxSec=60",
+            ]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+            props.push(format!("ReadWritePaths={}", self.base.display()));
+            if private_users {
+                props.push("PrivateUsers=yes".into());
+            }
+            for p in props {
+                a.push("-p".into());
+                a.push(p);
+            }
+            a.extend(["--".into(), self.bin.display().to_string(), "job-exec".into(), spec_path.display().to_string()]);
+            let st = std::process::Command::new("systemd-run").args(&a).status().unwrap();
+            assert!(st.success(), "systemd-run {a:?}");
+            self.units.push(unit.clone());
+            (unit, marker)
+        }
+    }
+    fn seen(marker: &Path, within: Duration) -> String {
+        let t0 = Instant::now();
+        loop {
+            if let Ok(v) = std::fs::read_to_string(marker) {
+                return v.trim().to_string();
+            }
+            assert!(t0.elapsed() < within, "the payload didn't run within {within:?} ({})", marker.display());
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+    fn active(unit: &str) -> String {
+        let o = std::process::Command::new("systemctl").args(["is-active", unit]).output().unwrap();
+        String::from_utf8_lossy(&o.stdout).trim().to_string()
+    }
+
+    assert_eq!(unsafe { libc::geteuid() }, 0, "the Linux wall tests run as root (cargo test … -- --ignored)");
+    let machine = std::fs::read_to_string(MAX_USER_NAMESPACES).unwrap();
+    assert_ne!(machine.trim(), "0", "this box allows user namespaces (the control)");
+    let id = k2_node_proto::crypto::random_id().unwrap()[..8].to_string();
+    let base = PathBuf::from(format!("/var/lib/k2-nodesec-test-gate-{id}"));
+    std::fs::create_dir_all(base.join("bin")).unwrap();
+    std::fs::set_permissions(&base, std::fs::Permissions::from_mode(0o755)).unwrap();
+    // The binary where the unit sees it (ProtectHome hides a target dir in a home).
+    let bin = base.join("bin/k2-node");
+    std::fs::copy(node_bin(), &bin).unwrap();
+    std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let mut g = Gate { base, bin, id, units: vec![] };
+
+    // The gate: no limit, no payload.
+    let (u, marker) = g.start("gate", true);
+    std::thread::sleep(Duration::from_secs(2));
+    assert!(!marker.exists(), "the payload ran before root set its limit");
+    assert_eq!(active(&u), "active", "the shim is still waiting for the limit");
+    set_job_userns_limit(&u, Duration::from_secs(15)).expect("root sets the waiting unit's limit");
+    assert_eq!(seen(&marker, Duration::from_secs(10)), "0", "the payload runs once its own limit is 0");
+
+    // Root's wait: asked right after each start, as the executor asks.
+    for n in 0..20 {
+        let (u, marker) = g.start(&format!("r{n}"), true);
+        set_job_userns_limit(&u, Duration::from_secs(15)).unwrap_or_else(|e| panic!("start {n}: {e}"));
+        assert_eq!(seen(&marker, Duration::from_secs(10)), "0", "start {n}");
+    }
+
+    // Fail closed: no namespace of its own, no limit, no payload.
+    let (u, marker) = g.start("closed", false);
+    let e = set_job_userns_limit(&u, Duration::from_secs(3)).expect_err("never a limit in the machine's namespace");
+    assert!(e.contains("machine's own user namespace"), "{e}");
+    std::thread::sleep(Duration::from_secs(1));
+    assert!(!marker.exists(), "nothing ran");
+    let _ = std::process::Command::new("systemctl").args(["stop", &u]).status();
+    assert!(!marker.exists(), "nothing ran");
+    assert_eq!(std::fs::read_to_string(MAX_USER_NAMESPACES).unwrap(), machine, "the machine's limit never changes");
+    drop(g);
+}
+

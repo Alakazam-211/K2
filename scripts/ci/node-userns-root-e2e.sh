@@ -156,6 +156,9 @@ if [ "$rc" = 0 ]; then
     # The shim tests (default and the ones that need a plain box).
     run "$R/job_userns_linux" --include-ignored
     run "$R/job_wall_linux" --ignored --exact a_job_makes_no_user_namespace_unless_userns_and_its_limit_is_its_own
+    # 0.46.19: the payload waits for its limit; root waits for the job's
+    # own namespace (systemd publishes MainPID before it exists).
+    run "$R/job_wall_linux" --ignored --exact a_jobs_payload_waits_for_its_limit_and_root_waits_for_its_namespace
     run "$R/tenant_wall_linux" --ignored --exact userns_and_the_denylist_are_walled_for_team_own_and_owner_jobs
     # --userns end to end: rootless Podman (as it comes, and keyring = false)
     # and Chromium's namespace sandbox, in a real unit.

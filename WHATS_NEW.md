@@ -64,6 +64,9 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 - Dedicated servers: run the dedicated bootstrap again after updating; it now writes /etc/k2-vmm-worker.toml.
 - Dedicated servers: the dedicated bootstrap stops unless fs.protected_hardlinks and fs.protected_symlinks are 1, and says how to set them.
 
+### Compute
+- Compute nodes: a node on 0.46.18 can start Linux jobs again (it no longer refuses one that starts a moment slowly).
+
 ## 0.46.18 — Supabase-compatible Apps, files in Home chats, and call recording
 
 ### Desktop app

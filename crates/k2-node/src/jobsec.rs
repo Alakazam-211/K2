@@ -538,10 +538,18 @@ pub fn shim_wall() -> Result<(), String> {
 }
 
 /// Wait until this process's user namespace allows no user namespaces.
+/// This is the gate: the shim runs nothing of the job until it returns
+/// `Ok` (a new user namespace's limit starts at the kernel's maximum, so
+/// only root's write makes it 0).
 pub fn wait_for_limit(timeout: std::time::Duration) -> Result<(), String> {
+    wait_for_limit_at(std::path::Path::new(MAX_USER_NAMESPACES), timeout)
+}
+
+/// [`wait_for_limit`] on a given file (tests).
+pub fn wait_for_limit_at(path: &std::path::Path, timeout: std::time::Duration) -> Result<(), String> {
     let t0 = std::time::Instant::now();
     loop {
-        let v = std::fs::read_to_string(MAX_USER_NAMESPACES).map_err(|e| format!("read {MAX_USER_NAMESPACES}: {e}"))?;
+        let v = std::fs::read_to_string(path).map_err(|e| format!("read {}: {e}", path.display()))?;
         if v.trim() == "0" {
             return Ok(());
         }
@@ -837,6 +845,41 @@ mod tests {
         let old = unit_props(false, false);
         assert!(old[0].starts_with("SystemCallFilter=~bpf perf_event_open"), "{old:?}");
         assert!(!old[0].contains(':'), "{old:?}");
+    }
+
+    /// 0.46.19, the gate: while root hasn't set the job's limit (it can
+    /// take a moment: root waits for systemd's `PrivateUsers=yes`), what
+    /// runs after the wait (here: a marker file, the job's stand-in) hasn't
+    /// started; root's 0 lets it start; a limit that never comes runs
+    /// nothing.
+    #[test]
+    fn nothing_runs_until_root_sets_the_limit() {
+        let d = std::env::temp_dir().join(format!("k2-limit-gate-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let limit = d.join("max_user_namespaces");
+        let marker = d.join("payload-ran");
+        // A new namespace's limit: the kernel's maximum.
+        std::fs::write(&limit, "2147483647\n").unwrap();
+        let (l, m) = (limit.clone(), marker.clone());
+        let shim = std::thread::spawn(move || {
+            wait_for_limit_at(&l, std::time::Duration::from_secs(20))?;
+            std::fs::write(&m, "ran").map_err(|e| e.to_string())
+        });
+        std::thread::sleep(std::time::Duration::from_millis(400));
+        assert!(!marker.exists(), "the job started before root set its limit");
+        assert!(!shim.is_finished(), "the shim stopped waiting before root set the limit");
+        std::fs::write(&limit, "0\n").unwrap();
+        assert_eq!(shim.join().unwrap(), Ok(()));
+        assert!(marker.exists(), "the job starts once the limit is 0");
+        // Never set: an error after the wait, and nothing ran.
+        std::fs::remove_file(&marker).unwrap();
+        std::fs::write(&limit, "2147483647\n").unwrap();
+        let r = wait_for_limit_at(&limit, std::time::Duration::from_millis(100)).and_then(|()| std::fs::write(&marker, "ran").map_err(|e| e.to_string()));
+        let e = r.unwrap_err();
+        assert!(e.contains("still allows 2147483647"), "{e}");
+        assert!(!marker.exists(), "nothing ran");
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

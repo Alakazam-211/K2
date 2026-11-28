@@ -452,34 +452,101 @@ fn powers(w: &Who, v: &mut Value) {
 /// The Thread line for an add / edit / removal (Q14), plus an Access
 /// Audit row (Settings → Logs) that is written even when the workspace has
 /// no pinned Thread yet.
-fn note(job: &Job, w: &Who, verb: &str) -> bool {
+/// What became of a change's Thread line: `posted` (or not: no Thread),
+/// or `grouped` into the same actor's open group for this job
+/// (`note_group`). Every change keeps its own Access Audit row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Line {
+    Posted(bool),
+    Grouped,
+}
+
+impl Line {
+    fn posted(self) -> bool {
+        matches!(self, Line::Posted(true))
+    }
+    fn word(self) -> &'static str {
+        match self {
+            Line::Posted(_) => "posted",
+            Line::Grouped => "grouped",
+        }
+    }
+}
+
+/// The add / edit / removal line. `at_once`: an edit that asks for the
+/// job's secrets again (posted, never grouped). A removal always posts.
+fn note(job: &Job, w: &Who, verb: &str, at_once: bool) -> Line {
     crate::vault::auth_audit(
         &format!("job-{verb}"),
         w.stamp(),
         &format!("ok {}/{} {}", crate::vault::workspace_label(&job.workspace_id), job.name, job.schedule.describe()),
         "-",
     );
-    let Some(path) = crate::vault::workspace_path(&job.workspace_id) else { return false };
+    if verb == "removed" {
+        // The job's open groups say what they folded first.
+        for g in super::note_group::close_job(&job.id) {
+            super::note_group::summary_for(&g, job);
+        }
+    } else if super::note_group::decide(&job.workspace_id, &job.id, w.stamp(), &w.label(), at_once) == super::note_group::Decision::Folded {
+        return Line::Grouped;
+    }
+    let Some(path) = crate::vault::workspace_path(&job.workspace_id) else { return Line::Posted(false) };
+    // The sentence about secrets only when the job has any.
+    let secrets = if job_grants(job).is_empty() {
+        String::new()
+    } else {
+        format!(" It runs unattended with only the secrets granted to job:{}.", job.name)
+    };
     let body = match verb {
         "removed" => format!("{PRODUCT_NAME}: job **{}** removed by {}.", job.name, w.label()),
         _ => format!(
-            "{PRODUCT_NAME}: job **{}** {verb} by {}: {}, runs `{}` (timeout {}). It runs unattended with only the secrets granted to job:{}. `{CLI_NAME} job disable {}` stops it.",
+            "{PRODUCT_NAME}: job **{}** {verb} by {}: {}, runs `{}` (timeout {}).{secrets} `{CLI_NAME} job disable {}` stops it.",
             job.name,
             w.label(),
             job.schedule.describe(),
             argv_line(&job.argv),
             store::human_secs(job.timeout_secs),
-            job.name,
             job.name
         ),
     };
     match crate::overlay_routes::post_workspace_note(&path, &body, "k2-job", k2_core::overlay::SystemNotice::info(&format!("job.{verb}"))) {
-        Ok(()) => true,
+        Ok(()) => Line::Posted(true),
         Err(e) => {
             k2_core::log_debug!("[jobs] Thread note for {}: {e}", job.name);
-            false
+            Line::Posted(false)
         }
     }
+}
+
+/// A secret shared with a job: one line at once (never grouped), and its
+/// Access Audit row.
+pub(crate) fn grant_note(consumer: &Consumer, secret: &str, delivery: &str, actor: &Actor) -> bool {
+    let Some((ws, job_id)) = consumer.id.split_once('/') else { return false };
+    let job = {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        store::get(&conn, job_id).ok().flatten()
+    };
+    let Some(job) = job else { return false };
+    crate::vault::auth_audit("job-grant", &actor.stamp(), &format!("ok {}/{} {secret} as {delivery}", crate::vault::workspace_label(ws), job.name), "-");
+    let who = match actor {
+        Actor::Agent(_) => "this workspace's agent".to_string(),
+        Actor::Owner => "the owner".to_string(),
+        other => other.stamp(),
+    };
+    let Some(path) = crate::vault::workspace_path(ws) else { return false };
+    let body = format!("{PRODUCT_NAME}: secret {secret} shared with job **{}** ({delivery}) by {who}.", job.name);
+    crate::overlay_routes::post_workspace_note(&path, &body, "k2-job", k2_core::overlay::SystemNotice::info("job.granted")).is_ok()
+}
+
+/// The person's line when an edit's secrets wait for their confirm (it is
+/// in the Access Audit too).
+pub(crate) fn held_note(job: &Job, held: &[super::confirm_again::Held]) -> bool {
+    let names: Vec<&str> = held.iter().map(|h| h.secret.as_str()).collect();
+    crate::vault::auth_audit("job-grants-held", "jobs", &format!("ok {}/{} {}", crate::vault::workspace_label(&job.workspace_id), job.name, names.join(",")), "-");
+    let Some(path) = crate::vault::workspace_path(&job.workspace_id) else { return false };
+    let body = format!("{PRODUCT_NAME}: job **{}**: {}", job.name, super::confirm_again::sentence(&job.name, held));
+    crate::overlay_routes::post_workspace_note(&path, &body, "k2-job", k2_core::overlay::SystemNotice::info("job.grants_held")).is_ok()
 }
 
 // ── handlers ────────────────────────────────────────────────────────
@@ -619,9 +686,9 @@ fn dispatch(path: &str, c: &VaultCaller, body: &[u8], params: &HashMap<String, S
                     now,
                 )?
             };
-            let noted = note(&job, &w, "added");
+            let line = note(&job, &w, "added", false);
             super::events::changed(&job.workspace_id);
-            Ok(json!({ "ok": true, "job": job_json(&job, 1), "threadNote": noted }))
+            Ok(json!({ "ok": true, "job": job_json(&job, 1), "threadNote": line.posted(), "threadLine": line.word() }))
         }
         EDIT => {
             let b = parse_body(body)?;
@@ -635,14 +702,24 @@ fn dispatch(path: &str, c: &VaultCaller, body: &[u8], params: &HashMap<String, S
             if let Some(cwd) = &b.cwd {
                 check_cwd(&ws, cwd)?;
             }
+            let before = job.clone();
             let e = JobEdit { schedule: schedule_of(&b)?, argv: b.argv.clone().filter(|a| !a.is_empty()), cwd: b.cwd.clone(), timeout_secs: timeout };
             let job = {
                 let conn = db.lock();
                 store::edit(&conn, &job.id, e, w.stamp(), now)?
             };
-            let noted = note(&job, &w, "changed");
+            // What it runs changed: its secrets wait for a person's confirm.
+            let held = if super::confirm_again::runs_changed(&before, &job) { super::confirm_again::hold(&job) } else { vec![] };
+            let line = note(&job, &w, "changed", !held.is_empty());
+            if !held.is_empty() {
+                held_note(&job, &held);
+            }
             super::events::changed(&job.workspace_id);
-            Ok(json!({ "ok": true, "job": job_json(&job, 1), "threadNote": noted }))
+            let mut v = json!({ "ok": true, "job": job_json(&job, 1), "threadNote": line.posted(), "threadLine": line.word() });
+            if !held.is_empty() {
+                v["grantsSuspended"] = super::confirm_again::json(&job.name, &held);
+            }
+            Ok(v)
         }
         RUN => {
             let b = parse_body(body)?;
@@ -691,9 +768,10 @@ fn dispatch(path: &str, c: &VaultCaller, body: &[u8], params: &HashMap<String, S
                 let _ = std::fs::remove_file(l);
             }
             let revoked = revoke_job_grants(&job);
-            let noted = note(&job, &w, "removed");
+            super::confirm_again::forget(&job.id);
+            let line = note(&job, &w, "removed", true);
             super::events::changed(&job.workspace_id);
-            Ok(json!({ "ok": true, "removed": job.name, "killedRun": killed, "grantsRevoked": revoked, "threadNote": noted }))
+            Ok(json!({ "ok": true, "removed": job.name, "killedRun": killed, "grantsRevoked": revoked, "threadNote": line.posted(), "threadLine": line.word() }))
         }
         PAUSE | RESUME => {
             let b = parse_body(body)?;

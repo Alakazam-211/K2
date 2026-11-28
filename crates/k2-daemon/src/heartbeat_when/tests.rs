@@ -504,3 +504,57 @@ fn checks_that_fire_each_other_stop_at_the_wake_budget() {
     assert_eq!(lines.iter().filter(|o| o.ends_with(" b")).count(), 1, "one line for b, though it was refused twice: {lines:?}");
     assert_eq!(lines.iter().filter(|o| o.ends_with(" a")).count(), 1, "{lines:?}");
 }
+
+/// A rename changes the name only: one that also carries what runs (the
+/// check's command, its folder) or a schedule is refused, and nothing moves.
+#[test]
+fn a_rename_that_also_changes_what_runs_is_refused() {
+    let (path, id) = workspace("rename-only");
+    add(&path, &[]);
+    for (k, v) in [("when", "rm -rf ."), ("whenFile", "scripts/x.sh"), ("cwd", "scripts"), ("checkEvery", "1m"), ("frequency", "daily")] {
+        let (s, out) = body(intercept("/cli/heartbeat/rename", &path, &params(&[("from", "n"), ("to", "m"), (k, v)])).expect("ours"));
+        assert_eq!((s.as_str(), out["error"]["code"].as_str()), ("400 Bad Request", Some("usage")), "{k}: {out}");
+    }
+    assert!(row(&id, "n").is_some() && row(&id, "m").is_none(), "not renamed");
+    assert_eq!(job(&id, "n.when").expect("job").argv, vec!["sh".to_string(), "-c".into(), "exit 1".into()], "the command is as it was");
+    let (s, out) = body(intercept("/cli/heartbeat/rename", &path, &params(&[("from", "n"), ("to", "m")])).expect("ours"));
+    assert_eq!(s, "200 OK", "a name-only rename works: {out}");
+}
+
+/// The check's edit is a job edit: a new command asks for the check's
+/// secrets again, a schedule edit keeps them.
+#[test]
+fn a_check_edit_that_changes_what_runs_asks_for_its_secrets_again() {
+    use k2_vault::{Actor, Consumer, Delivery, GrantRequest, Kind, Namespace, PutRequest, Scope, SecretBytes, SecretStore};
+    let _env = k2_core::test_env::lock();
+    let v = crate::vault::ensure_test_vault();
+    let (path, id) = workspace("check-edit-grants");
+    add(&path, &[]);
+    let j = job(&id, "n.when").expect("job");
+    let mut put = PutRequest::new(Namespace::User, Scope::workspace(id.clone()), "WW_TOKEN", Kind::Password);
+    put.default_delivery = Some(Delivery::Env);
+    v.put(put, SecretBytes::from_slice(b"k2test-ww-token-81f2"), &Actor::Owner).expect("put");
+    v.grant(
+        GrantRequest {
+            selector: k2_vault::Selector::user(Scope::workspace(id.clone()), "WW_TOKEN"),
+            consumer: Consumer::job(&id, &j.id),
+            delivery: Delivery::Env,
+            env_name: None,
+            file_name: None,
+            hosts_narrowed: None,
+            expires_at: None,
+            version: None,
+        },
+        &Actor::Owner,
+    )
+    .expect("grant");
+    let (s, out) = body(intercept("/cli/heartbeat/edit", &path, &params(&[("name", "n"), ("checkEvery", "1h")])).expect("ours"));
+    assert_eq!(s, "200 OK", "{out}");
+    assert_eq!(out["grantsSuspended"], serde_json::json!([]), "a schedule edit keeps the secret: {out}");
+    assert_eq!(crate::jobs::routes::job_grants(&j).len(), 1);
+    let (s, out) = body(intercept("/cli/heartbeat/edit", &path, &params(&[("name", "n"), ("when", "exit 0")])).expect("ours"));
+    assert_eq!(s, "200 OK", "{out}");
+    assert_eq!(out["grantsSuspended"][0]["secret"], "WW_TOKEN", "{out}");
+    assert!(crate::jobs::routes::job_grants(&j).is_empty(), "the share is off the job until a person confirms it");
+    assert!(out["text"].as_array().expect("text").iter().any(|l| l.as_str().is_some_and(|l| l.contains("confirm them again"))), "{out}");
+}

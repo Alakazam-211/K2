@@ -1863,6 +1863,40 @@ fn grant(vault: &LocalVault, c: &VaultCaller, body: &[u8]) -> Result<Value, Vaul
         }
     }
     let delivery = grant_delivery(&b, || Ok(vault.meta(&sel, &c.actor)?.default_delivery))?;
+    // A job whose run changed since this secret was shared with it waits
+    // for a person to confirm the share again (`jobs::confirm_again`): the
+    // owner token confirms as for a readable share, a person's login shares
+    // it as any share. An agent may share back only its own session's
+    // secret that no person gave and that it can read right now (it can
+    // already read it); any other (a person's, a workspace's, a server's,
+    // one it can't read any more) is refused.
+    let held_job = if consumer.kind == ConsumerKind::Job {
+        let job_id = consumer.id.split_once('/').map(|x| x.1).unwrap_or("").to_string();
+        let sid = vault.meta(&sel, &c.actor)?.id;
+        crate::jobs::confirm_again::is_held(&job_id, &sid).then_some((job_id, sid))
+    } else {
+        None
+    };
+    let agents_own = |a: &k2_vault::AgentActor| -> bool {
+        match vault.meta(&sel, &c.actor) {
+            Ok(m) => {
+                !m.human_given
+                    && m.status == k2_vault::SecretStatus::Active
+                    && m.scope.kind == ScopeKind::Session
+                    && a.session_id.as_deref() == Some(m.scope.id.as_str())
+            }
+            Err(_) => false,
+        }
+    };
+    if held_job.is_some() && c.actor.agent().is_some_and(|a| !agents_own(a)) {
+        return Err(err(
+            "vault_confirm_required",
+            403,
+            format!(
+                "what this job runs changed since the secret was shared with it, so a person confirms the share again: they run {CLI_NAME} vault grant from their own terminal, or share it in Settings → Vault. Agents: don't retry; tell your owner."
+            ),
+        ));
+    }
     if consumer.kind == ConsumerKind::Session && c.actor.agent().is_some_and(|a| a.vault_manage) {
         let scope = vault.meta(&sel, &c.actor)?.scope.kind;
         session_self_grant(&c.actor, scope, session_workspace(&consumer.id))?;
@@ -1872,9 +1906,9 @@ fn grant(vault: &LocalVault, c: &VaultCaller, body: &[u8]) -> Result<Value, Vaul
     if consumer.kind == ConsumerKind::Session && vault.may_grant(&sel, &consumer, delivery, &c.actor) {
         session_can_receive(c, &consumer.id)?;
     }
-    if matches!(c.actor, Actor::Owner) && delivery.readable() {
+    if matches!(c.actor, Actor::Owner) && (delivery.readable() || held_job.is_some()) {
         let m = vault.meta(&sel, &c.actor)?;
-        if grant_needs_confirm(&c.actor, m.namespace, delivery) {
+        if grant_needs_confirm(&c.actor, m.namespace, delivery) || held_job.is_some() {
             let stamp = c.actor.stamp();
             let proof = match b.confirm_token.as_deref() {
                 None => Err(err(
@@ -1918,6 +1952,13 @@ fn grant(vault: &LocalVault, c: &VaultCaller, body: &[u8]) -> Result<Value, Vaul
         })?;
     if delivery == Delivery::Api {
         crate::vault::auth_audit("vault-api-grant", &c.actor.stamp(), &format!("ok {}", g.secret_id), "-");
+    }
+    if let Some((job_id, sid)) = &held_job {
+        crate::jobs::confirm_again::confirmed(job_id, sid);
+    }
+    // A share with a job is said on its workspace's Thread at once.
+    if g.consumer.kind == ConsumerKind::Job {
+        crate::jobs::routes::grant_note(&g.consumer, &vault.meta(&sel, &c.actor).map(|m| m.name).unwrap_or_default(), delivery.as_str(), &c.actor);
     }
     let mut out = json!({ "ok": true, "grant": g });
     // Papercut 8: what a running session gets from this grant. A file

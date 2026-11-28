@@ -17,6 +17,10 @@
 
 pub mod events;
 pub mod routes;
+pub mod confirm_again;
+pub mod note_group;
+#[cfg(test)]
+mod confirm_again_tests;
 mod runner;
 
 use std::collections::HashMap;
@@ -201,6 +205,8 @@ pub fn tick() {
     // Wake-when heartbeats: what a check found goes out once it may (also
     // while every job is paused: it is a wake, not a run).
     crate::heartbeat_when::run::tick();
+    // Job Thread lines grouped for 30 minutes say what they folded.
+    note_group::tick();
     let jobs: Vec<Job> = {
         let db = k2_core::db::shared();
         let conn = db.lock();

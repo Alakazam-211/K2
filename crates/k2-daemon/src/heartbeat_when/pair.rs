@@ -349,12 +349,23 @@ pub fn edit(path: &str, params: &HashMap<String, String>, actor: Option<&str>, s
     }
     let now = Utc::now();
     let mut what: Vec<&str> = vec![];
+    let before = pair.job.clone();
+    let mut held: Vec<crate::jobs::confirm_again::Held> = vec![];
     if check_changed {
         let e = JobEdit { schedule, argv: command.as_ref().map(|(a, _)| a.clone()), cwd: cwd_new, timeout_secs: timeout };
         let db = k2_core::db::shared();
         let conn = db.lock();
         store::edit(&conn, &pair.job.id, e, stamp, now).map_err(|e| Refusal::new(e.status, e.code, e.hint))?;
         checks::reset_streak(&conn, &row.id).map_err(|e| Refusal::new(500, "db_error", e.to_string()))?;
+        let after = store::get(&conn, &pair.job.id).ok().flatten();
+        drop(conn);
+        // What the check runs changed: its secrets wait for a person's confirm.
+        if let Some(after) = after.filter(|a| crate::jobs::confirm_again::runs_changed(&before, a)) {
+            held = crate::jobs::confirm_again::hold(&after);
+            if !held.is_empty() {
+                crate::jobs::routes::held_note(&after, &held);
+            }
+        }
         what.push("check");
     }
     if command.is_some() || cooldown.is_some() || fail_after.is_some() {
@@ -387,6 +398,12 @@ pub fn edit(path: &str, params: &HashMap<String, String>, actor: Option<&str>, s
     let noted = if check_changed || cooldown.is_some() { note(&pair, &who(actor), "changed") } else { false };
     let mut text = vec![format!("Updated wake-when heartbeat: {name} ({})", what.join(", "))];
     text.extend(pair.show_lines(now).into_iter().take(3));
+    if !held.is_empty() {
+        text.push(format!(
+            "What the check runs changed, so its secrets wait for a person to confirm them again: {}",
+            held.iter().map(|h| crate::jobs::confirm_again::how(&pair.job.name, h)).collect::<Vec<_>>().join("; ")
+        ));
+    }
     // The reply a clock heartbeat's `--tz` edit gives too (the CLI's zone lines).
     Ok(Some(json!({
         "success": true,
@@ -398,6 +415,7 @@ pub fn edit(path: &str, params: &HashMap<String, String>, actor: Option<&str>, s
         "tzFrom": if row.tz.is_some() { "flag" } else { "server" },
         "zoneLabel": hb::when::zone_label(row.tz.as_deref()),
         "nextFireAt": row.next_fire_at,
+        "grantsSuspended": crate::jobs::confirm_again::json(&pair.job.name, &held),
     })))
 }
 
@@ -422,6 +440,7 @@ pub fn purge(path: &str, removed: &AgentHeartbeat, check: &checks::Check, actor:
             let _ = std::fs::remove_file(l);
         }
         let revoked = crate::jobs::routes::revoke_job_grants(&job);
+        crate::jobs::confirm_again::forget(&job.id);
         out = json!({ "success": true, "job": job.name, "killedRun": killed, "grantsRevoked": revoked });
     }
     {

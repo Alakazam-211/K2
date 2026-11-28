@@ -93,6 +93,11 @@ pub fn job_guard(path: &str, params: &HashMap<String, String>) -> Option<CliResp
     None
 }
 
+/// What a rename may not carry: anything that changes what runs or when.
+const RENAME_REFUSES: &[&str] = &[
+    "when", "whenFile", "checkEvery", "checkCron", "cooldown", "timeout", "failAfter", "cwd", "frequency", "spec", "instructions", "argv", "env", "image",
+];
+
 /// Who may make or change a pair's check job, or run it: exactly who may
 /// do that through `/cli/jobs/*` (§6, no door around jobs). The caller is
 /// read as the jobs routes read it and checked by their own `writer` for
@@ -197,6 +202,18 @@ pub fn intercept(path: &str, project_path: &str, params: &HashMap<String, String
         // secret grants are keyed by the job's id, so they move with it: the
         // reply and the Thread line say so, never silently.
         "/cli/heartbeat/rename" => {
+            // A rename changes the name only: what runs (the check's command,
+            // its folder) or the schedule is an edit, never in the same call.
+            if let Some(k) = RENAME_REFUSES.iter().find(|k| params.contains_key(**k)) {
+                return Some(
+                    Refusal::new(
+                        400,
+                        "usage",
+                        format!("a rename changes the name only ({k} was given): change the check with {CLI_NAME} heartbeat edit, then rename"),
+                    )
+                    .response(),
+                );
+            }
             let from = params.get("from").map(|n| n.trim().to_string()).unwrap_or_default();
             let to = params.get("to").map(|n| n.trim().to_string()).unwrap_or_default();
             let (_, check) = row_and_check(project_path, &from)?;

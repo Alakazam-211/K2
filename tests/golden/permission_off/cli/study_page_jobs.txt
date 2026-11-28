@@ -32,6 +32,10 @@ WHAT A RUN GETS
   - The workspace folder (or --cwd, a folder inside it) as its folder,
     a clean environment (HOME, PATH with k2 on it, $K2_JOB, $K2_JOB_RUN).
   - argv, not a shell: write -- sh -c '…' if you need one.
+  - An edit that changes the command or the folder asks for the job's
+    secrets to be confirmed again: it runs without them until a person
+    shares them again (k2 vault grant KEY --to job:<name>). Changing the
+    schedule or the time limit keeps them.
   - A <name>.when job is a heartbeat's check: change it with k2 heartbeat.
     A run may fire a heartbeat (k2 heartbeat signal fire), never add,
     change or remove one, or set a reminder.

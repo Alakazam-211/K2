@@ -1446,8 +1446,6 @@ pub fn handle(path: &str, viewer: Viewer, is_post: bool, body: &[u8], params: &H
     handle_with(&ctx, path, viewer, is_post, body, params, ingress)
 }
 
-/// The TCP door's arm for every route (`routes/dispatcher.rs`). `true`:
-/// the dispatcher ends the connection (an over-cap body).
 /// The dispatcher's arm ([`is_dispatched`]): B-7's route to
 /// [`crate::agent_principal::serve_tcp`], every other to [`serve_tcp`].
 pub(crate) async fn dispatch(
@@ -1465,6 +1463,8 @@ pub(crate) async fn dispatch(
     serve_tcp(stream, buf, is_post, path, query, bearer, owner_token).await
 }
 
+/// The TCP door's arm for every compliance route. `true`: the dispatcher
+/// ends the connection (an over-cap body).
 pub(crate) async fn serve_tcp(
     stream: &mut tokio::net::TcpStream,
     buf: &mut [u8],

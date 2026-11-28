@@ -146,7 +146,8 @@ pub(crate) static LINK_P5_SPEC: ActionSpec = ActionSpec {
     floor: Floor::Owner,
     direction: Direction::Loosen,
     grant: Grant::OneTime,
-    proof: Proof::Click,
+    // It turns the agent's remote instruction on: the person's confirm.
+    proof: Proof::SettingsConfirm { action: k2_core::permission::catalog::ConfirmAction::AgentAccessOn },
     expiry: Expiry::STANDARD,
     words: Words {
         setting: "Link p5 to {ws}",
@@ -659,7 +660,7 @@ fn run_p5_link(p5: &std::path::Path, slug: &str, dir: &str, key: &str) -> Result
     }
 }
 
-fn apply_link_p5(ctx: &Ctx, who: &Answerer, _confirm: Option<&str>) -> Applied {
+fn apply_link_p5(ctx: &Ctx, who: &Answerer, confirm: Option<&str>) -> Applied {
     if let Err(refused) = route_floor(postal_routes::LINK_P5, who) {
         return refused;
     }
@@ -672,6 +673,16 @@ fn apply_link_p5(ctx: &Ctx, who: &Answerer, _confirm: Option<&str>) -> Applied {
     let Some(p5) = p5_program() else {
         return Applied::Refused { code: "p5_missing".into(), message: P5_MISSING.into() };
     };
+    // Turning the agent's remote instruction on is a loosening: the
+    // person's confirm for this card first (`agent_access::presence`).
+    if !k2_core::workspace::settings::remote_instruct_allowed_for_path(&ws.path) {
+        use crate::agent_access::presence as pr;
+        let cred = pr::Credential::of_answerer(who, pr::answer_phone());
+        let request = super::super::answer::current_request().unwrap_or_default();
+        if let Err(r) = pr::require_for_loosening(&cred, &pr::Loosening::new(&ws.id, "remote_instruct", None), pr::Proof::Card { token: confirm, request: &request }) {
+            return super::switches::applied(&r, "");
+        }
+    }
     let slug = ws.handle.clone();
     let label = k2_core::postal::link_label(&slug);
     revoke_old_links(&label);

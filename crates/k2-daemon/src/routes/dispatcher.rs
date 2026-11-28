@@ -6863,13 +6863,16 @@ async fn handle_one_request(
         // 0.46.20: the switch routes that take ?project=&enable= go
         // through the loosening gate (agent_access::presence).
         p if is_post && post_allowed && crate::agent_access::presence::is_query_door(p) => {
-            let _ = super::http::read_post_body(&mut *stream, &mut buf).await;
+            let body_bytes = super::http::read_post_body(&mut *stream, &mut buf).await;
             if !super::http::token_ok(&query, state.token.as_str()) {
                 let r = crate::cli_response::CliResponse::forbidden();
                 super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
                 return DispatchOutcome::Done;
             }
-            let params = super::http::parse_params(&path, &query);
+            // The query and a JSON body, merged once: the gate and the
+            // handler read the same values.
+            let mut params = super::http::parse_params(&path, &query);
+            super::http::merge_json_object_params(&mut params, &body_bytes);
             let cred = crate::agent_access::presence::credential_from_tcp(p, &query, bearer_token.as_deref(), state.token.as_str());
             let p_owned = p.to_string();
             let r = tokio::task::spawn_blocking(move || crate::agent_access::presence::query_door(&cred, &p_owned, &params))
@@ -8855,7 +8858,8 @@ async fn handle_one_request(
             // "Allow managing compute nodes" only for passports on the
             // loopback listener (never LAN, tunnel, App link or a proxy).
             let local = ingress == Ingress::Loopback;
-            let r = tokio::task::spawn_blocking(move || crate::compute_routes::handle_from(&p_owned, who, &body_bytes, &params, local))
+            let phone = crate::agent_access::phone_of(crate::agent_access::presented(&query, bearer_token.as_deref()));
+            let r = tokio::task::spawn_blocking(move || crate::agent_access::presence::with_answer_phone(phone, || crate::compute_routes::handle_from(&p_owned, who, &body_bytes, &params, local)))
                 .await
                 .unwrap_or_else(|e| crate::cli_response::CliResponse::internal_error(format!("worker join: {e}")));
             super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
@@ -10591,8 +10595,12 @@ async fn handle_one_request(
             }
             let p_owned = p.to_string();
             let manages = super::http::token_is_owner_or_admin(&query, state.token.as_str());
-            let result = tokio::task::spawn_blocking(move || {
-                crate::sql_routes::dispatch_post_as(&p_owned, &body_bytes, scoped_principal, manages)
+            let cred = crate::agent_access::presence::credential_from_tcp(p, &query, bearer_token.as_deref(), state.token.as_str());
+            let result = tokio::task::spawn_blocking(move || match p_owned.as_str() {
+                "/cli/db/create" => crate::agent_access::presence::db_create_door(&cred, &body_bytes, || {
+                    crate::sql_routes::dispatch_post_as(&p_owned, &body_bytes, scoped_principal, manages)
+                }),
+                _ => crate::sql_routes::dispatch_post_as(&p_owned, &body_bytes, scoped_principal, manages),
             })
             .await
             .unwrap_or_else(|e| crate::cli_response::CliResponse {
@@ -11817,8 +11825,9 @@ async fn handle_one_request(
                 return DispatchOutcome::Done;
             };
             let body = super::http::read_post_body(&mut *stream, &mut buf).await;
+            let cred = crate::agent_access::presence::credential_from_tcp(p, &query, bearer_token.as_deref(), state.token.as_str());
             let r = tokio::task::spawn_blocking(move || {
-                crate::skin_routes::handle_agents_manage_skin(&body, &by)
+                crate::agent_access::presence::skin_build_door(&cred, &body, || crate::skin_routes::handle_agents_manage_skin(&body, &by))
             })
             .await
             .unwrap_or_else(|e| crate::cli_response::CliResponse::internal_error(e));

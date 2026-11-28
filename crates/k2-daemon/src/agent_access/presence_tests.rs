@@ -204,6 +204,30 @@ fn unproven(path: &str, ws: &Ws) -> CliResponse {
                 CliResponse::ok_json("{}".into())
             })
         }
+        "/cli/db/create" => {
+            let b = json!({ "project": ws_path(ws), "access": "write" });
+            presence::db_create_door(&owner, b.to_string().as_bytes(), || {
+                ran.set(true);
+                CliResponse::ok_json("{}".into())
+            })
+        }
+        "/cli/agents-manage-skin" => {
+            let b = json!({ "project": ws_path(ws), "enable": 1 });
+            presence::skin_build_door(&owner, b.to_string().as_bytes(), || {
+                ran.set(true);
+                CliResponse::ok_json("{}".into())
+            })
+        }
+        "/cli/compute/agents/set" => {
+            let b = json!({ "workspace": ws.handle, "value": true });
+            match crate::compute_routes::agents_set(&crate::compute_routes::Who::Owner, b.to_string().as_bytes()) {
+                Ok(v) => {
+                    ran.set(true);
+                    CliResponse::ok_json(v.to_string())
+                }
+                Err(r) => crate::compute_routes::refusal_response(&r),
+            }
+        }
         p if presence::is_query_door(p) => {
             let params: HashMap<String, String> = [("project".to_string(), ws_path(ws)), ("enable".to_string(), "1".to_string())].into_iter().collect();
             presence::query_door(&owner, p, &params)
@@ -224,6 +248,7 @@ fn every_door_refuses_a_loosening_without_the_person_present() {
         // Every door is a POST row in the route policy.
         assert!(crate::routes::route_policy::lookup(path).is_some_and(|r| r.post.is_some()), "{path} is not a POST route");
     }
+    assert!(!crate::first_run_grants::switch_on(&ws.id, "compute"), "compute stays off");
     for col in ["db_agent_access", "dns_manage_enabled", "allow_remote_instruct", "agents_can_create_connections", "mail_manage_enabled"] {
         assert_ne!(column(&ws, col), json!("write"), "{col}");
         assert_ne!(column(&ws, col), json!(1), "{col}");

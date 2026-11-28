@@ -1341,11 +1341,18 @@ pub(crate) fn set_agent_compute(
 
 /// `/cli/compute/agents/set` (kept for older clients and
 /// scripts): same writer as the Agent tab.
-fn agents_set(who: &Who, body: &[u8]) -> R<serde_json::Value> {
+pub(crate) fn agents_set(who: &Who, body: &[u8]) -> R<serde_json::Value> {
     need_admin(who)?;
     let v = json_body(body)?;
     let ws = target_ws(who, s(&v, "workspace"))?;
     let on = b(&v, "value").ok_or_else(|| no(codes::BAD_REQUEST, 400, "pass \"value\": true or false"))?;
+    if on {
+        // A loosening: the person's confirm (`agent_access::presence`).
+        use crate::agent_access::presence as pr;
+        let cred = crate::agent_access::hire_gate::credential_of(who);
+        let act = pr::Loosening::new(&ws.id, "compute", None);
+        pr::require_for_loosening(&cred, &act, pr::Proof::confirm(s(&v, "confirmToken"))).map_err(loosening_refusal)?;
+    }
     let limits = store::GrantLimits {
         max_job_secs: n_pos(&v, "maxJobSecs", 60, 7 * 86_400)?,
         max_disk_gb: n_pos(&v, "maxDiskGb", 1, 10_000)?,
@@ -1359,6 +1366,28 @@ fn agents_set(who: &Who, body: &[u8]) -> R<serde_json::Value> {
         allow_userns: None, allow_no_addr_filter: None,
     };
     set_agent_compute(&ws.id, &ws.handle, on, &limits, &who.label()).map_err(|e| no("internal", 500, e))
+}
+
+/// The loosening gate's refusal as this module's.
+fn loosening_refusal(r: CliResponse) -> Refusal {
+    use crate::agent_access::presence as pr;
+    let v: serde_json::Value = serde_json::from_str(&r.body).unwrap_or_default();
+    let code: &'static str = match v["error"]["code"].as_str().unwrap_or_default() {
+        c if c == pr::CONFIRM_REQUIRED => pr::CONFIRM_REQUIRED,
+        c if c == pr::NOT_A_PERSON => pr::NOT_A_PERSON,
+        c if c == pr::BAD_VALUE => pr::BAD_VALUE,
+        c if c == crate::agent_access::PHONE_ON => crate::agent_access::PHONE_ON,
+        c if c == crate::agent_access::DESKTOP_ONLY => crate::agent_access::DESKTOP_ONLY,
+        _ => "refused",
+    };
+    let status = r.status.split_whitespace().next().and_then(|n| n.parse().ok()).unwrap_or(403);
+    let mut extra = serde_json::Map::new();
+    for k in ["action", "secretId"] {
+        if let Some(x) = v["error"].get(k) {
+            extra.insert(k.to_string(), x.clone());
+        }
+    }
+    Refusal { code, status, hint: v["error"]["hint"].as_str().unwrap_or_default().to_string(), extra: (!extra.is_empty()).then_some(extra) }
 }
 
 // ── run ──────────────────────────────────────────────────────────────

@@ -56,7 +56,13 @@ fn the_cards_are_registered_k2_presented_clicks_with_their_walls() {
     ] {
         let r = super::super::find(id).expect("registered");
         k2_core::permission::catalog::validate(r.spec).unwrap_or_else(|e| panic!("{e}"));
-        assert_eq!((r.spec.floor, r.spec.proof, r.spec.grant, r.spec.coverage), (floor, Proof::Click, grant, coverage), "{id}");
+        // The p5 link turns the agent's remote instruction on: the person's confirm.
+        let proof = if id == LINK_P5 {
+            Proof::SettingsConfirm { action: k2_core::permission::catalog::ConfirmAction::AgentAccessOn }
+        } else {
+            Proof::Click
+        };
+        assert_eq!((r.spec.floor, r.spec.proof, r.spec.grant, r.spec.coverage), (floor, proof, grant, coverage), "{id}");
         assert!(crate::permission::walls::V1_ACTIONS.contains(&id), "{id}: a v1 action (the Ask-with lines name it)");
         assert!(crate::permission::present::find_not_cardable(id).is_none(), "{id}");
     }
@@ -292,7 +298,14 @@ async fn link_p5_mints_a_key_that_can_only_message_this_workspace_and_hands_it_t
     // An Admin is below the Owner's floor.
     below_floor(answer_as(&login("pla", Role::Admin), &ws, &card, json!({ "answer": "Allow" })), "owner");
     assert!(!got.exists(), "nothing handed over yet");
+    // Without the person's confirm nothing is linked (it turns remote
+    // instruction on); with it, the link goes through.
     let (s, a) = answer_as("owner", &ws, &card, json!({ "answer": "Allow" }));
+    assert_eq!((s.as_str(), a["error"]["code"].as_str()), ("403 Forbidden", Some(crate::agent_access::presence::CONFIRM_REQUIRED)), "{a}");
+    assert!(!got.exists(), "nothing handed over without the confirm");
+    let request = v["id"].as_str().expect("request id").to_string();
+    let tok = crate::vault::ensure_test_vault().confirm.mint(crate::agent_access::presence::CONFIRM_ACTION, Some(&request), "owner", "local-auth");
+    let (s, a) = answer_as("owner", &ws, &card, json!({ "answer": "Allow", "confirmToken": tok }));
     *P5_FOR_TESTS.lock().unwrap() = None;
     assert_eq!(s, "200 OK", "{a}");
     assert_eq!(a["action"]["result"]["outcome"], "approved", "{a}");

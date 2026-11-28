@@ -56,6 +56,9 @@ pub const DOORS: &[&str] = &[
     "/cli/agents-create-connections",
     "/cli/mail-manage",
     "/cli/mail/config/set",
+    "/cli/agents-manage-skin",
+    "/cli/compute/agents/set",
+    "/cli/db/create",
     // A person's hire or setup step (`hire_gate`): without its confirms the
     // agent is made with the switch off.
     crate::hire_routes::CLI_HIRE,
@@ -450,16 +453,67 @@ pub(crate) fn query_door(cred: &Credential, path: &str, params: &std::collection
 /// `POST /cli/mail-manage {project, enable, confirmToken?}`.
 pub(crate) fn mail_manage_door(cred: &Credential, body: &[u8], run: impl FnOnce() -> CliResponse) -> CliResponse {
     let v: Json = serde_json::from_slice(body).unwrap_or(Json::Null);
-    let enable = match v.get("enable") {
+    let enable = body_enable(&v);
+    let project = v.get("project").and_then(Json::as_str);
+    route_door(cred, "/cli/mail-manage", project, enable, v.get("confirmToken").and_then(Json::as_str), run)
+}
+
+/// A JSON body's `enable`, strictly: true/false, 1/0 or "1"/"0".
+fn body_enable(v: &Json) -> Option<&str> {
+    match v.get("enable") {
         Some(Json::Bool(true)) => Some("1"),
         Some(Json::Bool(false)) => Some("0"),
         Some(Json::Number(n)) if n.as_i64() == Some(1) => Some("1"),
         Some(Json::Number(n)) if n.as_i64() == Some(0) => Some("0"),
         Some(Json::String(s)) if s == "1" || s == "0" => Some(s.as_str()),
         _ => None,
-    };
+    }
+}
+
+/// `POST /cli/agents-manage-skin {project, enable, confirmToken?}`: the
+/// owner's wrapper for "Build and run Apps".
+pub(crate) fn skin_build_door(cred: &Credential, body: &[u8], run: impl FnOnce() -> CliResponse) -> CliResponse {
+    let v: Json = serde_json::from_slice(body).unwrap_or(Json::Null);
     let project = v.get("project").and_then(Json::as_str);
-    route_door(cred, "/cli/mail-manage", project, enable, v.get("confirmToken").and_then(Json::as_str), run)
+    route_door(cred, "/cli/agents-manage-skin", project, body_enable(&v), v.get("confirmToken").and_then(Json::as_str), run)
+}
+
+/// A database create's `access` (`/cli/db/create`, `/v1/w/<ws>/db`):
+/// raising the agent's database access above what it has is a loosening,
+/// for an Owner or Admin, with the person's confirm (`confirmToken`,
+/// `<workspace id>:db_agent_create`). `Ok` lets the create run.
+pub(crate) fn db_access_raise(cred: &Credential, workspace_path: &str, access: Option<&str>, token: Option<&str>) -> Result<(), CliResponse> {
+    let rank = |v: &str| match v {
+        "write" => 2,
+        "read" => 1,
+        _ => 0,
+    };
+    let Some(want) = access.map(str::trim).filter(|a| rank(a) > 0) else { return Ok(()) };
+    if rank(want) <= rank(&k2_core::workspace::settings::db_agent_access_for_path(workspace_path)) {
+        return Ok(());
+    }
+    let Some(ws) = crate::sidecar_routes::workspace_by_token(workspace_path) else { return Ok(()) };
+    if let Credential::Login { username } = cred {
+        let admin = matches!(k2_core::connect_users::role_for_user(username), Some(k2_core::connect_users::Role::Owner | k2_core::connect_users::Role::Admin));
+        if !admin {
+            return Err(refuse(403, "role_required", "raising an agent's database access is an Owner's or Admin's (Settings → Workspaces / Agents → <agent> → Permissions)"));
+        }
+    }
+    require_for_loosening(cred, &Loosening::new(&ws.id, "db_agent_create", None), Proof::confirm(token)).map(|_| ())
+}
+
+/// `POST /cli/db/create {project, access?, confirmToken?}`: an `access`
+/// raise goes through [`db_access_raise`] before the create runs.
+pub(crate) fn db_create_door(cred: &Credential, body: &[u8], run: impl FnOnce() -> CliResponse) -> CliResponse {
+    let v: Json = serde_json::from_slice(body).unwrap_or(Json::Null);
+    let access = ["access", "dbAccess", "db_access"].iter().find_map(|k| v.get(*k).and_then(Json::as_str));
+    let Some(path) = v.get("project").and_then(Json::as_str).and_then(crate::sidecar_routes::workspace_by_token).map(|w| w.path) else {
+        return run();
+    };
+    match db_access_raise(cred, &path, access, v.get("confirmToken").and_then(Json::as_str)) {
+        Ok(()) => run(),
+        Err(r) => r,
+    }
 }
 
 /// `POST /cli/mail/config/set {workspace, agentSend, confirmToken?}`:
@@ -513,6 +567,7 @@ pub(crate) fn route_door(cred: &Credential, path: &str, project: Option<&str>, e
         "/cli/remote-instruct" => "remote_instruct",
         "/cli/agents-create-connections" => "create_connections",
         "/cli/mail-manage" => "mail_manage",
+        "/cli/agents-manage-skin" => "apps_build",
         _ => return run(),
     };
     let on = match enable.map(str::trim) {

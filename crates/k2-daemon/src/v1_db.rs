@@ -84,6 +84,18 @@ pub(crate) fn handle_v1_db_create(
         .as_str()
         .or_else(|| parsed["dbAccess"].as_str())
         .or_else(|| parsed["db_access"].as_str());
+    // The owner's raise takes the person's confirm (`agent_access::presence`);
+    // a key's stays capped by its DB door, chosen with a confirm at mint.
+    if matches!(principal, V1Principal::Owner) {
+        if let Err(r) = crate::agent_access::presence::db_access_raise(
+            &crate::agent_access::presence::Credential::OwnerToken,
+            &ws_path,
+            access,
+            parsed["confirmToken"].as_str(),
+        ) {
+            return r;
+        }
+    }
     if let Err(e) = ops::persist_db_access(&ws_path, access) {
         return ops_err(e);
     }

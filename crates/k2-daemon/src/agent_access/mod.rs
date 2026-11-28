@@ -39,6 +39,8 @@ mod presence_tests;
 mod hire_gate_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod writers_tests;
 
 use std::collections::HashMap;
 

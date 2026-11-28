@@ -798,6 +798,31 @@ mod probes {
                 "personality_change" => said(libc::syscall(libc::SYS_personality, 0x0040000u64)),
                 "personality_default" => said(libc::syscall(libc::SYS_personality, 0u64)),
                 "max_user_namespaces" => std::fs::read_to_string(super::MAX_USER_NAMESPACES).map(|s| s.trim().to_string()).unwrap_or_else(|e| format!("read:{e}")),
+                // 0.46.19: the job tries to raise its own namespace's limit
+                // back up: `ok` (the write took), or the step and errno.
+                "raise_max_user_namespaces" => {
+                    let name = |e: Option<i32>| match e {
+                        Some(libc::EROFS) => "EROFS".to_string(),
+                        Some(libc::EACCES) => "EACCES".to_string(),
+                        Some(libc::EPERM) => "EPERM".to_string(),
+                        Some(libc::EINVAL) => "EINVAL".to_string(),
+                        Some(e) => format!("errno{e}"),
+                        None => "?".to_string(),
+                    };
+                    let Ok(path) = std::ffi::CString::new(super::MAX_USER_NAMESPACES) else { return "path".into() };
+                    let fd = libc::open(path.as_ptr(), libc::O_WRONLY | libc::O_CLOEXEC);
+                    if fd < 0 {
+                        return format!("open:{}", name(std::io::Error::last_os_error().raw_os_error()));
+                    }
+                    let n = libc::write(fd, b"65536\n".as_ptr().cast(), 6);
+                    let e = std::io::Error::last_os_error().raw_os_error();
+                    libc::close(fd);
+                    if n == 6 {
+                        "ok".into()
+                    } else {
+                        format!("write:{}", name(e))
+                    }
+                }
                 other => format!("unknown-probe:{other}"),
             }
         }

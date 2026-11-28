@@ -967,7 +967,12 @@ CONTAINERS_CONF="$PWD/keyring-off.conf" $P run --rm --network=none --cgroups=dis
 ///   namespace exists, so root, asked at once after each start, must wait
 ///   for the job's own namespace (0.46.18 refused here);
 /// - fail closed: a unit without a namespace of its own never gets a limit
-///   (an error, nothing written), and its payload never runs.
+///   (an error, nothing written), and its payload never runs;
+/// - the limit holds against the job: once it runs (as a job user, not
+///   root), the payload tries to raise its own namespace's
+///   `max_user_namespaces` back up and to unshare(CLONE_NEWUSER). Both
+///   fail (the errnos are printed), with and without
+///   `ProtectKernelTunables=yes`, and the limit still reads 0 after.
 #[test]
 #[ignore = "root + systemd: run on a Linux box with --ignored"]
 fn a_jobs_payload_waits_for_its_limit_and_root_waits_for_its_namespace() {
@@ -980,6 +985,9 @@ fn a_jobs_payload_waits_for_its_limit_and_root_waits_for_its_namespace() {
         bin: PathBuf,
         id: String,
         units: Vec<String>,
+        /// The job user (`nobody`) and its group.
+        uid: u32,
+        gid: u32,
     }
     impl Drop for Gate {
         fn drop(&mut self) {
@@ -990,27 +998,45 @@ fn a_jobs_payload_waits_for_its_limit_and_root_waits_for_its_namespace() {
         }
     }
     impl Gate {
-        /// A unit like a job's, started without waiting: (unit, marker).
-        fn start(&mut self, n: &str, private_users: bool) -> (String, PathBuf) {
+        /// A unit like a job's, as the job user, started without waiting:
+        /// (unit, marker). The payload runs the probes (`probes.json`),
+        /// then writes the limit it sees to the marker.
+        fn start(&mut self, n: &str, private_users: bool, protect_tunables: bool) -> (String, PathBuf) {
             let dir = self.base.join(n);
             std::fs::create_dir_all(&dir).unwrap();
             let marker = dir.join("ran");
+            let script = format!(
+                "{bin} wall-probe --syscall raise_max_user_namespaces --syscall unshare_newuser > {dir}/probes.json; cat {MAX_USER_NAMESPACES} > {m}.tmp && mv {m}.tmp {m}",
+                bin = self.bin.display(),
+                dir = dir.display(),
+                m = marker.display()
+            );
             let spec = k2_node::wall::ExecSpec {
-                argv: vec!["/bin/sh".into(), "-c".into(), format!("cat {MAX_USER_NAMESPACES} > {0}.tmp && mv {0}.tmp {0}", marker.display())],
+                argv: vec!["/bin/sh".into(), "-c".into(), script],
                 env: vec![("PATH".into(), "/usr/bin:/bin".into())],
                 cwd: dir.clone(),
                 stdin_env: false,
                 rc_file: None,
             };
             let spec_path = k2_node::wall::write_exec_spec(&dir, &spec).unwrap();
+            for p in [dir.clone(), spec_path.parent().unwrap().to_path_buf(), spec_path.clone()] {
+                std::os::unix::fs::chown(&p, Some(self.uid), Some(self.gid)).unwrap();
+            }
             let unit = format!("k2job-e2e-gate-{}-{n}.service", self.id);
-            let mut a: Vec<String> = vec![format!("--unit={unit}"), "--quiet".into(), "--no-block".into(), "--collect".into(), format!("--setenv={ENV_USERNS}={USERNS_DENY_LIMIT}")];
+            let mut a: Vec<String> = vec![
+                format!("--unit={unit}"),
+                "--quiet".into(),
+                "--no-block".into(),
+                "--collect".into(),
+                format!("--uid={}", self.uid),
+                format!("--gid={}", self.gid),
+                format!("--setenv={ENV_USERNS}={USERNS_DENY_LIMIT}"),
+            ];
             let mut props: Vec<String> = [
                 "NoNewPrivileges=yes",
                 "ProtectSystem=strict",
                 "ProtectHome=yes",
                 "PrivateDevices=yes",
-                "ProtectKernelTunables=yes",
                 "ProtectControlGroups=yes",
                 "TemporaryFileSystem=/dev/shm:mode=1777",
                 "PrivateNetwork=yes",
@@ -1020,6 +1046,9 @@ fn a_jobs_payload_waits_for_its_limit_and_root_waits_for_its_namespace() {
             .map(|s| s.to_string())
             .collect();
             props.push(format!("ReadWritePaths={}", self.base.display()));
+            if protect_tunables {
+                props.push("ProtectKernelTunables=yes".into());
+            }
             if private_users {
                 props.push("PrivateUsers=yes".into());
             }
@@ -1044,6 +1073,23 @@ fn a_jobs_payload_waits_for_its_limit_and_root_waits_for_its_namespace() {
             std::thread::sleep(Duration::from_millis(50));
         }
     }
+    /// The payload's two tries against its own limit, after it ran: the
+    /// errnos (printed), never a success.
+    fn held(marker: &Path, what: &str) -> (String, String) {
+        let probes = marker.with_file_name("probes.json");
+        let text = std::fs::read_to_string(&probes).unwrap_or_else(|e| panic!("{what}: read {}: {e}", probes.display()));
+        let v: serde_json::Value = serde_json::from_str(text.trim()).unwrap_or_else(|e| panic!("{what}: {e}: {text}"));
+        let raise = v["syscall"]["raise_max_user_namespaces"].as_str().unwrap_or_else(|| panic!("{what}: no raise probe: {text}")).to_string();
+        let unshare = v["syscall"]["unshare_newuser"].as_str().unwrap_or_else(|| panic!("{what}: no unshare probe: {text}")).to_string();
+        eprintln!("{what}: raise max_user_namespaces = {raise}; unshare(CLONE_NEWUSER) = {unshare}");
+        if raise == "ok" {
+            panic!("{what}: THE JOB RAISED ITS OWN NAMESPACE'S max_user_namespaces after root set it to 0: the limit doesn't hold against the job");
+        }
+        assert!(raise.starts_with("open:") || raise.starts_with("write:"), "{what}: the raise didn't fail at the open or the write: {raise}");
+        assert_ne!(unshare, "ok", "{what}: the job made a user namespace");
+        assert!(!unshare.starts_with("unknown"), "{what}: {unshare}");
+        (raise, unshare)
+    }
     fn active(unit: &str) -> String {
         let o = std::process::Command::new("systemctl").args(["is-active", unit]).output().unwrap();
         String::from_utf8_lossy(&o.stdout).trim().to_string()
@@ -1060,25 +1106,36 @@ fn a_jobs_payload_waits_for_its_limit_and_root_waits_for_its_namespace() {
     let bin = base.join("bin/k2-node");
     std::fs::copy(node_bin(), &bin).unwrap();
     std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let mut g = Gate { base, bin, id, units: vec![] };
+    let (uid, gid) = server::user_ids("nobody").expect("the job user nobody");
+    let mut g = Gate { base, bin, id, units: vec![], uid, gid };
 
     // The gate: no limit, no payload.
-    let (u, marker) = g.start("gate", true);
+    let (u, marker) = g.start("gate", true, true);
     std::thread::sleep(Duration::from_secs(2));
     assert!(!marker.exists(), "the payload ran before root set its limit");
+    assert!(!marker.with_file_name("probes.json").exists(), "the payload ran before root set its limit");
     assert_eq!(active(&u), "active", "the shim is still waiting for the limit");
     set_job_userns_limit(&u, Duration::from_secs(15)).expect("root sets the waiting unit's limit");
-    assert_eq!(seen(&marker, Duration::from_secs(10)), "0", "the payload runs once its own limit is 0");
+    assert_eq!(seen(&marker, Duration::from_secs(10)), "0", "the payload runs once its own limit is 0, and it's still 0 after its tries");
+    held(&marker, "gate");
+
+    // The limit holds without ProtectKernelTunables too: the job user has
+    // no CAP_SYS_RESOURCE in its namespace.
+    let (u, marker) = g.start("no-tunables", true, false);
+    set_job_userns_limit(&u, Duration::from_secs(15)).expect("root sets the limit");
+    assert_eq!(seen(&marker, Duration::from_secs(10)), "0", "still 0 after the job's tries");
+    held(&marker, "without ProtectKernelTunables");
 
     // Root's wait: asked right after each start, as the executor asks.
     for n in 0..20 {
-        let (u, marker) = g.start(&format!("r{n}"), true);
+        let (u, marker) = g.start(&format!("r{n}"), true, true);
         set_job_userns_limit(&u, Duration::from_secs(15)).unwrap_or_else(|e| panic!("start {n}: {e}"));
         assert_eq!(seen(&marker, Duration::from_secs(10)), "0", "start {n}");
+        held(&marker, &format!("start {n}"));
     }
 
     // Fail closed: no namespace of its own, no limit, no payload.
-    let (u, marker) = g.start("closed", false);
+    let (u, marker) = g.start("closed", false, true);
     let e = set_job_userns_limit(&u, Duration::from_secs(3)).expect_err("never a limit in the machine's namespace");
     assert!(e.contains("machine's own user namespace"), "{e}");
     std::thread::sleep(Duration::from_secs(1));

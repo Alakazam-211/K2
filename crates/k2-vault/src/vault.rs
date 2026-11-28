@@ -3249,6 +3249,11 @@ impl LocalVault {
         drop(conn);
         drop(keys);
         let r = Arc::new(Redactor::new(vals.iter().map(|(n, v)| (n.as_str(), v.expose()))));
+        // Tests pause here, between the read and the store (no lock held).
+        #[cfg(test)]
+        if let Some(f) = redactor_tests::BETWEEN_READ_AND_STORE.with(|h| h.borrow_mut().take()) {
+            f();
+        }
         let mut slot = self.redactor.lock();
         if self.redactor_gen.load(std::sync::atomic::Ordering::SeqCst) == gen {
             *slot = Some(r.clone());
@@ -4764,3 +4769,7 @@ impl Drop for LocalVault {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "vault/redactor_tests.rs"]
+mod redactor_tests;

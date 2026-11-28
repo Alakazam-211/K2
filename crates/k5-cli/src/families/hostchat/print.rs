@@ -520,6 +520,7 @@ fn status(p: &mut Py, v: &Value) -> R<()> {
         let ver = or(g(&rc, "version", 63)?, st("?"));
         p.line_s("recording", &format!("{on} (recorder {})", sv(&ver)));
     }
+    model_step(p, &rc, 64)?;
     let vo = sub(v, "voice", 67)?;
     if t(&vo) {
         p.line("voice", &g(&vo, "state", 69)?);
@@ -570,6 +571,7 @@ fn recording_status(p: &mut Py, v: &Value) -> R<()> {
     p.line("recorder", &g(&ver, "recorder", 87)?);
     p.line("transcriber", &g(&ver, "transcriber", 88)?);
     p.line("model", &g(v, "model", 89)?);
+    model_step(p, v, 90)?;
     let pol = sub(v, "policies", 93)?;
     let mut parts = Vec::new();
     for k in sorted_keys(&pol, 94)? {
@@ -608,6 +610,22 @@ fn recording_status(p: &mut Py, v: &Value) -> R<()> {
             "not ready",
             &format!("{}: {}", sv(&g(&r, "code", 103)?), sv(&g(&r, "hint", 103)?)),
         );
+    }
+    Ok(())
+}
+
+/// `ms = x.get("modelStep") or {}` at `at`, and the "speech model" line
+/// on the two lines after it when the step has a state.
+fn model_step(p: &mut Py, x: &Value, at: u32) -> R<()> {
+    let ms = sub(x, "modelStep", at)?;
+    if t(&g(&ms, "state", at + 1)?) {
+        let how = if is(&ix(&ms, "state", at + 2)?, "pending") {
+            "update pending, retried"
+        } else {
+            "update failed, not retried"
+        };
+        let why = g(&ms, "reason", at + 2)?;
+        p.line_s("speech model", &format!("{how}: {}", sv(&why)));
     }
     Ok(())
 }

@@ -330,6 +330,104 @@ fn printer_python() -> Vec<&'static str> {
     lines[start..start + len].to_vec()
 }
 
+/// `status`: the recording's model step, after the recording line.
+#[test]
+fn speech_model_in_status() {
+    let head = "Chat / Voice Hosting: x\nversion:         pin None\n";
+    assert_eq!(
+        out("status", r#"{"state":"x","recording":{"installed":true,"enabled":true,"version":"0.9.0","modelStep":{"state":"pending","reason":"a recording is live"}}}"#),
+        format!("{head}recording:       on (recorder 0.9.0)\nspeech model:    update pending, retried: a recording is live\n")
+    );
+    assert_eq!(
+        out("status", r#"{"state":"x","recording":{"modelStep":{"state":"failed","reason":"bytes are not the pin"}}}"#),
+        format!("{head}speech model:    update failed, not retried: bytes are not the pin\n")
+    );
+    // No reason: `%s` of None.
+    assert_eq!(
+        out("status", r#"{"state":"x","recording":{"modelStep":{"state":"pending"}}}"#),
+        format!("{head}speech model:    update pending, retried: None\n")
+    );
+    // Any state but "pending" reads as failed; the reason as `%s` prints it.
+    assert_eq!(
+        out("status", r#"{"state":"x","recording":{"modelStep":{"state":"done","reason":3}}}"#),
+        format!("{head}speech model:    update failed, not retried: 3\n")
+    );
+    // No step, or one with no state: no line.
+    assert_eq!(
+        out("status", r#"{"state":"x","recording":{"installed":true,"enabled":false}}"#),
+        format!("{head}recording:       off, recorder kept (recorder ?)\n")
+    );
+    assert_eq!(
+        out("status", r#"{"state":"x","recording":{"modelStep":{"state":""}}}"#),
+        head
+    );
+    // A step that isn't a dict raises at `if ms.get("state"):`.
+    for (step, ty) in [(r#""pending""#, "str"), ("[1]", "list")] {
+        let body = format!(r#"{{"state":"x","recording":{{"modelStep":{step}}}}}"#);
+        assert_eq!(
+            raise_of("status", &body),
+            (
+                head.to_string(),
+                tb_at(65, &format!("AttributeError: '{ty}' object has no attribute 'get'"))
+            )
+        );
+    }
+    // A line after the step, moved down by it.
+    assert_eq!(
+        raise_of("status", r#"{"state":"x","voice":5}"#),
+        (
+            head.to_string(),
+            tb_at(69, "AttributeError: 'int' object has no attribute 'get'")
+        )
+    );
+}
+
+/// `recording status`: the model step, after the model line.
+#[test]
+fn speech_model_in_recording_status() {
+    let flags = "Sew flags:       none of the Sew 0.9.0 recording flags\n";
+    assert_eq!(
+        out("recording-status", r#"{"installed":true,"enabled":true,"model":"m1","modelStep":{"state":"pending","reason":"r"}}"#),
+        format!("recording:       on\nmodel:           m1\nspeech model:    update pending, retried: r\n{flags}")
+    );
+    assert_eq!(
+        out("recording-status", r#"{"installed":true,"model":"m1","modelStep":{"state":"failed"}}"#),
+        format!("recording:       off\nmodel:           m1\nspeech model:    update failed, not retried: None\n{flags}")
+    );
+    assert_eq!(
+        out("recording-status", r#"{"installed":true,"model":"m1"}"#),
+        format!("recording:       off\nmodel:           m1\n{flags}")
+    );
+    assert_eq!(
+        raise_of("recording-status", r#"{"model":"m1","modelStep":7}"#),
+        (
+            "recording:       not installed\nmodel:           m1\n".to_string(),
+            tb_at(91, "AttributeError: 'int' object has no attribute 'get'")
+        )
+    );
+    assert_eq!(
+        raise_of("recording-status", r#"{"model":"m1","modelStep":{},"ready":5}"#),
+        (
+            format!("recording:       not installed\nmodel:           m1\n{flags}"),
+            tb_at(102, "AttributeError: 'int' object has no attribute 'get'")
+        )
+    );
+    // The lines the port reads are the shell's.
+    let py = printer_python();
+    for (n, text) in [
+        (64, "    ms = rc.get(\"modelStep\") or {}"),
+        (90, "    ms = v.get(\"modelStep\") or {}"),
+    ] {
+        assert_eq!(py[n - 1], text);
+        assert_eq!(py[n], "    if ms.get(\"state\"):");
+        assert!(
+            py[n + 1].contains(r#"line("speech model", "%s: %s" % ("update pending, retried" if ms["state"] == "pending" else "update failed, not retried", ms.get("reason")))"#),
+            "{}",
+            py[n + 1]
+        );
+    }
+}
+
 /// The change verbs read `state` only on their own lines.
 #[test]
 fn where_it_raised_in_the_change_verbs() {

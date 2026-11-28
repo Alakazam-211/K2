@@ -49,7 +49,8 @@ export { ConfirmSheet }
 export const ROLE_HELP: Record<K2Role, string> = {
   owner: 'Can do everything, including changing roles and removing people.',
   admin: 'Can add people and change this server’s settings. Can’t change roles or remove people.',
-  member: 'Can use the workspaces and agents on this server. Can’t change who signs in.',
+  // 0.46.19 (Steward): Members read every job's command line and logs.
+  member: 'Can use the workspaces and agents on this server, and see job logs. Can’t change who signs in.',
   voice_chat: 'Can join voice rooms and talk only with the agents and Gardens you share. Nothing else.',
 }
 

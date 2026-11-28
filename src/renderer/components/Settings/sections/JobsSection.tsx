@@ -200,7 +200,7 @@ export function JobsSection(): React.JSX.Element {
           className="scroll-my-6"
         >
           <div className="px-4 pt-3 pb-1 flex items-baseline gap-2">
-            <span className="type-section text-[var(--color-text-muted)]">{g.label}</span>
+            <span className="type-section uppercase tracking-wider text-[var(--color-text-muted)]">{g.label}</span>
             <span className="type-hint text-[var(--color-text-muted)]">
               {g.jobs.length} {g.jobs.length === 1 ? 'job' : 'jobs'}
             </span>

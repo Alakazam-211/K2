@@ -202,7 +202,39 @@ describe('the drawer Jobs section', () => {
     expect(r.textContent).toContain('Ran 2m ago')
     expect(within(r).queryByRole('switch')).toBeNull()
     expect(within(r).queryByText('Run now')).toBeNull()
-    expect(within(r).queryByLabelText('More')).toBeNull()
+    expect(within(r).queryByLabelText('More for collect-ovh')).toBeNull()
+    expect(r.querySelectorAll('button').length).toBe(0)
+  })
+
+  it('rows take the keyboard ring, the ⋯ names its job, and a long status wraps', async () => {
+    daemon.list = list([
+      job('cleanup-tmp', { lastRun: run({ outcome: 'skipped_overlap', hasLog: false, slotAt: iso(2 * 60_000) }) }),
+    ])
+    const view = render()
+    await waitFor(() => expect(section(view)).toBeTruthy())
+    const r = row(view, 'cleanup-tmp')
+    expect(r.hasAttribute('data-k2-focus')).toBe(true)
+    expect(r.className).not.toMatch(/white\/|focus:bg-/)
+    const more = within(r).getByLabelText('More for cleanup-tmp')
+    expect(more.getAttribute('aria-haspopup')).toBe('menu')
+    for (const b of Array.from(r.querySelectorAll('button:not([role="switch"])'))) {
+      expect(b.className).toContain('k2-focus')
+      expect(b.getAttribute('data-k2-chamfer')).toBe('control')
+    }
+    // Status lines wrap at 260px instead of ending in an ellipsis.
+    const status = r.querySelector('[data-job-status]') as HTMLElement
+    expect(status.textContent).toMatch(/^Skipped \d{1,2}:\d\d (AM|PM): the last run was still going$/)
+    expect(status.outerHTML).not.toContain('truncate')
+    expect(r.querySelector('[data-job-schedule]')?.className ?? '').not.toContain('truncate')
+  })
+
+  it('a paused job’s Run now is off and says why (the daemon refuses to run a job that’s off)', async () => {
+    daemon.list = list([job('weekly-export', { enabled: false, next: null })])
+    const view = render()
+    await waitFor(() => expect(section(view)).toBeTruthy())
+    const runNow = within(row(view, 'weekly-export')).getByText('Run now') as HTMLButtonElement
+    expect(runNow.disabled).toBe(true)
+    expect(runNow.getAttribute('title')).toBe('This job is paused, so it can’t run now. Turn it on first.')
   })
 
   it('all jobs paused: the callout, Resume all for owners, Run now off with why', async () => {
@@ -302,6 +334,9 @@ describe('the job sheet', () => {
     // The title is the job's name, in mono (Design).
     const title = within(sheet).getByRole('heading', { name: 'collect-ovh' })
     expect(title.className).toContain('font-mono')
+    // Mid-line, the schedule words start lowercase.
+    expect(sheet.querySelector('[data-testid="dialog-head"]')?.textContent).toContain('in web-app · every 15m')
+    expect(within(sheet).getByRole('switch').getAttribute('aria-label')).toBe('Run collect-ovh')
     await waitFor(() => expect(sheet.querySelectorAll('[data-job-run]').length).toBe(4))
     const facts = sheet.querySelector('[data-job-facts]') as HTMLElement
     expect(facts.textContent).toContain('./scripts/collect-ovh.sh')
@@ -324,8 +359,11 @@ describe('the job sheet', () => {
     fireEvent.click(within(sheet).getByText('Remove…'))
     const confirm = sheet.querySelector('[data-job-remove-confirm]') as HTMLElement
     expect(confirm.textContent).toContain('Remove collect-ovh? It stops a run in progress and takes away its 2 secret grants. You can’t undo this.')
+    // Focus moves to Cancel, the safe choice, and back to Remove… after.
+    expect(document.activeElement?.textContent).toBe('Cancel')
     fireEvent.click(within(confirm).getByText('Cancel'))
     expect(sheet.querySelector('[data-job-remove-confirm]')).toBeNull()
+    expect(document.activeElement?.textContent).toBe('Remove…')
     fireEvent.click(within(sheet).getByText('Remove…'))
     await act(async () => {
       fireEvent.click(within(sheet.querySelector('[data-job-remove-confirm]') as HTMLElement).getByText('Remove job'))
@@ -353,5 +391,36 @@ describe('the job sheet', () => {
     expect(within(sheet).queryByText('Run now')).toBeNull()
     expect(within(sheet).queryByRole('switch')).toBeNull()
     expect(sheet.querySelector('[data-testid="dialog-foot"]')).toBeNull()
+  })
+
+  it('keeps keyboard focus inside while open and gives it back to the row on close', async () => {
+    daemon.list = list([job('collect-ovh')])
+    daemon.show = { job: { ...job('collect-ovh'), runs: [run()], grants: [] }, canManage: true, canPauseAll: true }
+    daemon.log = { job: 'collect-ovh', run: run(), log: 'ok', truncated: false, capped: false }
+    const view = render()
+    await waitFor(() => expect(section(view)).toBeTruthy())
+    const opener = row(view, 'collect-ovh')
+    opener.focus()
+    fireEvent.click(opener)
+    const sheet = await waitFor(() => {
+      const el = document.querySelector<HTMLElement>('[data-testid="job-sheet"]')
+      if (!el) throw new Error('expected the sheet')
+      return el
+    })
+    await waitFor(() => expect(sheet.querySelector('[data-job-log] pre')?.textContent).toBe('ok'))
+    const box = sheet.parentElement as HTMLElement
+    expect(box.contains(document.activeElement)).toBe(true)
+    const stops = Array.from(box.querySelectorAll<HTMLElement>('button:not([disabled])'))
+    const last = stops[stops.length - 1]
+    last.focus()
+    fireEvent.keyDown(last, { key: 'Tab' })
+    expect(document.activeElement).toBe(stops[0])
+    fireEvent.keyDown(stops[0], { key: 'Tab', shiftKey: true })
+    expect(document.activeElement).toBe(last)
+    await act(async () => {
+      fireEvent.click(within(box).getByTestId('dialog-close'))
+    })
+    await waitFor(() => expect(document.querySelector('[data-testid="job-sheet"]')).toBeNull())
+    expect(document.activeElement).toBe(row(view, 'collect-ovh'))
   })
 })

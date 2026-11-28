@@ -8,15 +8,15 @@ import { DRAWER_SECTION_HEADER } from '@/components/WorkspacePanel/drawer-sectio
 import { scopedKey } from '@/kessel/server-scope'
 import { Callout, OverflowMenu, Toggle } from '@/components/ui'
 import { JOBS_UI_FEATURE, type Job } from '@/lib/jobs-api'
-import { jobStatus, whenLabel, whoLabel } from '@/lib/job-words'
+import { jobStatus, runNowBlocked, whenLabel, whoLabel } from '@/lib/job-words'
 import { anyJobRunning, jobsStoreFor, type JobsStore } from '@/stores/jobs'
 import { JobGlyph, toneColor } from '@/components/Jobs/JobGlyph'
-import { JobSheet, PAUSED_ALL_RUN_TIP, ScheduleWords } from '@/components/Jobs/JobSheet'
+import { JobSheet, ScheduleWords } from '@/components/Jobs/JobSheet'
 import { useNow } from '@/components/Jobs/useNow'
 
 /**
- * The drawer's Jobs section (K2 Design, jobs-beside-heartbeats: Rosson's
- * decision): its own collapsible section under Heartbeats, with the clock,
+ * The drawer's Jobs section (K2 Design, jobs-beside-heartbeats, as placed
+ * by the owner): its own collapsible section under Heartbeats, with the clock,
  * a count and a cog that opens Settings → Logs → Jobs. Hidden when the
  * workspace has no jobs (and on a server without `jobs-ui-v1`). Collapsed
  * state is kept per workspace, as Heartbeats does. A Member sees the rows
@@ -116,7 +116,7 @@ function JobsBody({ store, jobs, workspacePath }: { store: JobsStore; jobs: Job[
               type="button"
               disabled={allBusy}
               onClick={() => void store.getState().setAllPaused(false)}
-              className="px-3 py-0.5 text-[11px] border border-[var(--color-control-edge)] bg-[var(--color-bg-elevated)] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] rounded-[var(--radius-field)] no-drag cursor-pointer disabled:opacity-50"
+              className="k2-focus px-3 py-0.5 text-[11px] border border-[var(--color-control-edge)] bg-[var(--color-bg-elevated)] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] rounded-[var(--radius-field)] [box-shadow:var(--ring-field)] no-drag cursor-pointer disabled:opacity-50"
               data-k2-chamfer="control"
             >
               Resume all jobs
@@ -144,8 +144,11 @@ function JobsBody({ store, jobs, workspacePath }: { store: JobsStore; jobs: Job[
   )
 }
 
+// The drawer's small buttons (the heartbeat rows' size). k2-focus and the
+// control chamfer (set on each button) give them the app's keyboard ring and
+// Terminal's cut corners, as the Settings buttons have.
 const XS_BUTTON =
-  'px-2 h-[18px] text-[9px] font-medium border border-[var(--color-control-edge)] bg-[var(--color-bg-elevated)] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] rounded-[var(--radius-field)] no-drag cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed flex-shrink-0'
+  'k2-focus px-2 h-[18px] text-[9px] font-medium border border-[var(--color-control-edge)] bg-[var(--color-bg-elevated)] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] rounded-[var(--radius-field)] [box-shadow:var(--ring-field)] no-drag cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed flex-shrink-0'
 
 export function JobRow({
   store,
@@ -180,16 +183,25 @@ export function JobRow({
         }
       }}
       data-job-row={job.name}
-      className="w-full px-1 py-1 flex flex-col text-left hover:bg-white/[0.04] cursor-pointer no-drag transition-colors focus:outline-none focus:bg-white/[0.04]"
+      data-k2-focus=""
+      className="relative w-full px-1 py-1 flex flex-col text-left hover:bg-[var(--color-wash-1)] cursor-pointer no-drag transition-colors outline-none"
     >
-      <div className="flex items-center gap-2">
+      {/* The name and its schedule share a line while they fit; a narrow
+          drawer puts the schedule under the name rather than cutting it. */}
+      <div className="flex flex-wrap items-baseline gap-x-2 min-w-0">
         {running && <span aria-hidden="true" className="braille-spinner text-[10px] text-[var(--color-accent)] flex-shrink-0" />}
-        <span className={`text-[11px] font-mono truncate flex-shrink-0 ${job.enabled ? 'text-[var(--color-text-primary)]' : 'text-[var(--color-text-muted)]'}`}>{job.name}</span>
-        <ScheduleWords job={job} className="text-[9px] text-[var(--color-text-muted)] truncate flex-1" />
+        <span className={`text-[11px] font-mono break-all ${job.enabled ? 'text-[var(--color-text-primary)]' : 'text-[var(--color-text-muted)]'}`}>{job.name}</span>
+        <ScheduleWords job={job} className="text-[9px] text-[var(--color-text-muted)]" />
       </div>
-      <div className="flex items-center gap-1 pt-0.5 text-[9px] min-w-0" data-job-status={st.tone}>
-        {st.glyph && <JobGlyph kind={st.glyph} />}
-        <span className="truncate">
+      {/* The status wraps: at 260px "Skipped 3:30 PM: the last run was
+          still going" is two lines, never an ellipsis. */}
+      <div className="flex items-start gap-1 pt-0.5 text-[9px] min-w-0" data-job-status={st.tone}>
+        {st.glyph && (
+          <span className="flex-shrink-0 flex items-center h-[1lh]">
+            <JobGlyph kind={st.glyph} />
+          </span>
+        )}
+        <span className="min-w-0">
           <span className={toneColor(st.tone)}>{st.lead}</span>
           {st.rest && <span className="text-[var(--color-text-muted)]"> · {st.rest}</span>}
         </span>
@@ -211,15 +223,16 @@ export function JobRow({
           />
           <div className="flex items-center gap-1.5">
             {running ? (
-              <button type="button" className={XS_BUTTON} disabled={busy} onClick={() => void store.getState().stop(job)}>
+              <button type="button" className={XS_BUTTON} data-k2-chamfer="control" disabled={busy} onClick={() => void store.getState().stop(job)}>
                 Stop
               </button>
             ) : (
               <button
                 type="button"
                 className={XS_BUTTON}
+                data-k2-chamfer="control"
                 disabled={busy || allPaused || !job.enabled}
-                title={allPaused ? PAUSED_ALL_RUN_TIP : undefined}
+                title={runNowBlocked(job, allPaused)}
                 onClick={() => void store.getState().runNow(job)}
               >
                 Run now
@@ -228,7 +241,7 @@ export function JobRow({
             <OverflowMenu
               label={`More for ${job.name}`}
               renderTrigger={(t) => (
-                <button type="button" {...t} className={XS_BUTTON} aria-label="More">
+                <button type="button" {...t} className={XS_BUTTON} data-k2-chamfer="control" aria-label={`More for ${job.name}`} title="More">
                   <svg width="12" height="12" viewBox="0 0 14 14" fill="currentColor" aria-hidden="true">
                     <circle cx="3" cy="7" r="1.2" />
                     <circle cx="7" cy="7" r="1.2" />

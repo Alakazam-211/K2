@@ -203,7 +203,7 @@ export default function WorkspacePanel(): React.JSX.Element {
           that span edge-to-edge. */}
       <HeartbeatsPanel />
 
-      {/* ── Jobs ── its own section under Heartbeats (K2 Design, Rosson's
+      {/* ── Jobs ── its own section under Heartbeats (K2 Design's
           placement); hidden when the workspace has no jobs. */}
       <JobsPanel />
 

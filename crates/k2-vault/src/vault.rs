@@ -615,6 +615,10 @@ pub struct LocalVault {
     pub throttle: Throttle,
     kdf: KdfCost,
     redactor: Mutex<Option<Arc<Redactor>>>,
+    /// Bumped by every change that drops the cached redactor. A redactor
+    /// built from a read that a change overtook is never cached (a value
+    /// set while one was being built would otherwise stay unredacted).
+    redactor_gen: std::sync::atomic::AtomicU64,
     recovery_pending: Mutex<HashMap<String, PendingRecovery>>,
     /// prd-box-move-carry-v1 §3.2: this vault was exported for a box move
     /// (`moved-out.json` beside vault.db). Reads work; every write is
@@ -757,6 +761,7 @@ impl LocalVault {
             throttle: Throttle::default(),
             kdf: opts.kdf,
             redactor: Mutex::new(None),
+            redactor_gen: std::sync::atomic::AtomicU64::new(0),
             recovery_pending: Mutex::new(HashMap::new()),
             frozen: std::sync::atomic::AtomicBool::new(false),
             card_changes: Mutex::new(0),
@@ -975,6 +980,7 @@ impl LocalVault {
         if bump_gen && !rollback {
             self.write_anchor(&h);
         }
+        self.redactor_gen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         *self.redactor.lock() = None;
         Ok(out)
     }
@@ -3184,6 +3190,7 @@ impl LocalVault {
         drop(keys);
         self.write_anchor(&h);
         self.checkpoint();
+        self.redactor_gen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         *self.redactor.lock() = None;
         // Every row MAC changed: re-mark the audit chain under the new key
         // (the sign path's incremental check starts from the marked MAC).
@@ -3219,6 +3226,7 @@ impl LocalVault {
         if let Some(r) = self.redactor.lock().as_ref() {
             return r.clone();
         }
+        let gen = self.redactor_gen.load(std::sync::atomic::Ordering::SeqCst);
         let keys = self.keys.read();
         let conn = self.conn.lock();
         let mut vals: Vec<(String, SecretBytes)> = vec![];
@@ -3241,7 +3249,10 @@ impl LocalVault {
         drop(conn);
         drop(keys);
         let r = Arc::new(Redactor::new(vals.iter().map(|(n, v)| (n.as_str(), v.expose()))));
-        *self.redactor.lock() = Some(r.clone());
+        let mut slot = self.redactor.lock();
+        if self.redactor_gen.load(std::sync::atomic::Ordering::SeqCst) == gen {
+            *slot = Some(r.clone());
+        }
         r
     }
 

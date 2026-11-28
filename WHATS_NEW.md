@@ -5,6 +5,9 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 
 ## 0.46.19
 
+### Desktop app
+- Desktop app: a browser or Design tab whose page can't load (for example an address that no longer exists) no longer closes the app.
+
 ### Voice
 - Your phone stays one device for encrypted calls: K2 renews its Sew session instead of signing in again, also across restarts, so phones no longer pile up devices until calls are refused.
 

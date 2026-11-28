@@ -191,6 +191,13 @@ codegen-units = 1
 # third_party/upstream/wry-0005-*: DROP IT ON THE TAURI 2.12.5 MOVE (0.46.9);
 # 2.12.4 has the real fix (tauri#16197).
 #
+# wry's `url()` on macOS unwrapped `WKWebView.URL`, which is nil after a
+# webview's first load fails (a host that doesn't resolve). Tauri runs it on
+# the main thread, so a Browser or Design tab at such an address quit the app
+# with exit status 101 on its next address poll (0.46.18). It returns an error
+# now, and the download and custom-protocol delegates no longer unwrap a
+# request's URL or method either: third_party/upstream/wry-0006-*.
+#
 # vte 0.15.0 (alacritty_terminal's parser, so every K2 terminal) drops one
 # ASCII byte when a 2-byte UTF-8 char is split across PTY reads after its
 # lead byte and the next read continues with that ASCII byte plus another

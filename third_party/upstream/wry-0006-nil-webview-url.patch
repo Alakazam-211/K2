@@ -1,0 +1,223 @@
+From: z3thon <rosson.long@lztek.io>
+Date: Fri, 27 Nov 2026 23:30:00 -0700
+Subject: [PATCH] fix(macos): never unwrap a missing URL (webview, download, custom protocol)
+
+`url_from_webview` unwrapped `WKWebView.URL` and `absoluteString`. A webview
+whose first load failed (for example a host that doesn't resolve, -1003) has
+no URL: WebKit drops the provisional URL and nothing was ever committed.
+Tauri answers `Webview::url()` on the main thread inside the event loop, so
+the unwrap panicked the main thread; tao stops the app on a main-thread panic
+and the process exits with status 101, with no crash report. It now returns
+`Error::NoUrl`.
+
+The download delegate (`download_policy`, `download_did_finish`,
+`download_did_fail`) and the custom-protocol handler (`start_task`) unwrapped
+the request, its URL and its method the same way, on the main thread (the
+custom-protocol handler under `extern "C"`, where a panic aborts). Now:
+- a download whose request has no URL is refused (no destination);
+- its finish or failure is reported with an empty URL, which Tauri ignores;
+- a custom-protocol request without a URL fails its task (NSURLErrorDomain
+  -1000) and is not passed to the handler;
+- a request without a method reads as GET, NSURLRequest's default.
+One helper, `request_url`, reads a request's URL for all of them.
+
+Seen in K2 0.46.18 (2026-11-27): a Browser-pane tab restored at an address
+whose host no longer resolves quit the app about 1.5 s after it was shown
+(the pane's address poll), four times in 40 s; launchd reported exit status
+101 each time.
+
+Tested on macOS 27: a fresh WKWebView loading
+https://k2-nonexistent-host.invalid/ has `url == nil` after
+didFailProvisionalNavigation (-1003). Unit tests cover `url_string(None)`
+(an error), a real NSURL, `request_url` with no request and with a bare
+NSURLRequest (no URL), and a request with a URL.
+---
+diff --git a/src/error.rs b/src/error.rs
+index 959899311e..18a2619b8f 100644
+--- a/src/error.rs
++++ b/src/error.rs
+@@ -71,6 +71,11 @@ pub enum Error {
+   #[error(transparent)]
+   #[cfg(any(target_os = "macos", target_os = "ios"))]
+   UrlParse(#[from] url::ParseError),
++  /// K2 patch (wry-0006): the webview has no URL (its first load failed,
++  /// or nothing has loaded in it yet).
++  #[cfg(any(target_os = "macos", target_os = "ios"))]
++  #[error("the webview has no URL")]
++  NoUrl,
+   #[cfg(any(target_os = "macos", target_os = "ios"))]
+   #[error("data store is currently opened")]
+   DataStoreInUse,
+diff --git a/src/wkwebview/class/url_scheme_handler.rs b/src/wkwebview/class/url_scheme_handler.rs
+index 7b68eff6ae..aa65aebad2 100644
+--- a/src/wkwebview/class/url_scheme_handler.rs
++++ b/src/wkwebview/class/url_scheme_handler.rs
+@@ -19,8 +19,8 @@ use objc2::{
+   AllocAnyThread, ClassType, Message,
+ };
+ use objc2_foundation::{
+-  NSData, NSHTTPURLResponse, NSMutableDictionary, NSObject, NSObjectProtocol, NSString, NSURL,
+-  NSUUID,
++  ns_string, NSData, NSError, NSHTTPURLResponse, NSMutableDictionary, NSObject, NSObjectProtocol,
++  NSString, NSURL, NSUUID,
+ };
+ use objc2_web_kit::{WKURLSchemeHandler, WKURLSchemeTask};
+
+@@ -90,15 +90,21 @@ extern "C" fn start_task(
+   if let Some(function) = function {
+     // Get url request
+     let request = unsafe { task.request() };
+-    let url = request.URL().unwrap();
+-
+-    let uri = url.absoluteString().unwrap().to_string();
++    // K2 wry-0006: a request without a URL fails the task instead of
++    // unwrapping; a panic in this `extern "C"` handler aborts the app.
++    let Some((url, uri)) = crate::wkwebview::request_url(Some(&request)) else {
++      let error = NSError::new(-1000, ns_string!("NSURLErrorDomain"));
++      let _ = objc2::exception::catch(AssertUnwindSafe(|| unsafe { task.didFailWithError(&error) }));
++      webview.remove_custom_task_key(task_key);
++      return;
++    };
+
+     #[cfg(feature = "tracing")]
+     span.record("uri", uri.clone());
+
+     // Get request method (GET, POST, PUT etc...)
+-    let method = request.HTTPMethod().unwrap().to_string();
++    // K2 wry-0006: no method reads as GET (NSURLRequest's default), never unwrapped.
++    let method = request.HTTPMethod().map(|m| m.to_string()).unwrap_or_else(|| "GET".into());
+
+     // Prepare our HttpRequest
+     let mut http_request = Request::builder().uri(uri).method(method.as_str());
+diff --git a/src/wkwebview/download.rs b/src/wkwebview/download.rs
+index a9763f1217..97374abff3 100644
+--- a/src/wkwebview/download.rs
++++ b/src/wkwebview/download.rs
+@@ -51,8 +51,12 @@ pub(crate) fn download_policy(
+   completion_handler: &block2::Block<dyn Fn(*const NSURL)>,
+ ) {
+   unsafe {
+-    let request = download.originalRequest().unwrap();
+-    let url = request.URL().unwrap().absoluteString().unwrap();
++    // K2 wry-0006: a download whose request has no URL is refused (no
++    // destination), not unwrapped: a panic here quits the app.
++    let Some((_, url)) = super::request_url(download.originalRequest().as_deref()) else {
++      (*completion_handler).call((null_mut(),));
++      return;
++    };
+     let suggested_filename = suggested_filename.to_string();
+     let mut download_destination =
+       dirs::download_dir().unwrap_or_else(|| current_dir().unwrap_or_default());
+@@ -92,10 +96,12 @@ pub(crate) fn download_policy(
+
+ pub(crate) fn download_did_finish(this: &WryDownloadDelegate, download: &WKDownload) {
+   unsafe {
+-    let original_request = download.originalRequest().unwrap();
+-    let url = original_request.URL().unwrap().absoluteString().unwrap();
++    // K2 wry-0006: no URL is reported as "" (Tauri ignores it), never unwrapped.
++    let url = super::request_url(download.originalRequest().as_deref())
++      .map(|(_, url)| url)
++      .unwrap_or_default();
+     if let Some(completed_fn) = this.ivars().completed.clone() {
+-      completed_fn(url.to_string(), None, true);
++      completed_fn(url, None, true);
+     }
+   }
+ }
+@@ -113,10 +119,12 @@ pub(crate) fn download_did_fail(
+       eprintln!("Download failed with error: {description}");
+     }
+
+-    let original_request = download.originalRequest().unwrap();
+-    let url = original_request.URL().unwrap().absoluteString().unwrap();
++    // K2 wry-0006: no URL is reported as "" (Tauri ignores it), never unwrapped.
++    let url = super::request_url(download.originalRequest().as_deref())
++      .map(|(_, url)| url)
++      .unwrap_or_default();
+     if let Some(completed_fn) = this.ivars().completed.clone() {
+-      completed_fn(url.to_string(), None, false);
++      completed_fn(url, None, false);
+     }
+   }
+ }
+diff --git a/src/wkwebview/mod.rs b/src/wkwebview/mod.rs
+index f8452f9fee..f2efecd5b3 100644
+--- a/src/wkwebview/mod.rs
++++ b/src/wkwebview/mod.rs
+@@ -1390,8 +1390,16 @@ impl InnerWebView {
+ }
+
+ pub fn url_from_webview(webview: &WKWebView) -> Result<String> {
+-  let url_obj = unsafe { webview.URL().unwrap() };
+-  let absolute_url = url_obj.absoluteString().unwrap();
++  // K2 patch, third_party/upstream/wry-0006-nil-webview-url.patch: a webview
++  // whose first load failed (a host that doesn't resolve) has no URL, and
++  // `unwrap` here panicked the main thread and quit the app.
++  url_string(unsafe { webview.URL() })
++}
++
++/// The webview's URL as a string, or [`Error::NoUrl`] when it has none.
++fn url_string(url: Option<Retained<NSURL>>) -> Result<String> {
++  let url_obj = url.ok_or(Error::NoUrl)?;
++  let absolute_url = url_obj.absoluteString().ok_or(Error::NoUrl)?;
+
+   let bytes = {
+     let bytes: *const c_char = absolute_url.UTF8String();
+@@ -1407,6 +1415,17 @@ pub fn url_from_webview(webview: &WKWebView) -> Result<String> {
+     .map_err(Into::into)
+ }
+
++/// K2 patch (wry-0006): a request's URL and its absolute string, or `None`
++/// when the request, its URL or the string is missing. The download and
++/// custom-protocol delegates used to unwrap these on the main thread.
++pub(crate) fn request_url(
++  request: Option<&objc2_foundation::NSURLRequest>,
++) -> Option<(Retained<NSURL>, String)> {
++  let url = request?.URL()?;
++  let absolute = url_string(Some(url.clone())).ok()?;
++  Some((url, absolute))
++}
++
+ pub fn platform_webview_version() -> Result<String> {
+   unsafe {
+     let Some(bundle) = NSBundle::bundleWithIdentifier(ns_string!("com.apple.WebKit")) else {
+@@ -1514,3 +1533,39 @@ unsafe fn wait_for_blocking_operation<T>(rx: std::sync::mpsc::Receiver<T>) -> Re
+     rl.acceptInputForMode_beforeDate(mode, &limit_date);
+   }
+ }
++
++// K2 patch, third_party/upstream/wry-0006-nil-webview-url.patch.
++#[cfg(test)]
++mod k2_url_tests {
++  use super::*;
++
++  #[test]
++  fn no_url_is_an_error_not_a_panic() {
++    assert!(matches!(url_string(None), Err(Error::NoUrl)));
++  }
++
++  #[test]
++  fn a_url_comes_back_as_its_absolute_string() {
++    let url = NSURL::URLWithString(ns_string!("https://example.com/a?b=1")).expect("NSURL parses");
++    assert_eq!(url_string(Some(url)).expect("has a URL"), "https://example.com/a?b=1");
++  }
++
++  #[test]
++  fn no_request_or_a_request_without_a_url_has_no_url() {
++    use objc2_foundation::NSURLRequest;
++    assert!(request_url(None).is_none());
++    let bare = NSURLRequest::new();
++    assert!(bare.URL().is_none(), "a bare NSURLRequest has no URL");
++    assert!(request_url(Some(&bare)).is_none());
++  }
++
++  #[test]
++  fn a_request_url_comes_back_whole() {
++    use objc2_foundation::NSURLRequest;
++    let url = NSURL::URLWithString(ns_string!("k2://localhost/a/b?c=1")).expect("NSURL parses");
++    let request = NSURLRequest::requestWithURL(&url);
++    let (got, absolute) = request_url(Some(&request)).expect("has a URL");
++    assert_eq!(absolute, "k2://localhost/a/b?c=1");
++    assert_eq!(got.absoluteString().expect("string").to_string(), absolute);
++  }
++}

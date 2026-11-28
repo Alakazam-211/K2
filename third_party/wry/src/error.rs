@@ -71,6 +71,11 @@ pub enum Error {
   #[error(transparent)]
   #[cfg(any(target_os = "macos", target_os = "ios"))]
   UrlParse(#[from] url::ParseError),
+  /// K2 patch (wry-0006): the webview has no URL (its first load failed,
+  /// or nothing has loaded in it yet).
+  #[cfg(any(target_os = "macos", target_os = "ios"))]
+  #[error("the webview has no URL")]
+  NoUrl,
   #[cfg(any(target_os = "macos", target_os = "ios"))]
   #[error("data store is currently opened")]
   DataStoreInUse,

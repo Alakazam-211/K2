@@ -1390,8 +1390,16 @@ impl InnerWebView {
 }
 
 pub fn url_from_webview(webview: &WKWebView) -> Result<String> {
-  let url_obj = unsafe { webview.URL().unwrap() };
-  let absolute_url = url_obj.absoluteString().unwrap();
+  // K2 patch, third_party/upstream/wry-0006-nil-webview-url.patch: a webview
+  // whose first load failed (a host that doesn't resolve) has no URL, and
+  // `unwrap` here panicked the main thread and quit the app.
+  url_string(unsafe { webview.URL() })
+}
+
+/// The webview's URL as a string, or [`Error::NoUrl`] when it has none.
+fn url_string(url: Option<Retained<NSURL>>) -> Result<String> {
+  let url_obj = url.ok_or(Error::NoUrl)?;
+  let absolute_url = url_obj.absoluteString().ok_or(Error::NoUrl)?;
 
   let bytes = {
     let bytes: *const c_char = absolute_url.UTF8String();
@@ -1405,6 +1413,17 @@ pub fn url_from_webview(webview: &WKWebView) -> Result<String> {
   std::str::from_utf8(bytes)
     .map(Into::into)
     .map_err(Into::into)
+}
+
+/// K2 patch (wry-0006): a request's URL and its absolute string, or `None`
+/// when the request, its URL or the string is missing. The download and
+/// custom-protocol delegates used to unwrap these on the main thread.
+pub(crate) fn request_url(
+  request: Option<&objc2_foundation::NSURLRequest>,
+) -> Option<(Retained<NSURL>, String)> {
+  let url = request?.URL()?;
+  let absolute = url_string(Some(url.clone())).ok()?;
+  Some((url, absolute))
 }
 
 pub fn platform_webview_version() -> Result<String> {
@@ -1512,5 +1531,41 @@ unsafe fn wait_for_blocking_operation<T>(rx: std::sync::mpsc::Receiver<T>) -> Re
     let mode = ns_string!("NSDefaultRunLoopMode");
 
     rl.acceptInputForMode_beforeDate(mode, &limit_date);
+  }
+}
+
+// K2 patch, third_party/upstream/wry-0006-nil-webview-url.patch.
+#[cfg(test)]
+mod k2_url_tests {
+  use super::*;
+
+  #[test]
+  fn no_url_is_an_error_not_a_panic() {
+    assert!(matches!(url_string(None), Err(Error::NoUrl)));
+  }
+
+  #[test]
+  fn a_url_comes_back_as_its_absolute_string() {
+    let url = NSURL::URLWithString(ns_string!("https://example.com/a?b=1")).expect("NSURL parses");
+    assert_eq!(url_string(Some(url)).expect("has a URL"), "https://example.com/a?b=1");
+  }
+
+  #[test]
+  fn no_request_or_a_request_without_a_url_has_no_url() {
+    use objc2_foundation::NSURLRequest;
+    assert!(request_url(None).is_none());
+    let bare = NSURLRequest::new();
+    assert!(bare.URL().is_none(), "a bare NSURLRequest has no URL");
+    assert!(request_url(Some(&bare)).is_none());
+  }
+
+  #[test]
+  fn a_request_url_comes_back_whole() {
+    use objc2_foundation::NSURLRequest;
+    let url = NSURL::URLWithString(ns_string!("k2://localhost/a/b?c=1")).expect("NSURL parses");
+    let request = NSURLRequest::requestWithURL(&url);
+    let (got, absolute) = request_url(Some(&request)).expect("has a URL");
+    assert_eq!(absolute, "k2://localhost/a/b?c=1");
+    assert_eq!(got.absoluteString().expect("string").to_string(), absolute);
   }
 }

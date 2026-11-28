@@ -51,8 +51,12 @@ pub(crate) fn download_policy(
   completion_handler: &block2::Block<dyn Fn(*const NSURL)>,
 ) {
   unsafe {
-    let request = download.originalRequest().unwrap();
-    let url = request.URL().unwrap().absoluteString().unwrap();
+    // K2 wry-0006: a download whose request has no URL is refused (no
+    // destination), not unwrapped: a panic here quits the app.
+    let Some((_, url)) = super::request_url(download.originalRequest().as_deref()) else {
+      (*completion_handler).call((null_mut(),));
+      return;
+    };
     let suggested_filename = suggested_filename.to_string();
     let mut download_destination =
       dirs::download_dir().unwrap_or_else(|| current_dir().unwrap_or_default());
@@ -92,10 +96,12 @@ pub(crate) fn download_policy(
 
 pub(crate) fn download_did_finish(this: &WryDownloadDelegate, download: &WKDownload) {
   unsafe {
-    let original_request = download.originalRequest().unwrap();
-    let url = original_request.URL().unwrap().absoluteString().unwrap();
+    // K2 wry-0006: no URL is reported as "" (Tauri ignores it), never unwrapped.
+    let url = super::request_url(download.originalRequest().as_deref())
+      .map(|(_, url)| url)
+      .unwrap_or_default();
     if let Some(completed_fn) = this.ivars().completed.clone() {
-      completed_fn(url.to_string(), None, true);
+      completed_fn(url, None, true);
     }
   }
 }
@@ -113,10 +119,12 @@ pub(crate) fn download_did_fail(
       eprintln!("Download failed with error: {description}");
     }
 
-    let original_request = download.originalRequest().unwrap();
-    let url = original_request.URL().unwrap().absoluteString().unwrap();
+    // K2 wry-0006: no URL is reported as "" (Tauri ignores it), never unwrapped.
+    let url = super::request_url(download.originalRequest().as_deref())
+      .map(|(_, url)| url)
+      .unwrap_or_default();
     if let Some(completed_fn) = this.ivars().completed.clone() {
-      completed_fn(url.to_string(), None, false);
+      completed_fn(url, None, false);
     }
   }
 }

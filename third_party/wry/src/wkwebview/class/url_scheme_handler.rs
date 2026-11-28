@@ -19,8 +19,8 @@ use objc2::{
   AllocAnyThread, ClassType, Message,
 };
 use objc2_foundation::{
-  NSData, NSHTTPURLResponse, NSMutableDictionary, NSObject, NSObjectProtocol, NSString, NSURL,
-  NSUUID,
+  ns_string, NSData, NSError, NSHTTPURLResponse, NSMutableDictionary, NSObject, NSObjectProtocol,
+  NSString, NSURL, NSUUID,
 };
 use objc2_web_kit::{WKURLSchemeHandler, WKURLSchemeTask};
 
@@ -90,15 +90,21 @@ extern "C" fn start_task(
   if let Some(function) = function {
     // Get url request
     let request = unsafe { task.request() };
-    let url = request.URL().unwrap();
-
-    let uri = url.absoluteString().unwrap().to_string();
+    // K2 wry-0006: a request without a URL fails the task instead of
+    // unwrapping; a panic in this `extern "C"` handler aborts the app.
+    let Some((url, uri)) = crate::wkwebview::request_url(Some(&request)) else {
+      let error = NSError::new(-1000, ns_string!("NSURLErrorDomain"));
+      let _ = objc2::exception::catch(AssertUnwindSafe(|| unsafe { task.didFailWithError(&error) }));
+      webview.remove_custom_task_key(task_key);
+      return;
+    };
 
     #[cfg(feature = "tracing")]
     span.record("uri", uri.clone());
 
     // Get request method (GET, POST, PUT etc...)
-    let method = request.HTTPMethod().unwrap().to_string();
+    // K2 wry-0006: no method reads as GET (NSURLRequest's default), never unwrapped.
+    let method = request.HTTPMethod().map(|m| m.to_string()).unwrap_or_else(|| "GET".into());
 
     // Prepare our HttpRequest
     let mut http_request = Request::builder().uri(uri).method(method.as_str());

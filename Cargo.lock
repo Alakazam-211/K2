@@ -10168,9 +10168,9 @@ dependencies = [
 
 [[package]]
 name = "sew-call-client"
-version = "0.9.5"
+version = "0.9.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "eb6cd514699ffc18d03e189605267f48181990802c3e1c13c49693322bcddff9"
+checksum = "c7e60c4f0fc7caf95bca0cb2ec878a115e1c72d8fc974a21efede1027815690d"
 dependencies = [
  "bytes",
  "futures-util",
@@ -10192,7 +10192,7 @@ dependencies = [
  "sew-lk-compat",
  "sew-lkproto",
  "sew-noise",
- "sew-proto 0.11.5",
+ "sew-proto 0.11.7",
  "sew-str0m",
  "sha1",
  "thiserror 2.0.18",
@@ -10229,9 +10229,9 @@ dependencies = [
 
 [[package]]
 name = "sew-e2ee"
-version = "0.11.5"
+version = "0.11.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "26df0ae69f08dfffaec50c489686d188ca9a3e40e2fde80d1aa9cac9251861a9"
+checksum = "283ccdc61a2b6c1c24690dcad1228d2c9f78069b5f5b39eb100e4770357f73b6"
 dependencies = [
  "aes-gcm 0.10.3",
  "ed25519-dalek",
@@ -10245,7 +10245,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sew-mls-crypto",
- "sew-proto 0.11.5",
+ "sew-proto 0.11.7",
  "sha2 0.10.9",
  "subtle",
  "thiserror 2.0.18",
@@ -10256,9 +10256,9 @@ dependencies = [
 
 [[package]]
 name = "sew-lk-compat"
-version = "0.11.5"
+version = "0.11.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4f505a699bf198db2daf415bad83de94ac5ada127a1f62ffaea67eec184e6da2"
+checksum = "85883ff7510c3a51779baf51f61d40e8e48fdccda8a6744c501f35699951aec3"
 dependencies = [
  "aws-lc-rs",
  "base64 0.22.1",
@@ -10275,9 +10275,9 @@ dependencies = [
 
 [[package]]
 name = "sew-lkproto"
-version = "0.11.5"
+version = "0.11.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fbc3713a64bcc542d018434baa54a913685cef29c0651b601893db64d803ab79"
+checksum = "8f1ead1a85b83ae03f7da633208f87f87044e803424e0837d0f8ee8ffe50b495"
 dependencies = [
  "pbjson",
  "prost 0.14.4",
@@ -10286,9 +10286,9 @@ dependencies = [
 
 [[package]]
 name = "sew-mls-crypto"
-version = "0.11.5"
+version = "0.11.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7156537ac384a9a7bc9e663fed5154f14dffafab14e0fe96272679f5a507bf63"
+checksum = "e0b6e0c6a93aad593da5a36bb70bf106d8d93184b2e86846eeb0a44bcc76c700"
 dependencies = [
  "aes-gcm 0.10.3",
  "chacha20poly1305 0.10.1",
@@ -10311,9 +10311,9 @@ dependencies = [
 
 [[package]]
 name = "sew-noise"
-version = "0.11.5"
+version = "0.11.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "08b62f1a0c910acc5cfd2acde81630a54024f94eac81dcd1b4059b628f3ef9bf"
+checksum = "8ecc6d6bd017d6db08f908f6293582cfed17f64f53fcaf36544107dd5b75e033"
 dependencies = [
  "nnnoiseless",
  "realfft",
@@ -10333,9 +10333,9 @@ dependencies = [
 
 [[package]]
 name = "sew-proto"
-version = "0.11.5"
+version = "0.11.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a85335b890ba46768e42d59cb6a576a5639a0f2dab1f9a7259391cf4c6b2889d"
+checksum = "f373cb68d917aed401ee819b20cc82273f584c776d98d8fdfe2f7f2cedb15b2c"
 dependencies = [
  "schemars 1.2.1",
  "serde",
@@ -11345,9 +11345,9 @@ dependencies = [
 
 [[package]]
 name = "tauri-plugin-sew-voice"
-version = "0.9.5"
+version = "0.9.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6ab53fabd59e8068d32671fa06ebb25008393cc5fdf445c4a9e65098fae0a9b0"
+checksum = "2474a005a4e25d83d4aca7cdeee0823b19266d9d007fbb6675c99f8c29bc78c8"
 dependencies = [
  "base64 0.22.1",
  "cpal",
@@ -11355,7 +11355,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sew-call-client",
- "sew-proto 0.11.5",
+ "sew-proto 0.11.7",
  "tauri",
  "tauri-plugin",
  "thiserror 2.0.18",

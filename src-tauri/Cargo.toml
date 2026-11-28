@@ -129,9 +129,15 @@ parking_lot = "0.12"
 # Sew 0.11.5 (0.9.5, with sew-call-client 0.9.5 and the other Sew crates 0.11.5; needs
 # kessel-audio 0.2.5, K2's in-tree crate): a security update (rustls, lettre and zstd
 # advisories), no API change, so native_voice is unchanged.
-# K2 doesn't use tauri-plugin-sew-app (0.6.4 was a breaking change for its hosts; 0.6.5,
-# mirror-only, isn't added either).
-tauri-plugin-sew-voice = { version = "=0.9.5", optional = true, features = ["video", "dfn3"] }
+# Sew 0.11.7 (0.9.7, with sew-call-client 0.9.7 and the other Sew crates 0.11.7; needs
+# kessel-audio 0.2.5 and kessel-video 0.1.9, K2's in-tree crates): additive. A new viewer's
+# video starts at the quality it asked for sooner; sew-call-client adds
+# E2eeEvent::SocketClosed and EndReason::DeviceQuotaExceeded (a call whose connection
+# closes for good, or that is refused at the device limit, ends with that reason).
+# native_voice matches on neither, so it is unchanged.
+# K2 doesn't use tauri-plugin-sew-app (0.6.4 was a breaking change for its hosts; 0.6.5
+# and 0.6.7, mirror-only, aren't added either).
+tauri-plugin-sew-voice = { version = "=0.9.7", optional = true, features = ["video", "dfn3"] }
 zeroize = { version = "1", optional = true }
 
 # 0.46.4: removed direct deps no src-tauri source used (they came over
@@ -247,9 +253,9 @@ browser-pane = ["tauri/unstable"]
 native-voice = ["dep:tauri-plugin-sew-voice", "dep:zeroize"]
 # The native self-view's zero-hop preview (macOS): Sew's PreviewReady /
 # PreviewGone on the `local:camera` sink, shown as an AVCaptureVideoPreviewLayer
-# on the camera's own session. Needs tauri-plugin-sew-voice 0.9.6 (Sew 0.11.6,
-# kessel-video 0.1.9): with the 0.9.5 pin above it doesn't build, so it is off.
-# Once the pin moves to 0.9.6, add it to `default` (or drop the gate). Without
+# on the camera's own session. Needs tauri-plugin-sew-voice 0.9.6 or later (Sew
+# 0.11.6, kessel-video 0.1.9): the pin above is 0.9.7 now, so it builds, but it
+# stays off until it is added to `default` (or the gate is dropped). Without
 # it the self-view draws the camera's frames as in 0.46.17.
 native-self-view-preview = ["native-voice"]
 

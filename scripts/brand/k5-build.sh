@@ -21,6 +21,12 @@
 #    brand mark (scripts/brand/check-brand-mark.py), and k5's update family
 #    naming dl.k5.dev, never GitHub (scripts/brand/check-update-output.sh).
 #
+# K5_REHEARSAL=1: a rehearsal build. brand/k5's edge key is a placeholder
+# until K2 Web sends the relays' keys, and a build meant to ship refuses it
+# (scripts/brand/check-no-placeholder-key.sh, at the start and again before
+# any artifact is handed over); a rehearsal build passes with one loud
+# "REHEARSAL BUILD: NOT FOR ANYONE" line.
+#
 # K5_BUILD_OUT=<folder>: also copy the built programs there (the rehearsal's
 # artifacts; a compute job keeps them with --artifact). With K5_WEB=1 too
 # (needs node and the repo's node_modules: bun install --frozen-lockfile),
@@ -44,8 +50,11 @@ export RUSTFLAGS="${RUSTFLAGS:--D warnings}"
 export K2_BRAND_DIR=brand/k5
 K5_MIN_FREE_GB="${K5_MIN_FREE_GB:-40}"
 
-step "brand/k5's names pass the name policy, and its renderer values"
+step "brand/k5's names pass the name policy, its renderer values, and no placeholder key (unless K5_REHEARSAL=1)"
 bash scripts/brand.sh lint brand/k5
+# A build meant to ship carries no placeholder edge key; K5_REHEARSAL=1
+# lets a rehearsal build through with one loud line.
+bash scripts/brand/check-no-placeholder-key.sh brand/k5
 hosts="$(node scripts/brand-values.mjs hosts --print --brand brand/k5)"
 printf '%s\n' "$hosts" | grep -qx "export const BOX_ZONE: string = 'k5.dev'" \
     || { echo "k5 build: brand/k5's box zone is not k5.dev" >&2; exit 1; }
@@ -103,7 +112,10 @@ step "k5's update family names dl.k5.dev, never GitHub"
 bash scripts/brand/check-update-output.sh "$K5_TARGET/debug/k5-cli" brand/k5
 
 if [ -n "${K5_BUILD_OUT:-}" ]; then
-    step "the rehearsal artifacts, into $K5_BUILD_OUT"
+    step "the artifacts, into $K5_BUILD_OUT"
+    # The packaging step's own check: no program it hands over carries a
+    # placeholder key (K5_REHEARSAL=1 says so, loudly, and goes on).
+    bash scripts/brand/check-no-placeholder-key.sh brand/k5 $(for b in $SHIPPED; do printf '%s ' "$K5_TARGET/debug/$b"; done)
     mkdir -p "$K5_BUILD_OUT"
     for b in $SHIPPED; do cp "$K5_TARGET/debug/$b" "$K5_BUILD_OUT/"; done
     if [ "${K5_WEB:-0}" = 1 ]; then

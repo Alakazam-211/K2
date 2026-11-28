@@ -231,7 +231,8 @@ printf '# k5\n\n1 crates/a/src/new.rs\n' > "$K5/c.txt"
 out="$(python3 "$GATE" --root "$K5" --ceilings "$K5/c.txt" --area k5)" || { echo "FAIL: k5 area at its ceiling: $out" >&2; exit 1; }
 case "$out" in *"zone-gate: ok (1 lines in 1 files still spell out k5.dev)."*) ;; *) echo "FAIL: k5 area: $out" >&2; exit 1 ;; esac
 pass=$((pass + 1))
-printf 'fn b() -> bool { h.ends_with(".k5.dev") }\n' >> "$K5/crates/a/src/new.rs"
+# A second code line, before the test module (after it nothing counts).
+printf '// k5.dev in a comment\nfn a() -> String { format!("{l}.k5.dev") }\nfn b() -> bool { h.ends_with(".k5.dev") }\n#[cfg(test)]\nmod tests {\n    fn t() { let _ = "acme.k5.dev"; }\n}\n' > "$K5/crates/a/src/new.rs"
 set +e; out="$(python3 "$GATE" --root "$K5" --ceilings "$K5/c.txt" --area k5 2>&1)"; code=$?; set -e
 [ "$code" = 1 ] || { echo "FAIL: k5 area over its ceiling passed: $out" >&2; exit 1; }
 case "$out" in *"crates/a/src/new.rs has 2 lines with k5.dev, its ceiling is 1"*) ;; *) echo "FAIL: k5 area: $out" >&2; exit 1 ;; esac

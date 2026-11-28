@@ -232,6 +232,9 @@ jobs:
       - name: Brand name policy (brand.sh lint), offline
         run: bash tests/garden/brand-lint.sh
 
+      - name: No placeholder key in a build to ship (lint --ship, k5-build's check), offline
+        run: bash tests/garden/no-placeholder-key.sh
+
       - name: k2-literal gate on broken trees
         run: bash tests/garden/k2-literal-gate.sh
 

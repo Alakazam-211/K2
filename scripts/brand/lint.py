@@ -2,7 +2,7 @@
 """The name policy for a brand: its command, its aliases, its id and its
 product name, each checked on its own rules.
 
-    bash scripts/brand.sh lint <brand folder> [--live] [--hosted] [--registry <file>]
+    bash scripts/brand.sh lint <brand folder> [--live] [--hosted] [--ship] [--registry <file>]
     bash scripts/brand.sh lint --name <command> [--product <name>] [--registry <file>]
 
 A brand has two names that are never made from each other: the product's
@@ -143,6 +143,12 @@ finding per field: the first rule it breaks.
 other field such a box needs is set (hosted), the links that may not be
 none are not "", none of them is the default brand's own value (ours), and
 its update keys are not the distributor template's test-only key (testkey).
+
+--ship checks the brand file of a build that is meant to ship: no edge or
+claim key's kid names a placeholder (placeholder; brand/k5's stand-in edge
+key until K2 Web sends the relays' keys). Without --ship the brand file as
+it is passes, so a rehearsal build still lints; scripts/brand/k5-build.sh
+asks --ship unless K5_REHEARSAL=1.
 
 --name checks one command name (and --product one product) against the
 brands this repo holds and prints `<name><TAB><answer>`: the first rule it
@@ -1355,7 +1361,26 @@ def package_findings(name, ok):
 ORDER = ("shape", "product", "ours", "hard", "unique", "registry", "text", "soft", "host", "package")
 
 
-def lint_brand(folder, live, registry=None, hosted=False):
+# A kid with this word is a stand-in that fails closed (brand/k5's until the
+# relays' keys arrive): a build to ship (--ship) refuses it.
+PLACEHOLDER_KID = re.compile(r"placeholder", re.IGNORECASE)
+
+
+def placeholder_findings(doc):
+    """The edge and claim keys whose kid names a placeholder: no build that
+    ships may carry one (scripts/brand/k5-build.sh asks with --ship)."""
+    out = []
+    for field in ("zones.edge_keys", "control.claim_keys"):
+        _, keys = field_value(doc, field)
+        for k in keys if isinstance(keys, list) else []:
+            kid = k.get("kid") if isinstance(k, dict) else None
+            if isinstance(kid, str) and PLACEHOLDER_KID.search(kid):
+                out.append((field, "placeholder", f"holds the placeholder kid {kid!r}: a build to ship carries the real "
+                                                  "keys (a rehearsal build says so: K5_REHEARSAL=1)"))
+    return out
+
+
+def lint_brand(folder, live, registry=None, hosted=False, ship=False):
     brand = read_brand(folder)
     others = [b for b in held() if b["folder"] != brand["folder"]]
     hard, soft = reserved()
@@ -1383,6 +1408,9 @@ def lint_brand(folder, live, registry=None, hosted=False):
     default = read_doc(os.path.join(HERE, "brand", "k2"))
     for field, rule, why in field_findings(read_doc(folder), is_ours(brand), hosted, default, brand["folder"]):
         findings.append(("field", field, rule, why))
+    if ship:
+        for field, rule, why in placeholder_findings(read_doc(folder)):
+            findings.append(("field", field, rule, why))
     for what, name, rule, why in findings:
         print(f"brand lint: {brand['id']}: {what} {name}: {rule}: {why}", file=sys.stderr)
     if findings:
@@ -1393,6 +1421,8 @@ def lint_brand(folder, live, registry=None, hosted=False):
         live_note += f", the registry ({len(registry)} brands)"
     if hosted and not is_ours(brand):
         live_note += ", the hosted fields"
+    if ship:
+        live_note += ", no placeholder key"
     print(f"brand lint: {brand['id']}: command {brand['name']}, product {brand['product']!r}: ok (the written lists{live_note})")
     return 0
 
@@ -1414,7 +1444,7 @@ def lint_name(name, product, registry=None):
 
 
 def main(argv):
-    usage = ("usage: brand.sh lint <brand folder> [--live] [--hosted] [--registry <file>]"
+    usage = ("usage: brand.sh lint <brand folder> [--live] [--hosted] [--ship] [--registry <file>]"
              " | brand.sh lint --name <command> [--product <name>] [--registry <file>]")
     args = list(argv)
     registry = None
@@ -1431,13 +1461,19 @@ def main(argv):
             print(usage, file=sys.stderr)
             return 2
         args.remove("--hosted")
+    ship = "--ship" in args
+    if ship:
+        if args.count("--ship") != 1 or args[:1] == ["--name"]:
+            print(usage, file=sys.stderr)
+            return 2
+        args.remove("--ship")
     if args[:1] == ["--name"] and len(args) in (2, 4) and (len(args) == 2 or args[2] == "--product"):
         return lint_name(args[1], args[3] if len(args) == 4 else None, registry)
     if len(args) in (1, 2) and not args[0].startswith("-") and args[1:] in ([], ["--live"]):
         if not os.path.isfile(os.path.join(args[0], "brand.toml")):
             print(f"brand lint: no brand.toml in {args[0]}", file=sys.stderr)
             return 2
-        return lint_brand(args[0], live=args[1:] == ["--live"], registry=registry, hosted=hosted)
+        return lint_brand(args[0], live=args[1:] == ["--live"], registry=registry, hosted=hosted, ship=ship)
     print(usage, file=sys.stderr)
     return 2
 

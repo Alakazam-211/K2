@@ -100,6 +100,7 @@ part_web() {
     step "no-bash check on made-up files";         bash tests/garden/no-bash-check.sh
     step "no-MPL-touch check: its list is current, and on made-up trees"; bash tests/garden/no-mpl-touch.sh
     step "brand name policy (brand.sh lint), offline"; bash tests/garden/brand-lint.sh
+    step "no placeholder key in a build to ship, offline"; bash tests/garden/no-placeholder-key.sh
     step "k2-literal gate on broken trees";        bash tests/garden/k2-literal-gate.sh
     step "distributor pipeline template, offline"; bash tests/garden/distributor-template.sh
     step "interop wire comparer on fixtures";     python3 -B tests/interop/test_wire_compare.py

@@ -464,7 +464,7 @@ pub fn confirm_reason(action: &str, bound: Option<&str>) -> Option<Result<String
     let label = super::label(toggle, core).or_else(|| known_switch(toggle).map(str::to_string));
     Some(match label {
         Some(l) => Ok(format!("turn on \"{l}\" for {}", w.handle)),
-        None => Err(format!("{toggle:?} is not a switch K2 confirms")),
+        None => Err(format!("{toggle:?} is not a switch this server confirms")),
     })
 }
 

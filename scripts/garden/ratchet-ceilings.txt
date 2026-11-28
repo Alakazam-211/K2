@@ -10,7 +10,7 @@
 6253 src/renderer/stores/tabs.ts
 7642 crates/k2-core/src/skin.rs
 6158 crates/k2-daemon/src/mail/jmap.rs
-5985 src/renderer/kessel-term/TerminalPane.tsx
+5727 src/renderer/kessel-term/TerminalPane.tsx
 5703 crates/k2-daemon/src/overlay_routes.rs
 5146 src/renderer/components/Settings/sections/ProjectsSection.tsx
 4589 crates/k2-daemon/src/sql/ops.rs

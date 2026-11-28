@@ -182,7 +182,11 @@ describe('run words', () => {
     expect(inlineSchedule('0 9-17/2 * * 1-5')).toBe('0 9-17/2 * * 1-5')
     expect(inlineSchedule('*/7 * * * *')).toBe('*/7 * * * *')
   })
+  it('a run that couldn’t start took no time', () => {
+    expect(tookLabel(run({ outcome: 'spawn_failed', startedAt: at(15, 0, 0), endedAt: at(15, 0, 1) }))).toBe('–')
+  })
   it('Run now says why it is off', () => {
+
     expect(runNowBlocked({ enabled: true }, false)).toBeUndefined()
     expect(runNowBlocked({ enabled: true }, true)).toBe('All jobs are paused, so this one can’t run now.')
     expect(runNowBlocked({ enabled: false }, true)).toBe('All jobs are paused, so this one can’t run now.')

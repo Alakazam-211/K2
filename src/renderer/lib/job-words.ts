@@ -135,9 +135,10 @@ export function outcomeWord(outcome: string): { word: string; glyph: JobGlyph } 
   }
 }
 
-/** How long a run took ("4s"), or "–" when it didn't run or is still going. */
+/** How long a run took ("4s"), or "–" when it didn't run (skipped, or it
+ *  couldn't start) or is still going. */
 export function tookLabel(run: JobRun): string {
-  if (run.outcome.startsWith('skipped_') || run.outcome === 'running') return '–'
+  if (run.outcome.startsWith('skipped_') || run.outcome === 'running' || run.outcome === 'spawn_failed') return '–'
   const a = parse(run.startedAt)
   const b = parse(run.endedAt)
   if (a === null || b === null) return '–'

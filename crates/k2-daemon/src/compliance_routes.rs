@@ -198,8 +198,15 @@ pub fn boot() {
             return;
         }
     };
-    let sched = SCHEDULER.get_or_init(|| Scheduler::new(engine, handle));
+    SCHEDULER.get_or_init(|| boot_scheduler(engine, handle));
+}
+
+/// [`boot`]'s scheduler for `engine`, started only when the saved settings
+/// turn compliance on (a fresh box has none: off).
+fn boot_scheduler(engine: Arc<Engine>, handle: tokio::runtime::Handle) -> Scheduler {
+    let sched = Scheduler::new(engine, handle);
     sched.apply(&k2_core::app_settings::load().compliance);
+    sched
 }
 
 /// After a settings change (`/cli/settings/update`, which never changes

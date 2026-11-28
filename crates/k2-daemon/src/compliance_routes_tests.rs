@@ -992,6 +992,53 @@ fn compliance_setting_starts_and_stops_the_scheduler() {
     assert!(!sched.is_running(), "turning off stops it");
 }
 
+/// A fresh box (no settings file): the daemon's own boot wiring (the real
+/// engine, the R0 collectors, the boot scheduler) leaves compliance off.
+/// Nothing runs and nothing is written: no `~/.k2/compliance`, no
+/// `compliance.db` anywhere under HOME, the card is all "haven't run yet"
+/// and the run list is empty.
+#[test]
+fn compliance_fresh_box_is_off_and_collects_nothing() {
+    let _home = crate::test_support::TempHome::new();
+    let _db = k2_core::db::scoped_for_test();
+    let k2_home = k2_core::paths::k2_home();
+    let home = k2_home.parent().expect("HOME above .k2").to_path_buf();
+    assert!(!k2_home.join("settings.json").exists(), "a fresh box has no settings file");
+    assert!(!k2_core::app_settings::load().compliance.enabled, "off by default");
+    let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build().expect("a runtime");
+    let engine = Arc::new(Engine::new(run_env(), compliance_collectors()));
+    let sched = boot_scheduler(Arc::clone(&engine), rt.handle().clone());
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    assert!(!sched.is_running(), "no scheduler on a fresh box");
+    assert!(!engine.enabled());
+    assert!(engine.last_full_run_finished().expect("q").is_none(), "no run");
+    let ctx = Ctx { engine: &engine, scheduler: Some(&sched), vault: None };
+    let r = get(&ctx, ROUTE_CARD, admin(), &[]);
+    assert_eq!(status_of(&r), 200, "{}", r.body);
+    let v = json_of(&r);
+    assert_eq!(v["enabled"], false);
+    assert_eq!(v["lastRun"], Value::Null);
+    assert_eq!(v["summary"]["pass"], 0);
+    assert_eq!(v["summary"]["gap"], 0);
+    assert_eq!(json_of(&get(&ctx, ROUTE_RUNS, admin(), &[])), json!({ "runs": [] }));
+    assert!(!engine.env().store_root.exists(), "no ~/.k2/compliance");
+    fn any_db(dir: &std::path::Path) -> Option<std::path::PathBuf> {
+        for e in std::fs::read_dir(dir).ok()?.flatten() {
+            let p = e.path();
+            if p.file_name().is_some_and(|n| n.to_string_lossy().starts_with(k2_core::compliance::store::DB_FILE)) {
+                return Some(p);
+            }
+            if e.file_type().is_ok_and(|t| t.is_dir()) {
+                if let Some(f) = any_db(&p) {
+                    return Some(f);
+                }
+            }
+        }
+        None
+    }
+    assert_eq!(any_db(&home), None, "no compliance.db (or -wal, -shm) under HOME");
+}
+
 /// The generic settings write can't change `compliance` (any role, the
 /// owner token included).
 #[test]

@@ -805,7 +805,7 @@ def account_db_findings(doc, default):
 def has_anon_role(key):
     """Whether the JWT key's payload (its second part, base64url without
     padding) is a JSON object with exactly one role, the string anon. A key
-    named twice in one object (readers differ on which wins) or a \\u escape
+    named twice in one object (readers differ on which wins) or a \\u sequence
     is refused, as crates/k2-brand refuses them."""
     import base64, binascii
     parts = key.split(".") if isinstance(key, str) else []

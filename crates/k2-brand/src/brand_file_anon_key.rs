@@ -8,7 +8,7 @@
 //! No JSON crate: the build script has only toml, so a small strict reader
 //! here reads the payload's top-level string fields. It refuses any key
 //! named twice in one object (readers differ on which wins) and any `\u`
-//! escape, so what it reads is what every reader reads.
+//! sequence, so what it reads is what every reader reads.
 
 use super::super::base64_decode;
 
@@ -137,7 +137,7 @@ impl Reader<'_> {
         (self.i > start).then_some(None)
     }
 
-    /// A string, its escapes read as JSON reads them. A `\u` escape is
+    /// A string, its backslash sequences read as JSON reads them. A `\u` sequence is
     /// refused: a key's payload has no need of one, and refusing it means a
     /// name compares here exactly as any other reader decodes it.
     fn string(&mut self) -> Option<String> {

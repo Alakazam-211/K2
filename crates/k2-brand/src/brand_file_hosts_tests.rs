@@ -696,7 +696,7 @@ fn an_anon_key_must_carry_the_anon_role() {
         ("a duplicate role, both anon", token(r#"{"role":"anon","role":"anon"}"#)),
         ("another key twice", token(r#"{"role":"anon","iat":1,"iat":2}"#)),
         ("a key twice in a nested object", token(r#"{"role":"anon","app":{"a":1,"a":2}}"#)),
-        ("a role named with an escape", token(r#"{"role":"anon","role":"service_role"}"#)),
+        ("a role name written with backslash-u", token(r#"{"role":"anon","r\u006fle":"service_role"}"#)),
         ("NaN", token(r#"{"role":"anon","x":NaN}"#)),
     ] {
         assert!(!has_anon_role(&key), "{what}: {key}");
@@ -708,7 +708,7 @@ fn an_anon_key_must_carry_the_anon_role() {
     let with = |key: &str| xy_with(XY_CLAIM, &format!("{XY_CLAIM}\naccount_db_anon_key = {key:?}"));
     let b = parse(&with(&anon), Some(&base), &|_| false).expect("role anon is taken");
     assert_eq!(b.fields.account_db_anon_key.as_deref(), Some(anon.as_str()));
-    // Escapes that read the same in every reader are taken.
+    // Backslash sequences that read the same in every reader are taken.
     assert!(has_anon_role(&token(r#"{"role":"anon","iss":"a\/b\n"}"#)));
     for (i, payload) in [
         r#"{"role":"service_role"}"#,

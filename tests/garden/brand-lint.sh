@@ -262,7 +262,7 @@ for c in 'service_role|{"iss":"example","role":"service_role","iat":1}|anonrole'
     'a duplicate role, anon first|{"role":"anon","role":"service_role"}|anonrole' \
     'a duplicate role, anon last|{"role":"service_role","role":"anon"}|anonrole' \
     'a key twice in a nested object|{"role":"anon","app":{"a":1,"a":2}}|anonrole' \
-    'a role named with an escape|{"role":"anon","role":"service_role"}|anonrole' \
+    'a role name written with \u|{"role":"anon","r\u006fle":"service_role"}|anonrole' \
     'anon|{"iss":"example","role":"anon","iat":1}|ok'; do
     IFS='|' read -r what payload want <<< "$c"
     n=$((n + 1))

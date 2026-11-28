@@ -305,6 +305,27 @@ fn hostchat_reads_answer_as_the_shell_does() {
             &["agents"],
             r#"{"access":[{"workspace":"w","space":"s","level":"read","approval":"required"}]}"#,
         ),
+        // The recording's model step: its own line when it has a state.
+        one(
+            "status: the speech model update pending",
+            &["status"],
+            r#"{"state":"running","recording":{"installed":true,"enabled":true,"version":"0.9.0","modelStep":{"state":"pending","reason":"a recording is live"}}}"#,
+        ),
+        one(
+            "status: the speech model update failed, no reason",
+            &["status"],
+            r#"{"state":"running","recording":{"modelStep":{"state":"failed"}}}"#,
+        ),
+        one(
+            "status: a speech model step with no state",
+            &["status"],
+            r#"{"state":"running","recording":{"modelStep":{"reason":"r"}}}"#,
+        ),
+        tb(
+            "status: a speech model step that is no dict",
+            &["status"],
+            r#"{"state":"running","recording":{"modelStep":"pending"}}"#,
+        ),
         tb("status: not JSON", &["status"], "<html>"),
         tb("status: a list", &["status"], "[1]"),
         tb(
@@ -1615,6 +1636,21 @@ fn hostchat_recording_as_the_shell_does() {
         bad(
             "recording policy set: days x",
             &["recording", "policy", "set", "audio_max_days", "d"],
+        ),
+        one(
+            "recording status: the speech model update pending",
+            &["recording", "status"],
+            r#"{"installed":true,"enabled":true,"model":"base","modelStep":{"state":"pending","reason":"Sew is not ready"},"policies":{},"flags":{}}"#,
+        ),
+        one(
+            "recording status: the speech model update failed, no reason",
+            &["recording", "status"],
+            r#"{"installed":true,"model":"base","modelStep":{"state":"failed"}}"#,
+        ),
+        tb(
+            "recording status: a speech model step that is no dict",
+            &["recording", "status"],
+            r#"{"installed":true,"model":"base","modelStep":[1]}"#,
         ),
         tb("recording status: a list", &["recording", "status"], "[]"),
         tb(

@@ -85,9 +85,16 @@ fn with<R>(f: impl FnOnce(&mut Coalescer) -> R) -> R {
     f(g.get_or_insert_with(|| Coalescer::new(JOBS_COALESCE)))
 }
 
+/// The one frame: a workspace's folder and id, nothing else. No job name,
+/// command or log text ever rides it (Steward, 0.46.19): a client that
+/// wants to know what changed refetches through the redacted routes.
+pub fn frame(workspace_id: &str, workspace_path: &str) -> SessionEvent {
+    SessionEvent::JobsChanged { workspace_path: workspace_path.to_string(), project_id: workspace_id.to_string() }
+}
+
 fn send(workspace_id: &str) {
     let path = if workspace_id.is_empty() { String::new() } else { crate::vault::workspace_path(workspace_id).unwrap_or_default() };
-    let _ = session_events::emit(SessionEvent::JobsChanged { workspace_path: path, project_id: workspace_id.to_string() });
+    let _ = session_events::emit(frame(workspace_id, &path));
 }
 
 /// A workspace's jobs changed (`""` = every workspace's).
@@ -115,6 +122,19 @@ pub fn changed(workspace_id: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Steward (0.46.19): the frame is ids only; no log text, command or
+    /// job name has a field to ride in.
+    #[test]
+    fn the_frame_carries_no_job_text() {
+        let v = serde_json::to_value(frame("ws-1", "/x/ws")).expect("json");
+        let keys: Vec<&str> = v.as_object().expect("object").keys().map(String::as_str).collect();
+        assert_eq!(keys.len(), 3, "{v}");
+        for k in ["kind", "workspacePath", "projectId"] {
+            assert!(keys.contains(&k), "{k}: {v}");
+        }
+        assert_eq!(v, serde_json::json!({"kind": "jobs_changed", "workspacePath": "/x/ws", "projectId": "ws-1"}));
+    }
 
     /// Five changes in 100 ms → one frame now and one trailing frame at the
     /// window's end; a change after a quiet window goes out at once.

@@ -286,5 +286,30 @@ async fn jobs_changed_is_sent_and_coalesced() {
     }
     let got = frames(&mut rx, 900);
     assert_eq!(got.len(), 2, "five changes are one frame and one trailing: {got:?}");
+
+    // Steward (0.46.19): a run that prints its output (and its command
+    // line) sends frames with none of it.
+    let sentinel = format!("jobs-ui-sentinel-{}", uuid::Uuid::new_v4().simple());
+    let r = post(port, "add", OWNER_TOKEN, json!({"workspace": ws, "name": "loud", "every": "1h", "argv": ["sh", "-c", format!("echo {sentinel}")]}));
+    assert_eq!(r.status, 200, "add: {}", r.body);
+    let r = post(port, "run", OWNER_TOKEN, json!({"workspace": ws, "name": "loud"}));
+    assert_eq!(r.status, 200, "run: {}", r.body);
+    let end = Instant::now() + Duration::from_secs(3);
+    let mut seen = 0;
+    while Instant::now() < end {
+        match rx.try_recv() {
+            Ok(ev @ SessionEvent::JobsChanged { .. }) => {
+                let text = serde_json::to_string(&ev).expect("json");
+                assert!(!text.contains(&sentinel) && !text.contains("loud"), "a frame carried job text: {text}");
+                seen += 1;
+            }
+            Ok(_) => {}
+            Err(tokio::sync::broadcast::error::TryRecvError::Empty) => std::thread::sleep(Duration::from_millis(10)),
+            Err(e) => panic!("bus: {e:?}"),
+        }
+    }
+    assert!(seen >= 2, "the add and the run sent frames: {seen}");
+    let ran = ended_run(port, &ws, "loud");
+    assert_eq!(ran["outcome"], "ok", "{ran}");
     drop(d);
 }

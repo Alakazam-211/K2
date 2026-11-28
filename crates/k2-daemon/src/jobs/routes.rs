@@ -325,25 +325,42 @@ fn job_json(job: &Job, runs: usize) -> Value {
         (store::list_runs(&conn, &job.id, runs.max(1)).unwrap_or_default(), store::paused(&conn).map(|p| p.0).unwrap_or(false))
     };
     let next = if job.enabled && !paused { store::next_slot(&job.schedule, job.anchor(), Utc::now()).map(store::ts) } else { None };
+    let live = Live { workspace: crate::vault::workspace_label(&job.workspace_id), running: crate::jobs::running_run(&job.id), next };
+    job_view(job, &recent, runs, live)
+}
+
+/// What a job's view reads from outside its row.
+struct Live {
+    workspace: String,
+    running: Option<String>,
+    next: Option<String>,
+}
+
+/// A job as every reply shows it (list, show, add, edit, enable). Every
+/// text that came from the job's owner goes through the vault redactor
+/// (Steward, 0.46.19): the command, each argument and the folder; a run's
+/// start error is redacted in `run_json`. Names and stamps leave as they are.
+fn job_view(job: &Job, recent: &[store::Run], runs: usize, live: Live) -> Value {
+    let redact = crate::vault::redact_str;
     let mut v = json!({
         "id": job.id,
         "name": job.name,
         "workspaceId": job.workspace_id,
-        "workspace": crate::vault::workspace_label(&job.workspace_id),
+        "workspace": live.workspace,
         "schedule": job.schedule.describe(),
         // 0.46.19: the schedule in words (`k2_core::schedule_text`).
         "scheduleText": k2_core::schedule_text::for_job(&job.schedule),
         "command": argv_line(&job.argv),
-        "argv": job.argv.iter().map(|a| crate::vault::redact_str(a)).collect::<Vec<_>>(),
-        "cwd": job.cwd,
+        "argv": job.argv.iter().map(|a| redact(a)).collect::<Vec<_>>(),
+        "cwd": redact(&job.cwd),
         "timeoutSecs": job.timeout_secs,
         "enabled": job.enabled,
         "createdBy": job.created_by,
         "createdAt": job.created_at,
         "updatedBy": job.updated_by,
         "updatedAt": job.updated_at,
-        "running": crate::jobs::running_run(&job.id),
-        "next": next,
+        "running": live.running,
+        "next": live.next,
         "lastRun": recent.first().map(run_json),
     });
     if runs > 1 {
@@ -354,6 +371,16 @@ fn job_json(job: &Job, runs: usize) -> Value {
         v["wakes"] = wakes;
     }
     v
+}
+
+/// The `logs` reply. The log on disk was written through the redactor;
+/// it is redacted again here, so a secret added to the vault after the run
+/// is hidden too. Two flags (vs-live V34): `truncated` = this reply is the
+/// log's last 256 KiB; `capped` = the run wrote more than the log keeps
+/// (its first 1 MiB).
+fn logs_reply(job: &Job, run: &store::Run, tail: &str, truncated: bool) -> Value {
+    let capped = run.bytes > super::runner::LOG_CAP_BYTES;
+    json!({ "job": job.name, "run": run_json(run), "log": crate::vault::redact_str(tail), "truncated": truncated, "capped": capped })
 }
 
 /// `show` sends this many runs by default; `runs=` asks for 1 to 50.
@@ -529,11 +556,7 @@ fn dispatch(path: &str, c: &VaultCaller, body: &[u8], params: &HashMap<String, S
                 Some(lp) => read_tail(lp)?,
                 None => (String::new(), false),
             };
-            // Two flags (vs-live V34): `truncated` = this reply is the
-            // log's last 256 KiB; `capped` = the run wrote more than the
-            // log keeps (its first 1 MiB).
-            let capped = run.bytes > super::runner::LOG_CAP_BYTES;
-            Ok(json!({ "job": job.name, "run": run_json(&run), "log": crate::vault::redact_str(&text.0), "truncated": text.1, "capped": capped }))
+            Ok(logs_reply(&job, &run, &text.0, text.1))
         }
         ADD => {
             let b = parse_body(body)?;
@@ -754,6 +777,101 @@ mod tests {
         assert_eq!(powers_of(&reader), (false, false));
         assert_eq!(powers_of(&agent_w), (true, false));
         assert_eq!(powers_of(&person), (true, true));
+    }
+
+    /// A vault secret and a job that carries it everywhere a person could
+    /// type one: in an argument, the folder, and what a run printed.
+    fn secret_job() -> (String, Job, store::Run, k2_vault::fsutil::TestDir) {
+        use k2_vault::{Actor as A, Kind, Namespace, PutRequest, Scope, SecretBytes, SecretStore as _};
+        let v = crate::vault::ensure_test_vault();
+        let val = format!("k2test_JOBS_UI_{}", uuid::Uuid::new_v4().simple());
+        let mut r = PutRequest::new(Namespace::User, Scope::server(), "JOBS_UI_KEY", Kind::ApiKey);
+        r.hosts = vec!["api.example.com".into()];
+        v.put(r, SecretBytes::from_slice(val.as_bytes()), &A::Owner).expect("put");
+        let job = Job {
+            id: "j".into(),
+            workspace_id: "ws-1".into(),
+            name: "collect".into(),
+            schedule: Schedule::Every(900),
+            argv: vec!["sh".into(), "-c".into(), format!("curl -H 'Authorization: Bearer {val}' https://api.example.com")],
+            cwd: format!("out-{val}"),
+            timeout_secs: 600,
+            enabled: true,
+            created_by: "owner".into(),
+            created_at: "2026-11-28T10:00:00Z".into(),
+            updated_at: "2026-11-28T10:00:00Z".into(),
+            updated_by: "owner".into(),
+            anchor_at: "2026-11-28T10:00:00Z".into(),
+        };
+        let dir = k2_vault::fsutil::TestDir::new("jobs-ui-redact");
+        let log = dir.path().join("r.log");
+        std::fs::write(&log, format!("{START_ERROR_PREFIX}couldn't start with {val}\n")).expect("log");
+        let run = store::Run {
+            id: "r".into(),
+            job_id: "j".into(),
+            started_at: "2026-11-28T10:15:00Z".into(),
+            ended_at: Some("2026-11-28T10:15:00Z".into()),
+            outcome: "spawn_failed".into(),
+            trigger: "schedule".into(),
+            exit_code: None,
+            log_path: Some(log.display().to_string()),
+            bytes: 0,
+            pid: None,
+            started_by: "daemon".into(),
+            stopped_by: None,
+            slot_at: None,
+        };
+        (val, job, run, dir)
+    }
+
+    fn live() -> Live {
+        Live { workspace: "ws".into(), running: None, next: None }
+    }
+
+    /// Steward (0.46.19): `list` (one job's view) never carries a secret
+    /// value: the command, every argument, the folder and a run's start
+    /// error are `[k2v:NAME]`.
+    #[test]
+    fn list_view_redacts_every_secret() {
+        let (val, job, run, _dir) = secret_job();
+        let v = job_view(&job, std::slice::from_ref(&run), 1, live());
+        let text = v.to_string();
+        assert!(!text.contains(&val), "{text}");
+        for (field, got) in [("command", &v["command"]), ("argv", &v["argv"][2]), ("cwd", &v["cwd"]), ("lastRun.startError", &v["lastRun"]["startError"])] {
+            assert!(got.as_str().is_some_and(|s| s.contains("[k2v:JOBS_UI_KEY]")), "{field}: {got}");
+        }
+    }
+
+    /// The same for `show` (the sheet: its runs list).
+    #[test]
+    fn show_view_redacts_every_secret() {
+        let (val, job, run, _dir) = secret_job();
+        let v = with_runs(job_view(&job, std::slice::from_ref(&run), 20, live()), 20);
+        let text = v.to_string();
+        assert!(!text.contains(&val), "{text}");
+        assert!(v["runs"][0]["startError"].as_str().is_some_and(|s| s.contains("[k2v:JOBS_UI_KEY]")), "{v}");
+        assert!(v["command"].as_str().is_some_and(|s| s.contains("[k2v:JOBS_UI_KEY]")), "{v}");
+    }
+
+    /// `logs`: the log is redacted again on the way out (a log written
+    /// before the secret was in the vault, or bytes the stream missed).
+    #[test]
+    fn logs_reply_redacts_the_log() {
+        let (val, job, run, _dir) = secret_job();
+        let v = logs_reply(&job, &run, &format!("fetched with token={val}\nok\n"), false);
+        let text = v.to_string();
+        assert!(!text.contains(&val), "{text}");
+        assert_eq!(v["log"], "fetched with token=[k2v:JOBS_UI_KEY]\nok\n", "{v}");
+        assert!(v["run"]["startError"].as_str().is_some_and(|s| s.contains("[k2v:JOBS_UI_KEY]")), "{v}");
+    }
+
+    /// The Thread line for an add or edit (a person's copy of the command)
+    /// is the same redacted command line.
+    #[test]
+    fn the_thread_line_command_is_redacted() {
+        let (val, job, _run, _dir) = secret_job();
+        let line = argv_line(&job.argv);
+        assert!(!line.contains(&val) && line.contains("[k2v:JOBS_UI_KEY]"), "{line}");
     }
 
     #[test]

@@ -5,7 +5,7 @@
 # Some rows stay for good: an id inside a signed statement (provenance.rs,
 # kessel-attest) or a crate that may not link k2-core (k2-node, k2-vault).
 
-4 crates/k2-core/src/skin.rs
+4 crates/k2-core/src/skin/names.rs
 4 crates/k2-daemon/src/apps/custom_domain_flow.rs
 4 crates/k2-daemon/src/domains/pending_watch.rs
 4 crates/k2-daemon/src/domains/routes.rs

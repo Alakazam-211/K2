@@ -1434,6 +1434,11 @@ pub fn features() -> Vec<&'static str> {
     // 0.46.19: the account server check and the served base (clients
     // follow the daemon's account server and its check).
     out.push(k2_core::connect_db::FEATURE);
+    // 0.46.19 Jobs UI (prd-heartbeat-when-v1 S6): Members read jobs,
+    // `scheduleText` on jobs and heartbeats, `show?runs=`, `stoppedBy`,
+    // `slotAt`, `pausedAt`, `capped`, `canManage`, and `jobs_changed`. The
+    // drawer's Jobs section and Settings → Jobs show only with it.
+    out.push(FEATURE_JOBS_UI);
     // Permission cards (Beta, prd-agent-settings-cards-v1 §2.1, §10):
     // listed only while the global switch is on (setting or env; the
     // setting defaults on from 0.46.11, `permission_default`). Its flip
@@ -1485,6 +1490,8 @@ pub fn features() -> Vec<&'static str> {
 /// token and sees this key with `view != "full"` knows its token was not
 /// accepted (stale session), not that the daemon is old.
 pub const FEATURE_BOOT_STATUS_VIEWS: &str = "boot-status-views-v1";
+/// The Jobs UI's data (prd-heartbeat-when-v1 S6, 0.46.19).
+pub const FEATURE_JOBS_UI: &str = "jobs-ui-v1";
 /// Voice rooms (prd-k2-voice-rooms-v1 §9.1, preview): listed only while
 /// this Linux daemon hosts rooms (the preview on, the K2 Admin Space
 /// ready, Pro, at least one room; `voice::occupancy::hosts_rooms`). The
@@ -1691,6 +1698,8 @@ mod tests {
                 "dm-call-voice-session-v1",
                 // 0.46.19: the account server check.
                 "connect-db-guard-v1",
+                // 0.46.19: the Jobs UI's data.
+                "jobs-ui-v1",
                 "boot-status-views-v1"
             ];
         // Virtual desktops (prd-linux-virtual-desktop-v1 LD-16): Linux only,

@@ -19,6 +19,13 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 - **Messages sent with an API key now show the key's name next to the sender.**
 - Heartbeats and other agent sessions that were running when the server restarted keep working.
 
+### Jobs (Beta)
+- **Jobs now show in the app.** A job runs a script on a schedule without an agent (`k2 job add`). Each workspace's drawer has a **Jobs** section under Heartbeats, with each job's last run and its next one; it's hidden when the workspace has no jobs, and you can fold it away. Click a job to see what it runs, its secrets, its last 20 runs and each run's log (secrets hidden), run it now, stop it, pause it or remove it.
+- **Settings → Logs → Jobs** lists every job on this server by workspace, with its own Recent runs, so you can see why a job didn't run. Owners and Admins can pause and resume every job there.
+- **Members can now see jobs and their logs, without changing them.** They get no switches or buttons; only Owners, Admins and a workspace's own agent change a job.
+- **Schedules read the same everywhere:** "Daily 9 AM", "Weekdays 9:30 AM", "Monthly on the 1st and 15th, 9 AM", "Every 15m". The drawer, Settings and the heartbeats table used to word them three different ways. A job's cron that has no plain words is shown as written.
+- A stopped run says who stopped it, and a skipped run says which time it skipped.
+
 ### Vault
 - A secret a person sets or replaces can't be widened by an agent afterwards.
 - Exporting secrets is for people (your own sign-in or the desktop).

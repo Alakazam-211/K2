@@ -711,6 +711,9 @@ fn existing_schedules_keep_their_zone_when_the_owner_zone_is_set() {
     assert_eq!(find(&rows, "new")["tz"], "America/Denver");
     // The schedule's own time is listed as stored, never converted.
     assert_eq!(find(&rows, "new")["specJson"], r#"{"time":"13:00"}"#);
+    // 0.46.19: and the schedule in words, from the one describer (no zone in it).
+    assert_eq!(find(&rows, "new")["scheduleText"], "Daily 1 PM");
+    assert_eq!(find(&rows, "old")["scheduleText"], "Daily 7:30 AM");
 
     // The all-workspaces list (Settings → Wake Scheduler) says the same.
     let all = k2_heartbeat_list_all().expect("list all");
@@ -724,5 +727,11 @@ fn existing_schedules_keep_their_zone_when_the_owner_zone_is_set() {
             other => panic!("unexpected row {other}"),
         };
         assert_eq!(r["zoneLabel"], want.as_str(), "{r}");
+        let words = match r["name"].as_str().expect("name") {
+            "old" => "Daily 7:30 AM",
+            "london" => "Daily 9 AM",
+            _ => "Daily 1 PM",
+        };
+        assert_eq!(r["scheduleText"], words, "{r}");
     }
 }

@@ -19,6 +19,7 @@
   "tab_order_changed": "workspace",
   "heartbeat_state_changed": "workspace",
   "heartbeat_roster_changed": "workspace",
+  "jobs_changed": "app",
   "projects_changed": "app",
   "chat_history_changed": "app",
   "token_usage_changed": "app",

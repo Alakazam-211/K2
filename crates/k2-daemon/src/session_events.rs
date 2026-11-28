@@ -922,6 +922,24 @@ pub enum SessionEvent {
     /// Mail tab (`mail-tab.ts`, re-reads `/cli/mail/reader/presence`).
     MailChanged { reason: String },
 
+    /// prd-heartbeat-when-v1 §4.5 (0.46.19) — a workspace's jobs changed:
+    /// a job added, edited, switched on or off, removed, paused or resumed
+    /// (`--all`: empty path and id = every workspace), or a run started or
+    /// ended. APP-LEVEL (Settings → Jobs lists every workspace; the drawer
+    /// matches on `projectId`). Refetch signal only, no row data (the
+    /// `heartbeat_roster_changed` convention), coalesced to one per
+    /// workspace per 250 ms with a trailing frame (`jobs::events`). Not
+    /// forwarded to App sockets in v1.
+    ///
+    /// Wire: `{ "kind": "jobs_changed", "workspacePath": string,
+    /// "projectId": string }`.
+    JobsChanged {
+        #[serde(rename = "workspacePath")]
+        workspace_path: String,
+        #[serde(rename = "projectId")]
+        project_id: String,
+    },
+
     /// Sew on K2 (S29 K14) — the Sew server on this box or its voice
     /// changed. APP-LEVEL twin of the `sew:changed` HookEvent. Wire:
     /// `{ "kind": "sew_changed", "reason": string }` (`state`, `enabled`,
@@ -1375,6 +1393,7 @@ impl SessionEvent {
             SessionEvent::DocVersionChanged { .. } => "doc_version_changed",
             SessionEvent::TicketChanged { .. } => "ticket_changed",
             SessionEvent::MailChanged { .. } => "mail_changed",
+            SessionEvent::JobsChanged { .. } => "jobs_changed",
             SessionEvent::SewChanged { .. } => "sew_changed",
             SessionEvent::OrgChartChanged { .. } => "org_chart_changed",
             SessionEvent::DomainsChanged { .. } => "domains_changed",
@@ -2681,6 +2700,18 @@ mod tests {
         assert_eq!(json["kind"], "mail_changed");
         assert_eq!(json["reason"], "send-approval-requested");
         assert_keys(&json, &["kind", "reason"]);
+    }
+
+    /// FROZEN WIRE CONTRACT (prd-heartbeat-when-v1 §4.5): the Jobs drawer
+    /// and Settings → Jobs code against EXACTLY `{ "kind": "jobs_changed",
+    /// "workspacePath": string, "projectId": string }`.
+    #[test]
+    fn jobs_changed_frozen_contract() {
+        let json = as_json(&SessionEvent::JobsChanged { workspace_path: "/x/foo".into(), project_id: "proj-uuid".into() });
+        assert_eq!(json["kind"], "jobs_changed");
+        assert_eq!(json["workspacePath"], "/x/foo");
+        assert_eq!(json["projectId"], "proj-uuid");
+        assert_keys(&json, &["kind", "workspacePath", "projectId"]);
     }
 
     /// P3c (D1) FROZEN WIRE CONTRACT: a `SessionAdded` for a REAL sandbox cell

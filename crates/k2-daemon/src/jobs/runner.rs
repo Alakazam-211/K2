@@ -10,7 +10,7 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use chrono::Utc;
+use chrono::{DateTime, Utc};
 use k2_core::jobs::{self as store, Job, JobError};
 use k2_core::{cli_name, log_debug};
 use parking_lot::Mutex;
@@ -70,6 +70,21 @@ impl Group {
 /// own thread. A scheduled slot that finds a run in flight (or the
 /// daemon-wide cap reached) is recorded as a skipped row.
 pub fn start_run(job: &Job, trigger: &str, started_by: &str) -> Result<String, JobError> {
+    start_run_for_slot(job, trigger, started_by, None)
+}
+
+/// [`start_run`] for a schedule slot: a slot that can't run is recorded
+/// with the slot it stands for (0342 `slot_at`). Every row this writes
+/// (and the run's end) nudges `jobs_changed`.
+pub fn start_run_for_slot(job: &Job, trigger: &str, started_by: &str, slot: Option<DateTime<Utc>>) -> Result<String, JobError> {
+    let r = start_inner(job, trigger, started_by, slot);
+    if r.is_ok() || trigger != "manual" {
+        super::events::changed(&job.workspace_id);
+    }
+    r
+}
+
+fn start_inner(job: &Job, trigger: &str, started_by: &str, slot: Option<DateTime<Utc>>) -> Result<String, JobError> {
     let db = k2_core::db::shared();
     let now = Utc::now();
     let run_id = super::new_run_id();
@@ -77,7 +92,7 @@ pub fn start_run(job: &Job, trigger: &str, started_by: &str) -> Result<String, J
     if super::live_count() >= super::MAX_CONCURRENT_RUNS {
         if !manual {
             let conn = db.lock();
-            let _ = store::insert_run(&conn, &run_id, &job.id, "skipped_busy", trigger, None, started_by, now);
+            let _ = store::insert_skipped(&conn, &run_id, &job.id, "skipped_busy", trigger, slot, started_by, now);
         }
         return Err(JobError::new("too_many_runs", 409, format!("{} job runs are already going; try again soon", super::MAX_CONCURRENT_RUNS)));
     }
@@ -93,7 +108,7 @@ pub fn start_run(job: &Job, trigger: &str, started_by: &str) -> Result<String, J
     let Some(live) = live else {
         if !manual {
             let conn = db.lock();
-            let _ = store::insert_run(&conn, &run_id, &job.id, "skipped_overlap", trigger, None, started_by, now);
+            let _ = store::insert_skipped(&conn, &run_id, &job.id, "skipped_overlap", trigger, slot, started_by, now);
         }
         return Err(JobError::new("job_running", 409, format!("{} is already running ({CLI_NAME} job kill {} stops it)", job.name, job.name)));
     };
@@ -528,6 +543,7 @@ fn finish(live: &Live, code: Option<i64>, outcome: &str, _note: Option<&str>, by
     for p in drop_logs {
         let _ = std::fs::remove_file(p);
     }
+    super::events::changed(&live.workspace_id);
 }
 
 /// Does process `pid`'s environment carry `K2_JOB_RUN=<run id>`? Linux

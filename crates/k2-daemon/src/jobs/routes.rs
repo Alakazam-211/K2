@@ -7,7 +7,10 @@
 //!   agent may add jobs without a person; every add, edit and removal posts
 //!   a line on the workspace's Thread and shows in `k2 job list`);
 //! - a job run's own passport: refused (a job never makes jobs);
-//! - Member logins, app passes, API keys: refused.
+//! - Member logins: read only (prd-heartbeat-when-v1 §6, K2 Design Q4):
+//!   `list` (every workspace's too), `show` and `logs` (redacted); every
+//!   write refuses them as before;
+//! - app passes, API keys: refused.
 //!
 //! Every POST route is on the dispatcher's POST list and 405s a GET
 //! (`require_post`, mirrored by `route_policy`).
@@ -83,20 +86,39 @@ enum Who {
     Person { stamp: String, label: String },
     /// An agent or shell-tab passport: its own workspace.
     Agent { workspace_id: String, stamp: String },
+    /// A Member login: reads any workspace's jobs (name it), changes none.
+    Reader,
 }
 
 impl Who {
     fn stamp(&self) -> &str {
         match self {
             Who::Person { stamp, .. } | Who::Agent { stamp, .. } => stamp,
+            Who::Reader => "",
         }
     }
     fn label(&self) -> String {
         match self {
             Who::Person { label, .. } => label.clone(),
             Who::Agent { .. } => "this workspace's agent".into(),
+            Who::Reader => String::new(),
         }
     }
+    /// May it add, change, run, stop or remove jobs (in its workspace)?
+    fn can_manage(&self) -> bool {
+        !matches!(self, Who::Reader)
+    }
+    /// May it pause or resume every job?
+    fn can_pause_all(&self) -> bool {
+        matches!(self, Who::Person { .. })
+    }
+}
+
+const FORBIDDEN_HINT: &str = "jobs are for the owner, an admin, or a workspace's own agent";
+
+/// Every route but `list`, `show` and `logs` changes something.
+fn read_only_route(path: &str) -> bool {
+    GET_ROUTES.contains(&path)
 }
 
 fn who(c: &VaultCaller) -> Result<Who, JobError> {
@@ -109,8 +131,18 @@ fn who(c: &VaultCaller) -> Result<Who, JobError> {
             Ok(Who::Person { stamp: c.actor.stamp(), label: username.clone() })
         }
         Actor::Agent(a) => Ok(Who::Agent { workspace_id: a.workspace_id.clone(), stamp: c.actor.stamp() }),
-        _ => Err(err("forbidden", 403, "jobs are for the owner, an admin, or a workspace's own agent")),
+        Actor::Login { role: Role::Member, .. } => Ok(Who::Reader),
+        _ => Err(err("forbidden", 403, FORBIDDEN_HINT)),
     }
+}
+
+/// `who`, then a Member login only on the read routes.
+fn who_for(c: &VaultCaller, path: &str) -> Result<Who, JobError> {
+    let w = who(c)?;
+    if !w.can_manage() && !read_only_route(path) {
+        return Err(err("forbidden", 403, FORBIDDEN_HINT));
+    }
+    Ok(w)
 }
 
 /// A workspace as people name it (handle, folder or id) → `projects.id`.
@@ -137,17 +169,26 @@ fn workspace(w: &Who, given: Option<&str>) -> Result<String, JobError> {
             }
             Ok(workspace_id.clone())
         }
-        Who::Person { .. } => {
+        Who::Person { .. } | Who::Reader => {
             let g = given.ok_or_else(|| err("workspace_required", 400, "name the workspace: --workspace <name>"))?;
             resolve_ws(g).ok_or_else(|| err("no_such_workspace", 404, format!("no workspace named {g} (run from its folder or pass --workspace <name>)")))
         }
     }
 }
 
+/// `list --all`: people (the owner, Owner/Admin and Member logins), not
+/// an agent.
+fn list_all_allowed(w: &Who) -> Result<(), JobError> {
+    match w {
+        Who::Person { .. } | Who::Reader => Ok(()),
+        Who::Agent { .. } => Err(err("owner_only", 403, "listing every workspace's jobs is for people: the owner, an admin or a member")),
+    }
+}
+
 fn people_only(w: &Who) -> Result<(), JobError> {
     match w {
         Who::Person { .. } => Ok(()),
-        Who::Agent { .. } => Err(err("owner_only", 403, "pausing every job is for the owner or an admin")),
+        Who::Agent { .. } | Who::Reader => Err(err("owner_only", 403, "pausing every job is for the owner or an admin")),
     }
 }
 
@@ -249,8 +290,32 @@ fn run_json(r: &store::Run) -> Value {
         "exitCode": r.exit_code,
         "bytes": r.bytes,
         "startedBy": r.started_by,
+        // 0342: who stopped a killed run; the slot a skipped row stands for.
+        "stoppedBy": r.stopped_by,
+        "slotAt": r.slot_at,
+        // Why a run couldn't start (the log's one line), for "Couldn't start: …".
+        "startError": start_error(r),
         "hasLog": r.log_path.is_some(),
     })
+}
+
+/// The runner's own line in a `spawn_failed` run's log.
+const START_ERROR_PREFIX: &str = "[k2] the job didn't start: ";
+
+/// That line's reason, redacted, or `None`.
+fn start_error(r: &store::Run) -> Option<String> {
+    if r.outcome != "spawn_failed" {
+        return None;
+    }
+    let mut buf = vec![0u8; 2048];
+    let n = {
+        use std::io::Read;
+        let mut f = std::fs::File::open(r.log_path.as_deref()?).ok()?;
+        f.read(&mut buf).ok()?
+    };
+    let text = String::from_utf8_lossy(&buf[..n]).into_owned();
+    let line = text.lines().next()?.strip_prefix(START_ERROR_PREFIX)?.trim().to_string();
+    (!line.is_empty()).then(|| crate::vault::redact_str(&line))
 }
 
 fn job_json(job: &Job, runs: usize) -> Value {
@@ -266,6 +331,8 @@ fn job_json(job: &Job, runs: usize) -> Value {
         "workspaceId": job.workspace_id,
         "workspace": crate::vault::workspace_label(&job.workspace_id),
         "schedule": job.schedule.describe(),
+        // 0.46.19: the schedule in words (`k2_core::schedule_text`).
+        "scheduleText": k2_core::schedule_text::for_job(&job.schedule),
         "command": argv_line(&job.argv),
         "argv": job.argv.iter().map(|a| crate::vault::redact_str(a)).collect::<Vec<_>>(),
         "cwd": job.cwd,
@@ -282,7 +349,32 @@ fn job_json(job: &Job, runs: usize) -> Value {
     if runs > 1 {
         v["runs"] = Value::Array(recent.iter().map(run_json).collect());
     }
+    // Only a wake-when check carries `wakes` (absent on plain jobs).
+    if let Some(wakes) = crate::jobs::wakes_for(job) {
+        v["wakes"] = wakes;
+    }
     v
+}
+
+/// `show` sends this many runs by default; `runs=` asks for 1 to 50.
+const SHOW_RUNS_DEFAULT: usize = 10;
+const SHOW_RUNS_MAX: usize = 50;
+
+/// `runs=` for `show`: a number from 1 to 50 (more is 50), else 400.
+fn runs_param(given: Option<&str>) -> Result<usize, JobError> {
+    match given.map(str::trim).filter(|s| !s.is_empty()) {
+        None => Ok(SHOW_RUNS_DEFAULT),
+        Some(s) => match s.parse::<usize>() {
+            Ok(n) if n >= 1 => Ok(n.min(SHOW_RUNS_MAX)),
+            _ => Err(err("bad_runs", 400, format!("runs is how many runs to show: 1 to {SHOW_RUNS_MAX}"))),
+        },
+    }
+}
+
+/// What the caller may do, for clients that hide what they can't use.
+fn powers(w: &Who, v: &mut Value) {
+    v["canManage"] = Value::Bool(w.can_manage());
+    v["canPauseAll"] = Value::Bool(w.can_pause_all());
 }
 
 /// The Thread line for an add / edit / removal (Q14), plus an Access
@@ -362,7 +454,7 @@ pub fn handle(path: &str, caller: Result<VaultCaller, VaultError>, body: &[u8], 
 }
 
 fn dispatch(path: &str, c: &VaultCaller, body: &[u8], params: &HashMap<String, String>) -> Result<Value, JobError> {
-    let w = who(c)?;
+    let w = who_for(c, path)?;
     let db = k2_core::db::shared();
     let now = Utc::now();
     let p = |k: &str| params.get(k).map(String::as_str);
@@ -370,27 +462,39 @@ fn dispatch(path: &str, c: &VaultCaller, body: &[u8], params: &HashMap<String, S
         LIST => {
             let all = matches!(p("all"), Some("1" | "true"));
             let ws = if all {
-                people_only(&w).map_err(|_| err("owner_only", 403, "listing every workspace's jobs is for the owner or an admin"))?;
+                list_all_allowed(&w)?;
                 None
             } else {
                 Some(workspace(&w, p("workspace"))?)
             };
+            // A wake-when heartbeat's check is listed with its heartbeat,
+            // not here (unless `checks=1`).
+            let checks = matches!(p("checks"), Some("1" | "true"));
             let (jobs, paused) = {
                 let conn = db.lock();
                 (store::list(&conn, ws.as_deref())?, store::paused(&conn)?)
             };
-            Ok(json!({
-                "jobs": jobs.iter().map(|j| job_json(j, 1)).collect::<Vec<_>>(),
+            let mut v = json!({
+                "jobs": jobs.iter().filter(|j| checks || !crate::jobs::is_paired_check(j)).map(|j| job_json(j, 1)).collect::<Vec<_>>(),
                 "paused": paused.0,
                 "pausedBy": if paused.0 { Some(paused.1) } else { None },
-            }))
+                "pausedAt": if paused.0 { paused.2 } else { None },
+            });
+            powers(&w, &mut v);
+            Ok(v)
         }
         SHOW => {
             let ws = workspace(&w, p("workspace"))?;
+            let runs = runs_param(p("runs"))?;
             let job = find(&ws, p("name"))?;
-            let mut v = job_json(&job, 10);
+            // `runs` is always a list here (job_json adds it from 2 up).
+            let mut v = job_json(&job, runs.max(2));
+            let kept: Vec<Value> = v["runs"].as_array().cloned().unwrap_or_default().into_iter().take(runs).collect();
+            v["runs"] = Value::Array(kept);
             v["grants"] = Value::Array(job_grants(&job));
-            Ok(json!({ "job": v }))
+            let mut out = json!({ "job": v });
+            powers(&w, &mut out);
+            Ok(out)
         }
         LOGS => {
             let ws = workspace(&w, p("workspace"))?;
@@ -407,7 +511,11 @@ fn dispatch(path: &str, c: &VaultCaller, body: &[u8], params: &HashMap<String, S
                 Some(lp) => read_tail(lp)?,
                 None => (String::new(), false),
             };
-            Ok(json!({ "job": job.name, "run": run_json(&run), "log": crate::vault::redact_str(&text.0), "truncated": text.1 }))
+            // Two flags (vs-live V34): `truncated` = this reply is the
+            // log's last 256 KiB; `capped` = the run wrote more than the
+            // log keeps (its first 1 MiB).
+            let capped = run.bytes > super::runner::LOG_CAP_BYTES;
+            Ok(json!({ "job": job.name, "run": run_json(&run), "log": crate::vault::redact_str(&text.0), "truncated": text.1, "capped": capped }))
         }
         ADD => {
             let b = parse_body(body)?;
@@ -437,6 +545,7 @@ fn dispatch(path: &str, c: &VaultCaller, body: &[u8], params: &HashMap<String, S
                 )?
             };
             let noted = note(&job, &w, "added");
+            super::events::changed(&job.workspace_id);
             Ok(json!({ "ok": true, "job": job_json(&job, 1), "threadNote": noted }))
         }
         EDIT => {
@@ -456,6 +565,7 @@ fn dispatch(path: &str, c: &VaultCaller, body: &[u8], params: &HashMap<String, S
                 store::edit(&conn, &job.id, e, w.stamp(), now)?
             };
             let noted = note(&job, &w, "changed");
+            super::events::changed(&job.workspace_id);
             Ok(json!({ "ok": true, "job": job_json(&job, 1), "threadNote": noted }))
         }
         RUN => {
@@ -480,20 +590,21 @@ fn dispatch(path: &str, c: &VaultCaller, body: &[u8], params: &HashMap<String, S
                 let conn = db.lock();
                 store::set_enabled(&conn, &job.id, path == ENABLE, w.stamp(), now)?
             };
+            super::events::changed(&job.workspace_id);
             Ok(json!({ "ok": true, "job": job_json(&job, 1) }))
         }
         KILL => {
             let b = parse_body(body)?;
             let ws = workspace(&w, b.workspace.as_deref())?;
             let job = find(&ws, b.name.as_deref())?;
-            let run = crate::jobs::kill(&job.id).ok_or_else(|| err("not_running", 409, format!("{} isn't running", job.name)))?;
+            let run = crate::jobs::kill(&job.id, w.stamp()).ok_or_else(|| err("not_running", 409, format!("{} isn't running", job.name)))?;
             Ok(json!({ "ok": true, "job": job.name, "run": run }))
         }
         REMOVE => {
             let b = parse_body(body)?;
             let ws = workspace(&w, b.workspace.as_deref())?;
             let job = find(&ws, b.name.as_deref())?;
-            let killed = crate::jobs::kill(&job.id);
+            let killed = crate::jobs::kill(&job.id, w.stamp());
             let logs = {
                 let conn = db.lock();
                 store::remove(&conn, &job.id)?
@@ -503,6 +614,7 @@ fn dispatch(path: &str, c: &VaultCaller, body: &[u8], params: &HashMap<String, S
             }
             let revoked = revoke_job_grants(&job);
             let noted = note(&job, &w, "removed");
+            super::events::changed(&job.workspace_id);
             Ok(json!({ "ok": true, "removed": job.name, "killedRun": killed, "grantsRevoked": revoked, "threadNote": noted }))
         }
         PAUSE | RESUME => {
@@ -511,6 +623,9 @@ fn dispatch(path: &str, c: &VaultCaller, body: &[u8], params: &HashMap<String, S
                 people_only(&w)?;
                 let conn = db.lock();
                 store::set_paused(&conn, path == PAUSE, w.stamp(), now)?;
+                drop(conn);
+                // Every workspace's jobs (an empty path and id).
+                super::events::changed("");
                 return Ok(json!({ "ok": true, "paused": path == PAUSE }));
             }
             // `pause NAME` / `resume NAME` = disable / enable.
@@ -520,6 +635,7 @@ fn dispatch(path: &str, c: &VaultCaller, body: &[u8], params: &HashMap<String, S
                 let conn = db.lock();
                 store::set_enabled(&conn, &job.id, path == RESUME, w.stamp(), now)?
             };
+            super::events::changed(&job.workspace_id);
             Ok(json!({ "ok": true, "job": job_json(&job, 1) }))
         }
         _ => Err(err("not_found", 404, "no such job route")),
@@ -565,18 +681,111 @@ mod tests {
     }
 
     #[test]
-    fn job_passports_and_members_are_refused() {
-        let job = agent("ws-1", "job-run-1");
-        assert_eq!(who(&job).expect_err("job").code, "job_cannot_manage_jobs");
-        let member = VaultCaller {
-            actor: Actor::Login { username: "m".into(), role: Role::Member },
+    fn login(role: Role) -> VaultCaller {
+        VaultCaller {
+            actor: Actor::Login { username: "m".into(), role },
             channel: crate::vault::actor::Channel::Login,
             session_id: None,
-        };
-        assert_eq!(who(&member).expect_err("member").code, "forbidden");
+        }
+    }
+
+    #[test]
+    fn job_passports_are_refused_and_members_only_read() {
+        let job = agent("ws-1", "job-run-1");
+        assert_eq!(who(&job).expect_err("job").code, "job_cannot_manage_jobs");
+        assert_eq!(who_for(&job, LIST).expect_err("job reads").code, "job_cannot_manage_jobs");
         assert!(matches!(who(&agent("ws-1", "s-1")).expect("agent"), Who::Agent { .. }));
         let owner = VaultCaller { actor: Actor::Owner, channel: crate::vault::actor::Channel::Plain, session_id: None };
         assert!(matches!(who(&owner).expect("owner"), Who::Person { .. }));
+
+        // prd-heartbeat-when-v1 §6 (K2 Design Q4): a Member login reads
+        // list, show and logs, and every write refuses it as before.
+        let member = login(Role::Member);
+        assert!(matches!(who(&member).expect("member"), Who::Reader));
+        for path in GET_ROUTES {
+            assert!(matches!(who_for(&member, path).unwrap_or_else(|e| panic!("{path}: {e}")), Who::Reader), "{path}");
+        }
+        for path in POST_ROUTES {
+            let e = who_for(&member, path).expect_err(path);
+            assert_eq!((e.code, e.status), ("forbidden", 403), "{path}");
+            assert_eq!(e.hint, FORBIDDEN_HINT, "{path}: the refusal's words are unchanged");
+        }
+        assert_eq!(GET_ROUTES, &[LIST, SHOW, LOGS], "the read routes are exactly these three");
+        assert_eq!(POST_ROUTES.len(), 9, "every write is on the POST list");
+        // An Admin still does everything.
+        for path in GET_ROUTES.iter().chain(POST_ROUTES) {
+            assert!(matches!(who_for(&login(Role::Admin), path).expect("admin"), Who::Person { .. }), "{path}");
+        }
+    }
+
+    #[test]
+    fn who_may_list_every_workspace_and_pause_all() {
+        let reader = Who::Reader;
+        let agent_w = Who::Agent { workspace_id: "ws-own".into(), stamp: "agent:ws-own/s".into() };
+        let person = Who::Person { stamp: "owner".into(), label: "the owner".into() };
+        list_all_allowed(&reader).expect("a member lists every workspace's jobs");
+        list_all_allowed(&person).expect("people do");
+        assert_eq!(list_all_allowed(&agent_w).expect_err("agent").code, "owner_only");
+        assert_eq!(people_only(&reader).expect_err("member pause all").code, "owner_only");
+        assert_eq!(workspace(&reader, None).expect_err("must name").code, "workspace_required");
+
+        let powers_of = |w: &Who| {
+            let mut v = json!({});
+            powers(w, &mut v);
+            (v["canManage"].as_bool().expect("canManage"), v["canPauseAll"].as_bool().expect("canPauseAll"))
+        };
+        assert_eq!(powers_of(&reader), (false, false));
+        assert_eq!(powers_of(&agent_w), (true, false));
+        assert_eq!(powers_of(&person), (true, true));
+    }
+
+    #[test]
+    fn show_takes_runs_1_to_50() {
+        assert_eq!(runs_param(None).expect("default"), 10);
+        assert_eq!(runs_param(Some("")).expect("blank"), 10);
+        assert_eq!(runs_param(Some("20")).expect("the sheet's 20"), 20);
+        assert_eq!(runs_param(Some("1")).expect("one"), 1);
+        assert_eq!(runs_param(Some("500")).expect("capped"), 50);
+        assert_eq!(runs_param(Some("0")).expect_err("zero").code, "bad_runs");
+        assert_eq!(runs_param(Some("-3")).expect_err("negative").code, "bad_runs");
+        assert_eq!(runs_param(Some("ten")).expect_err("words").code, "bad_runs");
+    }
+
+    #[test]
+    fn a_spawn_failed_run_says_why() {
+        let dir = std::env::temp_dir().join(format!("k2-job-start-error-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).expect("dir");
+        let log = dir.join("r.log");
+        std::fs::write(&log, format!("{START_ERROR_PREFIX}couldn't start ./collect.sh: No such file\n")).expect("log");
+        let mut r = store::Run {
+            id: "r".into(),
+            job_id: "j".into(),
+            started_at: "2026-11-27T15:00:00Z".into(),
+            ended_at: Some("2026-11-27T15:00:00Z".into()),
+            outcome: "spawn_failed".into(),
+            trigger: "schedule".into(),
+            exit_code: None,
+            log_path: Some(log.display().to_string()),
+            bytes: 0,
+            pid: None,
+            started_by: "daemon".into(),
+            stopped_by: None,
+            slot_at: None,
+        };
+        assert_eq!(start_error(&r).as_deref(), Some("couldn't start ./collect.sh: No such file"));
+        let v = run_json(&r);
+        assert_eq!(v["startError"], "couldn't start ./collect.sh: No such file");
+        assert_eq!(v["stoppedBy"], Value::Null);
+        assert_eq!(v["slotAt"], Value::Null);
+        r.outcome = "failed".into();
+        assert_eq!(start_error(&r), None, "only a run that didn't start has one");
+        r.outcome = "killed".into();
+        r.stopped_by = Some("login:ann".into());
+        assert_eq!(run_json(&r)["stoppedBy"], "login:ann");
+        r.outcome = "skipped_missed".into();
+        r.slot_at = Some("2026-11-27T03:30:00Z".into());
+        assert_eq!(run_json(&r)["slotAt"], "2026-11-27T03:30:00Z");
+        std::fs::remove_dir_all(&dir).expect("cleanup");
     }
 
     #[test]

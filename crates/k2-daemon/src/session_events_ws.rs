@@ -859,6 +859,10 @@ pub(crate) fn event_scope_path(event: &SessionEvent) -> Option<&str> {
         // remote Settings→Email page refetches live.
         SessionEvent::MailChanged { .. } => None,
 
+        // prd-heartbeat-when-v1 §4.5 — APP-LEVEL: Settings → Jobs lists
+        // every workspace's jobs; the drawer matches on projectId.
+        SessionEvent::JobsChanged { .. } => None,
+
         // Sew on K2 (S29 K14) — APP-LEVEL: one Sew server per box.
         SessionEvent::SewChanged { .. } => None,
 
@@ -1096,7 +1100,10 @@ mod tests {
         let resources_changed = SessionEvent::WorkspaceResourcesChanged {
             workspace_id: "proj-uuid".into(),
         };
+        // prd-heartbeat-when-v1 §4.5: Settings → Jobs lists every workspace.
+        let jobs_changed = SessionEvent::JobsChanged { workspace_path: "/x/foo".into(), project_id: "p".into() };
         for ev in [
+            &jobs_changed,
             &tunnel,
             &tunnel_subs,
             &agent,
@@ -1331,6 +1338,7 @@ mod tests {
                 has_brief: false,
             },
             SessionEvent::MailChanged { reason: "send-decided".into() },
+            SessionEvent::JobsChanged { workspace_path: "/x/foo".into(), project_id: "p".into() },
             SessionEvent::SewChanged { reason: "voice-installed".into() },
             SessionEvent::OrgChartChanged { revision: 3 },
             SessionEvent::DomainsChanged { reason: "status_changed".into(), apex: Some("example.com".into()) },

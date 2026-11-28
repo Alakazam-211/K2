@@ -15,6 +15,7 @@
 //!
 //! The store and the due evaluator are `k2_core::jobs` (migration 0220).
 
+pub mod events;
 pub mod routes;
 mod runner;
 
@@ -28,7 +29,27 @@ use k2_core::jobs::{self as store, Due, Job};
 use k2_core::log_debug;
 use parking_lot::Mutex;
 
-pub use runner::start_run;
+pub use runner::{start_run, start_run_for_slot};
+
+// ── wake-when pairing hooks (prd-heartbeat-when-v1 §4.1–§4.2) ───────
+//
+// A wake-when heartbeat's check is a job named `<heartbeat>.when`, paired
+// by the wake-when builder's `heartbeat_checks` table (its migration, not
+// this one). Until that lands nothing is paired, so these say so; the job
+// routes already call them, and the pairing fills them in.
+
+/// The heartbeat a paired check job wakes: `{heartbeat, workspace}` for
+/// the job's JSON (`wakes`). `None` for a plain job, which shows no Wakes
+/// line (K2 Design Q2).
+pub fn wakes_for(_job: &Job) -> Option<serde_json::Value> {
+    None
+}
+
+/// Is this job a wake-when heartbeat's check? `/cli/jobs/list` hides those
+/// unless `checks=1` (the heartbeat row is the one item people see).
+pub fn is_paired_check(job: &Job) -> bool {
+    wakes_for(job).is_some()
+}
 
 /// How often the loop looks for due jobs.
 const TICK: Duration = Duration::from_secs(15);
@@ -84,13 +105,20 @@ pub fn running_run(job_id: &str) -> Option<String> {
 }
 
 /// `k2 job kill`: stop the job's running run (SIGTERM, SIGKILL after 10 s).
-pub fn kill(job_id: &str) -> Option<String> {
-    with_live(|m| {
+/// `by` (an actor stamp) is kept on the run (0342 `stopped_by`).
+pub fn kill(job_id: &str, by: &str) -> Option<String> {
+    let run_id = with_live(|m| {
         m.get(job_id).map(|l| {
             l.stop.store(STOP_KILL, Ordering::SeqCst);
             l.run_id.clone()
         })
-    })
+    })?;
+    let db = k2_core::db::shared();
+    let conn = db.lock();
+    if let Err(e) = store::set_stopped_by(&conn, &run_id, by) {
+        log_debug!("[jobs] stopped_by {run_id}: {e}");
+    }
+    Some(run_id)
 }
 
 pub(crate) fn live_count() -> usize {
@@ -188,7 +216,9 @@ pub fn tick() {
                 let db = k2_core::db::shared();
                 let conn = db.lock();
                 let _ = store::set_anchor(&conn, &job.id, slot);
-                let _ = store::insert_run(&conn, &new_run_id(), &job.id, "skipped_missed", "schedule", None, "daemon", now);
+                let _ = store::insert_skipped(&conn, &new_run_id(), &job.id, "skipped_missed", "schedule", Some(slot), "daemon", now);
+                drop(conn);
+                events::changed(&job.workspace_id);
             }
             Due::Fire { slot, catchup } => {
                 {
@@ -200,7 +230,7 @@ pub fn tick() {
                     }
                 }
                 let trigger = if catchup { "catchup" } else { "schedule" };
-                match start_run(&job, trigger, "daemon") {
+                match start_run_for_slot(&job, trigger, "daemon", Some(slot)) {
                     Ok(_) => {}
                     Err(e) if e.code == "job_running" || e.code == "too_many_runs" => {}
                     Err(e) => log_debug!("[jobs] {} ({}): {e}", job.name, job.workspace_id),

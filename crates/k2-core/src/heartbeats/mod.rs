@@ -420,6 +420,9 @@ pub fn rows_with_zone_label(rows: &[AgentHeartbeat]) -> Result<Vec<serde_json::V
             v["zoneLabel"] = serde_json::Value::String(when::zone_label_on(r.tz.as_deref(), &server));
             // 0.46.17: paused by the LLM usage limit until (RFC 3339), or null.
             v["pausedUntil"] = json_paused_until(r, now);
+            // 0.46.19: the schedule in words, the one describer
+            // (`crate::schedule_text`); every client prints it as-is.
+            v["scheduleText"] = serde_json::Value::String(crate::schedule_text::for_heartbeat(&r.frequency, &r.spec_json));
             Ok(v)
         })
         .collect()
@@ -1640,6 +1643,8 @@ pub fn k2_heartbeat_list_all() -> Result<Vec<serde_json::Value>, String> {
                 "name": hb.name,
                 "frequency": hb.frequency,
                 "specJson": hb.spec_json,
+                // 0.46.19: the schedule in words (`crate::schedule_text`).
+                "scheduleText": crate::schedule_text::for_heartbeat(&hb.frequency, &hb.spec_json),
                 "wakeupPath": hb.wakeup_path,
                 "enabled": hb.enabled,
                 "lastFired": hb.last_fired,

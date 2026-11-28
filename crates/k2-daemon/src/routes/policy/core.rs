@@ -727,20 +727,22 @@ pub(super) const ROWS: &[Route] = &[
     post("/cli/inbox/respond", Member),
     get("/cli/inbox/search", Member),
     // `k2 job` (prd-vault-gaps-v1 item 5): a job runs code unattended as
-    // the daemon user, so logins need Admin; agent passports reach these
-    // through is_agent_verb and are pinned to their own workspace.
+    // the daemon user, so logins need Admin to change one; agent passports
+    // reach these through is_agent_verb and are pinned to their own
+    // workspace. Members read (list, show, logs: prd-heartbeat-when-v1 §6);
+    // Voice & Chat only logins stay below the Member floor.
     post("/cli/jobs/add", Admin),
     post("/cli/jobs/disable", Admin),
     post("/cli/jobs/edit", Admin),
     post("/cli/jobs/enable", Admin),
     post("/cli/jobs/kill", Admin),
-    get("/cli/jobs/list", Admin),
-    get("/cli/jobs/logs", Admin),
+    get("/cli/jobs/list", Member),
+    get("/cli/jobs/logs", Member),
     post("/cli/jobs/pause", Admin),
     post("/cli/jobs/remove", Admin),
     post("/cli/jobs/resume", Admin),
     post("/cli/jobs/run", Admin),
-    get("/cli/jobs/show", Admin),
+    get("/cli/jobs/show", Member),
     // New k5 command (Beta): read and flip the owner's switch; a flip
     // re-points the k2 and k5 commands (`cli_beta_routes`). Owner only, and
     // the handler refuses passports and App passes too.

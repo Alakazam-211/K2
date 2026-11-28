@@ -371,6 +371,8 @@ pub mod git_tools;
 pub mod heartbeats;
 // `k2 job`: daemon-run scheduled jobs, store + due evaluator (0220).
 pub mod jobs;
+// `scheduleText`: one describer, heartbeats and jobs (prd-heartbeat-when-v1 §14).
+pub mod schedule_text;
 // `k2 ci` (0.46.10, C6a): CI runs, the watch, statuses; store + rules (0273).
 pub mod ci;
 // CI monitors and stats (prd-compute-blacksmith-class-v1 O1; 0297).

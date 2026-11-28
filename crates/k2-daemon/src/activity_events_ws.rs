@@ -1364,6 +1364,10 @@ mod tests {
         .is_none(), "the compat title event never reaches apps (A37)");
         assert!(send(&SessionEvent::MailChanged { reason: "x".into() }).is_none());
         assert!(
+            send(&SessionEvent::JobsChanged { workspace_path: path.clone(), project_id: String::new() }).is_none(),
+            "jobs_changed is not forwarded to App sockets in v1 (prd-heartbeat-when-v1 §4.5)"
+        );
+        assert!(
             send(&SessionEvent::DomainsChanged { reason: "status_changed".into(), apex: Some("x.example".into()) })
                 .is_none(),
             "custom domains never reach app guests"

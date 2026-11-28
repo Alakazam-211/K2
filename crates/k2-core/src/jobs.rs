@@ -325,6 +325,10 @@ pub struct Run {
     pub bytes: u64,
     pub pid: Option<i64>,
     pub started_by: String,
+    /// 0342: who stopped a `killed` run (an actor stamp), else `None`.
+    pub stopped_by: Option<String>,
+    /// 0342: the schedule slot a `skipped_*` row stands for, else `None`.
+    pub slot_at: Option<String>,
 }
 
 pub fn ts(t: DateTime<Utc>) -> String {
@@ -372,6 +376,8 @@ fn run_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Run> {
         bytes: r.get::<_, i64>("bytes")?.max(0) as u64,
         pid: r.get("pid")?,
         started_by: r.get("started_by")?,
+        stopped_by: r.get("stopped_by")?,
+        slot_at: r.get("slot_at")?,
     })
 }
 
@@ -588,6 +594,41 @@ pub fn insert_run(
     Ok(())
 }
 
+/// Record a slot that didn't run (`skipped_overlap` | `skipped_busy` |
+/// `skipped_missed`) with the slot it stands for (0342 `slot_at`): a
+/// missed slot can be hours before K2 looked.
+#[allow(clippy::too_many_arguments)]
+pub fn insert_skipped(
+    conn: &Connection,
+    id: &str,
+    job_id: &str,
+    outcome: &str,
+    trigger: &str,
+    slot: Option<DateTime<Utc>>,
+    started_by: &str,
+    now: DateTime<Utc>,
+) -> Result<()> {
+    if !outcome.starts_with("skipped_") {
+        return Err(JobError::bad("bad_outcome", format!("{outcome} is not a skipped slot")));
+    }
+    let at = ts(now);
+    conn.execute(
+        "INSERT INTO job_runs (id, job_id, started_at, ended_at, outcome, trigger, log_path, started_by, slot_at) VALUES (?1, ?2, ?3, ?3, ?4, ?5, NULL, ?6, ?7)",
+        params![id, job_id, at, outcome, trigger, started_by, slot.map(ts)],
+    )
+    .map_err(JobError::db)?;
+    Ok(())
+}
+
+/// 0342: who stopped a run (`k2 job kill`, Stop in the app, or a removal).
+/// Only a run still going takes it: a finished row is never rewritten.
+pub fn set_stopped_by(conn: &Connection, id: &str, by: &str) -> Result<bool> {
+    let n = conn
+        .execute("UPDATE job_runs SET stopped_by = ?2 WHERE id = ?1 AND outcome = 'running'", params![id, by])
+        .map_err(JobError::db)?;
+    Ok(n == 1)
+}
+
 pub fn set_run_pid(conn: &Connection, id: &str, pid: i64) -> Result<()> {
     conn.execute("UPDATE job_runs SET pid = ?2 WHERE id = ?1", params![id, pid]).map_err(JobError::db)?;
     Ok(())
@@ -799,5 +840,58 @@ mod tests {
         assert!(get(&conn, &j.id).expect("get").is_none());
         assert!(!list_runs(&conn, &j.id, 500).expect("rows kept").is_empty(), "the audit trail stays");
         assert_eq!(remove(&conn, &j.id).expect_err("gone").code, "no_such_job");
+    }
+
+    /// 0342 on a database from before it (a run row with no stop or slot):
+    /// the columns arrive empty, old rows read back with `None`, a second
+    /// run is a no-op.
+    #[test]
+    fn migration_0342_adds_stopped_by_and_slot_at() {
+        let conn = Connection::open(":memory:").expect("open");
+        crate::db::run_migrations_through(&conn, Some("0331_project_chat_threads")).expect("through 0331");
+        let cols = |conn: &Connection| -> Vec<String> {
+            let mut st = conn.prepare("PRAGMA table_info(job_runs)").expect("pragma");
+            st.query_map([], |r| r.get::<_, String>(1)).expect("cols").collect::<rusqlite::Result<_>>().expect("cols")
+        };
+        assert!(!cols(&conn).iter().any(|c| c == "stopped_by" || c == "slot_at"), "0331 has neither column: {:?}", cols(&conn));
+        let j = insert(&conn, new("ws-1", "collect"), at(10, 0)).expect("insert");
+        conn.execute(
+            "INSERT INTO job_runs (id, job_id, started_at, ended_at, outcome, trigger, started_by) VALUES ('old', ?1, ?2, ?2, 'killed', 'schedule', 'daemon')",
+            params![j.id, ts(at(10, 5))],
+        )
+        .expect("an old row");
+
+        crate::db::run_migrations(&conn).expect("upgrade");
+        let c = cols(&conn);
+        assert!(c.iter().any(|c| c == "stopped_by") && c.iter().any(|c| c == "slot_at"), "{c:?}");
+        let old = get_run(&conn, "old").expect("get").expect("row");
+        assert_eq!((old.stopped_by, old.slot_at), (None, None), "an old row has no stop or slot");
+        crate::db::run_migrations(&conn).expect("a second run is a no-op");
+        let top: String = conn.query_row("SELECT name FROM _migrations ORDER BY id DESC LIMIT 1", [], |r| r.get(0)).expect("top");
+        assert_eq!(top, "0342_job_run_stop_and_slot");
+    }
+
+    /// `slot_at` on skipped rows, `stopped_by` on a running run only.
+    #[test]
+    fn skipped_rows_keep_their_slot_and_a_kill_keeps_who() {
+        let conn = db();
+        let j = insert(&conn, new("ws-1", "collect"), at(10, 0)).expect("insert");
+        let slot = at(3, 30);
+        insert_skipped(&conn, "s1", &j.id, "skipped_missed", "schedule", Some(slot), "daemon", at(16, 0)).expect("missed");
+        insert_skipped(&conn, "s2", &j.id, "skipped_overlap", "schedule", None, "daemon", at(16, 1)).expect("overlap, no slot known");
+        assert_eq!(insert_skipped(&conn, "s3", &j.id, "ok", "schedule", None, "daemon", at(16, 2)).expect_err("not a skip").code, "bad_outcome");
+        let s1 = get_run(&conn, "s1").expect("get").expect("row");
+        assert_eq!(s1.slot_at.as_deref(), Some(ts(slot).as_str()));
+        assert_eq!(s1.started_at, ts(at(16, 0)), "started_at stays when K2 looked");
+        assert_eq!(s1.ended_at.as_deref(), Some(ts(at(16, 0)).as_str()), "a skipped slot ends at once");
+        assert_eq!(get_run(&conn, "s2").expect("get").expect("row").slot_at, None);
+
+        insert_run(&conn, "live", &j.id, "running", "schedule", None, "daemon", at(17, 0)).expect("live");
+        assert!(set_stopped_by(&conn, "live", "login:ann").expect("stop"));
+        finish_run(&conn, "live", "killed", None, 0, at(17, 1)).expect("finish");
+        assert_eq!(get_run(&conn, "live").expect("get").expect("row").stopped_by.as_deref(), Some("login:ann"));
+        assert!(!set_stopped_by(&conn, "live", "owner").expect("finished"), "a finished run is never rewritten");
+        assert_eq!(get_run(&conn, "live").expect("get").expect("row").stopped_by.as_deref(), Some("login:ann"));
+        assert!(!set_stopped_by(&conn, "nope", "owner").expect("no row"));
     }
 }

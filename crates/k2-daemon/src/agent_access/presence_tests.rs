@@ -326,8 +326,11 @@ fn every_permission_card_that_loosens_takes_the_confirm_and_keeps_the_desktop_on
     let _home = crate::test_support::TempHome::new();
     let ws = seed("pcard");
     let mut n = 0;
-    for r in crate::permission::actions::switches::actions() {
-        if r.spec.direction != Direction::Loosen {
+    // Every standing card that turns an agent switch on: the switches and
+    // "Let this agent add connections".
+    let cards = crate::permission::actions::switches::actions().into_iter().chain(crate::permission::actions::connections::actions());
+    for r in cards {
+        if r.spec.direction != Direction::Loosen || r.spec.grant != k2_core::permission::catalog::Grant::Standing {
             continue;
         }
         n += 1;
@@ -348,8 +351,9 @@ fn every_permission_card_that_loosens_takes_the_confirm_and_keeps_the_desktop_on
             }
         }
     }
-    assert!(n >= 20, "only {n} loosening cards");
+    assert!(n >= 21, "only {n} loosening cards");
     assert_ne!(column(&ws, "agents_can_manage_vault"), json!(1));
+    assert_ne!(column(&ws, "agents_can_create_connections"), json!(1));
 }
 
 #[test]

@@ -37,7 +37,8 @@ pub(crate) static CREATE: ActionSpec = ActionSpec {
     floor: Floor::Admin,
     direction: Direction::Loosen,
     grant: Grant::Standing,
-    proof: Proof::Click,
+    // A loosening: the person's confirm (`agent_access::presence`).
+    proof: Proof::SettingsConfirm { action: k2_core::permission::catalog::ConfirmAction::AgentAccessOn },
     expiry: Expiry::STANDARD,
     words: Words {
         setting: SETTING,
@@ -163,11 +164,20 @@ fn check_create_off(ctx: &Ctx) -> Check {
     }
 }
 
-fn apply_create(ctx: &Ctx, who: &Answerer, _confirm: Option<&str>) -> Applied {
-    match ws_path(&ctx.workspace_id) {
-        Some(p) => applied(&crate::misc_routes::connections_switch_entry(who, &p, true), ""),
-        None => Applied::Refused { code: "workspace_not_found".into(), message: GONE.into() },
+fn apply_create(ctx: &Ctx, who: &Answerer, confirm: Option<&str>) -> Applied {
+    use crate::agent_access::presence as pr;
+    let Some(p) = ws_path(&ctx.workspace_id) else {
+        return Applied::Refused { code: "workspace_not_found".into(), message: GONE.into() };
+    };
+    // The loosening gate: the person's confirm for this request (a hire
+    // step: the hire request's own), never from a phone.
+    let cred = pr::Credential::of_answerer(who, pr::answer_phone());
+    let act = pr::Loosening::new(&ctx.workspace_id, "create_connections", None);
+    let request = super::super::answer::current_request().unwrap_or_default();
+    if let Err(r) = pr::require_for_loosening(&cred, &act, pr::Proof::Card { token: confirm, request: &request }) {
+        return applied(&r, "");
     }
+    applied(&crate::misc_routes::connections_switch_entry(who, &p, true), "")
 }
 
 fn apply_create_off(ctx: &Ctx, who: &Answerer, _confirm: Option<&str>) -> Applied {

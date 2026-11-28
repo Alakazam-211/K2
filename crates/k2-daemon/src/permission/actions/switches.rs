@@ -987,6 +987,9 @@ fn gate_toggle(w: &Writer) -> &'static str {
 /// The gate's name for the switch an action turns on (`compute.use` →
 /// `compute`), for a hire's confirms.
 pub(crate) fn gate_toggle_of(action: &str) -> Option<&'static str> {
+    if action == super::connections::CREATE.id {
+        return Some("create_connections");
+    }
     SWITCHES.iter().find(|s| s.on.id == action).map(|s| gate_toggle(&s.writer))
 }
 

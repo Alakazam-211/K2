@@ -516,6 +516,7 @@ pub const GET_WRITE_PARAMS: &[(&str, &str, &[&str])] = &[
 #[cfg_attr(not(test), allow(dead_code))]
 pub const GET_READS_WITH_HOUSEKEEPING: &[(&str, &str)] = &[
     ("/cli/approve/get", "turns signed approvals past their answer_by to expired first (the sweep); answering is POST"),
+    ("/cli/approve/keys/list", "deletes approver keys whose phone, login or Admin role is gone first (the prune); enrolling and removing are POST"),
     ("/cli/approve/pending", "turns signed approvals past their answer_by to expired first (the sweep)"),
     ("/cli/approve/status", "turns signed approvals past their answer_by to expired first (the sweep); asking and cancelling are POST"),
     ("/cli/approve/wait", "long-polls one request; turns approvals past their answer_by to expired first (the sweep)"),

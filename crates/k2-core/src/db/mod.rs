@@ -5063,6 +5063,9 @@ mod tests {
             // 0345 (compute share offers) came after it: its record goes
             // too (its tables and indexes are IF NOT EXISTS).
             conn.execute("DELETE FROM _migrations WHERE name = '0345_compute_share_offers'", []).unwrap();
+            // 0344 (phone approver keys, 0.46.20) came after it: its record
+            // goes too (its tables and index are IF NOT EXISTS).
+            conn.execute("DELETE FROM _migrations WHERE name = '0344_approver_keys'", []).unwrap();
             // 0297 and 0296 (CI monitors, job stats) came before 0299: their records go (IF NOT EXISTS).
             conn.execute("DELETE FROM _migrations WHERE name IN ('0297_ci_monitors', '0296_compute_job_stats')", []).unwrap();
             // 0295 (CI test history) came before 0297: its record goes (IF NOT EXISTS).

@@ -1472,11 +1472,12 @@ _flip_spec = importlib.util.spec_from_file_location(
 FLIP = importlib.util.module_from_spec(_flip_spec)
 _flip_spec.loader.exec_module(FLIP)
 FLIP_VERBS = FLIP.verbs(root)
-def cli_words(line):
+def cli_words(line, next_line=None):
     """The line with each use of the name that reads as the command
-    marked \\x01."""
+    marked \\x01 (a name that ends the line reads the next one's start,
+    as the rule does in a page)."""
     at = [m for m in FLIP.WORD.finditer(line)
-          if FLIP.classify(line, m, "heredoc-quoted", FLIP_VERBS)[0] == "text"]
+          if FLIP.classify(line, m, "heredoc-quoted", FLIP_VERBS, next_line)[0] == "text"]
     for m in reversed(at):
         line = line[:m.start()] + "\x01" + line[m.end():]
     return line
@@ -1491,7 +1492,8 @@ def escaped(s):
     for the sign-in service's and \\m for the contact address."""
     if any(c in s for c in "\x01\x02\x03\x04\x05"):
         sys.exit("FAIL: a help text with a byte this list uses: %r" % s[:80])
-    s = "\n".join(cli_words(l) for l in s.split("\n"))
+    ls = s.split("\n")
+    s = "\n".join(cli_words(l, ls[i + 1] if i + 1 < len(ls) else None) for i, l in enumerate(ls))
     s = CONTACT.sub("\x05", s)
     s = COMPANY_WORD.sub("\x03", s)
     s = LOGIN_WORD.sub("\x04", s)

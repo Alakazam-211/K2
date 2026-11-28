@@ -42,7 +42,11 @@
 #    planted fails judge d (an unfilled `{company}` too), with our sign-in
 #    name planted fails judges e and f (it says K2), and with our product,
 #    zone and company in prose planted fails judge f (each on its own line,
-#    so every name is proved). And collect-outputs with the token and the
+#    so every name is proved). In a study page too: K2, our home folder
+#    (~/.k2) and non-K2 in its prose fail judge f, a bare k2 that ends a
+#    wrapped line before a verb fails judges a and b, and the product
+#    alone at a line's start before a verb fails judge c. And
+#    collect-outputs with the token and the
 #    port planted in ~/.k2 (not xy's own home) fails on the count.
 # 5. The k2.dev report (scripts/brand/k2dev-report.py, its classes in
 #    scripts/brand/k2dev-classes.tsv): every k2.dev string in the corpus,
@@ -219,6 +223,30 @@ for plant in 'Run k2 msg k2 hi' 'XY keeps your agents' 'Run {cli} app list' 'Sig
         exit 1
     fi
     echo "planted '$plant': $want, as it should"
+done
+# The same in a study page: our product and our home folder in its prose,
+# a bare k2 that ends a wrapped line before a verb, and the product alone
+# at the start of a line before a verb. Lines a plant spans are | apart.
+page="$W/corpus/study+what.out"
+[ -s "$page" ] || { echo "xy build: no study page $page to plant in" >&2; exit 1; }
+for plant in 'K2 keeps your agents.' 'Keep your widget in ~/.k2/zen.' 'it does not stop non-K2 load' \
+    'publish its records, then k2|    hostmail domain check.' '|  Globex Desk logs sales'; do
+    rm -rf "$W/bite"
+    cp -R "$W/corpus" "$W/bite"
+    printf '%s\n' "$plant" | tr '|' '\n' >> "$W/bite/study+what.out"
+    rc=0
+    python3 scripts/brand/output-judges.py --brand brand/xy "$W/bite" > /dev/null 2> "$W/bite.err" || rc=$?
+    case "$plant" in
+        'publish'*) want="FAILED (a, b)" ;;
+        '|'*) want="FAILED (c)" ;;
+        *) want="FAILED (f)" ;;
+    esac
+    if [ "$rc" != 1 ] || ! grep -qF "$want" "$W/bite.err" || ! grep -qF "study+what.out:" "$W/bite.err"; then
+        echo "xy build: the line '$plant' planted in study what did not fail as it should (rc $rc):" >&2
+        cat "$W/bite.err" >&2
+        exit 1
+    fi
+    echo "planted '$plant' in study what: $want, as it should"
 done
 
 step "the bite: the token and the port in ~/.k2, not xy's own home, fail collect-outputs on the count"

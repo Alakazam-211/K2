@@ -22,7 +22,11 @@ as text, line by line. Five judges, each on its own:
        - the command in another case (XY, Xy for the command xy) is
          printed nowhere, unless that is the product's own spelling;
        - the product is never where a command belongs: before a flag or a
-         placeholder, inside backticks, after `Usage:`, `run` or `$`;
+         placeholder, inside backticks, after `Usage:`, `run` or `$`, or
+         at the start of a line before a verb, unless that line goes on
+         the sentence of the line above it (wrapped prose: the line above
+         ends in a word or a stop and is no heading, at the same
+         indentation, or at its description column);
        - the command is only where a command belongs: every bare use of
          it reads as the command by the CLI name rule, or is the program's
          name before its version (`xy 0.46.17`).
@@ -42,7 +46,9 @@ as text, line by line. Five judges, each on its own:
   f  no product name of ours in a brand that isn't ours (its id is not
      k2, k5 or k5-preview): no K2 or K5 as a word, no name under k2.dev
      or k5.dev, no Kessel, no Alakazam (the company, and
-     github.com/Alakazam-211). Its own eyes, apart from the build's
+     github.com/Alakazam-211), and our home folder ~/.k2 when the brand
+     file names its own ([machine] home). A word after `non-` counts
+     (non-K2 is prose). Its own eyes, apart from the build's
      rename (crates/k5-cli/src/brand_text.rs, rename_prose). A host the
      brand file itself names (a brand that isn't ours may use our shared
      services under k5.dev: [control], [zones] nameservers) is the
@@ -101,6 +107,7 @@ def read_brand(folder):
         "aliases": [a["name"] for a in cli.get("aliases", [])],
         "login": doc["names"].get("login", ""),
         "hosts": own_hosts(doc),
+        "home": doc.get("machine", {}).get("home", ".k2"),
     }
 
 
@@ -207,19 +214,25 @@ def read_prose_allow(path, brand_id):
 # Judge f's names: ours, as words. Its own eyes (not the build's rule).
 # Not after a path, a dot, an address or a hyphen: /K2/, .K2, X-K2-Brand
 # are names programs read. Alakazam-211 (the GitHub owner) still counts.
-OUR_WORDS = re.compile(r"(?<![A-Za-z0-9_./$@-])(K2|K5|Kessel|Alakazam)(?![A-Za-z0-9_])")
+# After a hyphen only as `non-K2` (a word, then a hyphen: prose).
+OUR_WORDS = re.compile(r"(?:(?<![A-Za-z0-9_./$@-])|(?<=(?<![A-Za-z0-9_])[Nn]on-))(K2|K5|Kessel|Alakazam)(?![A-Za-z0-9_])")
 OUR_REPO = re.compile(r"(?i:github\.com/alakazam-?(211|labs))")
 OUR_ZONE = re.compile(r"(?<![A-Za-z0-9_-])k[25]\.dev(?![A-Za-z0-9_-])")
 HOST_BEFORE = re.compile(r"[A-Za-z0-9*<>{}_.-]*$")
+# Our home folder, where its name ends (not ~/.k2so, not ~/.k2.db).
+OUR_HOME = re.compile(r"~/\.k2(?![A-Za-z0-9_-])(?!\.[A-Za-z0-9])")
 
 
-def our_names(line, allows, own):
+def our_names(line, allows, own, home=".k2"):
     """The names of ours left in `line` once the allow patterns take
-    theirs out; a host the brand file names is its own and stays."""
+    theirs out; a host the brand file names is its own and stays, and so
+    does ~/.k2 for a brand whose home it is."""
     rest = line
     for a in allows:
         rest = a.sub(" ", rest)
     found = [m.group(1) for m in OUR_WORDS.finditer(rest)]
+    if home != ".k2":
+        found += [m.group(0) for m in OUR_HOME.finditer(rest)]
     found += [m.group(0) for m in OUR_REPO.finditer(rest)]
     for m in OUR_ZONE.finditer(rest):
         host = (HOST_BEFORE.search(rest[:m.start()]).group(0) + m.group(0)).lower().lstrip(".")
@@ -243,6 +256,27 @@ def corpus_files(corpus):
 SLOTS = ("{cli}", "{product}", "{company}", "{login}", "{contact_email}", "{repo}")
 COMMAND_LEAD = re.compile(r"(^\s*|(Usage:|usage:|\brun|\bRun|\btry|\bTry|\$)\s+)[`'\"]?$")
 FLAG_AFTER = re.compile(r" (--?[a-z]|<|\[|…|\.\.\.)")
+# A gap between a table's columns: two or more spaces inside a line.
+COLUMN_GAP = re.compile(r"\S( {2,})(?=\S)")
+
+
+def wrapped_prose(lines, n):
+    """Line n (from 1) goes on the sentence of the line above it: that line
+    ends in a word, a comma, a closing bracket or a stop (not a colon, and
+    it is no heading in capitals), and this line starts at its indentation
+    (and it is no table row) or at its last column (a description's next
+    line). A product at the start of such a line is prose, not a command."""
+    if n < 2:
+        return False
+    above, line = lines[n - 2], lines[n - 1]
+    text = above.rstrip()
+    if not text.strip() or not re.search(r"[a-z0-9,;.)]$", text) or text.strip() == text.strip().upper():
+        return False
+    at = len(line) - len(line.lstrip(" "))
+    gaps = [m.end(1) for m in COLUMN_GAP.finditer(above)]
+    if gaps:
+        return at == gaps[-1]
+    return at == len(above) - len(above.lstrip(" "))
 
 
 def judge(brand, corpus, keep_path, flip, prose_path=None):
@@ -271,9 +305,10 @@ def judge(brand, corpus, keep_path, flip, prose_path=None):
         for n, line in enumerate(lines, 1):
             at = f"{rel}:{n}"
             # a: another name, read as the command by the rule.
+            after_line = lines[n] if n < len(lines) else None
             for name, rx in words:
                 for m in rx.finditer(line):
-                    cls, why = flip.classify(line, m, "heredoc-quoted", known)
+                    cls, why = flip.classify(line, m, "heredoc-quoted", known, after_line)
                     if cls == "text":
                         hits["a"].append(f"{at}: {name} as the command: {line.strip()}")
             # b: any bare other name the keep patterns do not take out.
@@ -299,7 +334,7 @@ def judge(brand, corpus, keep_path, flip, prose_path=None):
                     hits["e"].append((rel, line, f"{at}: another brand's sign-in name: {line.strip()}"))
             # f: a product name of ours, in a brand that isn't ours.
             if prose_on:
-                names = our_names(line, allows, brand["hosts"])
+                names = our_names(line, allows, brand["hosts"], brand["home"])
                 if names:
                     key = ("f", line)
                     if key in debts:
@@ -316,10 +351,11 @@ def judge(brand, corpus, keep_path, flip, prose_path=None):
                 if FLAG_AFTER.match(after) or (before.endswith("`") and after.startswith("`")):
                     why = "the product where a command belongs"
                 w = flip.NEXT_WORD.match(after)
-                if w and w.group(1) in known and COMMAND_LEAD.search(before):
+                if w and w.group(1) in known and COMMAND_LEAD.search(before) \
+                        and not (not before.strip() and wrapped_prose(lines, n)):
                     why = "the product where a command belongs"
             for m in own.finditer(line):
-                cls, _ = flip.classify(line, m, "heredoc-quoted", known)
+                cls, _ = flip.classify(line, m, "heredoc-quoted", known, after_line)
                 if cls != "text" and not re.match(r" \d", line[m.end():]):
                     why = "the command where the product (or a word) belongs"
             if why:

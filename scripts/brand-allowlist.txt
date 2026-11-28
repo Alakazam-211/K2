@@ -28,7 +28,7 @@
 8 K2 src-tauri/src/commands/linux_pkg_update.rs debt: copy that names the product; use k2_core::brand (product_name!() in a const)
 7 K2 src-tauri/src/commands/settings.rs debt: copy that names the product; use k2_core::brand (product_name!() in a const)
 7 K2 src-tauri/src/commands/updater.rs debt: copy that names the product; use k2_core::brand (product_name!() in a const)
-8 K2 crates/k5-cli/src/brand_text.rs keeper: the names the CLI's sources (cli/text, cli/src) spell in prose, which the page rename in crates/k5-cli/build.rs (brand_text::rename_prose) finds to put a brand's own in their place; the text itself in ours
+9 K2 crates/k5-cli/src/brand_text.rs keeper: the names the CLI's sources (cli/text, cli/src) spell in prose, which the page rename in crates/k5-cli/build.rs (brand_text::rename_prose) finds to put a brand's own in their place; the text itself in ours
 6 K2 crates/k2-daemon/src/sql/pgmove/real_move.rs debt: copy that names the product; use k2_core::brand (product_name!() in a const)
 6 K2 crates/k2-daemon/src/transfer_door.rs debt: copy that names the product; use k2_core::brand (product_name!() in a const)
 6 K2 crates/k2-root-proto/src/templates.rs keeper: our root helper writes and shows this text in every brand's build (partner builds ship ours), and the daemon reads some of it back; the brand-neutral rewrite with dual reads is its own branch after 0.46.18 (.k2 readback brief)

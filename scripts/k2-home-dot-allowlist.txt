@@ -52,3 +52,4 @@ crates/k5-cli/src/families/agent/hire/plan.rs :: for dot in [".k2", ".k2so"] :: 
 
 # ── Test-only module included by #[path] under #[cfg(test)].
 crates/k2-daemon/src/apps/db_connect_real_pg.rs :: ws_dir.join(".k2/db/migrations :: test-only module (#[cfg(test)] #[path] from db_connect.rs): a fixture workspace's layout
+crates/k5-cli/src/brand_text.rs :: pub const SOURCE_HOME: &str = ".k2"; :: the home's name the CLI's printed pages spell (~/.k2 in cli/text), which the page rename (rename_prose) finds to put a brand's own home there; a text pattern, never a path

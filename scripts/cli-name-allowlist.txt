@@ -250,7 +250,7 @@
 1 value crates/k2-root-proto/src/sew.rs keeper: wire; Sew's identity provider
 1 value crates/k2-signer/src/forge.rs keeper: outside; k2sign's project id for this repo's releases
 1 value crates/k2-signer/src/trust.rs keeper: outside; k2sign's project id for this repo's releases
-1 value crates/k5-cli/src/brand_text.rs keeper: stored; the name the CLI's sources (cli/text, cli/src) spell, which the brand rewrite in crates/k5-cli/build.rs reads them by
+2 value crates/k5-cli/src/brand_text.rs keeper: stored; the names the CLI's sources (cli/text, cli/src) spell (the command k2, and the program's file name k5 in a few phrases), which the brand rewrite in crates/k5-cli/build.rs reads them by
 1 value crates/k5-cli/src/daemon.rs keeper: wire; WIRE_CLI, the command as the wire spells it in every brand: a Thread message's default sender, which the daemon's resolve_local_sender knows by it
 1 value crates/k5-cli/src/families/agent/hire.rs keeper: wire; the agent mode the daemon stores (--mode k2), as the shell's agent hire takes it
 1 value crates/k5-cli/src/families/app/catalog.rs keeper: wire; the suite catalog's variant (--variant, suite/mod.rs:45), as the shell's app-catalog.sh row keeps it

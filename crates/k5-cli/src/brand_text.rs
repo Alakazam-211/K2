@@ -70,6 +70,11 @@ const COMMAND_PHRASES: &[(&str, &str)] = &[
     ("", " asks for the confirm"),
     ("where ", " uses the owner's token"),
     ("No ", " hostdb"),
+    ("without one, ", " prints a hint"),
+    ("a ", " it runs refuses"),
+    ("since ", " nouns are reserved"),
+    ("Do not sudo ", " — that is not"),
+    ("(", ": Python 3, for a command"),
 ];
 
 /// Words that, with spaces after them, put the command after them (the
@@ -184,19 +189,28 @@ fn word_char(c: char) -> bool {
 }
 
 /// `text` with every use of `from` that reads as the command spelled `to`.
-/// Line by line; every other byte is kept.
+/// Line by line (a name that ends a line reads the next line's start, the
+/// flip's `wraps_to_command`); every other byte is kept.
 pub fn rewrite(text: &str, from: &str, to: &str, known: &BTreeSet<String>) -> String {
     if from == to {
         return text.to_string();
     }
-    let lines: Vec<String> = text
-        .split('\n')
-        .map(|line| rewrite_line(line, from, to, known))
+    let all: Vec<&str> = text.split('\n').collect();
+    let lines: Vec<String> = all
+        .iter()
+        .enumerate()
+        .map(|(n, line)| rewrite_line(line, all.get(n + 1).copied(), from, to, known))
         .collect();
     lines.join("\n")
 }
 
-fn rewrite_line(line: &str, from: &str, to: &str, known: &BTreeSet<String>) -> String {
+fn rewrite_line(
+    line: &str,
+    next: Option<&str>,
+    from: &str,
+    to: &str,
+    known: &BTreeSet<String>,
+) -> String {
     let mut out = String::with_capacity(line.len());
     let mut last = 0;
     let mut i = 0;
@@ -217,7 +231,7 @@ fn rewrite_line(line: &str, from: &str, to: &str, known: &BTreeSet<String>) -> S
         {
             continue;
         }
-        if is_command(before, after, known) {
+        if is_command(before, after, next, known) {
             out.push_str(&line[last..start]);
             out.push_str(to);
             last = end;
@@ -229,7 +243,7 @@ fn rewrite_line(line: &str, from: &str, to: &str, known: &BTreeSet<String>) -> S
 }
 
 /// The flip's `classify` for printed text: `text` (true) or not.
-fn is_command(before: &str, after: &str, known: &BTreeSet<String>) -> bool {
+fn is_command(before: &str, after: &str, next: Option<&str>, known: &BTreeSet<String>) -> bool {
     // A `[k2 ...]` or `[k2]` stamp.
     if before.ends_with('[') && (after.starts_with(']') || after.starts_with(' ')) {
         return false;
@@ -243,7 +257,38 @@ fn is_command(before: &str, after: &str, known: &BTreeSet<String>) -> bool {
         (Some(q @ ('\'' | '"')), Some(c)) if c == q => return false,
         _ => {}
     }
-    reads_as_command(before, after, known) || in_command_phrase(before, after)
+    reads_as_command(before, after, known)
+        || in_command_phrase(before, after)
+        || wraps_to_command(after, next, known)
+}
+
+/// The flip's `wraps_to_command`: the name ends its line (nothing but
+/// spaces after it) and the next line, the rest of a wrapped sentence,
+/// starts with one of the CLI's verbs, a flag or a placeholder.
+fn wraps_to_command(after: &str, next: Option<&str>, known: &BTreeSet<String>) -> bool {
+    let Some(next) = next else {
+        return false;
+    };
+    if !after.trim().is_empty() {
+        return false;
+    }
+    let tail = format!(" {}", next.trim_start());
+    command_tail(&tail) || lead_word(&tail[1..]).is_some_and(|w| known.contains(w))
+}
+
+/// The flip's `COMMAND_TAIL` at the start of the text after the name: a
+/// space, then a flag, a placeholder or an ellipsis.
+fn command_tail(after: &str) -> bool {
+    let Some(tail) = after.strip_prefix(' ') else {
+        return false;
+    };
+    let flag = |s: &str| s.chars().next().is_some_and(|c| c.is_ascii_lowercase());
+    tail.strip_prefix("--").is_some_and(flag)
+        || tail.strip_prefix('-').is_some_and(flag)
+        || tail.starts_with('<')
+        || tail.starts_with('[')
+        || tail.starts_with('\u{2026}')
+        || tail.starts_with("...")
 }
 
 /// The flip's `in_command_phrase`.
@@ -255,17 +300,10 @@ fn in_command_phrase(before: &str, after: &str) -> bool {
 
 /// The flip's `reads_as_command`.
 fn reads_as_command(before: &str, after: &str, known: &BTreeSet<String>) -> bool {
+    if command_tail(after) {
+        return true;
+    }
     if let Some(tail) = after.strip_prefix(' ') {
-        let flag = |s: &str| s.chars().next().is_some_and(|c| c.is_ascii_lowercase());
-        if tail.strip_prefix("--").is_some_and(flag)
-            || tail.strip_prefix('-').is_some_and(flag)
-            || tail.starts_with('<')
-            || tail.starts_with('[')
-            || tail.starts_with('\u{2026}')
-            || tail.starts_with("...")
-        {
-            return true;
-        }
         if lead_word(tail).is_some_and(|w| known.contains(w)) {
             return true;
         }
@@ -377,14 +415,32 @@ const NAME_EXAMPLES: &[(&str, &str)] = &[
 /// services: the default brand's `zones.label`.
 pub const SOURCE_ZONE: &str = "k2.dev";
 
+/// The home folder's name the sources spell (`~/.k2`): the default
+/// brand's `machine.home`.
+pub const SOURCE_HOME: &str = ".k2";
+
+/// The program's own file name the sources spell in a few places: the
+/// binary every build ships, `k5` (a brand's is its command).
+const SOURCE_PROGRAM: &str = "k5";
+
+/// Where the sources spell [`SOURCE_PROGRAM`]: the text before it and
+/// after it. A brand whose command is another says its own there.
+const PROGRAM_PHRASES: &[(&str, &str)] = &[("(", ": Python 3, for a command")];
+
+/// Where the sources use our product's name in an example path, and what a
+/// brand with another product says there instead: a neutral word, so the
+/// example still reads as one.
+const PATH_EXAMPLES: &[(&str, &str)] = &[("~/DevProjects/K2", "~/DevProjects/myapp")];
+
 /// The names a brand's build prints in prose where the sources spell ours
 /// (`K2`, `K5`, `K2 Connect`, `K2 Web`, `Alakazam Labs`, and the hosts
 /// under `k2.dev`). [`rename_prose`] reads them; [`Prose::is_source`] is
 /// true for the default brand, whose text is never touched.
 ///
-/// The `.k2` folder, file and program names, env vars and other names a
-/// program reads are never prose: they keep their spelling in every brand
-/// (the home's move is its own work).
+/// The home folder (`~/.k2`) is the brand's own (`machine.home`). A
+/// workspace's `.k2` folder, file and program names, env vars and other
+/// names a program reads are never prose: they keep their spelling in
+/// every brand.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Prose {
     /// `names.product`, for `K2` and `K5`.
@@ -417,6 +473,11 @@ pub struct Prose {
     /// `relay.k2.dev`, `connect.k2.dev`, `cert.k2.dev`, `push.k2.dev`,
     /// `ns1.k2.dev`, `ns2.k2.dev` and `dl.k2.dev`.
     pub hosts: Vec<(String, String)>,
+    /// `cli.name`, for the program's own file name `k5` where
+    /// [`PROGRAM_PHRASES`] say the sources spell it.
+    pub cli: String,
+    /// `machine.home`, for the home folder `~/.k2`.
+    pub home: String,
 }
 
 /// The host of a URL (`https://host/...` or a bare host), lowercase as
@@ -446,6 +507,8 @@ impl Prose {
                 .iter()
                 .map(|h| (h.to_string(), h.to_string()))
                 .collect(),
+            cli: SOURCE_NAME.into(),
+            home: SOURCE_HOME.into(),
         }
     }
 
@@ -490,6 +553,8 @@ impl Prose {
                 .zip(to)
                 .map(|(from, to)| (from.to_string(), to))
                 .collect(),
+            cli: k2_brand::CLI_NAME.to_string(),
+            home: k2_brand::machine::HOME_DIR_NAME.to_string(),
         };
         // The default brand: ours, with the command the sources spell.
         if k2_brand::IS_OURS && k2_brand::CLI_NAME == SOURCE_NAME {
@@ -537,6 +602,8 @@ impl Prose {
             dashboard: e(&self.dashboard),
             web_api: e(&self.web_api),
             hosts: self.hosts.iter().map(|(a, b)| (a.clone(), e(b))).collect(),
+            cli: e(&self.cli),
+            home: e(&self.home),
         }
     }
 
@@ -556,6 +623,8 @@ impl Prose {
             dashboard: e(&self.dashboard),
             web_api: e(&self.web_api),
             hosts: self.hosts.iter().map(|(a, b)| (a.clone(), e(b))).collect(),
+            cli: e(&self.cli),
+            home: e(&self.home),
         }
     }
 }
@@ -644,7 +713,18 @@ const CREDIT: char = '\u{E000}';
 const CREDITS: &[&str] = &["K2's patched wry", "K2's public", "It is in K2's"];
 
 fn rename_line(line: &str, prose: &Prose) -> String {
-    let mut line = rename_hosts(line, prose);
+    let mut line = rename_hosts(&rename_home(line, prose), prose);
+    if prose.cli != SOURCE_PROGRAM {
+        for (before, after) in PROGRAM_PHRASES {
+            let from = format!("{before}{SOURCE_PROGRAM}{after}");
+            line = line.replace(&from, &format!("{before}{}{after}", prose.cli));
+        }
+    }
+    if prose.product != SOURCE_PRODUCT {
+        for (from, to) in PATH_EXAMPLES {
+            line = line.replace(from, to);
+        }
+    }
     if prose.agent != SOURCE_AGENT {
         for (from, to) in NAME_EXAMPLES {
             line = line.replace(from, to);
@@ -666,6 +746,40 @@ fn rename_line(line: &str, prose: &Prose) -> String {
         }
     }
     rename_names(&line, prose).replace(CREDIT, SOURCE_PRODUCT)
+}
+
+/// `line` with the home folder `~/.k2` spelled `~/<machine.home>`: where
+/// it ends the folder's name (a `/`, a space, punctuation or the line's
+/// end after it), never in a longer name (`~/.k2x`, `~/.k2.db`).
+fn rename_home(line: &str, prose: &Prose) -> String {
+    const FROM: &str = "~/.k2";
+    if prose.home == SOURCE_HOME || !line.contains(FROM) {
+        return line.to_string();
+    }
+    let mut out = String::with_capacity(line.len());
+    let mut last = 0;
+    let mut from = 0;
+    while let Some(at) = line[from..].find(FROM) {
+        let start = from + at;
+        let end = start + FROM.len();
+        from = end;
+        let mut rest = line[end..].chars();
+        let ends = match rest.next() {
+            None => true,
+            Some(c) if c.is_alphanumeric() || c == '_' || c == '-' => false,
+            Some('.') => rest.next().is_none_or(|c| !c.is_alphanumeric()),
+            _ => true,
+        };
+        if !ends {
+            continue;
+        }
+        out.push_str(&line[last..start]);
+        out.push_str("~/");
+        out.push_str(&prose.home);
+        last = end;
+    }
+    out.push_str(&line[last..]);
+    out
 }
 
 fn rename_hosts(line: &str, prose: &Prose) -> String {
@@ -791,7 +905,13 @@ fn rename_names(line: &str, prose: &Prose) -> String {
                 Some('/') => a2.is_some_and(|c| c.is_ascii_uppercase()),
                 _ => true,
             };
-            if ends && !b.is_some_and(joins_before) {
+            // `non-K2` is prose (a word, a hyphen); `X-K2-Brand` a name.
+            let prose_hyphen = ["non-", "Non-"].iter().any(|w| {
+                before
+                    .strip_suffix(w)
+                    .is_some_and(|p| !p.chars().next_back().is_some_and(word_char))
+            });
+            if ends && (prose_hyphen || !b.is_some_and(joins_before)) {
                 out.push_str(&line[last..i]);
                 out.push_str(to);
                 i += name.len();
@@ -889,8 +1009,49 @@ mod tests {
                 "where xy uses the owner's token;",
             ),
             ("No k2 hostdb.", "No xy hostdb."),
+            (
+                "Over ~600 characters without one, k2 prints a hint",
+                "Over ~600 characters without one, xy prints a hint",
+            ),
+            (
+                "and a k2 it runs refuses (exit 3)",
+                "and a xy it runs refuses (exit 3)",
+            ),
+            ("since k2 nouns are reserved):", "since xy nouns are reserved):"),
+            (
+                "Do not sudo k2 \u{2014} that is not an owner passport.",
+                "Do not sudo xy \u{2014} that is not an owner passport.",
+            ),
         ] {
             assert_eq!(xy(line), want, "{line:?}");
+        }
+    }
+
+    /// A name that ends a wrapped line is the command when the next line
+    /// starts with a verb, a flag or a placeholder (the flip's
+    /// `wraps_to_command`); the next line is never rewritten for it.
+    #[test]
+    fn a_name_that_ends_a_wrapped_line_reads_the_next_line() {
+        for (text, want) in [
+            (
+                "records, then k2\n    hostmail domain check.",
+                "records, then xy\n    hostmail domain check.",
+            ),
+            ("key (k2\nmigrate status shows it", "key (xy\nmigrate status shows it"),
+            ("key (k2  \n  study app-chat)", "key (xy  \n  study app-chat)"),
+            ("and k2\n--help", "and xy\n--help"),
+            ("or k2\n<noun>", "or xy\n<noun>"),
+        ] {
+            assert_eq!(xy(text), want, "{text:?}");
+        }
+        for text in [
+            "mail host \u{2014} k2\n  box: K2's issuer",
+            "the k2\n\nhostmail",
+            "ends with k2",
+            "k2 x\nhostmail",
+            "the k2\nHostmail",
+        ] {
+            assert_eq!(xy(text), text, "{text:?}");
         }
     }
 
@@ -955,6 +1116,8 @@ mod tests {
             dashboard: "https://desk.example.invalid".into(),
             web_api: "k5.dev".into(),
             hosts,
+            cli: "xy".into(),
+            home: ".globex-desk".into(),
         }
     }
 
@@ -999,6 +1162,19 @@ mod tests {
             ("the team that runs k2.dev:", "the team that runs desk.example.invalid:"),
             ("on https://k2.dev/dashboard", "on https://desk.example.invalid"),
             ("https://k2.dev/api/ops/fleet", "https://k5.dev/api/ops/fleet"),
+            (
+                "in ~/.k2/cache/sew, (~/.k2) and ~/.k2. Or ~/.k2",
+                "in ~/.globex-desk/cache/sew, (~/.globex-desk) and ~/.globex-desk. Or ~/.globex-desk",
+            ),
+            ("it doesn't stop non-K2 load", "it doesn't stop non-Globex Desk load"),
+            (
+                "(k5: Python 3, for a command it hands to the shell CLI).",
+                "(xy: Python 3, for a command it hands to the shell CLI).",
+            ),
+            (
+                "--workspace ~/DevProjects/K2 --pass-stdin",
+                "--workspace ~/DevProjects/myapp --pass-stdin",
+            ),
         ] {
             assert_eq!(rename_prose(line, &g), want, "{line:?}");
         }
@@ -1009,7 +1185,10 @@ mod tests {
         let g = globex();
         for line in [
             "K2_TOKEN and $K2_HOME",
-            "~/.k2/x and .k2/skills",
+            "~/.k2x/y, ~/.k2.db, ~/.k2-x and .k2/skills",
+            "/home/k2/.k2/tunnel.json and $HOME/x",
+            "Xnon-K2 and anon-K2",
+            "(k5: Python 2) and k5 alone",
             "K2SO",
             "X-K2-Brand",
             "github.com/Alakazam-211/K2/releases",

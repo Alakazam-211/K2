@@ -160,6 +160,14 @@ case "$out" in *"in 3 files of cli/src and cli/text"*"will change: text 1, comme
 python3 "$FLIP" --apply --root "$S" | grep -q "rewrote 1 uses of k2 to k5 in 1 files" || die "--apply on cli/text: $(python3 "$FLIP" --root "$S")"; ok
 [ "$(sed -n 1p "$S/cli/text/help/talk.txt")" = 'Send one: k5 msg <addr> "text"' ] || die "cli/text line 1: $(sed -n 1p "$S/cli/text/help/talk.txt")"; ok
 [ "$(sed -n 2p "$S/cli/text/help/talk.txt")" = 'The mode is "k2" or off.' ] || die "cli/text line 2: $(sed -n 2p "$S/cli/text/help/talk.txt")"; ok
+# A name that ends a wrapped line is the command when the next line starts
+# with a verb (wraps_to_command); a word that is no verb leaves it unsure.
+printf 'publish its records, then k2\n  msg the owner.\nthe mail host \342\200\224 k2\n  box: its issuer\n' > "$S/cli/text/help/wrap.txt"
+has text 'help/wrap.txt:1: [printed text]'
+has unsure 'help/wrap.txt:3: [k2 followed by a word that is not a command]'
+python3 "$FLIP" --apply --root "$S" | grep -q "rewrote 1 uses of k2 to k5 in 1 files" || die "--apply on a wrapped line: $(python3 "$FLIP" --root "$S")"; ok
+[ "$(sed -n 1p "$S/cli/text/help/wrap.txt")" = 'publish its records, then k5' ] || die "wrap line 1: $(sed -n 1p "$S/cli/text/help/wrap.txt")"; ok
+[ "$(sed -n 3p "$S/cli/text/help/wrap.txt")" = 'the mail host — k2' ] || die "wrap line 3: $(sed -n 3p "$S/cli/text/help/wrap.txt")"; ok
 rm -r "$S/cli/text"
 
 # ── Rust: a made-up crate ───────────────────────────────────────────────

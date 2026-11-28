@@ -87,6 +87,11 @@ COMMAND_PHRASES = (
     ("", " asks for the confirm", "the program that asks the person at its terminal (migrate export-secrets)"),
     ("where ", " uses the owner's token", "the program run in a plain shell (compute git-access)"),
     ("No ", " hostdb", "a verb the command does not have (db bind)"),
+    ("without one, ", " prints a hint", "the program that prints the hint (msg's --summary)"),
+    ("a ", " it runs refuses", "the program a command under vault run runs (vault run)"),
+    ("since ", " nouns are reserved", "the command's own nouns, which an App id may not take (app-move)"),
+    ("Do not sudo ", " — that is not", "the program a person must not run under sudo (apps)"),
+    ("(", ": Python 3, for a command", "the program that names what it needs (errors, exit 69; the page spells it k5, brand_text's PROGRAM_PHRASES)"),
 )
 EXTRA_VERBS = {"help", "version", "study", "update", "setup", "explain", "capabilities", "whoami", "cli", "command", "commands", "verb", "verbs"}
 
@@ -280,13 +285,31 @@ def in_command_phrase(before, after):
     return any(before.endswith(b) and after.startswith(a) for b, a, _ in COMMAND_PHRASES)
 
 
+def wraps_to_command(after, next_line, known):
+    """The name ends its line (nothing but spaces after it) and the next
+    line, the rest of a page's wrapped sentence, starts with what makes it
+    the command: one of the CLI's verbs, a flag or a placeholder (`then k2`
+    over `hostmail domain check`). Read for a printed page's lines only:
+    `next_line` is None everywhere else."""
+    if next_line is None or after.strip():
+        return False
+    tail = " " + next_line.lstrip()
+    if COMMAND_TAIL.match(tail):
+        return True
+    w = NEXT_WORD.match(tail)
+    return bool(w and w.group(1) in known)
+
+
 def is_stamp(before, after):
     """`[k2 ...]` or `[k2]`: a log or stamp prefix, a name that is not the
     CLI's. `before` and `after` are the text on each side of the word."""
     return before.endswith("[") and (after.startswith("]") or after.startswith(" "))
 
 
-def classify(line, m, where, known):
+def classify(line, m, where, known, next_line=None):
+    """`next_line`: the line after this one, for a printed page's lines
+    (a cli/text page or a schema entry, and what a build prints): a name
+    that ends a wrapped line can be the command (wraps_to_command)."""
     before = line[:m.start()]
     after = line[m.end():]
     if is_stamp(before, after):
@@ -309,7 +332,8 @@ def classify(line, m, where, known):
             if ASSIGNED.match(after) and (not before or before[-1] in " \t;(,'\""):
                 return "kept", NAME_WHY
             return "unsure", CODE_WHY
-    if not reads_as_command(line, m, known) and not in_command_phrase(before, after):
+    if not reads_as_command(line, m, known) and not in_command_phrase(before, after) \
+            and not wraps_to_command(after, next_line, known):
         return "unsure", "k2 followed by a word that is not a command"
     return "text", "printed text" if not where.endswith("-code") else "string in interpreter code"
 
@@ -325,8 +349,9 @@ def classify_file(path, known, word=WORD):
         # opens in schema-head.sh), and a cli/text page is printed as it
         # is: all text, and nothing in it runs.
         for n, line in enumerate(lines, 1):
+            after = lines[n] if n < len(lines) else None
             for m in word.finditer(line):
-                yield n, m.start(), m.end(), *classify(line, m, "heredoc-quoted", known)
+                yield n, m.start(), m.end(), *classify(line, m, "heredoc-quoted", known, after)
         return
     stack, heredoc = [], None
     rows = []

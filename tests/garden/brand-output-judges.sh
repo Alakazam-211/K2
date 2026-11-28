@@ -6,7 +6,11 @@
 # {repo} slot fails judge d with no way to allow it, and our product
 # names in prose (K2, K5, k2.dev, a k5.dev host the brand file doesn't
 # name, Kessel, Alakazam) fail judge f in a brand that isn't ours, unless
-# a reviewed allow row (for every brand, or for that brand) takes them out.
+# a reviewed allow row (for every brand, or for that brand) takes them out;
+# so does our home folder (~/.k2) where the brand has its own. A name that
+# ends a wrapped line and reads as the command with the next line's verb
+# fails judge a; a product at the start of a wrapped prose line passes
+# judge c, at the start of a line of its own it fails.
 # Text files only: no CLI, no daemon, no cargo.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -39,7 +43,7 @@ run() {
 }
 hits() { printf '%s\n' "$err" | sed -n "s/^judge $1 ([^)]*): \([0-9]*\) hit(s)$/\1/p"; }
 
-run clean 'Run xy msg <addr> to send.' 'Globex Desk keeps your agents.' 'xy 0.46.17' 'Type `xy` alone.' 'See ~/.k2/inbox.'
+run clean 'Run xy msg <addr> to send.' 'Globex Desk keeps your agents.' 'xy 0.46.17' 'Type `xy` alone.' 'See ~/.globex-desk/inbox.'
 [ "$rc" = 0 ] || die "a clean corpus: rc $rc: $err"; ok
 case "$out" in *"the six judges pass on 1 files"*) ok ;; *) die "clean: $out" ;; esac
 
@@ -58,8 +62,31 @@ run prose 'where k2 keeps it'
 [ "$rc" = 1 ] && [ "$(hits a)" = 0 ] && [ "$(hits b)" = 1 ] || die "a bare k2 in prose: $err"; ok
 
 # Keep patterns take out reviewed identifiers.
-run kept 'Data lives in ~/.k2/db and .k2/inbox' '--mode <off|custom|k2>'
+run kept 'Data lives in .k2/db and .k2/inbox' '--mode <off|custom|k2>'
 [ "$rc" = 0 ] || die "kept identifiers: $err"; ok
+
+# Judge a reads a wrapped line: a name that ends a line is the command when
+# the next line starts with a verb (the rule's wraps_to_command).
+run wrap-a 'publish its records, then k2' '    hostmail domain check.'
+[ "$rc" = 1 ] && [ "$(hits a)" = 1 ] || die "judge a on a wrapped k2: $err"; ok
+run wrap-not 'the mail host — k2' '  box: its issuer'
+[ "$(hits a)" = 0 ] || die "judge a on a wrapped value: $err"; ok
+
+# Judge c: a product at the start of a line before a verb is prose when the
+# line goes on the sentence above it (the same indentation, or a
+# description's column); alone, after a heading or a blank line, or in a
+# table's first column, it is where a command belongs.
+run c-wrapped 'Every saved send counts. Only a person, in the desktop dialog, can ask' \
+    'Globex Desk to write back. An agent says its scope.' \
+    '  It is checked by the node: no other' \
+    '  Globex Desk job, no foreign lock.' \
+    '    K2_QUIET_HOST=yes|no   was the host quiet as the job started: no other' \
+    '                           Globex Desk job, no foreign lock,'
+[ "$rc" = 0 ] || die "judge c on wrapped prose: $err"; ok
+for above in '' 'EXAMPLES' 'Run these:' '  xy jobs list       List jobs'; do
+    run c-alone "$above" '  Globex Desk logs sales'
+    [ "$rc" = 1 ] && [ "$(hits c)" = 1 ] || die "judge c on a product after '$above': $err"; ok
+done
 
 # Judge c: the names in their places.
 for line in 'XY keeps your agents.' 'Xy is up.' 'Run Globex Desk msg <addr>.' 'Globex Desk --json' 'Type `Globex Desk` alone.' "xy's agents are up" 'Welcome to xy!'; do
@@ -103,21 +130,22 @@ rc=0; python3 "$J" --brand "$HERE/brand/xy" --keep "$T/keep-e" --prose-allow "$T
 # hit per line, judge f alone.
 for line in 'Globex Desk is built on K2.' "K2's agents" 'K2-hosted Apps' 'K5 keeps your agents.' 'the K5 Space' \
     'boxes under acme.k2.dev' 'see k2.dev' 'write to me@k2.dev' 'our mail host mx.k5.dev' 'Ask Kessel.' \
-    'Write to Alakazam Labs.' 'the repo, github.com/Alakazam-211/K2' 'K2: yes'; do
+    'Write to Alakazam Labs.' 'the repo, github.com/Alakazam-211/K2' 'K2: yes' \
+    'Keep it in ~/.k2/zen.' 'its database (~/.k2)' 'it does not stop non-K2 load'; do
     run f "$line"
     [ "$rc" = 1 ] && [ "$(hits f)" = 1 ] && [ "$(hits a)" = 0 ] && [ "$(hits b)" = 0 ] && [ "$(hits c)" = 0 ] || die "judge f on $line: $err"; ok
     case "$err" in *"FAILED (f)"*) ok ;; *) die "judge f's line on $line: $err" ;; esac
 done
 # Names programs read are not prose, and the hosts xy's brand file names
 # (its [control] services and nameservers under k5.dev) are its own.
-run f-not-prose 'K2_TOKEN and $K2_HOME, ~/.k2/x, K2SO, X-K2-Brand, /opt/K2/bin, MK2, K2x' \
+run f-not-prose 'K2_TOKEN and $K2_HOME, .k2/x, ~/.k2.db, K2SO, X-K2-Brand, /opt/K2/bin, MK2, K2x, anon-K2' \
     'relay.k5.dev, connect.k5.dev, cert.k5.dev, push.k5.dev, ns1.k5.dev and k5.dev'
 [ "$rc" = 0 ] || die "names programs read, xy's own hosts: $err"; ok
 # The repo's allow rows: our signed root helper's and Sew's release
 # addresses and a licence credit pass in every brand.
 run f-allowed \
     "  curl -fsSL --proto '=https' --proto-redir '=https' https://github.com/Alakazam-211/K2/releases/download/v<version>/install-root-helper.sh | sudo bash" \
-    '         github.com/Alakazam-211/sew-releases into ~/.k2/cache/sew' \
+    '         github.com/Alakazam-211/sew-releases into ~/.globex-desk/cache/sew' \
     '  source: https://github.com/Alakazam-211/stalwart/tree/v0.16.25 (NOTICE.md).'
 [ "$rc" = 0 ] || die "the repo's allow rows: $err"; ok
 # A row for another brand doesn't speak for xy; a row naming xy does.

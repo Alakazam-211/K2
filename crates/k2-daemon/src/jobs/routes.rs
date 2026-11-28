@@ -781,11 +781,11 @@ mod tests {
 
     /// A vault secret and a job that carries it everywhere a person could
     /// type one: in an argument, the folder, and what a run printed.
-    fn secret_job() -> (String, Job, store::Run, k2_vault::fsutil::TestDir) {
+    fn secret_job(name: &str) -> (String, Job, store::Run, k2_vault::fsutil::TestDir) {
         use k2_vault::{Actor as A, Kind, Namespace, PutRequest, Scope, SecretBytes, SecretStore as _};
         let v = crate::vault::ensure_test_vault();
         let val = format!("k2test_JOBS_UI_{}", uuid::Uuid::new_v4().simple());
-        let mut r = PutRequest::new(Namespace::User, Scope::server(), "JOBS_UI_KEY", Kind::ApiKey);
+        let mut r = PutRequest::new(Namespace::User, Scope::server(), name, Kind::ApiKey);
         r.hosts = vec!["api.example.com".into()];
         v.put(r, SecretBytes::from_slice(val.as_bytes()), &A::Owner).expect("put");
         let job = Job {
@@ -833,45 +833,45 @@ mod tests {
     /// error are `[k2v:NAME]`.
     #[test]
     fn list_view_redacts_every_secret() {
-        let (val, job, run, _dir) = secret_job();
+        let (val, job, run, _dir) = secret_job("JOBS_UI_LIST");
         let v = job_view(&job, std::slice::from_ref(&run), 1, live());
         let text = v.to_string();
         assert!(!text.contains(&val), "{text}");
         for (field, got) in [("command", &v["command"]), ("argv", &v["argv"][2]), ("cwd", &v["cwd"]), ("lastRun.startError", &v["lastRun"]["startError"])] {
-            assert!(got.as_str().is_some_and(|s| s.contains("[k2v:JOBS_UI_KEY]")), "{field}: {got}");
+            assert!(got.as_str().is_some_and(|s| s.contains("[k2v:JOBS_UI_LIST]")), "{field}: {got}");
         }
     }
 
     /// The same for `show` (the sheet: its runs list).
     #[test]
     fn show_view_redacts_every_secret() {
-        let (val, job, run, _dir) = secret_job();
+        let (val, job, run, _dir) = secret_job("JOBS_UI_SHOW");
         let v = with_runs(job_view(&job, std::slice::from_ref(&run), 20, live()), 20);
         let text = v.to_string();
         assert!(!text.contains(&val), "{text}");
-        assert!(v["runs"][0]["startError"].as_str().is_some_and(|s| s.contains("[k2v:JOBS_UI_KEY]")), "{v}");
-        assert!(v["command"].as_str().is_some_and(|s| s.contains("[k2v:JOBS_UI_KEY]")), "{v}");
+        assert!(v["runs"][0]["startError"].as_str().is_some_and(|s| s.contains("[k2v:JOBS_UI_SHOW]")), "{v}");
+        assert!(v["command"].as_str().is_some_and(|s| s.contains("[k2v:JOBS_UI_SHOW]")), "{v}");
     }
 
     /// `logs`: the log is redacted again on the way out (a log written
     /// before the secret was in the vault, or bytes the stream missed).
     #[test]
     fn logs_reply_redacts_the_log() {
-        let (val, job, run, _dir) = secret_job();
+        let (val, job, run, _dir) = secret_job("JOBS_UI_LOGS");
         let v = logs_reply(&job, &run, &format!("fetched with token={val}\nok\n"), false);
         let text = v.to_string();
         assert!(!text.contains(&val), "{text}");
-        assert_eq!(v["log"], "fetched with token=[k2v:JOBS_UI_KEY]\nok\n", "{v}");
-        assert!(v["run"]["startError"].as_str().is_some_and(|s| s.contains("[k2v:JOBS_UI_KEY]")), "{v}");
+        assert_eq!(v["log"], "fetched with token=[k2v:JOBS_UI_LOGS]\nok\n", "{v}");
+        assert!(v["run"]["startError"].as_str().is_some_and(|s| s.contains("[k2v:JOBS_UI_LOGS]")), "{v}");
     }
 
     /// The Thread line for an add or edit (a person's copy of the command)
     /// is the same redacted command line.
     #[test]
     fn the_thread_line_command_is_redacted() {
-        let (val, job, _run, _dir) = secret_job();
+        let (val, job, _run, _dir) = secret_job("JOBS_UI_NOTE");
         let line = argv_line(&job.argv);
-        assert!(!line.contains(&val) && line.contains("[k2v:JOBS_UI_KEY]"), "{line}");
+        assert!(!line.contains(&val) && line.contains("[k2v:JOBS_UI_NOTE]"), "{line}");
     }
 
     #[test]

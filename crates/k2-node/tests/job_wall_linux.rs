@@ -848,6 +848,24 @@ async fn a_job_makes_no_user_namespace_unless_userns_and_its_limit_is_its_own() 
     assert!(!Path::new(k2_node::admin::apparmor::PROFILE_PATH).exists(), "no profile file before any --userns unit");
     let loaded = std::fs::read_to_string(k2_node::admin::apparmor::LOADED).unwrap_or_default();
     assert!(!k2_node::admin::apparmor::loaded_in(&loaded), "nothing loaded before any --userns unit");
+    // 0.46.19 (k2n7, Ubuntu 24.04): where the kernel also restricts
+    // unprivileged profile changes, K2's profile is stacked on unconfined
+    // and can't help: a --userns job is refused there, with both switches
+    // named, and nothing is written or loaded.
+    if k2_node::admin::apparmor::userns_blocked(true, k2_node::admin::apparmor::kernel_restricts(), k2_node::admin::apparmor::kernel_restricts_unconfined()) {
+        let mut p = plan("ns2", &["/bin/sh", "-c", script]);
+        p.userns = true;
+        c.send(Frame::Assign(assign(p, 1)));
+        let fr = run_to_receipt(&mut c, "ns2").await;
+        assert_eq!(last(&fr, "ns2").state, JobState::Failed, "{fr:?}");
+        let logs = logs_of(&fr, "ns2");
+        let all = format!("{fr:?}\n{}\n{}", text(&logs, LogStream::Sys), text(&logs, LogStream::Err));
+        assert!(all.contains(k2_node_proto::userns::codes::USERNS_BLOCKED_BY_APPARMOR) && all.contains("apparmor_restrict_unprivileged_unconfined=1"), "refused with why: {all}");
+        assert!(!text(&logs_of(&fr, "ns2"), LogStream::Out).contains("unshare="), "nothing ran");
+        assert!(!Path::new(k2_node::admin::apparmor::PROFILE_PATH).exists(), "no profile file for a refused unit");
+        drop(n);
+        return;
+    }
     let mut p = plan("ns2", &["/bin/sh", "-c", script]);
     p.userns = true;
     c.send(Frame::Assign(assign(p, 1)));
@@ -924,15 +942,23 @@ async fn a_userns_job_runs_rootless_podman_and_chromiums_sandbox() {
     let chrome = std::env::var("K2_E2E_CHROME").expect("K2_E2E_CHROME names a Chrome headless shell");
     assert!(Path::new(&chrome).is_file(), "{chrome}");
     assert!(std::process::Command::new("podman").arg("--version").status().unwrap().success(), "podman is on this box");
+    // Where both AppArmor switches are on, --userns is refused (the test
+    // above proves it); nothing here can run.
+    assert!(
+        !k2_node::admin::apparmor::userns_blocked(true, k2_node::admin::apparmor::kernel_restricts(), k2_node::admin::apparmor::kernel_restricts_unconfined()),
+        "this box sets kernel.apparmor_restrict_unprivileged_userns=1 and kernel.apparmor_restrict_unprivileged_unconfined=1: --userns jobs are refused here (a_job_makes_no_user_namespace_unless_userns_and_its_limit_is_its_own proves it); run this test where they aren't both set"
+    );
     let r = rig("podman");
     let mut fake = Fake::start().await;
     let n = walled_node(&fake, &r, "").await;
     let mut c = fake.next_conn().await;
     ready(&mut c).await;
+    // The job's own /tmp keeps podman's runroot short (podman refuses one
+    // over 50 characters; the job root is longer).
     let script = format!(
-        r#"export HOME="$PWD/h" XDG_RUNTIME_DIR="$PWD/r" XDG_CONFIG_HOME="$PWD/c" XDG_DATA_HOME="$PWD/d"
+        r#"export HOME="$PWD/h" XDG_RUNTIME_DIR=/tmp/xr XDG_CONFIG_HOME="$PWD/c" XDG_DATA_HOME="$PWD/d"
 mkdir -p "$HOME" "$XDG_RUNTIME_DIR" "$XDG_CONFIG_HOME" "$XDG_DATA_HOME"; chmod 700 "$XDG_RUNTIME_DIR"
-P="podman --root $PWD/store --runroot $PWD/run --cgroup-manager=cgroupfs --events-backend=none"
+P="podman --root $PWD/store --runroot /tmp/pr --cgroup-manager=cgroupfs --events-backend=none"
 IMG=docker.io/library/alpine:3.20
 $P pull -q $IMG >/dev/null 2>pull.err; echo "pull=$?"; tail -2 pull.err
 $P run --rm --network=none --cgroups=disabled $IMG true 2>default.err; echo "default=$?"; tail -3 default.err

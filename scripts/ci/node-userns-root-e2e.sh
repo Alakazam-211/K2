@@ -12,15 +12,28 @@
 #    NODE_E2E_DISTRO (default ubuntu@24.04, so glibc matches the box), kept
 #    as artifacts and fetched.
 # 2. On <ssh-host>, as root (the ssh user needs passwordless sudo):
-#    records what the tests may change (users, groups, the machine's
-#    max_user_namespaces, job units, network namespaces, /var/lib and /run
-#    test leftovers, installed packages), installs what the tests need
-#    (acl, podman, crun, a Chrome headless shell and its libraries), runs
-#    the tests one at a time (incl. rootless Podman and Chromium's
-#    namespace sandbox in a --userns job), then removes everything that
-#    wasn't there before (packages purged) and checks the recorded state
-#    again. The machine's max_user_namespaces must be the
-#    same after the tests, or the run fails.
+#    records what the tests may change (users and groups with their ids,
+#    the machine's max_user_namespaces, job units, network namespaces,
+#    /var/lib and /run test leftovers, installed packages), installs what
+#    the tests need (acl, podman, crun, a Chrome headless shell and its
+#    libraries), runs the tests one at a time (incl. rootless Podman and
+#    Chromium's namespace sandbox in a --userns job), then removes what the
+#    run added, and only that: each user or group by the exact name AND id
+#    it was recorded with after the tests, each path and package by its
+#    exact name, never by a pattern. Units and network namespaces it finds
+#    new are reported, never stopped or deleted (a real job's would look
+#    the same). It checks the recorded state again; the machine's
+#    max_user_namespaces must be the same after the tests, or the run
+#    fails.
+#
+# WHERE IT MAY RUN (0.46.19, after the k2n7 run of 11-28 lost a real
+# node's tenant users): only on a node with NO tenants (no other server's
+# slot: no k2job-<1..7> user, no k2t-<1..7> group, no tenant line in
+# /etc/k2-node/jobs.toml or servers.toml), paused, with no job units
+# running. It checks all of that on the box first and refuses otherwise.
+# --skip-tenant-tests runs on a node with tenants only if you name it, and
+# then never runs the tenant wall test (the one test that makes and wipes
+# slot users); prefer a node with none.
 #
 # Exit status: the tests' (a restore that can't put the box back fails too).
 # Inside the compute job this same script runs with --build-job.
@@ -62,12 +75,14 @@ if [ "${1:-}" = "--build-job" ]; then
 fi
 
 HOST="${1:-}"
-[ -n "$HOST" ] || { echo "usage: scripts/ci/node-userns-root-e2e.sh <ssh-host> [--sha REV]" >&2; exit 2; }
+[ -n "$HOST" ] || { echo "usage: scripts/ci/node-userns-root-e2e.sh <ssh-host> [--sha REV] [--skip-tenant-tests]" >&2; exit 2; }
 shift
 SHA="HEAD"
+SKIP_TENANT=0
 while [ $# -gt 0 ]; do
     case "$1" in
         --sha) SHA="${2:?}"; shift 2 ;;
+        --skip-tenant-tests) SKIP_TENANT=1; shift ;;
         *) echo "usage: unknown argument $1" >&2; exit 2 ;;
     esac
 done
@@ -75,6 +90,43 @@ DISTRO="${NODE_E2E_DISTRO-ubuntu@24.04}"
 
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/k2-node-userns-e2e.XXXXXX")"
 trap 'rm -rf "$tmp"' EXIT
+
+# The box check (run first, before any build, and again as the run's first
+# step): no tenant slot unless --skip-tenant-tests, no job unit running.
+# Prints nothing and exits 0 when the box is fit; else says why, exits 3.
+cat > "$tmp/preflight.sh" <<'PREFLIGHT_SH'
+set -uo pipefail
+skip_tenant="${1:-0}"
+fit=0
+tenants=""
+for s in 1 2 3 4 5 6 7; do
+    getent passwd "k2job-$s" >/dev/null && tenants="$tenants user:k2job-$s"
+    getent group "k2t-$s" >/dev/null && tenants="$tenants group:k2t-$s"
+done
+# jobs.toml's tenant lines: `[tenants.N]` tables or `[tenants]` with `N = {…}`.
+if [ -f /etc/k2-node/jobs.toml ] && grep -Eq '^\[tenants(\.[0-9]+)?\]' /etc/k2-node/jobs.toml; then
+    tenants="$tenants jobs.toml:$(grep -Eo '^\[tenants(\.[0-9]+)?\]|^[1-7] = \{' /etc/k2-node/jobs.toml | tr -d '[]{ ' | tr '\n' ' ')"
+fi
+if [ -f /etc/k2-node/servers.toml ] && grep -Eq '^\s*slot\s*=\s*[1-7]\b' /etc/k2-node/servers.toml; then
+    tenants="$tenants servers.toml:$(grep -Eo '^\s*slot\s*=\s*[1-7]' /etc/k2-node/servers.toml | tr -d ' ' | tr '\n' ' ')"
+fi
+if [ -n "$tenants" ]; then
+    if [ "$skip_tenant" = 1 ]; then
+        echo "NOTE: this node has tenants ($tenants); --skip-tenant-tests: the tenant wall test won't run, and nothing of theirs is touched"
+    else
+        echo "REFUSED: this node has tenants ($tenants). Root e2e runs only on a node with no tenants; pick another node (or, knowingly, pass --skip-tenant-tests)." >&2
+        fit=3
+    fi
+fi
+running="$(systemctl list-units --plain --no-legend --state=active,activating,deactivating 'k2job-*' | awk '{print $1}' | tr '\n' ' ')"
+if [ -n "${running// /}" ]; then
+    echo "REFUSED: job units are running ($running): pause the node and let its jobs end first." >&2
+    fit=3
+fi
+exit $fit
+PREFLIGHT_SH
+echo "== check $HOST (no tenants, no running jobs)"
+ssh "$HOST" "sudo bash -s -- $SKIP_TENANT" < "$tmp/preflight.sh" || { echo "FATAL: $HOST isn't fit for the root e2e (see above); nothing was built or changed" >&2; exit 3; }
 
 echo "== build on K2 Compute (${DISTRO:-any distro}, $SHA)"
 distro_arg=()
@@ -107,16 +159,21 @@ cat > "$tmp/remote.sh" <<'REMOTE_SH'
 set -uo pipefail
 R=/tmp/k2-node-userns-e2e
 S="$R/state"
+SKIP_TENANT="${1:-0}"
+# The box check again, as the run's first step (the box may have changed
+# since): nothing below runs on an unfit box.
+bash "$R/preflight.sh" "$SKIP_TENANT" || { echo "FATAL: this box isn't fit for the root e2e; nothing was changed" >&2; exit 3; }
 # Chrome lives outside /tmp and /home: a job unit sees neither.
 CHROME_DIR=/var/lib/k2-userns-e2e-chrome
 mkdir -p "$S"
 snapshot() {
-    getent passwd | cut -d: -f1 | sort > "$S/users.$1"
-    getent group | cut -d: -f1 | sort > "$S/groups.$1"
+    # name:id, so the restore removes only an exact name with its exact id.
+    getent passwd | cut -d: -f1,3 | sort > "$S/users.$1"
+    getent group | cut -d: -f1,3 | sort > "$S/groups.$1"
     cat /proc/sys/user/max_user_namespaces > "$S/maxns.$1"
     systemctl list-units --all --plain --no-legend 'k2job-*' | awk '{print $1}' | sort > "$S/units.$1"
     ip netns list 2>/dev/null | awk '{print $1}' | sort > "$S/netns.$1"
-    ls -d /var/lib/k2-nodesec-test-* /run/k2na-test-*.sock "$CHROME_DIR" /etc/apparmor.d/k2-job-userns 2>/dev/null | sort > "$S/paths.$1"
+    ls -d /var/lib/k2-nodesec-test-* /var/lib/k2-tenant-test-* /run/k2na-test-*.sock /run/k2na-tw-*.sock "$CHROME_DIR" /etc/apparmor.d/k2-job-userns 2>/dev/null | sort > "$S/paths.$1"
     { grep -o '^k2-job-userns ' /sys/kernel/security/apparmor/profiles 2>/dev/null || true; } > "$S/aaprofile.$1"
     dpkg-query -W -f '${Package}\n' 2>/dev/null | sort > "$S/packages.$1"
 }
@@ -159,24 +216,53 @@ if [ "$rc" = 0 ]; then
     # 0.46.19: the payload waits for its limit; root waits for the job's
     # own namespace (systemd publishes MainPID before it exists).
     run "$R/job_wall_linux" --ignored --exact a_jobs_payload_waits_for_its_limit_and_root_waits_for_its_namespace
-    run "$R/tenant_wall_linux" --ignored --exact userns_and_the_denylist_are_walled_for_team_own_and_owner_jobs
+    if [ "$SKIP_TENANT" = 1 ]; then
+        echo "== SKIPPED tenant_wall_linux userns_and_the_denylist_are_walled_for_team_own_and_owner_jobs (--skip-tenant-tests: this node has tenants)"
+    else
+        run "$R/tenant_wall_linux" --ignored --exact userns_and_the_denylist_are_walled_for_team_own_and_owner_jobs
+    fi
     # --userns end to end: rootless Podman (as it comes, and keyring = false)
-    # and Chromium's namespace sandbox, in a real unit.
-    run "$R/job_wall_linux" --ignored --exact a_userns_job_runs_rootless_podman_and_chromiums_sandbox
+    # and Chromium's namespace sandbox, in a real unit. Not where both
+    # AppArmor switches are on: there --userns is refused (0.46.19), which
+    # the first job_wall test above proves.
+    if [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null)" = 1 ] && [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_unconfined 2>/dev/null)" = 1 ]; then
+        echo "== NOT RUN a_userns_job_runs_rootless_podman_and_chromiums_sandbox: both AppArmor switches are on here, so --userns jobs are refused"
+    else
+        run "$R/job_wall_linux" --ignored --exact a_userns_job_runs_rootless_podman_and_chromiums_sandbox
+    fi
 fi
 
 echo "== restore"
 snapshot after
-for u in $(comm -13 "$S/users.before" "$S/users.after"); do userdel "$u" && echo "removed user $u"; done
-for g in $(comm -13 "$S/groups.before" "$S/groups.after"); do getent group "$g" >/dev/null && groupdel "$g" && echo "removed group $g"; done
-for u in $(comm -13 "$S/units.before" "$S/units.after"); do systemctl stop "$u" 2>/dev/null; systemctl reset-failed "$u" 2>/dev/null; echo "stopped unit $u"; done
-for n in $(comm -13 "$S/netns.before" "$S/netns.after"); do ip netns delete "$n" && echo "removed netns $n"; done
+# Users and groups: only an entry the run added (its name wasn't there
+# before), removed only while its name still has the id recorded after the
+# tests. Never by a pattern; an entry that was there before is never touched.
+was_there() { cut -d: -f1 "$1" | grep -qxF -- "$2"; }
+for e in $(comm -13 "$S/users.before" "$S/users.after"); do
+    u="${e%%:*}"; id="${e##*:}"
+    if was_there "$S/users.before" "$u"; then
+        echo "FATAL: user $u was there before the run and its id changed ($id now); left alone" >&2; rc=1; continue
+    fi
+    [ "$(getent passwd "$u" | cut -d: -f3)" = "$id" ] && userdel "$u" && echo "removed user $u (uid $id), added by the run"
+done
+for e in $(comm -13 "$S/groups.before" "$S/groups.after"); do
+    g="${e%%:*}"; id="${e##*:}"
+    if was_there "$S/groups.before" "$g"; then
+        echo "FATAL: group $g was there before the run and its id changed ($id now); left alone" >&2; rc=1; continue
+    fi
+    [ "$(getent group "$g" | cut -d: -f3)" = "$id" ] && groupdel "$g" && echo "removed group $g (gid $id), added by the run"
+done
+# Units and network namespaces: reported, never stopped or deleted here (a
+# real job's look the same); the tests clean up their own.
+for u in $(comm -13 "$S/units.before" "$S/units.after"); do echo "FATAL: unit $u appeared during the run and is still loaded; check it and stop it by hand" >&2; rc=1; done
+for n in $(comm -13 "$S/netns.before" "$S/netns.after"); do echo "FATAL: network namespace $n appeared during the run; check it and delete it by hand" >&2; rc=1; done
 # K2's AppArmor profile for --userns units (loaded by root on a restricting
 # kernel): unloaded when the run loaded it, before its file goes.
 if [ ! -s "$S/aaprofile.before" ] && [ -s "$S/aaprofile.after" ]; then
     apparmor_parser -R /etc/apparmor.d/k2-job-userns && echo "unloaded AppArmor profile k2-job-userns"
 fi
 echo "kernel.apparmor_restrict_unprivileged_userns: $(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null || echo absent)"
+# Paths: only the exact ones the run added (listed above by test name).
 for p in $(comm -13 "$S/paths.before" "$S/paths.after"); do rm -rf -- "$p" && echo "removed $p"; done
 added="$(comm -13 "$S/packages.before" "$S/packages.after" | tr '\n' ' ')"
 if [ -n "${added// /}" ]; then
@@ -195,9 +281,9 @@ cmp -s "$S/maxns.before" "$S/maxns.after" || { echo "FATAL: the machine's max_us
 echo "machine max_user_namespaces: $(cat "$S/maxns.before") before, $(cat "$S/maxns.after") after the tests"
 exit $rc
 REMOTE_SH
-scp -q "$tmp/remote.sh" "$HOST:$REMOTE/remote.sh"
+scp -q "$tmp/remote.sh" "$tmp/preflight.sh" "$HOST:$REMOTE/"
 echo "== run on $HOST (root)"
 rc=0
-ssh "$HOST" "sudo bash $REMOTE/remote.sh" || rc=$?
+ssh "$HOST" "sudo bash $REMOTE/remote.sh $SKIP_TENANT" || rc=$?
 ssh "$HOST" "sudo rm -rf $REMOTE" || { echo "FATAL: couldn't remove $REMOTE on $HOST" >&2; rc=1; }
 exit $rc

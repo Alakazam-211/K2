@@ -137,11 +137,29 @@ impl Drop for Rig {
     }
 }
 
+/// 0.46.19 (k2n7 root e2e): a slot's user, group and units are the
+/// machine's, by name (`k2job-<slot>`, `k2t-<slot>`, `k2job-t<slot>-*`),
+/// and the rig's cleanup wipes them. So a box where any of them exists (a
+/// real node with tenants) fails here, before the rig makes or arms
+/// anything: root e2e runs only on a node with no tenants.
+fn no_real_tenant(slots: &[(Slot, Trust, Network)]) {
+    for (slot, ..) in slots {
+        let user = k2_node::admin::jobs::tenant_user_name(*slot);
+        let group = k2_node::admin::jobs::tenant_group_name(*slot);
+        assert!(server::user_ids(&user).is_none(), "this box has a real tenant: user {user} exists. The tenant wall tests make and wipe slot {slot}'s user, group and units; run them only on a node with no tenants");
+        assert!(k2_node::admin::jobs::group_id(&group).is_none(), "this box has a real tenant: group {group} exists; run the tenant wall tests only on a node with no tenants");
+        let units = std::process::Command::new("systemctl").args(["list-units", "--all", "--plain", "--no-legend", &format!("k2job-t{slot}-*")]).output().unwrap();
+        let units = String::from_utf8_lossy(&units.stdout);
+        assert!(units.trim().is_empty(), "this box has slot {slot} job units ({}); run the tenant wall tests only on a node with no tenants", units.trim());
+    }
+}
+
 /// A node home + config + executor under /var/lib/k2-tenant-test-<id>,
 /// `servers.toml` approving `slots`, each prepared by the executor's own
 /// `tenant.prepare` (through the socket, as the node asks it).
 fn rig(tag: &str, slots: &[(Slot, Trust, Network)]) -> Rig {
     assert_eq!(unsafe { libc::geteuid() }, 0, "the tenant wall tests run as root (cargo test … -- --ignored)");
+    no_real_tenant(slots);
     let id = k2_node_proto::crypto::random_id().unwrap();
     let base = PathBuf::from(format!("/var/lib/k2-tenant-test-{tag}-{}", &id[..8]));
     std::fs::create_dir_all(&base).unwrap();
@@ -1082,18 +1100,27 @@ async fn userns_and_the_denylist_are_walled_for_team_own_and_owner_jobs() {
     p.userns = true;
     start(&n, 0, p);
     let got = finished(&n, 0, "ns-owner-userns").await;
-    assert!(got.out.contains("unshare=0"), "the owner's --userns job makes one: {} {}", got.out, got.err);
-    // With the grant it may mount in its own namespace (mount(2) and the
-    // new mount API); keyctl and bpf stay refused.
-    let bin = r.base.join("bin/k2-node").display().to_string();
-    let argv = [bin.as_str(), "wall-probe", "--syscall", "userns_mount_tmpfs", "--syscall", "userns_fsopen_tmpfs", "--syscall", "keyctl", "--syscall", "bpf"];
-    let mut p = plan("ns-owner-mount", &argv);
-    p.userns = true;
-    start(&n, 0, p);
-    let got = finished(&n, 0, "ns-owner-mount").await;
-    let v: serde_json::Value = serde_json::from_str(got.out.trim()).unwrap_or_else(|e| panic!("{e}: {} {}", got.out, got.err));
-    for (probe, want) in [("userns_mount_tmpfs", "ok"), ("userns_fsopen_tmpfs", "ok"), ("keyctl", "EPERM"), ("bpf", "EPERM")] {
-        assert_eq!(v["syscall"][probe], want, "the owner's --userns job: {probe}: {v}");
+    // 0.46.19: where both AppArmor switches are on, the owner's --userns
+    // job is refused at the executor, with why (job_wall_linux proves the
+    // rest); elsewhere it makes one and may mount in it.
+    if k2_node::admin::apparmor::userns_blocked(true, k2_node::admin::apparmor::kernel_restricts(), k2_node::admin::apparmor::kernel_restricts_unconfined()) {
+        assert_eq!(got.state, JobState::Failed, "{} {} {}", got.out, got.err, got.sys);
+        assert!(!got.out.contains("unshare="), "nothing ran: {}", got.out);
+        assert!(got.sys.contains(k2_node_proto::userns::codes::USERNS_BLOCKED_BY_APPARMOR) || got.err.contains(k2_node_proto::userns::codes::USERNS_BLOCKED_BY_APPARMOR), "refused with why: {} {}", got.sys, got.err);
+    } else {
+        assert!(got.out.contains("unshare=0"), "the owner's --userns job makes one: {} {}", got.out, got.err);
+        // With the grant it may mount in its own namespace (mount(2) and the
+        // new mount API); keyctl and bpf stay refused.
+        let bin = r.base.join("bin/k2-node").display().to_string();
+        let argv = [bin.as_str(), "wall-probe", "--syscall", "userns_mount_tmpfs", "--syscall", "userns_fsopen_tmpfs", "--syscall", "keyctl", "--syscall", "bpf"];
+        let mut p = plan("ns-owner-mount", &argv);
+        p.userns = true;
+        start(&n, 0, p);
+        let got = finished(&n, 0, "ns-owner-mount").await;
+        let v: serde_json::Value = serde_json::from_str(got.out.trim()).unwrap_or_else(|e| panic!("{e}: {} {}", got.out, got.err));
+        for (probe, want) in [("userns_mount_tmpfs", "ok"), ("userns_fsopen_tmpfs", "ok"), ("keyctl", "EPERM"), ("bpf", "EPERM")] {
+            assert_eq!(v["syscall"][probe], want, "the owner's --userns job: {probe}: {v}");
+        }
     }
     for (userns, no_addr_filter) in [(true, false), (true, true), (false, true)] {
         let s = JobStart {

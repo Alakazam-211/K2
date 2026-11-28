@@ -1998,6 +1998,12 @@ impl Executor {
         // unconfined processes, a `--userns` unit runs under K2's profile
         // that allows them (loaded now if it isn't); without it the start
         // is refused, never run without the namespace it was granted.
+        // 0.46.19: where the kernel also restricts unprivileged profile
+        // changes, the profile can't work (it's stacked on unconfined):
+        // refused, with why, before anything is written or loaded.
+        if cfg!(target_os = "linux") && super::apparmor::userns_blocked(s.userns, super::apparmor::kernel_restricts(), super::apparmor::kernel_restricts_unconfined()) {
+            return Err(refuse(k2_node_proto::userns::codes::USERNS_BLOCKED_BY_APPARMOR, super::apparmor::blocked_by_unconfined_restriction()));
+        }
         let apparmor_profile = if cfg!(target_os = "linux") && super::apparmor::needs_profile(s.userns, super::apparmor::kernel_restricts()) {
             // Counted before it loads, so a release between the two never
             // unloads it under this unit (one lock for all of it).

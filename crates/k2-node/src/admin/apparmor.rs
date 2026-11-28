@@ -284,6 +284,36 @@ pub fn doctor_line_for(loaded: bool, on_disk: bool) -> Option<String> {
     }
 }
 
+/// The kernel's switch for unprivileged profile changes (Ubuntu; absent:
+/// no restriction).
+pub const RESTRICT_UNCONFINED_SYSCTL: &str = "/proc/sys/kernel/apparmor_restrict_unprivileged_unconfined";
+
+/// [`restricts`] for [`RESTRICT_UNCONFINED_SYSCTL`] on this machine.
+pub fn kernel_restricts_unconfined() -> bool {
+    restricts(std::fs::read_to_string(RESTRICT_UNCONFINED_SYSCTL).ok().as_deref())
+}
+
+/// 0.46.19: whether a `--userns` unit can't get a working user namespace
+/// here. systemd applies `AppArmorProfile=` with `aa_change_onexec` after
+/// it has dropped to the job's user (systemd 255 `exec_invoke`: the
+/// change follows `enforce_user`). With
+/// `kernel.apparmor_restrict_unprivileged_unconfined=1` the kernel turns
+/// an unprivileged unconfined task's profile change into a stack on
+/// unconfined (`aa_change_profile`, "converted to stacking"), and the
+/// unconfined layer keeps restricting user namespaces: the job's
+/// namespace has no capabilities (its uid map can't be written). So with
+/// both switches on, K2's profile can't help, and the job is refused.
+pub fn userns_blocked(userns: bool, restricts_userns: bool, restricts_unconfined: bool) -> bool {
+    needs_profile(userns, restricts_userns) && restricts_unconfined
+}
+
+/// The refusal text for [`userns_blocked`].
+pub fn blocked_by_unconfined_restriction() -> String {
+    format!(
+        "this node can't run --userns jobs: its kernel restricts user namespaces (kernel.apparmor_restrict_unprivileged_userns=1) and unprivileged AppArmor profile changes (kernel.apparmor_restrict_unprivileged_unconfined=1), so {PRODUCT_NAME}'s profile for --userns jobs ({PROFILE}) would be stacked under unconfined and the job's user namespace would still have no capabilities. Run the job without --userns, or on a node that doesn't set both."
+    )
+}
+
 /// The refusal text when it can't be loaded: why, and the fix.
 pub fn unavailable(why: &str) -> String {
     format!(
@@ -294,6 +324,19 @@ pub fn unavailable(why: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 0.46.19 (k2n7 root e2e, Ubuntu 24.04 with both switches on): a
+    /// --userns unit is refused there, with both switches named; one
+    /// switch alone, or no --userns, is never refused.
+    #[test]
+    fn userns_is_refused_where_the_unconfined_switch_defeats_the_profile() {
+        assert!(userns_blocked(true, true, true));
+        for (u, r, c) in [(true, true, false), (true, false, true), (true, false, false), (false, true, true), (false, false, false)] {
+            assert!(!userns_blocked(u, r, c), "{u} {r} {c}");
+        }
+        let m = blocked_by_unconfined_restriction();
+        assert!(m.contains("apparmor_restrict_unprivileged_userns=1") && m.contains("apparmor_restrict_unprivileged_unconfined=1") && m.contains("--userns"), "{m}");
+    }
 
     #[test]
     fn the_profile_allows_userns_and_nothing_else() {

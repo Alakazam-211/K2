@@ -66,6 +66,7 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 
 ### Compute
 - Compute nodes: a node on 0.46.18 can start Linux jobs again (it no longer refuses one that starts a moment slowly).
+- Compute nodes: a `--userns` job on a Linux node that sets both kernel.apparmor_restrict_unprivileged_userns=1 and kernel.apparmor_restrict_unprivileged_unconfined=1 is now refused at once, with that reason, instead of starting with a user namespace that can't be used.
 
 ## 0.46.18 — Supabase-compatible Apps, files in Home chats, and call recording
 

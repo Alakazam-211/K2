@@ -52,10 +52,11 @@ pub fn wakes_since(conn: &Connection, project_id: &str, since: i64) -> rusqlite:
     // calls, members' updates at night, heads' asks, reach outcomes.
     let org = crate::org_chart::store::wakes_since(conn, project_id, since)?;
     // Wake-when heartbeats (prd-heartbeat-when-v1 §4.4): every wake a check
-    // found or a failure woke it for (a fire of a `frequency = 'when'` row).
+    // found or a failure woke it for (a fire of a `frequency = 'when'` row),
+    // and every heartbeat a job's run fired (actor `job:<name>`).
     let checks: i64 = conn.query_row(
         "SELECT COUNT(*) FROM heartbeat_fires \
-         WHERE project_id = ?1 AND mode = 'when' AND decision IN ('fired', 'fired_catchup') \
+         WHERE project_id = ?1 AND (mode = 'when' OR actor LIKE 'job:%') AND decision IN ('fired', 'fired_catchup') \
            AND datetime(fired_at) >= datetime(?2)",
         params![project_id, since_rfc],
         |r| r.get(0),

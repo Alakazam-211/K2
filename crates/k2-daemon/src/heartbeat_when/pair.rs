@@ -156,7 +156,7 @@ fn who(actor: Option<&str>) -> String {
 }
 
 /// `POST /cli/heartbeat/add` with `when` / `whenFile`.
-pub fn add(path: &str, params: &HashMap<String, String>, actor: Option<&str>) -> Result<Value, Refusal> {
+pub fn add(path: &str, params: &HashMap<String, String>, actor: Option<&str>, stamp: &str) -> Result<Value, Refusal> {
     let name = params.get("name").map(|n| n.trim().to_string()).unwrap_or_default();
     if name.is_empty() {
         return Err(usage("Missing 'name' parameter"));
@@ -197,7 +197,7 @@ pub fn add(path: &str, params: &HashMap<String, String>, actor: Option<&str>) ->
     let instructions = params.get("instructions").cloned().filter(|t| !t.trim().is_empty());
     let mut added = hb::k2_heartbeat_add_when(path.to_string(), name.clone(), instructions, params.get("tz").map(String::as_str))
         .map_err(|e| Refusal::new(400, "add_failed", e))?;
-    let stamp = actor.unwrap_or("owner-token").to_string();
+    let stamp = stamp.to_string();
     let now = Utc::now();
     let paired = {
         let db = k2_core::db::shared();
@@ -287,7 +287,7 @@ pub fn add(path: &str, params: &HashMap<String, String>, actor: Option<&str>) ->
 
 /// `POST /cli/heartbeat/edit` on a wake-when row (or with check fields on
 /// a clock row, which is refused).
-pub fn edit(path: &str, params: &HashMap<String, String>, actor: Option<&str>) -> Result<Option<Value>, Refusal> {
+pub fn edit(path: &str, params: &HashMap<String, String>, actor: Option<&str>, stamp: &str) -> Result<Option<Value>, Refusal> {
     let name = params.get("name").map(|n| n.trim().to_string()).unwrap_or_default();
     if name.is_empty() {
         return Ok(None);
@@ -353,7 +353,7 @@ pub fn edit(path: &str, params: &HashMap<String, String>, actor: Option<&str>) -
         let e = JobEdit { schedule, argv: command.as_ref().map(|(a, _)| a.clone()), cwd: cwd_new, timeout_secs: timeout };
         let db = k2_core::db::shared();
         let conn = db.lock();
-        store::edit(&conn, &pair.job.id, e, actor.unwrap_or("owner-token"), now).map_err(|e| Refusal::new(e.status, e.code, e.hint))?;
+        store::edit(&conn, &pair.job.id, e, stamp, now).map_err(|e| Refusal::new(e.status, e.code, e.hint))?;
         checks::reset_streak(&conn, &row.id).map_err(|e| Refusal::new(500, "db_error", e.to_string()))?;
         what.push("check");
     }
@@ -440,6 +440,49 @@ pub fn archived(path: &str, name: &str, actor: Option<&str>) {
         name,
         &format!("{PRODUCT_NAME}: **{name}** (wake-when) archived by {}; its check stopped. `{CLI_NAME} heartbeat unarchive {name}` brings both back.", who(actor)),
         "archived",
+    );
+}
+
+/// After a rename: the check job's new name, and the grants that moved
+/// with it (keyed by the job's id), said out loud.
+pub fn renamed(path: &str, from: &str, to: &str, grants: &[String], actor: Option<&str>) {
+    let moved = match grants.len() {
+        0 => "it has no secret grants".to_string(),
+        n => format!("its {n} secret grant{} ({}) now go to job:{}", if n == 1 { "" } else { "s" }, grants.join(", "), checks::job_name(to)),
+    };
+    line(
+        path,
+        to,
+        &format!(
+            "{PRODUCT_NAME}: wake-when heartbeat **{from}** renamed **{to}** by {}; its check is now job {}, and {moved}.",
+            who(actor),
+            checks::job_name(to)
+        ),
+        "renamed",
+    );
+}
+
+/// Jobs firing heartbeats ran into the agent's hourly wake budget (a loop
+/// between checks, say). One line an hour per heartbeat.
+pub fn loop_note(path: &str, name: &str, job: &str) {
+    static NOTED: std::sync::LazyLock<parking_lot::Mutex<std::collections::HashMap<String, std::time::Instant>>> =
+        std::sync::LazyLock::new(Default::default);
+    let key = format!("{path}\u{0}{name}");
+    {
+        let mut m = NOTED.lock();
+        if m.get(&key).is_some_and(|t| t.elapsed() < std::time::Duration::from_secs(3600)) {
+            return;
+        }
+        m.insert(key, std::time::Instant::now());
+    }
+    line(
+        path,
+        name,
+        &format!(
+            "{PRODUCT_NAME}: job **{job}** keeps firing heartbeat **{name}**, and the agent has had its {} automatic wakes this hour, so {PRODUCT_NAME} stopped the fires until the hour has room. Checks that fire each other loop: `{CLI_NAME} heartbeat disable {name}` breaks it.",
+            k2_core::wake_budget::AGENT_WAKES_PER_HOUR
+        ),
+        "loop",
     );
 }
 

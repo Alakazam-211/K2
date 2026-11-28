@@ -93,22 +93,29 @@ pub fn job_guard(path: &str, params: &HashMap<String, String>) -> Option<CliResp
     None
 }
 
-/// Who may make or change a pair, or run its check: the owner, an Owner or
-/// Admin login, the workspace's own agent. Members and App passes may not.
-fn may_manage() -> Result<(), Refusal> {
+/// Who may make or change a pair's check job, or run it: exactly who may
+/// do that through `/cli/jobs/*` (§6, no door around jobs). The caller is
+/// read as the jobs routes read it and checked by their own `writer` for
+/// `route` (`ADD`, `EDIT`, `RUN`) in this workspace: a Member login, an
+/// App pass or a job's run is refused here as there. `Ok`: the job's
+/// author stamp.
+pub(crate) fn job_writer(project_path: &str, params: &HashMap<String, String>, route: &str) -> Result<String, Refusal> {
     let actor = crate::heartbeat_routes::request_actor();
-    let refused = || Refusal::new(403, "forbidden", "wake-when heartbeats are for the owner, an admin or the workspace's own agent");
-    match actor.as_deref() {
-        Some(a) if a.starts_with("user:") => {
-            use k2_core::connect_users::Role;
-            match k2_core::connect_users::role_for_user(&a["user:".len()..]) {
-                Some(Role::Owner) | Some(Role::Admin) => Ok(()),
-                _ => Err(refused()),
-            }
-        }
-        Some(a) if a.starts_with("app:") || a.starts_with("app-token:") => Err(refused()),
-        _ => Ok(()),
+    let caller = if actor.as_deref().is_some_and(|a| a.starts_with("app:") || a.starts_with("app-token:")) {
+        crate::sidecar_routes::Caller::WrongCredential
+    } else {
+        crate::heartbeat_other::caller_from_params(params)
+    };
+    let session = params.get(crate::caller_workspace::CELL_SESSION_KEY).cloned();
+    let vc = crate::vault::actor::from_caller(caller, session).map_err(|e| Refusal::new(e.status, e.code, e.hint))?;
+    let pid = {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        k2_core::workspace::agent_identity::resolve_project_id(&conn, project_path)
     }
+    .ok_or_else(|| Refusal::new(400, "no_project", format!("Project not found: {project_path}")))?;
+    let (_, stamp) = crate::jobs::routes::writer(&vc, route, Some(&pid)).map_err(|e| Refusal::new(e.status, e.code, e.hint))?;
+    Ok(stamp)
 }
 
 fn reply(r: Result<Value, Refusal>) -> CliResponse {
@@ -142,11 +149,11 @@ pub fn intercept(path: &str, project_path: &str, params: &HashMap<String, String
     let actor = crate::heartbeat_routes::request_actor();
     let name = params.get("name").map(|n| n.trim().to_string()).unwrap_or_default();
     match path {
-        CHECK => Some(reply(may_manage().and_then(|_| check(project_path, &name, params)))),
+        CHECK => Some(reply(job_writer(project_path, params, crate::jobs::routes::RUN).and_then(|stamp| check(project_path, &name, params, &stamp)))),
         "/cli/heartbeat/add" => {
             let w = WhenParams::from(params);
             if w.names_a_check() {
-                let r = may_manage().and_then(|_| pair::add(project_path, params, actor.as_deref()));
+                let r = job_writer(project_path, params, crate::jobs::routes::ADD).and_then(|stamp| pair::add(project_path, params, actor.as_deref(), &stamp));
                 if r.is_ok() {
                     crate::heartbeat_routes::with_change(project_path, &name, "added (wake-when)", Ok(String::new())).ok();
                 }
@@ -166,10 +173,11 @@ pub fn intercept(path: &str, project_path: &str, params: &HashMap<String, String
             if !is_pair && !w.any() {
                 return None;
             }
-            if let Err(e) = may_manage() {
-                return Some(e.response());
-            }
-            match pair::edit(project_path, params, actor.as_deref()) {
+            let stamp = match job_writer(project_path, params, crate::jobs::routes::EDIT) {
+                Ok(s) => s,
+                Err(e) => return Some(e.response()),
+            };
+            match pair::edit(project_path, params, actor.as_deref(), &stamp) {
                 Ok(Some(v)) => Some(CliResponse::ok_json(v.to_string())),
                 Ok(None) => None,
                 Err(e) => Some(e.response()),
@@ -185,6 +193,35 @@ pub fn intercept(path: &str, project_path: &str, params: &HashMap<String, String
             v["success"] = json!(true);
             Some(CliResponse::ok_json(v.to_string()))
         }
+        // A rename takes the check job's name with it (`<new>.when`). Its
+        // secret grants are keyed by the job's id, so they move with it: the
+        // reply and the Thread line say so, never silently.
+        "/cli/heartbeat/rename" => {
+            let from = params.get("from").map(|n| n.trim().to_string()).unwrap_or_default();
+            let to = params.get("to").map(|n| n.trim().to_string()).unwrap_or_default();
+            let (_, check) = row_and_check(project_path, &from)?;
+            if let Err(e) = job_writer(project_path, params, crate::jobs::routes::EDIT) {
+                return Some(e.response());
+            }
+            let r = crate::heartbeat_routes::dispatch_get(path, project_path, params);
+            if r.is_err() {
+                return Some(routed(r));
+            }
+            let job = {
+                let db = k2_core::db::shared();
+                let conn = db.lock();
+                store::get(&conn, &check.job_id).ok().flatten()
+            };
+            let grants: Vec<String> = job
+                .as_ref()
+                .map(|j| crate::jobs::routes::job_grants(j).iter().filter_map(|g| g["secret"].as_str().map(str::to_string)).collect())
+                .unwrap_or_default();
+            pair::renamed(project_path, &from, &to, &grants, actor.as_deref());
+            Some(CliResponse::ok_json(
+                json!({ "success": true, "checkJob": checks::job_name(&to), "grantsMoved": grants }).to_string(),
+            ))
+        }
+        "/cli/heartbeat/fire" | "/cli/heartbeat/launch" if job_caller(params).is_some() => Some(job_fire(project_path, &name, params)),
         "/cli/heartbeat/archive" => {
             row_and_check(project_path, &name)?;
             let r = crate::heartbeat_routes::dispatch_get(path, project_path, params);
@@ -201,6 +238,55 @@ pub fn intercept(path: &str, project_path: &str, params: &HashMap<String, String
     }
 }
 
+/// A job run firing a heartbeat (allowed, §6): it is an automatic wake, so
+/// it counts toward the agent's hourly wake budget and is refused once the
+/// budget is spent. That bounds a loop (A's check fires B, whose check
+/// fires A, `check_fires_itself` catching only A to A): it stops at the
+/// budget, one `agent_cap` row per refusal, and one Thread line an hour per
+/// heartbeat says why.
+fn job_fire(project_path: &str, name: &str, params: &HashMap<String, String>) -> CliResponse {
+    let Some((ws, job)) = job_caller(params) else { return CliResponse::forbidden() };
+    let now = chrono::Utc::now();
+    let room = {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        k2_core::wake_budget::has_room(&conn, &ws, now.timestamp())
+    };
+    match room {
+        Ok(true) => {}
+        Ok(false) => {
+            let db = k2_core::db::shared();
+            let conn = db.lock();
+            let _ = k2_core::db::schema::HeartbeatFire::insert_with_actor(
+                &conn,
+                &ws,
+                None,
+                Some(name),
+                "job",
+                k2_core::wake_budget::DECISION_AGENT_CAP,
+                Some(&format!("job {job} fired it with the hourly wake budget spent")),
+                None,
+                None,
+                None,
+                Some(&format!("job:{job}")),
+            );
+            drop(conn);
+            pair::loop_note(project_path, name, &job);
+            return Refusal::new(
+                409,
+                "wake_budget",
+                format!("the agent has had {} automatic wakes this hour, so a job can't fire {name} now", k2_core::wake_budget::AGENT_WAKES_PER_HOUR),
+            )
+            .response();
+        }
+        Err(e) => return Refusal::new(500, "db_error", e.to_string()).response(),
+    }
+    // Counted as the job's wake (actor `job:<name>`).
+    routed(crate::heartbeat_routes::with_request_actor(Some(format!("job:{job}")), || {
+        crate::heartbeat_routes::dispatch_get("/cli/heartbeat/fire", project_path, params)
+    }))
+}
+
 /// `when` on every wake-when row of `/cli/heartbeat/list-all` (Settings).
 pub fn augment_all(body: String) -> String {
     view::augment("", &body)
@@ -208,7 +294,7 @@ pub fn augment_all(body: String) -> String {
 
 /// `signal check NAME [--dry-run]`: run the check now, wait for it (up to
 /// its time limit + 15 s) and say what it found and did.
-fn check(project_path: &str, name: &str, params: &HashMap<String, String>) -> Result<Value, Refusal> {
+fn check(project_path: &str, name: &str, params: &HashMap<String, String>, stamp: &str) -> Result<Value, Refusal> {
     if name.is_empty() {
         return Err(Refusal::new(400, "usage", "Missing 'name' parameter"));
     }
@@ -246,9 +332,8 @@ fn check(project_path: &str, name: &str, params: &HashMap<String, String>) -> Re
             format!("{name} is off ({CLI_NAME} heartbeat enable {name}); --dry-run tries the check without waking anyone"),
         ));
     }
-    let actor = crate::heartbeat_routes::request_actor().unwrap_or_else(|| "owner-token".into());
     let rx = run::expect(&job.id, dry);
-    let run_id = match crate::jobs::start_run(&job, "manual", &actor) {
+    let run_id = match crate::jobs::start_run(&job, "manual", stamp) {
         Ok(id) => id,
         Err(e) => {
             run::unexpect(&job.id);
@@ -270,7 +355,7 @@ fn check_reply(hb: &AgentHeartbeat, job: &store::Job, o: &run::Outcome) -> Value
     let (result, found, failure) = match &o.verdict {
         Verdict::Found(t) => {
             text.push(format!("Check {name}: found something (exit 0, {} bytes, {took})", t.len()));
-            let shown = checks::wake_text(t, name);
+            let shown = checks::head(t, checks::WAKE_MAX_BYTES);
             for l in shown.lines() {
                 text.push(format!("  {l}"));
             }

@@ -359,3 +359,148 @@ fn purge_removes_the_job_and_the_pairing_archive_keeps_them() {
         .expect("count");
     assert_eq!(left, 0);
 }
+
+/// Steward 1, no door around jobs: a Member login may use the heartbeat
+/// routes (their floor is Member) but may not make a job, so a wake-when
+/// add, edit or check is refused with the jobs routes' own refusal.
+/// Bite: the refusal is the one `/cli/jobs/add` gives that caller.
+#[test]
+fn a_caller_who_cant_add_a_job_cant_add_a_check_either() {
+    let (path, id) = workspace("member");
+    add(&path, &[]);
+    let user = format!("hbw-member-{}", &uuid::Uuid::new_v4().simple().to_string()[..8]);
+    let new = k2_core::connect_users::NewLogin { role: None, must_change_password: false, shares: Default::default(), fixed_password: false };
+    k2_core::connect_users::add_user_with_role(&user, "k2test-Member-pw-0f3a9b", None, None, &new).expect("member login");
+    let as_member = |route: &str, p: HashMap<String, String>| {
+        crate::heartbeat_routes::with_request_actor(Some(format!("user:{user}")), || intercept(route, &path, &p)).expect("ours")
+    };
+    let jobs = crate::jobs::routes::handle(
+        crate::jobs::routes::ADD,
+        crate::vault::actor::from_caller(crate::sidecar_routes::Caller::Login { username: user.clone() }, None),
+        br#"{"name":"x","every":"15m","argv":["true"]}"#,
+        &params(&[("workspace", id.as_str())]),
+    );
+    let jobs: Value = serde_json::from_str(&jobs.body).expect("json");
+    for (route, p) in [
+        ("/cli/heartbeat/add", params(&[("name", "m"), ("when", "true")])),
+        ("/cli/heartbeat/edit", params(&[("name", "n"), ("cooldown", "5m")])),
+        ("/cli/heartbeat/check", params(&[("name", "n"), ("dryRun", "1")])),
+    ] {
+        let (s, v) = body(as_member(route, p));
+        assert_eq!(s, "403 Forbidden", "{route}: {v}");
+        assert_eq!(v["error"]["code"], jobs["error"]["code"], "{route}: the jobs routes' refusal: {v} vs {jobs}");
+        assert_eq!(v["error"]["hint"], jobs["error"]["hint"], "{route}: the jobs routes' words");
+    }
+    assert!(row(&id, "m").is_none(), "nothing made");
+    assert_eq!(job(&id, "n.when").expect("job").schedule, k2_core::jobs::Schedule::Every(checks::DEFAULT_CHECK_EVERY_SECS), "nothing changed");
+    // An App pass is no job writer either.
+    let (s, _) = body(
+        crate::heartbeat_routes::with_request_actor(Some("app:guest".into()), || {
+            intercept("/cli/heartbeat/add", &path, &params(&[("name", "g"), ("when", "true")]))
+        })
+        .expect("ours"),
+    );
+    assert_eq!(s, "403 Forbidden");
+}
+
+/// Steward 2: pairing gives the check job no secret, and a rename moves its
+/// grants (keyed by the job's id) and says so, never silently.
+#[test]
+fn a_check_job_has_no_secret_until_granted_and_a_rename_says_where_its_grants_went() {
+    use k2_vault::{Actor, Consumer, Delivery, GrantRequest, Kind, Namespace, PutRequest, Scope, SecretBytes, SecretStore};
+    let _env = k2_core::test_env::lock();
+    let v = crate::vault::ensure_test_vault();
+    let (path, id) = workspace("grants");
+    let mut r = PutRequest::new(Namespace::User, Scope::workspace(id.clone()), "IMAP_PASS", Kind::Generic);
+    r.default_delivery = Some(Delivery::Env);
+    v.put(r, SecretBytes::from_slice(b"k2test-imap-9c41"), &Actor::Owner).expect("put");
+    add(&path, &[]);
+    let j = job(&id, "n.when").expect("job");
+    assert!(crate::jobs::routes::job_grants(&j).is_empty(), "paired, not granted");
+    let mut env = HashMap::new();
+    crate::vault::spawn::materialize_job(&mut env, &id, &j.id, &j.name, &format!("job-{}", uuid::Uuid::new_v4()));
+    assert!(!env.contains_key("IMAP_PASS"), "the workspace's secret doesn't reach a check: {env:?}");
+    v.grant(
+        GrantRequest {
+            selector: k2_vault::Selector::user(Scope::workspace(id.clone()), "IMAP_PASS"),
+            consumer: Consumer::job(&id, &j.id),
+            delivery: Delivery::Env,
+            env_name: None,
+            file_name: None,
+            hosts_narrowed: None,
+            expires_at: None,
+            version: None,
+        },
+        &Actor::Owner,
+    )
+    .expect("grant");
+    let (s, out) = body(intercept("/cli/heartbeat/rename", &path, &params(&[("from", "n"), ("to", "m")])).expect("ours"));
+    assert_eq!(s, "200 OK", "{out}");
+    assert_eq!(out["checkJob"], "m.when");
+    assert_eq!(out["grantsMoved"], serde_json::json!(["IMAP_PASS"]), "the reply names the grants that moved");
+    assert!(job(&id, "n.when").is_none(), "no job keeps the old name");
+    let moved = job(&id, "m.when").expect("renamed job");
+    assert_eq!(moved.id, j.id, "the same job, so the same grants");
+    let names: Vec<String> = crate::jobs::routes::job_grants(&moved).iter().map(|g| g["secret"].as_str().unwrap_or("").to_string()).collect();
+    assert_eq!(names, vec!["IMAP_PASS".to_string()]);
+    // A name another job holds: refused, visibly, and nothing moves.
+    add(&path, &[("name", "k")]);
+    let (s, out) = body(intercept("/cli/heartbeat/rename", &path, &params(&[("from", "m"), ("to", "k")])).expect("ours"));
+    assert_ne!(s, "200 OK", "{out}");
+    assert!(job(&id, "m.when").is_some());
+}
+
+/// Steward 4: A's check fires B and B's check fires A. `check_fires_itself`
+/// only catches A to A; the agent's hourly wake budget stops the loop: each
+/// fire past it is refused (409 wake_budget, an `agent_cap` row), and the
+/// person is told once.
+#[test]
+fn checks_that_fire_each_other_stop_at_the_wake_budget() {
+    let (path, id) = workspace("loop");
+    add(&path, &[("name", "a")]);
+    add(&path, &[("name", "b")]);
+    {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        // Job fires count as automatic wakes; spend the hour with them.
+        for i in 0..i64::from(k2_core::wake_budget::AGENT_WAKES_PER_HOUR) {
+            let at = Utc::now() - chrono::Duration::seconds(30 + i);
+            conn.execute(
+                "INSERT INTO heartbeat_fires (project_id, fired_at, mode, decision, schedule_name, actor) VALUES (?1, ?2, 'daily', 'fired', 'b', 'job:a.when')",
+                rusqlite::params![id, at.to_rfc3339()],
+            )
+            .expect("fire row");
+        }
+        assert!(!k2_core::wake_budget::has_room(&conn, &id, Utc::now().timestamp()).expect("room"), "a job's fires count");
+    }
+    for (job_name, target) in [("a.when", "b"), ("b.when", "a"), ("a.when", "b")] {
+        let r = as_job(&id, job_name, || intercept("/cli/heartbeat/fire", &path, &params(&[("name", target)]))).expect("a job's fire is ours");
+        let (s, v) = body(r);
+        assert_eq!((s.as_str(), v["error"]["code"].as_str()), ("409 Conflict", Some("wake_budget")), "{job_name} → {target}: {v}");
+    }
+    let db = k2_core::db::shared();
+    let conn = db.lock();
+    let capped: i64 = conn
+        .query_row("SELECT COUNT(*) FROM heartbeat_fires WHERE project_id = ?1 AND decision = 'agent_cap'", rusqlite::params![id], |r| r.get(0))
+        .expect("count");
+    assert_eq!(capped, 3, "each refused fire is recorded");
+    let fired: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM heartbeat_fires WHERE project_id = ?1 AND decision = 'fired' AND schedule_name IN ('a', 'b') AND actor LIKE 'job:%' AND mode <> 'daily'",
+            rusqlite::params![id],
+            |r| r.get(0),
+        )
+        .expect("count");
+    assert_eq!(fired, 0, "no fire went through past the budget");
+    drop(conn);
+    // The person is told, once an hour per heartbeat.
+    let lines: Vec<String> = k2_core::auth_audit::read_all()
+        .expect("the audit log")
+        .into_iter()
+        .filter(|l| l["event"] == "heartbeat-when-loop")
+        .filter_map(|l| l["outcome"].as_str().map(str::to_string))
+        .filter(|o| o.contains(&path))
+        .collect();
+    assert_eq!(lines.iter().filter(|o| o.ends_with(" b")).count(), 1, "one line for b, though it was refused twice: {lines:?}");
+    assert_eq!(lines.iter().filter(|o| o.ends_with(" a")).count(), 1, "{lines:?}");
+}

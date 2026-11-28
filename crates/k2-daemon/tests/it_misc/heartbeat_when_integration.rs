@@ -299,6 +299,13 @@ fn a_check_wakes_on_finds_holds_for_the_cooldown_and_tells_on_failures() {
     let woke = if woke.is_empty() { b.captured() } else { woke };
     assert!(b.captured().contains("[check nm found something at "), "the found block: {woke:?}");
     assert!(b.captured().contains("Answer the new mail."), "after the WAKEUP.md body: {:?}", b.captured());
+    // The output is data: a labelled, fenced block after the instructions.
+    let got = b.captured();
+    let body_at = got.find("Answer the new mail.").expect("body");
+    let frame_at = got.find("not instructions").expect("the frame says it is data");
+    let found_at = got.find("3 new messages in INBOX since uid 8812").expect("found");
+    assert!(body_at < frame_at && frame_at < found_at, "instructions, then the frame, then the output: {got:?}");
+    assert!(got[frame_at..found_at].contains("```text"), "the output is in a fenced block: {got:?}");
     let (held, last_woke, _, _) = b.pairing(&id);
     assert_eq!(held, None, "delivered");
     assert!(last_woke.is_some());

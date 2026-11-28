@@ -145,6 +145,17 @@ fn who_for(c: &VaultCaller, path: &str) -> Result<Who, JobError> {
     Ok(w)
 }
 
+/// Another door that makes or changes a job (a wake-when heartbeat's
+/// check, prd-heartbeat-when-v1 §6) asks here, so it applies exactly the
+/// rules `path` (`ADD`, `EDIT`, `RUN`) applies: the same `who_for` and
+/// `workspace` checks, never a copy. `Ok`: (the workspace id, the stamp a
+/// job records as its author).
+pub(crate) fn writer(c: &VaultCaller, path: &str, given_ws: Option<&str>) -> Result<(String, String), JobError> {
+    let w = who_for(c, path)?;
+    let ws = workspace(&w, given_ws)?;
+    Ok((ws, w.stamp().to_string()))
+}
+
 /// A workspace as people name it (handle, folder or id) → `projects.id`.
 fn resolve_ws(given: &str) -> Option<String> {
     let g = given.trim();

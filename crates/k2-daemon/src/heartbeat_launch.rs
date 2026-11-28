@@ -244,11 +244,11 @@ pub fn launch_when(project_path: &str, project_id: &str, name: &str, found: &str
 fn when_delivery(wakeup_abs: &Path, name: &str, found: &str) -> Option<wake::WakeDelivery> {
     let body = wake::compose_wake_prompt_from_path(wakeup_abs)?;
     let body_bytes = body.len();
-    if body_bytes + 2 + found.len() <= wake::WAKE_PROMPT_INLINE_MAX_BYTES {
-        return Some(wake::WakeDelivery { prompt: format!("{body}\n\n{found}"), mode: wake::WakePromptMode::Inline, body_bytes });
+    if body_bytes + 7 + found.len() <= wake::WAKE_PROMPT_INLINE_MAX_BYTES {
+        return Some(wake::WakeDelivery { prompt: format!("{body}\n\n---\n\n{found}"), mode: wake::WakePromptMode::Inline, body_bytes });
     }
     let pointer = wake::wake_pointer_prompt(wakeup_abs, name, body_bytes);
-    Some(wake::WakeDelivery { prompt: format!("{pointer}\n\n{found}"), mode: wake::WakePromptMode::Pointer, body_bytes })
+    Some(wake::WakeDelivery { prompt: format!("{pointer}\n\n---\n\n{found}"), mode: wake::WakePromptMode::Pointer, body_bytes })
 }
 
 fn smart_launch_inner(

@@ -200,6 +200,9 @@ const PRIMARY_SCOPE_CALLERS: readonly string[] = [
   // window's own server, like the setup list it restarts.
   'components/Settings/sections/GettingStartedSection.tsx',
   'components/Settings/sections/HeartbeatsSection.tsx',
+  // Settings → Logs → Jobs (prd-heartbeat-when-v1 §15): every job on the
+  // window's own server, like Heartbeats beside it.
+  'components/Settings/sections/JobsSection.tsx',
   'components/Settings/sections/K2ConnectSection.tsx',
   'components/Settings/sections/LocalGrokBotsSection.tsx',
   'components/Settings/sections/PeopleSection.tsx',

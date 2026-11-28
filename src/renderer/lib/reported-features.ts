@@ -279,6 +279,12 @@ export const REPORTED_FEATURES = {
    *  `linkPreview`. Without it: no card, no chip and no field
    *  (lib/link-preview). */
   'link-preview-v1': 'link-preview-v1',
+  /** prd-heartbeat-when-v1 S6 + the Jobs UI (0.46.19): `/cli/jobs/list|show|logs`
+   *  answer Members read-only and carry `canManage`, `canPauseAll`,
+   *  `pausedAt`, `scheduleText`, run `stoppedBy` / `slotAt` / `startError`,
+   *  `show?runs=`, the log's `capped`, and the `jobs_changed` event. The
+   *  drawer's Jobs section and Settings → Logs → Jobs show only then. */
+  'jobs-ui-v1': 'jobs-ui-v1',
 } as const
 
 export type ReportedFeatureKey = keyof typeof REPORTED_FEATURES

@@ -15,6 +15,7 @@ import { isWebClient } from '@/lib/is-web'
 import { showContextMenu } from '@/lib/context-menu'
 import WorktreeDialog from '@/components/Sidebar/WorktreeDialog'
 import { HeartbeatsPanel } from '@/components/HeartbeatsPanel/HeartbeatsPanel'
+import { JobsPanel } from '@/components/JobsPanel/JobsPanel'
 import { UrlsPortsSection } from './UrlsPortsSection'
 import { AppsSection } from './AppsSection'
 import { WorkspaceApiSection } from './WorkspaceApiSection'
@@ -201,6 +202,10 @@ export default function WorkspacePanel(): React.JSX.Element {
           and a content area, both with their own border-b dividers
           that span edge-to-edge. */}
       <HeartbeatsPanel />
+
+      {/* ── Jobs ── its own section under Heartbeats (K2 Design, Rosson's
+          placement); hidden when the workspace has no jobs. */}
+      <JobsPanel />
 
       {/* ── Connected Agents (present connections only) ── */}
       <ConnectedAgentsSection projectId={activeProject.id} />

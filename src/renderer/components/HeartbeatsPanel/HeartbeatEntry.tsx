@@ -153,7 +153,8 @@ export function HeartbeatEntryRow({
           {entry.row.name}
         </span>
         <span className="text-[9px] text-[var(--color-text-muted)] truncate flex-1">
-          {describeSpec(entry.row.frequency, entry.row.specJson)}
+          {/* The daemon's schedule words (one describer in k2-core). */}
+          {entry.row.scheduleText ?? entry.row.frequency}
         </span>
       </div>
       {/* Heartbeat S4 (HB26/HB27): the daemon's next fire or the reason it
@@ -258,61 +259,4 @@ function indicatorFor(entry: HeartbeatEntry): React.ReactNode {
     return <span aria-hidden="true" className="braille-spinner text-[10px] text-[var(--color-accent)]" />
   }
   return null
-}
-
-/**
- * Compact schedule summary derived from the heartbeat row's specJson.
- * Mirrors the formatter used in HeartbeatsSection's table so users see
- * the same "Daily 9 AM" / "Weekly Mon/Wed 7 AM" / "Every 30m" labels
- * everywhere a heartbeat surfaces.
- */
-function describeSpec(frequency: string, specJson: string): string {
-  let v: {
-    frequency?: string
-    time?: string
-    days?: string[]
-    days_of_month?: number[]
-    months?: string[]
-    every_seconds?: number
-  } = {}
-  try {
-    v = JSON.parse(specJson)
-  } catch {
-    return frequency
-  }
-  const freq = v.frequency ?? frequency
-  const at = v.time ? ` ${fmt12h(v.time)}` : ''
-  if (freq === 'daily') return `Daily${at}`
-  if (freq === 'weekly') {
-    const days = (v.days ?? [])
-      .map((d) => d.charAt(0).toUpperCase() + d.slice(1, 3))
-      .join('/')
-    return days ? `${days}${at}` : `Weekly${at}`
-  }
-  if (freq === 'monthly') {
-    const days = (v.days_of_month ?? []).join(',')
-    return days ? `Day ${days}${at}` : `Monthly${at}`
-  }
-  if (freq === 'yearly') {
-    const months = (v.months ?? []).join(',')
-    return months ? `${months}${at}` : `Yearly${at}`
-  }
-  if (freq === 'hourly') {
-    const mins = Math.round((v.every_seconds ?? 3600) / 60)
-    return `Every ${mins}m`
-  }
-  return freq
-}
-
-/** Convert "HH:MM" → "h AM/PM" (minute elided when 00 to keep the
- *  schedule line tight in the narrow Workspace panel). */
-function fmt12h(time: string): string {
-  const [hStr, mStr] = time.split(':')
-  let h = parseInt(hStr, 10)
-  if (isNaN(h)) return time
-  const m = mStr ?? '00'
-  const ampm = h >= 12 ? 'PM' : 'AM'
-  if (h === 0) h = 12
-  else if (h > 12) h -= 12
-  return m === '00' ? `${h} ${ampm}` : `${h}:${m} ${ampm}`
 }

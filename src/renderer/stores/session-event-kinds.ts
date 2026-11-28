@@ -89,6 +89,9 @@ export const SESSION_EVENT_ROUTES = {
   tab_order_changed: { class: 'workspace', workspace: true, tabs: true },
   heartbeat_state_changed: { class: 'workspace', tabs: true },
   heartbeat_roster_changed: { class: 'workspace', tabs: true },
+  // prd-heartbeat-when-v1 §4.5: the drawer's Jobs section and Settings →
+  // Logs → Jobs refetch on it (`onJobsChanged`). Not carried in v1.
+  jobs_changed: { class: 'app', app: true },
   projects_changed: { class: 'app', app: true, carried: true },
   chat_history_changed: { class: 'app', app: true, carried: true },
   token_usage_changed: { class: 'app', app: true },

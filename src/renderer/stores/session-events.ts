@@ -274,6 +274,18 @@ export interface MailChangedEvent {
   reason: string
 }
 
+/** APP-LEVEL — a job (`k2 job`) was added, changed, paused, resumed or
+ *  removed, or one of its runs started or ended (prd-heartbeat-when-v1
+ *  §4.5). Refetch signal only, coalesced by the daemon to one per workspace
+ *  per 250 ms. An empty `workspacePath` and `projectId` mean every workspace
+ *  (pause or resume all). Consumers: the drawer's Jobs section and Settings
+ *  → Logs → Jobs (`onJobsChanged`). */
+export interface JobsChangedEvent {
+  kind: 'jobs_changed'
+  workspacePath: string
+  projectId: string
+}
+
 /** APP-LEVEL — the host's custom-domain inventory changed
  *  (prd-dns-pending-and-cutover-safety-v1 DN12e): attach / remove, a manual
  *  check, the daemon's own pending-zone re-check flipping a zone, or a zone
@@ -1124,6 +1136,7 @@ export type SessionEventMessage =
   | ReviewQueueChangedEvent
   | ReviewChangedEvent
   | MailChangedEvent
+  | JobsChangedEvent
   | DomainsChangedEvent
   | FederationPeersChangedEvent
   | NotifyPrefsChangedEvent
@@ -1633,6 +1646,8 @@ type SimChangedHandler = (e: SimStateEvent | SimHoldEvent) => void
 // Home 0.43.2 (Q7) — Settings → Email's refetch signal (`reason` unwrapped,
 // the onFeedbackChanged idiom).
 type MailChangedHandler = (reason: string) => void
+// prd-heartbeat-when-v1 §4.5 — the Jobs drawer section and Settings page.
+type JobsChangedHandler = (e: JobsChangedEvent) => void
 // S32 K27 — Settings → Chat Hosting's refetch signal (`reason` unwrapped).
 type SewChangedHandler = (reason: string) => void
 type VoiceRoomsChangedHandler = (rev: number | null) => void
@@ -1714,6 +1729,7 @@ interface AppBusHandlers {
   openDesktop: Set<OpenDesktopHandler>
   simChanged: Set<SimChangedHandler>
   mailChanged: Set<MailChangedHandler>
+  jobsChanged: Set<JobsChangedHandler>
   sewChanged: Set<SewChangedHandler>
   voiceRoomsChanged: Set<VoiceRoomsChangedHandler>
   domainsChanged: Set<DomainsChangedHandler>
@@ -1786,6 +1802,7 @@ function createBusState(scopeId: string): BusState {
       openDesktop: new Set(),
       simChanged: new Set(),
       mailChanged: new Set(),
+      jobsChanged: new Set(),
       sewChanged: new Set(),
       voiceRoomsChanged: new Set(),
       domainsChanged: new Set(),
@@ -2177,6 +2194,13 @@ export function onMailChanged(scope: ServerScope, fn: MailChangedHandler): Unsub
   return addHandler(busFor(scope).handlers.mailChanged, fn)
 }
 
+/** prd-heartbeat-when-v1 §4.5 — subscribe to APP-LEVEL `jobs_changed` on
+ *  `scope`'s server. Refetch signal; the handler gets the workspace it is
+ *  about (both empty = every workspace). */
+export function onJobsChanged(scope: ServerScope, fn: JobsChangedHandler): UnsubscribeFn {
+  return addHandler(busFor(scope).handlers.jobsChanged, fn)
+}
+
 /** S32 K27 — subscribe to APP-LEVEL `sew_changed` (the Sew server, its
  *  voice, backups or the grant hook changed on `scope`'s server). Refetch
  *  signal; Settings → Chat Hosting is the consumer. */
@@ -2448,6 +2472,14 @@ const APP_SOCKET_DISPATCH: DispatchTable<'app', AppBusHandlers> = {
   mail_changed: (h, m) => {
     for (const fn of h.mailChanged) fn(m.reason)
   },
+  jobs_changed: (h, m) => {
+    const e: JobsChangedEvent = {
+      kind: 'jobs_changed',
+      workspacePath: typeof m.workspacePath === 'string' ? m.workspacePath : '',
+      projectId: typeof m.projectId === 'string' ? m.projectId : '',
+    }
+    for (const fn of h.jobsChanged) fn(e)
+  },
   sew_changed: (h, m) => {
     for (const fn of h.sewChanged) fn(m.reason)
   },
@@ -2568,6 +2600,7 @@ export interface AppBus {
   onOpenMobile(fn: OpenMobileHandler): UnsubscribeFn
   onSimChanged(fn: SimChangedHandler): UnsubscribeFn
   onMailChanged(fn: MailChangedHandler): UnsubscribeFn
+  onJobsChanged(fn: JobsChangedHandler): UnsubscribeFn
   onSewChanged(fn: SewChangedHandler): UnsubscribeFn
   onVoiceRoomsChanged(fn: VoiceRoomsChangedHandler): UnsubscribeFn
   onDomainsChanged(fn: DomainsChangedHandler): UnsubscribeFn
@@ -2623,6 +2656,7 @@ export function openAppBus(scope: ServerScope): AppBus {
     onOpenMobile: (fn) => onOpenMobile(scope, fn),
     onSimChanged: (fn) => onSimChanged(scope, fn),
     onMailChanged: (fn) => onMailChanged(scope, fn),
+    onJobsChanged: (fn) => onJobsChanged(scope, fn),
     onSewChanged: (fn) => onSewChanged(scope, fn),
     onVoiceRoomsChanged: (fn) => onVoiceRoomsChanged(scope, fn),
     onDomainsChanged: (fn) => onDomainsChanged(scope, fn),

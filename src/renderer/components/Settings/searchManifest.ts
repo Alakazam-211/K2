@@ -167,6 +167,7 @@ export const SECTION_LABELS: Record<SettingsSection, string> = {
   timer: 'Timer',
   heartbeats: 'Heartbeats',
   'wake-scheduler': 'Heartbeats',
+  jobs: 'Jobs',
   'access-audit': 'Access Audit',
   permissions: 'Accessibility',
   'dictation-lab': 'Dictation Lab (dev)',

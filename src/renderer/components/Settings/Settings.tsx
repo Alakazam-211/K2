@@ -86,6 +86,7 @@ import { AGENT_SKILLS_MANIFEST } from './sections/AgentSkillsSection'
 // stays exported from HeartbeatsSection so searches still find it.
 import { HEARTBEATS_MANIFEST } from './sections/HeartbeatsSection'
 import { WakeSchedulerSection, WAKE_SCHEDULER_MANIFEST } from './sections/WakeSchedulerSection'
+import { JobsSection, JOBS_MANIFEST } from './sections/JobsSection'
 import { PermissionsSection, PERMISSIONS_MANIFEST } from './sections/PermissionsSection'
 import { DictationLabSection, DICTATION_LAB_MANIFEST } from './sections/DictationLabSection'
 import ServerSwitcher from '../TopBar/ServerSwitcher'
@@ -299,6 +300,8 @@ export function settingsNav({
       title: 'Logs',
       items: [
         { id: 'wake-scheduler', label: 'Heartbeats' },
+        // K2 Design (Rosson's placement): Jobs is its own page under Heartbeats.
+        { id: 'jobs', label: 'Jobs', beta: true },
         { id: 'timer', label: 'Timer' },
         { id: 'access-audit', label: 'Access Audit' },
       ],
@@ -428,6 +431,7 @@ export default function Settings(): React.JSX.Element {
       ...PEOPLE_MANIFEST,
       ...USER_TEMPLATES_MANIFEST,
       ...WAKE_SCHEDULER_MANIFEST,
+      ...JOBS_MANIFEST,
       ...(webFeatures.permissions ? PERMISSIONS_MANIFEST : []),
       ...(import.meta.env.DEV ? DICTATION_LAB_MANIFEST : []),
     ],
@@ -900,6 +904,11 @@ export default function Settings(): React.JSX.Element {
         {activeSection === 'wake-scheduler' && (
           <SectionErrorBoundary>
             <WakeSchedulerSection />
+          </SectionErrorBoundary>
+        )}
+        {activeSection === 'jobs' && (
+          <SectionErrorBoundary>
+            <JobsSection />
           </SectionErrorBoundary>
         )}
         {webFeatures.permissions && activeSection === 'permissions' && (

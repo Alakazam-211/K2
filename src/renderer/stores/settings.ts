@@ -113,6 +113,10 @@ export type SettingsSection =
    *  computer's Homes sync and the devices syncing from this server. */
   | 'homes-sync'
   | 'wake-scheduler'
+  /** Settings → Logs → Jobs (Beta, prd-heartbeat-when-v1 + K2 Design's
+   *  jobs-beside-heartbeats): every job on the server. Opened with a
+   *  workspace id, it scrolls to that workspace's jobs. */
+  | 'jobs'
   /** Settings → Logs → Access Audit (GET /cli/users/audit). */
   | 'access-audit'
   | 'permissions'

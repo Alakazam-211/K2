@@ -79,6 +79,7 @@ function hbRow(over: Row): Row {
     name: 'sew-build-drive',
     frequency: 'hourly',
     specJson: JSON.stringify({ frequency: 'hourly', every_seconds: 900 }),
+    scheduleText: 'Every 15m',
     wakeupPath: '.k2/heartbeats/sew-build-drive/WAKEUP.md',
     enabled: true,
     lastFired: null,

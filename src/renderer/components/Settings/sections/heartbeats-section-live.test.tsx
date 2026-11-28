@@ -314,6 +314,8 @@ describe('Settings → Heartbeats shows each schedule zone beside its own time',
     name: 'hb',
     frequency: 'daily',
     specJson: JSON.stringify({ frequency: 'daily', time: '13:00' }),
+    // The daemon's words (k2-core's describer); the table prints them as-is.
+    scheduleText: 'Daily 1 PM',
     wakeupPath: '.k2/heartbeats/hb/WAKEUP.md',
     enabled: true,
     lastFired: null,
@@ -346,7 +348,7 @@ describe('Settings → Heartbeats shows each schedule zone beside its own time',
     expect(zones.sort()).toEqual(['America/Denver', 'server clock (UTC)'])
     for (const z of view.getAllByTestId('heartbeat-zone')) {
       // The schedule button holds the stored wall-clock time and the zone.
-      expect(z.parentElement?.textContent).toBe(`dailyEvery day at 1 PM${z.textContent}`)
+      expect(z.parentElement?.textContent).toBe(`dailyDaily 1 PM${z.textContent}`)
     }
   })
 })

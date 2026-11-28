@@ -116,6 +116,8 @@ interface SystemHeartbeatRow {
   name: string
   frequency: string
   specJson: string
+  /** The daemon's schedule words; older servers leave it out. */
+  scheduleText?: string
   wakeupPath: string
   enabled: boolean
   lastFired: string | null
@@ -180,46 +182,6 @@ function tickerDownMessage(status: SchedulerStatus | null): string | null {
   const stale = status.staleSecs == null || status.staleSecs > 180
   if (!stale) return null
   return `Heartbeats haven’t been checked ${since(status.lastTickAt)}. Update ${PRODUCT_NAME} on this server so it checks them on its own every minute.`
-}
-
-/** Compact one-liner for the heartbeat list row — "Every day at 9 AM",
- *  "Every 5min 1 AM–11 PM", etc. Mirrors HeartbeatsSection's `describeSpec`
- *  but takes raw JSON instead of a typed row so we don't need to import
- *  it here. */
-function describeHeartbeatSpec(specJson: string, frequency: string): string {
-  let spec: Record<string, unknown> = {}
-  try { spec = JSON.parse(specJson) } catch { /* fall through to frequency */ }
-  const fmt12 = (t: unknown): string => {
-    if (typeof t !== 'string' || !t.includes(':')) return ''
-    const [hh, mm] = t.split(':')
-    let h = parseInt(hh, 10); if (isNaN(h)) return t
-    const ap = h >= 12 ? 'PM' : 'AM'
-    if (h === 0) h = 12; else if (h > 12) h -= 12
-    return mm === '00' ? `${h} ${ap}` : `${h}:${mm} ${ap}`
-  }
-  const at = typeof spec.time === 'string' ? ` at ${fmt12(spec.time)}` : ''
-  // Non-hourly firing window (reliability overhaul) — hourly renders
-  // its window inline in its own case below.
-  const win =
-    frequency !== 'hourly' && (typeof spec.start === 'string' || typeof spec.end === 'string')
-      ? ` · window ${fmt12((spec.start as string | undefined) ?? '00:00')}–${fmt12((spec.end as string | undefined) ?? '23:59')}`
-      : ''
-  switch (frequency) {
-    case 'daily': return `Every day${at}${win}`
-    case 'weekly': {
-      const days = (spec.days as string[] | undefined ?? []).map((d) => d.charAt(0).toUpperCase() + d.slice(1))
-      return days.length ? `Every ${days.join(', ')}${at}${win}` : `Weekly${at}${win}`
-    }
-    case 'monthly': return `Day(s) ${(spec.days_of_month as number[] | undefined ?? []).join(', ') || '—'}${at}${win}`
-    case 'yearly': return `${(spec.months as string[] | undefined ?? []).join(', ')} day(s) ${(spec.days_of_month as number[] | undefined ?? []).join(', ') || '—'}${at}${win}`
-    case 'hourly': {
-      const every = (spec.every_seconds as number | undefined) ?? 3600
-      const start = fmt12((spec.start as string | undefined) ?? '00:00')
-      const end = fmt12((spec.end as string | undefined) ?? '23:59')
-      return `Every ${Math.round(every / 60)} min, ${start}–${end}`
-    }
-    default: return frequency
-  }
 }
 
 const CONTENT_WIDTH = 'max-w-[52rem]'
@@ -476,7 +438,7 @@ export function WakeSchedulerSection(): React.JSX.Element {
   useEffect(() => () => Object.values(noteTimers.current).forEach(clearTimeout), [])
 
   // Search over the list (heartbeat-search): kept while the page is open.
-  const scheduleText = useCallback((r: SystemHeartbeatRow) => `${describeHeartbeatSpec(r.specJson, r.frequency)} ${scheduleZoneLabel(r)}`, [])
+  const scheduleText = useCallback((r: SystemHeartbeatRow) => `${r.scheduleText ?? r.frequency} ${scheduleZoneLabel(r)}`, [])
   const search = useHeartbeatSearch(heartbeats, scheduleText, primaryScope)
 
   const noteRow = useCallback((id: string, note: RowNote | null) => {
@@ -659,6 +621,7 @@ export function WakeSchedulerSection(): React.JSX.Element {
       name: r.name,
       frequency: r.frequency,
       specJson: r.specJson,
+      scheduleText: r.scheduleText,
       wakeupPath: r.wakeupPath,
       enabled: r.enabled,
       lastFired: r.lastFired,
@@ -889,7 +852,7 @@ export function WakeSchedulerSection(): React.JSX.Element {
                   </span>
                 </p>
                 <p className={SETTING_ROW_HINT}>
-                  {describeHeartbeatSpec(row.specJson, row.frequency)} {scheduleZoneLabel(row)}
+                  {row.scheduleText ?? row.frequency} {scheduleZoneLabel(row)}
                 </p>
                 {/* Paused by a person, or the next run, read in this page's
                     words and time format; anything else (a wait, a problem)

@@ -73,6 +73,8 @@ function entry(row: Partial<HeartbeatRow>): HeartbeatEntry {
       name: 'hb',
       frequency: 'hourly',
       specJson: JSON.stringify({ frequency: 'hourly', every_seconds: 900 }),
+      // The daemon's words (k2-core's describer); the row prints them as-is.
+      scheduleText: 'Every 15m',
       wakeupPath: '.k2/heartbeats/hb/WAKEUP.md',
       enabled: true,
       lastFired: null,

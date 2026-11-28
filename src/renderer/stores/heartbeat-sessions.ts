@@ -35,6 +35,9 @@ export interface HeartbeatRow {
   name: string
   frequency: string
   specJson: string
+  /** The daemon's schedule words ("Daily 9 AM", "Every 5m", the raw cron),
+   *  one describer in k2-core for every client. Older servers omit it. */
+  scheduleText?: string
   wakeupPath: string
   enabled: boolean
   lastFired: string | null

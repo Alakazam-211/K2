@@ -58,6 +58,7 @@ export function useScrollEdges(): {
  *  that has more past it. */
 export function AccessSheet({
   title,
+  titleClassName,
   intro,
   onClose,
   busy = false,
@@ -67,6 +68,8 @@ export function AccessSheet({
   children,
 }: {
   title: string
+  /** Extra classes for the title (the job sheet's name is in mono). */
+  titleClassName?: string
   intro?: React.ReactNode
   onClose: () => void
   busy?: boolean
@@ -104,7 +107,7 @@ export function AccessSheet({
       >
         {/* The title stays put beside the frame's ×; the body scrolls. */}
         <div className={`flex-shrink-0 px-5 pt-5 pb-3 pr-10 border-b ${edge(body.edges.top)}`} data-testid="dialog-head">
-          <h3 id={titleId} className="type-heading text-[var(--color-text-primary)]">
+          <h3 id={titleId} className={`type-heading text-[var(--color-text-primary)]${titleClassName ? ` ${titleClassName}` : ''}`}>
             {title}
           </h3>
           {intro ? <p className={`${DIALOG_MUTED} mt-1`}>{intro}</p> : null}

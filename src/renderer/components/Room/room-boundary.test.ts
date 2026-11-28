@@ -74,6 +74,7 @@ const ROOM_FILES = [
   'components/FileViewerPane/FileViewerPane.tsx',
   'components/HeartbeatsPanel/HeartbeatEntry.tsx',
   'components/HeartbeatsPanel/HeartbeatsPanel.tsx',
+  'components/JobsPanel/JobsPanel.tsx',
   'components/PaneLayout/PaneGroupView.tsx',
   'components/PaneLayout/PaneLayout.tsx',
   'components/PaneLayout/PaneTabBar.tsx',
@@ -129,6 +130,23 @@ describe('Heartbeat S4: the drawer folder stays room-scoped', () => {
     ])
     const offenders: string[] = []
     for (const f of folder) {
+      const src = read(f)
+      if (/\bprimaryScope\(\)/.test(src)) offenders.push(`${f}: primaryScope()`)
+      if (/(^|[^.\w])serverSupports\(/m.test(src)) offenders.push(`${f}: bare serverSupports(`)
+    }
+    expect(offenders).toEqual([])
+  })
+})
+
+// The drawer's Jobs section (prd-heartbeat-when-v1 §15): like Heartbeats, it
+// reads its jobs and feature checks through the room's scope, and the job
+// sheet it opens takes that scope as a prop.
+describe('Jobs: the drawer folder and the sheet stay room-scoped', () => {
+  it('components/JobsPanel/ and components/Jobs/ have no primaryScope() and no bare serverSupports(', () => {
+    const files = SOURCE_FILES.filter((f) => f.startsWith('components/JobsPanel/') || f.startsWith('components/Jobs/'))
+    expect(files).toEqual(['components/Jobs/JobGlyph.tsx', 'components/Jobs/JobSheet.tsx', 'components/Jobs/useNow.ts', 'components/JobsPanel/JobsPanel.tsx'])
+    const offenders: string[] = []
+    for (const f of files) {
       const src = read(f)
       if (/\bprimaryScope\(\)/.test(src)) offenders.push(`${f}: primaryScope()`)
       if (/(^|[^.\w])serverSupports\(/m.test(src)) offenders.push(`${f}: bare serverSupports(`)

@@ -42,6 +42,9 @@ export interface HeartbeatRow {
   name: string
   frequency: string
   specJson: string
+  /** The daemon's schedule words ("Daily 9 AM", "Every 5m"); older
+   *  servers leave it out. */
+  scheduleText?: string
   wakeupPath: string
   enabled: boolean
   lastFired: string | null
@@ -152,43 +155,6 @@ function parseSpec(json: string): ScheduleSpec {
     return parsed
   } catch {
     return { frequency: 'daily', time: '09:00' }
-  }
-}
-
-/** Convert "HH:MM" 24h → "h:MM AM/PM" 12h for display. Minute '00' is
- *  elided so 9 AM reads clean instead of "9:00 AM". */
-function to12h(t: string | undefined): string {
-  if (!t) return ''
-  const [hh, mm] = t.split(':')
-  let h = parseInt(hh, 10)
-  if (isNaN(h)) return t
-  const ap = h >= 12 ? 'PM' : 'AM'
-  if (h === 0) h = 12
-  else if (h > 12) h -= 12
-  return mm === '00' ? `${h} ${ap}` : `${h}:${mm} ${ap}`
-}
-
-function describeSpec(row: HeartbeatRow): string {
-  const spec = parseSpec(row.specJson)
-  const at = spec.time ? ` at ${to12h(spec.time)}` : ''
-  // Non-hourly window suffix — hourly renders its window inline below.
-  const win =
-    spec.frequency !== 'hourly' && (spec.start || spec.end)
-      ? ` · window ${to12h(spec.start ?? '00:00')}–${to12h(spec.end ?? '23:59')}`
-      : ''
-  switch (spec.frequency) {
-    case 'daily':
-      return `Every day${at}${win}`
-    case 'weekly':
-      return `${(spec.days ?? []).join(', ') || '—'}${at}${win}`
-    case 'monthly':
-      return `Day(s) ${(spec.days_of_month ?? []).join(', ') || '—'}${at}${win}`
-    case 'yearly':
-      return `${(spec.months ?? []).join(', ')} day(s) ${(spec.days_of_month ?? []).join(', ') || '—'}${at}${win}`
-    case 'hourly':
-      return `Every ${Math.round((spec.every_seconds ?? 3600) / 60)}min ${to12h(spec.start ?? '00:00')}–${to12h(spec.end ?? '23:59')}`
-    default:
-      return row.frequency
   }
 }
 
@@ -573,7 +539,7 @@ export function WakeupEditor({ projectPath, agentName, heartbeat, otherHeartbeat
   const otherSummaries = useMemo(() => {
     return otherHeartbeats
       .map((h) => {
-        const sched = `${describeSpec(h)} ${scheduleZoneLabel(h)}`
+        const sched = `${h.scheduleText ?? h.frequency} ${scheduleZoneLabel(h)}`
         return `- \`${h.name}\` (${sched}) — wakeup at \`${h.wakeupPath}\``
       })
       .join('\n')
@@ -1276,7 +1242,7 @@ export function HeartbeatsPanel({
                   title="Click to edit schedule"
                 >
                   <span className="type-section uppercase tracking-wider text-[var(--color-text-muted)] mr-2">{r.frequency}</span>
-                  {describeSpec(r)}
+                  {r.scheduleText ?? r.frequency}
                   {/* 0.46.15: the zone those times are read in, as stored. */}
                   <span className="ml-1.5 text-[var(--color-text-muted)]" data-testid="heartbeat-zone">
                     {scheduleZoneLabel(r)}

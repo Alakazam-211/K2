@@ -2005,31 +2005,36 @@ pub(crate) fn backfill_recovery_at_start(env: &Env) -> bool {
 
 /// The 60 s health cadence (Linux only), plus the boot recovery of an
 /// upgrade or restore the last daemon died in.
+/// What the daemon does for Sew once at its start, before the health loop:
+/// the grant hook follows the install, an upgrade the last daemon left
+/// running is recovered, and (Sew 0.11.7) a speech model step left pending
+/// is tried again at once.
+pub fn boot_pass(env: &Env) -> Value {
+    let hook = grant_hook_boot(env);
+    let mut recovered = false;
+    if store::load().is_some_and(|r| r.status == "upgrading") {
+        if let Ok(l) = begin(env) {
+            let _ = recover_interrupted_upgrade(env);
+            recovered = true;
+            drop(l);
+        }
+    }
+    let model = super::recording::model_retry_tick(env, true);
+    json!({"grantHook": hook, "upgradeRecovered": recovered, "modelStep": model})
+}
+
 pub fn spawn_background() {
     if !super::sew_supported() {
         return;
     }
     let _ = std::thread::Builder::new().name("sew-health".into()).spawn(|| {
         let env = live();
-        let hook = grant_hook_boot(&env);
-        k2_core::log_debug!("[sew] grant hook at boot: {hook}");
-        if let Some(r) = store::load() {
-            if r.status == "upgrading" {
-                if let Ok(l) = begin(&env) {
-                    let _ = recover_interrupted_upgrade(&env);
-                    drop(l);
-                }
-            }
-        }
+        let boot = boot_pass(&env);
+        k2_core::log_debug!("[sew] at start: {boot}");
         // Rosson 2026-10-30: an install from before the vault kept Sew's
         // recovery key gets its `sew-launch-key` once, at start (retried
         // each tick until the vault is open and it succeeds).
         let mut recovery_done = backfill_recovery_at_start(&env);
-        // Sew 0.11.7: a speech model step left pending by the last daemon
-        // is tried again at once.
-        if let Some(m) = super::recording::model_retry_tick(&env, true) {
-            k2_core::log_debug!("[sew] speech model step at start: {m}");
-        }
         // S29 §19: the JWKS check runs until it settles for this process
         // (the daemon port changes only with a restart).
         let mut jwks_done = false;

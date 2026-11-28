@@ -814,8 +814,10 @@ fn a_deferred_model_step_is_retried_at_the_next_start_and_by_the_loop_when_due()
     let (t, _s, _d) = deferred();
     assert_eq!(model_retry_tick(&t.env, false), None, "not due yet");
     assert_eq!(ran(&t, "engine sew recording set-model"), 0);
-    let note = model_retry_tick(&t.env, true).expect("at start: tried at once");
-    assert!(note.contains("speech model is Sew"), "{note}");
+    // The daemon's start pass (what spawn_background runs before its loop).
+    let boot = crate::sew::supervisor::boot_pass(&t.env);
+    let note = boot["modelStep"].as_str().expect("at start: tried at once").to_string();
+    assert!(note.contains("speech model is Sew"), "{boot}");
     assert_eq!((ran(&t, "engine sew recording set-model"), ran(&t, "engine sew recording upgrade")), (1, 1));
     assert_eq!(installed_model_sha(&t), rec::pinned_asr_model().unwrap().sha256);
     assert_eq!(load(&t.env).model_step, None, "done: cleared");

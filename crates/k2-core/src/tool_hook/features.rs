@@ -19,7 +19,12 @@
 //! | [`CHANNEL_MEMBER_ADD_REMOVE`], [`CHANNEL_MEMBERS_CAN_LEAVE`], [`HTTP_TYPING`], [`READ_STATE_UNREAD_COUNT`], [`MEMBER_CHANNELS_LEVEL_ONLY`], [`AGENTS_DM_WITH_BOX_PEOPLE`], [`CALL_CANCEL`] | Sew 0.10.0 (people and channels on Home, HOME1; DM call cancel): read together as [`HomeChatFeatures`] (`tool_hook::sew_home_chat_features()`). Before 0.10.0 each Home path takes its fallback |
 //! | [`FEED_HEAD`], [`PERSON_CHANNEL_NOTIFY`], [`FEED_ALL_MESSAGES`] | Home chat pushes: read together as [`HomePushFeatures`] (`tool_hook::sew_home_push_features()`). Sew 0.10.6 has the first two; 0.11.0 adds the third |
 //!
-//! The pin, Sew 0.11.5, reports fifty-three flags ([`SEW_0_11_5_REPORTED`]):
+//! The pin, Sew 0.11.7, reports exactly 0.11.5's fifty-three flags
+//! ([`SEW_0_11_5_REPORTED`]): its published x86_64 release binary's `sew
+//! version --json` (binary sha256 4775b595…e2b8, git c7fcecb9, run on a
+//! compute node) lists the same set, and the same schema (max 1100101, min
+//! 30001, 83 migrations). (0.11.6 was never K2's pin.)
+//! Sew 0.11.5 reports fifty-three flags ([`SEW_0_11_5_REPORTED`]):
 //! its published x86_64 release binary's `sew version --json` (binary sha256
 //! d147b708…a61d, git 52f53768, run on a compute node) lists 0.11.4's
 //! fifty-one plus `feed_attachment_info` and `message_get`. Both are off in
@@ -260,7 +265,8 @@ pub const SEW_0_11_3_REPORTED: [&str; 51] = [
     "voice_started_feed", "voice_video_cap",
 ];
 
-/// The pin's flags: Sew 0.11.5's exactly as its published x86_64 release
+/// The pin's flags (Sew 0.11.7, whose release binary reports the same
+/// fifty-three): Sew 0.11.5's exactly as its published x86_64 release
 /// binary reports them (`sew version --json`, binary sha256 d147b708…a61d,
 /// git 52f53768, run on a compute node 2026-11-25; fifty-three), sorted.
 /// 0.11.3's (and 0.11.4's) fifty-one plus `feed_attachment_info` and
@@ -871,7 +877,8 @@ mod tests {
         assert_eq!(HomePushFeatures::from_flags(&SEW_0_11_3_REPORTED), all);
     }
 
-    /// The pin, Sew 0.11.5, as its published release binary reports its
+    /// Sew 0.11.5 (and the pin, 0.11.7, which reports the same fifty-three),
+    /// as 0.11.5's published release binary reports its
     /// flags ([`SEW_0_11_5_REPORTED`]): fifty-three, 0.11.3's (and 0.11.4's)
     /// fifty-one plus `feed_attachment_info` and `message_get`. K2 gates on
     /// neither: every gate reads as it did on 0.11.4, and the two new names

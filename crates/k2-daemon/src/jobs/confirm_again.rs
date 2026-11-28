@@ -122,7 +122,8 @@ pub fn how(job_name: &str, h: &Held) -> String {
     if matches!(h.delivery.as_str(), "env" | "file") {
         s.push_str(&format!(" --as {}", h.delivery));
     }
-    if let Some(n) = &h.env_name {
+    // Only a name the share chose (not the secret's own default).
+    if let Some(n) = h.env_name.as_ref().filter(|n| **n != k2_vault::delivery::default_env_name(&h.secret)) {
         s.push_str(&format!(" --env-name {n}"));
     }
     if let Some(n) = &h.file_name {

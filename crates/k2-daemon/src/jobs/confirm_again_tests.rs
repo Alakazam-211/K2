@@ -162,6 +162,8 @@ fn an_agent_may_share_back_only_its_own_secret_it_can_still_read() {
     let agent_actor = me().actor;
     let mut own = PutRequest::new(Namespace::User, Scope::session(sid.clone()), "OWN_KEY", Kind::Password);
     own.default_delivery = Some(Delivery::Env);
+    // A session's secret carries an expiry.
+    own.expires_at = Some((chrono::Utc::now() + chrono::Duration::days(1)).to_rfc3339());
     v.put(own, SecretBytes::from_slice(b"k2test-own-key-5d1e7a"), &agent_actor).expect("the agent's own secret");
     let mut wsk = PutRequest::new(Namespace::User, Scope::workspace(ws.clone()), "WS_KEY", Kind::Password);
     wsk.default_delivery = Some(Delivery::Env);

@@ -635,7 +635,10 @@ fn recording_change(p: &mut Py, v: &Value, verb: &str) -> R<()> {
     let busy = format!("installing ({CLI_NAME} hostchat recording status)");
     match verb {
         "recording-install" => {
-            p.line_s("recorder", if installing(106)? { &busy } else { "installed" });
+            p.line_s(
+                "recorder",
+                if installing(106)? { &busy } else { "installed" },
+            );
             let on = if t(&g(v, "enabled", 107)?) {
                 "on"
             } else {

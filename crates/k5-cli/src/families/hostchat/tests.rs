@@ -339,26 +339,41 @@ fn speech_model_in_status() {
         format!("{head}recording:       on (recorder 0.9.0)\nspeech model:    update pending, retried: a recording is live\n")
     );
     assert_eq!(
-        out("status", r#"{"state":"x","recording":{"modelStep":{"state":"failed","reason":"bytes are not the pin"}}}"#),
+        out(
+            "status",
+            r#"{"state":"x","recording":{"modelStep":{"state":"failed","reason":"bytes are not the pin"}}}"#
+        ),
         format!("{head}speech model:    update failed, not retried: bytes are not the pin\n")
     );
     // No reason: `%s` of None.
     assert_eq!(
-        out("status", r#"{"state":"x","recording":{"modelStep":{"state":"pending"}}}"#),
+        out(
+            "status",
+            r#"{"state":"x","recording":{"modelStep":{"state":"pending"}}}"#
+        ),
         format!("{head}speech model:    update pending, retried: None\n")
     );
     // Any state but "pending" reads as failed; the reason as `%s` prints it.
     assert_eq!(
-        out("status", r#"{"state":"x","recording":{"modelStep":{"state":"done","reason":3}}}"#),
+        out(
+            "status",
+            r#"{"state":"x","recording":{"modelStep":{"state":"done","reason":3}}}"#
+        ),
         format!("{head}speech model:    update failed, not retried: 3\n")
     );
     // No step, or one with no state: no line.
     assert_eq!(
-        out("status", r#"{"state":"x","recording":{"installed":true,"enabled":false}}"#),
+        out(
+            "status",
+            r#"{"state":"x","recording":{"installed":true,"enabled":false}}"#
+        ),
         format!("{head}recording:       off, recorder kept (recorder ?)\n")
     );
     assert_eq!(
-        out("status", r#"{"state":"x","recording":{"modelStep":{"state":""}}}"#),
+        out(
+            "status",
+            r#"{"state":"x","recording":{"modelStep":{"state":""}}}"#
+        ),
         head
     );
     // A step that isn't a dict raises at `if ms.get("state"):`.
@@ -368,7 +383,10 @@ fn speech_model_in_status() {
             raise_of("status", &body),
             (
                 head.to_string(),
-                tb_at(65, &format!("AttributeError: '{ty}' object has no attribute 'get'"))
+                tb_at(
+                    65,
+                    &format!("AttributeError: '{ty}' object has no attribute 'get'")
+                )
             )
         );
     }
@@ -406,7 +424,10 @@ fn speech_model_in_recording_status() {
         )
     );
     assert_eq!(
-        raise_of("recording-status", r#"{"model":"m1","modelStep":{},"ready":5}"#),
+        raise_of(
+            "recording-status",
+            r#"{"model":"m1","modelStep":{},"ready":5}"#
+        ),
         (
             format!("recording:       not installed\nmodel:           m1\n{flags}"),
             tb_at(102, "AttributeError: 'int' object has no attribute 'get'")

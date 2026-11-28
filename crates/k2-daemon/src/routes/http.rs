@@ -2704,6 +2704,11 @@ mod tests {
 
     #[test]
     fn cookie_origin_gate_allows_the_daemons_own_origins() {
+        // Brand k2's hosts, spelled out; every brand's own zones are
+        // brand_rule_the_web_client_origin_is_the_brand_s_own_app_zone's.
+        if k2_core::brand::BRAND_ID != "k2" {
+            return;
+        }
         let cases: &[(&str, &str, &str)] = &[
             // (Host + extra headers, Origin, want)
             // Hosted web client through the edge Worker.
@@ -3687,6 +3692,10 @@ mod tests {
 
     #[test]
     fn browser_shaped_requests_are_recognised_for_the_mint_route() {
+        // Brand k2's hosts, spelled out (the edge is its app.k2.dev).
+        if k2_core::brand::BRAND_ID != "k2" {
+            return;
+        }
         let req = |extra: &str| format!("POST /cli/auth/device/pair-code HTTP/1.1\r\nHost: rosson.k2.dev\r\n{extra}\r\n");
         // Not a browser: CLI / desktop / Companion native HTTP, Tauri webviews.
         assert!(!request_is_browser_shaped(&req("")));

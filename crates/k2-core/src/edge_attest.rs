@@ -747,9 +747,17 @@ mod tests {
         }
         crate::tunnel::test_support::with_temp_home(|| {
             let keys = trusted_keys();
-            assert_eq!(keys.len(), BAKED_KEYS.len());
-            assert!(keys.contains_key("k2-edge-app-2026-09"));
+            // This brand's baked set: the dashboard's keys and its own edge
+            // keys (brand k2: BAKED_KEYS exactly).
+            assert_eq!(keys.len(), brand_baked_keys().len());
+            for (kid, _) in brand_baked_keys() {
+                assert!(keys.contains_key(kid), "{kid}");
+            }
             assert!(keys.contains_key("k2-edge-dash-2026-09"));
+            if crate::brand::BRAND_ID == "k2" {
+                assert_eq!(keys.len(), BAKED_KEYS.len());
+                assert!(keys.contains_key("k2-edge-app-2026-09"));
+            }
         });
     }
 
@@ -1027,6 +1035,11 @@ mod tests {
 
     #[test]
     fn override_file_extends_and_replaces_but_malformed_is_ignored() {
+        // Pinned to brand k2's baked app kid (it replaces it); another
+        // brand's trust set is brand_rule_the_edge_trust_set_is_the_brand_s_own_edge's.
+        if crate::brand::BRAND_ID != "k2" {
+            return;
+        }
         crate::tunnel::test_support::with_temp_home(|| {
             // Malformed file → baked set intact.
             let path = override_path();

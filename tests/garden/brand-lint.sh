@@ -277,6 +277,18 @@ for c in 'service_role|{"iss":"example","role":"service_role","iat":1}|anonrole'
     fi
     ok
 done
+# Both readers take brand/k2's real key: the lint's role check (above, brand/k2
+# lints clean) and here directly, as crates/k2-brand's an_anon_key_must_carry
+# _the_anon_role does for the reader.
+python3 - "$HERE/scripts/brand/lint.py" "$HERE/brand/k2" <<'PY' || die "the lint's role check refuses brand/k2's real key"
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location("lint", sys.argv[1])
+lint = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(lint)
+key = lint.read_doc(sys.argv[2])["control"]["account_db_anon_key"]
+sys.exit(0 if lint.has_anon_role(key) else 1)
+PY
+ok
 # A finding names the field and says what shape it wants.
 brand f-why q8 q8 "Initech Hub"
 set_field "$T/f-why/brand.toml" links site '"http://example.invalid"'
@@ -584,9 +596,12 @@ grep -v '^_K2_SUPABASE_URL=' "$HERE/cli/src/connect-account.sh" > "$R2/cli/src/c
 rlint "$R2/brand/k2"
 [ "$rc" = 1 ] && [[ "$out" == *"the check of our [control] against the bash CLI did not run"* ]] || die "no bash account server copy: $out"; ok
 cp "$HERE/cli/src/connect-account.sh" "$R2/cli/src/connect-account.sh"
-# brand/k2's anon key is the bash CLI's.
-sed -i.bak 's#^account_db_anon_key = .*#account_db_anon_key = "aaa.bbb.ccc"#' "$R2/brand/k2/brand.toml" && rm -f "$R2/brand/k2/brand.toml.bak"
-grep -q '^account_db_anon_key = "aaa.bbb.ccc"$' "$R2/brand/k2/brand.toml" || die "the anon key edit did not apply"
+# brand/k2's anon key is the bash CLI's: another key, one that does carry
+# the anon role (so the role rule has nothing to say), is refused as off
+# the bash copy.
+other_key="$(tok '{"iss":"example","role":"anon"}')"
+sed -i.bak "s#^account_db_anon_key = .*#account_db_anon_key = \"$other_key\"#" "$R2/brand/k2/brand.toml" && rm -f "$R2/brand/k2/brand.toml.bak"
+grep -qF "account_db_anon_key = \"$other_key\"" "$R2/brand/k2/brand.toml" || die "the anon key edit did not apply"
 rlint "$R2/brand/k2"
 [ "$rc" = 1 ] && [[ "$out" == *"field control.account_db_anon_key: bash: is not the bash CLI's anon key ($dbwhere2)"* ]] \
     || die "brand/k2's anon key off the bash copy: $out"; ok

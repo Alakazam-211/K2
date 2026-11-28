@@ -33,6 +33,8 @@ import { HeartbeatStatusLine } from '@/components/common/HeartbeatStatusLine'
 import { useHeartbeatDueRefetch } from '@/hooks/useHeartbeatDueRefetch'
 import { DialogCloseButton, Toggle, Tag, useDialogCancel } from '@/components/ui'
 import { PRODUCT_NAME } from '@/lib/brand'
+import { isMissing, whenOf } from '@/lib/heartbeat-when'
+import { WakeWhenLines } from '@/components/HeartbeatsPanel/WakeWhenLines'
 
 // ── Types mirroring the backend agent_heartbeats table ────────────────
 
@@ -86,6 +88,9 @@ export interface HeartbeatRow {
   // `server clock (UTC)`. Older daemons omit one or both.
   tz?: string | null
   zoneLabel?: string | null
+  /** A wake-when heartbeat's check (`frequency: "when"`), read through
+   *  `whenOf`: it has no clock, so no clock editor and no zone. */
+  when?: unknown
 }
 
 /** Frequencies the daemon accepts (HB34). Anything else is refused. */
@@ -1153,6 +1158,7 @@ export function HeartbeatsPanel({
             .sort((a, b) => Number(b.enabled) - Number(a.enabled))
             .map((r) => {
             const isRenaming = renamingId === r.id
+            const when = whenOf(r)
             return (
               <div
                 key={r.id}
@@ -1198,12 +1204,16 @@ export function HeartbeatsPanel({
                   {/* Heartbeat S4 (HB27/HB31): next fire or the daemon's
                       wait / disabled reason, through the one formatter
                       the drawer uses. */}
-                  <HeartbeatStatusLine
-                    row={r}
-                    nextFire={nextFire}
-                    nextPrefix="Next: "
-                    className="type-hint truncate"
-                  />
+                  {/* A wake-when row's own line (under its schedule) speaks
+                      for it while it's on. */}
+                  {!(when && (r.enabled || isMissing(when))) && (
+                    <HeartbeatStatusLine
+                      row={r}
+                      nextFire={nextFire}
+                      nextPrefix="Next: "
+                      className="type-hint truncate"
+                    />
+                  )}
                   {/* Delivery drop-down (replaces the 0.37.8 checkbox) —
                       pinned chat / own session / a trained saved
                       session — plus an open-target button that jumps to
@@ -1235,7 +1245,21 @@ export function HeartbeatsPanel({
                   </div>
                 </div>
 
-                {/* Col 2 — schedule (click to edit) */}
+                {/* Col 2 — schedule (click to edit). A wake-when row has no
+                    clock: its check's schedule, then the When line and the
+                    check's status. */}
+                {when ? (
+                  <div className="min-w-0 self-start text-[var(--color-text-secondary)]" data-heartbeat-when-schedule="">
+                    {!isMissing(when) && <span>{when.scheduleText}</span>}
+                    <WakeWhenLines
+                      when={when}
+                      heartbeat={r.name}
+                      enabled={r.enabled}
+                      size="settings"
+                      onEditInstructions={onConfigureWakeup ? () => onConfigureWakeup(r) : undefined}
+                    />
+                  </div>
+                ) : (
                 <button
                   onClick={() => setEditing(r)}
                   className="text-left text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] cursor-pointer no-drag truncate"
@@ -1248,6 +1272,7 @@ export function HeartbeatsPanel({
                     {scheduleZoneLabel(r)}
                   </span>
                 </button>
+                )}
 
                 {/* Col 3 — Configure Wakeup button. Hands the row to the
                     parent (ProjectDetail), which renders the WakeupEditor

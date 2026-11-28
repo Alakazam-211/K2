@@ -352,3 +352,83 @@ describe('Settings → Heartbeats shows each schedule zone beside its own time',
     }
   })
 })
+
+// ── A wake-when heartbeat in the workspace's Heartbeats tab ───────────
+// It has no clock: its schedule is the check's ("Checks every 5m"), with the
+// When line under it and the check's own status line. The clock editor and
+// the raw frequency ("when") never show for it.
+
+describe('Settings → Workspaces → Heartbeats: a wake-when row reads as one', () => {
+  const when = {
+    command: './scripts/new-mail.sh',
+    kind: 'file',
+    job: 'new-mail.when',
+    jobId: 'j1',
+    schedule: 'every 5m',
+    scheduleText: 'Checks every 5m',
+    timeoutSecs: 60,
+    cwd: '',
+    cooldownSecs: 600,
+    failAfter: 3,
+    nextCheckAt: null as string | null,
+    running: null,
+    lastCheck: { at: new Date(Date.now() - 2 * 60_000 - 5_000).toISOString(), result: 'nothing', exitCode: 1, durationMs: 400, runId: 'r9' },
+    lastFoundAt: null,
+    lastWokeAt: null,
+    cooldownUntil: null,
+    held: null,
+    failures: 0,
+    failingSince: null,
+    allJobsPaused: false,
+    grants: [],
+    stateFile: '',
+    status: '',
+  }
+  const row = (over: Record<string, unknown>): Record<string, unknown> => ({
+    id: 'hb-w',
+    projectId: 'p',
+    name: 'new-mail',
+    frequency: 'when',
+    specJson: '{}',
+    // What the daemon's clock describer says for a row with no clock.
+    scheduleText: 'When',
+    wakeupPath: '.k2/heartbeats/new-mail/WAKEUP.md',
+    enabled: true,
+    lastFired: null,
+    createdAt: 0,
+    useWorkspaceSession: true,
+    lastSessionId: null,
+    consecutiveFailures: 0,
+    nextRetryAt: null,
+    disabledReason: null,
+    scheduleError: null,
+    waitReason: 'waiting_for_check',
+    nextFireAt: null,
+    zoneLabel: 'server clock (UTC)',
+    when,
+    ...over,
+  })
+
+  it('shows the check’s schedule and the When line, not a clock', async () => {
+    gets.bodies['heartbeat/list'] = [row({})]
+    const view = render(<HeartbeatsPanel projectPath="/ws/proj" agentName="claude" />)
+    await waitFor(() => expect(view.getByText('Checks every 5m')).toBeTruthy())
+    const schedule = view.getByText('Checks every 5m')
+    expect(schedule.closest('button'), 'no clock editor for a row with no clock').toBeNull()
+    expect(view.queryByTitle('Click to edit schedule')).toBeNull()
+    expect(view.queryByTestId('heartbeat-zone')).toBeNull()
+    expect(view.container.textContent).not.toMatch(/whenWhen/i)
+    expect(view.container.querySelector('[data-heartbeat-when]')?.textContent).toBe('When ./scripts/new-mail.sh finds something')
+    expect(view.container.querySelector('[data-heartbeat-when-status]')?.textContent).toBe('Checked 2m ago: nothing new')
+    // The check's line speaks for it: no "waits for its check" warning.
+    expect(view.container.querySelector('[data-heartbeat-status="waiting"]')).toBeNull()
+  })
+
+  it('a check job that’s gone says so', async () => {
+    gets.bodies['heartbeat/list'] = [row({ when: { missing: true }, waitReason: 'schedule_error', waitDetail: 'its check job (new-mail.when) is missing' })]
+    const view = render(<HeartbeatsPanel projectPath="/ws/proj" agentName="claude" />)
+    await waitFor(() => expect(view.container.querySelector('[data-heartbeat-when-status="warn"]')).not.toBeNull())
+    expect(view.container.querySelector('[data-heartbeat-when-status]')?.textContent).toBe('Its check job (new-mail.when) is missing.')
+    expect(view.queryByTitle('Click to edit schedule')).toBeNull()
+  })
+})

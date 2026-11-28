@@ -704,7 +704,7 @@ fn install_reconfigure_runs_sews_installer_over_the_install_without_a_key() {
     let calls = sew_calls(&t);
     assert_eq!(calls.len(), 1);
     let json_path = t.p(SEW_STAGE_INSTALL_JSON).display().to_string();
-    assert_eq!(calls[0].0, vec!["install", "--reconfigure", "--config-json", json_path.as_str(), "--json"]);
+    assert_eq!(calls[0].0, vec!["install", "--reconfigure", "--config-json", json_path.as_str(), "--i-am-k2", "--json"], "--i-am-k2: Sew guards install --reconfigure");
     assert_eq!(calls[0].1, None, "no key on stdin: the install keeps its keys");
     assert!(!t.p(SEW_STAGE_INSTALL_JSON).exists(), "the transient config is removed");
     // Bad input refuses before anything runs; a key is an unknown field.
@@ -2628,7 +2628,11 @@ fn an_upgrade_across_a_units_change_reconfigures_once_with_the_new_binary_first(
     // 0.0.1 -> 0.0.2 crosses 0.0.2's units change.
     let (v, calls, staged) = run(&["0.0.2"], 0);
     assert_eq!(calls.len(), 2, "{calls:?}");
-    assert_eq!(calls[0], (staged.clone(), vec!["install".to_string(), "--reconfigure".into(), "--json".into()]), "the new binary, first, no --restart");
+    assert_eq!(
+        calls[0],
+        (staged.clone(), vec!["install".to_string(), "--reconfigure".into(), "--i-am-k2".into(), "--json".into()]),
+        "the new binary, first, no --restart, as K2 (Sew guards install --reconfigure)"
+    );
     assert_eq!((calls[1].0.as_str(), calls[1].1[0].as_str()), (SEW_BIN, "upgrade"), "then the installed sew's upgrade");
     assert_eq!(calls.iter().filter(|(_, a)| a.iter().any(|x| x == "--reconfigure")).count(), 1, "exactly once");
     assert_eq!(v["unitsReconfigured"]["sewExit"], 0, "{v}");

@@ -1009,7 +1009,11 @@ fn install_reconfigure(ctx: &Ctx, stdin: &[u8], who: &Caller) -> HResult<J> {
         return Err(Fail::state(format!("reconfigure refused: Sew {v} is installed, the pin is {}", pinned().version)));
     }
     let path = put_json(ctx, SEW_STAGE_INSTALL_JSON, &req.sew_inputs(uid))?;
-    let res = run_sew(ctx, &["install", "--reconfigure", "--config-json", &path], None);
+    // `--i-am-k2` (Sew's guard, Sew 0.5.1 on): `install --reconfigure` is a
+    // guarded verb, refused (exit 3 `k2_managed`) on a box whose sew.toml
+    // carries the K2-managed marker unless K2's helper says it is K2. Sew's
+    // other core verbs keep K2's rule (no flag) where Sew doesn't require it.
+    let res = run_sew(ctx, &["install", "--reconfigure", "--config-json", &path, rec::I_AM_K2], None);
     let _ = remove_file(ctx, SEW_STAGE_INSTALL_JSON);
     res
 }
@@ -1207,7 +1211,7 @@ fn upgrade(ctx: &Ctx, accept: Option<&str>) -> HResult<J> {
     // the old units, which the new binary runs under too: reported, and the
     // upgrade goes on.
     let units = from.is_some_and(|f| units_change(f, pinned().version));
-    let reconf = units.then(|| match run_sew_bin(ctx, &staged_bin, &["install", "--reconfigure"], None) {
+    let reconf = units.then(|| match run_sew_bin(ctx, &staged_bin, &["install", "--reconfigure", rec::I_AM_K2], None) {
         Ok(v) => v,
         Err(f) => json!({"sewExit": J::Null, "reason": f.msg}),
     });

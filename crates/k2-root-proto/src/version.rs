@@ -231,6 +231,11 @@
 //!   `unitsReconfigured`. Under `namespaces.sewunitsreconf`,
 //!   [`SEW_UNITS_RECONF_MIN_PROTOCOL`] (a 19 helper upgrades without it and
 //!   the daemon says the new units wait for `hostchat reconfigure`).
+//!   Both of the helper's `sew install --reconfigure` runs (this one and
+//!   `engine sew install reconfigure`, protocol 11) pass `--i-am-k2`: Sew
+//!   guards `install --reconfigure` and refuses it (exit 3 `k2_managed`) on a
+//!   box whose sew.toml carries the K2-managed marker without it. The
+//!   requests and answers are unchanged.
 //!   Each feature of 20 is gated on its own flag, never the number alone.
 //!   Never 21 before 20 ships.
 //!

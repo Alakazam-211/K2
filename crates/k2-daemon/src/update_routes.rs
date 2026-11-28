@@ -46,6 +46,7 @@ use sha2::{Digest, Sha256};
 use crate::cli_response::CliResponse;
 use k2_core::brand::PRODUCT_NAME;
 use k2_core::product_name;
+mod helper_first;
 
 // The update keys live in `k2_release_keys::UPDATER_KEYS` (SS4): U2 and
 // the offline backup U3. The daemon never trusts the retired key U1, and
@@ -1336,11 +1337,8 @@ fn run_download_stage(job_id: &str, artifact: &Artifact, version: &str) {
         use std::os::unix::fs::PermissionsExt;
         let _ = std::fs::set_permissions(&staged, std::fs::Permissions::from_mode(0o755));
     }
-    // 0.46.19 (helper first): on a server with a hosted-claim marker the
-    // root helper is brought to the target version BEFORE the job can be
-    // applied; if it can't be, the job fails here and the daemon is never
-    // swapped. No marker: nothing is done.
-    if let Err(e) = crate::root_helper::heal::before_daemon_update_live(version) {
+    // Helper first on a marked box (update_routes/helper_first.rs).
+    if let Err(e) = helper_first::before_stage(version) {
         return fail_job(job_id, e);
     }
     update_job(job_id, |j| {
@@ -1426,6 +1424,7 @@ pub fn prepare_apply(job_id: &str) -> Result<ApplyPlan, CliResponse> {
     if !job.version_override {
         rollback_guard(&job.target_version, current_version(), false, false, false)?;
     }
+    helper_first::at_apply(&job.target_version)?;
     let running_path = std::env::current_exe()
         .map_err(|e| CliResponse::internal_error(format!("resolve current_exe: {e}")))?;
     Ok(ApplyPlan {
@@ -1476,25 +1475,6 @@ pub fn handle_apply(
         Ok(p) => p,
         Err(resp) => return resp,
     };
-
-    // 0.46.19 (helper first): on a server with a hosted-claim marker the
-    // helper the job brought to the target must still be there at the swap.
-    if cfg!(target_os = "linux") && crate::first_owner_claim::marker_present() {
-        crate::root_helper::invalidate();
-        let st = crate::root_helper::state();
-        if !crate::root_helper::heal::helper_at_least(&st, &plan.target_version) {
-            let why = format!("it is v{} now", st.version.as_deref().unwrap_or("?"));
-            return CliResponse {
-                status: "409 Conflict",
-                content_type: "application/json",
-                body: serde_json::json!({
-                    "error": crate::root_helper::heal::helper_first_refusal(&plan.target_version, &why),
-                    "code": "root_helper_first",
-                })
-                .to_string(),
-            };
-        }
-    }
 
     // ── TEST SEAM ──────────────────────────────────────────────────────
     // `None` ⇒ harness: assert the happy path (200 + would-apply) WITHOUT

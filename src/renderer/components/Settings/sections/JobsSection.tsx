@@ -27,12 +27,17 @@ export const JOBS_MANIFEST: SettingEntry[] = [
     section: 'jobs',
     label: 'Jobs',
     description: 'Every job on this server: pause or resume them, and see why one didn’t run',
-    keywords: ['job', 'jobs', 'cron', 'schedule', 'script', 'pause all', 'runs', 'logs'],
+    keywords: ['job', 'jobs', 'cron', 'schedule', 'script', 'pause all', 'runs', 'logs', 'secrets', 'vault'],
   },
 ]
 
 export const JOBS_PAGE_HINT =
   'Jobs run a script on a schedule, without an agent. Here you see every job on this server, pause or resume them, and find out why one didn’t run.'
+
+/** Steward + K2 Design (0.46.19): "Your jobs" group's hint, for everyone.
+ *  K2 hides only the vault's values; a secret typed into a command line is
+ *  shown as typed, to Members too. */
+export const JOBS_SECRETS_HINT = 'Members can see every job’s command and logs, so keep secrets in the vault.'
 
 const CONTENT_WIDTH = 'max-w-[52rem]'
 /** Recent runs shows at most this many. */
@@ -169,7 +174,7 @@ export function JobsSection(): React.JSX.Element {
     )
 
   const listGroup = (
-    <SettingsGroup card title="Your jobs" action={pauseAction} state={listState} testId="jobs-list">
+    <SettingsGroup card title="Your jobs" hint={JOBS_SECRETS_HINT} action={pauseAction} state={listState} testId="jobs-list">
       {paused && (
         <div className="px-4 py-3">
           <Callout tone="warn" data-jobs-paused="" className="space-y-1.5">

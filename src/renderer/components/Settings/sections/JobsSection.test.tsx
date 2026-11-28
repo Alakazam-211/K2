@@ -63,9 +63,12 @@ vi.mock('@/stores/settings', () => {
   return { useSettingsStore: Object.assign((sel: (s: unknown) => unknown) => sel(state()), { getState: state }) }
 })
 
-import { JobsSection } from './JobsSection'
+import { JOBS_MANIFEST, JobsSection } from './JobsSection'
+import { searchManifest } from '../searchManifest'
 import { resetJobsStoresForTests } from '@/stores/jobs'
 import { PRODUCT_NAME, CLI_NAME } from '@/lib/brand'
+
+const SECRETS_LINE = 'Members can see every job’s command and logs, so keep secrets in the vault.'
 
 const iso = (msAgo: number): string => new Date(Date.now() - msAgo).toISOString()
 
@@ -169,6 +172,8 @@ describe('Settings → Logs → Jobs', () => {
     const view = render(<JobsSection />)
     await waitFor(() => expect(view.container.querySelectorAll('[data-job-row]').length).toBe(3))
     expect(daemon.calls.find(([, r]) => r === 'jobs/list')?.[2]).toEqual({ all: 1, runs: 20 })
+    // Steward + K2 Design (0.46.19): "Your jobs" says to keep secrets in the vault.
+    expect(within(view.getByTestId('jobs-list')).getByText(SECRETS_LINE)).toBeTruthy()
     const groups = [...view.container.querySelectorAll<HTMLElement>('[data-jobs-workspace]')]
     expect(groups.map((g) => g.getAttribute('data-jobs-workspace'))).toEqual(['p-ops', 'p-web'])
     expect(groups[1].textContent).toContain('web-app2 jobs')
@@ -232,6 +237,8 @@ describe('Settings → Logs → Jobs', () => {
     expect(view.queryByRole('switch')).toBeNull()
     expect(view.queryByLabelText(/More for/)).toBeNull()
     expect(view.container.querySelector('[data-job-row="collect-ovh"]')?.textContent).toContain('Ran 2m ago')
+    // Steward + K2 Design (0.46.19): Members see the same vault line.
+    expect(within(view.getByTestId('jobs-list')).getByText(SECRETS_LINE)).toBeTruthy()
   })
 
   it('a server without jobs-ui-v1 says it can’t list them yet, and is asked nothing', async () => {
@@ -270,5 +277,13 @@ describe('Settings → Logs → Jobs', () => {
     const off = within(view.container.querySelector('[data-job-row="weekly-export"]') as HTMLElement).getByText('Run now') as HTMLButtonElement
     expect(off.disabled).toBe(true)
     expect(off.title).toBe('This job is paused, so it can’t run now. Turn it on first.')
+  })
+})
+
+describe('Settings search finds the Jobs page', () => {
+  // K2 Design (0.46.19): "secrets" and "vault" lead to the page that says
+  // to keep them in the vault.
+  it.each(['secrets', 'vault'])('%s', (word) => {
+    expect(searchManifest(JOBS_MANIFEST, word).map((e) => e.id)).toEqual(['jobs.list'])
   })
 })

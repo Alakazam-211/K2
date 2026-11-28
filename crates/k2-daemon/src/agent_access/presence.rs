@@ -13,6 +13,10 @@
 //! The desktop-only set ([`super::desktop_only`]) is never loosened from a
 //! phone or a permission card, only at the desktop with a confirm.
 //!
+//! A person's hire or setup step (a template hire, `/v1/w`, the first-run
+//! Kessel setup) turns each switch on with its own confirm from the request
+//! (`super::hire_gate`); without it the agent is made with the switch off.
+//!
 //! The values are read once, typed ([`Value`]), before the gate: a value
 //! that is not exactly on or off for its switch is refused, so no other
 //! spelling can turn a switch on behind the check.
@@ -52,6 +56,11 @@ pub const DOORS: &[&str] = &[
     "/cli/agents-create-connections",
     "/cli/mail-manage",
     "/cli/mail/config/set",
+    // A person's hire or setup step (`hire_gate`): without its confirms the
+    // agent is made with the switch off.
+    crate::hire_routes::CLI_HIRE,
+    "/v1/w",
+    "/cli/first-run/kessel",
     // Permission cards (`permission::actions::switches`) and the signed
     // approval (`agent_access::answer`) call it in place.
 ];
@@ -86,7 +95,7 @@ impl Credential {
     }
 
     /// The vault's stamp for a person's confirm.
-    fn stamp(&self) -> Option<String> {
+    pub(super) fn stamp(&self) -> Option<String> {
         match self {
             Credential::OwnerToken => Some("owner".into()),
             Credential::Login { username } => Some(format!("connect:{username}")),
@@ -116,7 +125,7 @@ impl Loosening {
         }
     }
 
-    fn on(&self) -> bool {
+    pub(super) fn on(&self) -> bool {
         self.toggle != "fence"
     }
 }
@@ -241,9 +250,6 @@ pub(crate) fn always_gate(toggle: Option<&str>, workspace_id: &str, who: &Answer
 /// An in-process write of a switch (`access_entry`): a loosening in `body`
 /// must be one the gate passed on this thread.
 pub(crate) fn writer_check(body: &Json) -> Result<(), CliResponse> {
-    if in_person_setup() {
-        return Ok(());
-    }
     let Some(ws) = body.get("workspace").and_then(Json::as_str).and_then(crate::sidecar_routes::workspace_by_token) else {
         return Ok(());
     };
@@ -255,31 +261,11 @@ pub(crate) fn writer_check(body: &Json) -> Result<(), CliResponse> {
     Ok(())
 }
 
-thread_local! {
-    /// A person's own setup step is running on this thread (a template hire
-    /// they asked for, the server agent's starter set at setup): it grants
-    /// the switches the person picked in that step.
-    static PERSON_SETUP: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-}
-
-/// Run a person's setup step (`hire_permissions`, `first_run_grants`): the
-/// owner token or a person's own login, never a phone or a passport, and
-/// never the desktop-only set, may grant inside `f`.
-pub(crate) fn with_person_setup<T>(f: impl FnOnce() -> T) -> T {
-    let before = PERSON_SETUP.with(|c| c.replace(true));
-    let out = f();
-    PERSON_SETUP.with(|c| c.set(before));
-    out
-}
-
-fn in_person_setup() -> bool {
-    PERSON_SETUP.with(|c| c.get())
-}
-
 fn gate(cred: &Credential, act: &Loosening, proof: Proof<'_>) -> Result<String, CliResponse> {
     let from_card = matches!(proof, Proof::Card { .. });
-    if in_person_setup() && matches!(cred, Credential::OwnerToken | Credential::Login { .. }) && !super::desktop_only(&act.toggle, act.on()) {
-        return Ok("person-setup".into());
+    // A person's hire or setup step: each switch takes its own confirm.
+    if let Some(r) = super::hire_gate::in_step(cred, act) {
+        return r;
     }
     match cred {
         Credential::Other => Err(refuse(
@@ -561,6 +547,9 @@ pub fn confirm_reason(action: &str, bound: Option<&str>) -> Option<Result<String
         return None;
     }
     let b = bound.unwrap_or("").trim();
+    if let Some(r) = super::hire_gate::confirm_reason(b) {
+        return Some(r);
+    }
     if let Some(r) = crate::permission::store::get(b).ok().flatten().or_else(|| crate::permission::store::get_by_display_id(b).ok().flatten()) {
         if !r.is_answerable() {
             return Some(Err("that card isn't waiting for an answer".into()));
@@ -581,6 +570,11 @@ pub fn confirm_reason(action: &str, bound: Option<&str>) -> Option<Result<String
         Some(l) => Ok(format!("turn on \"{l}\" for {}", w.handle)),
         None => Err(format!("{toggle:?} is not a switch this server confirms")),
     })
+}
+
+/// A switch's words for a person: its label, else the toggle itself.
+pub(super) fn label_of(toggle: &str, core: Option<&str>) -> String {
+    super::label(toggle, core).or_else(|| known_switch(toggle).map(str::to_string)).unwrap_or_else(|| toggle.to_string())
 }
 
 /// Switches outside the twelve that still loosen through the same gate.

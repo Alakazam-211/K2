@@ -35,6 +35,40 @@ fn cli(who: Who, body: Value) -> (u16, Value) {
     (code_of(&r), serde_json::from_str(&r.body).unwrap_or_else(|e| panic!("json {e}: {}", r.body)))
 }
 
+/// The vault's stamp for a person's confirm.
+fn stamp_of(who: &Who) -> String {
+    match who {
+        Who::Owner => "owner".to_string(),
+        Who::Login { username, .. } => format!("connect:{username}"),
+        other => panic!("{other:?} gives no confirm"),
+    }
+}
+
+/// `body` with the person's confirm for each switch the dry run says the
+/// hire grants (`confirms`, `agent_access::hire_gate`).
+fn confirmed(who: &Who, body: Value) -> Value {
+    let mut dry = body.clone();
+    dry["dryRun"] = json!(true);
+    let (st, plan) = cli(who.clone(), dry);
+    assert_eq!(st, 200, "{plan}");
+    let mut tokens = serde_json::Map::new();
+    for c in plan["confirms"].as_array().unwrap_or_else(|| panic!("no confirms: {plan}")) {
+        let bound = c["secretId"].as_str().expect("secretId");
+        assert!(bound.starts_with("hire:"), "{c}");
+        let t = crate::vault::ensure_test_vault().confirm.mint(crate::agent_access::presence::CONFIRM_ACTION, Some(bound), &stamp_of(who), "local-auth");
+        tokens.insert(c["toggle"].as_str().expect("toggle").to_string(), json!(t));
+    }
+    let mut b = body;
+    b["confirmTokens"] = Value::Object(tokens);
+    b
+}
+
+/// A person's hire with their confirms.
+fn cli_confirmed(who: Who, body: Value) -> (u16, Value) {
+    let b = confirmed(&who, body);
+    cli(who, b)
+}
+
 fn v1w(p: &V1Principal, body: Value) -> (u16, Value) {
     let r = crate::v1_hire::handle_v1_hire(p, body.to_string().as_bytes());
     (code_of(&r), serde_json::from_str(&r.body).unwrap_or_else(|e| panic!("json {e}: {}", r.body)))
@@ -138,7 +172,7 @@ fn the_owner_grants_every_suggestion_once_and_it_is_audited() {
     assert!(row(&plan, CARDS_ROW)["reason"].as_str().unwrap().contains("off on this server"), "{plan}");
     assert_eq!(audit_for(&handle), vec![], "a dry run audits nothing");
 
-    let (st, out) = cli(Who::Owner, json!({ "template": "lead", "name": name, "launch": false }));
+    let (st, out) = cli_confirmed(Who::Owner, json!({ "template": "lead", "name": name, "launch": false }));
     assert_eq!(st, 200, "{out}");
     assert_eq!(out["handle"].as_str(), Some(handle.as_str()), "the plan named it");
     let id = out["id"].as_str().unwrap().to_string();
@@ -154,7 +188,7 @@ fn the_owner_grants_every_suggestion_once_and_it_is_audited() {
     assert_eq!(lines.len(), 3, "one line per grant: {lines:?}");
     assert!(lines.iter().all(|(a, o)| a == "owner-token" && o.starts_with("granted ")), "{lines:?}");
 
-    let (_, again) = cli(Who::Owner, json!({ "template": "lead", "name": name }));
+    let (_, again) = cli_confirmed(Who::Owner, json!({ "template": "lead", "name": name }));
     assert_eq!(again["changed"], false, "{again}");
     for a in want {
         assert_eq!((status(&again, a).as_str(), row(&again, a)["reason"].as_str()), ("skip", Some("already on")), "{again}");
@@ -180,7 +214,7 @@ fn a_decline_is_held_by_the_daemon_and_undone_only_by_name() {
         json!({ "template": "developer", "name": name, "declinePermissions": ["compute.use"], "allowPermissions": ["compute.use"], "dryRun": true }),
     );
     assert_eq!((st, e["error"]["code"].as_str()), (400, Some("usage")), "both: {e}");
-    let (st, out) = cli(Who::Owner, json!({ "template": "developer", "name": name, "declinePermissions": ["compute.use"], "launch": false }));
+    let (st, out) = cli_confirmed(Who::Owner, json!({ "template": "developer", "name": name, "declinePermissions": ["compute.use"], "launch": false }));
     assert_eq!(st, 200, "{out}");
     assert_eq!(status(&out, "compute.use"), "declined", "{out}");
     let id = out["id"].as_str().unwrap().to_string();
@@ -198,13 +232,13 @@ fn a_decline_is_held_by_the_daemon_and_undone_only_by_name() {
     let lock = std::fs::read_to_string(&lock_path).unwrap();
     // Top-level keys (an agent would write them there), ahead of the tables.
     std::fs::write(&lock_path, format!("declined = []\ncards_pending = [\"organization.manage\"]\n{lock}")).unwrap();
-    let (_, again) = cli(Who::Owner, json!({ "template": "developer", "name": name }));
+    let (_, again) = cli_confirmed(Who::Owner, json!({ "template": "developer", "name": name }));
     assert_eq!(status(&again, "compute.use"), "declined", "a re-run keeps the decline: {again}");
     assert!(row(&again, "compute.use")["reason"].as_str().unwrap().contains("--allow"), "{again}");
     assert!(!crate::first_run_grants::switch_on(&id, "compute"));
     assert_eq!(events(&id, "compute.use", "declined"), 1, "not declined again");
     // A person names it again: granted.
-    let (_, allowed) = cli(Who::Owner, json!({ "template": "developer", "name": name, "allowPermissions": ["compute.use"] }));
+    let (_, allowed) = cli_confirmed(Who::Owner, json!({ "template": "developer", "name": name, "allowPermissions": ["compute.use"] }));
     assert_eq!(status(&allowed, "compute.use"), "done", "{allowed}");
     assert!(crate::first_run_grants::switch_on(&id, "compute"));
     assert_eq!(events(&id, "compute.use", "allowed-again"), 1);
@@ -247,7 +281,7 @@ fn allow_lifts_a_decline_only_for_a_role_at_least_the_decliners() {
         records::decline_rank(&conn, id, "compute.use").unwrap()
     };
     let name = uniq("Dev");
-    let (st, out) = cli(Who::Owner, json!({ "template": "developer", "name": name, "declinePermissions": ["compute.use"], "launch": false }));
+    let (st, out) = cli_confirmed(Who::Owner, json!({ "template": "developer", "name": name, "declinePermissions": ["compute.use"], "launch": false }));
     assert_eq!(st, 200, "{out}");
     let id = out["id"].as_str().unwrap().to_string();
     assert_eq!(rank(&id), Some(records::RANK_OWNER));
@@ -264,7 +298,7 @@ fn allow_lifts_a_decline_only_for_a_role_at_least_the_decliners() {
 
     // An Admin could grant it, but an Owner declined it: refused.
     let admin = login(Role::Admin);
-    let (st, v) = cli(admin.clone(), json!({ "template": "developer", "name": name, "allowPermissions": ["compute.use"] }));
+    let (st, v) = cli_confirmed(admin.clone(), json!({ "template": "developer", "name": name, "allowPermissions": ["compute.use"] }));
     assert_eq!(st, 200, "{v}");
     assert_eq!(status(&v, "compute.use"), "refused", "{v}");
     assert!(row(&v, "compute.use")["reason"].as_str().unwrap().contains("an owner declined it"), "{v}");
@@ -273,12 +307,12 @@ fn allow_lifts_a_decline_only_for_a_role_at_least_the_decliners() {
     assert_eq!(events(&id, "compute.use", "refused:allow_decliner_outranks"), 1);
 
     // A later plain re-run by the Owner still leaves it off.
-    let (_, v) = cli(Who::Owner, json!({ "template": "developer", "name": name }));
+    let (_, v) = cli_confirmed(Who::Owner, json!({ "template": "developer", "name": name }));
     assert_eq!(status(&v, "compute.use"), "declined", "{v}");
     assert!(!crate::first_run_grants::switch_on(&id, "compute"));
 
     // The Owner names it: lifted and granted.
-    let (_, v) = cli(Who::Owner, json!({ "template": "developer", "name": name, "allowPermissions": ["compute.use"] }));
+    let (_, v) = cli_confirmed(Who::Owner, json!({ "template": "developer", "name": name, "allowPermissions": ["compute.use"] }));
     assert_eq!(status(&v, "compute.use"), "done", "{v}");
     assert_eq!(rank(&id), None, "lifted");
     assert!(crate::first_run_grants::switch_on(&id, "compute"));
@@ -290,7 +324,7 @@ fn allow_lifts_a_decline_only_for_a_role_at_least_the_decliners() {
     assert_eq!(st, 200, "{out}");
     let id2 = out["id"].as_str().unwrap().to_string();
     assert_eq!(rank(&id2), Some(records::RANK_MEMBER));
-    let (_, v) = cli(admin, json!({ "template": "developer", "name": name2, "allowPermissions": ["compute.use"] }));
+    let (_, v) = cli_confirmed(admin, json!({ "template": "developer", "name": name2, "allowPermissions": ["compute.use"] }));
     assert_eq!(status(&v, "compute.use"), "done", "{v}");
     assert_eq!(rank(&id2), None);
     set_cards(None);
@@ -346,10 +380,8 @@ fn an_agent_passes_on_only_what_it_holds_never_owner_switches_or_compute() {
         let conn = db.lock();
         k2_core::org_chart::store::set_agents_can_manage(&conn, &ws, true).expect("org chart on for the hirer");
     }
-    let r = crate::agent_access::presence::with_person_setup(|| {
-        crate::sidecar_routes::access_entry(&Answerer::OwnerToken, &json!({ "toggle": "compute", "workspace": ws, "value": true }))
-    });
-    assert!(r.status.starts_with('2'), "{}", r.body);
+    let hirer = crate::first_run_grants::Target { id: ws.clone(), path: ws_path(&ws), handle: crate::sidecar_routes::workspace_by_id(&ws).expect("hirer").handle };
+    crate::first_run_grants::write_on(&hirer, "compute", "owner").expect("compute on for the hirer");
     assert!(crate::first_run_grants::switch_on(&ws, "org_chart_manage") && crate::first_run_grants::switch_on(&ws, "compute"));
     let caller = HireCaller::Agent { workspace_id: ws.clone() };
     let suggested = vec!["organization.manage".to_string(), "compute.use".to_string()];
@@ -389,7 +421,7 @@ fn agents_and_keys_hire_only_into_a_new_folder() {
     install();
     let (ws, agent) = hiring_agent("own");
     let peer = root.join(uniq("peer")).to_string_lossy().into_owned();
-    let (st, v) = cli(Who::Owner, json!({ "template": "general", "path": peer, "launch": false }));
+    let (st, v) = cli_confirmed(Who::Owner, json!({ "template": "general", "path": peer, "launch": false }));
     assert_eq!(st, 200, "{v}");
     let full = root.join(uniq("full"));
     std::fs::create_dir_all(full.join("src")).unwrap();
@@ -533,7 +565,7 @@ fn people_give_up_to_their_floor_and_keys_give_nothing() {
     install();
     // Cards off: an Admin's app-owner hire.
     let admin = login(Role::Admin);
-    let (st, out) = cli(admin.clone(), json!({ "template": "app-owner", "name": uniq("Apps"), "launch": false }));
+    let (st, out) = cli_confirmed(admin.clone(), json!({ "template": "app-owner", "name": uniq("Apps"), "launch": false }));
     assert_eq!(st, 200, "{out}");
     let id = out["id"].as_str().unwrap().to_string();
     assert_eq!(status(&out, CARDS_ROW), "skip", "{out}");
@@ -545,7 +577,7 @@ fn people_give_up_to_their_floor_and_keys_give_nothing() {
 
     // Cards on: the Admin's hire asks the owner; a Member's can't ask at all.
     set_cards(Some(true));
-    let (st, out) = cli(admin, json!({ "template": "app-owner", "name": uniq("Apps"), "launch": false }));
+    let (st, out) = cli_confirmed(admin, json!({ "template": "app-owner", "name": uniq("Apps"), "launch": false }));
     assert_eq!(st, 200, "{out}");
     let id = out["id"].as_str().unwrap().to_string();
     assert_eq!((status(&out, CARDS_ROW).as_str(), status(&out, "apps.build").as_str()), ("done", "card"), "{out}");
@@ -660,4 +692,85 @@ fn k2_agent_hire_records_the_hirer_and_its_port_grants_rely_on_it() {
             .expect("the shell tab's hire is ledgered");
         assert_eq!(actor, format!("shell:{boss}"));
     }
+}
+
+/// A person's hire without its confirms makes the agent with every switch
+/// off: each row says to turn it on in Settings, and the answer lists each
+/// with the confirm it takes (`hire:<handle>:<toggle>`). A confirm for
+/// another agent, or for another switch, doesn't count; the listed ones do.
+#[test]
+fn a_persons_hire_without_its_confirms_makes_the_agent_with_the_switches_off() {
+    let _home = k2_core::test_env::TempHome::new();
+    ensure_test_root();
+    install();
+    let name = uniq("Lead");
+    let (st, out) = cli(Who::Owner, json!({ "template": "lead", "name": name, "launch": false }));
+    assert_eq!(st, 200, "{out}");
+    let id = out["id"].as_str().expect("id").to_string();
+    let handle = out["handle"].as_str().expect("handle").to_string();
+    for a in ["agents.hire", "agents.manage", "connections.create"] {
+        assert_eq!(status(&out, a), "refused", "{out}");
+        assert!(row(&out, a)["reason"].as_str().unwrap().contains("turn it on in Settings"), "{out}");
+        assert!(!crate::first_run_grants::switch_on(&id, k2_core::hire::starter_permissions::standing_switch(a).unwrap()), "{a} off");
+    }
+    assert!(out["notice"].as_str().expect("notice").starts_with("Turn these on in Settings: "), "{out}");
+    let needs = out["needsConfirm"].as_array().expect("needsConfirm");
+    let hire_on = needs.iter().find(|n| n["toggle"] == "agents_hire").unwrap_or_else(|| panic!("{out}"));
+    assert_eq!(hire_on["secretId"], json!(format!("hire:{handle}:agents_hire")));
+    assert_eq!(hire_on["code"], json!(crate::agent_access::presence::CONFIRM_REQUIRED));
+    assert_eq!(events(&id, "agents.hire", "granted"), 0);
+
+    let mint = |bound: &str| crate::vault::ensure_test_vault().confirm.mint(crate::agent_access::presence::CONFIRM_ACTION, Some(bound), "owner", "local-auth");
+    let wrong = json!({ "agents_hire": mint("hire:someone-else:agents_hire"), "agents_manage": mint(&format!("hire:{handle}:agents_hire")) });
+    let (_, again) = cli(Who::Owner, json!({ "template": "lead", "name": name, "confirmTokens": wrong }));
+    assert_eq!((status(&again, "agents.hire").as_str(), status(&again, "agents.manage").as_str()), ("refused", "refused"), "{again}");
+
+    let mut tokens = serde_json::Map::new();
+    for n in needs {
+        tokens.insert(n["toggle"].as_str().unwrap().to_string(), json!(mint(n["secretId"].as_str().unwrap())));
+    }
+    let (_, done) = cli(Who::Owner, json!({ "template": "lead", "name": name, "confirmTokens": tokens }));
+    for a in ["agents.hire", "agents.manage", "connections.create"] {
+        assert_eq!(status(&done, a), "done", "{done}");
+    }
+    assert!(done.get("needsConfirm").is_none(), "{done}");
+}
+
+/// From a paired phone a hire turns no switch on, even with confirms: it
+/// takes a signed approval, after the hire.
+#[test]
+fn a_hire_from_a_phone_turns_no_switch_on() {
+    let _home = k2_core::test_env::TempHome::new();
+    ensure_test_root();
+    install();
+    let admin = login(Role::Admin);
+    let Who::Login { username, .. } = &admin else { unreachable!() };
+    let phone = crate::agent_access::Phone { username: username.clone(), session_id: "s1".into(), device_id: "d1".into() };
+    let body = confirmed(&admin, json!({ "template": "lead", "name": uniq("Lead"), "launch": false }));
+    let (st, out) = crate::agent_access::presence::with_answer_phone(Some(phone), || cli(admin.clone(), body));
+    assert_eq!(st, 200, "{out}");
+    let id = out["id"].as_str().expect("id").to_string();
+    assert_eq!(status(&out, "agents.hire"), "refused", "{out}");
+    assert!(!crate::first_run_grants::switch_on(&id, "agents_hire"));
+    let needs = out["needsConfirm"].as_array().expect("needsConfirm");
+    assert!(!needs.is_empty() && needs.iter().all(|n| n["code"] == json!(crate::agent_access::PHONE_ON)), "{out}");
+}
+
+/// A person's recipe hire makes its members with database access and
+/// Manage Sew off, and says so; a key's DB door still sets it.
+#[test]
+fn a_persons_recipe_hire_holds_its_switches_off() {
+    let _home = k2_core::test_env::TempHome::new();
+    ensure_test_root();
+    install();
+    let body = json!({ "agent": { "handle": uniq("rcp"), "dbAccess": "write", "chatManage": true } });
+    let r = handle_cli(crate::hire_routes::CLI_INSTANCES_HIRE, Who::Owner, true, body.to_string().as_bytes(), &HashMap::new(), None);
+    assert_eq!(code_of(&r), 200, "{}", r.body);
+    let v: Value = serde_json::from_str(&r.body).unwrap();
+    let path = v["members"][0]["path"].as_str().expect("path").to_string();
+    let id = v["members"][0]["id"].as_str().map(str::to_string).unwrap_or_else(|| crate::sidecar_routes::workspace_by_token(&path).expect("ws").id);
+    assert_eq!(k2_core::workspace::settings::db_agent_access_for_path(&path), "off", "{v}");
+    assert!(!k2_core::workspace::settings::agents_can_manage_chat(&id), "{v}");
+    assert!(v["notice"].as_str().expect("notice").starts_with("Turn these on in Settings: "), "{v}");
+    assert_eq!(v["heldOff"].as_array().map(Vec::len), Some(2), "{v}");
 }

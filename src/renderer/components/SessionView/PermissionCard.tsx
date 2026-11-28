@@ -27,6 +27,7 @@ import { SitePinForm } from '@/components/WorkspacePanel/SitePinForm'
 import { GitAccessSetupForm } from './GitAccessSetupForm'
 import { useCallback, useState, type CSSProperties, type JSX, type ReactNode } from 'react'
 import { ConfirmStep } from '@/components/Settings/sections/DataSourceConfirm'
+import { AGENT_ACCESS_CONFIRM_ACTION } from '@/lib/presence-confirm'
 import { CHAMFER_CUT, chamferCutFor, chamferVars } from '@/components/Thread/chamfer'
 import { cardExpiryLabel } from './overlayThread'
 import { PermissionReveal } from './PermissionReveal'
@@ -60,6 +61,7 @@ import {
 import {
   allowButtonLabel,
   alwaysOptionOf,
+  alwaysTurnsOnSwitch,
   APP_USERS_SWITCH_COVERS,
   approverWord,
   DENY_REASON_MAX,
@@ -323,7 +325,15 @@ export function PermissionNoteBox({
   )
 }
 
-type Step = { kind: 'idle' } | { kind: 'deny' } | { kind: 'confirm'; answer: string } | { kind: 'pin' } | { kind: 'git' }
+type Step =
+  | { kind: 'idle' }
+  | { kind: 'deny' }
+  | { kind: 'confirm'; answer: string }
+  /** A "from now on" answer that turns a switch on: the person's presence
+   *  confirm, after the card's own confirm (its token kept here) if any. */
+  | { kind: 'presence'; answer: string; confirmToken?: string }
+  | { kind: 'pin' }
+  | { kind: 'git' }
 
 type CardConfirmAction =
   | 'app-approve'
@@ -450,7 +460,31 @@ function AnswerControls({
           action={confirmAction}
           secretId={item.proof.secretId}
           label={item.setting || item.action}
-          onToken={(token) => void send({ answer: step.answer, confirmToken: token })}
+          onToken={(token) =>
+            alwaysTurnsOnSwitch(step.answer)
+              ? setStep({ kind: 'presence', answer: step.answer, confirmToken: token })
+              : void send({ answer: step.answer, confirmToken: token })
+          }
+          onCancel={() => setStep({ kind: 'idle' })}
+        />
+        <ChosenLine chosen={chosen} />
+        <ErrorLine text={error} />
+      </div>
+    )
+  }
+  if (step.kind === 'presence' && actions.confirmScope) {
+    const first = step.confirmToken
+    return (
+      <div data-testid="permission-presence-sheet" className="flex flex-col gap-1">
+        <div style={{ color: TEXT2 }}>
+          Confirm it’s you to turn this switch on for the agent. It’s the same confirm Settings asks for.
+        </div>
+        <ConfirmStep
+          scope={actions.confirmScope}
+          action={AGENT_ACCESS_CONFIRM_ACTION}
+          secretId={item.requestId}
+          label={item.setting || item.action}
+          onToken={(token) => void send({ answer: step.answer, ...(first ? { confirmToken: first } : {}), alwaysConfirmToken: token })}
           onCancel={() => setStep({ kind: 'idle' })}
         />
         <ChosenLine chosen={chosen} />
@@ -486,6 +520,7 @@ function AnswerControls({
     )
   }
   const canConfirmHere = !!actions.confirmScope && !!confirmAction && !!item.proof.secretId
+  const alwaysPresence = alwaysTurnsOnSwitch(always)
   // `publish.pin` (PV-7): Allow opens K2's own form. The PIN goes straight to
   // the route as this person; only then does the card close, so it never
   // passes through the card, the Thread or the agent.
@@ -605,16 +640,22 @@ function AnswerControls({
         )}
         {always && (
           <CardButton
-            label={confirm ? `${always} (needs your confirm)` : always}
+            label={confirm || alwaysPresence ? `${always} (needs your confirm)` : always}
             testId="permission-always"
             chosen={isChosen(always)}
-            disabled={locked || (confirm && !canConfirmHere)}
-            onClick={() => (confirm ? setStep({ kind: 'confirm', answer: always }) : void send({ answer: always }))}
+            disabled={locked || (confirm && !canConfirmHere) || (alwaysPresence && !actions.confirmScope)}
+            onClick={() =>
+              confirm
+                ? setStep({ kind: 'confirm', answer: always })
+                : alwaysPresence
+                  ? setStep({ kind: 'presence', answer: always })
+                  : void send({ answer: always })
+            }
           />
         )}
         <CardButton label={denyLabel} testId="permission-deny" chosen={isChosen(PERMISSION_LABEL.deny)} disabled={locked} onClick={() => setStep({ kind: 'deny' })} />
       </div>
-      {confirm && !canConfirmHere && (
+      {((confirm && !canConfirmHere) || (alwaysPresence && !actions.confirmScope)) && (
         <Muted testId="permission-confirm-elsewhere">Open the agent’s Thread to confirm this, or answer it on your phone.</Muted>
       )}
       <ChosenLine chosen={chosen} />

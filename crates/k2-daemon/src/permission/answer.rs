@@ -49,7 +49,7 @@ thread_local! {
     static ANSWER_INGRESS: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
     /// The answer's `reveal` / `mode` while `apply` runs (0.46.6,
     /// `apps.user-password-reset`), checked by the action's gate first.
-    static ANSWER_OPTS: std::cell::RefCell<AnswerOpts> = const { std::cell::RefCell::new(AnswerOpts { reveal: false, mode: None, always: false }) };
+    static ANSWER_OPTS: std::cell::RefCell<AnswerOpts> = const { std::cell::RefCell::new(AnswerOpts { reveal: false, mode: None, always: false, always_token: None }) };
 }
 
 /// What an Allow carried beyond its label (0.46.6): `reveal` (this client
@@ -62,6 +62,10 @@ pub(crate) struct AnswerOpts {
     /// action whose standing half is the same call (`compute.packages`:
     /// `Always allow on <node>` adds to the node's list) reads it in apply.
     pub always: bool,
+    /// A "from now on" that turns a switch on (0.46.20): the person's
+    /// presence confirm for it (`alwaysConfirmToken`, `agent-access-on`
+    /// bound to the request), beside the card's own `confirmToken`.
+    pub always_token: Option<String>,
 }
 
 /// The answer `apply` is running for: `reveal` and the mode the action's
@@ -281,6 +285,7 @@ pub(crate) fn answer(
         reveal: truthy(params.get("reveal")),
         mode: params.get("mode").map(|m| m.trim().to_string()).filter(|m| !m.is_empty()),
         always: false,
+        always_token: params.get("alwaysConfirmToken").map(|t| t.trim().to_string()).filter(|t| !t.is_empty()),
     };
 
     // What to decide: (request, decision).
@@ -577,7 +582,7 @@ fn decide_one(
     let mut applied_opts = AnswerOpts { always: d == Decision::Always, ..AnswerOpts::default() };
     if matches!(d, Decision::Allow | Decision::Always) && super::actions::password_reset::is_reveal(&req.action) {
         let mode = super::actions::password_reset::gate_answer(req, opts.mode.as_deref(), opts.reveal, via)?;
-        applied_opts = AnswerOpts { reveal: opts.reveal, mode: Some(mode), always: d == Decision::Always };
+        applied_opts = AnswerOpts { reveal: opts.reveal, mode: Some(mode), always: d == Decision::Always, always_token: None };
     }
 
     // `publish.pin`: Allow never carries a PIN. The site must have one first,
@@ -668,7 +673,10 @@ fn decide_one(
                 } else {
                     Some("app_users")
                 };
-                let turned = match crate::agent_access::presence::always_gate(gate_toggle, &ctx.workspace_id, who, token, req.display_id()) {
+                // Its own confirm (`alwaysConfirmToken`); a click card's
+                // one `confirmToken` serves when nothing else took it.
+                let presence = opts.always_token.as_deref().or(token);
+                let turned = match crate::agent_access::presence::always_gate(gate_toggle, &ctx.workspace_id, who, presence, req.display_id()) {
                     Err(e) => Err(e),
                     Ok(()) if req.action == super::actions::chat_refresh::REFRESH.id => super::actions::chat_refresh::turn_on_always(&ctx, who),
                     Ok(()) if req.action == super::actions::vault_send::ACTION => super::actions::vault_send::turn_on_always(&ctx, who),

@@ -1009,6 +1009,11 @@ fn handle_kessel(body: &[u8], actor: &Actor, text: bool) -> CliResponse {
         Ok(g) => g,
         Err(r) => return r,
     };
+    // The switches the person turns on for Kessel: each takes its confirm.
+    let confirms = match crate::agent_access::hire_gate::tokens_of(&v) {
+        Ok(t) => t,
+        Err(r) => return r,
+    };
     let _made = MAKE_LOCK.lock();
     match seat_kessel() {
         Ok(Some(kessel)) => {
@@ -1084,13 +1089,16 @@ fn handle_kessel(body: &[u8], actor: &Actor, text: bool) -> CliResponse {
     let target = crate::first_run_grants::Target { id: report.workspace_id.clone(), path: report.path.clone(), handle: report.handle.clone() };
     let group = join_focus_group(&report, group.as_deref());
     after_make(&report);
-    let cards = crate::first_run_grants::cards_on(&target, &grantor);
-    let granted = crate::first_run_grants::grant_set(&crate::first_run_grants::with_extras(k2_core::hire::starter_permissions::KESSEL_STARTER_PERMISSIONS), &target, &grantor);
+    let ((cards, granted), left) = crate::agent_access::hire_gate::with_confirms(confirms, || {
+        let cards = crate::first_run_grants::cards_on(&target, &grantor);
+        let set = crate::first_run_grants::with_extras(k2_core::hire::starter_permissions::KESSEL_STARTER_PERMISSIONS);
+        (cards, crate::first_run_grants::grant_set(&set, &target, &grantor))
+    });
     audit("first-run-kessel", &created_by, format!("ok {} {tool} granted={}", report.handle, granted.granted.join(",")));
     emit_changed(None);
     crate::v1_hire::emit_hire_watches();
     launch(report.path.clone(), report.handle.clone(), &tool, report.hello.clone(), from, crate::hire_routes::Sender::from_hire_caller(&caller, None));
-    made(&report, group, &granted, &cards, text.then_some(k2_core::first_run_text::Made::Kessel))
+    crate::agent_access::hire_gate::with_notice(made(&report, group, &granted, &cards, text.then_some(k2_core::first_run_text::Made::Kessel)), &left)
 }
 
 /// Pinned chat on, for any new agent the first-run routes make (the

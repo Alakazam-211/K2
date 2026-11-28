@@ -27,6 +27,7 @@
 //! carrier is `k2_core::approve_requests` and `/cli/approve/*`.
 
 pub(crate) mod answer;
+pub(crate) mod hire_gate;
 pub(crate) mod keys;
 pub(crate) mod presence;
 pub(crate) mod request_on;
@@ -34,6 +35,8 @@ pub(crate) mod tcp;
 
 #[cfg(test)]
 mod presence_tests;
+#[cfg(test)]
+mod hire_gate_tests;
 #[cfg(test)]
 mod tests;
 

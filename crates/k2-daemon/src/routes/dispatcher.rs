@@ -8594,8 +8594,9 @@ async fn handle_one_request(
             let params = super::http::parse_params(&path, &query);
             let idem = super::http::extract_header(&headers_blob, "Idempotency-Key").map(str::to_string);
             let p_owned = p.to_string();
+            let phone = crate::agent_access::phone_of(crate::agent_access::presented(&query, bearer_token.as_deref()));
             let r = tokio::task::spawn_blocking(move || {
-                crate::hire_routes::handle_cli(&p_owned, who, is_post, &body_bytes, &params, idem.as_deref())
+                crate::agent_access::presence::with_answer_phone(phone, || crate::hire_routes::handle_cli(&p_owned, who, is_post, &body_bytes, &params, idem.as_deref()))
             })
             .await
             .unwrap_or_else(|e| crate::cli_response::CliResponse::internal_error(format!("worker join: {e}")));
@@ -11086,8 +11087,9 @@ async fn handle_one_request(
                 Vec::new()
             };
             let p_owned = p.to_string();
+            let phone = crate::agent_access::phone_of(crate::agent_access::presented(&query, bearer_token.as_deref()));
             let result = tokio::task::spawn_blocking(move || {
-                crate::first_run_routes::handle_as(is_post, &p_owned, &body_bytes, &actor, as_text)
+                crate::agent_access::presence::with_answer_phone(phone, || crate::first_run_routes::handle_as(is_post, &p_owned, &body_bytes, &actor, as_text))
             })
             .await
             .unwrap_or_else(|e| crate::cli_response::CliResponse {

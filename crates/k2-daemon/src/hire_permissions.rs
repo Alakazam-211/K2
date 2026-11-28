@@ -405,16 +405,7 @@ fn cards_row(inp: &StepIn<'_>, ctx: &mut RowCtx<'_>, out: &mut StepOut) {
         return refuse(out, cant("not_registered", "the agent isn't registered"));
     };
     let r = match h {
-        Hirer::Person { who, .. } => {
-            let r = crate::agent_access::presence::with_person_setup(|| {
-                crate::sidecar_routes::access_entry(who, &json!({ "toggle": "permission_cards", "workspace": t.id, "value": true }))
-            });
-            if r.status.starts_with('2') {
-                Ok(())
-            } else {
-                Err(cant(&route_code(&r), "the setting refused it"))
-            }
-        }
+        Hirer::Person { who, .. } => person_cards_on(who, t),
         Hirer::Agent { .. } => agent_write(inp, t, "permission_cards"),
         Hirer::ApiKey => Err(cant("api_key", "an API key turns on no switches")),
     };
@@ -472,8 +463,9 @@ fn switch_row(inp: &StepIn<'_>, ctx: &RowCtx<'_>, action: &str, out: &mut StepOu
             return;
         }
         Ok(()) => match (h, t, actx.as_ref()) {
-            // The person's own hire step (agent_access::presence::with_person_setup).
-            (Hirer::Person { who, .. }, Some(_), Some(actx)) => match crate::agent_access::presence::with_person_setup(|| (reg.apply)(actx, who, None)) {
+            // The action's own apply: its loosening gate takes the confirm
+            // the hire request carries (`agent_access::hire_gate`).
+            (Hirer::Person { who, .. }, Some(_), Some(actx)) => match (reg.apply)(actx, who, None) {
                 Applied::Done { .. } => Ok(()),
                 Applied::Refused { code, message } => Err(cant(&code, message)),
             },
@@ -491,6 +483,9 @@ fn switch_row(inp: &StepIn<'_>, ctx: &RowCtx<'_>, action: &str, out: &mut StepOu
             out.granted.push(action.into());
             record(inp, &t.cloned(), action, "granted", None);
         }
+        // The person is here: a switch left off for its confirm is turned on
+        // in Settings (`notice`), never a card.
+        Err(c) if needs_presence(&c.code) => refuse(out, &c.code, format!("{}; turn it on in Settings", c.why)),
         // Asked at an earlier hire (the daemon's record): never twice.
         Err(_) if ctx.asked.iter().any(|a| a == action) => {
             out.rows.push(Decision::new(action, "card", Some("asked on a card already".into()), None));
@@ -499,6 +494,30 @@ fn switch_row(inp: &StepIn<'_>, ctx: &RowCtx<'_>, action: &str, out: &mut StepOu
         Err(c) if ctx.cards_on => refuse(out, &c.code, format!("{}; the new agent can't ask for permission cards", c.why)),
         Err(c) => refuse(out, &c.code, format!("{}; permission cards are off on this server", c.why)),
     }
+}
+
+/// "Can ask for permission cards" by a person: the gate first (the hire
+/// request's confirm), then the Settings route's own entry.
+fn person_cards_on(who: &Answerer, t: &Target) -> Result<(), Cant> {
+    use crate::agent_access::presence as p;
+    let act = p::Loosening::new(&t.id, "permission_cards", None);
+    let cred = p::Credential::of_answerer(who, p::answer_phone());
+    if let Err(r) = p::require_for_loosening(&cred, &act, p::Proof::None) {
+        return Err(cant(&route_code(&r), "it needs you present"));
+    }
+    p::mark_proven(&act);
+    let r = crate::sidecar_routes::access_entry(who, &json!({ "toggle": "permission_cards", "workspace": t.id, "value": true }));
+    let _ = p::take_proven(&act);
+    if r.status.starts_with('2') {
+        Ok(())
+    } else {
+        Err(cant(&route_code(&r), "the setting refused it"))
+    }
+}
+
+/// A refusal that means a person must be present (or at the desktop).
+fn needs_presence(code: &str) -> bool {
+    code == crate::agent_access::presence::CONFIRM_REQUIRED || code == crate::agent_access::PHONE_ON || code == crate::agent_access::DESKTOP_ONLY
 }
 
 /// Ask a person on a card: now when the agent has a Thread, else recorded

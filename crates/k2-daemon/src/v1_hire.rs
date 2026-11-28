@@ -233,9 +233,28 @@ pub(crate) fn handle_v1_hire(principal: &V1Principal, body: &[u8]) -> CliRespons
     if let Err(resp) = require_host_sessions(principal) {
         return resp;
     }
-    let req: ConvergeRequest = match serde_json::from_slice(body) {
+    // Each switch the owner's hire turns on takes its confirm
+    // (`confirmTokens`; `agent_access::hire_gate`): without it, off.
+    let parsed: serde_json::Value = serde_json::from_slice(body).unwrap_or(serde_json::Value::Null);
+    let confirms = match crate::agent_access::hire_gate::tokens_of(&parsed) {
+        Ok(t) => t,
+        Err(r) => return r,
+    };
+    let (r, left) = crate::agent_access::hire_gate::with_confirms(confirms, || v1_hire_steps(principal, body));
+    crate::agent_access::hire_gate::with_notice(r, &left)
+}
+
+fn v1_hire_steps(principal: &V1Principal, body: &[u8]) -> CliResponse {
+    let mut req: ConvergeRequest = match serde_json::from_slice(body) {
         Ok(v) => v,
         Err(e) => return usage(format!("invalid JSON body: {e}")),
+    };
+    // The owner's `dbAccess` is set after the agent is made, through the
+    // gate. A key's stays capped by its DB door (chosen, with a confirm,
+    // when the key was minted).
+    let owner_db = match principal {
+        V1Principal::Owner => crate::agent_access::hire_gate::take_db_access(&mut req.db_access),
+        V1Principal::Api(_) => None,
     };
     let expanded = match converge::expand_hire_path(&req.path) {
         Ok(p) => p,
@@ -293,6 +312,9 @@ pub(crate) fn handle_v1_hire(principal: &V1Principal, body: &[u8]) -> CliRespons
         Ok(o) => o,
         Err(e) => return crate::hire_routes::hire_error_response(&e),
     };
+    if let Some(d) = owner_db.as_deref() {
+        crate::agent_access::hire_gate::db_access_after(&crate::agent_access::presence::Credential::OwnerToken, &out.id, &out.path, d);
+    }
     if out.created && caller.api_key_id().is_some() {
         crate::hire_routes::ledger_single_hire(&caller, &out);
     }
@@ -1168,6 +1190,15 @@ mod tests {
             "dbAccess": "write",
         })
         .to_string();
+        // Without its confirm the access stays off (`hire_gate`).
+        let r = handle_v1_hire(&V1Principal::Owner, body.as_bytes());
+        let v = parse_ok(&r);
+        assert_eq!(k2_core::workspace::settings::db_agent_access_for_path(&path), "off");
+        let handle = v["handle"].as_str().expect("handle").to_string();
+        let bound = format!("hire:{handle}:db_agent_create");
+        assert_eq!(v["needsConfirm"][0]["secretId"], serde_json::json!(bound), "{v}");
+        let tok = crate::vault::ensure_test_vault().confirm.mint(crate::agent_access::presence::CONFIRM_ACTION, Some(&bound), "owner", "local-auth");
+        let body = serde_json::json!({ "path": path, "dbAccess": "write", "confirmTokens": { "db_agent_create": tok } }).to_string();
         let r = handle_v1_hire(&V1Principal::Owner, body.as_bytes());
         let _v = parse_ok(&r);
         assert_eq!(

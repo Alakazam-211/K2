@@ -236,7 +236,7 @@ async fn from_now_on_refreshes_and_turns_the_switch_on_and_the_card_is_offered_o
     // 0.46.20: the standing switch takes the person's confirm for this card.
     let request = asked["id"].as_str().expect("id").to_string();
     let tok = crate::vault::ensure_test_vault().confirm.mint(crate::agent_access::presence::CONFIRM_ACTION, Some(&request), "owner", "local-auth");
-    let (s, a) = answer_as("owner", &ws, &card, json!({ "answer": label::ALWAYS_CHAT_REFRESH, "confirmToken": tok }));
+    let (s, a) = answer_as("owner", &ws, &card, json!({ "answer": label::ALWAYS_CHAT_REFRESH, "alwaysConfirmToken": tok }));
     assert_eq!(s, "200 OK", "{a}");
     assert_eq!(a["action"]["result"]["outcome"], "approved", "{a}");
     assert_ne!(pin_of(&ws), ws.conv);
@@ -247,6 +247,29 @@ async fn from_now_on_refreshes_and_turns_the_switch_on_and_the_card_is_offered_o
     let (s, v) = ask(&ws, json!({}));
     assert_eq!((s.as_str(), &v["error"]["code"]), ("400 Bad Request", &json!("bad_params")), "{v}");
     assert!(v["error"]["hint"].as_str().expect("hint").contains("k2 agent refresh"), "{v}");
+
+    end_chat(&ws);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn from_now_on_without_the_presence_confirm_refreshes_once_and_leaves_the_switch_off() {
+    let _db = k2_core::db::scoped_for_test();
+    let home = crate::test_support::TempHome::new();
+    k2_core::db::init_for_tests();
+    let _shim = shims(&home);
+    let (ws, _path) = seed_dir(&home, "crn");
+    live_main(&ws, &_path);
+
+    let asked = ask_ok(&ws, json!({}));
+    let card = card_of(&asked);
+    // A confirm for another request is not this card's.
+    let other = crate::vault::ensure_test_vault().confirm.mint(crate::agent_access::presence::CONFIRM_ACTION, Some("pr_other"), "owner", "local-auth");
+    let (s, a) = answer_as("owner", &ws, &card, json!({ "answer": label::ALWAYS_CHAT_REFRESH, "alwaysConfirmToken": other }));
+    assert_eq!(s, "200 OK", "{a}");
+    assert_eq!(a["action"]["result"]["outcome"], "approved", "{a}");
+    let msg = a["action"]["result"]["message"].as_str().expect("message");
+    assert!(msg.contains("The switch was not turned on"), "{msg}");
+    assert!(!k2_core::workspace::settings::agents_can_refresh_chat(&ws.id), "the switch stays off");
 
     end_chat(&ws);
 }

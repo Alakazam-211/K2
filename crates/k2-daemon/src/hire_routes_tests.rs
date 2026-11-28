@@ -687,9 +687,25 @@ fn passport_converge_never_raises_db_access() {
     assert_eq!(r.status, "200 OK", "{}", r.body);
     let v: Value = serde_json::from_str(&r.body).unwrap();
     assert!(v["steps"].as_array().unwrap().iter().any(|s| s["step"] == "register-workspace" && s["status"] == "done"), "{v}");
+    // The owner may, with the confirm the raise takes (`hire_gate`):
+    // without it the agent keeps its access and the answer says so.
     let r = handle_cli(CLI_HIRE, Who::Owner, true, json!({ "path": path, "dbAccess": "write" }).to_string().as_bytes(), &HashMap::new(), None);
+    assert_eq!(r.status, "200 OK", "{}", r.body);
+    let v: Value = serde_json::from_str(&r.body).unwrap();
+    assert_eq!(k2_core::workspace::settings::db_agent_access_for_path(&path), "off", "{v}");
+    let handle = v["handle"].as_str().expect("handle");
+    assert_eq!(v["needsConfirm"][0]["secretId"], json!(format!("hire:{handle}:db_agent_create")), "{v}");
+    let tok = crate::vault::ensure_test_vault().confirm.mint(
+        crate::agent_access::presence::CONFIRM_ACTION,
+        Some(&format!("hire:{handle}:db_agent_create")),
+        "owner",
+        "local-auth",
+    );
+    let body = json!({ "path": path, "dbAccess": "write", "confirmTokens": { "db_agent_create": tok } });
+    let r = handle_cli(CLI_HIRE, Who::Owner, true, body.to_string().as_bytes(), &HashMap::new(), None);
     assert_eq!(r.status, "200 OK", "the owner may: {}", r.body);
     assert_eq!(k2_core::workspace::settings::db_agent_access_for_path(&path), "write");
+    assert!(!r.body.contains("needsConfirm"), "{}", r.body);
 }
 
 /// A person's hire sets an agent's database access (read or write) only as

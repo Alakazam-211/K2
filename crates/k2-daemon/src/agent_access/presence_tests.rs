@@ -218,7 +218,7 @@ fn unproven(path: &str, ws: &Ws) -> CliResponse {
 fn every_door_refuses_a_loosening_without_the_person_present() {
     let _home = crate::test_support::TempHome::new();
     let ws = seed("pdr");
-    for path in presence::DOORS {
+    for path in presence::DOORS.iter().filter(|p| !super::hire_gate::is_door(p)) {
         let r = unproven(path, &ws);
         assert_refused(&r, "403 Forbidden", presence::CONFIRM_REQUIRED);
         // Every door is a POST row in the route policy.
@@ -227,6 +227,12 @@ fn every_door_refuses_a_loosening_without_the_person_present() {
     for col in ["db_agent_access", "dns_manage_enabled", "allow_remote_instruct", "agents_can_create_connections", "mail_manage_enabled"] {
         assert_ne!(column(&ws, col), json!("write"), "{col}");
         assert_ne!(column(&ws, col), json!(1), "{col}");
+    }
+    // A person's hire or setup step: the agent is made with the switch off.
+    let hire_doors: Vec<&str> = presence::DOORS.iter().copied().filter(|p| super::hire_gate::is_door(p)).collect();
+    assert_eq!(hire_doors.len(), 3, "{hire_doors:?}");
+    for path in hire_doors {
+        super::hire_gate_tests::leaves_off(path);
     }
 }
 

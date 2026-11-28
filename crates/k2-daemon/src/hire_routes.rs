@@ -708,12 +708,24 @@ pub(crate) fn handle_v1(
 }
 
 fn hire_recipe(body: &[u8], idem_header: Option<&str>, ctx: PlanContext) -> CliResponse {
-    let raw = match json_body(body) {
+    let mut raw = match json_body(body) {
         Ok(v) => v,
         Err(e) => return hire_error_response(&e),
     };
+    // A person's recipe never turns a switch on at creation (it takes a
+    // confirm): those stay off and the answer says so. A key's DB door was
+    // chosen, with a confirm, when the key was minted.
+    let held = match ctx.caller {
+        HireCaller::Owner | HireCaller::Login { .. } => crate::agent_access::hire_gate::strip_recipe_switches(&mut raw),
+        _ => Vec::new(),
+    };
+    let (r, left) = crate::agent_access::hire_gate::with_confirms(Default::default(), || hire_recipe_run(&raw, idem_header, ctx));
+    crate::agent_access::hire_gate::recipe_notice(r, &held, &left)
+}
+
+fn hire_recipe_run(raw: &serde_json::Value, idem_header: Option<&str>, ctx: PlanContext) -> CliResponse {
     let caller = ctx.caller.clone();
-    match apply::instantiate(&raw, idem_header, &ctx) {
+    match apply::instantiate(raw, idem_header, &ctx) {
         Ok(inst) => {
             if inst.changed {
                 crate::v1_hire::emit_hire_watches();
@@ -1096,6 +1108,18 @@ fn cli_converge(who: &Who, body: &[u8]) -> CliResponse {
     if let Err(r) = agent_hire_gate(who, body) {
         return r;
     }
+    // Each switch the hire turns on takes its confirm (`confirmTokens`;
+    // `agent_access::hire_gate`): without it the switch stays off.
+    let parsed: serde_json::Value = serde_json::from_slice(body).unwrap_or(serde_json::Value::Null);
+    let confirms = match crate::agent_access::hire_gate::tokens_of(&parsed) {
+        Ok(t) => t,
+        Err(r) => return r,
+    };
+    let (r, left) = crate::agent_access::hire_gate::with_confirms(confirms, || cli_converge_steps(who, body));
+    crate::agent_access::hire_gate::with_notice(r, &left)
+}
+
+fn cli_converge_steps(who: &Who, body: &[u8]) -> CliResponse {
     let caller = match who {
         Who::Owner => HireCaller::Owner,
         Who::Login { username, .. } => HireCaller::Login { username: username.clone() },
@@ -1104,9 +1128,16 @@ fn cli_converge(who: &Who, body: &[u8]) -> CliResponse {
         }
         _ => return CliResponse::forbidden(),
     };
-    let req: ConvergeRequest = match serde_json::from_slice(body) {
+    let mut req: ConvergeRequest = match serde_json::from_slice(body) {
         Ok(r) => r,
         Err(e) => return err(400, "usage", format!("invalid JSON body: {e}")),
+    };
+    // A person's `dbAccess` is set after the agent is made, through the
+    // gate; a passport's stays on the request (converge refuses a raise).
+    let cred = crate::agent_access::hire_gate::credential_of(who);
+    let db_access = match who {
+        Who::Owner | Who::Login { .. } => crate::agent_access::hire_gate::take_db_access(&mut req.db_access),
+        _ => None,
     };
     // 0.46.5 `--take-app` (prd-app-handoff-v1 §4.13, A14): never inline.
     // The hire converges first; only a hire that succeeded files the App's
@@ -1118,7 +1149,16 @@ fn cli_converge(who: &Who, body: &[u8]) -> CliResponse {
     // prd-agent-templates-v1 T2: a template hire runs `apply` (the one
     // front door: optional path, dry run as the review, the lock).
     if req.template.as_deref().is_some_and(|t| !t.trim().is_empty()) {
-        return cli_template_hire(who, &caller, &req, &extra, take_app.as_deref(), brief.as_deref());
+        let r = cli_template_hire(who, &caller, &req, &extra, take_app.as_deref(), brief.as_deref());
+        if let (Some(d), true) = (db_access.as_deref(), r.status.starts_with('2')) {
+            let v: serde_json::Value = serde_json::from_str(&r.body).unwrap_or_default();
+            if v["dryRun"] != serde_json::json!(true) {
+                if let (Some(id), Some(path)) = (v["id"].as_str(), v["path"].as_str()) {
+                    crate::agent_access::hire_gate::db_access_after(&cred, id, path, d);
+                }
+            }
+        }
+        return r;
     }
     // A plain dry run (`dryRun: true`, no template; 0.46.16): the gate
     // above is the whole answer. It refused already (hire_off / main_only,
@@ -1150,6 +1190,9 @@ fn cli_converge(who: &Who, body: &[u8]) -> CliResponse {
             // Who hired whom, from the caller's credential.
             if out.created {
                 ledger_hire(&caller, &hire_actor(who, &caller), &out.id, &out.handle, &out.path, "agent hire");
+            }
+            if let Some(d) = db_access.as_deref() {
+                crate::agent_access::hire_gate::db_access_after(&cred, &out.id, &out.path, d);
             }
             let mut v = serde_json::json!({
                 "ok": true,
@@ -1399,6 +1442,12 @@ fn cli_template_hire(
             if out.dry_run {
                 if let Some(note) = hire_switch_note(who) {
                     v["hireSwitch"] = note;
+                }
+                // A person's hire: the confirm each switch it grants takes.
+                if matches!(who, Who::Owner | Who::Login { .. }) {
+                    let granted: Vec<String> =
+                        out.rows.iter().filter(|r| r.step == "permission" && r.status == "grant").map(|r| r.target.clone()).collect();
+                    v["confirms"] = crate::agent_access::hire_gate::dry_run_confirms(&out.handle, &granted);
                 }
             }
             // Daemon-first hello (PRD §3, the Hello row): with `launch: true`,

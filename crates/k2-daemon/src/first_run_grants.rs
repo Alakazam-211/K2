@@ -142,15 +142,33 @@ fn audit(by: &str, outcome: String) {
     k2_core::auth_audit::record(&k2_core::auth_audit::AuditEvent::new("agent-access-set", by, outcome, "first-run", "-", "cli"));
 }
 
-/// One switch through the Settings route's entry, as the person.
+/// The loosening gate's name for a starter switch (the confirm's binding).
+pub(crate) fn gate_name(switch: &str) -> &str {
+    if switch == "agents_can_create_connections" {
+        "create_connections"
+    } else {
+        switch
+    }
+}
+
+/// One switch through the Settings route's entry, as the person, after
+/// the loosening gate: the setup request's confirm for it
+/// (`agent_access::hire_gate`), else it stays off.
 fn person_on(who: &Answerer, t: &Target, switch: &str) -> crate::cli_response::CliResponse {
-    // The person's own setup step (agent_access::presence::with_person_setup).
-    crate::agent_access::presence::with_person_setup(|| {
-        if switch == "agents_can_create_connections" {
-            return crate::misc_routes::connections_switch_entry(who, &t.path, true);
-        }
+    use crate::agent_access::presence as p;
+    let act = p::Loosening::new(&t.id, gate_name(switch), None);
+    let cred = p::Credential::of_answerer(who, p::answer_phone());
+    if let Err(r) = p::require_for_loosening(&cred, &act, p::Proof::None) {
+        return r;
+    }
+    p::mark_proven(&act);
+    let r = if switch == "agents_can_create_connections" {
+        crate::misc_routes::connections_switch_entry(who, &t.path, true)
+    } else {
         crate::sidecar_routes::access_entry(who, &json!({ "toggle": switch, "workspace": t.id, "value": true }))
-    })
+    };
+    let _ = p::take_proven(&act);
+    r
 }
 
 fn refusal_code(r: &crate::cli_response::CliResponse) -> String {
@@ -239,6 +257,23 @@ pub(crate) fn cards_on(t: &Target, by: &Grantor) -> Result<(), String> {
             Ok(())
         }
     }
+}
+
+/// Tests: the confirms a person sends with Kessel's setup, one per starter
+/// switch and its cards switch, bound to `hire:<handle>:<toggle>`
+/// (`agent_access::hire_gate`); `stamp` is the vault's (`owner`,
+/// `connect:<login>`).
+#[cfg(test)]
+pub(crate) fn kessel_confirms(handle: &str, stamp: &str) -> serde_json::Value {
+    let vault = crate::vault::ensure_test_vault();
+    let toggles = std::iter::once("permission_cards")
+        .chain(with_extras(k2_core::hire::starter_permissions::KESSEL_STARTER_PERMISSIONS).into_iter().filter_map(standing_switch).map(gate_name));
+    let mut m = serde_json::Map::new();
+    for t in toggles {
+        let bound = crate::agent_access::hire_gate::bound(handle, t);
+        m.insert(t.to_string(), json!(vault.confirm.mint(crate::agent_access::presence::CONFIRM_ACTION, Some(&bound), stamp, "local-auth")));
+    }
+    serde_json::Value::Object(m)
 }
 
 #[cfg(test)]

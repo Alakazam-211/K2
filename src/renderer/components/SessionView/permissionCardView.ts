@@ -86,6 +86,15 @@ export function alwaysOptionOf(labels: readonly string[]): string | undefined {
   )
 }
 
+/** A "from now on" answer that turns one of the agent's switches on (its
+ *  Apps' users, refreshing its chat): it takes the person's presence
+ *  confirm (`agent-access-on`, bound to the request) beside any confirm
+ *  the card's own action takes. The vault send allowlist and the package
+ *  answer don't. */
+export function alwaysTurnsOnSwitch(label: string | undefined): boolean {
+  return label === PERMISSION_LABEL.always || label === PERMISSION_LABEL.alwaysChatRefresh
+}
+
 /** The Allow button's words: "Allow once" on a package card that also
  *  offers "Always allow on <node>"; the answer sent is still `Allow`. */
 export function allowButtonLabel(action: string, always: string | undefined): string {
@@ -480,6 +489,9 @@ export interface PermissionAnswer {
   reason?: string
   /** Confirm actions: the vault confirm token (single use, 60 s). */
   confirmToken?: string
+  /** A "from now on" answer that turns a switch on: the person's presence
+   *  confirm for it (`agent-access-on`, bound to the request). */
+  alwaysConfirmToken?: string
   /** A card that shows its approver a secret (`view.reveal`): this client
    *  shows it (sent as `reveal: "1"`). Never on any other card. */
   reveal?: boolean
@@ -514,6 +526,7 @@ export function permissionAnswerBody(addr: string, id: string, a: PermissionAnsw
   if (a.item) body.item = a.item
   if (a.reason && a.reason.trim()) body.reason = a.reason.trim().slice(0, DENY_REASON_MAX)
   if (a.confirmToken) body.confirmToken = a.confirmToken
+  if (a.alwaysConfirmToken) body.alwaysConfirmToken = a.alwaysConfirmToken
   if (a.reveal) body.reveal = '1'
   if (a.mode) body.mode = a.mode
   return body

@@ -76,6 +76,10 @@ describe('answer bodies (§17.3)', () => {
       permissionAnswerBody('billing', 'tc_1', { answer: 'Deny', item: 'pr_a1', reason: `  ${'x'.repeat(250)} ` }),
     ).toEqual({ addr: 'billing', id: 'tc_1', answer: 'Deny', item: 'pr_a1', reason: 'x'.repeat(200), client: 'desktop' })
     expect(permissionAnswerBody('shopdev', 'tc_9', { answer: 'Allow', confirmToken: 'tok' }).confirmToken).toBe('tok')
+    expect(permissionAnswerBody('shopdev', 'tc_9', { answer: 'Always', confirmToken: 'a', alwaysConfirmToken: 'b' })).toMatchObject({
+      confirmToken: 'a',
+      alwaysConfirmToken: 'b',
+    })
   })
 
   it('the shared thread/answer body carries the same fields; other cards are as before', () => {

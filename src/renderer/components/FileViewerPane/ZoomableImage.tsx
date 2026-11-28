@@ -2,7 +2,8 @@ import { useLayoutEffect, useRef, useState } from 'react'
 import { Button, Surface } from '@/components/ui'
 import { clientToCssPx } from '@/stores/context-menu'
 
-/** Gap kept around the image at fit, and past its edges when panning. */
+/** Gap kept around the image at fit, and past its edges when panning (the
+ *  file pane's; a viewer may pass its own). */
 const PAD = 16
 const MAX_SCALE = 16
 const KEY_STEP = 1.25
@@ -13,6 +14,9 @@ const DRAG_SLOP_PX = 3
 /** The default size of an image with no size of its own (some SVGs). */
 const FALLBACK_NATURAL = { w: 300, h: 150 }
 const READOUT_ATTR = 'data-image-zoom-readout'
+/** Two taps this close in time (ms) and space (px) are a double-tap. */
+const DOUBLE_TAP_MS = 300
+const DOUBLE_TAP_PX = 30
 
 interface Size {
   w: number
@@ -28,44 +32,54 @@ interface View {
   fit: boolean
 }
 
-/** Fit is what the viewer always showed: fill the width, never upscale, and
- *  let a tall image run past the bottom. */
-function fitScale(nat: Size, vp: Size): number {
-  return Math.min(1, Math.max(1, vp.w - PAD * 2) / nat.w)
+/** How fit looks: `width` (the file pane, what it always showed) fills the
+ *  width and lets a tall image run past the bottom; `contain` (a modal
+ *  viewer) shows the whole image. Neither upscales. */
+export type ZoomFit = 'width' | 'contain'
+
+interface Frame {
+  fit: ZoomFit
+  pad: number
+}
+
+function fitScale(nat: Size, vp: Size, f: Frame): number {
+  const byWidth = Math.min(1, Math.max(1, vp.w - f.pad * 2) / nat.w)
+  return f.fit === 'width' ? byWidth : Math.min(byWidth, Math.max(1, vp.h - f.pad * 2) / nat.h)
 }
 
 /** Zooming out stops once the whole image is on screen. */
-function minScale(nat: Size, vp: Size): number {
-  return Math.min(fitScale(nat, vp), Math.max(1, vp.h - PAD * 2) / nat.h)
+function minScale(nat: Size, vp: Size, f: Frame): number {
+  return Math.min(fitScale(nat, vp, f), Math.max(1, vp.h - f.pad * 2) / nat.h)
 }
 
 /** Centred when it fits on this axis; otherwise its edges can't pass the pad. */
-function clampAxis(offset: number, scaled: number, viewport: number): number {
-  if (scaled + PAD * 2 <= viewport) return (viewport - scaled) / 2
-  return Math.min(PAD, Math.max(viewport - scaled - PAD, offset))
+function clampAxis(offset: number, scaled: number, viewport: number, pad: number): number {
+  if (scaled + pad * 2 <= viewport) return (viewport - scaled) / 2
+  return Math.min(pad, Math.max(viewport - scaled - pad, offset))
 }
 
-function clampView(v: View, nat: Size, vp: Size): View {
-  return { ...v, x: clampAxis(v.x, nat.w * v.s, vp.w), y: clampAxis(v.y, nat.h * v.s, vp.h) }
+function clampView(v: View, nat: Size, vp: Size, f: Frame): View {
+  return { ...v, x: clampAxis(v.x, nat.w * v.s, vp.w, f.pad), y: clampAxis(v.y, nat.h * v.s, vp.h, f.pad) }
 }
 
-function fitView(nat: Size, vp: Size): View {
-  return clampView({ s: fitScale(nat, vp), x: PAD, y: PAD, fit: true }, nat, vp)
+function fitView(nat: Size, vp: Size, f: Frame): View {
+  return clampView({ s: fitScale(nat, vp, f), x: f.pad, y: f.pad, fit: true }, nat, vp, f)
 }
 
-function isPannable(v: View, nat: Size, vp: Size): boolean {
-  return nat.w * v.s + PAD * 2 > vp.w || nat.h * v.s + PAD * 2 > vp.h
+function isPannable(v: View, nat: Size, vp: Size, f: Frame): boolean {
+  return nat.w * v.s + f.pad * 2 > vp.w || nat.h * v.s + f.pad * 2 > vp.h
 }
 
 /** Change scale keeping the image point under (px, py) where it is. */
-function zoomAbout(v: View, target: number, px: number, py: number, nat: Size, vp: Size): View {
-  const s = Math.min(MAX_SCALE, Math.max(minScale(nat, vp), target))
+function zoomAbout(v: View, target: number, px: number, py: number, nat: Size, vp: Size, f: Frame): View {
+  const s = Math.min(MAX_SCALE, Math.max(minScale(nat, vp, f), target))
   if (s === v.s) return v
   const ratio = s / v.s
   return clampView(
-    { s, x: px - (px - v.x) * ratio, y: py - (py - v.y) * ratio, fit: s === fitScale(nat, vp) },
+    { s, x: px - (px - v.x) * ratio, y: py - (py - v.y) * ratio, fit: s === fitScale(nat, vp, f) },
     nat,
     vp,
+    f,
   )
 }
 
@@ -83,19 +97,58 @@ interface ZoomableImageProps {
   src: string
   alt: string
   onError: () => void
+  /** How fit looks (default `width`, the file pane's). */
+  fit?: ZoomFit
+  /** The gap at fit and past the edges (default 16). */
+  pad?: number
+  /** Touch: a two-finger pinch zooms about the fingers, a double-tap toggles
+   *  fit and 100%, and the page's own touch gestures stop on the viewer (the
+   *  web and phone clients). Off by default (the file pane). */
+  touch?: boolean
+  /** Cmd + wheel zooms as Ctrl + wheel does (a modal viewer, where nothing
+   *  else wants it). Off by default (the file pane). */
+  cmdWheel?: boolean
+  /** The viewer's accessible name (default "Image viewer"). */
+  label?: string
+  /** Extra attributes on the <img> (data-* markers). */
+  imgAttrs?: Record<string, string | undefined>
+  /** Classes for the viewport's background (default: the pane's). */
+  className?: string
+  /** Told when the view leaves fit (true) and comes back to it (false). */
+  onZoomedChange?: (zoomed: boolean) => void
 }
 
 /**
  * Pinch, pan and keyboard zoom for one loaded image. View state lives here
  * only, so it lasts while the tab is parked (display:none) and is gone with
- * the tab; never sent to the daemon.
+ * the tab; never sent to the daemon. The file pane's viewer, and the Thread
+ * image viewer's (`fit="contain"`, `touch`).
  *
  * The <img> keeps its natural size in layout and is only scaled by a 2D
  * transform, with no compositor layer. The browser draws it from the full
  * bitmap at every zoom, so Retina and huge images stay sharp.
  */
-export function ZoomableImage({ src, alt, onError }: ZoomableImageProps): React.JSX.Element {
+export function ZoomableImage({
+  src,
+  alt,
+  onError,
+  fit = 'width',
+  pad = PAD,
+  touch = false,
+  cmdWheel = false,
+  label = 'Image viewer',
+  imgAttrs,
+  className = 'bg-[var(--color-bg)]',
+  onZoomedChange,
+}: ZoomableImageProps): React.JSX.Element {
   const viewportRef = useRef<HTMLDivElement>(null)
+  // Fixed for the life of the viewer (the native listeners read them).
+  const frame = useRef<Frame>({ fit, pad }).current
+  const touchOn = useRef(touch).current
+  const cmdWheelOn = useRef(cmdWheel).current
+  const onZoomedRef = useRef(onZoomedChange)
+  onZoomedRef.current = onZoomedChange
+  const zoomedRef = useRef(false)
   // Refs for the native listeners, state for painting.
   const natRef = useRef<Size | null>(null)
   const vpRef = useRef<Size | null>(null)
@@ -107,10 +160,14 @@ export function ZoomableImage({ src, alt, onError }: ZoomableImageProps): React.
   function apply(next: View): void {
     viewRef.current = next
     setView(next)
+    if (zoomedRef.current !== !next.fit) {
+      zoomedRef.current = !next.fit
+      onZoomedRef.current?.(!next.fit)
+    }
   }
 
   function reset(): void {
-    if (natRef.current && vpRef.current) apply(fitView(natRef.current, vpRef.current))
+    if (natRef.current && vpRef.current) apply(fitView(natRef.current, vpRef.current, frame))
   }
 
   useLayoutEffect(() => {
@@ -129,14 +186,15 @@ export function ZoomableImage({ src, alt, onError }: ZoomableImageProps): React.
       const v = viewRef.current
       if (!nat) return
       if (!v || v.fit) {
-        apply(fitView(nat, vp))
+        apply(fitView(nat, vp, frame))
       } else {
-        apply(clampView({ ...v, s: Math.max(minScale(nat, vp), v.s) }, nat, vp))
+        apply(clampView({ ...v, s: Math.max(minScale(nat, vp, frame), v.s) }, nat, vp, frame))
       }
     }
     measure()
-    const observer = new ResizeObserver(measure)
-    observer.observe(el)
+    // Old engines and jsdom have none: measured once.
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure)
+    observer?.observe(el)
 
     const localPoint = (clientX: number, clientY: number): { x: number; y: number } => {
       const r = el.getBoundingClientRect()
@@ -146,7 +204,7 @@ export function ZoomableImage({ src, alt, onError }: ZoomableImageProps): React.
       const v = viewRef.current
       const nat = natRef.current
       const vp = vpRef.current
-      if (v && nat && vp) apply(zoomAbout(v, target(v), px, py, nat, vp))
+      if (v && nat && vp) apply(zoomAbout(v, target(v), px, py, nat, vp, frame))
     }
     const zoomAtCentre = (factor: number): void => {
       const vp = vpRef.current
@@ -156,20 +214,31 @@ export function ZoomableImage({ src, alt, onError }: ZoomableImageProps): React.
       const v = viewRef.current
       const nat = natRef.current
       const vp = vpRef.current
-      if (v && nat && vp) apply(clampView({ ...v, x: v.x + dx, y: v.y + dy }, nat, vp))
+      if (v && nat && vp) apply(clampView({ ...v, x: v.x + dx, y: v.y + dy }, nat, vp, frame))
     }
     const canPan = (): boolean => {
       const v = viewRef.current
       const nat = natRef.current
       const vp = vpRef.current
-      return !!v && !!nat && !!vp && isPannable(v, nat, vp)
+      return !!v && !!nat && !!vp && isPannable(v, nat, vp, frame)
+    }
+    /** Fit → 100% about the point; anything else → fit. */
+    const toggleAt = (clientX: number, clientY: number): void => {
+      const v = viewRef.current
+      if (!v) return
+      if (!v.fit) {
+        reset()
+        return
+      }
+      const p = localPoint(clientX, clientY)
+      zoomTo(() => 1, p.x, p.y)
     }
 
     // Trackpad pinch: Chromium and WebKitGTK send ctrl+wheel, WKWebView sends
     // gesture events. A real Ctrl+wheel lands here too.
     let gesturing = false
     const onWheel = (e: WheelEvent): void => {
-      if (e.ctrlKey) {
+      if (e.ctrlKey || (cmdWheelOn && e.metaKey)) {
         e.preventDefault()
         if (gesturing) return
         const raw = wheelPx(e.deltaY, e.deltaMode, el.clientHeight)
@@ -211,11 +280,84 @@ export function ZoomableImage({ src, alt, onError }: ZoomableImageProps): React.
       gesturing = false
     }
 
+    // Touch (when on): the fingers down, a two-finger pinch, the last tap.
+    const fingers = new Map<number, { x: number; y: number }>()
+    let pinch: { dist: number; mid: { x: number; y: number } } | null = null
+    let tap: { id: number; x: number; y: number; moved: boolean } | null = null
+    let lastTap: { t: number; x: number; y: number } | null = null
+    let tappedAt = -Infinity
+    const isFinger = (e: PointerEvent): boolean => touchOn && e.pointerType === 'touch'
+    const spread = (): { dist: number; mid: { x: number; y: number } } => {
+      const [a, b] = Array.from(fingers.values())
+      return { dist: Math.hypot(b.x - a.x, b.y - a.y), mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } }
+    }
+
     // Only while there's something to pan, so the image can still be dragged
     // out at fit as before.
     let drag: { id: number; x: number; y: number; moved: boolean } | null = null
+    const endDrag = (): void => {
+      drag = null
+      setDragging(false)
+    }
+
+    const fingerDown = (e: PointerEvent): void => {
+      fingers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+      tap = fingers.size === 1 ? { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false } : null
+      if (fingers.size === 2) {
+        // A second finger: the one-finger drag becomes a pinch.
+        if (drag) endDrag()
+        pinch = spread()
+      }
+    }
+    const fingerMove = (e: PointerEvent): void => {
+      const at = fingers.get(e.pointerId)
+      if (!at) return
+      at.x = e.clientX
+      at.y = e.clientY
+      if (tap && tap.id === e.pointerId && Math.abs(e.clientX - tap.x) + Math.abs(e.clientY - tap.y) >= DRAG_SLOP_PX) {
+        tap.moved = true
+      }
+      if (!pinch || fingers.size < 2) return
+      const before = pinch
+      const next = spread()
+      pinch = next
+      // WebKit on iOS also sends gesture events for a touch pinch: those zoom.
+      if (gesturing || before.dist <= 0 || next.dist <= 0) return
+      const p = localPoint(next.mid.x, next.mid.y)
+      zoomTo((v) => v.s * (next.dist / before.dist), p.x, p.y)
+      panBy(clientToCssPx(next.mid.x - before.mid.x), clientToCssPx(next.mid.y - before.mid.y))
+    }
+    const fingerUp = (e: PointerEvent): void => {
+      if (!fingers.delete(e.pointerId)) return
+      if (fingers.size < 2) pinch = null
+      const t = tap
+      if (!t || t.id !== e.pointerId) return
+      tap = null
+      if (t.moved || e.type === 'pointercancel') {
+        lastTap = null
+        return
+      }
+      const now = Date.now()
+      if (
+        lastTap &&
+        now - lastTap.t <= DOUBLE_TAP_MS &&
+        Math.abs(e.clientX - lastTap.x) + Math.abs(e.clientY - lastTap.y) <= DOUBLE_TAP_PX
+      ) {
+        lastTap = null
+        tappedAt = now
+        toggleAt(e.clientX, e.clientY)
+        return
+      }
+      lastTap = { t: now, x: e.clientX, y: e.clientY }
+    }
+
     const onPointerDown = (e: PointerEvent): void => {
-      if (drag || e.button !== 0 || inReadout(e.target) || !canPan()) return
+      if (inReadout(e.target)) return
+      if (isFinger(e)) {
+        fingerDown(e)
+        if (fingers.size > 1) return
+      }
+      if (drag || e.button !== 0 || !canPan()) return
       drag = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false }
       try {
         el.setPointerCapture(e.pointerId)
@@ -224,6 +366,7 @@ export function ZoomableImage({ src, alt, onError }: ZoomableImageProps): React.
       }
     }
     const onPointerMove = (e: PointerEvent): void => {
+      if (isFinger(e)) fingerMove(e)
       if (!drag || e.pointerId !== drag.id) return
       const dx = e.clientX - drag.x
       const dy = e.clientY - drag.y
@@ -235,21 +378,16 @@ export function ZoomableImage({ src, alt, onError }: ZoomableImageProps): React.
       drag.y = e.clientY
     }
     const onPointerUp = (e: PointerEvent): void => {
+      if (isFinger(e)) fingerUp(e)
       if (!drag || e.pointerId !== drag.id) return
-      drag = null
-      setDragging(false)
+      endDrag()
     }
 
     const onDoubleClick = (e: MouseEvent): void => {
       if (inReadout(e.target)) return
-      const v = viewRef.current
-      if (!v) return
-      if (!v.fit) {
-        reset()
-        return
-      }
-      const p = localPoint(e.clientX, e.clientY)
-      zoomTo(() => 1, p.x, p.y)
+      // A double-tap already toggled: this is the browser's echo of it.
+      if (Date.now() - tappedAt < 500) return
+      toggleAt(e.clientX, e.clientY)
     }
 
     // On the viewport, not the window: it only runs while focus is inside
@@ -278,7 +416,7 @@ export function ZoomableImage({ src, alt, onError }: ZoomableImageProps): React.
     el.addEventListener('dblclick', onDoubleClick)
     el.addEventListener('keydown', onKeyDown)
     return () => {
-      observer.disconnect()
+      observer?.disconnect()
       el.removeEventListener('wheel', onWheel)
       el.removeEventListener('gesturestart', onGestureStart)
       el.removeEventListener('gesturechange', onGestureChange)
@@ -300,13 +438,23 @@ export function ZoomableImage({ src, alt, onError }: ZoomableImageProps): React.
       img.naturalWidth > 0 && img.naturalHeight > 0
         ? { w: img.naturalWidth, h: img.naturalHeight }
         : FALLBACK_NATURAL
+    const was = natRef.current
+    const v = viewRef.current
     natRef.current = nat
     setNatural(nat)
     // No size yet if the tab is parked: measure() fits it when it's shown.
-    if (vpRef.current) apply(fitView(nat, vpRef.current))
+    const vp = vpRef.current
+    if (!vp) return
+    if (was && v && !v.fit) {
+      // A sharper copy of the same picture took its place (a thumbnail's
+      // whole image): the zoom stays where it was.
+      apply(clampView({ ...v, s: Math.max(minScale(nat, vp, frame), (v.s * was.w) / nat.w) }, nat, vp, frame))
+    } else {
+      apply(fitView(nat, vp, frame))
+    }
   }
 
-  const pannable = !!view && !!natural && !!vpRef.current && isPannable(view, natural, vpRef.current)
+  const pannable = !!view && !!natural && !!vpRef.current && isPannable(view, natural, vpRef.current, frame)
   const imageStyle: React.CSSProperties =
     view && natural
       ? {
@@ -331,11 +479,16 @@ export function ZoomableImage({ src, alt, onError }: ZoomableImageProps): React.
       data-k2-keeps-focus=""
       tabIndex={0}
       role="group"
-      aria-label="Image viewer"
-      className="relative h-full w-full overflow-hidden select-none bg-[var(--color-bg)] outline-none focus-visible:outline focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-[var(--color-accent-text)]"
-      style={{ cursor: pannable ? (dragging ? 'grabbing' : 'grab') : undefined }}
+      aria-label={label}
+      className={`relative h-full w-full overflow-hidden select-none ${className} outline-none focus-visible:outline focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-[var(--color-accent-text)]`}
+      style={{
+        cursor: pannable ? (dragging ? 'grabbing' : 'grab') : undefined,
+        // The page never pinch-zooms or scrolls under a touch viewer.
+        ...(touch ? { touchAction: 'none' } : {}),
+      }}
     >
       <img
+        {...imgAttrs}
         src={src}
         alt={alt}
         style={imageStyle}

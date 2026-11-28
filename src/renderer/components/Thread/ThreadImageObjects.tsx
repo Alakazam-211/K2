@@ -37,6 +37,7 @@ import {
   type ThreadImageRef,
 } from '@/lib/thread-image-thumbs'
 import { isEditableTarget } from '@/lib/editable-target'
+import { ZoomableImage } from '@/components/FileViewerPane/ZoomableImage'
 
 /** Where a chat's attachments are read from: the server they live on and
  *  the door. A Thread names its address (`addr`, the Thread door); a
@@ -137,6 +138,12 @@ export function useNearViewport(ref: RefObject<Element | null>, margin = '300px'
 // focuses the tab when it is already open); Download saves it through the
 // attachment door. Focus moves in and goes back to the clicked card.
 //
+// The picture zooms (0.46.20, Rosson: "you can't pinch-to-zoom"): the file
+// pane's `ZoomableImage`, so a trackpad or touch pinch, Ctrl/Cmd + wheel and
+// a double-click or double-tap work as they do there; a drag pans when
+// zoomed (a swipe turns the picture only at fit). A pinch never zooms the
+// app's page under the viewer.
+//
 // The whole picture (`mode=preview`) is read when it is first shown; its
 // thumbnail (the card's, from the cache) shows meanwhile, and stays if the
 // whole picture can't come. The viewer lets its preview URLs go on close.
@@ -187,28 +194,48 @@ function useViewerThumb(ref: ThreadImageRef): ThreadImage | null {
 
 const FOCUSABLE = 'button:not([disabled]), [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
 
-/** The picture shown: the whole image once it came, else the thumbnail. */
-function ViewerPicture({ image, full, failed }: { image: ThreadViewerImage; full: string | null; failed: boolean }): JSX.Element {
+/** The picture shown: the whole image once it came, else the thumbnail.
+ *  It zooms as the file pane's image does (`ZoomableImage`): a trackpad
+ *  pinch (ctrl+wheel, or WebKit's gesture events in the desktop app), a
+ *  touch pinch, Ctrl/Cmd + wheel, about the pointer; a drag pans when
+ *  zoomed; a double-click or double-tap goes between fit and 100%. Fit is
+ *  the whole picture in the stage, never past its own size (a small picture
+ *  stays crisp). Keyed by the picture, so another one starts at fit. */
+function ViewerPicture({
+  image,
+  full,
+  failed,
+  onZoomedChange,
+}: {
+  image: ThreadViewerImage
+  full: string | null
+  failed: boolean
+  onZoomedChange: (zoomed: boolean) => void
+}): JSX.Element {
   const thumb = useViewerThumb(image.imageRef)
   const name = viewerName(image)
   const src = full ?? thumb?.url ?? null
-  if (!src) {
+  const [broken, setBroken] = useState<string | null>(null)
+  if (!src || broken === src) {
     return (
-      <span data-thread-image-viewer-note="" className="m-auto px-4 text-center text-xs text-[var(--color-text-muted)]">
-        {failed ? `Couldn’t load ${name}` : `Loading ${name}…`}
+      <span data-thread-image-viewer-note="" className="absolute inset-0 m-auto h-fit px-4 text-center text-xs text-[var(--color-text-muted)]">
+        {failed || broken ? `Couldn’t load ${name}` : `Loading ${name}…`}
       </span>
     )
   }
   return (
-    <img
-      data-thread-image-viewer-picture=""
-      data-full={full ? '' : undefined}
+    <ZoomableImage
       src={src}
       alt={name}
-      draggable={false}
-      // Fitted to the stage, never past its own size (a small picture
-      // stays crisp); centred by the auto margins.
-      className="absolute inset-0 m-auto block max-h-full max-w-full object-contain"
+      fit="contain"
+      pad={0}
+      touch
+      cmdWheel
+      label={`${name}: pinch or double-click to zoom`}
+      className="bg-transparent"
+      imgAttrs={{ 'data-thread-image-viewer-picture': '', 'data-full': full ? '' : undefined }}
+      onError={() => setBroken(src)}
+      onZoomedChange={onZoomedChange}
     />
   )
 }
@@ -381,17 +408,41 @@ export function ThreadImageViewer({
     }
   }
 
-  // A swipe on touch.
+  // A pinch over the rest of the viewer (its bar, the stage's edges) never
+  // zooms the app's page either: the viewer's own events only.
+  useEffect(() => {
+    const box = boxRef.current
+    if (!box) return
+    const onWheel = (e: WheelEvent): void => {
+      if (e.ctrlKey) e.preventDefault()
+    }
+    const onGesture = (e: Event): void => e.preventDefault()
+    const gestures = ['gesturestart', 'gesturechange', 'gestureend'] as const
+    box.addEventListener('wheel', onWheel, { passive: false })
+    for (const g of gestures) box.addEventListener(g, onGesture, { passive: false })
+    return () => {
+      box.removeEventListener('wheel', onWheel)
+      for (const g of gestures) box.removeEventListener(g, onGesture)
+    }
+  }, [])
+
+  // The picture zoomed in (its key): a one-finger drag pans it then, so it
+  // is not a swipe.
+  const zoomedKey = useRef<string | null>(null)
+
+  // A swipe on touch (one finger, the picture at fit).
   const touch = useRef<{ x: number; y: number } | null>(null)
   const onTouchStart = (e: ReactTouchEvent): void => {
     const t = e.touches[0]
-    touch.current = t ? { x: t.clientX, y: t.clientY } : null
+    // A second finger: a pinch, not a swipe.
+    touch.current = t && e.touches.length === 1 ? { x: t.clientX, y: t.clientY } : null
   }
   const onTouchEnd = (e: ReactTouchEvent): void => {
     const s = touch.current
     touch.current = null
     const t = e.changedTouches[0]
     if (!s || !t || total < 2) return
+    if (current && zoomedKey.current === threadThumbKey(current.imageRef)) return
     const dx = t.clientX - s.x
     const dy = t.clientY - s.y
     if (Math.abs(dx) >= SWIPE_PX && Math.abs(dx) > Math.abs(dy)) go(dx < 0 ? 1 : -1)
@@ -498,7 +549,16 @@ export function ThreadImageViewer({
               </Button>
             )}
             <div className="relative h-full min-h-0 min-w-0 flex-1">
-              <ViewerPicture key={key} image={current} full={full} failed={failed} />
+              <ViewerPicture
+                key={key}
+                image={current}
+                full={full}
+                failed={failed}
+                onZoomedChange={(zoomed) => {
+                  if (zoomed) zoomedKey.current = key
+                  else if (zoomedKey.current === key) zoomedKey.current = null
+                }}
+              />
             </div>
             {several && (
               <Button

@@ -271,3 +271,237 @@ describe('the Thread image viewer', () => {
     expect(bubbleClick).not.toHaveBeenCalled()
   })
 })
+
+// Zoom (Rosson: "you can't pinch-to-zoom to see the images closer up"). The
+// picture is the file pane's ZoomableImage at `fit="contain"`: the whole
+// picture in the stage (800×600 here, at 100,50), never past its own size.
+//   7. Ctrl+wheel (a trackpad pinch in Chromium) and Cmd+wheel zoom about
+//      the pointer, up to 1600% and back down to fit; the page never zooms.
+//   8. WebKit gesture events (the desktop app's WKWebView) zoom.
+//   9. A two-finger touch pinch zooms; a double-tap and a double-click go
+//      between fit and 100%; a drag pans when zoomed (and is not a swipe).
+//  10. Another picture starts at fit; Esc and the × still close it.
+describe('the Thread image viewer zooms', () => {
+  const VP = { w: 800, h: 600, left: 100, top: 50 }
+  const NAT = { w: 1600, h: 800 }
+  // Contain fit: min(800/1600, 600/800) = 0.5, centred: y = (600 - 400) / 2.
+  const FIT = { s: 0.5, x: 0, y: 100 }
+
+  beforeEach(() => {
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(() => VP.w)
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(() => VP.h)
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(
+      () =>
+        ({
+          left: VP.left,
+          top: VP.top,
+          width: VP.w,
+          height: VP.h,
+          right: VP.left + VP.w,
+          bottom: VP.top + VP.h,
+          x: VP.left,
+          y: VP.top,
+          toJSON: () => ({}),
+        }) as DOMRect,
+    )
+    vi.spyOn(HTMLImageElement.prototype, 'naturalWidth', 'get').mockImplementation(() => NAT.w)
+    vi.spyOn(HTMLImageElement.prototype, 'naturalHeight', 'get').mockImplementation(() => NAT.h)
+  })
+
+  const picture = (): HTMLImageElement => {
+    const img = q('[data-thread-image-viewer-picture]')
+    if (!(img instanceof HTMLImageElement)) throw new Error('no picture in the viewer')
+    return img
+  }
+  const viewport = (): HTMLElement => {
+    const vp = picture().closest<HTMLElement>('[data-testid="image-zoom-viewport"]')
+    if (!vp) throw new Error('the picture is not in a zoom viewport')
+    return vp
+  }
+  const view = (): { s: number; x: number; y: number } => {
+    const m = /translate\((-?[\d.]+)px, (-?[\d.]+)px\) scale\(([\d.e-]+)\)/.exec(picture().style.transform)
+    if (!m) throw new Error(`the picture has no zoom transform: "${picture().style.transform}"`)
+    return { x: Number(m[1]), y: Number(m[2]), s: Number(m[3]) }
+  }
+  const client = (x: number, y: number): { clientX: number; clientY: number } => ({ clientX: VP.left + x, clientY: VP.top + y })
+  /** The whole picture came and drew, at fit. */
+  const shown = async (): Promise<void> => {
+    await waitFor(() => expect(picture().hasAttribute('data-full')).toBe(true))
+    fireEvent.load(picture())
+    expect(view()).toEqual(FIT)
+  }
+  const gesture = (type: string, props: { scale?: number; clientX?: number; clientY?: number } = {}): boolean => {
+    const e = new Event(type, { bubbles: true, cancelable: true })
+    Object.assign(e, props)
+    let notPrevented = true
+    act(() => {
+      notPrevented = viewport().dispatchEvent(e)
+    })
+    return notPrevented
+  }
+  const finger = (type: 'pointerDown' | 'pointerMove' | 'pointerUp', id: number, x: number, y: number): void => {
+    fireEvent[type](viewport(), { pointerId: id, pointerType: 'touch', button: 0, ...client(x, y) })
+  }
+  /** The image point under (px, py) stays there (the transform is whole px). */
+  const expectAnchored = (
+    before: { s: number; x: number; y: number },
+    after: { s: number; x: number; y: number },
+    px: number,
+    py: number,
+  ): void => {
+    expect(Math.abs(after.x + ((px - before.x) / before.s) * after.s - px)).toBeLessThanOrEqual(2)
+    expect(Math.abs(after.y + ((py - before.y) / before.s) * after.s - py)).toBeLessThanOrEqual(2)
+  }
+
+  it('fits the whole picture, centred, and names the zoomable picture', async () => {
+    await openAt([image('hero.png')], 0)
+    await shown()
+    expect(viewport().getAttribute('role')).toBe('group')
+    expect(viewport().getAttribute('aria-label')).toBe('hero.png: pinch or double-click to zoom')
+    expect(picture().getAttribute('alt')).toBe('hero.png')
+    // The page never pinch-zooms or scrolls under a finger on the picture.
+    expect(viewport().style.touchAction).toBe('none')
+  })
+
+  it('ctrl+wheel zooms in about the pointer and out again, within 1600% and fit; the page does not zoom', async () => {
+    await openAt([image('hero.png')], 0)
+    await shown()
+    const before = view()
+    expect(fireEvent.wheel(viewport(), { ctrlKey: true, deltaY: -50, ...client(300, 300) })).toBe(false)
+    const after = view()
+    expect(after.s).toBeCloseTo(0.5 * Math.exp(0.5), 5)
+    expectAnchored(before, after, 300, 300)
+
+    for (let i = 0; i < 20; i++) fireEvent.wheel(viewport(), { ctrlKey: true, deltaY: -500, ...client(300, 300) })
+    expect(view().s).toBe(16)
+    expect(q('[data-testid="image-zoom-percent"]')?.textContent).toBe('1600%')
+
+    for (let i = 0; i < 40; i++) fireEvent.wheel(viewport(), { ctrlKey: true, deltaY: 500, ...client(300, 300) })
+    expect(view()).toEqual(FIT)
+  })
+
+  it('Cmd+wheel zooms too', async () => {
+    await openAt([image('hero.png')], 0)
+    await shown()
+    expect(fireEvent.wheel(viewport(), { metaKey: true, deltaY: -50, ...client(400, 300) })).toBe(false)
+    expect(view().s).toBeCloseTo(0.5 * Math.exp(0.5), 5)
+  })
+
+  it("a pinch over the viewer's bar does not zoom the page either", async () => {
+    await openAt([image('hero.png')], 0)
+    await shown()
+    const bar = q('[data-thread-image-viewer-caption]') as HTMLElement
+    expect(fireEvent.wheel(bar, { ctrlKey: true, deltaY: -50 })).toBe(false)
+    expect(bar.dispatchEvent(new Event('gesturestart', { bubbles: true, cancelable: true }))).toBe(false)
+    // A plain scroll is not the viewer's to stop.
+    expect(fireEvent.wheel(bar, { deltaY: 30 })).toBe(true)
+    expect(view()).toEqual(FIT)
+  })
+
+  it('WebKit gesture events (a trackpad pinch in the desktop app) zoom about their point', async () => {
+    await openAt([image('hero.png')], 0)
+    await shown()
+    const before = view()
+    expect(gesture('gesturestart', { scale: 1 })).toBe(false)
+    expect(gesture('gesturechange', { scale: 2, ...client(300, 300) })).toBe(false)
+    expect(view().s).toBeCloseTo(1, 5)
+    expectAnchored(before, view(), 300, 300)
+    // While the gesture runs, its ctrl+wheel twin does not count twice.
+    fireEvent.wheel(viewport(), { ctrlKey: true, deltaY: -50, ...client(300, 300) })
+    expect(view().s).toBeCloseTo(1, 5)
+    expect(gesture('gestureend', { scale: 2 })).toBe(false)
+  })
+
+  it('a two-finger touch pinch zooms; one finger then pans, and is not a swipe', async () => {
+    await openAt(FIVE, 2)
+    await shown()
+    expect(count()).toBe('3 of 5')
+    finger('pointerDown', 1, 300, 300)
+    finger('pointerDown', 2, 500, 300)
+    finger('pointerMove', 2, 700, 300)
+    // The fingers spread 200 → 400: twice the size.
+    expect(view().s).toBeCloseTo(1, 5)
+    finger('pointerUp', 2, 700, 300)
+    finger('pointerUp', 1, 300, 300)
+
+    const zoomed = view()
+    finger('pointerDown', 3, 400, 300)
+    finger('pointerMove', 3, 300, 300)
+    finger('pointerUp', 3, 300, 300)
+    expect(view().x).toBe(zoomed.x - 100)
+    const stage = q('[data-thread-image-viewer-stage]') as HTMLElement
+    fireEvent.touchStart(stage, { touches: [{ clientX: 400, clientY: 100 }] })
+    fireEvent.touchEnd(stage, { changedTouches: [{ clientX: 300, clientY: 100 }] })
+    expect(count()).toBe('3 of 5')
+  })
+
+  it('a double-click goes to 100% about the pointer and back to fit; so does a double-tap', async () => {
+    await openAt([image('hero.png')], 0)
+    await shown()
+    const before = view()
+    fireEvent.dblClick(viewport(), client(300, 300))
+    expect(view().s).toBe(1)
+    expectAnchored(before, view(), 300, 300)
+    fireEvent.dblClick(viewport(), client(300, 300))
+    expect(view()).toEqual(FIT)
+
+    const tap = (): void => {
+      finger('pointerDown', 7, 400, 300)
+      finger('pointerUp', 7, 400, 300)
+    }
+    tap()
+    expect(view()).toEqual(FIT)
+    tap()
+    expect(view().s).toBe(1)
+    // The browser's dblclick echo of that double-tap does not undo it.
+    fireEvent.dblClick(viewport(), client(400, 300))
+    expect(view().s).toBe(1)
+    tap()
+    tap()
+    expect(view()).toEqual(FIT)
+  })
+
+  it('a drag pans when zoomed', async () => {
+    await openAt([image('hero.png')], 0)
+    await shown()
+    fireEvent.dblClick(viewport(), client(400, 300))
+    const before = view()
+    fireEvent.pointerDown(viewport(), { pointerId: 1, button: 0, ...client(400, 300) })
+    fireEvent.pointerMove(viewport(), { pointerId: 1, ...client(380, 290) })
+    fireEvent.pointerUp(viewport(), { pointerId: 1 })
+    expect(view()).toEqual({ s: 1, x: before.x - 20, y: before.y - 10 })
+  })
+
+  it('another picture starts at fit', async () => {
+    await openAt(FIVE, 0)
+    await shown()
+    fireEvent.wheel(viewport(), { ctrlKey: true, deltaY: -500, ...client(300, 300) })
+    expect(view().s).toBeGreaterThan(0.5)
+    fireEvent.click(q('[data-thread-image-viewer-next]') as HTMLElement)
+    expect(caption()).toBe('two.png')
+    await shown()
+    fireEvent.click(q('[data-thread-image-viewer-prev]') as HTMLElement)
+    expect(caption()).toBe('one.png')
+    // Its whole image is still held: it draws at once, at fit.
+    expect(picture().hasAttribute('data-full')).toBe(true)
+    fireEvent.load(picture())
+    expect(view()).toEqual(FIT)
+  })
+
+  it('Esc and the × still close a zoomed viewer', async () => {
+    const { card } = await openAt([image('hero.png')], 0)
+    await shown()
+    viewport().focus()
+    fireEvent.wheel(viewport(), { ctrlKey: true, deltaY: -500, ...client(300, 300) })
+    fireEvent.keyDown(viewport(), { key: 'Escape' })
+    expect(q('[data-thread-image-viewer]')).toBeNull()
+    await waitFor(() => expect(document.activeElement).toBe(card))
+    cleanup()
+
+    await openAt([image('hero.png')], 0)
+    await shown()
+    fireEvent.dblClick(viewport(), client(300, 300))
+    fireEvent.click(q('[data-thread-image-viewer] [data-k2-dialog-close]') as HTMLElement)
+    expect(q('[data-thread-image-viewer]')).toBeNull()
+  })
+})

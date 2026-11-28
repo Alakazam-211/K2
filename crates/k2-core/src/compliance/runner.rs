@@ -494,8 +494,53 @@ impl Engine {
                 note: None,
             })?;
         }
+        let mut out = RunOutcome {
+            run_id: run_id.to_string(),
+            state: RunState::Ok,
+            collectors_ok: 0,
+            collectors_failed: 0,
+            persisted: req.persist,
+            evidence: Vec::new(),
+            results: Vec::new(),
+            follow_ups: Vec::new(),
+        };
+        // A store error past the run row (a blob write or rename, a row
+        // write) ends the run recorded as failed with its error, never a
+        // row left running or a run missing from the card.
+        if let Err(e) = self.execute_body(run_id, req, &selected, &settings, started, store.as_ref(), &mut out) {
+            if let Some(s) = &store {
+                let failed = (selected.len() as u32).saturating_sub(out.collectors_ok);
+                let note = json!({"error": e.to_string()});
+                let _ = s.finish_run(run_id, (self.env.now)(), RunState::Failed, out.collectors_ok, failed, Some(&note.to_string()));
+            }
+            return Err(e);
+        }
+        if !out.follow_ups.is_empty() {
+            let sink = self.follow_up_sink.lock().ok().and_then(|g| g.clone());
+            if let Some(sink) = sink {
+                for f in &out.follow_ups {
+                    sink(f.clone());
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    /// Everything after the run row: collect, write evidence and results,
+    /// finish the run. An error here is recorded on the run by [`Self::execute`].
+    #[allow(clippy::too_many_arguments)]
+    fn execute_body(
+        &self,
+        run_id: &str,
+        req: &RunRequest,
+        selected: &[Arc<dyn Collector>],
+        settings: &Arc<AppSettings>,
+        started: i64,
+        store: Option<&Store>,
+        out: &mut RunOutcome,
+    ) -> Result<(), EngineError> {
         let fence = Arc::new(FenceSnapshot::read(&*self.env.fences, self.env.platform));
-        let slots = self.collect_all(&selected, &settings, &fence, started, req.follow_up);
+        let slots = self.collect_all(selected, settings, &fence, started, req.follow_up);
 
         // Evidence ids, and the facts other collectors may read.
         let ev_ids: Vec<String> = selected.iter().map(|_| format!("ev_{}", ulid::Ulid::new())).collect();
@@ -507,7 +552,7 @@ impl Engine {
                 }
             }
         }
-        if let (Some(s), RunScope::Check(_)) = (&store, &req.scope) {
+        if let (Some(s), RunScope::Check(_)) = (store, &req.scope) {
             for c in &self.collectors {
                 if others.contains_key(c.id()) {
                     continue;
@@ -518,16 +563,6 @@ impl Engine {
             }
         }
 
-        let mut out = RunOutcome {
-            run_id: run_id.to_string(),
-            state: RunState::Ok,
-            collectors_ok: 0,
-            collectors_failed: 0,
-            persisted: req.persist,
-            evidence: Vec::new(),
-            results: Vec::new(),
-            follow_ups: Vec::new(),
-        };
         for ((c, slot), ev_id) in selected.iter().zip(slots).zip(ev_ids) {
             let Slot::Done(res, collected_at) = slot;
             let res = res.and_then(|col| match lint_sql(&col.query) {
@@ -535,8 +570,8 @@ impl Engine {
                 Err(_) => Err(CollectError::new(ErrorCode::Lint, "the recorded query selects every column")),
             });
             let (evidence, results, ok, raw) =
-                self.finish_collector(run_id, c.as_ref(), res, collected_at, &ev_id, &others, &settings, &fence, store.as_ref())?;
-            if let Some(s) = &store {
+                self.finish_collector(run_id, c.as_ref(), res, collected_at, &ev_id, &others, settings, &fence, store)?;
+            if let Some(s) = store {
                 s.write_collector(&evidence, &results)?;
                 // Heal a blob a concurrent purge removed between write and row.
                 if let Some(raw) = raw {
@@ -563,7 +598,7 @@ impl Engine {
             (0, _) => RunState::Failed,
             _ => RunState::Partial,
         };
-        if let Some(s) = &store {
+        if let Some(s) = store {
             let bytes = s.bytes_on_disk();
             let note = if bytes > STORE_WARN_BYTES {
                 json!({"storeBytes": bytes, "warning": "store_over_1gib"})
@@ -572,15 +607,7 @@ impl Engine {
             };
             s.finish_run(run_id, (self.env.now)(), out.state, out.collectors_ok, out.collectors_failed, Some(&note.to_string()))?;
         }
-        if !out.follow_ups.is_empty() {
-            let sink = self.follow_up_sink.lock().ok().and_then(|g| g.clone());
-            if let Some(sink) = sink {
-                for f in &out.follow_ups {
-                    sink(f.clone());
-                }
-            }
-        }
-        Ok(out)
+        Ok(())
     }
 
     #[allow(clippy::too_many_arguments)]

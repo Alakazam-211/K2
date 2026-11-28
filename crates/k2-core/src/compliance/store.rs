@@ -46,8 +46,12 @@ pub const PURGE_NOTE_MAX_CHARS: usize = 200;
 /// Reason on a check whose evidence a purge removed (§2.7 "After").
 pub const PURGED_REASON: &str = "Evidence was removed by a purge. Run the checks again.";
 /// Temp blob files start with this; a crash can leave one, [`Store::open`]
-/// removes them.
+/// removes it once it is older than [`TMP_SWEEP_AGE`].
 const TMP_PREFIX: &str = ".tmp-";
+/// A temp blob file younger than this may be a live write (this process or
+/// another: the daemon and a CLI-side open share the folder), so the sweep
+/// leaves it. A blob write takes well under a second.
+pub(crate) const TMP_SWEEP_AGE: std::time::Duration = std::time::Duration::from_secs(3600);
 const DAY_MS: i64 = 86_400_000;
 
 const SCHEMA_V1: &str = r#"
@@ -311,6 +315,8 @@ fn write_blob_atomic(dir: &Path, name: &str, bytes: &[u8], crash_after: Option<u
         f.write_all(bytes)?;
         f.sync_all()?;
         drop(f);
+        #[cfg(test)]
+        blob_write_hook(dir);
         std::fs::rename(&tmp, dir.join(name))
     })();
     if res.is_err() {
@@ -322,6 +328,97 @@ fn write_blob_atomic(dir: &Path, name: &str, bytes: &[u8], crash_after: Option<u
         let _ = d.sync_all();
     }
     Ok(())
+}
+
+/// Tests: run a hook between a blob's temp write and its rename, for blob
+/// folders under the given root (tests run in parallel; each has its own).
+#[cfg(test)]
+#[allow(clippy::type_complexity)]
+pub(crate) static BLOB_WRITE_HOOK: std::sync::Mutex<Option<(PathBuf, Box<dyn Fn(&Path) + Send>)>> =
+    std::sync::Mutex::new(None);
+
+#[cfg(test)]
+fn blob_write_hook(dir: &Path) {
+    let g = BLOB_WRITE_HOOK.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((root, hook)) = g.as_ref() {
+        if dir.starts_with(root) {
+            hook(dir);
+        }
+    }
+}
+
+/// A blob shard folder's name: two lowercase hex digits.
+fn is_shard_name(s: &str) -> bool {
+    s.len() == 2 && s.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+/// Whether a temp file last written at `mtime_secs` is a crash's leftover
+/// (older than [`TMP_SWEEP_AGE`]); a time in the future is not.
+fn temp_is_stale(mtime_secs: i64, now: std::time::SystemTime) -> bool {
+    let Ok(now) = now.duration_since(std::time::UNIX_EPOCH) else { return false };
+    let age = i64::try_from(now.as_secs()).unwrap_or(i64::MAX).saturating_sub(mtime_secs);
+    age > TMP_SWEEP_AGE.as_secs() as i64
+}
+
+/// Remove stale temp files directly in one shard folder. Unix: the folder is
+/// held open (`O_NOFOLLOW`, so a symlink in its place is refused) and each
+/// name is checked with `fstatat(AT_SYMLINK_NOFOLLOW)` and removed with
+/// `unlinkat` on that folder: only a regular file, never a symlink's target,
+/// never a folder, never deeper.
+#[cfg(unix)]
+fn sweep_temp_in(shard: &Path, now: std::time::SystemTime) {
+    use std::os::fd::AsRawFd;
+    use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::fs::OpenOptionsExt;
+    let Ok(dir) = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
+        .open(shard)
+    else {
+        return;
+    };
+    let Ok(names) = std::fs::read_dir(shard) else { return };
+    for f in names.flatten() {
+        let name = f.file_name();
+        if !name.as_bytes().starts_with(TMP_PREFIX.as_bytes()) {
+            continue;
+        }
+        let Ok(c) = std::ffi::CString::new(name.as_bytes()) else { continue };
+        // SAFETY: a zeroed `stat` is a valid out-buffer; `c` is a NUL-ended name.
+        let mut st: libc::stat = unsafe { std::mem::zeroed() };
+        if unsafe { libc::fstatat(dir.as_raw_fd(), c.as_ptr(), &mut st, libc::AT_SYMLINK_NOFOLLOW) } != 0 {
+            continue;
+        }
+        if st.st_mode & libc::S_IFMT != libc::S_IFREG || !temp_is_stale(i64::from(st.st_mtime), now) {
+            continue;
+        }
+        // SAFETY: as above; flags 0 removes a file entry only (never a folder).
+        unsafe { libc::unlinkat(dir.as_raw_fd(), c.as_ptr(), 0) };
+    }
+}
+
+/// Elsewhere: `symlink_metadata` (no link followed), a regular file only.
+#[cfg(not(unix))]
+fn sweep_temp_in(shard: &Path, now: std::time::SystemTime) {
+    let Ok(names) = std::fs::read_dir(shard) else { return };
+    for f in names.flatten() {
+        if !f.file_name().to_string_lossy().starts_with(TMP_PREFIX) {
+            continue;
+        }
+        let p = f.path();
+        let Ok(m) = std::fs::symlink_metadata(&p) else { continue };
+        if !m.file_type().is_file() {
+            continue;
+        }
+        let secs = m
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map_or(i64::MAX, |d| d.as_secs() as i64);
+        if temp_is_stale(secs, now) {
+            let _ = std::fs::remove_file(&p);
+        }
+    }
 }
 
 const RUN_COLS: &str =
@@ -491,7 +588,7 @@ pub fn migrate(conn: &Connection) -> Result<()> {
 impl Store {
     /// Open (and create or upgrade) the store at `root` (normally
     /// [`super::default_root`]). Creates the folder 0700 and the database
-    /// 0600, and removes temp blob files a crash left.
+    /// 0600, and removes temp blob files a crash left (older than an hour).
     pub fn open(root: &Path) -> Result<Store> {
         crate::fs_atomic::create_private_dir_all(root)?;
         crate::private_fs::make_private_dir(root)?;
@@ -586,15 +683,17 @@ impl Store {
         Ok(out)
     }
 
+    /// Remove temp blob files a crash left: only stale ones (another open's
+    /// live write stays), only regular files directly in a real shard folder
+    /// (a symlink or folder named like one is never followed or removed).
     fn sweep_temp_blobs(&self) {
+        let now = std::time::SystemTime::now();
         let Ok(top) = std::fs::read_dir(self.blobs_dir()) else { return };
         for d in top.flatten() {
-            let Ok(inner) = std::fs::read_dir(d.path()) else { continue };
-            for f in inner.flatten() {
-                if f.file_name().to_string_lossy().starts_with(TMP_PREFIX) {
-                    let _ = std::fs::remove_file(f.path());
-                }
+            if !d.file_type().is_ok_and(|t| t.is_dir()) || !is_shard_name(&d.file_name().to_string_lossy()) {
+                continue;
             }
+            sweep_temp_in(&d.path(), now);
         }
     }
 

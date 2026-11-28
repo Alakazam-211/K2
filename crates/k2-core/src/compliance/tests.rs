@@ -378,7 +378,8 @@ fn blob_hash_matches_content_and_duplicates_are_one_blob() {
 }
 
 /// B-1 bite target: a crash mid-write never leaves a partial file under the
-/// blob's name; the temp file is swept on the next open.
+/// blob's name; the temp file is swept by an open once it is over an hour
+/// old (a younger one may be another open's live write).
 #[test]
 fn a_crash_mid_write_leaves_no_partial_blob() {
     let rig = Rig::new(true);
@@ -393,8 +394,12 @@ fn a_crash_mid_write_leaves_no_partial_blob() {
     let leftovers = files_under(&rig.root.join("blobs"));
     assert_eq!(leftovers.len(), 1, "the crash left its temp file: {leftovers:?}");
     drop(store);
+    drop(Store::open(&rig.root).expect("reopen"));
+    assert_eq!(files_under(&rig.root.join("blobs")), leftovers, "a young temp file stays");
+    let old = std::time::SystemTime::now() - super::store::TMP_SWEEP_AGE - Duration::from_secs(60);
+    std::fs::File::options().write(true).open(&leftovers[0]).expect("open").set_modified(old).expect("mtime");
     let store = Store::open(&rig.root).expect("reopen");
-    assert!(files_under(&rig.root.join("blobs")).is_empty(), "temp file swept on open");
+    assert!(files_under(&rig.root.join("blobs")).is_empty(), "the old temp file swept on open");
     assert_eq!(store.put_blob(&bytes).expect("put"), hex);
     assert_eq!(store.read_blob(&hex).expect("read").as_deref(), Some(&bytes[..]));
 }
@@ -1088,3 +1093,6 @@ async fn turning_compliance_on_starts_the_scheduler() {
     assert!(!store.latest_results().expect("results").is_empty(), "evidence kept when turned off");
     assert!(matches!(engine.run_now(RunRequest::manual("daemon", RunScope::All)), Err(EngineError::Disabled)), "nothing new is written");
 }
+
+#[path = "tests_blob_sweep.rs"]
+mod blob_sweep;

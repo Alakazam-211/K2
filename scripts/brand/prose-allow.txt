@@ -2,11 +2,15 @@
 # header): where a brand that isn't ours may still print one of our names
 # (K2, K5, k2.dev, k5.dev, Kessel, Alakazam). Tab-separated.
 #
-#   allow<TAB><python regex><TAB><brands><TAB><why it is right there>
+#   allow<TAB><python regex><TAB><brands><TAB><why it is right there>[<TAB><files>]
 #       The judge takes out every match before it looks for our names.
 #       <brands>: `*` for every brand that isn't ours, or brand ids joined
 #       by commas. A brand that chooses to say "powered by K2" adds its own
 #       row here naming itself; no row speaks for a brand that didn't ask.
+#       <files>: the corpus files the row is for (globs on a file's name in
+#       the corpus, joined by commas: study+ci-release.* is that study
+#       page, --schema.* the manifest); left out, every file. A kept credit
+#       names the pages it is on, so the same name anywhere else fails.
 #   debt<TAB>f<TAB><the line, exactly>
 #       A line found before judge f existed (wherever the corpus prints
 #       it). Fix the line, then drop the row; a row that matches nothing
@@ -16,13 +20,13 @@
 # (its [control] services and [zones] nameservers under k5.dev are its own),
 # and names programs read (K2_TOKEN, .k2/, K2SO, X-K2-...), which the
 # judge's word rule doesn't take for our names.
-allow	https://github\.com/Alakazam-211/K2/releases/download/v<version>/install-root-helper\.sh	*	our signed root helper: every brand's box installs ours, from our releases (crates/k2-client/src/brand.rs: partner builds ship our root helper)
-allow	github\.com/Alakazam-211/sew-releases	*	Sew, the chat and voice server: every brand's box installs our signed Sew build, from our releases
-allow	https://github\.com/Alakazam-211/stalwart/tree/v[0-9.]+ \(NOTICE\.md\)	*	a licence credit: the mail server's source (its AGPL source offer, NOTICE.md)
-allow	 is built on K2, which is MIT-licensed open source	*	the licence credit: a brand built on K2 says so (skill_regen::licence_line, the study pages' last line; brand_text::rename_prose writes it)
-allow	K2's patched wry	*	the upstream's name in a fact: the wry patch lives in K2's repo, the same in every brand (brand_text CREDITS; brand-allowlist keeps it in app_templates too)
-allow	K2's public$|github\.com/Alakazam-211/K2(?=[,)])	*	the upstream's public repo, where the voice check and the release signer live: a fact, the same in every brand (brand_text CREDITS)
-allow	It is in K2's$	*	the release signer is in the upstream's repo (the next line names it): a fact, the same in every brand (brand_text CREDITS)
-allow	(?<![A-Za-z0-9_-])K2-(Upload|Content)-[A-Za-z0-9*-]+	*	HTTP header names the App storage routes send and read (wire): the same in every brand
-allow	K2-SIGNED-APPROVAL-1	*	the signed-approval format's magic string, part of the bytes a person signs (wire): the same in every brand
-allow	K2:MANAGED	*	the marker the daemon finds in an agent's ROLE.md (stored): the same in every brand
+allow	https://github\.com/Alakazam-211/K2/releases/download/v<version>/install-root-helper\.sh	*	our signed root helper: every brand's box installs ours, from our releases (crates/k2-client/src/brand.rs: partner builds ship our root helper)	--schema.*,hostmail+*
+allow	github\.com/Alakazam-211/sew-releases	*	Sew, the chat and voice server: every brand's box installs our signed Sew build, from our releases	--schema.*,*hostchat*
+allow	https://github\.com/Alakazam-211/stalwart/tree/v[0-9.]+ \(NOTICE\.md\)	*	a licence credit: the mail server's source (its AGPL source offer, NOTICE.md)	study+email-notifications.*
+allow	 is built on K2, which is MIT-licensed open source	*	the licence credit: a brand built on K2 says so (skill_regen::licence_line, the study pages' last line; brand_text::rename_prose writes it)	study*
+allow	K2's patched wry	*	the upstream's name in a fact: the wry patch lives in K2's repo, the same in every brand (brand_text CREDITS; brand-allowlist keeps it in app_templates too)	--schema.*,app+init+*,study+tauri-voice.*
+allow	K2's public$|github\.com/Alakazam-211/K2(?=[,)])	*	the upstream's public repo, where the voice check and the release signer live: a fact, the same in every brand (brand_text CREDITS)	study+ci-release.*,study+tauri-voice.*
+allow	It is in K2's$	*	the release signer is in the upstream's repo (the next line names it): a fact, the same in every brand (brand_text CREDITS)	study+ci-release.*
+allow	(?<![A-Za-z0-9_-])K2-(Upload|Content)-[A-Za-z0-9*-]+	*	HTTP header names the App storage routes send and read (wire): the same in every brand	study+app-transfers*
+allow	K2-SIGNED-APPROVAL-1	*	the signed-approval format's magic string, part of the bytes a person signs (wire): the same in every brand	--schema.*,approve+*
+allow	K2:MANAGED	*	the marker the daemon finds in an agent's ROLE.md (stored): the same in every brand	--schema.*,agent+template*,study+agent-templates.*

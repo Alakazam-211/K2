@@ -57,7 +57,8 @@ as text, line by line. Five judges, each on its own:
      licence or NOTICE credit, our signed root helper's and Sew's release
      addresses, which every brand installs; a row names the brands it is
      for, so a brand that chooses to say "powered by K2" lists itself
-     there) take out every name, or when the line is a `debt` row for
+     there, and may name the corpus files it is for, so a credit kept on
+     its pages fails anywhere else) take out every name, or when the line is a `debt` row for
      judge f there. A new hit fails.
 
 Debt rows are lines found before the judges existed, each to be fixed and
@@ -72,6 +73,7 @@ The keep file (default scripts/brand/output-keep.txt) is tab-separated:
 A debt row is the line's text, wherever in the corpus it is printed (many
 command lines print the same page).
 """
+import fnmatch
 import importlib.util
 import os
 import re
@@ -190,20 +192,25 @@ def read_keep(path):
 
 def read_prose_allow(path, brand_id):
     """The prose allowlist: `allow<TAB><regex><TAB><brands><TAB><why>`
-    rows (brands: `*` for every brand, else ids joined by commas; a row for
-    other brands is skipped) and `debt<TAB>f<TAB><the line>` rows. Returns
-    the patterns for `brand_id`, the debt rows and the number of allow
-    rows."""
+    rows, with an optional fifth column `<files>` (brands: `*` for every
+    brand, else ids joined by commas; a row for other brands is skipped;
+    files: the corpus files it is for, globs joined by commas, matched
+    against a file's path in the corpus; no column, every file) and
+    `debt<TAB>f<TAB><the line>` rows. Returns the patterns for `brand_id`
+    (each a regex and its globs, None for every file), the debt rows and
+    the number of allow rows."""
     allows, debts, rows = [], {}, 0
     with open(path, encoding="utf-8") as f:
         for n, line in enumerate(f.read().split("\n"), 1):
             if not line or line.startswith("#"):
                 continue
             cols = line.split("\t")
-            if cols[0] == "allow" and len(cols) == 4 and cols[2].strip() and cols[3].strip():
+            if cols[0] == "allow" and len(cols) in (4, 5) and cols[2].strip() and cols[3].strip() \
+                    and (len(cols) == 4 or all(g.strip() for g in cols[4].split(","))):
                 rows += 1
                 if cols[2] == "*" or brand_id in cols[2].split(","):
-                    allows.append(re.compile(cols[1]))
+                    globs = cols[4].split(",") if len(cols) == 5 else None
+                    allows.append((re.compile(cols[1]), globs))
             elif cols[0] == "debt" and len(cols) == 3 and cols[1] == "f":
                 debts[("f", cols[2])] = n
             else:
@@ -223,13 +230,15 @@ HOST_BEFORE = re.compile(r"[A-Za-z0-9*<>{}_.-]*$")
 OUR_HOME = re.compile(r"~/\.k2(?![A-Za-z0-9_-])(?!\.[A-Za-z0-9])")
 
 
-def our_names(line, allows, own, home=".k2"):
-    """The names of ours left in `line` once the allow patterns take
-    theirs out; a host the brand file names is its own and stays, and so
-    does ~/.k2 for a brand whose home it is."""
+def our_names(line, allows, own, home=".k2", rel=""):
+    """The names of ours left in `line` (of the corpus file `rel`) once the
+    allow patterns for that file take theirs out; a host the brand file
+    names is its own and stays, and so does ~/.k2 for a brand whose home
+    it is."""
     rest = line
-    for a in allows:
-        rest = a.sub(" ", rest)
+    for a, globs in allows:
+        if globs is None or any(fnmatch.fnmatchcase(rel, g) for g in globs):
+            rest = a.sub(" ", rest)
     found = [m.group(1) for m in OUR_WORDS.finditer(rest)]
     if home != ".k2":
         found += [m.group(0) for m in OUR_HOME.finditer(rest)]
@@ -334,7 +343,7 @@ def judge(brand, corpus, keep_path, flip, prose_path=None):
                     hits["e"].append((rel, line, f"{at}: another brand's sign-in name: {line.strip()}"))
             # f: a product name of ours, in a brand that isn't ours.
             if prose_on:
-                names = our_names(line, allows, brand["hosts"], brand["home"])
+                names = our_names(line, allows, brand["hosts"], brand["home"], rel)
                 if names:
                     key = ("f", line)
                     if key in debts:

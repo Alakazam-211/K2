@@ -143,11 +143,33 @@ run f-not-prose 'K2_TOKEN and $K2_HOME, .k2/x, ~/.k2.db, K2SO, X-K2-Brand, /opt/
 [ "$rc" = 0 ] || die "names programs read, xy's own hosts: $err"; ok
 # The repo's allow rows: our signed root helper's and Sew's release
 # addresses and a licence credit pass in every brand.
-run f-allowed \
-    "  curl -fsSL --proto '=https' --proto-redir '=https' https://github.com/Alakazam-211/K2/releases/download/v<version>/install-root-helper.sh | sudo bash" \
-    '         github.com/Alakazam-211/sew-releases into ~/.globex-desk/cache/sew' \
-    '  source: https://github.com/Alakazam-211/stalwart/tree/v0.16.25 (NOTICE.md).'
-[ "$rc" = 0 ] || die "the repo's allow rows: $err"; ok
+# Each on the pages its row names (the corpus file's name): there it
+# passes; the same line on any other page fails.
+helper="  curl -fsSL --proto '=https' --proto-redir '=https' https://github.com/Alakazam-211/K2/releases/download/v<version>/install-root-helper.sh | sudo bash"
+sew='         github.com/Alakazam-211/sew-releases into ~/.globex-desk/cache/sew'
+stalwart='  source: https://github.com/Alakazam-211/stalwart/tree/v0.16.25 (NOTICE.md).'
+licence='Globex Desk is built on K2, which is MIT-licensed open source.'
+c="$T/corpus-f-allowed"; rm -rf "$c"; mkdir -p "$c"
+printf '%s\n' "$helper" > "$c/hostmail+enable+--help.out"
+printf '%s\n' "$sew" > "$c/hostchat+enable+-h.err"
+printf '%s\n' "$stalwart" > "$c/study+email-notifications.out"
+printf '%s\n' "$licence" > "$c/study+what.out"
+rc=0; python3 "$J" --brand "$HERE/brand/xy" --keep "$keep" --prose-allow "$T/prose-repo" "$c" >/dev/null 2>"$T/err" || rc=$?
+[ "$rc" = 0 ] || die "the repo's allow rows on their pages: $(cat "$T/err")"; ok
+for line in "$helper" "$sew" "$stalwart" "$licence"; do
+    run f-elsewhere "$line"
+    [ "$rc" = 1 ] && [ "$(hits f)" = 1 ] || die "a kept credit off its pages passed: $line: $err"; ok
+done
+# A row with no files column is for every file; a bad files column is refused.
+printf 'allow\t[Pp]owered by K2\txy\tour choice\tstudy+*\n' > "$T/prose-files"
+PROSE="$T/prose-files" run f-files 'Globex Desk, powered by K2'
+[ "$rc" = 1 ] && [ "$(hits f)" = 1 ] || die "a row for study pages let form.out through: $err"; ok
+printf 'allow\t[Pp]owered by K2\txy\tour choice\tform.*\n' > "$T/prose-files"
+PROSE="$T/prose-files" run f-files 'Globex Desk, powered by K2'
+[ "$rc" = 0 ] || die "a row for form.* on form.out: $err"; ok
+printf 'allow\t[Pp]owered by K2\txy\tour choice\t\n' > "$T/prose-files"
+PROSE="$T/prose-files" run f-files 'Globex Desk'
+[ "$rc" = 1 ] && printf '%s' "$err" | grep -q 'not an allow or debt row' || die "an empty files column: $err"; ok
 # A row for another brand doesn't speak for xy; a row naming xy does.
 printf 'allow\t[Pp]owered by K2\tsomeone-else\ttheir choice\n' > "$T/prose-other"
 PROSE="$T/prose-other" run f-other 'Globex Desk, powered by K2'

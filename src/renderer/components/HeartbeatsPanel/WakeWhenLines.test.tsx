@@ -65,6 +65,11 @@ describe('WakeWhenLines', () => {
     expect(v.getByText('./scripts/new-mail.sh').className).toContain('font-mono')
     fireEvent.click(v.getByText('./scripts/new-mail.sh'))
     expect(onOpen).toHaveBeenCalledWith(null)
+    // A link: named for the heartbeat, the keyboard ring, underlined on hover.
+    const open = v.getByRole('button', { name: 'Details for new-mail' })
+    expect(open.hasAttribute('data-k2-focus')).toBe(true)
+    expect(open.className).toContain('hover:underline')
+    expect(open.className).toContain('cursor-pointer')
     expect(status(v.container).textContent).toBe('Checked 2m ago: nothing new · Next check 3:45 PM')
   })
 
@@ -85,10 +90,24 @@ describe('WakeWhenLines', () => {
     const w = when({ lastFoundAt: at(15, 8), held: { since: at(15, 8), bytes: 10, why: 'instructions', until: null } })
     const v = render(<WakeWhenLines when={w} heartbeat="new-mail" enabled size="settings" onEditInstructions={edit} />)
     expect(status(v.container).textContent).toBe(
-      'Found something at 3:08 PM, but this heartbeat has no instructions, so it’s waiting. Edit instructions.',
+      'Found something at 3:08 PM, but this heartbeat has no instructions, so it’s waiting. Edit its instructions.',
     )
-    fireEvent.click(v.getByText('Edit instructions'))
+    fireEvent.click(v.getByText('Edit its instructions'))
     expect(edit).toHaveBeenCalledTimes(1)
+  })
+
+  it('a running check: the live spinner and Checking now…, muted', () => {
+    const w = when({ running: 'r10' })
+    const v = render(<WakeWhenLines when={w} heartbeat="new-mail" enabled size="drawer" onOpen={vi.fn()} />)
+    const el = status(v.container)
+    expect(el.dataset.heartbeatWhenStatus).toBe('muted')
+    expect(el.textContent).toBe('Checking now…')
+    expect(el.querySelector('[data-heartbeat-when-checking].braille-spinner')).not.toBeNull()
+    expect(el.querySelector('[data-job-glyph]')).toBeNull()
+    // The run ends: the result words come back, no spinner.
+    v.rerender(<WakeWhenLines when={when()} heartbeat="new-mail" enabled size="drawer" onOpen={vi.fn()} />)
+    expect(status(v.container).textContent).toBe('Checked 2m ago: nothing new · Next check 3:45 PM')
+    expect(v.container.querySelector('[data-heartbeat-when-checking]')).toBeNull()
   })
 
   it('all jobs paused reads muted', () => {

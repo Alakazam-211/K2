@@ -17,6 +17,7 @@ import { scopeMayWrite, type ServerScope } from '@/kessel/server-scope'
 import { grantWords, limitLabel, runTimeLabel, tookLabel } from '@/lib/job-words'
 import { jobErrorText, jobLog, type Job, type JobLog } from '@/lib/jobs-api'
 import {
+  CHECKING_NOW,
   checkRunWords,
   everyLabel,
   lastResultWords,
@@ -231,7 +232,7 @@ export function WakeWhenSheet({
           </dd>
           <dt className="text-[var(--color-text-secondary)]">Last result</dt>
           <dd className="text-[var(--color-text-primary)]" data-heartbeat-check-last="">
-            {lastResultWords(when, now)}
+            {running ? CHECKING_NOW : lastResultWords(when, now)}
           </dd>
         </dl>
       </div>

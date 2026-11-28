@@ -18,6 +18,7 @@ vi.mock('@/lib/daemon-cli', () => ({
 }))
 
 import {
+  CHECKING_NOW,
   checkRunWords,
   checkTookLabel,
   everyLabel,
@@ -157,6 +158,14 @@ describe('wakeWhenStatus: the design’s words', () => {
     expect([s.tone, s.viewLog, s.rest]).toEqual(['warn', true, ''])
   })
 
+  it('a check running now: Checking now… (muted, the live spinner), over the last result', () => {
+    const s = wakeWhenStatus(when({ running: 'r10', failures: 1, lastCheck: { at: at(15, 20), result: 'failed', exitCode: 2, durationMs: 300, runId: 'r7' } }), NOW)
+    expect([s.lead, s.tone, s.rest, s.checking, s.viewLog]).toEqual(['Checking now…', 'muted', '', true, false])
+    expect(wakeWhenStatus(when(), NOW).checking).toBe(false)
+    // Every job paused still speaks first.
+    expect(wakeWhenStatus(when({ running: 'r10', allJobsPaused: true }), NOW).checking).toBe(false)
+  })
+
   it('every job paused (muted, before anything else)', () => {
     const s = wakeWhenStatus(when({ allJobsPaused: true, failures: 5 }), NOW)
     expect([s.lead, s.tone, s.rest]).toEqual(['All jobs are paused, so the check isn’t running.', 'muted', ''])
@@ -173,6 +182,7 @@ describe('the sheet’s words', () => {
       'Found something (exit 0, 1.6s) at 3:19 PM',
     )
     expect(lastResultWords(when({ lastCheck: null }), NOW)).toBe('None yet')
+    expect(CHECKING_NOW).toBe('Checking now…')
   })
 
   it('a check run in words: exit 1 is nothing new, exit 0 with output a find', () => {

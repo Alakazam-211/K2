@@ -158,6 +158,23 @@ describe('the Check block', () => {
     await waitFor(() => expect(screen.getByText('Log of the 3:29 PM check')).toBeTruthy())
   })
 
+  it('while the check runs, Last result reads Checking now…', async () => {
+    daemon.show = show(true)
+    render(
+      <WakeWhenSheet
+        scope={fakeScope('b.k2.dev')}
+        name="new-mail"
+        workspaceId="p-web"
+        workspacePath="/work/web-app"
+        workspaceLabel="web-app"
+        when={{ ...WHEN, running: 'r6' }}
+        onClose={() => undefined}
+      />,
+    )
+    await waitFor(() => expect(sheet().querySelector('[data-heartbeat-check-runs]')).not.toBeNull())
+    expect(sheet().querySelector('[data-heartbeat-check-last]')?.textContent).toBe('Checking now…')
+  })
+
   it('View log opens the run it names', async () => {
     daemon.show = show(true)
     open(undefined, 'r3')

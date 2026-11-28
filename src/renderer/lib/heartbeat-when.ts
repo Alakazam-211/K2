@@ -103,9 +103,14 @@ export interface WhenStatus {
   rest: string
   /** The line ends with "View log" (a failed check): open this run's log. */
   viewLog: boolean
-  /** The line names "Edit instructions" (held: no instructions). */
+  /** The line names "Edit its instructions" (held: no instructions). */
   editInstructions: boolean
+  /** The check is running now: the line leads with the live spinner. */
+  checking: boolean
 }
+
+/** A running check's words, on the status line and the sheet's Last result. */
+export const CHECKING_NOW = 'Checking now…'
 
 function parse(iso: string | null | undefined): number | null {
   if (!iso) return null
@@ -131,15 +136,17 @@ const line = (tone: WhenTone, lead: string, rest = '', extra: Partial<WhenStatus
   rest,
   viewLog: false,
   editInstructions: false,
+  checking: false,
   ...extra,
 })
 
 /**
  * A wake-when heartbeat's status line (design §4 and "From the PRD"), from
- * the daemon's facts, in the order the daemon decides its own `status`:
- * every job paused, failing past `failAfter`, a held find, a failed check, a
- * find that woke the agent, then the last check. A pair whose job is gone
- * (`missing`) never gets here: its row says so itself.
+ * the daemon's facts, in the order the daemon decides its own `status`
+ * (every job paused, failing past `failAfter`, a held find, a failed check,
+ * a find that woke the agent, then the last check), except that a check
+ * running now says so first, after every job paused. A pair whose job is
+ * gone (`missing`) never gets here: its row says so itself.
  */
 export function wakeWhenStatus(w: HeartbeatWhen, now: number): WhenStatus {
   const at = (iso: string | null | undefined): string | null => {
@@ -150,6 +157,10 @@ export function wakeWhenStatus(w: HeartbeatWhen, now: number): WhenStatus {
   const nextText = next ? `Next check ${next}` : ''
 
   if (w.allJobsPaused) return line('muted', 'All jobs are paused, so the check isn’t running.')
+
+  // While the check runs, the line says so; the result words come back
+  // when the run ends.
+  if (w.running) return line('muted', CHECKING_NOW, '', { checking: true })
 
   if (w.failAfter > 0 && w.failures >= w.failAfter) {
     return line('warn', `The check failed ${w.failures} times in a row (${failureWhy(w)}), so the agent was told.`, '', { viewLog: true })

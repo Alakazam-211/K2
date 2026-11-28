@@ -3,7 +3,8 @@
 // that speaks for the heartbeat and its check, in the design's words. Shared
 // by the drawer's heartbeat row and Settings → Logs → Heartbeats. The When
 // line opens the heartbeat's sheet (its Check block); "View log" opens it
-// on the failed check's log.
+// on the failed check's log. While the check runs, the status line shows
+// the live heartbeat's spinner and "Checking now…".
 
 import { JobGlyph } from '@/components/Jobs/JobGlyph'
 import { useNow } from '@/components/Jobs/useNow'
@@ -69,8 +70,9 @@ export function WakeWhenLines({
               onOpen(null)
             }}
             onKeyDown={stop}
+            aria-label={`Details for ${heartbeat}`}
             title="Open its check"
-            className="relative text-left no-drag cursor-pointer outline-none hover:text-[var(--color-text-primary)]"
+            className="relative text-left no-drag cursor-pointer outline-none underline-offset-2 hover:underline hover:text-[var(--color-text-primary)]"
           >
             When {command} finds something
           </button>
@@ -80,6 +82,12 @@ export function WakeWhenLines({
       </div>
       {st && (
         <div className={`${text} pt-0.5 flex items-start gap-1 min-w-0`} data-heartbeat-when-status={st.tone}>
+          {st.checking && (
+            <span className="flex-shrink-0 flex items-center h-[1lh]">
+              {/* The live heartbeat's spinner. */}
+              <span aria-hidden="true" data-heartbeat-when-checking="" className="braille-spinner text-[10px] text-[var(--color-accent)]" />
+            </span>
+          )}
           {(st.tone === 'warn' || st.tone === 'ok') && (
             <span className="flex-shrink-0 flex items-center h-[1lh]">
               <JobGlyph kind={st.tone === 'warn' ? 'fail' : 'ok'} size={size === 'drawer' ? 11 : 13} />
@@ -100,7 +108,7 @@ export function WakeWhenLines({
                   }}
                   onKeyDown={stop}
                 >
-                  Edit instructions
+                  Edit its instructions
                 </button>
                 .
               </>

@@ -141,6 +141,15 @@ fn seed_ws(handle: &str) -> String {
     id
 }
 
+/// Turning an agent's compute on takes the owner's confirm: the vault's
+/// `agent-access-on`, bound to `<workspace id>:compute`.
+fn compute_confirm(ws_id: &str) -> String {
+    if k2_daemon::vault::get().is_err() {
+        k2_daemon::vault::boot(&k2_core::paths::k2_home());
+    }
+    k2_daemon::vault::get().expect("vault open").confirm.mint("agent-access-on", Some(&format!("{ws_id}:compute")), "owner", "local-auth")
+}
+
 fn passport(ws: &str) -> String {
     let sid = SessionId::new();
     k2_daemon::session_token::mint_session_token(
@@ -264,7 +273,7 @@ async fn request_card_approve_and_the_node_installs() {
 
     // The owner turns on compute for the agent's workspace and grants it
     // the node.
-    let r = post(port, "/cli/compute/agents/set", OWNER, json!({"workspace": "tests", "value": true})).await;
+    let r = post(port, "/cli/compute/agents/set", OWNER, json!({"workspace": "tests", "value": true, "confirmToken": compute_confirm(&ws)})).await;
     assert_eq!(r.status, 200, "{}", r.body);
     let r = post(port, "/cli/compute/grants/set", OWNER, json!({"node": "m1", "workspace": "tests", "maxJobSecs": 7200, "maxDiskGb": 20, "maxParallel": 2, "maxQueued": 10})).await;
     assert_eq!(r.status, 200, "{}", r.body);
@@ -519,7 +528,7 @@ async fn installed_packages_pass_one_ask_is_one_request_and_once_differs_from_al
     // Installed by hand at the machine: on no approved list, never asked.
     fake.state.lock().unwrap().installed.insert("zlib1g-dev".into());
     let rig = rig(&env, port, "node-a", fake.clone()).await;
-    let r = post(port, "/cli/compute/agents/set", OWNER, json!({"workspace": "pkgtests", "value": true})).await;
+    let r = post(port, "/cli/compute/agents/set", OWNER, json!({"workspace": "pkgtests", "value": true, "confirmToken": compute_confirm(&ws)})).await;
     assert_eq!(r.status, 200, "{}", r.body);
     let r = post(port, "/cli/compute/grants/set", OWNER, json!({"node": "node-a", "workspace": "pkgtests", "maxJobSecs": 7200, "maxDiskGb": 20, "maxParallel": 4, "maxQueued": 20})).await;
     assert_eq!(r.status, 200, "{}", r.body);

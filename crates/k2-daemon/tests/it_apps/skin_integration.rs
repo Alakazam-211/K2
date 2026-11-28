@@ -2779,13 +2779,25 @@ async fn skin_roles_http_assign_snapshot_rewrite_and_connect_names() {
 /// "Build and run Apps" over its old route, and (0.46.4) "Let this agent
 /// manage its Apps' users" with it: the user routes these tests drive
 /// follow the new switch (`skin_routes::APP_USER_ROUTES`).
+/// Turning switch 1 on takes the owner's confirm (the vault's
+/// `agent-access-on`, bound to `<workspace id>:apps_build`; `project` is
+/// the workspace id here).
 fn set_agents_manage_skin(port: u16, project: &str, enable: i64) -> Resp {
     k2_core::workspace::settings::set_agents_can_manage_app_users(project, enable == 1).expect("app users switch");
+    let confirm = if enable == 1 {
+        if k2_daemon::vault::get().is_err() {
+            k2_daemon::vault::boot(&k2_core::paths::k2_home());
+        }
+        let t = k2_daemon::vault::get().expect("vault open").confirm.mint("agent-access-on", Some(&format!("{project}:apps_build")), "owner", "local-auth");
+        format!(r#","confirmToken":"{t}""#)
+    } else {
+        String::new()
+    };
     http(
         port,
         "POST",
         &format!("/cli/agents-manage-skin?token={OWNER_TOKEN}"),
-        Some(&format!(r#"{{"project":"{project}","enable":{enable}}}"#)),
+        Some(&format!(r#"{{"project":"{project}","enable":{enable}{confirm}}}"#)),
     )
 }
 

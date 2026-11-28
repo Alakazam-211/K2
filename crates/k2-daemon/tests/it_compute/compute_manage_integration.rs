@@ -198,6 +198,17 @@ fn set_alerts_to(ws: Option<&str>) {
     k2_core::compute::admin::set_setting(&conn, k2_core::compute::admin::ALERTS_TO, ws, "owner", 1).unwrap();
 }
 
+/// A `/cli/agent-access/set` body turning `toggle` on for `ws_id` with
+/// the person's confirm: the vault's `agent-access-on`, bound to
+/// `<workspace id>:<toggle>`, stamped for `who` (`owner`, `connect:<login>`).
+fn switch_on(ws_id: &str, toggle: &str, who: &str) -> Value {
+    if k2_daemon::vault::get().is_err() {
+        k2_daemon::vault::boot(&k2_core::paths::k2_home());
+    }
+    let confirm = k2_daemon::vault::get().expect("vault open").confirm.mint("agent-access-on", Some(&format!("{ws_id}:{toggle}")), who, "local-auth");
+    json!({"workspace": ws_id, "toggle": toggle, "value": true, "confirmToken": confirm})
+}
+
 fn manage_on(ws: &str) -> bool {
     k2_core::workspace::settings::agents_can_manage_compute(ws)
 }
@@ -292,13 +303,13 @@ async fn compute_manage_switch_end_to_end() {
     k2_core::connect_users::add_user("cm-admin", "correct-horse-battery-staple-1").expect("add admin");
     k2_core::connect_users::set_role("cm-admin", k2_core::connect_users::Role::Admin).expect("admin role");
     let admin = k2_core::connect_users::create_session("cm-admin");
-    let r = post(port, "/cli/agent-access/set", &admin, json!({"workspace": ops.id, "toggle": "compute_manage", "value": true})).await;
+    let r = post(port, "/cli/agent-access/set", &admin, switch_on(&ops.id, "compute_manage", "connect:cm-admin")).await;
     assert_eq!(r.status, 403, "an Admin login can't hand out owner verbs: {}", r.body);
     assert_eq!(code(&r), "owner_only");
     assert!(!manage_on(&ops.id) && !manage_on(&web.id), "refused flips change nothing");
     let r = get(port, "/cli/agent-access/set", OWNER, &format!("workspace={}&toggle=compute_manage&value=true", ops.id)).await;
     assert_eq!(r.status, 405, "{}", r.body);
-    let r = post(port, "/cli/agent-access/set", OWNER, json!({"workspace": ops.id, "toggle": "compute_manage", "value": true})).await;
+    let r = post(port, "/cli/agent-access/set", OWNER, switch_on(&ops.id, "compute_manage", "owner")).await;
     assert_eq!(r.status, 200, "{}", r.body);
     assert_eq!(j(&r)["agentsCanManageCompute"], true, "{}", r.body);
     assert!(manage_on(&ops.id));
@@ -451,7 +462,7 @@ async fn owner_notice_follows_alerts_to() {
     let it = seed_ws(&env, "cn-it");
     let (agent, _) = passport(&ops);
     set_alerts_to(Some(&it.id));
-    let r = post(d.port, "/cli/agent-access/set", OWNER, json!({"workspace": ops.id, "toggle": "compute_manage", "value": true})).await;
+    let r = post(d.port, "/cli/agent-access/set", OWNER, switch_on(&ops.id, "compute_manage", "owner")).await;
     assert_eq!(r.status, 200, "{}", r.body);
     let r = post(d.port, "/cli/compute/nodes/enroll-code", &agent, json!({"name": "cn-new"})).await;
     assert_eq!(r.status, 200, "{}", r.body);
@@ -496,7 +507,7 @@ async fn cache_routes_follow_the_manage_switch() {
     let r = get(port, "/cli/compute/cache/clear", &agent, "workspace=cc-ops").await;
     assert_eq!(r.status, 405, "clear is POST-only: {}", r.body);
 
-    let r = post(port, "/cli/agent-access/set", OWNER, json!({"workspace": ops.id, "toggle": "compute_manage", "value": true})).await;
+    let r = post(port, "/cli/agent-access/set", OWNER, switch_on(&ops.id, "compute_manage", "owner")).await;
     assert_eq!(r.status, 200, "{}", r.body);
 
     // Switch on: another workspace's list and clear answer, per node.

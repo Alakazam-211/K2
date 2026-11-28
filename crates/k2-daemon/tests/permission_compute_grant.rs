@@ -119,6 +119,15 @@ impl Drop for Home {
     }
 }
 
+/// Turning an agent's switch on takes the person's confirm: the vault's
+/// `agent-access-on`, bound to `<workspace id>:<toggle>`, as the owner.
+fn switch_confirm(ws_id: &str, toggle: &str) -> String {
+    if k2_daemon::vault::get().is_err() {
+        k2_daemon::vault::boot(&k2_core::paths::k2_home());
+    }
+    k2_daemon::vault::get().expect("vault open").confirm.mint("agent-access-on", Some(&format!("{ws_id}:{toggle}")), "owner", "local-auth")
+}
+
 struct Ws {
     id: String,
     handle: String,
@@ -246,7 +255,8 @@ async fn an_agent_asks_for_its_own_grant_limits_and_only_those_change() {
     // Cards on: the server's switch and A's own.
     let r = post(port, "/cli/settings/update", OWNER, json!({ "permissionCards": true })).await;
     assert_eq!(r.status, 200, "{}", r.body);
-    let r = post(port, "/cli/agent-access/set", OWNER, json!({ "toggle": "permission_cards", "workspace": a.id, "value": true })).await;
+    let confirm = switch_confirm(&a.id, "permission_cards");
+    let r = post(port, "/cli/agent-access/set", OWNER, json!({ "toggle": "permission_cards", "workspace": a.id, "value": true, "confirmToken": confirm })).await;
     assert_eq!(r.status, 200, "{}", r.body);
 
     // ── the refusals ────────────────────────────────────────────────────

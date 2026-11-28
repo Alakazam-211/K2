@@ -109,6 +109,15 @@ impl Drop for Home {
     }
 }
 
+/// Turning an agent's switch on takes the person's confirm: the vault's
+/// `agent-access-on`, bound to `<workspace id>:<toggle>`, as the owner.
+fn switch_confirm(ws_id: &str, toggle: &str) -> String {
+    if k2_daemon::vault::get().is_err() {
+        k2_daemon::vault::boot(&k2_core::paths::k2_home());
+    }
+    k2_daemon::vault::get().expect("vault open").confirm.mint("agent-access-on", Some(&format!("{ws_id}:{toggle}")), "owner", "local-auth")
+}
+
 struct Ws {
     id: String,
     handle: String,
@@ -219,7 +228,8 @@ async fn an_agent_asks_on_a_card_to_switch_a_nodes_pinned_only_mode() {
     let r = post(port, "/cli/settings/update", OWNER, json!({ "permissionCards": true })).await;
     assert_eq!(r.status, 200, "{}", r.body);
     for toggle in ["permission_cards", "compute_manage"] {
-        let r = post(port, "/cli/agent-access/set", OWNER, json!({ "toggle": toggle, "workspace": a.id, "value": true })).await;
+        let confirm = switch_confirm(&a.id, toggle);
+        let r = post(port, "/cli/agent-access/set", OWNER, json!({ "toggle": toggle, "workspace": a.id, "value": true, "confirmToken": confirm })).await;
         assert_eq!(r.status, 200, "{toggle}: {}", r.body);
     }
 
@@ -287,7 +297,8 @@ async fn an_agent_asks_on_a_card_to_switch_a_nodes_pinned_only_mode() {
     // values for a day for the agent it was denied to): on, as that Admin,
     // audited with who asked.
     let b = workspace(&home, "pcp-tester");
-    let r = post(port, "/cli/agent-access/set", OWNER, json!({ "toggle": "permission_cards", "workspace": b.id, "value": true })).await;
+    let confirm = switch_confirm(&b.id, "permission_cards");
+    let r = post(port, "/cli/agent-access/set", OWNER, json!({ "toggle": "permission_cards", "workspace": b.id, "value": true, "confirmToken": confirm })).await;
     assert_eq!(r.status, 200, "{}", r.body);
     let pb = passport(&b, "pane-pcp-b");
     let body = json!({ "action": "compute.node.pinned-only", "params": { "node": "pcp-n1", "on": "true" }, "why": "the Mac node runs only the sandbox tests" });

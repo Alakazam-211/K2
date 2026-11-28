@@ -176,6 +176,15 @@ struct Ws {
 }
 
 /// A workspace repo with `files` committed.
+/// Turning an agent's compute on takes the owner's confirm: the vault's
+/// `agent-access-on`, bound to `<workspace id>:compute`.
+fn compute_confirm(ws_id: &str) -> String {
+    if k2_daemon::vault::get().is_err() {
+        k2_daemon::vault::boot(&k2_core::paths::k2_home());
+    }
+    k2_daemon::vault::get().expect("vault open").confirm.mint("agent-access-on", Some(&format!("{ws_id}:compute")), "owner", "local-auth")
+}
+
 fn seed_ws(env: &Env, handle: &str, files: &[(&str, &str)]) -> Ws {
     let path = env.home.join(format!("ws-{handle}"));
     std::fs::create_dir_all(&path).unwrap();
@@ -442,7 +451,7 @@ async fn results_come_back_as_artifacts_tests_and_one_result_object() {
 
     // A detached agent run: the wake message carries the counts (never
     // test names), and `run --json --detach` prints the queued result.
-    let r = post(port, "/cli/compute/agents/set", OWNER, json!({"workspace": ws.id, "value": true})).await;
+    let r = post(port, "/cli/compute/agents/set", OWNER, json!({"workspace": ws.id, "value": true, "confirmToken": compute_confirm(&ws.id)})).await;
     assert_eq!(r.status, 200, "{}", r.body);
     let (agent, sid) = passport(&ws);
     k2_daemon::compute_ws::test_sink_register(&sid);
@@ -801,7 +810,7 @@ async fn split_runs_spread_shards_merge_junit_and_give_one_result() {
     assert_eq!((sh[0]["attempt"].as_i64(), sh[1]["attempt"].as_i64(), sh[2]["attempt"].as_i64()), (Some(1), Some(2), Some(1)), "{v}");
 
     // A detached agent run: ONE wake message for the whole run.
-    let r = post(port, "/cli/compute/agents/set", OWNER, json!({"workspace": ws.id, "value": true})).await;
+    let r = post(port, "/cli/compute/agents/set", OWNER, json!({"workspace": ws.id, "value": true, "confirmToken": compute_confirm(&ws.id)})).await;
     assert_eq!(r.status, 200, "{}", r.body);
     let (agent, sid) = passport(&ws);
     k2_daemon::compute_ws::test_sink_register(&sid);
@@ -853,7 +862,7 @@ async fn plan_shows_node_queue_warmth_estimate_and_grant_without_running() {
     std::fs::create_dir_all(env.home.join("cli-tmp")).unwrap();
     let ws = seed_ws(&env, "pl", &[]);
     let (_p1, _) = online_node(&env, port, "p1", 1).await;
-    let r = post(port, "/cli/compute/agents/set", OWNER, json!({"workspace": ws.id, "value": true})).await;
+    let r = post(port, "/cli/compute/agents/set", OWNER, json!({"workspace": ws.id, "value": true, "confirmToken": compute_confirm(&ws.id)})).await;
     assert_eq!(r.status, 200, "{}", r.body);
     let (agent, _) = passport(&ws);
 

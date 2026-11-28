@@ -366,14 +366,29 @@ async fn the_gate_follows_both_switches_and_off_is_today() {
     let r = cell(&sock, "POST", "/cli/agent-access/set", &passport, Some(&set(true))).await;
     assert_eq!(r.body, r#"{"error":"Invalid or missing auth token"}"#, "an agent never sets its own switch");
     assert!(!k2_core::permission::gate::enabled_for(&ws_id));
-    let r = tcp(port, "POST", "/cli/agent-access/set", Some(&sessions["pgi-admin"]), Some(&set(true))).await;
+    // Turning it on takes the person's confirm (bound to this switch,
+    // stamped for that login).
+    let confirmed = |bound: &str, who: &str, body: &str| {
+        if k2_daemon::vault::get().is_err() {
+            k2_daemon::vault::boot(&k2_core::paths::k2_home());
+        }
+        let t = k2_daemon::vault::get().expect("vault open").confirm.mint("agent-access-on", Some(bound), who, "local-auth");
+        let mut v: Value = serde_json::from_str(body).expect("body JSON");
+        v["confirmToken"] = Value::String(t);
+        v.to_string()
+    };
+    let on_body = confirmed(&format!("{ws_id}:permission_cards"), "connect:pgi-admin", &set(true));
+    let r = tcp(port, "POST", "/cli/agent-access/set", Some(&sessions["pgi-admin"]), Some(&on_body)).await;
     assert!(r.status_line.contains("200"), "an Admin: {} {}", r.status_line, r.body);
     assert_eq!(json(&r)["agentsCanRequestPermissions"], true);
     assert!(k2_core::workspace::settings::agents_can_request_permissions(&ws_id));
     assert!(k2_core::permission::gate::enabled_for(&ws_id), "both on");
     // The agent's teaching follows its switch at once (lane C's skill).
     assert!(skill_dir.join("SKILL.md").is_file(), "the agent switch writes the k2-permissions skill");
-    let r = tcp(port, "POST", "/cli/agent-access/set", Some(OWNER), Some(r#"{"toggle":"nope","workspace":"pgi-billing","value":true}"#)).await;
+    // An unknown toggle turned on meets the confirm first; with one, the
+    // handler's own refusal names the toggles.
+    let nope = confirmed(&format!("{ws_id}:nope"), "owner", r#"{"toggle":"nope","workspace":"pgi-billing","value":true}"#);
+    let r = tcp(port, "POST", "/cli/agent-access/set", Some(OWNER), Some(&nope)).await;
     assert!(json(&r).to_string().contains("'permission_cards'"), "the toggle list names it: {}", r.body);
     assert!(
         audit_lines("permission-switch").iter().any(|l| l["outcome"] == "agent pgi-billing on"),

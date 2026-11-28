@@ -125,6 +125,21 @@ fn code(r: &Resp) -> String {
     j(r)["error"]["code"].as_str().unwrap_or_else(|| panic!("no error.code: {}", r.body)).to_string()
 }
 
+/// The owner's `/cli/agent-access/set` body turning `toggle` on for
+/// `ws_id`: turning a switch on takes the owner's confirm (the vault's
+/// `agent-access-on`, bound to `<workspace id>:<toggle>`).
+fn switch_on(ws_id: &str, toggle: &str) -> Value {
+    json!({"workspace": ws_id, "toggle": toggle, "value": true, "confirmToken": owner_confirm(ws_id, toggle)})
+}
+
+/// The owner's confirm for turning `toggle` on for `ws_id`.
+fn owner_confirm(ws_id: &str, toggle: &str) -> String {
+    if k2_daemon::vault::get().is_err() {
+        k2_daemon::vault::boot(&k2_core::paths::k2_home());
+    }
+    k2_daemon::vault::get().expect("vault open").confirm.mint("agent-access-on", Some(&format!("{ws_id}:{toggle}")), "owner", "local-auth")
+}
+
 // ── fixtures ─────────────────────────────────────────────────────────
 
 fn git(dir: &Path, args: &[&str]) {
@@ -328,7 +343,7 @@ async fn compute_end_to_end_with_the_real_node() {
     let r = post(port, "/cli/compute/run", &agent, run_body("n1", &["true"], "client-0000000001")).await;
     assert_eq!(r.status, 403, "{}", r.body);
     assert_eq!(code(&r), "compute_off");
-    let r = post(port, "/cli/agent-access/set", OWNER, json!({"workspace": ws.id, "toggle": "compute", "value": true})).await;
+    let r = post(port, "/cli/agent-access/set", OWNER, switch_on(&ws.id, "compute")).await;
     assert_eq!(r.status, 200, "{}", r.body);
     // The Agent-tab switch grants every machine that's on; take the grants
     // away so the switch-on-but-not-granted refusal is still checked.
@@ -418,7 +433,7 @@ async fn compute_end_to_end_with_the_real_node() {
     assert!(!gj.contains("QlVORExFX0I2NF9WQUxVRQ"), "no part of the value either: {gj}");
 
     // Another workspace's agent can't see it.
-    let r = post(port, "/cli/agent-access/set", OWNER, json!({"workspace": other.id, "toggle": "compute", "value": true})).await;
+    let r = post(port, "/cli/agent-access/set", OWNER, switch_on(&other.id, "compute")).await;
     assert_eq!(r.status, 200);
     let r = get(port, "/cli/compute/jobs/get", &other_agent, &format!("job={job}")).await;
     assert_eq!(r.status, 404, "{}", r.body);
@@ -691,7 +706,7 @@ async fn agents_use_compute_over_their_cell_socket() {
     let (st, body) = uds(&sock, get_req("/cli/compute/nodes")).await;
     assert_eq!(st, 403, "{body}");
     assert!(body.contains("compute_off"), "the handler answered: {body}");
-    let r = post(port, "/cli/agent-access/set", OWNER, json!({"workspace": ws.id, "toggle": "compute", "value": true})).await;
+    let r = post(port, "/cli/agent-access/set", OWNER, switch_on(&ws.id, "compute")).await;
     assert_eq!(r.status, 200);
     let r = post(port, "/cli/compute/grants/set", OWNER, json!({"node": "n3", "workspace": ws.id})).await;
     assert_eq!(r.status, 200);
@@ -1005,7 +1020,7 @@ async fn settings_toggles_grant_every_machine_and_retire_drains() {
     assert!(!auto.contains(&"tog1".to_string()) && !auto.contains(&"tog2".to_string()), "neither has compute on yet: {auto:?}");
 
     // Agent toggle on → switch + a grant on every machine, default limits.
-    let r = post(port, "/cli/compute/agents/set", OWNER, json!({"workspace": w1.id, "value": true})).await;
+    let r = post(port, "/cli/compute/agents/set", OWNER, json!({"workspace": w1.id, "value": true, "confirmToken": owner_confirm(&w1.id, "compute")})).await;
     assert_eq!(r.status, 200, "{}", r.body);
     assert_eq!(j(&r)["agentsCanUseCompute"], true);
     assert!(names(&j(&r)["granted"]).contains(&"tog-a".to_string()), "{}", r.body);
@@ -1037,7 +1052,7 @@ async fn settings_toggles_grant_every_machine_and_retire_drains() {
     assert!(grant_of(&w2.id, "tnode2").is_none());
 
     // Limits from the disclosure apply to every grant of that agent.
-    let r = post(port, "/cli/compute/agents/set", OWNER, json!({"workspace": w1.id, "value": true, "maxParallel": 3})).await;
+    let r = post(port, "/cli/compute/agents/set", OWNER, json!({"workspace": w1.id, "value": true, "maxParallel": 3, "confirmToken": owner_confirm(&w1.id, "compute")})).await;
     assert_eq!(r.status, 200, "{}", r.body);
     assert_eq!(grant_of(&w1.id, "tnode1").unwrap()["maxParallel"], 3);
     assert_eq!(grant_of(&w1.id, "tnode2").unwrap()["maxParallel"], 3);
@@ -1103,7 +1118,7 @@ async fn agent_tab_switch_grants_every_machine_and_auto_grants_later_ones() {
     assert_eq!(r.status, 200, "{}", r.body);
 
     // On -> switch + a grant on the machine that's on, default limits.
-    let r = post(port, "/cli/agent-access/set", OWNER, json!({"workspace": w1.id, "toggle": "compute", "value": true})).await;
+    let r = post(port, "/cli/agent-access/set", OWNER, switch_on(&w1.id, "compute")).await;
     assert_eq!(r.status, 200, "{}", r.body);
     assert_eq!(j(&r)["agentsCanUseCompute"], true);
     assert_eq!(j(&r)["toggle"], "compute");
@@ -1156,7 +1171,7 @@ async fn online_node_for(env: &Env, port: u16, name: &str, ws: &Ws) -> (RunningN
         Box::pin(async move { node_row(port, &n).await["offer"].is_object() })
     })
     .await;
-    let r = post(port, "/cli/agent-access/set", OWNER, json!({"workspace": ws.id, "toggle": "compute", "value": true})).await;
+    let r = post(port, "/cli/agent-access/set", OWNER, switch_on(&ws.id, "compute")).await;
     assert_eq!(r.status, 200, "{}", r.body);
     let node_id = node_row(port, name).await["id"].as_str().expect("node id").to_string();
     (running, node_id)
@@ -1402,7 +1417,7 @@ async fn queue_view_shows_whats_ahead_and_the_numbers() {
     let (a, _) = passport(&a_ws);
     let (b, _) = passport(&b_ws);
     let (running, _) = online_node_for(&env, port, "dxa-queue", &a_ws).await;
-    let r = post(port, "/cli/agent-access/set", OWNER, json!({"workspace": b_ws.id, "toggle": "compute", "value": true})).await;
+    let r = post(port, "/cli/agent-access/set", OWNER, switch_on(&b_ws.id, "compute")).await;
     assert_eq!(r.status, 200, "{}", r.body);
     let submit = |tok: String, argv: Vec<&'static str>, client: &'static str, cpus: Option<f64>| async move {
         let mut body = run_body("dxa-queue", &argv, client);
@@ -1669,7 +1684,7 @@ async fn job_tiers_on_a_solo_node() {
     // The agent can't turn CI on; nor can it as a compute manager.
     let r = post(port, "/cli/compute/grants/set", &agent, json!({"node": "tiers", "workspace": ws.id, "allowCi": true})).await;
     assert_eq!(r.status, 403, "{}", r.body);
-    let r = post(port, "/cli/agent-access/set", OWNER, json!({"workspace": ws.id, "toggle": "compute_manage", "value": true})).await;
+    let r = post(port, "/cli/agent-access/set", OWNER, switch_on(&ws.id, "compute_manage")).await;
     assert_eq!(r.status, 200, "{}", r.body);
     let r = post(port, "/cli/compute/grants/set", &agent, json!({"node": "tiers", "workspace": ws.id, "allowCi": true})).await;
     assert_eq!((r.status, code(&r)), (403, "ci_not_allowed".to_string()), "a manager never sets CI: {}", r.body);
@@ -1790,7 +1805,7 @@ async fn job_tiers_v2_on_a_solo_node() {
     let (outsider, _) = passport(&other);
     let (running, node_id) = online_node_for(&env, port, "tiers2", &ws).await;
     // The other workspace may use compute too; it still never sees our jobs.
-    let r = post(port, "/cli/agent-access/set", OWNER, json!({"workspace": other.id, "toggle": "compute", "value": true})).await;
+    let r = post(port, "/cli/agent-access/set", OWNER, switch_on(&other.id, "compute")).await;
     assert_eq!(r.status, 200, "{}", r.body);
     let r = post(port, "/cli/compute/grants/set", OWNER, json!({"node": "tiers2", "workspace": ws.id, "maxParallel": 4, "maxQueued": 20})).await;
     assert_eq!(r.status, 200, "{}", r.body);
@@ -1898,7 +1913,7 @@ async fn easy_mode_records_and_views() {
     let (agent2, _) = passport(&ws);
     let (outsider, _) = passport(&other_ws);
     let (running, _) = online_node_for(&env, port, "ce-views", &ws).await;
-    let r = post(port, "/cli/agent-access/set", OWNER, json!({"workspace": other_ws.id, "toggle": "compute", "value": true})).await;
+    let r = post(port, "/cli/agent-access/set", OWNER, switch_on(&other_ws.id, "compute")).await;
     assert_eq!(r.status, 200, "{}", r.body);
     node_pause(port, "ce-views", "pause").await;
     let submit = |tok: String, client: &'static str, extra: Value| async move {

@@ -79,8 +79,14 @@ fn open_link(app: &str, svc: &str, ws: &Ws) -> (String, u16) {
     (pass, gateway::port_of(app).expect("link port"))
 }
 
+/// The owner turning it on sends the owner's confirm (turning a switch on
+/// takes the person's confirm, bound to `<workspace id>:app_users`).
 async fn set_users(port: u16, token: &str, ws: &Ws, on: bool) -> Resp {
-    post(port, "/cli/agent-access/set", token, json!({"workspace": ws.id, "toggle": "app_users", "value": on})).await
+    let mut body = json!({"workspace": ws.id, "toggle": "app_users", "value": on});
+    if on && token == OWNER {
+        body["confirmToken"] = json!(confirm("agent-access-on", &format!("{}:app_users", ws.id)));
+    }
+    post(port, "/cli/agent-access/set", token, body).await
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -352,7 +358,7 @@ async fn the_review_lines_hold_box_logins_one_password_keys_and_suspensions() {
 
     // 5. An App key that manages users: with switch 2 alone it is held;
     // with the users switch too, its own room only applies at once.
-    let r = post(d.port, "/cli/agent-access/set", OWNER, json!({"workspace": ws.id, "toggle": "apps_manage_full", "value": true})).await;
+    let r = post(d.port, "/cli/agent-access/set", OWNER, json!({"workspace": ws.id, "toggle": "apps_manage_full", "value": true, "confirmToken": confirm("agent-access-on", &format!("{}:apps_manage_full", ws.id))})).await;
     assert_eq!(r.status, 200, "{}", r.body);
     k2_core::workspace::settings::set_agents_can_manage_app_users(&ws.id, false).unwrap();
     let r = post(d.port, "/cli/app/key/mint", &agent, json!({"app": "uswrapp", "scopes": ["users"], "rooms": [ws.handle]})).await;
@@ -381,7 +387,7 @@ async fn the_review_lines_hold_box_logins_one_password_keys_and_suspensions() {
     let (_, owner_key) = k2_core::api_keys::create_app_key("usw-owner-key", &svc, &owners.to_json()).expect("owner's grant");
     let r = get(d.port, &format!("/v1/apps/{svc}/users"), &owner_key, "").await;
     assert_eq!(r.status, 200, "a key the owner minted doesn't follow the agent's switch: {}", r.body);
-    let r = post(d.port, "/cli/agent-access/set", OWNER, json!({"workspace": ws.id, "toggle": "app_users", "value": true})).await;
+    let r = post(d.port, "/cli/agent-access/set", OWNER, json!({"workspace": ws.id, "toggle": "app_users", "value": true, "confirmToken": confirm("agent-access-on", &format!("{}:app_users", ws.id))})).await;
     assert_eq!(r.status, 200, "{}", r.body);
     let r = get(d.port, &format!("/v1/apps/{svc}/users"), &key, "").await;
     assert_eq!(r.status, 200, "switch on again: {}", r.body);

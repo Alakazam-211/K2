@@ -174,6 +174,16 @@ fn asks(ws: &Ws) -> i64 {
         .expect("count permission requests")
 }
 
+/// Turning an agent's switch on takes the person's confirm: the vault's
+/// `agent-access-on`, bound to `bound` (`<workspace id>:<toggle>`, or a
+/// card's request id), stamped for `who` (`owner`, `connect:<login>`).
+fn confirm_on(bound: &str, who: &str) -> String {
+    if k2_daemon::vault::get().is_err() {
+        k2_daemon::vault::boot(&k2_core::paths::k2_home());
+    }
+    k2_daemon::vault::get().expect("vault open").confirm.mint("agent-access-on", Some(bound), who, "local-auth")
+}
+
 /// What `k2 compute access on` sends from a K2 terminal (no workspace:
 /// the passport's own).
 fn access_on() -> Value {
@@ -228,7 +238,8 @@ async fn an_agent_asks_for_its_own_compute_access_and_only_that_turns_on() {
     }
 
     // ── both on ─────────────────────────────────────────────────────────
-    let r = post(port, "/cli/agent-access/set", OWNER, json!({ "toggle": "permission_cards", "workspace": a.id, "value": true })).await;
+    let confirm = confirm_on(&format!("{}:permission_cards", a.id), "owner");
+    let r = post(port, "/cli/agent-access/set", OWNER, json!({ "toggle": "permission_cards", "workspace": a.id, "value": true, "confirmToken": confirm })).await;
     assert_eq!(r.status, 200, "{}", r.body);
 
     // `k2 compute access on`, from a K2 terminal (no workspace) or naming
@@ -296,6 +307,12 @@ async fn an_agent_asks_for_its_own_compute_access_and_only_that_turns_on() {
         let body = json!({ "addr": a.handle, "id": card, "answer": "Allow" });
         async move { post(port, "/cli/thread/answer", &who, body).await }
     };
+    // Allow on a card that turns a switch on takes the person's confirm,
+    // bound to the request.
+    let allow_confirmed = |who: String, confirm: String| {
+        let body = json!({ "addr": a.handle, "id": card, "answer": "Allow", "confirmToken": confirm });
+        async move { post(port, "/cli/thread/answer", &who, body).await }
+    };
     // A Member can't allow it; the agent itself can't either.
     let r = answer(member.clone()).await;
     assert_eq!((r.status, r.json()["error"]["code"].as_str()), (403, Some("action_card_person_only")), "{}", r.body);
@@ -304,7 +321,7 @@ async fn an_agent_asks_for_its_own_compute_access_and_only_that_turns_on() {
     assert!(!compute_on(&a), "a refused answer applies nothing");
 
     // An Admin allows it: that workspace's switch only.
-    let r = answer(admin.clone()).await;
+    let r = allow_confirmed(admin.clone(), confirm_on(&request_id, "connect:pcaadmin")).await;
     assert_eq!(r.status, 200, "{}", r.body);
     assert_eq!(r.json()["action"]["result"]["outcome"], "approved", "{}", r.body);
     assert!(compute_on(&a), "Allow compute nodes is on for the asking workspace");

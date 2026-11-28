@@ -177,7 +177,9 @@ async fn propose_approve_and_the_real_node_runs_it() {
 
     let ws = seed_ws("it-ops");
     let agent = passport(&ws);
-    let r = post(port, "/cli/agent-access/set", OWNER, json!({"workspace": "it-ops", "toggle": "compute_operate", "value": true})).await;
+    // Turning the switch on takes the owner's confirm.
+    let confirm = vault.confirm.mint("agent-access-on", Some(&format!("{ws}:compute_operate")), "owner", "local-auth");
+    let r = post(port, "/cli/agent-access/set", OWNER, json!({"workspace": "it-ops", "toggle": "compute_operate", "value": true, "confirmToken": confirm})).await;
     assert_eq!(r.status, 200, "{}", r.body);
 
     // Enroll the real node.

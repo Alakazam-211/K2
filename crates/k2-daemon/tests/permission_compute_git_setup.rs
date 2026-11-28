@@ -313,7 +313,9 @@ async fn the_setup_card_takes_the_credential_into_the_vault_and_the_grant_mints_
     let agent = passport(&ws);
     let r = post(port, "/cli/settings/update", OWNER, json!({ "permissionCards": true })).await;
     assert_eq!(r.status, 200, "{}", r.body);
-    let r = post(port, "/cli/agent-access/set", OWNER, json!({ "toggle": "permission_cards", "workspace": ws.id, "value": true })).await;
+    // Turning the agent's switch on takes the owner's confirm.
+    let confirm = k2_daemon::vault::get().expect("the vault is open").confirm.mint("agent-access-on", Some(&format!("{}:permission_cards", ws.id)), "owner", "local-auth");
+    let r = post(port, "/cli/agent-access/set", OWNER, json!({ "toggle": "permission_cards", "workspace": ws.id, "value": true, "confirmToken": confirm })).await;
     assert_eq!(r.status, 200, "{}", r.body);
     // Everything the agent is told, to check for the key at the end.
     let mut agent_saw: Vec<String> = Vec::new();

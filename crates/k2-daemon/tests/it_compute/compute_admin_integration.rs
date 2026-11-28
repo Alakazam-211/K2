@@ -162,7 +162,12 @@ async fn node_admin_routes_over_http() {
     // The switch is owner/admin only, through agent-access/set.
     let r = req(port, "POST", format!("/cli/agent-access/set?token={}", enc(&agent)), Some(json!({"workspace": "it-admin", "toggle": "compute_operate", "value": true}))).await;
     assert_eq!(r.status, 403, "{}", r.body);
-    let r = req(port, "POST", format!("/cli/agent-access/set?token={}", enc(OWNER)), Some(json!({"workspace": "it-admin", "toggle": "compute_operate", "value": true}))).await;
+    // Turning it on takes the owner's confirm.
+    if k2_daemon::vault::get().is_err() {
+        k2_daemon::vault::boot(&k2_core::paths::k2_home());
+    }
+    let confirm = k2_daemon::vault::get().expect("vault open").confirm.mint("agent-access-on", Some(&format!("{ws}:compute_operate")), "owner", "local-auth");
+    let r = req(port, "POST", format!("/cli/agent-access/set?token={}", enc(OWNER)), Some(json!({"workspace": "it-admin", "toggle": "compute_operate", "value": true, "confirmToken": confirm}))).await;
     assert_eq!(r.status, 200, "{}", r.body);
     let r = req(port, "POST", format!("/cli/compute/admin/propose?token={}", enc(&agent)), Some(json!({"node": "n1", "verb": "power.reboot"}))).await;
     assert_eq!((r.status, code(&r)), (404, "node_not_found".to_string()), "{}", r.body);

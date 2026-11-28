@@ -184,12 +184,24 @@ fn mint_scoped_hook_for(workspace_uuid: &str) -> String {
     )
 }
 
+/// The owner's toggle. Turning it on takes the owner's confirm (the vault's
+/// `agent-access-on`, bound to `<workspace id>:mail_manage`; `project` is
+/// the workspace id here).
 fn set_mail_manage(port: u16, project: &str, enable: i64) -> Resp {
+    let confirm = if enable == 1 {
+        if k2_daemon::vault::get().is_err() {
+            k2_daemon::vault::boot(&k2_core::paths::k2_home());
+        }
+        let t = k2_daemon::vault::get().expect("vault open").confirm.mint("agent-access-on", Some(&format!("{project}:mail_manage")), "owner", "local-auth");
+        format!(r#","confirmToken":"{t}""#)
+    } else {
+        String::new()
+    };
     http(
         port,
         "POST",
         &format!("/cli/mail-manage?token={OWNER_TOKEN}"),
-        Some(&format!(r#"{{"project":"{project}","enable":{enable}}}"#)),
+        Some(&format!(r#"{{"project":"{project}","enable":{enable}{confirm}}}"#)),
     )
 }
 
@@ -688,19 +700,26 @@ async fn mail_manage_toggle_gates_m5_not_m6() {
             )),
         );
         assert_eq!(r.status, 200, "IT agent sets another workspace's always-BCC; {}", r.body);
-        // …but never loosens the rules on its OWN sends.
-        for body in [
-            format!(r#"{{"workspace":"{a_path}","agentSend":"on"}}"#),
-            format!(r#"{{"workspace":"{a_path}","alwaysBcc":""}}"#),
-        ] {
-            let r = http(
-                port,
-                "POST",
-                &format!("/cli/mail/config/set?token={hook_a}"),
-                Some(&body),
-            );
-            assert_self_elevation(&r, &format!("own config/set {body}"));
-        }
+        // …but never loosens the rules on its OWN sends. "Let this agent
+        // send email" on is a switch only a person turns on: the switch
+        // gate answers an agent first.
+        let body = format!(r#"{{"workspace":"{a_path}","agentSend":"on"}}"#);
+        let r = http(
+            port,
+            "POST",
+            &format!("/cli/mail/config/set?token={hook_a}"),
+            Some(&body),
+        );
+        assert_eq!(r.status, 403, "own config/set {body}; {}", r.body);
+        assert_eq!(json(&r.body)["error"]["code"], "person_required", "own config/set {body}: {}", r.body);
+        let body = format!(r#"{{"workspace":"{a_path}","alwaysBcc":""}}"#);
+        let r = http(
+            port,
+            "POST",
+            &format!("/cli/mail/config/set?token={hook_a}"),
+            Some(&body),
+        );
+        assert_self_elevation(&r, &format!("own config/set {body}"));
         let retire_get = http(
             port,
             "GET",

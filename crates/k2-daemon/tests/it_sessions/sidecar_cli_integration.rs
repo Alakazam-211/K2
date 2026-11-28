@@ -228,6 +228,21 @@ fn error_code(r: &Resp) -> String {
         .to_string()
 }
 
+/// The owner's `/cli/agent-access/set` body for `toggle`: turning a switch
+/// on takes the owner's confirm (the vault's `agent-access-on`, bound to
+/// `<workspace id>:<toggle>`); off takes none.
+fn owner_switch(ws: &Ws, toggle: &str, value: bool) -> Value {
+    let mut body = serde_json::json!({ "workspace": ws.handle, "toggle": toggle, "value": value });
+    if value {
+        if k2_daemon::vault::get().is_err() {
+            k2_daemon::vault::boot(&k2_core::paths::k2_home());
+        }
+        let confirm = k2_daemon::vault::get().expect("vault open").confirm.mint("agent-access-on", Some(&format!("{}:{toggle}", ws.id)), "owner", "local-auth");
+        body["confirmToken"] = serde_json::json!(confirm);
+    }
+    body
+}
+
 fn provision_login(port: u16, username: &str, role: &str) -> String {
     let r = req(
         port,
@@ -1441,12 +1456,12 @@ async fn agent_permission_refusals() {
         &ws.id
     ));
 
-    // The owner flips it (and the list reports it).
+    // The owner flips it, with the owner's confirm (and the list reports it).
     let r = post(
         d.port,
         "/cli/agent-access/set",
         OWNER,
-        &serde_json::json!({ "workspace": ws.handle, "toggle": "agents_manage", "value": true }),
+        &owner_switch(&ws, "agents_manage", true),
     );
     assert_eq!(r.status, 200, "{}", r.body);
     assert!(k2_core::workspace::settings::agents_can_manage_agents(
@@ -1455,11 +1470,13 @@ async fn agent_permission_refusals() {
     assert!(audit_lines(&env)
         .iter()
         .any(|l| l["event"] == "agent-access-set"));
+    // An unknown toggle turned on meets the confirm first; with one, the
+    // handler refuses the toggle.
     let r = post(
         d.port,
         "/cli/agent-access/set",
         OWNER,
-        &serde_json::json!({ "workspace": ws.handle, "toggle": "something_else", "value": true }),
+        &owner_switch(&ws, "something_else", true),
     );
     assert_eq!(r.status, 400, "{}", r.body);
 
@@ -1636,7 +1653,7 @@ async fn hiring_and_sidecars_are_two_switches() {
             d.port,
             "/cli/agent-access/set",
             OWNER,
-            &serde_json::json!({ "workspace": ws.handle, "toggle": toggle, "value": value }),
+            &owner_switch(&ws, toggle, value),
         );
         assert_eq!(r.status, 200, "{toggle}: {}", r.body);
     };

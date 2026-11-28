@@ -119,13 +119,40 @@ fn login(user: &str, role: Role) -> String {
     k2_core::connect_users::create_session(user)
 }
 
+/// Turning an agent's switch on takes the person's confirm: the vault's
+/// `agent-access-on`, bound to `bound` (`<workspace id>:<toggle>[:<core>]`,
+/// or a card's request id), stamped for `who` (`owner`, `connect:<login>`).
+fn confirm_on(bound: &str, who: &str) -> String {
+    if k2_daemon::vault::get().is_err() {
+        k2_daemon::vault::boot(&k2_core::paths::k2_home());
+    }
+    k2_daemon::vault::get().expect("vault open").confirm.mint("agent-access-on", Some(bound), who, "local-auth")
+}
+
+/// A Settings call with its confirm: in the body, or on the query of the
+/// routes that take `?project=&enable=` (no body).
+fn with_confirm(path: &str, body: Option<Value>, token: &str) -> (String, Option<Value>) {
+    match body {
+        Some(mut b) => {
+            b["confirmToken"] = json!(token);
+            (path.to_string(), Some(b))
+        }
+        None => (format!("{path}&confirmToken={token}"), None),
+    }
+}
+
 /// One E1 row: its catalog id, request values, who may answer, the
-/// Settings route (path with query, body), and how to read its state.
+/// Settings route (path with query, body), the confirm's binding for a
+/// workspace (`<id>:<toggle>[:<core>]`), and how to read its state.
+/// `desktop` rows (agent_access::desktop_only) are never turned on from a
+/// card, only at the Settings door.
 struct Row {
     action: &'static str,
     params: Value,
     owner_only: bool,
     settings: fn(&Ws) -> (String, Option<Value>),
+    bound: fn(&Ws) -> String,
+    desktop: bool,
     state: fn(&Ws) -> bool,
 }
 
@@ -140,6 +167,8 @@ macro_rules! access_row {
             params: json!({}),
             owner_only: $owner,
             settings: |w| access($toggle)(w),
+            bound: |w| format!("{}:{}", w.id, $toggle),
+            desktop: matches!($toggle, "compute_manage" | "vault_manage"),
             state: $state,
         }
     };
@@ -169,6 +198,8 @@ fn rows() -> Vec<Row> {
             params: json!({ "core": "db" }),
             owner_only: true,
             settings: |w| ("/cli/agent-access/set".to_string(), Some(json!({ "toggle": "app_core", "workspace": w.id, "core": "db", "value": true }))),
+            bound: |w| format!("{}:app_core:db", w.id),
+            desktop: false,
             state: |w| s::agents_app_cores(&w.id).iter().any(|c| c == "db"),
         },
         access_row!("chat.manage", "chat_manage", false, |w| s::agents_can_manage_chat(&w.id)),
@@ -179,6 +210,8 @@ fn rows() -> Vec<Row> {
             params: json!({}),
             owner_only: false,
             settings: |w| (format!("/cli/dns-manage?project={}&enable=1", w.path), None),
+            bound: |w| format!("{}:dns_manage", w.id),
+            desktop: false,
             state: |w| s::get_dns_manage_enabled(&w.path),
         },
         Row {
@@ -186,6 +219,8 @@ fn rows() -> Vec<Row> {
             params: json!({}),
             owner_only: false,
             settings: |w| (format!("/cli/agents-create-connections?project={}&enable=1", w.path), None),
+            bound: |w| format!("{}:create_connections", w.id),
+            desktop: false,
             state: |w| s::get_agents_can_create_connections(&w.path),
         },
         Row {
@@ -193,6 +228,8 @@ fn rows() -> Vec<Row> {
             params: json!({}),
             owner_only: false,
             settings: |w| ("/cli/mail-manage".to_string(), Some(json!({ "project": w.path, "enable": 1 }))),
+            bound: |w| format!("{}:mail_manage", w.id),
+            desktop: false,
             state: |w| s::mail_manage_allowed_for_path(&w.path),
         },
         Row {
@@ -200,6 +237,8 @@ fn rows() -> Vec<Row> {
             params: json!({ "mode": "on" }),
             owner_only: false,
             settings: |w| ("/cli/mail/config/set".to_string(), Some(json!({ "workspace": w.path, "agentSend": "on" }))),
+            bound: |w| format!("{}:mail_agent_send", w.id),
+            desktop: false,
             state: |w| s::mail_agent_send_for_path(&w.path) == "on",
         },
         Row {
@@ -207,6 +246,8 @@ fn rows() -> Vec<Row> {
             params: json!({ "level": "write" }),
             owner_only: false,
             settings: |w| ("/cli/workspace/set".to_string(), Some(json!({ "project": w.path, "fields": { "db_agent_access": "write" } }))),
+            bound: |w| format!("{}:db_agent_create", w.id),
+            desktop: false,
             state: |w| s::db_agent_access_for_path(&w.path) == "write",
         },
     ]
@@ -241,12 +282,14 @@ async fn every_e1_switch_applies_the_same_through_the_card_and_settings() {
         // A fresh pair per row: A asks with a card, B is set in Settings.
         let a = workspace(&home, &format!("e1a{n}"), true);
         let b = workspace(&home, &format!("e1b{n}"), false);
-        let r = post(port, "/cli/agent-access/set", OWNER, Some(json!({ "toggle": "permission_cards", "workspace": a.id, "value": true }))).await;
+        let confirm = confirm_on(&format!("{}:permission_cards", a.id), "owner");
+        let r = post(port, "/cli/agent-access/set", OWNER, Some(json!({ "toggle": "permission_cards", "workspace": a.id, "value": true, "confirmToken": confirm }))).await;
         assert_eq!(r.status, 200, "{}", r.body);
         if row.action == "apps.manage-full" {
             // Switch 2 sits under switch 1, on both workspaces.
             for w in [&a, &b] {
-                let r = post(port, "/cli/agent-access/set", OWNER, Some(json!({ "toggle": "apps_build", "workspace": w.id, "value": true }))).await;
+                let confirm = confirm_on(&format!("{}:apps_build", w.id), "owner");
+                let r = post(port, "/cli/agent-access/set", OWNER, Some(json!({ "toggle": "apps_build", "workspace": w.id, "value": true, "confirmToken": confirm }))).await;
                 assert_eq!(r.status, 200, "{}", r.body);
             }
         }
@@ -272,8 +315,15 @@ async fn every_e1_switch_applies_the_same_through_the_card_and_settings() {
         let v = json_of(&r);
         assert_eq!(v["status"], "pending", "{}: {v}", row.action);
         let card = v["card"].as_str().unwrap_or_else(|| panic!("no card: {v}")).to_string();
+        let request_id = v["id"].as_str().unwrap_or_else(|| panic!("no id: {v}")).to_string();
         let answer = |who: String, label: &'static str| {
             let body = json!({ "addr": a.handle, "id": card, "answer": label });
+            async move { post(port, "/cli/thread/answer", &who, Some(body)).await }
+        };
+        // Allow on a card that turns a switch on takes the person's
+        // confirm, bound to the request.
+        let allow_confirmed = |who: String, confirm: String| {
+            let body = json!({ "addr": a.handle, "id": card, "answer": "Allow", "confirmToken": confirm });
             async move { post(port, "/cli/thread/answer", &who, Some(body)).await }
         };
         let r = answer(member.clone(), "Allow").await;
@@ -283,11 +333,17 @@ async fn every_e1_switch_applies_the_same_through_the_card_and_settings() {
             assert_eq!((r.status, json_of(&r)["error"]["required"].as_str()), (403, Some("owner")), "{}: {}", row.action, r.body);
         }
         assert!(!(row.state)(&a), "{}: a refused answer applies nothing", row.action);
-        let allowed = if row.owner_only { owner.clone() } else { admin.clone() };
-        let r = answer(allowed.clone(), "Allow").await;
+        let (allowed, allowed_stamp) = if row.owner_only { (owner.clone(), "connect:e1owner") } else { (admin.clone(), "connect:e1admin") };
+        let r = allow_confirmed(allowed.clone(), confirm_on(&request_id, allowed_stamp)).await;
         assert_eq!(r.status, 200, "{}: {}", row.action, r.body);
-        assert_eq!(json_of(&r)["action"]["result"]["outcome"], "approved", "{}: {}", row.action, r.body);
-        assert!((row.state)(&a), "{} is on through the card", row.action);
+        if row.desktop {
+            // Turned on at the desktop only, never from a card.
+            assert_eq!(json_of(&r)["action"]["result"]["outcome"], "failed", "{}: {}", row.action, r.body);
+            assert!(!(row.state)(&a), "{} stays off after a card", row.action);
+        } else {
+            assert_eq!(json_of(&r)["action"]["result"]["outcome"], "approved", "{}: {}", row.action, r.body);
+            assert!((row.state)(&a), "{} is on through the card", row.action);
+        }
 
         // ── the Settings door ─────────────────────────────────────
         let (path, body) = (row.settings)(&b);
@@ -298,9 +354,11 @@ async fn every_e1_switch_applies_the_same_through_the_card_and_settings() {
             assert_eq!(r.status, 403, "{}: an Admin can't raise it in Settings either: {}", row.action, r.body);
         }
         assert!(!(row.state)(&b), "{}: nothing applied by a refusal", row.action);
+        // Turning it on takes the allowed person's confirm.
+        let (path, body) = with_confirm(&path, body, &confirm_on(&(row.bound)(&b), allowed_stamp));
         let r = post(port, &path, &allowed, body).await;
         assert_eq!(r.status, 200, "{}: {}", row.action, r.body);
-        assert_eq!(((row.state)(&a), (row.state)(&b)), (true, true), "{}: the same state through both doors", row.action);
+        assert_eq!(((row.state)(&a), (row.state)(&b)), (!row.desktop, true), "{}: the same state through both doors (desktop-only: Settings only)", row.action);
         done.push(row.action);
     }
     assert_eq!(done.len(), 16, "{done:?}");
@@ -311,7 +369,8 @@ async fn every_e1_switch_applies_the_same_through_the_card_and_settings() {
     // live session, so past a switch it is refused as not the main session
     // (the live allows are in it_sessions' sidecar_cli_integration).
     let sp = workspace(&home, "e1split", true);
-    let r = post(port, "/cli/agent-access/set", OWNER, Some(json!({ "toggle": "permission_cards", "workspace": sp.id, "value": true }))).await;
+    let confirm = confirm_on(&format!("{}:permission_cards", sp.id), "owner");
+    let r = post(port, "/cli/agent-access/set", OWNER, Some(json!({ "toggle": "permission_cards", "workspace": sp.id, "value": true, "confirmToken": confirm }))).await;
     assert_eq!(r.status, 200, "{}", r.body);
     let sid = SessionId::new();
     let passport = k2_daemon::session_token::mint_session_token(
@@ -324,8 +383,12 @@ async fn every_e1_switch_applies_the_same_through_the_card_and_settings() {
     let hired = home.join("hired-split");
     let hire = json!({ "path": hired.to_string_lossy(), "name": "Split" });
     let sidecar = json!({ "name": "helper", "harness": "claude" });
+    // On takes the owner's confirm; off takes none.
     let set = |toggle: &'static str, value: bool| {
-        let body = json!({ "toggle": toggle, "workspace": sp.id, "value": value });
+        let mut body = json!({ "toggle": toggle, "workspace": sp.id, "value": value });
+        if value {
+            body["confirmToken"] = json!(confirm_on(&format!("{}:{toggle}", sp.id), "owner"));
+        }
         async move { post(port, "/cli/agent-access/set", OWNER, Some(body)).await }
     };
     let ask_line = |v: &Value| v["permission"]["command"].as_str().unwrap_or_else(|| panic!("no Ask with: line: {v}")).to_string();
@@ -362,7 +425,8 @@ async fn every_e1_switch_applies_the_same_through_the_card_and_settings() {
     let a = workspace(&home, "e1conn-a", true);
     let peer = workspace(&home, "e1conn-peer", false);
     let b = workspace(&home, "e1conn-b", false);
-    let r = post(port, "/cli/agent-access/set", OWNER, Some(json!({ "toggle": "permission_cards", "workspace": a.id, "value": true }))).await;
+    let confirm = confirm_on(&format!("{}:permission_cards", a.id), "owner");
+    let r = post(port, "/cli/agent-access/set", OWNER, Some(json!({ "toggle": "permission_cards", "workspace": a.id, "value": true, "confirmToken": confirm }))).await;
     assert_eq!(r.status, 200, "{}", r.body);
     let sid = SessionId::new();
     let passport = k2_daemon::session_token::mint_session_token(

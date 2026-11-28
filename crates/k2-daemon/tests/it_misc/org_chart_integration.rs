@@ -234,13 +234,24 @@ async fn org_chart_floors_switches_bulletin_feed_and_reach_end_to_end() {
     // An agent without "Manage the org chart".
     let r = post(port, "/cli/organization/create", &pn, json!({"name": "Research"})).await;
     assert_eq!((r.status, code(&r)), (403, "org_manage_off".to_string()), "{}", r.body);
-    // Only the Owner turns it on.
+    // Only the Owner turns it on. Turning it on takes the person's confirm
+    // (bound to `<workspace id>:org_chart_manage`, stamped for who asks);
+    // an Admin with one still meets the owner-only rule.
     let set = |v: bool| json!({"toggle": "org_chart_manage", "workspace": newbie.id, "value": v});
-    let r = post(port, "/cli/agent-access/set", &admin, set(true)).await;
+    let confirmed = |who: &str| {
+        if k2_daemon::vault::get().is_err() {
+            k2_daemon::vault::boot(&k2_core::paths::k2_home());
+        }
+        let mut body = set(true);
+        body["confirmToken"] =
+            json!(k2_daemon::vault::get().expect("vault open").confirm.mint("agent-access-on", Some(&format!("{}:org_chart_manage", newbie.id)), who, "local-auth"));
+        body
+    };
+    let r = post(port, "/cli/agent-access/set", &admin, confirmed("connect:oc-admin")).await;
     assert_eq!((r.status, code(&r)), (403, "owner_only".to_string()), "{}", r.body);
     let r = post(port, "/cli/agent-access/set", &pn, set(true)).await;
     assert_eq!(r.status, 403, "an agent never flips its own: {}", r.body);
-    let r = post(port, "/cli/agent-access/set", OWNER, set(true)).await;
+    let r = post(port, "/cli/agent-access/set", OWNER, confirmed("owner")).await;
     assert_eq!(r.status, 200, "{}", r.body);
     let r = post(port, "/cli/organization/create", &pn, json!({"name": "Research"})).await;
     assert_eq!(r.status, 200, "{}", r.body);

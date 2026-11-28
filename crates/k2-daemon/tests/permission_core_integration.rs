@@ -187,12 +187,17 @@ async fn the_family_answers_by_switch_state_on_tcp_and_the_cell() {
     assert_eq!((r.status, json(&r)["error"]["code"].as_str()), (403, Some("forbidden")), "an agent verb: {}", r.body);
 
     // ── both on: served on both doors ─────────────────────────────────
+    // Turning the agent's switch on takes the owner's confirm.
+    if k2_daemon::vault::get().is_err() {
+        k2_daemon::vault::boot(&k2_core::paths::k2_home());
+    }
+    let confirm = k2_daemon::vault::get().expect("vault open").confirm.mint("agent-access-on", Some(&format!("{ws_id}:permission_cards")), "owner", "local-auth");
     let r = tcp(
         port,
         "POST",
         "/cli/agent-access/set",
         OWNER,
-        Some(r#"{"toggle":"permission_cards","workspace":"pci-billing","value":true}"#),
+        Some(&format!(r#"{{"toggle":"permission_cards","workspace":"pci-billing","value":true,"confirmToken":"{confirm}"}}"#)),
     )
     .await;
     assert_eq!(r.status, 200, "{}", r.body);

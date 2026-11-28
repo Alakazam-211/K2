@@ -234,6 +234,24 @@ pub fn seed_ws(env: &Env, handle: &str) -> Ws {
     Ws { id, path, handle: handle.to_string() }
 }
 
+/// Turning an agent's switch on through a person's route takes the
+/// person's confirm: the vault's `agent-access-on`, bound to `bound`
+/// (`<workspace id>:<toggle>`, `<workspace id>:app_core:<core>`, a card's
+/// request id, or `hire:<handle>:<toggle>`), stamped for `who` (`owner`,
+/// `connect:<login>`). Minted right before the request (one use, 60 s).
+/// Opens this test's vault (under the temp `$HOME`) when none is open.
+pub fn confirm_on_as(bound: &str, who: &str) -> String {
+    if k2_daemon::vault::get().is_err() {
+        k2_daemon::vault::boot(&k2_core::paths::k2_home());
+    }
+    k2_daemon::vault::get().expect("vault open").confirm.mint("agent-access-on", Some(bound), who, "local-auth")
+}
+
+/// [`confirm_on_as`] for the owner token, for `<workspace id>:<toggle>`.
+pub fn switch_confirm(ws_id: &str, toggle: &str) -> String {
+    confirm_on_as(&format!("{ws_id}:{toggle}"), "owner")
+}
+
 /// "Build and run Apps" AND "Let this agent manage its Apps' users"
 /// (0225): what an agent that sets up its own Apps and their users needs.
 /// [`allow_build_only`] leaves the users switch off.

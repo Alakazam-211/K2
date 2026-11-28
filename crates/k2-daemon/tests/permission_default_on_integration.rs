@@ -180,13 +180,14 @@ async fn permission_cards_are_on_by_default_and_an_owners_off_sticks() {
     let guest = r.json()["token"].as_str().expect("guest token").to_string();
 
     // The agent's own switch is a person's (default off): turned on by the
-    // owner, as from the workspace's settings.
+    // owner, as from the workspace's settings (with the owner's confirm).
     let agent = passport(&ws);
     let ask = json!({ "action": "agents.manage", "why": WHY });
     let r = post(port, "/cli/permission/request", &agent, ask.clone()).await;
     assert_ne!(r.status, 200, "the agent's own switch is off by default: {}", r.body);
+    let confirm = switch_confirm(&ws.id, "permission_cards");
     ok(
-        post(port, "/cli/agent-access/set", OWNER, json!({ "toggle": "permission_cards", "workspace": ws.handle, "value": true })).await,
+        post(port, "/cli/agent-access/set", OWNER, json!({ "toggle": "permission_cards", "workspace": ws.handle, "value": true, "confirmToken": confirm })).await,
         "agent switch",
     );
     let r = post(port, "/cli/permission/request", &agent, ask).await;

@@ -1039,7 +1039,8 @@ async fn an_apps_agent_ends_its_own_guests_sessions() {
     // Cards on (the server's switch and this agent's): it names the card.
     let r = post(port, "/cli/settings/update", OWNER, json!({ "permissionCards": true })).await;
     assert_eq!(r.status, 200, "{}", r.body);
-    let r = post(port, "/cli/agent-access/set", OWNER, json!({ "toggle": "permission_cards", "workspace": b.sales.id, "value": true })).await;
+    let confirm = switch_confirm(&b.sales.id, "permission_cards");
+    let r = post(port, "/cli/agent-access/set", OWNER, json!({ "toggle": "permission_cards", "workspace": b.sales.id, "value": true, "confirmToken": confirm })).await;
     assert_eq!(r.status, 200, "{}", r.body);
     let r = get(port, "/cli/skin/users/sessions", &agent, &q4).await;
     assert_eq!((r.status, r.code()), (403, "owner_only".to_string()), "{}", r.body);

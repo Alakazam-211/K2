@@ -428,12 +428,13 @@ async fn publish_run_mapping_notice_now_held_when_enforced_and_the_admin_switche
     let run = |name: &str, port: u16| json!({"name": name, "cmd": "exec python3 -m http.server $PORT --bind 127.0.0.1", "port": port, "noTunnel": true});
 
     // Switches: only the owner raises; switch 2 needs switch 1; the old
-    // "…and publish open Apps" is retired (N1).
+    // "…and publish open Apps" is retired (N1). Turning a switch on takes
+    // the owner's confirm, so these refusals are the handler's own.
     let r = post(d.port, "/cli/agent-access/set", &agent, json!({"workspace": ws.id, "toggle": "apps_build", "value": true})).await;
     assert_eq!(r.status, 403, "{}", r.body);
-    let r = post(d.port, "/cli/agent-access/set", OWNER, json!({"workspace": ws.id, "toggle": "apps_manage_full", "value": true})).await;
+    let r = post(d.port, "/cli/agent-access/set", OWNER, json!({"workspace": ws.id, "toggle": "apps_manage_full", "value": true, "confirmToken": confirm("agent-access-on", &format!("{}:apps_manage_full", ws.id))})).await;
     assert_eq!((r.status, r.code()), (409, "parent_switch_off".to_string()), "{}", r.body);
-    let r = post(d.port, "/cli/agent-access/set", OWNER, json!({"workspace": ws.id, "toggle": "apps_open", "value": true})).await;
+    let r = post(d.port, "/cli/agent-access/set", OWNER, json!({"workspace": ws.id, "toggle": "apps_open", "value": true, "confirmToken": confirm("agent-access-on", &format!("{}:apps_open", ws.id))})).await;
     assert_eq!((r.status, r.code()), (410, "open_switch_retired".to_string()), "{}", r.body);
 
     // No open path in this harness (no engine, no root helper): an agent's
@@ -454,7 +455,7 @@ async fn publish_run_mapping_notice_now_held_when_enforced_and_the_admin_switche
     // waits for the owner; with it, it runs at once.
     let r = post(d.port, "/cli/publish/run", &agent, run("svc-a", free())).await;
     assert_eq!((r.status, r.json()["kind"].clone()), (202, json!("publish_run")), "{}", r.body);
-    let r = post(d.port, "/cli/agent-access/set", OWNER, json!({"workspace": ws.id, "toggle": "apps_build", "value": true})).await;
+    let r = post(d.port, "/cli/agent-access/set", OWNER, json!({"workspace": ws.id, "toggle": "apps_build", "value": true, "confirmToken": confirm("agent-access-on", &format!("{}:apps_build", ws.id))})).await;
     assert_eq!((r.status, r.json()["level"].clone()), (200, json!("build")), "{}", r.body);
     let r = post(d.port, "/cli/publish/stop", &agent, json!({"name": "svc-a"})).await;
     assert_eq!(r.status, 200, "{}", r.body);
@@ -486,7 +487,7 @@ async fn publish_run_mapping_notice_now_held_when_enforced_and_the_admin_switche
         let _ = post(d.port, "/cli/publish/rm", OWNER, json!({"name": "svc-c", "project": ws.id})).await;
         // Both switches on: a new service from the agent still waits for
         // the person (no standing approval for the open path any more).
-        let r = post(d.port, "/cli/agent-access/set", OWNER, json!({"workspace": ws.id, "toggle": "apps_manage_full", "value": true})).await;
+        let r = post(d.port, "/cli/agent-access/set", OWNER, json!({"workspace": ws.id, "toggle": "apps_manage_full", "value": true, "confirmToken": confirm("agent-access-on", &format!("{}:apps_manage_full", ws.id))})).await;
         assert_eq!((r.status, r.json()["level"].clone()), (200, json!("full")), "{}", r.body);
         let r = post(d.port, "/cli/publish/run", &agent, run("svc-d", free())).await;
         assert_eq!((r.status, r.json()["kind"].clone()), (202, json!("publish_run")), "{}", r.body);
@@ -560,9 +561,9 @@ async fn s13_config_applies_narrowing_now_and_holds_widening() {
     assert_eq!(r.status, 200, "raising the wall narrows: {}", r.body);
     let r = post(d.port, "/cli/app/config", &agent, json!({"app": "cfg-app", "path": "open", "portAdd": "5000/udp"})).await;
     assert_eq!(r.status, 202, "{}", r.body);
-    let r = post(d.port, "/cli/agent-access/set", OWNER, json!({"workspace": ws.id, "toggle": "apps_open", "value": true})).await;
+    let r = post(d.port, "/cli/agent-access/set", OWNER, json!({"workspace": ws.id, "toggle": "apps_open", "value": true, "confirmToken": confirm("agent-access-on", &format!("{}:apps_open", ws.id))})).await;
     assert_eq!(r.status, 410, "{}", r.body);
-    let r = post(d.port, "/cli/agent-access/set", OWNER, json!({"workspace": ws.id, "toggle": "apps_manage_full", "value": true})).await;
+    let r = post(d.port, "/cli/agent-access/set", OWNER, json!({"workspace": ws.id, "toggle": "apps_manage_full", "value": true, "confirmToken": confirm("agent-access-on", &format!("{}:apps_manage_full", ws.id))})).await;
     assert_eq!(r.status, 200, "{}", r.body);
     let r = post(d.port, "/cli/app/config", &agent, json!({"app": "cfg-app", "path": "open"})).await;
     assert_eq!(r.status, 202, "switch 2 never covers the open path: {}", r.body);

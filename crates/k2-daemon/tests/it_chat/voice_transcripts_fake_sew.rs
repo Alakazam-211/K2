@@ -195,12 +195,20 @@ async fn agents_review_the_k5_rooms_transcripts_on_their_switch() {
     let r = call(d.port, "GET", "/cli/voice/rooms", OWNER, "", None).await;
     assert_eq!(r.body["agentReaders"], false);
 
-    // Only the owner turns it on: an Admin's login is refused.
+    // Only the owner turns it on: an Admin's login is refused, even with
+    // its confirm (turning a switch on takes the person's confirm, bound to
+    // `<workspace id>:voice_transcripts`, stamped for who asks).
     let admin = login("ada", Role::Admin);
-    let set = json!({"toggle": "voice_transcripts", "workspace": scribe_path, "value": true});
-    let r = call(d.port, "POST", "/cli/agent-access/set", &admin, "", Some(set.clone())).await;
+    let set = |who: &str| {
+        if k2_daemon::vault::get().is_err() {
+            k2_daemon::vault::boot(&k2_core::paths::k2_home());
+        }
+        let confirm = k2_daemon::vault::get().expect("vault open").confirm.mint("agent-access-on", Some(&format!("{scribe}:voice_transcripts")), who, "local-auth");
+        json!({"toggle": "voice_transcripts", "workspace": scribe_path, "value": true, "confirmToken": confirm})
+    };
+    let r = call(d.port, "POST", "/cli/agent-access/set", &admin, "", Some(set("connect:ada"))).await;
     assert_eq!((r.status, code(&r)), (403, "owner_only"), "{}", r.body);
-    let r = call(d.port, "POST", "/cli/agent-access/set", OWNER, "", Some(set)).await;
+    let r = call(d.port, "POST", "/cli/agent-access/set", OWNER, "", Some(set("owner"))).await;
     assert_eq!(r.status, 200, "{}", r.body);
 
     // Now it reads, as k2:owner on Sew's compliance view, and the read is logged.

@@ -275,6 +275,16 @@ fn db_access(id: &str) -> String {
     .expect("read db_agent_access")
 }
 
+/// Turning an agent's switch on takes the person's confirm: the vault's
+/// `agent-access-on`, bound to `<workspace id>:<toggle>`, stamped for
+/// `who` (`owner`, `connect:<login>`). Minted right before the request.
+fn confirm_on(ws_id: &str, toggle: &str, who: &str) -> String {
+    if k2_daemon::vault::get().is_err() {
+        k2_daemon::vault::boot(&k2_core::paths::k2_home());
+    }
+    k2_daemon::vault::get().expect("vault open").confirm.mint("agent-access-on", Some(&format!("{ws_id}:{toggle}")), who, "local-auth")
+}
+
 fn mint_passport(workspace_uuid: &str) -> String {
     let sid = SessionId::new();
     k2_daemon::session_token::mint_session_token(
@@ -367,11 +377,13 @@ async fn get_to_every_formerly_get_write_is_405_and_changes_nothing() {
         );
         assert_eq!(r.status, 405, "GET mode set=: {}", r.body);
 
-        // The POST form works: query params …
+        // The POST form works: query params … (turning it on takes the
+        // owner's confirm)
+        let confirm = confirm_on(&id, "dns_manage", "owner");
         let r = req(
             d.port,
             "POST",
-            &format!("/cli/dns-manage?token={OWNER_TOKEN}&project={p}&enable=1"),
+            &format!("/cli/dns-manage?token={OWNER_TOKEN}&project={p}&enable=1&confirmToken={confirm}"),
             "127.0.0.1",
             &[],
             None,
@@ -560,17 +572,19 @@ async fn member_cannot_flip_agent_switches_admin_can() {
     with_temp_home(|_| {
         let d = futures_block(test_harness::start(OWNER_TOKEN));
         let member = provision(d.port, &format!("sm{}", &uuid::Uuid::new_v4().to_string()[..6]), "member");
-        let admin = provision(d.port, &format!("sa{}", &uuid::Uuid::new_v4().to_string()[..6]), "admin");
+        let admin_name = format!("sa{}", &uuid::Uuid::new_v4().to_string()[..6]);
+        let admin = provision(d.port, &admin_name, "admin");
         let handle = format!("s{}", &uuid::Uuid::new_v4().to_string()[..8]);
         let (id, path) = seed_ws(&handle);
         let p = enc(&path);
 
-        let switches: &[(&str, &str, &str)] = &[
-            ("dns_manage_enabled", "1", "dns_manage_enabled"),
-            ("agents_can_create_connections", "1", "agents_can_create_connections"),
-            ("allow_remote_instruct", "1", "allow_remote_instruct"),
+        // (field, value, column, the switch's confirm name)
+        let switches: &[(&str, &str, &str, &str)] = &[
+            ("dns_manage_enabled", "1", "dns_manage_enabled", "dns_manage"),
+            ("agents_can_create_connections", "1", "agents_can_create_connections", "create_connections"),
+            ("allow_remote_instruct", "1", "allow_remote_instruct", "remote_instruct"),
         ];
-        for (field, value, col) in switches {
+        for (field, value, col, toggle) in switches {
             let body = format!(r#"{{"project":"{path}","fields":{{"{field}":"{value}"}}}}"#);
             let r = req(d.port, "POST", &format!("/cli/workspace/set?token={member}"), "127.0.0.1", &[], Some(&body));
             assert_eq!(r.status, 403, "Member workspace/set {field}: {}", r.body);
@@ -579,6 +593,9 @@ async fn member_cannot_flip_agent_switches_admin_can() {
             assert_eq!(v["required"], "admin", "{field}: {}", r.body);
             assert_eq!(v["field"], *field, "{}", r.body);
             assert_eq!(col_i64(&id, col), 0, "Member write landed for {field}");
+            // The Admin turns it on with their confirm.
+            let confirm = confirm_on(&id, toggle, &format!("connect:{admin_name}"));
+            let body = format!(r#"{{"project":"{path}","fields":{{"{field}":"{value}"}},"confirmToken":"{confirm}"}}"#);
             let r = req(d.port, "POST", &format!("/cli/workspace/set?token={admin}"), "127.0.0.1", &[], Some(&body));
             assert_eq!(r.status, 200, "Admin workspace/set {field}: {}", r.body);
             assert_eq!(col_i64(&id, col), 1, "Admin write missing for {field}");
@@ -634,7 +651,8 @@ async fn agent_passport_cannot_self_grant_db_access() {
     let _g = lock();
     with_temp_home(|_| {
         let d = futures_block(test_harness::start(OWNER_TOKEN));
-        let admin = provision(d.port, &format!("da{}", &uuid::Uuid::new_v4().to_string()[..6]), "admin");
+        let admin_name = format!("da{}", &uuid::Uuid::new_v4().to_string()[..6]);
+        let admin = provision(d.port, &admin_name, "admin");
         let handle = format!("p{}", &uuid::Uuid::new_v4().to_string()[..8]);
         let (id, path) = seed_ws(&handle);
         let passport = mint_passport(&id);
@@ -648,7 +666,9 @@ async fn agent_passport_cannot_self_grant_db_access() {
         assert_eq!(r.status, 403, "passport Bearer: {}", r.body);
         assert_eq!(db_access(&id), "off", "passport self-grant landed");
 
-        // Owner and Admin still can.
+        // Owner and Admin still can (turning it on takes the Admin's confirm).
+        let confirm = confirm_on(&id, "db_agent_create", &format!("connect:{admin_name}"));
+        let body = format!(r#"{{"project":"{path}","fields":{{"db_agent_access":"write"}},"confirmToken":"{confirm}"}}"#);
         let r = req(d.port, "POST", &format!("/cli/workspace/set?token={admin}"), "127.0.0.1", &[], Some(&body));
         assert_eq!(r.status, 200, "Admin grant: {}", r.body);
         assert_eq!(db_access(&id), "write");

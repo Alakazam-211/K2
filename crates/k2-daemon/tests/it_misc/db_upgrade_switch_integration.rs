@@ -165,6 +165,18 @@ fn toggle_audit() -> Vec<(String, String)> {
         .collect()
 }
 
+/// `set(ws, true)` with the person's confirm: turning a switch on takes
+/// the vault's `agent-access-on`, bound to `<workspace id>:db_upgrade`,
+/// stamped for `who` (`owner`, `connect:<login>`).
+fn confirmed(mut body: Value, ws: &Ws, who: &str) -> Value {
+    if k2_daemon::vault::get().is_err() {
+        k2_daemon::vault::boot(&k2_core::paths::k2_home());
+    }
+    let t = k2_daemon::vault::get().expect("vault open").confirm.mint("agent-access-on", Some(&format!("{}:db_upgrade", ws.id)), who, "local-auth");
+    body["confirmToken"] = json!(t);
+    body
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn db_upgrade_switch_floors_end_to_end() {
     let env = setup();
@@ -189,19 +201,20 @@ async fn db_upgrade_switch_floors_end_to_end() {
     assert_eq!(r.status, 405, "{}", r.body);
     assert!(!on(&ops));
 
-    // An Admin login can't raise it.
+    // An Admin login can't raise it, even with its confirm.
     k2_core::connect_users::add_user("pg-admin", "correct-horse-battery-staple-1").expect("add admin");
     k2_core::connect_users::set_role("pg-admin", k2_core::connect_users::Role::Admin).expect("admin role");
     let admin = k2_core::connect_users::create_session("pg-admin");
-    let r = post(port, "/cli/agent-access/set", &admin, set(&ops, true)).await;
+    let r = post(port, "/cli/agent-access/set", &admin, confirmed(set(&ops, true), &ops, "connect:pg-admin")).await;
     assert_eq!(r.status, 403, "{}", r.body);
     assert_eq!(code(&r), "owner_only");
     assert!(!on(&ops));
     assert!(toggle_audit().is_empty(), "no toggle line for a refusal");
     assert!(notes(&ops).is_empty());
 
-    // The owner raises it: audit line + the agent's note.
-    let r = post(port, "/cli/agent-access/set", OWNER, set(&ops, true)).await;
+    // The owner raises it (with the owner's confirm): audit line + the
+    // agent's note.
+    let r = post(port, "/cli/agent-access/set", OWNER, confirmed(set(&ops, true), &ops, "owner")).await;
     assert_eq!(r.status, 200, "{}", r.body);
     assert_eq!(j(&r)["agentsCanUpgradePostgres"], true, "{}", r.body);
     assert!(on(&ops));

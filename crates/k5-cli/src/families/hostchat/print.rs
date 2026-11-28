@@ -206,36 +206,36 @@ fn print_into(p: &mut Py, raw: &str, verb: &str) -> R<()> {
             recording_change(p, &v, verb)
         }
         "preflight" | "media-preflight" | "recording-preflight" => {
-            p.print(if t(&g(&v, "ready", 146)?) {
+            p.print(if t(&g(&v, "ready", 122)?) {
                 "ready"
             } else {
                 "NOT ready"
             });
-            for c in each(g(&v, "checks", 147)?, 147)? {
-                let hint = g(&c, "hint", 148)?;
+            for c in each(g(&v, "checks", 123)?, 123)? {
+                let hint = g(&c, "hint", 124)?;
                 let tail = if t(&hint) {
-                    format!("{})", cat("  (", &ix(&c, "hint", 148)?, 148)?)
+                    format!("{})", cat("  (", &ix(&c, "hint", 124)?, 124)?)
                 } else {
                     String::new()
                 };
                 p.print(&format!(
                     "  {} {} {}{}",
-                    ljust(&sv(&g(&c, "status", 148)?), 5),
-                    ljust(&sv(&g(&c, "id", 148)?), 14),
-                    sv(&g(&c, "detail", 148)?),
+                    ljust(&sv(&g(&c, "status", 124)?), 5),
+                    ljust(&sv(&g(&c, "id", 124)?), 14),
+                    sv(&g(&c, "detail", 124)?),
                     tail
                 ));
             }
             Ok(())
         }
         "users-list" => {
-            let rows = or(g(&v, "users", 159)?, Value::Array(Vec::new()));
+            let rows = or(g(&v, "users", 135)?, Value::Array(Vec::new()));
             if !t(&rows) {
                 p.print("(no users)");
             }
-            for u in py_iter(&rows, 162)? {
-                let name = or(g(&u, "username", 163)?, g(&u, "externalId", 163)?);
-                let deact = if t(&g(&u, "deactivated", 164)?) {
+            for u in py_iter(&rows, 138)? {
+                let name = or(g(&u, "username", 139)?, g(&u, "externalId", 139)?);
+                let deact = if t(&g(&u, "deactivated", 140)?) {
                     "  (deactivated)"
                 } else {
                     ""
@@ -243,86 +243,86 @@ fn print_into(p: &mut Py, raw: &str, verb: &str) -> R<()> {
                 p.print(&format!(
                     "{} {} {} {}{}",
                     ljust(&sv(&name), 24),
-                    ljust(&sv(&g(&u, "installRole", 163)?), 8),
-                    ljust(&sv(&g(&u, "kind", 163)?), 6),
-                    sv(&or(g(&u, "displayName", 164)?, st(""))),
+                    ljust(&sv(&g(&u, "installRole", 139)?), 8),
+                    ljust(&sv(&g(&u, "kind", 139)?), 6),
+                    sv(&or(g(&u, "displayName", 140)?, st(""))),
                     deact
                 ));
             }
             Ok(())
         }
         v_ if v_.starts_with("users-") => {
-            p.line("user", &g(&v, "username", 150)?);
-            p.line("role", &g(&v, "installRole", 151)?);
-            let sr = g(&v, "sessionsRevoked", 152)?;
+            p.line("user", &g(&v, "username", 126)?);
+            p.line("role", &g(&v, "installRole", 127)?);
+            let sr = g(&v, "sessionsRevoked", 128)?;
             if !matches!(sr, Value::Null) {
                 p.line("sessions ended", &sr);
             }
-            let sl = sub(&v, "setupLink", 154)?;
-            if t(&g(&sl, "url", 155)?) {
+            let sl = sub(&v, "setupLink", 130)?;
+            if t(&g(&sl, "url", 131)?) {
                 p.print(&format!(
                     "Setup link (one use, until {}; share it privately):",
-                    sv(&g(&sl, "expiresAt", 156)?)
+                    sv(&g(&sl, "expiresAt", 132)?)
                 ));
-                p.print(&sv(&ix(&sl, "url", 157)?));
+                p.print(&sv(&ix(&sl, "url", 133)?));
             }
             Ok(())
         }
         "app-spaces" => app_spaces(p, &v),
         "app-space-governance" => {
-            let gov = g(&v, "governance", 186)?;
+            let gov = g(&v, "governance", 162)?;
             p.print(&format!(
                 "Space {}: governed by {} ({})",
-                sv(&g(&v, "spaceId", 186)?),
+                sv(&g(&v, "spaceId", 162)?),
                 sv(&gov),
-                if t(&g(&v, "changed", 186)?) {
+                if t(&g(&v, "changed", 162)?) {
                     "changed"
                 } else {
                     "no change"
                 }
             ));
-            if t(&g(&v, "hint", 187)?) {
-                p.print(&sv(&ix(&v, "hint", 188)?));
+            if t(&g(&v, "hint", 163)?) {
+                p.print(&sv(&ix(&v, "hint", 164)?));
             }
             Ok(())
         }
         "rollback" => rollback(p, &v),
         "ship" => {
-            let sh = sub(&v, "ship", 211)?;
-            let bb = g(&sh, "boxBackup", 212)?;
+            let sh = sub(&v, "ship", 187)?;
+            let bb = g(&sh, "boxBackup", 188)?;
             if !matches!(bb, Value::Null) {
-                p.line("off-box copy", &g(&bb, "line", 214)?);
-                p.line("covered by", &g(&bb, "coveredBy", 215)?);
-                p.line("timer", &g(&bb, "timer", 216)?);
-            } else if is(&g(&sh, "kind", 218)?, "dir") {
-                p.line("off-box copy", &g(&sh, "path", 218)?);
+                p.line("off-box copy", &g(&bb, "line", 190)?);
+                p.line("covered by", &g(&bb, "coveredBy", 191)?);
+                p.line("timer", &g(&bb, "timer", 192)?);
+            } else if is(&g(&sh, "kind", 194)?, "dir") {
+                p.line("off-box copy", &g(&sh, "path", 194)?);
             } else {
                 p.line_s("off-box copy", "none (backups stay on this box)");
             }
-            let mi = sub(&v, "mirror", 219)?;
-            let path = g(&mi, "path", 220)?;
+            let mi = sub(&v, "mirror", 195)?;
+            let path = g(&mi, "path", 196)?;
             let tail = if t(&path) {
-                cat(" ", &ix(&mi, "path", 220)?, 220)?
+                cat(" ", &ix(&mi, "path", 196)?, 196)?
             } else {
                 String::new()
             };
             p.line_s(
                 "key mirror",
-                &format!("{}{}", sv(&g(&mi, "state", 220)?), tail),
+                &format!("{}{}", sv(&g(&mi, "state", 196)?), tail),
             );
-            if t(&g(&mi, "error", 221)?) {
+            if t(&g(&mi, "error", 197)?) {
                 p.line_s(
                     "key mirror",
-                    &format!("waiting: {}", sv(&g(&mi, "error", 222)?)),
+                    &format!("waiting: {}", sv(&g(&mi, "error", 198)?)),
                 );
             }
-            p.line("note", &g(&v, "note", 223)?);
+            p.line("note", &g(&v, "note", 199)?);
             Ok(())
         }
         "adopt" => {
-            p.line("Chat / Voice Hosting", &g(&v, "state", 225)?);
-            let iv = sub(&v, "installedVersion", 226)?;
-            let (from, to) = (g(&iv, "from", 227)?, g(&iv, "to", 227)?);
+            p.line("Chat / Voice Hosting", &g(&v, "state", 201)?);
+            let iv = sub(&v, "installedVersion", 202)?;
+            let (from, to) = (g(&iv, "from", 203)?, g(&iv, "to", 203)?);
             if ops::py_eq(&from, &to) {
                 p.line("version", &to);
             } else {
@@ -331,23 +331,23 @@ fn print_into(p: &mut Py, raw: &str, verb: &str) -> R<()> {
                     &format!("{} (record said {})", sv(&to), sv(&from)),
                 );
             }
-            p.line("cleared error", &g(&v, "clearedError", 228)?);
-            for a in each(g(&v, "alarms", 229)?, 229)? {
+            p.line("cleared error", &g(&v, "clearedError", 204)?);
+            for a in each(g(&v, "alarms", 205)?, 205)? {
                 p.line("alarm", &a);
             }
             Ok(())
         }
         "recovery-key" => {
-            let k = or(or(g(&v, "recoveryKey", 232)?, g(&v, "key", 232)?), st(""));
+            let k = or(or(g(&v, "recoveryKey", 208)?, g(&v, "key", 208)?), st(""));
             p.print(&sv(&k));
-            if t(&g(&v, "warning", 233)?) {
-                p.eprint(&sv(&ix(&v, "warning", 234)?));
+            if t(&g(&v, "warning", 209)?) {
+                p.eprint(&sv(&ix(&v, "warning", 210)?));
             }
             Ok(())
         }
         _ => {
             let Value::Object(pairs) = &v else {
-                return Err(Raise::no_attribute(236, &v, "items"));
+                return Err(Raise::no_attribute(212, &v, "items"));
             };
             let mut keep: Vec<(Text, Value)> = Vec::new();
             for (k, x) in pairs {
@@ -372,85 +372,85 @@ fn print_into(p: &mut Py, raw: &str, verb: &str) -> R<()> {
 }
 
 fn status(p: &mut Py, v: &Value) -> R<()> {
-    let released = g(v, "released", 42)?;
-    if matches!(released, Value::Bool(false)) && is(&g(v, "state", 42)?, "not-installed") {
+    let released = g(v, "released", 9)?;
+    if matches!(released, Value::Bool(false)) && is(&g(v, "state", 9)?, "not-installed") {
         let n = or(
-            g(v, "notice", 43)?,
+            g(v, "notice", 10)?,
             st(&format!("not available in this {PRODUCT_NAME} release yet")),
         );
-        p.print(&cat("Chat / Voice Hosting: ", &n, 43)?);
+        p.print(&cat("Chat / Voice Hosting: ", &n, 10)?);
         return Ok(());
     }
-    if !t(&gd(v, "supported", Value::Bool(true), 44)?) {
+    if !t(&gd(v, "supported", Value::Bool(true), 11)?) {
         p.print("Chat / Voice Hosting: not supported here (Linux boxes only)");
         return Ok(());
     }
-    p.line("Chat / Voice Hosting", &g(v, "state", 46)?);
+    p.line("Chat / Voice Hosting", &g(v, "state", 13)?);
     if matches!(released, Value::Bool(false)) {
-        p.line("notice", &g(v, "notice", 48)?);
+        p.line("notice", &g(v, "notice", 15)?);
     }
-    p.line("identity", &g(v, "identityProvider", 49)?);
-    let iv = g(v, "installedVersion", 50)?;
+    p.line("identity", &g(v, "identityProvider", 16)?);
+    let iv = g(v, "installedVersion", 17)?;
     if t(&iv) {
         p.line("version", &iv);
     } else {
         p.line_s(
             "version",
-            &format!("pin {}", sv(&g(v, "pinnedVersion", 50)?)),
+            &format!("pin {}", sv(&g(v, "pinnedVersion", 17)?)),
         );
     }
-    p.line("install id", &g(v, "installId", 51)?);
-    p.line("public URL", &g(v, "publicUrl", 52)?);
-    p.line("app URL", &g(v, "appUrl", 53)?);
-    let owner = g(v, "owner", 54)?;
+    p.line("install id", &g(v, "installId", 18)?);
+    p.line("public URL", &g(v, "publicUrl", 19)?);
+    p.line("app URL", &g(v, "appUrl", 20)?);
+    let owner = g(v, "owner", 21)?;
     if !matches!(owner, Value::Null) && !is(&owner, "none") {
-        p.line("owner in Sew", &g(v, "owner", 55)?);
+        p.line("owner in Sew", &g(v, "owner", 22)?);
     }
-    let sh = sub(&sub(v, "backup", 56)?, "ship", 56)?;
+    let sh = sub(&sub(v, "backup", 23)?, "ship", 23)?;
     // The box backup (K2 backups, restic) carrying the folder: an
     // external ship, its own line.
-    let ex = sub(&sh, "external", 57)?;
-    if t(&g(&ex, "line", 58)?) {
-        p.line("off-box copy", &g(&ex, "line", 59)?);
-    } else if is(&g(&sh, "kind", 60)?, "box-backup") {
+    let ex = sub(&sh, "external", 24)?;
+    if t(&g(&ex, "line", 25)?) {
+        p.line("off-box copy", &g(&ex, "line", 26)?);
+    } else if is(&g(&sh, "kind", 27)?, "box-backup") {
         let line = or(
-            g(&sub(&sh, "boxBackup", 61)?, "line", 61)?,
+            g(&sub(&sh, "boxBackup", 28)?, "line", 28)?,
             st("the box backup (k2-backup)"),
         );
         p.line("off-box copy", &line);
-    } else if t(&g(&sh, "kind", 62)?) {
-        if is(&g(&sh, "kind", 63)?, "dir") {
-            p.line("off-box copy", &g(&sh, "path", 63)?);
+    } else if t(&g(&sh, "kind", 29)?) {
+        if is(&g(&sh, "kind", 30)?, "dir") {
+            p.line("off-box copy", &g(&sh, "path", 30)?);
         } else {
             p.line_s("off-box copy", "none (backups stay on this box)");
         }
-        p.line("last copied", &g(&sh, "lastShippedId", 64)?);
-        p.line("copy error", &g(&sh, "lastError", 65)?);
+        p.line("last copied", &g(&sh, "lastShippedId", 31)?);
+        p.line("copy error", &g(&sh, "lastError", 32)?);
     }
-    let mi = sub(v, "mirror", 63)?;
-    if t(&g(&mi, "kind", 64)?) {
-        if is(&g(&mi, "kind", 65)?, "dir") {
-            let tail = if t(&g(&mi, "tied", 65)?) {
+    let mi = sub(v, "mirror", 33)?;
+    if t(&g(&mi, "kind", 34)?) {
+        if is(&g(&mi, "kind", 35)?, "dir") {
+            let tail = if t(&g(&mi, "tied", 35)?) {
                 " (follows the off-box folder)"
             } else {
                 ""
             };
-            let path = g(&mi, "path", 65)?;
-            p.line_s("key mirror", &cat_r(&path, tail, 65)?);
+            let path = g(&mi, "path", 35)?;
+            p.line_s("key mirror", &cat_r(&path, tail, 35)?);
         } else {
             p.line_s("key mirror", "none");
         }
     }
-    let tie = sub(&mi, "tie", 66)?;
-    if is(&g(&tie, "state", 67)?, "pending") {
+    let tie = sub(&mi, "tie", 36)?;
+    if is(&g(&tie, "state", 37)?, "pending") {
         let why = or(
-            g(&tie, "error", 68)?,
+            g(&tie, "error", 38)?,
             st(&format!("{PRODUCT_NAME} retries on its own")),
         );
         p.line_s("key mirror", &format!("waiting: {}", sv(&why)));
     }
-    if t(&g(v, "recoveryKeyInVault", 69)?) {
-        let lk = or(g(v, "recoveryKeyVaultName", 70)?, st("sew-launch-key"));
+    if t(&g(v, "recoveryKeyInVault", 39)?) {
+        let lk = or(g(v, "recoveryKeyVaultName", 40)?, st("sew-launch-key"));
         p.line_s(
             "launch key",
             &format!(
@@ -460,38 +460,38 @@ fn status(p: &mut Py, v: &Value) -> R<()> {
             ),
         );
     }
-    let mo = sub(v, "moveOffK2", 72)?;
-    if t(&g(&mo, "line", 73)?) {
-        p.line(&format!("move off {PRODUCT_NAME}"), &g(&mo, "line", 74)?);
+    let mo = sub(v, "moveOffK2", 42)?;
+    if t(&g(&mo, "line", 43)?) {
+        p.line(&format!("move off {PRODUCT_NAME}"), &g(&mo, "line", 44)?);
     }
-    let au = sub(v, "autoSetup", 75)?;
-    if t(&g(&au, "line", 76)?) {
-        p.line("set up", &g(&au, "line", 77)?);
+    let au = sub(v, "autoSetup", 45)?;
+    if t(&g(&au, "line", 46)?) {
+        p.line("set up", &g(&au, "line", 47)?);
     }
-    let mt = sub(v, "meet", 78)?;
-    if t(&g(&mt, "app", 79)?) {
+    let mt = sub(v, "meet", 48)?;
+    if t(&g(&mt, "app", 49)?) {
         p.line_s(
             "meet",
             &format!(
                 "{} \u{2192} App {}",
-                sv(&g(&mt, "url", 80)?),
-                sv(&g(&mt, "app", 80)?)
+                sv(&g(&mt, "url", 50)?),
+                sv(&g(&mt, "app", 50)?)
             ),
         );
     }
-    if t(&g(v, "upgradeAvailable", 81)?) {
+    if t(&g(v, "upgradeAvailable", 51)?) {
         p.line_s(
             "upgrade",
             &format!("available: {CLI_NAME} hostchat upgrade"),
         );
     }
-    let alarms = or(g(v, "alarms", 83)?, Value::Array(Vec::new()));
-    p.line_s("alarms", &ops::join(&alarms, ", ", 83)?);
-    let pgs = sub(v, "sewDbPostgres", 84)?;
-    if t(&g(&pgs, "stale", 85)?) {
-        let iv = g(&pgs, "installedVersion", 87)?;
+    let alarms = or(g(v, "alarms", 53)?, Value::Array(Vec::new()));
+    p.line_s("alarms", &ops::join(&alarms, ", ", 53)?);
+    let pgs = sub(v, "sewDbPostgres", 54)?;
+    if t(&g(&pgs, "stale", 55)?) {
+        let iv = g(&pgs, "installedVersion", 57)?;
         let ver = if t(&iv) {
-            cat(" ", &ix(&pgs, "installedVersion", 87)?, 87)?
+            cat(" ", &ix(&pgs, "installedVersion", 57)?, 57)?
         } else {
             String::new()
         };
@@ -499,65 +499,65 @@ fn status(p: &mut Py, v: &Value) -> R<()> {
             "sew-db",
             &format!(
                 "runs an older Postgres than the installed {}{}. {}",
-                sv(&g(&pgs, "package", 87)?),
+                sv(&g(&pgs, "package", 57)?),
                 ver,
-                sv(&g(&pgs, "fix", 87)?)
+                sv(&g(&pgs, "fix", 57)?)
             ),
         );
     }
-    for w in each(g(v, "warnings", 88)?, 88)? {
-        let m = or(g(&w, "message", 89)?, g(&w, "code", 89)?);
+    for w in each(g(v, "warnings", 58)?, 58)? {
+        let m = or(g(&w, "message", 59)?, g(&w, "code", 59)?);
         p.line("warning", &m);
     }
-    p.line("last error", &g(v, "lastError", 90)?);
-    let rc = sub(v, "recording", 91)?;
-    if t(&g(&rc, "installed", 92)?) {
-        let on = if t(&g(&rc, "enabled", 93)?) {
+    p.line("last error", &g(v, "lastError", 60)?);
+    let rc = sub(v, "recording", 61)?;
+    if t(&g(&rc, "installed", 62)?) {
+        let on = if t(&g(&rc, "enabled", 63)?) {
             "on"
         } else {
             "off, recorder kept"
         };
-        let ver = or(g(&rc, "version", 93)?, st("?"));
+        let ver = or(g(&rc, "version", 63)?, st("?"));
         p.line_s("recording", &format!("{on} (recorder {})", sv(&ver)));
     }
-    let vo = sub(v, "voice", 94)?;
+    let vo = sub(v, "voice", 67)?;
     if t(&vo) {
-        p.line("voice", &g(&vo, "state", 96)?);
-        p.line("voice URL", &g(&vo, "publicUrl", 97)?);
-        let turn = g(&vo, "turnHost", 98)?;
+        p.line("voice", &g(&vo, "state", 69)?);
+        p.line("voice URL", &g(&vo, "publicUrl", 70)?);
+        let turn = g(&vo, "turnHost", 71)?;
         if t(&turn) {
             p.line_s(
                 "TURN",
-                &format!("{}:5349 (node {})", sv(&turn), sv(&g(&vo, "nodeIp", 98)?)),
+                &format!("{}:5349 (node {})", sv(&turn), sv(&g(&vo, "nodeIp", 71)?)),
             );
         }
-        let c = sub(&vo, "cert", 99)?;
-        let dl = g(&c, "daysLeft", 100)?;
+        let c = sub(&vo, "cert", 72)?;
+        let dl = g(&c, "daysLeft", 73)?;
         if !matches!(dl, Value::Null) {
             p.line_s("TURN cert", &format!("{} days left", sv(&dl)));
         }
-        let tls = sub(&vo, "turnTls", 102)?;
-        p.line("TURN-TLS check", &g(&tls, "served", 103)?);
-        let pr = sub(&vo, "progress", 104)?;
-        let res = g(&pr, "result", 105)?;
+        let tls = sub(&vo, "turnTls", 75)?;
+        p.line("TURN-TLS check", &g(&tls, "served", 76)?);
+        let pr = sub(&vo, "progress", 77)?;
+        let res = g(&pr, "result", 78)?;
         if is(&res, "running") || is(&res, "error") {
             p.line_s(
                 "voice step",
-                &format!("{} ({})", sv(&g(&pr, "step", 106)?), sv(&res)),
+                &format!("{} ({})", sv(&g(&pr, "step", 79)?), sv(&res)),
             );
         }
-        p.line("voice error", &g(&vo, "lastError", 107)?);
-        let ex = sub(&vo, "exposure", 108)?;
-        if t(&g(&ex, "note", 109)?) {
-            p.line("exposure", &g(&ex, "note", 110)?);
+        p.line("voice error", &g(&vo, "lastError", 80)?);
+        let ex = sub(&vo, "exposure", 81)?;
+        if t(&g(&ex, "note", 82)?) {
+            p.line("exposure", &g(&ex, "note", 83)?);
         }
     }
     Ok(())
 }
 
 fn recording_status(p: &mut Py, v: &Value) -> R<()> {
-    let state = if t(&g(v, "installed", 112)?) {
-        if t(&g(v, "enabled", 112)?) {
+    let state = if t(&g(v, "installed", 85)?) {
+        if t(&g(v, "enabled", 85)?) {
             "on"
         } else {
             "off"
@@ -566,21 +566,21 @@ fn recording_status(p: &mut Py, v: &Value) -> R<()> {
         "not installed"
     };
     p.line_s("recording", state);
-    let ver = sub(v, "version", 113)?;
-    p.line("recorder", &g(&ver, "recorder", 114)?);
-    p.line("transcriber", &g(&ver, "transcriber", 115)?);
-    p.line("model", &g(v, "model", 116)?);
-    let pol = sub(v, "policies", 117)?;
+    let ver = sub(v, "version", 86)?;
+    p.line("recorder", &g(&ver, "recorder", 87)?);
+    p.line("transcriber", &g(&ver, "transcriber", 88)?);
+    p.line("model", &g(v, "model", 89)?);
+    let pol = sub(v, "policies", 93)?;
     let mut parts = Vec::new();
-    for k in sorted_keys(&pol, 118)? {
-        let x = ix(&pol, &k, 118)?;
+    for k in sorted_keys(&pol, 94)? {
+        let x = ix(&pol, &k, 94)?;
         parts.push(format!("{k}={}", sew::dumps_default(&x)));
     }
     p.line_s("policies", &parts.join(", "));
-    let fl = sub(v, "flags", 119)?;
+    let fl = sub(v, "flags", 95)?;
     let mut on = Vec::new();
-    for k in sorted_keys(&fl, 120)? {
-        if t(&ix(&fl, &k, 120)?) {
+    for k in sorted_keys(&fl, 96)? {
+        if t(&ix(&fl, &k, 96)?) {
             on.push(k);
         }
     }
@@ -593,56 +593,56 @@ fn recording_status(p: &mut Py, v: &Value) -> R<()> {
             &on
         },
     );
-    let pr = sub(v, "progress", 121)?;
-    let res = g(&pr, "result", 122)?;
+    let pr = sub(v, "progress", 97)?;
+    let res = g(&pr, "result", 98)?;
     if is(&res, "running") || is(&res, "error") {
         p.line_s(
             "step",
-            &format!("{} ({})", sv(&g(&pr, "step", 123)?), sv(&res)),
+            &format!("{} ({})", sv(&g(&pr, "step", 99)?), sv(&res)),
         );
     }
-    p.line("last error", &g(v, "lastError", 124)?);
-    let r = sub(v, "ready", 125)?;
-    if matches!(g(&r, "ok", 126)?, Value::Bool(false)) {
+    p.line("last error", &g(v, "lastError", 100)?);
+    let r = sub(v, "ready", 101)?;
+    if matches!(g(&r, "ok", 102)?, Value::Bool(false)) {
         p.line_s(
             "not ready",
-            &format!("{}: {}", sv(&g(&r, "code", 127)?), sv(&g(&r, "hint", 127)?)),
+            &format!("{}: {}", sv(&g(&r, "code", 103)?), sv(&g(&r, "hint", 103)?)),
         );
     }
     Ok(())
 }
 
 fn recording_change(p: &mut Py, v: &Value, verb: &str) -> R<()> {
-    let installing = is(&g(v, "state", 130)?, "installing");
+    let installing = |line| -> R<bool> { Ok(is(&g(v, "state", line)?, "installing")) };
     let busy = format!("installing ({CLI_NAME} hostchat recording status)");
     match verb {
         "recording-install" => {
-            p.line_s("recorder", if installing { &busy } else { "installed" });
-            let on = if t(&g(v, "enabled", 131)?) {
+            p.line_s("recorder", if installing(106)? { &busy } else { "installed" });
+            let on = if t(&g(v, "enabled", 107)?) {
                 "on"
             } else {
                 "off"
             };
             p.line_s("recording", on);
-            p.line("version", &g(v, "version", 132)?);
-            p.line("model", &g(v, "model", 133)?);
-            p.line("next", &g(v, "next", 134)?);
+            p.line("version", &g(v, "version", 108)?);
+            p.line("model", &g(v, "model", 109)?);
+            p.line("next", &g(v, "next", 110)?);
         }
         "recording-enable" => {
-            p.line_s("recording", if installing { &busy } else { "on" });
-            p.line("version", &g(v, "version", 137)?);
-            p.line("model", &g(v, "model", 138)?);
-            p.line("next", &g(v, "next", 139)?);
+            p.line_s("recording", if installing(112)? { &busy } else { "on" });
+            p.line("version", &g(v, "version", 113)?);
+            p.line("model", &g(v, "model", 114)?);
+            p.line("next", &g(v, "next", 115)?);
         }
         _ => {
-            let gone = if t(&g(v, "installed", 141)?) {
+            let gone = if t(&g(v, "installed", 117)?) {
                 "off"
             } else {
                 "removed"
             };
             p.line_s("recording", gone);
-            p.line("kept", &g(v, "kept", 142)?);
-            for w in each(g(v, "warnings", 143)?, 143)? {
+            p.line("kept", &g(v, "kept", 118)?);
+            for w in each(g(v, "warnings", 119)?, 119)? {
                 p.line("warning", &w);
             }
         }
@@ -651,16 +651,16 @@ fn recording_change(p: &mut Py, v: &Value, verb: &str) -> R<()> {
 }
 
 fn app_spaces(p: &mut Py, v: &Value) -> R<()> {
-    let rows = or(g(v, "spaces", 166)?, Value::Array(Vec::new()));
+    let rows = or(g(v, "spaces", 142)?, Value::Array(Vec::new()));
     if !t(&rows) {
         p.print("(no App Spaces bound)");
     }
-    for r in py_iter(&rows, 169)? {
-        let m = sub(&r, "members", 170)?;
+    for r in py_iter(&rows, 145)? {
+        let m = sub(&r, "members", 146)?;
         let mut gov = String::new();
-        if t(&g(&r, "governance", 172)?) {
-            let conf = g(&r, "governanceConfirmed", 173)?;
-            let want = ix(&r, "governance", 174)?;
+        if t(&g(&r, "governance", 148)?) {
+            let conf = g(&r, "governanceConfirmed", 149)?;
+            let want = ix(&r, "governance", 150)?;
             gov = format!(
                 "; governed by: {}{}",
                 sv(&want),
@@ -671,87 +671,87 @@ fn app_spaces(p: &mut Py, v: &Value) -> R<()> {
                 }
             );
         }
-        let n = |k: &str| gd(&m, k, Value::Int("0".into()), 175);
+        let n = |k: &str| gd(&m, k, Value::Int("0".into()), 151);
         p.print(&format!(
             "{} {} added {}, held {}, pending {}{}",
-            ljust(&sv(&g(&r, "appId", 175)?), 24),
-            ljust(&sv(&g(&r, "spaceId", 175)?), 28),
+            ljust(&sv(&g(&r, "appId", 151)?), 24),
+            ljust(&sv(&g(&r, "spaceId", 151)?), 28),
             sv(&n("added")?),
             sv(&n("held")?),
             sv(&n("pending")?),
             gov
         ));
     }
-    let gone = or(g(v, "unbound", 176)?, Value::Array(Vec::new()));
+    let gone = or(g(v, "unbound", 152)?, Value::Array(Vec::new()));
     if t(&gone) {
         p.print("Unbound Spaces (an App removed, or app-space unbind; Sew keeps each one read-only for its old App; history and export still work;");
         p.print("  to reuse one for another App, the Sew install owner releases it in Sew first):");
     }
-    for r in py_iter(&gone, 180)? {
-        let state = if t(&g(&r, "doneAt", 181)?) {
+    for r in py_iter(&gone, 156)? {
+        let state = if t(&g(&r, "doneAt", 157)?) {
             "read-only in Sew"
         } else {
             "waiting: sent once Sew can unbind (Sew 0.5.0+)"
         };
         p.print(&format!(
             "  {} {} {}",
-            ljust(&sv(&g(&r, "appId", 182)?), 24),
-            ljust(&sv(&g(&r, "spaceId", 182)?), 28),
+            ljust(&sv(&g(&r, "appId", 158)?), 24),
+            ljust(&sv(&g(&r, "spaceId", 158)?), 28),
             state
         ));
     }
-    if t(&g(v, "note", 183)?) {
-        p.eprint(&sv(&ix(v, "note", 184)?));
+    if t(&g(v, "note", 159)?) {
+        p.eprint(&sv(&ix(v, "note", 160)?));
     }
     Ok(())
 }
 
 fn rollback(p: &mut Py, v: &Value) -> R<()> {
-    p.line("Chat / Voice Hosting", &g(v, "state", 190)?);
-    p.line("version", &g(v, "version", 191)?);
-    let m = sub(v, "media", 192)?;
-    let state = g(&m, "state", 193)?;
+    p.line("Chat / Voice Hosting", &g(v, "state", 166)?);
+    p.line("version", &g(v, "version", 167)?);
+    let m = sub(v, "media", 168)?;
+    let state = g(&m, "state", 169)?;
     if t(&state) {
-        let (from, to) = (g(&m, "from", 195)?, g(&m, "to", 195)?);
+        let (from, to) = (g(&m, "from", 171)?, g(&m, "to", 171)?);
         let tail = if t(&from) && t(&to) {
             format!(" ({} -> {})", sv(&from), sv(&to))
         } else {
             String::new()
         };
-        p.line_s("voice engine", &cat_r(&state, &tail, 195)?);
-    } else if t(&g(&m, "result", 196)?) {
+        p.line_s("voice engine", &cat_r(&state, &tail, 171)?);
+    } else if t(&g(&m, "result", 172)?) {
         p.line_s(
             "voice engine",
             &format!(
                 "{} (sew-media {})",
-                sv(&g(&m, "result", 197)?),
-                sv(&g(&m, "to", 197)?)
+                sv(&g(&m, "result", 173)?),
+                sv(&g(&m, "to", 173)?)
             ),
         );
     }
-    if t(&g(v, "mediaCommand", 198)?) {
+    if t(&g(v, "mediaCommand", 174)?) {
         p.print("Voice engine NOT rolled back. Run this once on the box, as root:");
-        p.print(&cat("  ", &ix(v, "mediaCommand", 200)?, 200)?);
+        p.print(&cat("  ", &ix(v, "mediaCommand", 176)?, 176)?);
         p.print(&format!(
             "The rollback itself is done: do not run {CLI_NAME} hostchat rollback again."
         ));
-    } else if t(&g(v, "mediaNote", 202)?) {
-        p.print(&sv(&ix(v, "mediaNote", 203)?));
+    } else if t(&g(v, "mediaNote", 178)?) {
+        p.print(&sv(&ix(v, "mediaNote", 179)?));
     }
-    for w in each(g(v, "warnings", 204)?, 204)? {
+    for w in each(g(v, "warnings", 180)?, 180)? {
         p.line("warning", &w);
     }
-    let d = sub(v, "doctor", 206)?;
+    let d = sub(v, "doctor", 182)?;
     if t(&d) {
         p.line_s(
             "sew doctor",
-            if t(&g(&d, "ok", 208)?) {
+            if t(&g(&d, "ok", 184)?) {
                 "voice engine ok"
             } else {
                 "voice engine checks fail (see --json)"
             },
         );
     }
-    p.line("error", &g(v, "error", 209)?);
+    p.line("error", &g(v, "error", 185)?);
     Ok(())
 }

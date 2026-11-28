@@ -299,3 +299,84 @@ fn owner_sessions_lines_say_the_brand_s_name() {
         assert!(!line.contains("K2"), "{line}");
     }
 }
+
+/// What the printer printed and the traceback it ended on, exit 1.
+fn raise_of(verb: &str, body: &str) -> (String, String) {
+    let r = print::print(body, verb);
+    assert_eq!(r.exit, Exit::Error, "{verb} {body}");
+    (r.stdout, r.stderr)
+}
+
+/// Python's traceback for a raise at `line` of the printer (Python 3.13
+/// and later also print the source line under the frame).
+fn tb_at(line: u32, exception: &str) -> String {
+    format!(
+        "Traceback (most recent call last):\n  File \"<string>\", line {line}, in <module>\n{exception}\n"
+    )
+}
+
+/// The printer's Python as the shell holds it: line N is `[N - 1]`.
+fn printer_python() -> Vec<&'static str> {
+    let sh = include_str!("../../../../../cli/src/hostchat-voice.sh");
+    let lines: Vec<&str> = sh.lines().collect();
+    let start = lines
+        .iter()
+        .position(|l| l.contains("K2_HC_VERB=\"$verb\" python3 -c '"))
+        .expect("the printer's python3 -c");
+    let len = lines[start..]
+        .iter()
+        .position(|l| *l == "'")
+        .expect("the program's closing quote");
+    lines[start..start + len].to_vec()
+}
+
+/// The change verbs read `state` only on their own lines.
+#[test]
+fn where_it_raised_in_the_change_verbs() {
+    let no_get = |ty: &str| format!("AttributeError: '{ty}' object has no attribute 'get'");
+    for (verb, body, line, ty) in [
+        ("recording-install", "[1]", 106, "list"),
+        ("recording-enable", "5", 112, "int"),
+        ("recording-disable", "5", 117, "int"),
+        ("recording-uninstall", "5", 117, "int"),
+    ] {
+        assert_eq!(
+            raise_of(verb, body),
+            (String::new(), tb_at(line, &no_get(ty))),
+            "{verb}"
+        );
+    }
+}
+
+/// Each `"<key>", <n>)` in print.rs (where it raised) names a line of the
+/// printer's Python that reads `"<key>"`, so a line the shell adds or
+/// drops shows here.
+#[test]
+fn where_it_raised_is_the_python_s_line() {
+    let py = printer_python();
+    let rs = include_str!("print.rs");
+    let mut found = 0;
+    let mut wrong = Vec::new();
+    let mut from = 0;
+    while let Some(at) = rs[from..].find("\", ") {
+        let i = from + at;
+        from = i + 1;
+        let digits: String = rs[i + 3..]
+            .chars()
+            .take_while(|c| c.is_ascii_digit())
+            .collect();
+        if digits.is_empty() || !rs[i + 3 + digits.len()..].starts_with(')') {
+            continue;
+        }
+        let open = rs[..i].rfind('"').expect("the key's opening quote");
+        let key = &rs[open + 1..i];
+        let n: usize = digits.parse().expect("a line number");
+        found += 1;
+        let holds = (1..=py.len()).contains(&n) && py[n - 1].contains(&format!("\"{key}\""));
+        if !holds {
+            wrong.push(format!("\"{key}\", {n}"));
+        }
+    }
+    assert!(found > 150, "only {found} found");
+    assert_eq!(wrong, Vec::<String>::new());
+}

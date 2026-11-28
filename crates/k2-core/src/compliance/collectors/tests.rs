@@ -579,7 +579,9 @@ fn the_ops_login_is_labelled_alakazam_on_a_hosted_server() {
     assert_eq!(st, Status::Pass, "{why}");
     let ops = rows(&out, "access.named_logins").into_iter().find(|r| r.subject_name == "k2cloud").expect("k2cloud item");
     assert_eq!(ops.status, Status::Pass, "not flagged");
-    assert!(ops.reason.contains("Alakazam operations login present"), "{}", ops.reason);
+    assert!(ops.reason.contains("This server is run by a hosting provider."), "{}", ops.reason);
+    assert!(!ops.reason.contains("Alakazam") && !why.contains("Alakazam"), "names no provider: {} / {why}", ops.reason);
+    assert!(why.contains("This server is run by a hosting provider"), "{why}");
     assert!(ops.reason.contains("break-glass"), "ties it to break-glass: {}", ops.reason);
     let cs = rig.collectors();
     let card = build_card(&cs, &out.results, rig.now, OwnerMode::Hosted);
@@ -596,6 +598,26 @@ fn the_ops_login_is_labelled_alakazam_on_a_hosted_server() {
     assert!(rows(&out2, "access.named_logins").iter().all(|r| r.subject_kind == SubjectKind::Server), "no special item on a self server");
     let card2 = build_card(&rig2.collectors(), &out2.results, rig2.now, OwnerMode::SelfHosted);
     assert!(card2.iter().flat_map(|c| c.items.iter()).all(|i| i.owner_label.is_none()));
+    let (st2, why2) = head(&out2, "access.named_logins");
+    assert_eq!((st2, why2.as_str()), (Status::Pass, "Owner: k2cloud, alex. Admins: none."), "self-hosted reads as before");
+}
+
+/// M1: on a hosted server whose only Owner is the operations login, no
+/// named person owns it: unknown, never "Owner: k2cloud. Pass", and the
+/// reason names no provider.
+#[test]
+fn a_hosted_server_with_only_the_ops_owner_is_unknown() {
+    let mut rig = Rig::new();
+    rig.mode = OwnerMode::Hosted;
+    rig.write(access::USERS_FILE, &users_file(&[("u_9", "k2cloud", "owner", false)]));
+    let (st, why) = head(&rig.run(), "access.named_logins");
+    assert_eq!(st, Status::Unknown, "{why}");
+    assert!(why.contains("hosting provider's operations login") && !why.contains("Alakazam"), "{why}");
+    let mut rig = Rig::new();
+    rig.mode = OwnerMode::SelfHosted;
+    rig.write(access::USERS_FILE, &users_file(&[("u_9", "k2cloud", "owner", false)]));
+    let (st, why) = head(&rig.run(), "access.named_logins");
+    assert_eq!((st, why.as_str()), (Status::Pass, "Owner: k2cloud. Admins: none."), "self-hosted: a login like any other");
 }
 
 /// T-ACC-4 to T-ACC-7: MFA detected by the settings field; default build

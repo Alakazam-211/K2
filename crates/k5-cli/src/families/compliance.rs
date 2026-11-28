@@ -928,7 +928,11 @@ pub fn render(mode: Mode, body: &[u8]) -> Shown {
             if !cr.is_empty() {
                 line(&mut o, &format!("Criteria  {}", cr.join(", ")));
             }
-            let owner = s(&g("ownerLabel"));
+            let mut owner = s(&g("ownerLabel"));
+            // A rented server's provider part names no one (the per-deployment operator fact replaces this in the next report card release).
+            if owner == "alakazam" {
+                owner = "hosting provider".to_string();
+            }
             if !owner.is_empty() {
                 line(&mut o, &format!("Owner     {owner}"));
             }

@@ -148,10 +148,21 @@ static ENGINE: OnceLock<Arc<Engine>> = OnceLock::new();
 static SCHEDULER: OnceLock<Scheduler> = OnceLock::new();
 
 /// Whether this server is rented to a client (§3.7): the root-owned
-/// hosted-claim marker, read by metadata only (no link followed).
+/// hosted-claim marker (read by metadata only, no link followed) while the
+/// first-owner claim is still open, OR the durable claim record once it was
+/// made (0.46.19 removes the marker after the claim; a partner's claim
+/// writes the same record).
 pub fn owner_mode() -> OwnerMode {
     let (path, uid) = crate::first_owner_claim::marker_location();
-    if crate::first_owner_claim::marker_ok(&path, uid).is_ok() {
+    let marker = crate::first_owner_claim::marker_ok(&path, uid).is_ok();
+    let claimed = matches!(k2_core::connect_users::first_owner_claimed(), Ok(Some(_)));
+    owner_mode_from(marker, claimed)
+}
+
+/// [`owner_mode`]'s rule: hosted when the marker is trusted or the claim
+/// record exists.
+fn owner_mode_from(marker: bool, claimed: bool) -> OwnerMode {
+    if marker || claimed {
         OwnerMode::Hosted
     } else {
         OwnerMode::SelfHosted

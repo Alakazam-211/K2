@@ -1039,6 +1039,51 @@ fn compliance_fresh_box_is_off_and_collects_nothing() {
     assert_eq!(any_db(&home), None, "no compliance.db (or -wal, -shm) under HOME");
 }
 
+/// M1: hosted is the trusted marker OR the claim record.
+#[test]
+fn compliance_owner_mode_is_the_marker_or_the_claim_record() {
+    assert_eq!(owner_mode_from(false, false), OwnerMode::SelfHosted);
+    assert_eq!(owner_mode_from(true, false), OwnerMode::Hosted, "an open claim");
+    assert_eq!(owner_mode_from(false, true), OwnerMode::Hosted, "claimed, marker removed");
+    assert_eq!(owner_mode_from(true, true), OwnerMode::Hosted);
+}
+
+/// M1: a claimed rented server whose marker was removed after the claim
+/// reads hosted, and `k2cloud` as its only Owner reads unknown (no named
+/// person), never "Owner: k2cloud." and a pass. Before the claim it was
+/// self-hosted (no marker in the test root).
+#[test]
+fn compliance_claimed_server_with_the_marker_removed_reads_hosted() {
+    let _home = crate::test_support::TempHome::new();
+    let _db = k2_core::db::scoped_for_test();
+    let (marker, _) = crate::first_owner_claim::marker_location();
+    assert!(!marker.exists(), "no marker");
+    assert_eq!(owner_mode(), OwnerMode::SelfHosted);
+    k2_core::connect_users::record_first_owner_claimed("at=1 user=buyer ops=k2cloud account=acct-7").expect("the claim record");
+    assert_eq!(owner_mode(), OwnerMode::Hosted);
+    assert_eq!(run_env().owner_mode, OwnerMode::Hosted, "the engine gets it");
+    let users = cc::collectors::access::Users;
+    let facts = json!({ "users": [{ "id": "u_9", "username": "k2cloud", "role": "owner", "disabled": false }] });
+    let lines = users.evaluate(&facts, &EvalCtx::new(k2_core::compliance::now_ms()).with_owner_mode(run_env().owner_mode));
+    let server = lines.iter().find(|l| l.subject.kind == SubjectKind::Server).expect("the server line");
+    assert_eq!(server.status, Status::Unknown, "{}", server.reason);
+    assert!(!server.reason.contains("Owner: k2cloud"), "{}", server.reason);
+    assert!(lines.iter().all(|l| !l.reason.contains("Alakazam")), "names no provider");
+    let ops = lines.iter().find(|l| l.subject.name == "k2cloud").expect("the ops line");
+    assert!(ops.reason.starts_with("This server is run by a hosting provider."), "{}", ops.reason);
+}
+
+/// M1: a partner's claim writes the same record: with no marker the server
+/// reads hosted.
+#[test]
+fn compliance_partner_claim_record_without_a_marker_reads_hosted() {
+    let _home = crate::test_support::TempHome::new();
+    let _db = k2_core::db::scoped_for_test();
+    assert_eq!(owner_mode(), OwnerMode::SelfHosted);
+    k2_core::connect_users::record_first_owner_claimed("at=1 user=buyer ops=site-ops account=partner-acct-3").expect("the partner's claim record");
+    assert_eq!(owner_mode(), OwnerMode::Hosted);
+}
+
 /// The generic settings write can't change `compliance` (any role, the
 /// owner token included).
 #[test]

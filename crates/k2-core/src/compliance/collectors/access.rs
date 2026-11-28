@@ -211,7 +211,8 @@ impl Collector for Users {
                     id,
                     Subject::new(SubjectKind::Login, uid, name.clone(), None),
                     Status::Pass,
-                    "Alakazam operations login present. Its standing access is the hosting provider's break-glass access.",
+                    // R1's per-deployment operator fact replaces this neutral wording.
+                    "This server is run by a hosting provider. Its operations login is present; its standing access is the hosting provider's break-glass access.",
                 ));
                 continue;
             }
@@ -244,13 +245,14 @@ impl Collector for Users {
                 .with_fix(format!("Give each person their own login and disable {list}."))
         } else if owners.is_empty() {
             let why = if ops_present {
-                "No enabled Owner login besides the Alakazam operations login, so no named person owns this server."
+                "No enabled Owner login besides the hosting provider's operations login, so no named person owns this server."
             } else {
                 "No enabled Owner login is on record, so no named person owns this server."
             };
             CheckResult::server(id, Status::Unknown, why)
         } else {
-            let tail = if ops_present { " Alakazam operations login present." } else { "" };
+            // R1's per-deployment operator fact replaces this neutral wording.
+            let tail = if ops_present { " This server is run by a hosting provider; its operations login is present." } else { "" };
             CheckResult::server(id, Status::Pass, format!("{summary}{tail}"))
         };
         out.insert(0, server);

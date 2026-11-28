@@ -131,7 +131,9 @@ purge_asked = {"purgeId": "cp_01JDX9", "state": "awaiting_confirmation", "expire
 purge_done = {"purgeId": "cp_01JDX9", "state": "done", "at": "2026-11-26T09:02:11Z", "by": "owner-token", "viaOwnerToken": True,
               "reasonCode": "typed_password", "note": "found in a login record", "collector": None, "evidenceIds": ["ev_01JDX6VA11"],
               "blobSha256": ["9f2ce41a"], "counts": {"evidence": 1, "blobs": 1, "results": 2}, "notReached": ["backups", "daemon logs"]}
-for name, v in dict(card=card, gaps=gaps, check=check_one, evidence=evidence, evidence_raw=evidence_raw, evidence_member=evidence_member,
+# A rented server: the provider part names no one.
+check_hosted = dict(check_one, ownerLabel="alakazam", items=[])
+for name, v in dict(card=card, gaps=gaps, check=check_one, check_hosted=check_hosted, evidence=evidence, evidence_raw=evidence_raw, evidence_member=evidence_member,
                     run_on=run_on, run_one=run_one, run_off=run_off, runs=runs, settings=settings, purge_asked=purge_asked,
                     purge_done=purge_done).items():
     with open(os.path.join(out, name + ".json"), "wb") as f:
@@ -173,7 +175,7 @@ class H(BaseHTTPRequestHandler):
         elif p == "/cli/compliance/card":
             out = body("gaps" if q.get("status") == ["gap"] else "card")
         elif p == "/cli/compliance/check":
-            status, out = (200, body("check")) if q.get("id") == ["agents.named_principal"] else (404, err("not_found", "no such check"))
+            status, out = (200, body("check")) if q.get("id") == ["agents.named_principal"] else (200, body("check_hosted")) if q.get("id") == ["access.hosted"] else (404, err("not_found", "no such check"))
         elif p == "/cli/compliance/evidence":
             if q.get("id") != ["ev_01JDX6VA11"]:
                 status, out = 404, err("not_found", "no such evidence")
@@ -354,6 +356,9 @@ check_eq "check: the check and its lines" "$OUT" "$want"
 # covers: compliance check --json
 run person compliance check agents.named_principal --json
 check_eq "check --json: the body unchanged" "$OUT" "$(body check)"
+run person compliance check access.hosted
+check_has "check: a rented server's provider part reads hosting provider" "$OUT" "Owner     hosting provider"
+check_eq "check: and names no provider" "$(printf '%s' "$OUT" | grep -ci alakazam)" "0"
 run person compliance check encryption.firewall
 check_eq "check: an id the caller can't see is exit 4" "$RC" 4
 check_has "check: the daemon's code" "$ERR" '"error": "not_found"'

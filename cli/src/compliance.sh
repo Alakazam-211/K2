@@ -160,7 +160,8 @@ elif mode == "check":
     if cr:
         print("Criteria  " + ", ".join(cr))
     if s(v.get("ownerLabel")):
-        print("Owner     " + s(v.get("ownerLabel")))
+        # A rented server: the provider part names no one (the per-deployment operator fact replaces this in the next report card release).
+        print("Owner     " + {"alakazam": "hosting provider"}.get(s(v.get("ownerLabel")), s(v.get("ownerLabel"))))
     items = [d(k) for k in l(v.get("items"))]
     if items:
         print()

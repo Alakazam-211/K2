@@ -37,18 +37,18 @@ interface View {
  *  viewer) shows the whole image. Neither upscales. */
 export type ZoomFit = 'width' | 'contain'
 
-interface Frame {
+interface FitRule {
   fit: ZoomFit
   pad: number
 }
 
-function fitScale(nat: Size, vp: Size, f: Frame): number {
+function fitScale(nat: Size, vp: Size, f: FitRule): number {
   const byWidth = Math.min(1, Math.max(1, vp.w - f.pad * 2) / nat.w)
   return f.fit === 'width' ? byWidth : Math.min(byWidth, Math.max(1, vp.h - f.pad * 2) / nat.h)
 }
 
 /** Zooming out stops once the whole image is on screen. */
-function minScale(nat: Size, vp: Size, f: Frame): number {
+function minScale(nat: Size, vp: Size, f: FitRule): number {
   return Math.min(fitScale(nat, vp, f), Math.max(1, vp.h - f.pad * 2) / nat.h)
 }
 
@@ -58,20 +58,20 @@ function clampAxis(offset: number, scaled: number, viewport: number, pad: number
   return Math.min(pad, Math.max(viewport - scaled - pad, offset))
 }
 
-function clampView(v: View, nat: Size, vp: Size, f: Frame): View {
+function clampView(v: View, nat: Size, vp: Size, f: FitRule): View {
   return { ...v, x: clampAxis(v.x, nat.w * v.s, vp.w, f.pad), y: clampAxis(v.y, nat.h * v.s, vp.h, f.pad) }
 }
 
-function fitView(nat: Size, vp: Size, f: Frame): View {
+function fitView(nat: Size, vp: Size, f: FitRule): View {
   return clampView({ s: fitScale(nat, vp, f), x: f.pad, y: f.pad, fit: true }, nat, vp, f)
 }
 
-function isPannable(v: View, nat: Size, vp: Size, f: Frame): boolean {
+function isPannable(v: View, nat: Size, vp: Size, f: FitRule): boolean {
   return nat.w * v.s + f.pad * 2 > vp.w || nat.h * v.s + f.pad * 2 > vp.h
 }
 
 /** Change scale keeping the image point under (px, py) where it is. */
-function zoomAbout(v: View, target: number, px: number, py: number, nat: Size, vp: Size, f: Frame): View {
+function zoomAbout(v: View, target: number, px: number, py: number, nat: Size, vp: Size, f: FitRule): View {
   const s = Math.min(MAX_SCALE, Math.max(minScale(nat, vp, f), target))
   if (s === v.s) return v
   const ratio = s / v.s
@@ -143,7 +143,7 @@ export function ZoomableImage({
 }: ZoomableImageProps): React.JSX.Element {
   const viewportRef = useRef<HTMLDivElement>(null)
   // Fixed for the life of the viewer (the native listeners read them).
-  const frame = useRef<Frame>({ fit, pad }).current
+  const frame = useRef<FitRule>({ fit, pad }).current
   const touchOn = useRef(touch).current
   const cmdWheelOn = useRef(cmdWheel).current
   const onZoomedRef = useRef(onZoomedChange)

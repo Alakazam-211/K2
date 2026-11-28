@@ -1,5 +1,28 @@
 use super::*;
 
+/// `text` with this build's names spelled as the default brand's: the
+/// command (as a word), the product and the server agent's name. The
+/// pages and the lines below are the shell's, which spells ours; a brand's
+/// build prints its own names in the same places, and nothing else moves.
+fn as_ours(text: &str) -> String {
+    let cli = k2_client::brand::CLI_NAME;
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    if cli != "k2" {
+        while let Some(at) = rest.find(cli) {
+            let before = rest[..at].chars().next_back();
+            let after = rest[at + cli.len()..].chars().next();
+            let word = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_');
+            out.push_str(&rest[..at]);
+            out.push_str(if word(before) || word(after) { cli } else { "k2" });
+            rest = &rest[at + cli.len()..];
+        }
+    }
+    out.push_str(rest);
+    out.replace(k2_client::brand::PRODUCT_NAME, "K2")
+        .replace(k2_client::brand::SERVER_AGENT_NAME, "Kessel")
+}
+
 fn source() -> String {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../cli/src/setup.sh");
     std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()))
@@ -101,11 +124,11 @@ fn the_shell_s_lines() {
     }
     // The shell's words in the default brand.
     assert_eq!(
-        UNREACHABLE.replace(k2_client::brand::PRODUCT_NAME, "K2"),
+        as_ours(UNREACHABLE),
         "Error: could not reach the K2 daemon (k2 setup)"
     );
     assert_eq!(
-        MEET_KESSEL.replace(k2_client::brand::PRODUCT_NAME, "K2"),
+        as_ours(MEET_KESSEL),
         "Next: meet Kessel, the agent that runs K2: k2 setup kessel"
     );
     for (sub, word) in [
@@ -182,7 +205,7 @@ fn the_python_s_lines() {
     }
     assert!(all.contains(r#"MARK = {"done": "[x]", "todo": "[ ]", "skipped": "[-]"}"#));
     for text in [APPLE_TOOLS, FINISHED, HIDDEN, NOT_ENABLED, MEET_KESSEL] {
-        let text = text.replace(k2_client::brand::PRODUCT_NAME, "K2");
+        let text = as_ours(text);
         assert!(all.contains(&text), "{text:?}");
     }
     for line in [
@@ -258,14 +281,15 @@ fn the_words_as_cmd_setup_reads_them() {
     assert_eq!(ok(&["skip", "--json"]).body, r#"{"row": "--json"}"#);
     assert_eq!(ok(&["--json", "skip", "x"]).sub, Sub::Skip);
     let usage = |words: &[&str]| match parse(words) {
-        Err(Stop::Usage(t)) => t,
+        Err(Stop::Usage(t)) => as_ours(&t),
         other => panic!("{words:?}: {other:?}"),
     };
+    let usage_text = || as_ours(&usage_text());
     assert_eq!(usage(&["hide", "show"]), usage_text());
     assert_eq!(usage(&["skip", "x", "hide"]), usage_text());
     assert_eq!(usage(&["hide", "skip", "x"]), usage_text());
-    assert_eq!(usage(&["skip"]), format!("{SKIP_USAGE}\n"));
-    assert_eq!(usage(&["skip", ""]), format!("{SKIP_USAGE}\n"));
+    assert_eq!(usage(&["skip"]), as_ours(&format!("{SKIP_USAGE}\n")));
+    assert_eq!(usage(&["skip", ""]), as_ours(&format!("{SKIP_USAGE}\n")));
     assert_eq!(
         usage(&["--tool", "claude"]),
         "k2 setup: --tool goes with k2 setup kessel or k2 setup chief-of-staff\n"
@@ -278,18 +302,18 @@ fn the_words_as_cmd_setup_reads_them() {
         usage(&["kessel", "--name"]),
         "k2 setup: --name needs a value\n"
     );
-    assert_eq!(usage(&["kessel", "--about", "x"]), format!("{NO_ABOUT}\n"));
+    assert_eq!(usage(&["kessel", "--about", "x"]), as_ours(&format!("{NO_ABOUT}\n")));
     assert_eq!(
         usage(&["chief-of-staff", "--handle", "x"]),
-        format!("{NO_HANDLE}\n")
+        as_ours(&format!("{NO_HANDLE}\n"))
     );
     assert_eq!(
         usage(&["chief-of-staff", "--name", "Ada"]),
-        format!("{CHIEF_USAGE}\n")
+        as_ours(&format!("{CHIEF_USAGE}\n"))
     );
     assert_eq!(
         usage(&["chief-of-staff", "--name", "Ada", "--tool", "x"]),
-        format!("{CHIEF_USAGE}\n")
+        as_ours(&format!("{CHIEF_USAGE}\n"))
     );
     assert_eq!(
         usage(&["--bogus"]),
@@ -301,7 +325,7 @@ fn the_words_as_cmd_setup_reads_them() {
     );
     assert_eq!(
         usage(&["k5"]),
-        format!("k2 setup: unknown argument: k5\n{}", usage_text())
+        as_ours(&format!("k2 setup: unknown argument: k5\n{}", usage_text()))
     );
     for help in [&["help"][..], &["--json", "-h"], &["kessel", "--help"]] {
         assert_eq!(parse(help), Err(Stop::Help), "{help:?}");
@@ -354,13 +378,13 @@ fn agent_reports_takes_the_words_after_it() {
         assert_eq!(parse(words), Err(Stop::Usage(usage_text())), "{words:?}");
     }
     // A mistake before it is the binary's; a value is no verb.
-    assert_eq!(
-        parse(&["--bogus", "agent-reports"]),
-        Err(Stop::Usage(format!(
-            "k2 setup: unknown argument: --bogus\n{}",
-            usage_text()
-        )))
-    );
+    match parse(&["--bogus", "agent-reports"]) {
+        Err(Stop::Usage(t)) => assert_eq!(
+            as_ours(&t),
+            format!("k2 setup: unknown argument: --bogus\n{}", as_ours(&usage_text()))
+        ),
+        other => panic!("--bogus agent-reports: {other:?}"),
+    }
     assert_eq!(
         parse(&["skip", "agent-reports"]).map(|l| l.body),
         Ok(r#"{"row": "agent-reports"}"#.to_string())
@@ -674,7 +698,7 @@ fn what_raw_holds() {
 
 fn old(sub: Sub, body: &str) -> (String, String, Exit) {
     let s = old_daemon(sub, body.as_bytes());
-    (s.stdout, s.stderr, s.exit)
+    (as_ours(&s.stdout), as_ours(&s.stderr), s.exit)
 }
 
 /// What `tests/cli/setup_dev_tools.sh` checks the shell's Python prints.
@@ -691,7 +715,7 @@ fn an_older_daemon_s_list() {
     assert_eq!((err.as_str(), exit), ("", Exit::Ok));
     assert_eq!(
         out,
-        format!("Setup: 0 of 3 done\n  [ ] Install developer tools ({APPLE_TOOLS})\n  [ ] Sign in to an AI tool\n  [ ] Make your first agent\n")
+        as_ours(&format!("Setup: 0 of 3 done\n  [ ] Install developer tools ({APPLE_TOOLS})\n  [ ] Sign in to an AI tool\n  [ ] Make your first agent\n"))
     );
     let (out, _, _) = old(
         Sub::List,
@@ -716,7 +740,7 @@ fn an_older_daemon_s_list() {
     );
     assert_eq!(
         out,
-        format!("Setup: 0 of 2 done\n  [?] x\n  [-] 7\n{HIDDEN}\n{NOT_ENABLED}\nKessel: Kessel at /k (k2 thread <its handle> to talk to it)\n{MEET_KESSEL}\n")
+        as_ours(&format!("Setup: 0 of 2 done\n  [?] x\n  [-] 7\n{HIDDEN}\n{NOT_ENABLED}\nKessel: Kessel at /k (k2 thread <its handle> to talk to it)\n{MEET_KESSEL}\n"))
     );
 }
 

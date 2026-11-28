@@ -71,6 +71,15 @@ pub(crate) fn login_actor(username: &str) -> String {
     }
 }
 
+/// What `POST /cli/daemon/update/start` takes from its caller: whether it
+/// may roll back (the rollback guard: only the owner, by token or an
+/// Owner-role login, may ask for an older or the same version,
+/// allowDowngrade / reinstall; `routes::http::may_override_daemon_version`)
+/// and, for B-6, who started the job ([`person_actor`]).
+pub(crate) fn start_caller(query: &str, owner_token: &str) -> (bool, Option<String>) {
+    (crate::routes::http::may_override_daemon_version(query, owner_token), person_actor(query, owner_token))
+}
+
 /// Why a start job's check didn't pass: its `update_verifications` result,
 /// the signing key when the signature had verified, and the job's error.
 pub(crate) struct CheckFailed {
@@ -81,6 +90,63 @@ pub(crate) struct CheckFailed {
 
 pub(crate) fn check_failed(result: &'static str, key_id: Option<String>, error: impl Into<String>) -> CheckFailed {
     CheckFailed { result, key_id, error: error.into() }
+}
+
+/// A start job's check (`update_routes::run_download_stage_with`): download
+/// the binary and its `.sig2`, verify the signature with `keys`
+/// (MANDATORY), then the SHA-256. `Ok((binary, signing key id))` only when
+/// both pass.
+pub(crate) fn fetch_and_verify(
+    keys: &[k2_release_keys::TrustedKey],
+    fetch: &dyn Fn(&str) -> Result<Vec<u8>, String>,
+    job_id: &str,
+    artifact: &crate::update_routes::Artifact,
+    version: &str,
+) -> Result<(Vec<u8>, String), CheckFailed> {
+    use crate::update_routes::{platform_key, set_phase, update_job, verify_daemon_update, verify_sha256, Phase};
+    use k2_core::update_verifications as uv;
+    // SS4: only the U2/U3 signature counts. A manifest without `sig2` is a
+    // release before 0.46.6 (or a broken publish): refuse before
+    // downloading anything.
+    let Some(sig2_url) = artifact.sig2.clone() else {
+        return Err(check_failed(
+            uv::RESULT_NO_SIG,
+            None,
+            format!(
+                "this release has no sig2 for {}: releases before {} are signed only with the retired update key, which this daemon doesn't trust",
+                platform_key(),
+                k2_release_keys::FIRST_U2_SIGNED_VERSION
+            ),
+        ));
+    };
+    set_phase(job_id, Phase::Downloading);
+    k2_core::log_debug!(
+        "[daemon] P3 update/download — job {job_id} downloading binary {}",
+        artifact.url
+    );
+    let bin = fetch(artifact.url.as_str()).map_err(|e| check_failed(uv::RESULT_DOWNLOAD_FAILED, None, format!("download binary: {e}")))?;
+    update_job(job_id, |j| {
+        j.bytes = Some(bin.len() as u64);
+        j.progress = Some(1.0);
+    });
+    k2_core::log_debug!("[daemon] P3 update/download — job {job_id} downloading sig2 {sig2_url}");
+    let sig = fetch(sig2_url.as_str()).map_err(|e| check_failed(uv::RESULT_DOWNLOAD_FAILED, None, format!("download sig2: {e}")))?;
+    let sig_str = String::from_utf8(sig).map_err(|e| check_failed(uv::RESULT_BAD_SIG, None, format!("sig2 not utf8: {e}")))?;
+
+    // ── MANDATORY verify with the EMBEDDED update keys ──
+    // Any failure is a HARD abort: no sha256, no staging, no swap.
+    set_phase(job_id, Phase::Verifying);
+    k2_core::log_debug!("[daemon] P3 update/download — job {job_id} verifying sig2");
+    let v = verify_daemon_update(keys, &bin, &sig_str, &platform_key(), version)
+        .map_err(|e| check_failed(uv::RESULT_BAD_SIG, None, format!("signature verify FAILED — aborting: {e}")))?;
+    k2_core::log_debug!("[daemon] P3 update/download — job {job_id} signed by {} ({})", v.key_id, v.role);
+    // sha256 is the second integrity layer; only reached AFTER the
+    // signature already validated.
+    k2_core::log_debug!("[daemon] P3 update/download — job {job_id} verifying sha256");
+    if !verify_sha256(&bin, &artifact.sha256) {
+        return Err(check_failed(uv::RESULT_SHA_MISMATCH, Some(v.key_id), "sha256 mismatch — aborting"));
+    }
+    Ok((bin, v.key_id))
 }
 
 /// Write the row for one outcome of a start job's check

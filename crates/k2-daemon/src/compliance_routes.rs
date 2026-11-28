@@ -135,6 +135,12 @@ pub fn is_route(path: &str) -> bool {
     ROUTES.contains(&path)
 }
 
+/// The dispatcher's one arm for the report card: `/cli/compliance/*`
+/// ([`is_route`]) and B-7's `/cli/agent-principal/set`.
+pub fn is_dispatched(path: &str) -> bool {
+    is_route(path) || path == crate::agent_principal::ROUTE
+}
+
 // ── wiring ──────────────────────────────────────────────────────────────
 
 /// The collectors the report card runs: every R0 collector, reading this
@@ -1442,6 +1448,23 @@ pub fn handle(path: &str, viewer: Viewer, is_post: bool, body: &[u8], params: &H
 
 /// The TCP door's arm for every route (`routes/dispatcher.rs`). `true`:
 /// the dispatcher ends the connection (an over-cap body).
+/// The dispatcher's arm ([`is_dispatched`]): B-7's route to
+/// [`crate::agent_principal::serve_tcp`], every other to [`serve_tcp`].
+pub(crate) async fn dispatch(
+    stream: &mut tokio::net::TcpStream,
+    buf: &mut [u8],
+    is_post: bool,
+    path: &str,
+    query: &str,
+    bearer: Option<&str>,
+    owner_token: &str,
+) -> bool {
+    if path == crate::agent_principal::ROUTE {
+        return crate::agent_principal::serve_tcp(stream, buf, is_post, query, bearer, owner_token).await;
+    }
+    serve_tcp(stream, buf, is_post, path, query, bearer, owner_token).await
+}
+
 pub(crate) async fn serve_tcp(
     stream: &mut tokio::net::TcpStream,
     buf: &mut [u8],

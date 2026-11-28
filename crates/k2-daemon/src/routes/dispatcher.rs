@@ -4482,11 +4482,7 @@ async fn handle_one_request(
             // emits the app:update-trigger frame over `event_tx` (Shape A) and
             // returns immediately. Thread the broadcast sender in for that.
             let event_tx = Some(state.event_tx.clone());
-            // Rollback guard: only the owner (token or Owner-role login) may
-            // ask for an older or the same version (allowDowngrade / reinstall).
-            let caller_is_owner = super::http::may_override_daemon_version(&query, state.token.as_str());
-            // B-6: who started it, for the job's `update_verifications` row.
-            let started_by = crate::update_verifications::person_actor(&query, state.token.as_str());
+            let (caller_is_owner, started_by) = crate::update_verifications::start_caller(&query, state.token.as_str());
             let r = tokio::task::spawn_blocking(move || {
                 crate::update_routes::handle_start(&body_bytes, event_tx, caller_is_owner, started_by)
             })
@@ -8690,10 +8686,8 @@ async fn handle_one_request(
         }
         // 0.46.17: `k2 explain <kit id>`, the Markdown kit's page (`crate::kit_explain_route::serve_tcp`).
         p if p == crate::kit_explain_route::ROUTE => if crate::kit_explain_route::serve_tcp(&mut *stream, &mut buf, is_post, &path, &query, bearer_token.as_deref(), state.token.as_str()).await { return DispatchOutcome::Done; },
-        // SOC 2 report card B-7: the person an agent acts for (`crate::agent_principal::serve_tcp`; POST only, never a passport or shell tab).
-        p if p == crate::agent_principal::ROUTE => if crate::agent_principal::serve_tcp(&mut *stream, &mut buf, is_post, &query, bearer_token.as_deref(), state.token.as_str()).await { return DispatchOutcome::Done; },
-        // SOC 2 report card B-4: `/cli/compliance/*` (`crate::compliance_routes::serve_tcp`; the role filter and the purge's in-person confirm live in the handler).
-        p if crate::compliance_routes::is_route(p) => if crate::compliance_routes::serve_tcp(&mut *stream, &mut buf, is_post, p, &query, bearer_token.as_deref(), state.token.as_str()).await { return DispatchOutcome::Done; },
+        // SOC 2 report card: `/cli/compliance/*` (B-4) and `/cli/agent-principal/set` (B-7), one arm (`crate::compliance_routes::dispatch`; auth, role filter and the purge's confirm live in the handlers).
+        p if crate::compliance_routes::is_dispatched(p) => if crate::compliance_routes::dispatch(&mut *stream, &mut buf, is_post, p, &query, bearer_token.as_deref(), state.token.as_str()).await { return DispatchOutcome::Done; },
         // Agent Isolation M2 B4: `k2 agent isolation layout on|off|status` (`crate::agent_isolation_layout::serve_tcp`).
         p if p == crate::agent_isolation_layout::ROUTE => if crate::agent_isolation_layout::serve_tcp(&mut *stream, &mut buf, is_post, &path, &query, bearer_token.as_deref(), state.token.as_str()).await { return DispatchOutcome::Done; },
         // App runtime stage 1 (prd-k2-app-runtime-v1 §8.5). Dark (404) until

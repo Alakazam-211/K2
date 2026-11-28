@@ -495,7 +495,7 @@ pub fn update_job<F: FnOnce(&mut Job)>(job_id: &str, f: F) {
 }
 
 /// Transition a job to `phase`.
-fn set_phase(job_id: &str, phase: Phase) {
+pub(crate) fn set_phase(job_id: &str, phase: Phase) {
     update_job(job_id, |j| j.phase = phase);
 }
 
@@ -1291,62 +1291,6 @@ fn run_download_stage(job_id: &str, artifact: &Artifact, version: &str) {
     run_download_stage_with(k2_release_keys::UPDATER_KEYS, &fetch_bytes, job_id, artifact, version)
 }
 
-/// Download the binary and its `.sig2`, verify the signature with `keys`
-/// (MANDATORY), then the SHA-256. `Ok((binary, signing key id))` only when
-/// both pass.
-fn fetch_and_verify(
-    keys: &[k2_release_keys::TrustedKey],
-    fetch: &dyn Fn(&str) -> Result<Vec<u8>, String>,
-    job_id: &str,
-    artifact: &Artifact,
-    version: &str,
-) -> Result<(Vec<u8>, String), crate::update_verifications::CheckFailed> {
-    use crate::update_verifications::check_failed;
-    use k2_core::update_verifications as uv;
-    // SS4: only the U2/U3 signature counts. A manifest without `sig2` is a
-    // release before 0.46.6 (or a broken publish): refuse before
-    // downloading anything.
-    let Some(sig2_url) = artifact.sig2.clone() else {
-        return Err(check_failed(
-            uv::RESULT_NO_SIG,
-            None,
-            format!(
-                "this release has no sig2 for {}: releases before {} are signed only with the retired update key, which this daemon doesn't trust",
-                platform_key(),
-                k2_release_keys::FIRST_U2_SIGNED_VERSION
-            ),
-        ));
-    };
-    set_phase(job_id, Phase::Downloading);
-    k2_core::log_debug!(
-        "[daemon] P3 update/download — job {job_id} downloading binary {}",
-        artifact.url
-    );
-    let bin = fetch(artifact.url.as_str()).map_err(|e| check_failed(uv::RESULT_DOWNLOAD_FAILED, None, format!("download binary: {e}")))?;
-    update_job(job_id, |j| {
-        j.bytes = Some(bin.len() as u64);
-        j.progress = Some(1.0);
-    });
-    k2_core::log_debug!("[daemon] P3 update/download — job {job_id} downloading sig2 {sig2_url}");
-    let sig = fetch(sig2_url.as_str()).map_err(|e| check_failed(uv::RESULT_DOWNLOAD_FAILED, None, format!("download sig2: {e}")))?;
-    let sig_str = String::from_utf8(sig).map_err(|e| check_failed(uv::RESULT_BAD_SIG, None, format!("sig2 not utf8: {e}")))?;
-
-    // ── MANDATORY verify with the EMBEDDED update keys ──
-    // Any failure is a HARD abort: no sha256, no staging, no swap.
-    set_phase(job_id, Phase::Verifying);
-    k2_core::log_debug!("[daemon] P3 update/download — job {job_id} verifying sig2");
-    let v = verify_daemon_update(keys, &bin, &sig_str, &platform_key(), version)
-        .map_err(|e| check_failed(uv::RESULT_BAD_SIG, None, format!("signature verify FAILED — aborting: {e}")))?;
-    k2_core::log_debug!("[daemon] P3 update/download — job {job_id} signed by {} ({})", v.key_id, v.role);
-    // sha256 is the second integrity layer; only reached AFTER the
-    // signature already validated.
-    k2_core::log_debug!("[daemon] P3 update/download — job {job_id} verifying sha256");
-    if !verify_sha256(&bin, &artifact.sha256) {
-        return Err(check_failed(uv::RESULT_SHA_MISMATCH, Some(v.key_id), "sha256 mismatch — aborting"));
-    }
-    Ok((bin, v.key_id))
-}
-
 /// [`run_download_stage`] with the trusted keys and the fetch passed in
 /// (tests sign with their own keys and serve the bytes from memory). B-6:
 /// every outcome of the check, failures included, is written to
@@ -1358,7 +1302,7 @@ pub(crate) fn run_download_stage_with(
     artifact: &Artifact,
     version: &str,
 ) {
-    let checked = fetch_and_verify(keys, fetch, job_id, artifact, version);
+    let checked = crate::update_verifications::fetch_and_verify(keys, fetch, job_id, artifact, version);
     crate::update_verifications::record_check(job_id, version, &checked);
     let bin = match checked {
         Ok((bin, _)) => bin,

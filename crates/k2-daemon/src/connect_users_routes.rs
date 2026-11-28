@@ -245,6 +245,22 @@ struct RemoveReq {
     username: String,
 }
 
+/// `409 {"error":"last_owner","message":…}`: the change would leave the
+/// server with no active Owner login (`connect_users::LAST_OWNER`). Every
+/// caller gets it, the owner token too: the rule keeps people in owner
+/// control whatever app or script asks.
+pub fn last_owner_response() -> CliResponse {
+    CliResponse {
+        status: "409 Conflict",
+        content_type: "application/json",
+        body: serde_json::json!({
+            "error": connect_users::LAST_OWNER,
+            "message": connect_users::LAST_OWNER_HINT,
+        })
+        .to_string(),
+    }
+}
+
 /// `POST /cli/users/remove` `{username}` → `{"success":true}`.
 ///
 /// `actor_role` is the resolved permission tier of the caller (owner token
@@ -263,8 +279,10 @@ pub fn handle_remove(actor_role: connect_users::Role, body: &[u8]) -> CliRespons
             return CliResponse::forbidden();
         }
     }
-    match connect_users::remove_user(&req.username) {
+    // The last active Owner login stays (checked inside the store write).
+    match connect_users::remove_user_keeping_an_owner(&req.username) {
         Ok(()) => CliResponse::ok_json(r#"{"success":true}"#.to_string()),
+        Err(e) if connect_users::is_last_owner_err(&e) => last_owner_response(),
         Err(e) => CliResponse::bad_request(e),
     }
 }
@@ -508,8 +526,10 @@ pub fn handle_set_disabled(actor_role: connect_users::Role, body: &[u8]) -> CliR
             return CliResponse::forbidden();
         }
     }
-    match connect_users::set_disabled(&req.username, req.disabled) {
+    // Turning off the last active Owner login is refused (in the write).
+    match connect_users::set_disabled_keeping_an_owner(&req.username, req.disabled) {
         Ok(()) => CliResponse::ok_json(r#"{"success":true}"#.to_string()),
+        Err(e) if connect_users::is_last_owner_err(&e) => last_owner_response(),
         Err(e) => CliResponse::bad_request(e),
     }
 }
@@ -537,13 +557,11 @@ struct SetRoleReq {
 /// `"viewer"` is a 400 carrying [`connect_users::VIEWER_ROLE_REMOVED`]
 /// (`prd-remove-viewer-role-v1.md`).
 ///
-/// Last-Owner guard: the route never strips the LAST stored Owner if that
-/// would leave management unreachable. In practice the host owner token
-/// ALWAYS counts as Owner, so management is never truly locked out; this is
-/// a sanity check that demoting the last stored Owner-role connect-user is
-/// only allowed because the daemon-token owner remains. We therefore allow
-/// the demote (the token owner is the floor) — the guard exists to reject a
-/// nonsensical role string and surface a clear error.
+/// Last-Owner guard: demoting the last active Owner login (enabled, not
+/// locked out) is refused with `409 last_owner`, for every caller including
+/// the owner token, which doesn't count as an Owner here (a machine
+/// credential; on a hosted server no person may hold it). The rule is read
+/// inside the store write (`connect_users::set_role_checked`).
 pub fn handle_set_role(actor_role: connect_users::Role, by_owner_token: bool, body: &[u8]) -> CliResponse {
     handle_set_role_audited(actor_role, by_owner_token, body).0
 }
@@ -612,6 +630,7 @@ pub fn handle_set_role_audited(
                 Some((req.username.trim().to_ascii_lowercase(), before, role)),
             )
         }
+        Err(e) if connect_users::is_last_owner_err(&e) => (last_owner_response(), None),
         Err(e) if e.starts_with("role_change_not_allowed") => (
             CliResponse {
                 status: "403 Forbidden",
@@ -1513,10 +1532,122 @@ mod tests {
                 "owner must still exist after the 403"
             );
 
-            // Owner actor → can_act_on(Owner, Owner) is true → succeeds.
+            // Owner actor → can_act_on(Owner, Owner) is true → succeeds
+            // (another active Owner stays, so the last-Owner rule passes).
+            connect_users::add_user("otherowner", "password1").expect("add second owner");
+            connect_users::set_role("otherowner", connect_users::Role::Owner).expect("promote");
             let r = handle_remove(connect_users::Role::Owner, br#"{"username":"theowner"}"#);
             assert_eq!(r.status, "200 OK", "Owner may remove an Owner");
             assert!(connect_users::role_for_user("theowner").is_none());
+        });
+    }
+
+    // ── Last-Owner guard: remove, demote and disable each refuse to leave
+    // the server with no active Owner login, for every caller.
+
+    fn owner_login(name: &str) {
+        connect_users::add_user(name, "password1").expect("add");
+        connect_users::set_role(name, connect_users::Role::Owner).expect("owner");
+    }
+
+    fn assert_last_owner(r: &CliResponse, what: &str) {
+        assert_eq!(r.status, "409 Conflict", "{what}: body {}", r.body);
+        let v: serde_json::Value = serde_json::from_str(&r.body).expect("json body");
+        assert_eq!(v["error"], "last_owner", "{what}: {v}");
+        assert_eq!(v["message"], "This is the server's last Owner. Make someone else an Owner first.", "{what}: {v}");
+    }
+
+    fn row(name: &str) -> connect_users::ConnectUserView {
+        connect_users::list_users().expect("list").into_iter().find(|u| u.username == name).expect("row")
+    }
+
+    #[test]
+    fn remove_refuses_the_last_owner_and_allows_one_of_two() {
+        with_temp_home(|| {
+            owner_login("solo");
+            let r = handle_remove(connect_users::Role::Owner, br#"{"username":"solo"}"#);
+            assert_last_owner(&r, "remove the only Owner");
+            assert_eq!(connect_users::role_for_user("solo"), Some(connect_users::Role::Owner), "still there");
+
+            owner_login("second");
+            let r = handle_remove(connect_users::Role::Owner, br#"{"username":"solo"}"#);
+            assert_eq!(r.status, "200 OK", "another active Owner stays: {}", r.body);
+            assert_eq!(connect_users::role_for_user("solo"), None);
+            let r = handle_remove(connect_users::Role::Owner, br#"{"username":"second"}"#);
+            assert_last_owner(&r, "remove the Owner left");
+        });
+    }
+
+    #[test]
+    fn demote_refuses_the_last_owner_for_every_caller_and_allows_one_of_two() {
+        with_temp_home(|| {
+            owner_login("solo");
+            for to in ["admin", "member", "voice_chat"] {
+                let body = format!(r#"{{"username":"solo","role":"{to}"}}"#);
+                // An Owner login's session, then the owner token: the token
+                // doesn't count as an Owner and isn't let past the rule.
+                assert_last_owner(&handle_set_role(connect_users::Role::Owner, false, body.as_bytes()), &format!("session demotes to {to}"));
+                let (r, changed) = handle_set_role_audited(connect_users::Role::Owner, true, body.as_bytes());
+                assert_last_owner(&r, &format!("owner token demotes to {to}"));
+                assert!(changed.is_none(), "no audit change for a refusal");
+                assert_eq!(connect_users::role_for_user("solo"), Some(connect_users::Role::Owner));
+            }
+            // Owner to Owner is no demotion.
+            let r = handle_set_role(connect_users::Role::Owner, false, br#"{"username":"solo","role":"owner"}"#);
+            assert_eq!(r.status, "200 OK", "{}", r.body);
+
+            owner_login("second");
+            let r = handle_set_role(connect_users::Role::Owner, false, br#"{"username":"solo","role":"member"}"#);
+            assert_eq!(r.status, "200 OK", "another active Owner stays: {}", r.body);
+            assert_eq!(connect_users::role_for_user("solo"), Some(connect_users::Role::Member));
+            let r = handle_set_role(connect_users::Role::Owner, true, br#"{"username":"second","role":"admin"}"#);
+            assert_last_owner(&r, "demote the Owner left");
+        });
+    }
+
+    #[test]
+    fn disable_refuses_the_last_owner_and_allows_one_of_two() {
+        with_temp_home(|| {
+            owner_login("solo");
+            let r = handle_set_disabled(connect_users::Role::Owner, br#"{"username":"solo","disabled":true}"#);
+            assert_last_owner(&r, "disable the only Owner");
+            assert!(!row("solo").disabled, "sign-in still on");
+
+            owner_login("second");
+            let r = handle_set_disabled(connect_users::Role::Owner, br#"{"username":"solo","disabled":true}"#);
+            assert_eq!(r.status, "200 OK", "another active Owner stays: {}", r.body);
+            assert!(row("solo").disabled);
+            let r = handle_set_disabled(connect_users::Role::Owner, br#"{"username":"second","disabled":true}"#);
+            assert_last_owner(&r, "disable the Owner left");
+            // Turning sign-in back on is never refused.
+            let r = handle_set_disabled(connect_users::Role::Owner, br#"{"username":"solo","disabled":false}"#);
+            assert_eq!(r.status, "200 OK", "{}", r.body);
+        });
+    }
+
+    #[test]
+    fn a_disabled_or_locked_owner_is_not_an_active_owner() {
+        with_temp_home(|| {
+            owner_login("live");
+            owner_login("off");
+            connect_users::set_disabled("off", true).expect("disable");
+            assert_last_owner(&handle_remove(connect_users::Role::Owner, br#"{"username":"live"}"#), "a disabled Owner doesn't count");
+
+            owner_login("locked");
+            for _ in 0..connect_users::LOCKOUT_THRESHOLD {
+                let _ = connect_users::check_and_record("locked", "wrong-password");
+            }
+            assert!(connect_users::is_locked("locked"), "rig: locked out");
+            assert_last_owner(
+                &handle_set_role(connect_users::Role::Owner, false, br#"{"username":"live","role":"member"}"#),
+                "a locked-out Owner doesn't count",
+            );
+            // Removing the disabled Owner takes no active Owner away.
+            let r = handle_remove(connect_users::Role::Owner, br#"{"username":"off"}"#);
+            assert_eq!(r.status, "200 OK", "{}", r.body);
+            connect_users::clear_lockout("locked").expect("unlock");
+            let r = handle_set_role(connect_users::Role::Owner, false, br#"{"username":"live","role":"member"}"#);
+            assert_eq!(r.status, "200 OK", "the unlocked Owner counts again: {}", r.body);
         });
     }
 

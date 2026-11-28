@@ -18,7 +18,9 @@
 // login, and the only Owner login can't be demoted by itself. The daemon
 // checks roles too (remove, reset password and roles are Owner-only;
 // an Admin adds people, turns sign-in on and off, and moves people between
-// Member and Voice & Chat only).
+// Member and Voice & Chat only). 0.46.19: the daemon itself refuses to
+// remove, demote or turn off the last active Owner login, for any caller
+// (`409 last_owner`); the row shows its hint.
 
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import {
@@ -135,8 +137,19 @@ type RowChange = 'role' | 'sign-in on' | 'sign-in off' | 'clone' | 'remove'
 
 /** A failed row change in the page's words. A refusal the page knows
  *  (an Admin asking for a role change only an Owner makes) is said
- *  plainly, with no server text; anything else keeps the server's reason. */
+ *  plainly, with no server text; anything else keeps the server's reason.
+ *  The server's last-Owner refusal (`last_owner`, from any app or script)
+ *  is a next step, not a retry: its hint is what to do. */
 function rowFail(change: RowChange, username: string, code: string | null, detail: string): RowFail {
+  if (code === 'last_owner') {
+    const what =
+      change === 'role'
+        ? `Couldn’t change ${username}’s role.`
+        : change === 'remove'
+          ? `Couldn’t remove ${username}.`
+          : `Couldn’t turn off sign-in for ${username}.`
+    return { what, next: detail, detail: null }
+  }
   if (change === 'role') {
     return code === 'role_change_not_allowed'
       ? { what: `Couldn’t change ${username}’s role.`, next: 'Only an Owner can make this change. Ask an Owner of this server.', detail: null }

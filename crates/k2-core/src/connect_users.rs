@@ -1118,14 +1118,70 @@ fn add_user_inner(
     Ok(())
 }
 
-/// Remove an account and revoke any live sessions for it.
+/// The refusal code when a change would leave the server with no active
+/// Owner login ([`would_leave_no_owner`]). The routes answer it as
+/// `409 {"error":"last_owner","message":LAST_OWNER_HINT}`.
+pub const LAST_OWNER: &str = "last_owner";
+
+/// What a person reads with [`LAST_OWNER`].
+pub const LAST_OWNER_HINT: &str = "This is the server's last Owner. Make someone else an Owner first.";
+
+/// The `Err` text of a [`LAST_OWNER`] refusal from the store writes below.
+fn last_owner_err() -> String {
+    format!("{LAST_OWNER}: {LAST_OWNER_HINT}")
+}
+
+/// Whether an `Err` from [`remove_user_keeping_an_owner`],
+/// [`set_disabled_keeping_an_owner`] or [`set_role_checked`] is the
+/// last-Owner refusal.
+pub fn is_last_owner_err(e: &str) -> bool {
+    e.starts_with(LAST_OWNER) && e[LAST_OWNER.len()..].starts_with(':')
+}
+
+/// The last-Owner rule: true when `username` is an enabled Owner login and
+/// no OTHER Owner login is active (enabled and not locked out), so removing,
+/// demoting or disabling it would leave nobody who can sign in as an Owner.
+/// Read inside the store write, under the store lock, so two concurrent
+/// changes can't both see the other Owner and both pass. The owner token
+/// never counts: it is this machine's credential, not a person, and on a
+/// hosted server nobody may hold it.
+fn would_leave_no_owner(store: &Store, username: &str) -> bool {
+    let Some(target) = store.users.iter().find(|u| u.username == username) else {
+        return false;
+    };
+    if target.role != Role::Owner || target.disabled {
+        return false;
+    }
+    !store
+        .users
+        .iter()
+        .any(|u| u.username != username && u.role == Role::Owner && !u.disabled && !is_locked(&u.username))
+}
+
+/// Remove an account and revoke any live sessions for it. No last-Owner
+/// rule: the routes use [`remove_user_keeping_an_owner`]; this one is for
+/// taking back a login this server just made (the first-owner claim's
+/// undo) and for tests.
 pub fn remove_user(username: &str) -> Result<(), String> {
+    remove_user_with(username, false)
+}
+
+/// [`remove_user`], refused with [`LAST_OWNER`] when `username` is the last
+/// active Owner login (`POST /cli/users/remove`).
+pub fn remove_user_keeping_an_owner(username: &str) -> Result<(), String> {
+    remove_user_with(username, true)
+}
+
+fn remove_user_with(username: &str, keep_an_owner: bool) -> Result<(), String> {
     let username = normalize_username(username)?;
     let mut gone_id = String::new();
     update_store(|store| {
         let Some(pos) = store.users.iter().position(|u| u.username == username) else {
             return Err(format!("user '{username}' not found"));
         };
+        if keep_an_owner && would_leave_no_owner(store, &username) {
+            return Err(last_owner_err());
+        }
         let gone = store.users.remove(pos);
         gone_id = gone.id.clone();
         // K7: the removed person's id is never handed out again.
@@ -1199,10 +1255,25 @@ pub fn set_password(username: &str, password: &str) -> Result<(), String> {
 
 /// Enable/disable an account. Disabling revokes live sessions so a
 /// disabled user is immediately locked out, not just blocked at next
-/// login.
+/// login. No last-Owner rule (tests and internal setup); the route uses
+/// [`set_disabled_keeping_an_owner`].
 pub fn set_disabled(username: &str, disabled: bool) -> Result<(), String> {
+    set_disabled_with(username, disabled, false)
+}
+
+/// [`set_disabled`], refused with [`LAST_OWNER`] when it would turn off the
+/// last active Owner login (`POST /cli/users/set-disabled`). Turning
+/// sign-in on is never refused.
+pub fn set_disabled_keeping_an_owner(username: &str, disabled: bool) -> Result<(), String> {
+    set_disabled_with(username, disabled, true)
+}
+
+fn set_disabled_with(username: &str, disabled: bool, keep_an_owner: bool) -> Result<(), String> {
     let username = normalize_username(username)?;
     update_store(|store| {
+        if keep_an_owner && disabled && would_leave_no_owner(store, &username) {
+            return Err(last_owner_err());
+        }
         let user = store
             .users
             .iter_mut()
@@ -1418,10 +1489,13 @@ pub fn set_role_from(username: &str, role: Role) -> Result<Role, String> {
 /// [`set_role_from`] with the actor's permission ([`can_set_role`]) checked
 /// against the role read INSIDE the same store write (security review L9):
 /// a concurrent change can't slip a role past the rule. `Err` text starts
-/// `role_change_not_allowed` when the rule refuses.
+/// `role_change_not_allowed` when the rule refuses, and is [`LAST_OWNER`]
+/// ([`is_last_owner_err`]) when it would demote the last active Owner
+/// login, checked in the same write.
 pub fn set_role_checked(actor: Role, username: &str, role: Role) -> Result<Role, String> {
     let username = normalize_username(username)?;
     let before = update_store(|store| {
+        let last_owner = role != Role::Owner && would_leave_no_owner(store, &username);
         let user = store
             .users
             .iter_mut()
@@ -1430,6 +1504,9 @@ pub fn set_role_checked(actor: Role, username: &str, role: Role) -> Result<Role,
         let before = user.role;
         if !can_set_role(actor, before, role) {
             return Err("role_change_not_allowed: an Admin moves people only between Member and Voice & Chat only".to_string());
+        }
+        if last_owner {
+            return Err(last_owner_err());
         }
         user.role = role;
         if !role_change_is_live(before, role) {

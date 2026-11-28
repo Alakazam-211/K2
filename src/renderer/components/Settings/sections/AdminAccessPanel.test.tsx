@@ -18,7 +18,11 @@ const cli = vi.hoisted(() => ({
   roleError: null as string | null,
   roleCode: 'role_change_not_allowed' as string,
   removeError: null as string | null,
+  // The server's last-Owner refusal on remove, set-role and set-disabled.
+  lastOwner: false,
 }))
+
+const LAST_OWNER = { error: 'last_owner', message: "This is the server's last Owner. Make someone else an Owner first." }
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async () => null) }))
 vi.mock('@tauri-apps/api/event', () => ({
@@ -63,6 +67,7 @@ beforeEach(() => {
   cli.roleError = null
   cli.roleCode = 'role_change_not_allowed'
   cli.removeError = null
+  cli.lastOwner = false
   cli.fetches = []
   vi.stubGlobal(
     'fetch',
@@ -78,6 +83,7 @@ beforeEach(() => {
       }
       if (path === '/cli/users/policy') return json(POLICY)
       if (path === '/cli/tunnel/config') return json({ publicUrl: 'https://alex.k2.dev' })
+      if (cli.lastOwner && ['/cli/users/set-role', '/cli/users/remove', '/cli/users/set-disabled'].includes(path)) return json(LAST_OWNER, 409)
       if (path === '/cli/users/set-role') {
         if (cli.roleError) return json({ error: cli.roleCode, message: cli.roleError }, 403)
         const row = (cli.users ?? []).find((u) => u.username === body?.username)
@@ -179,6 +185,31 @@ describe('Admin Access: lock-out guard', () => {
     const row = await screen.findByTestId('person-row-alex')
     expect(row.textContent).toContain('The only Owner. Make someone else an Owner first.')
     expect((screen.getByRole('button', { name: 'Role for alex' }) as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('the server’s last-Owner refusal shows its hint on the row, for role, sign-in and remove', async () => {
+    // The owner token: the page lets it try; the server refuses.
+    cli.lastOwner = true
+    render(<AdminAccessPanel />)
+    await screen.findByTestId('person-row-alex')
+    const alert = (): string => screen.getByTestId('person-row-alex').querySelector('[role="alert"]')?.textContent ?? ''
+    const hint = "This is the server's last Owner. Make someone else an Owner first."
+    act(() => void fireEvent.click(screen.getByRole('button', { name: 'Role for alex' })))
+    act(() => void fireEvent.click(screen.getByTestId('setting-dropdown-menu').querySelector('button[data-value="admin"]') as HTMLElement))
+    await waitFor(() => expect(alert()).toBe(`Couldn’t change alex’s role. ${hint}`))
+    expect(screen.getByRole('button', { name: 'Role for alex' }).textContent).toContain('Owner')
+
+    menu('alex')
+    act(() => void fireEvent.click(item(/Turn off sign-in/)))
+    await waitFor(() => expect(alert()).toBe(`Couldn’t turn off sign-in for alex. ${hint}`))
+    expect(screen.getByTestId('person-row-alex').textContent).not.toContain('Sign-in off')
+
+    menu('alex')
+    act(() => void fireEvent.click(item(/Remove from this server/)))
+    await screen.findByTestId('remove-confirm-dialog')
+    act(() => void fireEvent.click(screen.getByRole('button', { name: 'Remove' })))
+    await waitFor(() => expect(alert()).toBe(`Couldn’t remove alex. ${hint}`))
+    expect(screen.queryByTestId('admin-notice')).toBeNull()
   })
 })
 

@@ -2190,3 +2190,84 @@ fn push_send_recheck_skips_a_phone_whose_login_is_gone() {
         assert!(push_ids().contains(&"phone-chk-gone".to_string()), "the re-check never deletes; the sweep does");
     });
 }
+
+// ── Last-Owner rule (would_leave_no_owner): the store writes the routes use
+// refuse to remove, demote or disable the last active Owner login.
+
+fn owner(name: &str) {
+    add_user(name, "password1").expect("add");
+    set_role(name, Role::Owner).expect("owner");
+}
+
+#[test]
+fn the_guarded_writes_refuse_the_last_owner_and_the_raw_ones_do_not() {
+    with_temp_home(|| {
+        owner("lone");
+        let e = remove_user_keeping_an_owner("lone").expect_err("remove");
+        assert!(is_last_owner_err(&e), "{e}");
+        let e = set_disabled_keeping_an_owner("lone", true).expect_err("disable");
+        assert!(is_last_owner_err(&e), "{e}");
+        let e = set_role_checked(Role::Owner, "lone", Role::Admin).expect_err("demote");
+        assert!(is_last_owner_err(&e), "{e}");
+        assert_eq!(role_for_user("lone"), Some(Role::Owner));
+        assert!(!is_last_owner_err("role_change_not_allowed: x"));
+        assert!(!is_last_owner_err("last_ownerx: y"));
+        // An Admin demoting an Owner is the role rule's refusal, not this one.
+        let e = set_role_checked(Role::Admin, "lone", Role::Member).expect_err("admin");
+        assert!(e.starts_with("role_change_not_allowed"), "{e}");
+        // A Member target is never the last Owner.
+        add_user("plain", "password1").expect("add");
+        remove_user_keeping_an_owner("plain").expect("remove a member");
+        // The raw write (the first-owner claim's undo) has no rule.
+        remove_user("lone").expect("raw remove");
+    });
+}
+
+/// Two Owners demote each other at once: the rule is read inside each
+/// store write, under the store lock, so exactly one wins and one Owner
+/// stays. Without the rule (or with it read outside the write) both pass.
+#[test]
+fn two_concurrent_demotions_leave_one_owner() {
+    with_temp_home(|| {
+        for round in 0..8 {
+            let (a, b) = (format!("racea{round}"), format!("raceb{round}"));
+            owner(&a);
+            owner(&b);
+            let gate = std::sync::Arc::new(std::sync::Barrier::new(2));
+            let run = |name: String| {
+                let gate = gate.clone();
+                std::thread::spawn(move || {
+                    gate.wait();
+                    set_role_checked(Role::Owner, &name, Role::Member)
+                })
+            };
+            let (ta, tb) = (run(a.clone()), run(b.clone()));
+            let results = [ta.join().expect("thread a"), tb.join().expect("thread b")];
+            let won = results.iter().filter(|r| r.is_ok()).count();
+            let refused = results.iter().filter(|r| matches!(r, Err(e) if is_last_owner_err(e))).count();
+            assert_eq!((won, refused), (1, 1), "round {round}: {results:?}");
+            let owners = [&a, &b].iter().filter(|n| role_for_user(n) == Some(Role::Owner)).count();
+            assert_eq!(owners, 1, "round {round}: one Owner stays");
+            // Clear the round: the Owner left goes with the raw write.
+            remove_user(&a).expect("clear a");
+            remove_user(&b).expect("clear b");
+        }
+        // Remove and disable race the same way.
+        owner("rema");
+        owner("remb");
+        let gate = std::sync::Arc::new(std::sync::Barrier::new(2));
+        let g2 = gate.clone();
+        let t1 = std::thread::spawn(move || {
+            g2.wait();
+            remove_user_keeping_an_owner("rema")
+        });
+        let g3 = gate.clone();
+        let t2 = std::thread::spawn(move || {
+            g3.wait();
+            set_disabled_keeping_an_owner("remb", true)
+        });
+        let results = [t1.join().expect("t1"), t2.join().expect("t2")];
+        assert_eq!(results.iter().filter(|r| r.is_ok()).count(), 1, "{results:?}");
+        assert_eq!(results.iter().filter(|r| matches!(r, Err(e) if is_last_owner_err(e))).count(), 1, "{results:?}");
+    });
+}

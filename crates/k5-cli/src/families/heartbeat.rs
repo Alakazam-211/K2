@@ -33,6 +33,7 @@
 //! name that is not UTF-8 and so nowhere) is the binary's line naming the
 //! editor and why, exit 127 or 126 as bash's.
 
+pub mod checks;
 pub mod py;
 pub mod read;
 pub mod spec;
@@ -162,6 +163,13 @@ pub enum Form {
         /// `--workspace` as sent, and whether it named a folder.
         ws: Option<(String, bool)>,
     },
+    /// A wake-when write or `signal check` ([`checks`]): POST `params` to
+    /// `endpoint`, print the daemon's lines (or its JSON).
+    When {
+        endpoint: &'static str,
+        params: String,
+        json: bool,
+    },
     Wakeup {
         name: String,
         mode: Wake,
@@ -257,12 +265,13 @@ pub fn parse(rest: &[&str], resolve: &dyn Fn(&str) -> Option<String>) -> Option<
             let more = tail.get(1..).unwrap_or_default();
             match tail.first().copied().unwrap_or("") {
                 "fire" => fire(more),
+                "check" => checks::check(more),
                 "wakeup" => wakeup(more),
                 "wake" => Some(Form::Wake(None)),
                 other => usage2(
                     format!("Unknown 'heartbeat signal' subcommand: {other}"),
                     format!(
-                        "Verbs: fire <n>, wakeup <n> [--path-only|--edit], wake. See '{} help heartbeat'.",
+                        "Verbs: fire <n>, check <n> [--dry-run], wakeup <n> [--path-only|--edit], wake. See '{} help heartbeat'.",
                         cli_name!()
                     ),
                 ),
@@ -715,7 +724,10 @@ fn made(words: &[String]) -> Option<Result<(String, String), Form>> {
 
 /// `cmd_heartbeat_add`.
 fn add(args: &[&str]) -> Option<Form> {
-    let mut f = match flags(args, false)? {
+    if checks::wants(false, args) {
+        return checks::write(false, args);
+    }
+    let mut f = match flags(args, true)? {
         Ok(f) => f,
         Err(stop) => return Some(stop),
     };
@@ -754,6 +766,9 @@ fn blank(text: &str) -> bool {
 
 /// `cmd_heartbeat_edit`.
 fn edit(args: &[&str]) -> Option<Form> {
+    if checks::wants(true, args) {
+        return checks::write(true, args);
+    }
     let mut f = match flags(args, true)? {
         Ok(f) => f,
         Err(stop) => return Some(stop),
@@ -1305,6 +1320,7 @@ impl Hb {
                 };
                 Self::shown(&p, read::show(&text(&p.body), &w))
             }
+            Form::When { endpoint, params, json } => self.when(endpoint, &params, json),
             Form::Wakeup { name, mode } => self.wakeup(&name, mode, pwd),
             Form::Status { name, limit } => {
                 let p = self.get_piped(LIST, &[]);
@@ -1483,6 +1499,27 @@ impl Hb {
         if !lines.is_empty() {
             let _ = out::write_flushed(&mut std::io::stderr().lock(), lines.as_bytes());
         }
+    }
+
+    /// `_hbw_send`: the write, `_hb_print_err` on an error, else the JSON
+    /// (`--json`) or the daemon's lines.
+    fn when(&mut self, endpoint: &str, params: &str, json: bool) -> Exit {
+        let resp = match self.held(endpoint, true, &[params.to_string()], false) {
+            Ok(b) => text(&b),
+            Err(exit) => return exit,
+        };
+        if let Ok(crate::out::json::Value::Object(pairs)) = &crate::out::json::parse(&resp) {
+            if super::get(pairs, "error").is_some() {
+                return super::remind::print_err(&resp).print();
+            }
+        }
+        if json {
+            return match out::write_flushed(&mut std::io::stdout().lock(), format!("{resp}\n").as_bytes()) {
+                Ok(()) => Exit::Ok,
+                Err(e) => out::after_stdout_error(&e),
+            };
+        }
+        checks::text(&resp).print()
     }
 
     /// `cmd_heartbeat_edit` after its flags.

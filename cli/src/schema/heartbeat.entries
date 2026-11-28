@@ -33,16 +33,26 @@
         {"name": "--instructions-file", "arg": "path", "description": "With add/edit: read the WAKEUP.md content from a file."},
         {"name": "--archived", "arg": null, "description": "With list: show archived heartbeats instead of active."},
         {"name": "--json", "arg": null, "description": "With list (and list --archived): dump the raw JSON array, no table."},
-        {"name": "--purge", "arg": null, "description": "With remove: hard-delete row + folder (default is soft-archive)."}
+        {"name": "--purge", "arg": null, "description": "With remove: hard-delete row + folder (default is soft-archive). A wake-when heartbeat's check job, logs and grants go too."},
+        {"name": "--when", "arg": "command", "description": "With add/edit: a wake-when heartbeat (no clock). K2 runs the command (sh -c) as a job, <name>.when, every --check-every and wakes the agent only when it exits 0 and prints something (the output is in the wake); exit 1 or no output = nothing new; any other exit or the time limit = failed (after --fail-after in a row, one wake with the error). A clock spec with it is a usage error (exit 2). add takes the name first: add <name> --when '...'."},
+        {"name": "--when-file", "arg": "script", "description": "With add/edit: the check as an executable script inside the workspace (run from the workspace, or --cwd). The only form on Windows."},
+        {"name": "--check-every", "arg": "duration", "description": "With --when: how often the check runs (default 15m, 1m to 31d)."},
+        {"name": "--check-cron", "arg": "cron", "description": "With --when: the check's 5-field cron instead of --check-every."},
+        {"name": "--cooldown", "arg": "duration", "description": "With --when: at most one wake per window (default 10m, 0 = none, at most 7d); finds in between are kept and arrive together."},
+        {"name": "--timeout", "arg": "duration", "description": "With --when: the check's time limit (default 1m, at most 10m)."},
+        {"name": "--fail-after", "arg": "N", "description": "With --when: failed checks in a row before the agent is woken with the error (default 3, 1-20)."},
+        {"name": "--cwd", "arg": "dir", "description": "With --when: a folder inside the workspace the check runs in."}
       ]
     },
     {
       "name": "heartbeat signal",
-      "usage": "k2 heartbeat signal <fire|wakeup|wake> [<name>]",
-      "description": "One-shot triggers: 'fire <n>' runs a heartbeat now (skips the schedule window; a DISABLED heartbeat is refused unless --force); 'wakeup <n>' prints its WAKEUP.md (--path-only for the path, --edit to open your editor); 'wake' auto-wakes the manager, no name needed.",
+      "usage": "k2 heartbeat signal <fire|check|wakeup|wake> [<name>]",
+      "description": "One-shot triggers: 'fire <n>' runs a heartbeat now (skips the schedule window; a DISABLED heartbeat is refused unless --force); 'check <n>' runs a wake-when heartbeat's check now and prints what it found (exit 1 when the check failed); 'wakeup <n>' prints its WAKEUP.md (--path-only for the path, --edit to open your editor); 'wake' auto-wakes the manager, no name needed.",
       "args": [{"name": "subcommand", "required": true}, {"name": "name", "required": false}],
       "flags": [
         {"name": "--force", "arg": null, "description": "With fire: fire even if the heartbeat is disabled."},
+        {"name": "--dry-run", "arg": null, "description": "With check: run the check and print what it found, waking nobody (cooldown and failure count stay as they were)."},
+        {"name": "--json", "arg": null, "description": "With check: the daemon's answer as JSON."},
         {"name": "--path-only", "arg": null, "description": "With wakeup: print the absolute WAKEUP.md path only."},
         {"name": "--edit", "arg": null, "description": "With wakeup: open the WAKEUP.md in your editor."}
       ]

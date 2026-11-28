@@ -435,6 +435,9 @@ pub const FORMERLY_GET_WRITES: &[&str] = &[
     "/cli/heartbeat/active-projects",
     "/cli/heartbeat/add",
     "/cli/heartbeat/archive",
+    // 0.46.19: new, never a GET; listed for the same query-param POST shape
+    // so the per-cell socket admits it like its heartbeat siblings.
+    "/cli/heartbeat/check",
     "/cli/heartbeat/edit",
     "/cli/heartbeat/enable",
     "/cli/heartbeat/fire",

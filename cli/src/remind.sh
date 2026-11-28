@@ -284,8 +284,17 @@ cmd_heartbeat_add() {
     # then separately edit a file — and `signal wakeup --edit` opens
     # $EDITOR, which is useless headless. A schedule could therefore
     # fire with no defined job.
+    # 0.46.19: --when / --when-file make a wake-when heartbeat (no clock).
+    if _hbw_wants add "$@"; then
+        _hbw_write add "$@"
+        return $?
+    fi
     local name="" instructions="" instructions_file="" tz="" have_tz=0
     local spec_args=()
+    # 0.46.19: `add <name> …` as well as `add --name <name> …`.
+    if [[ $# -gt 0 && "$1" != --* ]]; then
+        name="$1"; shift
+    fi
     while [[ $# -gt 0 ]]; do
         case "$1" in
             --name) _need_value "$@"; name="$2"; shift 2 ;;
@@ -521,6 +530,10 @@ try:
         elif spec.get('start') or spec.get('end'):
             sched_parts.append(f\"{spec.get('start', '00:00')}-{spec.get('end', '23:59')}\")
         sched = ' '.join(sched_parts) or '-'
+        # 0.46.19: a wake-when heartbeat's Schedule is its check's.
+        w = r.get('when')
+        if isinstance(w, dict) and w.get('schedule'):
+            sched = f\"check {w['schedule']}\"
         last = (r.get('lastFired') or 'never')[:19].replace('T', ' ')
         # A schedule K2 turned off reads auto-off, not a person's no.
         # 0.46.17: paused by the LLM usage limit (still on; resumes by itself).
@@ -563,6 +576,10 @@ try:
                     when = ' (off since ' + since + ')'
             print(f\"    auto-disabled by K2{when}: {why}\")
             print(f\"    it stays off until it is turned on: k2 heartbeat enable {r.get('name', '?')}\")
+        # 0.46.19: what its check is and does (the daemon's words).
+        if isinstance(w, dict) and isinstance(w.get('lines'), list):
+            for line in w['lines']:
+                print(line)
 except Exception as e:
     print(f'Error: {e}', file=sys.stderr); sys.exit(1)
 "
@@ -999,6 +1016,12 @@ except Exception as e:
 # same way add does. With ONLY instructions (no schedule flags) the
 # schedule-edit call is skipped entirely and just the file is rewritten.
 cmd_heartbeat_edit() {
+    # 0.46.19: a wake-when heartbeat's check flags (the daemon refuses them
+    # on a clock heartbeat).
+    if _hbw_wants edit "$@"; then
+        _hbw_write edit "$@"
+        return $?
+    fi
     local name="" instructions="" instructions_file="" have_instructions=0 have_spec=0
     local tz="" have_tz=0
     # Support both `edit <name>` and `edit --name <name>` to stay
@@ -1060,6 +1083,10 @@ except Exception as e:
     print(f'Error: {e}', file=sys.stderr); sys.exit(1)
 if not d.get('success'):
     err = d.get('error', 'unknown')
+    # 0.46.19: a refusal with a code (a clock spec on a wake-when heartbeat).
+    if isinstance(err, dict):
+        print(f\"Error: {err.get('hint') or err.get('code')}\", file=sys.stderr)
+        sys.exit(2 if err.get('code') == 'usage' else 1)
     if 'frequency' in str(err) and os.environ['FREQ'] == '' and os.environ['HAVE_INSTR'] != '1':
         print('Error: this daemon is older than heartbeat edit --tz. Update the host.', file=sys.stderr)
     elif 'frequency' in str(err) and os.environ['FREQ'] == '':
@@ -1165,6 +1192,11 @@ print(f'Created:        {created}')
 print(f'Spec:')
 for k, v in spec.items():
     print(f'  {k}: {v}')
+# 0.46.19: a wake-when heartbeat's check (the daemon's words).
+w = row.get('when')
+if isinstance(w, dict) and isinstance(w.get('showLines'), list):
+    for line in w['showLines']:
+        print(line)
 print('Instructions:')
 body = row.get('instructions') or ''
 if body.strip():

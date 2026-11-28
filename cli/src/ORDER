@@ -12,6 +12,7 @@ remote-logout.sh
 commands-core.sh
 heartbeat.sh
 remind.sh
+heartbeat-when.sh
 daemon.sh
 daemon-install.sh
 talk-and-workspace.sh

@@ -32,6 +32,7 @@ mod folder_trust_integration;
 mod git_tools_integration;
 mod grokbots_routes_integration;
 mod heartbeat_reminders_integration;
+mod heartbeat_when_integration;
 #[cfg(unix)]
 mod homes_sync_cell_integration;
 mod homes_sync_integration;

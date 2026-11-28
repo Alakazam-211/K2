@@ -163,7 +163,12 @@ fn list_rows(p: &mut Py, raw: &str) -> R<Exit> {
     p.out("-".repeat(141 + zw));
     for r in &rows {
         let spec = loads_value(&dget_or(r, "specJson", s("{}"))?)?;
-        let sched = schedule(&spec)?;
+        let mut sched = schedule(&spec)?;
+        // 0.46.19: a wake-when heartbeat's Schedule is its check's.
+        let when_v = dget_v(r, "when")?;
+        if matches!(when_v, Value::Object(_)) && py::truthy(&dget_v(&when_v, "schedule")?) {
+            sched = format!("check {}", py::str_of(&index(&when_v, "schedule")?));
+        }
         let last = stamp(&or(dget_v(r, "lastFired")?, s("never")))?;
         let en = if py::truthy(&dget_v(r, "enabled")?) {
             if py::truthy(&dget_v(r, "pausedUntil")?) {
@@ -245,8 +250,23 @@ fn list_rows(p: &mut Py, raw: &str) -> R<Exit> {
                 py::str_of(&dget_or(r, "name", s("?"))?)
             ));
         }
+        when_lines(p, &when_v, "lines")?;
     }
     Ok(Exit::Ok)
+}
+
+/// `if isinstance(w, dict) and isinstance(w.get(key), list): for line in
+/// w[key]: print(line)` (a wake-when heartbeat's lines, the daemon's words).
+fn when_lines(p: &mut Py, w: &Value, key: &str) -> R<()> {
+    if !matches!(w, Value::Object(_)) {
+        return Ok(());
+    }
+    if let Value::Array(lines) = dget_v(w, key)? {
+        for l in &lines {
+            p.out(py::str_of(l));
+        }
+    }
+    Ok(())
 }
 
 /// `cmd_heartbeat_list_archived`'s table.
@@ -599,6 +619,13 @@ pub fn edit(raw: &str, e: &Edited) -> Shown {
     let r = (|| -> R<Exit> {
         if !py::truthy(&dget_v(&d, "success")?) {
             let err = dget_or(&d, "error", s("unknown"))?;
+            // 0.46.19: a refusal with a code (a clock spec on a wake-when heartbeat).
+            if let Value::Object(_) = err {
+                let code = dget_v(&err, "code")?;
+                let hint = or(dget_v(&err, "hint")?, code.clone());
+                p.err(format!("Error: {}", py::str_of(&hint)));
+                return Ok(if is(&code, "usage") { Exit::Usage } else { Exit::Error });
+            }
             let text = py::str_of(&err);
             if text.contains("frequency") && e.freq.is_empty() && !e.instructions {
                 p.err("Error: this daemon is older than heartbeat edit --tz. Update the host.");
@@ -784,6 +811,7 @@ pub fn show(raw: &str, w: &Shows) -> Shown {
                 py::str_of(v)
             ));
         }
+        when_lines(&mut p, &dget_v(&row, "when")?, "showLines")?;
         p.out("Instructions:");
         let body = or(dget_v(&row, "instructions")?, s(""));
         if !stripped(&body)?.is_empty() {

@@ -192,6 +192,29 @@ fn people_only(w: &Who) -> Result<(), JobError> {
     }
 }
 
+/// A wake-when heartbeat's check job (prd-heartbeat-when-v1 §3.2) is
+/// changed through its heartbeat, never as a job: `show`, `logs`, `run`
+/// (check now) and `kill` work; edit, on/off, pause and removal are 409
+/// `paired_check`.
+fn refuse_paired(job: &Job) -> Result<(), JobError> {
+    let paired = {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        k2_core::heartbeats::checks::paired_heartbeat_for_job(&conn, &job.id).map_err(|e| err("db_error", 500, format!("job store: {e}")))?
+    };
+    match paired {
+        Some(p) => Err(err(
+            "paired_check",
+            409,
+            format!(
+                "{} is {}'s check. Change it with {CLI_NAME} heartbeat edit {} (disable, remove)",
+                job.name, p.heartbeat_name, p.heartbeat_name
+            ),
+        )),
+        None => Ok(()),
+    }
+}
+
 fn find(ws: &str, name: Option<&str>) -> Result<Job, JobError> {
     let name = name.map(str::trim).filter(|s| !s.is_empty()).ok_or_else(|| err("name_required", 400, "which job? give its name"))?;
     let db = k2_core::db::shared();
@@ -242,7 +265,7 @@ pub fn grant_label(c: &VaultCaller, consumer: &Consumer) -> String {
 }
 
 /// The job's vault grants (names only), for `show`.
-fn job_grants(job: &Job) -> Vec<Value> {
+pub(crate) fn job_grants(job: &Job) -> Vec<Value> {
     let Ok(v) = crate::vault::get() else { return vec![] };
     v.grants_to(&Consumer::job(&job.workspace_id, &job.id))
         .unwrap_or_default()
@@ -252,7 +275,7 @@ fn job_grants(job: &Job) -> Vec<Value> {
 }
 
 /// A removed job's grants go with it (as K2, not the caller).
-fn revoke_job_grants(job: &Job) -> usize {
+pub(crate) fn revoke_job_grants(job: &Job) -> usize {
     let Ok(v) = crate::vault::get() else { return 0 };
     let sys = Actor::System("jobs".into());
     let mut n = 0;
@@ -266,7 +289,7 @@ fn revoke_job_grants(job: &Job) -> usize {
 
 // ── views ───────────────────────────────────────────────────────────
 
-fn argv_line(argv: &[String]) -> String {
+pub(crate) fn argv_line(argv: &[String]) -> String {
     let parts: Vec<String> = argv
         .iter()
         .map(|a| {
@@ -593,6 +616,7 @@ fn dispatch(path: &str, c: &VaultCaller, body: &[u8], params: &HashMap<String, S
             let b = parse_body(body)?;
             let ws = workspace(&w, b.workspace.as_deref())?;
             let job = find(&ws, b.name.as_deref())?;
+            refuse_paired(&job)?;
             let timeout = match b.timeout.as_deref().filter(|s| !s.is_empty()) {
                 Some(t) => Some(store::parse_timeout(t)?),
                 None => None,
@@ -627,6 +651,7 @@ fn dispatch(path: &str, c: &VaultCaller, body: &[u8], params: &HashMap<String, S
             let b = parse_body(body)?;
             let ws = workspace(&w, b.workspace.as_deref())?;
             let job = find(&ws, b.name.as_deref())?;
+            refuse_paired(&job)?;
             let job = {
                 let conn = db.lock();
                 store::set_enabled(&conn, &job.id, path == ENABLE, w.stamp(), now)?
@@ -645,6 +670,7 @@ fn dispatch(path: &str, c: &VaultCaller, body: &[u8], params: &HashMap<String, S
             let b = parse_body(body)?;
             let ws = workspace(&w, b.workspace.as_deref())?;
             let job = find(&ws, b.name.as_deref())?;
+            refuse_paired(&job)?;
             let killed = crate::jobs::kill(&job.id, w.stamp());
             let logs = {
                 let conn = db.lock();
@@ -672,6 +698,7 @@ fn dispatch(path: &str, c: &VaultCaller, body: &[u8], params: &HashMap<String, S
             // `pause NAME` / `resume NAME` = disable / enable.
             let ws = workspace(&w, b.workspace.as_deref())?;
             let job = find(&ws, b.name.as_deref())?;
+            refuse_paired(&job)?;
             let job = {
                 let conn = db.lock();
                 store::set_enabled(&conn, &job.id, path == RESUME, w.stamp(), now)?
@@ -685,7 +712,7 @@ fn dispatch(path: &str, c: &VaultCaller, body: &[u8], params: &HashMap<String, S
 
 /// A `--cwd` must be a folder inside the workspace now (checked again at
 /// every run).
-fn check_cwd(ws: &str, cwd: &str) -> Result<(), JobError> {
+pub(crate) fn check_cwd(ws: &str, cwd: &str) -> Result<(), JobError> {
     let root = crate::vault::workspace_path(ws).ok_or_else(|| err("workspace_missing", 409, "the workspace folder isn't there"))?;
     super::runner::run_dir(std::path::Path::new(&root), cwd).map(|_| ())
 }

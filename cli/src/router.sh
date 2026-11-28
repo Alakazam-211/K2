@@ -461,11 +461,12 @@ case "${1:-help}" in
                 shift 2
                 case "${1:-}" in
                     fire)   shift; cmd_heartbeat_fire "$@" ;;
+                    check)  shift; cmd_heartbeat_check "$@" ;;
                     wakeup) shift; cmd_heartbeat_wakeup "$@" ;;
                     wake)   shift; cmd_heartbeat_wake "$@" ;;
                     *)
                         echo "Unknown 'heartbeat signal' subcommand: ${1:-}" >&2
-                        echo "Verbs: fire <n>, wakeup <n> [--path-only|--edit], wake. See 'k2 help heartbeat'." >&2
+                        echo "Verbs: fire <n>, check <n> [--dry-run], wakeup <n> [--path-only|--edit], wake. See 'k2 help heartbeat'." >&2
                         exit 2
                         ;;
                 esac

@@ -150,6 +150,8 @@ pub mod heartbeat_other;
 // 0.46.17: a heartbeat turned off, or paused on the LLM usage limit, says so.
 pub mod heartbeat_turned_off;
 pub mod heartbeat_routes;
+// 0.46.19: wake-when heartbeats, a heartbeat plus its check job (prd-heartbeat-when-v1).
+pub mod heartbeat_when;
 // `k2 job`: daemon-run scheduled jobs (prd-vault-gaps-v1 item 5).
 pub mod jobs;
 pub mod hire_routes;

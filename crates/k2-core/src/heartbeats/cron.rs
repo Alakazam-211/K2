@@ -251,6 +251,12 @@ pub fn evaluate_with_now(hb: &AgentHeartbeat, now: DateTime<Local>) -> DueStatus
     if hb.frequency == "once" {
         return evaluate_once(hb, now);
     }
+    // A wake-when heartbeat has no clock (prd-heartbeat-when-v1 §4.4): its
+    // check job decides. Never due here, so the tick never fires it and OS
+    // wake planning ignores it.
+    if hb.frequency == super::checks::FREQUENCY {
+        return DueStatus::NotYet { next: None };
+    }
     let window = match FiringWindow::parse(&spec, hb.tz.as_deref()) {
         Ok(w) => w,
         Err(reason) => return DueStatus::Invalid { reason },

@@ -219,6 +219,38 @@ fn launch_mail_digest(
     out
 }
 
+thread_local! {
+    /// prd-heartbeat-when-v1 §4.4: what a wake-when heartbeat's check found,
+    /// handed to [`row_delivery`] on the launching thread (as the mail
+    /// digest hands its prompt over).
+    static WHEN_FOUND: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
+/// A wake-when heartbeat's wake: its WAKEUP.md, then `found` (the check's
+/// block), on the agent's one-at-a-time lane. The normal fire paths do the
+/// rest (target, policy, the `fired` row with `mode = 'when'`, which the
+/// wake budget counts).
+pub fn launch_when(project_path: &str, project_id: &str, name: &str, found: &str) -> serde_json::Value {
+    WHEN_FOUND.with(|c| *c.borrow_mut() = Some(found.to_string()));
+    let out = crate::agent_wake::with_agent(project_id, || smart_launch_inner(project_path, name, None, LeaseCheck::Manual));
+    WHEN_FOUND.with(|c| c.borrow_mut().take());
+    out
+}
+
+/// The wake-when delivery: the WAKEUP.md body, then the found block. The
+/// whole thing is pasted while it fits the inline limit; past it the body
+/// goes as the usual pointer to the file, and the found block (at most
+/// 3 KiB) still follows it, so a pointer never hides what was found.
+fn when_delivery(wakeup_abs: &Path, name: &str, found: &str) -> Option<wake::WakeDelivery> {
+    let body = wake::compose_wake_prompt_from_path(wakeup_abs)?;
+    let body_bytes = body.len();
+    if body_bytes + 2 + found.len() <= wake::WAKE_PROMPT_INLINE_MAX_BYTES {
+        return Some(wake::WakeDelivery { prompt: format!("{body}\n\n{found}"), mode: wake::WakePromptMode::Inline, body_bytes });
+    }
+    let pointer = wake::wake_pointer_prompt(wakeup_abs, name, body_bytes);
+    Some(wake::WakeDelivery { prompt: format!("{pointer}\n\n{found}"), mode: wake::WakePromptMode::Pointer, body_bytes })
+}
+
 fn smart_launch_inner(
     project_path: &str,
     name: &str,
@@ -1800,6 +1832,9 @@ fn row_delivery(hb: &AgentHeartbeat, wakeup_abs: &Path) -> Option<wake::WakeDeli
         let prompt = crate::mail::watch::digest::prepared_prompt()?;
         let body_bytes = prompt.len();
         return Some(wake::WakeDelivery { prompt, mode: wake::WakePromptMode::Inline, body_bytes });
+    }
+    if let Some(found) = WHEN_FOUND.with(|c| c.borrow().clone()) {
+        return when_delivery(wakeup_abs, &hb.name, &found);
     }
     wake::compose_wake_delivery_from_path(wakeup_abs, &hb.name)
 }

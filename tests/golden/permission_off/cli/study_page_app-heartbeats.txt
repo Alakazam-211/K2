@@ -112,6 +112,16 @@ WAIT REASONS (waitReason → meaning → reference copy)
                            "overdue 6m: <gate>"
   no_ticks                 The daemon's scheduler hasn't ticked for 180 s; waitSince = last tick.
                            "waiting: scheduler not ticking (8h)"
+  waiting_for_check        A wake-when heartbeat (frequency "when"): no clock; its
+                           check runs as a job and nextFireAt is the next check.
+                           "waits for its check to find something"
+  check_cooldown           Its check found something; it goes to the agent when the
+                           cooldown ends (nextFireAt).
+                           "found something: it goes to the agent after the cooldown"
+  check_failing            Its check failed fail-after times in a row; waitDetail says how.
+                           "its check keeps failing"
+  checks_paused            Every job is paused, so its check doesn't run.
+                           "all jobs are paused, so the check isn't running"
 
 EXAMPLE
   09:58:30, nextFireAt 10:00:00Z, scheduled → "in 1m 30s". At 10:01 →

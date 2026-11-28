@@ -121,7 +121,10 @@ fn start_inner(job: &Job, trigger: &str, started_by: &str, slot: Option<DateTime
             return Err(e);
         }
     }
-    match spawn(job, &live, &log_path) {
+    // A wake-when heartbeat's check (prd-heartbeat-when-v1 §4.4): its env
+    // and stdout tee. `None` for a plain job.
+    let check = crate::heartbeat_when::run::begin(job, &run_id, trigger);
+    match spawn(job, &live, &log_path, check.as_ref()) {
         Ok(started) => {
             let pid = started.child.id() as i64;
             {
@@ -293,7 +296,12 @@ fn job_env(job: &Job, root: &Path, run_id: &str, passport: &str) -> HashMap<Stri
 }
 
 #[allow(clippy::type_complexity)]
-fn spawn(job: &Job, live: &Arc<Live>, log_path: &Path) -> Result<Started, (JobError, Option<crate::vault::spawn::Materialized>)> {
+fn spawn(
+    job: &Job,
+    live: &Arc<Live>,
+    log_path: &Path,
+    check: Option<&crate::heartbeat_when::run::CheckRun>,
+) -> Result<Started, (JobError, Option<crate::vault::spawn::Materialized>)> {
     let root = crate::vault::workspace_path(&job.workspace_id)
         .ok_or_else(|| (JobError::new("workspace_missing", 409, "the job's workspace is gone"), None))?;
     let cwd = run_dir(Path::new(&root), &job.cwd).map_err(|e| (e, None))?;
@@ -305,6 +313,9 @@ fn spawn(job: &Job, live: &Arc<Live>, log_path: &Path) -> Result<Started, (JobEr
         .map_err(|e| (JobError::new("log_failed", 500, format!("log file: {}", e.kind())), None))?;
     let passport = crate::session_token::mint_job_passport(&live.session_id, &job.workspace_id, &job.name);
     let mut env = job_env(job, &root, &live.run_id, &passport);
+    if let Some(c) = check {
+        c.add_env(&mut env, &root);
+    }
     let mat = crate::vault::spawn::materialize_job(&mut env, &job.workspace_id, &job.id, &job.name, &live.session_id);
     let sink = Arc::new(Mutex::new(Sink { file, written: 0, total: 0, capped: false }));
     if !mat.skipped.is_empty() {
@@ -377,13 +388,16 @@ fn spawn(job: &Job, live: &Arc<Live>, log_path: &Path) -> Result<Started, (JobEr
     }
     let redactor = crate::vault::redactor();
     let mut readers = vec![];
-    for pipe in [child.stdout.take().map(|p| Box::new(p) as Box<dyn Read + Send>), child.stderr.take().map(|p| Box::new(p) as Box<dyn Read + Send>)]
-        .into_iter()
-        .flatten()
-    {
+    // A check's stdout (never its stderr) is also its finding.
+    let tee = check.map(|c| c.tee.clone());
+    for (pipe, tee) in [
+        (child.stdout.take().map(|p| Box::new(p) as Box<dyn Read + Send>), tee),
+        (child.stderr.take().map(|p| Box::new(p) as Box<dyn Read + Send>), None),
+    ] {
+        let Some(pipe) = pipe else { continue };
         let sink = sink.clone();
         let redactor = redactor.clone();
-        readers.push(std::thread::spawn(move || pump(pipe, &redactor, &sink)));
+        readers.push(std::thread::spawn(move || pump(pipe, &redactor, &sink, tee.as_deref())));
     }
     Ok(Started { child, group, sink, readers, materialized: mat })
 }
@@ -434,7 +448,12 @@ impl Sink {
 
 /// Copy one pipe into the log through the vault redactor (a value split
 /// across reads is still caught: `StreamRedactor` holds back a tail).
-fn pump(mut pipe: Box<dyn Read + Send>, redactor: &k2_vault::redact::Redactor, sink: &Mutex<Sink>) {
+fn pump(
+    mut pipe: Box<dyn Read + Send>,
+    redactor: &k2_vault::redact::Redactor,
+    sink: &Mutex<Sink>,
+    tee: Option<&Mutex<crate::heartbeat_when::run::Tee>>,
+) {
     let mut stream = redactor.stream();
     let mut buf = [0u8; 8192];
     loop {
@@ -442,6 +461,9 @@ fn pump(mut pipe: Box<dyn Read + Send>, redactor: &k2_vault::redact::Redactor, s
             Ok(0) => break,
             Ok(n) => {
                 let out = stream.push(&buf[..n]);
+                if let Some(t) = tee {
+                    t.lock().push(&out);
+                }
                 sink.lock().push(&out, n);
             }
             Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
@@ -449,6 +471,9 @@ fn pump(mut pipe: Box<dyn Read + Send>, redactor: &k2_vault::redact::Redactor, s
         }
     }
     let tail = stream.finish();
+    if let Some(t) = tee {
+        t.lock().push(&tail);
+    }
     sink.lock().push(&tail, 0);
 }
 
@@ -532,6 +557,10 @@ fn finish(live: &Live, code: Option<i64>, outcome: &str, _note: Option<&str>, by
     #[cfg(unix)]
     let _ = std::fs::remove_file(crate::agent_isolation::job_socket(&live.session_id));
     super::release(&live.job_id, &live.run_id);
+    // A wake-when check: exit 1 is a check that worked (`ok`); its result
+    // is acted on once the row is closed.
+    let check = crate::heartbeat_when::run::finished(&live.run_id, outcome, code);
+    let outcome = check.as_ref().map_or(outcome, |c| c.job_outcome.as_str());
     let db = k2_core::db::shared();
     let drop_logs = {
         let conn = db.lock();
@@ -544,6 +573,9 @@ fn finish(live: &Live, code: Option<i64>, outcome: &str, _note: Option<&str>, by
         let _ = std::fs::remove_file(p);
     }
     super::events::changed(&live.workspace_id);
+    if let Some(c) = check {
+        crate::heartbeat_when::run::on_result(c);
+    }
 }
 
 /// Does process `pid`'s environment carry `K2_JOB_RUN=<run id>`? Linux
@@ -749,7 +781,7 @@ mod tests {
         }
         let line = format!("token={secret}\n");
         let (a, b) = line.as_bytes().split_at(14);
-        pump(Box::new(Halves(vec![a.to_vec(), b.to_vec()])), &r, &sink);
+        pump(Box::new(Halves(vec![a.to_vec(), b.to_vec()])), &r, &sink, None);
         let got = std::fs::read_to_string(&path).expect("log");
         assert!(!got.contains(secret), "{got}");
         assert!(got.contains("[k2v:PUMP_KEY]"), "{got}");

@@ -11,6 +11,7 @@ WHICH ONE
   Once, in 45 minutes                  k2 remind "check the deploy" --in 45m
   Once, at a time                      k2 remind "call Jane back" --at 13:00
   Once, on a date                      k2 remind "renew cert" --on 2026-10-30
+  Wake when something happens          k2 heartbeat add n --when-file scripts/check.sh --check-every 5m --instructions "..."
   Run a script, no agent               k2 job add ... (k2 study jobs)
 
 NOT YOUR HARNESS'S SCHEDULER
@@ -28,6 +29,25 @@ HEARTBEATS REPEAT
   Ones made earlier keep theirs; k2 heartbeat schedule list shows each zone.
   k2 heartbeat --help has every verb.
 
+WAKE WHEN
+  A heartbeat with --when has no clock. K2 runs the check as a job every
+  --check-every (no agent, no tokens) and wakes you only when it finds
+  something:
+    exit 0 + print what you found     wake (the text is in the wake)
+    exit 1 (or exit 0, no output)     nothing new, stay asleep
+    anything else, or the time limit  failed; after 3 in a row you're
+                                      woken once with the error
+  --cooldown 10m: at most one wake per window (finds in between are kept
+  and arrive together). Remember things in $K2_CHECK_STATE (your
+  last-seen id). Secrets: k2 vault grant KEY --to job:<name>.when.
+  Try it without waking anyone: k2 heartbeat signal check <name> --dry-run
+  Defaults: --check-every 15m, --timeout 1m, --fail-after 3. --when runs
+  with sh -c; on Windows give a script (--when-file).
+  Checks don't wake a sleeping laptop; a missed one runs once within 12 h.
+  Already have a job that runs signal fire? It keeps working. To move it:
+  k2 heartbeat add X --when-file <script>, grant its secrets to
+  job:X.when, k2 job rm <old>.
+
 REMINDERS FIRE ONCE
   k2 heartbeat remind --help has every flag. k2 remind is the short form.
   k2 reminders lists them. Snooze with k2 remind snooze <n> 10m.
@@ -40,5 +60,6 @@ REMINDERS FIRE ONCE
 
 LIMITS
   100 pending reminders per workspace; 20 reminder fires an hour; and every
-  agent takes 30 automatic wakes an hour (Sources, reminders and mail
-  combined). Over a limit, a reminder waits for the next minute.
+  agent takes 30 automatic wakes an hour (Sources, reminders, mail and
+  wake-when checks combined). Over a limit, a reminder waits for the next
+  minute, and what a check found waits until the hour has room.

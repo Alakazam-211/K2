@@ -69,6 +69,12 @@ const STATIC_COPY: Record<string, { text: string; tone: HeartbeatStatusTone }> =
   wakeup_waiting: { text: `waiting: WAKEUP.md missing, ${PRODUCT_NAME} keeps retrying`, tone: 'problem' },
   no_agent: { text: 'waiting: no agent in this workspace', tone: 'waiting' },
   no_project: { text: 'waiting: workspace folder not found', tone: 'problem' },
+  // A wake-when heartbeat (prd-heartbeat-when-v1 §4.4): no clock; its
+  // check job runs and it wakes only when the check finds something.
+  waiting_for_check: { text: 'waits for its check to find something', tone: 'waiting' },
+  check_cooldown: { text: 'found something: it goes to the agent after the cooldown', tone: 'waiting' },
+  check_failing: { text: 'its check keeps failing', tone: 'problem' },
+  checks_paused: { text: 'all jobs are paused, so the check isn\u2019t running', tone: 'waiting' },
 }
 
 function parseTime(iso: string | null | undefined): number | null {

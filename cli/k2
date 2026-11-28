@@ -5739,8 +5739,17 @@ cmd_heartbeat_add() {
     # then separately edit a file — and `signal wakeup --edit` opens
     # $EDITOR, which is useless headless. A schedule could therefore
     # fire with no defined job.
+    # 0.46.19: --when / --when-file make a wake-when heartbeat (no clock).
+    if _hbw_wants add "$@"; then
+        _hbw_write add "$@"
+        return $?
+    fi
     local name="" instructions="" instructions_file="" tz="" have_tz=0
     local spec_args=()
+    # 0.46.19: `add <name> …` as well as `add --name <name> …`.
+    if [[ $# -gt 0 && "$1" != --* ]]; then
+        name="$1"; shift
+    fi
     while [[ $# -gt 0 ]]; do
         case "$1" in
             --name) _need_value "$@"; name="$2"; shift 2 ;;
@@ -5976,6 +5985,10 @@ try:
         elif spec.get('start') or spec.get('end'):
             sched_parts.append(f\"{spec.get('start', '00:00')}-{spec.get('end', '23:59')}\")
         sched = ' '.join(sched_parts) or '-'
+        # 0.46.19: a wake-when heartbeat's Schedule is its check's.
+        w = r.get('when')
+        if isinstance(w, dict) and w.get('schedule'):
+            sched = f\"check {w['schedule']}\"
         last = (r.get('lastFired') or 'never')[:19].replace('T', ' ')
         # A schedule K2 turned off reads auto-off, not a person's no.
         # 0.46.17: paused by the LLM usage limit (still on; resumes by itself).
@@ -6018,6 +6031,10 @@ try:
                     when = ' (off since ' + since + ')'
             print(f\"    auto-disabled by K2{when}: {why}\")
             print(f\"    it stays off until it is turned on: k2 heartbeat enable {r.get('name', '?')}\")
+        # 0.46.19: what its check is and does (the daemon's words).
+        if isinstance(w, dict) and isinstance(w.get('lines'), list):
+            for line in w['lines']:
+                print(line)
 except Exception as e:
     print(f'Error: {e}', file=sys.stderr); sys.exit(1)
 "
@@ -6454,6 +6471,12 @@ except Exception as e:
 # same way add does. With ONLY instructions (no schedule flags) the
 # schedule-edit call is skipped entirely and just the file is rewritten.
 cmd_heartbeat_edit() {
+    # 0.46.19: a wake-when heartbeat's check flags (the daemon refuses them
+    # on a clock heartbeat).
+    if _hbw_wants edit "$@"; then
+        _hbw_write edit "$@"
+        return $?
+    fi
     local name="" instructions="" instructions_file="" have_instructions=0 have_spec=0
     local tz="" have_tz=0
     # Support both `edit <name>` and `edit --name <name>` to stay
@@ -6515,6 +6538,10 @@ except Exception as e:
     print(f'Error: {e}', file=sys.stderr); sys.exit(1)
 if not d.get('success'):
     err = d.get('error', 'unknown')
+    # 0.46.19: a refusal with a code (a clock spec on a wake-when heartbeat).
+    if isinstance(err, dict):
+        print(f\"Error: {err.get('hint') or err.get('code')}\", file=sys.stderr)
+        sys.exit(2 if err.get('code') == 'usage' else 1)
     if 'frequency' in str(err) and os.environ['FREQ'] == '' and os.environ['HAVE_INSTR'] != '1':
         print('Error: this daemon is older than heartbeat edit --tz. Update the host.', file=sys.stderr)
     elif 'frequency' in str(err) and os.environ['FREQ'] == '':
@@ -6620,6 +6647,11 @@ print(f'Created:        {created}')
 print(f'Spec:')
 for k, v in spec.items():
     print(f'  {k}: {v}')
+# 0.46.19: a wake-when heartbeat's check (the daemon's words).
+w = row.get('when')
+if isinstance(w, dict) and isinstance(w.get('showLines'), list):
+    for line in w['showLines']:
+        print(line)
 print('Instructions:')
 body = row.get('instructions') or ''
 if body.strip():
@@ -7209,6 +7241,148 @@ except Exception: print("")')"
     esac
 }
 
+
+# ── Wake-when heartbeats (prd-heartbeat-when-v1, 0.46.19) ───────────────
+# `heartbeat add NAME --when '<cmd>' | --when-file <script>`, `edit` with a
+# check's flags, and `heartbeat signal check NAME [--dry-run]`. The daemon
+# makes the heartbeat, its check job (<name>.when) and the pairing, runs the
+# check, and writes every line these print (`text`): the CLI only sends.
+
+# The reply's `text` lines on stdout. Exit 1 when the check failed.
+_HBW_TEXT_PY='
+import json, sys
+try:
+    d = json.loads(sys.stdin.read())
+except Exception as e:
+    print(f"Error: {e}", file=sys.stderr); sys.exit(1)
+if not isinstance(d, dict):
+    print("Error: unexpected reply from the daemon", file=sys.stderr); sys.exit(1)
+lines = d.get("text")
+if not isinstance(lines, list):
+    print("Error: this daemon is older than wake-when heartbeats (--when). Update the host.", file=sys.stderr); sys.exit(1)
+for l in lines:
+    print(l)
+sys.exit(1 if d.get("result") == "failed" else 0)
+'
+
+_HBW_NO_CLOCK="Error: A wake-when heartbeat has no clock: it wakes when its check finds something. Drop --daily, or make two heartbeats."
+
+# A wake-when flag → its request parameter.
+_hbw_param() {
+    case "$1" in
+        --check-every) echo checkEvery ;;
+        --check-cron) echo checkCron ;;
+        --cooldown) echo cooldown ;;
+        --timeout) echo timeout ;;
+        --fail-after) echo failAfter ;;
+        --cwd) echo cwd ;;
+    esac
+}
+
+# Send a wake-when write and print what the daemon says.
+_hbw_send() {
+    local endpoint="$1" params="$2" as_json="$3" resp
+    resp=$(cli_send cli_request_post "$endpoint" "$params")
+    if printf '%s' "$resp" | python3 -c "import json,sys; d=json.loads(sys.stdin.read()); sys.exit(0 if isinstance(d,dict) and 'error' in d else 1)" 2>/dev/null; then
+        printf '%s' "$resp" | _hb_print_err
+        return $?
+    fi
+    if [ "$as_json" = 1 ]; then
+        printf '%s\n' "$resp"
+        return 0
+    fi
+    printf '%s' "$resp" | python3 -c "$_HBW_TEXT_PY"
+}
+
+# `heartbeat add` and `edit` with a check's flags: one parser. $1 = add|edit.
+_hbw_write() {
+    local verb="$1"; shift
+    local name="" when="" when_file="" have_when=0 have_file=0
+    local instructions="" instructions_file="" have_instructions=0 tz="" have_tz=0 as_json=0
+    local -a wp=()
+    if [[ $# -gt 0 && "$1" != --* ]]; then
+        name="$1"; shift
+    fi
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            --name) _need_value "$@"; name="$2"; shift 2 ;;
+            --when) _need_value "$@"; when="$2"; have_when=1; shift 2 ;;
+            --when-file) _need_value "$@"; when_file="$2"; have_file=1; shift 2 ;;
+            --check-every|--check-cron|--cooldown|--timeout|--fail-after|--cwd)
+                _need_value "$@"; wp+=("$(_hbw_param "$1")=$(urlencode "$2")"); shift 2 ;;
+            --instructions) _need_value "$@"; instructions="$2"; have_instructions=1; shift 2 ;;
+            --instructions-file) _need_value "$@"; instructions_file="$2"; have_instructions=1; shift 2 ;;
+            --tz)
+                [ $# -ge 2 ] || { echo "Error: --tz needs a zone (for example America/New_York), or server" >&2; exit 2; }
+                tz="$2"; have_tz=1; shift 2 ;;
+            --json) as_json=1; shift ;;
+            --daily|--weekly|--monthly|--yearly|--hourly|--time|--days|--months|--start|--end|--every|--unit)
+                echo "$_HBW_NO_CLOCK" >&2; exit 2 ;;
+            *) echo "Error: unknown flag for a wake-when heartbeat: $1 (see 'k2 help heartbeat')" >&2; exit 2 ;;
+        esac
+    done
+    if [ -z "$name" ]; then
+        if [ "$verb" = add ]; then
+            echo "Usage: k2 heartbeat add <name> --when '<command>'|--when-file <script> [--check-every 15m|--check-cron '<cron>'] [--cooldown 10m] [--timeout 1m] [--fail-after 3] [--cwd <dir>] [--instructions \"...\"|--instructions-file <path>]" >&2
+        else
+            echo "Usage: k2 heartbeat edit <name> [--when '<command>'|--when-file <script>] [--check-every 15m|--check-cron '<cron>'] [--cooldown 10m] [--timeout 1m] [--fail-after 3] [--cwd <dir>] [--instructions \"...\"]" >&2
+        fi
+        exit 1
+    fi
+    if [ "$have_when" = 1 ] && [ "$have_file" = 1 ]; then
+        echo "Error: give --when '<command>' or --when-file <script>, not both" >&2
+        exit 2
+    fi
+    if [ -n "$instructions_file" ]; then
+        [ -f "$instructions_file" ] || { echo "Error: --instructions-file not found: $instructions_file" >&2; exit 1; }
+        instructions="$(cat "$instructions_file")"
+    fi
+    local params="name=$(urlencode "$name")" p
+    [ "$have_when" = 1 ] && params="${params}&when=$(urlencode "$when")"
+    [ "$have_file" = 1 ] && params="${params}&whenFile=$(urlencode "$when_file")"
+    for p in ${wp[@]+"${wp[@]}"}; do
+        params="${params}&${p}"
+    done
+    if [ "$have_instructions" = 1 ]; then
+        if [ "$verb" = edit ] && [ -z "$(printf '%s' "$instructions" | tr -d '[:space:]')" ]; then
+            echo "Error: instructions cannot be blank" >&2
+            exit 1
+        fi
+        [ -n "$instructions" ] && params="${params}&instructions=$(urlencode "$instructions")"
+    fi
+    [ "$have_tz" = 1 ] && params="${params}&tz=$(urlencode "$tz")"
+    _hbw_send "/cli/heartbeat/$verb" "$params" "$as_json"
+}
+
+# The words of `heartbeat add` / `edit` name a check: --when, --when-file,
+# or (edit) one of a check's own flags.
+_hbw_wants() {
+    local verb="$1" a; shift
+    for a in "$@"; do
+        case "$a" in
+            --when|--when-file) return 0 ;;
+            --check-every|--check-cron|--cooldown|--fail-after|--cwd|--timeout)
+                [ "$verb" = edit ] && return 0 ;;
+        esac
+    done
+    return 1
+}
+
+cmd_heartbeat_check() {
+    local name="" dry=0 as_json=0
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            --dry-run) dry=1; shift ;;
+            --json) as_json=1; shift ;;
+            -*) echo "Error: unknown flag for heartbeat signal check: $1" >&2; exit 2 ;;
+            *) [ -z "$name" ] && name="$1"; shift ;;
+        esac
+    done
+    [ -z "$name" ] && { echo "Usage: k2 heartbeat signal check <name> [--dry-run] [--json]" >&2; exit 1; }
+    local params="name=$(urlencode "$name")"
+    [ "$dry" = 1 ] && params="${params}&dryRun=1"
+    _hbw_send "/cli/heartbeat/check" "$params" "$as_json"
+}
 # ── Daemon lifecycle ─────────────────────────────────────────────────
 # These verbs wrap `launchctl` directly because the daemon might not be
 # running when they're invoked (so we can't go through its HTTP surface).
@@ -61179,16 +61353,26 @@ cmd_schema() {
         {"name": "--instructions-file", "arg": "path", "description": "With add/edit: read the WAKEUP.md content from a file."},
         {"name": "--archived", "arg": null, "description": "With list: show archived heartbeats instead of active."},
         {"name": "--json", "arg": null, "description": "With list (and list --archived): dump the raw JSON array, no table."},
-        {"name": "--purge", "arg": null, "description": "With remove: hard-delete row + folder (default is soft-archive)."}
+        {"name": "--purge", "arg": null, "description": "With remove: hard-delete row + folder (default is soft-archive). A wake-when heartbeat's check job, logs and grants go too."},
+        {"name": "--when", "arg": "command", "description": "With add/edit: a wake-when heartbeat (no clock). K2 runs the command (sh -c) as a job, <name>.when, every --check-every and wakes the agent only when it exits 0 and prints something (the output is in the wake); exit 1 or no output = nothing new; any other exit or the time limit = failed (after --fail-after in a row, one wake with the error). A clock spec with it is a usage error (exit 2). add takes the name first: add <name> --when '...'."},
+        {"name": "--when-file", "arg": "script", "description": "With add/edit: the check as an executable script inside the workspace (run from the workspace, or --cwd). The only form on Windows."},
+        {"name": "--check-every", "arg": "duration", "description": "With --when: how often the check runs (default 15m, 1m to 31d)."},
+        {"name": "--check-cron", "arg": "cron", "description": "With --when: the check's 5-field cron instead of --check-every."},
+        {"name": "--cooldown", "arg": "duration", "description": "With --when: at most one wake per window (default 10m, 0 = none, at most 7d); finds in between are kept and arrive together."},
+        {"name": "--timeout", "arg": "duration", "description": "With --when: the check's time limit (default 1m, at most 10m)."},
+        {"name": "--fail-after", "arg": "N", "description": "With --when: failed checks in a row before the agent is woken with the error (default 3, 1-20)."},
+        {"name": "--cwd", "arg": "dir", "description": "With --when: a folder inside the workspace the check runs in."}
       ]
     },
     {
       "name": "heartbeat signal",
-      "usage": "k2 heartbeat signal <fire|wakeup|wake> [<name>]",
-      "description": "One-shot triggers: 'fire <n>' runs a heartbeat now (skips the schedule window; a DISABLED heartbeat is refused unless --force); 'wakeup <n>' prints its WAKEUP.md (--path-only for the path, --edit to open your editor); 'wake' auto-wakes the manager, no name needed.",
+      "usage": "k2 heartbeat signal <fire|check|wakeup|wake> [<name>]",
+      "description": "One-shot triggers: 'fire <n>' runs a heartbeat now (skips the schedule window; a DISABLED heartbeat is refused unless --force); 'check <n>' runs a wake-when heartbeat's check now and prints what it found (exit 1 when the check failed); 'wakeup <n>' prints its WAKEUP.md (--path-only for the path, --edit to open your editor); 'wake' auto-wakes the manager, no name needed.",
       "args": [{"name": "subcommand", "required": true}, {"name": "name", "required": false}],
       "flags": [
         {"name": "--force", "arg": null, "description": "With fire: fire even if the heartbeat is disabled."},
+        {"name": "--dry-run", "arg": null, "description": "With check: run the check and print what it found, waking nobody (cooldown and failure count stay as they were)."},
+        {"name": "--json", "arg": null, "description": "With check: the daemon's answer as JSON."},
         {"name": "--path-only", "arg": null, "description": "With wakeup: print the absolute WAKEUP.md path only."},
         {"name": "--edit", "arg": null, "description": "With wakeup: open the WAKEUP.md in your editor."}
       ]
@@ -71512,6 +71696,7 @@ WHICH ONE
   Once, in 45 minutes                  k2 remind "check the deploy" --in 45m
   Once, at a time                      k2 remind "call Jane back" --at 13:00
   Once, on a date                      k2 remind "renew cert" --on 2026-10-30
+  Wake when something happens          k2 heartbeat add n --when-file scripts/check.sh --check-every 5m --instructions "..."
   Run a script, no agent               k2 job add ... (k2 study jobs)
 
 NOT YOUR HARNESS'S SCHEDULER
@@ -71529,6 +71714,25 @@ HEARTBEATS REPEAT
   Ones made earlier keep theirs; k2 heartbeat schedule list shows each zone.
   k2 heartbeat --help has every verb.
 
+WAKE WHEN
+  A heartbeat with --when has no clock. K2 runs the check as a job every
+  --check-every (no agent, no tokens) and wakes you only when it finds
+  something:
+    exit 0 + print what you found     wake (the text is in the wake)
+    exit 1 (or exit 0, no output)     nothing new, stay asleep
+    anything else, or the time limit  failed; after 3 in a row you're
+                                      woken once with the error
+  --cooldown 10m: at most one wake per window (finds in between are kept
+  and arrive together). Remember things in $K2_CHECK_STATE (your
+  last-seen id). Secrets: k2 vault grant KEY --to job:<name>.when.
+  Try it without waking anyone: k2 heartbeat signal check <name> --dry-run
+  Defaults: --check-every 15m, --timeout 1m, --fail-after 3. --when runs
+  with sh -c; on Windows give a script (--when-file).
+  Checks don't wake a sleeping laptop; a missed one runs once within 12 h.
+  Already have a job that runs signal fire? It keeps working. To move it:
+  k2 heartbeat add X --when-file <script>, grant its secrets to
+  job:X.when, k2 job rm <old>.
+
 REMINDERS FIRE ONCE
   k2 heartbeat remind --help has every flag. k2 remind is the short form.
   k2 reminders lists them. Snooze with k2 remind snooze <n> 10m.
@@ -71541,8 +71745,9 @@ REMINDERS FIRE ONCE
 
 LIMITS
   100 pending reminders per workspace; 20 reminder fires an hour; and every
-  agent takes 30 automatic wakes an hour (Sources, reminders and mail
-  combined). Over a limit, a reminder waits for the next minute.
+  agent takes 30 automatic wakes an hour (Sources, reminders, mail and
+  wake-when checks combined). Over a limit, a reminder waits for the next
+  minute, and what a check found waits until the hour has room.
 EOF
 }
 
@@ -71558,6 +71763,10 @@ WHY NOT CRON
   k2 job add collect --every 15m -- ./scripts/collect.sh
   k2 job add report --cron '0 9 * * 1' --timeout 30m -- python3 report.py
   k2 job list    k2 job show collect    k2 job logs collect
+
+  Want the job to wake you when it finds something? That is a heartbeat
+  with a check, the simple way (k2 study heartbeats, WAKE WHEN):
+  k2 heartbeat add new-mail --when-file scripts/new-mail.sh --check-every 5m
 
 WHAT A RUN GETS
   - Its own K2 identity for the run (an agent-level passport of this
@@ -71575,6 +71784,9 @@ WHAT A RUN GETS
   - The workspace folder (or --cwd, a folder inside it) as its folder,
     a clean environment (HOME, PATH with k2 on it, $K2_JOB, $K2_JOB_RUN).
   - argv, not a shell: write -- sh -c '…' if you need one.
+  - A <name>.when job is a heartbeat's check: change it with k2 heartbeat.
+    A run may fire a heartbeat (k2 heartbeat signal fire), never add,
+    change or remove one, or set a reminder.
 
 RULES
   Runs never overlap (a slot that finds one running is skipped and
@@ -74868,6 +75080,16 @@ WAIT REASONS (waitReason → meaning → reference copy)
                            "overdue 6m: <gate>"
   no_ticks                 The daemon's scheduler hasn't ticked for 180 s; waitSince = last tick.
                            "waiting: scheduler not ticking (8h)"
+  waiting_for_check        A wake-when heartbeat (frequency "when"): no clock; its
+                           check runs as a job and nextFireAt is the next check.
+                           "waits for its check to find something"
+  check_cooldown           Its check found something; it goes to the agent when the
+                           cooldown ends (nextFireAt).
+                           "found something: it goes to the agent after the cooldown"
+  check_failing            Its check failed fail-after times in a row; waitDetail says how.
+                           "its check keeps failing"
+  checks_paused            Every job is paused, so its check doesn't run.
+                           "all jobs are paused, so the check isn't running"
 
 EXAMPLE
   09:58:30, nextFireAt 10:00:00Z, scheduled → "in 1m 30s". At 10:01 →
@@ -84378,6 +84600,25 @@ SCHEDULE (CRUD on heartbeat definitions)
        resumes it. No "Ask with:" line (cards off): ask your person to run
        the same command themselves.
 
+WAKE WHEN (a heartbeat with no clock: it wakes you when a check finds something)
+  heartbeat add <n> --when '<command>' | --when-file <script>
+                [--check-every 15m | --check-cron '*/5 * * * *'] [--cooldown 10m]
+                [--timeout 1m] [--fail-after 3] [--cwd <dir>] [--instructions "..."]
+       K2 runs the check as a job (<n>.when: no agent, no tokens) every
+       --check-every. exit 0 and print what you found: wake (the output is
+       in the wake). exit 1, or exit 0 with no output: nothing new. Any other
+       exit or the time limit: failed; after --fail-after in a row you're
+       woken once with the error. --cooldown: at most one wake per window
+       (finds in between are kept and arrive together). --when runs with
+       sh -c (Windows: --when-file only). The check's memory: $K2_CHECK_STATE.
+       Its secrets: k2 vault grant KEY --to job:<n>.when --as env.
+  heartbeat edit <n> [--when … | --when-file …] [--check-every … | --check-cron …]
+                [--cooldown …] [--timeout …] [--fail-after …] [--cwd …]
+       A clock heartbeat can't take --when, nor a wake-when one a clock:
+       remove it and add it again. disable/enable/remove/unarchive act on
+       both halves; remove --purge (people) also removes the job, its logs
+       and its grants. k2 job edit|enable|disable|rm <n>.when is refused.
+
 REMIND (a one-time heartbeat: fires once, then goes away)
   heartbeat remind "<text>" (--in 45m | --at 13:00 | --on 2026-10-30 [--at 09:00]) [--tz Area/City]
        Short form: k2 remind. Also: heartbeat remind list [--all] | show <n> |
@@ -84387,6 +84628,12 @@ SIGNAL (immediate one-shot triggers)
   heartbeat signal fire <n> [--force]
                                  Fire one heartbeat now (skips schedule
                                  window; --force: fire even if disabled)
+  heartbeat signal check <n> [--dry-run] [--json]
+                                 Run a wake-when heartbeat's check now and
+                                 say what it found (--dry-run: wakes nobody,
+                                 cooldown and failures stay; the script may
+                                 still write its state file). Exit 1 when
+                                 the check failed
   heartbeat signal wakeup <n>    Print/edit the WAKEUP.md
   heartbeat signal wake          Auto-wake (no name needed)
 
@@ -84440,6 +84687,9 @@ EXAMPLES
   k2 heartbeat schedule add --name deploy-check --daily --time 09:00 \
       --instructions "Check the deploy dashboard and report anomalies to the workspace chat."
   k2 heartbeat schedule add --name roundup --hourly --every 1 --unit hours
+  k2 heartbeat add new-mail --when-file scripts/new-mail.sh --check-every 5m \
+      --cooldown 30m --instructions "Read the new mail the check found and answer it."
+  k2 heartbeat signal check new-mail --dry-run
   k2 heartbeat schedule edit after-close --daily --time 14:15 --tz America/New_York
   k2 heartbeat schedule list
   k2 heartbeat schedule disable deploy-check
@@ -122923,11 +123173,12 @@ case "${1:-help}" in
                 shift 2
                 case "${1:-}" in
                     fire)   shift; cmd_heartbeat_fire "$@" ;;
+                    check)  shift; cmd_heartbeat_check "$@" ;;
                     wakeup) shift; cmd_heartbeat_wakeup "$@" ;;
                     wake)   shift; cmd_heartbeat_wake "$@" ;;
                     *)
                         echo "Unknown 'heartbeat signal' subcommand: ${1:-}" >&2
-                        echo "Verbs: fire <n>, wakeup <n> [--path-only|--edit], wake. See 'k2 help heartbeat'." >&2
+                        echo "Verbs: fire <n>, check <n> [--dry-run], wakeup <n> [--path-only|--edit], wake. See 'k2 help heartbeat'." >&2
                         exit 2
                         ;;
                 esac

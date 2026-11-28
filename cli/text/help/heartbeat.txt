@@ -74,6 +74,25 @@ SCHEDULE (CRUD on heartbeat definitions)
        resumes it. No "Ask with:" line (cards off): ask your person to run
        the same command themselves.
 
+WAKE WHEN (a heartbeat with no clock: it wakes you when a check finds something)
+  heartbeat add <n> --when '<command>' | --when-file <script>
+                [--check-every 15m | --check-cron '*/5 * * * *'] [--cooldown 10m]
+                [--timeout 1m] [--fail-after 3] [--cwd <dir>] [--instructions "..."]
+       K2 runs the check as a job (<n>.when: no agent, no tokens) every
+       --check-every. exit 0 and print what you found: wake (the output is
+       in the wake). exit 1, or exit 0 with no output: nothing new. Any other
+       exit or the time limit: failed; after --fail-after in a row you're
+       woken once with the error. --cooldown: at most one wake per window
+       (finds in between are kept and arrive together). --when runs with
+       sh -c (Windows: --when-file only). The check's memory: $K2_CHECK_STATE.
+       Its secrets: k2 vault grant KEY --to job:<n>.when --as env.
+  heartbeat edit <n> [--when … | --when-file …] [--check-every … | --check-cron …]
+                [--cooldown …] [--timeout …] [--fail-after …] [--cwd …]
+       A clock heartbeat can't take --when, nor a wake-when one a clock:
+       remove it and add it again. disable/enable/remove/unarchive act on
+       both halves; remove --purge (people) also removes the job, its logs
+       and its grants. k2 job edit|enable|disable|rm <n>.when is refused.
+
 REMIND (a one-time heartbeat: fires once, then goes away)
   heartbeat remind "<text>" (--in 45m | --at 13:00 | --on 2026-10-30 [--at 09:00]) [--tz Area/City]
        Short form: k2 remind. Also: heartbeat remind list [--all] | show <n> |
@@ -83,6 +102,12 @@ SIGNAL (immediate one-shot triggers)
   heartbeat signal fire <n> [--force]
                                  Fire one heartbeat now (skips schedule
                                  window; --force: fire even if disabled)
+  heartbeat signal check <n> [--dry-run] [--json]
+                                 Run a wake-when heartbeat's check now and
+                                 say what it found (--dry-run: wakes nobody,
+                                 cooldown and failures stay; the script may
+                                 still write its state file). Exit 1 when
+                                 the check failed
   heartbeat signal wakeup <n>    Print/edit the WAKEUP.md
   heartbeat signal wake          Auto-wake (no name needed)
 
@@ -136,6 +161,9 @@ EXAMPLES
   k2 heartbeat schedule add --name deploy-check --daily --time 09:00 \
       --instructions "Check the deploy dashboard and report anomalies to the workspace chat."
   k2 heartbeat schedule add --name roundup --hourly --every 1 --unit hours
+  k2 heartbeat add new-mail --when-file scripts/new-mail.sh --check-every 5m \
+      --cooldown 30m --instructions "Read the new mail the check found and answer it."
+  k2 heartbeat signal check new-mail --dry-run
   k2 heartbeat schedule edit after-close --daily --time 14:15 --tz America/New_York
   k2 heartbeat schedule list
   k2 heartbeat schedule disable deploy-check

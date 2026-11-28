@@ -1146,9 +1146,9 @@ pub fn dispatch(path: &str, params: &HashMap<String, String>) -> Option<CliRespo
         // THIS host's heartbeats instead of its own machine's. Read-only.
         "/cli/heartbeat/list-all" => {
             match k2_core::heartbeats::k2_heartbeat_list_all() {
-                Ok(rows) => CliResponse::ok_json(
+                Ok(rows) => CliResponse::ok_json(crate::heartbeat_when::routes::augment_all(
                     serde_json::to_string(&rows).unwrap_or_else(|_| "[]".to_string()),
-                ),
+                )),
                 Err(e) => CliResponse::bad_request(e),
             }
         }
@@ -1164,6 +1164,11 @@ pub fn dispatch(path: &str, params: &HashMap<String, String>) -> Option<CliRespo
 
         // ── Heartbeat CRUD + fires ──────────────────────────────────
         p if p.starts_with("/cli/heartbeat/") || p == "/cli/heartbeat-log" => {
+            // prd-heartbeat-when-v1 §6: a job run's passport fires and reads
+            // heartbeats, nothing else (and never its own check's).
+            if let Some(r) = crate::heartbeat_when::routes::job_guard(p, params) {
+                return Some(r);
+            }
             match need_project(params) {
                 Ok(pp) => {
                     // Pause / resume: people may name another workspace;
@@ -1180,6 +1185,11 @@ pub fn dispatch(path: &str, params: &HashMap<String, String>) -> Option<CliRespo
                         Ok(pp) => pp,
                         Err(r) => return Some(r),
                     };
+                    // Wake-when heartbeats: `check`, an add or edit with a
+                    // check, the `when` object on list and show, a purge.
+                    if let Some(r) = crate::heartbeat_when::routes::intercept(p, &pp, params) {
+                        return Some(r);
+                    }
                     let result = if p == "/cli/heartbeat-log" {
                         crate::heartbeat_routes::dispatch_log(&pp, params)
                     } else {

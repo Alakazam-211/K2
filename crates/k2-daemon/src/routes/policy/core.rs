@@ -668,6 +668,8 @@ pub(super) const ROWS: &[Route] = &[
     post("/cli/heartbeat/add", Member),
     post("/cli/heartbeat/apply-wake-scheduler", Member),
     post("/cli/heartbeat/archive", Member),
+    // prd-heartbeat-when-v1: run a wake-when heartbeat's check now.
+    post("/cli/heartbeat/check", Member),
     post("/cli/heartbeat/edit", Member),
     post("/cli/heartbeat/enable", Member),
     post("/cli/heartbeat/fire", Member),

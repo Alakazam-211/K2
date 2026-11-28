@@ -3,7 +3,7 @@
 //! vs-live W38). One count across every automatic source, keyed by agent, so
 //! a noisy feed can't spend an agent's whole hour and then some.
 //!
-//! Sources, reminders, mail and the Org Chart's wakes count today. Anything else that wakes an agent
+//! Sources, reminders, mail, the Org Chart's and wake-when heartbeats' wakes count today. Anything else that wakes an agent
 //! joins by adding its own count to [`wakes_since`] and delivering through
 //! the daemon's `agent_wake` path; nothing here knows about any one of them
 //! beyond the query.
@@ -51,8 +51,18 @@ pub fn wakes_since(conn: &Connection, project_id: &str, since: i64) -> rusqlite:
     // Org Chart wakes (prd-org-chart-v1 §5, vs-live A7): night runs, last
     // calls, members' updates at night, heads' asks, reach outcomes.
     let org = crate::org_chart::store::wakes_since(conn, project_id, since)?;
+    // Wake-when heartbeats (prd-heartbeat-when-v1 §4.4): every wake a check
+    // found or a failure woke it for (a fire of a `frequency = 'when'` row).
+    let checks: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM heartbeat_fires \
+         WHERE project_id = ?1 AND mode = 'when' AND decision IN ('fired', 'fired_catchup') \
+           AND datetime(fired_at) >= datetime(?2)",
+        params![project_id, since_rfc],
+        |r| r.get(0),
+    )?;
     Ok(sources
         .saturating_add(reminders)
+        .saturating_add(checks)
         .saturating_add(mail_lines)
         .saturating_add(digests)
         .saturating_add(org)

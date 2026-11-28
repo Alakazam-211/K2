@@ -34,21 +34,30 @@ pub use runner::{start_run, start_run_for_slot};
 // ── wake-when pairing hooks (prd-heartbeat-when-v1 §4.1–§4.2) ───────
 //
 // A wake-when heartbeat's check is a job named `<heartbeat>.when`, paired
-// by the wake-when builder's `heartbeat_checks` table (its migration, not
-// this one). Until that lands nothing is paired, so these say so; the job
-// routes already call them, and the pairing fills them in.
+// by `heartbeat_checks` (migration 0343, `k2_core::heartbeats::checks`).
 
 /// The heartbeat a paired check job wakes: `{heartbeat, workspace}` for
 /// the job's JSON (`wakes`). `None` for a plain job, which shows no Wakes
 /// line (K2 Design Q2).
-pub fn wakes_for(_job: &Job) -> Option<serde_json::Value> {
-    None
+pub fn wakes_for(job: &Job) -> Option<serde_json::Value> {
+    let paired = {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        k2_core::heartbeats::checks::paired_heartbeat_for_job(&conn, &job.id).ok().flatten()
+    }?;
+    Some(serde_json::json!({
+        "heartbeat": paired.heartbeat_name,
+        "workspace": crate::vault::workspace_label(&paired.project_id),
+    }))
 }
 
 /// Is this job a wake-when heartbeat's check? `/cli/jobs/list` hides those
-/// unless `checks=1` (the heartbeat row is the one item people see).
+/// unless `checks=1` (the heartbeat row is the one item people see). A
+/// pairing that can't be read counts as a check (hidden, never doubled).
 pub fn is_paired_check(job: &Job) -> bool {
-    wakes_for(job).is_some()
+    let db = k2_core::db::shared();
+    let conn = db.lock();
+    k2_core::heartbeats::checks::paired_job_ids(&conn).map_or(true, |ids| ids.contains(&job.id))
 }
 
 /// How often the loop looks for due jobs.
@@ -189,6 +198,9 @@ pub fn spawn_loop() -> tokio::task::JoinHandle<()> {
 /// One due scan.
 pub fn tick() {
     let now = Utc::now();
+    // Wake-when heartbeats: what a check found goes out once it may (also
+    // while every job is paused: it is a wake, not a run).
+    crate::heartbeat_when::run::tick();
     let jobs: Vec<Job> = {
         let db = k2_core::db::shared();
         let conn = db.lock();
@@ -212,6 +224,13 @@ pub fn tick() {
         match store::evaluate(&job.schedule, job.anchor(), now) {
             Due::NotYet { .. } => {}
             Due::Invalid { reason } => log_debug!("[jobs] {} ({}): {reason}", job.name, job.workspace_id),
+            // A wake-when check whose heartbeat is off or archived: no run,
+            // no audit row; it re-anchors at the slot (no catch-up on enable).
+            Due::SkipMissed { slot } | Due::Fire { slot, .. } if crate::heartbeat_when::run::slot_off(&job) => {
+                let db = k2_core::db::shared();
+                let conn = db.lock();
+                let _ = store::set_anchor(&conn, &job.id, slot);
+            }
             Due::SkipMissed { slot } => {
                 let db = k2_core::db::shared();
                 let conn = db.lock();

@@ -9,6 +9,10 @@ WHY NOT CRON
   k2 job add report --cron '0 9 * * 1' --timeout 30m -- python3 report.py
   k2 job list    k2 job show collect    k2 job logs collect
 
+  Want the job to wake you when it finds something? That is a heartbeat
+  with a check, the simple way (k2 study heartbeats, WAKE WHEN):
+  k2 heartbeat add new-mail --when-file scripts/new-mail.sh --check-every 5m
+
 WHAT A RUN GETS
   - Its own K2 identity for the run (an agent-level passport of this
     workspace): k2 vault fetch, k2 db dsn, k2 msg work as in a K2 tab.
@@ -25,6 +29,9 @@ WHAT A RUN GETS
   - The workspace folder (or --cwd, a folder inside it) as its folder,
     a clean environment (HOME, PATH with k2 on it, $K2_JOB, $K2_JOB_RUN).
   - argv, not a shell: write -- sh -c '…' if you need one.
+  - A <name>.when job is a heartbeat's check: change it with k2 heartbeat.
+    A run may fire a heartbeat (k2 heartbeat signal fire), never add,
+    change or remove one, or set a reminder.
 
 RULES
   Runs never overlap (a slot that finds one running is skipped and

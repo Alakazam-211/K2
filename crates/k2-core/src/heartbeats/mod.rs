@@ -45,6 +45,8 @@ pub mod when;
 /// 0.46.17: a heartbeat failing on the LLM usage limit pauses until the
 /// reset instead of turning off; an auto-disable says so on the Thread.
 pub mod usage_pause;
+/// 0343: wake-when heartbeats (`frequency = 'when'`) and their check jobs.
+pub mod checks;
 
 pub use wait::{boot_reconcile, WAIT_SCHEDULE_ERROR, WAIT_WAKEUP_EMPTY};
 use crate::brand::{CLI_NAME, PRODUCT_NAME};
@@ -205,6 +207,34 @@ pub fn k2_heartbeat_add_with_tz(
     // gate. Rejects garbage weekdays/months/days-of-month HERE instead
     // of storing a row that later evaluates `schedule_invalid`.
     validate_spec_json(&frequency, &spec_json)?;
+    add_row(project_path, name, frequency, spec_json, instructions, tz)
+}
+
+/// prd-heartbeat-when-v1 — the heartbeat half of a wake-when pair: a row
+/// with `frequency = 'when'` and no schedule (`{}`). Only
+/// `checks`' add path makes one (the general add refuses `when`); the
+/// daemon inserts its check job and the pairing right after, and removes
+/// this row again when either fails.
+pub fn k2_heartbeat_add_when(
+    project_path: String,
+    name: String,
+    instructions: Option<String>,
+    tz: Option<&str>,
+) -> Result<serde_json::Value, String> {
+    AgentHeartbeat::validate_name(&name).map_err(|e| e.to_string())?;
+    checks::validate_name(&name)?;
+    add_row(project_path, name, checks::FREQUENCY.to_string(), "{}".to_string(), instructions, tz)
+}
+
+/// The add, once the schedule is known to be good.
+fn add_row(
+    project_path: String,
+    name: String,
+    frequency: String,
+    spec_json: String,
+    instructions: Option<String>,
+    tz: Option<&str>,
+) -> Result<serde_json::Value, String> {
     let tz_from = match tz {
         Some(_) => "flag",
         None => "owner",
@@ -553,6 +583,15 @@ pub fn k2_heartbeat_set_enabled(
         .map_err(|e| e.to_string())?;
     if changed == 0 {
         return Err(no_such_heartbeat(&name));
+    }
+    // prd-heartbeat-when-v1 §3.2: the pair's one switch. Turned back on, a
+    // wake-when heartbeat's check re-anchors at now (no catch-up of the
+    // slots it was off for) and its failure streak starts over.
+    if enabled {
+        if let Some((_, c)) = checks::for_heartbeat(&conn, &project_id, &name).map_err(|e| e.to_string())? {
+            crate::jobs::set_anchor(&conn, &c.job_id, chrono::Utc::now()).map_err(|e| e.to_string())?;
+            checks::reset_streak(&conn, &c.heartbeat_id).map_err(|e| e.to_string())?;
+        }
     }
     drop(conn);
     refresh_wait_after_write(&project_path); // S3 (HB19)
@@ -1514,6 +1553,21 @@ pub fn k2_heartbeat_rename(
     {
         return Err(format!("Heartbeat '{}' already exists", new_name));
     }
+    // A wake-when heartbeat's check job is renamed with it (`<new>.when`);
+    // its grants are keyed by the job's id, so they stay.
+    let paired = checks::get(&conn, &hb.id).map_err(|e| e.to_string())?;
+    if paired.is_some() {
+        checks::validate_name(&new_name)?;
+        if crate::jobs::get_by_name(&conn, &project_id, &checks::job_name(&new_name))
+            .map_err(|e| e.hint)?
+            .is_some()
+        {
+            return Err(format!(
+                "a job named {} already exists here, so {old_name}'s check can't take that name",
+                checks::job_name(&new_name)
+            ));
+        }
+    }
 
     // 0.38.10: rename touches only the heartbeat row's name + its
     // wakeup folder on disk; agent identity isn't part of either.
@@ -1542,6 +1596,10 @@ pub fn k2_heartbeat_rename(
         rusqlite::params![new_name, workspace_relative, project_id, old_name],
     )
     .map_err(|e| format!("Failed to rename row: {}", e))?;
+    if let Some(c) = paired {
+        checks::rename_job(&conn, &c.job_id, &checks::job_name(&new_name), chrono::Utc::now())
+            .map_err(|e| format!("Failed to rename the check job: {e}"))?;
+    }
 
     log_debug!(
         "[heartbeat-rename] {} → {} ({})",

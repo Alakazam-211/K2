@@ -172,6 +172,16 @@ pub const WAIT_DISABLED_WAKEUP_EMPTY: &str = "disabled:wakeup_empty";
 pub const WAIT_OVERDUE: &str = "overdue";
 /// Read-time only (HB21). Never written to the row.
 pub const WAIT_NO_TICKS: &str = "no_ticks";
+/// prd-heartbeat-when-v1 §4.4 (the amendment): a wake-when heartbeat
+/// waits for its check; `next_fire_at` is the next check (display only).
+pub const WAIT_WAITING_FOR_CHECK: &str = "waiting_for_check";
+/// Its check found something; it waits for the cooldown (`next_fire_at` =
+/// when the cooldown ends).
+pub const WAIT_CHECK_COOLDOWN: &str = "check_cooldown";
+/// Its check failed `fail_after` times in a row.
+pub const WAIT_CHECK_FAILING: &str = "check_failing";
+/// Every job is paused (`k2 job pause --all`), so its check doesn't run.
+pub const WAIT_CHECKS_PAUSED: &str = "checks_paused";
 
 pub const ALL_REASONS: &[&str] = &[
     WAIT_SCHEDULED,
@@ -189,6 +199,10 @@ pub const ALL_REASONS: &[&str] = &[
     WAIT_DISABLED_WAKEUP_EMPTY,
     WAIT_OVERDUE,
     WAIT_NO_TICKS,
+    WAIT_WAITING_FOR_CHECK,
+    WAIT_CHECK_COOLDOWN,
+    WAIT_CHECK_FAILING,
+    WAIT_CHECKS_PAUSED,
 ];
 
 /// HB4 / HB22: an enabled row this far past `next_fire_at` is overdue.
@@ -209,6 +223,8 @@ pub struct WaitInputs {
     /// WAKEUP.md is missing or unreadable: the detail to show (the open
     /// outage's since + skipped count, or what the next fire will find).
     pub wakeup_waiting: Option<String>,
+    /// A wake-when row's check (`None` for every other row).
+    pub check: Option<super::checks::CheckFacts>,
 }
 
 /// One row's derived wait state.
@@ -260,6 +276,9 @@ pub fn derive(hb: &AgentHeartbeat, inputs: &WaitInputs, now: DateTime<Local>) ->
             Some(other) => (WAIT_DISABLED_USER, Some(other.to_string())),
         };
         return WaitState::new(None, reason, detail);
+    }
+    if super::checks::is_when(hb) {
+        return derive_when(hb, inputs, now);
     }
 
     // The evaluator's slot: the next (or first missed) occurrence.
@@ -364,6 +383,55 @@ pub fn derive(hb: &AgentHeartbeat, inputs: &WaitInputs, now: DateTime<Local>) ->
         }
     }
     WaitState::new(slot, base_reason, base_detail)
+}
+
+/// `wait_detail` for an empty WAKEUP.md on a wake-when row.
+pub const WHEN_EMPTY_DETAIL: &str =
+    "needs instructions: WAKEUP.md is empty. What the check finds waits until you add them.";
+
+/// A wake-when row (prd-heartbeat-when-v1 §4.4). It has no clock: its
+/// check job's next slot is `next_fire_at`, for display. Precedence: the
+/// check is missing (a schedule error) → WAKEUP.md missing or unreadable →
+/// the folder is gone → every job is paused → the check keeps failing →
+/// a finding waits for the cooldown → a wake is going out → empty
+/// WAKEUP.md → waiting for the check.
+fn derive_when(hb: &AgentHeartbeat, inputs: &WaitInputs, now: DateTime<Local>) -> WaitState {
+    let _ = now;
+    let facts = inputs.check.clone().unwrap_or(super::checks::CheckFacts { missing: true, ..Default::default() });
+    if facts.missing {
+        return WaitState::new(
+            None,
+            WAIT_SCHEDULE_ERROR,
+            Some(format!("its check job ({}) is missing", super::checks::job_name(&hb.name))),
+        );
+    }
+    let next = facts.next_check;
+    if let Some(detail) = &inputs.wakeup_waiting {
+        return WaitState::new(next, WAIT_WAKEUP_WAITING, Some(detail.clone()));
+    }
+    if !inputs.project_dir_exists {
+        return WaitState::new(next, WAIT_NO_PROJECT, Some("workspace folder not found".to_string()));
+    }
+    if facts.jobs_paused {
+        return WaitState::new(None, WAIT_CHECKS_PAUSED, Some("all jobs are paused, so the check isn't running".to_string()));
+    }
+    if let Some(detail) = facts.failing {
+        return WaitState::new(next, WAIT_CHECK_FAILING, Some(detail));
+    }
+    if let Some(until) = facts.cooldown_until {
+        return WaitState::new(
+            Some(until),
+            WAIT_CHECK_COOLDOWN,
+            Some(format!("found something; it goes to the agent at {} with anything else found by then", until.format("%H:%M"))),
+        );
+    }
+    if hb.in_flight_started_at.is_some() {
+        return WaitState::new(next, WAIT_IN_FLIGHT, None);
+    }
+    if inputs.wakeup == WakeupBody::Empty {
+        return WaitState::new(next, WAIT_WAKEUP_EMPTY, Some(WHEN_EMPTY_DETAIL.to_string()));
+    }
+    WaitState::new(next, WAIT_WAITING_FOR_CHECK, None)
 }
 
 /// The daemon's own tick — S2's ticker (`ticker.lastTickAt` on
@@ -486,15 +554,21 @@ fn refresh_rows(project_path: &str, now: DateTime<Local>) -> Result<bool, String
             Some(at) => with_reference(&hb, at),
             None => hb.clone(),
         };
+        let is_when = super::checks::is_when(&hb);
+        let check = is_when.then(|| super::checks::wait_facts(&conn, &hb, now));
         let inputs = WaitInputs {
             project_dir_exists,
             agent_resolvable: agent_name.is_some(),
             wakeup,
             wakeup_waiting,
+            check,
         };
         let mut state = derive(&eval_hb, &inputs, now);
 
+        // A wake-when row's next_fire_at is its next check, for display: a
+        // late check is the jobs loop's, never a heartbeat that is overdue.
         let overdue = hb.enabled
+            && !is_when
             && hb.in_flight_started_at.is_none()
             && is_overdue(state.next_fire_at.as_deref(), now_utc);
         let gate = overdue.then(|| overdue_gate(&state, last_tick, now_utc));
@@ -1060,6 +1134,7 @@ mod s3_derive_tests {
             agent_resolvable: true,
             wakeup: WakeupBody::Present,
             wakeup_waiting: None,
+            check: None,
         }
     }
 

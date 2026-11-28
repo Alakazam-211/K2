@@ -55,7 +55,7 @@ function rowFor(reason: string, nextFireAt: string | null): HeartbeatWaitFields 
 
 describe('the vocabulary contract (T-S3f, renderer half)', () => {
   it('the fixture is the daemon list and non-empty', () => {
-    expect(REASONS.length).toBe(15)
+    expect(REASONS.length).toBe(19)
     expect(REASONS).toContain('no_ticks')
   })
 

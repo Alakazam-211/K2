@@ -80,9 +80,11 @@ fn acme_directory(cfg: &AcmeConfig) -> String {
 
 fn reject_k2_dev(hostname: &str) -> Result<(), String> {
     if k2_core::hosts::in_zone(&hostname) {
-        return Err(
-            "Connect {label}.k2.dev names stay on cert.k2.dev — do not issue them here".into(),
-        );
+        return Err(format!(
+            "Connect {{label}}.{} names stay on {} — do not issue them here",
+            k2_core::hosts::ZONE,
+            k2_core::hosts::cert_broker_host()
+        ));
     }
     Ok(())
 }

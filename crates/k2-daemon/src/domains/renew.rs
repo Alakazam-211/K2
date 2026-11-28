@@ -386,7 +386,11 @@ pub fn qualifies(row: &AttachedRow) -> Result<(), String> {
     };
     let host = norm(&row.hostname);
     if k2_core::hosts::in_zone(&host) {
-        return Err("Connect *.k2.dev names stay on cert.k2.dev".into());
+        return Err(format!(
+            "Connect *.{} names stay on {}",
+            k2_core::hosts::ZONE,
+            k2_core::hosts::cert_broker_host()
+        ));
     }
     if !k2_core::domains::hostname_under_apex(&host, &b.apex) {
         return Err(format!("not under the attached apex {}", b.apex));
@@ -1301,7 +1305,14 @@ mod tests {
             ("box.k5.dev", "box.k5.dev"),
         ] {
             let why = qualifies(&row(host, "other", Some(binding(apex, false, None)))).expect_err(host);
-            assert_eq!(why, "Connect *.k2.dev names stay on cert.k2.dev", "{host}");
+            assert_eq!(
+                why,
+                format!("Connect *.{} names stay on {}", k2_core::hosts::ZONE, k2_core::hosts::cert_broker_host()),
+                "{host}"
+            );
+            if k2_core::brand::BRAND_ID == "k2" {
+                assert_eq!(why, "Connect *.k2.dev names stay on cert.k2.dev", "brand k2's text as before");
+            }
         }
         assert_eq!(qualifies(&row("app.example.com", "other", Some(binding("example.com", false, None)))), Ok(()));
     }

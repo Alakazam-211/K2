@@ -207,10 +207,18 @@ fn empty_pair_err() -> String {
 }
 
 /// Collapse a Connect zone label; leave LAN host:port / MagicDNS intact.
+/// A box zone typed twice or more (`x.k2.dev.k2.dev`, `x.k5.dev.k5.dev`:
+/// each of `hosts::BOX_NAME_ZONES`) is once; then a name in this build's
+/// zone is its bare label, which `dial` builds back under that zone. A
+/// name in our other zone keeps it (`x.k2.dev` on a K5 box is dialed as
+/// it is).
 fn normalize_connect_label(raw: &str) -> String {
     let mut n = raw.trim().to_lowercase();
-    while n.ends_with(".k2.dev.k2.dev") {
-        n.truncate(n.len() - crate::hosts::ZONE_SUFFIX.len());
+    for z in crate::hosts::BOX_NAME_ZONE_SUFFIXES {
+        let doubled = format!("{z}{z}");
+        while n.ends_with(&doubled) {
+            n.truncate(n.len() - z.len());
+        }
     }
     n.strip_suffix(crate::hosts::ZONE_SUFFIX).unwrap_or(&n).to_string()
 }
@@ -251,6 +259,40 @@ pub(crate) fn normalize_pair_routing(subdomain: &str, base_url: &str) -> Result<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A peer label typed with a box zone doubled collapses for each of
+    /// this build's box zones (k2.dev and k5.dev in ours, either brand);
+    /// this build's zone then comes off (a bare label), our other zone
+    /// stays on (the peer is dialed as named).
+    #[test]
+    fn brand_rule_a_doubled_zone_collapses_for_each_of_our_zones() {
+        let built = crate::hosts::ZONE_SUFFIX;
+        for z in crate::hosts::BOX_NAME_ZONE_SUFFIXES {
+            let want = if *z == built { "acme".to_string() } else { format!("acme{z}") };
+            for typed in [format!("acme{z}"), format!("acme{z}{z}"), format!(" ACME{z}{z}{z} ")] {
+                assert_eq!(normalize_connect_label(&typed), want, "{typed:?}");
+            }
+        }
+        assert_eq!(normalize_connect_label("acme"), "acme");
+        assert_eq!(normalize_connect_label("192.168.1.5:38471"), "192.168.1.5:38471");
+        assert_eq!(normalize_connect_label("box.tail1234.ts.net"), "box.tail1234.ts.net");
+        match crate::brand::BRAND_ID {
+            "k2" => {
+                assert_eq!(normalize_connect_label("acme.k2.dev.k2.dev"), "acme");
+                assert_eq!(normalize_connect_label("acme.k5.dev.k5.dev"), "acme.k5.dev");
+            }
+            "k5" => {
+                assert_eq!(normalize_connect_label("acme.k5.dev.k5.dev"), "acme");
+                assert_eq!(normalize_connect_label("acme.k2.dev.k2.dev"), "acme.k2.dev");
+                assert_eq!(
+                    normalize_pair_routing("acme.k2.dev.k2.dev", "").expect("a k2.dev peer").0,
+                    "acme.k2.dev",
+                    "a K5 box pairs a k2.dev peer by its own name"
+                );
+            }
+            _ => {}
+        }
+    }
 
     fn fresh_peer_pem() -> String {
         rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256)

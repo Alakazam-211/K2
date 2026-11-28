@@ -29,6 +29,7 @@ use crate::transport::client::{Auth, Client, OwnCurl};
 use crate::transport::remote;
 use k2_client::cli_install::LEGACY_NAME;
 use k2_client::cli_name;
+#[cfg(test)]
 use k2_client::hosts::ZONE_SUFFIX;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -214,12 +215,13 @@ fn text_of(v: Option<&Value>) -> String {
 /// HOST (by its name, its bare form, or the label), or `None`.
 pub fn host_id(want: &str, homes: &[PathBuf]) -> Option<String> {
     let b = remote::bare(want);
+    let z = remote::zone_of(want);
     let want_keys = [
         want.to_string(),
         want.to_lowercase(),
         b.clone(),
-        format!("{b}{ZONE_SUFFIX}"),
-        format!("{b}{}", ZONE_SUFFIX.to_uppercase()),
+        format!("{b}{z}"),
+        format!("{b}{}", z.to_uppercase()),
     ];
     for base in homes {
         let Some(Ok(Value::Array(entries))) = load(&base.join("connect-hosts.json")) else {
@@ -243,20 +245,22 @@ pub fn host_id(want: &str, homes: &[PathBuf]) -> Option<String> {
     None
 }
 
-/// The tokens Python's keys for HOST: HOST stripped, its form less the
-/// zone, and that form with the zone; each once, none empty.
+/// The tokens Python's keys for HOST: HOST stripped, its form less its
+/// zone ([`remote::zone_of`]: k2.dev or k5.dev in ours), and that form
+/// with the zone; each once, none empty.
 pub fn forget_keys(host: &str) -> Vec<String> {
     let host = host.trim_matches(super::super::py_space);
-    let upper = ZONE_SUFFIX.to_uppercase();
+    let z = remote::zone_of(host);
+    let upper = z.to_uppercase();
     let mut b = host;
-    while let Some(s) = b.strip_suffix(ZONE_SUFFIX) {
+    while let Some(s) = b.strip_suffix(z) {
         b = s;
     }
     while let Some(s) = b.strip_suffix(upper.as_str()) {
         b = s;
     }
     let mut keys: Vec<String> = Vec::new();
-    for k in [host.to_string(), b.to_string(), format!("{b}{ZONE_SUFFIX}")] {
+    for k in [host.to_string(), b.to_string(), format!("{b}{z}")] {
         if !k.is_empty() && !keys.contains(&k) {
             keys.push(k);
         }
@@ -618,6 +622,25 @@ mod tests {
             parse(&["--host", "http://127.0.0.1:9/"]),
             Form::Send { base, .. } if base == "http://127.0.0.1:9"
         ));
+    }
+
+    /// A `*.k5.dev` (or `*.k2.dev`) host's bare-label key is forgotten with
+    /// it, in its own zone, in either of our brands; the shell's Python does
+    /// the same.
+    #[test]
+    fn brand_rule_the_forget_keys_follow_the_host_s_own_box_zone() {
+        for z in k2_client::hosts::BOX_NAME_ZONE_SUFFIXES {
+            let up = z.to_uppercase();
+            assert_eq!(forget_keys(&format!("box{z}")), vec![format!("box{z}"), "box".to_string()]);
+            assert_eq!(
+                forget_keys(&format!("box{up}{z}")),
+                vec![format!("box{up}{z}"), "box".to_string(), format!("box{z}")]
+            );
+        }
+        if k2_client::brand::IS_OURS {
+            assert_eq!(forget_keys("cyberdyne.k5.dev"), ["cyberdyne.k5.dev", "cyberdyne"]);
+            assert_eq!(forget_keys("cyberdyne.k2.dev"), ["cyberdyne.k2.dev", "cyberdyne"]);
+        }
     }
 
     #[test]

@@ -676,9 +676,10 @@ pub fn version() -> Option<u64> {
 }
 
 /// Whether this box's names come only from the control plane: the list
-/// held for `cfg`'s token is active and its primary zone is not the
-/// platform zone (`hosts::PLATFORM_ZONE`: k2.dev in ours, none in a brand
-/// that isn't, so there any list's zone): a partner box. The owner never
+/// held for `cfg`'s token is active and its primary zone is not one of our
+/// platform zones (`hosts::PLATFORM_ZONES`: k2.dev and k5.dev in either of
+/// our brands, so a K5 box that kept its k2.dev names is still ours; none
+/// in a brand that isn't, so there any list's zone): a partner box. The owner never
 /// binds another label or token there (step A2b). The stored list is
 /// loaded first, as the relay refresh does, so the answer holds from the
 /// daemon's start. No list, a revoked one, or a platform-zone primary:
@@ -784,8 +785,13 @@ fn note_mode(m: Mode) {
 
 /// The switch in force for `cfg`, in this order:
 /// 1. a recognised [`MODE_ENV`] (the test override, debug builds only);
-/// 2. `on` when the list's primary zone is not k2.dev: such a box has no
-///    built name that works, so it never waits for the rollout;
+/// 2. `on` when the list's primary zone is not the zone this build names
+///    boxes under (`hosts::is_built_platform_zone`: k2.dev in brand k2,
+///    k5.dev in brand k5): such a box has no built name that works, so it
+///    never waits for the rollout. Our other zone counts here too: a K5 box
+///    that kept its k2.dev names serves them from the list, never from a
+///    built k5.dev name. Whose the names are is
+///    [`managed_by_provider`]'s question, where both of ours are ours;
 /// 3. a recognised `tunnel.json` `names_mode`;
 /// 4. `off`.
 ///
@@ -815,7 +821,7 @@ fn mode_from_zone(env: Option<&str>, stored: Option<&str>, zone: Option<&str>) -
     if let Some(m) = env.and_then(Mode::parse) {
         return m;
     }
-    if zone.is_some_and(|z| !crate::hosts::is_platform_zone(z)) {
+    if zone.is_some_and(|z| !crate::hosts::is_built_platform_zone(z)) {
         return Mode::On;
     }
     stored.and_then(Mode::parse).unwrap_or_default()
@@ -1828,6 +1834,47 @@ mod tests {
             let none = parse(&wire(r#"{"names":[],"namesVersion":3,"namesStatus":"none"}"#));
             assert_eq!(apply(&none, &c), ApplyOutcome::Replaced);
             assert!(!managed_by_provider(&c), "a revoked list");
+            reset_for_test();
+        });
+    }
+
+    /// Both of our zones are ours in either of our brands: a list whose
+    /// primary is our OTHER zone (a K5 box that kept its k2.dev names, a K2
+    /// box moved to k5.dev) is not a provider's, while its switch is still
+    /// on by itself (no built name in that zone works). A partner's list is
+    /// always its provider's, and a partner's own zone is never ours.
+    #[test]
+    fn brand_rule_both_of_our_zones_are_ours_and_the_switch_follows_the_built_zone() {
+        with_temp_home(|| {
+            reset_for_test();
+            let c = cfg("k2c_both_zones");
+            for (i, zone) in crate::hosts::BOX_NAME_ZONES.iter().enumerate() {
+                let fqdn = format!("acme.{zone}");
+                let list = parse(&wire(&ok_body(i as u64 + 1, zone, &[entry(zone, &fqdn)])));
+                assert_eq!(apply(&list, &c), ApplyOutcome::Replaced, "{zone}");
+                let built = *zone == crate::hosts::PRIMARY_ZONE;
+                if crate::brand::IS_OURS {
+                    assert!(!managed_by_provider(&c), "{zone} is ours in brand {}", crate::brand::BRAND_ID);
+                } else {
+                    assert!(managed_by_provider(&c), "a partner's list is its provider's: {zone}");
+                }
+                let names = names_of(zone, &[(zone, fqdn.as_str())]);
+                let want = if built && crate::brand::IS_OURS { Mode::Off } else { Mode::On };
+                assert_eq!(mode_from(None, None, Some(&names)), want, "{zone}: the switch follows the built zone");
+            }
+            match crate::brand::BRAND_ID {
+                "k5" => {
+                    assert!(crate::hosts::is_platform_zone("k2.dev"));
+                    let names = names_of("k2.dev", &[("k2.dev", "acme.k2.dev")]);
+                    assert_eq!(mode_from(None, Some("off"), Some(&names)), Mode::On, "a k2.dev list on a K5 box serves its names");
+                }
+                "k2" => {
+                    assert!(crate::hosts::is_platform_zone("k5.dev"));
+                    let names = names_of("k5.dev", &[("k5.dev", "acme.k5.dev")]);
+                    assert_eq!(mode_from(None, Some("off"), Some(&names)), Mode::On);
+                }
+                _ => {}
+            }
             reset_for_test();
         });
     }

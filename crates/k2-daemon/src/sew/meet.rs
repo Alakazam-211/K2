@@ -77,7 +77,10 @@ pub fn bind(env: &Env, app_id: &str) -> R<Value> {
             return Err(no(
                 "meet_bound",
                 409,
-                format!("meet.{label}.k2.dev is bound to App '{other}'; unbind it first ({CLI_NAME} hostchat meet unbind)"),
+                format!(
+                    "meet.{label}.{} is bound to App '{other}'; unbind it first ({CLI_NAME} hostchat meet unbind)",
+                    k2_core::hosts::ZONE
+                ),
             ));
         }
     }

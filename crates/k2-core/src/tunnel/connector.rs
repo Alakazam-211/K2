@@ -2424,8 +2424,9 @@ fn wait_for_exit(
                     && matches!(&hint, DnsHint::Active(r) if r == selector.current())
                 {
                     crate::log_debug!(
-                        "[tunnel] failover: staying on {}, k2.dev says the name points here",
-                        selector.current()
+                        "[tunnel] failover: staying on {}, {} says the name points here",
+                        selector.current(),
+                        crate::hosts::ZONE
                     );
                 }
                 publish_failover(failover_slot, selector);

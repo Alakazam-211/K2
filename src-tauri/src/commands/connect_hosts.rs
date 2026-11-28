@@ -154,9 +154,9 @@ fn write_tokens_map(map: &serde_json::Map<String, serde_json::Value>) -> Result<
 #[cfg(feature = "native-voice")]
 pub fn read_cli_token(hostname: &str) -> Option<String> {
     let map = read_tokens_map().ok()?;
-    let host = hostname.trim();
-    let bare = host.trim_end_matches(".k2.dev");
-    [host.to_string(), bare.to_string(), format!("{bare}.k2.dev")]
+    // The host, its bare label and the label in the zone it was under
+    // (k2.dev or k5.dev; this build's zone for a bare label).
+    k2_client::hosts::token_host_keys(hostname.trim())
         .iter()
         .find_map(|k| map.get(k).and_then(|v| v.as_str()).filter(|t| !t.is_empty()).map(str::to_string))
 }
@@ -196,13 +196,11 @@ pub fn connect_cli_token_delete(hostname: String) -> Result<(), String> {
     }
     let mut map = read_tokens_map()?;
     if map.remove(&host).is_none() {
-        // Also try bare / .k2.dev variants so forget matches upsert keying.
-        let bare = host
-            .trim_end_matches(".k2.dev")
-            .trim_end_matches(".K2.DEV")
-            .to_string();
-        map.remove(&bare);
-        map.remove(&format!("{bare}.k2.dev"));
+        // Also try the bare label and the label in its own zone (k2.dev or
+        // k5.dev) so forget matches upsert keying.
+        for key in k2_client::hosts::token_host_keys(&host).into_iter().skip(1) {
+            map.remove(&key);
+        }
     }
     write_tokens_map(&map)?;
     Ok(())

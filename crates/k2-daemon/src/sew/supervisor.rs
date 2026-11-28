@@ -2400,14 +2400,15 @@ pub fn public_url_warning(env: &Env) -> Value {
     let host = env
         .ops
         .box_label()
-        .map(|l| format!("<app>.{l}.k2.dev"))
+        .map(|l| format!("<app>.{l}.{}", k2_core::hosts::ZONE))
         .unwrap_or_else(|| "<host>".into());
     json!({
         "code": "public_url_unset",
         "message": format!(
             "Sew's public URL isn't set, so password setup links and invites won't open from outside this box. \
-             Set it to the https origin people use (your chat App, a host on this box's k2.dev label or a bound custom domain): \
-             {CLI_NAME} hostchat config --public-url https://{host}"
+             Set it to the https origin people use (your chat App, a host on this box's {} label or a bound custom domain): \
+             {CLI_NAME} hostchat config --public-url https://{host}",
+            k2_core::hosts::ZONE
         ),
         "fix": format!("{CLI_NAME} hostchat config --public-url https://{host}"),
     })

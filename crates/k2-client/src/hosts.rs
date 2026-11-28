@@ -152,10 +152,105 @@ const _: () = assert!(
     "an our-brand zones.label is k2.dev or k5.dev"
 );
 
-/// Whether `zone` is the [`PLATFORM_ZONE`]: never, for a brand that isn't
-/// ours.
+/// Whether two strings are the same bytes, in a `const`.
+const fn same_str(a: &str, b: &str) -> bool {
+    let (a, b) = (a.as_bytes(), b.as_bytes());
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut i = 0;
+    while i < a.len() {
+        if a[i] != b[i] {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// Our zone that is not this brand's box zone: `k5.dev` in brand k2,
+/// `k2.dev` in brand k5. Read only in our brands.
+const OTHER_OUR_ZONE: &str = if same_str(PRIMARY_ZONE, OUR_ZONES[0]) { OUR_ZONES[1] } else { OUR_ZONES[0] };
+
+/// [`OTHER_OUR_ZONE`] with its dot.
+const OTHER_OUR_ZONE_SUFFIX: &str = if same_str(PRIMARY_ZONE, OUR_ZONES[0]) { ".k5.dev" } else { ".k2.dev" };
+
+const _: () = assert!(
+    OTHER_OUR_ZONE_SUFFIX.len() == OTHER_OUR_ZONE.len() + 1 && is_or_under(OTHER_OUR_ZONE_SUFFIX, OTHER_OUR_ZONE)
+);
+
+const OUR_BOX_ZONES: [&str; 2] = [PRIMARY_ZONE, OTHER_OUR_ZONE];
+const OUR_BOX_ZONE_SUFFIXES: [&str; 2] = [ZONE_SUFFIX, OTHER_OUR_ZONE_SUFFIX];
+const PARTNER_BOX_ZONES: [&str; 1] = [PRIMARY_ZONE];
+const PARTNER_BOX_ZONE_SUFFIXES: [&str; 1] = [ZONE_SUFFIX];
+
+/// The zones a box's name may be under, this brand's box zone first. In
+/// our brands both of ours (`k2.dev` and `k5.dev`): servers move between
+/// them during the rename, and a K5 box upgraded from K2 keeps its k2.dev
+/// names. In a brand that isn't ours, its own box zone alone.
+pub const BOX_NAME_ZONES: &[&str] = if k2_brand::IS_OURS { &OUR_BOX_ZONES } else { &PARTNER_BOX_ZONES };
+
+/// [`BOX_NAME_ZONES`] with their dots, in the same order.
+pub const BOX_NAME_ZONE_SUFFIXES: &[&str] =
+    if k2_brand::IS_OURS { &OUR_BOX_ZONE_SUFFIXES } else { &PARTNER_BOX_ZONE_SUFFIXES };
+
+/// Our platform zones: in our brands both of ours, the brand's box zone
+/// ([`PLATFORM_ZONE`]) first; none in a brand that isn't ours. A partner's
+/// zone never is one.
+pub const PLATFORM_ZONES: &[&str] = if k2_brand::IS_OURS { &OUR_BOX_ZONES } else { &[] };
+
+/// Whether `zone` is one of [`PLATFORM_ZONES`]: k2.dev or k5.dev in our
+/// brands (either brand), never in a brand that isn't ours. Asks whose a
+/// box's names are (ours, or a provider's); which certificate path serves
+/// a zone is [`is_built_platform_zone`].
 pub fn is_platform_zone(zone: &str) -> bool {
+    PLATFORM_ZONES.contains(&zone)
+}
+
+/// Whether `zone` is [`PLATFORM_ZONE`], the zone this build names its
+/// boxes under: the one the legacy tunnel certificate (`<label>.<zone>`,
+/// `tunnel::tls::sans_for`) covers and built names (`box_host`) use. Our
+/// other zone is not: a name there takes its own zone certificate, and a
+/// box whose names are there has no built name that works.
+pub fn is_built_platform_zone(zone: &str) -> bool {
     PLATFORM_ZONE == Some(zone)
+}
+
+/// The suffix of the [`BOX_NAME_ZONES`] zone `host` ends with (ASCII
+/// case-insensitive, dot included): `.k5.dev` for `x.K5.dev`. None when it
+/// ends with none of them.
+pub fn box_zone_suffix_of(host: &str) -> Option<&'static str> {
+    BOX_NAME_ZONE_SUFFIXES.iter().copied().find(|z| strip_suffix_any_case(host, z).is_some())
+}
+
+/// `host` less `suffix` at its end, ASCII case-insensitive.
+fn strip_suffix_any_case<'a>(host: &'a str, suffix: &str) -> Option<&'a str> {
+    let at = host.len().checked_sub(suffix.len())?;
+    (host.is_char_boundary(at) && host[at..].eq_ignore_ascii_case(suffix)).then(|| &host[..at])
+}
+
+/// A Connect host's bare label: `host` less its [`BOX_NAME_ZONES`] zone,
+/// that zone taken off as many times as it is there, in any case
+/// (`x.k5.dev.k5.dev` and `x.K5.DEV` are `x`), and the suffix that was
+/// taken off, or this build's ([`ZONE_SUFFIX`]) when the host is under
+/// none of them (then the label is the host as given).
+pub fn split_box_label(host: &str) -> (&str, &'static str) {
+    let Some(z) = box_zone_suffix_of(host) else {
+        return (host, ZONE_SUFFIX);
+    };
+    let mut b = host;
+    while let Some(rest) = strip_suffix_any_case(b, z) {
+        b = rest;
+    }
+    (b, z)
+}
+
+/// The keys a Connect host's session token may be stored under, in order:
+/// the host as given, its bare label ([`split_box_label`]) and the label
+/// in the zone it was under (this build's zone for a bare label).
+pub fn token_host_keys(host: &str) -> Vec<String> {
+    let (bare, z) = split_box_label(host);
+    vec![host.to_string(), bare.to_string(), format!("{bare}{z}")]
 }
 
 /// The nameservers that serve the brand's zones (`zones.nameservers`, two
@@ -294,6 +389,13 @@ pub const WEB_API_BASE: &str = k2_brand::control::WEB_API;
 /// brand has no dashboard, and a hint names none.
 pub const DASHBOARD_URL: Option<&str> = k2_brand::links::DASHBOARD;
 
+/// The certificate broker's host, for text: [`CERT_BROKER_URL`] less its
+/// scheme and path (`cert.k2.dev` in ours).
+pub fn cert_broker_host() -> &'static str {
+    let rest = CERT_BROKER_URL.split_once("://").map_or(CERT_BROKER_URL, |(_, r)| r);
+    rest.split(['/', ':']).next().unwrap_or(rest)
+}
+
 /// A hint's link to the dashboard: `before`, [`DASHBOARD_URL`] and `after`,
 /// or nothing when the brand has no dashboard (the hint then names none).
 pub fn dashboard_link(before: &str, after: &str) -> String {
@@ -431,33 +533,95 @@ mod tests {
         }
     }
 
-    /// Ours has one platform zone, its box zone (k2.dev in brand k2, k5.dev
-    /// in brand k5); a brand that isn't ours has none, so no zone is ever
-    /// its platform zone.
+    /// Ours has both of our zones as platform zones, its box zone first
+    /// (k2.dev then k5.dev in brand k2, k5.dev then k2.dev in brand k5); the
+    /// built platform zone is the box zone alone. A brand that isn't ours
+    /// has none, so no zone is ever its platform zone, its own included.
     #[test]
-    fn the_platform_zone_is_ours_alone() {
+    fn brand_rule_both_of_our_zones_are_platform_zones_in_ours_and_none_in_a_partner_s() {
         if k2_brand::IS_OURS {
             assert_eq!(PLATFORM_ZONE, Some(PRIMARY_ZONE));
             assert!(OUR_ZONES.contains(&PRIMARY_ZONE), "{PRIMARY_ZONE}");
-            assert!(is_platform_zone(PRIMARY_ZONE));
-            for z in OUR_ZONES.iter().filter(|z| **z != PRIMARY_ZONE) {
-                assert!(!is_platform_zone(z), "{z}: one platform zone per brand");
+            assert_eq!(PLATFORM_ZONES.len(), 2);
+            assert_eq!(PLATFORM_ZONES[0], PRIMARY_ZONE, "this brand's zone first");
+            for z in OUR_ZONES {
+                assert!(is_platform_zone(z), "{z}: both of ours");
+                assert!(PLATFORM_ZONES.contains(&z));
             }
-            assert!(!is_platform_zone("partner.example"));
-            assert!(!is_platform_zone(APP_ZONE), "the sign-in edge's zone is never the platform zone");
+            assert!(is_built_platform_zone(PRIMARY_ZONE));
+            for z in OUR_ZONES.iter().filter(|z| **z != PRIMARY_ZONE) {
+                assert!(!is_built_platform_zone(z), "{z}: names are built under the box zone alone");
+            }
+            assert_eq!(BOX_NAME_ZONES, PLATFORM_ZONES);
         } else {
             assert_eq!(PLATFORM_ZONE, None);
+            assert!(PLATFORM_ZONES.is_empty());
             for z in ZONES {
                 assert!(!is_platform_zone(z), "{z}");
+                assert!(!is_built_platform_zone(z), "{z}");
             }
+            assert_eq!(BOX_NAME_ZONES, &[PRIMARY_ZONE]);
         }
-        if k2() {
-            assert_eq!(PLATFORM_ZONE, Some("k2.dev"));
-            assert!(!is_platform_zone("k5.dev"));
+        for z in ["partner.example", "k2.dev.example", "app.k2.dev", "app.k5.dev", "", APP_ZONE] {
+            assert!(!is_platform_zone(z), "{z:?} is never a platform zone");
+            assert!(!is_built_platform_zone(z), "{z:?}");
         }
-        if k2_brand::BRAND_ID == "k5" {
-            assert_eq!(PLATFORM_ZONE, Some("k5.dev"));
-            assert!(!is_platform_zone("k2.dev"), "a k5 box's platform zone is k5.dev alone");
+        for (z, s) in BOX_NAME_ZONES.iter().zip(BOX_NAME_ZONE_SUFFIXES) {
+            assert_eq!(*s, format!(".{z}"));
+        }
+        match k2_brand::BRAND_ID {
+            "k2" => {
+                assert_eq!(PLATFORM_ZONES, &["k2.dev", "k5.dev"]);
+                assert_eq!(PLATFORM_ZONE, Some("k2.dev"));
+                assert!(is_platform_zone("k5.dev"), "a k2 box takes k5.dev names as ours");
+            }
+            "k5" => {
+                assert_eq!(PLATFORM_ZONES, &["k5.dev", "k2.dev"]);
+                assert_eq!(PLATFORM_ZONE, Some("k5.dev"));
+                assert!(is_platform_zone("k2.dev"), "a K5 box upgraded from K2 keeps its k2.dev names as ours");
+            }
+            "xy" => assert!(!is_platform_zone("box.desk.example.invalid"), "a partner's own zone is never a platform zone"),
+            _ => {}
+        }
+    }
+
+    /// A Connect host's bare label and token keys: each of this build's box
+    /// zones is taken off (doubled too, either case); a bare label keeps
+    /// this build's zone. Brand k2 reads a k2.dev host as it always did.
+    #[test]
+    fn brand_rule_a_host_s_bare_label_drops_whichever_box_zone_it_is_under() {
+        for (z, s) in BOX_NAME_ZONES.iter().zip(BOX_NAME_ZONE_SUFFIXES) {
+            let up = s.to_uppercase();
+            assert_eq!(box_zone_suffix_of(&format!("x.{z}")), Some(*s));
+            assert_eq!(split_box_label(&format!("x.{z}")), ("x", *s));
+            assert_eq!(split_box_label(&format!("x{s}{s}{s}")), ("x", *s), "doubled {z}");
+            assert_eq!(split_box_label(&format!("x{up}")), ("x", *s), "upper {z}");
+            assert_eq!(
+                token_host_keys(&format!("x.{z}")),
+                [format!("x.{z}"), "x".to_string(), format!("x.{z}")]
+            );
+        }
+        assert_eq!(split_box_label("x"), ("x", ZONE_SUFFIX));
+        assert_eq!(token_host_keys("x"), ["x".to_string(), "x".into(), format!("x{ZONE_SUFFIX}")]);
+        assert_eq!(split_box_label("x.example.com"), ("x.example.com", ZONE_SUFFIX));
+        assert_eq!(box_zone_suffix_of("xk2.dev"), None, "a dot before the zone");
+        assert_eq!(box_zone_suffix_of(""), None);
+        match k2_brand::BRAND_ID {
+            "k2" => {
+                assert_eq!(token_host_keys("cyberdyne.k2.dev"), ["cyberdyne.k2.dev", "cyberdyne", "cyberdyne.k2.dev"]);
+                assert_eq!(token_host_keys("cyberdyne"), ["cyberdyne", "cyberdyne", "cyberdyne.k2.dev"]);
+                assert_eq!(token_host_keys("cyberdyne.k5.dev"), ["cyberdyne.k5.dev", "cyberdyne", "cyberdyne.k5.dev"]);
+            }
+            "k5" => {
+                assert_eq!(token_host_keys("cyberdyne.k5.dev"), ["cyberdyne.k5.dev", "cyberdyne", "cyberdyne.k5.dev"]);
+                assert_eq!(token_host_keys("cyberdyne"), ["cyberdyne", "cyberdyne", "cyberdyne.k5.dev"]);
+                assert_eq!(token_host_keys("cyberdyne.k2.dev"), ["cyberdyne.k2.dev", "cyberdyne", "cyberdyne.k2.dev"]);
+            }
+            "xy" => {
+                assert_eq!(split_box_label("x.k2.dev"), ("x.k2.dev", ".box.desk.example.invalid"), "ours are not a partner's");
+                assert_eq!(split_box_label("x.box.desk.example.invalid"), ("x", ".box.desk.example.invalid"));
+            }
+            _ => {}
         }
     }
 
@@ -587,9 +751,11 @@ mod tests {
     /// next update.
     #[test]
     fn the_service_addresses_are_what_they_were() {
+        assert!(CERT_BROKER_URL.contains(cert_broker_host()) && !cert_broker_host().contains('/'));
         if !k2() {
             return;
         }
+        assert_eq!(cert_broker_host(), "cert.k2.dev");
         assert_eq!(RELAY_HOST, "relay.k2.dev");
         assert_eq!(RELAY_LIST_URL, "https://k2.dev/api/tunnel/relays");
         assert_eq!(CONNECT_BASE, "https://connect.k2.dev");

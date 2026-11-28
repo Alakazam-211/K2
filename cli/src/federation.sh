@@ -344,7 +344,7 @@ for p in peers:
         host = base
     elif sub.startswith('http://') or sub.startswith('https://') or ':' in sub or sub.endswith('.ts.net'):
         host = sub
-    elif sub and not sub.endswith('.k2.dev'):
+    elif sub and not sub.endswith(('.k2.dev', '.k5.dev')):
         host = sub + '.k2.dev'
     else:
         host = sub or '—'

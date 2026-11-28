@@ -45,3 +45,6 @@ brand.root_helper_install_fetch(<version>)	curl -fsS --proto '=https' https://up
 hosts.ACCOUNT_DB	(empty)
 account_db.DEFAULT	(none)
 hosts.ACCOUNT_DB_ANON_KEY	(none)
+hosts.PLATFORM_ZONES	(empty)
+hosts.BOX_NAME_ZONES	box.desk.example.invalid
+hosts.BOX_NAME_ZONE_SUFFIXES	.box.desk.example.invalid

@@ -176,7 +176,7 @@ pub fn resolve(cfg: &TunnelConfig) -> Result<String, String> {
     let l = super::subdomains::fetch_confirmed_label(&cfg.token)?
         .ok_or_else(|| "the control plane marks no subdomain as this tunnel token's own".to_string())?;
     if !label_ok(&l) {
-        return Err(format!("the control plane confirmed {l:?}, which is not a k2.dev label"));
+        return Err(format!("the control plane confirmed {l:?}, which is not a {} label", crate::hosts::ZONE));
     }
     remember(&cfg.token, &l);
     Ok(l)

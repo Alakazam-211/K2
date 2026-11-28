@@ -69,16 +69,16 @@ _remote_host_id_for_host() {
 import json, os, sys
 
 def bare(h):
-    h = (h or "").strip().lower()
-    while h.endswith(".k2.dev.k2.dev"):
-        h = h[: -len(".k2.dev")]
-    if h.endswith(".k2.dev"):
-        h = h[: -len(".k2.dev")]
+    h = (h or "").strip().lower(); z = ".k5.dev" if h.endswith(".k5.dev") else ".k2.dev"
+    while h.endswith(z + z):
+        h = h[: -len(z)]
+    if h.endswith(z):
+        h = h[: -len(z)]
     return h
 
 want = sys.argv[1]
 b = bare(want)
-want_keys = {want, want.lower(), b, b + ".k2.dev", b + ".K2.DEV"}
+want_keys = {want, want.lower(), b, b + (z := ".k5.dev" if want.strip().lower().endswith(".k5.dev") else ".k2.dev"), b + z.upper()}
 home = os.environ.get("K2_HOME") or os.path.join(os.path.expanduser("~"), ".k2")
 homes = [home]
 alt = os.path.join(os.path.expanduser("~"), ".k2so")
@@ -123,11 +123,11 @@ homes = [(home, "connect-tokens.json")]
 alt = os.path.join(os.path.expanduser("~"), ".k2so")
 if os.path.isdir(alt) and os.path.realpath(alt) != os.path.realpath(home):
     homes.append((alt, "the old .k2so connect-tokens.json"))
-b = host
-while b.endswith(".k2.dev"):
-    b = b[: -len(".k2.dev")]
-while b.endswith(".K2.DEV"):
-    b = b[: -len(".K2.DEV")]
+b = host; z = ".k5.dev" if host.lower().endswith(".k5.dev") else ".k2.dev"
+while b.endswith(z):
+    b = b[: -len(z)]
+while b.endswith(z.upper()):
+    b = b[: -len(z)]
 gone = []
 for base, label in homes:
     path = os.path.join(base, "connect-tokens.json")
@@ -137,7 +137,7 @@ for base, label in homes:
         data = json.load(fh)
     if not isinstance(data, dict):
         sys.exit("%s is not a JSON object" % path)
-    keys = [k for k in dict.fromkeys([host, b, b + ".k2.dev"]) if k and data.get(k) == tok]
+    keys = [k for k in dict.fromkeys([host, b, b + z]) if k and data.get(k) == tok]
     if not keys:
         continue
     for k in keys:

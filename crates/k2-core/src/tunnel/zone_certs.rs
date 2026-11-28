@@ -204,14 +204,16 @@ pub fn target_of(entry: &NameEntry) -> ZoneTarget {
 }
 
 /// The zones that take a certificate here: every entry of an active list
-/// but the platform zone's, in list order, while the switch is on. Empty
+/// but the built platform zone's (`hosts::is_built_platform_zone`: the
+/// legacy certificate covers that one; our other zone takes its own), in
+/// list order, while the switch is on. Empty
 /// otherwise.
 pub fn targets_in(mode: Mode, names: Option<&Names>) -> Vec<ZoneTarget> {
     match (mode, names) {
         (Mode::On, Some(n)) => n
             .entries
             .iter()
-            .filter(|e| !crate::hosts::is_platform_zone(&e.zone))
+            .filter(|e| !crate::hosts::is_built_platform_zone(&e.zone))
             .filter(|e| match check_entry(e) {
                 Ok(()) => true,
                 Err(err) => {
@@ -232,7 +234,7 @@ pub fn target_in(mode: Mode, names: Option<&Names>, zone: &str) -> Result<ZoneTa
         return Err(ZoneCertError::SwitchOff);
     }
     let n = names.ok_or(ZoneCertError::NoNames)?;
-    if crate::hosts::is_platform_zone(&zone) {
+    if crate::hosts::is_built_platform_zone(&zone) {
         return Err(ZoneCertError::PlatformZone(zone));
     }
     let entry = n
@@ -587,6 +589,38 @@ mod tests {
             // zone's to it, as a partner zone's is.
             assert!(needs_platform_cert_in(Mode::On, Some(&plat)));
             assert!(!needs_platform_cert_in(Mode::On, Some(&k2)));
+        }
+    }
+
+    /// Both of our zones are our platform zones (whose names they are), but
+    /// the legacy certificate covers the built one alone: a name in our
+    /// other zone (a K5 box's kept k2.dev name) still takes its own zone
+    /// certificate, and is never served the legacy one; the built zone's
+    /// never does. A partner's zone is never filtered out.
+    #[test]
+    fn brand_rule_our_other_zone_takes_its_own_certificate() {
+        let mut entries: Vec<NameEntry> =
+            crate::hosts::BOX_NAME_ZONES.iter().map(|z| entry(z, &format!("alice.{z}"))).collect();
+        entries.push(entry("partner.example", "alice.partner.example"));
+        let n = list(entries, P);
+        let zones: Vec<String> = targets_in(Mode::On, Some(&n)).into_iter().map(|t| t.zone).collect();
+        let mut want: Vec<String> = crate::hosts::BOX_NAME_ZONES
+            .iter()
+            .filter(|z| !crate::hosts::is_built_platform_zone(z))
+            .map(|z| z.to_string())
+            .collect();
+        want.push("partner.example".into());
+        assert_eq!(zones, want);
+        for z in crate::hosts::PLATFORM_ZONES {
+            assert!(crate::hosts::is_platform_zone(z));
+            let built = crate::hosts::is_built_platform_zone(z);
+            assert_eq!(matches!(target_in(Mode::On, Some(&n), z), Err(ZoneCertError::PlatformZone(_))), built, "{z}");
+        }
+        match crate::brand::BRAND_ID {
+            "k5" => assert_eq!(zones, ["k2.dev", "partner.example"], "a K5 box's k2.dev name keeps its own certificate"),
+            "k2" => assert_eq!(zones, ["k5.dev", "partner.example"]),
+            "xy" => assert_eq!(zones, ["box.desk.example.invalid", "partner.example"]),
+            _ => {}
         }
     }
 

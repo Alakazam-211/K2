@@ -45,3 +45,6 @@ brand.root_helper_install_fetch(<version>)	curl -fsSL --proto '=https' --proto-r
 hosts.ACCOUNT_DB	https://ttgcalfrzzgkxnfepkiu.supabase.co,https://db.k5.dev,https://db.k2.dev
 account_db.DEFAULT	https://ttgcalfrzzgkxnfepkiu.supabase.co
 hosts.ACCOUNT_DB_ANON_KEY	eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InR0Z2NhbGZyenpna3huZmVwa2l1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODA1MDIyMzksImV4cCI6MjA5NjA3ODIzOX0.L28xgtYkPEj5eCNDGO5Zf5xxhdKQLxKD8c1CJRHNqI8
+hosts.PLATFORM_ZONES	k2.dev,k5.dev
+hosts.BOX_NAME_ZONES	k2.dev,k5.dev
+hosts.BOX_NAME_ZONE_SUFFIXES	.k2.dev,.k5.dev

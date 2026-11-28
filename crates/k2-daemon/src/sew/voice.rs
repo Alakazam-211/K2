@@ -217,7 +217,7 @@ fn not_ours(url: &str, label: Option<&str>) -> Fail {
         400,
         format!(
             "{url} is not on this box: use a host under {} or a custom domain bound to this box ({CLI_NAME} domain attach)",
-            label.map(|l| k2_core::hosts::box_host(&l)).unwrap_or_else(|| "<label>.k2.dev".into())
+            label.map(|l| k2_core::hosts::box_host(&l)).unwrap_or_else(|| format!("<label>.{}", k2_core::hosts::ZONE))
         ),
     )
 }
@@ -226,7 +226,11 @@ fn not_ours(url: &str, label: Option<&str>) -> Fail {
 pub fn check_voice_url(env: &Env, url: &str) -> R<String> {
     let url = url.trim();
     if !pin::voice_url_ok(url) {
-        return Err(no("bad_request", 400, "voice URL must be wss://<host> (lowercase, no port, no path), e.g. wss://hearth.<box>.k2.dev"));
+        return Err(no(
+            "bad_request",
+            400,
+            format!("voice URL must be wss://<host> (lowercase, no port, no path), e.g. wss://hearth.<box>.{}", k2_core::hosts::ZONE),
+        ));
     }
     let label = env.ops.box_label();
     let host = url_host(url, "wss").unwrap_or("");
@@ -294,7 +298,7 @@ pub fn preflight(env: &Env) -> Vec<Value> {
         Err(e) => c.push(check("pin", "fail", e, concat!("this ", product_name!(), " build pins no sew-media release for this CPU"))),
     }
     match env.ops.box_label() {
-        Some(l) => c.push(check("label", "ok", format!("{l}.k2.dev; TURN host {}", turn_host(&l)), "")),
+        Some(l) => c.push(check("label", "ok", format!("{l}.{}; TURN host {}", k2_core::hosts::ZONE, turn_host(&l)), "")),
         None => c.push(check("label", "fail", concat!("no ", login_name!(), " label"), concat!("voice needs ", login_name!(), " for the TURN host and certificate"))),
     }
     // 0.46.8 (V5): voice through the tunnel needs no public port or node IP.
@@ -648,7 +652,7 @@ pub(super) fn point_voice_label(env: &Env, label: &str, url: &str, had: bool, wa
     if url == default_voice_url(label) {
         match env.ops.nested_label(VOICE_LABEL, Some(&format!("127.0.0.1:{SEW_MEDIA_LOOPBACK_PORT}"))) {
             Ok(()) => label_ok = true,
-            Err(e) => warnings.push(format!("the nested voice label could not be pointed at sew-media ({e}): {LOGIN_NAME} Pro is needed for voice.{label}.k2.dev")),
+            Err(e) => warnings.push(format!("the nested voice label could not be pointed at sew-media ({e}): {LOGIN_NAME} Pro is needed for voice.{label}.{}", k2_core::hosts::ZONE)),
         }
     } else if had && env.ops.nested_label(VOICE_LABEL, None).is_ok() {
         label_ok = false;
@@ -657,7 +661,10 @@ pub(super) fn point_voice_label(env: &Env, label: &str, url: &str, had: bool, wa
 }
 
 fn install_steps(env: &Env, req: &InstallRequest) -> R<Value> {
-    let label = env.ops.box_label().ok_or_else(|| no("no_connect_label", 409, concat!("voice needs ", login_name!(), " (the TURN host is turn-<label>.k2.dev)")))?;
+    let label = env
+        .ops
+        .box_label()
+        .ok_or_else(|| no("no_connect_label", 409, format!("voice needs {LOGIN_NAME} (the TURN host is turn-<label>.{})", k2_core::hosts::ZONE)))?;
     let mut st = load(env);
     let url = match &req.public_url {
         Some(u) => check_voice_url(env, u)?,

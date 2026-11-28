@@ -290,7 +290,7 @@ pub fn peers_reader(raw: &[u8]) -> Shown {
                 || sub.ends_with(".ts.net")
             {
                 sub
-            } else if !sub.is_empty() && !sub.ends_with(ZONE_SUFFIX) {
+            } else if !sub.is_empty() && !k2_client::hosts::BOX_NAME_ZONE_SUFFIXES.iter().any(|z| sub.ends_with(*z)) {
                 format!("{sub}{ZONE_SUFFIX}")
             } else if sub.is_empty() {
                 "\u{2014}".to_string()

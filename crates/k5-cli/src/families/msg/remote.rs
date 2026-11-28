@@ -187,16 +187,9 @@ fn bare(h: &Value, from: u32) -> Result<String, Raise> {
     Ok(bare_str(&t))
 }
 
+/// The same `bare` as the transport's (each of this build's box zones).
 fn bare_str(h: &str) -> String {
-    let mut h = strip(h).to_lowercase();
-    let doubled = format!("{ZONE_SUFFIX}{ZONE_SUFFIX}");
-    while h.ends_with(&doubled) {
-        h.truncate(h.len() - ZONE_SUFFIX.len());
-    }
-    if h.ends_with(ZONE_SUFFIX) {
-        h.truncate(h.len() - ZONE_SUFFIX.len());
-    }
-    h
+    crate::transport::remote::bare(h)
 }
 
 fn inside(from: u32, line: u32, name: &'static str, r: Raise) -> Raise {
@@ -306,7 +299,10 @@ pub fn peers(raw: &[u8], host: &str) -> Read {
             let hp = host_port(&s(&base), 59)?;
             known.push(if hp.is_empty() { base } else { hp });
         } else if !sub.is_empty() {
-            if sub.contains(':') || sub.ends_with(".ts.net") || sub.ends_with(ZONE_SUFFIX) {
+            if sub.contains(':')
+                || sub.ends_with(".ts.net")
+                || k2_client::hosts::BOX_NAME_ZONE_SUFFIXES.iter().any(|z| sub.ends_with(*z))
+            {
                 known.push(sub);
             } else {
                 known.push(format!("{sub}{ZONE_SUFFIX}"));

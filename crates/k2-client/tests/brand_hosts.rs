@@ -96,6 +96,9 @@ fn dump() -> String {
         ("hosts.ACCOUNT_DB".into(), list(hosts::ACCOUNT_DB)),
         ("account_db.DEFAULT".into(), opt(k2_client::account_db::DEFAULT)),
         ("hosts.ACCOUNT_DB_ANON_KEY".into(), opt(hosts::ACCOUNT_DB_ANON_KEY)),
+        ("hosts.PLATFORM_ZONES".into(), list(hosts::PLATFORM_ZONES)),
+        ("hosts.BOX_NAME_ZONES".into(), list(hosts::BOX_NAME_ZONES)),
+        ("hosts.BOX_NAME_ZONE_SUFFIXES".into(), list(hosts::BOX_NAME_ZONE_SUFFIXES)),
     ];
     let mut out = String::new();
     for (name, value) in rows {

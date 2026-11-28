@@ -513,7 +513,7 @@ pub fn map_cp_error(status: u16, body: &str) -> String {
         .filter(|s| !s.is_empty());
     match err.as_str() {
         "pro_required" => {
-            "pro_required: nested subdomains need a Pro plan (https://k2.dev/dashboard)".into()
+            format!("pro_required: nested subdomains need a Pro plan{}", crate::hosts::dashboard_link(" (", ")"))
         }
         "bad_label" => {
             "bad_label: Invalid label (use lowercase letters, digits, and dashes).".into()

@@ -534,7 +534,10 @@ pub fn move_in(env: &Env, st: VoiceState) -> R<Value> {
     let mut warnings = Vec::new();
     if had_dns {
         if let Err(e) = env.ops.cp("DELETE", &format!("/turn/dns/{dns_label}"), None) {
-            warnings.push(format!("the old turn-{dns_label}.k2.dev A record was not removed (it names this box's IP): {e}"));
+            warnings.push(format!(
+                "the old {} A record was not removed (it names this box's IP): {e}",
+                k2_core::hosts::turn_host(&dns_label)
+            ));
         }
     }
     let served = lane_and_served(env, &h, st.cert_leaf_sha256.as_deref(), &mut warnings);
@@ -588,7 +591,7 @@ pub fn move_out(env: &Env, st: VoiceState) -> R<Value> {
         "ok": true, "installed": true, "turnTier": voice::TIER_DIRECT, "from": TIER_TUNNEL, "changed": true,
         "turnHost": voice::turn_host(&label), "nodeIp": node_ip, "turnTlsPort": k2_root_proto::sew::SEW_TURN_TLS_PORT,
         "restarted": [UNIT_MEDIA], "note": "sew-media restarted: calls in progress dropped",
-        "exposure": "Direct mode makes this box's address public: its IP is in DNS (turn-<label>.k2.dev), in public certificate logs, and visible to everyone who joins a call.",
+        "exposure": format!("Direct mode makes this box's address public: its IP is in DNS (turn-<label>.{}), in public certificate logs, and visible to everyone who joins a call.", k2_core::hosts::ZONE),
     }))
 }
 

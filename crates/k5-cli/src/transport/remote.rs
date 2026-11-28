@@ -340,15 +340,25 @@ pub fn homes(home: &Path, user_home: Option<PathBuf>) -> Vec<PathBuf> {
     homes
 }
 
-/// The Python's `bare`: lower case, less the zone (twice doubled, once).
+/// The zone the Python's `bare` and `host_keys` take off and put back for
+/// `h` (stripped, any case), dot included: the box zone it ends with,
+/// k2.dev or k5.dev in ours (`hosts::BOX_NAME_ZONES`), else this build's.
+/// The shell's `z = ".k5.dev" if h.endswith(".k5.dev") else ".k2.dev"`.
+pub fn zone_of(h: &str) -> &'static str {
+    k2_client::hosts::box_zone_suffix_of(py_strip(h)).unwrap_or(ZONE_SUFFIX)
+}
+
+/// The Python's `bare`: lower case, less its zone ([`zone_of`]: doubled,
+/// then once).
 pub fn bare(h: &str) -> String {
     let mut h = py_strip(h).to_lowercase();
-    let doubled = format!("{ZONE_SUFFIX}{ZONE_SUFFIX}");
+    let z = zone_of(&h);
+    let doubled = format!("{z}{z}");
     while h.ends_with(&doubled) {
-        h.truncate(h.len() - ZONE_SUFFIX.len());
+        h.truncate(h.len() - z.len());
     }
-    if h.ends_with(ZONE_SUFFIX) {
-        h.truncate(h.len() - ZONE_SUFFIX.len());
+    if h.ends_with(z) {
+        h.truncate(h.len() - z.len());
     }
     h
 }
@@ -360,12 +370,13 @@ pub fn host_keys(h: &str) -> Vec<String> {
         return Vec::new();
     }
     let b = bare(h);
+    let z = zone_of(h);
     let mut keys = vec![
         h.to_string(),
         h.to_lowercase(),
         b.clone(),
-        format!("{b}{ZONE_SUFFIX}"),
-        format!("{b}{}", ZONE_SUFFIX.to_uppercase()),
+        format!("{b}{z}"),
+        format!("{b}{}", z.to_uppercase()),
     ];
     keys.retain(|k| !k.is_empty());
     keys
@@ -704,6 +715,37 @@ mod tests {
             assert!(!c.tls, "{host}");
             assert_eq!((c.host.as_str(), c.unsendable.as_deref()), (host, None));
             assert!(c.port_file.is_some(), "{host}");
+        }
+    }
+
+    /// Each of this build's box zones (k2.dev and k5.dev in ours) comes off
+    /// a host and goes back on its bare label, as the shell's Python does;
+    /// a bare label takes this build's zone.
+    #[test]
+    fn brand_rule_bare_and_host_keys_take_whichever_box_zone_the_host_is_under() {
+        for z in k2_client::hosts::BOX_NAME_ZONE_SUFFIXES {
+            let up = z.to_uppercase();
+            assert_eq!(zone_of(&format!(" Box{up} ")), *z);
+            assert_eq!(bare(&format!(" Box{z}{z}{z} ")), "box", "{z}");
+            assert_eq!(bare(&format!("Box{up}")), "box", "{z}");
+            assert_eq!(
+                host_keys(&format!("Box{z}")),
+                vec![format!("Box{z}"), format!("box{z}"), "box".into(), format!("box{z}"), format!("box{up}")]
+            );
+        }
+        assert_eq!(zone_of("box"), ZONE_SUFFIX);
+        match k2_client::brand::BRAND_ID {
+            "k2" => {
+                assert_eq!(bare("box.k5.dev.k5.dev"), "box");
+                assert_eq!(host_keys("box.k5.dev")[3..], ["box.k5.dev".to_string(), "box.K5.DEV".into()]);
+                assert_eq!(host_keys("box")[3..], ["box.k2.dev".to_string(), "box.K2.DEV".into()], "as before");
+            }
+            "k5" => {
+                assert_eq!(bare("box.k2.dev"), "box", "a K5 CLI reads a k2.dev host too");
+                assert_eq!(host_keys("box.k2.dev")[3..], ["box.k2.dev".to_string(), "box.K2.DEV".into()]);
+                assert_eq!(host_keys("box.k5.dev")[3..], ["box.k5.dev".to_string(), "box.K5.DEV".into()]);
+            }
+            _ => {}
         }
     }
 

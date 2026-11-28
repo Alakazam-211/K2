@@ -211,7 +211,12 @@ describe('Settings → Logs → Jobs', () => {
       return el
     })
     expect(callout.textContent).toMatch(/^All jobs are paused, by admin at \d{1,2}:\d\d (AM|PM)\. None will run until an owner or admin resumes them\.Resume all jobs$/)
-    expect(view.getByTestId('jobs-pause-all').textContent).toBe('Resume all jobs')
+    // The callout holds Resume all jobs; the header doesn't repeat it.
+    expect(view.queryByTestId('jobs-pause-all')).toBeNull()
+    await act(async () => {
+      fireEvent.click(within(callout).getByText('Resume all jobs'))
+    })
+    expect(daemon.calls.find(([m, r]) => m === 'POST' && r === 'jobs/resume')?.[2]).toEqual({ all: true })
     const runNow = within(view.container.querySelector('[data-job-row="collect-ovh"]') as HTMLElement).getByText('Run now') as HTMLButtonElement
     expect(runNow.disabled).toBe(true)
     expect(runNow.title).toBe('All jobs are paused, so this one can’t run now.')

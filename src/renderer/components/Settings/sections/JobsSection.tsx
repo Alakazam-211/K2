@@ -154,15 +154,17 @@ export function JobsSection(): React.JSX.Element {
 
   // Members get no controls at all (K2 Design answer 4); a viewer who may
   // change jobs but not pause every one sees the button off, saying why.
+  // While every job is paused the callout holds Resume all jobs, so the
+  // header doesn't repeat it.
   const pauseAction =
-    !canManage || !list || list.jobs.length === 0 ? undefined : (
+    !canManage || paused || !list || list.jobs.length === 0 ? undefined : (
       <Button
         disabled={!canPauseAll || allBusy}
         title={canPauseAll ? undefined : 'Owners and admins can pause every job.'}
-        onClick={() => void store.getState().setAllPaused(!paused)}
+        onClick={() => void store.getState().setAllPaused(true)}
         data-testid="jobs-pause-all"
       >
-        {paused ? 'Resume all jobs' : 'Pause all jobs'}
+        Pause all jobs
       </Button>
     )
 

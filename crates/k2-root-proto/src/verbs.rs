@@ -1013,7 +1013,7 @@ pub enum Verb {
     /// `creds remove <cred>` (daemon): delete a K2-owned `.cred` that no
     /// K2 drop-in still loads.
     CredsRemove(String),
-    // compliance (protocol 20, `namespaces.compliance`; see `crate::compliance`)
+    // compliance (protocol 21, `namespaces.compliance`; see `crate::compliance`)
     /// `compliance nft-input-policy` (daemon, read-only, no lock): the input
     /// base chains' family, table, name, hook and policy from the fixed
     /// `nft -j list chains` (64 KiB cap, 5 s timeout, stderr discarded) and
@@ -2567,7 +2567,7 @@ mod tests {
             // (protocol 16).
             &["desktop", "packages", "install"],
             // Root reads the firewall layout for the report card (protocol
-            // 20): the daemon's call only, never Open (build pack §4.12, F-2).
+            // 21): the daemon's call only, never Open (build pack §4.12, F-2).
             &["compliance", "nft-input-policy"],
         ];
         let open: &[&[&str]] = &[
@@ -2617,7 +2617,7 @@ mod tests {
             &["helper", "cli-refresh", "0.40.148"],
             &["helper", "cli-refresh", ""],
             // compliance nft-input-policy takes nothing: no family, table,
-            // path, flag or `ruleset` (protocol 20).
+            // path, flag or `ruleset` (protocol 21).
             &["compliance"],
             &["compliance", "nft-input-policy", "ruleset"],
             &["compliance", "nft-input-policy", "--json"],
@@ -3175,7 +3175,7 @@ mod tests {
                         // Report only (protocol 20): it reads the table and
                         // the cgroups' inodes, and must not wait on an apply.
                         | Verb::AgentNft(crate::agent_nft::NftVerb::Status)
-                        // The report card's firewall read (protocol 20): read-only,
+                        // The report card's firewall read (protocol 21): read-only,
                         // bounded, never the global lock (build pack §4.12).
                         | Verb::ComplianceNftInputPolicy
                 )

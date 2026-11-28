@@ -2548,6 +2548,6 @@ mod cli_alias_tests;
 // `helper hosted-claim-remove` (protocol 20), same fakes.
 #[path = "hosted_claim_tests.rs"]
 mod hosted_claim_tests;
-// The `compliance` namespace (protocol 20, the report card's nft read), same fakes.
+// The `compliance` namespace (protocol 21, the report card's nft read), same fakes.
 #[path = "compliance_tests.rs"]
 mod compliance_tests;

@@ -1,4 +1,4 @@
-//! `compliance nft-input-policy` (protocol 20, `namespaces.compliance`;
+//! `compliance nft-input-policy` (protocol 21, `namespaces.compliance`;
 //! build pack `build-k5-report-card-r0-v1` §4.12, T-ENC-17, T-ENC-19,
 //! T-ENC-20) over the temp root and fakes of `tests.rs`. A fake `nft` is
 //! either a closure or `/bin/sh` run through the real bounded runner; the
@@ -250,6 +250,23 @@ fn version_announces_the_compliance_namespace() {
     assert!(v["protocol"].as_u64().unwrap() >= u64::from(COMPLIANCE_MIN_PROTOCOL));
     assert_eq!(v["namespaces"]["compliance"], true, "{v}");
     assert_eq!(v["namespaces"]["agentscope"], true, "the earlier flags are still there");
+    assert_eq!(v["namespaces"]["hostedclaim"], true, "protocol 20's flags are still there");
+    assert_eq!(v["namespaces"]["agentnft"], true, "protocol 20's flags are still there");
+}
+
+/// The op is protocol 21, on top of 20 (the hosted-claim marker and the
+/// agents table): this build answers 21 and its signed marker says 21; the
+/// daemon never asks a helper below 21 (k2-core's client test).
+#[test]
+fn compliance_rides_protocol_21_never_20() {
+    assert_eq!(COMPLIANCE_MIN_PROTOCOL, 21, "the report card's nft read is protocol 21");
+    assert_eq!(PROTOCOL, 21);
+    assert!(COMPLIANCE_MIN_PROTOCOL > k2_root_proto::version::AGENTNFT_MIN_PROTOCOL);
+    assert!(COMPLIANCE_MIN_PROTOCOL > k2_root_proto::version::HOSTED_CLAIM_MIN_PROTOCOL);
+    assert!(crate::BUILD_MARKER.contains(" proto=21 "), "{}", crate::BUILD_MARKER);
+    let t = box_root();
+    let v: serde_json::Value = serde_json::from_slice(&t.call(&["helper", "version"]).stdout).unwrap();
+    assert_eq!(v["protocol"], 21, "{v}");
 }
 
 // ── failures read as fixed errors (T-ENC-17) ─────────────────────────

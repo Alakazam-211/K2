@@ -1,4 +1,4 @@
-//! `compliance` namespace, protocol 20 (`namespaces.compliance`): the SOC 2
+//! `compliance` namespace, protocol 21 (`namespaces.compliance`): the SOC 2
 //! report card's one root read (build pack `build-k5-report-card-r0-v1`
 //! §4.12, B-11). Contract, constants and the parser: [`k2_root_proto::compliance`].
 //!

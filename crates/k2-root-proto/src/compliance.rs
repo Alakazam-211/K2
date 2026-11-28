@@ -1,4 +1,4 @@
-//! The `compliance` namespace (protocol 20, `namespaces.compliance`): one
+//! The `compliance` namespace (protocol 21, `namespaces.compliance`): one
 //! read-only op for the SOC 2 report card's Linux firewall line (build pack
 //! `build-k5-report-card-r0-v1` §4.12, §4.6 `encryption.firewall`).
 //!

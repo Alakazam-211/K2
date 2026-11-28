@@ -764,9 +764,10 @@ fn helper_version(protocol: u32, flag: Option<bool>) -> Value {
     v
 }
 
-/// The client calls the op only on a helper at or above the protocol AND
-/// with `namespaces.compliance`; the argv is exactly the op; the helper's
-/// error words map to fixed failures and are dropped.
+/// The client calls the op only on a helper at or above the protocol (21)
+/// AND with `namespaces.compliance`; a 20 helper is too old even with the
+/// flag; the argv is exactly the op; the helper's error words map to fixed
+/// failures and are dropped.
 #[test]
 fn the_helper_client_gates_on_protocol_and_flag() {
     let called = std::cell::Cell::new(0);
@@ -776,12 +777,17 @@ fn the_helper_client_gates_on_protocol_and_flag() {
     };
     assert_eq!(nft_input_policy_via_helper(None, never), NftRead::NoHelper);
     assert_eq!(nft_input_policy_via_helper(Some(&helper_version(19, Some(true))), never), NftRead::HelperTooOld);
+    assert_eq!(nft_input_policy_via_helper(Some(&helper_version(20, Some(true))), never), NftRead::HelperTooOld, "20 is below the op's 21, whatever the flag says");
     assert_eq!(nft_input_policy_via_helper(Some(&helper_version(20, None)), never), NftRead::HelperTooOld);
-    assert_eq!(nft_input_policy_via_helper(Some(&helper_version(20, Some(false))), never), NftRead::HelperTooOld);
+    assert_eq!(nft_input_policy_via_helper(Some(&helper_version(21, None)), never), NftRead::HelperTooOld, "never the number alone");
+    assert_eq!(nft_input_policy_via_helper(Some(&helper_version(21, Some(false))), never), NftRead::HelperTooOld, "never the number alone");
     assert_eq!(called.get(), 0, "T-ENC-21: an older helper is never called");
+    assert!(!os_reads::helper_has_nft_input_policy(&helper_version(20, Some(true))));
+    assert!(os_reads::helper_has_nft_input_policy(&helper_version(21, Some(true))));
+    assert!(os_reads::helper_has_nft_input_policy(&helper_version(22, Some(true))), "additive: a newer helper keeps it");
 
     let seen = std::cell::RefCell::new(Vec::new());
-    let read = nft_input_policy_via_helper(Some(&helper_version(20, Some(true))), |argv: &[String]| {
+    let read = nft_input_policy_via_helper(Some(&helper_version(21, Some(true))), |argv: &[String]| {
         seen.borrow_mut().push(argv.to_vec());
         Ok(br#"{"chains": [], "legacy": {"ipv4": [], "ipv6": []}, "bytes": 2}"#.to_vec())
     });

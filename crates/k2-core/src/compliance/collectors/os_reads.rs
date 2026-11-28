@@ -287,7 +287,7 @@ pub(super) fn under(root: &Path, abs: &str) -> PathBuf {
 /// The root-helper protocol that added the op (`k2_root_proto::version::
 /// COMPLIANCE_MIN_PROTOCOL`; k2-core doesn't link the protocol crate, so a
 /// test pins the two equal).
-pub const COMPLIANCE_MIN_PROTOCOL: u32 = 20;
+pub const COMPLIANCE_MIN_PROTOCOL: u32 = 21;
 /// The op's argv after the helper path. Fixed: nothing else is ever sent.
 pub const NFT_INPUT_POLICY_ARGV: &[&str] = &["compliance", "nft-input-policy"];
 /// The helper's cap on bytes read from `nft` (for the reason line).

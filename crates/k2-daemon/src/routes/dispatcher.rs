@@ -10738,12 +10738,9 @@ async fn handle_one_request(
                 return DispatchOutcome::Done;
             }
             let body_bytes = super::http::read_post_body(&mut *stream, &mut buf).await;
-            if (p == "/cli/db/create" || p == "/cli/db/drop")
-                && crate::sql_routes::body_requests_test(&body_bytes)
-                && !super::http::token_is_owner(&query, state.token.as_str())
-                && scoped_principal.is_none()
-            {
-                let r = crate::sql_routes::test_db_forbidden_response();
+            if let Some(r) = crate::sql_routes::post_refusal(
+                p, &body_bytes, &query, state.token.as_str(), scoped_principal.is_some(),
+            ) {
                 super::http::send_response(&mut *stream, r.status, r.content_type, &r.body)
                     .await;
                 return DispatchOutcome::Done;

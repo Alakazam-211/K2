@@ -307,6 +307,19 @@ struct CreateBody {
     major: Option<u32>,
 }
 
+/// Whether a `/cli/db/create` body sets the workspace agent's database
+/// access above `off` (read the way [`handle_create`] reads it; a body it
+/// can't read is refused there).
+pub(crate) fn create_raises_access(body: &[u8]) -> bool {
+    serde_json::from_slice::<CreateBody>(body)
+        .ok()
+        .and_then(|b| b.access)
+        .is_some_and(|a| {
+            let a = a.trim();
+            !a.is_empty() && a != "off"
+        })
+}
+
 fn truthy_param(params: &HashMap<String, String>, key: &str) -> bool {
     params
         .get(key)

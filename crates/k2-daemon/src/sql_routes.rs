@@ -121,6 +121,61 @@ pub fn query_requests_test_or_migrator(params: &std::collections::HashMap<String
     test || actor
 }
 
+/// The dispatcher's checks on a signed-in `/cli/db/*` POST body: a `--test`
+/// create or drop (the owner token or the workspace's own agent), then
+/// [`db_access_refusal`]. `None`: go on.
+pub fn post_refusal(
+    path: &str,
+    body: &[u8],
+    query: &str,
+    owner_token: &str,
+    agent: bool,
+) -> Option<CliResponse> {
+    if (path == "/cli/db/create" || path == "/cli/db/drop")
+        && body_requests_test(body)
+        && !crate::routes::http::token_is_owner(query, owner_token)
+        && !agent
+    {
+        return Some(test_db_forbidden_response());
+    }
+    db_access_refusal(path, body, query, owner_token, agent)
+}
+
+/// `/cli/db/create` with `access` read or write sets a workspace agent's
+/// database access: an Owner or Admin only (the owner token, or an Owner or
+/// Admin login). An agent passport is held by `db_agent_access` in the
+/// handler instead. `None`: go on.
+pub fn db_access_refusal(
+    path: &str,
+    body: &[u8],
+    query: &str,
+    owner_token: &str,
+    agent: bool,
+) -> Option<CliResponse> {
+    if path != "/cli/db/create" || agent || !crate::sql::routes::create_raises_access(body) {
+        return None;
+    }
+    if crate::routes::http::token_is_owner_or_admin(query, owner_token) {
+        return None;
+    }
+    Some(db_access_role_response())
+}
+
+pub fn db_access_role_response() -> CliResponse {
+    CliResponse {
+        status: "403 Forbidden",
+        content_type: "application/json",
+        body: serde_json::json!({
+            "ok": false,
+            "error": {
+                "code": "role_required",
+                "hint": "Only an Owner or Admin can change database access",
+            },
+        })
+        .to_string(),
+    }
+}
+
 pub fn owner_only_response() -> CliResponse {
     CliResponse {
         status: "403 Forbidden",
@@ -146,6 +201,144 @@ mod tests {
         assert_eq!(r.status, "403 Forbidden");
         let v: serde_json::Value = serde_json::from_str(&r.body).unwrap();
         assert_eq!(v["error"]["code"], "owner_only");
+    }
+
+    const OWNER: &str = "owner-token-db-access";
+
+    fn login(name: &str, role: k2_core::connect_users::Role) -> String {
+        k2_core::connect_users::add_user(name, "password123").unwrap_or_else(|e| panic!("add {name}: {e}"));
+        k2_core::connect_users::set_role(name, role).unwrap_or_else(|e| panic!("role {name}: {e}"));
+        format!("token={}", k2_core::connect_users::create_session(name))
+    }
+
+    fn workspace(name: &str) -> (String, String) {
+        let dir = std::env::temp_dir().join(format!("k2-db-access-{name}-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&dir).expect("workspace dir");
+        let path = dir.to_string_lossy().into_owned();
+        let id = uuid::Uuid::new_v4().to_string();
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        conn.execute("INSERT INTO projects (id, name, path) VALUES (?1, ?2, ?3)", rusqlite::params![id, name, path])
+            .expect("insert project");
+        (id, path)
+    }
+
+    fn seed_running_sidecar() {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        for t in ["sql_grants", "sql_server", "sql_clusters", "sql_databases"] {
+            conn.execute(&format!("DELETE FROM {t}"), []).unwrap_or_else(|e| panic!("clear {t}: {e}"));
+        }
+        conn.execute(
+            "INSERT INTO sql_server (id, status, installed_major, listen, updated_at) VALUES (1, 'running', 16, 'localhost', 1)",
+            [],
+        )
+        .expect("seed sidecar");
+    }
+
+    fn databases_of(project_id: &str) -> i64 {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        conn.query_row(
+            "SELECT COUNT(*) FROM sql_databases WHERE project_id = ?1",
+            rusqlite::params![project_id],
+            |r| r.get(0),
+        )
+        .expect("count databases")
+    }
+
+    /// The dispatcher's `/cli/db/create` steps for a person's credential:
+    /// the access check, then the handler.
+    fn create_as(query: &str, body: serde_json::Value) -> CliResponse {
+        let body = body.to_string();
+        let fake: &'static crate::sql::sysops::FakeSystemOps =
+            Box::leak(Box::new(crate::sql::sysops::FakeSystemOps::baked()));
+        post_refusal("/cli/db/create", body.as_bytes(), query, OWNER, false).unwrap_or_else(|| {
+            crate::sql::routes::with_fake_ops(fake, || dispatch_post("/cli/db/create", body.as_bytes()))
+        })
+    }
+
+    fn json_of(r: &CliResponse) -> serde_json::Value {
+        serde_json::from_str(&r.body).unwrap_or_else(|e| panic!("json {e}: {}", r.body))
+    }
+
+    #[test]
+    fn a_member_cannot_set_database_access_on_create() {
+        let _home = crate::test_support::TempHome::new();
+        let _g = crate::sql::sql_server_test_lock();
+        k2_core::db::init_for_tests();
+        seed_running_sidecar();
+        let member = login("mia", k2_core::connect_users::Role::Member);
+        for access in ["read", "write"] {
+            let (id, path) = workspace(&format!("member-{access}"));
+            let r = create_as(&member, serde_json::json!({ "project": path, "access": access }));
+            assert_eq!(r.status, "403 Forbidden", "{access}: {}", r.body);
+            let v = json_of(&r);
+            assert_eq!(v["error"]["code"], "role_required", "{v}");
+            assert_eq!(v["error"]["hint"], "Only an Owner or Admin can change database access", "{v}");
+            assert_eq!(k2_core::workspace::settings::db_agent_access_for_path(&path), "off", "{access}");
+            assert_eq!(databases_of(&id), 0, "{access}: nothing is created");
+            // The other spelling the handler reads.
+            let r = create_as(&member, serde_json::json!({ "project": path, "dbAccess": access }));
+            assert_eq!(json_of(&r)["error"]["code"], "role_required", "{}", r.body);
+            assert_eq!(databases_of(&id), 0, "{access}: nothing is created");
+        }
+        // A request with no credential the access check knows is refused too.
+        let r = create_as("token=not-a-login", serde_json::json!({ "access": "write" }));
+        assert_eq!(json_of(&r)["error"]["code"], "role_required", "{}", r.body);
+    }
+
+    #[test]
+    fn an_owner_or_admin_sets_database_access_on_create() {
+        let _home = crate::test_support::TempHome::new();
+        let _g = crate::sql::sql_server_test_lock();
+        k2_core::db::init_for_tests();
+        seed_running_sidecar();
+        let callers = [
+            ("owner-token", format!("token={OWNER}")),
+            ("owner-login", login("olive", k2_core::connect_users::Role::Owner)),
+            ("admin-login", login("ada", k2_core::connect_users::Role::Admin)),
+        ];
+        for (who, query) in callers {
+            let (id, path) = workspace(who);
+            let r = create_as(&query, serde_json::json!({ "project": path, "access": "write" }));
+            assert_eq!(r.status, "200 OK", "{who}: {}", r.body);
+            assert_eq!(k2_core::workspace::settings::db_agent_access_for_path(&path), "write", "{who}");
+            assert_eq!(databases_of(&id), 1, "{who}");
+        }
+    }
+
+    #[test]
+    fn a_member_creates_a_database_without_changing_access() {
+        let _home = crate::test_support::TempHome::new();
+        let _g = crate::sql::sql_server_test_lock();
+        k2_core::db::init_for_tests();
+        seed_running_sidecar();
+        let member = login("max", k2_core::connect_users::Role::Member);
+        for (label, body) in [
+            ("none", serde_json::json!({})),
+            ("off", serde_json::json!({ "access": "off" })),
+            ("empty", serde_json::json!({ "access": "" })),
+        ] {
+            let (id, path) = workspace(&format!("plain-{label}"));
+            let mut body = body;
+            body["project"] = serde_json::json!(path);
+            let r = create_as(&member, body);
+            assert_eq!(r.status, "200 OK", "{label}: {}", r.body);
+            assert_eq!(k2_core::workspace::settings::db_agent_access_for_path(&path), "off", "{label}");
+            assert_eq!(databases_of(&id), 1, "{label}");
+        }
+    }
+
+    #[test]
+    fn the_access_check_is_for_db_create_from_people_only() {
+        let body = serde_json::json!({ "access": "write" }).to_string();
+        // An agent passport is held by db_agent_access in the handler.
+        assert!(db_access_refusal("/cli/db/create", body.as_bytes(), "token=x", OWNER, true).is_none());
+        // Other routes are not this check's.
+        assert!(db_access_refusal("/cli/db/drop", body.as_bytes(), "token=x", OWNER, false).is_none());
+        // A body the handler can't read is refused there (400), not here.
+        assert!(db_access_refusal("/cli/db/create", b"{not json", "token=x", OWNER, false).is_none());
     }
 
     #[test]

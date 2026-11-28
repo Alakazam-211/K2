@@ -18,6 +18,7 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 - **Hiring an agent now gives its folder a git repo (skip it with --no-git); K2's private files are kept out of it.** The repo starts on `main` with no commit, and a starting `.gitignore` (only if the folder has none) leaves out the agent's inbox and downloads, session transcripts, secrets, the AGENTS.md files K2 writes (they list this server's folders and other servers' addresses), common secret files (.env, .pem, .key) and K2's temporary files, while its charter, wiki, context and skills stay in. A folder already inside a repo is left as it is, and the hire says so. In the app, Create an agent has a **Make its folder a git repo** box, on by default; the hire API takes `"git": false`.
 - Retiring an agent now needs an Admin or Owner login.
 - Changing an agent's charter now needs an Admin or Owner login: adding or removing an agent or skill, editing its charter or one of its fields, and handing it a task to run.
+- Only an Owner or Admin can change an agent's database access.
 - **Refresh-chat cards now come only from the main session.** A sidecar, a heartbeat's own session or a sandboxed session that asks to refresh the workspace's chat is refused, as `k2 agent refresh` already refuses it.
 - **Messages sent with an API key now show the key's name next to the sender.**
 - Heartbeats and other agent sessions that were running when the server restarted keep working.

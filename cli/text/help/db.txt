@@ -69,6 +69,7 @@ K2'S OWN DATABASE (~/.k2/k2.db; k2so.db is a link to it)
 AGENT (workspace — identity from token, never body project=)
   create [--id <client-id>] [--db-access off|read|write] [--json]
                                  needs db_agent_access=write (create-only passport).
+                                 --db-access read or write: an Owner or Admin only.
                                  Up to the cap (default 25) per workspace: a new --id
                                  makes another database (ws_<id>_<client-id>); the same
                                  --id answers the one it made. No --id, no --name: the

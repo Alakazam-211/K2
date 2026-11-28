@@ -19,6 +19,7 @@ vi.mock('@/lib/daemon-cli', () => ({
 
 import {
   CHECKING_NOW,
+  checkRunTookLabel,
   checkRunWords,
   checkTookLabel,
   everyLabel,
@@ -203,6 +204,15 @@ describe('the sheet’s words', () => {
     expect(checkRunWords(run({ outcome: 'failed', exitCode: 1 }), 60)).toEqual({ word: 'Nothing new', glyph: 'muted', exit: 'exit 1' })
     expect(checkRunWords(run({ outcome: 'failed', exitCode: 2 }), 60)).toEqual({ word: 'Failed', glyph: 'fail', exit: 'exit 2' })
     expect(checkRunWords(run({ outcome: 'timeout', exitCode: null }), 60)).toEqual({ word: 'Failed', glyph: 'fail', exit: 'stopped at its 1m limit' })
+  })
+})
+
+describe('a check run’s time in the runs list', () => {
+  const r = (ms: number, outcome = 'failed'): JobRun =>
+    ({ id: 'r', outcome, startedAt: at(15, 0), endedAt: new Date(Date.parse(at(15, 0)) + ms).toISOString(), trigger: 'schedule', exitCode: 1, bytes: 0, startedBy: 'daemon', hasLog: true }) as JobRun
+  it('tenths under 10s, as the Last result words it; longer as a job’s', () => {
+    expect([checkRunTookLabel(r(400)), checkRunTookLabel(r(1600)), checkRunTookLabel(r(60_000, 'timeout'))]).toEqual(['0.4s', '1.6s', '1m'])
+    expect(checkRunTookLabel({ ...r(0, 'running'), endedAt: null } as unknown as JobRun)).toBe('–')
   })
 })
 

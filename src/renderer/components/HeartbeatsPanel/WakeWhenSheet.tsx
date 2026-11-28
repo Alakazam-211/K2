@@ -14,10 +14,11 @@ import { JobGlyph } from '@/components/Jobs/JobGlyph'
 import { useNow } from '@/components/Jobs/useNow'
 import { useSheetFocus } from '@/components/Jobs/useSheetFocus'
 import { scopeMayWrite, type ServerScope } from '@/kessel/server-scope'
-import { grantWords, limitLabel, runTimeLabel, tookLabel } from '@/lib/job-words'
+import { grantWords, limitLabel, runTimeLabel } from '@/lib/job-words'
 import { jobErrorText, jobLog, type Job, type JobLog } from '@/lib/jobs-api'
 import {
   CHECKING_NOW,
+  checkRunTookLabel,
   checkRunWords,
   everyLabel,
   lastResultWords,
@@ -278,7 +279,7 @@ export function WakeWhenSheet({
                     <span className={`truncate ${color}`}>{w.word}</span>
                   </span>
                   <span className="text-[var(--color-text-primary)] tabular-nums truncate">{runTimeLabel(r.startedAt, now)}</span>
-                  <span className="text-[var(--color-text-secondary)] tabular-nums">{tookLabel(r)}</span>
+                  <span className="text-[var(--color-text-secondary)] tabular-nums">{checkRunTookLabel(r)}</span>
                   <span className="text-[var(--color-text-secondary)] truncate">{w.exit}</span>
                 </button>
               )

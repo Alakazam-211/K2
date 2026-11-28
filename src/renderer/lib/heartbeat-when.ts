@@ -8,7 +8,7 @@
 
 import { daemonCliGet, daemonCliPostQuery } from '@/lib/daemon-cli'
 import { PRODUCT_NAME } from '@/lib/brand'
-import { agoLabel, limitLabel, whenLabel } from '@/lib/job-words'
+import { agoLabel, limitLabel, tookLabel, whenLabel } from '@/lib/job-words'
 import type { JobRun, JobShow } from '@/lib/jobs-api'
 import type { ServerScope } from '@/kessel/server-scope'
 
@@ -207,6 +207,16 @@ export function checkTookLabel(ms: number): string {
   if (ms < 10_000) return `${(Math.max(0, ms) / 1000).toFixed(1)}s`
   if (ms < 60_000) return `${Math.floor(ms / 1000)}s`
   return `${Math.floor(ms / 60_000)}m ${Math.floor((ms % 60_000) / 1000)}s`
+}
+
+/** A check run's time in the sheet's runs list: tenths under 10s ("0.4s",
+ *  "1.6s"), as the Last result and Try the check word it; longer runs read
+ *  as a job's ("12s", "1m"). */
+export function checkRunTookLabel(run: JobRun): string {
+  const a = parse(run.startedAt)
+  const b = parse(run.endedAt)
+  if (a !== null && b !== null && b - a < 10_000 && tookLabel(run) !== '–') return checkTookLabel(b - a)
+  return tookLabel(run)
 }
 
 /** "Every" in the sheet's facts: "5m" for `every 5m`, else the words. */

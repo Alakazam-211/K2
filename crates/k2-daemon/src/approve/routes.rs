@@ -238,7 +238,7 @@ fn request(ws: &str, session: &str, b: &Map<String, Value>) -> CliResponse {
     // k2.agent.access is K2's own kind: only the daemon issues it
     // (`agent_access::request_on`), never an agent.
     if shape.kind == k2_approve::payload::AGENT_ACCESS_KIND {
-        return err(403, crate::agent_access::answer::NOT_OURS, "k2.agent.access is K2's own kind; an agent can't ask for it");
+        return err(403, crate::agent_access::answer::NOT_OURS, "k2.agent.access is this server's own kind; an agent can't ask for it");
     }
     let person = match people::resolve(s(b, "to")) {
         Ok(p) => p,

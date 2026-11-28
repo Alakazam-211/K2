@@ -22,7 +22,6 @@ use k2_approve::payload::{BodyValue, AGENT_ACCESS_KIND};
 use k2_approve::{Check, Environment, View};
 use k2_core::approve_requests::{self as carrier, codes, Answer, Answered, ApprovalRequest};
 use k2_core::approver_keys::{self as store, state, OnRequest};
-use parking_lot::Mutex;
 use serde_json::{json, Map, Value};
 
 use super::refuse;
@@ -30,7 +29,7 @@ use crate::cli_response::CliResponse;
 use crate::permission::actions::Answerer;
 
 /// The apply's critical section: one signed ON at a time.
-static APPLY: Mutex<()> = Mutex::new(());
+static APPLY: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 pub(crate) const NOT_OURS: &str = "approval_kind_reserved";
 pub(crate) const WRONG_SERVER: &str = "approval_wrong_server";
@@ -62,7 +61,7 @@ pub(crate) fn answer_at(login: &str, person_id: &str, req: &ApprovalRequest, b: 
     };
     let on = match on {
         Ok(Some(on)) if on.person_id == person_id => on,
-        Ok(_) => return refuse(409, NOT_OURS, "this approval's kind is K2's own (k2.agent.access); only a request K2 issued from request-on is answered here"),
+        Ok(_) => return refuse(409, NOT_OURS, "this approval's kind (k2.agent.access) is this server's own; only a request it issued from request-on is answered here"),
         Err(e) => return refuse(500, "approver_store", e),
     };
     let device = s(b, "device").map(|d| d.chars().filter(|c| !c.is_control()).take(80).collect::<String>());
@@ -111,7 +110,7 @@ pub(crate) fn answer_at(login: &str, person_id: &str, req: &ApprovalRequest, b: 
         }
     };
     // ── the critical section ──
-    let _held = APPLY.lock();
+    let _held = APPLY.lock().unwrap_or_else(|p| p.into_inner());
     let r = apply(login, &on, req, &text, &verified, &who, now);
     drop(_held);
     let outcome = if r.status.starts_with("200") { "applied".to_string() } else { format!("refused:{}", r.status) };

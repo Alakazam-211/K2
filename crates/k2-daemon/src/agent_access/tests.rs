@@ -4,8 +4,6 @@
 //! and key deletion on unpair, demote and removal. Keys are made up here
 //! (P-256 generated in the test); no real key or attestation is used.
 
-use std::collections::HashMap;
-
 use k2_core::approver_keys as store;
 use k2_core::connect_users::{self as cu, Role};
 use p256::ecdsa::signature::Signer;
@@ -655,5 +653,4 @@ fn a_get_on_a_mutating_route_is_405() {
     }
     let r = super::tcp::handle(keys::LIST, &Door::Owner, true, b"{}");
     assert_eq!(r.status, "405 Method Not Allowed");
-    let _ = HashMap::<String, String>::new();
 }

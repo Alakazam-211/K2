@@ -95,5 +95,6 @@ K2 is MIT-licensed open source. To change this box, `k2 feedback ask` with a bri
   isolation           Each agent's own cgroup, why a copied passport fails, the folder fence
   postal              Friends on other machines (Beta): address, cards, [postal …] mail, k2 msg verify
   compliance          The SOC 2 readiness report card: what each status means, the evidence
+  phone-approvals     Permissions ON from a phone: enrol at the computer, Face ID, what is checked
 
 Usage: k2 study [list|<topic>|--json]

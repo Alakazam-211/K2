@@ -12,6 +12,7 @@
 use k2_approve::payload::AGENT_ACCESS_KIND;
 use k2_core::approve_requests::{self as carrier, NewRequest};
 use k2_core::approver_keys::{self as store, OnRequest};
+use k2_core::brand::PRODUCT_NAME;
 use k2_core::connect_users::Role;
 use serde_json::{json, Value};
 
@@ -75,7 +76,7 @@ pub(crate) fn payload_bytes(
     label: &str,
 ) -> Vec<u8> {
     let max = k2_approve::payload::AGENT_ACCESS_MAX_TEXT;
-    let rp = clean(&server.name, 128, "K2").chars().fold(String::new(), |mut acc, c| {
+    let rp = clean(&server.name, 128, PRODUCT_NAME).chars().fold(String::new(), |mut acc, c| {
         if acc.len() + c.len_utf8() <= k2_approve::payload::MAX_NAME_BYTES {
             acc.push(c);
         }
@@ -85,7 +86,7 @@ pub(crate) fn payload_bytes(
     let mut body = format!(
         "\"server_id\":{},\"server_name\":{},\"workspace\":{},\"agent\":{},\"toggle\":{}",
         q(&server.id),
-        q(&clean(&server.name, max, "K2")),
+        q(&clean(&server.name, max, PRODUCT_NAME)),
         q(&clean(workspace, max, "-")),
         q(&clean(agent, max, "-")),
         q(toggle)
@@ -202,7 +203,7 @@ pub(crate) fn issue(phone: &Phone, body: &Value, server: &Server, now: i64) -> R
     let answer_by = now + ANSWER_SECS;
     let bytes = payload_bytes(server, &phone.username, &key_ids, &nonce, now, answer_by, &ws_name, &ws.handle, toggle, core, &label);
     // The daemon wrote it; the strict reader must take it (or nothing is sent).
-    let p = k2_approve::payload::parse(&bytes).map_err(|e| refuse(500, "approval_bad_payload", format!("the payload K2 made is refused ({e}); nothing was sent")))?;
+    let p = k2_approve::payload::parse(&bytes).map_err(|e| refuse(500, "approval_bad_payload", format!("the payload this server made is refused ({e}); nothing was sent")))?;
     let new = NewRequest {
         workspace_id: ws.id.clone(),
         session_id: None,

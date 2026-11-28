@@ -35,5 +35,17 @@ Rules:
 People (Owner or Admin): k2 approve agents [<workspace> on|off] lists or
 sets which agents may ask.
 
+People: your phone's approver keys (turning an agent's permissions ON from
+your phone, approved with Face ID; OFF needs none):
+  k2 approve keys enrol --login <you> [--device <id>] [--bundle <file>] [--json]
+      At your computer only, signed in as yourself (your password, typed
+      hidden; never a phone, the owner token or an agent). Shows a
+      challenge for the phone's Approver keys screen, then imports the
+      enrolment file the phone makes. Owner or Admin. Exit 3 refused.
+  k2 approve keys list [--json]      your keys (an Owner: everyone's)
+  k2 approve keys remove <key-id>    remove a phone's keys (both of them)
+  A phone's keys go by themselves when it is unpaired, or when you are
+  removed or no longer an Owner or Admin. k2 study phone-approvals
+
 Relying parties check a record on their own machine, never through K2:
 k2 approve verify / show / key-id (no daemon; k2 approve verify --help).

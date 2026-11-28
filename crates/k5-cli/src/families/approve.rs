@@ -47,8 +47,9 @@ pub const WORDS: &[&str] = &["approve"];
 /// The binary answers every form; [`run`] hands the ones it names to
 /// the shell.
 pub const OWNER: crate::route::Owner = crate::route::Owner::Native;
-/// No verb rows: every form is [`OWNER`]'s.
-pub const VERBS: &[crate::route::Verb] = &[];
+/// `approve keys` (a person's phone approver keys, 0.46.20) is the
+/// shell's: it signs in as the person for one run.
+pub const VERBS: &[crate::route::Verb] = &[crate::route::Verb { words: &["keys"], owner: crate::route::Owner::Bash }];
 
 const USAGE_REQUEST: &str = concat!(
     "Usage: ",
@@ -220,6 +221,9 @@ pub fn run(args: &[OsString]) -> Option<Exit> {
         .skip(1)
         .map(|a| a.to_str())
         .collect::<Option<_>>()?;
+    if words.first() == Some(&"keys") {
+        return None;
+    }
     let ask = parse(&words);
     let local = matches!(
         words.first(),

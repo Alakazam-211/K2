@@ -911,6 +911,183 @@ print(json.dumps(out))
     echo "They approve on their phone. Check with: k2 approve status $id (or ask again with --wait)."
 }
 
+# `k2 approve keys` (agent-access-signed-on-v1, 0.46.20): a person's phone
+# approver keys, for turning an agent's permissions ON from that phone.
+# The daemon enrols only from the person's own desktop sign-in (never a
+# phone, the owner token or a passport), so `enrol` signs in as --login
+# for this one run (the password typed, hidden), and signs out after.
+# list and remove use this terminal's own credential.
+
+# METHOD PATH PAYLOAD TOKEN: one TCP request with TOKEN as the Bearer
+# (curl config on stdin, never argv). "<body>\n<status>" on stdout.
+_approve_keys_send() {
+    local method="$1" path="$2" payload="${3:-}" tok="${4:-}" out _K2_CFG=""
+    if [ "$method" = GET ]; then
+        _k2_cfg_auth "$tok"
+        out="$(_k2_curl "$_K2_CFG" -s -G "${BASE_URL}${path}" \
+            --connect-timeout 5 --max-time 60 -w $'\n%{http_code}' 2>/dev/null || printf '\n000'; printf x)"
+    else
+        _k2_cfg_add url "${BASE_URL}${path}"
+        _k2_cfg_auth "$tok"
+        _k2_cfg_add data-raw "$payload"
+        out="$(_k2_curl "$_K2_CFG" -s -X POST --connect-timeout 5 --max-time 60 \
+            -H "Content-Type: application/json" -w $'\n%{http_code}' 2>/dev/null || printf '\n000'; printf x)"
+    fi
+    printf '%s' "${out%x}"
+}
+
+# The answer's body and status; a refusal prints its line and exits
+# (3 refused, 2 a bad request, 1 anything else).
+_approve_keys_check() {
+    local raw="$1"
+    _AK_STATUS="${raw##*$'\n'}"
+    _AK_BODY="${raw%$'\n'*}"
+    [ "$_AK_STATUS" = 200 ] && return 0
+    if [ "$_AK_STATUS" = 000 ] || [ -z "$_AK_BODY" ]; then
+        echo "Error: no answer from the K2 daemon (is K2 running? k2 daemon status)" >&2
+        exit 1
+    fi
+    printf '%s' "$_AK_BODY" | K2_AK_STATUS="$_AK_STATUS" python3 -c '
+import json, os, sys
+st = int(os.environ["K2_AK_STATUS"])
+raw = sys.stdin.read()
+try:
+    v = json.loads(raw)
+except Exception:
+    v = {}
+e = v.get("error") if isinstance(v, dict) else None
+if isinstance(e, dict):
+    sys.stderr.write("Error [%s]: %s\n" % (e.get("code", "error"), e.get("hint", "")))
+elif isinstance(e, str):
+    sys.stderr.write("Error [%s]: %s\n" % (e, v.get("message", "")))
+else:
+    sys.stderr.write("Error: unexpected answer from the K2 daemon (HTTP %d): %s\n" % (st, raw[:300]))
+sys.exit(3 if st in (401, 403) else 2 if 400 <= st < 500 else 1)
+'
+    exit $?
+}
+
+_approve_keys_print() {
+    printf '%s' "$1" | K2_AK_JSON="$2" python3 -c '
+import json, os, sys
+v = json.load(sys.stdin)
+if os.environ["K2_AK_JSON"] == "1":
+    print(json.dumps(v)); sys.exit(0)
+keys = v.get("keys") or []
+if not keys:
+    print("No phone approver keys. Enrol a phone from your computer: k2 approve keys enrol --login <you>")
+safe = lambda s: "".join(c if c.isprintable() else "?" for c in str(s or ""))
+for k in keys:
+    print("%s  %-10s  %s  phone %s  %s" % (k["keyId"], k["kind"], safe(k["person"]), safe(k["deviceId"]), k.get("words") or ""))
+'
+}
+
+_approve_keys_enrol() {
+    local user="" bundle="" device="" json=0
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --login) _need_value "$@"; user="${2:-}"; shift 2 ;;
+            --bundle) _need_value "$@"; bundle="${2:-}"; shift 2 ;;
+            --device) _need_value "$@"; device="${2:-}"; shift 2 ;;
+            --json) json=1; shift ;;
+            *) echo "Error: unexpected argument '$1' (k2 approve --help)" >&2; exit 2 ;;
+        esac
+    done
+    [ -n "$user" ] || { echo "Usage: k2 approve keys enrol --login <you> [--device <id>] [--bundle <file>] [--json]" >&2; exit 2; }
+    _k2_password_transport_ok
+    local pw="" raw tok
+    if [ -t 0 ]; then
+        _k2_read_hidden pw "Password for ${user}: "
+    else
+        IFS= read -r pw || pw=""
+    fi
+    [ -n "$pw" ] || { echo "Error: enrolling needs your own sign-in's password." >&2; exit 2; }
+    # The password reaches python on stdin, never argv or the environment.
+    raw="$(_approve_keys_send POST /cli/auth/login "$(printf '%s' "$pw" | K2_AK_USER="$user" python3 -c '
+import json, os, sys
+print(json.dumps({"username": os.environ["K2_AK_USER"], "password": sys.stdin.read()}))
+')" "")"
+    pw=""
+    _approve_keys_check "$raw"
+    tok="$(printf '%s' "$_AK_BODY" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("token",""))')"
+    [ -n "$tok" ] || { echo "Error: the sign-in gave no session" >&2; exit 1; }
+    # Sign out of this run's session however it ends.
+    _AK_TOKEN="$tok"
+    trap '_approve_keys_send POST /cli/auth/logout "{}" "$_AK_TOKEN" >/dev/null 2>&1 || true' EXIT
+    _approve_keys_check "$(_approve_keys_send POST /cli/approve/keys/challenge "{}" "$tok")"
+    local ch
+    ch="$(printf '%s' "$_AK_BODY" | K2_AK_DEVICE="$device" python3 -c '
+import json, os, sys
+v = json.load(sys.stdin)
+phones = v.get("phones") or []
+safe = lambda s: "".join(c if c.isprintable() else "?" for c in str(s or ""))
+want = os.environ["K2_AK_DEVICE"]
+sys.stderr.write("Challenge (good for %d minutes, once): %s\n" % (v["expiresInSecs"] // 60, v["challenge"]))
+sys.stderr.write("On the phone: K2 -> Settings -> Approver keys -> Enrol, enter this challenge, then send the file it makes to this computer.\n")
+if not want:
+    if len(phones) == 1:
+        want = phones[0]["deviceId"]
+    else:
+        sys.stderr.write("Your paired phones:\n" + "".join("  %s  %s\n" % (safe(p["deviceId"]), safe(p["name"])) for p in phones))
+        if not phones:
+            sys.stderr.write("No paired phone: pair one first (k2 users pair-phone).\n")
+        sys.exit(2)
+elif not any(p["deviceId"] == want for p in phones):
+    sys.stderr.write("Error: %s is not one of your paired phones\n" % safe(want)); sys.exit(2)
+print(want)
+')" || exit $?
+    device="$ch"
+    if [ -z "$bundle" ]; then
+        printf 'Path of the enrolment file the phone made: ' >&2
+        IFS= read -r bundle || bundle=""
+    fi
+    [ -n "$bundle" ] && [ -f "$bundle" ] || { echo "Error: no enrolment file at '${bundle}'" >&2; exit 2; }
+    local body
+    body="$(K2_AK_FILE="$bundle" K2_AK_DEVICE="$device" python3 -c '
+import json, os, sys
+try:
+    with open(os.environ["K2_AK_FILE"], "rb") as f:
+        b = json.loads(f.read(65537))
+except Exception as e:
+    sys.stderr.write("Error: %s is not an enrolment file (%s)\n" % (os.environ["K2_AK_FILE"], e)); sys.exit(2)
+print(json.dumps({"bundle": b, "deviceId": os.environ["K2_AK_DEVICE"]}))
+')" || exit $?
+    _approve_keys_check "$(_approve_keys_send POST /cli/approve/keys/add "$body" "$tok")"
+    if [ "$json" = 1 ]; then printf '%s\n' "$_AK_BODY"; return 0; fi
+    _approve_keys_print "$_AK_BODY" 0
+    echo "Enrolled. That phone can now ask to turn permissions on; you approve each with Face ID."
+}
+
+_study_page_phone_approvals() {
+    cat <<'EOF'
+%include cli/text/study/phone-approvals.txt
+EOF
+}
+
+_approve_keys() {
+    local verb="${1:-}"
+    [ $# -gt 0 ] && shift
+    case "$verb" in
+        enrol|enroll) _approve_keys_enrol "$@" ;;
+        list)
+            local json=0
+            case "${1:-}" in --json) json=1 ;; "") ;; *) echo "Usage: k2 approve keys list [--json]" >&2; exit 2 ;; esac
+            _approve_keys_check "$(_approve_keys_send GET /cli/approve/keys/list "" "${TOKEN:-}")"
+            _approve_keys_print "$_AK_BODY" "$json"
+            ;;
+        remove)
+            [ -n "${1:-}" ] || { echo "Usage: k2 approve keys remove <key-id>" >&2; exit 2; }
+            _approve_keys_check "$(_approve_keys_send POST /cli/approve/keys/remove "$(_compute_json "K2_CJ_keyId=$1")" "${TOKEN:-}")"
+            printf '%s' "$_AK_BODY" | python3 -c '
+import json, sys
+v = json.load(sys.stdin)
+print("Removed %d keys of phone %s (%s)." % (v["removed"], v["deviceId"], v["person"]))
+'
+            ;;
+        *) echo "Usage: k2 approve keys enrol --login <you> | list [--json] | remove <key-id>" >&2; exit 2 ;;
+    esac
+}
+
 _approve_cmd() {
     # -h/--help anywhere prints the usage and changes nothing (0.46.17:
     # `k2 approve cancel <id> -h` cancelled it). verify, show and key-id
@@ -924,6 +1101,7 @@ _approve_cmd() {
     case "$sub" in
         ""|help|-h|--help) _approve_usage ;;
         request) _approve_request "$@" ;;
+        keys) _approve_keys "$@" ;;
         verify|show|key-id)
             # The relying party's side runs k2-approve locally (no daemon).
             if declare -F cmd_approve_local >/dev/null; then cmd_approve_local "$sub" "$@"; exit $?; fi

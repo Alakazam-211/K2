@@ -1,0 +1,41 @@
+k2 study phone-approvals — turning an agent's permissions ON from a phone
+
+A person may turn an agent's Agent-tab switches OFF from their paired phone
+with a tap. Turning one ON (a loosening) needs a signed approval: the phone
+asks, this server writes down the exact change, the person approves it with
+Face ID, and the server checks the signature itself before anything changes.
+
+Before the first ON: enrol the phone, at the computer.
+  k2 approve keys enrol --login <you>
+  Your own sign-in only (your password, typed hidden): never from a phone,
+  the owner token or an agent. It shows a challenge (10 minutes, once, for
+  this sign-in); the phone's Approver keys screen uses it to make an
+  enrolment file (Apple App Attest); the computer imports it. The phone
+  gives two keys: its Face ID key (the only one that approves an ON) and
+  its passcode key. Owner or Admin only.
+
+What the phone does (for its builders):
+  POST /cli/agent-access/request-on {workspace, toggle, core?}
+    -> {id, payloadB64, answerBy, approverKeys, ...}; kind k2.agent.access v1
+  The phone shows "Turn ON <label> for <agent> in <workspace> on <server>",
+  signs the exact bytes with its Face ID key, then
+  POST /cli/approve/answer {id, decision: approve|decline, device, record}
+
+What the server checks, in order: the signature over the bytes it issued,
+with the stored key; the key is that person's Face ID key from that phone;
+not expired (2 minutes); the server named is this one. Then, at once: the
+person is still an Owner or Admin, the owner-only rules, the desktop-only
+list, the nonce used once, and the switch is written. The owner is told.
+
+Never from a phone, even for the owner (the desktop only):
+  vault_manage ON, compute_manage ON, an agent's folder fence OFF, the vault
+  send allowlist.
+
+Refusals: phone_on_needs_signed_approval (ON through /set from a phone),
+desktop_only, no_enrolled_key, phone_only, not_a_phone_switch, owner_only,
+role_required, approval_bad_signature, approval_unknown_key,
+approval_wrong_server, approval_expired, approval_nonce_used.
+
+Keys go by themselves when the phone is unpaired, or the person is removed
+or no longer an Owner or Admin. Remove them by hand: k2 approve keys remove.
+Agents can't do any of this: it is people's own.

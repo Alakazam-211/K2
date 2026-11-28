@@ -602,6 +602,7 @@ pub const STUDY_TITLES: &[(&str, &str)] = &[
         "compliance",
         "The SOC 2 readiness report card: pass, gap, unknown and the evidence",
     ),
+    ("phone-approvals", "Turning an agent's permissions ON from a phone"),
     (
         "permissions",
         concat!(
@@ -1479,7 +1480,7 @@ mod tests {
         assert!(!off.contains("\"permissions\""), "{off}");
         assert!(
             off.ends_with(
-                "\"id\":\"compliance\",\"title\":\"The SOC 2 readiness report card: pass, gap, unknown and the evidence\"}]}\n"
+                "\"id\":\"phone-approvals\",\"title\":\"Turning an agent's permissions ON from a phone\"}]}\n"
             ),
             "{off}"
         );

@@ -87,6 +87,164 @@ use hosts::CONTROL_KEYS;
 #[path = "brand_file_hosts_tests.rs"]
 mod hosts_tests;
 
+pub mod agent_file {
+//! `[agent]`: the server's own agent, the one that runs a server's setup
+//! and hires a person's Chief of Staff (Kessel in ours). Its default name
+//! and the handle (and folder name) a new one gets: our brands spell
+//! Kessel and kessel (brand/k2; k5 inherits them); a brand that isn't ours
+//! names its own, or gets [`NEUTRAL_SERVER_AGENT`] and
+//! [`NEUTRAL_SERVER_HANDLE`], and never ours. Only a new agent takes the
+//! handle: one already made keeps its own (the seat names its workspace
+//! by id). scripts/brand/lint.py checks the same.
+
+use super::*;
+
+/// The keys `[agent]` may hold.
+pub const TABLE_KEYS: &[&str] = &["server_name", "server_handle"];
+
+/// What a brand that isn't ours calls the server's own agent when its file
+/// leaves `agent.server_name` out: a plain description, never our agent's
+/// name (Kessel).
+pub const NEUTRAL_SERVER_AGENT: &str = "Server Assistant";
+
+/// Its handle when the file leaves `agent.server_handle` out: never ours
+/// (kessel).
+pub const NEUTRAL_SERVER_HANDLE: &str = "assistant";
+
+/// `[agent]`, resolved.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Agent {
+    /// `agent.server_name`: the agent's default name.
+    pub server_name: String,
+    /// `agent.server_handle`: a new one's handle and folder name, its
+    /// address in messages.
+    pub server_handle: String,
+}
+
+/// The brand file's `[agent]`, each key the default brand's (`base`) when
+/// the file leaves it out.
+pub(super) fn get_agent(doc: &toml::Table, base: Option<&Agent>) -> Result<Agent, String> {
+    Ok(Agent {
+        server_name: inherit(
+            get_str(doc, "agent", "server_name", check_name)?,
+            base.map(|a| &a.server_name),
+            "agent.server_name",
+        )?,
+        server_handle: inherit(
+            get_str(doc, "agent", "server_handle", check_prefix)?,
+            base.map(|a| &a.server_handle),
+            "agent.server_handle",
+        )?,
+    })
+}
+
+/// A brand that isn't ours and leaves a key out gets the neutral value,
+/// never ours (which it would otherwise take from the default brand).
+pub(super) fn neutral_for_partner(doc: &toml::Table, ours: bool, has_base: bool, agent: &mut Agent) {
+    if ours || !has_base {
+        return;
+    }
+    if !is_set(doc, "agent.server_name") {
+        agent.server_name = NEUTRAL_SERVER_AGENT.to_string();
+    }
+    if !is_set(doc, "agent.server_handle") {
+        agent.server_handle = NEUTRAL_SERVER_HANDLE.to_string();
+    }
+}
+
+/// A brand that isn't ours names neither the default brand's agent nor its
+/// handle.
+pub(super) fn check_not_ours(mine: &Agent, theirs: &Agent) -> Result<(), String> {
+    for (field, m, t) in [
+        ("agent.server_name", &mine.server_name, &theirs.server_name),
+        ("agent.server_handle", &mine.server_handle, &theirs.server_handle),
+    ] {
+        if m == t {
+            return Err(format!(
+                "{field} is the default brand's own value {m:?}: a brand that isn't ours sets its own"
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// The `agent` module of the rendered brand: the name, the handle and the
+/// handle a new one gets while another workspace holds that one.
+pub(super) fn render(a: &Agent) -> String {
+    format!(
+        "
+/// `[agent]`: the server's own agent.
+pub mod agent {{
+    /// Its default name (Kessel in ours).
+    pub const SERVER_NAME: &str = {name:?};
+    /// A new one's handle and folder name (kessel in ours).
+    pub const SERVER_HANDLE: &str = {handle:?};
+    /// The handle it gets while another workspace holds that one.
+    pub const SERVER_FALLBACK_HANDLE: &str = {fallback:?};
+}}
+",
+        name = a.server_name,
+        handle = a.server_handle,
+        fallback = format!("{}5", a.server_handle),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn doc(text: &str) -> toml::Table {
+        toml::from_str(text).expect("TOML")
+    }
+
+    fn ours() -> Agent {
+        Agent { server_name: "Kessel".into(), server_handle: "kessel".into() }
+    }
+
+    #[test]
+    fn a_partner_that_leaves_the_agent_out_gets_the_neutral_one_never_ours() {
+        let empty = doc("");
+        let mut a = get_agent(&empty, Some(&ours())).expect("inherits");
+        assert_eq!(a, ours(), "read alone, a left-out key is the default brand's");
+        neutral_for_partner(&empty, false, true, &mut a);
+        assert_eq!((a.server_name.as_str(), a.server_handle.as_str()), (NEUTRAL_SERVER_AGENT, NEUTRAL_SERVER_HANDLE));
+        let mut kept = ours();
+        neutral_for_partner(&empty, true, true, &mut kept);
+        assert_eq!(kept, ours(), "our brands keep Kessel");
+        let named = doc("[agent]\nserver_name = \"Hub Helper\"\n");
+        let mut b = get_agent(&named, Some(&ours())).expect("reads");
+        neutral_for_partner(&named, false, true, &mut b);
+        assert_eq!((b.server_name.as_str(), b.server_handle.as_str()), ("Hub Helper", NEUTRAL_SERVER_HANDLE));
+    }
+
+    #[test]
+    fn ours_is_refused_for_a_partner_and_a_bad_handle_is_refused() {
+        let e = check_not_ours(&Agent { server_name: "Hub".into(), server_handle: "kessel".into() }, &ours()).unwrap_err();
+        assert!(e.starts_with("agent.server_handle is the default brand's own value \"kessel\""), "{e}");
+        let e = check_not_ours(&ours(), &ours()).unwrap_err();
+        assert!(e.starts_with("agent.server_name is the default brand's own value \"Kessel\""), "{e}");
+        assert!(check_not_ours(&Agent { server_name: "Hub".into(), server_handle: "hub".into() }, &ours()).is_ok());
+        let bad = doc("[agent]\nserver_handle = \"Hub Helper\"\n");
+        assert!(get_agent(&bad, Some(&ours())).unwrap_err().contains("agent.server_handle"));
+        assert!(get_agent(&doc(""), None).unwrap_err().contains("agent.server_name is missing"));
+    }
+
+    #[test]
+    fn the_rendered_module_names_the_agent_its_handle_and_the_fallback() {
+        let out = render(&Agent { server_name: "Hub Helper".into(), server_handle: "hubhelper".into() });
+        for line in [
+            "pub mod agent {\n",
+            "    pub const SERVER_NAME: &str = \"Hub Helper\";\n",
+            "    pub const SERVER_HANDLE: &str = \"hubhelper\";\n",
+            "    pub const SERVER_FALLBACK_HANDLE: &str = \"hubhelper5\";\n",
+        ] {
+            assert!(out.contains(line), "{line:?} in:\n{out}");
+        }
+    }
+}
+}
+use agent_file::Agent;
+
 /// Why this brand can't be built for `target_os` (cargo's
 /// `CARGO_CFG_TARGET_OS`), if it can't: a brand with `cli.no_bash` true has
 /// no command on Windows, which has only the shell CLI until the k5
@@ -155,17 +313,8 @@ const TABLE_KEYS: &[(&str, &[&str])] = &[
     ("mail", &["system_from", "system_from_name", "postal"]),
     ("phone", &["bundle_id", "team_id", "push_topic"]),
     ("sew", &["call_name"]),
-    ("agent", &["server_name", "server_handle"]),
+    ("agent", agent_file::TABLE_KEYS),
 ];
-
-/// What a brand that isn't ours calls the server's own agent when its file
-/// leaves `agent.server_name` out: a plain description, never our agent's
-/// name (Kessel).
-pub const NEUTRAL_SERVER_AGENT: &str = "Server Assistant";
-
-/// Its handle when the file leaves `agent.server_handle` out: never ours
-/// (kessel).
-pub const NEUTRAL_SERVER_HANDLE: &str = "assistant";
 
 /// Why a brand file may name no root-helper key (K2's ruling): every
 /// brand's build ships our signed root helper.
@@ -408,16 +557,8 @@ pub struct Fields {
     /// `sew.call_name`: what calls and chat name the service. Default: the
     /// product's.
     pub sew_call_name: String,
-    /// `agent.server_name`: the server's own agent's default name (the one
-    /// that runs the server and hires the person's Chief of Staff). Ours:
-    /// Kessel. A brand that isn't ours names its own, or gets
-    /// [`NEUTRAL_SERVER_AGENT`]; never ours.
-    pub agent_server_name: String,
-    /// `agent.server_handle`: the handle (and folder name) a new server
-    /// agent gets, its address in messages. Ours: kessel. A brand that
-    /// isn't ours names its own, or gets [`NEUTRAL_SERVER_HANDLE`]; never
-    /// ours. Only a new agent takes it: one already made keeps its own.
-    pub agent_server_handle: String,
+    /// `[agent]`: the server's own agent ([`agent_file`]).
+    pub agent: Agent,
 }
 
 /// Another name the command answers to.
@@ -670,14 +811,7 @@ fn parse(
     }
     let mut fields = parse_fields(&doc, &product, base.map(|b| &b.fields))?;
     (fields.account_db, fields.account_db_anon_key) = get_account_db(&doc, ours, base.map(|b| &b.fields))?;
-    // A brand that isn't ours and names no server agent gets the neutral
-    // name, never ours (which it would otherwise take from the default).
-    if !ours && base.is_some() && !is_set(&doc, "agent.server_name") {
-        fields.agent_server_name = NEUTRAL_SERVER_AGENT.to_string();
-    }
-    if !ours && base.is_some() && !is_set(&doc, "agent.server_handle") {
-        fields.agent_server_handle = NEUTRAL_SERVER_HANDLE.to_string();
-    }
+    agent_file::neutral_for_partner(&doc, ours, base.is_some(), &mut fields.agent);
     check_ours_hold_none(ours, &fields)?;
     // [package] and [update] are read by their own readers
     // (scripts/brand-values.mjs, crates/k2-release-keys; the update keys
@@ -750,14 +884,6 @@ fn check_not_ours(b: &Brand, base: &Brand) -> Result<(), String> {
         ("machine.home", same(&f.home, &o.home)),
         ("names.company", same(&f.company, &o.company)),
         ("names.login", same(&f.login, &o.login)),
-        (
-            "agent.server_name",
-            same(&f.agent_server_name, &o.agent_server_name),
-        ),
-        (
-            "agent.server_handle",
-            same(&f.agent_server_handle, &o.agent_server_handle),
-        ),
         ("zones.label", same(&f.label_zone, &o.label_zone)),
         ("zones.app", same(&f.app_zone, &o.app_zone)),
         ("links.site", same(&f.site, &o.site)),
@@ -796,6 +922,7 @@ fn check_not_ours(b: &Brand, base: &Brand) -> Result<(), String> {
             ));
         }
     }
+    agent_file::check_not_ours(&f.agent, &o.agent)?;
     check_box_zones(f)?;
     for (kid, pubkey) in &f.edge_keys {
         if let Some((id, _)) = o.edge_keys.iter().find(|(k, p)| k == kid || p == pubkey) {
@@ -1084,16 +1211,7 @@ fn parse_fields(doc: &toml::Table, product: &str, base: Option<&Fields>) -> Resu
     )?;
     let sew_call_name =
         get_str(doc, "sew", "call_name", check_name)?.unwrap_or_else(|| product.to_string());
-    let agent_server_name = inherit(
-        get_str(doc, "agent", "server_name", check_name)?,
-        b(|f| &f.agent_server_name),
-        "agent.server_name",
-    )?;
-    let agent_server_handle = inherit(
-        get_str(doc, "agent", "server_handle", check_prefix)?,
-        b(|f| &f.agent_server_handle),
-        "agent.server_handle",
-    )?;
+    let agent = agent_file::get_agent(doc, base.map(|f| &f.agent))?;
     Ok(Fields {
         short,
         company,
@@ -1147,8 +1265,7 @@ fn parse_fields(doc: &toml::Table, product: &str, base: Option<&Fields>) -> Resu
         phone_team_id,
         push_topic,
         sew_call_name,
-        agent_server_name,
-        agent_server_handle,
+        agent,
     })
 }
 
@@ -1881,17 +1998,7 @@ pub mod sew {{
     /// What calls and chat name the service.
     pub const CALL_NAME: &str = {call_name:?};
 }}
-
-/// `[agent]`: the server's own agent.
-pub mod agent {{
-    /// Its default name (Kessel in ours).
-    pub const SERVER_NAME: &str = {server_name:?};
-    /// A new one's handle and folder name (kessel in ours).
-    pub const SERVER_HANDLE: &str = {server_handle:?};
-    /// The handle it gets while another workspace holds that one.
-    pub const SERVER_FALLBACK_HANDLE: &str = {server_fallback:?};
-}}
-",
+{agent}",
         short = f.short,
         company = f.company,
         lockup = f.lockup,
@@ -1936,9 +2043,7 @@ pub mod agent {{
         team_id = f.phone_team_id,
         push_topic = f.push_topic,
         call_name = f.sew_call_name,
-        server_name = f.agent_server_name,
-        server_handle = f.agent_server_handle,
-        server_fallback = format!("{}5", f.agent_server_handle),
+        agent = agent_file::render(&f.agent),
     )
 }
 
@@ -2800,6 +2905,7 @@ pub const RETIRED: &[RetiredName] = &[RetiredName { name: "abc", block_begin: "#
     const FULL: &str = r##"
 id = "ab"
 schema = 1
+agent = { server_name = "Hub Helper", server_handle = "hubhelper" }
 [names]
 product = "Initech Hub"
 short = "Hub"
@@ -2869,10 +2975,6 @@ team_id = "ABCDE12345"
 push_topic = "com.example.hub.push"
 [sew]
 call_name = "Hub Calls"
-
-[agent]
-server_name = "Hub Helper"
-server_handle = "hubhelper"
 "##;
 
     /// `FULL` with `from` replaced by `to` (once; it must be there).
@@ -2949,8 +3051,7 @@ server_handle = "hubhelper"
             phone_team_id: s("ABCDE12345"),
             push_topic: s("com.example.hub.push"),
             sew_call_name: s("Hub Calls"),
-            agent_server_name: s("Hub Helper"),
-            agent_server_handle: s("hubhelper"),
+            agent: Agent { server_name: s("Hub Helper"), server_handle: s("hubhelper") },
         };
         assert_eq!(b.fields, want);
         let out = render(&b);
@@ -2996,8 +3097,6 @@ server_handle = "hubhelper"
             "    pub const SYSTEM_HELPERS: bool = false;\n",
             "    pub const TAKEOVER: bool = false;\n",
             "    pub const PATH_LINKS: bool = false;\n",
-            "    pub const SERVER_NAME: &str = \"Hub Helper\";\n",
-            "    pub const SERVER_HANDLE: &str = \"hubhelper\";\n",
             "    pub const SERVER_FALLBACK_HANDLE: &str = \"hubhelper5\";\n",
         ] {
             assert!(out.contains(line), "{line:?} in:\n{out}");
@@ -3053,9 +3152,7 @@ server_handle = "hubhelper"
             phone_team_id: s("ABCDE12345"),
             push_topic: s("invalid.example.ab"),
             sew_call_name: s("AB"),
-            // Left out, and not ours: the neutral name, never Kessel.
-            agent_server_name: s(NEUTRAL_SERVER_AGENT),
-            agent_server_handle: s(NEUTRAL_SERVER_HANDLE),
+            agent: Agent { server_name: s(agent_file::NEUTRAL_SERVER_AGENT), server_handle: s(agent_file::NEUTRAL_SERVER_HANDLE) },
             ..base.clone()
         };
         assert_eq!(got, want);

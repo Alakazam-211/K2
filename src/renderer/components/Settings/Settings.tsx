@@ -300,7 +300,7 @@ export function settingsNav({
       title: 'Logs',
       items: [
         { id: 'wake-scheduler', label: 'Heartbeats' },
-        // K2 Design (Rosson's placement): Jobs is its own page under Heartbeats.
+        // K2 Design: Jobs is its own page under Heartbeats.
         { id: 'jobs', label: 'Jobs', beta: true },
         { id: 'timer', label: 'Timer' },
         { id: 'access-audit', label: 'Access Audit' },

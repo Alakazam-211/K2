@@ -12,7 +12,7 @@ const daemon = vi.hoisted(() => ({
   shows: {} as Record<string, Json>,
   calls: [] as Array<[string, string, unknown]>,
 }))
-const env = vi.hoisted(() => ({ supports: true, focus: null as string | null }))
+const env = vi.hoisted(() => ({ supports: true, focus: null as string | null, projects: [] as Json[] }))
 
 vi.mock('@/lib/daemon-cli', () => ({
   daemonCliGet: vi.fn(async (_scope: unknown, route: string, params?: Record<string, unknown>) => {
@@ -55,6 +55,9 @@ vi.mock('@/kessel/server-scope', async (orig) => {
   }
   return { ...real, primaryScope: () => scope }
 })
+vi.mock('@/stores/projects', () => ({
+  useProjectsStore: (sel: (s: { projects: unknown[] }) => unknown) => sel({ projects: env.projects }),
+}))
 vi.mock('@/stores/settings', () => {
   const state = () => ({ initialProjectId: env.focus, openSettings: vi.fn() })
   return { useSettingsStore: Object.assign((sel: (s: unknown) => unknown) => sel(state()), { getState: state }) }
@@ -144,6 +147,7 @@ beforeEach(() => {
   daemon.calls = []
   env.supports = true
   env.focus = null
+  env.projects = []
   resetJobsStoresForTests()
 })
 
@@ -199,14 +203,14 @@ describe('Settings → Logs → Jobs', () => {
   })
 
   it('all paused: the callout with Resume all jobs, and Run now off with the reason', async () => {
-    seed([job('collect-ovh', WEB)], { paused: true, pausedBy: 'connect:rosson', pausedAt: iso(60_000) })
+    seed([job('collect-ovh', WEB)], { paused: true, pausedBy: 'connect:admin', pausedAt: iso(60_000) })
     const view = render(<JobsSection />)
     const callout = await waitFor(() => {
       const el = view.container.querySelector<HTMLElement>('[data-jobs-paused]')
       if (!el) throw new Error('expected the paused callout')
       return el
     })
-    expect(callout.textContent).toMatch(/^All jobs are paused, by rosson at \d{1,2}:\d\d (AM|PM)\. None will run until an owner or admin resumes them\.Resume all jobs$/)
+    expect(callout.textContent).toMatch(/^All jobs are paused, by admin at \d{1,2}:\d\d (AM|PM)\. None will run until an owner or admin resumes them\.Resume all jobs$/)
     expect(view.getByTestId('jobs-pause-all').textContent).toBe('Resume all jobs')
     const runNow = within(view.container.querySelector('[data-job-row="collect-ovh"]') as HTMLElement).getByText('Run now') as HTMLButtonElement
     expect(runNow.disabled).toBe(true)
@@ -233,11 +237,33 @@ describe('Settings → Logs → Jobs', () => {
     expect(daemon.calls).toEqual([])
   })
 
-  it('opening a row shows its sheet', async () => {
+  it('opening a row shows its sheet, with the workspace’s folder when this window knows it', async () => {
+    env.projects = [{ id: 'p-web', name: 'web-app', path: '/work/web-app', workspaces: [] }]
     seed([job('collect-ovh', WEB)])
     const view = render(<JobsSection />)
     await waitFor(() => expect(view.container.querySelector('[data-job-row="collect-ovh"]')).toBeTruthy())
     fireEvent.click(view.container.querySelector('[data-job-row="collect-ovh"]') as HTMLElement)
-    await waitFor(() => expect(document.querySelector('[data-testid="job-sheet"]')).toBeTruthy())
+    const sheet = await waitFor(() => {
+      const el = document.querySelector<HTMLElement>('[data-testid="job-sheet"]')
+      if (!el) throw new Error('expected the sheet')
+      return el
+    })
+    expect(sheet.querySelector('[data-job-facts]')?.textContent).toContain('Folder/work/web-app')
+  })
+
+  it('rows and runs take the keyboard ring; the switch names the job and its workspace; a paused job’s Run now says why', async () => {
+    seed([job('collect-ovh', WEB), job('weekly-export', WEB, { enabled: false, next: null })])
+    const view = render(<JobsSection />)
+    await waitFor(() => expect(view.container.querySelectorAll('[data-job-row]').length).toBe(2))
+    const r = view.container.querySelector('[data-job-row="collect-ovh"]') as HTMLElement
+    expect(r.hasAttribute('data-k2-focus')).toBe(true)
+    expect(within(r).getByRole('switch').getAttribute('aria-label')).toBe('Run collect-ovh in web-app')
+    expect(within(r).getByLabelText('More for collect-ovh')).toBeTruthy()
+    expect(r.querySelector('[data-job-status]')?.outerHTML).not.toContain('truncate')
+    await waitFor(() => expect(view.container.querySelectorAll('[data-job-run-row]').length).toBe(2))
+    for (const b of Array.from(view.container.querySelectorAll('[data-job-run-row] button'))) expect(b.hasAttribute('data-k2-focus')).toBe(true)
+    const off = within(view.container.querySelector('[data-job-row="weekly-export"]') as HTMLElement).getByText('Run now') as HTMLButtonElement
+    expect(off.disabled).toBe(true)
+    expect(off.title).toBe('This job is paused, so it can’t run now. Turn it on first.')
   })
 })

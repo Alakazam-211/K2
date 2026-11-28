@@ -1,5 +1,5 @@
 // Settings → Logs → Jobs (Beta; prd-heartbeat-when-v1 §15, K2 Design's
-// jobs-beside-heartbeats with Rosson's placement): every job on the window's
+// jobs-beside-heartbeats as the owner placed it): every job on the window's
 // server, grouped by workspace, with Pause all jobs for owners and admins,
 // and the job runs' own Recent runs. A Member reads it all with no controls.
 // The daemon decides what each viewer may do (`canManage`, `canPauseAll`);
@@ -11,11 +11,12 @@ import { primaryScope } from '@/kessel/server-scope'
 import { BetaTag, Button, OverflowMenu, Segmented, Toggle, Callout } from '@/components/ui'
 import { CLI_NAME, PRODUCT_NAME } from '@/lib/brand'
 import { JOBS_UI_FEATURE, type Job, type JobRun } from '@/lib/jobs-api'
-import { jobStatus, runSummary, runTimeLabel, whenLabel, whoLabel } from '@/lib/job-words'
+import { jobStatus, runNowBlocked, runSummary, runTimeLabel, whenLabel, whoLabel } from '@/lib/job-words'
 import { ALL_WORKSPACES, anyJobRunning, jobsStoreFor, type JobsStore } from '@/stores/jobs'
 import { useSettingsStore } from '@/stores/settings'
+import { useProjectsStore } from '@/stores/projects'
 import { JobGlyph, toneColor } from '@/components/Jobs/JobGlyph'
-import { JobSheet, PAUSED_ALL_RUN_TIP, ScheduleWords } from '@/components/Jobs/JobSheet'
+import { JobSheet, ScheduleWords } from '@/components/Jobs/JobSheet'
 import { useNow } from '@/components/Jobs/useNow'
 import type { SettingEntry } from '../searchManifest'
 import { SETTING_LIST_ROW_HOVER, SETTING_ROW_HINT, SETTING_ROW_LABEL, SettingsGroup, SettingsLoadState } from '../controls/SettingControls'
@@ -61,6 +62,8 @@ export function JobsSection(): React.JSX.Element {
   const allNote = useStore(store, (s) => s.allNote)
   const now = useNow(anyJobRunning(list))
   const [sheet, setSheet] = useState<{ job: Job; remove?: boolean; run?: string } | null>(null)
+  // The sheet's Folder fact: the workspace's folder, when this window knows it.
+  const sheetPath = useProjectsStore((st) => (sheet ? (st.projects.find((p) => p.id === sheet.job.workspaceId)?.path ?? null) : null))
 
   useEffect(() => {
     if (!supported) return
@@ -232,6 +235,7 @@ export function JobsSection(): React.JSX.Element {
           job={sheet.job}
           confirmRemove={sheet.remove === true}
           initialRun={sheet.run ?? null}
+          workspacePath={sheetPath}
           onClose={() => setSheet(null)}
         />
       )}
@@ -264,6 +268,7 @@ function SettingsJobRow({
       role="button"
       tabIndex={0}
       data-job-row={job.name}
+      data-k2-focus=""
       onClick={() => onOpen(false)}
       onKeyDown={(e) => {
         if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
@@ -271,7 +276,7 @@ function SettingsJobRow({
           onOpen(false)
         }
       }}
-      className={`px-4 py-3 cursor-pointer no-drag outline-none ${SETTING_LIST_ROW_HOVER}`}
+      className={`relative px-4 py-3 cursor-pointer no-drag outline-none ${SETTING_LIST_ROW_HOVER}`}
     >
       <div className="flex items-start justify-between gap-6">
         <div className="min-w-0 flex-1">
@@ -281,9 +286,15 @@ function SettingsJobRow({
           <p className={SETTING_ROW_HINT}>
             <ScheduleWords job={job} />
           </p>
-          <div className="type-hint mt-0.5 flex items-center gap-1.5 min-w-0" data-job-status={st.tone}>
-            {running ? <span aria-hidden="true" className="braille-spinner text-[11px] text-[var(--color-accent)]" /> : <JobGlyph kind={st.glyph} size={13} />}
-            <span className="truncate">
+          <div className="type-hint mt-0.5 flex items-start gap-1.5 min-w-0" data-job-status={st.tone}>
+            {running ? (
+              <span aria-hidden="true" className="braille-spinner text-[11px] text-[var(--color-accent)] flex-shrink-0" />
+            ) : st.glyph ? (
+              <span className="flex-shrink-0 flex items-center h-[1lh]">
+                <JobGlyph kind={st.glyph} size={13} />
+              </span>
+            ) : null}
+            <span className="min-w-0">
               <span className={toneColor(st.tone)}>{st.lead}</span>
               {st.rest && <span className="text-[var(--color-text-muted)]"> · {st.rest}</span>}
             </span>
@@ -303,7 +314,7 @@ function SettingsJobRow({
             ) : (
               <Button
                 disabled={busy || allPaused || !job.enabled}
-                title={allPaused ? PAUSED_ALL_RUN_TIP : undefined}
+                title={runNowBlocked(job, allPaused)}
                 onClick={() => void store.getState().runNow(job)}
               >
                 Run now
@@ -320,7 +331,7 @@ function SettingsJobRow({
               size="sm"
               checked={job.enabled}
               disabled={busy}
-              aria-label={`Run ${job.name}`}
+              aria-label={`Run ${job.name} in ${job.workspace}`}
               title={job.enabled ? 'On: turn off to pause it' : 'Paused: turn on to resume it'}
               onChange={() => void store.getState().setEnabled(job, !job.enabled)}
             />
@@ -392,8 +403,9 @@ function RecentRuns({ runs, now, onOpen }: { runs: RecentRun[] | null | Error; n
               <li key={r.run.id} data-job-run-row="" data-tone={s.tone}>
                 <button
                   type="button"
+                  data-k2-focus=""
                   onClick={() => onOpen(r)}
-                  className={`group w-full grid grid-cols-[auto_minmax(0,1fr)_auto_auto] items-start gap-x-3 px-4 py-3 text-left no-drag cursor-pointer outline-none ${SETTING_LIST_ROW_HOVER}`}
+                  className={`group relative w-full grid grid-cols-[auto_minmax(0,1fr)_auto_auto] items-start gap-x-3 px-4 py-3 text-left no-drag cursor-pointer outline-none ${SETTING_LIST_ROW_HOVER}`}
                 >
                   <span aria-hidden="true" className={`mt-1.5 inline-block h-2 w-2 flex-shrink-0 rounded-[var(--radius-status)] ${DOT[s.tone]}`} />
                   <span className="min-w-0">

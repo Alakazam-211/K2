@@ -228,6 +228,7 @@ fn unreleased_pin_refuses_every_install_verb_before_any_effect() {
         (vec!["engine", "sew", "recording", "stage"], recorder_tarball()),
         (vec!["engine", "sew", "recording", "install"], br#"{"model":"test-q8_0"}"#.to_vec()),
         (vec!["engine", "sew", "recording", "upgrade"], vec![]),
+        (vec!["engine", "sew", "recording", "set-model"], vec![]),
     ];
     for (argv, stdin) in cases {
         let o = t.call_in(&argv, &stdin);
@@ -2531,6 +2532,119 @@ fn recording_plan_and_upgrade_use_the_pinned_model_and_staged_sidecars() {
     let last = sew_calls(&t).last().unwrap().0.clone();
     assert_eq!(&last[..2], ["recording", "upgrade"]);
     assert!(last.ends_with(&["--when-idle".to_string(), "--i-am-k2".to_string(), "--json".to_string()]), "{last:?}");
+}
+
+/// Protocol 20, Sew 0.11.7's new model file: `engine sew recording
+/// set-model` hands Sew the staged pinned model by name (`--i-am-k2`), and
+/// only after Sew's success do the pinned licence files replace the
+/// installed ones (an older NOTICE of the same name is overwritten) and the
+/// staged model and licences go. Sew rewrites the transcriber's unit itself.
+#[test]
+fn recording_set_model_hands_sew_the_staged_pin_then_replaces_the_licences() {
+    let t = box_root();
+    with_pin_installed(&t);
+    std::fs::create_dir_all(t.p("/usr/share")).unwrap();
+    let file = rec::TEST_ASR_MODELS[0].licences[0].file;
+    let installed = t.p(&format!("{}/{file}", rec::SEW_ASR_DOC_DIR));
+    std::fs::create_dir_all(installed.parent().unwrap()).unwrap();
+    std::fs::write(&installed, b"the old notice\n").unwrap();
+    ok(&t.call_in(&["engine", "sew", "recording", "stage"], &asr_model()));
+    ok(&t.call_in(&["engine", "sew", "recording", "stage"], &asr_licence()));
+    sew_answers(&t, 0, r#"{"ok":true,"changed":["sew-transcriber.service restarted"]}"#);
+    let o = t.call(&["engine", "sew", "recording", "set-model"]);
+    ok(&o);
+    let v = json(&o);
+    assert_eq!(v["sewExit"], 0, "{v}");
+    let m = t.p(rec::SEW_STAGE_ASR_MODEL).display().to_string();
+    let calls = sew_calls(&t);
+    assert_eq!(calls.len(), 1, "{calls:?}");
+    assert_eq!(calls[0].0, vec!["recording", "set-model", "--model-file", m.as_str(), "test-q8_0", "--i-am-k2", "--json"]);
+    assert_eq!(calls[0].1, None, "nothing on Sew's stdin");
+    assert_eq!(std::fs::read(&installed).unwrap(), asr_licence(), "the pinned licence file replaced the old one");
+    assert_eq!(v["modelLicences"]["dir"], rec::SEW_ASR_DOC_DIR, "{v}");
+    assert_eq!(v["model"]["sha256"], rec::TEST_ASR_MODELS[0].sha256, "{v}");
+    assert!(!t.p(rec::SEW_STAGE_ASR_MODEL).exists() && !t.p(&asr_licence_staged()).exists(), "the staged model and licence go");
+}
+
+/// Fail-safe: with the model or a licence file not staged (or changed since),
+/// or on a core that isn't the pin, set-model refuses before Sew runs; when
+/// Sew refuses, its exit is data and K2 installs no licence file (the old
+/// model, its unit and its notice stay).
+#[test]
+fn recording_set_model_refuses_before_sew_runs_and_keeps_the_old_notice_on_a_refusal() {
+    let t = box_root();
+    with_pin_installed(&t);
+    std::fs::create_dir_all(t.p("/usr/share")).unwrap();
+    let o = t.call(&["engine", "sew", "recording", "set-model"]);
+    assert_eq!(o.code, exit::STATE, "nothing staged: {}", o.stderr);
+    ok(&t.call_in(&["engine", "sew", "recording", "stage"], &asr_model()));
+    let o = t.call(&["engine", "sew", "recording", "set-model"]);
+    assert_eq!(o.code, exit::STATE, "no licence staged: {}", o.stderr);
+    assert!(sew_calls(&t).is_empty(), "Sew never ran");
+    ok(&t.call_in(&["engine", "sew", "recording", "stage"], &asr_licence()));
+    sew_answers(&t, 3, r#"{"ok":false,"error":{"exit":3,"message":"model_sha256_mismatch: does not match the pin for test-q8_0"}}"#);
+    let o = t.call(&["engine", "sew", "recording", "set-model"]);
+    ok(&o);
+    let v = json(&o);
+    assert_eq!(v["sewExit"], 3, "{v}");
+    assert!(v.get("modelLicences").is_none(), "no licence file installed on a refusal: {v}");
+    assert!(!t.p(rec::SEW_ASR_DOC_DIR).exists(), "the doc dir is untouched");
+    assert!(t.p(rec::SEW_STAGE_ASR_MODEL).exists(), "the staged model stays for the daemon's unstage");
+
+    // An older core: refused before Sew.
+    let t = box_root();
+    install_binary(&t, &member(&old_tarball(), "sew"));
+    let o = t.call(&["engine", "sew", "recording", "set-model"]);
+    assert_eq!(o.code, exit::STATE, "{}", o.stderr);
+    assert!(o.stderr.contains("the core is upgraded first"), "{}", o.stderr);
+    assert!(sew_calls(&t).is_empty());
+    assert_eq!(Verb::parse(&["engine", "sew", "recording", "set-model"]).unwrap().class(), Class::Daemon);
+    assert!(Verb::parse(&["engine", "sew", "recording", "set-model", "base-q8_0"]).is_err(), "enum names only");
+}
+
+/// Protocol 20, `namespaces.sewunitsreconf`: an upgrade across a release
+/// whose units changed runs the staged NEW binary's `sew install
+/// --reconfigure` exactly once, before `sew upgrade`, with no restart flag;
+/// an upgrade whose units don't change never does. A failed reconfigure is
+/// reported and the upgrade still runs.
+#[test]
+fn an_upgrade_across_a_units_change_reconfigures_once_with_the_new_binary_first() {
+    let run = |table: &'static [&'static str], reconf_exit: i32| {
+        let t = box_root();
+        install_binary(&t, &member(&old_tarball(), "sew"));
+        ok(&t.call_in(&["engine", "sew", "stage"], &pin_tarball()));
+        sew_answers(&t, 0, r#"{"ok":true,"state":"upgraded"}"#);
+        let staged = t.p(SEW_STAGE_UPGRADE_BIN).display().to_string();
+        t.exec.0.borrow_mut().answers.insert(
+            staged.clone(),
+            ExecOut { status: reconf_exit, stdout: br#"{"ok":true,"changed":["sew.service.d/10-hardening.conf"]}"#.to_vec(), stderr: Vec::new() },
+        );
+        let o = k2_root_proto::sew::with_units_changed(table, || t.call(&["engine", "sew", "upgrade"]));
+        ok(&o);
+        let calls: Vec<(String, Vec<String>)> =
+            t.calls().into_iter().filter(|(p, _, _)| *p == staged || p == SEW_BIN).map(|(p, a, _)| (p, a)).collect();
+        (json(&o), calls, staged)
+    };
+    // 0.0.1 -> 0.0.2 crosses 0.0.2's units change.
+    let (v, calls, staged) = run(&["0.0.2"], 0);
+    assert_eq!(calls.len(), 2, "{calls:?}");
+    assert_eq!(calls[0], (staged.clone(), vec!["install".to_string(), "--reconfigure".into(), "--json".into()]), "the new binary, first, no --restart");
+    assert_eq!((calls[1].0.as_str(), calls[1].1[0].as_str()), (SEW_BIN, "upgrade"), "then the installed sew's upgrade");
+    assert_eq!(calls.iter().filter(|(_, a)| a.iter().any(|x| x == "--reconfigure")).count(), 1, "exactly once");
+    assert_eq!(v["unitsReconfigured"]["sewExit"], 0, "{v}");
+    // No units change on this upgrade: never.
+    let (v, calls, _) = run(&["0.0.1"], 0);
+    assert!(!calls.iter().any(|(_, a)| a.iter().any(|x| x == "--reconfigure")), "{calls:?}");
+    assert_eq!(v["unitsReconfigured"], serde_json::Value::Null, "{v}");
+    let (v, calls, _) = run(&[], 0);
+    assert!(!calls.iter().any(|(_, a)| a.iter().any(|x| x == "--reconfigure")), "{calls:?}");
+    assert_eq!(v["unitsReconfigured"], serde_json::Value::Null, "{v}");
+    // A failed reconfigure: reported, and the upgrade still ran.
+    let (v, calls, _) = run(&["0.0.2"], 1);
+    assert_eq!(v["unitsReconfigured"]["sewExit"], 1, "{v}");
+    assert!(calls.iter().any(|(p, a)| p == SEW_BIN && a[0] == "upgrade"), "{calls:?}");
+    let ver = json(&box_root().call(&["helper", "version"]));
+    assert_eq!((ver["namespaces"]["sewunitsreconf"].as_bool(), ver["namespaces"]["sewsetmodel"].as_bool()), (Some(true), Some(true)), "{ver}");
 }
 
 /// The argv is enum names only: no path, model, flag or extra token.

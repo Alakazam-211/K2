@@ -294,8 +294,12 @@ mod pin_0_11_3;
 mod pin_0_11_4;
 mod pin_0_11_5;
 mod pin_0_11_7;
+mod units;
 mod pin_0_9_3;
 pub use dfn3::{DFN3_BUNDLE_FILES, DFN3_WEIGHTS_PATH, SEW_DFN3, SewDfn3};
+#[cfg(feature = "test-signer")]
+pub use units::with_units_changed;
+pub use units::{units_change, units_change_in, SEW_UNITS_CHANGED};
 
 /// Every Sew release K2 has ever pinned, oldest first. The LAST entry is
 /// the pin. A pin bump appends: old entries stay so the helper still

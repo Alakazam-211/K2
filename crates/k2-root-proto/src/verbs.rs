@@ -429,6 +429,14 @@ pub enum SewVerb {
     /// `engine sew recording upgrade`: the staged pinned sidecars to `sew
     /// recording upgrade … --when-idle` (after a Sew upgrade).
     RecordingUpgrade,
+    /// `engine sew recording set-model` (protocol 20, `namespaces.sewsetmodel`):
+    /// the staged pinned speech model to `sew recording set-model --model-file
+    /// <staged> <name>` (`--i-am-k2`), for a box whose installed model is not
+    /// the pin's (Sew 0.11.7 publishes a new base-q8_0 file). Re-checks the
+    /// staged model and every pinned licence file first; on Sew's success the
+    /// licence files replace the installed ones. No stdin: the model is the
+    /// pin's, by name.
+    RecordingSetModel,
     /// `engine sew recording uninstall`: `sew recording uninstall -y`
     /// (sidecars and the model go; recordings stay).
     RecordingUninstall,
@@ -484,6 +492,7 @@ impl SewVerb {
             ["recording", "status"] => Self::RecordingStatus,
             ["recording", "plan"] => Self::RecordingPlan,
             ["recording", "upgrade"] => Self::RecordingUpgrade,
+            ["recording", "set-model"] => Self::RecordingSetModel,
             ["recording", "uninstall"] => Self::RecordingUninstall,
             _ => return None,
         })
@@ -534,6 +543,7 @@ impl SewVerb {
             Self::RecordingStatus => s(&["recording", "status"]),
             Self::RecordingPlan => s(&["recording", "plan"]),
             Self::RecordingUpgrade => s(&["recording", "upgrade"]),
+            Self::RecordingSetModel => s(&["recording", "set-model"]),
             Self::RecordingUninstall => s(&["recording", "uninstall"]),
         }
     }
@@ -583,6 +593,7 @@ impl SewVerb {
             | Self::MediaProbeRecord { .. }
             | Self::RecordingInstall
             | Self::RecordingUpgrade
+            | Self::RecordingSetModel
             | Self::RecordingUninstall => Class::Daemon,
         }
     }
@@ -652,6 +663,7 @@ impl SewVerb {
             Self::RecordingStatus,
             Self::RecordingPlan,
             Self::RecordingUpgrade,
+            Self::RecordingSetModel,
             Self::RecordingUninstall,
         ];
         v.extend(SewSystemctl::ALL.into_iter().map(Self::Systemctl));
@@ -3432,6 +3444,7 @@ mod tests {
             &["engine", "sew", "media", "probe-record", "ok", "fail", "ok"],
             &["engine", "sew", "recording", "install"],
             &["engine", "sew", "recording", "upgrade"],
+            &["engine", "sew", "recording", "set-model"],
             &["engine", "sew", "recording", "uninstall"],
         ];
         for a in open {
@@ -3487,7 +3500,9 @@ mod tests {
             &["engine", "sew", "recording", "install", "--i-am-k2"],
             &["engine", "sew", "recording", "enable"],
             &["engine", "sew", "recording", "disable"],
-            &["engine", "sew", "recording", "set-model"],
+            // A real verb since protocol 20: still no name, path or flag after it.
+            &["engine", "sew", "recording", "set-model", "base-q8_0"],
+            &["engine", "sew", "recording", "set-model", "--model-file", "/tmp/m.gguf"],
             &["engine", "sew", "recording", "uninstall", "-y"],
             &["engine", "sew", "recording", "status", "--json"],
             &["engine", "sew", "systemctl", "start", "k2-daemon.service"],

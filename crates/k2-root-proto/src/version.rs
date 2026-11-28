@@ -216,8 +216,23 @@
 //!   (`/var/lib/k2-root-helper/agents-nft-<uid>.json`) and `status` says
 //!   `logging`, `stale` or `missing`. Under `namespaces.agentnft`,
 //!   [`AGENTNFT_MIN_PROTOCOL`]; a 19 helper refuses the argv, so the daemon
-//!   reports the table off with the reason. Each feature of 20 is gated on
-//!   its own flag, never the number alone. Never 21 before 20 ships.
+//!   reports the table off with the reason.
+//!   Sew 0.11.7's upgrade from 0.11.5 or older: `engine sew recording
+//!   set-model` (daemon class, no stdin): the staged pinned speech model to
+//!   `sew recording set-model --model-file <staged> <name> --i-am-k2`, the
+//!   staged model and every pinned licence file re-checked first, the
+//!   licence files installed after Sew's success; under
+//!   `namespaces.sewsetmodel`, [`SEW_SET_MODEL_MIN_PROTOCOL`] (a 19 helper
+//!   refuses the argv, so the daemon leaves the recorder, transcriber and
+//!   model as they are and says why). And `engine sew upgrade` across a
+//!   release in [`crate::sew::SEW_UNITS_CHANGED`] first runs the staged new
+//!   binary's `sew install --reconfigure` (no restart), so `sew upgrade`'s
+//!   own restart applies the new units; its answer carries
+//!   `unitsReconfigured`. Under `namespaces.sewunitsreconf`,
+//!   [`SEW_UNITS_RECONF_MIN_PROTOCOL`] (a 19 helper upgrades without it and
+//!   the daemon says the new units wait for `hostchat reconfigure`).
+//!   Each feature of 20 is gated on its own flag, never the number alone.
+//!   Never 21 before 20 ships.
 //!
 //! The first `k2-root-helper` build ships 3 and 4 together and answers 4.
 //! Protocols are additive: a newer helper serves an older daemon.
@@ -306,6 +321,13 @@ pub const HOSTED_CLAIM_MIN_PROTOCOL: u32 = 20;
 /// == true`: below it the daemon reports the table off with the reason and
 /// changes nothing else.
 pub const AGENTNFT_MIN_PROTOCOL: u32 = 20;
+/// `engine sew recording set-model` (protocol 20, Sew 0.11.7's new speech
+/// model file). Gated on this AND `namespaces.sewsetmodel == true`.
+pub const SEW_SET_MODEL_MIN_PROTOCOL: u32 = 20;
+/// `engine sew upgrade` reconfigures Sew's units with the new binary first
+/// when the upgrade crosses [`crate::sew::SEW_UNITS_CHANGED`] (protocol 20).
+/// Gated on this AND `namespaces.sewunitsreconf == true`.
+pub const SEW_UNITS_RECONF_MIN_PROTOCOL: u32 = 20;
 /// Sew's recorder install (`engine sew recording …`, 0.46.11 K-a). Gated on
 /// this AND `namespaces.sewrecording == true`: a 14 helper refuses the argv.
 pub const SEW_RECORDING_MIN_PROTOCOL: u32 = 15;

@@ -632,3 +632,153 @@ fn pin_day_upgrade_runs_sew_then_the_engine_then_the_recorder_only_where_install
     );
     assert!(p["steps"].get("recording").is_none(), "{p}");
 }
+
+// ── Sew 0.11.7: the model step and the units note ────────────────────────
+
+/// A box on the old release with the recorder installed, a protocol-20
+/// helper that serves `recording set-model`, an installed model whose sha256
+/// is NOT this build's pin (as 0.11.5's base-q8_0 is against 0.11.7's), no
+/// live recording, and the pinned model and its licence file on the release.
+fn on_old_model(serve_model: Option<Vec<u8>>) -> (T, crate::sew::fetch::test_server::Server, crate::sew::fetch::test_server::Scratch) {
+    use crate::sew::fetch::test_server::Reply;
+    let (t, s, d) = on_old_release(true);
+    let mut h = helper_ok(20, true, k2_root_proto::sew::pinned().version);
+    h.version_json.as_mut().unwrap()["namespaces"]["sewrecording"] = json!(true);
+    h.version_json.as_mut().unwrap()["namespaces"]["sewsetmodel"] = json!(true);
+    *t.ops.helper.lock().unwrap() = h;
+    t.ops.recording.lock().unwrap()["model_detail"] = json!({"name": "test-q8_0", "sha256": OLD_MODEL_SHA});
+    t.ops.mgmt_status.lock().unwrap()["recording"] = json!({"active": 0});
+    let m = rec::pinned_asr_model().unwrap();
+    if let Some(b) = serve_model {
+        s.serve(&format!("/v{}/{}", m.sew_version, m.file), Reply::Bytes(b));
+    }
+    for l in m.licences {
+        s.serve(&format!("/v{}/{}", m.sew_version, l.file), Reply::Bytes(fixture(l.file)));
+    }
+    (t, s, d)
+}
+
+const OLD_MODEL_SHA: &str = "abababababababababababababababababababababababababababababababab";
+
+fn installed_model_sha(t: &T) -> String {
+    t.ops.recording.lock().unwrap()["model_detail"]["sha256"].as_str().unwrap_or("").to_string()
+}
+
+/// Sew 0.11.7: a model whose sha256 isn't the new release's pin is replaced
+/// before the recorder upgrade: the pinned model and its licence file are
+/// fetched and checked, staged, and handed to `recording set-model` (Sew
+/// writes the file and the transcriber's unit with the new sha256); then the
+/// sidecars stage and `recording upgrade` runs, once each.
+#[test]
+fn a_model_that_isnt_the_pins_is_replaced_before_the_recorder_upgrade() {
+    let (t, _s, _d) = on_old_model(Some(fixture("sew-asr-test-q8_0.gguf")));
+    let p = upgrade(&t);
+    assert_eq!(p["result"], "done", "{p}");
+    assert_eq!(crate::sew::store::load().expect("row").last_error, None, "{p}");
+    let calls = t.ops.calls.lock().unwrap().clone();
+    let rec_calls: Vec<(&str, Option<&Vec<u8>>)> =
+        calls.iter().filter(|c| c.argv.starts_with("engine sew recording") && c.argv != "engine sew recording status").map(|c| (c.argv.as_str(), c.stdin.as_ref())).collect();
+    let argv: Vec<&str> = rec_calls.iter().map(|(a, _)| *a).collect();
+    assert_eq!(
+        argv,
+        [
+            "engine sew recording stage",
+            "engine sew recording stage",
+            "engine sew recording set-model",
+            "engine sew recording stage",
+            "engine sew recording stage",
+            "engine sew recording upgrade"
+        ],
+        "the model first, then the sidecars"
+    );
+    assert_eq!(rec_calls[0].1, Some(&fixture("sew-asr-test-q8_0.gguf")), "the pinned model");
+    assert_eq!(rec_calls[1].1, Some(&fixture("sew-asr-test-LICENSE.txt")), "its licence file");
+    assert_eq!(installed_model_sha(&t), rec::pinned_asr_model().unwrap().sha256, "Sew now reports the pin's model");
+    // The same model already: no model step.
+    t.reset();
+    assert_eq!(model_step(&t.env), Ok(None));
+    assert!(!t.ops.calls.lock().unwrap().iter().any(|c| c.argv == "engine sew recording set-model"));
+}
+
+/// Fail-safe: when the new model can't be fetched, or isn't the pin, nothing
+/// is staged or handed to Sew and the recorder upgrade doesn't run, so the
+/// old model, the transcriber's unit and both sidecars keep working; the row
+/// says why.
+#[test]
+fn a_failed_fetch_or_a_bad_sha_keeps_the_old_model_unit_and_sidecars() {
+    let mut doctored = fixture("sew-asr-test-q8_0.gguf");
+    doctored[0] ^= 1;
+    for (what, served) in [("not published", None), ("not the pin", Some(doctored))] {
+        let (t, _s, _d) = on_old_model(served);
+        let p = upgrade(&t);
+        assert_eq!(p["result"], "done", "{what}: the core upgrade stands: {p}");
+        let argv: Vec<String> = t.ops.calls.lock().unwrap().iter().map(|c| c.argv.clone()).collect();
+        for never in ["engine sew recording stage", "engine sew recording set-model", "engine sew recording upgrade"] {
+            assert!(!argv.iter().any(|a| a == never), "{what}: {never} ran: {argv:?}");
+        }
+        let e = crate::sew::store::load().expect("row").last_error.unwrap_or_default();
+        assert!(e.contains("not fetched") && e.contains("stay as they were") && e.contains(OLD_MODEL_SHA), "{what}: {e}");
+        assert_eq!(installed_model_sha(&t), OLD_MODEL_SHA, "{what}: the old model stays");
+    }
+    // A helper that can't replace the model: the same, and it says so.
+    let (t, _s, _d) = on_old_model(Some(fixture("sew-asr-test-q8_0.gguf")));
+    t.ops.helper.lock().unwrap().version_json.as_mut().unwrap()["namespaces"]["sewsetmodel"] = json!(false);
+    let _ = upgrade(&t);
+    assert!(!t.ops.calls.lock().unwrap().iter().any(|c| c.argv == "engine sew recording upgrade" || c.argv == "engine sew recording stage"));
+    let e = crate::sew::store::load().expect("row").last_error.unwrap_or_default();
+    assert!(e.contains("can't replace it") && e.contains("stay as they were"), "{e}");
+}
+
+/// The transcriber restarts only with no live recording: the model step
+/// waits (5 s polls) while Sew counts one, goes on once there is none, and
+/// after the whole wait leaves everything as it is.
+#[test]
+fn the_model_step_waits_while_a_recording_is_live() {
+    use crate::sew::ops::MgmtError;
+    let (t, _s, _d) = on_old_model(Some(fixture("sew-asr-test-q8_0.gguf")));
+    // Three answers with a live recording, then none.
+    let live = json!({"recording": {"active": 1}});
+    for _ in 0..3 {
+        t.ops.mgmt_answers.lock().unwrap().entry("GET /mgmt/v1/status".into()).or_default().push_back(Ok::<Value, MgmtError>(live.clone()));
+    }
+    let t0 = t.env.ops.now();
+    assert_eq!(wait_no_recording(&t.env), Ok(()));
+    assert_eq!(t.env.ops.now() - t0, 15, "three 5 s waits");
+    // Live for the whole wait: never handed to Sew.
+    t.ops.mgmt_status.lock().unwrap()["recording"] = json!({"active": 1});
+    let t0 = t.env.ops.now();
+    let p = upgrade(&t);
+    assert_eq!(p["result"], "done", "{p}");
+    assert!(t.env.ops.now() - t0 >= MODEL_IDLE_WAIT_S as i64, "it waited the whole {MODEL_IDLE_WAIT_S} s");
+    let argv: Vec<String> = t.ops.calls.lock().unwrap().iter().map(|c| c.argv.clone()).collect();
+    assert!(!argv.iter().any(|a| a == "engine sew recording set-model" || a == "engine sew recording upgrade"), "{argv:?}");
+    let e = crate::sew::store::load().expect("row").last_error.unwrap_or_default();
+    assert!(e.contains("no live recording") && e.contains("1 recording(s) live") && e.contains("stay as they were"), "{e}");
+    assert_eq!(installed_model_sha(&t), OLD_MODEL_SHA);
+}
+
+/// The units note: across a release whose units changed, a protocol-20
+/// helper that rewrote them first leaves no note; a failed rewrite, or an
+/// older helper, is named (the upgrade stands); an upgrade without a units
+/// change never notes anything.
+#[test]
+fn the_units_note_names_a_rewrite_that_didnt_happen() {
+    use crate::sew::supervisor::units_note;
+    let t = t();
+    let mut h = helper_ok(20, true, k2_root_proto::sew::pinned().version);
+    h.version_json.as_mut().unwrap()["namespaces"]["sewunitsreconf"] = json!(true);
+    *t.ops.helper.lock().unwrap() = h;
+    let done = json!({"sewExit": 0, "unitsReconfigured": {"sewExit": 0, "sew": {"ok": true}}});
+    let failed = json!({"sewExit": 0, "unitsReconfigured": {"sewExit": 1, "reason": "regenerate failed"}});
+    k2_root_proto::sew::with_units_changed(&["0.0.2"], || {
+        assert_eq!(units_note(&t.env, "0.0.1", "0.0.2", &done), None);
+        let n = units_note(&t.env, "0.0.1", "0.0.2", &failed).expect("a note");
+        assert!(n.contains("regenerate failed") && n.contains("hostchat reconfigure"), "{n}");
+        let n = units_note(&t.env, "0.0.1", "0.0.2", &json!({"sewExit": 0})).expect("a note");
+        assert!(n.contains("did not say"), "{n}");
+        t.ops.helper.lock().unwrap().version_json.as_mut().unwrap()["namespaces"]["sewunitsreconf"] = json!(false);
+        let n = units_note(&t.env, "0.0.1", "0.0.2", &done).expect("a note");
+        assert!(n.contains("older than protocol 20"), "{n}");
+    });
+    assert_eq!(units_note(&t.env, "0.0.1", "0.0.2", &failed), None, "no units change on this upgrade");
+}

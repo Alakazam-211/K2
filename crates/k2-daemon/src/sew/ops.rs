@@ -1370,7 +1370,9 @@ pub mod fake {
                 "engine sew recording install" => {
                     let model = stdin.and_then(|b| serde_json::from_slice::<Value>(b).ok()).map(|v| v["model"].clone()).unwrap_or(Value::Null);
                     let v = pinned().recorder.as_ref().map(|r| r.version).unwrap_or(pin);
+                    let sha = k2_root_proto::sew_recording::pinned_asr_model().map(|m| m.sha256).unwrap_or_default();
                     *self.recording.lock().unwrap() = json!({"installed": true, "enabled": true, "model": model,
+                        "model_detail": {"name": model, "sha256": sha},
                         "versions": {"recorder": {"version": v}, "transcriber": {"version": v}}});
                     let mut out = Self::sew_exit(0, json!({"changed": ["sew-recorder.service", "sew-transcriber.service"]}));
                     out["step"] = json!("enable");
@@ -1379,12 +1381,20 @@ pub mod fake {
                 "engine sew recording status" => {
                     let r = self.recording.lock().unwrap().clone();
                     let mut out = Self::sew_exit(0, json!({"installed": r["installed"], "enabled": r["enabled"], "model": r["model"],
+                        "model_detail": r.get("model_detail").cloned().unwrap_or(Value::Null),
                         "recorder": {"ActiveState": "active"}, "transcriber": {"ActiveState": "active"}}));
                     out["versions"] = r.get("versions").cloned().unwrap_or(json!({"recorder": null, "transcriber": null}));
                     out
                 }
                 "engine sew recording plan" => Self::sew_exit(0, json!({"pick": "test-q8_0", "fits": true})),
                 "engine sew recording upgrade" => Self::sew_exit(0, json!({"changed": ["sew-recorder"]})),
+                // Protocol 20: Sew takes the staged pinned model (the real
+                // helper re-checks it; see k2-root-helper's sew_tests).
+                "engine sew recording set-model" => {
+                    let m = k2_root_proto::sew_recording::pinned_asr_model().expect("a pinned model");
+                    self.recording.lock().unwrap()["model_detail"] = json!({"name": m.name, "sha256": m.sha256});
+                    Self::sew_exit(0, json!({"changed": ["sew-transcriber.service restarted"]}))
+                }
                 "engine sew recording uninstall" => {
                     *self.recording.lock().unwrap() = json!({"installed": false, "enabled": false, "model": null});
                     Self::sew_exit(0, json!({"removed": ["sew-recorder.service", "sew-transcriber.service"]}))

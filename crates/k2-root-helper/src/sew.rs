@@ -192,6 +192,7 @@ pub fn run(ctx: &Ctx, verb: &SewVerb, stdin: &[u8], who: &Caller) -> HResult<J> 
         SewVerb::RecordingStatus => recording_status(ctx),
         SewVerb::RecordingPlan => recording_plan(ctx),
         SewVerb::RecordingUpgrade => recording_upgrade(ctx),
+        SewVerb::RecordingSetModel => recording_set_model(ctx),
         SewVerb::RecordingUninstall => recording_uninstall(ctx),
     }
 }
@@ -215,6 +216,7 @@ fn installs(verb: &SewVerb) -> bool {
             | SewVerb::StageRecording
             | SewVerb::RecordingInstall
             | SewVerb::RecordingUpgrade
+            | SewVerb::RecordingSetModel
     )
 }
 
@@ -708,11 +710,17 @@ const REASON_MAX: usize = 600;
 /// Run `/usr/local/bin/sew <args> --json`. A non-zero exit is data, with
 /// its `reason`.
 fn run_sew(ctx: &Ctx, args: &[&str], stdin: Option<&[u8]>) -> HResult<J> {
+    run_sew_bin(ctx, SEW_BIN, args, stdin)
+}
+
+/// [`run_sew`] with another Sew binary: only the staged pin's own `sew`
+/// member ([`upgrade`]'s reconfigure before the swap).
+fn run_sew_bin(ctx: &Ctx, bin: &str, args: &[&str], stdin: Option<&[u8]>) -> HResult<J> {
     let mut a: Vec<String> = args.iter().map(|s| s.to_string()).collect();
     a.push("--json".into());
     let out = ctx
         .exec
-        .run(SEW_BIN, &a, stdin)
+        .run(bin, &a, stdin)
         .map_err(|e| Fail::io(format!("sew: {}", e.kind_str())))?;
     let text = String::from_utf8_lossy(&out.stdout);
     let parsed: J = serde_json::from_str(text.trim()).unwrap_or(J::Null);
@@ -1192,6 +1200,17 @@ fn upgrade(ctx: &Ctx, accept: Option<&str>) -> HResult<J> {
     }
     let reset = reset_start_limits(ctx)?;
     let staged_bin = put_upgrade_bin(ctx, &bin)?;
+    // Protocol 20 (`namespaces.sewunitsreconf`): an upgrade across a release
+    // whose units changed has the NEW binary (the staged pin member, its
+    // sha256 checked above) rewrite them first, without a restart; `sew
+    // upgrade`'s own restart then starts sew under them. A failure leaves
+    // the old units, which the new binary runs under too: reported, and the
+    // upgrade goes on.
+    let units = from.is_some_and(|f| units_change(f, pinned().version));
+    let reconf = units.then(|| match run_sew_bin(ctx, &staged_bin, &["install", "--reconfigure"], None) {
+        Ok(v) => v,
+        Err(f) => json!({"sewExit": J::Null, "reason": f.msg}),
+    });
     let res = run_sew(ctx, &["upgrade", "--binary", &staged_bin, "--sha256", art.binary_sha256], None);
     // Sew copied it (or refused): the staged copy never outlives the call.
     let _ = remove_file(ctx, SEW_STAGE_UPGRADE_BIN);
@@ -1200,6 +1219,7 @@ fn upgrade(ctx: &Ctx, accept: Option<&str>) -> HResult<J> {
     out["from"] = json!(from);
     out["to"] = json!(pinned().version);
     out["source"] = json!(source);
+    out["unitsReconfigured"] = reconf.unwrap_or(J::Null);
     if source != "release" {
         out["sourceBinary"] = source_json;
     }
@@ -1723,6 +1743,44 @@ fn recording_upgrade(ctx: &Ctx) -> HResult<J> {
         out["notices"] = notices;
         out["unstaged"] = json!(unstage_recording(ctx));
     }
+    Ok(out)
+}
+
+/// `engine sew recording set-model` (protocol 20, `namespaces.sewsetmodel`):
+/// the staged pinned speech model to `sew recording set-model --model-file
+/// <staged> <name>` with the installed Sew, which must be the pin (its own
+/// pin is the one the model is checked against). The staged model and every
+/// pinned licence file are re-checked first; a missing or changed one
+/// refuses before Sew runs, so the installed model and the transcriber's
+/// unit stay as they are. Sew writes the file atomically, rewrites the
+/// transcriber's unit with the new sha256 and restarts the transcriber when
+/// it is active. On Sew's success the licence files replace the installed
+/// ones (the same names, the new NOTICE) and the staged model and licence
+/// files go; on a refusal nothing of K2's changes (Sew's exit is data).
+fn recording_set_model(ctx: &Ctx) -> HResult<J> {
+    let installed = require_known(ctx)?;
+    if installed != pinned().version {
+        return Err(Fail::state(format!(
+            "recording set-model refused: the installed Sew is {installed}, the pin is {}; the core is upgraded first (engine sew upgrade)",
+            pinned().version
+        )));
+    }
+    let model = rec::pinned_asr_model().map_err(Fail::state)?;
+    let (model_path, _) = staged_pinned(ctx, rec::SEW_STAGE_ASR_MODEL, model.sha256, rec::MAX_ASR_MODEL, "speech model")?;
+    let licences = staged_model_licences(ctx, model)?;
+    let mut out = run_step(ctx, SewStep::SetModel { model_file: &model_path, model: model.name })?;
+    out["model"] = json!({"name": model.name, "sha256": model.sha256});
+    if out["sewExit"] != 0 {
+        return Ok(out);
+    }
+    out["modelLicences"] = notices_or_error(install_model_licences(ctx, &licences));
+    let mut gone = Vec::new();
+    for abs in std::iter::once(rec::SEW_STAGE_ASR_MODEL.to_string()).chain(model.licences.iter().map(|l| rec::staged_licence(l.file))) {
+        if remove_file(ctx, &abs).unwrap_or(false) {
+            gone.push(abs);
+        }
+    }
+    out["unstaged"] = json!(gone);
     Ok(out)
 }
 

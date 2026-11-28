@@ -1201,6 +1201,30 @@ pub fn needs_reconfigure(from: &str, to: &str) -> bool {
     version_cmp(from, below) == Some(std::cmp::Ordering::Less) && version_cmp(to, below) != Some(std::cmp::Ordering::Less)
 }
 
+/// After a successful `engine sew upgrade` across a release whose units
+/// changed ([`k2_root_proto::sew::units_change`]): `None` when the helper
+/// rewrote them with the new binary before the swap (protocol 20,
+/// `namespaces.sewunitsreconf`), so `sew upgrade`'s restart applied them;
+/// else why not. Never a rollback: the new binary runs under the old units
+/// too.
+pub fn units_note(env: &Env, from: &str, to: &str, upgrade: &Value) -> Option<String> {
+    if !k2_root_proto::sew::units_change(from, to) {
+        return None;
+    }
+    let st = env.ops.helper_state();
+    let served = st.usable(k2_root_proto::version::SEW_UNITS_RECONF_MIN_PROTOCOL)
+        && st.version_json.as_ref().and_then(|v| v.pointer("/namespaces/sewunitsreconf")).and_then(Value::as_bool) == Some(true);
+    let later = concat!("Sew's new systemd units are not written yet; the old ones keep working, and ", cli_name!(), " hostchat reconfigure writes them");
+    if !served {
+        return Some(format!("{later} (this root helper is older than protocol {})", k2_root_proto::version::SEW_UNITS_RECONF_MIN_PROTOCOL));
+    }
+    match upgrade.get("unitsReconfigured") {
+        Some(r) if sew_exit(r) == Some(0) => None,
+        Some(r) if r.is_object() => Some(format!("{later} (sew install --reconfigure: {})", sew_message(r))),
+        _ => Some(format!("{later} (the root helper did not say it rewrote them)")),
+    }
+}
+
 /// The helper serves `engine sew install reconfigure`: protocol 11 AND
 /// `namespaces.sewreconf`.
 pub fn helper_reconfigures(env: &Env) -> bool {
@@ -2786,6 +2810,9 @@ pub fn upgrade_machine(env: &Env, req: &UpgradeRequest, from: &str) -> Value {
                         // Sew 2026-10-27: an upgrade from 0.3.0 re-runs
                         // Sew's installer over the install. A failure is
                         // recorded (the binary works); never a rollback.
+                        if let Some(why) = units_note(env, from, to, &v) {
+                            save_enable(env, |r| r.last_error = Some(format!("upgraded to {to}, but {why}")));
+                        }
                         if needs_reconfigure(from, to) {
                             upgrade_note(env, Some("reconfigure"), None);
                             if let Err(why) = reconfigure_step(env) {

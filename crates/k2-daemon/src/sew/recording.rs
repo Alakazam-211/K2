@@ -44,7 +44,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use k2_root_proto::sew_recording::{self as rec, Sidecar};
-use k2_root_proto::version::SEW_RECORDING_MIN_PROTOCOL;
+use k2_root_proto::version::{SEW_RECORDING_MIN_PROTOCOL, SEW_SET_MODEL_MIN_PROTOCOL};
 
 use super::fetch::ReleaseFile;
 use super::routes::{need_manage, need_person, PersonFloor, Who};
@@ -778,6 +778,10 @@ pub fn after_upgrade(env: &Env) -> Result<Option<String>, String> {
     if !load(env).installed || !helper_ready(env) {
         return Ok(None);
     }
+    // The new release's transcriber only loads the model its own pin names,
+    // and `sew recording upgrade` refuses while the installed model isn't
+    // one (Sew 0.11.7's base-q8_0 is a new file): the model first.
+    let model = model_step(env)?;
     let arch = env.ops.arch();
     let mut staged = Vec::new();
     for s in Sidecar::BOTH {
@@ -796,10 +800,98 @@ pub fn after_upgrade(env: &Env) -> Result<Option<String>, String> {
                 st.recorder_version = after.as_ref().and_then(|l| version_of(l, Sidecar::Recorder));
                 st.transcriber_version = after.as_ref().and_then(|l| version_of(l, Sidecar::Transcriber));
             });
-            Ok(Some("the recorder and transcriber are upgraded (when idle)".into()))
+            Ok(Some(match model {
+                Some(m) => format!("{m}; the recorder and transcriber are upgraded (when idle)"),
+                None => "the recorder and transcriber are upgraded (when idle)".into(),
+            }))
         }
         Some(2) => Ok(Some(concat!("this Sew has no recording upgrade yet: the recorder stays on its version; ", cli_name!(), " hostchat doctor shows it").into())),
         _ => Err(format!("the recorder wasn't upgraded: {}", sup::sew_message(&v))),
+    }
+}
+
+/// How long the model step waits for no live recording before it leaves
+/// everything as it is (Sew's own recorder wait, `recording.ops.
+/// upgrade_idle_wait_s`, defaults to the same 30 minutes).
+pub const MODEL_IDLE_WAIT_S: u64 = 30 * 60;
+/// How often it asks.
+pub const MODEL_IDLE_POLL_MS: u64 = 5_000;
+
+/// Root helper protocol 20 with `namespaces.sewsetmodel`.
+pub fn helper_sets_model(env: &Env) -> bool {
+    let st = env.ops.helper_state();
+    st.usable(SEW_SET_MODEL_MIN_PROTOCOL)
+        && st.version_json.as_ref().and_then(|v| v.pointer("/namespaces/sewsetmodel")).and_then(Value::as_bool) == Some(true)
+}
+
+/// Sew's count of live recordings (`GET /mgmt/v1/status`, `recording.active`).
+fn live_recordings(env: &Env) -> Result<u64, String> {
+    let st = sup::mgmt(env, "GET", "/mgmt/v1/status", None).map_err(|e| format!("Sew's status: {e}"))?;
+    st.pointer("/recording/active").and_then(Value::as_u64).ok_or_else(|| "Sew's status doesn't say how many recordings are live".into())
+}
+
+/// Waits until no recording is live (at most [`MODEL_IDLE_WAIT_S`]).
+fn wait_no_recording(env: &Env) -> Result<(), String> {
+    let polls = (MODEL_IDLE_WAIT_S * 1000).div_ceil(MODEL_IDLE_POLL_MS);
+    let mut last = String::new();
+    for i in 0..=polls {
+        match live_recordings(env) {
+            Ok(0) => return Ok(()),
+            Ok(n) => last = format!("{n} recording(s) live"),
+            Err(e) => last = e,
+        }
+        if i < polls {
+            env.ops.sleep_ms(MODEL_IDLE_POLL_MS);
+        }
+    }
+    Err(format!("the transcriber restarts only with no live recording, and after {} minutes: {last}", MODEL_IDLE_WAIT_S / 60))
+}
+
+/// The speech model step of an upgrade (Sew 0.11.7: a new base-q8_0 file,
+/// the same weights). When the model Sew reports installed isn't the one
+/// this build pins for the new release: the pinned file and its licence
+/// files from the release (each checked against the sha256 in K2's code),
+/// then, with no live recording, `engine sew recording set-model` (Sew puts
+/// the file in place atomically, rewrites the transcriber's unit with the
+/// new sha256 and restarts the transcriber). `Ok(None)`: nothing to do (the
+/// same model, or a Sew that doesn't say). `Err`: nothing was changed, so
+/// the old model, the transcriber's unit and both sidecars keep working;
+/// the reason says why.
+fn model_step(env: &Env) -> Result<Option<String>, String> {
+    let m = rec::pinned_asr_model().map_err(|e| format!("the recorder wasn't upgraded: {e}"))?;
+    let Some(have) = live(env).and_then(|l| l.pointer("/sew/model_detail/sha256").and_then(Value::as_str).map(str::to_string)) else {
+        return Ok(None);
+    };
+    if have.eq_ignore_ascii_case(m.sha256) {
+        return Ok(None);
+    }
+    let kept = "the recorder, the transcriber and the speech model stay as they were, so transcription keeps working";
+    let head = format!("the speech model on this box (sha256 {have}) is not Sew {}'s {} ({})", m.sew_version, m.name, m.sha256);
+    if !helper_sets_model(env) {
+        return Err(format!(
+            "{head}, and this root helper can't replace it (it is older than protocol {SEW_SET_MODEL_MIN_PROTOCOL}): {kept}. {CLI_NAME} root-helper update"
+        ));
+    }
+    let bytes = obtain(env, &model_file(m), None, "", "model_sha256_mismatch").map_err(|f| format!("{head}, and the new one was not fetched: {}; {kept}", f.hint))?;
+    let mut licences = Vec::new();
+    for l in m.licences {
+        let b = obtain(env, &licence_file(m, l), None, "", "model_sha256_mismatch").map_err(|f| format!("{head}, and its licence file {} was not fetched: {}; {kept}", l.file, f.hint))?;
+        licences.push(b);
+    }
+    wait_no_recording(env).map_err(|e| format!("{head}: {e}; {kept}"))?;
+    for b in std::iter::once(&bytes).chain(&licences) {
+        sup::helper_stdin(env, &["recording", "stage"], b).map_err(|e| format!("{head}, and staging the new one failed: {e}; {kept}"))?;
+    }
+    let v = sup::helper_json(env, &["recording", "set-model"]).map_err(|e| format!("{head}, and the root helper didn't replace it: {e}; {kept}"))?;
+    match sup::sew_exit(&v) {
+        Some(0) => Ok(Some(format!("the speech model is Sew {}'s {} ({})", m.sew_version, m.name, m.sha256))),
+        // Sew checks the file before it writes anything: a refusal there
+        // leaves the old model and unit; a later failure (the transcriber's
+        // restart) is Sew's to report.
+        _ => Err(format!(
+            "{head}, and Sew's set-model failed: {}; the recorder and transcriber binaries stay as they were ({CLI_NAME} hostchat doctor shows the transcriber)",
+            sup::sew_message(&v)
+        )),
     }
 }
 

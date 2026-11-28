@@ -459,6 +459,11 @@ pub enum SewStep<'a> {
     Status,
     Plan { model: &'a str },
     Upgrade { recorder: &'a str, transcriber: &'a str },
+    /// `sew recording set-model --model-file <f> <name>` (Sew 0.9.0 on):
+    /// Sew checks the file against its own pin, writes it under
+    /// `/usr/local/share/sew/asr/`, rewrites the transcriber's unit with the
+    /// new sha256 and restarts the transcriber when it is active.
+    SetModel { model_file: &'a str, model: &'a str },
     Uninstall,
 }
 
@@ -486,6 +491,7 @@ pub fn sew_argv(step: SewStep) -> Vec<String> {
         SewStep::Upgrade { recorder, transcriber } => {
             s(&["recording", "upgrade", "--recorder-tarball", recorder, "--transcriber-tarball", transcriber, "--when-idle", I_AM_K2])
         }
+        SewStep::SetModel { model_file, model } => s(&["recording", "set-model", "--model-file", model_file, model, I_AM_K2]),
         SewStep::Uninstall => s(&["recording", "uninstall", "-y", I_AM_K2]),
     }
 }
@@ -758,6 +764,12 @@ mod tests {
         );
         assert_eq!(sew_argv(SewStep::Enable), ["recording", "enable", "--i-am-k2"]);
         assert!(!inst.iter().any(|a| a == "auto"));
+        // Sew 0.11.7's `sew recording set-model --model-file <FILE> <NAME>`:
+        // the name is positional, never auto.
+        assert_eq!(
+            sew_argv(SewStep::SetModel { model_file: "/m.gguf", model: "base-q8_0" }),
+            ["recording", "set-model", "--model-file", "/m.gguf", "base-q8_0", "--i-am-k2"]
+        );
     }
 
     /// The staged licence paths sit beside the staged model, by pinned name.

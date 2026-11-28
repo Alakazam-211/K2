@@ -6,10 +6,12 @@ import type { Job, JobRun } from '@/lib/jobs-api'
 import {
   agoLabel,
   durationLabel,
+  inlineSchedule,
   jobStatus,
   limitLabel,
   outcomeWord,
   removeConfirmText,
+  runNowBlocked,
   runSummary,
   tookLabel,
   triggerLabel,
@@ -168,5 +170,22 @@ describe('run words', () => {
     expect(t(2)).toBe('Remove collect-ovh? It stops a run in progress and takes away its 2 secret grants. You can’t undo this.')
     expect(t(1)).toBe('Remove collect-ovh? It stops a run in progress and takes away its secret grant. You can’t undo this.')
     expect(t(0)).toBe('Remove collect-ovh? It stops a run in progress. You can’t undo this.')
+  })
+  it('schedule words inside a line start lowercase, except day and month names and a raw cron', () => {
+    expect(inlineSchedule('Every 15m')).toBe('every 15m')
+    expect(inlineSchedule('Daily 9 AM')).toBe('daily 9 AM')
+    expect(inlineSchedule('Weekdays 9:30 AM')).toBe('weekdays 9:30 AM')
+    expect(inlineSchedule('Monthly on the 1st, 9 AM')).toBe('monthly on the 1st, 9 AM')
+    expect(inlineSchedule('Mon 6 PM')).toBe('Mon 6 PM')
+    expect(inlineSchedule('Mon–Thu 9 AM')).toBe('Mon–Thu 9 AM')
+    expect(inlineSchedule('Yearly on Jan 1, 9 AM')).toBe('yearly on Jan 1, 9 AM')
+    expect(inlineSchedule('0 9-17/2 * * 1-5')).toBe('0 9-17/2 * * 1-5')
+    expect(inlineSchedule('*/7 * * * *')).toBe('*/7 * * * *')
+  })
+  it('Run now says why it is off', () => {
+    expect(runNowBlocked({ enabled: true }, false)).toBeUndefined()
+    expect(runNowBlocked({ enabled: true }, true)).toBe('All jobs are paused, so this one can’t run now.')
+    expect(runNowBlocked({ enabled: false }, true)).toBe('All jobs are paused, so this one can’t run now.')
+    expect(runNowBlocked({ enabled: false }, false)).toBe('This job is paused, so it can’t run now. Turn it on first.')
   })
 })

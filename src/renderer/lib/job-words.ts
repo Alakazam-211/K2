@@ -232,6 +232,27 @@ export function runSummary(run: JobRun, job: Pick<Job, 'timeoutSecs'>): { text: 
   return { text: outcomeWord(run.outcome).word, tone: 'skip' }
 }
 
+export const PAUSED_ALL_RUN_TIP = 'All jobs are paused, so this one can’t run now.'
+export const PAUSED_ONE_RUN_TIP = 'This job is paused, so it can’t run now. Turn it on first.'
+
+const PROPER_WORD = /^(Mon|Tue|Wed|Thu|Fri|Sat|Sun|Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\b/
+
+/** The daemon's schedule words inside a line ("in web-app · every 15m"):
+ *  the first word lowercased, except day and month names. A raw cron (it
+ *  starts with a digit or `*`) and anything else stays as written. */
+export function inlineSchedule(text: string): string {
+  if (!/^[A-Z][a-z]/.test(text) || PROPER_WORD.test(text)) return text
+  return text.charAt(0).toLowerCase() + text.slice(1)
+}
+
+/** Why Run now is off, or undefined when it isn't: every job paused, or this
+ *  one (the daemon refuses to run a job that's off). */
+export function runNowBlocked(job: Pick<Job, 'enabled'>, allPaused: boolean): string | undefined {
+  if (allPaused) return PAUSED_ALL_RUN_TIP
+  if (!job.enabled) return PAUSED_ONE_RUN_TIP
+  return undefined
+}
+
 /** The sheet's Remove confirm: "…takes away its 2 secret grants…". */
 export function removeConfirmText(name: string, grants: number): { before: string; name: string; after: string } {
   const what =

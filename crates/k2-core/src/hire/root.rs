@@ -9,8 +9,15 @@ use std::sync::RwLock;
 use super::HireError;
 use crate::cli_name;
 
-/// Folder name under `$HOME` when the owner never set a root.
-pub const DEFAULT_ROOT_DIR: &str = "k2-agents";
+/// Folder name under `$HOME` when the owner never set a root: the
+/// brand's command, then `-agents` (`k2-agents` in ours, `k5-agents` in
+/// K5, `<cli>-agents` in a partner's build). A fresh box makes this one.
+pub const DEFAULT_ROOT_DIR: &str = concat!(cli_name!(), "-agents");
+
+/// The folder every box used before the name followed the brand. A box
+/// upgraded from it (no stored root, `~/k2-agents` there, the brand's own
+/// not) keeps its agents there: [`default_root_in`].
+pub const LEGACY_ROOT_DIR: &str = "k2-agents";
 
 /// The stored root, or `None` when unset.
 pub fn stored_root(conn: &rusqlite::Connection) -> Option<String> {
@@ -22,19 +29,45 @@ pub fn stored_root(conn: &rusqlite::Connection) -> Option<String> {
     .filter(|s| !s.trim().is_empty())
 }
 
-/// The effective root: the stored one, else `~/k2-agents`.
+/// The root when none is stored, under `home`: the brand's folder
+/// ([`DEFAULT_ROOT_DIR`]) when it is there or the old one isn't, else the
+/// old `~/k2-agents` ([`LEGACY_ROOT_DIR`]) a box upgraded from another
+/// brand already keeps its agents in. In our build the two are one.
+pub fn default_root_in(home: &Path) -> PathBuf {
+    root_named_in(home, DEFAULT_ROOT_DIR)
+}
+
+/// [`default_root_in`] for a brand's folder name `own` (the tests name
+/// another brand's in every build).
+fn root_named_in(home: &Path, own: &str) -> PathBuf {
+    let own = home.join(own);
+    let legacy = home.join(LEGACY_ROOT_DIR);
+    if own != legacy && !own.exists() && legacy.is_dir() {
+        return legacy;
+    }
+    own
+}
+
+/// The effective root: `stored` (the owner's), else under `home`
+/// ([`default_root_in`]). None: neither.
+pub fn effective_root(stored: Option<String>, home: Option<&Path>) -> Option<PathBuf> {
+    match stored {
+        Some(s) => Some(PathBuf::from(s)),
+        None => home.map(default_root_in),
+    }
+}
+
+/// The effective root: the stored one, else `~/<cli>-agents` (or the old
+/// `~/k2-agents` an upgraded box has: [`default_root_in`]). Everything
+/// that finds agents by their folder asks this, never the folder's name.
 pub fn hire_root() -> Result<PathBuf, HireError> {
     let stored = {
         let db = crate::db::shared();
         let conn = db.lock();
         stored_root(&conn)
     };
-    match stored {
-        Some(s) => Ok(PathBuf::from(s)),
-        None => crate::paths::home_dir()
-            .map(|h| h.join(DEFAULT_ROOT_DIR))
-            .ok_or_else(|| HireError::internal(concat!("no home folder to put the hire root in; set one: ", cli_name!(), " agent hire-root set <dir>"))),
-    }
+    effective_root(stored, crate::paths::home_dir().as_deref())
+        .ok_or_else(|| HireError::internal(concat!("no home folder to put the hire root in; set one: ", cli_name!(), " agent hire-root set <dir>")))
 }
 
 /// Owner: set the root. Absolute, not `/`, no `..`. Stored as given
@@ -411,6 +444,40 @@ mod tests {
         std::fs::set_permissions(&kept, std::fs::Permissions::from_mode(0o755)).expect("chmod");
         ensure_root(&kept).expect("there already");
         assert_eq!(std::fs::metadata(&kept).expect("stat").permissions().mode() & 0o7777, 0o755, "an existing root keeps its mode");
+    }
+
+    /// The three ways a box finds its hire root: a stored root is used as
+    /// it is (whatever folders are there); with none stored, an upgraded
+    /// box that has the old ~/k2-agents (and not the brand's own folder)
+    /// keeps it; a fresh box, with neither, gets the brand's folder. A box
+    /// that has the brand's folder already keeps that one. Named with
+    /// another brand's folder (k5-agents), so every build proves it; in
+    /// ours the default is the old name itself.
+    #[test]
+    fn the_hire_root_stored_upgraded_and_fresh() {
+        let top = std::env::temp_dir().join(format!("k2-hire-root-default-{}", uuid::Uuid::new_v4().simple()));
+        let h = &top.join("upgraded");
+        // Stored: used as it is, even with both folders there.
+        std::fs::create_dir_all(h.join("k2-agents")).expect("mkdir");
+        assert_eq!(effective_root(Some("/srv/team".into()), Some(h)), Some(PathBuf::from("/srv/team")));
+        // Upgraded: ~/k2-agents there, the brand's own not.
+        assert_eq!(root_named_in(h, "k5-agents"), h.join("k2-agents"));
+        // The brand's own there too: it wins.
+        std::fs::create_dir_all(h.join("k5-agents")).expect("mkdir");
+        assert_eq!(root_named_in(h, "k5-agents"), h.join("k5-agents"));
+        // Fresh: neither.
+        let fresh = &top.join("fresh");
+        std::fs::create_dir_all(fresh).expect("mkdir");
+        assert_eq!(root_named_in(fresh, "k5-agents"), fresh.join("k5-agents"));
+        // A file named k2-agents is no folder of agents.
+        std::fs::write(fresh.join("k2-agents"), b"x").expect("write");
+        assert_eq!(root_named_in(fresh, "k5-agents"), fresh.join("k5-agents"));
+        // This build's own name: <cli>-agents, and the unset root is it.
+        assert_eq!(DEFAULT_ROOT_DIR, format!("{}-agents", crate::brand::CLI_NAME));
+        let empty = &top.join("empty");
+        assert_eq!(effective_root(None, Some(empty)), Some(empty.join(DEFAULT_ROOT_DIR)));
+        assert_eq!(effective_root(None, None), None);
+        std::fs::remove_dir_all(&top).expect("clean up");
     }
 
     #[test]

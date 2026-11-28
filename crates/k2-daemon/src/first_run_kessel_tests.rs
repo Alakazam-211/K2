@@ -11,10 +11,10 @@ use serde_json::{json, Value};
 use super::*;
 use crate::sidecar_routes::{AgentCaller, Caller};
 
-/// The agent folder `path` is `<…>/k2-agents/<name>`, compared by parts: the
+/// The agent folder `path` is `<…>/<cli>-agents/<name>`, compared by parts: the
 /// path is native (backslashes on Windows).
 fn under_agents(path: &str, name: &str) -> bool {
-    std::path::Path::new(path).ends_with(std::path::Path::new("k2-agents").join(name))
+    std::path::Path::new(path).ends_with(std::path::Path::new(k2_core::hire::root::DEFAULT_ROOT_DIR).join(name))
 }
 
 struct Env {

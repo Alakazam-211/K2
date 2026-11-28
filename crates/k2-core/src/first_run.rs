@@ -768,15 +768,16 @@ pub fn load_facts(conn: &Connection, people: &People, settings: &crate::app_sett
     })
 }
 
-/// `<hire root>/<handle>`, from the stored root (else `~/k2-agents`), for
+/// `<hire root>/<handle>`, from the effective root (the stored one, else
+/// `~/<cli>-agents` or an upgraded box's `~/k2-agents`:
+/// [`crate::hire::root::effective_root`]), for
 /// the handle a new Kessel would get ([`crate::orchestrator::default_handle`]:
 /// `kessel`, or `kessel5` while another workspace holds `kessel`; `kessel`
 /// again when both are held, and making it then says so).
 pub fn kessel_default_path(conn: &Connection) -> String {
-    let root = match crate::hire::root::stored_root(conn) {
-        Some(r) => std::path::PathBuf::from(r),
-        None => crate::paths::home_dir().unwrap_or_default().join(crate::hire::root::DEFAULT_ROOT_DIR),
-    };
+    let home = crate::paths::home_dir().unwrap_or_default();
+    let root = crate::hire::root::effective_root(crate::hire::root::stored_root(conn), Some(&home))
+        .unwrap_or_else(|| home.join(crate::hire::root::DEFAULT_ROOT_DIR));
     let handle = crate::orchestrator::default_handle(conn).unwrap_or(crate::orchestrator::DEFAULT_HANDLE);
     root.join(handle).to_string_lossy().into_owned()
 }

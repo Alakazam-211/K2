@@ -96095,6 +96095,9 @@ if verb in ("status",):
     rc = v.get("recording") or {}
     if rc.get("installed"):
         line("recording", "%s (recorder %s)" % ("on" if rc.get("enabled") else "off, recorder kept", rc.get("version") or "?"))
+    ms = rc.get("modelStep") or {}
+    if ms.get("state"):
+        line("speech model", "%s: %s" % ("update pending, retried" if ms["state"] == "pending" else "update failed, not retried", ms.get("reason")))
     vo = v.get("voice") or {}
     if vo:
         line("voice", vo.get("state"))
@@ -96118,6 +96121,9 @@ elif verb == "recording-status":
     line("recorder", ver.get("recorder"))
     line("transcriber", ver.get("transcriber"))
     line("model", v.get("model"))
+    ms = v.get("modelStep") or {}
+    if ms.get("state"):
+        line("speech model", "%s: %s" % ("update pending, retried" if ms["state"] == "pending" else "update failed, not retried", ms.get("reason")))
     pol = v.get("policies") or {}
     line("policies", ", ".join("%s=%s" % (k, json.dumps(pol[k])) for k in sorted(pol)))
     fl = v.get("flags") or {}

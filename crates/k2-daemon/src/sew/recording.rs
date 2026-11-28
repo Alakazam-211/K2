@@ -126,6 +126,9 @@ pub struct State {
     /// call, unrecorded. Settable with `sew config set` since Sew 0.11.3).
     pub consent_timeout_error: Option<String>,
     pub last_error: Option<String>,
+    /// Sew 0.11.7's speech model step when it hasn't happened yet
+    /// ([`ModelStep`]): `None` once it has (or was never needed).
+    pub model_step: Option<ModelStep>,
     pub updated_at: i64,
 }
 
@@ -155,7 +158,11 @@ fn step(env: &Env, name: &str) {
 /// `k2 hostchat status`'s `recording` (K2's record; no helper call).
 pub fn status_brief(env: &Env) -> Value {
     let st = load(env);
-    json!({"installed": st.installed, "enabled": st.enabled, "version": st.recorder_version})
+    let mut v = json!({"installed": st.installed, "enabled": st.enabled, "version": st.recorder_version});
+    if let Some(m) = &st.model_step {
+        v["modelStep"] = json!(m);
+    }
+    v
 }
 
 // ── gates ────────────────────────────────────────────────────────────────
@@ -548,6 +555,8 @@ pub fn status(env: &Env) -> Value {
         "ready": ready,
         "progress": st.progress,
         "lastError": st.last_error,
+        // Sew 0.11.7's model step, while it is pending or failed.
+        "modelStep": st.model_step,
         // K2's own rooms: a silent person is dropped after this long.
         "consentTimeoutMs": st.consent_timeout_ms,
         "consentTimeoutError": st.consent_timeout_error,
@@ -775,13 +784,32 @@ pub fn uninstall(env: &Env) -> R<Value> {
 /// nothing to do. A Sew without the verb is a note, never a failed upgrade
 /// (`sew doctor` flags the mismatch).
 pub fn after_upgrade(env: &Env) -> Result<Option<String>, String> {
+    recording_step(env, MODEL_IDLE_WAIT_S)
+}
+
+/// [`after_upgrade`] with a given wait for no live recording (the retries
+/// ask once: [`model_retry_tick`]). The model step's outcome is recorded:
+/// a deferral as `modelStep: pending` (retried), a hard verification
+/// failure as `modelStep: failed` (not retried), success clears it.
+fn recording_step(env: &Env, wait_s: u64) -> Result<Option<String>, String> {
     if !load(env).installed || !helper_ready(env) {
         return Ok(None);
     }
     // The new release's transcriber only loads the model its own pin names,
     // and `sew recording upgrade` refuses while the installed model isn't
     // one (Sew 0.11.7's base-q8_0 is a new file): the model first.
-    let model = model_step(env)?;
+    let model = match model_step(env, wait_s) {
+        Ok(m) => {
+            if load(env).model_step.is_some() {
+                update(env, |st| st.model_step = None);
+            }
+            m
+        }
+        Err(e) => {
+            note_model_step(env, &e);
+            return Err(e.reason().to_string());
+        }
+    };
     let arch = env.ops.arch();
     let mut staged = Vec::new();
     for s in Sidecar::BOTH {
@@ -810,12 +838,105 @@ pub fn after_upgrade(env: &Env) -> Result<Option<String>, String> {
     }
 }
 
-/// How long the model step waits for no live recording before it leaves
-/// everything as it is (Sew's own recorder wait, `recording.ops.
+/// How long the model step of an upgrade waits for no live recording
+/// before it defers (Sew's own recorder wait, `recording.ops.
 /// upgrade_idle_wait_s`, defaults to the same 30 minutes).
 pub const MODEL_IDLE_WAIT_S: u64 = 30 * 60;
 /// How often it asks.
 pub const MODEL_IDLE_POLL_MS: u64 = 5_000;
+/// A pending model step is tried again at most this often by the health
+/// loop (at once at the daemon's start and on every `hostchat upgrade`).
+pub const MODEL_RETRY_EVERY_S: i64 = 10 * 60;
+
+/// The model step that hasn't happened yet (K2's recording record, so it
+/// survives a daemon restart). `pending`: deferred (live recordings, a
+/// download that didn't come, an older root helper, Sew not ready): tried
+/// again. `failed`: a file that isn't the pin (a hard verification
+/// failure): not retried, a person looks. Either way the old model and the
+/// transcriber's unit keep working.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ModelStep {
+    pub state: String,
+    pub reason: String,
+    pub since: i64,
+    pub next_try: i64,
+    pub attempts: u32,
+}
+
+/// Why the model step didn't happen.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ModelErr {
+    /// Deferred: tried again.
+    Retry(String),
+    /// A file that isn't the pin: not retried.
+    Hard(String),
+}
+
+impl ModelErr {
+    pub fn reason(&self) -> &str {
+        match self {
+            ModelErr::Retry(r) | ModelErr::Hard(r) => r,
+        }
+    }
+}
+
+fn note_model_step(env: &Env, e: &ModelErr) {
+    let now = env.ops.now();
+    update(env, |st| {
+        let prev = st.model_step.take().unwrap_or_default();
+        let (state, next_try) = match e {
+            ModelErr::Retry(_) => ("pending", now + MODEL_RETRY_EVERY_S),
+            ModelErr::Hard(_) => ("failed", 0),
+        };
+        st.model_step = Some(ModelStep {
+            state: state.into(),
+            reason: e.reason().to_string(),
+            since: if prev.since > 0 { prev.since } else { now },
+            next_try,
+            attempts: prev.attempts + 1,
+        });
+    });
+}
+
+/// Whether an upgrade with the core already at the pin still has the
+/// recording step to do: a model step recorded as pending, or a model Sew
+/// reports that isn't this build's pin ("already current" is then false).
+pub fn model_behind(env: &Env) -> bool {
+    let st = load(env);
+    if !st.installed || !helper_ready(env) {
+        return false;
+    }
+    if st.model_step.as_ref().is_some_and(|m| m.state == "pending") {
+        return true;
+    }
+    let Ok(m) = rec::pinned_asr_model() else { return false };
+    live(env)
+        .and_then(|l| l.pointer("/sew/model_detail/sha256").and_then(Value::as_str).map(str::to_string))
+        .is_some_and(|have| !have.eq_ignore_ascii_case(m.sha256))
+}
+
+/// The pending model step, tried again: at the daemon's start (`at_start`,
+/// at once) and from the health loop (no sooner than its `nextTry`). Only
+/// with the core at the pin and no lifecycle step running; it asks once
+/// whether a recording is live (no wait: the next try comes). `Some`: what
+/// happened.
+pub fn model_retry_tick(env: &Env, at_start: bool) -> Option<String> {
+    let st = load(env);
+    let ms = st.model_step.as_ref().filter(|m| m.state == "pending")?;
+    if !at_start && env.ops.now() < ms.next_try {
+        return None;
+    }
+    let row = super::store::load()?;
+    if row.installed_version.as_deref() != Some(k2_root_proto::sew::pinned().version) {
+        return None; // the next upgrade does it
+    }
+    let _latch = sup::begin(env).ok()?;
+    Some(match recording_step(env, 0) {
+        Ok(note) => note.unwrap_or_else(|| "the speech model step is done".into()),
+        Err(why) => why,
+    })
+}
 
 /// Root helper protocol 20 with `namespaces.sewsetmodel`.
 pub fn helper_sets_model(env: &Env) -> bool {
@@ -830,9 +951,9 @@ fn live_recordings(env: &Env) -> Result<u64, String> {
     st.pointer("/recording/active").and_then(Value::as_u64).ok_or_else(|| "Sew's status doesn't say how many recordings are live".into())
 }
 
-/// Waits until no recording is live (at most [`MODEL_IDLE_WAIT_S`]).
-fn wait_no_recording(env: &Env) -> Result<(), String> {
-    let polls = (MODEL_IDLE_WAIT_S * 1000).div_ceil(MODEL_IDLE_POLL_MS);
+/// Waits until no recording is live (at most `wait_s`; 0: asks once).
+fn wait_no_recording(env: &Env, wait_s: u64) -> Result<(), String> {
+    let polls = (wait_s * 1000).div_ceil(MODEL_IDLE_POLL_MS);
     let mut last = String::new();
     for i in 0..=polls {
         match live_recordings(env) {
@@ -844,21 +965,38 @@ fn wait_no_recording(env: &Env) -> Result<(), String> {
             env.ops.sleep_ms(MODEL_IDLE_POLL_MS);
         }
     }
-    Err(format!("the transcriber restarts only with no live recording, and after {} minutes: {last}", MODEL_IDLE_WAIT_S / 60))
+    let waited = if wait_s == 0 { "now".to_string() } else { format!("after {} minutes", wait_s / 60) };
+    Err(format!("the transcriber restarts only with no live recording, and {waited}: {last}; it is tried again"))
+}
+
+/// One pinned release file for the model step, checked against the
+/// sha256 in K2's code: a download that didn't come is a retry, bytes that
+/// aren't the pin a hard failure.
+fn fetch_pinned(env: &Env, f: &ReleaseFile) -> Result<Vec<u8>, ModelErr> {
+    use super::fetch::FetchError;
+    let o = super::fetch::obtain(&env.ops.release_source(), f, &|_, _| {}).map_err(|e| match e {
+        FetchError::Mismatch(m) => ModelErr::Hard(m),
+        other => ModelErr::Retry(other.to_string()),
+    })?;
+    let bytes = env.ops.read_file(&o.path, f.cap as usize).map_err(ModelErr::Retry)?;
+    if !crate::update_routes::verify_sha256(&bytes, &f.sha256) {
+        return Err(ModelErr::Hard(format!("{} is not {} (sha256 {})", o.path.display(), f.label, f.sha256)));
+    }
+    Ok(bytes)
 }
 
 /// The speech model step of an upgrade (Sew 0.11.7: a new base-q8_0 file,
 /// the same weights). When the model Sew reports installed isn't the one
 /// this build pins for the new release: the pinned file and its licence
 /// files from the release (each checked against the sha256 in K2's code),
-/// then, with no live recording, `engine sew recording set-model` (Sew puts
-/// the file in place atomically, rewrites the transcriber's unit with the
-/// new sha256 and restarts the transcriber). `Ok(None)`: nothing to do (the
-/// same model, or a Sew that doesn't say). `Err`: nothing was changed, so
-/// the old model, the transcriber's unit and both sidecars keep working;
-/// the reason says why.
-fn model_step(env: &Env) -> Result<Option<String>, String> {
-    let m = rec::pinned_asr_model().map_err(|e| format!("the recorder wasn't upgraded: {e}"))?;
+/// then, with no live recording (at most `wait_s`), `engine sew recording
+/// set-model` (Sew puts the file in place atomically, rewrites the
+/// transcriber's unit with the new sha256 and restarts the transcriber).
+/// `Ok(None)`: nothing to do (the same model, or a Sew that doesn't say).
+/// `Err`: nothing was changed, so the old model, the transcriber's unit and
+/// both sidecars keep working; the reason says why.
+fn model_step(env: &Env, wait_s: u64) -> Result<Option<String>, ModelErr> {
+    let m = rec::pinned_asr_model().map_err(|e| ModelErr::Hard(format!("the recorder wasn't upgraded: {e}")))?;
     let Some(have) = live(env).and_then(|l| l.pointer("/sew/model_detail/sha256").and_then(Value::as_str).map(str::to_string)) else {
         return Ok(None);
     };
@@ -867,31 +1005,38 @@ fn model_step(env: &Env) -> Result<Option<String>, String> {
     }
     let kept = "the recorder, the transcriber and the speech model stay as they were, so transcription keeps working";
     let head = format!("the speech model on this box (sha256 {have}) is not Sew {}'s {} ({})", m.sew_version, m.name, m.sha256);
+    let retry = |why: String| ModelErr::Retry(format!("{head}, {why}; {kept}"));
     if !helper_sets_model(env) {
-        return Err(format!(
-            "{head}, and this root helper can't replace it (it is older than protocol {SEW_SET_MODEL_MIN_PROTOCOL}): {kept}. {CLI_NAME} root-helper update"
-        ));
+        return Err(retry(format!(
+            "and this root helper can't replace it (it is older than protocol {SEW_SET_MODEL_MIN_PROTOCOL}; {CLI_NAME} root-helper update)"
+        )));
     }
-    let bytes = obtain(env, &model_file(m), None, "", "model_sha256_mismatch").map_err(|f| format!("{head}, and the new one was not fetched: {}; {kept}", f.hint))?;
+    let wrap = |what: &str, e: ModelErr| match e {
+        ModelErr::Retry(r) => retry(format!("and {what} was not fetched: {r}")),
+        ModelErr::Hard(r) => ModelErr::Hard(format!("{head}, and {what} is not the pin: {r}; {kept}")),
+    };
+    let bytes = fetch_pinned(env, &model_file(m)).map_err(|e| wrap("the new file", e))?;
     let mut licences = Vec::new();
     for l in m.licences {
-        let b = obtain(env, &licence_file(m, l), None, "", "model_sha256_mismatch").map_err(|f| format!("{head}, and its licence file {} was not fetched: {}; {kept}", l.file, f.hint))?;
-        licences.push(b);
+        licences.push(fetch_pinned(env, &licence_file(m, l)).map_err(|e| wrap(&format!("its licence file {}", l.file), e))?);
     }
-    wait_no_recording(env).map_err(|e| format!("{head}: {e}; {kept}"))?;
+    wait_no_recording(env, wait_s).map_err(|e| retry(e))?;
     for b in std::iter::once(&bytes).chain(&licences) {
-        sup::helper_stdin(env, &["recording", "stage"], b).map_err(|e| format!("{head}, and staging the new one failed: {e}; {kept}"))?;
+        sup::helper_stdin(env, &["recording", "stage"], b).map_err(|e| retry(format!("and staging the new one failed: {e}")))?;
     }
-    let v = sup::helper_json(env, &["recording", "set-model"]).map_err(|e| format!("{head}, and the root helper didn't replace it: {e}; {kept}"))?;
+    let v = sup::helper_json(env, &["recording", "set-model"]).map_err(|e| retry(format!("and the root helper didn't replace it: {e}")))?;
     match sup::sew_exit(&v) {
         Some(0) => Ok(Some(format!("the speech model is Sew {}'s {} ({})", m.sew_version, m.name, m.sha256))),
-        // Sew checks the file before it writes anything: a refusal there
-        // leaves the old model and unit; a later failure (the transcriber's
-        // restart) is Sew's to report.
-        _ => Err(format!(
-            "{head}, and Sew's set-model failed: {}; the recorder and transcriber binaries stay as they were ({CLI_NAME} hostchat doctor shows the transcriber)",
-            sup::sew_message(&v)
-        )),
+        // Sew checks the file against its own pin before it writes anything:
+        // a mismatch there is a hard failure; anything else (Sew not ready,
+        // the transcriber's restart) is tried again.
+        _ => {
+            let msg = sup::sew_message(&v);
+            let why = format!(
+                "{head}, and Sew's set-model failed: {msg}; the recorder and transcriber binaries stay as they were ({CLI_NAME} hostchat doctor shows the transcriber)"
+            );
+            Err(if msg.contains("model_sha256_mismatch") { ModelErr::Hard(why) } else { ModelErr::Retry(why) })
+        }
     }
 }
 

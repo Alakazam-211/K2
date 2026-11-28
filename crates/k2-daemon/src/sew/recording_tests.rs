@@ -696,19 +696,20 @@ fn a_model_that_isnt_the_pins_is_replaced_before_the_recorder_upgrade() {
     assert_eq!(installed_model_sha(&t), rec::pinned_asr_model().unwrap().sha256, "Sew now reports the pin's model");
     // The same model already: no model step.
     t.reset();
-    assert_eq!(model_step(&t.env), Ok(None));
+    assert_eq!(model_step(&t.env, 0), Ok(None));
     assert!(!t.ops.calls.lock().unwrap().iter().any(|c| c.argv == "engine sew recording set-model"));
 }
 
 /// Fail-safe: when the new model can't be fetched, or isn't the pin, nothing
 /// is staged or handed to Sew and the recorder upgrade doesn't run, so the
 /// old model, the transcriber's unit and both sidecars keep working; the row
-/// says why.
+/// says why. A download that didn't come is pending (tried again); bytes
+/// that aren't the pin are a hard failure (not retried).
 #[test]
 fn a_failed_fetch_or_a_bad_sha_keeps_the_old_model_unit_and_sidecars() {
     let mut doctored = fixture("sew-asr-test-q8_0.gguf");
     doctored[0] ^= 1;
-    for (what, served) in [("not published", None), ("not the pin", Some(doctored))] {
+    for (what, served, words, state) in [("not published", None, "not fetched", "pending"), ("not the pin", Some(doctored), "is not the pin", "failed")] {
         let (t, _s, _d) = on_old_model(served);
         let p = upgrade(&t);
         assert_eq!(p["result"], "done", "{what}: the core upgrade stands: {p}");
@@ -717,8 +718,9 @@ fn a_failed_fetch_or_a_bad_sha_keeps_the_old_model_unit_and_sidecars() {
             assert!(!argv.iter().any(|a| a == never), "{what}: {never} ran: {argv:?}");
         }
         let e = crate::sew::store::load().expect("row").last_error.unwrap_or_default();
-        assert!(e.contains("not fetched") && e.contains("stay as they were") && e.contains(OLD_MODEL_SHA), "{what}: {e}");
+        assert!(e.contains(words) && e.contains("stay as they were") && e.contains(OLD_MODEL_SHA), "{what}: {e}");
         assert_eq!(installed_model_sha(&t), OLD_MODEL_SHA, "{what}: the old model stays");
+        assert_eq!(load(&t.env).model_step.map(|m| m.state).as_deref(), Some(state), "{what}");
     }
     // A helper that can't replace the model: the same, and it says so.
     let (t, _s, _d) = on_old_model(Some(fixture("sew-asr-test-q8_0.gguf")));
@@ -742,7 +744,7 @@ fn the_model_step_waits_while_a_recording_is_live() {
         t.ops.mgmt_answers.lock().unwrap().entry("GET /mgmt/v1/status".into()).or_default().push_back(Ok::<Value, MgmtError>(live.clone()));
     }
     let t0 = t.env.ops.now();
-    assert_eq!(wait_no_recording(&t.env), Ok(()));
+    assert_eq!(wait_no_recording(&t.env, MODEL_IDLE_WAIT_S), Ok(()));
     assert_eq!(t.env.ops.now() - t0, 15, "three 5 s waits");
     // Live for the whole wait: never handed to Sew.
     t.ops.mgmt_status.lock().unwrap()["recording"] = json!({"active": 1});
@@ -781,4 +783,113 @@ fn the_units_note_names_a_rewrite_that_didnt_happen() {
         assert!(n.contains("older than protocol 20"), "{n}");
     });
     assert_eq!(units_note(&t.env, "0.0.1", "0.0.2", &failed), None, "no units change on this upgrade");
+}
+
+/// A box whose upgrade deferred the model step (a recording was live for the
+/// whole wait): the core is the pin, the old model and unit keep working,
+/// and the step is recorded as pending in K2's own record.
+fn deferred() -> (T, crate::sew::fetch::test_server::Server, crate::sew::fetch::test_server::Scratch) {
+    let (t, s, d) = on_old_model(Some(fixture("sew-asr-test-q8_0.gguf")));
+    t.ops.mgmt_status.lock().unwrap()["recording"] = json!({"active": 1});
+    let p = upgrade(&t);
+    assert_eq!(p["result"], "done", "{p}");
+    let ms = load(&t.env).model_step.expect("recorded");
+    assert_eq!(ms.state, "pending", "{ms:?}");
+    assert!(ms.reason.contains("no live recording") && ms.next_try > t.env.ops.now(), "{ms:?}");
+    assert_eq!(installed_model_sha(&t), OLD_MODEL_SHA);
+    t.ops.mgmt_status.lock().unwrap()["recording"] = json!({"active": 0});
+    t.reset();
+    (t, s, d)
+}
+
+fn ran(t: &T, argv: &str) -> usize {
+    t.ops.calls.lock().unwrap().iter().filter(|c| c.argv == argv).count()
+}
+
+/// The deferred step is tried again: at the daemon's next start at once,
+/// and by the health loop only once its next try is due. The step clears
+/// when Sew takes the model; the recorder upgrade follows.
+#[test]
+fn a_deferred_model_step_is_retried_at_the_next_start_and_by_the_loop_when_due() {
+    let (t, _s, _d) = deferred();
+    assert_eq!(model_retry_tick(&t.env, false), None, "not due yet");
+    assert_eq!(ran(&t, "engine sew recording set-model"), 0);
+    let note = model_retry_tick(&t.env, true).expect("at start: tried at once");
+    assert!(note.contains("speech model is Sew"), "{note}");
+    assert_eq!((ran(&t, "engine sew recording set-model"), ran(&t, "engine sew recording upgrade")), (1, 1));
+    assert_eq!(installed_model_sha(&t), rec::pinned_asr_model().unwrap().sha256);
+    assert_eq!(load(&t.env).model_step, None, "done: cleared");
+    assert_eq!(model_retry_tick(&t.env, true), None, "nothing pending");
+    // The loop: due after MODEL_RETRY_EVERY_S, still pending while live.
+    let (t, _s, _d) = deferred();
+    t.ops.mgmt_status.lock().unwrap()["recording"] = json!({"active": 1});
+    *t.ops.clock.lock().unwrap() += MODEL_RETRY_EVERY_S;
+    let why = model_retry_tick(&t.env, false).expect("due");
+    assert!(why.contains("1 recording(s) live") && why.contains("tried again"), "{why}");
+    assert_eq!(ran(&t, "engine sew recording set-model"), 0, "never with a recording live");
+    assert_eq!(load(&t.env).model_step.map(|m| (m.state, m.attempts)), Some(("pending".into(), 2)));
+    // Not while a lifecycle step holds the latch.
+    *t.ops.clock.lock().unwrap() += MODEL_RETRY_EVERY_S;
+    t.ops.mgmt_status.lock().unwrap()["recording"] = json!({"active": 0});
+    let l = crate::sew::supervisor::begin(&t.env).unwrap();
+    assert_eq!(model_retry_tick(&t.env, false), None);
+    drop(l);
+    assert!(model_retry_tick(&t.env, false).is_some());
+    assert_eq!(load(&t.env).model_step, None);
+}
+
+/// "Already current" is the core AND the model: with the core at the pin
+/// and the model step pending (or Sew's model not the pin), `hostchat
+/// upgrade` runs only the recording step (no `sew upgrade`); once the model
+/// is the pin it answers alreadyCurrent again.
+#[test]
+fn an_upgrade_with_the_core_current_runs_the_pending_model_step() {
+    use crate::sew::supervisor::{upgrade_begin, UpgradeRequest};
+    let (t, _s, _d) = deferred();
+    let p = upgrade(&t);
+    assert_eq!(p["result"], "done", "{p}");
+    assert_eq!(p["recordingOnly"], true, "{p}");
+    assert_eq!(ran(&t, "engine sew upgrade"), 0, "the core is the pin: no sew upgrade");
+    assert_eq!((ran(&t, "engine sew recording set-model"), ran(&t, "engine sew recording upgrade")), (1, 1));
+    assert_eq!(load(&t.env).model_step, None);
+    let req = UpgradeRequest { tarball_path: Some(TARBALL.into()), media_tarball_path: Some(MEDIA.into()), dry_run: false, accept_binary: None };
+    match upgrade_begin(&t.env, &req).unwrap() {
+        Err(v) => assert_eq!(v["alreadyCurrent"], true, "{v}"),
+        Ok(_) => panic!("the model is the pin: already current"),
+    }
+    // Nothing pending, but Sew's model isn't the pin: not current either.
+    t.ops.recording.lock().unwrap()["model_detail"]["sha256"] = json!(OLD_MODEL_SHA);
+    assert!(model_behind(&t.env));
+    match upgrade_begin(&t.env, &req).unwrap() {
+        Ok((l, from)) => {
+            assert_eq!(from, k2_root_proto::sew::pinned().version);
+            drop(l);
+        }
+        Err(v) => panic!("the model isn't the pin: not current: {v}"),
+    }
+}
+
+/// `hostchat status` and `hostchat recording status` say plainly that the
+/// model step is pending and why; a hard failure says failed and is never
+/// retried by the loop or at start.
+#[test]
+fn status_shows_the_pending_model_step_and_a_failed_one_is_not_retried() {
+    let (t, _s, _d) = deferred();
+    let r = t.get(&Who::Owner, ROUTE);
+    assert_eq!(r["modelStep"]["state"], "pending", "{r}");
+    assert!(r["modelStep"]["reason"].as_str().unwrap().contains("no live recording"), "{r}");
+    let s = t.get(&Who::Owner, "/cli/sew/status");
+    assert_eq!(s["recording"]["modelStep"]["state"], "pending", "{s}");
+    // A file that isn't the pin: failed, not retried.
+    let mut doctored = fixture("sew-asr-test-q8_0.gguf");
+    doctored[0] ^= 1;
+    let (t, _s, _d) = on_old_model(Some(doctored));
+    let _ = upgrade(&t);
+    assert_eq!(load(&t.env).model_step.map(|m| m.state).as_deref(), Some("failed"));
+    t.reset();
+    *t.ops.clock.lock().unwrap() += MODEL_RETRY_EVERY_S;
+    assert_eq!(model_retry_tick(&t.env, true), None);
+    assert_eq!(model_retry_tick(&t.env, false), None);
+    assert!(!t.ops.calls.lock().unwrap().iter().any(|c| c.argv.starts_with("engine sew recording stage")));
+    assert_eq!(t.get(&Who::Owner, ROUTE)["modelStep"]["state"], "failed");
 }

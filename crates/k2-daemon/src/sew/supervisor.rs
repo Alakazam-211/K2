@@ -1201,29 +1201,11 @@ pub fn needs_reconfigure(from: &str, to: &str) -> bool {
     version_cmp(from, below) == Some(std::cmp::Ordering::Less) && version_cmp(to, below) != Some(std::cmp::Ordering::Less)
 }
 
-/// After a successful `engine sew upgrade` across a release whose units
-/// changed ([`k2_root_proto::sew::units_change`]): `None` when the helper
-/// rewrote them with the new binary before the swap (protocol 20,
-/// `namespaces.sewunitsreconf`), so `sew upgrade`'s restart applied them;
-/// else why not. Never a rollback: the new binary runs under the old units
-/// too.
-pub fn units_note(env: &Env, from: &str, to: &str, upgrade: &Value) -> Option<String> {
-    if !k2_root_proto::sew::units_change(from, to) {
-        return None;
-    }
-    let st = env.ops.helper_state();
-    let served = st.usable(k2_root_proto::version::SEW_UNITS_RECONF_MIN_PROTOCOL)
-        && st.version_json.as_ref().and_then(|v| v.pointer("/namespaces/sewunitsreconf")).and_then(Value::as_bool) == Some(true);
-    let later = concat!("Sew's new systemd units are not written yet; the old ones keep working, and ", cli_name!(), " hostchat reconfigure writes them");
-    if !served {
-        return Some(format!("{later} (this root helper is older than protocol {})", k2_root_proto::version::SEW_UNITS_RECONF_MIN_PROTOCOL));
-    }
-    match upgrade.get("unitsReconfigured") {
-        Some(r) if sew_exit(r) == Some(0) => None,
-        Some(r) if r.is_object() => Some(format!("{later} (sew install --reconfigure: {})", sew_message(r))),
-        _ => Some(format!("{later} (the root helper did not say it rewrote them)")),
-    }
-}
+// Sew 0.11.7's upgrade steps (the units note, the recording-only run).
+#[path = "supervisor_upgrade.rs"]
+mod upgrade_steps;
+pub use upgrade_steps::units_note;
+use upgrade_steps::recording_only_machine;
 
 /// The helper serves `engine sew install reconfigure`: protocol 11 AND
 /// `namespaces.sewreconf`.
@@ -2043,6 +2025,11 @@ pub fn spawn_background() {
         // recovery key gets its `sew-launch-key` once, at start (retried
         // each tick until the vault is open and it succeeds).
         let mut recovery_done = backfill_recovery_at_start(&env);
+        // Sew 0.11.7: a speech model step left pending by the last daemon
+        // is tried again at once.
+        if let Some(m) = super::recording::model_retry_tick(&env, true) {
+            k2_core::log_debug!("[sew] speech model step at start: {m}");
+        }
         // S29 §19: the JWKS check runs until it settles for this process
         // (the daemon port changes only with a restart).
         let mut jwks_done = false;
@@ -2053,6 +2040,9 @@ pub fn spawn_background() {
             }
             if let Some(s) = health_tick(&env) {
                 k2_core::log_debug!("[sew] state → {s}");
+            }
+            if let Some(m) = super::recording::model_retry_tick(&env, false) {
+                k2_core::log_debug!("[sew] speech model step: {m}");
             }
             if !jwks_done {
                 let j = jwks_drift_check(&env);
@@ -2578,6 +2568,18 @@ pub fn upgrade_begin<'a>(env: &Env<'a>, req: &UpgradeRequest) -> R<Result<(Latch
                 resynced = json!({"installedVersion": {"from": was, "to": to}});
                 changed("upgraded");
             }
+            // Sew 0.11.7: the core alone doesn't make the box current. A
+            // speech model step still pending, or a model Sew reports that
+            // isn't the pin, runs the recording step (and only that).
+            if !req.dry_run && super::recording::model_behind(env) {
+                let latch = begin(env)?;
+                let now = env.ops.now();
+                save_enable(env, |r| {
+                    r.last_error = None;
+                    r.upgrade_progress = Some(json!({"from": to, "to": to, "prior": row.status, "steps": {}, "current": "recording", "result": null, "startedAt": now, "recordingOnly": true}));
+                });
+                return Ok(Ok((latch, to.to_string())));
+            }
             return Ok(Err(json!({"ok": true, "alreadyCurrent": true, "version": to, "resynced": resynced})));
         }
         Some(std::cmp::Ordering::Greater) => {
@@ -2732,6 +2734,9 @@ fn upgrade_tunnel_bind(env: &Env, to: &str) -> &'static str {
 /// Returns the final progress record.
 pub fn upgrade_machine(env: &Env, req: &UpgradeRequest, from: &str) -> Value {
     let to = pinned().version;
+    if from == to {
+        return recording_only_machine(env, to);
+    }
     let prior = store::load()
         .and_then(|r| r.upgrade_progress)
         .and_then(|p| p.get("prior").and_then(Value::as_str).map(str::to_string))

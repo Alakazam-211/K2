@@ -1,0 +1,52 @@
+//! Sew 0.11.7's additions to the upgrade machine, beside it: the note when
+//! Sew's new units weren't written before its restart, and the run with the
+//! core already at the pin and only the recording step to do.
+
+use super::*;
+
+/// After a successful `engine sew upgrade` across a release whose units
+/// changed ([`k2_root_proto::sew::units_change`]): `None` when the helper
+/// rewrote them with the new binary before the swap (protocol 20,
+/// `namespaces.sewunitsreconf`), so `sew upgrade`'s restart applied them;
+/// else why not. Never a rollback: the new binary runs under the old units
+/// too.
+pub fn units_note(env: &Env, from: &str, to: &str, upgrade: &Value) -> Option<String> {
+    if !k2_root_proto::sew::units_change(from, to) {
+        return None;
+    }
+    let st = env.ops.helper_state();
+    let served = st.usable(k2_root_proto::version::SEW_UNITS_RECONF_MIN_PROTOCOL)
+        && st.version_json.as_ref().and_then(|v| v.pointer("/namespaces/sewunitsreconf")).and_then(Value::as_bool) == Some(true);
+    let later = concat!("Sew's new systemd units are not written yet; the old ones keep working, and ", cli_name!(), " hostchat reconfigure writes them");
+    if !served {
+        return Some(format!("{later} (this root helper is older than protocol {})", k2_root_proto::version::SEW_UNITS_RECONF_MIN_PROTOCOL));
+    }
+    match upgrade.get("unitsReconfigured") {
+        Some(r) if sew_exit(r) == Some(0) => None,
+        Some(r) if r.is_object() => Some(format!("{later} (sew install --reconfigure: {})", sew_message(r))),
+        _ => Some(format!("{later} (the root helper did not say it rewrote them)")),
+    }
+}
+
+/// The core is already the pin but the recording step isn't done (Sew
+/// 0.11.7's speech model): only that step, with the upgrade's full wait for
+/// no live recording; the row's status stays as it was.
+pub(super) fn recording_only_machine(env: &Env, to: &str) -> Value {
+    upgrade_note(env, Some("recording"), None);
+    let result = match crate::sew::recording::after_upgrade(env) {
+        Ok(note) => {
+            if let Some(n) = note {
+                k2_core::log_debug!("[sew] recording step at {to}: {n}");
+            }
+            "done"
+        }
+        Err(why) => {
+            save_enable(env, |r| r.last_error = Some(format!("Sew is at {to}, but {why}")));
+            "recording_deferred"
+        }
+    };
+    let _ = helper(env, &["unstage"], None);
+    upgrade_note(env, None, Some(result));
+    store::load().and_then(|r| r.upgrade_progress).unwrap_or_default()
+}
+

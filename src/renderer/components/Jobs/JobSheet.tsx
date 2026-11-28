@@ -66,7 +66,13 @@ export function ScheduleWords({
   )
 }
 
-function RunRow({ run, selected, onSelect, now }: { run: JobRun; selected: boolean; onSelect: () => void; now: number }): React.JSX.Element {
+// The run list's columns: outcome, when, took, trigger, exit. When any run is
+// from another day its time reads "Nov 23, 6:00 PM", so that column widens
+// for every row (each row is its own grid, so they must agree).
+const RUN_COLS = 'grid-cols-[7rem_4.5rem_3.5rem_minmax(0,1fr)_3.5rem]'
+const RUN_COLS_DATED = 'grid-cols-[7rem_8.5rem_3.5rem_minmax(0,1fr)_3.5rem]'
+
+function RunRow({ run, selected, onSelect, now, cols }: { run: JobRun; selected: boolean; onSelect: () => void; now: number; cols: string }): React.JSX.Element {
   const o = outcomeWord(run.outcome)
   const color = o.glyph === 'ok' ? 'text-[var(--color-status-ok-soft)]' : o.glyph === 'fail' ? 'text-[var(--color-status-error-soft)]' : 'text-[var(--color-text-muted)]'
   return (
@@ -78,7 +84,7 @@ function RunRow({ run, selected, onSelect, now }: { run: JobRun; selected: boole
       data-job-run={run.id}
       data-selected={selected || undefined}
       data-k2-focus=""
-      className={`relative w-full grid grid-cols-[7rem_6.5rem_3.5rem_minmax(0,1fr)_3.5rem] items-center gap-x-3 px-3 py-1.5 text-left type-hint no-drag ${
+      className={`relative w-full grid ${cols} items-center gap-x-3 px-3 py-1.5 text-left type-hint no-drag ${
         run.hasLog ? 'cursor-pointer hover:bg-[var(--color-row-hover)]' : 'cursor-default'
       } ${selected ? 'bg-[var(--color-wash-2)]' : ''} outline-none`}
     >
@@ -166,6 +172,7 @@ export function JobSheet({
   const grants = shown?.grants ?? []
   const running = job.running !== null || runs[0]?.outcome === 'running'
   const now = useNow(running)
+  const runCols = runs.some((r) => runTimeLabel(r.slotAt ?? r.startedAt, now).includes(',')) ? RUN_COLS_DATED : RUN_COLS
 
   // The newest run with a log is open until one is picked.
   const selectedRun = runs.find((r) => r.id === selected) ?? runs.find((r) => r.hasLog) ?? null
@@ -330,7 +337,7 @@ export function JobSheet({
         ) : (
           <div data-k2-chamfer="surface" className="border border-[var(--color-border)] rounded-[var(--radius-box)] divide-y divide-[var(--color-border)] overflow-hidden" data-job-runs="">
             {runs.map((r) => (
-              <RunRow key={r.id} run={r} now={now} selected={selectedRun?.id === r.id} onSelect={() => setSelected(r.id)} />
+              <RunRow key={r.id} run={r} now={now} cols={runCols} selected={selectedRun?.id === r.id} onSelect={() => setSelected(r.id)} />
             ))}
           </div>
         )}

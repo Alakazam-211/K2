@@ -346,6 +346,8 @@ describe('the job sheet', () => {
     expect(facts.textContent).toMatch(/Added bythe agent, /)
     expect(sheet.querySelector('[data-job-run="c"]')?.textContent).toContain('Run by Owner')
     expect(sheet.querySelector('[data-job-run="b"]')?.textContent).toContain('exit 1')
+    // Every run is today: the time column is the narrow one.
+    expect(sheet.querySelector('[data-job-run="a"]')?.className).toContain('grid-cols-[7rem_4.5rem_')
 
     // Open the failed run's log.
     await act(async () => {

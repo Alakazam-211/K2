@@ -698,7 +698,6 @@ mod tests {
         }
     }
 
-    #[test]
     fn login(role: Role) -> VaultCaller {
         VaultCaller {
             actor: Actor::Login { username: "m".into(), role },

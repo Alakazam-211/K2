@@ -1010,52 +1010,42 @@ fn voice_preflight_states_the_call_capacity() {
     assert!(preflight(&t.env()).iter().all(|x| x["id"] != "capacity"), "no RAM figure, no claim");
 }
 
-/// With no names list held, Sew's TURN host and the default voice URL are
-/// built under this brand's box zone, byte for byte as `hosts` builds them,
-/// and the nested voice label is the one `hosts::voice_host` names. A
-/// brand that isn't ours names no k2.dev host here.
+/// With no names list held, the TURN host shown before the relay is asked
+/// and the default voice URL are under this brand's box zone, byte for byte
+/// as `hosts` builds them, and the nested voice label is the one
+/// `hosts::voice_host` names. A brand that isn't ours shows no TURN host of
+/// its own making (the relay names it) and no k2.dev host.
 #[test]
 fn brand_rule_turn_and_voice_are_under_the_brand_zone() {
     crate::test_support::with_temp_home(|| {
         k2_core::tunnel::names::reset_for_test();
-        assert_eq!(turn_host("zoe"), k2_core::hosts::turn_host("zoe"));
-        assert_eq!(default_voice_url("zoe"), format!("wss://{}", k2_core::hosts::voice_host("zoe")));
-        assert_eq!(k2_core::hosts::voice_host("zoe"), format!("{VOICE_LABEL}.{}", k2_core::hosts::box_host("zoe")));
-        if !k2_core::brand::IS_OURS {
-            assert!(!turn_host("zoe").contains("k2.dev"), "{}", turn_host("zoe"));
+        if k2_core::brand::IS_OURS {
+            assert_eq!(turn_host("zoe"), Some(k2_core::hosts::turn_host("zoe")));
+        } else {
+            assert_eq!(turn_host("zoe"), None);
+            assert!(!turn_host_words("zoe").contains("k2.dev"), "{}", turn_host_words("zoe"));
             assert!(!default_voice_url("zoe").contains("k2.dev"), "{}", default_voice_url("zoe"));
         }
+        assert_eq!(default_voice_url("zoe"), format!("wss://{}", k2_core::hosts::voice_host("zoe")));
+        assert_eq!(k2_core::hosts::voice_host("zoe"), format!("{VOICE_LABEL}.{}", k2_core::hosts::box_host("zoe")));
     });
 }
 
-/// k2-connect #84: the broker's TURN modes serve k2.dev only. Our box named
-/// under another platform zone (brand k5's k5.dev) never asks for a TURN
-/// certificate (refused before any DNS, key or broker call); k2.dev and a
-/// brand with no platform zone ask as before; a `mode_not_in_zone` answer
-/// is its own code, not a generic failure.
+/// TURN follows the BOX's zone, not the build's: a box holding a names
+/// list in either of our zones gets TURN (the relay serves k2.dev and
+/// k5.dev), and the host shown is under that zone. With no list, our
+/// brands ask under the build's zone (k5.dev too, now) and a brand that
+/// isn't ours is refused. A `mode_not_in_zone` answer (a zone named with a
+/// TURN mode) keeps its own code.
 #[test]
-fn brand_rule_turn_is_never_asked_under_k5_dev() {
-    assert!(turn_zone_refusal_for(Some("k2.dev")).is_none());
-    assert!(turn_zone_refusal_for(None).is_none());
-    let f = turn_zone_refusal_for(Some("k5.dev")).expect("refused under k5.dev");
-    assert_eq!((f.code, f.status), (TURN_NOT_IN_ZONE, 409));
-    assert!(f.hint.contains("k5.dev") && f.hint.contains("k2.dev"), "{}", f.hint);
-    let e = CpError { status: 400, code: "mode_not_in_zone".into(), detail: "turn under k5.dev".into() };
+fn brand_rule_turn_is_asked_under_both_our_zones() {
+    let e = CpError { status: 400, code: "mode_not_in_zone".into(), detail: "a zone with a turn mode".into() };
     assert_eq!(cp_fail("TURN certificate", &e).code, TURN_NOT_IN_ZONE);
     let _home = crate::test_support::TempHome::new();
     k2_core::tunnel::names::reset_for_test(); // no names list: the build's zone
-    match k2_core::brand::BRAND_ID {
-        "k5" => assert_eq!(turn_zone_refusal().map(|f| f.code), Some(TURN_NOT_IN_ZONE)),
-        "k2" => assert!(turn_zone_refusal().is_none(), "brand k2 asks for TURN as before"),
-        _ => {}
-    }
+    assert_eq!(turn_zone_refusal().is_none(), k2_core::brand::IS_OURS);
 }
 
-/// TURN follows the BOX's zone, not the build's: a box holding a names
-/// list in one of our zones gets TURN when that zone is k2.dev (a K5 box
-/// that kept its k2.dev names: its TURN host is under k2.dev too) and is
-/// refused, plainly in the preflight row, when it is k5.dev (a known K5
-/// gap until the broker serves TURN there). A partner's list never moves it.
 #[test]
 fn brand_rule_turn_follows_the_box_s_own_zone() {
     use k2_core::tunnel::names;
@@ -1068,14 +1058,8 @@ fn brand_rule_turn_follows_the_box_s_own_zone() {
             i + 1
         );
         names::apply_json_for_test(&body, &cfg);
-        let k2_dev = *zone == k2_core::tunnel::cert_broker::BROKER_DEFAULT_ZONE;
-        assert_eq!(turn_zone_refusal().is_none(), k2_dev, "{zone}");
-        assert_eq!(turn_zone_check().is_none(), k2_dev, "{zone}: the preflight says so");
-        if let Some(row) = turn_zone_check() {
-            assert_eq!(row["status"], "fail");
-            assert_eq!(row["detail"], TURN_NOT_IN_ZONE);
-        }
-        assert_eq!(turn_host("zoe"), format!("turn-zoe.{zone}"), "{zone}: the TURN host is under the box's zone");
+        assert!(turn_zone_refusal().is_none(), "{zone}: our zones both get TURN");
+        assert_eq!(turn_host("zoe"), Some(format!("turn-zoe.{zone}")), "{zone}: the TURN host is under the box's zone");
     }
     if k2_core::brand::BRAND_ID == "k5" {
         names::reset_for_test();
@@ -1085,8 +1069,8 @@ fn brand_rule_turn_follows_the_box_s_own_zone() {
             &cfg,
         );
         assert!(turn_zone_refusal().is_none(), "a K5 box that kept its k2.dev names gets TURN");
-        assert_eq!(turn_host("zoe"), "turn-zoe.k2.dev");
-        assert_eq!(k2_core::tunnel::render::voice_turn_host("zoe"), "turn.zoe.k2.dev");
+        assert_eq!(turn_host("zoe").as_deref(), Some("turn-zoe.k2.dev"));
+        assert_eq!(k2_core::tunnel::render::voice_turn_host("zoe").as_deref(), Some("turn.zoe.k2.dev"));
     }
     names::reset_for_test();
 }

@@ -596,7 +596,7 @@ pub fn status() -> VoiceLaneStatus {
         up: up.up,
         since: up.since,
         proxy_name: label.as_deref().map(voice_proxy_name),
-        turn_host: label.as_deref().map(voice_turn_host),
+        turn_host: label.as_deref().and_then(voice_turn_host),
         server_addr: l.run.as_ref().map(|r| r.relay.host.clone()),
         server_port: l.run.as_ref().map(|r| r.relay.port),
         pid: l.run.as_ref().map(|r| r.pid),

@@ -65,9 +65,31 @@ pub const LANE_WAIT_SECS: u32 = 20;
 /// The public port clients reach TURN on (the relay's :443).
 pub const PORT: u16 = 443;
 
-/// `turn.<label>.k2.dev` (§6.6 M1).
-pub fn host(label: &str) -> String {
+/// The tunnel tier's TURN host, `turn.<label>.<zone>` (§6.6 M1): under our
+/// zones as the voice lane has always carried it, under a partner's zone
+/// the names list's `turn` (the relay's) alone; `None` when the box has
+/// none (`render::voice_turn_host`).
+pub fn host(label: &str) -> Option<String> {
     k2_core::tunnel::render::voice_turn_host(label)
+}
+
+/// [`host`], or why there is none: no TURN zone at all
+/// ([`super::voice_zone::refusal`]), or a zone whose names list names no
+/// TURN host ([`super::voice_zone::TURN_NOT_ASSIGNED`]).
+pub fn host_or_refusal(label: &str) -> R<String> {
+    if let Some(f) = super::voice_zone::refusal() {
+        return Err(f);
+    }
+    host(label).ok_or_else(|| {
+        no(
+            super::voice_zone::TURN_NOT_ASSIGNED,
+            409,
+            format!(
+                "the control plane names no voice (TURN) host for this server's zone yet: voice may be off for the zone, or the \
+                 name below {LOGIN_NAME} Pro. {CLI_NAME} tunnel status shows the names; then try again"
+            ),
+        )
+    })
 }
 
 /// The node IP the tunnel tier sends Sew: none (Sew 11-01: with
@@ -303,15 +325,18 @@ fn note_old_sew(mut f: Fail, sew: &TunnelSew) -> Fail {
     f
 }
 
-/// A cert for `turn.<label>.k2.dev` from broker mode `turn-tunnel`, for the
-/// vault's TURN key (no DNS step: the name resolves to the relay). Records
-/// it in `st`. Returns (chain, key PEM).
+/// A cert for the tunnel TURN host ([`host_or_refusal`]: the CSR's one SAN)
+/// from broker mode `turn-tunnel`, for the vault's TURN key (no DNS step:
+/// the name resolves to the relay). Records it in `st`, and a zone refusal
+/// for the preflight. Returns (chain, key PEM).
 pub fn issue(env: &Env, label: &str, st: &mut VoiceState) -> R<(String, String)> {
-    // Never asked under a zone the broker's TURN modes don't serve (k5.dev).
-    if let Some(f) = voice::turn_zone_refusal() {
-        return Err(f);
-    }
-    let h = host(label);
+    let r = issue_cert(env, label, st);
+    super::voice_zone::note(env, st, r.as_ref().err());
+    r
+}
+
+fn issue_cert(env: &Env, label: &str, st: &mut VoiceState) -> R<(String, String)> {
+    let h = host_or_refusal(label)?;
     let (key, new_ref) = voice::turn_key(env, st)?;
     if let Some(r) = new_ref {
         st.turn_key_ref = Some(r);
@@ -342,7 +367,7 @@ pub fn issue(env: &Env, label: &str, st: &mut VoiceState) -> R<(String, String)>
 /// The cert K2 holds for `turn.<label>` (outside the renewal window), else
 /// a new one.
 fn issue_or_reuse(env: &Env, label: &str, st: &mut VoiceState) -> R<(String, String)> {
-    if let Some(pair) = voice::reusable_for(env, &host(label), st) {
+    if let Some(pair) = voice::reusable_for(env, &host_or_refusal(label)?, st) {
         return Ok(pair);
     }
     issue(env, label, st)
@@ -393,11 +418,14 @@ pub fn preflight(env: &Env) -> Vec<Value> {
         Ok(()) => c.push(check("tunnel_tier", "ok", "voice through the tunnel: preview on, root helper ready, Sew relay-only".into(), "")),
         Err(f) => c.push(check("tunnel_tier", "fail", f.code.to_string(), &f.hint)),
     }
-    // A box whose zone gets no TURN certificate (a k5.dev box) is told here,
-    // not first at install.
-    c.extend(voice::turn_zone_check());
+    // A box with no TURN zone is told here, not first at install; the
+    // relay's last zone refusal is a warning.
+    c.extend(super::voice_zone::check(env));
     match env.ops.confirmed_label() {
-        Some(l) => c.push(check("tunnel_label", "ok", format!("TURN host {}", host(&l)), "")),
+        Some(l) => match host_or_refusal(&l) {
+            Ok(h) => c.push(check("tunnel_label", "ok", format!("TURN host {h}"), "")),
+            Err(f) => c.push(check("tunnel_label", "fail", f.code.to_string(), &f.hint)),
+        },
         None => c.push(check("tunnel_label", "fail", concat!("no confirmed ", login_name!(), " label").into(), concat!("the tunnel must reach the control plane once (", cli_name!(), " tunnel status)"))),
     }
     // The cached plan (never the network here); unknown is only a note: the
@@ -437,7 +465,7 @@ pub fn preflight(env: &Env) -> Vec<Value> {
 /// cert (no DNS), `sew media install`, the voice label, start, the voice
 /// lane and the served check through the relay.
 pub fn install_steps(env: &Env, label: &str, url: &str, mut st: VoiceState) -> R<Value> {
-    let h = host(label);
+    let h = host_or_refusal(label)?;
     voice::step(env, "turn-cert");
     let (chain, key_pem) = issue_or_reuse(env, label, &mut st)?;
     voice::save(env, &mut st);
@@ -495,16 +523,17 @@ pub fn install_steps(env: &Env, label: &str, url: &str, mut st: VoiceState) -> R
         "turnTier": TIER_TUNNEL,
         "relayOnly": true,
         "turnTls": {"port": PORT, "served": served, "certNotAfter": st.cert_not_after},
-        "iceServers": [ice_url(label)],
+        "iceServers": [ice_url(&h)],
         "ports": {"public": []},
         "warnings": warnings,
         "next": concat!("test a call from another network (relay-only TURN over the tunnel), then ", cli_name!(), " hostchat media probe --udp ok --tcp ok --turn-tls ok"),
     }))
 }
 
-/// The one ICE server clients get in tunnel mode (§6.6 M1).
-pub fn ice_url(label: &str) -> String {
-    format!("turns:{}:443?transport=tcp", host(label))
+/// The one ICE server clients get in tunnel mode (§6.6 M1), for the tunnel
+/// TURN host ([`host_or_refusal`]).
+pub fn ice_url(turn_host: &str) -> String {
+    format!("turns:{turn_host}:443?transport=tcp")
 }
 
 /// Move an installed engine onto the tunnel tier: a `turn.<label>` cert,
@@ -514,7 +543,7 @@ pub fn ice_url(label: &str) -> String {
 pub fn move_in(env: &Env, st: VoiceState) -> R<Value> {
     ready(env)?;
     let label = label(env)?;
-    let h = host(&label);
+    let h = host_or_refusal(&label)?;
     sup::helper_check(env)?;
     let _l = sup::begin(env)?;
     let mut st = st;
@@ -522,6 +551,7 @@ pub fn move_in(env: &Env, st: VoiceState) -> R<Value> {
     let from = voice::tier(&st).to_string();
     let had_dns = voice::has_turn_dns(&st);
     let dns_label = st.label.clone().unwrap_or_else(|| label.clone());
+    let old_host = st.turn_host.clone().unwrap_or_else(|| format!("turn-{dns_label}"));
     let (chain, key_pem) = issue_or_reuse(env, &label, &mut st)?;
     voice::save(env, &mut st);
     let sew = tunnel_sew(env)?;
@@ -537,10 +567,7 @@ pub fn move_in(env: &Env, st: VoiceState) -> R<Value> {
     let mut warnings = Vec::new();
     if had_dns {
         if let Err(e) = env.ops.cp("DELETE", &format!("/turn/dns/{dns_label}"), None) {
-            warnings.push(format!(
-                "the old {} A record was not removed (it names this box's IP): {e}",
-                k2_core::hosts::turn_host(&dns_label)
-            ));
+            warnings.push(format!("the old {old_host} A record was not removed (it names this box's IP): {e}"));
         }
     }
     let served = lane_and_served(env, &h, st.cert_leaf_sha256.as_deref(), &mut warnings);
@@ -574,7 +601,7 @@ pub fn move_out(env: &Env, st: VoiceState) -> R<Value> {
     let node_ip = voice::node_ip_of(&dns);
     let body = json!({
         "turn_tls": voice::TIER_DIRECT,
-        "turn_domain": voice::turn_host(&label),
+        "turn_domain": dns.host,
         "turn_advertise_port": k2_root_proto::sew::SEW_TURN_TLS_PORT,
         "node_ip": node_ip,
         "relay_only": false,
@@ -592,9 +619,9 @@ pub fn move_out(env: &Env, st: VoiceState) -> R<Value> {
     sup::changed("voice-tier");
     Ok(json!({
         "ok": true, "installed": true, "turnTier": voice::TIER_DIRECT, "from": TIER_TUNNEL, "changed": true,
-        "turnHost": voice::turn_host(&label), "nodeIp": node_ip, "turnTlsPort": k2_root_proto::sew::SEW_TURN_TLS_PORT,
+        "turnHost": dns.host, "nodeIp": node_ip, "turnTlsPort": k2_root_proto::sew::SEW_TURN_TLS_PORT,
         "restarted": [UNIT_MEDIA], "note": "sew-media restarted: calls in progress dropped",
-        "exposure": format!("Direct mode makes this box's address public: its IP is in DNS (turn-<label>.{}), in public certificate logs, and visible to everyone who joins a call.", k2_core::hosts::ZONE),
+        "exposure": format!("Direct mode makes this box's address public: its IP is in DNS (turn-<label>.{}), in public certificate logs, and visible to everyone who joins a call.", super::voice_zone::box_turn_zone().unwrap_or_default()),
     }))
 }
 

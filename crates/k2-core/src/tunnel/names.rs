@@ -839,7 +839,7 @@ fn mode_from_zone(env: Option<&str>, stored: Option<&str>, zone: Option<&str>) -
 
 /// The zone this box's own names are under, for the paths that build a
 /// name from its label (the legacy tunnel certificate and its broker
-/// request, the TURN host): the held list's primary zone when it is one of
+/// request; TURN asks the relay in [`box_turn_zone`]): the held list's primary zone when it is one of
 /// our platform zones (`hosts::PLATFORM_ZONES`), so a K5 box that kept its
 /// k2.dev names (or a K2 box moved to k5.dev) keeps them; else the build's
 /// platform zone (`hosts::PLATFORM_ZONE`). None in a brand that isn't ours,
@@ -868,6 +868,31 @@ pub fn box_platform_zone_in(names: Option<&Names>) -> Option<&str> {
         Some(n) if crate::hosts::is_platform_zone(&n.primary_zone) => Some(n.primary_zone.as_str()),
         _ => crate::hosts::PLATFORM_ZONE,
     }
+}
+
+/// The box TURN zone: the zone the control plane assigns this box's voice
+/// (TURN) names in. The held list's primary zone, ours (k2.dev, k5.dev) or
+/// a partner's own label zone; with no list held, our build's platform
+/// zone ([`crate::hosts::PLATFORM_ZONE`]: k2.dev boxes keep TURN as before),
+/// none in a brand that isn't ours. A box holding a partner's list never
+/// gets the build's zone, k2.dev or k5.dev here. The relay picks the TURN
+/// names in it and returns them; nothing here builds one. Memory only.
+pub fn box_turn_zone() -> Option<String> {
+    box_turn_zone_in(current().as_ref()).map(str::to_string)
+}
+
+/// [`box_turn_zone`] for a given list.
+pub fn box_turn_zone_in(names: Option<&Names>) -> Option<&str> {
+    match names {
+        Some(n) => Some(n.primary_zone.as_str()),
+        None => crate::hosts::PLATFORM_ZONE,
+    }
+}
+
+/// The held list's primary `turn` (`names[].turn`): the tunnel TURN name
+/// the control plane assigned (`turn.<label>.<zone>`), if any. Memory only.
+pub fn held_turn_host() -> Option<String> {
+    current().and_then(|n| n.primary().turn.clone())
 }
 
 /// The zone a name built from this box's label goes under:
@@ -2194,5 +2219,35 @@ mod tests {
         assert_eq!(voice_host_in(Mode::Shadow, Some(&p), "acme"), voice);
         assert_eq!(voice_host_in(Mode::Off, Some(&p), "acme"), voice);
         assert_eq!(voice_host_in(Mode::On, None, "acme"), voice);
+    }
+
+    /// The box TURN zone is the held list's primary zone, ours or a
+    /// partner's, never the build's zone for a partner's list; with no list,
+    /// our build's platform zone, none in a brand that isn't ours.
+    #[test]
+    fn brand_rule_the_box_turn_zone_is_the_held_primary_zone() {
+        assert_eq!(box_turn_zone_in(None), crate::hosts::PLATFORM_ZONE);
+        assert_eq!(box_turn_zone_in(Some(&k2_box())), Some("k2.dev"));
+        assert_eq!(box_turn_zone_in(Some(&partner_box())), Some("partner.example"), "a partner's own zone");
+        assert!(!box_turn_zone_in(Some(&partner_box())).is_some_and(crate::hosts::is_platform_zone), "never one of ours");
+    }
+
+    /// TURN names are the relay's alone, in every zone: no server takes a
+    /// `turn-*` label (the shared rule, `k2_brand`'s `reserved.rs`, so a
+    /// brand's `zones.reserved` need not and may not list it), and nothing
+    /// on a box takes the nested `turn` label (`turn.<label>.<zone>`, the
+    /// tunnel TURN name). A names list with such a server name is refused.
+    #[test]
+    fn brand_rule_turn_names_are_reserved_in_every_zone() {
+        for l in ["turn-zoe", "turn-a1", "TURN-zoe", "turn-"] {
+            assert!(crate::brand::label_is_reserved(l), "{l}");
+        }
+        assert!(!crate::brand::label_is_reserved("turnip"), "only the turn- prefix");
+        assert!(crate::skin::is_reserved_nested_label("turn"), "the nested turn label");
+        assert!(crate::skin::is_reserved_nested_label("TURN"));
+        // A partner's list (the tenant check every partner build runs).
+        let zone = TENANT_ZONE.unwrap_or("partner.example");
+        let body = ok_body(1, zone, &[entry(zone, &format!("turn-zoe.{zone}"))]);
+        assert!(matches!(parse_for(&wire(&body), Some(zone)), NamesAnswer::Malformed(_)), "a server named turn-zoe");
     }
 }

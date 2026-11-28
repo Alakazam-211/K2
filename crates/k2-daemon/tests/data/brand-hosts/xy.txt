@@ -1,8 +1,8 @@
 brand.BRAND_ID	xy
 core.tunnel.config.SUBDOMAIN_HOST	box.desk.example.invalid
-core.tunnel.render.voice_turn_host(zoe)	turn.zoe.box.desk.example.invalid
+core.tunnel.render.voice_turn_host(zoe)	(none)
 core.federation.dial.resolve_peer_base_url(zoe, "")	https://zoe.box.desk.example.invalid
-daemon.sew.voice.turn_host(zoe)	turn-zoe.box.desk.example.invalid
+daemon.sew.voice.turn_host(zoe)	(none)
 daemon.sew.voice.default_voice_url(zoe)	wss://voice.zoe.box.desk.example.invalid
 daemon.routes.dispatcher.app_web_root_location(zoe)	https://zoe.app.desk.example.invalid/
 daemon.routes.dispatcher.tunnel_root_location_for(IS_OURS, zoe, box_host)	https://zoe.box.desk.example.invalid/account

@@ -9,6 +9,7 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 - Desktop app: a browser or Design tab whose page can't load (for example an address that no longer exists) no longer closes the app.
 
 ### Voice
+- Voice works on K5 servers and on partner servers' own domains.
 - Your phone stays one device for encrypted calls: K2 renews its Sew session instead of signing in again, also across restarts, so phones no longer pile up devices until calls are refused.
 - **Sew 0.11.7: a new viewer's video starts at the quality they asked for sooner.** Call devices from sign-ins that have ended no longer count toward an account's device limit, and a call refused at the limit says so instead of showing the secure-connection error. On phones and in desktop apps, when a call's connection closes for good mid-call, the call ends with a reason that says so.
 - For operators, Sew 0.11.7: Sew's installer narrows its image worker's systemd filter to `seccomp`, and at the device limit a new call device first retires the account's devices from ended sign-ins, each shown in the audit log as `device.revoke` by the system. The upgrade writes Sew's new systemd units before Sew restarts, so there is no second restart, and where the recorder is installed it first swaps in Sew's new speech model file (the same weights) when no call is being recorded; if that file can't be fetched or checked, the recorder, transcriber and model stay as they were and the server says why.

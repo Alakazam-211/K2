@@ -35,12 +35,12 @@ fn dump() -> String {
     let mut rows: Vec<(String, String)> = vec![
         ("brand.BRAND_ID".into(), brand::BRAND_ID.into()),
         ("core.tunnel.config.SUBDOMAIN_HOST".into(), k2_core::tunnel::config::SUBDOMAIN_HOST.into()),
-        (format!("core.tunnel.render.voice_turn_host({LABEL})"), k2_core::tunnel::render::voice_turn_host(LABEL)),
+        (format!("core.tunnel.render.voice_turn_host({LABEL})"), opt(k2_core::tunnel::render::voice_turn_host(LABEL).as_deref())),
         (
             format!("core.federation.dial.resolve_peer_base_url({LABEL}, \"\")"),
             k2_core::federation::dial::resolve_peer_base_url(LABEL, ""),
         ),
-        (format!("daemon.sew.voice.turn_host({LABEL})"), k2_daemon::sew::voice::turn_host(LABEL)),
+        (format!("daemon.sew.voice.turn_host({LABEL})"), opt(k2_daemon::sew::voice::turn_host(LABEL).as_deref())),
         (format!("daemon.sew.voice.default_voice_url({LABEL})"), k2_daemon::sew::voice::default_voice_url(LABEL)),
         (
             format!("daemon.routes.dispatcher.app_web_root_location({LABEL})"),

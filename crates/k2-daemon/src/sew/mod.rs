@@ -77,6 +77,7 @@ pub mod media_path;
 pub mod users;
 pub mod voice;
 pub mod voice_tunnel;
+pub mod voice_zone;
 
 #[cfg(test)]
 mod grant_hook_tests;

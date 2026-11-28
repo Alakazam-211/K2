@@ -80,7 +80,7 @@ pub fn direct_note(label: Option<&str>) -> String {
     format!(
         "Direct mode makes this box's address public: its IP is in DNS ({}), in public certificate logs, and visible to \
          everyone who joins a call.",
-        voice::turn_host(label.unwrap_or("<label>"))
+        voice::turn_host_words(label.unwrap_or("<label>"))
     )
 }
 

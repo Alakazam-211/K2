@@ -12,7 +12,8 @@
 #    brand tests and its host golden (names, cert SANs and the platform
 #    zone under k5.dev; the update feeds on dl.k5.dev); k2-core's and the
 #    daemon's `brand_rule_` tests (the cert request names zone k5.dev, TURN
-#    is never asked under it, `GET /` goes to <label>.app.k5.dev), the
+#    is asked with the label and uses the host the relay returns, `GET /`
+#    goes to <label>.app.k5.dev), the
 #    daemon's sign-in redirect and App engine tests, the host goldens of
 #    k2-node and the daemon, and k5's update family (its own feed, never
 #    GitHub).

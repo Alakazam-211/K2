@@ -112,6 +112,11 @@ pub struct VoiceState {
     pub installed_at: Option<i64>,
     pub updated_at: i64,
     pub warnings: Vec<String>,
+    /// The relay's last zone refusal of a TURN DNS or certificate request
+    /// (`{code, hint, connect, at}`, [`super::voice_zone::note`]); cleared
+    /// when the relay next answers one. The preflight shows it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub turn_refusal: Option<Value>,
 }
 
 /// The TURN tier behind the front.
@@ -180,13 +185,20 @@ pub(super) fn update(env: &Env, f: impl FnOnce(&mut VoiceState)) -> VoiceState {
 
 // ── names and URLs ───────────────────────────────────────────────────────
 
-/// The TURN host for `label`: the names list's `turn` when the switch is on
-/// and the list has one, else `turn-<label>.<box zone>`
-/// (`names::label_in_box_zone`: `hosts::turn_host` byte for byte unless the
-/// held list is in our other zone, where the box's names are).
-pub fn turn_host(label: &str) -> String {
-    k2_core::tunnel::names::ensure_loaded();
-    k2_core::tunnel::names::this_turn_host(format!("turn-{}", k2_core::tunnel::names::label_in_box_zone(label)))
+/// The direct TURN host to show for `label` before the relay is asked:
+/// under our zones (the box TURN zone is one of ours), `turn-<label>.<zone>`,
+/// `hosts::turn_host` byte for byte unless the box's names are in our
+/// other zone; `None` under a partner's zone or with no zone, whose TURN
+/// names only the relay gives. For words only: every request uses the host
+/// `PUT /turn/dns` returns ([`turn_dns`]).
+pub fn turn_host(label: &str) -> Option<String> {
+    let zone = super::voice_zone::box_turn_zone()?;
+    k2_core::hosts::is_platform_zone(&zone).then(|| format!("turn-{label}.{zone}"))
+}
+
+/// [`turn_host`], or words that say the control plane names it.
+pub fn turn_host_words(label: &str) -> String {
+    turn_host(label).unwrap_or_else(|| "turn-<label>, named by the control plane".to_string())
 }
 
 /// The default `voice.public_url`: `wss://voice.` and this box's primary
@@ -304,7 +316,7 @@ pub fn preflight(env: &Env) -> Vec<Value> {
         Some(l) => c.push(check(
             "label",
             "ok",
-            format!("{}; TURN host {}", k2_core::tunnel::names::this_primary_host(&l), turn_host(&l)),
+            format!("{}; TURN host {}", k2_core::tunnel::names::this_primary_host(&l), turn_host_words(&l)),
             "",
         )),
         None => c.push(check("label", "fail", concat!("no ", login_name!(), " label"), concat!("voice needs ", login_name!(), " for the TURN host and certificate"))),
@@ -314,9 +326,9 @@ pub fn preflight(env: &Env) -> Vec<Value> {
         c.extend(super::voice_tunnel::preflight(env));
         return c;
     }
-    // Said here, not first at install: a box whose zone gets no TURN
-    // certificate (a k5.dev box) fails this row.
-    c.extend(turn_zone_check());
+    // Said here, not first at install: a box with no TURN zone fails this
+    // row; the relay's last zone refusal is a warning.
+    c.extend(super::voice_zone::check(env));
     let media_up = env.ops.unit(UNIT_MEDIA).is_active();
     let taken: Vec<String> = PORTS
         .iter()
@@ -365,56 +377,33 @@ fn store_row() -> Option<super::store::Row> {
 /// What `PUT /turn/dns/<label>` answered.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TurnDns {
+    /// The direct TURN host the relay assigned (`turn-<label>.<zone>`):
+    /// the CSR's one SAN and Sew's TURN domain.
+    pub host: String,
     pub ipv4: Option<String>,
     pub ipv6: Option<String>,
 }
 
-/// The code a TURN certificate gets when the box's zone has none: the
-/// broker issues its TURN modes (`turn`, `turn-tunnel`) under k2.dev only
-/// (k2-connect #84 answers `mode_not_in_zone` for k5.dev).
-pub const TURN_NOT_IN_ZONE: &str = "turn_not_in_zone";
+pub use super::voice_zone::TURN_NOT_IN_ZONE;
 
-/// Why no TURN certificate is asked for, or `None` when one may be: our
-/// box whose OWN platform zone (`names::box_platform_zone`: the held
-/// list's when it is one of ours, else the build's) is not k2.dev (a
-/// k5.dev box) is refused here, before any DNS, key or broker call, with
-/// the broker's own reason. A k2.dev box asks as before, in either brand (a
-/// K5 box that kept its k2.dev names gets TURN under k2.dev), and so does a
-/// brand with no platform zone (its TURN name comes from the names list).
-/// A k5.dev box waits for the broker to serve TURN under k5.dev.
+/// Why no TURN name is asked for ([`super::voice_zone::refusal`]): only a
+/// box with no TURN zone at all.
 pub fn turn_zone_refusal() -> Option<Fail> {
-    k2_core::tunnel::names::ensure_loaded();
-    turn_zone_refusal_for(k2_core::tunnel::names::box_platform_zone().as_deref())
-}
-
-/// The preflight row for [`turn_zone_refusal`]: `fail` with its code and
-/// hint when the box's zone gets no TURN certificate; none otherwise (the
-/// preflight reads as before).
-pub(super) fn turn_zone_check() -> Option<Value> {
-    turn_zone_refusal().map(|f| check("turn_zone", "fail", f.code, f.hint))
-}
-
-pub(super) fn turn_zone_refusal_for(platform: Option<&str>) -> Option<Fail> {
-    let zone = platform.filter(|z| *z != k2_core::tunnel::cert_broker::BROKER_DEFAULT_ZONE)?;
-    Some(no(
-        TURN_NOT_IN_ZONE,
-        409,
-        format!(
-            "TURN certificate: voice calls' TURN names are issued under {} only, and this server is named under {zone}",
-            k2_core::tunnel::cert_broker::BROKER_DEFAULT_ZONE
-        ),
-    ))
+    super::voice_zone::refusal()
 }
 
 pub(super) fn cp_fail(step: &str, e: &CpError) -> Fail {
+    if let Some(f) = super::voice_zone::zone_refusal(step, e) {
+        return f;
+    }
     let (code, status): (&'static str, u16) = match e.code.as_str() {
         "ip_unverified" => ("turn_ip_unverified", 409),
         "rate_limited" => ("turn_rate_limited", 429),
         "subdomain_not_owned" | "invalid_token" | "nested_label_no_cert" => ("turn_not_allowed", 403),
         "label_too_long" => ("turn_label_too_long", 409),
         "record_conflict" => ("turn_record_conflict", 409),
-        "zone_inactive" => ("turn_zone_inactive", 409),
-        // k2-connect #84: the broker's TURN modes are k2.dev's only.
+        // A request that named a zone with a TURN mode (the daemon never
+        // does: the relay picks the zone from the label).
         "mode_not_in_zone" => (TURN_NOT_IN_ZONE, 409),
         // K2 Web 11-01: broker mode `turn-tunnel` below Pro.
         "tier_required" => ("not_pro", 403),
@@ -448,12 +437,11 @@ pub fn turn_dns(env: &Env, label: &str, manual: Option<&str>) -> R<TurnDns> {
         }
     }
     let v = env.ops.cp("PUT", &format!("/turn/dns/{label}"), Some(&body)).map_err(|e| cp_fail("TURN DNS", &e))?;
-    let want = turn_host(label);
-    if v.get("host").and_then(Value::as_str) != Some(want.as_str()) {
-        return Err(no("turn_failed", 502, format!("TURN DNS answered host {:?}, expected {want}", v.get("host"))));
-    }
+    // The host is the relay's (it picks the zone from the label): used as
+    // given, checked for shape only.
+    let host = super::voice_zone::returned_direct_host(&v)?;
     let s = |k: &str| v.get(k).and_then(Value::as_str).filter(|x| public_ip_ok(x)).map(str::to_string);
-    let dns = TurnDns { ipv4: s("ipv4"), ipv6: s("ipv6") };
+    let dns = TurnDns { host, ipv4: s("ipv4"), ipv6: s("ipv6") };
     if dns.ipv4.is_none() && dns.ipv6.is_none() {
         return Err(no("turn_failed", 502, "TURN DNS answered no public IP"));
     }
@@ -473,13 +461,8 @@ pub(super) fn turn_key(env: &Env, st: &VoiceState) -> R<(rcgen::KeyPair, Option<
     Ok((k, Some(r)))
 }
 
-/// A CSR for exactly `turn-<label>.k2.dev` (the SAN, and the CN: rcgen's
-/// default CN is refused by the broker).
-pub fn turn_csr(label: &str, key: &rcgen::KeyPair) -> Result<String, String> {
-    turn_csr_for(&turn_host(label), key)
-}
-
-/// A CSR for exactly `host` (SAN and CN): `turn-<label>` (direct) or
+/// A CSR for exactly `host` (SAN and CN: rcgen's default CN is refused by
+/// the broker): the host the relay returned, `turn-<label>` (direct) or
 /// `turn.<label>` (the tunnel tier).
 pub fn turn_csr_for(host: &str, key: &rcgen::KeyPair) -> Result<String, String> {
     let host = host.to_string();
@@ -509,14 +492,10 @@ pub fn chain_matches(chain: &str, host: &str, key: &rcgen::KeyPair) -> Result<i6
     Ok(cert.validity().not_after.timestamp())
 }
 
-/// The cert K2 already holds, when it is for this host and key and
-/// outside the renewal window (an install re-run must not spend K2
-/// Connect's turn budget: 5 issuances / 24 h / label).
-fn reusable(env: &Env, label: &str, st: &VoiceState) -> Option<(String, String)> {
-    reusable_for(env, &turn_host(label), st)
-}
-
-/// [`reusable`] for any TURN host (the tunnel tier's `turn.<label>`).
+/// The cert K2 already holds, when it is for `host` (the TURN host the
+/// relay returned) and its key, and outside the renewal window (an install
+/// re-run must not spend the control plane's turn budget: 5 issuances /
+/// 24 h / label).
 pub(super) fn reusable_for(env: &Env, host: &str, st: &VoiceState) -> Option<(String, String)> {
     let chain = st.cert_pem.as_deref()?;
     if st.cert_not_after.is_none_or(|t| t - env.ops.now() < RENEW_WINDOW_SECS) {
@@ -537,19 +516,36 @@ pub(super) fn issue_direct(env: &Env, label: &str, st: &mut VoiceState) -> R<(St
 /// DNS (always: it also tells K2 the box's IP), then the cert K2 holds or a
 /// new one for the vault key. Returns (chain, key PEM, dns).
 fn issue_or_reuse(env: &Env, label: &str, st: &mut VoiceState, manual_ip: Option<&str>) -> R<(String, String, TurnDns)> {
-    if let Some((chain, key_pem)) = reusable(env, label, st) {
+    let r = (|| {
+        if let Some(f) = turn_zone_refusal() {
+            return Err(f);
+        }
         let dns = turn_dns(env, label, manual_ip)?;
-        return Ok((chain, key_pem, dns));
-    }
-    issue(env, label, st, manual_ip)
+        if let Some((chain, key_pem)) = reusable_for(env, &dns.host, st) {
+            return Ok((chain, key_pem, dns));
+        }
+        issue_after_dns(env, label, st, dns)
+    })();
+    super::voice_zone::note(env, st, r.as_ref().err());
+    r
 }
 
 /// DNS, then a cert for the vault key. Returns (chain, key PEM, dns).
 fn issue(env: &Env, label: &str, st: &mut VoiceState, manual_ip: Option<&str>) -> R<(String, String, TurnDns)> {
-    if let Some(f) = turn_zone_refusal() {
-        return Err(f);
-    }
-    let dns = turn_dns(env, label, manual_ip)?;
+    let r = (|| {
+        if let Some(f) = turn_zone_refusal() {
+            return Err(f);
+        }
+        let dns = turn_dns(env, label, manual_ip)?;
+        issue_after_dns(env, label, st, dns)
+    })();
+    super::voice_zone::note(env, st, r.as_ref().err());
+    r
+}
+
+/// A cert for the vault key, for exactly the host `PUT /turn/dns` returned
+/// (`dns.host`, the CSR's one SAN). Returns (chain, key PEM, dns).
+fn issue_after_dns(env: &Env, label: &str, st: &mut VoiceState, dns: TurnDns) -> R<(String, String, TurnDns)> {
     let (key, new_ref) = turn_key(env, st)?;
     if let Some(r) = new_ref {
         // Recorded at once: a failed issuance below must not orphan the
@@ -557,11 +553,11 @@ fn issue(env: &Env, label: &str, st: &mut VoiceState, manual_ip: Option<&str>) -
         st.turn_key_ref = Some(r);
         save(env, st);
     }
-    let csr = turn_csr(label, &key).map_err(|e| no("turn_failed", 500, format!("CSR: {e}")))?;
+    let host = dns.host.clone();
+    let csr = turn_csr_for(&host, &key).map_err(|e| no("turn_failed", 500, format!("CSR: {e}")))?;
     let body = json!({"csr": csr, "subdomain": label, "token": "", "mode": "turn"});
     let v = env.ops.cp("POST", "/cert", Some(&body)).map_err(|e| cp_fail("TURN certificate", &e))?;
     let chain = v.get("cert").and_then(Value::as_str).filter(|c| !c.trim().is_empty()).ok_or_else(|| no("turn_failed", 502, "the broker returned no certificate"))?;
-    let host = turn_host(label);
     let not_after = chain_matches(chain, &host, &key).map_err(|e| no("turn_failed", 502, e))?;
     let now = env.ops.now();
     st.cert_pem = Some(chain.to_string());
@@ -731,7 +727,7 @@ fn install_steps(env: &Env, req: &InstallRequest) -> R<Value> {
     }
 
     step(env, "install");
-    let host = turn_host(&label);
+    let host = dns.host.clone();
     // Behind the :443 front: sew-media on 127.0.0.1:5349, PROXY v2 first,
     // advertised as 443 only (Sew's passthrough default).
     let tier = if env.ops.front_serving() && env.ops.passthrough_supported() { TIER_PASSTHROUGH } else { TIER_DIRECT };

@@ -14,6 +14,14 @@
 # Test mode (K2SIGN_TEST_ROOT) is passed through so k2sign.py can REFUSE it
 # when this runs as _k2sign or root; sudo's env_reset drops it anyway.
 set -u
+# A rehearsal build (K5_REHEARSAL set, to any value, even empty) is never
+# signed. sudo's env_reset drops the variable on the production path, so
+# the release scripts refuse it before they call this (release.sh,
+# scripts/lib/sign-updater.sh); this refuses it wherever it does arrive.
+if [ -n "${K5_REHEARSAL+set}" ]; then
+    printf '\033[1;31mk2sign: refused: K5_REHEARSAL is set: a rehearsal build is not for anyone and is never signed\033[0m\n' >&2
+    exit 3
+fi
 K2SIGN_PYTHON='@PYTHON@'
 root="${K2SIGN_TEST_ROOT:-}"
 keep=()

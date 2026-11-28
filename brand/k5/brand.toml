@@ -57,17 +57,22 @@ keys = [
 # label is k2.dev or k5.dev, nothing else (the build refuses another).
 # K5's own sign-in edge: a <label>.k5.dev box signs in through
 # <label>.app.k5.dev, the relays' edge (K2 Web), never K2's app.k2.dev.
-# edge_keys: the relays' keys (kids k5-edge-app-<relay>-<YYYY-MM>), which
-# K2 Web gives at install. Until then the one entry below is a PLACEHOLDER
-# that fails closed: its "key" is the text "K5 EDGE PLACEHOLDER: NOT A
-# KEY.!" in base64, whose private half nobody has, so a K5 build accepts no
-# edge password login at all, and never K2's edge key. Replace it with the
-# relays' kids and keys before a K5 build is handed to anyone.
+# edge_keys: the two relays' keys (kids k5-edge-app-<relay>-<YYYY-MM>),
+# public halves only, from K2 Web's custody records: the primary relay
+# (k2e-02) first, then the standby (k2e-03). Each pubkey is the raw 32-byte
+# Ed25519 key in standard base64, as brand/k2's is; sha256 of the decoded
+# bytes: k2e-02 81ec6fbb5bdfa6ef7be529e0403417be32205ca0c4780165b4bc538f68548335,
+# k2e-03 e8cb95eaf96011b26da6fc89339fd857c4f819b8f678ff757deaefc73946054f.
+# Never K2's edge key. A build to ship refuses a placeholder kid here
+# (scripts/brand/check-no-placeholder-key.sh), for good.
 # nameservers stay brand/k2's (ours serve both zones).
 [zones]
 label = "k5.dev"
 app = "app.k5.dev"
-edge_keys = [{ kid = "k5-edge-app-placeholder", pubkey = "SzUgRURHRSBQTEFDRUhPTERFUjogTk9UIEEgS0VZLiE=" }]
+edge_keys = [
+    { kid = "k5-edge-app-k2e-02-2026-11", pubkey = "5OfiZMoYdtI54M38byvkGMc6wvdHsSWZNpe2bVmjwBo=" },
+    { kid = "k5-edge-app-k2e-03-2026-11", pubkey = "cbRYcMPK+FcSgk5gD7IDRe1SxCKcMPSWyyEBd/VFfzg=" },
+]
 
 # [control] is left out: brand/k2 spells our control endpoints, and an
 # our-brand file may not set them while the bash CLI keeps its own copy

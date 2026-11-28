@@ -4148,6 +4148,13 @@ def main(argv):
         say("usage: run through /usr/local/libexec/k2sign/k2sign or k2sign-admin")
         return EXIT_USAGE
     admin = argv[1] == "admin"
+    # A rehearsal build (K5_REHEARSAL set, to any value, even empty) is never
+    # signed. The wrappers start this with env -i, so it arrives only when
+    # this file runs outside them; the wrappers and the release scripts
+    # refuse it first.
+    if "K5_REHEARSAL" in os.environ:
+        sys.stderr.write("\033[1;31mk2sign: refused: K5_REHEARSAL is set: a rehearsal build is not for anyone and is never signed\033[0m\n")
+        return EXIT_REFUSED
     verbs = ADMIN_VERBS if admin else SIGNER_VERBS
     rest = argv[2:]
     try:

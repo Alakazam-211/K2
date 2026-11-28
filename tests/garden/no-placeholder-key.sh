@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 # Tests for the placeholder-key refusal: scripts/brand.sh lint --ship and
 # scripts/brand/check-no-placeholder-key.sh (the check scripts/brand/k5-build.sh
-# runs). brand/k5's edge key is a placeholder until K2 Web sends the relays'
-# keys: the plain lint passes it (a rehearsal build still lints), a build to
-# ship refuses it, K5_REHEARSAL=1 passes it with one loud line, and a made-up
-# program that carries the kid is refused. The bites: the same check with
-# its refusal taken out lets the placeholder through, so the refusal is what
-# stops it. Offline: no cargo, no network.
+# runs). The guard stays for good: it is proved on a scratch brand that
+# holds a placeholder kid (a copy of brand/xy), never on a real brand. The
+# plain lint passes it (a rehearsal build still lints), a build to ship
+# refuses it, K5_REHEARSAL=1 passes it with one loud line, and a made-up
+# program that carries a placeholder kid is refused. The bites: the same
+# check with its refusal taken out lets the placeholder through, so the
+# refusal is what stops it. The one fixture tied to a real brand: brand/k5
+# holds the two relays' keys and passes --ship. Offline: no cargo, no network.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")/../.." && pwd)"
 CHECK="$HERE/scripts/brand/check-no-placeholder-key.sh"
@@ -19,30 +21,52 @@ ok() { pass=$((pass + 1)); }
 die() { echo "FAIL: $*" >&2; exit 1; }
 run() { rc=0; out="$("$@" 2>&1)" || rc=$?; }
 
-# brand/k5 holds the placeholder today (this test fails once the real keys
-# land, on purpose: drop the placeholder rows then, keep the rest).
-grep -q 'kid = "k5-edge-app-placeholder"' "$HERE/brand/k5/brand.toml" || die "brand/k5 no longer holds the placeholder kid"; ok
-
-# The lint: plain passes, --ship refuses, naming the field and the kid.
-run bash "$HERE/scripts/brand.sh" lint "$HERE/brand/k5"
-[ "$rc" = 0 ] || die "plain lint of brand/k5: $out"; ok
-run bash "$HERE/scripts/brand.sh" lint "$HERE/brand/k5" --ship
-[ "$rc" = 1 ] && [[ "$out" == *"zones.edge_keys: placeholder: holds the placeholder kid 'k5-edge-app-placeholder'"* ]] \
-    || die "lint --ship of brand/k5 (rc $rc): $out"; ok
-for b in k2 xy; do
+# The fixture tied to a real brand: brand/k5 holds the two relays' keys
+# (11-27) and no placeholder. If a key changes, only this block changes;
+# the guard and every scratch-brand check below stay.
+grep -q 'kid = "k5-edge-app-k2e-02-2026-11"' "$HERE/brand/k5/brand.toml" \
+    && grep -q 'kid = "k5-edge-app-k2e-03-2026-11"' "$HERE/brand/k5/brand.toml" \
+    || die "brand/k5 does not hold the two relays' kids"; ok
+zones="$(sed -n '/^\[zones\]$/,/^\[control\]$\|^\[feeds\]$/p' "$HERE/brand/k5/brand.toml" | grep -v '^#')"
+[[ "$zones" != *[Pp]laceholder* ]] || die "brand/k5's [zones] names a placeholder: $zones"; ok
+for b in k2 k5 xy; do
     run bash "$HERE/scripts/brand.sh" lint "$HERE/brand/$b" --ship
     [ "$rc" = 0 ] && [[ "$out" == *"no placeholder key"* ]] || die "lint --ship of brand/$b: $out"; ok
 done
+run bash "$CHECK" "$HERE/brand/k5"
+[ "$rc" = 0 ] && [[ "$out" == *"carry no placeholder key"* ]] || die "check of brand/k5 (rc $rc): $out"; ok
+
+# The scratch brand: the distributor template's brand file with a
+# placeholder edge kid and a key of its own (no other brand holds it).
+PH="$T/ph"
+mkdir -p "$PH"
+python3 -I - "$HERE/templates/distributor/brand/brand.toml" "$PH/brand.toml" <<'PY'
+import sys
+s = open(sys.argv[1]).read()
+old = 'edge_keys = [{ kid = "globex-edge-app-test", pubkey = "z21ROO4No/gxPKKCDKfIRXVKFgAJIZ0Rk3n3609b2kI=" }]'
+assert s.count(old) == 1, "the template's edge key line moved"
+new = 'edge_keys = [{ kid = "globex-edge-app-placeholder", pubkey = "UExBQ0VIT0xERVItVEVTVC1LRVktTk9ULUEtS0VZISE=" }]'
+open(sys.argv[2], "w").write(s.replace(old, new))
+PY
+
+# The lint: plain passes, --ship refuses, naming the field and the kid.
+run bash "$HERE/scripts/brand.sh" lint "$PH"
+[ "$rc" = 0 ] || die "plain lint of the placeholder brand: $out"; ok
+run bash "$HERE/scripts/brand.sh" lint "$PH" --ship
+[ "$rc" = 1 ] && [[ "$out" == *"zones.edge_keys: placeholder: holds the placeholder kid 'globex-edge-app-placeholder'"* ]] \
+    || die "lint --ship of the placeholder brand (rc $rc): $out"; ok
 run bash "$HERE/scripts/brand.sh" lint --name q7 --ship
 [ "$rc" = 2 ] || die "--ship with --name is a usage error (rc $rc): $out"; ok
 
-# The check: brand/k5 is refused; K5_REHEARSAL=1 passes, loudly; brand/k2 passes.
-run bash "$CHECK" "$HERE/brand/k5"
-[ "$rc" = 1 ] && [[ "$out" == *"placeholder kid 'k5-edge-app-placeholder'"* ]] || die "check of brand/k5 (rc $rc): $out"; ok
-run env K5_REHEARSAL=1 bash "$CHECK" "$HERE/brand/k5"
-[ "$rc" = 0 ] && [[ "$out" == *"REHEARSAL BUILD: NOT FOR ANYONE"* ]] || die "check of brand/k5 with K5_REHEARSAL=1 (rc $rc): $out"; ok
-run env K5_REHEARSAL=yes bash "$CHECK" "$HERE/brand/k5"
+# The check: the placeholder brand is refused; K5_REHEARSAL=1 passes, loudly.
+run bash "$CHECK" "$PH"
+[ "$rc" = 1 ] && [[ "$out" == *"placeholder kid 'globex-edge-app-placeholder'"* ]] || die "check of the placeholder brand (rc $rc): $out"; ok
+run env K5_REHEARSAL=1 bash "$CHECK" "$PH"
+[ "$rc" = 0 ] && [[ "$out" == *"REHEARSAL BUILD: NOT FOR ANYONE"* ]] || die "check with K5_REHEARSAL=1 (rc $rc): $out"; ok
+run env K5_REHEARSAL=yes bash "$CHECK" "$PH"
 [ "$rc" = 1 ] || die "only K5_REHEARSAL=1 is a rehearsal (rc $rc): $out"; ok
+
+# The program scan: a program carrying a placeholder kid is refused.
 printf 'clean\0bytes\n' > "$T/clean-bin"
 printf 'x\0kid k5-edge-app-placeholder \0y\n' > "$T/k5-bin"
 printf 'x\0xy-edge-app-placeholder\0y\n' > "$T/other-bin"
@@ -75,10 +99,10 @@ old = "    if ship:\n        for field, rule, why in placeholder_findings(read_d
 assert s.count(old) == 1, "the --ship rule is not where the bite looks for it"
 open(p, "w").write(s.replace(old, "    if False:\n        for field, rule, why in placeholder_findings(read_doc(folder)):\n"))
 PY
-run bash "$BR/scripts/brand.sh" lint "$HERE/brand/k5" --ship
+run bash "$BR/scripts/brand.sh" lint "$PH" --ship
 [ "$rc" = 0 ] || die "bite: the lint without its rule still refused (rc $rc): $out"; ok
-run bash "$BR/scripts/brand/check-no-placeholder-key.sh" "$HERE/brand/k5"
-[ "$rc" = 0 ] || die "bite: the check without the lint's rule still refused brand/k5 (rc $rc): $out"; ok
+run bash "$BR/scripts/brand/check-no-placeholder-key.sh" "$PH"
+[ "$rc" = 0 ] || die "bite: the check without the lint's rule still refused the placeholder brand (rc $rc): $out"; ok
 sed 's/^        if printf .%s\\n. "\$kid" | grep -aF -q -f - "\$bin"; then$/        if false; then/' "$CHECK" > "$BR/scripts/brand/check-no-placeholder-key.sh"
 grep -q '^        if false; then$' "$BR/scripts/brand/check-no-placeholder-key.sh" || die "bite: no program scan line to take out"
 run bash "$BR/scripts/brand/check-no-placeholder-key.sh" "$HERE/brand/k2" "$T/k5-bin"

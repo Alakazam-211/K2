@@ -1,9 +1,15 @@
 #!/usr/bin/env bash
 # A build meant to ship carries no placeholder key: the brand file's edge
 # and claim keys name none (scripts/brand.sh lint --ship), and no built
-# program carries one of their kids. brand/k5's edge key is a placeholder
-# until K2 Web sends the relays' kids and keys; it fails closed (no one can
-# sign for it), and this keeps a build with it from going to anyone.
+# program carries one of their kids. brand/k5 held a placeholder edge key
+# until K2 Web sent the relays' kids and keys (11-27); it failed closed (no
+# one could sign for it), and this kept a build with it from going to anyone.
+#
+# This guard stays for good, now that brand/k5 holds the real keys: the
+# --ship refusal and the program scan are never removed, so a placeholder
+# can't come back unseen (a new brand, a key rotation, a test brand copied
+# into a real one). tests/garden/no-placeholder-key.sh proves it on a
+# scratch brand that holds one.
 #
 #   bash scripts/brand/check-no-placeholder-key.sh <brand folder> [<program>...]
 #

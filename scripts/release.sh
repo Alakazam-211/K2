@@ -215,6 +215,15 @@
 
 set -euo pipefail
 
+# A rehearsal build (scripts/brand/k5-build.sh's K5_REHEARSAL, set to any
+# value, even empty) is not for anyone: no release runs with it, not even a
+# dry one, and nothing is signed (scripts/lib/sign-updater.sh and the
+# signer refuse it too).
+if [ -n "${K5_REHEARSAL+set}" ]; then
+    echo "ERROR: K5_REHEARSAL is set (${K5_REHEARSAL:-empty}): a rehearsal build is not for anyone, and release.sh never runs with it. Unset it and run again." >&2
+    exit 1
+fi
+
 if [ "${1:-}" = "--gates-only" ]; then
     _k2_gates_dir="$(cd "$(dirname "$0")" && pwd)"
     cd "$_k2_gates_dir/.."

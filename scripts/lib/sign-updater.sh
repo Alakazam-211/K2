@@ -124,6 +124,14 @@ k2u_backend() {
 # The signer command (k2sign backend). Tests point K2SIGN_TEST_ROOT at a
 # test install; release.sh refuses that variable.
 k2u_k2sign() {
+    # A rehearsal build (K5_REHEARSAL set, to any value, even empty) is not
+    # for anyone and never reaches the signer. sudo's env_reset would drop
+    # the variable before the signer saw it, so the caller refuses here;
+    # the signer's wrappers and k2sign.py refuse it too when they see it.
+    if [ -n "${K5_REHEARSAL+set}" ]; then
+        k2u_fail "K5_REHEARSAL is set: a rehearsal build is not for anyone and is never signed. Unset it and build again without it."
+        return 1
+    fi
     if [ -n "${K2SIGN_TEST_ROOT:-}" ]; then
         "$K2SIGN_TEST_ROOT/usr/local/libexec/k2sign/k2sign" "$@"
     else

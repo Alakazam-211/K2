@@ -76,6 +76,7 @@ part_web() {
     step "release.sh compute mode (stubbed)";      bash tests/packaging/release-compute-mode.sh
     step "Linux build gate on K2 Compute (stubbed)"; bash tests/packaging/linux-gate.sh
     step "Release gates on K2 Compute (stubbed)";  bash tests/packaging/release-gates.sh
+    step "release.sh refuses K5_REHEARSAL";         bash tests/packaging/release-refuses-rehearsal.sh
     step "release.sh waits + Step 0.5 env (stubbed)"; bash tests/packaging/release-wait-and-preflight.sh
     step "macOS sidecars build once (stubbed)";    bash tests/packaging/build-once.sh
     step "Release path maps and build-path gate";  bash tests/packaging/build-paths.sh

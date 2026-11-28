@@ -21,11 +21,12 @@
 #    brand mark (scripts/brand/check-brand-mark.py), and k5's update family
 #    naming dl.k5.dev, never GitHub (scripts/brand/check-update-output.sh).
 #
-# K5_REHEARSAL=1: a rehearsal build. brand/k5's edge key is a placeholder
-# until K2 Web sends the relays' keys, and a build meant to ship refuses it
+# A build meant to ship carries no placeholder key
 # (scripts/brand/check-no-placeholder-key.sh, at the start and again before
-# any artifact is handed over); a rehearsal build passes with one loud
-# "REHEARSAL BUILD: NOT FOR ANYONE" line.
+# any artifact is handed over; it stays for good). brand/k5 holds the two
+# relays' real keys, so a plain run passes it. K5_REHEARSAL=1: a rehearsal
+# build, let through with one loud "REHEARSAL BUILD: NOT FOR ANYONE" line
+# even with a placeholder; release.sh and the signer refuse K5_REHEARSAL.
 #
 # K5_BUILD_OUT=<folder>: also copy the built programs there (the rehearsal's
 # artifacts; a compute job keeps them with --artifact). With K5_WEB=1 too

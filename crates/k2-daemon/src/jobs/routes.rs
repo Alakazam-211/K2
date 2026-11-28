@@ -479,6 +479,19 @@ pub(crate) fn job_notice(code: &str, job_name: &str, stamp: &str) -> k2_core::ov
     k2_core::overlay::SystemNotice::info(code).about(job_name, notice_actor(stamp))
 }
 
+/// A secret shared with a job (a person's share, or an agent's share of its
+/// own secret): its own code, so a client never groups it with the job's
+/// add and edit lines.
+pub(crate) fn grant_added_notice(job_name: &str, stamp: &str) -> k2_core::overlay::SystemNotice {
+    job_notice("job.grant_added", job_name, stamp)
+}
+
+/// An edit that asks for the job's secrets again: its own line and code
+/// beside the edit's `job.changed` line, never grouped. Written by K2.
+pub(crate) fn secrets_paused_notice(job_name: &str) -> k2_core::overlay::SystemNotice {
+    job_notice("job.secrets_paused", job_name, "system:jobs")
+}
+
 /// What became of a change's Thread line: `posted` (or not: no Thread),
 /// or `grouped` into the same actor's open group for this job
 /// (`note_group`). Every change keeps its own Access Audit row.
@@ -563,7 +576,7 @@ pub(crate) fn grant_note(consumer: &Consumer, secret: &str, delivery: &str, acto
     };
     let Some(path) = crate::vault::workspace_path(ws) else { return false };
     let body = format!("{PRODUCT_NAME}: secret {secret} shared with job **{}** ({delivery}) by {who}.", job.name);
-    crate::overlay_routes::post_workspace_note(&path, &body, "k2-job", job_notice("job.granted", &job.name, &actor.stamp())).is_ok()
+    crate::overlay_routes::post_workspace_note(&path, &body, "k2-job", grant_added_notice(&job.name, &actor.stamp())).is_ok()
 }
 
 /// The person's line when an edit's secrets wait for their confirm (it is
@@ -573,7 +586,7 @@ pub(crate) fn held_note(job: &Job, held: &[super::confirm_again::Held]) -> bool 
     crate::vault::auth_audit("job-grants-held", "jobs", &format!("ok {}/{} {}", crate::vault::workspace_label(&job.workspace_id), job.name, names.join(",")), "-");
     let Some(path) = crate::vault::workspace_path(&job.workspace_id) else { return false };
     let body = format!("{PRODUCT_NAME}: job **{}**: {}", job.name, super::confirm_again::sentence(&job.name, held));
-    crate::overlay_routes::post_workspace_note(&path, &body, "k2-job", job_notice("job.grants_held", &job.name, "system:jobs")).is_ok()
+    crate::overlay_routes::post_workspace_note(&path, &body, "k2-job", secrets_paused_notice(&job.name)).is_ok()
 }
 
 // ── handlers ────────────────────────────────────────────────────────

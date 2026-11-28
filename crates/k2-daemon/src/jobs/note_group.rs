@@ -134,9 +134,12 @@ pub fn summary_for(g: &Group, job: &k2_core::jobs::Job) -> bool {
     crate::overlay_routes::post_workspace_note(&path, &body, "k2-job", summary_notice(g, &job.name)).is_ok()
 }
 
-/// The summary's notice: `job.changed`, the job's name, the group's actor.
+/// The summary line's code.
+pub const SUMMARY_CODE: &str = "job.changes_summary";
+
+/// The summary's notice: [`SUMMARY_CODE`], the job's name, the group's actor.
 pub fn summary_notice(g: &Group, job_name: &str) -> k2_core::overlay::SystemNotice {
-    super::routes::job_notice("job.changed", job_name, &g.actor)
+    super::routes::job_notice(SUMMARY_CODE, job_name, &g.actor)
 }
 
 /// The summary's words.
@@ -207,10 +210,18 @@ mod tests {
         g.decide("ws-x", "j", "connect:ann", "ann", false, t(1));
         let closed = g.due(t(30));
         let n = summary_notice(&closed[0], "collect");
-        assert_eq!((n.code.as_str(), n.subject.as_deref(), n.actor.clone()), ("job.changed", Some("collect"), Some(PostAuthor::user("ann"))));
+        assert_eq!((n.code.as_str(), n.subject.as_deref(), n.actor.clone()), ("job.changes_summary", Some("collect"), Some(PostAuthor::user("ann"))));
         let v = serde_json::to_value(&n).expect("json");
         assert_eq!(v["subject"], "collect", "{v}");
         assert_eq!(v["actor"], serde_json::json!({ "kind": "user", "login": "ann" }), "shaped like doneBy: {v}");
+        // The lines that are never grouped carry their own codes.
+        let n = super::super::routes::grant_added_notice("collect", "connect:ann");
+        assert_eq!((n.code.as_str(), n.subject.as_deref(), n.actor.clone()), ("job.grant_added", Some("collect"), Some(PostAuthor::user("ann"))));
+        let n = super::super::routes::grant_added_notice("collect", "owner");
+        assert_eq!((n.code.as_str(), n.actor.clone()), ("job.grant_added", Some(PostAuthor::owner())));
+        let n = super::super::routes::secrets_paused_notice("collect");
+        assert_eq!((n.code.as_str(), n.subject.as_deref(), n.actor.clone()), ("job.secrets_paused", Some("collect"), Some(PostAuthor::system())));
+        assert_eq!(n.kind, k2_core::overlay::SystemNotice::info("x").kind, "the kind stays info");
         let plain = serde_json::to_value(k2_core::overlay::SystemNotice::info("job.added")).expect("json");
         assert!(plain.get("subject").is_none() && plain.get("actor").is_none(), "absent when not set (old readers see nothing new)");
     }

@@ -7,6 +7,7 @@ import {
   agoLabel,
   durationLabel,
   inlineSchedule,
+  whenLabel,
   jobStatus,
   limitLabel,
   outcomeWord,
@@ -181,6 +182,14 @@ describe('run words', () => {
     expect(inlineSchedule('Yearly on Jan 1, 9 AM')).toBe('yearly on Jan 1, 9 AM')
     expect(inlineSchedule('0 9-17/2 * * 1-5')).toBe('0 9-17/2 * * 1-5')
     expect(inlineSchedule('*/7 * * * *')).toBe('*/7 * * * *')
+  })
+  it('times inside a line: today bare, ahead in calendar words, an earlier day with its date', () => {
+    expect(whenLabel(Date.parse(at(15, 45)), NOW)).toBe('3:45 PM')
+    const tomorrow = new Date(2026, 10, 28, 2, 0).getTime()
+    expect(whenLabel(tomorrow, NOW)).toBe('tomorrow 2:00 AM')
+    expect(whenLabel(new Date(2026, 10, 30, 9, 0).getTime(), NOW)).toBe('Mon 9:00 AM')
+    expect(whenLabel(new Date(2026, 10, 26, 17, 59).getTime(), NOW)).toBe('Nov 26, 5:59 PM')
+    expect(whenLabel(new Date(2026, 10, 2, 14, 10).getTime(), NOW)).toBe('Nov 2, 2:10 PM')
   })
   it('a run that couldn’t start took no time', () => {
     expect(tookLabel(run({ outcome: 'spawn_failed', startedAt: at(15, 0, 0), endedAt: at(15, 0, 1) }))).toBe('–')

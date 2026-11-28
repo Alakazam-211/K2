@@ -66,9 +66,14 @@ function sameDay(a: number, b: number): boolean {
   return x.getFullYear() === y.getFullYear() && x.getMonth() === y.getMonth() && x.getDate() === y.getDate()
 }
 
-/** "3:45 PM" today, else "Tomorrow 9:00 AM" / "Mon 6:00 PM" / "Nov 2 9:40 AM". */
+/** A time inside a line ("Next …", "Skipped …", "paused … at …"): "3:45 PM"
+ *  today; ahead, "tomorrow 9:00 AM" / "Mon 6:00 PM" / "Nov 2 9:40 AM"; on
+ *  an earlier day, "Nov 26, 5:59 PM" (a weekday alone would read as the
+ *  coming one). */
 export function whenLabel(t: number, now: number): string {
-  return sameDay(t, now) ? clockLabel(t) : calendarLabel(t, now)
+  if (sameDay(t, now)) return clockLabel(t)
+  if (t < now) return dateTimeLabel(t)
+  return calendarLabel(t, now).replace(/^Tomorrow /, 'tomorrow ')
 }
 
 /** "Nov 2, 9:40 AM" (the sheet's Added by / Last changed, older runs). */

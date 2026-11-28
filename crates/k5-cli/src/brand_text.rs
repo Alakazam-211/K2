@@ -1055,10 +1055,10 @@ mod tests {
         }
         for text in [
             "mail host \u{2014} k2\n  box: K2's issuer",
-            "the k2\n\nmsg",
-            "ends with k2",
+            "a k2\n\nmsg",
+            "ends at k2",
             "k2 x\nmsg",
-            "the k2\nMsg",
+            "a k2\nMsg",
         ] {
             assert_eq!(xy(text), text, "{text:?}");
         }

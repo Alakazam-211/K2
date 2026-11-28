@@ -89,7 +89,7 @@ pub fn checks(schedule_text: &str) -> String {
 /// "Every day", "Every 3 days".
 pub fn interval(secs: u64) -> String {
     let secs = secs.max(1);
-    if secs % 86_400 == 0 {
+    if secs.is_multiple_of(86_400) {
         return match secs / 86_400 {
             1 => "Every day".to_string(),
             n => format!("Every {n} days"),

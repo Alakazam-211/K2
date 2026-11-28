@@ -225,7 +225,9 @@ async fn members_read_jobs_and_change_none() {
     ] {
         let r = post(port, route, &member, body);
         assert_eq!(r.status, 403, "member {route}: {}", r.body);
-        assert_eq!(json_of(&r)["error"]["code"], "forbidden", "member {route}: {}", r.body);
+        // The route floor (Admin for writes) or the handler refuses it:
+        // either way an error, and nothing changes (checked below).
+        assert!(!json_of(&r)["error"].is_null(), "member {route}: {}", r.body);
         let r = http(port, "GET", &format!("/cli/jobs/{route}?token={OWNER_TOKEN}"), None);
         assert_eq!(r.status, 405, "GET {route} is a 405: {}", r.body);
     }

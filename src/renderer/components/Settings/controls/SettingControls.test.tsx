@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { applyAppZoomForTest, resetAppZoomForTest, setScreenRect, setWindowSize } from '@/test-utils/app-zoom'
-import { menuLayerForTrigger, SaveError, SaveNote, SETTING_ROW_HINT, SETTING_SERVER_REASON, SettingDropdown, SettingRow, SettingsGroup, SettingsLoadState, useSaveStatus } from './SettingControls'
+import { menuLayerForTrigger, SaveError, SaveNote, SETTING_LIST_ROW_BAND, SETTING_LIST_ROW_HOVER, SETTING_ROW_HINT, SETTING_SERVER_REASON, SettingDropdown, SettingRow, SettingsGroup, SettingsLoadState, useSaveStatus } from './SettingControls'
 
 function triggerUnder(...layers: Array<{ zIndex?: string; position?: string }>): HTMLElement {
   const root = document.createElement('div')
@@ -314,5 +316,81 @@ describe('SettingsLoadState', () => {
     unmount()
     render(<SettingsGroup title="Domains" card><div>row</div></SettingsGroup>)
     expect(screen.getByText('row')).toBeTruthy()
+  })
+})
+
+// A card group rounds (Glass) or cuts (Terminal) its corners but doesn't clip
+// its rows: a row can hold an inline menu or popover that hangs past the card.
+// So in Glass the rows that reach the card's edge take its inner curve, and a
+// hovered or selected row's band follows the curve instead of painting square
+// past it. The card carries a marker so the rule reaches only Settings cards.
+describe('Card rows follow the card’s corners', () => {
+  const overrides = readFileSync(join(__dirname, '..', '..', '..', '..', '..', 'styles/glass/overrides.css'), 'utf8')
+  const rules = Array.from(
+    overrides.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^}]*)\}/g),
+    (m) => ({ selectors: m[1].split(',').map((s) => s.trim()), body: m[2] }),
+  )
+  const bodyFor = (selector: string): string =>
+    rules.filter((r) => r.selectors.includes(selector)).map((r) => r.body).join('')
+  const inner = 'calc\\(var\\(--radius-box\\) - var\\(--tile-edge-width\\)\\)'
+  const G = '[data-style="glass"] [data-settings-card]'
+  const NOT_ZEN = ':not([data-zen-root] *)'
+
+  it('a card group’s card carries the marker, with its rows straight inside', () => {
+    render(
+      <SettingsGroup title="Tokens" card testId="tokens">
+        <div data-testid="first-row">first</div>
+        <div data-testid="last-row">last</div>
+      </SettingsGroup>,
+    )
+    const card = screen.getByTestId('tokens').querySelector('[data-settings-card]') as HTMLElement
+    expect(card).toBeTruthy()
+    expect(card.getAttribute('data-material')).toBe('tile')
+    expect(screen.getByTestId('first-row').parentElement).toBe(card)
+    expect(screen.getByTestId('last-row').parentElement).toBe(card)
+  })
+
+  it('a group without a card, and a card group’s load state, carry no marker', () => {
+    const { container, unmount } = render(<SettingsGroup title="Plain"><div>row</div></SettingsGroup>)
+    expect(container.querySelector('[data-settings-card]')).toBeNull()
+    unmount()
+    const { container: c2 } = render(
+      <SettingsGroup title="Loading" card state={<SettingsLoadState kind="loading" title="Loading" />}><div>row</div></SettingsGroup>,
+    )
+    expect(c2.querySelector('[data-settings-card]')).toBeNull()
+  })
+
+  it('the band rows carry the class the rule reaches through a list', () => {
+    expect(SETTING_LIST_ROW_HOVER.split(/\s+/)).toContain('k2-row-band')
+    expect(SETTING_LIST_ROW_BAND.split(/\s+/)).toContain('k2-row-band')
+  })
+
+  it('Glass rounds the first row’s top corners to the card’s inner curve, a list’s first band row too', () => {
+    for (const sel of [
+      `${G} > :first-child${NOT_ZEN}`,
+      `${G} > :first-child > .k2-row-band:first-child${NOT_ZEN}`,
+      `${G} > :first-child > :first-child > .k2-row-band:first-child${NOT_ZEN}`,
+    ]) {
+      const body = bodyFor(sel)
+      expect(body, sel).toMatch(new RegExp(`border-top-left-radius:\\s*${inner}`))
+      expect(body, sel).toMatch(new RegExp(`border-top-right-radius:\\s*${inner}`))
+    }
+  })
+
+  it('and the last row’s bottom corners', () => {
+    for (const sel of [
+      `${G} > :last-child${NOT_ZEN}`,
+      `${G} > :last-child > .k2-row-band:last-child${NOT_ZEN}`,
+      `${G} > :last-child > :last-child > .k2-row-band:last-child${NOT_ZEN}`,
+    ]) {
+      const body = bodyFor(sel)
+      expect(body, sel).toMatch(new RegExp(`border-bottom-left-radius:\\s*${inner}`))
+      expect(body, sel).toMatch(new RegExp(`border-bottom-right-radius:\\s*${inner}`))
+    }
+  })
+
+  it('never clips the card or its rows, so a menu inside a row still hangs past', () => {
+    const bodies = rules.filter((r) => r.selectors.some((s) => s.startsWith(G))).map((r) => r.body).join('')
+    expect(bodies).not.toMatch(/overflow|clip-path|mask/)
   })
 })

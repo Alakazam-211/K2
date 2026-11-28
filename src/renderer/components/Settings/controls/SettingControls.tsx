@@ -64,11 +64,13 @@ export const SETTING_SERVER_REASON = 'type-hint text-[var(--color-text-muted)] m
  *  trigger is the row's own :hover, which also holds while a control inside
  *  the row (Remove, a menu button) is under the pointer, so band and text
  *  always change together. Put it on the row, not on its children; a selected
- *  row swaps it for its own fill. */
+ *  row swaps it for its own fill. `k2-row-band` marks it as a band row, so
+ *  in a card group a band row inside a list (a <ul> of rows) still takes the
+ *  card's rounded corner when it's first or last (styles/glass/overrides.css). */
 export const SETTING_LIST_ROW_HOVER =
-  'transition-colors hover:bg-[var(--color-row-hover)] hover:[--color-text-muted:var(--color-text-secondary)]'
+  'k2-row-band transition-colors hover:bg-[var(--color-row-hover)] hover:[--color-text-muted:var(--color-text-secondary)]'
 /** The same band at rest, for a row the keyboard has highlighted. */
-export const SETTING_LIST_ROW_BAND = 'bg-[var(--color-row-hover)] [--color-text-muted:var(--color-text-secondary)]'
+export const SETTING_LIST_ROW_BAND = 'k2-row-band bg-[var(--color-row-hover)] [--color-text-muted:var(--color-text-secondary)]'
 
 export function SettingRow({
   label,
@@ -362,7 +364,10 @@ export function SettingsGroup({
         </div>
         )}
         {state ?? (
-          <Surface chamfer material="tile" className="divide-y divide-[var(--color-border)]">
+          // Rounds or cuts its corners without clipping (a row's inline menu
+          // can hang past it). data-settings-card lets a Style that rounds
+          // tiles round the first and last rows' fills to match.
+          <Surface chamfer material="tile" data-settings-card="" className="divide-y divide-[var(--color-border)]">
             <SettingsCardContext.Provider value={true}>{children}</SettingsCardContext.Provider>
           </Surface>
         )}

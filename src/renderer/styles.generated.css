@@ -1259,6 +1259,27 @@
   box-shadow: none;
 }
 [data-style="glass"] [data-settings-card]:not([data-zen-root] *) { border-radius: var(--radius-box); }
+/* A Settings card's rows round with the card. The card doesn't clip (a row
+   can hold an inline menu or popover that hangs past it), so a hovered or
+   selected row's square band stuck out past the card's top corners on its
+   first row and its bottom ones on its last. The rows that reach the card's
+   edge take its inner curve, the radius less the rim; a band row inside a
+   list (a <ul> of rows, or a button in each <li>) takes it too. Only a band
+   row (.k2-row-band) inside a list, so a small control that happens to be a
+   row's first child keeps its own shape. Terminal's cut card clips its
+   corners already. */
+[data-style="glass"] [data-settings-card] > :first-child:not([data-zen-root] *),
+[data-style="glass"] [data-settings-card] > :first-child > .k2-row-band:first-child:not([data-zen-root] *),
+[data-style="glass"] [data-settings-card] > :first-child > :first-child > .k2-row-band:first-child:not([data-zen-root] *) {
+  border-top-left-radius: calc(var(--radius-box) - var(--tile-edge-width));
+  border-top-right-radius: calc(var(--radius-box) - var(--tile-edge-width));
+}
+[data-style="glass"] [data-settings-card] > :last-child:not([data-zen-root] *),
+[data-style="glass"] [data-settings-card] > :last-child > .k2-row-band:last-child:not([data-zen-root] *),
+[data-style="glass"] [data-settings-card] > :last-child > :last-child > .k2-row-band:last-child:not([data-zen-root] *) {
+  border-bottom-left-radius: calc(var(--radius-box) - var(--tile-edge-width));
+  border-bottom-right-radius: calc(var(--radius-box) - var(--tile-edge-width));
+}
 /* Settings → Styles: each style is a tile you press, like Usage's totals. Its
    edge sits on the heading's line (Terminal's rows run the column's width);
    the edge is the control edge (3:1 on the page), lighter on hover, and the

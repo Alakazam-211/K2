@@ -691,6 +691,13 @@ fn an_anon_key_must_carry_the_anon_role() {
         ("not an object", token(r#""anon""#)),
         ("trailing text", token(r#"{"role":"anon"} x"#)),
         ("bad base64", format!("{}.!!!!.{}", b64url(b"{}"), b64url(b"sig"))),
+        ("a duplicate role, anon first", token(r#"{"role":"anon","role":"service_role"}"#)),
+        ("a duplicate role, anon last", token(r#"{"role":"service_role","role":"anon"}"#)),
+        ("a duplicate role, both anon", token(r#"{"role":"anon","role":"anon"}"#)),
+        ("another key twice", token(r#"{"role":"anon","iat":1,"iat":2}"#)),
+        ("a key twice in a nested object", token(r#"{"role":"anon","app":{"a":1,"a":2}}"#)),
+        ("a role named with an escape", token(r#"{"role":"anon","role":"service_role"}"#)),
+        ("NaN", token(r#"{"role":"anon","x":NaN}"#)),
     ] {
         assert!(!has_anon_role(&key), "{what}: {key}");
     }
@@ -701,7 +708,18 @@ fn an_anon_key_must_carry_the_anon_role() {
     let with = |key: &str| xy_with(XY_CLAIM, &format!("{XY_CLAIM}\naccount_db_anon_key = {key:?}"));
     let b = parse(&with(&anon), Some(&base), &|_| false).expect("role anon is taken");
     assert_eq!(b.fields.account_db_anon_key.as_deref(), Some(anon.as_str()));
-    for (i, payload) in [r#"{"role":"service_role"}"#, r#"{"iat":1}"#, "role=anon"].iter().enumerate() {
+    // Escapes that read the same in every reader are taken.
+    assert!(has_anon_role(&token(r#"{"role":"anon","iss":"a\/b\n"}"#)));
+    for (i, payload) in [
+        r#"{"role":"service_role"}"#,
+        r#"{"iat":1}"#,
+        "role=anon",
+        r#"{"role":"anon","role":"service_role"}"#,
+        r#"{"role":"service_role","role":"anon"}"#,
+    ]
+    .iter()
+    .enumerate()
+    {
         refused(
             &format!("xy-anon-role-{i}"),
             &with(&token(payload)),

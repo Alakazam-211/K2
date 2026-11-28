@@ -804,13 +804,28 @@ def account_db_findings(doc, default):
 
 def has_anon_role(key):
     """Whether the JWT key's payload (its second part, base64url without
-    padding) is a JSON object whose role is the string anon."""
+    padding) is a JSON object with exactly one role, the string anon. A key
+    named twice in one object (readers differ on which wins) or a \\u escape
+    is refused, as crates/k2-brand refuses them."""
     import base64, binascii
     parts = key.split(".") if isinstance(key, str) else []
     if len(parts) != 3 or not parts[1] or "=" in parts[1]:
         return False
+
+    def no_duplicates(pairs):
+        names = [k for k, _ in pairs]
+        if len(set(names)) != len(names):
+            raise ValueError("a key named twice")
+        return dict(pairs)
+
+    def no_constant(word):
+        raise ValueError(f"{word} is not JSON")
+
     try:
-        payload = json.loads(base64.urlsafe_b64decode(parts[1] + "=" * (-len(parts[1]) % 4)).decode("utf-8"))
+        text = base64.urlsafe_b64decode(parts[1] + "=" * (-len(parts[1]) % 4)).decode("utf-8")
+        if "\\u" in text:
+            return False
+        payload = json.loads(text, object_pairs_hook=no_duplicates, parse_constant=no_constant)
     except (binascii.Error, ValueError, UnicodeDecodeError):
         return False
     return isinstance(payload, dict) and payload.get("role") == "anon"

@@ -6,16 +6,19 @@
 //! scripts/brand/lint.py checks the same, with the same words.
 //!
 //! No JSON crate: the build script has only toml, so a small strict reader
-//! here reads the payload's top-level string fields.
+//! here reads the payload's top-level string fields. It refuses any key
+//! named twice in one object (readers differ on which wins) and any `\u`
+//! escape, so what it reads is what every reader reads.
 
 use super::super::base64_decode;
 
 /// The refusal for a key whose payload does not carry the anon role.
 pub const NOT_ANON: &str = "this is not an anon key; never put a service_role key in a brand file";
 
-/// Whether the JWT `key`'s payload is a JSON object whose `role` is the
-/// string `anon`. A payload that does not decode, is not a JSON object, or
-/// has no such role: false.
+/// Whether the JWT `key`'s payload is a JSON object with exactly one `role`,
+/// the string `anon`. A payload that does not decode, is not a JSON object,
+/// has no such role, or names any key twice in one object (JSON readers
+/// differ on which duplicate wins; many take the last): false.
 pub fn has_anon_role(key: &str) -> bool {
     let Some(payload) = key.split('.').nth(1) else {
         return false;
@@ -40,11 +43,13 @@ pub fn has_anon_role(key: &str) -> bool {
     let Some(fields) = top_level_strings(&bytes) else {
         return false;
     };
-    fields.iter().any(|(k, v)| k == "role" && v.as_deref() == Some("anon"))
+    let mut roles = fields.iter().filter(|(k, _)| k == "role");
+    matches!((roles.next(), roles.next()), (Some((_, Some(v))), None) if v == "anon")
 }
 
 /// The top-level fields of a JSON object: each name, and its value when
-/// that is a string. `None` when `json` is not exactly one JSON object.
+/// that is a string. `None` when `json` is not exactly one JSON object, or
+/// an object in it names a key twice.
 fn top_level_strings(json: &[u8]) -> Option<Vec<(String, Option<String>)>> {
     let mut p = Reader { b: json, i: 0 };
     p.ws();
@@ -132,6 +137,9 @@ impl Reader<'_> {
         (self.i > start).then_some(None)
     }
 
+    /// A string, its escapes read as JSON reads them. A `\u` escape is
+    /// refused: a key's payload has no need of one, and refusing it means a
+    /// name compares here exactly as any other reader decodes it.
     fn string(&mut self) -> Option<String> {
         self.eat(b'"')?;
         let mut out = Vec::new();
@@ -143,19 +151,15 @@ impl Reader<'_> {
                 b'\\' => {
                     let e = self.peek()?;
                     self.i += 1;
-                    match e {
-                        b'"' | b'\\' | b'/' => out.push(e),
-                        b'b' | b'f' | b'n' | b'r' | b't' => out.push(b' '),
-                        b'u' => {
-                            let hex = self.b.get(self.i..self.i + 4)?;
-                            if !hex.iter().all(u8::is_ascii_hexdigit) {
-                                return None;
-                            }
-                            self.i += 4;
-                            out.push(b'?');
-                        }
+                    out.push(match e {
+                        b'"' | b'\\' | b'/' => e,
+                        b'b' => 0x08,
+                        b'f' => 0x0c,
+                        b'n' => b'\n',
+                        b'r' => b'\r',
+                        b't' => b'\t',
                         _ => return None,
-                    }
+                    });
                 }
                 0..=0x1f => return None,
                 _ => out.push(c),
@@ -163,10 +167,12 @@ impl Reader<'_> {
         }
     }
 
-    /// An object; with `keep`, its fields (name, string value).
+    /// An object; with `keep`, its fields (name, string value). `None` when
+    /// it names a key twice.
     fn object(&mut self, keep: bool) -> Option<Vec<(String, Option<String>)>> {
         self.eat(b'{')?;
         let mut fields = Vec::new();
+        let mut names: Vec<String> = Vec::new();
         self.ws();
         if self.eat(b'}').is_some() {
             return Some(fields);
@@ -174,6 +180,10 @@ impl Reader<'_> {
         loop {
             self.ws();
             let name = self.string()?;
+            if names.contains(&name) {
+                return None;
+            }
+            names.push(name.clone());
             self.ws();
             self.eat(b':')?;
             let v = self.value()?;

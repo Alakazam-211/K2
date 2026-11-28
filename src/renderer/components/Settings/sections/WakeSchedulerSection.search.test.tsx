@@ -49,8 +49,11 @@ vi.mock('@/hooks/useHeartbeatDueRefetch', () => ({ useHeartbeatDueRefetch: () =>
 import { WakeSchedulerSection } from './WakeSchedulerSection'
 import { plainText, snippetAround } from './heartbeat-search'
 
+// `scheduleText` is the daemon's words (k2_core::schedule_text), as list-all sends it.
+const WORDS: Record<string, string> = { hb1: 'Daily 2 AM', hb2: 'Daily 6:30 AM', hb3: 'Mon 9 AM', hb4: 'Sun 11 PM', hb5: 'Fri 5 PM' }
 const row = (id: string, name: string, ws: string, frequency: string, specJson: string, over: Record<string, unknown> = {}) => ({
   id,
+  scheduleText: WORDS[id],
   projectId: `p-${ws}`,
   projectName: ws,
   projectPath: `/Users/alex/Projects/${ws}`,

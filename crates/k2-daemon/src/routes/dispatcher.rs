@@ -10276,10 +10276,14 @@ async fn handle_one_request(
                 .ok()
                 .and_then(|v| v.get("id").and_then(|i| i.as_str()).map(str::to_string));
             let ip_hint = mail_ip_hint(ingress, stream);
+            let cred = crate::agent_access::presence::credential_from_tcp(p, &query, bearer_token.as_deref(), state.token.as_str());
             let result = tokio::task::spawn_blocking(move || {
                 crate::caller_workspace::with_request_principal(scoped_principal, || {
                     crate::mail::mailbox_guard::run(viewer, &p_owned, message_ref, Some(ip_hint.as_str()), || {
-                        crate::mail_routes::dispatch_post_at(&p_owned, &body_bytes, Some(daemon_port))
+                        // 0.46.20: "Let this agent send email" on is a loosening.
+                        crate::agent_access::presence::mail_config_door(&cred, &p_owned, &body_bytes, || {
+                            crate::mail_routes::dispatch_post_at(&p_owned, &body_bytes, Some(daemon_port))
+                        })
                     })
                 })
             })

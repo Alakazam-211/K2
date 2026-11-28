@@ -36228,6 +36228,20 @@ _compute_call_nf() {
     shift
     raw="$(_compute_send "$@")"
     _compute_split "$raw"
+    # 0.46.20: turning one of an agent's switches on takes you present
+    # (outside a K2 session): confirm once (Touch ID or a password) and send
+    # the same write again with that confirm.
+    if [ "$_CP_STATUS" = "403" ] && [ "${1:-}" = "POST" ] && [ "${2:-}" = "/cli/agent-access/set" ] \
+        && [[ "$_CP_BODY" == *'"agent-access-on"'* ]] && ! _compute_in_session; then
+        local sid tok
+        sid="$(printf '%s' "$_CP_BODY" | python3 -c 'import json,sys; e=(json.load(sys.stdin).get("error") or {}); print(e.get("secretId") or "" if e.get("code") == "vault_confirm_required" else "")' 2>/dev/null)"
+        if [ -n "$sid" ]; then
+            tok="$(_vault_confirm_token agent-access-on "$sid" "")" || exit 3
+            raw="$(_compute_send "$1" "$2" "$(_with_confirm_token "${3:-}" "$tok")" "${@:4}")"
+            tok=""
+            _compute_split "$raw"
+        fi
+    fi
     [ "$_CP_STATUS" = "200" ] || _compute_fail "$_CP_STATUS" "$_CP_BODY" "$not_found"
 }
 

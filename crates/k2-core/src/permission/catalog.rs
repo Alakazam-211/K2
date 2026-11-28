@@ -828,7 +828,8 @@ mod tests {
                 "apps-recording",
                 "voice-recording-start-level",
                 "voice-recording-dm",
-                "vault-owner-confirm"
+                "vault-owner-confirm",
+                "agent-access-on"
             ]
         );
         for c in ConfirmAction::ALL {

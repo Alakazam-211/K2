@@ -965,7 +965,11 @@ fn apply_on<const I: usize>(ctx: &Ctx, who: &Answerer, confirm: Option<&str>) ->
     if let Err(r) = crate::agent_access::presence::require_for_loosening(&cred, &act, proof) {
         return applied(&r, "");
     }
-    applied(&write(sw, ctx, who, true), "")
+    crate::agent_access::presence::mark_proven(&act);
+    let r = write(sw, ctx, who, true);
+    // The pass is for this write only (a writer that didn't take it).
+    let _ = crate::agent_access::presence::take_proven(&act);
+    applied(&r, "")
 }
 
 /// The gate's name for a switch's writer.

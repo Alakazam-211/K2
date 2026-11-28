@@ -42,6 +42,8 @@ pub const NOT_A_PERSON: &str = "person_required";
 /// Every route that can loosen one of an agent's switches, and how it
 /// reaches the gate. A test enumerates the switch writers and fails if one
 /// is not behind a door here.
+// Read by the door tests (the list is the reviewed record).
+#[cfg_attr(not(test), allow(dead_code))]
 pub const DOORS: &[&str] = &[
     super::SET,
     "/cli/workspace/set",
@@ -49,6 +51,7 @@ pub const DOORS: &[&str] = &[
     "/cli/remote-instruct",
     "/cli/agents-create-connections",
     "/cli/mail-manage",
+    "/cli/mail/config/set",
     // Permission cards (`permission::actions::switches`) and the signed
     // approval (`agent_access::answer`) call it in place.
 ];
@@ -184,10 +187,96 @@ pub(crate) fn take_confirm(stamp: &str, action: &str, bound: &str, token: &str) 
     }
 }
 
+thread_local! {
+    /// The one loosening a card's gate just passed on this thread, for the
+    /// in-process writer right after it (`sidecar_routes::access_entry`):
+    /// a write that never went through the gate is refused there too.
+    static PROVEN: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Let the in-process writer that follows write `act` once.
+pub(crate) fn mark_proven(act: &Loosening) {
+    let b = act.bound();
+    PROVEN.with(|p| *p.borrow_mut() = Some(b));
+}
+
+/// Take the gate's pass for `act` (once). False: the gate never passed it.
+pub(crate) fn take_proven(act: &Loosening) -> bool {
+    let b = act.bound();
+    PROVEN.with(|p| {
+        let mut p = p.borrow_mut();
+        let ok = p.as_deref() == Some(b.as_str());
+        *p = None;
+        ok
+    })
+}
+
 /// The gate. `Ok`: how the person was present (`local-auth`,
 /// `vault-password`, `login-password`, `signed-approval`).
 pub(crate) fn require_for_loosening(cred: &Credential, act: &Loosening, proof: Proof<'_>) -> Result<String, CliResponse> {
+    gate(cred, act, proof)
+}
+
+/// A card's "Always" (a standing switch after the one-off): the gate with
+/// the card's own confirm. `toggle` None: the vault send allowlist, which
+/// is changed at the desktop only. `Err`: why the switch stays off.
+pub(crate) fn always_gate(toggle: Option<&str>, workspace_id: &str, who: &Answerer, token: Option<&str>, request: &str) -> Result<(), String> {
+    let Some(toggle) = toggle else {
+        return Err("the vault send allowlist is changed at the desktop only (Settings → Vault)".into());
+    };
+    let cred = Credential::of_answerer(who, answer_phone());
+    let act = Loosening::new(workspace_id, toggle, None);
+    require_for_loosening(&cred, &act, Proof::Card { token, request }).map(|_| mark_proven(&act)).map_err(|r| {
+        serde_json::from_str::<Json>(&r.body)
+            .ok()
+            .and_then(|v| v["error"]["hint"].as_str().map(str::to_string))
+            .unwrap_or_else(|| "it needs you present".into())
+    })
+}
+
+/// An in-process write of a switch (`access_entry`): a loosening in `body`
+/// must be one the gate passed on this thread.
+pub(crate) fn writer_check(body: &Json) -> Result<(), CliResponse> {
+    if in_person_setup() {
+        return Ok(());
+    }
+    let Some(ws) = body.get("workspace").and_then(Json::as_str).and_then(crate::sidecar_routes::workspace_by_token) else {
+        return Ok(());
+    };
+    for act in set_body_loosenings(body, &ws.id)? {
+        if !take_proven(&act) {
+            return Err(confirm_required(&act));
+        }
+    }
+    Ok(())
+}
+
+thread_local! {
+    /// A person's own setup step is running on this thread (a template hire
+    /// they asked for, the server agent's starter set at setup): it grants
+    /// the switches the person picked in that step.
+    static PERSON_SETUP: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Run a person's setup step (`hire_permissions`, `first_run_grants`): the
+/// owner token or a person's own login, never a phone or a passport, and
+/// never the desktop-only set, may grant inside `f`.
+pub(crate) fn with_person_setup<T>(f: impl FnOnce() -> T) -> T {
+    let before = PERSON_SETUP.with(|c| c.replace(true));
+    let out = f();
+    PERSON_SETUP.with(|c| c.set(before));
+    out
+}
+
+fn in_person_setup() -> bool {
+    PERSON_SETUP.with(|c| c.get())
+}
+
+fn gate(cred: &Credential, act: &Loosening, proof: Proof<'_>) -> Result<String, CliResponse> {
     let from_card = matches!(proof, Proof::Card { .. });
+    if in_person_setup() && matches!(cred, Credential::OwnerToken | Credential::Login { .. }) && !super::desktop_only(&act.toggle, act.on()) {
+        return Ok("person-setup".into());
+    }
     match cred {
         Credential::Other => Err(refuse(
             403,
@@ -381,6 +470,28 @@ pub(crate) fn mail_manage_door(cred: &Credential, body: &[u8], run: impl FnOnce(
     };
     let project = v.get("project").and_then(Json::as_str);
     route_door(cred, "/cli/mail-manage", project, enable, v.get("confirmToken").and_then(Json::as_str), run)
+}
+
+/// `POST /cli/mail/config/set {workspace, agentSend, confirmToken?}`:
+/// `agentSend` other than "off" turns "Let this agent send email" on.
+/// Every other mail path, and this one without `agentSend`, runs as before.
+pub(crate) fn mail_config_door(cred: &Credential, path: &str, body: &[u8], run: impl FnOnce() -> CliResponse) -> CliResponse {
+    if path != "/cli/mail/config/set" {
+        return run();
+    }
+    let v: Json = serde_json::from_slice(body).unwrap_or(Json::Null);
+    let Some(mode) = v.get("agentSend") else { return run() };
+    match workspace_field_value("mail_agent_send", mode) {
+        Ok(Value::Off) => run(),
+        Err(r) => r,
+        Ok(Value::On) => {
+            let Some(ws) = v.get("workspace").and_then(Json::as_str).and_then(crate::sidecar_routes::workspace_by_token) else { return run() };
+            match require_for_loosening(cred, &Loosening::new(&ws.id, "mail_agent_send", None), Proof::confirm(v.get("confirmToken").and_then(Json::as_str))) {
+                Ok(_) => run(),
+                Err(r) => r,
+            }
+        }
+    }
 }
 
 thread_local! {

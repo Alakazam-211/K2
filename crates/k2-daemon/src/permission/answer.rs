@@ -658,12 +658,21 @@ fn decide_one(
                 // The one-off is done; the switch is a second write through
                 // the Settings route, as this person. Its refusal never
                 // undoes the one-off: the card says what happened.
-                let turned = if req.action == super::actions::chat_refresh::REFRESH.id {
-                    super::actions::chat_refresh::turn_on_always(&ctx, who)
+                // 0.46.20: the standing switch is a loosening: the loosening
+                // gate first (the person's confirm for this card; the vault
+                // send allowlist only at the desktop).
+                let gate_toggle = if req.action == super::actions::chat_refresh::REFRESH.id {
+                    Some("chat_refresh")
                 } else if req.action == super::actions::vault_send::ACTION {
-                    super::actions::vault_send::turn_on_always(&ctx, who)
+                    None
                 } else {
-                    crate::apps::held_cards::turn_on_always(&ctx, who)
+                    Some("app_users")
+                };
+                let turned = match crate::agent_access::presence::always_gate(gate_toggle, &ctx.workspace_id, who, token, req.display_id()) {
+                    Err(e) => Err(e),
+                    Ok(()) if req.action == super::actions::chat_refresh::REFRESH.id => super::actions::chat_refresh::turn_on_always(&ctx, who),
+                    Ok(()) if req.action == super::actions::vault_send::ACTION => super::actions::vault_send::turn_on_always(&ctx, who),
+                    Ok(()) => crate::apps::held_cards::turn_on_always(&ctx, who),
                 };
                 match turned {
                     Ok(line) => msg = format!("{msg} {line}"),

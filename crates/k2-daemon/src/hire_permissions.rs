@@ -406,7 +406,9 @@ fn cards_row(inp: &StepIn<'_>, ctx: &mut RowCtx<'_>, out: &mut StepOut) {
     };
     let r = match h {
         Hirer::Person { who, .. } => {
-            let r = crate::sidecar_routes::access_entry(who, &json!({ "toggle": "permission_cards", "workspace": t.id, "value": true }));
+            let r = crate::agent_access::presence::with_person_setup(|| {
+                crate::sidecar_routes::access_entry(who, &json!({ "toggle": "permission_cards", "workspace": t.id, "value": true }))
+            });
             if r.status.starts_with('2') {
                 Ok(())
             } else {
@@ -470,7 +472,8 @@ fn switch_row(inp: &StepIn<'_>, ctx: &RowCtx<'_>, action: &str, out: &mut StepOu
             return;
         }
         Ok(()) => match (h, t, actx.as_ref()) {
-            (Hirer::Person { who, .. }, Some(_), Some(actx)) => match (reg.apply)(actx, who, None) {
+            // The person's own hire step (agent_access::presence::with_person_setup).
+            (Hirer::Person { who, .. }, Some(_), Some(actx)) => match crate::agent_access::presence::with_person_setup(|| (reg.apply)(actx, who, None)) {
                 Applied::Done { .. } => Ok(()),
                 Applied::Refused { code, message } => Err(cant(&code, message)),
             },

@@ -366,6 +366,11 @@ fn answer_as(login: &str, w: &World, card: &str, body: Value) -> (u16, Value) {
     for (k, v) in body.as_object().expect("an answer body") {
         b[k] = v.clone();
     }
+    // 0.46.20: an Agent-tab switch card takes the person's confirm (the
+    // stand-in apply never reads it; the answer checks one came).
+    if b.get("confirmToken").is_none() && b["answer"].as_str().is_some_and(|a| a.starts_with("Allow")) {
+        b["confirmToken"] = json!("token-from-vault-confirm-finish");
+    }
     let r = crate::overlay_routes::dispatch_post_as("/cli/thread/answer", &HashMap::new(), b.to_string().as_bytes(), login);
     let status: u16 = r.status.split_whitespace().next().and_then(|s| s.parse().ok()).unwrap_or_else(|| panic!("status {}", r.status));
     (status, serde_json::from_str(&r.body).unwrap_or_else(|e| panic!("answer body ({e}): {}", r.body)))

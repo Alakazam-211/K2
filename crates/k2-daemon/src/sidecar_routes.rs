@@ -422,6 +422,11 @@ pub(crate) fn access_entry(who: &crate::permission::actions::Answerer, body: &se
         Ok(c) => c,
         Err(r) => return r,
     };
+    // 0.46.20: a loosening here is one the gate passed (a card's confirm,
+    // the signed approval), never a write on its own.
+    if let Err(r) = crate::agent_access::presence::writer_check(body) {
+        return r;
+    }
     handle("/cli/agent-access/set", caller, body.to_string().as_bytes(), &HashMap::new(), "permission-card")
 }
 

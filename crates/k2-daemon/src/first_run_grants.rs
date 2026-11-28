@@ -144,10 +144,13 @@ fn audit(by: &str, outcome: String) {
 
 /// One switch through the Settings route's entry, as the person.
 fn person_on(who: &Answerer, t: &Target, switch: &str) -> crate::cli_response::CliResponse {
-    if switch == "agents_can_create_connections" {
-        return crate::misc_routes::connections_switch_entry(who, &t.path, true);
-    }
-    crate::sidecar_routes::access_entry(who, &json!({ "toggle": switch, "workspace": t.id, "value": true }))
+    // The person's own setup step (agent_access::presence::with_person_setup).
+    crate::agent_access::presence::with_person_setup(|| {
+        if switch == "agents_can_create_connections" {
+            return crate::misc_routes::connections_switch_entry(who, &t.path, true);
+        }
+        crate::sidecar_routes::access_entry(who, &json!({ "toggle": switch, "workspace": t.id, "value": true }))
+    })
 }
 
 fn refusal_code(r: &crate::cli_response::CliResponse) -> String {

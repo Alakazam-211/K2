@@ -95729,7 +95729,10 @@ Server:
                                              transcriber, when no call is being recorded.
                                              To Sew 0.11.7 (K2 0.46.19): no new config (Sew 0.11.0's optional
                                              [voice.notify] settings keep Sew's defaults); Sew and its voice
-                                             engine upgrade together. 0.11.7 adds no migration, so from 0.11.5,
+                                             engine upgrade together. Sew's new systemd units are written just
+                                             before Sew restarts (no second restart); where the recorder is
+                                             installed, Sew's new speech model file (the same weights) goes in
+                                             first, when no call is being recorded. 0.11.7 adds no migration, so from 0.11.5,
                                              0.11.4, 0.11.3 or 0.11.1 the way back is the plain rollback. From 0.10.6 or older Sew runs
                                              0.11.0's two migrations when it starts, so the way back there is
                                              k2 hostchat rollback --accept-data-loss, never the plain one (from

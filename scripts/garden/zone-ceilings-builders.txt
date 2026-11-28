@@ -9,8 +9,10 @@
 6 crates/k2-core/src/tunnel/subdomains.rs
 6 crates/k5-cli/src/families/tunnel/status.rs
 5 crates/k5-cli/src/families/msg/remote.rs
+5 crates/k5-cli/src/transport/remote.rs
 4 crates/k2-core/src/sources/presets_cards.rs
 4 crates/k5-cli/src/families/publish/cp.rs
+4 crates/k5-cli/src/families/remote/logout.rs
 4 crates/k5-cli/src/families/tunnel.rs
 3 crates/k2-daemon/src/apps/domains.rs
 2 crates/k2-core/src/connections.rs
@@ -31,7 +33,6 @@
 2 crates/k5-cli/src/families/daemon/life.rs
 2 crates/k5-cli/src/families/fed/peers.rs
 2 crates/k5-cli/src/families/wiki/publish.rs
-2 crates/k5-cli/src/transport/remote.rs
 1 crates/k2-core/src/app_templates/mod.rs
 1 crates/k2-core/src/compute/ticket.rs
 1 crates/k2-core/src/federation/dial.rs
@@ -52,4 +53,3 @@
 1 crates/k2-daemon/src/publish_site_routes.rs
 1 crates/k2-daemon/src/sew/ops.rs
 1 crates/k2-daemon/src/tunnel_identity_routes.rs
-1 crates/k5-cli/src/families/remote/logout.rs

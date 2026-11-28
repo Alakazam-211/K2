@@ -29,7 +29,6 @@ use crate::transport::client::{Auth, Client, OwnCurl};
 use crate::transport::remote;
 use k2_client::cli_install::LEGACY_NAME;
 use k2_client::cli_name;
-#[cfg(test)]
 use k2_client::hosts::ZONE_SUFFIX;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -215,13 +214,12 @@ fn text_of(v: Option<&Value>) -> String {
 /// HOST (by its name, its bare form, or the label), or `None`.
 pub fn host_id(want: &str, homes: &[PathBuf]) -> Option<String> {
     let b = remote::bare(want);
-    let z = remote::zone_of(want);
     let want_keys = [
         want.to_string(),
         want.to_lowercase(),
         b.clone(),
-        format!("{b}{z}"),
-        format!("{b}{}", z.to_uppercase()),
+        format!("{b}{ZONE_SUFFIX}"),
+        format!("{b}{}", ZONE_SUFFIX.to_uppercase()),
     ];
     for base in homes {
         let Some(Ok(Value::Array(entries))) = load(&base.join("connect-hosts.json")) else {
@@ -259,8 +257,11 @@ pub fn forget_keys(host: &str) -> Vec<String> {
     while let Some(s) = b.strip_suffix(upper.as_str()) {
         b = s;
     }
+    // The bare key means this build's zone: forgetting a host in our other
+    // zone never takes it.
+    let bare_key = if z == ZONE_SUFFIX { b.to_string() } else { String::new() };
     let mut keys: Vec<String> = Vec::new();
-    for k in [host.to_string(), b.to_string(), format!("{b}{z}")] {
+    for k in [host.to_string(), bare_key, format!("{b}{z}")] {
         if !k.is_empty() && !keys.contains(&k) {
             keys.push(k);
         }
@@ -624,22 +625,37 @@ mod tests {
         ));
     }
 
-    /// A `*.k5.dev` (or `*.k2.dev`) host's bare-label key is forgotten with
-    /// it, in its own zone, in either of our brands; the shell's Python does
-    /// the same.
+    /// Forgetting a host takes the keys in ITS zone: the host and the label
+    /// in that zone, and the bare label only when that zone is this build's
+    /// (a bare key means this build's zone). The shell's Python does the
+    /// same.
     #[test]
-    fn brand_rule_the_forget_keys_follow_the_host_s_own_box_zone() {
+    fn brand_rule_the_forget_keys_stay_in_the_host_s_own_zone() {
         for z in k2_client::hosts::BOX_NAME_ZONE_SUFFIXES {
             let up = z.to_uppercase();
-            assert_eq!(forget_keys(&format!("box{z}")), vec![format!("box{z}"), "box".to_string()]);
-            assert_eq!(
-                forget_keys(&format!("box{up}{z}")),
-                vec![format!("box{up}{z}"), "box".to_string(), format!("box{z}")]
-            );
+            let own = *z == ZONE_SUFFIX;
+            let mut want = vec![format!("box{z}")];
+            if own {
+                want.push("box".into());
+            }
+            assert_eq!(forget_keys(&format!("box{z}")), want, "{z}");
+            let mut want = vec![format!("box{up}{z}")];
+            if own {
+                want.push("box".into());
+            }
+            want.push(format!("box{z}"));
+            assert_eq!(forget_keys(&format!("box{up}{z}")), want, "{z}");
         }
-        if k2_client::brand::IS_OURS {
-            assert_eq!(forget_keys("cyberdyne.k5.dev"), ["cyberdyne.k5.dev", "cyberdyne"]);
-            assert_eq!(forget_keys("cyberdyne.k2.dev"), ["cyberdyne.k2.dev", "cyberdyne"]);
+        match k2_client::brand::BRAND_ID {
+            "k2" => {
+                assert_eq!(forget_keys("cyberdyne.k5.dev"), ["cyberdyne.k5.dev"], "never the bare (k2.dev) key");
+                assert_eq!(forget_keys("cyberdyne.k2.dev"), ["cyberdyne.k2.dev", "cyberdyne"]);
+            }
+            "k5" => {
+                assert_eq!(forget_keys("cyberdyne.k2.dev"), ["cyberdyne.k2.dev"], "never the bare (k5.dev) key");
+                assert_eq!(forget_keys("cyberdyne.k5.dev"), ["cyberdyne.k5.dev", "cyberdyne"]);
+            }
+            _ => {}
         }
     }
 

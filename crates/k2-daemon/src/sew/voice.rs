@@ -185,6 +185,7 @@ pub(super) fn update(env: &Env, f: impl FnOnce(&mut VoiceState)) -> VoiceState {
 /// (`names::label_in_box_zone`: `hosts::turn_host` byte for byte unless the
 /// held list is in our other zone, where the box's names are).
 pub fn turn_host(label: &str) -> String {
+    k2_core::tunnel::names::ensure_loaded();
     k2_core::tunnel::names::this_turn_host(format!("turn-{}", k2_core::tunnel::names::label_in_box_zone(label)))
 }
 
@@ -382,6 +383,7 @@ pub const TURN_NOT_IN_ZONE: &str = "turn_not_in_zone";
 /// brand with no platform zone (its TURN name comes from the names list).
 /// A k5.dev box waits for the broker to serve TURN under k5.dev.
 pub fn turn_zone_refusal() -> Option<Fail> {
+    k2_core::tunnel::names::ensure_loaded();
     turn_zone_refusal_for(k2_core::tunnel::names::box_platform_zone().as_deref())
 }
 

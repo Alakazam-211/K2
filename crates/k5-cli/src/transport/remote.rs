@@ -340,16 +340,19 @@ pub fn homes(home: &Path, user_home: Option<PathBuf>) -> Vec<PathBuf> {
     homes
 }
 
-/// The zone the Python's `bare` and `host_keys` take off and put back for
-/// `h` (stripped, any case), dot included: the box zone it ends with,
-/// k2.dev or k5.dev in ours (`hosts::BOX_NAME_ZONES`), else this build's.
-/// The shell's `z = ".k5.dev" if h.endswith(".k5.dev") else ".k2.dev"`.
+/// The zone `h` (stripped, any case) is under, dot included: the box zone
+/// it ends with, k2.dev or k5.dev in ours (`hosts::BOX_NAME_ZONES`), else
+/// this build's. The shell's `z = ".k5.dev" if h.endswith(".k5.dev") else
+/// ".k2.dev"`.
 pub fn zone_of(h: &str) -> &'static str {
     k2_client::hosts::box_zone_suffix_of(py_strip(h)).unwrap_or(ZONE_SUFFIX)
 }
 
-/// The Python's `bare`: lower case, less its zone ([`zone_of`]: doubled,
-/// then once).
+/// The Python's `bare`: lower case, its zone ([`zone_of`]) once however
+/// often it is doubled, and then that zone taken off only when it is this
+/// build's. So a bare label always means this build's zone, and two hosts
+/// are the same only in the same zone: `x.k5.dev` is never `x.k2.dev`, nor
+/// `x`, in a K2 build (a saved token never crosses zones).
 pub fn bare(h: &str) -> String {
     let mut h = py_strip(h).to_lowercase();
     let z = zone_of(&h);
@@ -357,26 +360,26 @@ pub fn bare(h: &str) -> String {
     while h.ends_with(&doubled) {
         h.truncate(h.len() - z.len());
     }
-    if h.ends_with(z) {
+    if z == ZONE_SUFFIX && h.ends_with(z) {
         h.truncate(h.len() - z.len());
     }
     h
 }
 
-/// The Python's `host_keys`.
+/// The Python's `host_keys`: the host, lower, bare, and bare in this
+/// build's zone (a bare label's zone).
 pub fn host_keys(h: &str) -> Vec<String> {
     let h = py_strip(h);
     if h.is_empty() {
         return Vec::new();
     }
     let b = bare(h);
-    let z = zone_of(h);
     let mut keys = vec![
         h.to_string(),
         h.to_lowercase(),
         b.clone(),
-        format!("{b}{z}"),
-        format!("{b}{}", z.to_uppercase()),
+        format!("{b}{ZONE_SUFFIX}"),
+        format!("{b}{}", ZONE_SUFFIX.to_uppercase()),
     ];
     keys.retain(|k| !k.is_empty());
     keys
@@ -718,35 +721,74 @@ mod tests {
         }
     }
 
-    /// Each of this build's box zones (k2.dev and k5.dev in ours) comes off
-    /// a host and goes back on its bare label, as the shell's Python does;
-    /// a bare label takes this build's zone.
+    /// A host is the same as another only in the same zone: `bare` takes off
+    /// this build's zone alone (a bare label means this build's zone), and
+    /// keeps our other zone, collapsed once however often it is typed.
     #[test]
-    fn brand_rule_bare_and_host_keys_take_whichever_box_zone_the_host_is_under() {
+    fn brand_rule_bare_keeps_the_zone_unless_it_is_this_build_s() {
         for z in k2_client::hosts::BOX_NAME_ZONE_SUFFIXES {
             let up = z.to_uppercase();
             assert_eq!(zone_of(&format!(" Box{up} ")), *z);
-            assert_eq!(bare(&format!(" Box{z}{z}{z} ")), "box", "{z}");
-            assert_eq!(bare(&format!("Box{up}")), "box", "{z}");
-            assert_eq!(
-                host_keys(&format!("Box{z}")),
-                vec![format!("Box{z}"), format!("box{z}"), "box".into(), format!("box{z}"), format!("box{up}")]
-            );
+            let want = if *z == ZONE_SUFFIX { "box".to_string() } else { format!("box{z}") };
+            assert_eq!(bare(&format!(" Box{z}{z}{z} ")), want, "{z}");
+            assert_eq!(bare(&format!("Box{up}")), want, "{z}");
         }
         assert_eq!(zone_of("box"), ZONE_SUFFIX);
+        assert_eq!(host_keys("Box")[3..], [format!("box{ZONE_SUFFIX}"), format!("box{}", ZONE_SUFFIX.to_uppercase())]);
         match k2_client::brand::BRAND_ID {
             "k2" => {
-                assert_eq!(bare("box.k5.dev.k5.dev"), "box");
-                assert_eq!(host_keys("box.k5.dev")[3..], ["box.k5.dev".to_string(), "box.K5.DEV".into()]);
-                assert_eq!(host_keys("box")[3..], ["box.k2.dev".to_string(), "box.K2.DEV".into()], "as before");
+                assert_eq!(bare("box.k5.dev.k5.dev"), "box.k5.dev");
+                assert_eq!(bare("box.k2.dev"), "box", "as before");
+                assert_ne!(bare("victim.k5.dev"), bare("victim.k2.dev"));
+                assert_ne!(bare("victim.k5.dev"), bare("victim"));
             }
             "k5" => {
-                assert_eq!(bare("box.k2.dev"), "box", "a K5 CLI reads a k2.dev host too");
-                assert_eq!(host_keys("box.k2.dev")[3..], ["box.k2.dev".to_string(), "box.K2.DEV".into()]);
-                assert_eq!(host_keys("box.k5.dev")[3..], ["box.k5.dev".to_string(), "box.K5.DEV".into()]);
+                assert_eq!(bare("box.k2.dev"), "box.k2.dev", "a K5 CLI keeps a k2.dev host's zone");
+                assert_eq!(bare("box.k5.dev"), "box");
+                assert_ne!(bare("victim.k2.dev"), bare("victim.k5.dev"));
+                assert_ne!(bare("victim.k2.dev"), bare("victim"));
             }
             _ => {}
         }
+    }
+
+    /// The saved-token lookup never crosses zones: a token (or a keychain
+    /// host id) saved for `victim.<this zone>`, or under the bare label, is
+    /// never returned for `victim.<our other zone>` however it is typed;
+    /// one saved for that zone is.
+    #[test]
+    fn brand_rule_a_saved_token_never_crosses_zones() {
+        let Some(other) = k2_client::hosts::BOX_NAME_ZONE_SUFFIXES.get(1) else {
+            return; // a brand that isn't ours has one box zone
+        };
+        let own = ZONE_SUFFIX;
+        let d = scratch("cross-zone");
+        let homes = std::slice::from_ref(&d);
+        for typed in [format!("victim{other}"), format!("victim{other}{other}"), format!("VICTIM{}", other.to_uppercase())] {
+            for tokens in [format!(r#"{{"victim{own}": "T-OWN"}}"#), r#"{"victim": "T-BARE"}"#.to_string()] {
+                std::fs::write(d.join("connect-tokens.json"), &tokens).unwrap();
+                let _ = std::fs::remove_file(d.join("connect-hosts.json"));
+                assert_eq!(lookup(&typed, homes), None, "{typed} with {tokens}");
+            }
+            let _ = std::fs::remove_file(d.join("connect-tokens.json"));
+            for hosts in [
+                format!(r#"[{{"hostname": "victim{own}", "id": "HOST-OWN"}}]"#),
+                r#"[{"hostname": "", "label": "victim", "id": "HOST-LABEL"}]"#.to_string(),
+            ] {
+                std::fs::write(d.join("connect-hosts.json"), &hosts).unwrap();
+                assert_eq!(lookup(&typed, homes), None, "{typed} with {hosts}");
+            }
+        }
+        // The other zone's own token, and this zone's, still match.
+        let _ = std::fs::remove_file(d.join("connect-hosts.json"));
+        std::fs::write(d.join("connect-tokens.json"), format!(r#"{{"victim{other}": "T-OTHER"}}"#)).unwrap();
+        for typed in [format!("victim{other}"), format!("victim{other}{other}"), format!("VICTIM{}", other.to_uppercase())] {
+            assert_eq!(lookup(&typed, homes), Some(Found::Token("T-OTHER".into())), "{typed}");
+        }
+        assert_eq!(lookup(&format!("victim{own}"), homes), None, "nor the other way");
+        std::fs::write(d.join("connect-tokens.json"), r#"{"victim": "T-BARE"}"#).unwrap();
+        assert_eq!(lookup(&format!("victim{own}"), homes), Some(Found::Token("T-BARE".into())), "a bare key is this zone's");
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

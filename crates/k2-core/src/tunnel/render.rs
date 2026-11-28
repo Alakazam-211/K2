@@ -223,11 +223,14 @@ pub fn voice_proxy_name(label: &str) -> String {
 /// nested name under the box's label, so the relay serves it for Pro
 /// labels only. The switch comes from the `tunnel.json` on disk.
 pub fn voice_turn_host(label: &str) -> String {
+    super::names::ensure_loaded();
     super::names::this_turn_host(built_voice_turn_host(label))
 }
 
-/// [`voice_turn_host`] for `cfg`'s switch and held list.
+/// [`voice_turn_host`] for `cfg`'s switch and held list (loaded first: the
+/// built name follows the box's zone).
 fn voice_turn_host_for(cfg: &TunnelConfig, label: &str) -> String {
+    super::names::sync(cfg);
     super::names::turn_host_for(cfg, built_voice_turn_host(label))
 }
 

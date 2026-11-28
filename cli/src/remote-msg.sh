@@ -71,7 +71,7 @@ def bare(h):
     h = (h or "").strip().lower(); z = ".k5.dev" if h.endswith(".k5.dev") else ".k2.dev"
     while h.endswith(z + z):
         h = h[: -len(z)]
-    if h.endswith(z):
+    if z == ".k2.dev" and h.endswith(z):
         h = h[: -len(z)]
     return h
 want = bare(host)
@@ -433,7 +433,7 @@ def bare(h: str) -> str:
     h = (h or "").strip().lower(); z = ".k5.dev" if h.endswith(".k5.dev") else ".k2.dev"
     while h.endswith(z + z):
         h = h[: -len(z)]
-    if h.endswith(z):
+    if z == ".k2.dev" and h.endswith(z):
         h = h[: -len(z)]
     return h
 
@@ -442,7 +442,7 @@ def host_keys(h: str):
     if not h:
         return []
     b = bare(h)
-    keys = {h, h.lower(), b, f"{b}{(z := '.k5.dev' if h.lower().endswith('.k5.dev') else '.k2.dev')}", f"{b}{z.upper()}"}
+    keys = {h, h.lower(), b, f"{b}.k2.dev", f"{b}.K2.DEV"}
     return [k for k in keys if k]
 
 want = sys.argv[1] if len(sys.argv) > 1 else ""
@@ -549,7 +549,7 @@ def bare(h):
     h = (h or "").strip().lower(); z = ".k5.dev" if h.endswith(".k5.dev") else ".k2.dev"
     while h.endswith(z + z):
         h = h[: -len(z)]
-    if h.endswith(z):
+    if z == ".k2.dev" and h.endswith(z):
         h = h[: -len(z)]
     return h
 

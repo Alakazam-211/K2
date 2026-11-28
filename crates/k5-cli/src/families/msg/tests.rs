@@ -1102,6 +1102,106 @@ fn the_lines_name_the_brand() {
     }
 }
 
+/// Parity, on the saved-token lookup's zone rule: the shell's Python
+/// (`_remote_saved_token_for_host`, run as the shell runs it) and the Rust
+/// port give the same answer, and neither ever returns a token or keychain
+/// host id saved in one of our zones (or under the bare label, which means
+/// k2.dev) for the same label in the other. Brand k2 alone: the shell is
+/// the default brand's.
+#[cfg(unix)]
+#[test]
+fn the_shell_and_the_rust_saved_token_lookup_never_cross_zones() {
+    use crate::transport::remote::{self, Found};
+    if k2_client::brand::BRAND_ID != "k2" {
+        return;
+    }
+    let src = source("remote-msg.sh");
+    let body = src.split_once("_remote_saved_token_for_host() {\n").expect("the lookup").1;
+    let py = body
+        .split_once("<<'PY' 2>/dev/null\n")
+        .and_then(|(_, b)| b.split_once("\nPY\n"))
+        .expect("its python")
+        .0
+        .to_string();
+    let none = String::new;
+    let cases: Vec<(&str, Option<&str>, Option<&str>, String)> = vec![
+        ("victim.k5.dev", Some(r#"{"victim.k2.dev": "T-K2"}"#), None, none()),
+        ("victim.k5.dev.k5.dev", Some(r#"{"victim.k2.dev": "T-K2"}"#), None, none()),
+        ("VICTIM.K5.DEV", Some(r#"{"victim.k2.dev": "T-K2"}"#), None, none()),
+        ("victim.k5.dev", Some(r#"{"victim": "T-BARE"}"#), None, none()),
+        ("victim.k5.dev", None, Some(r#"[{"hostname": "victim.k2.dev", "id": "HOST-K2"}]"#), none()),
+        ("victim.k5.dev", None, Some(r#"[{"hostname": "", "label": "victim", "id": "HOST-L"}]"#), none()),
+        ("victim.k2.dev", Some(r#"{"victim.k5.dev": "T-K5"}"#), None, none()),
+        ("victim.k2.dev", Some(r#"{"victim.k2.dev": "T-K2"}"#), None, "TOKEN\tT-K2".into()),
+        ("victim", Some(r#"{"victim.k2.dev": "T-K2"}"#), None, "TOKEN\tT-K2".into()),
+        ("victim.k2.dev", Some(r#"{"victim": "T-BARE"}"#), None, "TOKEN\tT-BARE".into()),
+        ("victim.k5.dev.k5.dev", Some(r#"{"victim.k5.dev": "T-K5"}"#), None, "TOKEN\tT-K5".into()),
+        ("VICTIM.K5.DEV", Some(r#"{"victim.k5.dev": "T-K5"}"#), None, "TOKEN\tT-K5".into()),
+        ("victim.k5.dev", None, Some(r#"[{"hostname": "victim.k5.dev", "id": "HOST-K5"}]"#), "HOSTID\tHOST-K5".into()),
+    ];
+    let root = std::env::temp_dir().join(format!("k5-zone-parity-{}", std::process::id()));
+    for (i, (typed, tokens, hosts, want)) in cases.iter().enumerate() {
+        let k2_home = root.join(format!("{i}/k2"));
+        let home = root.join(format!("{i}/home"));
+        std::fs::create_dir_all(&k2_home).unwrap();
+        std::fs::create_dir_all(&home).unwrap();
+        if let Some(t) = tokens {
+            std::fs::write(k2_home.join("connect-tokens.json"), t).unwrap();
+        }
+        if let Some(h) = hosts {
+            std::fs::write(k2_home.join("connect-hosts.json"), h).unwrap();
+        }
+        let mut child = std::process::Command::new("python3")
+            .args(["-I", "-", typed])
+            .env_clear()
+            .env("K2_HOME", &k2_home)
+            .env("HOME", &home)
+            .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .expect("python3");
+        use std::io::Write;
+        child.stdin.take().expect("stdin").write_all(py.as_bytes()).unwrap();
+        let out = child.wait_with_output().expect("the shell's python");
+        let shell = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        let rust = match remote::lookup(typed, std::slice::from_ref(&k2_home)) {
+            Some(Found::Token(t)) => format!("TOKEN\t{t}"),
+            Some(Found::HostId(h)) => format!("HOSTID\t{h}"),
+            None => String::new(),
+        };
+        assert_eq!(&shell, want, "the shell: {typed} {tokens:?} {hosts:?}");
+        assert_eq!(&rust, want, "the Rust port: {typed} {tokens:?} {hosts:?}");
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// The peer pick is zone-aware, as the shell's Python is: `x.<our other
+/// zone>` never picks a paired `x.<this zone>` (or a bare `x`, which means
+/// this build's zone), whichever comes first; it picks its own.
+#[test]
+fn brand_rule_the_peer_pick_never_crosses_zones() {
+    use super::remote;
+    let Some(other) = k2_client::hosts::BOX_NAME_ZONE_SUFFIXES.get(1) else {
+        return; // a brand that isn't ours has one box zone
+    };
+    let own = k2_client::hosts::ZONE_SUFFIX;
+    let peers = |raw: &str, host: &str| remote::peers(raw.as_bytes(), host).expect("a line");
+    for sub in [format!("x{own}"), "x".to_string()] {
+        let list = format!(r#"{{"peers":[{{"subdomain":"{sub}","fingerprint":"fp-own"}}]}}"#);
+        let got = peers(&list, &format!("x{other}"));
+        assert!(got.starts_with("NONE\t"), "{sub}: {got}");
+    }
+    let list = format!(
+        r#"{{"peers":[{{"subdomain":"x{own}","fingerprint":"fp-own"}},{{"subdomain":"x{other}","fingerprint":"fp-other"}}]}}"#
+    );
+    assert_eq!(peers(&list, &format!("x{other}")), "OK\tfp-other\t");
+    assert_eq!(peers(&list, &format!("X{}", other.to_uppercase())), "OK\tfp-other\t");
+    assert_eq!(peers(&list, &format!("x{other}{other}")), "OK\tfp-other\t");
+    assert_eq!(peers(&list, &format!("x{own}")), "OK\tfp-own\t");
+    assert_eq!(peers(&list, "x"), "OK\tfp-own\t", "a bare label is this zone's");
+}
+
 #[test]
 fn remote_addresses_and_readers() {
     use super::remote::{self, Target};

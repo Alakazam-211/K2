@@ -247,11 +247,18 @@ pub fn split_box_label(host: &str) -> (&str, &'static str) {
 }
 
 /// The keys a Connect host's session token may be stored under, in order:
-/// the host as given, its bare label ([`split_box_label`]) and the label
-/// in the zone it was under (this build's zone for a bare label).
+/// the host as given, then, for a host in this build's zone (or a bare
+/// label), its bare label and the label in this build's zone; for a host
+/// in our other zone, only the label in that zone. A bare key means this
+/// build's zone alone, so a token never crosses zones: `x.k5.dev` never
+/// reads (or forgets) the token saved for `x` or `x.k2.dev` in a K2 build.
 pub fn token_host_keys(host: &str) -> Vec<String> {
     let (bare, z) = split_box_label(host);
-    vec![host.to_string(), bare.to_string(), format!("{bare}{z}")]
+    if z == ZONE_SUFFIX {
+        vec![host.to_string(), bare.to_string(), format!("{bare}{z}")]
+    } else {
+        vec![host.to_string(), format!("{bare}{z}")]
+    }
 }
 
 /// The nameservers that serve the brand's zones (`zones.nameservers`, two
@@ -597,10 +604,12 @@ mod tests {
             assert_eq!(split_box_label(&format!("x.{z}")), ("x", *s));
             assert_eq!(split_box_label(&format!("x{s}{s}{s}")), ("x", *s), "doubled {z}");
             assert_eq!(split_box_label(&format!("x{up}")), ("x", *s), "upper {z}");
-            assert_eq!(
-                token_host_keys(&format!("x.{z}")),
-                [format!("x.{z}"), "x".to_string(), format!("x.{z}")]
-            );
+            let keys = token_host_keys(&format!("x.{z}"));
+            if *s == ZONE_SUFFIX {
+                assert_eq!(keys, [format!("x.{z}"), "x".to_string(), format!("x.{z}")]);
+            } else {
+                assert_eq!(keys, [format!("x.{z}"), format!("x.{z}")], "{z}: never the bare (this zone's) key");
+            }
         }
         assert_eq!(split_box_label("x"), ("x", ZONE_SUFFIX));
         assert_eq!(token_host_keys("x"), ["x".to_string(), "x".into(), format!("x{ZONE_SUFFIX}")]);
@@ -611,12 +620,13 @@ mod tests {
             "k2" => {
                 assert_eq!(token_host_keys("cyberdyne.k2.dev"), ["cyberdyne.k2.dev", "cyberdyne", "cyberdyne.k2.dev"]);
                 assert_eq!(token_host_keys("cyberdyne"), ["cyberdyne", "cyberdyne", "cyberdyne.k2.dev"]);
-                assert_eq!(token_host_keys("cyberdyne.k5.dev"), ["cyberdyne.k5.dev", "cyberdyne", "cyberdyne.k5.dev"]);
+                assert_eq!(token_host_keys("cyberdyne.k5.dev"), ["cyberdyne.k5.dev", "cyberdyne.k5.dev"]);
+                assert_eq!(token_host_keys("CYBERDYNE.K5.DEV.k5.dev"), ["CYBERDYNE.K5.DEV.k5.dev", "CYBERDYNE.k5.dev"]);
             }
             "k5" => {
                 assert_eq!(token_host_keys("cyberdyne.k5.dev"), ["cyberdyne.k5.dev", "cyberdyne", "cyberdyne.k5.dev"]);
                 assert_eq!(token_host_keys("cyberdyne"), ["cyberdyne", "cyberdyne", "cyberdyne.k5.dev"]);
-                assert_eq!(token_host_keys("cyberdyne.k2.dev"), ["cyberdyne.k2.dev", "cyberdyne", "cyberdyne.k2.dev"]);
+                assert_eq!(token_host_keys("cyberdyne.k2.dev"), ["cyberdyne.k2.dev", "cyberdyne.k2.dev"]);
             }
             "xy" => {
                 assert_eq!(split_box_label("x.k2.dev"), ("x.k2.dev", ".box.desk.example.invalid"), "ours are not a partner's");

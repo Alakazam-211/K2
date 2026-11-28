@@ -931,6 +931,33 @@ mod tests {
         }
     }
 
+    /// `clone approve` of an agent's proposal takes only the token saved for
+    /// that exact host: one saved for the same label in our other zone (or
+    /// the bare label, which means this build's zone) is never sent, and the
+    /// approve stops with no_saved_token; the host's own saved token is used.
+    #[cfg(unix)]
+    #[test]
+    fn brand_rule_a_proposal_for_our_other_zone_never_takes_this_zone_s_token() {
+        let Some(other) = k2_client::hosts::BOX_NAME_ZONE_SUFFIXES.get(1) else {
+            return; // a brand that isn't ours has one box zone
+        };
+        let own = k2_client::hosts::ZONE_SUFFIX;
+        let home = std::env::temp_dir().join(format!("k5-clone-zone-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        std::fs::create_dir_all(&home).unwrap();
+        let none = crate::prompt::Secret::new(Vec::new());
+        for tokens in [format!(r#"{{"victim{own}": "T-OWN"}}"#), r#"{"victim": "T-BARE"}"#.to_string()] {
+            std::fs::write(home.join("connect-tokens.json"), &tokens).unwrap();
+            let got = clone_remote(&format!("victim{other}"), true, &none, &home);
+            assert!(matches!(got, Err(Exit::Refused)), "{tokens}: no_saved_token, never this zone's token");
+        }
+        std::fs::write(home.join("connect-tokens.json"), format!(r#"{{"victim{other}": "T-OTHER"}}"#)).unwrap();
+        let (url, tok) = clone_remote(&format!("victim{other}"), true, &none, &home).expect("its own saved token");
+        assert_eq!(url, format!("https://victim{other}"));
+        assert_eq!(tok.expose(), b"T-OTHER");
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
     /// The help this binary prints (`clone` alone or `help`) is the shell's
     /// file, and says what a clone brings.
     #[test]

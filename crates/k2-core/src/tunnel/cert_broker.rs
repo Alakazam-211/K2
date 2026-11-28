@@ -414,15 +414,20 @@ pub fn provision_via_broker(subdomain: &str) -> Result<(String, String), BrokerE
         ));
     }
 
+    let cfg = super::config::load()
+        .map_err(|e| BrokerError::Protocol(format!("load tunnel config: {e}")))?;
+    // The CSR's names and the request's zone follow the box's own zone
+    // (`names::box_platform_zone`): load the stored names list for this
+    // token first, so the first ask after a daemon start (before any relay
+    // refresh) is never under the build's zone by default.
+    super::names::sync(&cfg);
+
     let key_pair = super::tls::load_or_generate_keypair()
         .map_err(|e| BrokerError::Protocol(format!("load/generate keypair: {e}")))?;
     let key_pem = key_pair.serialize_pem();
 
     let csr_pem = super::tls::build_csr_pem(sub, &key_pair)
         .map_err(|e| BrokerError::Protocol(format!("build CSR: {e}")))?;
-
-    let cfg = super::config::load()
-        .map_err(|e| BrokerError::Protocol(format!("load tunnel config: {e}")))?;
     if let Some(e) = cfg.token_read_error.as_deref() {
         // Not an invalid token (0.45.7): the vault read failed; retry later.
         return Err(BrokerError::Protocol(format!(

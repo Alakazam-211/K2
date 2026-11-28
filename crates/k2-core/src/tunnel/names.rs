@@ -848,6 +848,20 @@ pub fn box_platform_zone() -> Option<String> {
     box_platform_zone_in(current().as_ref()).map(str::to_string)
 }
 
+/// Load the stored names list for the box's tunnel token once, when none
+/// has been loaded in this process yet (a daemon start, before the first
+/// relay refresh), so a name asked for that early (the renewer's first
+/// check, a TURN request) follows the box's own zone, never the build's by
+/// default. After the first load (or a relay refresh's) it reads nothing.
+pub fn ensure_loaded() {
+    if lock().loaded_for.is_some() {
+        return;
+    }
+    if let Ok(cfg) = super::config::load() {
+        sync(&cfg);
+    }
+}
+
 /// [`box_platform_zone`] for a given list.
 pub fn box_platform_zone_in(names: Option<&Names>) -> Option<&str> {
     match names {
@@ -1900,6 +1914,34 @@ mod tests {
             let none = parse(&wire(r#"{"names":[],"namesVersion":3,"namesStatus":"none"}"#));
             assert_eq!(apply(&none, &c), ApplyOutcome::Replaced);
             assert!(!managed_by_provider(&c), "a revoked list");
+            reset_for_test();
+        });
+    }
+
+    /// After a daemon start, before any relay refresh, the first ask (the
+    /// renewer's first check, a TURN request) reads the STORED list: the box
+    /// zone of a box that kept its names in our other zone is that zone from
+    /// the first ask, never the build's by default.
+    #[test]
+    fn brand_rule_the_stored_list_is_read_before_the_first_ask() {
+        let Some(other) = crate::hosts::PLATFORM_ZONES.get(1) else {
+            return; // a brand that isn't ours has no platform zone
+        };
+        with_temp_home(|| {
+            reset_for_test();
+            let c = cfg("k2c_first_ask");
+            crate::tunnel::config::save(&c).expect("save tunnel.json");
+            let list = parse(&wire(&ok_body(1, other, &[entry(other, &format!("zoe.{other}"))])));
+            assert_eq!(apply(&list, &c), ApplyOutcome::Replaced, "stored");
+            reset_for_test(); // a daemon start: memory empty, the store on disk
+            assert_eq!(box_platform_zone().as_deref(), crate::hosts::PLATFORM_ZONE, "memory alone: not loaded yet");
+            ensure_loaded();
+            assert_eq!(box_platform_zone().as_deref(), Some(*other), "the stored list, from the first ask");
+            assert_eq!(super::super::tls::sans_for("zoe"), [format!("zoe.{other}"), format!("*.zoe.{other}")]);
+            // Once loaded it reads nothing more: a later store change waits for
+            // the relay refresh, as before.
+            ensure_loaded();
+            assert_eq!(box_zone(), *other);
             reset_for_test();
         });
     }

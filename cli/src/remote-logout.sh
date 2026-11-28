@@ -72,13 +72,13 @@ def bare(h):
     h = (h or "").strip().lower(); z = ".k5.dev" if h.endswith(".k5.dev") else ".k2.dev"
     while h.endswith(z + z):
         h = h[: -len(z)]
-    if h.endswith(z):
+    if z == ".k2.dev" and h.endswith(z):
         h = h[: -len(z)]
     return h
 
 want = sys.argv[1]
 b = bare(want)
-want_keys = {want, want.lower(), b, b + (z := ".k5.dev" if want.strip().lower().endswith(".k5.dev") else ".k2.dev"), b + z.upper()}
+want_keys = {want, want.lower(), b, b + ".k2.dev", b + ".K2.DEV"}
 home = os.environ.get("K2_HOME") or os.path.join(os.path.expanduser("~"), ".k2")
 homes = [home]
 alt = os.path.join(os.path.expanduser("~"), ".k2so")
@@ -137,7 +137,7 @@ for base, label in homes:
         data = json.load(fh)
     if not isinstance(data, dict):
         sys.exit("%s is not a JSON object" % path)
-    keys = [k for k in dict.fromkeys([host, b, b + z]) if k and data.get(k) == tok]
+    keys = [k for k in dict.fromkeys([host, b if z == ".k2.dev" else "", b + z]) if k and data.get(k) == tok]
     if not keys:
         continue
     for k in keys:

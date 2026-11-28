@@ -867,8 +867,11 @@ mod tests {
         let old = get_run(&conn, "old").expect("get").expect("row");
         assert_eq!((old.stopped_by, old.slot_at), (None, None), "an old row has no stop or slot");
         crate::db::run_migrations(&conn).expect("a second run is a no-op");
-        let top: String = conn.query_row("SELECT name FROM _migrations ORDER BY id DESC LIMIT 1", [], |r| r.get(0)).expect("top");
-        assert_eq!(top, "0342_job_run_stop_and_slot");
+        // Recorded once (a later migration, 0343, may run after it).
+        let n: i64 = conn
+            .query_row("SELECT COUNT(*) FROM _migrations WHERE name = '0342_job_run_stop_and_slot'", [], |r| r.get(0))
+            .expect("count");
+        assert_eq!(n, 1);
     }
 
     /// `slot_at` on skipped rows, `stopped_by` on a running run only.

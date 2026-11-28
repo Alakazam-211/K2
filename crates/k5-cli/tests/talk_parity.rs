@@ -327,13 +327,18 @@ fn talk_drives_forms() {
             0,
             2,
         ),
-        plain(
-            "a write with no answer",
-            &["ws", "--answer", "1", "--session", SID],
-            vec![Reply::Close],
-            1,
-            1,
-        ),
+        // "after <n> s": bash counts whole seconds of `$SECONDS`, which
+        // may tick during the wait; the seconds may be one apart.
+        Case {
+            compare: Compare::Waited,
+            ..plain(
+                "a write with no answer",
+                &["ws", "--answer", "1", "--session", SID],
+                vec![Reply::Close],
+                1,
+                1,
+            )
+        },
     ];
     for c in &v {
         rig.check(c);

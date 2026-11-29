@@ -260,7 +260,10 @@ export function SharedWithYou(): React.JSX.Element {
             control={
               <Toggle
                 checked={settings.byAssign}
-                onChange={(on) => void act(async () => (await setShareSettings({ byAssign: on }), null))}
+                onChange={(on) => void act(async () => {
+                  await setShareSettings({ byAssign: on })
+                  return null
+                })}
                 aria-label="Share machines by offering them"
               />
             }
@@ -272,7 +275,10 @@ export function SharedWithYou(): React.JSX.Element {
             control={
               <Toggle
                 checked={settings.offersIn}
-                onChange={(on) => void act(async () => (await setShareSettings({ offersIn: on }), null))}
+                onChange={(on) => void act(async () => {
+                  await setShareSettings({ offersIn: on })
+                  return null
+                })}
                 aria-label="Let other servers offer you machines"
               />
             }
@@ -304,7 +310,10 @@ export function SharedWithYou(): React.JSX.Element {
             <Button variant="accent" onClick={() => void act(async () => (await acceptShared(o.id, choice[o.id] ?? 'none')).note)}>
               Accept
             </Button>
-            <Button variant="ghost" onClick={() => void act(async () => (await declineShared(o.id), `Declined ${o.node.name}.`))}>
+            <Button variant="ghost" onClick={() => void act(async () => {
+                  await declineShared(o.id)
+                  return `Declined ${o.node.name}.`
+                })}>
               Decline
             </Button>
           </div>
@@ -316,7 +325,10 @@ export function SharedWithYou(): React.JSX.Element {
             {s.node.name} from {s.ownerHost} · {s.state === 'joined' ? 'shared with you' : 'connecting'}
           </span>
           {s.state === 'joined' ? (
-            <Button variant="ghost" onClick={() => void act(async () => (await leaveShared(s.node.name), `Left ${s.node.name}.`))}>
+            <Button variant="ghost" onClick={() => void act(async () => {
+                await leaveShared(s.node.name)
+                return `Left ${s.node.name}.`
+              })}>
               Leave
             </Button>
           ) : null}

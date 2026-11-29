@@ -1339,7 +1339,9 @@ mod tests {
     /// `~/.k2/hooks` is read and run when it holds plain files only.
     #[test]
     fn a_fenced_view_leaves_other_sessions_secrets_out() {
-        let root = canon(&std::env::temp_dir()).join(format!("k2-secview-{}", std::process::id()));
+        // TMPDIR held steady while the views are built; the temp folder read once.
+        let _env = crate::test_env::lock();
+        let root = canon(&crate::test_env::stable_temp_dir()).join(format!("k2-secview-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let home = root.join("home");
         let k2 = home.join(".k2");
@@ -1378,17 +1380,19 @@ mod tests {
         // system rule such as /tmp or /var, it is open like the rest there.)
         let unnamed = ViewInputs { home: &home, k2_home: &k2, workspace: &ws, tmp_dir: &tmp, env: &env, own_secrets: None, launchers: &[] };
         let i = ViewInputs { home: &home, k2_home: &k2, workspace: &ws, tmp_dir: &tmp, env: &env, own_secrets: Some(&other), launchers: &[] };
-        // Compared on this test's own folders: the views also list what sits
-        // beside `root` in the shared temp folder, where other tests (other
-        // processes, under nextest) make and remove their folders between
-        // the two calls. Those entries are not this test's and are left out
-        // of the comparison; everything under `root`, and every rule
-        // outside the shared temp folder, is compared as it is.
-        let shared = canon(&std::env::temp_dir());
+        // Compared on this test's own folders: `root` sits under a system
+        // rule (/tmp, /var), so each view also lists what sits beside `root`
+        // and beside each folder above it, where other tests (in this
+        // process or others) make and remove entries between the two calls.
+        // An entry sitting directly in a folder above `root` (other than `/`)
+        // is left out, unless it is itself on the way down to `root`. All
+        // else is compared as it is: everything under `root`, the folders
+        // above it, and every rule not sitting beside them.
         let ours = |v: FenceView| -> FenceView {
             let keep = |e: &String| {
                 let p = Path::new(e);
-                !(p.starts_with(&shared) && !p.starts_with(&root) && !root.starts_with(p))
+                let beside = p.parent().is_some_and(|up| up.parent().is_some() && up != root.as_path() && root.starts_with(up));
+                !beside || root.starts_with(p)
             };
             FenceView {
                 rw: v.rw.into_iter().filter(|e| keep(e)).collect(),

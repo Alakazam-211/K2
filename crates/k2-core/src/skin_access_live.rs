@@ -274,6 +274,14 @@ mod tests {
         // read this row, on every request, so an unlink counts on the next
         // request with no walk. A pass resolve never reads it.
         ("identity_links", "a third-party token's recorded (issuer, sub) → App user, read by the doors on every request; no pass resolve reads it"),
+        // Each App's own app_metadata for a person (0.46.19), and the
+        // one-time list of people whose 0.46.18 app_metadata wasn't moved
+        // (they were in several Apps). The compat doors and the App-user
+        // view read app_user_metadata into a person's claims on every
+        // request, so a write counts on the next request with no walk; no
+        // pass resolve reads either table.
+        ("app_user_metadata", "an App's app_metadata for a person, read into the compat doors' claims on every request; no pass resolve reads it"),
+        ("app_metadata_not_moved", "the owner's one-time notice list of App and person pairs whose app_metadata wasn't moved"),
         // 0.46.9: account deletion. A request turns the person's grants off
         // and ends their sessions through the access writers; its own rows
         // only remember the request.

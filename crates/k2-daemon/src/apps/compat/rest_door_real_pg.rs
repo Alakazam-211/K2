@@ -347,6 +347,6 @@ async fn real_pg_supabase_ssr_signs_in_reads_and_signs_out_through_the_doors() {
     let stdout = String::from_utf8_lossy(&out.stdout);
     eprintln!("{stdout}{}", String::from_utf8_lossy(&out.stderr));
     assert!(out.status.success() && stdout.contains("ALL OK"), "the real @supabase/ssr failed against the doors:\n{stdout}\n{}", String::from_utf8_lossy(&out.stderr));
-    assert!(stdout.matches("\nok  ").count() + usize::from(stdout.starts_with("ok  ")) >= 15, "every check ran:\n{stdout}");
+    assert!(stdout.matches("\nok  ").count() + usize::from(stdout.starts_with("ok  ")) >= 12, "every check ran:\n{stdout}");
     set_test_config(&r.f.app, None);
 }

@@ -39,6 +39,9 @@ vi.mock('./compute-api', async (importOriginal) => {
     disableLocalNode: vi.fn(),
     setLocalRemoteAdmin: vi.fn(),
     retireComputeNode: vi.fn(),
+    // Shared with you (0.46.20): nothing offered here.
+    fetchShared: vi.fn(async () => ({ offers: [], shared: [], offersIn: true, byAssign: false })),
+    fetchShareSettings: vi.fn(async () => ({ byAssign: false, offersIn: true, seatRequestsIn: true })),
   }
 })
 

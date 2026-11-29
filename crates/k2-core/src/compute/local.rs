@@ -15,10 +15,63 @@ use std::path::{Path, PathBuf};
 use super::proto::frames::Control;
 use crate::brand::CLI_NAME;
 
-/// Node home (`K2_NODE_HOME` overrides for tests and dev).
+/// The node service's own file, as the installer writes it: the launchd
+/// plist or the systemd unit (`K2_NODE_SERVICE_FILE` overrides, tests).
+/// World-readable on both: nothing is run to find it.
+pub fn service_file() -> Option<PathBuf> {
+    if let Some(p) = std::env::var_os("K2_NODE_SERVICE_FILE").filter(|v| !v.is_empty()) {
+        return Some(PathBuf::from(p)).filter(|p| p.is_file());
+    }
+    // A dev or test layout (the folder overrides) is never the machine's.
+    if ["K2_NODE_HOME", "K2_NODE_CONFIG_DIR"].iter().any(|k| std::env::var_os(k).is_some_and(|v| !v.is_empty())) {
+        return None;
+    }
+    let candidates: &[&str] = if cfg!(target_os = "macos") {
+        &["/Library/LaunchDaemons/dev.k2.node.plist"]
+    } else {
+        &["/etc/systemd/system/k2-node.service", "/lib/systemd/system/k2-node.service", "/usr/lib/systemd/system/k2-node.service"]
+    };
+    candidates.iter().map(PathBuf::from).find(|p| p.is_file())
+}
+
+/// `--home` and `--config-dir` as the service runs the node (F6,
+/// prd-compute-share-by-assign-v1 §11.2): from a plist's `<string>`
+/// arguments or a unit's `ExecStart=` line (`--x value` or `--x=value`).
+pub fn service_dirs(text: &str) -> (Option<PathBuf>, Option<PathBuf>) {
+    let words: Vec<String> = if text.contains("<string>") {
+        text.split("<string>").skip(1).filter_map(|w| w.split("</string>").next()).map(|w| w.trim().replace("&amp;", "&")).collect()
+    } else {
+        text.lines()
+            .map(str::trim)
+            .filter_map(|l| l.strip_prefix("ExecStart="))
+            .flat_map(|l| l.split_whitespace().map(str::to_string).collect::<Vec<_>>())
+            .collect()
+    };
+    let pick = |flag: &str| -> Option<PathBuf> {
+        let eq = format!("{flag}=");
+        words.iter().enumerate().find_map(|(i, w)| {
+            if w == flag {
+                words.get(i + 1).filter(|v| v.starts_with('/')).map(PathBuf::from)
+            } else {
+                w.strip_prefix(&eq).filter(|v| v.starts_with('/')).map(PathBuf::from)
+            }
+        })
+    };
+    (pick("--home"), pick("--config-dir"))
+}
+
+fn from_service() -> (Option<PathBuf>, Option<PathBuf>) {
+    service_file().and_then(|p| std::fs::read_to_string(p).ok()).map(|t| service_dirs(&t)).unwrap_or((None, None))
+}
+
+/// Node home: `K2_NODE_HOME` (tests and dev), else what the node service
+/// runs with, else the default.
 pub fn node_home() -> PathBuf {
     if let Some(p) = std::env::var_os("K2_NODE_HOME").filter(|v| !v.is_empty()) {
         return PathBuf::from(p);
+    }
+    if let (Some(h), _) = from_service() {
+        return h;
     }
     if cfg!(target_os = "macos") {
         PathBuf::from("/var/k2node")
@@ -27,12 +80,25 @@ pub fn node_home() -> PathBuf {
     }
 }
 
-/// Node config dir (`K2_NODE_CONFIG_DIR` overrides).
+/// Node config dir: `K2_NODE_CONFIG_DIR`, else what the node service runs
+/// with, else `/etc/k2-node`.
 pub fn config_dir() -> PathBuf {
-    std::env::var_os("K2_NODE_CONFIG_DIR")
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/etc/k2-node"))
+    if let Some(p) = std::env::var_os("K2_NODE_CONFIG_DIR").filter(|v| !v.is_empty()) {
+        return PathBuf::from(p);
+    }
+    from_service().1.unwrap_or_else(|| PathBuf::from("/etc/k2-node"))
+}
+
+/// The page's one state for this computer (F6): never "not a compute
+/// node" when the service or a config folder exists.
+pub fn local_state(status: Option<&serde_json::Value>, unreadable: bool, installed: bool) -> &'static str {
+    match status {
+        Some(n) if n.get("state").and_then(|s| s.as_str()) == Some("unenrolled") => "installed_not_enrolled",
+        Some(_) => "enrolled",
+        None if unreadable => "unreadable",
+        None if installed => "installed_not_enrolled",
+        None => "not_installed",
+    }
 }
 
 fn read_toml(p: &Path) -> Option<toml::Table> {
@@ -62,9 +128,14 @@ fn write_atomic(p: &Path, body: &str) -> Result<(), String> {
 pub fn status() -> serde_json::Value {
     let home = node_home();
     let cfg = config_dir();
-    let status: Option<serde_json::Value> = std::fs::read_to_string(home.join("run/status.json"))
-        .ok()
-        .and_then(|s| serde_json::from_str(&s).ok());
+    let service = service_file();
+    let status_path = home.join("run/status.json");
+    let (status, unreadable): (Option<serde_json::Value>, bool) = match std::fs::read_to_string(&status_path) {
+        Ok(s) => (serde_json::from_str(&s).ok(), false),
+        Err(e) => (None, e.kind() == std::io::ErrorKind::PermissionDenied),
+    };
+    let installed = cfg.is_dir() || service.is_some();
+    let state = local_state(status.as_ref(), unreadable, installed);
     let control = read_toml(&cfg.join("control.toml"));
     let policy = read_toml(&cfg.join("policy.toml"));
     // The machine owner's remote-admin consent (admin.toml, root's, 0644):
@@ -72,7 +143,14 @@ pub fn status() -> serde_json::Value {
     let remote_admin = read_toml(&cfg.join("admin.toml")).and_then(|t| t.get("remote_admin").and_then(|v| v.as_str()).map(str::to_string));
     serde_json::json!({
         "remoteAdmin": remote_admin,
-        "installed": cfg.is_dir(),
+        "installed": installed,
+        "localState": state,
+        "service": service.map(|p| p.display().to_string()),
+        "unreadable": unreadable.then(|| serde_json::json!({
+            "why": format!("this user can't read {}", status_path.display()),
+            "fix": "Add yourself to the k2nodectl group, then sign out and in",
+            "command": if cfg!(target_os = "macos") { "sudo dseditgroup -o edit -a \"$USER\" -t user k2nodectl" } else { "sudo usermod -aG k2nodectl \"$USER\"" },
+        })),
         "home": home.display().to_string(),
         "configDir": cfg.display().to_string(),
         "node": status,
@@ -399,6 +477,47 @@ mod tests {
             #[cfg(windows)]
             assert!(home_check(&h).is_none());
         });
+    }
+
+    /// F6 (R-F6): the node is found where its service says, a status file
+    /// this user can't read is "unreadable" with the fix, and an installed
+    /// node is never "not a compute node".
+    #[test]
+    fn this_computer_finds_the_real_node() {
+        let plist = "<plist><dict><key>ProgramArguments</key><array>\n<string>/usr/local/bin/k2-node</string>\n<string>run</string>\n<string>--home</string>\n<string>/opt/k2n/home</string>\n<string>--config-dir</string>\n<string>/opt/k2n/etc</string>\n</array></dict></plist>";
+        assert_eq!(service_dirs(plist), (Some(PathBuf::from("/opt/k2n/home")), Some(PathBuf::from("/opt/k2n/etc"))));
+        let unit = "[Service]\nUser=k2node\nExecStart=/usr/local/bin/k2-node run --home=/srv/node --config-dir /srv/node-etc\n";
+        assert_eq!(service_dirs(unit), (Some(PathBuf::from("/srv/node")), Some(PathBuf::from("/srv/node-etc"))));
+        assert_eq!(service_dirs("ExecStart=/bin/k2-node run --home relative"), (None, None), "only absolute paths");
+        let on = serde_json::json!({"state": "online"});
+        let un = serde_json::json!({"state": "unenrolled"});
+        assert_eq!(local_state(Some(&on), false, true), "enrolled");
+        assert_eq!(local_state(Some(&un), false, true), "installed_not_enrolled");
+        assert_eq!(local_state(None, true, true), "unreadable");
+        assert_eq!(local_state(None, false, true), "installed_not_enrolled", "never not a node when it is installed");
+        assert_eq!(local_state(None, false, false), "not_installed");
+        // A node set up by hand with its own folders: the service file
+        // leads to them (no env overrides).
+        let _env = crate::test_env::lock();
+        let base = std::env::temp_dir().join(format!("k2-compute-local-svc-{}-{}", std::process::id(), super::super::now()));
+        let (home, cfg) = (base.join("nodehome"), base.join("nodeetc"));
+        std::fs::create_dir_all(home.join("run")).unwrap();
+        std::fs::create_dir_all(&cfg).unwrap();
+        std::fs::write(home.join("run/status.json"), r#"{"state":"online","name":"hand-1"}"#).unwrap();
+        let svc = base.join("k2-node.service");
+        std::fs::write(&svc, format!("ExecStart=/x/k2-node run --home {} --config-dir {}\n", home.display(), cfg.display())).unwrap();
+        {
+            let _h = crate::test_env::EnvVar::remove("K2_NODE_HOME");
+            let _c = crate::test_env::EnvVar::remove("K2_NODE_CONFIG_DIR");
+            let _s = crate::test_env::EnvVar::set("K2_NODE_SERVICE_FILE", &svc);
+            let v = status();
+            assert_eq!((v["localState"].as_str(), v["node"]["name"].as_str(), v["installed"].as_bool()), (Some("enrolled"), Some("hand-1"), Some(true)), "{v}");
+            assert_eq!(v["home"], home.display().to_string());
+            // Gone status file, service still there: installed, not "not a node".
+            std::fs::remove_file(home.join("run/status.json")).unwrap();
+            assert_eq!(status()["localState"], "installed_not_enrolled");
+        }
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]

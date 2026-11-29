@@ -27,7 +27,9 @@ import {
   ownerTargets,
   pauseServer,
   revokeServer,
+  serversCountWords,
   setServerLimits,
+  shareBlocked,
   setServerPriority,
   teamPossible,
   tierTag,
@@ -41,6 +43,7 @@ import {
 } from './compute-api'
 import { CLI_NAME } from '@/lib/brand'
 import { ZONE_SUFFIX } from '@/lib/hosts'
+import { OffersList, ShareDialog, withdrawOffer } from './ComputeShareParts'
 
 const muted = 'text-[var(--color-text-muted)]'
 const secondary = 'text-[var(--color-text-secondary)]'
@@ -183,6 +186,7 @@ function ServersPanel({ node }: { node: ComputeNode }): React.JSX.Element {
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
+  const [sharing, setSharing] = useState(false)
 
   const load = useCallback(
     async (refresh = false, keepError = false) => {
@@ -240,6 +244,9 @@ function ServersPanel({ node }: { node: ComputeNode }): React.JSX.Element {
             <Button variant="ghost" onClick={() => setAdding((v) => !v)} aria-expanded={adding}>
               Add server
             </Button>
+            <Button variant="ghost" onClick={() => setSharing((v) => !v)} aria-expanded={sharing} data-testid="compute-share-open">
+              Share with another server
+            </Button>
           </>
         ) : null}
       </div>
@@ -253,7 +260,7 @@ function ServersPanel({ node }: { node: ComputeNode }): React.JSX.Element {
           ) : null}
           {owner ? (
             <div className={`type-hint ${secondary}`} data-testid="compute-servers-header">
-              {count} of {owner.maxServers ?? '?'} servers ·{' '}
+              {serversCountWords(count, owner.cap === undefined ? owner.maxServers : owner.cap)} ·{' '}
               {team.ok ? 'takes other people’s servers' : `other people’s servers: no (${team.why})`}
             </div>
           ) : null}
@@ -265,6 +272,26 @@ function ServersPanel({ node }: { node: ComputeNode }): React.JSX.Element {
                 Waiting for your approval: {r.summary}
               </div>
             ))}
+          {sharing ? (
+            <ShareDialog
+              node={node.name}
+              blocked={shareBlocked(node, undefined, rows.filter((r) => r.state !== 'revoked').length >= 8)}
+              onDone={(filed) => {
+                setSharing(false)
+                if (filed) setNotice(`${filed.card.title} Waiting for your approval in Waiting for you.`)
+                void load(false, true)
+              }}
+            />
+          ) : null}
+          <OffersList
+            offers={owner?.offers ?? []}
+            onWithdraw={(id) =>
+              void withdrawOffer(id).then((e) => {
+                setError(e)
+                void load(false, true)
+              })
+            }
+          />
           {adding ? (
             <AddServerForm
               team={team}

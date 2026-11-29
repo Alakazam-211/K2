@@ -771,7 +771,8 @@ fn approve(who: &Who, body: &[u8]) -> R<Value> {
     if req.kind == admin::KIND_SHARE {
         let owner_sign = |m: &[u8]| -> Result<[u8; 64], String> { approval_sign(&vault, m) };
         let out = crate::compute_share::approve_share(&req, &who.label(), &via, &owner_sign)?;
-        return Ok(json!({"ok": true, "share": out, "sent": false, "note": out["note"].clone()}));
+        let after = admin::request_by_id(&k2_core::db::shared().lock(), &req.id).unwrap_or(req);
+        return Ok(json!({"ok": true, "request": request_json(&after, None), "share": out, "sent": false, "note": out["note"].clone()}));
     }
     let node = {
         let db = k2_core::db::shared();

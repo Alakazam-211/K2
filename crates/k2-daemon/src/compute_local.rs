@@ -444,9 +444,34 @@ fn approved_packages() -> serde_json::Value {
     })
 }
 
+/// F6 (prd-compute-share-by-assign-v1 §11.2): an enrolled node here is
+/// `enrolled_here` (with its name in this server's Machines list) or
+/// `enrolled_elsewhere` (with the server it belongs to), by its key.
+pub fn refined(mut v: serde_json::Value) -> serde_json::Value {
+    if v["localState"] != "enrolled" {
+        return v;
+    }
+    let fp = v["node"]["node_fp"].as_str().unwrap_or("").to_string();
+    let here = (!fp.is_empty()).then(|| k2_core::compute::store::live_node_by_fp(&k2_core::db::shared().lock(), &fp)).flatten();
+    match here {
+        Some(n) => {
+            v["localState"] = "enrolled_here".into();
+            v["enrolledName"] = n.name.into();
+        }
+        None => {
+            let mine = k2_core::compute::controller_key().map(|k| k.fingerprint()).unwrap_or_default();
+            if v["node"]["controller_fp"].as_str().is_some_and(|c| !c.is_empty() && c != mine) {
+                v["localState"] = "enrolled_elsewhere".into();
+                v["enrolledWith"] = v["node"]["controller"].clone();
+            }
+        }
+    }
+    v
+}
+
 /// `local/status` plus what the enable sheet needs.
 pub fn status() -> serde_json::Value {
-    let mut v = local::status();
+    let mut v = refined(local::status());
     let found = find_binary();
     let (_, home) = current_user();
     v["binary"] = match &found {

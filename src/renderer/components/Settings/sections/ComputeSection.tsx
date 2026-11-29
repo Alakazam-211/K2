@@ -60,6 +60,7 @@ import {
   fetchLocalStatus,
   formatCores,
   isComputeDisabled,
+  localIsOn,
   mintEnrollCode,
   nodeDot,
   pauseComputeNode,
@@ -93,6 +94,7 @@ import { listAccountServers, requestEnrollTicket } from '../lib/compute-account'
 import { MachinesPart } from './ComputeAccessParts'
 import { ApprovalsPanel, NodeAdminPanel } from './ComputeAdminParts'
 import { NodeSharingPanel } from './ComputeServersParts'
+import { SharedWithYou } from './ComputeShareParts'
 import { LocalPackagesSummary, NodePackagesSummary, PackageRequestsPanel } from './ComputePackagesParts'
 import { findLocalNode, onComputeSync } from './compute-packages-api'
 import { touchIdOrPassword } from '@/lib/desktop-words'
@@ -397,6 +399,7 @@ export function ComputeSection(): React.JSX.Element {
             )}
 
             {nodesList ? <AddNodeForm list={nodesList} onChanged={refresh} onManage={() => setTab('nodes')} /> : null}
+            {nodesList && !disabled ? <SharedWithYou /> : null}
           </>
         ) : null}
 
@@ -1320,7 +1323,7 @@ function ThisComputerPart({
   }, [earlier])
   // On = enrolled (or enrolling). An installed but unenrolled node service
   // (the one-click path installs first) still needs the sheet.
-  const isOn = !!status && (status.node ? status.node.state !== 'unenrolled' : status.installed)
+  const isOn = localIsOn(status)
 
   // Once the node is installed (and no pairing is mid-way) the sheet's job
   // is done, and so is the admin command it asked for.
@@ -1389,6 +1392,17 @@ function ThisComputerPart({
         ) : null}
 
         {enableResult ? <EnableResultBox result={enableResult} /> : null}
+        {status?.unreadable ? (
+          <p className={SETTING_ROW_HINT} data-testid="compute-local-unreadable">
+            This computer is a compute node, but {PRODUCT_NAME} can’t read its status: {status.unreadable.why}. {status.unreadable.fix}:{' '}
+            <code>{status.unreadable.command}</code>
+          </p>
+        ) : null}
+        {status?.localState === 'enrolled_elsewhere' && status.enrolledWith ? (
+          <p className={SETTING_ROW_HINT} data-testid="compute-local-elsewhere">
+            This computer is a compute node of {status.enrolledWith}.
+          </p>
+        ) : null}
         {status ? <EnrollProgress status={status} /> : null}
 
         {status && isOn && !flowActive ? (

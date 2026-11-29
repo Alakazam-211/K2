@@ -4366,7 +4366,7 @@ fn local_status(who: &Who) -> R<serde_json::Value> {
     // Passports (agents) see the node's state, not the machine owner's
     // binary paths, home check or install route.
     if who.passport().is_some() {
-        return Ok(compute::local::status());
+        return Ok(crate::compute_local::refined(compute::local::status()));
     }
     Ok(crate::compute_local::status())
 }

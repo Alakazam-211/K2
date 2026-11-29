@@ -17,6 +17,7 @@ import { daemonCliGet, daemonCliPost } from '@/lib/daemon-cli'
 import { DaemonHttpError } from '@/lib/daemon-http-error'
 import { primaryScope, scopeForHost, type ServerScope } from '@/kessel/server-scope'
 import type { AdminRequest } from './compute-admin-api'
+import { PRODUCT_NAME } from '@/lib/brand'
 
 // ── Types (camelCase from the daemon unless noted) ──────────────────────
 
@@ -213,6 +214,20 @@ export interface NodeServersOwner {
   note: string | null
   /** The caller may revoke and change the owner (the server's owner in person). */
   ownerActs?: boolean
+  /** 0.46.20: the owner's cap on servers (null/absent = no cap). */
+  cap?: number | null
+  /** 0.46.20: open (and failed) offers of this node to other servers. */
+  offers?: ShareOfferBrief[]
+}
+
+/** An offer as the Servers list shows it (0.46.20). */
+export interface ShareOfferBrief {
+  id: string
+  host: string
+  state: string
+  trust: 'own' | 'team'
+  createdAt: number
+  error?: string | null
 }
 
 export interface NodeServersTenant {
@@ -434,6 +449,35 @@ export interface LocalStatus {
   /** Present when K2 can't update this node (level off or unset): the one
    *  command that turns it on at the machine. */
   remoteAdminCommand?: string
+  /** 0.46.20 (F6): the one state the page decides from, found the way the
+   *  system runs the node (its service), never "not a compute node" while
+   *  the service or a config folder exists. Absent from older daemons. */
+  localState?: LocalState
+  /** Enrolled here: its name in this server's Machines list. */
+  enrolledName?: string
+  /** Enrolled with another server: that server. */
+  enrolledWith?: string | null
+  /** The status file this user can't read: why, and the fix. */
+  unreadable?: { why: string; fix: string; command: string } | null
+}
+
+export type LocalState =
+  | 'not_installed'
+  | 'installed_not_enrolled'
+  | 'enrolled'
+  | 'enrolled_here'
+  | 'enrolled_elsewhere'
+  | 'unreadable'
+
+/** Is this computer a compute node the page should show as on? From the
+ *  daemon's `localState` when it sends one (0.46.20), else the old rule. */
+export function localIsOn(status: LocalStatus | null | undefined): boolean {
+  if (!status) return false
+  if (status.localState === 'not_installed') return false
+  // Installed and readable, or installed and this user can't read it: a
+  // node either way (the unreadable case shows its fix).
+  if (status.localState === 'unreadable') return true
+  return status.node ? status.node.state !== 'unenrolled' : status.installed
 }
 
 /** `k2-node admin level`: off = K2 can't update the node; policy = K2 keeps
@@ -753,6 +797,111 @@ export function teamPossible(node: Pick<ComputeNode, 'os' | 'offer'>): { ok: boo
   if (features.includes('tenant-wall')) return { ok: true, why: null }
   const mac = node.os === 'macos' || node.os === 'darwin'
   return { ok: false, why: mac ? 'a Mac without per-tenant users yet: your own servers only' : 'its tenant wall isn’t on: your own servers only' }
+}
+
+// ── Share a node by offering it (0.46.20, prd-compute-share-by-assign-v1) ──
+
+/** The share dialog's sizes (§5.4). Custom sends nothing but its own fields. */
+export const SHARE_PRESETS: Record<'small' | 'medium', Partial<ShareLimitsJson>> = {
+  small: { max_running: 1, max_cpus: 4, max_mem_gb: 8, disk_gb: 40 },
+  medium: { max_running: 2, max_cpus: 8, max_mem_gb: 16, disk_gb: 80 },
+}
+
+export interface ShareBody {
+  node: string
+  /** A paired server's host. */
+  with: string
+  own: boolean
+  /** 0 = no end date; omit for the default (7 days, or none for your own). */
+  forSecs?: number
+  set?: Partial<ShareLimitsJson>
+  reason?: string
+}
+
+export interface ShareFiled {
+  held: boolean
+  offer: { id: string; state: string }
+  request: AdminRequest
+  card: { title: string; body: string }
+}
+
+/** File an offer: held for the owner's approval (Touch ID / vault password). */
+export async function shareNode(body: ShareBody): Promise<ShareFiled> {
+  return daemonCliPost(primaryScope(), 'compute/nodes/share', body)
+}
+
+export async function withdrawShare(offer: string): Promise<{ ok: boolean }> {
+  return daemonCliPost(primaryScope(), 'compute/nodes/share/withdraw', { offer })
+}
+
+/** The owner's cap on servers: 1–8, or null for none. */
+export async function setServersMax(node: string, max: number | null): Promise<ServersChangeResult> {
+  return daemonCliPost(primaryScope(), 'compute/nodes/servers/max', { node, max })
+}
+
+/** An offer made to this server, or a node shared with it (fields only). */
+export interface SharedRow {
+  id: string
+  ownerHost: string
+  node: { name: string; os: string; arch: string; cpus: number; memGb: number }
+  state: string
+  workspaces?: string | null
+  nodeId?: string | null
+  card: { title: string; body: string }
+}
+
+export interface SharedList {
+  offers: SharedRow[]
+  shared: SharedRow[]
+  offersIn: boolean
+  byAssign: boolean
+}
+
+export async function fetchShared(): Promise<SharedList> {
+  return daemonCliGet<SharedList>(primaryScope(), 'compute/shared')
+}
+
+export async function acceptShared(offer: string, workspaces: 'this' | 'all' | 'none', workspace?: string): Promise<{ note: string }> {
+  return daemonCliPost(primaryScope(), 'compute/shared/accept', workspace ? { offer, workspaces, workspace } : { offer, workspaces })
+}
+
+export async function declineShared(offer: string): Promise<{ ok: boolean }> {
+  return daemonCliPost(primaryScope(), 'compute/shared/decline', { offer })
+}
+
+export async function leaveShared(node: string): Promise<{ ok: boolean; ownerTold: boolean }> {
+  return daemonCliPost(primaryScope(), 'compute/shared/leave', { node })
+}
+
+export interface ShareSettings {
+  byAssign: boolean
+  offersIn: boolean
+  seatRequestsIn: boolean
+}
+
+export async function fetchShareSettings(): Promise<ShareSettings> {
+  return daemonCliGet<ShareSettings>(primaryScope(), 'compute/share/settings')
+}
+
+export async function setShareSettings(body: Partial<ShareSettings>): Promise<ShareSettings> {
+  return daemonCliPost(primaryScope(), 'compute/share/settings/set', body)
+}
+
+/** Why the share button is greyed out on this node, or null (§5.4). From
+ *  the node's own facts; the daemon checks again. */
+export function shareBlocked(node: Pick<ComputeNode, 'os' | 'offer'>, remoteAdmin: string | null | undefined, slotsFull: boolean): string | null {
+  const f = Array.isArray(node.offer?.features) ? node.offer.features : []
+  if (remoteAdmin === 'off') {
+    return `Sharing needs this machine to allow ${PRODUCT_NAME} to manage it (remote admin ‘policy’ or ‘full’). Change it at the machine.`
+  }
+  if (!f.includes('servers-assign')) return `Update this machine’s ${PRODUCT_NAME} node first.`
+  if (slotsFull) return 'This machine already serves 8 servers.'
+  return null
+}
+
+/** "3 servers", or "3 of 5" with the owner's cap (§9). */
+export function serversCountWords(count: number, cap: number | null | undefined): string {
+  return cap ? `${count} of ${cap} servers` : `${count} server${count === 1 ? '' : 's'}`
 }
 
 /** A share in one line (the daemon's wire fields). */

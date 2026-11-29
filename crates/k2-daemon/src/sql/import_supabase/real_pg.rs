@@ -69,7 +69,7 @@ impl Box2 {
     pub(super) fn up(&self, name: &str, port: u16) {
         let d = self.data(name);
         run(&format!("{}/initdb", bin()), &["-D", &d, "-U", "postgres", "--auth-local=trust", "--auth-host=scram-sha-256", "-E", "UTF8"], None).expect("initdb");
-        let opts = format!("-p {port} -k {} -c listen_addresses=127.0.0.1 -c password_encryption=scram-sha-256", self.sock());
+        let opts = format!("-p {port} -k {} -c listen_addresses=127.0.0.1 -c password_encryption=scram-sha-256 -c jit=off", self.sock());
         run(&format!("{}/pg_ctl", bin()), &["-D", &d, "-o", &opts, "-l", &format!("{d}.log"), "-w", "start"], None).expect("pg_ctl start");
     }
     /// Superuser SQL on `port`'s server, over its socket; `-q -tA` rows only.

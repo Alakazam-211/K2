@@ -966,6 +966,8 @@ fn log_debug(s: &str) {
 
 /// Commands in flight: cmd id → offer id.
 static ASSIGNS: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
+/// Offers with an attempt running now.
+static IN_FLIGHT: Mutex<Option<std::collections::HashSet<String>>> = Mutex::new(None);
 
 /// Backoff after try `n` (1-based): 1 min, 5, 15, 30, then an hour.
 fn backoff(tries: i64) -> i64 {
@@ -981,6 +983,24 @@ fn backoff(tries: i64) -> i64 {
 /// One attempt for an accepted offer: the node online with the feature and
 /// no other add pending → a fresh code from the partner → `servers.assign`.
 pub(crate) fn try_assign(id: &str) -> R<()> {
+    // One attempt per offer at a time (the accept's thread and the ticker
+    // may both reach here): a second would mint a second code and send a
+    // second assign the node refuses.
+    {
+        let mut g = IN_FLIGHT.lock().unwrap_or_else(|p| p.into_inner());
+        if !g.get_or_insert_with(Default::default).insert(id.to_string()) {
+            return Ok(());
+        }
+    }
+    struct Release<'a>(&'a str);
+    impl Drop for Release<'_> {
+        fn drop(&mut self) {
+            if let Some(s) = IN_FLIGHT.lock().unwrap_or_else(|p| p.into_inner()).as_mut() {
+                s.remove(self.0);
+            }
+        }
+    }
+    let _release = Release(id);
     let (o, node) = {
         let db = k2_core::db::shared();
         let conn = db.lock();
@@ -1090,6 +1110,12 @@ pub(crate) fn on_admin_result(node_id: &str, r: &k2_core::compute::proto::admin:
         return true;
     }
     let code = r.code.as_deref().unwrap_or("failed");
+    // This offer's line is already on the node (an earlier attempt landed):
+    // still connecting; the node's servers list decides.
+    if code == k2_core::compute::proto::admin::code::REPLAYED && o.state == "connecting" {
+        crate::compute_admin::refresh_servers_soon(node_id);
+        return true;
+    }
     let retry = matches!(code, "server_add_pending" | "busy" | "executor_unreachable");
     if retry {
         next_try(&o, code);

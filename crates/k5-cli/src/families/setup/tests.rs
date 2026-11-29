@@ -466,7 +466,7 @@ fn restart_and_kessel_welcome_are_parsed_as_the_shell_reads_them() {
     let r = line(&["restart"]);
     assert_eq!((r.sub, r.json, r.body.as_str()), (Sub::Restart, false, "{}"));
     assert_eq!(line(&["restart", "--kessel"]).body, r#"{"kessel": true}"#);
-    assert_eq!(line(&["--json", "restart", "--kessel"]).json, true);
+    assert!(line(&["--json", "restart", "--kessel"]).json);
     let k = line(&["kessel-welcome", "--json"]);
     assert_eq!((k.sub, k.json, k.body.as_str()), (Sub::KesselWelcome, true, "{}"));
     assert_eq!(Sub::Restart.endpoint(), "/cli/first-run/restart");

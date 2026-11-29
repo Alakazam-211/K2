@@ -564,7 +564,7 @@ fn compute_node_labels() {
                     .into(),
             )],
             owner_and_port,
-            3,
+            2,
             1,
         ),
         case(

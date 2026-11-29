@@ -126,12 +126,16 @@ fn manager_scenario_with_a_fake_lane() {
     m.act(&a, &agent(), &tap(&save), None).expect("acts again after reading");
 
     // A person's tap holds for 3 s: it can't clear inside the agent's 2 s
-    // wait, so the agent fails at once with exit 2.
+    // wait, so the agent fails at once with exit 2. The hold's clock stands
+    // still between the two taps, so the agent sees the whole 3 s left
+    // however long the person's tap took to run.
+    m.freeze_clock(Some(Instant::now()));
     m.act(&a, &person(), &tap(&save), None).expect("person tap");
-    let t0 = Instant::now();
+    let waits = m.hold_waits();
     let e = m.act(&a, &agent(), &tap(&save), None).expect_err("held by a person's tap");
     assert_eq!((e.code, e.exit), ("sim_held", 2));
-    assert!(t0.elapsed() < Duration::from_millis(500), "took {:?}", t0.elapsed());
+    assert_eq!(m.hold_waits(), waits, "the agent waited for the hold instead of failing at once");
+    m.freeze_clock(None);
 
     // Logs are capped; screenshots land in the workspace at points size.
     let l = m.logs(&a, None, None, None, Some(3)).expect("logs");

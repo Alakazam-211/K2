@@ -197,6 +197,42 @@ fn is_down(a: &Action) -> bool {
 /// `last_used_at` on a person's input at most this often.
 const INPUT_TOUCH_EVERY: Duration = Duration::from_secs(1);
 
+/// What the control hold reads as "now", and how an agent waits for a
+/// person's hold to end. Outside tests it is the wall clock and a real
+/// sleep. A test can stand it still; a wait then moves the stood-still
+/// clock on instead of sleeping, and is counted.
+#[derive(Default)]
+struct HoldClock {
+    #[cfg(test)]
+    frozen: Mutex<Option<Instant>>,
+    #[cfg(test)]
+    waits: AtomicU64,
+}
+
+impl HoldClock {
+    fn now(&self) -> Instant {
+        #[cfg(test)]
+        {
+            if let Some(t) = *self.frozen.lock() {
+                return t;
+            }
+        }
+        Instant::now()
+    }
+
+    fn sleep(&self, d: Duration) {
+        #[cfg(test)]
+        {
+            self.waits.fetch_add(1, Ordering::SeqCst);
+            if let Some(t) = &mut *self.frozen.lock() {
+                *t += d;
+                return;
+            }
+        }
+        std::thread::sleep(d);
+    }
+}
+
 /// A lane's first-use install in progress (or its last result).
 #[derive(Debug, Clone, Default)]
 struct SetupState {
@@ -224,6 +260,8 @@ pub struct Manager {
     /// Workspaces whose device is booting right now (project id → row id
     /// and workspace), so a lane's [`Manager::progress`] can name its step.
     booting: Mutex<HashMap<String, (i64, Ws)>>,
+    /// The clock every control-hold read uses.
+    clock: HoldClock,
 }
 
 static MANAGER: OnceLock<Manager> = OnceLock::new();
@@ -269,7 +307,20 @@ impl Manager {
             db_reads: AtomicU64::new(0),
             db_writes: AtomicU64::new(0),
             booting: Mutex::new(HashMap::new()),
+            clock: HoldClock::default(),
         }
+    }
+
+    /// Tests: stand the hold's clock still at `at` (`None`: the wall clock).
+    #[cfg(test)]
+    pub(crate) fn freeze_clock(&self, at: Option<Instant>) {
+        *self.clock.frozen.lock() = at;
+    }
+
+    /// Tests: how many times an agent has waited for a person's hold to end.
+    #[cfg(test)]
+    pub(crate) fn hold_waits(&self) -> u64 {
+        self.clock.waits.load(Ordering::SeqCst)
     }
 
     /// `(row reads, last_used_at writes)` so far.
@@ -398,7 +449,7 @@ impl Manager {
 
     fn view(&self, row: &SimRow, ws: &Ws) -> SimView {
         let (hold, viewers, app_id) = self.with_live(row.id, |l| {
-            (l.hold.view(Instant::now()), l.viewers, l.snapshot.as_ref().and_then(|s| s.app_id.clone()))
+            (l.hold.view(self.clock.now()), l.viewers, l.snapshot.as_ref().and_then(|s| s.app_id.clone()))
         });
         SimView {
             sim: row.wire_id(),
@@ -812,14 +863,14 @@ impl Manager {
 
     /// The agent waits up to [`AGENT_WAIT`] for a person's hold to end.
     fn agent_turn(&self, row: &SimRow) -> R<()> {
-        let deadline = Instant::now() + AGENT_WAIT;
+        let deadline = self.clock.now() + AGENT_WAIT;
         loop {
-            let now_i = Instant::now();
+            let now_i = self.clock.now();
             let r = self.with_live(row.id, |l| l.hold.agent_check(now_i));
             match r {
                 Ok(()) => return Ok(()),
                 Err(AgentBlocked::Held { retry_after: Some(d), .. }) if now_i + d <= deadline => {
-                    std::thread::sleep(d + Duration::from_millis(10));
+                    self.clock.sleep(d + Duration::from_millis(10));
                 }
                 Err(b @ AgentBlocked::Held { .. }) => return Err(SimError::new(409, "sim_held", b.message()).exit(2)),
                 Err(b @ AgentBlocked::ReadTreeFirst) => return Err(SimError::new(409, "sim_read_tree", b.message()).exit(2)),
@@ -942,7 +993,7 @@ impl Manager {
         if actor.is_agent() {
             self.agent_turn(&row)?;
         } else {
-            self.with_live(row.id, |l| l.hold.person_input(&actor.hold_name(), Instant::now()));
+            self.with_live(row.id, |l| l.hold.person_input(&actor.hold_name(), self.clock.now()));
         }
         let (actions, label) = self.plan(&row, &req.action, secret)?;
         let before = self.with_live(row.id, |l| l.snapshot.clone());
@@ -1065,7 +1116,7 @@ impl Manager {
                     }
                 }
                 None => {
-                    let free = self.with_live(row.id, |l| matches!(l.hold.view(Instant::now()), HoldView::Free));
+                    let free = self.with_live(row.id, |l| matches!(l.hold.view(self.clock.now()), HoldView::Free));
                     if free {
                         let ms = t0.elapsed().as_millis() as u64;
                         return Ok(WaitResp { ok: true, line: format!("ok device free · {ms}ms"), element: None, snapshot: None, took_ms: ms });
@@ -1091,7 +1142,7 @@ impl Manager {
         }
         let row = self.running_row(ws)?;
         let who = actor.hold_name();
-        let now_i = Instant::now();
+        let now_i = self.clock.now();
         let changed = self.with_live(row.id, |l| match action {
             HoldAction::TakeOver => {
                 l.hold.take_over(&who, now_i);
@@ -1147,8 +1198,8 @@ impl Manager {
     /// Hold the device for a person's input; the hold before it.
     fn person_hold(&self, id: i64, who: &str) -> HoldView {
         self.with_live(id, |l| {
-            let was = l.hold.view(Instant::now());
-            l.hold.person_input(who, Instant::now());
+            let was = l.hold.view(self.clock.now());
+            l.hold.person_input(who, self.clock.now());
             was
         })
     }
@@ -1216,7 +1267,7 @@ impl Manager {
     }
 
     pub fn hold_view(&self, sim_id: i64) -> HoldView {
-        self.with_live(sim_id, |l| l.hold.view(Instant::now()))
+        self.with_live(sim_id, |l| l.hold.view(self.clock.now()))
     }
 
     /// The running row for a workspace (the stream arm).
@@ -1542,7 +1593,7 @@ impl Manager {
             let ws = ws_of(&row.project_id);
             if row.state == SimState::Running {
                 let Some(lane) = super::lane(row.lane) else { continue };
-                if let Some(HoldEvent::TakeoverExpired { .. }) = self.with_live(row.id, |l| l.hold.tick(Instant::now())) {
+                if let Some(HoldEvent::TakeoverExpired { .. }) = self.with_live(row.id, |l| l.hold.tick(self.clock.now())) {
                     if let Some(ws) = &ws {
                         emit("sim_hold", json!({ "workspace": ws.id, "sim": row.wire_id(), "hold": HoldView::Free }));
                     }

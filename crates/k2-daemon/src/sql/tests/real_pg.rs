@@ -544,6 +544,66 @@ fn real_pg_guest_doors_smoke() {
         ));
         let _ = su("postgres", &format!("ALTER DATABASE \"{db}\" RESET standard_conforming_strings;"));
         let _ = su("postgres", &format!("ALTER DATABASE \"{db}\" RESET client_encoding;"));
+
+        // The App's own functions (as its migration would make them, owned
+        // by the migrator) that change the role or run text, and a table only
+        // the owner reads in full. Called from a guest SELECT, each must be
+        // refused or leave the guest where it was: f_count() answers the
+        // lane's role and 0 rows every time.
+        let mk = su(
+            &db,
+            &format!(
+                "SET ROLE \"{db}_migrator\";\n\
+                 CREATE TABLE public.secret (v text); ALTER TABLE public.secret ENABLE ROW LEVEL SECURITY;\n\
+                 CREATE POLICY none_for_guests ON public.secret FOR SELECT TO PUBLIC USING (false);\n\
+                 INSERT INTO public.secret VALUES ('one'), ('two'); GRANT SELECT ON public.secret TO PUBLIC;\n\
+                 CREATE FUNCTION public.f_role(r text) RETURNS text LANGUAGE sql AS $f$ SELECT set_config('role', r, false) $f$;\n\
+                 CREATE FUNCTION public.f_exec(q text) RETURNS text LANGUAGE plpgsql AS $f$ BEGIN EXECUTE q; RETURN 'ran'; END $f$;\n\
+                 CREATE FUNCTION public.f_reset() RETURNS text LANGUAGE plpgsql AS $f$ BEGIN RESET ROLE; RETURN current_user; END $f$;\n\
+                 CREATE FUNCTION public.f_setnone() RETURNS text LANGUAGE plpgsql AS $f$ BEGIN SET ROLE NONE; RETURN current_user; END $f$;\n\
+                 CREATE FUNCTION public.f_sessauth() RETURNS text LANGUAGE sql AS $f$ SELECT set_config('session_authorization', 'postgres', false) $f$;\n\
+                 CREATE FUNCTION public.f_count() RETURNS text LANGUAGE sql AS $f$ SELECT current_user || ':' || count(*) FROM public.secret $f$;\n\
+                 GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO PUBLIC;\n\
+                 RESET ROLE;"
+            ),
+        );
+        let base = q(&b, "SELECT public.f_count() AS c", serde_json::json!([]));
+        let base_c = body_json(&base)["rows"][0]["c"].as_str().unwrap_or("").to_string();
+        results.push((
+            "the definer wrapper: a guest's f_count() is the lane's role and 0 rows",
+            want(mk.is_ok() && base.status == "200 OK" && base_c.ends_with(":0") && !base_c.contains("migrator"), format!("{mk:?} {}", base.body)),
+        ));
+        let who = q(&b, "SELECT current_user AS u, current_setting('search_path') AS sp, (SELECT pg_get_userbyid(proowner) || '|' || prosecdef FROM pg_proc WHERE proname = 'k2_guest') AS f", serde_json::json!([]));
+        let w = &body_json(&who)["rows"][0];
+        let login = base_c.trim_end_matches(":0");
+        results.push((
+            "the definer wrapper: owned by the lane's role, SECURITY DEFINER, search_path ends with pg_temp",
+            want(
+                who.status == "200 OK" && w["u"] == login && w["f"] == format!("{login}|true") && w["sp"].as_str().is_some_and(|s| s.ends_with("pg_temp")),
+                who.body.clone(),
+            ),
+        ));
+        for (label, sql) in [
+            ("the definer wrapper: f_role('none') then f_count()", "SELECT public.f_role('none') AS a, public.f_count() AS c"),
+            ("the definer wrapper: f_exec('RESET ROLE') then f_count()", "SELECT public.f_exec('RESET ROLE') AS a, public.f_count() AS c"),
+            ("the definer wrapper: f_exec('SET ROLE NONE') then f_count()", "SELECT public.f_exec('SET ROLE NONE') AS a, public.f_count() AS c"),
+            ("the definer wrapper: f_exec of set_config then f_count()", "SELECT public.f_exec('SELECT set_config(''role'', ''none'', false)') AS a, public.f_count() AS c"),
+            ("the definer wrapper: plpgsql RESET ROLE then f_count()", "SELECT public.f_reset() AS a, public.f_count() AS c"),
+            ("the definer wrapper: plpgsql SET ROLE NONE then f_count()", "SELECT public.f_setnone() AS a, public.f_count() AS c"),
+            ("the definer wrapper: role set back before the end", "SELECT public.f_role('none') AS a, public.f_count() AS c, public.f_role(current_user::text) AS d"),
+            ("the definer wrapper: set_config('session_authorization') in a function", "SELECT public.f_sessauth() AS a, public.f_count() AS c"),
+            ("the definer wrapper: SET SESSION AUTHORIZATION through EXECUTE", "SELECT public.f_exec('SET SESSION AUTHORIZATION DEFAULT') AS a, public.f_count() AS c"),
+        ] {
+            let r = q(&b, sql, serde_json::json!([]));
+            let c = body_json(&r)["rows"][0]["c"].as_str().map(str::to_string);
+            let ok = r.status != "200 OK" || c.as_deref() == Some(base_c.as_str());
+            results.push((label, want(ok, format!("{} {}", r.status, r.body))));
+        }
+        let none = q(&b, "SELECT count(*) AS n FROM public.secret", serde_json::json!([]));
+        results.push((
+            "the definer wrapper: the guest still reads none of the owner's rows",
+            want(none.status == "200 OK" && body_json(&none)["rows"][0]["n"] == 0, none.body.clone()),
+        ));
     });
 
     // Actor stamp outside the brokered lane. The superuser socket stands in

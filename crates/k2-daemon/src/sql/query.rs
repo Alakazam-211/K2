@@ -297,12 +297,20 @@ pub fn definer_wrap(args: &mut Vec<String>, raw: &str, text_sql: &str, tag: &str
     // here, not at COMMIT, and a WITH HOLD cursor (its query runs at
     // COMMIT) is refused. Both would otherwise run App code after the
     // wrapper returns, where a role change works.
-    let settle = "SET CONSTRAINTS ALL IMMEDIATE; \
-                  IF EXISTS (SELECT 1 FROM pg_catalog.pg_cursors WHERE is_holdable) THEN RAISE EXCEPTION ''a cursor WITH HOLD is not allowed''; END IF;";
+    // Then a user-defined deferrable constraint trigger is refused: App code
+    // it runs can defer again (SET CONSTRAINTS … DEFERRED) and queue an
+    // event for COMMIT, and the pending queue can't be read.
+    let settle = format!(
+        "SET CONSTRAINTS ALL IMMEDIATE; \
+         IF EXISTS (SELECT 1 FROM pg_catalog.pg_cursors WHERE is_holdable) THEN RAISE EXCEPTION ''a cursor WITH HOLD is not allowed''; END IF; \
+         d := ({}); \
+         IF d IS NOT NULL THEN RAISE EXCEPTION ''this database has a deferrable constraint trigger (%%); the App lane doesn''''t run with one in this release'', d; END IF;",
+        super::ops::one_query::DEFERRABLE_TRIGGERS_SQL.replace('\'', "''")
+    );
     let run = if tag.is_empty() {
-        format!("'BEGIN RETURN QUERY EXECUTE %L%s; {settle} END', q, u")
+        format!("'DECLARE d pg_catalog.text; BEGIN RETURN QUERY EXECUTE %L%s; {settle} END', q, u")
     } else {
-        format!("'DECLARE n bigint; BEGIN EXECUTE %L%s; GET DIAGNOSTICS n = ROW_COUNT; {settle} RETURN NEXT %L || n; END', q, u, {}", lit(&format!("{tag} ")))
+        format!("'DECLARE n bigint; d pg_catalog.text; BEGIN EXECUTE %L%s; GET DIAGNOSTICS n = ROW_COUNT; {settle} RETURN NEXT %L || n; END', q, u, {}", lit(&format!("{tag} ")))
     };
     let ddl = format!(
         "DO $k2guest$\nDECLARE q text := {q}; u text; sp text;\nBEGIN\n\
@@ -571,6 +579,10 @@ mod tests {
             "WITH x AS (UPDATE pg_settings SET setting = 'x' WHERE name = 'a' RETURNING 1) SELECT * FROM x",
             "DELETE FROM pg_catalog.pg_class",
         ] {
+            reject(sql);
+        }
+        // The guest's own text can't defer constraints or open a cursor.
+        for sql in ["SET CONSTRAINTS ALL DEFERRED", "SET CONSTRAINTS ALL IMMEDIATE", "DECLARE c CURSOR WITH HOLD FOR SELECT 1"] {
             reject(sql);
         }
         // Reading the catalog, and writing the App's own tables, stay fine.

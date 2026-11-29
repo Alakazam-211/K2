@@ -193,6 +193,22 @@ pub(crate) fn refuse_string_settings(up: &str) -> Result<(), String> {
 
 /// The database's and the roles' stored settings (`ALTER DATABASE/ROLE …
 /// SET`), as one line, from inside the database.
+/// The user-defined deferrable constraint triggers in this database (this
+/// session's temp tables counted, other sessions' left out), as
+/// `table.trigger, …`, or NULL when there are none. Only such a trigger
+/// can leave App code to run at COMMIT after `SET CONSTRAINTS ALL
+/// IMMEDIATE`: App code it runs can defer again (by name or ALL) and queue
+/// another event. Postgres's own deferrable constraints (a foreign key's
+/// check, a unique or exclusion recheck) run built-in code, and referential
+/// actions other than NO ACTION are never deferred. The App lane's wrapper
+/// and a migration's settings check refuse when this is not NULL.
+pub(crate) const DEFERRABLE_TRIGGERS_SQL: &str = "SELECT pg_catalog.string_agg(pg_catalog.quote_ident(c.relname::pg_catalog.text) \
+     OPERATOR(pg_catalog.||) '.' OPERATOR(pg_catalog.||) pg_catalog.quote_ident(t.tgname::pg_catalog.text), ', ' ORDER BY c.relname, t.tgname) \
+     FROM pg_catalog.pg_trigger t JOIN pg_catalog.pg_class c ON c.oid OPERATOR(pg_catalog.=) t.tgrelid \
+     JOIN pg_catalog.pg_namespace n ON n.oid OPERATOR(pg_catalog.=) c.relnamespace \
+     WHERE t.tgdeferrable AND NOT t.tgisinternal \
+     AND (NOT pg_catalog.starts_with(n.nspname::pg_catalog.text, 'pg_temp') OR n.oid OPERATOR(pg_catalog.=) pg_catalog.pg_my_temp_schema())";
+
 pub(crate) const SETTINGS_SQL: &str = "SELECT coalesce(pg_catalog.string_agg(s.setdatabase::pg_catalog.text OPERATOR(pg_catalog.||) '/' \
      OPERATOR(pg_catalog.||) s.setrole::pg_catalog.text OPERATOR(pg_catalog.||) '=' OPERATOR(pg_catalog.||) pg_catalog.array_to_string(s.setconfig, ','), ';' \
      ORDER BY s.setdatabase, s.setrole), '') FROM pg_catalog.pg_db_role_setting s \
@@ -204,12 +220,18 @@ pub(crate) const SETTINGS_SQL: &str = "SELECT coalesce(pg_catalog.string_agg(s.s
 /// split across `EXECUTE`, `U&"…"` or a literal gets past it), the whole
 /// migration rolls back. `SET CONSTRAINTS ALL IMMEDIATE` first: a deferred
 /// constraint trigger the migration queued fires there, before the check,
-/// not at COMMIT after it.
+/// not at COMMIT after it. A user-defined deferrable constraint trigger
+/// ([`DEFERRABLE_TRIGGERS_SQL`]) is refused there too: what it runs can
+/// defer again and queue an event for COMMIT, after the check.
 pub(crate) fn with_settings_check(sql: &str, before: &str) -> String {
     format!(
-        "{sql}\n;\nSET CONSTRAINTS ALL IMMEDIATE;\nDO $k2settings$ BEGIN PERFORM pg_catalog.set_config('search_path', 'pg_catalog, pg_temp', true); \
+        "{sql}\n;\nSET CONSTRAINTS ALL IMMEDIATE;\nDO $k2settings$ DECLARE d pg_catalog.text; BEGIN PERFORM pg_catalog.set_config('search_path', 'pg_catalog, pg_temp', true); \
          IF NOT ({SETTINGS_SQL}) OPERATOR(pg_catalog.=) {} THEN \
          RAISE EXCEPTION 'the migration changed a database or role setting (ALTER DATABASE or ALTER ROLE … SET); nothing was applied'; \
+         END IF; \
+         d := ({DEFERRABLE_TRIGGERS_SQL}); \
+         IF d IS NOT NULL THEN \
+         RAISE EXCEPTION 'the database has a deferrable constraint trigger (%); migrations don''t run with one in this release; nothing was applied', d; \
          END IF; END $k2settings$;\n",
         quote_literal(before)
     )

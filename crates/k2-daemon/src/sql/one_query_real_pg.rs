@@ -346,6 +346,21 @@ fn real_pg_database_changes_run_as_one_query() {
     let left = srv.su(&db, "SELECT to_regclass('public.late1') IS NULL;");
     let stored = work_mem(&db);
     check("a deferred constraint trigger that changes a setting is caught by the settings check, nothing applied", format!("{r:?}").contains("changed a database or role setting") && left == vec!["t"] && stored == vec!["0"], format!("{r:?} {left:?} {stored:?}"), &mut fails);
+    // A deferred trigger that defers again: the check's SET CONSTRAINTS ALL
+    // IMMEDIATE fires the outer one, which queues the inner one for COMMIT,
+    // after the check. A deferrable constraint trigger is refused outright.
+    let redefer = "CREATE TABLE public.rd_inner (x int);\n\
+                   CREATE FUNCTION public.rd_inner_fn() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN EXECUTE 'ALTER DATABASE ' || quote_ident(current_database()) || ' SET work' || '_mem = ''8MB'''; RETURN NULL; END $f$;\n\
+                   CREATE CONSTRAINT TRIGGER rd_inner_t AFTER INSERT ON public.rd_inner DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.rd_inner_fn();\n\
+                   CREATE TABLE public.rd_outer (x int);\n\
+                   CREATE FUNCTION public.rd_outer_fn() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN SET CONSTRAINTS ALL DEFERRED; INSERT INTO public.rd_inner VALUES (1); RETURN NULL; END $f$;\n\
+                   CREATE CONSTRAINT TRIGGER rd_outer_t AFTER INSERT ON public.rd_outer DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.rd_outer_fn();\n\
+                   INSERT INTO public.rd_outer VALUES (1);\n";
+    std::fs::write(migs.join("0002_strings.sql"), redefer).unwrap();
+    let r = crate::sql::routes::with_test_ops(srv, || crate::sql::ops::migrate(srv, &secrets, &ws, &path, None));
+    let left = srv.su(&db, "SELECT to_regclass('public.rd_outer') IS NULL;");
+    let stored = work_mem(&db);
+    check("a deferred trigger that defers again is refused (a deferrable constraint trigger), nothing applied", format!("{r:?}").contains("deferrable constraint trigger") && left == vec!["t"] && stored == vec!["0"], format!("{r:?} {left:?} {stored:?}"), &mut fails);
     std::fs::remove_file(migs.join("0002_strings.sql")).unwrap();
     let setting = srv.su("postgres", &format!("SELECT count(*) FROM pg_db_role_setting s JOIN pg_database d ON d.oid = s.setdatabase WHERE d.datname = '{db}' AND array_to_string(s.setconfig, ',') LIKE '%standard_conforming%';"));
     check("and the database keeps no such setting", setting == vec!["0"], &setting, &mut fails);

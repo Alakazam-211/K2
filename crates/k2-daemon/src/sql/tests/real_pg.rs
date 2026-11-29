@@ -607,10 +607,12 @@ fn real_pg_guest_doors_smoke() {
             results.push((label, want(ok, format!("{} {}", r.status, r.body))));
         }
         // App code that runs at COMMIT, after the wrapper has returned: a
-        // deferred constraint trigger (an App table's, or one a guest sets up
-        // on a temp table through f_exec) and a WITH HOLD cursor's query. The
-        // wrapper fires deferred events itself and refuses a holdable cursor,
-        // so none of them leaves a row that names the migrator.
+        // deferred constraint trigger's function (an App table's, or one a
+        // guest sets up on a temp table through f_exec) and a WITH HOLD
+        // cursor's query. The wrapper fires deferred events itself, refuses a
+        // holdable cursor, and refuses outright while a user-defined
+        // deferrable constraint trigger exists (what it runs can defer again).
+        // No case may leave a row written as another role.
         let mk2 = su(
             &db,
             &format!(
@@ -618,29 +620,95 @@ fn real_pg_guest_doors_smoke() {
                  CREATE TABLE public.leaks (v text); GRANT INSERT ON public.leaks TO PUBLIC;\n\
                  CREATE FUNCTION public.f_leak(t text) RETURNS text LANGUAGE plpgsql AS $f$ BEGIN INSERT INTO public.leaks VALUES (t || ' ' || public.f_count()); RETURN 'ok'; END $f$;\n\
                  CREATE FUNCTION public.f_late() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN PERFORM set_config('role', NEW.r, false); PERFORM public.f_leak(TG_TABLE_NAME); RETURN NULL; END $f$;\n\
-                 CREATE TABLE public.trig_d (r text); GRANT INSERT ON public.trig_d TO PUBLIC;\n\
-                 CREATE CONSTRAINT TRIGGER trig_d_late AFTER INSERT ON public.trig_d DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.f_late();\n\
+                 CREATE FUNCTION public.f_cascade() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN PERFORM set_config('role', 'none', false); PERFORM public.f_leak(TG_TABLE_NAME); RETURN OLD; END $f$;\n\
+                 CREATE TABLE public.fk_parent (id int PRIMARY KEY); GRANT SELECT, DELETE ON public.fk_parent TO PUBLIC;\n\
+                 CREATE TABLE public.fk_child (pid int REFERENCES public.fk_parent ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED);\n\
+                 CREATE TRIGGER fk_child_gone AFTER DELETE ON public.fk_child FOR EACH ROW EXECUTE FUNCTION public.f_cascade();\n\
+                 INSERT INTO public.fk_parent VALUES (1), (2); INSERT INTO public.fk_child VALUES (1);\n\
+                 CREATE TABLE public.fk2_child (pid int REFERENCES public.fk_parent DEFERRABLE INITIALLY DEFERRED); GRANT INSERT ON public.fk2_child TO PUBLIC;\n\
                  GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO PUBLIC;\n\
                  RESET ROLE;"
             ),
         );
         let leaked = |t: &str| su(&db, &format!("SELECT count(*) FROM public.leaks WHERE v LIKE '{t} %' AND v NOT LIKE '%:0';"));
-        for (label, tag, sql) in [
-            ("the definer wrapper: an App's deferred constraint trigger runs inside it, not at COMMIT", "trig_d", "INSERT INTO public.trig_d (r) VALUES ('none')"),
-            ("the definer wrapper: a WITH HOLD cursor opened by an App function is refused", "cursor", "SELECT public.f_exec('DECLARE k2c CURSOR WITH HOLD FOR SELECT public.f_role(''none''), public.f_leak(''cursor'')') AS a"),
-            (
-                "the definer wrapper: a deferred trigger a guest sets up on a temp table runs inside it",
-                "zz",
-                "SELECT public.f_exec('CREATE TEMP TABLE zz (r text)') AS a, \
-                 public.f_exec('CREATE CONSTRAINT TRIGGER zz_late AFTER INSERT ON zz DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.f_late()') AS b, \
-                 public.f_exec('INSERT INTO zz VALUES (''none'')') AS c",
-            ),
-        ] {
+        let late = |label: &'static str, tag: &str, sql: &str| {
             let r = q(&b, sql, serde_json::json!([]));
             let n = leaked(tag);
             let ok = mk2.is_ok() && n.as_deref().map(str::trim) == Ok("0");
-            results.push((label, want(ok, format!("{} {} leaked={n:?} {mk2:?}", r.status, r.body))));
-        }
+            (label, want(ok, format!("{} {} leaked={n:?} {mk2:?}", r.status, r.body)))
+        };
+        results.push(late(
+            "the definer wrapper: a WITH HOLD cursor opened by an App function is refused",
+            "cursor",
+            "SELECT public.f_exec('DECLARE k2c CURSOR WITH HOLD FOR SELECT public.f_role(''none''), public.f_leak(''cursor'')') AS a",
+        ));
+        // A deferrable foreign key's CASCADE is never deferred: the child's
+        // row trigger runs inside the statement, and its role change is
+        // refused there (pinned, so a Postgres change can't open it quietly).
+        let r = q(&b, "DELETE FROM public.fk_parent WHERE id = 1", serde_json::json!([]));
+        let n = leaked("fk_child");
+        let kept = su(&db, "SELECT count(*) FROM public.fk_child;");
+        results.push((
+            "the definer wrapper: a deferrable foreign key's ON DELETE CASCADE runs its child trigger inside, refused",
+            want(r.status != "200 OK" && n.as_deref().map(str::trim) == Ok("0") && kept.as_deref().map(str::trim) == Ok("1"), format!("{} {} leaked={n:?} kept={kept:?}", r.status, r.body)),
+        ));
+        // Postgres's own deferrable constraints still work through the lane.
+        let ok_fk = q(&b, "INSERT INTO public.fk2_child VALUES (2)", serde_json::json!([]));
+        let bad_fk = q(&b, "INSERT INTO public.fk2_child VALUES (99)", serde_json::json!([]));
+        results.push((
+            "the definer wrapper: a deferrable foreign key still checks at the end (one row in, one refused)",
+            want(ok_fk.status == "200 OK" && body_json(&ok_fk)["rowCount"] == 1 && bad_fk.status != "200 OK" && bad_fk.body.contains("foreign key"), format!("{} {} | {} {}", ok_fk.status, ok_fk.body, bad_fk.status, bad_fk.body)),
+        ));
+        results.push(late(
+            "the definer wrapper: a deferred trigger a guest sets up on a temp table runs inside it",
+            "zz",
+            "SELECT public.f_exec('CREATE TEMP TABLE zz (r text)') AS a, \
+             public.f_exec('CREATE CONSTRAINT TRIGGER zz_late AFTER INSERT ON zz DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.f_late()') AS b, \
+             public.f_exec('INSERT INTO zz VALUES (''none'')') AS c",
+        ));
+        results.push(late(
+            "the definer wrapper: a guest's temp trigger that defers again is refused",
+            "zd",
+            "SELECT public.f_exec('CREATE TEMP TABLE zd (r text)') AS a, \
+             public.f_exec('CREATE CONSTRAINT TRIGGER zd_late AFTER INSERT ON zd DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.f_late()') AS b, \
+             public.f_exec('CREATE TEMP TABLE zr (r text)') AS c, \
+             public.f_exec('CREATE FUNCTION pg_temp.zr_fn() RETURNS trigger LANGUAGE plpgsql AS $q$ BEGIN SET CONSTRAINTS ALL DEFERRED; INSERT INTO pg_temp.zd VALUES (NEW.r); RETURN NULL; END $q$') AS d, \
+             public.f_exec('CREATE CONSTRAINT TRIGGER zr_late AFTER INSERT ON zr DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION pg_temp.zr_fn()') AS e, \
+             public.f_exec('INSERT INTO zr VALUES (''none'')') AS f",
+        ));
+        // The App's own deferrable constraint triggers: one that fires late,
+        // one that defers again (ALL), and an INITIALLY IMMEDIATE one deferred
+        // at run time by name. While any exists, the lane refuses.
+        let mk3 = su(
+            &db,
+            &format!(
+                "SET ROLE \"{db}_migrator\";\n\
+                 CREATE TABLE public.trig_d (r text); GRANT INSERT ON public.trig_d TO PUBLIC;\n\
+                 CREATE CONSTRAINT TRIGGER trig_d_late AFTER INSERT ON public.trig_d DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.f_late();\n\
+                 CREATE FUNCTION public.f_redefer() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN SET CONSTRAINTS ALL DEFERRED; INSERT INTO public.trig_d (r) VALUES (NEW.r); RETURN NULL; END $f$;\n\
+                 CREATE TABLE public.trig_r (r text); GRANT INSERT ON public.trig_r TO PUBLIC;\n\
+                 CREATE CONSTRAINT TRIGGER trig_r_late AFTER INSERT ON public.trig_r DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.f_redefer();\n\
+                 CREATE TABLE public.trig_i (r text); GRANT INSERT ON public.trig_i TO PUBLIC;\n\
+                 CREATE CONSTRAINT TRIGGER trig_i_late AFTER INSERT ON public.trig_i DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION public.f_late();\n\
+                 CREATE FUNCTION public.f_redefer_i() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN SET CONSTRAINTS public.trig_i_late DEFERRED; INSERT INTO public.trig_i (r) VALUES (NEW.r); RETURN NULL; END $f$;\n\
+                 CREATE TABLE public.trig_ri (r text); GRANT INSERT ON public.trig_ri TO PUBLIC;\n\
+                 CREATE CONSTRAINT TRIGGER trig_ri_late AFTER INSERT ON public.trig_ri DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.f_redefer_i();\n\
+                 GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO PUBLIC;\n\
+                 RESET ROLE;"
+            ),
+        );
+        results.push(("the definer wrapper: the App's deferrable trigger tables are made", want(mk3.is_ok(), format!("{mk3:?}"))));
+        results.push(late("the definer wrapper: an App's deferred constraint trigger runs inside it, not at COMMIT", "trig_d", "INSERT INTO public.trig_d (r) VALUES ('none')"));
+        results.push(late("the definer wrapper: an App trigger that defers again (ALL) is refused", "trig_d", "INSERT INTO public.trig_r (r) VALUES ('none')"));
+        results.push(late("the definer wrapper: an INITIALLY IMMEDIATE trigger deferred by name at run time is refused", "trig_i", "INSERT INTO public.trig_ri (r) VALUES ('none')"));
+        let plain = q(&b, "SELECT 1 AS x", serde_json::json!([]));
+        results.push((
+            "the definer wrapper: while one exists, the lane says so",
+            want(plain.status != "200 OK" && plain.body.contains("deferrable constraint trigger (trig_d.trig_d_late, trig_i.trig_i_late"), format!("{} {}", plain.status, plain.body)),
+        ));
+        let gone = su(&db, "DROP TABLE public.trig_d, public.trig_r, public.trig_i, public.trig_ri;");
+        let back = q(&b, "SELECT 1 AS x", serde_json::json!([]));
+        results.push(("the definer wrapper: without one, the lane answers again", want(gone.is_ok() && back.status == "200 OK", format!("{gone:?} {}", back.body))));
         let none = q(&b, "SELECT count(*) AS n FROM public.secret", serde_json::json!([]));
         results.push((
             "the definer wrapper: the guest still reads none of the owner's rows",

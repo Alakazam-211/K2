@@ -230,7 +230,9 @@ fn a_fenced_process_runs_a_symlinked_launcher_on_a_real_kernel() {
     let (root, home, k2, ws, tmp) = scratch("ll", "home");
     let version = home.join(".local/share/claude/versions/9.9.9");
     // Exit 42 when it ran and couldn't write its own file; 3 if it could.
-    script(&version, ": > \"$0\" 2>/dev/null && exit 3\nexit 42");
+    // (In a subshell: a failed redirection on `:`, a special built-in,
+    // ends a POSIX shell with 2.)
+    script(&version, "if (: > \"$0\") 2>/dev/null; then exit 3; fi\nexit 42");
     let launcher = home.join(".local/bin/claude");
     symlink(&version, &launcher).unwrap();
     let run = |view: &FenceView| -> i32 {

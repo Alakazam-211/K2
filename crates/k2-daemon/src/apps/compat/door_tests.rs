@@ -322,7 +322,7 @@ fn a_third_party_check_can_only_give_authenticated() {
     TEST_VERIFIER.with(|t| t.set(Some(never)));
     let link = ctx(&f, Ingress::Link, |_| {});
     let pass = k2_core::skin::resolve_skin_token(&f.web).unwrap();
-    let wrapped = wrap_pass(&f.web, &session_claims(&link.cfg.app_id, &pass));
+    let wrapped = session_token(&f.web, &link.cfg.app_id, &pass).0;
     assert!(looks_like_jwt(&wrapped), "it has a JWT's shape");
     let w = resolve(&req("GET", &[("apikey", &pk), ("authorization", &format!("Bearer {wrapped}"))]), &link).expect("the pass check takes it");
     assert!(matches!(w.who, Who::Person { .. }), "{w:?}");

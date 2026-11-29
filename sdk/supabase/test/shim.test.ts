@@ -40,6 +40,13 @@ describe('the server cookie adapter', () => {
     expect(sessionFrom(PASS, other).access_token).toBe(PASS)
   })
 
+  it('reads a session without its JWT cookie as expired, so supabase-js refreshes it', () => {
+    const s = sessionFrom(PASS, undefined)
+    expect(s.refresh_token).toBe(PASS)
+    expect(s.expires_at as number).toBeLessThanOrEqual(Math.floor(Date.now() / 1000))
+    expect(s.expires_in).toBe(0)
+  })
+
   it('writes a saved session as two HttpOnly cookies, chunked or base64', () => {
     const s = store()
     const value = 'base64-' + b64(JSON.stringify({ access_token: JWT, refresh_token: PASS, expires_at: 1 }))

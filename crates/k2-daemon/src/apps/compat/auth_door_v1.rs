@@ -136,13 +136,13 @@ fn principal_by_id(id: &str) -> Option<SkinPrincipal> {
 /// supabase-js (the shim's cookie adapter reads it; HttpOnly too).
 pub const JWT_COOKIE: &str = "k2_skin_jwt";
 
-/// Both session cookies on an answer: the pass and its JWT shape
-/// (`None`: clear both).
-fn with_cookies(a: DoorAnswer, value: Option<(&str, &str, i64)>) -> DoorAnswer {
+/// Both session cookies on an answer: the pass (for the pass's life) and
+/// its JWT shape (for the token's, at most an hour) (`None`: clear both).
+fn with_cookies(a: DoorAnswer, value: Option<(&str, &str, i64, i64)>) -> DoorAnswer {
     match value {
-        Some((pass, jwt, max_age)) => a.header("Set-Cookie", cookie(Some((pass, max_age)))).header(
+        Some((pass, jwt, pass_age, jwt_age)) => a.header("Set-Cookie", cookie(Some((pass, pass_age)))).header(
             "Set-Cookie",
-            format!("{JWT_COOKIE}={jwt}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age={}", max_age.max(0)),
+            format!("{JWT_COOKIE}={jwt}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age={}", jwt_age.max(0)),
         ),
         None => a.header("Set-Cookie", cookie(None)).header("Set-Cookie", format!("{JWT_COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0")),
     }
@@ -155,16 +155,28 @@ fn cookie(value: Option<(&str, i64)>) -> String {
     }
 }
 
-/// A session pass's claims and `exp`, read from the stores now.
-fn pass_facts(ctx: &Ctx, pass: &str) -> (Value, i64) {
+/// A session's token (issued now: [`door::session_token`]), the token's
+/// `exp` (at most [`door::TOKEN_TTL_SECS`] away) and the pass's own end.
+struct Facts {
+    token: String,
+    exp: i64,
+    end: i64,
+}
+
+/// [`Facts`] for a session pass, read from the stores now.
+fn pass_facts(ctx: &Ctx, pass: &str) -> Facts {
     match session_of(pass, &ctx.service_id) {
         Some(p) => {
-            let c = door::session_claims(&ctx.cfg.app_id, &p);
-            let exp = c["exp"].as_i64().unwrap_or(door::NO_EXPIRY);
-            (c, exp)
+            let (token, exp) = door::session_token(pass, &ctx.cfg.app_id, &p);
+            Facts { token, exp, end: p.expires_at.unwrap_or(door::NO_EXPIRY) }
         }
-        None => (Value::Null, now_secs()),
+        None => Facts { token: door::wrap_pass(pass, &Value::Null), exp: now_secs(), end: now_secs() },
     }
+}
+
+/// [`Facts`] for a pending pass (its token lives as long as the pass).
+fn pending_facts(ctx: &Ctx, raw: &str, p: &Pending) -> Facts {
+    Facts { token: door::wrap_pass(raw, &pending_claims(&ctx.cfg.app_id, p)), exp: p.exp, end: p.exp }
 }
 
 /// A session answer. Public host: the pass goes in the cookie only
@@ -173,23 +185,22 @@ fn pass_facts(ctx: &Ctx, pass: &str) -> (Value, i64) {
 /// in setSession), and a refresh token that is never empty (setSession
 /// needs one): the device sign-in's, else the pass itself (a refresh then
 /// answers the same session while it lives).
-fn session_answer(ctx: &Ctx, pass: &str, claims: Value, exp: i64, refresh: Option<&str>, user: Value) -> DoorAnswer {
+fn session_answer(ctx: &Ctx, pass: &str, f: Facts, refresh: Option<&str>, user: Value) -> DoorAnswer {
     let now = now_secs();
     let public = matches!(ctx.ingress, Ingress::Public { .. });
     let hide = public && !super::door_config::bearer_public(ctx.cfg.session_bearer_public);
-    let token = door::wrap_pass(pass, &claims);
     let refresh = refresh.unwrap_or(pass);
     let body = json!({
-        "access_token": if hide { "" } else { token.as_str() },
+        "access_token": if hide { "" } else { f.token.as_str() },
         "token_type": "bearer",
-        "expires_in": (exp - now).max(0),
-        "expires_at": exp,
+        "expires_in": (f.exp - now).max(0),
+        "expires_at": f.exp,
         "refresh_token": if hide { "" } else { refresh },
         "user": user,
     });
     let a = ok(body);
     if public {
-        with_cookies(a, Some((pass, &token, exp - now)))
+        with_cookies(a, Some((pass, &f.token, f.end - now, f.exp - now)))
     } else {
         a
     }
@@ -290,8 +301,10 @@ fn holder(req: &DoorRequest, ctx: &Ctx) -> Result<Option<Holder>, DoorAnswer> {
         let Some(pass) = session_of(raw, &ctx.service_id) else {
             return Err(gerr(403, "bad_jwt", "invalid JWT: unable to parse or verify signature, the session has ended"));
         };
-        if !door::claims_match(token, &door::session_claims(&ctx.cfg.app_id, &pass)) {
-            return Err(edited());
+        match door::session_token_ok(token, &ctx.cfg.app_id, &pass) {
+            Ok(()) => {}
+            Err(door::TokenRefused::Expired) => return Err(gerr(403, "bad_jwt", "invalid JWT: unable to parse or verify signature, token has invalid claims: token is expired")),
+            Err(door::TokenRefused::Edited) => return Err(edited()),
         }
         if public && via_bearer && !super::door_config::bearer_public(ctx.cfg.session_bearer_public) && app_login::device_for_session(&pass.id).ok().flatten().is_none() {
             return Err(gerr(403, "web_pass_as_bearer", "a web session's pass is not accepted as a bearer on the App's public host"));
@@ -516,8 +529,9 @@ fn update_user(req: &DoorRequest, ctx: &Ctx) -> DoorAnswer {
             let a = ok(user);
             match ctx.ingress {
                 Ingress::Public { .. } => {
-                    let (claims, exp) = pass_facts(ctx, &s.raw);
-                    with_cookies(a, Some((&s.raw, &door::wrap_pass(&s.raw, &claims), exp - now_secs())))
+                    let f = pass_facts(ctx, &s.raw);
+                    let now = now_secs();
+                    with_cookies(a, Some((&s.raw, &f.token, f.end - now, f.exp - now)))
                 }
                 Ingress::Link => a,
             }
@@ -552,12 +566,10 @@ fn sign_in(req: &DoorRequest, ctx: &Ctx) -> DoorAnswer {
             match minted {
                 Ok(store::Minted::Plain(s)) => {
                     skin::profile::record_session(&s.meta.id, skin::profile::VIA_PASSWORD, Some("supabase-js"));
-                    let (claims, exp) = pass_facts(ctx, &s.raw);
-                    session_answer(ctx, &s.raw, claims, exp, None, user_json(&ctx.cfg.app_id, &ctx.service_id, &p))
+                    session_answer(ctx, &s.raw, pass_facts(ctx, &s.raw), None, user_json(&ctx.cfg.app_id, &ctx.service_id, &p))
                 }
                 Ok(store::Minted::Device(d)) => {
-                    let (claims, exp) = pass_facts(ctx, &d.session.raw);
-                    session_answer(ctx, &d.session.raw, claims, exp, Some(&d.refresh), user_json(&ctx.cfg.app_id, &ctx.service_id, &p))
+                    session_answer(ctx, &d.session.raw, pass_facts(ctx, &d.session.raw), Some(&d.refresh), user_json(&ctx.cfg.app_id, &ctx.service_id, &p))
                 }
                 Err(e) if e == skin::HOST_LOGIN_DENIED => bad(),
                 Err(e) => gerr(500, "unexpected_failure", e),
@@ -584,34 +596,34 @@ fn refresh(req: &DoorRequest, ctx: &Ctx) -> DoorAnswer {
         return gerr(400, "refresh_token_not_found", "Invalid Refresh Token: Refresh Token Not Found");
     };
     // A plain session's refresh token is its own pass: the same session
-    // again while it lives (it never outlives the pass).
+    // again while it lives, with a new token (the claims as they are now,
+    // at most an hour; it never outlives the pass).
     if raw.starts_with(skin::SKIN_KEY_PREFIX) {
         let Some(s) = session_of(raw, &ctx.service_id) else {
             return gerr(400, "refresh_token_not_found", "Invalid Refresh Token: Refresh Token Not Found");
         };
-        let (claims, exp) = pass_facts(ctx, raw);
+        let f = pass_facts(ctx, raw);
         // A plain pass can't be extended: inside supabase-js's refresh window
-        // the same answer would only bring the client straight back, so the
-        // last stretch is a clean "sign in again" instead.
-        let left = exp - now_secs();
+        // of the pass's own end the same answer would only bring the client
+        // straight back, so the last stretch is a clean "sign in again".
+        let left = f.end - now_secs();
         if left < REFRESH_MARGIN_SECS {
             return gerr(400, "session_expired", format!("this session ends in {left} s and can't be extended: sign in again"));
         }
         let user = s.principal_id.as_deref().and_then(principal_by_id).map(|p| user_json(&ctx.cfg.app_id, &ctx.service_id, &p)).unwrap_or(Value::Null);
-        return session_answer(ctx, raw, claims, exp, None, user);
+        return session_answer(ctx, raw, f, None, user);
     }
     if raw.starts_with(PENDING_PREFIX) {
         let Some(p) = pending(raw, &ctx.service_id) else {
             return gerr(400, "refresh_token_not_found", "Invalid Refresh Token: Refresh Token Not Found");
         };
         let user = principal_by_id(&p.principal_id).map(|u| user_json(&ctx.cfg.app_id, &ctx.service_id, &u)).unwrap_or(Value::Null);
-        return session_answer(ctx, raw, pending_claims(&ctx.cfg.app_id, &p), p.exp, None, user);
+        return session_answer(ctx, raw, pending_facts(ctx, raw, &p), None, user);
     }
     match app_login::refresh(raw, Some(&ctx.service_id)) {
         Ok(app_login::Refresh::Ok(d)) => {
             let p = skin::resolve_skin_token(&d.session.raw).and_then(|x| x.principal_id).and_then(|id| principal_by_id(&id));
-            let (claims, exp) = pass_facts(ctx, &d.session.raw);
-            session_answer(ctx, &d.session.raw, claims, exp, Some(&d.refresh), p.map(|p| user_json(&ctx.cfg.app_id, &ctx.service_id, &p)).unwrap_or(Value::Null))
+            session_answer(ctx, &d.session.raw, pass_facts(ctx, &d.session.raw), Some(&d.refresh), p.map(|p| user_json(&ctx.cfg.app_id, &ctx.service_id, &p)).unwrap_or(Value::Null))
         }
         Ok(app_login::Refresh::Reused) => gerr(400, "refresh_token_already_used", "Invalid Refresh Token: Already Used"),
         Ok(app_login::Refresh::Invalid) => gerr(400, "refresh_token_not_found", "Invalid Refresh Token: Refresh Token Not Found"),
@@ -637,8 +649,7 @@ fn pkce(req: &DoorRequest, ctx: &Ctx) -> DoorAnswer {
         return gerr(500, "unexpected_failure", "the exchange gave no pass");
     };
     let p = out["principalId"].as_str().and_then(principal_by_id);
-    let (claims, exp) = pass_facts(ctx, pass);
-    session_answer(ctx, pass, claims, exp, None, p.map(|p| user_json(&ctx.cfg.app_id, &ctx.service_id, &p)).unwrap_or(Value::Null))
+    session_answer(ctx, pass, pass_facts(ctx, pass), None, p.map(|p| user_json(&ctx.cfg.app_id, &ctx.service_id, &p)).unwrap_or(Value::Null))
 }
 
 /// A mailed link's token for this App: who it is for (not used yet).
@@ -676,7 +687,8 @@ fn verify_post(req: &DoorRequest, ctx: &Ctx) -> DoorAnswer {
         return gerr(403, "otp_expired", "Email link is invalid or has expired");
     };
     let (raw, user, p) = pending_session(ctx, &t, token);
-    session_answer(ctx, &raw, pending_claims(&ctx.cfg.app_id, &p), p.exp, None, user)
+    let f = pending_facts(ctx, &raw, &p);
+    session_answer(ctx, &raw, f, None, user)
 }
 
 /// May a mailed link send the browser to `url`? The App's own host (the
@@ -712,7 +724,10 @@ fn verify_link(req: &DoorRequest, ctx: &Ctx, q: &HashMap<String, String>) -> Doo
     let (raw, _, p) = pending_session(ctx, &t, token);
     let a = DoorAnswer::new(303).header("Location", redirect);
     match ctx.ingress {
-        Ingress::Public { .. } => with_cookies(a, Some((&raw, &door::wrap_pass(&raw, &pending_claims(&ctx.cfg.app_id, &p)), PENDING_TTL.as_secs() as i64))),
+        Ingress::Public { .. } => {
+            let ttl = PENDING_TTL.as_secs() as i64;
+            with_cookies(a, Some((&raw, &pending_facts(ctx, &raw, &p).token, ttl, ttl)))
+        }
         // On the link a click can't happen; answer the pass for server code.
         Ingress::Link => a.header("x-k2-pending-pass", raw),
     }

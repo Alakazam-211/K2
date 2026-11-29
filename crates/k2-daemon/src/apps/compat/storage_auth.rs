@@ -144,9 +144,10 @@ pub fn resolve(app: &AppFacts, b: &DoorConfig, via: Via, r: &ReqAuth, look: &Loo
             }
             if let Some(raw) = raw_bearer.filter(|raw| *raw != t) {
                 let pass = (look.pass)(t).map_err(|e| StorageError::unavailable(format!("can't read sessions: {e}")))?;
-                let ok = pass.as_ref().is_some_and(|p| super::door::claims_match(raw, &super::door::session_claims(&app.app_id, p)));
-                if !ok {
-                    return Err(StorageError::invalid_jwt(concat!("the token's claims are not the ones ", k2_core::product_name!(), " wrote for this session: sign in again")));
+                match pass.as_ref().map(|p| super::door::session_token_ok(raw, &app.app_id, p)) {
+                    Some(Ok(())) => {}
+                    Some(Err(super::door::TokenRefused::Expired)) => return Err(StorageError::invalid_jwt("the token has expired: refresh the session")),
+                    _ => return Err(StorageError::invalid_jwt(concat!("the token's claims are not the ones ", k2_core::product_name!(), " wrote for this session: sign in again"))),
                 }
             }
             return person(app, t, look);
@@ -422,7 +423,7 @@ mod tests {
     fn the_auth_doors_pass_in_a_jwt_shape_is_the_pass_on_the_link() {
         let raw = "k2skn_tok1.secret";
         let p = pass("svc-jobs");
-        let wrapped = crate::apps::compat::door::wrap_pass(raw, &crate::apps::compat::door::session_claims("jobs", &p));
+        let wrapped = crate::apps::compat::door::session_token(raw, "jobs", &p).0;
         let r = ReqAuth { method: "GET".into(), authorization: Some(format!("Bearer {wrapped}")), ..Default::default() };
         let c = run(&bind(), Via::Link, r.clone(), Some(p.clone()), None).expect("the wrapped pass");
         assert_eq!(c.role, DbRole::Authenticated);

@@ -65,11 +65,16 @@ export function storageKey(supabaseUrl: string): string {
   return `sb-${new URL(supabaseUrl).hostname.split('.')[0]}-auth-token`
 }
 
-/** The session supabase-js reads, rebuilt from K2's two cookies. */
+/**
+ * The session supabase-js reads, rebuilt from K2's two cookies. The JWT
+ * cookie lives as its token does (an hour at most); without it the session
+ * reads as expired, so supabase-js refreshes (the refresh token is the
+ * pass) and K2 answers a new token with the claims as they are then.
+ */
 export function sessionFrom(pass: string, jwt: string | undefined): Record<string, unknown> {
   const token = jwt && passOf(jwt) === pass ? jwt : pass
   const c = claimsOf(token) ?? {}
-  const exp = typeof c.exp === 'number' ? c.exp : Math.floor(Date.now() / 1000) + 3600
+  const exp = typeof c.exp === 'number' ? c.exp : Math.floor(Date.now() / 1000)
   return {
     access_token: token,
     refresh_token: pass,

@@ -289,6 +289,116 @@ pub fn session_claims(app_id: &str, pass: &SkinPass) -> Value {
     pass_claims(app_id, &pid, &email, pass.expires_at)
 }
 
+/// The longest a session's wrapped token says it lasts (`exp`), whatever
+/// the pass's own life (a web pass's days, a device sign-in's weeks): an
+/// hour, as Supabase's access tokens. supabase-js then refreshes, and the
+/// refresh answers a new token with the claims as they are then. The pass
+/// itself keeps its own life.
+pub const TOKEN_TTL_SECS: i64 = 3600;
+
+/// The claims a session's wrapped token carries, as of now: lane A's
+/// claims for the App user (`sub`, `email`, `session_id`, `app_metadata`,
+/// `user_metadata`, …) when it can be read, else [`session_claims`]; `iat`
+/// now, `exp` at most [`TOKEN_TTL_SECS`] away and never past the pass's end.
+pub fn token_claims(app_id: &str, pass: &SkinPass) -> Value {
+    let now = now_secs();
+    let mut c = user_claims(app_id, pass).unwrap_or_else(|| session_claims(app_id, pass));
+    let end = pass.expires_at.unwrap_or(NO_EXPIRY);
+    c["iat"] = json!(now);
+    c["exp"] = json!(end.min(now + TOKEN_TTL_SECS));
+    c
+}
+
+/// The tokens K2 handed out per pass (the sha256 of each one's claims
+/// part, and its `exp`), so a token K2 wrote keeps working until its own
+/// `exp` even after the claims moved on (as a Supabase access token does).
+/// Memory only: after a restart a token is taken while its claims are
+/// still the current ones.
+fn issued() -> &'static Mutex<std::collections::HashMap<String, Vec<(String, i64)>>> {
+    static I: OnceLock<Mutex<std::collections::HashMap<String, Vec<(String, i64)>>>> = OnceLock::new();
+    I.get_or_init(Default::default)
+}
+
+/// Tokens kept per pass (the newest).
+const ISSUED_PER_PASS: usize = 16;
+
+fn claims_digest(token: &str) -> Option<String> {
+    use sha2::Digest as _;
+    let mid = token.split('.').nth(1)?;
+    Some(sha2::Sha256::digest(mid.as_bytes()).iter().map(|b| format!("{b:02x}")).collect())
+}
+
+/// A session's wrapped token, issued now ([`token_claims`]), and its `exp`.
+/// `raw` is the pass `pass` was read from.
+pub fn session_token(raw: &str, app_id: &str, pass: &SkinPass) -> (String, i64) {
+    let claims = token_claims(app_id, pass);
+    let exp = claims["exp"].as_i64().unwrap_or(0);
+    let token = wrap_pass(raw, &claims);
+    if let Some(d) = claims_digest(&token) {
+        let now = now_secs();
+        let mut g = issued().lock().unwrap_or_else(|e| e.into_inner());
+        g.retain(|_, v| {
+            v.retain(|(_, e)| *e > now);
+            !v.is_empty()
+        });
+        let v = g.entry(pass.id.clone()).or_default();
+        v.push((d, exp));
+        if v.len() > ISSUED_PER_PASS {
+            v.remove(0);
+        }
+    }
+    (token, exp)
+}
+
+/// Why a session's token is refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TokenRefused {
+    /// Its `exp` has passed: refresh the session.
+    Expired,
+    /// Its claims are not ones K2 wrote for this session.
+    Edited,
+}
+
+/// Is `token` a bare pass, or a token K2 wrote for `pass` that hasn't
+/// expired? supabase-js's `getClaims` trusts a token's claims once
+/// `GET /auth/v1/user` accepts it, so a token whose claims someone edited
+/// (another `sub`, an `app_metadata` K2 never wrote, a later `exp`) is
+/// refused. One K2 handed out ([`session_token`]) is taken until its `exp`;
+/// one it doesn't remember (a restart) only while its claims are the
+/// current ones and its `exp` within [`TOKEN_TTL_SECS`] and the pass's end.
+pub fn session_token_ok(token: &str, app_id: &str, pass: &SkinPass) -> Result<(), TokenRefused> {
+    let Some(c) = wrapped_claims(token) else { return Ok(()) };
+    let now = now_secs();
+    let exp = c.get("exp").and_then(Value::as_i64).ok_or(TokenRefused::Edited)?;
+    if exp <= now {
+        return Err(TokenRefused::Expired);
+    }
+    let remembered = claims_digest(token).is_some_and(|d| {
+        let g = issued().lock().unwrap_or_else(|e| e.into_inner());
+        g.get(&pass.id).is_some_and(|v| v.iter().any(|(x, e)| *x == d && *e == exp))
+    });
+    if remembered {
+        return Ok(());
+    }
+    let end = pass.expires_at.unwrap_or(NO_EXPIRY);
+    if exp > end || exp > now + TOKEN_TTL_SECS {
+        return Err(TokenRefused::Edited);
+    }
+    let strip = |v: &Value| {
+        let mut v = v.clone();
+        if let Some(o) = v.as_object_mut() {
+            o.remove("iat");
+            o.remove("exp");
+        }
+        v
+    };
+    if strip(&c) == strip(&token_claims(app_id, pass)) {
+        Ok(())
+    } else {
+        Err(TokenRefused::Edited)
+    }
+}
+
 /// The claims inside a [`wrap_pass`] token (`None`: a bare pass).
 pub fn wrapped_claims(token: &str) -> Option<Value> {
     use base64::Engine as _;
@@ -473,8 +583,12 @@ pub fn resolve(req: &DoorRequest, ctx: &Ctx) -> Result<Resolved, DoorAnswer> {
         let Some(pass) = k2_core::skin::resolve_skin_token(b).filter(|p| p.session && p.app == svc) else {
             return Err(refuse(401, "pass_invalid", "the pass is not a live session of this App", Some("sign in again")));
         };
-        if !claims_match(raw_bearer.unwrap_or(b), &session_claims(app, &pass)) {
-            return Err(refuse(401, "bad_jwt", concat!("the token's claims are not the ones ", k2_core::product_name!(), " wrote for this session"), Some("sign in again")));
+        match session_token_ok(raw_bearer.unwrap_or(b), app, &pass) {
+            Ok(()) => {}
+            Err(TokenRefused::Expired) => return Err(refuse(401, "bad_jwt", "the token has expired", Some("refresh the session (its refresh token answers a new one)"))),
+            Err(TokenRefused::Edited) => {
+                return Err(refuse(401, "bad_jwt", concat!("the token's claims are not the ones ", k2_core::product_name!(), " wrote for this session"), Some("sign in again")));
+            }
         }
         let device = k2_core::skin::app_login::device_for_session(&pass.id).ok().flatten().is_some();
         if !link && !device && !super::door_config::bearer_public(cfg.session_bearer_public) {

@@ -76382,7 +76382,9 @@ WHO A REQUEST IS
   On the public host a session answer sets the HttpOnly cookies and its
   JSON holds no token. On the link, access_token is the pass in a JWT's
   shape (supabase-js decodes it in setSession); never edit its claims: a
-  token whose claims K2 didn't write is refused.
+  token whose claims K2 didn't write is refused. It lasts an hour at
+  most, whatever the session's own life; a refresh (refresh_token)
+  answers a new one with the claims as they are then.
   A new password through a session needs the current one:
   updateUser({password, current_password}); without it the answer is 400
   reauthentication_needed, and a wrong one reauthentication_not_valid

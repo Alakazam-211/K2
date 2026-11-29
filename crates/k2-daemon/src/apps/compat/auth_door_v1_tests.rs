@@ -22,13 +22,14 @@ fn a_pass_that_ends_mid_session_gets_a_clean_refusal_never_a_loop() {
     let pk = publishable_key(&f.svc);
     let lc = ctx(&f, Ingress::Link, |_| {});
     let login = || body(&route(&req("POST", "/auth/v1/token?grant_type=password", &[("apikey", &pk)], json!({"email": "ann-auth_life@example.com", "password": "correct horse 1"})), &lc));
-    // A fresh session ends well past supabase-js's refresh window, and a
-    // refresh answers that same end: the client won't ask again soon.
+    // A fresh session's token ends well past supabase-js's refresh window
+    // (an hour), and a refresh answers a new token on the same pass.
     let s = login();
     let (token, rt) = (s["access_token"].as_str().unwrap().to_string(), s["refresh_token"].as_str().unwrap().to_string());
     assert!(s["expires_in"].as_i64().unwrap() > REFRESH_MARGIN_SECS, "{s}");
     let r = body(&route(&req("POST", "/auth/v1/token?grant_type=refresh_token", &[("apikey", &pk)], json!({"refresh_token": rt})), &lc));
-    assert_eq!(r["expires_at"], s["expires_at"], "a plain pass never moves its end");
+    assert_eq!(door::unwrap_pass(r["access_token"].as_str().unwrap()), door::unwrap_pass(&token), "the same pass: {r}");
+    assert!(r["expires_at"].as_i64().unwrap() >= s["expires_at"].as_i64().unwrap() && r["expires_in"].as_i64().unwrap() <= door::TOKEN_TTL_SECS, "{r}");
     // A pass with no end of its own reads as 2100: never refreshed.
     assert_eq!(door::pass_claims(&f.app, "u", "e", None)["exp"], door::NO_EXPIRY);
     // Inside the refresh window: a clean "sign in again", not the same answer again.
@@ -93,6 +94,90 @@ fn cookie_pass(a: &DoorAnswer) -> String {
 
 fn ann(f: &Fx) -> String {
     skin::list_principals().unwrap().into_iter().find(|p| p.id == f.ann_id).unwrap().username
+}
+
+/// Max-Age of the cookie `name` an answer sets.
+fn cookie_age(a: &DoorAnswer, name: &str) -> i64 {
+    a.headers
+        .iter()
+        .find(|(k, v)| k.eq_ignore_ascii_case("set-cookie") && v.starts_with(&format!("{name}=")))
+        .and_then(|(_, v)| v.split("Max-Age=").nth(1))
+        .and_then(|s| s.split(';').next())
+        .and_then(|s| s.trim().parse().ok())
+        .unwrap_or_else(|| panic!("no {name} cookie: {:?}", a.headers))
+}
+
+/// Every pass's token says an hour at most (door::TOKEN_TTL_SECS): a device
+/// sign-in's pass lives weeks, its token an hour, and the pass keeps its
+/// own life. On the public host the JWT cookie lives as the token, the
+/// pass cookie as the pass.
+#[test]
+fn every_token_says_an_hour_at_most_and_the_pass_keeps_its_life() {
+    let f = fx("auth_ttl");
+    let pk = publishable_key(&f.svc);
+    let lc = ctx(&f, Ingress::Link, |_| {});
+    let a = route(&req("POST", "/auth/v1/token?grant_type=refresh_token", &[("apikey", &pk)], json!({"refresh_token": f.device_refresh})), &lc);
+    assert_eq!(a.status, 200, "{}", body(&a));
+    let b = body(&a);
+    let now = now_secs();
+    assert!(b["expires_in"].as_i64().unwrap() <= door::TOKEN_TTL_SECS, "a device sign-in's token: {b}");
+    assert!(b["expires_at"].as_i64().unwrap() <= now + door::TOKEN_TTL_SECS + 1, "{b}");
+    let token = b["access_token"].as_str().unwrap();
+    let c = door::wrapped_claims(token).unwrap();
+    assert!(c["exp"].as_i64().unwrap() - now <= door::TOKEN_TTL_SECS, "the token's own claims say it too: {c}");
+    let pass = skin::resolve_skin_token(door::unwrap_pass(token)).unwrap();
+    assert!(pass.expires_at.unwrap() - now > door::TOKEN_TTL_SECS, "the pass keeps its own life: {:?}", pass.expires_at);
+    let a = route(&req("GET", "/auth/v1/user", &[("apikey", &pk), ("Authorization", &format!("Bearer {token}"))], Value::Null), &lc);
+    assert_eq!(a.status, 200, "{}", body(&a));
+    // The public host: the pass cookie for the pass's life, the JWT cookie an hour.
+    skin::set_principal_password(&ann(&f), Some("correct horse 1")).unwrap();
+    let a = route(&req("POST", "/auth/v1/token?grant_type=password", &[("apikey", &pk)], json!({"email": "ann-auth_ttl@example.com", "password": "correct horse 1"})), &ctx(&f, public(), |_| {}));
+    assert_eq!(a.status, 200, "{}", body(&a));
+    assert!(cookie_age(&a, JWT_COOKIE) <= door::TOKEN_TTL_SECS, "{:?}", a.headers);
+    assert!(cookie_age(&a, SESSION_COOKIE) > door::TOKEN_TTL_SECS, "{:?}", a.headers);
+    assert!(body(&a)["expires_in"].as_i64().unwrap() <= door::TOKEN_TTL_SECS);
+}
+
+/// A refresh answers a new token with the claims as they are then (an
+/// app_metadata change shows in it); a token K2 wrote keeps working until
+/// its own exp; an expired one, or one that says it lasts longer, is
+/// refused on every door.
+#[test]
+fn a_refresh_answers_the_claims_as_they_are_now() {
+    use base64::Engine as _;
+    let b64 = base64::engine::general_purpose::URL_SAFE_NO_PAD;
+    let f = fx("auth_fresh");
+    skin::set_principal_password(&ann(&f), Some("correct horse 1")).unwrap();
+    let pk = publishable_key(&f.svc);
+    let lc = ctx(&f, Ingress::Link, |_| {});
+    let s = body(&route(&req("POST", "/auth/v1/token?grant_type=password", &[("apikey", &pk)], json!({"email": "ann-auth_fresh@example.com", "password": "correct horse 1"})), &lc));
+    let (t1, rt) = (s["access_token"].as_str().unwrap().to_string(), s["refresh_token"].as_str().unwrap().to_string());
+    let c1 = door::wrapped_claims(&t1).unwrap();
+    assert_eq!(c1["sub"], f.ann_id.as_str());
+    assert!(c1["app_metadata"].get("role").is_none(), "{c1}");
+    skin::compat::set_metadata(&f.svc, &f.ann_id, Some(&json!({"role": "admin"})), None).unwrap();
+    let r = body(&route(&req("POST", "/auth/v1/token?grant_type=refresh_token", &[("apikey", &pk)], json!({"refresh_token": rt})), &lc));
+    let t2 = r["access_token"].as_str().unwrap().to_string();
+    assert_eq!(door::wrapped_claims(&t2).unwrap()["app_metadata"]["role"], "admin", "the refreshed token carries the new app_metadata: {r}");
+    let get = |t: &str| route(&req("GET", "/auth/v1/user", &[("apikey", &pk), ("Authorization", &format!("Bearer {t}"))], Value::Null), &lc);
+    let data = |t: &str| door::resolve(&DoorRequest { method: "GET".into(), path: "/rest/v1/x".into(), headers: vec![("apikey".into(), pk.clone()), ("authorization".into(), format!("Bearer {t}"))], ..Default::default() }, &lc);
+    for t in [&t1, &t2] {
+        assert_eq!(get(t).status, 200, "a token K2 wrote works until its exp");
+        assert!(data(t).is_ok());
+    }
+    let parts: Vec<&str> = t2.split('.').collect();
+    let with_exp = |exp: i64| {
+        let mut c = door::wrapped_claims(&t2).unwrap();
+        c["exp"] = json!(exp);
+        format!("{}.{}.{}", parts[0], b64.encode(c.to_string()), parts[2])
+    };
+    let expired = with_exp(now_secs() - 1);
+    let a = get(&expired);
+    assert_eq!((a.status, body(&a)["code"].as_str()), (403, Some("bad_jwt")), "{}", body(&a));
+    assert!(body(&a)["message"].as_str().unwrap().contains("expired"), "{}", body(&a));
+    assert!(data(&expired).is_err());
+    let longer = with_exp(now_secs() + 2 * door::TOKEN_TTL_SECS);
+    assert_eq!((get(&longer).status, data(&longer).is_err()), (403, true), "a token that says it lasts longer is not one K2 wrote");
 }
 
 #[test]

@@ -1415,6 +1415,10 @@ mod tests {
             compat.contains("#[cfg(test)]\nmod storage_real_pg;"),
             "apps/compat/storage_real_pg.rs is listed as test-only, so apps/compat/mod.rs keeps `mod storage_real_pg;` under #[cfg(test)]"
         );
+        assert!(
+            read("apps/compat/rest_door.rs").contains("#[cfg(test)]\n#[path = \"rest_door_real_pg.rs\"]\nmod real_pg;"),
+            "apps/compat/rest_door_real_pg.rs is listed as test-only, so apps/compat/rest_door.rs keeps its `mod real_pg;` under #[cfg(test)]"
+        );
         for (f, why) in SPAWN_SITES {
             if why.starts_with("WRAPPED") {
                 assert!(read(f).contains("agent_cgroup::wrap("), "{f} is named wrapped but never calls agent_cgroup::wrap");
@@ -1435,6 +1439,7 @@ mod tests {
         ("apps/box_prep.rs", "box preparation by the owner: systemctl and K2's own tools"),
         ("apps/db_connect_real_pg.rs", "an #[ignore] real-Postgres harness (node, psql), not daemon code"),
         ("apps/compat/storage_real_pg.rs", "test-only real-PG drill, not an agent command (#[cfg(test)] in apps/compat, psql and K2's own Postgres tools)"),
+        ("apps/compat/rest_door_real_pg.rs", "test-only real-PG drill, not an agent command (#[cfg(test)] in apps/compat/rest_door.rs; node runs the SSR end-to-end script)"),
         ("apps/podman_install.rs", "package queries for the owner's Podman install (dpkg-query, rpm, pacman)"),
         ("apps/process_exception.rs", "systemctl for the owner's process-engine exception"),
         ("v1_sandboxes/policy.rs", "cp of sandbox policy files (K2's own program); sandbox commands run in microVM cells (unbound, M2)"),

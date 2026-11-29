@@ -16,10 +16,11 @@ import { fixtureComplianceClient, loadComplianceFixture, type ComplianceFixtureN
 import { useComplianceLocation, useComplianceSource } from './compliance-location'
 import { useConnectHostStore } from '@/stores/connect-host'
 import { useSettingsStore } from '@/stores/settings'
+import { primaryScope } from '@/kessel/server-scope'
 
 async function settle(name: ComplianceFixtureName): Promise<void> {
   useComplianceSource.setState({ fixture: name })
-  render(<ComplianceHomeChip />)
+  render(<ComplianceHomeChip scope={primaryScope()} />)
   // The fixture loads, then the card is read.
   await loadComplianceFixture(name)
   await new Promise((r) => setTimeout(r, 0))
@@ -91,7 +92,7 @@ describe('Settings home chip', () => {
           if (kept) c.status = 'unknown'
           kept = true
         }
-    render(<ComplianceHomeChip client={fixtureComplianceClient(fx)} />)
+    render(<ComplianceHomeChip scope={primaryScope()} client={fixtureComplianceClient(fx)} />)
     await waitFor(() => expect(screen.getByTestId('compliance-home-chip').textContent).toBe('SOC 2 readiness: 1 gap'))
   })
 
@@ -111,7 +112,7 @@ describe('Settings home chip', () => {
     for (const a of fx.card.areas) for (const c of a.checks) if (c.status === 'gap') c.status = 'unknown'
     const client = fixtureComplianceClient(fx)
     const read = vi.spyOn(client, 'getCard')
-    render(<ComplianceHomeChip client={client} />)
+    render(<ComplianceHomeChip scope={primaryScope()} client={client} />)
     await waitFor(() => expect(read).toHaveBeenCalled())
     await new Promise((r) => setTimeout(r, 10))
     expect(screen.queryByTestId('compliance-home-chip')).toBeNull()

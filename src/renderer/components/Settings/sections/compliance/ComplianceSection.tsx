@@ -3,6 +3,7 @@
 // web share it.
 
 import React, { useEffect, useState } from 'react'
+import type { ServerScope } from '@/kessel/server-scope'
 import type { SettingEntry } from '../../searchManifest'
 import { SETTING_ROW_HINT, SettingDropdown, SettingsLoadState } from '../../controls/SettingControls'
 import {
@@ -51,11 +52,12 @@ function DevFixturePicker(): React.JSX.Element {
   )
 }
 
-export function ComplianceSection(): React.JSX.Element {
+/** `scope`: the server this page shows. */
+export function ComplianceSection({ scope }: { scope: ServerScope }): React.JSX.Element {
   const [tab, setTab] = useState<ComplianceTab>('report')
   const href = useComplianceLocation((s) => s.href)
   const fixture = useComplianceSource((s) => s.fixture)
-  const client = useComplianceClient()
+  const client = useComplianceClient(scope)
 
   // A location with a filter (the home chip) is about the report card.
   useEffect(() => {

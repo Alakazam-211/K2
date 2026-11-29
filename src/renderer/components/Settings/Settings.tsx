@@ -730,7 +730,7 @@ export default function Settings(): React.JSX.Element {
         )}
         {activeSection === 'compliance' && (
           <SectionErrorBoundary>
-            <ComplianceSection />
+            <ComplianceSection scope={settingsPrimaryScope()} />
           </SectionErrorBoundary>
         )}
         {activeSection === 'companion' && (

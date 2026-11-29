@@ -15,14 +15,16 @@ import { Tag, usePressSpring } from '@/components/ui'
 import { ComplianceStatusGlyph } from '@/components/AgentStatus/ComplianceStatusGlyphs'
 import { useConnectHostStore } from '@/stores/connect-host'
 import { useSettingsStore } from '@/stores/settings'
+import type { ServerScope } from '@/kessel/server-scope'
 import type { ComplianceClient } from './compliance-api'
 import { CHIP_LABEL, chipText } from './compliance-copy'
 import { chipGapCount } from './compliance-model'
 import { complianceHref, useComplianceLocation } from './compliance-location'
 import { useComplianceClient } from './use-compliance-client'
 
-export function ComplianceHomeChip({ client: given }: { client?: ComplianceClient } = {}): React.JSX.Element | null {
-  const source = useComplianceClient()
+/** `scope`: the server the page shows; `client` replaces its client (tests). */
+export function ComplianceHomeChip({ scope, client: given }: { scope: ServerScope; client?: ComplianceClient }): React.JSX.Element | null {
+  const source = useComplianceClient(scope)
   const client = given ?? source
   const hostKey = useConnectHostStore((s) => (s.activeHost === 'local' ? 'local' : s.activeHost.id))
   const [gaps, setGaps] = useState(0)

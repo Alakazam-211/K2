@@ -202,7 +202,7 @@ export function GeneralSection(): React.JSX.Element {
             </p>
           </div>
           {/* The SOC 2 readiness chip: only with at least one gap. */}
-          <ComplianceHomeChip />
+          <ComplianceHomeChip scope={primaryScope()} />
         </div>
 
         <div

@@ -6,10 +6,13 @@ import { describe, expect, it, vi, beforeEach } from 'vitest'
 const h = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }))
 
 vi.mock('@/lib/daemon-cli', () => ({ daemonCliGet: h.get, daemonCliPost: h.post }))
-vi.mock('@/kessel/server-scope', () => ({ primaryScope: () => 'primary' }))
 
-import { httpComplianceClient } from './compliance-api'
+import { httpComplianceClientOn } from './compliance-api'
+import type { ServerScope } from '@/kessel/server-scope'
 import { DaemonHttpError } from '@/lib/daemon-http-error'
+
+const SCOPE = { id: 'host:server-01.k2.dev' } as ServerScope
+const httpComplianceClient = httpComplianceClientOn(SCOPE)
 
 beforeEach(() => {
   h.get.mockReset()
@@ -41,6 +44,17 @@ describe('routes', () => {
       ['compliance/run', { check: 'encryption.connect_tls' }],
       ['compliance/run', { persist: false }],
     ])
+  })
+
+  it('every call goes to the server the client was made for', async () => {
+    h.get.mockResolvedValue({})
+    h.post.mockResolvedValue({})
+    await httpComplianceClient.getCard()
+    await httpComplianceClient.getCheck('agents.named_principal')
+    await httpComplianceClient.getEvidence('ev_01JDX6VA11')
+    await httpComplianceClient.run()
+    await httpComplianceClient.setEnabled(true)
+    expect([...h.get.mock.calls, ...h.post.mock.calls].map((c) => c[0])).toEqual(Array(5).fill(SCOPE))
   })
 
   it('POST settings {enabled} (route name to confirm)', async () => {

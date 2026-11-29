@@ -10,13 +10,14 @@
 // The card is held in memory only. Nothing here writes card or evidence JSON
 // to localStorage, sessionStorage, IndexedDB or the Cache API.
 //
-// `ComplianceClient` is the seam the page reads through: `httpComplianceClient`
-// talks to the window's server; `fixtureComplianceClient` (compliance-
+// `ComplianceClient` is the seam the page reads through:
+// `httpComplianceClientOn(scope)` talks to the server `scope` names (Settings
+// passes the server the window shows); `fixtureComplianceClient` (compliance-
 // fixtures.ts) serves the dev fixtures with no daemon.
 
 import { daemonCliGet, daemonCliPost } from '@/lib/daemon-cli'
 import { httpStatusOf, errorMessage } from '@/lib/daemon-http-error'
-import { primaryScope } from '@/kessel/server-scope'
+import type { ServerScope } from '@/kessel/server-scope'
 
 // ── Route JSON ───────────────────────────────────────────────────────────
 
@@ -273,17 +274,19 @@ export async function readCompliance<T>(call: () => Promise<unknown>, valid: (v:
   }
 }
 
-export const httpComplianceClient: ComplianceClient = {
+/** The client for one server. Every call goes to `scope`, never to another
+ *  server. */
+export const httpComplianceClientOn = (scope: ServerScope): ComplianceClient => ({
   getCard(opts) {
     return readCompliance(
-      () => daemonCliGet<unknown>(primaryScope(), COMPLIANCE_ROUTES.card, undefined, { signal: opts?.signal }),
+      () => daemonCliGet<unknown>(scope, COMPLIANCE_ROUTES.card, undefined, { signal: opts?.signal }),
       isComplianceCard,
       opts?.signal,
     )
   },
   getCheck(id, opts) {
     return readCompliance(
-      () => daemonCliGet<unknown>(primaryScope(), COMPLIANCE_ROUTES.check, { id }, { signal: opts?.signal }),
+      () => daemonCliGet<unknown>(scope, COMPLIANCE_ROUTES.check, { id }, { signal: opts?.signal }),
       isComplianceCheck,
       opts?.signal,
     )
@@ -292,7 +295,7 @@ export const httpComplianceClient: ComplianceClient = {
     return readCompliance(
       () =>
         daemonCliGet<unknown>(
-          primaryScope(),
+          scope,
           COMPLIANCE_ROUTES.evidence,
           { id, raw: opts?.raw ? 1 : undefined },
           { signal: opts?.signal },
@@ -305,10 +308,10 @@ export const httpComplianceClient: ComplianceClient = {
     const body: { check?: string; persist?: boolean } = {}
     if (opts?.check) body.check = opts.check
     if (opts?.persist === false) body.persist = false
-    return readCompliance(() => daemonCliPost<unknown>(primaryScope(), COMPLIANCE_ROUTES.run, body), isRunStarted)
+    return readCompliance(() => daemonCliPost<unknown>(scope, COMPLIANCE_ROUTES.run, body), isRunStarted)
   },
   setEnabled(enabled) {
-    return readCompliance(() => daemonCliPost<unknown>(primaryScope(), COMPLIANCE_ROUTES.settings, { enabled }), isEnabledBody)
+    return readCompliance(() => daemonCliPost<unknown>(scope, COMPLIANCE_ROUTES.settings, { enabled }), isEnabledBody)
   },
   now: () => Date.now(),
-}
+})

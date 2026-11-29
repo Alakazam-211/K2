@@ -29,10 +29,19 @@ trap 'rm -rf "$tmp"' EXIT
 co="$tmp/co"
 mkdir -p "$co/scripts/lib"
 cp "$ROOT/scripts/release.sh" "$co/scripts/"
-for f in release-gates.sh rust-pin.sh compute-tier.sh linux-gate-spec.sh release-timer.sh release-repo.sh; do
+for f in release-gates.sh rust-pin.sh compute-tier.sh linux-gate-spec.sh release-timer.sh release-repo.sh release-dry.sh; do
     [ -f "$ROOT/scripts/lib/$f" ] && cp "$ROOT/scripts/lib/$f" "$co/scripts/lib/"
 done
 printf '[toolchain]\nchannel = "1.98.7"\n' > "$co/rust-toolchain.toml"
+# Step 0.5 first runs the private-names gate (scripts/private-docs-gate.sh,
+# the list required). Here a stub records the call and its switch, and
+# fails when STUB_NAMES_FAIL=1; the real gate has its own tests.
+cat > "$co/scripts/private-docs-gate.sh" <<'NAMES'
+#!/usr/bin/env bash
+echo "NAMES required=${K2_PRIVATE_NAMES_REQUIRED:-}" >> "$STUB_CALLS"
+[ "${STUB_NAMES_FAIL:-0}" = 1 ] && { echo "private-docs-gate: a private name is in the CLI's text (stub)" >&2; exit 1; }
+exit 0
+NAMES
 git -C "$co" init -q
 git -C "$co" add -A
 git -C "$co" -c user.email=t@t -c user.name=t commit -q -m gates
@@ -239,7 +248,7 @@ step_run() { # <name> [env…]; echoes rc
     local rc=0
     (cd "$co" && env PATH="$tmp/bin:$PATH" "$@" bash -c 'set -euo pipefail
         source scripts/lib/rust-pin.sh; source scripts/lib/compute-tier.sh; source scripts/lib/linux-gate-spec.sh; source scripts/lib/release-gates.sh
-        source scripts/lib/release-timer.sh
+        source scripts/lib/release-timer.sh; source scripts/lib/release-dry.sh
         k2rg_local() { echo "LOCAL $1" >> "$STUB_CALLS"; }
         source "$1"
         echo "LINUX_OK=$K2RG_LINUX_OK"' _ "$tmp/step05.sh") > "$tmp/out-$name" 2>&1 || rc=$?
@@ -249,6 +258,14 @@ locals() { grep '^LOCAL ' "$tmp/calls-$1" | cut -d' ' -f2 | tr '\n' ' ' | sed 's
 rc="$(step_run s-ok)"
 [ "$rc" = 0 ] && [ "$(locals s-ok)" = "cargo-macos" ] && grep -q "LINUX_OK=1" "$tmp/out-s-ok" && grep -q "Pre-flight gates passed." "$tmp/out-s-ok" \
     && pass "compute: 5 jobs, the mac check here, Step 0.6 told the Linux gate ran" || fail "s-ok rc=$rc locals=$(locals s-ok)" "$(cat "$tmp/out-s-ok")"
+[ "$(grep -c '^NAMES required=1$' "$tmp/calls-s-ok")" = 1 ] && [ "$(grep -c '^NAMES' "$tmp/calls-s-ok")" = 1 ] \
+    && pass "the private-names gate runs once, with its list required" || fail "s-ok names" "$(grep '^NAMES' "$tmp/calls-s-ok" || echo 'no private-names gate call')"
+rc="$(step_run s-names STUB_NAMES_FAIL=1)"
+[ "$rc" = 1 ] && grep -q "FATAL: the private-names gate failed" "$tmp/out-s-names" && ! grep -q '^RUN' "$tmp/calls-s-names" && [ -z "$(locals s-names)" ] \
+    && pass "a private name stops the release before any gate job" || fail "s-names rc=$rc locals=$(locals s-names)" "$(cat "$tmp/out-s-names")"
+rc="$(step_run s-dry K2_RELEASE_DRY=1 STUB_NAMES_FAIL=1)"
+grep -q "\[dry\] would: K2_PRIVATE_NAMES_REQUIRED=1 bash scripts/private-docs-gate.sh" "$tmp/out-s-dry" && ! grep -q '^NAMES' "$tmp/calls-s-dry" \
+    && pass "a dry run prints the private-names command instead of running it" || fail "s-dry rc=$rc" "$(cat "$tmp/out-s-dry")"
 rc="$(step_run s-down STUB_DOWN=1)"
 [ "$rc" = 0 ] && [ "$(locals s-down)" = "ratchet cargo-macos typecheck-web vitest vite-build-web" ] && ! grep -q '^RUN' "$tmp/calls-s-down" \
     && grep -q "K2 Compute is unreachable" "$tmp/out-s-down" && grep -q "LINUX_OK=0" "$tmp/out-s-down" \

@@ -15,17 +15,30 @@
 //! sending log chunks, state frames, offers and job ends. Meanwhile it times
 //! the GETs an agent switch makes (`thread?limit=25`, `thread/activity`,
 //! `sessions/list-for-workspace`, `workspace/agent-display-name`) and counts
-//! the main lock's waits.
+//! the main lock's waits and holds.
 //!
-//! Target: those GETs under 50 ms at p95 under that load. The numbers are
-//! printed (`LOAD:` lines) for the before/after comparison.
+//! Two tests run that load:
+//! - `compute_long_polls_reread_off_the_main_lock_under_job_churn` counts,
+//!   per call site, the main lock's holds (`k2_core::db::lock::holds`): a
+//!   waiting long-poll's re-reads take it 0 times (they read on the pool).
+//!   Counts, not time, so it holds on a busy machine too (the soak runs it
+//!   under CPU burners).
+//! - `compute_long_polls_and_job_churn_leave_the_ui_gets_fast` is the idle
+//!   node benchmark: those GETs under 50 ms at p95 under that load. It runs
+//!   alone (.config/nextest.toml) and the soak's burner step leaves it out
+//!   (scripts/test-soak-linux.sh): scheduler delay alone passes 50 ms there.
 //!
-//! Its own test binary: the file database is published process-wide
-//! (`init_database`), so the compute threads read the same database.
+//! Both print the numbers (`LOAD:` lines) for the before/after comparison.
+//!
+//! Its own test binary, one process per test (nextest): the file database
+//! is published process-wide (`init_database`), so the compute threads read
+//! the same database.
 
 #[path = "support/app_fixture.rs"]
 mod app_fixture;
 
+use std::collections::HashMap;
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -154,8 +167,74 @@ fn ms(d: Duration) -> String {
     format!("{:.1}ms", d.as_secs_f64() * 1000.0)
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn compute_long_polls_and_job_churn_leave_the_ui_gets_fast() {
+/// Main-lock holds by call site, `(file, line)`.
+type Sites = HashMap<(&'static str, u32), u64>;
+
+/// The holds each site took between two snapshots (sites that took none
+/// left out), sorted.
+fn taken(before: &Sites, after: &Sites) -> Vec<((&'static str, u32), u64)> {
+    let mut out: Vec<((&'static str, u32), u64)> = after
+        .iter()
+        .filter_map(|(site, n)| {
+            let d = match before.get(site) {
+                Some(b) => n - b,
+                None => *n,
+            };
+            (d > 0).then_some((*site, d))
+        })
+        .collect();
+    out.sort();
+    out
+}
+
+/// `jobs/get` and its `?wait=` loop.
+fn in_views(file: &str) -> bool {
+    Path::new(file).ends_with("k2-daemon/src/compute_views.rs")
+}
+
+/// `jobs/logs` and its `?wait=` loop.
+fn in_attempts(file: &str) -> bool {
+    Path::new(file).ends_with("k2-daemon/src/compute_attempts.rs")
+}
+
+fn shown(sites: &[((&'static str, u32), u64)]) -> String {
+    let parts: Vec<String> = sites.iter().map(|((f, l), n)| format!("{f}:{l} x{n}")).collect();
+    if parts.is_empty() {
+        "none".to_string()
+    } else {
+        parts.join(", ")
+    }
+}
+
+/// What one run of the load measured while the UI GETs were timed.
+struct Measured {
+    /// The 95th percentile of every UI GET.
+    p95: Duration,
+    /// Compute long-poll answers.
+    served_during: u64,
+    /// Main-lock holds at the long-polls' own read sites: every site in
+    /// compute_attempts.rs (it has no main-lock site since the read-pool
+    /// change), and every site in compute_views.rs that a plain answer
+    /// (no `wait`) did not take. A waiting long-poll's re-reads are there.
+    waiting_holds: Vec<((&'static str, u32), u64)>,
+}
+
+/// Both tests publish the file database process-wide, so each needs a
+/// process of its own: cargo-nextest runs them that way. A plain `cargo
+/// test` of the whole binary fails here; with plain `cargo test` run one
+/// test by name.
+#[test]
+fn runner_guard() {
+    assert!(
+        std::env::var_os("NEXTEST").is_some(),
+        "run this binary with cargo-nextest (`cargo nextest run -p k2-daemon --test compute_db_lock_load_integration`), \
+         or one test at a time by name: both tests publish the file database process-wide"
+    );
+}
+
+/// The load (see the file's doc). Every frame comes from this test; prints
+/// the `LOAD:` lines and returns what the tests assert on.
+async fn run_the_load() -> Measured {
     let env = setup(&[("K2_COMPUTE", "1")]);
     // The file database the daemon opens (WAL, read pool), for every thread.
     let db = k2_core::db::init_database().expect("open the home database under the temp HOME");
@@ -221,14 +300,29 @@ async fn compute_long_polls_and_job_churn_leave_the_ui_gets_fast() {
         let r = tokio::task::spawn_blocking(move || req_blocking(port, "GET", &pq, None)).await.unwrap();
         assert_eq!(r.status, 200, "{name}: {}", r.body);
     }
-    // The compute GETs work, by full id and by the short id.
+    // The compute GETs work, by full id and by the short id, and a log
+    // read. These plain answers (no `wait`) also name the compute_views.rs
+    // sites an answer takes the main lock at (a queued job's idle-CPU
+    // line, the node's health): the long-polls answer the same way, so
+    // those sites are theirs to take once per answer, not per re-read.
+    let calibrate_from = k2_core::db::lock::holds::by_site();
     for id in [&running[0], &queued[0]] {
         for token in [id.clone(), id[..8].to_string()] {
             let pq = format!("/cli/compute/jobs/get?token={tok}&job={token}");
             let r = tokio::task::spawn_blocking(move || req_blocking(port, "GET", &pq, None)).await.unwrap();
             assert_eq!(r.status, 200, "get {token}: {}", r.body);
+            if id == &queued[0] {
+                assert!(r.json()["queue"].is_object(), "a queued job's answer has its place in the queue: {}", r.body);
+            }
         }
     }
+    {
+        let pq = format!("/cli/compute/jobs/logs?token={tok}&job={}&cursor=0", &running[20][..8]);
+        let r = tokio::task::spawn_blocking(move || req_blocking(port, "GET", &pq, None)).await.unwrap();
+        assert_eq!(r.status, 200, "logs: {}", r.body);
+    }
+    let answer_sites: Vec<(&'static str, u32)> =
+        taken(&calibrate_from, &k2_core::db::lock::holds::by_site()).into_iter().map(|(site, _)| site).filter(|(f, _)| in_views(f)).collect();
 
     let stop = Arc::new(AtomicBool::new(false));
     let served = Arc::new(AtomicU64::new(0));
@@ -304,6 +398,7 @@ async fn compute_long_polls_and_job_churn_leave_the_ui_gets_fast() {
     // Let the long-polls settle in, then measure.
     tokio::time::sleep(Duration::from_secs(2)).await;
     let before = k2_core::db::lock::wait_stats();
+    let holds_before = k2_core::db::lock::holds::by_site();
     let served_before = served.load(Ordering::Relaxed);
     let samples = tokio::task::spawn_blocking({
         let ui = ui.clone();
@@ -326,6 +421,7 @@ async fn compute_long_polls_and_job_churn_leave_the_ui_gets_fast() {
     .await
     .unwrap();
     let after = k2_core::db::lock::wait_stats();
+    let holds = taken(&holds_before, &k2_core::db::lock::holds::by_site());
     let served_during = served.load(Ordering::Relaxed) - served_before;
 
     // Wind down: the nodes stop, every job ends, the long-polls return.
@@ -374,5 +470,31 @@ async fn compute_long_polls_and_job_churn_leave_the_ui_gets_fast() {
         ms(waited),
         ms(if waits > 0 { waited / waits as u32 } else { Duration::ZERO }),
     );
-    assert!(p95 < Duration::from_millis(50), "the UI GETs took {} at p95 under the compute load (target < 50 ms)", ms(p95));
+    let compute: Vec<((&'static str, u32), u64)> = holds.into_iter().filter(|((f, _), _)| in_views(f) || in_attempts(f)).collect();
+    let (answering, waiting_holds): (Vec<_>, Vec<_>) = compute.into_iter().partition(|((f, l), _)| in_views(f) && answer_sites.contains(&(*f, *l)));
+    eprintln!("LOAD: main-lock holds over {}s at jobs/get and jobs/logs sites: answer sites {}; waiting sites {}", LOAD_FOR.as_secs(), shown(&answering), shown(&waiting_holds));
+    Measured { p95, served_during, waiting_holds }
+}
+
+/// The soak's check: a waiting `jobs/get?wait=` or `jobs/logs?wait=`
+/// re-reads on the read pool, never under the main lock, however busy the
+/// machine is.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn compute_long_polls_reread_off_the_main_lock_under_job_churn() {
+    let m = run_the_load().await;
+    assert!(m.served_during > 0, "no compute long-poll answered while the load ran, so it measured nothing");
+    assert!(
+        m.waiting_holds.is_empty(),
+        "waiting compute long-polls took the main lock ({} answers meanwhile): {}; their re-reads belong on the read pool (k2_core::db::read)",
+        m.served_during,
+        shown(&m.waiting_holds)
+    );
+}
+
+/// The idle-node benchmark: runs alone (.config/nextest.toml), and not in
+/// the soak's burner step (scripts/test-soak-linux.sh).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn compute_long_polls_and_job_churn_leave_the_ui_gets_fast() {
+    let m = run_the_load().await;
+    assert!(m.p95 < Duration::from_millis(50), "the UI GETs took {} at p95 under the compute load (target < 50 ms)", ms(m.p95));
 }

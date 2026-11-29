@@ -13,6 +13,7 @@
 it_apps  publish_skin_gateway::skin_daemon_thread_answer_void_caps_and_rooms  its agent runs in a login shell, which never starts
 it_apps  skin_integration::skin_guest_binary_create_copy_move_and_pin_find_only  plants a live login-shell PTY
 it_contract  users_admins_only_integration::t1_1_no_agent_credential_reaches_any_users_arm  spawns a login shell for the agent credential
+it_misc  product_feedback_integration::server_keys_need_an_admin_and_each_change_is_audited  its terminal passport is a person's shell tab, a login shell
 it_sessions  pinned_chat_ensure_integration::empty_command_v2_spawn_evicts_planted_canonical_shell  spawns a login-shell PTY
 it_sessions  pinned_chat_ensure_integration::planted_shell_on_canonical_key_is_not_reused_by_ensure  spawns a login-shell PTY
 it_sessions  pinned_chat_ensure_integration::tab_empty_spawn_stays_a_shell_and_does_not_steal_project_id  an empty spawn is a login shell
@@ -20,6 +21,7 @@ it_sessions  reaper_close_guard_integration::v2_close_without_reason_does_not_re
 it_sessions  remote_session_shell_integration::shell_spawn_write_read_gate_revoke_disable  a remote-session shell is a login shell
 it_sessions  session_origin_integration::a_persons_own_shell_tab_is_a_shell  a person's shell tab is the empty-command login shell
 it_sessions  session_origin_integration::a_session_with_no_recorded_origin_is_an_agent  its session with no recorded origin is the default login shell
+it_sessions  sidecar_cli_integration::agent_permission_refusals  its shell-tab passport is a person's shell tab, a login shell
 it_sessions  terminal_read_scope_integration::other_principals_read_as_before_or_not_at_all  reads a remote-session shell, which is a login shell
 it_sessions  v2_spawn_bare_tab_cap::attached_sessions_stop_counting_against_the_cap  fills the cap with login shells
 it_sessions  v2_spawn_bare_tab_cap::bare_tab_cap_refuses_spawn_number_cap_plus_one  fills the cap with login shells

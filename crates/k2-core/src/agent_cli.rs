@@ -244,8 +244,11 @@ impl Default for Held {
 /// command is `from` with no word, path or host character just before it
 /// (letters, digits, `_ . / - ~ $ : @ \ =`), followed by a backtick (`` `k2` ``)
 /// or by one space and a lowercase word, a flag or a placeholder
-/// (`k2 msg`, `k2 --help`, `k2 <noun>`). The same bytes, borrowed, when
-/// nothing changes.
+/// (`k2 msg`, `k2 --help`, `k2 <noun>`). Never a value: not after a flag
+/// (`--workspace k2 --userns`) nor after a word that names one
+/// ([`VALUE_AFTER`]: `workspace k2 is …`, ``the node `k2` …``), so a name
+/// that is exactly the command stays as typed. The same bytes, borrowed,
+/// when nothing changes.
 pub fn rename_command<'a>(text: &'a str, from: &str, to: &str) -> Cow<'a, str> {
     if from.is_empty() || from == to || !text.contains(from) {
         return Cow::Borrowed(text);
@@ -270,9 +273,15 @@ pub fn rename_command<'a>(text: &'a str, from: &str, to: &str) -> Cow<'a, str> {
     Cow::Owned(out)
 }
 
+/// Words after which the next word is a value (a name), never the command.
+const VALUE_AFTER: &[&str] = &["workspace", "agent", "user", "node", "server", "handle"];
+
 fn is_command_at(text: &str, i: usize, len: usize) -> bool {
     let joined = |c: char| c.is_alphanumeric() || matches!(c, '_' | '.' | '/' | '-' | '~' | '$' | ':' | '@' | '\\' | '=');
     if text[..i].chars().next_back().is_some_and(joined) {
+        return false;
+    }
+    if is_value_at(&text[..i]) {
         return false;
     }
     let mut after = text[i + len..].chars();
@@ -281,6 +290,24 @@ fn is_command_at(text: &str, i: usize, len: usize) -> bool {
         Some(' ') => after.next().is_some_and(|c| c.is_ascii_lowercase() || matches!(c, '-' | '<' | '[')),
         _ => false,
     }
+}
+
+/// True when what comes just before (`before`, the text up to the name)
+/// makes the name a value: the word before it (past one opening backtick
+/// and the spaces) is a flag (`--workspace`, `-w`) or one of
+/// [`VALUE_AFTER`].
+fn is_value_at(before: &str) -> bool {
+    let before = before.strip_suffix('`').unwrap_or(before);
+    let trimmed = before.trim_end();
+    if trimmed.len() == before.len() {
+        return false; // no space before the name: not after a word
+    }
+    let word = trimmed.rsplit(char::is_whitespace).next().unwrap_or("");
+    let mut chars = word.chars();
+    if chars.next() == Some('-') && chars.next().is_some_and(|c| c == '-' || c.is_ascii_alphanumeric()) {
+        return true;
+    }
+    VALUE_AFTER.iter().any(|w| word.eq_ignore_ascii_case(w))
 }
 
 #[cfg(test)]
@@ -339,6 +366,13 @@ mod tests {
             (format!("    {n} --help"), format!("    {NEXT} --help")),
             (format!("{n} <noun>"), format!("{NEXT} <noun>")),
             (format!("\"hint\":\"{n} study x\""), format!("\"hint\":\"{NEXT} study x\"")),
+            // The command renamed, the workspace named the same kept: an owner
+            // who copies the hint grants that workspace, not another.
+            (
+                format!("only the node's owner or an Admin turns --userns on or off for a grant: the owner runs {n} compute grant k2n12-vin --workspace {n} --userns"),
+                format!("only the node's owner or an Admin turns --userns on or off for a grant: the owner runs {NEXT} compute grant k2n12-vin --workspace {n} --userns"),
+            ),
+            (format!("- {n} msg <ws>"), format!("- {NEXT} msg <ws>")),
         ];
         for (from, want) in renamed {
             assert_eq!(rename_command(&from, n, NEXT), want, "{from}");
@@ -369,6 +403,13 @@ mod tests {
             format!("\"cli/{n} msg\""),
             "K2 msg".to_string(),
             "the K2 app".to_string(),
+            // A name that is exactly the command is a value, never renamed:
+            // after a flag, after a word that names one, in backticks too.
+            format!("--workspace {n} --userns"),
+            format!("-w {n} --ci"),
+            format!("workspace {n} is not on this node"),
+            format!("the node `{n}` has no slot"),
+            format!("user {n} needs a role"),
         ];
         for text in kept {
             assert!(matches!(rename_command(&text, n, NEXT), Cow::Borrowed(_)), "{text}");

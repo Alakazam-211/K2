@@ -543,7 +543,7 @@ pub fn wrap(
 ) -> Result<(String, Vec<String>, String), String> {
     use crate::agent_fence::{default_view, fence_env, landlock_abi, ExecSpec, ViewInputs, ARG};
     let helper = exec_helper().ok_or("the daemon has no exec helper for isolated sessions")?;
-    let mut spec = ExecSpec { v: 1, cgroup: None, wait_cgroup: None, fence: None, unset: Vec::new(), set: Default::default(), sockblock: None };
+    let mut spec = ExecSpec { v: 1, cgroup: None, wait_cgroup: None, fence: None, unset: Vec::new(), set: Default::default(), sockblock: None, terminals: None };
     if iso.identity && crate::agent_scope::scope_placement() {
         // B4: the helper makes the scope around the waiting exec helper.
         let plan = iso.scope.as_ref().ok_or("agent isolation: no scope id for this session")?;
@@ -583,6 +583,10 @@ pub fn wrap(
             .into_iter()
             .filter_map(|n| crate::terminal::agent_spawn_guard::locate_on_path(n, path))
             .collect();
+        // The terminal devices: the device rule on the session's scope where
+        // root puts it there, else the shared mode.
+        let scoped = iso.identity && crate::agent_scope::scope_placement() && iso.scope.is_some();
+        spec.terminals = Some(crate::agent_terminals::TerminalsSpec::new(crate::agent_terminals::box_mode(scoped)));
         let view = default_view(&ViewInputs {
             home: &home,
             k2_home: &k2_home,

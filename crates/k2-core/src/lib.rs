@@ -53,6 +53,8 @@ pub mod agent_scope;
 pub mod agent_fence;
 // Agent Isolation M2: the Unix-socket block for fenced sessions.
 pub mod agent_sockblock;
+// Agent Isolation: a fenced session's terminal devices.
+pub mod agent_terminals;
 // prd-daemon-activity-and-thread-working-v1 S2: the per-session activity
 // row and state machine (pure; the daemon's `activity_store` owns rows).
 pub mod activity;

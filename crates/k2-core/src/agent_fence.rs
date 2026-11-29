@@ -40,8 +40,10 @@ pub const ENV_SPEC: &str = "K2_AGENT_EXEC";
 /// The helper's exit status when it refuses to start the program.
 pub const EXIT_REFUSED: i32 = 126;
 
-/// What the helper does before `exec`.
+/// What the helper does before `exec`. Unknown fields are refused: the
+/// whole spec is read and checked before anything runs.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ExecSpec {
     /// Format version (1).
     pub v: u32,
@@ -68,11 +70,16 @@ pub struct ExecSpec {
     /// as the session's supervisor ([`crate::agent_sockblock`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sockblock: Option<crate::agent_sockblock::BlockSpec>,
+    /// A fenced session's terminal devices ([`crate::agent_terminals`]): a
+    /// mode only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub terminals: Option<crate::agent_terminals::TerminalsSpec>,
 }
 
 /// One fence: the paths the agent may open. Paths that don't exist are
 /// skipped, except `required` ones (the workspace).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct FenceView {
     pub rw: Vec<String>,
     pub ro: Vec<String>,
@@ -1167,6 +1174,17 @@ pub fn run_from_args(args: &[std::ffi::OsString]) -> i32 {
     if spec.v != 1 {
         return refuse(format!("{ENV_SPEC} version {} (this build reads 1)", spec.v));
     }
+    if let Some(t) = spec.terminals {
+        if t.v != 1 {
+            return refuse(format!("{ENV_SPEC}: terminals version {} (this build reads 1)", t.v));
+        }
+        if spec.fence.is_none() {
+            return refuse("a terminal device rule without a folder fence".into());
+        }
+        if t.mode == crate::agent_terminals::Mode::Device && spec.wait_cgroup.is_none() {
+            return refuse("the terminal device rule needs a scope the root helper places".into());
+        }
+    }
     if let Some(dir) = spec.cgroup.as_deref() {
         if let Err(e) = join_cgroup(dir) {
             return refuse(format!("its agent cgroup: {e}"));
@@ -1192,7 +1210,22 @@ pub fn run_from_args(args: &[std::ffi::OsString]) -> i32 {
     if spec.sockblock.is_some() {
         return refuse("the Unix-socket block is Linux only".into());
     }
-    if let Some(view) = spec.fence.as_ref() {
+    // The session's terminal devices, before the fence: in the device mode
+    // nothing runs until the scope refuses other terminals; in the shared
+    // mode the fence opens only the session's own pty.
+    let fence_view = match (spec.terminals.map(|t| t.mode), spec.fence.as_ref()) {
+        #[cfg(target_os = "linux")]
+        (Some(crate::agent_terminals::Mode::Device), v) => {
+            if let Err(e) = crate::agent_terminals::wait_device_rule(crate::agent_terminals::DEVICE_RULE_WAIT) {
+                return refuse(e);
+            }
+            v.cloned()
+        }
+        #[cfg(unix)]
+        (Some(crate::agent_terminals::Mode::Shared), Some(v)) => Some(crate::agent_terminals::shared_view(v, crate::agent_terminals::own_pty_name().as_deref())),
+        (_, v) => v.cloned(),
+    };
+    if let Some(view) = fence_view.as_ref() {
         if let Err(e) = apply_fence(view) {
             return refuse(format!("its folder fence: {e}"));
         }
@@ -1460,10 +1493,10 @@ mod tests {
     #[test]
     fn a_view_too_large_to_hand_over_is_refused() {
         let view = FenceView { rw: vec![], ro: (0..5000).map(|n| format!("/tmp/an-entry-with-a-fairly-long-name-{n:05}")).collect(), required: vec![] };
-        let spec = ExecSpec { v: 1, cgroup: None, wait_cgroup: None, fence: Some(view), unset: vec![], set: BTreeMap::new(), sockblock: None };
+        let spec = ExecSpec { v: 1, cgroup: None, wait_cgroup: None, fence: Some(view), unset: vec![], set: BTreeMap::new(), sockblock: None, terminals: None };
         let e = spec_json(&spec).expect_err("refused");
         assert!(e.contains("5000 rules") && e.contains("doesn't start"), "{e}");
-        let small = ExecSpec { v: 1, cgroup: None, wait_cgroup: None, fence: Some(FenceView::default()), unset: vec![], set: BTreeMap::new(), sockblock: None };
+        let small = ExecSpec { v: 1, cgroup: None, wait_cgroup: None, fence: Some(FenceView::default()), unset: vec![], set: BTreeMap::new(), sockblock: None, terminals: None };
         assert!(spec_json(&small).is_ok());
     }
 
@@ -1712,7 +1745,7 @@ mod tests {
 
     #[test]
     fn the_fence_env_drops_the_owners_agents_and_sets_tmpdir() {
-        let mut spec = ExecSpec { v: 1, cgroup: None, wait_cgroup: None, fence: None, unset: vec![], set: BTreeMap::new(), sockblock: None };
+        let mut spec = ExecSpec { v: 1, cgroup: None, wait_cgroup: None, fence: None, unset: vec![], set: BTreeMap::new(), sockblock: None, terminals: None };
         fence_env(&mut spec, Path::new("/home/k2/.k2/agents/a/tmp"));
         assert!(spec.unset.iter().any(|k| k == "SSH_AUTH_SOCK"));
         assert_eq!(spec.set["TMPDIR"], "/home/k2/.k2/agents/a/tmp");
@@ -1721,7 +1754,7 @@ mod tests {
 
     #[test]
     fn the_spec_round_trips() {
-        let spec = ExecSpec { v: 1, cgroup: Some("/sys/fs/cgroup/x/agents/a-1".into()), wait_cgroup: None, fence: None, unset: vec![], set: BTreeMap::new(), sockblock: None };
+        let spec = ExecSpec { v: 1, cgroup: Some("/sys/fs/cgroup/x/agents/a-1".into()), wait_cgroup: None, fence: None, unset: vec![], set: BTreeMap::new(), sockblock: None, terminals: None };
         let j = serde_json::to_string(&spec).unwrap();
         assert_eq!(serde_json::from_str::<ExecSpec>(&j).unwrap(), spec);
         assert!(!j.contains("fence") && !j.contains("unset"), "no fence keys when off: {j}");

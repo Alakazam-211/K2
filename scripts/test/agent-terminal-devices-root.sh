@@ -93,4 +93,4 @@ ssh "$HOST" "command -v tmux >/dev/null || sudo DEBIAN_FRONTEND=noninteractive a
 
 echo "== run on $HOST (root)"
 # shellcheck disable=SC2029 # expanded here on purpose
-ssh "$HOST" "cd / && sudo env K2_DEVICE_TEST_UID=$UID_ $REMOTE/k2-core-tests --ignored --exact $NAME --test-threads=1 --nocapture"
+ssh "$HOST" "cd / && sudo env TERM=xterm-256color K2_DEVICE_TEST_UID=$UID_ $REMOTE/k2-core-tests --ignored --exact $NAME --test-threads=1 --nocapture"

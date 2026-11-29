@@ -21,6 +21,7 @@ const CHILD: &str = "K2_DEVICE_TEST_CHILD";
 const SIB: &str = "K2_DEVICE_TEST_SIB";
 const OWNER: &str = "K2_DEVICE_TEST_OWNER";
 const SOCK: &str = "K2_DEVICE_TEST_SOCK";
+const TMUX: &str = "K2_DEVICE_TEST_TMUX";
 
 fn errno() -> i32 {
     std::io::Error::last_os_error().raw_os_error().unwrap_or(-1)
@@ -174,7 +175,7 @@ fn child(variant: &str) -> ! {
         Err(e) => put("scm_arrived", format!("connect-{}", e.raw_os_error().unwrap_or(-1))),
     }
     // tmux, a detached session of its own (its panes come from forkpty).
-    let tmux_sock = format!("/tmp/k2-devtest-tmux-{}-{variant}", std::process::id());
+    let tmux_sock = std::env::var(TMUX).unwrap();
     let ok = std::process::Command::new("tmux").args(["-S", &tmux_sock, "new-session", "-d", "-s", "t", "sleep 20"]).status().is_ok_and(|s| s.success())
         && std::process::Command::new("tmux").args(["-S", &tmux_sock, "list-panes", "-t", "t"]).output().is_ok_and(|o| o.status.success() && !o.stdout.is_empty());
     let _ = std::process::Command::new("tmux").args(["-S", &tmux_sock, "kill-server"]).status();
@@ -187,17 +188,51 @@ fn child(variant: &str) -> ! {
     std::process::exit(0);
 }
 
-/// A cgroup made for the test (removed at the end).
-struct Cg(PathBuf);
-impl Drop for Cg {
+/// Everything the test makes, by exact path, removed on every exit (a
+/// pass, a failed assertion, a panic): its processes ended, its cgroups
+/// emptied (`cgroup.kill`, then `populated 0`) and removed, its files removed.
+#[derive(Default)]
+struct Made {
+    procs: Vec<std::process::Child>,
+    cgroups: Vec<PathBuf>,
+    files: Vec<PathBuf>,
+}
+
+impl Drop for Made {
     fn drop(&mut self) {
-        let _ = std::fs::remove_dir(&self.0);
+        for c in &mut self.procs {
+            let _ = c.kill();
+            let _ = c.wait();
+        }
+        for cg in &self.cgroups {
+            let _ = std::fs::write(cg.join("cgroup.kill"), "1");
+            let t = Instant::now();
+            while t.elapsed() < Duration::from_secs(3) {
+                if std::fs::read_to_string(cg.join("cgroup.events")).is_ok_and(|e| e.lines().any(|l| l == "populated 0")) {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            for _ in 0..50 {
+                if std::fs::remove_dir(cg).is_ok() || !cg.exists() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            if cg.exists() {
+                eprintln!("LEFT BEHIND: {} (remove it: rmdir {})", cg.display(), cg.display());
+            }
+        }
+        for f in &self.files {
+            let _ = std::fs::remove_file(f);
+        }
     }
 }
 
 /// One session on a fresh pty, its program run as `uid` in cgroup `cg`;
 /// with `device`, the device program for that pty attached to `cg` first.
-fn session(variant: &str, cg: &Path, device: bool, uid: u32, sib: &str, owner: u32, sock: &Path) -> (BTreeMap<String, String>, String) {
+#[allow(clippy::too_many_arguments)]
+fn session(variant: &str, cg: &Path, device: bool, uid: u32, sib: &str, owner: u32, sock: &Path, tmux: &Path) -> (BTreeMap<String, String>, String) {
     let (m, s) = openpty().expect("the session's pty");
     if device {
         use k2_root_proto::agent_devices as ad;
@@ -221,7 +256,9 @@ fn session(variant: &str, cg: &Path, device: bool, uid: u32, sib: &str, owner: u
         .env(SIB, sib)
         .env(OWNER, owner.to_string())
         .env(SOCK, sock)
+        .env(TMUX, tmux)
         .env("HOME", "/tmp")
+        .env("TERM", "xterm-256color")
         .current_dir("/tmp");
     for io in 0..3 {
         let f = std::fs::File::from(s.try_clone().unwrap());
@@ -302,7 +339,8 @@ fn terminal_devices_in_the_cgroup() {
     let sib = name_of(ss.as_raw_fd());
     let sib_fd = ss.try_clone().unwrap();
     use std::os::unix::process::CommandExt;
-    let mut owner = std::process::Command::new("sleep")
+    let mut made = Made::default();
+    let owner = std::process::Command::new("sleep")
         .arg("300")
         .stdin(std::process::Stdio::from(std::fs::File::from(ss)))
         .stdout(std::process::Stdio::null())
@@ -310,10 +348,13 @@ fn terminal_devices_in_the_cgroup() {
         .gid(uid)
         .spawn()
         .expect("the owner process");
+    let owner_pid = owner.id();
+    made.procs.push(owner);
     // A process outside the session that hands another terminal's fd to
     // whoever connects.
     let sock = PathBuf::from(format!("/tmp/k2-devtest-{}.sock", std::process::id()));
     let _ = std::fs::remove_file(&sock);
+    made.files.push(sock.clone());
     let listener = std::os::unix::net::UnixListener::bind(&sock).unwrap();
     std::fs::set_permissions(&sock, std::os::unix::fs::PermissionsExt::from_mode(0o777)).unwrap();
     let pass = sib_fd.as_raw_fd();
@@ -322,23 +363,20 @@ fn terminal_devices_in_the_cgroup() {
             send_fd(c.as_raw_fd(), pass);
         }
     });
-    // The session's cgroup: a fresh one, with and without the program.
-    let make_cg = |tag: &str| -> Cg {
-        let p = PathBuf::from(format!("/sys/fs/cgroup/k2-devtest-{}-{tag}", std::process::id()));
-        std::fs::create_dir(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display()));
-        Cg(p)
-    };
+    // Each session in a fresh cgroup, with and without the program.
     let mut report = String::new();
     let mut results: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
     for variant in ["control", "device", "fenced"] {
-        let cg = make_cg(variant);
-        let (v, text) = session(variant, &cg.0, variant != "control", uid, &sib, owner.id(), &sock);
+        let cg = PathBuf::from(format!("/sys/fs/cgroup/k2-devtest-{}-{variant}", std::process::id()));
+        std::fs::create_dir(&cg).unwrap_or_else(|e| panic!("{}: {e}", cg.display()));
+        made.cgroups.push(cg.clone());
+        let tmux = PathBuf::from(format!("/tmp/k2-devtest-{}-tmux-{variant}", std::process::id()));
+        made.files.push(tmux.clone());
+        let (v, text) = session(variant, &cg, variant != "control", uid, &sib, owner_pid, &sock, &tmux);
         report.push_str(&format!("---- {variant}:\n{text}\n"));
         results.insert(variant.into(), v);
     }
-    let _ = owner.kill();
-    let _ = owner.wait();
-    let _ = std::fs::remove_file(&sock);
+    drop(made);
     drop(sm);
     eprintln!("{report}");
     let get = |v: &str, k: &str| results[v].get(k).cloned().unwrap_or_else(|| panic!("{v}: no {k}: {report}"));

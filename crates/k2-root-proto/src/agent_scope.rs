@@ -444,6 +444,12 @@ pub enum ScopeVerb {
     Adopt { ws: AgentWs, id: ScopeId, kind: Kind },
     /// `agents stop <ws> <id>`.
     Stop { ws: AgentWs, id: ScopeId },
+    /// `agents empty <ws> <id>` (protocol 22, `namespaces.agentttys`): every
+    /// process in the fenced scope killed (`cgroup.kill`), then
+    /// `cgroup.events` read until it says `populated 0`
+    /// ([`crate::agent_devices::EMPTY_WAIT`] at most). Answers `empty`;
+    /// the daemon frees the session's pty only when it is true.
+    Empty { ws: AgentWs, id: ScopeId },
     /// `agents stop-all`: every agent scope; slices and anchors stay.
     StopAll,
     /// `agents layout`: report only.
@@ -468,6 +474,7 @@ impl ScopeVerb {
             },
             ["adopt", ws, id, kind] => ScopeVerb::Adopt { ws: AgentWs::parse(ws)?, id: ScopeId::parse(id)?, kind: Kind::parse(kind)? },
             ["stop", ws, id] => ScopeVerb::Stop { ws: AgentWs::parse(ws)?, id: ScopeId::parse(id)? },
+            ["empty", ws, id] => ScopeVerb::Empty { ws: AgentWs::parse(ws)?, id: ScopeId::parse(id)? },
             ["stop-all"] => ScopeVerb::StopAll,
             ["layout"] => ScopeVerb::Layout,
             ["setup"] => ScopeVerb::Setup,
@@ -487,6 +494,7 @@ impl ScopeVerb {
             }
             ScopeVerb::Adopt { ws, id, kind } => s(&["adopt", ws.as_str(), id.as_str(), kind.as_str()]),
             ScopeVerb::Stop { ws, id } => s(&["stop", ws.as_str(), id.as_str()]),
+            ScopeVerb::Empty { ws, id } => s(&["empty", ws.as_str(), id.as_str()]),
             ScopeVerb::StopAll => s(&["stop-all"]),
             ScopeVerb::Layout => s(&["layout"]),
             ScopeVerb::Setup => s(&["setup"]),
@@ -524,7 +532,8 @@ impl ScopeVerb {
             },
             ScopeVerb::Scope { ws: ws.clone(), id: id.clone(), pid: 4242, start: 1, kind: Kind::Open, caps: Caps { mem_mb: None, cpu_pct: Some(50) } },
             ScopeVerb::Adopt { ws: ws.clone(), id: id.clone(), kind: Kind::Fenced },
-            ScopeVerb::Stop { ws, id },
+            ScopeVerb::Stop { ws: ws.clone(), id: id.clone() },
+            ScopeVerb::Empty { ws, id },
             ScopeVerb::StopAll,
             ScopeVerb::Layout,
             ScopeVerb::Setup,

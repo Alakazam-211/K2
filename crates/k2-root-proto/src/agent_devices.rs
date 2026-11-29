@@ -25,6 +25,21 @@
 //! holds the only reference and the kernel frees the program when the
 //! scope's cgroup is removed. [`run`] interprets it for the tests.
 
+/// The first root-helper protocol that attaches the program to every
+/// fenced scope (`agents scope … fenced`) and has `agents empty`.
+pub const MIN_PROTOCOL: u32 = 22;
+/// The `namespaces` flag a protocol-22 helper answers for it.
+pub const NAMESPACE: &str = "agentttys";
+/// How long `agents empty` waits for the scope's `cgroup.events` to say
+/// `populated 0` after writing `cgroup.kill`.
+pub const EMPTY_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// The own pty for the program: `rdev`'s major and minor when it is a
+/// Unix98 pty slave, else `None` (the session opens no pty slave by name).
+pub fn own_pty(major: u32, minor: u32) -> Option<(u32, u32)> {
+    PTS_MAJORS.contains(&major).then_some((major, minor))
+}
+
 /// One eBPF instruction (`struct bpf_insn`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Insn {

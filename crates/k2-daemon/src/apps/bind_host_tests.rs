@@ -66,6 +66,32 @@ fn the_probe_reaches_an_app_bound_to_the_host_it_was_given() {
     assert!(p.healthy(), "{p:?}");
 }
 
+/// How a test run gets node 22+: the soak and gate scripts' preflight puts it
+/// on the clean PATH, and a compute job asks for it with `--needs node@22`.
+const NODE_HOW: &str = "scripts/test-soak-linux.sh and scripts/test-gate-linux.sh refuse to start without node 22+ \
+     and put it on the clean PATH; on K2 Compute pass --needs node@22";
+
+/// The major version in `node --version` output (`v22.11.0`). Anything not
+/// exactly `v<major>.<minor>.<patch>` is an error that quotes the raw text.
+fn node_major(raw: &str) -> Result<u32, String> {
+    let parts: Option<Vec<&str>> = raw.trim().strip_prefix('v').map(|v| v.split('.').collect());
+    match parts.as_deref() {
+        Some([major, minor, patch]) if [major, minor, patch].iter().all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit())) => {
+            major.parse::<u32>().map_err(|e| format!("`node --version` said {raw:?}: major {major:?}: {e}"))
+        }
+        _ => Err(format!("`node --version` said {raw:?}, not v<major>.<minor>.<patch>")),
+    }
+}
+
+#[test]
+fn node_major_reads_only_a_plain_version() {
+    assert_eq!(node_major("v22.11.0\n"), Ok(22));
+    assert_eq!(node_major("v8.17.0"), Ok(8));
+    for raw in ["", "22.11.0", "v22", "v22.11", "v22.11.0-rc.1", "vx.1.2", "v22..0", "node v22.11.0", "v99999999999.0.0"] {
+        assert!(node_major(raw).is_err(), "{raw:?} must not parse");
+    }
+}
+
 /// 0.46.16: the server `k2 app init --template node-api` writes passes K2's
 /// health gate and its manifest checks in BOTH lanes, because it listens on
 /// exactly the `$HOST` K2 gives: `0.0.0.0` inside a wall (where a
@@ -78,8 +104,11 @@ fn the_node_api_template_listens_on_host_and_passes_the_health_gate() {
     let node = std::process::Command::new("node")
         .arg("--version")
         .output()
-        .unwrap_or_else(|e| panic!("this test needs node (22+) on PATH: {e}"));
-    assert!(node.status.success(), "node --version failed");
+        .unwrap_or_else(|e| panic!("this test needs node 22+ on PATH ({NODE_HOW}): {e}"));
+    assert!(node.status.success(), "node --version failed ({}): {}", node.status, String::from_utf8_lossy(&node.stderr));
+    let raw = String::from_utf8_lossy(&node.stdout);
+    let major = node_major(&raw).unwrap_or_else(|e| panic!("{e} ({NODE_HOW})"));
+    assert!(major >= 22, "this test needs node 22+, PATH has {} ({NODE_HOW})", raw.trim());
     let dir = std::env::temp_dir().join(format!("k2-node-api-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&dir).unwrap();
     let plan = k2_core::app_templates::plan(&dir, "node-api", Some("jobs"), None).expect("plan");

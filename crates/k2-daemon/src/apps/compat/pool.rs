@@ -212,6 +212,9 @@ fn build(t: &Target) -> Result<Pool, String> {
         .user(&t.user)
         .password(t.password.as_bytes())
         .application_name("k2-compat-door")
+        // Standard strings whatever the database says (DISCARD ALL keeps a
+        // startup option): the door quotes values by doubling `'` only.
+        .options(crate::sql::ops::STANDARD_STRINGS)
         .connect_timeout(CONNECT);
     let mgr = Manager::from_config(pg, NoTls, ManagerConfig { recycling_method: RecyclingMethod::Clean });
     Pool::builder(mgr)

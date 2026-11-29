@@ -151,3 +151,7 @@ pub(crate) fn check(name: &str, ok: bool, detail: impl std::fmt::Debug, fails: &
         fails.push(format!("{name}: {detail:?}"));
     }
 }
+
+#[cfg(test)]
+#[path = "sql/string_setting_real_pg.rs"]
+mod string_setting_real_pg;

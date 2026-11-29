@@ -214,9 +214,11 @@ impl SystemOps for RealSystemOps {
             .unwrap_or_default()
     }
 
-    /// The root helper's `pg` namespace when it speaks protocol ≥ 3, else
-    /// the legacy `k2-pg-helper` (one train). Both through the absolute
-    /// `/usr/bin/sudo` (RH12: never a PATH lookup).
+    /// The root helper's `pg` namespace (protocol ≥ 3), through the absolute
+    /// `/usr/bin/sudo` (RH12: never a PATH lookup). Without it the database
+    /// is refused with how to install it: the legacy `k2-pg-helper` (psql
+    /// over stdin as the superuser, with none of the root helper's session
+    /// settings) is never used.
     fn run_helper(&self, args: &[&str], stdin: Option<&[u8]>) -> Result<String, String> {
         // A second cluster (`--cluster <M>`) and the cluster verbs need the
         // `pgmajor` helper (protocol 9). Refused here, before any argv is
@@ -243,37 +245,11 @@ impl SystemOps for RealSystemOps {
             let argv = crate::root_helper::pg_argv(args)?;
             return crate::root_helper::call_text(&argv, stdin);
         }
-        let mut cmd = k2_core::bg_proc::command(k2_root_proto::paths::SUDO_PATH);
-        cmd.args(["-n", HELPER_PATH]).args(args);
-        let out = if let Some(bytes) = stdin {
-            cmd.stdin(std::process::Stdio::piped())
-                .stdout(std::process::Stdio::piped())
-                .stderr(std::process::Stdio::piped());
-            let mut child = cmd
-                .spawn()
-                .map_err(|e| format!("sudo {HELPER_PATH}: {e}"))?;
-            if let Some(mut sin) = child.stdin.take() {
-                use std::io::Write;
-                sin.write_all(bytes)
-                    .map_err(|e| format!("helper stdin: {e}"))?;
-            }
-            child
-                .wait_with_output()
-                .map_err(|e| format!("sudo {HELPER_PATH}: {e}"))?
-        } else {
-            cmd.output()
-                .map_err(|e| format!("sudo {HELPER_PATH}: {e}"))?
-        };
-        if !out.status.success() {
-            let err = String::from_utf8_lossy(&out.stderr);
-            return Err(format!(
-                "helper {}: exit {:?}: {}",
-                args.join(" "),
-                out.status.code(),
-                err.trim()
-            ));
-        }
-        Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+        Err(crate::root_helper::helper_needed(
+            "the database",
+            crate::root_helper::PG_MIN_PROTOCOL,
+            &crate::root_helper::state(),
+        ))
     }
 
     fn run_cmd(
@@ -1722,4 +1698,19 @@ pub fn is_baked(ops: &dyn SystemOps) -> bool {
 /// `#[cfg]` on the module — compiles + unit-tests on macOS.
 pub fn sql_supported() -> bool {
     cfg!(target_os = "linux")
+}
+
+#[cfg(test)]
+mod helper_absent_tests {
+    use super::*;
+
+    /// Without the root helper the database is refused, saying how to
+    /// install it; the legacy pg helper is never tried.
+    #[test]
+    fn without_the_root_helper_the_database_is_refused_with_how_to_install_it() {
+        // The test seam's helper state is "missing" unless a test sets one.
+        let e = RealSystemOps.run_helper(&["psql", "-d", "postgres", "-tA"], Some(b"SELECT 1;")).unwrap_err();
+        assert!(e.starts_with("helper_needed: the database needs k2-root-helper protocol"), "{e}");
+        assert!(!e.contains("k2-pg-helper"), "{e}");
+    }
 }

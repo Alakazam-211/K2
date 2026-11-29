@@ -190,7 +190,8 @@ pub(crate) fn pin_search_path(sql: &[u8]) -> Vec<u8> {
 /// otherwise start K2's superuser maintenance as the tenant's role, and the
 /// k2 helper install and the guest seal would fail (re-check #2 L-a; from
 /// the separate search_path hotfix, which this pin replaces).
-pub(crate) const PIN_SEARCH_PATH: &str = "SET ROLE NONE;\nSET search_path = pg_catalog, pg_temp;\n";
+pub(crate) const PIN_SEARCH_PATH: &str = "SET ROLE NONE;\nSET search_path = pg_catalog, pg_temp;\nSET standard_conforming_strings = on;\n";
+pub(crate) use k2_root_proto::pg_major::STANDARD_STRINGS;
 
 /// Sanitize a project UUID into a Postgres identifier fragment.
 pub fn pg_ident_for_project(project_id: &str) -> String {
@@ -289,6 +290,9 @@ pub(crate) fn strip_sql_comments(sql: &str) -> String {
 pub(crate) fn refuse_user_migration_sql(sql: &str) -> Result<(), OpsError> {
     let stripped = strip_sql_comments(sql);
     let up = stripped.to_ascii_uppercase();
+    if let Some(s) = ["STANDARD_CONFORMING_STRINGS", "BACKSLASH_QUOTE"].into_iter().find(|s| up.contains(s)) {
+        return Err(OpsError::Usage(format!("migrations can't set {}: {PRODUCT_NAME} reads every value with standard strings on", s.to_ascii_lowercase())));
+    }
     if up.contains("FORCE ROW LEVEL") {
         return Err(OpsError::Usage(
             "FORCE RLS is not enabled in v1 — remove FORCE ROW LEVEL SECURITY from migrations"
@@ -1691,7 +1695,7 @@ fn exec_as_role(
     let port = cl.port_arg();
     let (args, stdin) = role_psql_args(&port, db, user, set_sql.as_deref(), sql);
     let out = ops
-        .run_cmd(&cl.client_bin(ops, "psql"), &args, &[("PGPASSWORD", password)], stdin)
+        .run_cmd(&cl.client_bin(ops, "psql"), &args, &[("PGPASSWORD", password), ("PGOPTIONS", STANDARD_STRINGS)], stdin)
         .map_err(OpsError::Engine)?;
     Ok(String::from_utf8_lossy(&out).trim().to_string())
 }
@@ -3943,7 +3947,7 @@ fn run_guest_psql(
         .run_cmd(
             &g.cluster.client_bin(ops, "psql"),
             &arg_refs,
-            &[("PGPASSWORD", g.mig_pw.as_str())],
+            &[("PGPASSWORD", g.mig_pw.as_str()), ("PGOPTIONS", STANDARD_STRINGS)],
             None,
         )
         .map_err(|raw| super::query::map_guest_engine(raw, &g.internal))?;

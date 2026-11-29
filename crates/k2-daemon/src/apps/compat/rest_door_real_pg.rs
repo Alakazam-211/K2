@@ -67,6 +67,7 @@ struct Rig {
     f: Fx,
     pk: String,
     cookie: String,
+    db: String,
 }
 
 fn rig(tag: &str) -> Rig {
@@ -96,7 +97,7 @@ fn rig(tag: &str) -> Rig {
     );
     let pk = publishable_key(&f.svc);
     let cookie = format!("{SESSION_COOKIE}={}", f.web);
-    Rig { f, pk, cookie }
+    Rig { f, pk, cookie, db }
 }
 
 /// One request through the link's door.
@@ -211,5 +212,42 @@ async fn real_pg_door_requests_and_app_requests_share_a_connection() {
         FirstRequest::Pass(b) => assert_eq!(String::from_utf8(b).unwrap(), app_req),
         FirstRequest::Answered => panic!("the App's request must go to the App"),
     }
+    set_test_config(&r.f.app, None);
+}
+
+/// A database whose own setting turns standard strings off: the door's
+/// pool still reads them on (a startup option, kept through DISCARD ALL), so
+/// a value with `\'` in a filter and in a write stays a value.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "real Postgres: REALPG_COMPAT=1"]
+async fn real_pg_standard_strings_off_on_the_database_keep_values_values() {
+    let r = rig("sso");
+    let s = testkit::shared();
+    s.su("postgres", &[&format!("ALTER DATABASE \"{}\" SET standard_conforming_strings = off;", r.db)]);
+    let plain = s.su(&r.db, &["SHOW standard_conforming_strings;"]);
+    assert_eq!(plain.trim(), "off", "without the change: a session on this database reads off");
+    let tricky = "t\\'); CREATE TABLE public.extra_table (x int); --";
+    let enc: String = tricky.bytes().map(|b| if b.is_ascii_alphanumeric() { (b as char).to_string() } else { format!("%{b:02X}") }).collect();
+    let body = json!({ "body": tricky }).to_string();
+    let replies = public(
+        &r,
+        vec![
+            request(
+                "POST",
+                "/rest/v1/notes?select=body",
+                &[("apikey", &r.pk), ("Cookie", &r.cookie), ("Origin", "https://shop.example"), ("Prefer", "return=representation")],
+                &body,
+            ),
+            request("GET", &format!("/rest/v1/notes?select=body&body=eq.{enc}"), &[("apikey", &r.pk), ("Cookie", &r.cookie)], ""),
+            request("GET", "/rest/v1/notes?select=body&order=id", &[("apikey", &r.pk), ("Cookie", &r.cookie)], ""),
+        ],
+    )
+    .await;
+    assert_eq!((replies[0].status, replies[0].body.clone()), (201, json!([{ "body": tricky }])), "{}", replies[0].body);
+    assert_eq!((replies[1].status, replies[1].body.clone()), (200, json!([{ "body": tricky }])), "the filter matches it as written: {}", replies[1].body);
+    assert_eq!(replies[2].body.as_array().map(Vec::len), Some(3), "{}", replies[2].body);
+    let extra = s.su(&r.db, &["SELECT to_regclass('public.extra_table') IS NULL;"]);
+    assert_eq!(extra.trim(), "t", "nothing else ran");
+    s.su("postgres", &[&format!("ALTER DATABASE \"{}\" RESET standard_conforming_strings;", r.db)]);
     set_test_config(&r.f.app, None);
 }

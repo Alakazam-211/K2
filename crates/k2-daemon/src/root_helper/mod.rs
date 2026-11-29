@@ -2,10 +2,11 @@
 //! (`prd-k2-root-helper-v1` §8): one client, the probe order, protocol
 //! negotiation, the legacy-argv translation, and auto-heal.
 //!
-//! - **Probe order** (§8.1): the root helper first; the legacy
-//!   `k2-pg-helper` for pg verbs only when the root helper is absent (one
-//!   release train). Mail verbs use the root helper alone: the legacy
-//!   `k2-mail-helper` is retired at install (Rosson 2026-10-10).
+//! - **Probe order** (§8.1): the root helper alone. The legacy
+//!   `k2-pg-helper` is no longer used for pg verbs (0.46.19): without the
+//!   root helper the database is refused with how to install it. Mail verbs
+//!   use the root helper alone: the legacy `k2-mail-helper` is retired at
+//!   install (Rosson 2026-10-10).
 //! - **Translation**: `mail::sysops` and `sql::sysops` keep speaking their
 //!   protocol-2 / script argv. When the root helper is the door, that argv
 //!   is mapped onto the root verb (named targets, render verbs) and checked

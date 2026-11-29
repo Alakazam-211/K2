@@ -178,6 +178,7 @@ pub async fn connect(t: &PgTarget) -> SResult<Conn> {
         .password(t.password.as_bytes())
         .dbname(&t.dbname)
         .application_name("k2-storage-door")
+        .options(crate::sql::ops::STANDARD_STRINGS)
         .connect_timeout(CONNECT_TIMEOUT);
     let (client, connection) = cfg
         .connect(NoTls)

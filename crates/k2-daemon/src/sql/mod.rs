@@ -3818,9 +3818,9 @@ mod tests {
                 "{what} never ran into {db_name}; calls={tenant:?}"
             );
         }
-        // The pin itself, exactly: role back to the session user, then a
-        // path with no tenant schema on it.
-        assert_eq!(ops::PIN_SEARCH_PATH, "SET ROLE NONE;\nSET search_path = pg_catalog, pg_temp;\n");
+        // The pin itself, exactly: role back to the session user, a path
+        // with no tenant schema on it, standard strings whatever the database says.
+        assert_eq!(ops::PIN_SEARCH_PATH, "SET ROLE NONE;\nSET search_path = pg_catalog, pg_temp;\nSET standard_conforming_strings = on;\n");
         let _ = std::fs::remove_dir_all(dir_a);
         let _ = std::fs::remove_dir_all(dir_b);
     }

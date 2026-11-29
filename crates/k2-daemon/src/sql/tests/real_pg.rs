@@ -76,6 +76,8 @@ impl SystemOps for ClusterOps {
                 mapped[i] = &self.port;
             }
         }
+        // The client is this cluster's psql (a node may have none of its own).
+        let cmd = if cmd.ends_with("/psql") { self.psql.as_str() } else { cmd };
         RealSystemOps.run_cmd(cmd, &mapped, &env, stdin)
     }
     fn sleep_ms(&self, ms: u64) {
@@ -509,6 +511,32 @@ fn real_pg_guest_doors_smoke() {
                 format!("{} | {}", p1.body, g1.body),
             ),
         ));
+
+        // The database's own setting turns standard strings off: a
+        // quote-breaking value through the App lane and the rows door lands
+        // as written and runs nothing.
+        let su = |dbn: &str, sql: &str| cluster.run_helper(&["psql", "-d", dbn, "-v", "ON_ERROR_STOP=1", "-tA"], Some(sql.as_bytes()));
+        let off = su("postgres", &format!("ALTER DATABASE \"{db}\" SET standard_conforming_strings = off;"));
+        let tricky = "t\\'); CREATE TABLE public.extra_table (x int); --";
+        let r = q(&b, "INSERT INTO jobs (owner, title) VALUES ($1::uuid, $2) RETURNING title", serde_json::json!([b_id, tricky]));
+        let none = su(&db, "SELECT to_regclass('public.extra_table') IS NULL;");
+        results.push((
+            "standard strings off: a quote-breaking param through the App lane lands as written",
+            want(
+                off.is_ok() && r.status == "200 OK" && body_json(&r)["rows"][0]["title"] == tricky && none.as_deref().map(str::trim) == Ok("t"),
+                format!("{off:?} {} {none:?}", r.body),
+            ),
+        ));
+        let r = routes::handle_dump_insert_gated(
+            serde_json::json!({"workspace": handle, "table": "jobs", "row": {"owner": a_id, "title": tricky}}).to_string().as_bytes(),
+            Some(a.clone()),
+        );
+        let none = su(&db, "SELECT to_regclass('public.extra_table') IS NULL;");
+        results.push((
+            "standard strings off: the rows door writes it as written too",
+            want(r.status == "200 OK" && body_json(&r)["row"]["title"] == tricky && none.as_deref().map(str::trim) == Ok("t"), format!("{} {none:?}", r.body)),
+        ));
+        let _ = su("postgres", &format!("ALTER DATABASE \"{db}\" RESET standard_conforming_strings;"));
     });
 
     // Actor stamp outside the brokered lane. The superuser socket stands in

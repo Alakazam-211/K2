@@ -14,9 +14,10 @@
 //!   no rollback, and the tunnel token.
 //!
 //! "A person" here is the box owner's K2 Connect login (a person's channel,
-//! confirming with the login's own password). The vault socket's terminal
-//! check can't be used: on a Linux node the test and its daemons share one
-//! cgroup, which that check rightly reads as "inside K2".
+//! confirming with the login's own password). The script's steps run the
+//! real CLI: over the vault socket on macOS (and on Linux with each daemon
+//! in a scope of its own, `K2_IT_DAEMON_SCOPE=1`), else over TCP with the
+//! owner token ([`socket_path_here`]).
 #![cfg(unix)]
 
 use std::path::{Path, PathBuf};
@@ -29,6 +30,56 @@ const VALUE: &str = "sk_test_BOXMOVE_E2E_value_9f8e7d6c";
 const TUNNEL_TOKEN: &str = "k2tok_BOXMOVE_E2E_tunnel_0a1b2c3d";
 const OWNER: &str = "bm-owner";
 const PASSWORD: &str = "box move e2e owner password";
+
+/// Where the CLI takes its vault-socket path: macOS, and Linux with
+/// `K2_IT_DAEMON_SCOPE=1` (each daemon in a user scope of its own: the
+/// isolation box's nightly run). Elsewhere on Linux this test and its
+/// daemons share one cgroup, which the vault socket refuses (a process in
+/// the daemon's own cgroup); there the CLI goes over TCP with the owner
+/// token, the K2 app's path.
+fn socket_path_here() -> bool {
+    !cfg!(target_os = "linux") || std::env::var("K2_IT_DAEMON_SCOPE").as_deref() == Ok("1")
+}
+
+/// The daemon's command: in a user scope of its own under
+/// `K2_IT_DAEMON_SCOPE=1` on Linux (`systemd-run --user --scope` runs it
+/// as this test's child, in that scope), else the binary itself.
+fn daemon_command(bin: &str) -> Command {
+    if cfg!(target_os = "linux") && socket_path_here() {
+        let mut c = Command::new("systemd-run");
+        c.args(["--user", "--scope", "--quiet", "--collect", "--", bin]);
+        c
+    } else {
+        Command::new(bin)
+    }
+}
+
+/// The user manager's variables `systemd-run --user` needs (kept when a
+/// daemon's environment is cleared).
+fn user_manager_env() -> Vec<(String, String)> {
+    ["XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"].iter().filter_map(|k| std::env::var(k).ok().map(|v| (k.to_string(), v))).collect()
+}
+
+/// The HOME the CLI runs with: the daemon's own (its vault socket), or,
+/// where the socket path isn't taken ([`socket_path_here`]), a client
+/// HOME holding only the daemon's port and owner token, so the CLI sends
+/// over TCP with the owner token.
+fn cli_home(home: &Path) -> PathBuf {
+    if socket_path_here() {
+        return home.to_path_buf();
+    }
+    let from = k2_core::paths::k2_home_in(home);
+    let client = home.join("tcp-client");
+    let to = k2_core::paths::k2_home_in(&client);
+    std::fs::create_dir_all(&to).expect("client home");
+    for f in ["heartbeat.port", "heartbeat.token", "daemon.port", "daemon.token"] {
+        if from.join(f).exists() {
+            std::fs::copy(from.join(f), to.join(f)).unwrap_or_else(|e| panic!("copy {f}: {e}"));
+        }
+    }
+    assert!(!to.join("vault.sock").exists(), "the client HOME has no vault socket");
+    client
+}
 
 struct KillOnDrop(std::process::Child);
 
@@ -68,8 +119,9 @@ async fn start(home: &Path, wait_vault_open: bool) -> Box {
     std::fs::create_dir_all(&shim_dir).expect("mkdir");
     let rt = k2_core::test_env::DaemonRuntime::new(home);
     let daemon = KillOnDrop(
-        Command::new(env!("CARGO_BIN_EXE_k2-daemon"))
+        daemon_command(env!("CARGO_BIN_EXE_k2-daemon"))
             .env_clear()
+            .envs(user_manager_env())
             .env("PATH", std::env::var("PATH").expect("PATH"))
             .env("HOME", home)
             .envs(rt.envs())
@@ -160,16 +212,18 @@ impl Box {
         t["token"].clone()
     }
 
-    /// The real CLI, as a script would run it: no terminal, clean env.
+    /// The real CLI, as a script would run it: no terminal, clean env; its
+    /// HOME as [`cli_home`] says.
     fn k2(&self, args: &[&str]) -> Output {
         let cli = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../cli/k2");
+        let home = cli_home(&self.home);
         let out = Command::new("bash")
             .arg(&cli)
             .args(args)
             .env_clear()
             .env("PATH", std::env::var("PATH").expect("PATH"))
-            .env("HOME", &self.home)
-            .current_dir(&self.home)
+            .env("HOME", &home)
+            .current_dir(&home)
             .stdin(Stdio::null())
             .output()
             .expect("run cli/k2");

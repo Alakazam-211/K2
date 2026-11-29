@@ -25950,6 +25950,8 @@ THE FOLDER FENCE (per agent, off by default, the owner's switch; experimental)
   in one, then used over SSH), or a sandboxed shell (a Flatpak terminal, a
   hardened service, a container). The reason is in Settings → Logs →
   Access Audit (vault-sock).
+  A daemon started by hand serves vault person steps only from a terminal
+  outside its own session.
 
   Inside a fence, something refused reads "Permission denied". Builds in the
   workspace, git in the workspace, and the shared caches (cargo, npm, bun,

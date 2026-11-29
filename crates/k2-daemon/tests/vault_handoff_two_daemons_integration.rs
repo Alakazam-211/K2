@@ -51,6 +51,51 @@ impl Drop for Daemon {
     }
 }
 
+/// Where the CLI takes its vault-socket path: macOS, and Linux with
+/// `K2_IT_DAEMON_SCOPE=1` (each daemon in a user scope of its own: the
+/// isolation box's nightly run). Elsewhere on Linux this test and its
+/// daemons share one cgroup, which the vault socket refuses (a process in
+/// the daemon's own cgroup); there the CLI goes over TCP with the owner
+/// token, the K2 app's path.
+fn socket_path_here() -> bool {
+    !cfg!(target_os = "linux") || std::env::var("K2_IT_DAEMON_SCOPE").as_deref() == Ok("1")
+}
+
+/// The daemon's command: in a user scope of its own under
+/// `K2_IT_DAEMON_SCOPE=1` on Linux (`systemd-run --user --scope` runs it
+/// as this test's child, in that scope), else the binary itself.
+fn daemon_command(bin: &str) -> Command {
+    if cfg!(target_os = "linux") && socket_path_here() {
+        let mut c = Command::new("systemd-run");
+        c.args(["--user", "--scope", "--quiet", "--collect", "--", bin]);
+        c
+    } else {
+        Command::new(bin)
+    }
+}
+
+/// The HOME the CLI runs with: the daemon's own (its vault socket), or,
+/// where the socket path isn't taken ([`socket_path_here`]), a client
+/// HOME holding only the daemon's port and owner token, so the CLI sends
+/// over TCP with the owner token.
+#[cfg(unix)]
+fn cli_home(home: &Path) -> PathBuf {
+    if socket_path_here() {
+        return home.to_path_buf();
+    }
+    let from = k2_core::paths::k2_home_in(home);
+    let client = home.join("tcp-client");
+    let to = k2_core::paths::k2_home_in(&client);
+    std::fs::create_dir_all(&to).expect("client home");
+    for f in ["heartbeat.port", "heartbeat.token", "daemon.port", "daemon.token"] {
+        if from.join(f).exists() {
+            std::fs::copy(from.join(f), to.join(f)).unwrap_or_else(|e| panic!("copy {f}: {e}"));
+        }
+    }
+    assert!(!to.join("vault.sock").exists(), "the client HOME has no vault socket");
+    client
+}
+
 fn isolated_home(tag: &str) -> PathBuf {
     let home = std::env::temp_dir().join(format!(
         // Short: `$HOME/.k2/vault.sock` must fit a Unix socket path (104
@@ -74,7 +119,7 @@ fn spawn_daemon(tag: &str, federation: bool) -> Daemon {
     std::fs::create_dir_all(&shim_dir).expect("shim dir");
     let rt = k2_core::test_env::DaemonRuntime::new(&home);
     let stderr = std::fs::File::create(home.join("daemon.stderr.log")).expect("stderr log");
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_k2-daemon"));
+    let mut cmd = daemon_command(env!("CARGO_BIN_EXE_k2-daemon"));
     for (k, _) in std::env::vars() {
         if k.starts_with("K2_") || k.starts_with("K2SO_") {
             cmd.env_remove(k);
@@ -269,7 +314,8 @@ fn cli(d: &Daemon, args: &[&str], stdin: Option<&str>) -> (i32, String, String) 
             cmd.env_remove(k);
         }
     }
-    cmd.arg(&k2).args(args).env("HOME", &d.home).env("PORT", d.port.to_string());
+    // Over the vault socket, or over TCP with the owner token (cli_home).
+    cmd.arg(&k2).args(args).env("HOME", cli_home(&d.home)).env("PORT", d.port.to_string());
     cmd.stdin(if stdin.is_some() { std::process::Stdio::piped() } else { std::process::Stdio::null() });
     cmd.stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
     let mut child = cmd.spawn().expect("run cli/k2");
@@ -437,8 +483,15 @@ fn two_daemons_hand_a_secret_over_sealed_and_old_peers_get_peer_too_old() {
         assert_eq!(code, 3, "pending: a person must act: {out} {err}");
         assert!(out.contains(": pending"), "{out}");
         assert!(err.contains("a person on this server accepts it on the card K2 put on billing's Thread"), "{err}");
-        let (code, out, err) = cli(&b, &["vault", "accept-from", "add", "ops", "--workspace", "billing"], None);
-        assert_eq!(code, 0, "{out} {err}");
+        // A person's step: the CLI over the vault socket where that path
+        // runs; else the owner token over TCP (the K2 app's path).
+        if socket_path_here() {
+            let (code, out, err) = cli(&b, &["vault", "accept-from", "add", "ops", "--workspace", "billing"], None);
+            assert_eq!(code, 0, "{out} {err}");
+        } else {
+            let (st, v) = http(&b, "POST", "/cli/vault/accept-from", Some(serde_json::json!({ "workspace": "billing", "sender": "ops", "action": "add" })));
+            assert_eq!(st, 200, "accept-from over TCP: {v}");
+        }
         let (code, out, err) = cli(&b, &["vault", "send", "STRIPE_KEY", "--scope", "ws:ops", "--to", "billing", "--as", "STRIPE_FROM_OPS"], None);
         assert_eq!(code, 0, "an allow-listed local send lands: {out} {err}");
         assert!(out.contains(": landed"), "{out}");
@@ -452,8 +505,19 @@ fn two_daemons_hand_a_secret_over_sealed_and_old_peers_get_peer_too_old() {
         let (code, _, err) = cli(&a, &["vault", "send", "STRIPE_KEY", "--scope", "ws:sales", "--to", "ops::charlie"], None);
         assert_eq!(code, 2, "peer_too_old: {err}");
         assert!(err.contains("peer_too_old"), "{err}");
-        let (code, _, err) = cli(&a, &["vault", "send", "TYPED", "--to", "sales", "--stdin"], Some("a-value-typed-in-123"));
-        assert_eq!(code, 2, "a typed value goes to another server only: {err}");
+        // A typed value goes only to the vault socket (never over http):
+        // where that path doesn't run, the same request over TCP with the
+        // owner token, refused the same way (the CLI's exit 2).
+        if socket_path_here() {
+            let (code, _, err) = cli(&a, &["vault", "send", "TYPED", "--to", "sales", "--stdin"], Some("a-value-typed-in-123"));
+            assert_eq!(code, 2, "a typed value goes to another server only: {err}");
+        } else {
+            use base64::Engine as _;
+            let v64 = base64::engine::general_purpose::STANDARD.encode("a-value-typed-in-123");
+            let (st, v) = http(&a, "POST", "/cli/vault/send", Some(serde_json::json!({ "name": "TYPED", "to": "sales", "valueB64": v64 })));
+            let code = v["error"]["code"].as_str().or_else(|| v["code"].as_str()).unwrap_or("");
+            assert!(st == 422 && matches!(code, "send_by_name_only" | "use_vault_set"), "a typed value goes to another server only: {st} {v}");
+        }
         set_secret(&a, "", "SERVER_WIDE", "server-wide-value-456", "server");
         let (code, _, err) = cli(&a, &["vault", "send", "SERVER_WIDE", "--scope", "server", "--to", "sales"], None);
         assert_eq!(code, 3, "server-wide secrets aren't sent: {err}");

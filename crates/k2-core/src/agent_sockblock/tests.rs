@@ -282,6 +282,8 @@ fn the_allow_list_takes_plain_paths_and_never_the_buses() {
         ("/run/user/1000/vscode-ipc-1234.sock", "remote control"),
         ("/run/user/1000/emacs/server", "remote control"),
         ("/run/user/1000/nvim.1234.0", "remote control"),
+        // By kind, not by name: a folder named for one fails closed.
+        ("/srv/kittycat/api.sock", "remote control"),
     ] {
         let w = never_allowed(p, home, 1000).unwrap_or_else(|| panic!("{p} must never be allowed"));
         assert!(w.contains(why), "{p}: {w}");

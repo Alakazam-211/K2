@@ -768,7 +768,7 @@ fn approve(who: &Who, body: &[u8]) -> R<Value> {
     // Share by assign (prd-compute-share-by-assign-v1 §5.7): the owner's
     // in-person approval signs the offer statement with the approval key
     // (its own domain); nothing is sent to the node now.
-    if req.kind == admin::KIND_SHARE {
+    if admin::is_share_offer(&req) {
         let owner_sign = |m: &[u8]| -> Result<[u8; 64], String> { approval_sign(&vault, m) };
         let out = crate::compute_share::approve_share(&req, &who.label(), &via, &owner_sign)?;
         let after = admin::request_by_id(&k2_core::db::shared().lock(), &req.id).unwrap_or(req);
@@ -2868,7 +2868,7 @@ pub(crate) fn server_label_of(host: &str) -> String {
 /// owner's in-person approval signs it; `compute_share::approve_share`).
 pub(crate) fn file_share_request(who: &Who, mgr: Option<&Manager>, node: &store::NodeRow, body: &Value, summary: &str, reason: Option<&str>) -> R<Value> {
     let op = servers_operator(who, mgr)?;
-    file_request(&op, node, admin::KIND_SHARE, Class::Privileged, body, summary, reason)
+    file_request(&op, node, "command", Class::Privileged, &json!({"verb": admin::SHARE_OFFER_VERB, "args": body}), summary, reason)
 }
 
 /// File one held command (an operator's `servers.max` raise).

@@ -516,7 +516,8 @@ fn servers_max(who: &Who, body: &[u8], mgr: Option<&Manager>) -> R<Value> {
 /// from the request body (what the owner saw), sign it with the approval
 /// key, check the signature, store it and send `offer/1`.
 pub(crate) fn approve_share(req: &admin::RequestRow, approved_by: &str, via: &str, owner_sign: &dyn Fn(&[u8]) -> Result<[u8; 64], String>) -> R<Value> {
-    let b = &req.body;
+    let b = req.body.get("args").cloned().unwrap_or(Value::Null);
+    let b = &b;
     let id = s(b, "offer").unwrap_or("").to_string();
     let o = {
         let db = k2_core::db::shared();

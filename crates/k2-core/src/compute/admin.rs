@@ -43,9 +43,17 @@ pub const APPROVAL_ENGINE: &str = "compute";
 pub const APPROVAL_KEY_NAME: &str = "node-admin";
 /// The vault confirm action an approval consumes (§7.4).
 pub const CONFIRM_ACTION: &str = "node-admin";
-/// A held share offer (prd-compute-share-by-assign-v1 §5.6): no steps; the
-/// owner's approval signs the offer statement instead of sealing commands.
-pub const KIND_SHARE: &str = "share";
+/// A held share offer (prd-compute-share-by-assign-v1 §5.6) is a `command`
+/// request (the table's kinds are fixed) whose verb is this: never a node
+/// verb, never sealed or sent. The owner's approval signs the offer
+/// statement instead (`compute_share::approve_share`); its args are the
+/// offer as the owner saw it on the card.
+pub const SHARE_OFFER_VERB: &str = "share.offer";
+
+/// Is this request a held share offer?
+pub fn is_share_offer(r: &RequestRow) -> bool {
+    r.kind == "command" && r.body.get("verb").and_then(Value::as_str) == Some(SHARE_OFFER_VERB)
+}
 
 /// Stable error codes (exit 3 with teaching text, or exit 2 for held).
 pub mod codes {

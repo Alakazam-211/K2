@@ -99,7 +99,9 @@ fn real_pg_standard_strings_stay_on_for_k2() {
     // ── 3. A value with \' stays a value ──
     srv.su(&db, "CREATE TABLE public.landing (v text); GRANT ALL ON public.landing TO PUBLIC;");
     let tricky = "a'b\\'); CREATE TABLE public.extra_table (x int); -- $q$";
-    let insert = format!("INSERT INTO public.landing (v) VALUES ({});\n", crate::sql::ops::pg_quote_literal(tricky));
+    // The quoting before E'…' (doubled quotes only), the form the setting
+    // alone has to keep safe.
+    let insert = format!("INSERT INTO public.landing (v) VALUES ('{}');\n", tricky.replace('\'', "''"));
     let r = plain(&insert, None);
     let made = srv.su(&db, "SELECT to_regclass('public.extra_table') IS NOT NULL;");
     check("without the change: on that database the quoted value ran a statement", made == vec!["t"], format!("{r:?} {made:?}"), &mut fails);

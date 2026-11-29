@@ -766,18 +766,15 @@ fn real_pg_search_path_pin_holds() {
          CREATE VIEW public.pg_roles AS\n\
            SELECT r.* FROM pg_catalog.pg_roles r WHERE public.k2_pwn_mark('view pg_roles');\n\
          CREATE VIEW public.pg_class AS\n\
-           SELECT c.* FROM pg_catalog.pg_class c WHERE public.k2_pwn_mark('view pg_class');\n\
-         ALTER DATABASE CURRENT_DATABASE_PLACEHOLDER SET search_path = public, pg_catalog;\n",
+           SELECT c.* FROM pg_catalog.pg_class c WHERE public.k2_pwn_mark('view pg_class');\n",
     )
     .unwrap();
-    // 0003: the tenant also points every new session of its database at
-    // its own role. Without `SET ROLE NONE` K2's superuser maintenance
-    // would start as the migrator.
-    std::fs::write(
-        mig.join("0003_role.sql"),
-        "ALTER DATABASE CURRENT_DATABASE_PLACEHOLDER SET role = MIGRATOR_PLACEHOLDER;\n",
-    )
-    .unwrap();
+    // 0003: a plain migration. The tenant's database settings (search_path
+    // to its own schema first, and every new session started as its own
+    // role) are planted below by the superuser, standing in for a database
+    // set up that way: a migration that sets one is refused now. Without
+    // `SET ROLE NONE` K2's superuser maintenance would start as the migrator.
+    std::fs::write(mig.join("0003_role.sql"), "SELECT 1;\n").unwrap();
 
     let path = dir.to_string_lossy().into_owned();
     let handle = format!("spg{}", &uuid::Uuid::new_v4().to_string()[..8]);
@@ -787,6 +784,12 @@ fn real_pg_search_path_pin_holds() {
     let db = created["name"].as_str().expect("db name").to_string();
 
     // Rewrite the placeholders now that we know the database name.
+    cluster
+        .run_helper(
+            &["psql", "-d", "postgres", "-v", "ON_ERROR_STOP=1"],
+            Some(format!("ALTER DATABASE \"{db}\" SET search_path = public, pg_catalog;\nALTER DATABASE \"{db}\" SET role = \"{db}_migrator\";\n").as_bytes()),
+        )
+        .expect("plant the tenant's settings");
     for f in ["0002_plant.sql", "0003_role.sql"] {
         let plant = std::fs::read_to_string(mig.join(f)).unwrap();
         std::fs::write(

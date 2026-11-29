@@ -260,7 +260,7 @@ fn real_pg_database_changes_run_as_one_query() {
          FROM pg_catalog.pg_proc p WHERE p.pronamespace = 'pg_catalog'::regnamespace AND ( \
            p.proname ~ '_to_xml' OR p.prosrc IN ('ts_stat1', 'ts_stat2', 'tsquery_rewrite_query') \
            OR EXISTS (SELECT 1 FROM unnest(p.proargnames, coalesce(p.proallargtypes, string_to_array(p.proargtypes::text, ' ')::oid[]), \
-                      coalesce(p.proargmodes, array_fill('i'::\"char\", ARRAY[cardinality(p.proargnames)]))) AS a(n, t, m) \
+                      coalesce(p.proargmodes, array_fill('i'::\"char\", ARRAY[coalesce(cardinality(p.proargnames), 0)]))) AS a(n, t, m) \
                       WHERE a.m IN ('i', 'b', 'v') AND a.n IN ('query', 'sqlquery', 'sql') AND a.t = 'text'::regtype)) ORDER BY 1;",
     );
     for l in &listed {

@@ -1605,6 +1605,12 @@ impl SystemOps for FakeSystemOps {
     /// that read the recorded calls read the same lines.
     fn run_sql(&self, c: &super::ops::one_query::RoleSql<'_>, sql: &str) -> Result<Vec<u8>, String> {
         self.record(format!("one-query {}@{}:{}", c.user, c.db, c.port));
+        // The emulated Postgres has no pg_db_role_setting: the settings
+        // check after a migration is the real-Postgres tests' to prove.
+        if sql == super::ops::one_query::SETTINGS_SQL {
+            return Ok(Vec::new());
+        }
+        let sql = sql.split("\n;\nDO $k2settings$").next().unwrap_or(sql);
         let port = c.port.to_string();
         let set_sql = c.set_role.map(|r| format!("SET ROLE {}", super::ops::pg_quote_ident(r)));
         let (args, stdin) = super::ops::role_psql_args(&port, c.db, c.user, set_sql.as_deref(), sql);

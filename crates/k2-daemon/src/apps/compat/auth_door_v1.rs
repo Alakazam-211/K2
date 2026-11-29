@@ -4,7 +4,7 @@
 //!
 //! ```text
 //! GET  /auth/v1/user                         getUser
-//! PUT  /auth/v1/user  {password}             updateUser
+//! PUT  /auth/v1/user  {password, current_password}   updateUser (a link's pass: {password})
 //! POST /auth/v1/token?grant_type=password    signInWithPassword {email, password}
 //! POST /auth/v1/token?grant_type=refresh_token  refreshSession / setSession {refresh_token}
 //! POST /auth/v1/token?grant_type=pkce        exchangeCodeForSession {auth_code, code_verifier}
@@ -403,6 +403,31 @@ fn get_user(req: &DoorRequest, ctx: &Ctx) -> DoorAnswer {
     }
 }
 
+/// `updateUser({password, current_password})` through a session: the
+/// person's current password, checked with K2's own change-password rule
+/// (5 wrong answers in 15 minutes per person, then a wait; its own counter,
+/// never the sign-in lockout). GoTrue's error codes: `reauthentication_needed`
+/// when it is missing, `reauthentication_not_valid` when it is wrong.
+fn current_password_ok(p: &SkinPrincipal, current: Option<&str>) -> Result<(), DoorAnswer> {
+    let Some(current) = current else {
+        return Err(gerr(
+            400,
+            "reauthentication_needed",
+            "a new password needs the current one: send current_password with password (a person without one sets it from an invite or recovery link)",
+        ));
+    };
+    match skin::check_current_password(&p.id, &p.username, current) {
+        skin::CurrentPassword::Ok => Ok(()),
+        skin::CurrentPassword::Wrong => Err(gerr(400, "reauthentication_not_valid", "the current password is not right")),
+        skin::CurrentPassword::Throttled { retry_after_secs } => Err(gerr(
+            429,
+            "over_request_rate_limit",
+            format!("too many wrong current passwords for this person: try again in {retry_after_secs} seconds"),
+        )
+        .header("Retry-After", retry_after_secs.to_string())),
+    }
+}
+
 fn update_user(req: &DoorRequest, ctx: &Ctx) -> DoorAnswer {
     let v = match body_json(req) {
         Ok(v) => v,
@@ -432,6 +457,15 @@ fn update_user(req: &DoorRequest, ctx: &Ctx) -> DoorAnswer {
             let Some(p) = pass.principal_id.as_deref().and_then(principal_by_id) else {
                 return gerr(403, "user_not_found", "User from sub claim in JWT does not exist");
             };
+            // A new password through a session needs the current one, as
+            // K2's own change-password does: holding the session (a script
+            // on any of the App's pages does) is not enough. Checked before
+            // anything is written; wrong answers are counted per person.
+            if password.is_some() {
+                if let Err(a) = current_password_ok(&p, v.get("current_password").and_then(Value::as_str).filter(|s| !s.is_empty())) {
+                    return a;
+                }
+            }
             if let Some(d) = &data {
                 // updateUser({data}): the person's own user_metadata, merged
                 // as GoTrue merges it (a null removes the key).

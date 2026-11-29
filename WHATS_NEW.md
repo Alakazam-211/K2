@@ -83,6 +83,7 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 - **`and()` nested inside `or()` (and the other way round) now works in `/rest/v1` filters.**
 - **Supabase-compatible Apps: `revoke_user_sessions()` works.** A DELETE on `auth.sessions` signs those sessions out within about 2 seconds, device sign-ins too, and `auth.sessions` lists each user's live sessions.
 - **`auth.admin.createUser` and `updateUserById` keep `user_metadata` and `app_metadata`, and `updateUser({data})` saves the person's own.** `k2 app compat set <app> admin-password as-given` lets a password the server key sets work as set, as on Supabase.
+- **Supabase-compatible Apps: a person's new password through `updateUser` takes their current one too** (`updateUser({password, current_password})`), as K2's own change-password does. A password set from an invite or recovery link needs only the link.
 - **The `@supabase/ssr` shim on K2's own App runtime keeps the session in cookies only, and is now checked end to end against the real `@supabase/ssr`.**
 
 ### Databases

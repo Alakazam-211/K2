@@ -185,10 +185,31 @@ fn get_update_and_sign_out_follow_the_session() {
     let a = route(&req("GET", "/auth/v1/user", &[("apikey", &pk)], Value::Null), &pc);
     assert_eq!((a.status, body(&a)["code"].as_str()), (401, Some("no_authorization")));
     // updateUser: the person's own password, and their own user_metadata.
-    let a = route(&req("PUT", "/auth/v1/user", &[("apikey", &pk), ("Authorization", &web_bearer)], json!({"password": "brand new pw"})), &lc);
+    // A new password needs the current one (holding the session is not
+    // enough); nothing is written until it is right.
+    skin::set_principal_password(&ann(&f), Some("correct horse 1")).unwrap();
+    let put = |b: Value| route(&req("PUT", "/auth/v1/user", &[("apikey", &pk), ("Authorization", &web_bearer)], b), &lc);
+    let a = put(json!({"password": "brand new pw", "data": {"tried": true}}));
+    assert_eq!((a.status, body(&a)["code"].as_str()), (400, Some("reauthentication_needed")), "{}", body(&a));
+    let a = put(json!({"password": "brand new pw", "current_password": "not it at all", "data": {"tried": true}}));
+    assert_eq!((a.status, body(&a)["code"].as_str()), (400, Some("reauthentication_not_valid")), "{}", body(&a));
+    assert!(skin::verify_principal_password(&ann(&f), "correct horse 1"), "the password stays");
+    assert_eq!(skin::compat::metadata_of(&f.ann_id).unwrap().unwrap().1, json!({}), "and nothing else was written");
+    let a = put(json!({"password": "brand new pw", "current_password": "correct horse 1"}));
     assert_eq!(a.status, 200, "{}", body(&a));
     assert!(skin::verify_principal_password(&ann(&f), "brand new pw"));
     assert!(skin::resolve_skin_token(&f.web).is_some(), "the session that changed it stays");
+    // Wrong answers are counted per person (one so far): past the limit,
+    // even the right one waits.
+    for _ in 1..skin::guard::CURRENT_PASSWORD_LIMIT {
+        let a = put(json!({"password": "another pw 1", "current_password": "nope nope"}));
+        assert_eq!((a.status, body(&a)["code"].as_str()), (400, Some("reauthentication_not_valid")), "{}", body(&a));
+    }
+    let a = put(json!({"password": "another pw 1", "current_password": "brand new pw"}));
+    assert_eq!((a.status, body(&a)["code"].as_str()), (429, Some("over_request_rate_limit")), "{}", body(&a));
+    assert!(header(&a, "Retry-After").is_some());
+    assert!(skin::verify_principal_password(&ann(&f), "brand new pw"));
+    skin::guard::expire_current_password_window(&f.ann_id);
     let a = route(&req("PUT", "/auth/v1/user", &[("apikey", &pk), ("Authorization", &web_bearer)], json!({"data": {"x": 1, "theme": "dark"}})), &lc);
     assert_eq!(a.status, 200, "{}", body(&a));
     assert_eq!(body(&a)["user_metadata"], json!({"x": 1, "theme": "dark"}));

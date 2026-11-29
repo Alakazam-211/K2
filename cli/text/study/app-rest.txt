@@ -89,8 +89,12 @@ WHO A REQUEST IS
   JSON holds no token. On the link, access_token is the pass in a JWT's
   shape (supabase-js decodes it in setSession); never edit its claims: a
   token whose claims K2 didn't write is refused.
+  A new password through a session needs the current one:
+  updateUser({password, current_password}); without it the answer is 400
+  reauthentication_needed, and a wrong one reauthentication_not_valid
+  (5 wrong in 15 minutes, then a wait).
   A link (invite or recovery) gives a short pass that only sets the
-  password (updateUser); setting it makes the real session. user_metadata,
+  password (updateUser({password})); setting it makes the real session. user_metadata,
   email changes, OAuth, magic links, phone and MFA are not supported.
 
 THE SHIM (@k2/supabase, sdk/supabase in K2's repo, MIT)

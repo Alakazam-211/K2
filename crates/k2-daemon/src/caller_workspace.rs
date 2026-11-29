@@ -180,6 +180,32 @@ pub fn request_principal() -> Option<HookPrincipal> {
     REQUEST_PRINCIPAL.with(|c| c.borrow().clone())
 }
 
+thread_local! {
+    static REQUEST_PERSON_MANAGES: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+
+/// Run `f` with the signed-in person's standing on this request: `true` for
+/// the owner token or an Owner or Admin login, `false` for any other login.
+/// The `/cli/db/*` POST door sets it; the slot is cleared afterward.
+pub fn with_request_person<R>(may_manage: bool, f: impl FnOnce() -> R) -> R {
+    struct ClearOnDrop;
+    impl Drop for ClearOnDrop {
+        fn drop(&mut self) {
+            REQUEST_PERSON_MANAGES.with(|c| c.set(None));
+        }
+    }
+    let _guard = ClearOnDrop;
+    REQUEST_PERSON_MANAGES.with(|c| c.set(Some(may_manage)));
+    f()
+}
+
+/// Whether the person on this request may take an Owner-or-Admin step.
+/// No person set: K2's own calls, or a permission card an Owner or Admin
+/// answered (its own floor ran first).
+pub fn person_may_manage() -> bool {
+    REQUEST_PERSON_MANAGES.with(|c| c.get()).unwrap_or(true)
+}
+
 /// Marker key written by [`stamp_principal`] so param-based handlers can
 /// detect a server-stamped identity without the request-scoped slot
 /// (e.g. pure unit tests of param maps).

@@ -560,6 +560,12 @@ pub fn check_db_access(
             concat!("An agent can't grant 'db_agent_access'. Ask a human (owner or admin): Settings → Workspaces / Agents → (workspace) → Permissions → Database → \"Let this agent create databases\", or `", cli_name!(), " agent hire <dir> --db-access write` from a terminal outside a ", product_name!(), " agent session."),
         ));
     }
+    // A login sets read or write only as an Owner or Admin.
+    if let HireCaller::Login { username } = caller {
+        if rank > 0 && !crate::connect_users::role_for_user(username).is_some_and(crate::connect_users::can_manage_users) {
+            return Err(HireError::new(403, "role_required", crate::workspace::settings::DB_ACCESS_ROLE_HINT));
+        }
+    }
     if let Some(max) = max_db {
         if rank > super::recipe::db_rank(max) {
             return Err(HireError::new(

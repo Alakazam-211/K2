@@ -10746,10 +10746,9 @@ async fn handle_one_request(
                 return DispatchOutcome::Done;
             }
             let p_owned = p.to_string();
+            let manages = super::http::token_is_owner_or_admin(&query, state.token.as_str());
             let result = tokio::task::spawn_blocking(move || {
-                crate::caller_workspace::with_request_principal(scoped_principal, || {
-                    crate::sql_routes::dispatch_post(&p_owned, &body_bytes)
-                })
+                crate::sql_routes::dispatch_post_as(&p_owned, &body_bytes, scoped_principal, manages)
             })
             .await
             .unwrap_or_else(|e| crate::cli_response::CliResponse {

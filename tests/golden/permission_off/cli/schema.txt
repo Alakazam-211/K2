@@ -557,7 +557,7 @@ exit: 0
         {"name": "--focus-group", "arg": "group", "description": "Assign the workspace to a Focus Group (name or id). none/off clears. Unknown group = exit 4."},
         {"name": "--color", "arg": "hex|rgb", "description": "Workspace color as #rrggbb, #rgb, rgb(r,g,b), or r,g,b. Not limited to the GUI swatches."},
         {"name": "--context", "arg": "path|catalog-id", "description": "Seed an always-on context layer after open (repeatable). Path must exist; catalog ids from `k2 agent context catalog` (wiki:index|home|hygiene, subagents:pack, browser:pack, manager:pack, kessel:pack, connections|heartbeats|skills|users:roster, …) warn if the file is missing and still stack. Re-hire with the same layer is a no-op."},
-        {"name": "--db-access", "arg": "off|read|write", "description": "Create-only passport for k2 db create (default off). List/dsn/store work when this workspace owns a DB or has a grant. Does not mint a database — hire calls k2 db create separately."},
+        {"name": "--db-access", "arg": "off|read|write", "description": "Create-only passport for k2 db create (default off). List/dsn/store work when this workspace owns a DB or has a grant. Does not mint a database — hire calls k2 db create separately. read or write: an Owner or Admin only (role_required)."},
         {"name": "--take-app", "arg": "app", "description": "After the hire, offer this App to the new agent and accept it for it (k2 study app-handover). Reported as its own step."},
         {"name": "--brief", "arg": "file", "description": "With --take-app: your notes for the new agent about the App (markdown, at most 64 KiB)."},
         {"name": "--no-wiki", "arg": null, "description": "Skip seeding .k2/wiki/Home.md + _Index.md on first register (wiki is seeded by default)."},
@@ -1085,7 +1085,7 @@ exit: 0
     {
       "name": "db create",
       "usage": "k2 db create [--id <client-id>] [--db-access off|read|write] [--json]",
-      "description": "Mint a Postgres database for this workspace and answer its name and a loopback DSN for the agent role WITHOUT the password (fetch the full DSN with k2 db dsn --db <name>). No --id and no --name: the workspace's default database (ws_<project_id>), made once. A new --id makes another database (ws_<project_id>_<id>); the same --id answers the one it made, and with --major on another major it exits 3 (major_mismatch). --db-access persists the create-only passport (default off). Owner always; agent only if db_agent_access=write. List/dsn/store do not need this flag when the workspace owns a DB or has a grant. Never returns superuser. Cap: 25 ACTIVE databases per workspace by default (k2 db cap; drop frees one; test DBs don't count).",
+      "description": "Mint a Postgres database for this workspace and answer its name and a loopback DSN for the agent role WITHOUT the password (fetch the full DSN with k2 db dsn --db <name>). No --id and no --name: the workspace's default database (ws_<project_id>), made once. A new --id makes another database (ws_<project_id>_<id>); the same --id answers the one it made, and with --major on another major it exits 3 (major_mismatch). --db-access persists the create-only passport (default off); read or write is set by an Owner or Admin only (role_required otherwise). Owner always; agent only if db_agent_access=write. List/dsn/store do not need this flag when the workspace owns a DB or has a grant. Never returns superuser. Cap: 25 ACTIVE databases per workspace by default (k2 db cap; drop frees one; test DBs don't count).",
       "args": [],
       "flags": [
         {"name": "--id", "arg": "client-id", "description": "Your key for this database: a new key makes a new database, the same key answers the one it made."},
@@ -1255,7 +1255,7 @@ exit: 0
     {
       "name": "db grant",
       "usage": "k2 db grant <workspace> --db <id|name> --level read|write [--relation schema.name …] [--manage] [--json]",
-      "description": "Grant another workspace read or write on a database via THEIR Postgres role (never superuser). Owner or can_manage. Cross-workspace only — the owning workspace already has manage/write. --manage lets the grantee grant/revoke others. Repeating --relation replaces the stored fence (it does not append). Omit it to restore the broad grant.",
+      "description": "Grant another workspace read or write on a database via THEIR Postgres role (never superuser). Owner or can_manage. Cross-workspace only — the owning workspace already has manage/write. --manage lets the grantee grant/revoke others. A person must be an Owner or Admin (role_required otherwise). Repeating --relation replaces the stored fence (it does not append). Omit it to restore the broad grant.",
       "args": [{"name": "workspace", "required": true}],
       "flags": [
         {"name": "--db", "arg": "id|name", "description": "Database id or name from k2 db list."},
@@ -1268,7 +1268,7 @@ exit: 0
     {
       "name": "db revoke",
       "usage": "k2 db revoke <workspace> --db <id|name> [--json]",
-      "description": "Remove a workspace's grant on a database. Owner or can_manage. Idempotent.",
+      "description": "Remove a workspace's grant on a database. Owner or can_manage; a person must be an Owner or Admin (role_required otherwise). Idempotent.",
       "args": [{"name": "workspace", "required": true}],
       "flags": [
         {"name": "--db", "arg": "id|name", "description": "Database id or name from k2 db list."},

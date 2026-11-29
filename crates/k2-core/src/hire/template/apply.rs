@@ -869,6 +869,8 @@ pub fn apply_with(req: &ApplyRequest, caller: &HireCaller, auth: &ConvergeAuthor
     }
     check_lock(&path, &tpl)?;
     steps::check_preset(req.tool.as_deref())?;
+    // The dry run answers as the hire would.
+    converge::check_db_access(caller, req.db_access.as_deref(), auth.max_db)?;
     let name = req.name.as_deref().map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
 
     if req.dry_run {

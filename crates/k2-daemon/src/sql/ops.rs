@@ -29,6 +29,8 @@ pub enum OpsError {
     /// A policy refusal with its own reason code (exit 3): an unsupported
     /// or EOL major, a cluster K2 never creates into, a helper too old.
     Refused(&'static str, String),
+    /// A login below Admin changing database access (`role_required`, 403).
+    RoleRequired,
 }
 
 impl OpsError {
@@ -39,7 +41,7 @@ impl OpsError {
             Self::CapReached(_) | Self::NotReady(_) | Self::ChecksumMismatch(_) => "409 Conflict",
             Self::RowCap(_) | Self::StatementTimeout(_) => "409 Conflict",
             Self::Refused(..) => "409 Conflict",
-            Self::Forbidden(_) => "403 Forbidden",
+            Self::Forbidden(_) | Self::RoleRequired => "403 Forbidden",
             Self::Engine(_) => "502 Bad Gateway",
         }
     }
@@ -55,6 +57,7 @@ impl OpsError {
             Self::RowCap(_) => "row_cap",
             Self::StatementTimeout(_) => "statement_timeout",
             Self::Refused(code, _) => code,
+            Self::RoleRequired => "role_required",
         }
     }
     pub fn hint(&self) -> &str {
@@ -69,6 +72,7 @@ impl OpsError {
             | Self::RowCap(h)
             | Self::StatementTimeout(h)
             | Self::Refused(_, h) => h,
+            Self::RoleRequired => k2_core::workspace::settings::DB_ACCESS_ROLE_HINT,
         }
     }
 }
@@ -2847,18 +2851,17 @@ fn grant_can_manage(conn: &rusqlite::Connection, database_id: &str, project_id: 
     .unwrap_or(false)
 }
 
-/// Owner token (no principal) always; owning workspace; or a grant with
-/// `can_manage`.
-fn caller_can_manage(caller_project: Option<&str>, row: &DbRow) -> bool {
-    match caller_project {
+/// No passport: a person, who needs Owner or Admin (the owner token, or an
+/// Owner or Admin login: `caller_workspace::person_may_manage`); a passport:
+/// its owning workspace, or a grant with `can_manage`.
+fn caller_can_manage(caller_project: Option<&str>, row: &DbRow) -> Result<(), OpsError> {
+    let ok = match caller_project {
+        None if !crate::caller_workspace::person_may_manage() => return Err(OpsError::RoleRequired),
         None => true,
         Some(p) if p == row.project_id => true,
-        Some(p) => {
-            let db = k2_core::db::shared();
-            let conn = db.lock();
-            grant_can_manage(&conn, &row.id, p)
-        }
-    }
+        Some(p) => grant_can_manage(&k2_core::db::shared().lock(), &row.id, p),
+    };
+    ok.then_some(()).ok_or_else(|| OpsError::Forbidden("requires owner or can_manage on this database — ask your human".into()))
 }
 
 fn validate_level(level: &str) -> Result<&str, OpsError> {
@@ -3104,11 +3107,7 @@ pub fn grant_access(
     let relations = normalize_relations(relations)?;
     let row = find_database(db_spec, caller_project)?;
     refuse_if_moving(&row.name)?;
-    if !caller_can_manage(caller_project, &row) {
-        return Err(OpsError::Forbidden(
-            "requires owner or can_manage on this database — ask your human".into(),
-        ));
-    }
+    caller_can_manage(caller_project, &row)?;
     if grantee_project_id == row.project_id {
         return Err(OpsError::Usage(
             "that workspace owns this database — it already has manage/write (cross-workspace grants only)"
@@ -3192,11 +3191,7 @@ pub fn revoke_access(
     require_running()?;
     let row = find_database(db_spec, caller_project)?;
     refuse_if_moving(&row.name)?;
-    if !caller_can_manage(caller_project, &row) {
-        return Err(OpsError::Forbidden(
-            "requires owner or can_manage on this database — ask your human".into(),
-        ));
-    }
+    caller_can_manage(caller_project, &row)?;
     if grantee_project_id == row.project_id {
         return Err(OpsError::Usage(
             "cannot revoke the owning workspace — drop the database instead".into(),

@@ -124,6 +124,8 @@ AGENT (workspace — identity from token, never body project=)
   drop --test --yes              test DB only (404 if missing; never the live Skin)
   grant <workspace> --db … --level read|write [--relation schema.name …] [--manage]
   revoke <workspace> --db …
+                                 grant and revoke: an Owner or Admin only (or this
+                                 workspace's own agent, or a --manage grantee)
 
 ANOTHER WORKSPACE'S DATABASE (read-only, on a card)
   browse [--app <app>] [--json]  every database on this server you could ask for:

@@ -183,6 +183,11 @@ pub const MOBILE_TAB_VALUES: [&str; 3] = ["0", "1", "auto"];
 /// The valid `db_agent_access` passport modes (prd-workspace-data-sidecar-v1 D21).
 pub const DB_AGENT_ACCESS_MODES: [&str; 3] = ["off", "read", "write"];
 
+/// The `role_required` refusal for a login below Admin that sets database
+/// access: `db_agent_access` above `off` (db create, a hire) or a database
+/// grant or revoke.
+pub const DB_ACCESS_ROLE_HINT: &str = "Only an Owner or Admin can change database access";
+
 /// Default ACTIVE workspace-DB cap when `projects.db_active_cap` is NULL (D9).
 /// A workspace is an agent, so this is the per-agent cap. 25 since 0.46.10
 /// (Rosson 2026-11-07; was 1). Test databases (`--test`) don't count.

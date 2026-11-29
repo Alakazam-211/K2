@@ -701,7 +701,7 @@
    {
     "name": "db create",
     "usage": "k2 db create [--id <client-id>] [--db-access off|read|write] [--json]",
-    "description": "Mint a Postgres database for this workspace and answer its name and a loopback DSN for the agent role WITHOUT the password (fetch the full DSN with k2 db dsn --db <name>). No --id and no --name: the workspace's default database (ws_<project_id>), made once. A new --id makes another database (ws_<project_id>_<id>); the same --id answers the one it made, and with --major on another major it exits 3 (major_mismatch). --db-access persists the create-only passport (default off). Owner always; agent only if db_agent_access=write. List/dsn/store do not need this flag when the workspace owns a DB or has a grant. Never returns superuser. Cap: 25 ACTIVE databases per workspace by default (k2 db cap; drop frees one; test DBs don't count)."
+    "description": "Mint a Postgres database for this workspace and answer its name and a loopback DSN for the agent role WITHOUT the password (fetch the full DSN with k2 db dsn --db <name>). No --id and no --name: the workspace's default database (ws_<project_id>), made once. A new --id makes another database (ws_<project_id>_<id>); the same --id answers the one it made, and with --major on another major it exits 3 (major_mismatch). --db-access persists the create-only passport (default off); read or write is set by an Owner or Admin only (role_required otherwise). Owner always; agent only if db_agent_access=write. List/dsn/store do not need this flag when the workspace owns a DB or has a grant. Never returns superuser. Cap: 25 ACTIVE databases per workspace by default (k2 db cap; drop frees one; test DBs don't count)."
    },
    {
     "name": "db cap",
@@ -776,12 +776,12 @@
    {
     "name": "db grant",
     "usage": "k2 db grant <workspace> --db <id|name> --level read|write [--relation schema.name …] [--manage] [--json]",
-    "description": "Grant another workspace read or write on a database via THEIR Postgres role (never superuser). Owner or can_manage. Cross-workspace only — the owning workspace already has manage/write. --manage lets the grantee grant/revoke others. Repeating --relation replaces the stored fence (it does not append). Omit it to restore the broad grant."
+    "description": "Grant another workspace read or write on a database via THEIR Postgres role (never superuser). Owner or can_manage. Cross-workspace only — the owning workspace already has manage/write. --manage lets the grantee grant/revoke others. A person must be an Owner or Admin (role_required otherwise). Repeating --relation replaces the stored fence (it does not append). Omit it to restore the broad grant."
    },
    {
     "name": "db revoke",
     "usage": "k2 db revoke <workspace> --db <id|name> [--json]",
-    "description": "Remove a workspace's grant on a database. Owner or can_manage. Idempotent."
+    "description": "Remove a workspace's grant on a database. Owner or can_manage; a person must be an Owner or Admin (role_required otherwise). Idempotent."
    },
    {
     "name": "db bind",

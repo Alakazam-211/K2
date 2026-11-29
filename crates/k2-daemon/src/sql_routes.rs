@@ -76,6 +76,20 @@ pub fn dispatch_post(path: &str, body: &[u8]) -> CliResponse {
     }
 }
 
+/// The TCP door's call: [`dispatch_post`] as the request's caller, its agent
+/// passport (`principal`) and whether its person is an Owner or Admin
+/// (`may_manage`: the owner token, or an Owner or Admin login).
+pub fn dispatch_post_as(
+    path: &str,
+    body: &[u8],
+    principal: Option<crate::session_token::HookPrincipal>,
+    may_manage: bool,
+) -> CliResponse {
+    crate::caller_workspace::with_request_principal(principal, || {
+        crate::caller_workspace::with_request_person(may_manage, || dispatch_post(path, body))
+    })
+}
+
 pub fn is_owner_level_mutation(path: &str) -> bool {
     path.starts_with("/cli/db/server/") || path == "/cli/db/doctor" || path == "/cli/db/bind"
 }
@@ -169,7 +183,7 @@ pub fn db_access_role_response() -> CliResponse {
             "ok": false,
             "error": {
                 "code": "role_required",
-                "hint": "Only an Owner or Admin can change database access",
+                "hint": k2_core::workspace::settings::DB_ACCESS_ROLE_HINT,
             },
         })
         .to_string(),
@@ -247,15 +261,143 @@ mod tests {
         .expect("count databases")
     }
 
-    /// The dispatcher's `/cli/db/create` steps for a person's credential:
-    /// the access check, then the handler.
-    fn create_as(query: &str, body: serde_json::Value) -> CliResponse {
+    type Fake = crate::sql::sysops::FakeSystemOps;
+    type Principal = crate::session_token::HookPrincipal;
+
+    fn fake() -> &'static Fake {
+        Box::leak(Box::new(Fake::baked()))
+    }
+
+    /// The dispatcher's `/cli/db/*` POST steps after sign-in: the body
+    /// checks, then the handler as this caller (`query`'s login, or an
+    /// agent passport).
+    fn post_as(path: &str, query: &str, agent: Option<Principal>, fake: &'static Fake, body: serde_json::Value) -> CliResponse {
         let body = body.to_string();
-        let fake: &'static crate::sql::sysops::FakeSystemOps =
-            Box::leak(Box::new(crate::sql::sysops::FakeSystemOps::baked()));
-        post_refusal("/cli/db/create", body.as_bytes(), query, OWNER, false).unwrap_or_else(|| {
-            crate::sql::routes::with_fake_ops(fake, || dispatch_post("/cli/db/create", body.as_bytes()))
+        let manages = crate::routes::http::token_is_owner_or_admin(query, OWNER);
+        post_refusal(path, body.as_bytes(), query, OWNER, agent.is_some()).unwrap_or_else(|| {
+            crate::sql::routes::with_fake_ops(fake, || dispatch_post_as(path, body.as_bytes(), agent, manages))
         })
+    }
+
+    fn create_as(query: &str, body: serde_json::Value) -> CliResponse {
+        post_as("/cli/db/create", query, None, fake(), body)
+    }
+
+    /// A database workspace A owns (made by K2 itself) and a workspace B.
+    fn db_and_grantee(fake: &'static Fake, tag: &str) -> (String, String, String) {
+        let (id_a, _) = workspace(&format!("{tag}-a"));
+        let (id_b, _) = workspace(&format!("{tag}-b"));
+        let secrets = crate::sql::secrets::FileSecretStore::default();
+        let made = crate::sql::ops::create_database(fake, &secrets, &id_a, 1, None, None).expect("create");
+        (id_a, made["name"].as_str().expect("name").to_string(), id_b)
+    }
+
+    /// `level` and `can_manage` of each grant workspace `project_id` holds.
+    fn grants_of(project_id: &str) -> Vec<(String, i64)> {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        let mut st = conn.prepare("SELECT level, can_manage FROM sql_grants WHERE project_id = ?1").expect("prepare");
+        let rows = st.query_map(rusqlite::params![project_id], |r| Ok((r.get(0)?, r.get(1)?))).expect("query");
+        rows.map(|r| r.expect("row")).collect()
+    }
+
+    fn assert_role_required(r: &CliResponse, what: &str) {
+        let v = json_of(r);
+        assert_eq!((r.status, &v["error"]["code"]), ("403 Forbidden", &serde_json::json!("role_required")), "{what}: {v}");
+        assert_eq!(v["error"]["hint"], "Only an Owner or Admin can change database access", "{what}: {v}");
+    }
+
+    #[test]
+    fn a_member_cannot_grant_database_access() {
+        let _home = crate::test_support::TempHome::new();
+        let _g = crate::sql::sql_server_test_lock();
+        k2_core::db::init_for_tests();
+        seed_running_sidecar();
+        let fake = fake();
+        let member = login("gwen", k2_core::connect_users::Role::Member);
+        let (_, db, id_b) = db_and_grantee(fake, "grant-m");
+        for (level, manage) in [("read", false), ("write", false), ("read", true), ("write", true)] {
+            let body = serde_json::json!({ "project": id_b, "db": db, "level": level, "manage": manage });
+            let r = post_as("/cli/db/grant", &member, None, fake, body);
+            assert_role_required(&r, &format!("{level} manage={manage}"));
+            assert!(grants_of(&id_b).is_empty(), "{level} manage={manage}: nothing is granted");
+        }
+        // The check is in the grant itself, for every caller of it.
+        let secrets = crate::sql::secrets::FileSecretStore::default();
+        let e = crate::caller_workspace::with_request_person(false, || {
+            crate::sql::ops::grant_access(fake, &secrets, None, &db, &id_b, "write", true, &[]).expect_err("a Member's grant")
+        });
+        assert_eq!((e.status(), e.code()), ("403 Forbidden", "role_required"), "{}", e.hint());
+        assert!(grants_of(&id_b).is_empty(), "nothing is granted");
+    }
+
+    #[test]
+    fn a_member_cannot_revoke_database_access() {
+        let _home = crate::test_support::TempHome::new();
+        let _g = crate::sql::sql_server_test_lock();
+        k2_core::db::init_for_tests();
+        seed_running_sidecar();
+        let fake = fake();
+        let member = login("rhea", k2_core::connect_users::Role::Member);
+        let (_, db, id_b) = db_and_grantee(fake, "revoke-m");
+        let secrets = crate::sql::secrets::FileSecretStore::default();
+        crate::sql::ops::grant_access(fake, &secrets, None, &db, &id_b, "read", false, &[]).expect("K2's own grant");
+        let r = post_as("/cli/db/revoke", &member, None, fake, serde_json::json!({ "project": id_b, "db": db }));
+        assert_role_required(&r, "revoke");
+        assert_eq!(grants_of(&id_b), vec![("read".to_string(), 0)], "the grant stays");
+        let e = crate::caller_workspace::with_request_person(false, || {
+            crate::sql::ops::revoke_access(fake, None, &db, &id_b).expect_err("a Member's revoke")
+        });
+        assert_eq!((e.status(), e.code()), ("403 Forbidden", "role_required"), "{}", e.hint());
+        assert_eq!(grants_of(&id_b), vec![("read".to_string(), 0)], "the grant stays");
+    }
+
+    #[test]
+    fn an_owner_or_admin_grants_and_revokes_database_access() {
+        let _home = crate::test_support::TempHome::new();
+        let _g = crate::sql::sql_server_test_lock();
+        k2_core::db::init_for_tests();
+        seed_running_sidecar();
+        let fake = fake();
+        let callers = [
+            ("owner-token", format!("token={OWNER}")),
+            ("owner-login", login("orla", k2_core::connect_users::Role::Owner)),
+            ("admin-login", login("abe", k2_core::connect_users::Role::Admin)),
+        ];
+        for (who, query) in callers {
+            let (_, db, id_b) = db_and_grantee(fake, &format!("gr-{who}"));
+            let body = serde_json::json!({ "project": id_b, "db": db, "level": "write", "manage": true });
+            let r = post_as("/cli/db/grant", &query, None, fake, body);
+            assert_eq!(r.status, "200 OK", "{who} grant: {}", r.body);
+            assert_eq!(grants_of(&id_b), vec![("write".to_string(), 1)], "{who}");
+            let r = post_as("/cli/db/revoke", &query, None, fake, serde_json::json!({ "project": id_b, "db": db }));
+            assert_eq!(r.status, "200 OK", "{who} revoke: {}", r.body);
+            assert!(grants_of(&id_b).is_empty(), "{who}: revoked");
+        }
+    }
+
+    /// An agent passport is held by ownership or a `can_manage` grant, as
+    /// before; the person standing on the request plays no part.
+    #[test]
+    fn an_agent_grants_by_ownership_or_manage_as_before() {
+        let _home = crate::test_support::TempHome::new();
+        let _g = crate::sql::sql_server_test_lock();
+        k2_core::db::init_for_tests();
+        seed_running_sidecar();
+        let fake = fake();
+        let (id_a, db, id_b) = db_and_grantee(fake, "agent");
+        let (id_c, _) = workspace("agent-c");
+        let agent = |ws: &str| Some(Principal { workspace_uuid: ws.to_string(), agent_address: "a".into() });
+        let grant = |to: &str| serde_json::json!({ "project": to, "db": db, "level": "read" });
+        let r = post_as("/cli/db/grant", "token=passport", agent(&id_c), fake, grant(&id_b));
+        assert_eq!((r.status, json_of(&r)["error"]["code"].as_str()), ("403 Forbidden", Some("forbidden")), "{}", r.body);
+        assert!(grants_of(&id_b).is_empty(), "another workspace's agent grants nothing");
+        let r = post_as("/cli/db/grant", "token=passport", agent(&id_a), fake, grant(&id_b));
+        assert_eq!(r.status, "200 OK", "the owning workspace's agent: {}", r.body);
+        assert_eq!(grants_of(&id_b), vec![("read".to_string(), 0)]);
+        let r = post_as("/cli/db/revoke", "token=passport", agent(&id_a), fake, serde_json::json!({ "project": id_b, "db": db }));
+        assert_eq!(r.status, "200 OK", "{}", r.body);
+        assert!(grants_of(&id_b).is_empty());
     }
 
     fn json_of(r: &CliResponse) -> serde_json::Value {

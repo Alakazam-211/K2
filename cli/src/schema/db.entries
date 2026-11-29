@@ -171,7 +171,7 @@
     {
       "name": "db grant",
       "usage": "k2 db grant <workspace> --db <id|name> --level read|write [--relation schema.name …] [--manage] [--json]",
-      "description": "Grant another workspace read or write on a database via THEIR Postgres role (never superuser). Owner or can_manage. Cross-workspace only — the owning workspace already has manage/write. --manage lets the grantee grant/revoke others. Repeating --relation replaces the stored fence (it does not append). Omit it to restore the broad grant.",
+      "description": "Grant another workspace read or write on a database via THEIR Postgres role (never superuser). Owner or can_manage. Cross-workspace only — the owning workspace already has manage/write. --manage lets the grantee grant/revoke others. A person must be an Owner or Admin (role_required otherwise). Repeating --relation replaces the stored fence (it does not append). Omit it to restore the broad grant.",
       "args": [{"name": "workspace", "required": true}],
       "flags": [
         {"name": "--db", "arg": "id|name", "description": "Database id or name from k2 db list."},
@@ -184,7 +184,7 @@
     {
       "name": "db revoke",
       "usage": "k2 db revoke <workspace> --db <id|name> [--json]",
-      "description": "Remove a workspace's grant on a database. Owner or can_manage. Idempotent.",
+      "description": "Remove a workspace's grant on a database. Owner or can_manage; a person must be an Owner or Admin (role_required otherwise). Idempotent.",
       "args": [{"name": "workspace", "required": true}],
       "flags": [
         {"name": "--db", "arg": "id|name", "description": "Database id or name from k2 db list."},

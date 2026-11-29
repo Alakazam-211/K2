@@ -161,7 +161,8 @@ FLAGS
   --db-access off|read|write
                           Create-only DB passport (default off). Gates k2 db
                           create, not list/dsn/store. Does not mint a
-                          database — call k2 db create after hire.
+                          database — call k2 db create after hire. read or
+                          write: an Owner or Admin only (role_required).
   --take-app <app>        After the hire, offer this App to the new agent and
                           accept it for it (k2 study app-handover). Owner:
                           one card to approve. Reported as its own step.

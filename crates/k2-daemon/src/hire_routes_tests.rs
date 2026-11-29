@@ -692,6 +692,50 @@ fn passport_converge_never_raises_db_access() {
     assert_eq!(k2_core::workspace::settings::db_agent_access_for_path(&path), "write");
 }
 
+/// A person's hire sets an agent's database access (read or write) only as
+/// an Owner or Admin: a Member's is refused before any write, for a new
+/// folder, an existing workspace and a template hire (and its dry run);
+/// off is as before.
+#[test]
+fn a_member_s_hire_never_sets_database_access() {
+    use k2_core::connect_users::Role;
+    let _home = k2_core::test_env::TempHome::new();
+    ensure_test_root();
+    let login = |name: &str, role: Role| {
+        k2_core::connect_users::add_user(name, "password123").unwrap_or_else(|e| panic!("add {name}: {e}"));
+        k2_core::connect_users::set_role(name, role).unwrap_or_else(|e| panic!("role {name}: {e}"));
+        Who::Login { username: name.into(), role }
+    };
+    let hire = |who: &Who, body: Value| handle_cli(CLI_HIRE, who.clone(), true, body.to_string().as_bytes(), &HashMap::new(), None);
+    let member = login("hire-mia", Role::Member);
+    let fresh = ensure_test_root().join(uniq("mdb")).to_string_lossy().into_owned();
+    let existing = ensure_test_root().join(uniq("mdbx")).to_string_lossy().into_owned();
+    let r = hire(&Who::Owner, json!({ "path": existing, "name": "Kept" }));
+    assert_eq!(r.status, "200 OK", "{}", r.body);
+    for access in ["read", "write"] {
+        for (what, body) in [
+            ("new folder", json!({ "path": fresh, "dbAccess": access })),
+            ("existing workspace", json!({ "path": existing, "dbAccess": access })),
+            ("template", json!({ "template": "writer", "path": fresh, "dbAccess": access, "launch": false })),
+            ("template dry run", json!({ "template": "writer", "path": fresh, "dbAccess": access, "dryRun": true })),
+        ] {
+            let r = hire(&member, body);
+            assert_eq!((r.status, code_of(&r).as_str()), ("403 Forbidden", "role_required"), "{what} {access}: {}", r.body);
+            assert!(r.body.contains(k2_core::workspace::settings::DB_ACCESS_ROLE_HINT), "{what}: {}", r.body);
+        }
+        assert!(!Path::new(&fresh).exists(), "{access}: refused before any write");
+        assert_eq!(k2_core::workspace::settings::db_agent_access_for_path(&existing), "off", "{access}");
+    }
+    let r = hire(&member, json!({ "path": existing, "dbAccess": "off" }));
+    assert_eq!(r.status, "200 OK", "a Member's hire with off is as before: {}", r.body);
+    for (who, label) in [(login("hire-olive", Role::Owner), "owner"), (login("hire-ada", Role::Admin), "admin")] {
+        let path = ensure_test_root().join(uniq(label)).to_string_lossy().into_owned();
+        let r = hire(&who, json!({ "path": path, "dbAccess": "write" }));
+        assert_eq!(r.status, "200 OK", "{label}: {}", r.body);
+        assert_eq!(k2_core::workspace::settings::db_agent_access_for_path(&path), "write", "{label}");
+    }
+}
+
 #[test]
 fn people_only_routes_refuse_passports_and_members() {
     let _home = k2_core::test_env::TempHome::new();

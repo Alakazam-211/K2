@@ -325,14 +325,14 @@ fn test_jpeg(w: u32, h: u32) -> Vec<u8> {
 
 /// Status, then the image (both 200) or the error body.
 fn render_diff(name: &str, k: &Answer, o: &Answer) -> Vec<String> {
-    let product = k2_core::brand::PRODUCT_NAME;
+    use k2_core::brand::PRODUCT_NAME;
     let mut what = Vec::new();
     if k.0 != o.0 {
-        what.push(format!("[{name}] status {product} {} vs Supabase {}", k.0, o.0));
+        what.push(format!("[{name}] status {PRODUCT_NAME} {} vs Supabase {}", k.0, o.0));
     }
     let (kv, ov) = if k.0 == 200 && o.0 == 200 { (image_view(&k.1, &k.2), image_view(&o.1, &o.2)) } else { (norm(&body_of(&k.2)), norm(&body_of(&o.2))) };
     if kv != ov {
-        what.push(format!("[{name}] answer\n      {product}:       {kv}\n      Supabase: {ov}"));
+        what.push(format!("[{name}] answer\n      {PRODUCT_NAME}:       {kv}\n      Supabase: {ov}"));
     }
     what
 }

@@ -122,7 +122,7 @@ fn meta_patch(v: &Value) -> Result<MetaPatch, DoorAnswer> {
         return Err(gerr(
             422,
             "validation_failed",
-            format!("app_metadata key {k}: keys starting k2_ are {product}'s own (k2_app, k2_role)", product = k2_core::brand::PRODUCT_NAME),
+            format!("app_metadata key {k}: keys starting k2_ are {PRODUCT_NAME}'s own (k2_app, k2_role)"),
         ));
     }
     Ok(MetaPatch { user, app })

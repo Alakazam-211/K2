@@ -192,8 +192,8 @@ pub(crate) fn migration_body(sql: &str) -> Result<String, OpsError> {
         }
         if is_tx_control(w) {
             return Err(OpsError::Usage(format!(
-                "the migration runs inside one transaction {product} opens and records: take {w} out (an outer BEGIN; … COMMIT; is fine)",
-                product = k2_core::brand::PRODUCT_NAME
+                "the migration runs inside one transaction {} opens and records: take {w} out (an outer BEGIN; … COMMIT; is fine)",
+                k2_core::brand::PRODUCT_NAME
             )));
         }
     }

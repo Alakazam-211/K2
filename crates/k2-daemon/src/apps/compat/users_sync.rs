@@ -20,6 +20,7 @@ use serde::Serialize;
 use serde_json::{json, Map, Value};
 
 use crate::sql::compat_ops::{self, UsersWrite};
+use k2_core::brand::CLI_NAME;
 
 /// One `auth.users` row as the daemon sends it (times in unix seconds).
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -168,6 +169,7 @@ pub fn spawn_watcher() {
     std::thread::Builder::new()
         .name("compat-users".into())
         .spawn(|| {
+            let _ = std::panic::catch_unwind(notice_unmoved_metadata);
             let mut ticks: u64 = 0;
             loop {
                 let any = super::door_config::all().map(|a| !a.is_empty()).unwrap_or(false);
@@ -197,9 +199,63 @@ pub fn spawn_watcher() {
         .unwrap_or_else(|e| eprintln!("[compat] users watcher: {e}"));
 }
 
+/// Once: tell the owner which App users' 0.46.18 `app_metadata` wasn't
+/// moved to an App (they belong to more than one App, so nobody can tell
+/// which App wrote it), so each App that uses it sets it again. Marked
+/// told after the notice is filed; never repeated.
+pub(crate) fn notice_unmoved_metadata() {
+    let pairs = match k2_core::skin::compat::unmoved_metadata_to_notice() {
+        Ok(p) if !p.is_empty() => p,
+        Ok(_) => return,
+        Err(e) => {
+            eprintln!("[compat] app_metadata notice: {e}");
+            return;
+        }
+    };
+    let app_name = |svc: &str| {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        k2_core::deploy::store::get_app_by_service(&conn, svc).ok().flatten().map(|a| a.app_id).unwrap_or_else(|| svc.to_string())
+    };
+    let lines: Vec<String> = pairs.iter().map(|p| format!("- {} · {}", app_name(&p.app_service), p.username)).collect();
+    let body = format!(
+        "app_metadata is now each App's own (it was one object per person, shared by every App the person belongs to). \
+         These people belong to more than one App, so their old app_metadata was moved to none of them and their claims \
+         carry none: set it again for each App that uses it ({CLI_NAME} app user meta <app> <user> --app-metadata '{{…}}', \
+         or the App's server key).\n{}",
+        lines.join("\n")
+    );
+    super::super::runtime_notes::owner_notice("App users' app_metadata to set again", &body);
+    if let Err(e) = k2_core::skin::compat::mark_unmoved_metadata_noticed(&pairs) {
+        eprintln!("[compat] app_metadata notice: {e}");
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The owner hears once which App users' 0.46.18 app_metadata wasn't
+    /// moved (people in more than one App), naming the App and the user.
+    #[test]
+    fn the_owner_hears_once_whose_app_metadata_was_not_moved() {
+        use super::super::super::runtime_notes::{captured, Captured};
+        let f = super::super::door::tests::fx("unmoved");
+        let user = k2_core::skin::list_principals().unwrap().into_iter().find(|p| p.id == f.ann_id).unwrap().username;
+        k2_core::skin::compat::record_unmoved_metadata_for_tests(&f.svc, &f.ann_id).unwrap();
+        let notices = || -> Vec<String> {
+            captured().into_iter().filter_map(|c| match c {
+                Captured::Notice { title, body } if title == "App users' app_metadata to set again" => Some(body),
+                _ => None,
+            }).collect()
+        };
+        notice_unmoved_metadata();
+        let n = notices();
+        assert_eq!(n.len(), 1, "{n:?}");
+        assert!(n[0].contains(&format!("- {} · {user}", f.app)), "{}", n[0]);
+        notice_unmoved_metadata();
+        assert_eq!(notices().len(), 1, "never twice");
+    }
 
     #[test]
     fn a_row_carries_the_users_metadata_and_k2s_keys() {

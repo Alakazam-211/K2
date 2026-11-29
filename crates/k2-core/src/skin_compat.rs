@@ -45,11 +45,15 @@ pub(super) fn ensure_schema(conn: &Connection) -> Result<(), String> {
 }
 
 /// `app_user_metadata`: each App's `app_metadata` for one person. Made
-/// once; at that moment each App the person already belongs to gets the
-/// per-person object they had (`principals.app_metadata`, which is no
-/// longer read), so nothing an App reads today changes. A person who joins
-/// an App later starts with none there. Additive: an older K2 ignores the
-/// table and reads the column as before.
+/// once. At that moment the per-person object 0.46.18 kept
+/// (`principals.app_metadata`, no longer read) moves to the person's App
+/// only when they belong to exactly one App: there it was that App's. For
+/// someone in more than one App, nobody can tell which App wrote it, so it
+/// moves nowhere (it never spreads from one App to another); those App and
+/// person pairs are kept in `app_metadata_not_moved` for a one-time owner
+/// notice ([`unmoved_metadata_to_notice`]). A person who joins an App later
+/// starts with none there. Additive: an older K2 ignores both tables and
+/// reads the column as before.
 fn ensure_app_metadata_table(conn: &Connection) -> Result<(), String> {
     let had = conn
         .query_row("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'app_user_metadata'", [], |_| Ok(()))
@@ -67,11 +71,26 @@ fn ensure_app_metadata_table(conn: &Connection) -> Result<(), String> {
             app_metadata TEXT NOT NULL,
             PRIMARY KEY (app_service, principal_id)
          );
+         CREATE TABLE IF NOT EXISTS app_metadata_not_moved (
+            app_service TEXT NOT NULL,
+            principal_id TEXT NOT NULL REFERENCES principals(id) ON DELETE CASCADE,
+            noticed INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY (app_service, principal_id)
+         );
          INSERT OR IGNORE INTO app_user_metadata (app_service, principal_id, app_metadata)
             SELECT g.target_id, p.id, p.app_metadata
               FROM grants g JOIN principals p ON p.id = g.subject_id
              WHERE g.subject_kind = 'principal' AND g.kind = 'app'
-               AND p.app_metadata IS NOT NULL AND trim(p.app_metadata) NOT IN ('', '{}');
+               AND p.app_metadata IS NOT NULL AND trim(p.app_metadata) NOT IN ('', '{}')
+               AND (SELECT count(DISTINCT g2.target_id) FROM grants g2
+                     WHERE g2.subject_kind = 'principal' AND g2.subject_id = p.id AND g2.kind = 'app') = 1;
+         INSERT OR IGNORE INTO app_metadata_not_moved (app_service, principal_id)
+            SELECT g.target_id, p.id
+              FROM grants g JOIN principals p ON p.id = g.subject_id
+             WHERE g.subject_kind = 'principal' AND g.kind = 'app'
+               AND p.app_metadata IS NOT NULL AND trim(p.app_metadata) NOT IN ('', '{}')
+               AND (SELECT count(DISTINCT g2.target_id) FROM grants g2
+                     WHERE g2.subject_kind = 'principal' AND g2.subject_id = p.id AND g2.kind = 'app') > 1;
          RELEASE app_user_metadata_made;",
     );
     if let Err(e) = made {
@@ -79,6 +98,56 @@ fn ensure_app_metadata_table(conn: &Connection) -> Result<(), String> {
         return Err(format!("skin.db app_user_metadata: {e}"));
     }
     Ok(())
+}
+
+/// One App and person whose 0.46.18 `app_metadata` wasn't moved (they
+/// belong to more than one App) and whose owner hasn't been told yet.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnmovedMetadata {
+    pub app_service: String,
+    pub principal_id: String,
+    pub username: String,
+}
+
+/// The pairs the owner hasn't been told about yet, by App then username.
+pub fn unmoved_metadata_to_notice() -> Result<Vec<UnmovedMetadata>, String> {
+    super::with_conn(|c| {
+        let mut st = c
+            .prepare(
+                "SELECT n.app_service, n.principal_id, p.username FROM app_metadata_not_moved n
+                   JOIN principals p ON p.id = n.principal_id
+                  WHERE n.noticed = 0 ORDER BY n.app_service, p.username",
+            )
+            .map_err(|e| format!("app_metadata_not_moved: {e}"))?;
+        let rows = st
+            .query_map([], |r| Ok(UnmovedMetadata { app_service: r.get(0)?, principal_id: r.get(1)?, username: r.get(2)? }))
+            .map_err(|e| format!("app_metadata_not_moved: {e}"))?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(|e| format!("app_metadata_not_moved: {e}"))
+    })
+}
+
+/// The owner was told about these pairs: never again.
+pub fn mark_unmoved_metadata_noticed(pairs: &[UnmovedMetadata]) -> Result<(), String> {
+    super::with_conn(|c| {
+        for p in pairs {
+            c.execute(
+                "UPDATE app_metadata_not_moved SET noticed = 1 WHERE app_service = ?1 AND principal_id = ?2",
+                params![p.app_service, p.principal_id],
+            )
+            .map_err(|e| format!("app_metadata_not_moved: {e}"))?;
+        }
+        Ok(())
+    })
+}
+
+/// Tests: a pair as the one-time move records it.
+#[doc(hidden)]
+pub fn record_unmoved_metadata_for_tests(app_service: &str, principal_id: &str) -> Result<(), String> {
+    super::with_conn(|c| {
+        c.execute("INSERT OR IGNORE INTO app_metadata_not_moved (app_service, principal_id) VALUES (?1, ?2)", params![app_service, principal_id])
+            .map(|_| ())
+            .map_err(|e| format!("app_metadata_not_moved: {e}"))
+    })
 }
 
 /// One user of one App, as the claims and `auth.users` see them.
@@ -529,11 +598,14 @@ mod tests {
         assert!(set_metadata("", &id, Some(&json!({"x": 1})), None).unwrap_err().contains("one App"));
     }
 
-    /// The table is made once: each App the person already belongs to gets
-    /// the per-person object they had (so nothing an App reads changes),
-    /// an empty one moves nowhere, and a later run moves nothing again.
+    /// The table is made once. 0.46.18's per-person object moves only to
+    /// the one App of someone in exactly one App (p4, p5: a host login
+    /// beside it doesn't count); for someone in two Apps (p1) it moves to
+    /// neither, never from one App to the other, and the pairs wait for the
+    /// owner's notice. An empty object (p2) and someone in no App (p3) move
+    /// nowhere; a later run moves nothing again.
     #[test]
-    fn app_metadata_moves_to_each_app_once() {
+    fn app_metadata_moves_only_for_people_in_one_app_once() {
         let c = Connection::open_in_memory().unwrap();
         c.execute_batch(
             "CREATE TABLE principals (id TEXT PRIMARY KEY);
@@ -542,9 +614,12 @@ mod tests {
         .unwrap();
         let _ = c.execute("ALTER TABLE principals ADD COLUMN app_metadata TEXT", []);
         c.execute_batch(
-            r#"INSERT INTO principals (id, app_metadata) VALUES ('p1', '{"role":"admin"}'), ('p2', '{}'), ('p3', '{"x":1}');
+            r#"INSERT INTO principals (id, app_metadata) VALUES ('p1', '{"role":"admin"}'), ('p2', '{}'), ('p3', '{"x":1}'),
+                                                            ('p4', '{"tier":"gold"}'), ('p5', '{"role":"staff"}');
                INSERT INTO grants VALUES ('g1', 'principal', 'p1', 'app', 'svc-a'), ('g2', 'principal', 'p1', 'app', 'svc-b'),
-                                        ('g3', 'principal', 'p2', 'app', 'svc-a'), ('g4', 'principal', 'p1', 'host', 'host');"#,
+                                        ('g3', 'principal', 'p2', 'app', 'svc-a'), ('g4', 'principal', 'p1', 'host', 'host'),
+                                        ('g5', 'principal', 'p4', 'app', 'svc-a'), ('g6', 'principal', 'p5', 'app', 'svc-b'),
+                                        ('g7', 'principal', 'p5', 'host', 'host');"#,
         )
         .unwrap();
         ensure_schema(&c).unwrap();
@@ -552,14 +627,34 @@ mod tests {
             let mut st = c.prepare("SELECT app_service, principal_id, app_metadata FROM app_user_metadata ORDER BY 1, 2").unwrap();
             st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap().map(Result::unwrap).collect()
         };
+        let not_moved = |c: &Connection| -> Vec<(String, String, i64)> {
+            let mut st = c.prepare("SELECT app_service, principal_id, noticed FROM app_metadata_not_moved ORDER BY 1, 2").unwrap();
+            st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap().map(Result::unwrap).collect()
+        };
         let want = vec![
-            ("svc-a".to_string(), "p1".to_string(), r#"{"role":"admin"}"#.to_string()),
-            ("svc-b".to_string(), "p1".to_string(), r#"{"role":"admin"}"#.to_string()),
+            ("svc-a".to_string(), "p4".to_string(), r#"{"tier":"gold"}"#.to_string()),
+            ("svc-b".to_string(), "p5".to_string(), r#"{"role":"staff"}"#.to_string()),
         ];
-        assert_eq!(rows(&c), want);
+        assert_eq!(rows(&c), want, "only people in exactly one App");
+        let waiting = vec![("svc-a".to_string(), "p1".to_string(), 0), ("svc-b".to_string(), "p1".to_string(), 0)];
+        assert_eq!(not_moved(&c), waiting, "the two-App person's pairs wait for the owner's notice");
         c.execute("UPDATE principals SET app_metadata = '{\"role\":\"owner\"}' WHERE id = 'p2'", []).unwrap();
         ensure_schema(&c).unwrap();
         assert_eq!(rows(&c), want, "once only");
+        assert_eq!(not_moved(&c), waiting, "once only");
+    }
+
+    /// The owner hears about the pairs once.
+    #[test]
+    fn unmoved_metadata_is_noticed_once() {
+        let _home = crate::test_env::TempHome::new();
+        let (id, username) = app_user_fixture("svc-a");
+        record_unmoved_metadata_for_tests("svc-b", &id).unwrap();
+        record_unmoved_metadata_for_tests("svc-a", &id).unwrap();
+        let pairs = unmoved_metadata_to_notice().unwrap();
+        assert_eq!(pairs.iter().map(|p| (p.app_service.as_str(), p.username.as_str())).collect::<Vec<_>>(), vec![("svc-a", username.as_str()), ("svc-b", username.as_str())]);
+        mark_unmoved_metadata_noticed(&pairs).unwrap();
+        assert!(unmoved_metadata_to_notice().unwrap().is_empty());
     }
 
     #[test]

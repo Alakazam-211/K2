@@ -185,15 +185,39 @@ pub(crate) const SETTINGS_MD5_SQL: &str = "SELECT pg_catalog.md5(COALESCE(pg_cat
 /// own temp schema last, never ahead of them).
 const PIN_SEARCH_PATH_LOCAL: &str = "SET LOCAL search_path = pg_catalog, pg_temp;";
 
+/// A user-defined deferrable constraint trigger in this database (this
+/// session's own temp schema counts, other sessions' don't). A foreign
+/// key's triggers are internal and run Postgres's own checks, never user
+/// code. The same query as the App lane's run strings
+/// (`one_query.rs`, lane-definer-wrapper): MERGE NOTE: one copy when the
+/// branches meet.
+pub(crate) const DEFERRABLE_TRIGGER_SQL: &str = "SELECT 1 FROM pg_catalog.pg_trigger t JOIN pg_catalog.pg_class c ON c.oid OPERATOR(pg_catalog.=) t.tgrelid \
+     JOIN pg_catalog.pg_namespace n ON n.oid OPERATOR(pg_catalog.=) c.relnamespace WHERE t.tgdeferrable AND NOT t.tgisinternal \
+     AND (NOT pg_catalog.starts_with(n.nspname::pg_catalog.text, 'pg_temp') OR n.oid OPERATOR(pg_catalog.=) pg_catalog.pg_my_temp_schema())";
+
 /// The last statements of a CI migration's transaction: `search_path`
-/// back to pg_catalog's, then the stored settings must be what they were
-/// before it began ([`SETTINGS_MD5_SQL`]), else the whole migration rolls
-/// back.
+/// back to pg_catalog's; every deferred trigger the migration queued fires
+/// now (`SET CONSTRAINTS ALL IMMEDIATE`: a constraint trigger made
+/// `DEFERRABLE INITIALLY DEFERRED` would otherwise run at COMMIT, after the
+/// check); the stored settings must be what they were before it began
+/// ([`SETTINGS_MD5_SQL`]); and the database must have no user-defined
+/// deferrable constraint trigger ([`DEFERRABLE_TRIGGER_SQL`]: one could
+/// defer itself again while it fires and run at COMMIT, after the check).
+/// Else the whole migration rolls back.
 pub(crate) fn settings_unchanged_sql(md5_before: &str) -> String {
     debug_assert!(md5_before.bytes().all(|b| b.is_ascii_hexdigit()));
+    let trigger_sql = DEFERRABLE_TRIGGER_SQL.replacen(
+        "SELECT 1 FROM",
+        "SELECT pg_catalog.format('%I.%I', c.relname, t.tgname) INTO k2_found FROM",
+        1,
+    );
     format!(
-        "{PIN_SEARCH_PATH_LOCAL}\nDO $k2_settings$ BEGIN IF NOT (({SETTINGS_MD5_SQL}) OPERATOR(pg_catalog.=) '{md5_before}'::pg_catalog.text) THEN \
-         RAISE EXCEPTION 'a CI migration can''t change database- or role-wide settings (ALTER DATABASE/ROLE … SET)'; END IF; END $k2_settings$;"
+        "{PIN_SEARCH_PATH_LOCAL}\nSET CONSTRAINTS ALL IMMEDIATE;\nDO $k2_settings$ DECLARE k2_found pg_catalog.text; BEGIN \
+         IF NOT (({SETTINGS_MD5_SQL}) OPERATOR(pg_catalog.=) '{md5_before}'::pg_catalog.text) THEN \
+         RAISE EXCEPTION 'a CI migration can''t change database- or role-wide settings (ALTER DATABASE/ROLE … SET)'; END IF; \
+         {trigger_sql} LIMIT 1; \
+         IF k2_found IS NOT NULL THEN RAISE EXCEPTION 'this database has a deferrable constraint trigger (%); a CI migration can''t run beside one: \
+         it could run at COMMIT, after the settings check. Drop it, or make it NOT DEFERRABLE', k2_found; END IF; END $k2_settings$;"
     )
 }
 

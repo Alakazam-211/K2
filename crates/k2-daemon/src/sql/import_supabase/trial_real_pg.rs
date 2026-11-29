@@ -849,6 +849,61 @@ async fn real_pg_reference_app_trial_end_to_end() {
         "CREATE FUNCTION public.k2_trial_set() RETURNS void LANGUAGE plpgsql AS $f$ BEGIN EXECUTE 'ALTER ROLE ' || quote_ident(current_user) || ' SET work_mem = ''64kB'''; END $f$;\nSELECT public.k2_trial_set();",
     );
     c.check("T5: and through a function", !via_fn.status.starts_with("200") && via_fn.body.contains("can't change database- or role-wide settings"), &via_fn.body);
+    // A constraint trigger made DEFERRABLE INITIALLY DEFERRED would run at
+    // COMMIT, after the check: K2 fires every deferred trigger first, so
+    // its settings change is seen and rolled back.
+    let late = migrate(
+        "20261124120409",
+        "deferred_trigger",
+        "CREATE TABLE public.late_t (x int);\n\
+         CREATE FUNCTION public.k2_trial_late() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN \
+           EXECUTE format('ALTER DATABASE %I SET standard_conforming_strings = off', current_database()); RETURN NULL; END $f$;\n\
+         CREATE CONSTRAINT TRIGGER k2_trial_late AFTER INSERT ON public.late_t DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.k2_trial_late();\n\
+         INSERT INTO public.late_t VALUES (1);\n",
+    );
+    c.check(
+        "T5: a deferred trigger turning standard_conforming_strings off rolls the migration back",
+        !late.status.starts_with("200") && late.body.contains("can't change database- or role-wide settings"),
+        &late.body,
+    );
+    // The re-deferring pair: when K2 fires it, the trigger defers again and
+    // queues itself once more, to change the setting at COMMIT, after the
+    // check. A user-defined deferrable constraint trigger is refused
+    // outright, so nothing of it stays.
+    let redefer = migrate(
+        "20261124120430",
+        "redefer_pair",
+        "CREATE TABLE public.redefer_t (x int);\n\
+         CREATE FUNCTION public.k2_trial_redefer() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN \
+           IF NEW.x < 2 THEN SET CONSTRAINTS ALL DEFERRED; INSERT INTO public.redefer_t VALUES (NEW.x + 1); \
+           ELSE EXECUTE format('ALTER DATABASE %I SET standard_conforming_strings = off', current_database()); END IF; RETURN NULL; END $f$;\n\
+         CREATE CONSTRAINT TRIGGER k2_trial_redefer AFTER INSERT ON public.redefer_t DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.k2_trial_redefer();\n\
+         INSERT INTO public.redefer_t VALUES (1);\n",
+    );
+    c.check(
+        "T5: a trigger that defers itself again is refused (a deferrable constraint trigger)",
+        !redefer.status.starts_with("200") && redefer.body.contains("deferrable constraint trigger") && redefer.body.contains("redefer_t.k2_trial_redefer"),
+        &redefer.body,
+    );
+    let left = b.su(
+        DST_PORT,
+        DB,
+        "SELECT to_regclass('public.redefer_t') IS NULL AND to_regprocedure('public.k2_trial_redefer()') IS NULL \
+         AND NOT EXISTS (SELECT 1 FROM _k2_migrations WHERE version LIKE '20261124120430%');",
+    );
+    c.check("T5: and nothing of the re-deferring pair stays", left == "t", &left);
+    let scs = b.su(DST_PORT, DB, "SHOW standard_conforming_strings;");
+    c.check("T5: standard_conforming_strings is still on after it", scs == "on", &scs);
+    // A foreign key DEFERRABLE INITIALLY DEFERRED is Postgres's own check
+    // (internal triggers): it still applies.
+    let fk = migrate(
+        "20261124120431",
+        "deferred_fk",
+        "CREATE TABLE public.fk_parent (id int PRIMARY KEY);\n\
+         CREATE TABLE public.fk_child (pid int REFERENCES public.fk_parent (id) DEFERRABLE INITIALLY DEFERRED);\n\
+         INSERT INTO public.fk_child VALUES (1);\nINSERT INTO public.fk_parent VALUES (1);\n",
+    );
+    c.check("T5: a deferred foreign key still applies", fk.status.starts_with("200"), &fk.body);
     // The migration brings its own md5() (answering the md5 K2 read before
     // it began), changes a stored setting through DO … EXECUTE and leaves
     // its schema first in search_path. K2's check reads pg_catalog's names
@@ -874,6 +929,7 @@ async fn real_pg_reference_app_trial_end_to_end() {
         DST_PORT,
         DB,
         "SELECT to_regclass('public.bq_t') IS NULL AND to_regclass('public.dodge_t') IS NULL AND to_regprocedure('public.k2_trial_set()') IS NULL AND to_regnamespace('stw') IS NULL \
+         AND to_regclass('public.late_t') IS NULL AND to_regprocedure('public.k2_trial_late()') IS NULL \
          AND NOT EXISTS (SELECT 1 FROM _k2_migrations WHERE version LIKE '2026112412040%');",
     );
     c.check("T5: nothing of them was applied or recorded", left == "t", &left);

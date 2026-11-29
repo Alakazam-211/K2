@@ -757,12 +757,12 @@ fn pipe_reader<R: Read + Send + 'static>(r: Option<R>) -> mpsc::Receiver<Vec<u8>
 /// helper; stdin is closed, so sudo can't ask for a password; the child is
 /// killed at the timeout and on drop.
 pub fn sudo_list_in_daemon(req: &SudoRequest) -> Result<SudoListOutput, CollectError> {
-    use std::process::{Command, Stdio};
+    use std::process::Stdio;
     if !Path::new(req.program).exists() {
         return Err(CollectError::unavailable("sudo isn't installed on this server"));
     }
     let resolved_program = std::fs::canonicalize(req.program).ok().map(|p| p.to_string_lossy().into_owned());
-    let mut cmd = Command::new(req.program);
+    let mut cmd = crate::bg_proc::command(req.program);
     cmd.args(req.args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     for (k, v) in req.env {
         cmd.env(k, v);

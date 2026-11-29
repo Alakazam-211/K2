@@ -172,11 +172,11 @@ impl Drop for KillOnDrop {
 /// child killed at the timeout, at the cap and on drop. A missing program
 /// is `source_missing`.
 pub fn os_command_in_daemon(cmd: &OsCommand) -> Result<OsOutput, CollectError> {
-    use std::process::{Command, Stdio};
+    use std::process::Stdio;
     if !Path::new(cmd.program).is_file() {
         return Err(CollectError::unavailable("the command isn't installed on this server"));
     }
-    let mut c = Command::new(cmd.program);
+    let mut c = crate::bg_proc::command(cmd.program);
     c.args(cmd.args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).current_dir("/");
     for (k, v) in cmd.env {
         c.env(k, v);

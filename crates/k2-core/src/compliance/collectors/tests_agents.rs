@@ -542,6 +542,36 @@ fn the_sudo_runner_times_out_and_sets_the_environment() {
     assert!(sudo_list_in_daemon(&missing).is_err());
 }
 
+/// The request is exactly `/usr/bin/sudo -n -l` in the C locale with wide
+/// columns, and that program keeps the daemon's session (`bg_proc`'s
+/// `SUDO_PATHS`). The runner's child reads a closed stdin, and stopped at
+/// the timeout it is gone, not left running. Unix only: it checks the
+/// stopped child's process id.
+#[cfg(unix)]
+#[test]
+fn the_sudo_runner_closes_stdin_and_leaves_no_child() {
+    assert_eq!(SUDO_REQUEST.program, "/usr/bin/sudo");
+    assert_eq!(SUDO_REQUEST.args, ["-n", "-l"]);
+    assert_eq!(SUDO_REQUEST.env, [("LC_ALL", "C"), ("LANG", "C"), ("COLUMNS", "4096")]);
+    assert!(crate::bg_proc::keeps_session(std::ffi::OsStr::new(SUDO_REQUEST.program)));
+
+    let req = SudoRequest { program: "/bin/sh", args: &["-c", "if read -r _; then echo got; else echo eof; fi"], env: SUDO_REQUEST.env, timeout: Duration::from_secs(5) };
+    let out = sudo_list_in_daemon(&req).expect("runs");
+    assert_eq!((out.exit_code, out.stdout.as_str()), (Some(0), "eof\n"), "stdin closed");
+
+    let pid_file = std::env::temp_dir().join(format!("k2-sudo-run-{}-{}", std::process::id(), uuid::Uuid::new_v4().simple()));
+    let path: &'static str = Box::leak(pid_file.to_string_lossy().into_owned().into_boxed_str());
+    let args: &'static [&'static str] = Box::leak(vec!["-c", "echo $$ > \"$0\"; exec sleep 30", path].into_boxed_slice());
+    let req = SudoRequest { program: "/bin/sh", args, env: SUDO_REQUEST.env, timeout: Duration::from_secs(2) };
+    let out = sudo_list_in_daemon(&req).expect("runs");
+    assert!(out.timed_out && out.exit_code.is_none(), "{out:?}");
+    let pid: i32 = std::fs::read_to_string(&pid_file).expect("pid file").trim().parse().expect("pid");
+    std::fs::remove_file(&pid_file).expect("remove pid file");
+    // SAFETY: signal 0 sends nothing; it only asks whether `pid` exists.
+    let alive = unsafe { libc::kill(pid, 0) } == 0;
+    assert!(!alive, "the timed-out child {pid} is still running");
+}
+
 fn sudo_ok(facts: &Value) -> bool {
     facts["result"] == "ok"
 }

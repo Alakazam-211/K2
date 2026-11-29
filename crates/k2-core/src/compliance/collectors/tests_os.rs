@@ -885,6 +885,39 @@ fn the_in_daemon_runner_caps_times_out_and_drops_stderr() {
     assert_eq!(err.code, crate::compliance::ErrorCode::SourceMissing);
 }
 
+/// The runner's child reads a closed stdin (end of file at once) and runs
+/// in `/`; stopped at the timeout or at the cap, it is gone, not left
+/// running. Unix only: it checks the stopped child's process id.
+#[cfg(unix)]
+#[test]
+fn the_in_daemon_runner_closes_stdin_runs_in_root_and_leaves_no_child() {
+    let cmd = |args: &'static [&'static str], timeout: Duration, max: usize| OsCommand {
+        program: "/bin/sh",
+        args,
+        env: os_reads::OS_ENV,
+        timeout,
+        max_bytes: max,
+    };
+    let out = os_command_in_daemon(&cmd(&["-c", "if read -r _; then echo got; else echo eof; fi; pwd"], Duration::from_secs(5), 4096)).expect("runs");
+    assert_eq!((out.exit_code, out.stdout.as_str()), (Some(0), "eof\n/\n"), "stdin closed, run in /");
+
+    for (script, timeout, what) in [
+        ("echo $$ > \"$0\"; exec sleep 30", Duration::from_secs(2), "the timeout"),
+        ("echo $$ > \"$0\"; exec yes 0123456789", Duration::from_secs(10), "the cap"),
+    ] {
+        let pid_file = std::env::temp_dir().join(format!("k2-os-run-{}-{}", std::process::id(), uuid::Uuid::new_v4().simple()));
+        let path: &'static str = Box::leak(pid_file.to_string_lossy().into_owned().into_boxed_str());
+        let args: &'static [&'static str] = Box::leak(vec!["-c", script, path].into_boxed_slice());
+        let out = os_command_in_daemon(&cmd(args, timeout, 4096)).expect("runs");
+        assert!(out.exit_code.is_none() && (out.timed_out || out.truncated), "{what}: {:?} {}", out.exit_code, out.stdout.len());
+        let pid: i32 = std::fs::read_to_string(&pid_file).expect("pid file").trim().parse().expect("pid");
+        std::fs::remove_file(&pid_file).expect("remove pid file");
+        // SAFETY: signal 0 sends nothing; it only asks whether `pid` exists.
+        let alive = unsafe { libc::kill(pid, 0) } == 0;
+        assert!(!alive, "{what}: the child {pid} is still running");
+    }
+}
+
 /// The collectors themselves, alone (registered by `r0_collectors` with
 /// the pack's ids).
 #[test]

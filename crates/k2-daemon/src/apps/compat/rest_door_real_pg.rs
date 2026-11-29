@@ -319,7 +319,7 @@ async fn real_pg_supabase_ssr_signs_in_reads_and_signs_out_through_the_doors() {
     }
     let url = |i: usize| format!("http://127.0.0.1:{}", listeners[i].local_addr().unwrap().port());
     let node = std::env::var("NODE").unwrap_or_else(|_| "node".into());
-    let mut cmd = std::process::Command::new(node);
+    let mut cmd = k2_core::bg_proc::command(node);
     cmd.arg("--experimental-strip-types")
         .arg(e2e.join("ssr-e2e.mjs"))
         .current_dir(&e2e)

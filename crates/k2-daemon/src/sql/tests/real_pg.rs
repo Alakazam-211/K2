@@ -820,6 +820,31 @@ RESET ROLE;"#
             "the definer wrapper: an App's ||(text, bigint) never runs at the write path's tag line",
             want(op.is_ok() && r.status == "200 OK" && body_json(&r)["rowCount"] == 1 && n.as_deref().map(str::trim) == Ok("0"), format!("{} {} leaked={n:?} {op:?}", r.status, r.body)),
         ));
+        // The wrapper's own edges: a clear message for a wrong number of
+        // values, a quoted schema name with a comma kept whole in its
+        // search_path, and a value holding the old fixed dollar quote taken
+        // as written.
+        for (label, sql, params) in [
+            ("the definer wrapper: too few values is a clear error", "SELECT $1::text AS a, $2::text AS b", serde_json::json!(["x"])),
+            ("the definer wrapper: too many values is a clear error", "SELECT $1::text AS a", serde_json::json!(["x", "y"])),
+        ] {
+            let r = q(&b, sql, params);
+            results.push((label, want(r.status != "200 OK" && r.body.contains("wrong number of parameters"), format!("{} {}", r.status, r.body))));
+        }
+        let quoted = su(&db, &format!("CREATE SCHEMA \"a,b\"; GRANT USAGE ON SCHEMA \"a,b\" TO PUBLIC; ALTER ROLE \"{db}_migrator\" IN DATABASE \"{db}\" SET search_path = '\"a,b\"', public;"));
+        let sp = q(&b, "SELECT current_setting('search_path') AS sp", serde_json::json!([]));
+        let _ = su(&db, &format!("ALTER ROLE \"{db}_migrator\" IN DATABASE \"{db}\" RESET search_path; DROP SCHEMA \"a,b\";"));
+        results.push((
+            "the definer wrapper: a quoted schema name with a comma stays one name in its search_path",
+            want(quoted.is_ok() && sp.status == "200 OK" && body_json(&sp)["rows"][0]["sp"] == "\"a,b\", public, pg_temp", format!("{quoted:?} {}", sp.body)),
+        ));
+        let odd = "x$k2guest$; CREATE TABLE public.tag_x (y int); --";
+        let r = q(&b, "SELECT $1::text AS a", serde_json::json!([odd]));
+        let made = su(&db, "SELECT to_regclass('public.tag_x') IS NULL;");
+        results.push((
+            "the definer wrapper: a value holding a dollar quote is taken as written",
+            want(r.status == "200 OK" && body_json(&r)["rows"][0]["a"] == odd && made.as_deref().map(str::trim) == Ok("t"), format!("{} {} {made:?}", r.status, r.body)),
+        ));
         let none = q(&b, "SELECT count(*) AS n FROM public.secret", serde_json::json!([]));
         results.push((
             "the definer wrapper: the guest still reads none of the owner's rows",

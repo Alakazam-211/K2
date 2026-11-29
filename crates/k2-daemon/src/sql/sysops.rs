@@ -700,7 +700,7 @@ impl FakePg {
         // The App-session lane's definer wrapper: made after the PREPARE,
         // and its call runs the prepared statement (a write's command tag is
         // one of its rows, so it shows even with -q).
-        if up.starts_with("DO $K2GUEST$") {
+        if up.starts_with("DO $K2G") {
             return Ok(tag("DO"));
         }
         let wrapper = up.starts_with("SELECT * FROM PG_TEMP.K2_GUEST(");

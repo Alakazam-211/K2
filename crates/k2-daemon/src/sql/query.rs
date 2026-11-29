@@ -290,9 +290,15 @@ pub fn classify_guest_sql(sql: &str) -> Result<GuestStmt, OpsError> {
 /// one row. `values` (quoted literals) are bound to `$1…` with `USING`,
 /// each cast to the type PREPARE found, so the statement's text never
 /// holds a value. The lane's last step calls it.
+///
+/// The PREPARE and the DO run as the migrator, before SET ROLE and the
+/// statement timeout. PREPARE only parses (its plan is never run: the
+/// wrapper runs its own EXECUTE), and the DO reads the catalog with its own
+/// search_path (pg_catalog, pg_temp), so neither runs App code. The DO's
+/// dollar quote is new on every call and never appears in its body.
 pub fn definer_wrap(args: &mut Vec<String>, raw: &str, text_sql: &str, tag: &str, role: &str, values: &[String]) {
     let lit = super::ops::pg_quote_literal;
-    let vals = format!("ARRAY[{}]::text[]", values.iter().map(|v| lit(v)).collect::<Vec<_>>().join(", "));
+    let vals = format!("ARRAY[{}]::pg_catalog.text[]", values.iter().map(|v| lit(v)).collect::<Vec<_>>().join(", "));
     // After the statement, still inside: deferred constraint triggers fire
     // here, not at COMMIT, and a WITH HOLD cursor (its query runs at
     // COMMIT) is refused. Both would otherwise run App code after the
@@ -313,26 +319,39 @@ pub fn definer_wrap(args: &mut Vec<String>, raw: &str, text_sql: &str, tag: &str
     let run = if tag.is_empty() {
         format!("'DECLARE d pg_catalog.text; BEGIN RETURN QUERY EXECUTE %L%s; {settle} END', q, u")
     } else {
-        format!("'DECLARE n bigint; d pg_catalog.text; BEGIN EXECUTE %L%s; GET DIAGNOSTICS n = ROW_COUNT; {settle} RETURN NEXT %L OPERATOR(pg_catalog.||) n::pg_catalog.text; END', q, u, {}", lit(&format!("{tag} ")))
+        format!(
+            "'DECLARE n bigint; d pg_catalog.text; BEGIN EXECUTE %L%s; GET DIAGNOSTICS n = ROW_COUNT; {settle} RETURN NEXT %L OPERATOR(pg_catalog.||) n::pg_catalog.text; END', q, u, {}",
+            lit(&format!("{tag} "))
+        )
     };
-    let ddl = format!(
-        "DO $k2guest$\nDECLARE q text := {q}; u text; sp text;\nBEGIN\n\
-         SELECT coalesce(' USING ' || pg_catalog.string_agg(pg_catalog.format('(%s)::%s', v.v, v.t), ', ' ORDER BY v.i), '') INTO u \
-         FROM pg_catalog.pg_prepared_statements p, ROWS FROM (pg_catalog.unnest({vals}), pg_catalog.unnest(p.parameter_types::text[])) WITH ORDINALITY AS v(v, t, i) \
-         WHERE p.name = 'k2_guest_query';\n\
-         SELECT pg_catalog.string_agg(t, ', ') INTO sp FROM (SELECT pg_catalog.btrim(x) AS t \
-         FROM pg_catalog.unnest(pg_catalog.string_to_array(pg_catalog.current_setting('search_path'), ',')) AS x) s \
-         WHERE t <> '' AND pg_catalog.lower(pg_catalog.btrim(t, '\"')) <> 'pg_temp' \
-         AND pg_catalog.left(pg_catalog.lower(pg_catalog.btrim(t, '\"')), 8) <> 'pg_temp_';\n\
-         EXECUTE pg_catalog.format('CREATE FUNCTION pg_temp.k2_guest() RETURNS SETOF text LANGUAGE plpgsql \
+    let body = format!(
+        "\nDECLARE q pg_catalog.text := {q}; u pg_catalog.text; sp pg_catalog.text; want pg_catalog.int4;\nBEGIN\n\
+         SELECT pg_catalog.string_agg(pg_catalog.quote_ident(x.s::pg_catalog.text), ', ' ORDER BY x.o) INTO sp \
+         FROM pg_catalog.unnest(pg_catalog.current_schemas(false)) WITH ORDINALITY AS x(s, o) \
+         WHERE NOT pg_catalog.starts_with(x.s::pg_catalog.text, 'pg_temp');\n\
+         PERFORM pg_catalog.set_config('search_path', 'pg_catalog, pg_temp', true);\n\
+         SELECT coalesce((SELECT pg_catalog.cardinality(p.parameter_types) FROM pg_catalog.pg_prepared_statements p \
+         WHERE p.name OPERATOR(pg_catalog.=) 'k2_guest_query'), 0) INTO want;\n\
+         IF want OPERATOR(pg_catalog.<>) {given} THEN RAISE EXCEPTION 'wrong number of parameters: the statement takes %, % given', want, {given}; END IF;\n\
+         SELECT coalesce(' USING ' OPERATOR(pg_catalog.||) pg_catalog.string_agg(pg_catalog.format('(%s)::%s', v.v, v.t), ', ' ORDER BY v.i), '') INTO u \
+         FROM pg_catalog.pg_prepared_statements p, ROWS FROM (pg_catalog.unnest({vals}), pg_catalog.unnest(p.parameter_types::pg_catalog.text[])) WITH ORDINALITY AS v(v, t, i) \
+         WHERE p.name OPERATOR(pg_catalog.=) 'k2_guest_query';\n\
+         EXECUTE pg_catalog.format('CREATE FUNCTION pg_temp.k2_guest() RETURNS SETOF pg_catalog.text LANGUAGE plpgsql \
          SECURITY DEFINER SET search_path = %s AS %L', pg_catalog.concat_ws(', ', sp, 'pg_temp'), pg_catalog.format({run}));\n\
          EXECUTE pg_catalog.format('ALTER FUNCTION pg_temp.k2_guest() OWNER TO %I', {role});\n\
-         END $k2guest$",
+         END ",
         q = lit(text_sql),
         role = lit(role),
+        given = values.len(),
     );
+    let dq = loop {
+        let dq = format!("$k2g{}$", uuid::Uuid::new_v4().simple());
+        if !body.contains(&dq) {
+            break dq;
+        }
+    };
     let at = args.iter().position(|a| a == "-c").map_or(args.len(), |i| i + 2);
-    args.splice(at..at, ["-c".into(), format!("PREPARE k2_guest_query AS {raw}"), "-c".into(), ddl]);
+    args.splice(at..at, ["-c".into(), format!("PREPARE k2_guest_query AS {raw}"), "-c".into(), format!("DO {dq}{body}{dq}")]);
     args.extend(["-c".into(), "SELECT * FROM pg_temp.k2_guest()".to_string()]);
 }
 

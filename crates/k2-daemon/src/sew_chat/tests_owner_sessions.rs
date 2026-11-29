@@ -83,9 +83,12 @@ fn mint(secret: &str, stamp: &str) -> String {
     crate::compute_admin::test_seams::vault_handle().confirm.mint(END_CONFIRM_ACTION, Some(secret), stamp, "vault-password")
 }
 
-fn record(sid: &str, ago: i64) {
+/// Records `sid` as redeemed `ago` seconds back and returns that redeem time,
+/// so a test asserts on the stored value rather than reading the clock again.
+fn record(sid: &str, ago: i64) -> i64 {
     let t = now() - ago;
     owner_sessions::record_redeemed(sid, "owner-token", t - 5, t).expect("record");
+    t
 }
 
 fn agent() -> Who {
@@ -107,13 +110,12 @@ fn session<'a>(v: &'a Value, sid: &str) -> &'a Value {
 #[test]
 fn the_list_shows_what_k2_recorded_and_hides_entries_30_days_old() {
     let _e = env(true);
-    record(SID_A, 10);
+    let t = record(SID_A, 10);
     record(SID_B, owner_sessions::KEEP_SECS + 1);
     let (s, v) = list(&Who::Owner);
     assert_eq!(s, 200, "{v}");
     assert_eq!(v["sessions"].as_array().unwrap().len(), 1, "{v}");
     let a = session(&v, SID_A);
-    let t = now() - 10;
     assert_eq!(
         *a,
         json!({"sid": SID_A, "mintedBy": "owner-token", "mintedAt": t - 5, "redeemedAt": t, "endQueued": false, "delivered": false})

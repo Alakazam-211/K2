@@ -1197,9 +1197,8 @@ async fn render_answer(ctx: &Ctx, req: &Req, f: &ops::Found, t: &Transform, expi
         h.push(("Content-Type".into(), fmt.to_mime_type().into()));
         return Ok(Out::File(FileOut { status: 200, headers: h, path: p, first: 0, len }));
     }
-    let _slot = render::permit().await?;
     let (store, id, ver, t2) = (ctx.bytes.clone(), f.id.clone(), version.clone(), t.clone());
-    let rendered = tokio::task::spawn_blocking(move || -> SResult<render::Rendered> {
+    let rendered = render::in_slot(render::RENDER_TIMEOUT, move || -> SResult<render::Rendered> {
         let size = std::fs::metadata(&path).map_err(|_| StorageError::not_found())?.len();
         if size > render::MAX_SRC_BYTES {
             return Err(render::processing(400, render::MSG_TOO_BIG_FILE));
@@ -1209,8 +1208,7 @@ async fn render_answer(ctx: &Ctx, req: &Req, f: &ops::Found, t: &Transform, expi
         render::keep(&store, &id, &ver, &key, &r);
         Ok(r)
     })
-    .await
-    .map_err(|e| StorageError::internal(format!("worker: {e}")))??;
+    .await?;
     h.push(("Content-Type".into(), rendered.mime().into()));
     Ok(Out::Answer(Answer { status: 200, headers: h, body: rendered.bytes }))
 }

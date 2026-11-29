@@ -292,11 +292,73 @@ fn the_caps_stop_before_decoding() {
     png[29..33].copy_from_slice(&crc.to_be_bytes());
     assert_eq!(render(&png, &tq(&[("width", "10")])).expect_err("short data").message, MSG_INVALID_SOURCE);
 
+    // Under the pixel cap but over the memory cap: a header that claims
+    // 6000 x 6000 RGBA at 16 bits (288 MB decoded) is refused from the
+    // header too (the bite: without the cap it is decoded, and fails on
+    // its short data with the other message after allocating it).
+    png[16..20].copy_from_slice(&6_000u32.to_be_bytes());
+    png[20..24].copy_from_slice(&6_000u32.to_be_bytes());
+    png[24] = 16;
+    png[25] = 6;
+    let crc = crc32(&png[12..29]);
+    png[29..33].copy_from_slice(&crc.to_be_bytes());
+    assert_eq!(probe(&png), Some((ImageFormat::Png, (6_000, 6_000))));
+    let e = render(&png, &tq(&[("width", "10")])).expect_err("over the memory cap");
+    assert_eq!((e.code, e.message.as_str()), ("InvalidRequest", MSG_TOO_MANY_PIXELS));
+
     let big = vec![0u8; MAX_SRC_BYTES as usize + 1];
     let e = render(&big, &tq(&[("width", "10")])).expect_err("over the file cap");
     assert_eq!(e.message, MSG_TOO_BIG_FILE);
     let e = render(&encode(&quadrants(8, 8), ImageFormat::Png), &tq(&[("format", "avif")])).expect_err("avif before any work");
     assert_eq!(e.code, "NotSupported");
+}
+
+#[test]
+fn a_resize_past_the_work_cap_downscales_by_area() {
+    // The Lanczos copy is source width x new height x 16 bytes.
+    assert!(fits_work((8_000, 6_000), (2_500, 1_875)), "240 MB");
+    assert!(!fits_work((20_000, 2_500), (2_500, 2_500)), "800 MB: a fill of a wide panorama");
+    assert!(!fits_work((7_000, 7_000), (2_500, 2_500)), "280 MB");
+    // Either way the rendering has the planned size.
+    let src = encode(&busy(64, 32), ImageFormat::Png);
+    let out = decoded(&render(&src, &tq(&[("width", "16"), ("height", "16"), ("resize", "fill")])).expect("render"));
+    assert_eq!(out.dimensions(), (16, 16));
+}
+
+/// Only image formats the `image` crate decodes in pure Rust are read; a
+/// script-bearing format (SVG) or anything else is the invalid-source
+/// refusal, never rendered or passed through.
+#[test]
+fn svg_and_html_sources_are_never_rendered() {
+    let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><script>alert(1)</script><rect width="10" height="10"/></svg>"#;
+    let html = b"<!doctype html><img src=x onerror=alert(1)>";
+    for src in [&svg[..], &html[..]] {
+        assert_eq!(probe(src), None);
+        let e = render(src, &tq(&[("width", "10")])).expect_err("not an image this door reads");
+        assert_eq!((e.http_status(), e.message.as_str()), (400, MSG_INVALID_SOURCE));
+    }
+}
+
+/// A render past its time is refused (504) without waiting for it; the
+/// work itself is never cut off (it holds its slot until it ends).
+#[tokio::test(start_paused = true)]
+async fn a_render_past_its_time_is_refused() {
+    let (go, wait) = std::sync::mpsc::channel::<()>();
+    let e = in_slot(RENDER_TIMEOUT, move || {
+        let _ = wait.recv();
+        Err(processing(400, "never seen"))
+    })
+    .await
+    .expect_err("past its time");
+    assert_eq!((e.http_status(), e.message.as_str()), (504, MSG_TIMEOUT));
+    go.send(()).expect("the render ends");
+}
+
+#[tokio::test]
+async fn a_render_in_time_is_answered() {
+    let src = encode(&quadrants(8, 8), ImageFormat::Png);
+    let r = in_slot(RENDER_TIMEOUT, move || render(&src, &tq(&[("width", "4")]))).await.expect("in time");
+    assert_eq!(decoded(&r).dimensions(), (4, 4));
 }
 
 // ── the cache ────────────────────────────────────────────────────────

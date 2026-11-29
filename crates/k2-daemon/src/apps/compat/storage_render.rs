@@ -36,11 +36,20 @@
 //! or unsupported for rendering".
 //!
 //! **Caps** ([`MAX_SRC_BYTES`], [`MAX_SRC_PIXELS`], Supabase's own
-//! published limits): checked from the file size and the image header
-//! before anything is decoded. Decoding, resizing and encoding run in
-//! `spawn_blocking`, at most [`render_slots`] at once; a request that
-//! can't get a slot within [`PERMIT_WAIT`] is storage-api's "Too many
-//! requests".
+//! published limits, and [`MAX_DECODE_BYTES`] for the decoded pixels):
+//! checked from the file size and the image header before anything is
+//! decoded; width and height are each at most 65536 too. A GIF's first
+//! frame only is ever decoded. The resize works in at most
+//! [`MAX_WORK_BYTES`] (past it, an area-average downscale that needs no
+//! working copy), so one render holds at most about 512 MiB. Decoding,
+//! resizing and encoding run in `spawn_blocking`, at most [`render_slots`]
+//! at once ([`in_slot`]); a request that can't get a slot within
+//! [`PERMIT_WAIT`] is storage-api's "Too many requests", and one whose
+//! rendering takes longer than [`RENDER_TIMEOUT`] is refused (504) while
+//! the render keeps its slot until it ends.
+//!
+//! **Only stored objects** are read: the door hands this module an object
+//! version's bytes after its own access check; nothing here fetches a URL.
 //!
 //! **The cache**: each rendering is kept beside its object version
 //! (`ByteStore::render_dir`), named by [`cache_key`] (the normalised
@@ -77,6 +86,15 @@ pub const MAX_SRC_PIXELS: u64 = 50_000_000;
 pub const MAX_RENDERS_PER_VERSION: usize = 24;
 /// How long a request waits for a render slot.
 pub const PERMIT_WAIT: Duration = Duration::from_secs(15);
+/// The decoded pixels of one source at most (from the header, before
+/// decoding): a 50 MP RGBA picture fits, a 16-bit one that size doesn't.
+pub const MAX_DECODE_BYTES: u64 = 256 * 1024 * 1024;
+/// The resize's working copy at most (the `image` crate resizes through
+/// an f32 RGBA copy of `source width x new height`); past it the render
+/// downscales by area average, which needs none.
+pub const MAX_WORK_BYTES: u64 = 256 * 1024 * 1024;
+/// How long a request waits for its rendering once it has a slot.
+pub const RENDER_TIMEOUT: Duration = Duration::from_secs(30);
 
 // ── storage-api's words ──────────────────────────────────────────────
 
@@ -84,6 +102,7 @@ pub const MSG_INVALID_SOURCE: &str = "The source image is invalid or unsupported
 pub const MSG_TOO_MANY_PIXELS: &str = "The source image resolution is too large to process";
 pub const MSG_TOO_BIG_FILE: &str = "The source image file is too large to process";
 pub const MSG_CONTENT_ENCODED: &str = "Cannot transform a content-encoded object";
+pub const MSG_TIMEOUT: &str = "The image took too long to render";
 
 /// storage-api's `ImageProcessingError(status, message)`: code
 /// `InvalidRequest` below 500, `InternalError` from 500.
@@ -604,11 +623,12 @@ pub fn render(src: &[u8], t: &Transform) -> SResult<Rendered> {
     let mut limits = Limits::default();
     limits.max_image_width = Some(1 << 16);
     limits.max_image_height = Some(1 << 16);
+    limits.max_alloc = Some(MAX_DECODE_BYTES);
     reader.limits(limits);
     let mut decoder = reader.into_decoder().map_err(|e| decode_error(&e))?;
     let (w, h) = decoder.dimensions();
-    // The pixel cap from the header, before a byte is decoded.
-    if u64::from(w) * u64::from(h) > MAX_SRC_PIXELS {
+    // The pixel and memory caps from the header, before a byte is decoded.
+    if u64::from(w) * u64::from(h) > MAX_SRC_PIXELS || decoder.total_bytes() > MAX_DECODE_BYTES {
         return Err(processing(400, MSG_TOO_MANY_PIXELS));
     }
     let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
@@ -616,7 +636,11 @@ pub fn render(src: &[u8], t: &Transform) -> SResult<Rendered> {
     img.apply_orientation(orientation);
     let p = plan((img.width(), img.height()), t);
     if p.scaled != (img.width(), img.height()) {
-        img = img.resize_exact(p.scaled.0, p.scaled.1, FilterType::Lanczos3);
+        img = if fits_work((img.width(), img.height()), p.scaled) {
+            img.resize_exact(p.scaled.0, p.scaled.1, FilterType::Lanczos3)
+        } else {
+            img.thumbnail_exact(p.scaled.0, p.scaled.1)
+        };
     }
     if let Some((x, y, cw, ch)) = p.crop {
         img = img.crop_imm(x, y, cw, ch);
@@ -632,6 +656,13 @@ pub fn render(src: &[u8], t: &Transform) -> SResult<Rendered> {
         processing(500, "Internal error")
     })?;
     Ok(Rendered { bytes, format: out_fmt })
+}
+
+/// Does a Lanczos resize from `src` to `scaled` fit [`MAX_WORK_BYTES`]?
+/// (`image` resizes height first into an f32 RGBA copy of
+/// `src width x scaled height`, 16 bytes a pixel.)
+pub fn fits_work(src: (u32, u32), scaled: (u32, u32)) -> bool {
+    u64::from(src.0) * u64::from(scaled.1) * 16 <= MAX_WORK_BYTES
 }
 
 // ── slots ────────────────────────────────────────────────────────────
@@ -653,6 +684,26 @@ pub async fn permit() -> SResult<tokio::sync::SemaphorePermit<'static>> {
         Ok(Ok(p)) => Ok(p),
         Ok(Err(_)) => Err(processing(500, "Internal error")),
         Err(_) => Err(processing(429, "Too many requests")),
+    }
+}
+
+/// Run `work` (a render) in a render slot off the async threads, waiting
+/// at most `wait` for its answer. The slot goes with the work, not the
+/// wait: a render past its time keeps its slot until it ends (a blocking
+/// render can't be stopped), so slow renders never run past the slots.
+pub async fn in_slot<F>(wait: Duration, work: F) -> SResult<Rendered>
+where
+    F: FnOnce() -> SResult<Rendered> + Send + 'static,
+{
+    let slot = permit().await?;
+    let job = tokio::task::spawn_blocking(move || {
+        let _slot = slot;
+        work()
+    });
+    match tokio::time::timeout(wait, job).await {
+        Ok(Ok(r)) => r,
+        Ok(Err(e)) => Err(StorageError::internal(format!("worker: {e}"))),
+        Err(_) => Err(processing(504, MSG_TIMEOUT)),
     }
 }
 

@@ -391,6 +391,13 @@ fn switch_2_applies_its_own_widenings_and_switch_1_proposes_them() {
         // (never held, never refused for the switch).
         assert!(matches!(code(&v), "vault_closed" | "vault_error"), "{v}");
     }
+    // A key that migrates the App's database is made to leave the box for
+    // CI: the owner's to mint even at switch 2, like an email key.
+    let (st, v) = grace("/cli/app/key/mint", &a, json!({"app": "bff", "scopes": ["migrate"]}));
+    assert_eq!((st, v["status"].as_str()), (202, Some("held")), "migrate scope at switch 2: {v}");
+    assert!(v.to_string().contains("migrates the App's database is the owner's to mint"), "{v}");
+    let (st, v) = grace("/cli/app/key/mint", &a, json!({"app": "bff", "scopes": ["fetch", "migrate"]}));
+    assert_eq!((st, v["status"].as_str()), (202, Some("held")), "migrate beside another scope: {v}");
     let (st, v) = grace("/cli/app/key/mint", &a, json!({"app": "bff", "scopes": ["users"], "deliver": "show"}));
     assert_eq!((st, code(&v)), (403, "owner_only"), "an agent never sees a key: {v}");
     // Broad egress is the open path: still the person's.

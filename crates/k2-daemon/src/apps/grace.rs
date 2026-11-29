@@ -898,7 +898,10 @@ fn key_mint(who: &Who, body: &[u8]) -> R<J> {
     // minting one itself would send as the App around its own email
     // sending setting. Always held.
     let mail_power = grant.scopes.iter().any(|s| s == keys::SCOPE_EMAIL);
-    if super::access::self_widens(who) && users_ok && !mail_power {
+    // A key that migrates the App's database exists to leave the box for
+    // an outside CI system: the owner's to mint, like email. Always held.
+    let migrate_power = grant.scopes.iter().any(|s| s == keys::SCOPE_MIGRATE);
+    if super::access::self_widens(who) && users_ok && !mail_power && !migrate_power {
         // Stamped: a key that manages users stops at the /v1 door once the
         // owner turns the users switch off (review 0.46.4).
         let mut grant = grant.clone();
@@ -921,6 +924,8 @@ fn key_mint(who: &Who, body: &[u8]) -> R<J> {
         diff,
         vec![if mail_power {
             "an App key that sends email is the owner's to mint: it sends as the App, outside your email sending setting".into()
+        } else if migrate_power {
+            "an App key that migrates the App's database is the owner's to mint: it is made to leave this server for a CI system".into()
         } else if user_power && super::access::self_widens(who) {
             "an App key that manages users needs \"Let this agent manage its Apps' users\" and the agent's own room only: the owner mints this one".into()
         } else {

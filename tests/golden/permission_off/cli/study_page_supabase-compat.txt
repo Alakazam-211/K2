@@ -47,6 +47,12 @@ THE CLAIMS (auth.jwt())
   app_metadata and user_metadata: k2 app user meta <app> <user>.
   app_metadata is each App's own: what one App sets never reaches another
   App the person belongs to. user_metadata is the person's, in every App.
+  The access token's middle part is a copy of the claims made at sign-in,
+  for supabase-js. It isn't signed, and it isn't the authority: read roles
+  in the database (auth.jwt() inside a request) or from the claims token
+  (60 seconds). A change to app_metadata takes effect on the next request.
+  On your server, check the user with getUser() (it asks the server), not
+  getSession() (it only decodes the cookie).
 
 PHONE APPS (third-party tokens)
   k2 app identity issuer add <app> --key firebase --issuer <iss>

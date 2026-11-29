@@ -40,3 +40,4 @@ mod compute_rightsize_integration;
 mod compute_results_integration;
 mod compute_secret_integration;
 mod compute_shared_integration;
+mod compute_share_integration;

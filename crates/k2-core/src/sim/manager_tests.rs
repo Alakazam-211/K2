@@ -251,6 +251,9 @@ fn touch_at(phase: TouchPhase, x: f32) -> Action {
 fn a_gestures_moves_skip_the_database_and_keep_the_hold() {
     let _serial = sim_lock();
     let (m, fake, w, tmp, sim) = boot_one("moves");
+    // The hold's clock stands still through the gesture and the agent's tap,
+    // so the agent always sees the whole 3 s hold left.
+    m.freeze_clock(Some(Instant::now()));
     m.person_action_sim(sim, &w, "owner", &touch_at(TouchPhase::Down, 0.0)).expect("down");
     let before = m.db_statements();
     for i in 1..=50 {
@@ -261,10 +264,11 @@ fn a_gestures_moves_skip_the_database_and_keep_the_hold() {
     }
     assert_eq!(m.db_statements(), before, "50 moves: no row read, no last_used_at write");
     assert!(matches!(m.hold_view(sim), HoldView::Person { .. }), "still held after the last move");
-    let t0 = Instant::now();
+    let waits = m.hold_waits();
     let e = m.act(&w, &agent(), &tap("e1"), None).expect_err("an agent inside the person's hold");
     assert_eq!((e.code, e.exit), ("sim_held", 2));
-    assert!(t0.elapsed() < Duration::from_millis(500));
+    assert_eq!(m.hold_waits(), waits, "the agent waited for the hold instead of failing at once");
+    m.freeze_clock(None);
     let before_up = m.db_statements();
     m.person_action_sim(sim, &w, "owner", &touch_at(TouchPhase::Up, 50.0)).expect("up");
     let after_up = m.db_statements();

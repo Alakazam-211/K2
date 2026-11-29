@@ -206,6 +206,10 @@ pub fn owner_only_response() -> CliResponse {
 }
 
 #[cfg(test)]
+#[path = "sql_routes_door_tests.rs"]
+mod door_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

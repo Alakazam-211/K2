@@ -350,6 +350,12 @@ pub fn session_token(raw: &str, app_id: &str, pass: &SkinPass) -> (String, i64) 
     (token, exp)
 }
 
+/// Tests: forget every token K2 handed out (as a restart does).
+#[cfg(test)]
+pub fn forget_issued_tokens_for_tests() {
+    issued().lock().unwrap_or_else(|e| e.into_inner()).clear();
+}
+
 /// Why a session's token is refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TokenRefused {
@@ -365,13 +371,20 @@ pub enum TokenRefused {
 /// (another `sub`, an `app_metadata` K2 never wrote, a later `exp`) is
 /// refused. One K2 handed out ([`session_token`]) is taken until its `exp`;
 /// one it doesn't remember (a restart) only while its claims are the
-/// current ones and its `exp` within [`TOKEN_TTL_SECS`] and the pass's end.
+/// current ones and its `exp` within the pass's end. Never one whose `exp`
+/// is more than [`TOKEN_TTL_SECS`] from now or whose `iat` is in the
+/// future, remembered or not.
 pub fn session_token_ok(token: &str, app_id: &str, pass: &SkinPass) -> Result<(), TokenRefused> {
     let Some(c) = wrapped_claims(token) else { return Ok(()) };
     let now = now_secs();
     let exp = c.get("exp").and_then(Value::as_i64).ok_or(TokenRefused::Edited)?;
     if exp <= now {
         return Err(TokenRefused::Expired);
+    }
+    // Whatever K2 remembers: never a token that says it lasts past the
+    // hour from now, or was issued in the future.
+    if exp > now + TOKEN_TTL_SECS || c.get("iat").and_then(Value::as_i64).is_none_or(|iat| iat > now) {
+        return Err(TokenRefused::Edited);
     }
     let remembered = claims_digest(token).is_some_and(|d| {
         let g = issued().lock().unwrap_or_else(|e| e.into_inner());
@@ -381,7 +394,7 @@ pub fn session_token_ok(token: &str, app_id: &str, pass: &SkinPass) -> Result<()
         return Ok(());
     }
     let end = pass.expires_at.unwrap_or(NO_EXPIRY);
-    if exp > end || exp > now + TOKEN_TTL_SECS {
+    if exp > end {
         return Err(TokenRefused::Edited);
     }
     let strip = |v: &Value| {

@@ -178,6 +178,21 @@ fn a_refresh_answers_the_claims_as_they_are_now() {
     assert!(data(&expired).is_err());
     let longer = with_exp(now_secs() + 2 * door::TOKEN_TTL_SECS);
     assert_eq!((get(&longer).status, data(&longer).is_err()), (403, true), "a token that says it lasts longer is not one K2 wrote");
+    // The same after a restart (K2 remembers no token): a later exp or a
+    // future iat with the claims unchanged is still refused.
+    door::forget_issued_tokens_for_tests();
+    let current = |edit: &dyn Fn(&mut Value)| {
+        let pass = skin::resolve_skin_token(door::unwrap_pass(&t2)).unwrap();
+        let mut c = door::token_claims(&f.app, &pass);
+        edit(&mut c);
+        format!("{}.{}.{}", parts[0], b64.encode(c.to_string()), parts[2])
+    };
+    let fresh = current(&|_| {});
+    assert_eq!(get(&fresh).status, 200, "the current claims, within the hour, after a restart");
+    let later = current(&|c| c["exp"] = json!(now_secs() + door::TOKEN_TTL_SECS + 600));
+    assert_eq!((get(&later).status, data(&later).is_err()), (403, true), "a later exp with the current claims");
+    let ahead = current(&|c| c["iat"] = json!(now_secs() + 600));
+    assert_eq!((get(&ahead).status, data(&ahead).is_err()), (403, true), "an iat in the future");
 }
 
 #[test]

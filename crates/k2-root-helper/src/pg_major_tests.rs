@@ -997,7 +997,7 @@ fn dump_restore_use_the_targets_binaries_as_postgres() {
     assert!(pc.contains(&"/usr/bin/find /var/lib/postgresql/k2-moves -maxdepth 1 -type f -name .k2toc-* -delete".to_string()), "{pc:?}");
     assert!(w.borrow().sql.iter().any(|(p, s)| *p == 5432 && s.starts_with("SHOW server_version_num")), "R2: the source server's version read");
     assert!(pc.contains(&format!(
-        "PGOPTIONS=-c search_path=pg_catalog,pg_temp -c role=none -c standard_conforming_strings=on /usr/lib/postgresql/17/bin/pg_dump -Fc --no-subscriptions --no-publications -h /var/run/postgresql -p 5432 -f {file} -d ws_jobs"
+        "PGOPTIONS=-c search_path=pg_catalog,pg_temp -c role=none -c standard_conforming_strings=on -c client_encoding=UTF8 /usr/lib/postgresql/17/bin/pg_dump -Fc --no-subscriptions --no-publications -h /var/run/postgresql -p 5432 -f {file} -d ws_jobs"
     )), "17's pg_dump against 16's port: {pc:?}");
     assert!(pc.contains(&format!("/usr/bin/chmod 0600 -- {file}")), "L4: {pc:?}");
     // The same tag twice: refused, nothing overwritten.
@@ -1240,7 +1240,7 @@ fn psql_cluster_runs_that_majors_psql_on_its_port() {
     let (t, w) = two_clusters();
     ok(&t.call_in(&["pg", "psql", "--cluster", "17", "-d", "postgres", "-v", "ON_ERROR_STOP=1", "-tA"], b"SELECT 1;\n"));
     assert!(t.non_query_calls().contains(&format!(
-        "{RUNUSER} -u postgres -- /usr/bin/env PGOPTIONS=-c search_path=pg_catalog,pg_temp -c role=none -c standard_conforming_strings=on /usr/lib/postgresql/17/bin/psql -X -h /var/run/postgresql -p 5433 -d postgres -v ON_ERROR_STOP=1 -tA"
+        "{RUNUSER} -u postgres -- /usr/bin/env PGOPTIONS=-c search_path=pg_catalog,pg_temp -c role=none -c standard_conforming_strings=on -c client_encoding=UTF8 PGCLIENTENCODING=UTF8 /usr/lib/postgresql/17/bin/psql -X -h /var/run/postgresql -p 5433 -d postgres -v ON_ERROR_STOP=1 -tA"
     )), "{:?}", t.non_query_calls());
     assert_eq!(w.borrow().sql.last().unwrap().0, 5433);
     // Without --cluster: pg_wrapper's psql as before (protocol 3).
@@ -1248,7 +1248,7 @@ fn psql_cluster_runs_that_majors_psql_on_its_port() {
     // Pinned too (F1): the boot seal and K2's helper installs run here.
     assert!(t
         .non_query_calls()
-        .contains(&format!("{RUNUSER} -u postgres -- /usr/bin/env PGOPTIONS=-c search_path=pg_catalog,pg_temp -c role=none -c standard_conforming_strings=on {PSQL} -X -d postgres")));
+        .contains(&format!("{RUNUSER} -u postgres -- /usr/bin/env PGOPTIONS=-c search_path=pg_catalog,pg_temp -c role=none -c standard_conforming_strings=on -c client_encoding=UTF8 PGCLIENTENCODING=UTF8 {PSQL} -X -d postgres")));
     // A major with no cluster: refused, nothing run.
     let o = t.call_in(&["pg", "psql", "--cluster", "18", "-d", "postgres"], b"SELECT 1;\n");
     assert_eq!(o.code, exit::STATE);

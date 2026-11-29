@@ -181,7 +181,7 @@ pub(crate) fn refuse_su_input(stdin: Option<&[u8]>) -> Result<(), String> {
 /// A migration (`up`: its text upper-cased, comments out) may not change
 /// how strings read: K2 quotes values for standard strings.
 pub(crate) fn refuse_string_settings(up: &str) -> Result<(), String> {
-    match ["STANDARD_CONFORMING_STRINGS", "BACKSLASH_QUOTE"].into_iter().find(|s| up.contains(s)) {
+    match ["STANDARD_CONFORMING_STRINGS", "BACKSLASH_QUOTE", "CLIENT_ENCODING"].into_iter().find(|s| up.contains(s)) {
         Some(s) => Err(format!(
             "migrations can't set {}: {} reads every value with standard strings on",
             s.to_ascii_lowercase(),
@@ -189,6 +189,25 @@ pub(crate) fn refuse_string_settings(up: &str) -> Result<(), String> {
         )),
         None => Ok(()),
     }
+}
+
+/// The database's and the roles' stored settings (`ALTER DATABASE/ROLE …
+/// SET`), as one line, from inside the database.
+pub(crate) const SETTINGS_SQL: &str = "SELECT coalesce(string_agg(s.setdatabase::text || '/' || s.setrole::text || '=' || array_to_string(s.setconfig, ','), ';' \
+     ORDER BY s.setdatabase, s.setrole), '') FROM pg_catalog.pg_db_role_setting s \
+     WHERE s.setdatabase IN (0, (SELECT d.oid FROM pg_catalog.pg_database d WHERE d.datname = current_database()))";
+
+/// A migration's text, then a check in the same transaction: if a stored
+/// setting changed (the text check before it reads text, not SQL: a name
+/// split across `EXECUTE`, `U&"…"` or a literal gets past it), the whole
+/// migration rolls back.
+pub(crate) fn with_settings_check(sql: &str, before: &str) -> String {
+    format!(
+        "{sql}\n;\nDO $k2settings$ BEGIN IF ({SETTINGS_SQL}) IS DISTINCT FROM {} THEN \
+         RAISE EXCEPTION 'the migration changed a database or role setting (ALTER DATABASE or ALTER ROLE … SET); nothing was applied'; \
+         END IF; END $k2settings$;\n",
+        quote_literal(before)
+    )
 }
 
 /// A migration's error, with K2's word on the one that comes from running

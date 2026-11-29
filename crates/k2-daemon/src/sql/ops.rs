@@ -193,7 +193,7 @@ pub(crate) fn pin_search_path(sql: &[u8]) -> Vec<u8> {
 /// otherwise start K2's superuser maintenance as the tenant's role, and the
 /// k2 helper install and the guest seal would fail (re-check #2 L-a; from
 /// the separate search_path hotfix, which this pin replaces).
-pub(crate) const PIN_SEARCH_PATH: &str = "SET ROLE NONE;\nSET search_path = pg_catalog, pg_temp;\nSET standard_conforming_strings = on;\n";
+pub(crate) const PIN_SEARCH_PATH: &str = "SET ROLE NONE;\nSET search_path = pg_catalog, pg_temp;\nSET standard_conforming_strings = on;\nSET client_encoding = 'UTF8';\n";
 pub(crate) use k2_root_proto::pg_major::STANDARD_STRINGS;
 
 /// Sanitize a project UUID into a Postgres identifier fragment.
@@ -1887,7 +1887,8 @@ pub fn migrate_db(
         }
         refuse_user_migration_sql(&sql)?;
         one_query::refuse_in_migration(&path.strip_prefix(ws_path).unwrap_or(&path).display().to_string(), &sql).map_err(OpsError::Usage)?;
-        exec_as(ops, &row.name, &user, &pw, &sql).map_err(one_query::migration_hint)?;
+        let before = exec_as(ops, &row.name, &user, &pw, one_query::SETTINGS_SQL)?;
+        exec_as(ops, &row.name, &user, &pw, &one_query::with_settings_check(&sql, &before)).map_err(one_query::migration_hint)?;
         let insert = format!(
             "INSERT INTO _k2_migrations (version, checksum) VALUES ({ver}, {sum});",
             ver = pg_quote_literal(&version),
@@ -3952,7 +3953,7 @@ fn run_guest_psql(
         .run_cmd(
             &g.cluster.client_bin(ops, "psql"),
             &arg_refs,
-            &[("PGPASSWORD", g.mig_pw.as_str()), ("PGOPTIONS", STANDARD_STRINGS)],
+            &[("PGPASSWORD", g.mig_pw.as_str()), ("PGOPTIONS", STANDARD_STRINGS), ("PGCLIENTENCODING", "UTF8")],
             None,
         )
         .map_err(|raw| super::query::map_guest_engine(raw, &g.internal))?;

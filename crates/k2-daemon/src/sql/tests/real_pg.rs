@@ -522,7 +522,8 @@ fn real_pg_guest_doors_smoke() {
         // as written and runs nothing.
         let su = |dbn: &str, sql: &str| cluster.run_helper(&["psql", "-d", dbn, "-v", "ON_ERROR_STOP=1", "-tA"], Some(sql.as_bytes()));
         let off = su("postgres", &format!("ALTER DATABASE \"{db}\" SET standard_conforming_strings = off;"));
-        let tricky = "t\\'); CREATE TABLE public.extra_table (x int); --";
+        let _ = su("postgres", &format!("ALTER DATABASE \"{db}\" SET client_encoding = 'SJIS';"));
+        let tricky = "t\u{101}\\'); CREATE TABLE public.extra_table (x int); --";
         let r = q(&b, "INSERT INTO jobs (owner, title) VALUES ($1::uuid, $2) RETURNING title", serde_json::json!([b_id, tricky]));
         let none = su(&db, "SELECT to_regclass('public.extra_table') IS NULL;");
         results.push((
@@ -542,6 +543,7 @@ fn real_pg_guest_doors_smoke() {
             want(r.status == "200 OK" && body_json(&r)["row"]["title"] == tricky && none.as_deref().map(str::trim) == Ok("t"), format!("{} {none:?}", r.body)),
         ));
         let _ = su("postgres", &format!("ALTER DATABASE \"{db}\" RESET standard_conforming_strings;"));
+        let _ = su("postgres", &format!("ALTER DATABASE \"{db}\" RESET client_encoding;"));
     });
 
     // Actor stamp outside the brokered lane. The superuser socket stands in

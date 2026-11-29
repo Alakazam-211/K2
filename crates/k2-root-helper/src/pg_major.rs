@@ -664,7 +664,7 @@ pub(crate) fn sql_at(ctx: &Ctx, m: PgMajor, port: u16, db: &str, sql: &str) -> H
     let out = as_postgres(
         ctx,
         ENV,
-        &[SAFE_PGOPTIONS, &psql, "-X", "-h", PG_SOCKET_DIR, "-p", &pt, "-d", db, "-v", "ON_ERROR_STOP=1", "-tA"],
+        &[SAFE_PGOPTIONS, k2_root_proto::pg_major::SAFE_PGCLIENTENCODING, &psql, "-X", "-h", PG_SOCKET_DIR, "-p", &pt, "-d", db, "-v", "ON_ERROR_STOP=1", "-tA"],
         Some(sql.as_bytes()),
     )?;
     Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())

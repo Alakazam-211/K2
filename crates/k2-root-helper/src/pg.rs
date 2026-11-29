@@ -386,6 +386,7 @@ pub fn psql(
         "--",
         k2_root_proto::pg_major::ENV,
         k2_root_proto::pg_major::SAFE_PGOPTIONS,
+        k2_root_proto::pg_major::SAFE_PGCLIENTENCODING,
         prog.as_str(),
         "-X",
     ]

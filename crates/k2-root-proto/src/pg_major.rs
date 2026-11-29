@@ -393,13 +393,17 @@ pub fn unattended_dropin_in(w: Words) -> &'static str {
 /// install, the seal and the move's own reads). Standard strings on beats a
 /// database's or role's `standard_conforming_strings = off`, so K2's quoted
 /// values read as written.
-/// Every K2 session's startup option for strings (the daemon's role runs,
-/// the App-session lane, the doors' pools): standard strings on, whatever a
-/// database or role says, and `RESET ALL` / `DISCARD ALL` keep it. K2 quotes
-/// values by doubling `'`, which is safe only then.
-pub const STANDARD_STRINGS: &str = "-c standard_conforming_strings=on";
+/// Every K2 session's startup options for strings (the daemon's role runs,
+/// the App-session lane, the doors' pools): standard strings on and UTF-8,
+/// whatever a database or role says, and `RESET ALL` / `DISCARD ALL` keep
+/// them. K2's quoting (and the line finder) read text that way: an encoding
+/// such as SJIS, where a backslash byte can end a character, would not.
+pub const STANDARD_STRINGS: &str = "-c standard_conforming_strings=on -c client_encoding=UTF8";
 
-pub const SAFE_PGOPTIONS: &str = "PGOPTIONS=-c search_path=pg_catalog,pg_temp -c role=none -c standard_conforming_strings=on";
+pub const SAFE_PGOPTIONS: &str = "PGOPTIONS=-c search_path=pg_catalog,pg_temp -c role=none -c standard_conforming_strings=on -c client_encoding=UTF8";
+/// psql picks its own client encoding (from the locale) over a `-c`
+/// option, so the helper's psql gets this too.
+pub const SAFE_PGCLIENTENCODING: &str = "PGCLIENTENCODING=UTF8";
 
 /// The oldest source server a move dumps (re-check #1 R2): the
 /// CVE-2024-7348 protection (`restrict_nonsystem_relation_kind`) needs
@@ -1232,7 +1236,7 @@ mod helper_tests {
 
     #[test]
     fn review_fixes_pure_parts() {
-        assert_eq!(SAFE_PGOPTIONS, "PGOPTIONS=-c search_path=pg_catalog,pg_temp -c role=none -c standard_conforming_strings=on");
+        assert_eq!(SAFE_PGOPTIONS, "PGOPTIONS=-c search_path=pg_catalog,pg_temp -c role=none -c standard_conforming_strings=on -c client_encoding=UTF8");
         assert_eq!((min_server_num(16), min_server_num(17), min_server_num(18)), (160_004, 170_000, 180_000));
         assert_eq!(instance_slice_dropin(17), "/etc/systemd/system/postgresql@17-main.service.d/k2-slice.conf");
         assert!(unattended_dropin().contains("\"origin=apt.postgresql.org,codename=${distro_codename}-pgdg\";"));

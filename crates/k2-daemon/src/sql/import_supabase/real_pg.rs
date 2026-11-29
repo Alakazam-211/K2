@@ -263,7 +263,7 @@ INSERT INTO public.orgs VALUES ('{ORG}', 'Synthetic Org');
 INSERT INTO auth.users (instance_id, id, aud, role, email, encrypted_password, email_confirmed_at, raw_app_meta_data, raw_user_meta_data, created_at, updated_at, phone) VALUES
   ('00000000-0000-0000-0000-000000000000', '{ADA}', 'authenticated', 'authenticated', 'ada@example.com', extensions.crypt('ada-old-pw', extensions.gen_salt('bf', 8)), now(), '{{"provider":"email","org":"synthetic"}}', '{{"full_name":"Ada Example"}}', '2024-03-01 10:00:00+00', now(), NULL),
   ('00000000-0000-0000-0000-000000000000', '{BO}', 'authenticated', 'authenticated', 'bo@example.com', extensions.crypt('bo-old-pw', extensions.gen_salt('bf', 8)), now(), '{{"provider":"email"}}', '{{"full_name":"Bo Example"}}', '2024-03-02 10:00:00+00', now(), '+15550100'),
-  ('00000000-0000-0000-0000-000000000000', '{CY}', 'authenticated', 'authenticated', 'cy@example.com', extensions.crypt('cy-old-pw', extensions.gen_salt('bf', 8)), now(), '{{"provider":"email"}}', '{{"full_name":"Cy Example","note":"c\\''); CREATE TABLE public.extra_table (x int); --"}}', '2024-03-03 10:00:00+00', now(), NULL);
+  ('00000000-0000-0000-0000-000000000000', '{CY}', 'authenticated', 'authenticated', 'cy@example.com', extensions.crypt('cy-old-pw', extensions.gen_salt('bf', 8)), now(), '{{"provider":"email"}}', '{{"full_name":"Cy Example","note":"cā\\''); CREATE TABLE public.extra_table (x int); --"}}', '2024-03-03 10:00:00+00', now(), NULL);
 INSERT INTO auth.identities VALUES (gen_random_uuid(), '{ADA}', 'email');
 UPDATE public.profiles SET org_id = '{ORG}' WHERE id IN ('{ADA}', '{BO}');
 INSERT INTO public.notes (owner_id, org_id, body) VALUES ('{ADA}', '{ORG}', 'ada one'), ('{ADA}', '{ORG}', 'ada two'), ('{BO}', '{ORG}', 'bo one');
@@ -368,6 +368,7 @@ fn real_pg_import_supabase_end_to_end() {
     // off (a database or role setting would do the same): the dump's
     // values still land as written.
     b.su(DST_PORT, "postgres", "ALTER SYSTEM SET standard_conforming_strings = off;");
+    b.su(DST_PORT, "postgres", "ALTER SYSTEM SET client_encoding = 'SJIS';");
     b.su(DST_PORT, "postgres", "SELECT pg_reload_conf();");
     let rep = match import(b, &secrets, &opts(true, false)) {
         Ok(r) => r,
@@ -434,13 +435,16 @@ fn real_pg_import_supabase_end_to_end() {
     let path = b.su(DST_PORT, "postgres", &format!("SELECT array_to_string(setconfig, ';') FROM pg_db_role_setting s JOIN pg_database d ON d.oid = s.setdatabase WHERE d.datname = '{db}';"));
     c.check("search_path includes extensions", path.contains("extensions"), &path);
 
+    // The settings back to the server's defaults before reading (this
+    // test's own psql would otherwise read SJIS).
+    b.su(DST_PORT, "postgres", "ALTER SYSTEM RESET standard_conforming_strings;");
+    b.su(DST_PORT, "postgres", "ALTER SYSTEM RESET client_encoding;");
+    b.su(DST_PORT, "postgres", "SELECT pg_reload_conf();");
     let note = b.su(DST_PORT, db, &format!("SELECT raw_user_meta_data ->> 'note' FROM auth.users WHERE id = '{CY}';"));
     let extra = b.su(DST_PORT, db, "SELECT to_regclass('public.extra_table') IS NULL;");
-    c.check("standard strings off: a quote-breaking value in the dump lands as written, nothing else runs", note == "c\\'); CREATE TABLE public.extra_table (x int); --" && extra == "t", format!("{note} {extra}"));
+    c.check("standard strings off: a quote-breaking value in the dump lands as written, nothing else runs", note == "c\u{101}\\'); CREATE TABLE public.extra_table (x int); --" && extra == "t", format!("{note} {extra}"));
     let ins = b.su(DST_PORT, db, &format!("SELECT has_table_privilege('{migrator}', 'auth.users', 'INSERT');"));
     c.check("the migrator's INSERT on auth.users went with the import", ins == "f", &ins);
-    b.su(DST_PORT, "postgres", "ALTER SYSTEM RESET standard_conforming_strings;");
-    b.su(DST_PORT, "postgres", "SELECT pg_reload_conf();");
     // K2's auth.users: same ids, no passwords; the data and Storage rows.
     let users = b.su(DST_PORT, db, "SELECT string_agg(id::text || ' ' || email, ',' ORDER BY email) || '|' || count(encrypted_password) FROM auth.users;");
     c.check("auth.users: the same ids and emails, no password held", users == format!("{ADA} ada@example.com,{BO} bo@example.com,{CY} cy@example.com|0"), &users);

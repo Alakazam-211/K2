@@ -294,6 +294,21 @@ fn real_pg_database_changes_run_as_one_query() {
     std::fs::write(migs.join("0002_strings.sql"), "ALTER ROLE CURRENT_USER SET backslash_quote = on;\n").unwrap();
     let r = crate::sql::routes::with_test_ops(srv, || crate::sql::ops::migrate(srv, &secrets, &ws, &path, None));
     check("and one that sets backslash_quote", format!("{r:?}").contains("backslash_quote"), format!("{r:?}"), &mut fails);
+    std::fs::write(migs.join("0002_strings.sql"), format!("ALTER DATABASE \"{db}\" SET client_encoding = 'SJIS';\n")).unwrap();
+    let r = crate::sql::routes::with_test_ops(srv, || crate::sql::ops::migrate(srv, &secrets, &ws, &path, None));
+    check("and one that sets client_encoding", format!("{r:?}").contains("client_encoding"), format!("{r:?}"), &mut fails);
+    // A setting the text check can't see (the name split inside EXECUTE):
+    // the check after the migration, in the same transaction, refuses it
+    // and nothing stays.
+    let split = "DO $$ BEGIN EXECUTE 'ALTER DATABASE ' || quote_ident(current_database()) || ' SET standard_' || 'conforming_strings = off'; END $$;\n\
+                 CREATE TABLE public.after_split (x int);\n";
+    let bare = crate::sql::ops::exec_as(srv, &db, &mig, &mig_pw, &format!("BEGIN;\n{split}SELECT count(*) FROM pg_catalog.pg_db_role_setting s JOIN pg_catalog.pg_database d ON d.oid = s.setdatabase WHERE d.datname = current_database();\nROLLBACK;"));
+    check("without the change: the split name gets past a text check and does store a setting", bare.as_deref().is_ok_and(|o| o.trim() == "1"), format!("{bare:?}"), &mut fails);
+    std::fs::write(migs.join("0002_strings.sql"), split).unwrap();
+    let r = crate::sql::routes::with_test_ops(srv, || crate::sql::ops::migrate(srv, &secrets, &ws, &path, None));
+    check("the settings check after the migration refuses it", format!("{r:?}").contains("changed a database or role setting"), format!("{r:?}"), &mut fails);
+    let left = srv.su(&db, "SELECT to_regclass('public.after_split') IS NULL;");
+    check("and rolls all of it back", left == vec!["t"], &left, &mut fails);
     std::fs::remove_file(migs.join("0002_strings.sql")).unwrap();
     let setting = srv.su("postgres", &format!("SELECT count(*) FROM pg_db_role_setting s JOIN pg_database d ON d.oid = s.setdatabase WHERE d.datname = '{db}' AND array_to_string(s.setconfig, ',') LIKE '%standard_conforming%';"));
     check("and the database keeps no such setting", setting == vec!["0"], &setting, &mut fails);
@@ -348,6 +363,48 @@ fn real_pg_database_changes_run_as_one_query() {
     let none = srv.su("postgres", "SELECT to_regclass('public.extra_table') IS NULL;");
     check("a role name with quotes and a semicolon is one name, nothing else runs", r.is_ok() && made == vec!["1"] && none == vec!["t"], format!("{r:?} {made:?} {none:?}"), &mut fails);
     srv.su("postgres", &format!("ALTER DATABASE \"{db}\" RESET standard_conforming_strings;"));
+
+    // ── 9. A database whose client_encoding is SJIS: a byte that ends a
+    // character there is a backslash in UTF-8, so the same text could read
+    // two ways. K2's sessions read UTF-8 whatever the database says. ──
+    srv.su("postgres", &format!("ALTER DATABASE \"{db}\" SET client_encoding = 'SJIS';"));
+    srv.su(&db, "DELETE FROM public.landing; DROP TABLE IF EXISTS public.extra_table;");
+    let sjis = "\u{101}\\'); CREATE TABLE public.extra_table (x int); --";
+    let quoted = format!("INSERT INTO public.landing (v) VALUES ({});\n", crate::sql::ops::pg_quote_literal(sjis));
+    let p = srv.port.to_string();
+    let as_sjis = RealSystemOps.run_cmd(
+        &format!("{}/psql", bin()),
+        &["-X", "-q", "-h", "127.0.0.1", "-p", &p, "-U", &mig, "-d", &db],
+        &[("PGPASSWORD", mig_pw.as_str()), ("PGCLIENTENCODING", "SJIS"), ("PSQLRC", "/dev/null")],
+        Some(quoted.as_bytes()),
+    );
+    // Read back through a UTF-8 session (one query), whatever the database says.
+    let read = || crate::sql::ops::exec_as(srv, &db, &mig, &mig_pw, "SELECT v FROM public.landing; SELECT to_regclass('public.extra_table') IS NULL;");
+    let made = crate::sql::ops::exec_as(srv, &db, &mig, &mig_pw, "SELECT to_regclass('public.extra_table') IS NOT NULL;");
+    check("without the change: a session reading SJIS ran a statement out of the quoted value", made.as_deref().is_ok_and(|m| m.trim() == "t"), format!("{as_sjis:?} {made:?}"), &mut fails);
+    srv.su(&db, "DELETE FROM public.landing; DROP TABLE IF EXISTS public.extra_table;");
+    let r = crate::sql::ops::exec_as(srv, &db, &mig, &mig_pw, &quoted);
+    let landed = read();
+    check("SJIS database: a role run writes the value as written", r.is_ok() && landed.as_deref().is_ok_and(|l| l == format!("{sjis}\nt")), format!("{r:?} {landed:?}"), &mut fails);
+    srv.su(&db, "DELETE FROM public.landing;");
+    {
+        // The superuser's psql reading SJIS (as a helper session on such a
+        // database could): its first lines switch it to UTF-8.
+        let _enc = k2_core::test_env::EnvVar::set("PGCLIENTENCODING", "SJIS");
+        let r = crate::sql::ops::su_psql(srv, &cl, &db, &["-v", "ON_ERROR_STOP=1"], Some(quoted.as_bytes()));
+        let landed = read();
+        check("SJIS database: the superuser's run writes it as written", r.is_ok() && landed.as_deref().is_ok_and(|l| l == format!("{sjis}\nt")), format!("{r:?} {landed:?}"), &mut fails);
+    }
+    srv.su(&db, "DELETE FROM public.landing;");
+    let lane = RealSystemOps.run_cmd(
+        &format!("{}/psql", bin()),
+        &["-X", "-q", "-h", "127.0.0.1", "-p", &p, "-U", &mig, "-d", &db, "-c", quoted.trim()],
+        &[("PGPASSWORD", mig_pw.as_str()), ("PGOPTIONS", crate::sql::ops::STANDARD_STRINGS), ("PGCLIENTENCODING", "UTF8"), ("PSQLRC", "/dev/null")],
+        None,
+    );
+    let landed = read();
+    check("SJIS database: the App-session lane's settings write it as written", lane.is_ok() && landed.as_deref().is_ok_and(|l| l == format!("{sjis}\nt")), format!("{lane:?} {landed:?}"), &mut fails);
+    srv.su("postgres", &format!("ALTER DATABASE \"{db}\" RESET client_encoding;"));
 
     let _ = std::fs::remove_dir_all(&tmp);
     let _ = std::fs::remove_dir_all(&dir);

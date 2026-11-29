@@ -34,6 +34,8 @@ pub(crate) struct Fx {
     /// Ann's web session pass, Ann's device pass, Bo's web pass on the other App.
     pub web: String,
     pub device: String,
+    /// The refresh token Ann's device sign-in got with `device`.
+    pub device_refresh: String,
     pub other_app_pass: String,
     pub ann_id: String,
     pub service_key: String,
@@ -94,12 +96,13 @@ pub(crate) fn fx(tag: &str) -> Fx {
     let web = k2_core::skin::create_app_session_token(&ann.username, &svc).unwrap().raw;
     k2_core::skin::app_login::set_settings(&svc, None, Some(30), "owner").unwrap();
     let dev = k2_core::skin::app_login::Device { id: format!("phone-{tag}"), name: "Phone".into() };
-    let device = k2_core::skin::app_login::login_device(&ann.username, &svc, &dev).unwrap().expect("device sign-in on").session.raw;
+    let signed_in = k2_core::skin::app_login::login_device(&ann.username, &svc, &dev).unwrap().expect("device sign-in on");
+    let (device, device_refresh) = (signed_in.session.raw, signed_in.refresh);
     let other_app_pass = k2_core::skin::create_app_session_token(&format!("bo-{tag}"), &other_svc).unwrap().raw;
     let (_, service_key) = k2_core::api_keys::create_app_key("srv", &svc, r#"{"scopes":["service"]}"#).unwrap();
     let (_, users_key) = k2_core::api_keys::create_app_key("usr", &svc, r#"{"scopes":["users"]}"#).unwrap();
     let (_, other_service_key) = k2_core::api_keys::create_app_key("srv2", &other_svc, r#"{"scopes":["service"]}"#).unwrap();
-    Fx { _db: db, _home: home, app, svc, other_svc, web, device, other_app_pass, ann_id: ann.id, service_key, users_key, other_service_key }
+    Fx { _db: db, _home: home, app, svc, other_svc, web, device, device_refresh, other_app_pass, ann_id: ann.id, service_key, users_key, other_service_key }
 }
 
 fn ctx(f: &Fx, ingress: Ingress, edit: impl FnOnce(&mut DoorConfig)) -> Ctx {
@@ -225,6 +228,43 @@ fn who_a_request_is_follows_the_table() {
     // A key without the service scope, or another App's server key.
     assert_eq!(refused(resolve(&req("GET", &[("apikey", &f.users_key)]), &link_ctx)), (401, "bad_server_key".into()));
     assert_eq!(refused(resolve(&req("GET", &[("apikey", &f.other_service_key)]), &link_ctx)), (401, "bad_server_key".into()));
+}
+
+/// `session-bearer-public` takes a session's pass as a bearer on the public
+/// host and nothing more: the publishable key as the bearer stays anon (or
+/// refused with anon off), never a person; another App's pass, an ended
+/// pass, garbage and the server key on the public host stay refused.
+#[test]
+fn session_bearer_public_never_turns_a_public_key_into_a_person() {
+    let f = fx("sbp_key");
+    let pk = publishable_key(&f.svc);
+    let on = ctx(&f, public(), |c| c.session_bearer_public = true);
+    let on_anon = ctx(&f, public(), |c| {
+        c.session_bearer_public = true;
+        c.anon = true;
+    });
+    let bare = req("GET", &[("apikey", &pk), ("authorization", &format!("Bearer {pk}"))]);
+    assert_eq!(refused(resolve(&bare, &on)), (401, "anon_off".into()), "the publishable key is no session");
+    let w = resolve(&bare, &on_anon).unwrap();
+    assert_eq!((w.caller.role, w.who.clone()), (DbRole::Anon, Who::Anon), "anon, never authenticated");
+    assert!(w.caller.claims.get("sub").is_none_or(Value::is_null), "no auth.uid(): {:?}", w.caller.claims);
+    // The publishable key as apikey alone, the switch on: still anon.
+    let w = resolve(&req("GET", &[("apikey", &pk)]), &on_anon).unwrap();
+    assert_eq!(w.caller.role, DbRole::Anon);
+    // Another App's pass, a made-up pass, the users key: refused as before.
+    assert_eq!(refused(resolve(&req("GET", &[("apikey", &pk), ("authorization", &format!("Bearer {}", f.other_app_pass))]), &on)), (401, "pass_invalid".into()));
+    assert_eq!(refused(resolve(&req("GET", &[("apikey", &pk), ("authorization", "Bearer k2skn_nope")]), &on)), (401, "pass_invalid".into()));
+    assert_eq!(refused(resolve(&req("GET", &[("apikey", &f.users_key)]), &on)), (401, "bad_server_key".into()));
+    // The switch doesn't open the server key on the public host.
+    let sk = f.service_key.as_str();
+    assert_eq!(refused(resolve(&req("GET", &[("apikey", sk)]), &on)), (401, "server_key_on_public_host".into()));
+    // The web pass works with it on, and stops the moment its session ends.
+    let web_bearer = format!("Bearer {}", f.web);
+    let w = resolve(&req("GET", &[("apikey", &pk), ("authorization", &web_bearer)]), &on).unwrap();
+    assert_eq!(w.caller.role, DbRole::Authenticated);
+    let key = k2_core::skin::compat::app_sessions(&f.svc).unwrap().into_iter().find(|s| s.kind == "browser").expect("the web session's row").key;
+    assert!(k2_core::skin::profile::revoke_browser_session(&f.ann_id, &f.svc, &key).unwrap(), "the web session ends");
+    assert_eq!(refused(resolve(&req("GET", &[("apikey", &pk), ("authorization", &web_bearer)]), &on)), (401, "pass_invalid".into()));
 }
 
 /// The coordinator's guard: `service_role` only ever comes from the server

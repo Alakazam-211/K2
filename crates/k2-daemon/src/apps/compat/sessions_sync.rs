@@ -284,6 +284,11 @@ mod tests {
         let n = carry_out(&apps, &sig(&f.ann_id, None)).unwrap();
         assert!(n >= 2, "the web session and the device sign-in: {n}");
         assert!(!live(&f.web) && !live(&f.device), "both of Ann's sessions ended");
+        // The device's refresh token ends with it: no new pass from it.
+        match skin::app_login::refresh(&f.device_refresh, Some(&f.svc)).unwrap() {
+            skin::app_login::Refresh::Ok(d) => panic!("a signed-out device refreshed into {}", d.session.raw),
+            skin::app_login::Refresh::Invalid | skin::app_login::Refresh::Reused => {}
+        }
         assert!(live(&f.other_app_pass));
         assert!(skin::compat::app_sessions(&f.svc).unwrap().is_empty());
     }

@@ -197,6 +197,16 @@ fn get_update_and_sign_out_follow_the_session() {
     assert_eq!(skin::compat::metadata_of(&f.ann_id).unwrap().unwrap().1, json!({"theme": "dark"}), "the store holds it");
     let a = route(&req("PUT", "/auth/v1/user", &[("apikey", &pk), ("Authorization", &web_bearer)], json!({"data": [1]})), &lc);
     assert_eq!((a.status, body(&a)["code"].as_str()), (400, Some("validation_failed")));
+    // app_metadata is the server key's: a person's own updateUser never
+    // writes it, whatever the body says (GoTrue ignores it there too).
+    let a = route(
+        &req("PUT", "/auth/v1/user", &[("apikey", &pk), ("Authorization", &web_bearer)], json!({"data": {"lang": "fr"}, "app_metadata": {"plan": "pro", "k2_role": "admin"}})),
+        &lc,
+    );
+    assert_eq!(a.status, 200, "{}", body(&a));
+    assert!(body(&a)["app_metadata"].get("plan").is_none(), "{}", body(&a));
+    assert_ne!(body(&a)["app_metadata"]["k2_role"], "admin", "{}", body(&a));
+    assert_eq!(skin::compat::metadata_of(&f.ann_id).unwrap().unwrap(), (json!({}), json!({"theme": "dark", "lang": "fr"})), "only user_metadata moved");
     // signOut (local): the pass ends; the public host clears the cookie.
     let a = route(&req("POST", "/auth/v1/logout?scope=local", &[("apikey", &pk), ("Cookie", &cookie)], Value::Null), &pc);
     assert_eq!(a.status, 204);

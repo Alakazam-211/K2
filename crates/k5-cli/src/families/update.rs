@@ -1045,7 +1045,7 @@ mod tests {
             format!("    asked=$(_k2_asked_name \"$1\")\n    tmp=$({MKTEMP} {MKTEMP_DIR} \"${{TMPDIR:-/tmp}}/{TEMP_NAME}\") || {{\n        echo \"Error: couldn't make a temp file to ask $asked\" >&2\n        return 1\n    }}\n"),
             "_k2_asked_name() {\n    if _k2_github_url_ok \"$1\"; then\n        echo GitHub\n        return 0\n    fi\n    local rest=\"${1#*://}\"\n    printf '%s\\n' \"${rest%%[/?#]*}\"\n}\n".to_string(),
             "    if [ \"$rc\" -ne 0 ]; then\n        rm -rf \"$tmp\"\n".to_string(),
-            format!("        echo \"Error: couldn't reach $asked (curl exit $rc${{msg:+: $msg}})\" >&2\n        return 1\n    fi\n    # curl makes no file for an empty body.\n    if [ -f \"$tmp/body\" ]; then cat \"$tmp/body\"; fi\n    rm -rf \"$tmp\"\n"),
+            "        echo \"Error: couldn't reach $asked (curl exit $rc${msg:+: $msg})\" >&2\n        return 1\n    fi\n    # curl makes no file for an empty body.\n    if [ -f \"$tmp/body\" ]; then cat \"$tmp/body\"; fi\n    rm -rf \"$tmp\"\n".to_string(),
             format!("        releases=$(_app_update_get \"{LIST_URL}\") || exit 1\n        echo \"{LIST_HEAD}\"\n        printf '%s' \"$releases\" | python3 -c \""),
             format!("    echo \"{CHECKING}\"\n    local latest\n    latest=$(_app_update_get \"{LATEST_URL}\") || exit 1\n"),
             "    tag=$(echo \"$latest\" | python3 -c \"import json,sys; print(json.loads(sys.stdin.read()).get('tag_name','unknown'))\" 2>/dev/null)\n".to_string(),

@@ -326,6 +326,10 @@ mod tests {
         list.iter().map(OsString::from).collect()
     }
 
+    /// One identity-session case: the environment, the words, and
+    /// whether the call stays native with its passport on the socket.
+    type SessionCase<'a> = (&'a [(&'a str, &'a str)], &'a Vec<OsString>, bool);
+
     /// In an identity session a passport call is no longer handed to the
     /// shell: it stays native, and its client sends the passport over the
     /// session socket (true below). A call with no passport, an offline
@@ -335,12 +339,44 @@ mod tests {
     fn an_identity_session_s_passport_calls_stay_native_on_the_socket() {
         let list = args(&["agent", "context", "list"]);
         let help = args(&["agent", "context", "--help"]);
-        let cases: &[(&[(&str, &str)], &Vec<OsString>, bool)] = &[
-            (&[("K2_AGENT_CGROUP", "/k2agents.slice/a.scope"), ("K2_HOOK_TOKEN", "sess.p")], &list, true),
-            (&[("K5_AGENT_CGROUP", "/k2agents.slice/a.scope"), ("K2_HOOK_TOKEN", "sess.p")], &list, true),
-            (&[("K2_AGENT_CGROUP", "/k2agents.slice/a.scope"), ("K2_HOOK_TOKEN", "sess.p")], &help, false),
-            (&[("K2_AGENT_CGROUP", "/k2agents.slice/a.scope"), ("K2_CELL", "canonical")], &list, false),
-            (&[("K2_AGENT_CGROUP", ""), ("K2_HOOK_TOKEN", "sess.p")], &list, false),
+        let cases: &[SessionCase] = &[
+            (
+                &[
+                    ("K2_AGENT_CGROUP", "/k2agents.slice/a.scope"),
+                    ("K2_HOOK_TOKEN", "sess.p"),
+                ],
+                &list,
+                true,
+            ),
+            (
+                &[
+                    ("K5_AGENT_CGROUP", "/k2agents.slice/a.scope"),
+                    ("K2_HOOK_TOKEN", "sess.p"),
+                ],
+                &list,
+                true,
+            ),
+            (
+                &[
+                    ("K2_AGENT_CGROUP", "/k2agents.slice/a.scope"),
+                    ("K2_HOOK_TOKEN", "sess.p"),
+                ],
+                &help,
+                false,
+            ),
+            (
+                &[
+                    ("K2_AGENT_CGROUP", "/k2agents.slice/a.scope"),
+                    ("K2_CELL", "canonical"),
+                ],
+                &list,
+                false,
+            ),
+            (
+                &[("K2_AGENT_CGROUP", ""), ("K2_HOOK_TOKEN", "sess.p")],
+                &list,
+                false,
+            ),
             (&[("K2_HOOK_TOKEN", "sess.p")], &list, false),
             (&[], &list, false),
         ];
@@ -351,7 +387,10 @@ mod tests {
             assert_eq!(got, *want, "{pairs:?} {words:?}");
             let identity = identity_session(&lookup);
             // Off Windows no front-door rule sends it to the shell.
-            assert!(!identity_hand_off(facts_of(words, &lookup), identity, false), "{pairs:?} {words:?}");
+            assert!(
+                !identity_hand_off(facts_of(words, &lookup), identity, false),
+                "{pairs:?} {words:?}"
+            );
             // On Windows the same calls are still handed to the shell.
             assert_eq!(
                 identity_hand_off(facts_of(words, &lookup), identity, true),
@@ -362,7 +401,11 @@ mod tests {
         // This build's answer follows its OS.
         let lookup = lookup_in(&[("K2_AGENT_CGROUP", "a-ws1"), ("K2_HOOK_TOKEN", "sess.p")]);
         assert_eq!(
-            identity_hand_off(facts_of(&list, &lookup), identity_session(&lookup), cfg!(windows)),
+            identity_hand_off(
+                facts_of(&list, &lookup),
+                identity_session(&lookup),
+                cfg!(windows)
+            ),
             cfg!(windows)
         );
     }
@@ -372,7 +415,12 @@ mod tests {
     }
 
     fn lookup_in<'a>(pairs: &'a [(&'a str, &'a str)]) -> impl Fn(&str) -> Option<OsString> + 'a {
-        move |name| pairs.iter().find(|(n, _)| *n == name).map(|(_, v)| OsString::from(v))
+        move |name| {
+            pairs
+                .iter()
+                .find(|(n, _)| *n == name)
+                .map(|(_, v)| OsString::from(v))
+        }
     }
 
     fn facts(

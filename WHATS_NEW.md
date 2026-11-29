@@ -3,13 +3,13 @@
 User-facing highlights of recent updates. Developer-facing per-version notes
 live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 
-## 0.46.19
+## 0.46.19 — Jobs in the app, voice on partner domains, and git repos for new agents
 
 ### Desktop app
 - Desktop app: a browser or Design tab whose page can't load (for example an address that no longer exists) no longer closes the app.
 
 ### Voice
-- Voice works on K5 servers and on partner servers' own domains.
+- Voice works on partner servers and on servers under their own domains.
 - Your phone stays one device for encrypted calls: K2 renews its Sew session instead of signing in again, also across restarts, so phones no longer pile up devices until calls are refused.
 - **Sew 0.11.7: a new viewer's video starts at the quality they asked for sooner.** Call devices from sign-ins that have ended no longer count toward an account's device limit, and a call refused at the limit says so instead of showing the secure-connection error. On phones and in desktop apps, when a call's connection closes for good mid-call, the call ends with a reason that says so.
 - For operators, Sew 0.11.7: Sew's installer narrows its image worker's systemd filter to `seccomp`, and at the device limit a new call device first retires the account's devices from ended sign-ins, each shown in the audit log as `device.revoke` by the system. The upgrade writes Sew's new systemd units before Sew restarts, so there is no second restart, and where the recorder is installed it first swaps in Sew's new speech model file (the same weights) when no call is being recorded; if that file can't be fetched or checked, the recorder, transcriber and model stay as they were and the server says why.
@@ -41,7 +41,7 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 - Exporting secrets is for people (your own sign-in or the desktop).
 - When an agent sends a secret on, it's never more readable than the agent's own copy; the reply says when it was lowered.
 - Exporting vault secrets to carry them to another computer asks for your vault confirm (the vault password, Touch ID or your phone). A server with no confirm set up stops with "set a vault password first".
-- **The vault socket now serves only people.** A program K2 started (a K2 terminal, or a tmux server first started in one and then used over SSH) and a sandboxed shell (a Flatpak terminal, a hardened service, a container) get "forbidden" with the hint "this program was started by K2 or runs sandboxed; open a terminal outside K2"; the reason is in Settings → Logs → Access Audit. It keeps out folder-fenced agents on Linux where local socket connections are blocked. It does not keep out an agent without the fence, any agent on macOS, or a fenced agent on a server that can't block local sockets: such an agent can start a program outside K2 that the socket takes for you. Steps that need your vault confirm still need you to approve them.
+- **The vault socket now serves only people.** A program K2 started (a K2 terminal, or a tmux server first started in one and then used over SSH) and a sandboxed shell (a Flatpak terminal, a hardened service, a container) get "forbidden" with the hint "this program was started by K2 or runs sandboxed; open a terminal outside K2"; the reason is in Settings → Logs → Access Audit. It keeps out folder-fenced agents on Linux where local socket connections are blocked. It doesn't keep out agents without the fence, agents on macOS, or fenced agents on a server that can't block local sockets. Steps that need your vault confirm still need you to approve them.
 
 ### Threads
 - **Link previews in Threads.** A message with a link can carry a card above it: the page's picture, title and site, with the link's real address always on its own line. Your server fetches the page once, when you send (or when you click **Show preview** in the message box, where **×** removes the card before sending); people reading the message never contact the site. The server never opens a private or local address or a non-default port, and it skips links that look one-time (a password reset, an invite, a sign-in or unsubscribe link, a token in the address, including behind a redirect). It can't recognise every such link, so if a link must only be opened once, remove the card before sending. It uses its own fixed user agent with no cookies. The picture is re-encoded by your server (never SVG) and is deleted with the message. App guests see a card's text but not its picture. Turn sending previews off for yourself in Workspace settings (**Show link previews for links I send**); the server's owner turns them off for the whole server with `k2 settings set linkPreviews false`. Your server's K2 needs this release; older apps show the link as before.
@@ -51,7 +51,7 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 ### Live documents
 - **Undoing or redoing several steps at once is now one change**, so it shows as one version in the document's history.
 - **A live document no longer grows past the size it opens live at** (4 MB for Markdown and most text files, 1 MB for logs): an edit that would make the file larger is refused, and nothing is applied. Saving the file from another app isn't affected.
-- **On macOS and Linux, live documents are never opened through a symbolic link inside the workspace folder.** A file whose path below the workspace passes through a link (to a file or a folder, even one inside the workspace) is refused instead of followed, so a link can't send a live edit to another file.
+- **On macOS and Linux, live documents are never opened through a symbolic link inside the workspace folder.** A file whose path below the workspace passes through a link (to a file or a folder, even one inside the workspace) is refused instead of followed.
 - The live documents' store no longer grows when the same documents are opened and closed many times.
 
 ### Agent isolation (Linux servers)
@@ -84,12 +84,12 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 - **Supabase-compatible Apps: `revoke_user_sessions()` works.** A DELETE on `auth.sessions` signs those sessions out within about 2 seconds, device sign-ins too, and `auth.sessions` lists each user's live sessions.
 - **`auth.admin.createUser` and `updateUserById` keep `user_metadata` and `app_metadata`, and `updateUser({data})` saves the person's own.** `k2 app compat set <app> admin-password as-given` lets a password the server key sets work as set, as on Supabase.
 - **Supabase-compatible Apps: a person's new password through `updateUser` takes their current one too** (`updateUser({password, current_password})`), as K2's own change-password does. A password set from an invite or recovery link needs only the link.
-- **Supabase-compatible Apps: `app_metadata` is each App's own.** What one App sets for a person (with its server key, `k2 app user meta` or `k2 app user import`) is in that App's claims and `auth.users` only, never in another App's the person belongs to. Values set before this update stay in each App the person already belonged to.
+- **Supabase-compatible Apps: `app_metadata` is each App's own.** What one App sets for a person (with its server key, `k2 app user meta` or `k2 app user import`) is in that App's claims and `auth.users` only, never in another App's the person belongs to. A value set before this update moves to the App only when the person belonged to just that one App. For people in several Apps it moves to none, and the server's owner is told once which App users need theirs set again.
 - **The `@supabase/ssr` shim on K2's own App runtime keeps the session in cookies only, and is now checked end to end against the real `@supabase/ssr`.**
 
 ### Databases
 - Database migrations run directly against Postgres, one transaction per file: psql meta-commands are refused with the file and line, CREATE INDEX CONCURRENTLY can't run in a migration (use CREATE INDEX), and a migration can't change a database or role setting (ALTER DATABASE or ALTER ROLE … SET).
-- App roles can no longer run the built-in functions that execute SQL given as text: the `*_to_xml` family (`query_to_xml`, `table_to_xml`, `cursor_to_xml`, `schema_to_xml`, `database_to_xml` and their `xmlschema` forms), `ts_stat` and `ts_rewrite`.
+- App roles can no longer run these built-in functions: the `*_to_xml` family (`query_to_xml`, `table_to_xml`, `cursor_to_xml`, `schema_to_xml`, `database_to_xml` and their `xmlschema` forms), `ts_stat` and `ts_rewrite`.
 - **An imported Supabase database keeps `supabase_migrations.schema_migrations`, and every later migration is recorded there too** (`k2 db import supabase … --no-schema-migrations` drops it, as before).
 - **`k2 app compat on` works right after `k2 db import supabase`;** before, it refused the imported `auth` schema.
 - **Migrations from an App's CI as SQL text:** `k2 db migrate --sql - --version V --name N`, or an App key with the new `migrate` scope calling `POST /v1/apps/<id>/db/migrate`. Each runs in one transaction through the migration rules, is recorded in both ledgers, and a failure changes nothing.

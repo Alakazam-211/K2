@@ -9,7 +9,8 @@
 #
 #   default  local runs: stop at the first failure.
 #   soak     scripts/test-soak-linux.sh (c): k2-daemon's integration tests
-#            once under CPU load, every test, one process per CPU.
+#            once under CPU load, every test but the idle-node benchmark
+#            the script filters out, one process per CPU.
 #   ci       the K2 Compute CI gate (scripts/ci/checks.sh rust-test), the
 #            same steps in .github/workflows/checks.yml, and split runs
 #            (`k2 compute test --shards N --profile ci`,
@@ -37,6 +38,13 @@ slow-timeout = { period = "60s", terminate-after = 10 }
 filter = 'binary(native_bar)'
 slow-timeout = { period = "60s", terminate-after = 30 }
 
+# The compute lock-load benchmark asserts wall time (UI GETs under 50 ms
+# at p95 on an idle node), so it runs alone: no other test shares the
+# CPUs. Its lock-hold counts twin in the same binary runs as usual.
+[[profile.default.overrides]]
+filter = "package(k2-daemon) & binary(compute_db_lock_load_integration) & test(=compute_long_polls_and_job_churn_leave_the_ui_gets_fast)"
+threads-required = "num-test-threads"
+
 [profile.ci]
 retries = 0
 fail-fast = false
@@ -49,6 +57,10 @@ success-output = "never"
 [[profile.ci.overrides]]
 filter = 'binary(native_bar)'
 slow-timeout = { period = "60s", terminate-after = 30 }
+
+[[profile.ci.overrides]]
+filter = "package(k2-daemon) & binary(compute_db_lock_load_integration) & test(=compute_long_polls_and_job_churn_leave_the_ui_gets_fast)"
+threads-required = "num-test-threads"
 
 [profile.ci.junit]
 path = "junit.xml"

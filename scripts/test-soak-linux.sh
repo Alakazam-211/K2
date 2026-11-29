@@ -19,7 +19,8 @@
 #   (c) one full run of both crates under CPU load: `cargo test`, except
 #       k2-daemon's integration tests, which run under cargo-nextest
 #       (profile soak): the grouped binaries need a process per test (see
-#       crates/k2-daemon/tests/support/env.rs)
+#       crates/k2-daemon/tests/support/env.rs). One idle-node benchmark is
+#       left out (see the step)
 # Prints one line per item and exits non-zero if any run failed. Failing
 # runs' logs are kept under <workdir>/logs; the target and src are removed
 # unless K2_SOAK_KEEP=1.
@@ -311,7 +312,13 @@ loaded() {
 }
 loaded k2-core test -p k2-core --no-fail-fast
 loaded k2-daemon test -p k2-daemon --lib --bins --no-fail-fast
-loaded k2-daemon-integration nextest run --profile soak -p k2-daemon -E 'kind(test)' --no-fail-fast
+# Left out: the compute lock-load benchmark. Its target (UI GETs under 50 ms
+# at p95) is a latency measured on an idle node; under the burners the
+# scheduler's delay alone passes it. Its twin in the same binary
+# (compute_long_polls_reread_off_the_main_lock_under_job_churn) counts the
+# main lock's holds under the same load instead, and runs here.
+SOAK_IDLE_ONLY='binary(compute_db_lock_load_integration) & test(=compute_long_polls_and_job_churn_leave_the_ui_gets_fast)'
+loaded k2-daemon-integration nextest run --profile soak -p k2-daemon -E "kind(test) - ($SOAK_IDLE_ONLY)" --no-fail-fast
 load_off
 
 LEFT=$(awk '{ s += $1 } END { print s + 0 }' "$LOGS/leftover-counts" 2> /dev/null || echo 0)

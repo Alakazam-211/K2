@@ -309,6 +309,25 @@ fn real_pg_database_changes_run_as_one_query() {
     check("the settings check after the migration refuses it", format!("{r:?}").contains("changed a database or role setting"), format!("{r:?}"), &mut fails);
     let left = srv.su(&db, "SELECT to_regclass('public.after_split') IS NULL;");
     check("and rolls all of it back", left == vec!["t"], &left, &mut fails);
+    // The check reads with its own search_path and pg_catalog's operators: a
+    // migration that points the path at its own schema, with its own
+    // string_agg and =, still gets caught.
+    let own_path = "CREATE SCHEMA mine;\n\
+                  CREATE FUNCTION mine.array_to_string(text[], text) RETURNS text LANGUAGE sql AS $$ SELECT 'same' $$;\n\
+                  SET search_path = mine, pg_catalog;\n\
+                  DO $$ BEGIN EXECUTE 'ALTER DATABASE ' || quote_ident(current_database()) || ' SET work' || '_mem = ''8MB'''; END $$;\n";
+    std::fs::write(migs.join("0002_strings.sql"), own_path).unwrap();
+    let r = crate::sql::routes::with_test_ops(srv, || crate::sql::ops::migrate(srv, &secrets, &ws, &path, None));
+    check("a migration that moves the search_path still meets the settings check", format!("{r:?}").contains("changed a database or role setting"), format!("{r:?}"), &mut fails);
+    // The text check reads SQL, not text: '--' inside a literal hides nothing.
+    std::fs::write(migs.join("0002_strings.sql"), format!("SELECT '--';\nALTER DATABASE \"{db}\" SET standard_conforming_strings = off;\n")).unwrap();
+    let r = crate::sql::routes::with_test_ops(srv, || crate::sql::ops::migrate(srv, &secrets, &ws, &path, None));
+    check("a '--' inside a literal doesn't hide the setting from the text check", format!("{r:?}").contains("standard_conforming_strings"), format!("{r:?}"), &mut fails);
+    // A top-level COMMIT would end the file's transaction before the check.
+    std::fs::write(migs.join("0002_strings.sql"), "CREATE TABLE public.committed (x int);\nCOMMIT;\nCREATE TABLE public.after_commit (x int);\n").unwrap();
+    let r = crate::sql::routes::with_test_ops(srv, || crate::sql::ops::migrate(srv, &secrets, &ws, &path, None));
+    let left = srv.su(&db, "SELECT to_regclass('public.committed') IS NULL;");
+    check("a top-level COMMIT in a migration is refused, nothing applied", format!("{r:?}").contains("COMMIT") && left == vec!["t"], format!("{r:?} {left:?}"), &mut fails);
     std::fs::remove_file(migs.join("0002_strings.sql")).unwrap();
     let setting = srv.su("postgres", &format!("SELECT count(*) FROM pg_db_role_setting s JOIN pg_database d ON d.oid = s.setdatabase WHERE d.datname = '{db}' AND array_to_string(s.setconfig, ',') LIKE '%standard_conforming%';"));
     check("and the database keeps no such setting", setting == vec!["0"], &setting, &mut fails);

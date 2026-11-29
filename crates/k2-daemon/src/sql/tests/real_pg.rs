@@ -524,6 +524,13 @@ fn real_pg_guest_doors_smoke() {
         let off = su("postgres", &format!("ALTER DATABASE \"{db}\" SET standard_conforming_strings = off;"));
         let _ = su("postgres", &format!("ALTER DATABASE \"{db}\" SET client_encoding = 'SJIS';"));
         let tricky = "t\u{101}\\'); CREATE TABLE public.extra_table (x int); --";
+        // What the lane's own session reads, through the lane's code.
+        let shown = q(&b, "SELECT current_setting('standard_conforming_strings') AS s, current_setting('client_encoding') AS e", serde_json::json!([]));
+        let row = &body_json(&shown)["rows"][0];
+        results.push((
+            "the App lane's session reads standard strings on and UTF8 on a database set off and SJIS",
+            want(shown.status == "200 OK" && row["s"] == "on" && row["e"] == "UTF8", shown.body.clone()),
+        ));
         let r = q(&b, "INSERT INTO jobs (owner, title) VALUES ($1::uuid, $2) RETURNING title", serde_json::json!([b_id, tricky]));
         let none = su(&db, "SELECT to_regclass('public.extra_table') IS NULL;");
         results.push((

@@ -225,6 +225,12 @@ async fn real_pg_standard_strings_off_on_the_database_keep_values_values() {
     let r = rig("sso");
     let s = testkit::shared();
     s.su("postgres", &[&format!("ALTER DATABASE \"{}\" SET standard_conforming_strings = off;", r.db)]);
+    s.su("postgres", &[&format!("ALTER DATABASE \"{}\" SET client_encoding = 'SJIS';", r.db)]);
+    s.su(
+        &r.db,
+        &["CREATE FUNCTION public.k2_show() RETURNS text LANGUAGE sql AS $$ SELECT current_setting('standard_conforming_strings') || '/' || current_setting('client_encoding') $$;\n\
+           GRANT EXECUTE ON FUNCTION public.k2_show() TO authenticated, anon;"],
+    );
     let plain = s.su(&r.db, &["SHOW standard_conforming_strings;"]);
     assert_eq!(plain.trim(), "off", "without the change: a session on this database reads off");
     let tricky = "t\\'); CREATE TABLE public.extra_table (x int); --";
@@ -241,15 +247,18 @@ async fn real_pg_standard_strings_off_on_the_database_keep_values_values() {
             ),
             request("GET", &format!("/rest/v1/notes?select=body&body=eq.{enc}"), &[("apikey", &r.pk), ("Cookie", &r.cookie)], ""),
             request("GET", "/rest/v1/notes?select=body&order=id", &[("apikey", &r.pk), ("Cookie", &r.cookie)], ""),
+            request("POST", "/rest/v1/rpc/k2_show", &[("apikey", &r.pk), ("Cookie", &r.cookie), ("Origin", "https://shop.example")], "{}"),
         ],
     )
     .await;
+    assert_eq!((replies[3].status, replies[3].body.clone()), (200, json!("on/UTF8")), "the door's pooled session reads them on and UTF8: {}", replies[3].body);
     assert_eq!((replies[0].status, replies[0].body.clone()), (201, json!([{ "body": tricky }])), "{}", replies[0].body);
     assert_eq!((replies[1].status, replies[1].body.clone()), (200, json!([{ "body": tricky }])), "the filter matches it as written: {}", replies[1].body);
     assert_eq!(replies[2].body.as_array().map(Vec::len), Some(3), "{}", replies[2].body);
     let extra = s.su(&r.db, &["SELECT to_regclass('public.extra_table') IS NULL;"]);
     assert_eq!(extra.trim(), "t", "nothing else ran");
     s.su("postgres", &[&format!("ALTER DATABASE \"{}\" RESET standard_conforming_strings;", r.db)]);
+    s.su("postgres", &[&format!("ALTER DATABASE \"{}\" RESET client_encoding;", r.db)]);
     set_test_config(&r.f.app, None);
 }
 

@@ -45,6 +45,8 @@ struct Names {
     writes: usize,
     /// MERGE anywhere (17 lets it sit in a WITH with RETURNING): refused.
     merge: bool,
+    /// The relations INSERT / UPDATE / DELETE write, `schema.name`.
+    write_targets: Vec<String>,
 }
 
 /// The `sval`s of a name list (`[{"node":{"String":{"sval":"k2"}}}, …]`)
@@ -76,6 +78,7 @@ fn collect_names(parsed: &pg_query::ParseResult) -> Result<Names, OpsError> {
         tables: parsed.tables(),
         writes: 0,
         merge: false,
+        write_targets: Vec::new(),
     };
     let mut stack = vec![&tree];
     while let Some(v) = stack.pop() {
@@ -84,8 +87,11 @@ fn collect_names(parsed: &pg_query::ParseResult) -> Result<Names, OpsError> {
                 // Node variants serialize externally tagged
                 // (`{"node": {"DeleteStmt": {…}}}`).
                 for k in ["InsertStmt", "UpdateStmt", "DeleteStmt"] {
-                    if m.contains_key(k) {
+                    if let Some(st) = m.get(k) {
                         names.writes += 1;
+                        let rel = &st["relation"];
+                        let schema = rel["schemaname"].as_str().unwrap_or("");
+                        names.write_targets.push(format!("{schema}.{}", rel["relname"].as_str().unwrap_or("")));
                     }
                 }
                 if m.contains_key("MergeStmt") {
@@ -127,6 +133,9 @@ fn forbidden_fn(names: &Names) -> bool {
         matches!(n.as_str(), "set_config" | "set_principal" | "clear_principal")
             || super::ops::one_query::STRING_RUNNERS.contains(&n.as_str())
             || n.starts_with("dblink")
+            // tablefunc (a trusted extension Supabase dumps carry).
+            || n.starts_with("crosstab")
+            || n == "connectby"
     })
 }
 
@@ -178,6 +187,15 @@ pub fn classify_guest_sql(sql: &str) -> Result<GuestStmt, OpsError> {
         return Err(OpsError::Usage(
             "set_config, k2.set_principal and functions that run SQL text are not allowed".into(),
         ));
+    }
+    // pg_catalog's views are the server's (UPDATE pg_settings sets a
+    // setting): never a guest's to write, whatever the search_path.
+    if names.write_targets.iter().any(|t| {
+        let (schema, rel) = t.split_once('.').unwrap_or(("", t));
+        let (schema, rel) = (schema.to_ascii_lowercase(), rel.to_ascii_lowercase());
+        rel.starts_with("pg_") || matches!(schema.as_str(), "pg_catalog" | "information_schema")
+    }) {
+        return Err(OpsError::Usage("writing the server's catalog (pg_catalog, pg_settings) is not allowed".into()));
     }
     if touches_k2_internal(&names) {
         return Err(OpsError::Usage(
@@ -526,6 +544,31 @@ mod tests {
     fn reject(sql: &str) {
         let err = classify_guest_sql(sql).expect_err(sql);
         assert_eq!(err.code(), "usage", "{sql} {}", err.hint());
+    }
+
+    #[test]
+    fn functions_that_run_text_and_catalog_writes_are_refused() {
+        // tablefunc's crosstab and connectby run SQL given as text.
+        for sql in [
+            "SELECT * FROM crosstab('SELECT 1, 2, 3') AS t(a int, b int)",
+            "SELECT * FROM public.crosstab2('SELECT 1')",
+            "SELECT * FROM extensions.connectby('t', 'id', 'parent', '1', 0) AS t(id text, p text, l int)",
+            "SELECT query_to_xml('SELECT 1', true, true, '')",
+        ] {
+            reject(sql);
+        }
+        // pg_settings is set_config by another name; the catalog is the server's.
+        for sql in [
+            "UPDATE pg_settings SET setting = 'none' WHERE name = 'role'",
+            "UPDATE pg_catalog.pg_settings SET setting = 'x' WHERE name = 'a'",
+            "WITH x AS (UPDATE pg_settings SET setting = 'x' WHERE name = 'a' RETURNING 1) SELECT * FROM x",
+            "DELETE FROM pg_catalog.pg_class",
+        ] {
+            reject(sql);
+        }
+        // Reading the catalog, and writing the App's own tables, stay fine.
+        assert!(classify_guest_sql("SELECT name, setting FROM pg_settings").is_ok());
+        assert!(classify_guest_sql("UPDATE public.notes SET body = 'x' WHERE id = 1").is_ok());
     }
 
     #[test]

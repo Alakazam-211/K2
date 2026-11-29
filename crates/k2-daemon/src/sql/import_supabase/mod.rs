@@ -410,11 +410,13 @@ fn write(
     if let Some(t) = &p.users {
         let grant = |verb: &str| format!("{verb} INSERT ON auth.users {} {};", if verb == "GRANT" { "TO" } else { "FROM" }, ops::pg_quote_ident(mig));
         ops::su_psql(ops, cl, db, &stop, Some(grant("GRANT").as_bytes())).map_err(on("auth.users rows"))?;
-        for chunk in t.rows.chunks(CHUNK) {
-            let sql = insert_sql("auth.users", t, chunk, standin::AUTH_USER_COLUMNS, &["is_anonymous"]);
-            as_mig(&sql).map_err(|e| ("auth.users rows", OpsError::Engine(first_error(e.hint()))))?;
-        }
-        ops::su_psql(ops, cl, db, &stop, Some(grant("REVOKE").as_bytes())).map_err(on("auth.users rows"))?;
+        let rows = t.rows.chunks(CHUNK).try_for_each(|chunk| {
+            as_mig(&insert_sql("auth.users", t, chunk, standin::AUTH_USER_COLUMNS, &["is_anonymous"])).map(|_| ())
+        });
+        // The grant goes back whatever the rows did.
+        let revoked = ops::su_psql(ops, cl, db, &stop, Some(grant("REVOKE").as_bytes()));
+        rows.map_err(|e| ("auth.users rows", OpsError::Engine(first_error(e.hint()))))?;
+        revoked.map_err(on("auth.users rows"))?;
     }
     // The App's objects, as the migrator.
     let keep = tmp.write("keep.list", &p.plan.keep).map_err(on("the restore list"))?;

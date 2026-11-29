@@ -384,6 +384,10 @@ fn now() -> i64 {
         .unwrap_or(0)
 }
 
+pub(super) fn audit_line(event: &str, user: &str, outcome: &str) {
+    audit(event, user, outcome);
+}
+
 fn audit(event: &str, user: &str, outcome: &str) {
     k2_core::auth_audit::record(&k2_core::auth_audit::AuditEvent::new(
         event,
@@ -402,6 +406,7 @@ pub fn run_once(ops: &dyn HealOps, plan: &Plan, who: &str) -> Outcome {
             reason: "heal panicked".into(),
         });
     super::invalidate();
+    super::retire_legacy_pg(who);
     match &out {
         Outcome::Updated { from, to } => audit(
             "root_helper_self_update",

@@ -970,3 +970,13 @@ fn helper_at_least_needs_an_installed_helper_at_the_version() {
     assert!(!helper_at_least(&not_allowed, "0.46.19"));
     assert!(!helper_at_least(&root_at("0.46.19", 20), "dev"));
 }
+
+/// The legacy pg helper is retired only when it is there and a root
+/// helper that runs pg verbs is in place.
+#[test]
+fn the_legacy_pg_helper_is_retired_once_the_root_helper_runs_pg() {
+    assert!(should_retire_legacy_pg(true, &root_at("0.46.19", PG_MIN_PROTOCOL)));
+    assert!(!should_retire_legacy_pg(false, &root_at("0.46.19", PG_MIN_PROTOCOL)));
+    assert!(!should_retire_legacy_pg(true, &RootHelperState::missing()));
+    assert!(!should_retire_legacy_pg(true, &root_at("0.40.0", PG_MIN_PROTOCOL - 1)));
+}

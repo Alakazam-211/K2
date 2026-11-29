@@ -597,6 +597,24 @@ pub fn legacy_pg_present() -> bool {
     cfg!(target_os = "linux") && RealDoor.exists(LEGACY_PG_HELPER)
 }
 
+/// The legacy pg helper is never used (0.46.19): with it still on disk and
+/// a root helper that can retire it, retire it (the file and its sudoers
+/// line, then `visudo -c`) through the root helper's own verb.
+pub fn should_retire_legacy_pg(present: bool, st: &RootHelperState) -> bool {
+    present && st.usable(PG_MIN_PROTOCOL)
+}
+
+/// After a heal: retire the legacy pg helper when [`should_retire_legacy_pg`].
+pub fn retire_legacy_pg(who: &str) {
+    if !should_retire_legacy_pg(legacy_pg_present(), &state()) {
+        return;
+    }
+    let r = call_text(&["helper".into(), "legacy-retire".into(), "pg".into()], None);
+    eprintln!("[root-helper] the legacy pg helper retired: {r:?}");
+    heal::audit_line("root_helper_legacy_pg_retire", who, &format!("{r:?}"));
+    invalidate();
+}
+
 /// `GET /cli/root-helper/status` body.
 pub fn status_json(
     st: &RootHelperState,

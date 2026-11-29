@@ -267,33 +267,7 @@ pub fn create_nologin_role_sql(role: &str) -> String {
 /// Strip `--` to EOL and non-nested `/* */` (P9/P26). Dollar-quotes and
 /// string literals are not parsed — leftover FORCE / CREATE ROLE is Usage.
 pub(crate) fn strip_sql_comments(sql: &str) -> String {
-    let bytes = sql.as_bytes();
-    let mut out = String::with_capacity(sql.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'-' && i + 1 < bytes.len() && bytes[i + 1] == b'-' {
-            i += 2;
-            while i < bytes.len() && bytes[i] != b'\n' {
-                i += 1;
-            }
-            continue;
-        }
-        if bytes[i] == b'/' && i + 1 < bytes.len() && bytes[i + 1] == b'*' {
-            i += 2;
-            while i + 1 < bytes.len() && !(bytes[i] == b'*' && bytes[i + 1] == b'/') {
-                i += 1;
-            }
-            if i + 1 < bytes.len() {
-                i += 2;
-            } else {
-                i = bytes.len();
-            }
-            continue;
-        }
-        out.push(bytes[i] as char);
-        i += 1;
-    }
-    out
+    one_query::strip_comments(sql)
 }
 
 /// P9/P10/P25: scan the **user migration file** after comment strip only.
@@ -1898,6 +1872,7 @@ pub fn migrate_db(
         }
         refuse_user_migration_sql(&sql)?;
         one_query::refuse_in_migration(&path.strip_prefix(ws_path).unwrap_or(&path).display().to_string(), &sql).map_err(OpsError::Usage)?;
+        let sql = one_query::migration_body(&sql).map_err(|e| OpsError::Usage(format!("{}: {e}", path.strip_prefix(ws_path).unwrap_or(&path).display())))?;
         let before = exec_as(ops, &row.name, &user, &pw, one_query::SETTINGS_SQL)?;
         exec_as(ops, &row.name, &user, &pw, &one_query::with_settings_check(&sql, &before)).map_err(one_query::migration_hint)?;
         let mut insert = format!(

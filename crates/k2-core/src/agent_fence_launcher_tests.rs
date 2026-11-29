@@ -10,7 +10,12 @@ use std::os::unix::fs::{symlink, PermissionsExt};
 /// A scratch box: `<root>/<home_rel>` as the home, its `.k2`, a workspace
 /// and the agent's temp dir. Returns (root, home, k2, ws, tmp).
 fn scratch(tag: &str, home_rel: &str) -> (PathBuf, PathBuf, PathBuf, PathBuf, PathBuf) {
-    let root = canon(&std::env::temp_dir()).join(format!("k2-launch-{tag}-{}", uuid::Uuid::new_v4().simple()));
+    scratch_in(&std::env::temp_dir(), tag, home_rel)
+}
+
+fn scratch_in(base: &Path, tag: &str, home_rel: &str) -> (PathBuf, PathBuf, PathBuf, PathBuf, PathBuf) {
+    std::fs::create_dir_all(base).unwrap();
+    let root = canon(base).join(format!("k2-launch-{tag}-{}", uuid::Uuid::new_v4().simple()));
     let home = root.join(home_rel);
     let (k2, ws, tmp) = (home.join(".k2"), home.join("ws/A"), root.join("tmp"));
     for d in [&ws, &tmp, &home.join(".local/bin"), &home.join(".ssh"), &home.join(".config/gh"), &k2.join("bin")] {
@@ -227,7 +232,11 @@ fn a_fenced_process_runs_a_symlinked_launcher_on_a_real_kernel() {
         std::process::exit(code);
     }
     landlock_abi().expect("this kernel has Landlock");
-    let (root, home, k2, ws, tmp) = scratch("ll", "home");
+    // Not in the temp folder: a sandbox (K2 Compute's jobs) may mount the
+    // job's temp folder at /tmp too, where the /tmp system rule would open
+    // the scratch home under another name. The build's target folder.
+    let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/k2-launcher-fence-tests");
+    let (root, home, k2, ws, tmp) = scratch_in(&base, "ll", "home");
     let version = home.join(".local/share/claude/versions/9.9.9");
     // Exit 42 when it ran and couldn't write its own file; 3 if it could.
     // (In a subshell: a failed redirection on `:`, a special built-in,
@@ -249,6 +258,12 @@ fn a_fenced_process_runs_a_symlinked_launcher_on_a_real_kernel() {
     assert_eq!(run(&with), 42, "the fenced process runs the launcher and can't write its file");
     let without = view_with(&home, &k2, &ws, &tmp, &[]);
     let code = run(&without);
-    assert!(code != 42 && code != 3 && code != 0, "the bite: without the install in the view the exec fails (got {code})");
+    let mounts: String = std::fs::read_to_string("/proc/self/mountinfo")
+        .unwrap_or_default()
+        .lines()
+        .filter(|l| l.split(' ').nth(4).is_some_and(|m| m == "/tmp" || m == "/var" || m.starts_with("/var/lib")))
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(code != 42 && code != 3 && code != 0, "the bite: without the install in the view the exec fails (got {code}); scratch {}; mounts:\n{mounts}", root.display());
     let _ = std::fs::remove_dir_all(&root);
 }

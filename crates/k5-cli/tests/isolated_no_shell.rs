@@ -5,7 +5,8 @@
 //! Off Windows a verb the binary answers runs natively in any build: its
 //! passport goes over the session socket, marked `X-K2-Via-Tcp: 1`, and
 //! nothing reaches TCP (`agent context list`). A verb that still goes to
-//! the shell (`compute node labels`, on the native port allowance) is
+//! the shell (`compute` with a last word that is not UTF-8, a run-time
+//! hand-off on the native bar's ceiling) is
 //! refused in a build with no shell CLI (the brand file's `cli.no_bash`,
 //! `K2_BRAND_DIR=brand/xy`): one line on stderr that starts with the
 //! brand's command name, exit 70, and the stub records no request. With
@@ -141,7 +142,12 @@ fn an_isolated_session_s_passport_call_runs_natively_or_is_refused_with_no_shell
     assert!(!r.stderr.contains("isolated agent session"), "{}", r.stderr);
 
     // A verb that still goes to the shell.
-    let shell = words(&["compute", "node", "labels"]);
+    // `compute <a word that is not UTF-8>`: the ceiling's `compute
+    // [arg-non-utf8]` row.
+    let shell = {
+        use std::os::unix::ffi::OsStringExt;
+        vec![OsString::from("compute"), OsString::from_vec(vec![0xff])]
+    };
     stub.reset(&[]);
     let r = run(&stub, &home, &proj, std::ffi::OsStr::new(&path), &shell);
     let noun = noun(&shell);

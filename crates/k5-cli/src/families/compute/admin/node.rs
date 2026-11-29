@@ -6,8 +6,11 @@
 //!   then `_compute_render enroll` (or the one `--json` object);
 //! - `confirm <name> <code>...`, `remove|rm <name>`, `retire <name>`,
 //!   `rename <old> <new>`, `pause|drain|resume <name>`, `pinned-only
-//!   <name> on|off`, `route|routes add|rm|remove <name> <url>` and `alerts
-//!   [<node>] [--after D|off|none] [--to WS|none]`;
+//!   <name> on|off`, `route|routes add|rm|remove <name> <url>`, `alerts
+//!   [<node>] [--after D|off|none] [--to WS|none]` and `label <node>
+//!   add|remove|rm <label>...` (this server's own node labels);
+//! - `labels [<node>] [--json]`: the one GET of this server's node labels,
+//!   `/cli/compute/nodes/labels`;
 //! - `wall`, `update`, `rollback`, `rollout`, `policy` and `admin`
 //!   ([`more`]), with the held-change and approve flows and `take-owner`
 //!   ([`flows`]);
@@ -30,6 +33,7 @@ use crate::exit::Exit;
 use crate::families::{raised, Raise, Shown};
 use crate::out::json::Value;
 use k2_client::{brand::CLI_NAME, cli_name, product_name};
+use crate::transport::encode::quote;
 use std::path::Path;
 
 /// `cli/src/compute-node.sh`.
@@ -77,6 +81,16 @@ pub const ROUTE_USAGE: &str = concat!(
     cli_name!(),
     " compute node route add|rm <name> <url>"
 );
+pub const LABELS_USAGE: &str = concat!(
+    "usage: ",
+    cli_name!(),
+    " compute node labels [<node>] [--json]"
+);
+pub const LABEL_USAGE: &str = concat!(
+    "usage: ",
+    cli_name!(),
+    " compute node label <node> add|remove <label>..."
+);
 pub const TAKE_OWNER_USAGE: &str =
     concat!("usage: ", cli_name!(), " compute node take-owner <node>");
 pub const ALERTS_USAGE: &str = concat!(
@@ -101,6 +115,10 @@ pub enum Reader {
     PinnedOnly,
     Routes,
     Alerts,
+    /// `labels`: this server's labels on its nodes.
+    Labels,
+    /// `label <node> add|remove`: the node's labels after the change.
+    LabelSet,
     /// `"%s: %s" % (v["node"], v.get("note","ok"))`.
     NodeNote,
     Update,
@@ -259,8 +277,9 @@ pub fn parse(words: &[&str]) -> Option<Words<Ask>> {
             }
             Some(Words::Ask(Ask::TakeOwner(rest[0].to_string())))
         }
-        // This server's node labels (0.46.18): the shell answers them.
-        "servers" | "packages" | "pkg" | "health" | "label" | "labels" => None,
+        "labels" => labels(rest),
+        "label" => label(rest),
+        "servers" | "packages" | "pkg" | "health" => None,
         _ => usage(USAGE),
     }
 }
@@ -297,6 +316,57 @@ fn add(rest: &[&str]) -> Option<Words<Ask>> {
         Reader::Enroll
     };
     tcp_post("/cli/compute/nodes/enroll-code", body, reader)
+}
+
+/// `labels [<node>] [--json]`: one GET, not forced to TCP.
+fn labels(rest: &[&str]) -> Option<Words<Ask>> {
+    let (mut node, mut json) = ("", false);
+    for &w in rest {
+        if w == "--json" {
+            json = true;
+        } else if w.starts_with('-') || !node.is_empty() {
+            return usage(LABELS_USAGE);
+        } else {
+            node = w;
+        }
+    }
+    // `[ -n "$lb_node" ] && lb_q="node=$(urlencode "$lb_node")"`.
+    let query = if node.is_empty() {
+        String::new()
+    } else {
+        format!("node={}", quote(node))
+    };
+    Some(Words::Ask(Ask::Call(Call {
+        post: false,
+        path: "/cli/compute/nodes/labels".to_string(),
+        body: query,
+        tcp: false,
+        held: Held::No,
+        json,
+        reader: Reader::Labels,
+    })))
+}
+
+/// `label <node> add|remove|rm <label>...`: the labels as one JSON list
+/// (`json.dumps(sys.argv[1:])`), under `add` or `remove`; an empty node
+/// is left out (`_compute_json`).
+fn label(rest: &[&str]) -> Option<Words<Ask>> {
+    if rest.len() < 3 {
+        return usage(LABEL_USAGE);
+    }
+    let key = match rest[1] {
+        "add" => "add",
+        "remove" | "rm" => "remove",
+        _ => return usage(LABEL_USAGE),
+    };
+    let list = Value::Array(rest[2..].iter().map(|w| str_value(w)).collect());
+    let mut pairs = vec![];
+    if !rest[0].is_empty() {
+        pairs.push(("node", str_value(rest[0])));
+    }
+    pairs.push((key, list));
+    let body = dumps(&object(pairs));
+    tcp_post("/cli/compute/nodes/labels/set", body, Reader::LabelSet)
 }
 
 /// `_compute_secs`'s two shapes: plain digits, or `<n>h|m|s` parts.
@@ -415,6 +485,8 @@ pub fn reader(r: &Reader, body: &[u8]) -> Shown {
         Reader::PinnedOnly => pinned_only(&mut cx, body),
         Reader::Routes => routes(&mut cx, body),
         Reader::Alerts => alerts_reader(&mut cx, body),
+        Reader::Labels => labels_reader(&mut cx, body),
+        Reader::LabelSet => label_set(&mut cx, body),
         Reader::NodeNote => more::node_note(&mut cx, body),
         Reader::Update => more::update_reader(&mut cx, body),
         Reader::Rollout => more::rollout_reader(&mut cx, body),
@@ -614,4 +686,48 @@ fn alerts_reader(cx: &mut Cx, body: &[u8]) -> Result<(), Raise> {
         print(cx, l, "%s: %s", &[node, what])?;
     }
     Ok(())
+}
+
+fn labels_reader(cx: &mut Cx, body: &[u8]) -> Result<(), Raise> {
+    const AFTER: &str = "_compute_call GET /cli/compute/nodes/labels ";
+    let v = render::load(cx, body, line!(AFTER, "v=json.load(sys.stdin)"))?;
+    let l = line!(AFTER, "rows=v.get(\"nodes\") or []");
+    let rows = p::or(cx.at(l, p::get(&v, "nodes"))?, Value::Array(vec![]));
+    if !p::truthy(&rows) {
+        cx.print("no nodes");
+    }
+    let l = line!(AFTER, "for r in rows:");
+    for r in cx.at(l, p::iter(&rows))? {
+        let node = cx.at(l, p::idx(&r, "node"))?;
+        let joined = cx.at(l, p::idx(&r, "labels").and_then(|x| p::join(", ", &x)))?;
+        let shown = if joined.is_empty() {
+            "(no labels)".to_string()
+        } else {
+            joined
+        };
+        print(cx, l, "%s: %s", &[node, s(&shown)])?;
+    }
+    let l = line!(AFTER, "print(\"(%s)\" % v[\"note\"])");
+    let note = cx.at(l, p::idx(&v, "note"))?;
+    print(cx, l, "(%s)", &[note])
+}
+
+fn label_set(cx: &mut Cx, body: &[u8]) -> Result<(), Raise> {
+    const AFTER: &str = "/cli/compute/nodes/labels/set ";
+    let v = render::load(cx, body, line!(AFTER, "v=json.load(sys.stdin)"))?;
+    let l = line!(AFTER, "print(\"%s: %s%s. %s.\"");
+    let node = cx.at(l, p::idx(&v, "node"))?;
+    let what = if p::truthy(&cx.at(l, p::idx(&v, "labels"))?) {
+        let joined = cx.at(l, p::idx(&v, "labels").and_then(|x| p::join(", ", &x)))?;
+        s(&format!("labels {joined}"))
+    } else {
+        s("no labels")
+    };
+    let was = if p::truthy(&cx.at(l, p::get(&v, "changed"))?) {
+        ""
+    } else {
+        " (no change)"
+    };
+    let note = cx.at(l, p::idx(&v, "note"))?;
+    print(cx, l, "%s: %s%s. %s.", &[node, what, s(was), note])
 }

@@ -5,6 +5,8 @@
 //! - The one-POST subverbs: `add` (and `--json`), `confirm`, `remove`,
 //!   `rm`, `retire`, `rename`, `pause`, `drain`, `resume`, `pinned-only`,
 //!   `route` and `alerts`; `node` alone and an unknown subverb.
+//! - This server's node labels: `labels` (the one GET, `--json` too, in a
+//!   session over its socket) and `label <node> add|remove|rm`.
 //! - `wall`, `update`, `rollback`, `rollout`, `policy`, `admin` (propose,
 //!   list, approve, deny, withdraw) and `take-owner`: a held change and
 //!   where the owner approves it, the approve flow up to the confirm, one
@@ -375,6 +377,209 @@ fn compute_node_alerts() {
     }
 }
 
+const LABELS: &str = r#"{"nodes":[{"node":"mini","id":"n1","labels":["gpu","release"]},{"node":"k2n2-m1","id":"n2","labels":[]}],"note":"these labels are this server's own: the node and other servers that use it never see them"}"#;
+const LABEL_SET: &str = r#"{"ok":true,"node":"mini","labels":["gpu","release"],"changed":true,"note":"this server's own labels: only its jobs (--label WORD) see them; jobs already queued or running are not moved"}"#;
+
+#[test]
+fn compute_node_labels() {
+    let rig = Rig::new(VERB, "nodelabels");
+    let v = vec![
+        // covers: compute node labels
+        one("every node's labels", &["node", "labels"], LABELS, 0),
+        one(
+            "one node, a name to encode",
+            &["node", "labels", "mini é/1"],
+            LABELS,
+            0,
+        ),
+        one(
+            "no nodes",
+            &["node", "labels"],
+            r#"{"nodes":[],"note":"n"}"#,
+            0,
+        ),
+        one(
+            "nodes null, a note that is a list",
+            &["node", "labels", ""],
+            r#"{"nodes":null,"note":["a",1]}"#,
+            0,
+        ),
+        one(
+            "labels that are a string",
+            &["node", "labels"],
+            r#"{"nodes":[{"node":7,"labels":"ab"}],"note":"n"}"#,
+            0,
+        ),
+        // covers: compute node labels --json
+        one("--json", &["node", "labels", "--json"], LABELS, 0),
+        one(
+            "--json first, a node",
+            &["node", "labels", "--json", "mini"],
+            "not json",
+            0,
+        ),
+        in_session(one("in a session", &["node", "labels", "mini"], LABELS, 0)),
+        in_session(one(
+            "--json in a session",
+            &["node", "labels", "--json"],
+            LABELS,
+            0,
+        )),
+        raises(one(
+            "no note",
+            &["node", "labels"],
+            r#"{"nodes":[{"node":"mini","labels":["gpu"]}]}"#,
+            1,
+        )),
+        raises(one(
+            "a label that is a number",
+            &["node", "labels"],
+            r#"{"nodes":[{"node":"mini","labels":["gpu"]},{"node":"b","labels":[1]}],"note":"n"}"#,
+            1,
+        )),
+        raises(one(
+            "nodes that are a number",
+            &["node", "labels"],
+            r#"{"nodes":3,"note":"n"}"#,
+            1,
+        )),
+        raises(one(
+            "a row that is a string",
+            &["node", "labels"],
+            r#"{"nodes":["mini"],"note":"n"}"#,
+            1,
+        )),
+        raises(one("an answer that is a list", &["node", "labels"], "[1]", 1)),
+        raises(one(
+            "an answer that is no JSON",
+            &["node", "labels"],
+            "<html>",
+            1,
+        )),
+        case(
+            "the daemon's error",
+            &["node", "labels", "mini"],
+            &[],
+            vec![Reply::Answer(
+                404,
+                r#"{"error":{"code":"no_such_node","hint":"no node named mini"}}"#.into(),
+            )],
+            owner_and_port,
+            3,
+            1,
+        ),
+        case(
+            "a permission card",
+            &["node", "labels"],
+            &[],
+            vec![Reply::Answer(403, PERMISSION_ASK.into())],
+            owner_and_port,
+            3,
+            1,
+        ),
+        case(
+            "an empty reply",
+            &["node", "labels"],
+            &[],
+            vec![Reply::Close],
+            owner_and_port,
+            3,
+            1,
+        ),
+        words("an unknown flag", &["node", "labels", "--all"], 2),
+        words("a dash alone", &["node", "labels", "-"], 2),
+        words("two nodes", &["node", "labels", "mini", "k2n2-m1"], 2),
+        words(
+            "--json, then two nodes",
+            &["node", "labels", "--json", "a", "b"],
+            2,
+        ),
+        // covers: compute node label
+        one(
+            "labels added",
+            &["node", "label", "mini", "add", "gpu", "release"],
+            LABEL_SET,
+            0,
+        ),
+        one(
+            "a label removed, none left",
+            &["node", "label", "mini", "remove", "gpu"],
+            r#"{"node":"mini","labels":[],"changed":true,"note":"n"}"#,
+            0,
+        ),
+        one(
+            "rm, no change",
+            &["node", "label", "mini", "rm", "gpu"],
+            r#"{"node":"mini","labels":["release"],"changed":false,"note":"n"}"#,
+            0,
+        ),
+        one(
+            "an empty node, an empty and a non-ASCII label",
+            &["node", "label", "", "add", "", "gpü"],
+            r#"{"node":"","labels":["gpü"],"note":"n"}"#,
+            0,
+        ),
+        in_session(one(
+            "in a session (over TCP)",
+            &["node", "label", "mini", "add", "gpu"],
+            LABEL_SET,
+            0,
+        )),
+        raises(one(
+            "no note",
+            &["node", "label", "mini", "add", "gpu"],
+            r#"{"node":"mini","labels":["gpu"],"changed":true}"#,
+            1,
+        )),
+        raises(one(
+            "labels that are a number",
+            &["node", "label", "mini", "add", "gpu"],
+            r#"{"node":"mini","labels":5,"note":"n"}"#,
+            1,
+        )),
+        raises(one(
+            "no node",
+            &["node", "label", "mini", "add", "gpu"],
+            r#"{"labels":[],"note":"n"}"#,
+            1,
+        )),
+        raises(one(
+            "an answer that is a string",
+            &["node", "label", "mini", "add", "gpu"],
+            r#""ok""#,
+            1,
+        )),
+        case(
+            "the daemon's error",
+            &["node", "label", "mini", "add", "bad word"],
+            &[],
+            vec![Reply::Answer(
+                400,
+                r#"{"error":{"code":"bad_label","hint":"a label is letters, digits, - _ . :"}}"#
+                    .into(),
+            )],
+            owner_and_port,
+            3,
+            1,
+        ),
+        case(
+            "a permission card",
+            &["node", "label", "mini", "add", "gpu"],
+            &[],
+            vec![Reply::Answer(403, PERMISSION_ASK.into())],
+            owner_and_port,
+            3,
+            1,
+        ),
+        words("label alone", &["node", "label"], 2),
+        words("no label", &["node", "label", "mini", "add"], 2),
+        words("a bad op", &["node", "label", "mini", "set", "gpu"], 2),
+    ];
+    for c in v {
+        rig.check(&c);
+    }
+}
+
 #[test]
 fn compute_node_nothing_listens() {
     let rig = Rig::new(VERB, "nodenone");
@@ -383,6 +588,8 @@ fn compute_node_nothing_listens() {
         &["node", "add", "mini"],
         &["node", "pause", "mini"],
         &["node", "alerts", "--to", "ops"],
+        &["node", "labels", "mini"],
+        &["node", "label", "mini", "add", "gpu"],
     ];
     for args in LINES {
         rig.check(&case(
@@ -416,6 +623,10 @@ fn compute_node_help_never_acts() {
         &["node", "pinned-only", "mini", "on", "--help"],
         &["node", "route", "add", "mini", "u", "-h"],
         &["node", "alerts", "mini", "--after", "10m", "--help"],
+        &["node", "labels", "--help"],
+        &["node", "labels", "mini", "-h", "--json"],
+        &["node", "label", "mini", "add", "gpu", "--help"],
+        &["node", "label", "-h", "mini", "rm", "gpu"],
     ];
     for args in lines {
         rig.check(&Case {

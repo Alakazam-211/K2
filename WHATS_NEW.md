@@ -80,6 +80,7 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 - For App builders: a person's wallet sign-in (`wallet:self`) never installs anything on the server. When the AI tool is missing there, it is refused with `cli_not_installed` ("The App's owner needs to install <tool> first."). Treat any sign-in state you don't know as in progress.
 ### Databases
 - Database migrations run directly against Postgres, one transaction per file: psql meta-commands are refused with the file and line, CREATE INDEX CONCURRENTLY can't run in a migration (use CREATE INDEX), and a migration can't change a database or role setting (ALTER DATABASE or ALTER ROLE … SET).
+- App roles can no longer run the built-in functions that execute SQL given as text: the `*_to_xml` family (`query_to_xml`, `table_to_xml`, `cursor_to_xml`, `schema_to_xml`, `database_to_xml` and their `xmlschema` forms), `ts_stat` and `ts_rewrite`.
 
 ### Workspaces
 - **Worktrees, Land and K2's own git status and diff in a folder you haven't trusted no longer run programs named in that repository's settings; trust the folder first.** New worktree (the Changes tab, `k2 sidecar new --worktree`, delegating a work item) and Land answer `git_config_runs_programs` and put the folder's trust card in front of you, before anything is made. K2's status and diffs (`k2 compute run --dirty`, the Land sheet, retire, the AI-commit context) now read the repository without running git. Your own global git settings, such as Git LFS, keep working, and a trusted folder or one K2 made works as before.

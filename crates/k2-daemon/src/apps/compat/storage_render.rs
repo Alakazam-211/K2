@@ -612,7 +612,7 @@ pub fn probe(src: &[u8]) -> Option<(ImageFormat, (u32, u32))> {
 }
 
 /// Render `src` (the object's bytes) with `t`. Blocking: call it from
-/// `spawn_blocking`, holding a [`permit`].
+/// `spawn_blocking`, holding a render slot ([`in_slot`]).
 pub fn render(src: &[u8], t: &Transform) -> SResult<Rendered> {
     t.check_supported()?;
     if src.len() as u64 > MAX_SRC_BYTES {
@@ -679,8 +679,8 @@ fn slots() -> &'static tokio::sync::Semaphore {
 
 /// A render slot, or storage-api's "Too many requests" after
 /// [`PERMIT_WAIT`].
-pub async fn permit() -> SResult<tokio::sync::SemaphorePermit<'static>> {
-    match tokio::time::timeout(PERMIT_WAIT, slots().acquire()).await {
+async fn permit_of(slots: &'static tokio::sync::Semaphore) -> SResult<tokio::sync::SemaphorePermit<'static>> {
+    match tokio::time::timeout(PERMIT_WAIT, slots.acquire()).await {
         Ok(Ok(p)) => Ok(p),
         Ok(Err(_)) => Err(processing(500, "Internal error")),
         Err(_) => Err(processing(429, "Too many requests")),
@@ -695,7 +695,15 @@ pub async fn in_slot<F>(wait: Duration, work: F) -> SResult<Rendered>
 where
     F: FnOnce() -> SResult<Rendered> + Send + 'static,
 {
-    let slot = permit().await?;
+    in_slot_of(slots(), wait, work).await
+}
+
+/// [`in_slot`] with its slots named (tests count them).
+pub(crate) async fn in_slot_of<F>(slots: &'static tokio::sync::Semaphore, wait: Duration, work: F) -> SResult<Rendered>
+where
+    F: FnOnce() -> SResult<Rendered> + Send + 'static,
+{
+    let slot = permit_of(slots).await?;
     let job = tokio::task::spawn_blocking(move || {
         let _slot = slot;
         work()

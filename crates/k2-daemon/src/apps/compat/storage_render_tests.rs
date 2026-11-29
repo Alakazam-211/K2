@@ -356,6 +356,29 @@ async fn a_render_past_its_time_is_refused() {
     go.send(()).expect("the render ends");
 }
 
+/// A render past its time keeps its slot until the work itself ends, so
+/// any number of timeouts never means more renders running than slots: 2
+/// slots, 1 free while the timed-out render still runs, 2 once it ends.
+#[tokio::test]
+async fn a_timed_out_render_keeps_its_slot_until_the_work_ends() {
+    let slots: &'static tokio::sync::Semaphore = Box::leak(Box::new(tokio::sync::Semaphore::new(2)));
+    let (go, wait) = std::sync::mpsc::channel::<()>();
+    let e = in_slot_of(slots, Duration::from_millis(50), move || {
+        let _ = wait.recv();
+        Err(processing(400, "never seen"))
+    })
+    .await
+    .expect_err("past its time");
+    assert_eq!(e.http_status(), 504);
+    assert_eq!(slots.available_permits(), 1, "the timed-out render still holds its slot");
+    go.send(()).expect("the render ends");
+    let until = std::time::Instant::now() + Duration::from_secs(10);
+    while slots.available_permits() != 2 {
+        assert!(std::time::Instant::now() < until, "the slot never came back after the work ended");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
 #[tokio::test]
 async fn a_render_in_time_is_answered() {
     let src = encode(&quadrants(8, 8), ImageFormat::Png);

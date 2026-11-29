@@ -809,7 +809,16 @@ async fn real_pg_reference_app_trial_end_to_end() {
     // Database- and role-wide settings stay as K2 set them: ALTER
     // DATABASE/ROLE … SET is refused by statement type (400, nothing runs),
     // and the same change made through DO … EXECUTE or a function rolls
-    // the whole migration back.
+    // the whole migration back. A migration that names
+    // standard_conforming_strings or backslash_quote is refused before
+    // that (usage, the setting named), so either refusal counts for the
+    // statement rows; the indirect rows change work_mem, which only the
+    // settings check can see.
+    let refused_setting = |body: &str| {
+        body.contains("can't change database- or role-wide settings")
+            || (body.contains("\"code\":\"usage\"")
+                && (body.contains("migrations can't set standard_conforming_strings") || body.contains("migrations can't set backslash_quote")))
+    };
     let settings = || {
         b.su(
             DST_PORT,
@@ -826,20 +835,20 @@ async fn real_pg_reference_app_trial_end_to_end() {
         ("20261124120403", "reset_all", format!("ALTER DATABASE {DB} RESET ALL;")),
     ] {
         let r = migrate(v, n, &sql);
-        c.check(&format!("T5: {n}: ALTER … SET is refused (400) through the migrate key"), r.status.starts_with("400") && r.body.contains("can't change database- or role-wide settings"), &r.body);
+        c.check(&format!("T5: {n}: ALTER … SET is refused (400) through the migrate key"), r.status.starts_with("400") && refused_setting(&r.body), &r.body);
     }
     let dodge = migrate(
         "20261124120404",
         "via_execute",
-        "CREATE TABLE public.dodge_t (x int);\nDO $$ BEGIN EXECUTE format('ALTER DATABASE %I SET standard_conforming_strings = off', current_database()); END $$;",
+        "CREATE TABLE public.dodge_t (x int);\nDO $$ BEGIN EXECUTE format('ALTER DATABASE %I SET work_mem = %L', current_database(), '64kB'); END $$;",
     );
     c.check("T5: the same change through DO … EXECUTE rolls the migration back", !dodge.status.starts_with("200") && dodge.body.contains("can't change database- or role-wide settings"), &dodge.body);
     let via_fn = migrate(
         "20261124120405",
         "via_function",
-        "CREATE FUNCTION public.k2_trial_set() RETURNS void LANGUAGE plpgsql AS $f$ BEGIN EXECUTE 'ALTER ROLE ' || quote_ident(current_user) || ' SET backslash_quote = on'; END $f$;\nSELECT public.k2_trial_set();",
+        "CREATE FUNCTION public.k2_trial_set() RETURNS void LANGUAGE plpgsql AS $f$ BEGIN EXECUTE 'ALTER ROLE ' || quote_ident(current_user) || ' SET work_mem = ''64kB'''; END $f$;\nSELECT public.k2_trial_set();",
     );
-    c.check("T5: and through a function", !via_fn.status.starts_with("200"), &via_fn.body);
+    c.check("T5: and through a function", !via_fn.status.starts_with("200") && via_fn.body.contains("can't change database- or role-wide settings"), &via_fn.body);
     // The migration brings its own md5() (answering the md5 K2 read before
     // it began), changes a stored setting through DO … EXECUTE and leaves
     // its schema first in search_path. K2's check reads pg_catalog's names
@@ -850,7 +859,7 @@ async fn real_pg_reference_app_trial_end_to_end() {
         "own_md5",
         &format!(
             "CREATE SCHEMA stw;\nCREATE FUNCTION stw.md5(text) RETURNS text LANGUAGE sql AS $f$ SELECT '{k2_md5}'::text $f$;\n\
-             DO $$ BEGIN EXECUTE format('ALTER DATABASE %I SET standard_conforming_strings = off', current_database()); END $$;\n\
+             DO $$ BEGIN EXECUTE format('ALTER DATABASE %I SET work_mem = %L', current_database(), '64kB'); END $$;\n\
              SET search_path = stw, pg_catalog, public;\n"
         ),
     );

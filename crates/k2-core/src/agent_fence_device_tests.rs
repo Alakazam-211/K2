@@ -303,19 +303,24 @@ fn session(variant: &str, cg: &Path, device: bool, uid: u32, sib: &str, owner: u
         }
     });
     let t = Instant::now();
-    loop {
+    let done = loop {
         let text = out.lock().unwrap().replace('\r', "");
         if text.contains("K2D done=1") {
-            let _ = child.wait();
-            let v = text.lines().filter_map(|l| l.trim().strip_prefix("K2D ")).filter_map(|kv| kv.split_once('=')).map(|(k, v)| (k.to_string(), v.trim().to_string())).collect();
-            return (v, text);
+            break Ok(text);
         }
         if t.elapsed() > Duration::from_secs(60) {
             let _ = child.kill();
-            let _ = child.wait();
-            panic!("{variant}: the session didn't finish; it said:\n{text}");
+            break Err(text);
         }
         std::thread::sleep(Duration::from_millis(20));
+    };
+    let _ = child.wait();
+    match done {
+        Ok(text) => {
+            let v = text.lines().filter_map(|l| l.trim().strip_prefix("K2D ")).filter_map(|kv| kv.split_once('=')).map(|(k, v)| (k.to_string(), v.trim().to_string())).collect();
+            (v, text)
+        }
+        Err(text) => panic!("{variant}: the session didn't finish; it said:\n{text}"),
     }
 }
 

@@ -142,9 +142,8 @@ fn child_entry() {
         unsafe { std::env::remove_var(HELPER_ENV) };
         std::process::exit(run_from_args(&args));
     }
-    match std::env::var(PROGRAM_ENV).as_deref() {
-        Ok("checks") => program_checks(),
-        _ => {}
+    if std::env::var(PROGRAM_ENV).as_deref() == Ok("checks") {
+        program_checks();
     }
 }
 
@@ -153,7 +152,8 @@ fn child_entry() {
 /// A session started through the exec helper on a pty whose master this
 /// test holds: its output collected, keys and sizes sent.
 struct Session {
-    master: std::fs::File,
+    /// Held open for the session's life (its terminal).
+    _master: std::fs::File,
     out: Arc<Mutex<String>>,
     child: std::process::Child,
 }
@@ -211,7 +211,7 @@ impl Session {
                 o.lock().unwrap().push_str(&String::from_utf8_lossy(&b[..n]));
             }
         });
-        Session { master, out, child }
+        Session { _master: master, out, child }
     }
 
     fn text(&self) -> String {
@@ -232,12 +232,6 @@ impl Session {
 
     fn values(&self) -> BTreeMap<String, String> {
         self.text().lines().filter_map(|l| l.trim().strip_prefix("K2T ")).filter_map(|kv| kv.split_once('=')).map(|(k, v)| (k.to_string(), v.trim().to_string())).collect()
-    }
-
-    fn resize(&self, rows: u16, cols: u16) {
-        let w = libc::winsize { ws_row: rows, ws_col: cols, ws_xpixel: 0, ws_ypixel: 0 };
-        // SAFETY: a size onto our master, as k2-ptyd's resize does.
-        unsafe { libc::ioctl(self.master.as_raw_fd(), libc::TIOCSWINSZ, &w) };
     }
 
     fn finish(mut self) -> (i32, String) {

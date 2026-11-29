@@ -502,7 +502,7 @@ fn real_pg_compat_identity_and_policy_drill() {
     // written, and nothing else runs.
     srv.su("postgres", &format!("ALTER DATABASE \"{db}\" SET standard_conforming_strings = off;"));
     let tricky = "t\\'); CREATE TABLE public.extra_table (x int); --";
-    k2_core::skin::compat::set_metadata(&alice.id, None, Some(&json!({"note": tricky}))).expect("metadata");
+    k2_core::skin::compat::set_metadata(&service_id, &alice.id, None, Some(&json!({"note": tricky}))).expect("metadata");
     let w = crate::sql::routes::with_test_ops(srv, || super::users_sync::sync_database(&db));
     let got = srv.su(&db, &format!("SELECT raw_user_meta_data ->> 'note' FROM auth.users WHERE id = '{}'; SELECT to_regclass('public.extra_table') IS NULL;", alice.id));
     check("standard strings off: compat writes a quote-breaking value as written", w.is_ok() && got == vec![tricky.to_string(), "t".to_string()], format!("{w:?} {got:?}"), &mut fails);

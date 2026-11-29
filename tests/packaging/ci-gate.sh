@@ -243,6 +243,8 @@ grep -q -- "--mem 24G" "$tmp/c-ok" && ! grep -q -- "--supersede" "$tmp/c-ok" \
 [ ! -e "$tmp/state-ok/inflight/$SHA.tsv" ] && pass "a finished run leaves nothing in flight" || fail "inflight left" "$(ls "$tmp/state-ok/inflight")"
 [ "$(grep "checks.sh rust-" "$tmp/c-ok" | grep -c -- "--needs [^ ]*cargo-nextest")" = 2 ] \
     && pass "rust parts ask the node for cargo-nextest" || fail "nextest need" "$(cat "$tmp/c-ok")"
+grep -q -- "--needs [^ ]*,node@22,[^ ]* .*checks.sh rust-test" "$tmp/c-ok" \
+    && pass "rust-test asks the node for node 22 (some Rust tests run it)" || fail "node need" "$(grep rust-test "$tmp/c-ok")"
 [ "$(grep -c '"state": "pending"' "$tmp/o-ok")" -ge 4 ] && pass "pending posted before the results" || fail "pending" "$(cat "$tmp/o-ok")"
 python3 -c 'import json,sys; v=json.load(open(sys.argv[1])); assert v["ok"] and len(v["parts"])==4, v' "$tmp/state-ok/runs/$SHA.json" \
     && pass "run record written" || fail "record" "$(cat "$tmp/state-ok/runs/$SHA.json")"

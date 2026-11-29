@@ -130,9 +130,10 @@ submit() {
     # A part K2 places itself never lands on arch-box (Arch: no apt sys:).
     while IFS= read -r t; do [ -n "$t" ] && avoid_args+=("$t"); done < <(K2_BIN="$K2" k2_compute_avoid_args)
     # cargo-nextest: rust-test runs nextest (.config/nextest.toml, profile ci).
+    # node@22: some Rust tests run node (the App templates need 22+).
     # libssl-dev as checks.yml's apt line; libasound2-dev for the native-voice
     # crates (kessel-audio, cpal/ALSA) a workspace build reaches.
-    local rust_needs="${K2_CI_RUST_NEEDS:-$rust,cargo-nextest,cmake@3,sys:pkg-config,sys:zlib1g-dev,sys:libssl-dev,sys:libasound2-dev}"
+    local rust_needs="${K2_CI_RUST_NEEDS:-$rust,cargo-nextest,cmake@3,node@22,sys:pkg-config,sys:zlib1g-dev,sys:libssl-dev,sys:libasound2-dev}"
     local web_needs="${K2_CI_WEB_NEEDS:-bun@1.2,node@22,python@3.12}"
     local audit_needs="${K2_CI_AUDIT_NEEDS:-$rust,python@3.12,sys:pkg-config}"
     local -a parts

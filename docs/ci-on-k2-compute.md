@@ -74,8 +74,8 @@ push to main / integ/*
   `audit` (`cargo audit` and osv-scanner over `Cargo.lock` and `bun.lock`,
   pinned tools, a canary that proves the scanners still catch a known
   advisory). Rust parts ask the node for `cargo-nextest`, `cmake@3`,
-  `pkg-config`, `zlib1g-dev`, `libssl-dev` and `libasound2-dev` (the
-  native-voice crates link ALSA).
+  `node@22` (some Rust tests run node), `pkg-config`, `zlib1g-dev`,
+  `libssl-dev` and `libasound2-dev` (the native-voice crates link ALSA).
 - **Allowed advisories:** each one is listed in `osv-scanner.toml` with a
   reason and a review-by date at most 90 days out, and by ID in
   `.cargo/audit.toml`; `scripts/ci/audit-ignores.py` fails the part on an

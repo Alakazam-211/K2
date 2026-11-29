@@ -4009,8 +4009,9 @@ fn dump_exec(ops: &dyn SystemOps, r: &DumpRunner, sql: &str) -> Result<String, O
         ),
         DumpRunner::Guest(g) => {
             let mut args = guest_psql_args(g, true);
-            args.push("-c".into());
-            args.push(sql.to_string());
+            let raw = sql.trim().trim_end_matches(';');
+            let text_sql = format!("WITH k2s(k2r) AS ({raw}) SELECT k2r::text FROM k2s");
+            super::query::definer_wrap(&mut args, raw, &text_sql, "", if g.claims.is_some() { "authenticated" } else { &g.login }, &[]);
             run_guest_psql(ops, g, &args).map(|s| s.trim().to_string())
         }
     };
@@ -4325,25 +4326,12 @@ pub(crate) fn exec_guest_query(
     stmt: &super::query::GuestStmt,
     params: &[serde_json::Value],
 ) -> Result<serde_json::Value, OpsError> {
-    let quoted = if params.is_empty() {
-        None
-    } else {
-        Some(super::query::quote_guest_params(params)?)
-    };
+    let quoted: Vec<String> = params.iter().map(super::query::quote_guest_param).collect::<Result<_, _>>()?;
     let g = guest_conn(ops, secrets, project_id, actor)?;
     let exec_sql = super::query::guest_exec_sql(stmt);
-    // `-A` without `-t`: INSERT/UPDATE/DELETE command tags stay on stdout.
-    // Row JSON lines still start with `{`.
-    let mut args = guest_psql_args(&g, false);
-    if let Some(list) = quoted {
-        args.push("-c".into());
-        args.push(format!("PREPARE k2_guest_query AS {exec_sql}"));
-        args.push("-c".into());
-        args.push(format!("EXECUTE k2_guest_query({list})"));
-    } else {
-        args.push("-c".into());
-        args.push(exec_sql);
-    }
+    // Rows only (-q -tA): the wrapper answers rows, or one command tag row.
+    let mut args = guest_psql_args(&g, true);
+    super::query::definer_wrap(&mut args, &exec_sql, &exec_sql, stmt.tag, if g.claims.is_some() { "authenticated" } else { &g.login }, &quoted);
     let text = run_guest_psql(ops, &g, &args)?;
     if stmt.returns_rows {
         super::query::guest_rows_json(&text)

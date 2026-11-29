@@ -697,7 +697,14 @@ impl FakePg {
             self.prepared = up.find(" AS ").map(|i| t[i + 4..].to_string());
             return Ok(tag("PREPARE"));
         }
-        let stmt = if up.starts_with("EXECUTE ") {
+        // The App-session lane's definer wrapper: made after the PREPARE,
+        // and its call runs the prepared statement (a write's command tag is
+        // one of its rows, so it shows even with -q).
+        if up.starts_with("DO $K2GUEST$") {
+            return Ok(tag("DO"));
+        }
+        let wrapper = up.starts_with("SELECT * FROM PG_TEMP.K2_GUEST(");
+        let stmt = if up.starts_with("EXECUTE ") || wrapper {
             self.prepared.clone().unwrap_or_default()
         } else {
             t.to_string()
@@ -720,7 +727,7 @@ impl FakePg {
         if returning && !out.is_empty() {
             parts.push(out);
         }
-        if !quiet {
+        if !quiet || (wrapper && !returning) {
             parts.push(if kind == "INSERT" {
                 format!("INSERT 0 {n}")
             } else {

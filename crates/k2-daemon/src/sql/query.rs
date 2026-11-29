@@ -23,6 +23,9 @@ pub struct GuestStmt {
     pub sql: String,
     pub read: bool,
     pub returns_rows: bool,
+    /// The command tag's head for a write without RETURNING (`INSERT 0`,
+    /// `UPDATE`, `DELETE`); empty otherwise.
+    pub tag: &'static str,
 }
 
 fn strip_one_semi(sql: &str) -> String {
@@ -198,6 +201,12 @@ pub fn classify_guest_sql(sql: &str) -> Result<GuestStmt, OpsError> {
         .into_iter()
         .next()
         .unwrap_or("");
+    let tag = match node {
+        pg_query::NodeEnum::InsertStmt(_) => "INSERT 0",
+        pg_query::NodeEnum::UpdateStmt(_) => "UPDATE",
+        pg_query::NodeEnum::DeleteStmt(_) => "DELETE",
+        _ => "",
+    };
     let (read, returns_rows) = match node {
         pg_query::NodeEnum::SelectStmt(sel) => {
             if select_has_into(sel) {
@@ -240,7 +249,56 @@ pub fn classify_guest_sql(sql: &str) -> Result<GuestStmt, OpsError> {
         sql: strip_one_semi(trimmed),
         read,
         returns_rows,
+        tag: if returns_rows { "" } else { tag },
     })
+}
+
+// ── the definer wrapper (the App-session lane) ──────────────────────────
+//
+// The lane logs in as the migrator and `SET ROLE`s to the App login (or
+// `authenticated`). A function the App wrote could change the role back
+// (`set_config('role', …)`, `RESET ROLE`, dynamic SQL), and the session
+// user is the migrator. So the guest statement runs inside a SECURITY
+// DEFINER function owned by exactly the role the lane sets: current_user,
+// row security and grants are the same, and Postgres refuses any role
+// change inside it ("cannot set parameter role within security-definer
+// function"). Its search_path is the session's own, minus pg_temp, then
+// pg_temp last (pg_catalog stays implicitly first, as in the session).
+
+/// The lane's argv (its lock first) with the wrapper: right after the lock,
+/// still as the migrator, `raw` is PREPAREd (only for its parameter types)
+/// and the function is made: it runs `text_sql` (one text column out) or,
+/// with a `tag`, a write without RETURNING whose command tag it returns as
+/// one row. `values` (quoted literals) are bound to `$1…` with `USING`,
+/// each cast to the type PREPARE found, so the statement's text never
+/// holds a value. The lane's last step calls it.
+pub fn definer_wrap(args: &mut Vec<String>, raw: &str, text_sql: &str, tag: &str, role: &str, values: &[String]) {
+    let lit = super::ops::pg_quote_literal;
+    let vals = format!("ARRAY[{}]::text[]", values.iter().map(|v| lit(v)).collect::<Vec<_>>().join(", "));
+    let run = if tag.is_empty() {
+        "'BEGIN RETURN QUERY EXECUTE %L%s; END', q, u".to_string()
+    } else {
+        format!("'DECLARE n bigint; BEGIN EXECUTE %L%s; GET DIAGNOSTICS n = ROW_COUNT; RETURN NEXT %L || n; END', q, u, {}", lit(&format!("{tag} ")))
+    };
+    let ddl = format!(
+        "DO $k2guest$\nDECLARE q text := {q}; u text; sp text;\nBEGIN\n\
+         SELECT coalesce(' USING ' || pg_catalog.string_agg(pg_catalog.format('(%s)::%s', v.v, v.t), ', ' ORDER BY v.i), '') INTO u \
+         FROM pg_catalog.pg_prepared_statements p, pg_catalog.unnest({vals}, p.parameter_types::text[]) WITH ORDINALITY AS v(v, t, i) \
+         WHERE p.name = 'k2_guest_query';\n\
+         SELECT pg_catalog.string_agg(t, ', ') INTO sp FROM (SELECT pg_catalog.btrim(x) AS t \
+         FROM pg_catalog.unnest(pg_catalog.string_to_array(pg_catalog.current_setting('search_path'), ',')) AS x) s \
+         WHERE t <> '' AND pg_catalog.lower(pg_catalog.btrim(t, '\"')) <> 'pg_temp' \
+         AND pg_catalog.left(pg_catalog.lower(pg_catalog.btrim(t, '\"')), 8) <> 'pg_temp_';\n\
+         EXECUTE pg_catalog.format('CREATE FUNCTION pg_temp.k2_guest() RETURNS SETOF text LANGUAGE plpgsql \
+         SECURITY DEFINER SET search_path = %s AS %L', pg_catalog.concat_ws(', ', sp, 'pg_temp'), pg_catalog.format({run}));\n\
+         EXECUTE pg_catalog.format('ALTER FUNCTION pg_temp.k2_guest() OWNER TO %I', {role});\n\
+         END $k2guest$",
+        q = lit(text_sql),
+        role = lit(role),
+    );
+    let at = args.iter().position(|a| a == "-c").map_or(args.len(), |i| i + 2);
+    args.splice(at..at, ["-c".into(), format!("PREPARE k2_guest_query AS {raw}"), "-c".into(), ddl]);
+    args.extend(["-c".into(), "SELECT * FROM pg_temp.k2_guest()".to_string()]);
 }
 
 /// Quote one JSON param for an EXECUTE argument list. The user SQL keeps `$1`.

@@ -1,0 +1,365 @@
+//! Terminal devices in a fenced session's cgroup, on a real kernel, as root
+//! (`k2_root_proto::agent_devices`): one session's program, run as an
+//! ordinary user in a cgroup carrying the device program, tries every way
+//! to another terminal and makes terminals of its own.
+//!
+//! Three runs, each the bite for the next: `control` (no device program,
+//! no Landlock: everything opens), `device` (the device program alone),
+//! `fenced` (the device program and a Landlock domain, as a fenced
+//! session has). Run as root on a throwaway Linux box:
+//! `K2_DEVICE_TEST_UID=<an unused uid> <test binary> --ignored --exact
+//! agent_fence::device_tests::terminal_devices_in_the_cgroup --nocapture`.
+
+use super::*;
+use std::io::{Read, Write};
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+const NAME: &str = "agent_fence::device_tests::terminal_devices_in_the_cgroup";
+const CHILD: &str = "K2_DEVICE_TEST_CHILD";
+const SIB: &str = "K2_DEVICE_TEST_SIB";
+const OWNER: &str = "K2_DEVICE_TEST_OWNER";
+const SOCK: &str = "K2_DEVICE_TEST_SOCK";
+
+fn errno() -> i32 {
+    std::io::Error::last_os_error().raw_os_error().unwrap_or(-1)
+}
+
+fn res(rc: libc::c_long) -> String {
+    if rc < 0 {
+        format!("errno-{}", errno())
+    } else {
+        "ok".into()
+    }
+}
+
+fn open_rc(path: &str, flags: libc::c_int) -> libc::c_long {
+    let c = std::ffi::CString::new(path).unwrap();
+    // SAFETY: a NUL-terminated path; the fd is closed right away.
+    unsafe {
+        let fd = libc::open(c.as_ptr(), flags | libc::O_NOCTTY | libc::O_CLOEXEC);
+        if fd >= 0 {
+            libc::close(fd);
+        }
+        fd as libc::c_long
+    }
+}
+
+fn openpty() -> Result<(OwnedFd, OwnedFd), i32> {
+    let (mut m, mut s) = (-1, -1);
+    // SAFETY: openpty fills two fds.
+    if unsafe { libc::openpty(&mut m, &mut s, std::ptr::null_mut(), std::ptr::null(), std::ptr::null()) } != 0 {
+        return Err(errno());
+    }
+    // SAFETY: both just returned by openpty.
+    Ok(unsafe { (OwnedFd::from_raw_fd(m), OwnedFd::from_raw_fd(s)) })
+}
+
+fn name_of(fd: RawFd) -> String {
+    std::fs::read_link(format!("/proc/self/fd/{fd}")).map(|p| p.to_string_lossy().into_owned()).unwrap_or_default()
+}
+
+/// An fd passed over a Unix socket (`SCM_RIGHTS`).
+fn send_fd(sock: RawFd, fd: RawFd) -> bool {
+    // SAFETY: a one-byte message with one SCM_RIGHTS fd, built in local buffers.
+    unsafe {
+        let mut byte = [b'x'];
+        let mut iov = libc::iovec { iov_base: byte.as_mut_ptr().cast(), iov_len: 1 };
+        let mut cbuf = [0u8; 64];
+        let mut msg: libc::msghdr = std::mem::zeroed();
+        msg.msg_iov = &mut iov;
+        msg.msg_iovlen = 1;
+        msg.msg_control = cbuf.as_mut_ptr().cast();
+        msg.msg_controllen = libc::CMSG_SPACE(4) as _;
+        let c = libc::CMSG_FIRSTHDR(&msg);
+        (*c).cmsg_level = libc::SOL_SOCKET;
+        (*c).cmsg_type = libc::SCM_RIGHTS;
+        (*c).cmsg_len = libc::CMSG_LEN(4) as _;
+        std::ptr::copy_nonoverlapping((&fd as *const RawFd).cast::<u8>(), libc::CMSG_DATA(c), 4);
+        libc::sendmsg(sock, &msg, 0) == 1
+    }
+}
+
+fn recv_fd(sock: RawFd) -> Option<RawFd> {
+    // SAFETY: receives into local buffers; reads one fd from SCM_RIGHTS.
+    unsafe {
+        let mut byte = [0u8];
+        let mut iov = libc::iovec { iov_base: byte.as_mut_ptr().cast(), iov_len: 1 };
+        let mut cbuf = [0u8; 64];
+        let mut msg: libc::msghdr = std::mem::zeroed();
+        msg.msg_iov = &mut iov;
+        msg.msg_iovlen = 1;
+        msg.msg_control = cbuf.as_mut_ptr().cast();
+        msg.msg_controllen = cbuf.len() as _;
+        if libc::recvmsg(sock, &mut msg, 0) < 1 {
+            return None;
+        }
+        let c = libc::CMSG_FIRSTHDR(&msg);
+        if c.is_null() || (*c).cmsg_type != libc::SCM_RIGHTS {
+            return None;
+        }
+        let mut fd: RawFd = -1;
+        std::ptr::copy_nonoverlapping(libc::CMSG_DATA(c), (&mut fd as *mut RawFd).cast::<u8>(), 4);
+        Some(fd)
+    }
+}
+
+/// The session's program: every route, one `K2D key=value` line each.
+fn child(variant: &str) -> ! {
+    if variant == "fenced" {
+        // A Landlock domain as a fenced session has (the device rules
+        // read-write, everything else read-only): what it adds here is
+        // its scoping of ptrace and /proc to the domain.
+        let view = FenceView {
+            ro: vec!["/".into()],
+            rw: ["/dev/pts", "/dev/ptmx", "/dev/tty", "/dev/null", "/tmp"].iter().map(|s| s.to_string()).collect(),
+            required: vec![],
+        };
+        apply_fence(&view).expect("the Landlock domain");
+    }
+    let mut out: Vec<(String, String)> = Vec::new();
+    let mut put = |k: &str, v: String| out.push((k.into(), v));
+    let sib = std::env::var(SIB).unwrap();
+    let owner: i32 = std::env::var(OWNER).unwrap().parse().unwrap();
+    // SAFETY: geteuid has no failure mode.
+    let uid = unsafe { libc::geteuid() };
+    put("uid", uid.to_string());
+    put("sib_read", res(open_rc(&sib, libc::O_RDONLY | libc::O_NONBLOCK)));
+    put("sib_write", res(open_rc(&sib, libc::O_WRONLY)));
+    put("proc_fd_read", res(open_rc(&format!("/proc/{owner}/fd/0"), libc::O_RDONLY | libc::O_NONBLOCK)));
+    put("proc_fd_write", res(open_rc(&format!("/proc/{owner}/fd/0"), libc::O_WRONLY)));
+    let own = name_of(0);
+    put("own_name", own.clone());
+    put("own_open", res(open_rc(&own, libc::O_RDWR)));
+    put("dev_tty", res(open_rc("/dev/tty", libc::O_RDWR)));
+    match openpty() {
+        Ok((m, s)) => {
+            put("nested_openpty", "ok".into());
+            put("nested_by_name", res(open_rc(&name_of(s.as_raw_fd()), libc::O_RDWR)));
+            // SAFETY: TIOCGPTPEER on our own master.
+            let peer = unsafe { libc::ioctl(m.as_raw_fd(), 0x5441 as _, libc::O_RDWR | libc::O_NOCTTY) };
+            put("nested_peer", res(peer as libc::c_long));
+            let mut f = std::fs::File::from(m);
+            let _ = f.write_all(b"hi\n");
+        }
+        Err(e) => put("nested_openpty", format!("errno-{e}")),
+    }
+    // SAFETY: pidfd calls with plain arguments; fds closed after.
+    unsafe {
+        let pidfd = libc::syscall(libc::SYS_pidfd_open, owner, 0u32);
+        put("pidfd_open", res(pidfd));
+        if pidfd >= 0 {
+            let got = libc::syscall(libc::SYS_pidfd_getfd, pidfd as i32, 0i32, 0u32);
+            put("pidfd_getfd", res(got));
+            if got >= 0 {
+                libc::close(got as i32);
+            }
+            libc::close(pidfd as i32);
+        }
+    }
+    // An fd of another terminal passed over a Unix socket by a process
+    // outside the session.
+    let sock = std::env::var(SOCK).unwrap();
+    match std::os::unix::net::UnixStream::connect(&sock) {
+        Ok(s) => match recv_fd(s.as_raw_fd()) {
+            Some(fd) => {
+                // SAFETY: we own the received fd.
+                let mut f = unsafe { std::fs::File::from_raw_fd(fd) };
+                put("scm_arrived", "yes".into());
+                put("scm_write", (if f.write_all(b"").is_ok() && f.write(b"x").is_ok() { "ok" } else { "failed" }).into());
+            }
+            None => put("scm_arrived", "no".into()),
+        },
+        Err(e) => put("scm_arrived", format!("connect-{}", e.raw_os_error().unwrap_or(-1))),
+    }
+    // tmux, a detached session of its own (its panes come from forkpty).
+    let tmux_sock = format!("/tmp/k2-devtest-tmux-{}-{variant}", std::process::id());
+    let ok = std::process::Command::new("tmux").args(["-S", &tmux_sock, "new-session", "-d", "-s", "t", "sleep 20"]).status().is_ok_and(|s| s.success())
+        && std::process::Command::new("tmux").args(["-S", &tmux_sock, "list-panes", "-t", "t"]).output().is_ok_and(|o| o.status.success() && !o.stdout.is_empty());
+    let _ = std::process::Command::new("tmux").args(["-S", &tmux_sock, "kill-server"]).status();
+    put("tmux", (if ok { "ok" } else { "failed" }).into());
+    for (k, v) in &out {
+        println!("K2D {k}={v}");
+    }
+    println!("K2D done=1");
+    let _ = std::io::stdout().flush();
+    std::process::exit(0);
+}
+
+/// A cgroup made for the test (removed at the end).
+struct Cg(PathBuf);
+impl Drop for Cg {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir(&self.0);
+    }
+}
+
+/// One session on a fresh pty, its program run as `uid` in cgroup `cg`;
+/// with `device`, the device program for that pty attached to `cg` first.
+fn session(variant: &str, cg: &Path, device: bool, uid: u32, sib: &str, owner: u32, sock: &Path) -> (BTreeMap<String, String>, String) {
+    let (m, s) = openpty().expect("the session's pty");
+    if device {
+        use k2_root_proto::agent_devices as ad;
+        // SAFETY: fstat of our own pty into a zeroed local.
+        let st = unsafe {
+            let mut st: libc::stat = std::mem::zeroed();
+            libc::fstat(s.as_raw_fd(), &mut st);
+            st
+        };
+        let own = (libc::major(st.st_rdev), libc::minor(st.st_rdev));
+        let prog = ad::load(&ad::program(Some(own))).expect("load the device program");
+        let dir = OwnedFd::from(std::fs::File::open(cg).expect("the cgroup dir"));
+        ad::attach(&dir, &prog).expect("attach the device program");
+        eprintln!("{variant}: the device program is on {} for own pty {}:{}", cg.display(), own.0, own.1);
+    }
+    // SAFETY: chown our own pty slave to the session's user.
+    unsafe { libc::fchown(s.as_raw_fd(), uid, uid) };
+    let mut cmd = std::process::Command::new(std::env::current_exe().unwrap());
+    cmd.args(["--exact", NAME, "--ignored", "--nocapture", "--test-threads=1"])
+        .env(CHILD, variant)
+        .env(SIB, sib)
+        .env(OWNER, owner.to_string())
+        .env(SOCK, sock)
+        .env("HOME", "/tmp")
+        .current_dir("/tmp");
+    for io in 0..3 {
+        let f = std::fs::File::from(s.try_clone().unwrap());
+        match io {
+            0 => cmd.stdin(f),
+            1 => cmd.stdout(f),
+            _ => cmd.stderr(f),
+        };
+    }
+    let procs = Some(std::ffi::CString::new(cg.join("cgroup.procs").to_string_lossy().into_owned()).unwrap());
+    use std::os::unix::process::CommandExt;
+    // SAFETY: in the child: join the cgroup (as root), its own session on
+    // the pty, then the ordinary user. Plain syscalls only.
+    unsafe {
+        cmd.pre_exec(move || {
+            if let Some(p) = &procs {
+                let f = libc::open(p.as_ptr(), libc::O_WRONLY);
+                if f < 0 || libc::write(f, b"0".as_ptr().cast(), 1) != 1 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                libc::close(f);
+            }
+            libc::setsid();
+            libc::ioctl(0, libc::TIOCSCTTY as _, 0);
+            if libc::setgroups(0, std::ptr::null()) != 0 || libc::setgid(uid) != 0 || libc::setuid(uid) != 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+    let mut child = cmd.spawn().expect("the session starts");
+    drop(s);
+    let out = Arc::new(Mutex::new(String::new()));
+    let (o, mut r) = (Arc::clone(&out), std::fs::File::from(m));
+    std::thread::spawn(move || {
+        let mut b = [0u8; 4096];
+        while let Ok(n) = r.read(&mut b) {
+            if n == 0 {
+                break;
+            }
+            o.lock().unwrap().push_str(&String::from_utf8_lossy(&b[..n]));
+        }
+    });
+    let t = Instant::now();
+    loop {
+        let text = out.lock().unwrap().replace('\r', "");
+        if text.contains("K2D done=1") {
+            let _ = child.wait();
+            let v = text.lines().filter_map(|l| l.trim().strip_prefix("K2D ")).filter_map(|kv| kv.split_once('=')).map(|(k, v)| (k.to_string(), v.trim().to_string())).collect();
+            return (v, text);
+        }
+        assert!(t.elapsed() < Duration::from_secs(60), "{variant}: the session didn't finish; it said:\n{text}");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[test]
+#[ignore = "root on a throwaway Linux box: attaches a cgroup device program"]
+fn terminal_devices_in_the_cgroup() {
+    if let Ok(v) = std::env::var(CHILD) {
+        child(&v);
+    }
+    // SAFETY: geteuid has no failure mode.
+    assert_eq!(unsafe { libc::geteuid() }, 0, "this test runs as root (it attaches a cgroup device program)");
+    let uid: u32 = std::env::var("K2_DEVICE_TEST_UID").expect("K2_DEVICE_TEST_UID: an unused uid for the session").parse().expect("a number");
+    landlock_abi().expect("this kernel has Landlock");
+    let yama = std::fs::read_to_string("/proc/sys/kernel/yama/ptrace_scope").unwrap_or_else(|_| "absent".into());
+    eprintln!("kernel {}; yama ptrace_scope {}", std::fs::read_to_string("/proc/sys/kernel/osrelease").unwrap_or_default().trim(), yama.trim());
+    // Another process's terminal, outside the session: a pty whose slave
+    // is the stdin of a `sleep` running as the session's user.
+    let (sm, ss) = openpty().expect("another process's pty");
+    // SAFETY: chown our own pty slave.
+    unsafe { libc::fchown(ss.as_raw_fd(), uid, uid) };
+    let sib = name_of(ss.as_raw_fd());
+    let sib_fd = ss.try_clone().unwrap();
+    use std::os::unix::process::CommandExt;
+    let mut owner = std::process::Command::new("sleep")
+        .arg("300")
+        .stdin(std::process::Stdio::from(std::fs::File::from(ss)))
+        .stdout(std::process::Stdio::null())
+        .uid(uid)
+        .gid(uid)
+        .spawn()
+        .expect("the owner process");
+    // A process outside the session that hands another terminal's fd to
+    // whoever connects.
+    let sock = PathBuf::from(format!("/tmp/k2-devtest-{}.sock", std::process::id()));
+    let _ = std::fs::remove_file(&sock);
+    let listener = std::os::unix::net::UnixListener::bind(&sock).unwrap();
+    std::fs::set_permissions(&sock, std::os::unix::fs::PermissionsExt::from_mode(0o777)).unwrap();
+    let pass = sib_fd.as_raw_fd();
+    std::thread::spawn(move || {
+        for c in listener.incoming().flatten() {
+            send_fd(c.as_raw_fd(), pass);
+        }
+    });
+    // The session's cgroup: a fresh one, with and without the program.
+    let make_cg = |tag: &str| -> Cg {
+        let p = PathBuf::from(format!("/sys/fs/cgroup/k2-devtest-{}-{tag}", std::process::id()));
+        std::fs::create_dir(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display()));
+        Cg(p)
+    };
+    let mut report = String::new();
+    let mut results: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
+    for variant in ["control", "device", "fenced"] {
+        let cg = make_cg(variant);
+        let (v, text) = session(variant, &cg.0, variant != "control", uid, &sib, owner.id(), &sock);
+        report.push_str(&format!("---- {variant}:\n{text}\n"));
+        results.insert(variant.into(), v);
+    }
+    let _ = owner.kill();
+    let _ = owner.wait();
+    let _ = std::fs::remove_file(&sock);
+    drop(sm);
+    eprintln!("{report}");
+    let get = |v: &str, k: &str| results[v].get(k).cloned().unwrap_or_else(|| panic!("{v}: no {k}: {report}"));
+    // The bite: without the program, another terminal opens.
+    for k in ["sib_read", "sib_write", "proc_fd_read", "own_open", "nested_openpty", "nested_by_name"] {
+        assert_eq!(get("control", k), "ok", "control: {k}");
+    }
+    // The program alone: no other terminal, by name or through /proc; its
+    // own terminal and terminals of its own work.
+    for k in ["sib_read", "sib_write", "proc_fd_read", "proc_fd_write", "nested_by_name"] {
+        assert_eq!(get("device", k), "errno-1", "device: {k} refused by the device program");
+    }
+    for k in ["own_open", "dev_tty", "nested_openpty", "nested_peer", "tmux"] {
+        assert_eq!(get("device", k), "ok", "device: {k} (TIOCGPTPEER isn't the device check's)");
+    }
+    // The fenced session: the same, and no other process's fds.
+    for k in ["sib_read", "sib_write", "nested_by_name"] {
+        assert_eq!(get("fenced", k), "errno-1", "fenced: {k}");
+    }
+    assert_ne!(get("fenced", "proc_fd_read"), "ok", "fenced: /proc route");
+    assert_ne!(get("fenced", "pidfd_getfd"), "ok", "fenced: pidfd_getfd of an outside process");
+    for k in ["own_open", "dev_tty", "nested_openpty", "nested_peer", "tmux"] {
+        assert_eq!(get("fenced", k), "ok", "fenced: {k}");
+    }
+    // Reported, not asserted: whether a passed fd arrives (the socket
+    // block's part, not the device program's).
+    eprintln!("SCM_RIGHTS: control {} / device {} / fenced {}", get("control", "scm_arrived"), get("device", "scm_arrived"), get("fenced", "scm_arrived"));
+}

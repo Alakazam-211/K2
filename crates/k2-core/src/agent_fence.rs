@@ -1731,3 +1731,7 @@ mod tests {
 #[cfg(all(test, unix))]
 #[path = "agent_fence_launcher_tests.rs"]
 mod launcher_tests;
+
+#[cfg(all(test, target_os = "linux"))]
+#[path = "agent_fence_device_tests.rs"]
+mod device_tests;

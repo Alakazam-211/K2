@@ -228,11 +228,11 @@ fn the_switch_and_paths() {
 #[test]
 fn the_allow_list_takes_plain_paths_and_never_the_buses() {
     let home = std::path::Path::new("/home/u/.k2");
-    let text = "# ssh-agent\n/run/user/1000/ssh-agent.sock  # mine\n\n/run/user/1000/podman/podman.sock\n/run/user/1000/ssh-agent.sock\n\
+    let text = "# ssh-agent\n/run/user/1000/ssh-agent.sock  # mine\n\n/srv/app/api.sock\n/run/user/1000/ssh-agent.sock\n\
                 /run/user/1000/bus\n/run/user/1000/systemd/private\n/run/systemd/private\n/run/dbus/system_bus_socket\n\
                 /var/run/dbus/system_bus_socket\n/home/u/.k2/vault.sock\n/home/u/.k2\nrel.sock\n/a/../b\n";
     let (ok, never) = allow_entries(text, home, 1000);
-    assert_eq!(ok, vec!["/run/user/1000/ssh-agent.sock".to_string(), "/run/user/1000/podman/podman.sock".to_string()], "exact paths, once each");
+    assert_eq!(ok, vec!["/run/user/1000/ssh-agent.sock".to_string(), "/srv/app/api.sock".to_string()], "exact paths, once each");
     let refused: Vec<&str> = never.iter().map(|(p, _)| p.as_str()).collect();
     assert_eq!(
         refused,
@@ -252,6 +252,35 @@ fn the_allow_list_takes_plain_paths_and_never_the_buses() {
     assert!(never[5].1.contains("own folder"), "{never:?}");
     // Another user's runtime folder is no bus of this one: the owner's call.
     assert!(never_allowed("/run/user/1001/bus", home, 1000).is_none());
+    // Container runtimes, tmux and screen, X11: never, each with why.
+    for (p, why) in [
+        ("/run/user/1000/podman/podman.sock", "container runtime"),
+        ("/run/podman/podman.sock", "container runtime"),
+        ("/run/user/1000/docker.sock", "container runtime"),
+        ("/var/run/docker.sock", "container runtime"),
+        ("/run/docker.sock", "container runtime"),
+        ("/run/containerd/containerd.sock", "container runtime"),
+        ("/run/user/1000/containerd/containerd.sock", "container runtime"),
+        ("/tmp/tmux-1000/default", "tmux or screen"),
+        ("/tmp/tmux-1001/default", "tmux or screen"),
+        ("/run/user/1000/tmux-1000/default", "tmux or screen"),
+        ("/run/screen/S-u/123.pts-0.box", "tmux or screen"),
+        ("/home/u/.screen/123.pts-0.box", "tmux or screen"),
+        ("/tmp/.X11-unix/X0", "X display"),
+        ("/run/systemd/resolve/io.systemd.Resolve", "systemd"),
+    ] {
+        let w = never_allowed(p, home, 1000).unwrap_or_else(|| panic!("{p} must never be allowed"));
+        assert!(w.contains(why), "{p}: {w}");
+    }
+    let (ok, never) = allow_entries("/run/user/1000/podman/podman.sock\n", home, 1000);
+    assert!(ok.is_empty(), "rootless podman's socket is refused: {ok:?}");
+    assert!(never[0].1.contains("container runtime"), "{never:?}");
+    // An ssh-agent stays allowable, and is named for the status's warning.
+    for p in ["/tmp/ssh-XXXXabcd/agent.1234", "/run/user/1000/keyring/ssh", "/run/user/1000/gnupg/S.gpg-agent.ssh", "/run/user/1000/ssh-agent.socket"] {
+        assert!(never_allowed(p, home, 1000).is_none(), "{p}");
+        assert!(looks_like_ssh_agent(p), "{p}");
+    }
+    assert!(!looks_like_ssh_agent("/srv/app/api.sock"));
     let many: String = (0..ALLOW_MAX + 3).map(|i| format!("/s/{i}.sock\n")).collect();
     let (ok, never) = allow_entries(&many, home, 1000);
     assert_eq!((ok.len(), never.len()), (ALLOW_MAX, 3), "a cap on the list");
@@ -397,6 +426,26 @@ mod paths {
 
     /// An allowed socket: only its exact path, a real socket, no link on
     /// the way; connecting through the checked handle reaches it.
+    /// The owner's list read from disk: an entry reached through a link to
+    /// K2's home is refused by its real path.
+    #[test]
+    fn the_allow_list_on_disk_judges_real_paths() {
+        let root: PathBuf = crate::test_env::short_tmp(format!("k2sbr-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let k2 = root.join("k2");
+        let ws = k2.join("agents/w1");
+        std::fs::create_dir_all(&ws).unwrap();
+        std::fs::create_dir_all(root.join("srv")).unwrap();
+        std::os::unix::fs::symlink(&k2, root.join("alias")).unwrap();
+        let text = format!("{}\n{}\n", root.join("alias/vault.sock").display(), root.join("srv/api.sock").display());
+        std::fs::write(ws.join(super::super::ALLOW_NAME), text).unwrap();
+        let (ok, never) = super::super::allow_list(&ws, &k2, 1000);
+        assert_eq!(ok, vec![root.join("srv/api.sock").display().to_string()], "{never:?}");
+        assert_eq!(never.len(), 1, "{never:?}");
+        assert!(never[0].1.contains("real path"), "{never:?}");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     #[test]
     fn the_allow_rule_takes_its_exact_socket() {
         let root: PathBuf = crate::test_env::short_tmp(format!("k2sba-{}", std::process::id()));
@@ -419,6 +468,12 @@ mod paths {
         drop((s, peer));
         assert!(allowed(&r, &root.join("o/sub/other.sock")).is_err(), "a neighbour isn't listed");
         assert!(allowed(&r, &root.join("ol/sub/other.sock")).unwrap_err().contains("link"), "a listed path through a link");
+        // A listed socket with a second name (a hard link): refused.
+        match std::fs::hard_link(&agent, root.join("o/sub/hard")) {
+            Ok(()) => assert!(allowed(&r, &agent).unwrap_err().contains("names"), "a hard link"),
+            Err(e) => panic!("hard link of a socket on this file system: {e}"),
+        }
+        std::fs::remove_file(root.join("o/sub/hard")).unwrap();
         std::fs::remove_file(&agent).unwrap();
         std::fs::write(&agent, "x").unwrap();
         assert!(allowed(&r, &agent).unwrap_err().contains("socket"), "a listed path that isn't a socket");

@@ -1,16 +1,16 @@
 //! The vault socket `~/.k2/vault.sock` and the person check (VS2).
 //!
 //! The socket serves people only. Every route refuses, with one fixed 403
-//! and no detail (an audit row names the reason's category, never shown to
+//! and a hint (an audit row names the reason's category, never shown to
 //! the caller), a peer that:
 //! - isn't this user, or can't be pinned and read (the kernel's facts only);
 //! - runs with `NoNewPrivs: 1` (the folder fence always sets it; a person's
 //!   shell, the desktop app and the `k2` CLI don't), unless the daemon
 //!   itself runs with it (a sandboxed unit or a CI job: then it tells nothing
-//!   apart, and the checks below still hold; the layout status says so);
+//!   apart; see below);
 //! - is in an agent's cgroup or scope, or the agents' shared leaf;
 //! - has the daemon or k2-ptyd among its ancestors (or a `k2-ptyd` copy),
-//!   or runs in the daemon's own cgroup;
+//!   or runs in the daemon's own unit;
 //! - carries a K2 session's variables (a refusal only: their absence proves
 //!   nothing).
 //!
@@ -19,13 +19,22 @@
 //! peer to have a controlling terminal (the kernel's word).
 //!
 //! The facts are read for the process that connected: through a pidfd
-//! (`SO_PEERPIDFD`, else `pidfd_open`) checked still alive after the reads,
-//! and a start time no later than the connection's (a reused process number
-//! starts later). Anything that can't be read refuses.
+//! (`SO_PEERPIDFD`; `pidfd_open` only where the kernel has no
+//! `SO_PEERPIDFD`) checked still alive after the reads, and a start time no
+//! later than the connection's (a reused process number starts later).
+//! Anything that can't be read refuses.
 //!
-//! Honest limit: a process this user starts outside K2 entirely (another
-//! login, `sudo systemd-run` on a sudo box, a new macOS terminal window an
-//! agent asks for) is that user's, as any of their programs is.
+//! Where it holds: for folder-fenced agents on Linux where the Unix-socket
+//! block enforces. It does not hold for an agent without the fence, for any
+//! agent on macOS, or for a fenced agent on a server where the block can't
+//! run or only records: such an agent can start a program outside K2 that
+//! the socket takes for you. Steps that need the vault confirm still need
+//! the person to approve them.
+//!
+//! A daemon that runs with `NoNewPrivs: 1` itself relies on agent identity
+//! (each agent's cgroup or scope) to tell agents apart. Without identity it
+//! serves no step only a person may take ([`Person::person_steps`]), and the
+//! layout status shows it in red.
 
 #[cfg(unix)]
 use std::collections::HashMap;
@@ -53,7 +62,13 @@ const K2_SESSION_MARKERS: &[&str] = &["K2_HOOK_SOCK=", "K2_HOOK_TOKEN=", "K2SO_H
 
 /// The one answer every refused peer gets, whatever the reason.
 pub const REFUSED_STATUS: &str = "403 Forbidden";
-pub const REFUSED_BODY: &str = r#"{"error":{"code":"forbidden"}}"#;
+pub const REFUSED_BODY: &str = concat!(
+    r#"{"error":{"code":"forbidden","hint":"this program was started by "#,
+    product_name!(),
+    r#" or runs sandboxed; open a terminal outside "#,
+    product_name!(),
+    r#""}}"#
+);
 
 pub fn socket_path(home: &Path) -> PathBuf {
     home.join(SOCKET_NAME)
@@ -135,6 +150,8 @@ pub struct PeerFacts {
 pub struct Judge {
     /// The daemon's pid and k2-ptyd's.
     pub k2_pids: Vec<u32>,
+    /// The daemon's own cgroup, and its unit's (the parent of a
+    /// `.../daemon` leaf: a sibling of the daemon in its unit is refused).
     pub daemon_cgroup: Option<String>,
     /// The daemon itself runs with `NoNewPrivs: 1`.
     pub daemon_no_new_privs: bool,
@@ -156,12 +173,17 @@ pub fn judge_peer(f: &PeerFacts, j: &Judge) -> Result<(), Refusal> {
     if f.no_new_privs == Some(true) && !j.daemon_no_new_privs {
         return Err(Refusal::NoNewPrivs);
     }
+    // A box with cgroup v2 (the daemon's own is read): the peer's too.
+    if f.cgroup.is_none() && j.daemon_cgroup.is_some() {
+        return Err(Refusal::Unidentified);
+    }
     if let Some(cg) = f.cgroup.as_deref() {
         if in_agent_cgroup(cg, j) {
             return Err(Refusal::AgentCgroup);
         }
     }
-    let v = judge_with(&j.k2_pids, f.ptyd_ancestor, &f.ancestry, &f.env, f.cgroup.as_deref(), j.daemon_cgroup.as_deref());
+    let unit = j.daemon_cgroup.as_deref().map(daemon_unit);
+    let v = judge_with(&j.k2_pids, f.ptyd_ancestor, &f.ancestry, &f.env, f.cgroup.as_deref(), unit);
     if v.person {
         return Ok(());
     }
@@ -170,6 +192,29 @@ pub fn judge_peer(f: &PeerFacts, j: &Judge) -> Result<(), Refusal> {
         REASON_DAEMON_CGROUP => Refusal::DaemonCgroup,
         _ => Refusal::InsideK2,
     })
+}
+
+/// The daemon's unit from its own cgroup: the parent of a `daemon` leaf
+/// (`DelegateSubgroup=daemon`), else the cgroup itself.
+pub fn daemon_unit(cg: &str) -> &str {
+    match cg.trim_end_matches('/').rsplit_once('/') {
+        Some((parent, "daemon")) if !parent.is_empty() => parent,
+        _ => cg,
+    }
+}
+
+/// The same process through every read: still alive (its pidfd, where
+/// there is one), the same start time after the reads, and started no
+/// later than the connection was accepted.
+pub fn same_process(alive: bool, start: u64, start_after: Option<u64>, at: Option<u64>) -> bool {
+    alive && start_after == Some(start) && at.is_some_and(|a| start <= a)
+}
+
+/// The terminal channel: the kernel says the peer has a controlling
+/// terminal, and the CLI says its own stdin/stdout are one (the header
+/// alone never makes it).
+pub fn terminal_channel(ctty: bool, says_tty: bool) -> bool {
+    ctty && says_tty
 }
 
 /// An agent's scope, an agent's cgroup (or its moved-aside survivors'),
@@ -246,10 +291,11 @@ mod os {
         rest.split_whitespace().nth(1)?.parse().ok()
     }
 
-    pub fn env(pid: u32) -> Vec<String> {
+    /// `None`: unreadable (refused by the caller).
+    pub fn env(pid: u32) -> Option<Vec<String>> {
         std::fs::read(format!("/proc/{pid}/environ"))
-            .map(|b| b.split(|&c| c == 0).map(|x| String::from_utf8_lossy(x).into_owned()).collect())
-            .unwrap_or_default()
+            .ok()
+            .map(|b| b.split(|&c| c == 0).filter(|x| !x.is_empty()).map(|x| String::from_utf8_lossy(x).into_owned()).collect())
     }
 
     pub fn cgroup(pid: &str) -> Option<String> {
@@ -290,8 +336,10 @@ mod os {
         Some(ts.tv_sec as u64 * hz + ts.tv_nsec as u64 * hz / 1_000_000_000)
     }
 
-    /// The connecting process, pinned: `SO_PEERPIDFD` (6.5+), else the
-    /// peer pid and `pidfd_open` (5.3+), else the pid alone.
+    /// The connecting process, pinned: `SO_PEERPIDFD` (6.5+). Only where
+    /// the kernel has no `SO_PEERPIDFD`: the peer pid and `pidfd_open`
+    /// (5.3+), and only where it has no pidfds at all, the pid alone. Any
+    /// other failure (the peer gone) refuses.
     pub fn pin(fd: i32) -> Option<(u32, u32, Option<OwnedFd>)> {
         let (cred_pid, uid) = peer(fd)?;
         const SO_PEERPIDFD: libc::c_int = 77;
@@ -299,6 +347,9 @@ mod os {
         let mut len = std::mem::size_of::<libc::c_int>() as libc::socklen_t;
         // SAFETY: sized out-param on the caller's socket.
         let rc = unsafe { libc::getsockopt(fd, libc::SOL_SOCKET, SO_PEERPIDFD, &mut pidfd as *mut _ as *mut libc::c_void, &mut len) };
+        if rc != 0 && !matches!(std::io::Error::last_os_error().raw_os_error(), Some(libc::ENOPROTOOPT | libc::EINVAL)) {
+            return None;
+        }
         if rc == 0 && pidfd >= 0 {
             // SAFETY: the kernel handed us this fd.
             let pidfd = unsafe { OwnedFd::from_raw_fd(pidfd) };
@@ -311,13 +362,17 @@ mod os {
         if cred_pid == 0 {
             return None;
         }
+        if rc == 0 {
+            return None;
+        }
         // SAFETY: plain syscall with integer arguments.
         let r = unsafe { libc::syscall(libc::SYS_pidfd_open, cred_pid as libc::c_int, 0u32) };
-        let pidfd = (r >= 0).then(|| {
-            // SAFETY: the kernel handed us this fd.
-            unsafe { OwnedFd::from_raw_fd(r as i32) }
-        });
-        Some((cred_pid, uid, pidfd))
+        if r < 0 {
+            // No pidfds on this kernel: the pid alone (the start-time bound).
+            return (std::io::Error::last_os_error().raw_os_error() == Some(libc::ENOSYS)).then_some((cred_pid, uid, None));
+        }
+        // SAFETY: the kernel handed us this fd.
+        Some((cred_pid, uid, Some(unsafe { OwnedFd::from_raw_fd(r as i32) })))
     }
 
     /// The pinned process is still alive (so its number wasn't reused).
@@ -451,19 +506,18 @@ pub fn peer_facts(fd: i32, at: Option<u64>) -> Option<PeerFacts> {
     let no_new_privs = os::no_new_privs(&pid.to_string())?;
     let ancestry = ancestry_of(pid);
     let ptyd_ancestor = ancestry.iter().skip(1).any(|a| is_ptyd_exe(*a));
-    let env = os::env(pid);
+    let env = os::env(pid)?;
     let cgroup = os::cgroup(&pid.to_string());
     // The same process all through: still alive (its pidfd), and started no
     // later than the connection was accepted (a reused number starts later).
     let alive = pidfd.as_ref().is_none_or(os::alive);
-    let same_start = os::start_and_tty(pid).is_some_and(|(s, _)| s == start);
-    let not_later = at.is_some_and(|a| start <= a);
+    let start_after = os::start_and_tty(pid).map(|(s, _)| s);
     // SAFETY: geteuid has no preconditions.
     let me = unsafe { libc::geteuid() };
     Some(PeerFacts {
         pid,
         same_user: uid == me,
-        same_process: alive && same_start && not_later,
+        same_process: same_process(alive, start, start_after, at),
         no_new_privs: Some(no_new_privs),
         ancestry,
         ptyd_ancestor,
@@ -485,14 +539,13 @@ pub fn peer_facts(fd: i32, at: Option<u64>) -> Option<PeerFacts> {
     let ancestry = ancestry_of(pid);
     let ptyd_ancestor = ancestry.iter().skip(1).any(|a| is_ptyd_exe(*a));
     let env = os::env(pid);
-    let same_start = os::start_and_tty(pid).is_some_and(|(s, _)| s == start);
-    let not_later = at.is_some_and(|a| start <= a);
+    let start_after = os::start_and_tty(pid).map(|(s, _)| s);
     // SAFETY: geteuid has no preconditions.
     let me = unsafe { libc::geteuid() };
     Some(PeerFacts {
         pid,
         same_user: uid == me,
-        same_process: same_start && not_later,
+        same_process: same_process(true, start, start_after, at),
         no_new_privs: None,
         ancestry,
         ptyd_ancestor,
@@ -531,22 +584,39 @@ pub fn daemon_no_new_privs() -> bool {
     }
 }
 
-/// The layout status's line while the daemon runs with `NoNewPrivs: 1`.
-pub fn daemon_no_new_privs_warning() -> Option<String> {
-    daemon_no_new_privs().then(|| {
-        format!(
-            "the {} daemon runs with no-new-privileges (a sandboxed unit): the vault socket can't tell a fenced agent by it, and relies on the agent's cgroup and ancestry",
-            k2_core::brand::PRODUCT_NAME
-        )
-    })
+/// The layout status's line while the daemon runs with `NoNewPrivs: 1`:
+/// `(red, text)`. Red without agent identity (then the vault socket serves
+/// no step only a person may take).
+pub fn daemon_no_new_privs_warning() -> Option<(bool, String)> {
+    let identity = k2_core::agent_cgroup::availability().is_ok() && !k2_core::agent_cgroup::switch_off();
+    daemon_no_new_privs().then(|| nnp_warning(identity))
 }
 
-/// A person on the socket: whether it has a controlling terminal.
+/// [`daemon_no_new_privs_warning`] for a box with or without agent identity.
+pub fn nnp_warning(identity: bool) -> (bool, String) {
+    let p = k2_core::brand::PRODUCT_NAME;
+    if identity {
+        (false, format!("the {p} daemon runs with no-new-privileges (a sandboxed unit): the vault socket tells agents apart by their cgroup and ancestry"))
+    } else {
+        (
+            true,
+            format!("the {p} daemon runs with no-new-privileges and agent identity is off: the vault socket can't tell an agent from you, so it refuses every step only a person may take (recovery, the confirm, reveal, exports). Run the daemon without no-new-privileges, or turn agent identity on"),
+        )
+    }
+}
+
+/// A person on the socket: whether it has a controlling terminal, and
+/// whether it may take the steps only a person may take (not while the
+/// daemon runs with `NoNewPrivs: 1` and agent identity is off).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Person {
     pub pid: u32,
     pub ctty: bool,
+    pub person_steps: bool,
 }
+
+/// Why a peer on the socket takes no person step ([`Person::person_steps`]).
+pub const NO_PERSON_STEPS: &str = "the daemon runs with no-new-privileges and agent identity is off, so the vault socket can't tell an agent from you";
 
 /// Judge the peer of a connected socket, accepted at `at`
 /// ([`accepted_now`]), against `j`.
@@ -554,7 +624,13 @@ pub struct Person {
 pub fn check_peer_at(stream: &UnixStream, at: Option<u64>, j: &Judge) -> Result<Person, Refusal> {
     let f = peer_facts(stream.as_raw_fd(), at).ok_or(Refusal::Unidentified)?;
     judge_peer(&f, j)?;
-    Ok(Person { pid: f.pid, ctty: f.ctty })
+    Ok(Person { pid: f.pid, ctty: f.ctty, person_steps: person_steps(j) })
+}
+
+/// The exception's condition: a daemon with `NoNewPrivs: 1` takes person
+/// steps only with agent identity on.
+pub fn person_steps(j: &Judge) -> bool {
+    !(j.daemon_no_new_privs && j.agents_rel.is_none())
 }
 
 /// The time a connection is accepted, as [`check_peer_at`] takes it.
@@ -716,17 +792,61 @@ async fn write(s: &mut UnixStream, status: &str, ctype: &str, body: &str) {
 }
 
 
-/// The fixed refusal: one answer for every reason, the reason audited.
+/// At most one refusal audit row per category in this many seconds; the
+/// rows between are counted into the next one.
+pub const REFUSAL_AUDIT_EVERY_SECS: u64 = 10;
+
+/// Whether a refusal of `category` at `now` writes an audit row, and how
+/// many were folded in since the last one (pure over `seen`).
+pub fn refusal_audit_due(seen: &mut std::collections::HashMap<&'static str, (u64, u32)>, category: &'static str, now: u64) -> Option<u32> {
+    match seen.get_mut(category) {
+        Some((last, folded)) if now < *last + REFUSAL_AUDIT_EVERY_SECS => {
+            *folded += 1;
+            None
+        }
+        Some((last, folded)) => {
+            let n = *folded;
+            *last = now;
+            *folded = 0;
+            Some(n)
+        }
+        None => {
+            seen.insert(category, (now, 0));
+            Some(0)
+        }
+    }
+}
+
+/// The fixed refusal: one answer for every reason, written before the
+/// request is read; the reason audited (rate-limited). The request is then
+/// read and dropped, so the caller gets the answer rather than a reset.
 #[cfg(unix)]
-async fn refuse_peer(s: &mut UnixStream, r: Refusal, path: &str) {
+async fn refuse_peer(s: &mut UnixStream, r: Refusal) {
+    static SEEN: std::sync::Mutex<Option<HashMap<&'static str, (u64, u32)>>> = std::sync::Mutex::new(None);
     let category = r.category();
-    let path = path.chars().take(96).collect::<String>();
-    k2_core::log_debug!("[vault] vault.sock refused a caller ({category}) on {path}");
-    let _ = tokio::task::spawn_blocking(move || {
-        crate::vault::auth_audit("vault-sock", "-", &format!("refused {category} {path}"), SOCKET_NAME);
-    })
-    .await;
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let due = {
+        let mut g = SEEN.lock().unwrap_or_else(|e| e.into_inner());
+        refusal_audit_due(g.get_or_insert_with(HashMap::new), category, now)
+    };
+    if let Some(folded) = due {
+        k2_core::log_debug!("[vault] vault.sock refused a caller ({category})");
+        let more = if folded > 0 { format!(" (+{folded} more)") } else { String::new() };
+        let _ = tokio::task::spawn_blocking(move || {
+            crate::vault::auth_audit("vault-sock", "-", &format!("refused {category}{more}"), SOCKET_NAME);
+        })
+        .await;
+    }
     write(s, REFUSED_STATUS, "application/json", REFUSED_BODY).await;
+    let _ = s.shutdown().await;
+    let mut sink = [0u8; 4096];
+    let mut left = MAX_HEAD + MAX_BODY;
+    while left > 0 {
+        match tokio::time::timeout(std::time::Duration::from_secs(2), s.read(&mut sink)).await {
+            Ok(Ok(n)) if n > 0 => left = left.saturating_sub(n),
+            _ => break,
+        }
+    }
 }
 
 #[cfg(unix)]
@@ -734,6 +854,14 @@ async fn handle_conn(mut s: UnixStream, at: Option<u64>, judge: Option<std::sync
     let peer = match judge {
         Some(j) => check_peer_at(&s, at, &j),
         None => check_peer_at(&s, at, &this_judge()),
+    };
+    // Every route, before the request is read: people only.
+    let person = match peer {
+        Ok(p) => p,
+        Err(r) => {
+            refuse_peer(&mut s, r).await;
+            return;
+        }
     };
     let (head, body) = match read_request(&mut s).await {
         Ok(x) => x,
@@ -750,14 +878,6 @@ async fn handle_conn(mut s: UnixStream, at: Option<u64>, judge: Option<std::sync
         Some((p, q)) => (p.to_string(), q.to_string()),
         None => (target.clone(), String::new()),
     };
-    // Every route, before anything is looked at: people only.
-    let person = match peer {
-        Ok(p) => p,
-        Err(r) => {
-            refuse_peer(&mut s, r, &path).await;
-            return;
-        }
-    };
     if !crate::vault_routes::is_route(&path) {
         write(&mut s, "404 Not Found", "application/json", r#"{"error":{"code":"not_found","hint":"vault.sock serves /cli/vault/* and /cli/migrate/secrets/* only"}}"#).await;
         return;
@@ -767,19 +887,20 @@ async fn handle_conn(mut s: UnixStream, at: Option<u64>, judge: Option<std::sync
         write(&mut s, "405 Method Not Allowed", "application/json", r#"{"error":{"code":"post_required"}}"#).await;
         return;
     }
-    // The terminal channel: the kernel says the peer has a controlling
-    // terminal, and the CLI says its own stdin/stdout are one (it can only
-    // narrow: output piped away never gets the recovery words).
+    // The terminal channel: the kernel's controlling terminal, narrowed by
+    // the CLI's own word (output piped away never gets the recovery words).
     let says_tty = head.lines().any(|l| {
         l.split_once(':').is_some_and(|(n, v)| n.trim().eq_ignore_ascii_case("x-k2-tty") && v.trim() == "1")
     });
-    let tty = person.ctty && says_tty;
+    // No person step while the daemon can't tell an agent from you.
+    let tty = person.person_steps && terminal_channel(person.ctty, says_tty);
+    let not_person = (!person.person_steps).then_some(NO_PERSON_STEPS);
     let channel = if tty { Channel::Tty } else { Channel::Plain };
     let caller = Ok(VaultCaller { actor: k2_vault::Actor::Owner, channel, session_id: None });
     let params: HashMap<String, String> = crate::routes::http::parse_params(&target, &query);
     let peer = request_peer(&person, tty);
     let r = tokio::task::spawn_blocking(move || {
-        super::request_peer::scoped(peer, || crate::vault_routes::handle_with_peer(&path, caller, &body, &params, SOCKET_NAME, None))
+        super::request_peer::scoped(peer, || crate::vault_routes::handle_with_peer(&path, caller, &body, &params, SOCKET_NAME, not_person))
     })
         .await
         .unwrap_or_else(|e| crate::cli_response::CliResponse::internal_error(format!("worker join: {e}")));

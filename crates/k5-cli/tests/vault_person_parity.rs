@@ -542,8 +542,10 @@ fn carry_export_and_import() {
     let out = rig.proj.join("carry.age");
     std::fs::write(rig.proj.join("there.age"), b"x").unwrap();
     std::fs::write(rig.proj.join("in.age"), b"sealed bytes \x00\xff").unwrap();
+    // A person's step: the carry-export confirm (the vault password, on
+    // stdin), then the export, all on the vault socket.
     let export = |name: &'static str, reply: Reply, code: i32| {
-        let mut c = daemon(
+        let mut c = person(
             name,
             &[
                 "carry",
@@ -564,12 +566,19 @@ fn carry_export_and_import() {
                 "--out",
                 "carry.age",
             ],
-            reply,
+            vec![methods("vault-password"), ok(r#"{"token":"tk-cx-1"}"#), reply],
+            b"pw-carry-1\n",
             code,
         );
         c.files = vec![out.clone()];
-        c
+        secrets(c, &["pw-carry-1", "tk-cx-1"])
     };
+    let mut in_k2 = refused(
+        "carry export in a K2 terminal",
+        &["carry", "export", "--recipient", "r", "--target", "t", "--out", "in-k2.age"],
+    );
+    in_k2.env = vec![("K2_HOOK_TOKEN", PASSPORT.to_string())];
+    in_k2.code = 3;
     let dry = ok(
         r#"{"dryRun":true,"sourceVaultId":"v1","sourceKeyFingerprint":"k1","ownBoxMove":true,"madeForWorkspaceId":"w9","secrets":[{"scope":"ws:a","name":"A","hosts":["a.com","b.com"],"targetWorkspaceId":"w9","targetWorkspace":"acme"},{"scope":"server","name":"B","hosts":[],"skip":"name taken"},{"scope":"server","name":"C","hosts":["c"]}]}"#,
     );
@@ -658,6 +667,7 @@ fn carry_export_and_import() {
                 "b",
             ],
         ),
+        in_k2,
         refused("carry, no verb", &["carry"]),
         refused("carry, an unknown verb", &["carry", "nope", "--json"]),
     ] {

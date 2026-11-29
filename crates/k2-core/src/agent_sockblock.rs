@@ -189,7 +189,40 @@ pub fn spec_for(ws_dir: &Path, tmp_dir: &Path, hook_sock: Option<&str>) -> Optio
 /// `k2 agent isolation layout status`). No file: nothing allowed.
 pub fn allow_list(ws_dir: &Path, k2_home: &Path, uid: u32) -> (Vec<String>, Vec<(String, String)>) {
     let text = std::fs::read_to_string(ws_dir.join(ALLOW_NAME)).unwrap_or_default();
-    allow_entries(&text, k2_home, uid)
+    let (ok, mut never) = allow_entries(&text, k2_home, uid);
+    // Each entry also by its real folder: a link on the way to K2's home or
+    // a bus names the same socket.
+    let real_home = std::fs::canonicalize(k2_home).unwrap_or_else(|_| k2_home.to_path_buf());
+    let mut kept = Vec::new();
+    for e in ok {
+        let real = real_path(Path::new(&e));
+        let why = never_allowed(&real.to_string_lossy(), &real_home, uid).map(|w| format!("{w} (by its real path {})", real.display()));
+        match why {
+            Some(w) => never.push((e, w)),
+            None => kept.push(e),
+        }
+    }
+    (kept, never)
+}
+
+/// `p` with its folder resolved (the socket itself need not exist).
+fn real_path(p: &Path) -> std::path::PathBuf {
+    match (p.parent(), p.file_name()) {
+        (Some(dir), Some(name)) => std::fs::canonicalize(dir).map(|d| d.join(name)).unwrap_or_else(|_| p.to_path_buf()),
+        _ => p.to_path_buf(),
+    }
+}
+
+/// The status's word on an allowed socket that looks like an ssh-agent.
+pub const SSH_AGENT_WARNING: &str = "an allowed ssh-agent can sign in as you";
+
+/// Whether an allowed path looks like an ssh-agent socket (`ssh-*/agent.*`,
+/// gpg's `S.gpg-agent.ssh`, a keyring's `ssh`, or `ssh` in its name).
+pub fn looks_like_ssh_agent(p: &str) -> bool {
+    let lower = p.to_ascii_lowercase();
+    let name = lower.rsplit('/').next().unwrap_or("");
+    let dir = lower.rsplit('/').nth(1).unwrap_or("");
+    name.contains("ssh") || dir.starts_with("ssh-") || (dir == "keyring" && name == "ssh") || name.ends_with(".gpg-agent.ssh")
 }
 
 /// [`allow_list`] from the file's text (pure).
@@ -223,8 +256,38 @@ pub fn never_allowed(p: &str, k2_home: &Path, uid: u32) -> Option<String> {
     }
     let run = format!("/run/user/{uid}");
     let buses = [format!("{run}/bus"), "/run/dbus/system_bus_socket".to_string(), "/var/run/dbus/system_bus_socket".to_string()];
-    if buses.iter().any(|b| b == p) || p.starts_with(&format!("{run}/systemd/")) || p.starts_with("/run/systemd/") {
+    if buses.iter().any(|b| b == p) || p.starts_with(&format!("{run}/systemd/")) || p.starts_with("/run/systemd/") || p.starts_with("/var/run/systemd/") {
         return Some("systemd's and D-Bus's sockets run commands outside the fence".into());
+    }
+    let under = |d: &str| p == d || p.starts_with(&format!("{d}/"));
+    let name = p.rsplit('/').next().unwrap_or("");
+    // Container runtimes: a container runs as you, outside the fence.
+    let runtime = ["podman", "docker", "containerd", "crio", "buildkit", "lxd"];
+    let runtime_dir = |d: &str| runtime.iter().any(|r| under(&format!("{d}/{r}")));
+    if runtime_dir(&run)
+        || runtime_dir("/run")
+        || runtime_dir("/var/run")
+        || runtime_dir("/var/lib")
+        || runtime.iter().any(|r| name.starts_with(r))
+        || under("/run/containerd")
+    {
+        return Some("a container runtime's socket starts programs as you, outside the fence".into());
+    }
+    // Terminal multiplexers: they type into your terminals.
+    if under(&format!("/tmp/tmux-{uid}"))
+        || p.starts_with("/tmp/tmux-")
+        || under("/run/screen")
+        || under("/var/run/screen")
+        || p.contains("/.screen/")
+        || p.contains("/tmux-")
+        || name.starts_with("tmux")
+        || name.contains(".tmux")
+    {
+        return Some("a tmux or screen server types into your terminals".into());
+    }
+    // X11: input to every window on the display.
+    if under("/tmp/.X11-unix") || p.contains("/.X11-unix/") {
+        return Some("an X display takes input for every window on it".into());
     }
     None
 }

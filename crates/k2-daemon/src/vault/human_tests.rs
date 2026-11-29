@@ -68,7 +68,8 @@ fn the_socket_refuses_by_kernel_facts_and_passes_a_person() {
     let j = daemon_judge();
     assert_eq!(judge_peer(&person_facts(), &j), Ok(()), "a person");
     // macOS: no such flag.
-    assert_eq!(judge_peer(&PeerFacts { no_new_privs: None, cgroup: None, ..person_facts() }, &j), Ok(()));
+    let mac = Judge { daemon_cgroup: None, agents_rel: None, old_agents_rel: None, ..daemon_judge() };
+    assert_eq!(judge_peer(&PeerFacts { no_new_privs: None, cgroup: None, ..person_facts() }, &mac), Ok(()));
     let refused = |f: PeerFacts| judge_peer(&f, &j).unwrap_err();
     assert_eq!(refused(PeerFacts { same_user: false, ..person_facts() }), Refusal::OtherUser);
     assert_eq!(refused(PeerFacts { same_process: false, ..person_facts() }), Refusal::Changed);
@@ -101,6 +102,90 @@ fn the_socket_refuses_by_kernel_facts_and_passes_a_person() {
     // What a caller can set never makes it a person: no fact here comes
     // from the request, and a stripped environment changes none of the above.
     assert_eq!(refused(PeerFacts { no_new_privs: Some(true), env: vec![], ..person_facts() }), Refusal::NoNewPrivs);
+    // A cgroup v2 box (the daemon's own cgroup read): a peer's unreadable
+    // cgroup refuses.
+    assert_eq!(refused(PeerFacts { cgroup: None, ..person_facts() }), Refusal::Unidentified);
+    // Anywhere in the daemon's unit, not only its own leaf.
+    assert_eq!(refused(PeerFacts { cgroup: Some("/system.slice/k2-daemon.service/mine".into()), ..person_facts() }), Refusal::DaemonCgroup);
+    assert_eq!(daemon_unit("/system.slice/k2-daemon.service/daemon"), "/system.slice/k2-daemon.service");
+    assert_eq!(daemon_unit("/user.slice/user-1000.slice/session-3.scope"), "/user.slice/user-1000.slice/session-3.scope");
+}
+
+/// The same process through every read: alive (its pidfd), the same start
+/// time after the reads, started no later than the connection. Each term
+/// on its own refuses.
+#[test]
+fn the_peer_must_be_the_same_process_through_every_read() {
+    assert!(same_process(true, 100, Some(100), Some(100)));
+    assert!(same_process(true, 100, Some(100), Some(200)));
+    assert!(!same_process(false, 100, Some(100), Some(200)), "its pidfd says it ended");
+    assert!(!same_process(true, 100, Some(101), Some(200)), "another start time after the reads");
+    assert!(!same_process(true, 100, None, Some(200)), "gone after the reads");
+    assert!(!same_process(true, 300, Some(300), Some(200)), "started after the connection");
+    assert!(!same_process(true, 100, Some(100), None), "no connection time");
+}
+
+/// The terminal channel needs the kernel's controlling terminal: the
+/// CLI's `X-K2-Tty: 1` alone never makes it.
+#[test]
+fn the_terminal_channel_needs_a_controlling_terminal() {
+    assert!(terminal_channel(true, true));
+    assert!(!terminal_channel(false, true), "the header alone");
+    assert!(!terminal_channel(true, false), "output piped away");
+    assert!(!terminal_channel(false, false));
+}
+
+/// The exception: a daemon with no-new-privileges takes person steps only
+/// with agent identity on; its status line is red without it.
+#[test]
+fn a_daemon_with_no_new_privs_takes_person_steps_only_with_identity() {
+    let with = Judge { daemon_no_new_privs: true, agents_rel: Some("/k2agents.slice".into()), ..Judge::default() };
+    let without = Judge { daemon_no_new_privs: true, agents_rel: None, ..Judge::default() };
+    assert!(person_steps(&with));
+    assert!(!person_steps(&without), "no identity: no person step");
+    assert!(person_steps(&Judge::default()), "an ordinary daemon");
+    assert!(person_steps(&Judge { daemon_no_new_privs: false, agents_rel: None, ..Judge::default() }), "no NoNewPrivs, no identity: the NoNewPrivs check holds");
+    assert!(nnp_warning(false).0 && !nnp_warning(true).0, "red only without identity");
+    assert!(NO_PERSON_STEPS.contains("agent identity is off"));
+}
+
+/// The refusal says where to go, and never why (that is the audit row's).
+#[test]
+fn the_refusal_has_a_hint_and_no_reason() {
+    let v: serde_json::Value = serde_json::from_str(REFUSED_BODY).expect("json");
+    assert_eq!(v["error"]["code"], "forbidden");
+    assert!(v["error"]["hint"].as_str().is_some_and(|h| h.contains("runs sandboxed") && h.contains("open a terminal outside")), "{v}");
+    for r in [Refusal::NoNewPrivs, Refusal::AgentCgroup, Refusal::InsideK2, Refusal::SessionEnv, Refusal::DaemonCgroup] {
+        assert!(!REFUSED_BODY.contains(r.category()), "{r:?}");
+    }
+}
+
+/// Refusal audit rows: one per category per window, the rest counted in.
+#[test]
+fn refusal_audit_rows_are_rate_limited() {
+    let mut seen = std::collections::HashMap::new();
+    assert_eq!(refusal_audit_due(&mut seen, "no_new_privs", 1000), Some(0));
+    assert_eq!(refusal_audit_due(&mut seen, "no_new_privs", 1001), None);
+    assert_eq!(refusal_audit_due(&mut seen, "no_new_privs", 1005), None);
+    assert_eq!(refusal_audit_due(&mut seen, "inside_k2", 1005), Some(0), "per category");
+    assert_eq!(refusal_audit_due(&mut seen, "no_new_privs", 1000 + REFUSAL_AUDIT_EVERY_SECS), Some(2), "the folded ones counted in");
+    assert_eq!(refusal_audit_due(&mut seen, "no_new_privs", 1000 + REFUSAL_AUDIT_EVERY_SECS + 1), None);
+}
+
+/// A peer that has ended before it is pinned is refused, never read.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_pidfd_says_when_the_process_ended() {
+    let mut child = std::process::Command::new("sleep").arg("30").spawn().expect("sleep");
+    // SAFETY: plain syscall with integer arguments.
+    let r = unsafe { libc::syscall(libc::SYS_pidfd_open, child.id() as libc::c_int, 0u32) };
+    assert!(r >= 0, "pidfd_open: {}", std::io::Error::last_os_error());
+    // SAFETY: the kernel handed us this fd.
+    let fd = unsafe { <std::os::fd::OwnedFd as std::os::fd::FromRawFd>::from_raw_fd(r as i32) };
+    assert!(super::os::alive(&fd), "alive while it runs");
+    child.kill().expect("kill");
+    child.wait().expect("reap");
+    assert!(!super::os::alive(&fd), "ended once reaped");
 }
 
 // ── the socket, live ─────────────────────────────────────────────────
@@ -287,7 +372,7 @@ async fn the_socket_serves_a_person_and_refuses_inside_k2_on_every_route() {
         assert_refused(&raw, what);
     }
     let audit = std::fs::read_to_string(k2_core::auth_audit::path()).expect("audit log");
-    assert!(audit.lines().any(|l| l.contains("\"vault-sock\"") && l.contains("refused inside_k2 /cli/vault/carry/export")), "the refusal is audited by category: {audit}");
+    assert!(audit.lines().any(|l| l.contains("\"vault-sock\"") && l.contains("refused inside_k2")), "the refusal is audited by category: {audit}");
     let _ = std::fs::remove_dir_all(person.parent().unwrap());
     let _ = std::fs::remove_dir_all(inside.parent().unwrap());
 }
@@ -305,7 +390,7 @@ async fn a_process_with_no_new_privs_is_refused_on_every_route() {
         assert_refused(&raw, what);
     }
     let audit = std::fs::read_to_string(k2_core::auth_audit::path()).expect("audit log");
-    assert!(audit.lines().any(|l| l.contains("\"vault-sock\"") && l.contains("refused no_new_privs /cli/vault/grant")), "{audit}");
+    assert!(audit.lines().any(|l| l.contains("\"vault-sock\"") && l.contains("refused no_new_privs")), "{audit}");
     let _ = std::fs::remove_dir_all(sock.parent().unwrap());
 }
 

@@ -94,11 +94,14 @@ PEOPLE ONLY
   The recovery key, the vault password, reveal, key rotation, backups and
   restores (k2 vault backup / restore) are your owner's, from their own
   terminal or Settings. If doctor/status says "recovery: not confirmed",
-  don't run it — tell your owner.
+  don't run it — tell your owner. The vault socket keeps out folder-fenced
+  agents on Linux where the Unix-socket block refuses (k2 study isolation
+  says where it doesn't).
 
 MOVING TO ANOTHER BOX
   Export is for people: the owner or a login with the right, from their
-  own terminal (it asks for the vault confirm, at the computer). An agent
+  own terminal (it asks for the vault confirm: the vault password, Touch
+  ID or your phone; with none set, set a vault password first). An agent
   can read the recipient and import. A person runs `k2 vault carry export
   --recipient … --target … --workspace <ws> --out carry.age` on the old
   box; on the new box, with "Let this agent manage server-wide secrets",

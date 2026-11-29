@@ -759,6 +759,15 @@ fn a_carry_export_needs_a_person_and_the_confirm() {
         let mut stolen = body.clone();
         stolen["confirmToken"] = json!(carry_token(&src, &owner_tty(), r["vaultId"].as_str().unwrap()));
         refused(&agent("ws1", true), stolen.clone(), "owner_only");
+        // A vault-socket peer that takes no person step (a daemon with
+        // no-new-privileges and no agent identity), even with its own
+        // confirm.
+        let theirs = confirmed(&src, &owner(), body.clone());
+        let b = theirs.to_string().into_bytes();
+        let r = handle_on(&src.v, CARRY_EXPORT, Ok(owner()), &b, &HashMap::new(), "vault.sock", Some(crate::vault::human::NO_PERSON_STEPS));
+        let v: Value = serde_json::from_str(&r.body).expect("json");
+        assert_eq!((&r.status[..3], code(&v)), ("403", "person_required"), "{v}");
+        assert!(v.get("carryB64").is_none(), "{v}");
         // A confirm is spent once.
         let ok = confirmed(&src, &owner_tty(), body.clone());
         let (s, v) = call(&src, CARRY_EXPORT, &owner_tty(), ok.clone());

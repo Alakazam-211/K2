@@ -144,6 +144,9 @@ fn open_allowed(path: &[u8]) -> Result<OwnedFd, String> {
     if !is_sock(&st) {
         return Err("it isn't a socket".into());
     }
+    if st.st_nlink != 1 {
+        return Err(format!("it has {} names (a hard link)", st.st_nlink));
+    }
     Ok(fd)
 }
 

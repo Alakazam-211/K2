@@ -544,8 +544,18 @@ fn status(host: &dyn Host, who: &Who) -> CliResponse {
     let agents_dir = k2_core::paths::k2_home().join("agents");
     sockblock["refused"] = json!(k2_core::agent_sockblock::refused_from_logs(&agents_dir));
     sockblock["allow"] = json!(allow_lists(&agents_dir));
-    let fenced_or_identity = crate::agent_isolation::any_fenced() || (k2_core::agent_cgroup::availability().is_ok() && !k2_core::agent_cgroup::switch_off());
-    let mut warnings = layout_warnings(cfg!(target_os = "linux"), bus_policy.as_deref(), fenced_or_identity, &sockblock, crate::vault::human::daemon_no_new_privs_warning());
+    let fenced = crate::agent_isolation::any_fenced();
+    let identity = k2_core::agent_cgroup::availability().is_ok() && !k2_core::agent_cgroup::switch_off();
+    let w = Facts {
+        linux: cfg!(target_os = "linux"),
+        bus_policy: bus_policy.as_deref(),
+        fenced,
+        identity,
+        sockblock: &sockblock,
+        daemon_nnp: crate::vault::human::daemon_no_new_privs_warning(),
+        ssh_agents: allowed_ssh_agents(&sockblock["allow"]),
+    };
+    let mut warnings = layout_warnings(&w);
     warnings.extend(home_overlap_warnings());
     let choice = agent_scope::owner_choice();
     let b = agent_scope::box_state().unwrap_or_default();
@@ -621,59 +631,109 @@ fn allow_lists(agents_dir: &std::path::Path) -> Vec<Value> {
 /// root helper, as `layout on` runs it).
 pub const BUS_POLICY_FIX: &str = "agent isolation layout on";
 
-/// The status's warnings, worst first: the bus policy missing while the
-/// fence or agent identity is on (`red`, with the one command that
-/// installs it), the Unix-socket block not blocking (`yellow`), the daemon's
-/// own no-new-privileges (`yellow`), and on Linux the note that a user
-/// systemd manager this user can reach is held only by the block in
-/// enforce.
-pub fn layout_warnings(linux: bool, bus_policy: Option<&str>, fenced_or_identity: bool, sockblock: &Value, daemon_nnp: Option<String>) -> Vec<Value> {
+/// What the status's warnings are made from.
+pub struct Facts<'a> {
+    pub linux: bool,
+    /// `agents layout`'s `busPolicy`.
+    pub bus_policy: Option<&'a str>,
+    /// Some workspace has its folder fence on.
+    pub fenced: bool,
+    /// Agent identity is on (each agent's cgroup or scope).
+    pub identity: bool,
+    /// The Unix-socket block's status (`blocking`, `state`, `warning`).
+    pub sockblock: &'a Value,
+    /// The daemon runs with no-new-privileges: `(red, text)`.
+    pub daemon_nnp: Option<(bool, String)>,
+    /// `(workspace, path)` of each allowed socket that looks like an ssh-agent.
+    pub ssh_agents: Vec<(String, String)>,
+}
+
+fn line(level: &str, text: impl Into<String>) -> Value {
+    json!({ "level": level, "tag": level.to_ascii_uppercase(), "text": text.into() })
+}
+
+/// The status's warnings, worst first:
+/// - RED: the bus policy missing while the fence or agent identity is on
+///   (with the one command that installs it); fenced agents where the
+///   Unix-socket block isn't refusing (the vault socket then can't keep a
+///   fenced agent out); the daemon with no-new-privileges and no agent
+///   identity;
+/// - YELLOW: the bus policy in another state, the block's own warning, the
+///   daemon with no-new-privileges (identity on), an allowed ssh-agent;
+/// - NOTE: on Linux, a user systemd manager is held only by the block.
+pub fn layout_warnings(f: &Facts) -> Vec<Value> {
     let mut out = Vec::new();
     let path = k2_root_proto::agent_scope_policy::BUS_POLICY_PATH;
-    match bus_policy {
-        Some("missing") if fenced_or_identity => out.push(json!({
-            "level": "red",
-            "tag": "RED",
-            "text": format!("the bus policy {path} is missing while the folder fence or agent identity is on: agents' processes can be moved by systemd for this user"),
-            "fix": format!("{CLI_NAME} {BUS_POLICY_FIX}"),
-        })),
-        Some(p) if p != "active" && p != "missing" && fenced_or_identity => out.push(json!({
-            "level": "yellow",
-            "tag": "YELLOW",
-            "text": format!("the bus policy {path} is {p}"),
-            "fix": format!("{CLI_NAME} {BUS_POLICY_FIX}"),
-        })),
+    let on = f.fenced || f.identity;
+    let blocking = f.sockblock["blocking"].as_bool() == Some(true);
+    match f.bus_policy {
+        Some("missing") if on => {
+            let mut l = line("red", format!("the bus policy {path} is missing while the folder fence or agent identity is on: agents' processes can be moved by systemd for this user"));
+            l["fix"] = json!(format!("{CLI_NAME} {BUS_POLICY_FIX}"));
+            out.push(l);
+        }
+        Some(p) if p != "active" && p != "missing" && on => {
+            let mut l = line("yellow", format!("the bus policy {path} is {p}"));
+            l["fix"] = json!(format!("{CLI_NAME} {BUS_POLICY_FIX}"));
+            out.push(l);
+        }
         _ => {}
     }
-    if let Some(w) = sockblock["warning"].as_str() {
-        out.push(json!({ "level": "yellow", "tag": "YELLOW", "text": w }));
+    if f.linux && f.fenced && !blocking {
+        let state = f.sockblock["state"].as_str().unwrap_or("not running");
+        out.push(line(
+            "red",
+            format!(
+                "agents have the folder fence on, but the Unix-socket block isn't refusing here ({state}): a fenced agent can reach your user's systemd and start a program outside {} that the vault socket takes for you",
+                k2_core::brand::PRODUCT_NAME
+            ),
+        ));
+    } else if let Some(w) = f.sockblock["warning"].as_str() {
+        out.push(line("yellow", w));
     }
-    if let Some(w) = daemon_nnp {
-        out.push(json!({ "level": "yellow", "tag": "YELLOW", "text": w }));
+    if let Some((red, w)) = &f.daemon_nnp {
+        out.push(line(if *red { "red" } else { "yellow" }, w.clone()));
     }
-    if linux && fenced_or_identity {
-        let blocking = sockblock["blocking"].as_bool() == Some(true);
-        out.push(json!({
-            "level": if blocking { "note" } else { "yellow" },
-            "tag": if blocking { "NOTE" } else { "YELLOW" },
-            "text": "a user systemd manager this user can reach (/run/user/<uid>/bus, systemd-run --user) is held only by the Unix-socket block in enforce",
-        }));
+    for (ws, p) in &f.ssh_agents {
+        out.push(line("yellow", format!("agent {ws}: {} ({p})", k2_core::agent_sockblock::SSH_AGENT_WARNING)));
+    }
+    if f.linux && on && blocking {
+        out.push(line("note", "a user systemd manager this user can reach (/run/user/<uid>/bus, systemd-run --user) is held only by the Unix-socket block in enforce"));
+    }
+    out.sort_by_key(|l| match l["level"].as_str() {
+        Some("red") => 0,
+        Some("yellow") => 1,
+        _ => 2,
+    });
+    out
+}
+
+/// `(workspace, path)` of each allowed socket in the status's allow lists
+/// that looks like an ssh-agent.
+pub fn allowed_ssh_agents(allow: &Value) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for a in allow.as_array().into_iter().flatten() {
+        let ws = a["workspace"].as_str().unwrap_or("?").to_string();
+        for p in a["allowed"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+            if k2_core::agent_sockblock::looks_like_ssh_agent(p) {
+                out.push((ws.clone(), p.to_string()));
+            }
+        }
     }
     out
 }
 
-/// The folders the fence gives a session as their own roots, checked for a
-/// mount that shows a folder holding the home folder.
-pub const FENCE_ROOTS: &[&str] = &["/tmp", "/run", "/var", "/var/tmp", "/dev/shm"];
-
-/// This box: `/proc/self/mountinfo` against the user's home folder (Linux).
+/// This box: `/proc/self/mountinfo` against the user's home folder and
+/// K2's own (Linux).
 fn home_overlap_warnings() -> Vec<Value> {
     if !cfg!(target_os = "linux") {
         return Vec::new();
     }
     let (Ok(info), Some(home)) = (std::fs::read_to_string("/proc/self/mountinfo"), k2_core::paths::home_dir()) else { return Vec::new() };
     let home = std::fs::canonicalize(&home).unwrap_or(home);
-    mounts_holding_home(&info, &home.to_string_lossy(), FENCE_ROOTS)
+    let k2 = k2_core::paths::k2_home();
+    let k2 = std::fs::canonicalize(&k2).unwrap_or(k2);
+    mounts_holding(&info, &[&home.to_string_lossy(), &k2.to_string_lossy()])
         .into_iter()
         .map(|p| {
             json!({
@@ -715,31 +775,31 @@ fn under(p: &str, dir: &str) -> bool {
     d.is_empty() || p == d || p.starts_with(&format!("{d}/"))
 }
 
-/// Of `roots`, each one that is its own mount showing a folder that holds
-/// `home` (the same device, and the home folder's place on it at or below
-/// the mount's root). Pure, over the text of a mountinfo.
-pub fn mounts_holding_home(mountinfo: &str, home: &str, roots: &[&str]) -> Vec<String> {
+/// Every mount point that shows a folder holding one of `targets` (the
+/// home folder, K2's home) somewhere other than its own path: the same
+/// device, and the target's place on it at or below the mount's root. A
+/// mount whose point is the target itself or a folder above it is the
+/// target's own and is left out. Pure, over the text of a mountinfo.
+pub fn mounts_holding(mountinfo: &str, targets: &[&str]) -> Vec<String> {
     let mounts: Vec<(String, String, String)> = mountinfo.lines().filter_map(mount_line).collect();
-    // The mount the home folder is on (the longest mount point holding it;
-    // the last one listed wins a tie, as the kernel stacks them).
-    let Some((home_dev, home_root, home_mp)) = mounts
-        .iter()
-        .enumerate()
-        .filter(|(_, m)| under(home, &m.2))
-        .max_by_key(|(i, m)| (m.2.trim_end_matches('/').len(), *i))
-        .map(|(_, m)| m.clone())
-    else {
-        return Vec::new();
-    };
-    // The home folder's path inside its file system.
-    let rest = home[home_mp.trim_end_matches('/').len()..].trim_start_matches('/');
-    let home_in_fs = format!("{}/{rest}", home_root.trim_end_matches('/'));
-    let mut out = Vec::new();
-    for r in roots {
-        let shown = mounts.iter().rev().find(|m| m.2 == *r);
-        if let Some((dev, mroot, _)) = shown {
-            if *dev == home_dev && under(&home_in_fs, mroot) && !out.iter().any(|o: &String| o == r) {
-                out.push(r.to_string());
+    let mut out: Vec<String> = Vec::new();
+    for t in targets {
+        // The mount the target is on (the longest mount point holding it;
+        // the last one listed wins a tie, as the kernel stacks them).
+        let Some((dev, root, mp)) = mounts
+            .iter()
+            .enumerate()
+            .filter(|(_, m)| under(t, &m.2))
+            .max_by_key(|(i, m)| (m.2.trim_end_matches('/').len(), *i))
+            .map(|(_, m)| m.clone())
+        else {
+            continue;
+        };
+        let rest = t[mp.trim_end_matches('/').len()..].trim_start_matches('/');
+        let in_fs = format!("{}/{rest}", root.trim_end_matches('/'));
+        for (d, r, point) in &mounts {
+            if d == &dev && under(&in_fs, r) && !under(t, point) && !out.iter().any(|o| o == point) {
+                out.push(point.clone());
             }
         }
     }

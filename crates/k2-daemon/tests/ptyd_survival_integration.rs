@@ -661,12 +661,12 @@ fn agents_survive_daemon_restarts_and_end_on_stop() {
         std::fs::read_to_string(dir.join("vault-probe.out")).ok().filter(|s| !s.is_empty())
     });
     assert!(
-        probe.starts_with("HTTP/1.1 403 Forbidden") && probe.ends_with(r#"{"error":{"code":"forbidden"}}"#),
+        probe.starts_with("HTTP/1.1 403 Forbidden") && probe.contains(r#"{"error":{"code":"forbidden","hint":"#) && probe.contains("open a terminal outside"),
         "P74: an env-stripped process under ptyd must not pass as a person: {probe}"
     );
     let audit = std::fs::read_to_string(h.home.join(".k2/auth-audit.jsonl")).unwrap_or_default();
     assert!(
-        audit.lines().any(|l| l.contains("\"vault-sock\"") && l.contains("refused inside_k2 /cli/vault/recovery/show-once")),
+        audit.lines().any(|l| l.contains("\"vault-sock\"") && l.contains("refused inside_k2")),
         "P74: the refusal is audited by category: {audit}"
     );
 

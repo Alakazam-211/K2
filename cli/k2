@@ -25744,14 +25744,26 @@ LAYOUT (the whole server; off until the owner turns it on)
 UNIX SOCKETS (fenced sessions)
   A fenced session reaches only its own hook socket, sockets in its own
   temp folder, and the sockets you allow for that agent. Everything else
-  (systemd's buses, your tmux, an ssh-agent, a container socket) is
-  refused, where the kernel supports it (5.19 or later, Yama ptrace scope
-  0 or 1); elsewhere layout status says Unix sockets aren't blocked.
+  is refused, where the kernel supports it (5.19 or later, Yama ptrace
+  scope 0 or 1); elsewhere layout status says Unix sockets aren't blocked
+  (red while any agent is fenced).
   To allow a socket for one agent, put its exact path on a line of
   ~/.k2/agents/<workspace id>/sockets.allow (one path per line, # for a
-  comment) and restart the agent. systemd's and D-Bus's buses and anything
-  under ~/.k2 are never allowed there. The daemon's K2_AGENT_SOCKBLOCK=record
-  only records (a warning in layout status); =off turns it off.
+  comment) and restart the agent. A socket you allow is a way out of the
+  fence: allow only sockets that can't run commands for the agent. Never
+  allowed: systemd's and D-Bus's buses (the session bus too), anything
+  under /run/systemd or ~/.k2, container runtimes (podman, docker,
+  containerd), tmux and screen servers, and X displays. An allowed
+  ssh-agent can sign in as you; layout status says so. The daemon's
+  K2_AGENT_SOCKBLOCK=record only records; =off turns it off.
+
+THE VAULT SOCKET
+  ~/.k2/vault.sock serves people only. It keeps out folder-fenced agents on
+  Linux where the Unix-socket block refuses. It does not keep out an agent
+  without the fence, any agent on macOS, or a fenced agent on a server
+  where the block can't run or only records: such an agent can start a
+  program outside K2 that the socket takes for you. Steps that need the
+  vault confirm still need you to approve them.
 
 WHO MAY
   The server's owner turns the fence on or off. An admin may turn it on, not off.
@@ -25898,31 +25910,46 @@ THE FOLDER FENCE (per agent, off by default, the owner's switch; experimental)
   or later, Yama ptrace scope 0 or 1). It reaches only its own hook socket,
   sockets in its own temp folder, and the sockets its owner allows; the
   rest (systemd's buses, the user's systemd manager at /run/user/<uid>/bus,
-  your tmux or screen, an ssh-agent, a container socket, K2's own vault
-  socket) is refused with "Connection refused" and written to
-  ~/.k2/agents/<workspace>/sockblock.log. k2 agent isolation layout status
-  names each refused socket. Anything the session leaves running in the
+  your tmux or screen, an ssh-agent or gpg-agent, keyrings, local database
+  sockets, sssd, a container runtime, K2's own vault socket) is refused
+  with "Connection refused" and written to
+  ~/.k2/agents/<workspace>/sockblock.log. Unix datagram sockets (syslog,
+  journald), io_uring and 32-bit programs are refused too. k2 agent
+  isolation layout status names each refused socket. Anything the session leaves running in the
   background ends when its first program ends. While the supervisor
   handles a blocking connect, a signal the program catches (a handled
   Ctrl-C, a timer) waits until the connect returns.
 
-  Allowing a socket: an agent that needs one (an ssh-agent, a container
-  socket) gets it from its owner: its exact path on a line of
-  ~/.k2/agents/<workspace id>/sockets.allow (one path per line, # starts a
-  comment), then a restart of the agent. No link on the way; it must be a
-  socket. systemd's and D-Bus's buses and anything under ~/.k2 are never
-  allowed. Agents: you can't write that file; ask your person.
+  Allowing a socket: an agent that needs one gets it from its owner: its
+  exact path on a line of ~/.k2/agents/<workspace id>/sockets.allow (one
+  path per line, # starts a comment), then a restart of the agent. No link
+  on the way, one name; it must be a socket. A socket you allow is a way
+  out of the fence: allow only sockets that can't run commands for the
+  agent. Never allowed: systemd's and D-Bus's buses (the session bus too),
+  anything under /run/systemd or ~/.k2, container runtimes (podman, docker,
+  containerd), tmux and screen servers, and X displays. An allowed
+  ssh-agent can sign in as you; layout status warns. Agents: you can't
+  write that file; ask your person.
 
   Where the kernel can't run the block, layout status says plainly that
-  Unix sockets aren't blocked on this box, and fenced sessions start
-  without it. The daemon's K2_AGENT_SOCKBLOCK=record only records (nothing
+  Unix sockets aren't blocked on this box (red while any agent is fenced),
+  and fenced sessions start without it. The daemon's K2_AGENT_SOCKBLOCK=record only records (nothing
   is refused; layout status warns while it is set); =off turns it off;
   =enforce refuses to start a fenced session where the block can't run.
   On kernels before 6.12, signals to other processes aren't blocked.
 
-  The vault socket (~/.k2/vault.sock) serves people only: a fenced
-  session, a process in an agent's cgroup or scope, and anything started
-  inside K2 get one fixed refusal on every route.
+  The vault socket (~/.k2/vault.sock) serves people only. It keeps out
+  folder-fenced agents on Linux where the Unix-socket block refuses. It
+  does not keep out an agent without the fence, any agent on macOS, or a
+  fenced agent on a server where the block can't run or only records: such
+  an agent can start a program outside K2 that the socket takes for you.
+  Steps that need the vault confirm still need you to approve them. A
+  program it refuses gets "forbidden" with the hint "this program was
+  started by K2 or runs sandboxed; open a terminal outside K2": a K2
+  terminal, a program a K2 terminal started (a tmux server first started
+  in one, then used over SSH), or a sandboxed shell (a Flatpak terminal, a
+  hardened service, a container). The reason is in Settings → Logs →
+  Access Audit (vault-sock).
 
   Inside a fence, something refused reads "Permission denied". Builds in the
   workspace, git in the workspace, and the shared caches (cargo, npm, bun,
@@ -45973,8 +46000,9 @@ Move secrets to another box. export seals them so only the target vault
 opens them; import lists first and changes nothing until --apply.
 Workspace secrets land by workspace id on the new box, never by name.
 Export is for people: the owner or a login with the right, from their own
-terminal or SSH login (not a K2 terminal), and it asks you to confirm, at
-the computer. An agent can read the recipient and import.
+terminal or SSH login (not a K2 terminal), and it asks for your vault
+confirm (the vault password, Touch ID or your phone; with none set, set a
+vault password first). An agent can read the recipient and import.
 
 Example:
   new box: k2 vault recipient
@@ -72497,11 +72525,14 @@ PEOPLE ONLY
   The recovery key, the vault password, reveal, key rotation, backups and
   restores (k2 vault backup / restore) are your owner's, from their own
   terminal or Settings. If doctor/status says "recovery: not confirmed",
-  don't run it — tell your owner.
+  don't run it — tell your owner. The vault socket keeps out folder-fenced
+  agents on Linux where the Unix-socket block refuses (k2 study isolation
+  says where it doesn't).
 
 MOVING TO ANOTHER BOX
   Export is for people: the owner or a login with the right, from their
-  own terminal (it asks for the vault confirm, at the computer). An agent
+  own terminal (it asks for the vault confirm: the vault password, Touch
+  ID or your phone; with none set, set a vault password first). An agent
   can read the recipient and import. A person runs `k2 vault carry export
   --recipient … --target … --workspace <ws> --out carry.age` on the old
   box; on the new box, with "Let this agent manage server-wide secrets",

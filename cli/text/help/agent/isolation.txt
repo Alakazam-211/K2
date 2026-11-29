@@ -39,14 +39,26 @@ LAYOUT (the whole server; off until the owner turns it on)
 UNIX SOCKETS (fenced sessions)
   A fenced session reaches only its own hook socket, sockets in its own
   temp folder, and the sockets you allow for that agent. Everything else
-  (systemd's buses, your tmux, an ssh-agent, a container socket) is
-  refused, where the kernel supports it (5.19 or later, Yama ptrace scope
-  0 or 1); elsewhere layout status says Unix sockets aren't blocked.
+  is refused, where the kernel supports it (5.19 or later, Yama ptrace
+  scope 0 or 1); elsewhere layout status says Unix sockets aren't blocked
+  (red while any agent is fenced).
   To allow a socket for one agent, put its exact path on a line of
   ~/.k2/agents/<workspace id>/sockets.allow (one path per line, # for a
-  comment) and restart the agent. systemd's and D-Bus's buses and anything
-  under ~/.k2 are never allowed there. The daemon's K2_AGENT_SOCKBLOCK=record
-  only records (a warning in layout status); =off turns it off.
+  comment) and restart the agent. A socket you allow is a way out of the
+  fence: allow only sockets that can't run commands for the agent. Never
+  allowed: systemd's and D-Bus's buses (the session bus too), anything
+  under /run/systemd or ~/.k2, container runtimes (podman, docker,
+  containerd), tmux and screen servers, and X displays. An allowed
+  ssh-agent can sign in as you; layout status says so. The daemon's
+  K2_AGENT_SOCKBLOCK=record only records; =off turns it off.
+
+THE VAULT SOCKET
+  ~/.k2/vault.sock serves people only. It keeps out folder-fenced agents on
+  Linux where the Unix-socket block refuses. It does not keep out an agent
+  without the fence, any agent on macOS, or a fenced agent on a server
+  where the block can't run or only records: such an agent can start a
+  program outside K2 that the socket takes for you. Steps that need the
+  vault confirm still need you to approve them.
 
 WHO MAY
   The server's owner turns the fence on or off. An admin may turn it on, not off.

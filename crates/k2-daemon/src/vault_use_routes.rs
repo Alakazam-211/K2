@@ -85,7 +85,7 @@ pub fn handle(
         SERVICE if body.is_empty() => service_get(vault, c, params),
         SERVICE => service_set(c, body),
         RECIPIENT => recipient(vault, c),
-        CARRY_EXPORT => carry_export(vault, c, body),
+        CARRY_EXPORT => carry_export(vault, c, body, not_person),
         CARRY_IMPORT => carry_import(vault, c, body),
         BACKUP => backup(vault, c, body, ingress, not_person),
         BACKUP_RECIPIENT => backup_recipient(vault, c, body, ingress, not_person),
@@ -1307,7 +1307,7 @@ pub(crate) fn seal_carry(
 /// export ([`carry_gate`]). Agents, with or without "Let this agent manage
 /// server-wide secrets", and K2 shell tabs are refused; they may still
 /// import.
-fn carry_export(vault: &Arc<LocalVault>, c: &VaultCaller, body: &[u8]) -> Result<Value, VaultError> {
+fn carry_export(vault: &Arc<LocalVault>, c: &VaultCaller, body: &[u8], not_person: Option<&'static str>) -> Result<Value, VaultError> {
     if c.is_passport() {
         return Err(VaultError::forbidden(
             "owner_only",
@@ -1317,7 +1317,7 @@ fn carry_export(vault: &Arc<LocalVault>, c: &VaultCaller, body: &[u8]) -> Result
     may_carry(c)?;
     let b: CarryExportBody = serde_json::from_slice(body).map_err(|_| VaultError::bad_request("bad_json", "bad request body"))?;
     let target_id = b.target_vault_id.clone().ok_or_else(|| VaultError::bad_request("target_required", concat!("the target vault id (", cli_name!(), " vault recipient on the target)")))?;
-    if let Err(e) = carry_gate(vault, c, target_id.trim(), b.confirm_token.as_deref()) {
+    if let Err(e) = carry_gate(vault, c, not_person, target_id.trim(), b.confirm_token.as_deref()) {
         crate::vault::auth_audit("vault-carry", &c.actor.stamp(), &format!("deny export to vault {}: {}", target_id.chars().take(64).collect::<String>(), e.code), "-");
         return Err(e);
     }
@@ -1353,9 +1353,13 @@ fn carry_export(vault: &Arc<LocalVault>, c: &VaultCaller, body: &[u8]) -> Result
 /// person's channel without it is asked for it (`vault_confirm_required`);
 /// anyone else, the owner token without a confirm included, is refused
 /// (`person_required`).
-pub(crate) fn carry_gate(vault: &LocalVault, c: &VaultCaller, binding: &str, token: Option<&str>) -> Result<(), VaultError> {
+pub(crate) fn carry_gate(vault: &LocalVault, c: &VaultCaller, not_person: Option<&'static str>, binding: &str, token: Option<&str>) -> Result<(), VaultError> {
     if c.is_passport() || c.is_job() {
         return Err(VaultError::forbidden("owner_only", format!("exporting secrets to another box is for a person. Agents: don't run it; tell your owner. {NOT_REQUESTABLE}")));
+    }
+    // A vault-socket peer that takes no person step.
+    if not_person.is_some() {
+        return Err(carry_person_required());
     }
     let person = c.channel.is_person();
     // The owner token with no person channel (the K2 app; a person's own
@@ -1373,7 +1377,7 @@ pub(crate) fn carry_gate(vault: &LocalVault, c: &VaultCaller, binding: &str, tok
         return Err(VaultError::forbidden(
             "vault_confirm_required",
             format!(
-                "exporting secrets to another computer asks you to confirm, at the computer: run {CLI_NAME} vault carry export from your own terminal or SSH login (not a {PRODUCT_NAME} terminal); it asks for the confirm (confirm action {CARRY_EXPORT_CONFIRM}, bound to the target vault id)"
+                "exporting secrets to another computer asks for your vault confirm (the vault password, Touch ID or your phone): run {CLI_NAME} vault carry export from your own terminal or SSH login (not a {PRODUCT_NAME} terminal); it asks for the confirm (confirm action {CARRY_EXPORT_CONFIRM}, bound to the target vault id)"
             ),
         ));
     }

@@ -27,6 +27,54 @@ fn every_daemon_unit_writer_sets_killmode_process() {
     }
 }
 
+/// The daemon's own unit never runs it with no-new-privileges: every writer
+/// leaves `NoNewPrivileges` unset or off, and sets none of the options
+/// that turn it on for a unit with a `User=` (the vault socket tells a
+/// fenced agent apart by it; a daemon with it relies on agent identity
+/// alone). The root helper's hand-off drop-in, too.
+#[test]
+fn every_daemon_unit_writer_keeps_no_new_privileges_off() {
+    const IMPLY: &[&str] = &[
+        "SystemCallFilter",
+        "SystemCallArchitectures",
+        "RestrictAddressFamilies",
+        "MemoryDenyWriteExecute",
+        "RestrictNamespaces",
+        "ProtectKernelTunables",
+        "ProtectKernelModules",
+        "ProtectKernelLogs",
+        "ProtectClock",
+        "ProtectHostname",
+        "LockPersonality",
+        "RestrictRealtime",
+        "RestrictSUIDSGID",
+        "PrivateDevices",
+        "DynamicUser",
+    ];
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let check = |w: &str, src: &str| {
+        for l in src.lines().map(str::trim) {
+            let Some((k, v)) = l.split_once('=') else { continue };
+            let v = v.trim().to_ascii_lowercase();
+            let off = matches!(v.as_str(), "" | "false" | "no" | "0" | "off");
+            if k == "NoNewPrivileges" {
+                assert!(off, "{w}: the daemon unit must not set {l}");
+            }
+            if IMPLY.contains(&k) {
+                assert!(off, "{w}: {l} turns no-new-privileges on for the daemon");
+            }
+        }
+    };
+    for w in WRITERS {
+        let src = std::fs::read_to_string(root.join(w)).unwrap_or_else(|e| panic!("read {w}: {e}"));
+        check(w, &src);
+    }
+    check("the hand-off drop-in", k2_root_proto::templates::handoff_dropin());
+    // The dedicated-server bootstrap says so in so many words.
+    let boot = std::fs::read_to_string(root.join("scripts/bootstrap-k2-dedicated.sh")).expect("bootstrap");
+    assert!(boot.lines().any(|l| l.trim() == "NoNewPrivileges=false"), "bootstrap-k2-dedicated.sh keeps NoNewPrivileges=false");
+}
+
 /// Every daemon unit writer carries the ExecStop that waits for the main
 /// process, exactly as the daemon checks for it before a hand-off
 /// (`handoff::EXEC_STOP_WAIT_MAINPID`). Without it a hand-off successor

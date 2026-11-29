@@ -538,10 +538,11 @@ fn off_removes_the_agents_table_after_the_placer() {
     assert!(host.nft.borrow().is_empty(), "a refused off leaves the table");
 }
 
-/// A fence root that is its own mount of a folder holding the home folder is
-/// named; a separate tmpfs, or a bind of a folder beside the home, isn't.
+/// Any mount that shows a folder holding the home folder (or K2's home)
+/// elsewhere is named; a separate tmpfs, a bind of a folder beside the
+/// home, and the home's own mount and the ones above it aren't.
 #[test]
-fn the_status_names_a_fence_root_mounted_from_a_folder_holding_home() {
+fn the_status_names_a_mount_from_a_folder_holding_home() {
     let info = "\
 22 1 259:2 / / rw,relatime shared:1 - ext4 /dev/nvme0n1p2 rw
 30 22 0:25 / /run rw,nosuid,nodev shared:5 - tmpfs tmpfs rw
@@ -550,44 +551,67 @@ fn the_status_names_a_fence_root_mounted_from_a_folder_holding_home() {
 33 22 259:3 /alice /var rw,relatime shared:9 - ext4 /dev/nvme0n1p3 rw
 34 22 259:3 /bob /var/tmp rw,relatime shared:9 - ext4 /dev/nvme0n1p3 rw
 35 22 259:3 / /srv\\040data rw,relatime shared:9 - ext4 /dev/nvme0n1p3 rw
+36 22 259:3 /alice/proj /opt/proj rw,relatime shared:9 - ext4 /dev/nvme0n1p3 rw
 ";
-    // /home/alice is /alice on 259:3: /var shows exactly that folder; /var/tmp
-    // shows /bob beside it; /tmp is another device's folder; /run a tmpfs.
-    assert_eq!(mounts_holding_home(info, "/home/alice", FENCE_ROOTS), vec!["/var".to_string()]);
-    assert_eq!(mounts_holding_home(info, "/home/alice/sub", &["/var"]), vec!["/var".to_string()], "a folder holding it");
-    assert!(mounts_holding_home(info, "/home/carol", FENCE_ROOTS).is_empty(), "nothing holds /home/carol");
-    // The whole file system mounted again holds every folder on it.
-    assert_eq!(mounts_holding_home(info, "/home/carol", &["/srv data"]), vec!["/srv data".to_string()], "an escaped mount point");
+    // /home/alice is /alice on 259:3: /var shows it, /srv data shows the
+    // whole device; /var/tmp shows /bob beside it; /opt/proj shows a folder
+    // inside it (not one holding it); /tmp is another device; /run a tmpfs.
+    assert_eq!(mounts_holding(info, &["/home/alice"]), vec!["/var".to_string(), "/srv data".to_string()]);
+    assert_eq!(mounts_holding(info, &["/home/alice/sub"]), vec!["/var".to_string(), "/srv data".to_string()], "a folder holding it");
+    assert_eq!(mounts_holding(info, &["/home/carol"]), vec!["/srv data".to_string()], "an escaped mount point");
     // Home on the root file system, /tmp a bind of /data/srv: no overlap;
-    // a bind of / itself onto /tmp: overlap.
-    assert!(mounts_holding_home(info, "/root", FENCE_ROOTS).is_empty());
+    // a bind of / itself onto /tmp: overlap. The home's own "/" isn't.
+    assert!(mounts_holding(info, &["/root"]).is_empty());
     let bind_root = format!("{info}40 22 259:2 / /tmp rw - ext4 /dev/nvme0n1p2 rw\n");
-    assert_eq!(mounts_holding_home(&bind_root, "/root", FENCE_ROOTS), vec!["/tmp".to_string()]);
+    assert_eq!(mounts_holding(&bind_root, &["/root"]), vec!["/tmp".to_string()]);
+    // K2's home elsewhere is checked too, once each.
+    assert_eq!(mounts_holding(&bind_root, &["/root", "/root/.k2"]), vec!["/tmp".to_string()]);
 }
 
 /// The status's warnings: a missing bus policy is red, with the one command
-/// that installs it, once the fence or agent identity is on; the Unix-socket
-/// block's mode shows (a warning while it records or can't run); the user
-/// systemd manager is named as held only by enforce.
+/// that installs it, once the fence or agent identity is on; fenced agents
+/// where the Unix-socket block isn't refusing are red; the daemon with
+/// no-new-privileges is red without identity; an allowed ssh-agent warns.
 #[test]
 fn the_status_warns_red_for_a_missing_bus_policy_and_names_the_block() {
     let enforce = k2_core::agent_sockblock::status_for(None, Ok(()), Some(1));
-    let w = layout_warnings(true, Some("missing"), true, &enforce, None);
-    assert_eq!(w[0]["level"], "red", "{w:?}");
-    assert!(w[0]["text"].as_str().unwrap().contains("/etc/dbus-1/system.d/k2-agents.conf"), "{w:?}");
-    assert_eq!(w[0]["fix"], format!("{CLI_NAME} agent isolation layout on"));
-    let note = w.iter().find(|x| x["text"].as_str().unwrap().contains("user systemd manager")).expect("the user manager line");
-    assert_eq!(note["level"], "note", "held by enforce: a note");
-    // Neither the fence nor identity on: nothing about the bus policy.
-    assert!(layout_warnings(true, Some("missing"), false, &enforce, None).is_empty());
-    assert!(layout_warnings(true, Some("active"), true, &enforce, None).iter().all(|x| x["level"] != "red"));
-    // Record (asked for) or a kernel that can't run it: yellow, said plainly.
     let rec = k2_core::agent_sockblock::status_for(Some("record"), Ok(()), Some(1));
-    let w = layout_warnings(true, Some("active"), true, &rec, None);
-    assert!(w.iter().any(|x| x["level"] == "yellow" && x["text"].as_str().unwrap().contains("only records")), "{w:?}");
-    assert!(w.iter().any(|x| x["level"] == "yellow" && x["text"].as_str().unwrap().contains("user systemd manager")), "{w:?}");
     let un = k2_core::agent_sockblock::status_for(None, Err("kernel 5.15: the Unix-socket block needs 5.19 or later".into()), None);
-    let w = layout_warnings(true, None, true, &un, Some("the daemon runs with no-new-privileges".into()));
-    assert!(w.iter().any(|x| x["text"].as_str().unwrap().starts_with(k2_core::agent_sockblock::NOT_BLOCKED)), "{w:?}");
-    assert!(w.iter().any(|x| x["text"] == "the daemon runs with no-new-privileges"), "{w:?}");
+    let facts = |bus: Option<&'static str>, fenced: bool, identity: bool, sb: &Value| -> Vec<Value> {
+        layout_warnings(&Facts { linux: true, bus_policy: bus, fenced, identity, sockblock: sb, daemon_nnp: None, ssh_agents: vec![] })
+    };
+    let text = |w: &Value| w["text"].as_str().unwrap().to_string();
+    let w = facts(Some("missing"), true, true, &enforce);
+    assert_eq!((w[0]["level"].as_str(), w[0]["tag"].as_str()), (Some("red"), Some("RED")), "{w:?}");
+    assert!(text(&w[0]).contains("/etc/dbus-1/system.d/k2-agents.conf"), "{w:?}");
+    assert_eq!(w[0]["fix"], format!("{CLI_NAME} agent isolation layout on"));
+    let note = w.iter().find(|x| text(x).contains("user systemd manager")).expect("the user manager line");
+    assert_eq!(note["level"], "note", "held by enforce: a note");
+    // Neither the fence nor identity on: nothing.
+    assert!(facts(Some("missing"), false, false, &enforce).is_empty());
+    assert!(facts(Some("active"), true, true, &enforce).iter().all(|x| x["level"] != "red"));
+    // Fenced and the block only records, or can't run: red, naming the vault.
+    for sb in [&rec, &un] {
+        let w = facts(Some("active"), true, true, sb);
+        assert_eq!(w[0]["level"], "red", "{w:?}");
+        assert!(text(&w[0]).contains("vault socket"), "{w:?}");
+    }
+    // Not fenced (identity only): the block's own warning, yellow.
+    let w = facts(Some("active"), false, true, &rec);
+    assert!(w.iter().any(|x| x["level"] == "yellow" && text(x).contains("only records")), "{w:?}");
+    assert!(w.iter().all(|x| x["level"] != "red"), "{w:?}");
+    let w = facts(None, false, true, &un);
+    assert!(w.iter().any(|x| text(x).starts_with(k2_core::agent_sockblock::NOT_BLOCKED)), "{w:?}");
+    // The daemon with no-new-privileges: red without identity, yellow with.
+    let nnp = |identity: bool| layout_warnings(&Facts { linux: true, bus_policy: Some("active"), fenced: false, identity, sockblock: &enforce, daemon_nnp: Some(crate::vault::human::nnp_warning(identity)), ssh_agents: vec![] });
+    let red = nnp(false);
+    assert!(red.iter().any(|x| x["level"] == "red" && text(x).contains("agent identity is off")), "{red:?}");
+    let yellow = nnp(true);
+    assert!(yellow.iter().any(|x| x["level"] == "yellow" && text(x).contains("no-new-privileges")), "{yellow:?}");
+    // An allowed ssh-agent.
+    let allow = json!([{ "workspace": "w1", "allowed": ["/tmp/ssh-abc/agent.1", "/srv/api.sock"] }]);
+    let agents = allowed_ssh_agents(&allow);
+    assert_eq!(agents, vec![("w1".to_string(), "/tmp/ssh-abc/agent.1".to_string())]);
+    let w = layout_warnings(&Facts { linux: true, bus_policy: Some("active"), fenced: true, identity: true, sockblock: &enforce, daemon_nnp: None, ssh_agents: agents });
+    assert!(w.iter().any(|x| x["level"] == "yellow" && text(x).contains("an allowed ssh-agent can sign in as you")), "{w:?}");
 }

@@ -5,8 +5,9 @@ Move secrets to another box. export seals them so only the target vault
 opens them; import lists first and changes nothing until --apply.
 Workspace secrets land by workspace id on the new box, never by name.
 Export is for people: the owner or a login with the right, from their own
-terminal or SSH login (not a K2 terminal), and it asks you to confirm, at
-the computer. An agent can read the recipient and import.
+terminal or SSH login (not a K2 terminal), and it asks for your vault
+confirm (the vault password, Touch ID or your phone; with none set, set a
+vault password first). An agent can read the recipient and import.
 
 Example:
   new box: k2 vault recipient

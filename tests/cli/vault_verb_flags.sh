@@ -195,7 +195,7 @@ reaches /cli/vault/service 'b == {"service": "api", "mode": "clean", "envFile": 
 reaches /cli/vault/show 'v["via"] == "unix" and q["name"] == "K" and q["scope"] == "server"' vault reveal K --scope server
 reaches /cli/vault/rollback 'v["via"] == "unix" and b["version"] == 1 and b["acceptAgentValue"] is True and b["scope"] == "server"' vault rollback K --to 1 --scope server --accept-agent-value
 reaches /cli/vault/recipient 'True' vault recipient --json
-reaches /cli/vault/carry/export 'b == {"targetRecipient": "age1x", "targetVaultId": "v_2", "ownBoxMove": True, "workspaces": ["acme"], "server": ["S"], "targetWorkspaceId": "ws_2"}' \
+reaches /cli/vault/carry/export 'b == {"targetRecipient": "age1x", "targetVaultId": "v_2", "ownBoxMove": True, "workspaces": ["acme"], "server": ["S"], "targetWorkspaceId": "ws_2", "confirmToken": "tok_1"} and v["via"] == "unix"' \
     vault carry export --recipient age1x --target v_2 --workspace acme --target-workspace ws_2 --server S --own-box-move --out "$SANDBOX/out-$RANDOM.age"
 reaches /cli/vault/carry/import 'b["apply"] is True and b["workspace"] == "ws_2"' vault carry import carry.age --workspace ws_2 --apply --json
 reaches /cli/vault/restore 'v["via"] == "unix" and b["holder"] == "backup" and b["dryRun"] is True and b["replace"] is True and b["identity"] == "v4lue"' vault restore --from bk --holder backup --dry-run --replace

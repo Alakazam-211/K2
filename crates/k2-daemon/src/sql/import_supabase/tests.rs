@@ -333,7 +333,8 @@ fn later_migrations_are_recorded_in_supabase_s_ledger() {
     assert_eq!(crate::sql::ops::next_version_after("", now), "20261124100000");
     assert_eq!(crate::sql::ops::next_version_after("20240101120000", now), "20261124100000", "now is later");
     assert_eq!(crate::sql::ops::next_version_after("20261124100000", now), "20261124100001", "never the same or an older version");
-    assert_eq!(crate::sql::ops::next_version_after("20991231235959", now), "20991231236000");
+    assert_eq!(crate::sql::ops::next_version_after("20991231235959", now), "21000101000000", "the next second, a real timestamp");
+    assert_eq!(crate::sql::ops::next_version_after("99999999999999", now), "100000000000000", "not a timestamp: the next number");
     let s = crate::sql::ops::supabase_ledger_sql("20261124100000", "add_x", "ALTER TABLE a ADD x int; -- it's", true);
     assert_eq!(
         s,

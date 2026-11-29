@@ -15,12 +15,18 @@ pub(crate) fn has_supabase_ledger(ops: &dyn SystemOps, db: &str, user: &str, pas
 }
 
 /// A Supabase version (`YYYYMMDDHHMMSS`, UTC) for a migration K2 applies
-/// from a file: now, or one past the newest recorded when that is later
-/// (versions only ever grow, as the Supabase CLI expects).
+/// from a file: now, or the second after the newest recorded when that is
+/// later (versions only ever grow, as the Supabase CLI expects). A newest
+/// version that isn't a timestamp gets the next number.
 pub(crate) fn next_version_after(max: &str, now: chrono::DateTime<chrono::Utc>) -> String {
-    let n = now.format("%Y%m%d%H%M%S").to_string();
-    match (max.trim().parse::<u64>(), n.parse::<u64>()) {
-        (Ok(m), Ok(v)) if v <= m => (m + 1).to_string(),
+    const F: &str = "%Y%m%d%H%M%S";
+    let n = now.format(F).to_string();
+    let max = max.trim();
+    match (max.parse::<u64>(), n.parse::<u64>()) {
+        (Ok(m), Ok(v)) if v <= m => match chrono::NaiveDateTime::parse_from_str(max, F) {
+            Ok(t) if max.len() == 14 => (t + chrono::Duration::seconds(1)).format(F).to_string(),
+            _ => (m + 1).to_string(),
+        },
         _ => n,
     }
 }
@@ -282,7 +288,7 @@ pub(crate) fn migrate_sql_script(body: &str, k2_version: &str, checksum: &str, l
 /// The same SQL again is a no-op; other SQL under the same version and
 /// name is a checksum mismatch. A failure answers Postgres's error and
 /// changes nothing.
-pub fn migrate_sql(ops: &dyn SystemOps, secrets: &dyn SecretStore, row: &DbRow, version: &str, name: &str, sql: &str) -> Result<serde_json::Value, OpsError> {
+pub(crate) fn migrate_sql(ops: &dyn SystemOps, secrets: &dyn SecretStore, row: &DbRow, version: &str, name: &str, sql: &str) -> Result<serde_json::Value, OpsError> {
     require_running()?;
     refuse_if_moving(&row.name)?;
     check_ci_migration(version, name)?;

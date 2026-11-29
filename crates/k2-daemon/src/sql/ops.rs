@@ -109,7 +109,7 @@ use role_sql::revoke_grantee_privileges_sql;
 
 #[path = "ops_migrate_ci.rs"]
 mod migrate_ci;
-pub use migrate_ci::{migrate_sql, MIGRATE_SQL_MAX};
+pub(crate) use migrate_ci::{migrate_sql, MIGRATE_SQL_MAX};
 pub(crate) use migrate_ci::supabase_ledger_sql;
 use migrate_ci::{has_supabase_ledger, next_supabase_version};
 #[cfg(test)]
